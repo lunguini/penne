@@ -50,7 +50,7 @@ func selectPath(t *testing.T, d *flatest.Driver[State], path string) {
 func TestScanFillsTreeAndHeader(t *testing.T) {
 	d := flatest.Start(App(New(fixture)), 120)
 	defer d.Close()
-	if got := frameText(d.Frame()); !strings.Contains(got, "Scanning…") || !strings.Contains(got, "scanning…") {
+	if got := frameText(d.Frame()); strings.Count(got, "Scanning…") != 2 {
 		t.Fatalf("pre-scan frame lacks scanning state:\n%s", got)
 	}
 	f := d.Settle()
@@ -191,7 +191,7 @@ func TestScanErrorIsShown(t *testing.T) {
 	d := flatest.Start(App(New("testdata/missing")), 120)
 	defer d.Close()
 	got := frameText(d.Settle())
-	if !strings.Contains(got, "scan failed") || !strings.Contains(got, "Cannot read folder:") || !strings.Contains(got, "directory") {
+	if !strings.Contains(got, "Scan failed") || !strings.Contains(got, "Cannot read folder:") || !strings.Contains(got, "directory") {
 		t.Fatalf("scan error frame:\n%s", got)
 	}
 }
@@ -243,9 +243,9 @@ func click(x, y int) flatte.MouseEvent {
 
 func TestClickTreeRowOpensFileAndTogglesFolder(t *testing.T) {
 	d := start(t, 120)
-	// Rows start below the header (0), border (1), and pane title (2):
-	// cmd 3, docs 4, logo.bin 5, long.txt 6, README.md 7.
-	d.Send(click(8, 6))
+	// Rows start below the header (0) and the section title (1):
+	// cmd 2, docs 3, logo.bin 4, long.txt 5, README.md 6.
+	d.Send(click(8, 5))
 	d.Settle()
 	s := d.State()
 	if s.file.path != "long.txt" || s.tree.CursorID() != "long.txt" {
@@ -254,7 +254,7 @@ func TestClickTreeRowOpensFileAndTogglesFolder(t *testing.T) {
 	if s.focused() != PaneEditor {
 		t.Fatalf("focus after open = %v, want editor", s.focused())
 	}
-	d.Send(click(8, 3))
+	d.Send(click(8, 2))
 	if row, ok := s.cursorRow(); !ok || row.ID != "cmd" || !row.Expanded {
 		t.Fatalf("click on folder: row = %+v, want cmd expanded", row)
 	}
@@ -285,13 +285,14 @@ func TestWheelScrollsEditor(t *testing.T) {
 func TestLayoutSetsPaneHeights(t *testing.T) {
 	d := start(t, 120)
 	s := d.State()
-	// 24 rows - header - status - two border rows - pane title = 19.
-	if s.editorRows != 19 || s.treeRows != 19 {
-		t.Fatalf("editorRows=%d treeRows=%d, want 19", s.editorRows, s.treeRows)
+	// 24 rows - header - status = 22 for the editor body (no file open, so
+	// no file header); the tree loses one more row to its section title.
+	if s.editorRows != 22 || s.treeRows != 21 {
+		t.Fatalf("editorRows=%d treeRows=%d, want 22 and 21", s.editorRows, s.treeRows)
 	}
 	d.Send(flatte.ResizeEvent{Width: 120, Height: 40})
 	d.Frame()
-	if s.editorRows != 35 {
-		t.Fatalf("after resize editorRows=%d, want 35", s.editorRows)
+	if s.editorRows != 38 {
+		t.Fatalf("after resize editorRows=%d, want 38", s.editorRows)
 	}
 }

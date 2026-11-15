@@ -1,25 +1,25 @@
- penne  ·  project                                                                                            8 entries
-╭──────────────────────╮ ╭──────────────────────────────────────────────────────────────────╮ ╭────────────────────────╮
-│ Files                │ │ cmd/demo/main.go                                                 │ │ Sessions               │
-│ ▾ cmd                │ │ 1  package main                                                  │ │ No agent sessions yet. │
-│   ▾ demo             │ │ 2                                                                │ │                        │
-│       main.go        │ │ 3  import "fmt"                                                  │ │                        │
-│ ▸ docs               │ │ 4                                                                │ │                        │
-│   logo.bin           │ │ 5  func main() {                                                 │ │                        │
-│   long.txt           │ │ 6      fmt.Println("hello, penne")                               │ │                        │
-│   README.md          │ │ 7  }                                                             │ │                        │
-│                      │ │                                                                  │ │                        │
-│                      │ │                                                                  │ │                        │
-│                      │ │                                                                  │ │                        │
-│                      │ │                                                                  │ │                        │
-│                      │ │                                                                  │ │                        │
-│                      │ │                                                                  │ │                        │
-│                      │ │                                                                  │ │                        │
-│                      │ │                                                                  │ │                        │
-│                      │ │                                                                  │ │                        │
-│                      │ │                                                                  │ │                        │
-│                      │ │                                                                  │ │                        │
-│                      │ │                                                                  │ │                        │
-╰──────────────────────╯ ╰──────────────────────────────────────────────────────────────────╯ ╰────────────────────────╯
- editor  ·  lines 1–7 of 7                                                               tab focus  ↑↓ move  enter open
+ project   8 items
+  FILES                 │ main.go   cmd › demo                                             │  AGENTS
+ ▾ cmd                  │   1   package main                                               │
+   ▾ demo               │   2                                                              │  No agent sessions
+       main.go          │   3   import "fmt"                                               │  Agent sessions you start
+ ▸ docs                 │   4                                                              │  will show here, with
+   logo.bin             │   5   func main() {                                              │  their status.
+   long.txt             │   6       fmt.Println("hello, penne")                            │
+   README.md            │   7   }                                                          │
+                        │                                                                  │
+                        │                                                                  │
+                        │                                                                  │
+                        │                                                                  │
+                        │                                                                  │
+                        │                                                                  │
+                        │                                                                  │
+                        │                                                                  │
+                        │                                                                  │
+                        │                                                                  │
+                        │                                                                  │
+                        │                                                                  │
+                        │                                                                  │
+                        │                                                                  │
+ Ln 1–7 of 7                                                                      Tab: switch pane   ↑↓: move   ⏎: open
 [title cmd/demo/main.go — project]

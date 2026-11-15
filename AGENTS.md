@@ -52,10 +52,10 @@ and is also where golden snapshots run. Verify GUI changes visually with
 
 `go.mod` pins published Flatte releases. For Flatte changes that Penne
 needs, a local, gitignored `go.work` can point at a Flatte checkout (`use .
-../flat/<checkout> ../flat/<checkout>/window`). Always confirm with
-`GOWORK=off go build ./... && GOWORK=off go test ./...` before committing,
-since that is what CI and other contributors build. Bump `go.mod` once
-Flatte releases the change.
+../flat/<checkout> ../flat/<checkout>/window`). Confirm with `GOWORK=off go build ./... && GOWORK=off go test ./...`
+before pushing, since that is what CI and other contributors build. While Penne
+needs an unreleased Flatte change, that gate is expected to fail; record it in
+the status tracker and bump `go.mod` as soon as Flatte releases.
 
 Golden snapshots have no auto-update flag: edit the golden under `testdata/`
 by hand when a view change is intentional. Goldens are ANSI-stripped and

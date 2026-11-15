@@ -23,35 +23,50 @@ const (
 	treeRowPrefix  = "tree:"
 )
 
-// Pane widths in columns (terminal cells; lines of the UI font in a window).
+// Pane widths in columns (terminal cells; columns of the UI font in a
+// window).
 const (
-	treeMinW, treeMaxW         = 22, 34
-	sessionsMinW, sessionsMaxW = 26, 38
+	treeMinW, treeMaxW         = 24, 36
+	sessionsMinW, sessionsMaxW = 28, 40
 	sessionsHideBelow          = 100 // narrower frames hide the sessions pane
+)
+
+// Window chrome, in points. The title bar is hidden (cmd/penne sets
+// HideTitleBar), so the header row is the title bar and leaves the window
+// buttons' corner clear.
+const (
+	titleBarH       = 38
+	trafficLightsW  = 78
+	separatorPoints = 1
+	iconGapPoints   = 4
 )
 
 // gutterFg is the line-number colour: a mid grey that reads on light and
 // dark backgrounds alike. Everything else takes the host theme's colours
-// through text roles, so the app follows the system appearance in a window.
+// through text roles and fill roles, so the window follows the system
+// appearance.
 var gutterFg color.Color = lipgloss.Color("244")
 
 var (
-	body   = layout.TextStyle{}
-	subtle = layout.TextStyle{Role: layout.TextSubtle}
-	strong = layout.TextStyle{Bold: true}
+	body    = layout.TextStyle{}
+	subtle  = layout.TextStyle{Role: layout.TextSubtle}
+	strong  = layout.TextStyle{Bold: true}
+	caption = layout.TextStyle{Role: layout.TextSubtle, Size: 11, Bold: true}
 )
 
 // View renders the frame as a layout tree. It is pure: it reads state and
 // never mutates it.
 func View(s *State, ctx flatte.RenderContext) flatte.Frame {
-	w := ctx.Width
-	panes := []layout.Node{s.treePane(w), s.editorPane()}
-	if w >= sessionsHideBelow {
-		panes = append(panes, s.sessionsPane(w))
+	g := ctx.Graphical
+	cols := []layout.Node{s.treePane(ctx.Width, g), vrule(g), s.editorPane(g)}
+	if ctx.Width >= sessionsHideBelow {
+		cols = append(cols, vrule(g), s.sessionsPane(ctx.Width))
 	}
 	root := layout.Col{Children: []layout.Node{
-		s.header(),
-		layout.Row{NodeBase: layout.NodeBase{H: layout.Grow(1), Gap: 1}, Children: panes},
+		s.header(g),
+		hrule(g),
+		layout.Row{NodeBase: layout.NodeBase{H: layout.Grow(1)}, Children: cols},
+		hrule(g),
 		s.status(),
 	}}
 	return flatte.Frame{Root: root, Title: s.title()}
@@ -65,143 +80,223 @@ func (s *State) title() string {
 	return name + " — Penne"
 }
 
-func (s *State) header() layout.Node {
+// header is the title bar in a window (taller, clear of the window
+// buttons) and a one-line bar in a terminal.
+func (s *State) header(g bool) layout.Node {
 	var info string
 	switch {
 	case s.scanning:
-		info = "scanning…"
+		info = "Scanning…"
 	case s.scanErr != nil:
-		info = "scan failed"
+		info = "Scan failed"
 	case s.truncated:
-		info = fmt.Sprintf("%d+ entries (truncated)", s.fileCount)
+		info = fmt.Sprintf("%d+ items (truncated)", s.fileCount)
 	default:
-		info = fmt.Sprintf("%d entries", s.fileCount)
+		info = fmt.Sprintf("%d items", s.fileCount)
 	}
-	return layout.Row{NodeBase: layout.NodeBase{H: layout.Fixed(1), PadLeft: 1, PadRight: 1}, Children: []layout.Node{
+	base := layout.NodeBase{H: layout.Fixed(1), PadLeft: 1, PadRight: 1}
+	var lead []layout.Node
+	if g {
+		base = layout.NodeBase{H: layout.Points(titleBarH), PadRight: 1}
+		sp := layout.NewSpacer()
+		sp.W = layout.Points(trafficLightsW)
+		lead = append(lead, sp)
+	}
+	return layout.Row{NodeBase: base, Align: layout.AlignCenter, Children: append(lead,
 		layout.Label{Runs: []layout.Run{
-			{Text: "penne", Style: strong},
-			{Text: "  ·  ", Style: subtle},
-			{Text: baseName(s.root), Style: body},
+			{Text: baseName(s.root), Style: strong},
+			{Text: "   " + info, Style: subtle},
 		}, Truncate: true},
-		layout.NewSpacer(),
-		layout.Label{Text: info, Style: subtle},
-	}}
+	)}
 }
 
 func (s *State) status() layout.Node {
-	runs := []layout.Run{{Text: s.focused().String(), Style: strong}}
+	var left []layout.Run
 	if s.file.path != "" && s.file.err == nil && !s.file.loading {
 		n := len(s.file.lines)
-		runs = append(runs,
-			layout.Run{Text: "  ·  ", Style: subtle},
-			layout.Run{Text: fmt.Sprintf("lines %d–%d of %d",
-				min(s.file.scroll+1, n), min(s.file.scroll+s.editorRows, n), n), Style: subtle})
+		left = append(left, layout.Run{Text: fmt.Sprintf("Ln %d–%d of %d",
+			min(s.file.scroll+1, n), min(s.file.scroll+s.editorRows, n), n), Style: subtle})
 	}
-	return layout.Row{NodeBase: layout.NodeBase{H: layout.Fixed(1), PadLeft: 1, PadRight: 1}, Children: []layout.Node{
-		layout.Label{Runs: runs, Truncate: true},
+	return layout.Row{NodeBase: layout.NodeBase{H: layout.Fixed(1), PadLeft: 1, PadRight: 1}, Align: layout.AlignCenter, Children: []layout.Node{
+		layout.Label{Runs: left, Truncate: true},
 		layout.NewSpacer(),
-		layout.Label{Text: "tab focus  ↑↓ move  enter open", Style: subtle, Truncate: true},
+		layout.Label{Text: "Tab: switch pane   ↑↓: move   ⏎: open", Style: subtle, Truncate: true},
 	}}
 }
 
-// pane is a bordered column with a title line over a growing body.
-func pane(id string, w layout.Size, title string, focused bool, body layout.Node) layout.Node {
-	st := subtle
-	if focused {
-		st = strong
-	}
-	return layout.Col{
-		NodeBase: layout.NodeBase{ID: id, W: w, Bordered: true},
-		Children: []layout.Node{
-			layout.Label{NodeBase: layout.NodeBase{H: layout.Fixed(1), PadLeft: 1}, Text: title, Style: st, Truncate: true},
-			body,
-		},
-	}
-}
-
-func message(st layout.TextStyle, text string) layout.Node {
-	return layout.Col{NodeBase: layout.NodeBase{W: layout.Grow(1), H: layout.Grow(1)}, Children: []layout.Node{
-		layout.Label{NodeBase: layout.NodeBase{PadLeft: 1}, Text: text, Style: st, Wrap: true},
-	}}
-}
-
-func (s *State) treePane(frameW int) layout.Node {
+func (s *State) treePane(frameW int, g bool) layout.Node {
 	w := layout.Fixed(min(max(frameW/5, treeMinW), treeMaxW))
 	focused := s.focused() == PaneTree
-	var content layout.Node
+	var rows []layout.Node
 	switch {
 	case s.scanning:
-		content = message(subtle, "Scanning…")
+		rows = []layout.Node{note("Scanning…")}
 	case s.scanErr != nil:
-		content = message(body, "Cannot read folder: "+s.scanErr.Error())
+		rows = []layout.Node{note("Cannot read folder: " + s.scanErr.Error())}
 	case len(s.tree.VisibleRows()) == 0:
-		content = message(subtle, "Empty folder")
+		rows = []layout.Node{note("Empty folder")}
 	default:
-		cursor := s.tree.CursorID()
-		var rows []layout.Node
-		visible := s.tree.VisibleRows()
-		start := min(s.tree.Offset(), len(visible))
-		end := len(visible)
-		if s.treeRows > 0 {
-			end = min(start+s.treeRows, end)
-		} else {
-			end = min(start+maxRenderedLines, end)
-		}
-		for _, row := range visible[start:end] {
-			icon := "  "
-			if row.Expandable {
-				icon = "▸ "
-				if row.Expanded {
-					icon = "▾ "
-				}
-			}
-			st := body
-			if !row.Expandable {
-				st = subtle
-			}
-			selected := row.ID == cursor
-			if selected {
-				st = strong
-			}
-			rows = append(rows, layout.Label{
-				NodeBase: layout.NodeBase{
-					ID: treeRowPrefix + row.ID, H: layout.Fixed(1), PadLeft: 1,
-					Box: layout.Box{Selected: selected && focused, Interactive: true},
-				},
-				Text:     strings.Repeat("  ", row.Depth) + icon + row.Label,
-				Style:    st,
-				Truncate: true,
-			})
-		}
-		content = layout.Col{NodeBase: layout.NodeBase{ID: idTreeBody, W: layout.Grow(1), H: layout.Grow(1)}, Children: rows}
+		rows = s.treeRowNodes(g, focused)
 	}
-	if s.scanning || s.scanErr != nil || len(s.tree.VisibleRows()) == 0 {
-		content = layout.Col{NodeBase: layout.NodeBase{ID: idTreeBody, W: layout.Grow(1), H: layout.Grow(1)}, Children: []layout.Node{content}}
-	}
-	return pane(idTreePane, w, "Files", focused, content)
+	return layout.Col{NodeBase: layout.NodeBase{ID: idTreePane, W: w}, Children: []layout.Node{
+		sectionTitle("Files", focused),
+		layout.Col{NodeBase: layout.NodeBase{ID: idTreeBody, W: layout.Grow(1), H: layout.Grow(1), PadLeft: 1, PadRight: 1}, Children: rows},
+	}}
 }
 
-func (s *State) editorPane() layout.Node {
-	title := "No file open"
-	if s.file.path != "" {
-		title = s.file.path
+func (s *State) treeRowNodes(g, focused bool) []layout.Node {
+	visible := s.tree.VisibleRows()
+	start := min(s.tree.Offset(), len(visible))
+	limit := s.treeRows
+	if limit <= 0 {
+		limit = maxRenderedLines
 	}
+	end := min(start+limit, len(visible))
+	cursor := s.tree.CursorID()
+	rows := make([]layout.Node, 0, end-start)
+	for _, row := range visible[start:end] {
+		selected := row.ID == cursor
+		st := body
+		if !row.Expandable {
+			st = subtle
+		}
+		if selected {
+			st = strong
+		}
+		disclosure := layout.Icon{NodeBase: layout.NodeBase{W: layout.Fixed(2)}, Name: layout.IconBlank, Text: "  "}
+		if row.Expandable {
+			disclosure = layout.Icon{NodeBase: layout.NodeBase{W: layout.Fixed(2)}, Name: layout.IconDisclosureClosed, Text: "▸ ", Style: subtle}
+			if row.Expanded {
+				disclosure.Name, disclosure.Text = layout.IconDisclosureOpen, "▾ "
+			}
+		}
+		kids := []layout.Node{
+			layout.Label{NodeBase: layout.NodeBase{W: layout.Fixed(2 * row.Depth)}},
+			disclosure,
+		}
+		if g {
+			kind := layout.Icon{NodeBase: layout.NodeBase{W: layout.Fixed(2)}, Name: layout.IconFile, Style: subtle}
+			if row.Expandable {
+				kind.Name = layout.IconFolder
+			}
+			kids = append(kids, kind, gap(iconGapPoints))
+		}
+		kids = append(kids, layout.Label{NodeBase: layout.NodeBase{W: layout.Grow(1)}, Text: row.Label, Style: st, Truncate: true})
+		rows = append(rows, layout.Row{
+			NodeBase: layout.NodeBase{
+				ID: treeRowPrefix + row.ID, H: layout.Fixed(1),
+				Box: layout.Box{Selected: selected && focused, Round: true, Interactive: true},
+			},
+			Align:    layout.AlignCenter,
+			Children: kids,
+		})
+	}
+	return rows
+}
+
+func (s *State) editorPane(g bool) layout.Node {
 	var content layout.Node
 	switch {
 	case s.file.path == "":
-		content = message(subtle, "Select a file in the tree and press enter.")
+		content = emptyState("No file open", "Choose a file in the sidebar.")
 	case s.file.loading:
-		content = message(subtle, "Loading…")
+		content = note("Loading…")
 	case s.file.err != nil:
-		content = message(body, fileError(s.file.err))
+		content = note(fileError(s.file.err))
 	default:
 		content = layout.Text{String: s.codeLines()}
 	}
-	return pane(idEditorPane, layout.Grow(1), title, s.focused() == PaneEditor,
-		layout.Col{NodeBase: layout.NodeBase{ID: idEditorBody, W: layout.Grow(1), H: layout.Grow(1)}, Children: []layout.Node{content}})
+	kids := []layout.Node{}
+	if s.file.path != "" {
+		kids = append(kids, s.editorHeader(g), hrule(g))
+	}
+	kids = append(kids, layout.Col{
+		NodeBase: layout.NodeBase{ID: idEditorBody, W: layout.Grow(1), H: layout.Grow(1)},
+		Children: []layout.Node{content},
+	})
+	return layout.Col{
+		NodeBase: layout.NodeBase{ID: idEditorPane, W: layout.Grow(1), Box: layout.Box{Fill: layout.FillField}},
+		Children: kids,
+	}
 }
 
-// maxRenderedLines bounds the code rendered per frame before the first
+// editorHeader names the open file, with its folder as a breadcrumb.
+func (s *State) editorHeader(g bool) layout.Node {
+	dir, name := parentPath(s.file.path), baseName(s.file.path)
+	runs := []layout.Run{{Text: name, Style: strong}}
+	if dir != "" {
+		runs = append(runs, layout.Run{Text: "   " + strings.ReplaceAll(dir, "/", " › "), Style: subtle})
+	}
+	kids := []layout.Node{}
+	if g {
+		kids = append(kids, layout.Icon{NodeBase: layout.NodeBase{W: layout.Fixed(2)}, Name: layout.IconFile, Style: subtle}, gap(iconGapPoints))
+	}
+	kids = append(kids, layout.Label{Runs: runs, Truncate: true})
+	h := layout.Fixed(1)
+	if g {
+		h = layout.Points(34)
+	}
+	return layout.Row{NodeBase: layout.NodeBase{H: h, PadLeft: 1, PadRight: 1}, Align: layout.AlignCenter, Children: kids}
+}
+
+func (s *State) sessionsPane(frameW int) layout.Node {
+	w := layout.Fixed(min(max(frameW/5, sessionsMinW), sessionsMaxW))
+	return layout.Col{NodeBase: layout.NodeBase{ID: idSessionsPane, W: w}, Children: []layout.Node{
+		sectionTitle("Agents", s.focused() == PaneSessions),
+		emptyState("No agent sessions", "Agent sessions you start will show here, with their status."),
+	}}
+}
+
+// sectionTitle is a sidebar heading: small and quiet, brighter when its
+// pane has focus.
+func sectionTitle(text string, focused bool) layout.Node {
+	st := caption
+	if focused {
+		st.Role = layout.TextBody
+	}
+	return layout.Label{NodeBase: layout.NodeBase{H: layout.Fixed(1), PadLeft: 2, PadTop: 0}, Text: strings.ToUpper(text), Style: st}
+}
+
+func note(text string) layout.Node {
+	return layout.Label{NodeBase: layout.NodeBase{PadLeft: 1}, Text: text, Style: subtle, Wrap: true}
+}
+
+func emptyState(title, hint string) layout.Node {
+	return layout.Col{NodeBase: layout.NodeBase{W: layout.Grow(1), H: layout.Grow(1), PadLeft: 2, PadRight: 2, PadTop: 1}, Children: []layout.Node{
+		layout.Label{Text: title, Style: body},
+		layout.Label{Text: hint, Style: subtle, Wrap: true},
+	}}
+}
+
+// vrule and hrule separate regions: a hairline in the theme's separator
+// colour in a window, a box-drawing line in a terminal.
+func vrule(g bool) layout.Node {
+	if g {
+		return layout.Col{NodeBase: layout.NodeBase{W: layout.Points(separatorPoints), H: layout.Grow(1), Box: layout.Box{Fill: layout.FillSeparator}}}
+	}
+	return rule{NodeBase: layout.NodeBase{W: layout.Fixed(1), H: layout.Grow(1)}, glyph: "│"}
+}
+
+func hrule(g bool) layout.Node {
+	if g {
+		return layout.Col{NodeBase: layout.NodeBase{W: layout.Grow(1), H: layout.Points(separatorPoints), Box: layout.Box{Fill: layout.FillSeparator}}}
+	}
+	return layout.Col{NodeBase: layout.NodeBase{H: layout.Fixed(0)}}
+}
+
+// rule is a terminal divider drawn from its solved rect.
+type rule struct {
+	layout.NodeBase
+	glyph string
+}
+
+func (r rule) Render(rc layout.Rect) string {
+	st := lipgloss.NewStyle().Foreground(lipgloss.Color("238"))
+	line := st.Render(r.glyph)
+	return strings.TrimSuffix(strings.Repeat(line+"\n", max(rc.H, 0)), "\n")
+}
+
+// maxRenderedLines bounds the rows rendered per frame before the first
 // LayoutEvent reports the real height; the compositor clips the excess.
 const maxRenderedLines = 400
 
@@ -213,19 +308,13 @@ func (s *State) codeLines() string {
 		rows = maxRenderedLines
 	}
 	end := min(s.file.scroll+rows, len(s.file.lines))
-	gutterW := len(strconv.Itoa(len(s.file.lines)))
+	gutterW := max(len(strconv.Itoa(len(s.file.lines))), 3)
 	num := lipgloss.NewStyle().Foreground(gutterFg)
 	out := make([]string, 0, end-s.file.scroll)
 	for i := s.file.scroll; i < end; i++ {
-		out = append(out, num.Render(fmt.Sprintf(" %*d  ", gutterW, i+1))+s.file.lines[i])
+		out = append(out, num.Render(fmt.Sprintf(" %*d   ", gutterW, i+1))+s.file.lines[i])
 	}
 	return strings.Join(out, "\n")
-}
-
-func (s *State) sessionsPane(frameW int) layout.Node {
-	w := layout.Fixed(min(max(frameW/5, sessionsMinW), sessionsMaxW))
-	return pane(idSessionsPane, w, "Sessions", s.focused() == PaneSessions,
-		message(subtle, "No agent sessions yet."))
 }
 
 func baseName(p string) string {
@@ -237,4 +326,11 @@ func baseName(p string) string {
 		return "/"
 	}
 	return p
+}
+
+// gap is fixed horizontal space in points (a window) — a cell in a terminal.
+func gap(points int) layout.Node {
+	sp := layout.NewSpacer()
+	sp.W = layout.Points(points)
+	return sp
 }

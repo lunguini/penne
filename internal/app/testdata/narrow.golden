@@ -1,25 +1,25 @@
- penne  ·  project                                                    8 entries
-╭────────────────────╮ ╭───────────────────────────────────────────────────────╮
-│ Files              │ │ No file open                                          │
-│ ▸ cmd              │ │ Select a file in the tree and press enter.            │
-│ ▸ docs             │ │                                                       │
-│   logo.bin         │ │                                                       │
-│   long.txt         │ │                                                       │
-│   README.md        │ │                                                       │
-│                    │ │                                                       │
-│                    │ │                                                       │
-│                    │ │                                                       │
-│                    │ │                                                       │
-│                    │ │                                                       │
-│                    │ │                                                       │
-│                    │ │                                                       │
-│                    │ │                                                       │
-│                    │ │                                                       │
-│                    │ │                                                       │
-│                    │ │                                                       │
-│                    │ │                                                       │
-│                    │ │                                                       │
-│                    │ │                                                       │
-╰────────────────────╯ ╰───────────────────────────────────────────────────────╯
- files                                           tab focus  ↑↓ move  enter open
+ project   8 items
+  FILES                 │
+ ▸ cmd                  │  No file open
+ ▸ docs                 │  Choose a file in the sidebar.
+   logo.bin             │
+   long.txt             │
+   README.md            │
+                        │
+                        │
+                        │
+                        │
+                        │
+                        │
+                        │
+                        │
+                        │
+                        │
+                        │
+                        │
+                        │
+                        │
+                        │
+                        │
+                                          Tab: switch pane   ↑↓: move   ⏎: open
 [title project — Penne]
