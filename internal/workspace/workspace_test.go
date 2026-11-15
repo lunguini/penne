@@ -1,0 +1,155 @@
+package workspace
+
+import (
+	"errors"
+	"os"
+	"path/filepath"
+	"reflect"
+	"runtime"
+	"strings"
+	"testing"
+)
+
+func write(t *testing.T, root, rel, content string) {
+	t.Helper()
+	p := filepath.Join(root, filepath.FromSlash(rel))
+	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(p, []byte(content), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func paths(e Entry) []string {
+	var out []string
+	var walk func(Entry)
+	walk = func(e Entry) {
+		for _, c := range e.Children {
+			p := c.Path
+			if c.Dir {
+				p += "/"
+			}
+			out = append(out, p)
+			walk(c)
+		}
+	}
+	walk(e)
+	return out
+}
+
+func TestScanOrdersDirsFirstCaseInsensitive(t *testing.T) {
+	root := t.TempDir()
+	write(t, root, "b.go", "")
+	write(t, root, "A.md", "")
+	write(t, root, "zeta/x.go", "")
+	write(t, root, "Alpha/y.go", "")
+	write(t, root, ".git/HEAD", "ref")
+
+	tree, err := Scan(root, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"Alpha/", "Alpha/y.go", "zeta/", "zeta/x.go", "A.md", "b.go"}
+	if got := paths(tree.Root); !reflect.DeepEqual(got, want) {
+		t.Fatalf("paths = %v, want %v", got, want)
+	}
+	if tree.Count != len(want) || tree.Truncated {
+		t.Fatalf("count=%d truncated=%v", tree.Count, tree.Truncated)
+	}
+	if !tree.Root.Dir || tree.Root.Path != "" || tree.Root.Name != filepath.Base(root) {
+		t.Fatalf("root = %+v", tree.Root)
+	}
+}
+
+func TestScanTruncatesAtLimit(t *testing.T) {
+	root := t.TempDir()
+	for _, n := range []string{"a", "b", "c", "d"} {
+		write(t, root, n, "")
+	}
+	tree, err := Scan(root, 2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !tree.Truncated || tree.Count != 2 || len(tree.Root.Children) != 2 {
+		t.Fatalf("tree = %+v", tree)
+	}
+}
+
+func TestScanDoesNotFollowSymlinkCycles(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("symlinks need privileges on windows")
+	}
+	root := t.TempDir()
+	write(t, root, "d/f", "")
+	if err := os.Symlink(root, filepath.Join(root, "d", "loop")); err != nil {
+		t.Fatal(err)
+	}
+	tree, err := Scan(root, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"d/", "d/f", "d/loop"}
+	if got := paths(tree.Root); !reflect.DeepEqual(got, want) {
+		t.Fatalf("paths = %v, want %v", got, want)
+	}
+}
+
+func TestScanErrors(t *testing.T) {
+	root := t.TempDir()
+	write(t, root, "file", "")
+	if _, err := Scan(filepath.Join(root, "missing"), 0); err == nil {
+		t.Fatal("missing root: want error")
+	}
+	if _, err := Scan(filepath.Join(root, "file"), 0); err == nil {
+		t.Fatal("file root: want error")
+	}
+}
+
+func TestReadFileSplitsLines(t *testing.T) {
+	root := t.TempDir()
+	cases := map[string][]string{
+		"":              {""},
+		"one":           {"one"},
+		"one\n":         {"one"},
+		"a\r\nb\r\n":    {"a", "b"},
+		"a\n\nb":        {"a", "", "b"},
+		"tail\n\n":      {"tail", ""},
+		"wide 世界\nok\n": {"wide 世界", "ok"},
+	}
+	for content, want := range cases {
+		write(t, root, "f.txt", content)
+		f, err := ReadFile(root, "f.txt")
+		if err != nil {
+			t.Fatalf("%q: %v", content, err)
+		}
+		if !reflect.DeepEqual(f.Lines, want) || f.Path != "f.txt" {
+			t.Fatalf("%q: lines = %q, want %q", content, f.Lines, want)
+		}
+	}
+}
+
+func TestReadFileRejects(t *testing.T) {
+	root := t.TempDir()
+	write(t, root, "bin", "a\x00b")
+	write(t, root, "latin1", "caf\xe9")
+	write(t, root, "big", strings.Repeat("x", MaxViewBytes+1))
+
+	if _, err := ReadFile(root, "bin"); !errors.Is(err, ErrBinary) {
+		t.Fatalf("NUL: err = %v", err)
+	}
+	if _, err := ReadFile(root, "latin1"); !errors.Is(err, ErrBinary) {
+		t.Fatalf("invalid utf8: err = %v", err)
+	}
+	if _, err := ReadFile(root, "big"); !errors.Is(err, ErrTooLarge) {
+		t.Fatalf("big: err = %v", err)
+	}
+	for _, rel := range []string{"../x", "/etc/passwd", "a/../../x"} {
+		if _, err := ReadFile(root, rel); err == nil || !strings.Contains(err.Error(), "escapes") {
+			t.Fatalf("%q: err = %v, want escape error", rel, err)
+		}
+	}
+	if _, err := ReadFile(root, "missing"); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("missing: err = %v", err)
+	}
+}
