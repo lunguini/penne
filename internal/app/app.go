@@ -9,6 +9,7 @@ import (
 
 	"github.com/lunguini/flatte"
 	"github.com/lunguini/flatte/flatui"
+	"github.com/lunguini/flatte/flatui/layout"
 
 	"github.com/lunguini/penne/internal/workspace"
 )
@@ -40,9 +41,10 @@ const tabWidth = 4
 
 // State is the whole application state.
 type State struct {
-	root          string
-	width, height int
-	focus         flatui.FocusRing
+	root       string
+	focus      flatui.FocusRing
+	editorRows int // visible code lines, from the last LayoutEvent
+	treeRows   int // visible tree rows, from the last LayoutEvent
 
 	scanning  bool
 	scanErr   error
@@ -66,8 +68,42 @@ type openFile struct {
 func New(root string) *State {
 	s := &State{root: root, dirs: map[string]bool{}, scanning: true}
 	s.focus.SetCount(int(paneCount))
-	s.resize(80, 24)
 	return s
+}
+
+// NewScanned returns the state for root with the scan already applied and,
+// when open is not empty, that file loaded — synchronously, for snapshots
+// and screenshots that render a single first frame.
+func NewScanned(root, open string) *State {
+	s := New(root)
+	s.applyScan(workspace.Scan(root, 0))
+	if open != "" {
+		f, err := workspace.ReadFile(root, open)
+		s.file = openFile{path: open, err: err}
+		if err == nil {
+			s.file.lines = expandTabs(f.Lines)
+		}
+		s.focus.Select(int(PaneEditor))
+		// Expand ancestors top-down: a folder is only visible (and
+		// expandable) once its parent is open.
+		var ancestors []string
+		for p := parentPath(open); p != ""; p = parentPath(p) {
+			ancestors = append(ancestors, p)
+		}
+		for i := len(ancestors) - 1; i >= 0; i-- {
+			s.expand(ancestors[i])
+		}
+		s.selectTreeID(open)
+	}
+	return s
+}
+
+func (s *State) expand(id string) {
+	for _, r := range s.tree.VisibleRows() {
+		if r.ID == id && r.Expandable && !r.Expanded {
+			s.tree.Toggle(id)
+		}
+	}
 }
 
 // App wires the state into a Flatte application.
@@ -110,18 +146,80 @@ func (s *State) treeNodes(es []workspace.Entry) []flatui.TreeNode {
 // Handle applies one input event.
 func Handle(s *State, ev flatte.Event, fx flatte.Effects[State]) {
 	switch e := ev.(type) {
-	case flatte.ResizeEvent:
-		s.resize(e.Width, e.Height)
+	case flatte.LayoutEvent:
+		s.adoptLayout(e.Rects)
 	case flatte.KeyEvent:
 		s.key(e, fx)
+	case flatte.MouseEvent:
+		s.mouse(e, fx)
 	}
 }
 
-func (s *State) resize(w, h int) {
-	s.width, s.height = max(w, 0), max(h, 0)
-	m := measure(s.width, s.height)
-	s.tree.SetHeight(m.bodyRows)
-	s.clampScroll()
+// adoptLayout takes pane geometry from the solved frame, so scroll windows
+// match what is drawn on every surface (cells in a terminal, lines of the
+// window's font in the GUI). A rect absent from the layout (pane hidden)
+// leaves the old size in place.
+func (s *State) adoptLayout(rects map[string]layout.Rect) {
+	if r, ok := rects[idTreeBody]; ok {
+		s.tree.SetHeight(r.H)
+		s.treeRows = r.H
+	}
+	if r, ok := rects[idEditorBody]; ok {
+		s.editorRows = r.H
+		s.clampScroll()
+	}
+}
+
+// wheelLines is how far one wheel notch scrolls.
+const wheelLines = 3
+
+func (s *State) mouse(m flatte.MouseEvent, fx flatte.Effects[State]) {
+	if m.Action != flatte.MousePress {
+		return
+	}
+	switch {
+	case m.Target == idEditorBody || m.Target == idEditorPane:
+		switch m.Button {
+		case flatte.MouseWheelUp:
+			s.file.scroll -= wheelLines
+			s.clampScroll()
+		case flatte.MouseWheelDown:
+			s.file.scroll += wheelLines
+			s.clampScroll()
+		case flatte.MouseLeft:
+			s.focus.Select(int(PaneEditor))
+		}
+	case m.Target == idTreeBody || m.Target == idTreePane || strings.HasPrefix(m.Target, treeRowPrefix):
+		switch m.Button {
+		case flatte.MouseWheelUp:
+			for range wheelLines {
+				s.tree.MoveUp()
+			}
+		case flatte.MouseWheelDown:
+			for range wheelLines {
+				s.tree.MoveDown()
+			}
+		case flatte.MouseLeft:
+			s.focus.Select(int(PaneTree))
+			if id, ok := strings.CutPrefix(m.Target, treeRowPrefix); ok {
+				s.selectTreeID(id)
+				s.activate(id, fx)
+			}
+		}
+	case m.Target == idSessionsPane && m.Button == flatte.MouseLeft:
+		s.focus.Select(int(PaneSessions))
+	}
+}
+
+// activate is Enter or a click on a tree row: toggle a folder, open a file.
+func (s *State) activate(id string, fx flatte.Effects[State]) {
+	switch {
+	case id == "":
+	case s.dirs[id]:
+		s.tree.Toggle(id)
+	default:
+		s.open(id, fx)
+	}
 }
 
 func (s *State) focused() Pane { return Pane(s.focus.Index()) }
@@ -165,18 +263,12 @@ func (s *State) treeKey(k flatte.KeyEvent, fx flatte.Effects[State]) {
 			s.tree.Toggle(id)
 		}
 	case k.Key == flatte.KeyEnter:
-		switch {
-		case id == "":
-		case s.dirs[id]:
-			s.tree.Toggle(id)
-		default:
-			s.open(id, fx)
-		}
+		s.activate(id, fx)
 	}
 }
 
 func (s *State) editorKey(k flatte.KeyEvent) {
-	page := measure(s.width, s.height).bodyRows
+	page := max(s.editorRows, 1)
 	switch {
 	case k.Key == flatte.KeyUp || isRune(k, 'k'):
 		s.file.scroll--
@@ -195,7 +287,7 @@ func (s *State) editorKey(k flatte.KeyEvent) {
 }
 
 func (s *State) clampScroll() {
-	maxScroll := max(len(s.file.lines)-measure(s.width, s.height).bodyRows, 0)
+	maxScroll := max(len(s.file.lines)-s.editorRows, 0)
 	s.file.scroll = min(max(s.file.scroll, 0), maxScroll)
 }
 

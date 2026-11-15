@@ -1,25 +1,25 @@
  penne  ·  project                                                                                            8 entries
- Files                  │ No file open                                                         │ Sessions
- ▸ cmd                  │ Select a file in the tree and press enter.                           │ No agent sessions yet.
- ▸ docs                 │                                                                      │
-   logo.bin             │                                                                      │
-   long.txt             │                                                                      │
-   README.md            │                                                                      │
-                        │                                                                      │
-                        │                                                                      │
-                        │                                                                      │
-                        │                                                                      │
-                        │                                                                      │
-                        │                                                                      │
-                        │                                                                      │
-                        │                                                                      │
-                        │                                                                      │
-                        │                                                                      │
-                        │                                                                      │
-                        │                                                                      │
-                        │                                                                      │
-                        │                                                                      │
-                        │                                                                      │
-                        │                                                                      │
- files                                                                          tab focus  ↑↓ move  enter open  ^q quit
-[title project — penne]
+╭──────────────────────╮ ╭──────────────────────────────────────────────────────────────────╮ ╭────────────────────────╮
+│ Files                │ │ No file open                                                     │ │ Sessions               │
+│ ▸ cmd                │ │ Select a file in the tree and press enter.                       │ │ No agent sessions yet. │
+│ ▸ docs               │ │                                                                  │ │                        │
+│   logo.bin           │ │                                                                  │ │                        │
+│   long.txt           │ │                                                                  │ │                        │
+│   README.md          │ │                                                                  │ │                        │
+│                      │ │                                                                  │ │                        │
+│                      │ │                                                                  │ │                        │
+│                      │ │                                                                  │ │                        │
+│                      │ │                                                                  │ │                        │
+│                      │ │                                                                  │ │                        │
+│                      │ │                                                                  │ │                        │
+│                      │ │                                                                  │ │                        │
+│                      │ │                                                                  │ │                        │
+│                      │ │                                                                  │ │                        │
+│                      │ │                                                                  │ │                        │
+│                      │ │                                                                  │ │                        │
+│                      │ │                                                                  │ │                        │
+│                      │ │                                                                  │ │                        │
+│                      │ │                                                                  │ │                        │
+╰──────────────────────╯ ╰──────────────────────────────────────────────────────────────────╯ ╰────────────────────────╯
+ files                                                                                   tab focus  ↑↓ move  enter open
+[title project — Penne]

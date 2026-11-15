@@ -39,8 +39,23 @@ maps them. Read the index first.
 ```bash
 go test ./...
 go vet ./... && GOOS=windows go vet ./...
-go run ./cmd/penne [path]
+go run ./cmd/penne [path]          # native macOS window (primary surface)
+go run ./cmd/penne -tui [path]     # terminal (secondary; needs a real TTY)
+go run ./cmd/penne -snapshot out.png [-open file] [-dark=false] [path]
 ```
+
+The native macOS window is the primary surface. The terminal is secondary
+and is also where golden snapshots run. Verify GUI changes visually with
+`-snapshot` (offscreen, no display needed), in both themes.
+
+### Flatte dependency
+
+`go.mod` pins published Flatte releases. For Flatte changes that Penne
+needs, a local, gitignored `go.work` can point at a Flatte checkout (`use .
+../flat/<checkout> ../flat/<checkout>/window`). Always confirm with
+`GOWORK=off go build ./... && GOWORK=off go test ./...` before committing,
+since that is what CI and other contributors build. Bump `go.mod` once
+Flatte releases the change.
 
 Golden snapshots have no auto-update flag: edit the golden under `testdata/`
 by hand when a view change is intentional. Goldens are ANSI-stripped and

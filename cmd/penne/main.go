@@ -1,29 +1,79 @@
-// Command penne is a review-first IDE.
+// Command penne is a review-first IDE. It opens a native window on macOS;
+// -tui runs it in the terminal instead (the default on other platforms).
 package main
 
 import (
 	"context"
+	"flag"
 	"fmt"
+	"image/png"
 	"os"
 	"path/filepath"
 
 	"github.com/lunguini/flatte"
+	"github.com/lunguini/flatte/window"
 
 	"github.com/lunguini/penne/internal/app"
 )
 
 func main() {
+	tui := flag.Bool("tui", !window.Supported(), "run in the terminal instead of a window")
+	snapshot := flag.String("snapshot", "", "render the first window frame to this PNG and exit")
+	open := flag.String("open", "", "with -snapshot: file to show, relative to the project")
+	dark := flag.Bool("dark", true, "with -snapshot: dark theme (false: light)")
+	flag.Usage = func() {
+		fmt.Fprintln(flag.CommandLine.Output(), "usage: penne [flags] [project-dir]")
+		flag.PrintDefaults()
+	}
+	flag.Parse()
+	if err := run(*tui, *snapshot, *open, *dark); err != nil {
+		fmt.Fprintln(os.Stderr, "penne:", err)
+		os.Exit(1)
+	}
+}
+
+func run(tui bool, snapshot, open string, dark bool) error {
 	root := "."
-	if len(os.Args) > 1 {
-		root = os.Args[1]
+	if flag.NArg() > 0 {
+		root = flag.Arg(0)
 	}
 	abs, err := filepath.Abs(root)
 	if err != nil {
-		fmt.Fprintln(os.Stderr, "penne:", err)
-		os.Exit(1)
+		return err
 	}
-	if err := flatte.Run(context.Background(), app.App(app.New(abs)), flatte.WithoutDefaultQuit()); err != nil {
-		fmt.Fprintln(os.Stderr, "penne:", err)
-		os.Exit(1)
+	opts := window.Options{
+		Title: "Penne", Width: 140, Height: 44, MinWidth: 80, MinHeight: 20,
+		Autosave: "penne.main",
 	}
+	if snapshot != "" {
+		th := window.Dark()
+		if !dark {
+			th = window.Light()
+		}
+		opts.Theme = &th
+		return writeSnapshot(snapshot, app.App(app.NewScanned(abs, open)), opts)
+	}
+	runOpts := []flatte.Option{flatte.WithoutDefaultQuit(), flatte.WithMouse(flatte.MouseModeCellMotion)}
+	if !tui {
+		// A native window on macOS (a canvas in a browser); other platforms
+		// fall back to the terminal.
+		runOpts = append(runOpts, opts)
+	}
+	return flatte.Run(context.Background(), app.App(app.New(abs)), runOpts...)
+}
+
+func writeSnapshot(path string, a flatte.App[app.State], opts window.Options) error {
+	img, err := window.Snapshot(a, opts, 2)
+	if err != nil {
+		return err
+	}
+	f, err := os.Create(path)
+	if err != nil {
+		return err
+	}
+	if err := png.Encode(f, img); err != nil {
+		f.Close()
+		return err
+	}
+	return f.Close()
 }

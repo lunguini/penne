@@ -10,9 +10,9 @@ needs your attention). It is also a capable editor: LSP-powered navigation,
 completion, and diagnostics, with calm, readable defaults.
 
 Penne is agent-neutral and local-first: bring the CLI agents and models you
-already use. It is built on [Flatte](https://github.com/lunguini/flatte), so
-the same app runs in a terminal (including over SSH), as a native window, and
-in the browser.
+already use. Penne is a native macOS app first. Because it is built on
+[Flatte](https://github.com/lunguini/flatte), the same app also runs in a
+terminal (including over SSH), and later in the browser.
 
 > **Status:** early development. Nothing here is usable yet.
 

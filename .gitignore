@@ -2,3 +2,5 @@
 .idea/
 .cache/
 /penne
+go.work
+go.work.sum

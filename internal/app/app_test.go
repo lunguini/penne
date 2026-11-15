@@ -89,7 +89,10 @@ func TestEditorScrollClamps(t *testing.T) {
 	d.Send(key(flatte.KeyEnter))
 	d.Settle()
 	s := d.State()
-	rows := measure(120, 24).bodyRows
+	rows := s.editorRows
+	if rows <= 0 || rows >= 60 {
+		t.Fatalf("editorRows = %d, want the laid-out body height", rows)
+	}
 
 	d.Send(key(flatte.KeyUp))
 	if s.file.scroll != 0 {
@@ -188,7 +191,7 @@ func TestScanErrorIsShown(t *testing.T) {
 	d := flatest.Start(App(New("testdata/missing")), 120)
 	defer d.Close()
 	got := frameText(d.Settle())
-	if !strings.Contains(got, "scan failed") || !strings.Contains(got, "no such file") {
+	if !strings.Contains(got, "scan failed") || !strings.Contains(got, "Cannot read folder:") || !strings.Contains(got, "directory") {
 		t.Fatalf("scan error frame:\n%s", got)
 	}
 }
@@ -231,5 +234,64 @@ func TestBaseName(t *testing.T) {
 		if got := baseName(in); got != want {
 			t.Fatalf("baseName(%q) = %q, want %q", in, got, want)
 		}
+	}
+}
+
+func click(x, y int) flatte.MouseEvent {
+	return flatte.MouseEvent{X: x, Y: y, Button: flatte.MouseLeft, Action: flatte.MousePress}
+}
+
+func TestClickTreeRowOpensFileAndTogglesFolder(t *testing.T) {
+	d := start(t, 120)
+	// Rows start below the header (0), border (1), and pane title (2):
+	// cmd 3, docs 4, logo.bin 5, long.txt 6, README.md 7.
+	d.Send(click(8, 6))
+	d.Settle()
+	s := d.State()
+	if s.file.path != "long.txt" || s.tree.CursorID() != "long.txt" {
+		t.Fatalf("click opened %q, cursor %q; want long.txt", s.file.path, s.tree.CursorID())
+	}
+	if s.focused() != PaneEditor {
+		t.Fatalf("focus after open = %v, want editor", s.focused())
+	}
+	d.Send(click(8, 3))
+	if row, ok := s.cursorRow(); !ok || row.ID != "cmd" || !row.Expanded {
+		t.Fatalf("click on folder: row = %+v, want cmd expanded", row)
+	}
+	if s.focused() != PaneTree {
+		t.Fatalf("focus after folder click = %v, want files", s.focused())
+	}
+}
+
+func TestWheelScrollsEditor(t *testing.T) {
+	d := start(t, 120)
+	selectPath(t, d, "long.txt")
+	d.Send(key(flatte.KeyEnter))
+	d.Settle()
+	wheel := func(b flatte.MouseButton) {
+		d.Send(flatte.MouseEvent{X: 60, Y: 10, Button: b, Action: flatte.MousePress})
+	}
+	wheel(flatte.MouseWheelDown)
+	if got := d.State().file.scroll; got != wheelLines {
+		t.Fatalf("scroll after wheel down = %d, want %d", got, wheelLines)
+	}
+	wheel(flatte.MouseWheelUp)
+	wheel(flatte.MouseWheelUp)
+	if got := d.State().file.scroll; got != 0 {
+		t.Fatalf("scroll after wheel up = %d, want 0", got)
+	}
+}
+
+func TestLayoutSetsPaneHeights(t *testing.T) {
+	d := start(t, 120)
+	s := d.State()
+	// 24 rows - header - status - two border rows - pane title = 19.
+	if s.editorRows != 19 || s.treeRows != 19 {
+		t.Fatalf("editorRows=%d treeRows=%d, want 19", s.editorRows, s.treeRows)
+	}
+	d.Send(flatte.ResizeEvent{Width: 120, Height: 40})
+	d.Frame()
+	if s.editorRows != 35 {
+		t.Fatalf("after resize editorRows=%d, want 35", s.editorRows)
 	}
 }
