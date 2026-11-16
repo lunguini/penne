@@ -53,7 +53,11 @@ var (
 // never mutates it.
 func View(s *State, ctx flatte.RenderContext) flatte.Frame {
 	g := ctx.Graphical
-	cols := []layout.Node{s.treePane(ctx.Width, g, ctx.Appearance), vrule(g), s.editorPane(g, ctx.Appearance)}
+	var editorCol layout.Node = s.editorPane(g, ctx.Appearance)
+	if s.terms.open {
+		editorCol = layout.Col{NodeBase: layout.NodeBase{W: layout.Grow(1)}, Children: []layout.Node{editorCol, hrule(g), s.terminalPanel(g, ctx.Height)}}
+	}
+	cols := []layout.Node{s.treePane(ctx.Width, g, ctx.Appearance), vrule(g), editorCol}
 	if ctx.Width >= sessionsHideBelow {
 		cols = append(cols, vrule(g), s.sessionsPane(ctx.Width))
 	}
@@ -255,7 +259,7 @@ func (s *State) editorPane(g bool, a flatte.Appearance) layout.Node {
 		Children: []layout.Node{content},
 	})
 	return layout.Col{
-		NodeBase: layout.NodeBase{ID: idEditorPane, W: layout.Grow(1), Box: layout.Box{Fill: layout.FillField}},
+		NodeBase: layout.NodeBase{ID: idEditorPane, W: layout.Grow(1), H: layout.Grow(1), Box: layout.Box{Fill: layout.FillField}},
 		Children: kids,
 	}
 }

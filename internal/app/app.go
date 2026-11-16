@@ -21,6 +21,7 @@ const (
 	PaneTree Pane = iota
 	PaneEditor
 	PaneSessions
+	PaneTerminal // the terminal panel; skipped by Tab while it is hidden
 	paneCount
 )
 
@@ -32,6 +33,8 @@ func (p Pane) String() string {
 		return "editor"
 	case PaneSessions:
 		return "sessions"
+	case PaneTerminal:
+		return "terminal"
 	}
 	return "?"
 }
@@ -64,6 +67,7 @@ type State struct {
 	notice         string // a one-line message for the status bar; cleared by the next key
 	find           findState
 	quick          quickOpen
+	terms          terminals
 	recent         []string // opened files, most recent first (quick open)
 }
 
@@ -187,6 +191,10 @@ func Handle(s *State, ev flatte.Event, fx flatte.Effects[State]) {
 		switch {
 		case s.quick.open:
 			s.quickPaste(e.Text, fx)
+		case s.focused() == PaneTerminal:
+			if tm := s.terms.current(); tm != nil && !tm.exited {
+				tm.screen.Paste(e.Text)
+			}
 		case s.focused() == PaneEditor && s.find.open && s.find.focused:
 			s.findPaste(e.Text, fx)
 		case s.focused() == PaneEditor:
@@ -210,6 +218,10 @@ func (s *State) adoptLayout(rects map[string]layout.Rect) {
 		s.editorBody = r
 		s.editorRows = r.H
 		s.clampScroll()
+	}
+	if r, ok := rects[idTermBody]; ok {
+		r.W-- // the body's left padding
+		s.adoptTermSize(r)
 	}
 }
 
@@ -275,6 +287,8 @@ func (s *State) mouse(m flatte.MouseEvent, fx flatte.Effects[State]) {
 		}
 	case m.Target == idSessionsPane && m.Button == flatte.MouseLeft:
 		s.focus.Select(int(PaneSessions))
+	case (m.Target == idTermBody || m.Target == idTermPanel) && m.Button == flatte.MouseLeft:
+		s.focus.Select(int(PaneTerminal))
 	}
 }
 
@@ -303,8 +317,15 @@ func (s *State) key(k flatte.KeyEvent, fx flatte.Effects[State]) {
 		s.quickKey(k, fx)
 		return
 	}
-	if command(k, 'p') {
-		s.openQuick()
+	if isTermToggle(k) {
+		s.toggleTerminal(fx)
+		return
+	}
+	if s.focused() == PaneTerminal {
+		s.terminalKey(k, fx)
+		return
+	}
+	if s.globalKey(k, fx) {
 		return
 	}
 	// The editor takes keys first: Tab types a tab there. Escape steps back:
@@ -332,10 +353,10 @@ func (s *State) key(k flatte.KeyEvent, fx flatte.Effects[State]) {
 	}
 	switch {
 	case k.Key == flatte.KeyTab && k.Mod.Contains(flatte.ModShift):
-		s.focus.Prev()
+		s.cycleFocus(-1)
 		return
 	case k.Key == flatte.KeyTab:
-		s.focus.Next()
+		s.cycleFocus(1)
 		return
 	}
 	if s.focused() == PaneTree {
@@ -464,4 +485,33 @@ func findEntry(e *workspace.Entry, path string) *workspace.Entry {
 		}
 	}
 	return nil
+}
+
+// globalKey handles the bindings that work from any pane (the terminal
+// passes only ⌘ chords here, so Ctrl+P still reaches the shell).
+func (s *State) globalKey(k flatte.KeyEvent, fx flatte.Effects[State]) bool {
+	switch {
+	case command(k, 'p'):
+		s.openQuick()
+	case command(k, 's') && s.file.ready():
+		s.save(fx)
+	default:
+		return false
+	}
+	return true
+}
+
+// cycleFocus moves focus to the next (dir 1) or previous (-1) pane,
+// skipping the terminal while its panel is hidden.
+func (s *State) cycleFocus(dir int) {
+	for range int(paneCount) {
+		if dir > 0 {
+			s.focus.Next()
+		} else {
+			s.focus.Prev()
+		}
+		if s.focused() != PaneTerminal || s.terms.open {
+			return
+		}
+	}
 }

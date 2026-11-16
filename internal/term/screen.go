@@ -1,0 +1,245 @@
+// Package term is Penne's terminal: a process in a pseudo-terminal (Proc)
+// and the screen its output draws (Screen). The rest of Penne sees only
+// these types; the emulator (charmbracelet/x/vt) and the PTY library
+// (aymanbagabas/go-pty) stay behind them, so either can be replaced.
+//
+// A Screen belongs to the app's loop: output is fed to it there, keys are
+// sent from there, and View reads it there. Bytes the terminal sends back
+// (keys, and the emulator's own replies to queries such as cursor-position
+// reports) leave through a queue that never blocks the loop.
+package term
+
+import (
+	"image/color"
+	"io"
+	"strings"
+	"sync"
+
+	uv "github.com/charmbracelet/ultraviolet"
+	"github.com/charmbracelet/x/ansi"
+	"github.com/charmbracelet/x/vt"
+
+	"github.com/lunguini/flatte"
+)
+
+// Screen is a terminal screen: what a program's output has drawn, plus its
+// scrollback, modes, and title.
+type Screen struct {
+	emu   *vt.Emulator
+	out   *Queue // bytes for the program (keys, paste, replies)
+	title string
+	cwd   string
+	alt   bool
+	modes map[ansi.Mode]bool // set modes, as the emulator reports them
+	done  chan struct{}      // the pump has stopped
+}
+
+// NewScreen returns a cols×rows screen whose input bytes go to out.
+func NewScreen(cols, rows int, out *Queue) *Screen {
+	s := &Screen{emu: vt.NewEmulator(max(cols, 1), max(rows, 1)), out: out, modes: map[ansi.Mode]bool{}, done: make(chan struct{})}
+	s.emu.SetScrollbackSize(10_000)
+	s.emu.SetCallbacks(vt.Callbacks{
+		Title:            func(t string) { s.title = t },
+		WorkingDirectory: func(d string) { s.cwd = d },
+		AltScreen:        func(on bool) { s.alt = on },
+		EnableMode:       func(m ansi.Mode) { s.modes[m] = true },
+		DisableMode:      func(m ansi.Mode) { delete(s.modes, m) },
+	})
+	// The emulator writes input to an unbuffered pipe, during Write too (its
+	// replies), so something must always be reading it: this pump moves it
+	// to the queue at once.
+	go func() {
+		defer close(s.done)
+		buf := make([]byte, 4096)
+		for {
+			n, err := s.emu.Read(buf)
+			if n > 0 {
+				out.Push(buf[:n])
+			}
+			if err != nil {
+				return
+			}
+		}
+	}()
+	return s
+}
+
+// Close stops the pump. It closes the emulator's pipe itself rather than
+// calling the emulator's Close, which would race with the pump's Read.
+func (s *Screen) Close() {
+	if pw, ok := s.emu.InputPipe().(*io.PipeWriter); ok {
+		pw.CloseWithError(io.EOF)
+	}
+	<-s.done
+}
+
+// Feed applies program output.
+func (s *Screen) Feed(p []byte) { s.emu.Write(p) }
+
+// Resize changes the screen size.
+func (s *Screen) Resize(cols, rows int) {
+	if cols > 0 && rows > 0 && (cols != s.emu.Width() || rows != s.emu.Height()) {
+		s.emu.Resize(cols, rows)
+	}
+}
+
+// Size is the screen size in cells.
+func (s *Screen) Size() (cols, rows int) { return s.emu.Width(), s.emu.Height() }
+
+// Title is the last title the program set ("" for none).
+func (s *Screen) Title() string { return s.title }
+
+// Dir is the working directory the program last reported (OSC 7), or "".
+func (s *Screen) Dir() string { return s.cwd }
+
+// AltScreen reports a full-screen program (vim, less, an agent's TUI).
+func (s *Screen) AltScreen() bool { return s.alt }
+
+// Cursor is the cursor cell; ok is false while the program hides it.
+func (s *Screen) Cursor() (x, y int, ok bool) {
+	p := s.emu.CursorPosition()
+	return p.X, p.Y, !s.emu.CursorHidden()
+}
+
+// Text is the screen as plain text, one line per row, trailing spaces cut.
+func (s *Screen) Text() string {
+	lines := strings.Split(s.emu.String(), "\n")
+	for i, l := range lines {
+		lines[i] = strings.TrimRight(l, " ")
+	}
+	return strings.Join(lines, "\n")
+}
+
+// Render is the screen as styled text (SGR sequences), one line per row:
+// what a layout Text node draws in a terminal or a window.
+func (s *Screen) Render() string { return s.emu.Render() }
+
+// SetColors sets the default foreground and background (the theme's), used
+// where the program sets none and reported when it asks.
+func (s *Screen) SetColors(fg, bg color.Color) {
+	s.emu.SetDefaultForegroundColor(fg)
+	s.emu.SetDefaultBackgroundColor(bg)
+}
+
+// Paste sends text as a paste (bracketed when the program asked for it).
+func (s *Screen) Paste(text string) { s.emu.Paste(text) }
+
+// Key sends a key press; ok is false for keys the terminal has no encoding
+// for.
+func (s *Screen) Key(k flatte.KeyEvent) (ok bool) {
+	ev, ok := keyEvent(k)
+	if ok {
+		s.emu.SendKey(ev)
+	}
+	return ok
+}
+
+// Focus reports focus changes to programs that asked for them.
+func (s *Screen) Focus(on bool) {
+	if on {
+		s.emu.Focus()
+	} else {
+		s.emu.Blur()
+	}
+}
+
+// MouseMode reports whether the program asked for mouse events (then
+// clicks and wheel go to it; otherwise the wheel scrolls back).
+func (s *Screen) MouseMode() bool {
+	for _, m := range []ansi.Mode{ansi.ModeMouseX10, ansi.ModeMouseNormal, ansi.ModeMouseButtonEvent, ansi.ModeMouseAnyEvent} {
+		if s.modes[m] {
+			return true
+		}
+	}
+	return false
+}
+
+// keyEvent maps a Flatte key to the emulator's.
+func keyEvent(k flatte.KeyEvent) (uv.KeyPressEvent, bool) {
+	var mod uv.KeyMod
+	if k.Mod.Contains(flatte.ModShift) {
+		mod |= uv.ModShift
+	}
+	if k.Mod.Contains(flatte.ModAlt) {
+		mod |= uv.ModAlt
+	}
+	if k.Mod.Contains(flatte.ModCtrl) {
+		mod |= uv.ModCtrl
+	}
+	codes := map[flatte.Key]rune{
+		flatte.KeyUp: uv.KeyUp, flatte.KeyDown: uv.KeyDown, flatte.KeyLeft: uv.KeyLeft, flatte.KeyRight: uv.KeyRight,
+		flatte.KeyEnter: uv.KeyEnter, flatte.KeyTab: uv.KeyTab, flatte.KeyBackspace: uv.KeyBackspace,
+		flatte.KeyEscape: uv.KeyEscape, flatte.KeyDelete: uv.KeyDelete, flatte.KeyHome: uv.KeyHome,
+		flatte.KeyEnd: uv.KeyEnd, flatte.KeyPageUp: uv.KeyPgUp, flatte.KeyPageDown: uv.KeyPgDown,
+		flatte.KeyF1: uv.KeyF1, flatte.KeyF2: uv.KeyF2, flatte.KeyF3: uv.KeyF3, flatte.KeyF4: uv.KeyF4,
+		flatte.KeyF5: uv.KeyF5, flatte.KeyF6: uv.KeyF6, flatte.KeyF7: uv.KeyF7, flatte.KeyF8: uv.KeyF8,
+		flatte.KeyF9: uv.KeyF9, flatte.KeyF10: uv.KeyF10, flatte.KeyF11: uv.KeyF11, flatte.KeyF12: uv.KeyF12,
+	}
+	switch {
+	case k.Key == flatte.KeyCtrlC:
+		return uv.KeyPressEvent{Code: 'c', Mod: uv.ModCtrl}, true
+	case k.Key == flatte.KeyCharacter && k.Rune != 0:
+		ev := uv.KeyPressEvent{Code: k.Rune, Mod: mod}
+		if mod&(uv.ModCtrl|uv.ModAlt) == 0 {
+			ev.Text = string(k.Rune)
+		}
+		if mod&uv.ModCtrl != 0 && k.Rune >= 'A' && k.Rune <= 'Z' {
+			ev.Code = k.Rune - 'A' + 'a'
+		}
+		return ev, true
+	}
+	if c, ok := codes[k.Key]; ok {
+		return uv.KeyPressEvent{Code: c, Mod: mod}, true
+	}
+	return uv.KeyPressEvent{}, false
+}
+
+// Queue is an unbounded byte queue: Push never blocks, Pop waits. It
+// carries input from the loop to the goroutine writing the PTY, so a
+// program that stops reading its input can never stall the UI.
+type Queue struct {
+	mu     sync.Mutex
+	cond   *sync.Cond
+	buf    []byte
+	closed bool
+}
+
+// NewQueue returns an empty queue.
+func NewQueue() *Queue {
+	q := &Queue{}
+	q.cond = sync.NewCond(&q.mu)
+	return q
+}
+
+// Push appends p (copied).
+func (q *Queue) Push(p []byte) {
+	q.mu.Lock()
+	if !q.closed {
+		q.buf = append(q.buf, p...)
+		q.cond.Signal()
+	}
+	q.mu.Unlock()
+}
+
+// Pop waits for bytes and takes them all; ok is false once the queue is
+// closed and empty.
+func (q *Queue) Pop() (p []byte, ok bool) {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	for len(q.buf) == 0 && !q.closed {
+		q.cond.Wait()
+	}
+	if len(q.buf) == 0 {
+		return nil, false
+	}
+	p, q.buf = q.buf, nil
+	return p, true
+}
+
+// Close wakes Pop for good; pending bytes are still delivered.
+func (q *Queue) Close() {
+	q.mu.Lock()
+	q.closed = true
+	q.cond.Broadcast()
+	q.mu.Unlock()
+}

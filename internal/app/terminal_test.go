@@ -1,0 +1,133 @@
+//go:build !windows
+
+package app
+
+import (
+	"fmt"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/lunguini/flatte"
+	"github.com/lunguini/flatte/flatest"
+
+	"github.com/lunguini/penne/internal/term"
+)
+
+// withShell makes new terminals run script (sh -c) instead of a login
+// shell: the test driver settles background work to completion, so each
+// script must end on its own.
+func withShell(t *testing.T, script string) {
+	t.Helper()
+	old := startTerm
+	startTerm = func(dir string, cols, rows int, in *term.Queue) (*term.Proc, error) {
+		return term.Start(term.Spec{Argv: []string{"/bin/sh", "-c", script}, Dir: dir, Cols: cols, Rows: rows}, in)
+	}
+	t.Cleanup(func() { startTerm = old })
+}
+
+// settle runs Settle with a deadline, so a terminal that never exits fails
+// the test instead of hanging it.
+func settle(t *testing.T, d *flatest.Driver[State]) {
+	t.Helper()
+	done := make(chan struct{})
+	go func() { d.Settle(); close(done) }()
+	select {
+	case <-done:
+	case <-time.After(10 * time.Second):
+		t.Fatal("settle: a terminal did not finish")
+	}
+}
+
+func cmdJ() flatte.KeyEvent {
+	return flatte.KeyEvent{Key: flatte.KeyCharacter, Rune: 'j', Mod: flatte.ModSuper}
+}
+
+func TestTerminalRunsAShellUnderTheEditor(t *testing.T) {
+	withShell(t, `read line; stty size; echo "got:$line"; exit 4`) // typing comes after the first layout
+	d, _ := editing(t, "README.md")
+	s := d.State()
+	d.Send(cmdJ())
+	if !s.terms.open || s.focused() != PaneTerminal || len(s.terms.list) != 1 {
+		t.Fatalf("⌘J: open=%v focus=%v terminals=%d", s.terms.open, s.focused(), len(s.terms.list))
+	}
+	if !strings.Contains(frameText(d.Frame()), "TERMINAL") {
+		t.Fatalf("panel not drawn:\n%s", frameText(d.Frame()))
+	}
+	// Keys go to the shell, Tab and Ctrl-letters included.
+	typeText(d, "hi there")
+	d.Send(key(flatte.KeyEnter))
+	settle(t, d)
+	tm := s.terms.current()
+	text := tm.screen.Text()
+	if want := fmt.Sprintf("%d %d", s.terms.rows, s.terms.cols); !strings.Contains(text, want) {
+		t.Fatalf("the shell saw a size other than the panel's (%s):\n%s", want, text)
+	}
+	if !strings.Contains(text, "got:hi there") || !tm.exited || tm.code != 4 {
+		t.Fatalf("exit=%v code=%d screen:\n%s", tm.exited, tm.code, text)
+	}
+	if !strings.Contains(frameText(d.Frame()), "Process exited (4) · Enter to close") {
+		t.Fatalf("exit not shown:\n%s", frameText(d.Frame()))
+	}
+	// Enter closes an exited terminal; the last one hides the panel.
+	d.Send(key(flatte.KeyEnter))
+	if s.terms.open || len(s.terms.list) != 0 || s.focused() != PaneEditor {
+		t.Fatalf("after close: open=%v terminals=%d focus=%v", s.terms.open, len(s.terms.list), s.focused())
+	}
+}
+
+func TestTerminalTogglesFocusAndKeepsPenneShortcuts(t *testing.T) {
+	withShell(t, `read a; echo "a:$a"`)
+	d, _ := editing(t, "README.md")
+	s := d.State()
+	d.Send(cmdJ())
+	d.Send(cmdJ()) // from the terminal: back to the editor, panel stays
+	if !s.terms.open || s.focused() != PaneEditor {
+		t.Fatalf("second ⌘J: open=%v focus=%v", s.terms.open, s.focused())
+	}
+	d.Send(flatte.KeyEvent{Key: flatte.KeyCharacter, Rune: '`', Mod: flatte.ModCtrl}) // Ctrl+` too
+	if s.focused() != PaneTerminal {
+		t.Fatal("Ctrl+` did not focus the terminal")
+	}
+	d.Send(cmdKey('p')) // ⌘P works from the terminal
+	if !s.quick.open {
+		t.Fatal("⌘P did not open quick open from the terminal")
+	}
+	d.Send(key(flatte.KeyEscape))
+	d.Send(flatte.PasteEvent{Text: "pasted"})
+	d.Send(key(flatte.KeyEnter))
+	settle(t, d)
+	if !strings.Contains(s.terms.current().screen.Text(), "a:pasted") {
+		t.Fatalf("paste did not reach the shell:\n%s", s.terms.current().screen.Text())
+	}
+	// ⌘W closes it.
+	d.Send(cmdKey('w'))
+	if len(s.terms.list) != 0 || s.terms.open {
+		t.Fatal("⌘W did not close the terminal")
+	}
+}
+
+func TestTabSkipsAHiddenTerminal(t *testing.T) {
+	d, _ := editing(t, "README.md")
+	s := d.State()
+	seen := map[Pane]bool{}
+	for range 8 {
+		d.Send(key(flatte.KeyEscape)) // leave the editor so Tab cycles panes
+		d.Send(key(flatte.KeyTab))
+		seen[s.focused()] = true
+	}
+	if seen[PaneTerminal] {
+		t.Fatal("Tab focused a hidden terminal")
+	}
+}
+
+func TestTerminalStartFailureIsShown(t *testing.T) {
+	old := startTerm
+	startTerm = func(string, int, int, *term.Queue) (*term.Proc, error) { return nil, fmt.Errorf("no pty") }
+	t.Cleanup(func() { startTerm = old })
+	d, _ := editing(t, "README.md")
+	d.Send(cmdJ())
+	if !strings.Contains(frameText(d.Frame()), "Could not start a shell: no pty") {
+		t.Fatalf("failure not shown:\n%s", frameText(d.Frame()))
+	}
+}
