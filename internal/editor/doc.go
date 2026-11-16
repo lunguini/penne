@@ -443,3 +443,111 @@ func Advance(w int, g string) int {
 	}
 	return w + ansi.StringWidth(g)
 }
+
+// WordLeft moves to the start of the word before the cursor: back over
+// separators (spaces, punctuation), then over the word — the macOS ⌥←. At
+// a line start it goes to the previous line's end.
+func (d *Doc) WordLeft(extend bool) { d.SetCursor(d.wordLeft(d.cursor), extend) }
+
+// WordRight moves to the end of the word after the cursor: over
+// separators, then over the word — the macOS ⌥→. At a line end it goes to
+// the next line's start.
+func (d *Doc) WordRight(extend bool) { d.SetCursor(d.wordRight(d.cursor), extend) }
+
+// DeleteWordBackward deletes the selection, or from the cursor back to
+// WordLeft's position (⌥⌫). ok is false when there is nothing to delete.
+func (d *Doc) DeleteWordBackward() (Edit, bool) {
+	if from, to, ok := d.Selection(); ok {
+		return d.replace(from, to, "", groupNone), true
+	}
+	from := d.wordLeft(d.cursor)
+	if from == d.cursor {
+		return Edit{}, false
+	}
+	return d.replace(from, d.cursor, "", groupNone), true
+}
+
+// DeleteWordForward deletes the selection, or from the cursor to
+// WordRight's position (⌥⌦).
+func (d *Doc) DeleteWordForward() (Edit, bool) {
+	if from, to, ok := d.Selection(); ok {
+		return d.replace(from, to, "", groupNone), true
+	}
+	to := d.wordRight(d.cursor)
+	if to == d.cursor {
+		return Edit{}, false
+	}
+	return d.replace(d.cursor, to, "", groupNone), true
+}
+
+// DeleteToLineStart deletes the selection, or from the line start to the
+// cursor (⌘⌫); at a line start it joins with the previous line.
+func (d *Doc) DeleteToLineStart() (Edit, bool) {
+	if from, to, ok := d.Selection(); ok {
+		return d.replace(from, to, "", groupNone), true
+	}
+	if d.cursor.Col == 0 {
+		return d.Backspace()
+	}
+	return d.replace(buffer.Pos{Line: d.cursor.Line}, d.cursor, "", groupNone), true
+}
+
+func (d *Doc) wordLeft(p buffer.Pos) buffer.Pos {
+	p = d.text.Clamp(p)
+	if p.Col == 0 {
+		return d.prev(p)
+	}
+	segs := graphemes(d.text.Line(p.Line)[:p.Col])
+	i := len(segs) - 1
+	for i >= 0 && segs[i].class != classWord {
+		i--
+	}
+	for i > 0 && segs[i-1].class == classWord {
+		i--
+	}
+	if i < 0 {
+		return buffer.Pos{Line: p.Line}
+	}
+	return buffer.Pos{Line: p.Line, Col: segs[i].start}
+}
+
+func (d *Doc) wordRight(p buffer.Pos) buffer.Pos {
+	p = d.text.Clamp(p)
+	line := d.text.Line(p.Line)
+	if p.Col >= len(line) {
+		return d.next(p)
+	}
+	segs := graphemes(line[p.Col:])
+	i := 0
+	for i < len(segs) && segs[i].class != classWord {
+		i++
+	}
+	for i < len(segs) && segs[i].class == classWord {
+		i++
+	}
+	if i == len(segs) {
+		return buffer.Pos{Line: p.Line, Col: len(line)}
+	}
+	return buffer.Pos{Line: p.Line, Col: p.Col + segs[i].start}
+}
+
+const (
+	classOther = 0
+	classWord  = 1
+	classSpace = 2
+)
+
+type grapheme struct{ start, class int }
+
+// graphemes splits s into graphemes with their byte offsets and word classes.
+func graphemes(s string) []grapheme {
+	var out []grapheme
+	off := 0
+	for state, rest := -1, s; rest != ""; {
+		var g string
+		g, rest, _, state = uniseg.FirstGraphemeClusterInString(rest, state)
+		out = append(out, grapheme{off, classOf(g)})
+		off += len(g)
+	}
+	return out
+}

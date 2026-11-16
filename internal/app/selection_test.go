@@ -152,3 +152,52 @@ func TestEmojiCaretMatchesRendering(t *testing.T) {
 		t.Fatalf("emoji renders %d cells wide", lipgloss.Width(rendered[:before]))
 	}
 }
+
+func TestOptionWordKeys(t *testing.T) {
+	d, _ := editing(t, "cmd/demo/main.go")
+	s := d.State()
+	k := func(key flatte.Key, mods flatte.Mod) flatte.KeyEvent { return flatte.KeyEvent{Key: key, Mod: mods} }
+	// ⌥⇧→ twice on "package main" selects word by word.
+	d.Send(k(flatte.KeyRight, flatte.ModAlt|flatte.ModShift))
+	if got := s.file.doc.SelectedText(); got != "package" {
+		t.Fatalf("⌥⇧→ selected %q", got)
+	}
+	d.Send(k(flatte.KeyRight, flatte.ModAlt|flatte.ModShift))
+	if got := s.file.doc.SelectedText(); got != "package main" {
+		t.Fatalf("⌥⇧→ ×2 selected %q", got)
+	}
+	d.Send(k(flatte.KeyLeft, flatte.ModAlt|flatte.ModShift))
+	if got := s.file.doc.SelectedText(); got != "package " {
+		t.Fatalf("⌥⇧← shrank to %q", got)
+	}
+	// ⌥← without shift moves and collapses.
+	d.Send(k(flatte.KeyEnd, 0))
+	d.Send(k(flatte.KeyLeft, flatte.ModAlt))
+	if c := s.file.doc.Cursor(); c != (buffer.Pos{Col: 8}) {
+		t.Fatalf("⌥← → %v", c)
+	}
+	// Terminal spellings: Ctrl+→ and readline Alt+b.
+	d.Send(k(flatte.KeyRight, flatte.ModCtrl))
+	if c := s.file.doc.Cursor(); c != (buffer.Pos{Col: 12}) {
+		t.Fatalf("ctrl+→ → %v", c)
+	}
+	d.Send(flatte.KeyEvent{Key: flatte.KeyCharacter, Rune: 'b', Mod: flatte.ModAlt})
+	if c := s.file.doc.Cursor(); c != (buffer.Pos{Col: 8}) || s.file.doc.Line(0) != "package main" {
+		t.Fatalf("alt+b → %v, line %q", c, s.file.doc.Line(0))
+	}
+	// A window's ⌥b types its character instead.
+	d.Send(flatte.KeyEvent{Key: flatte.KeyCharacter, Rune: '∫', Mod: flatte.ModAlt})
+	if got := s.file.doc.Line(0); got != "package ∫main" {
+		t.Fatalf("⌥b in a window: %q", got)
+	}
+	// ⌥⌫ deletes the word before; ⌘⌫ deletes to the line start.
+	d.Send(k(flatte.KeyEnd, 0))
+	d.Send(k(flatte.KeyBackspace, flatte.ModAlt))
+	if got := s.file.doc.Line(0); got != "package ∫" { // ∫ is a symbol, not part of the word
+		t.Fatalf("⌥⌫ → %q", got)
+	}
+	d.Send(k(flatte.KeyBackspace, flatte.ModSuper))
+	if got := s.file.doc.Line(0); got != "" {
+		t.Fatalf("⌘⌫ → %q", got)
+	}
+}

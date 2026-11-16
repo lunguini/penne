@@ -369,3 +369,62 @@ func TestSelectAllWordAndLine(t *testing.T) {
 		t.Fatal("word in empty line")
 	}
 }
+
+func TestWordMovement(t *testing.T) {
+	d := doc("foo.bar(baz,  qux)\n  next_line")
+	right := []buffer.Pos{at(0, 3), at(0, 7), at(0, 11), at(0, 17), at(0, 18), at(1, 0), at(1, 11), at(1, 11)}
+	for i, want := range right {
+		d.WordRight(false)
+		if d.Cursor() != want {
+			t.Fatalf("WordRight #%d → %v, want %v", i, d.Cursor(), want)
+		}
+	}
+	left := []buffer.Pos{at(1, 2), at(1, 0), at(0, 18), at(0, 14), at(0, 8), at(0, 4), at(0, 0), at(0, 0)}
+	for i, want := range left {
+		d.WordLeft(false)
+		if d.Cursor() != want {
+			t.Fatalf("WordLeft #%d → %v, want %v", i, d.Cursor(), want)
+		}
+	}
+	d.SetCursor(at(0, 4), false)
+	d.WordRight(true)
+	d.WordRight(true)
+	if got := d.SelectedText(); got != "bar(baz" {
+		t.Fatalf("shift-⌥→ ×2 selected %q", got)
+	}
+	// Words are Unicode-aware.
+	d = doc("héllo 世界")
+	d.WordRight(false)
+	if d.Cursor() != at(0, len("héllo")) {
+		t.Fatalf("unicode word → %v", d.Cursor())
+	}
+}
+
+func TestWordAndLineDeletion(t *testing.T) {
+	d := doc("let value = compute(x)")
+	d.End(false)
+	d.DeleteWordBackward() // ")"+"x" → back over ")" then "x"
+	if got := d.Line(0); got != "let value = compute(" {
+		t.Fatalf("⌥⌫ → %q", got)
+	}
+	d.SetCursor(at(0, 4), false)
+	d.DeleteWordForward()
+	if got := d.Line(0); got != "let  = compute(" {
+		t.Fatalf("⌥⌦ → %q", got)
+	}
+	d.SetCursor(at(0, 6), false)
+	d.DeleteToLineStart()
+	if got := d.Line(0); got != " compute(" || d.Cursor() != at(0, 0) {
+		t.Fatalf("⌘⌫ → %q %v", got, d.Cursor())
+	}
+	d = doc("a\nb")
+	d.SetCursor(at(1, 0), false)
+	d.DeleteToLineStart() // at a line start: joins lines
+	if d.Text().String() != "ab" {
+		t.Fatalf("⌘⌫ at line start → %q", d.Text().String())
+	}
+	empty := doc("")
+	if _, ok := empty.DeleteWordBackward(); ok {
+		t.Fatal("⌥⌫ on empty text")
+	}
+}

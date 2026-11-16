@@ -145,6 +145,24 @@ func (s *State) editorKey(k flatte.KeyEvent, fx flatte.Effects[State]) bool {
 	case k.Key == flatte.KeyPageDown:
 		d.Vertical(page, extend)
 		f.scroll += page
+	// Word movement: ⌥←/→ in a window, Ctrl+←/→ or readline Alt+b/f in a
+	// terminal; with Shift it extends the selection.
+	case k.Key == flatte.KeyLeft && wordMod(k), altRune(k, 'b'):
+		d.WordLeft(extend)
+	case k.Key == flatte.KeyRight && wordMod(k), altRune(k, 'f'):
+		d.WordRight(extend)
+	case k.Key == flatte.KeyBackspace && k.Mod.Contains(flatte.ModSuper):
+		if e, ok := d.DeleteToLineStart(); ok {
+			s.afterEdit(e, fx)
+		}
+	case k.Key == flatte.KeyBackspace && wordMod(k):
+		if e, ok := d.DeleteWordBackward(); ok {
+			s.afterEdit(e, fx)
+		}
+	case k.Key == flatte.KeyDelete && wordMod(k):
+		if e, ok := d.DeleteWordForward(); ok {
+			s.afterEdit(e, fx)
+		}
 	case k.Key == flatte.KeyLeft:
 		d.Left(extend)
 	case k.Key == flatte.KeyRight:
@@ -388,4 +406,18 @@ func (s *State) caretCell() (x, y int, ok bool) {
 		return 0, 0, false
 	}
 	return gutterWidth(f.doc.Lines()) + editor.DisplayCol(f.doc.Line(c.Line), c.Col), y, true
+}
+
+// wordMod reports the word-wise modifier: Option (⌥) on macOS, Ctrl in
+// terminals and elsewhere.
+func wordMod(k flatte.KeyEvent) bool {
+	return k.Mod.Contains(flatte.ModAlt) || k.Mod.Contains(flatte.ModCtrl)
+}
+
+// altRune reports readline's Alt+<r> (Alt+Shift for the selecting form):
+// how terminals that send Option as Meta spell word movement. In a window,
+// Option+b types a character (∫) instead, which never matches here.
+func altRune(k flatte.KeyEvent, r rune) bool {
+	return k.Key == flatte.KeyCharacter && k.Mod.Contains(flatte.ModAlt) && !primary(k) &&
+		(k.Rune == r || k.Rune == r-'a'+'A')
 }
