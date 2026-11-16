@@ -1,0 +1,142 @@
+package app
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/lunguini/flatte"
+	"github.com/lunguini/flatte/flatest"
+)
+
+func quitAlert(t *testing.T, d *flatest.Driver[State]) *flatte.AlertDialog {
+	t.Helper()
+	dlg, ok := d.Dialog()
+	if !ok {
+		return nil
+	}
+	if dlg.Alert == nil {
+		t.Fatalf("dialog is not an alert: %+v", dlg)
+	}
+	return dlg.Alert
+}
+
+func TestQuitWithNothingUnsavedQuitsAtOnce(t *testing.T) {
+	d, _ := editing(t, "README.md")
+	d.Send(flatte.QuitRequest{})
+	if !d.Quit() || quitAlert(t, d) != nil {
+		t.Fatalf("quit=%v alert=%v", d.Quit(), quitAlert(t, d))
+	}
+}
+
+func TestQuitAsksAboutUnsavedFiles(t *testing.T) {
+	d, root := editing(t, "README.md")
+	typeText(d, "x")
+	d.Send(flatte.QuitRequest{})
+	a := quitAlert(t, d)
+	if a == nil || d.Quit() {
+		t.Fatalf("no alert (quit=%v)", d.Quit())
+	}
+	if !strings.Contains(a.Title, "README.md") || len(a.Buttons) != 3 || a.Buttons[2] != "Cancel" {
+		t.Fatalf("alert = %+v", a)
+	}
+	// A second request while the alert is up does not stack another.
+	d.Send(flatte.QuitRequest{})
+
+	d.Answer(flatte.DialogResult{Button: quitCancel})
+	if d.Quit() {
+		t.Fatal("Cancel quit")
+	}
+	if _, more := d.Dialog(); more {
+		t.Fatal("a second alert was stacked")
+	}
+	// Esc dismisses (button -1): also stays.
+	d.Send(flatte.QuitRequest{})
+	d.Answer(flatte.DialogResult{Button: -1})
+	if d.Quit() {
+		t.Fatal("dismissed alert quit")
+	}
+	// Don't Save quits and leaves the file as it was.
+	d.Send(flatte.QuitRequest{})
+	d.Answer(flatte.DialogResult{Button: quitDiscard})
+	if !d.Quit() {
+		t.Fatal("Don't Save did not quit")
+	}
+	disk, _ := os.ReadFile(filepath.Join(root, "README.md"))
+	if strings.HasPrefix(string(disk), "x") {
+		t.Fatal("Don't Save wrote the file")
+	}
+}
+
+func TestQuitSaveAllSavesThenQuits(t *testing.T) {
+	d, root := editing(t, "README.md")
+	typeText(d, "a")
+	d.Send(key(flatte.KeyEscape))
+	selectPath(t, d, "long.txt")
+	d.Send(key(flatte.KeyEnter))
+	d.Settle()
+	typeText(d, "b")
+
+	// Ctrl+Q takes the same path as the window's quit gestures.
+	d.Send(flatte.KeyEvent{Key: flatte.KeyCharacter, Rune: 'q', Mod: flatte.ModCtrl})
+	a := quitAlert(t, d)
+	if a == nil || !strings.Contains(a.Title, "2 files") {
+		t.Fatalf("alert = %+v", a)
+	}
+	d.Answer(flatte.DialogResult{Button: quitSaveAll})
+	if d.Quit() {
+		t.Fatal("quit before the saves landed")
+	}
+	d.Settle()
+	if !d.Quit() {
+		t.Fatal("did not quit after saving")
+	}
+	for name, prefix := range map[string]string{"README.md": "a# Demo", "long.txt": "bline 1"} {
+		disk, _ := os.ReadFile(filepath.Join(root, name))
+		if !strings.HasPrefix(string(disk), prefix) {
+			t.Errorf("%s on disk = %q, want prefix %q", name, disk, prefix)
+		}
+	}
+}
+
+func TestQuitSaveAllStaysWhenASaveFails(t *testing.T) {
+	d, root := editing(t, "README.md")
+	typeText(d, "a")
+	if err := os.Chmod(root, 0o500); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.Chmod(root, 0o755) })
+	d.Send(flatte.QuitRequest{})
+	d.Answer(flatte.DialogResult{Button: quitSaveAll})
+	d.Settle()
+	s := d.State()
+	if d.Quit() || s.quitAfterSave {
+		t.Fatalf("quit=%v quitAfterSave=%v after a failed save", d.Quit(), s.quitAfterSave)
+	}
+	if s.file.path != "README.md" || !strings.Contains(frameText(d.Frame()), "could not be saved") {
+		t.Fatalf("failure not shown:\n%s", frameText(d.Frame()))
+	}
+	// The notice clears on the next key.
+	d.Send(key(flatte.KeyRight))
+	if strings.Contains(frameText(d.Frame()), "could not be saved") {
+		t.Fatal("notice did not clear")
+	}
+}
+
+func TestUnsavedTitle(t *testing.T) {
+	mk := func(paths ...string) []*openFile {
+		var out []*openFile
+		for _, p := range paths {
+			out = append(out, &openFile{path: p})
+		}
+		return out
+	}
+	if got := unsavedTitle(mk("a/b.go")); got != "Save changes to b.go before quitting?" {
+		t.Errorf("one: %q", got)
+	}
+	got := unsavedTitle(mk("1", "2", "3", "4", "5", "6"))
+	if !strings.Contains(got, "6 files") || !strings.Contains(got, "and 3 more") {
+		t.Errorf("many: %q", got)
+	}
+}

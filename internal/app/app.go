@@ -56,6 +56,10 @@ type State struct {
 
 	file  *openFile            // the file in the editor; an empty placeholder when none
 	files map[string]*openFile // every open file by path, so edits survive switching
+
+	confirmingQuit bool   // the unsaved-changes alert is up
+	quitAfterSave  bool   // "Save All" chosen: quit once every save lands
+	notice         string // a one-line message for the status bar; cleared by the next key
 }
 
 // New returns the state for a workspace rooted at root.
@@ -165,6 +169,8 @@ func Handle(s *State, ev flatte.Event, fx flatte.Effects[State]) {
 		s.adoptLayout(e.Rects)
 	case flatte.KeyEvent:
 		s.key(e, fx)
+	case flatte.QuitRequest:
+		s.requestQuit(fx)
 	case flatte.PasteEvent:
 		if s.focused() == PaneEditor {
 			s.paste(e.Text, fx)
@@ -253,8 +259,9 @@ func (s *State) focused() Pane { return Pane(s.focus.Index()) }
 
 func (s *State) key(k flatte.KeyEvent, fx flatte.Effects[State]) {
 	// Global bindings first.
+	s.notice = ""
 	if k.Key == flatte.KeyCharacter && k.Mod.Contains(flatte.ModCtrl) && k.Rune == 'q' {
-		fx.Quit()
+		s.requestQuit(fx)
 		return
 	}
 	// The editor takes keys first: Tab types a tab there, and Escape hands

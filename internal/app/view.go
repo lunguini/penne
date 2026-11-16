@@ -110,6 +110,9 @@ func (s *State) header(g bool) layout.Node {
 
 func (s *State) status() layout.Node {
 	var left []layout.Run
+	if s.notice != "" {
+		left = append(left, layout.Run{Text: s.notice, Style: strong}, layout.Run{Text: "   ", Style: subtle})
+	}
 	if f := s.file; f.ready() {
 		c := f.doc.Cursor()
 		left = append(left, layout.Run{Text: fmt.Sprintf("Ln %d, Col %d", c.Line+1, editor.DisplayCol(f.doc.Line(c.Line), c.Col)+1), Style: subtle})

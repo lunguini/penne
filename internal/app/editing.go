@@ -226,10 +226,12 @@ func (s *State) rehighlight(fx flatte.Effects[State]) {
 		})
 }
 
-// save writes the current file off the loop. The saved version is the one
-// at the time of the save, so edits made meanwhile stay unsaved.
-func (s *State) save(fx flatte.Effects[State]) {
-	f := s.file
+// save writes the current file.
+func (s *State) save(fx flatte.Effects[State]) { s.saveFile(s.file, fx) }
+
+// saveFile writes f off the loop. The saved version is the one at the time
+// of the save, so edits made meanwhile stay unsaved.
+func (s *State) saveFile(f *openFile, fx flatte.Effects[State]) {
 	if !f.ready() || f.saving {
 		return
 	}
@@ -250,6 +252,7 @@ func (s *State) save(fx flatte.Effects[State]) {
 			if err == nil {
 				g.doc.MarkSaved(version)
 			}
+			s.quitIfSaved(fx)
 		})
 }
 
