@@ -66,7 +66,7 @@ func TestTerminalRunsAShellUnderTheEditor(t *testing.T) {
 	if !strings.Contains(text, "got:hi there") || !tm.exited || tm.code != 4 {
 		t.Fatalf("exit=%v code=%d screen:\n%s", tm.exited, tm.code, text)
 	}
-	if !strings.Contains(frameText(d.Frame()), "Process exited (4) · Enter to close") {
+	if !strings.Contains(frameText(d.Frame()), "Exited (4) · Enter to close") {
 		t.Fatalf("exit not shown:\n%s", frameText(d.Frame()))
 	}
 	// Enter closes an exited terminal; the last one hides the panel.
@@ -81,13 +81,22 @@ func TestTerminalTogglesFocusAndKeepsPenneShortcuts(t *testing.T) {
 	d, _ := editing(t, "README.md")
 	s := d.State()
 	d.Send(cmdJ())
-	d.Send(cmdJ()) // from the terminal: back to the editor, panel stays
+	ctrlTick := flatte.KeyEvent{Key: flatte.KeyCharacter, Rune: '`', Mod: flatte.ModCtrl}
+	d.Send(ctrlTick) // Ctrl+` from the terminal: back to the editor, panel stays
 	if !s.terms.open || s.focused() != PaneEditor {
-		t.Fatalf("second ⌘J: open=%v focus=%v", s.terms.open, s.focused())
+		t.Fatalf("Ctrl+`: open=%v focus=%v", s.terms.open, s.focused())
 	}
-	d.Send(flatte.KeyEvent{Key: flatte.KeyCharacter, Rune: '`', Mod: flatte.ModCtrl}) // Ctrl+` too
+	d.Send(ctrlTick)
 	if s.focused() != PaneTerminal {
 		t.Fatal("Ctrl+` did not focus the terminal")
+	}
+	d.Send(cmdJ()) // ⌘J (View ▸ Terminal) hides the panel, as in VS Code
+	if s.terms.open || s.focused() != PaneEditor {
+		t.Fatalf("⌘J on an open panel: open=%v focus=%v", s.terms.open, s.focused())
+	}
+	d.Send(cmdJ())
+	if !s.terms.open || s.focused() != PaneTerminal || len(s.terms.list) != 1 {
+		t.Fatal("⌘J did not bring the same terminal back")
 	}
 	d.Send(cmdKey('p')) // ⌘P works from the terminal
 	if !s.quick.open {

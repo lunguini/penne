@@ -1,4 +1,4 @@
- project   10 items
+ project   10 items                                Go to file…     ^P                        Files   Terminal   Agents
   FILES                 │ main.go   cmd › demo                                             │  AGENTS
  ▸ build                │   1   package main                                               │
  ▾ cmd                  │   2                                                              │  No agent sessions

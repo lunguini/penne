@@ -68,12 +68,15 @@ type State struct {
 	find           findState
 	quick          quickOpen
 	terms          terminals
-	recent         []string // opened files, most recent first (quick open)
+
+	hideTree, hideSessions bool     // panes the user hid (View menu, toolbar)
+	wide                   bool     // the frame is wide enough for the sessions pane
+	recent                 []string // opened files, most recent first (quick open)
 }
 
 // New returns the state for a workspace rooted at root.
 func New(root string) *State {
-	s := &State{root: root, dirs: map[string]bool{}, scanning: true, file: &openFile{}, files: map[string]*openFile{}}
+	s := &State{root: root, dirs: map[string]bool{}, scanning: true, file: &openFile{}, files: map[string]*openFile{}, wide: true}
 	s.focus.SetCount(int(paneCount))
 	return s
 }
@@ -120,7 +123,7 @@ func (s *State) expand(id string) {
 
 // App wires the state into a Flatte application.
 func App(s *State) flatte.App[State] {
-	return flatte.App[State]{State: s, Init: Init, Handle: Handle, View: View}
+	return flatte.App[State]{State: s, Init: Init, Handle: Handle, View: View, Menus: Menus}
 }
 
 // Init starts the workspace scan.
@@ -187,21 +190,33 @@ func Handle(s *State, ev flatte.Event, fx flatte.Effects[State]) {
 		s.key(e, fx)
 	case flatte.QuitRequest:
 		s.requestQuit(fx)
+	case flatte.ResizeEvent:
+		s.wide = e.Width >= sessionsHideBelow
+		s.leaveHidden()
+	case flatte.MenuEvent:
+		s.menu(e.ID, fx)
+	case flatte.ClipboardEvent: // Edit ▸ Paste read the clipboard
+		s.pasteText(e.Text, fx)
 	case flatte.PasteEvent:
-		switch {
-		case s.quick.open:
-			s.quickPaste(e.Text, fx)
-		case s.focused() == PaneTerminal:
-			if tm := s.terms.current(); tm != nil && !tm.exited {
-				tm.screen.Paste(e.Text)
-			}
-		case s.focused() == PaneEditor && s.find.open && s.find.focused:
-			s.findPaste(e.Text, fx)
-		case s.focused() == PaneEditor:
-			s.paste(e.Text, fx)
-		}
+		s.pasteText(e.Text, fx)
 	case flatte.MouseEvent:
 		s.mouse(e, fx)
+	}
+}
+
+// pasteText pastes where the focus is.
+func (s *State) pasteText(text string, fx flatte.Effects[State]) {
+	switch {
+	case s.quick.open:
+		s.quickPaste(text, fx)
+	case s.focused() == PaneTerminal:
+		if tm := s.terms.current(); tm != nil && !tm.exited {
+			tm.screen.Paste(text)
+		}
+	case s.focused() == PaneEditor && s.find.open && s.find.focused:
+		s.findPaste(text, fx)
+	case s.focused() == PaneEditor:
+		s.paste(text, fx)
 	}
 }
 
@@ -242,6 +257,9 @@ func (s *State) mouse(m flatte.MouseEvent, fx flatte.Effects[State]) {
 	}
 	if s.quick.open {
 		s.quickMouse(m, fx)
+		return
+	}
+	if m.Button == flatte.MouseLeft && s.chromeClick(m.Target, fx) {
 		return
 	}
 	if m.Button == flatte.MouseLeft && s.findMouse(m, fx) {
@@ -510,7 +528,7 @@ func (s *State) cycleFocus(dir int) {
 		} else {
 			s.focus.Prev()
 		}
-		if s.focused() != PaneTerminal || s.terms.open {
+		if s.visible(s.focused()) {
 			return
 		}
 	}

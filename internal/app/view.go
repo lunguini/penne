@@ -57,8 +57,12 @@ func View(s *State, ctx flatte.RenderContext) flatte.Frame {
 	if s.terms.open {
 		editorCol = layout.Col{NodeBase: layout.NodeBase{W: layout.Grow(1)}, Children: []layout.Node{editorCol, hrule(g), s.terminalPanel(g, ctx.Height)}}
 	}
-	cols := []layout.Node{s.treePane(ctx.Width, g, ctx.Appearance), vrule(g), editorCol}
-	if ctx.Width >= sessionsHideBelow {
+	var cols []layout.Node
+	if !s.hideTree {
+		cols = append(cols, s.treePane(ctx.Width, g, ctx.Appearance), vrule(g))
+	}
+	cols = append(cols, editorCol)
+	if ctx.Width >= sessionsHideBelow && !s.hideSessions {
 		cols = append(cols, vrule(g), s.sessionsPane(ctx.Width))
 	}
 	kids := []layout.Node{
@@ -111,10 +115,14 @@ func (s *State) header(g bool) layout.Node {
 		lead = append(lead, sp)
 	}
 	return layout.Row{NodeBase: base, Align: layout.AlignCenter, Children: append(lead,
-		layout.Label{Runs: []layout.Run{
+		layout.Label{NodeBase: layout.NodeBase{W: layout.Grow(1)}, Runs: []layout.Run{
 			{Text: baseName(s.root), Style: strong},
 			{Text: "   " + info, Style: subtle},
 		}, Truncate: true},
+		s.goToFileButton(g),
+		layout.Row{NodeBase: layout.NodeBase{W: layout.Grow(1)}, Align: layout.AlignCenter, Children: []layout.Node{
+			layout.NewSpacer(), s.toolbar(g),
+		}},
 	)}
 }
 

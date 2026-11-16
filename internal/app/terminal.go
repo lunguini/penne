@@ -240,31 +240,19 @@ func (s *State) terminalPanel(g bool, frameH int) layout.Node {
 	t := &s.terms
 	focused := s.focused() == PaneTerminal
 	tm := t.current()
-	var tabs []layout.Run
-	for i, x := range t.list {
-		name := x.name()
-		st := subtle
-		if i == t.cur {
-			st = strong
-		}
-		if i > 0 {
-			tabs = append(tabs, layout.Run{Text: "   ", Style: subtle})
-		}
-		tabs = append(tabs, layout.Run{Text: name, Style: st})
-	}
 	h := layout.Fixed(1)
 	if g {
 		h = layout.Points(28)
 	}
-	hint := layout.Label{Text: "⌘T new   ⌘W close   ⌘J hide", Style: subtle, Truncate: true}
+	var hint layout.Node = layout.NewSpacer()
 	if tm != nil && tm.exited && tm.err == nil {
-		hint = layout.Label{Text: fmt.Sprintf("Process exited (%d) · Enter to close", tm.code), Style: strong, Truncate: true}
+		hint = layout.Label{Text: fmt.Sprintf("Exited (%d) · Enter to close", tm.code), Style: strong, Truncate: true}
 	}
-	header := layout.Row{NodeBase: layout.NodeBase{H: h, PadLeft: 1, PadRight: 1}, Align: layout.AlignCenter, Children: []layout.Node{
-		sectionTitle("Terminal", focused),
-		layout.Label{NodeBase: layout.NodeBase{W: layout.Grow(1), PadLeft: 2}, Runs: tabs, Truncate: true},
-		hint,
-	}}
+	hide := layout.Icon{NodeBase: layout.NodeBase{ID: idTermHide, W: layout.Fixed(2), Box: layout.Box{Round: true, Interactive: true}}, Name: layout.IconChevronDown, Text: "▾ ", Style: subtle}
+	kids := []layout.Node{sectionTitle("Terminal", focused), gap(8)}
+	kids = append(kids, s.termTabs(g)...)
+	kids = append(kids, layout.Row{NodeBase: layout.NodeBase{W: layout.Grow(1)}, Children: []layout.Node{layout.NewSpacer(), hint}}, hide)
+	header := layout.Row{NodeBase: layout.NodeBase{H: h, PadLeft: 1, PadRight: 1, Gap: 1}, Align: layout.AlignCenter, Children: kids}
 	var body layout.Node = layout.Label{}
 	if tm != nil {
 		text := layout.Text{String: tm.screen.Render()}
