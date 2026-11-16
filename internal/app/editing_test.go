@@ -212,15 +212,15 @@ func TestClickPlacesCursor(t *testing.T) {
 	d, _ := editing(t, "cmd/demo/main.go")
 	r := d.State()
 	g := gutterWidth(r.file.doc.Lines())
-	r.clickCode(g+4+3, 5) // line 6 "\tfmt...": tab is 4 cells, then "fmt" → after "fmt"
+	r.clickCode(g+4+3, 5, 1, false) // line 6 "\tfmt...": tab is 4 cells, then "fmt" → after "fmt"
 	if c := r.file.doc.Cursor(); c != (buffer.Pos{Line: 5, Col: 4}) {
 		t.Fatalf("click → %v, want 5:4", c)
 	}
-	r.clickCode(1, 2) // inside the gutter: line start
+	r.clickCode(1, 2, 1, false) // inside the gutter: line start
 	if c := r.file.doc.Cursor(); c != (buffer.Pos{Line: 2, Col: 0}) {
 		t.Fatalf("gutter click → %v", c)
 	}
-	r.clickCode(g, 50) // below the last line: end of text
+	r.clickCode(g, 50, 1, false) // below the last line: end of text
 	if c := r.file.doc.Cursor(); c.Line != r.file.doc.Lines()-1 {
 		t.Fatalf("click below text → %v", c)
 	}

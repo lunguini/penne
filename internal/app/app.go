@@ -40,8 +40,10 @@ func (p Pane) String() string {
 type State struct {
 	root       string
 	focus      flatui.FocusRing
-	editorRows int // visible code lines, from the last LayoutEvent
-	treeRows   int // visible tree rows, from the last LayoutEvent
+	editorRows int         // visible code lines, from the last LayoutEvent
+	editorBody layout.Rect // the code view's rect, from the last LayoutEvent
+	dragging   bool        // a selection drag in the code view is in progress
+	treeRows   int         // visible tree rows, from the last LayoutEvent
 
 	scanning  bool
 	scanErr   error
@@ -190,6 +192,7 @@ func (s *State) adoptLayout(rects map[string]layout.Rect) {
 		s.treeRows = r.H
 	}
 	if r, ok := rects[idEditorBody]; ok {
+		s.editorBody = r
 		s.editorRows = r.H
 		s.clampScroll()
 	}
@@ -199,7 +202,15 @@ func (s *State) adoptLayout(rects map[string]layout.Rect) {
 const wheelLines = 3
 
 func (s *State) mouse(m flatte.MouseEvent, fx flatte.Effects[State]) {
-	if m.Action != flatte.MousePress {
+	// A selection drag follows the pointer wherever it goes, until release.
+	switch m.Action {
+	case flatte.MouseRelease:
+		s.dragging = false
+		return
+	case flatte.MouseMotion:
+		if s.dragging {
+			s.dragCode(m.X-s.editorBody.X, m.Y-s.editorBody.Y)
+		}
 		return
 	}
 	switch {
@@ -218,7 +229,7 @@ func (s *State) mouse(m flatte.MouseEvent, fx flatte.Effects[State]) {
 		case flatte.MouseLeft:
 			s.focus.Select(int(PaneEditor))
 			if m.Target == idEditorBody {
-				s.clickCode(m.X-m.TargetRect.X, m.Y-m.TargetRect.Y)
+				s.clickCode(m.X-m.TargetRect.X, m.Y-m.TargetRect.Y, m.Clicks, m.Mod.Contains(flatte.ModShift))
 			}
 		}
 	case m.Target == idTreeBody || m.Target == idTreePane || strings.HasPrefix(m.Target, treeRowPrefix):

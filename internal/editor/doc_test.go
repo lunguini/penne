@@ -50,7 +50,7 @@ func TestMovementBreaksTypingGroup(t *testing.T) {
 	d := doc("")
 	d.Insert("a")
 	d.Insert("b")
-	d.Left()
+	d.Left(false)
 	d.Insert("c")
 	d.Undo()
 	if got := d.Text().String(); got != "ab" {
@@ -60,7 +60,7 @@ func TestMovementBreaksTypingGroup(t *testing.T) {
 
 func TestPasteIsOneStepAndNormalizesNewlines(t *testing.T) {
 	d := doc("x")
-	d.SetCursor(at(0, 1))
+	d.SetCursor(at(0, 1), false)
 	e := d.Insert("a\r\nb\rc")
 	if got := d.Text().String(); got != "xa\nb\nc" || d.Cursor() != at(2, 1) {
 		t.Fatalf("paste: %q cursor %v", got, d.Cursor())
@@ -97,14 +97,14 @@ func TestSavedStateTracksUndo(t *testing.T) {
 
 func TestNewlineKeepsIndent(t *testing.T) {
 	d := doc("\t  if x {")
-	d.End()
+	d.End(false)
 	d.Newline()
 	if got := d.Text().String(); got != "\t  if x {\n\t  " || d.Cursor() != at(1, 3) {
 		t.Fatalf("%q cursor %v", got, d.Cursor())
 	}
 	// Splitting inside the indent keeps only the indent before the cursor.
 	d = doc("    x")
-	d.SetCursor(at(0, 2))
+	d.SetCursor(at(0, 2), false)
 	d.Newline()
 	if got := d.Text().String(); got != "  \n    x" {
 		t.Fatalf("split in indent: %q", got)
@@ -113,7 +113,7 @@ func TestNewlineKeepsIndent(t *testing.T) {
 
 func TestBackspaceAndDeleteByGrapheme(t *testing.T) {
 	d := doc("ae\u0301👍🏽\nz") // e + combining acute, thumbs-up + skin tone
-	d.SetCursor(at(0, len("ae\u0301👍🏽")))
+	d.SetCursor(at(0, len("ae\u0301👍🏽")), false)
 	d.Backspace()
 	if got := d.Line(0); got != "ae\u0301" {
 		t.Fatalf("backspace split an emoji sequence: %q", got)
@@ -122,20 +122,20 @@ func TestBackspaceAndDeleteByGrapheme(t *testing.T) {
 	if got := d.Line(0); got != "a" {
 		t.Fatalf("backspace split a combining mark: %q", got)
 	}
-	d.End()
+	d.End(false)
 	d.Delete() // joins with the next line
 	if got := d.Text().String(); got != "az" {
 		t.Fatalf("delete at line end: %q", got)
 	}
-	d.SetCursor(at(0, 0))
+	d.SetCursor(at(0, 0), false)
 	if _, ok := d.Backspace(); ok {
 		t.Fatal("backspace at start of text")
 	}
-	d.SetCursor(at(0, 2))
+	d.SetCursor(at(0, 2), false)
 	if _, ok := d.Delete(); ok {
 		t.Fatal("delete at end of text")
 	}
-	d.SetCursor(at(0, 0))
+	d.SetCursor(at(0, 0), false)
 	d.Delete()
 	d.Delete()
 	d.Undo()
@@ -146,22 +146,22 @@ func TestBackspaceAndDeleteByGrapheme(t *testing.T) {
 
 func TestHorizontalMovement(t *testing.T) {
 	d := doc("a👍🏽\nb")
-	d.Right()
-	d.Right()
+	d.Right(false)
+	d.Right(false)
 	if d.Cursor() != at(0, len("a👍🏽")) {
 		t.Fatalf("right over emoji: %v", d.Cursor())
 	}
-	d.Right()
+	d.Right(false)
 	if d.Cursor() != at(1, 0) {
 		t.Fatalf("right across line end: %v", d.Cursor())
 	}
-	d.Left()
-	d.Left()
+	d.Left(false)
+	d.Left(false)
 	if d.Cursor() != at(0, 1) {
 		t.Fatalf("left over emoji: %v", d.Cursor())
 	}
-	d.SetCursor(at(1, 1))
-	d.Right()
+	d.SetCursor(at(1, 1), false)
+	d.Right(false)
 	if d.Cursor() != at(1, 1) {
 		t.Fatal("right past end of text moved")
 	}
@@ -169,16 +169,16 @@ func TestHorizontalMovement(t *testing.T) {
 
 func TestHomeTogglesAndEnd(t *testing.T) {
 	d := doc("    code")
-	d.End()
-	d.Home()
+	d.End(false)
+	d.Home(false)
 	if d.Cursor() != at(0, 4) {
 		t.Fatalf("home → %v, want first non-blank", d.Cursor())
 	}
-	d.Home()
+	d.Home(false)
 	if d.Cursor() != at(0, 0) {
 		t.Fatalf("second home → %v, want line start", d.Cursor())
 	}
-	d.Home()
+	d.Home(false)
 	if d.Cursor() != at(0, 4) {
 		t.Fatal("third home does not toggle back")
 	}
@@ -187,24 +187,24 @@ func TestHomeTogglesAndEnd(t *testing.T) {
 func TestVerticalKeepsDisplayGoal(t *testing.T) {
 	// Display columns: "\tx" puts x at 4; "世界abc" has a at 4.
 	d := doc("abcdefgh\n\tx\nab\n世界abc")
-	d.SetCursor(at(0, 5)) // display col 5
-	d.Vertical(1)
+	d.SetCursor(at(0, 5), false) // display col 5
+	d.Vertical(1, false)
 	if d.Cursor() != at(1, 2) { // past "x" at col 4..5 → end of line
 		t.Fatalf("down onto tab line: %v", d.Cursor())
 	}
-	d.Vertical(1)
+	d.Vertical(1, false)
 	if d.Cursor() != at(2, 2) { // short line: its end
 		t.Fatalf("down onto short line: %v", d.Cursor())
 	}
-	d.Vertical(1)
+	d.Vertical(1, false)
 	if d.Cursor() != at(3, len("世界a")) { // goal 5 survives the short line
 		t.Fatalf("down onto wide line: %v", d.Cursor())
 	}
-	d.Vertical(5)
+	d.Vertical(5, false)
 	if d.Cursor() != at(3, len("世界abc")) {
 		t.Fatalf("down past last line: %v", d.Cursor())
 	}
-	d.Vertical(-10)
+	d.Vertical(-10, false)
 	if d.Cursor() != at(0, 0) {
 		t.Fatalf("up past first line: %v", d.Cursor())
 	}
@@ -249,5 +249,123 @@ func TestEditDuringSaveStaysDirty(t *testing.T) {
 	d.Undo() // back to the saved version
 	if d.Dirty() {
 		t.Fatal("the saved version is not clean")
+	}
+}
+
+func TestShiftMovementSelectsAndPlainMovementCollapses(t *testing.T) {
+	d := doc("hello world\nsecond")
+	d.SetCursor(at(0, 6), false)
+	d.Right(true)
+	d.Right(true)
+	if from, to, ok := d.Selection(); !ok || from != at(0, 6) || to != at(0, 8) || d.SelectedText() != "wo" {
+		t.Fatalf("shift-right: %v %v %v %q", from, to, ok, d.SelectedText())
+	}
+	d.Left(false) // collapses to the start
+	if _, _, ok := d.Selection(); ok || d.Cursor() != at(0, 6) {
+		t.Fatalf("left collapse → %v", d.Cursor())
+	}
+	d.End(true)
+	d.Vertical(1, true)
+	if got := d.SelectedText(); got != "world\nsecond" {
+		t.Fatalf("shift-end, shift-down: %q", got)
+	}
+	d.Right(false) // collapses to the end
+	if _, _, ok := d.Selection(); ok || d.Cursor() != at(1, 6) {
+		t.Fatalf("right collapse → %v", d.Cursor())
+	}
+	// Backwards selections are ordered.
+	d.Home(true)
+	if from, to, _ := d.Selection(); from != at(1, 0) || to != at(1, 6) || d.Cursor() != at(1, 0) {
+		t.Fatalf("backward: %v %v cursor %v", from, to, d.Cursor())
+	}
+}
+
+func TestEditsReplaceTheSelection(t *testing.T) {
+	cases := []struct {
+		name string
+		do   func(d *Doc)
+		want string
+	}{
+		{"type", func(d *Doc) { d.Insert("X") }, "aXccc"},
+		{"paste", func(d *Doc) { d.Insert("1\n2") }, "a1\n2ccc"},
+		{"newline", func(d *Doc) { d.Newline() }, "a\nccc"},
+		{"backspace", func(d *Doc) { d.Backspace() }, "accc"},
+		{"delete", func(d *Doc) { d.Delete() }, "accc"},
+	}
+	for _, c := range cases {
+		d := doc("abb\nbbccc")
+		d.Select(at(0, 1), at(1, 2)) // "bb\nbb"
+		c.do(&d)
+		if got := d.Text().String(); got != c.want {
+			t.Errorf("%s: %q, want %q", c.name, got, c.want)
+		}
+		if _, _, ok := d.Selection(); ok {
+			t.Errorf("%s: selection survived the edit", c.name)
+		}
+		d.Undo()
+		if got := d.Text().String(); got != "abb\nbbccc" {
+			t.Errorf("%s: undo → %q", c.name, got)
+		}
+		if got := d.SelectedText(); got != "bb\nbb" {
+			t.Errorf("%s: undo did not restore the selection: %q", c.name, got)
+		}
+	}
+}
+
+func TestTypingOverSelectionIsItsOwnUndoStep(t *testing.T) {
+	d := doc("abc")
+	d.End(false)
+	d.Insert("d")
+	d.Home(true)
+	d.Insert("Z") // replaces "abcd"
+	d.Insert("Y")
+	d.Undo()
+	if got := d.Text().String(); got != "Z" {
+		t.Fatalf("undo after typing over a selection: %q", got)
+	}
+	d.Undo()
+	if got := d.Text().String(); got != "abcd" {
+		t.Fatalf("second undo: %q", got)
+	}
+}
+
+func TestCut(t *testing.T) {
+	d := doc("one two")
+	if _, _, ok := d.Cut(); ok {
+		t.Fatal("cut with no selection")
+	}
+	d.SelectWord(at(0, 5))
+	text, e, ok := d.Cut()
+	if !ok || text != "two" || d.Text().String() != "one " || e != (Edit{From: 0, To: 0, Lines: 1}) {
+		t.Fatalf("cut: %q %v %+v → %q", text, ok, e, d.Text().String())
+	}
+	d.Undo()
+	if d.Text().String() != "one two" {
+		t.Fatal("cut not undoable")
+	}
+}
+
+func TestSelectAllWordAndLine(t *testing.T) {
+	d := doc("foo_bar(x, 世界)  end\nnext")
+	d.SelectAll()
+	if d.SelectedText() != "foo_bar(x, 世界)  end\nnext" || d.Cursor() != at(1, 4) {
+		t.Fatalf("select all: %q", d.SelectedText())
+	}
+	for col, want := range map[int]string{0: "foo_bar", 4: "foo_bar", 7: "(", 11: "世界", len("foo_bar(x, 世界)"): "  ", len("foo_bar(x, 世界)  end"): "end"} {
+		d.SelectWord(at(0, col))
+		if got := d.SelectedText(); got != want {
+			t.Errorf("word at %d = %q, want %q", col, got, want)
+		}
+	}
+	d.SelectLine(0)
+	if d.SelectedText() != "foo_bar(x, 世界)  end\n" {
+		t.Fatalf("line 0: %q", d.SelectedText())
+	}
+	d.SelectLine(1) // the last line has no break to include
+	if d.SelectedText() != "next" {
+		t.Fatalf("last line: %q", d.SelectedText())
+	}
+	if f, t2 := WordAt("", 0); f != 0 || t2 != 0 {
+		t.Fatal("word in empty line")
 	}
 }

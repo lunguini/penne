@@ -238,7 +238,7 @@ func TestRenderLineExpandsTabsByDisplayCells(t *testing.T) {
 		"世\tx": "世  x", // a wide rune takes two cells before the tab stop
 		"":     "",
 	} {
-		if got := renderLine(in, nil, nil); got != want {
+		if got := renderLine(in, nil, nil, lineSel{}, lipgloss.Style{}); got != want {
 			t.Errorf("renderLine(%q) = %q, want %q", in, got, want)
 		}
 	}
@@ -247,7 +247,7 @@ func TestRenderLineExpandsTabsByDisplayCells(t *testing.T) {
 func TestRenderLineStylesSpansAndIgnoresBadOnes(t *testing.T) {
 	styles := map[syntax.Kind]lipgloss.Style{syntax.KindKeyword: lipgloss.NewStyle().Bold(true)}
 	line := "\tfunc x"
-	got := renderLine(line, []syntax.Span{{Start: 1, End: 5, Kind: syntax.KindKeyword}, {Start: 3, End: 9, Kind: syntax.KindString}}, styles)
+	got := renderLine(line, []syntax.Span{{Start: 1, End: 5, Kind: syntax.KindKeyword}, {Start: 3, End: 9, Kind: syntax.KindString}}, styles, lineSel{}, lipgloss.Style{})
 	if flatest.CleanFrame(got) != "    func x" {
 		t.Fatalf("text = %q", flatest.CleanFrame(got))
 	}

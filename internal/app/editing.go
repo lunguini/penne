@@ -109,7 +109,15 @@ func (s *State) editorKey(k flatte.KeyEvent, fx flatte.Effects[State]) bool {
 	}
 	d := &f.doc
 	page := max(s.editorRows-1, 1)
+	extend := k.Mod.Contains(flatte.ModShift)
 	switch {
+	case command(k, 'a'):
+		d.SelectAll()
+	case command(k, 'c'), k.Key == flatte.KeyCtrlC:
+		s.copy(fx)
+		return true
+	case command(k, 'x'):
+		s.cut(fx)
 	case command(k, 's'):
 		s.save(fx)
 		return true
@@ -124,27 +132,27 @@ func (s *State) editorKey(k flatte.KeyEvent, fx flatte.Effects[State]) bool {
 		}
 		return true
 	case k.Key == flatte.KeyUp && primary(k):
-		d.SetCursor(buffer.Pos{})
+		d.SetCursor(buffer.Pos{}, extend)
 	case k.Key == flatte.KeyDown && primary(k):
-		d.SetCursor(buffer.Pos{Line: d.Lines() - 1, Col: len(d.Line(d.Lines() - 1))})
+		d.SetCursor(buffer.Pos{Line: d.Lines() - 1, Col: len(d.Line(d.Lines() - 1))}, extend)
 	case k.Key == flatte.KeyUp:
-		d.Vertical(-1)
+		d.Vertical(-1, extend)
 	case k.Key == flatte.KeyDown:
-		d.Vertical(1)
+		d.Vertical(1, extend)
 	case k.Key == flatte.KeyPageUp:
-		d.Vertical(-page)
+		d.Vertical(-page, extend)
 		f.scroll -= page
 	case k.Key == flatte.KeyPageDown:
-		d.Vertical(page)
+		d.Vertical(page, extend)
 		f.scroll += page
 	case k.Key == flatte.KeyLeft:
-		d.Left()
+		d.Left(extend)
 	case k.Key == flatte.KeyRight:
-		d.Right()
+		d.Right(extend)
 	case k.Key == flatte.KeyHome:
-		d.Home()
+		d.Home(extend)
 	case k.Key == flatte.KeyEnd:
-		d.End()
+		d.End(extend)
 	case k.Key == flatte.KeyEnter:
 		s.afterEdit(d.Newline(), fx)
 	case k.Key == flatte.KeyTab && k.Mod == 0:
@@ -285,21 +293,86 @@ func (s *State) clampScroll() {
 // a space, the right-aligned number (at least 3 digits), and three spaces.
 func gutterWidth(n int) int { return max(len(strconv.Itoa(n)), 3) + 4 }
 
-// clickCode places the cursor at cell (x, y) of the code view, relative to
-// its top-left.
-func (s *State) clickCode(x, y int) {
+// posAt is the text position under cell (x, y) of the code view (relative
+// to its top-left): above the text is its start, below it its end, the
+// gutter is the line start.
+func (s *State) posAt(x, y int) buffer.Pos {
+	f := s.file
+	line := f.scroll + y
+	switch {
+	case line < 0:
+		return buffer.Pos{}
+	case line >= f.doc.Lines():
+		last := f.doc.Lines() - 1
+		return buffer.Pos{Line: last, Col: len(f.doc.Line(last))}
+	}
+	dc := max(x-gutterWidth(f.doc.Lines()), 0)
+	return buffer.Pos{Line: line, Col: editor.ColAt(f.doc.Line(line), dc)}
+}
+
+// clickCode is a press at cell (x, y) of the code view: one click places the
+// cursor (extend: shift-click extends the selection) and starts a drag, two
+// select the word, three the line.
+func (s *State) clickCode(x, y, clicks int, extend bool) {
 	f := s.file
 	if !f.ready() {
 		return
 	}
-	line := f.scroll + max(y, 0)
-	if line >= f.doc.Lines() {
-		last := f.doc.Lines() - 1
-		f.doc.SetCursor(buffer.Pos{Line: last, Col: len(f.doc.Line(last))})
+	p := s.posAt(x, y)
+	switch clicks {
+	case 2:
+		f.doc.SelectWord(p)
+	case 3:
+		f.doc.SelectLine(p.Line)
+	default:
+		f.doc.SetCursor(p, extend)
+		s.dragging = true
+	}
+}
+
+// dragCode extends the selection to cell (x, y) of the code view while the
+// button is held, scrolling a line when the pointer is above or below it.
+func (s *State) dragCode(x, y int) {
+	f := s.file
+	if !s.dragging || !f.ready() {
 		return
 	}
-	dc := max(x-gutterWidth(f.doc.Lines()), 0)
-	f.doc.SetCursor(buffer.Pos{Line: line, Col: editor.ColAt(f.doc.Line(line), dc)})
+	switch {
+	case y < 0:
+		f.scroll--
+	case y >= s.editorRows:
+		f.scroll++
+	}
+	s.clampScroll()
+	f.doc.SetCursor(s.posAt(x, min(max(y, -1), s.editorRows)), true)
+}
+
+// copy puts the selection (or, with none, the cursor's whole line) on the
+// clipboard.
+func (s *State) copy(fx flatte.Effects[State]) {
+	if text := s.selectionOrLine(); text != "" {
+		fx.SetClipboard(text)
+	}
+}
+
+// cut copies like copy, then deletes what it copied.
+func (s *State) cut(fx flatte.Effects[State]) {
+	d := &s.file.doc
+	if _, _, ok := d.Selection(); !ok {
+		d.SelectLine(d.Cursor().Line)
+	}
+	if text, e, ok := d.Cut(); ok {
+		fx.SetClipboard(text)
+		s.afterEdit(e, fx)
+	}
+}
+
+func (s *State) selectionOrLine() string {
+	d := &s.file.doc
+	if text := d.SelectedText(); text != "" {
+		return text
+	}
+	return d.Line(d.Cursor().Line) + "\n"
 }
 
 // caretCell is the cursor's cell in the code view, and whether it is in
