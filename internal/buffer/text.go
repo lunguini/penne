@@ -1,0 +1,219 @@
+// Package buffer is Penne's text storage: an immutable, persistent sequence
+// of lines. Every edit returns a new Text and leaves the old one intact;
+// versions share every chunk an edit did not touch, so keeping old versions
+// (undo history, the snapshot View reads) costs little.
+//
+// Lines are stored without their line endings. Positions are (line, byte
+// column) pairs; grapheme-aware movement belongs to the editor layer.
+package buffer
+
+import (
+	"sort"
+	"strings"
+)
+
+// Chunk sizes, in lines. An edit copies the chunks it touches (at most a
+// few hundred lines each) plus the chunk list, so its cost is about
+// chunkMax + Lines/chunkTarget pointer copies regardless of file size.
+const (
+	chunkTarget = 512
+	chunkMax    = 1024
+	chunkMin    = 128
+)
+
+// Pos is a position: a line index and a byte offset within that line.
+type Pos struct{ Line, Col int }
+
+// Less reports whether p comes before q.
+func (p Pos) Less(q Pos) bool { return p.Line < q.Line || p.Line == q.Line && p.Col < q.Col }
+
+// Text is an immutable sequence of lines. It always has at least one line
+// (an empty text is one empty line). The zero Text is empty and valid.
+type Text struct {
+	chunks [][]string // each non-empty, at most chunkMax lines
+	starts []int      // starts[i] = index of chunks[i]'s first line
+	lines  int
+	bytes  int // sum of line lengths (line endings excluded)
+}
+
+// New returns a Text holding lines (copied). No lines means one empty line.
+func New(lines []string) Text {
+	if len(lines) == 0 {
+		lines = []string{""}
+	}
+	var t Text
+	t.chunks = chunk(append([]string(nil), lines...))
+	t.index()
+	for _, l := range lines {
+		t.bytes += len(l)
+	}
+	return t
+}
+
+// FromString splits s on "\n" (a trailing "\r" stays part of its line; the
+// caller decides line-ending policy).
+func FromString(s string) Text { return New(strings.Split(s, "\n")) }
+
+// Lines is the number of lines (at least 1).
+func (t Text) Lines() int {
+	if t.lines == 0 {
+		return 1
+	}
+	return t.lines
+}
+
+// Len is the number of bytes, line endings excluded.
+func (t Text) Len() int { return t.bytes }
+
+// Line returns line i, or "" when i is out of range.
+func (t Text) Line(i int) string {
+	if i < 0 || i >= t.lines {
+		return ""
+	}
+	c := sort.Search(len(t.starts), func(k int) bool { return t.starts[k] > i }) - 1
+	return t.chunks[c][i-t.starts[c]]
+}
+
+// LinesRange appends lines [from, to) to dst, clamped to the text.
+func (t Text) LinesRange(dst []string, from, to int) []string {
+	from, to = max(from, 0), min(to, t.lines)
+	for i := from; i < to; i++ {
+		dst = append(dst, t.Line(i))
+	}
+	return dst
+}
+
+// String joins the lines with "\n".
+func (t Text) String() string {
+	var b strings.Builder
+	b.Grow(t.bytes + t.lines)
+	for i, c := range t.chunks {
+		for j, l := range c {
+			if i > 0 || j > 0 {
+				b.WriteByte('\n')
+			}
+			b.WriteString(l)
+		}
+	}
+	return b.String()
+}
+
+// Clamp moves p to the nearest valid position: the line into [0, Lines),
+// the column into [0, len(line)].
+func (t Text) Clamp(p Pos) Pos {
+	p.Line = min(max(p.Line, 0), t.Lines()-1)
+	p.Col = min(max(p.Col, 0), len(t.Line(p.Line)))
+	return p
+}
+
+// Slice returns the text between from and to (clamped and ordered), lines
+// joined with "\n".
+func (t Text) Slice(from, to Pos) string {
+	from, to = t.Clamp(from), t.Clamp(to)
+	if to.Less(from) {
+		from, to = to, from
+	}
+	if from.Line == to.Line {
+		return t.Line(from.Line)[from.Col:to.Col]
+	}
+	var b strings.Builder
+	b.WriteString(t.Line(from.Line)[from.Col:])
+	for i := from.Line + 1; i < to.Line; i++ {
+		b.WriteByte('\n')
+		b.WriteString(t.Line(i))
+	}
+	b.WriteByte('\n')
+	b.WriteString(t.Line(to.Line)[:to.Col])
+	return b.String()
+}
+
+// Replace replaces the text between from and to (clamped and ordered) with
+// s, which may span lines ("\n"-separated), and returns the new text and
+// the position just after the inserted text. Insertion is from == to;
+// deletion is s == "".
+func (t Text) Replace(from, to Pos, s string) (Text, Pos) {
+	if t.lines == 0 {
+		t = New(nil)
+	}
+	from, to = t.Clamp(from), t.Clamp(to)
+	if to.Less(from) {
+		from, to = to, from
+	}
+	ins := strings.Split(s, "\n")
+	head, tail := t.Line(from.Line)[:from.Col], t.Line(to.Line)[to.Col:]
+	end := Pos{Line: from.Line + len(ins) - 1, Col: len(ins[len(ins)-1])}
+	if len(ins) == 1 {
+		end.Col += len(head)
+	}
+	ins[0] = head + ins[0]
+	ins[len(ins)-1] += tail
+	return t.splice(from.Line, to.Line+1, ins), end
+}
+
+// splice replaces lines [lo, hi) (lo < hi <= Lines) with repl (non-empty),
+// copying only the chunks that hold those lines.
+func (t Text) splice(lo, hi int, repl []string) Text {
+	a := sort.Search(len(t.starts), func(k int) bool { return t.starts[k] > lo }) - 1
+	b := sort.Search(len(t.starts), func(k int) bool { return t.starts[k] >= hi }) // first chunk after the range
+	// Absorb a small neighbor so chunks do not fragment under many edits.
+	if b < len(t.chunks) && len(t.chunks[b]) < chunkMin {
+		b++
+	}
+	if a > 0 && len(t.chunks[a-1]) < chunkMin {
+		a--
+	}
+	// The affected chunks, flattened: lines [first, last).
+	first, last := t.starts[a], t.lines
+	if b < len(t.chunks) {
+		last = t.starts[b]
+	}
+	seg := make([]string, 0, last-first-(hi-lo)+len(repl))
+	removed, added := 0, 0
+	for c := a; c < b; c++ {
+		for j, l := range t.chunks[c] {
+			i := t.starts[c] + j
+			switch {
+			case i == lo:
+				seg = append(seg, repl...)
+				fallthrough
+			case i > lo && i < hi:
+				removed += len(l)
+			default:
+				seg = append(seg, l)
+			}
+		}
+	}
+	for _, l := range repl {
+		added += len(l)
+	}
+	out := Text{bytes: t.bytes - removed + added, chunks: make([][]string, 0, len(t.chunks)+len(seg)/chunkTarget+1)}
+	out.chunks = append(out.chunks, t.chunks[:a]...)
+	out.chunks = append(out.chunks, chunk(seg)...)
+	out.chunks = append(out.chunks, t.chunks[b:]...)
+	out.index()
+	return out
+}
+
+// chunk splits lines into chunks of about chunkTarget lines, none above
+// chunkMax and (when there is more than one) none below chunkMin.
+func chunk(lines []string) [][]string {
+	if len(lines) == 0 {
+		return nil
+	}
+	n := max((len(lines)+chunkTarget/2)/chunkTarget, 1)
+	out := make([][]string, 0, n)
+	for i := 0; i < n; i++ {
+		lo, hi := i*len(lines)/n, (i+1)*len(lines)/n
+		out = append(out, lines[lo:hi:hi])
+	}
+	return out
+}
+
+func (t *Text) index() {
+	t.starts = make([]int, len(t.chunks))
+	t.lines = 0
+	for i, c := range t.chunks {
+		t.starts[i] = t.lines
+		t.lines += len(c)
+	}
+}
