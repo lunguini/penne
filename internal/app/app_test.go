@@ -2,12 +2,14 @@ package app
 
 import (
 	"charm.land/lipgloss/v2"
+	"os"
 	"reflect"
 	"strings"
 	"testing"
 
 	"github.com/lunguini/flatte"
 	"github.com/lunguini/flatte/flatest"
+	"github.com/lunguini/flatte/flatui/layout"
 
 	"github.com/lunguini/penne/internal/syntax"
 )
@@ -59,7 +61,7 @@ func TestScanFillsTreeAndHeader(t *testing.T) {
 	f := d.Settle()
 	flatest.AssertGoldenFrame(t, "testdata/initial.golden", f)
 	s := d.State()
-	if s.scanning || s.scanErr != nil || s.fileCount != 8 {
+	if s.scanning || s.scanErr != nil || s.fileCount != 10 {
 		t.Fatalf("scan state: scanning=%v err=%v count=%d", s.scanning, s.scanErr, s.fileCount)
 	}
 }
@@ -262,9 +264,9 @@ func click(x, y int) flatte.MouseEvent {
 
 func TestClickTreeRowOpensFileAndTogglesFolder(t *testing.T) {
 	d := start(t, 120)
-	// Rows start below the header (0) and the section title (1):
-	// cmd 2, docs 3, logo.bin 4, long.txt 5, README.md 6.
-	d.Send(click(8, 5))
+	// Rows start below the header (0) and the section title (1): build 2,
+	// cmd 3, docs 4, .gitignore 5, logo.bin 6, long.txt 7, README.md 8.
+	d.Send(click(8, 7))
 	d.Settle()
 	s := d.State()
 	if s.file.path != "long.txt" || s.tree.CursorID() != "long.txt" {
@@ -273,7 +275,7 @@ func TestClickTreeRowOpensFileAndTogglesFolder(t *testing.T) {
 	if s.focused() != PaneEditor {
 		t.Fatalf("focus after open = %v, want editor", s.focused())
 	}
-	d.Send(click(8, 2))
+	d.Send(click(8, 3))
 	if row, ok := s.cursorRow(); !ok || row.ID != "cmd" || !row.Expanded {
 		t.Fatalf("click on folder: row = %+v, want cmd expanded", row)
 	}
@@ -335,5 +337,109 @@ func TestCodePaletteFollowsAppearance(t *testing.T) {
 	}
 	if !strings.Contains(dark, darkCode.kinds[syntax.KindKeyword].Render("package")) {
 		t.Errorf("dark keyword not styled: %q", dark)
+	}
+}
+
+func TestIgnoredEntriesAreListedAndDimmed(t *testing.T) {
+	d := start(t, 120)
+	s := d.State()
+	if !s.ignored["logo.bin"] || !s.ignored["build"] || s.ignored["long.txt"] {
+		t.Fatalf("ignored = %v", s.ignored)
+	}
+	if !s.pending["build"] {
+		t.Fatal("ignored folder build should be pending (unread)")
+	}
+	got := frameText(d.Frame())
+	for _, want := range []string{"logo.bin", "build", ".gitignore"} {
+		if !strings.Contains(got, want) {
+			t.Fatalf("frame lacks %q:\n%s", want, got)
+		}
+	}
+	// Dimmed in both appearances, in a color the plain files do not use.
+	for _, a := range []flatte.Appearance{flatte.AppearanceDark, flatte.AppearanceLight} {
+		rows := s.treeRowNodes(false, true, a)
+		if !rowHasStyle(rows, "tree:logo.bin", ignoredStyle(a)) || rowHasStyle(rows, "tree:long.txt", ignoredStyle(a)) {
+			t.Fatalf("appearance %d: ignored styling wrong", a)
+		}
+	}
+}
+
+// rowHasStyle reports whether the tree row with id holds a label in st's
+// foreground color.
+func rowHasStyle(rows []layout.Node, id string, st layout.TextStyle) bool {
+	for _, n := range rows {
+		r, ok := n.(layout.Row)
+		if !ok || r.ID != id {
+			continue
+		}
+		for _, k := range r.Children {
+			if l, ok := k.(layout.Label); ok && l.Style.Fg == st.Fg {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func TestExpandingIgnoredFolderLoadsItLazily(t *testing.T) {
+	d := start(t, 120)
+	selectPath(t, d, "build")
+	d.Send(key(flatte.KeyRight))
+	s := d.State()
+	if !s.loading["build"] {
+		t.Fatal("expanding a pending folder did not start loading")
+	}
+	if got := frameText(d.Frame()); !strings.Contains(got, "Loading…") {
+		t.Fatalf("no placeholder while loading:\n%s", got)
+	}
+	// Enter on the placeholder does nothing (it is not a file).
+	d.Send(key(flatte.KeyDown))
+	d.Send(key(flatte.KeyEnter))
+	if s.file.path != "" {
+		t.Fatalf("placeholder opened %q", s.file.path)
+	}
+	d.Send(key(flatte.KeyUp))
+	d.Settle()
+	if s.pending["build"] || s.loading["build"] {
+		t.Fatalf("after load: pending=%v loading=%v", s.pending["build"], s.loading["build"])
+	}
+	if s.tree.CursorID() != "build" {
+		t.Fatalf("cursor moved to %q during load", s.tree.CursorID())
+	}
+	got := frameText(d.Frame())
+	if strings.Contains(got, "Loading…") || !strings.Contains(got, "out") || !strings.Contains(got, "run.log") {
+		t.Fatalf("loaded folder:\n%s", got)
+	}
+	// Everything inside an ignored folder is ignored; its subfolder is
+	// pending in turn, and opening it loads one more level.
+	if !s.ignored["build/run.log"] || !s.pending["build/out"] {
+		t.Fatalf("children: ignored=%v pending=%v", s.ignored, s.pending)
+	}
+	selectPath(t, d, "build/out")
+	d.Send(key(flatte.KeyRight))
+	d.Settle()
+	if !strings.Contains(frameText(d.Frame()), "a.txt") {
+		t.Fatalf("nested pending folder did not load:\n%s", frameText(d.Frame()))
+	}
+	// Collapsing and re-expanding does not load again.
+	d.Send(key(flatte.KeyLeft))
+	d.Send(key(flatte.KeyRight))
+	if s.loading["build/out"] {
+		t.Fatal("re-expanding a loaded folder reloaded it")
+	}
+}
+
+func TestGraftOfUnreadableFolderStopsLoading(t *testing.T) {
+	s := NewScanned(fixture, "")
+	s.loading = map[string]bool{"build": true}
+	s.graft("build", nil, os.ErrPermission)
+	if s.pending["build"] || s.loading["build"] {
+		t.Fatalf("pending=%v loading=%v", s.pending["build"], s.loading["build"])
+	}
+	if e := findEntry(&s.entries, "build"); e == nil || e.Children != nil {
+		t.Fatalf("entry = %+v", e)
+	}
+	if findEntry(&s.entries, "no/such") != nil {
+		t.Fatal("found a missing path")
 	}
 }

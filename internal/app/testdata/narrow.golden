@@ -1,12 +1,12 @@
- project   8 items
+ project   10 items
   FILES                 │
- ▸ cmd                  │  No file open
- ▸ docs                 │  Choose a file in the sidebar.
+ ▸ build                │  No file open
+ ▸ cmd                  │  Choose a file in the sidebar.
+ ▸ docs                 │
+   .gitignore           │
    logo.bin             │
    long.txt             │
    README.md            │
-                        │
-                        │
                         │
                         │
                         │

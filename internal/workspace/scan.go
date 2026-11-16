@@ -18,51 +18,82 @@ import (
 // first frame or exhaust memory. A truncated scan is reported, never silent.
 const DefaultMaxEntries = 50_000
 
-// skipDirs are never descended into. They are VCS metadata, not project
-// content, and are skipped before gitignore rules apply.
+// skipDirs are never listed. They are VCS metadata, not project content.
 var skipDirs = map[string]bool{".git": true, ".hg": true, ".svn": true}
 
 // Entry is one file or directory in the scanned tree. Path is relative to
 // the scan root, slash-separated, and unique; the root itself has Path "".
+//
+// Ignored marks an entry gitignore rules exclude; it is listed so the app
+// can show it, dimmed. An ignored directory is Pending: its children are
+// not read until ScanDir asks for them, so a large ignored tree (build
+// output, dependencies) costs nothing until someone opens it.
 type Entry struct {
 	Name     string
 	Path     string
 	Dir      bool
+	Ignored  bool
+	Pending  bool
 	Children []Entry
 }
 
 // Tree is the result of a scan.
 type Tree struct {
 	Root      Entry
-	Count     int  // entries below the root
+	Count     int  // entries listed below the root, ignored ones included
 	Truncated bool // the scan stopped at the entry limit
-	Ignored   int  // entries left out by gitignore rules (ignored folders count once)
+	Ignored   int  // listed entries that gitignore rules exclude
 }
 
 // Scan walks root and returns its tree with directories first, then files,
-// each group sorted case-insensitively. It stops after maxEntries entries
-// (DefaultMaxEntries when maxEntries <= 0) and marks the result truncated.
-// Unreadable subdirectories are kept as empty directories rather than
-// failing the whole scan; an unreadable root is an error.
+// each group sorted case-insensitively. Ignored entries are listed and
+// marked; ignored directories are not descended into (see Entry). It stops
+// after maxEntries entries (DefaultMaxEntries when maxEntries <= 0) and
+// marks the result truncated. Unreadable subdirectories are kept as empty
+// directories rather than failing the whole scan; an unreadable root is an
+// error.
 func Scan(root string, maxEntries int) (Tree, error) {
-	if maxEntries <= 0 {
-		maxEntries = DefaultMaxEntries
-	}
-	info, err := os.Stat(root)
-	if err != nil {
+	if err := checkDir(root); err != nil {
 		return Tree{}, err
 	}
-	if !info.IsDir() {
-		return Tree{}, &fs.PathError{Op: "scan", Path: root, Err: errors.New("not a directory")}
-	}
-	if _, err := os.ReadDir(root); err != nil {
-		return Tree{}, err
-	}
-	s := scanner{root: root, max: maxEntries}
+	s := scanner{root: root, max: limit(maxEntries)}
 	t := Tree{Root: Entry{Name: filepath.Base(filepath.Clean(root)), Dir: true}}
-	t.Root.Children = s.dir("", readPatterns(filepath.Join(root, ".git", "info", "exclude"), nil))
+	t.Root.Children = s.dir("", readPatterns(filepath.Join(root, ".git", "info", "exclude"), nil), false)
 	t.Count, t.Truncated, t.Ignored = s.count, s.truncated, s.ignored
 	return t, nil
+}
+
+// ScanDir lists the children of rel, an ignored directory a Scan left
+// Pending: one level, every entry Ignored (git does not re-include inside
+// an ignored directory), subdirectories Pending in turn.
+func ScanDir(root, rel string, maxEntries int) (children []Entry, truncated bool, err error) {
+	if !filepath.IsLocal(filepath.FromSlash(rel)) {
+		return nil, false, errors.New("scan " + rel + ": path escapes workspace")
+	}
+	if err := checkDir(filepath.Join(root, filepath.FromSlash(rel))); err != nil {
+		return nil, false, err
+	}
+	s := scanner{root: root, max: limit(maxEntries)}
+	return s.dir(rel, nil, true), s.truncated, nil
+}
+
+func limit(n int) int {
+	if n <= 0 {
+		return DefaultMaxEntries
+	}
+	return n
+}
+
+func checkDir(path string) error {
+	info, err := os.Stat(path)
+	if err != nil {
+		return err
+	}
+	if !info.IsDir() {
+		return &fs.PathError{Op: "scan", Path: path, Err: errors.New("not a directory")}
+	}
+	_, err = os.ReadDir(path)
+	return err
 }
 
 type scanner struct {
@@ -73,12 +104,19 @@ type scanner struct {
 	ignored   int
 }
 
-func (s *scanner) dir(rel string, inherited []gitignore.Pattern) []Entry {
-	patterns := append(slices.Clip(inherited), readPatterns(filepath.Join(s.root, filepath.FromSlash(rel), ".gitignore"), splitPath(rel))...)
-	ignore := gitignore.NewMatcher(patterns)
+// dir lists rel. Under an ignored parent everything is ignored and
+// subdirectories stay Pending; otherwise rel's own .gitignore joins the
+// inherited patterns and non-ignored subdirectories are walked.
+func (s *scanner) dir(rel string, inherited []gitignore.Pattern, parentIgnored bool) []Entry {
 	des, err := os.ReadDir(filepath.Join(s.root, filepath.FromSlash(rel)))
 	if err != nil {
 		return nil
+	}
+	var ignore gitignore.Matcher
+	var patterns []gitignore.Pattern
+	if !parentIgnored {
+		patterns = append(slices.Clip(inherited), readPatterns(filepath.Join(s.root, filepath.FromSlash(rel), ".gitignore"), splitPath(rel))...)
+		ignore = gitignore.NewMatcher(patterns)
 	}
 	sort.SliceStable(des, func(i, j int) bool {
 		di, dj := isDir(des[i]), isDir(des[j])
@@ -101,15 +139,17 @@ func (s *scanner) dir(rel string, inherited []gitignore.Pattern) []Entry {
 		if dir && skipDirs[de.Name()] {
 			continue
 		}
-		path := join(rel, de.Name())
-		if ignore.Match(splitPath(path), dir) {
-			s.ignored++
-			continue
-		}
+		e := Entry{Name: de.Name(), Path: join(rel, de.Name()), Dir: dir}
+		e.Ignored = parentIgnored || ignore.Match(splitPath(e.Path), dir)
 		s.count++
-		e := Entry{Name: de.Name(), Path: path, Dir: dir}
-		if dir {
-			e.Children = s.dir(e.Path, patterns)
+		if e.Ignored {
+			s.ignored++
+		}
+		switch {
+		case dir && e.Ignored:
+			e.Pending = true
+		case dir:
+			e.Children = s.dir(e.Path, patterns, false)
 		}
 		out = append(out, e)
 	}

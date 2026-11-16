@@ -1,12 +1,12 @@
- project   8 items
+ project   10 items
   FILES                 │                                                                  │  AGENTS
- ▸ cmd                  │  No file open                                                    │
- ▸ docs                 │  Choose a file in the sidebar.                                   │  No agent sessions
-   logo.bin             │                                                                  │  Agent sessions you start
-   long.txt             │                                                                  │  will show here, with
-   README.md            │                                                                  │  their status.
-                        │                                                                  │
-                        │                                                                  │
+ ▸ build                │  No file open                                                    │
+ ▸ cmd                  │  Choose a file in the sidebar.                                   │  No agent sessions
+ ▸ docs                 │                                                                  │  Agent sessions you start
+   .gitignore           │                                                                  │  will show here, with
+   logo.bin             │                                                                  │  their status.
+   long.txt             │                                                                  │
+   README.md            │                                                                  │
                         │                                                                  │
                         │                                                                  │
                         │                                                                  │

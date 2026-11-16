@@ -50,7 +50,7 @@ var (
 // never mutates it.
 func View(s *State, ctx flatte.RenderContext) flatte.Frame {
 	g := ctx.Graphical
-	cols := []layout.Node{s.treePane(ctx.Width, g), vrule(g), s.editorPane(g, ctx.Appearance)}
+	cols := []layout.Node{s.treePane(ctx.Width, g, ctx.Appearance), vrule(g), s.editorPane(g, ctx.Appearance)}
 	if ctx.Width >= sessionsHideBelow {
 		cols = append(cols, vrule(g), s.sessionsPane(ctx.Width))
 	}
@@ -119,7 +119,7 @@ func (s *State) status() layout.Node {
 	}}
 }
 
-func (s *State) treePane(frameW int, g bool) layout.Node {
+func (s *State) treePane(frameW int, g bool, a flatte.Appearance) layout.Node {
 	w := layout.Fixed(min(max(frameW/5, treeMinW), treeMaxW))
 	focused := s.focused() == PaneTree
 	var rows []layout.Node
@@ -131,7 +131,7 @@ func (s *State) treePane(frameW int, g bool) layout.Node {
 	case len(s.tree.VisibleRows()) == 0:
 		rows = []layout.Node{note("Empty folder")}
 	default:
-		rows = s.treeRowNodes(g, focused)
+		rows = s.treeRowNodes(g, focused, a)
 	}
 	return layout.Col{NodeBase: layout.NodeBase{ID: idTreePane, W: w}, Children: []layout.Node{
 		sectionTitle("Files", focused),
@@ -139,7 +139,8 @@ func (s *State) treePane(frameW int, g bool) layout.Node {
 	}}
 }
 
-func (s *State) treeRowNodes(g, focused bool) []layout.Node {
+func (s *State) treeRowNodes(g, focused bool, a flatte.Appearance) []layout.Node {
+	dim := ignoredStyle(a)
 	visible := s.tree.VisibleRows()
 	start := min(s.tree.Offset(), len(visible))
 	limit := s.treeRows
@@ -155,12 +156,23 @@ func (s *State) treeRowNodes(g, focused bool) []layout.Node {
 		if !row.Expandable {
 			st = subtle
 		}
-		if selected {
+		placeholder := strings.HasSuffix(row.ID, placeholderSuffix)
+		iconStyle := subtle
+		if s.ignored[row.ID] || placeholder {
+			st, iconStyle = dim, dim
+		}
+		if placeholder {
+			st.Italic = true
+		}
+		switch {
+		case selected && (s.ignored[row.ID] || placeholder):
+			st.Bold = true
+		case selected:
 			st = strong
 		}
 		disclosure := layout.Icon{NodeBase: layout.NodeBase{W: layout.Fixed(2)}, Name: layout.IconBlank, Text: "  "}
 		if row.Expandable {
-			disclosure = layout.Icon{NodeBase: layout.NodeBase{W: layout.Fixed(2)}, Name: layout.IconDisclosureClosed, Text: "▸ ", Style: subtle}
+			disclosure = layout.Icon{NodeBase: layout.NodeBase{W: layout.Fixed(2)}, Name: layout.IconDisclosureClosed, Text: "▸ ", Style: iconStyle}
 			if row.Expanded {
 				disclosure.Name, disclosure.Text = layout.IconDisclosureOpen, "▾ "
 			}
@@ -170,7 +182,10 @@ func (s *State) treeRowNodes(g, focused bool) []layout.Node {
 			disclosure,
 		}
 		if g {
-			kind := layout.Icon{NodeBase: layout.NodeBase{W: layout.Fixed(2)}, Name: layout.IconFile, Style: subtle}
+			kind := layout.Icon{NodeBase: layout.NodeBase{W: layout.Fixed(2)}, Name: layout.IconFile, Style: iconStyle}
+			if placeholder {
+				kind.Name = layout.IconBlank
+			}
 			if row.Expandable {
 				kind.Name = layout.IconFolder
 			}
@@ -311,4 +326,13 @@ func gap(points int) layout.Node {
 	sp := layout.NewSpacer()
 	sp.W = layout.Points(points)
 	return sp
+}
+
+// ignoredStyle dims gitignored entries below the theme's subtle text: still
+// readable, clearly not project source.
+func ignoredStyle(a flatte.Appearance) layout.TextStyle {
+	if a.Dark() {
+		return layout.TextStyle{Fg: lipgloss.Color("#5f646d")}
+	}
+	return layout.TextStyle{Fg: lipgloss.Color("#a9adb3")}
 }

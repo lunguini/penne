@@ -50,7 +50,11 @@ type State struct {
 	scanning  bool
 	scanErr   error
 	tree      flatui.Tree
+	entries   workspace.Entry // scanned tree: the source the tree widget is built from
 	dirs      map[string]bool // tree IDs that are directories
+	ignored   map[string]bool // tree IDs gitignore rules exclude (shown dimmed)
+	pending   map[string]bool // ignored folders whose children are not read yet
+	loading   map[string]bool // pending folders being read now
 	fileCount int
 	truncated bool
 
@@ -125,16 +129,37 @@ func (s *State) applyScan(t workspace.Tree, err error) {
 	if err != nil {
 		return
 	}
-	s.dirs = map[string]bool{}
-	s.tree.SetNodes(s.treeNodes(t.Root.Children))
+	s.entries = t.Root
+	s.rebuildTree()
 	s.fileCount, s.truncated = t.Count, t.Truncated
+}
+
+// rebuildTree derives the tree widget and its lookup maps from s.entries,
+// the one source of truth for the file tree. Expansion and the cursor's
+// item survive.
+func (s *State) rebuildTree() {
+	cursor := s.tree.CursorID()
+	s.dirs, s.ignored, s.pending = map[string]bool{}, map[string]bool{}, map[string]bool{}
+	s.tree.SetNodes(s.treeNodes(s.entries.Children))
+	if cursor != "" {
+		s.selectTreeID(cursor)
+	}
 }
 
 func (s *State) treeNodes(es []workspace.Entry) []flatui.TreeNode {
 	nodes := make([]flatui.TreeNode, 0, len(es))
 	for _, e := range es {
 		n := flatui.TreeNode{ID: e.Path, Label: e.Name}
-		if e.Dir {
+		if e.Ignored {
+			s.ignored[e.Path] = true
+		}
+		switch {
+		case e.Dir && e.Pending:
+			// A placeholder child makes the folder expandable; expanding it
+			// loads the real children (see toggle).
+			s.dirs[e.Path], s.pending[e.Path] = true, true
+			n.Children = []flatui.TreeNode{{ID: e.Path + placeholderSuffix, Label: "Loading…"}}
+		case e.Dir:
 			s.dirs[e.Path] = true
 			n.Children = s.treeNodes(e.Children)
 		}
@@ -215,8 +240,9 @@ func (s *State) mouse(m flatte.MouseEvent, fx flatte.Effects[State]) {
 func (s *State) activate(id string, fx flatte.Effects[State]) {
 	switch {
 	case id == "":
+	case strings.HasSuffix(id, placeholderSuffix):
 	case s.dirs[id]:
-		s.tree.Toggle(id)
+		s.toggle(id, fx)
 	default:
 		s.open(id, fx)
 	}
@@ -260,7 +286,7 @@ func (s *State) treeKey(k flatte.KeyEvent, fx flatte.Effects[State]) {
 		}
 	case k.Key == flatte.KeyRight || isRune(k, 'l'):
 		if row, ok := s.cursorRow(); ok && row.Expandable && !row.Expanded {
-			s.tree.Toggle(id)
+			s.toggle(id, fx)
 		}
 	case k.Key == flatte.KeyEnter:
 		s.activate(id, fx)
@@ -370,4 +396,64 @@ func (l loaded) openFile(path string, err error) openFile {
 		o.spans, o.lang = l.hl.Lines, l.hl.Lang
 	}
 	return o
+}
+
+// placeholderSuffix marks the stand-in child row of a Pending folder. It
+// cannot occur in a real path (no file name contains NUL).
+const placeholderSuffix = "/\x00loading"
+
+// toggle expands or collapses folder id. Expanding a Pending (ignored,
+// unread) folder loads its children off the loop the first time.
+func (s *State) toggle(id string, fx flatte.Effects[State]) {
+	s.tree.Toggle(id)
+	if !s.pending[id] || s.loading[id] || !s.expanded(id) {
+		return
+	}
+	if s.loading == nil {
+		s.loading = map[string]bool{}
+	}
+	s.loading[id] = true
+	root := s.root
+	flatte.Go(fx, "workspace.dir",
+		func(context.Context) ([]workspace.Entry, error) {
+			kids, _, err := workspace.ScanDir(root, id, 0)
+			return kids, err
+		},
+		func(s *State, kids []workspace.Entry, err error) { s.graft(id, kids, err) })
+}
+
+func (s *State) expanded(id string) bool {
+	for _, r := range s.tree.VisibleRows() {
+		if r.ID == id {
+			return r.Expanded
+		}
+	}
+	return false
+}
+
+// graft puts a loaded folder's children into s.entries. An unreadable
+// folder becomes an empty, loaded one rather than loading forever.
+func (s *State) graft(id string, kids []workspace.Entry, err error) {
+	delete(s.loading, id)
+	if e := findEntry(&s.entries, id); e != nil {
+		e.Pending = false
+		e.Children = nil
+		if err == nil {
+			e.Children = kids
+		}
+		s.rebuildTree()
+	}
+}
+
+func findEntry(e *workspace.Entry, path string) *workspace.Entry {
+	if e.Path == path {
+		return e
+	}
+	for i := range e.Children {
+		c := &e.Children[i]
+		if c.Path == path || strings.HasPrefix(path, c.Path+"/") {
+			return findEntry(c, path)
+		}
+	}
+	return nil
 }
