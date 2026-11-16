@@ -252,7 +252,7 @@ func (s *State) terminalPanel(g bool, frameH int) layout.Node {
 	kids := []layout.Node{sectionTitle("Terminal", focused), gap(8)}
 	kids = append(kids, s.termTabs(g)...)
 	kids = append(kids, layout.Row{NodeBase: layout.NodeBase{W: layout.Grow(1)}, Children: []layout.Node{layout.NewSpacer(), hint}}, hide)
-	header := layout.Row{NodeBase: layout.NodeBase{H: h, PadLeft: 1, PadRight: 1, Gap: 1}, Align: layout.AlignCenter, Children: kids}
+	header := layout.Row{NodeBase: layout.NodeBase{ID: idTermHeader, H: h, PadLeft: 1, PadRight: 1, Gap: 1, Box: layout.Box{Resize: layout.ResizeRows}}, Align: layout.AlignCenter, Children: kids}
 	var body layout.Node = layout.Label{}
 	if tm != nil {
 		text := layout.Text{String: tm.screen.Render()}
@@ -262,7 +262,7 @@ func (s *State) terminalPanel(g bool, frameH int) layout.Node {
 		body = text
 	}
 	return layout.Col{
-		NodeBase: layout.NodeBase{ID: idTermPanel, W: layout.Grow(1), H: layout.Fixed(min(panelRows+1, max(frameH*2/5, 4))), Box: layout.Box{Fill: layout.FillField}},
+		NodeBase: layout.NodeBase{ID: idTermPanel, W: layout.Grow(1), H: layout.Fixed(s.termRows(frameH) + 1), Box: layout.Box{Fill: layout.FillField}},
 		Children: []layout.Node{
 			header,
 			layout.Col{NodeBase: layout.NodeBase{ID: idTermBody, W: layout.Grow(1), H: layout.Grow(1), PadLeft: 1}, Children: []layout.Node{body}},

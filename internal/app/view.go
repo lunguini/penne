@@ -55,15 +55,15 @@ func View(s *State, ctx flatte.RenderContext) flatte.Frame {
 	g := ctx.Graphical
 	var editorCol layout.Node = s.editorPane(g, ctx.Appearance)
 	if s.terms.open {
-		editorCol = layout.Col{NodeBase: layout.NodeBase{W: layout.Grow(1)}, Children: []layout.Node{editorCol, hrule(g), s.terminalPanel(g, ctx.Height)}}
+		editorCol = layout.Col{NodeBase: layout.NodeBase{W: layout.Grow(1)}, Children: []layout.Node{editorCol, hsplit(idSplitTerm, g), s.terminalPanel(g, ctx.Height)}}
 	}
 	var cols []layout.Node
 	if !s.hideTree {
-		cols = append(cols, s.treePane(ctx.Width, g, ctx.Appearance), vrule(g))
+		cols = append(cols, s.treePane(ctx.Width, g, ctx.Appearance), vsplit(idSplitTree, g))
 	}
 	cols = append(cols, editorCol)
 	if ctx.Width >= sessionsHideBelow && !s.hideSessions {
-		cols = append(cols, vrule(g), s.sessionsPane(ctx.Width))
+		cols = append(cols, vsplit(idSplitSessions, g), s.sessionsPane(ctx.Width))
 	}
 	kids := []layout.Node{
 		s.header(g),
@@ -152,7 +152,7 @@ func (s *State) status() layout.Node {
 }
 
 func (s *State) treePane(frameW int, g bool, a flatte.Appearance) layout.Node {
-	w := layout.Fixed(min(max(frameW/5, treeMinW), treeMaxW))
+	w := layout.Fixed(s.treeWidth(frameW))
 	focused := s.focused() == PaneTree
 	var rows []layout.Node
 	switch {
@@ -295,7 +295,7 @@ func (s *State) editorHeader(g bool) layout.Node {
 }
 
 func (s *State) sessionsPane(frameW int) layout.Node {
-	w := layout.Fixed(min(max(frameW/5, sessionsMinW), sessionsMaxW))
+	w := layout.Fixed(s.sessionsWidth(frameW))
 	return layout.Col{NodeBase: layout.NodeBase{ID: idSessionsPane, W: w}, Children: []layout.Node{
 		sectionTitle("Agents", s.focused() == PaneSessions),
 		emptyState("No agent sessions", "Agent sessions you start will show here, with their status."),

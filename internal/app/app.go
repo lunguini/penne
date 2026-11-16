@@ -69,9 +69,12 @@ type State struct {
 	quick          quickOpen
 	terms          terminals
 
-	hideTree, hideSessions bool     // panes the user hid (View menu, toolbar)
-	wide                   bool     // the frame is wide enough for the sessions pane
-	recent                 []string // opened files, most recent first (quick open)
+	hideTree, hideSessions bool // panes the user hid (View menu, toolbar)
+	wide                   bool // the frame is wide enough for the sessions pane
+	frameW, frameH         int  // the frame, in cells (columns and lines)
+	sizes                  sizes
+	rects                  map[string]layout.Rect // laid-out panes the splitters measure
+	recent                 []string               // opened files, most recent first (quick open)
 }
 
 // New returns the state for a workspace rooted at root.
@@ -191,6 +194,7 @@ func Handle(s *State, ev flatte.Event, fx flatte.Effects[State]) {
 	case flatte.QuitRequest:
 		s.requestQuit(fx)
 	case flatte.ResizeEvent:
+		s.frameW, s.frameH = e.Width, e.Height
 		s.wide = e.Width >= sessionsHideBelow
 		s.leaveHidden()
 	case flatte.MenuEvent:
@@ -225,6 +229,14 @@ func (s *State) pasteText(text string, fx flatte.Effects[State]) {
 // window's font in the GUI). A rect absent from the layout (pane hidden)
 // leaves the old size in place.
 func (s *State) adoptLayout(rects map[string]layout.Rect) {
+	if s.rects == nil {
+		s.rects = map[string]layout.Rect{}
+	}
+	for _, id := range []string{idTreePane, idSessionsPane, idTermPanel} {
+		if r, ok := rects[id]; ok {
+			s.rects[id] = r
+		}
+	}
 	if r, ok := rects[idTreeBody]; ok {
 		s.tree.SetHeight(r.H)
 		s.treeRows = r.H
@@ -248,8 +260,13 @@ func (s *State) mouse(m flatte.MouseEvent, fx flatte.Effects[State]) {
 	switch m.Action {
 	case flatte.MouseRelease:
 		s.dragging = false
+		s.sizes.dragging = splitNone
 		return
 	case flatte.MouseMotion:
+		if s.sizes.dragging != splitNone {
+			s.dragSplit(m)
+			return
+		}
 		if s.dragging {
 			s.dragCode(m.X-s.editorBody.X, m.Y-s.editorBody.Y)
 		}
@@ -259,7 +276,7 @@ func (s *State) mouse(m flatte.MouseEvent, fx flatte.Effects[State]) {
 		s.quickMouse(m, fx)
 		return
 	}
-	if m.Button == flatte.MouseLeft && s.chromeClick(m.Target, fx) {
+	if m.Button == flatte.MouseLeft && (s.startSplit(m) || s.chromeClick(m.Target, fx)) {
 		return
 	}
 	if m.Button == flatte.MouseLeft && s.findMouse(m, fx) {
