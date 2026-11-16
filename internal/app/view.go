@@ -2,8 +2,6 @@ package app
 
 import (
 	"fmt"
-	"image/color"
-	"strconv"
 	"strings"
 
 	"charm.land/lipgloss/v2"
@@ -41,12 +39,6 @@ const (
 	iconGapPoints   = 4
 )
 
-// gutterFg is the line-number colour: a mid grey that reads on light and
-// dark backgrounds alike. Everything else takes the host theme's colours
-// through text roles and fill roles, so the window follows the system
-// appearance.
-var gutterFg color.Color = lipgloss.Color("244")
-
 var (
 	body    = layout.TextStyle{}
 	subtle  = layout.TextStyle{Role: layout.TextSubtle}
@@ -58,7 +50,7 @@ var (
 // never mutates it.
 func View(s *State, ctx flatte.RenderContext) flatte.Frame {
 	g := ctx.Graphical
-	cols := []layout.Node{s.treePane(ctx.Width, g), vrule(g), s.editorPane(g)}
+	cols := []layout.Node{s.treePane(ctx.Width, g), vrule(g), s.editorPane(g, ctx.Appearance)}
 	if ctx.Width >= sessionsHideBelow {
 		cols = append(cols, vrule(g), s.sessionsPane(ctx.Width))
 	}
@@ -116,6 +108,9 @@ func (s *State) status() layout.Node {
 		n := len(s.file.lines)
 		left = append(left, layout.Run{Text: fmt.Sprintf("Ln %d–%d of %d",
 			min(s.file.scroll+1, n), min(s.file.scroll+s.editorRows, n), n), Style: subtle})
+		if s.file.lang != "" {
+			left = append(left, layout.Run{Text: "   " + s.file.lang, Style: subtle})
+		}
 	}
 	return layout.Row{NodeBase: layout.NodeBase{H: layout.Fixed(1), PadLeft: 1, PadRight: 1}, Align: layout.AlignCenter, Children: []layout.Node{
 		layout.Label{Runs: left, Truncate: true},
@@ -194,7 +189,7 @@ func (s *State) treeRowNodes(g, focused bool) []layout.Node {
 	return rows
 }
 
-func (s *State) editorPane(g bool) layout.Node {
+func (s *State) editorPane(g bool, a flatte.Appearance) layout.Node {
 	var content layout.Node
 	switch {
 	case s.file.path == "":
@@ -204,7 +199,7 @@ func (s *State) editorPane(g bool) layout.Node {
 	case s.file.err != nil:
 		content = note(fileError(s.file.err))
 	default:
-		content = layout.Text{String: s.codeLines()}
+		content = layout.Text{String: s.codeLines(a)}
 	}
 	kids := []layout.Node{}
 	if s.file.path != "" {
@@ -299,23 +294,6 @@ func (r rule) Render(rc layout.Rect) string {
 // maxRenderedLines bounds the rows rendered per frame before the first
 // LayoutEvent reports the real height; the compositor clips the excess.
 const maxRenderedLines = 400
-
-// codeLines renders the visible slice with a right-aligned gutter. Code is a
-// Text node: a monospace cell grid in every host (Labels use the UI font).
-func (s *State) codeLines() string {
-	rows := s.editorRows
-	if rows <= 0 {
-		rows = maxRenderedLines
-	}
-	end := min(s.file.scroll+rows, len(s.file.lines))
-	gutterW := max(len(strconv.Itoa(len(s.file.lines))), 3)
-	num := lipgloss.NewStyle().Foreground(gutterFg)
-	out := make([]string, 0, end-s.file.scroll)
-	for i := s.file.scroll; i < end; i++ {
-		out = append(out, num.Render(fmt.Sprintf(" %*d   ", gutterW, i+1))+s.file.lines[i])
-	}
-	return strings.Join(out, "\n")
-}
 
 func baseName(p string) string {
 	p = strings.TrimRight(strings.ReplaceAll(p, "\\", "/"), "/")

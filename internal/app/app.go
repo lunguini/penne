@@ -11,6 +11,7 @@ import (
 	"github.com/lunguini/flatte/flatui"
 	"github.com/lunguini/flatte/flatui/layout"
 
+	"github.com/lunguini/penne/internal/syntax"
 	"github.com/lunguini/penne/internal/workspace"
 )
 
@@ -57,8 +58,10 @@ type State struct {
 }
 
 type openFile struct {
-	path    string   // "" when nothing is open
-	lines   []string // tabs expanded, line endings stripped
+	path    string          // "" when nothing is open
+	lines   []string        // as on disk, line endings stripped (tabs expand at render)
+	spans   [][]syntax.Span // highlight spans per line; nil when not highlighted
+	lang    string          // detected language; "" when unknown
 	err     error
 	loading bool
 	scroll  int // first visible line
@@ -78,11 +81,8 @@ func NewScanned(root, open string) *State {
 	s := New(root)
 	s.applyScan(workspace.Scan(root, 0))
 	if open != "" {
-		f, err := workspace.ReadFile(root, open)
-		s.file = openFile{path: open, err: err}
-		if err == nil {
-			s.file.lines = expandTabs(f.Lines)
-		}
+		l, err := loadFile(root, open)
+		s.file = l.openFile(open, err)
 		s.focus.Select(int(PaneEditor))
 		// Expand ancestors top-down: a folder is only visible (and
 		// expandable) once its parent is open.
@@ -296,13 +296,8 @@ func (s *State) open(path string, fx flatte.Effects[State]) {
 	s.file = openFile{path: path, loading: true}
 	root := s.root
 	flatte.Latest(fx, "file.open",
-		func(context.Context) (workspace.File, error) { return workspace.ReadFile(root, path) },
-		func(s *State, f workspace.File, err error) {
-			s.file = openFile{path: path, err: err}
-			if err == nil {
-				s.file.lines = expandTabs(f.Lines)
-			}
-		})
+		func(context.Context) (loaded, error) { return loadFile(root, path) },
+		func(s *State, l loaded, err error) { s.file = l.openFile(path, err) })
 	s.focus.Select(int(PaneEditor))
 }
 
@@ -336,30 +331,6 @@ func isRune(k flatte.KeyEvent, r rune) bool {
 	return k.Key == flatte.KeyCharacter && k.Rune == r && k.Mod == 0
 }
 
-func expandTabs(lines []string) []string {
-	out := make([]string, len(lines))
-	for i, l := range lines {
-		if !strings.Contains(l, "\t") {
-			out[i] = l
-			continue
-		}
-		var b strings.Builder
-		col := 0
-		for _, r := range l {
-			if r == '\t' {
-				n := tabWidth - col%tabWidth
-				b.WriteString(strings.Repeat(" ", n))
-				col += n
-				continue
-			}
-			b.WriteRune(r)
-			col++ // approximate: display columns for wide runes are handled at render
-		}
-		out[i] = b.String()
-	}
-	return out
-}
-
 // fileError renders a load error for the viewer.
 func fileError(err error) string {
 	switch {
@@ -369,4 +340,34 @@ func fileError(err error) string {
 		return "File is too large to view yet."
 	}
 	return "Could not open: " + err.Error()
+}
+
+// loaded is a file read and highlighted off the loop.
+type loaded struct {
+	lines []string
+	hl    syntax.Result
+	ok    bool // highlighted
+}
+
+// loadFile reads path and highlights it. Highlighting is best effort: an
+// unknown language or an oversize file opens as plain text.
+func loadFile(root, path string) (loaded, error) {
+	f, err := workspace.ReadFile(root, path)
+	if err != nil {
+		return loaded{}, err
+	}
+	hl, ok := syntax.Highlight(path, f.Lines)
+	return loaded{lines: f.Lines, hl: hl, ok: ok}, nil
+}
+
+func (l loaded) openFile(path string, err error) openFile {
+	o := openFile{path: path, err: err}
+	if err != nil {
+		return o
+	}
+	o.lines = l.lines
+	if l.ok {
+		o.spans, o.lang = l.hl.Lines, l.hl.Lang
+	}
+	return o
 }

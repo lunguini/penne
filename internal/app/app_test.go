@@ -1,12 +1,15 @@
 package app
 
 import (
+	"charm.land/lipgloss/v2"
 	"reflect"
 	"strings"
 	"testing"
 
 	"github.com/lunguini/flatte"
 	"github.com/lunguini/flatte/flatest"
+
+	"github.com/lunguini/penne/internal/syntax"
 )
 
 const fixture = "testdata/project"
@@ -221,11 +224,27 @@ func TestTinyFramesDoNotPanic(t *testing.T) {
 	}
 }
 
-func TestExpandTabs(t *testing.T) {
-	got := expandTabs([]string{"\tx", "ab\tc", "none", "a\t\tb"})
-	want := []string{"    x", "ab  c", "none", "a       b"}
-	if !reflect.DeepEqual(got, want) {
-		t.Fatalf("expandTabs = %q, want %q", got, want)
+func TestRenderLineExpandsTabsByDisplayCells(t *testing.T) {
+	for in, want := range map[string]string{
+		"\tx": "    x", "ab\tc": "ab  c", "none": "none", "a\t\tb": "a       b",
+		"世\tx": "世  x", // a wide rune takes two cells before the tab stop
+		"":     "",
+	} {
+		if got := renderLine(in, nil, nil); got != want {
+			t.Errorf("renderLine(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
+
+func TestRenderLineStylesSpansAndIgnoresBadOnes(t *testing.T) {
+	styles := map[syntax.Kind]lipgloss.Style{syntax.KindKeyword: lipgloss.NewStyle().Bold(true)}
+	line := "\tfunc x"
+	got := renderLine(line, []syntax.Span{{Start: 1, End: 5, Kind: syntax.KindKeyword}, {Start: 3, End: 9, Kind: syntax.KindString}}, styles)
+	if flatest.CleanFrame(got) != "    func x" {
+		t.Fatalf("text = %q", flatest.CleanFrame(got))
+	}
+	if !strings.Contains(got, lipgloss.NewStyle().Bold(true).Render("func")) {
+		t.Fatalf("keyword not styled: %q", got)
 	}
 }
 
@@ -294,5 +313,27 @@ func TestLayoutSetsPaneHeights(t *testing.T) {
 	d.Frame()
 	if s.editorRows != 38 {
 		t.Fatalf("after resize editorRows=%d, want 38", s.editorRows)
+	}
+}
+
+func TestCodePaletteFollowsAppearance(t *testing.T) {
+	s := NewScanned(fixture, "cmd/demo/main.go")
+	if s.file.lang != "go" || len(s.file.spans) == 0 {
+		t.Fatalf("fixture not highlighted: lang=%q spans=%d", s.file.lang, len(s.file.spans))
+	}
+	dark := s.codeLines(flatte.AppearanceDark)
+	unknown := s.codeLines(flatte.AppearanceUnknown)
+	light := s.codeLines(flatte.AppearanceLight)
+	if dark != unknown {
+		t.Error("unknown appearance should use the dark palette")
+	}
+	if dark == light {
+		t.Error("light and dark palettes render identically")
+	}
+	if flatest.CleanFrame(dark) != flatest.CleanFrame(light) {
+		t.Error("palettes changed the text, not just its color")
+	}
+	if !strings.Contains(dark, darkCode.kinds[syntax.KindKeyword].Render("package")) {
+		t.Errorf("dark keyword not styled: %q", dark)
 	}
 }

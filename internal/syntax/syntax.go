@@ -1,0 +1,187 @@
+// Package syntax turns source text into highlight spans. It owns no UI
+// state and picks no colors: it reports what each span is (a Kind), and the
+// app maps kinds to a palette for the host's appearance.
+package syntax
+
+import (
+	"sort"
+	"strings"
+	"sync"
+
+	"github.com/odvcencio/gotreesitter"
+	"github.com/odvcencio/gotreesitter/grammars"
+)
+
+// Kind is what a span of code is, coarse enough that a palette stays small
+// and calm. Plain identifiers are KindNone on purpose.
+type Kind uint8
+
+const (
+	KindNone Kind = iota
+	KindKeyword
+	KindString
+	KindEscape
+	KindComment
+	KindNumber
+	KindConstant
+	KindType
+	KindFunction
+	KindBuiltin
+	KindProperty
+	KindOperator
+	KindPunctuation
+	KindTag
+	KindAttribute
+	KindHeading
+	KindLink
+)
+
+// Span is a highlighted byte range [Start, End) within one line.
+type Span struct {
+	Start, End int
+	Kind       Kind
+}
+
+// Result is a highlighted file: Lines[i] holds the spans of line i, sorted
+// and non-overlapping. Lang is the detected language name.
+type Result struct {
+	Lang  string
+	Lines [][]Span
+}
+
+// MaxBytes bounds what Highlight parses; larger files show as plain text
+// until incremental parsing lands.
+const MaxBytes = 2 << 20
+
+// Highlight detects the language of path and highlights lines (the file's
+// lines without line endings). ok is false when the language is unknown,
+// has no highlight query, or the text is too large; the caller shows plain
+// text. Safe for concurrent use.
+func Highlight(path string, lines []string) (r Result, ok bool) {
+	src := strings.Join(lines, "\n")
+	if len(src) > MaxBytes {
+		return Result{}, false
+	}
+	hl, name, ok := highlighterFor(path)
+	if !ok {
+		return Result{}, false
+	}
+	hl.mu.Lock()
+	ranges := hl.h.Highlight([]byte(src))
+	hl.mu.Unlock()
+	return Result{Lang: name, Lines: split(ranges, lines)}, true
+}
+
+type highlighter struct {
+	mu sync.Mutex // a Highlighter's query cursor is not documented as concurrency-safe
+	h  *gotreesitter.Highlighter
+}
+
+var (
+	cacheMu sync.Mutex
+	cache   = map[string]*highlighter{} // language name → highlighter; nil = unsupported
+)
+
+func highlighterFor(path string) (*highlighter, string, bool) {
+	e := grammars.DetectLanguage(path)
+	if e == nil || e.HighlightQuery == "" {
+		return nil, "", false
+	}
+	cacheMu.Lock()
+	defer cacheMu.Unlock()
+	if hl, seen := cache[e.Name]; seen {
+		return hl, e.Name, hl != nil
+	}
+	h, err := gotreesitter.NewHighlighter(e.Language(), e.HighlightQuery)
+	if err != nil {
+		cache[e.Name] = nil
+		return nil, "", false
+	}
+	hl := &highlighter{h: h}
+	cache[e.Name] = hl
+	return hl, e.Name, true
+}
+
+// split cuts whole-source byte ranges into per-line spans: a range crossing
+// lines (a block comment) becomes one span per line, and overlapping ranges
+// are trimmed so each byte has at most one kind (the earlier range wins).
+func split(ranges []gotreesitter.HighlightRange, lines []string) [][]Span {
+	starts := make([]int, len(lines)) // byte offset of each line in the joined source
+	off := 0
+	for i, l := range lines {
+		starts[i] = off
+		off += len(l) + 1
+	}
+	out := make([][]Span, len(lines))
+	sort.SliceStable(ranges, func(i, j int) bool { return ranges[i].StartByte < ranges[j].StartByte })
+	covered := 0 // source bytes before this already have a kind
+	for _, r := range ranges {
+		k := KindOf(r.Capture)
+		start, end := max(int(r.StartByte), covered), int(r.EndByte)
+		if k == KindNone || start >= end {
+			continue
+		}
+		covered = end
+		line := sort.Search(len(starts), func(i int) bool { return starts[i] > start }) - 1
+		for ; line >= 0 && line < len(lines) && starts[line] < end; line++ {
+			s := max(start-starts[line], 0)
+			e := min(end-starts[line], len(lines[line]))
+			if s < e {
+				out[line] = append(out[line], Span{Start: s, End: e, Kind: k})
+			}
+		}
+	}
+	return out
+}
+
+// KindOf maps a tree-sitter capture name (e.g. "keyword.return",
+// "string.escape", "function.method") to a Kind. Unknown names and plain
+// variables are KindNone.
+func KindOf(capture string) Kind {
+	switch capture {
+	case "string.escape", "escape", "string.special":
+		return KindEscape
+	case "variable.builtin", "function.builtin", "type.builtin", "module.builtin":
+		return KindBuiltin
+	case "constant.builtin", "boolean":
+		return KindConstant
+	case "text.title", "markup.heading":
+		return KindHeading
+	case "text.uri", "text.reference", "markup.link", "markup.link.url":
+		return KindLink
+	case "text.literal", "markup.raw":
+		return KindString
+	}
+	head, _, _ := strings.Cut(capture, ".")
+	switch head {
+	case "keyword", "conditional", "repeat", "include", "exception", "storageclass":
+		return KindKeyword
+	case "string", "character":
+		return KindString
+	case "comment":
+		return KindComment
+	case "number", "float":
+		return KindNumber
+	case "constant":
+		return KindConstant
+	case "type", "constructor":
+		return KindType
+	case "function", "method":
+		return KindFunction
+	case "property", "field":
+		return KindProperty
+	case "operator":
+		return KindOperator
+	case "punctuation":
+		return KindPunctuation
+	case "tag":
+		return KindTag
+	case "attribute":
+		return KindAttribute
+	case "markup":
+		if strings.HasPrefix(capture, "markup.heading") {
+			return KindHeading
+		}
+	}
+	return KindNone
+}
