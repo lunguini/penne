@@ -11,7 +11,6 @@ import (
 	"github.com/lunguini/flatte/flatui"
 	"github.com/lunguini/flatte/flatui/layout"
 
-	"github.com/lunguini/penne/internal/syntax"
 	"github.com/lunguini/penne/internal/workspace"
 )
 
@@ -37,9 +36,6 @@ func (p Pane) String() string {
 	return "?"
 }
 
-// tabWidth is the display width of a tab in the viewer.
-const tabWidth = 4
-
 // State is the whole application state.
 type State struct {
 	root       string
@@ -58,22 +54,13 @@ type State struct {
 	fileCount int
 	truncated bool
 
-	file openFile
-}
-
-type openFile struct {
-	path    string          // "" when nothing is open
-	lines   []string        // as on disk, line endings stripped (tabs expand at render)
-	spans   [][]syntax.Span // highlight spans per line; nil when not highlighted
-	lang    string          // detected language; "" when unknown
-	err     error
-	loading bool
-	scroll  int // first visible line
+	file  *openFile            // the file in the editor; an empty placeholder when none
+	files map[string]*openFile // every open file by path, so edits survive switching
 }
 
 // New returns the state for a workspace rooted at root.
 func New(root string) *State {
-	s := &State{root: root, dirs: map[string]bool{}, scanning: true}
+	s := &State{root: root, dirs: map[string]bool{}, scanning: true, file: &openFile{}, files: map[string]*openFile{}}
 	s.focus.SetCount(int(paneCount))
 	return s
 }
@@ -87,6 +74,9 @@ func NewScanned(root, open string) *State {
 	if open != "" {
 		l, err := loadFile(root, open)
 		s.file = l.openFile(open, err)
+		if err == nil {
+			s.files[open] = s.file
+		}
 		s.focus.Select(int(PaneEditor))
 		// Expand ancestors top-down: a folder is only visible (and
 		// expandable) once its parent is open.
@@ -175,6 +165,10 @@ func Handle(s *State, ev flatte.Event, fx flatte.Effects[State]) {
 		s.adoptLayout(e.Rects)
 	case flatte.KeyEvent:
 		s.key(e, fx)
+	case flatte.PasteEvent:
+		if s.focused() == PaneEditor {
+			s.paste(e.Text, fx)
+		}
 	case flatte.MouseEvent:
 		s.mouse(e, fx)
 	}
@@ -206,13 +200,20 @@ func (s *State) mouse(m flatte.MouseEvent, fx flatte.Effects[State]) {
 	case m.Target == idEditorBody || m.Target == idEditorPane:
 		switch m.Button {
 		case flatte.MouseWheelUp:
-			s.file.scroll -= wheelLines
-			s.clampScroll()
+			if s.file.ready() {
+				s.file.scroll -= wheelLines
+				s.clampScroll()
+			}
 		case flatte.MouseWheelDown:
-			s.file.scroll += wheelLines
-			s.clampScroll()
+			if s.file.ready() {
+				s.file.scroll += wheelLines
+				s.clampScroll()
+			}
 		case flatte.MouseLeft:
 			s.focus.Select(int(PaneEditor))
+			if m.Target == idEditorBody {
+				s.clickCode(m.X-m.TargetRect.X, m.Y-m.TargetRect.Y)
+			}
 		}
 	case m.Target == idTreeBody || m.Target == idTreePane || strings.HasPrefix(m.Target, treeRowPrefix):
 		switch m.Button {
@@ -252,10 +253,22 @@ func (s *State) focused() Pane { return Pane(s.focus.Index()) }
 
 func (s *State) key(k flatte.KeyEvent, fx flatte.Effects[State]) {
 	// Global bindings first.
-	switch {
-	case k.Key == flatte.KeyCharacter && k.Mod.Contains(flatte.ModCtrl) && k.Rune == 'q':
+	if k.Key == flatte.KeyCharacter && k.Mod.Contains(flatte.ModCtrl) && k.Rune == 'q' {
 		fx.Quit()
 		return
+	}
+	// The editor takes keys first: Tab types a tab there, and Escape hands
+	// focus back to the files.
+	if s.focused() == PaneEditor {
+		if k.Key == flatte.KeyEscape {
+			s.focus.Select(int(PaneTree))
+			return
+		}
+		if s.editorKey(k, fx) {
+			return
+		}
+	}
+	switch {
 	case k.Key == flatte.KeyTab && k.Mod.Contains(flatte.ModShift):
 		s.focus.Prev()
 		return
@@ -263,11 +276,8 @@ func (s *State) key(k flatte.KeyEvent, fx flatte.Effects[State]) {
 		s.focus.Next()
 		return
 	}
-	switch s.focused() {
-	case PaneTree:
+	if s.focused() == PaneTree {
 		s.treeKey(k, fx)
-	case PaneEditor:
-		s.editorKey(k)
 	}
 }
 
@@ -291,40 +301,6 @@ func (s *State) treeKey(k flatte.KeyEvent, fx flatte.Effects[State]) {
 	case k.Key == flatte.KeyEnter:
 		s.activate(id, fx)
 	}
-}
-
-func (s *State) editorKey(k flatte.KeyEvent) {
-	page := max(s.editorRows, 1)
-	switch {
-	case k.Key == flatte.KeyUp || isRune(k, 'k'):
-		s.file.scroll--
-	case k.Key == flatte.KeyDown || isRune(k, 'j'):
-		s.file.scroll++
-	case k.Key == flatte.KeyPageUp:
-		s.file.scroll -= page
-	case k.Key == flatte.KeyPageDown || isRune(k, ' '):
-		s.file.scroll += page
-	case k.Key == flatte.KeyHome || isRune(k, 'g'):
-		s.file.scroll = 0
-	case k.Key == flatte.KeyEnd || isRune(k, 'G'):
-		s.file.scroll = len(s.file.lines)
-	}
-	s.clampScroll()
-}
-
-func (s *State) clampScroll() {
-	maxScroll := max(len(s.file.lines)-s.editorRows, 0)
-	s.file.scroll = min(max(s.file.scroll, 0), maxScroll)
-}
-
-// open loads path into the viewer; a newer open supersedes a pending one.
-func (s *State) open(path string, fx flatte.Effects[State]) {
-	s.file = openFile{path: path, loading: true}
-	root := s.root
-	flatte.Latest(fx, "file.open",
-		func(context.Context) (loaded, error) { return loadFile(root, path) },
-		func(s *State, l loaded, err error) { s.file = l.openFile(path, err) })
-	s.focus.Select(int(PaneEditor))
 }
 
 func (s *State) cursorRow() (flatui.TreeRow, bool) {
@@ -366,36 +342,6 @@ func fileError(err error) string {
 		return "File is too large to view yet."
 	}
 	return "Could not open: " + err.Error()
-}
-
-// loaded is a file read and highlighted off the loop.
-type loaded struct {
-	lines []string
-	hl    syntax.Result
-	ok    bool // highlighted
-}
-
-// loadFile reads path and highlights it. Highlighting is best effort: an
-// unknown language or an oversize file opens as plain text.
-func loadFile(root, path string) (loaded, error) {
-	f, err := workspace.ReadFile(root, path)
-	if err != nil {
-		return loaded{}, err
-	}
-	hl, ok := syntax.Highlight(path, f.Lines)
-	return loaded{lines: f.Lines, hl: hl, ok: ok}, nil
-}
-
-func (l loaded) openFile(path string, err error) openFile {
-	o := openFile{path: path, err: err}
-	if err != nil {
-		return o
-	}
-	o.lines = l.lines
-	if l.ok {
-		o.spans, o.lang = l.hl.Lines, l.hl.Lang
-	}
-	return o
 }
 
 // placeholderSuffix marks the stand-in child row of a Pending folder. It

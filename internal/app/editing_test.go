@@ -1,0 +1,245 @@
+package app
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/lunguini/flatte"
+	"github.com/lunguini/flatte/flatest"
+
+	"github.com/lunguini/penne/internal/buffer"
+)
+
+// editing starts the app on a writable copy of the fixture with path open
+// and the editor focused.
+func editing(t *testing.T, path string) (*flatest.Driver[State], string) {
+	t.Helper()
+	root := t.TempDir()
+	if err := os.CopyFS(root, os.DirFS(fixture)); err != nil {
+		t.Fatal(err)
+	}
+	d := flatest.Start(App(New(root)), 120)
+	t.Cleanup(d.Close)
+	d.Settle()
+	selectPath(t, d, path)
+	d.Send(key(flatte.KeyEnter))
+	d.Settle()
+	if !d.State().file.ready() || d.State().focused() != PaneEditor {
+		t.Fatalf("%s did not open for editing", path)
+	}
+	return d, root
+}
+
+func typeText(d *flatest.Driver[State], s string) {
+	for _, r := range s {
+		d.Send(char(r))
+	}
+}
+
+func cmdKey(r rune, mods ...flatte.Mod) flatte.KeyEvent {
+	m := flatte.ModSuper
+	for _, x := range mods {
+		m |= x
+	}
+	return flatte.KeyEvent{Key: flatte.KeyCharacter, Rune: r, Mod: m}
+}
+
+func TestTypeSaveAndUndo(t *testing.T) {
+	d, root := editing(t, "README.md")
+	s := d.State()
+	typeText(d, "Hi ")
+	if got := s.file.doc.Line(0); got != "Hi # Demo" {
+		t.Fatalf("line 0 = %q", got)
+	}
+	frame := d.Frame()
+	if !strings.HasPrefix(frame.Title, "● README.md") || !strings.Contains(frameText(frame), "README.md ●") {
+		t.Fatalf("dirty marker missing: title %q\n%s", frame.Title, frameText(frame))
+	}
+	d.Send(cmdKey('s'))
+	if !s.file.saving {
+		t.Fatal("save did not start")
+	}
+	d.Settle()
+	disk, _ := os.ReadFile(filepath.Join(root, "README.md"))
+	if string(disk) != "Hi # Demo\n\nA tiny fixture project.\n" {
+		t.Fatalf("saved %q", disk)
+	}
+	if s.file.doc.Dirty() || s.file.saving || strings.HasPrefix(d.Frame().Title, "●") {
+		t.Fatal("still dirty after save")
+	}
+	d.Send(cmdKey('z'))
+	if got := s.file.doc.Line(0); got != "# Demo" || !s.file.doc.Dirty() {
+		t.Fatalf("undo: %q dirty=%v", got, s.file.doc.Dirty())
+	}
+	d.Send(cmdKey('z', flatte.ModShift))
+	if got := s.file.doc.Line(0); got != "Hi # Demo" || s.file.doc.Dirty() {
+		t.Fatalf("redo: %q dirty=%v", got, s.file.doc.Dirty())
+	}
+	// The terminal spelling: Ctrl instead of ⌘.
+	d.Send(flatte.KeyEvent{Key: flatte.KeyCharacter, Rune: 'z', Mod: flatte.ModCtrl})
+	if got := s.file.doc.Line(0); got != "# Demo" {
+		t.Fatalf("ctrl+z: %q", got)
+	}
+}
+
+func TestSaveErrorIsShown(t *testing.T) {
+	d, root := editing(t, "long.txt")
+	if err := os.Chmod(root, 0o500); err != nil { // temp file cannot be created
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.Chmod(root, 0o755) })
+	typeText(d, "x")
+	d.Send(cmdKey('s'))
+	d.Settle()
+	s := d.State()
+	if s.file.saveErr == nil || !s.file.doc.Dirty() {
+		t.Fatalf("saveErr=%v dirty=%v", s.file.saveErr, s.file.doc.Dirty())
+	}
+	if !strings.Contains(frameText(d.Frame()), "Save failed") {
+		t.Fatalf("no save error shown:\n%s", frameText(d.Frame()))
+	}
+}
+
+func TestEditingKeys(t *testing.T) {
+	d, _ := editing(t, "cmd/demo/main.go")
+	s := d.State()
+	// Line 4 is "func main() {": End then Enter opens line 5 with no indent.
+	for range 4 {
+		d.Send(key(flatte.KeyDown))
+	}
+	d.Send(key(flatte.KeyEnd))
+	d.Send(key(flatte.KeyEnter))
+	d.Send(key(flatte.KeyTab))
+	typeText(d, "x := 1")
+	if got := s.file.doc.Line(5); got != "\tx := 1" {
+		t.Fatalf("new line = %q", got)
+	}
+	d.Send(key(flatte.KeyBackspace))
+	d.Send(key(flatte.KeyHome))
+	if c := s.file.doc.Cursor(); c != (buffer.Pos{Line: 5, Col: 1}) {
+		t.Fatalf("home → %v, want first non-blank", c)
+	}
+	d.Send(key(flatte.KeyDelete))
+	if got := s.file.doc.Line(5); got != "\t := " {
+		t.Fatalf("after delete = %q", got)
+	}
+	// Escape hands focus to the files; Tab there cycles panes again.
+	d.Send(key(flatte.KeyEscape))
+	if s.focused() != PaneTree {
+		t.Fatalf("escape → %v", s.focused())
+	}
+	d.Send(key(flatte.KeyTab))
+	if s.focused() != PaneEditor {
+		t.Fatalf("tab from files → %v", s.focused())
+	}
+}
+
+func TestPasteInsertsAtCursor(t *testing.T) {
+	d, _ := editing(t, "README.md")
+	d.Send(flatte.PasteEvent{Text: "one\r\ntwo\n"})
+	s := d.State()
+	if got := s.file.doc.Text().Slice(buffer.Pos{}, buffer.Pos{Line: 3}); got != "one\ntwo\n# Demo\n" {
+		t.Fatalf("after paste: %q", got)
+	}
+	if c := s.file.doc.Cursor(); c != (buffer.Pos{Line: 2}) {
+		t.Fatalf("cursor after paste = %v", c)
+	}
+	// Paste with the files focused does nothing.
+	d.Send(key(flatte.KeyEscape))
+	d.Send(flatte.PasteEvent{Text: "zzz"})
+	if strings.Contains(s.file.doc.Text().String(), "zzz") {
+		t.Fatal("paste reached the editor while the files had focus")
+	}
+}
+
+func TestSwitchingFilesKeepsEdits(t *testing.T) {
+	d, _ := editing(t, "README.md")
+	typeText(d, "edited ")
+	d.Send(key(flatte.KeyEscape))
+	selectPath(t, d, "long.txt")
+	d.Send(key(flatte.KeyEnter))
+	d.Settle()
+	if d.State().file.path != "long.txt" {
+		t.Fatal("did not switch")
+	}
+	d.Send(key(flatte.KeyEscape))
+	selectPath(t, d, "README.md")
+	d.Send(key(flatte.KeyEnter)) // already open: no reload, edits intact
+	s := d.State()
+	if s.file.path != "README.md" || s.file.doc.Line(0) != "edited # Demo" || !s.file.doc.Dirty() {
+		t.Fatalf("edits lost on switch: %q", s.file.doc.Line(0))
+	}
+}
+
+func TestCaretFollowsCursorAndFocus(t *testing.T) {
+	d, _ := editing(t, "cmd/demo/main.go")
+	caret := func() *layoutCaret {
+		x, y, ok := d.State().caretCell()
+		if !ok {
+			return nil
+		}
+		return &layoutCaret{x, y}
+	}
+	g := gutterWidth(d.State().file.doc.Lines())
+	if c := caret(); c == nil || *c != (layoutCaret{g, 0}) {
+		t.Fatalf("caret at open = %v, want {%d 0}", c, g)
+	}
+	for range 5 {
+		d.Send(key(flatte.KeyDown))
+	}
+	d.Send(key(flatte.KeyEnd)) // line 6 is "\tfmt.Println(...)": tab = 4 cells
+	line := d.State().file.doc.Line(5)
+	want := layoutCaret{g + 4 + len(line) - 1, 5}
+	if c := caret(); c == nil || *c != want {
+		t.Fatalf("caret = %v, want %v", c, want)
+	}
+	// The frame's cursor is the caret while the editor has focus, and gone
+	// when it does not.
+	if f := d.Frame(); f.Cursor == nil {
+		t.Fatal("no cursor in the composed frame while editing")
+	}
+	d.Send(key(flatte.KeyEscape))
+	if f := d.Frame(); f.Cursor != nil {
+		t.Fatalf("cursor shown while the files have focus: %+v", f.Cursor)
+	}
+}
+
+type layoutCaret struct{ X, Y int }
+
+func TestClickPlacesCursor(t *testing.T) {
+	d, _ := editing(t, "cmd/demo/main.go")
+	r := d.State()
+	g := gutterWidth(r.file.doc.Lines())
+	r.clickCode(g+4+3, 5) // line 6 "\tfmt...": tab is 4 cells, then "fmt" → after "fmt"
+	if c := r.file.doc.Cursor(); c != (buffer.Pos{Line: 5, Col: 4}) {
+		t.Fatalf("click → %v, want 5:4", c)
+	}
+	r.clickCode(1, 2) // inside the gutter: line start
+	if c := r.file.doc.Cursor(); c != (buffer.Pos{Line: 2, Col: 0}) {
+		t.Fatalf("gutter click → %v", c)
+	}
+	r.clickCode(g, 50) // below the last line: end of text
+	if c := r.file.doc.Cursor(); c.Line != r.file.doc.Lines()-1 {
+		t.Fatalf("click below text → %v", c)
+	}
+}
+
+func TestEditRehighlights(t *testing.T) {
+	d, _ := editing(t, "cmd/demo/main.go")
+	s := d.State()
+	d.Send(key(flatte.KeyEnter)) // new line 0 shifts everything down
+	if len(s.file.spans[0]) != 0 || len(s.file.spans[1]) != 0 {
+		t.Fatal("edited lines kept stale spans")
+	}
+	// "package" moved to line 1; its spans moved with it before rehighlight?
+	// It was the edited line, so it lost them; line 3 ("import") kept its own.
+	if len(s.file.spans[3]) == 0 {
+		t.Fatal("untouched line lost its spans")
+	}
+	d.Settle()
+	if len(s.file.spans[1]) == 0 {
+		t.Fatal("rehighlight did not restore the edited line's spans")
+	}
+}

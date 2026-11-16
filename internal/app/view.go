@@ -8,6 +8,8 @@ import (
 
 	"github.com/lunguini/flatte"
 	"github.com/lunguini/flatte/flatui/layout"
+
+	"github.com/lunguini/penne/internal/editor"
 )
 
 // Layout IDs. Panes and bodies are named so the host reports their geometry
@@ -67,7 +69,11 @@ func View(s *State, ctx flatte.RenderContext) flatte.Frame {
 func (s *State) title() string {
 	name := baseName(s.root)
 	if s.file.path != "" {
-		return s.file.path + " — " + name
+		dot := ""
+		if s.file.ready() && s.file.doc.Dirty() {
+			dot = "● "
+		}
+		return dot + s.file.path + " — " + name
 	}
 	return name + " — Penne"
 }
@@ -104,10 +110,15 @@ func (s *State) header(g bool) layout.Node {
 
 func (s *State) status() layout.Node {
 	var left []layout.Run
-	if s.file.path != "" && s.file.err == nil && !s.file.loading {
-		n := len(s.file.lines)
-		left = append(left, layout.Run{Text: fmt.Sprintf("Ln %d–%d of %d",
-			min(s.file.scroll+1, n), min(s.file.scroll+s.editorRows, n), n), Style: subtle})
+	if f := s.file; f.ready() {
+		c := f.doc.Cursor()
+		left = append(left, layout.Run{Text: fmt.Sprintf("Ln %d, Col %d", c.Line+1, editor.DisplayCol(f.doc.Line(c.Line), c.Col)+1), Style: subtle})
+		switch {
+		case f.saving:
+			left = append(left, layout.Run{Text: "   Saving…", Style: subtle})
+		case f.saveErr != nil:
+			left = append(left, layout.Run{Text: "   Save failed: " + f.saveErr.Error(), Style: strong})
+		}
 		if s.file.lang != "" {
 			left = append(left, layout.Run{Text: "   " + s.file.lang, Style: subtle})
 		}
@@ -115,7 +126,7 @@ func (s *State) status() layout.Node {
 	return layout.Row{NodeBase: layout.NodeBase{H: layout.Fixed(1), PadLeft: 1, PadRight: 1}, Align: layout.AlignCenter, Children: []layout.Node{
 		layout.Label{Runs: left, Truncate: true},
 		layout.NewSpacer(),
-		layout.Label{Text: "Tab: switch pane   ↑↓: move   ⏎: open", Style: subtle, Truncate: true},
+		layout.Label{Text: "⌘S save   Esc: files   Tab: switch pane", Style: subtle, Truncate: true},
 	}}
 }
 
@@ -214,7 +225,11 @@ func (s *State) editorPane(g bool, a flatte.Appearance) layout.Node {
 	case s.file.err != nil:
 		content = note(fileError(s.file.err))
 	default:
-		content = layout.Text{String: s.codeLines(a)}
+		code := layout.Text{String: s.codeLines(a)}
+		if x, y, ok := s.caretCell(); ok && s.focused() == PaneEditor {
+			code.Caret = &layout.Caret{X: x, Y: y}
+		}
+		content = code
 	}
 	kids := []layout.Node{}
 	if s.file.path != "" {
@@ -234,6 +249,9 @@ func (s *State) editorPane(g bool, a flatte.Appearance) layout.Node {
 func (s *State) editorHeader(g bool) layout.Node {
 	dir, name := parentPath(s.file.path), baseName(s.file.path)
 	runs := []layout.Run{{Text: name, Style: strong}}
+	if s.file.ready() && s.file.doc.Dirty() {
+		runs = append(runs, layout.Run{Text: " ●", Style: subtle})
+	}
 	if dir != "" {
 		runs = append(runs, layout.Run{Text: "   " + strings.ReplaceAll(dir, "/", " › "), Style: subtle})
 	}

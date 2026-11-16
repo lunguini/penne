@@ -11,6 +11,7 @@ import (
 	"github.com/lunguini/flatte/flatest"
 	"github.com/lunguini/flatte/flatui/layout"
 
+	"github.com/lunguini/penne/internal/buffer"
 	"github.com/lunguini/penne/internal/syntax"
 )
 
@@ -32,6 +33,7 @@ func frameText(f flatte.Frame) string { return flatest.CleanFrame(f.Content) }
 // selectPath moves the tree cursor to path, expanding parents on the way.
 func selectPath(t *testing.T, d *flatest.Driver[State], path string) {
 	t.Helper()
+	d.State().tree.SelectVisible(0)
 	parts := strings.Split(path, "/")
 	for i := range parts {
 		want := strings.Join(parts[:i+1], "/")
@@ -99,25 +101,29 @@ func TestEditorScrollClamps(t *testing.T) {
 		t.Fatalf("editorRows = %d, want the laid-out body height", rows)
 	}
 
+	cmd := func(k flatte.Key) flatte.KeyEvent { return flatte.KeyEvent{Key: k, Mod: flatte.ModSuper} }
 	d.Send(key(flatte.KeyUp))
-	if s.file.scroll != 0 {
-		t.Fatalf("scroll above top = %d", s.file.scroll)
+	if s.file.scroll != 0 || s.file.doc.Cursor().Line != 0 {
+		t.Fatalf("up at top: scroll %d cursor %v", s.file.scroll, s.file.doc.Cursor())
 	}
-	d.Send(char('G'))
-	if want := 60 - rows; s.file.scroll != want {
-		t.Fatalf("G scroll = %d, want %d", s.file.scroll, want)
+	d.Send(cmd(flatte.KeyDown)) // ⌘↓: end of file; the view follows
+	if want := 60 - rows; s.file.scroll != want || s.file.doc.Cursor().Line != 59 {
+		t.Fatalf("⌘↓: scroll %d (want %d) cursor %v", s.file.scroll, want, s.file.doc.Cursor())
 	}
 	d.Send(key(flatte.KeyDown))
 	if want := 60 - rows; s.file.scroll != want {
 		t.Fatalf("scroll past end = %d, want %d", s.file.scroll, want)
 	}
-	if got := frameText(d.Frame()); !strings.Contains(got, "line 60") || !strings.Contains(got, "of 60") {
+	if got := frameText(d.Frame()); !strings.Contains(got, "line 60") || !strings.Contains(got, "Ln 60, Col 8") {
 		t.Fatalf("bottom frame:\n%s", got)
 	}
-	d.Send(char('g'))
-	d.Send(key(flatte.KeyPageDown))
-	if s.file.scroll != rows {
-		t.Fatalf("page down = %d, want %d", s.file.scroll, rows)
+	d.Send(cmd(flatte.KeyUp))
+	if s.file.scroll != 0 || s.file.doc.Cursor() != (buffer.Pos{}) {
+		t.Fatalf("⌘↑: scroll %d cursor %v", s.file.scroll, s.file.doc.Cursor())
+	}
+	d.Send(key(flatte.KeyPageDown)) // the cursor moves a page; the view follows
+	if c := s.file.doc.Cursor().Line; c != rows-1 || s.file.scroll > c || c >= s.file.scroll+rows {
+		t.Fatalf("page down: cursor line %d, scroll %d, rows %d", c, s.file.scroll, rows)
 	}
 	// Shrinking the frame keeps scroll valid.
 	d.Send(flatte.ResizeEvent{Width: 120, Height: 80})
@@ -147,8 +153,8 @@ func TestLatestOpenWins(t *testing.T) {
 	}
 	d.Send(key(flatte.KeyEnter))
 	d.Settle()
-	if p := d.State().file.path; p != "long.txt" || len(d.State().file.lines) != 60 {
-		t.Fatalf("open file = %q (%d lines), want long.txt", p, len(d.State().file.lines))
+	if p := d.State().file.path; p != "long.txt" || d.State().file.doc.Lines() != 60 {
+		t.Fatalf("open file = %q (%d lines), want long.txt", p, d.State().file.doc.Lines())
 	}
 }
 

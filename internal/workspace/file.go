@@ -22,10 +22,13 @@ var (
 	ErrTooLarge = errors.New("file too large to view")
 )
 
-// File is a text file read for display.
+// File is a text file read for editing. CRLF and FinalNewline record the
+// file's line-ending style so WriteFile can preserve it.
 type File struct {
-	Path  string // relative to the workspace root, slash-separated
-	Lines []string
+	Path         string // relative to the workspace root, slash-separated
+	Lines        []string
+	CRLF         bool // the first line ending is "\r\n"
+	FinalNewline bool // the file ends with a line ending
 }
 
 // ReadFile reads rel (slash-separated, relative to root) as text. It rejects
@@ -51,7 +54,14 @@ func ReadFile(root, rel string) (File, error) {
 	if bytes.IndexByte(data, 0) >= 0 || !utf8.Valid(data) {
 		return File{}, ErrBinary
 	}
-	return File{Path: rel, Lines: splitLines(string(data))}, nil
+	s := string(data)
+	nl := strings.IndexByte(s, '\n')
+	return File{
+		Path:         rel,
+		Lines:        splitLines(s),
+		CRLF:         nl > 0 && s[nl-1] == '\r',
+		FinalNewline: strings.HasSuffix(s, "\n"),
+	}, nil
 }
 
 func splitLines(s string) []string {
@@ -64,4 +74,53 @@ func splitLines(s string) []string {
 		lines[i] = strings.TrimSuffix(l, "\r")
 	}
 	return lines
+}
+
+// WriteFile saves lines to rel (slash-separated, relative to root) joined
+// with "\r\n" when crlf is set and "\n" otherwise, plus a final line ending
+// when finalNewline is set. The write is atomic: a temporary file in the
+// same directory is written, synced, and renamed over the target, so a
+// crash leaves either the old file or the new one. An existing file keeps
+// its permission bits; a new one is created 0644.
+func WriteFile(root, rel string, lines []string, crlf, finalNewline bool) error {
+	if !filepath.IsLocal(filepath.FromSlash(rel)) {
+		return fmt.Errorf("write %q: path escapes workspace", rel)
+	}
+	path := filepath.Join(root, filepath.FromSlash(rel))
+	mode := os.FileMode(0o644)
+	if info, err := os.Stat(path); err == nil {
+		if !info.Mode().IsRegular() {
+			return fmt.Errorf("write %q: not a regular file", rel)
+		}
+		mode = info.Mode().Perm()
+	}
+	eol := "\n"
+	if crlf {
+		eol = "\r\n"
+	}
+	content := strings.Join(lines, eol)
+	if finalNewline {
+		content += eol
+	}
+	tmp, err := os.CreateTemp(filepath.Dir(path), "."+filepath.Base(path)+".penne-*")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(tmp.Name()) // no-op after a successful rename
+	if _, err := tmp.WriteString(content); err != nil {
+		tmp.Close()
+		return err
+	}
+	if err := tmp.Chmod(mode); err != nil {
+		tmp.Close()
+		return err
+	}
+	if err := tmp.Sync(); err != nil {
+		tmp.Close()
+		return err
+	}
+	if err := tmp.Close(); err != nil {
+		return err
+	}
+	return os.Rename(tmp.Name(), path)
 }

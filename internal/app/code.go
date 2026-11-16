@@ -2,7 +2,6 @@ package app
 
 import (
 	"fmt"
-	"strconv"
 	"strings"
 
 	"charm.land/lipgloss/v2"
@@ -10,6 +9,7 @@ import (
 
 	"github.com/lunguini/flatte"
 
+	"github.com/lunguini/penne/internal/editor"
 	"github.com/lunguini/penne/internal/syntax"
 )
 
@@ -84,15 +84,16 @@ func (s *State) codeLines(a flatte.Appearance) string {
 		rows = maxRenderedLines
 	}
 	pal := paletteFor(a)
-	end := min(s.file.scroll+rows, len(s.file.lines))
-	gutterW := max(len(strconv.Itoa(len(s.file.lines))), 3)
-	out := make([]string, 0, end-s.file.scroll)
-	for i := s.file.scroll; i < end; i++ {
+	f := s.file
+	end := min(f.scroll+rows, f.doc.Lines())
+	gutterW := gutterWidth(f.doc.Lines()) - 4
+	out := make([]string, 0, max(end-f.scroll, 0))
+	for i := f.scroll; i < end; i++ {
 		var spans []syntax.Span
-		if i < len(s.file.spans) {
-			spans = s.file.spans[i]
+		if i < len(f.spans) {
+			spans = f.spans[i]
 		}
-		out = append(out, pal.gutter.Render(fmt.Sprintf(" %*d   ", gutterW, i+1))+renderLine(s.file.lines[i], spans, pal.kinds))
+		out = append(out, pal.gutter.Render(fmt.Sprintf(" %*d   ", gutterW, i+1))+renderLine(f.doc.Line(i), spans, pal.kinds))
 	}
 	return strings.Join(out, "\n")
 }
@@ -108,7 +109,7 @@ func renderLine(line string, spans []syntax.Span, styles map[syntax.Kind]lipglos
 		var p strings.Builder
 		for _, r := range seg {
 			if r == '\t' {
-				n := tabWidth - col%tabWidth
+				n := editor.TabWidth - col%editor.TabWidth
 				p.WriteString(strings.Repeat(" ", n))
 				col += n
 				continue

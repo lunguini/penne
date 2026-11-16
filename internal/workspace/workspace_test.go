@@ -153,3 +153,76 @@ func TestReadFileRejects(t *testing.T) {
 		t.Fatalf("missing: err = %v", err)
 	}
 }
+
+func TestReadFileRecordsLineEndings(t *testing.T) {
+	root := t.TempDir()
+	cases := map[string][2]bool{ // content → {CRLF, FinalNewline}
+		"a\nb\n":     {false, true},
+		"a\nb":       {false, false},
+		"a\r\nb\r\n": {true, true},
+		"a\r\nb":     {true, false},
+		"single":     {false, false},
+		"":           {false, false},
+		"\n":         {false, true},
+	}
+	for content, want := range cases {
+		write(t, root, "f", content)
+		f, err := ReadFile(root, "f")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if f.CRLF != want[0] || f.FinalNewline != want[1] {
+			t.Errorf("%q: CRLF=%v Final=%v, want %v", content, f.CRLF, f.FinalNewline, want)
+		}
+	}
+}
+
+func TestWriteFileRoundTripsAndIsAtomic(t *testing.T) {
+	root := t.TempDir()
+	for _, content := range []string{"a\nb\n", "a\nb", "a\r\nb\r\n", "a\r\nb", "x", "", "\n\n"} {
+		write(t, root, "f.txt", content)
+		f, err := ReadFile(root, "f.txt")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := WriteFile(root, "f.txt", f.Lines, f.CRLF, f.FinalNewline); err != nil {
+			t.Fatal(err)
+		}
+		got, _ := os.ReadFile(filepath.Join(root, "f.txt"))
+		if string(got) != content {
+			t.Errorf("round trip %q → %q", content, got)
+		}
+	}
+	// Permissions survive; no temp files are left behind.
+	if runtime.GOOS != "windows" {
+		p := filepath.Join(root, "x.sh")
+		write(t, root, "x.sh", "#!/bin/sh\n")
+		if err := os.Chmod(p, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := WriteFile(root, "x.sh", []string{"#!/bin/sh", "echo hi"}, false, true); err != nil {
+			t.Fatal(err)
+		}
+		if info, _ := os.Stat(p); info.Mode().Perm() != 0o755 {
+			t.Errorf("mode = %v, want 0755", info.Mode().Perm())
+		}
+	}
+	des, _ := os.ReadDir(root)
+	for _, de := range des {
+		if strings.Contains(de.Name(), ".penne-") {
+			t.Errorf("temp file left behind: %s", de.Name())
+		}
+	}
+	if err := WriteFile(root, "new/dir/n.txt", []string{"x"}, false, true); err == nil {
+		t.Error("write into a missing directory succeeded")
+	}
+	if err := WriteFile(root, "../escape", []string{"x"}, false, true); err == nil {
+		t.Error("escaping path accepted")
+	}
+	if err := os.Mkdir(filepath.Join(root, "d"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := WriteFile(root, "d", []string{"x"}, false, true); err == nil {
+		t.Error("overwrote a directory")
+	}
+}

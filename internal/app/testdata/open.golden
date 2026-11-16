@@ -21,5 +21,6 @@
                         │                                                                  │
                         │                                                                  │
                         │                                                                  │
- Ln 1–7 of 7   go                                                                 Tab: switch pane   ↑↓: move   ⏎: open
+ Ln 1, Col 1   go                                                               ⌘S save   Esc: files   Tab: switch pane
+[cursor 32,2]
 [title cmd/demo/main.go — project]

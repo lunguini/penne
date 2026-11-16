@@ -1,0 +1,315 @@
+package app
+
+import (
+	"context"
+	"errors"
+	"strconv"
+
+	"github.com/lunguini/flatte"
+
+	"github.com/lunguini/penne/internal/buffer"
+	"github.com/lunguini/penne/internal/editor"
+	"github.com/lunguini/penne/internal/syntax"
+	"github.com/lunguini/penne/internal/workspace"
+)
+
+// openFile is one file loaded into the editor. Open files stay in
+// State.files while the app runs, so switching files never loses edits.
+type openFile struct {
+	path    string // "" for the empty placeholder (nothing open)
+	doc     editor.Doc
+	crlf    bool // line-ending style to write back
+	final   bool // the file ends with a line ending
+	spans   [][]syntax.Span
+	lang    string
+	err     error // load error
+	loading bool
+	scroll  int // first visible line
+
+	saving  bool
+	saveErr error
+}
+
+// ready reports a file that loaded and can be edited.
+func (f *openFile) ready() bool { return f.path != "" && !f.loading && f.err == nil }
+
+// loaded is a file read and highlighted off the loop.
+type loaded struct {
+	file workspace.File
+	hl   syntax.Result
+	ok   bool // highlighted
+}
+
+// loadFile reads path and highlights it. Highlighting is best effort: an
+// unknown language or an oversize file opens as plain text.
+func loadFile(root, path string) (loaded, error) {
+	f, err := workspace.ReadFile(root, path)
+	if err != nil {
+		return loaded{}, err
+	}
+	hl, ok := syntax.Highlight(path, f.Lines)
+	return loaded{file: f, hl: hl, ok: ok}, nil
+}
+
+func (l loaded) openFile(path string, err error) *openFile {
+	o := &openFile{path: path, err: err}
+	if err != nil {
+		return o
+	}
+	o.doc = editor.New(buffer.New(l.file.Lines))
+	o.crlf, o.final = l.file.CRLF, l.file.FinalNewline
+	if l.ok {
+		o.spans, o.lang = l.hl.Lines, l.hl.Lang
+	}
+	return o
+}
+
+// open shows path in the editor: at once when it is already open, else
+// after loading it (a newer open supersedes a pending one).
+func (s *State) open(path string, fx flatte.Effects[State]) {
+	s.focus.Select(int(PaneEditor))
+	if f, ok := s.files[path]; ok && !f.loading && f.err == nil {
+		s.file = f
+		return
+	}
+	s.file = &openFile{path: path, loading: true}
+	s.files[path] = s.file
+	root := s.root
+	flatte.Latest(fx, "file.open",
+		func(context.Context) (loaded, error) { return loadFile(root, path) },
+		func(s *State, l loaded, err error) {
+			f := l.openFile(path, err)
+			if err != nil {
+				delete(s.files, path) // retry on the next open
+			} else {
+				s.files[path] = f
+			}
+			if s.file.path == path {
+				s.file = f
+				s.ensureVisible()
+			}
+		})
+}
+
+// primary reports the platform's command modifier: ⌘ in a window, Ctrl in
+// a terminal (which has no ⌘).
+func primary(k flatte.KeyEvent) bool {
+	return k.Mod.Contains(flatte.ModSuper) || k.Mod.Contains(flatte.ModCtrl)
+}
+
+func command(k flatte.KeyEvent, r rune) bool {
+	return k.Key == flatte.KeyCharacter && primary(k) && (k.Rune == r || k.Rune == r-'a'+'A')
+}
+
+// editorKey edits the current file. It reports whether it used the key.
+func (s *State) editorKey(k flatte.KeyEvent, fx flatte.Effects[State]) bool {
+	f := s.file
+	if !f.ready() {
+		return false
+	}
+	d := &f.doc
+	page := max(s.editorRows-1, 1)
+	switch {
+	case command(k, 's'):
+		s.save(fx)
+		return true
+	case command(k, 'z') && k.Mod.Contains(flatte.ModShift), command(k, 'y'):
+		if d.Redo() {
+			s.afterHistory(fx)
+		}
+		return true
+	case command(k, 'z'):
+		if d.Undo() {
+			s.afterHistory(fx)
+		}
+		return true
+	case k.Key == flatte.KeyUp && primary(k):
+		d.SetCursor(buffer.Pos{})
+	case k.Key == flatte.KeyDown && primary(k):
+		d.SetCursor(buffer.Pos{Line: d.Lines() - 1, Col: len(d.Line(d.Lines() - 1))})
+	case k.Key == flatte.KeyUp:
+		d.Vertical(-1)
+	case k.Key == flatte.KeyDown:
+		d.Vertical(1)
+	case k.Key == flatte.KeyPageUp:
+		d.Vertical(-page)
+		f.scroll -= page
+	case k.Key == flatte.KeyPageDown:
+		d.Vertical(page)
+		f.scroll += page
+	case k.Key == flatte.KeyLeft:
+		d.Left()
+	case k.Key == flatte.KeyRight:
+		d.Right()
+	case k.Key == flatte.KeyHome:
+		d.Home()
+	case k.Key == flatte.KeyEnd:
+		d.End()
+	case k.Key == flatte.KeyEnter:
+		s.afterEdit(d.Newline(), fx)
+	case k.Key == flatte.KeyTab && k.Mod == 0:
+		s.afterEdit(d.Insert("\t"), fx)
+	case k.Key == flatte.KeyBackspace:
+		if e, ok := d.Backspace(); ok {
+			s.afterEdit(e, fx)
+		}
+	case k.Key == flatte.KeyDelete:
+		if e, ok := d.Delete(); ok {
+			s.afterEdit(e, fx)
+		}
+	case k.Key == flatte.KeyCharacter && !primary(k):
+		s.afterEdit(d.Insert(string(k.Rune)), fx)
+	default:
+		return false
+	}
+	s.ensureVisible()
+	return true
+}
+
+// paste inserts text at the cursor of the current file.
+func (s *State) paste(text string, fx flatte.Effects[State]) {
+	if !s.file.ready() || text == "" {
+		return
+	}
+	s.afterEdit(s.file.doc.Insert(text), fx)
+	s.ensureVisible()
+}
+
+// afterEdit keeps highlight spans aligned with the edited lines (the
+// edited lines lose their color until the new highlight lands) and asks for
+// a fresh highlight off the loop.
+func (s *State) afterEdit(e editor.Edit, fx flatte.Effects[State]) {
+	f := s.file
+	if f.spans != nil {
+		to := min(e.To+1, len(f.spans))
+		from := min(e.From, to)
+		spliced := make([][]syntax.Span, 0, len(f.spans)-(to-from)+e.Lines)
+		spliced = append(spliced, f.spans[:from]...)
+		spliced = append(spliced, make([][]syntax.Span, e.Lines)...)
+		spliced = append(spliced, f.spans[to:]...)
+		f.spans = spliced
+	}
+	f.saveErr = nil
+	s.rehighlight(fx)
+}
+
+// afterHistory follows an undo or redo: spans stay as they were (possibly
+// misaligned for a moment) until the fresh highlight lands.
+func (s *State) afterHistory(fx flatte.Effects[State]) {
+	s.file.saveErr = nil
+	s.rehighlight(fx)
+	s.ensureVisible()
+}
+
+// rehighlight re-highlights the current file off the loop; only the newest
+// request's result applies, and only to the text version it was computed
+// for.
+func (s *State) rehighlight(fx flatte.Effects[State]) {
+	f := s.file
+	if f.lang == "" {
+		return
+	}
+	path, version := f.path, f.doc.Version()
+	text := f.doc.Text()
+	flatte.Latest(fx, "syntax.highlight:"+path,
+		func(context.Context) (syntax.Result, error) {
+			r, ok := syntax.Highlight(path, text.LinesRange(nil, 0, text.Lines()))
+			if !ok {
+				return r, errors.New("not highlighted")
+			}
+			return r, nil
+		},
+		func(s *State, r syntax.Result, err error) {
+			if g, ok := s.files[path]; ok && err == nil && g.doc.Version() == version {
+				g.spans = r.Lines
+			}
+		})
+}
+
+// save writes the current file off the loop. The saved version is the one
+// at the time of the save, so edits made meanwhile stay unsaved.
+func (s *State) save(fx flatte.Effects[State]) {
+	f := s.file
+	if !f.ready() || f.saving {
+		return
+	}
+	f.saving, f.saveErr = true, nil
+	f.doc.Checkpoint()
+	path, version, root := f.path, f.doc.Version(), s.root
+	text, crlf, final := f.doc.Text(), f.crlf, f.final
+	flatte.Go(fx, "file.save",
+		func(context.Context) (struct{}, error) {
+			return struct{}{}, workspace.WriteFile(root, path, text.LinesRange(nil, 0, text.Lines()), crlf, final)
+		},
+		func(s *State, _ struct{}, err error) {
+			g, ok := s.files[path]
+			if !ok {
+				return
+			}
+			g.saving, g.saveErr = false, err
+			if err == nil {
+				g.doc.MarkSaved(version)
+			}
+		})
+}
+
+// ensureVisible scrolls so the cursor's line is on screen.
+func (s *State) ensureVisible() {
+	f := s.file
+	if !f.ready() {
+		return
+	}
+	line, rows := f.doc.Cursor().Line, max(s.editorRows, 1)
+	if line < f.scroll {
+		f.scroll = line
+	}
+	if line >= f.scroll+rows {
+		f.scroll = line - rows + 1
+	}
+	s.clampScroll()
+}
+
+func (s *State) clampScroll() {
+	f := s.file
+	if !f.ready() {
+		return
+	}
+	maxScroll := max(f.doc.Lines()-s.editorRows, 0)
+	f.scroll = min(max(f.scroll, 0), maxScroll)
+}
+
+// gutterWidth is the width of the line-number gutter for a file of n lines:
+// a space, the right-aligned number (at least 3 digits), and three spaces.
+func gutterWidth(n int) int { return max(len(strconv.Itoa(n)), 3) + 4 }
+
+// clickCode places the cursor at cell (x, y) of the code view, relative to
+// its top-left.
+func (s *State) clickCode(x, y int) {
+	f := s.file
+	if !f.ready() {
+		return
+	}
+	line := f.scroll + max(y, 0)
+	if line >= f.doc.Lines() {
+		last := f.doc.Lines() - 1
+		f.doc.SetCursor(buffer.Pos{Line: last, Col: len(f.doc.Line(last))})
+		return
+	}
+	dc := max(x-gutterWidth(f.doc.Lines()), 0)
+	f.doc.SetCursor(buffer.Pos{Line: line, Col: editor.ColAt(f.doc.Line(line), dc)})
+}
+
+// caretCell is the cursor's cell in the code view, and whether it is in
+// view.
+func (s *State) caretCell() (x, y int, ok bool) {
+	f := s.file
+	if !f.ready() {
+		return 0, 0, false
+	}
+	c := f.doc.Cursor()
+	y = c.Line - f.scroll
+	if y < 0 || y >= max(s.editorRows, 1) {
+		return 0, 0, false
+	}
+	return gutterWidth(f.doc.Lines()) + editor.DisplayCol(f.doc.Line(c.Line), c.Col), y, true
+}
