@@ -217,3 +217,35 @@ func (t *Text) index() {
 		t.lines += len(c)
 	}
 }
+
+// Diff reports how b differs from a by lines: lines [from, aEnd) of a
+// became lines [from, bEnd) of b, around the longest common prefix and
+// suffix; same is true when the texts are equal. Versions of one text
+// share their unchanged chunks, so those are skipped whole and the cost
+// follows the change, not the file.
+func Diff(a, b Text) (from, aEnd, bEnd int, same bool) {
+	al, bl := a.Lines(), b.Lines()
+	// Common prefix: shared chunks first, then lines.
+	p := 0
+	for i := 0; i < len(a.chunks) && i < len(b.chunks) && sameChunk(a.chunks[i], b.chunks[i]); i++ {
+		p += len(a.chunks[i])
+	}
+	for p < al && p < bl && a.Line(p) == b.Line(p) {
+		p++
+	}
+	if p == al && p == bl {
+		return 0, 0, 0, true
+	}
+	// Common suffix, not overlapping the prefix.
+	s, limit := 0, min(al, bl)-p
+	for i, j := len(a.chunks)-1, len(b.chunks)-1; i >= 0 && j >= 0 && sameChunk(a.chunks[i], b.chunks[j]) && s+len(a.chunks[i]) <= limit; i, j = i-1, j-1 {
+		s += len(a.chunks[i])
+	}
+	for s < limit && a.Line(al-1-s) == b.Line(bl-1-s) {
+		s++
+	}
+	return p, al - s, bl - s, false
+}
+
+// sameChunk reports two chunks that are one shared slice.
+func sameChunk(x, y []string) bool { return len(x) == len(y) && len(x) > 0 && &x[0] == &y[0] }

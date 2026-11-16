@@ -326,8 +326,8 @@ func TestLayoutSetsPaneHeights(t *testing.T) {
 
 func TestCodePaletteFollowsAppearance(t *testing.T) {
 	s := NewScanned(fixture, "cmd/demo/main.go")
-	if s.file.lang != "go" || len(s.file.spans) == 0 {
-		t.Fatalf("fixture not highlighted: lang=%q spans=%d", s.file.lang, len(s.file.spans))
+	if s.file.lang != "go" || len(s.file.colors.Line(0)) == 0 {
+		t.Fatalf("fixture not highlighted: lang=%q", s.file.lang)
 	}
 	dark := s.codeLines(flatte.AppearanceDark, false)
 	unknown := s.codeLines(flatte.AppearanceUnknown, false)

@@ -11,9 +11,11 @@ import (
 	"unicode/utf8"
 )
 
-// MaxViewBytes is the largest file the read-only viewer loads in full.
-// Larger files are refused with ErrTooLarge until the rope buffer lands.
-const MaxViewBytes = 8 << 20
+// MaxViewBytes is the largest file the editor opens (about 5M lines of
+// code): it loads files in full, and opening costs ~75 ms per million
+// lines. Larger files are refused with ErrTooLarge until files are mapped
+// rather than read.
+const MaxViewBytes = 128 << 20
 
 var (
 	// ErrBinary reports a file that is not UTF-8 text.

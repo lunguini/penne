@@ -49,7 +49,7 @@ type findState struct {
 
 	// edit is the last text edit since the matches were computed, and
 	// edits how many there were: exactly one lets syncFind re-search only
-	// the edited lines (undo and redo report none, so they count as many).
+	// the edited lines (any other count searches in full).
 	edit  editor.Edit
 	edits int
 
@@ -65,9 +65,6 @@ var asyncFindLines = 20_000
 
 // noteEdit records an edit to the current file's text.
 func (f *findState) noteEdit(e editor.Edit) { f.edit, f.edits = e, f.edits+1 }
-
-// noteHistory records an undo or redo, which forces a full search.
-func (f *findState) noteHistory() { f.edits += 2 }
 
 type findKey struct {
 	path    string

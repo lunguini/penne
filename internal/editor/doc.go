@@ -885,3 +885,21 @@ func Advance(w int, g string) int {
 	}
 	return w + ansi.StringWidth(g)
 }
+
+// EditBetween is the Edit that turns a into b (for an undo or redo, which
+// swap whole versions). ok is false when they are equal. Both line ranges
+// are widened to at least one line, keeping the zero Edit for "nothing".
+func EditBetween(a, b buffer.Text) (e Edit, ok bool) {
+	from, aEnd, bEnd, same := buffer.Diff(a, b)
+	if same {
+		return Edit{}, false
+	}
+	if aEnd == from || bEnd == from {
+		if from > 0 {
+			from--
+		} else {
+			aEnd, bEnd = aEnd+1, bEnd+1
+		}
+	}
+	return Edit{From: from, To: aEnd - 1, Lines: bEnd - from}, true
+}

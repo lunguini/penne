@@ -4,7 +4,6 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
-	"slices"
 	"strings"
 	"testing"
 
@@ -233,16 +232,17 @@ func TestEditRehighlights(t *testing.T) {
 	d, _ := editing(t, "cmd/demo/main.go")
 	s := d.State()
 	d.Send(key(flatte.KeyEnter)) // new line 0 shifts everything down
-	if len(s.file.spans[0]) != 0 || len(s.file.spans[1]) != 0 {
+	c := s.file.colors
+	if len(c.Line(0)) != 0 || len(c.Line(1)) != 0 {
 		t.Fatal("edited lines kept stale spans")
 	}
 	// "package" moved to line 1; its spans moved with it before rehighlight?
 	// It was the edited line, so it lost them; line 3 ("import") kept its own.
-	if len(s.file.spans[3]) == 0 {
+	if len(c.Line(3)) == 0 {
 		t.Fatal("untouched line lost its spans")
 	}
 	d.Settle()
-	if len(s.file.spans[1]) == 0 {
+	if len(c.Line(1)) == 0 {
 		t.Fatal("rehighlight did not restore the edited line's spans")
 	}
 }
@@ -252,8 +252,15 @@ func TestEditRehighlights(t *testing.T) {
 func TestNoOpEditKeepsSpansAligned(t *testing.T) {
 	d, _ := editing(t, "cmd/demo/main.go")
 	s := d.State()
-	before := slices.Clone(s.file.spans)
-	if len(before) == 0 {
+	spans := func() [][]syntax.Span {
+		var out [][]syntax.Span
+		for i := range s.file.doc.Lines() {
+			out = append(out, s.file.colors.Line(i))
+		}
+		return out
+	}
+	before := spans()
+	if len(before[0]) == 0 {
 		t.Fatal("no spans")
 	}
 	d.Send(flatte.KeyEvent{Key: flatte.KeyDown, Mod: flatte.ModAlt | flatte.ModSuper}) // a second cursor
@@ -261,8 +268,8 @@ func TestNoOpEditKeepsSpansAligned(t *testing.T) {
 	if s.file.doc.Dirty() {
 		t.Fatal("the paste changed the text")
 	}
-	if !reflect.DeepEqual(s.file.spans, before) {
-		t.Fatalf("spans moved:\nbefore %v\nafter  %v", before[:2], s.file.spans[:2])
+	if after := spans(); !reflect.DeepEqual(after, before) {
+		t.Fatalf("spans moved:\nbefore %v\nafter  %v", before[:2], after[:2])
 	}
 }
 
@@ -287,13 +294,12 @@ func TestLongFileHighlightsInChunks(t *testing.T) {
 		if len(cs) < 3 {
 			t.Fatalf("%s: %d chunks", when, len(cs))
 		}
-		if len(s.file.hl) != len(cs) {
-			t.Fatalf("%s: cache holds %d chunks, file has %d", when, len(s.file.hl), len(cs))
-		}
 		for _, c := range cs {
 			want, _ := syntax.Highlight("big.go", lines[c.Start:c.End])
-			if !reflect.DeepEqual(s.file.spans[c.Start:c.End], want.Lines) {
-				t.Fatalf("%s: chunk %d-%d colors differ", when, c.Start, c.End)
+			for i := c.Start; i < c.End; i++ {
+				if !reflect.DeepEqual(s.file.colors.Line(i), want.Lines[i-c.Start]) {
+					t.Fatalf("%s: line %d colors differ", when, i)
+				}
 			}
 		}
 	}
@@ -306,4 +312,37 @@ func TestLongFileHighlightsInChunks(t *testing.T) {
 	d.Send(cmdKey('z'))
 	d.Settle()
 	check("after undo")
+}
+
+// A huge file colors only near the view: jumping to the end colors the
+// end and lets the top go, so memory follows the view.
+func TestHugeFileColorsFollowTheView(t *testing.T) {
+	const n = 210_000 // over the lazy threshold
+	root := t.TempDir()
+	if err := os.WriteFile(filepath.Join(root, "huge.go"), []byte(genLines(n)), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	d := flatest.Start(App(New(root)), 120)
+	t.Cleanup(d.Close)
+	d.Settle()
+	selectPath(t, d, "huge.go")
+	d.Send(key(flatte.KeyEnter))
+	d.Settle()
+	s := d.State()
+	colored := func(line int) bool { // some line near line has colors
+		for i := line; i < line+10; i++ {
+			if len(s.file.colors.Line(i)) > 0 {
+				return true
+			}
+		}
+		return false
+	}
+	if !colored(0) || colored(n/2) || colored(n-20) {
+		t.Fatalf("after open: top=%v middle=%v end=%v", colored(0), colored(n/2), colored(n-20))
+	}
+	d.Send(flatte.KeyEvent{Key: flatte.KeyDown, Mod: flatte.ModSuper}) // to the end
+	d.Settle()
+	if !colored(n-20) || colored(0) {
+		t.Fatalf("after ⌘↓: end=%v top=%v", colored(n-20), colored(0))
+	}
 }

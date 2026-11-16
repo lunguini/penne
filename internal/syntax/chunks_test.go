@@ -2,12 +2,10 @@ package syntax
 
 import (
 	"math/rand"
-	"reflect"
 	"slices"
 	"strconv"
 	"strings"
 	"testing"
-	"time"
 )
 
 func goLines(funcs int) []string {
@@ -99,66 +97,10 @@ func hashes(cs []Chunk) map[uint64]bool {
 	return m
 }
 
-// Highlighting chunk by chunk gives each line the spans of its chunk
-// highlighted alone, and a one-chunk file exactly what Highlight gives.
-func TestPassesAssembleTheFile(t *testing.T) {
-	for _, lines := range [][]string{goLines(40), goLines(1500)} {
-		cs := Chunks(lines)
-		cache := Cache{}
-		var spans [][]Span
-		for i := 0; ; i++ {
-			got := Pass("x.go", lines, cs, cache, len(lines)/2, time.Millisecond, nil)
-			cache = cache.With(got.Computed)
-			spans = Assemble(cs, cache, spans, len(lines))
-			if got.Done {
-				break
-			}
-			if i > len(cs) {
-				t.Fatal("passes never finished")
-			}
-		}
-		for _, c := range cs {
-			want, ok := Highlight("x.go", lines[c.Start:c.End])
-			if !ok {
-				t.Fatal("not highlighted")
-			}
-			if !reflect.DeepEqual(spans[c.Start:c.End], want.Lines) {
-				t.Fatalf("chunk %+v differs from highlighting it alone", c)
-			}
-		}
-	}
-}
-
-// The first pass does the chunk at the viewport first.
-func TestPassStartsNearTheViewport(t *testing.T) {
-	lines := goLines(12_500)
-	cs := Chunks(lines)
-	near := 70_000
-	got := Pass("x.go", lines, cs, Cache{}, near, time.Nanosecond, nil)
-	if got.Done || len(got.Computed) != 1 {
-		t.Fatalf("one tiny pass computed %d chunks (done=%v)", len(got.Computed), got.Done)
-	}
-	for _, c := range cs {
-		if c.Start <= near && near < c.End {
-			if _, ok := got.Computed[c.Hash]; !ok {
-				t.Fatal("the viewport's chunk was not first")
-			}
-		}
-	}
-	// Missing chunks keep their fallback spans until computed.
-	fallback := make([][]Span, len(lines))
-	fallback[0] = []Span{{0, 7, KindKeyword}}
-	spans := Assemble(cs, Cache{}.With(got.Computed), fallback, len(lines))
-	if !reflect.DeepEqual(spans[0], fallback[0]) {
-		t.Fatalf("fallback lost: %v", spans[0])
-	}
-}
-
 func TestUnsupportedLanguageHasNoChunksToDo(t *testing.T) {
 	lines := strings.Split("just\ntext", "\n")
-	got := Pass("notes.unknownext", lines, Chunks(lines), Cache{}, 0, time.Second, nil)
-	if !got.Done || len(got.Computed) != 0 {
-		t.Fatalf("unknown language: %+v", got)
+	if jobs := NewColors("notes.unknownext", sliceLines(lines)).Want(0, 1<<30); len(jobs) != 0 {
+		t.Fatalf("unknown language wants %d jobs", len(jobs))
 	}
 	if _, ok := Language("notes.unknownext"); ok {
 		t.Fatal("Language reported an unknown extension")

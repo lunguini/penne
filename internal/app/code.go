@@ -172,8 +172,8 @@ func (s *State) codeLines(a flatte.Appearance, withCarets bool) string {
 	out := make([]string, 0, max(end-f.scroll, 0))
 	for i := f.scroll; i < end; i++ {
 		var spans []syntax.Span
-		if i < len(f.spans) {
-			spans = f.spans[i]
+		if f.colors != nil {
+			spans = f.colors.Line(i)
 		}
 		out = append(out, pal.gutter.Render(fmt.Sprintf(" %*d   ", gutterW, i+1))+
 			renderLine(f.doc.Line(i), spans, sels[i], st))

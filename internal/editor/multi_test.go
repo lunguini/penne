@@ -2,6 +2,7 @@ package editor
 
 import (
 	"math/rand/v2"
+	"slices"
 	"sort"
 	"strings"
 	"testing"
@@ -251,5 +252,46 @@ func TestRandomMultiEditsMatchModel(t *testing.T) {
 		if d.Text().String() != src {
 			t.Fatalf("round %d: undo did not restore %q", round, src)
 		}
+	}
+}
+
+// EditBetween describes an undo exactly: applying it to the old lines
+// (replace [From, To] with the new text's [From, From+Lines)) gives the new.
+func TestEditBetweenDescribesUndo(t *testing.T) {
+	r := rand.New(rand.NewPCG(21, 0))
+	d := New(buffer.FromString("a\nb\n\nc\nd"))
+	for range 500 {
+		l := r.IntN(d.Lines())
+		d.SetCursor(buffer.Pos{Line: l, Col: r.IntN(len(d.Line(l)) + 1)}, r.IntN(2) == 0)
+		switch r.IntN(4) {
+		case 0:
+			d.Insert([]string{"x", "\n", "y\nz", ""}[r.IntN(4)])
+		case 1:
+			d.Backspace()
+		case 2:
+			d.Delete()
+		}
+		before := d.Text()
+		if !d.Undo() {
+			continue
+		}
+		after := d.Text()
+		e, ok := EditBetween(before, after)
+		if !ok { // an undo step that changed no text (Insert(""))
+			if before.String() != after.String() {
+				t.Fatal("EditBetween missed a change")
+			}
+			d.Redo()
+			continue
+		}
+		if e.Lines < 1 || e.To < e.From {
+			t.Fatalf("EditBetween = %+v %v", e, ok)
+		}
+		a, b := before.LinesRange(nil, 0, before.Lines()), after.LinesRange(nil, 0, after.Lines())
+		got := slices.Concat(a[:e.From], b[e.From:e.From+e.Lines], a[e.To+1:])
+		if !slices.Equal(got, b) {
+			t.Fatalf("edit %+v does not turn %q into %q", e, a, b)
+		}
+		d.Redo()
 	}
 }

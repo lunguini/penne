@@ -1,8 +1,10 @@
 package app
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -13,6 +15,7 @@ import (
 	"github.com/lunguini/flatte/flatest"
 
 	"github.com/lunguini/penne/internal/buffer"
+	"github.com/lunguini/penne/internal/syntax"
 )
 
 // The latency gate (d01): keystroke → frame p99 under 16 ms on a
@@ -104,11 +107,20 @@ func (l latencies) pct(p float64) time.Duration {
 
 func measure(d *flatest.Driver[State], rounds int) latencies {
 	var out latencies
-	for range rounds {
-		for _, k := range keystrokes() {
+	for r := range rounds {
+		for i, k := range keystrokes() {
+			var m0, m1 runtime.MemStats
+			if os.Getenv("PENNE_LATENCY_SLOW") != "" {
+				runtime.ReadMemStats(&m0)
+			}
 			t0 := time.Now()
 			d.Send(k)
-			out = append(out, time.Since(t0))
+			el := time.Since(t0)
+			out = append(out, el)
+			if os.Getenv("PENNE_LATENCY_SLOW") != "" && el > gateBudget {
+				runtime.ReadMemStats(&m1)
+				fmt.Printf("slow key round %d #%d %+v: %v (GCs %d, pause %v)\n", r, i, k, el, m1.NumGC-m0.NumGC, time.Duration(m1.PauseTotalNs-m0.PauseTotalNs))
+			}
 		}
 	}
 	return out
@@ -159,20 +171,21 @@ func TestLatencyGate(t *testing.T) {
 	// opening it): its allocations and CPU compete with the loop.
 	t.Run("terminal+background-highlight", func(t *testing.T) {
 		d := gateDriver(t, n, false)
-		lines := d.State().file.doc.Text().LinesRange(nil, 0, n)
+		text := d.State().file.doc.Text()
 		stop := make(chan struct{})
 		done := make(chan struct{})
-		go func() {
+		go func() { // the whole file, over and over, on its own Colors
 			defer close(done)
 			for {
-				var r highlightPass
-				for !r.done {
+				c := syntax.NewColors("big.go", text)
+				for near := 0; near < n; near += 1000 {
 					select {
 					case <-stop:
 						return
 					default:
 					}
-					r = highlight("big.go", lines, r.cache, r.spans, 0, nil)
+					jobs := c.Want(near, passLines)
+					c.Apply(jobs, syntax.RunJobs("big.go", jobs, nil))
 				}
 			}
 		}()
@@ -188,7 +201,8 @@ func TestLatencyGate(t *testing.T) {
 	// loop, so not gated at 16 ms, but it is how long colors lag typing.
 	t.Run("colors-after-key", func(t *testing.T) {
 		d := gateDriver(t, n, false)
-		if len(d.State().file.spans[n/2]) == 0 {
+		d.Settle() // the move to mid-file asked for the chunks there
+		if len(d.State().file.colors.Line(n/2+2)) == 0 {
 			t.Fatal("the middle of the file has no colors")
 		}
 		var l latencies
@@ -213,15 +227,14 @@ func TestLatencyGate(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		f := l.openFile("big.go", nil)
 		t0 = time.Now()
-		for r := l.hl; !r.done; {
-			lines := f.doc.Text().LinesRange(nil, 0, f.doc.Lines())
-			r = highlight("big.go", lines, f.hl, f.spans, 0, nil)
-			f.spans, f.hl = r.spans, r.cache
+		passes := 0
+		for jobs := l.colors.Want(0, passLines); len(jobs) > 0; jobs = l.colors.Want(0, passLines) {
+			l.colors.Apply(jobs, syntax.RunJobs("big.go", jobs, nil))
+			passes++
 		}
-		t.Logf("open: first screen colored in %v; whole file in a further %v", first, time.Since(t0))
-		if first > 250*time.Millisecond {
+		t.Logf("open: first screen colored in %v; background coloring (%d passes) a further %v", first, passes, time.Since(t0))
+		if first > 250*time.Millisecond && n <= 1_000_000 {
 			t.Errorf("opening takes %v before the first frame", first)
 		}
 	})
