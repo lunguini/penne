@@ -7,8 +7,11 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
+
+	"github.com/go-git/go-git/v5/plumbing/format/gitignore"
 )
 
 // DefaultMaxEntries bounds a scan so a huge directory cannot stall the
@@ -16,7 +19,7 @@ import (
 const DefaultMaxEntries = 50_000
 
 // skipDirs are never descended into. They are VCS metadata, not project
-// content. Gitignore handling is separate (and not yet implemented).
+// content, and are skipped before gitignore rules apply.
 var skipDirs = map[string]bool{".git": true, ".hg": true, ".svn": true}
 
 // Entry is one file or directory in the scanned tree. Path is relative to
@@ -33,6 +36,7 @@ type Tree struct {
 	Root      Entry
 	Count     int  // entries below the root
 	Truncated bool // the scan stopped at the entry limit
+	Ignored   int  // entries left out by gitignore rules (ignored folders count once)
 }
 
 // Scan walks root and returns its tree with directories first, then files,
@@ -56,8 +60,8 @@ func Scan(root string, maxEntries int) (Tree, error) {
 	}
 	s := scanner{root: root, max: maxEntries}
 	t := Tree{Root: Entry{Name: filepath.Base(filepath.Clean(root)), Dir: true}}
-	t.Root.Children = s.dir("")
-	t.Count, t.Truncated = s.count, s.truncated
+	t.Root.Children = s.dir("", readPatterns(filepath.Join(root, ".git", "info", "exclude"), nil))
+	t.Count, t.Truncated, t.Ignored = s.count, s.truncated, s.ignored
 	return t, nil
 }
 
@@ -66,9 +70,12 @@ type scanner struct {
 	max       int
 	count     int
 	truncated bool
+	ignored   int
 }
 
-func (s *scanner) dir(rel string) []Entry {
+func (s *scanner) dir(rel string, inherited []gitignore.Pattern) []Entry {
+	patterns := append(slices.Clip(inherited), readPatterns(filepath.Join(s.root, filepath.FromSlash(rel), ".gitignore"), splitPath(rel))...)
+	ignore := gitignore.NewMatcher(patterns)
 	des, err := os.ReadDir(filepath.Join(s.root, filepath.FromSlash(rel)))
 	if err != nil {
 		return nil
@@ -94,10 +101,15 @@ func (s *scanner) dir(rel string) []Entry {
 		if dir && skipDirs[de.Name()] {
 			continue
 		}
+		path := join(rel, de.Name())
+		if ignore.Match(splitPath(path), dir) {
+			s.ignored++
+			continue
+		}
 		s.count++
-		e := Entry{Name: de.Name(), Path: join(rel, de.Name()), Dir: dir}
+		e := Entry{Name: de.Name(), Path: path, Dir: dir}
 		if dir {
-			e.Children = s.dir(e.Path)
+			e.Children = s.dir(e.Path, patterns)
 		}
 		out = append(out, e)
 	}
