@@ -240,6 +240,9 @@ func (s *State) editorPane(g bool, a flatte.Appearance) layout.Node {
 	kids := []layout.Node{}
 	if s.file.path != "" {
 		kids = append(kids, s.editorHeader(g), hrule(g))
+		if s.find.open {
+			kids = append(kids, s.findBar(g), hrule(g))
+		}
 	}
 	kids = append(kids, layout.Col{
 		NodeBase: layout.NodeBase{ID: idEditorBody, W: layout.Grow(1), H: layout.Grow(1)},

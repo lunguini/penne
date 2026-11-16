@@ -439,8 +439,12 @@ func (d *Doc) apply(cs []change, g group) Edit {
 	d.group = g
 	e.Lines = e.To - e.From + 1 + delta
 	d.version, d.nextID = d.nextID, d.nextID+1
-	for i := range d.sels {
-		d.sels[i] = caret(ends[i])
+	if len(cs) == len(d.sels) {
+		for i := range d.sels {
+			d.sels[i] = caret(ends[i])
+		}
+	} else { // not one change per selection (replace all): one cursor
+		d.sels, d.primary = []Sel{caret(ends[order[0]])}, 0
 	}
 	d.normalize()
 	return e

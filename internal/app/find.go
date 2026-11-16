@@ -1,0 +1,402 @@
+package app
+
+import (
+	"fmt"
+
+	"github.com/lunguini/flatte"
+	"github.com/lunguini/flatte/flatui"
+	"github.com/lunguini/flatte/flatui/layout"
+
+	"github.com/lunguini/penne/internal/buffer"
+	"github.com/lunguini/penne/internal/editor"
+)
+
+// maxMatches caps how many matches a search lists (and highlights).
+const maxMatches = 10_000
+
+// Layout IDs of the find bar's parts.
+const (
+	idFindQuery   = "find.query"
+	idFindReplace = "find.replace"
+	idFindCase    = "find.case"
+	idFindRegex   = "find.regex"
+	idFindWord    = "find.word"
+	idFindPrev    = "find.prev"
+	idFindNext    = "find.next"
+	idReplaceOne  = "find.replace1"
+	idReplaceAll  = "find.replaceAll"
+	idFindClose   = "find.close"
+)
+
+// findState is the find bar: its fields, toggles, and the matches for the
+// current file's text, recomputed when any of them change.
+type findState struct {
+	open, replacing bool // shown; replace row shown
+	focused         bool // keys go to the bar rather than the code
+	inReplace       bool // the replace field has focus (else the query)
+	query, repl     flatui.TextField
+	opts            editor.SearchOptions
+
+	matches   []editor.Match
+	truncated bool
+	err       error // an invalid regex
+	current   int   // index of the selected match; -1 none
+
+	// key is what matches were computed for; a change recomputes them.
+	key findKey
+}
+
+type findKey struct {
+	path    string
+	version uint64
+	query   string
+	opts    editor.SearchOptions
+}
+
+// openFind shows the bar with focus in the query (seeded from a one-line
+// selection), all of it selected so typing replaces it.
+func (s *State) openFind(replacing bool) {
+	f := &s.find
+	if q := s.file.doc.SeedQuery(); q != "" {
+		f.query = flatui.TextField{}
+		f.query.InsertText(q)
+	}
+	f.open, f.focused, f.inReplace = true, true, false
+	f.replacing = f.replacing || replacing
+	f.query.SelectAll()
+	f.key = findKey{} // recompute
+	s.syncFind(true)
+}
+
+func (s *State) closeFind() {
+	s.find.open, s.find.focused = false, false
+}
+
+// syncFind recomputes matches when the query, options, file, or text
+// changed. jump selects the first match at or after the cursor (an
+// incremental search); otherwise the current match is kept by position.
+func (s *State) syncFind(jump bool) {
+	f := &s.find
+	file := s.file
+	if !f.open || !file.ready() {
+		return
+	}
+	k := findKey{file.path, file.doc.Version(), f.query.Value, f.opts}
+	if k == f.key && !jump {
+		return
+	}
+	f.key = k
+	searcher, err := editor.NewSearcher(f.query.Value, f.opts)
+	f.err, f.matches, f.truncated = err, nil, false
+	if err != nil {
+		f.current = -1
+		return
+	}
+	f.matches, f.truncated = searcher.FindAll(file.doc.Text(), maxMatches)
+	from, _, _ := file.doc.Selection()
+	if !jump {
+		from = file.doc.Anchor()
+		if a, c := file.doc.Anchor(), file.doc.Cursor(); c.Less(a) {
+			from = c
+		}
+	}
+	f.current = editor.At(f.matches, from)
+	if jump {
+		s.selectMatch()
+	}
+}
+
+// selectMatch selects the current match in the editor and scrolls to it.
+func (s *State) selectMatch() {
+	f := &s.find
+	if f.current < 0 || f.current >= len(f.matches) {
+		return
+	}
+	m := f.matches[f.current]
+	s.file.doc.Select(m.From, m.To)
+	s.ensureVisible()
+}
+
+// stepMatch moves to the next (+1) or previous (-1) match, wrapping.
+func (s *State) stepMatch(dir int) {
+	f := &s.find
+	if !f.open {
+		s.openFind(false)
+	}
+	s.syncFind(false)
+	n := len(f.matches)
+	if n == 0 {
+		return
+	}
+	// From the cursor, so moving it between steps is respected.
+	c := s.file.doc.Cursor()
+	switch {
+	case dir > 0:
+		f.current = editor.At(f.matches, c)
+		if f.current >= 0 && f.matches[f.current].From == s.selectionStart() && s.hasSelection() {
+			f.current = (f.current + 1) % n
+		}
+	default:
+		f.current = n - 1
+		start := s.selectionStart()
+		for i := n - 1; i >= 0; i-- {
+			if f.matches[i].From.Less(start) {
+				f.current = i
+				break
+			}
+		}
+	}
+	s.selectMatch()
+}
+
+func (s *State) selectionStart() buffer.Pos {
+	from, _, _ := s.file.doc.Selection()
+	return from
+}
+
+func (s *State) hasSelection() bool {
+	_, _, ok := s.file.doc.Selection()
+	return ok
+}
+
+// replaceOne replaces the current match (when it is what is selected) and
+// moves to the next one.
+func (s *State) replaceOne(fx flatte.Effects[State]) {
+	f := &s.find
+	s.syncFind(false)
+	if f.current < 0 || f.current >= len(f.matches) {
+		return
+	}
+	m := f.matches[f.current]
+	from, to, _ := s.file.doc.Selection()
+	if from != m.From || to != m.To {
+		s.selectMatch() // first press selects; the next replaces
+		return
+	}
+	searcher, err := editor.NewSearcher(f.query.Value, f.opts)
+	if err != nil {
+		return
+	}
+	text := searcher.Replacement(s.file.doc.Text(), m, f.repl.Value)
+	s.afterEdit(s.file.doc.Insert(text), fx)
+	s.syncFind(false)
+	s.stepMatch(1)
+}
+
+// replaceAll replaces every match as one undo step.
+func (s *State) replaceAll(fx flatte.Effects[State]) {
+	f := &s.find
+	s.syncFind(false)
+	if len(f.matches) == 0 {
+		return
+	}
+	searcher, err := editor.NewSearcher(f.query.Value, f.opts)
+	if err != nil {
+		return
+	}
+	reps := make([]string, len(f.matches))
+	for i, m := range f.matches {
+		reps[i] = searcher.Replacement(s.file.doc.Text(), m, f.repl.Value)
+	}
+	n := len(f.matches)
+	s.afterEdit(s.file.doc.ReplaceRanges(f.matches, reps), fx)
+	s.notice = fmt.Sprintf("Replaced %d", n)
+	s.syncFind(false)
+}
+
+// findKey handles a key while the bar has focus; it reports whether it used
+// the key (unused keys fall through to the app's global bindings).
+func (s *State) findKeyEvent(k flatte.KeyEvent, fx flatte.Effects[State]) bool {
+	f := &s.find
+	field := &f.query
+	if f.inReplace {
+		field = &f.repl
+	}
+	switch {
+	case k.Key == flatte.KeyEscape:
+		s.closeFind()
+	case k.Key == flatte.KeyEnter && f.inReplace && primary(k):
+		s.replaceAll(fx)
+	case k.Key == flatte.KeyEnter && f.inReplace:
+		s.replaceOne(fx)
+	case k.Key == flatte.KeyEnter && k.Mod.Contains(flatte.ModShift):
+		s.stepMatch(-1)
+	case k.Key == flatte.KeyEnter:
+		s.stepMatch(1)
+	case k.Key == flatte.KeyTab && f.replacing:
+		f.inReplace = !f.inReplace
+	case optionToggle(k, 'c'):
+		f.opts.Case = !f.opts.Case
+		s.syncFind(true)
+	case optionToggle(k, 'r'):
+		f.opts.Regex = !f.opts.Regex
+		s.syncFind(true)
+	case optionToggle(k, 'w'):
+		f.opts.Word = !f.opts.Word
+		s.syncFind(true)
+	case command(k, 'c'):
+		if t := field.SelectedText(); t != "" {
+			fx.SetClipboard(t)
+		}
+	case field.Edit(k):
+		if !f.inReplace {
+			s.syncFind(true) // incremental search
+		}
+	default:
+		return false
+	}
+	return true
+}
+
+// optionToggle is ⌥⌘<r>: the find bar's option toggles (⌥ alone types a
+// character on macOS).
+func optionToggle(k flatte.KeyEvent, r rune) bool {
+	return k.Key == flatte.KeyCharacter && k.Mod.Contains(flatte.ModAlt) && k.Mod.Contains(flatte.ModSuper) &&
+		(k.Rune == r || k.Rune == r-'a'+'A')
+}
+
+// findPaste puts pasted text into the focused find field (one line).
+func (s *State) findPaste(text string) {
+	f := &s.find
+	if i := indexNewline(text); i >= 0 {
+		text = text[:i]
+	}
+	if f.inReplace {
+		f.repl.InsertText(text)
+		return
+	}
+	f.query.InsertText(text)
+	s.syncFind(true)
+}
+
+func indexNewline(s string) int {
+	for i := 0; i < len(s); i++ {
+		if s[i] == '\n' || s[i] == '\r' {
+			return i
+		}
+	}
+	return -1
+}
+
+// findMouse handles a press on the bar; it reports whether the press was
+// the bar's.
+func (s *State) findMouse(m flatte.MouseEvent, fx flatte.Effects[State]) bool {
+	f := &s.find
+	if !f.open {
+		return false
+	}
+	switch m.Target {
+	case idFindQuery:
+		f.focused, f.inReplace = true, false
+		f.query.HandleMouse(idFindQuery, m)
+	case idFindReplace:
+		f.focused, f.inReplace = true, true
+		f.repl.HandleMouse(idFindReplace, m)
+	case idFindCase:
+		f.opts.Case = !f.opts.Case
+		s.syncFind(true)
+	case idFindRegex:
+		f.opts.Regex = !f.opts.Regex
+		s.syncFind(true)
+	case idFindWord:
+		f.opts.Word = !f.opts.Word
+		s.syncFind(true)
+	case idFindPrev:
+		s.stepMatch(-1)
+	case idFindNext:
+		s.stepMatch(1)
+	case idReplaceOne:
+		s.replaceOne(fx)
+	case idReplaceAll:
+		s.replaceAll(fx)
+	case idFindClose:
+		s.closeFind()
+	default:
+		return false
+	}
+	return true
+}
+
+// findStatus is the bar's count: "3 of 12", "No results", or the regex
+// error.
+func (s *State) findStatus() string {
+	f := &s.find
+	switch {
+	case f.err != nil:
+		return "Invalid pattern"
+	case f.query.Value == "":
+		return ""
+	case len(f.matches) == 0:
+		return "No results"
+	}
+	more := ""
+	if f.truncated {
+		more = "+"
+	}
+	cur := 0
+	if f.current >= 0 {
+		from, to, _ := s.file.doc.Selection()
+		if m := f.matches[f.current]; m.From == from && m.To == to {
+			cur = f.current + 1
+		}
+	}
+	if cur == 0 {
+		return fmt.Sprintf("%d%s results", len(f.matches), more)
+	}
+	return fmt.Sprintf("%d of %d%s", cur, len(f.matches), more)
+}
+
+// findBar is the bar's layout: the query row, and the replace row when
+// replacing.
+func (s *State) findBar(g bool) layout.Node {
+	f := &s.find
+	toggle := func(id, text string, on bool) layout.Node {
+		st := subtle
+		if on {
+			st = strong
+		}
+		return layout.Label{
+			NodeBase: layout.NodeBase{ID: id, PadLeft: 1, PadRight: 1,
+				Box: layout.Box{Selected: on, Round: true, Interactive: true}},
+			Text: text, Style: st,
+		}
+	}
+	button := func(id, text string) layout.Node {
+		return layout.Label{
+			NodeBase: layout.NodeBase{ID: id, PadLeft: 1, PadRight: 1, Box: layout.Box{Round: true, Interactive: true}},
+			Text:     text, Style: subtle,
+		}
+	}
+	h := layout.Fixed(1)
+	if g {
+		h = layout.Points(36)
+	}
+	query := f.query.Layout(idFindQuery, f.focused && !f.inReplace)
+	query.Placeholder = "Find"
+	query.W = layout.Grow(1)
+	rows := []layout.Node{layout.Row{
+		NodeBase: layout.NodeBase{H: h, PadLeft: 1, PadRight: 1, Gap: 1},
+		Align:    layout.AlignCenter,
+		Children: []layout.Node{
+			query,
+			toggle(idFindCase, "Aa", f.opts.Case),
+			toggle(idFindRegex, ".*", f.opts.Regex),
+			toggle(idFindWord, "W", f.opts.Word),
+			layout.Label{NodeBase: layout.NodeBase{W: layout.Fixed(16)}, Text: s.findStatus(), Style: subtle, Truncate: true},
+			button(idFindPrev, "↑"),
+			button(idFindNext, "↓"),
+			button(idFindClose, "✕"),
+		},
+	}}
+	if f.replacing {
+		repl := f.repl.Layout(idFindReplace, f.focused && f.inReplace)
+		repl.Placeholder = "Replace"
+		repl.W = layout.Grow(1)
+		rows = append(rows, layout.Row{
+			NodeBase: layout.NodeBase{H: h, PadLeft: 1, PadRight: 1, Gap: 1},
+			Align:    layout.AlignCenter,
+			Children: []layout.Node{repl, button(idReplaceOne, "Replace"), button(idReplaceAll, "All")},
+		})
+	}
+	return layout.Col{Children: rows}
+}

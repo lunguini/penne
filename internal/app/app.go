@@ -62,6 +62,7 @@ type State struct {
 	confirmingQuit bool   // the unsaved-changes alert is up
 	quitAfterSave  bool   // "Save All" chosen: quit once every save lands
 	notice         string // a one-line message for the status bar; cleared by the next key
+	find           findState
 }
 
 // New returns the state for a workspace rooted at root.
@@ -166,6 +167,7 @@ func (s *State) treeNodes(es []workspace.Entry) []flatui.TreeNode {
 
 // Handle applies one input event.
 func Handle(s *State, ev flatte.Event, fx flatte.Effects[State]) {
+	defer s.syncFind(false) // edits and file switches keep the matches current
 	switch e := ev.(type) {
 	case flatte.LayoutEvent:
 		s.adoptLayout(e.Rects)
@@ -174,7 +176,10 @@ func Handle(s *State, ev flatte.Event, fx flatte.Effects[State]) {
 	case flatte.QuitRequest:
 		s.requestQuit(fx)
 	case flatte.PasteEvent:
-		if s.focused() == PaneEditor {
+		switch {
+		case s.focused() == PaneEditor && s.find.open && s.find.focused:
+			s.findPaste(e.Text)
+		case s.focused() == PaneEditor:
 			s.paste(e.Text, fx)
 		}
 	case flatte.MouseEvent:
@@ -213,6 +218,10 @@ func (s *State) mouse(m flatte.MouseEvent, fx flatte.Effects[State]) {
 		}
 		return
 	}
+	if m.Button == flatte.MouseLeft && s.findMouse(m, fx) {
+		s.focus.Select(int(PaneEditor))
+		return
+	}
 	switch {
 	case m.Target == idEditorBody || m.Target == idEditorPane:
 		switch m.Button {
@@ -229,6 +238,7 @@ func (s *State) mouse(m flatte.MouseEvent, fx flatte.Effects[State]) {
 		case flatte.MouseLeft:
 			s.focus.Select(int(PaneEditor))
 			if m.Target == idEditorBody {
+				s.find.focused = false
 				s.clickCode(m.X-m.TargetRect.X, m.Y-m.TargetRect.Y, m.Clicks, m.Mod)
 			}
 		}
@@ -278,6 +288,9 @@ func (s *State) key(k flatte.KeyEvent, fx flatte.Effects[State]) {
 	// The editor takes keys first: Tab types a tab there. Escape steps back:
 	// extra cursors, then the selection, then focus to the files.
 	if s.focused() == PaneEditor {
+		if s.find.open && s.find.focused && s.findKeyEvent(k, fx) {
+			return
+		}
 		if k.Key == flatte.KeyEscape {
 			d := &s.file.doc
 			_, _, selected := d.Selection()

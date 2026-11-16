@@ -3,6 +3,7 @@ package app
 import (
 	"fmt"
 	"slices"
+	"sort"
 	"strings"
 
 	"charm.land/lipgloss/v2"
@@ -78,6 +79,13 @@ func paletteFor(a flatte.Appearance) codePalette {
 
 // selectionStyles are the selection backgrounds: a muted accent that keeps
 // syntax colors readable on top of it.
+// matchStyles are find-match backgrounds: a warm tint that reads under
+// syntax colors and stays distinct from the selection.
+var matchStyles = map[bool]lipgloss.Style{
+	true:  lipgloss.NewStyle().Background(lipgloss.Color("#4a4226")),
+	false: lipgloss.NewStyle().Background(lipgloss.Color("#fbe9a8")),
+}
+
 var selectionStyles = map[bool]lipgloss.Style{
 	true:  lipgloss.NewStyle().Background(lipgloss.Color("#2c3f5a")),
 	false: lipgloss.NewStyle().Background(lipgloss.Color("#cfe0f7")),
@@ -90,12 +98,25 @@ type lineSel struct {
 	ranges [][2]int
 	eol    bool
 	carets []int
+	marks  [][2]int // find matches, highlighted under the selection
 }
 
 // lineSelections maps each visible line to its lineSel. Selections are in
 // text order, so one pass covers them all.
 func (s *State) lineSelections(first, end int, withCarets bool) map[int]lineSel {
 	out := map[int]lineSel{}
+	if s.find.open && s.find.key.path == s.file.path {
+		ms := s.find.matches
+		lo := sort.Search(len(ms), func(i int) bool { return ms[i].From.Line >= first })
+		for _, m := range ms[lo:] {
+			if m.From.Line >= end {
+				break
+			}
+			ls := out[m.From.Line]
+			ls.marks = append(ls.marks, [2]int{m.From.Col, m.To.Col})
+			out[m.From.Line] = ls
+		}
+	}
 	sels, primary := s.file.doc.Sels()
 	for k, sel := range sels {
 		if withCarets && k != primary && sel.Cursor.Line >= first && sel.Cursor.Line < end {
@@ -128,6 +149,7 @@ func (s *State) lineSelections(first, end int, withCarets bool) map[int]lineSel 
 type codeStyle struct {
 	kinds     map[syntax.Kind]lipgloss.Style
 	selection lipgloss.Style
+	match     lipgloss.Style // a find match's background
 	caret     lipgloss.Style // a secondary cursor's cell, where carets are cells
 }
 
@@ -142,7 +164,7 @@ func (s *State) codeLines(a flatte.Appearance, withCarets bool) string {
 		rows = maxRenderedLines
 	}
 	pal := paletteFor(a)
-	st := codeStyle{kinds: pal.kinds, selection: selectionStyles[a.Dark()], caret: lipgloss.NewStyle().Reverse(true)}
+	st := codeStyle{kinds: pal.kinds, selection: selectionStyles[a.Dark()], match: matchStyles[a.Dark()], caret: lipgloss.NewStyle().Reverse(true)}
 	f := s.file
 	end := min(f.scroll+rows, f.doc.Lines())
 	sels := s.lineSelections(f.scroll, end, withCarets)
@@ -183,6 +205,10 @@ func renderLine(line string, spans []syntax.Span, sel lineSel, st codeStyle) str
 		sel.ranges[i] = [2]int{clamp(r[0]), clamp(r[1])}
 		cuts = append(cuts, sel.ranges[i][0], sel.ranges[i][1])
 	}
+	for i, r := range sel.marks {
+		sel.marks[i] = [2]int{clamp(r[0]), clamp(r[1])}
+		cuts = append(cuts, sel.marks[i][0], sel.marks[i][1])
+	}
 	carets := map[int]bool{}
 	for _, c := range sel.carets {
 		c = clamp(c)
@@ -191,8 +217,8 @@ func renderLine(line string, spans []syntax.Span, sel lineSel, st codeStyle) str
 	}
 	slices.Sort(cuts)
 	cuts = slices.Compact(cuts)
-	selected := func(a, z int) bool {
-		for _, r := range sel.ranges {
+	in := func(rs [][2]int, a, z int) bool {
+		for _, r := range rs {
 			if a >= r[0] && z <= r[1] {
 				return true
 			}
@@ -211,8 +237,11 @@ func renderLine(line string, spans []syntax.Span, sel lineSel, st codeStyle) str
 		if si < len(valid) && valid[si].Start <= a {
 			style, styled = st.kinds[valid[si].Kind]
 		}
-		if selected(a, z) {
+		switch {
+		case in(sel.ranges, a, z):
 			style, styled = style.Background(st.selection.GetBackground()), true
+		case in(sel.marks, a, z):
+			style, styled = style.Background(st.match.GetBackground()), true
 		}
 		// A secondary caret sits on the segment's first grapheme (carets are
 		// cuts); the rest of the segment is one styled run.

@@ -112,6 +112,16 @@ func (s *State) editorKey(k flatte.KeyEvent, fx flatte.Effects[State]) bool {
 	page := max(s.editorRows-1, 1)
 	extend := k.Mod.Contains(flatte.ModShift)
 	switch {
+	case command(k, 'f'):
+		s.openFind(k.Mod.Contains(flatte.ModAlt))
+		return true
+	case command(k, 'g'), k.Key == flatte.KeyF3:
+		dir := 1
+		if k.Mod.Contains(flatte.ModShift) {
+			dir = -1
+		}
+		s.stepMatch(dir)
+		return true
 	case command(k, 'a'):
 		d.SelectAll()
 	case command(k, 'd'):
