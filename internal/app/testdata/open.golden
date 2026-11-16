@@ -21,6 +21,6 @@
                         │                                                                  │
                         │                                                                  │
                         │                                                                  │
- Ln 1, Col 1   go                                                               ⌘S save   Esc: files   Tab: switch pane
+ Ln 1, Col 1   go                                                            ⌘P go to file   ⌘S save   Tab: switch pane
 [cursor 32,2]
 [title cmd/demo/main.go — project]

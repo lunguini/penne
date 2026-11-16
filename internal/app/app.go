@@ -63,6 +63,8 @@ type State struct {
 	quitAfterSave  bool   // "Save All" chosen: quit once every save lands
 	notice         string // a one-line message for the status bar; cleared by the next key
 	find           findState
+	quick          quickOpen
+	recent         []string // opened files, most recent first (quick open)
 }
 
 // New returns the state for a workspace rooted at root.
@@ -85,18 +87,23 @@ func NewScanned(root, open string) *State {
 			s.files[open] = s.file
 		}
 		s.focus.Select(int(PaneEditor))
-		// Expand ancestors top-down: a folder is only visible (and
-		// expandable) once its parent is open.
-		var ancestors []string
-		for p := parentPath(open); p != ""; p = parentPath(p) {
-			ancestors = append(ancestors, p)
-		}
-		for i := len(ancestors) - 1; i >= 0; i-- {
-			s.expand(ancestors[i])
-		}
-		s.selectTreeID(open)
+		s.reveal(open)
 	}
 	return s
+}
+
+// reveal expands path's folders and puts the tree cursor on it.
+func (s *State) reveal(path string) {
+	// Expand ancestors top-down: a folder is only visible (and
+	// expandable) once its parent is open.
+	var ancestors []string
+	for p := parentPath(path); p != ""; p = parentPath(p) {
+		ancestors = append(ancestors, p)
+	}
+	for i := len(ancestors) - 1; i >= 0; i-- {
+		s.expand(ancestors[i])
+	}
+	s.selectTreeID(path)
 }
 
 func (s *State) expand(id string) {
@@ -177,6 +184,8 @@ func Handle(s *State, ev flatte.Event, fx flatte.Effects[State]) {
 		s.requestQuit(fx)
 	case flatte.PasteEvent:
 		switch {
+		case s.quick.open:
+			s.quickPaste(e.Text, fx)
 		case s.focused() == PaneEditor && s.find.open && s.find.focused:
 			s.findPaste(e.Text)
 		case s.focused() == PaneEditor:
@@ -216,6 +225,10 @@ func (s *State) mouse(m flatte.MouseEvent, fx flatte.Effects[State]) {
 		if s.dragging {
 			s.dragCode(m.X-s.editorBody.X, m.Y-s.editorBody.Y)
 		}
+		return
+	}
+	if s.quick.open {
+		s.quickMouse(m, fx)
 		return
 	}
 	if m.Button == flatte.MouseLeft && s.findMouse(m, fx) {
@@ -283,6 +296,14 @@ func (s *State) key(k flatte.KeyEvent, fx flatte.Effects[State]) {
 	s.notice = ""
 	if k.Key == flatte.KeyCharacter && k.Mod.Contains(flatte.ModCtrl) && k.Rune == 'q' {
 		s.requestQuit(fx)
+		return
+	}
+	if s.quick.open {
+		s.quickKey(k, fx)
+		return
+	}
+	if command(k, 'p') {
+		s.openQuick()
 		return
 	}
 	// The editor takes keys first: Tab types a tab there. Escape steps back:

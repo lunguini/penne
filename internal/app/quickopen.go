@@ -1,0 +1,336 @@
+package app
+
+import (
+	"context"
+	"slices"
+	"strconv"
+	"strings"
+
+	"charm.land/lipgloss/v2"
+
+	"github.com/lunguini/flatte"
+	"github.com/lunguini/flatte/flatui"
+	"github.com/lunguini/flatte/flatui/layout"
+
+	"github.com/lunguini/penne/internal/fuzzy"
+	"github.com/lunguini/penne/internal/workspace"
+)
+
+// Quick open (⌘P): a fuzzy file finder over the scanned workspace.
+const (
+	idQuickOpen      = "qo"
+	idQuickOpenQuery = "qo.query"
+	idQuickAnchor    = "qo.anchor"
+	quickRowPrefix   = "qo:"
+
+	quickRows   = 12  // result rows shown at once
+	quickLimit  = 200 // results ranked and kept
+	quickWidth  = 84  // panel columns, at most
+	recentFiles = 20  // opened files remembered for the empty query
+)
+
+// quickOpen is the finder's state. paths is a snapshot of the workspace's
+// files taken when it opens (recently opened first), never mutated
+// afterwards, so ranking can read it off the loop.
+type quickOpen struct {
+	open    bool
+	query   flatui.TextField
+	paths   []string
+	ignored []bool // parallel to paths
+
+	hits    []quickHit
+	rankedQ string // the query hits were ranked for
+	cursor  int    // index into hits
+	top     int    // first hit shown
+}
+
+// quickHit is a ranked path.
+type quickHit struct {
+	path    string
+	ignored bool
+	pos     []int // matched rune indexes into path
+}
+
+// openQuick shows the finder with an empty query listing recent files.
+func (s *State) openQuick() {
+	q := &s.quick
+	q.open = true
+	q.query = flatui.TextField{}
+	q.paths, q.ignored = s.quickCandidates()
+	q.cursor, q.top = 0, 0
+	q.hits, q.rankedQ = rankQuick(q.paths, q.ignored, ""), ""
+	// Enter on the empty query goes back to the previous file.
+	if len(q.hits) > 1 && q.hits[0].path == s.file.path {
+		q.cursor = 1
+	}
+}
+
+func (s *State) closeQuick() { s.quick = quickOpen{} }
+
+// quickCandidates lists every file in the scanned tree: recently opened
+// ones first (most recent first), then the rest in tree order. Files under
+// ignored folders that were never expanded are not known yet, so they are
+// not listed.
+func (s *State) quickCandidates() (paths []string, ignored []bool) {
+	seen := map[string]bool{}
+	for _, p := range s.recent {
+		if !seen[p] {
+			seen[p] = true
+			paths, ignored = append(paths, p), append(ignored, s.ignored[p])
+		}
+	}
+	var walk func(es []workspace.Entry)
+	walk = func(es []workspace.Entry) {
+		for _, e := range es {
+			switch {
+			case e.Dir:
+				walk(e.Children)
+			case !seen[e.Path]:
+				paths, ignored = append(paths, e.Path), append(ignored, e.Ignored)
+			}
+		}
+	}
+	walk(s.entries.Children)
+	return paths, ignored
+}
+
+// rankQuick ranks paths for query: project files first, gitignored ones
+// after them, quickLimit in all.
+func rankQuick(paths []string, ignored []bool, query string) []quickHit {
+	var hits []quickHit
+	for _, wantIgnored := range []bool{false, true} {
+		var idx []int
+		var sub []string
+		for i, p := range paths {
+			if ignored[i] == wantIgnored {
+				idx, sub = append(idx, i), append(sub, p)
+			}
+		}
+		for _, h := range fuzzy.Rank(query, sub, quickLimit-len(hits)) {
+			hits = append(hits, quickHit{path: paths[idx[h.Index]], ignored: wantIgnored, pos: h.Pos})
+		}
+		if len(hits) >= quickLimit {
+			break
+		}
+	}
+	return hits
+}
+
+// rerank ranks for the current query off the loop; a newer query
+// supersedes it.
+func (s *State) rerank(fx flatte.Effects[State]) {
+	q := &s.quick
+	paths, ignored, query := q.paths, q.ignored, q.query.Value
+	flatte.Latest(fx, "quickopen.rank",
+		func(context.Context) ([]quickHit, error) { return rankQuick(paths, ignored, query), nil },
+		func(s *State, hits []quickHit, _ error) {
+			if s.quick.open && s.quick.query.Value == query {
+				s.quick.hits, s.quick.rankedQ = hits, query
+				s.quick.cursor, s.quick.top = 0, 0
+			}
+		})
+}
+
+// fresh makes the hits match the query before acting on them (Enter
+// pressed before the background ranking landed).
+func (q *quickOpen) fresh() {
+	if q.rankedQ != q.query.Value {
+		q.hits, q.rankedQ = rankQuick(q.paths, q.ignored, q.query.Value), q.query.Value
+		q.cursor, q.top = 0, 0
+	}
+}
+
+func (s *State) quickKey(k flatte.KeyEvent, fx flatte.Effects[State]) {
+	q := &s.quick
+	switch {
+	case k.Key == flatte.KeyEscape:
+		s.closeQuick()
+	case k.Key == flatte.KeyEnter:
+		q.fresh()
+		s.quickAccept(q.cursor, fx)
+	case k.Key == flatte.KeyUp || (k.Key == flatte.KeyCharacter && k.Mod == flatte.ModCtrl && k.Rune == 'k'):
+		q.move(-1)
+	case k.Key == flatte.KeyDown || (k.Key == flatte.KeyCharacter && k.Mod == flatte.ModCtrl && k.Rune == 'j'):
+		q.move(1)
+	case k.Key == flatte.KeyPageUp:
+		q.move(-quickRows)
+	case k.Key == flatte.KeyPageDown:
+		q.move(quickRows)
+	case command(k, 'p'):
+		q.move(1) // ⌘P again steps down, as in other editors
+	case command(k, 'c'):
+		if t := q.query.SelectedText(); t != "" {
+			fx.SetClipboard(t)
+		}
+	default:
+		before := q.query.Value
+		q.query.Edit(k)
+		if q.query.Value != before {
+			s.rerank(fx)
+		}
+	}
+}
+
+func (s *State) quickPaste(text string, fx flatte.Effects[State]) {
+	s.quick.query.InsertText(text)
+	s.rerank(fx)
+}
+
+// move steps the cursor, clamped, keeping it in the shown window.
+func (q *quickOpen) move(n int) {
+	if len(q.hits) == 0 {
+		return
+	}
+	q.cursor = min(max(q.cursor+n, 0), len(q.hits)-1)
+	switch {
+	case q.cursor < q.top:
+		q.top = q.cursor
+	case q.cursor >= q.top+quickRows:
+		q.top = q.cursor - quickRows + 1
+	}
+}
+
+// quickAccept opens hit i and closes the finder.
+func (s *State) quickAccept(i int, fx flatte.Effects[State]) {
+	q := &s.quick
+	if i < 0 || i >= len(q.hits) {
+		return
+	}
+	path := q.hits[i].path
+	s.closeQuick()
+	s.open(path, fx)
+	s.reveal(path)
+}
+
+// quickMouse handles a pointer press while the finder is open: a row
+// opens its file, the panel keeps focus, anything else closes it.
+func (s *State) quickMouse(m flatte.MouseEvent, fx flatte.Effects[State]) {
+	q := &s.quick
+	switch {
+	case m.Button == flatte.MouseWheelUp:
+		q.top = max(q.top-wheelLines, 0)
+	case m.Button == flatte.MouseWheelDown:
+		q.top = max(min(q.top+wheelLines, len(q.hits)-quickRows), 0)
+	case m.Button != flatte.MouseLeft:
+	case strings.HasPrefix(m.Target, quickRowPrefix):
+		if i, err := strconv.Atoi(strings.TrimPrefix(m.Target, quickRowPrefix)); err == nil {
+			s.quickAccept(i, fx)
+		}
+	case m.Target == idQuickOpen || m.Target == idQuickOpenQuery:
+	default:
+		s.closeQuick()
+	}
+}
+
+// quickPanel is the finder: a query field over the ranked files, as a
+// centered layer above the frame.
+func (s *State) quickPanel(frameW int, g bool, a flatte.Appearance) layout.Node {
+	q := &s.quick
+	inputH := layout.Fixed(1)
+	if g {
+		inputH = layout.Fixed(2)
+	}
+	in := q.query.Layout(idQuickOpenQuery, true)
+	in.Placeholder = "Go to file"
+	in.W = layout.Grow(1)
+
+	var rows []layout.Node
+	end := min(q.top+quickRows, len(q.hits))
+	for i := q.top; i < end; i++ {
+		rows = append(rows, quickRow(i, q.hits[i], i == q.cursor, g, a))
+	}
+	if len(q.hits) == 0 {
+		rows = append(rows, layout.Label{NodeBase: layout.NodeBase{H: layout.Fixed(1), PadLeft: 1}, Text: "No matching files", Style: subtle})
+	}
+	h := 1 + 1 + 1 + len(rows) + 1 // border, input, gap, rows, border
+	if g {
+		h++ // the input is two lines tall in a window
+	}
+	return layout.Col{
+		NodeBase: layout.NodeBase{
+			ID: idQuickOpen, Overlay: true, Anchor: idQuickAnchor,
+			W: layout.Fixed(quickPanelWidth(frameW)), H: layout.Fixed(h),
+			Box: layout.Box{Border: layout.BorderRounded, Fill: layout.FillSurface},
+		},
+		Children: []layout.Node{
+			layout.Row{NodeBase: layout.NodeBase{H: inputH, PadLeft: 1, PadRight: 1}, Align: layout.AlignCenter, Children: []layout.Node{in}},
+			layout.Col{NodeBase: layout.NodeBase{H: layout.Grow(1), PadLeft: 1, PadRight: 1, PadTop: 1}, Children: rows},
+		},
+	}
+}
+
+func quickPanelWidth(frameW int) int { return min(quickWidth, max(frameW-8, 20)) }
+
+// quickAnchor is an invisible line under the title bar, centered, that the
+// panel hangs from: the field stays put while the list grows and shrinks.
+func quickAnchor(frameW int) layout.Node {
+	return layout.Row{NodeBase: layout.NodeBase{H: layout.Fixed(0)}, Children: []layout.Node{
+		layout.NewSpacer(),
+		layout.Col{NodeBase: layout.NodeBase{ID: idQuickAnchor, W: layout.Fixed(quickPanelWidth(frameW)), H: layout.Fixed(0)}},
+		layout.NewSpacer(),
+	}}
+}
+
+func quickRow(i int, h quickHit, selected, g bool, a flatte.Appearance) layout.Node {
+	dir, name := parentPath(h.path), baseName(h.path)
+	nameStyle, dirStyle := body, subtle
+	if h.ignored {
+		nameStyle, dirStyle = ignoredStyle(a), ignoredStyle(a)
+	}
+	hl := matchStyle(a)
+	nameStart := len([]rune(h.path)) - len([]rune(name))
+	runs := highlightRuns(name, nameStart, h.pos, nameStyle, hl)
+	if dir != "" {
+		runs = append(runs, layout.Run{Text: "  ", Style: dirStyle})
+		runs = append(runs, highlightRuns(dir, 0, h.pos, dirStyle, hl)...)
+	}
+	kids := []layout.Node{}
+	if g {
+		kids = append(kids, layout.Icon{NodeBase: layout.NodeBase{W: layout.Fixed(2)}, Name: layout.IconFile, Style: dirStyle}, gap(iconGapPoints))
+	}
+	kids = append(kids, layout.Label{NodeBase: layout.NodeBase{W: layout.Grow(1)}, Runs: runs, Truncate: true})
+	return layout.Row{
+		NodeBase: layout.NodeBase{ID: quickRowPrefix + strconv.Itoa(i), H: layout.Fixed(1), PadLeft: 1,
+			Box: layout.Box{Selected: selected, Round: true, Interactive: true}},
+		Align:    layout.AlignCenter,
+		Children: kids,
+	}
+}
+
+// highlightRuns splits text (which starts at rune offset off in the
+// matched path) into runs, the matched runes in hl.
+func highlightRuns(text string, off int, pos []int, st, hl layout.TextStyle) []layout.Run {
+	var runs []layout.Run
+	var cur strings.Builder
+	curHL := false
+	flush := func() {
+		if cur.Len() > 0 {
+			s := st
+			if curHL {
+				s = hl
+			}
+			runs = append(runs, layout.Run{Text: cur.String(), Style: s})
+			cur.Reset()
+		}
+	}
+	i := off
+	for _, r := range text {
+		_, on := slices.BinarySearch(pos, i)
+		if on != curHL {
+			flush()
+			curHL = on
+		}
+		cur.WriteRune(r)
+		i++
+	}
+	flush()
+	return runs
+}
+
+// matchStyle marks matched characters: bold in the accent color.
+func matchStyle(a flatte.Appearance) layout.TextStyle {
+	if a.Dark() {
+		return layout.TextStyle{Fg: lipgloss.Color("#6cb6ff"), Bold: true}
+	}
+	return layout.TextStyle{Fg: lipgloss.Color("#0b62d6"), Bold: true}
+}

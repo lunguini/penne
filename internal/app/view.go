@@ -2,6 +2,7 @@ package app
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 
 	"charm.land/lipgloss/v2"
@@ -56,13 +57,18 @@ func View(s *State, ctx flatte.RenderContext) flatte.Frame {
 	if ctx.Width >= sessionsHideBelow {
 		cols = append(cols, vrule(g), s.sessionsPane(ctx.Width))
 	}
-	root := layout.Col{Children: []layout.Node{
+	kids := []layout.Node{
 		s.header(g),
 		hrule(g),
 		layout.Row{NodeBase: layout.NodeBase{H: layout.Grow(1)}, Children: cols},
 		hrule(g),
 		s.status(),
-	}}
+	}
+	if s.quick.open {
+		kids = slices.Insert(kids, 1, quickAnchor(ctx.Width))
+		kids = append(kids, s.quickPanel(ctx.Width, g, ctx.Appearance))
+	}
+	root := layout.Col{Children: kids}
 	return flatte.Frame{Root: root, Title: s.title()}
 }
 
@@ -129,7 +135,7 @@ func (s *State) status() layout.Node {
 	return layout.Row{NodeBase: layout.NodeBase{H: layout.Fixed(1), PadLeft: 1, PadRight: 1}, Align: layout.AlignCenter, Children: []layout.Node{
 		layout.Label{Runs: left, Truncate: true},
 		layout.NewSpacer(),
-		layout.Label{Text: "⌘S save   Esc: files   Tab: switch pane", Style: subtle, Truncate: true},
+		layout.Label{Text: "⌘P go to file   ⌘S save   Tab: switch pane", Style: subtle, Truncate: true},
 	}}
 }
 

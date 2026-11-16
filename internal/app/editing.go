@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"errors"
+	"slices"
 	"strconv"
 
 	"github.com/lunguini/flatte"
@@ -69,6 +70,7 @@ func (l loaded) openFile(path string, err error) *openFile {
 // after loading it (a newer open supersedes a pending one).
 func (s *State) open(path string, fx flatte.Effects[State]) {
 	s.focus.Select(int(PaneEditor))
+	s.remember(path)
 	if f, ok := s.files[path]; ok && !f.loading && f.err == nil {
 		s.file = f
 		return
@@ -466,4 +468,11 @@ func (s *State) extraCarets() []layout.Caret {
 		out = append(out, layout.Caret{X: gutterWidth(f.doc.Lines()) + editor.DisplayCol(f.doc.Line(sel.Cursor.Line), sel.Cursor.Col), Y: y})
 	}
 	return out
+}
+
+// remember puts path at the front of the recent files.
+func (s *State) remember(path string) {
+	s.recent = slices.DeleteFunc(s.recent, func(p string) bool { return p == path })
+	s.recent = slices.Insert(s.recent, 0, path)
+	s.recent = s.recent[:min(len(s.recent), recentFiles)]
 }
