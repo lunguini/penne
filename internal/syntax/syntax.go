@@ -49,8 +49,9 @@ type Result struct {
 	Lines [][]Span
 }
 
-// MaxBytes bounds what Highlight parses; larger files show as plain text
-// until incremental parsing lands.
+// MaxBytes bounds what one Highlight call parses. Long files are
+// highlighted in chunks (see Chunks), so this only stops a single huge
+// chunk, such as minified code with no line breaks, which shows plain.
 const MaxBytes = 2 << 20
 
 // Highlight detects the language of path and highlights lines (the file's

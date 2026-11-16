@@ -77,6 +77,9 @@ const (
 // text became lines [From, From+Lines) of the new one. A multi-cursor edit
 // reports the one range covering all of its changes. Apps use it to keep
 // per-line data (highlight spans) aligned until they recompute it.
+//
+// The zero Edit (Lines 0) reports that nothing changed: a real edit always
+// leaves at least one line.
 type Edit struct {
 	From, To, Lines int
 }

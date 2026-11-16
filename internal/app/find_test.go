@@ -1,12 +1,15 @@
 package app
 
 import (
+	"math/rand"
 	"strings"
 	"testing"
 
 	"github.com/lunguini/flatte"
+	"github.com/lunguini/flatte/flatui"
 
 	"github.com/lunguini/penne/internal/buffer"
+	"github.com/lunguini/penne/internal/editor"
 )
 
 func TestFindIncrementalStepAndStatus(t *testing.T) {
@@ -127,5 +130,97 @@ func TestFindTracksEditsAndHighlights(t *testing.T) {
 	}
 	if len(ls[4].marks) != 0 {
 		t.Fatalf("edited line still marked: %v", ls[4].marks)
+	}
+}
+
+// Whatever the keys do to the text (typing, deletes, multi-cursor, cut,
+// paste, undo, redo, replace), the bar's matches equal a fresh search.
+func TestFindMatchesStayExactUnderRandomEditing(t *testing.T) {
+	d, _ := editing(t, "long.txt")
+	s := d.State()
+	d.Send(cmdKey('f'))
+	typeText(d, "ne 1")
+	s.find.focused = false
+	r := rand.New(rand.NewSource(3))
+	keys := []flatte.Event{
+		char('n'), char('e'), char(' '), char('1'), key(flatte.KeyEnter), key(flatte.KeyBackspace),
+		key(flatte.KeyDelete), key(flatte.KeyDown), key(flatte.KeyUp), key(flatte.KeyRight),
+		shift(flatte.KeyDown), cmdKey('z'), cmdKey('z', flatte.ModShift), cmdKey('x'), cmdKey('d'),
+		flatte.KeyEvent{Key: flatte.KeyDown, Mod: flatte.ModAlt | flatte.ModSuper},
+		flatte.PasteEvent{Text: "line 1\nne 1"}, key(flatte.KeyEscape),
+	}
+	for i := range 1500 {
+		ev := keys[r.Intn(len(keys))]
+		if _, ok := ev.(flatte.KeyEvent); ok && ev.(flatte.KeyEvent).Key == flatte.KeyEscape {
+			s.file.doc.Collapse() // Esc would leave the editor; just drop extra cursors
+			continue
+		}
+		if i%200 == 199 { // replace all now and then
+			s.find.repl = flatui.TextField{}
+			s.find.repl.InsertText("ne 1")
+			s.replaceAll(flatte.Effects[State]{})
+			s.find.focused = false
+		}
+		d.Send(ev)
+		srch, _ := editor.NewSearcher(s.find.query.Value, s.find.opts)
+		want, _ := srch.FindAll(s.file.doc.Text(), maxMatches)
+		if len(want) != len(s.find.matches) {
+			t.Fatalf("step %d (%T %+v): %d matches, fresh search %d", i, ev, ev, len(s.find.matches), len(want))
+		}
+		for j := range want {
+			if want[j].From != s.find.matches[j].From || want[j].To != s.find.matches[j].To {
+				t.Fatalf("step %d: match %d = %v, fresh %v", i, j, s.find.matches[j], want[j])
+			}
+		}
+	}
+}
+
+// Long files search off the loop: typing shows "Searching…", the result
+// lands with the first match selected, and actions that need matches
+// (Enter) finish the search first.
+func TestFindSearchesLongFilesOffTheLoop(t *testing.T) {
+	old := asyncFindLines
+	asyncFindLines = 10 // long.txt (60 lines) counts as long
+	t.Cleanup(func() { asyncFindLines = old })
+
+	d, _ := editing(t, "long.txt")
+	s := d.State()
+	d.Send(cmdKey('f'))
+	typeText(d, "line 4")
+	if s.findStatus() != "Searching…" || len(s.find.matches) != 0 {
+		t.Fatalf("before settle: %q, %d matches", s.findStatus(), len(s.find.matches))
+	}
+	if !strings.Contains(frameText(d.Frame()), "Searching…") {
+		t.Fatal("status not drawn")
+	}
+	d.Send(key(flatte.KeyRight)) // unrelated keys do not restart or lose it
+	d.Settle()
+	if got := s.findStatus(); got != "1 of 11" || s.file.doc.SelectedText() != "line 4" || s.file.doc.Cursor().Line != 3 {
+		t.Fatalf("after settle: %q selected %q at %v", got, s.file.doc.SelectedText(), s.file.doc.Cursor())
+	}
+	// A superseded search never lands over a newer one.
+	typeText(d, "5")
+	d.Send(key(flatte.KeyBackspace))
+	typeText(d, "2")
+	d.Settle()
+	if s.find.query.Value != "line 42" || s.findStatus() != "1 of 1" || s.file.doc.Cursor().Line != 41 {
+		t.Fatalf("latest wins: %q %q at %v", s.find.query.Value, s.findStatus(), s.file.doc.Cursor())
+	}
+	// Enter before the search lands searches now and steps on from the
+	// cursor (still on "line 42"): to "line 43".
+	d.Send(key(flatte.KeyBackspace))
+	d.Send(key(flatte.KeyEnter))
+	if s.find.searching || s.findStatus() != "5 of 11" || s.file.doc.Cursor().Line != 42 {
+		t.Fatalf("enter mid-search: %q at %v searching=%v", s.findStatus(), s.file.doc.Cursor(), s.find.searching)
+	}
+	d.Settle() // the stale result is dropped
+	if s.findStatus() != "5 of 11" {
+		t.Fatalf("stale result applied: %q", s.findStatus())
+	}
+	// Edits to the code with the bar open stay incremental (no search).
+	s.find.focused = false
+	typeText(d, "x")
+	if s.find.searching {
+		t.Fatal("an edit started a full search")
 	}
 }

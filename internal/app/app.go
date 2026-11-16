@@ -174,7 +174,7 @@ func (s *State) treeNodes(es []workspace.Entry) []flatui.TreeNode {
 
 // Handle applies one input event.
 func Handle(s *State, ev flatte.Event, fx flatte.Effects[State]) {
-	defer s.syncFind(false) // edits and file switches keep the matches current
+	defer s.requestFind(false, fx) // edits and file switches keep the matches current
 	switch e := ev.(type) {
 	case flatte.LayoutEvent:
 		s.adoptLayout(e.Rects)
@@ -187,7 +187,7 @@ func Handle(s *State, ev flatte.Event, fx flatte.Effects[State]) {
 		case s.quick.open:
 			s.quickPaste(e.Text, fx)
 		case s.focused() == PaneEditor && s.find.open && s.find.focused:
-			s.findPaste(e.Text)
+			s.findPaste(e.Text, fx)
 		case s.focused() == PaneEditor:
 			s.paste(e.Text, fx)
 		}

@@ -2,9 +2,9 @@ package app
 
 import (
 	"context"
-	"errors"
 	"slices"
 	"strconv"
+	"time"
 
 	"github.com/lunguini/flatte"
 	"github.com/lunguini/flatte/flatui/layout"
@@ -23,6 +23,7 @@ type openFile struct {
 	crlf    bool // line-ending style to write back
 	final   bool // the file ends with a line ending
 	spans   [][]syntax.Span
+	hl      syntax.Cache // highlighted chunks by hash (see syntax.Chunks)
 	lang    string
 	err     error // load error
 	loading bool
@@ -35,22 +36,53 @@ type openFile struct {
 // ready reports a file that loaded and can be edited.
 func (f *openFile) ready() bool { return f.path != "" && !f.loading && f.err == nil }
 
-// loaded is a file read and highlighted off the loop.
+// loaded is a file read, and highlighted at its top, off the loop.
 type loaded struct {
 	file workspace.File
-	hl   syntax.Result
-	ok   bool // highlighted
+	lang string
+	hl   highlightPass
 }
 
-// loadFile reads path and highlights it. Highlighting is best effort: an
-// unknown language or an oversize file opens as plain text.
+// highlightPass is one background highlighting pass: the file's spans with
+// every chunk known so far, the chunk cache, and whether chunks remain.
+type highlightPass struct {
+	spans    [][]syntax.Span
+	cache    syntax.Cache
+	computed map[uint64][][]syntax.Span
+	done     bool
+}
+
+// passBudget bounds one highlighting pass, so a pass for an old version of
+// the text never runs long after the next keystroke.
+const passBudget = 30 * time.Millisecond
+
+// loadFile reads path and highlights what one pass covers from the top
+// (all of a typical file); the rest follows in background passes.
+// Highlighting is best effort: an unknown language opens as plain text.
 func loadFile(root, path string) (loaded, error) {
 	f, err := workspace.ReadFile(root, path)
 	if err != nil {
 		return loaded{}, err
 	}
-	hl, ok := syntax.Highlight(path, f.Lines)
-	return loaded{file: f, hl: hl, ok: ok}, nil
+	l := loaded{file: f}
+	if lang, ok := syntax.Language(path); ok {
+		l.lang = lang
+		l.hl = highlight(path, f.Lines, nil, nil, 0, nil)
+	}
+	return l, nil
+}
+
+// highlight runs one pass over lines, given the cache and the spans so far.
+func highlight(path string, lines []string, cache syntax.Cache, fallback [][]syntax.Span, near int, stop func() bool) highlightPass {
+	cs := syntax.Chunks(lines)
+	r := syntax.Pass(path, lines, cs, cache, near, passBudget, stop)
+	merged := cache.With(r.Computed).Only(cs)
+	return highlightPass{
+		spans:    syntax.Assemble(cs, merged, fallback, len(lines)),
+		cache:    merged,
+		computed: r.Computed,
+		done:     r.Done,
+	}
 }
 
 func (l loaded) openFile(path string, err error) *openFile {
@@ -60,9 +92,7 @@ func (l loaded) openFile(path string, err error) *openFile {
 	}
 	o.doc = editor.New(buffer.New(l.file.Lines))
 	o.crlf, o.final = l.file.CRLF, l.file.FinalNewline
-	if l.ok {
-		o.spans, o.lang = l.hl.Lines, l.hl.Lang
-	}
+	o.lang, o.spans, o.hl = l.lang, l.hl.spans, l.hl.cache
 	return o
 }
 
@@ -91,6 +121,9 @@ func (s *State) open(path string, fx flatte.Effects[State]) {
 				s.file = f
 				s.ensureVisible()
 			}
+			if err == nil && !l.hl.done {
+				s.rehighlightFile(f, fx)
+			}
 		})
 }
 
@@ -115,7 +148,7 @@ func (s *State) editorKey(k flatte.KeyEvent, fx flatte.Effects[State]) bool {
 	extend := k.Mod.Contains(flatte.ModShift)
 	switch {
 	case command(k, 'f'):
-		s.openFind(k.Mod.Contains(flatte.ModAlt))
+		s.openFind(k.Mod.Contains(flatte.ModAlt), fx)
 		return true
 	case command(k, 'g'), k.Key == flatte.KeyF3:
 		dir := 1
@@ -228,6 +261,10 @@ func (s *State) paste(text string, fx flatte.Effects[State]) {
 // a fresh highlight off the loop.
 func (s *State) afterEdit(e editor.Edit, fx flatte.Effects[State]) {
 	f := s.file
+	if e.Lines == 0 { // nothing changed
+		return
+	}
+	s.find.noteEdit(e)
 	if f.spans != nil {
 		to := min(e.To+1, len(f.spans))
 		from := min(e.From, to)
@@ -244,32 +281,44 @@ func (s *State) afterEdit(e editor.Edit, fx flatte.Effects[State]) {
 // afterHistory follows an undo or redo: spans stay as they were (possibly
 // misaligned for a moment) until the fresh highlight lands.
 func (s *State) afterHistory(fx flatte.Effects[State]) {
+	s.find.noteHistory()
 	s.file.saveErr = nil
 	s.rehighlight(fx)
 	s.ensureVisible()
 }
 
-// rehighlight re-highlights the current file off the loop; only the newest
-// request's result applies, and only to the text version it was computed
-// for.
-func (s *State) rehighlight(fx flatte.Effects[State]) {
-	f := s.file
-	if f.lang == "" {
+// rehighlight re-highlights the current file off the loop.
+func (s *State) rehighlight(fx flatte.Effects[State]) { s.rehighlightFile(s.file, fx) }
+
+// rehighlightFile runs a highlighting pass for f off the loop: chunks the
+// cache lacks, nearest the view first. A pass's spans apply only to the
+// text version it ran on; its chunks are kept either way (they are keyed by
+// content). Passes continue until every chunk is highlighted, and a newer
+// request supersedes a running one.
+func (s *State) rehighlightFile(f *openFile, fx flatte.Effects[State]) {
+	if f.lang == "" || !f.ready() {
 		return
 	}
 	path, version := f.path, f.doc.Version()
-	text := f.doc.Text()
+	text, cache, fallback := f.doc.Text(), f.hl, f.spans
+	near := f.scroll + max(s.editorRows, 1)/2
 	flatte.Latest(fx, "syntax.highlight:"+path,
-		func(context.Context) (syntax.Result, error) {
-			r, ok := syntax.Highlight(path, text.LinesRange(nil, 0, text.Lines()))
-			if !ok {
-				return r, errors.New("not highlighted")
-			}
-			return r, nil
+		func(ctx context.Context) (highlightPass, error) {
+			lines := text.LinesRange(nil, 0, text.Lines())
+			return highlight(path, lines, cache, fallback, near, func() bool { return ctx.Err() != nil }), nil
 		},
-		func(s *State, r syntax.Result, err error) {
-			if g, ok := s.files[path]; ok && err == nil && g.doc.Version() == version {
-				g.spans = r.Lines
+		func(s *State, r highlightPass, _ error) {
+			g, ok := s.files[path]
+			if !ok {
+				return
+			}
+			if g.doc.Version() != version {
+				g.hl = g.hl.With(r.computed) // still valid for chunks that did not change
+				return
+			}
+			g.spans, g.hl = r.spans, r.cache
+			if !r.done {
+				s.rehighlightFile(g, fx)
 			}
 		})
 }

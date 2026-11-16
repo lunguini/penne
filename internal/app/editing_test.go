@@ -3,6 +3,8 @@ package app
 import (
 	"os"
 	"path/filepath"
+	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -10,6 +12,7 @@ import (
 	"github.com/lunguini/flatte/flatest"
 
 	"github.com/lunguini/penne/internal/buffer"
+	"github.com/lunguini/penne/internal/syntax"
 )
 
 // editing starts the app on a writable copy of the fixture with path open
@@ -242,4 +245,65 @@ func TestEditRehighlights(t *testing.T) {
 	if len(s.file.spans[1]) == 0 {
 		t.Fatal("rehighlight did not restore the edited line's spans")
 	}
+}
+
+// A no-op edit (here: a two-line paste spread over two cursors as two
+// empty pieces) must leave the highlight spans aligned.
+func TestNoOpEditKeepsSpansAligned(t *testing.T) {
+	d, _ := editing(t, "cmd/demo/main.go")
+	s := d.State()
+	before := slices.Clone(s.file.spans)
+	if len(before) == 0 {
+		t.Fatal("no spans")
+	}
+	d.Send(flatte.KeyEvent{Key: flatte.KeyDown, Mod: flatte.ModAlt | flatte.ModSuper}) // a second cursor
+	d.Send(flatte.PasteEvent{Text: "\n\n"})
+	if s.file.doc.Dirty() {
+		t.Fatal("the paste changed the text")
+	}
+	if !reflect.DeepEqual(s.file.spans, before) {
+		t.Fatalf("spans moved:\nbefore %v\nafter  %v", before[:2], s.file.spans[:2])
+	}
+}
+
+// A long file is highlighted in chunks off the loop; after the passes
+// settle every line has its chunk's colors, and edits keep them exact.
+func TestLongFileHighlightsInChunks(t *testing.T) {
+	root := t.TempDir()
+	if err := os.WriteFile(filepath.Join(root, "big.go"), []byte(genLines(6000)), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	d := flatest.Start(App(New(root)), 120)
+	t.Cleanup(d.Close)
+	d.Settle()
+	selectPath(t, d, "big.go")
+	d.Send(key(flatte.KeyEnter))
+	d.Settle()
+	s := d.State()
+	check := func(when string) {
+		t.Helper()
+		lines := s.file.doc.Text().LinesRange(nil, 0, s.file.doc.Lines())
+		cs := syntax.Chunks(lines)
+		if len(cs) < 3 {
+			t.Fatalf("%s: %d chunks", when, len(cs))
+		}
+		if len(s.file.hl) != len(cs) {
+			t.Fatalf("%s: cache holds %d chunks, file has %d", when, len(s.file.hl), len(cs))
+		}
+		for _, c := range cs {
+			want, _ := syntax.Highlight("big.go", lines[c.Start:c.End])
+			if !reflect.DeepEqual(s.file.spans[c.Start:c.End], want.Lines) {
+				t.Fatalf("%s: chunk %d-%d colors differ", when, c.Start, c.End)
+			}
+		}
+	}
+	check("after open")
+	s.file.doc.SetCursor(buffer.Pos{Line: 3000}, false)
+	typeText(d, "var x = \"s\"")
+	d.Send(key(flatte.KeyEnter))
+	d.Settle()
+	check("after typing")
+	d.Send(cmdKey('z'))
+	d.Settle()
+	check("after undo")
 }

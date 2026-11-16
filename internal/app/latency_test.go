@@ -1,0 +1,276 @@
+package app
+
+import (
+	"os"
+	"path/filepath"
+	"slices"
+	"strconv"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/lunguini/flatte"
+	"github.com/lunguini/flatte/flatest"
+
+	"github.com/lunguini/penne/internal/buffer"
+)
+
+// The latency gate (d01): keystroke → frame p99 under 16 ms on a
+// 100k-line file. A keystroke here is the whole loop step a host runs:
+// Handle, then View and the cell composition of the frame.
+const (
+	gateLines  = 100_000
+	gateBudget = 16 * time.Millisecond
+)
+
+// gateDriver opens a generated file of n lines with the cursor in the
+// middle, the way a person would be editing it.
+func gateDriver(tb testing.TB, n int, graphical bool) *flatest.Driver[State] {
+	tb.Helper()
+	root := tb.TempDir()
+	src := genLines(n)
+	if err := os.WriteFile(filepath.Join(root, "big.go"), []byte(src), 0o644); err != nil {
+		tb.Fatal(err)
+	}
+	d := flatest.StartWith(App(New(root)), flatest.Options{Width: 160, Height: 50, Graphical: graphical})
+	tb.Cleanup(d.Close)
+	d.Settle()
+	d.Send(cmdKey('p'))
+	typeText(d, "big.go")
+	d.Send(key(flatte.KeyEnter))
+	d.Settle()
+	s := d.State()
+	if !s.file.ready() || s.file.doc.Lines() < n {
+		tb.Fatalf("file not open: ready=%v lines=%d err=%v", s.file.ready(), s.file.doc.Lines(), s.file.err)
+	}
+	s.file.doc.SetCursor(buffer.Pos{Line: n / 2, Col: 1}, false)
+	s.ensureVisible()
+	d.Send(key(flatte.KeyEnd))
+	return d
+}
+
+// genLines is exactly n lines of plausible Go (functions with bodies,
+// comments, strings), so highlighting has real work.
+func genLines(n int) string {
+	var b strings.Builder
+	b.WriteString("package big\n\nimport (\n\t\"fmt\"\n\t\"strconv\"\n)\n")
+	lines := 6
+	for i := 0; lines < n; i++ {
+		block := []string{
+			"",
+			"// handler" + strconv.Itoa(i) + " answers request " + strconv.Itoa(i) + ".",
+			"func handler" + strconv.Itoa(i) + "(x int) (string, error) {",
+			"\tif x > " + strconv.Itoa(i) + " {",
+			"\t\treturn \"\", fmt.Errorf(\"too big: %d\", x)",
+			"\t}",
+			"\treturn strconv.Itoa(x * " + strconv.Itoa(i) + "), nil",
+			"}",
+		}
+		for _, l := range block {
+			if lines == n {
+				break
+			}
+			b.WriteString(l)
+			b.WriteByte('\n')
+			lines++
+		}
+	}
+	return b.String()
+}
+
+// keystrokes is a typing session: words, a newline, backspaces, moves.
+func keystrokes() []flatte.KeyEvent {
+	var ks []flatte.KeyEvent
+	for range 4 {
+		for _, r := range " // note" {
+			ks = append(ks, char(r))
+		}
+		ks = append(ks, key(flatte.KeyBackspace), key(flatte.KeyBackspace), key(flatte.KeyEnter))
+		ks = append(ks, key(flatte.KeyDown), key(flatte.KeyUp), key(flatte.KeyEnd))
+		for _, r := range "x := 1" {
+			ks = append(ks, char(r))
+		}
+	}
+	return ks
+}
+
+type latencies []time.Duration
+
+func (l latencies) pct(p float64) time.Duration {
+	s := slices.Clone(l)
+	slices.Sort(s)
+	return s[min(int(float64(len(s))*p), len(s)-1)]
+}
+
+func measure(d *flatest.Driver[State], rounds int) latencies {
+	var out latencies
+	for range rounds {
+		for _, k := range keystrokes() {
+			t0 := time.Now()
+			d.Send(k)
+			out = append(out, time.Since(t0))
+		}
+	}
+	return out
+}
+
+// TestLatencyGate is the P1 gate. It is timing-sensitive, so it runs only
+// when asked: PENNE_LATENCY=1 go test ./internal/app -run LatencyGate -v
+// (no -race: the race detector slows everything several times over).
+func TestLatencyGate(t *testing.T) {
+	if os.Getenv("PENNE_LATENCY") == "" {
+		t.Skip("set PENNE_LATENCY=1 to run the latency gate")
+	}
+	n := gateLines
+	if v, err := strconv.Atoi(os.Getenv("PENNE_LATENCY_LINES")); err == nil && v > 0 {
+		n = v
+	}
+	for _, c := range []struct {
+		name      string
+		graphical bool
+		find      bool
+	}{
+		{"terminal", false, false},
+		{"window-tree", true, false},
+		{"terminal+find", false, true},
+		{"window-tree+find", true, true},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			d := gateDriver(t, n, c.graphical)
+			if c.find {
+				s := d.State()
+				d.Send(cmdKey('f'))
+				typeText(d, "handler")
+				d.Settle()             // the first search of a long file runs off the loop
+				s.find.focused = false // keep typing in the code, bar open
+				if len(s.find.matches) == 0 {
+					t.Fatal("find found nothing")
+				}
+			}
+			measure(d, 1) // warm up
+			l := measure(d, 5)
+			report(t, n, l)
+			if c.find && d.State().find.searching {
+				t.Error("editing with the bar open fell back to a full search")
+			}
+		})
+	}
+	// Typing while the background highlights the whole file (as right after
+	// opening it): its allocations and CPU compete with the loop.
+	t.Run("terminal+background-highlight", func(t *testing.T) {
+		d := gateDriver(t, n, false)
+		lines := d.State().file.doc.Text().LinesRange(nil, 0, n)
+		stop := make(chan struct{})
+		done := make(chan struct{})
+		go func() {
+			defer close(done)
+			for {
+				var r highlightPass
+				for !r.done {
+					select {
+					case <-stop:
+						return
+					default:
+					}
+					r = highlight("big.go", lines, r.cache, r.spans, 0, nil)
+				}
+			}
+		}()
+		measure(d, 1)
+		l := measure(d, 5)
+		close(stop)
+		<-done
+		report(t, n, l)
+	})
+
+	// Colors after a keystroke: the background pass that re-highlights the
+	// edited chunk (run here on the test goroutine by Settle). Not on the
+	// loop, so not gated at 16 ms, but it is how long colors lag typing.
+	t.Run("colors-after-key", func(t *testing.T) {
+		d := gateDriver(t, n, false)
+		if len(d.State().file.spans[n/2]) == 0 {
+			t.Fatal("the middle of the file has no colors")
+		}
+		var l latencies
+		for _, k := range keystrokes() {
+			d.Send(k)
+			t0 := time.Now()
+			d.Settle()
+			l = append(l, time.Since(t0))
+		}
+		t.Logf("color lag after a key: p50 %v  p99 %v  max %v", l.pct(0.5), l.pct(0.99), l.pct(1))
+		if p99 := l.pct(0.99); p99 > 100*time.Millisecond {
+			t.Errorf("colors lag %v behind typing", p99)
+		}
+	})
+	t.Run("open", func(t *testing.T) {
+		root := t.TempDir()
+		src := genLines(n)
+		os.WriteFile(filepath.Join(root, "big.go"), []byte(src), 0o644)
+		t0 := time.Now()
+		l, err := loadFile(root, "big.go")
+		first := time.Since(t0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		f := l.openFile("big.go", nil)
+		t0 = time.Now()
+		for r := l.hl; !r.done; {
+			lines := f.doc.Text().LinesRange(nil, 0, f.doc.Lines())
+			r = highlight("big.go", lines, f.hl, f.spans, 0, nil)
+			f.spans, f.hl = r.spans, r.cache
+		}
+		t.Logf("open: first screen colored in %v; whole file in a further %v", first, time.Since(t0))
+		if first > 250*time.Millisecond {
+			t.Errorf("opening takes %v before the first frame", first)
+		}
+	})
+
+	// Typing the query re-searches the whole file on every key.
+	for _, c := range []struct {
+		name  string
+		regex bool
+	}{{"find-typing", false}, {"find-typing-regex", true}} {
+		t.Run(c.name, func(t *testing.T) {
+			d := gateDriver(t, n, false)
+			d.Send(cmdKey('f'))
+			if c.regex {
+				d.Send(flatte.KeyEvent{Key: flatte.KeyCharacter, Rune: 'r', Mod: flatte.ModAlt | flatte.ModSuper})
+			}
+			var l latencies
+			for range 5 {
+				for _, k := range append(keyRunes("handler1"), repeat(key(flatte.KeyBackspace), 8)...) {
+					t0 := time.Now()
+					d.Send(k)
+					l = append(l, time.Since(t0))
+				}
+			}
+			report(t, n, l)
+		})
+	}
+}
+
+func keyRunes(s string) []flatte.KeyEvent {
+	var ks []flatte.KeyEvent
+	for _, r := range s {
+		ks = append(ks, char(r))
+	}
+	return ks
+}
+
+func repeat(k flatte.KeyEvent, n int) []flatte.KeyEvent {
+	ks := make([]flatte.KeyEvent, n)
+	for i := range ks {
+		ks[i] = k
+	}
+	return ks
+}
+
+func report(t *testing.T, n int, l latencies) {
+	t.Helper()
+	p50, p99, worst := l.pct(0.5), l.pct(0.99), l.pct(1)
+	t.Logf("%d lines, %d keys: p50 %v  p99 %v  max %v", n, len(l), p50, p99, worst)
+	if p99 > gateBudget {
+		t.Errorf("p99 %v over the %v budget", p99, gateBudget)
+	}
+}

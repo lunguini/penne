@@ -1,6 +1,7 @@
 package app
 
 import (
+	"context"
 	"fmt"
 
 	"github.com/lunguini/flatte"
@@ -43,8 +44,30 @@ type findState struct {
 	current   int   // index of the selected match; -1 none
 
 	// key is what matches were computed for; a change recomputes them.
-	key findKey
+	key      findKey
+	searcher *editor.Searcher // compiled for key's query and options
+
+	// edit is the last text edit since the matches were computed, and
+	// edits how many there were: exactly one lets syncFind re-search only
+	// the edited lines (undo and redo report none, so they count as many).
+	edit  editor.Edit
+	edits int
+
+	// searching: a full search of a long file is running off the loop for
+	// key; jumpWhenDone selects the first match when it lands.
+	searching    bool
+	jumpWhenDone bool
 }
+
+// asyncFindLines is the file length above which a full search leaves the
+// loop (a regexp over 100k lines takes tens of milliseconds).
+var asyncFindLines = 20_000
+
+// noteEdit records an edit to the current file's text.
+func (f *findState) noteEdit(e editor.Edit) { f.edit, f.edits = e, f.edits+1 }
+
+// noteHistory records an undo or redo, which forces a full search.
+func (f *findState) noteHistory() { f.edits += 2 }
 
 type findKey struct {
 	path    string
@@ -55,7 +78,7 @@ type findKey struct {
 
 // openFind shows the bar with focus in the query (seeded from a one-line
 // selection), all of it selected so typing replaces it.
-func (s *State) openFind(replacing bool) {
+func (s *State) openFind(replacing bool, fx flatte.Effects[State]) {
 	f := &s.find
 	if q := s.file.doc.SeedQuery(); q != "" {
 		f.query = flatui.TextField{}
@@ -65,14 +88,74 @@ func (s *State) openFind(replacing bool) {
 	f.replacing = f.replacing || replacing
 	f.query.SelectAll()
 	f.key = findKey{} // recompute
-	s.syncFind(true)
+	s.requestFind(true, fx)
 }
 
 func (s *State) closeFind() {
 	s.find.open, s.find.focused = false, false
 }
 
-// syncFind recomputes matches when the query, options, file, or text
+// requestFind brings the matches up to date like syncFind, except that a
+// full search of a long file runs off the loop (status "Searching…") and
+// lands later. Interactive paths (typing the query, toggles, edits) use it;
+// actions that need the matches now (step, replace) use syncFind.
+func (s *State) requestFind(jump bool, fx flatte.Effects[State]) {
+	f := &s.find
+	file := s.file
+	if !f.open || !file.ready() {
+		return
+	}
+	k := s.findKeyNow()
+	if k == f.key && f.searching {
+		f.jumpWhenDone = f.jumpWhenDone || jump
+		return // the running search is for exactly this
+	}
+	if k == f.key && !jump || f.canUpdate(k, jump) || file.doc.Lines() <= asyncFindLines {
+		s.syncFind(jump)
+		return
+	}
+	searcher, err := editor.NewSearcher(f.query.Value, f.opts)
+	f.key, f.edits = k, 0
+	f.searcher, f.err, f.matches, f.truncated, f.current = searcher, err, nil, false, -1
+	if err != nil || f.query.Value == "" {
+		f.searching = false
+		return
+	}
+	f.searching, f.jumpWhenDone = true, jump
+	text := file.doc.Text()
+	flatte.Latest(fx, "find.search",
+		func(context.Context) (found, error) {
+			ms, truncated := searcher.FindAll(text, maxMatches)
+			return found{ms, truncated}, nil
+		},
+		func(s *State, r found, _ error) {
+			f := &s.find
+			if !f.searching || f.key != k || s.findKeyNow() != k {
+				return // superseded, or already searched synchronously
+			}
+			f.searching, f.matches, f.truncated = false, r.ms, r.truncated
+			s.placeCurrent(f.jumpWhenDone)
+		})
+}
+
+type found struct {
+	ms        []editor.Match
+	truncated bool
+}
+
+func (s *State) findKeyNow() findKey {
+	return findKey{s.file.path, s.file.doc.Version(), s.find.query.Value, s.find.opts}
+}
+
+// canUpdate reports whether k differs from the searched key only by one
+// edit, which Update re-searches in place: a keystroke then costs the same
+// in a 100k-line file as in a small one.
+func (f *findState) canUpdate(k findKey, jump bool) bool {
+	return !jump && !f.searching && f.searcher != nil && f.err == nil && f.edits == 1 &&
+		k.path == f.key.path && k.query == f.key.query && k.opts == f.key.opts
+}
+
+// syncFind recomputes matches now when the query, options, file, or text
 // changed. jump selects the first match at or after the cursor (an
 // incremental search); otherwise the current match is kept by position.
 func (s *State) syncFind(jump bool) {
@@ -81,18 +164,30 @@ func (s *State) syncFind(jump bool) {
 	if !f.open || !file.ready() {
 		return
 	}
-	k := findKey{file.path, file.doc.Version(), f.query.Value, f.opts}
-	if k == f.key && !jump {
+	k := s.findKeyNow()
+	if k == f.key && !jump && !f.searching {
 		return
 	}
-	f.key = k
-	searcher, err := editor.NewSearcher(f.query.Value, f.opts)
-	f.err, f.matches, f.truncated = err, nil, false
-	if err != nil {
-		f.current = -1
-		return
+	incremental := f.canUpdate(k, jump)
+	f.key, f.edits, f.searching = k, 0, false
+	if incremental {
+		f.matches, f.truncated = f.searcher.Update(f.matches, f.truncated, file.doc.Text(), f.edit, maxMatches)
+	} else {
+		searcher, err := editor.NewSearcher(f.query.Value, f.opts)
+		f.searcher, f.err, f.matches, f.truncated = searcher, err, nil, false
+		if err != nil {
+			f.current = -1
+			return
+		}
+		f.matches, f.truncated = searcher.FindAll(file.doc.Text(), maxMatches)
 	}
-	f.matches, f.truncated = searcher.FindAll(file.doc.Text(), maxMatches)
+	s.placeCurrent(jump)
+}
+
+// placeCurrent picks the current match from the selection and, for a jump,
+// selects it.
+func (s *State) placeCurrent(jump bool) {
+	f, file := &s.find, s.file
 	from, _, _ := file.doc.Selection()
 	if !jump {
 		from = file.doc.Anchor()
@@ -121,7 +216,7 @@ func (s *State) selectMatch() {
 func (s *State) stepMatch(dir int) {
 	f := &s.find
 	if !f.open {
-		s.openFind(false)
+		s.openFind(false, flatte.Effects[State]{})
 	}
 	s.syncFind(false)
 	n := len(f.matches)
@@ -227,20 +322,20 @@ func (s *State) findKeyEvent(k flatte.KeyEvent, fx flatte.Effects[State]) bool {
 		f.inReplace = !f.inReplace
 	case optionToggle(k, 'c'):
 		f.opts.Case = !f.opts.Case
-		s.syncFind(true)
+		s.requestFind(true, fx)
 	case optionToggle(k, 'r'):
 		f.opts.Regex = !f.opts.Regex
-		s.syncFind(true)
+		s.requestFind(true, fx)
 	case optionToggle(k, 'w'):
 		f.opts.Word = !f.opts.Word
-		s.syncFind(true)
+		s.requestFind(true, fx)
 	case command(k, 'c'):
 		if t := field.SelectedText(); t != "" {
 			fx.SetClipboard(t)
 		}
 	case field.Edit(k):
 		if !f.inReplace {
-			s.syncFind(true) // incremental search
+			s.requestFind(true, fx) // incremental search
 		}
 	default:
 		return false
@@ -256,7 +351,7 @@ func optionToggle(k flatte.KeyEvent, r rune) bool {
 }
 
 // findPaste puts pasted text into the focused find field (one line).
-func (s *State) findPaste(text string) {
+func (s *State) findPaste(text string, fx flatte.Effects[State]) {
 	f := &s.find
 	if i := indexNewline(text); i >= 0 {
 		text = text[:i]
@@ -266,7 +361,7 @@ func (s *State) findPaste(text string) {
 		return
 	}
 	f.query.InsertText(text)
-	s.syncFind(true)
+	s.requestFind(true, fx)
 }
 
 func indexNewline(s string) int {
@@ -294,13 +389,13 @@ func (s *State) findMouse(m flatte.MouseEvent, fx flatte.Effects[State]) bool {
 		f.repl.HandleMouse(idFindReplace, m)
 	case idFindCase:
 		f.opts.Case = !f.opts.Case
-		s.syncFind(true)
+		s.requestFind(true, fx)
 	case idFindRegex:
 		f.opts.Regex = !f.opts.Regex
-		s.syncFind(true)
+		s.requestFind(true, fx)
 	case idFindWord:
 		f.opts.Word = !f.opts.Word
-		s.syncFind(true)
+		s.requestFind(true, fx)
 	case idFindPrev:
 		s.stepMatch(-1)
 	case idFindNext:
@@ -324,6 +419,8 @@ func (s *State) findStatus() string {
 	switch {
 	case f.err != nil:
 		return "Invalid pattern"
+	case f.searching:
+		return "Searching…"
 	case f.query.Value == "":
 		return ""
 	case len(f.matches) == 0:
