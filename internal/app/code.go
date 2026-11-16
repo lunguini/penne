@@ -83,41 +83,69 @@ var selectionStyles = map[bool]lipgloss.Style{
 	false: lipgloss.NewStyle().Background(lipgloss.Color("#cfe0f7")),
 }
 
-// lineSel is the selected part of one line: bytes [from, to), and eol when
-// the line break after it is selected too.
+// lineSel is what the selections cover on one line: byte ranges, whether a
+// line break after the line is selected, and the byte columns of cursors
+// other than the primary (drawn as cells where there is one hardware caret).
 type lineSel struct {
-	on       bool
-	from, to int
-	eol      bool
+	ranges [][2]int
+	eol    bool
+	carets []int
 }
 
-func (s *State) lineSelection(i int) lineSel {
-	from, to, ok := s.file.doc.Selection()
-	if !ok || i < from.Line || i > to.Line {
-		return lineSel{}
+// lineSelections maps each visible line to its lineSel. Selections are in
+// text order, so one pass covers them all.
+func (s *State) lineSelections(first, end int, withCarets bool) map[int]lineSel {
+	out := map[int]lineSel{}
+	sels, primary := s.file.doc.Sels()
+	for k, sel := range sels {
+		if withCarets && k != primary && sel.Cursor.Line >= first && sel.Cursor.Line < end {
+			ls := out[sel.Cursor.Line]
+			ls.carets = append(ls.carets, sel.Cursor.Col)
+			out[sel.Cursor.Line] = ls
+		}
+		if sel.Empty() {
+			continue
+		}
+		from, to := sel.Range()
+		for i := max(from.Line, first); i <= to.Line && i < end; i++ {
+			ls := out[i]
+			r := [2]int{0, len(s.file.doc.Line(i))}
+			if i == from.Line {
+				r[0] = from.Col
+			}
+			if i == to.Line {
+				r[1] = to.Col
+			}
+			ls.ranges = append(ls.ranges, r)
+			ls.eol = ls.eol || i < to.Line
+			out[i] = ls
+		}
 	}
-	ls := lineSel{on: true, to: len(s.file.doc.Line(i)), eol: i < to.Line}
-	if i == from.Line {
-		ls.from = from.Col
-	}
-	if i == to.Line {
-		ls.to = to.Col
-	}
-	return ls
+	return out
+}
+
+// codeStyle is how code is drawn for one appearance.
+type codeStyle struct {
+	kinds     map[syntax.Kind]lipgloss.Style
+	selection lipgloss.Style
+	caret     lipgloss.Style // a secondary cursor's cell, where carets are cells
 }
 
 // codeLines renders the visible slice: a right-aligned gutter, then each
-// line colored by its spans, with the selection's background. Code is a
+// line colored by its spans, with the selections' background. Secondary
+// cursors are drawn as cells when withCarets (a terminal has one hardware
+// caret); a window draws them as bars instead (see codeCarets). Code is a
 // Text node — a monospace cell grid in every host (Labels use the UI font).
-func (s *State) codeLines(a flatte.Appearance) string {
+func (s *State) codeLines(a flatte.Appearance, withCarets bool) string {
 	rows := s.editorRows
 	if rows <= 0 {
 		rows = maxRenderedLines
 	}
 	pal := paletteFor(a)
-	sel := selectionStyles[a.Dark()]
+	st := codeStyle{kinds: pal.kinds, selection: selectionStyles[a.Dark()], caret: lipgloss.NewStyle().Reverse(true)}
 	f := s.file
 	end := min(f.scroll+rows, f.doc.Lines())
+	sels := s.lineSelections(f.scroll, end, withCarets)
 	gutterW := gutterWidth(f.doc.Lines()) - 4
 	out := make([]string, 0, max(end-f.scroll, 0))
 	for i := f.scroll; i < end; i++ {
@@ -126,17 +154,19 @@ func (s *State) codeLines(a flatte.Appearance) string {
 			spans = f.spans[i]
 		}
 		out = append(out, pal.gutter.Render(fmt.Sprintf(" %*d   ", gutterW, i+1))+
-			renderLine(f.doc.Line(i), spans, pal.kinds, s.lineSelection(i), sel))
+			renderLine(f.doc.Line(i), spans, sels[i], st))
 	}
 	return strings.Join(out, "\n")
 }
 
 // renderLine expands tabs (by editor.Advance, so text and caret agree),
-// styles each span, and puts the selection background under the selected
-// bytes — plus one cell after the line when its break is selected. Spans
-// are byte ranges of the raw line, sorted and non-overlapping; malformed
-// spans, and kinds the palette lacks, render plain.
-func renderLine(line string, spans []syntax.Span, styles map[syntax.Kind]lipgloss.Style, sel lineSel, selStyle lipgloss.Style) string {
+// styles each span, puts the selection background under selected bytes —
+// plus one cell after the line when its break is selected — and draws
+// secondary carets as styled cells (a caret at the line end as a styled
+// space). Spans are byte ranges of the raw line, sorted and
+// non-overlapping; malformed spans, and kinds the palette lacks, render
+// plain.
+func renderLine(line string, spans []syntax.Span, sel lineSel, st codeStyle) string {
 	cuts := []int{0, len(line)}
 	valid := spans[:0:0]
 	pos := 0
@@ -148,18 +178,45 @@ func renderLine(line string, spans []syntax.Span, styles map[syntax.Kind]lipglos
 		cuts = append(cuts, sp.Start, sp.End)
 		pos = sp.End
 	}
-	if sel.on {
-		sel.from, sel.to = min(max(sel.from, 0), len(line)), min(max(sel.to, 0), len(line))
-		cuts = append(cuts, sel.from, sel.to)
+	clamp := func(x int) int { return min(max(x, 0), len(line)) }
+	for i, r := range sel.ranges {
+		sel.ranges[i] = [2]int{clamp(r[0]), clamp(r[1])}
+		cuts = append(cuts, sel.ranges[i][0], sel.ranges[i][1])
+	}
+	carets := map[int]bool{}
+	for _, c := range sel.carets {
+		c = clamp(c)
+		carets[c] = true
+		cuts = append(cuts, c)
 	}
 	slices.Sort(cuts)
 	cuts = slices.Compact(cuts)
+	selected := func(a, z int) bool {
+		for _, r := range sel.ranges {
+			if a >= r[0] && z <= r[1] {
+				return true
+			}
+		}
+		return false
+	}
 
 	var b strings.Builder
 	col, si := 0, 0
 	for i := 0; i+1 < len(cuts); i++ {
 		a, z := cuts[i], cuts[i+1]
-		var seg strings.Builder
+		for si < len(valid) && valid[si].End <= a {
+			si++
+		}
+		style, styled := lipgloss.Style{}, false
+		if si < len(valid) && valid[si].Start <= a {
+			style, styled = st.kinds[valid[si].Kind]
+		}
+		if selected(a, z) {
+			style, styled = style.Background(st.selection.GetBackground()), true
+		}
+		// A secondary caret sits on the segment's first grapheme (carets are
+		// cuts); the rest of the segment is one styled run.
+		var head, run strings.Builder
 		for state, rest := -1, line[a:z]; rest != ""; {
 			var g string
 			g, rest, _, state = uniseg.FirstGraphemeClusterInString(rest, state)
@@ -167,27 +224,29 @@ func renderLine(line string, spans []syntax.Span, styles map[syntax.Kind]lipglos
 			if g == "\t" {
 				g = strings.Repeat(" ", next-col)
 			}
-			seg.WriteString(g)
+			if carets[a] && head.Len() == 0 && run.Len() == 0 {
+				head.WriteString(g)
+			} else {
+				run.WriteString(g)
+			}
 			col = next
 		}
-		for si < len(valid) && valid[si].End <= a {
-			si++
+		if head.Len() > 0 {
+			b.WriteString(st.caret.Render(head.String()))
 		}
-		st, styled := lipgloss.Style{}, false
-		if si < len(valid) && valid[si].Start <= a {
-			st, styled = styles[valid[si].Kind]
-		}
-		if sel.on && a >= sel.from && z <= sel.to {
-			st, styled = st.Background(selStyle.GetBackground()), true
-		}
-		if styled {
-			b.WriteString(st.Render(seg.String()))
-		} else {
-			b.WriteString(seg.String())
+		if run.Len() > 0 {
+			if styled {
+				b.WriteString(style.Render(run.String()))
+			} else {
+				b.WriteString(run.String())
+			}
 		}
 	}
-	if sel.on && sel.eol {
-		b.WriteString(selStyle.Render(" "))
+	switch {
+	case carets[len(line)]:
+		b.WriteString(st.caret.Render(" "))
+	case sel.eol:
+		b.WriteString(st.selection.Render(" "))
 	}
 	return b.String()
 }

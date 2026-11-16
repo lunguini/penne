@@ -6,6 +6,7 @@ import (
 	"strconv"
 
 	"github.com/lunguini/flatte"
+	"github.com/lunguini/flatte/flatui/layout"
 
 	"github.com/lunguini/penne/internal/buffer"
 	"github.com/lunguini/penne/internal/editor"
@@ -113,6 +114,15 @@ func (s *State) editorKey(k flatte.KeyEvent, fx flatte.Effects[State]) bool {
 	switch {
 	case command(k, 'a'):
 		d.SelectAll()
+	case command(k, 'd'):
+		d.SelectNextMatch()
+	case (k.Key == flatte.KeyUp || k.Key == flatte.KeyDown) && k.Mod.Contains(flatte.ModAlt) && primary(k):
+		// ⌥⌘↑/↓ (Ctrl+Alt in a terminal) adds a cursor above or below.
+		n := 1
+		if k.Key == flatte.KeyUp {
+			n = -1
+		}
+		d.AddCursorVertical(n)
 	case command(k, 'c'), k.Key == flatte.KeyCtrlC:
 		s.copy(fx)
 		return true
@@ -329,14 +339,19 @@ func (s *State) posAt(x, y int) buffer.Pos {
 }
 
 // clickCode is a press at cell (x, y) of the code view: one click places the
-// cursor (extend: shift-click extends the selection) and starts a drag, two
-// select the word, three the line.
-func (s *State) clickCode(x, y, clicks int, extend bool) {
+// cursor (shift-click extends the selection; ⌥-click adds or removes a
+// cursor) and starts a drag, two select the word, three the line.
+func (s *State) clickCode(x, y, clicks int, mod flatte.Mod) {
 	f := s.file
 	if !f.ready() {
 		return
 	}
 	p := s.posAt(x, y)
+	extend := mod.Contains(flatte.ModShift)
+	if mod.Contains(flatte.ModAlt) && clicks <= 1 {
+		f.doc.AddCursor(p)
+		return
+	}
 	switch clicks {
 	case 2:
 		f.doc.SelectWord(p)
@@ -376,7 +391,7 @@ func (s *State) copy(fx flatte.Effects[State]) {
 // cut copies like copy, then deletes what it copied.
 func (s *State) cut(fx flatte.Effects[State]) {
 	d := &s.file.doc
-	if _, _, ok := d.Selection(); !ok {
+	if d.SelectedText() == "" && !d.Multi() {
 		d.SelectLine(d.Cursor().Line)
 	}
 	if text, e, ok := d.Cut(); ok {
@@ -385,10 +400,15 @@ func (s *State) cut(fx flatte.Effects[State]) {
 	}
 }
 
+// selectionOrLine is what copy takes: the selected texts (joined by "\n"),
+// else with a single cursor its whole line, else nothing.
 func (s *State) selectionOrLine() string {
 	d := &s.file.doc
 	if text := d.SelectedText(); text != "" {
 		return text
+	}
+	if d.Multi() {
+		return ""
 	}
 	return d.Line(d.Cursor().Line) + "\n"
 }
@@ -420,4 +440,20 @@ func wordMod(k flatte.KeyEvent) bool {
 func altRune(k flatte.KeyEvent, r rune) bool {
 	return k.Key == flatte.KeyCharacter && k.Mod.Contains(flatte.ModAlt) && !primary(k) &&
 		(k.Rune == r || k.Rune == r-'a'+'A')
+}
+
+// extraCarets are the visible cells of the cursors other than the primary,
+// for a window to draw as further caret bars.
+func (s *State) extraCarets() []layout.Caret {
+	f := s.file
+	sels, primary := f.doc.Sels()
+	var out []layout.Caret
+	for i, sel := range sels {
+		y := sel.Cursor.Line - f.scroll
+		if i == primary || y < 0 || y >= max(s.editorRows, 1) {
+			continue
+		}
+		out = append(out, layout.Caret{X: gutterWidth(f.doc.Lines()) + editor.DisplayCol(f.doc.Line(sel.Cursor.Line), sel.Cursor.Col), Y: y})
+	}
+	return out
 }

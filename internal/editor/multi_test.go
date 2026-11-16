@@ -1,0 +1,255 @@
+package editor
+
+import (
+	"math/rand/v2"
+	"sort"
+	"strings"
+	"testing"
+
+	"github.com/lunguini/penne/internal/buffer"
+)
+
+func cursors(d *Doc) []buffer.Pos {
+	sels, _ := d.Sels()
+	out := make([]buffer.Pos, len(sels))
+	for i, s := range sels {
+		out[i] = s.Cursor
+	}
+	return out
+}
+
+func multi(s string, ps ...buffer.Pos) Doc {
+	d := doc(s)
+	d.SetCursor(ps[0], false)
+	for _, p := range ps[1:] {
+		d.AddCursor(p)
+	}
+	return d
+}
+
+func TestMultiCursorTypingNewlineBackspaceUndo(t *testing.T) {
+	d := multi("ab\ncd\nef", at(0, 1), at(1, 1), at(2, 1))
+	for _, r := range "XY" {
+		d.Insert(string(r))
+	}
+	if got := d.Text().String(); got != "aXYb\ncXYd\neXYf" {
+		t.Fatalf("typing: %q", got)
+	}
+	if got := cursors(&d); len(got) != 3 || got[0] != at(0, 3) || got[2] != at(2, 3) {
+		t.Fatalf("cursors after typing: %v", got)
+	}
+	d.Newline()
+	if got := d.Text().String(); got != "aXY\nb\ncXY\nd\neXY\nf" {
+		t.Fatalf("newline: %q", got)
+	}
+	d.Backspace()
+	d.Backspace()
+	if got := d.Text().String(); got != "aXb\ncXd\neXf" {
+		t.Fatalf("backspace ×2: %q", got)
+	}
+	// One undo step per multi-cursor edit; typing coalesced into one.
+	d.Undo() // backspaces
+	d.Undo() // newline
+	d.Undo() // typing
+	if got := d.Text().String(); got != "ab\ncd\nef" || len(cursors(&d)) != 3 {
+		t.Fatalf("undo: %q, %d cursors", got, len(cursors(&d)))
+	}
+}
+
+func TestAddCursorTogglesAndMerges(t *testing.T) {
+	d := multi("hello", at(0, 1), at(0, 3))
+	if !d.Multi() {
+		t.Fatal("no second cursor")
+	}
+	d.AddCursor(at(0, 3)) // on an existing cursor: removes it
+	if d.Multi() {
+		t.Fatal("⌥-click on a cursor did not remove it")
+	}
+	d.AddCursor(at(0, 1)) // the last one is never removed: adds a duplicate, merged
+	if d.Multi() {
+		t.Fatal("duplicate cursor not merged")
+	}
+	d = multi("hello world", at(0, 0), at(0, 6))
+	d.End(true) // both extend to the line end: they overlap and merge
+	if d.Multi() || d.SelectedText() != "hello world" {
+		t.Fatalf("overlapping selections did not merge: %v %q", cursors(&d), d.SelectedText())
+	}
+	d.Collapse()
+	if d.Multi() {
+		t.Fatal("collapse left several")
+	}
+}
+
+func TestAdjacentDeletesMerge(t *testing.T) {
+	d := multi("abcd", at(0, 1), at(0, 2), at(0, 3))
+	d.Backspace() // deletes a, b, c
+	if got := d.Text().String(); got != "d" || d.Multi() {
+		t.Fatalf("got %q, multi=%v", got, d.Multi())
+	}
+	d = multi("abcd", at(0, 1), at(0, 2))
+	d.Delete() // deletes b and c
+	if got := d.Text().String(); got != "ad" {
+		t.Fatalf("delete: %q", got)
+	}
+	// Deleting nothing anywhere leaves history alone, even after typing.
+	d = multi("x", at(0, 0))
+	d.Insert("y")
+	d.SetCursor(at(0, 0), false)
+	if _, ok := d.Backspace(); ok {
+		t.Fatal("backspace at start reported a change")
+	}
+	d.Undo()
+	if d.Text().String() != "x" {
+		t.Fatal("a no-op edit damaged the undo history")
+	}
+}
+
+func TestSelectNextMatch(t *testing.T) {
+	d := doc("foo bar foo\nfoobar foo")
+	d.SetCursor(at(0, 1), false)
+	d.SelectNextMatch() // selects the word "foo"
+	if d.SelectedText() != "foo" || d.Multi() {
+		t.Fatalf("first ⌘D: %q", d.SelectedText())
+	}
+	d.SelectNextMatch()
+	d.SelectNextMatch()
+	d.SelectNextMatch()
+	// foo (0,0), foo (0,8), foo in foobar (1,0), foo (1,7)
+	if got := strings.Join(d.SelectedTexts(), ","); got != "foo,foo,foo,foo" {
+		t.Fatalf("after ⌘D ×4: %q", got)
+	}
+	if d.SelectNextMatch() {
+		t.Fatal("⌘D found a new match when all are selected")
+	}
+	d.Insert("X")
+	if got := d.Text().String(); got != "X bar X\nXbar X" {
+		t.Fatalf("typing over all matches: %q", got)
+	}
+	// Wrap-around: starting from the last occurrence finds the first.
+	d = doc("ab ab ab")
+	d.Select(at(0, 6), at(0, 8))
+	d.SelectNextMatch()
+	if sels, p := d.Sels(); len(sels) != 2 || sels[p].Anchor != at(0, 0) {
+		t.Fatalf("wrap: %v primary %d", sels, p)
+	}
+	// Multi-line needles match across lines.
+	d = doc("a\nb\na\nb")
+	d.Select(at(0, 0), at(1, 1))
+	d.SelectNextMatch()
+	if got := d.SelectedTexts(); len(got) != 2 || got[1] != "a\nb" {
+		t.Fatalf("multi-line ⌘D: %q", got)
+	}
+}
+
+func TestAddCursorVerticalKeepsColumn(t *testing.T) {
+	d := doc("abcdef\nab\nabcdef")
+	d.SetCursor(at(0, 4), false)
+	d.AddCursorVertical(1)
+	d.AddCursorVertical(1)
+	if got := cursors(&d); len(got) != 3 || got[1] != at(1, 2) || got[2] != at(2, 4) {
+		t.Fatalf("cursors: %v", got)
+	}
+	if d.AddCursorVertical(1) {
+		t.Fatal("added a cursor past the last line")
+	}
+}
+
+func TestMultiPasteDistributesLines(t *testing.T) {
+	d := multi("a\nb\nc", at(0, 1), at(1, 1), at(2, 1))
+	d.Insert("1\n2\n3\n")
+	if got := d.Text().String(); got != "a1\nb2\nc3" {
+		t.Fatalf("distributed paste: %q", got)
+	}
+	d = multi("a\nb", at(0, 1), at(1, 1))
+	d.Insert("xy")
+	if got := d.Text().String(); got != "axy\nbxy" {
+		t.Fatalf("same paste everywhere: %q", got)
+	}
+}
+
+func TestMultiCut(t *testing.T) {
+	d := doc("one two three")
+	d.SetCursor(at(0, 0), false)
+	d.SelectNextMatch() // "one"
+	d.AddCursor(at(0, 13))
+	d.sels[1] = Sel{Anchor: at(0, 8), Cursor: at(0, 13), goal: -1}
+	d.normalize()
+	text, _, ok := d.Cut()
+	if !ok || text != "one\nthree" || d.Text().String() != " two " {
+		t.Fatalf("cut: %q → %q", text, d.Text().String())
+	}
+}
+
+// TestRandomMultiEditsMatchModel applies random multi-cursor inserts and
+// deletes and checks them against applying each change to a plain string
+// independently, from the last cursor to the first.
+func TestRandomMultiEditsMatchModel(t *testing.T) {
+	rng := rand.New(rand.NewPCG(7, 9))
+	pieces := []string{"x", "yz", "\n", "a\nb", ""}
+	for round := 0; round < 300; round++ {
+		lines := make([]string, 1+rng.IntN(6))
+		for i := range lines {
+			lines[i] = strings.Repeat("ab", rng.IntN(5))
+		}
+		src := strings.Join(lines, "\n")
+		d := doc(src)
+		// Distinct random cursor offsets.
+		seen := map[int]bool{}
+		var offs []int
+		for range 1 + rng.IntN(5) {
+			o := rng.IntN(len(src) + 1)
+			if !seen[o] {
+				seen[o] = true
+				offs = append(offs, o)
+			}
+		}
+		toPos := func(o int) buffer.Pos {
+			before := strings.Split(src[:o], "\n")
+			return buffer.Pos{Line: len(before) - 1, Col: len(before[len(before)-1])}
+		}
+		d.SetCursor(toPos(offs[0]), false)
+		for _, o := range offs[1:] {
+			d.AddCursor(toPos(o))
+		}
+		sort.Ints(offs)
+		want := src
+		if rng.IntN(2) == 0 {
+			s := pieces[rng.IntN(len(pieces))]
+			d.Insert(s)
+			// A paste with one line per cursor is distributed (see Insert).
+			parts := strings.Split(strings.TrimSuffix(s, "\n"), "\n")
+			split := len(offs) > 1 && len(parts) == len(offs)
+			for i := len(offs) - 1; i >= 0; i-- {
+				ins := s
+				if split {
+					ins = parts[i]
+				}
+				want = want[:offs[i]] + ins + want[offs[i]:]
+			}
+		} else {
+			d.Delete()
+			// Delete removes the character after each cursor; adjacent
+			// cursors' ranges merge, so delete each byte at most once.
+			del := map[int]bool{}
+			for _, o := range offs {
+				if o < len(src) {
+					del[o] = true
+				}
+			}
+			var b strings.Builder
+			for i := 0; i < len(src); i++ {
+				if !del[i] {
+					b.WriteByte(src[i])
+				}
+			}
+			want = b.String()
+		}
+		if got := d.Text().String(); got != want {
+			t.Fatalf("round %d: src %q offs %v → %q, want %q", round, src, offs, got, want)
+		}
+		d.Undo()
+		if d.Text().String() != src {
+			t.Fatalf("round %d: undo did not restore %q", round, src)
+		}
+	}
+}

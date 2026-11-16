@@ -238,7 +238,7 @@ func TestRenderLineExpandsTabsByDisplayCells(t *testing.T) {
 		"世\tx": "世  x", // a wide rune takes two cells before the tab stop
 		"":     "",
 	} {
-		if got := renderLine(in, nil, nil, lineSel{}, lipgloss.Style{}); got != want {
+		if got := renderLine(in, nil, lineSel{}, codeStyle{}); got != want {
 			t.Errorf("renderLine(%q) = %q, want %q", in, got, want)
 		}
 	}
@@ -247,7 +247,7 @@ func TestRenderLineExpandsTabsByDisplayCells(t *testing.T) {
 func TestRenderLineStylesSpansAndIgnoresBadOnes(t *testing.T) {
 	styles := map[syntax.Kind]lipgloss.Style{syntax.KindKeyword: lipgloss.NewStyle().Bold(true)}
 	line := "\tfunc x"
-	got := renderLine(line, []syntax.Span{{Start: 1, End: 5, Kind: syntax.KindKeyword}, {Start: 3, End: 9, Kind: syntax.KindString}}, styles, lineSel{}, lipgloss.Style{})
+	got := renderLine(line, []syntax.Span{{Start: 1, End: 5, Kind: syntax.KindKeyword}, {Start: 3, End: 9, Kind: syntax.KindString}}, lineSel{}, codeStyle{kinds: styles})
 	if flatest.CleanFrame(got) != "    func x" {
 		t.Fatalf("text = %q", flatest.CleanFrame(got))
 	}
@@ -329,9 +329,9 @@ func TestCodePaletteFollowsAppearance(t *testing.T) {
 	if s.file.lang != "go" || len(s.file.spans) == 0 {
 		t.Fatalf("fixture not highlighted: lang=%q spans=%d", s.file.lang, len(s.file.spans))
 	}
-	dark := s.codeLines(flatte.AppearanceDark)
-	unknown := s.codeLines(flatte.AppearanceUnknown)
-	light := s.codeLines(flatte.AppearanceLight)
+	dark := s.codeLines(flatte.AppearanceDark, false)
+	unknown := s.codeLines(flatte.AppearanceUnknown, false)
+	light := s.codeLines(flatte.AppearanceLight, false)
 	if dark != unknown {
 		t.Error("unknown appearance should use the dark palette")
 	}

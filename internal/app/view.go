@@ -228,9 +228,12 @@ func (s *State) editorPane(g bool, a flatte.Appearance) layout.Node {
 	case s.file.err != nil:
 		content = note(fileError(s.file.err))
 	default:
-		code := layout.Text{String: s.codeLines(a)}
+		code := layout.Text{String: s.codeLines(a, !g)}
 		if x, y, ok := s.caretCell(); ok && s.focused() == PaneEditor {
 			code.Caret = &layout.Caret{X: x, Y: y}
+			if g {
+				code.Carets = s.extraCarets()
+			}
 		}
 		content = code
 	}

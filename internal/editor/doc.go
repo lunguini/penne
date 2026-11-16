@@ -1,10 +1,10 @@
-// Package editor is the editing model: a document (text, cursor,
-// selection, and history) and the operations a user performs on it. It owns
-// no UI state, no goroutines, and no key policy: the app decides which key
-// does what.
+// Package editor is the editing model: a document (text, selections, and
+// history) and the operations a user performs on it. It owns no UI state,
+// no goroutines, and no key policy: the app decides which key does what.
 package editor
 
 import (
+	"sort"
 	"strings"
 	"unicode"
 
@@ -17,16 +17,38 @@ import (
 // TabWidth is the distance between tab stops, in display cells.
 const TabWidth = 4
 
+// Sel is one selection: it runs from Anchor to Cursor and is empty (a plain
+// cursor) when they are equal.
+type Sel struct {
+	Anchor, Cursor buffer.Pos
+	goal           int // display column vertical moves aim for; -1: the cursor's own
+}
+
+// Range is the selection ordered: from <= to.
+func (s Sel) Range() (from, to buffer.Pos) {
+	if s.Cursor.Less(s.Anchor) {
+		return s.Cursor, s.Anchor
+	}
+	return s.Anchor, s.Cursor
+}
+
+// Empty reports a plain cursor.
+func (s Sel) Empty() bool { return s.Anchor == s.Cursor }
+
+func caret(p buffer.Pos) Sel { return Sel{Anchor: p, Cursor: p, goal: -1} }
+
 // Doc is an open document. The zero Doc is not ready; use New.
 //
-// The selection runs from anchor to cursor; it is empty when they are
-// equal. Movement with extend set keeps the anchor (shift-movement); without
-// it, movement collapses the selection.
+// It holds one or more selections, sorted by position and never
+// overlapping. One of them is primary: the one the single-selection methods
+// (Cursor, Selection, SetCursor, ...) refer to, and the one the view keeps
+// on screen. Movement and edits apply to every selection; movement with
+// extend set keeps each anchor (shift-movement), without it each selection
+// collapses.
 type Doc struct {
-	text   buffer.Text
-	cursor buffer.Pos
-	anchor buffer.Pos
-	goal   int // display column vertical moves aim for; -1: the cursor's own
+	text    buffer.Text
+	sels    []Sel
+	primary int
 
 	undo, redo []state
 	group      group // the kind of the last edit, for coalescing undo steps
@@ -36,9 +58,10 @@ type Doc struct {
 }
 
 type state struct {
-	text           buffer.Text
-	cursor, anchor buffer.Pos
-	version        uint64
+	text    buffer.Text
+	sels    []Sel
+	primary int
+	version uint64
 }
 
 // group classifies edits so a run of typing is one undo step.
@@ -51,26 +74,36 @@ const (
 )
 
 // Edit describes the lines an edit replaced: lines [From, To] of the old
-// text became lines [From, From+Lines) of the new one. Apps use it to keep
+// text became lines [From, From+Lines) of the new one. A multi-cursor edit
+// reports the one range covering all of its changes. Apps use it to keep
 // per-line data (highlight spans) aligned until they recompute it.
 type Edit struct {
 	From, To, Lines int
 }
 
-// New opens t with the cursor at the start, clean.
+// New opens t with one cursor at the start, clean.
 func New(t buffer.Text) Doc {
-	return Doc{text: t, goal: -1, version: 0, nextID: 1}
+	return Doc{text: t, sels: []Sel{caret(buffer.Pos{})}, nextID: 1}
 }
 
-func (d *Doc) Text() buffer.Text  { return d.text }
-func (d *Doc) Cursor() buffer.Pos { return d.cursor }
-func (d *Doc) Anchor() buffer.Pos { return d.anchor }
-func (d *Doc) Dirty() bool        { return d.version != d.saved }
-func (d *Doc) CanUndo() bool      { return len(d.undo) > 0 }
-func (d *Doc) CanRedo() bool      { return len(d.redo) > 0 }
-func (d *Doc) Line(i int) string  { return d.text.Line(i) }
-func (d *Doc) Lines() int         { return d.text.Lines() }
-func (d *Doc) Version() uint64    { return d.version }
+func (d *Doc) Text() buffer.Text { return d.text }
+func (d *Doc) Dirty() bool       { return d.version != d.saved }
+func (d *Doc) CanUndo() bool     { return len(d.undo) > 0 }
+func (d *Doc) CanRedo() bool     { return len(d.redo) > 0 }
+func (d *Doc) Line(i int) string { return d.text.Line(i) }
+func (d *Doc) Lines() int        { return d.text.Lines() }
+func (d *Doc) Version() uint64   { return d.version }
+
+// Cursor and Anchor are the primary selection's ends.
+func (d *Doc) Cursor() buffer.Pos { return d.sels[d.primary].Cursor }
+func (d *Doc) Anchor() buffer.Pos { return d.sels[d.primary].Anchor }
+
+// Sels returns a copy of every selection, in text order, and the primary's
+// index.
+func (d *Doc) Sels() ([]Sel, int) { return append([]Sel(nil), d.sels...), d.primary }
+
+// Multi reports more than one selection.
+func (d *Doc) Multi() bool { return len(d.sels) > 1 }
 
 // MarkSaved records that version (a Version() value taken when the save
 // began) is what the file on disk now holds; edits made during the save
@@ -81,39 +114,49 @@ func (d *Doc) MarkSaved(version uint64) { d.saved = version }
 // Call it when a save begins, so undo can return to exactly the saved text.
 func (d *Doc) Checkpoint() { d.group = groupNone }
 
-// Selection is the selected range, ordered; ok is false when it is empty.
+// Selection is the primary selection's range; ok is false when it is empty.
 func (d *Doc) Selection() (from, to buffer.Pos, ok bool) {
-	from, to = d.anchor, d.cursor
-	if to.Less(from) {
-		from, to = to, from
-	}
+	from, to = d.sels[d.primary].Range()
 	return from, to, from != to
 }
 
-// SelectedText is the selected text ("" when nothing is selected).
-func (d *Doc) SelectedText() string {
-	from, to, ok := d.Selection()
-	if !ok {
-		return ""
+// SelectedText is the selected text of every non-empty selection, joined
+// with "\n" in text order ("" when nothing is selected).
+func (d *Doc) SelectedText() string { return strings.Join(d.SelectedTexts(), "\n") }
+
+// SelectedTexts is each non-empty selection's text, in text order.
+func (d *Doc) SelectedTexts() []string {
+	var out []string
+	for _, s := range d.sels {
+		if !s.Empty() {
+			from, to := s.Range()
+			out = append(out, d.text.Slice(from, to))
+		}
 	}
-	return d.text.Slice(from, to)
+	return out
 }
 
-// SetCursor moves the cursor to p (clamped); extend keeps the anchor,
-// otherwise the selection collapses to p.
+// set replaces the selections with one.
+func (d *Doc) set(s Sel) {
+	s.Anchor, s.Cursor = d.text.Clamp(s.Anchor), d.text.Clamp(s.Cursor)
+	d.sels, d.primary, d.group = []Sel{s}, 0, groupNone
+}
+
+// SetCursor leaves one selection, moved to p (clamped): extend keeps the
+// primary's anchor, otherwise it is a plain cursor at p.
 func (d *Doc) SetCursor(p buffer.Pos, extend bool) {
-	d.cursor = d.text.Clamp(p)
-	if !extend {
-		d.anchor = d.cursor
+	s := caret(d.text.Clamp(p))
+	if extend {
+		s.Anchor = d.sels[d.primary].Anchor
 	}
-	d.goal, d.group = -1, groupNone
+	d.set(s)
 }
 
-// Select selects from anchor to cursor (both clamped).
-func (d *Doc) Select(anchor, cursor buffer.Pos) {
-	d.anchor, d.cursor = d.text.Clamp(anchor), d.text.Clamp(cursor)
-	d.goal, d.group = -1, groupNone
-}
+// Select leaves one selection, from anchor to cursor (both clamped).
+func (d *Doc) Select(anchor, cursor buffer.Pos) { d.set(Sel{Anchor: anchor, Cursor: cursor, goal: -1}) }
+
+// Collapse leaves only the primary selection, as it is.
+func (d *Doc) Collapse() { d.set(d.sels[d.primary]) }
 
 // SelectAll selects the whole text, cursor at the end.
 func (d *Doc) SelectAll() {
@@ -121,18 +164,15 @@ func (d *Doc) SelectAll() {
 	d.Select(buffer.Pos{}, buffer.Pos{Line: last, Col: len(d.text.Line(last))})
 }
 
-// SelectWord selects the word at p: a run of letters, digits, and
-// underscores, or else the single grapheme there (whitespace runs select
-// as one).
+// SelectWord leaves one selection: the word at p (see WordAt).
 func (d *Doc) SelectWord(p buffer.Pos) {
 	p = d.text.Clamp(p)
-	line := d.text.Line(p.Line)
-	from, to := WordAt(line, p.Col)
+	from, to := WordAt(d.text.Line(p.Line), p.Col)
 	d.Select(buffer.Pos{Line: p.Line, Col: from}, buffer.Pos{Line: p.Line, Col: to})
 }
 
-// SelectLine selects line i including its line break (up to the next
-// line's start), as a triple-click does.
+// SelectLine leaves one selection: line i including its line break (up to
+// the next line's start), as a triple-click does.
 func (d *Doc) SelectLine(i int) {
 	i = min(max(i, 0), d.text.Lines()-1)
 	end := buffer.Pos{Line: i + 1}
@@ -142,107 +182,423 @@ func (d *Doc) SelectLine(i int) {
 	d.Select(buffer.Pos{Line: i}, end)
 }
 
-// replace applies one edit and records history. g coalesces: an edit of the
-// same non-none group as the previous one joins its undo step. The
-// selection collapses to the end of the inserted text.
-func (d *Doc) replace(from, to buffer.Pos, s string, g group) Edit {
-	from, to = d.text.Clamp(from), d.text.Clamp(to)
-	if to.Less(from) {
-		from, to = to, from
+// AddCursor toggles a cursor at p (⌥-click): it removes a selection that
+// already contains p (when more than one is left), else adds a cursor there
+// as the new primary.
+func (d *Doc) AddCursor(p buffer.Pos) {
+	p = d.text.Clamp(p)
+	if len(d.sels) > 1 {
+		for i, s := range d.sels {
+			if from, to := s.Range(); !p.Less(from) && !to.Less(p) {
+				d.sels = append(d.sels[:i], d.sels[i+1:]...)
+				d.primary = min(d.primary, len(d.sels)-1)
+				d.group = groupNone
+				return
+			}
+		}
 	}
-	if g == groupNone || g != d.group {
-		d.undo = append(d.undo, state{d.text, d.cursor, d.anchor, d.version})
+	d.add(caret(p))
+}
+
+// add appends s as the new primary and normalizes.
+func (d *Doc) add(s Sel) {
+	d.sels = append(d.sels, s)
+	d.primary = len(d.sels) - 1
+	d.group = groupNone
+	d.normalize()
+}
+
+// AddCursorVertical adds a cursor n lines from the primary (⌥⌘↓ / ⌥⌘↑),
+// at its display column, as the new primary. ok is false past the text.
+func (d *Doc) AddCursorVertical(n int) bool {
+	p := d.sels[d.primary]
+	line := p.Cursor.Line + n
+	if line < 0 || line >= d.text.Lines() {
+		return false
+	}
+	goal := p.goal
+	if goal < 0 {
+		goal = DisplayCol(d.text.Line(p.Cursor.Line), p.Cursor.Col)
+	}
+	s := caret(buffer.Pos{Line: line, Col: ColAt(d.text.Line(line), goal)})
+	s.goal = goal
+	d.add(s)
+	return true
+}
+
+// SelectNextMatch is ⌘D: with an empty primary selection it selects the
+// word there; otherwise it adds a selection on the next occurrence of the
+// primary's text after the last selection (wrapping around), as the new
+// primary. ok is false when there is nothing new to add.
+func (d *Doc) SelectNextMatch() bool {
+	p := d.sels[d.primary]
+	if p.Empty() {
+		from, to := WordAt(d.text.Line(p.Cursor.Line), p.Cursor.Col)
+		if from == to {
+			return false
+		}
+		d.sels[d.primary] = Sel{Anchor: buffer.Pos{Line: p.Cursor.Line, Col: from}, Cursor: buffer.Pos{Line: p.Cursor.Line, Col: to}, goal: -1}
+		d.group = groupNone
+		d.normalize()
+		return true
+	}
+	from, to := p.Range()
+	needle := d.text.Slice(from, to)
+	_, after := d.sels[len(d.sels)-1].Range()
+	for _, start := range []buffer.Pos{after, {}} {
+		mfrom, mto, ok := d.find(needle, start)
+		if !ok {
+			continue
+		}
+		taken := false
+		for _, s := range d.sels {
+			if f, _ := s.Range(); f == mfrom {
+				taken = true
+			}
+		}
+		if taken {
+			return false // every occurrence is already selected
+		}
+		d.add(Sel{Anchor: mfrom, Cursor: mto, goal: -1})
+		return true
+	}
+	return false
+}
+
+// find is the first occurrence of needle at or after start.
+func (d *Doc) find(needle string, start buffer.Pos) (from, to buffer.Pos, ok bool) {
+	if needle == "" {
+		return from, to, false
+	}
+	parts := strings.Split(needle, "\n")
+	for l := start.Line; l < d.text.Lines(); l++ {
+		line := d.text.Line(l)
+		col := 0
+		if l == start.Line {
+			col = min(start.Col, len(line))
+		}
+		for {
+			i := strings.Index(line[col:], parts[0])
+			if i < 0 {
+				break
+			}
+			at := col + i
+			if len(parts) == 1 {
+				return buffer.Pos{Line: l, Col: at}, buffer.Pos{Line: l, Col: at + len(parts[0])}, true
+			}
+			if at+len(parts[0]) == len(line) && d.matchesFrom(parts[1:], l+1) {
+				last := l + len(parts) - 1
+				return buffer.Pos{Line: l, Col: at}, buffer.Pos{Line: last, Col: len(parts[len(parts)-1])}, true
+			}
+			col = at + 1
+		}
+	}
+	return from, to, false
+}
+
+// matchesFrom reports whether lines from l on are parts: whole lines for
+// all but the last part, which must be a prefix.
+func (d *Doc) matchesFrom(parts []string, l int) bool {
+	for i, part := range parts {
+		if l+i >= d.text.Lines() {
+			return false
+		}
+		line := d.text.Line(l + i)
+		if i < len(parts)-1 && line != part || i == len(parts)-1 && !strings.HasPrefix(line, part) {
+			return false
+		}
+	}
+	return true
+}
+
+// normalize clamps, sorts, and merges the selections, keeping track of the
+// primary. Selections that overlap merge; two cursors at one position merge.
+func (d *Doc) normalize() {
+	type tagged struct {
+		Sel
+		primary bool
+	}
+	ts := make([]tagged, len(d.sels))
+	for i, s := range d.sels {
+		s.Anchor, s.Cursor = d.text.Clamp(s.Anchor), d.text.Clamp(s.Cursor)
+		ts[i] = tagged{s, i == d.primary}
+	}
+	sort.SliceStable(ts, func(i, j int) bool {
+		fi, _ := ts[i].Range()
+		fj, _ := ts[j].Range()
+		return fi.Less(fj)
+	})
+	out := ts[:1]
+	for _, t := range ts[1:] {
+		last := &out[len(out)-1]
+		lf, lt := last.Range()
+		tf, tt := t.Range()
+		if tf.Less(lt) || tf == lf {
+			// Overlap: one selection spanning both, keeping the later one's
+			// direction (forward when they disagree).
+			end := lt
+			if end.Less(tt) {
+				end = tt
+			}
+			last.Sel = Sel{Anchor: lf, Cursor: end, goal: -1}
+			last.primary = last.primary || t.primary
+			continue
+		}
+		out = append(out, t)
+	}
+	d.sels = d.sels[:0]
+	d.primary = 0
+	for i, t := range out {
+		d.sels = append(d.sels, t.Sel)
+		if t.primary {
+			d.primary = i
+		}
+	}
+}
+
+// move applies f to every selection: f returns the new cursor position for
+// a selection; extend keeps each anchor. Goals reset.
+func (d *Doc) move(extend bool, f func(s Sel) buffer.Pos) {
+	for i, s := range d.sels {
+		c := d.text.Clamp(f(s))
+		d.sels[i].Cursor, d.sels[i].goal = c, -1
+		if !extend {
+			d.sels[i].Anchor = c
+		}
+	}
+	d.group = groupNone
+	d.normalize()
+}
+
+// change is one replacement in a multi-selection edit.
+type change struct {
+	from, to buffer.Pos
+	s        string
+	noop     bool // keep the selection's place, change nothing
+}
+
+// apply performs one change per selection as a single undo step (g
+// coalesces like a single edit) and leaves a cursor after each inserted
+// text. Changes are applied bottom-up, so each one's positions are valid
+// when it runs, and the cursors already placed below shift with it.
+func (d *Doc) apply(cs []change, g group) Edit {
+	pushed := g == groupNone || g != d.group
+	before := d.snapshot()
+
+	for i := range cs {
+		cs[i].from, cs[i].to = d.text.Clamp(cs[i].from), d.text.Clamp(cs[i].to)
+		if cs[i].to.Less(cs[i].from) {
+			cs[i].from, cs[i].to = cs[i].to, cs[i].from
+		}
+	}
+	// Overlapping deletions (two cursors deleting into each other) merge.
+	order := make([]int, len(cs))
+	for i := range order {
+		order[i] = i
+	}
+	sort.SliceStable(order, func(a, b int) bool { return cs[order[a]].from.Less(cs[order[b]].from) })
+	for k := 1; k < len(order); k++ {
+		prev, cur := &cs[order[k-1]], &cs[order[k]]
+		if !prev.noop && !cur.noop && cur.from.Less(prev.to) {
+			if prev.to.Less(cur.to) {
+				prev.to = cur.to
+			}
+			cur.from, cur.to, cur.noop = prev.from, prev.from, true
+		}
+	}
+
+	ends := make([]buffer.Pos, len(cs))
+	e := Edit{From: -1}
+	delta := 0
+	for k := len(order) - 1; k >= 0; k-- {
+		i := order[k]
+		c := cs[i]
+		if c.noop {
+			ends[i] = c.from
+			continue
+		}
+		var end buffer.Pos
+		d.text, end = d.text.Replace(c.from, c.to, c.s)
+		ends[i] = end
+		for _, j := range order[k+1:] {
+			ends[j] = shift(ends[j], c.to, end)
+		}
+		if e.From < 0 || c.from.Line < e.From {
+			e.From = c.from.Line
+		}
+		e.To = max(e.To, c.to.Line)
+		delta += strings.Count(c.s, "\n") - (c.to.Line - c.from.Line)
+	}
+	if e.From < 0 { // nothing changed: no history, selections as they were
+		return Edit{}
+	}
+	if pushed {
+		d.undo = append(d.undo, before)
 	}
 	d.redo = nil
 	d.group = g
-	d.text, d.cursor = d.text.Replace(from, to, s)
-	d.anchor = d.cursor
+	e.Lines = e.To - e.From + 1 + delta
 	d.version, d.nextID = d.nextID, d.nextID+1
-	d.goal = -1
-	return Edit{From: from.Line, To: to.Line, Lines: strings.Count(s, "\n") + 1}
-}
-
-// target is where an edit at the cursor applies: the selection when there
-// is one, else the cursor position; replacing reports a selection.
-func (d *Doc) target() (from, to buffer.Pos, replacing bool) {
-	if from, to, ok := d.Selection(); ok {
-		return from, to, true
+	for i := range d.sels {
+		d.sels[i] = caret(ends[i])
 	}
-	return d.cursor, d.cursor, false
+	d.normalize()
+	return e
 }
 
-// Insert types s at the cursor, replacing the selection ("\r\n" and "\r"
-// become "\n"). Runs of single-grapheme typing coalesce into one undo step;
-// a paste or a replaced selection is its own.
+// shift moves p, a position at or after old end to (in the old text), to
+// where it lands after a replacement ending at to now ends at end.
+func shift(p, to, end buffer.Pos) buffer.Pos {
+	switch {
+	case p.Line > to.Line:
+		p.Line += end.Line - to.Line
+	case p.Line == to.Line && !p.Less(to):
+		p.Line, p.Col = end.Line, end.Col+p.Col-to.Col
+	}
+	return p
+}
+
+// each builds one change per selection with f; ok is false when every
+// change is a no-op.
+func (d *Doc) each(f func(s Sel) change) ([]change, bool) {
+	cs := make([]change, len(d.sels))
+	any := false
+	for i, s := range d.sels {
+		cs[i] = f(s)
+		if !cs[i].noop && (cs[i].from != cs[i].to || cs[i].s != "") {
+			any = true
+		} else {
+			cs[i].noop = true
+			cs[i].from, cs[i].to = s.Cursor, s.Cursor
+		}
+	}
+	return cs, any
+}
+
+// Insert types s at every selection, replacing it ("\r\n" and "\r" become
+// "\n"). When s has as many lines as there are selections, each gets its
+// own line (multi-cursor paste). Runs of single-grapheme typing coalesce
+// into one undo step (a run that began by typing over a selection
+// included); a paste is its own.
 func (d *Doc) Insert(s string) Edit {
 	s = strings.ReplaceAll(strings.ReplaceAll(s, "\r\n", "\n"), "\r", "\n")
-	from, to, replacing := d.target()
+	parts := strings.Split(strings.TrimSuffix(s, "\n"), "\n")
+	split := len(d.sels) > 1 && len(parts) == len(d.sels)
 	g := groupType
-	if replacing || strings.Contains(s, "\n") || uniseg.GraphemeClusterCount(s) > 1 {
+	replacing := false
+	for _, sel := range d.sels {
+		replacing = replacing || !sel.Empty()
+	}
+	switch {
+	case strings.Contains(s, "\n") || uniseg.GraphemeClusterCount(s) > 1:
+		g = groupNone // a paste is its own step
+	case replacing:
+		// Typing over a selection starts a new typing run that the next
+		// keystrokes join: one undo restores the selection.
+		d.group = groupNone
+	}
+	i := 0
+	cs, _ := d.each(func(sel Sel) change {
+		from, to := sel.Range()
+		text := s
+		if split {
+			text = parts[i]
+		}
+		i++
+		return change{from: from, to: to, s: text}
+	})
+	return d.apply(cs, g)
+}
+
+// Newline replaces each selection with a line break and indents the new
+// line like the line it starts from (its leading spaces and tabs, up to the
+// break).
+func (d *Doc) Newline() Edit {
+	cs, _ := d.each(func(sel Sel) change {
+		from, to := sel.Range()
+		line := d.text.Line(from.Line)
+		indent := line[:len(line)-len(strings.TrimLeft(line, " \t"))]
+		if len(indent) > from.Col {
+			indent = indent[:from.Col]
+		}
+		return change{from: from, to: to, s: "\n" + indent}
+	})
+	return d.apply(cs, groupNone)
+}
+
+// deleteWith deletes every non-empty selection, and for each empty one the
+// range from reach(cursor) to the cursor (either order). ok is false when
+// nothing would change.
+func (d *Doc) deleteWith(g group, reach func(p buffer.Pos) buffer.Pos) (Edit, bool) {
+	anySel := false
+	for _, s := range d.sels {
+		anySel = anySel || !s.Empty()
+	}
+	if anySel {
 		g = groupNone
 	}
-	return d.replace(from, to, s, g)
-}
-
-// Newline replaces the selection with a line break and indents the new
-// line like the line it starts from (its leading spaces and tabs, up to
-// the break).
-func (d *Doc) Newline() Edit {
-	from, to, _ := d.target()
-	line := d.text.Line(from.Line)
-	indent := line[:len(line)-len(strings.TrimLeft(line, " \t"))]
-	if len(indent) > from.Col {
-		indent = indent[:from.Col]
-	}
-	return d.replace(from, to, "\n"+indent, groupNone)
-}
-
-// Backspace deletes the selection, or the grapheme before the cursor
-// (joining with the previous line at a line start). ok is false when there
-// is nothing to delete.
-func (d *Doc) Backspace() (Edit, bool) {
-	if from, to, ok := d.Selection(); ok {
-		return d.replace(from, to, "", groupNone), true
-	}
-	from := d.prev(d.cursor)
-	if from == d.cursor {
-		return Edit{}, false
-	}
-	return d.replace(from, d.cursor, "", groupDelete), true
-}
-
-// Delete deletes the selection, or the grapheme after the cursor (joining
-// with the next line at a line end). ok is false when there is nothing to
-// delete.
-func (d *Doc) Delete() (Edit, bool) {
-	if from, to, ok := d.Selection(); ok {
-		return d.replace(from, to, "", groupNone), true
-	}
-	to := d.next(d.cursor)
-	if to == d.cursor {
-		return Edit{}, false
-	}
-	return d.replace(d.cursor, to, "", groupDelete), true
-}
-
-// Cut deletes the selection and returns its text; ok is false (and nothing
-// changes) when nothing is selected.
-func (d *Doc) Cut() (text string, e Edit, ok bool) {
-	from, to, ok := d.Selection()
+	cs, ok := d.each(func(sel Sel) change {
+		if !sel.Empty() {
+			from, to := sel.Range()
+			return change{from: from, to: to}
+		}
+		return change{from: reach(sel.Cursor), to: sel.Cursor}
+	})
 	if !ok {
+		return Edit{}, false
+	}
+	return d.apply(cs, g), true
+}
+
+// Backspace deletes each selection, or the grapheme before each cursor
+// (joining with the previous line at a line start).
+func (d *Doc) Backspace() (Edit, bool) { return d.deleteWith(groupDelete, d.prev) }
+
+// Delete deletes each selection, or the grapheme after each cursor
+// (joining with the next line at a line end).
+func (d *Doc) Delete() (Edit, bool) { return d.deleteWith(groupDelete, d.next) }
+
+// DeleteWordBackward deletes each selection, or back to WordLeft (⌥⌫).
+func (d *Doc) DeleteWordBackward() (Edit, bool) { return d.deleteWith(groupNone, d.wordLeft) }
+
+// DeleteWordForward deletes each selection, or up to WordRight (⌥⌦).
+func (d *Doc) DeleteWordForward() (Edit, bool) { return d.deleteWith(groupNone, d.wordRight) }
+
+// DeleteToLineStart deletes each selection, or from the line start to the
+// cursor (⌘⌫); at a line start it joins with the previous line.
+func (d *Doc) DeleteToLineStart() (Edit, bool) {
+	return d.deleteWith(groupNone, func(p buffer.Pos) buffer.Pos {
+		if p.Col == 0 {
+			return d.prev(p)
+		}
+		return buffer.Pos{Line: p.Line}
+	})
+}
+
+// Cut deletes the non-empty selections and returns their text joined with
+// "\n"; ok is false (and nothing changes) when nothing is selected.
+func (d *Doc) Cut() (text string, e Edit, ok bool) {
+	texts := d.SelectedTexts()
+	if len(texts) == 0 {
 		return "", Edit{}, false
 	}
-	text = d.text.Slice(from, to)
-	return text, d.replace(from, to, "", groupNone), true
+	cs, _ := d.each(func(sel Sel) change {
+		if sel.Empty() {
+			return change{noop: true}
+		}
+		from, to := sel.Range()
+		return change{from: from, to: to}
+	})
+	return strings.Join(texts, "\n"), d.apply(cs, groupNone), true
 }
 
-// Undo restores the state before the last undo step, selection included;
+// Undo restores the state before the last undo step, selections included;
 // ok is false when there is none.
 func (d *Doc) Undo() bool {
 	if len(d.undo) == 0 {
 		return false
 	}
-	d.redo = append(d.redo, state{d.text, d.cursor, d.anchor, d.version})
+	d.redo = append(d.redo, d.snapshot())
 	d.restore(d.undo[len(d.undo)-1])
 	d.undo = d.undo[:len(d.undo)-1]
 	return true
@@ -253,73 +609,106 @@ func (d *Doc) Redo() bool {
 	if len(d.redo) == 0 {
 		return false
 	}
-	d.undo = append(d.undo, state{d.text, d.cursor, d.anchor, d.version})
+	d.undo = append(d.undo, d.snapshot())
 	d.restore(d.redo[len(d.redo)-1])
 	d.redo = d.redo[:len(d.redo)-1]
 	return true
 }
 
-func (d *Doc) restore(s state) {
-	d.text, d.cursor, d.anchor, d.version = s.text, s.cursor, s.anchor, s.version
-	d.goal, d.group = -1, groupNone
+func (d *Doc) snapshot() state {
+	return state{d.text, append([]Sel(nil), d.sels...), d.primary, d.version}
 }
 
-// Left and Right move one grapheme, across line ends. Without extend, a
-// selection collapses to its start (Left) or end (Right) instead.
-func (d *Doc) Left(extend bool) {
-	if from, _, ok := d.Selection(); ok && !extend {
-		d.SetCursor(from, false)
-		return
+func (d *Doc) restore(s state) {
+	d.text, d.sels, d.primary, d.version = s.text, append([]Sel(nil), s.sels...), s.primary, s.version
+	for i := range d.sels {
+		d.sels[i].goal = -1
 	}
-	d.SetCursor(d.prev(d.cursor), extend)
+	d.group = groupNone
+}
+
+// Left and Right move each selection one grapheme, across line ends.
+// Without extend, a non-empty selection collapses to its start (Left) or
+// end (Right) instead.
+func (d *Doc) Left(extend bool) {
+	d.move(extend, func(s Sel) buffer.Pos {
+		if from, _ := s.Range(); !s.Empty() && !extend {
+			return from
+		}
+		return d.prev(s.Cursor)
+	})
 }
 
 func (d *Doc) Right(extend bool) {
-	if _, to, ok := d.Selection(); ok && !extend {
-		d.SetCursor(to, false)
-		return
-	}
-	d.SetCursor(d.next(d.cursor), extend)
+	d.move(extend, func(s Sel) buffer.Pos {
+		if _, to := s.Range(); !s.Empty() && !extend {
+			return to
+		}
+		return d.next(s.Cursor)
+	})
 }
 
-// Home moves to the first non-blank character of the line, or to the line
-// start when already there (the usual editor toggle). End moves to the end.
+// Home moves each cursor to the first non-blank character of its line, or
+// to the line start when already there (the usual editor toggle). End moves
+// to the line end.
 func (d *Doc) Home(extend bool) {
-	line := d.text.Line(d.cursor.Line)
-	first := len(line) - len(strings.TrimLeft(line, " \t"))
-	col := first
-	if d.cursor.Col == first {
-		col = 0
-	}
-	d.SetCursor(buffer.Pos{Line: d.cursor.Line, Col: col}, extend)
+	d.move(extend, func(s Sel) buffer.Pos {
+		line := d.text.Line(s.Cursor.Line)
+		first := len(line) - len(strings.TrimLeft(line, " \t"))
+		if s.Cursor.Col == first {
+			first = 0
+		}
+		return buffer.Pos{Line: s.Cursor.Line, Col: first}
+	})
 }
 
 func (d *Doc) End(extend bool) {
-	d.SetCursor(buffer.Pos{Line: d.cursor.Line, Col: len(d.text.Line(d.cursor.Line))}, extend)
+	d.move(extend, func(s Sel) buffer.Pos {
+		return buffer.Pos{Line: s.Cursor.Line, Col: len(d.text.Line(s.Cursor.Line))}
+	})
 }
 
-// Vertical moves n lines down (negative: up), keeping the display column
-// the first vertical move started from. Past the first or last line it
-// goes to that line's start or end.
+// WordLeft moves each cursor to the start of the word before it: back over
+// separators (spaces, punctuation), then over the word — the macOS ⌥←. At
+// a line start it goes to the previous line's end.
+func (d *Doc) WordLeft(extend bool) {
+	d.move(extend, func(s Sel) buffer.Pos { return d.wordLeft(s.Cursor) })
+}
+
+// WordRight moves each cursor to the end of the word after it: over
+// separators, then over the word — the macOS ⌥→. At a line end it goes to
+// the next line's start.
+func (d *Doc) WordRight(extend bool) {
+	d.move(extend, func(s Sel) buffer.Pos { return d.wordRight(s.Cursor) })
+}
+
+// Vertical moves each cursor n lines down (negative: up), keeping the
+// display column its first vertical move started from. Past the first or
+// last line it goes to that line's start or end.
 func (d *Doc) Vertical(n int, extend bool) {
-	if d.goal < 0 {
-		d.goal = DisplayCol(d.text.Line(d.cursor.Line), d.cursor.Col)
+	for i := range d.sels {
+		s := &d.sels[i]
+		goal := s.goal
+		if goal < 0 {
+			goal = DisplayCol(d.text.Line(s.Cursor.Line), s.Cursor.Col)
+		}
+		target := s.Cursor.Line + n
+		switch {
+		case target < 0:
+			s.Cursor = buffer.Pos{}
+		case target >= d.text.Lines():
+			last := d.text.Lines() - 1
+			s.Cursor = buffer.Pos{Line: last, Col: len(d.text.Line(last))}
+		default:
+			s.Cursor = buffer.Pos{Line: target, Col: ColAt(d.text.Line(target), goal)}
+		}
+		if !extend {
+			s.Anchor = s.Cursor
+		}
+		s.goal = goal
 	}
-	goal := d.goal
-	target := d.cursor.Line + n
-	switch {
-	case target < 0:
-		d.cursor = buffer.Pos{}
-	case target >= d.text.Lines():
-		last := d.text.Lines() - 1
-		d.cursor = buffer.Pos{Line: last, Col: len(d.text.Line(last))}
-	default:
-		d.cursor = buffer.Pos{Line: target, Col: ColAt(d.text.Line(target), goal)}
-	}
-	if !extend {
-		d.anchor = d.cursor
-	}
-	d.goal, d.group = goal, groupNone
+	d.group = groupNone
+	d.normalize() // keeps each unmerged selection's goal
 }
 
 // prev is the position one grapheme before p (the previous line's end at a
@@ -332,16 +721,8 @@ func (d *Doc) prev(p buffer.Pos) buffer.Pos {
 		}
 		return buffer.Pos{Line: p.Line - 1, Col: len(d.text.Line(p.Line - 1))}
 	}
-	line := d.text.Line(p.Line)[:p.Col]
-	last := 0
-	for state, rest := -1, line; rest != ""; {
-		var g string
-		g, rest, _, state = uniseg.FirstGraphemeClusterInString(rest, state)
-		if rest == "" {
-			last = len(line) - len(g)
-		}
-	}
-	return buffer.Pos{Line: p.Line, Col: last}
+	segs := graphemes(d.text.Line(p.Line)[:p.Col])
+	return buffer.Pos{Line: p.Line, Col: segs[len(segs)-1].start}
 }
 
 // next is the position one grapheme after p (the next line's start at a
@@ -357,139 +738,6 @@ func (d *Doc) next(p buffer.Pos) buffer.Pos {
 	}
 	g, _, _, _ := uniseg.FirstGraphemeClusterInString(line[p.Col:], -1)
 	return buffer.Pos{Line: p.Line, Col: p.Col + len(g)}
-}
-
-// WordAt is the byte range of the word in line at col: the run of word
-// characters (letters, digits, underscore) touching col, else the run of
-// whitespace there, else the one grapheme at col.
-func WordAt(line string, col int) (from, to int) {
-	col = min(max(col, 0), len(line))
-	type seg struct {
-		start, end int
-		class      int
-	}
-	var segs []seg
-	off := 0
-	for state, rest := -1, line; rest != ""; {
-		var g string
-		g, rest, _, state = uniseg.FirstGraphemeClusterInString(rest, state)
-		c := classOf(g)
-		if n := len(segs); n > 0 && c != 0 && segs[n-1].class == c {
-			segs[n-1].end = off + len(g)
-		} else {
-			segs = append(segs, seg{off, off + len(g), c})
-		}
-		off += len(g)
-	}
-	for _, s := range segs {
-		if col >= s.start && col < s.end {
-			return s.start, s.end
-		}
-	}
-	if n := len(segs); n > 0 && col == len(line) {
-		return segs[n-1].start, segs[n-1].end // at the end: the last word
-	}
-	return col, col
-}
-
-// classOf groups graphemes for word selection: 1 word, 2 space, 0 other
-// (each "other" grapheme is its own run).
-func classOf(g string) int {
-	r := []rune(g)[0]
-	switch {
-	case r == '_' || unicode.IsLetter(r) || unicode.IsDigit(r):
-		return 1
-	case unicode.IsSpace(r):
-		return 2
-	}
-	return 0
-}
-
-// DisplayCol is the display column of byte col in line: tabs to the next
-// TabWidth stop, each grapheme its display width.
-func DisplayCol(line string, col int) int {
-	col = min(max(col, 0), len(line))
-	w := 0
-	for state, rest := -1, line[:col]; rest != ""; {
-		var g string
-		g, rest, _, state = uniseg.FirstGraphemeClusterInString(rest, state)
-		w = Advance(w, g)
-	}
-	return w
-}
-
-// ColAt is the byte column in line nearest display column dc without
-// passing it (a wide character or tab spanning dc is not split).
-func ColAt(line string, dc int) int {
-	w, col := 0, 0
-	for state, rest := -1, line; rest != ""; {
-		var g string
-		g, rest, _, state = uniseg.FirstGraphemeClusterInString(rest, state)
-		nw := Advance(w, g)
-		if nw > dc {
-			return col
-		}
-		w, col = nw, col+len(g)
-	}
-	return col
-}
-
-// Advance is the display column after grapheme g at column w: a tab goes to
-// the next TabWidth stop; anything else adds its display width. Renderers
-// use it so the caret and the drawn text agree.
-func Advance(w int, g string) int {
-	if g == "\t" {
-		return w + TabWidth - w%TabWidth
-	}
-	return w + ansi.StringWidth(g)
-}
-
-// WordLeft moves to the start of the word before the cursor: back over
-// separators (spaces, punctuation), then over the word — the macOS ⌥←. At
-// a line start it goes to the previous line's end.
-func (d *Doc) WordLeft(extend bool) { d.SetCursor(d.wordLeft(d.cursor), extend) }
-
-// WordRight moves to the end of the word after the cursor: over
-// separators, then over the word — the macOS ⌥→. At a line end it goes to
-// the next line's start.
-func (d *Doc) WordRight(extend bool) { d.SetCursor(d.wordRight(d.cursor), extend) }
-
-// DeleteWordBackward deletes the selection, or from the cursor back to
-// WordLeft's position (⌥⌫). ok is false when there is nothing to delete.
-func (d *Doc) DeleteWordBackward() (Edit, bool) {
-	if from, to, ok := d.Selection(); ok {
-		return d.replace(from, to, "", groupNone), true
-	}
-	from := d.wordLeft(d.cursor)
-	if from == d.cursor {
-		return Edit{}, false
-	}
-	return d.replace(from, d.cursor, "", groupNone), true
-}
-
-// DeleteWordForward deletes the selection, or from the cursor to
-// WordRight's position (⌥⌦).
-func (d *Doc) DeleteWordForward() (Edit, bool) {
-	if from, to, ok := d.Selection(); ok {
-		return d.replace(from, to, "", groupNone), true
-	}
-	to := d.wordRight(d.cursor)
-	if to == d.cursor {
-		return Edit{}, false
-	}
-	return d.replace(d.cursor, to, "", groupNone), true
-}
-
-// DeleteToLineStart deletes the selection, or from the line start to the
-// cursor (⌘⌫); at a line start it joins with the previous line.
-func (d *Doc) DeleteToLineStart() (Edit, bool) {
-	if from, to, ok := d.Selection(); ok {
-		return d.replace(from, to, "", groupNone), true
-	}
-	if d.cursor.Col == 0 {
-		return d.Backspace()
-	}
-	return d.replace(buffer.Pos{Line: d.cursor.Line}, d.cursor, "", groupNone), true
 }
 
 func (d *Doc) wordLeft(p buffer.Pos) buffer.Pos {
@@ -531,11 +779,51 @@ func (d *Doc) wordRight(p buffer.Pos) buffer.Pos {
 	return buffer.Pos{Line: p.Line, Col: p.Col + segs[i].start}
 }
 
+// WordAt is the byte range of the word in line at col: the run of word
+// characters (letters, digits, underscore) touching col, else the run of
+// whitespace there, else the one grapheme at col.
+func WordAt(line string, col int) (from, to int) {
+	col = min(max(col, 0), len(line))
+	type run struct{ start, class int }
+	var runs []run
+	for _, g := range graphemes(line) {
+		if n := len(runs); n > 0 && g.class != classOther && runs[n-1].class == g.class {
+			continue
+		}
+		runs = append(runs, run{g.start, g.class})
+	}
+	for i, r := range runs {
+		end := len(line)
+		if i+1 < len(runs) {
+			end = runs[i+1].start
+		}
+		if col >= r.start && col < end {
+			return r.start, end
+		}
+	}
+	if n := len(runs); n > 0 && col == len(line) {
+		return runs[n-1].start, len(line) // at the end: the last word
+	}
+	return col, col
+}
+
 const (
 	classOther = 0
 	classWord  = 1
 	classSpace = 2
 )
+
+// classOf groups graphemes for word movement and selection.
+func classOf(g string) int {
+	r := []rune(g)[0]
+	switch {
+	case r == '_' || unicode.IsLetter(r) || unicode.IsDigit(r):
+		return classWord
+	case unicode.IsSpace(r):
+		return classSpace
+	}
+	return classOther
+}
 
 type grapheme struct{ start, class int }
 
@@ -550,4 +838,43 @@ func graphemes(s string) []grapheme {
 		off += len(g)
 	}
 	return out
+}
+
+// DisplayCol is the display column of byte col in line: tabs to the next
+// TabWidth stop, each grapheme its display width.
+func DisplayCol(line string, col int) int {
+	col = min(max(col, 0), len(line))
+	w := 0
+	for state, rest := -1, line[:col]; rest != ""; {
+		var g string
+		g, rest, _, state = uniseg.FirstGraphemeClusterInString(rest, state)
+		w = Advance(w, g)
+	}
+	return w
+}
+
+// ColAt is the byte column in line nearest display column dc without
+// passing it (a wide character or tab spanning dc is not split).
+func ColAt(line string, dc int) int {
+	w, col := 0, 0
+	for state, rest := -1, line; rest != ""; {
+		var g string
+		g, rest, _, state = uniseg.FirstGraphemeClusterInString(rest, state)
+		nw := Advance(w, g)
+		if nw > dc {
+			return col
+		}
+		w, col = nw, col+len(g)
+	}
+	return col
+}
+
+// Advance is the display column after grapheme g at column w: a tab goes to
+// the next TabWidth stop; anything else adds its display width. Renderers
+// use it so the caret and the drawn text agree.
+func Advance(w int, g string) int {
+	if g == "\t" {
+		return w + TabWidth - w%TabWidth
+	}
+	return w + ansi.StringWidth(g)
 }

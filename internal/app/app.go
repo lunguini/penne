@@ -229,7 +229,7 @@ func (s *State) mouse(m flatte.MouseEvent, fx flatte.Effects[State]) {
 		case flatte.MouseLeft:
 			s.focus.Select(int(PaneEditor))
 			if m.Target == idEditorBody {
-				s.clickCode(m.X-m.TargetRect.X, m.Y-m.TargetRect.Y, m.Clicks, m.Mod.Contains(flatte.ModShift))
+				s.clickCode(m.X-m.TargetRect.X, m.Y-m.TargetRect.Y, m.Clicks, m.Mod)
 			}
 		}
 	case m.Target == idTreeBody || m.Target == idTreePane || strings.HasPrefix(m.Target, treeRowPrefix):
@@ -275,11 +275,20 @@ func (s *State) key(k flatte.KeyEvent, fx flatte.Effects[State]) {
 		s.requestQuit(fx)
 		return
 	}
-	// The editor takes keys first: Tab types a tab there, and Escape hands
-	// focus back to the files.
+	// The editor takes keys first: Tab types a tab there. Escape steps back:
+	// extra cursors, then the selection, then focus to the files.
 	if s.focused() == PaneEditor {
 		if k.Key == flatte.KeyEscape {
-			s.focus.Select(int(PaneTree))
+			d := &s.file.doc
+			_, _, selected := d.Selection()
+			switch {
+			case s.file.ready() && d.Multi():
+				d.Collapse()
+			case s.file.ready() && selected:
+				d.SetCursor(d.Cursor(), false)
+			default:
+				s.focus.Select(int(PaneTree))
+			}
 			return
 		}
 		if s.editorKey(k, fx) {

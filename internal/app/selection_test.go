@@ -1,6 +1,7 @@
 package app
 
 import (
+	"reflect"
 	"strings"
 	"testing"
 
@@ -105,7 +106,7 @@ func TestRenderLineSelection(t *testing.T) {
 	sel := lipgloss.NewStyle().Background(lipgloss.Color("#123456"))
 	kw := map[syntax.Kind]lipgloss.Style{syntax.KindKeyword: lipgloss.NewStyle().Bold(true)}
 	line := "\tfunc x"
-	got := renderLine(line, []syntax.Span{{Start: 1, End: 5, Kind: syntax.KindKeyword}}, kw, lineSel{on: true, from: 3, to: 7, eol: true}, sel)
+	got := renderLine(line, []syntax.Span{{Start: 1, End: 5, Kind: syntax.KindKeyword}}, lineSel{ranges: [][2]int{{3, 7}}, eol: true}, codeStyle{kinds: kw, selection: sel})
 	if clean := flatest.CleanFrame(got); clean != "    func x " {
 		t.Fatalf("text = %q", clean)
 	}
@@ -120,7 +121,7 @@ func TestRenderLineSelection(t *testing.T) {
 		t.Errorf("unselected keyword part missing: %q", got)
 	}
 	// An empty line whose break is selected shows one selected cell.
-	if got := renderLine("", nil, nil, lineSel{on: true, eol: true}, sel); got != sel.Render(" ") {
+	if got := renderLine("", nil, lineSel{eol: true}, codeStyle{selection: sel}); got != sel.Render(" ") {
 		t.Errorf("empty selected line = %q", got)
 	}
 }
@@ -129,14 +130,17 @@ func TestLineSelectionSlices(t *testing.T) {
 	d, _ := editing(t, "cmd/demo/main.go")
 	s := d.State()
 	s.file.doc.Select(buffer.Pos{Line: 0, Col: 3}, buffer.Pos{Line: 2, Col: 2})
+	got := s.lineSelections(0, 4, false)
 	cases := map[int]lineSel{
-		0: {on: true, from: 3, to: len(s.file.doc.Line(0)), eol: true},
-		1: {on: true, from: 0, to: 0, eol: true},
-		2: {on: true, from: 0, to: 2},
-		3: {},
+		0: {ranges: [][2]int{{3, len(s.file.doc.Line(0))}}, eol: true},
+		1: {ranges: [][2]int{{0, 0}}, eol: true},
+		2: {ranges: [][2]int{{0, 2}}},
+	}
+	if _, ok := got[3]; ok {
+		t.Errorf("line 3 has a selection: %+v", got[3])
 	}
 	for i, want := range cases {
-		if got := s.lineSelection(i); got != want {
+		if got := got[i]; !reflect.DeepEqual(got, want) {
 			t.Errorf("line %d: %+v, want %+v", i, got, want)
 		}
 	}
@@ -146,7 +150,7 @@ func TestEmojiCaretMatchesRendering(t *testing.T) {
 	// A ZWJ sequence is one grapheme two cells wide: the caret after it must
 	// sit where the renderer put the next character.
 	line := "👨‍👩‍👧x"
-	rendered := renderLine(line, nil, nil, lineSel{}, lipgloss.Style{})
+	rendered := renderLine(line, nil, lineSel{}, codeStyle{})
 	before := strings.Index(rendered, "x")
 	if before < 0 || lipgloss.Width(rendered[:before]) != 2 {
 		t.Fatalf("emoji renders %d cells wide", lipgloss.Width(rendered[:before]))

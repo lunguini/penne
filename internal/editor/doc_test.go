@@ -312,19 +312,19 @@ func TestEditsReplaceTheSelection(t *testing.T) {
 	}
 }
 
-func TestTypingOverSelectionIsItsOwnUndoStep(t *testing.T) {
+func TestTypingOverSelectionIsOneUndoStepWithWhatFollows(t *testing.T) {
 	d := doc("abc")
 	d.End(false)
 	d.Insert("d")
 	d.Home(true)
-	d.Insert("Z") // replaces "abcd"
+	d.Insert("Z") // replaces "abcd" and starts a new run
 	d.Insert("Y")
 	d.Undo()
-	if got := d.Text().String(); got != "Z" {
-		t.Fatalf("undo after typing over a selection: %q", got)
+	if got := d.Text().String(); got != "abcd" || d.SelectedText() != "abcd" {
+		t.Fatalf("undo after typing over a selection: %q (selected %q)", got, d.SelectedText())
 	}
 	d.Undo()
-	if got := d.Text().String(); got != "abcd" {
+	if got := d.Text().String(); got != "abc" {
 		t.Fatalf("second undo: %q", got)
 	}
 }
