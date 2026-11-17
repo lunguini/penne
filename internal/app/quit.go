@@ -29,7 +29,7 @@ func (s *State) requestQuit(fx flatte.Effects[State]) {
 	}
 	s.confirmingQuit = true
 	flatte.Alert(fx, "quit.confirm", flatte.AlertDialog{
-		Title:   unsavedTitle(dirty),
+		Title:   unsavedTitle(dirty, "quitting"),
 		Message: "Your changes will be lost if you don't save them.",
 		Buttons: []string{"Save All", "Don't Save", "Cancel"},
 	}, func(s *State, button int, err error) {
@@ -43,16 +43,16 @@ func (s *State) requestQuit(fx flatte.Effects[State]) {
 			for _, f := range s.dirtyFiles() {
 				s.saveFile(f, fx)
 			}
-			s.quitIfSaved(fx)
+			s.continueAfterSave(fx)
 		case button == quitDiscard:
 			fx.Quit()
 		}
 	})
 }
 
-func unsavedTitle(dirty []*openFile) string {
+func unsavedTitle(dirty []*openFile, before string) string {
 	if len(dirty) == 1 {
-		return fmt.Sprintf("Save changes to %s before quitting?", baseName(dirty[0].path))
+		return fmt.Sprintf("Save changes to %s before %s?", baseName(dirty[0].path), before)
 	}
 	names := make([]string, 0, len(dirty))
 	for _, f := range dirty {
@@ -61,7 +61,7 @@ func unsavedTitle(dirty []*openFile) string {
 	if len(names) > 4 {
 		names = append(names[:3], fmt.Sprintf("and %d more", len(names)-3))
 	}
-	return fmt.Sprintf("Save changes to %d files before quitting? (%s)", len(dirty), strings.Join(names, ", "))
+	return fmt.Sprintf("Save changes to %d files before %s? (%s)", len(dirty), before, strings.Join(names, ", "))
 }
 
 // dirtyFiles lists open files with unsaved changes, by path.
@@ -76,24 +76,36 @@ func (s *State) dirtyFiles() []*openFile {
 	return out
 }
 
-// quitIfSaved finishes a "Save All" quit once every save has landed. A
-// failed save cancels the quit and shows that file with its error.
-func (s *State) quitIfSaved(fx flatte.Effects[State]) {
-	if !s.quitAfterSave {
+// continueAfterSave finishes a "Save All" quit or folder switch once every
+// save has landed. A failed save cancels it and shows that file with its
+// error.
+func (s *State) continueAfterSave(fx flatte.Effects[State]) {
+	if !s.quitAfterSave && s.switchAfterSave == nil {
 		return
 	}
 	for _, f := range s.files {
 		if f.saveErr != nil {
-			s.quitAfterSave = false
+			what := "Not quitting: "
+			if !s.quitAfterSave {
+				what = "Not opening the folder: "
+			}
+			s.quitAfterSave, s.switchAfterSave = false, nil
 			s.file = f
-			s.notice = "Not quitting: " + baseName(f.path) + " could not be saved."
+			s.notice = what + baseName(f.path) + " could not be saved."
 			return
 		}
 		if f.saving {
 			return
 		}
 	}
-	if len(s.dirtyFiles()) == 0 {
-		fx.Quit()
+	if len(s.dirtyFiles()) > 0 {
+		return
 	}
+	if s.quitAfterSave {
+		fx.Quit()
+		return
+	}
+	t := s.switchAfterSave
+	s.switchAfterSave = nil
+	s.switchWorkspace(t.root, t.open, fx)
 }

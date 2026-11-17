@@ -93,6 +93,9 @@ func (s *State) open(path string, fx flatte.Effects[State]) {
 	flatte.Latest(fx, "file.open",
 		func(context.Context) (loaded, error) { return loadFile(root, path) },
 		func(s *State, l loaded, err error) {
+			if s.root != root {
+				return // the workspace changed while it loaded
+			}
 			f := l.openFile(path, err)
 			if err != nil {
 				delete(s.files, path) // retry on the next open
@@ -312,14 +315,14 @@ func (s *State) saveFile(f *openFile, fx flatte.Effects[State]) {
 		},
 		func(s *State, _ struct{}, err error) {
 			g, ok := s.files[path]
-			if !ok {
+			if !ok || s.root != root {
 				return
 			}
 			g.saving, g.saveErr = false, err
 			if err == nil {
 				g.doc.MarkSaved(version)
 			}
-			s.quitIfSaved(fx)
+			s.continueAfterSave(fx)
 		})
 }
 

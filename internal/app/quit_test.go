@@ -132,10 +132,10 @@ func TestUnsavedTitle(t *testing.T) {
 		}
 		return out
 	}
-	if got := unsavedTitle(mk("a/b.go")); got != "Save changes to b.go before quitting?" {
+	if got := unsavedTitle(mk("a/b.go"), "quitting"); got != "Save changes to b.go before quitting?" {
 		t.Errorf("one: %q", got)
 	}
-	got := unsavedTitle(mk("1", "2", "3", "4", "5", "6"))
+	got := unsavedTitle(mk("1", "2", "3", "4", "5", "6"), "quitting")
 	if !strings.Contains(got, "6 files") || !strings.Contains(got, "and 3 more") {
 		t.Errorf("many: %q", got)
 	}

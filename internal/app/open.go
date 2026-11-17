@@ -1,0 +1,155 @@
+package app
+
+import (
+	"context"
+	"os"
+	"path/filepath"
+	"strings"
+
+	"github.com/lunguini/flatte"
+	"github.com/lunguini/flatte/flatui"
+
+	"github.com/lunguini/penne/internal/workspace"
+)
+
+// NewAt returns the state for a path given on the command line: a folder
+// is the workspace; a file opens in its folder.
+func NewAt(path string) *State {
+	if fi, err := os.Stat(path); err == nil && !fi.IsDir() {
+		s := New(filepath.Dir(path))
+		s.openOnScan = filepath.Base(path)
+		return s
+	}
+	return New(path)
+}
+
+// scan reads the workspace off the loop, then opens openOnScan if set. A
+// newer scan (another folder opened meanwhile) supersedes an older one.
+func (s *State) scan(fx flatte.Effects[State]) {
+	root := s.root
+	flatte.Latest(fx, "workspace.scan",
+		func(context.Context) (workspace.Tree, error) { return workspace.Scan(root, 0) },
+		func(s *State, t workspace.Tree, err error) {
+			if s.root != root {
+				return
+			}
+			s.applyScan(t, err)
+			if p := s.openOnScan; p != "" && err == nil {
+				s.openOnScan = ""
+				s.reveal(p)
+				s.open(p, fx)
+			}
+		})
+}
+
+// openDialog is File ▸ Open… (files) and Open Folder… (folders).
+func (s *State) openDialog(folders bool, fx flatte.Effects[State]) {
+	title := "Open"
+	if folders {
+		title = "Open Folder"
+	}
+	dir, _ := filepath.Abs(s.root)
+	flatte.OpenFile(fx, "open.dialog", flatte.OpenDialog{Title: title, Directory: dir, Folders: folders},
+		func(s *State, paths []string, err error) {
+			switch {
+			case err != nil:
+				s.notice = "Could not show the open dialog: " + err.Error()
+			case len(paths) > 0:
+				s.openPath(paths[0], fx)
+			}
+		})
+}
+
+// openPath opens what the user chose: a file inside the workspace in the
+// editor; a folder, or a file elsewhere (in its folder), as the workspace.
+func (s *State) openPath(p string, fx flatte.Effects[State]) {
+	p, err := filepath.Abs(p)
+	if err != nil {
+		s.notice = err.Error()
+		return
+	}
+	fi, err := os.Stat(p)
+	if err != nil {
+		s.notice = "Could not open " + filepath.Base(p) + ": " + err.Error()
+		return
+	}
+	if fi.IsDir() {
+		s.requestSwitch(p, "", fx)
+		return
+	}
+	if rel, ok := within(s.root, p); ok {
+		s.reveal(rel)
+		s.open(rel, fx)
+		return
+	}
+	s.requestSwitch(filepath.Dir(p), filepath.Base(p), fx)
+}
+
+// within reports p's path relative to root, when p is inside it.
+func within(root, p string) (string, bool) {
+	r, err := filepath.Abs(root)
+	if err != nil {
+		return "", false
+	}
+	rel, err := filepath.Rel(r, p)
+	if err != nil || rel == "." || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+		return "", false
+	}
+	return filepath.ToSlash(rel), true
+}
+
+// switchTarget is a workspace to switch to once unsaved files are saved.
+type switchTarget struct{ root, open string }
+
+// requestSwitch makes root the workspace (opening open in it, when set),
+// first asking about unsaved changes as quitting does.
+func (s *State) requestSwitch(root, open string, fx flatte.Effects[State]) {
+	dirty := s.dirtyFiles()
+	if len(dirty) == 0 {
+		s.switchWorkspace(root, open, fx)
+		return
+	}
+	if s.confirmingQuit {
+		return
+	}
+	s.confirmingQuit = true
+	flatte.Alert(fx, "switch.confirm", flatte.AlertDialog{
+		Title:   unsavedTitle(dirty, "opening "+filepath.Base(root)),
+		Message: "Your changes will be lost if you don't save them.",
+		Buttons: []string{"Save All", "Don't Save", "Cancel"},
+	}, func(s *State, button int, err error) {
+		s.confirmingQuit = false
+		switch {
+		case err != nil:
+			s.notice = "Unsaved changes — save them (⌘S) before opening another folder."
+		case button == quitSaveAll:
+			s.switchAfterSave = &switchTarget{root, open}
+			for _, f := range s.dirtyFiles() {
+				s.saveFile(f, fx)
+			}
+			s.continueAfterSave(fx)
+		case button == quitDiscard:
+			s.switchWorkspace(root, open, fx)
+		}
+	})
+}
+
+// switchWorkspace replaces the workspace with root: the tree, open files,
+// find and quick open start over; terminals keep running.
+func (s *State) switchWorkspace(root, open string, fx flatte.Effects[State]) {
+	s.root, s.scanning, s.scanErr = root, true, nil
+	s.tree = flatui.Tree{}
+	s.entries = workspace.Entry{}
+	s.dirs, s.ignored, s.pending, s.loading = map[string]bool{}, nil, nil, nil
+	s.fileCount, s.truncated = 0, false
+	s.file, s.files = &openFile{}, map[string]*openFile{}
+	s.recent = nil
+	s.find, s.quick = findState{}, quickOpen{}
+	s.openOnScan = open
+	s.notice = ""
+	s.focus.Select(int(PaneTree))
+	if open != "" {
+		s.focus.Select(int(PaneEditor))
+	}
+	s.scan(fx)
+}

@@ -59,7 +59,7 @@ func run(tui bool, snapshot, open string, dark bool) error {
 		// fall back to the terminal.
 		runOpts = append(runOpts, opts)
 	}
-	return flatte.Run(context.Background(), app.App(app.New(abs)), runOpts...)
+	return flatte.Run(context.Background(), app.App(app.NewAt(abs)), runOpts...)
 }
 
 func writeSnapshot(path string, a flatte.App[app.State], opts window.Options) error {

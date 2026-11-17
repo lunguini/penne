@@ -62,12 +62,16 @@ type State struct {
 	file  *openFile            // the file in the editor; an empty placeholder when none
 	files map[string]*openFile // every open file by path, so edits survive switching
 
-	confirmingQuit bool   // the unsaved-changes alert is up
-	quitAfterSave  bool   // "Save All" chosen: quit once every save lands
-	notice         string // a one-line message for the status bar; cleared by the next key
-	find           findState
-	quick          quickOpen
-	terms          terminals
+	confirmingQuit bool // the unsaved-changes alert is up
+	quitAfterSave  bool // "Save All" chosen: quit once every save lands
+	// switchAfterSave: "Save All" chosen before opening another folder,
+	// opened once every save lands.
+	switchAfterSave *switchTarget
+	openOnScan      string // a file to open once the workspace scan lands
+	notice          string // a one-line message for the status bar; cleared by the next key
+	find            findState
+	quick           quickOpen
+	terms           terminals
 
 	hideTree, hideSessions bool // panes the user hid (View menu, toolbar)
 	wide                   bool // the frame is wide enough for the sessions pane
@@ -130,12 +134,7 @@ func App(s *State) flatte.App[State] {
 }
 
 // Init starts the workspace scan.
-func Init(s *State, fx flatte.Effects[State]) {
-	root := s.root
-	flatte.Go(fx, "workspace.scan",
-		func(context.Context) (workspace.Tree, error) { return workspace.Scan(root, 0) },
-		func(s *State, t workspace.Tree, err error) { s.applyScan(t, err) })
-}
+func Init(s *State, fx flatte.Effects[State]) { s.scan(fx) }
 
 func (s *State) applyScan(t workspace.Tree, err error) {
 	s.scanning = false
@@ -483,7 +482,11 @@ func (s *State) toggle(id string, fx flatte.Effects[State]) {
 			kids, _, err := workspace.ScanDir(root, id, 0)
 			return kids, err
 		},
-		func(s *State, kids []workspace.Entry, err error) { s.graft(id, kids, err) })
+		func(s *State, kids []workspace.Entry, err error) {
+			if s.root == root { // not a folder of a workspace since replaced
+				s.graft(id, kids, err)
+			}
+		})
 }
 
 func (s *State) expanded(id string) bool {
@@ -528,6 +531,10 @@ func (s *State) globalKey(k flatte.KeyEvent, fx flatte.Effects[State]) bool {
 	switch {
 	case command(k, 'p'):
 		s.openQuick()
+	case command(k, 'o'):
+		s.openDialog(false, fx)
+	case primary(k) && k.Mod.Contains(flatte.ModShift) && k.Key == flatte.KeyCharacter && (k.Rune == 'o' || k.Rune == 'O'):
+		s.openDialog(true, fx)
 	case command(k, 's') && s.file.ready():
 		s.save(fx)
 	default:
