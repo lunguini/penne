@@ -32,9 +32,9 @@ const (
 // findState is the find bar: its fields, toggles, and the matches for the
 // current file's text, recomputed when any of them change.
 type findState struct {
-	open, replacing bool // shown; replace row shown
-	focused         bool // keys go to the bar rather than the code
-	inReplace       bool // the replace field has focus (else the query)
+	open, replacing bool   // shown; replace row shown
+	focused         bool   // keys go to the bar rather than the code
+	at              string // the focused control's ID (idFindQuery when "")
 	query, repl     flatui.TextField
 	opts            editor.SearchOptions
 
@@ -81,7 +81,7 @@ func (s *State) openFind(replacing bool, fx flatte.Effects[State]) {
 		f.query = flatui.TextField{}
 		f.query.InsertText(q)
 	}
-	f.open, f.focused, f.inReplace = true, true, false
+	f.open, f.focused, f.at = true, true, idFindQuery
 	f.replacing = f.replacing || replacing
 	f.query.SelectAll()
 	f.key = findKey{} // recompute
@@ -300,23 +300,31 @@ func (s *State) replaceAll(fx flatte.Effects[State]) {
 // the key (unused keys fall through to the app's global bindings).
 func (s *State) findKeyEvent(k flatte.KeyEvent, fx flatte.Effects[State]) bool {
 	f := &s.find
+	at := f.focusedControl()
 	field := &f.query
-	if f.inReplace {
+	if at == idFindReplace {
 		field = &f.repl
 	}
+	onButton := at != idFindQuery && at != idFindReplace
 	switch {
 	case k.Key == flatte.KeyEscape:
 		s.closeFind()
-	case k.Key == flatte.KeyEnter && f.inReplace && primary(k):
+	case k.Key == flatte.KeyTab && k.Mod.Contains(flatte.ModShift):
+		f.stepControl(-1)
+	case k.Key == flatte.KeyTab:
+		f.stepControl(1)
+	case onButton && (k.Key == flatte.KeyEnter || k.Key == flatte.KeyCharacter && k.Rune == ' ' && k.Mod == 0):
+		s.pressFindControl(at, fx)
+	case onButton && (k.Key == flatte.KeyLeft || k.Key == flatte.KeyRight):
+		f.stepControl(map[bool]int{true: -1, false: 1}[k.Key == flatte.KeyLeft])
+	case k.Key == flatte.KeyEnter && at == idFindReplace && primary(k):
 		s.replaceAll(fx)
-	case k.Key == flatte.KeyEnter && f.inReplace:
+	case k.Key == flatte.KeyEnter && at == idFindReplace:
 		s.replaceOne(fx)
 	case k.Key == flatte.KeyEnter && k.Mod.Contains(flatte.ModShift):
 		s.stepMatch(-1)
 	case k.Key == flatte.KeyEnter:
 		s.stepMatch(1)
-	case k.Key == flatte.KeyTab && f.replacing:
-		f.inReplace = !f.inReplace
 	case optionToggle(k, 'c'):
 		f.opts.Case = !f.opts.Case
 		s.requestFind(true, fx)
@@ -330,14 +338,56 @@ func (s *State) findKeyEvent(k flatte.KeyEvent, fx flatte.Effects[State]) bool {
 		if t := field.SelectedText(); t != "" {
 			fx.SetClipboard(t)
 		}
+	case onButton:
+		// A button takes no typing: only shortcuts (⌘G and the like) pass
+		// on, so a key never lands in the code behind the bar.
+		return !k.Mod.Contains(flatte.ModSuper) && !k.Mod.Contains(flatte.ModCtrl)
 	case field.Edit(k):
-		if !f.inReplace {
+		if at == idFindQuery {
 			s.requestFind(true, fx) // incremental search
 		}
 	default:
 		return false
 	}
 	return true
+}
+
+// findControls is the bar's focus order: Tab walks it, wrapping around.
+func (f *findState) findControls() []string {
+	c := []string{idFindQuery, idFindCase, idFindRegex, idFindWord, idFindPrev, idFindNext, idFindClose}
+	if f.replacing {
+		c = append(c, idFindReplace, idReplaceOne, idReplaceAll)
+	}
+	return c
+}
+
+// focusedControl is the control keys go to (the query when none is set or
+// the set one is gone, as the replace row hidden).
+func (f *findState) focusedControl() string {
+	for _, id := range f.findControls() {
+		if id == f.at {
+			return id
+		}
+	}
+	return idFindQuery
+}
+
+// stepControl moves the bar's focus d controls along, wrapping.
+func (f *findState) stepControl(d int) {
+	c := f.findControls()
+	i := 0
+	for j, id := range c {
+		if id == f.focusedControl() {
+			i = j
+		}
+	}
+	f.at = c[(i+d+len(c))%len(c)]
+	switch f.at { // a field takes focus with its text selected, as in a browser
+	case idFindQuery:
+		f.query.SelectAll()
+	case idFindReplace:
+		f.repl.SelectAll()
+	}
 }
 
 // optionToggle is ⌥⌘<r>: the find bar's option toggles (⌥ alone types a
@@ -353,7 +403,7 @@ func (s *State) findPaste(text string, fx flatte.Effects[State]) {
 	if i := indexNewline(text); i >= 0 {
 		text = text[:i]
 	}
-	if f.inReplace {
+	if f.focusedControl() == idFindReplace {
 		f.repl.InsertText(text)
 		return
 	}
@@ -379,11 +429,24 @@ func (s *State) findMouse(m flatte.MouseEvent, fx flatte.Effects[State]) bool {
 	}
 	switch m.Target {
 	case idFindQuery:
-		f.focused, f.inReplace = true, false
+		f.focused, f.at = true, idFindQuery
 		f.query.HandleMouse(idFindQuery, m)
 	case idFindReplace:
-		f.focused, f.inReplace = true, true
+		f.focused, f.at = true, idFindReplace
 		f.repl.HandleMouse(idFindReplace, m)
+	case idFindCase, idFindRegex, idFindWord, idFindPrev, idFindNext, idReplaceOne, idReplaceAll, idFindClose:
+		s.pressFindControl(m.Target, fx)
+	default:
+		return false
+	}
+	return true
+}
+
+// pressFindControl does what the bar's button id does (clicked, or Enter
+// or Space while it has focus).
+func (s *State) pressFindControl(id string, fx flatte.Effects[State]) {
+	f := &s.find
+	switch id {
 	case idFindCase:
 		f.opts.Case = !f.opts.Case
 		s.requestFind(true, fx)
@@ -403,10 +466,7 @@ func (s *State) findMouse(m flatte.MouseEvent, fx flatte.Effects[State]) bool {
 		s.replaceAll(fx)
 	case idFindClose:
 		s.closeFind()
-	default:
-		return false
 	}
-	return true
 }
 
 // findStatus is the bar's count: "3 of 12", "No results", or the regex
@@ -440,57 +500,75 @@ func (s *State) findStatus() string {
 	return fmt.Sprintf("%d of %d%s", cur, len(f.matches), more)
 }
 
+// findControlPoints is the height of the bar's field and buttons in a
+// window (and the side of its square buttons).
+const findControlPoints = 26
+
 // findBar is the bar's layout: the query row, and the replace row when
 // replacing.
 func (s *State) findBar(g bool) layout.Node {
 	f := &s.find
+	at := f.focusedControl()
+	// Every control in a row is as tall as the field beside it (in a
+	// window; a terminal's are one line anyway), and the one-glyph buttons
+	// are squares, so the row reads as one strip of equal parts.
+	ctlH, square := layout.Fixed(1), layout.Auto()
+	if g {
+		ctlH, square = layout.Points(findControlPoints), layout.Points(findControlPoints)
+	}
+	// Buttons draw the focus look (a ring in a window, the label reversed
+	// in a terminal) while Tab has put the bar's focus on them.
 	toggle := func(id, text string, on bool) layout.Node {
 		st := subtle
 		if on {
 			st = strong
 		}
-		return layout.Label{
-			NodeBase: layout.NodeBase{ID: id, PadLeft: 1, PadRight: 1,
-				Box: layout.Box{Selected: on, Round: true, Interactive: true}},
-			Text: text, Style: st,
+		return layout.Button{
+			NodeBase: layout.NodeBase{ID: id, W: square, H: ctlH, Box: layout.Box{Selected: on, Round: true, Interactive: true}},
+			Label:    text, Style: st, Plain: true, Focused: f.focused && at == id,
 		}
 	}
-	button := func(id, text string) layout.Node {
-		return layout.Label{
-			NodeBase: layout.NodeBase{ID: id, PadLeft: 1, PadRight: 1, Box: layout.Box{Round: true, Interactive: true}},
-			Text:     text, Style: subtle,
+	button := func(id, text string, w layout.Size) layout.Node {
+		return layout.Button{
+			NodeBase: layout.NodeBase{ID: id, W: w, H: ctlH, Box: layout.Box{Round: true, Interactive: true}},
+			Label:    text, Style: subtle, Plain: true, Focused: f.focused && at == id,
 		}
 	}
 	h := layout.Fixed(1)
 	if g {
 		h = layout.Points(36)
 	}
-	query := f.query.Layout(idFindQuery, f.focused && !f.inReplace)
+	query := f.query.Layout(idFindQuery, f.focused && at == idFindQuery)
 	query.Placeholder = "Find"
-	query.W = layout.Grow(1)
-	rows := []layout.Node{layout.Row{
-		NodeBase: layout.NodeBase{H: h, PadLeft: 1, PadRight: 1, Gap: 1},
-		Align:    layout.AlignCenter,
-		Children: []layout.Node{
-			query,
-			toggle(idFindCase, "Aa", f.opts.Case),
-			toggle(idFindRegex, ".*", f.opts.Regex),
-			toggle(idFindWord, "W", f.opts.Word),
-			layout.Label{NodeBase: layout.NodeBase{W: layout.Fixed(16)}, Text: s.findStatus(), Style: subtle, Truncate: true},
-			button(idFindPrev, "↑"),
-			button(idFindNext, "↓"),
-			button(idFindClose, "✕"),
-		},
-	}}
-	if f.replacing {
-		repl := f.repl.Layout(idFindReplace, f.focused && f.inReplace)
-		repl.Placeholder = "Replace"
-		repl.W = layout.Grow(1)
-		rows = append(rows, layout.Row{
-			NodeBase: layout.NodeBase{H: h, PadLeft: 1, PadRight: 1, Gap: 1},
-			Align:    layout.AlignCenter,
-			Children: []layout.Node{repl, button(idReplaceOne, "Replace"), button(idReplaceAll, "All")},
-		})
+	query.W, query.H = layout.Grow(1), ctlH
+	// The fields stack in one column and the buttons in another, so the
+	// find and replace fields line up at the same width.
+	line := func(kids ...layout.Node) layout.Node {
+		return layout.Row{NodeBase: layout.NodeBase{H: h, Gap: 1}, Align: layout.AlignCenter, Children: kids}
 	}
-	return layout.Col{Children: rows}
+	fields := []layout.Node{line(query)}
+	buttons := []layout.Node{line(
+		toggle(idFindCase, "Aa", f.opts.Case),
+		toggle(idFindRegex, ".*", f.opts.Regex),
+		toggle(idFindWord, "W", f.opts.Word),
+		layout.Label{NodeBase: layout.NodeBase{W: layout.Grow(1)}, Text: s.findStatus(), Style: subtle, Truncate: true},
+		button(idFindPrev, "↑", square),
+		button(idFindNext, "↓", square),
+		button(idFindClose, "✕", square),
+	)}
+	if f.replacing {
+		repl := f.repl.Layout(idFindReplace, f.focused && at == idFindReplace)
+		repl.Placeholder = "Replace"
+		repl.W, repl.H = layout.Grow(1), ctlH
+		fields = append(fields, line(repl))
+		buttons = append(buttons, line(button(idReplaceOne, "Replace", layout.Auto()), button(idReplaceAll, "All", layout.Auto())))
+	}
+	return layout.Row{NodeBase: layout.NodeBase{PadLeft: 1, PadRight: 1, Gap: 1}, Children: []layout.Node{
+		layout.Col{NodeBase: layout.NodeBase{W: layout.Grow(1)}, Children: fields},
+		layout.Col{NodeBase: layout.NodeBase{W: layout.Fixed(findButtonsW)}, Children: buttons},
+	}}
 }
+
+// findButtonsW is the width of the bar's button column (cells): the
+// toggles, room for "Invalid pattern", and the arrows.
+const findButtonsW = 44

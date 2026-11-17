@@ -86,7 +86,9 @@ func TestReplaceOneAndAll(t *testing.T) {
 		t.Fatal("⌥⌘F did not show replace")
 	}
 	typeText(d, "line 1")
-	d.Send(key(flatte.KeyTab))
+	d.Send(shiftKey(flatte.KeyTab)) // back from the query wraps to All
+	d.Send(shiftKey(flatte.KeyTab))
+	d.Send(shiftKey(flatte.KeyTab)) // the replace field
 	typeText(d, "row 1")
 	d.Send(key(flatte.KeyEnter)) // replaces the selected first match, selects the next
 	if s.file.doc.Line(0) != "row 1" || s.file.doc.SelectedText() != "line 1" || s.file.doc.Cursor().Line != 9 {
@@ -222,5 +224,63 @@ func TestFindSearchesLongFilesOffTheLoop(t *testing.T) {
 	typeText(d, "x")
 	if s.find.searching {
 		t.Fatal("an edit started a full search")
+	}
+}
+
+func shiftKey(k flatte.Key) flatte.KeyEvent { return flatte.KeyEvent{Key: k, Mod: flatte.ModShift} }
+
+// Tab walks the find bar's controls and never reaches the code: a Tab with
+// a match selected must not type over it.
+func TestFindTabWalksTheBar(t *testing.T) {
+	d, _ := editing(t, "long.txt")
+	s := d.State()
+	d.Send(cmdKey('f'))
+	typeText(d, "line 1")
+	before := s.file.doc.Line(0)
+	want := []string{idFindCase, idFindRegex, idFindWord, idFindPrev, idFindNext, idFindClose, idFindQuery}
+	for _, id := range want {
+		d.Send(key(flatte.KeyTab))
+		if got := s.find.focusedControl(); got != id {
+			t.Fatalf("Tab went to %q, want %q", got, id)
+		}
+	}
+	if s.file.doc.Line(0) != before || s.file.doc.SelectedText() != "line 1" {
+		t.Fatalf("Tab edited the code: line0=%q selected=%q", s.file.doc.Line(0), s.file.doc.SelectedText())
+	}
+	d.Send(shiftKey(flatte.KeyTab))
+	if got := s.find.focusedControl(); got != idFindClose {
+		t.Fatalf("Shift+Tab from the query went to %q", got)
+	}
+
+	// Space or Enter presses the focused button; typing on one goes nowhere.
+	d.Send(key(flatte.KeyTab)) // query
+	d.Send(key(flatte.KeyTab)) // Aa
+	d.Send(flatte.KeyEvent{Key: flatte.KeyCharacter, Rune: ' '})
+	if !s.find.opts.Case {
+		t.Fatal("Space on Aa did not toggle case")
+	}
+	typeText(d, "xyz")
+	if s.find.query.Value != "line 1" || s.file.doc.Line(0) != before {
+		t.Fatalf("typing on a button: query=%q line0=%q", s.find.query.Value, s.file.doc.Line(0))
+	}
+	d.Send(key(flatte.KeyRight)) // .*
+	d.Send(key(flatte.KeyRight)) // W
+	d.Send(key(flatte.KeyRight)) // ↑
+	d.Send(key(flatte.KeyRight)) // ↓
+	cur := s.find.current
+	d.Send(key(flatte.KeyEnter))
+	if s.find.current == cur {
+		t.Fatal("Enter on ↓ did not step to the next match")
+	}
+	frame := frameText(d.Frame())
+	if !strings.Contains(frame, "line 1") {
+		t.Fatalf("frame lost the query:\n%s", frame)
+	}
+
+	// Hiding the replace row while focus is in it puts focus back on the query.
+	s.find.replacing, s.find.at = true, idReplaceAll
+	s.find.replacing = false
+	if got := s.find.focusedControl(); got != idFindQuery {
+		t.Fatalf("hidden control kept focus: %q", got)
 	}
 }
