@@ -341,8 +341,13 @@ func TestCodePaletteFollowsAppearance(t *testing.T) {
 	if flatest.CleanFrame(dark) != flatest.CleanFrame(light) {
 		t.Error("palettes changed the text, not just its color")
 	}
-	if !strings.Contains(dark, darkCode.kinds[syntax.KindKeyword].Render("package")) {
+	// "import" is off the cursor's line, so it carries only its kind's style
+	// (line 1, the cursor's, also has the current-line background).
+	if !strings.Contains(dark, darkCode.kinds[syntax.KindKeyword].Render("import")) {
 		t.Errorf("dark keyword not styled: %q", dark)
+	}
+	if !strings.Contains(strings.Split(dark, "\n")[0], "48;2;34;37;43") {
+		t.Errorf("the cursor's line has no current-line background: %q", strings.Split(dark, "\n")[0])
 	}
 }
 

@@ -213,6 +213,7 @@ func (s *State) tabStrip(g bool) layout.Node {
 		h = layout.Points(34)
 	}
 	kids := make([]layout.Node, 0, len(s.tabs)+1)
+	crowded := s.tabNameWidth() > 0 // more tabs than fit at their names' width
 	for i, t := range s.tabs {
 		cur := t.path == s.file.path
 		st := subtle
@@ -225,26 +226,33 @@ func (s *State) tabStrip(g bool) layout.Node {
 			mark = layout.Label{NodeBase: layout.NodeBase{ID: s.id(tabClosPrefix) + strconv.Itoa(i), W: layout.Fixed(2)}, Text: "● ", Style: subtle}
 		}
 		tabKids := []layout.Node{}
-		if g {
+		if g && !crowded { // crowded tabs keep the room for their names
 			icon := layout.IconFile
 			if t.path == settingsTab {
 				icon = layout.IconGear
 			}
 			tabKids = append(tabKids, layout.Icon{NodeBase: layout.NodeBase{W: layout.Fixed(2)}, Name: icon, Style: subtle})
 		}
-		tabKids = append(tabKids, layout.Label{Text: s.tabName(t.path), Style: st, Truncate: true}, mark)
+		label := layout.Label{Text: s.tabName(t.path), Style: st, Truncate: true}
+		tabW := layout.Auto()
+		if crowded { // the tabs share the strip equally; long names end in …
+			label.W, tabW = layout.Grow(1), layout.Grow(1)
+		}
+		tabKids = append(tabKids, label, mark)
 		kids = append(kids, layout.Row{
-			NodeBase: layout.NodeBase{ID: s.id(tabPrefix) + strconv.Itoa(i), H: h, PadLeft: 1, Gap: 1, Box: layout.Box{Selected: cur && s.idp == "", Round: true, Interactive: true}}, // only the active pane's shows selected
+			NodeBase: layout.NodeBase{ID: s.id(tabPrefix) + strconv.Itoa(i), W: tabW, H: h, PadLeft: 1, Gap: 1, Box: layout.Box{Selected: cur && s.idp == "", Round: true, Interactive: true}}, // only the active pane's shows selected
 			Align:    layout.AlignCenter,
 			Children: tabKids,
 		})
 	}
 	// The shown file's folder, as a breadcrumb after the tabs.
 	crumb := ""
-	if dir := parentPath(s.file.path); dir != "" && !s.settingsShown() {
+	if dir := parentPath(s.file.path); dir != "" && !s.settingsShown() && !crowded {
 		crumb = strings.ReplaceAll(dir, "/", " › ")
 	}
-	kids = append(kids, layout.Label{NodeBase: layout.NodeBase{W: layout.Grow(1), PadLeft: 2}, Text: crumb, Style: subtle, Truncate: true})
+	if !crowded {
+		kids = append(kids, layout.Label{NodeBase: layout.NodeBase{W: layout.Grow(1), PadLeft: 2}, Text: crumb, Style: subtle, Truncate: true})
+	}
 	return layout.Row{NodeBase: layout.NodeBase{ID: s.id(idTabs), H: h, PadLeft: 1, PadRight: 1, Gap: 1}, Align: layout.AlignCenter, Children: kids}
 }
 
@@ -264,4 +272,25 @@ func (s *State) tabName(path string) string {
 		}
 	}
 	return name
+}
+
+// tabOverhead is a tab's cells besides its name: padding, icon, gaps, and
+// its ✕ (or ●).
+const tabOverhead = 7
+
+// tabNameWidth is the most cells a tab's name gets so every tab fits the
+// strip (0: they fit as they are), at least a few characters each.
+func (s *State) tabNameWidth() int {
+	avail := s.editorBody.W - 2
+	if avail <= 0 || len(s.tabs) == 0 {
+		return 0
+	}
+	need := 0
+	for _, t := range s.tabs {
+		need += len([]rune(s.tabName(t.path))) + tabOverhead
+	}
+	if need <= avail {
+		return 0
+	}
+	return max(avail/len(s.tabs)-tabOverhead, 6)
 }

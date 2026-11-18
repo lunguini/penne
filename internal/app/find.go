@@ -551,7 +551,7 @@ func (s *State) findBar(g bool) layout.Node {
 		toggle(idFindCase, "Aa", f.opts.Case),
 		toggle(idFindRegex, ".*", f.opts.Regex),
 		toggle(idFindWord, "W", f.opts.Word),
-		layout.Label{NodeBase: layout.NodeBase{W: layout.Grow(1)}, Text: s.findStatus(), Style: subtle, Truncate: true},
+		layout.Label{NodeBase: layout.NodeBase{W: layout.Fixed(findStatusW)}, Text: s.findStatus(), Style: subtle, Truncate: true},
 		button(idFindPrev, "↑", square),
 		button(idFindNext, "↓", square),
 		button(idFindClose, "✕", square),
@@ -565,10 +565,9 @@ func (s *State) findBar(g bool) layout.Node {
 	}
 	return layout.Row{NodeBase: layout.NodeBase{PadLeft: 1, PadRight: 1, Gap: 1}, Children: []layout.Node{
 		layout.Col{NodeBase: layout.NodeBase{W: layout.Grow(1)}, Children: fields},
-		layout.Col{NodeBase: layout.NodeBase{W: layout.Fixed(findButtonsW)}, Children: buttons},
+		layout.Col{Children: buttons}, // as wide as its buttons
 	}}
 }
 
-// findButtonsW is the width of the bar's button column (cells): the
-// toggles, room for "Invalid pattern", and the arrows.
-const findButtonsW = 44
+// findStatusW is the count's width (cells): room for "Invalid pattern".
+const findStatusW = 16

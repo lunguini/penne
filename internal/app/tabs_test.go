@@ -3,6 +3,7 @@ package app
 import (
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"unicode/utf8"
@@ -220,4 +221,28 @@ func menuEvent(id string) flatte.MenuEvent { return flatte.MenuEvent{ID: id} }
 func fakeTerminal(t *testing.T) *terminal {
 	t.Helper()
 	return &terminal{screen: term.NewScreen(80, 10, term.NewQueue())}
+}
+
+// Many tabs share the strip: names are capped so all of them fit.
+func TestTabsShareTheStrip(t *testing.T) {
+	s := New(t.TempDir())
+	s.editorBody.W = 80
+	s.tabs = []editorTab{{path: "a.go"}, {path: "b.go"}}
+	if w := s.tabNameWidth(); w != 0 {
+		t.Fatalf("two short tabs capped to %d", w)
+	}
+	for i := range 2 {
+		s.tabs = append(s.tabs, editorTab{path: strings.Repeat("x", 30) + strconv.Itoa(i) + ".go"})
+	}
+	// Four tabs in 78 usable cells: each name gets 78/4 less the overhead,
+	// and then they all fit.
+	if w := s.tabNameWidth(); w != 78/4-tabOverhead || 4*(w+tabOverhead) > 78 {
+		t.Fatalf("cap %d for 4 tabs", w)
+	}
+	for i := range 20 {
+		s.tabs = append(s.tabs, editorTab{path: strings.Repeat("y", 10) + strconv.Itoa(i) + ".go"})
+	}
+	if w := s.tabNameWidth(); w != 6 {
+		t.Fatalf("too many tabs: cap %d, want the 6-cell minimum", w)
+	}
 }

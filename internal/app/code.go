@@ -2,6 +2,8 @@ package app
 
 import (
 	"fmt"
+	"github.com/charmbracelet/x/ansi"
+	"image/color"
 	"slices"
 	"sort"
 	"strings"
@@ -151,6 +153,14 @@ type codeStyle struct {
 	selection lipgloss.Style
 	match     lipgloss.Style // a find match's background
 	caret     lipgloss.Style // a secondary cursor's cell, where carets are cells
+	line      color.Color    // the cursor's line's background (nil: not this line)
+}
+
+// currentLine is the cursor's line's background: barely off the editor's,
+// so it marks the line without competing with selections and matches.
+var currentLine = map[bool]color.Color{
+	true:  lipgloss.Color("#22252b"),
+	false: lipgloss.Color("#f3f5f8"),
 }
 
 // codeLines renders the visible slice: a right-aligned gutter, then each
@@ -179,12 +189,15 @@ func (s *State) codeLines(a flatte.Appearance, withCarets bool) string {
 		if f.colors != nil {
 			spans = f.colors.Line(i)
 		}
-		gst := pal.gutter
+		gst, lst := pal.gutter, st
 		if i == cursorLine {
 			gst = pal.gutterCur
+			if !f.doc.Multi() {
+				lst.line = currentLine[a.Dark()]
+			}
 		}
-		out = append(out, gst.Render(fmt.Sprintf(" %*d   ", gutterW, i+1))+
-			renderLine(f.doc.Line(i), spans, sels[i], st))
+		out = append(out, gst.Render(fmt.Sprintf(" %*d   ", gutterW, i+1))+fillLine(
+			renderLine(f.doc.Line(i), spans, sels[i], lst), lst.line, s.editorBody.W-gutterW-4))
 	}
 	return strings.Join(out, "\n")
 }
@@ -250,6 +263,8 @@ func renderLine(line string, spans []syntax.Span, sel lineSel, st codeStyle) str
 			style, styled = style.Background(st.selection.GetBackground()), true
 		case in(sel.marks, a, z):
 			style, styled = style.Background(st.match.GetBackground()), true
+		case st.line != nil:
+			style, styled = style.Background(st.line), true
 		}
 		// A secondary caret sits on the segment's first grapheme (carets are
 		// cuts); the rest of the segment is one styled run.
@@ -286,4 +301,16 @@ func renderLine(line string, spans []syntax.Span, sel lineSel, st codeStyle) str
 		b.WriteString(st.selection.Render(" "))
 	}
 	return b.String()
+}
+
+// fillLine pads a rendered line with bg to width cells (the current line's
+// band across the view); without bg, or already that wide, it is unchanged.
+func fillLine(rendered string, bg color.Color, width int) string {
+	if bg == nil {
+		return rendered
+	}
+	if pad := width - ansi.StringWidth(rendered); pad > 0 {
+		rendered += lipgloss.NewStyle().Background(bg).Render(strings.Repeat(" ", pad))
+	}
+	return rendered
 }
