@@ -19,15 +19,15 @@ import (
 // are deliberately quiet: keywords, strings, comments, and literals carry
 // color; identifiers stay plain text so structure reads before decoration.
 type codePalette struct {
-	gutter lipgloss.Style
-	kinds  map[syntax.Kind]lipgloss.Style
+	gutter, gutterCur lipgloss.Style // line numbers; the cursor's line's
+	kinds             map[syntax.Kind]lipgloss.Style
 }
 
 func fg(hex string) lipgloss.Style { return lipgloss.NewStyle().Foreground(lipgloss.Color(hex)) }
 
 var (
 	darkCode = codePalette{
-		gutter: fg("#5c6370"),
+		gutter: fg("#5c6370"), gutterCur: fg("#c8ccd4"),
 		kinds: map[syntax.Kind]lipgloss.Style{
 			syntax.KindKeyword:     fg("#c59cf0"),
 			syntax.KindString:      fg("#9fd39a"),
@@ -48,7 +48,7 @@ var (
 		},
 	}
 	lightCode = codePalette{
-		gutter: fg("#a0a4ab"),
+		gutter: fg("#a0a4ab"), gutterCur: fg("#3b3f45"),
 		kinds: map[syntax.Kind]lipgloss.Style{
 			syntax.KindKeyword:     fg("#8133d6"),
 			syntax.KindString:      fg("#2c7a33"),
@@ -172,13 +172,18 @@ func (s *State) codeLines(a flatte.Appearance, withCarets bool) string {
 	end := min(f.scroll+rows, f.doc.Lines())
 	sels := s.lineSelections(f.scroll, end, withCarets)
 	gutterW := gutterWidth(f.doc.Lines()) - 4
+	cursorLine := f.doc.Cursor().Line
 	out := make([]string, 0, max(end-f.scroll, 0))
 	for i := f.scroll; i < end; i++ {
 		var spans []syntax.Span
 		if f.colors != nil {
 			spans = f.colors.Line(i)
 		}
-		out = append(out, pal.gutter.Render(fmt.Sprintf(" %*d   ", gutterW, i+1))+
+		gst := pal.gutter
+		if i == cursorLine {
+			gst = pal.gutterCur
+		}
+		out = append(out, gst.Render(fmt.Sprintf(" %*d   ", gutterW, i+1))+
 			renderLine(f.doc.Line(i), spans, sels[i], st))
 	}
 	return strings.Join(out, "\n")

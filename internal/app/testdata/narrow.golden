@@ -1,10 +1,10 @@
- project   10 items            Go to file…     ^P             Files   Terminal
+ project                       Go to file…     ^P             Files   Terminal
   FILES                 │
  ▸ build                │  No file open
- ▸ cmd                  │  Choose a file in the sidebar.
- ▸ docs                 │
-   .gitignore           │
-   logo.bin             │
+ ▸ cmd                  │
+ ▸ docs                 │  ^P      Go to file
+   .gitignore           │  ^O      Open a file
+   logo.bin             │  Enter   Open the file selected in the sidebar
    long.txt             │
    README.md            │
                         │
@@ -21,5 +21,5 @@
                         │
                         │
                         │
-                                     ⌘P go to file   ⌘S save   Tab: switch pane
+                                     ^P go to file   ^S save   Tab: switch pane
 [title project — Penne]

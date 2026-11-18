@@ -2,6 +2,7 @@ package app
 
 import (
 	"fmt"
+	"github.com/lunguini/penne/internal/syntax"
 	"slices"
 	"strings"
 
@@ -76,7 +77,7 @@ func View(s *State, ctx flatte.RenderContext) flatte.Frame {
 		hrule(g),
 		layout.Row{NodeBase: layout.NodeBase{H: layout.Grow(1)}, Children: cols},
 		hrule(g),
-		s.status(),
+		s.status(g),
 	}
 	if s.quick.open {
 		kids = slices.Insert(kids, 1, quickAnchor(ctx.Width))
@@ -108,9 +109,7 @@ func (s *State) header(g bool) layout.Node {
 	case s.scanErr != nil:
 		info = "Scan failed"
 	case s.truncated:
-		info = fmt.Sprintf("%d+ items (truncated)", s.fileCount)
-	default:
-		info = fmt.Sprintf("%d items", s.fileCount)
+		info = fmt.Sprintf("%d+ files (not all shown)", s.fileCount)
 	}
 	base := layout.NodeBase{H: layout.Fixed(1), PadLeft: 1, PadRight: 1}
 	var lead []layout.Node
@@ -132,7 +131,10 @@ func (s *State) header(g bool) layout.Node {
 	)}
 }
 
-func (s *State) status() layout.Node {
+// status is the bottom bar: a notice and the cursor on the left; the
+// file's language, line endings and encoding on the right (a terminal,
+// which has no menus, keeps the key hints instead).
+func (s *State) status(g bool) layout.Node {
 	var left []layout.Run
 	if s.notice != "" {
 		left = append(left, layout.Run{Text: s.notice, Style: strong}, layout.Run{Text: "   ", Style: subtle})
@@ -146,14 +148,25 @@ func (s *State) status() layout.Node {
 		case f.saveErr != nil:
 			left = append(left, layout.Run{Text: "   Save failed: " + f.saveErr.Error(), Style: strong})
 		}
-		if s.file.lang != "" {
-			left = append(left, layout.Run{Text: "   " + s.file.lang, Style: subtle})
+	}
+	right := "^P go to file   ^S save   Tab: switch pane"
+	if f := s.file; !g && f.ready() && f.lang != "" {
+		left = append(left, layout.Run{Text: "   " + syntax.DisplayName(f.lang), Style: subtle})
+	}
+	if g {
+		right = ""
+		if f := s.file; f.ready() {
+			eol := "LF"
+			if f.crlf {
+				eol = "CRLF"
+			}
+			right = syntax.DisplayName(f.lang) + "   " + eol + "   UTF-8"
 		}
 	}
 	return layout.Row{NodeBase: layout.NodeBase{H: layout.Fixed(1), PadLeft: 1, PadRight: 1}, Align: layout.AlignCenter, Children: []layout.Node{
 		layout.Label{Runs: left, Truncate: true},
 		layout.NewSpacer(),
-		layout.Label{Text: "⌘P go to file   ⌘S save   Tab: switch pane", Style: subtle, Truncate: true},
+		layout.Label{Text: right, Style: subtle, Truncate: true},
 	}}
 }
 
@@ -246,7 +259,7 @@ func (s *State) editorPane(g bool, a flatte.Appearance) layout.Node {
 	var content layout.Node
 	switch {
 	case s.file.path == "":
-		content = emptyState("No file open", "Choose a file in the sidebar.")
+		content = s.welcome(g)
 	case s.file.loading:
 		content = note("Loading…")
 	case s.file.err != nil:
@@ -371,4 +384,21 @@ func ignoredStyle(a flatte.Appearance) layout.TextStyle {
 		return layout.TextStyle{Fg: lipgloss.Color("#5f646d")}
 	}
 	return layout.TextStyle{Fg: lipgloss.Color("#a9adb3")}
+}
+
+// welcome is the editor with no file open: the ways to open one.
+func (s *State) welcome(g bool) layout.Node {
+	type way struct{ keys, what string }
+	ways := []way{{"⌘P", "Go to file"}, {"⌘O", "Open a file"}, {"⇧⌘O", "Open a folder"}, {"⌘J", "Terminal"}}
+	if !g {
+		ways = []way{{"^P", "Go to file"}, {"^O", "Open a file"}, {"Enter", "Open the file selected in the sidebar"}}
+	}
+	rows := []layout.Node{layout.Label{Text: "No file open", Style: body}, layout.Label{}}
+	for _, w := range ways {
+		rows = append(rows, layout.Row{NodeBase: layout.NodeBase{Gap: 2}, Children: []layout.Node{
+			layout.Label{NodeBase: layout.NodeBase{W: layout.Fixed(6)}, Text: w.keys, Style: strong},
+			layout.Label{Text: w.what, Style: subtle},
+		}})
+	}
+	return layout.Col{NodeBase: layout.NodeBase{W: layout.Grow(1), H: layout.Grow(1), PadLeft: 2, PadRight: 2, PadTop: 1}, Children: rows}
 }

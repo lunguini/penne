@@ -109,3 +109,17 @@ func TestUnsupportedLanguageHasNoChunksToDo(t *testing.T) {
 		t.Fatalf("Language(go) = %q %v", name, ok)
 	}
 }
+
+func TestPlainTextAndDisplayNames(t *testing.T) {
+	if _, ok := Language("notes/long.txt"); ok {
+		t.Fatal(".txt highlighted as a grammar (vimdoc)")
+	}
+	if lang, ok := Language("main.go"); !ok || DisplayName(lang) != "Go" {
+		t.Fatalf("main.go: %q %v", lang, ok)
+	}
+	for in, want := range map[string]string{"": "Plain Text", "markdown": "Markdown", "cpp": "C++", "elm": "Elm"} {
+		if got := DisplayName(in); got != want {
+			t.Errorf("DisplayName(%q) = %q, want %q", in, got, want)
+		}
+	}
+}

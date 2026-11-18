@@ -4,6 +4,7 @@
 package syntax
 
 import (
+	"path/filepath"
 	"sort"
 	"strings"
 	"sync"
@@ -84,6 +85,9 @@ var (
 )
 
 func highlighterFor(path string) (*highlighter, string, bool) {
+	if plainText(path) {
+		return nil, "", false
+	}
 	e := grammars.DetectLanguage(path)
 	if e == nil || e.HighlightQuery == "" {
 		return nil, "", false
@@ -185,4 +189,34 @@ func KindOf(capture string) Kind {
 		}
 	}
 	return KindNone
+}
+
+// plainText reports files that are prose, whatever a grammar claims:
+// .txt is vim's help format to tree-sitter, but a notes file anywhere else.
+func plainText(path string) bool {
+	ext := strings.ToLower(filepath.Ext(path))
+	return ext == ".txt" || ext == ".log"
+}
+
+// DisplayName is how a language is named to people (the status bar): the
+// grammar's name as editors spell it, "Plain Text" for none.
+func DisplayName(lang string) string {
+	if lang == "" {
+		return "Plain Text"
+	}
+	if n, ok := displayNames[lang]; ok {
+		return n
+	}
+	return strings.ToUpper(lang[:1]) + lang[1:]
+}
+
+var displayNames = map[string]string{
+	"go": "Go", "gomod": "Go Module", "gosum": "Go Checksums", "javascript": "JavaScript", "typescript": "TypeScript",
+	"tsx": "TSX", "jsx": "JSX", "python": "Python", "rust": "Rust", "markdown": "Markdown", "json": "JSON",
+	"yaml": "YAML", "toml": "TOML", "bash": "Shell", "fish": "Fish", "html": "HTML", "css": "CSS", "scss": "SCSS",
+	"c": "C", "cpp": "C++", "c_sharp": "C#", "java": "Java", "kotlin": "Kotlin", "swift": "Swift", "ruby": "Ruby",
+	"php": "PHP", "sql": "SQL", "lua": "Lua", "make": "Makefile", "dockerfile": "Dockerfile", "xml": "XML",
+	"vue": "Vue", "svelte": "Svelte", "zig": "Zig", "elixir": "Elixir", "haskell": "Haskell", "ocaml": "OCaml",
+	"proto": "Protocol Buffers", "graphql": "GraphQL", "hcl": "HCL", "terraform": "Terraform", "nix": "Nix",
+	"vimdoc": "Vim Help", "diff": "Diff", "gitignore": "Ignore",
 }

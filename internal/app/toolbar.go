@@ -26,8 +26,15 @@ const (
 func toolButton(id string, icon layout.IconName, word string, on, g bool) layout.Node {
 	box := layout.Box{Selected: on, Round: true, Interactive: true}
 	if g {
+		// A window shows the state in the icon (bright on, dim off) rather
+		// than a filled block, as Zed's and Xcode's toolbars do.
+		st := subtle
+		if on {
+			st = layout.TextStyle{}
+		}
+		box.Selected = false
 		return layout.Row{NodeBase: layout.NodeBase{ID: id, W: layout.Points(30), H: layout.Points(26), Box: box}, Align: layout.AlignCenter,
-			Children: []layout.Node{layout.Icon{NodeBase: layout.NodeBase{W: layout.Grow(1)}, Name: icon, Style: subtle}}}
+			Children: []layout.Node{layout.Icon{NodeBase: layout.NodeBase{W: layout.Grow(1)}, Name: icon, Style: st}}}
 	}
 	st := subtle
 	if on {
