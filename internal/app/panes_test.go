@@ -94,3 +94,24 @@ func TestPaneOf(t *testing.T) {
 		t.Fatal("bad prefix accepted")
 	}
 }
+
+// A page (Settings) in an inactive pane draws as that page, not as the
+// empty editor's welcome.
+func TestInactivePaneShowsItsPage(t *testing.T) {
+	d, _ := editing(t, "long.txt")
+	s := d.State()
+	d.Send(cmdKey('\\'))
+	d.Send(cmdKey(','))
+	d.Settle()
+	if s.pane != 1 || !s.settingsShown() {
+		t.Fatalf("pane %d shows %q", s.pane, s.file.path)
+	}
+	d.Send(cmdKey('1'))
+	if s.pane != 0 || s.settingsShown() {
+		t.Fatalf("⌘1: pane %d shows %q", s.pane, s.file.path)
+	}
+	text := frameText(d.Frame())
+	if !strings.Contains(text, "Insert spaces for Tab") {
+		t.Fatalf("the inactive pane does not show Settings:\n%s", text)
+	}
+}

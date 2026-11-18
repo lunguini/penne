@@ -205,7 +205,9 @@ func (s *State) viewState(i int, v editorView) *State {
 	c.find = findState{}
 	c.focus.Select(int(PaneTree)) // no caret
 	c.file = &openFile{}
-	if f, ok := s.files[v.path]; ok {
+	if isPage(v.path) {
+		c.file = &openFile{path: v.path}
+	} else if f, ok := s.files[v.path]; ok {
 		fc := *f
 		fc.scroll, fc.frac = v.scroll, v.frac
 		if fc.ready() {

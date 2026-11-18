@@ -71,6 +71,9 @@ type State struct {
 	tabs     []editorTab          // the editor's tabs, in order; s.file is one of them
 	agents   agentState           // agent sessions reported by their hooks
 	settings settingsState        // the user's settings and the Settings page
+	diffs    map[string]*diffView // open diff tabs by the file they show
+	// diffUnified: diffs show unified even where side by side fits.
+	diffUnified bool
 	// panes are the editor's split panes, left to right (none: not split);
 	// pane is the active one, whose live state is s.tabs and s.file (its
 	// entry is stale until another pane becomes active).
@@ -99,7 +102,7 @@ type State struct {
 
 // New returns the state for a workspace rooted at root.
 func New(root string) *State {
-	s := &State{root: root, dirs: map[string]bool{}, scanning: true, file: &openFile{}, files: map[string]*openFile{}, wide: true}
+	s := &State{root: root, dirs: map[string]bool{}, scanning: true, file: &openFile{}, files: map[string]*openFile{}, diffs: map[string]*diffView{}, wide: true}
 	s.focus.SetCount(int(paneCount))
 	return s
 }
@@ -206,6 +209,7 @@ func (s *State) treeNodes(es []workspace.Entry) []flatui.TreeNode {
 func Handle(s *State, ev flatte.Event, fx flatte.Effects[State]) {
 	defer s.requestFind(false, fx)            // edits and file switches keep the matches current
 	defer func() { s.colorize(s.file, fx) }() // scrolling colors what comes into view (the file as of the end)
+	defer s.refreshDiffs()                    // diffs follow edits to their files
 	switch e := ev.(type) {
 	case flatte.LayoutEvent:
 		s.adoptLayout(e.Rects)
@@ -319,7 +323,11 @@ func (s *State) mouse(m flatte.MouseEvent, fx flatte.Effects[State]) {
 			return
 		}
 		if s.barDrag {
-			s.scrollToBar(m)
+			if dv := s.shownDiff(); dv != nil {
+				s.diffToBar(dv, m)
+			} else {
+				s.scrollToBar(m)
+			}
 			return
 		}
 		if s.dragging {
@@ -345,7 +353,7 @@ func (s *State) mouse(m flatte.MouseEvent, fx flatte.Effects[State]) {
 		s.focus.Select(int(PaneEditor))
 		return
 	}
-	if m.Button == flatte.MouseLeft && s.settingsClick(m, fx) {
+	if m.Button == flatte.MouseLeft && (s.settingsClick(m, fx) || s.diffClick(m.Target)) {
 		return
 	}
 	if s.settingsShown() && (m.Button == flatte.MouseWheelUp || m.Button == flatte.MouseWheelDown) && s.overSettings(m.Target) {
@@ -360,7 +368,11 @@ func (s *State) mouse(m flatte.MouseEvent, fx flatte.Effects[State]) {
 	case m.Target == idEditorBar && m.Button == flatte.MouseLeft:
 		s.focus.Select(int(PaneEditor))
 		s.barDrag = true
-		s.scrollToBar(m)
+		if dv := s.shownDiff(); dv != nil {
+			s.diffToBar(dv, m)
+		} else {
+			s.scrollToBar(m)
+		}
 	case m.Target == idEditorBody || m.Target == idEditorPane || m.Target == idEditorBar:
 		switch m.Button {
 		case flatte.MouseWheelUp, flatte.MouseWheelDown:
@@ -373,7 +385,11 @@ func (s *State) mouse(m flatte.MouseEvent, fx flatte.Effects[State]) {
 				lines = float64(int(s.stepWheel))
 				s.stepWheel -= lines
 			}
-			s.scrollBy(lines)
+			if dv := s.shownDiff(); dv != nil {
+				s.scrollDiff(dv, lines)
+			} else {
+				s.scrollBy(lines)
+			}
 		case flatte.MouseLeft:
 			s.focus.Select(int(PaneEditor))
 			if m.Target == idEditorBody {
@@ -444,7 +460,7 @@ func (s *State) key(k flatte.KeyEvent, fx flatte.Effects[State]) {
 	// The editor takes keys first: Tab types a tab there. Escape steps back:
 	// extra cursors, then the selection, then focus to the files.
 	if s.focused() == PaneEditor {
-		if s.settingsKey(k, fx) {
+		if s.settingsKey(k, fx) || s.diffKey(k) {
 			return
 		}
 		if s.find.open && s.find.focused && s.findKeyEvent(k, fx) {
@@ -619,6 +635,8 @@ func (s *State) globalKey(k flatte.KeyEvent, fx flatte.Effects[State]) bool {
 		s.openDialog(true, fx)
 	case command(k, 's') && s.file.ready():
 		s.save(fx)
+	case isShowChanges(k):
+		s.showChanges(fx)
 	case command(k, '\\'):
 		s.splitEditor()
 	case k.Key == flatte.KeyCharacter && k.Mod == flatte.ModSuper && k.Rune >= '1' && k.Rune <= '4':

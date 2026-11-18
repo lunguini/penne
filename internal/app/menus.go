@@ -37,6 +37,9 @@ const (
 	mNewAgent      = "agents.new"
 	mNextTab       = "view.nextTab"
 	mPrevTab       = "view.prevTab"
+	mShowChanges   = "review.changes"
+	mNextChange    = "review.next"
+	mPrevChange    = "review.prev"
 )
 
 func cmdChord(r rune, extra ...flatte.Mod) flatte.KeyEvent {
@@ -81,6 +84,13 @@ func Menus(s *State) []flatte.Menu {
 	prevTab.Disabled = len(s.tabs) < 2
 	splitItem := item(mSplit, "Split Editor", cmdChord('\\'))
 	splitItem.Disabled = !s.file.ready() || len(s.panes) >= maxPanes
+	changes := item(mShowChanges, "Show Changes", cmdChord('d', flatte.ModShift))
+	if s.shownDiff() != nil {
+		changes.Label = "Show File"
+	}
+	nextChange := item(mNextChange, "Next Change", cmdChord(']', flatte.ModAlt))
+	prevChange := item(mPrevChange, "Previous Change", cmdChord('[', flatte.ModAlt))
+	nextChange.Disabled, prevChange.Disabled = s.shownDiff() == nil, s.shownDiff() == nil
 	connect := flatte.MenuItem{ID: mConnectClaude, Label: "Connect Claude Code…", Disabled: s.agents.url == ""}
 	if s.agents.installed {
 		connect.Label = "Disconnect Claude Code"
@@ -118,6 +128,7 @@ func Menus(s *State) []flatte.Menu {
 			item(mNextMatch, "Add Next Occurrence", cmdChord('d')),
 		}},
 		{Title: "View", Items: []flatte.MenuItem{files, agents, termItem, sep, nextTab, prevTab, sep, splitItem}},
+		{Title: "Review", Items: []flatte.MenuItem{changes, sep, nextChange, prevChange}},
 		{Title: "Agents", Items: []flatte.MenuItem{item(mNewAgent, "New Agent Session", cmdChord('n', flatte.ModAlt)), sep, connect}},
 		{Title: "Terminal", Items: []flatte.MenuItem{
 			item(mNewTerm, "New Terminal", cmdChord('t')),
@@ -167,6 +178,12 @@ func (s *State) menu(id string, fx flatte.Effects[State]) {
 		}
 	case mSplit:
 		s.splitEditor()
+	case mShowChanges:
+		s.showChanges(fx)
+	case mNextChange:
+		s.stepChange(1)
+	case mPrevChange:
+		s.stepChange(-1)
 	case mNextTab:
 		s.stepTab(1, fx)
 	case mPrevTab:

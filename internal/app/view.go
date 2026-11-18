@@ -98,6 +98,9 @@ func (s *State) title() string {
 	if s.settingsShown() {
 		return "Settings — " + name
 	}
+	if p, ok := diffOf(s.file.path); ok {
+		return "Changes: " + p + " — " + name
+	}
 	if s.file.path != "" {
 		dot := ""
 		if s.file.ready() && s.file.doc.Dirty() {
@@ -271,6 +274,8 @@ func (s *State) editorPane(g bool, a flatte.Appearance) layout.Node {
 		content = s.welcome(g)
 	case s.settingsShown():
 		content = s.settingsPage(g)
+	case s.shownDiff() != nil:
+		content = s.diffBody(s.shownDiff(), a)
 	case s.file.loading:
 		content = note("Loading…")
 	case s.file.err != nil:
@@ -294,13 +299,19 @@ func (s *State) editorPane(g bool, a flatte.Appearance) layout.Node {
 		if s.find.open {
 			kids = append(kids, s.findBar(g), hrule(g))
 		}
+		if dv := s.shownDiff(); dv != nil {
+			kids = append(kids, s.diffBar(dv, g, a), hrule(g))
+		}
 	}
 	var body layout.Node = layout.Col{
 		NodeBase: layout.NodeBase{ID: s.id(idEditorBody), W: layout.Grow(1), H: layout.Grow(1)},
 		Children: []layout.Node{content},
 	}
-	if s.file.ready() {
+	switch dv := s.shownDiff(); {
+	case s.file.ready():
 		body = layout.Row{NodeBase: layout.NodeBase{W: layout.Grow(1), H: layout.Grow(1)}, Children: []layout.Node{body, s.editorBar()}}
+	case dv != nil && !dv.loading && dv.err == nil:
+		body = layout.Row{NodeBase: layout.NodeBase{W: layout.Grow(1), H: layout.Grow(1)}, Children: []layout.Node{body, s.diffScrollBar(dv)}}
 	}
 	kids = append(kids, body)
 	return layout.Col{

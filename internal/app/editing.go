@@ -39,7 +39,7 @@ type openFile struct {
 
 // ready reports a file that loaded and can be edited.
 func (f *openFile) ready() bool {
-	return f.path != "" && f.path != settingsTab && !f.loading && f.err == nil // the Settings page is no file
+	return f.path != "" && !isPage(f.path) && !f.loading && f.err == nil // Settings and diffs are no file
 }
 
 // loaded is a file read off the loop: its text, chunked for coloring,
@@ -89,8 +89,8 @@ func (l loaded) openFile(path string, err error) *openFile {
 // after loading it (a newer open supersedes a pending one).
 func (s *State) open(path string, fx flatte.Effects[State]) {
 	s.focus.Select(int(PaneEditor))
-	if path == settingsTab { // a page, not a file
-		s.file = &openFile{path: settingsTab}
+	if isPage(path) { // Settings or a diff, not a file
+		s.file = &openFile{path: path}
 		return
 	}
 	s.remember(path)

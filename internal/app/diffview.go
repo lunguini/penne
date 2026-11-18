@@ -1,0 +1,565 @@
+package app
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"image/color"
+	"io/fs"
+	"math"
+	"path/filepath"
+	"strconv"
+	"strings"
+
+	"charm.land/lipgloss/v2"
+	"github.com/charmbracelet/x/ansi"
+
+	"github.com/lunguini/flatte"
+	"github.com/lunguini/flatte/flatui/layout"
+
+	"github.com/lunguini/penne/internal/diff"
+	"github.com/lunguini/penne/internal/syntax"
+	"github.com/lunguini/penne/internal/vcs"
+	"github.com/lunguini/penne/internal/workspace"
+)
+
+// A diff tab shows a file's changes since its last commit: HEAD on the
+// left, the working copy on the right — the editor's buffer when the file
+// is open (unsaved edits included), else the file on disk.
+const diffPrefix = "\x00diff:"
+
+// diffContext is how many unchanged lines show around each change.
+const diffContext = 3
+
+// diffHighlightLines bounds the files a diff colors: both sides are parsed
+// whole, which takes seconds past this size.
+const diffHighlightLines = 5000
+
+// sideBySideMin is the narrowest view (cells) shown side by side.
+const sideBySideMin = 90
+
+// Layout IDs of the diff bar's controls.
+const (
+	idDiffPrev = "diff.prev"
+	idDiffNext = "diff.next"
+	idDiffMode = "diff.mode"
+)
+
+func diffTab(path string) string { return diffPrefix + path }
+
+// diffOf is the file a diff tab shows.
+func diffOf(tab string) (string, bool) { return strings.CutPrefix(tab, diffPrefix) }
+
+// isPage reports a tab that is no file (Settings, a diff).
+func isPage(path string) bool { return strings.HasPrefix(path, "\x00") }
+
+// diffView is one file's diff tab.
+type diffView struct {
+	path    string // the file, relative to the root
+	loading bool
+	err     error
+	base    vcs.Base
+	disk    []string // the file as it was on disk when the view loaded (nil: deleted)
+	gone    bool     // the file is not on disk
+	spans   [2][][]syntax.Span
+
+	// The comparison, recomputed when its source changes.
+	work     []string // the right side's lines
+	ops      []diff.Op
+	from     *openFile // the buffer work came from; nil: disk
+	ver      uint64    // and its version then
+	computed bool
+
+	pos float64 // the first visible row, fractional when scrolled smoothly
+}
+
+// shownDiff is the diff the editor shows, or nil.
+func (s *State) shownDiff() *diffView {
+	if p, ok := diffOf(s.file.path); ok {
+		return s.diffs[p]
+	}
+	return nil
+}
+
+// showChanges opens the diff of the file in the editor (or, from the
+// files pane, the selected file); on a diff, it goes back to the file.
+func (s *State) showChanges(fx flatte.Effects[State]) {
+	if p, ok := diffOf(s.file.path); ok {
+		s.openTab(p, true, fx)
+		return
+	}
+	path := ""
+	switch {
+	case s.focused() == PaneTree:
+		if row, ok := s.cursorRow(); ok && !s.dirs[row.ID] && !strings.HasSuffix(row.ID, placeholderSuffix) {
+			path = row.ID
+		}
+	case s.file.ready():
+		path = s.file.path
+	}
+	if path == "" {
+		s.notice = "Open a file to see its changes"
+		return
+	}
+	s.openDiff(path, fx)
+}
+
+// openDiff shows path's diff in its tab, loading HEAD's version first.
+func (s *State) openDiff(path string, fx flatte.Effects[State]) {
+	if dv, ok := s.diffs[path]; !ok || dv.err != nil {
+		s.loadDiff(path, fx)
+	}
+	s.openTab(diffTab(path), true, fx)
+}
+
+// diffLoad is what a diff tab reads off the loop.
+type diffLoad struct {
+	base  vcs.Base
+	disk  []string
+	gone  bool
+	spans [2][][]syntax.Span
+}
+
+func (s *State) loadDiff(path string, fx flatte.Effects[State]) {
+	dv := &diffView{path: path, loading: true}
+	s.diffs[path] = dv
+	root := s.root
+	flatte.Latest(fx, "diff.load:"+path,
+		func(ctx context.Context) (diffLoad, error) {
+			var l diffLoad
+			base, err := vcs.Show(ctx, filepath.Join(root, filepath.FromSlash(path)), "HEAD")
+			if err != nil {
+				return l, err
+			}
+			l.base = base
+			f, err := workspace.ReadFile(root, path)
+			switch {
+			case err == nil:
+				l.disk = f.Lines
+			case errors.Is(err, fs.ErrNotExist):
+				l.gone = true
+			default:
+				return l, err
+			}
+			for i, lines := range [][]string{l.base.Lines, l.disk} {
+				if len(lines) <= diffHighlightLines {
+					if r, ok := syntax.Highlight(path, lines); ok {
+						l.spans[i] = r.Lines
+					}
+				}
+			}
+			return l, nil
+		},
+		func(s *State, l diffLoad, err error) {
+			if s.root != root || s.diffs[path] != dv {
+				return // the workspace changed, or the view was reopened
+			}
+			dv.loading, dv.err = false, err
+			dv.base, dv.disk, dv.gone, dv.spans = l.base, l.disk, l.gone, l.spans
+			s.refreshDiffs()
+			dv.pos = 0
+			if stops := diff.Changes(s.diffRows(dv)); len(stops) > 0 {
+				dv.pos = float64(max(stops[0]-diffContext, 0))
+			}
+			s.clampDiff(dv)
+		})
+}
+
+// refreshDiffs recomputes each loaded diff whose working side changed
+// (an edit in its buffer, or the file opening or closing).
+func (s *State) refreshDiffs() {
+	for _, dv := range s.diffs {
+		if dv.loading || dv.err != nil {
+			continue
+		}
+		var from *openFile
+		var ver uint64
+		if f, ok := s.files[dv.path]; ok && f.ready() {
+			from, ver = f, f.doc.Version()
+		}
+		if dv.computed && from == dv.from && ver == dv.ver {
+			continue
+		}
+		switch {
+		case from != nil:
+			dv.work = from.doc.Text().LinesRange(nil, 0, from.doc.Lines())
+		case dv.from != nil:
+			// The buffer closed; only a saved one closes, so its last
+			// lines are the file's now.
+			dv.disk, dv.gone, dv.spans[1] = dv.work, false, nil
+		default:
+			dv.work = dv.disk
+		}
+		dv.from, dv.ver, dv.computed = from, ver, true
+		dv.ops = diff.Lines(dv.base.Lines, dv.work)
+		s.clampDiff(dv)
+	}
+}
+
+// dropDiff forgets path's diff once no pane has its tab.
+func (s *State) dropDiff(tab string) {
+	if p, ok := diffOf(tab); ok && !s.tabbed(tab) {
+		delete(s.diffs, p)
+	}
+}
+
+// sideBySide reports whether diffs show side by side: unless the user
+// chose unified, when the view is wide enough.
+func (s *State) sideBySide() bool { return !s.diffUnified && s.editorBody.W >= sideBySideMin }
+
+func (s *State) diffRows(dv *diffView) []diff.Row {
+	return diff.Rows(dv.ops, diffContext, s.sideBySide())
+}
+
+func (s *State) clampDiff(dv *diffView) {
+	limit := float64(max(len(s.diffRows(dv))-max(s.editorRows, 1), 0))
+	dv.pos = min(max(dv.pos, 0), limit)
+	if dv.pos != dv.pos {
+		dv.pos = 0
+	}
+}
+
+func (s *State) scrollDiff(dv *diffView, rows float64) {
+	dv.pos += rows
+	s.clampDiff(dv)
+}
+
+// stepChange scrolls to the next (d 1) or previous (-1) change, with its
+// context above it.
+func (s *State) stepChange(d int) {
+	dv := s.shownDiff()
+	if dv == nil || dv.loading {
+		return
+	}
+	stops := diff.Changes(s.diffRows(dv))
+	cur := math.Round(dv.pos)
+	target := -1.0
+	for i := range stops {
+		k := i
+		if d < 0 {
+			k = len(stops) - 1 - i
+		}
+		at := float64(max(stops[k]-diffContext, 0))
+		if d > 0 && at > cur || d < 0 && at < cur {
+			target = at
+			break
+		}
+	}
+	if target < 0 {
+		if d > 0 {
+			s.notice = "No more changes below"
+		} else {
+			s.notice = "No more changes above"
+		}
+		return
+	}
+	limit := float64(max(len(s.diffRows(dv))-max(s.editorRows, 1), 0))
+	if target > limit && cur >= limit {
+		s.notice = "No more changes below"
+		return
+	}
+	dv.pos = target
+	s.clampDiff(dv)
+}
+
+// diffKey handles keys over a diff: arrows and pages scroll; F7 / ⇧F7
+// and ⌥⌘] / ⌥⌘[ step between changes.
+func (s *State) diffKey(k flatte.KeyEvent) bool {
+	dv := s.shownDiff()
+	if dv == nil {
+		return false
+	}
+	page := float64(max(s.editorRows-1, 1))
+	switch k.Key {
+	case flatte.KeyUp, flatte.KeyDown:
+		switch {
+		case k.Mod.Contains(flatte.ModSuper) && k.Key == flatte.KeyUp:
+			s.scrollDiff(dv, -dv.pos)
+		case k.Mod.Contains(flatte.ModSuper):
+			s.scrollDiff(dv, math.Inf(1))
+		case k.Key == flatte.KeyUp:
+			s.scrollDiff(dv, -1)
+		default:
+			s.scrollDiff(dv, 1)
+		}
+	case flatte.KeyCharacter: // ⌥⌘] / ⌥⌘[, as the menu
+		if !k.Mod.Contains(flatte.ModSuper) || !k.Mod.Contains(flatte.ModAlt) || k.Rune != ']' && k.Rune != '[' {
+			return false
+		}
+		if k.Rune == ']' {
+			s.stepChange(1)
+		} else {
+			s.stepChange(-1)
+		}
+	case flatte.KeyPageUp:
+		s.scrollDiff(dv, -page)
+	case flatte.KeyPageDown:
+		s.scrollDiff(dv, page)
+	case flatte.KeyHome:
+		s.scrollDiff(dv, -dv.pos)
+	case flatte.KeyEnd:
+		s.scrollDiff(dv, math.Inf(1))
+	case flatte.KeyF7:
+		if k.Mod.Contains(flatte.ModShift) {
+			s.stepChange(-1)
+		} else {
+			s.stepChange(1)
+		}
+	default:
+		return false
+	}
+	return true
+}
+
+// diffClick handles the diff bar's buttons.
+func (s *State) diffClick(target string) bool {
+	if s.shownDiff() == nil {
+		return false
+	}
+	switch target {
+	case idDiffPrev:
+		s.stepChange(-1)
+	case idDiffNext:
+		s.stepChange(1)
+	case idDiffMode:
+		s.diffUnified = !s.diffUnified
+		if dv := s.shownDiff(); dv != nil {
+			s.clampDiff(dv)
+		}
+	default:
+		return false
+	}
+	s.focus.Select(int(PaneEditor))
+	return true
+}
+
+// diffStats counts a diff's removed and added lines.
+func diffStats(ops []diff.Op) (del, ins int) {
+	for _, op := range ops {
+		switch op.Kind {
+		case diff.Delete:
+			del += op.A1 - op.A0
+		case diff.Insert:
+			ins += op.B1 - op.B0
+		}
+	}
+	return del, ins
+}
+
+// diffBar is the strip over a diff: what it compares, how much changed,
+// and its controls.
+func (s *State) diffBar(dv *diffView, g bool, a flatte.Appearance) layout.Node {
+	h := layout.Fixed(1)
+	if g {
+		h = layout.Points(30)
+	}
+	what := "HEAD ↔ Working copy"
+	switch {
+	case dv.base.New:
+		what = "New file (not in HEAD)"
+	case dv.gone:
+		what = "HEAD ↔ Deleted"
+	}
+	kids := []layout.Node{layout.Label{Text: what, Style: subtle, Truncate: true}}
+	if !dv.loading && dv.err == nil {
+		del, ins := diffStats(dv.ops)
+		runs := []layout.Run{{Text: "No changes", Style: subtle}}
+		if del+ins > 0 {
+			dc := diffPalettes[a.Dark()]
+			runs = []layout.Run{{Text: fmt.Sprintf("−%d", del), Style: layout.TextStyle{Fg: dc.delSign.GetForeground()}}, {Text: "  "}, {Text: fmt.Sprintf("+%d", ins), Style: layout.TextStyle{Fg: dc.addSign.GetForeground()}}}
+		}
+		kids = append(kids, layout.Label{NodeBase: layout.NodeBase{PadLeft: 2}, Runs: runs})
+	}
+	kids = append(kids, layout.NewSpacer())
+	btnH := layout.Fixed(1)
+	if g {
+		btnH = layout.Points(24)
+	}
+	button := func(id, text, tip string) layout.Node {
+		w := layout.Auto()
+		if g {
+			w = layout.Points(28)
+		}
+		return layout.Button{
+			NodeBase: layout.NodeBase{ID: s.id(id), W: w, H: btnH, Tooltip: tip, Box: layout.Box{Round: true, Interactive: true}},
+			Label:    text, Style: subtle, Plain: true,
+		}
+	}
+	mode := "Unified"
+	if s.diffUnified {
+		mode = "Side by side"
+	}
+	modeBtn := layout.Button{
+		NodeBase: layout.NodeBase{ID: s.id(idDiffMode), H: btnH, PadLeft: 1, PadRight: 1, Box: layout.Box{Round: true, Interactive: true}},
+		Label:    mode, Style: subtle, Plain: true,
+	}
+	kids = append(kids, button(idDiffPrev, "↑", "Previous change (⇧F7)"), button(idDiffNext, "↓", "Next change (F7)"), modeBtn)
+	return layout.Row{NodeBase: layout.NodeBase{H: h, PadLeft: 1, PadRight: 1, Gap: 1}, Align: layout.AlignCenter, Children: kids}
+}
+
+// diffColors are a diff's line backgrounds for one appearance.
+type diffColors struct {
+	del, add, empty, fold color.Color
+	delSign, addSign      lipgloss.Style
+}
+
+var diffPalettes = map[bool]diffColors{
+	true: {
+		del: lipgloss.Color("#3b2427"), add: lipgloss.Color("#1f3527"),
+		empty: lipgloss.Color("#202226"), fold: lipgloss.Color("#262a31"),
+		delSign: fg("#e57373"), addSign: fg("#81c784"),
+	},
+	false: {
+		del: lipgloss.Color("#fce6e6"), add: lipgloss.Color("#e2f4e4"),
+		empty: lipgloss.Color("#f4f5f7"), fold: lipgloss.Color("#eceff4"),
+		delSign: fg("#c62828"), addSign: fg("#2e7d32"),
+	},
+}
+
+// diffBody is the diff's visible rows as text.
+func (s *State) diffBody(dv *diffView, a flatte.Appearance) layout.Node {
+	if dv.loading {
+		return note("Loading…")
+	}
+	if dv.err != nil {
+		return note(dv.err.Error())
+	}
+	rows := s.diffRows(dv)
+	if len(rows) == 0 {
+		return note("No changes")
+	}
+	n := s.editorRows
+	if n <= 0 {
+		n = maxRenderedLines
+	}
+	top := int(dv.pos)
+	frac := dv.pos - float64(top)
+	if frac > 0 {
+		n++
+	}
+	end := min(top+n, len(rows))
+	pal, dc := paletteFor(a), diffPalettes[a.Dark()]
+	w := max(s.editorBody.W, 20)
+	gw := len(strconv.Itoa(max(len(dv.base.Lines), len(dv.work))))
+	gw = max(gw, 3)
+	side := s.sideBySide()
+	line := func(right bool, i int) (string, []syntax.Span) {
+		lines, spans := dv.base.Lines, dv.spans[0]
+		if right {
+			lines, spans = dv.work, dv.spans[1]
+			if dv.from != nil {
+				spans = nil
+				if dv.from.colors != nil {
+					return lines[i], dv.from.colors.Line(i)
+				}
+			}
+		}
+		if i < len(spans) {
+			return lines[i], spans[i]
+		}
+		return lines[i], nil
+	}
+	// cell is one side's line in cw cells: its number, then its text, on bg.
+	cell := func(right bool, i, cw int, bg color.Color) string {
+		if i < 0 {
+			return lipgloss.NewStyle().Background(dc.empty).Render(strings.Repeat(" ", cw))
+		}
+		text, spans := line(right, i)
+		num := fmt.Sprintf(" %*d  ", gw, i+1)
+		gst := pal.gutter
+		if bg != nil {
+			gst = gst.Background(bg)
+		}
+		st := codeStyle{kinds: pal.kinds, line: bg}
+		return fitCells(gst.Render(num)+renderLine(text, spans, lineSel{}, st), bg, cw)
+	}
+	out := make([]string, 0, end-top)
+	half := (w - 1) / 2
+	for _, r := range rows[top:end] {
+		switch {
+		case r.Kind == diff.Fold:
+			label := fmt.Sprintf("  ⋯  %d unchanged lines", r.N)
+			if r.N == 1 {
+				label = "  ⋯  1 unchanged line"
+			}
+			out = append(out, fillLine(lipgloss.NewStyle().Background(dc.fold).Foreground(pal.gutter.GetForeground()).Render(label), dc.fold, w))
+		case side:
+			var lbg, rbg color.Color
+			switch r.Kind {
+			case diff.Removed:
+				lbg = dc.del
+			case diff.Added:
+				rbg = dc.add
+			case diff.Changed:
+				lbg, rbg = dc.del, dc.add
+			}
+			out = append(out, cell(false, r.A, half, lbg)+" "+cell(true, r.B, w-half-1, rbg))
+		default:
+			var bg color.Color
+			sign, i, right := " ", r.A, false
+			switch r.Kind {
+			case diff.Removed:
+				bg, sign = dc.del, dc.delSign.Background(dc.del).Render("−")
+			case diff.Added:
+				bg, sign, i, right = dc.add, dc.addSign.Background(dc.add).Render("+"), r.B, true
+			}
+			text, spans := line(right, i)
+			gst := pal.gutter
+			if bg != nil {
+				gst = gst.Background(bg)
+			}
+			num := func(k int) string {
+				if k < 0 {
+					return strings.Repeat(" ", gw)
+				}
+				return fmt.Sprintf("%*d", gw, k+1)
+			}
+			lead := gst.Render(" "+num(r.A)+" "+num(r.B)+" ") + sign + gst.Render(" ")
+			out = append(out, fitCells(lead+renderLine(text, spans, lineSel{}, codeStyle{kinds: pal.kinds, line: bg}), bg, w))
+		}
+	}
+	return layout.Text{String: strings.Join(out, "\n"), OffsetY: frac}
+}
+
+// fitCells makes a rendered line exactly w cells: cut, or padded on bg
+// (plain spaces without one), so columns after it line up.
+func fitCells(rendered string, bg color.Color, w int) string {
+	rendered = ansi.Truncate(rendered, w, "")
+	pad := w - ansi.StringWidth(rendered)
+	if pad <= 0 {
+		return rendered
+	}
+	if bg == nil {
+		return rendered + strings.Repeat(" ", pad)
+	}
+	return rendered + lipgloss.NewStyle().Background(bg).Render(strings.Repeat(" ", pad))
+}
+
+// diffScrollBar is the diff's scroll bar.
+func (s *State) diffScrollBar(dv *diffView) layout.ScrollBar {
+	return layout.ScrollBar{
+		NodeBase: layout.NodeBase{ID: s.id(idEditorBar)},
+		Offset:   int(dv.pos), Visible: max(s.editorRows, 1), Total: max(len(s.diffRows(dv)), 1),
+	}
+}
+
+// diffToBar scrolls the diff to where the pointer points on its bar.
+func (s *State) diffToBar(dv *diffView, m flatte.MouseEvent) {
+	r, ok := s.rects[idEditorBar]
+	if !ok || r.H <= 0 {
+		return
+	}
+	if !m.HasPrecise {
+		dv.pos = float64(s.diffScrollBar(dv).OffsetAt(m.Y-r.Y, r.H))
+	} else {
+		_, py := m.Point()
+		at := (py - float64(r.Y)) / float64(r.H)
+		dv.pos = math.Round(at*float64(len(s.diffRows(dv))) - float64(max(s.editorRows, 1))/2)
+	}
+	s.clampDiff(dv)
+}
+
+// isShowChanges is ⇧⌘D (⇧Ctrl+D in a terminal that tells it from Ctrl+D).
+func isShowChanges(k flatte.KeyEvent) bool {
+	return k.Key == flatte.KeyCharacter && primary(k) && k.Mod.Contains(flatte.ModShift) && (k.Rune == 'd' || k.Rune == 'D')
+}

@@ -82,6 +82,10 @@ func (s *State) keepTab(path string) {
 // another pane has it open. Unsaved files are never dropped silently:
 // closing asks first.
 func (s *State) dropFile(path string) {
+	if isPage(path) {
+		s.dropDiff(path)
+		return
+	}
 	if f, ok := s.files[path]; ok && f.ready() && f.doc.Dirty() || s.tabbed(path) {
 		return
 	}
@@ -228,8 +232,11 @@ func (s *State) tabStrip(g bool) layout.Node {
 		tabKids := []layout.Node{}
 		if g && !crowded { // crowded tabs keep the room for their names
 			icon := layout.IconFile
-			if t.path == settingsTab {
+			switch {
+			case t.path == settingsTab:
 				icon = layout.IconGear
+			case strings.HasPrefix(t.path, diffPrefix):
+				icon = layout.IconSearch
 			}
 			tabKids = append(tabKids, layout.Icon{NodeBase: layout.NodeBase{W: layout.Fixed(2)}, Name: icon, Style: subtle})
 		}
@@ -247,7 +254,7 @@ func (s *State) tabStrip(g bool) layout.Node {
 	}
 	// The shown file's folder, as a breadcrumb after the tabs.
 	crumb := ""
-	if dir := parentPath(s.file.path); dir != "" && !s.settingsShown() && !crowded {
+	if dir := parentPath(s.file.path); dir != "" && !isPage(s.file.path) && !crowded {
 		crumb = strings.ReplaceAll(dir, "/", " › ")
 	}
 	if !crowded {
@@ -261,6 +268,9 @@ func (s *State) tabStrip(g bool) layout.Node {
 func (s *State) tabName(path string) string {
 	if path == settingsTab {
 		return "Settings"
+	}
+	if p, ok := diffOf(path); ok {
+		return baseName(p) + " (changes)"
 	}
 	name := baseName(path)
 	for _, t := range s.tabs {

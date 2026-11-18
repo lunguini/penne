@@ -50,6 +50,13 @@ func ReadFile(root, rel string) (File, error) {
 	if err != nil {
 		return File{}, err
 	}
+	return Parse(rel, data)
+}
+
+// Parse reads data as the text of rel the way ReadFile does: it rejects
+// content over MaxViewBytes, invalid UTF-8, and NUL bytes, and strips
+// line endings.
+func Parse(rel string, data []byte) (File, error) {
 	if len(data) > MaxViewBytes {
 		return File{}, ErrTooLarge
 	}

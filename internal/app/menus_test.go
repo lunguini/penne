@@ -46,7 +46,7 @@ func TestMenusListCommandsWithState(t *testing.T) {
 			}
 		}
 	}
-	if strings.Join(titles, " ") != "File Edit View Agents Terminal" {
+	if strings.Join(titles, " ") != "File Edit View Review Agents Terminal" {
 		t.Fatalf("menus = %v", titles)
 	}
 	if !menuItem(t, s, mSave).Disabled || !menuItem(t, s, mUndo).Disabled {
