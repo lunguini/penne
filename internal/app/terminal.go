@@ -84,8 +84,8 @@ func shell() []string {
 }
 
 // startTerm is how terminals start; tests swap it for a fixed command.
-var startTerm = func(dir string, cols, rows int, in *term.Queue) (*term.Proc, error) {
-	return term.Start(term.Spec{Argv: shell(), Dir: dir, Cols: cols, Rows: rows}, in)
+var startTerm = func(dir string, env []string, cols, rows int, in *term.Queue) (*term.Proc, error) {
+	return term.Start(term.Spec{Argv: shell(), Dir: dir, Env: env, Cols: cols, Rows: rows}, in)
 }
 
 // toggleTerminal is ⌘J / Ctrl+`: open the panel (starting a shell the first
@@ -127,7 +127,7 @@ func (s *State) newTerminal(fx flatte.Effects[State]) {
 	t.list = append(t.list, tm)
 	t.cur = len(t.list) - 1
 	dir, _ := filepath.Abs(s.root)
-	proc, err := startTerm(dir, cols, rows, in)
+	proc, err := startTerm(dir, s.termEnv(tm.id), cols, rows, in)
 	if err != nil {
 		tm.err, tm.exited = err, true
 		tm.screen.Feed([]byte("Could not start a shell: " + err.Error() + "\r\n"))

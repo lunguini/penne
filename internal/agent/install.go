@@ -1,0 +1,211 @@
+package agent
+
+import (
+	"bytes"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"strings"
+)
+
+// Environment variables Penne sets in its terminals: where hooks report,
+// and which terminal is reporting.
+const (
+	EnvHookURL  = "PENNE_HOOK_URL"
+	EnvTerminal = "PENNE_TERMINAL"
+)
+
+// HookCommand is the hook Penne adds to Claude Code: it posts the event to
+// Penne's receiver when run inside a Penne terminal, and does nothing
+// anywhere else. It always succeeds, so a closed Penne never gets in the
+// agent's way.
+const HookCommand = `[ -n "$` + EnvHookURL + `" ] && curl -s -m 2 -o /dev/null -H 'Content-Type: application/json' -H "` + HeaderTerminal + `: $` + EnvTerminal + `" --data-binary @- "$` + EnvHookURL + `"; exit 0`
+
+// HookEvents are the Claude Code events Penne listens to.
+var HookEvents = []string{
+	"SessionStart", "UserPromptSubmit", "PreToolUse", "PostToolUse", "PostToolUseFailure",
+	"PermissionRequest", "Notification", "Stop", "StopFailure", "SessionEnd",
+}
+
+// SettingsPath is the user's Claude Code settings file.
+func SettingsPath() (string, error) {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(home, ".claude", "settings.json"), nil
+}
+
+// ours reports a hook command Penne added.
+func ours(cmd string) bool { return strings.Contains(cmd, "$"+EnvHookURL) }
+
+// Installed reports whether the settings at path have Penne's hook for
+// every event.
+func Installed(path string) (bool, error) {
+	s, err := readSettings(path)
+	if err != nil {
+		return false, err
+	}
+	hooks, _ := s["hooks"].(map[string]any)
+	for _, ev := range HookEvents {
+		if !hasOurs(hooks[ev]) {
+			return false, nil
+		}
+	}
+	return true, nil
+}
+
+func hasOurs(groups any) bool {
+	gs, _ := groups.([]any)
+	for _, g := range gs {
+		gm, _ := g.(map[string]any)
+		hs, _ := gm["hooks"].([]any)
+		for _, h := range hs {
+			hm, _ := h.(map[string]any)
+			if c, _ := hm["command"].(string); ours(c) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// Install adds Penne's hook to the settings at path for every event that
+// lacks it, keeping everything else. The file's previous version is kept
+// beside it (.penne-backup); a file that is not valid JSON is left alone.
+func Install(path string) error {
+	s, err := readSettings(path)
+	if err != nil {
+		return err
+	}
+	hooks, ok := s["hooks"].(map[string]any)
+	if !ok {
+		if s["hooks"] != nil {
+			return errors.New("the settings' hooks are not an object")
+		}
+		hooks = map[string]any{}
+		s["hooks"] = hooks
+	}
+	for _, ev := range HookEvents {
+		if hasOurs(hooks[ev]) {
+			continue
+		}
+		gs, _ := hooks[ev].([]any)
+		if hooks[ev] != nil && gs == nil {
+			return fmt.Errorf("the settings' %s hooks are not a list", ev)
+		}
+		hooks[ev] = append(gs, map[string]any{
+			"hooks": []any{map[string]any{"type": "command", "command": HookCommand, "timeout": 5}},
+		})
+	}
+	return writeSettings(path, s)
+}
+
+// Uninstall removes Penne's hook from the settings at path, and groups and
+// events it leaves empty.
+func Uninstall(path string) error {
+	s, err := readSettings(path)
+	if err != nil {
+		return err
+	}
+	hooks, _ := s["hooks"].(map[string]any)
+	if hooks == nil {
+		return nil
+	}
+	for ev, groups := range hooks {
+		gs, ok := groups.([]any)
+		if !ok {
+			continue
+		}
+		var keep []any
+		for _, g := range gs {
+			gm, ok := g.(map[string]any)
+			if !ok {
+				keep = append(keep, g)
+				continue
+			}
+			hs, _ := gm["hooks"].([]any)
+			var left []any
+			for _, h := range hs {
+				hm, _ := h.(map[string]any)
+				if c, _ := hm["command"].(string); !ours(c) {
+					left = append(left, h)
+				}
+			}
+			if len(left) > 0 || hs == nil {
+				gm["hooks"] = left
+				keep = append(keep, gm)
+			}
+		}
+		if len(keep) == 0 {
+			delete(hooks, ev)
+		} else {
+			hooks[ev] = keep
+		}
+	}
+	if len(hooks) == 0 {
+		delete(s, "hooks")
+	}
+	return writeSettings(path, s)
+}
+
+// readSettings reads a settings file; a missing one is empty.
+func readSettings(path string) (map[string]any, error) {
+	b, err := os.ReadFile(path)
+	if errors.Is(err, fs.ErrNotExist) {
+		return map[string]any{}, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	s := map[string]any{}
+	if len(bytes.TrimSpace(b)) == 0 {
+		return s, nil
+	}
+	if err := json.Unmarshal(b, &s); err != nil {
+		return nil, fmt.Errorf("%s is not valid JSON, so Penne left it alone: %w", filepath.Base(path), err)
+	}
+	return s, nil
+}
+
+// writeSettings replaces the file at path with s (indented JSON), keeping
+// the previous version as path.penne-backup and the file's mode. The
+// replacement is atomic (a rename).
+func writeSettings(path string, s map[string]any) error {
+	b, err := json.MarshalIndent(s, "", "  ")
+	if err != nil {
+		return err
+	}
+	b = append(b, '\n')
+	mode := fs.FileMode(0o644)
+	if old, err := os.ReadFile(path); err == nil {
+		if fi, err := os.Stat(path); err == nil {
+			mode = fi.Mode().Perm()
+		}
+		if err := os.WriteFile(path+".penne-backup", old, mode); err != nil {
+			return err
+		}
+	} else if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		return err
+	}
+	tmp, err := os.CreateTemp(filepath.Dir(path), ".settings-*.json")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(tmp.Name())
+	if _, err := tmp.Write(b); err != nil {
+		tmp.Close()
+		return err
+	}
+	if err := tmp.Chmod(mode); err != nil {
+		tmp.Close()
+		return err
+	}
+	if err := tmp.Close(); err != nil {
+		return err
+	}
+	return os.Rename(tmp.Name(), path)
+}

@@ -2,13 +2,13 @@
   FILES                 │                                                                  │  AGENTS
  ▸ build                │  No file open                                                    │
  ▸ cmd                  │                                                                  │  No agent sessions
- ▸ docs                 │  ^P      Go to file                                              │  Agent sessions you start
-   .gitignore           │  ^O      Open a file                                             │  will show here, with
-   logo.bin             │  Enter   Open the file selected in the sidebar                   │  their status.
-   long.txt             │                                                                  │
-   README.md            │                                                                  │
+ ▸ docs                 │  ^P      Go to file                                              │  Connect Claude Code to
+   .gitignore           │  ^O      Open a file                                             │  see each claude session
+   logo.bin             │  Enter   Open the file selected in the sidebar                   │  in Penne's terminals
+   long.txt             │                                                                  │  here, with its exact
+   README.md            │                                                                  │  state.
                         │                                                                  │
-                        │                                                                  │
+                        │                                                                  │  Connect Claude Code…
                         │                                                                  │
                         │                                                                  │
                         │                                                                  │

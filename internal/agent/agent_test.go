@@ -1,0 +1,223 @@
+package agent
+
+import (
+	"bytes"
+	"encoding/json"
+	"net/http"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+)
+
+var t0 = time.Date(2026, 11, 18, 12, 0, 0, 0, time.UTC)
+
+func ev(name string, sec int, kv ...any) Event {
+	p := map[string]any{"hook_event_name": name, "session_id": "s1", "cwd": "/repo"}
+	for i := 0; i+1 < len(kv); i += 2 {
+		p[kv[i].(string)] = kv[i+1]
+	}
+	return Event{Name: name, Payload: p, At: t0.Add(time.Duration(sec) * time.Second)}
+}
+
+func TestSessionLifecycle(t *testing.T) {
+	ss := Sessions{}
+	steps := []struct {
+		e    Event
+		want State
+	}{
+		{ev("SessionStart", 0), NeedsInput},
+		{ev("UserPromptSubmit", 1, "prompt", "fix the parser\nplease"), Working},
+		{ev("PreToolUse", 2, "tool_name", "Edit"), Working},
+		{ev("PostToolUse", 3, "tool_name", "Edit", "tool_input", map[string]any{"file_path": "/repo/a.go"}), Working},
+		{ev("PermissionRequest", 4, "tool_name", "Bash"), NeedsPermission},
+		{ev("PreToolUse", 5, "tool_name", "Bash"), Working},
+		{ev("PostToolUse", 6, "tool_name", "Write", "tool_input", map[string]any{"file_path": "/repo/b.go"}), Working},
+		{ev("PostToolUse", 7, "tool_name", "Edit", "tool_input", map[string]any{"file_path": "/repo/a.go"}), Working},
+		{ev("Stop", 8), Idle},
+		{ev("Notification", 9, "notification_type", "idle_prompt"), Idle}, // still ready, not "needs input"
+		{ev("UserPromptSubmit", 10, "prompt", "now the tests"), Working},
+		{ev("StopFailure", 11, "error", "overloaded\ndetails"), Errored},
+		{ev("SessionEnd", 12, "reason", "exit"), Done},
+	}
+	for i, st := range steps {
+		if !ss.Apply(st.e) {
+			t.Fatalf("step %d (%s) ignored", i, st.e.Name)
+		}
+		if got := ss["s1"].State; got != st.want {
+			t.Fatalf("step %d (%s): state %v, want %v", i, st.e.Name, got, st.want)
+		}
+	}
+	s := ss["s1"]
+	if s.Title != "now the tests" || s.Error != "overloaded" || s.Cwd != "/repo" {
+		t.Fatalf("session %+v", s)
+	}
+	if strings.Join(s.Files, ",") != "/repo/a.go,/repo/b.go" {
+		t.Fatalf("files %v", s.Files)
+	}
+	if !s.Changed.Equal(t0.Add(12*time.Second)) || !s.Started.Equal(t0) {
+		t.Fatalf("times: started %v changed %v", s.Started, s.Changed)
+	}
+	if ss.Apply(Event{Name: "Stop", Payload: map[string]any{}}) {
+		t.Fatal("an event without a session applied")
+	}
+}
+
+func TestOrderedPutsWaitingFirst(t *testing.T) {
+	mk := func(id string, st State, changed, last int) *Session {
+		return &Session{ID: id, State: st, Changed: t0.Add(time.Duration(changed) * time.Second), Last: t0.Add(time.Duration(last) * time.Second)}
+	}
+	ss := Sessions{
+		"working-old": mk("working-old", Working, 0, 5),
+		"working-new": mk("working-new", Working, 0, 9),
+		"ready-late":  mk("ready-late", Idle, 8, 8),
+		"perm-early":  mk("perm-early", NeedsPermission, 2, 2),
+		"done":        mk("done", Done, 1, 10),
+	}
+	var ids []string
+	for _, s := range ss.Ordered() {
+		ids = append(ids, s.ID)
+	}
+	if got := strings.Join(ids, " "); got != "perm-early ready-late working-new working-old done" {
+		t.Fatalf("order %s", got)
+	}
+}
+
+func TestReceiverTakesReportsAtItsTokenOnly(t *testing.T) {
+	r, err := Listen()
+	if err != nil {
+		t.Skip("no loopback here:", err)
+	}
+	defer r.Close()
+	body := `{"hook_event_name":"Stop","session_id":"abc"}`
+	req, _ := http.NewRequest("POST", r.URL(), strings.NewReader(body))
+	req.Header.Set(HeaderTerminal, "3")
+	res, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var answer map[string]any
+	json.NewDecoder(res.Body).Decode(&answer)
+	res.Body.Close()
+	if res.StatusCode != 200 || len(answer) != 0 {
+		t.Fatalf("answer %d %v, want 200 {}", res.StatusCode, answer)
+	}
+	select {
+	case e := <-r.Events():
+		if e.Name != "Stop" || e.Terminal != "3" || e.str("session_id") != "abc" {
+			t.Fatalf("event %+v", e)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("no event")
+	}
+	wrong := strings.Replace(r.URL(), "/hook/", "/hook/x", 1)
+	if res, err := http.Post(wrong, "application/json", strings.NewReader(body)); err == nil {
+		res.Body.Close()
+		if res.StatusCode == 200 {
+			t.Fatal("a guessed path was accepted")
+		}
+	}
+	if res, err := http.Post(r.URL(), "application/json", strings.NewReader("not json")); err == nil {
+		res.Body.Close()
+		if res.StatusCode != 400 {
+			t.Fatalf("bad JSON answered %d", res.StatusCode)
+		}
+	}
+}
+
+// The command Penne installs really delivers the hook's stdin to the
+// receiver from a shell with the environment Penne's terminals set, and
+// does nothing (successfully) without it.
+func TestHookCommandDelivers(t *testing.T) {
+	if _, err := exec.LookPath("curl"); err != nil {
+		t.Skip("no curl")
+	}
+	r, err := Listen()
+	if err != nil {
+		t.Skip("no loopback here:", err)
+	}
+	defer r.Close()
+	run := func(env ...string) error {
+		cmd := exec.Command("sh", "-c", HookCommand)
+		cmd.Env = append(os.Environ(), env...)
+		cmd.Stdin = strings.NewReader(`{"hook_event_name":"UserPromptSubmit","session_id":"q","prompt":"hi"}`)
+		return cmd.Run()
+	}
+	if err := run(EnvHookURL+"="+r.URL(), EnvTerminal+"=7"); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case e := <-r.Events():
+		if e.Name != "UserPromptSubmit" || e.Terminal != "7" {
+			t.Fatalf("event %+v", e)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("the hook command delivered nothing")
+	}
+	if err := run(EnvHookURL + "="); err != nil {
+		t.Fatalf("outside Penne the hook failed: %v", err)
+	}
+	if err := run(EnvHookURL+"=http://127.0.0.1:1/hook/x", EnvTerminal+"=1"); err != nil {
+		t.Fatalf("with Penne closed the hook failed: %v", err)
+	}
+}
+
+func TestInstallKeepsOtherSettingsAndUninstallRestoresThem(t *testing.T) {
+	path := filepath.Join(t.TempDir(), ".claude", "settings.json")
+	if ok, err := Installed(path); err != nil || ok {
+		t.Fatalf("missing file: installed %v, %v", ok, err)
+	}
+	os.MkdirAll(filepath.Dir(path), 0o755)
+	orig := `{"model":"opus","hooks":{"PostToolUse":[{"matcher":"Edit","hooks":[{"type":"command","command":"gofmt -w"}]}]},"env":{"A":"1"}}`
+	os.WriteFile(path, []byte(orig), 0o600)
+	if err := Install(path); err != nil {
+		t.Fatal(err)
+	}
+	if ok, _ := Installed(path); !ok {
+		t.Fatal("not installed")
+	}
+	if err := Install(path); err != nil { // twice adds nothing
+		t.Fatal(err)
+	}
+	var s map[string]any
+	b, _ := os.ReadFile(path)
+	json.Unmarshal(b, &s)
+	if s["model"] != "opus" || s["env"].(map[string]any)["A"] != "1" {
+		t.Fatalf("other settings lost: %s", b)
+	}
+	post := s["hooks"].(map[string]any)["PostToolUse"].([]any)
+	if len(post) != 2 || !strings.Contains(string(b), "gofmt -w") {
+		t.Fatalf("PostToolUse groups %d (want the user's and Penne's): %s", len(post), b)
+	}
+	if fi, _ := os.Stat(path); fi.Mode().Perm() != 0o600 {
+		t.Fatalf("mode %v", fi.Mode().Perm())
+	}
+	if _, err := os.Stat(path + ".penne-backup"); err != nil {
+		t.Fatal("no backup")
+	}
+	if err := Uninstall(path); err != nil {
+		t.Fatal(err)
+	}
+	b, _ = os.ReadFile(path)
+	var after, want map[string]any
+	json.Unmarshal(b, &after)
+	json.Unmarshal([]byte(orig), &want)
+	a1, _ := json.Marshal(after)
+	w1, _ := json.Marshal(want)
+	if !bytes.Equal(a1, w1) {
+		t.Fatalf("uninstall left\n%s\nwant\n%s", a1, w1)
+	}
+}
+
+func TestInstallLeavesBadJSONAlone(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "settings.json")
+	os.WriteFile(path, []byte(`{"model": "opus",}`), 0o644)
+	if err := Install(path); err == nil || !strings.Contains(err.Error(), "not valid JSON") {
+		t.Fatalf("err %v", err)
+	}
+	if b, _ := os.ReadFile(path); string(b) != `{"model": "opus",}` {
+		t.Fatal("bad file was rewritten")
+	}
+}

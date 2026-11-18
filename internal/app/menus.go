@@ -32,6 +32,7 @@ const (
 	mCloseTerminal = "term.close"
 	mCloseTab      = "file.closeTab"
 	mSplit         = "view.split"
+	mConnectClaude = "agents.connect"
 	mNextTab       = "view.nextTab"
 	mPrevTab       = "view.prevTab"
 )
@@ -78,6 +79,10 @@ func Menus(s *State) []flatte.Menu {
 	prevTab.Disabled = len(s.tabs) < 2
 	splitItem := item(mSplit, "Split Editor", cmdChord('\\'))
 	splitItem.Disabled = !s.file.ready() || len(s.panes) >= maxPanes
+	connect := flatte.MenuItem{ID: mConnectClaude, Label: "Connect Claude Code…", Disabled: s.agents.url == ""}
+	if s.agents.installed {
+		connect.Label = "Disconnect Claude Code"
+	}
 	noTerm := len(s.terms.list) == 0
 	closeTerm := flatte.MenuItem{ID: mCloseTerminal, Label: "Close Terminal", Disabled: noTerm}
 	clear := item(mClearTerm, "Clear", cmdChord('k'))
@@ -110,6 +115,7 @@ func Menus(s *State) []flatte.Menu {
 			item(mNextMatch, "Add Next Occurrence", cmdChord('d')),
 		}},
 		{Title: "View", Items: []flatte.MenuItem{files, agents, termItem, sep, nextTab, prevTab, sep, splitItem}},
+		{Title: "Agents", Items: []flatte.MenuItem{connect}},
 		{Title: "Terminal", Items: []flatte.MenuItem{
 			item(mNewTerm, "New Terminal", cmdChord('t')),
 			closeTerm, sep, clear, sep, next, prev,
@@ -145,6 +151,12 @@ func (s *State) menu(id string, fx flatte.Effects[State]) {
 			s.closeTerminal(s.terms.cur)
 		} else {
 			s.requestCloseTab(s.tabIndex(s.file.path), fx)
+		}
+	case mConnectClaude:
+		if s.agents.installed {
+			s.disconnectClaude(fx)
+		} else {
+			s.connectClaude(fx)
 		}
 	case mSplit:
 		s.splitEditor()

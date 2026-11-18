@@ -300,10 +300,9 @@ func (s *State) editorPane(g bool, a flatte.Appearance) layout.Node {
 
 func (s *State) sessionsPane(frameW int) layout.Node {
 	w := layout.Fixed(s.sessionsWidth(frameW))
-	return layout.Col{NodeBase: layout.NodeBase{ID: idSessionsPane, W: w}, Children: []layout.Node{
+	return layout.Col{NodeBase: layout.NodeBase{ID: idSessionsPane, W: w}, Children: append([]layout.Node{
 		sectionTitle("Agents", s.focused() == PaneSessions),
-		emptyState("No agent sessions", "Agent sessions you start will show here, with their status."),
-	}}
+	}, s.agentRows()...)}
 }
 
 // sectionTitle is a sidebar heading: small and quiet, brighter when its

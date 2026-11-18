@@ -1,0 +1,80 @@
+package agent
+
+import (
+	"context"
+	"crypto/rand"
+	"encoding/hex"
+	"io"
+	"net"
+	"net/http"
+	"time"
+)
+
+// HeaderTerminal names the Penne terminal a report came from.
+const HeaderTerminal = "X-Penne-Terminal"
+
+// Receiver takes hook reports over HTTP on the loopback interface, at a
+// path holding a random token: only processes Penne gave the URL to (its
+// terminals) can report.
+type Receiver struct {
+	ln     net.Listener
+	srv    *http.Server
+	url    string
+	events chan Event
+	now    func() time.Time
+}
+
+// Listen starts a receiver on a free loopback port.
+func Listen() (*Receiver, error) {
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		return nil, err
+	}
+	tok := make([]byte, 16)
+	if _, err := rand.Read(tok); err != nil {
+		ln.Close()
+		return nil, err
+	}
+	path := "/hook/" + hex.EncodeToString(tok)
+	r := &Receiver{ln: ln, url: "http://" + ln.Addr().String() + path, events: make(chan Event, 256), now: time.Now}
+	mux := http.NewServeMux()
+	mux.HandleFunc("POST "+path, r.handle)
+	r.srv = &http.Server{Handler: mux, ReadHeaderTimeout: 5 * time.Second}
+	go r.srv.Serve(ln)
+	return r, nil
+}
+
+// URL is where hooks report (for PENNE_HOOK_URL).
+func (r *Receiver) URL() string { return r.url }
+
+// Events delivers the reports as they arrive.
+func (r *Receiver) Events() <-chan Event { return r.events }
+
+// Close stops the receiver.
+func (r *Receiver) Close() error {
+	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+	defer cancel()
+	return r.srv.Shutdown(ctx)
+}
+
+// handle answers at once with no decision ({}), so the agent never waits on
+// Penne; a report that would overflow the queue is dropped rather than
+// blocking the agent.
+func (r *Receiver) handle(w http.ResponseWriter, req *http.Request) {
+	body, err := io.ReadAll(io.LimitReader(req.Body, 1<<20))
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	e, err := ParseEvent(body, req.Header.Get(HeaderTerminal), r.now())
+	if err != nil {
+		http.Error(w, "bad JSON", http.StatusBadRequest)
+		return
+	}
+	select {
+	case r.events <- e:
+	default:
+	}
+	w.Header().Set("Content-Type", "application/json")
+	io.WriteString(w, "{}")
+}

@@ -65,9 +65,10 @@ type State struct {
 	fileCount int
 	truncated bool
 
-	file  *openFile            // the file in the editor; an empty placeholder when none
-	files map[string]*openFile // every open file by path, so edits survive switching
-	tabs  []editorTab          // the editor's tabs, in order; s.file is one of them
+	file   *openFile            // the file in the editor; an empty placeholder when none
+	files  map[string]*openFile // every open file by path, so edits survive switching
+	tabs   []editorTab          // the editor's tabs, in order; s.file is one of them
+	agents agentState           // agent sessions reported by their hooks
 	// panes are the editor's split panes, left to right (none: not split);
 	// pane is the active one, whose live state is s.tabs and s.file (its
 	// entry is stale until another pane becomes active).
@@ -148,7 +149,10 @@ func App(s *State) flatte.App[State] {
 }
 
 // Init starts the workspace scan.
-func Init(s *State, fx flatte.Effects[State]) { s.scan(fx) }
+func Init(s *State, fx flatte.Effects[State]) {
+	s.scan(fx)
+	s.startAgents(fx)
+}
 
 func (s *State) applyScan(t workspace.Tree, err error) {
 	s.scanning = false
@@ -329,6 +333,9 @@ func (s *State) mouse(m flatte.MouseEvent, fx flatte.Effects[State]) {
 		return
 	}
 	if s.paneMouse(&m) {
+		return
+	}
+	if m.Button == flatte.MouseLeft && s.agentClick(m.Target, fx) {
 		return
 	}
 	if (m.Button == flatte.MouseLeft || m.Button == flatte.MouseMiddle) && s.tabClick(m, fx) {
