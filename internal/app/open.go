@@ -37,7 +37,7 @@ func (s *State) scan(fx flatte.Effects[State]) {
 			if p := s.openOnScan; p != "" && err == nil {
 				s.openOnScan = ""
 				s.reveal(p)
-				s.open(p, fx)
+				s.openTab(p, true, fx)
 			}
 		})
 }
@@ -79,7 +79,7 @@ func (s *State) openPath(p string, fx flatte.Effects[State]) {
 	}
 	if rel, ok := within(s.root, p); ok {
 		s.reveal(rel)
-		s.open(rel, fx)
+		s.openTab(rel, true, fx)
 		return
 	}
 	s.requestSwitch(filepath.Dir(p), filepath.Base(p), fx)
@@ -142,7 +142,7 @@ func (s *State) switchWorkspace(root, open string, fx flatte.Effects[State]) {
 	s.entries = workspace.Entry{}
 	s.dirs, s.ignored, s.pending, s.loading = map[string]bool{}, nil, nil, nil
 	s.fileCount, s.truncated = 0, false
-	s.file, s.files = &openFile{}, map[string]*openFile{}
+	s.file, s.files, s.tabs = &openFile{}, map[string]*openFile{}, nil
 	s.recent = nil
 	s.find, s.quick = findState{}, quickOpen{}
 	s.openOnScan = open

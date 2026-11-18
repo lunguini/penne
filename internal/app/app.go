@@ -47,6 +47,7 @@ type State struct {
 	editorBody layout.Rect // the code view's rect, from the last LayoutEvent
 	dragging   bool        // a selection drag in the code view is in progress
 	barDrag    bool        // the editor's scroll bar is held
+	treeWheel  float64     // trackpad scrolling over the tree not yet a whole row
 	treeRows   int         // visible tree rows, from the last LayoutEvent
 
 	scanning  bool
@@ -62,6 +63,7 @@ type State struct {
 
 	file  *openFile            // the file in the editor; an empty placeholder when none
 	files map[string]*openFile // every open file by path, so edits survive switching
+	tabs  []editorTab          // the editor's tabs, in order; s.file is one of them
 
 	confirmingQuit bool // the unsaved-changes alert is up
 	quitAfterSave  bool // "Save All" chosen: quit once every save lands
@@ -100,6 +102,7 @@ func NewScanned(root, open string) *State {
 		s.file = l.openFile(open, err)
 		if err == nil {
 			s.files[open] = s.file
+			s.tabs = []editorTab{{path: open}}
 		}
 		s.focus.Select(int(PaneEditor))
 		s.reveal(open)
@@ -255,6 +258,22 @@ func (s *State) adoptLayout(rects map[string]layout.Rect) {
 // wheelLines is how far one wheel notch scrolls.
 const wheelLines = 3
 
+// scrollTree scrolls the file tree's rows under the wheel, leaving the
+// selection where it is (as Finder and other editors do). A trackpad's
+// fractions add up to whole rows.
+func (s *State) scrollTree(m flatte.MouseEvent) {
+	lines := m.ScrollLines()
+	if !m.HasPrecise {
+		lines *= wheelLines
+	}
+	s.treeWheel += lines
+	rows := int(s.treeWheel) // toward zero, keeping the remainder's sign
+	s.treeWheel -= float64(rows)
+	if rows != 0 {
+		s.tree.Scroll(rows)
+	}
+}
+
 func (s *State) mouse(m flatte.MouseEvent, fx flatte.Effects[State]) {
 	// A selection drag follows the pointer wherever it goes, until release.
 	switch m.Action {
@@ -284,6 +303,10 @@ func (s *State) mouse(m flatte.MouseEvent, fx flatte.Effects[State]) {
 	if m.Button == flatte.MouseLeft && (s.startSplit(m) || s.chromeClick(m.Target, fx)) {
 		return
 	}
+	if (m.Button == flatte.MouseLeft || m.Button == flatte.MouseMiddle) && s.tabClick(m, fx) {
+		s.focus.Select(int(PaneEditor))
+		return
+	}
 	if m.Button == flatte.MouseLeft && s.findMouse(m, fx) {
 		s.focus.Select(int(PaneEditor))
 		return
@@ -311,19 +334,13 @@ func (s *State) mouse(m flatte.MouseEvent, fx flatte.Effects[State]) {
 		}
 	case m.Target == idTreeBody || m.Target == idTreePane || strings.HasPrefix(m.Target, treeRowPrefix):
 		switch m.Button {
-		case flatte.MouseWheelUp:
-			for range wheelLines {
-				s.tree.MoveUp()
-			}
-		case flatte.MouseWheelDown:
-			for range wheelLines {
-				s.tree.MoveDown()
-			}
+		case flatte.MouseWheelUp, flatte.MouseWheelDown:
+			s.scrollTree(m)
 		case flatte.MouseLeft:
 			s.focus.Select(int(PaneTree))
 			if id, ok := strings.CutPrefix(m.Target, treeRowPrefix); ok {
 				s.selectTreeID(id)
-				s.activate(id, fx)
+				s.activate(id, m.Clicks >= 2, fx) // a single click previews a file
 			}
 		}
 	case m.Target == idSessionsPane && m.Button == flatte.MouseLeft:
@@ -334,14 +351,16 @@ func (s *State) mouse(m flatte.MouseEvent, fx flatte.Effects[State]) {
 }
 
 // activate is Enter or a click on a tree row: toggle a folder, open a file.
-func (s *State) activate(id string, fx flatte.Effects[State]) {
+// activate opens the tree row id: a folder folds, a file opens in a tab —
+// a preview unless keep.
+func (s *State) activate(id string, keep bool, fx flatte.Effects[State]) {
 	switch {
 	case id == "":
 	case strings.HasSuffix(id, placeholderSuffix):
 	case s.dirs[id]:
 		s.toggle(id, fx)
 	default:
-		s.open(id, fx)
+		s.openTab(id, keep, fx)
 	}
 }
 
@@ -423,7 +442,7 @@ func (s *State) treeKey(k flatte.KeyEvent, fx flatte.Effects[State]) {
 			s.toggle(id, fx)
 		}
 	case k.Key == flatte.KeyEnter:
-		s.activate(id, fx)
+		s.activate(id, true, fx)
 	}
 }
 
@@ -544,10 +563,31 @@ func (s *State) globalKey(k flatte.KeyEvent, fx flatte.Effects[State]) bool {
 		s.openDialog(true, fx)
 	case command(k, 's') && s.file.ready():
 		s.save(fx)
+	case command(k, 'w'):
+		s.requestCloseTab(s.tabIndex(s.file.path), fx)
+	case isTabStep(k, 1):
+		s.stepTab(1, fx)
+	case isTabStep(k, -1):
+		s.stepTab(-1, fx)
 	default:
 		return false
 	}
 	return true
+}
+
+// isTabStep is the next (d 1) or previous (-1) tab: ⇧⌘] / ⇧⌘[ in a window,
+// Ctrl+Tab / Ctrl+Shift+Tab anywhere.
+func isTabStep(k flatte.KeyEvent, d int) bool {
+	if k.Key == flatte.KeyTab && k.Mod.Contains(flatte.ModCtrl) {
+		return k.Mod.Contains(flatte.ModShift) == (d < 0)
+	}
+	if k.Key != flatte.KeyCharacter || !k.Mod.Contains(flatte.ModSuper) || !k.Mod.Contains(flatte.ModShift) {
+		return false
+	}
+	if d > 0 {
+		return k.Rune == ']' || k.Rune == '}'
+	}
+	return k.Rune == '[' || k.Rune == '{'
 }
 
 // cycleFocus moves focus to the next (dir 1) or previous (-1) pane,

@@ -198,7 +198,7 @@ func (s *State) quickAccept(i int, fx flatte.Effects[State]) {
 	}
 	path := q.hits[i].path
 	s.closeQuick()
-	s.open(path, fx)
+	s.openTab(path, true, fx)
 	s.reveal(path)
 }
 

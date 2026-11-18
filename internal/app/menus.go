@@ -30,6 +30,9 @@ const (
 	mNextTerm      = "term.next"
 	mPrevTerm      = "term.prev"
 	mCloseTerminal = "term.close"
+	mCloseTab      = "file.closeTab"
+	mNextTab       = "view.nextTab"
+	mPrevTab       = "view.prevTab"
 )
 
 func cmdChord(r rune, extra ...flatte.Mod) flatte.KeyEvent {
@@ -66,6 +69,12 @@ func Menus(s *State) []flatte.Menu {
 	agents.Checked = !s.hideSessions
 	termItem := item(mToggleTerm, "Terminal", cmdChord('j'))
 	termItem.Checked = s.terms.open
+	closeTab := item(mCloseTab, "Close Tab", cmdChord('w'))
+	closeTab.Disabled = len(s.tabs) == 0 && len(s.terms.list) == 0
+	nextTab := item(mNextTab, "Next Tab", cmdChord(']', flatte.ModShift))
+	nextTab.Disabled = len(s.tabs) < 2
+	prevTab := item(mPrevTab, "Previous Tab", cmdChord('[', flatte.ModShift))
+	prevTab.Disabled = len(s.tabs) < 2
 	noTerm := len(s.terms.list) == 0
 	closeTerm := flatte.MenuItem{ID: mCloseTerminal, Label: "Close Terminal", Disabled: noTerm}
 	clear := item(mClearTerm, "Clear", cmdChord('k'))
@@ -81,6 +90,7 @@ func Menus(s *State) []flatte.Menu {
 			sep,
 			item(mGoToFile, "Go to File…", cmdChord('p')),
 			sep, save, saveAll,
+			sep, closeTab,
 		}},
 		{Title: "Edit", Items: []flatte.MenuItem{
 			undo, redo, sep,
@@ -96,7 +106,7 @@ func Menus(s *State) []flatte.Menu {
 			sep,
 			item(mNextMatch, "Add Next Occurrence", cmdChord('d')),
 		}},
-		{Title: "View", Items: []flatte.MenuItem{files, agents, termItem}},
+		{Title: "View", Items: []flatte.MenuItem{files, agents, termItem, sep, nextTab, prevTab}},
 		{Title: "Terminal", Items: []flatte.MenuItem{
 			item(mNewTerm, "New Terminal", cmdChord('t')),
 			closeTerm, sep, clear, sep, next, prev,
@@ -127,6 +137,16 @@ func (s *State) menu(id string, fx flatte.Effects[State]) {
 		s.openDialog(false, fx)
 	case mOpenFolder:
 		s.openDialog(true, fx)
+	case mCloseTab: // ⌘W: the terminal when it has focus, else the tab
+		if s.focused() == PaneTerminal {
+			s.closeTerminal(s.terms.cur)
+		} else {
+			s.requestCloseTab(s.tabIndex(s.file.path), fx)
+		}
+	case mNextTab:
+		s.stepTab(1, fx)
+	case mPrevTab:
+		s.stepTab(-1, fx)
 	case mPaste:
 		fx.ReadClipboard() // arrives as a ClipboardEvent, pasted where the focus is
 	case mSaveAll:

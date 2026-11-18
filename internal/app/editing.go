@@ -32,6 +32,9 @@ type openFile struct {
 
 	saving  bool
 	saveErr error
+	// closeAfterSave: "Save" was chosen when closing its tab; the tab
+	// closes once the save lands.
+	closeAfterSave bool
 }
 
 // ready reports a file that loaded and can be edited.
@@ -95,8 +98,8 @@ func (s *State) open(path string, fx flatte.Effects[State]) {
 	flatte.Latest(fx, "file.open",
 		func(context.Context) (loaded, error) { return loadFile(root, path) },
 		func(s *State, l loaded, err error) {
-			if s.root != root {
-				return // the workspace changed while it loaded
+			if s.root != root || s.tabIndex(path) < 0 {
+				return // the workspace changed, or the tab closed, while it loaded
 			}
 			f := l.openFile(path, err)
 			if err != nil {
@@ -256,6 +259,7 @@ func (s *State) afterEdit(e editor.Edit, fx flatte.Effects[State]) {
 		f.colors.Edit(f.doc.Text(), e.From, e.To+1, e.From+e.Lines)
 	}
 	f.saveErr = nil
+	s.keepTab(f.path) // an edited preview stays
 	s.colorize(f, fx)
 }
 
@@ -324,6 +328,7 @@ func (s *State) saveFile(f *openFile, fx flatte.Effects[State]) {
 			if err == nil {
 				g.doc.MarkSaved(version)
 			}
+			s.closeSavedTabs(fx)
 			s.continueAfterSave(fx)
 		})
 }

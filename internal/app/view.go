@@ -266,7 +266,7 @@ func (s *State) editorPane(g bool, a flatte.Appearance) layout.Node {
 	}
 	kids := []layout.Node{}
 	if s.file.path != "" {
-		kids = append(kids, s.editorHeader(g), hrule(g))
+		kids = append(kids, s.tabStrip(g), hrule(g))
 		if s.find.open {
 			kids = append(kids, s.findBar(g), hrule(g))
 		}
@@ -283,28 +283,6 @@ func (s *State) editorPane(g bool, a flatte.Appearance) layout.Node {
 		NodeBase: layout.NodeBase{ID: idEditorPane, W: layout.Grow(1), H: layout.Grow(1), Box: layout.Box{Fill: layout.FillField}},
 		Children: kids,
 	}
-}
-
-// editorHeader names the open file, with its folder as a breadcrumb.
-func (s *State) editorHeader(g bool) layout.Node {
-	dir, name := parentPath(s.file.path), baseName(s.file.path)
-	runs := []layout.Run{{Text: name, Style: strong}}
-	if s.file.ready() && s.file.doc.Dirty() {
-		runs = append(runs, layout.Run{Text: " ●", Style: subtle})
-	}
-	if dir != "" {
-		runs = append(runs, layout.Run{Text: "   " + strings.ReplaceAll(dir, "/", " › "), Style: subtle})
-	}
-	kids := []layout.Node{}
-	if g {
-		kids = append(kids, layout.Icon{NodeBase: layout.NodeBase{W: layout.Fixed(2)}, Name: layout.IconFile, Style: subtle}, gap(iconGapPoints))
-	}
-	kids = append(kids, layout.Label{Runs: runs, Truncate: true})
-	h := layout.Fixed(1)
-	if g {
-		h = layout.Points(34)
-	}
-	return layout.Row{NodeBase: layout.NodeBase{H: h, PadLeft: 1, PadRight: 1}, Align: layout.AlignCenter, Children: kids}
 }
 
 func (s *State) sessionsPane(frameW int) layout.Node {
