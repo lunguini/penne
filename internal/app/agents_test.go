@@ -107,7 +107,7 @@ func TestConnectClaudeAsksThenInstalls(t *testing.T) {
 	if ok, err := agent.Installed(path); !ok || err != nil || !s.agents.installed {
 		t.Fatalf("not installed: %v %v %v", ok, err, s.agents.installed)
 	}
-	if menuItem(t, s, mConnectClaude).Label != "Disconnect Claude Code" {
+	if connectLabel(s) != "Disconnect Claude Code" {
 		t.Fatal("menu still offers Connect")
 	}
 	d.Send(flatte.MenuEvent{ID: mConnectClaude})
@@ -115,4 +115,16 @@ func TestConnectClaudeAsksThenInstalls(t *testing.T) {
 	if ok, _ := agent.Installed(path); ok || s.agents.installed {
 		t.Fatal("Disconnect left the hook")
 	}
+}
+
+// connectLabel is the Agents menu's connect item's label.
+func connectLabel(s *State) string {
+	for _, m := range Menus(s) {
+		for _, it := range m.Items {
+			if it.ID == mConnectClaude {
+				return it.Label
+			}
+		}
+	}
+	return ""
 }
