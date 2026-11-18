@@ -1,0 +1,328 @@
+package app
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"io/fs"
+	"path/filepath"
+	"strings"
+	"time"
+
+	"github.com/lunguini/flatte"
+
+	"github.com/lunguini/penne/internal/buffer"
+	"github.com/lunguini/penne/internal/config"
+	"github.com/lunguini/penne/internal/editor"
+	"github.com/lunguini/penne/internal/restore"
+	"github.com/lunguini/penne/internal/syntax"
+	"github.com/lunguini/penne/internal/workspace"
+)
+
+// stateDir is where workspace state lives (beside the settings); "" turns
+// restoring off. Tests point it elsewhere.
+var stateDir = func() (string, error) {
+	p, err := config.Path()
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(filepath.Dir(p), "state"), nil
+}
+
+// autosaveEvery is how often changed state is written, so a crash loses
+// little.
+const autosaveEvery = 5 * time.Second
+
+// restoring is the state restore: where it is kept, what was last written,
+// and the views of restored files still to load.
+type restoring struct {
+	started bool
+	dir     string // "" when off
+	last    []byte // the state as last written (unchanged state is not rewritten)
+	views   map[string]restore.View
+}
+
+// startRestore reads the workspace's state, applies it (terminals too,
+// at launch), and keeps writing it as it changes.
+func (s *State) startRestore(terms bool, fx flatte.Effects[State]) {
+	dir, err := stateDir()
+	if err != nil || dir == "" {
+		return
+	}
+	s.restore.dir = dir
+	s.loadState(terms, fx)
+	flatte.Every(fx, "state.autosave", autosaveEvery, func(s *State, _ time.Time) { s.writeState(fx) })
+}
+
+// loadState reads the current root's state off the loop and applies it.
+func (s *State) loadState(terms bool, fx flatte.Effects[State]) {
+	dir, root := s.restore.dir, s.rootAbs()
+	flatte.Go(fx, "state.load",
+		func(context.Context) (restore.Workspace, error) {
+			w, ok, err := restore.Load(dir, root)
+			if !ok && err == nil {
+				err = fs.ErrNotExist
+			}
+			return w, err
+		},
+		func(s *State, w restore.Workspace, err error) {
+			if s.rootAbs() != root {
+				return // another folder opened meanwhile
+			}
+			if err != nil {
+				if !errors.Is(err, fs.ErrNotExist) {
+					s.notice = "Could not restore the workspace: " + err.Error()
+				}
+				return
+			}
+			s.applyState(w, terms, fx)
+		})
+}
+
+// snapshot is the workspace's state now.
+func (s *State) snapshot() restore.Workspace {
+	w := restore.Workspace{
+		Tabs: tabsOut(s.tabs), Views: map[string]restore.View{}, Unsaved: map[string]string{},
+		TreeW: s.sizes.treeW, SessionsW: s.sizes.sessionsW, TermRows: s.sizes.termRows,
+		HideTree: s.hideTree, HideSessions: s.hideSessions, TermOpen: s.terms.open, Term: s.terms.cur,
+		Recent: append([]string(nil), s.recent...),
+	}
+	if !isPage(s.file.path) {
+		w.Path = s.file.path
+	}
+	if len(s.panes) > 0 {
+		w.Pane = s.pane
+		for i, v := range s.panes {
+			if i == s.pane {
+				v = s.liveView()
+			}
+			p := restore.Pane{Tabs: tabsOut(v.tabs), View: viewOut(v.sels, v.primary, v.scroll)}
+			if !isPage(v.path) {
+				p.Path = v.path
+			}
+			w.Panes = append(w.Panes, p)
+		}
+	}
+	for path, f := range s.files {
+		if !f.ready() {
+			continue
+		}
+		sels, primary := f.doc.Sels()
+		w.Views[path] = viewOut(sels, primary, f.scroll)
+		if f.doc.Dirty() {
+			t := f.doc.Text()
+			w.Unsaved[path] = strings.Join(t.LinesRange(nil, 0, t.Lines()), "\n")
+		}
+	}
+	for path, v := range s.restore.views { // restored files not loaded yet
+		if _, ok := w.Views[path]; !ok {
+			w.Views[path] = v
+		}
+	}
+	for _, tm := range s.terms.list {
+		if !tm.exited {
+			w.Terms = append(w.Terms, restore.Term{Dir: tm.dir, Label: tm.label})
+		}
+	}
+	return w
+}
+
+func tabsOut(tabs []editorTab) []restore.Tab {
+	var out []restore.Tab
+	for _, t := range tabs {
+		if !isPage(t.path) { // pages (Settings, diffs, lists) are not kept
+			out = append(out, restore.Tab{Path: t.path, Preview: t.preview})
+		}
+	}
+	return out
+}
+
+func viewOut(sels []editor.Sel, primary, scroll int) restore.View {
+	v := restore.View{Scroll: scroll}
+	if primary >= 0 && primary < len(sels) {
+		c, a := sels[primary].Cursor, sels[primary].Anchor
+		v.Line, v.Col, v.AnchorLine, v.AnchorCol = c.Line, c.Col, a.Line, a.Col
+	}
+	return v
+}
+
+// selsOf is a view's selection.
+func selsOf(v restore.View) []editor.Sel {
+	return []editor.Sel{{Anchor: buffer.Pos{Line: v.AnchorLine, Col: v.AnchorCol}, Cursor: buffer.Pos{Line: v.Line, Col: v.Col}}}
+}
+
+// writeState writes the state off the loop when it changed since the last
+// write.
+func (s *State) writeState(fx flatte.Effects[State]) {
+	if s.restore.dir == "" {
+		return
+	}
+	w := s.snapshot()
+	data, err := json.Marshal(w)
+	if err != nil || string(data) == string(s.restore.last) {
+		return
+	}
+	s.restore.last = data
+	dir, root := s.restore.dir, s.rootAbs()
+	flatte.Go(fx, "state.write",
+		func(context.Context) (struct{}, error) { return struct{}{}, restore.Save(dir, root, w) },
+		func(s *State, _ struct{}, err error) {
+			if err != nil {
+				s.restore.last = nil // try again next time
+				s.notice = "Could not keep the workspace state: " + err.Error()
+			}
+		})
+}
+
+// keepState writes the state now, on the loop (quitting, or leaving the
+// workspace): it reports whether the state, unsaved edits included, is
+// safe.
+func (s *State) keepState() bool {
+	if s.restore.dir == "" {
+		return false
+	}
+	if err := restore.Save(s.restore.dir, s.rootAbs(), s.snapshot()); err != nil {
+		s.notice = "Could not keep the workspace state: " + err.Error()
+		return false
+	}
+	return true
+}
+
+// applyState puts a saved state back: sizes, tabs and panes (their files
+// load, unsaved edits on top), and at launch the terminals.
+func (s *State) applyState(w restore.Workspace, terms bool, fx flatte.Effects[State]) {
+	s.sizes.treeW, s.sizes.sessionsW, s.sizes.termRows = w.TreeW, w.SessionsW, w.TermRows
+	s.hideTree, s.hideSessions = w.HideTree, w.HideSessions
+	s.recent = append([]string(nil), w.Recent...)
+	s.restore.views = map[string]restore.View{}
+	for p, v := range w.Views {
+		s.restore.views[p] = v
+	}
+	if len(s.tabs) == 0 && len(s.panes) == 0 { // nothing opened since launch
+		s.tabs = tabsIn(w.Tabs)
+		if len(w.Panes) > 1 && w.Pane >= 0 && w.Pane < len(w.Panes) {
+			for _, p := range w.Panes {
+				v := editorView{tabs: tabsIn(p.Tabs), path: p.Path, scroll: p.View.Scroll, sels: selsOf(p.View)}
+				s.panes = append(s.panes, v)
+			}
+			s.pane = w.Pane
+			s.tabs = s.panes[w.Pane].tabs
+			s.restore.views[w.Panes[w.Pane].Path] = w.Panes[w.Pane].View
+		}
+	}
+	// Load what shows, and every unsaved file (its edits must not wait for
+	// a click).
+	want := map[string]bool{}
+	for p := range w.Unsaved {
+		want[p] = true
+	}
+	shown := ""
+	if s.file.path == "" && s.tabIndex(w.Path) >= 0 {
+		shown = w.Path
+		want[shown] = true
+	}
+	for _, p := range s.panes {
+		if p.path != "" {
+			want[p.path] = true
+		}
+	}
+	for p := range want {
+		text, dirty := w.Unsaved[p]
+		s.loadRestored(p, text, dirty, fx)
+	}
+	if shown != "" {
+		s.file = s.files[shown]
+		s.focus.Select(int(PaneEditor))
+	}
+	if terms && len(s.terms.list) == 0 {
+		for _, t := range w.Terms {
+			tm := s.newTerminalIn(t.Dir, fx)
+			tm.label = t.Label
+		}
+		if len(s.terms.list) > 0 {
+			s.terms.cur = min(max(w.Term, 0), len(s.terms.list)-1)
+			s.terms.open = w.TermOpen
+		}
+	}
+}
+
+func tabsIn(tabs []restore.Tab) []editorTab {
+	var out []editorTab
+	for _, t := range tabs {
+		out = append(out, editorTab{path: t.Path, preview: t.Preview})
+	}
+	return out
+}
+
+// loadRestored loads path off the loop as a restored buffer: unsaved is its
+// text (when dirty), put over the file on disk as one undoable edit — or,
+// the file gone, as a new unsaved file — and its view goes back.
+func (s *State) loadRestored(path, unsaved string, dirty bool, fx flatte.Effects[State]) {
+	if _, ok := s.files[path]; ok {
+		return // already open, or loading
+	}
+	s.files[path] = &openFile{path: path, loading: true}
+	root := s.root
+	type result struct {
+		l   loaded
+		doc editor.Doc
+	}
+	flatte.Go(fx, "state.file:"+path,
+		func(context.Context) (result, error) {
+			l, err := loadFile(root, path)
+			switch {
+			case err == nil && !dirty:
+				return result{l: l}, nil
+			case errors.Is(err, fs.ErrNotExist) && dirty:
+				l = loaded{file: workspace.File{FinalNewline: true}, text: buffer.New([]string{""})}
+			case err != nil:
+				return result{}, err
+			}
+			// The history starts at the disk's text: undo goes back to it.
+			doc := editor.New(l.text)
+			doc.SelectAll()
+			doc.Insert(unsaved)
+			l.text = doc.Text()
+			l.colors = nil
+			if lang, ok := syntax.Language(path); ok {
+				l.lang, l.colors = lang, syntax.NewColors(path, l.text)
+				jobs := l.colors.Want(0, passLines)
+				l.colors.Apply(jobs, syntax.RunJobs(path, jobs, nil))
+			}
+			return result{l, doc}, nil
+		},
+		func(s *State, r result, err error) {
+			old, ok := s.files[path]
+			if s.root != root || !ok || !old.loading {
+				return // the workspace changed meanwhile
+			}
+			if err != nil {
+				delete(s.files, path)
+				if dirty {
+					s.notice = "Could not restore unsaved changes to " + path + ": " + err.Error()
+				}
+				return
+			}
+			f := r.l.openFile(path, nil)
+			if dirty {
+				f.doc = r.doc
+			}
+			s.files[path] = f
+			s.restoreView(f)
+			if s.file == old {
+				s.file = f
+			}
+			s.colorize(f, fx)
+		})
+}
+
+// restoreView puts a restored file's cursor and scroll back, once.
+func (s *State) restoreView(f *openFile) {
+	v, ok := s.restore.views[f.path]
+	if !ok || !f.ready() {
+		return
+	}
+	delete(s.restore.views, f.path)
+	f.doc.SetSels(selsOf(v), 0)
+	f.scroll = min(max(v.Scroll, 0), max(f.doc.Lines()-1, 0))
+}

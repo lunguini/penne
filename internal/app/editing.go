@@ -113,6 +113,9 @@ func (s *State) open(path string, fx flatte.Effects[State]) {
 			} else {
 				s.files[path] = f
 			}
+			if err == nil {
+				s.restoreView(f)
+			}
 			if s.file.path == path {
 				s.file = f
 				s.ensureVisible()

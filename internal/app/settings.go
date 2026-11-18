@@ -78,6 +78,10 @@ func (s *State) loadSettings(fx flatte.Effects[State]) {
 				s.notice = "Settings file not read (using defaults): " + err.Error()
 			}
 			s.applySettings(c)
+			if !s.restore.started { // after the settings: restored terminals use the shell set
+				s.restore.started = true
+				s.startRestore(true, fx)
+			}
 		})
 }
 

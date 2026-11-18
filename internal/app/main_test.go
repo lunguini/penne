@@ -25,6 +25,7 @@ func TestMain(m *testing.M) {
 		panic(err)
 	}
 	settingsPath = func() (string, error) { return filepath.Join(dir, "settings.json"), nil }
+	stateDir = func() (string, error) { return "", nil } // off: tests share roots (the fixture)
 	configPath = func() (string, error) { return filepath.Join(dir, "penne", "settings.json"), nil }
 	listenAgents = func() (receiver, error) {
 		ch := make(chan agent.Event)

@@ -20,7 +20,7 @@ const (
 // otherwise ask whether to save first.
 func (s *State) requestQuit(fx flatte.Effects[State]) {
 	dirty := s.dirtyFiles()
-	if len(dirty) == 0 {
+	if kept := s.keepState(); len(dirty) == 0 || kept { // unsaved edits come back next launch
 		fx.Quit()
 		return
 	}

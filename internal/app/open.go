@@ -105,7 +105,7 @@ type switchTarget struct{ root, open string }
 // first asking about unsaved changes as quitting does.
 func (s *State) requestSwitch(root, open string, fx flatte.Effects[State]) {
 	dirty := s.dirtyFiles()
-	if len(dirty) == 0 {
+	if kept := s.keepState(); len(dirty) == 0 || kept { // unsaved edits come back when it reopens
 		s.switchWorkspace(root, open, fx)
 		return
 	}
@@ -150,6 +150,10 @@ func (s *State) switchWorkspace(root, open string, fx flatte.Effects[State]) {
 	s.find, s.quick = findState{}, quickOpen{}
 	s.openOnScan = open
 	s.notice = ""
+	s.restore.last, s.restore.views = nil, nil
+	if s.restore.dir != "" {
+		s.loadState(false, fx)
+	}
 	s.focus.Select(int(PaneTree))
 	if open != "" {
 		s.focus.Select(int(PaneEditor))

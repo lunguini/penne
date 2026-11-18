@@ -97,6 +97,7 @@ type State struct {
 	wide                   bool // the frame is wide enough for the sessions pane
 	frameW, frameH         int  // the frame, in cells (columns and lines)
 	sizes                  sizes
+	restore                restoring              // the workspace's state, kept and put back
 	rects                  map[string]layout.Rect // laid-out panes the splitters measure
 	recent                 []string               // opened files, most recent first (quick open)
 }

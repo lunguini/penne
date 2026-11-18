@@ -34,6 +34,7 @@ type terminal struct {
 
 	in    *term.Queue // input to the program (keys go through the screen)
 	argv  []string    // what it runs
+	dir   string      // the folder it started in
 	label string      // its tab name until the program sets a title ("": the shell's)
 
 	// back is how many lines the view is scrolled into the scrollback (0:
@@ -139,7 +140,7 @@ func (s *State) newTerminalIn(dir string, fx flatte.Effects[State]) *terminal {
 		cols, rows = max(s.editorBody.W-1, 80), panelRows
 	}
 	in := term.NewQueue()
-	tm := &terminal{id: t.nextID, screen: term.NewScreen(cols, rows, in), in: in, argv: shellFor(s.settings.cfg.Terminal.Shell)}
+	tm := &terminal{id: t.nextID, screen: term.NewScreen(cols, rows, in), in: in, argv: shellFor(s.settings.cfg.Terminal.Shell), dir: dir}
 	tm.screen.SetScrollback(s.settings.cfg.Terminal.ScrollbackLines())
 	t.nextID++
 	t.list = append(t.list, tm)

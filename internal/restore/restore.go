@@ -1,0 +1,123 @@
+// Package restore keeps what a workspace looked like — tabs, panes, where
+// each file was scrolled, unsaved edits, pane sizes, terminals — so Penne
+// reopens it as it was. Each workspace has one file, named by a hash of
+// its root, written whole and atomically.
+package restore
+
+import (
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io/fs"
+	"os"
+	"path/filepath"
+)
+
+// version is the file format; a file of another version is not restored.
+const version = 1
+
+// Workspace is one workspace's state.
+type Workspace struct {
+	Version int    `json:"version"`
+	Root    string `json:"root"`
+
+	Tabs []Tab  `json:"tabs,omitempty"` // the active editor pane's
+	Path string `json:"path,omitempty"` // the tab shown there
+	// Panes are every editor pane when split (the active one included, as
+	// it was last seen); Pane is the active one.
+	Panes []Pane `json:"panes,omitempty"`
+	Pane  int    `json:"pane,omitempty"`
+
+	Views   map[string]View   `json:"views,omitempty"`   // where each open file was
+	Unsaved map[string]string `json:"unsaved,omitempty"` // unsaved files' text
+
+	TreeW, SessionsW, TermRows int    `json:",omitempty"`
+	HideTree, HideSessions     bool   `json:",omitempty"`
+	TermOpen                   bool   `json:",omitempty"`
+	Terms                      []Term `json:"terms,omitempty"`
+	Term                       int    `json:"term,omitempty"` // the current terminal
+
+	Recent []string `json:"recent,omitempty"`
+}
+
+// Tab is an editor tab.
+type Tab struct {
+	Path    string `json:"path"`
+	Preview bool   `json:"preview,omitempty"`
+}
+
+// Pane is an editor pane: its tabs, the one shown, and where in it.
+type Pane struct {
+	Tabs []Tab  `json:"tabs"`
+	Path string `json:"path,omitempty"`
+	View View   `json:"view"`
+}
+
+// View is where a file was: its primary cursor and selection anchor, and
+// its first visible line.
+type View struct {
+	Line, Col             int `json:",omitempty"`
+	AnchorLine, AnchorCol int `json:",omitempty"`
+	Scroll                int `json:",omitempty"`
+}
+
+// Term is a terminal, reopened as a fresh shell in Dir.
+type Term struct {
+	Dir   string `json:"dir"`
+	Label string `json:"label,omitempty"`
+}
+
+// File is where root's state lives in dir.
+func File(dir, root string) string {
+	sum := sha256.Sum256([]byte(root))
+	return filepath.Join(dir, hex.EncodeToString(sum[:8])+".json")
+}
+
+// Save writes root's state to dir, replacing the old file only once the
+// new one is whole.
+func Save(dir, root string, w Workspace) error {
+	w.Version, w.Root = version, root
+	data, err := json.Marshal(w)
+	if err != nil {
+		return err
+	}
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return err
+	}
+	tmp, err := os.CreateTemp(dir, ".state-*")
+	if err != nil {
+		return err
+	}
+	_, werr := tmp.Write(data)
+	cerr := tmp.Close()
+	if err := errors.Join(werr, cerr); err != nil {
+		os.Remove(tmp.Name())
+		return err
+	}
+	if err := os.Rename(tmp.Name(), File(dir, root)); err != nil {
+		os.Remove(tmp.Name())
+		return err
+	}
+	return nil
+}
+
+// Load reads root's state; ok is false when there is none (or it belongs
+// to another root or format). A damaged file is an error.
+func Load(dir, root string) (w Workspace, ok bool, err error) {
+	data, err := os.ReadFile(File(dir, root))
+	if errors.Is(err, fs.ErrNotExist) {
+		return Workspace{}, false, nil
+	}
+	if err != nil {
+		return Workspace{}, false, err
+	}
+	if err := json.Unmarshal(data, &w); err != nil {
+		return Workspace{}, false, fmt.Errorf("workspace state: %w", err)
+	}
+	if w.Version != version || w.Root != root {
+		return Workspace{}, false, nil
+	}
+	return w, true, nil
+}
