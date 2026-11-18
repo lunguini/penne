@@ -46,6 +46,7 @@ type State struct {
 	editorRows int         // visible code lines, from the last LayoutEvent
 	editorBody layout.Rect // the code view's rect, from the last LayoutEvent
 	dragging   bool        // a selection drag in the code view is in progress
+	barDrag    bool        // the editor's scroll bar is held
 	treeRows   int         // visible tree rows, from the last LayoutEvent
 
 	scanning  bool
@@ -231,7 +232,7 @@ func (s *State) adoptLayout(rects map[string]layout.Rect) {
 	if s.rects == nil {
 		s.rects = map[string]layout.Rect{}
 	}
-	for _, id := range []string{idTreePane, idSessionsPane, idTermPanel} {
+	for _, id := range []string{idTreePane, idSessionsPane, idTermPanel, idEditorBar} {
 		if r, ok := rects[id]; ok {
 			s.rects[id] = r
 		}
@@ -258,12 +259,16 @@ func (s *State) mouse(m flatte.MouseEvent, fx flatte.Effects[State]) {
 	// A selection drag follows the pointer wherever it goes, until release.
 	switch m.Action {
 	case flatte.MouseRelease:
-		s.dragging = false
+		s.dragging, s.barDrag = false, false
 		s.sizes.dragging = splitNone
 		return
 	case flatte.MouseMotion:
 		if s.sizes.dragging != splitNone {
 			s.dragSplit(m)
+			return
+		}
+		if s.barDrag {
+			s.scrollToBar(m.Y)
 			return
 		}
 		if s.dragging {
@@ -283,7 +288,11 @@ func (s *State) mouse(m flatte.MouseEvent, fx flatte.Effects[State]) {
 		return
 	}
 	switch {
-	case m.Target == idEditorBody || m.Target == idEditorPane:
+	case m.Target == idEditorBar && m.Button == flatte.MouseLeft:
+		s.focus.Select(int(PaneEditor))
+		s.barDrag = true
+		s.scrollToBar(m.Y)
+	case m.Target == idEditorBody || m.Target == idEditorPane || m.Target == idEditorBar:
 		switch m.Button {
 		case flatte.MouseWheelUp:
 			if s.file.ready() {

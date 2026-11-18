@@ -43,7 +43,7 @@ func run(tui bool, snapshot, open string, dark bool) error {
 	}
 	opts := window.Options{
 		Title: "Penne", Width: 140, Height: 44, MinWidth: 80, MinHeight: 20,
-		Autosave: "penne.main", HideTitleBar: true,
+		Autosave: "penne.main", HideTitleBar: true, TitleBarHeight: app.TitleBarPoints,
 	}
 	if snapshot != "" {
 		th := window.Dark()

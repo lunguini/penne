@@ -20,6 +20,7 @@ const (
 	idTreeBody     = "tree.body"
 	idEditorPane   = "editor"
 	idEditorBody   = "editor.body"
+	idEditorBar    = "editor.bar"
 	idSessionsPane = "sessions"
 	treeRowPrefix  = "tree:"
 )
@@ -32,11 +33,16 @@ const (
 	sessionsHideBelow          = 100 // narrower frames hide the sessions pane
 )
 
+// TitleBarPoints is the header's height in a window: the window's title
+// bar strip (window.Options.TitleBarHeight), so all of it drags the window
+// and the window buttons sit in its middle.
+const TitleBarPoints = 38
+
 // Window chrome, in points. The title bar is hidden (cmd/penne sets
 // HideTitleBar), so the header row is the title bar and leaves the window
 // buttons' corner clear.
 const (
-	titleBarH       = 38
+	titleBarH       = TitleBarPoints
 	trafficLightsW  = 78
 	separatorPoints = 1
 	iconGapPoints   = 4
@@ -262,10 +268,14 @@ func (s *State) editorPane(g bool, a flatte.Appearance) layout.Node {
 			kids = append(kids, s.findBar(g), hrule(g))
 		}
 	}
-	kids = append(kids, layout.Col{
+	var body layout.Node = layout.Col{
 		NodeBase: layout.NodeBase{ID: idEditorBody, W: layout.Grow(1), H: layout.Grow(1)},
 		Children: []layout.Node{content},
-	})
+	}
+	if s.file.ready() {
+		body = layout.Row{NodeBase: layout.NodeBase{W: layout.Grow(1), H: layout.Grow(1)}, Children: []layout.Node{body, s.editorBar()}}
+	}
+	kids = append(kids, body)
 	return layout.Col{
 		NodeBase: layout.NodeBase{ID: idEditorPane, W: layout.Grow(1), H: layout.Grow(1), Box: layout.Box{Fill: layout.FillField}},
 		Children: kids,
