@@ -99,6 +99,7 @@ type State struct {
 	frameW, frameH         int  // the frame, in cells (columns and lines)
 	sizes                  sizes
 	restore                restoring              // the workspace's state, kept and put back
+	panics                 panicState             // the caught-error alert
 	rects                  map[string]layout.Rect // laid-out panes the splitters measure
 	recent                 []string               // opened files, most recent first (quick open)
 }
@@ -153,7 +154,8 @@ func (s *State) expand(id string) {
 
 // App wires the state into a Flatte application.
 func App(s *State) flatte.App[State] {
-	return flatte.App[State]{State: s, Init: Init, Handle: Handle, View: View, Menus: Menus}
+	return flatte.App[State]{State: s, Init: Init, Handle: Handle, View: View, Menus: Menus,
+		Panic: func(s *State, p flatte.Panic, fx flatte.Effects[State]) { s.onPanic(p, fx) }}
 }
 
 // Init starts the workspace scan.
