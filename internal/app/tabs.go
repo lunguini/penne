@@ -84,6 +84,7 @@ func (s *State) keepTab(path string) {
 func (s *State) dropFile(path string) {
 	if isPage(path) {
 		s.dropDiff(path)
+		s.dropChanges(path)
 		return
 	}
 	if f, ok := s.files[path]; ok && f.ready() && f.doc.Dirty() || s.tabbed(path) {
@@ -235,7 +236,7 @@ func (s *State) tabStrip(g bool) layout.Node {
 			switch {
 			case t.path == settingsTab:
 				icon = layout.IconGear
-			case strings.HasPrefix(t.path, diffPrefix):
+			case strings.HasPrefix(t.path, diffPrefix), strings.HasPrefix(t.path, changesPrefix):
 				icon = layout.IconSearch
 			}
 			tabKids = append(tabKids, layout.Icon{NodeBase: layout.NodeBase{W: layout.Fixed(2)}, Name: icon, Style: subtle})
@@ -269,8 +270,15 @@ func (s *State) tabName(path string) string {
 	if path == settingsTab {
 		return "Settings"
 	}
-	if p, ok := diffOf(path); ok {
+	if key, ok := diffOf(path); ok {
+		p, _ := splitDiffKey(key)
 		return baseName(p) + " (changes)"
+	}
+	if dir, ok := changesOf(path); ok {
+		if dir == s.rootAbs() {
+			return "Changes"
+		}
+		return "Changes · " + baseName(dir)
 	}
 	name := baseName(path)
 	for _, t := range s.tabs {

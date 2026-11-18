@@ -38,6 +38,7 @@ const (
 	mNextTab       = "view.nextTab"
 	mPrevTab       = "view.prevTab"
 	mShowChanges   = "review.changes"
+	mChangedFiles  = "review.files"
 	mNextChange    = "review.next"
 	mPrevChange    = "review.prev"
 )
@@ -128,7 +129,7 @@ func Menus(s *State) []flatte.Menu {
 			item(mNextMatch, "Add Next Occurrence", cmdChord('d')),
 		}},
 		{Title: "View", Items: []flatte.MenuItem{files, agents, termItem, sep, nextTab, prevTab, sep, splitItem}},
-		{Title: "Review", Items: []flatte.MenuItem{changes, sep, nextChange, prevChange}},
+		{Title: "Review", Items: []flatte.MenuItem{item(mChangedFiles, "Changed Files", cmdChord('d', flatte.ModShift, flatte.ModAlt)), changes, sep, nextChange, prevChange}},
 		{Title: "Agents", Items: []flatte.MenuItem{item(mNewAgent, "New Agent Session", cmdChord('n', flatte.ModAlt)), sep, connect}},
 		{Title: "Terminal", Items: []flatte.MenuItem{
 			item(mNewTerm, "New Terminal", cmdChord('t')),
@@ -180,6 +181,8 @@ func (s *State) menu(id string, fx flatte.Effects[State]) {
 		s.splitEditor()
 	case mShowChanges:
 		s.showChanges(fx)
+	case mChangedFiles:
+		s.openChanges(s.root, fx)
 	case mNextChange:
 		s.stepChange(1)
 	case mPrevChange:

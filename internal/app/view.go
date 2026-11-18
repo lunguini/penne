@@ -98,8 +98,12 @@ func (s *State) title() string {
 	if s.settingsShown() {
 		return "Settings — " + name
 	}
-	if p, ok := diffOf(s.file.path); ok {
-		return "Changes: " + p + " — " + name
+	if cl := s.shownChanges(); cl != nil {
+		return s.tabName(s.file.path) + " — " + name
+	}
+	if key, ok := diffOf(s.file.path); ok {
+		p, _ := splitDiffKey(key)
+		return "Changes: " + tildePath(p) + " — " + name
 	}
 	if s.file.path != "" {
 		dot := ""
@@ -276,6 +280,8 @@ func (s *State) editorPane(g bool, a flatte.Appearance) layout.Node {
 		content = s.settingsPage(g)
 	case s.shownDiff() != nil:
 		content = s.diffBody(s.shownDiff(), a)
+	case s.shownChanges() != nil:
+		content = s.changesPage(s.shownChanges(), g, a)
 	case s.file.loading:
 		content = note("Loading…")
 	case s.file.err != nil:

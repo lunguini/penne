@@ -7,6 +7,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/lunguini/penne/internal/workspace"
@@ -81,4 +82,98 @@ func TestShowRejectsBinaryAndOutsideRepos(t *testing.T) {
 	if _, err := Show(ctx, outside, "HEAD"); !errors.Is(err, ErrNoRepo) {
 		t.Fatalf("outside: %v, want ErrNoRepo", err)
 	}
+}
+
+func TestChangesListsEverythingSinceTheBranchStart(t *testing.T) {
+	repo, run := gitRepo(t)
+	ctx := context.Background()
+	write(t, filepath.Join(repo, "keep.txt"), "a\nb\nc\n")
+	write(t, filepath.Join(repo, "gone.txt"), "x\ny\n")
+	write(t, filepath.Join(repo, "dir", "edit.go"), "package p\n")
+	run("add", ".")
+	run("commit", "-q", "-m", "init")
+
+	// The workspace itself compares against HEAD.
+	write(t, filepath.Join(repo, "keep.txt"), "a\nB\nc\nd\n")
+	cs, err := Changes(ctx, filepath.Join(repo, "dir"))
+	if err != nil || cs.Base != "HEAD" || cs.Top != real(t, repo) {
+		t.Fatalf("workspace changes: %+v %v", cs, err)
+	}
+	if want := []Change{{Path: "keep.txt", Status: Modified, Added: 2, Deleted: 1}}; !slices.Equal(cs.Files, want) {
+		t.Fatalf("workspace files = %+v, want %+v", cs.Files, want)
+	}
+
+	// An agent's worktree: what it committed and what it has not.
+	wt := filepath.Join(t.TempDir(), "session-1")
+	run("worktree", "add", "-q", "-b", "penne/session-1", wt, "HEAD")
+	wrun := func(args ...string) {
+		t.Helper()
+		run(append([]string{"-C", wt}, args...)...)
+	}
+	write(t, filepath.Join(wt, "dir", "edit.go"), "package p\n\nfunc F() {}\n")
+	os.Remove(filepath.Join(wt, "gone.txt"))
+	wrun("commit", "-q", "-am", "agent work")
+	write(t, filepath.Join(wt, "new.txt"), "1\n2\n3\n")
+	write(t, filepath.Join(wt, "bin.dat"), "a\x00b")
+	// The main branch moves on; the session still compares to where it began.
+	write(t, filepath.Join(repo, "later.txt"), "z\n")
+	run("add", "later.txt")
+	run("commit", "-q", "-m", "later")
+
+	cs, err = Changes(ctx, wt)
+	if err != nil {
+		t.Fatal(err)
+	}
+	start := strings.TrimSpace(gitOut(t, repo, "rev-parse", "HEAD~1"))
+	if cs.Base != start || cs.Top != real(t, wt) || cs.Branch != "penne/session-1" {
+		t.Fatalf("session base = %q top %q branch %q, want %q %q", cs.Base, cs.Top, cs.Branch, start, wt)
+	}
+	want := []Change{
+		{Path: "bin.dat", Status: Added, Added: -1, Deleted: -1},
+		{Path: "dir/edit.go", Status: Modified, Added: 2},
+		{Path: "gone.txt", Status: Deleted, Deleted: 2},
+		{Path: "new.txt", Status: Added, Added: 3},
+	}
+	if !slices.Equal(cs.Files, want) {
+		t.Fatalf("session files = %+v\nwant %+v", cs.Files, want)
+	}
+	// Each file's base reads at that revision.
+	if b, err := Show(ctx, filepath.Join(wt, "gone.txt"), cs.Base); err != nil || !slices.Equal(b.Lines, []string{"x", "y"}) {
+		t.Fatalf("Show at base: %+v %v", b, err)
+	}
+}
+
+func TestChangesWithoutCommitsOrRepo(t *testing.T) {
+	repo, _ := gitRepo(t)
+	write(t, filepath.Join(repo, "a.txt"), "1\n")
+	cs, err := Changes(context.Background(), repo)
+	if err != nil || len(cs.Files) != 1 || cs.Files[0] != (Change{Path: "a.txt", Status: Added, Added: 1}) {
+		t.Fatalf("no commits: %+v %v", cs, err)
+	}
+	if b, err := Show(context.Background(), filepath.Join(repo, "a.txt"), cs.Base); err != nil || !b.New {
+		t.Fatalf("Show before any commit: %+v %v", b, err)
+	}
+	if _, err := Changes(context.Background(), t.TempDir()); !errors.Is(err, ErrNoRepo) {
+		t.Fatalf("outside: %v", err)
+	}
+}
+
+func gitOut(t *testing.T, dir string, args ...string) string {
+	t.Helper()
+	out, err := exec.Command("git", append([]string{"-C", dir}, args...)...).Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(out)
+}
+
+// real resolves symlinks (macOS's /var is /private/var), as git reports
+// paths.
+func real(t *testing.T, p string) string {
+	t.Helper()
+	r, err := filepath.EvalSymlinks(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return r
 }

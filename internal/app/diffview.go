@@ -24,9 +24,10 @@ import (
 	"github.com/lunguini/penne/internal/workspace"
 )
 
-// A diff tab shows a file's changes since its last commit: HEAD on the
-// left, the working copy on the right — the editor's buffer when the file
-// is open (unsaved edits included), else the file on disk.
+// A diff tab shows a file's changes since a revision — its last commit
+// (HEAD), or where an agent session's branch began — on the left, and the
+// working copy on the right: the editor's buffer when the file is open
+// (unsaved edits included), else the file on disk.
 const diffPrefix = "\x00diff:"
 
 // diffContext is how many unchanged lines show around each change.
@@ -43,9 +44,27 @@ const (
 	idDiffAll  = "diff.all"
 )
 
-func diffTab(path string) string { return diffPrefix + path }
+// diffKey names a diff: its file (root-relative, or absolute outside the
+// workspace) and, unless HEAD, the revision it compares against.
+func diffKey(path, rev string) string {
+	if rev == "HEAD" {
+		return path
+	}
+	return path + "\x00" + rev
+}
 
-// diffOf is the file a diff tab shows.
+// splitDiffKey is a diff's file and revision.
+func splitDiffKey(key string) (path, rev string) {
+	path, rev, ok := strings.Cut(key, "\x00")
+	if !ok {
+		rev = "HEAD"
+	}
+	return path, rev
+}
+
+func diffTab(key string) string { return diffPrefix + key }
+
+// diffOf is the key of the diff a tab shows.
 func diffOf(tab string) (string, bool) { return strings.CutPrefix(tab, diffPrefix) }
 
 // isPage reports a tab that is no file (Settings, a diff).
@@ -53,7 +72,8 @@ func isPage(path string) bool { return strings.HasPrefix(path, "\x00") }
 
 // diffView is one file's diff tab.
 type diffView struct {
-	path    string // the file, relative to the root
+	path    string // the file, relative to the root (absolute outside it)
+	rev     string // the revision compared against
 	loading bool
 	err     error
 	base    vcs.Base
@@ -90,8 +110,12 @@ func (s *State) shownDiff() *diffView {
 // showChanges opens the diff of the file in the editor (or, from the
 // files pane, the selected file); on a diff, it goes back to the file.
 func (s *State) showChanges(fx flatte.Effects[State]) {
-	if p, ok := diffOf(s.file.path); ok {
-		s.openTab(p, true, fx)
+	if key, ok := diffOf(s.file.path); ok {
+		if p, _ := splitDiffKey(key); !filepath.IsAbs(p) {
+			s.openTab(p, true, fx)
+		} else {
+			s.notice = "That file is outside the workspace"
+		}
 		return
 	}
 	path := ""
@@ -107,15 +131,18 @@ func (s *State) showChanges(fx flatte.Effects[State]) {
 		s.notice = "Open a file to see its changes"
 		return
 	}
-	s.openDiff(path, fx)
+	s.openDiff(path, "HEAD", false, fx)
 }
 
-// openDiff shows path's diff in its tab, loading HEAD's version first.
-func (s *State) openDiff(path string, fx flatte.Effects[State]) {
-	if dv, ok := s.diffs[path]; !ok || dv.err != nil {
-		s.loadDiff(path, fx)
+// openDiff shows path's diff against rev in its tab, loading rev's version
+// first: when the tab is new or failed, or fresh asks (the disk side may
+// have changed under it).
+func (s *State) openDiff(path, rev string, fresh bool, fx flatte.Effects[State]) {
+	key := diffKey(path, rev)
+	if dv, ok := s.diffs[key]; !ok || dv.err != nil || fresh && !dv.loading {
+		s.loadDiff(path, rev, fx)
 	}
-	s.openTab(diffTab(path), true, fx)
+	s.openTab(diffTab(key), true, fx)
 }
 
 // diffLoad is what a diff tab reads off the loop.
@@ -126,19 +153,24 @@ type diffLoad struct {
 	colors [2]*syntax.Colors
 }
 
-func (s *State) loadDiff(path string, fx flatte.Effects[State]) {
-	dv := &diffView{path: path, loading: true}
-	s.diffs[path] = dv
+func (s *State) loadDiff(path, rev string, fx flatte.Effects[State]) {
+	key := diffKey(path, rev)
+	dv := &diffView{path: path, rev: rev, loading: true}
+	s.diffs[key] = dv
 	root := s.root
-	flatte.Latest(fx, "diff.load:"+path,
+	flatte.Latest(fx, "diff.load:"+key,
 		func(ctx context.Context) (diffLoad, error) {
 			var l diffLoad
-			base, err := vcs.Show(ctx, filepath.Join(root, filepath.FromSlash(path)), "HEAD")
+			dir, rel := root, path
+			if filepath.IsAbs(path) {
+				dir, rel = filepath.Dir(path), filepath.Base(path)
+			}
+			base, err := vcs.Show(ctx, filepath.Join(dir, filepath.FromSlash(rel)), rev)
 			if err != nil {
 				return l, err
 			}
 			l.base = base
-			f, err := workspace.ReadFile(root, path)
+			f, err := workspace.ReadFile(dir, rel)
 			switch {
 			case err == nil:
 				l.disk = f.Lines
@@ -153,7 +185,7 @@ func (s *State) loadDiff(path string, fx flatte.Effects[State]) {
 			return l, nil
 		},
 		func(s *State, l diffLoad, err error) {
-			if s.root != root || s.diffs[path] != dv {
+			if s.root != root || s.diffs[key] != dv {
 				return // the workspace changed, or the view was reopened
 			}
 			dv.loading, dv.err = false, err
@@ -439,12 +471,18 @@ func (s *State) diffBar(dv *diffView, g bool, a flatte.Appearance) layout.Node {
 	if g {
 		h = layout.Points(30)
 	}
-	what := "HEAD ↔ Working copy"
+	base := "HEAD"
+	if dv.rev != "HEAD" {
+		base = "Branch start " + shortRev(dv.rev)
+	}
+	what := base + " ↔ Working copy"
 	switch {
-	case dv.base.New:
+	case dv.base.New && dv.rev == "HEAD":
 		what = "New file (not in HEAD)"
+	case dv.base.New:
+		what = "New file (not at the branch start)"
 	case dv.gone:
-		what = "HEAD ↔ Deleted"
+		what = base + " ↔ Deleted"
 	}
 	kids := []layout.Node{layout.Label{Text: what, Style: subtle, Truncate: true}}
 	if !dv.loading && dv.err == nil {

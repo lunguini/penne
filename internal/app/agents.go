@@ -70,8 +70,21 @@ func (s *State) startAgents(fx flatte.Effects[State]) {
 				}
 			}
 		},
-		func(s *State, e agent.Event) { s.agents.sessions.Apply(e) })
+		func(s *State, e agent.Event) { s.agentReport(e, fx) })
 	s.checkHooks(fx)
+}
+
+// agentReport folds one report into the sessions; a report of an agent
+// that may have changed files lists its working tree's changes afresh.
+func (s *State) agentReport(e agent.Event, fx flatte.Effects[State]) {
+	s.agents.sessions.Apply(e)
+	switch e.Name {
+	case "PostToolUse", "Stop", "SessionEnd":
+		id, _ := e.Payload["session_id"].(string)
+		if sess := s.agents.sessions[id]; sess != nil {
+			s.refreshChanges(sess.Cwd, fx)
+		}
+	}
 }
 
 // checkHooks reads whether Penne's hook is in Claude Code's settings.
@@ -232,20 +245,27 @@ func agentRow(sess *agent.Session) layout.Node {
 	if title == "" {
 		title = "No prompt yet"
 	}
-	meta := filepath.Base(sess.Cwd)
+	meta := filepath.Base(sess.Cwd) + " · "
 	if n := len(sess.Files); n > 0 {
-		meta += " · " + strconv.Itoa(n) + " file"
+		meta += strconv.Itoa(n) + " file"
 		if n > 1 {
 			meta += "s"
 		}
-		meta += " changed"
+		meta += " changed · "
+	}
+	foot := layout.Row{Children: []layout.Node{
+		layout.Label{Text: meta, Style: subtle, Truncate: true},
+		layout.Label{NodeBase: layout.NodeBase{ID: agentChangesPrefix + sess.ID, Box: layout.Box{Interactive: true, Round: true}}, Text: "Review changes", Style: strong},
+	}}
+	if sess.Cwd == "" {
+		foot = layout.Row{Children: []layout.Node{layout.Label{Text: strings.TrimSuffix(meta, " · "), Style: subtle, Truncate: true}}}
 	}
 	return layout.Col{
 		NodeBase: layout.NodeBase{ID: agentPrefix + sess.ID, PadLeft: 1, PadRight: 1, PadBottom: 1, Box: layout.Box{Interactive: true, Round: true}},
 		Children: []layout.Node{
 			layout.Label{Runs: head, Truncate: true},
 			layout.Label{Text: title, Style: body, Truncate: true},
-			layout.Label{Text: meta, Style: subtle, Truncate: true},
+			foot,
 		},
 	}
 }

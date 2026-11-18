@@ -144,6 +144,7 @@ func (s *State) switchWorkspace(root, open string, fx flatte.Effects[State]) {
 	s.fileCount, s.truncated = 0, false
 	s.file, s.files, s.tabs = &openFile{}, map[string]*openFile{}, nil
 	s.diffs = map[string]*diffView{}
+	s.changes = map[string]*changeList{}
 	s.panes, s.pane = nil, 0
 	s.recent = nil
 	s.find, s.quick = findState{}, quickOpen{}

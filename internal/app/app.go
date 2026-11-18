@@ -66,12 +66,13 @@ type State struct {
 	fileCount int
 	truncated bool
 
-	file     *openFile            // the file in the editor; an empty placeholder when none
-	files    map[string]*openFile // every open file by path, so edits survive switching
-	tabs     []editorTab          // the editor's tabs, in order; s.file is one of them
-	agents   agentState           // agent sessions reported by their hooks
-	settings settingsState        // the user's settings and the Settings page
-	diffs    map[string]*diffView // open diff tabs by the file they show
+	file     *openFile              // the file in the editor; an empty placeholder when none
+	files    map[string]*openFile   // every open file by path, so edits survive switching
+	tabs     []editorTab            // the editor's tabs, in order; s.file is one of them
+	agents   agentState             // agent sessions reported by their hooks
+	settings settingsState          // the user's settings and the Settings page
+	diffs    map[string]*diffView   // open diff tabs by the file they show
+	changes  map[string]*changeList // open changes tabs by the folder they list
 	// diffUnified: diffs show unified even where side by side fits.
 	diffUnified bool
 	// panes are the editor's split panes, left to right (none: not split);
@@ -102,7 +103,7 @@ type State struct {
 
 // New returns the state for a workspace rooted at root.
 func New(root string) *State {
-	s := &State{root: root, dirs: map[string]bool{}, scanning: true, file: &openFile{}, files: map[string]*openFile{}, diffs: map[string]*diffView{}, wide: true}
+	s := &State{root: root, dirs: map[string]bool{}, scanning: true, file: &openFile{}, files: map[string]*openFile{}, diffs: map[string]*diffView{}, changes: map[string]*changeList{}, wide: true}
 	s.focus.SetCount(int(paneCount))
 	return s
 }
@@ -257,7 +258,7 @@ func (s *State) adoptLayout(rects map[string]layout.Rect) {
 	if s.rects == nil {
 		s.rects = map[string]layout.Rect{}
 	}
-	for _, id := range []string{idTreePane, idSessionsPane, idTermPanel, idTermBody, idTermBar, idEditorBar, idSettingsView, idSettingsContent} {
+	for _, id := range []string{idTreePane, idSessionsPane, idTermPanel, idTermBody, idTermBar, idEditorBar, idSettingsView, idSettingsContent, idChangesView, idChangesContent} {
 		if r, ok := rects[id]; ok {
 			s.rects[id] = r
 		}
@@ -347,18 +348,22 @@ func (s *State) mouse(m flatte.MouseEvent, fx flatte.Effects[State]) {
 	if s.paneMouse(&m) {
 		return
 	}
-	if m.Button == flatte.MouseLeft && (s.toolClick(m.Target, fx) || s.agentClick(m.Target, fx)) {
+	if m.Button == flatte.MouseLeft && (s.toolClick(m.Target, fx) || s.agentChangesClick(m.Target, fx) || s.agentClick(m.Target, fx)) {
 		return
 	}
 	if (m.Button == flatte.MouseLeft || m.Button == flatte.MouseMiddle) && s.tabClick(m, fx) {
 		s.focus.Select(int(PaneEditor))
 		return
 	}
-	if m.Button == flatte.MouseLeft && (s.settingsClick(m, fx) || s.diffClick(m.Target)) {
+	if m.Button == flatte.MouseLeft && (s.settingsClick(m, fx) || s.diffClick(m.Target) || s.changesClick(m.Target, fx)) {
 		return
 	}
 	if s.settingsShown() && (m.Button == flatte.MouseWheelUp || m.Button == flatte.MouseWheelDown) && s.overSettings(m.Target) {
 		s.scrollSettings(m)
+		return
+	}
+	if cl := s.shownChanges(); cl != nil && (m.Button == flatte.MouseWheelUp || m.Button == flatte.MouseWheelDown) && overChanges(m.Target) {
+		s.scrollChanges(cl, m)
 		return
 	}
 	if m.Button == flatte.MouseLeft && s.findMouse(m, fx) {
@@ -464,7 +469,7 @@ func (s *State) key(k flatte.KeyEvent, fx flatte.Effects[State]) {
 	// The editor takes keys first: Tab types a tab there. Escape steps back:
 	// extra cursors, then the selection, then focus to the files.
 	if s.focused() == PaneEditor {
-		if s.settingsKey(k, fx) || s.diffKey(k) {
+		if s.settingsKey(k, fx) || s.diffKey(k) || s.changesKey(k, fx) {
 			return
 		}
 		if s.find.open && s.find.focused && s.findKeyEvent(k, fx) {
@@ -639,6 +644,8 @@ func (s *State) globalKey(k flatte.KeyEvent, fx flatte.Effects[State]) bool {
 		s.openDialog(true, fx)
 	case command(k, 's') && s.file.ready():
 		s.save(fx)
+	case isChangedFiles(k) || altRune(k, 'c'): // ⌥⇧⌘D; Alt+C in a terminal
+		s.openChanges(s.root, fx)
 	case isShowChanges(k) || altRune(k, 'd'): // ⇧⌘D; Alt+D in a terminal
 		s.showChanges(fx)
 	case command(k, '\\'):

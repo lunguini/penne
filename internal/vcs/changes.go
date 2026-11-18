@@ -1,0 +1,166 @@
+package vcs
+
+import (
+	"bytes"
+	"context"
+	"os"
+	"path/filepath"
+	"slices"
+	"strconv"
+	"strings"
+)
+
+// Status is how a file changed.
+type Status byte
+
+const (
+	Modified Status = 'M'
+	Added    Status = 'A'
+	Deleted  Status = 'D'
+)
+
+// Change is one changed file.
+type Change struct {
+	Path           string // slash-separated, relative to the repository's top
+	Status         Status
+	Added, Deleted int // lines; -1 for a binary file
+}
+
+// ChangeSet is what changed in a working tree since its base.
+type ChangeSet struct {
+	Top    string // the working tree's top directory
+	Base   string // the revision compared against: "HEAD", or a commit
+	Branch string // the checked-out branch ("" detached)
+	Files  []Change
+}
+
+// emptyTree is git's empty tree: the base of a repository with no commits.
+const emptyTree = "4b825dc642cb6eb9a060e54bf8d69288fbee4904"
+
+// Changes lists the files changed in the working tree that holds dir:
+// committed or not, untracked included. A linked worktree (an agent
+// session's) compares against where its branch left the main working
+// tree's, so its own commits count; the main working tree compares
+// against HEAD.
+func Changes(ctx context.Context, dir string) (ChangeSet, error) {
+	top, err := git(ctx, dir, "rev-parse", "--show-toplevel")
+	if err != nil {
+		return ChangeSet{}, ErrNoRepo
+	}
+	cs := ChangeSet{Top: top, Base: "HEAD"}
+	cs.Branch, _ = git(ctx, top, "symbolic-ref", "--short", "--quiet", "HEAD")
+	head, err := git(ctx, top, "rev-parse", "--verify", "--quiet", "HEAD")
+	switch {
+	case err != nil:
+		cs.Base = emptyTree // no commits yet
+	default:
+		if main, ok := mainHead(ctx, top); ok && main != head {
+			if fork, err := git(ctx, top, "merge-base", head, main); err == nil {
+				cs.Base = fork
+			}
+		}
+	}
+
+	nums, err := gitRaw(ctx, top, "diff", "--numstat", "-z", "--no-renames", cs.Base, "--")
+	if err != nil {
+		return ChangeSet{}, err
+	}
+	names, err := gitRaw(ctx, top, "diff", "--name-status", "-z", "--no-renames", cs.Base, "--")
+	if err != nil {
+		return ChangeSet{}, err
+	}
+	status := map[string]Status{}
+	for f := fields(names); len(f) >= 2; f = f[2:] {
+		status[f[1]] = Status(f[0][0])
+	}
+	for _, rec := range fields(nums) {
+		// "added\tdeleted\tpath", "-\t-\tpath" for binary.
+		parts := strings.SplitN(rec, "\t", 3)
+		if len(parts) != 3 {
+			continue
+		}
+		st, ok := status[parts[2]]
+		if !ok {
+			st = Modified
+		}
+		cs.Files = append(cs.Files, Change{Path: parts[2], Status: st, Added: count(parts[0]), Deleted: count(parts[1])})
+	}
+	others, err := gitRaw(ctx, top, "ls-files", "--others", "--exclude-standard", "-z")
+	if err != nil {
+		return ChangeSet{}, err
+	}
+	for _, p := range fields(others) {
+		c := Change{Path: p, Status: Added, Added: lineCount(filepath.Join(top, filepath.FromSlash(p)))}
+		if c.Added < 0 {
+			c.Deleted = -1
+		}
+		cs.Files = append(cs.Files, c)
+	}
+	slices.SortFunc(cs.Files, func(a, b Change) int { return strings.Compare(a.Path, b.Path) })
+	return cs, nil
+}
+
+// mainHead is the commit the main working tree (the first `git worktree
+// list` names) has checked out, unless top is that tree.
+func mainHead(ctx context.Context, top string) (string, bool) {
+	out, err := git(ctx, top, "worktree", "list", "--porcelain")
+	if err != nil {
+		return "", false
+	}
+	path, head := "", ""
+	for _, line := range strings.Split(out, "\n") {
+		if line == "" {
+			break // the first entry is the main working tree
+		}
+		if p, ok := strings.CutPrefix(line, "worktree "); ok {
+			path = p
+		} else if h, ok := strings.CutPrefix(line, "HEAD "); ok {
+			head = h
+		}
+	}
+	if path == "" || head == "" || sameDir(path, top) {
+		return "", false
+	}
+	return head, true
+}
+
+func sameDir(a, b string) bool {
+	if ra, err := filepath.EvalSymlinks(a); err == nil {
+		a = ra
+	}
+	if rb, err := filepath.EvalSymlinks(b); err == nil {
+		b = rb
+	}
+	return filepath.Clean(a) == filepath.Clean(b)
+}
+
+// fields splits git's NUL-terminated output.
+func fields(out []byte) []string {
+	out = bytes.TrimSuffix(out, []byte{0})
+	if len(out) == 0 {
+		return nil
+	}
+	return strings.Split(string(out), "\x00")
+}
+
+func count(s string) int {
+	n, err := strconv.Atoi(s)
+	if err != nil {
+		return -1 // "-": binary
+	}
+	return n
+}
+
+// lineCount is how many lines a new file has; -1 for a binary file or
+// one that cannot be read.
+func lineCount(path string) int {
+	data, err := os.ReadFile(path)
+	if err != nil || bytes.IndexByte(data, 0) >= 0 {
+		return -1
+	}
+	n := bytes.Count(data, []byte{'\n'})
+	if len(data) > 0 && data[len(data)-1] != '\n' {
+		n++
+	}
+	return n
+}
