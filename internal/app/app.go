@@ -43,12 +43,13 @@ func (p Pane) String() string {
 type State struct {
 	root       string
 	focus      flatui.FocusRing
-	editorRows int         // visible code lines, from the last LayoutEvent
-	editorBody layout.Rect // the code view's rect, from the last LayoutEvent
-	dragging   bool        // a selection drag in the code view is in progress
-	barDrag    bool        // the editor's scroll bar is held
-	treeWheel  float64     // trackpad scrolling over the tree not yet a whole row
-	treeRows   int         // visible tree rows, from the last LayoutEvent
+	editorRows int                // visible code lines, from the last LayoutEvent
+	editorBody layout.Rect        // the code view's rect, from the last LayoutEvent
+	dragging   bool               // a selection drag in the code view is in progress
+	barDrag    bool               // the editor's scroll bar is held
+	treeWheel  float64            // trackpad scrolling over the tree not yet a whole row
+	termMouse  flatte.MouseButton // a button pressed over a terminal that asked for the mouse, until released
+	treeRows   int                // visible tree rows, from the last LayoutEvent
 
 	scanning  bool
 	scanErr   error
@@ -235,7 +236,7 @@ func (s *State) adoptLayout(rects map[string]layout.Rect) {
 	if s.rects == nil {
 		s.rects = map[string]layout.Rect{}
 	}
-	for _, id := range []string{idTreePane, idSessionsPane, idTermPanel, idEditorBar} {
+	for _, id := range []string{idTreePane, idSessionsPane, idTermPanel, idTermBody, idEditorBar} {
 		if r, ok := rects[id]; ok {
 			s.rects[id] = r
 		}
@@ -278,10 +279,17 @@ func (s *State) mouse(m flatte.MouseEvent, fx flatte.Effects[State]) {
 	// A selection drag follows the pointer wherever it goes, until release.
 	switch m.Action {
 	case flatte.MouseRelease:
-		s.dragging, s.barDrag = false, false
+		if s.termMouse != flatte.MouseNone {
+			s.terminalMouse(m, s.termMouse)
+		}
+		s.dragging, s.barDrag, s.termMouse = false, false, flatte.MouseNone
 		s.sizes.dragging = splitNone
 		return
 	case flatte.MouseMotion:
+		if s.termMouse != flatte.MouseNone {
+			s.terminalMouse(m, s.termMouse)
+			return
+		}
 		if s.sizes.dragging != splitNone {
 			s.dragSplit(m)
 			return
@@ -345,8 +353,11 @@ func (s *State) mouse(m flatte.MouseEvent, fx flatte.Effects[State]) {
 		}
 	case m.Target == idSessionsPane && m.Button == flatte.MouseLeft:
 		s.focus.Select(int(PaneSessions))
-	case (m.Target == idTermBody || m.Target == idTermPanel) && m.Button == flatte.MouseLeft:
-		s.focus.Select(int(PaneTerminal))
+	case m.Target == idTermBody || m.Target == idTermPanel || m.Target == idTermBar:
+		if m.Button == flatte.MouseLeft || m.Button == flatte.MouseMiddle || m.Button == flatte.MouseRight {
+			s.focus.Select(int(PaneTerminal))
+		}
+		s.terminalPress(m)
 	}
 }
 

@@ -1,6 +1,7 @@
 package term
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -148,5 +149,68 @@ func TestQueueNeverBlocksPush(t *testing.T) {
 	q.Close()
 	if _, ok := q.Pop(); ok {
 		t.Fatal("pop after close returned data")
+	}
+}
+
+// Lines scrolled off the top stay readable: RenderBack shows them, and the
+// alternate screen has none.
+func TestScreenScrollback(t *testing.T) {
+	q := NewQueue()
+	s := NewScreen(20, 3, q)
+	defer s.Close()
+	for i := 1; i <= 10; i++ {
+		s.Feed([]byte(fmt.Sprintf("line %d\r\n", i)))
+	}
+	// Rows: line 9, line 10, the empty prompt line; 8 lines scrolled off.
+	if got := s.Scrollback(); got != 8 {
+		t.Fatalf("Scrollback = %d, want 8", got)
+	}
+	if got := s.TextBack(0); got != "line 9\nline 10\n" {
+		t.Fatalf("live = %q", got)
+	}
+	if got := s.TextBack(2); got != "line 7\nline 8\nline 9" {
+		t.Fatalf("back 2 = %q", got)
+	}
+	if got := s.TextBack(100); got != "line 1\nline 2\nline 3" {
+		t.Fatalf("back past the top = %q", got)
+	}
+	if styled := s.RenderBack(2); !strings.Contains(styled, "line 7") || strings.Count(styled, "\n") != 2 {
+		t.Fatalf("RenderBack = %q", styled)
+	}
+	s.Feed([]byte("\x1b[?1049h")) // a full-screen program
+	if s.Scrollback() != 0 {
+		t.Fatal("the alternate screen shows the main screen's scrollback")
+	}
+	s.Feed([]byte("\x1b[?1049l"))
+	s.ClearScrollback()
+	if s.Scrollback() != 0 {
+		t.Fatal("ClearScrollback left lines")
+	}
+}
+
+// A program that asked for the mouse gets presses, releases and the
+// wheel, SGR-encoded when it asked for that.
+func TestScreenSendsMouseWhenAsked(t *testing.T) {
+	q := NewQueue()
+	s := NewScreen(20, 5, q)
+	defer s.Close()
+	if s.MouseMode() {
+		t.Fatal("mouse mode before the program asked")
+	}
+	s.Feed([]byte("\x1b[?1000h\x1b[?1006h"))
+	if !s.MouseMode() {
+		t.Fatal("mouse mode not seen")
+	}
+	s.Mouse(3, 1, flatte.MouseLeft, flatte.MousePress, 0)
+	if got := drain(t, q, "\x1b[<0;4;2M"); !strings.Contains(got, "\x1b[<0;4;2M") {
+		t.Fatalf("sent %q, want %q", got, "\x1b[<0;4;2M")
+	}
+	s.Mouse(3, 1, flatte.MouseLeft, flatte.MouseRelease, 0)
+	if got := drain(t, q, "\x1b[<0;4;2m"); !strings.Contains(got, "\x1b[<0;4;2m") {
+		t.Fatalf("sent %q, want %q", got, "\x1b[<0;4;2m")
+	}
+	s.Mouse(0, 0, flatte.MouseWheelUp, flatte.MousePress, 0)
+	if got := drain(t, q, "\x1b[<64;1;1M"); !strings.Contains(got, "\x1b[<64;1;1M") {
+		t.Fatalf("sent %q, want %q", got, "\x1b[<64;1;1M")
 	}
 }

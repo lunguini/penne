@@ -16,6 +16,7 @@ import (
 const (
 	idTermPanel = "term"
 	idTermBody  = "term.body"
+	idTermBar   = "term.bar"
 )
 
 // terminal is one shell in the panel: its process, the screen its output
@@ -29,6 +30,27 @@ type terminal struct {
 	exited bool
 	code   int
 	err    error // failed to start
+
+	// back is how many lines the view is scrolled into the scrollback (0:
+	// following the output); wheel is trackpad scrolling not yet a line.
+	back  int
+	wheel float64
+}
+
+// feed applies output; a view scrolled back stays on the lines it shows
+// as new ones push older ones into the scrollback.
+func (tm *terminal) feed(b []byte) {
+	before := tm.screen.Scrollback()
+	tm.screen.Feed(b)
+	if tm.back > 0 {
+		tm.back = min(tm.back+tm.screen.Scrollback()-before, tm.screen.Scrollback())
+	}
+}
+
+// scrollBack moves the view n lines into the scrollback (negative: toward
+// the output), clamped.
+func (tm *terminal) scrollBack(n int) {
+	tm.back = min(max(tm.back+n, 0), tm.screen.Scrollback())
 }
 
 // terminals is the panel: open or not, its terminals, which is shown, and
@@ -119,7 +141,7 @@ func (s *State) newTerminal(fx flatte.Effects[State]) {
 				}
 			}
 		},
-		func(s *State, b []byte) { tm.screen.Feed(b) })
+		func(s *State, b []byte) { tm.feed(b) })
 	flatte.ScopeGo(tm.scope, fx,
 		func(ctx context.Context) (int, error) {
 			select {
@@ -198,6 +220,8 @@ func (s *State) terminalKey(k flatte.KeyEvent, fx flatte.Effects[State]) {
 	case k.Mod.Contains(flatte.ModSuper) && k.Key == flatte.KeyCharacter && k.Rune == 'k':
 		if tm != nil {
 			tm.screen.Feed([]byte("\x1b[H\x1b[2J")) // clear, as Terminal.app's ⌘K
+			tm.screen.ClearScrollback()
+			tm.back = 0
 		}
 	case k.Mod.Contains(flatte.ModSuper) && k.Key == flatte.KeyCharacter && (k.Rune == ']' || k.Rune == '['):
 		if n := len(s.terms.list); n > 0 {
@@ -210,11 +234,18 @@ func (s *State) terminalKey(k flatte.KeyEvent, fx flatte.Effects[State]) {
 	case k.Mod.Contains(flatte.ModSuper):
 		s.globalKey(k, fx) // ⌘P and friends work from the terminal too
 	case tm == nil:
+	case k.Mod == flatte.ModShift && (k.Key == flatte.KeyPageUp || k.Key == flatte.KeyPageDown):
+		page := max(s.terms.rows-1, 1)
+		if k.Key == flatte.KeyPageDown {
+			page = -page
+		}
+		tm.scrollBack(page)
 	case tm.exited:
 		if k.Key == flatte.KeyEnter || k.Key == flatte.KeyEscape {
 			s.closeTerminal(s.terms.cur) // "Press Enter to close"
 		}
 	default:
+		tm.back = 0 // typing returns to the output
 		tm.screen.Key(k)
 	}
 }
@@ -254,18 +285,24 @@ func (s *State) terminalPanel(g bool, frameH int) layout.Node {
 	kids = append(kids, layout.Row{NodeBase: layout.NodeBase{W: layout.Grow(1)}, Children: []layout.Node{layout.NewSpacer(), hint}}, hide)
 	header := layout.Row{NodeBase: layout.NodeBase{ID: idTermHeader, H: h, PadLeft: 1, PadRight: 1, Gap: 1, Box: layout.Box{Resize: layout.ResizeRows}}, Align: layout.AlignCenter, Children: kids}
 	var body layout.Node = layout.Label{}
+	bar := layout.ScrollBar{NodeBase: layout.NodeBase{ID: idTermBar}}
 	if tm != nil {
-		text := layout.Text{String: tm.screen.Render()}
-		if x, y, ok := tm.screen.Cursor(); ok && focused && !tm.exited {
+		text := layout.Text{String: tm.screen.RenderBack(tm.back)}
+		if x, y, ok := tm.screen.Cursor(); ok && focused && !tm.exited && tm.back == 0 {
 			text.Caret = &layout.Caret{X: x, Y: y}
 		}
 		body = text
+		sb := tm.screen.Scrollback()
+		bar.Offset, bar.Visible, bar.Total = sb-tm.back, max(t.rows, 1), sb+max(t.rows, 1)
 	}
 	return layout.Col{
 		NodeBase: layout.NodeBase{ID: idTermPanel, W: layout.Grow(1), H: layout.Fixed(s.termRows(frameH) + 1), Box: layout.Box{Fill: layout.FillField}},
 		Children: []layout.Node{
 			header,
-			layout.Col{NodeBase: layout.NodeBase{ID: idTermBody, W: layout.Grow(1), H: layout.Grow(1), PadLeft: 1}, Children: []layout.Node{body}},
+			layout.Row{NodeBase: layout.NodeBase{W: layout.Grow(1), H: layout.Grow(1)}, Children: []layout.Node{
+				layout.Col{NodeBase: layout.NodeBase{ID: idTermBody, W: layout.Grow(1), H: layout.Grow(1), PadLeft: 1}, Children: []layout.Node{body}},
+				bar, // always there, so the terminal's width never changes with it
+			}},
 		},
 	}
 }
@@ -277,4 +314,78 @@ func (tm *terminal) name() string {
 		return t
 	}
 	return filepath.Base(shell()[0])
+}
+
+// terminalPress handles a press or wheel over the terminal panel. A program
+// that asked for the mouse gets it (Shift keeps it for Penne, as in other
+// terminals); otherwise the wheel scrolls back through the scrollback, or,
+// in a full-screen program without mouse support (less, man), sends arrow
+// keys.
+func (s *State) terminalPress(m flatte.MouseEvent) {
+	tm := s.terms.current()
+	if tm == nil {
+		return
+	}
+	wheel := m.Button == flatte.MouseWheelUp || m.Button == flatte.MouseWheelDown
+	if tm.screen.MouseMode() && !m.Mod.Contains(flatte.ModShift) && m.Target == idTermBody && !tm.exited {
+		if !wheel {
+			s.termMouse = m.Button
+			tm.back = 0
+		}
+		s.terminalMouse(m, m.Button)
+		return
+	}
+	if !wheel {
+		return
+	}
+	lines := m.ScrollLines()
+	if !m.HasPrecise {
+		lines *= wheelLines
+	}
+	tm.wheel += lines
+	n := int(tm.wheel)
+	tm.wheel -= float64(n)
+	switch {
+	case n == 0:
+	case tm.screen.AltScreen():
+		k := flatte.KeyDown
+		if n < 0 {
+			k, n = flatte.KeyUp, -n
+		}
+		for range n {
+			tm.screen.Key(flatte.KeyEvent{Key: k})
+		}
+	default:
+		tm.scrollBack(-n) // the wheel down moves toward the output
+	}
+}
+
+// terminalMouse sends m to the current terminal's program as button,
+// at its cell in the screen; each wheel notch (or line of a trackpad) is
+// one event.
+func (s *State) terminalMouse(m flatte.MouseEvent, button flatte.MouseButton) {
+	tm := s.terms.current()
+	r, ok := s.rects[idTermBody]
+	if tm == nil || !ok {
+		return
+	}
+	x := min(max(m.X-r.X-1, 0), max(s.terms.cols-1, 0)) // less the body's left padding
+	y := min(max(m.Y-r.Y, 0), max(s.terms.rows-1, 0))
+	if button == flatte.MouseWheelUp || button == flatte.MouseWheelDown {
+		n := int(m.ScrollLines()) // a notch is one event
+		if m.HasPrecise {         // a trackpad's lines add up
+			tm.wheel += m.ScrollLines()
+			n = int(tm.wheel)
+			tm.wheel -= float64(n)
+		}
+		b := flatte.MouseWheelDown
+		if n < 0 {
+			b, n = flatte.MouseWheelUp, -n
+		}
+		for range n {
+			tm.screen.Mouse(x, y, b, flatte.MousePress, m.Mod)
+		}
+		return
+	}
+	tm.screen.Mouse(x, y, button, m.Action, m.Mod)
 }

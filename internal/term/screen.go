@@ -114,6 +114,99 @@ func (s *Screen) Text() string {
 // what a layout Text node draws in a terminal or a window.
 func (s *Screen) Render() string { return s.emu.Render() }
 
+// Scrollback is how many lines have scrolled off the top (none while a
+// full-screen program has the alternate screen).
+func (s *Screen) Scrollback() int {
+	if s.alt {
+		return 0
+	}
+	return s.emu.ScrollbackLen()
+}
+
+// RenderBack is Render scrolled back by back lines (clamped to the
+// scrollback): the last back scrollback lines, then the top of the screen.
+func (s *Screen) RenderBack(back int) string {
+	back = min(back, s.Scrollback())
+	if back <= 0 {
+		return s.Render()
+	}
+	return s.lines(back, uv.Line.Render)
+}
+
+// TextBack is RenderBack as plain text, trailing spaces cut.
+func (s *Screen) TextBack(back int) string {
+	back = min(max(back, 0), s.Scrollback())
+	return s.lines(back, func(l uv.Line) string { return strings.TrimRight(l.String(), " ") })
+}
+
+// lines renders the rows shown back lines into the scrollback, each with
+// line.
+func (s *Screen) lines(back int, line func(uv.Line) string) string {
+	cols, rows := s.emu.Width(), s.emu.Height()
+	n := s.Scrollback()
+	sb := s.emu.Scrollback()
+	out := make([]string, rows)
+	for i := range rows {
+		idx := n - back + i
+		var l uv.Line
+		if idx < n && sb != nil {
+			l = sb.Line(idx)
+			if len(l) > cols {
+				l = l[:cols]
+			}
+		} else {
+			l = make(uv.Line, cols)
+			for x := range cols {
+				if c := s.emu.CellAt(x, idx-n); c != nil {
+					l[x] = *c
+				} else {
+					l[x] = uv.EmptyCell
+				}
+			}
+		}
+		out[i] = line(l)
+	}
+	return strings.Join(out, "\n")
+}
+
+// Mouse sends a mouse event at cell (x, y) of the screen to the program,
+// encoded as it asked (MouseMode): presses, releases, motion while a button
+// is held, and the wheel.
+func (s *Screen) Mouse(x, y int, button flatte.MouseButton, action flatte.MouseAction, mod flatte.Mod) {
+	b, ok := map[flatte.MouseButton]uv.MouseButton{
+		flatte.MouseLeft: uv.MouseLeft, flatte.MouseMiddle: uv.MouseMiddle, flatte.MouseRight: uv.MouseRight,
+		flatte.MouseWheelUp: uv.MouseWheelUp, flatte.MouseWheelDown: uv.MouseWheelDown,
+		flatte.MouseWheelLeft: uv.MouseWheelLeft, flatte.MouseWheelRight: uv.MouseWheelRight,
+	}[button]
+	if !ok && action != flatte.MouseMotion {
+		return
+	}
+	var m uv.KeyMod
+	if mod.Contains(flatte.ModShift) {
+		m |= uv.ModShift
+	}
+	if mod.Contains(flatte.ModAlt) {
+		m |= uv.ModAlt
+	}
+	if mod.Contains(flatte.ModCtrl) {
+		m |= uv.ModCtrl
+	}
+	ev := uv.Mouse{X: x, Y: y, Button: b, Mod: m}
+	switch {
+	case b == uv.MouseWheelUp || b == uv.MouseWheelDown || b == uv.MouseWheelLeft || b == uv.MouseWheelRight:
+		s.emu.SendMouse(uv.MouseWheelEvent(ev))
+	case action == flatte.MousePress:
+		s.emu.SendMouse(uv.MouseClickEvent(ev))
+	case action == flatte.MouseRelease:
+		s.emu.SendMouse(uv.MouseReleaseEvent(ev))
+	case action == flatte.MouseMotion:
+		s.emu.SendMouse(uv.MouseMotionEvent(ev))
+	}
+}
+
+// ClearScrollback forgets the lines scrolled off the top.
+func (s *Screen) ClearScrollback() { s.emu.ClearScrollback() }
+
 // SetColors sets the default foreground and background (the theme's), used
 // where the program sets none and reported when it asks.
 func (s *Screen) SetColors(fg, bg color.Color) {
