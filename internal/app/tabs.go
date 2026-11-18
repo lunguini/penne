@@ -274,8 +274,9 @@ func (s *State) tabName(path string) string {
 		p, _ := splitDiffKey(key)
 		return baseName(p) + " (changes)"
 	}
-	if dir, ok := changesOf(path); ok {
-		if dir == s.rootAbs() {
+	if key, ok := changesOf(path); ok {
+		dir, session, _ := strings.Cut(key, "\x00")
+		if dir == s.rootAbs() && session == "" {
 			return "Changes"
 		}
 		return "Changes · " + baseName(dir)

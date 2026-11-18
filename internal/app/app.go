@@ -645,7 +645,7 @@ func (s *State) globalKey(k flatte.KeyEvent, fx flatte.Effects[State]) bool {
 	case command(k, 's') && s.file.ready():
 		s.save(fx)
 	case isChangedFiles(k) || altRune(k, 'c'): // ⌥⇧⌘D; Alt+C in a terminal
-		s.openChanges(s.root, fx)
+		s.openChanges(s.root, "", fx)
 	case isShowChanges(k) || altRune(k, 'd'): // ⇧⌘D; Alt+D in a terminal
 		s.showChanges(fx)
 	case command(k, '\\'):

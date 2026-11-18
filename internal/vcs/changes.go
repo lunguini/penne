@@ -31,6 +31,7 @@ type ChangeSet struct {
 	Top    string // the working tree's top directory
 	Base   string // the revision compared against: "HEAD", or a commit
 	Branch string // the checked-out branch ("" detached)
+	Linked bool   // a linked worktree (an agent session's), not the main one
 	Files  []Change
 }
 
@@ -54,7 +55,9 @@ func Changes(ctx context.Context, dir string) (ChangeSet, error) {
 	case err != nil:
 		cs.Base = emptyTree // no commits yet
 	default:
-		if main, ok := mainHead(ctx, top); ok && main != head {
+		main, linked := mainHead(ctx, top)
+		cs.Linked = linked
+		if linked && main != head {
 			if fork, err := git(ctx, top, "merge-base", head, main); err == nil {
 				cs.Base = fork
 			}

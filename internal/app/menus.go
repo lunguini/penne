@@ -182,7 +182,7 @@ func (s *State) menu(id string, fx flatte.Effects[State]) {
 	case mShowChanges:
 		s.showChanges(fx)
 	case mChangedFiles:
-		s.openChanges(s.root, fx)
+		s.openChanges(s.root, "", fx)
 	case mNextChange:
 		s.stepChange(1)
 	case mPrevChange:

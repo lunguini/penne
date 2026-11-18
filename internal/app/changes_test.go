@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/lunguini/flatte"
 	"github.com/lunguini/flatte/flatest"
@@ -178,7 +179,7 @@ func TestAgentSessionChangesSinceItsBranchBegan(t *testing.T) {
 	later = []agent.Event{hookReport("PostToolUse", "s1", "", 2, "cwd", wt, "tool_name", "Write")}
 	d.Send(key(flatte.KeyF12))
 	d.Settle()
-	cl = d.State().changes[cl.dir]
+	cl = d.State().changes[changesKey(cl.dir, cl.session)]
 	if cl == nil || len(cl.set.Files) != 3 {
 		t.Fatalf("after the agent wrote more.txt: %+v", cl)
 	}
@@ -190,5 +191,38 @@ func TestChangeRowsUseWorkspacePathsInside(t *testing.T) {
 	out := changeRows(vcs.ChangeSet{Top: root, Files: []vcs.Change{{Path: "x/a.go"}}}, filepath.Join(root, "y"))
 	if in[0].path != "x/a.go" || out[0].path != filepath.Join(root, "x", "a.go") {
 		t.Fatalf("paths: inside %q, outside %q", in[0].path, out[0].path)
+	}
+}
+
+func TestSessionInTheWorkspaceListsOnlyItsOwnFiles(t *testing.T) {
+	root := gitWorkspace(t,
+		map[string]string{"a.txt": "a\n", "b.txt": "b\n"},
+		map[string]string{"a.txt": "agent\n", "b.txt": "mine\n"})
+	withReports(t,
+		hookReport("UserPromptSubmit", "busy", "", 1, "cwd", root, "prompt", "edit a"),
+		agent.Event{Name: "PostToolUse", At: time.Unix(2, 0), Payload: map[string]any{
+			"hook_event_name": "PostToolUse", "session_id": "busy", "cwd": root, "tool_name": "Edit",
+			"tool_input": map[string]any{"file_path": filepath.Join(root, "a.txt")}}},
+		hookReport("UserPromptSubmit", "idle", "", 3, "cwd", root, "prompt", "just asking"),
+	)
+	d := openWorkspace(t, root, 200)
+	text := frameText(d.Frame())
+	if n := strings.Count(text, "Review changes"); n != 1 {
+		t.Fatalf("%d Review changes links, want 1 (the session that changed nothing has none):\n%s", n, text)
+	}
+	clickText(t, d, "Review changes", 0, 200, flatte.MouseLeft, 1)
+	d.Settle()
+	cl := d.State().shownChanges()
+	if cl == nil || len(cl.rows) != 1 || cl.rows[0].Path != "a.txt" {
+		t.Fatalf("the session's list: %+v", cl)
+	}
+	if text := frameText(d.Frame()); !strings.Contains(text, "1 file changed by this session") {
+		t.Fatalf("heading:\n%s", text)
+	}
+	// The workspace's own list still has both.
+	d.Send(changedFilesKey)
+	d.Settle()
+	if cl := d.State().shownChanges(); cl == nil || len(cl.rows) != 2 {
+		t.Fatalf("the workspace's list: %+v", cl)
 	}
 }

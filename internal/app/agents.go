@@ -216,14 +216,14 @@ func (s *State) agentRows() []layout.Node {
 	}
 	var rows []layout.Node
 	for _, sess := range shown {
-		rows = append(rows, agentRow(sess))
+		rows = append(rows, agentRow(sess, s.reviewable(sess)))
 	}
 	return rows
 }
 
 // agentRow is one session: its state (and tool), its last prompt, and its
 // folder and changed files.
-func agentRow(sess *agent.Session) layout.Node {
+func agentRow(sess *agent.Session, review bool) layout.Node {
 	st := layout.TextStyle{Bold: true}
 	switch {
 	case sess.State == agent.Errored:
@@ -258,7 +258,7 @@ func agentRow(sess *agent.Session) layout.Node {
 		layout.Label{Text: meta, Style: subtle, Truncate: true},
 		layout.Label{NodeBase: layout.NodeBase{ID: agentChangesPrefix + sess.ID, Box: layout.Box{Interactive: true, Round: true}}, Text: "Review changes", Style: strong},
 	}}
-	if sess.Cwd == "" {
+	if !review {
 		foot = layout.Row{Children: []layout.Node{layout.Label{Text: strings.TrimSuffix(meta, " · "), Style: subtle, Truncate: true}}}
 	}
 	return layout.Col{
@@ -269,6 +269,21 @@ func agentRow(sess *agent.Session) layout.Node {
 			foot,
 		},
 	}
+}
+
+// reviewable reports a session with changes of its own to list: one in a
+// folder outside the workspace (its own worktree), or one whose tools
+// changed files. A session in the workspace that changed nothing has
+// none: the workspace's changes are someone else's.
+func (s *State) reviewable(sess *agent.Session) bool {
+	if sess.Cwd == "" {
+		return false
+	}
+	if len(sess.Files) > 0 {
+		return true
+	}
+	rel, err := filepath.Rel(s.rootAbs(), sess.Cwd)
+	return err == nil && !filepath.IsLocal(rel)
 }
 
 // tildePath writes a path under the home directory as ~/….

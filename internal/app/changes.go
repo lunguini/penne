@@ -28,14 +28,27 @@ const (
 	agentChangesPrefix = "agent.changes:" // an Agents row's Review changes
 )
 
-func changesTab(dir string) string { return changesPrefix + dir }
+// changesKey names a list: its folder and, for an agent session's, the
+// session.
+func changesKey(dir, session string) string {
+	if session == "" {
+		return dir
+	}
+	return dir + "\x00" + session
+}
 
-// changesOf is the folder a changes tab lists.
+func changesTab(key string) string { return changesPrefix + key }
+
+// changesOf is the key of the list a changes tab shows.
 func changesOf(tab string) (string, bool) { return strings.CutPrefix(tab, changesPrefix) }
 
 // changeList is one changes tab.
 type changeList struct {
-	dir     string // the folder asked about (its working tree is listed)
+	dir string // the folder asked about (its working tree is listed)
+	// session is the agent session whose changes these are ("": the
+	// workspace's). In a worktree of its own every change is the
+	// session's; in a shared one only the files its tools changed are.
+	session string
 	loading bool
 	loaded  bool // set holds a listing (kept while a refresh runs)
 	err     error
@@ -82,34 +95,35 @@ func (s *State) rootAbs() string {
 	return s.root
 }
 
-// openChanges shows the changes in dir's working tree, listing them
-// afresh.
-func (s *State) openChanges(dir string, fx flatte.Effects[State]) {
+// openChanges shows the changes in dir's working tree (session's, when
+// given), listing them afresh.
+func (s *State) openChanges(dir, session string, fx flatte.Effects[State]) {
 	if abs, err := filepath.Abs(dir); err == nil {
 		dir = abs
 	}
 	if dir == "." || dir == s.root {
 		dir = s.rootAbs()
 	}
-	cl, ok := s.changes[dir]
+	key := changesKey(dir, session)
+	cl, ok := s.changes[key]
 	if !ok {
-		cl = &changeList{dir: dir}
-		s.changes[dir] = cl
+		cl = &changeList{dir: dir, session: session}
+		s.changes[key] = cl
 	}
 	s.loadChanges(cl, fx)
-	s.openTab(changesTab(dir), true, fx)
+	s.openTab(changesTab(key), true, fx)
 }
 
 // loadChanges lists cl's files off the loop, keeping the old listing on
 // screen until the new one arrives.
 func (s *State) loadChanges(cl *changeList, fx flatte.Effects[State]) {
 	cl.loading = true
-	root, dir := s.root, cl.dir
+	root, dir, key := s.root, cl.dir, changesKey(cl.dir, cl.session)
 	type listing struct {
 		set  vcs.ChangeSet
 		rows []changeRow
 	}
-	flatte.Latest(fx, "changes.load:"+dir,
+	flatte.Latest(fx, "changes.load:"+key,
 		func(ctx context.Context) (listing, error) {
 			set, err := vcs.Changes(ctx, dir)
 			if err != nil {
@@ -122,15 +136,46 @@ func (s *State) loadChanges(cl *changeList, fx flatte.Effects[State]) {
 			return listing{set, changeRows(set, top)}, nil
 		},
 		func(s *State, l listing, err error) {
-			if s.root != root || s.changes[dir] != cl {
+			if s.root != root || s.changes[key] != cl {
 				return // the workspace changed, or the tab closed
 			}
 			cl.loading, cl.err = false, err
 			if err == nil {
-				cl.set, cl.rows, cl.loaded = l.set, l.rows, true
+				cl.set, cl.rows, cl.loaded = l.set, s.sessionRows(cl, l.set, l.rows), true
 			}
 			cl.sel = min(cl.sel, max(len(cl.rows)-1, 0))
 		})
+}
+
+// sessionRows keeps, in a session's list of a shared working tree, the
+// files its tools changed: the rest are someone else's.
+func (s *State) sessionRows(cl *changeList, set vcs.ChangeSet, rows []changeRow) []changeRow {
+	sess := s.agents.sessions[cl.session]
+	if cl.session == "" || set.Linked || sess == nil {
+		return rows
+	}
+	mine := map[string]bool{}
+	for _, f := range sess.Files {
+		mine[realPath(f)] = true
+	}
+	var kept []changeRow
+	for _, r := range rows {
+		if mine[realPath(filepath.Join(set.Top, filepath.FromSlash(r.Path)))] {
+			kept = append(kept, r)
+		}
+	}
+	return kept
+}
+
+// realPath resolves p's symlinks, as far as it exists.
+func realPath(p string) string {
+	if r, err := filepath.EvalSymlinks(p); err == nil {
+		return r
+	}
+	if r, err := filepath.EvalSymlinks(filepath.Dir(p)); err == nil {
+		return filepath.Join(r, filepath.Base(p)) // a deleted file
+	}
+	return p
 }
 
 // refreshChanges lists afresh the open lists of the working tree that
@@ -205,7 +250,7 @@ func (s *State) agentChangesClick(target string, fx flatte.Effects[State]) bool 
 		return false
 	}
 	if sess, ok := s.agents.sessions[id]; ok && sess.Cwd != "" {
-		s.openChanges(sess.Cwd, fx)
+		s.openChanges(sess.Cwd, id, fx)
 	}
 	return true
 }
@@ -278,6 +323,9 @@ func changesSummary(cl *changeList) string {
 		what = "No changes"
 	case 1:
 		what = "1 file changed"
+	}
+	if cl.session != "" && !cl.set.Linked {
+		return what + " by this session (uncommitted)"
 	}
 	if cl.set.Base == "HEAD" {
 		return what + " since HEAD"
