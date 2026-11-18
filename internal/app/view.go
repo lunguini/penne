@@ -161,7 +161,7 @@ func (s *State) status(g bool) layout.Node {
 			left = append(left, layout.Run{Text: "   Save failed: " + f.saveErr.Error(), Style: strong})
 		}
 	}
-	right := "^P go to file   ^S save   Tab: switch pane"
+	right := "^P go to file   ^S save   M-d changes   Tab: switch pane"
 	if f := s.file; !g && f.ready() && f.lang != "" {
 		left = append(left, layout.Run{Text: "   " + syntax.DisplayName(f.lang), Style: subtle})
 	}

@@ -287,10 +287,14 @@ func (s *State) afterHistory(before buffer.Text, fx flatte.Effects[State]) {
 // call it again. Results apply by chunk hash, so a pass that ran on text
 // edited since still colors every chunk that did not change.
 func (s *State) colorize(f *openFile, fx flatte.Effects[State]) {
+	s.colorizeAt(f, f.scroll+max(s.editorRows, 1)/2, fx)
+}
+
+// colorizeAt is colorize around line near (a diff's view of the file).
+func (s *State) colorizeAt(f *openFile, near int, fx flatte.Effects[State]) {
 	if f.colors == nil || f.coloring || !f.ready() {
 		return
 	}
-	near := f.scroll + max(s.editorRows, 1)/2
 	f.colors.Forget(near)
 	jobs := f.colors.Want(near, passLines)
 	if len(jobs) == 0 {

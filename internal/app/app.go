@@ -209,6 +209,7 @@ func (s *State) treeNodes(es []workspace.Entry) []flatui.TreeNode {
 func Handle(s *State, ev flatte.Event, fx flatte.Effects[State]) {
 	defer s.requestFind(false, fx)            // edits and file switches keep the matches current
 	defer func() { s.colorize(s.file, fx) }() // scrolling colors what comes into view (the file as of the end)
+	defer s.colorizeDiff(fx)                  // and so does the shown diff (after the refresh below)
 	defer s.refreshDiffs()                    // diffs follow edits to their files
 	switch e := ev.(type) {
 	case flatte.LayoutEvent:
@@ -392,7 +393,10 @@ func (s *State) mouse(m flatte.MouseEvent, fx flatte.Effects[State]) {
 			}
 		case flatte.MouseLeft:
 			s.focus.Select(int(PaneEditor))
-			if m.Target == idEditorBody {
+			if dv := s.shownDiff(); dv != nil && m.Target == idEditorBody {
+				_, py := m.Point()
+				s.diffBodyClick(dv, py-float64(m.TargetRect.Y))
+			} else if m.Target == idEditorBody {
 				s.find.focused = false
 				_, py := m.Point()
 				s.clickCode(m.X-m.TargetRect.X, s.codeY(py-float64(m.TargetRect.Y)), m.Clicks, m.Mod)
@@ -635,7 +639,7 @@ func (s *State) globalKey(k flatte.KeyEvent, fx flatte.Effects[State]) bool {
 		s.openDialog(true, fx)
 	case command(k, 's') && s.file.ready():
 		s.save(fx)
-	case isShowChanges(k):
+	case isShowChanges(k) || altRune(k, 'd'): // ⇧⌘D; Alt+D in a terminal
 		s.showChanges(fx)
 	case command(k, '\\'):
 		s.splitEditor()

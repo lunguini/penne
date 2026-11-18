@@ -17,6 +17,7 @@ import (
 	"github.com/lunguini/flatte"
 	"github.com/lunguini/flatte/flatui/layout"
 
+	"github.com/lunguini/penne/internal/buffer"
 	"github.com/lunguini/penne/internal/diff"
 	"github.com/lunguini/penne/internal/syntax"
 	"github.com/lunguini/penne/internal/vcs"
@@ -31,10 +32,6 @@ const diffPrefix = "\x00diff:"
 // diffContext is how many unchanged lines show around each change.
 const diffContext = 3
 
-// diffHighlightLines bounds the files a diff colors: both sides are parsed
-// whole, which takes seconds past this size.
-const diffHighlightLines = 5000
-
 // sideBySideMin is the narrowest view (cells) shown side by side.
 const sideBySideMin = 90
 
@@ -43,6 +40,7 @@ const (
 	idDiffPrev = "diff.prev"
 	idDiffNext = "diff.next"
 	idDiffMode = "diff.mode"
+	idDiffAll  = "diff.all"
 )
 
 func diffTab(path string) string { return diffPrefix + path }
@@ -61,7 +59,10 @@ type diffView struct {
 	base    vcs.Base
 	disk    []string // the file as it was on disk when the view loaded (nil: deleted)
 	gone    bool     // the file is not on disk
-	spans   [2][][]syntax.Span
+	// colors are HEAD's (0) and the disk side's (1, used while no buffer
+	// has the file), chunked and colored near the view as the editor does.
+	colors   [2]*syntax.Colors
+	coloring [2]bool
 
 	// The comparison, recomputed when its source changes.
 	work     []string // the right side's lines
@@ -69,6 +70,11 @@ type diffView struct {
 	from     *openFile // the buffer work came from; nil: disk
 	ver      uint64    // and its version then
 	computed bool
+	pairs    map[int]int // removed line → the added line in its place (word marks)
+	rpairs   map[int]int // and back
+
+	open map[int]bool // folds opened, by their first line on the HEAD side
+	all  bool         // every line shows (no folds)
 
 	pos float64 // the first visible row, fractional when scrolled smoothly
 }
@@ -114,10 +120,10 @@ func (s *State) openDiff(path string, fx flatte.Effects[State]) {
 
 // diffLoad is what a diff tab reads off the loop.
 type diffLoad struct {
-	base  vcs.Base
-	disk  []string
-	gone  bool
-	spans [2][][]syntax.Span
+	base   vcs.Base
+	disk   []string
+	gone   bool
+	colors [2]*syntax.Colors
 }
 
 func (s *State) loadDiff(path string, fx flatte.Effects[State]) {
@@ -142,11 +148,7 @@ func (s *State) loadDiff(path string, fx flatte.Effects[State]) {
 				return l, err
 			}
 			for i, lines := range [][]string{l.base.Lines, l.disk} {
-				if len(lines) <= diffHighlightLines {
-					if r, ok := syntax.Highlight(path, lines); ok {
-						l.spans[i] = r.Lines
-					}
-				}
+				l.colors[i] = firstColors(path, lines)
 			}
 			return l, nil
 		},
@@ -155,21 +157,29 @@ func (s *State) loadDiff(path string, fx flatte.Effects[State]) {
 				return // the workspace changed, or the view was reopened
 			}
 			dv.loading, dv.err = false, err
-			dv.base, dv.disk, dv.gone, dv.spans = l.base, l.disk, l.gone, l.spans
+			dv.base, dv.disk, dv.gone, dv.colors = l.base, l.disk, l.gone, l.colors
 			s.refreshDiffs()
 			dv.pos = 0
 			if stops := diff.Changes(s.diffRows(dv)); len(stops) > 0 {
 				dv.pos = float64(max(stops[0]-diffContext, 0))
 			}
 			s.clampDiff(dv)
+			s.colorizeDiff(fx)
 		})
 }
 
-// refreshDiffs recomputes each loaded diff whose working side changed
-// (an edit in its buffer, or the file opening or closing).
+// refreshDiffs recomputes each diff on screen (the editor's, or a split
+// pane's) whose working side changed: an edit in its buffer, or the file
+// opening or closing. A diff in a background tab catches up when shown.
 func (s *State) refreshDiffs() {
-	for _, dv := range s.diffs {
-		if dv.loading || dv.err != nil {
+	shown := []string{s.file.path}
+	for _, v := range s.panes {
+		shown = append(shown, v.path)
+	}
+	for _, tab := range shown {
+		p, ok := diffOf(tab)
+		dv := s.diffs[p]
+		if !ok || dv == nil || dv.loading || dv.err != nil {
 			continue
 		}
 		var from *openFile
@@ -185,13 +195,20 @@ func (s *State) refreshDiffs() {
 			dv.work = from.doc.Text().LinesRange(nil, 0, from.doc.Lines())
 		case dv.from != nil:
 			// The buffer closed; only a saved one closes, so its last
-			// lines are the file's now.
-			dv.disk, dv.gone, dv.spans[1] = dv.work, false, nil
+			// lines (perhaps edited since this diff last looked) are the
+			// file's now.
+			dv.work = dv.from.doc.Text().LinesRange(nil, 0, dv.from.doc.Lines())
+			dv.disk, dv.gone = dv.work, false
+			dv.colors[1], dv.coloring[1] = syntax.NewColors(dv.path, buffer.New(dv.work)), false
 		default:
 			dv.work = dv.disk
 		}
 		dv.from, dv.ver, dv.computed = from, ver, true
 		dv.ops = diff.Lines(dv.base.Lines, dv.work)
+		dv.pairs, dv.rpairs = diff.Pairs(dv.ops), map[int]int{}
+		for a, b := range dv.pairs {
+			dv.rpairs[b] = a
+		}
 		s.clampDiff(dv)
 	}
 }
@@ -208,7 +225,74 @@ func (s *State) dropDiff(tab string) {
 func (s *State) sideBySide() bool { return !s.diffUnified && s.editorBody.W >= sideBySideMin }
 
 func (s *State) diffRows(dv *diffView) []diff.Row {
-	return diff.Rows(dv.ops, diffContext, s.sideBySide())
+	context := diffContext
+	if dv.all {
+		context = -1
+	}
+	rows := diff.Rows(dv.ops, context, s.sideBySide())
+	if len(dv.open) > 0 {
+		rows = diff.Unfold(rows, func(r diff.Row) bool { return dv.open[r.A] })
+	}
+	return rows
+}
+
+// firstColors chunks lines for coloring and colors the first screen, off
+// the loop; the rest follows near the view (colorizeDiff).
+func firstColors(path string, lines []string) *syntax.Colors {
+	if _, ok := syntax.Language(path); !ok {
+		return nil
+	}
+	c := syntax.NewColors(path, buffer.New(lines))
+	jobs := c.Want(0, passLines)
+	c.Apply(jobs, syntax.RunJobs(path, jobs, nil))
+	return c
+}
+
+// colorizeDiff colors the shown diff near its view: HEAD's side from its
+// own colors, the working side from the buffer's (when open) or its own.
+func (s *State) colorizeDiff(fx flatte.Effects[State]) {
+	dv := s.shownDiff()
+	if dv == nil || dv.loading || dv.err != nil {
+		return
+	}
+	near := [2]int{-1, -1}
+	if rows := s.diffRows(dv); len(rows) > 0 {
+		mid := min(int(dv.pos)+max(s.editorRows, 1)/2, len(rows)-1)
+		for k := mid; k >= 0 && (near[0] < 0 || near[1] < 0); k-- { // the nearest line on each side
+			if near[0] < 0 && rows[k].A >= 0 {
+				near[0] = rows[k].A
+			}
+			if near[1] < 0 && rows[k].B >= 0 {
+				near[1] = rows[k].B
+			}
+		}
+	}
+	near[0], near[1] = max(near[0], 0), max(near[1], 0)
+	if dv.from != nil {
+		s.colorizeAt(dv.from, near[1], fx)
+	}
+	for side, c := range dv.colors {
+		if c == nil || dv.coloring[side] || side == 1 && dv.from != nil {
+			continue
+		}
+		c.Forget(near[side])
+		jobs := c.Want(near[side], passLines)
+		if len(jobs) == 0 {
+			continue
+		}
+		dv.coloring[side] = true
+		path := dv.path
+		flatte.Go(fx, "diff.highlight",
+			func(context.Context) (map[uint64][][]syntax.Span, error) { return syntax.RunJobs(path, jobs, nil), nil },
+			func(s *State, res map[uint64][][]syntax.Span, _ error) {
+				if dv.colors[side] != c {
+					return // replaced meanwhile (its jobs are void)
+				}
+				dv.coloring[side] = false
+				c.Apply(jobs, res)
+				s.colorizeDiff(fx)
+			})
+	}
 }
 
 func (s *State) clampDiff(dv *diffView) {
@@ -323,9 +407,11 @@ func (s *State) diffClick(target string) bool {
 		s.stepChange(1)
 	case idDiffMode:
 		s.diffUnified = !s.diffUnified
-		if dv := s.shownDiff(); dv != nil {
-			s.clampDiff(dv)
-		}
+		s.clampDiff(s.shownDiff())
+	case idDiffAll:
+		dv := s.shownDiff()
+		dv.all, dv.open = !dv.all, nil
+		s.clampDiff(dv)
 	default:
 		return false
 	}
@@ -393,13 +479,20 @@ func (s *State) diffBar(dv *diffView, g bool, a flatte.Appearance) layout.Node {
 		NodeBase: layout.NodeBase{ID: s.id(idDiffMode), H: btnH, PadLeft: 1, PadRight: 1, Box: layout.Box{Round: true, Interactive: true}},
 		Label:    mode, Style: subtle, Plain: true,
 	}
-	kids = append(kids, button(idDiffPrev, "↑", "Previous change (⇧F7)"), button(idDiffNext, "↓", "Next change (F7)"), modeBtn)
+	all := "Expand all"
+	if dv.all {
+		all = "Collapse"
+	}
+	allBtn := modeBtn
+	allBtn.ID, allBtn.Label = s.id(idDiffAll), all
+	kids = append(kids, button(idDiffPrev, "↑", "Previous change (⇧F7)"), button(idDiffNext, "↓", "Next change (F7)"), allBtn, modeBtn)
 	return layout.Row{NodeBase: layout.NodeBase{H: h, PadLeft: 1, PadRight: 1, Gap: 1}, Align: layout.AlignCenter, Children: kids}
 }
 
 // diffColors are a diff's line backgrounds for one appearance.
 type diffColors struct {
 	del, add, empty, fold color.Color
+	delWord, addWord      color.Color // a changed word inside a changed line
 	delSign, addSign      lipgloss.Style
 }
 
@@ -407,11 +500,13 @@ var diffPalettes = map[bool]diffColors{
 	true: {
 		del: lipgloss.Color("#3b2427"), add: lipgloss.Color("#1f3527"),
 		empty: lipgloss.Color("#202226"), fold: lipgloss.Color("#262a31"),
+		delWord: lipgloss.Color("#6e2f37"), addWord: lipgloss.Color("#2f6440"),
 		delSign: fg("#e57373"), addSign: fg("#81c784"),
 	},
 	false: {
 		del: lipgloss.Color("#fce6e6"), add: lipgloss.Color("#e2f4e4"),
 		empty: lipgloss.Color("#f4f5f7"), fold: lipgloss.Color("#eceff4"),
+		delWord: lipgloss.Color("#f5b8b8"), addWord: lipgloss.Color("#ade0b5"),
 		delSign: fg("#c62828"), addSign: fg("#2e7d32"),
 	},
 }
@@ -444,20 +539,42 @@ func (s *State) diffBody(dv *diffView, a flatte.Appearance) layout.Node {
 	gw = max(gw, 3)
 	side := s.sideBySide()
 	line := func(right bool, i int) (string, []syntax.Span) {
-		lines, spans := dv.base.Lines, dv.spans[0]
+		lines, c := dv.base.Lines, dv.colors[0]
 		if right {
-			lines, spans = dv.work, dv.spans[1]
+			lines, c = dv.work, dv.colors[1]
 			if dv.from != nil {
-				spans = nil
-				if dv.from.colors != nil {
-					return lines[i], dv.from.colors.Line(i)
-				}
+				c = dv.from.colors
 			}
 		}
-		if i < len(spans) {
-			return lines[i], spans[i]
+		if c == nil {
+			return lines[i], nil
 		}
-		return lines[i], nil
+		return lines[i], c.Line(i)
+	}
+	// marks are line i's changed words, against the line it pairs with.
+	marks := func(right bool, i int) [][2]int {
+		if i < 0 {
+			return nil
+		}
+		if right {
+			if a, ok := dv.rpairs[i]; ok {
+				_, rb, _ := diff.Words(dv.base.Lines[a], dv.work[i])
+				return rb
+			}
+			return nil
+		}
+		if b, ok := dv.pairs[i]; ok {
+			ra, _, _ := diff.Words(dv.base.Lines[i], dv.work[b])
+			return ra
+		}
+		return nil
+	}
+	styleOn := func(right bool, bg color.Color) codeStyle {
+		word := dc.delWord
+		if right {
+			word = dc.addWord
+		}
+		return codeStyle{kinds: pal.kinds, line: bg, match: lipgloss.NewStyle().Background(word)}
 	}
 	// cell is one side's line in cw cells: its number, then its text, on bg.
 	cell := func(right bool, i, cw int, bg color.Color) string {
@@ -470,8 +587,11 @@ func (s *State) diffBody(dv *diffView, a flatte.Appearance) layout.Node {
 		if bg != nil {
 			gst = gst.Background(bg)
 		}
-		st := codeStyle{kinds: pal.kinds, line: bg}
-		return fitCells(gst.Render(num)+renderLine(text, spans, lineSel{}, st), bg, cw)
+		var sel lineSel
+		if bg != nil {
+			sel.marks = marks(right, i)
+		}
+		return fitCells(gst.Render(num)+renderLine(text, spans, sel, styleOn(right, bg)), bg, cw)
 	}
 	out := make([]string, 0, end-top)
 	half := (w - 1) / 2
@@ -515,7 +635,11 @@ func (s *State) diffBody(dv *diffView, a flatte.Appearance) layout.Node {
 				return fmt.Sprintf("%*d", gw, k+1)
 			}
 			lead := gst.Render(" "+num(r.A)+" "+num(r.B)+" ") + sign + gst.Render(" ")
-			out = append(out, fitCells(lead+renderLine(text, spans, lineSel{}, codeStyle{kinds: pal.kinds, line: bg}), bg, w))
+			var sel lineSel
+			if bg != nil {
+				sel.marks = marks(right, i)
+			}
+			out = append(out, fitCells(lead+renderLine(text, spans, sel, styleOn(right, bg)), bg, w))
 		}
 	}
 	return layout.Text{String: strings.Join(out, "\n"), OffsetY: frac}
@@ -533,6 +657,21 @@ func fitCells(rendered string, bg color.Color, w int) string {
 		return rendered + strings.Repeat(" ", pad)
 	}
 	return rendered + lipgloss.NewStyle().Background(bg).Render(strings.Repeat(" ", pad))
+}
+
+// diffBodyClick opens the fold under a click at y (fractional, from the
+// view's top).
+func (s *State) diffBodyClick(dv *diffView, y float64) {
+	rows := s.diffRows(dv)
+	i := int(math.Floor(dv.pos + y))
+	if i < 0 || i >= len(rows) || rows[i].Kind != diff.Fold {
+		return
+	}
+	if dv.open == nil {
+		dv.open = map[int]bool{}
+	}
+	dv.open[rows[i].A] = true
+	s.clampDiff(dv)
 }
 
 // diffScrollBar is the diff's scroll bar.

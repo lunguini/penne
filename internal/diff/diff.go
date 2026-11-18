@@ -218,5 +218,48 @@ func (d *differ) script() []Op {
 		ai, bi = m.a+m.n, m.b+m.n
 	}
 	gap(len(d.a), len(d.b))
-	return ops
+	return d.slide(ops)
+}
+
+// slide moves each pure insertion or deletion (one between unchanged
+// runs) as far down as the same lines allow, as git does: of the equally
+// short scripts, the one that inserts ", c" after "b" rather than "b, "
+// before it.
+func (d *differ) slide(ops []Op) []Op {
+	for i := 1; i+1 < len(ops); i++ {
+		prev, op, next := &ops[i-1], &ops[i], &ops[i+1]
+		if prev.Kind != Equal || next.Kind != Equal {
+			continue
+		}
+		last := i+2 == len(ops)
+		// Emptying the run below would join this op to the next change,
+		// so it stops short of that unless the run ends the script.
+		for next.A1-next.A0 > 1 || last && next.A0 < next.A1 {
+			switch {
+			case op.Kind == Insert && d.b[op.B0] == d.b[op.B1]:
+				op.B0, op.B1 = op.B0+1, op.B1+1
+				op.A0, op.A1 = op.A0+1, op.A1+1
+			case op.Kind == Delete && d.a[op.A0] == d.a[op.A1]:
+				op.A0, op.A1 = op.A0+1, op.A1+1
+				op.B0, op.B1 = op.B0+1, op.B1+1
+			default:
+				goto done
+			}
+			prev.A1, prev.B1 = prev.A1+1, prev.B1+1
+			next.A0, next.B0 = next.A0+1, next.B0+1
+		}
+	done:
+	}
+	out := ops[:0]
+	for _, op := range ops {
+		if op.A0 == op.A1 && op.B0 == op.B1 {
+			continue
+		}
+		if n := len(out); n > 0 && out[n-1].Kind == op.Kind {
+			out[n-1].A1, out[n-1].B1 = op.A1, op.B1
+			continue
+		}
+		out = append(out, op)
+	}
+	return out
 }

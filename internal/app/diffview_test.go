@@ -326,3 +326,114 @@ func TestDiffKeepsSavedEditsWhenTheBufferCloses(t *testing.T) {
 		t.Fatalf("−%d +%d from %v, first line %q", del, ins, dv.from, dv.work[0])
 	}
 }
+
+func TestFoldsOpenOnClickAndExpandAll(t *testing.T) {
+	root := gitWorkspace(t,
+		map[string]string{"a.txt": numbered(60, nil)},
+		map[string]string{"a.txt": numbered(60, map[int]string{30: "thirty"})})
+	d := openWorkspace(t, root, 140)
+	dv := openForDiff(t, d, "a.txt")
+	s := d.State()
+	folded := len(s.diffRows(dv))
+	// Click the first fold where the frame shows it.
+	y := -1
+	for i, l := range strings.Split(frameText(d.Frame()), "\n") {
+		if strings.Contains(l, "26 unchanged lines") {
+			y = i
+			break
+		}
+	}
+	if y < 0 {
+		t.Fatalf("no fold:\n%s", frameText(d.Frame()))
+	}
+	d.Send(click(s.editorBody.X+4, y))
+	if got := len(s.diffRows(dv)); got != folded+25 {
+		t.Fatalf("rows after opening the fold: %d, want %d", got, folded+25)
+	}
+	if !strings.Contains(frameText(d.Frame()), "line 1") {
+		t.Fatal("the opened fold's lines do not show")
+	}
+	s.diffClick(idDiffAll)
+	if !dv.all || len(s.diffRows(dv)) != 61 || !strings.Contains(frameText(d.Frame()), "Collapse") {
+		t.Fatalf("Expand all: all=%v rows=%d", dv.all, len(s.diffRows(dv)))
+	}
+	s.diffClick(idDiffAll)
+	if dv.all || len(s.diffRows(dv)) != folded {
+		t.Fatalf("Collapse: all=%v rows=%d, want %d", dv.all, len(s.diffRows(dv)), folded)
+	}
+}
+
+// Inside a changed line, the changed words carry a stronger band.
+func TestChangedWordsAreMarked(t *testing.T) {
+	root := gitWorkspace(t,
+		map[string]string{"a.txt": "keep\nreturn total + 1\nkeep\n"},
+		map[string]string{"a.txt": "keep\nreturn total + 2\nkeep\n"})
+	d := openWorkspace(t, root, 200)
+	openForDiff(t, d, "a.txt")
+	raw := d.Frame().Content
+	for name, c := range map[string]string{"removed": "48;2;110;47;55", "added": "48;2;47;100;64"} { // dark delWord, addWord
+		if !strings.Contains(raw, c) {
+			t.Fatalf("no %s word band in the frame", name)
+		}
+	}
+	if !strings.Contains(raw, "48;2;110;47;55m1") || !strings.Contains(raw, "48;2;47;100;64m2") {
+		t.Fatal("the band is not on the changed digit")
+	}
+}
+
+// Files past one coloring pass color HEAD's side near the view, chunk by
+// chunk, like the editor.
+func TestBigFilesColorBothSidesNearTheView(t *testing.T) {
+	var b strings.Builder
+	for i := range 8000 {
+		fmt.Fprintf(&b, "func f%d() int {\n\treturn %d\n}\n\n", i, i)
+	}
+	text := b.String()
+	changed := strings.Replace(text, "return 7000\n", "return 7001\n", 1)
+	root := gitWorkspace(t, map[string]string{"a.go": text}, map[string]string{"a.go": changed})
+	d := openWorkspace(t, root, 200)
+	selectPath(t, d, "a.go")
+	d.Send(showChangesKey) // from the tree: both sides use the diff's own colors
+	d.Settle()
+	s := d.State()
+	dv := s.shownDiff()
+	if dv == nil || dv.colors[0] == nil || dv.colors[1] == nil {
+		t.Fatalf("diff %+v", dv)
+	}
+	line := 7000*4 + 1
+	if len(dv.colors[0].Line(line)) == 0 || len(dv.colors[1].Line(line)) == 0 {
+		t.Fatalf("line %d is not colored: HEAD %v, disk %v", line, dv.colors[0].Line(line), dv.colors[1].Line(line))
+	}
+}
+
+func TestAltDShowsChangesInATerminal(t *testing.T) {
+	root := gitWorkspace(t, map[string]string{"a.txt": "a\n"}, map[string]string{"a.txt": "b\n"})
+	d := openWorkspace(t, root, 140)
+	selectPath(t, d, "a.txt")
+	d.Send(flatte.KeyEvent{Key: flatte.KeyCharacter, Rune: 'd', Mod: flatte.ModAlt})
+	d.Settle()
+	if d.State().shownDiff() == nil {
+		t.Fatalf("Alt+D showed %q", d.State().file.path)
+	}
+}
+
+// A diff in a background tab is not recomputed per keystroke, and catches
+// up — edits saved and the buffer closed meanwhile included — when shown.
+func TestBackgroundDiffCatchesUpWhenShown(t *testing.T) {
+	root := gitWorkspace(t, map[string]string{"a.txt": numbered(10, nil)}, nil)
+	d := openWorkspace(t, root, 140)
+	dv := openForDiff(t, d, "a.txt")
+	s := d.State()
+	d.Send(showChangesKey) // to the file; the diff tab stays open behind it
+	typeText(d, "zzz")
+	if len(dv.ops) != 1 {
+		t.Fatalf("a background diff was recomputed: %v", dv.ops)
+	}
+	d.Send(cmdKey('s'))
+	d.Settle()
+	d.Send(cmdKey('w')) // the file closes; the diff shows
+	d.Settle()
+	if s.shownDiff() != dv || dv.work[0] != "zzzline 1" {
+		t.Fatalf("shown %q, first line %q", s.file.path, dv.work[0])
+	}
+}

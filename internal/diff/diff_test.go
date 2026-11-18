@@ -325,3 +325,15 @@ func TestMyersGivesUpPastTheCap(t *testing.T) {
 		t.Fatalf("matches = %v, want none past the cap", d.matches)
 	}
 }
+
+// Of equally short scripts, a pure insertion sits as low as it can.
+func TestLinesSlidesInsertionsDown(t *testing.T) {
+	a := lines("x\n}\ny")
+	b := lines("x\n}\n}\ny")
+	ops := Lines(a, b)
+	apply(t, a, b, ops)
+	want := []Op{{Equal, 0, 2, 0, 2}, {Insert, 2, 2, 2, 3}, {Equal, 2, 3, 3, 4}}
+	if !slices.Equal(ops, want) {
+		t.Fatalf("Lines = %+v, want %+v", ops, want)
+	}
+}
