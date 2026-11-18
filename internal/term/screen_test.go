@@ -2,6 +2,7 @@ package term
 
 import (
 	"fmt"
+	"image/color"
 	"strings"
 	"testing"
 	"time"
@@ -174,7 +175,7 @@ func TestScreenScrollback(t *testing.T) {
 	if got := s.TextBack(100); got != "line 1\nline 2\nline 3" {
 		t.Fatalf("back past the top = %q", got)
 	}
-	if styled := s.RenderBack(2); !strings.Contains(styled, "line 7") || strings.Count(styled, "\n") != 2 {
+	if styled := s.RenderBack(2, Span{}, nil); !strings.Contains(styled, "line 7") || strings.Count(styled, "\n") != 2 {
 		t.Fatalf("RenderBack = %q", styled)
 	}
 	s.Feed([]byte("\x1b[?1049h")) // a full-screen program
@@ -212,5 +213,38 @@ func TestScreenSendsMouseWhenAsked(t *testing.T) {
 	s.Mouse(0, 0, flatte.MouseWheelUp, flatte.MousePress, 0)
 	if got := drain(t, q, "\x1b[<64;1;1M"); !strings.Contains(got, "\x1b[<64;1;1M") {
 		t.Fatalf("sent %q, want %q", got, "\x1b[<64;1;1M")
+	}
+}
+
+// A selection is in history positions: its text reads across lines and
+// into the scrollback, and output scrolling past keeps it on its text.
+func TestScreenSelection(t *testing.T) {
+	q := NewQueue()
+	s := NewScreen(20, 3, q)
+	defer s.Close()
+	for i := 1; i <= 5; i++ {
+		s.Feed([]byte(fmt.Sprintf("line %d\r\n", i)))
+	}
+	// History: line 1..3 scrolled off, then line 4, line 5, "".
+	from := s.At(0, 2, 0) // "ne 4"
+	to := s.At(0, 4, 1)   // up to "line"
+	sp := SpanOf(to, from)
+	if got := s.SpanText(sp); got != "ne 4\nline" {
+		t.Fatalf("SpanText = %q", got)
+	}
+	s.Feed([]byte("more\r\nmore\r\n"))
+	if got := s.SpanText(sp); got != "ne 4\nline" {
+		t.Fatalf("after output scrolled: %q", got)
+	}
+	back := s.At(3, 0, 0) // scrolled back 3: the view's top is line 3... plus 2
+	if got := s.SpanText(Span{From: back, To: Pos{Line: back.Line, Col: 6}}); got != "line 3" {
+		t.Fatalf("scrolled-back position reads %q", got)
+	}
+	bg := color.RGBA{1, 2, 3, 255}
+	if r := s.RenderBack(s.Scrollback()-sp.From.Line, sp, bg); !strings.Contains(r, "48;2;1;2;3") {
+		t.Fatalf("selection not drawn on bg: %q", r)
+	}
+	if !(Span{}).Empty() || sp.Empty() {
+		t.Fatal("Empty")
 	}
 }

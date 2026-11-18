@@ -123,50 +123,127 @@ func (s *Screen) Scrollback() int {
 	return s.emu.ScrollbackLen()
 }
 
+// Pos is a cell in the terminal's history: Line counts from the oldest
+// scrollback line (the screen's rows follow the scrollback), Col from 0.
+// A Pos stays on its text as output scrolls lines into the scrollback.
+type Pos struct{ Line, Col int }
+
+// Before reports whether p comes before q.
+func (p Pos) Before(q Pos) bool { return p.Line < q.Line || p.Line == q.Line && p.Col < q.Col }
+
+// Span is the cells from From up to To (exclusive), in reading order.
+type Span struct{ From, To Pos }
+
+// SpanOf is the span between two positions, in whichever order.
+func SpanOf(a, b Pos) Span {
+	if b.Before(a) {
+		a, b = b, a
+	}
+	return Span{From: a, To: b}
+}
+
+// Empty reports a span with no cells.
+func (sp Span) Empty() bool { return sp.From == sp.To }
+
+// covers reports whether cell (line, col) is in the span.
+func (sp Span) covers(line, col int) bool {
+	p := Pos{line, col}
+	return !p.Before(sp.From) && p.Before(sp.To)
+}
+
+// At is the history position of cell (x, y) of the view scrolled back by
+// back lines.
+func (s *Screen) At(back, x, y int) Pos {
+	back = min(max(back, 0), s.Scrollback())
+	return Pos{Line: s.Scrollback() - back + y, Col: max(x, 0)}
+}
+
 // RenderBack is Render scrolled back by back lines (clamped to the
-// scrollback): the last back scrollback lines, then the top of the screen.
-func (s *Screen) RenderBack(back int) string {
-	back = min(back, s.Scrollback())
-	if back <= 0 {
+// scrollback): the last back scrollback lines, then the top of the screen;
+// the cells of sel, when not empty, drawn on bg.
+func (s *Screen) RenderBack(back int, sel Span, bg color.Color) string {
+	back = min(max(back, 0), s.Scrollback())
+	if back == 0 && sel.Empty() {
 		return s.Render()
 	}
-	return s.lines(back, uv.Line.Render)
+	top := s.Scrollback() - back
+	return s.lines(back, func(i int, l uv.Line) string {
+		if sel.Empty() || bg == nil {
+			return l.Render()
+		}
+		l = append(uv.Line(nil), l...)
+		for x := range l {
+			if sel.covers(top+i, x) {
+				l[x].Style.Bg = bg
+			}
+		}
+		return l.Render()
+	})
+}
+
+// SpanText is the text of sp, lines joined by newlines, trailing spaces
+// cut from each.
+func (s *Screen) SpanText(sp Span) string {
+	if sp.Empty() {
+		return ""
+	}
+	var out []string
+	for line := sp.From.Line; line <= sp.To.Line; line++ {
+		l := s.lineAt(line)
+		from, to := 0, len(l)
+		if line == sp.From.Line {
+			from = min(sp.From.Col, len(l))
+		}
+		if line == sp.To.Line {
+			to = min(sp.To.Col, len(l))
+		}
+		out = append(out, strings.TrimRight(uv.Line(l[from:max(from, to)]).String(), " "))
+	}
+	return strings.Join(out, "\n")
 }
 
 // TextBack is RenderBack as plain text, trailing spaces cut.
 func (s *Screen) TextBack(back int) string {
 	back = min(max(back, 0), s.Scrollback())
-	return s.lines(back, func(l uv.Line) string { return strings.TrimRight(l.String(), " ") })
+	return s.lines(back, func(_ int, l uv.Line) string { return strings.TrimRight(l.String(), " ") })
 }
 
-// lines renders the rows shown back lines into the scrollback, each with
-// line.
-func (s *Screen) lines(back int, line func(uv.Line) string) string {
-	cols, rows := s.emu.Width(), s.emu.Height()
-	n := s.Scrollback()
-	sb := s.emu.Scrollback()
+// lines renders the rows shown back lines into the scrollback, each (row
+// i of the view) with line.
+func (s *Screen) lines(back int, line func(i int, l uv.Line) string) string {
+	rows := s.emu.Height()
+	top := s.Scrollback() - back
 	out := make([]string, rows)
 	for i := range rows {
-		idx := n - back + i
-		var l uv.Line
-		if idx < n && sb != nil {
-			l = sb.Line(idx)
-			if len(l) > cols {
-				l = l[:cols]
-			}
-		} else {
-			l = make(uv.Line, cols)
-			for x := range cols {
-				if c := s.emu.CellAt(x, idx-n); c != nil {
-					l[x] = *c
-				} else {
-					l[x] = uv.EmptyCell
-				}
-			}
-		}
-		out[i] = line(l)
+		out[i] = line(i, s.lineAt(top+i))
 	}
 	return strings.Join(out, "\n")
+}
+
+// lineAt is history line idx (scrollback first, then the screen's rows),
+// cut to the screen's width; empty past either end.
+func (s *Screen) lineAt(idx int) uv.Line {
+	cols := s.emu.Width()
+	n := s.Scrollback()
+	if idx < 0 {
+		return nil
+	}
+	if idx < n {
+		l := s.emu.Scrollback().Line(idx)
+		if len(l) > cols {
+			l = l[:cols]
+		}
+		return l
+	}
+	l := make(uv.Line, cols)
+	for x := range cols {
+		if c := s.emu.CellAt(x, idx-n); c != nil {
+			l[x] = *c
+		} else {
+			l[x] = uv.EmptyCell
+		}
+	}
+	return l
 }
 
 // Mouse sends a mouse event at cell (x, y) of the screen to the program,

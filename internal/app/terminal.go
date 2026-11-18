@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"fmt"
+	"math"
 	"os"
 	"path/filepath"
 
@@ -35,6 +36,12 @@ type terminal struct {
 	// following the output); wheel is trackpad scrolling not yet a line.
 	back  int
 	wheel float64
+
+	// sel is the selected text (empty: none), from anchor where the drag
+	// began; positions are in the terminal's history, so output does not
+	// move it.
+	sel    term.Span
+	anchor term.Pos
 }
 
 // feed applies output; a view scrolled back stays on the lines it shows
@@ -221,8 +228,10 @@ func (s *State) terminalKey(k flatte.KeyEvent, fx flatte.Effects[State]) {
 		if tm != nil {
 			tm.screen.Feed([]byte("\x1b[H\x1b[2J")) // clear, as Terminal.app's ⌘K
 			tm.screen.ClearScrollback()
-			tm.back = 0
+			tm.back, tm.sel = 0, term.Span{}
 		}
+	case k.Mod.Contains(flatte.ModSuper) && k.Key == flatte.KeyCharacter && k.Rune == 'c' && tm != nil && !tm.sel.Empty():
+		fx.SetClipboard(tm.screen.SpanText(tm.sel))
 	case k.Mod.Contains(flatte.ModSuper) && k.Key == flatte.KeyCharacter && (k.Rune == ']' || k.Rune == '['):
 		if n := len(s.terms.list); n > 0 {
 			d := 1
@@ -245,7 +254,7 @@ func (s *State) terminalKey(k flatte.KeyEvent, fx flatte.Effects[State]) {
 			s.closeTerminal(s.terms.cur) // "Press Enter to close"
 		}
 	default:
-		tm.back = 0 // typing returns to the output
+		tm.back, tm.sel = 0, term.Span{} // typing returns to the output
 		tm.screen.Key(k)
 	}
 }
@@ -267,7 +276,7 @@ func (s *State) closeAllTerminals() {
 
 // terminalPanel draws the shown terminal under the editor: a slim header
 // naming it (and its siblings), then the screen.
-func (s *State) terminalPanel(g bool, frameH int) layout.Node {
+func (s *State) terminalPanel(g bool, frameH int, a flatte.Appearance) layout.Node {
 	t := &s.terms
 	focused := s.focused() == PaneTerminal
 	tm := t.current()
@@ -287,7 +296,7 @@ func (s *State) terminalPanel(g bool, frameH int) layout.Node {
 	var body layout.Node = layout.Label{}
 	bar := layout.ScrollBar{NodeBase: layout.NodeBase{ID: idTermBar}}
 	if tm != nil {
-		text := layout.Text{String: tm.screen.RenderBack(tm.back)}
+		text := layout.Text{String: tm.screen.RenderBack(tm.back, tm.sel, selectionStyles[a.Dark()].GetBackground())}
 		if x, y, ok := tm.screen.Cursor(); ok && focused && !tm.exited && tm.back == 0 {
 			text.Caret = &layout.Caret{X: x, Y: y}
 		}
@@ -333,6 +342,19 @@ func (s *State) terminalPress(m flatte.MouseEvent) {
 			tm.back = 0
 		}
 		s.terminalMouse(m, m.Button)
+		return
+	}
+	if m.Target == idTermBar && m.Button == flatte.MouseLeft {
+		s.termBarDrag = true
+		s.termBarTo(m)
+		return
+	}
+	if m.Target == idTermBody && m.Button == flatte.MouseLeft {
+		// Select text: a drag from here (a click alone clears it).
+		x, y := s.termCell(m)
+		tm.anchor = tm.screen.At(tm.back, x, y)
+		tm.sel = term.Span{From: tm.anchor, To: tm.anchor}
+		s.termSelecting = true
 		return
 	}
 	if !wheel {
@@ -388,4 +410,43 @@ func (s *State) terminalMouse(m flatte.MouseEvent, button flatte.MouseButton) {
 		return
 	}
 	tm.screen.Mouse(x, y, button, m.Action, m.Mod)
+}
+
+// termCell is the screen cell under the pointer (clamped to the screen).
+func (s *State) termCell(m flatte.MouseEvent) (x, y int) {
+	r := s.rects[idTermBody]
+	return min(max(m.X-r.X-1, 0), max(s.terms.cols, 1)), m.Y - r.Y // the body's left padding
+}
+
+// dragTermSelection extends the selection to the pointer while the button
+// is held, scrolling a line when the pointer is above or below the screen.
+func (s *State) dragTermSelection(m flatte.MouseEvent) {
+	tm := s.terms.current()
+	if tm == nil {
+		return
+	}
+	x, y := s.termCell(m)
+	switch {
+	case y < 0:
+		tm.scrollBack(1)
+	case y >= s.terms.rows:
+		tm.scrollBack(-1)
+	}
+	y = min(max(y, 0), max(s.terms.rows-1, 0))
+	tm.sel = term.SpanOf(tm.anchor, tm.screen.At(tm.back, x, y))
+}
+
+// termBarTo scrolls the terminal to where the pointer is on its scroll
+// bar: line-precise in a window, the thumb centred under the pointer.
+func (s *State) termBarTo(m flatte.MouseEvent) {
+	tm := s.terms.current()
+	r, ok := s.rects[idTermBar]
+	if tm == nil || !ok || r.H <= 0 {
+		return
+	}
+	sb, rows := tm.screen.Scrollback(), max(s.terms.rows, 1)
+	_, py := m.Point()
+	at := (py - float64(r.Y)) / float64(r.H)
+	top := int(math.Round(at*float64(sb+rows) - float64(rows)/2))
+	tm.back = min(max(sb-top, 0), sb)
 }

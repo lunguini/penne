@@ -133,3 +133,82 @@ func readQueue(q *term.Queue, want string) string {
 		return <-done
 	}
 }
+
+// A drag in the terminal selects text (into the scrollback when it runs
+// off the top), a click clears it, and typing clears it too.
+func TestTerminalDragSelects(t *testing.T) {
+	d, _ := editing(t, "long.txt")
+	s := d.State()
+	tm, _ := withTerminal(t, d)
+	for i := 1; i <= 30; i++ {
+		tm.feed([]byte(fmt.Sprintf("row %02d\r\n", i)))
+	}
+	d.Settle()
+	r := s.rects[idTermBody]
+	at := func(x, y int, a flatte.MouseAction) {
+		d.Send(flatte.MouseEvent{X: r.X + 1 + x, Y: r.Y + y, Button: flatte.MouseLeft, Action: a})
+	}
+	rowAt := func(y int) string { return strings.Split(tm.screen.TextBack(tm.back), "\n")[y] }
+	first, second := rowAt(0), rowAt(1)
+	at(0, 0, flatte.MousePress)
+	at(6, 1, flatte.MouseMotion)
+	at(6, 1, flatte.MouseRelease)
+	if got, want := tm.screen.SpanText(tm.sel), first+"\n"+second; got != want {
+		t.Fatalf("selected %q, want %q", got, want)
+	}
+	if !strings.Contains(tm.screen.RenderBack(tm.back, tm.sel, selectionStyles[true].GetBackground()), "48;") {
+		t.Fatal("selection not highlighted")
+	}
+	// Dragging above the screen scrolls back and extends into the history.
+	at(0, 0, flatte.MousePress)
+	at(0, -1, flatte.MouseMotion)
+	at(0, -1, flatte.MouseMotion)
+	at(0, -1, flatte.MouseRelease)
+	if tm.back != 2 || !strings.HasPrefix(tm.screen.SpanText(tm.sel), "row") {
+		t.Fatalf("drag above: back %d, selected %q", tm.back, tm.screen.SpanText(tm.sel))
+	}
+	at(3, 2, flatte.MousePress) // a click alone
+	at(3, 2, flatte.MouseRelease)
+	if !tm.sel.Empty() {
+		t.Fatalf("a click left a selection: %q", tm.screen.SpanText(tm.sel))
+	}
+	at(0, 0, flatte.MousePress)
+	at(3, 0, flatte.MouseMotion)
+	at(3, 0, flatte.MouseRelease)
+	d.Send(cmdKey('c')) // copies; the selection stays
+	if tm.sel.Empty() {
+		t.Fatal("⌘C cleared the selection")
+	}
+	typeText(d, "x")
+	if !tm.sel.Empty() || tm.back != 0 {
+		t.Fatal("typing kept the selection or the scrolled view")
+	}
+}
+
+// The terminal's scroll bar drags through the history.
+func TestTerminalScrollBarDrags(t *testing.T) {
+	d, _ := editing(t, "long.txt")
+	s := d.State()
+	tm, _ := withTerminal(t, d)
+	for i := 1; i <= 200; i++ {
+		tm.feed([]byte(fmt.Sprintf("row %d\r\n", i)))
+	}
+	d.Settle()
+	r := s.rects[idTermBar]
+	if r.H <= 0 {
+		t.Fatal("no terminal scroll bar")
+	}
+	d.Send(flatte.MouseEvent{X: r.X, Y: r.Y, Button: flatte.MouseLeft, Action: flatte.MousePress, Target: idTermBar})
+	if tm.back != tm.screen.Scrollback() {
+		t.Fatalf("press at the top: back %d of %d", tm.back, tm.screen.Scrollback())
+	}
+	d.Send(flatte.MouseEvent{X: r.X, Y: r.Y + r.H + 2, Button: flatte.MouseLeft, Action: flatte.MouseMotion})
+	if tm.back != 0 {
+		t.Fatalf("drag past the bottom: back %d", tm.back)
+	}
+	d.Send(flatte.MouseEvent{X: r.X, Y: r.Y + r.H/2, Button: flatte.MouseLeft, Action: flatte.MouseMotion})
+	d.Send(flatte.MouseEvent{Button: flatte.MouseLeft, Action: flatte.MouseRelease})
+	if mid := tm.back; mid <= 0 || mid >= tm.screen.Scrollback() {
+		t.Fatalf("middle: back %d", mid)
+	}
+}

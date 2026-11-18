@@ -49,7 +49,10 @@ type State struct {
 	barDrag    bool               // the editor's scroll bar is held
 	treeWheel  float64            // trackpad scrolling over the tree not yet a whole row
 	termMouse  flatte.MouseButton // a button pressed over a terminal that asked for the mouse, until released
-	treeRows   int                // visible tree rows, from the last LayoutEvent
+	// termSelecting: a text selection drag in the terminal; termBarDrag: its
+	// scroll bar is held.
+	termSelecting, termBarDrag bool
+	treeRows                   int // visible tree rows, from the last LayoutEvent
 
 	scanning  bool
 	scanErr   error
@@ -236,7 +239,7 @@ func (s *State) adoptLayout(rects map[string]layout.Rect) {
 	if s.rects == nil {
 		s.rects = map[string]layout.Rect{}
 	}
-	for _, id := range []string{idTreePane, idSessionsPane, idTermPanel, idTermBody, idEditorBar} {
+	for _, id := range []string{idTreePane, idSessionsPane, idTermPanel, idTermBody, idTermBar, idEditorBar} {
 		if r, ok := rects[id]; ok {
 			s.rects[id] = r
 		}
@@ -282,12 +285,20 @@ func (s *State) mouse(m flatte.MouseEvent, fx flatte.Effects[State]) {
 		if s.termMouse != flatte.MouseNone {
 			s.terminalMouse(m, s.termMouse)
 		}
-		s.dragging, s.barDrag, s.termMouse = false, false, flatte.MouseNone
+		s.dragging, s.barDrag, s.termMouse, s.termBarDrag = false, false, flatte.MouseNone, false
+		s.termSelecting = false
 		s.sizes.dragging = splitNone
 		return
 	case flatte.MouseMotion:
-		if s.termMouse != flatte.MouseNone {
+		switch {
+		case s.termMouse != flatte.MouseNone:
 			s.terminalMouse(m, s.termMouse)
+			return
+		case s.termSelecting:
+			s.dragTermSelection(m)
+			return
+		case s.termBarDrag:
+			s.termBarTo(m)
 			return
 		}
 		if s.sizes.dragging != splitNone {

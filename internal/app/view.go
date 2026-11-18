@@ -61,7 +61,7 @@ func View(s *State, ctx flatte.RenderContext) flatte.Frame {
 	g := ctx.Graphical
 	var editorCol layout.Node = s.editorPane(g, ctx.Appearance)
 	if s.terms.open {
-		editorCol = layout.Col{NodeBase: layout.NodeBase{W: layout.Grow(1)}, Children: []layout.Node{editorCol, hsplit(idSplitTerm, g), s.terminalPanel(g, ctx.Height)}}
+		editorCol = layout.Col{NodeBase: layout.NodeBase{W: layout.Grow(1)}, Children: []layout.Node{editorCol, hsplit(idSplitTerm, g), s.terminalPanel(g, ctx.Height, ctx.Appearance)}}
 	}
 	var cols []layout.Node
 	if !s.hideTree {
