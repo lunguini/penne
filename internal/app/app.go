@@ -335,7 +335,7 @@ func (s *State) mouse(m flatte.MouseEvent, fx flatte.Effects[State]) {
 	if s.paneMouse(&m) {
 		return
 	}
-	if m.Button == flatte.MouseLeft && s.agentClick(m.Target, fx) {
+	if m.Button == flatte.MouseLeft && (s.toolClick(m.Target, fx) || s.agentClick(m.Target, fx)) {
 		return
 	}
 	if (m.Button == flatte.MouseLeft || m.Button == flatte.MouseMiddle) && s.tabClick(m, fx) {

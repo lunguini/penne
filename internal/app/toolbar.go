@@ -43,7 +43,16 @@ func toolButton(id string, icon layout.IconName, word string, on, g bool) layout
 	return layout.Label{NodeBase: layout.NodeBase{ID: id, PadLeft: 1, PadRight: 1, Box: box}, Text: word, Style: st}
 }
 
-// toolbar is the title bar's pane toggles, as in Zed's and IntelliJ's.
+// titleToolbar is the title bar's pane toggles in a terminal (a window
+// has the side tool bars instead, so it shows none).
+func (s *State) titleToolbar(g bool) layout.Node {
+	if g {
+		return layout.NewSpacer()
+	}
+	return s.toolbar(g)
+}
+
+// toolbar is the pane toggles as words.
 func (s *State) toolbar(g bool) layout.Node {
 	kids := []layout.Node{
 		toolButton(idToggleFiles, layout.IconSidebarLeft, "Files", !s.hideTree, g),

@@ -65,12 +65,18 @@ func View(s *State, ctx flatte.RenderContext) flatte.Frame {
 		editorCol = layout.Col{NodeBase: layout.NodeBase{W: layout.Grow(1)}, Children: []layout.Node{editorCol, hsplit(idSplitTerm, g), s.terminalPanel(g, ctx.Height, ctx.Appearance)}}
 	}
 	var cols []layout.Node
+	if g {
+		cols = append(cols, s.toolBar(true), vrule(g))
+	}
 	if !s.hideTree {
 		cols = append(cols, s.treePane(ctx.Width, g, ctx.Appearance), vsplit(idSplitTree, g))
 	}
 	cols = append(cols, editorCol)
 	if ctx.Width >= sessionsHideBelow && !s.hideSessions {
 		cols = append(cols, vsplit(idSplitSessions, g), s.sessionsPane(ctx.Width))
+	}
+	if g {
+		cols = append(cols, vrule(g), s.toolBar(false))
 	}
 	kids := []layout.Node{
 		s.header(g),
@@ -126,7 +132,7 @@ func (s *State) header(g bool) layout.Node {
 		}, Truncate: true},
 		s.goToFileButton(g),
 		layout.Row{NodeBase: layout.NodeBase{W: layout.Grow(1)}, Align: layout.AlignCenter, Children: []layout.Node{
-			layout.NewSpacer(), s.toolbar(g),
+			layout.NewSpacer(), s.titleToolbar(g),
 		}},
 	)}
 }
