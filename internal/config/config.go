@@ -1,0 +1,118 @@
+// Package config is Penne's settings: what they are, their defaults, and
+// the file they live in. Every field's zero value is its default, so a
+// missing or partial file is the defaults.
+package config
+
+import (
+	"encoding/json"
+	"errors"
+	"io/fs"
+	"os"
+	"path/filepath"
+)
+
+// Settings is everything the user can set.
+type Settings struct {
+	Editor   Editor   `json:"editor,omitzero"`
+	Terminal Terminal `json:"terminal,omitzero"`
+	Agents   Agents   `json:"agents,omitzero"`
+}
+
+// Editor is how the editor behaves.
+type Editor struct {
+	// SpacesForTab: Tab inserts spaces to the next tab stop, not a tab.
+	SpacesForTab bool `json:"spacesForTab,omitempty"`
+	// StepScroll: the trackpad scrolls whole lines, not smoothly.
+	StepScroll bool `json:"stepScroll,omitempty"`
+}
+
+// Terminal is how new terminals start.
+type Terminal struct {
+	// Shell is the program a terminal runs ("": $SHELL, else /bin/sh).
+	Shell string `json:"shell,omitempty"`
+	// Scrollback is how many lines a terminal keeps (0: DefaultScrollback).
+	Scrollback int `json:"scrollback,omitempty"`
+}
+
+// Agents is how agent sessions start.
+type Agents struct {
+	// Worktree: a new agent session gets a git worktree of its own (a
+	// branch beside the workspace), so sessions do not edit the same files.
+	Worktree bool `json:"worktree,omitempty"`
+	// Command is what a new agent session runs ("": DefaultAgentCommand).
+	Command string `json:"command,omitempty"`
+}
+
+// Defaults for fields left zero.
+const (
+	DefaultScrollback   = 10_000
+	DefaultAgentCommand = "claude"
+)
+
+// ScrollbackLines is the terminal scrollback to use.
+func (t Terminal) ScrollbackLines() int {
+	if t.Scrollback > 0 {
+		return t.Scrollback
+	}
+	return DefaultScrollback
+}
+
+// AgentCommand is the command a new agent session runs.
+func (a Agents) AgentCommand() string {
+	if a.Command != "" {
+		return a.Command
+	}
+	return DefaultAgentCommand
+}
+
+// Path is the settings file: Penne/settings.json in the user's config
+// directory (~/Library/Application Support on macOS).
+func Path() (string, error) {
+	dir, err := os.UserConfigDir()
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(dir, "Penne", "settings.json"), nil
+}
+
+// Load reads the settings at path; a missing file is the defaults. A file
+// that is not valid settings is an error, with the defaults.
+func Load(path string) (Settings, error) {
+	var s Settings
+	b, err := os.ReadFile(path)
+	if errors.Is(err, fs.ErrNotExist) {
+		return s, nil
+	}
+	if err != nil {
+		return s, err
+	}
+	if err := json.Unmarshal(b, &s); err != nil {
+		return Settings{}, err
+	}
+	return s, nil
+}
+
+// Save writes s to path, atomically (a rename), creating its directory.
+func Save(path string, s Settings) error {
+	b, err := json.MarshalIndent(s, "", "  ")
+	if err != nil {
+		return err
+	}
+	b = append(b, '\n')
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		return err
+	}
+	tmp, err := os.CreateTemp(filepath.Dir(path), ".settings-*.json")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(tmp.Name())
+	if _, err := tmp.Write(b); err != nil {
+		tmp.Close()
+		return err
+	}
+	if err := tmp.Close(); err != nil {
+		return err
+	}
+	return os.Rename(tmp.Name(), path)
+}

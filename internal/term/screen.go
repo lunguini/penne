@@ -73,6 +73,9 @@ func (s *Screen) Close() {
 	<-s.done
 }
 
+// SetScrollback sets how many lines the screen keeps above it.
+func (s *Screen) SetScrollback(lines int) { s.emu.SetScrollbackSize(max(lines, 0)) }
+
 // Feed applies program output.
 func (s *Screen) Feed(p []byte) { s.emu.Write(p) }
 

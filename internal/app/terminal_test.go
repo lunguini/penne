@@ -20,7 +20,7 @@ import (
 func withShell(t *testing.T, script string) {
 	t.Helper()
 	old := startTerm
-	startTerm = func(dir string, _ []string, cols, rows int, in *term.Queue) (*term.Proc, error) {
+	startTerm = func(_ []string, dir string, _ []string, cols, rows int, in *term.Queue) (*term.Proc, error) {
 		return term.Start(term.Spec{Argv: []string{"/bin/sh", "-c", script}, Dir: dir, Cols: cols, Rows: rows}, in)
 	}
 	t.Cleanup(func() { startTerm = old })
@@ -132,7 +132,9 @@ func TestTabSkipsAHiddenTerminal(t *testing.T) {
 
 func TestTerminalStartFailureIsShown(t *testing.T) {
 	old := startTerm
-	startTerm = func(string, []string, int, int, *term.Queue) (*term.Proc, error) { return nil, fmt.Errorf("no pty") }
+	startTerm = func([]string, string, []string, int, int, *term.Queue) (*term.Proc, error) {
+		return nil, fmt.Errorf("no pty")
+	}
 	t.Cleanup(func() { startTerm = old })
 	d, _ := editing(t, "README.md")
 	d.Send(cmdJ())

@@ -95,6 +95,9 @@ func View(s *State, ctx flatte.RenderContext) flatte.Frame {
 
 func (s *State) title() string {
 	name := baseName(s.root)
+	if s.settingsShown() {
+		return "Settings — " + name
+	}
 	if s.file.path != "" {
 		dot := ""
 		if s.file.ready() && s.file.doc.Dirty() {
@@ -266,6 +269,8 @@ func (s *State) editorPane(g bool, a flatte.Appearance) layout.Node {
 	switch {
 	case s.file.path == "":
 		content = s.welcome(g)
+	case s.settingsShown():
+		content = s.settingsPage(g)
 	case s.file.loading:
 		content = note("Loading…")
 	case s.file.err != nil:

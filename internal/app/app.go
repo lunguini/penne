@@ -48,6 +48,7 @@ type State struct {
 	dragging   bool               // a selection drag in the code view is in progress
 	barDrag    bool               // the editor's scroll bar is held
 	treeWheel  float64            // trackpad scrolling over the tree not yet a whole row
+	stepWheel  float64            // the same over the code, with line-by-line scrolling
 	termMouse  flatte.MouseButton // a button pressed over a terminal that asked for the mouse, until released
 	// termSelecting: a text selection drag in the terminal; termBarDrag: its
 	// scroll bar is held.
@@ -65,10 +66,11 @@ type State struct {
 	fileCount int
 	truncated bool
 
-	file   *openFile            // the file in the editor; an empty placeholder when none
-	files  map[string]*openFile // every open file by path, so edits survive switching
-	tabs   []editorTab          // the editor's tabs, in order; s.file is one of them
-	agents agentState           // agent sessions reported by their hooks
+	file     *openFile            // the file in the editor; an empty placeholder when none
+	files    map[string]*openFile // every open file by path, so edits survive switching
+	tabs     []editorTab          // the editor's tabs, in order; s.file is one of them
+	agents   agentState           // agent sessions reported by their hooks
+	settings settingsState        // the user's settings and the Settings page
 	// panes are the editor's split panes, left to right (none: not split);
 	// pane is the active one, whose live state is s.tabs and s.file (its
 	// entry is stale until another pane becomes active).
@@ -151,6 +153,7 @@ func App(s *State) flatte.App[State] {
 // Init starts the workspace scan.
 func Init(s *State, fx flatte.Effects[State]) {
 	s.scan(fx)
+	s.loadSettings(fx)
 	s.startAgents(fx)
 }
 
@@ -249,7 +252,7 @@ func (s *State) adoptLayout(rects map[string]layout.Rect) {
 	if s.rects == nil {
 		s.rects = map[string]layout.Rect{}
 	}
-	for _, id := range []string{idTreePane, idSessionsPane, idTermPanel, idTermBody, idTermBar, idEditorBar} {
+	for _, id := range []string{idTreePane, idSessionsPane, idTermPanel, idTermBody, idTermBar, idEditorBar, idSettingsView, idSettingsContent} {
 		if r, ok := rects[id]; ok {
 			s.rects[id] = r
 		}
@@ -342,6 +345,13 @@ func (s *State) mouse(m flatte.MouseEvent, fx flatte.Effects[State]) {
 		s.focus.Select(int(PaneEditor))
 		return
 	}
+	if m.Button == flatte.MouseLeft && s.settingsClick(m, fx) {
+		return
+	}
+	if s.settingsShown() && (m.Button == flatte.MouseWheelUp || m.Button == flatte.MouseWheelDown) && s.overSettings(m.Target) {
+		s.scrollSettings(m)
+		return
+	}
 	if m.Button == flatte.MouseLeft && s.findMouse(m, fx) {
 		s.focus.Select(int(PaneEditor))
 		return
@@ -355,8 +365,13 @@ func (s *State) mouse(m flatte.MouseEvent, fx flatte.Effects[State]) {
 		switch m.Button {
 		case flatte.MouseWheelUp, flatte.MouseWheelDown:
 			lines := m.ScrollLines()
-			if !m.HasPrecise { // a terminal's notch: a few lines
+			switch {
+			case !m.HasPrecise: // a terminal's notch: a few lines
 				lines *= wheelLines
+			case s.settings.cfg.Editor.StepScroll: // whole lines only
+				s.stepWheel += lines
+				lines = float64(int(s.stepWheel))
+				s.stepWheel -= lines
 			}
 			s.scrollBy(lines)
 		case flatte.MouseLeft:
@@ -429,6 +444,9 @@ func (s *State) key(k flatte.KeyEvent, fx flatte.Effects[State]) {
 	// The editor takes keys first: Tab types a tab there. Escape steps back:
 	// extra cursors, then the selection, then focus to the files.
 	if s.focused() == PaneEditor {
+		if s.settingsKey(k, fx) {
+			return
+		}
 		if s.find.open && s.find.focused && s.findKeyEvent(k, fx) {
 			return
 		}
@@ -607,6 +625,8 @@ func (s *State) globalKey(k flatte.KeyEvent, fx flatte.Effects[State]) bool {
 		s.activatePane(int(k.Rune - '1'))
 	case command(k, 'w'):
 		s.requestCloseTab(s.tabIndex(s.file.path), fx)
+	case command(k, ','):
+		s.openSettings(fx)
 	case isTabStep(k, 1):
 		s.stepTab(1, fx)
 	case isTabStep(k, -1):

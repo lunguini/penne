@@ -226,7 +226,11 @@ func (s *State) tabStrip(g bool) layout.Node {
 		}
 		tabKids := []layout.Node{}
 		if g {
-			tabKids = append(tabKids, layout.Icon{NodeBase: layout.NodeBase{W: layout.Fixed(2)}, Name: layout.IconFile, Style: subtle})
+			icon := layout.IconFile
+			if t.path == settingsTab {
+				icon = layout.IconGear
+			}
+			tabKids = append(tabKids, layout.Icon{NodeBase: layout.NodeBase{W: layout.Fixed(2)}, Name: icon, Style: subtle})
 		}
 		tabKids = append(tabKids, layout.Label{Text: s.tabName(t.path), Style: st, Truncate: true}, mark)
 		kids = append(kids, layout.Row{
@@ -237,7 +241,7 @@ func (s *State) tabStrip(g bool) layout.Node {
 	}
 	// The shown file's folder, as a breadcrumb after the tabs.
 	crumb := ""
-	if dir := parentPath(s.file.path); dir != "" {
+	if dir := parentPath(s.file.path); dir != "" && !s.settingsShown() {
 		crumb = strings.ReplaceAll(dir, "/", " › ")
 	}
 	kids = append(kids, layout.Label{NodeBase: layout.NodeBase{W: layout.Grow(1), PadLeft: 2}, Text: crumb, Style: subtle, Truncate: true})
@@ -247,6 +251,9 @@ func (s *State) tabStrip(g bool) layout.Node {
 // tabName is a tab's label: the file name, with its folder when another
 // tab has the same name.
 func (s *State) tabName(path string) string {
+	if path == settingsTab {
+		return "Settings"
+	}
 	name := baseName(path)
 	for _, t := range s.tabs {
 		if t.path != path && baseName(t.path) == name {

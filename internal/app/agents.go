@@ -259,3 +259,48 @@ func tildePath(p string) string {
 }
 
 var filepathHome = os.UserHomeDir
+
+// newWorktree makes an agent session's worktree; tests swap it.
+var newWorktree = agent.NewWorktree
+
+// newAgentSession starts the agent command in a new terminal (Agents ▸
+// New Agent Session): in a git worktree of its own when the setting asks
+// for one, else in the workspace. Without a repository it says so and
+// uses the workspace.
+func (s *State) newAgentSession(fx flatte.Effects[State]) {
+	root, _ := filepath.Abs(s.root)
+	if !s.settings.cfg.Agents.Worktree {
+		s.startAgentIn(root, "", fx)
+		return
+	}
+	s.notice = "Making a worktree…"
+	flatte.Go(fx, "agents.worktree",
+		func(ctx context.Context) ([2]string, error) {
+			path, branch, err := newWorktree(ctx, root)
+			return [2]string{path, branch}, err
+		},
+		func(s *State, wt [2]string, err error) {
+			if err != nil {
+				s.notice = "No worktree (" + err.Error() + "): the agent runs in the workspace"
+				s.startAgentIn(root, "", fx)
+				return
+			}
+			s.notice = "Agent session on branch " + wt[1] + " in " + tildePath(wt[0])
+			s.startAgentIn(wt[0], filepath.Base(wt[0]), fx)
+		})
+}
+
+// startAgentIn opens a terminal in dir that runs the agent command, named
+// label until the agent sets a title.
+func (s *State) startAgentIn(dir, label string, fx flatte.Effects[State]) {
+	s.terms.open = true
+	tm := s.newTerminalIn(dir, fx)
+	if label == "" {
+		label = "agent"
+	}
+	tm.label = label
+	if !tm.exited {
+		tm.in.Push([]byte(s.settings.cfg.Agents.AgentCommand() + "\r")) // typed at the shell's prompt
+	}
+	s.focus.Select(int(PaneTerminal))
+}

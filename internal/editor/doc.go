@@ -530,6 +530,18 @@ func (d *Doc) Insert(s string) Edit {
 	return d.apply(cs, g)
 }
 
+// InsertSpacesToTab replaces each selection with spaces up to the next
+// tab stop from where it starts (a soft tab), so cursors at different
+// columns each line up.
+func (d *Doc) InsertSpacesToTab() Edit {
+	cs, _ := d.each(func(sel Sel) change {
+		from, to := sel.Range()
+		col := DisplayCol(d.text.Line(from.Line), from.Col)
+		return change{from: from, to: to, s: strings.Repeat(" ", TabWidth-col%TabWidth)}
+	})
+	return d.apply(cs, groupType)
+}
+
 // Newline replaces each selection with a line break and indents the new
 // line like the line it starts from (its leading spaces and tabs, up to the
 // break).

@@ -32,6 +32,10 @@ type terminal struct {
 	code   int
 	err    error // failed to start
 
+	in    *term.Queue // input to the program (keys go through the screen)
+	argv  []string    // what it runs
+	label string      // its tab name until the program sets a title ("": the shell's)
+
 	// back is how many lines the view is scrolled into the scrollback (0:
 	// following the output); wheel is trackpad scrolling not yet a line.
 	back  int
@@ -75,8 +79,15 @@ type terminals struct {
 const panelRows = 12
 
 // shell is what a new terminal runs: the user's login shell.
-func shell() []string {
-	sh := os.Getenv("SHELL")
+func shell() []string { return shellFor("") }
+
+// shellFor is the login shell to run: the setting, else $SHELL, else
+// /bin/sh.
+func shellFor(setting string) []string {
+	sh := setting
+	if sh == "" {
+		sh = os.Getenv("SHELL")
+	}
 	if sh == "" {
 		sh = "/bin/sh"
 	}
@@ -84,8 +95,8 @@ func shell() []string {
 }
 
 // startTerm is how terminals start; tests swap it for a fixed command.
-var startTerm = func(dir string, env []string, cols, rows int, in *term.Queue) (*term.Proc, error) {
-	return term.Start(term.Spec{Argv: shell(), Dir: dir, Env: env, Cols: cols, Rows: rows}, in)
+var startTerm = func(argv []string, dir string, env []string, cols, rows int, in *term.Queue) (*term.Proc, error) {
+	return term.Start(term.Spec{Argv: argv, Dir: dir, Env: env, Cols: cols, Rows: rows}, in)
 }
 
 // toggleTerminal is ⌘J / Ctrl+`: open the panel (starting a shell the first
@@ -116,22 +127,28 @@ func (s *State) hideTerminal() {
 
 // newTerminal starts a shell in the workspace and shows it.
 func (s *State) newTerminal(fx flatte.Effects[State]) {
+	dir, _ := filepath.Abs(s.root)
+	s.newTerminalIn(dir, fx)
+}
+
+// newTerminalIn starts a shell in dir and shows it.
+func (s *State) newTerminalIn(dir string, fx flatte.Effects[State]) *terminal {
 	t := &s.terms
 	cols, rows := t.cols, t.rows
 	if cols <= 0 || rows <= 0 { // not laid out yet: the editor's width
 		cols, rows = max(s.editorBody.W-1, 80), panelRows
 	}
 	in := term.NewQueue()
-	tm := &terminal{id: t.nextID, screen: term.NewScreen(cols, rows, in)}
+	tm := &terminal{id: t.nextID, screen: term.NewScreen(cols, rows, in), in: in, argv: shellFor(s.settings.cfg.Terminal.Shell)}
+	tm.screen.SetScrollback(s.settings.cfg.Terminal.ScrollbackLines())
 	t.nextID++
 	t.list = append(t.list, tm)
 	t.cur = len(t.list) - 1
-	dir, _ := filepath.Abs(s.root)
-	proc, err := startTerm(dir, s.termEnv(tm.id), cols, rows, in)
+	proc, err := startTerm(tm.argv, dir, s.termEnv(tm.id), cols, rows, in)
 	if err != nil {
 		tm.err, tm.exited = err, true
 		tm.screen.Feed([]byte("Could not start a shell: " + err.Error() + "\r\n"))
-		return
+		return tm
 	}
 	tm.proc = proc
 	tm.scope = flatte.NewScope(fx, fmt.Sprintf("term.%d", tm.id))
@@ -163,6 +180,7 @@ func (s *State) newTerminal(fx flatte.Effects[State]) {
 				tm.exited, tm.code = true, code
 			}
 		})
+	return tm
 }
 
 // closeTerminal ends terminal i (hanging up its shell) and removes it; the
@@ -322,7 +340,13 @@ func (tm *terminal) name() string {
 	if t := tm.screen.Title(); t != "" {
 		return t
 	}
-	return filepath.Base(shell()[0])
+	if tm.label != "" {
+		return tm.label
+	}
+	if len(tm.argv) == 0 {
+		return filepath.Base(shell()[0])
+	}
+	return filepath.Base(tm.argv[0])
 }
 
 // terminalPress handles a press or wheel over the terminal panel. A program

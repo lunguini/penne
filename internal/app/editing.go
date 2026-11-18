@@ -38,7 +38,9 @@ type openFile struct {
 }
 
 // ready reports a file that loaded and can be edited.
-func (f *openFile) ready() bool { return f.path != "" && !f.loading && f.err == nil }
+func (f *openFile) ready() bool {
+	return f.path != "" && f.path != settingsTab && !f.loading && f.err == nil // the Settings page is no file
+}
 
 // loaded is a file read off the loop: its text, chunked for coloring,
 // with the chunks at the top already highlighted.
@@ -87,6 +89,10 @@ func (l loaded) openFile(path string, err error) *openFile {
 // after loading it (a newer open supersedes a pending one).
 func (s *State) open(path string, fx flatte.Effects[State]) {
 	s.focus.Select(int(PaneEditor))
+	if path == settingsTab { // a page, not a file
+		s.file = &openFile{path: settingsTab}
+		return
+	}
 	s.remember(path)
 	if f, ok := s.files[path]; ok && !f.loading && f.err == nil {
 		s.file = f
@@ -218,6 +224,8 @@ func (s *State) editorKey(k flatte.KeyEvent, fx flatte.Effects[State]) bool {
 		d.End(extend)
 	case k.Key == flatte.KeyEnter:
 		s.afterEdit(d.Newline(), fx)
+	case k.Key == flatte.KeyTab && k.Mod == 0 && s.settings.cfg.Editor.SpacesForTab:
+		s.afterEdit(d.InsertSpacesToTab(), fx)
 	case k.Key == flatte.KeyTab && k.Mod == 0:
 		s.afterEdit(d.Insert("\t"), fx)
 	case k.Key == flatte.KeyBackspace:

@@ -33,6 +33,8 @@ const (
 	mCloseTab      = "file.closeTab"
 	mSplit         = "view.split"
 	mConnectClaude = "agents.connect"
+	mSettings      = "file.settings"
+	mNewAgent      = "agents.new"
 	mNextTab       = "view.nextTab"
 	mPrevTab       = "view.prevTab"
 )
@@ -98,6 +100,7 @@ func Menus(s *State) []flatte.Menu {
 			sep,
 			item(mGoToFile, "Go to File…", cmdChord('p')),
 			sep, save, saveAll,
+			sep, item(mSettings, "Settings…", cmdChord(',')),
 			sep, closeTab,
 		}},
 		{Title: "Edit", Items: []flatte.MenuItem{
@@ -115,7 +118,7 @@ func Menus(s *State) []flatte.Menu {
 			item(mNextMatch, "Add Next Occurrence", cmdChord('d')),
 		}},
 		{Title: "View", Items: []flatte.MenuItem{files, agents, termItem, sep, nextTab, prevTab, sep, splitItem}},
-		{Title: "Agents", Items: []flatte.MenuItem{connect}},
+		{Title: "Agents", Items: []flatte.MenuItem{item(mNewAgent, "New Agent Session", cmdChord('n', flatte.ModAlt)), sep, connect}},
 		{Title: "Terminal", Items: []flatte.MenuItem{
 			item(mNewTerm, "New Terminal", cmdChord('t')),
 			closeTerm, sep, clear, sep, next, prev,
@@ -152,6 +155,10 @@ func (s *State) menu(id string, fx flatte.Effects[State]) {
 		} else {
 			s.requestCloseTab(s.tabIndex(s.file.path), fx)
 		}
+	case mSettings:
+		s.openSettings(fx)
+	case mNewAgent:
+		s.newAgentSession(fx)
 	case mConnectClaude:
 		if s.agents.installed {
 			s.disconnectClaude(fx)

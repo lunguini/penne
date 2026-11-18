@@ -453,3 +453,17 @@ func TestSetSelsClampsAndCopies(t *testing.T) {
 		t.Fatal("no selections changed the current ones")
 	}
 }
+
+func TestInsertSpacesToTabLinesUpEachCursor(t *testing.T) {
+	d := doc("ab\nabcde")
+	d.SetCursor(buffer.Pos{Line: 0, Col: 2}, false)
+	d.AddCursor(buffer.Pos{Line: 1, Col: 5})
+	d.InsertSpacesToTab()
+	if d.Line(0) != "ab  " || d.Line(1) != "abcde   " {
+		t.Fatalf("lines %q %q", d.Line(0), d.Line(1))
+	}
+	d.Undo()
+	if d.Line(0) != "ab" {
+		t.Fatal("not one undo step")
+	}
+}

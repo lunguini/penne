@@ -96,6 +96,14 @@ func (s *State) toolBar(left bool) layout.Node {
 			foot = append(foot, button(t))
 		}
 	}
+	if left { // the gear, as in IntelliJ and VS Code
+		foot = append(foot, layout.Row{
+			NodeBase: layout.NodeBase{ID: idOpenSettings, W: layout.Points(30), H: layout.Points(30), Tooltip: "Settings  ⌘,",
+				Box: layout.Box{Selected: s.settingsShown(), Round: true, Interactive: true}},
+			Align:    layout.AlignCenter,
+			Children: []layout.Node{layout.Icon{NodeBase: layout.NodeBase{W: layout.Grow(1)}, Name: layout.IconGear, Style: subtle}},
+		})
+	}
 	kids := append(top, layout.NewSpacer())
 	kids = append(kids, foot...)
 	return layout.Col{

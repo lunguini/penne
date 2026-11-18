@@ -1,0 +1,202 @@
+package app
+
+import (
+	"context"
+	"errors"
+	"os"
+	"strings"
+	"testing"
+
+	"github.com/lunguini/flatte"
+	"github.com/lunguini/flatte/flatest"
+
+	"github.com/lunguini/penne/internal/config"
+	"github.com/lunguini/penne/internal/term"
+)
+
+// freshSettings removes the test settings file, so a test starts from the
+// defaults.
+func freshSettings(t *testing.T) string {
+	t.Helper()
+	p, _ := configPath()
+	os.Remove(p)
+	t.Cleanup(func() { os.Remove(p) })
+	return p
+}
+
+// nth clicks the n-th (from 0) occurrence of text right of the tree.
+func nth(t *testing.T, d *flatest.Driver[State], text string, n int) {
+	t.Helper()
+	lines := strings.Split(frameText(d.Frame()), "\n")
+	for y, line := range lines {
+		for from := 0; ; {
+			i := strings.Index(line[from:], text)
+			if i < 0 {
+				break
+			}
+			x := len([]rune(line[:from+i]))
+			from += i + len(text)
+			if x < treeCols {
+				continue
+			}
+			if n == 0 {
+				x += len(text) - len(strings.TrimLeft(text, " ")) + 1 // into the text, past leading spaces
+				d.Send(flatte.MouseEvent{X: x, Y: y, Button: flatte.MouseLeft, Action: flatte.MousePress})
+				d.Send(flatte.MouseEvent{X: x, Y: y, Button: flatte.MouseLeft, Action: flatte.MouseRelease})
+				d.Settle()
+				return
+			}
+			n--
+		}
+	}
+	t.Fatalf("%q #%d not in:\n%s", text, n, frameText(d.Frame()))
+}
+
+func TestSettingsPageOpensAndSaves(t *testing.T) {
+	path := freshSettings(t)
+	d, _ := editing(t, "long.txt")
+	s := d.State()
+	d.Send(cmdKey(','))
+	d.Resize(120, 50) // the whole page in view
+	if !s.settingsShown() || s.tabName(settingsTab) != "Settings" || !strings.Contains(frameText(d.Frame()), "Worktree per session") {
+		t.Fatalf("settings not shown:\n%s", frameText(d.Frame()))
+	}
+	for _, p := range s.recent {
+		if p == settingsTab {
+			t.Fatal("the settings page joined the recent files")
+		}
+	}
+	nth(t, d, "[○ ]", 2) // the third switch: worktree per session
+	nth(t, d, "1,000", 0)
+	c, err := config.Load(path)
+	if err != nil || !c.Agents.Worktree || c.Terminal.Scrollback != 1000 {
+		t.Fatalf("saved %+v %v", c, err)
+	}
+	// A text field takes typing and commits on Enter.
+	nth(t, d, "   claude", 0) // the agent command field, at its placeholder (x+1 is still the gap; nth clicks +1)
+	typeText(d, "codex")
+	d.Send(key(flatte.KeyEnter))
+	d.Settle()
+	if c, _ := config.Load(path); c.Agents.Command != "codex" || s.settings.field != "" {
+		t.Fatalf("command %q field %q", c.Agents.Command, s.settings.field)
+	}
+	// Loaded at startup.
+	d2 := flatest.Start(App(New(copyFixture(t))), 120)
+	t.Cleanup(d2.Close)
+	d2.Settle()
+	if got := d2.State().settings.cfg; !got.Agents.Worktree || got.Agents.Command != "codex" {
+		t.Fatalf("not loaded: %+v", got)
+	}
+}
+
+func TestEditorSettingsApply(t *testing.T) {
+	freshSettings(t)
+	d, _ := editing(t, "long.txt")
+	s := d.State()
+	s.settings.cfg.Editor.SpacesForTab = true
+	d.Send(key(flatte.KeyTab))
+	if got := s.file.doc.Line(0); !strings.HasPrefix(got, "    line") {
+		t.Fatalf("soft tab: %q", got)
+	}
+	s.settings.cfg.Editor.StepScroll = true
+	d.Send(trackpad(s, idEditorBody, 0.5))
+	if s.file.scroll != 0 || s.file.frac != 0 {
+		t.Fatalf("half a line scrolled with line-by-line on: %d %v", s.file.scroll, s.file.frac)
+	}
+	d.Send(trackpad(s, idEditorBody, 0.5))
+	if s.file.scroll != 1 || s.file.frac != 0 {
+		t.Fatalf("a whole line: %d %v", s.file.scroll, s.file.frac)
+	}
+}
+
+// fakeStart records what terminals were asked to run, without a process.
+func fakeStart(t *testing.T) *[][]string {
+	t.Helper()
+	var runs [][]string
+	old := startTerm
+	startTerm = func(argv []string, dir string, env []string, cols, rows int, in *term.Queue) (*term.Proc, error) {
+		runs = append(runs, append([]string{dir}, argv...))
+		return nil, errors.New("no process in tests")
+	}
+	t.Cleanup(func() { startTerm = old })
+	return &runs
+}
+
+func TestTerminalSettingsApply(t *testing.T) {
+	freshSettings(t)
+	runs := fakeStart(t)
+	d, _ := editing(t, "long.txt")
+	s := d.State()
+	s.settings.cfg.Terminal.Shell = "/bin/zsh"
+	s.settings.cfg.Terminal.Scrollback = 1000
+	d.Send(flatte.MenuEvent{ID: mNewTerm})
+	tm := s.terms.current()
+	if got := strings.Join((*runs)[0][1:], " "); got != "/bin/zsh -l" {
+		t.Fatalf("ran %q", got)
+	}
+	for i := range 1500 {
+		tm.feed([]byte(strings.Repeat("x", 3) + string(rune('a'+i%26)) + "\r\n"))
+	}
+	if n := tm.screen.Scrollback(); n != 1000 {
+		t.Fatalf("scrollback %d, want 1000", n)
+	}
+}
+
+func TestNewAgentSession(t *testing.T) {
+	freshSettings(t)
+	runs := fakeStart(t)
+	d, root := editing(t, "long.txt")
+	s := d.State()
+	// Worktrees off: the workspace.
+	d.Send(flatte.MenuEvent{ID: mNewAgent})
+	if len(*runs) != 1 || !strings.HasSuffix((*runs)[0][0], strings.TrimPrefix(root, "/private")) {
+		t.Fatalf("runs %v (root %s)", *runs, root)
+	}
+	if !s.terms.open || s.focused() != PaneTerminal || s.terms.current().label != "agent" {
+		t.Fatalf("terminal not shown as the agent's")
+	}
+	// Worktrees on: the session's own.
+	s.settings.cfg.Agents.Worktree = true
+	old := newWorktree
+	t.Cleanup(func() { newWorktree = old })
+	newWorktree = func(context.Context, string) (string, string, error) {
+		return "/wt/proj-agents/session-1", "penne/session-1", nil
+	}
+	d.Send(flatte.MenuEvent{ID: mNewAgent})
+	d.Settle()
+	if got := (*runs)[1][0]; got != "/wt/proj-agents/session-1" {
+		t.Fatalf("ran in %q", got)
+	}
+	if s.terms.current().label != "session-1" || !strings.Contains(s.notice, "penne/session-1") {
+		t.Fatalf("label %q notice %q", s.terms.current().label, s.notice)
+	}
+	// A failed worktree falls back to the workspace and says why.
+	newWorktree = func(context.Context, string) (string, string, error) {
+		return "", "", errors.New("not in a git repository")
+	}
+	d.Send(flatte.MenuEvent{ID: mNewAgent})
+	d.Settle()
+	if len(*runs) != 3 || !strings.Contains(s.notice, "not in a git repository") {
+		t.Fatalf("fallback: runs %d notice %q", len(*runs), s.notice)
+	}
+}
+
+func TestSettingsPageScrolls(t *testing.T) {
+	freshSettings(t)
+	d, _ := editing(t, "long.txt")
+	s := d.State()
+	d.Send(cmdKey(','))
+	d.Settle()
+	r := s.rects[idSettingsView]
+	for range 10 {
+		d.Send(flatte.MouseEvent{X: r.X + 5, Y: r.Y + 3, Button: flatte.MouseWheelDown, Action: flatte.MousePress})
+	}
+	if s.settings.scroll == 0 || !strings.Contains(frameText(d.Frame()), "Worktree per session") {
+		t.Fatalf("scroll %d:\n%s", s.settings.scroll, frameText(d.Frame()))
+	}
+	end := s.settings.scroll
+	d.Send(flatte.MouseEvent{X: r.X + 5, Y: r.Y + 3, Button: flatte.MouseWheelDown, Action: flatte.MousePress})
+	if s.settings.scroll != end {
+		t.Fatal("scrolled past the page's end")
+	}
+}
