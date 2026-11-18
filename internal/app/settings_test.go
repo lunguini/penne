@@ -217,3 +217,39 @@ func TestTranslucentSidebarsSwitchLive(t *testing.T) {
 		t.Fatal("the next frame is not translucent")
 	}
 }
+
+// TestEscapeOnPagesGoesBackToTheFiles: pages have no buffer; Escape there
+// (it crashed on Settings) hands focus to the files.
+func TestEscapeOnPagesGoesBackToTheFiles(t *testing.T) {
+	freshSettings(t)
+	root := gitWorkspace(t, map[string]string{"a.txt": "a\n"}, map[string]string{"a.txt": "b\n"})
+	d := openWorkspace(t, root, 160)
+	for _, open := range []flatte.KeyEvent{cmdKey(','), changedFilesKey} {
+		d.Send(open)
+		d.Settle()
+		if d.State().focused() != PaneEditor {
+			t.Fatalf("%+v: the page has no focus", open)
+		}
+		d.Send(key(flatte.KeyEscape))
+		if s := d.State(); s.focused() != PaneTree || !isPage(s.file.path) {
+			t.Fatalf("%+v then Escape: focus %v on %q", open, s.focused(), s.file.path)
+		}
+	}
+	// A diff tab, and an editor with nothing open, the same.
+	d.Send(cmdKey('w'))
+	d.Send(cmdKey('w'))
+	d.State().focus.Select(int(PaneTree))
+	selectPath(t, d, "a.txt")
+	d.Send(showChangesKey)
+	d.Settle()
+	d.Send(key(flatte.KeyEscape))
+	if s := d.State(); s.shownDiff() == nil || s.focused() != PaneTree {
+		t.Fatalf("diff then Escape: focus %v on %q", s.focused(), s.file.path)
+	}
+	d.Send(cmdKey('w'))
+	d.State().focus.Select(int(PaneEditor))
+	d.Send(key(flatte.KeyEscape))
+	if s := d.State(); s.focused() != PaneTree {
+		t.Fatalf("empty editor then Escape: focus %v", s.focused())
+	}
+}

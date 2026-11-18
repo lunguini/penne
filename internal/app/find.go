@@ -73,6 +73,11 @@ type findKey struct {
 	opts    editor.SearchOptions
 }
 
+// findShown reports the find bar on screen: open, over a file (a page,
+// Settings or a diff, has no text to search; the bar comes back with the
+// file).
+func (s *State) findShown() bool { return s.find.open && s.file.ready() }
+
 // openFind shows the bar with focus in the query (seeded from a one-line
 // selection), all of it selected so typing replaces it.
 func (s *State) openFind(replacing bool, fx flatte.Effects[State]) {
@@ -212,6 +217,9 @@ func (s *State) selectMatch() {
 // stepMatch moves to the next (+1) or previous (-1) match, wrapping.
 func (s *State) stepMatch(dir int) {
 	f := &s.find
+	if !s.file.ready() {
+		return
+	}
 	if !f.open {
 		s.openFind(false, flatte.Effects[State]{})
 	}
@@ -424,7 +432,7 @@ func indexNewline(s string) int {
 // the bar's.
 func (s *State) findMouse(m flatte.MouseEvent, fx flatte.Effects[State]) bool {
 	f := &s.find
-	if !f.open {
+	if !s.findShown() {
 		return false
 	}
 	switch m.Target {

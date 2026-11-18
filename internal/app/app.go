@@ -11,6 +11,7 @@ import (
 	"github.com/lunguini/flatte/flatui"
 	"github.com/lunguini/flatte/flatui/layout"
 
+	"github.com/lunguini/penne/internal/editor"
 	"github.com/lunguini/penne/internal/workspace"
 )
 
@@ -244,7 +245,7 @@ func (s *State) pasteText(text string, fx flatte.Effects[State]) {
 		if tm := s.terms.current(); tm != nil && !tm.exited {
 			tm.screen.Paste(text)
 		}
-	case s.focused() == PaneEditor && s.find.open && s.find.focused:
+	case s.focused() == PaneEditor && s.findShown() && s.find.focused:
 		s.findPaste(text, fx)
 	case s.focused() == PaneEditor:
 		s.paste(text, fx)
@@ -473,16 +474,19 @@ func (s *State) key(k flatte.KeyEvent, fx flatte.Effects[State]) {
 		if s.settingsKey(k, fx) || s.diffKey(k) || s.changesKey(k, fx) {
 			return
 		}
-		if s.find.open && s.find.focused && s.findKeyEvent(k, fx) {
+		if s.findShown() && s.find.focused && s.findKeyEvent(k, fx) {
 			return
 		}
 		if k.Key == flatte.KeyEscape {
+			// Pages (Settings, diffs, lists) and an empty editor have no
+			// buffer to ask about selections: focus goes back to the files.
 			d := &s.file.doc
-			_, _, selected := d.Selection()
 			switch {
-			case s.file.ready() && d.Multi():
+			case !s.file.ready():
+				s.focus.Select(int(PaneTree))
+			case d.Multi():
 				d.Collapse()
-			case s.file.ready() && selected:
+			case hasSelection(d):
 				d.SetCursor(d.Cursor(), false)
 			default:
 				s.focus.Select(int(PaneTree))
@@ -695,4 +699,10 @@ func (s *State) cycleFocus(dir int) {
 			return
 		}
 	}
+}
+
+// hasSelection reports a selection in d (a ready buffer's).
+func hasSelection(d *editor.Doc) bool {
+	_, _, ok := d.Selection()
+	return ok
 }

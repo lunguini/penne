@@ -302,7 +302,7 @@ func (s *State) editorPane(g bool, a flatte.Appearance) layout.Node {
 	kids := []layout.Node{}
 	if s.file.path != "" {
 		kids = append(kids, s.tabStrip(g), hrule(g))
-		if s.find.open {
+		if s.findShown() {
 			kids = append(kids, s.findBar(g), hrule(g))
 		}
 		if dv := s.shownDiff(); dv != nil {

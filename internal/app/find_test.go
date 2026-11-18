@@ -284,3 +284,26 @@ func TestFindTabWalksTheBar(t *testing.T) {
 		t.Fatalf("hidden control kept focus: %q", got)
 	}
 }
+
+// TestFindBarWaitsOutPages: the bar open on a file is not drawn or keyed
+// on a page (Settings has no text; drawing it there crashed), and is back
+// on the file.
+func TestFindBarWaitsOutPages(t *testing.T) {
+	freshSettings(t)
+	d, _ := editing(t, "long.txt")
+	d.Send(cmdKey('f'))
+	typeText(d, "line")
+	d.Send(cmdKey(','))
+	d.Send(key(flatte.KeyEnter))
+	d.Send(cmdKey('g'))
+	d.Send(key(flatte.KeyEscape))
+	d.Settle()
+	if strings.Contains(frameText(d.Frame()), "Replace") || d.State().findShown() {
+		t.Fatalf("the find bar shows on Settings:\n%s", frameText(d.Frame()))
+	}
+	d.Send(cmdKey('w')) // back to the file
+	d.Settle()
+	if s := d.State(); s.file.path != "long.txt" || !s.findShown() {
+		t.Fatalf("back on %q, find shown %v", s.file.path, s.findShown())
+	}
+}
