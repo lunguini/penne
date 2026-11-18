@@ -90,7 +90,7 @@ func View(s *State, ctx flatte.RenderContext) flatte.Frame {
 		kids = append(kids, s.quickPanel(ctx.Width, g, ctx.Appearance))
 	}
 	root := layout.Col{Children: kids}
-	return flatte.Frame{Root: root, Title: s.title()}
+	return flatte.Frame{Root: root, Title: s.title(), Translucent: s.settings.cfg.Appearance.Translucent}
 }
 
 func (s *State) title() string {

@@ -13,9 +13,17 @@ import (
 
 // Settings is everything the user can set.
 type Settings struct {
-	Editor   Editor   `json:"editor,omitzero"`
-	Terminal Terminal `json:"terminal,omitzero"`
-	Agents   Agents   `json:"agents,omitzero"`
+	Appearance Appearance `json:"appearance,omitzero"`
+	Editor     Editor     `json:"editor,omitzero"`
+	Terminal   Terminal   `json:"terminal,omitzero"`
+	Agents     Agents     `json:"agents,omitzero"`
+}
+
+// Appearance is how the window looks.
+type Appearance struct {
+	// Translucent: the sidebars and header show what is behind the window,
+	// blurred (macOS).
+	Translucent bool `json:"translucent,omitempty"`
 }
 
 // Editor is how the editor behaves.

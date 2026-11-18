@@ -26,6 +26,7 @@ const (
 
 // Setting keys.
 const (
+	keyTranslucent  = "appearance.translucent"
 	keySpacesForTab = "editor.spacesForTab"
 	keyStepScroll   = "editor.stepScroll"
 	keyShell        = "terminal.shell"
@@ -137,6 +138,8 @@ func (s *State) settingsClick(m flatte.MouseEvent, fx flatte.Effects[State]) boo
 	key, value, _ := strings.Cut(key, "=")
 	c := &st.cfg
 	switch key {
+	case keyTranslucent:
+		c.Appearance.Translucent = !c.Appearance.Translucent
 	case keySpacesForTab:
 		c.Editor.SpacesForTab = !c.Editor.SpacesForTab
 	case keyStepScroll:
@@ -253,6 +256,8 @@ func (s *State) settingsPage(g bool) layout.Node {
 	kids := []layout.Node{
 		layout.Label{Text: "Settings", Style: layout.TextStyle{Role: layout.TextTitle}},
 		layout.Label{Text: "Saved as you change them, in " + s.tildeConfig() + ".", Style: subtle, Truncate: true},
+		section("Appearance"),
+		row("Translucent sidebars", "The files and agents panes and the header show what is behind the window, blurred (macOS window).", toggle(keyTranslucent, c.Appearance.Translucent)),
 		section("Editor"),
 		row("Insert spaces for Tab", "Tab inserts spaces up to the next tab stop instead of a tab character.", toggle(keySpacesForTab, c.Editor.SpacesForTab)),
 		row("Line-by-line scrolling", "A trackpad scrolls whole lines instead of smoothly.", toggle(keyStepScroll, c.Editor.StepScroll)),

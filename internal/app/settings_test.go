@@ -66,7 +66,7 @@ func TestSettingsPageOpensAndSaves(t *testing.T) {
 			t.Fatal("the settings page joined the recent files")
 		}
 	}
-	nth(t, d, "[○ ]", 2) // the third switch: worktree per session
+	nth(t, d, "[○ ]", 3) // the fourth switch: worktree per session
 	nth(t, d, "1,000", 0)
 	c, err := config.Load(path)
 	if err != nil || !c.Agents.Worktree || c.Terminal.Scrollback != 1000 {
@@ -198,5 +198,22 @@ func TestSettingsPageScrolls(t *testing.T) {
 	d.Send(flatte.MouseEvent{X: r.X + 5, Y: r.Y + 3, Button: flatte.MouseWheelDown, Action: flatte.MousePress})
 	if s.settings.scroll != end {
 		t.Fatal("scrolled past the page's end")
+	}
+}
+
+func TestTranslucentSidebarsSwitchLive(t *testing.T) {
+	path := freshSettings(t)
+	d, _ := editing(t, "long.txt")
+	if d.Frame().Translucent {
+		t.Fatal("translucent by default")
+	}
+	d.Send(cmdKey(','))
+	d.Resize(120, 50)
+	nth(t, d, "[○ ]", 0) // Appearance comes first
+	if c, err := config.Load(path); err != nil || !c.Appearance.Translucent {
+		t.Fatalf("saved %+v %v", c, err)
+	}
+	if !d.Frame().Translucent {
+		t.Fatal("the next frame is not translucent")
 	}
 }
