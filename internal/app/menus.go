@@ -31,6 +31,7 @@ const (
 	mPrevTerm      = "term.prev"
 	mCloseTerminal = "term.close"
 	mCloseTab      = "file.closeTab"
+	mSplit         = "view.split"
 	mNextTab       = "view.nextTab"
 	mPrevTab       = "view.prevTab"
 )
@@ -75,6 +76,8 @@ func Menus(s *State) []flatte.Menu {
 	nextTab.Disabled = len(s.tabs) < 2
 	prevTab := item(mPrevTab, "Previous Tab", cmdChord('[', flatte.ModShift))
 	prevTab.Disabled = len(s.tabs) < 2
+	splitItem := item(mSplit, "Split Editor", cmdChord('\\'))
+	splitItem.Disabled = !s.file.ready() || len(s.panes) >= maxPanes
 	noTerm := len(s.terms.list) == 0
 	closeTerm := flatte.MenuItem{ID: mCloseTerminal, Label: "Close Terminal", Disabled: noTerm}
 	clear := item(mClearTerm, "Clear", cmdChord('k'))
@@ -106,7 +109,7 @@ func Menus(s *State) []flatte.Menu {
 			sep,
 			item(mNextMatch, "Add Next Occurrence", cmdChord('d')),
 		}},
-		{Title: "View", Items: []flatte.MenuItem{files, agents, termItem, sep, nextTab, prevTab}},
+		{Title: "View", Items: []flatte.MenuItem{files, agents, termItem, sep, nextTab, prevTab, sep, splitItem}},
 		{Title: "Terminal", Items: []flatte.MenuItem{
 			item(mNewTerm, "New Terminal", cmdChord('t')),
 			closeTerm, sep, clear, sep, next, prev,
@@ -143,6 +146,8 @@ func (s *State) menu(id string, fx flatte.Effects[State]) {
 		} else {
 			s.requestCloseTab(s.tabIndex(s.file.path), fx)
 		}
+	case mSplit:
+		s.splitEditor()
 	case mNextTab:
 		s.stepTab(1, fx)
 	case mPrevTab:

@@ -108,6 +108,19 @@ func (d *Doc) Sels() ([]Sel, int) { return append([]Sel(nil), d.sels...), d.prim
 // Multi reports more than one selection.
 func (d *Doc) Multi() bool { return len(d.sels) > 1 }
 
+// SetSels puts back selections taken with Sels (another view of the same
+// text, say): clamped to the text as it is now, merged where they overlap.
+// No selections leaves the current ones. The slice is copied, so a copy of
+// a Doc can take its own without touching the original's.
+func (d *Doc) SetSels(sels []Sel, primary int) {
+	if len(sels) == 0 {
+		return
+	}
+	d.sels = append([]Sel(nil), sels...)
+	d.primary = min(max(primary, 0), len(sels)-1)
+	d.normalize()
+}
+
 // MarkSaved records that version (a Version() value taken when the save
 // began) is what the file on disk now holds; edits made during the save
 // keep the doc dirty.

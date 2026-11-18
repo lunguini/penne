@@ -12,7 +12,7 @@ import (
 func (s *State) editorBar() layout.ScrollBar {
 	f := s.file
 	return layout.ScrollBar{
-		NodeBase: layout.NodeBase{ID: idEditorBar},
+		NodeBase: layout.NodeBase{ID: s.id(idEditorBar)},
 		Offset:   f.scroll, Visible: max(s.editorRows, 1), Total: f.doc.Lines(),
 	}
 }

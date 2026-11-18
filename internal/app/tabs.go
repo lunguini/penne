@@ -48,8 +48,9 @@ func (s *State) openTab(path string, keep bool, fx flatte.Effects[State]) {
 	t := editorTab{path: path, preview: !keep}
 	switch p := s.previewIndex(); {
 	case !keep && p >= 0:
-		s.dropFile(s.tabs[p].path)
+		old := s.tabs[p].path
 		s.tabs[p] = t
+		s.dropFile(old)
 	default:
 		at := len(s.tabs)
 		if c := s.tabIndex(s.file.path); c >= 0 {
@@ -77,10 +78,11 @@ func (s *State) keepTab(path string) {
 	}
 }
 
-// dropFile forgets an open file's buffer (its tab went away). Unsaved
-// files are never dropped silently: closing asks first.
+// dropFile forgets an open file's buffer (its tab went away), unless
+// another pane has it open. Unsaved files are never dropped silently:
+// closing asks first.
 func (s *State) dropFile(path string) {
-	if f, ok := s.files[path]; ok && f.ready() && f.doc.Dirty() {
+	if f, ok := s.files[path]; ok && f.ready() && f.doc.Dirty() || s.tabbed(path) {
 		return
 	}
 	delete(s.files, path)
@@ -144,6 +146,7 @@ func (s *State) closeTab(path string, fx flatte.Effects[State]) {
 	if len(s.tabs) == 0 {
 		s.file = &openFile{}
 		s.find.open = false
+		s.closeActivePane() // a split pane goes with its last tab
 		return
 	}
 	s.open(s.tabs[min(i, len(s.tabs)-1)].path, fx)
@@ -217,9 +220,9 @@ func (s *State) tabStrip(g bool) layout.Node {
 			st = strong
 		}
 		st.Italic = t.preview
-		var mark layout.Node = layout.Icon{NodeBase: layout.NodeBase{ID: tabClosPrefix + strconv.Itoa(i), W: layout.Fixed(2), Box: layout.Box{Round: true, Interactive: true}}, Name: layout.IconClose, Text: "✕ ", Style: subtle}
+		var mark layout.Node = layout.Icon{NodeBase: layout.NodeBase{ID: s.id(tabClosPrefix) + strconv.Itoa(i), W: layout.Fixed(2), Box: layout.Box{Round: true, Interactive: true}}, Name: layout.IconClose, Text: "✕ ", Style: subtle}
 		if f, ok := s.files[t.path]; ok && f.ready() && f.doc.Dirty() {
-			mark = layout.Label{NodeBase: layout.NodeBase{ID: tabClosPrefix + strconv.Itoa(i), W: layout.Fixed(2)}, Text: "● ", Style: subtle}
+			mark = layout.Label{NodeBase: layout.NodeBase{ID: s.id(tabClosPrefix) + strconv.Itoa(i), W: layout.Fixed(2)}, Text: "● ", Style: subtle}
 		}
 		tabKids := []layout.Node{}
 		if g {
@@ -227,7 +230,7 @@ func (s *State) tabStrip(g bool) layout.Node {
 		}
 		tabKids = append(tabKids, layout.Label{Text: s.tabName(t.path), Style: st, Truncate: true}, mark)
 		kids = append(kids, layout.Row{
-			NodeBase: layout.NodeBase{ID: tabPrefix + strconv.Itoa(i), H: h, PadLeft: 1, Gap: 1, Box: layout.Box{Selected: cur, Round: true, Interactive: true}},
+			NodeBase: layout.NodeBase{ID: s.id(tabPrefix) + strconv.Itoa(i), H: h, PadLeft: 1, Gap: 1, Box: layout.Box{Selected: cur && s.idp == "", Round: true, Interactive: true}}, // only the active pane's shows selected
 			Align:    layout.AlignCenter,
 			Children: tabKids,
 		})
@@ -238,7 +241,7 @@ func (s *State) tabStrip(g bool) layout.Node {
 		crumb = strings.ReplaceAll(dir, "/", " › ")
 	}
 	kids = append(kids, layout.Label{NodeBase: layout.NodeBase{W: layout.Grow(1), PadLeft: 2}, Text: crumb, Style: subtle, Truncate: true})
-	return layout.Row{NodeBase: layout.NodeBase{ID: idTabs, H: h, PadLeft: 1, PadRight: 1, Gap: 1}, Align: layout.AlignCenter, Children: kids}
+	return layout.Row{NodeBase: layout.NodeBase{ID: s.id(idTabs), H: h, PadLeft: 1, PadRight: 1, Gap: 1}, Align: layout.AlignCenter, Children: kids}
 }
 
 // tabName is a tab's label: the file name, with its folder when another

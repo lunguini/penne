@@ -68,6 +68,12 @@ type State struct {
 	file  *openFile            // the file in the editor; an empty placeholder when none
 	files map[string]*openFile // every open file by path, so edits survive switching
 	tabs  []editorTab          // the editor's tabs, in order; s.file is one of them
+	// panes are the editor's split panes, left to right (none: not split);
+	// pane is the active one, whose live state is s.tabs and s.file (its
+	// entry is stale until another pane becomes active).
+	panes []editorView
+	pane  int
+	idp   string // the layout ID prefix of the pane being drawn ("" the active one)
 
 	confirmingQuit bool // the unsaved-changes alert is up
 	quitAfterSave  bool // "Save All" chosen: quit once every save lands
@@ -320,6 +326,9 @@ func (s *State) mouse(m flatte.MouseEvent, fx flatte.Effects[State]) {
 		return
 	}
 	if m.Button == flatte.MouseLeft && (s.startSplit(m) || s.chromeClick(m.Target, fx)) {
+		return
+	}
+	if s.paneMouse(&m) {
 		return
 	}
 	if (m.Button == flatte.MouseLeft || m.Button == flatte.MouseMiddle) && s.tabClick(m, fx) {
@@ -585,6 +594,10 @@ func (s *State) globalKey(k flatte.KeyEvent, fx flatte.Effects[State]) bool {
 		s.openDialog(true, fx)
 	case command(k, 's') && s.file.ready():
 		s.save(fx)
+	case command(k, '\\'):
+		s.splitEditor()
+	case k.Key == flatte.KeyCharacter && k.Mod == flatte.ModSuper && k.Rune >= '1' && k.Rune <= '4':
+		s.activatePane(int(k.Rune - '1'))
 	case command(k, 'w'):
 		s.requestCloseTab(s.tabIndex(s.file.path), fx)
 	case isTabStep(k, 1):

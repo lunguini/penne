@@ -98,7 +98,7 @@ func (s *State) open(path string, fx flatte.Effects[State]) {
 	flatte.Latest(fx, "file.open",
 		func(context.Context) (loaded, error) { return loadFile(root, path) },
 		func(s *State, l loaded, err error) {
-			if s.root != root || s.tabIndex(path) < 0 {
+			if s.root != root || !s.tabbed(path) {
 				return // the workspace changed, or the tab closed, while it loaded
 			}
 			f := l.openFile(path, err)

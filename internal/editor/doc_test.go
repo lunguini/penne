@@ -428,3 +428,28 @@ func TestWordAndLineDeletion(t *testing.T) {
 		t.Fatal("⌥⌫ on empty text")
 	}
 }
+
+func TestSetSelsClampsAndCopies(t *testing.T) {
+	d := doc("one\ntwo\nthree")
+	d.SetCursor(buffer.Pos{Line: 2, Col: 3}, false)
+	saved, primary := d.Sels()
+	d.Select(buffer.Pos{}, buffer.Pos{Line: 0, Col: 3})
+	// Restoring past the text's end clamps.
+	d.SetSels([]Sel{{Anchor: buffer.Pos{Line: 9}, Cursor: buffer.Pos{Line: 9, Col: 9}, goal: -1}}, 0)
+	if c := d.Cursor(); c != (buffer.Pos{Line: 2, Col: 5}) {
+		t.Fatalf("clamped cursor %v", c)
+	}
+	d.SetSels(saved, primary)
+	if c := d.Cursor(); c != (buffer.Pos{Line: 2, Col: 3}) {
+		t.Fatalf("restored cursor %v", c)
+	}
+	cp := d // a copy takes its own selections
+	cp.SetSels([]Sel{{Cursor: buffer.Pos{Line: 1}, Anchor: buffer.Pos{Line: 1}, goal: -1}}, 0)
+	if d.Cursor() != (buffer.Pos{Line: 2, Col: 3}) || cp.Cursor() != (buffer.Pos{Line: 1}) {
+		t.Fatalf("copy shared selections: %v %v", d.Cursor(), cp.Cursor())
+	}
+	d.SetSels(nil, 0)
+	if d.Cursor() != (buffer.Pos{Line: 2, Col: 3}) {
+		t.Fatal("no selections changed the current ones")
+	}
+}

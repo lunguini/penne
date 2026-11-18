@@ -59,7 +59,7 @@ var (
 // never mutates it.
 func View(s *State, ctx flatte.RenderContext) flatte.Frame {
 	g := ctx.Graphical
-	var editorCol layout.Node = s.editorPane(g, ctx.Appearance)
+	var editorCol layout.Node = s.editorArea(g, ctx.Appearance)
 	if s.terms.open {
 		editorCol = layout.Col{NodeBase: layout.NodeBase{W: layout.Grow(1)}, Children: []layout.Node{editorCol, hsplit(idSplitTerm, g), s.terminalPanel(g, ctx.Height, ctx.Appearance)}}
 	}
@@ -272,7 +272,7 @@ func (s *State) editorPane(g bool, a flatte.Appearance) layout.Node {
 		}
 	}
 	var body layout.Node = layout.Col{
-		NodeBase: layout.NodeBase{ID: idEditorBody, W: layout.Grow(1), H: layout.Grow(1)},
+		NodeBase: layout.NodeBase{ID: s.id(idEditorBody), W: layout.Grow(1), H: layout.Grow(1)},
 		Children: []layout.Node{content},
 	}
 	if s.file.ready() {
@@ -280,7 +280,7 @@ func (s *State) editorPane(g bool, a flatte.Appearance) layout.Node {
 	}
 	kids = append(kids, body)
 	return layout.Col{
-		NodeBase: layout.NodeBase{ID: idEditorPane, W: layout.Grow(1), H: layout.Grow(1), Box: layout.Box{Fill: layout.FillField}},
+		NodeBase: layout.NodeBase{ID: s.id(idEditorPane), W: layout.Grow(1), H: layout.Grow(1), Box: layout.Box{Fill: layout.FillField}},
 		Children: kids,
 	}
 }
