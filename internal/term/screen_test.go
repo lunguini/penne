@@ -78,6 +78,11 @@ func TestScreenEncodesKeys(t *testing.T) {
 		{flatte.KeyEvent{Key: flatte.KeyCharacter, Rune: 'd', Mod: flatte.ModCtrl}, "\x04"},
 		{flatte.KeyEvent{Key: flatte.KeyCharacter, Rune: 'b', Mod: flatte.ModAlt}, "\x1bb"},
 		{flatte.KeyEvent{Key: flatte.KeyTab}, "\t"},
+		// Shift+Enter is a newline in claude and other line editors: sent
+		// as Alt+Enter, as terminals without the kitty protocol do.
+		{flatte.KeyEvent{Key: flatte.KeyEnter, Mod: flatte.ModShift}, "\x1b\r"},
+		{flatte.KeyEvent{Key: flatte.KeyEnter, Mod: flatte.ModAlt}, "\x1b\r"},
+		{flatte.KeyEvent{Key: flatte.KeyTab, Mod: flatte.ModShift}, "\x1b[Z"},
 	} {
 		q := NewQueue()
 		s := NewScreen(10, 2, q)

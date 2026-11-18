@@ -361,6 +361,12 @@ func keyEvent(k flatte.KeyEvent) (uv.KeyPressEvent, bool) {
 		}
 		return ev, true
 	}
+	if k.Key == flatte.KeyEnter && mod&uv.ModShift != 0 {
+		// The emulator has no Shift+Enter (no kitty keyboard protocol):
+		// send Alt+Enter, ESC CR, which claude and line editors read as a
+		// newline — what other terminals are set up to send.
+		mod = mod&^uv.ModShift | uv.ModAlt
+	}
 	if c, ok := codes[k.Key]; ok {
 		return uv.KeyPressEvent{Code: c, Mod: mod}, true
 	}
