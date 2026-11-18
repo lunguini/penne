@@ -200,21 +200,22 @@ var (
 // or how to get some.
 func (s *State) agentRows() []layout.Node {
 	a := &s.agents
+	shown := a.sessions.Ordered()
 	switch {
 	case a.err != nil:
 		return []layout.Node{emptyState("Agents unavailable", "Penne could not listen for agent reports: "+a.err.Error())}
-	case len(a.sessions) == 0 && a.checked && !a.installed:
+	case len(shown) == 0 && a.checked && !a.installed:
 		return []layout.Node{layout.Col{NodeBase: layout.NodeBase{W: layout.Grow(1), H: layout.Grow(1), PadLeft: 2, PadRight: 2, PadTop: 1}, Children: []layout.Node{
 			layout.Label{Text: "No agent sessions", Style: body},
 			layout.Label{Text: "Connect Claude Code to see each claude session in Penne's terminals here, with its exact state.", Style: subtle, Wrap: true},
 			layout.Label{},
 			layout.Label{NodeBase: layout.NodeBase{ID: idAgentConnect, Box: layout.Box{Interactive: true, Round: true}}, Text: "Connect Claude Code…", Style: strong},
 		}}}
-	case len(a.sessions) == 0:
+	case len(shown) == 0:
 		return []layout.Node{emptyState("No agent sessions", "Run claude in a terminal (⌘J); its sessions show here with their state.")}
 	}
 	var rows []layout.Node
-	for _, sess := range a.sessions.Ordered() {
+	for _, sess := range shown {
 		rows = append(rows, agentRow(sess))
 	}
 	return rows

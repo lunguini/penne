@@ -67,7 +67,7 @@ func TestSessionLifecycle(t *testing.T) {
 
 func TestOrderedPutsWaitingFirst(t *testing.T) {
 	mk := func(id string, st State, changed, last int) *Session {
-		return &Session{ID: id, State: st, Changed: t0.Add(time.Duration(changed) * time.Second), Last: t0.Add(time.Duration(last) * time.Second)}
+		return &Session{ID: id, Title: "task", State: st, Changed: t0.Add(time.Duration(changed) * time.Second), Last: t0.Add(time.Duration(last) * time.Second)}
 	}
 	ss := Sessions{
 		"working-old": mk("working-old", Working, 0, 5),
@@ -219,5 +219,42 @@ func TestInstallLeavesBadJSONAlone(t *testing.T) {
 	}
 	if b, _ := os.ReadFile(path); string(b) != `{"model": "opus",}` {
 		t.Fatal("bad file was rewritten")
+	}
+}
+
+func TestEmptySessionsAreNotListedAndForgottenOnEnd(t *testing.T) {
+	ss := Sessions{}
+	// Started claude, then resumed another session: the first never had a
+	// prompt and ends.
+	ss.Apply(ev("SessionStart", 0, "source", "startup"))
+	if got := ss.Ordered(); len(got) != 0 {
+		t.Fatalf("an empty session is listed: %+v", got[0])
+	}
+	ss.Apply(ev("SessionEnd", 1))
+	if len(ss) != 0 {
+		t.Fatalf("an empty session that ended is kept: %+v", ss)
+	}
+
+	resumed := ev("SessionStart", 2, "source", "resume")
+	resumed.Payload["session_id"] = "s2"
+	ss.Apply(resumed)
+	if got := ss.Ordered(); len(got) != 1 || got[0].ID != "s2" {
+		t.Fatalf("a resumed session is not listed: %+v", got)
+	}
+
+	// A session shows from its first prompt, and stays once it ends.
+	ss.Apply(ev("SessionStart", 3))
+	ss.Apply(ev("UserPromptSubmit", 4, "prompt", "fix it"))
+	ss.Apply(ev("SessionEnd", 5))
+	if got := ss.Ordered(); len(got) != 2 {
+		t.Fatalf("sessions with work: %+v", got)
+	}
+
+	// A session whose tools changed a file counts, prompt or not.
+	edit := ev("PostToolUse", 6, "tool_name", "Write", "tool_input", map[string]any{"file_path": "/repo/a.go"})
+	edit.Payload["session_id"] = "s3"
+	ss.Apply(edit)
+	if len(ss.Ordered()) != 3 {
+		t.Fatalf("a session that changed a file is not listed: %+v", ss)
 	}
 }

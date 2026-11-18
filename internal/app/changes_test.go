@@ -114,7 +114,7 @@ func agentWorktree(t *testing.T) (root, wt string) {
 
 func TestAgentSessionChangesSinceItsBranchBegan(t *testing.T) {
 	root, wt := agentWorktree(t)
-	withReports(t, hookReport("Stop", "s1", "", 1, "cwd", wt))
+	withReports(t, hookReport("UserPromptSubmit", "s1", "", 1, "cwd", wt, "prompt", "add new.go"), hookReport("Stop", "s1", "", 1, "cwd", wt))
 	// Later reports arrive on F12: the driver settles a stream to its end,
 	// so a test cannot hold one open.
 	var later []agent.Event

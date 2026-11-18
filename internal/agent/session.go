@@ -41,6 +41,7 @@ type Session struct {
 	Title    string   // the last prompt, first line
 	Tool     string   // the tool in use or asked about
 	Files    []string // files its tools changed, in order first touched
+	Resumed  bool     // it continues an earlier conversation
 	Error    string
 	Started  time.Time
 	Changed  time.Time // when State last changed
@@ -111,6 +112,9 @@ func (ss Sessions) Apply(e Event) bool {
 	}
 	switch e.Name {
 	case "SessionStart":
+		if e.str("source") == "resume" {
+			s.Resumed = true
+		}
 		set(NeedsInput)
 	case "UserPromptSubmit":
 		s.Title, s.Tool, s.Error = firstLine(e.str("prompt")), "", ""
@@ -143,10 +147,20 @@ func (ss Sessions) Apply(e Event) bool {
 		s.Tool, s.Error = "", firstLine(e.str("error"))
 		set(Errored)
 	case "SessionEnd":
+		if s.Empty() {
+			delete(ss, id) // claude opened and closed (or resumed another): nothing to show
+			return true
+		}
 		s.Tool = ""
 		set(Done)
 	}
 	return true
+}
+
+// Empty reports a session with nothing to show yet: no prompt, no changed
+// file, and no earlier conversation it resumed.
+func (s *Session) Empty() bool {
+	return s.Title == "" && s.Error == "" && len(s.Files) == 0 && !s.Resumed
 }
 
 func (s *Session) touch(path string) {
@@ -172,12 +186,15 @@ func firstLine(s string) string {
 	return s
 }
 
-// Ordered is the sessions to show: those waiting on a person first, longest
-// waiting first; then working ones, most recent first; ended ones last.
+// Ordered is the sessions to show (not empty ones): those waiting on a
+// person first, longest waiting first; then working ones, most recent
+// first; ended ones last.
 func (ss Sessions) Ordered() []*Session {
 	out := make([]*Session, 0, len(ss))
 	for _, s := range ss {
-		out = append(out, s)
+		if !s.Empty() {
+			out = append(out, s)
+		}
 	}
 	rank := func(s *Session) int {
 		switch {
