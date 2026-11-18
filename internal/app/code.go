@@ -163,6 +163,9 @@ func (s *State) codeLines(a flatte.Appearance, withCarets bool) string {
 	if rows <= 0 {
 		rows = maxRenderedLines
 	}
+	if s.file.frac > 0 {
+		rows++ // the line the view is part way into at the bottom
+	}
 	pal := paletteFor(a)
 	st := codeStyle{kinds: pal.kinds, selection: selectionStyles[a.Dark()], match: matchStyles[a.Dark()], caret: lipgloss.NewStyle().Reverse(true)}
 	f := s.file

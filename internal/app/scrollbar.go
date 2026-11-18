@@ -1,6 +1,11 @@
 package app
 
-import "github.com/lunguini/flatte/flatui/layout"
+import (
+	"math"
+
+	"github.com/lunguini/flatte"
+	"github.com/lunguini/flatte/flatui/layout"
+)
 
 // editorBar is the code view's scroll bar: where the visible lines sit in
 // the file. A press or drag on it scrolls there (scrollToBar).
@@ -12,14 +17,25 @@ func (s *State) editorBar() layout.ScrollBar {
 	}
 }
 
-// scrollToBar scrolls the code view to where line y of the window (the
-// pointer, while the bar is pressed or held) points on the bar. Only the
-// view moves; the cursor stays, as in other editors.
-func (s *State) scrollToBar(y int) {
+// scrollToBar scrolls the code view to where the pointer (pressed on the
+// bar, or held after) points on it: whole cells in a terminal, with the
+// thumb's middle under the pointer; in a window, any line, as finely as
+// the pointer moves. Only the view moves; the cursor stays, as in other
+// editors.
+func (s *State) scrollToBar(m flatte.MouseEvent) {
 	r, ok := s.rects[idEditorBar]
-	if !ok || !s.file.ready() || r.H <= 0 {
+	f := s.file
+	if !ok || !f.ready() || r.H <= 0 {
 		return
 	}
-	s.file.scroll = s.editorBar().OffsetAt(y-r.Y, r.H)
+	if !m.HasPrecise {
+		f.scroll, f.frac = s.editorBar().OffsetAt(m.Y-r.Y, r.H), 0
+		s.clampScroll()
+		return
+	}
+	_, py := m.Point()
+	at := (py - float64(r.Y)) / float64(r.H) // 0 at the top, 1 at the bottom
+	top := at*float64(f.doc.Lines()) - float64(max(s.editorRows, 1))/2
+	f.scroll, f.frac = int(math.Round(top)), 0
 	s.clampScroll()
 }

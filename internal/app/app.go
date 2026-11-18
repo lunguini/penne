@@ -268,11 +268,12 @@ func (s *State) mouse(m flatte.MouseEvent, fx flatte.Effects[State]) {
 			return
 		}
 		if s.barDrag {
-			s.scrollToBar(m.Y)
+			s.scrollToBar(m)
 			return
 		}
 		if s.dragging {
-			s.dragCode(m.X-s.editorBody.X, m.Y-s.editorBody.Y)
+			_, py := m.Point()
+			s.dragCode(m.X-s.editorBody.X, s.codeY(py-float64(s.editorBody.Y)))
 		}
 		return
 	}
@@ -291,24 +292,21 @@ func (s *State) mouse(m flatte.MouseEvent, fx flatte.Effects[State]) {
 	case m.Target == idEditorBar && m.Button == flatte.MouseLeft:
 		s.focus.Select(int(PaneEditor))
 		s.barDrag = true
-		s.scrollToBar(m.Y)
+		s.scrollToBar(m)
 	case m.Target == idEditorBody || m.Target == idEditorPane || m.Target == idEditorBar:
 		switch m.Button {
-		case flatte.MouseWheelUp:
-			if s.file.ready() {
-				s.file.scroll -= wheelLines
-				s.clampScroll()
+		case flatte.MouseWheelUp, flatte.MouseWheelDown:
+			lines := m.ScrollLines()
+			if !m.HasPrecise { // a terminal's notch: a few lines
+				lines *= wheelLines
 			}
-		case flatte.MouseWheelDown:
-			if s.file.ready() {
-				s.file.scroll += wheelLines
-				s.clampScroll()
-			}
+			s.scrollBy(lines)
 		case flatte.MouseLeft:
 			s.focus.Select(int(PaneEditor))
 			if m.Target == idEditorBody {
 				s.find.focused = false
-				s.clickCode(m.X-m.TargetRect.X, m.Y-m.TargetRect.Y, m.Clicks, m.Mod)
+				_, py := m.Point()
+				s.clickCode(m.X-m.TargetRect.X, s.codeY(py-float64(m.TargetRect.Y)), m.Clicks, m.Mod)
 			}
 		}
 	case m.Target == idTreeBody || m.Target == idTreePane || strings.HasPrefix(m.Target, treeRowPrefix):

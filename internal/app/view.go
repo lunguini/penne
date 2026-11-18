@@ -253,6 +253,9 @@ func (s *State) editorPane(g bool, a flatte.Appearance) layout.Node {
 		content = note(fileError(s.file.err))
 	default:
 		code := layout.Text{String: s.codeLines(a, !g)}
+		if g {
+			code.OffsetY = s.file.frac
+		}
 		if x, y, ok := s.caretCell(); ok && s.focused() == PaneEditor {
 			code.Caret = &layout.Caret{X: x, Y: y}
 			if g {

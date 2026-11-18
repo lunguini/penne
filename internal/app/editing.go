@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"math"
 	"slices"
 	"strconv"
 
@@ -26,7 +27,8 @@ type openFile struct {
 	lang     string
 	err      error // load error
 	loading  bool
-	scroll   int // first visible line
+	scroll   int     // first visible line
+	frac     float64 // and how far past its top the view is, 0 ≤ frac < 1 (smooth scrolling in a window)
 
 	saving  bool
 	saveErr error
@@ -333,11 +335,11 @@ func (s *State) ensureVisible() {
 		return
 	}
 	line, rows := f.doc.Cursor().Line, max(s.editorRows, 1)
-	if line < f.scroll {
-		f.scroll = line
+	if line < f.scroll || line == f.scroll && f.frac > 0 {
+		f.scroll, f.frac = line, 0
 	}
 	if line >= f.scroll+rows {
-		f.scroll = line - rows + 1
+		f.scroll, f.frac = line-rows+1, 0
 	}
 	s.clampScroll()
 }
@@ -348,8 +350,34 @@ func (s *State) clampScroll() {
 		return
 	}
 	maxScroll := max(f.doc.Lines()-s.editorRows, 0)
-	f.scroll = min(max(f.scroll, 0), maxScroll)
+	if f.frac < 0 || f.frac >= 1 || f.frac != f.frac {
+		f.frac = 0
+	}
+	switch {
+	case f.scroll < 0:
+		f.scroll, f.frac = 0, 0
+	case f.scroll >= maxScroll:
+		f.scroll, f.frac = maxScroll, 0
+	}
 }
+
+// scrollBy moves the view lines lines toward the end (back when negative),
+// by fractions of a line from a trackpad in a window.
+func (s *State) scrollBy(lines float64) {
+	f := s.file
+	if !f.ready() || lines != lines {
+		return
+	}
+	pos := float64(f.scroll) + f.frac + lines
+	pos = min(max(pos, 0), float64(max(f.doc.Lines()-s.editorRows, 0)))
+	whole := math.Floor(pos)
+	f.scroll, f.frac = int(whole), pos-whole
+	s.clampScroll()
+}
+
+// codeY is the code view's line under the pointer's line y (fractional,
+// relative to the view's top), counting the part of a line scrolled past.
+func (s *State) codeY(y float64) int { return int(math.Floor(y + s.file.frac)) }
 
 // gutterWidth is the width of the line-number gutter for a file of n lines:
 // a space, the right-aligned number (at least 3 digits), and three spaces.
