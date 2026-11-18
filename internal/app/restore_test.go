@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/lunguini/flatte"
@@ -166,14 +167,22 @@ func TestTerminalsComeBackAsFreshShells(t *testing.T) {
 	root := restoreRoot(t, map[string]string{"a.txt": "a\n"})
 	sub := t.TempDir()
 	abs, _ := filepath.Abs(root)
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("HISTFILE", "")
+	t.Setenv("SHELL", "/bin/zsh")
+	os.WriteFile(filepath.Join(home, ".zsh_history"), []byte("make test\n"), 0o600)
 	restore.Save(dir, abs, restore.Workspace{TermOpen: true, Term: 1,
-		Terms: []restore.Term{{Dir: abs}, {Dir: sub, Label: "agent"}}})
+		Terms: []restore.Term{{Dir: abs, History: "penne_old"}, {Dir: sub, Label: "agent"}}})
+	os.MkdirAll(filepath.Join(dir, "history"), 0o700)
+	os.WriteFile(filepath.Join(dir, "history", "penne_old.zsh"), []byte("its own\n"), 0o600)
 	// Shells are started where they were (not run: a test cannot hold
 	// their output streams open).
 	var dirs []string
+	var envs [][]string
 	old := startTerm
-	startTerm = func(_ []string, dir string, _ []string, _, _ int, _ *term.Queue) (*term.Proc, error) {
-		dirs = append(dirs, dir)
+	startTerm = func(_ []string, dir string, env []string, _, _ int, _ *term.Queue) (*term.Proc, error) {
+		dirs, envs = append(dirs, dir), append(envs, env)
 		return nil, errors.New("not in tests")
 	}
 	t.Cleanup(func() { startTerm = old })
@@ -185,10 +194,70 @@ func TestTerminalsComeBackAsFreshShells(t *testing.T) {
 	if tm := s.terms.list[1]; tm.dir != sub || tm.label != "agent" {
 		t.Fatalf("second terminal: dir %q label %q", tm.dir, tm.label)
 	}
-	// A running terminal is kept; one that ended is not.
-	s.terms.list[0].exited = false
-	if w := s.snapshot(); len(w.Terms) != 1 || w.Terms[0].Dir != abs {
+	// The first shell gets its own history back; the second, which had
+	// none, a new one seeded from the global history.
+	old0 := filepath.Join(dir, "history", "penne_old.zsh")
+	if !slices.Contains(envs[0], "HISTFILE="+old0) {
+		t.Fatalf("restored shell env %v, want HISTFILE=%s", envs[0], old0)
+	}
+	if b, _ := os.ReadFile(old0); string(b) != "its own\n" {
+		t.Fatalf("its history was overwritten: %q", b)
+	}
+	second := s.terms.list[1]
+	if !strings.HasPrefix(second.histName, "penne_") || !slices.Contains(envs[1], "HISTFILE="+second.hist.File) {
+		t.Fatalf("new shell: name %q env %v", second.histName, envs[1])
+	}
+	if b, _ := os.ReadFile(second.hist.File); string(b) != "make test\n" {
+		t.Fatalf("new history not seeded: %q", b)
+	}
+	// Every terminal is kept with its history's name, ended ones too.
+	if w := s.snapshot(); len(w.Terms) != 2 || w.Terms[0].Dir != abs || w.Terms[0].History != "penne_old" || w.Terms[1].History != second.histName {
 		t.Fatalf("snapshot terms %+v", w.Terms)
+	}
+	// Quitting keeps every history.
+	d.Send(flatte.QuitRequest{})
+	s.closeAllTerminals()
+	for _, f := range []string{old0, second.hist.File} {
+		if _, err := os.Stat(f); err != nil {
+			t.Fatalf("quitting deleted %s: %v", f, err)
+		}
+	}
+}
+
+func TestClosingATerminalAsksBeforeDeletingItsHistory(t *testing.T) {
+	withState(t)
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("HISTFILE", "")
+	t.Setenv("SHELL", "/bin/zsh")
+	os.WriteFile(filepath.Join(home, ".zsh_history"), []byte("make test\n"), 0o600)
+	old := startTerm
+	startTerm = func([]string, string, []string, int, int, *term.Queue) (*term.Proc, error) {
+		return nil, errors.New("not in tests")
+	}
+	t.Cleanup(func() { startTerm = old })
+	d := launch(t, restoreRoot(t, map[string]string{"a.txt": "a\n"}))
+	d.Send(cmdChord('t'))
+	d.Settle()
+	s := d.State()
+	if len(s.terms.list) != 1 {
+		t.Fatalf("%d terminals", len(s.terms.list))
+	}
+	file := s.terms.list[0].hist.File
+	s.focus.Select(int(PaneTerminal))
+	d.Send(cmdChord('w'))
+	dlg, ok := d.Dialog()
+	if !ok || dlg.Alert == nil || !strings.Contains(dlg.Alert.Message, "history is deleted") {
+		t.Fatalf("no confirmation: %+v %v", dlg, ok)
+	}
+	d.Answer(flatte.DialogResult{Button: 1}) // Cancel
+	if len(d.State().terms.list) != 1 {
+		t.Fatal("Cancel closed the terminal")
+	}
+	d.Send(cmdChord('w'))
+	d.Answer(flatte.DialogResult{Button: 0}) // Close
+	if _, err := os.Stat(file); len(d.State().terms.list) != 0 || !os.IsNotExist(err) {
+		t.Fatalf("after Close: %d terminals, history %v", len(d.State().terms.list), err)
 	}
 }
 

@@ -2,6 +2,8 @@ package app
 
 import (
 	"context"
+	"crypto/rand"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"io/fs"
@@ -16,6 +18,7 @@ import (
 	"github.com/lunguini/penne/internal/editor"
 	"github.com/lunguini/penne/internal/restore"
 	"github.com/lunguini/penne/internal/syntax"
+	"github.com/lunguini/penne/internal/term"
 	"github.com/lunguini/penne/internal/workspace"
 )
 
@@ -119,10 +122,8 @@ func (s *State) snapshot() restore.Workspace {
 			w.Views[path] = v
 		}
 	}
-	for _, tm := range s.terms.list {
-		if !tm.exited {
-			w.Terms = append(w.Terms, restore.Term{Dir: tm.dir, Label: tm.label})
-		}
+	for _, tm := range s.terms.list { // ended shells too: they come back fresh, history kept
+		w.Terms = append(w.Terms, restore.Term{Dir: tm.dir, Label: tm.label, History: tm.histName})
 	}
 	return w
 }
@@ -188,6 +189,23 @@ func (s *State) keepState() bool {
 	return true
 }
 
+// shellHistory is the history a terminal running shell keeps, named name
+// (a new name when ""), while state is kept; ok is false otherwise or for
+// a shell whose history Penne does not know.
+func shellHistory(shell, name string) (term.Hist, string, bool) {
+	dir, err := stateDir()
+	if err != nil || dir == "" {
+		return term.Hist{}, "", false
+	}
+	if name == "" {
+		var b [6]byte
+		rand.Read(b[:])
+		name = "penne_" + hex.EncodeToString(b[:]) // fish allows letters, digits and _
+	}
+	h, ok := term.History(shell, name, filepath.Join(dir, "history"))
+	return h, name, ok
+}
+
 // applyState puts a saved state back: sizes, tabs and panes (their files
 // load, unsaved edits on top), and at launch the terminals.
 func (s *State) applyState(w restore.Workspace, terms bool, fx flatte.Effects[State]) {
@@ -236,7 +254,7 @@ func (s *State) applyState(w restore.Workspace, terms bool, fx flatte.Effects[St
 	}
 	if terms && len(s.terms.list) == 0 {
 		for _, t := range w.Terms {
-			tm := s.newTerminalIn(t.Dir, fx)
+			tm := s.startTerminal(t.Dir, t.History, fx)
 			tm.label = t.Label
 		}
 		if len(s.terms.list) > 0 {

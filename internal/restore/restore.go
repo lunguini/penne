@@ -65,8 +65,9 @@ type View struct {
 
 // Term is a terminal, reopened as a fresh shell in Dir.
 type Term struct {
-	Dir   string `json:"dir"`
-	Label string `json:"label,omitempty"`
+	Dir     string `json:"dir"`
+	Label   string `json:"label,omitempty"`
+	History string `json:"history,omitempty"` // its shell history's name
 }
 
 // File is where root's state lives in dir.

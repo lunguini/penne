@@ -103,7 +103,7 @@ func (s *State) chromeClick(target string, fx flatte.Effects[State]) bool {
 		s.hideTerminal()
 	case strings.HasPrefix(target, termXPrefix):
 		if i, err := strconv.Atoi(strings.TrimPrefix(target, termXPrefix)); err == nil {
-			s.closeTerminal(i)
+			s.requestCloseTerminal(i, fx)
 		}
 	case strings.HasPrefix(target, termTabPrefix):
 		if i, err := strconv.Atoi(strings.TrimPrefix(target, termTabPrefix)); err == nil && i < len(s.terms.list) {

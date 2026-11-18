@@ -32,10 +32,12 @@ type terminal struct {
 	code   int
 	err    error // failed to start
 
-	in    *term.Queue // input to the program (keys go through the screen)
-	argv  []string    // what it runs
-	dir   string      // the folder it started in
-	label string      // its tab name until the program sets a title ("": the shell's)
+	in       *term.Queue // input to the program (keys go through the screen)
+	argv     []string    // what it runs
+	dir      string      // the folder it started in
+	hist     term.Hist   // its shell's own history (none: Hist{})
+	histName string      // that history's name, kept with the workspace
+	label    string      // its tab name until the program sets a title ("": the shell's)
 
 	// back is how many lines the view is scrolled into the scrollback (0:
 	// following the output); wheel is trackpad scrolling not yet a line.
@@ -134,6 +136,13 @@ func (s *State) newTerminal(fx flatte.Effects[State]) {
 
 // newTerminalIn starts a shell in dir and shows it.
 func (s *State) newTerminalIn(dir string, fx flatte.Effects[State]) *terminal {
+	return s.startTerminal(dir, "", fx)
+}
+
+// startTerminal starts a terminal in dir whose shell keeps its history
+// under hist (a new name when ""), so a restored terminal's ↑ finds its
+// commands.
+func (s *State) startTerminal(dir, hist string, fx flatte.Effects[State]) *terminal {
 	t := &s.terms
 	cols, rows := t.cols, t.rows
 	if cols <= 0 || rows <= 0 { // not laid out yet: the editor's width
@@ -145,7 +154,15 @@ func (s *State) newTerminalIn(dir string, fx flatte.Effects[State]) *terminal {
 	t.nextID++
 	t.list = append(t.list, tm)
 	t.cur = len(t.list) - 1
-	proc, err := startTerm(tm.argv, dir, s.termEnv(tm.id), cols, rows, in)
+	env := s.termEnv(tm.id)
+	if h, name, ok := shellHistory(tm.argv[0], hist); ok {
+		if err := h.Seed(); err != nil {
+			s.notice = "Terminal history not seeded: " + err.Error()
+		}
+		tm.hist, tm.histName = h, name
+		env = append(env, h.Env...)
+	}
+	proc, err := startTerm(tm.argv, dir, env, cols, rows, in)
 	if err != nil {
 		tm.err, tm.exited = err, true
 		tm.screen.Feed([]byte("Could not start a shell: " + err.Error() + "\r\n"))
@@ -184,9 +201,37 @@ func (s *State) newTerminalIn(dir string, fx flatte.Effects[State]) *terminal {
 	return tm
 }
 
-// closeTerminal ends terminal i (hanging up its shell) and removes it; the
-// panel hides when none are left.
-func (s *State) closeTerminal(i int) {
+// requestCloseTerminal closes terminal i, asking first when its shell
+// history would go with it (quitting Penne keeps terminals instead).
+func (s *State) requestCloseTerminal(i int, fx flatte.Effects[State]) {
+	if i < 0 || i >= len(s.terms.list) {
+		return
+	}
+	tm := s.terms.list[i]
+	if fi, err := os.Stat(tm.hist.File); tm.histName == "" || err != nil || fi.Size() == 0 {
+		s.closeTerminal(i, true)
+		return
+	}
+	flatte.Alert(fx, "terminal.close", flatte.AlertDialog{
+		Title:   "Close " + tm.name() + "?",
+		Message: "Its shell history is deleted with it. Quitting Penne keeps terminals, history included, for next time.",
+		Buttons: []string{"Close", "Cancel"},
+	}, func(s *State, button int, err error) {
+		if err != nil || button != 0 {
+			return
+		}
+		for j, t := range s.terms.list { // the list may have changed meanwhile
+			if t == tm {
+				s.closeTerminal(j, true)
+			}
+		}
+	})
+}
+
+// closeTerminal ends terminal i (hanging up its shell) and removes it,
+// deleting its shell history when forget says; the panel hides when none
+// are left.
+func (s *State) closeTerminal(i int, forget bool) {
 	t := &s.terms
 	if i < 0 || i >= len(t.list) {
 		return
@@ -196,7 +241,10 @@ func (s *State) closeTerminal(i int) {
 		tm.scope.Cancel()
 	}
 	if tm.proc != nil {
-		tm.proc.Close()
+		tm.proc.Close() // the shell has exited (and written its history) once this returns
+	}
+	if forget && tm.histName != "" {
+		tm.hist.Remove()
 	}
 	tm.screen.Close()
 	t.list = append(t.list[:i], t.list[i+1:]...)
@@ -242,7 +290,7 @@ func (s *State) terminalKey(k flatte.KeyEvent, fx flatte.Effects[State]) {
 	case k.Mod.Contains(flatte.ModSuper) && k.Key == flatte.KeyCharacter && (k.Rune == 't' || k.Rune == 'T'):
 		s.newTerminal(fx)
 	case k.Mod.Contains(flatte.ModSuper) && k.Key == flatte.KeyCharacter && (k.Rune == 'w' || k.Rune == 'W'):
-		s.closeTerminal(s.terms.cur)
+		s.requestCloseTerminal(s.terms.cur, fx)
 	case k.Mod.Contains(flatte.ModSuper) && k.Key == flatte.KeyCharacter && k.Rune == 'k':
 		if tm != nil {
 			tm.screen.Feed([]byte("\x1b[H\x1b[2J")) // clear, as Terminal.app's ⌘K
@@ -270,7 +318,7 @@ func (s *State) terminalKey(k flatte.KeyEvent, fx flatte.Effects[State]) {
 		tm.scrollBack(page)
 	case tm.exited:
 		if k.Key == flatte.KeyEnter || k.Key == flatte.KeyEscape {
-			s.closeTerminal(s.terms.cur) // "Press Enter to close"
+			s.requestCloseTerminal(s.terms.cur, fx) // "Press Enter to close"
 		}
 	default:
 		tm.back, tm.sel = 0, term.Span{} // typing returns to the output
@@ -286,10 +334,11 @@ func isTermToggle(k flatte.KeyEvent) bool {
 	return k.Rune == '`' && k.Mod.Contains(flatte.ModCtrl) || (k.Rune == 'j' || k.Rune == 'J') && k.Mod.Contains(flatte.ModSuper)
 }
 
-// closeAllTerminals hangs up every shell (quitting Penne).
+// closeAllTerminals hangs up every shell (quitting Penne), keeping their
+// histories for the restored terminals.
 func (s *State) closeAllTerminals() {
 	for len(s.terms.list) > 0 {
-		s.closeTerminal(len(s.terms.list) - 1)
+		s.closeTerminal(len(s.terms.list)-1, false)
 	}
 }
 

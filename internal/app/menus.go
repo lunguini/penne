@@ -163,7 +163,7 @@ func (s *State) menu(id string, fx flatte.Effects[State]) {
 		s.openDialog(true, fx)
 	case mCloseTab: // ⌘W: the terminal when it has focus, else the tab
 		if s.focused() == PaneTerminal {
-			s.closeTerminal(s.terms.cur)
+			s.requestCloseTerminal(s.terms.cur, fx)
 		} else {
 			s.requestCloseTab(s.tabIndex(s.file.path), fx)
 		}
@@ -214,7 +214,7 @@ func (s *State) menu(id string, fx flatte.Effects[State]) {
 		s.newTerminal(fx)
 		s.focus.Select(int(PaneTerminal))
 	case mCloseTerminal:
-		s.closeTerminal(s.terms.cur)
+		s.requestCloseTerminal(s.terms.cur, fx)
 	case mClearTerm, mNextTerm, mPrevTerm:
 		r := map[string]rune{mClearTerm: 'k', mNextTerm: ']', mPrevTerm: '['}[id]
 		s.terminalKey(cmdChord(r), fx)
