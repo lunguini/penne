@@ -7,6 +7,7 @@ import (
 
 	"github.com/lunguini/flatte"
 	"github.com/lunguini/flatte/flatui/layout"
+	"github.com/lunguini/flatte/theme"
 
 	"github.com/lunguini/penne/internal/editor"
 )
@@ -177,9 +178,9 @@ func (s *State) scrollView(i int, lines float64) {
 
 // editorArea is the editor's panes side by side: the active one live, the
 // others drawn from their views (no caret, no find bar, IDs prefixed).
-func (s *State) editorArea(g bool, a flatte.Appearance) layout.Node {
+func (s *State) editorArea(g bool, p *theme.Palette) layout.Node {
 	if !s.split() {
-		return s.editorPane(g, a)
+		return s.editorPane(g, p)
 	}
 	kids := make([]layout.Node, 0, 2*len(s.panes))
 	for i, v := range s.panes {
@@ -187,10 +188,10 @@ func (s *State) editorArea(g bool, a flatte.Appearance) layout.Node {
 			kids = append(kids, paneRule(g))
 		}
 		if i == s.pane {
-			kids = append(kids, s.editorPane(g, a))
+			kids = append(kids, s.editorPane(g, p))
 			continue
 		}
-		kids = append(kids, s.viewState(i, v).editorPane(g, a))
+		kids = append(kids, s.viewState(i, v).editorPane(g, p))
 	}
 	return layout.Row{NodeBase: layout.NodeBase{W: layout.Grow(1), H: layout.Grow(1)}, Children: kids}
 }

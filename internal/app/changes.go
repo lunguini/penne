@@ -10,6 +10,7 @@ import (
 
 	"github.com/lunguini/flatte"
 	"github.com/lunguini/flatte/flatui/layout"
+	"github.com/lunguini/flatte/theme"
 
 	"github.com/lunguini/penne/internal/vcs"
 )
@@ -337,7 +338,7 @@ func changesSummary(cl *changeList) string {
 }
 
 // changesPage is the list: a heading with Refresh, then a row per file.
-func (s *State) changesPage(cl *changeList, g bool, a flatte.Appearance) layout.Node {
+func (s *State) changesPage(cl *changeList, g bool, p *theme.Palette) layout.Node {
 	switch {
 	case !cl.loaded && cl.err == nil:
 		return note("Listing changes…")
@@ -348,24 +349,24 @@ func (s *State) changesPage(cl *changeList, g bool, a flatte.Appearance) layout.
 	}
 	h := layout.Fixed(1)
 	if g {
-		h = layout.Points(30)
+		h = layout.BarSize()
 	}
 	refresh := layout.Button{
 		NodeBase: layout.NodeBase{ID: s.id(idChangesRefresh), H: layout.Fixed(1), PadLeft: 1, PadRight: 1, Box: layout.Box{Round: true, Interactive: true}},
 		Label:    "Refresh", Style: subtle, Plain: true,
 	}
 	if g {
-		refresh.H = layout.Points(24)
+		refresh.H = layout.ControlSize()
 	}
 	head := layout.Row{NodeBase: layout.NodeBase{H: h, PadLeft: 1, PadRight: 1, Gap: 1}, Align: layout.AlignCenter, Children: []layout.Node{
 		layout.Label{NodeBase: layout.NodeBase{W: layout.Grow(1)}, Text: changesSummary(cl), Style: subtle, Truncate: true},
 		refresh,
 	}}
-	dc := diffPalettes[a.Dark()]
+	dc := diffColorsOf(p)
 	focused := s.focused() == PaneEditor && s.idp == ""
 	var rows []layout.Node
 	for i, r := range cl.rows {
-		mark := layout.TextStyle{Bold: true, Fg: attentionFg}
+		mark := layout.TextStyle{Bold: true, Color: layout.ColorWarning}
 		switch r.Status {
 		case vcs.Added:
 			mark.Fg = dc.addSign.GetForeground()

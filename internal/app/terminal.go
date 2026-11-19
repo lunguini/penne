@@ -9,6 +9,7 @@ import (
 
 	"github.com/lunguini/flatte"
 	"github.com/lunguini/flatte/flatui/layout"
+	"github.com/lunguini/flatte/theme"
 
 	"github.com/lunguini/penne/internal/term"
 )
@@ -344,13 +345,13 @@ func (s *State) closeAllTerminals() {
 
 // terminalPanel draws the shown terminal under the editor: a slim header
 // naming it (and its siblings), then the screen.
-func (s *State) terminalPanel(g bool, frameH int, a flatte.Appearance) layout.Node {
+func (s *State) terminalPanel(g bool, frameH int, p *theme.Palette) layout.Node {
 	t := &s.terms
 	focused := s.focused() == PaneTerminal
 	tm := t.current()
 	h := layout.Fixed(1)
 	if g {
-		h = layout.Points(28)
+		h = layout.BarSize()
 	}
 	var hint layout.Node = layout.NewSpacer()
 	if tm != nil && tm.exited && tm.err == nil {
@@ -364,7 +365,7 @@ func (s *State) terminalPanel(g bool, frameH int, a flatte.Appearance) layout.No
 	var body layout.Node = layout.Label{}
 	bar := layout.ScrollBar{NodeBase: layout.NodeBase{ID: idTermBar}}
 	if tm != nil {
-		text := layout.Text{String: tm.screen.RenderBack(tm.back, tm.sel, selectionStyles[a.Dark()].GetBackground())}
+		text := layout.Text{String: tm.screen.RenderBack(tm.back, tm.sel, p.TextSelection)}
 		if x, y, ok := tm.screen.Cursor(); ok && focused && !tm.exited && tm.back == 0 {
 			text.Caret = &layout.Caret{X: x, Y: y}
 		}

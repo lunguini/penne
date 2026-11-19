@@ -32,11 +32,11 @@ func TestSmoothScrollByFractions(t *testing.T) {
 	if f.scroll != 1 || !near(f.frac, 0.5) {
 		t.Fatalf("after 1.5 lines: scroll %d frac %v", f.scroll, f.frac)
 	}
-	view := s.editorPane(true, flatte.AppearanceDark)
+	view := s.editorPane(true, darkPalette())
 	if code := findText(view); code == nil || !near(code.OffsetY, 0.5) {
 		t.Fatalf("view not shifted half a line: %+v", code)
 	}
-	if code := findText(s.editorPane(false, flatte.AppearanceDark)); code == nil || code.OffsetY != 0 {
+	if code := findText(s.editorPane(false, darkPalette())); code == nil || code.OffsetY != 0 {
 		t.Fatal("a terminal frame got a fractional offset")
 	}
 	d.Send(trackpad(s, idEditorBody, -2))

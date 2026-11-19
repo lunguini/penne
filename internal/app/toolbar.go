@@ -33,7 +33,7 @@ func toolButton(id string, icon layout.IconName, word string, on, g bool) layout
 			st = layout.TextStyle{}
 		}
 		box.Selected = false
-		return layout.Row{NodeBase: layout.NodeBase{ID: id, W: layout.Points(30), H: layout.Points(26), Box: box}, Align: layout.AlignCenter,
+		return layout.Row{NodeBase: layout.NodeBase{ID: id, W: layout.ControlSize(), H: layout.ControlSize(), Box: box}, Align: layout.AlignCenter,
 			Children: []layout.Node{layout.Icon{NodeBase: layout.NodeBase{W: layout.Grow(1)}, Name: icon, Style: st}}}
 	}
 	st := subtle
@@ -72,7 +72,7 @@ func (s *State) goToFileButton(g bool) layout.Node {
 	h, w, chord := layout.Fixed(1), 20, "^P" // a terminal has no ⌘
 	if g {
 		w, chord = 34, "⌘P"
-		h = layout.Points(26)
+		h = layout.ControlSize()
 		kids = append(kids, layout.Icon{NodeBase: layout.NodeBase{W: layout.Fixed(2)}, Name: layout.IconSearch, Text: "⌕ ", Style: subtle})
 		box.Border = layout.BorderNone
 	} else {

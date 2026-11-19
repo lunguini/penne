@@ -6,10 +6,9 @@ import (
 	"slices"
 	"strings"
 
-	"charm.land/lipgloss/v2"
-
 	"github.com/lunguini/flatte"
 	"github.com/lunguini/flatte/flatui/layout"
+	"github.com/lunguini/flatte/theme"
 
 	"github.com/lunguini/penne/internal/editor"
 )
@@ -59,17 +58,17 @@ var (
 // View renders the frame as a layout tree. It is pure: it reads state and
 // never mutates it.
 func View(s *State, ctx flatte.RenderContext) flatte.Frame {
-	g := ctx.Graphical
-	var editorCol layout.Node = s.editorArea(g, ctx.Appearance)
+	g, pal := ctx.Graphical, palette(ctx)
+	var editorCol layout.Node = s.editorArea(g, pal)
 	if s.terms.open {
-		editorCol = layout.Col{NodeBase: layout.NodeBase{W: layout.Grow(1)}, Children: []layout.Node{editorCol, hsplit(idSplitTerm, g), s.terminalPanel(g, ctx.Height, ctx.Appearance)}}
+		editorCol = layout.Col{NodeBase: layout.NodeBase{W: layout.Grow(1)}, Children: []layout.Node{editorCol, hsplit(idSplitTerm, g), s.terminalPanel(g, ctx.Height, pal)}}
 	}
 	var cols []layout.Node
 	if g {
 		cols = append(cols, s.toolBar(true), vrule(g))
 	}
 	if !s.hideTree {
-		cols = append(cols, s.treePane(ctx.Width, g, ctx.Appearance), vsplit(idSplitTree, g))
+		cols = append(cols, s.treePane(ctx.Width, g, pal), vsplit(idSplitTree, g))
 	}
 	cols = append(cols, editorCol)
 	if ctx.Width >= sessionsHideBelow && !s.hideSessions {
@@ -87,7 +86,7 @@ func View(s *State, ctx flatte.RenderContext) flatte.Frame {
 	}
 	if s.quick.open {
 		kids = slices.Insert(kids, 1, quickAnchor(ctx.Width))
-		kids = append(kids, s.quickPanel(ctx.Width, g, ctx.Appearance))
+		kids = append(kids, s.quickPanel(ctx.Width, g, pal))
 	}
 	root := layout.Col{Children: kids}
 	return flatte.Frame{Root: root, Title: s.title(), Translucent: s.settings.cfg.Appearance.Translucent}
@@ -186,7 +185,7 @@ func (s *State) status(g bool) layout.Node {
 	}}
 }
 
-func (s *State) treePane(frameW int, g bool, a flatte.Appearance) layout.Node {
+func (s *State) treePane(frameW int, g bool, p *theme.Palette) layout.Node {
 	w := layout.Fixed(s.treeWidth(frameW))
 	focused := s.focused() == PaneTree
 	var rows []layout.Node
@@ -198,7 +197,7 @@ func (s *State) treePane(frameW int, g bool, a flatte.Appearance) layout.Node {
 	case len(s.tree.VisibleRows()) == 0:
 		rows = []layout.Node{note("Empty folder")}
 	default:
-		rows = s.treeRowNodes(g, focused, a)
+		rows = s.treeRowNodes(g, focused, p)
 	}
 	return layout.Col{NodeBase: layout.NodeBase{ID: idTreePane, W: w}, Children: []layout.Node{
 		sectionTitle("Files", focused),
@@ -206,8 +205,8 @@ func (s *State) treePane(frameW int, g bool, a flatte.Appearance) layout.Node {
 	}}
 }
 
-func (s *State) treeRowNodes(g, focused bool, a flatte.Appearance) []layout.Node {
-	dim := ignoredStyle(a)
+func (s *State) treeRowNodes(g, focused bool, p *theme.Palette) []layout.Node {
+	dim := ignoredStyle()
 	visible := s.tree.VisibleRows()
 	start := min(s.tree.Offset(), len(visible))
 	limit := s.treeRows
@@ -271,7 +270,7 @@ func (s *State) treeRowNodes(g, focused bool, a flatte.Appearance) []layout.Node
 	return rows
 }
 
-func (s *State) editorPane(g bool, a flatte.Appearance) layout.Node {
+func (s *State) editorPane(g bool, p *theme.Palette) layout.Node {
 	var content layout.Node
 	switch {
 	case s.file.path == "":
@@ -279,15 +278,15 @@ func (s *State) editorPane(g bool, a flatte.Appearance) layout.Node {
 	case s.settingsShown():
 		content = s.settingsPage(g)
 	case s.shownDiff() != nil:
-		content = s.diffBody(s.shownDiff(), a)
+		content = s.diffBody(s.shownDiff(), p)
 	case s.shownChanges() != nil:
-		content = s.changesPage(s.shownChanges(), g, a)
+		content = s.changesPage(s.shownChanges(), g, p)
 	case s.file.loading:
 		content = note("Loading…")
 	case s.file.err != nil:
 		content = note(fileError(s.file.err))
 	default:
-		code := layout.Text{String: s.codeLines(a, !g)}
+		code := layout.Text{String: s.codeLines(p, !g)}
 		if g {
 			code.OffsetY = s.file.frac
 		}
@@ -306,7 +305,7 @@ func (s *State) editorPane(g bool, a flatte.Appearance) layout.Node {
 			kids = append(kids, s.findBar(g), hrule(g))
 		}
 		if dv := s.shownDiff(); dv != nil {
-			kids = append(kids, s.diffBar(dv, g, a), hrule(g))
+			kids = append(kids, s.diffBar(dv, g, p), hrule(g))
 		}
 	}
 	var body layout.Node = layout.Col{
@@ -377,8 +376,7 @@ type rule struct {
 }
 
 func (r rule) Render(rc layout.Rect) string {
-	st := lipgloss.NewStyle().Foreground(lipgloss.Color("238"))
-	line := st.Render(r.glyph)
+	line := layout.TextStyle{Color: layout.ColorDisabled}.Render(r.glyph)
 	return strings.TrimSuffix(strings.Repeat(line+"\n", max(rc.H, 0)), "\n")
 }
 
@@ -404,14 +402,9 @@ func gap(points int) layout.Node {
 	return sp
 }
 
-// ignoredStyle dims gitignored entries below the theme's subtle text: still
-// readable, clearly not project source.
-func ignoredStyle(a flatte.Appearance) layout.TextStyle {
-	if a.Dark() {
-		return layout.TextStyle{Fg: lipgloss.Color("#5f646d")}
-	}
-	return layout.TextStyle{Fg: lipgloss.Color("#a9adb3")}
-}
+// ignoredStyle dims gitignored entries below the theme's secondary text:
+// still readable, clearly not project source.
+func ignoredStyle() layout.TextStyle { return layout.TextStyle{Color: layout.ColorDisabled} }
 
 // welcome is the editor with no file open: the ways to open one.
 func (s *State) welcome(g bool) layout.Node {

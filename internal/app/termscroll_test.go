@@ -156,7 +156,7 @@ func TestTerminalDragSelects(t *testing.T) {
 	if got, want := tm.screen.SpanText(tm.sel), first+"\n"+second; got != want {
 		t.Fatalf("selected %q, want %q", got, want)
 	}
-	if !strings.Contains(tm.screen.RenderBack(tm.back, tm.sel, selectionStyles[true].GetBackground()), "48;") {
+	if !strings.Contains(tm.screen.RenderBack(tm.back, tm.sel, darkPalette().TextSelection), "48;") {
 		t.Fatal("selection not highlighted")
 	}
 	// Dragging above the screen scrolls back and extends into the history.

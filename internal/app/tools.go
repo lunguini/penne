@@ -81,7 +81,7 @@ func (s *State) toolClick(target string, fx flatte.Effects[State]) bool {
 func (s *State) toolBar(left bool) layout.Node {
 	button := func(t tool) layout.Node {
 		return layout.Row{
-			NodeBase: layout.NodeBase{ID: toolPrefix + t.id, W: layout.Points(30), H: layout.Points(30), Tooltip: t.label + "  " + t.keys,
+			NodeBase: layout.NodeBase{ID: toolPrefix + t.id, W: layout.ControlSize(), H: layout.ControlSize(), Tooltip: t.label + "  " + t.keys,
 				Box: layout.Box{Selected: t.open(s), Round: true, Interactive: true}},
 			Align:    layout.AlignCenter,
 			Children: []layout.Node{layout.Icon{NodeBase: layout.NodeBase{W: layout.Grow(1)}, Name: t.icon, Style: subtle}},
@@ -98,7 +98,7 @@ func (s *State) toolBar(left bool) layout.Node {
 	}
 	if left { // the gear, as in IntelliJ and VS Code
 		foot = append(foot, layout.Row{
-			NodeBase: layout.NodeBase{ID: idOpenSettings, W: layout.Points(30), H: layout.Points(30), Tooltip: "Settings  ⌘,",
+			NodeBase: layout.NodeBase{ID: idOpenSettings, W: layout.ControlSize(), H: layout.ControlSize(), Tooltip: "Settings  ⌘,",
 				Box: layout.Box{Selected: s.settingsShown(), Round: true, Interactive: true}},
 			Align:    layout.AlignCenter,
 			Children: []layout.Node{layout.Icon{NodeBase: layout.NodeBase{W: layout.Grow(1)}, Name: layout.IconGear, Style: subtle}},

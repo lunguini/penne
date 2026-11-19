@@ -2,7 +2,6 @@ package app
 
 import (
 	"context"
-	"image/color"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -188,14 +187,6 @@ func (s *State) agentClick(target string, fx flatte.Effects[State]) bool {
 	return true
 }
 
-// Session state colors: attention warm, working cool, errors red, ended
-// grey (with the label always saying the state, so color is never alone).
-var (
-	attentionFg = color.RGBA{0xe0, 0xa0, 0x40, 0xff}
-	workingFg   = color.RGBA{0x5b, 0x9b, 0xe6, 0xff}
-	errorFg     = color.RGBA{0xe0, 0x60, 0x5a, 0xff}
-)
-
 // agentRows is the Agents pane's body: the sessions (waiting ones first),
 // or how to get some.
 func (s *State) agentRows() []layout.Node {
@@ -224,14 +215,17 @@ func (s *State) agentRows() []layout.Node {
 // agentRow is one session: its state (and tool), its last prompt, and its
 // folder and changed files.
 func agentRow(sess *agent.Session, review bool) layout.Node {
+	// Session state colors, from the theme's status roles: attention
+	// warning, working info, errors danger, ended secondary (the label
+	// always says the state, so color is never alone).
 	st := layout.TextStyle{Bold: true}
 	switch {
 	case sess.State == agent.Errored:
-		st.Fg = errorFg
+		st.Color = layout.ColorDanger
 	case sess.State.Attention():
-		st.Fg = attentionFg
+		st.Color = layout.ColorWarning
 	case sess.State == agent.Working || sess.State == agent.Starting:
-		st.Fg = workingFg
+		st.Color = layout.ColorInfo
 	default:
 		st = subtle
 	}

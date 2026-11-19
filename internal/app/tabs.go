@@ -215,7 +215,7 @@ func (s *State) tabClick(m flatte.MouseEvent, fx flatte.Effects[State]) bool {
 func (s *State) tabStrip(g bool) layout.Node {
 	h := layout.Fixed(1)
 	if g {
-		h = layout.Points(34)
+		h = layout.BarSize()
 	}
 	kids := make([]layout.Node, 0, len(s.tabs)+1)
 	crowded := s.tabNameWidth() > 0 // more tabs than fit at their names' width

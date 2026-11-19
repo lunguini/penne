@@ -6,11 +6,10 @@ import (
 	"strconv"
 	"strings"
 
-	"charm.land/lipgloss/v2"
-
 	"github.com/lunguini/flatte"
 	"github.com/lunguini/flatte/flatui"
 	"github.com/lunguini/flatte/flatui/layout"
+	"github.com/lunguini/flatte/theme"
 
 	"github.com/lunguini/penne/internal/fuzzy"
 	"github.com/lunguini/penne/internal/workspace"
@@ -224,7 +223,7 @@ func (s *State) quickMouse(m flatte.MouseEvent, fx flatte.Effects[State]) {
 
 // quickPanel is the finder: a query field over the ranked files, as a
 // centered layer above the frame.
-func (s *State) quickPanel(frameW int, g bool, a flatte.Appearance) layout.Node {
+func (s *State) quickPanel(frameW int, g bool, p *theme.Palette) layout.Node {
 	q := &s.quick
 	inputH := layout.Fixed(1)
 	if g {
@@ -237,7 +236,7 @@ func (s *State) quickPanel(frameW int, g bool, a flatte.Appearance) layout.Node 
 	var rows []layout.Node
 	end := min(q.top+quickRows, len(q.hits))
 	for i := q.top; i < end; i++ {
-		rows = append(rows, quickRow(i, q.hits[i], i == q.cursor, g, a))
+		rows = append(rows, quickRow(i, q.hits[i], i == q.cursor, g, p))
 	}
 	if len(q.hits) == 0 {
 		rows = append(rows, layout.Label{NodeBase: layout.NodeBase{H: layout.Fixed(1), PadLeft: 1}, Text: "No matching files", Style: subtle})
@@ -271,13 +270,13 @@ func quickAnchor(frameW int) layout.Node {
 	}}
 }
 
-func quickRow(i int, h quickHit, selected, g bool, a flatte.Appearance) layout.Node {
+func quickRow(i int, h quickHit, selected, g bool, p *theme.Palette) layout.Node {
 	dir, name := parentPath(h.path), baseName(h.path)
 	nameStyle, dirStyle := body, subtle
 	if h.ignored {
-		nameStyle, dirStyle = ignoredStyle(a), ignoredStyle(a)
+		nameStyle, dirStyle = ignoredStyle(), ignoredStyle()
 	}
-	hl := matchStyle(a)
+	hl := matchStyle()
 	nameStart := len([]rune(h.path)) - len([]rune(name))
 	runs := highlightRuns(name, nameStart, h.pos, nameStyle, hl)
 	if dir != "" {
@@ -328,9 +327,4 @@ func highlightRuns(text string, off int, pos []int, st, hl layout.TextStyle) []l
 }
 
 // matchStyle marks matched characters: bold in the accent color.
-func matchStyle(a flatte.Appearance) layout.TextStyle {
-	if a.Dark() {
-		return layout.TextStyle{Fg: lipgloss.Color("#6cb6ff"), Bold: true}
-	}
-	return layout.TextStyle{Fg: lipgloss.Color("#0b62d6"), Bold: true}
-}
+func matchStyle() layout.TextStyle { return layout.TextStyle{Color: layout.ColorAccent, Bold: true} }

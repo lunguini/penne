@@ -11,86 +11,45 @@ import (
 	"charm.land/lipgloss/v2"
 	"github.com/rivo/uniseg"
 
-	"github.com/lunguini/flatte"
+	"github.com/lunguini/flatte/theme"
 
 	"github.com/lunguini/penne/internal/editor"
 	"github.com/lunguini/penne/internal/syntax"
 )
 
-// codePalette colors code by syntax kind for one appearance. The palettes
-// are deliberately quiet: keywords, strings, comments, and literals carry
+// codePalette colors code by syntax kind for one palette. The colors are
+// deliberately quiet: keywords, strings, comments, and literals carry
 // color; identifiers stay plain text so structure reads before decoration.
 type codePalette struct {
 	gutter, gutterCur lipgloss.Style // line numbers; the cursor's line's
 	kinds             map[syntax.Kind]lipgloss.Style
 }
 
-func fg(hex string) lipgloss.Style { return lipgloss.NewStyle().Foreground(lipgloss.Color(hex)) }
-
-var (
-	darkCode = codePalette{
-		gutter: fg("#5c6370"), gutterCur: fg("#c8ccd4"),
+// codePaletteOf maps each syntax kind onto the theme's syntax colors and
+// text roles.
+func codePaletteOf(p *theme.Palette) codePalette {
+	sy := p.Syntax
+	return codePalette{
+		gutter: fg(p.TextMuted), gutterCur: fg(p.TextSecondary),
 		kinds: map[syntax.Kind]lipgloss.Style{
-			syntax.KindKeyword:     fg("#c59cf0"),
-			syntax.KindString:      fg("#9fd39a"),
-			syntax.KindEscape:      fg("#f0b27a"),
-			syntax.KindComment:     fg("#7a808a").Italic(true),
-			syntax.KindNumber:      fg("#f0b27a"),
-			syntax.KindConstant:    fg("#f0b27a"),
-			syntax.KindType:        fg("#79c0f2"),
-			syntax.KindFunction:    fg("#e8c97e"),
-			syntax.KindBuiltin:     fg("#79c0f2"),
-			syntax.KindProperty:    fg("#c8ccd4"),
-			syntax.KindOperator:    fg("#9aa1ab"),
-			syntax.KindPunctuation: fg("#8b929c"),
-			syntax.KindTag:         fg("#f2958c"),
-			syntax.KindAttribute:   fg("#e8c97e"),
-			syntax.KindHeading:     fg("#79c0f2").Bold(true),
-			syntax.KindLink:        fg("#79c0f2").Underline(true),
+			syntax.KindKeyword:     fg(sy.Keyword),
+			syntax.KindString:      fg(sy.String),
+			syntax.KindEscape:      fg(sy.Number),
+			syntax.KindComment:     fg(sy.Comment).Italic(true),
+			syntax.KindNumber:      fg(sy.Number),
+			syntax.KindConstant:    fg(sy.Number),
+			syntax.KindType:        fg(sy.Type),
+			syntax.KindFunction:    fg(sy.Func),
+			syntax.KindBuiltin:     fg(sy.Type),
+			syntax.KindProperty:    fg(p.Text),
+			syntax.KindOperator:    fg(p.TextSecondary),
+			syntax.KindPunctuation: fg(p.TextSecondary),
+			syntax.KindTag:         fg(sy.Keyword),
+			syntax.KindAttribute:   fg(sy.Func),
+			syntax.KindHeading:     fg(sy.Type).Bold(true),
+			syntax.KindLink:        fg(p.Accent).Underline(true),
 		},
 	}
-	lightCode = codePalette{
-		gutter: fg("#a0a4ab"), gutterCur: fg("#3b3f45"),
-		kinds: map[syntax.Kind]lipgloss.Style{
-			syntax.KindKeyword:     fg("#8133d6"),
-			syntax.KindString:      fg("#2c7a33"),
-			syntax.KindEscape:      fg("#b35400"),
-			syntax.KindComment:     fg("#848a93").Italic(true),
-			syntax.KindNumber:      fg("#b35400"),
-			syntax.KindConstant:    fg("#b35400"),
-			syntax.KindType:        fg("#0b62a8"),
-			syntax.KindFunction:    fg("#7a5b12"),
-			syntax.KindBuiltin:     fg("#0b62a8"),
-			syntax.KindProperty:    fg("#3b3f45"),
-			syntax.KindOperator:    fg("#5f6670"),
-			syntax.KindPunctuation: fg("#6b717a"),
-			syntax.KindTag:         fg("#c0352b"),
-			syntax.KindAttribute:   fg("#7a5b12"),
-			syntax.KindHeading:     fg("#0b62a8").Bold(true),
-			syntax.KindLink:        fg("#0b62a8").Underline(true),
-		},
-	}
-)
-
-func paletteFor(a flatte.Appearance) codePalette {
-	if a.Dark() {
-		return darkCode
-	}
-	return lightCode
-}
-
-// selectionStyles are the selection backgrounds: a muted accent that keeps
-// syntax colors readable on top of it.
-// matchStyles are find-match backgrounds: a warm tint that reads under
-// syntax colors and stays distinct from the selection.
-var matchStyles = map[bool]lipgloss.Style{
-	true:  lipgloss.NewStyle().Background(lipgloss.Color("#4a4226")),
-	false: lipgloss.NewStyle().Background(lipgloss.Color("#fbe9a8")),
-}
-
-var selectionStyles = map[bool]lipgloss.Style{
-	true:  lipgloss.NewStyle().Background(lipgloss.Color("#2c3f5a")),
-	false: lipgloss.NewStyle().Background(lipgloss.Color("#cfe0f7")),
 }
 
 // lineSel is what the selections cover on one line: byte ranges, whether a
@@ -156,19 +115,12 @@ type codeStyle struct {
 	line      color.Color    // the cursor's line's background (nil: not this line)
 }
 
-// currentLine is the cursor's line's background: barely off the editor's,
-// so it marks the line without competing with selections and matches.
-var currentLine = map[bool]color.Color{
-	true:  lipgloss.Color("#22252b"),
-	false: lipgloss.Color("#f3f5f8"),
-}
-
 // codeLines renders the visible slice: a right-aligned gutter, then each
 // line colored by its spans, with the selections' background. Secondary
 // cursors are drawn as cells when withCarets (a terminal has one hardware
 // caret); a window draws them as bars instead (see codeCarets). Code is a
 // Text node — a monospace cell grid in every host (Labels use the UI font).
-func (s *State) codeLines(a flatte.Appearance, withCarets bool) string {
+func (s *State) codeLines(p *theme.Palette, withCarets bool) string {
 	rows := s.editorRows
 	if rows <= 0 {
 		rows = maxRenderedLines
@@ -176,8 +128,8 @@ func (s *State) codeLines(a flatte.Appearance, withCarets bool) string {
 	if s.file.frac > 0 {
 		rows++ // the line the view is part way into at the bottom
 	}
-	pal := paletteFor(a)
-	st := codeStyle{kinds: pal.kinds, selection: selectionStyles[a.Dark()], match: matchStyles[a.Dark()], caret: lipgloss.NewStyle().Reverse(true)}
+	pal := codePaletteOf(p)
+	st := codeStyle{kinds: pal.kinds, selection: bg(p.TextSelection), match: bg(p.Match), caret: lipgloss.NewStyle().Reverse(true)}
 	f := s.file
 	end := min(f.scroll+rows, f.doc.Lines())
 	sels := s.lineSelections(f.scroll, end, withCarets)
@@ -193,7 +145,7 @@ func (s *State) codeLines(a flatte.Appearance, withCarets bool) string {
 		if i == cursorLine {
 			gst = pal.gutterCur
 			if !f.doc.Multi() {
-				lst.line = currentLine[a.Dark()]
+				lst.line = p.CurrentLine
 			}
 		}
 		out = append(out, gst.Render(fmt.Sprintf(" %*d   ", gutterW, i+1))+fillLine(

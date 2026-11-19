@@ -2,6 +2,7 @@ package app
 
 import (
 	"charm.land/lipgloss/v2"
+	"fmt"
 	"os"
 	"reflect"
 	"strings"
@@ -10,6 +11,7 @@ import (
 	"github.com/lunguini/flatte"
 	"github.com/lunguini/flatte/flatest"
 	"github.com/lunguini/flatte/flatui/layout"
+	"github.com/lunguini/flatte/theme"
 
 	"github.com/lunguini/penne/internal/buffer"
 	"github.com/lunguini/penne/internal/syntax"
@@ -329,9 +331,10 @@ func TestCodePaletteFollowsAppearance(t *testing.T) {
 	if s.file.lang != "go" || len(s.file.colors.Line(0)) == 0 {
 		t.Fatalf("fixture not highlighted: lang=%q", s.file.lang)
 	}
-	dark := s.codeLines(flatte.AppearanceDark, false)
-	unknown := s.codeLines(flatte.AppearanceUnknown, false)
-	light := s.codeLines(flatte.AppearanceLight, false)
+	at := func(a flatte.Appearance) string {
+		return s.codeLines(palette(flatte.RenderContext{Appearance: a}), false)
+	}
+	dark, unknown, light := at(flatte.AppearanceDark), at(flatte.AppearanceUnknown), at(flatte.AppearanceLight)
 	if dark != unknown {
 		t.Error("unknown appearance should use the dark palette")
 	}
@@ -343,10 +346,11 @@ func TestCodePaletteFollowsAppearance(t *testing.T) {
 	}
 	// "import" is off the cursor's line, so it carries only its kind's style
 	// (line 1, the cursor's, also has the current-line background).
-	if !strings.Contains(dark, darkCode.kinds[syntax.KindKeyword].Render("import")) {
+	if !strings.Contains(dark, codePaletteOf(darkPalette()).kinds[syntax.KindKeyword].Render("import")) {
 		t.Errorf("dark keyword not styled: %q", dark)
 	}
-	if !strings.Contains(strings.Split(dark, "\n")[0], "48;2;34;37;43") {
+	cl := darkPalette().CurrentLine
+	if !strings.Contains(strings.Split(dark, "\n")[0], fmt.Sprintf("48;2;%d;%d;%d", cl.R, cl.G, cl.B)) {
 		t.Errorf("the cursor's line has no current-line background: %q", strings.Split(dark, "\n")[0])
 	}
 }
@@ -367,16 +371,16 @@ func TestIgnoredEntriesAreListedAndDimmed(t *testing.T) {
 		}
 	}
 	// Dimmed in both appearances, in a color the plain files do not use.
-	for _, a := range []flatte.Appearance{flatte.AppearanceDark, flatte.AppearanceLight} {
-		rows := s.treeRowNodes(false, true, a)
-		if !rowHasStyle(rows, "tree:logo.bin", ignoredStyle(a)) || rowHasStyle(rows, "tree:long.txt", ignoredStyle(a)) {
-			t.Fatalf("appearance %d: ignored styling wrong", a)
+	for _, p := range []*theme.Palette{darkPalette(), lightPalette()} {
+		rows := s.treeRowNodes(false, true, p)
+		if !rowHasStyle(rows, "tree:logo.bin", ignoredStyle()) || rowHasStyle(rows, "tree:long.txt", ignoredStyle()) {
+			t.Fatal("ignored styling wrong")
 		}
 	}
 }
 
 // rowHasStyle reports whether the tree row with id holds a label in st's
-// foreground color.
+// foreground color or color role.
 func rowHasStyle(rows []layout.Node, id string, st layout.TextStyle) bool {
 	for _, n := range rows {
 		r, ok := n.(layout.Row)
@@ -384,7 +388,7 @@ func rowHasStyle(rows []layout.Node, id string, st layout.TextStyle) bool {
 			continue
 		}
 		for _, k := range r.Children {
-			if l, ok := k.(layout.Label); ok && l.Style.Fg == st.Fg {
+			if l, ok := k.(layout.Label); ok && l.Style.Fg == st.Fg && l.Style.Color == st.Color {
 				return true
 			}
 		}

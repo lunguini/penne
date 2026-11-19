@@ -79,8 +79,8 @@ func TestTerminalDrawsExtraCursorsAsCells(t *testing.T) {
 	d, _ := editing(t, "long.txt")
 	s := d.State()
 	s.file.doc.AddCursor(buffer.Pos{Line: 1, Col: 0})
-	term := s.codeLines(flatte.AppearanceDark, true)
-	window := s.codeLines(flatte.AppearanceDark, false)
+	term := s.codeLines(darkPalette(), true)
+	window := s.codeLines(darkPalette(), false)
 	rev := lipgloss.NewStyle().Reverse(true).Render("l")
 	if !strings.Contains(term, rev) {
 		t.Fatalf("terminal frame lacks the extra cursor cell: %q", term)

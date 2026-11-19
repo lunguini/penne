@@ -508,10 +508,6 @@ func (s *State) findStatus() string {
 	return fmt.Sprintf("%d of %d%s", cur, len(f.matches), more)
 }
 
-// findControlPoints is the height of the bar's field and buttons in a
-// window (and the side of its square buttons).
-const findControlPoints = 26
-
 // findBar is the bar's layout: the query row, and the replace row when
 // replacing.
 func (s *State) findBar(g bool) layout.Node {
@@ -522,7 +518,7 @@ func (s *State) findBar(g bool) layout.Node {
 	// are squares, so the row reads as one strip of equal parts.
 	ctlH, square := layout.Fixed(1), layout.Auto()
 	if g {
-		ctlH, square = layout.Points(findControlPoints), layout.Points(findControlPoints)
+		ctlH, square = layout.ControlSize(), layout.ControlSize()
 	}
 	// Buttons draw the focus look (a ring in a window, the label reversed
 	// in a terminal) while Tab has put the bar's focus on them.
@@ -544,7 +540,7 @@ func (s *State) findBar(g bool) layout.Node {
 	}
 	h := layout.Fixed(1)
 	if g {
-		h = layout.Points(36)
+		h = layout.BarSize()
 	}
 	query := f.query.Layout(idFindQuery, f.focused && at == idFindQuery)
 	query.Placeholder = "Find"

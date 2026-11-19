@@ -16,6 +16,7 @@ import (
 
 	"github.com/lunguini/flatte"
 	"github.com/lunguini/flatte/flatui/layout"
+	"github.com/lunguini/flatte/theme"
 
 	"github.com/lunguini/penne/internal/buffer"
 	"github.com/lunguini/penne/internal/diff"
@@ -466,10 +467,10 @@ func diffStats(ops []diff.Op) (del, ins int) {
 
 // diffBar is the strip over a diff: what it compares, how much changed,
 // and its controls.
-func (s *State) diffBar(dv *diffView, g bool, a flatte.Appearance) layout.Node {
+func (s *State) diffBar(dv *diffView, g bool, p *theme.Palette) layout.Node {
 	h := layout.Fixed(1)
 	if g {
-		h = layout.Points(30)
+		h = layout.BarSize()
 	}
 	base := "HEAD"
 	if dv.rev != "HEAD" {
@@ -489,7 +490,7 @@ func (s *State) diffBar(dv *diffView, g bool, a flatte.Appearance) layout.Node {
 		del, ins := diffStats(dv.ops)
 		runs := []layout.Run{{Text: "No changes", Style: subtle}}
 		if del+ins > 0 {
-			dc := diffPalettes[a.Dark()]
+			dc := diffColorsOf(p)
 			runs = []layout.Run{{Text: fmt.Sprintf("−%d", del), Style: layout.TextStyle{Fg: dc.delSign.GetForeground()}}, {Text: "  "}, {Text: fmt.Sprintf("+%d", ins), Style: layout.TextStyle{Fg: dc.addSign.GetForeground()}}}
 		}
 		kids = append(kids, layout.Label{NodeBase: layout.NodeBase{PadLeft: 2}, Runs: runs})
@@ -497,12 +498,12 @@ func (s *State) diffBar(dv *diffView, g bool, a flatte.Appearance) layout.Node {
 	kids = append(kids, layout.NewSpacer())
 	btnH := layout.Fixed(1)
 	if g {
-		btnH = layout.Points(24)
+		btnH = layout.ControlSize()
 	}
 	button := func(id, text, tip string) layout.Node {
 		w := layout.Auto()
 		if g {
-			w = layout.Points(28)
+			w = layout.ControlSize()
 		}
 		return layout.Button{
 			NodeBase: layout.NodeBase{ID: s.id(id), W: w, H: btnH, Tooltip: tip, Box: layout.Box{Round: true, Interactive: true}},
@@ -527,30 +528,26 @@ func (s *State) diffBar(dv *diffView, g bool, a flatte.Appearance) layout.Node {
 	return layout.Row{NodeBase: layout.NodeBase{H: h, PadLeft: 1, PadRight: 1, Gap: 1}, Align: layout.AlignCenter, Children: kids}
 }
 
-// diffColors are a diff's line backgrounds for one appearance.
+// diffColors are a diff's line backgrounds and sign colors in a palette.
 type diffColors struct {
 	del, add, empty, fold color.Color
 	delWord, addWord      color.Color // a changed word inside a changed line
 	delSign, addSign      lipgloss.Style
+	foldText              color.Color // a fold's "N unchanged lines" label
 }
 
-var diffPalettes = map[bool]diffColors{
-	true: {
-		del: lipgloss.Color("#3b2427"), add: lipgloss.Color("#1f3527"),
-		empty: lipgloss.Color("#202226"), fold: lipgloss.Color("#262a31"),
-		delWord: lipgloss.Color("#6e2f37"), addWord: lipgloss.Color("#2f6440"),
-		delSign: fg("#e57373"), addSign: fg("#81c784"),
-	},
-	false: {
-		del: lipgloss.Color("#fce6e6"), add: lipgloss.Color("#e2f4e4"),
-		empty: lipgloss.Color("#f4f5f7"), fold: lipgloss.Color("#eceff4"),
-		delWord: lipgloss.Color("#f5b8b8"), addWord: lipgloss.Color("#ade0b5"),
-		delSign: fg("#c62828"), addSign: fg("#2e7d32"),
-	},
+func diffColorsOf(p *theme.Palette) diffColors {
+	d := p.Diff
+	return diffColors{
+		del: d.Del, add: d.Add, empty: d.Blank, fold: d.Fold,
+		delWord: d.DelWord, addWord: d.AddWord,
+		delSign: fg(p.Danger), addSign: fg(p.Success),
+		foldText: p.TextSecondary,
+	}
 }
 
 // diffBody is the diff's visible rows as text.
-func (s *State) diffBody(dv *diffView, a flatte.Appearance) layout.Node {
+func (s *State) diffBody(dv *diffView, p *theme.Palette) layout.Node {
 	if dv.loading {
 		return note("Loading…")
 	}
@@ -571,7 +568,7 @@ func (s *State) diffBody(dv *diffView, a flatte.Appearance) layout.Node {
 		n++
 	}
 	end := min(top+n, len(rows))
-	pal, dc := paletteFor(a), diffPalettes[a.Dark()]
+	pal, dc := codePaletteOf(p), diffColorsOf(p)
 	w := max(s.editorBody.W, 20)
 	gw := len(strconv.Itoa(max(len(dv.base.Lines), len(dv.work))))
 	gw = max(gw, 3)
@@ -640,7 +637,7 @@ func (s *State) diffBody(dv *diffView, a flatte.Appearance) layout.Node {
 			if r.N == 1 {
 				label = "  ⋯  1 unchanged line"
 			}
-			out = append(out, fillLine(lipgloss.NewStyle().Background(dc.fold).Foreground(pal.gutter.GetForeground()).Render(label), dc.fold, w))
+			out = append(out, fillLine(lipgloss.NewStyle().Background(dc.fold).Foreground(dc.foldText).Render(label), dc.fold, w))
 		case side:
 			var lbg, rbg color.Color
 			switch r.Kind {
