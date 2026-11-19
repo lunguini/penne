@@ -458,3 +458,19 @@ func TestGraftOfUnreadableFolderStopsLoading(t *testing.T) {
 		t.Fatal("found a missing path")
 	}
 }
+
+// In a window the tree's visible rows are counted in row heights, not in
+// lines of the font: kit rows are taller than a line.
+func TestTreeRowsCountedInPoints(t *testing.T) {
+	s := NewScanned(fixture, "")
+	first := s.tree.VisibleRows()[0].ID
+	points := map[string]layout.PointRect{idTreeBody: {H: 240}, treeRowPrefix + first: {H: 24}}
+	s.adoptLayout(map[string]layout.Rect{idTreeBody: {H: 12}}, points)
+	if s.treeRows != 10 {
+		t.Errorf("rows %d, want 240/24 = 10", s.treeRows)
+	}
+	s.adoptLayout(map[string]layout.Rect{idTreeBody: {H: 12}}, nil) // a terminal: one row a line
+	if s.treeRows != 12 {
+		t.Errorf("terminal rows %d, want 12", s.treeRows)
+	}
+}

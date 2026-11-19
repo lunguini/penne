@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/lunguini/flatte"
+	"github.com/lunguini/flatte/flatui/kit"
 	"github.com/lunguini/flatte/flatui/layout"
 	"github.com/lunguini/flatte/theme"
 
@@ -212,7 +213,6 @@ func (s *State) treePane(frameW int, g bool, p *theme.Palette) layout.Node {
 }
 
 func (s *State) treeRowNodes(g, focused bool, p *theme.Palette) []layout.Node {
-	dim := ignoredStyle()
 	visible := s.tree.VisibleRows()
 	start := min(s.tree.Offset(), len(visible))
 	limit := s.treeRows
@@ -223,55 +223,38 @@ func (s *State) treeRowNodes(g, focused bool, p *theme.Palette) []layout.Node {
 	cursor := s.tree.CursorID()
 	rows := make([]layout.Node, 0, end-start)
 	for _, row := range visible[start:end] {
-		selected := row.ID == cursor
-		st := body
-		if !row.Expandable {
-			st = subtle
-		}
 		placeholder := strings.HasSuffix(row.ID, placeholderSuffix)
-		iconStyle := subtle
+		// kit.ListRow: the chevron and icon inside the row's padding, the
+		// selection strong while the pane has focus and quiet otherwise;
+		// files in secondary text, ignored entries and placeholders dimmed.
+		r := kit.ListRow{
+			ID: treeRowPrefix + row.ID, Title: row.Label, Indent: 2 * row.Depth,
+			Selected: row.ID == cursor, Active: focused,
+			Disclosure: kit.DisclosureLeaf, Italic: placeholder,
+		}
+		if !row.Expandable {
+			r.TitleColor = layout.ColorSecondary
+		}
 		if s.ignored[row.ID] || placeholder {
-			st, iconStyle = dim, dim
+			r.TitleColor = ignoredStyle().Color
 		}
-		if placeholder {
-			st.Italic = true
-		}
-		switch {
-		case selected && (s.ignored[row.ID] || placeholder):
-			st.Bold = true
-		case selected:
-			st = strong
-		}
-		disclosure := layout.Icon{NodeBase: layout.NodeBase{W: layout.Fixed(2)}, Name: layout.IconBlank, Text: "  "}
 		if row.Expandable {
-			disclosure = layout.Icon{NodeBase: layout.NodeBase{W: layout.Fixed(2)}, Name: layout.IconDisclosureClosed, Text: "▸ ", Style: iconStyle}
+			r.Disclosure = kit.DisclosureClosed
 			if row.Expanded {
-				disclosure.Name, disclosure.Text = layout.IconDisclosureOpen, "▾ "
+				r.Disclosure = kit.DisclosureOpen
 			}
 		}
-		kids := []layout.Node{
-			layout.Label{NodeBase: layout.NodeBase{W: layout.Fixed(2 * row.Depth)}},
-			disclosure,
-		}
-		if g {
-			kind := layout.Icon{NodeBase: layout.NodeBase{W: layout.Fixed(2)}, Name: layout.IconFile, Style: iconStyle}
-			if placeholder {
-				kind.Name = layout.IconBlank
+		if g { // a terminal has the chevrons only
+			switch {
+			case placeholder:
+				r.Icon = layout.IconBlank
+			case row.Expandable:
+				r.Icon = layout.IconFolder
+			default:
+				r.Icon = layout.IconFile
 			}
-			if row.Expandable {
-				kind.Name = layout.IconFolder
-			}
-			kids = append(kids, kind, gap(iconGapPoints))
 		}
-		kids = append(kids, layout.Label{NodeBase: layout.NodeBase{W: layout.Grow(1)}, Text: row.Label, Style: st, Truncate: true})
-		rows = append(rows, layout.Row{
-			NodeBase: layout.NodeBase{
-				ID: treeRowPrefix + row.ID, H: layout.Fixed(1),
-				Box: layout.Box{Selected: selected && focused, Round: true, Interactive: true},
-			},
-			Align:    layout.AlignCenter,
-			Children: kids,
-		})
+		rows = append(rows, r.Layout())
 	}
 	return rows
 }

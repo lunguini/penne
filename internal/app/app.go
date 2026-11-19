@@ -218,7 +218,7 @@ func Handle(s *State, ev flatte.Event, fx flatte.Effects[State]) {
 	defer s.refreshDiffs()                    // diffs follow edits to their files
 	switch e := ev.(type) {
 	case flatte.LayoutEvent:
-		s.adoptLayout(e.Rects)
+		s.adoptLayout(e.Rects, e.PointRects)
 	case flatte.KeyEvent:
 		s.key(e, fx)
 	case flatte.QuitRequest:
@@ -258,7 +258,7 @@ func (s *State) pasteText(text string, fx flatte.Effects[State]) {
 // match what is drawn on every surface (cells in a terminal, lines of the
 // window's font in the GUI). A rect absent from the layout (pane hidden)
 // leaves the old size in place.
-func (s *State) adoptLayout(rects map[string]layout.Rect) {
+func (s *State) adoptLayout(rects map[string]layout.Rect, points map[string]layout.PointRect) {
 	if s.rects == nil {
 		s.rects = map[string]layout.Rect{}
 	}
@@ -268,8 +268,12 @@ func (s *State) adoptLayout(rects map[string]layout.Rect) {
 		}
 	}
 	if r, ok := rects[idTreeBody]; ok {
-		s.tree.SetHeight(r.H)
-		s.treeRows = r.H
+		n := r.H
+		if rows, ok := s.treeRowsIn(points); ok {
+			n = rows
+		}
+		s.tree.SetHeight(n)
+		s.treeRows = n
 	}
 	if r, ok := rects[idEditorBody]; ok {
 		s.editorBody = r
@@ -280,6 +284,23 @@ func (s *State) adoptLayout(rects map[string]layout.Rect) {
 		r.W-- // the body's left padding
 		s.adoptTermSize(r)
 	}
+}
+
+// treeRowsIn is how many whole tree rows fit the tree's body in a window,
+// from point geometry: a row is the theme's row height, not a line of the
+// font, so the body's line count would overstate it. ok is false without
+// points (a terminal, where a row is one line) or without a drawn row.
+func (s *State) treeRowsIn(points map[string]layout.PointRect) (int, bool) {
+	body, ok := points[idTreeBody]
+	if !ok {
+		return 0, false
+	}
+	for _, row := range s.tree.VisibleRows() {
+		if r, ok := points[treeRowPrefix+row.ID]; ok && r.H > 0 {
+			return max(int(body.H/r.H), 1), true
+		}
+	}
+	return 0, false
 }
 
 // wheelLines is how far one wheel notch scrolls.

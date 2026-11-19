@@ -1,12 +1,12 @@
  project                       Go to file…     ^P             Files   Terminal
   FILES                 │
- ▸ build                │  No file open
- ▸ cmd                  │
- ▸ docs                 │  ^P      Go to file
-   .gitignore           │  ^O      Open a file
-   logo.bin             │  Enter   Open the file selected in the sidebar
-   long.txt             │
-   README.md            │
+  ▸ build               │  No file open
+  ▸ cmd                 │
+  ▸ docs                │  ^P      Go to file
+    .gitignore          │  ^O      Open a file
+    logo.bin            │  Enter   Open the file selected in the sidebar
+    long.txt            │
+    README.md           │
                         │
                         │
                         │
