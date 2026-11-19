@@ -8,6 +8,7 @@ import (
 
 	"github.com/lunguini/flatte"
 	"github.com/lunguini/flatte/flatui"
+	"github.com/lunguini/flatte/flatui/kit"
 	"github.com/lunguini/flatte/flatui/layout"
 	"github.com/lunguini/flatte/theme"
 
@@ -225,10 +226,6 @@ func (s *State) quickMouse(m flatte.MouseEvent, fx flatte.Effects[State]) {
 // centered layer above the frame.
 func (s *State) quickPanel(frameW int, g bool, p *theme.Palette) layout.Node {
 	q := &s.quick
-	inputH := layout.Fixed(1)
-	if g {
-		inputH = layout.Fixed(2)
-	}
 	in := q.query.Layout(idQuickOpenQuery, true)
 	in.Placeholder = "Go to file"
 	in.W = layout.Grow(1)
@@ -239,23 +236,22 @@ func (s *State) quickPanel(frameW int, g bool, p *theme.Palette) layout.Node {
 		rows = append(rows, quickRow(i, q.hits[i], i == q.cursor, g, p))
 	}
 	if len(q.hits) == 0 {
-		rows = append(rows, layout.Label{NodeBase: layout.NodeBase{H: layout.Fixed(1), PadLeft: 1}, Text: "No matching files", Style: subtle})
+		rows = append(rows, layout.Label{NodeBase: layout.NodeBase{H: layout.RowSize(), PadLeft: 1}, Text: "No matching files", Style: subtle})
 	}
-	h := 1 + 1 + 1 + len(rows) + 1 // border, input, gap, rows, border
+	// kit.Popover: its border band is the inset in a window, so the field
+	// and rows add none there; a terminal keeps a cell inside the border.
+	field := layout.Row{NodeBase: layout.NodeBase{H: layout.Fixed(1), PadLeft: 1, PadRight: 1}, Align: layout.AlignCenter, Children: []layout.Node{in}}
 	if g {
-		h++ // the input is two lines tall in a window
+		field.NodeBase = layout.NodeBase{H: layout.ControlSize(), NoPadding: true}
 	}
-	return layout.Col{
-		NodeBase: layout.NodeBase{
-			ID: idQuickOpen, Overlay: true, Anchor: idQuickAnchor,
-			W: layout.Fixed(quickPanelWidth(frameW)), H: layout.Fixed(h),
-			Box: layout.Box{Border: layout.BorderRounded, Fill: layout.FillSurface},
-		},
+	return kit.Popover{
+		ID: idQuickOpen, Anchor: idQuickAnchor, Width: layout.Fixed(quickPanelWidth(frameW)),
 		Children: []layout.Node{
-			layout.Row{NodeBase: layout.NodeBase{H: inputH, PadLeft: 1, PadRight: 1}, Align: layout.AlignCenter, Children: []layout.Node{in}},
-			layout.Col{NodeBase: layout.NodeBase{H: layout.Grow(1), PadLeft: 1, PadRight: 1, PadTop: 1}, Children: rows},
+			field,
+			&layout.Spacer{NodeBase: layout.NodeBase{H: layout.Points(4)}}, // a line in a terminal
+			layout.Col{Children: rows},
 		},
-	}
+	}.Layout()
 }
 
 func quickPanelWidth(frameW int) int { return min(quickWidth, max(frameW-8, 20)) }
@@ -284,12 +280,14 @@ func quickRow(i int, h quickHit, selected, g bool, p *theme.Palette) layout.Node
 		runs = append(runs, highlightRuns(dir, 0, h.pos, dirStyle, hl)...)
 	}
 	kids := []layout.Node{}
-	if g {
-		kids = append(kids, layout.Icon{NodeBase: layout.NodeBase{W: layout.Fixed(2)}, Name: layout.IconFile, Style: dirStyle}, gap(iconGapPoints))
+	gapSteps := 0
+	if g { // a 14pt icon a step before the name, as kit rows sit
+		kids = append(kids, layout.Icon{NodeBase: layout.NodeBase{W: layout.Points(14)}, Name: layout.IconFile, Style: dirStyle})
+		gapSteps = 1
 	}
 	kids = append(kids, layout.Label{NodeBase: layout.NodeBase{W: layout.Grow(1)}, Runs: runs, Truncate: true})
 	return layout.Row{
-		NodeBase: layout.NodeBase{ID: quickRowPrefix + strconv.Itoa(i), H: layout.Fixed(1), PadLeft: 1,
+		NodeBase: layout.NodeBase{ID: quickRowPrefix + strconv.Itoa(i), H: layout.RowSize(), PadLeft: 1, PadRight: 1, Gap: gapSteps,
 			Box: layout.Box{Selected: selected, Round: true, Interactive: true}},
 		Align:    layout.AlignCenter,
 		Children: kids,
