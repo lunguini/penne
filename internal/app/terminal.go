@@ -371,7 +371,7 @@ func (s *State) terminalPanel(g bool, frameH int, p *theme.Palette) layout.Node 
 		bar.Offset, bar.Visible, bar.Total = sb-tm.back, max(t.rows, 1), sb+max(t.rows, 1)
 	}
 	return layout.Col{
-		NodeBase: layout.NodeBase{ID: idTermPanel, W: layout.Grow(1), H: layout.Fixed(s.termRows(frameH) + 1), Box: layout.Box{Fill: layout.FillField}},
+		NodeBase: layout.NodeBase{ID: idTermPanel, W: layout.Grow(1), H: layout.Fixed(s.termRows(frameH) + 1), Box: panelBox},
 		Children: []layout.Node{
 			header,
 			layout.Row{NodeBase: layout.NodeBase{W: layout.Grow(1), H: layout.Grow(1)}, Children: []layout.Node{

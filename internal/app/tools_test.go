@@ -25,11 +25,17 @@ func TestToolBarTogglesPanes(t *testing.T) {
 		t.Fatal("a non-tool press was taken")
 	}
 	// The bars list their side's tools, each selected while it shows.
+	// Each sits on the glass surface, readable over the translucency.
 	left := s.toolBar(true).(layout.Col)
-	if id := left.Children[0].(layout.Row).ID; id != toolPrefix+"files" {
-		t.Fatalf("left bar starts with %q", id)
+	glass := left.Children[0].(layout.Row)
+	if glass.Box.Fill != layout.FillGlass {
+		t.Fatalf("rail button fill %v, want glass", glass.Box.Fill)
 	}
-	if !left.Children[0].(layout.Row).Box.Selected {
+	button := glass.Children[0].(layout.Row)
+	if button.ID != toolPrefix+"files" {
+		t.Fatalf("left bar starts with %q", button.ID)
+	}
+	if !button.Box.Selected {
 		t.Fatal("Files shows but its button is not selected")
 	}
 }

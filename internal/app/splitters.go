@@ -125,15 +125,12 @@ func (s *State) termRows(frameH int) int {
 	return min(panelRows, max(frameH*2/5, 4)-1)
 }
 
-// vsplit is a draggable vertical border: in a window a hairline in a
-// five-point grab area, in a terminal the │ column.
+// vsplit is a draggable vertical border: in a window a hairline flush with
+// the panes on both sides (Flatte widens a splitter's grab area past its
+// box), in a terminal the │ column.
 func vsplit(id string, g bool) layout.Node {
 	if g {
-		return layout.Row{NodeBase: layout.NodeBase{ID: id, W: layout.Points(5), H: layout.Grow(1), Box: layout.Box{Resize: layout.ResizeColumns}}, Children: []layout.Node{
-			gap(2),
-			layout.Col{NodeBase: layout.NodeBase{W: layout.Points(separatorPoints), H: layout.Grow(1), Box: layout.Box{Fill: layout.FillSeparator}}},
-			gap(2),
-		}}
+		return layout.Col{NodeBase: layout.NodeBase{ID: id, W: layout.Points(separatorPoints), H: layout.Grow(1), Box: layout.Box{Fill: layout.FillSeparator, Resize: layout.ResizeColumns}}}
 	}
 	return rule{NodeBase: layout.NodeBase{ID: id, W: layout.Fixed(1), H: layout.Grow(1)}, glyph: "│"}
 }
@@ -144,8 +141,5 @@ func hsplit(id string, g bool) layout.Node {
 	if !g {
 		return hrule(g)
 	}
-	return layout.Col{NodeBase: layout.NodeBase{ID: id, W: layout.Grow(1), H: layout.Points(5), Box: layout.Box{Resize: layout.ResizeRows}}, Children: []layout.Node{
-		layout.Col{NodeBase: layout.NodeBase{H: layout.Points(2)}},
-		layout.Col{NodeBase: layout.NodeBase{W: layout.Grow(1), H: layout.Points(separatorPoints), Box: layout.Box{Fill: layout.FillSeparator}}},
-	}}
+	return layout.Col{NodeBase: layout.NodeBase{ID: id, W: layout.Grow(1), H: layout.Points(separatorPoints), Box: layout.Box{Fill: layout.FillSeparator, Resize: layout.ResizeRows}}}
 }

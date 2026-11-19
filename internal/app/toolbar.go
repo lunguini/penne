@@ -66,9 +66,10 @@ func (s *State) toolbar(g bool) layout.Node {
 }
 
 // goToFileButton is the centered "Go to file" field look-alike that opens
-// quick open.
+// quick open, on the glass surface like the side bars' buttons (the title
+// bar is translucent).
 func (s *State) goToFileButton(g bool) layout.Node {
-	box := layout.Box{Fill: layout.FillField, Round: true, Interactive: true, Border: layout.BorderRounded}
+	box := layout.Box{Fill: layout.FillGlass, Round: true, Interactive: true, Border: layout.BorderRounded}
 	kids := []layout.Node{}
 	h, w, chord, gap := layout.Fixed(1), 20, "^P", 0 // a terminal has no ⌘
 	if g {

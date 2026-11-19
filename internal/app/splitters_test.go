@@ -8,6 +8,7 @@ import (
 
 	"github.com/lunguini/flatte"
 	"github.com/lunguini/flatte/flatest"
+	"github.com/lunguini/flatte/flatui/layout"
 )
 
 func drag(d *flatest.Driver[State], x0, y0, x1, y1 int) {
@@ -100,5 +101,20 @@ func TestDraggingSidebarBordersResizesThem(t *testing.T) {
 	// A drag that starts on a border never selects text or opens files.
 	if s.dragging || s.file.path != "" {
 		t.Fatalf("drag leaked: selecting=%v file=%q", s.dragging, s.file.path)
+	}
+}
+
+// In a window a splitter is the hairline itself, flush with the panes on
+// both sides: no inset showing the window behind it. (Flatte widens its
+// grab area.)
+func TestSplittersAreFlushHairlines(t *testing.T) {
+	for _, n := range []layout.Node{vsplit("v", true), hsplit("h", true)} {
+		c, ok := n.(layout.Col)
+		if !ok || len(c.Children) != 0 || c.Box.Fill != layout.FillSeparator || c.Box.Resize == layout.ResizeNone {
+			t.Fatalf("splitter %+v", n)
+		}
+		if w, h := c.W, c.H; w != layout.Points(separatorPoints) && h != layout.Points(separatorPoints) {
+			t.Errorf("splitter %v×%v, want a %dpt hairline", w, h, separatorPoints)
+		}
 	}
 }

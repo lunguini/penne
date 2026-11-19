@@ -309,7 +309,7 @@ func (s *State) editorPane(g bool, p *theme.Palette) layout.Node {
 	}
 	kids = append(kids, body)
 	return layout.Col{
-		NodeBase: layout.NodeBase{ID: s.id(idEditorPane), W: layout.Grow(1), H: layout.Grow(1), Box: layout.Box{Fill: layout.FillField}},
+		NodeBase: layout.NodeBase{ID: s.id(idEditorPane), W: layout.Grow(1), H: layout.Grow(1), Box: panelBox},
 		Children: kids,
 	}
 }
@@ -336,6 +336,10 @@ func note(text string) layout.Node {
 func emptyState(title, hint string, inline bool, actions ...layout.Node) layout.Node {
 	return kit.EmptyState{Title: title, Hint: hint, Inline: inline, Actions: actions}.Layout()
 }
+
+// panelBox is the editor's and the terminal's surface: in a window its top
+// corners round like the tab bar standing on it.
+var panelBox = layout.Box{Fill: layout.FillField, Round: true, Flat: layout.SideBottom}
 
 // vrule and hrule separate regions: a hairline in the theme's separator
 // colour in a window, a box-drawing line in a terminal.

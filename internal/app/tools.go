@@ -80,12 +80,7 @@ func (s *State) toolClick(target string, fx flatte.Effects[State]) bool {
 // bar's foot, each highlighted while it shows.
 func (s *State) toolBar(left bool) layout.Node {
 	button := func(t tool) layout.Node {
-		return layout.Row{
-			NodeBase: layout.NodeBase{ID: toolPrefix + t.id, W: layout.ControlSize(), H: layout.ControlSize(), Tooltip: t.label + "  " + t.keys,
-				Box: layout.Box{Selected: t.open(s), Round: true, Interactive: true}},
-			Align:    layout.AlignCenter,
-			Children: []layout.Node{layout.Icon{NodeBase: layout.NodeBase{W: layout.Grow(1)}, Name: t.icon, Style: subtle}},
-		}
+		return railButton(toolPrefix+t.id, t.icon, t.label+"  "+t.keys, t.open(s))
 	}
 	var top, foot []layout.Node
 	for _, t := range tools {
@@ -97,12 +92,7 @@ func (s *State) toolBar(left bool) layout.Node {
 		}
 	}
 	if left { // the gear, as in IntelliJ and VS Code
-		foot = append(foot, layout.Row{
-			NodeBase: layout.NodeBase{ID: idOpenSettings, W: layout.ControlSize(), H: layout.ControlSize(), Tooltip: "Settings  ⌘,",
-				Box: layout.Box{Selected: s.settingsShown(), Round: true, Interactive: true}},
-			Align:    layout.AlignCenter,
-			Children: []layout.Node{layout.Icon{NodeBase: layout.NodeBase{W: layout.Grow(1)}, Name: layout.IconGear, Style: subtle}},
-		})
+		foot = append(foot, railButton(idOpenSettings, layout.IconGear, "Settings  ⌘,", s.settingsShown()))
 	}
 	kids := append(top, layout.NewSpacer())
 	kids = append(kids, foot...)
@@ -111,6 +101,19 @@ func (s *State) toolBar(left bool) layout.Node {
 		Align:    layout.AlignCenter,
 		Children: kids,
 	}
+}
+
+// railButton is a side bar's button: an icon on the glass surface
+// (FillGlass), so it reads the same whatever the window's translucency
+// shows behind it; the selection tint over the glass while its pane or
+// page shows.
+func railButton(id string, icon layout.IconName, tip string, on bool) layout.Node {
+	button := layout.Row{
+		NodeBase: layout.NodeBase{ID: id, W: layout.Grow(1), H: layout.Grow(1), Tooltip: tip, Box: layout.Box{Selected: on, Round: true, Interactive: true}},
+		Align:    layout.AlignCenter,
+		Children: []layout.Node{layout.Icon{NodeBase: layout.NodeBase{W: layout.Grow(1)}, Name: icon, Style: subtle}},
+	}
+	return layout.Row{NodeBase: layout.NodeBase{W: layout.ControlSize(), H: layout.ControlSize(), Box: layout.Box{Fill: layout.FillGlass, Round: true, Interactive: true}}, Children: []layout.Node{button}}
 }
 
 // toolBarPoints is a side bar's width in a window.
