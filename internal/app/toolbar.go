@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"github.com/lunguini/flatte"
+	"github.com/lunguini/flatte/flatui/kit"
 	"github.com/lunguini/flatte/flatui/layout"
 )
 
@@ -117,27 +118,19 @@ func (s *State) chromeClick(target string, fx flatte.Effects[State]) bool {
 	return true
 }
 
-// termTabs is the terminal panel's tab strip: each terminal a tab (click to
-// show it, ✕ to close it), then + for a new one.
-func (s *State) termTabs(g bool) []layout.Node {
+// termTabs is the terminal panel's tab strip (kit.Tabs): each terminal a
+// tab (click to show it, its close action to close it), then + for a new
+// one.
+func (s *State) termTabs() layout.Node {
 	t := &s.terms
-	var tabs []layout.Node
+	strip := kit.Tabs{Active: t.cur}
 	for i, tm := range t.list {
-		st := subtle
-		if i == t.cur {
-			st = strong
-		}
 		name := tm.name()
 		if tm.exited && tm.err == nil {
 			name += " (exited)"
 		}
-		close := layout.Icon{NodeBase: layout.NodeBase{ID: termXPrefix + strconv.Itoa(i), W: layout.Fixed(2), Box: layout.Box{Round: true, Interactive: true}}, Name: layout.IconClose, Text: "✕ ", Style: subtle}
-		tabs = append(tabs, layout.Row{
-			NodeBase: layout.NodeBase{ID: termTabPrefix + strconv.Itoa(i), PadLeft: 1, Gap: 1, Box: layout.Box{Selected: i == t.cur, Round: true, Interactive: true}},
-			Align:    layout.AlignCenter,
-			Children: []layout.Node{layout.Label{Text: name, Style: st, Truncate: true}, close},
-		})
+		strip.Tabs = append(strip.Tabs, kit.Tab{ID: termTabPrefix + strconv.Itoa(i), Label: name, Close: termXPrefix + strconv.Itoa(i)})
 	}
-	plus := layout.Icon{NodeBase: layout.NodeBase{ID: idTermNew, W: layout.Fixed(2), Box: layout.Box{Round: true, Interactive: true}}, Name: layout.IconPlus, Text: "+ ", Style: subtle}
-	return append(tabs, plus)
+	strip.Trailing = []layout.Node{kit.Action{ID: idTermNew, Icon: layout.IconPlus, Glyph: "+", Tooltip: "New terminal"}.Layout()}
+	return strip.Layout()
 }

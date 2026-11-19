@@ -111,7 +111,7 @@ func TestInactivePaneShowsItsPage(t *testing.T) {
 		t.Fatalf("⌘1: pane %d shows %q", s.pane, s.file.path)
 	}
 	text := frameText(d.Frame())
-	if !strings.Contains(text, "Insert spaces for Tab") {
+	if !strings.Contains(text, "Insert spaces for") { // wraps in the narrow pane
 		t.Fatalf("the inactive pane does not show Settings:\n%s", text)
 	}
 }

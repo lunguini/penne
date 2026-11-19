@@ -54,7 +54,7 @@ func TestAgentsPaneShowsReportedSessions(t *testing.T) {
 	if ask < 0 || busy < 0 || ask > busy {
 		t.Fatalf("the waiting session is not first:\n%s", frame)
 	}
-	for _, want := range []string{"Bash", "run the migration", "refactor the lexer", "· Edit"} {
+	for _, want := range []string{"Bash", "run the migration", "refactor the lexer", "Edit"} {
 		if !strings.Contains(frame, want) {
 			t.Fatalf("pane lacks %q:\n%s", want, frame)
 		}

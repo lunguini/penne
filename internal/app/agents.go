@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/lunguini/flatte"
+	"github.com/lunguini/flatte/flatui/kit"
 	"github.com/lunguini/flatte/flatui/layout"
 
 	"github.com/lunguini/penne/internal/agent"
@@ -194,16 +195,12 @@ func (s *State) agentRows() []layout.Node {
 	shown := a.sessions.Ordered()
 	switch {
 	case a.err != nil:
-		return []layout.Node{emptyState("Agents unavailable", "Penne could not listen for agent reports: "+a.err.Error())}
+		return []layout.Node{emptyState("Agents unavailable", "Penne could not listen for agent reports: "+a.err.Error(), true)}
 	case len(shown) == 0 && a.checked && !a.installed:
-		return []layout.Node{layout.Col{NodeBase: layout.NodeBase{W: layout.Grow(1), H: layout.Grow(1), PadLeft: 2, PadRight: 2, PadTop: 1}, Children: []layout.Node{
-			layout.Label{Text: "No agent sessions", Style: body},
-			layout.Label{Text: "Connect Claude Code to see each claude session in Penne's terminals here, with its exact state.", Style: subtle, Wrap: true},
-			layout.Label{},
-			layout.Label{NodeBase: layout.NodeBase{ID: idAgentConnect, Box: layout.Box{Interactive: true, Round: true}}, Text: "Connect Claude Code…", Style: strong},
-		}}}
+		return []layout.Node{emptyState("No agent sessions", "Connect Claude Code to see each claude session in Penne's terminals here, with its exact state.", true,
+			layout.Button{NodeBase: layout.NodeBase{ID: idAgentConnect}, Label: "Connect Claude Code…"})}
 	case len(shown) == 0:
-		return []layout.Node{emptyState("No agent sessions", "Run claude in a terminal (⌘J); its sessions show here with their state.")}
+		return []layout.Node{emptyState("No agent sessions", "Run claude in a terminal (⌘J); its sessions show here with their state.", true)}
 	}
 	var rows []layout.Node
 	for _, sess := range shown {
@@ -215,23 +212,21 @@ func (s *State) agentRows() []layout.Node {
 // agentRow is one session: its state (and tool), its last prompt, and its
 // folder and changed files.
 func agentRow(sess *agent.Session, review bool) layout.Node {
-	// Session state colors, from the theme's status roles: attention
-	// warning, working info, errors danger, ended secondary (the label
-	// always says the state, so color is never alone).
-	st := layout.TextStyle{Bold: true}
+	// The state is a kit.Badge in the theme's status tones: attention
+	// warning, working info, errors danger, ended neutral (the badge always
+	// says the state, so color is never alone).
+	tone := kit.ToneNeutral
 	switch {
 	case sess.State == agent.Errored:
-		st.Color = layout.ColorDanger
+		tone = kit.ToneDanger
 	case sess.State.Attention():
-		st.Color = layout.ColorWarning
+		tone = kit.ToneWarning
 	case sess.State == agent.Working || sess.State == agent.Starting:
-		st.Color = layout.ColorInfo
-	default:
-		st = subtle
+		tone = kit.ToneInfo
 	}
-	head := []layout.Run{{Text: "● " + sess.State.String(), Style: st}}
+	head := []layout.Node{kit.Badge{Text: sess.State.String(), Tone: tone}.Layout()}
 	if sess.Tool != "" {
-		head = append(head, layout.Run{Text: " · " + sess.Tool, Style: subtle})
+		head = append(head, layout.Label{Text: sess.Tool, Style: subtle, Truncate: true})
 	}
 	title := sess.Title
 	if sess.Error != "" {
@@ -248,20 +243,21 @@ func agentRow(sess *agent.Session, review bool) layout.Node {
 		}
 		meta += " changed · "
 	}
-	foot := layout.Row{Children: []layout.Node{
-		layout.Label{Text: meta, Style: subtle, Truncate: true},
-		layout.Label{NodeBase: layout.NodeBase{ID: agentChangesPrefix + sess.ID, Box: layout.Box{Interactive: true, Round: true}}, Text: "Review changes", Style: strong},
-	}}
-	if !review {
-		foot = layout.Row{Children: []layout.Node{layout.Label{Text: strings.TrimSuffix(meta, " · "), Style: subtle, Truncate: true}}}
+	// The folder and changed files in full, then the session's action on
+	// its own line, so neither crowds the other in a narrow sidebar.
+	foot := []layout.Node{layout.Label{Text: strings.TrimSuffix(meta, " · "), Style: subtle, Truncate: true}}
+	if review {
+		foot = append(foot, layout.Row{Children: []layout.Node{
+			layout.Button{NodeBase: layout.NodeBase{ID: agentChangesPrefix + sess.ID, NoPadding: true}, Label: "Review changes", Style: layout.TextStyle{Color: layout.ColorAccent}, Plain: true},
+			layout.NewSpacer(),
+		}})
 	}
 	return layout.Col{
 		NodeBase: layout.NodeBase{ID: agentPrefix + sess.ID, PadLeft: 1, PadRight: 1, PadBottom: 1, Box: layout.Box{Interactive: true, Round: true}},
-		Children: []layout.Node{
-			layout.Label{Runs: head, Truncate: true},
+		Children: append([]layout.Node{
+			layout.Row{NodeBase: layout.NodeBase{Gap: 1}, Align: layout.AlignCenter, Children: head},
 			layout.Label{Text: title, Style: body, Truncate: true},
-			foot,
-		},
+		}, foot...),
 	}
 }
 

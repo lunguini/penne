@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 
 	"github.com/lunguini/flatte"
+	"github.com/lunguini/flatte/flatui/kit"
 	"github.com/lunguini/flatte/flatui/layout"
 	"github.com/lunguini/flatte/theme"
 
@@ -349,19 +350,15 @@ func (s *State) terminalPanel(g bool, frameH int, p *theme.Palette) layout.Node 
 	t := &s.terms
 	focused := s.focused() == PaneTerminal
 	tm := t.current()
-	h := layout.Fixed(1)
-	if g {
-		h = layout.BarSize()
-	}
-	var hint layout.Node = layout.NewSpacer()
+	// The header is a kit.PaneHeader: the caption, the terminals' tabs, then
+	// the exit hint and the hide action; it is also the panel's splitter.
+	var actions []layout.Node
 	if tm != nil && tm.exited && tm.err == nil {
-		hint = layout.Label{Text: fmt.Sprintf("Exited (%d) · Enter to close", tm.code), Style: strong, Truncate: true}
+		actions = append(actions, layout.Label{Text: fmt.Sprintf("Exited (%d) · Enter to close", tm.code), Style: strong, Truncate: true})
 	}
-	hide := layout.Icon{NodeBase: layout.NodeBase{ID: idTermHide, W: layout.Fixed(2), Box: layout.Box{Round: true, Interactive: true}}, Name: layout.IconChevronDown, Text: "▾ ", Style: subtle}
-	kids := []layout.Node{sectionTitle("Terminal", focused), gap(8)}
-	kids = append(kids, s.termTabs(g)...)
-	kids = append(kids, layout.Row{NodeBase: layout.NodeBase{W: layout.Grow(1)}, Children: []layout.Node{layout.NewSpacer(), hint}}, hide)
-	header := layout.Row{NodeBase: layout.NodeBase{ID: idTermHeader, H: h, PadLeft: 1, PadRight: 1, Gap: 1, Box: layout.Box{Resize: layout.ResizeRows}}, Align: layout.AlignCenter, Children: kids}
+	actions = append(actions, kit.Action{ID: idTermHide, Icon: layout.IconChevronDown, Glyph: "▾", Tooltip: "Hide the terminal  ⌘J"}.Layout())
+	header := kit.PaneHeader{ID: idTermHeader, Title: "Terminal", Active: focused, Body: s.termTabs(), Actions: actions}.Layout().(layout.Row)
+	header.Box.Resize = layout.ResizeRows
 	var body layout.Node = layout.Label{}
 	bar := layout.ScrollBar{NodeBase: layout.NodeBase{ID: idTermBar}}
 	if tm != nil {

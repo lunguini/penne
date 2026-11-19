@@ -4,11 +4,13 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math"
 	"path/filepath"
 	"strconv"
 	"strings"
 
 	"github.com/lunguini/flatte"
+	"github.com/lunguini/flatte/flatui/kit"
 	"github.com/lunguini/flatte/flatui/layout"
 	"github.com/lunguini/flatte/theme"
 
@@ -283,11 +285,24 @@ func (s *State) changesKey(k flatte.KeyEvent, fx flatte.Effects[State]) bool {
 		return false
 	}
 	cl.sel = max(min(cl.sel, len(cl.rows)-1), 0)
-	if h := s.rects[idChangesView].H; h > 0 {
-		cl.scroll = min(cl.scroll, cl.sel)
-		cl.scroll = max(cl.scroll, cl.sel-h+1)
-	}
+	cl.scroll = revealRow(cl.scroll, cl.sel, len(cl.rows), s.rects[idChangesView].H, s.rects[idChangesContent].H)
 	return true
+}
+
+// revealRow is the scroll offset (in lines) that shows row i of n equal
+// rows: rows are a line each in a terminal, but taller than a line of the
+// font in a window, so a row's lines come from the content's height.
+func revealRow(scroll, i, n, viewH, contentH int) int {
+	if viewH <= 0 || n <= 0 {
+		return scroll
+	}
+	per := 1.0
+	if contentH > n {
+		per = float64(contentH) / float64(n)
+	}
+	top, bottom := int(float64(i)*per), int(math.Ceil(float64(i+1)*per))
+	scroll = min(scroll, top)
+	return max(scroll, bottom-viewH)
 }
 
 // overChanges reports a target on the list, for the wheel.
@@ -343,9 +358,9 @@ func (s *State) changesPage(cl *changeList, g bool, p *theme.Palette) layout.Nod
 	case !cl.loaded && cl.err == nil:
 		return note("Listing changes…")
 	case errors.Is(cl.err, vcs.ErrNoRepo):
-		return emptyState("Not in a git repository", tildePath(cl.dir)+" is not in a git repository, so there is nothing to compare.")
+		return emptyState("Not in a git repository", tildePath(cl.dir)+" is not in a git repository, so there is nothing to compare.", false)
 	case cl.err != nil && !cl.loaded:
-		return emptyState("Could not list changes", cl.err.Error())
+		return emptyState("Could not list changes", cl.err.Error(), false)
 	}
 	h := layout.Fixed(1)
 	if g {
@@ -388,16 +403,14 @@ func (s *State) changesPage(cl *changeList, g bool, p *theme.Palette) layout.Nod
 				counts = append(counts, layout.Run{Text: fmt.Sprintf("−%d", r.Deleted), Style: layout.TextStyle{Fg: dc.delSign.GetForeground()}})
 			}
 		}
-		rows = append(rows, layout.Row{
-			NodeBase: layout.NodeBase{ID: s.id(changeRowPrefix) + strconv.Itoa(i), H: layout.Fixed(1), PadLeft: 1, PadRight: 1, Gap: 1,
-				Box: layout.Box{Selected: focused && i == cl.sel, Round: true, Interactive: true}},
-			Align: layout.AlignCenter,
-			Children: []layout.Node{
-				layout.Label{NodeBase: layout.NodeBase{W: layout.Fixed(2)}, Text: string(rune(r.Status)), Style: mark}, // fixed: M is wider than A
-				layout.Label{NodeBase: layout.NodeBase{W: layout.Grow(1)}, Text: r.Path, Style: body, Truncate: true},
-				layout.Label{Runs: counts},
-			},
-		})
+		// kit.ListRow: the status letter where a row's icon goes (fixed
+		// width: M is wider than A), the path, the line counts trailing.
+		row := kit.ListRow{
+			ID: s.id(changeRowPrefix) + strconv.Itoa(i), Title: r.Path, Selected: i == cl.sel, Active: focused,
+			Trailing: []layout.Node{layout.Label{Runs: counts}},
+		}.Layout().(layout.Row)
+		row.Children = append([]layout.Node{layout.Label{NodeBase: layout.NodeBase{W: layout.Fixed(2)}, Text: string(rune(r.Status)), Style: mark}}, row.Children...)
+		rows = append(rows, row)
 	}
 	if len(rows) == 0 {
 		rows = append(rows, layout.Label{NodeBase: layout.NodeBase{PadLeft: 1}, Text: "Nothing to review.", Style: subtle})
@@ -407,7 +420,7 @@ func (s *State) changesPage(cl *changeList, g bool, p *theme.Palette) layout.Nod
 		layout.Scroll{
 			NodeBase: layout.NodeBase{ID: s.id(idChangesView), W: layout.Grow(1), H: layout.Grow(1)},
 			OffsetY:  cl.scroll,
-			Child:    layout.Col{NodeBase: layout.NodeBase{ID: s.id(idChangesContent), W: layout.Grow(1)}, Children: rows},
+			Child:    layout.Col{NodeBase: layout.NodeBase{ID: s.id(idChangesContent), W: layout.Grow(1), PadLeft: 1, PadRight: 1}, Children: rows}, // inset like the file tree
 		},
 	}}
 }

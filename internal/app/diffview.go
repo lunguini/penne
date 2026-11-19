@@ -15,6 +15,7 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/lunguini/flatte"
+	"github.com/lunguini/flatte/flatui/kit"
 	"github.com/lunguini/flatte/flatui/layout"
 	"github.com/lunguini/flatte/theme"
 
@@ -500,15 +501,9 @@ func (s *State) diffBar(dv *diffView, g bool, p *theme.Palette) layout.Node {
 	if g {
 		btnH = layout.ControlSize()
 	}
-	button := func(id, text, tip string) layout.Node {
-		w := layout.Auto()
-		if g {
-			w = layout.ControlSize()
-		}
-		return layout.Button{
-			NodeBase: layout.NodeBase{ID: s.id(id), W: w, H: btnH, Tooltip: tip, Box: layout.Box{Round: true, Interactive: true}},
-			Label:    text, Style: subtle, Plain: true,
-		}
+	// ↑/↓ are kit.Actions: icon buttons sized like every inner action.
+	button := func(id string, icon layout.IconName, glyph, tip string) layout.Node {
+		return kit.Action{ID: s.id(id), Icon: icon, Glyph: glyph, Tooltip: tip}.Layout()
 	}
 	mode := "Unified"
 	if s.diffUnified {
@@ -524,7 +519,7 @@ func (s *State) diffBar(dv *diffView, g bool, p *theme.Palette) layout.Node {
 	}
 	allBtn := modeBtn
 	allBtn.ID, allBtn.Label = s.id(idDiffAll), all
-	kids = append(kids, button(idDiffPrev, "↑", "Previous change (⇧F7)"), button(idDiffNext, "↓", "Next change (F7)"), allBtn, modeBtn)
+	kids = append(kids, button(idDiffPrev, layout.IconChevronUp, "↑", "Previous change (⇧F7)"), button(idDiffNext, layout.IconChevronDown, "↓", "Next change (F7)"), allBtn, modeBtn)
 	return layout.Row{NodeBase: layout.NodeBase{H: h, PadLeft: 1, PadRight: 1, Gap: 1}, Align: layout.AlignCenter, Children: kids}
 }
 

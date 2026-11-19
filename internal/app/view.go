@@ -321,25 +321,20 @@ func (s *State) sessionsPane(frameW int) layout.Node {
 	}, s.agentRows()...)}
 }
 
-// sectionTitle is a sidebar heading: small and quiet, brighter when its
-// pane has focus.
+// sectionTitle is a pane's header (kit.PaneHeader): its caption at the bar
+// height, brighter while the pane has focus.
 func sectionTitle(text string, focused bool) layout.Node {
-	st := caption
-	if focused {
-		st.Role = layout.TextBody
-	}
-	return layout.Label{NodeBase: layout.NodeBase{H: layout.Fixed(1), PadLeft: 2, PadTop: 0}, Text: strings.ToUpper(text), Style: st}
+	return kit.PaneHeader{Title: text, Active: focused}.Layout()
 }
 
 func note(text string) layout.Node {
 	return layout.Label{NodeBase: layout.NodeBase{PadLeft: 1}, Text: text, Style: subtle, Wrap: true}
 }
 
-func emptyState(title, hint string) layout.Node {
-	return layout.Col{NodeBase: layout.NodeBase{W: layout.Grow(1), H: layout.Grow(1), PadLeft: 2, PadRight: 2, PadTop: 1}, Children: []layout.Node{
-		layout.Label{Text: title, Style: body},
-		layout.Label{Text: hint, Style: subtle, Wrap: true},
-	}}
+// emptyState is a pane with nothing to show (kit.EmptyState): inline at
+// the top of a sidebar, centered in a page.
+func emptyState(title, hint string, inline bool, actions ...layout.Node) layout.Node {
+	return kit.EmptyState{Title: title, Hint: hint, Inline: inline, Actions: actions}.Layout()
 }
 
 // vrule and hrule separate regions: a hairline in the theme's separator
@@ -395,19 +390,31 @@ func gap(points int) layout.Node {
 // still readable, clearly not project source.
 func ignoredStyle() layout.TextStyle { return layout.TextStyle{Color: layout.ColorDisabled} }
 
-// welcome is the editor with no file open: the ways to open one.
+// welcome is the editor with no file open: the ways to open one, as
+// buttons (kit.EmptyState) naming their shortcut.
 func (s *State) welcome(g bool) layout.Node {
-	type way struct{ keys, what string }
-	ways := []way{{"⌘P", "Go to file"}, {"⌘O", "Open a file"}, {"⇧⌘O", "Open a folder"}, {"⌘J", "Terminal"}}
+	type way struct{ id, what, keys string }
+	ways := []way{{mGoToFile, "Go to file", "⌘P"}, {mOpen, "Open a file", "⌘O"}, {mOpenFolder, "Open a folder", "⇧⌘O"}, {mToggleTerm, "Terminal", "⌘J"}}
+	hint := "Open a file to start, or pick one in the sidebar."
 	if !g {
-		ways = []way{{"^P", "Go to file"}, {"^O", "Open a file"}, {"Enter", "Open the file selected in the sidebar"}}
+		ways = []way{{mGoToFile, "Go to file", "^P"}, {mOpen, "Open a file", "^O"}}
+		hint = "Open a file to start, or press Enter on one in the sidebar."
 	}
-	rows := []layout.Node{layout.Label{Text: "No file open", Style: body}, layout.Label{}}
-	for _, w := range ways {
-		rows = append(rows, layout.Row{NodeBase: layout.NodeBase{Gap: 2}, Children: []layout.Node{
-			layout.Label{NodeBase: layout.NodeBase{W: layout.Fixed(6)}, Text: w.keys, Style: strong},
-			layout.Label{Text: w.what, Style: subtle},
-		}})
+	var actions []layout.Node
+	for i, w := range ways {
+		actions = append(actions, layout.Button{NodeBase: layout.NodeBase{ID: welcomePrefix + w.id}, Label: w.what + "  " + w.keys, Default: i == 0})
 	}
-	return layout.Col{NodeBase: layout.NodeBase{W: layout.Grow(1), H: layout.Grow(1), PadLeft: 2, PadRight: 2, PadTop: 1}, Children: rows}
+	return emptyState("No file open", hint, false, actions...)
+}
+
+// welcomePrefix marks a Welcome action: the menu command it runs.
+const welcomePrefix = "welcome:"
+
+// welcomeClick runs a Welcome action's menu command.
+func (s *State) welcomeClick(target string, fx flatte.Effects[State]) bool {
+	id, ok := strings.CutPrefix(target, welcomePrefix)
+	if ok {
+		s.menu(id, fx)
+	}
+	return ok
 }

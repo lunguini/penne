@@ -7,6 +7,7 @@ import (
 
 	"github.com/lunguini/flatte"
 	"github.com/lunguini/flatte/flatui"
+	"github.com/lunguini/flatte/flatui/kit"
 	"github.com/lunguini/flatte/flatui/layout"
 
 	"github.com/lunguini/penne/internal/config"
@@ -135,7 +136,7 @@ func (s *State) settingsClick(m flatte.MouseEvent, fx flatte.Effects[State]) boo
 		s.commitField(fx) // a press elsewhere leaves a field
 		return false
 	}
-	key, value, _ := strings.Cut(key, "=")
+	key, option, _ := strings.Cut(key, ":") // a kit.Segmented option: key:index
 	c := &st.cfg
 	switch key {
 	case keyTranslucent:
@@ -147,8 +148,11 @@ func (s *State) settingsClick(m flatte.MouseEvent, fx flatte.Effects[State]) boo
 	case keyWorktree:
 		c.Agents.Worktree = !c.Agents.Worktree
 	case keyScrollback:
-		n, _ := strconv.Atoi(value)
-		c.Terminal.Scrollback = n
+		i, err := strconv.Atoi(option)
+		if err != nil || i < 0 || i >= len(scrollbackOptions) {
+			return true
+		}
+		c.Terminal.Scrollback = scrollbackOptions[i]
 	case keyShell, keyAgentCommand:
 		if st.field != key {
 			s.commitField(fx)
@@ -212,16 +216,10 @@ func (s *State) settingsKey(k flatte.KeyEvent, fx flatte.Effects[State]) bool {
 func (s *State) settingsPage(g bool) layout.Node {
 	st := &s.settings
 	c := st.cfg
-	// A setting is its name with the control at the right, then what it
-	// does, wrapping across the page's width.
-	row := func(name, about string, control layout.Node) layout.Node {
-		return layout.Col{NodeBase: layout.NodeBase{PadBottom: 1}, Children: []layout.Node{
-			layout.Row{NodeBase: layout.NodeBase{Gap: 2}, Align: layout.AlignCenter, Children: []layout.Node{
-				layout.Label{NodeBase: layout.NodeBase{W: layout.Grow(1)}, Text: name, Style: body, Truncate: true},
-				control,
-			}},
-			layout.Label{Text: about, Style: subtle, Wrap: true},
-		}}
+	// kit.Setting rows in kit.Sections: the name and what it does on the
+	// left, the control at the right.
+	row := func(key, name, about string, control layout.Node) layout.Node {
+		return kit.Setting{ID: setPrefix + "row:" + key, Name: name, Description: about, Control: control}.Layout()
 	}
 	toggle := func(key string, on bool) layout.Node {
 		return layout.Toggle{NodeBase: layout.NodeBase{ID: setPrefix + key}, Kind: layout.ToggleSwitch, Checked: on}
@@ -231,53 +229,64 @@ func (s *State) settingsPage(g bool) layout.Node {
 		in.Placeholder, in.W = placeholder, layout.Fixed(28)
 		return in
 	}
-	choice := func(key string, cur int, opts ...int) layout.Node {
-		var kids []layout.Node
-		for _, o := range opts {
-			on := o == cur
-			sty := subtle
-			if on {
-				sty = strong
+	choice := func(key string, cur int, opts []int) layout.Node {
+		seg := kit.Segmented{ID: setPrefix + key, Selected: -1}
+		for i, o := range opts {
+			seg.Options = append(seg.Options, groupDigits(o))
+			if o == cur {
+				seg.Selected = i
 			}
-			kids = append(kids, layout.Label{
-				NodeBase: layout.NodeBase{ID: setPrefix + key + "=" + strconv.Itoa(o), PadLeft: 1, PadRight: 1, Box: layout.Box{Selected: on, Round: true, Interactive: true}},
-				Text:     groupDigits(o), Style: sty,
-			})
 		}
-		return layout.Row{NodeBase: layout.NodeBase{Gap: 1}, Children: kids}
+		return seg.Layout()
 	}
-	section := func(title string) layout.Node {
-		return layout.Label{NodeBase: layout.NodeBase{PadTop: 1, PadBottom: 1}, Text: strings.ToUpper(title), Style: caption}
+	section := func(title string, rows ...layout.Node) layout.Node {
+		return kit.Section{Title: title, Children: rows}.Layout()
 	}
 	shellHint := "$SHELL"
 	if sh := shell()[0]; sh != "" {
 		shellHint = sh
 	}
 	kids := []layout.Node{
-		layout.Label{Text: "Settings", Style: layout.TextStyle{Role: layout.TextTitle}},
-		layout.Label{Text: "Saved as you change them, in " + s.tildeConfig() + ".", Style: subtle, Truncate: true},
-		section("Appearance"),
-		row("Translucent sidebars", "The files and agents panes and the header show what is behind the window, blurred (macOS window).", toggle(keyTranslucent, c.Appearance.Translucent)),
-		section("Editor"),
-		row("Insert spaces for Tab", "Tab inserts spaces up to the next tab stop instead of a tab character.", toggle(keySpacesForTab, c.Editor.SpacesForTab)),
-		row("Line-by-line scrolling", "A trackpad scrolls whole lines instead of smoothly.", toggle(keyStepScroll, c.Editor.StepScroll)),
-		section("Terminal"),
-		row("Shell", "The program new terminals run (login shell). Empty: "+shellHint+".", field(keyShell, st.shell, shellHint)),
-		row("Scrollback", "Lines a terminal keeps above the screen (new terminals).", choice(keyScrollback, c.Terminal.ScrollbackLines(), 1_000, 10_000, 100_000)),
-		section("Agents"),
-		row("Agent command", "What Agents ▸ New Agent Session runs in its terminal.", field(keyAgentCommand, st.cmd, config.DefaultAgentCommand)),
-		row("Worktree per session", "Give each new agent session its own git worktree and branch, so sessions never edit the same files. Leave off when one agent orchestrates the others in a single checkout.", toggle(keyWorktree, c.Agents.Worktree)),
+		layout.Col{Children: []layout.Node{
+			layout.Label{Text: "Settings", Style: layout.TextStyle{Role: layout.TextPageTitle}},
+			layout.Label{Text: "Saved as you change them, in " + s.tildeConfig() + ".", Style: subtle, Truncate: true},
+		}},
+		section("Appearance",
+			row(keyTranslucent, "Translucent sidebars", "The files and agents panes and the header show what is behind the window, blurred (macOS window).", toggle(keyTranslucent, c.Appearance.Translucent))),
+		section("Editor",
+			row(keySpacesForTab, "Insert spaces for Tab", "Tab inserts spaces up to the next tab stop instead of a tab character.", toggle(keySpacesForTab, c.Editor.SpacesForTab)),
+			row(keyStepScroll, "Line-by-line scrolling", "A trackpad scrolls whole lines instead of smoothly.", toggle(keyStepScroll, c.Editor.StepScroll))),
+		section("Terminal",
+			row(keyShell, "Shell", "The program new terminals run (login shell). Empty: "+shellHint+".", field(keyShell, st.shell, shellHint)),
+			row(keyScrollback, "Scrollback", "Lines a terminal keeps above the screen (new terminals).", choice(keyScrollback, c.Terminal.ScrollbackLines(), scrollbackOptions))),
+		section("Agents",
+			row(keyAgentCommand, "Agent command", "What Agents ▸ New Agent Session runs in its terminal.", field(keyAgentCommand, st.cmd, config.DefaultAgentCommand)),
+			row(keyWorktree, "Worktree per session", "Give each new agent session its own git worktree and branch, so sessions never edit the same files. Leave off when one agent orchestrates the others in a single checkout.", toggle(keyWorktree, c.Agents.Worktree))),
 	}
 	pad := 2
 	if g {
 		pad = 4
 	}
+	// The form's width is capped so descriptions stay close to their
+	// names on a wide window.
+	form := layout.Col{NodeBase: layout.NodeBase{ID: idSettingsContent, W: layout.Grow(1), Gap: 1}, Children: kids}
+	page := []layout.Node{form}
+	if avail := s.rects[idSettingsView].W - 2*pad; avail > settingsMaxCols {
+		form.W = layout.Fixed(settingsMaxCols)
+		page = []layout.Node{form, layout.NewSpacer()}
+	}
 	return layout.Scroll{
 		NodeBase: layout.NodeBase{ID: idSettingsView, W: layout.Grow(1), H: layout.Grow(1)},
 		OffsetY:  st.scroll,
-		Child:    layout.Col{NodeBase: layout.NodeBase{ID: idSettingsContent, W: layout.Grow(1), PadLeft: pad, PadRight: pad, PadTop: 1, PadBottom: 1}, Children: kids},
+		Child:    layout.Row{NodeBase: layout.NodeBase{W: layout.Grow(1), PadLeft: pad, PadRight: pad, PadTop: 1, PadBottom: 1}, Children: page},
 	}
 }
+
+// settingsMaxCols caps the Settings form's width, in columns.
+const settingsMaxCols = 84
+
+// scrollbackOptions are the Scrollback choice's values, in order.
+var scrollbackOptions = []int{1_000, 10_000, 100_000}
 
 // groupDigits writes n with thousands separators (10,000).
 func groupDigits(n int) string {
