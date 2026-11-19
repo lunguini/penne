@@ -178,7 +178,13 @@ func (s *State) status(g bool) layout.Node {
 			right = syntax.DisplayName(f.lang) + "   " + eol + "   UTF-8"
 		}
 	}
-	return layout.Row{NodeBase: layout.NodeBase{H: layout.Fixed(1), PadLeft: 1, PadRight: 1}, Align: layout.AlignCenter, Children: []layout.Node{
+	// One line in a terminal; in a window the bar height every other bar
+	// has, inset like the pane headers.
+	nb := layout.NodeBase{H: layout.Fixed(1), PadLeft: 1, PadRight: 1}
+	if g {
+		nb = layout.NodeBase{H: layout.BarSize(), PadLeft: 2, PadRight: 2}
+	}
+	return layout.Row{NodeBase: nb, Align: layout.AlignCenter, Children: []layout.Node{
 		layout.Label{Runs: left, Truncate: true},
 		layout.NewSpacer(),
 		layout.Label{Text: right, Style: subtle, Truncate: true},

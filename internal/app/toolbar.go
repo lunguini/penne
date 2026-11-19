@@ -69,11 +69,12 @@ func (s *State) toolbar(g bool) layout.Node {
 func (s *State) goToFileButton(g bool) layout.Node {
 	box := layout.Box{Fill: layout.FillField, Round: true, Interactive: true, Border: layout.BorderRounded}
 	kids := []layout.Node{}
-	h, w, chord := layout.Fixed(1), 20, "^P" // a terminal has no ⌘
+	h, w, chord, gap := layout.Fixed(1), 20, "^P", 0 // a terminal has no ⌘
 	if g {
-		w, chord = 34, "⌘P"
+		w, chord, gap = 34, "⌘P", 1
 		h = layout.ControlSize()
-		kids = append(kids, layout.Icon{NodeBase: layout.NodeBase{W: layout.Fixed(2)}, Name: layout.IconSearch, Text: "⌕ ", Style: subtle})
+		// A 14pt icon with a step's gap before the text, as kit icons sit.
+		kids = append(kids, layout.Icon{NodeBase: layout.NodeBase{W: layout.Points(14)}, Name: layout.IconSearch, Text: "⌕ ", Style: subtle})
 		box.Border = layout.BorderNone
 	} else {
 		box = layout.Box{Interactive: true}
@@ -82,7 +83,7 @@ func (s *State) goToFileButton(g bool) layout.Node {
 		layout.Label{NodeBase: layout.NodeBase{W: layout.Grow(1)}, Text: "Go to file…", Style: subtle, Truncate: true},
 		layout.Label{Text: chord, Style: subtle},
 	)
-	return layout.Row{NodeBase: layout.NodeBase{ID: idGoToFile, W: layout.Fixed(w), H: h, PadLeft: 1, PadRight: 1, Box: box}, Align: layout.AlignCenter, Children: kids}
+	return layout.Row{NodeBase: layout.NodeBase{ID: idGoToFile, W: layout.Fixed(w), H: h, PadLeft: 1, PadRight: 1, Gap: gap, Box: box}, Align: layout.AlignCenter, Children: kids}
 }
 
 // chromeClick handles a press on the toolbar or the terminal panel's tabs
