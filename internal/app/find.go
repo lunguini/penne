@@ -522,19 +522,19 @@ func (s *State) findBar(g bool) layout.Node {
 	}
 	// Buttons draw the focus look (a ring in a window, the label reversed
 	// in a terminal) while Tab has put the bar's focus on them.
-	toggle := func(id, text string, on bool) layout.Node {
+	toggle := func(id, text, tip string, on bool) layout.Node {
 		st := subtle
 		if on {
 			st = strong
 		}
 		return layout.Button{
-			NodeBase: layout.NodeBase{ID: id, W: square, H: ctlH, Box: layout.Box{Selected: on, Round: true, Interactive: true}},
+			NodeBase: layout.NodeBase{ID: id, W: square, H: ctlH, Tooltip: tip, Box: layout.Box{Selected: on, Round: true, Interactive: true}},
 			Label:    text, Style: st, Plain: true, Focused: f.focused && at == id,
 		}
 	}
-	button := func(id, text string, w layout.Size) layout.Node {
+	button := func(id, text, tip string, w layout.Size) layout.Node {
 		return layout.Button{
-			NodeBase: layout.NodeBase{ID: id, W: w, H: ctlH, Box: layout.Box{Round: true, Interactive: true}},
+			NodeBase: layout.NodeBase{ID: id, W: w, H: ctlH, Tooltip: tip, Box: layout.Box{Round: true, Interactive: true}},
 			Label:    text, Style: subtle, Plain: true, Focused: f.focused && at == id,
 		}
 	}
@@ -552,20 +552,20 @@ func (s *State) findBar(g bool) layout.Node {
 	}
 	fields := []layout.Node{line(query)}
 	buttons := []layout.Node{line(
-		toggle(idFindCase, "Aa", f.opts.Case),
-		toggle(idFindRegex, ".*", f.opts.Regex),
-		toggle(idFindWord, "W", f.opts.Word),
+		toggle(idFindCase, "Aa", "Match case", f.opts.Case),
+		toggle(idFindRegex, ".*", "Regular expression", f.opts.Regex),
+		toggle(idFindWord, "W", "Whole words", f.opts.Word),
 		layout.Label{NodeBase: layout.NodeBase{W: layout.Fixed(findStatusW)}, Text: s.findStatus(), Style: subtle, Truncate: true},
-		button(idFindPrev, "↑", square),
-		button(idFindNext, "↓", square),
-		button(idFindClose, "✕", square),
+		button(idFindPrev, "↑", "Previous match  ⇧⌘G", square),
+		button(idFindNext, "↓", "Next match  ⌘G", square),
+		button(idFindClose, "✕", "Close  Esc", square),
 	)}
 	if f.replacing {
 		repl := f.repl.Layout(idFindReplace, f.focused && at == idFindReplace)
 		repl.Placeholder = "Replace"
 		repl.W, repl.H = layout.Grow(1), ctlH
 		fields = append(fields, line(repl))
-		buttons = append(buttons, line(button(idReplaceOne, "Replace", layout.Auto()), button(idReplaceAll, "All", layout.Auto())))
+		buttons = append(buttons, line(button(idReplaceOne, "Replace", "Replace this match", layout.Auto()), button(idReplaceAll, "All", "Replace all matches", layout.Auto())))
 	}
 	return layout.Row{NodeBase: layout.NodeBase{PadLeft: 1, PadRight: 1, Gap: 1}, Children: []layout.Node{
 		layout.Col{NodeBase: layout.NodeBase{W: layout.Grow(1)}, Children: fields},

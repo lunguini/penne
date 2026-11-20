@@ -505,21 +505,21 @@ func (s *State) diffBar(dv *diffView, g bool, p *theme.Palette) layout.Node {
 	button := func(id string, icon layout.IconName, glyph, tip string) layout.Node {
 		return kit.Action{ID: s.id(id), Icon: icon, Glyph: glyph, Tooltip: tip}.Layout()
 	}
-	mode := "Unified"
+	mode, modeTip := "Unified", "Show the changes in one column"
 	if s.diffUnified {
-		mode = "Side by side"
+		mode, modeTip = "Side by side", "Show the old and new file side by side"
 	}
 	modeBtn := layout.Button{
-		NodeBase: layout.NodeBase{ID: s.id(idDiffMode), H: btnH, PadLeft: 1, PadRight: 1, Box: layout.Box{Round: true, Interactive: true}},
+		NodeBase: layout.NodeBase{ID: s.id(idDiffMode), H: btnH, PadLeft: 1, PadRight: 1, Tooltip: modeTip, Box: layout.Box{Round: true, Interactive: true}},
 		Label:    mode, Style: subtle, Plain: true,
 	}
-	all := "Expand all"
+	all, allTip := "Expand all", "Show the unchanged lines between changes"
 	if dv.all {
-		all = "Collapse"
+		all, allTip = "Collapse", "Fold the unchanged lines between changes"
 	}
 	allBtn := modeBtn
-	allBtn.ID, allBtn.Label = s.id(idDiffAll), all
-	kids = append(kids, button(idDiffPrev, layout.IconChevronUp, "↑", "Previous change (⇧F7)"), button(idDiffNext, layout.IconChevronDown, "↓", "Next change (F7)"), allBtn, modeBtn)
+	allBtn.ID, allBtn.Label, allBtn.Tooltip = s.id(idDiffAll), all, allTip
+	kids = append(kids, button(idDiffPrev, layout.IconChevronUp, "↑", "Previous change  ⇧F7"), button(idDiffNext, layout.IconChevronDown, "↓", "Next change  F7"), allBtn, modeBtn)
 	return layout.Row{NodeBase: layout.NodeBase{H: h, PadLeft: 1, PadRight: 1, Gap: 1}, Align: layout.AlignCenter, Children: kids}
 }
 
