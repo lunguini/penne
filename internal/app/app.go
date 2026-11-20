@@ -182,6 +182,7 @@ func (s *State) applyScan(t workspace.Tree, err error) {
 func (s *State) rebuildTree() {
 	cursor := s.tree.CursorID()
 	s.dirs, s.ignored, s.pending = map[string]bool{}, map[string]bool{}, map[string]bool{}
+	s.tree.SetSticky(true) // a scrolled file's folders stay at the top
 	s.tree.SetNodes(s.treeNodes(s.entries.Children))
 	if cursor != "" {
 		s.selectTreeID(cursor)
@@ -435,7 +436,7 @@ func (s *State) mouse(m flatte.MouseEvent, fx flatte.Effects[State]) {
 				s.clickCode(m.X-m.TargetRect.X, s.codeY(py-float64(m.TargetRect.Y)), m.Clicks, m.Mod)
 			}
 		}
-	case m.Target == idTreeBody || m.Target == idTreePane || strings.HasPrefix(m.Target, treeRowPrefix):
+	case m.Target == idTreeBody || m.Target == idTreePane || strings.HasPrefix(m.Target, treeRowPrefix) || strings.HasPrefix(m.Target, treePinPrefix):
 		switch m.Button {
 		case flatte.MouseWheelUp, flatte.MouseWheelDown:
 			s.scrollTree(m)
@@ -444,6 +445,8 @@ func (s *State) mouse(m flatte.MouseEvent, fx flatte.Effects[State]) {
 			if id, ok := strings.CutPrefix(m.Target, treeRowPrefix); ok {
 				s.selectTreeID(id)
 				s.activate(id, m.Clicks >= 2, fx) // a single click previews a file
+			} else if id, ok := strings.CutPrefix(m.Target, treePinPrefix); ok {
+				s.selectTreeID(id) // a pinned folder: back to its row
 			}
 		}
 	case m.Target == idSessionsPane && m.Button == flatte.MouseLeft:

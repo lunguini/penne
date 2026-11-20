@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/lunguini/flatte"
+	"github.com/lunguini/flatte/flatui"
 	"github.com/lunguini/flatte/flatui/kit"
 	"github.com/lunguini/flatte/flatui/layout"
 	"github.com/lunguini/flatte/theme"
@@ -24,6 +25,7 @@ const (
 	idEditorBar    = "editor.bar"
 	idSessionsPane = "sessions"
 	treeRowPrefix  = "tree:"
+	treePinPrefix  = "tree.pin:" // a pinned (sticky) folder at the tree's top
 )
 
 // Pane widths in columns (terminal cells; columns of the UI font in a
@@ -222,41 +224,56 @@ func (s *State) treeRowNodes(g, focused bool, p *theme.Palette) []layout.Node {
 	end := min(start+limit, len(visible))
 	cursor := s.tree.CursorID()
 	rows := make([]layout.Node, 0, end-start)
-	for _, row := range visible[start:end] {
-		placeholder := strings.HasSuffix(row.ID, placeholderSuffix)
-		// kit.ListRow: the chevron and icon inside the row's padding, the
-		// selection strong while the pane has focus and quiet otherwise;
-		// files in secondary text, ignored entries and placeholders dimmed.
-		r := kit.ListRow{
-			ID: treeRowPrefix + row.ID, Title: row.Label, Indent: 2 * row.Depth,
-			Selected: row.ID == cursor, Active: focused,
-			Disclosure: kit.DisclosureLeaf, Italic: placeholder,
-		}
-		if !row.Expandable {
-			r.TitleColor = layout.ColorSecondary
-		}
-		if s.ignored[row.ID] || placeholder {
-			r.TitleColor = ignoredStyle().Color
-		}
-		if row.Expandable {
-			r.Disclosure = kit.DisclosureClosed
-			if row.Expanded {
-				r.Disclosure = kit.DisclosureOpen
-			}
-		}
-		if g { // a terminal has the chevrons only
-			switch {
-			case placeholder:
-				r.Icon = layout.IconBlank
-			case row.Expandable:
-				r.Icon = layout.IconFolder
-			default:
-				r.Icon = layout.IconFile
-			}
-		}
-		rows = append(rows, r.Layout())
+	// The folders of the rows at the top that scrolled above them stay
+	// pinned there, over the rows they replace.
+	pinned := s.tree.Pinned()
+	for _, row := range pinned {
+		rows = append(rows, s.treeRowNode(row, treePinPrefix, cursor, g, focused))
+	}
+	if g && len(pinned) > 0 {
+		// A hairline under the pins tells them from the rows scrolling by.
+		rows = append(rows, layout.Col{NodeBase: layout.NodeBase{W: layout.Grow(1), H: layout.Points(separatorPoints), Box: layout.Box{Fill: layout.FillSeparator}}})
+	}
+	for _, row := range visible[min(start+len(pinned), end):end] {
+		rows = append(rows, s.treeRowNode(row, treeRowPrefix, cursor, g, focused))
 	}
 	return rows
+}
+
+// treeRowNode is one row of the file tree, ID'd prefix + its path.
+func (s *State) treeRowNode(row flatui.TreeRow, prefix, cursor string, g, focused bool) layout.Node {
+	placeholder := strings.HasSuffix(row.ID, placeholderSuffix)
+	// kit.ListRow: the chevron and icon inside the row's padding, the
+	// selection strong while the pane has focus and quiet otherwise;
+	// files in secondary text, ignored entries and placeholders dimmed.
+	r := kit.ListRow{
+		ID: prefix + row.ID, Title: row.Label, Indent: 2 * row.Depth,
+		Selected: row.ID == cursor, Active: focused,
+		Disclosure: kit.DisclosureLeaf, Italic: placeholder,
+	}
+	if !row.Expandable {
+		r.TitleColor = layout.ColorSecondary
+	}
+	if s.ignored[row.ID] || placeholder {
+		r.TitleColor = ignoredStyle().Color
+	}
+	if row.Expandable {
+		r.Disclosure = kit.DisclosureClosed
+		if row.Expanded {
+			r.Disclosure = kit.DisclosureOpen
+		}
+	}
+	if g { // a terminal has the chevrons only
+		switch {
+		case placeholder:
+			r.Icon = layout.IconBlank
+		case row.Expandable:
+			r.Icon = layout.IconFolder
+		default:
+			r.Icon = layout.IconFile
+		}
+	}
+	return r.Layout()
 }
 
 func (s *State) editorPane(g bool, p *theme.Palette) layout.Node {
