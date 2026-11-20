@@ -1,14 +1,14 @@
  project                                           Go to file…     ^P                        Files   Terminal   Agents
  FILES                  │                                                                  │ AGENTS
-  ▸ build               │                                                                  │
-  ▸ cmd                 │                                                                  │ No agent sessions
-  ▸ docs                │                                                                  │
-    .gitignore          │                                                                  │ Connect Claude Code to see
-    logo.bin            │                                                                  │ each claude session in
-    long.txt            │                                                                  │ Penne's terminals here,
-    README.md           │                                                                  │ with its exact state.
-                        │                                                                  │
-                        │                          No file open                            │ [ Connect Claude Code… ]
+  ▸ build               │                                                                  │ No agent sessions
+  ▸ cmd                 │                                                                  │
+  ▸ docs                │                                                                  │ Connect Claude Code to see
+    .gitignore          │                                                                  │ each claude session in
+    logo.bin            │                                                                  │ Penne's terminals here,
+    long.txt            │                                                                  │ with its exact state.
+    README.md           │                                                                  │
+                        │                                                                  │ [ Connect Claude Code… ]
+                        │                          No file open                            │
                         │                                                                  │
                         │   Open a file to start, or press Enter on one in the sidebar.    │
                         │                                                                  │

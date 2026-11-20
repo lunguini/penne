@@ -297,7 +297,10 @@ func (s *State) treeRowsIn(points map[string]layout.PointRect) (int, bool) {
 	}
 	for _, row := range s.tree.VisibleRows() {
 		if r, ok := points[treeRowPrefix+row.ID]; ok && r.H > 0 {
-			return max(int(body.H/r.H), 1), true
+			// The first drawn row sits the body's inset below its top; the
+			// same inset is kept free at the bottom.
+			inset := max(r.Y-body.Y, 0)
+			return max(int((body.H-2*inset)/r.H), 1), true
 		}
 	}
 	return 0, false

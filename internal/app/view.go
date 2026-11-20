@@ -208,7 +208,7 @@ func (s *State) treePane(frameW int, g bool, p *theme.Palette) layout.Node {
 	}
 	return layout.Col{NodeBase: layout.NodeBase{ID: idTreePane, W: w}, Children: []layout.Node{
 		sectionTitle("Files", focused),
-		layout.Col{NodeBase: layout.NodeBase{ID: idTreeBody, W: layout.Grow(1), H: layout.Grow(1), PadLeft: 1, PadRight: 1}, Children: rows},
+		layout.Col{NodeBase: layout.NodeBase{ID: idTreeBody, W: layout.Grow(1), H: layout.Grow(1), PanePadding: true}, Children: rows},
 	}}
 }
 
@@ -316,9 +316,10 @@ func (s *State) editorPane(g bool, p *theme.Palette) layout.Node {
 
 func (s *State) sessionsPane(frameW int) layout.Node {
 	w := layout.Fixed(s.sessionsWidth(frameW))
-	return layout.Col{NodeBase: layout.NodeBase{ID: idSessionsPane, W: w}, Children: append([]layout.Node{
+	return layout.Col{NodeBase: layout.NodeBase{ID: idSessionsPane, W: w}, Children: []layout.Node{
 		sectionTitle("Agents", s.focused() == PaneSessions),
-	}, s.agentRows()...)}
+		layout.Col{NodeBase: layout.NodeBase{W: layout.Grow(1), H: layout.Grow(1), PanePadding: true}, Children: s.agentRows()},
+	}}
 }
 
 // sectionTitle is a pane's header (kit.PaneHeader): its caption at the bar

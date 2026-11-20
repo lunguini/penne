@@ -420,7 +420,7 @@ func (s *State) changesPage(cl *changeList, g bool, p *theme.Palette) layout.Nod
 		layout.Scroll{
 			NodeBase: layout.NodeBase{ID: s.id(idChangesView), W: layout.Grow(1), H: layout.Grow(1)},
 			OffsetY:  cl.scroll,
-			Child:    layout.Col{NodeBase: layout.NodeBase{ID: s.id(idChangesContent), W: layout.Grow(1), PadLeft: 1, PadRight: 1}, Children: rows}, // inset like the file tree
+			Child:    layout.Col{NodeBase: layout.NodeBase{ID: s.id(idChangesContent), W: layout.Grow(1), PanePadding: true}, Children: rows}, // inset like the file tree
 		},
 	}}
 }
