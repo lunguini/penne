@@ -25,21 +25,23 @@ func TestToolBarTogglesPanes(t *testing.T) {
 		t.Fatal("a non-tool press was taken")
 	}
 	// The bars list their side's tools, each selected while it shows.
-	// Each sits on the glass surface, readable over the translucency; the
-	// shown one is opaque with an accent icon, never a blue fill.
-	left := s.toolBar(true).(layout.Col)
-	button := left.Children[0].(layout.Row)
+	// Each sits on white glass, readable over the translucency; the shown
+	// one adds the toggled-on wash and an accent icon, never a blue fill.
+	glassOf := func() (layout.Row, layout.Row) {
+		g := s.toolBar(true).(layout.Col).Children[0].(layout.Row)
+		return g, g.Children[0].(layout.Row)
+	}
+	glass, button := glassOf()
 	if button.ID != toolPrefix+"files" {
 		t.Fatalf("left bar starts with %q", button.ID)
 	}
 	icon := button.Children[0].(layout.Icon)
-	if button.Box.Fill != layout.FillContent || button.Box.Selected || icon.Style.Color != layout.ColorAccent {
-		t.Fatalf("shown Files button: fill %v selected %v icon %v", button.Box.Fill, button.Box.Selected, icon.Style.Color)
+	if glass.Box.Fill != layout.FillGlass || button.Box.Fill != layout.FillPressed || button.Box.Selected || icon.Style.Color != layout.ColorAccent {
+		t.Fatalf("shown Files button: glass %v wash %v selected %v icon %v", glass.Box.Fill, button.Box.Fill, button.Box.Selected, icon.Style.Color)
 	}
 	s.toolClick(toolPrefix+"files", flatte.Effects[State]{}) // hide
-	button = s.toolBar(true).(layout.Col).Children[0].(layout.Row)
-	if button.Box.Fill != layout.FillGlass {
-		t.Fatalf("hidden Files button fill %v, want glass", button.Box.Fill)
+	if glass, button = glassOf(); glass.Box.Fill != layout.FillGlass || button.Box.Fill != layout.FillNone {
+		t.Fatalf("hidden Files button: glass %v wash %v", glass.Box.Fill, button.Box.Fill)
 	}
 }
 

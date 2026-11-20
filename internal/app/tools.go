@@ -103,20 +103,23 @@ func (s *State) toolBar(left bool) layout.Node {
 	}
 }
 
-// railButton is a side bar's button: an icon on the glass surface
-// (FillGlass), so it reads the same whatever the window's translucency
-// shows behind it. While its pane or page shows, the icon turns accent
-// and the glass is fully opaque (no blue fill, which the blur tinted).
+// railButton is a side bar's button: an icon on white glass (FillGlass),
+// so it reads the same whatever the window's translucency shows behind
+// it. While its pane or page shows, the icon turns accent and the
+// toggled-on wash (FillPressed) deepens the glass — never a blue fill,
+// which the blur tinted.
 func railButton(id string, icon layout.IconName, tip string, on bool) layout.Node {
-	st, fill := subtle, layout.FillGlass
+	st, wash := subtle, layout.FillNone
 	if on {
-		st, fill = layout.TextStyle{Color: layout.ColorAccent}, layout.FillContent
+		st, wash = layout.TextStyle{Color: layout.ColorAccent}, layout.FillPressed
 	}
-	return layout.Row{
-		NodeBase: layout.NodeBase{ID: id, W: layout.ControlSize(), H: layout.ControlSize(), Tooltip: tip, Box: layout.Box{Fill: fill, Round: true, Interactive: true}},
+	button := layout.Row{
+		NodeBase: layout.NodeBase{ID: id, W: layout.Grow(1), H: layout.Grow(1), Tooltip: tip, Box: layout.Box{Fill: wash, Round: true, Interactive: true}},
 		Align:    layout.AlignCenter,
 		Children: []layout.Node{layout.Icon{NodeBase: layout.NodeBase{W: layout.Grow(1)}, Name: icon, Style: st}},
 	}
+	// Interactive without an ID: no hover of its own, the control radius.
+	return layout.Row{NodeBase: layout.NodeBase{W: layout.ControlSize(), H: layout.ControlSize(), Box: layout.Box{Fill: layout.FillGlass, Round: true, Interactive: true}}, Children: []layout.Node{button}}
 }
 
 // toolBarPoints is a side bar's width in a window.
