@@ -28,6 +28,8 @@ const (
 // Setting keys.
 const (
 	keyTranslucent  = "appearance.translucent"
+	keyDensity      = "appearance.density"
+	keyTextSize     = "appearance.textSize"
 	keySpacesForTab = "editor.spacesForTab"
 	keyStepScroll   = "editor.stepScroll"
 	keyShell        = "terminal.shell"
@@ -147,6 +149,16 @@ func (s *State) settingsClick(m flatte.MouseEvent, fx flatte.Effects[State]) boo
 		c.Editor.StepScroll = !c.Editor.StepScroll
 	case keyWorktree:
 		c.Agents.Worktree = !c.Agents.Worktree
+	case keyDensity, keyTextSize:
+		opts, at := densityOptions, &c.Appearance.Density
+		if key == keyTextSize {
+			opts, at = textSizeOptions, &c.Appearance.TextSize
+		}
+		i, err := strconv.Atoi(option)
+		if err != nil || i < 0 || i >= len(opts) {
+			return true
+		}
+		*at = opts[i].value
 	case keyScrollback:
 		i, err := strconv.Atoi(option)
 		if err != nil || i < 0 || i >= len(scrollbackOptions) {
@@ -239,6 +251,16 @@ func (s *State) settingsPage(g bool) layout.Node {
 		}
 		return seg.Layout()
 	}
+	pick := func(key, cur string, opts []appearanceOption) layout.Node {
+		seg := kit.Segmented{ID: setPrefix + key, Selected: 1} // unknown: regular
+		for i, o := range opts {
+			seg.Options = append(seg.Options, o.label)
+			if o.value == cur {
+				seg.Selected = i
+			}
+		}
+		return seg.Layout()
+	}
 	section := func(title string, rows ...layout.Node) layout.Node {
 		return kit.Section{Title: title, Children: rows}.Layout()
 	}
@@ -252,7 +274,9 @@ func (s *State) settingsPage(g bool) layout.Node {
 			layout.Label{Text: "Saved as you change them, in " + s.tildeConfig() + ".", Style: subtle, Truncate: true},
 		}},
 		section("Appearance",
-			row(keyTranslucent, "Translucent sidebars", "The files and agents panes and the header show what is behind the window, blurred (macOS window).", toggle(keyTranslucent, c.Appearance.Translucent))),
+			row(keyTranslucent, "Translucent sidebars", "The files and agents panes and the header show what is behind the window, blurred (macOS window).", toggle(keyTranslucent, c.Appearance.Translucent)),
+			row(keyDensity, "Density", "How much room the panes, rows and controls take (window).", pick(keyDensity, c.Appearance.Density, densityOptions)),
+			row(keyTextSize, "Text size", "The size of the interface and editor text (window).", pick(keyTextSize, c.Appearance.TextSize, textSizeOptions))),
 		section("Editor",
 			row(keySpacesForTab, "Insert spaces for Tab", "Tab inserts spaces up to the next tab stop instead of a tab character.", toggle(keySpacesForTab, c.Editor.SpacesForTab)),
 			row(keyStepScroll, "Line-by-line scrolling", "A trackpad scrolls whole lines instead of smoothly.", toggle(keyStepScroll, c.Editor.StepScroll))),

@@ -24,7 +24,20 @@ type Appearance struct {
 	// Translucent: the sidebars and header show what is behind the window,
 	// blurred (macOS).
 	Translucent bool `json:"translucent,omitempty"`
+	// Density is the spacing and component sizes: DensityCompact,
+	// DensityComfortable, or "" (regular; unknown values read as it).
+	Density string `json:"density,omitempty"`
+	// TextSize scales the type: TextSmall, TextLarge, or "" (regular).
+	TextSize string `json:"textSize,omitempty"`
 }
+
+// Appearance values.
+const (
+	DensityCompact     = "compact"
+	DensityComfortable = "comfortable"
+	TextSmall          = "small"
+	TextLarge          = "large"
+)
 
 // Editor is how the editor behaves.
 type Editor struct {

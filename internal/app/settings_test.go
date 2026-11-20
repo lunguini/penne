@@ -57,7 +57,7 @@ func TestSettingsPageOpensAndSaves(t *testing.T) {
 	d, _ := editing(t, "long.txt")
 	s := d.State()
 	d.Send(cmdKey(','))
-	d.Resize(120, 50) // the whole page in view
+	d.Resize(120, 60) // the whole page in view
 	if !s.settingsShown() || s.tabName(settingsTab) != "Settings" || !strings.Contains(frameText(d.Frame()), "Worktree per session") {
 		t.Fatalf("settings not shown:\n%s", frameText(d.Frame()))
 	}
