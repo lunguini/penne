@@ -30,8 +30,11 @@ const (
 	keyTranslucent  = "appearance.translucent"
 	keyDensity      = "appearance.density"
 	keyTextSize     = "appearance.textSize"
-	keyTextSmaller  = "appearance.textSize.smaller"
-	keyTextLarger   = "appearance.textSize.larger"
+	keyCodeSize     = "appearance.codeSize"
+	keyFont         = "appearance.font"
+	keyCodeFont     = "appearance.codeFont"
+	smallerSuffix   = ".smaller" // a size's − button: key + suffix
+	largerSuffix    = ".larger"
 	keySpacesForTab = "editor.spacesForTab"
 	keyStepScroll   = "editor.stepScroll"
 	keyShell        = "terminal.shell"
@@ -46,9 +49,11 @@ type settingsState struct {
 	cfg        config.Settings
 	path       string // the settings file, for the page ("" unknown)
 	shell, cmd flatui.TextField
-	size       flatui.TextField // the text size, in points
-	field      string
-	scroll     int // the page's first shown line
+	// size and codeSize are the text sizes in points; font and codeFont
+	// the families.
+	size, codeSize, font, codeFont flatui.TextField
+	field                          string
+	scroll                         int // the page's first shown line
 }
 
 // scrollSettings scrolls the page by the wheel, within its content.
@@ -102,10 +107,22 @@ func (s *State) applySettings(c config.Settings) {
 	st.resetSize()
 }
 
-// resetSize shows the settings' text size in its field.
+// resetSize shows the settings' text sizes and fonts in their fields.
 func (st *settingsState) resetSize() {
-	st.size = flatui.TextField{}
-	st.size.InsertText(formatPoints(textPointsShown(st.cfg.Appearance)))
+	a := st.cfg.Appearance
+	st.size, st.codeSize, st.font, st.codeFont = flatui.TextField{}, flatui.TextField{}, flatui.TextField{}, flatui.TextField{}
+	st.size.InsertText(formatPoints(uiSize.shown(a)))
+	st.codeSize.InsertText(formatPoints(codeSize.shown(a)))
+	st.font.InsertText(a.Font)
+	st.codeFont.InsertText(a.CodeFont)
+}
+
+// sizeOf is the text size a key sets.
+func sizeOf(key string) textSize {
+	if key == keyCodeSize {
+		return codeSize
+	}
+	return uiSize
 }
 
 // saveSettings writes the settings off the loop.
@@ -165,15 +182,18 @@ func (s *State) settingsClick(m flatte.MouseEvent, fx flatte.Effects[State]) boo
 			return true
 		}
 		c.Appearance.Density = densityOptions[i].value
-	case keyTextSmaller, keyTextLarger:
-		if st.field == keyTextSize {
+	case keyTextSize + smallerSuffix, keyTextSize + largerSuffix, keyCodeSize + smallerSuffix, keyCodeSize + largerSuffix:
+		if st.field != "" {
 			s.commitField(fx)
 		}
+		size, down := strings.CutSuffix(key, smallerSuffix)
+		size = strings.TrimSuffix(size, largerSuffix)
 		step := 1.0
-		if key == keyTextSmaller {
+		if down {
 			step = -1
 		}
-		setTextPoints(&c.Appearance, textPointsShown(c.Appearance)+step)
+		ts := sizeOf(size)
+		ts.set(&c.Appearance, ts.shown(c.Appearance)+step)
 		st.resetSize()
 	case keyScrollback:
 		i, err := strconv.Atoi(option)
@@ -181,7 +201,7 @@ func (s *State) settingsClick(m flatte.MouseEvent, fx flatte.Effects[State]) boo
 			return true
 		}
 		c.Terminal.Scrollback = scrollbackOptions[i]
-	case keyShell, keyAgentCommand, keyTextSize:
+	case keyShell, keyAgentCommand, keyTextSize, keyCodeSize, keyFont, keyCodeFont:
 		if st.field != key {
 			s.commitField(fx)
 		}
@@ -203,6 +223,12 @@ func (st *settingsState) fieldOf(key string) *flatui.TextField {
 		return &st.shell
 	case keyTextSize:
 		return &st.size
+	case keyCodeSize:
+		return &st.codeSize
+	case keyFont:
+		return &st.font
+	case keyCodeFont:
+		return &st.codeFont
 	}
 	return &st.cmd
 }
@@ -220,13 +246,17 @@ func (s *State) commitField(fx flatte.Effects[State]) {
 		st.cfg.Terminal.Shell = v
 	case keyAgentCommand:
 		st.cfg.Agents.Command = v
-	case keyTextSize:
+	case keyTextSize, keyCodeSize:
 		// A number of points (a trailing "pt" is fine); anything else keeps
 		// the size it had.
 		if pt, err := strconv.ParseFloat(strings.TrimSpace(strings.TrimSuffix(v, "pt")), 64); err == nil && pt > 0 {
-			setTextPoints(&st.cfg.Appearance, pt)
+			sizeOf(st.field).set(&st.cfg.Appearance, pt)
 		}
 		st.resetSize()
+	case keyFont:
+		st.cfg.Appearance.Font = v
+	case keyCodeFont:
+		st.cfg.Appearance.CodeFont = v
 	}
 	st.field = ""
 	s.saveSettings(fx)
@@ -287,17 +317,18 @@ func (s *State) settingsPage(g bool) layout.Node {
 		}
 		return seg.Layout()
 	}
-	// sizer is the text size: smaller, the points to type over, larger.
-	sizer := func() layout.Node {
-		in := st.size.Layout(setPrefix+keyTextSize, st.field == keyTextSize && s.focused() == PaneEditor)
+	// sizer is a text size: smaller, the points to type over, larger.
+	sizer := func(key, what string) layout.Node {
+		in := st.fieldOf(key).Layout(setPrefix+key, st.field == key && s.focused() == PaneEditor)
 		in.W = layout.Fixed(6)
-		step := func(key, label, tip string) layout.Node {
-			return layout.Button{NodeBase: layout.NodeBase{ID: setPrefix + key, Tooltip: tip}, Label: label}
+		step := func(id, label, tip string) layout.Node {
+			return layout.Button{NodeBase: layout.NodeBase{ID: setPrefix + id, Tooltip: tip}, Label: label}
 		}
 		return layout.Row{NodeBase: layout.NodeBase{Gap: 1}, Align: layout.AlignCenter, Children: []layout.Node{
-			step(keyTextSmaller, "−", "Smaller text"), in, step(keyTextLarger, "+", "Larger text"),
+			step(key+smallerSuffix, "−", "Smaller "+what), in, step(key+largerSuffix, "+", "Larger "+what),
 		}}
 	}
+	sizes := "In points (" + formatPoints(config.MinFontSize) + "–" + formatPoints(config.MaxFontSize) + "; "
 	section := func(title string, rows ...layout.Node) layout.Node {
 		return kit.Section{Title: title, Children: rows}.Layout()
 	}
@@ -313,7 +344,10 @@ func (s *State) settingsPage(g bool) layout.Node {
 		section("Appearance",
 			row(keyTranslucent, "Translucent sidebars", "The files and agents panes and the header show what is behind the window, blurred (macOS window).", toggle(keyTranslucent, c.Appearance.Translucent)),
 			row(keyDensity, "Density", "How much room the panes, rows and controls take (window).", pick(keyDensity, c.Appearance.Density, densityOptions)),
-			row(keyTextSize, "Text size", "The interface and editor text, in points ("+formatPoints(config.MinFontSize)+"–"+formatPoints(config.MaxFontSize)+"; "+formatPoints(defaultTextPoints())+" by default, window).", sizer())),
+			row(keyTextSize, "Interface text size", "Menus, panes, tabs and settings. "+sizes+formatPoints(defaultTextPoints())+" by default, window).", sizer(keyTextSize, "interface text")),
+			row(keyCodeSize, "Code text size", "The editor, diffs and terminals. "+sizes+formatPoints(defaultCodePoints())+" by default, window).", sizer(keyCodeSize, "code text")),
+			row(keyFont, "Interface font", "A font family installed on this Mac. Empty: the system font.", field(keyFont, st.font, "System")),
+			row(keyCodeFont, "Code font", "A fixed-width font family, e.g. JetBrains Mono. Empty: the system's monospaced font.", field(keyCodeFont, st.codeFont, "System monospaced"))),
 		section("Editor",
 			row(keySpacesForTab, "Insert spaces for Tab", "Tab inserts spaces up to the next tab stop instead of a tab character.", toggle(keySpacesForTab, c.Editor.SpacesForTab)),
 			row(keyStepScroll, "Line-by-line scrolling", "A trackpad scrolls whole lines instead of smoothly.", toggle(keyStepScroll, c.Editor.StepScroll))),

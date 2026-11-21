@@ -57,7 +57,7 @@ func TestSettingsPageOpensAndSaves(t *testing.T) {
 	d, _ := editing(t, "long.txt")
 	s := d.State()
 	d.Send(cmdKey(','))
-	d.Resize(120, 60) // the whole page in view
+	d.Resize(120, 72) // the whole page in view
 	if !s.settingsShown() || s.tabName(settingsTab) != "Settings" || !strings.Contains(frameText(d.Frame()), "Worktree per session") {
 		t.Fatalf("settings not shown:\n%s", frameText(d.Frame()))
 	}
@@ -188,7 +188,7 @@ func TestSettingsPageScrolls(t *testing.T) {
 	d.Send(cmdKey(','))
 	d.Settle()
 	r := s.rects[idSettingsView]
-	for range 10 {
+	for range 20 {
 		d.Send(flatte.MouseEvent{X: r.X + 5, Y: r.Y + 3, Button: flatte.MouseWheelDown, Action: flatte.MousePress})
 	}
 	if s.settings.scroll == 0 || !strings.Contains(frameText(d.Frame()), "Worktree per session") {

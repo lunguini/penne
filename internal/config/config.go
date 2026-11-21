@@ -27,9 +27,15 @@ type Appearance struct {
 	// Density is the spacing and component sizes: DensityCompact,
 	// DensityComfortable, or "" (regular; unknown values read as it).
 	Density string `json:"density,omitempty"`
-	// FontSize is the interface and editor text size in points (0: the
-	// design's own; kept within MinFontSize..MaxFontSize).
-	FontSize float64 `json:"fontSize,omitempty"`
+	// FontSize is the interface text size in points and CodeFontSize the
+	// editor's and terminals' (0: the design's own; kept within
+	// MinFontSize..MaxFontSize).
+	FontSize     float64 `json:"fontSize,omitempty"`
+	CodeFontSize float64 `json:"codeFontSize,omitempty"`
+	// Font and CodeFont are font families for the interface and for code
+	// ("": the system's).
+	Font     string `json:"font,omitempty"`
+	CodeFont string `json:"codeFont,omitempty"`
 	// TextSize is the old preset (TextSmall, TextLarge), read when FontSize
 	// is unset; Penne writes FontSize instead.
 	TextSize string `json:"textSize,omitempty"`
@@ -41,12 +47,13 @@ const (
 	MaxFontSize = 24
 )
 
-// TextPoints is the chosen text size in points, within range, or 0 for the
-// design's own size; the old Small and Large presets read as 12 and 15.
+// TextPoints is the chosen interface text size in points, within range, or
+// 0 for the design's own size; the old Small and Large presets (which sized
+// code too) read as 12 and 15.
 func (a Appearance) TextPoints() float64 {
 	switch {
 	case a.FontSize > 0:
-		return min(max(a.FontSize, MinFontSize), MaxFontSize)
+		return fontPoints(a.FontSize)
 	case a.TextSize == TextSmall:
 		return 12
 	case a.TextSize == TextLarge:
@@ -54,6 +61,20 @@ func (a Appearance) TextPoints() float64 {
 	}
 	return 0
 }
+
+// CodePoints is the chosen code text size in points, as TextPoints; with
+// none chosen, the old presets still size code too.
+func (a Appearance) CodePoints() float64 {
+	if a.CodeFontSize > 0 {
+		return fontPoints(a.CodeFontSize)
+	}
+	if a.FontSize == 0 {
+		return a.TextPoints()
+	}
+	return 0
+}
+
+func fontPoints(pt float64) float64 { return min(max(pt, MinFontSize), MaxFontSize) }
 
 // Appearance values.
 const (

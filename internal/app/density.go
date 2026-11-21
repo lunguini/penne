@@ -3,6 +3,7 @@ package app
 import (
 	"math"
 	"strconv"
+	"strings"
 
 	"github.com/lunguini/flatte/theme"
 
@@ -19,10 +20,10 @@ var densityOptions = []appearanceOption{
 	{"Compact", config.DensityCompact}, {"Regular", ""}, {"Comfortable", config.DensityComfortable},
 }
 
-// themeFor is the design for a's density and text size: Flatte's default
-// with the density's spacing and sizes and every type style scaled so body
-// text is the chosen size; nil when both are the default (the frame keeps
-// the default design).
+// themeFor is the design for a: Flatte's default with the density's
+// spacing and sizes, the interface type scaled so body text is the chosen
+// size, code at its own size, and the chosen fonts; nil when all are the
+// defaults (the frame keeps the default design).
 func themeFor(a config.Appearance) *theme.Theme {
 	var d theme.Density
 	switch a.Density {
@@ -31,43 +32,88 @@ func themeFor(a config.Appearance) *theme.Theme {
 	case config.DensityComfortable:
 		d = theme.Comfortable
 	}
-	scale := 1.0
+	ui, code := 1.0, 1.0
 	if pt := a.TextPoints(); pt > 0 {
-		scale = pt / defaultTextPoints()
+		ui = pt / defaultTextPoints()
 	}
-	if d == theme.Regular && scale == 1 {
+	if pt := a.CodePoints(); pt > 0 {
+		code = pt / defaultCodePoints()
+	}
+	font, mono := strings.TrimSpace(a.Font), strings.TrimSpace(a.CodeFont)
+	if d == theme.Regular && ui == 1 && code == 1 && font == "" && mono == "" {
 		return nil
 	}
 	th := defaultTheme.With(theme.Seeds{Density: d})
-	if scale != 1 {
-		for _, spec := range []*theme.TextSpec{&th.Type.PageTitle, &th.Type.Title, &th.Type.Body, &th.Type.Meta, &th.Type.Caption, &th.Type.Code} {
-			spec.Size = halfPoints(spec.Size * scale)
-			spec.Line = halfPoints(spec.Line * scale)
-		}
+	for _, spec := range []*theme.TextSpec{&th.Type.PageTitle, &th.Type.Title, &th.Type.Body, &th.Type.Meta, &th.Type.Caption} {
+		scaleSpec(spec, ui)
+	}
+	scaleSpec(&th.Type.Code, code)
+	if font != "" {
+		th.Font = font
+	}
+	if mono != "" {
+		th.MonoFont = mono
 	}
 	return &th
 }
 
-// defaultTextPoints is the design's body text size, what "default" means.
-func defaultTextPoints() float64 { return defaultTheme.Type.Body.Size }
-
-// textPointsShown is a's text size in points as the page shows it.
-func textPointsShown(a config.Appearance) float64 {
-	if pt := a.TextPoints(); pt > 0 {
-		return pt
+func scaleSpec(spec *theme.TextSpec, k float64) {
+	if k != 1 {
+		spec.Size = halfPoints(spec.Size * k)
+		spec.Line = halfPoints(spec.Line * k)
 	}
-	return defaultTextPoints()
 }
 
-// setTextPoints makes pt (clamped) the text size, saving nothing for the
-// design's own size.
-func setTextPoints(a *config.Appearance, pt float64) {
-	pt = min(max(halfPoints(pt), config.MinFontSize), config.MaxFontSize)
-	a.TextSize = ""
-	a.FontSize = pt
-	if pt == defaultTextPoints() {
-		a.FontSize = 0
+// defaultTextPoints and defaultCodePoints are the design's body and code
+// sizes, what "default" means.
+func defaultTextPoints() float64 { return defaultTheme.Type.Body.Size }
+func defaultCodePoints() float64 { return defaultTheme.Type.Code.Size }
+
+// textSize is one of the two sizes Settings sets: the interface's or the
+// code's.
+type textSize struct {
+	shown func(config.Appearance) float64 // what the page shows
+	set   func(*config.Appearance, float64)
+}
+
+var (
+	uiSize = textSize{
+		shown: func(a config.Appearance) float64 { return orDefault(a.TextPoints(), defaultTextPoints()) },
+		set: func(a *config.Appearance, pt float64) {
+			// The old presets sized code too: keep code where it was.
+			if a.TextSize != "" && a.CodeFontSize == 0 {
+				a.CodeFontSize = a.CodePoints()
+			}
+			a.TextSize, a.FontSize = "", clampPoints(pt, defaultTextPoints())
+		},
 	}
+	codeSize = textSize{
+		shown: func(a config.Appearance) float64 { return orDefault(a.CodePoints(), defaultCodePoints()) },
+		set: func(a *config.Appearance, pt float64) {
+			a.CodeFontSize = clampPoints(pt, defaultCodePoints())
+			if a.TextSize != "" && a.FontSize == 0 {
+				a.FontSize = a.TextPoints()
+				a.TextSize = ""
+			}
+		},
+	}
+)
+
+func orDefault(pt, def float64) float64 {
+	if pt > 0 {
+		return pt
+	}
+	return def
+}
+
+// clampPoints is pt within range, half-point rounded; 0 (save nothing) for
+// the default.
+func clampPoints(pt, def float64) float64 {
+	pt = min(max(halfPoints(pt), config.MinFontSize), config.MaxFontSize)
+	if pt == def {
+		return 0
+	}
+	return pt
 }
 
 // halfPoints rounds to the nearest half point.

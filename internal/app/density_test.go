@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	"github.com/lunguini/flatte"
+	"github.com/lunguini/flatte/flatest"
 	"github.com/lunguini/flatte/theme"
 
 	"github.com/lunguini/penne/internal/config"
@@ -31,42 +32,56 @@ func TestDensityAndTextSizeSwitchLive(t *testing.T) {
 		t.Fatalf("saved %+v %v", c.Appearance, err)
 	}
 
-	// + makes the text a point larger, in every style.
+	// The interface's + makes interface text a point larger; code stays.
 	def := theme.Default()
 	nth(t, d, "[ + ]", 0)
 	th = d.Frame().Theme
-	if th == nil || th.Type.Body.Size != def.Type.Body.Size+1 || th.Type.Code.Size <= def.Type.Code.Size || th.Size != compact.Size {
-		t.Fatalf("after +: body %+v code %+v", th.Type.Body, th.Type.Code)
+	if th == nil || th.Type.Body.Size != def.Type.Body.Size+1 || th.Type.Code != def.Type.Code || th.Size != compact.Size {
+		t.Fatalf("after interface +: body %+v code %+v", th.Type.Body, th.Type.Code)
 	}
-	// Any size can be typed (Enter takes it).
-	s.settings.field = keyTextSize
-	s.settings.size.SelectAll()
-	typeText(d, "17.5")
-	d.Send(key(flatte.KeyEnter))
-	d.Settle()
-	if th := d.Frame().Theme; th == nil || th.Type.Body.Size != 17.5 {
-		t.Fatalf("typed 17.5: %+v", th)
+	// Code takes any size typed, apart from the interface.
+	typeInto(d, keyCodeSize, "10.5")
+	th = d.Frame().Theme
+	if th == nil || th.Type.Code.Size != 10.5 || th.Type.Body.Size != def.Type.Body.Size+1 {
+		t.Fatalf("code 10.5: body %+v code %+v", th.Type.Body, th.Type.Code)
 	}
-	if c, _ := config.Load(path); c.Appearance.FontSize != 17.5 {
+	if c, _ := config.Load(path); c.Appearance.CodeFontSize != 10.5 || c.Appearance.FontSize != def.Type.Body.Size+1 {
 		t.Fatalf("saved %+v", c.Appearance)
 	}
-	if s.settings.size.Value != "17.5" {
-		t.Errorf("field shows %q", s.settings.size.Value)
+	if s.settings.codeSize.Value != "10.5" {
+		t.Errorf("code field shows %q", s.settings.codeSize.Value)
+	}
+	// Fonts, each its own.
+	typeInto(d, keyCodeFont, "JetBrains Mono")
+	if th := d.Frame().Theme; th == nil || th.MonoFont != "JetBrains Mono" || th.Font != "" {
+		t.Fatalf("code font: %+v", th)
 	}
 
 	// Back to the defaults: nothing saved, the default design.
 	nth(t, d, "Regular", 0)
-	s.settings.field = keyTextSize
-	s.settings.size.SelectAll()
-	typeText(d, "13")
-	d.Send(key(flatte.KeyEnter))
-	d.Settle()
+	typeInto(d, keyTextSize, "13")
+	typeInto(d, keyCodeSize, "13")
+	typeInto(d, keyCodeFont, "")
 	if th := d.Frame().Theme; th != nil {
 		t.Fatalf("back to the defaults: %+v", th.Type.Body)
 	}
 	if c, _ := config.Load(path); c.Appearance != (config.Appearance{}) {
 		t.Fatalf("defaults saved as %+v, want them left out", c.Appearance)
 	}
+}
+
+// typeInto replaces a Settings field's text and presses Enter.
+func typeInto(d *flatest.Driver[State], key, text string) {
+	s := d.State()
+	s.settings.field = key
+	s.settings.fieldOf(key).SelectAll()
+	if text == "" {
+		d.Send(flatte.KeyEvent{Key: flatte.KeyBackspace})
+	} else {
+		typeText(d, text)
+	}
+	d.Send(flatte.KeyEvent{Key: flatte.KeyEnter})
+	d.Settle()
 }
 
 // Sizes stay in range; unknown values and the old presets read sensibly.
@@ -81,6 +96,7 @@ func TestTextSizeBounds(t *testing.T) {
 		{config.Appearance{TextSize: config.TextLarge}, 15},
 		{config.Appearance{TextSize: config.TextSmall}, 12},
 		{config.Appearance{FontSize: 16, TextSize: config.TextSmall}, 16},
+		{config.Appearance{CodeFontSize: 18}, 13}, // code alone: the interface keeps 13
 	} {
 		th := themeFor(tc.a)
 		switch {
@@ -91,8 +107,15 @@ func TestTextSizeBounds(t *testing.T) {
 		}
 	}
 	var a config.Appearance
-	setTextPoints(&a, 99)
+	uiSize.set(&a, 99)
 	if a.FontSize != config.MaxFontSize {
 		t.Errorf("set 99: %v", a.FontSize)
+	}
+	// The old Large preset sized code too; setting the interface size keeps
+	// code where the preset had it.
+	a = config.Appearance{TextSize: config.TextLarge}
+	uiSize.set(&a, 14)
+	if th := themeFor(a); th == nil || th.Type.Body.Size != 14 || th.Type.Code.Size != 15 {
+		t.Errorf("from Large, interface 14: %+v", a)
 	}
 }
