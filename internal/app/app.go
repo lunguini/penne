@@ -89,8 +89,9 @@ type State struct {
 	// split boxes' rects from the last layout, by ID.
 	splitDrag  splitDrag
 	splitRects map[string]layout.Rect
-	drop       tabDrop // where a tab dragged off the strip would land
-	idp        string  // the layout ID prefix of the pane being drawn ("" the active one)
+	drop       tabDrop         // where a tab dragged off the strip would land
+	loadFailed map[string]bool // files whose last load failed: opened again only on request
+	idp        string          // the layout ID prefix of the pane being drawn ("" the active one)
 
 	confirmingQuit bool // the unsaved-changes alert is up
 	quitAfterSave  bool // "Save All" chosen: quit once every save lands
@@ -226,6 +227,7 @@ func Handle(s *State, ev flatte.Event, fx flatte.Effects[State]) {
 	defer func() { s.colorize(s.file, fx) }() // scrolling colors what comes into view (the file as of the end)
 	defer s.colorizeDiff(fx)                  // and so does the shown diff (after the refresh below)
 	defer s.refreshDiffs()                    // diffs follow edits to their files
+	defer s.loadPanes(fx)                     // every pane's file loads, however it came to show
 	switch e := ev.(type) {
 	case flatte.LayoutEvent:
 		s.adoptLayout(e.Rects, e.PointRects)

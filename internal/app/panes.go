@@ -54,7 +54,9 @@ func (s *State) load(v editorView) {
 	s.tabs = v.tabs
 	f, ok := s.files[v.path]
 	if !ok {
-		s.file = &openFile{}
+		// A page, or a file not loaded yet (loadPanes starts it): the pane
+		// keeps showing its tab, never the welcome view.
+		s.file = paneFile(v.path)
 		return
 	}
 	s.file = f
@@ -282,10 +284,8 @@ func (s *State) viewState(i int, v editorView) *State {
 	c.tabs = v.tabs
 	c.find = findState{}
 	c.focus.Select(int(PaneTree)) // no caret
-	c.file = &openFile{}
-	if isPage(v.path) {
-		c.file = &openFile{path: v.path}
-	} else if f, ok := s.files[v.path]; ok {
+	c.file = paneFile(v.path)
+	if f, ok := s.files[v.path]; ok && !isPage(v.path) {
 		fc := *f
 		fc.scroll, fc.frac = v.scroll, v.frac
 		if fc.ready() {
@@ -294,4 +294,39 @@ func (s *State) viewState(i int, v editorView) *State {
 		c.file = &fc
 	}
 	return &c
+}
+
+// paneFile is what a pane shows for path before its file is loaded: the
+// page, or the file loading (nothing for no path).
+func paneFile(path string) *openFile {
+	if path == "" || isPage(path) {
+		return &openFile{path: path}
+	}
+	return &openFile{path: path, loading: true}
+}
+
+// loadPanes starts loading any file a pane shows that is not loaded or
+// loading: one that came back from a session, or became a pane's through
+// a dropped tab or a closed one.
+func (s *State) loadPanes(fx flatte.Effects[State]) {
+	paths := []string{s.file.path}
+	for i, v := range s.panes {
+		if i != s.pane {
+			paths = append(paths, v.path)
+		}
+	}
+	for _, p := range paths {
+		if p == "" || isPage(p) {
+			continue
+		}
+		if _, ok := s.files[p]; ok || s.loadFailed[p] {
+			continue
+		}
+		f := &openFile{path: p, loading: true}
+		s.files[p] = f
+		if s.file.path == p {
+			s.file = f
+		}
+		s.loadFile(p, "file.load:"+p, fx)
+	}
 }

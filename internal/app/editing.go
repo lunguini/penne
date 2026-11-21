@@ -100,8 +100,15 @@ func (s *State) open(path string, fx flatte.Effects[State]) {
 	}
 	s.file = &openFile{path: path, loading: true}
 	s.files[path] = s.file
+	delete(s.loadFailed, path)
+	s.loadFile(path, "file.open", fx)
+}
+
+// loadFile reads path off the loop (the latest under name wins) into
+// s.files, showing it if it is the shown file.
+func (s *State) loadFile(path, name string, fx flatte.Effects[State]) {
 	root := s.root
-	flatte.Latest(fx, "file.open",
+	flatte.Latest(fx, name,
 		func(context.Context) (loaded, error) { return loadFile(root, path) },
 		func(s *State, l loaded, err error) {
 			if s.root != root || !s.tabbed(path) {
@@ -110,6 +117,10 @@ func (s *State) open(path string, fx flatte.Effects[State]) {
 			f := l.openFile(path, err)
 			if err != nil {
 				delete(s.files, path) // retry on the next open
+				if s.loadFailed == nil {
+					s.loadFailed = map[string]bool{}
+				}
+				s.loadFailed[path] = true // and only then: loadPanes leaves it
 			} else {
 				s.files[path] = f
 			}

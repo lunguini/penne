@@ -1,11 +1,15 @@
 package app
 
 import (
+	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/lunguini/flatte"
 	"github.com/lunguini/flatte/flatest"
+
+	"github.com/lunguini/penne/internal/restore"
 )
 
 func openAll(t *testing.T, d *flatest.Driver[State], paths ...string) {
@@ -120,5 +124,43 @@ func TestDraggingATabSplitsAndMoves(t *testing.T) {
 	dragFrom(d2, t2.X+1, t2.Y, a2.X+a2.W-2, a2.Y+a2.H/2)
 	if s2.split() {
 		t.Error("a lone tab split from its own pane")
+	}
+}
+
+// Panes whose files were never opened (restored tabs load lazily) still
+// show their tabs and their file after a tab drop, never the welcome view.
+func TestDroppedTabsLeaveNoPaneOnTheWelcome(t *testing.T) {
+	dir := withState(t)
+	root := restoreRoot(t, map[string]string{"a.txt": "a\n", "b.txt": "b\n", "c.txt": "c\n"})
+	abs, _ := filepath.Abs(root)
+	if err := restore.Save(dir, abs, restore.Workspace{
+		Tabs: []restore.Tab{{Path: "a.txt"}, {Path: "b.txt"}, {Path: "c.txt"}}, Path: "c.txt",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	d := launch(t, root)
+	d.Resize(160, 50)
+	s := d.State()
+	if s.file.path != "c.txt" || s.files["a.txt"] != nil {
+		t.Fatalf("restored showing %q, a.txt loaded %v", s.file.path, s.files["a.txt"] != nil)
+	}
+	area := s.splitRects[splitBoxPrefix+"r"]
+	tab := s.tabRects[2] // c.txt, the shown one: b.txt shows in its place
+	dragFrom(d, tab.X+1, tab.Y, area.X+area.W-2, area.Y+area.H/2)
+	if !s.split() {
+		t.Fatal("no split")
+	}
+	if strings.Contains(frameText(d.Frame()), "Open a file to start") {
+		t.Fatalf("a pane shows the welcome view:\n%s", frameText(d.Frame()))
+	}
+	left := s.panes[s.splits.leaves()[0]]
+	if f := s.files[left.path]; left.path != "b.txt" || f == nil || !f.ready() {
+		t.Fatalf("the left pane shows %q (loaded %v)", left.path, f != nil && f.ready())
+	}
+	// Activating it shows its file, not an empty one.
+	d.Send(cmdChord('1'))
+	d.Settle()
+	if s.file.path != "b.txt" || !s.file.ready() {
+		t.Fatalf("⌘1 shows %q ready %v", s.file.path, s.file.ready())
 	}
 }

@@ -305,7 +305,7 @@ func (s *State) editorPane(g bool, p *theme.Palette) layout.Node {
 		content = code
 	}
 	kids := []layout.Node{}
-	if s.file.path != "" {
+	if s.file.path != "" || len(s.tabs) > 0 {
 		kids = append(kids, s.tabStrip(g), hrule(g))
 		if s.findShown() {
 			kids = append(kids, s.findBar(g), hrule(g))
