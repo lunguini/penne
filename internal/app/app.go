@@ -79,12 +79,18 @@ type State struct {
 	changes  map[string]*changeList // open changes tabs by the folder they list
 	// diffUnified: diffs show unified even where side by side fits.
 	diffUnified bool
-	// panes are the editor's split panes, left to right (none: not split);
-	// pane is the active one, whose live state is s.tabs and s.file (its
-	// entry is stale until another pane becomes active).
-	panes []editorView
-	pane  int
-	idp   string // the layout ID prefix of the pane being drawn ("" the active one)
+	// panes are the editor's split panes (none: not split), arranged by
+	// splits; pane is the active one, whose live state is s.tabs and
+	// s.file (its entry is stale until another pane becomes active).
+	panes  []editorView
+	pane   int
+	splits splitBox
+	// splitDrag is a border between split panes held; splitRects are the
+	// split boxes' rects from the last layout, by ID.
+	splitDrag  splitDrag
+	splitRects map[string]layout.Rect
+	drop       tabDrop // where a tab dragged off the strip would land
+	idp        string  // the layout ID prefix of the pane being drawn ("" the active one)
 
 	confirmingQuit bool // the unsaved-changes alert is up
 	quitAfterSave  bool // "Save All" chosen: quit once every save lands
@@ -271,6 +277,15 @@ func (s *State) adoptLayout(rects map[string]layout.Rect, points map[string]layo
 			s.rects[id] = r
 		}
 	}
+	clear(s.splitRects)
+	for id, r := range rects {
+		if strings.HasPrefix(id, splitBoxPrefix) {
+			if s.splitRects == nil {
+				s.splitRects = map[string]layout.Rect{}
+			}
+			s.splitRects[id] = r
+		}
+	}
 	s.tabRects = s.tabRects[:0]
 	for i := 0; ; i++ {
 		r, ok := rects[tabPrefix+strconv.Itoa(i)]
@@ -345,7 +360,10 @@ func (s *State) mouse(m flatte.MouseEvent, fx flatte.Effects[State]) {
 			s.terminalMouse(m, s.termMouse)
 		}
 		s.dragging, s.barDrag, s.termMouse, s.termBarDrag = false, false, flatte.MouseNone, false
-		s.tabDrag = tabDrag{}
+		if s.tabDrag.moved {
+			s.dropTab()
+		}
+		s.tabDrag, s.drop, s.splitDrag = tabDrag{}, tabDrop{}, splitDrag{}
 		s.termSelecting = false
 		s.sizes.dragging = splitNone
 		return
@@ -369,8 +387,12 @@ func (s *State) mouse(m flatte.MouseEvent, fx flatte.Effects[State]) {
 			if m.Button == flatte.MouseLeft {
 				s.dragTab(m)
 			} else {
-				s.tabDrag = tabDrag{} // released outside the window
+				s.tabDrag, s.drop = tabDrag{}, tabDrop{} // released outside the window
 			}
+			return
+		}
+		if s.splitDrag.held {
+			s.dragSplitBorder(m)
 			return
 		}
 		if s.barDrag {
@@ -391,7 +413,7 @@ func (s *State) mouse(m flatte.MouseEvent, fx flatte.Effects[State]) {
 		s.quickMouse(m, fx)
 		return
 	}
-	if m.Button == flatte.MouseLeft && (s.startSplit(m) || s.chromeClick(m.Target, fx)) {
+	if m.Button == flatte.MouseLeft && (s.startSplit(m) || s.startSplitBorder(m) || s.chromeClick(m.Target, fx)) {
 		return
 	}
 	if s.paneMouse(&m) {
@@ -702,10 +724,12 @@ func (s *State) globalKey(k flatte.KeyEvent, fx flatte.Effects[State]) bool {
 		s.openChanges(s.root, "", fx)
 	case isShowChanges(k) || altRune(k, 'd'): // ⇧⌘D; Alt+D in a terminal
 		s.showChanges(fx)
+	case (command(k, '\\') || command(k, '|')) && k.Mod.Contains(flatte.ModShift):
+		s.splitEditor(true) // ⇧⌘\: down
 	case command(k, '\\'):
-		s.splitEditor()
+		s.splitEditor(false)
 	case k.Key == flatte.KeyCharacter && k.Mod == flatte.ModSuper && k.Rune >= '1' && k.Rune <= '4':
-		s.activatePane(int(k.Rune - '1'))
+		s.activateNth(int(k.Rune - '1'))
 	case command(k, 'w'):
 		s.requestCloseTab(s.tabIndex(s.file.path), fx)
 	case command(k, ','):

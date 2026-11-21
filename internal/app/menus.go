@@ -32,6 +32,7 @@ const (
 	mCloseTerminal = "term.close"
 	mCloseTab      = "file.closeTab"
 	mSplit         = "view.split"
+	mSplitDown     = "view.splitDown"
 	mConnectClaude = "agents.connect"
 	mSettings      = "file.settings"
 	mNewAgent      = "agents.new"
@@ -83,8 +84,10 @@ func Menus(s *State) []flatte.Menu {
 	nextTab.Disabled = len(s.tabs) < 2
 	prevTab := item(mPrevTab, "Previous Tab", cmdChord('[', flatte.ModShift))
 	prevTab.Disabled = len(s.tabs) < 2
-	splitItem := item(mSplit, "Split Editor", cmdChord('\\'))
+	splitItem := item(mSplit, "Split Editor Right", cmdChord('\\'))
 	splitItem.Disabled = !s.file.ready() || len(s.panes) >= maxPanes
+	splitDown := item(mSplitDown, "Split Editor Down", cmdChord('\\', flatte.ModShift))
+	splitDown.Disabled = splitItem.Disabled
 	changes := item(mShowChanges, "Show Changes", cmdChord('d', flatte.ModShift))
 	if s.shownDiff() != nil {
 		changes.Label = "Show File"
@@ -128,7 +131,7 @@ func Menus(s *State) []flatte.Menu {
 			sep,
 			item(mNextMatch, "Add Next Occurrence", cmdChord('d')),
 		}},
-		{Title: "View", Items: []flatte.MenuItem{files, agents, termItem, sep, nextTab, prevTab, sep, splitItem}},
+		{Title: "View", Items: []flatte.MenuItem{files, agents, termItem, sep, nextTab, prevTab, sep, splitItem, splitDown}},
 		{Title: "Review", Items: []flatte.MenuItem{item(mChangedFiles, "Changed Files", cmdChord('d', flatte.ModShift, flatte.ModAlt)), changes, sep, nextChange, prevChange}},
 		{Title: "Agents", Items: []flatte.MenuItem{item(mNewAgent, "New Agent Session", cmdChord('n', flatte.ModAlt)), sep, connect}},
 		{Title: "Terminal", Items: []flatte.MenuItem{
@@ -178,7 +181,9 @@ func (s *State) menu(id string, fx flatte.Effects[State]) {
 			s.connectClaude(fx)
 		}
 	case mSplit:
-		s.splitEditor()
+		s.splitEditor(false)
+	case mSplitDown:
+		s.splitEditor(true)
 	case mShowChanges:
 		s.showChanges(fx)
 	case mChangedFiles:

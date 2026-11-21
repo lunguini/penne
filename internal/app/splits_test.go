@@ -1,0 +1,124 @@
+package app
+
+import (
+	"slices"
+	"testing"
+
+	"github.com/lunguini/flatte"
+	"github.com/lunguini/flatte/flatest"
+)
+
+func openAll(t *testing.T, d *flatest.Driver[State], paths ...string) {
+	t.Helper()
+	for _, p := range paths {
+		d.State().focus.Select(int(PaneTree))
+		selectPath(t, d, p)
+		d.Send(key(flatte.KeyEnter))
+		d.Settle()
+	}
+}
+
+func dragFrom(d *flatest.Driver[State], x0, y0, x1, y1 int) {
+	d.Send(flatte.MouseEvent{X: x0, Y: y0, Button: flatte.MouseLeft, Action: flatte.MousePress})
+	d.Settle()
+	d.Send(flatte.MouseEvent{X: x1, Y: y1, Button: flatte.MouseLeft, Action: flatte.MouseMotion})
+	d.Settle()
+	d.Send(flatte.MouseEvent{X: x1, Y: y1, Button: flatte.MouseLeft, Action: flatte.MouseRelease})
+	d.Settle()
+}
+
+// The editor splits right and down, nested; ⌘1… follow reading order; a
+// held border resizes; the layout comes back after a relaunch.
+func TestEditorSplitsNestAndResize(t *testing.T) {
+	withState(t)
+	root := restoreRoot(t, map[string]string{"a.txt": numbered(40, nil), "b.txt": "b\n", "c.txt": "c\n"})
+	d := launch(t, root)
+	d.Resize(160, 50)
+	openAll(t, d, "a.txt")
+	s := d.State()
+	d.Send(cmdChord('\\')) // a | a
+	d.Send(cmdChord('\\', flatte.ModShift))
+	d.Settle()
+	if len(s.panes) != 3 || !slices.Equal(s.splits.leaves(), []int{0, 1, 2}) || s.splits.Kids[1].leaf() || !s.splits.Kids[1].Down {
+		t.Fatalf("right then down: %+v", s.splits)
+	}
+	d.Send(cmdChord('1'))
+	if s.pane != 0 {
+		t.Fatalf("⌘1: pane %d", s.pane)
+	}
+	d.Send(cmdChord('3'))
+	if s.pane != 2 {
+		t.Fatalf("⌘3: pane %d", s.pane)
+	}
+
+	// Drag the border between the left pane and the stack to the right.
+	left := s.splitRects[splitBoxPrefix+"r.0"]
+	x, y := left.X+left.W, left.Y+left.H/2
+	before := s.splits.Kids[0].Weight
+	dragFrom(d, x, y, x+8, y)
+	if w := s.splits.Kids[0].Weight; !(w > before) {
+		t.Fatalf("border dragged right: left weight %v, was %v", w, before)
+	}
+	if got := s.splitRects[splitBoxPrefix+"r.0"].W; got < left.W+6 {
+		t.Errorf("left pane %d columns, want about %d", got, left.W+8)
+	}
+
+	// Relaunch: the same arrangement and shares.
+	want := s.splits
+	d.Send(flatte.QuitRequest{})
+	d = launch(t, root)
+	if got := d.State().splits; !splitsEqual(got, want) || len(d.State().panes) != 3 {
+		t.Fatalf("after relaunch %+v, want %+v", got, want)
+	}
+}
+
+func splitsEqual(a, b splitBox) bool {
+	if a.Down != b.Down || len(a.Kids) != len(b.Kids) || a.weight() != b.weight() || a.leaf() && a.Pane != b.Pane {
+		return false
+	}
+	for i := range a.Kids {
+		if !splitsEqual(a.Kids[i], b.Kids[i]) {
+			return false
+		}
+	}
+	return true
+}
+
+// A tab dragged onto a pane's edge makes a split there with it; dragged
+// into another pane, it moves there, and a pane left without tabs closes.
+func TestDraggingATabSplitsAndMoves(t *testing.T) {
+	withState(t)
+	root := restoreRoot(t, map[string]string{"a.txt": "a\n", "b.txt": "b\n", "c.txt": "c\n"})
+	d := launch(t, root)
+	d.Resize(160, 50)
+	openAll(t, d, "a.txt", "b.txt", "c.txt")
+	s := d.State()
+	area := s.splitRects[splitBoxPrefix+"r"]
+	tab := s.tabRects[1] // b.txt
+	// Onto the right edge of the editor.
+	dragFrom(d, tab.X+1, tab.Y, area.X+area.W-2, area.Y+area.H/2)
+	if len(s.panes) != 2 || s.splits.Down || s.file.path != "b.txt" || tabPaths(s) != "b.txt" {
+		t.Fatalf("dropped on the right edge: %d panes, showing %q, tabs %q", len(s.panes), s.file.path, tabPaths(s))
+	}
+	if left := s.panes[s.splits.leaves()[0]]; len(left.tabs) != 2 || left.tabs[0].path != "a.txt" || left.tabs[1].path != "c.txt" {
+		t.Fatalf("the left pane kept %+v", left.tabs)
+	}
+	// b.txt back into the left pane: the right one, empty, closes.
+	leftRect := s.splitRects[splitBoxPrefix+"r.0"]
+	tab = s.tabRects[0]
+	dragFrom(d, tab.X+1, tab.Y, leftRect.X+leftRect.W/2, leftRect.Y+leftRect.H/2)
+	if s.split() || tabPaths(s) != "a.txt c.txt b.txt" || s.file.path != "b.txt" {
+		t.Fatalf("dropped into the other pane: split %v, tabs %q showing %q", s.split(), tabPaths(s), s.file.path)
+	}
+	// A lone tab cannot split from its own pane.
+	d2 := launch(t, root)
+	d2.Resize(160, 50)
+	openAll(t, d2, "a.txt")
+	s2 := d2.State()
+	a2 := s2.splitRects[splitBoxPrefix+"r"]
+	t2 := s2.tabRects[0]
+	dragFrom(d2, t2.X+1, t2.Y, a2.X+a2.W-2, a2.Y+a2.H/2)
+	if s2.split() {
+		t.Error("a lone tab split from its own pane")
+	}
+}

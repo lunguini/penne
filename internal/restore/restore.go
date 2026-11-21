@@ -29,6 +29,9 @@ type Workspace struct {
 	// it was last seen); Pane is the active one.
 	Panes []Pane `json:"panes,omitempty"`
 	Pane  int    `json:"pane,omitempty"`
+	// Splits is how the panes are arranged (none: side by side, as before
+	// splits could nest).
+	Splits *Split `json:"splits,omitempty"`
 
 	Views   map[string]View   `json:"views,omitempty"`   // where each open file was
 	Unsaved map[string]string `json:"unsaved,omitempty"` // unsaved files' text
@@ -53,6 +56,15 @@ type Pane struct {
 	Tabs []Tab  `json:"tabs"`
 	Path string `json:"path,omitempty"`
 	View View   `json:"view"`
+}
+
+// Split is a box of the editor's split layout: pane Pane, or Kids side by
+// side or, Down, stacked, each with its share of the room.
+type Split struct {
+	Down   bool    `json:"down,omitempty"`
+	Kids   []Split `json:"kids,omitempty"`
+	Pane   int     `json:"pane,omitempty"`
+	Weight float64 `json:"weight,omitempty"`
 }
 
 // View is where a file was: its primary cursor and selection anchor, and

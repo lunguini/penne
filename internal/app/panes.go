@@ -2,6 +2,7 @@ package app
 
 import (
 	"math"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -64,24 +65,34 @@ func (s *State) load(v editorView) {
 	s.clampScroll()
 }
 
-// splitEditor opens a pane right of the active one showing the same file
-// at the same place (⌘\).
-func (s *State) splitEditor() {
+// splitEditor opens a pane right of the active one (below it, down)
+// showing the same file at the same place (⌘\, ⇧⌘\).
+func (s *State) splitEditor(down bool) {
 	if !s.file.ready() || len(s.panes) >= maxPanes {
 		return
 	}
-	if len(s.panes) == 0 {
-		s.panes, s.pane = []editorView{{}}, 0
-	}
 	v := s.liveView()
-	s.panes[s.pane] = v
 	clone := v
 	clone.tabs = []editorTab{{path: v.path}}
-	at := s.pane + 1
-	s.panes = append(s.panes[:at], append([]editorView{clone}, s.panes[at:]...)...)
-	s.pane = at
-	s.load(clone)
+	s.addPane(s.pane, clone, down, false)
+}
+
+// addPane puts v in a new pane next to pane at (see splitBox.insert) and
+// makes it the active one. Not yet split, the editor becomes pane 0.
+func (s *State) addPane(at int, v editorView, down, before bool) int {
+	if len(s.panes) == 0 {
+		s.panes, s.pane, s.splits = []editorView{{}}, 0, leafBox(0)
+		at = 0
+	}
+	s.panes[s.pane] = s.liveView()
+	n := len(s.panes)
+	s.panes = append(s.panes, v)
+	s.splits.insert(at, n, down, before)
+	s.pane = n
+	s.load(v)
+	s.tabRects = nil
 	s.focus.Select(int(PaneEditor))
+	return n
 }
 
 // activatePane makes pane i the active one.
@@ -96,18 +107,44 @@ func (s *State) activatePane(i int) {
 	s.focus.Select(int(PaneEditor))
 }
 
+// activateNth makes the nth pane in reading order active (⌘1 … ⌘4).
+func (s *State) activateNth(n int) {
+	if !s.split() {
+		return
+	}
+	if order := s.splits.leaves(); n >= 0 && n < len(order) {
+		s.activatePane(order[n])
+	}
+}
+
 // closeActivePane removes the active pane (its last tab closed) and shows
-// its neighbour; one pane left is no split.
+// the one before it in reading order; one pane left is no split.
 func (s *State) closeActivePane() {
 	if !s.split() {
 		return
 	}
-	s.panes = append(s.panes[:s.pane], s.panes[s.pane+1:]...)
-	s.pane = min(s.pane, len(s.panes)-1)
-	s.load(s.panes[s.pane])
-	if len(s.panes) == 1 {
-		s.panes, s.pane = nil, 0
+	order := s.splits.leaves()
+	next := order[max(slices.Index(order, s.pane)-1, 0)]
+	if next == s.pane {
+		next = order[1]
 	}
+	s.removePane(s.pane)
+	if next > s.pane {
+		next--
+	}
+	s.pane = next
+	s.load(s.panes[s.pane])
+	s.tabRects = nil
+	if len(s.panes) == 1 {
+		s.panes, s.pane, s.splits = nil, 0, splitBox{}
+	}
+}
+
+// removePane takes pane i out of the panes and the splits; the caller
+// picks the active pane after it.
+func (s *State) removePane(i int) {
+	s.splits.remove(i)
+	s.panes = append(s.panes[:i], s.panes[i+1:]...)
 }
 
 // tabbed reports whether path has a tab in any pane (its buffer is kept).
@@ -177,24 +214,63 @@ func (s *State) scrollView(i int, lines float64) {
 	v.scroll, v.frac = int(whole), pos-whole
 }
 
-// editorArea is the editor's panes side by side: the active one live, the
+// editorArea is the editor's panes as split: the active one live, the
 // others drawn from their views (no caret, no find bar, IDs prefixed).
+// Every box is wrapped and ID'd (splitBoxPrefix), and held borders between
+// boxes resize them.
 func (s *State) editorArea(g bool, p *theme.Palette) layout.Node {
 	if !s.split() {
-		return s.editorPane(g, p)
+		return s.dropHinted(0, layout.Col{NodeBase: layout.NodeBase{ID: splitBoxPrefix + pathString(nil), W: layout.Grow(1), H: layout.Grow(1)}, Children: []layout.Node{s.editorPane(g, p)}}, g)
 	}
-	kids := make([]layout.Node, 0, 2*len(s.panes))
-	for i, v := range s.panes {
+	return s.splitNode(s.splits, nil, g, p)
+}
+
+// splitNode draws box b at path.
+func (s *State) splitNode(b splitBox, path []int, g bool, p *theme.Palette) layout.Node {
+	base := layout.NodeBase{ID: splitBoxPrefix + pathString(path), W: layout.Grow(1), H: layout.Grow(1)}
+	if b.leaf() {
+		pane := s.editorPane(g, p)
+		if b.Pane != s.pane && b.Pane < len(s.panes) {
+			pane = s.viewState(b.Pane, s.panes[b.Pane]).editorPane(g, p)
+		}
+		return s.dropHinted(b.Pane, layout.Col{NodeBase: base, Children: []layout.Node{pane}}, g)
+	}
+	kids := make([]layout.Node, 0, 2*len(b.Kids))
+	for i, k := range b.Kids {
+		kp := append(slices.Clip(path), i)
 		if i > 0 {
-			kids = append(kids, paneRule(g))
+			id := splitBorderPrefix + pathString(path) + ":" + strconv.Itoa(i)
+			if b.Down {
+				kids = append(kids, hsplit(id, g))
+			} else {
+				kids = append(kids, vsplit(id, g))
+			}
 		}
-		if i == s.pane {
-			kids = append(kids, s.editorPane(g, p))
-			continue
+		n := s.splitNode(k, kp, g, p)
+		w := k.weight()
+		// The box's share along the split; it fills across it.
+		switch c := n.(type) {
+		case layout.Col:
+			if b.Down {
+				c.H = layout.Grow(w)
+			} else {
+				c.W = layout.Grow(w)
+			}
+			n = c
+		case layout.Row:
+			if b.Down {
+				c.H = layout.Grow(w)
+			} else {
+				c.W = layout.Grow(w)
+			}
+			n = c
 		}
-		kids = append(kids, s.viewState(i, v).editorPane(g, p))
+		kids = append(kids, n)
 	}
-	return layout.Row{NodeBase: layout.NodeBase{W: layout.Grow(1), H: layout.Grow(1)}, Children: kids}
+	if b.Down {
+		return layout.Col{NodeBase: base, Children: kids}
+	}
+	return layout.Row{NodeBase: base, Children: kids}
 }
 
 // viewState is a copy of the state that draws inactive pane i: its tabs
@@ -218,12 +294,4 @@ func (s *State) viewState(i int, v editorView) *State {
 		c.file = &fc
 	}
 	return &c
-}
-
-// paneRule is the line between editor panes.
-func paneRule(g bool) layout.Node {
-	if g {
-		return layout.Col{NodeBase: layout.NodeBase{W: layout.Points(separatorPoints), H: layout.Grow(1), Box: layout.Box{Fill: layout.FillSeparator}}}
-	}
-	return rule{NodeBase: layout.NodeBase{W: layout.Fixed(1), H: layout.Grow(1)}, glyph: "│"}
 }

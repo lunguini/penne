@@ -210,7 +210,7 @@ func (s *State) tabClick(m flatte.MouseEvent, fx flatte.Effects[State]) bool {
 		s.open(s.tabs[i].path, fx)
 		s.reveal(s.tabs[i].path)
 		x, _ := m.Point()
-		s.tabDrag = tabDrag{held: true, at: i, x: x}
+		s.tabDrag = tabDrag{held: true, at: i, x: x, top: float64(m.TargetRect.Y), bottom: float64(m.TargetRect.Y + m.TargetRect.H)}
 	}
 	return true
 }
@@ -221,6 +221,7 @@ type tabDrag struct {
 	held, moved bool
 	at          int
 	x           float64
+	top, bottom float64 // the strip's lines
 }
 
 // tabDragStart is how far, in columns, a held tab moves before it drags.
@@ -235,6 +236,12 @@ func (s *State) dragTab(m flatte.MouseEvent) {
 		return
 	}
 	g.moved = true
+	// Off the strip, the tab is headed for a pane or a new split.
+	if _, y := m.Point(); y < g.top || y >= g.bottom {
+		s.drop = s.dropAt(x, y)
+		return
+	}
+	s.drop = tabDrop{}
 	// The rects are the last layout's; after a move they are stale until
 	// the next one, so a move waits for it.
 	if g.at >= len(s.tabs) || len(s.tabRects) != len(s.tabs) {

@@ -8,6 +8,7 @@ import (
 	"errors"
 	"io/fs"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -105,6 +106,8 @@ func (s *State) snapshot() restore.Workspace {
 			}
 			w.Panes = append(w.Panes, p)
 		}
+		sp := splitOut(s.splits)
+		w.Splits = &sp
 	}
 	for path, f := range s.files {
 		if !f.ready() {
@@ -224,6 +227,7 @@ func (s *State) applyState(w restore.Workspace, terms bool, fx flatte.Effects[St
 				s.panes = append(s.panes, v)
 			}
 			s.pane = w.Pane
+			s.splits = splitsIn(w.Splits, len(s.panes))
 			s.tabs = s.panes[w.Pane].tabs
 			s.restore.views[w.Panes[w.Pane].Path] = w.Panes[w.Pane].View
 		}
@@ -343,4 +347,42 @@ func (s *State) restoreView(f *openFile) {
 	delete(s.restore.views, f.path)
 	f.doc.SetSels(selsOf(v), 0)
 	f.scroll = min(max(v.Scroll, 0), max(f.doc.Lines()-1, 0))
+}
+
+func splitOut(b splitBox) restore.Split {
+	out := restore.Split{Down: b.Down, Pane: b.Pane, Weight: b.Weight}
+	for _, k := range b.Kids {
+		out.Kids = append(out.Kids, splitOut(k))
+	}
+	return out
+}
+
+func splitIn(s restore.Split) splitBox {
+	b := splitBox{Down: s.Down, Pane: s.Pane, Weight: s.Weight}
+	for _, k := range s.Kids {
+		b.Kids = append(b.Kids, splitIn(k))
+	}
+	return b
+}
+
+// splitsIn is the saved split layout for n panes, or the panes side by
+// side when none was saved or it does not hold each pane exactly once.
+func splitsIn(s *restore.Split, n int) splitBox {
+	if s != nil {
+		b := splitIn(*s)
+		order := b.leaves()
+		sorted := slices.Sorted(slices.Values(order))
+		ok := len(order) == n
+		for i, p := range sorted {
+			ok = ok && p == i
+		}
+		if ok {
+			return b
+		}
+	}
+	row := splitBox{Weight: 1}
+	for i := range n {
+		row.Kids = append(row.Kids, leafBox(i))
+	}
+	return row
 }
