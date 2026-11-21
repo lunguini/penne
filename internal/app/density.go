@@ -2,6 +2,7 @@ package app
 
 import (
 	"math"
+	"strconv"
 
 	"github.com/lunguini/flatte/theme"
 
@@ -12,26 +13,16 @@ import (
 // label and the value saved.
 type appearanceOption struct{ label, value string }
 
-// The Density and Text size choices, in order; Regular is the middle one
-// and saves nothing.
-var (
-	densityOptions = []appearanceOption{
-		{"Compact", config.DensityCompact}, {"Regular", ""}, {"Comfortable", config.DensityComfortable},
-	}
-	textSizeOptions = []appearanceOption{
-		{"Small", config.TextSmall}, {"Regular", ""}, {"Large", config.TextLarge},
-	}
-)
-
-// Text size scales of the type, in points per point.
-const (
-	textSmallScale = 0.9
-	textLargeScale = 1.15
-)
+// The Density choices, in order; Regular is the middle one and saves
+// nothing.
+var densityOptions = []appearanceOption{
+	{"Compact", config.DensityCompact}, {"Regular", ""}, {"Comfortable", config.DensityComfortable},
+}
 
 // themeFor is the design for a's density and text size: Flatte's default
-// with the density's spacing and sizes and the type scaled; nil when both
-// are regular (the frame keeps the default design).
+// with the density's spacing and sizes and every type style scaled so body
+// text is the chosen size; nil when both are the default (the frame keeps
+// the default design).
 func themeFor(a config.Appearance) *theme.Theme {
 	var d theme.Density
 	switch a.Density {
@@ -41,11 +32,8 @@ func themeFor(a config.Appearance) *theme.Theme {
 		d = theme.Comfortable
 	}
 	scale := 1.0
-	switch a.TextSize {
-	case config.TextSmall:
-		scale = textSmallScale
-	case config.TextLarge:
-		scale = textLargeScale
+	if pt := a.TextPoints(); pt > 0 {
+		scale = pt / defaultTextPoints()
 	}
 	if d == theme.Regular && scale == 1 {
 		return nil
@@ -60,5 +48,30 @@ func themeFor(a config.Appearance) *theme.Theme {
 	return &th
 }
 
+// defaultTextPoints is the design's body text size, what "default" means.
+func defaultTextPoints() float64 { return defaultTheme.Type.Body.Size }
+
+// textPointsShown is a's text size in points as the page shows it.
+func textPointsShown(a config.Appearance) float64 {
+	if pt := a.TextPoints(); pt > 0 {
+		return pt
+	}
+	return defaultTextPoints()
+}
+
+// setTextPoints makes pt (clamped) the text size, saving nothing for the
+// design's own size.
+func setTextPoints(a *config.Appearance, pt float64) {
+	pt = min(max(halfPoints(pt), config.MinFontSize), config.MaxFontSize)
+	a.TextSize = ""
+	a.FontSize = pt
+	if pt == defaultTextPoints() {
+		a.FontSize = 0
+	}
+}
+
 // halfPoints rounds to the nearest half point.
 func halfPoints(v float64) float64 { return math.Round(v*2) / 2 }
+
+// formatPoints writes pt without a needless ".0" (13, 13.5).
+func formatPoints(pt float64) string { return strconv.FormatFloat(pt, 'f', -1, 64) }

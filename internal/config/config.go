@@ -27,8 +27,32 @@ type Appearance struct {
 	// Density is the spacing and component sizes: DensityCompact,
 	// DensityComfortable, or "" (regular; unknown values read as it).
 	Density string `json:"density,omitempty"`
-	// TextSize scales the type: TextSmall, TextLarge, or "" (regular).
+	// FontSize is the interface and editor text size in points (0: the
+	// design's own; kept within MinFontSize..MaxFontSize).
+	FontSize float64 `json:"fontSize,omitempty"`
+	// TextSize is the old preset (TextSmall, TextLarge), read when FontSize
+	// is unset; Penne writes FontSize instead.
 	TextSize string `json:"textSize,omitempty"`
+}
+
+// The text sizes a person can choose, in points.
+const (
+	MinFontSize = 9
+	MaxFontSize = 24
+)
+
+// TextPoints is the chosen text size in points, within range, or 0 for the
+// design's own size; the old Small and Large presets read as 12 and 15.
+func (a Appearance) TextPoints() float64 {
+	switch {
+	case a.FontSize > 0:
+		return min(max(a.FontSize, MinFontSize), MaxFontSize)
+	case a.TextSize == TextSmall:
+		return 12
+	case a.TextSize == TextLarge:
+		return 15
+	}
+	return 0
 }
 
 // Appearance values.

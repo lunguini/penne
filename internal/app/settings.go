@@ -30,6 +30,8 @@ const (
 	keyTranslucent  = "appearance.translucent"
 	keyDensity      = "appearance.density"
 	keyTextSize     = "appearance.textSize"
+	keyTextSmaller  = "appearance.textSize.smaller"
+	keyTextLarger   = "appearance.textSize.larger"
 	keySpacesForTab = "editor.spacesForTab"
 	keyStepScroll   = "editor.stepScroll"
 	keyShell        = "terminal.shell"
@@ -44,6 +46,7 @@ type settingsState struct {
 	cfg        config.Settings
 	path       string // the settings file, for the page ("" unknown)
 	shell, cmd flatui.TextField
+	size       flatui.TextField // the text size, in points
 	field      string
 	scroll     int // the page's first shown line
 }
@@ -96,6 +99,13 @@ func (s *State) applySettings(c config.Settings) {
 	st.shell, st.cmd = flatui.TextField{}, flatui.TextField{}
 	st.shell.InsertText(c.Terminal.Shell)
 	st.cmd.InsertText(c.Agents.Command)
+	st.resetSize()
+}
+
+// resetSize shows the settings' text size in its field.
+func (st *settingsState) resetSize() {
+	st.size = flatui.TextField{}
+	st.size.InsertText(formatPoints(textPointsShown(st.cfg.Appearance)))
 }
 
 // saveSettings writes the settings off the loop.
@@ -149,23 +159,29 @@ func (s *State) settingsClick(m flatte.MouseEvent, fx flatte.Effects[State]) boo
 		c.Editor.StepScroll = !c.Editor.StepScroll
 	case keyWorktree:
 		c.Agents.Worktree = !c.Agents.Worktree
-	case keyDensity, keyTextSize:
-		opts, at := densityOptions, &c.Appearance.Density
-		if key == keyTextSize {
-			opts, at = textSizeOptions, &c.Appearance.TextSize
-		}
+	case keyDensity:
 		i, err := strconv.Atoi(option)
-		if err != nil || i < 0 || i >= len(opts) {
+		if err != nil || i < 0 || i >= len(densityOptions) {
 			return true
 		}
-		*at = opts[i].value
+		c.Appearance.Density = densityOptions[i].value
+	case keyTextSmaller, keyTextLarger:
+		if st.field == keyTextSize {
+			s.commitField(fx)
+		}
+		step := 1.0
+		if key == keyTextSmaller {
+			step = -1
+		}
+		setTextPoints(&c.Appearance, textPointsShown(c.Appearance)+step)
+		st.resetSize()
 	case keyScrollback:
 		i, err := strconv.Atoi(option)
 		if err != nil || i < 0 || i >= len(scrollbackOptions) {
 			return true
 		}
 		c.Terminal.Scrollback = scrollbackOptions[i]
-	case keyShell, keyAgentCommand:
+	case keyShell, keyAgentCommand, keyTextSize:
 		if st.field != key {
 			s.commitField(fx)
 		}
@@ -182,8 +198,11 @@ func (s *State) settingsClick(m flatte.MouseEvent, fx flatte.Effects[State]) boo
 }
 
 func (st *settingsState) fieldOf(key string) *flatui.TextField {
-	if key == keyShell {
+	switch key {
+	case keyShell:
 		return &st.shell
+	case keyTextSize:
+		return &st.size
 	}
 	return &st.cmd
 }
@@ -201,6 +220,13 @@ func (s *State) commitField(fx flatte.Effects[State]) {
 		st.cfg.Terminal.Shell = v
 	case keyAgentCommand:
 		st.cfg.Agents.Command = v
+	case keyTextSize:
+		// A number of points (a trailing "pt" is fine); anything else keeps
+		// the size it had.
+		if pt, err := strconv.ParseFloat(strings.TrimSpace(strings.TrimSuffix(v, "pt")), 64); err == nil && pt > 0 {
+			setTextPoints(&st.cfg.Appearance, pt)
+		}
+		st.resetSize()
 	}
 	st.field = ""
 	s.saveSettings(fx)
@@ -261,6 +287,17 @@ func (s *State) settingsPage(g bool) layout.Node {
 		}
 		return seg.Layout()
 	}
+	// sizer is the text size: smaller, the points to type over, larger.
+	sizer := func() layout.Node {
+		in := st.size.Layout(setPrefix+keyTextSize, st.field == keyTextSize && s.focused() == PaneEditor)
+		in.W = layout.Fixed(6)
+		step := func(key, label, tip string) layout.Node {
+			return layout.Button{NodeBase: layout.NodeBase{ID: setPrefix + key, Tooltip: tip}, Label: label}
+		}
+		return layout.Row{NodeBase: layout.NodeBase{Gap: 1}, Align: layout.AlignCenter, Children: []layout.Node{
+			step(keyTextSmaller, "−", "Smaller text"), in, step(keyTextLarger, "+", "Larger text"),
+		}}
+	}
 	section := func(title string, rows ...layout.Node) layout.Node {
 		return kit.Section{Title: title, Children: rows}.Layout()
 	}
@@ -276,7 +313,7 @@ func (s *State) settingsPage(g bool) layout.Node {
 		section("Appearance",
 			row(keyTranslucent, "Translucent sidebars", "The files and agents panes and the header show what is behind the window, blurred (macOS window).", toggle(keyTranslucent, c.Appearance.Translucent)),
 			row(keyDensity, "Density", "How much room the panes, rows and controls take (window).", pick(keyDensity, c.Appearance.Density, densityOptions)),
-			row(keyTextSize, "Text size", "The size of the interface and editor text (window).", pick(keyTextSize, c.Appearance.TextSize, textSizeOptions))),
+			row(keyTextSize, "Text size", "The interface and editor text, in points ("+formatPoints(config.MinFontSize)+"–"+formatPoints(config.MaxFontSize)+"; "+formatPoints(defaultTextPoints())+" by default, window).", sizer())),
 		section("Editor",
 			row(keySpacesForTab, "Insert spaces for Tab", "Tab inserts spaces up to the next tab stop instead of a tab character.", toggle(keySpacesForTab, c.Editor.SpacesForTab)),
 			row(keyStepScroll, "Line-by-line scrolling", "A trackpad scrolls whole lines instead of smoothly.", toggle(keyStepScroll, c.Editor.StepScroll))),
