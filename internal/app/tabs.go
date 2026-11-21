@@ -272,7 +272,9 @@ func (s *State) dragTab(m flatte.MouseEvent) {
 // active; the shown file's folder follows as a breadcrumb.
 func (s *State) tabStrip(g bool) layout.Node {
 	crowded := s.tabNameWidth() > 0 // more tabs than fit at their names' width
-	strip := kit.Tabs{ID: s.id(idTabs), Active: -1, Fill: crowded}
+	// Only the pane with focus accents its active tab: other panes, and the
+	// editor while focus is in the files or a terminal, mark it neutrally.
+	strip := kit.Tabs{ID: s.id(idTabs), Active: -1, Fill: crowded, Unfocused: s.focused() != PaneEditor}
 	for i, t := range s.tabs {
 		if t.path == s.file.path {
 			strip.Active = i

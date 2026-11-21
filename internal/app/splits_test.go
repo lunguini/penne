@@ -8,6 +8,7 @@ import (
 
 	"github.com/lunguini/flatte"
 	"github.com/lunguini/flatte/flatest"
+	"github.com/lunguini/flatte/flatui/layout"
 
 	"github.com/lunguini/penne/internal/restore"
 )
@@ -162,5 +163,41 @@ func TestDroppedTabsLeaveNoPaneOnTheWelcome(t *testing.T) {
 	d.Settle()
 	if s.file.path != "b.txt" || !s.file.ready() {
 		t.Fatalf("⌘1 shows %q ready %v", s.file.path, s.file.ready())
+	}
+}
+
+// Only the focused pane's active tab carries the accent edge; the other
+// panes', and the editor's when focus is elsewhere, are neutral.
+func TestOnlyTheFocusedPanesTabIsAccented(t *testing.T) {
+	withState(t)
+	root := restoreRoot(t, map[string]string{"a.txt": "a\n"})
+	d := launch(t, root)
+	openAll(t, d, "a.txt")
+	s := d.State()
+	d.Send(cmdChord('\\'))
+	d.Settle()
+	edges := func() map[string]layout.Fill {
+		out := map[string]layout.Fill{}
+		var walk func(n layout.Node)
+		walk = func(n layout.Node) {
+			if r, ok := n.(layout.Row); ok && r.Box.Edge == layout.SideTop && strings.Contains(r.ID, tabPrefix) {
+				out[r.ID] = r.Box.EdgeFill
+			}
+			if c, ok := n.(interface{ GetChildren() []layout.Node }); ok {
+				for _, k := range c.GetChildren() {
+					walk(k)
+				}
+			}
+		}
+		walk(View(s, flatte.RenderContext{Width: 160, Height: 40, Graphical: true}).Root)
+		return out
+	}
+	other := panePrefix + "0:" + tabPrefix + "0"
+	if e := edges(); len(e) != 2 || e[tabPrefix+"0"] != layout.FillNone || e[other] != layout.FillBorder {
+		t.Fatalf("focused split: %v", e)
+	}
+	s.focus.Select(int(PaneTree))
+	if e := edges(); e[tabPrefix+"0"] != layout.FillBorder || e[other] != layout.FillBorder {
+		t.Fatalf("focus in the files: %v", e)
 	}
 }
