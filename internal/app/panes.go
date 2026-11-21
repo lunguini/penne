@@ -92,6 +92,7 @@ func (s *State) activatePane(i int) {
 	s.panes[s.pane] = s.liveView()
 	s.pane = i
 	s.load(s.panes[i])
+	s.tabRects = nil // the other pane's; this one's come with the next layout
 	s.focus.Select(int(PaneEditor))
 }
 

@@ -5,6 +5,7 @@ package app
 import (
 	"context"
 	"errors"
+	"strconv"
 	"strings"
 
 	"github.com/lunguini/flatte"
@@ -48,6 +49,8 @@ type State struct {
 	editorBody layout.Rect        // the code view's rect, from the last LayoutEvent
 	dragging   bool               // a selection drag in the code view is in progress
 	barDrag    bool               // the editor's scroll bar is held
+	tabDrag    tabDrag            // a tab held to reorder the strip
+	tabRects   []layout.Rect      // the active pane's tabs, from the last layout
 	treeWheel  float64            // trackpad scrolling over the tree not yet a whole row
 	stepWheel  float64            // the same over the code, with line-by-line scrolling
 	termMouse  flatte.MouseButton // a button pressed over a terminal that asked for the mouse, until released
@@ -268,6 +271,14 @@ func (s *State) adoptLayout(rects map[string]layout.Rect, points map[string]layo
 			s.rects[id] = r
 		}
 	}
+	s.tabRects = s.tabRects[:0]
+	for i := 0; ; i++ {
+		r, ok := rects[tabPrefix+strconv.Itoa(i)]
+		if !ok {
+			break
+		}
+		s.tabRects = append(s.tabRects, r)
+	}
 	if r, ok := rects[idTreeBody]; ok {
 		n := r.H
 		if rows, ok := s.treeRowsIn(points); ok {
@@ -334,6 +345,7 @@ func (s *State) mouse(m flatte.MouseEvent, fx flatte.Effects[State]) {
 			s.terminalMouse(m, s.termMouse)
 		}
 		s.dragging, s.barDrag, s.termMouse, s.termBarDrag = false, false, flatte.MouseNone, false
+		s.tabDrag = tabDrag{}
 		s.termSelecting = false
 		s.sizes.dragging = splitNone
 		return
@@ -351,6 +363,14 @@ func (s *State) mouse(m flatte.MouseEvent, fx flatte.Effects[State]) {
 		}
 		if s.sizes.dragging != splitNone {
 			s.dragSplit(m)
+			return
+		}
+		if s.tabDrag.held {
+			if m.Button == flatte.MouseLeft {
+				s.dragTab(m)
+			} else {
+				s.tabDrag = tabDrag{} // released outside the window
+			}
 			return
 		}
 		if s.barDrag {

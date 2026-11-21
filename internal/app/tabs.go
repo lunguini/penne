@@ -1,6 +1,8 @@
 package app
 
 import (
+	"math"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -207,8 +209,55 @@ func (s *State) tabClick(m flatte.MouseEvent, fx flatte.Effects[State]) bool {
 		}
 		s.open(s.tabs[i].path, fx)
 		s.reveal(s.tabs[i].path)
+		x, _ := m.Point()
+		s.tabDrag = tabDrag{held: true, at: i, x: x}
 	}
 	return true
+}
+
+// tabDrag is a tab held on the strip: where it is now and where the press
+// was, in columns; moved once the pointer has gone far enough to be a drag.
+type tabDrag struct {
+	held, moved bool
+	at          int
+	x           float64
+}
+
+// tabDragStart is how far, in columns, a held tab moves before it drags.
+const tabDragStart = 0.5
+
+// dragTab follows a held tab: past the middle of a neighbour, the tab
+// takes its place (the tabs reorder live, as a browser's do).
+func (s *State) dragTab(m flatte.MouseEvent) {
+	g := &s.tabDrag
+	x, _ := m.Point()
+	if !g.moved && math.Abs(x-g.x) < tabDragStart {
+		return
+	}
+	g.moved = true
+	// The rects are the last layout's; after a move they are stale until
+	// the next one, so a move waits for it.
+	if g.at >= len(s.tabs) || len(s.tabRects) != len(s.tabs) {
+		return
+	}
+	to := g.at
+	for j, r := range s.tabRects {
+		mid := float64(r.X) + float64(r.W)/2
+		if j < g.at && x < mid && j < to {
+			to = j
+		}
+		if j > g.at && x > mid {
+			to = j
+		}
+	}
+	if to == g.at {
+		return
+	}
+	t := s.tabs[g.at]
+	s.tabs = slices.Delete(s.tabs, g.at, g.at+1)
+	s.tabs = slices.Insert(s.tabs, to, t)
+	g.at = to
+	s.tabRects = s.tabRects[:0] // stale until the next layout
 }
 
 // tabStrip is the editor's tabs (kit.Tabs): the file name (italic while a
