@@ -64,3 +64,28 @@ func treeLines(d *flatest.Driver[State], r layout.Rect, n int) []string {
 	}
 	return out
 }
+
+// With a file selected, a trackpad scrolls on past it as it reaches the
+// pinned folders, every line moving the tree (it stuck there).
+func TestTreeWheelScrollsPastTheSelectionAtThePins(t *testing.T) {
+	root := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(root, "pkg"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for i := range 80 {
+		os.WriteFile(filepath.Join(root, "pkg", fmt.Sprintf("f%02d.go", i)), nil, 0o644)
+	}
+	d := openWorkspace(t, root, 120)
+	selectPath(t, d, "pkg/f05.go")
+	s := d.State()
+	pane := s.rects[idTreePane]
+	for notch := range 12 {
+		before := s.tree.Offset()
+		d.Send(flatte.MouseEvent{X: pane.X + 2, Y: pane.Y + 4, Button: flatte.MouseWheelDown, Scroll: 1, HasPrecise: true})
+		d.Settle()
+		s.tree.SetHeight(s.treeRows) // a window lays out (and sets the height) every frame
+		if s.tree.Offset() <= before {
+			t.Fatalf("notch %d: offset %d, was %d (selection %q)", notch, s.tree.Offset(), before, s.tree.CursorID())
+		}
+	}
+}
