@@ -51,7 +51,7 @@ func TestSessionLifecycle(t *testing.T) {
 		}
 	}
 	s := ss["s1"]
-	if s.Title != "now the tests" || s.Error != "overloaded" || s.Cwd != "/repo" {
+	if s.Title() != "fix the parser" || s.Prompt != "now the tests" || s.Error != "overloaded" || s.Cwd != "/repo" {
 		t.Fatalf("session %+v", s)
 	}
 	if strings.Join(s.Files, ",") != "/repo/a.go,/repo/b.go" {
@@ -67,7 +67,7 @@ func TestSessionLifecycle(t *testing.T) {
 
 func TestOrderedPutsWaitingFirst(t *testing.T) {
 	mk := func(id string, st State, changed, last int) *Session {
-		return &Session{ID: id, Title: "task", State: st, Changed: t0.Add(time.Duration(changed) * time.Second), Last: t0.Add(time.Duration(last) * time.Second)}
+		return &Session{ID: id, Goal: "task", State: st, Changed: t0.Add(time.Duration(changed) * time.Second), Last: t0.Add(time.Duration(last) * time.Second)}
 	}
 	ss := Sessions{
 		"working-old": mk("working-old", Working, 0, 5),
@@ -256,5 +256,72 @@ func TestEmptySessionsAreNotListedAndForgottenOnEnd(t *testing.T) {
 	ss.Apply(edit)
 	if len(ss.Ordered()) != 3 {
 		t.Fatalf("a session that changed a file is not listed: %+v", ss)
+	}
+}
+
+// What a session is called says what it is for, and stays put: short
+// answers and commands neither become the goal nor replace it.
+func TestSessionKeepsItsGoal(t *testing.T) {
+	for _, c := range []struct {
+		prompts []string
+		goal    string
+	}{
+		{[]string{"hi", "move billing to the new auth service", "yep", "now also write the tests for it"}, "move billing to the new auth service"},
+		{[]string{"/model opus", "<task-notification> done and dusted", "fix flaky checkout test"}, "fix flaky checkout test"},
+		{[]string{"continue"}, "continue"},
+		{[]string{"", "refactorTheWholeLexerPlease"}, "refactorTheWholeLexerPlease"},
+	} {
+		ss := Sessions{}
+		for i, p := range c.prompts {
+			ss.Apply(ev("UserPromptSubmit", i, "prompt", p))
+		}
+		s := ss["s1"]
+		if s.Title() != c.goal || s.Prompt != c.prompts[len(c.prompts)-1] {
+			t.Errorf("%q: title %q, prompt %q", c.prompts, s.Title(), s.Prompt)
+		}
+		s.Name = "Mine"
+		if s.Title() != "Mine" {
+			t.Errorf("a name does not win: %q", s.Title())
+		}
+	}
+}
+
+func TestKeptSessionsComeBackEnded(t *testing.T) {
+	ss := Sessions{}
+	for i := range maxKept + 5 {
+		id := string(rune('a' + i))
+		ss[id] = &Session{ID: id, Root: "/w", Goal: "g", State: Done, Last: t0.Add(time.Duration(i) * time.Second)}
+	}
+	ss["live"] = &Session{ID: "live", Root: "/w", Goal: "old work", Name: "Mine", State: Working, Terminal: "3", Tool: "Edit",
+		Cwd: "/w", Files: []string{"/w/a"}, Places: []Place{{Top: "/w", Branch: "main", Files: 1}}}
+	ss["other"] = &Session{ID: "other", Root: "/x", Goal: "g"}
+	ss["empty"] = &Session{ID: "empty", Root: "/w"}
+	data, err := json.Marshal(ss.Keep("/w"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var kept []Session
+	if err := json.Unmarshal(data, &kept); err != nil {
+		t.Fatal(err)
+	}
+	if len(kept) != maxKept+1 {
+		t.Fatalf("kept %d", len(kept))
+	}
+	back := Sessions{}
+	back.Restore("/w", kept)
+	s := back["live"]
+	if s == nil || s.State != Done || s.Terminal != "" || s.Tool != "" || s.Title() != "Mine" || s.Places[0].Branch != "main" || s.Root != "/w" {
+		t.Fatalf("restored %+v", s)
+	}
+	if back["a"] != nil || back["other"] != nil || back["empty"] != nil {
+		t.Fatal("kept too much")
+	}
+	// Resumed before the state was read: it stays live and regains the rest.
+	early := Sessions{}
+	early.Apply(Event{Name: "UserPromptSubmit", At: t0, Payload: map[string]any{"session_id": "live", "prompt": "carry on"}})
+	early.Restore("/w", kept)
+	s = early["live"]
+	if s.State != Working || s.Goal != "old work" || s.Name != "Mine" || s.Prompt != "carry on" || len(s.Files) != 1 {
+		t.Fatalf("merged %+v", s)
 	}
 }

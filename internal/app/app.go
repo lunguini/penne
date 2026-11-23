@@ -259,6 +259,8 @@ func (s *State) pasteText(text string, fx flatte.Effects[State]) {
 		if tm := s.terms.current(); tm != nil && !tm.exited {
 			tm.screen.Paste(text)
 		}
+	case s.focused() == PaneSessions && s.agents.renaming != "":
+		s.agents.name.InsertText(strings.Join(strings.Fields(text), " "))
 	case s.focused() == PaneEditor && s.findShown() && s.find.focused:
 		s.findPaste(text, fx)
 	case s.focused() == PaneEditor:
@@ -274,7 +276,7 @@ func (s *State) adoptLayout(rects map[string]layout.Rect, points map[string]layo
 	if s.rects == nil {
 		s.rects = map[string]layout.Rect{}
 	}
-	for _, id := range []string{idTreePane, idSessionsPane, idTermPanel, idTermBody, idTermBar, idEditorBar, idSettingsView, idSettingsContent, idChangesView, idChangesContent} {
+	for _, id := range []string{idTreePane, idSessionsPane, idTermPanel, idTermBody, idTermBar, idEditorBar, idSettingsView, idSettingsContent, idChangesView, idChangesContent, idAgentsView, idAgentsContent} {
 		if r, ok := rects[id]; ok {
 			s.rects[id] = r
 		}
@@ -415,13 +417,16 @@ func (s *State) mouse(m flatte.MouseEvent, fx flatte.Effects[State]) {
 		s.quickMouse(m, fx)
 		return
 	}
+	if m.Button == flatte.MouseLeft && s.agents.renaming != "" && m.Target != idAgentName {
+		s.commitName() // a press elsewhere leaves the field
+	}
 	if m.Button == flatte.MouseLeft && (s.startSplit(m) || s.startSplitBorder(m) || s.chromeClick(m.Target, fx)) {
 		return
 	}
 	if s.paneMouse(&m) {
 		return
 	}
-	if m.Button == flatte.MouseLeft && (s.toolClick(m.Target, fx) || s.agentChangesClick(m.Target, fx) || s.agentClick(m.Target, fx) || s.welcomeClick(m.Target, fx)) {
+	if m.Button == flatte.MouseLeft && (s.toolClick(m.Target, fx) || s.agentChangesClick(m.Target, fx) || s.agentClick(m, fx) || s.welcomeClick(m.Target, fx)) {
 		return
 	}
 	if (m.Button == flatte.MouseLeft || m.Button == flatte.MouseMiddle) && s.tabClick(m, fx) {
@@ -437,6 +442,10 @@ func (s *State) mouse(m flatte.MouseEvent, fx flatte.Effects[State]) {
 	}
 	if cl := s.shownChanges(); cl != nil && (m.Button == flatte.MouseWheelUp || m.Button == flatte.MouseWheelDown) && overChanges(m.Target) {
 		s.scrollChanges(cl, m)
+		return
+	}
+	if (m.Button == flatte.MouseWheelUp || m.Button == flatte.MouseWheelDown) && overAgents(m.Target) {
+		s.scrollAgents(m)
 		return
 	}
 	if m.Button == flatte.MouseLeft && s.findMouse(m, fx) {
@@ -538,7 +547,7 @@ func (s *State) key(k flatte.KeyEvent, fx flatte.Effects[State]) {
 		s.terminalKey(k, fx)
 		return
 	}
-	if s.globalKey(k, fx) {
+	if s.renameKey(k) || s.globalKey(k, fx) {
 		return
 	}
 	// The editor takes keys first: Tab types a tab there. Escape steps back:

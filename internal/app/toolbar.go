@@ -126,7 +126,7 @@ func (s *State) termTabs() layout.Node {
 	t := &s.terms
 	strip := kit.Tabs{Active: t.cur}
 	for i, tm := range t.list {
-		name := tm.name()
+		name := s.termName(tm)
 		if tm.exited && tm.err == nil {
 			name += " (exited)"
 		}

@@ -4,6 +4,7 @@ package app
 
 import (
 	"fmt"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -11,6 +12,7 @@ import (
 	"github.com/lunguini/flatte"
 	"github.com/lunguini/flatte/flatest"
 
+	"github.com/lunguini/penne/internal/agent"
 	"github.com/lunguini/penne/internal/term"
 )
 
@@ -140,5 +142,43 @@ func TestTerminalStartFailureIsShown(t *testing.T) {
 	d.Send(cmdJ())
 	if !strings.Contains(frameText(d.Frame()), "Could not start a shell: no pty") {
 		t.Fatalf("failure not shown:\n%s", frameText(d.Frame()))
+	}
+}
+
+// Resume types the agent's resume command in the session's folder, once.
+func TestResumeRunsTheAgent(t *testing.T) {
+	withShell(t, `read line; echo "got:$line"`)
+	d := flatest.Start(App(New(copyFixture(t))), 160)
+	t.Cleanup(d.Close)
+	d.Settle()
+	s := d.State()
+	sess := &agent.Session{ID: "s-1", Cwd: s.rootAbs(), Root: s.rootAbs(), Goal: "fix the tests", State: agent.Done}
+	s.agents.sessions["s-1"] = sess
+	d.Send(key(flatte.KeyDown)) // lay the list out
+	clickText(t, d, "Resume", 60, 160, flatte.MouseLeft, 1)
+	if len(s.terms.list) != 1 || s.terms.list[0].dir != s.rootAbs() || s.terms.list[0].label != "fix the tests" {
+		t.Fatalf("terminals %d", len(s.terms.list))
+	}
+	if out := s.terms.list[0].screen.Render(); !strings.Contains(out, "got:claude --resume s-1") {
+		t.Fatalf("typed:\n%s", out)
+	}
+	// Its shell has ended, and the session with it, though no hook said so.
+	if sess.Terminal != "0" || sess.State != agent.Done {
+		t.Fatalf("terminal %q, state %v", sess.Terminal, sess.State)
+	}
+	sess.State = agent.Working
+	s.closeTerminal(0, true)
+	if sess.State != agent.Done {
+		t.Fatalf("its terminal closed, yet %v", sess.State)
+	}
+	sess.Cwd = filepath.Join(s.rootAbs(), "gone")
+	s.resumeSession(sess, flatte.Effects[State]{})
+	if !strings.Contains(s.notice, "is gone") {
+		t.Fatalf("notice %q", s.notice)
+	}
+	for _, id := range []string{"", "-rf", "a;b", "a b", "$(x)"} {
+		if resumable(id) {
+			t.Errorf("%q would be typed at a shell", id)
+		}
 	}
 }

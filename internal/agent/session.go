@@ -5,6 +5,7 @@ package agent
 
 import (
 	"encoding/json"
+	"path/filepath"
 	"sort"
 	"strings"
 	"time"
@@ -34,18 +35,149 @@ func (s State) Attention() bool {
 
 // Session is one agent session as its reports describe it.
 type Session struct {
-	ID       string
-	Cwd      string
-	Terminal string // the Penne terminal it runs in ("" unknown)
-	State    State
-	Title    string   // the last prompt, first line
-	Tool     string   // the tool in use or asked about
-	Files    []string // files its tools changed, in order first touched
-	Resumed  bool     // it continues an earlier conversation
-	Error    string
-	Started  time.Time
-	Changed  time.Time // when State last changed
-	Last     time.Time // the last report
+	ID       string    `json:"id"`
+	Cwd      string    `json:"cwd,omitempty"`
+	Root     string    `json:"-"`                // the workspace it was first seen in, which keeps it
+	Terminal string    `json:"-"`                // the Penne terminal it runs in ("" unknown)
+	State    State     `json:"-"`                // a kept session comes back ended
+	Name     string    `json:"name,omitempty"`   // the user's name for it
+	Goal     string    `json:"goal,omitempty"`   // the prompt that says what it is for, first line
+	Prompt   string    `json:"prompt,omitempty"` // the last prompt, first line
+	Tool     string    `json:"-"`                // the tool in use or asked about
+	Files    []string  `json:"files,omitempty"`  // files its tools changed, in order first touched
+	Places   []Place   `json:"places,omitempty"` // the working trees it works in (its folder's first)
+	Resumed  bool      `json:"resumed,omitempty"`
+	Error    string    `json:"error,omitempty"`
+	Started  time.Time `json:"started"`
+	Changed  time.Time `json:"-"` // when State last changed
+	Last     time.Time `json:"last"`
+}
+
+// Place is a git working tree a session works in.
+type Place struct {
+	Top    string `json:"top"`
+	Branch string `json:"branch,omitempty"` // a short commit when detached
+	Files  int    `json:"files,omitempty"`  // how many of the session's files are in it
+	// Outside: it is neither the workspace's tree nor in it, so a session
+	// running there (in a worktree, say) owns its changes.
+	Outside bool `json:"outside,omitempty"`
+}
+
+// Title is what the session is called: the user's name for it, else what
+// it is for. Unlike the last prompt it stays put as the session goes on.
+func (s *Session) Title() string {
+	if s.Name != "" {
+		return s.Name
+	}
+	return s.Goal
+}
+
+// ask takes a prompt: the last one, and the goal until a prompt says
+// enough to be one ("hi" or "/model" gives way to the next).
+func (s *Session) ask(prompt string) {
+	s.Prompt = firstLine(prompt)
+	if s.Prompt != "" && (s.Goal == "" || slight(s.Goal) && !slight(s.Prompt)) {
+		s.Goal = s.Prompt
+	}
+}
+
+// slight reports a prompt too short to say what a session is for, or one
+// that is not the user's words (a command, or an injected <notification>).
+func slight(p string) bool {
+	if strings.HasPrefix(p, "/") || strings.HasPrefix(p, "<") {
+		return true
+	}
+	return len(strings.Fields(p)) < 3 && len([]rune(p)) < 20
+}
+
+// Dirs are the folders whose working trees the session works in: where it
+// runs, the trees already known, and where its changed files are.
+func (s *Session) Dirs() []string {
+	var out []string
+	seen := map[string]bool{}
+	add := func(d string) {
+		if d != "" && !seen[d] {
+			seen[d] = true
+			out = append(out, d)
+		}
+	}
+	add(s.Cwd)
+	for _, p := range s.Places {
+		add(p.Top)
+	}
+	for _, f := range s.Files {
+		if filepath.IsAbs(f) {
+			add(filepath.Dir(f))
+		}
+	}
+	return out
+}
+
+// End marks the session ended at t.
+func (s *Session) End(t time.Time) {
+	s.Tool = ""
+	if s.State != Done {
+		s.State, s.Changed = Done, t
+	}
+}
+
+// maxKept is how many ended sessions a workspace remembers.
+const maxKept = 20
+
+// Keep is the sessions to remember for the workspace root, newest first:
+// live ones, and the latest ended ones.
+func (ss Sessions) Keep(root string) []Session {
+	var out []Session
+	ended := 0
+	all := ss.Ordered()
+	sort.SliceStable(all, func(i, j int) bool { return all[i].Last.After(all[j].Last) })
+	for _, s := range all {
+		if s.Root != root {
+			continue
+		}
+		if s.State == Done {
+			if ended++; ended > maxKept {
+				continue
+			}
+		}
+		out = append(out, *s)
+	}
+	return out
+}
+
+// Restore puts kept sessions of the workspace root back, as ended ones. One
+// that already reported this run keeps its state and takes its name, goal
+// and history.
+func (ss Sessions) Restore(root string, kept []Session) {
+	for _, k := range kept {
+		if k.ID == "" {
+			continue
+		}
+		s, live := ss[k.ID]
+		if !live {
+			k.Root, k.State, k.Changed = root, Done, k.Last
+			ss[k.ID] = &k
+			continue
+		}
+		if s.Name == "" {
+			s.Name = k.Name
+		}
+		if k.Goal != "" && (!slight(k.Goal) || slight(s.Goal)) {
+			s.Goal = k.Goal
+		}
+		if s.Prompt == "" {
+			s.Prompt = k.Prompt
+		}
+		files := s.Files
+		s.Files = k.Files
+		for _, f := range files {
+			s.touch(f)
+		}
+		if len(s.Places) == 0 {
+			s.Places = k.Places
+		}
+		s.Root, s.Started = root, k.Started
+	}
 }
 
 // Event is one hook report: the event's name and payload, and the terminal
@@ -117,7 +249,8 @@ func (ss Sessions) Apply(e Event) bool {
 		}
 		set(NeedsInput)
 	case "UserPromptSubmit":
-		s.Title, s.Tool, s.Error = firstLine(e.str("prompt")), "", ""
+		s.ask(e.str("prompt"))
+		s.Tool, s.Error = "", ""
 		set(Working)
 	case "PreToolUse":
 		s.Tool = e.str("tool_name")
@@ -151,8 +284,7 @@ func (ss Sessions) Apply(e Event) bool {
 			delete(ss, id) // claude opened and closed (or resumed another): nothing to show
 			return true
 		}
-		s.Tool = ""
-		set(Done)
+		s.End(e.At)
 	}
 	return true
 }
@@ -160,7 +292,7 @@ func (ss Sessions) Apply(e Event) bool {
 // Empty reports a session with nothing to show yet: no prompt, no changed
 // file, and no earlier conversation it resumed.
 func (s *Session) Empty() bool {
-	return s.Title == "" && s.Error == "" && len(s.Files) == 0 && !s.Resumed
+	return s.Title() == "" && s.Error == "" && len(s.Files) == 0 && !s.Resumed
 }
 
 func (s *Session) touch(path string) {

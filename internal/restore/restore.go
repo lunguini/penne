@@ -13,6 +13,8 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+
+	"github.com/lunguini/penne/internal/agent"
 )
 
 // version is the file format; a file of another version is not restored.
@@ -43,6 +45,8 @@ type Workspace struct {
 	Term                       int    `json:"term,omitempty"` // the current terminal
 
 	Recent []string `json:"recent,omitempty"`
+
+	Sessions []agent.Session `json:"sessions,omitempty"` // agent sessions seen here
 }
 
 // Tab is an editor tab.

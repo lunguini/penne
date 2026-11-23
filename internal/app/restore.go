@@ -89,7 +89,7 @@ func (s *State) snapshot() restore.Workspace {
 		Tabs: tabsOut(s.tabs), Views: map[string]restore.View{}, Unsaved: map[string]string{},
 		TreeW: s.sizes.treeW, SessionsW: s.sizes.sessionsW, TermRows: s.sizes.termRows,
 		HideTree: s.hideTree, HideSessions: s.hideSessions, TermOpen: s.terms.open, Term: s.terms.cur,
-		Recent: append([]string(nil), s.recent...),
+		Recent: append([]string(nil), s.recent...), Sessions: s.agents.sessions.Keep(s.rootAbs()),
 	}
 	if !isPage(s.file.path) {
 		w.Path = s.file.path
@@ -215,6 +215,7 @@ func (s *State) applyState(w restore.Workspace, terms bool, fx flatte.Effects[St
 	s.sizes.treeW, s.sizes.sessionsW, s.sizes.termRows = w.TreeW, w.SessionsW, w.TermRows
 	s.hideTree, s.hideSessions = w.HideTree, w.HideSessions
 	s.recent = append([]string(nil), w.Recent...)
+	s.agents.sessions.Restore(s.rootAbs(), w.Sessions)
 	s.restore.views = map[string]restore.View{}
 	for p, v := range w.Views {
 		s.restore.views[p] = v

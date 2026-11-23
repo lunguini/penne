@@ -335,7 +335,7 @@ func (s *State) sessionsPane(frameW int) layout.Node {
 	w := layout.Fixed(s.sessionsWidth(frameW))
 	return layout.Col{NodeBase: layout.NodeBase{ID: idSessionsPane, W: w}, Children: []layout.Node{
 		sectionTitle("Agents", s.focused() == PaneSessions),
-		layout.Col{NodeBase: layout.NodeBase{W: layout.Grow(1), H: layout.Grow(1), PanePadding: true}, Children: s.agentRows()},
+		s.agentsBody(),
 	}}
 }
 

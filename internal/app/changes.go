@@ -252,8 +252,9 @@ func (s *State) agentChangesClick(target string, fx flatte.Effects[State]) bool 
 	if !ok {
 		return false
 	}
-	if sess, ok := s.agents.sessions[id]; ok && sess.Cwd != "" {
-		s.openChanges(sess.Cwd, id, fx)
+	id, top, _ := strings.Cut(id, "\x00")
+	if _, ok := s.agents.sessions[id]; ok && top != "" {
+		s.openChanges(top, id, fx)
 	}
 	return true
 }

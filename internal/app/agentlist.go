@@ -1,0 +1,353 @@
+package app
+
+import (
+	"fmt"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/lunguini/flatte"
+	"github.com/lunguini/flatte/flatui"
+	"github.com/lunguini/flatte/flatui/kit"
+	"github.com/lunguini/flatte/flatui/layout"
+
+	"github.com/lunguini/penne/internal/agent"
+)
+
+// Layout IDs of the Agents list.
+const (
+	idAgentsView      = "agents.view"    // the list's scrolled window
+	idAgentsContent   = "agents.content" // all of the list
+	idAgentName       = "agent.name"     // the name being edited
+	agentResumePrefix = "agent.resume:"
+	agentForgetPrefix = "agent.forget:"
+)
+
+// shownSessions is the sessions to list: this workspace's, and live ones
+// begun in a folder open earlier.
+func (s *State) shownSessions() []*agent.Session {
+	root := s.rootAbs()
+	var out []*agent.Session
+	for _, sess := range s.agents.sessions.Ordered() {
+		if sess.State != agent.Done || sess.Root == root {
+			out = append(out, sess)
+		}
+	}
+	return out
+}
+
+// agentClick handles a press in the Agents pane: Connect, Resume, Forget,
+// or a session (showing its terminal; a double-click renames it). It
+// reports whether it was one.
+func (s *State) agentClick(m flatte.MouseEvent, fx flatte.Effects[State]) bool {
+	a := &s.agents
+	if m.Target == idAgentConnect {
+		s.connectClaude(fx)
+		return true
+	}
+	if m.Target == idAgentName {
+		a.name.HandleMouse(idAgentName, m)
+		s.focus.Select(int(PaneSessions))
+		return true
+	}
+	if id, ok := strings.CutPrefix(m.Target, agentResumePrefix); ok {
+		s.resumeSession(a.sessions[id], fx)
+		return true
+	}
+	if id, ok := strings.CutPrefix(m.Target, agentForgetPrefix); ok {
+		delete(a.sessions, id)
+		return true
+	}
+	id, ok := strings.CutPrefix(m.Target, agentPrefix)
+	if !ok {
+		return false
+	}
+	s.focus.Select(int(PaneSessions))
+	sess := a.sessions[id]
+	switch {
+	case sess == nil:
+	case m.Clicks == 2:
+		s.renameSession(sess)
+	default:
+		s.showSession(sess)
+	}
+	return true
+}
+
+// showSession shows the terminal sess runs in.
+func (s *State) showSession(sess *agent.Session) {
+	if sess.Terminal == "" {
+		return
+	}
+	for i, tm := range s.terms.list {
+		if strconv.Itoa(tm.id) == sess.Terminal {
+			s.terms.open, s.terms.cur = true, i
+			s.focus.Select(int(PaneTerminal))
+		}
+	}
+}
+
+// renameSession edits sess's name in place, its title selected.
+func (s *State) renameSession(sess *agent.Session) {
+	s.hideSessions = false
+	s.agents.renaming, s.agents.name = sess.ID, flatui.TextField{}
+	s.agents.name.InsertText(sess.Title())
+	s.agents.name.SelectAll()
+	s.focus.Select(int(PaneSessions))
+}
+
+// commitName keeps the edited name; an empty one, or the goal itself,
+// goes back to the goal.
+func (s *State) commitName() {
+	a := &s.agents
+	if sess := a.sessions[a.renaming]; sess != nil {
+		sess.Name = strings.TrimSpace(a.name.Value)
+		if sess.Name == sess.Goal {
+			sess.Name = ""
+		}
+	}
+	a.renaming = ""
+}
+
+// renameKey edits the name while one is being edited.
+func (s *State) renameKey(k flatte.KeyEvent) bool {
+	a := &s.agents
+	if a.renaming == "" || s.focused() != PaneSessions {
+		return false
+	}
+	switch k.Key {
+	case flatte.KeyEnter, flatte.KeyTab:
+		s.commitName()
+	case flatte.KeyEscape:
+		a.renaming = ""
+	default:
+		return a.name.Edit(k)
+	}
+	return true
+}
+
+// currentSession is the live session in the shown terminal, or nil.
+func (s *State) currentSession() *agent.Session {
+	tm := s.terms.current()
+	if tm == nil {
+		return nil
+	}
+	return s.sessionIn(tm)
+}
+
+// sessionIn is the live session running in tm, or nil.
+func (s *State) sessionIn(tm *terminal) *agent.Session {
+	for _, sess := range s.agents.sessions.Ordered() {
+		if sess.State != agent.Done && sess.Terminal == strconv.Itoa(tm.id) {
+			return sess
+		}
+	}
+	return nil
+}
+
+// termName is tm's tab label: the name the user gave its session, else
+// the terminal's own.
+func (s *State) termName(tm *terminal) string {
+	if sess := s.sessionIn(tm); sess != nil && sess.Name != "" {
+		return sess.Name
+	}
+	return tm.name()
+}
+
+// endSessions marks the sessions in terminal id ended: its shell is gone,
+// and a killed agent does not always report its end.
+func (s *State) endSessions(id int) {
+	for _, sess := range s.agents.sessions {
+		if sess.Terminal == strconv.Itoa(id) {
+			sess.End(s.agents.clock)
+			if sess.Changed.Before(sess.Last) {
+				sess.Changed = sess.Last
+			}
+		}
+	}
+}
+
+// resumable reports an ID safe to type at a shell.
+func resumable(id string) bool {
+	for _, r := range id {
+		if !(r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || r == '-' || r == '_') {
+			return false
+		}
+	}
+	return id != "" && id[0] != '-'
+}
+
+// resumeSession continues an ended session in a new terminal, where it
+// ran.
+func (s *State) resumeSession(sess *agent.Session, fx flatte.Effects[State]) {
+	if sess == nil || sess.State != agent.Done || !resumable(sess.ID) {
+		return
+	}
+	if fi, err := os.Stat(sess.Cwd); err != nil || !fi.IsDir() {
+		s.notice = "Cannot resume: " + tildePath(sess.Cwd) + " is gone"
+		return
+	}
+	tm := s.runAgentIn(sess.Cwd, sess.Title(), s.settings.cfg.Agents.AgentCommand()+" --resume "+sess.ID, fx)
+	if !tm.exited {
+		sess.State, sess.Terminal, sess.Changed = agent.Starting, strconv.Itoa(tm.id), s.agents.clock
+	}
+}
+
+// overAgents reports a target in the Agents list, for the wheel.
+func overAgents(target string) bool {
+	return strings.HasPrefix(target, "agent") || target == idSessionsPane
+}
+
+func (s *State) scrollAgents(m flatte.MouseEvent) {
+	a := &s.agents
+	lines := m.ScrollLines()
+	if !m.HasPrecise {
+		lines *= wheelLines
+	}
+	a.wheel += lines
+	n := int(a.wheel)
+	a.wheel -= float64(n)
+	a.scroll = layout.ClampScroll(a.scroll+n, s.rects[idAgentsView].H, s.rects[idAgentsContent].H)
+}
+
+// agentsBody is the Agents pane's body: the sessions (waiting ones first),
+// or how to get some.
+func (s *State) agentsBody() layout.Node {
+	a := &s.agents
+	shown := s.shownSessions()
+	note := func(n layout.Node) layout.Node {
+		return layout.Col{NodeBase: layout.NodeBase{W: layout.Grow(1), H: layout.Grow(1), PanePadding: true}, Children: []layout.Node{n}}
+	}
+	switch {
+	case a.err != nil:
+		return note(emptyState("Agents unavailable", "Penne could not listen for agent reports: "+a.err.Error(), true))
+	case len(shown) == 0 && a.checked && !a.installed:
+		return note(emptyState("No agent sessions", "Connect Claude Code to see each claude session in Penne's terminals here, with its exact state.", true,
+			layout.Button{NodeBase: layout.NodeBase{ID: idAgentConnect}, Label: "Connect Claude Code…"}))
+	case len(shown) == 0:
+		return note(emptyState("No agent sessions", "Run claude in a terminal (⌘J); its sessions show here with their state.", true))
+	}
+	var rows []layout.Node
+	for _, sess := range shown {
+		rows = append(rows, s.agentRow(sess))
+	}
+	return layout.Scroll{
+		NodeBase: layout.NodeBase{ID: idAgentsView, W: layout.Grow(1), H: layout.Grow(1)},
+		OffsetY:  layout.ClampScroll(a.scroll, s.rects[idAgentsView].H, s.rects[idAgentsContent].H),
+		Child:    layout.Col{NodeBase: layout.NodeBase{ID: idAgentsContent, W: layout.Grow(1), PanePadding: true}, Children: rows},
+	}
+}
+
+// agentRow is one session: its state (and tool, and how long it has been
+// waiting), what it is for, its last prompt, and each repo it works in.
+func (s *State) agentRow(sess *agent.Session) layout.Node {
+	// The state is a kit.Badge in the theme's status tones: attention
+	// warning, working info, errors danger, ended neutral (the badge always
+	// says the state, so color is never alone).
+	tone := kit.ToneNeutral
+	switch {
+	case sess.State == agent.Errored:
+		tone = kit.ToneDanger
+	case sess.State.Attention():
+		tone = kit.ToneWarning
+	case sess.State == agent.Working || sess.State == agent.Starting:
+		tone = kit.ToneInfo
+	}
+	ended := sess.State == agent.Done
+	head := []layout.Node{kit.Badge{Text: sess.State.String(), Tone: tone}.Layout(),
+		layout.Label{NodeBase: layout.NodeBase{W: layout.Grow(1)}, Text: sess.Tool, Style: subtle, Truncate: true}}
+	if t := ago(s.agents.clock.Sub(sess.Changed)); t != "" && (ended || sess.State.Attention()) {
+		head = append(head, layout.Label{Text: t, Style: subtle})
+	}
+	if ended {
+		head = append(head, kit.Action{ID: agentForgetPrefix + sess.ID, Icon: layout.IconClose, Glyph: "✕", Tooltip: "Remove from the list"}.Layout())
+	}
+	title := sess.Title()
+	if title == "" {
+		title = "No prompt yet"
+	}
+	var name layout.Node = layout.Label{Text: title, Style: body, Truncate: true}
+	if s.agents.renaming == sess.ID {
+		in := s.agents.name.Layout(idAgentName, s.focused() == PaneSessions)
+		in.W = layout.Grow(1)
+		name = in
+	}
+	rows := []layout.Node{layout.Row{NodeBase: layout.NodeBase{Gap: 1}, Align: layout.AlignCenter, Children: head}, name}
+	switch {
+	case sess.Error != "":
+		rows = append(rows, layout.Label{Text: sess.Error, Style: layout.TextStyle{Color: layout.ColorDanger}, Truncate: true})
+	case sess.Prompt != "" && sess.Prompt != title:
+		rows = append(rows, layout.Label{Text: "› " + sess.Prompt, Style: subtle, Truncate: true})
+	}
+	rows = append(rows, s.agentPlaces(sess)...)
+	if ended && resumable(sess.ID) {
+		rows = append(rows, linkRow(agentResumePrefix+sess.ID, "Resume", "Continue this session in a new terminal"))
+	}
+	tip := title
+	if s.agents.renaming == "" {
+		tip += "  (double-click to rename)"
+	}
+	return layout.Col{
+		NodeBase: layout.NodeBase{ID: agentPrefix + sess.ID, PadLeft: 1, PadRight: 1, PadBottom: 1, Tooltip: tip, Box: layout.Box{Interactive: true, Round: true}},
+		Children: rows,
+	}
+}
+
+// agentPlaces is a line per repo the session works in — its name, branch
+// and changed files — each with its changes to review on a line of its
+// own, so neither crowds the other in a narrow sidebar.
+func (s *State) agentPlaces(sess *agent.Session) []layout.Node {
+	places := sess.Places
+	if len(places) == 0 && sess.Cwd != "" { // not in a repository, or not looked at yet
+		rel, err := filepath.Rel(s.rootAbs(), sess.Cwd)
+		places = []agent.Place{{Top: sess.Cwd, Files: len(sess.Files), Outside: err == nil && !filepath.IsLocal(rel)}}
+	}
+	var out []layout.Node
+	for i, p := range places {
+		meta := filepath.Base(p.Top)
+		if p.Branch != "" {
+			meta += " · " + p.Branch
+		}
+		switch {
+		case p.Files == 1:
+			meta += " · 1 file changed"
+		case p.Files > 1:
+			meta += fmt.Sprintf(" · %d files changed", p.Files)
+		}
+		out = append(out, layout.Label{Text: meta, Style: subtle, Truncate: true})
+		// A session in the workspace that changed nothing has no changes of
+		// its own: the workspace's are someone else's. One running in a
+		// folder outside it (a worktree) has.
+		if p.Files > 0 || i == 0 && p.Outside {
+			label := "Review changes"
+			if len(places) > 1 {
+				label += " in " + filepath.Base(p.Top)
+			}
+			out = append(out, linkRow(agentChangesPrefix+sess.ID+"\x00"+p.Top, label, "Changes in "+tildePath(p.Top)))
+		}
+	}
+	return out
+}
+
+// linkRow is a text action on a line of its own.
+func linkRow(id, label, tip string) layout.Node {
+	return layout.Row{Children: []layout.Node{
+		layout.Button{NodeBase: layout.NodeBase{ID: id, NoPadding: true, Tooltip: tip}, Label: label, Style: layout.TextStyle{Color: layout.ColorAccent}, Plain: true},
+		layout.NewSpacer(),
+	}}
+}
+
+// ago is a duration in its largest unit ("" under a minute).
+func ago(d time.Duration) string {
+	switch {
+	case d < time.Minute:
+		return ""
+	case d < time.Hour:
+		return strconv.Itoa(int(d/time.Minute)) + "m"
+	case d < 24*time.Hour:
+		return strconv.Itoa(int(d/time.Hour)) + "h"
+	}
+	return strconv.Itoa(int(d/(24*time.Hour))) + "d"
+}

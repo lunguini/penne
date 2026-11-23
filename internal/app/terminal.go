@@ -198,6 +198,7 @@ func (s *State) startTerminal(dir, hist string, fx flatte.Effects[State]) *termi
 		func(s *State, code int, err error) {
 			if err == nil {
 				tm.exited, tm.code = true, code
+				s.endSessions(tm.id)
 			}
 		})
 	return tm
@@ -249,6 +250,7 @@ func (s *State) closeTerminal(i int, forget bool) {
 		tm.hist.Remove()
 	}
 	tm.screen.Close()
+	s.endSessions(tm.id)
 	t.list = append(t.list[:i], t.list[i+1:]...)
 	t.cur = min(t.cur, len(t.list)-1)
 	if len(t.list) == 0 {

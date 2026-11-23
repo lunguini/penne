@@ -1,0 +1,163 @@
+package app
+
+import (
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/lunguini/flatte"
+	"github.com/lunguini/flatte/flatest"
+
+	"github.com/lunguini/penne/internal/agent"
+	"github.com/lunguini/penne/internal/term"
+)
+
+func wroteFile(session, cwd, file string, sec int) agent.Event {
+	return agent.Event{Name: "PostToolUse", At: time.Unix(int64(sec), 0), Payload: map[string]any{
+		"hook_event_name": "PostToolUse", "session_id": session, "cwd": cwd, "tool_name": "Edit",
+		"tool_input": map[string]any{"file_path": file}}}
+}
+
+// A session begun in one repo that edits another shows both, with their
+// branches, and each one's changes open on their own.
+func TestSessionShowsEveryRepoItWorksIn(t *testing.T) {
+	base := gitWorkspace(t, map[string]string{"notes.md": "a\n"}, nil)
+	api := gitWorkspace(t, map[string]string{"a.txt": "a\n", "b.txt": "b\n"}, map[string]string{"a.txt": "agent\n", "b.txt": "mine\n"})
+	gitIn(t, api, "checkout", "-q", "-b", "feat/auth")
+	withReports(t,
+		hookReport("UserPromptSubmit", "s1", "", 1, "cwd", base, "prompt", "move billing to auth"),
+		wroteFile("s1", base, filepath.Join(api, "a.txt"), 2),
+		hookReport("UserPromptSubmit", "s1", "", 3, "cwd", base, "prompt", "yep"),
+	)
+	d := openWorkspace(t, base, 200)
+	d.State().sizes.sessionsW = 60
+	text := frameText(d.Frame())
+	name := filepath.Base(api)
+	for _, want := range []string{"move billing to auth", "› yep", name + " · feat/auth · 1 file changed", "Review changes in " + name} {
+		if !strings.Contains(text, want) {
+			t.Fatalf("frame lacks %q:\n%s", want, text)
+		}
+	}
+	if n := strings.Count(text, "Review changes"); n != 1 {
+		t.Fatalf("%d reviews, want only the changed repo's:\n%s", n, text)
+	}
+	clickText(t, d, "Review changes in", 0, 200, flatte.MouseLeft, 1)
+	cl := d.State().shownChanges()
+	if cl == nil || len(cl.rows) != 1 || cl.rows[0].Path != "a.txt" {
+		t.Fatalf("the repo's list: %+v", cl)
+	}
+}
+
+func TestRenameSession(t *testing.T) {
+	withReports(t, hookReport("UserPromptSubmit", "s1", "0", 1, "prompt", "refactor the lexer"))
+	d := flatest.Start(App(New(copyFixture(t))), 160)
+	t.Cleanup(d.Close)
+	d.Settle()
+	s := d.State()
+	s.terms.list = []*terminal{fakeTerminal(t)}
+	sess := s.agents.sessions["s1"]
+	rename := func(text string, end flatte.Key) {
+		t.Helper()
+		clickText(t, d, sess.Title(), 60, 160, flatte.MouseLeft, 2)
+		if s.agents.renaming != "s1" || s.focused() != PaneSessions {
+			t.Fatalf("double-click: renaming %q focus %v", s.agents.renaming, s.focused())
+		}
+		typeText(d, text) // over the selected title
+		d.Send(key(end))
+		d.Settle()
+	}
+	rename("Lexer", flatte.KeyEnter)
+	if sess.Name != "Lexer" || s.agents.renaming != "" || s.termName(s.terms.list[0]) != "Lexer" {
+		t.Fatalf("name %q, tab %q", sess.Name, s.termName(s.terms.list[0]))
+	}
+	rename("nope", flatte.KeyEscape)
+	if sess.Name != "Lexer" {
+		t.Fatalf("Esc kept %q", sess.Name)
+	}
+	s.terms.open = false
+	d.Send(flatte.MenuEvent{ID: mRenameAgent}) // the shown terminal's session
+	typeText(d, " ")
+	clickText(t, d, "README.md", 0, 40, flatte.MouseLeft, 1) // a press elsewhere keeps it
+	if sess.Name != "" || sess.Title() != "refactor the lexer" {
+		t.Fatalf("an empty name: %q %q", sess.Name, sess.Title())
+	}
+}
+
+func TestSessionsOutliveARelaunchAndResume(t *testing.T) {
+	withState(t)
+	root := restoreRoot(t, map[string]string{"a.txt": "a\n"})
+	withReports(t, hookReport("UserPromptSubmit", "s-1", "0", 1, "cwd", root, "prompt", "refactor the lexer"))
+	d := launch(t, root)
+	d.State().agents.sessions["s-1"].Name = "Lexer"
+	if !d.State().keepState() {
+		t.Fatal("not kept")
+	}
+	d.Close()
+
+	withReports(t)
+	var in *term.Queue
+	old := startTerm
+	startTerm = func(_ []string, _ string, _ []string, _, _ int, q *term.Queue) (*term.Proc, error) {
+		in = q
+		return nil, os.ErrNotExist
+	}
+	t.Cleanup(func() { startTerm = old })
+	d = launch(t, root)
+	s := d.State()
+	text := frameText(d.Frame())
+	for _, want := range []string{"Ended", "Lexer", "Resume"} {
+		if !strings.Contains(text, want) {
+			t.Fatalf("relaunch lacks %q:\n%s", want, text)
+		}
+	}
+	// A terminal that cannot start leaves the session ended.
+	clickText(t, d, "Resume", 60, 160, flatte.MouseLeft, 1)
+	if in == nil || s.agents.sessions["s-1"].State != agent.Done {
+		t.Fatalf("state %v", s.agents.sessions["s-1"].State)
+	}
+	clickText(t, d, "✕", 125, 160, flatte.MouseLeft, 1)
+	if len(s.agents.sessions) != 0 {
+		t.Fatal("still listed")
+	}
+}
+
+func TestAgentsListScrolls(t *testing.T) {
+	var evs []agent.Event
+	for i := range 30 {
+		evs = append(evs, hookReport("UserPromptSubmit", fmt.Sprint("s", i), "", 100-i, "prompt", fmt.Sprintf("work on part %02d", i)))
+	}
+	withReports(t, evs...)
+	d := flatest.Start(App(New(copyFixture(t))), 160)
+	t.Cleanup(d.Close)
+	d.Settle()
+	if strings.Contains(frameText(d.Frame()), "part 29") {
+		t.Fatal("all 30 fit: the test proves nothing")
+	}
+	r := d.State().rects[idAgentsView]
+	for range 60 {
+		d.Send(flatte.MouseEvent{X: r.X + 3, Y: r.Y + 3, Button: flatte.MouseWheelDown, Action: flatte.MousePress})
+	}
+	d.Settle()
+	if text := frameText(d.Frame()); !strings.Contains(text, "part 29") || strings.Contains(text, "part 00") {
+		t.Fatalf("not at the end:\n%s", text)
+	}
+}
+
+func TestWaitingTimeIsShown(t *testing.T) {
+	withReports(t, hookReport("UserPromptSubmit", "s1", "", 1, "prompt", "run the migration"), hookReport("PermissionRequest", "s1", "", 2, "tool_name", "Bash"),
+		hookReport("UserPromptSubmit", "s2", "", 2+4*60, "prompt", "something else entirely"))
+	d := flatest.Start(App(New(copyFixture(t))), 160)
+	t.Cleanup(d.Close)
+	d.Settle()
+	if text := frameText(d.Frame()); !strings.Contains(text, " 4m") {
+		t.Fatalf("no waiting time:\n%s", text)
+	}
+	for d, want := range map[time.Duration]string{-time.Hour: "", 59 * time.Second: "", time.Minute: "1m", 90 * time.Minute: "1h", 50 * time.Hour: "2d"} {
+		if got := ago(d); got != want {
+			t.Errorf("ago(%v) = %q", d, got)
+		}
+	}
+}

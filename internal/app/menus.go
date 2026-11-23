@@ -36,6 +36,7 @@ const (
 	mConnectClaude = "agents.connect"
 	mSettings      = "file.settings"
 	mNewAgent      = "agents.new"
+	mRenameAgent   = "agents.rename"
 	mNextTab       = "view.nextTab"
 	mPrevTab       = "view.prevTab"
 	mShowChanges   = "review.changes"
@@ -99,6 +100,7 @@ func Menus(s *State) []flatte.Menu {
 	if s.agents.installed {
 		connect.Label = "Disconnect Claude Code"
 	}
+	rename := flatte.MenuItem{ID: mRenameAgent, Label: "Rename Session…", Disabled: s.currentSession() == nil}
 	noTerm := len(s.terms.list) == 0
 	closeTerm := flatte.MenuItem{ID: mCloseTerminal, Label: "Close Terminal", Disabled: noTerm}
 	clear := item(mClearTerm, "Clear", cmdChord('k'))
@@ -133,7 +135,7 @@ func Menus(s *State) []flatte.Menu {
 		}},
 		{Title: "View", Items: []flatte.MenuItem{files, agents, termItem, sep, nextTab, prevTab, sep, splitItem, splitDown}},
 		{Title: "Review", Items: []flatte.MenuItem{item(mChangedFiles, "Changed Files", cmdChord('d', flatte.ModShift, flatte.ModAlt)), changes, sep, nextChange, prevChange}},
-		{Title: "Agents", Items: []flatte.MenuItem{item(mNewAgent, "New Agent Session", cmdChord('n', flatte.ModAlt)), sep, connect}},
+		{Title: "Agents", Items: []flatte.MenuItem{item(mNewAgent, "New Agent Session", cmdChord('n', flatte.ModAlt)), rename, sep, connect}},
 		{Title: "Terminal", Items: []flatte.MenuItem{
 			item(mNewTerm, "New Terminal", cmdChord('t')),
 			closeTerm, sep, clear, sep, next, prev,
@@ -174,6 +176,10 @@ func (s *State) menu(id string, fx flatte.Effects[State]) {
 		s.openSettings(fx)
 	case mNewAgent:
 		s.newAgentSession(fx)
+	case mRenameAgent:
+		if sess := s.currentSession(); sess != nil {
+			s.renameSession(sess)
+		}
 	case mConnectClaude:
 		if s.agents.installed {
 			s.disconnectClaude(fx)

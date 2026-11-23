@@ -6,12 +6,13 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/lunguini/flatte"
-	"github.com/lunguini/flatte/flatui/kit"
-	"github.com/lunguini/flatte/flatui/layout"
+	"github.com/lunguini/flatte/flatui"
 
 	"github.com/lunguini/penne/internal/agent"
+	"github.com/lunguini/penne/internal/vcs"
 )
 
 // Layout IDs of the Agents pane.
@@ -28,6 +29,12 @@ type agentState struct {
 	err       error  // why it could not
 	installed bool   // Penne's hook is in Claude Code's settings
 	checked   bool   // installed has been read
+
+	clock    time.Time // now, for how long sessions have waited (a tick old)
+	scroll   int       // the list's offset, in lines
+	wheel    float64   // trackpad scrolling not yet a line
+	renaming string    // the session whose name is being edited ("": none)
+	name     flatui.TextField
 }
 
 // settingsPath is Claude Code's settings file; tests point it elsewhere.
@@ -71,20 +78,93 @@ func (s *State) startAgents(fx flatte.Effects[State]) {
 			}
 		},
 		func(s *State, e agent.Event) { s.agentReport(e, fx) })
+	flatte.Every(fx, "agents.clock", agentClockEvery, func(s *State, now time.Time) { s.agents.clock = now })
 	s.checkHooks(fx)
 }
 
 // agentReport folds one report into the sessions; a report of an agent
 // that may have changed files lists its working tree's changes afresh.
 func (s *State) agentReport(e agent.Event, fx flatte.Effects[State]) {
+	id, _ := e.Payload["session_id"].(string)
+	was, files := "", 0
+	if sess := s.agents.sessions[id]; sess != nil {
+		was, files = sess.Cwd, len(sess.Files)
+	}
 	s.agents.sessions.Apply(e)
+	if e.At.After(s.agents.clock) {
+		s.agents.clock = e.At
+	}
+	sess := s.agents.sessions[id]
+	if sess == nil {
+		return
+	}
+	if sess.Root == "" {
+		sess.Root = s.rootAbs()
+	}
 	switch e.Name {
 	case "PostToolUse", "Stop", "SessionEnd":
-		id, _ := e.Payload["session_id"].(string)
-		if sess := s.agents.sessions[id]; sess != nil {
-			s.refreshChanges(sess.Cwd, fx)
+		s.refreshChanges(sess.Cwd, fx)
+		for _, p := range sess.Places[min(1, len(sess.Places)):] { // the other repos it works in
+			s.refreshChanges(p.Top, fx)
 		}
 	}
+	switch {
+	case e.Name == "SessionStart", e.Name == "UserPromptSubmit", e.Name == "Stop", sess.Cwd != was, len(sess.Files) != files:
+		s.locate(sess, fx)
+	}
+}
+
+// agentClockEvery is how often the waiting times move on.
+const agentClockEvery = 30 * time.Second
+
+// placeOf finds a folder's working tree; tests swap it.
+var placeOf = vcs.Place
+
+// locate finds, off the loop, the working trees and branches sess works
+// in. A newer look supersedes an older one.
+func (s *State) locate(sess *agent.Session, fx flatte.Effects[State]) {
+	id, root, dirs, files := sess.ID, s.rootAbs(), sess.Dirs(), append([]string(nil), sess.Files...)
+	flatte.Latest(fx, "agents.places:"+id,
+		func(ctx context.Context) ([]agent.Place, error) {
+			return findPlaces(ctx, root, dirs, files), ctx.Err()
+		},
+		func(s *State, places []agent.Place, err error) {
+			if sess := s.agents.sessions[id]; sess != nil && err == nil {
+				sess.Places = places
+			}
+		})
+}
+
+// findPlaces is the working trees holding dirs, each with how many of
+// files it holds (a nested tree counts its own).
+func findPlaces(ctx context.Context, root string, dirs, files []string) []agent.Place {
+	var out []agent.Place
+	index := map[string]int{}
+	for _, d := range dirs {
+		if ctx.Err() != nil {
+			return nil
+		}
+		top, branch, err := placeOf(ctx, d)
+		if err != nil {
+			continue
+		}
+		if _, ok := index[top]; !ok {
+			index[top] = len(out)
+			out = append(out, agent.Place{Top: top, Branch: branch, Outside: !inTree(top, root) && !inTree(root, top)})
+		}
+	}
+	for _, f := range files {
+		for d := filepath.Dir(realPath(f)); ; d = filepath.Dir(d) {
+			if i, ok := index[d]; ok {
+				out[i].Files++
+				break
+			}
+			if d == filepath.Dir(d) {
+				break
+			}
+		}
+	}
+	return out
 }
 
 // checkHooks reads whether Penne's hook is in Claude Code's settings.
@@ -165,117 +245,6 @@ func (s *State) disconnectClaude(fx flatte.Effects[State]) {
 	s.setHooks(false, path, fx)
 }
 
-// agentClick handles a press in the Agents pane: Connect, or a session
-// (showing its terminal). It reports whether it was one.
-func (s *State) agentClick(target string, fx flatte.Effects[State]) bool {
-	if target == idAgentConnect {
-		s.connectClaude(fx)
-		return true
-	}
-	id, ok := strings.CutPrefix(target, agentPrefix)
-	if !ok {
-		return false
-	}
-	s.focus.Select(int(PaneSessions))
-	if sess, ok := s.agents.sessions[id]; ok && sess.Terminal != "" {
-		for i, tm := range s.terms.list {
-			if strconv.Itoa(tm.id) == sess.Terminal {
-				s.terms.open, s.terms.cur = true, i
-				s.focus.Select(int(PaneTerminal))
-			}
-		}
-	}
-	return true
-}
-
-// agentRows is the Agents pane's body: the sessions (waiting ones first),
-// or how to get some.
-func (s *State) agentRows() []layout.Node {
-	a := &s.agents
-	shown := a.sessions.Ordered()
-	switch {
-	case a.err != nil:
-		return []layout.Node{emptyState("Agents unavailable", "Penne could not listen for agent reports: "+a.err.Error(), true)}
-	case len(shown) == 0 && a.checked && !a.installed:
-		return []layout.Node{emptyState("No agent sessions", "Connect Claude Code to see each claude session in Penne's terminals here, with its exact state.", true,
-			layout.Button{NodeBase: layout.NodeBase{ID: idAgentConnect}, Label: "Connect Claude Code…"})}
-	case len(shown) == 0:
-		return []layout.Node{emptyState("No agent sessions", "Run claude in a terminal (⌘J); its sessions show here with their state.", true)}
-	}
-	var rows []layout.Node
-	for _, sess := range shown {
-		rows = append(rows, agentRow(sess, s.reviewable(sess)))
-	}
-	return rows
-}
-
-// agentRow is one session: its state (and tool), its last prompt, and its
-// folder and changed files.
-func agentRow(sess *agent.Session, review bool) layout.Node {
-	// The state is a kit.Badge in the theme's status tones: attention
-	// warning, working info, errors danger, ended neutral (the badge always
-	// says the state, so color is never alone).
-	tone := kit.ToneNeutral
-	switch {
-	case sess.State == agent.Errored:
-		tone = kit.ToneDanger
-	case sess.State.Attention():
-		tone = kit.ToneWarning
-	case sess.State == agent.Working || sess.State == agent.Starting:
-		tone = kit.ToneInfo
-	}
-	head := []layout.Node{kit.Badge{Text: sess.State.String(), Tone: tone}.Layout()}
-	if sess.Tool != "" {
-		head = append(head, layout.Label{Text: sess.Tool, Style: subtle, Truncate: true})
-	}
-	title := sess.Title
-	if sess.Error != "" {
-		title = sess.Error
-	}
-	if title == "" {
-		title = "No prompt yet"
-	}
-	meta := filepath.Base(sess.Cwd) + " · "
-	if n := len(sess.Files); n > 0 {
-		meta += strconv.Itoa(n) + " file"
-		if n > 1 {
-			meta += "s"
-		}
-		meta += " changed · "
-	}
-	// The folder and changed files in full, then the session's action on
-	// its own line, so neither crowds the other in a narrow sidebar.
-	foot := []layout.Node{layout.Label{Text: strings.TrimSuffix(meta, " · "), Style: subtle, Truncate: true}}
-	if review {
-		foot = append(foot, layout.Row{Children: []layout.Node{
-			layout.Button{NodeBase: layout.NodeBase{ID: agentChangesPrefix + sess.ID, NoPadding: true}, Label: "Review changes", Style: layout.TextStyle{Color: layout.ColorAccent}, Plain: true},
-			layout.NewSpacer(),
-		}})
-	}
-	return layout.Col{
-		NodeBase: layout.NodeBase{ID: agentPrefix + sess.ID, PadLeft: 1, PadRight: 1, PadBottom: 1, Box: layout.Box{Interactive: true, Round: true}},
-		Children: append([]layout.Node{
-			layout.Row{NodeBase: layout.NodeBase{Gap: 1}, Align: layout.AlignCenter, Children: head},
-			layout.Label{Text: title, Style: body, Truncate: true},
-		}, foot...),
-	}
-}
-
-// reviewable reports a session with changes of its own to list: one in a
-// folder outside the workspace (its own worktree), or one whose tools
-// changed files. A session in the workspace that changed nothing has
-// none: the workspace's changes are someone else's.
-func (s *State) reviewable(sess *agent.Session) bool {
-	if sess.Cwd == "" {
-		return false
-	}
-	if len(sess.Files) > 0 {
-		return true
-	}
-	rel, err := filepath.Rel(s.rootAbs(), sess.Cwd)
-	return err == nil && !filepath.IsLocal(rel)
-}
-
 // tildePath writes a path under the home directory as ~/….
 func tildePath(p string) string {
 	if home, err := filepathHome(); err == nil && strings.HasPrefix(p, home+string(filepath.Separator)) {
@@ -319,6 +288,11 @@ func (s *State) newAgentSession(fx flatte.Effects[State]) {
 // startAgentIn opens a terminal in dir that runs the agent command, named
 // label until the agent sets a title.
 func (s *State) startAgentIn(dir, label string, fx flatte.Effects[State]) {
+	s.runAgentIn(dir, label, s.settings.cfg.Agents.AgentCommand(), fx)
+}
+
+// runAgentIn is startAgentIn with the command to run.
+func (s *State) runAgentIn(dir, label, command string, fx flatte.Effects[State]) *terminal {
 	s.terms.open = true
 	tm := s.newTerminalIn(dir, fx)
 	if label == "" {
@@ -326,7 +300,8 @@ func (s *State) startAgentIn(dir, label string, fx flatte.Effects[State]) {
 	}
 	tm.label = label
 	if !tm.exited {
-		tm.in.Push([]byte(s.settings.cfg.Agents.AgentCommand() + "\r")) // typed at the shell's prompt
+		tm.in.Push([]byte(command + "\r")) // typed at the shell's prompt
 	}
 	s.focus.Select(int(PaneTerminal))
+	return tm
 }
