@@ -166,7 +166,7 @@ func TestHookCommandDelivers(t *testing.T) {
 
 func TestInstallKeepsOtherSettingsAndUninstallRestoresThem(t *testing.T) {
 	path := filepath.Join(t.TempDir(), ".claude", "settings.json")
-	if ok, err := Installed(path); err != nil || ok {
+	if _, ok, err := Installed(path); err != nil || ok {
 		t.Fatalf("missing file: installed %v, %v", ok, err)
 	}
 	os.MkdirAll(filepath.Dir(path), 0o755)
@@ -175,7 +175,7 @@ func TestInstallKeepsOtherSettingsAndUninstallRestoresThem(t *testing.T) {
 	if err := Install(path); err != nil {
 		t.Fatal(err)
 	}
-	if ok, _ := Installed(path); !ok {
+	if _, ok, _ := Installed(path); !ok {
 		t.Fatal("not installed")
 	}
 	if err := Install(path); err != nil { // twice adds nothing

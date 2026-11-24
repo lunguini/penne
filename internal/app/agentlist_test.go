@@ -161,3 +161,56 @@ func TestWaitingTimeIsShown(t *testing.T) {
 		}
 	}
 }
+
+func TestSubagentsShowUnderTheirSession(t *testing.T) {
+	evs := []agent.Event{hookReport("UserPromptSubmit", "s1", "", 1, "prompt", "look into the auth flow")}
+	for i := range 8 {
+		evs = append(evs, hookReport("SubagentStart", "s1", "", 2, "agent_id", fmt.Sprint("a", i), "agent_type", fmt.Sprint("Kind", i)))
+	}
+	evs = append(evs, hookReport("PermissionRequest", "s1", "", 3, "agent_id", "a7", "tool_name", "Bash"))
+	withReports(t, evs...)
+	d := flatest.Start(App(New(copyFixture(t))), 160)
+	t.Cleanup(d.Close)
+	d.Settle()
+	text := frameText(d.Frame())
+	for _, want := range []string{"↳ Kind0", "↳ Kind7", "asks Bash", "+3 more", "Needs permission"} {
+		if !strings.Contains(text, want) {
+			t.Fatalf("frame lacks %q:\n%s", want, text)
+		}
+	}
+	if strings.Contains(text, "Kind5") || strings.Index(text, "Kind7") > strings.Index(text, "Kind0") {
+		t.Fatalf("the asking one is not first of six lines:\n%s", text)
+	}
+}
+
+// Hooks an older Penne installed keep working, and offer the new events.
+func TestOlderHooksOfferAnUpdate(t *testing.T) {
+	path, _ := settingsPath()
+	t.Cleanup(func() { os.Remove(path); os.Remove(path + ".penne-backup") })
+	if err := agent.Install(path); err != nil {
+		t.Fatal(err)
+	}
+	b, _ := os.ReadFile(path)
+	if err := os.WriteFile(path, []byte(strings.Replace(string(b), `"SubagentStart"`, `"Other"`, 1)), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	withReports(t, hookReport("UserPromptSubmit", "s1", "", 1, "prompt", "refactor the lexer"))
+	d := flatest.Start(App(New(copyFixture(t))), 160)
+	t.Cleanup(d.Close)
+	d.Settle()
+	s := d.State()
+	if !s.agents.installed || !s.agents.outdated || connectLabel(s) != "Update Claude Code Connection…" {
+		t.Fatalf("installed %v outdated %v, menu %q", s.agents.installed, s.agents.outdated, connectLabel(s))
+	}
+	clickText(t, d, "Update connection…", 60, 160, flatte.MouseLeft, 1)
+	d.Answer(flatte.DialogResult{Button: 0})
+	d.Settle()
+	if _, all, _ := agent.Installed(path); !all || s.agents.outdated || connectLabel(s) != "Disconnect Claude Code" {
+		t.Fatal("not updated")
+	}
+	d.Send(flatte.MenuEvent{ID: mConnectClaude})
+	d.Settle()
+	if some, _, _ := agent.Installed(path); some || s.agents.installed {
+		t.Fatal("Disconnect left a hook")
+	}
+}

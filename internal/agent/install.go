@@ -28,6 +28,7 @@ const HookCommand = `[ -n "$` + EnvHookURL + `" ] && curl -s -m 2 -o /dev/null -
 var HookEvents = []string{
 	"SessionStart", "UserPromptSubmit", "PreToolUse", "PostToolUse", "PostToolUseFailure",
 	"PermissionRequest", "Notification", "Stop", "StopFailure", "SessionEnd",
+	"SubagentStart", "SubagentStop",
 }
 
 // SettingsPath is the user's Claude Code settings file.
@@ -42,20 +43,23 @@ func SettingsPath() (string, error) {
 // ours reports a hook command Penne added.
 func ours(cmd string) bool { return strings.Contains(cmd, "$"+EnvHookURL) }
 
-// Installed reports whether the settings at path have Penne's hook for
-// every event.
-func Installed(path string) (bool, error) {
+// Installed reports whether the settings at path have Penne's hook, and
+// whether for every event (an older Penne's has fewer).
+func Installed(path string) (some, all bool, err error) {
 	s, err := readSettings(path)
 	if err != nil {
-		return false, err
+		return false, false, err
 	}
 	hooks, _ := s["hooks"].(map[string]any)
+	all = true
 	for _, ev := range HookEvents {
-		if !hasOurs(hooks[ev]) {
-			return false, nil
+		if hasOurs(hooks[ev]) {
+			some = true
+		} else {
+			all = false
 		}
 	}
-	return true, nil
+	return some, all, nil
 }
 
 func hasOurs(groups any) bool {

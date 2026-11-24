@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -230,6 +231,12 @@ func (s *State) agentsBody() layout.Node {
 		return note(emptyState("No agent sessions", "Run claude in a terminal (⌘J); its sessions show here with their state.", true))
 	}
 	var rows []layout.Node
+	if a.outdated {
+		rows = append(rows, layout.Col{NodeBase: layout.NodeBase{PadLeft: 1, PadRight: 1, PadBottom: 1}, Children: []layout.Node{
+			layout.Label{Text: "This Penne can also show subagents.", Style: subtle, Wrap: true},
+			linkRow(idAgentConnect, "Update connection…", "Add Penne's hook for the events it now listens to"),
+		}})
+	}
 	for _, sess := range shown {
 		rows = append(rows, s.agentRow(sess))
 	}
@@ -281,6 +288,7 @@ func (s *State) agentRow(sess *agent.Session) layout.Node {
 	case sess.Prompt != "" && sess.Prompt != title:
 		rows = append(rows, layout.Label{Text: "› " + sess.Prompt, Style: subtle, Truncate: true})
 	}
+	rows = append(rows, subagentRows(sess)...)
 	rows = append(rows, s.agentPlaces(sess)...)
 	if ended && resumable(sess.ID) {
 		rows = append(rows, linkRow(agentResumePrefix+sess.ID, "Resume", "Continue this session in a new terminal"))
@@ -293,6 +301,48 @@ func (s *State) agentRow(sess *agent.Session) layout.Node {
 		NodeBase: layout.NodeBase{ID: agentPrefix + sess.ID, PadLeft: 1, PadRight: 1, PadBottom: 1, Tooltip: tip, Box: layout.Box{Interactive: true, Round: true}},
 		Children: rows,
 	}
+}
+
+// maxSubagents is how many of a session's subagents are listed.
+const maxSubagents = 6
+
+// subagentRows is a line per running subagent: what it does, and its tool
+// or that it asks for a permission (those first).
+func subagentRows(sess *agent.Session) []layout.Node {
+	subs := slices.Clone(sess.Subagents)
+	slices.SortStableFunc(subs, func(a, b agent.Subagent) int {
+		switch {
+		case a.Asking == b.Asking:
+			return 0
+		case a.Asking:
+			return -1
+		}
+		return 1
+	})
+	var out []layout.Node
+	for i, a := range subs {
+		if i == maxSubagents-1 && len(subs) > maxSubagents {
+			out = append(out, layout.Label{NodeBase: layout.NodeBase{PadLeft: 2}, Text: fmt.Sprintf("+%d more", len(subs)-i), Style: subtle})
+			break
+		}
+		kind := a.Type
+		if kind == "" {
+			kind = "subagent"
+		}
+		what, tip := a.Description, kind+": "+a.Description
+		if what == "" {
+			what, tip = kind, kind
+		}
+		now := layout.Label{Text: a.Tool, Style: subtle}
+		if a.Asking {
+			now.Text, now.Style = strings.TrimSpace("asks "+a.Tool), layout.TextStyle{Color: layout.ColorWarning}
+		}
+		out = append(out, layout.Row{NodeBase: layout.NodeBase{Gap: 1, Tooltip: tip}, Children: []layout.Node{
+			layout.Label{NodeBase: layout.NodeBase{W: layout.Grow(1)}, Text: "↳ " + what, Style: subtle, Truncate: true},
+			now,
+		}})
+	}
+	return out
 }
 
 // agentPlaces is a line per repo the session works in — its name, branch

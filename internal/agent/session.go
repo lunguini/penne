@@ -51,6 +51,11 @@ type Session struct {
 	Started  time.Time `json:"started"`
 	Changed  time.Time `json:"-"` // when State last changed
 	Last     time.Time `json:"last"`
+
+	Subagents []Subagent `json:"-"` // running ones, in the order they started
+	launches  []launch   // subagents being started
+	turnOver  bool       // its own turn is done (subagents may still run)
+	subAsks   bool       // the permission it waits for is a subagent's
 }
 
 // Place is a git working tree a session works in.
@@ -75,6 +80,9 @@ func (s *Session) Title() string {
 // ask takes a prompt: the last one, and the goal until a prompt says
 // enough to be one ("hi" or "/model" gives way to the next).
 func (s *Session) ask(prompt string) {
+	if strings.HasPrefix(strings.TrimSpace(prompt), "<task-notification") {
+		return // a background task reporting back, not the user
+	}
 	s.Prompt = firstLine(prompt)
 	if s.Prompt != "" && (s.Goal == "" || slight(s.Goal) && !slight(s.Prompt)) {
 		s.Goal = s.Prompt
@@ -116,6 +124,7 @@ func (s *Session) Dirs() []string {
 // End marks the session ended at t.
 func (s *Session) End(t time.Time) {
 	s.Tool = ""
+	s.noSubagents()
 	if s.State != Done {
 		s.State, s.Changed = Done, t
 	}
@@ -230,36 +239,54 @@ func (ss Sessions) Apply(e Event) bool {
 		s = &Session{ID: id, State: Starting, Started: e.At, Changed: e.At}
 		ss[id] = s
 	}
-	if cwd := e.str("cwd"); cwd != "" {
-		s.Cwd = cwd
+	sub := e.str("agent_id") // the subagent it comes from ("": the session itself)
+	if cwd := e.str("cwd"); cwd != "" && (sub == "" || s.Cwd == "") {
+		s.Cwd = cwd // a subagent may run in a worktree of its own
 	}
 	if e.Terminal != "" {
 		s.Terminal = e.Terminal
 	}
 	s.Last = e.At
 	set := func(st State) {
+		if st == Working && s.subAsks && s.asking() {
+			st = NeedsPermission // the rest goes on, but a subagent waits for the user
+		}
 		if s.State != st {
 			s.State, s.Changed = st, e.At
 		}
 	}
+	if sub != "" {
+		s.applySubagent(e, sub, set)
+		return true
+	}
 	switch e.Name {
 	case "SessionStart":
+		if src := e.str("source"); src != "compact" {
+			s.noSubagents()
+			s.turnOver = false
+		}
 		if e.str("source") == "resume" {
 			s.Resumed = true
 		}
 		set(NeedsInput)
 	case "UserPromptSubmit":
 		s.ask(e.str("prompt"))
+		s.launches, s.turnOver, s.subAsks = nil, false, false
+		for i := range s.Subagents { // nothing is asked while the user types
+			s.Subagents[i].Asking = false
+		}
 		s.Tool, s.Error = "", ""
 		set(Working)
 	case "PreToolUse":
-		s.Tool = e.str("tool_name")
+		s.Tool, s.turnOver = e.str("tool_name"), false
+		s.launching(e)
 		set(Working)
 	case "PostToolUse", "PostToolUseFailure":
 		if fileTools[e.str("tool_name")] {
 			s.touch(e.toolInput("file_path"))
 		}
 		s.Tool = ""
+		s.launched(e)
 		set(Working)
 	case "PermissionRequest":
 		s.Tool = e.str("tool_name")
@@ -274,10 +301,10 @@ func (ss Sessions) Apply(e Event) bool {
 			}
 		}
 	case "Stop":
-		s.Tool = ""
-		set(Idle)
+		s.stopped(e, set)
 	case "StopFailure":
 		s.Tool, s.Error = "", firstLine(e.str("error"))
+		s.noSubagents()
 		set(Errored)
 	case "SessionEnd":
 		if s.Empty() {

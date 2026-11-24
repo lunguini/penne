@@ -36,6 +36,7 @@ const (
 	mConnectClaude = "agents.connect"
 	mSettings      = "file.settings"
 	mNewAgent      = "agents.new"
+	mDisconnect    = "agents.disconnect"
 	mRenameAgent   = "agents.rename"
 	mNextTab       = "view.nextTab"
 	mPrevTab       = "view.prevTab"
@@ -97,8 +98,13 @@ func Menus(s *State) []flatte.Menu {
 	prevChange := item(mPrevChange, "Previous Change", cmdChord('[', flatte.ModAlt))
 	nextChange.Disabled, prevChange.Disabled = s.shownDiff() == nil, s.shownDiff() == nil
 	connect := flatte.MenuItem{ID: mConnectClaude, Label: "Connect Claude Code…", Disabled: s.agents.url == ""}
-	if s.agents.installed {
-		connect.Label = "Disconnect Claude Code"
+	agentItems := []flatte.MenuItem{connect}
+	switch {
+	case s.agents.outdated:
+		agentItems[0].Label = "Update Claude Code Connection…"
+		agentItems = append(agentItems, flatte.MenuItem{ID: mDisconnect, Label: "Disconnect Claude Code"})
+	case s.agents.installed:
+		agentItems[0].Label = "Disconnect Claude Code"
 	}
 	rename := flatte.MenuItem{ID: mRenameAgent, Label: "Rename Session…", Disabled: s.currentSession() == nil}
 	noTerm := len(s.terms.list) == 0
@@ -135,7 +141,7 @@ func Menus(s *State) []flatte.Menu {
 		}},
 		{Title: "View", Items: []flatte.MenuItem{files, agents, termItem, sep, nextTab, prevTab, sep, splitItem, splitDown}},
 		{Title: "Review", Items: []flatte.MenuItem{item(mChangedFiles, "Changed Files", cmdChord('d', flatte.ModShift, flatte.ModAlt)), changes, sep, nextChange, prevChange}},
-		{Title: "Agents", Items: []flatte.MenuItem{item(mNewAgent, "New Agent Session", cmdChord('n', flatte.ModAlt)), rename, sep, connect}},
+		{Title: "Agents", Items: append([]flatte.MenuItem{item(mNewAgent, "New Agent Session", cmdChord('n', flatte.ModAlt)), rename, sep}, agentItems...)},
 		{Title: "Terminal", Items: []flatte.MenuItem{
 			item(mNewTerm, "New Terminal", cmdChord('t')),
 			closeTerm, sep, clear, sep, next, prev,
@@ -180,8 +186,10 @@ func (s *State) menu(id string, fx flatte.Effects[State]) {
 		if sess := s.currentSession(); sess != nil {
 			s.renameSession(sess)
 		}
+	case mDisconnect:
+		s.disconnectClaude(fx)
 	case mConnectClaude:
-		if s.agents.installed {
+		if s.agents.installed && !s.agents.outdated {
 			s.disconnectClaude(fx)
 		} else {
 			s.connectClaude(fx)

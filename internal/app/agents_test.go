@@ -104,7 +104,7 @@ func TestConnectClaudeAsksThenInstalls(t *testing.T) {
 	d.Send(flatte.MenuEvent{ID: mConnectClaude})
 	d.Answer(flatte.DialogResult{Button: 0}) // Connect
 	d.Settle()
-	if ok, err := agent.Installed(path); !ok || err != nil || !s.agents.installed {
+	if _, ok, err := agent.Installed(path); !ok || err != nil || !s.agents.installed {
 		t.Fatalf("not installed: %v %v %v", ok, err, s.agents.installed)
 	}
 	if connectLabel(s) != "Disconnect Claude Code" {
@@ -112,7 +112,7 @@ func TestConnectClaudeAsksThenInstalls(t *testing.T) {
 	}
 	d.Send(flatte.MenuEvent{ID: mConnectClaude})
 	d.Settle()
-	if ok, _ := agent.Installed(path); ok || s.agents.installed {
+	if ok, _, _ := agent.Installed(path); ok || s.agents.installed {
 		t.Fatal("Disconnect left the hook")
 	}
 }

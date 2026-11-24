@@ -28,6 +28,7 @@ type agentState struct {
 	url       string // the receiver's URL ("" when it could not start)
 	err       error  // why it could not
 	installed bool   // Penne's hook is in Claude Code's settings
+	outdated  bool   // but not for every event Penne now listens to
 	checked   bool   // installed has been read
 
 	clock    time.Time // now, for how long sessions have waited (a tick old)
@@ -170,15 +171,18 @@ func findPlaces(ctx context.Context, root string, dirs, files []string) []agent.
 // checkHooks reads whether Penne's hook is in Claude Code's settings.
 func (s *State) checkHooks(fx flatte.Effects[State]) {
 	flatte.Go(fx, "agents.check",
-		func(context.Context) (bool, error) {
+		func(context.Context) ([2]bool, error) {
 			p, err := settingsPath()
 			if err != nil {
-				return false, err
+				return [2]bool{}, err
 			}
-			return agent.Installed(p)
+			some, all, err := agent.Installed(p)
+			return [2]bool{some, all}, err
 		},
-		func(s *State, ok bool, err error) {
-			s.agents.installed, s.agents.checked = ok && err == nil, true
+		func(s *State, has [2]bool, err error) {
+			a := &s.agents
+			a.checked = true
+			a.installed, a.outdated = has[0] && err == nil, has[0] && !has[1] && err == nil
 		})
 }
 
@@ -199,11 +203,15 @@ func (s *State) connectClaude(fx flatte.Effects[State]) {
 		s.notice = "Could not find Claude Code's settings: " + err.Error()
 		return
 	}
+	title, ok := "Show Claude Code sessions in Penne?", "Connect"
+	if s.agents.outdated {
+		title, ok = "Update Penne's connection to Claude Code?", "Update"
+	}
 	flatte.Alert(fx, "agents.connect", flatte.AlertDialog{
-		Title: "Show Claude Code sessions in Penne?",
+		Title: title,
 		Message: "Penne will add a hook to " + tildePath(path) + " for " + strconv.Itoa(len(agent.HookEvents)) +
 			" Claude Code events. It reports a session's state to Penne only when claude runs in a Penne terminal, and does nothing elsewhere. The current file is kept as settings.json.penne-backup; Disconnect removes the hook.",
-		Buttons: []string{"Connect", "Cancel"},
+		Buttons: []string{ok, "Cancel"},
 	}, func(s *State, button int, err error) {
 		if err != nil || button != 0 {
 			return
@@ -226,10 +234,10 @@ func (s *State) setHooks(on bool, path string, fx flatte.Effects[State]) {
 			case err != nil:
 				s.notice = "Claude Code settings not changed: " + err.Error()
 			case on:
-				s.agents.installed = true
+				s.agents.installed, s.agents.outdated = true, false
 				s.notice = "Connected: claude sessions in Penne's terminals show under Agents (new terminals)"
 			default:
-				s.agents.installed = false
+				s.agents.installed, s.agents.outdated = false, false
 				s.notice = "Disconnected Claude Code"
 			}
 		})
