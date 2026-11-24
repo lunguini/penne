@@ -165,7 +165,7 @@ func (s *State) expand(id string) {
 
 // App wires the state into a Flatte application.
 func App(s *State) flatte.App[State] {
-	return flatte.App[State]{State: s, Init: Init, Handle: Handle, View: View, Menus: Menus,
+	return flatte.App[State]{State: s, Init: Init, Handle: Handle, View: View, Menus: Menus, ContextMenu: ContextMenu,
 		Panic: func(s *State, p flatte.Panic, fx flatte.Effects[State]) { s.onPanic(p, fx) }}
 }
 
@@ -241,6 +241,7 @@ func Handle(s *State, ev flatte.Event, fx flatte.Effects[State]) {
 		s.wide = e.Width >= sessionsHideBelow
 		s.leaveHidden()
 	case flatte.MenuEvent:
+		s.contextChoice(e)
 		s.menu(e.ID, fx)
 	case flatte.ClipboardEvent: // Edit ▸ Paste read the clipboard
 		s.pasteText(e.Text, fx)

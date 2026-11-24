@@ -194,6 +194,10 @@ func (s *State) menu(id string, fx flatte.Effects[State]) {
 		} else {
 			s.connectClaude(fx)
 		}
+	case mCopyPath:
+		if p := s.copyPath(s.file.path); p != "" {
+			fx.SetClipboard(p)
+		}
 	case mSplit:
 		s.splitEditor(false)
 	case mSplitDown:
