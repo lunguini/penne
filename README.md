@@ -23,6 +23,7 @@ Penne from source with your GitHub git login:
 
 ```bash
 brew tap lunguini/penne https://github.com/lunguini/penne
+brew trust --formula lunguini/penne/penne
 brew install penne
 ```
 
