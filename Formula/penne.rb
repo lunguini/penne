@@ -3,8 +3,8 @@ class Penne < Formula
   desc "Review-first IDE for working with coding agents"
   homepage "https://github.com/lunguini/penne"
   url "https://github.com/lunguini/penne.git",
-      tag:      "v0.0.2",
-      revision: "c4850fb01626bcb2fa41771d9c8218cf15e9a3ee"
+      tag:      "v0.0.3",
+      revision: "01809c78d9e4a09e41b16cfd972efb694211249c"
   license "MIT"
   head "https://github.com/lunguini/penne.git", branch: "main"
 
