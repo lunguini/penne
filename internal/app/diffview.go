@@ -165,7 +165,13 @@ func (s *State) loadDiff(path, rev string, fx flatte.Effects[State]) {
 			if filepath.IsAbs(path) {
 				dir, rel = filepath.Dir(path), filepath.Base(path)
 			}
-			base, err := vcs.Show(ctx, filepath.Join(dir, filepath.FromSlash(rel)), rev)
+			var base vcs.Base
+			var err error
+			if rev == diskRev {
+				base, err = diskBase(root, path)
+			} else {
+				base, err = vcs.Show(ctx, filepath.Join(dir, filepath.FromSlash(rel)), rev)
+			}
 			if err != nil {
 				return l, err
 			}
@@ -477,6 +483,8 @@ func (s *State) diffBar(dv *diffView, g bool, p *theme.Palette) layout.Node {
 	}
 	what := base + " ↔ Working copy"
 	switch {
+	case dv.rev == diskRev:
+		what = "On disk ↔ This version"
 	case dv.base.New && dv.rev == "HEAD":
 		what = "New file (not in HEAD)"
 	case dv.base.New:

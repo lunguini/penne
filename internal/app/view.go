@@ -310,6 +310,9 @@ func (s *State) editorPane(g bool, p *theme.Palette) layout.Node {
 		if s.findShown() {
 			kids = append(kids, s.findBar(g), hrule(g))
 		}
+		if f := s.diskFile(); f != nil {
+			kids = append(kids, s.diskBar(f, g), hrule(g))
+		}
 		if dv := s.shownDiff(); dv != nil {
 			kids = append(kids, s.diffBar(dv, g, p), hrule(g))
 		}

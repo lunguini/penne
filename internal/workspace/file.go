@@ -2,12 +2,15 @@ package workspace
 
 import (
 	"bytes"
+	"crypto/sha256"
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 	"unicode/utf8"
 )
 
@@ -31,6 +34,52 @@ type File struct {
 	Lines        []string
 	CRLF         bool // the first line ending is "\r\n"
 	FinalNewline bool // the file ends with a line ending
+	Version      Version
+}
+
+// Version identifies a file's content: Sum, with the time and size that
+// say without reading that it is likely the same. Gone is no file there.
+type Version struct {
+	Mod  time.Time
+	Size int64
+	Sum  [sha256.Size]byte
+	Gone bool
+}
+
+// Known reports a version that was read (or found gone), not the zero one.
+func (v Version) Known() bool { return v.Gone || v.Sum != [sha256.Size]byte{} }
+
+// Same reports the same content.
+func (v Version) Same(w Version) bool { return v.Gone == w.Gone && v.Sum == w.Sum }
+
+// Current is the version of the file at path now; it is read only when its
+// time or size differ from was's.
+func Current(path string, was Version) (Version, error) {
+	fi, err := os.Stat(path)
+	switch {
+	case errors.Is(err, fs.ErrNotExist):
+		return Version{Gone: true}, nil
+	case err != nil:
+		return Version{}, err
+	case !fi.Mode().IsRegular():
+		return Version{}, fmt.Errorf("read %q: not a regular file", path)
+	}
+	if !was.Gone && fi.ModTime().Equal(was.Mod) && fi.Size() == was.Size {
+		return was, nil
+	}
+	f, err := os.Open(path)
+	if err != nil {
+		return Version{}, err
+	}
+	defer f.Close()
+	if fi, err = f.Stat(); err != nil { // before reading: a write meanwhile shows next time
+		return Version{}, err
+	}
+	h := sha256.New()
+	if _, err := io.Copy(h, f); err != nil {
+		return Version{}, err
+	}
+	return Version{Mod: fi.ModTime(), Size: fi.Size(), Sum: [sha256.Size]byte(h.Sum(nil))}, nil
 }
 
 // ReadFile reads rel (slash-separated, relative to root) as text. It rejects
@@ -64,11 +113,19 @@ func readFile(path, name string) (File, error) {
 		return File{}, err
 	}
 	defer f.Close()
+	fi, err := f.Stat() // before reading: a write meanwhile shows later
+	if err != nil {
+		return File{}, err
+	}
 	data, err := io.ReadAll(io.LimitReader(f, MaxViewBytes+1))
 	if err != nil {
 		return File{}, err
 	}
-	return Parse(name, data)
+	file, err := Parse(name, data)
+	if err == nil {
+		file.Version = Version{Mod: fi.ModTime(), Size: fi.Size(), Sum: sha256.Sum256(data)}
+	}
+	return file, err
 }
 
 // Parse reads data as the text of rel the way ReadFile does: it rejects
@@ -108,27 +165,28 @@ func splitLines(s string) []string {
 // when finalNewline is set. The write is atomic: a temporary file in the
 // same directory is written, synced, and renamed over the target, so a
 // crash leaves either the old file or the new one. An existing file keeps
-// its permission bits; a new one is created 0644.
-func WriteFile(root, rel string, lines []string, crlf, finalNewline bool) error {
+// its permission bits; a new one is created 0644. It returns the version
+// written.
+func WriteFile(root, rel string, lines []string, crlf, finalNewline bool) (Version, error) {
 	if !filepath.IsLocal(filepath.FromSlash(rel)) {
-		return fmt.Errorf("write %q: path escapes workspace", rel)
+		return Version{}, fmt.Errorf("write %q: path escapes workspace", rel)
 	}
 	return writeFile(filepath.Join(root, filepath.FromSlash(rel)), rel, lines, crlf, finalNewline)
 }
 
 // WritePath is WriteFile for a file anywhere, by its absolute path.
-func WritePath(path string, lines []string, crlf, finalNewline bool) error {
+func WritePath(path string, lines []string, crlf, finalNewline bool) (Version, error) {
 	if !filepath.IsAbs(path) {
-		return fmt.Errorf("write %q: not an absolute path", path)
+		return Version{}, fmt.Errorf("write %q: not an absolute path", path)
 	}
 	return writeFile(path, path, lines, crlf, finalNewline)
 }
 
-func writeFile(path, name string, lines []string, crlf, finalNewline bool) error {
+func writeFile(path, name string, lines []string, crlf, finalNewline bool) (Version, error) {
 	mode := os.FileMode(0o644)
 	if info, err := os.Stat(path); err == nil {
 		if !info.Mode().IsRegular() {
-			return fmt.Errorf("write %q: not a regular file", name)
+			return Version{}, fmt.Errorf("write %q: not a regular file", name)
 		}
 		mode = info.Mode().Perm()
 	}
@@ -142,23 +200,30 @@ func writeFile(path, name string, lines []string, crlf, finalNewline bool) error
 	}
 	tmp, err := os.CreateTemp(filepath.Dir(path), "."+filepath.Base(path)+".penne-*")
 	if err != nil {
-		return err
+		return Version{}, err
 	}
 	defer os.Remove(tmp.Name()) // no-op after a successful rename
 	if _, err := tmp.WriteString(content); err != nil {
 		tmp.Close()
-		return err
+		return Version{}, err
 	}
 	if err := tmp.Chmod(mode); err != nil {
 		tmp.Close()
-		return err
+		return Version{}, err
 	}
 	if err := tmp.Sync(); err != nil {
 		tmp.Close()
-		return err
+		return Version{}, err
 	}
 	if err := tmp.Close(); err != nil {
-		return err
+		return Version{}, err
 	}
-	return os.Rename(tmp.Name(), path)
+	fi, err := os.Stat(tmp.Name()) // the rename keeps its time
+	if err != nil {
+		return Version{}, err
+	}
+	if err := os.Rename(tmp.Name(), path); err != nil {
+		return Version{}, err
+	}
+	return Version{Mod: fi.ModTime(), Size: fi.Size(), Sum: sha256.Sum256([]byte(content))}, nil
 }

@@ -86,7 +86,7 @@ func (s *State) loadState(terms bool, fx flatte.Effects[State]) {
 // snapshot is the workspace's state now.
 func (s *State) snapshot() restore.Workspace {
 	w := restore.Workspace{
-		Tabs: tabsOut(s.tabs), Views: map[string]restore.View{}, Unsaved: map[string]string{},
+		Tabs: tabsOut(s.tabs), Views: map[string]restore.View{}, Unsaved: map[string]string{}, Bases: map[string]string{},
 		TreeW: s.sizes.treeW, SessionsW: s.sizes.sessionsW, TermRows: s.sizes.termRows,
 		HideTree: s.hideTree, HideSessions: s.hideSessions, TermOpen: s.terms.open, Term: s.terms.cur,
 		Recent: append([]string(nil), s.recent...), Sessions: s.agents.sessions.Keep(s.rootAbs()),
@@ -117,6 +117,9 @@ func (s *State) snapshot() restore.Workspace {
 		w.Views[path] = viewOut(sels, primary, f.scroll)
 		if f.doc.Dirty() {
 			t := f.doc.Text()
+			if f.ver.Known() && !f.ver.Gone {
+				w.Bases[path] = hex.EncodeToString(f.ver.Sum[:])
+			}
 			w.Unsaved[path] = strings.Join(t.LinesRange(nil, 0, t.Lines()), "\n")
 		}
 	}
@@ -251,7 +254,7 @@ func (s *State) applyState(w restore.Workspace, terms bool, fx flatte.Effects[St
 	}
 	for p := range want {
 		text, dirty := w.Unsaved[p]
-		s.loadRestored(p, text, dirty, fx)
+		s.loadRestored(p, text, dirty, w.Bases[p], fx)
 	}
 	if shown != "" {
 		s.file = s.files[shown]
@@ -280,7 +283,7 @@ func tabsIn(tabs []restore.Tab) []editorTab {
 // loadRestored loads path off the loop as a restored buffer: unsaved is its
 // text (when dirty), put over the file on disk as one undoable edit — or,
 // the file gone, as a new unsaved file — and its view goes back.
-func (s *State) loadRestored(path, unsaved string, dirty bool, fx flatte.Effects[State]) {
+func (s *State) loadRestored(path, unsaved string, dirty bool, base string, fx flatte.Effects[State]) {
 	if _, ok := s.files[path]; ok {
 		return // already open, or loading
 	}
@@ -329,6 +332,11 @@ func (s *State) loadRestored(path, unsaved string, dirty bool, fx flatte.Effects
 			f := r.l.openFile(path, nil)
 			if dirty {
 				f.doc = r.doc
+				// Edited over another version than is there now: the check
+				// of the disk finds the two differ, and asks.
+				if b, err := hex.DecodeString(base); err == nil && len(b) == len(f.ver.Sum) && [len(f.ver.Sum)]byte(b) != f.ver.Sum {
+					f.ver = workspace.Version{Sum: [len(f.ver.Sum)]byte(b)}
+				}
 			}
 			s.files[path] = f
 			s.restoreView(f)

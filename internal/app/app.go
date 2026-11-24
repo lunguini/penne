@@ -47,6 +47,7 @@ type State struct {
 	focus      flatui.FocusRing
 	editorRows int                 // visible code lines, from the last LayoutEvent
 	editorBody layout.Rect         // the code view's rect, from the last LayoutEvent
+	checking   bool                // files on disk are being looked at
 	jumps      map[string]place    // where files being opened are to show, by path
 	paneBodies map[int]layout.Rect // the other panes' code views, by pane, likewise
 	dragging   bool                // a selection drag in the code view is in progress
@@ -175,6 +176,7 @@ func Init(s *State, fx flatte.Effects[State]) {
 	s.scan(fx)
 	s.loadSettings(fx)
 	s.startAgents(fx)
+	s.watchDisk(fx)
 }
 
 func (s *State) applyScan(t workspace.Tree, err error) {
@@ -446,7 +448,7 @@ func (s *State) mouse(m flatte.MouseEvent, fx flatte.Effects[State]) {
 		s.focus.Select(int(PaneEditor))
 		return
 	}
-	if m.Button == flatte.MouseLeft && (s.settingsClick(m, fx) || s.diffClick(m.Target) || s.changesClick(m.Target, fx)) {
+	if m.Button == flatte.MouseLeft && (s.settingsClick(m, fx) || s.diskClick(m.Target, fx) || s.diffClick(m.Target) || s.changesClick(m.Target, fx)) {
 		return
 	}
 	if s.settingsShown() && (m.Button == flatte.MouseWheelUp || m.Button == flatte.MouseWheelDown) && s.overSettings(m.Target) {

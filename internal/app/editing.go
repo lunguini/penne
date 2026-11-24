@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"errors"
 	"math"
 	"slices"
 	"strconv"
@@ -31,6 +32,10 @@ type openFile struct {
 	origin   vcs.Origin // set for a file that is not the workspace's own
 	scroll   int        // first visible line
 	frac     float64    // and how far past its top the view is, 0 ≤ frac < 1 (smooth scrolling in a window)
+
+	ver   workspace.Version // what the buffer was read from or saved as
+	disk  *diskChange       // the file on disk is another version now
+	asked place             // the position it was last opened at
 
 	saving  bool
 	saveErr error
@@ -83,6 +88,7 @@ func (l loaded) openFile(path string, err error) *openFile {
 		return o
 	}
 	o.doc = editor.New(l.text)
+	o.ver = l.file.Version
 	o.crlf, o.final = l.file.CRLF, l.file.FinalNewline
 	o.lang, o.colors, o.origin = l.lang, l.colors, l.origin
 	return o
@@ -345,19 +351,31 @@ func (s *State) saveFile(f *openFile, fx flatte.Effects[State]) {
 	f.saving, f.saveErr = true, nil
 	f.doc.Checkpoint()
 	path, version, root := f.path, f.doc.Version(), s.root
-	text, crlf, final := f.doc.Text(), f.crlf, f.final
+	text, crlf, final, was := f.doc.Text(), f.crlf, f.final, f.ver
 	flatte.Go(fx, "file.save",
-		func(context.Context) (struct{}, error) {
-			return struct{}{}, writeIn(root, path, text.LinesRange(nil, 0, text.Lines()), crlf, final)
+		func(context.Context) (workspace.Version, error) {
+			if was.Known() {
+				if now, err := workspace.Current(onDisk(root, path), was); err == nil && !now.Same(was) {
+					return now, errChangedOnDisk
+				}
+			}
+			return writeIn(root, path, text.LinesRange(nil, 0, text.Lines()), crlf, final)
 		},
-		func(s *State, _ struct{}, err error) {
+		func(s *State, v workspace.Version, err error) {
 			g, ok := s.files[path]
 			if !ok || s.root != root {
 				return
 			}
 			g.saving, g.saveErr = false, err
-			if err == nil {
+			switch {
+			case err == nil:
 				g.doc.MarkSaved(version)
+				g.ver, g.disk = v, nil
+			case errors.Is(err, errChangedOnDisk):
+				g.disk = &diskChange{ver: v, blocked: true}
+				if g.closeAfterSave && s.tabIndex(path) >= 0 {
+					s.open(path, fx) // where it is asked
+				}
 			}
 			s.closeSavedTabs(fx)
 			s.continueAfterSave(fx)

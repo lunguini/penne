@@ -37,6 +37,7 @@ type Workspace struct {
 
 	Views   map[string]View   `json:"views,omitempty"`   // where each open file was
 	Unsaved map[string]string `json:"unsaved,omitempty"` // unsaved files' text
+	Bases   map[string]string `json:"bases,omitempty"`   // and the SHA-256 of the file each edits
 
 	TreeW, SessionsW, TermRows int    `json:",omitempty"`
 	HideTree, HideSessions     bool   `json:",omitempty"`

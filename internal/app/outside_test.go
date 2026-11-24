@@ -141,8 +141,8 @@ func TestLinkSearch(t *testing.T) {
 	}
 }
 
-// Opening a file again shows what is on disk now, unless it has edits.
-func TestOpenAtReadsAgain(t *testing.T) {
+// Opening a file again asks when the disk has another version.
+func TestOpenAtChecksTheDisk(t *testing.T) {
 	withState(t)
 	root := restoreRoot(t, map[string]string{"a.txt": "one\n"})
 	d := launch(t, root)
@@ -162,13 +162,17 @@ func TestOpenAtReadsAgain(t *testing.T) {
 	}
 	os.WriteFile(filepath.Join(root, "a.txt"), []byte("one\ntwo\n"), 0o644)
 	again()
+	if s.file.disk == nil || s.file.doc.Lines() != 1 {
+		t.Fatalf("a change on disk: asked %v, %d lines", s.file.disk != nil, s.file.doc.Lines())
+	}
+	press(t, d, idDiskUse)
 	if s.file.doc.Lines() != 2 || s.file.doc.Cursor().Line != 1 {
 		t.Fatalf("%d lines, cursor %v", s.file.doc.Lines(), s.file.doc.Cursor())
 	}
 	s.file.doc.Insert("mine")
 	os.WriteFile(filepath.Join(root, "a.txt"), []byte("other\n"), 0o644)
 	again()
-	if !strings.Contains(s.file.doc.Line(1), "mine") {
-		t.Fatal("unsaved edits were replaced")
+	if s.file.disk == nil || !strings.Contains(s.file.doc.Line(1), "mine") {
+		t.Fatal("unsaved edits: not asked, or replaced")
 	}
 }

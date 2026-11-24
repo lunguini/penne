@@ -4,7 +4,6 @@ import (
 	"context"
 	"os"
 	"path/filepath"
-	"slices"
 	"strconv"
 	"strings"
 
@@ -28,7 +27,7 @@ func readIn(root, path string) (workspace.File, error) {
 	return workspace.ReadFile(root, path)
 }
 
-func writeIn(root, path string, lines []string, crlf, final bool) error {
+func writeIn(root, path string, lines []string, crlf, final bool) (workspace.Version, error) {
 	if filepath.IsAbs(path) {
 		return workspace.WritePath(path, lines, crlf, final)
 	}
@@ -115,8 +114,8 @@ type place struct {
 	line, col int
 }
 
-// openAt shows p in a preview tab, at its position. A file already open
-// and unedited is read again: an agent may have changed it since.
+// openAt shows p in a preview tab, at its position. A file already open is
+// checked against the disk at once: an agent may have changed it since.
 func (s *State) openAt(p place, fx flatte.Effects[State]) {
 	if !filepath.IsAbs(p.path) {
 		s.reveal(p.path)
@@ -127,8 +126,9 @@ func (s *State) openAt(p place, fx flatte.Effects[State]) {
 	s.jumps[p.path] = p
 	s.openTab(p.path, false, fx)
 	if f, ok := s.files[p.path]; ok && f.ready() {
-		s.reread(p, fx)
 		s.jump(f)
+		f.asked = p
+		s.checkDisk([]*openFile{f}, fx)
 	}
 }
 
@@ -154,44 +154,6 @@ func (s *State) jump(f *openFile) {
 	if s.file == f {
 		s.clampScroll()
 	}
-}
-
-// reread replaces p's unedited buffer when the file on disk differs.
-func (s *State) reread(p place, fx flatte.Effects[State]) {
-	f := s.files[p.path]
-	if f == nil || !f.ready() || f.doc.Dirty() || f.saving {
-		return
-	}
-	root, path, text, version := s.root, p.path, f.doc.Text(), f.doc.Version()
-	type result struct {
-		l       loaded
-		changed bool
-	}
-	flatte.Latest(fx, "file.reread:"+path,
-		func(ctx context.Context) (result, error) {
-			l, err := loadFile(ctx, root, path)
-			if err != nil {
-				return result{}, err
-			}
-			return result{l, !slices.Equal(l.file.Lines, text.LinesRange(nil, 0, text.Lines()))}, nil
-		},
-		func(s *State, r result, err error) {
-			if err != nil || !r.changed || s.root != root || s.files[path] != f || f.doc.Version() != version {
-				return
-			}
-			g := r.l.openFile(path, nil)
-			sels, primary := f.doc.Sels()
-			g.doc.SetSels(sels, primary)
-			g.scroll, g.frac = f.scroll, f.frac
-			s.files[path] = g
-			if s.file == f {
-				s.file = g
-				s.clampScroll()
-			}
-			s.jumps[path] = p
-			s.jump(g)
-			s.colorize(g, fx)
-		})
 }
 
 // openLink opens the file the terminal's text at m names: the one match,

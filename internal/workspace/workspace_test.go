@@ -8,6 +8,7 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+	"time"
 )
 
 func write(t *testing.T, root, rel, content string) {
@@ -185,7 +186,7 @@ func TestWriteFileRoundTripsAndIsAtomic(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if err := WriteFile(root, "f.txt", f.Lines, f.CRLF, f.FinalNewline); err != nil {
+		if _, err := WriteFile(root, "f.txt", f.Lines, f.CRLF, f.FinalNewline); err != nil {
 			t.Fatal(err)
 		}
 		got, _ := os.ReadFile(filepath.Join(root, "f.txt"))
@@ -200,7 +201,7 @@ func TestWriteFileRoundTripsAndIsAtomic(t *testing.T) {
 		if err := os.Chmod(p, 0o755); err != nil {
 			t.Fatal(err)
 		}
-		if err := WriteFile(root, "x.sh", []string{"#!/bin/sh", "echo hi"}, false, true); err != nil {
+		if _, err := WriteFile(root, "x.sh", []string{"#!/bin/sh", "echo hi"}, false, true); err != nil {
 			t.Fatal(err)
 		}
 		if info, _ := os.Stat(p); info.Mode().Perm() != 0o755 {
@@ -213,23 +214,23 @@ func TestWriteFileRoundTripsAndIsAtomic(t *testing.T) {
 			t.Errorf("temp file left behind: %s", de.Name())
 		}
 	}
-	if err := WriteFile(root, "new/dir/n.txt", []string{"x"}, false, true); err == nil {
+	if _, err := WriteFile(root, "new/dir/n.txt", []string{"x"}, false, true); err == nil {
 		t.Error("write into a missing directory succeeded")
 	}
-	if err := WriteFile(root, "../escape", []string{"x"}, false, true); err == nil {
+	if _, err := WriteFile(root, "../escape", []string{"x"}, false, true); err == nil {
 		t.Error("escaping path accepted")
 	}
 	if err := os.Mkdir(filepath.Join(root, "d"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := WriteFile(root, "d", []string{"x"}, false, true); err == nil {
+	if _, err := WriteFile(root, "d", []string{"x"}, false, true); err == nil {
 		t.Error("overwrote a directory")
 	}
 }
 
 func TestReadAndWritePath(t *testing.T) {
 	p := filepath.Join(t.TempDir(), "a.txt")
-	if err := WritePath(p, []string{"a", "b"}, false, true); err != nil {
+	if _, err := WritePath(p, []string{"a", "b"}, false, true); err != nil {
 		t.Fatal(err)
 	}
 	if f, err := ReadPath(p); err != nil || len(f.Lines) != 2 || f.Path != p {
@@ -238,10 +239,46 @@ func TestReadAndWritePath(t *testing.T) {
 	if _, err := ReadPath("a.txt"); err == nil {
 		t.Error("read a relative path")
 	}
-	if WritePath("a.txt", nil, false, false) == nil {
+	if _, err := WritePath("a.txt", nil, false, false); err == nil {
 		t.Error("wrote a relative path")
 	}
 	if _, err := ReadPath(filepath.Dir(p)); err == nil {
 		t.Error("read a folder")
+	}
+}
+
+func TestVersions(t *testing.T) {
+	p := filepath.Join(t.TempDir(), "a.txt")
+	os.WriteFile(p, []byte("one\n"), 0o644)
+	f, err := ReadPath(p)
+	if err != nil || !f.Version.Known() {
+		t.Fatal(f.Version, err)
+	}
+	now, err := Current(p, f.Version)
+	if err != nil || now != f.Version {
+		t.Fatalf("unchanged: %+v %v", now, err)
+	}
+	// Touched, the content the same.
+	later := f.Version.Mod.Add(time.Hour)
+	os.Chtimes(p, later, later)
+	if now, _ = Current(p, f.Version); !now.Same(f.Version) || !now.Mod.Equal(later) {
+		t.Fatalf("touched: %+v", now)
+	}
+	w, err := WritePath(p, []string{"two"}, false, true)
+	if err != nil || w.Same(f.Version) {
+		t.Fatalf("written: %+v %v", w, err)
+	}
+	if now, _ = Current(p, w); now != w {
+		t.Fatalf("the version written is not the file's: %+v, %+v", now, w)
+	}
+	if now, _ = Current(p, f.Version); !now.Same(w) {
+		t.Fatal("a change went unseen")
+	}
+	os.Remove(p)
+	if now, err = Current(p, w); err != nil || !now.Gone || now.Same(w) {
+		t.Fatalf("gone: %+v %v", now, err)
+	}
+	if (Version{}).Known() {
+		t.Error("the zero version is known")
 	}
 }
