@@ -3,6 +3,7 @@ package app
 import (
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -199,5 +200,71 @@ func TestOnlyTheFocusedPanesTabIsAccented(t *testing.T) {
 	s.focus.Select(int(PaneTree))
 	if e := edges(); e[tabPrefix+"0"] != layout.FillBorder || e[other] != layout.FillBorder {
 		t.Fatalf("focus in the files: %v", e)
+	}
+}
+
+// Every pane draws to its own size, whichever one is active: a full-height
+// pane shows all its lines beside two stacked ones, and a pane's scroll
+// place survives a visit to a pane of another height.
+func TestPanesDrawAtTheirOwnSize(t *testing.T) {
+	withState(t)
+	root := restoreRoot(t, map[string]string{"a.txt": numbered(100, nil), "b.txt": "b\nb\nb\n"})
+	d := launch(t, root)
+	d.Resize(160, 50)
+	openAll(t, d, "a.txt")
+	s := d.State()
+	d.Send(cmdChord('\\'))
+	d.Send(cmdChord('\\', flatte.ModShift)) // a | (a / a)
+	d.Settle()
+	openAll(t, d, "b.txt") // the bottom right pane shows a short file
+	leftCol := func() (last string, rows int) {
+		t.Helper()
+		lines := strings.Split(frameText(d.Frame()), "\n")
+		x := s.splitRects[splitBoxPrefix+"r.0"]
+		for _, l := range lines {
+			cells := []rune(l)
+			cell := strings.TrimSpace(string(cells[min(x.X, len(cells)):min(x.X+6, len(cells))]))
+			if n, err := strconv.Atoi(cell); err == nil {
+				last = strconv.Itoa(n)
+				rows++
+			}
+		}
+		return last, rows
+	}
+	d.Send(cmdChord('1'))
+	d.Settle()
+	wantLast, want := leftCol()
+	if full := s.editorRows; want < full || want < 30 {
+		t.Fatalf("active left pane shows %d lines of %d rows", want, full)
+	}
+	for _, k := range []rune{'2', '3'} {
+		d.Send(cmdChord(k))
+		d.Settle()
+		if last, rows := leftCol(); rows != want || last != wantLast {
+			t.Errorf("pane %c active: the left pane shows %d lines to %s, want %d to %s", k, rows, last, want, wantLast)
+		}
+	}
+
+	// The wheel over the inactive left pane stops where its last line is at
+	// its own bottom.
+	r := s.splitRects[splitBoxPrefix+"r.0"]
+	for range 60 {
+		d.Send(flatte.MouseEvent{X: r.X + 10, Y: r.Y + 10, Button: flatte.MouseWheelDown, Action: flatte.MousePress})
+	}
+	d.Settle()
+	if last, rows := leftCol(); rows != want || last != strconv.Itoa(s.files[s.panes[0].path].doc.Lines()) {
+		t.Errorf("scrolled to the end: %d lines to %s", rows, last)
+	}
+
+	// A short pane at its end stays there when a taller one was active.
+	d.Send(cmdChord('2'))
+	d.Settle()
+	s.scrollBy(1000)
+	at := s.file.scroll
+	d.Send(cmdChord('1'))
+	d.Settle()
+	d.Send(cmdChord('2'))
+	if s.file.scroll != at {
+		t.Errorf("scroll %d after visiting the tall pane, was %d", s.file.scroll, at)
 	}
 }

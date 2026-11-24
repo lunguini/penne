@@ -45,15 +45,16 @@ func (p Pane) String() string {
 type State struct {
 	root       string
 	focus      flatui.FocusRing
-	editorRows int                // visible code lines, from the last LayoutEvent
-	editorBody layout.Rect        // the code view's rect, from the last LayoutEvent
-	dragging   bool               // a selection drag in the code view is in progress
-	barDrag    bool               // the editor's scroll bar is held
-	tabDrag    tabDrag            // a tab held to reorder the strip
-	tabRects   []layout.Rect      // the active pane's tabs, from the last layout
-	treeWheel  float64            // trackpad scrolling over the tree not yet a whole row
-	stepWheel  float64            // the same over the code, with line-by-line scrolling
-	termMouse  flatte.MouseButton // a button pressed over a terminal that asked for the mouse, until released
+	editorRows int                 // visible code lines, from the last LayoutEvent
+	editorBody layout.Rect         // the code view's rect, from the last LayoutEvent
+	paneBodies map[int]layout.Rect // the other panes' code views, by pane, likewise
+	dragging   bool                // a selection drag in the code view is in progress
+	barDrag    bool                // the editor's scroll bar is held
+	tabDrag    tabDrag             // a tab held to reorder the strip
+	tabRects   []layout.Rect       // the active pane's tabs, from the last layout
+	treeWheel  float64             // trackpad scrolling over the tree not yet a whole row
+	stepWheel  float64             // the same over the code, with line-by-line scrolling
+	termMouse  flatte.MouseButton  // a button pressed over a terminal that asked for the mouse, until released
 	// termSelecting: a text selection drag in the terminal; termBarDrag: its
 	// scroll bar is held.
 	termSelecting, termBarDrag bool
@@ -306,9 +307,17 @@ func (s *State) adoptLayout(rects map[string]layout.Rect, points map[string]layo
 		s.tree.SetHeight(n)
 		s.treeRows = n
 	}
+	clear(s.paneBodies)
+	for i := range s.panes {
+		if r, ok := rects[paneID(i)+idEditorBody]; ok {
+			if s.paneBodies == nil {
+				s.paneBodies = map[int]layout.Rect{}
+			}
+			s.paneBodies[i] = r
+		}
+	}
 	if r, ok := rects[idEditorBody]; ok {
-		s.editorBody = r
-		s.editorRows = r.H
+		s.useBody(r)
 		s.clampScroll()
 	}
 	if r, ok := rects[idTermBody]; ok {

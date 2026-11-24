@@ -37,6 +37,12 @@ type editorView struct {
 // the plain ones.
 func (s *State) id(base string) string { return s.idp + base }
 
+// paneID is the prefix of pane i's layout IDs while another is active.
+func paneID(i int) string { return panePrefix + strconv.Itoa(i) + ":" }
+
+// useBody makes r the code view's size.
+func (s *State) useBody(r layout.Rect) { s.editorBody, s.editorRows = r, r.H }
+
 // split reports whether the editor shows more than one pane.
 func (s *State) split() bool { return len(s.panes) > 1 }
 
@@ -103,7 +109,14 @@ func (s *State) activatePane(i int) {
 		return
 	}
 	s.panes[s.pane] = s.liveView()
+	if s.paneBodies == nil {
+		s.paneBodies = map[int]layout.Rect{}
+	}
+	s.paneBodies[s.pane] = s.editorBody
 	s.pane = i
+	if r, ok := s.paneBodies[i]; ok {
+		s.useBody(r) // before the load, which keeps the scroll within it
+	}
 	s.load(s.panes[i])
 	s.tabRects = nil // the other pane's; this one's come with the next layout
 	s.focus.Select(int(PaneEditor))
@@ -146,6 +159,7 @@ func (s *State) closeActivePane() {
 // picks the active pane after it.
 func (s *State) removePane(i int) {
 	s.splits.remove(i)
+	clear(s.paneBodies) // renumbered; the next layout has them
 	s.panes = append(s.panes[:i], s.panes[i+1:]...)
 }
 
@@ -203,6 +217,15 @@ func (s *State) paneMouse(m *flatte.MouseEvent) bool {
 	return false
 }
 
+// paneRows is how many lines inactive pane i shows; the active pane's until
+// a layout has told.
+func (s *State) paneRows(i int) int {
+	if r, ok := s.paneBodies[i]; ok {
+		return r.H
+	}
+	return s.editorRows
+}
+
 // scrollView scrolls inactive pane i by lines.
 func (s *State) scrollView(i int, lines float64) {
 	v := &s.panes[i]
@@ -211,7 +234,7 @@ func (s *State) scrollView(i int, lines float64) {
 		return
 	}
 	pos := float64(v.scroll) + v.frac + lines
-	pos = min(max(pos, 0), float64(max(f.doc.Lines()-s.editorRows, 0)))
+	pos = min(max(pos, 0), float64(max(f.doc.Lines()-s.paneRows(i), 0)))
 	whole := math.Floor(pos)
 	v.scroll, v.frac = int(whole), pos-whole
 }
@@ -280,7 +303,12 @@ func (s *State) splitNode(b splitBox, path []int, g bool, p *theme.Palette) layo
 // buffers but sets only its own fields, so drawing it changes nothing.
 func (s *State) viewState(i int, v editorView) *State {
 	c := *s
-	c.idp = panePrefix + strconv.Itoa(i) + ":"
+	c.idp = paneID(i)
+	if r, ok := s.paneBodies[i]; ok {
+		c.useBody(r)
+	} else {
+		c.editorRows = 0 // not laid out yet: as many lines as may fit
+	}
 	c.tabs = v.tabs
 	c.find = findState{}
 	c.focus.Select(int(PaneTree)) // no caret
@@ -292,6 +320,9 @@ func (s *State) viewState(i int, v editorView) *State {
 			fc.doc.SetSels(v.sels, v.primary)
 		}
 		c.file = &fc
+		if c.editorRows > 0 {
+			c.clampScroll() // a pane grown since it was scrolled leaves no gap
+		}
 	}
 	return &c
 }
