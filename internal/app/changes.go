@@ -154,7 +154,7 @@ func (s *State) loadChanges(cl *changeList, fx flatte.Effects[State]) {
 // files its tools changed: the rest are someone else's.
 func (s *State) sessionRows(cl *changeList, set vcs.ChangeSet, rows []changeRow) []changeRow {
 	sess := s.agents.sessions[cl.session]
-	if cl.session == "" || set.Linked || sess == nil {
+	if cl.session == "" || set.Linked || sess == nil || !sess.Detailed() {
 		return rows
 	}
 	mine := map[string]bool{}
@@ -253,7 +253,10 @@ func (s *State) agentChangesClick(target string, fx flatte.Effects[State]) bool 
 		return false
 	}
 	id, top, _ := strings.Cut(id, "\x00")
-	if _, ok := s.agents.sessions[id]; ok && top != "" {
+	if sess, ok := s.agents.sessions[id]; ok && top != "" {
+		if !sess.Detailed() {
+			id = "" // all of the folder's
+		}
 		s.openChanges(top, id, fx)
 	}
 	return true

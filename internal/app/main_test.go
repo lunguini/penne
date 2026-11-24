@@ -1,6 +1,8 @@
 package app
 
 import (
+	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"testing"
@@ -32,6 +34,7 @@ func TestMain(m *testing.M) {
 		close(ch)
 		return fakeReceiver{ch}, nil
 	}
+	listAgents = func(context.Context, string) ([]agent.Listed, error) { return nil, errors.New("off in tests") }
 	code := m.Run()
 	os.RemoveAll(dir)
 	os.Exit(code)

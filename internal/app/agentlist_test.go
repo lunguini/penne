@@ -1,9 +1,11 @@
 package app
 
 import (
+	"context"
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -212,5 +214,92 @@ func TestOlderHooksOfferAnUpdate(t *testing.T) {
 	d.Settle()
 	if some, _, _ := agent.Installed(path); some || s.agents.installed {
 		t.Fatal("Disconnect left a hook")
+	}
+}
+
+func withListing(t *testing.T, ls ...agent.Listed) {
+	t.Helper()
+	old := listAgents
+	listAgents = func(context.Context, string) ([]agent.Listed, error) { return slices.Clone(ls), nil }
+	t.Cleanup(func() { listAgents = old })
+}
+
+// Without hooks, Claude Code's own listing fills the pane: sessions in the
+// workspace first, the rest of the machine's under Elsewhere.
+func TestListedSessionsShowWithoutHooks(t *testing.T) {
+	root := gitWorkspace(t, map[string]string{"a.txt": "a\n"}, map[string]string{"a.txt": "b\n"})
+	withListing(t,
+		agent.Listed{SessionID: "far", Cwd: "/somewhere/web", Name: "web-work", Status: "waiting", WaitingFor: "dialog open"},
+		agent.Listed{SessionID: "near", Cwd: root, Name: "near-work", Status: "busy"},
+	)
+	d := openWorkspace(t, root, 200)
+	text := frameText(d.Frame())
+	near, label, far := strings.Index(text, "near-work"), strings.Index(text, "ELSEWHERE"), strings.Index(text, "web-work")
+	if near < 0 || label < near || far < label {
+		t.Fatalf("order %d %d %d:\n%s", near, label, far, text)
+	}
+	for _, want := range []string{"Working", "Needs input", "dialog open", "Connect Claude Code"} {
+		if !strings.Contains(text, want) {
+			t.Fatalf("lacks %q:\n%s", want, text)
+		}
+	}
+	clickText(t, d, "Show folder's changes", 0, 200, flatte.MouseLeft, 1)
+	if cl := d.State().shownChanges(); cl == nil || cl.session != "" || len(cl.rows) != 1 {
+		t.Fatalf("the folder's changes: %+v", cl)
+	}
+}
+
+// Hooks that are installed yet never run are said to be blocked, with what
+// an administrator needs.
+func TestBlockedHooksAreExplained(t *testing.T) {
+	path, _ := settingsPath()
+	t.Cleanup(func() { os.Remove(path); os.Remove(path + ".penne-backup") })
+	if err := agent.Install(path); err != nil {
+		t.Fatal(err)
+	}
+	d := flatest.Start(App(New(copyFixture(t))), 160)
+	t.Cleanup(d.Close)
+	d.Settle()
+	s := d.State()
+	s.agents.sessions["s"] = &agent.Session{ID: "s", Root: s.rootAbs(), Label: "x", Listed: true, Terminal: "0", State: agent.Working, Silent: true}
+	d.Send(key(flatte.KeyDown))
+	clickText(t, d, "Copy hook for", 60, 160, flatte.MouseLeft, 1)
+	if !strings.Contains(s.notice, "administrator") {
+		t.Fatalf("notice %q", s.notice)
+	}
+	s.agents.sessions["s"].Silent = false
+	if strings.Contains(frameText(d.Frame()), "Copy hook for") {
+		t.Fatal("still said to be blocked")
+	}
+}
+
+func TestListingBacksOffWhenItFails(t *testing.T) {
+	n := 0
+	old := listAgents
+	listAgents = func(context.Context, string) ([]agent.Listed, error) { n++; return nil, os.ErrNotExist }
+	t.Cleanup(func() { listAgents = old })
+	app := App(New(copyFixture(t)))
+	handle := app.Handle
+	app.Handle = func(s *State, ev flatte.Event, fx flatte.Effects[State]) {
+		if k, ok := ev.(flatte.KeyEvent); ok && k.Key == flatte.KeyF12 {
+			s.listSessions(fx)
+			return
+		}
+		handle(s, ev, fx)
+	}
+	d := flatest.Start(app, 160)
+	t.Cleanup(d.Close)
+	d.Settle()
+	for range 2 + retryPolls {
+		d.Send(key(flatte.KeyF12))
+		d.Settle()
+	}
+	if n != maxListFailures {
+		t.Fatalf("asked %d times", n)
+	}
+	d.Send(key(flatte.KeyF12))
+	d.Settle()
+	if n != maxListFailures+1 {
+		t.Fatal("never asks again")
 	}
 }

@@ -32,6 +32,9 @@ type agentState struct {
 	checked   bool   // installed has been read
 
 	clock    time.Time // now, for how long sessions have waited (a tick old)
+	listing  bool      // a listing of sessions is being made
+	failures int       // listings in a row that failed
+	skipped  int       // polls let pass since the last, after failures
 	scroll   int       // the list's offset, in lines
 	wheel    float64   // trackpad scrolling not yet a line
 	renaming string    // the session whose name is being edited ("": none)
@@ -81,6 +84,78 @@ func (s *State) startAgents(fx flatte.Effects[State]) {
 		func(s *State, e agent.Event) { s.agentReport(e, fx) })
 	flatte.Every(fx, "agents.clock", agentClockEvery, func(s *State, now time.Time) { s.agents.clock = now })
 	s.checkHooks(fx)
+	s.listSessions(fx)
+	flatte.Every(fx, "agents.poll", agentPollEvery, func(s *State, _ time.Time) { s.listSessions(fx) })
+}
+
+// agentPollEvery is how often Claude Code is asked for its sessions.
+const agentPollEvery = 5 * time.Second
+
+// After maxListFailures listings in a row failed (no claude, or one too
+// old to list), Penne asks only every retryPolls polls.
+const (
+	maxListFailures = 3
+	retryPolls      = 60
+)
+
+// listAgents and processParents ask for the sessions and processes; tests
+// swap them.
+var (
+	listAgents     = agent.List
+	processParents = agent.Parents
+)
+
+// listSessions asks Claude Code for its live sessions, off the loop, while
+// the pane shows.
+func (s *State) listSessions(fx flatte.Effects[State]) {
+	a := &s.agents
+	if a.listing || s.hideSessions {
+		return
+	}
+	if a.failures >= maxListFailures && a.skipped < retryPolls {
+		a.skipped++
+		return
+	}
+	a.listing, a.skipped = true, 0
+	claude, root := agent.ClaudeOf(s.settings.cfg.Agents.AgentCommand()), s.rootAbs()
+	shells := map[int]string{}
+	for _, tm := range s.terms.list {
+		if tm.proc != nil && !tm.exited {
+			shells[tm.proc.Pid()] = strconv.Itoa(tm.id)
+		}
+	}
+	at := time.Now()
+	flatte.Go(fx, "agents.list",
+		func(ctx context.Context) ([]agent.Listed, error) {
+			ls, err := listAgents(ctx, claude)
+			if err != nil {
+				return nil, err
+			}
+			var parents map[int]int
+			if len(shells) > 0 && len(ls) > 0 {
+				parents = processParents(ctx)
+			}
+			for i := range ls {
+				ls[i].Terminal = agent.Under(ls[i].Pid, parents, shells)
+				ls[i].Inside = inTree(ls[i].Cwd, root)
+			}
+			return ls, nil
+		},
+		func(s *State, ls []agent.Listed, err error) {
+			a := &s.agents
+			a.listing = false
+			if err != nil {
+				a.failures++
+				return
+			}
+			a.failures = 0
+			if at.After(a.clock) {
+				a.clock = at
+			}
+			for _, sess := range a.sessions.Observe(ls, root, at) {
+				s.locate(sess, fx)
+			}
+		})
 }
 
 // agentReport folds one report into the sessions; a report of an agent

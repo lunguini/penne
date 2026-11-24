@@ -101,9 +101,7 @@ func Install(path string) error {
 		if hooks[ev] != nil && gs == nil {
 			return fmt.Errorf("the settings' %s hooks are not a list", ev)
 		}
-		hooks[ev] = append(gs, map[string]any{
-			"hooks": []any{map[string]any{"type": "command", "command": HookCommand, "timeout": 5}},
-		})
+		hooks[ev] = append(gs, hookGroup())
 	}
 	return writeSettings(path, s)
 }

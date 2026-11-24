@@ -22,10 +22,11 @@ const (
 	Idle                  // the turn is done: its result is ready to read
 	Done                  // the session ended
 	Errored               // the turn failed (an API error)
+	Open                  // idle, with nothing known to be ready
 )
 
 func (s State) String() string {
-	return [...]string{"Starting", "Working", "Needs permission", "Needs input", "Ready", "Ended", "Error"}[s]
+	return [...]string{"Starting", "Working", "Needs permission", "Needs input", "Ready", "Ended", "Error", "Open"}[s]
 }
 
 // Attention reports states that wait on a person.
@@ -52,6 +53,15 @@ type Session struct {
 	Changed  time.Time `json:"-"` // when State last changed
 	Last     time.Time `json:"last"`
 
+	Label    string `json:"label,omitempty"`  // Claude Code's name for it
+	Worked   bool   `json:"worked,omitempty"` // it was seen working
+	Reported bool   `json:"-"`                // its hooks report, this run
+	Listed   bool   `json:"-"`                // Claude Code lists it as live
+	Silent   bool   `json:"-"`                // it works, yet its hooks do not report
+
+	worked bool      // since it was first listed
+	busy   time.Time // when it was first seen working
+
 	Subagents []Subagent `json:"-"` // running ones, in the order they started
 	launches  []launch   // subagents being started
 	turnOver  bool       // its own turn is done (subagents may still run)
@@ -74,7 +84,16 @@ func (s *Session) Title() string {
 	if s.Name != "" {
 		return s.Name
 	}
-	return s.Goal
+	if s.Goal != "" {
+		return s.Goal
+	}
+	return s.Label
+}
+
+// Detailed reports a session whose hooks said what it did: its prompts
+// and the files its tools changed.
+func (s *Session) Detailed() bool {
+	return s.Reported || s.Prompt != "" || len(s.Files) > 0
 }
 
 // ask takes a prompt: the last one, and the goal until a prompt says
@@ -124,6 +143,7 @@ func (s *Session) Dirs() []string {
 // End marks the session ended at t.
 func (s *Session) End(t time.Time) {
 	s.Tool = ""
+	s.Listed, s.Reported, s.Silent, s.worked = false, false, false, false
 	s.noSubagents()
 	if s.State != Done {
 		s.State, s.Changed = Done, t
@@ -247,6 +267,7 @@ func (ss Sessions) Apply(e Event) bool {
 		s.Terminal = e.Terminal
 	}
 	s.Last = e.At
+	s.Reported, s.Silent = true, false
 	set := func(st State) {
 		if st == Working && s.subAsks && s.asking() {
 			st = NeedsPermission // the rest goes on, but a subagent waits for the user
@@ -307,6 +328,7 @@ func (ss Sessions) Apply(e Event) bool {
 		s.noSubagents()
 		set(Errored)
 	case "SessionEnd":
+		s.Listed = false
 		if s.Empty() {
 			delete(ss, id) // claude opened and closed (or resumed another): nothing to show
 			return true
@@ -319,7 +341,10 @@ func (ss Sessions) Apply(e Event) bool {
 // Empty reports a session with nothing to show yet: no prompt, no changed
 // file, and no earlier conversation it resumed.
 func (s *Session) Empty() bool {
-	return s.Title() == "" && s.Error == "" && len(s.Files) == 0 && !s.Resumed
+	if s.Listed && !s.Reported || s.Worked && s.Label != "" {
+		return false
+	}
+	return s.Goal == "" && s.Name == "" && s.Error == "" && len(s.Files) == 0 && !s.Resumed
 }
 
 func (s *Session) touch(path string) {

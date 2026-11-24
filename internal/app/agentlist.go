@@ -22,6 +22,7 @@ const (
 	idAgentsView      = "agents.view"    // the list's scrolled window
 	idAgentsContent   = "agents.content" // all of the list
 	idAgentName       = "agent.name"     // the name being edited
+	idAgentCopyHook   = "agents.copyhook"
 	agentResumePrefix = "agent.resume:"
 	agentForgetPrefix = "agent.forget:"
 )
@@ -46,6 +47,11 @@ func (s *State) agentClick(m flatte.MouseEvent, fx flatte.Effects[State]) bool {
 	a := &s.agents
 	if m.Target == idAgentConnect {
 		s.connectClaude(fx)
+		return true
+	}
+	if m.Target == idAgentCopyHook {
+		fx.SetClipboard(agent.ManagedHooks())
+		s.notice = "Copied: managed settings with Penne's hook, for your administrator"
 		return true
 	}
 	if m.Target == idAgentName {
@@ -230,15 +236,35 @@ func (s *State) agentsBody() layout.Node {
 	case len(shown) == 0:
 		return note(emptyState("No agent sessions", "Run claude in a terminal (⌘J); its sessions show here with their state.", true))
 	}
-	var rows []layout.Node
-	if a.outdated {
+	var rows, elsewhere []layout.Node
+	advise := func(text, id, label, tip string) {
 		rows = append(rows, layout.Col{NodeBase: layout.NodeBase{PadLeft: 1, PadRight: 1, PadBottom: 1}, Children: []layout.Node{
-			layout.Label{Text: "This Penne can also show subagents.", Style: subtle, Wrap: true},
-			linkRow(idAgentConnect, "Update connection…", "Add Penne's hook for the events it now listens to"),
+			layout.Label{Text: text, Style: subtle, Wrap: true}, linkRow(id, label, tip),
 		}})
 	}
+	silent := false
 	for _, sess := range shown {
-		rows = append(rows, s.agentRow(sess))
+		silent = silent || sess.Silent && sess.Terminal != "" && sess.State != agent.Done
+	}
+	switch {
+	case !a.checked:
+	case !a.installed:
+		advise("Connect Claude Code to also see prompts, tools, subagents and changed files.", idAgentConnect, "Connect Claude Code…", "Add Penne's hook to Claude Code's settings")
+	case a.outdated:
+		advise("This Penne can also show subagents.", idAgentConnect, "Update connection…", "Add Penne's hook for the events it now listens to")
+	case silent:
+		advise("Claude Code is not running Penne's hook. Your organization may allow only managed hooks, so prompts, tools, subagents and changed files are not shown.", idAgentCopyHook, "Copy hook for your administrator", "Managed settings that run Penne's hook")
+	}
+	for _, sess := range shown {
+		if sess.Root == "" {
+			elsewhere = append(elsewhere, s.agentRow(sess))
+		} else {
+			rows = append(rows, s.agentRow(sess))
+		}
+	}
+	if len(elsewhere) > 0 {
+		rows = append(rows, kit.Section{Title: "Elsewhere"}.Layout())
+		rows = append(rows, elsewhere...)
 	}
 	return layout.Scroll{
 		NodeBase: layout.NodeBase{ID: idAgentsView, W: layout.Grow(1), H: layout.Grow(1)},
@@ -274,6 +300,9 @@ func (s *State) agentRow(sess *agent.Session) layout.Node {
 	title := sess.Title()
 	if title == "" {
 		title = "No prompt yet"
+		if sess.Cwd != "" {
+			title = filepath.Base(sess.Cwd)
+		}
 	}
 	var name layout.Node = layout.Label{Text: title, Style: body, Truncate: true}
 	if s.agents.renaming == sess.ID {
@@ -294,7 +323,10 @@ func (s *State) agentRow(sess *agent.Session) layout.Node {
 		rows = append(rows, linkRow(agentResumePrefix+sess.ID, "Resume", "Continue this session in a new terminal"))
 	}
 	tip := title
-	if s.agents.renaming == "" {
+	switch {
+	case sess.Terminal == "" && !ended:
+		tip += "  (runs outside Penne)"
+	case s.agents.renaming == "":
 		tip += "  (double-click to rename)"
 	}
 	return layout.Col{
@@ -349,7 +381,7 @@ func subagentRows(sess *agent.Session) []layout.Node {
 // and changed files — each with its changes to review on a line of its
 // own, so neither crowds the other in a narrow sidebar.
 func (s *State) agentPlaces(sess *agent.Session) []layout.Node {
-	places := sess.Places
+	places, ended := sess.Places, sess.State == agent.Done
 	if len(places) == 0 && sess.Cwd != "" { // not in a repository, or not looked at yet
 		rel, err := filepath.Rel(s.rootAbs(), sess.Cwd)
 		places = []agent.Place{{Top: sess.Cwd, Files: len(sess.Files), Outside: err == nil && !filepath.IsLocal(rel)}}
@@ -370,6 +402,12 @@ func (s *State) agentPlaces(sess *agent.Session) []layout.Node {
 		// A session in the workspace that changed nothing has no changes of
 		// its own: the workspace's are someone else's. One running in a
 		// folder outside it (a worktree) has.
+		if !sess.Detailed() { // whose changes they are is not known
+			if i == 0 && !ended {
+				out = append(out, linkRow(agentChangesPrefix+sess.ID+"\x00"+p.Top, "Show folder's changes", "Every change in "+tildePath(p.Top)))
+			}
+			continue
+		}
 		if p.Files > 0 || i == 0 && p.Outside {
 			label := "Review changes"
 			if len(places) > 1 {
