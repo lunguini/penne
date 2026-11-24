@@ -166,12 +166,14 @@ func TestAgentSessionChangesSinceItsBranchBegan(t *testing.T) {
 			t.Fatalf("frame lacks %q:\n%s", want, text)
 		}
 	}
-	// Show File cannot open a file outside the workspace.
+	// Show File opens the worktree's file beside the workspace's, and back.
 	d.Send(showChangesKey)
 	d.Settle()
-	if s := d.State(); s.shownDiff() != dv || !strings.Contains(s.notice, "outside the workspace") {
+	if s := d.State(); s.file.path != dv.path || !filepath.IsAbs(s.file.path) || !s.file.ready() {
 		t.Fatalf("⇧⌘D on the session's diff: %q, notice %q", s.file.path, s.notice)
 	}
+	d.State().requestCloseTab(d.State().tabIndex(dv.path), flatte.Effects[State]{})
+	d.State().open(diffTab(diffKey(dv.path, dv.rev)), flatte.Effects[State]{})
 
 	// The agent goes on working: its reports refresh the list, open in
 	// its tab behind the diff.

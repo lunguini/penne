@@ -23,7 +23,6 @@ import (
 	"github.com/lunguini/penne/internal/diff"
 	"github.com/lunguini/penne/internal/syntax"
 	"github.com/lunguini/penne/internal/vcs"
-	"github.com/lunguini/penne/internal/workspace"
 )
 
 // A diff tab shows a file's changes since a revision — its last commit
@@ -81,6 +80,7 @@ type diffView struct {
 	base    vcs.Base
 	disk    []string // the file as it was on disk when the view loaded (nil: deleted)
 	gone    bool     // the file is not on disk
+	origin  vcs.Origin
 	// colors are HEAD's (0) and the disk side's (1, used while no buffer
 	// has the file), chunked and colored near the view as the editor does.
 	colors   [2]*syntax.Colors
@@ -113,11 +113,8 @@ func (s *State) shownDiff() *diffView {
 // files pane, the selected file); on a diff, it goes back to the file.
 func (s *State) showChanges(fx flatte.Effects[State]) {
 	if key, ok := diffOf(s.file.path); ok {
-		if p, _ := splitDiffKey(key); !filepath.IsAbs(p) {
-			s.openTab(p, true, fx)
-		} else {
-			s.notice = "That file is outside the workspace"
-		}
+		p, _ := splitDiffKey(key)
+		s.openTab(p, true, fx)
 		return
 	}
 	path := ""
@@ -152,6 +149,7 @@ type diffLoad struct {
 	base   vcs.Base
 	disk   []string
 	gone   bool
+	origin vcs.Origin
 	colors [2]*syntax.Colors
 }
 
@@ -171,8 +169,8 @@ func (s *State) loadDiff(path, rev string, fx flatte.Effects[State]) {
 			if err != nil {
 				return l, err
 			}
-			l.base = base
-			f, err := workspace.ReadFile(dir, rel)
+			l.base, l.origin = base, originIn(ctx, root, path)
+			f, err := readIn(root, path)
 			switch {
 			case err == nil:
 				l.disk = f.Lines
@@ -191,7 +189,7 @@ func (s *State) loadDiff(path, rev string, fx flatte.Effects[State]) {
 				return // the workspace changed, or the view was reopened
 			}
 			dv.loading, dv.err = false, err
-			dv.base, dv.disk, dv.gone, dv.colors = l.base, l.disk, l.gone, l.colors
+			dv.base, dv.disk, dv.gone, dv.origin, dv.colors = l.base, l.disk, l.gone, l.origin, l.colors
 			s.refreshDiffs()
 			dv.pos = 0
 			if stops := diff.Changes(s.diffRows(dv)); len(stops) > 0 {

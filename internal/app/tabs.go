@@ -299,7 +299,7 @@ func (s *State) tabStrip(g bool) layout.Node {
 	}
 	// The shown file's folder, as a breadcrumb after the tabs.
 	if dir := parentPath(s.file.path); dir != "" && !isPage(s.file.path) && !crowded {
-		strip.Trailing = []layout.Node{layout.Label{NodeBase: layout.NodeBase{PadLeft: 2, PadRight: 1}, Text: strings.ReplaceAll(dir, "/", " › "), Style: subtle, Truncate: true}}
+		strip.Trailing = []layout.Node{layout.Label{NodeBase: layout.NodeBase{PadLeft: 2, PadRight: 1}, Text: strings.ReplaceAll(tildePath(dir), "/", " › "), Style: subtle, Truncate: true}}
 	}
 	return strip.Layout()
 }
@@ -312,6 +312,9 @@ func (s *State) tabName(path string) string {
 	}
 	if key, ok := diffOf(path); ok {
 		p, _ := splitDiffKey(key)
+		if from := s.originName(p); from != "" {
+			return baseName(p) + " (changes) · " + from
+		}
 		return baseName(p) + " (changes)"
 	}
 	if key, ok := changesOf(path); ok {
@@ -322,6 +325,15 @@ func (s *State) tabName(path string) string {
 		return "Changes · " + baseName(dir)
 	}
 	name := baseName(path)
+	if from := s.originName(path); from != "" {
+		name += " · " + from
+		for _, t := range s.tabs {
+			if t.path != path && baseName(t.path) == baseName(path) && s.originName(t.path) == from {
+				return name + "/" + baseName(parentPath(path))
+			}
+		}
+		return name
+	}
 	for _, t := range s.tabs {
 		if t.path != path && baseName(t.path) == name {
 			if dir := baseName(parentPath(path)); dir != "" {

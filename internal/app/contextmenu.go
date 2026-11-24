@@ -14,6 +14,7 @@ import (
 	"github.com/lunguini/flatte"
 
 	"github.com/lunguini/penne/internal/agent"
+	"github.com/lunguini/penne/internal/vcs"
 )
 
 const mCopyPath = "edit.copyPath"
@@ -280,7 +281,7 @@ func (s *State) changeMenu(i int) []flatte.MenuItem {
 	}
 	r := cl.rows[i]
 	open := action(actOpen, r.path, "Open File")
-	open.Disabled = filepath.IsAbs(r.path) || r.Status == 'D' // the editor opens the workspace's files
+	open.Disabled = r.Status == vcs.Deleted
 	return append([]flatte.MenuItem{action(actReview, r.path, "Review Changes"), open, menuSep}, s.fileMenu(r.path)...)
 }
 

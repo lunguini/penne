@@ -62,12 +62,12 @@ func TestOpenFolderSwitchesTheWorkspace(t *testing.T) {
 	}
 }
 
-func TestOpenFileElsewhereOpensItsFolder(t *testing.T) {
+func TestOpenFileElsewhereOpensBesideTheWorkspace(t *testing.T) {
 	d, _ := editing(t, "long.txt")
 	other := otherProject(t)
 	openVia(t, d, false, filepath.Join(other, "other.go"))
 	s := d.State()
-	if s.root != other || s.file.path != "other.go" || !s.file.ready() || s.focused() != PaneEditor {
+	if s.root == other || s.file.path != realPath(filepath.Join(other, "other.go")) || !s.file.ready() || s.focused() != PaneEditor {
 		t.Fatalf("root=%q file=%q ready=%v focus=%v", s.root, s.file.path, s.file.ready(), s.focused())
 	}
 }

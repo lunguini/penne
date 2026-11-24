@@ -232,3 +232,27 @@ func TestTerminalContextMenu(t *testing.T) {
 		t.Errorf("terminal at a file: %d terminals", n)
 	}
 }
+
+// ⌘-click opens the file the output names, in another repository, even
+// over a program that uses the mouse.
+func TestCommandClickOpensAPath(t *testing.T) {
+	withShell(t, `printf '\033[?1000hsee window/theme.go:2'`)
+	lib := gitWorkspace(t, map[string]string{"window/theme.go": "one\ntwo\n"}, nil)
+	d, _ := editing(t, "README.md")
+	s := d.State()
+	d.Send(cmdJ())
+	settle(t, d)
+	tm := s.terms.current()
+	s.agents.sessions["x"] = &agent.Session{ID: "x", State: agent.Done, Goal: "Theme", Terminal: fmt.Sprint(tm.id), Places: []agent.Place{{Top: lib}}}
+	tm.exited = false
+	d.Frame()
+	r := s.rects[idTermBody]
+	d.Send(flatte.MouseEvent{X: r.X + 1 + 8, Y: r.Y, Button: flatte.MouseLeft, Action: flatte.MousePress, Mod: flatte.ModSuper})
+	settle(t, d)
+	if filepath.Base(s.file.path) != "theme.go" || !filepath.IsAbs(s.file.path) || s.file.doc.Cursor().Line != 1 {
+		t.Fatalf("opened %q at %v; notice %q; screen %q", s.file.path, s.file.doc.Cursor(), s.notice, tm.screen.Text())
+	}
+	if i := s.tabIndex(s.file.path); !s.tabs[i].preview {
+		t.Error("not a preview")
+	}
+}

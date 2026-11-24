@@ -112,7 +112,7 @@ func (s *State) title() string {
 		if s.file.ready() && s.file.doc.Dirty() {
 			dot = "● "
 		}
-		return dot + s.file.path + " — " + name
+		return dot + tildePath(s.file.path) + " — " + name
 	}
 	return name + " — Penne"
 }

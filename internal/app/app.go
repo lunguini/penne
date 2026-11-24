@@ -47,6 +47,7 @@ type State struct {
 	focus      flatui.FocusRing
 	editorRows int                 // visible code lines, from the last LayoutEvent
 	editorBody layout.Rect         // the code view's rect, from the last LayoutEvent
+	jumps      map[string]place    // where files being opened are to show, by path
 	paneBodies map[int]layout.Rect // the other panes' code views, by pane, likewise
 	dragging   bool                // a selection drag in the code view is in progress
 	barDrag    bool                // the editor's scroll bar is held
@@ -129,7 +130,7 @@ func NewScanned(root, open string) *State {
 	s := New(root)
 	s.applyScan(workspace.Scan(root, 0))
 	if open != "" {
-		l, err := loadFile(root, open)
+		l, err := loadFile(context.Background(), root, open)
 		s.file = l.openFile(open, err)
 		if err == nil {
 			s.files[open] = s.file
@@ -520,7 +521,7 @@ func (s *State) mouse(m flatte.MouseEvent, fx flatte.Effects[State]) {
 		if m.Button == flatte.MouseLeft || m.Button == flatte.MouseMiddle || m.Button == flatte.MouseRight {
 			s.focus.Select(int(PaneTerminal))
 		}
-		s.terminalPress(m)
+		s.terminalPress(m, fx)
 	}
 }
 

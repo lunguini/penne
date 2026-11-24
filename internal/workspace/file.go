@@ -41,7 +41,25 @@ func ReadFile(root, rel string) (File, error) {
 	if !filepath.IsLocal(filepath.FromSlash(rel)) {
 		return File{}, fmt.Errorf("read %q: path escapes workspace", rel)
 	}
-	f, err := os.Open(filepath.Join(root, filepath.FromSlash(rel)))
+	return readFile(filepath.Join(root, filepath.FromSlash(rel)), rel)
+}
+
+// ReadPath is ReadFile for a file anywhere, by its absolute path.
+func ReadPath(path string) (File, error) {
+	if !filepath.IsAbs(path) {
+		return File{}, fmt.Errorf("read %q: not an absolute path", path)
+	}
+	return readFile(path, path)
+}
+
+func readFile(path, name string) (File, error) {
+	// Opening a pipe would wait for its writer, and a device may never end.
+	if fi, err := os.Stat(path); err != nil {
+		return File{}, err
+	} else if !fi.Mode().IsRegular() {
+		return File{}, fmt.Errorf("read %q: not a regular file", name)
+	}
+	f, err := os.Open(path)
 	if err != nil {
 		return File{}, err
 	}
@@ -50,7 +68,7 @@ func ReadFile(root, rel string) (File, error) {
 	if err != nil {
 		return File{}, err
 	}
-	return Parse(rel, data)
+	return Parse(name, data)
 }
 
 // Parse reads data as the text of rel the way ReadFile does: it rejects
@@ -95,11 +113,22 @@ func WriteFile(root, rel string, lines []string, crlf, finalNewline bool) error 
 	if !filepath.IsLocal(filepath.FromSlash(rel)) {
 		return fmt.Errorf("write %q: path escapes workspace", rel)
 	}
-	path := filepath.Join(root, filepath.FromSlash(rel))
+	return writeFile(filepath.Join(root, filepath.FromSlash(rel)), rel, lines, crlf, finalNewline)
+}
+
+// WritePath is WriteFile for a file anywhere, by its absolute path.
+func WritePath(path string, lines []string, crlf, finalNewline bool) error {
+	if !filepath.IsAbs(path) {
+		return fmt.Errorf("write %q: not an absolute path", path)
+	}
+	return writeFile(path, path, lines, crlf, finalNewline)
+}
+
+func writeFile(path, name string, lines []string, crlf, finalNewline bool) error {
 	mode := os.FileMode(0o644)
 	if info, err := os.Stat(path); err == nil {
 		if !info.Mode().IsRegular() {
-			return fmt.Errorf("write %q: not a regular file", rel)
+			return fmt.Errorf("write %q: not a regular file", name)
 		}
 		mode = info.Mode().Perm()
 	}

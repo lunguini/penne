@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -34,6 +35,7 @@ const (
 // afterwards, so ranking can read it off the loop.
 type quickOpen struct {
 	open    bool
+	places  map[string]place // choosing between these (choosePlace), not going to a file
 	query   flatui.TextField
 	paths   []string
 	ignored []bool // parallel to paths
@@ -197,7 +199,12 @@ func (s *State) quickAccept(i int, fx flatte.Effects[State]) {
 		return
 	}
 	path := q.hits[i].path
+	at, chosen := q.places[path]
 	s.closeQuick()
+	if chosen {
+		s.openAt(at, fx)
+		return
+	}
 	s.openTab(path, true, fx)
 	s.reveal(path)
 }
@@ -228,6 +235,9 @@ func (s *State) quickPanel(frameW int, g bool, p *theme.Palette) layout.Node {
 	q := &s.quick
 	in := q.query.Layout(idQuickOpenQuery, true)
 	in.Placeholder = "Go to file"
+	if q.places != nil {
+		in.Placeholder = "Which file?"
+	}
 	in.W = layout.Grow(1)
 
 	var rows []layout.Node
@@ -275,6 +285,9 @@ func quickRow(i int, h quickHit, selected, g bool, p *theme.Palette) layout.Node
 	hl := matchStyle()
 	nameStart := len([]rune(h.path)) - len([]rune(name))
 	runs := highlightRuns(name, nameStart, h.pos, nameStyle, hl)
+	if filepath.IsAbs(dir) && len(h.pos) == 0 {
+		dir = tildePath(dir)
+	}
 	if dir != "" {
 		runs = append(runs, layout.Run{Text: "  ", Style: dirStyle})
 		runs = append(runs, highlightRuns(dir, 0, h.pos, dirStyle, hl)...)

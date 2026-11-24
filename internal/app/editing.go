@@ -12,6 +12,7 @@ import (
 	"github.com/lunguini/penne/internal/buffer"
 	"github.com/lunguini/penne/internal/editor"
 	"github.com/lunguini/penne/internal/syntax"
+	"github.com/lunguini/penne/internal/vcs"
 	"github.com/lunguini/penne/internal/workspace"
 )
 
@@ -27,8 +28,9 @@ type openFile struct {
 	lang     string
 	err      error // load error
 	loading  bool
-	scroll   int     // first visible line
-	frac     float64 // and how far past its top the view is, 0 ≤ frac < 1 (smooth scrolling in a window)
+	origin   vcs.Origin // set for a file that is not the workspace's own
+	scroll   int        // first visible line
+	frac     float64    // and how far past its top the view is, 0 ≤ frac < 1 (smooth scrolling in a window)
 
 	saving  bool
 	saveErr error
@@ -49,6 +51,7 @@ type loaded struct {
 	text   buffer.Text
 	lang   string
 	colors *syntax.Colors
+	origin vcs.Origin // not the workspace's own file: whose it is
 }
 
 // passLines is about how many lines one highlighting pass parses (~15 ms),
@@ -59,12 +62,12 @@ const passLines = 600
 // first screen; the rest follows in background passes (all of a typical
 // file, the chunks near the view in a huge one). Highlighting is best
 // effort: an unknown language opens as plain text.
-func loadFile(root, path string) (loaded, error) {
-	f, err := workspace.ReadFile(root, path)
+func loadFile(ctx context.Context, root, path string) (loaded, error) {
+	f, err := readIn(root, path)
 	if err != nil {
 		return loaded{}, err
 	}
-	l := loaded{file: f, text: buffer.New(f.Lines)}
+	l := loaded{file: f, text: buffer.New(f.Lines), origin: originIn(ctx, root, path)}
 	if lang, ok := syntax.Language(path); ok {
 		l.lang = lang
 		l.colors = syntax.NewColors(path, l.text)
@@ -81,7 +84,7 @@ func (l loaded) openFile(path string, err error) *openFile {
 	}
 	o.doc = editor.New(l.text)
 	o.crlf, o.final = l.file.CRLF, l.file.FinalNewline
-	o.lang, o.colors = l.lang, l.colors
+	o.lang, o.colors, o.origin = l.lang, l.colors, l.origin
 	return o
 }
 
@@ -109,7 +112,7 @@ func (s *State) open(path string, fx flatte.Effects[State]) {
 func (s *State) loadFile(path, name string, fx flatte.Effects[State]) {
 	root := s.root
 	flatte.Latest(fx, name,
-		func(context.Context) (loaded, error) { return loadFile(root, path) },
+		func(ctx context.Context) (loaded, error) { return loadFile(ctx, root, path) },
 		func(s *State, l loaded, err error) {
 			if s.root != root || !s.tabbed(path) {
 				return // the workspace changed, or the tab closed, while it loaded
@@ -117,6 +120,7 @@ func (s *State) loadFile(path, name string, fx flatte.Effects[State]) {
 			f := l.openFile(path, err)
 			if err != nil {
 				delete(s.files, path) // retry on the next open
+				delete(s.jumps, path)
 				if s.loadFailed == nil {
 					s.loadFailed = map[string]bool{}
 				}
@@ -131,6 +135,7 @@ func (s *State) loadFile(path, name string, fx flatte.Effects[State]) {
 				s.file = f
 				s.ensureVisible()
 			}
+			s.jump(f)
 			if err == nil {
 				s.colorize(f, fx)
 			}
@@ -343,7 +348,7 @@ func (s *State) saveFile(f *openFile, fx flatte.Effects[State]) {
 	text, crlf, final := f.doc.Text(), f.crlf, f.final
 	flatte.Go(fx, "file.save",
 		func(context.Context) (struct{}, error) {
-			return struct{}{}, workspace.WriteFile(root, path, text.LinesRange(nil, 0, text.Lines()), crlf, final)
+			return struct{}{}, writeIn(root, path, text.LinesRange(nil, 0, text.Lines()), crlf, final)
 		},
 		func(s *State, _ struct{}, err error) {
 			g, ok := s.files[path]

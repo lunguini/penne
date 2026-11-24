@@ -61,7 +61,7 @@ func (s *State) openDialog(folders bool, fx flatte.Effects[State]) {
 }
 
 // openPath opens what the user chose: a file inside the workspace in the
-// editor; a folder, or a file elsewhere (in its folder), as the workspace.
+// editor, as one elsewhere; a folder as the workspace.
 func (s *State) openPath(p string, fx flatte.Effects[State]) {
 	p, err := filepath.Abs(p)
 	if err != nil {
@@ -82,7 +82,7 @@ func (s *State) openPath(p string, fx flatte.Effects[State]) {
 		s.openTab(rel, true, fx)
 		return
 	}
-	s.requestSwitch(filepath.Dir(p), filepath.Base(p), fx)
+	s.openTab(nameIn(s.root, p), true, fx) // another folder's: beside this one's
 }
 
 // within reports p's path relative to root, when p is inside it.
@@ -146,7 +146,7 @@ func (s *State) switchWorkspace(root, open string, fx flatte.Effects[State]) {
 	s.diffs = map[string]*diffView{}
 	s.changes = map[string]*changeList{}
 	s.panes, s.pane = nil, 0
-	s.recent = nil
+	s.recent, s.jumps = nil, nil
 	s.find, s.quick = findState{}, quickOpen{}
 	s.openOnScan = open
 	s.notice = ""

@@ -399,17 +399,22 @@ func (tm *terminal) name() string {
 	return filepath.Base(tm.argv[0])
 }
 
-// terminalPress handles a press or wheel over the terminal panel. A program
+// terminalPress handles a press or wheel over the terminal panel. A ⌘-press
+// opens the file the text there names. A program
 // that asked for the mouse gets it (Shift keeps it for Penne, as in other
 // terminals); otherwise the wheel scrolls back through the scrollback, or,
 // in a full-screen program without mouse support (less, man), sends arrow
 // keys.
-func (s *State) terminalPress(m flatte.MouseEvent) {
+func (s *State) terminalPress(m flatte.MouseEvent, fx flatte.Effects[State]) {
 	tm := s.terms.current()
 	if tm == nil {
 		return
 	}
 	wheel := m.Button == flatte.MouseWheelUp || m.Button == flatte.MouseWheelDown
+	if m.Button == flatte.MouseLeft && m.Mod.Contains(flatte.ModSuper) && m.Target == idTermBody {
+		s.openLink(tm, m, fx) // ⌘ is never the program's
+		return
+	}
 	if tm.screen.MouseMode() && !m.Mod.Contains(flatte.ModShift) && m.Target == idTermBody && !tm.exited {
 		if !wheel {
 			s.termMouse = m.Button

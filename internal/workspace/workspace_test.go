@@ -226,3 +226,22 @@ func TestWriteFileRoundTripsAndIsAtomic(t *testing.T) {
 		t.Error("overwrote a directory")
 	}
 }
+
+func TestReadAndWritePath(t *testing.T) {
+	p := filepath.Join(t.TempDir(), "a.txt")
+	if err := WritePath(p, []string{"a", "b"}, false, true); err != nil {
+		t.Fatal(err)
+	}
+	if f, err := ReadPath(p); err != nil || len(f.Lines) != 2 || f.Path != p {
+		t.Fatalf("%+v %v", f, err)
+	}
+	if _, err := ReadPath("a.txt"); err == nil {
+		t.Error("read a relative path")
+	}
+	if WritePath("a.txt", nil, false, false) == nil {
+		t.Error("wrote a relative path")
+	}
+	if _, err := ReadPath(filepath.Dir(p)); err == nil {
+		t.Error("read a folder")
+	}
+}

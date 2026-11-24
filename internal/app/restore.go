@@ -291,13 +291,13 @@ func (s *State) loadRestored(path, unsaved string, dirty bool, fx flatte.Effects
 		doc editor.Doc
 	}
 	flatte.Go(fx, "state.file:"+path,
-		func(context.Context) (result, error) {
-			l, err := loadFile(root, path)
+		func(ctx context.Context) (result, error) {
+			l, err := loadFile(ctx, root, path)
 			switch {
 			case err == nil && !dirty:
 				return result{l: l}, nil
 			case errors.Is(err, fs.ErrNotExist) && dirty:
-				l = loaded{file: workspace.File{FinalNewline: true}, text: buffer.New([]string{""})}
+				l = loaded{file: workspace.File{FinalNewline: true}, text: buffer.New([]string{""}), origin: originIn(ctx, root, path)}
 			case err != nil:
 				return result{}, err
 			}
@@ -335,6 +335,7 @@ func (s *State) loadRestored(path, unsaved string, dirty bool, fx flatte.Effects
 			if s.file == old {
 				s.file = f
 			}
+			s.jump(f)
 			s.colorize(f, fx)
 		})
 }
