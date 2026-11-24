@@ -14,7 +14,21 @@ already use. Penne is a native macOS app first. Because it is built on
 [Flatte](https://github.com/lunguini/flatte), the same app also runs in a
 terminal (including over SSH), and later in the browser.
 
-> **Status:** early development. Nothing here is usable yet.
+> **Status:** early development. Expect rough edges.
+
+## Install
+
+While the repository is private, it is its own Homebrew tap. Homebrew builds
+Penne from source with your GitHub git login:
+
+```bash
+brew tap lunguini/penne https://github.com/lunguini/penne
+brew install penne
+```
+
+`brew upgrade penne` takes the next release. To release, push a tag:
+`git tag v0.1.0 && git push origin v0.1.0`; the release workflow tests it and
+updates the formula.
 
 ## License
 

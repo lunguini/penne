@@ -16,7 +16,11 @@ import (
 	"github.com/lunguini/penne/internal/app"
 )
 
+// version is the release, set when one is built (-X main.version).
+var version = "dev"
+
 func main() {
+	showVersion := flag.Bool("version", false, "print the version and exit")
 	tui := flag.Bool("tui", !window.Supported(), "run in the terminal instead of a window")
 	snapshot := flag.String("snapshot", "", "render the first window frame to this PNG and exit")
 	open := flag.String("open", "", "with -snapshot: file to show, relative to the project")
@@ -26,6 +30,10 @@ func main() {
 		flag.PrintDefaults()
 	}
 	flag.Parse()
+	if *showVersion {
+		fmt.Println("penne", version)
+		return
+	}
 	if err := run(*tui, *snapshot, *open, *dark); err != nil {
 		fmt.Fprintln(os.Stderr, "penne:", err)
 		os.Exit(1)
