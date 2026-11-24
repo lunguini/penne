@@ -39,6 +39,8 @@ type Workspace struct {
 	Unsaved map[string]string `json:"unsaved,omitempty"` // unsaved files' text
 	Bases   map[string]string `json:"bases,omitempty"`   // and the SHA-256 of the file each edits
 
+	Folders []string `json:"folders,omitempty"` // other folders in the file tree
+
 	TreeW, SessionsW, TermRows int    `json:",omitempty"`
 	HideTree, HideSessions     bool   `json:",omitempty"`
 	TermOpen                   bool   `json:",omitempty"`

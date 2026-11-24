@@ -35,7 +35,8 @@ const (
 // afterwards, so ranking can read it off the loop.
 type quickOpen struct {
 	open    bool
-	places  map[string]place // choosing between these (choosePlace), not going to a file
+	names   map[string]string // the files of added folders, by how they are listed
+	places  map[string]place  // choosing between these (choosePlace), not going to a file
 	query   flatui.TextField
 	paths   []string
 	ignored []bool // parallel to paths
@@ -58,11 +59,11 @@ func (s *State) openQuick() {
 	q := &s.quick
 	q.open = true
 	q.query = flatui.TextField{}
-	q.paths, q.ignored = s.quickCandidates()
+	q.paths, q.ignored, q.names = s.quickCandidates()
 	q.cursor, q.top = 0, 0
 	q.hits, q.rankedQ = rankQuick(q.paths, q.ignored, ""), ""
 	// Enter on the empty query goes back to the previous file.
-	if len(q.hits) > 1 && q.hits[0].path == s.file.path {
+	if len(q.hits) > 1 && (q.hits[0].path == s.file.path || q.names[q.hits[0].path] == s.file.path && s.file.path != "") {
 		q.cursor = 1
 	}
 }
@@ -73,12 +74,22 @@ func (s *State) closeQuick() { s.quick = quickOpen{} }
 // ones first (most recent first), then the rest in tree order. Files under
 // ignored folders that were never expanded are not known yet, so they are
 // not listed.
-func (s *State) quickCandidates() (paths []string, ignored []bool) {
+func (s *State) quickCandidates() (paths []string, ignored []bool, names map[string]string) {
 	seen := map[string]bool{}
+	names = map[string]string{}
+	// An added folder's file is listed (and matched) as "folder: path".
+	listed := func(p string) string {
+		if f := s.folderOf(p); f != nil {
+			n := f.name + ": " + strings.TrimPrefix(p, f.path+"/")
+			names[n] = p
+			return n
+		}
+		return p
+	}
 	for _, p := range s.recent {
 		if !seen[p] {
 			seen[p] = true
-			paths, ignored = append(paths, p), append(ignored, s.ignored[p])
+			paths, ignored = append(paths, listed(p)), append(ignored, s.ignored[p])
 		}
 	}
 	var walk func(es []workspace.Entry)
@@ -88,12 +99,15 @@ func (s *State) quickCandidates() (paths []string, ignored []bool) {
 			case e.Dir:
 				walk(e.Children)
 			case !seen[e.Path]:
-				paths, ignored = append(paths, e.Path), append(ignored, e.Ignored)
+				paths, ignored = append(paths, listed(e.Path)), append(ignored, e.Ignored)
 			}
 		}
 	}
 	walk(s.entries.Children)
-	return paths, ignored
+	for _, f := range s.folders {
+		walk(f.entries.Children)
+	}
+	return paths, ignored, names
 }
 
 // rankQuick ranks paths for query: project files first, gitignored ones
@@ -200,6 +214,9 @@ func (s *State) quickAccept(i int, fx flatte.Effects[State]) {
 	}
 	path := q.hits[i].path
 	at, chosen := q.places[path]
+	if real, ok := q.names[path]; ok {
+		path = nameIn(s.root, real)
+	}
 	s.closeQuick()
 	if chosen {
 		s.openAt(at, fx)

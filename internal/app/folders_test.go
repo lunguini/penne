@@ -1,0 +1,127 @@
+package app
+
+import (
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/lunguini/flatte"
+)
+
+func TestAddFolderBrowsesAnotherProject(t *testing.T) {
+	withState(t)
+	root := gitWorkspace(t, map[string]string{"a.txt": "a\n", "sub/b.txt": "b\n"}, nil)
+	lib := realPath(gitWorkspace(t, map[string]string{"x.txt": "x\n", "deep/in/theme.txt": "t\n"}, nil))
+	d := launch(t, root)
+	d.Resize(160, 40)
+	s := d.State()
+	if s.isSection(rootID) || !hasRow(s, "a.txt") {
+		t.Fatal("one folder has a section")
+	}
+	d.Send(flatte.MenuEvent{ID: mAddFolder})
+	d.Answer(flatte.DialogResult{Paths: []string{lib}})
+	d.Settle()
+	if len(s.folders) != 1 || s.root != root || !hasRow(s, rootID) || !hasRow(s, "a.txt") || !hasRow(s, lib) || !hasRow(s, lib+"/x.txt") {
+		t.Fatalf("folders %d, rows %v", len(s.folders), rowIDs(s))
+	}
+	// A file opens from it; so does one deep inside, shown in the tree.
+	s.selectTreeID(lib + "/x.txt")
+	s.focus.Select(int(PaneTree))
+	d.Send(key(flatte.KeyEnter))
+	d.Settle()
+	if s.file.path != lib+"/x.txt" || !s.file.ready() {
+		t.Fatalf("opened %q", s.file.path)
+	}
+	s.openAt(place{path: lib + "/deep/in/theme.txt"}, flatte.Effects[State]{})
+	pick(t, d, tabPrefix+"1", "Show in Files")
+	if s.tree.CursorID() != lib+"/deep/in/theme.txt" {
+		t.Errorf("cursor %q", s.tree.CursorID())
+	}
+	s.reveal("sub/b.txt")
+	if s.tree.CursorID() != "sub/b.txt" {
+		t.Errorf("the workspace's own: cursor %q", s.tree.CursorID())
+	}
+
+	if got := s.trail(lib + "/deep/in/theme.txt"); got != filepath.Base(lib)+"/deep/in" {
+		t.Errorf("breadcrumb %q", got)
+	}
+	s.files["/x/y"] = &openFile{path: "/x/y"}
+	if got := s.trail("/x/y"); got != "/x" {
+		t.Errorf("breadcrumb of a file in no project %q", got)
+	}
+	delete(s.files, "/x/y")
+
+	// Go to File covers it, by "folder: path".
+	s.openQuick()
+	i := slices.Index(s.quick.paths, filepath.Base(lib)+": deep/in/theme.txt")
+	if i < 0 {
+		t.Fatalf("go to file: %v", s.quick.paths)
+	}
+	if hits := rankQuick(s.quick.paths, s.quick.ignored, "theme"); len(hits) == 0 || hits[0].path != s.quick.paths[i] {
+		t.Errorf("hits %v", hits)
+	}
+	s.quick.hits = rankQuick(s.quick.paths, s.quick.ignored, "theme")
+	s.quick.rankedQ = ""
+	d.Send(key(flatte.KeyEnter))
+	d.Settle()
+	if s.file.path != lib+"/deep/in/theme.txt" {
+		t.Errorf("went to %q", s.file.path)
+	}
+
+	// Once each, whatever is asked.
+	for _, p := range []string{lib, lib + "/deep", root, filepath.Join(root, "sub"), filepath.Dir(root)} {
+		s.addFolder(p, "", flatte.Effects[State]{})
+		if len(s.folders) != 1 || s.notice == "" {
+			t.Errorf("added %s: %d folders", p, len(s.folders))
+		}
+	}
+
+	// It comes back, and goes when removed; its tabs stay.
+	d.Send(flatte.QuitRequest{})
+	d = launch(t, root)
+	s = d.State()
+	if len(s.folders) != 1 || !s.folders[0].scanned || !hasRow(s, lib) {
+		t.Fatalf("after a relaunch: %d folders, rows %v", len(s.folders), rowIDs(s))
+	}
+	tabs := len(s.tabs)
+	pick(t, d, treeRowPrefix+lib, "Remove from Files")
+	if len(s.folders) != 0 || hasRow(s, lib) || hasRow(s, rootID) || len(s.tabs) != tabs {
+		t.Errorf("removed: %d folders, rows %v", len(s.folders), rowIDs(s))
+	}
+}
+
+// An outside file's tab can bring its whole repository into the tree.
+func TestShowInFilesAddsTheRepository(t *testing.T) {
+	withState(t)
+	root := restoreRoot(t, map[string]string{"a.txt": "a\n"})
+	lib := realPath(gitWorkspace(t, map[string]string{"deep/in/x.txt": "x\n", ".gitignore": "out/\n", "out/gen/y.txt": "y\n"}, nil))
+	d := launch(t, root)
+	d.Resize(160, 40)
+	s := d.State()
+	openVia(t, d, false, lib+"/deep/in/x.txt")
+	pick(t, d, tabPrefix+"0", "Show in Files")
+	if len(s.folders) != 1 || s.folders[0].path != lib || s.tree.CursorID() != lib+"/deep/in/x.txt" {
+		t.Fatalf("%d folders, cursor %q", len(s.folders), s.tree.CursorID())
+	}
+	// Its ignored folders load when opened, as the workspace's do.
+	pick(t, d, treeRowPrefix+lib+"/out", "Expand")
+	if !hasRow(s, lib+"/out/gen") {
+		t.Fatalf("rows %v", rowIDs(s))
+	}
+	if got := labels(s, treeRowPrefix+lib); !slices.Contains(got, "New Agent Session Here") || !slices.Contains(got, "Show Folder's Changes") {
+		t.Errorf("section menu %v", got)
+	}
+	if !strings.Contains(frameText(d.Frame()), filepath.Base(lib)) {
+		t.Error("not on screen")
+	}
+}
+
+func rowIDs(s *State) (out []string) {
+	for _, r := range s.tree.VisibleRows() {
+		out = append(out, r.ID)
+	}
+	return out
+}
+
+func hasRow(s *State, id string) bool { return slices.Contains(rowIDs(s), id) }

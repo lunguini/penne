@@ -24,6 +24,7 @@ const (
 	idEditorBody   = "editor.body"
 	idEditorBar    = "editor.bar"
 	idSessionsPane = "sessions"
+	idAddFolder    = "tree.add"
 	treeRowPrefix  = "tree:"
 	treePinPrefix  = "tree.pin:" // a pinned (sticky) folder at the tree's top
 )
@@ -209,7 +210,9 @@ func (s *State) treePane(frameW int, g bool, p *theme.Palette) layout.Node {
 		rows = s.treeRowNodes(g, focused, p)
 	}
 	return layout.Col{NodeBase: layout.NodeBase{ID: idTreePane, W: w}, Children: []layout.Node{
-		sectionTitle("Files", focused),
+		kit.PaneHeader{Title: "Files", Active: focused, Actions: []layout.Node{
+			kit.Action{ID: idAddFolder, Icon: layout.IconPlus, Glyph: "+", Tooltip: "Add a folder of another project"}.Layout(),
+		}}.Layout(),
 		layout.Col{NodeBase: layout.NodeBase{ID: idTreeBody, W: layout.Grow(1), H: layout.Grow(1), PanePadding: true}, Children: rows},
 	}}
 }
@@ -273,7 +276,12 @@ func (s *State) treeRowNode(row flatui.TreeRow, prefix, cursor string, g, focuse
 			r.Icon = layout.IconFile
 		}
 	}
-	return r.Layout()
+	n := r.Layout()
+	if l, ok := n.(layout.Row); ok && s.isSection(row.ID) {
+		l.Tooltip = tildePath(s.copyPath(row.ID))
+		n = l
+	}
+	return n
 }
 
 func (s *State) editorPane(g bool, p *theme.Palette) layout.Node {

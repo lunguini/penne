@@ -298,8 +298,8 @@ func (s *State) tabStrip(g bool) layout.Node {
 		strip.Tabs = append(strip.Tabs, tab)
 	}
 	// The shown file's folder, as a breadcrumb after the tabs.
-	if dir := parentPath(s.file.path); dir != "" && !isPage(s.file.path) && !crowded {
-		strip.Trailing = []layout.Node{layout.Label{NodeBase: layout.NodeBase{PadLeft: 2, PadRight: 1}, Text: strings.ReplaceAll(tildePath(dir), "/", " › "), Style: subtle, Truncate: true}}
+	if dir := s.trail(s.file.path); dir != "" && !isPage(s.file.path) && !crowded {
+		strip.Trailing = []layout.Node{layout.Label{NodeBase: layout.NodeBase{PadLeft: 2, PadRight: 1}, Text: strings.ReplaceAll(dir, "/", " › "), Style: subtle, Truncate: true}}
 	}
 	return strip.Layout()
 }

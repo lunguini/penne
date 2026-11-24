@@ -91,6 +91,9 @@ func (s *State) snapshot() restore.Workspace {
 		HideTree: s.hideTree, HideSessions: s.hideSessions, TermOpen: s.terms.open, Term: s.terms.cur,
 		Recent: append([]string(nil), s.recent...), Sessions: s.agents.sessions.Keep(s.rootAbs()),
 	}
+	for _, f := range s.folders {
+		w.Folders = append(w.Folders, f.path)
+	}
 	if !isPage(s.file.path) {
 		w.Path = s.file.path
 	}
@@ -235,6 +238,9 @@ func (s *State) applyState(w restore.Workspace, terms bool, fx flatte.Effects[St
 			s.tabs = s.panes[w.Pane].tabs
 			s.restore.views[w.Panes[w.Pane].Path] = w.Panes[w.Pane].View
 		}
+	}
+	for _, p := range w.Folders {
+		s.addFolder(p, "", fx)
 	}
 	// Load what shows, and every unsaved file (its edits must not wait for
 	// a click).

@@ -5,6 +5,7 @@ package app
 import (
 	"context"
 	"errors"
+	"path/filepath"
 	"strconv"
 	"strings"
 
@@ -47,6 +48,7 @@ type State struct {
 	focus      flatui.FocusRing
 	editorRows int                 // visible code lines, from the last LayoutEvent
 	editorBody layout.Rect         // the code view's rect, from the last LayoutEvent
+	folders    []*folder           // other projects' folders in the tree
 	checking   bool                // files on disk are being looked at
 	jumps      map[string]place    // where files being opened are to show, by path
 	paneBodies map[int]layout.Rect // the other panes' code views, by pane, likewise
@@ -151,6 +153,9 @@ func (s *State) reveal(path string) {
 	for p := parentPath(path); p != ""; p = parentPath(p) {
 		ancestors = append(ancestors, p)
 	}
+	if len(s.folders) > 0 && !filepath.IsAbs(path) {
+		ancestors = append(ancestors, rootID)
+	}
 	for i := len(ancestors) - 1; i >= 0; i-- {
 		s.expand(ancestors[i])
 	}
@@ -197,7 +202,7 @@ func (s *State) rebuildTree() {
 	cursor := s.tree.CursorID()
 	s.dirs, s.ignored, s.pending = map[string]bool{}, map[string]bool{}, map[string]bool{}
 	s.tree.SetSticky(true) // a scrolled file's folders stay at the top
-	s.tree.SetNodes(s.treeNodes(s.entries.Children))
+	s.tree.SetNodes(s.rootNodes())
 	if cursor != "" {
 		s.selectTreeID(cursor)
 	}
@@ -537,6 +542,9 @@ func (s *State) activate(id string, keep bool, fx flatte.Effects[State]) {
 	case s.dirs[id]:
 		s.toggle(id, fx)
 	default:
+		if filepath.IsAbs(id) {
+			id = nameIn(s.root, id)
+		}
 		s.openTab(id, keep, fx)
 	}
 }
@@ -685,10 +693,17 @@ func (s *State) toggle(id string, fx flatte.Effects[State]) {
 		s.loading = map[string]bool{}
 	}
 	s.loading[id] = true
-	root := s.root
+	root, top, rel := s.root, s.root, id
+	if f := s.folderOf(id); f != nil {
+		top = f.path
+		rel = strings.TrimPrefix(id, f.path+"/")
+	}
 	flatte.Go(fx, "workspace.dir",
 		func(context.Context) ([]workspace.Entry, error) {
-			kids, _, err := workspace.ScanDir(root, id, 0)
+			kids, _, err := workspace.ScanDir(top, rel, 0)
+			if top != root {
+				prefixPaths(kids, top)
+			}
 			return kids, err
 		},
 		func(s *State, kids []workspace.Entry, err error) {
@@ -711,7 +726,11 @@ func (s *State) expanded(id string) bool {
 // folder becomes an empty, loaded one rather than loading forever.
 func (s *State) graft(id string, kids []workspace.Entry, err error) {
 	delete(s.loading, id)
-	if e := findEntry(&s.entries, id); e != nil {
+	in := &s.entries
+	if f := s.folderOf(id); f != nil {
+		in = &f.entries
+	}
+	if e := findEntry(in, id); e != nil {
 		e.Pending = false
 		e.Children = nil
 		if err == nil {

@@ -55,7 +55,7 @@ func ContextMenu(s *State, target string) []flatte.MenuItem {
 	case strings.HasPrefix(target, treePinPrefix):
 		return s.treeMenu(strings.TrimPrefix(target, treePinPrefix))
 	case target == idTreeBody || target == idTreePane:
-		return placeMenu("", s.rootAbs())
+		return append([]flatte.MenuItem{{ID: mAddFolder, Label: "Add Folder to Files…"}, menuSep}, placeMenu("", s.rootAbs())...)
 	case target == idTermBody:
 		return s.terminalMenu()
 	case strings.HasPrefix(target, agentPrefix):
@@ -171,28 +171,33 @@ func (s *State) copyPath(path string) string {
 // Context menu actions: the item's ID is the action and what it acts on
 // (a path, a terminal or a session), joined by actSep.
 const (
-	actCloseTab     = "tab.close"
-	actCloseOthers  = "tab.closeOthers"
-	actCloseRight   = "tab.closeRight"
-	actKeepTab      = "tab.keep"
-	actOpen         = "path.open"
-	actOpenSide     = "path.openSide"
-	actChanges      = "path.changes"
-	actCopy         = "path.copy"
-	actCopyRel      = "path.copyRelative"
-	actReveal       = "path.reveal"
-	actRevealTree   = "path.files"
-	actTerminalHere = "path.terminal"
-	actFold         = "folder.fold"
-	actReview       = "change.review"
-	actTermClose    = "terminal.close"
-	actTermRename   = "terminal.rename"
-	actGoTo         = "agent.terminal"
-	actResume       = "agent.resume"
-	actForget       = "agent.forget"
-	actRename       = "agent.rename"
-	actReviewAgent  = "agent.review"
-	actSep          = "\x00"
+	actCloseTab      = "tab.close"
+	actCloseOthers   = "tab.closeOthers"
+	actCloseRight    = "tab.closeRight"
+	actKeepTab       = "tab.keep"
+	actOpen          = "path.open"
+	actOpenSide      = "path.openSide"
+	actChanges       = "path.changes"
+	actCopy          = "path.copy"
+	actCopyRel       = "path.copyRelative"
+	actReveal        = "path.reveal"
+	actRevealTree    = "path.files"
+	actTerminalHere  = "path.terminal"
+	actFold          = "folder.fold"
+	actReview        = "change.review"
+	actTermClose     = "terminal.close"
+	actTermRename    = "terminal.rename"
+	actGoTo          = "agent.terminal"
+	actResume        = "agent.resume"
+	actForget        = "agent.forget"
+	actRename        = "agent.rename"
+	actReviewAgent   = "agent.review"
+	actAddFolder     = "folder.add"
+	actRemoveFolder  = "folder.remove"
+	actRefresh       = "folder.refresh"
+	actFolderChanges = "folder.changes"
+	actAgentHere     = "folder.agent"
+	actSep           = "\x00"
 )
 
 func action(act, arg, label string) flatte.MenuItem {
@@ -245,9 +250,7 @@ func (s *State) tabMenu(i int) []flatte.MenuItem {
 		side := action(actOpenSide, t.path, "Open to the Side")
 		side.Disabled = len(s.panes) >= maxPanes
 		items = append(items, menuSep, side, action(actChanges, t.path, "Show Changes"))
-		if !filepath.IsAbs(t.path) {
-			items = append(items, action(actRevealTree, t.path, "Show in Files"))
-		}
+		items = append(items, action(actRevealTree, t.path, "Show in Files"))
 	}
 	path := t.path
 	if key, ok := diffOf(path); ok {
@@ -267,7 +270,16 @@ func (s *State) treeMenu(id string) []flatte.MenuItem {
 				label = "Collapse"
 			}
 		}
-		return append([]flatte.MenuItem{action(actFold, id, label), menuSep}, s.fileMenu(id)...)
+		items := []flatte.MenuItem{action(actFold, id, label), menuSep}
+		if s.isSection(id) {
+			abs := s.copyPath(id)
+			items = append(items, action(actFolderChanges, abs, "Show Folder's Changes"), action(actAgentHere, abs, "New Agent Session Here"), action(actRefresh, id, "Refresh"))
+			if id != rootID {
+				items = append(items, action(actRemoveFolder, id, "Remove from Files"))
+			}
+			return append(append(items, menuSep), placeMenu("", abs)...)
+		}
+		return append(items, s.fileMenu(id)...)
 	}
 	side := action(actOpenSide, id, "Open to the Side")
 	side.Disabled = len(s.panes) >= maxPanes
@@ -345,6 +357,11 @@ func (s *State) agentMenu(id string) []flatte.MenuItem {
 		items = append(items, menuSep)
 		items = append(items, placeMenu("", sess.Cwd)...)
 	}
+	for _, p := range sess.Places {
+		if _, in := within(s.root, p.Top); p.Outside && !in && s.folderOf(p.Top) == nil {
+			items = append(items, action(actAddFolder, p.Top, "Add "+filepath.Base(p.Top)+" to Files"))
+		}
+	}
 	if ended {
 		items = append(items, menuSep, action(actForget, id, "Remove from List"))
 	}
@@ -401,9 +418,18 @@ func (s *State) act(id string, fx flatte.Effects[State]) bool {
 	case actReveal:
 		s.revealOnDisk(arg, fx)
 	case actRevealTree:
+		s.showInFiles(arg, fx)
+	case actAddFolder:
 		s.hideTree = false
-		s.reveal(arg)
-		s.focus.Select(int(PaneTree))
+		s.addFolder(arg, "", fx)
+	case actRemoveFolder:
+		s.removeFolder(arg)
+	case actRefresh:
+		s.refreshFolder(arg, fx)
+	case actFolderChanges:
+		s.openChanges(arg, "", fx)
+	case actAgentHere:
+		s.startAgentIn(arg, "", fx)
 	case actTerminalHere:
 		s.terminalHere(arg, fx)
 	case actFold:

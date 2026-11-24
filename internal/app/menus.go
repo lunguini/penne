@@ -9,6 +9,7 @@ const (
 	mGoToFile      = "file.goto"
 	mOpen          = "file.open"
 	mOpenFolder    = "file.openFolder"
+	mAddFolder     = "file.addFolder"
 	mSave          = "file.save"
 	mSaveAll       = "file.saveAll"
 	mUndo          = "edit.undo"
@@ -119,6 +120,7 @@ func Menus(s *State) []flatte.Menu {
 		{Title: "File", Items: []flatte.MenuItem{
 			item(mOpen, "Open…", cmdChord('o')),
 			item(mOpenFolder, "Open Folder…", cmdChord('o', flatte.ModShift)),
+			{ID: mAddFolder, Label: "Add Folder to Files…"},
 			sep,
 			item(mGoToFile, "Go to File…", cmdChord('p')),
 			sep, save, saveAll,
@@ -172,6 +174,8 @@ func (s *State) menu(id string, fx flatte.Effects[State]) {
 		s.openDialog(false, fx)
 	case mOpenFolder:
 		s.openDialog(true, fx)
+	case mAddFolder:
+		s.addFolderDialog(fx)
 	case mCloseTab: // ⌘W: the terminal when it has focus, else the tab
 		if s.focused() == PaneTerminal {
 			s.requestCloseTerminal(s.terms.cur, fx)

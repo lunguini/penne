@@ -102,10 +102,31 @@ func (s *State) originName(path string) string {
 		return o.Repo + " ⎇ " + string(branch)
 	case o.Repo != "":
 		return o.Repo
+	case s.folderOf(path) != nil:
+		return s.folderOf(path).name
 	case filepath.IsAbs(path):
 		return filepath.Base(filepath.Dir(path))
 	}
 	return ""
+}
+
+// trail is path's folder as the breadcrumb shows it: from its project's
+// folder, when that is known.
+func (s *State) trail(path string) string {
+	dir := parentPath(path)
+	if !filepath.IsAbs(path) {
+		return dir
+	}
+	top, name := "", ""
+	if f, ok := s.files[path]; ok && f.origin.Top != "" {
+		top, name = f.origin.Top, s.originName(path)
+	} else if f := s.folderOf(path); f != nil {
+		top, name = f.path, f.name
+	}
+	if rest, ok := strings.CutPrefix(dir, top); ok && top != "" && (rest == "" || rest[0] == '/') {
+		return name + rest
+	}
+	return tildePath(dir)
 }
 
 // place is a position in a file, counted from 1 (Line 0: none).
@@ -175,6 +196,9 @@ func (s *State) openLink(tm *terminal, m flatte.MouseEvent, fx flatte.Effects[St
 		}
 		look.files = append(look.files, sess.Files...)
 	}
+	for _, f := range s.folders {
+		look.bases, look.repos = append(look.bases, f.path), append(look.repos, f.path)
+	}
 	look.bases, look.repos = append(look.bases, look.root), append(look.repos, look.root)
 	root := s.root
 	flatte.Latest(fx, "terminal.link",
@@ -196,7 +220,7 @@ func (s *State) openLink(tm *terminal, m flatte.MouseEvent, fx flatte.Effects[St
 func (s *State) choosePlace(found []place) {
 	s.openQuick()
 	q := &s.quick
-	q.paths, q.places = nil, map[string]place{}
+	q.paths, q.names, q.places = nil, nil, map[string]place{}
 	for _, p := range found {
 		q.paths = append(q.paths, p.path)
 		q.places[p.path] = p

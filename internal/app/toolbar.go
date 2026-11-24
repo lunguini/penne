@@ -100,6 +100,8 @@ func (s *State) chromeClick(target string, fx flatte.Effects[State]) bool {
 		s.menu(mToggleTerm, fx)
 	case target == idToggleAgents:
 		s.menu(mToggleAgents, fx)
+	case target == idAddFolder:
+		s.menu(mAddFolder, fx)
 	case target == idTermNew:
 		s.menu(mNewTerm, fx)
 	case target == idTermHide:
