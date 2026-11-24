@@ -1,12 +1,15 @@
 package app
 
 import (
+	"context"
 	"path/filepath"
+	"slices"
 	"testing"
 
 	"github.com/lunguini/flatte"
 	"github.com/lunguini/flatte/flatest"
 
+	"github.com/lunguini/penne/internal/agent"
 	"github.com/lunguini/penne/internal/buffer"
 	"github.com/lunguini/penne/internal/editor"
 )
@@ -44,7 +47,7 @@ func TestEditorContextMenu(t *testing.T) {
 	d.Resize(140, 40)
 	openAll(t, d, "a.txt")
 	s := d.State()
-	if got := ContextMenu(s, idTreePane); got != nil {
+	if got := ContextMenu(s, idGoToFile); got != nil {
 		t.Errorf("a menu off the editor: %+v", got)
 	}
 	g := gutterWidth(s.file.doc.Lines())
@@ -117,5 +120,143 @@ func TestContextPath(t *testing.T) {
 		if got := s.copyPath(in); got != want {
 			t.Errorf("copyPath(%q) = %q, want %q", in, got, want)
 		}
+	}
+}
+
+func pick(t *testing.T, d *flatest.Driver[State], target, label string) {
+	t.Helper()
+	for _, it := range ContextMenu(d.State(), target) {
+		if it.Label == label {
+			if it.Disabled {
+				t.Fatalf("%q on %q is disabled", label, target)
+			}
+			d.Send(flatte.MenuEvent{ID: it.ID, Target: target})
+			if len(d.State().terms.list) == 0 { // a live shell never settles
+				d.Settle()
+			}
+			return
+		}
+	}
+	t.Fatalf("no %q on %q: %+v", label, target, ContextMenu(d.State(), target))
+}
+
+func labels(s *State, target string) (out []string) {
+	for _, it := range ContextMenu(s, target) {
+		if !it.Separator && !it.Disabled {
+			out = append(out, it.Label)
+		}
+	}
+	return out
+}
+
+func TestTabContextMenu(t *testing.T) {
+	withState(t)
+	d := launch(t, restoreRoot(t, map[string]string{"a.txt": "a\n", "b.txt": "b\n", "c.txt": "c\n", "d.txt": "d\n"}))
+	d.Resize(160, 40)
+	openAll(t, d, "a.txt", "b.txt", "c.txt", "d.txt")
+	s := d.State()
+	paths := func() (out []string) {
+		for _, x := range s.tabs {
+			out = append(out, x.path)
+		}
+		return out
+	}
+	s.files["d.txt"].doc.Insert("x")
+	pick(t, d, tabPrefix+"1", "Close to the Right") // d is unsaved: it stays
+	if !slices.Equal(paths(), []string{"a.txt", "b.txt", "d.txt"}) || s.notice == "" || s.file.path != "b.txt" {
+		t.Fatalf("close right: %v, notice %q, shows %q", paths(), s.notice, s.file.path)
+	}
+	// An item acts on the tab it was opened on, though that has moved.
+	items := ContextMenu(s, tabPrefix+"1")
+	s.closeTab("a.txt", flatte.Effects[State]{})
+	d.Send(flatte.MenuEvent{ID: items[0].ID, Target: tabPrefix + "1"})
+	d.Settle()
+	if !slices.Equal(paths(), []string{"d.txt"}) {
+		t.Fatalf("closed the wrong tab: %v", paths())
+	}
+	if slices.Contains(labels(s, tabPrefix+"0"), "Close Others") {
+		t.Error("Close Others with one tab")
+	}
+	pick(t, d, tabPrefix+"0", "Open to the Side")
+	if len(s.panes) != 2 || s.file.path != "d.txt" {
+		t.Fatalf("to the side: %d panes, %q", len(s.panes), s.file.path)
+	}
+	// An inactive pane's tab.
+	pick(t, d, paneID(0)+tabPrefix+"0", "Close")
+	if ContextMenu(s, tabPrefix+"9") != nil || ContextMenu(s, "pane9:"+tabPrefix+"0") != nil {
+		t.Error("a menu for no tab")
+	}
+}
+
+func TestTreeContextMenu(t *testing.T) {
+	withState(t)
+	var shown string
+	old := revealer
+	revealer = func(_ context.Context, p string) error { shown = p; return nil }
+	t.Cleanup(func() { revealer = old })
+	d := launch(t, gitWorkspace(t, map[string]string{"a.txt": "a\n", "sub/b.txt": "b\n"}, nil))
+	d.Resize(160, 40)
+	s := d.State()
+	pick(t, d, treeRowPrefix+"sub", "Expand")
+	if !slices.Contains(labels(s, treeRowPrefix+"sub"), "Collapse") {
+		t.Fatalf("expanded: %v", labels(s, treeRowPrefix+"sub"))
+	}
+	pick(t, d, treeRowPrefix+"sub/b.txt", "Open")
+	pick(t, d, treeRowPrefix+"a.txt", "Open to the Side")
+	if len(s.panes) != 2 || s.file.path != "a.txt" || !s.file.ready() {
+		t.Fatalf("%d panes, %q", len(s.panes), s.file.path)
+	}
+	pick(t, d, treeRowPrefix+"sub/b.txt", "Reveal in Finder")
+	if shown != filepath.Join(s.rootAbs(), "sub/b.txt") {
+		t.Errorf("revealed %q", shown)
+	}
+	if !slices.Contains(labels(s, idTreeBody), "Open Terminal Here") {
+		t.Errorf("the empty tree: %v", labels(s, idTreeBody))
+	}
+	if slices.Contains(labels(s, idTreeBody), "Copy Relative Path") {
+		t.Error("the workspace has a relative path")
+	}
+	s.terminalHere(filepath.Join(s.rootAbs(), "gone"), flatte.Effects[State]{})
+	if len(s.terms.list) != 0 || s.notice == "" {
+		t.Error("a terminal in a folder that is gone")
+	}
+}
+
+func TestChangesContextMenu(t *testing.T) {
+	d := openWorkspace(t, gitWorkspace(t, map[string]string{"a.txt": "a\n", "b.txt": "b\n"}, map[string]string{"a.txt": "x\n", "b.txt": "y\n"}), 140)
+	s := d.State()
+	d.Send(flatte.MenuEvent{ID: mChangedFiles})
+	d.Settle()
+	pick(t, d, changeRowPrefix+"1", "Review Changes")
+	if key, ok := diffOf(s.file.path); !ok {
+		t.Fatalf("shows %q", s.file.path)
+	} else if p, _ := splitDiffKey(key); p != "b.txt" {
+		t.Fatalf("reviews %q", p)
+	}
+}
+
+func TestAgentContextMenu(t *testing.T) {
+	withState(t)
+	d := launch(t, restoreRoot(t, map[string]string{"a.txt": "a\n"}))
+	d.Resize(160, 40)
+	s := d.State()
+	s.agents.sessions = agent.Sessions{
+		"live": {ID: "live", Cwd: s.rootAbs(), Root: s.rootAbs(), State: agent.Working, Goal: "Fix it", Terminal: "7"},
+		"done": {ID: "done", Cwd: s.rootAbs(), Root: s.rootAbs(), State: agent.Done, Goal: "Old"},
+	}
+	if got := labels(s, agentPrefix+"live"); !slices.Contains(got, "Go to Terminal") || slices.Contains(got, "Remove from List") || slices.Contains(got, "Resume") {
+		t.Errorf("live: %v", got)
+	}
+	pick(t, d, agentPrefix+"live", "Rename…")
+	if s.agents.renaming != "live" {
+		t.Errorf("renaming %q", s.agents.renaming)
+	}
+	d.Send(key(flatte.KeyEscape))
+	pick(t, d, agentPrefix+"done", "Remove from List")
+	if s.agents.sessions["done"] != nil || ContextMenu(s, agentPrefix+"done") != nil {
+		t.Error("not removed")
+	}
+	if !slices.Contains(labels(s, idAgentsView), "New Agent Session") {
+		t.Error("no menu on the pane")
 	}
 }

@@ -242,7 +242,9 @@ func Handle(s *State, ev flatte.Event, fx flatte.Effects[State]) {
 		s.leaveHidden()
 	case flatte.MenuEvent:
 		s.contextChoice(e)
-		s.menu(e.ID, fx)
+		if !s.act(e.ID, fx) {
+			s.menu(e.ID, fx)
+		}
 	case flatte.ClipboardEvent: // Edit ▸ Paste read the clipboard
 		s.pasteText(e.Text, fx)
 	case flatte.PasteEvent:

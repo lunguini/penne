@@ -5,6 +5,7 @@ package app
 import (
 	"fmt"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -180,5 +181,54 @@ func TestResumeRunsTheAgent(t *testing.T) {
 		if resumable(id) {
 			t.Errorf("%q would be typed at a shell", id)
 		}
+	}
+}
+
+func TestTerminalContextMenu(t *testing.T) {
+	withShell(t, `read x`)
+	d, root := editing(t, "README.md")
+	s := d.State()
+	d.Send(cmdJ())
+	d.Send(cmdKey('t'))
+	defer s.closeAllTerminals()
+	if len(s.terms.list) != 2 {
+		t.Fatalf("%d terminals", len(s.terms.list))
+	}
+	tm := s.terms.current()
+	if got := labels(s, idTermBody); !slices.Contains(got, "Paste") || slices.Contains(got, "Copy") {
+		t.Errorf("nothing selected: %v", got)
+	}
+	if got := tm.place(); got != tm.dir {
+		t.Errorf("place %q, want %q", got, tm.dir)
+	}
+	tm.screen.Feed([]byte("\x1b]7;file://host/some%20where\x07"))
+	if got := tm.place(); got != "/some where" {
+		t.Errorf("place %q from the shell's report", got)
+	}
+	tm.screen.Feed([]byte("hello"))
+	tm.sel = term.Span{From: tm.screen.At(0, 0, 0), To: tm.screen.At(0, 5, 0)}
+	if !slices.Contains(labels(s, idTermBody), "Copy") {
+		t.Error("no Copy with a selection")
+	}
+	// A program that uses the mouse gets the click.
+	tm.screen.Feed([]byte("\x1b[?1000h"))
+	if ContextMenu(s, idTermBody) != nil {
+		t.Error("a menu over a program that uses the mouse")
+	}
+	// The session in a terminal is renamed from its tab.
+	s.agents.sessions["x"] = &agent.Session{ID: "x", State: agent.Working, Goal: "Fix", Terminal: fmt.Sprint(tm.id)}
+	pick(t, d, termTabPrefix+"1", "Rename Session…")
+	if s.agents.renaming != "x" {
+		t.Error("not renaming")
+	}
+	d.Send(key(flatte.KeyEscape))
+	first := s.terms.list[0].id
+	pick(t, d, termTabPrefix+"1", "Close Terminal")
+	if len(s.terms.list) != 1 || s.terms.list[0].id != first {
+		t.Errorf("closed the wrong terminal")
+	}
+	s.terminalHere(filepath.Join(root, "README.md"), flatte.Effects[State]{})
+	if n := len(s.terms.list); n != 2 || s.terms.current().dir != root || s.focused() != PaneTerminal {
+		t.Errorf("terminal at a file: %d terminals", n)
 	}
 }

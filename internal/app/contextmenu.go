@@ -1,27 +1,88 @@
 package app
 
 import (
+	"context"
+	"net/url"
+	"os"
+	"os/exec"
 	"path/filepath"
+	"runtime"
+	"slices"
+	"strconv"
+	"strings"
 
 	"github.com/lunguini/flatte"
+
+	"github.com/lunguini/penne/internal/agent"
 )
 
 const mCopyPath = "edit.copyPath"
 
-// ContextMenu is the menu for a right-click: the editor's, over any pane's
-// code or diff. What an item does is the menu bar's (menu), after
-// contextChoice has gone to where the click was.
+// ContextMenu is the menu for a right-click on target. In an editor pane's
+// code or diff and in the terminal, an item is a menu bar command, run
+// where the click was (contextChoice). Elsewhere it names the thing
+// clicked (act), by what identifies it rather than by its row, which may
+// move while the menu is open.
 func ContextMenu(s *State, target string) []flatte.MenuItem {
-	i, base, other := paneOf(target)
-	if base != idEditorBody || s.quick.open {
+	if s.quick.open {
 		return nil
 	}
+	i, base, other := paneOf(target)
 	if other {
 		if i < 0 || i >= len(s.panes) || i == s.pane {
 			return nil
 		}
 		s = s.viewState(i, s.panes[i])
 	}
+	if base == idEditorBody {
+		return s.codeMenu()
+	}
+	if n, ok := rowOf(base, tabPrefix); ok {
+		return s.tabMenu(n)
+	}
+	if n, ok := rowOf(base, tabClosPrefix); ok {
+		return s.tabMenu(n)
+	}
+	if n, ok := rowOf(base, changeRowPrefix); ok {
+		return s.changeMenu(n)
+	}
+	switch {
+	case other:
+		return nil
+	case strings.HasPrefix(target, treeRowPrefix):
+		return s.treeMenu(strings.TrimPrefix(target, treeRowPrefix))
+	case strings.HasPrefix(target, treePinPrefix):
+		return s.treeMenu(strings.TrimPrefix(target, treePinPrefix))
+	case target == idTreeBody || target == idTreePane:
+		return placeMenu("", s.rootAbs())
+	case target == idTermBody:
+		return s.terminalMenu()
+	case strings.HasPrefix(target, agentPrefix):
+		return s.agentMenu(strings.TrimPrefix(target, agentPrefix))
+	case target == idAgentsView || target == idAgentsContent || target == idSessionsPane:
+		return []flatte.MenuItem{{ID: mNewAgent, Label: "New Agent Session", Keys: []flatte.KeyEvent{cmdChord('n', flatte.ModAlt)}}}
+	}
+	if n, ok := rowOf(target, termTabPrefix); ok {
+		return s.terminalTabMenu(n)
+	}
+	if n, ok := rowOf(target, termXPrefix); ok {
+		return s.terminalTabMenu(n)
+	}
+	return nil
+}
+
+// rowOf is the number after prefix in target.
+func rowOf(target, prefix string) (int, bool) {
+	rest, ok := strings.CutPrefix(target, prefix)
+	if !ok {
+		return 0, false
+	}
+	n, err := strconv.Atoi(rest)
+	return n, err == nil && n >= 0
+}
+
+// codeMenu is the menu over a pane's code or diff.
+func (s *State) codeMenu() []flatte.MenuItem {
 	item := func(id, label string, key flatte.KeyEvent) flatte.MenuItem {
 		return flatte.MenuItem{ID: id, Label: label, Keys: []flatte.KeyEvent{key}}
 	}
@@ -63,11 +124,15 @@ func ContextMenu(s *State, target string) []flatte.MenuItem {
 // a selection.
 func (s *State) contextChoice(e flatte.MenuEvent) {
 	i, base, other := paneOf(e.Target)
-	if base != idEditorBody {
+	if base == idTermBody {
+		s.focus.Select(int(PaneTerminal))
 		return
 	}
 	if other {
 		s.activatePane(i)
+	}
+	if base != idEditorBody {
+		return
 	}
 	s.focus.Select(int(PaneEditor))
 	s.find.focused = false
@@ -100,4 +165,357 @@ func (s *State) copyPath(path string) string {
 		return path
 	}
 	return filepath.Join(s.rootAbs(), filepath.FromSlash(path))
+}
+
+// Context menu actions: the item's ID is the action and what it acts on
+// (a path, a terminal or a session), joined by actSep.
+const (
+	actCloseTab     = "tab.close"
+	actCloseOthers  = "tab.closeOthers"
+	actCloseRight   = "tab.closeRight"
+	actKeepTab      = "tab.keep"
+	actOpen         = "path.open"
+	actOpenSide     = "path.openSide"
+	actChanges      = "path.changes"
+	actCopy         = "path.copy"
+	actCopyRel      = "path.copyRelative"
+	actReveal       = "path.reveal"
+	actRevealTree   = "path.files"
+	actTerminalHere = "path.terminal"
+	actFold         = "folder.fold"
+	actReview       = "change.review"
+	actTermClose    = "terminal.close"
+	actTermRename   = "terminal.rename"
+	actGoTo         = "agent.terminal"
+	actResume       = "agent.resume"
+	actForget       = "agent.forget"
+	actRename       = "agent.rename"
+	actReviewAgent  = "agent.review"
+	actSep          = "\x00"
+)
+
+func action(act, arg, label string) flatte.MenuItem {
+	return flatte.MenuItem{ID: act + actSep + arg, Label: label}
+}
+
+var menuSep = flatte.MenuItem{Separator: true}
+
+// placeMenu is what any file or folder offers: rel is its path in the
+// workspace ("" outside it, or for the workspace itself), abs on disk.
+func placeMenu(rel, abs string) []flatte.MenuItem {
+	items := []flatte.MenuItem{
+		action(actTerminalHere, abs, "Open Terminal Here"),
+		menuSep,
+		action(actCopy, abs, "Copy Path"),
+	}
+	if rel != "" {
+		items = append(items, action(actCopyRel, rel, "Copy Relative Path"))
+	}
+	if revealer != nil {
+		items = append(items, action(actReveal, abs, "Reveal in Finder"))
+	}
+	return items
+}
+
+// fileMenu is placeMenu for path as tabs name it: relative in the
+// workspace, absolute outside.
+func (s *State) fileMenu(path string) []flatte.MenuItem {
+	rel := path
+	if filepath.IsAbs(path) {
+		rel = ""
+	}
+	return placeMenu(rel, s.copyPath(path))
+}
+
+func (s *State) tabMenu(i int) []flatte.MenuItem {
+	if i >= len(s.tabs) {
+		return nil
+	}
+	t := s.tabs[i]
+	others, right := action(actCloseOthers, t.path, "Close Others"), action(actCloseRight, t.path, "Close to the Right")
+	others.Disabled, right.Disabled = len(s.tabs) < 2, i == len(s.tabs)-1
+	items := []flatte.MenuItem{action(actCloseTab, t.path, "Close"), others, right}
+	if t.preview {
+		items = append(items, menuSep, action(actKeepTab, t.path, "Keep Open"))
+	}
+	if _, diff := diffOf(t.path); isPage(t.path) && !diff {
+		return items
+	} else if !diff {
+		side := action(actOpenSide, t.path, "Open to the Side")
+		side.Disabled = len(s.panes) >= maxPanes
+		items = append(items, menuSep, side, action(actChanges, t.path, "Show Changes"))
+		if !filepath.IsAbs(t.path) {
+			items = append(items, action(actRevealTree, t.path, "Show in Files"))
+		}
+	}
+	path := t.path
+	if key, ok := diffOf(path); ok {
+		path, _ = splitDiffKey(key)
+	}
+	return append(append(items, menuSep), s.fileMenu(path)...)
+}
+
+func (s *State) treeMenu(id string) []flatte.MenuItem {
+	if id == "" || strings.HasSuffix(id, placeholderSuffix) {
+		return nil
+	}
+	if s.dirs[id] {
+		label := "Expand"
+		for _, r := range s.tree.VisibleRows() {
+			if r.ID == id && r.Expanded {
+				label = "Collapse"
+			}
+		}
+		return append([]flatte.MenuItem{action(actFold, id, label), menuSep}, s.fileMenu(id)...)
+	}
+	side := action(actOpenSide, id, "Open to the Side")
+	side.Disabled = len(s.panes) >= maxPanes
+	return append([]flatte.MenuItem{action(actOpen, id, "Open"), side, action(actChanges, id, "Show Changes"), menuSep}, s.fileMenu(id)...)
+}
+
+func (s *State) changeMenu(i int) []flatte.MenuItem {
+	cl := s.shownChanges()
+	if cl == nil || i >= len(cl.rows) {
+		return nil
+	}
+	r := cl.rows[i]
+	open := action(actOpen, r.path, "Open File")
+	open.Disabled = filepath.IsAbs(r.path) || r.Status == 'D' // the editor opens the workspace's files
+	return append([]flatte.MenuItem{action(actReview, r.path, "Review Changes"), open, menuSep}, s.fileMenu(r.path)...)
+}
+
+// terminalMenu is the menu over the terminal, unless its program has asked
+// for the mouse: the click is the program's then.
+func (s *State) terminalMenu() []flatte.MenuItem {
+	tm := s.terms.current()
+	if tm == nil || tm.screen.MouseMode() && !tm.exited {
+		return nil
+	}
+	item := func(id, label string, key flatte.KeyEvent) flatte.MenuItem {
+		return flatte.MenuItem{ID: id, Label: label, Keys: []flatte.KeyEvent{key}}
+	}
+	cp := item(mCopy, "Copy", cmdChord('c'))
+	cp.Disabled = tm.sel.Empty()
+	paste := item(mPaste, "Paste", cmdChord('v'))
+	paste.Disabled = tm.exited
+	return append([]flatte.MenuItem{cp, paste, menuSep, item(mClearTerm, "Clear", cmdChord('k')), menuSep}, s.terminalTabMenu(s.terms.cur)...)
+}
+
+func (s *State) terminalTabMenu(i int) []flatte.MenuItem {
+	if i >= len(s.terms.list) {
+		return nil
+	}
+	tm := s.terms.list[i]
+	items := []flatte.MenuItem{{ID: mNewTerm, Label: "New Terminal", Keys: []flatte.KeyEvent{cmdChord('t')}}}
+	if sess := s.sessionIn(tm); sess != nil {
+		items = append(items, menuSep, action(actTermRename, sess.ID, "Rename Session…"))
+		items = append(items, s.reviewItems(sess)...)
+	}
+	return append(items, menuSep,
+		action(actCopy, tm.place(), "Copy Folder Path"),
+		menuSep, action(actTermClose, strconv.Itoa(tm.id), "Close Terminal"))
+}
+
+// place is the folder the terminal is in: where its shell says, else where
+// it started.
+func (tm *terminal) place() string {
+	if u, err := url.Parse(tm.screen.Dir()); err == nil && u.Scheme == "file" && filepath.IsAbs(u.Path) {
+		return u.Path // OSC 7 reports a file URL
+	}
+	return tm.dir
+}
+
+func (s *State) agentMenu(id string) []flatte.MenuItem {
+	sess := s.agents.sessions[id]
+	if sess == nil {
+		return nil
+	}
+	ended := sess.State == agent.Done
+	var items []flatte.MenuItem
+	if sess.Terminal != "" && !ended {
+		items = append(items, action(actGoTo, id, "Go to Terminal"))
+	}
+	if ended && resumable(id) {
+		items = append(items, action(actResume, id, "Resume"))
+	}
+	items = append(items, action(actRename, id, "Rename…"))
+	items = append(items, s.reviewItems(sess)...)
+	if sess.Cwd != "" {
+		items = append(items, menuSep)
+		items = append(items, placeMenu("", sess.Cwd)...)
+	}
+	if ended {
+		items = append(items, menuSep, action(actForget, id, "Remove from List"))
+	}
+	return items
+}
+
+// reviewItems offers the changes in each repo sess works in.
+func (s *State) reviewItems(sess *agent.Session) []flatte.MenuItem {
+	var items []flatte.MenuItem
+	for _, p := range sess.Places {
+		if sess.Detailed() && p.Files == 0 && !p.Outside {
+			continue // nothing of its own there
+		}
+		label := "Review Changes"
+		if !sess.Detailed() {
+			label = "Show Folder's Changes"
+		}
+		if len(sess.Places) > 1 {
+			label += " in " + filepath.Base(p.Top)
+		}
+		items = append(items, action(actReviewAgent, sess.ID+"\x00"+p.Top, label))
+	}
+	return items
+}
+
+// act runs a context menu action; it reports whether id was one. What it
+// acts on may have gone while the menu was open: then nothing happens.
+func (s *State) act(id string, fx flatte.Effects[State]) bool {
+	act, arg, ok := strings.Cut(id, actSep)
+	if !ok {
+		return false
+	}
+	s.notice = ""
+	switch act {
+	case actCloseTab:
+		s.requestCloseTab(s.tabIndex(arg), fx)
+	case actCloseOthers, actCloseRight:
+		s.closeTabs(arg, act == actCloseRight, fx)
+	case actKeepTab:
+		s.keepTab(arg)
+	case actOpen:
+		s.reveal(arg)
+		s.openTab(arg, true, fx)
+	case actOpenSide:
+		s.openSide(arg, fx)
+	case actChanges:
+		s.openDiff(arg, "HEAD", false, fx)
+	case actReview:
+		if cl := s.shownChanges(); cl != nil {
+			s.openChange(cl, slices.IndexFunc(cl.rows, func(r changeRow) bool { return r.path == arg }), fx)
+		}
+	case actCopy, actCopyRel:
+		fx.SetClipboard(arg)
+	case actReveal:
+		s.revealOnDisk(arg, fx)
+	case actRevealTree:
+		s.hideTree = false
+		s.reveal(arg)
+		s.focus.Select(int(PaneTree))
+	case actTerminalHere:
+		s.terminalHere(arg, fx)
+	case actFold:
+		s.selectTreeID(arg)
+		s.focus.Select(int(PaneTree))
+		if s.dirs[arg] {
+			s.toggle(arg, fx)
+		}
+	case actTermClose:
+		for i, tm := range s.terms.list {
+			if strconv.Itoa(tm.id) == arg {
+				s.requestCloseTerminal(i, fx)
+				break
+			}
+		}
+	case actReviewAgent:
+		s.agentChangesClick(agentChangesPrefix+arg, fx)
+	case actGoTo, actResume, actForget, actRename, actTermRename:
+		sess := s.agents.sessions[arg]
+		if sess == nil {
+			break
+		}
+		switch act {
+		case actGoTo:
+			s.showSession(sess)
+		case actResume:
+			s.resumeSession(sess, fx)
+		case actForget:
+			delete(s.agents.sessions, arg)
+		default:
+			s.renameSession(sess)
+		}
+	}
+	return true
+}
+
+// closeTabs closes the active pane's tabs other than path's (right: only
+// those after it). Files with unsaved changes stay open: one alert per
+// file would be worse than saying so.
+func (s *State) closeTabs(path string, right bool, fx flatte.Effects[State]) {
+	at := s.tabIndex(path)
+	if at < 0 {
+		return
+	}
+	if cur := s.tabIndex(s.file.path); cur != at && (!right || cur > at) {
+		s.open(path, fx) // the shown one goes: show the one that stays
+	}
+	kept := 0
+	for i, t := range slices.Clone(s.tabs) {
+		if i == at || right && i < at {
+			continue
+		}
+		if f, ok := s.files[t.path]; ok && f.ready() && f.doc.Dirty() {
+			kept++
+			continue
+		}
+		s.closeTab(t.path, fx)
+	}
+	switch {
+	case kept == 1:
+		s.notice = "1 tab with unsaved changes was left open"
+	case kept > 1:
+		s.notice = strconv.Itoa(kept) + " tabs with unsaved changes were left open"
+	}
+}
+
+// openSide shows path in a new pane right of the active one.
+func (s *State) openSide(path string, fx flatte.Effects[State]) {
+	if s.file.path == "" && len(s.tabs) == 0 {
+		s.openTab(path, true, fx)
+		return
+	}
+	if len(s.panes) >= maxPanes {
+		return
+	}
+	s.addPane(s.pane, editorView{tabs: []editorTab{{path: path}}, path: path}, false, false)
+	s.open(path, fx)
+}
+
+// terminalHere starts a shell in path, or in the folder it is in.
+func (s *State) terminalHere(path string, fx flatte.Effects[State]) {
+	fi, err := os.Stat(path)
+	if err == nil && !fi.IsDir() {
+		path = filepath.Dir(path)
+	} else if err != nil {
+		s.notice = tildePath(path) + " is gone"
+		return
+	}
+	s.terms.open = true
+	s.newTerminalIn(path, fx)
+	s.focus.Select(int(PaneTerminal))
+}
+
+// revealer shows a path in the system's file manager (nil: none here).
+var revealer = func() func(ctx context.Context, path string) error {
+	if runtime.GOOS != "darwin" {
+		return nil
+	}
+	return func(ctx context.Context, path string) error {
+		return exec.CommandContext(ctx, "/usr/bin/open", "-R", path).Run()
+	}
+}()
+
+func (s *State) revealOnDisk(path string, fx flatte.Effects[State]) {
+	show := revealer
+	if show == nil {
+		return
+	}
+	flatte.Go(fx, "path.reveal",
+		func(ctx context.Context) (struct{}, error) { return struct{}{}, show(ctx, path) },
+		func(s *State, _ struct{}, err error) {
+			if err != nil {
+				s.notice = "Could not show " + tildePath(path) + " in Finder"
+			}
+		})
 }
