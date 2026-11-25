@@ -410,7 +410,7 @@ func (s *State) changesPage(cl *changeList, g bool, p *theme.Palette) layout.Nod
 		// kit.ListRow: the status letter where a row's icon goes (fixed
 		// width: M is wider than A), the path, the line counts trailing.
 		row := kit.ListRow{
-			ID: s.id(changeRowPrefix) + strconv.Itoa(i), Title: r.Path, Selected: i == cl.sel, Active: focused,
+			ID: s.id(changeRowPrefix) + strconv.Itoa(i), Title: r.Path, KeepEnd: kit.NameEnd(r.Path), Selected: i == cl.sel, Active: focused,
 			Trailing: []layout.Node{layout.Label{Runs: counts}},
 		}.Layout().(layout.Row)
 		row.Children = append([]layout.Node{layout.Label{NodeBase: layout.NodeBase{W: layout.Fixed(2)}, Text: string(rune(r.Status)), Style: mark}}, row.Children...)

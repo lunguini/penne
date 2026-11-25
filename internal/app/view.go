@@ -291,8 +291,10 @@ func (s *State) treeRowNode(row flatui.TreeRow, prefix, cursor string, g, focuse
 		Selected: row.ID == cursor, Active: focused,
 		Disclosure: kit.DisclosureLeaf, Italic: placeholder,
 	}
-	if !row.Expandable {
+	folder := row.Expandable || s.dirs[row.ID] // an empty one has no chevron
+	if !folder {
 		r.TitleColor = layout.ColorSecondary
+		r.KeepEnd = kit.NameEnd(row.Label) // a cut-off name still says what it is
 	}
 	if s.ignored[row.ID] || placeholder {
 		r.TitleColor = ignoredStyle().Color
@@ -313,7 +315,7 @@ func (s *State) treeRowNode(row flatui.TreeRow, prefix, cursor string, g, focuse
 			r.Icon = layout.IconBranch
 		case placeholder:
 			r.Icon = layout.IconBlank
-		case row.Expandable:
+		case folder:
 			r.Icon = layout.IconFolder
 		default:
 			r.Icon = layout.IconFile

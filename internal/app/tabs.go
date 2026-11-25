@@ -304,6 +304,7 @@ func (s *State) tabStrip(g bool) layout.Node {
 			ID: s.id(tabPrefix) + strconv.Itoa(i), Label: s.tabName(t.path), Italic: t.preview,
 			Close: s.id(tabClosPrefix) + strconv.Itoa(i),
 		}
+		tab.KeepEnd = kit.NameEnd(tab.Label)
 		if hold != nil {
 			tab.W = s.tabW(hold.widths[i])
 		}
