@@ -227,7 +227,7 @@ func fillChange(result *Result, change *Change, a, b []string, oldTokens, newTok
 	oldText := changeText(a, change.A0, change.A1)
 	newText := changeText(b, change.B0, change.B1)
 	edits := editsBetween(oldTokens, newTokens)
-	equalTokens, oldSolid, newSolid := 0, tokenSolid(oldTokens), tokenSolid(newTokens)
+	equalTokens, equalCode, oldSolid, newSolid := 0, 0, tokenSolid(oldTokens), tokenSolid(newTokens)
 	oldComments, newComments := make([]string, 0), make([]string, 0)
 	oldCode, newCode := make([]string, 0), make([]string, 0)
 	for _, token := range oldTokens {
@@ -250,6 +250,9 @@ func fillChange(result *Result, change *Change, a, b []string, oldTokens, newTok
 		if op.Kind == diff.Equal {
 			for _, token := range oldTokens[op.A0:op.A1] {
 				equalTokens += solidToken(token.text)
+				if !token.comment {
+					equalCode += solidToken(token.text)
+				}
 			}
 		}
 	}
@@ -270,7 +273,10 @@ func fillChange(result *Result, change *Change, a, b []string, oldTokens, newTok
 	}
 	// Alike enough to show side by side: much of both is the same, or most
 	// of the smaller side is (a block that grew).
-	alike := equalTokens*5 >= max(oldSolid, newSolid)*2 || equalTokens*10 >= min(oldSolid, newSolid)*7
+	// Code says it, where there is code: comments are often rewritten.
+	alike := equalTokens*5 >= max(oldSolid, newSolid)*2 ||
+		equalTokens*10 >= min(oldSolid, newSolid)*7 ||
+		len(oldCode) > 0 && len(newCode) > 0 && equalCode*10 >= min(codeSolid(oldTokens), codeSolid(newTokens))*7
 	if len(oldTokens) > 0 && len(newTokens) > 0 && !alike {
 		return
 	}
@@ -303,6 +309,16 @@ func tokenSolid(tokens []leafToken) int {
 	n := 0
 	for _, token := range tokens {
 		n += solidToken(token.text)
+	}
+	return n
+}
+
+func codeSolid(tokens []leafToken) int {
+	n := 0
+	for _, token := range tokens {
+		if !token.comment {
+			n += solidToken(token.text)
+		}
 	}
 	return n
 }
