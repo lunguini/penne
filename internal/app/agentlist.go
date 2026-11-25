@@ -78,22 +78,33 @@ func (s *State) agentClick(m flatte.MouseEvent, fx flatte.Effects[State]) bool {
 	case m.Clicks == 2:
 		s.renameSession(sess)
 	default:
-		s.showSession(sess)
+		s.showSession(sess, fx)
 	}
 	return true
 }
 
-// showSession shows the terminal sess runs in.
-func (s *State) showSession(sess *agent.Session) {
-	if sess.Terminal == "" {
-		return
+// terminalOf is the terminal a live session runs in, or nil.
+func (s *State) terminalOf(sess *agent.Session) *terminal {
+	if sess.Terminal == "" || sess.State == agent.Done {
+		return nil
 	}
-	for i, tm := range s.terms.list {
+	for _, tm := range s.terms.list {
 		if strconv.Itoa(tm.id) == sess.Terminal {
-			s.terms.open, s.terms.cur = true, i
-			s.focus.Select(int(PaneTerminal))
+			return tm
 		}
 	}
+	return nil
+}
+
+// showSession shows the terminal sess runs in and points at it.
+func (s *State) showSession(sess *agent.Session, fx flatte.Effects[State]) {
+	tm := s.terminalOf(sess)
+	if tm == nil {
+		return
+	}
+	s.terms.open, s.terms.cur = true, slices.Index(s.terms.list, tm)
+	s.focus.Select(int(PaneTerminal))
+	s.pointAt(tm, fx)
 }
 
 // renameSession edits sess's name in place, its title selected.
@@ -263,7 +274,7 @@ func (s *State) agentsBody(g bool) layout.Node {
 		}
 	}
 	if len(elsewhere) > 0 {
-		rows = append(rows, kit.Section{Title: "Elsewhere"}.Layout())
+		rows = append(rows, separator("Elsewhere", "Sessions running outside this workspace and Penne's terminals", g))
 		rows = append(rows, elsewhere...)
 	}
 	return layout.Scroll{
@@ -304,6 +315,10 @@ func (s *State) agentRow(sess *agent.Session, g bool) layout.Node {
 		name = in
 	}
 	head := []layout.Node{name}
+	tm := s.terminalOf(sess)
+	if tm != nil { // the number of the terminal tab it runs in
+		head = []layout.Node{s.termNumber(tm), name}
+	}
 	if s.agents.renaming != sess.ID {
 		if sess.Tool != "" {
 			head = append(head, layout.Label{Text: sess.Tool, Style: subtle})
@@ -332,12 +347,32 @@ func (s *State) agentRow(sess *agent.Session, g bool) layout.Node {
 		tip += "  (double-click to rename)"
 	}
 	nb := layout.NodeBase{ID: agentPrefix + sess.ID, Tooltip: tip, Box: layout.Box{Interactive: true, Round: true}}
+	if tm != nil && s.terms.open && tm == s.terms.current() {
+		nb.Box.Fill = layout.FillSelectionInactive
+	}
 	if g { // the same space above and below, inside the hover highlight
 		nb.ItemPadding = true
 	} else { // one blank line between sessions
 		nb.PadLeft, nb.PadRight, nb.PadBottom = 1, 1, 1
 	}
 	return layout.Col{NodeBase: nb, Children: rows}
+}
+
+// separator is a titled line across a list, with room around it.
+func separator(title, tip string, g bool) layout.Node {
+	line := func() layout.Node {
+		if g {
+			return hrule(g)
+		}
+		return hline{layout.NodeBase{W: layout.Grow(1), H: layout.Fixed(1)}}
+	}
+	nb := layout.NodeBase{Gap: 1, PadLeft: 1, PadRight: 1, PadBottom: 1, Tooltip: tip}
+	if g {
+		nb.PadTop = 1
+	}
+	return layout.Row{NodeBase: nb, Align: layout.AlignCenter, Children: []layout.Node{
+		line(), layout.Label{Text: title, Style: layout.TextStyle{Role: layout.TextCaption}}, line(),
+	}}
 }
 
 // maxSubagents is how many of a session's subagents are listed.

@@ -28,6 +28,7 @@ type Screen struct {
 	emu   *vt.Emulator
 	out   *Queue // bytes for the program (keys, paste, replies)
 	title string
+	osc   oscFilter
 	cwd   string
 	alt   bool
 	modes map[ansi.Mode]bool // set modes, as the emulator reports them
@@ -37,9 +38,9 @@ type Screen struct {
 // NewScreen returns a cols×rows screen whose input bytes go to out.
 func NewScreen(cols, rows int, out *Queue) *Screen {
 	s := &Screen{emu: vt.NewEmulator(max(cols, 1), max(rows, 1)), out: out, modes: map[ansi.Mode]bool{}, done: make(chan struct{})}
+	s.osc.title = func(t string) { s.title = t }
 	s.emu.SetScrollbackSize(10_000)
 	s.emu.SetCallbacks(vt.Callbacks{
-		Title:            func(t string) { s.title = t },
 		WorkingDirectory: func(d string) { s.cwd = d },
 		AltScreen:        func(on bool) { s.alt = on },
 		EnableMode:       func(m ansi.Mode) { s.modes[m] = true },
@@ -77,7 +78,7 @@ func (s *Screen) Close() {
 func (s *Screen) SetScrollback(lines int) { s.emu.SetScrollbackSize(max(lines, 0)) }
 
 // Feed applies program output.
-func (s *Screen) Feed(p []byte) { s.emu.Write(p) }
+func (s *Screen) Feed(p []byte) { s.emu.Write(s.osc.filter(p)) }
 
 // Resize changes the screen size.
 func (s *Screen) Resize(cols, rows int) {

@@ -6,6 +6,7 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"time"
 
 	"github.com/lunguini/flatte"
 	"github.com/lunguini/flatte/flatui/kit"
@@ -77,6 +78,11 @@ type terminals struct {
 	cur        int
 	nextID     int
 	cols, rows int
+
+	// pointed is the terminal an agent was just clicked for: it stands out
+	// until pointing ends (nil: none).
+	pointed  *terminal
+	pointing *flatte.Scope
 }
 
 // panelRows is the panel's share of the editor column when nothing has
@@ -259,6 +265,25 @@ func (s *State) closeTerminal(i int, forget bool) {
 	}
 }
 
+// pointFor is how long a pointed-at terminal stands out.
+const pointFor = 1200 * time.Millisecond
+
+// pointAt makes tm stand out for a moment.
+func (s *State) pointAt(tm *terminal, fx flatte.Effects[State]) {
+	t := &s.terms
+	if t.pointing != nil {
+		t.pointing.Cancel()
+	}
+	scope := flatte.NewScope(fx, "term.point")
+	t.pointed, t.pointing = tm, scope
+	flatte.ScopeEvery(scope, fx, pointFor, func(s *State, _ time.Time) {
+		scope.Cancel()
+		if s.terms.pointing == scope {
+			s.terms.pointed, s.terms.pointing = nil, nil
+		}
+	})
+}
+
 // current is the shown terminal, or nil.
 func (t *terminals) current() *terminal {
 	if t.cur < 0 || t.cur >= len(t.list) {
@@ -361,6 +386,9 @@ func (s *State) terminalPanel(g bool, frameH int, p *theme.Palette) layout.Node 
 	actions = append(actions, kit.Action{ID: idTermHide, Icon: layout.IconChevronDown, Glyph: "▾", Tooltip: "Hide the terminal  ⌘J"}.Layout())
 	header := kit.PaneHeader{ID: idTermHeader, Title: "Terminal", Active: focused, Body: s.termTabs(), Actions: actions}.Layout().(layout.Row)
 	header.Box.Resize = layout.ResizeRows
+	if tm != nil && tm == t.pointed {
+		header.Box.Fill = layout.FillInfoTint
+	}
 	var body layout.Node = layout.Label{}
 	bar := layout.ScrollBar{NodeBase: layout.NodeBase{ID: idTermBar}}
 	if tm != nil {

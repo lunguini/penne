@@ -344,3 +344,51 @@ func TestAgentRowIsCenteredVertically(t *testing.T) {
 		t.Errorf("row is %v tall, want its three lines and the padding: %v", row.H, want)
 	}
 }
+
+// A session and the terminal it runs in carry the same number; a click on
+// the session shows that terminal and points at it for a moment.
+func TestClickingAnAgentPointsAtItsTerminal(t *testing.T) {
+	withReports(t,
+		hookReport("UserPromptSubmit", "s1", "0", 1, "prompt", "first job"),
+		hookReport("UserPromptSubmit", "s2", "7", 2, "prompt", "second job"))
+	d := flatest.Start(App(New(copyFixture(t))), 160)
+	t.Cleanup(d.Close)
+	d.Settle()
+	s := d.State()
+	one, two := fakeTerminal(t), fakeTerminal(t)
+	two.id = 7
+	s.terms.list = []*terminal{one, two}
+	fill := func(id string) layout.Fill {
+		return s.agentRow(s.agents.sessions[id], true).(layout.Col).Box.Fill
+	}
+	number := func(id string) string {
+		tm := s.terminalOf(s.agents.sessions[id])
+		return s.termNumber(tm).(layout.Label).Text
+	}
+	if number("s1") != "1" || number("s2") != "2" {
+		t.Errorf("numbers %s and %s", number("s1"), number("s2"))
+	}
+	if fill("s1") != 0 || fill("s2") != 0 {
+		t.Error("a session is marked while no terminal shows")
+	}
+	clickText(t, d, "second job", 60, 160, flatte.MouseLeft, 1)
+	if !s.terms.open || s.terms.current() != two || s.focused() != PaneTerminal || s.terms.pointed != two {
+		t.Fatalf("after the click: open %v cur %d focus %v pointed %v", s.terms.open, s.terms.cur, s.focused(), s.terms.pointed)
+	}
+	if fill("s1") != 0 || fill("s2") == 0 {
+		t.Error("the shown terminal's session is not the marked one")
+	}
+	text := frameText(d.Frame())
+	if !strings.Contains(text, " 2  second job") && !strings.Contains(text, " 2 second job") {
+		t.Errorf("no number on the row:\n%s", text)
+	}
+	d.Advance(pointFor)
+	d.Settle()
+	if s.terms.pointed != nil {
+		t.Fatal("still pointing")
+	}
+	s.agents.sessions["s2"].End(time.Unix(9, 0))
+	if s.terminalOf(s.agents.sessions["s2"]) != nil || fill("s2") != 0 {
+		t.Error("an ended session still has a terminal")
+	}
+}

@@ -454,7 +454,7 @@ func (s *State) act(id string, fx flatte.Effects[State]) bool {
 		}
 		switch act {
 		case actGoTo:
-			s.showSession(sess)
+			s.showSession(sess, fx)
 		case actResume:
 			s.resumeSession(sess, fx)
 		case actForget:

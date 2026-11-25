@@ -1,6 +1,7 @@
 package app
 
 import (
+	"slices"
 	"strconv"
 	"strings"
 
@@ -135,5 +136,30 @@ func (s *State) termTabs() layout.Node {
 		strip.Tabs = append(strip.Tabs, kit.Tab{ID: termTabPrefix + strconv.Itoa(i), Label: name, Close: termXPrefix + strconv.Itoa(i)})
 	}
 	strip.Trailing = []layout.Node{kit.Action{ID: idTermNew, Icon: layout.IconPlus, Glyph: "+", Tooltip: "New terminal"}.Layout()}
-	return strip.Layout()
+	row := strip.Layout().(layout.Row)
+	for i, tm := range t.list { // each tab begins with its number
+		tab := row.Children[i].(layout.Row)
+		tab.Children = append([]layout.Node{s.termNumber(tm)}, tab.Children...)
+		row.Children[i] = tab
+	}
+	if s.terms.pointed != nil && s.terms.pointed == t.current() {
+		row.Box.Fill = layout.FillInfoTint
+	}
+	return row
+}
+
+// termNumber is the chip that ties a terminal's tab to the agent running in
+// it: its place among the tabs, in color for the one shown, strongest right
+// after an agent was clicked.
+func (s *State) termNumber(tm *terminal) layout.Node {
+	t := &s.terms
+	tone := kit.ToneNeutral
+	if t.open && tm == t.current() {
+		tone = kit.ToneInfo
+	}
+	chip := kit.Badge{Text: strconv.Itoa(slices.Index(t.list, tm) + 1), Tone: tone}.Layout().(layout.Label)
+	if tm == t.pointed {
+		chip.Box.Fill, chip.Style.Color = layout.FillAccent, layout.ColorOnAccent
+	}
+	return chip
 }
