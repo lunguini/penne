@@ -667,8 +667,13 @@ func (s *State) mouse(m flatte.MouseEvent, fx flatte.Effects[State]) {
 		case flatte.MouseLeft:
 			s.focus.Select(int(PaneTree))
 			if id, ok := strings.CutPrefix(m.Target, treeRowPrefix); ok {
+				// The window turns to a repository clicked; only a click on
+				// the one already selected opens or closes it.
+				choosing := s.repos[id] && s.tree.CursorID() != id
 				s.selectTreeID(id)
-				s.activate(id, m.Clicks >= 2, fx) // a single click previews a file
+				if !choosing {
+					s.activate(id, m.Clicks >= 2, fx) // a single click previews a file
+				}
 			} else if id, ok := strings.CutPrefix(m.Target, treePinPrefix); ok {
 				s.selectTreeID(id) // a pinned folder: back to its row
 			}

@@ -174,3 +174,59 @@ func TestAnOpenBranchPopoverKeepsItsRepository(t *testing.T) {
 		t.Fatalf("closed: on %q", s.branches.info.Branch)
 	}
 }
+
+// The first click on a repository chooses it; only a click on the chosen one
+// opens or closes it. A folder opens on the first.
+func TestClickingARepositoryChoosesItBeforeItOpens(t *testing.T) {
+	withState(t)
+	root := t.TempDir()
+	for _, dir := range []string{"plain", "repo"} {
+		os.MkdirAll(filepath.Join(root, dir), 0o755)
+		os.WriteFile(filepath.Join(root, dir, "f.txt"), nil, 0o644)
+	}
+	gitIn(t, filepath.Join(root, "repo"), "init", "-q")
+	d := launch(t, root)
+	d.Resize(160, 50)
+	s := d.State()
+	clickRow := func(id string, clicks int) {
+		t.Helper()
+		r, ok := s.rects[treeRowPrefix+id]
+		if !ok {
+			t.Fatalf("no row %s", id)
+		}
+		m := click(r.X+6, r.Y)
+		m.Clicks = clicks
+		d.Send(m)
+		d.Settle()
+	}
+
+	clickRow("plain", 1)
+	if !s.expanded("plain") {
+		t.Error("a folder did not open on the first click")
+	}
+	clickRow("repo", 1)
+	if s.expanded("repo") || s.tree.CursorID() != "repo" || s.project() != filepath.Join(s.rootAbs(), "repo") {
+		t.Fatalf("first click: open %v, at %q, project %s", s.expanded("repo"), s.tree.CursorID(), s.project())
+	}
+	clickRow("repo", 1)
+	if !s.expanded("repo") {
+		t.Fatal("a click on the chosen repository did not open it")
+	}
+	// From elsewhere an open one is chosen too, and stays open.
+	clickRow("plain", 1)
+	clickRow("repo", 1)
+	if !s.expanded("repo") || s.tree.CursorID() != "repo" {
+		t.Error("choosing an open repository closed it")
+	}
+	clickRow("repo", 1)
+	if s.expanded("repo") {
+		t.Error("a click on the chosen repository did not close it")
+	}
+	// A double click, whose first press chooses, opens it.
+	clickRow("plain", 1)
+	clickRow("repo", 1)
+	clickRow("repo", 2)
+	if !s.expanded("repo") {
+		t.Error("a double click did not open it")
+	}
+}
