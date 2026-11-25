@@ -26,7 +26,7 @@ const (
 )
 
 func (s State) String() string {
-	return [...]string{"Starting", "Working", "Needs permission", "Needs input", "Ready", "Ended", "Error", "Open"}[s]
+	return [...]string{"Starting", "Working", "Permission", "Needs input", "Ready", "Ended", "Error", "Open"}[s]
 }
 
 // Attention reports states that wait on a person.

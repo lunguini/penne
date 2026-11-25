@@ -379,10 +379,9 @@ func subagentRows(sess *agent.Session) []layout.Node {
 	return out
 }
 
-// agentPlaces is where the session works, a line per repo with its branch,
-// then its state and, once ended, Resume, at the bottom right. A repo with
-// changes to look at has a button for them (± and how many files): beside
-// the state when there is one repo, else on the repo's line.
+// agentPlaces is where the session works: a line per repo with its branch
+// and, at the right, a button for its changes (± and how many files). The
+// last line also has the session's state and, once ended, Resume.
 func (s *State) agentPlaces(sess *agent.Session, state layout.Node) []layout.Node {
 	places, ended := sess.Places, sess.State == agent.Done
 	if len(places) == 0 && sess.Cwd != "" { // not in a repository, or not looked at yet
@@ -393,7 +392,13 @@ func (s *State) agentPlaces(sess *agent.Session, state layout.Node) []layout.Nod
 		return layout.Row{NodeBase: layout.NodeBase{Gap: 1}, Align: layout.AlignCenter, Children: append([]layout.Node{left}, right...)}
 	}
 	var out []layout.Node
-	bottom := []layout.Node{state}
+	var resume []layout.Node
+	if ended && resumable(sess.ID) {
+		resume = append(resume, rowButton(agentResumePrefix+sess.ID, "▶", "Resume: continue this session in a new terminal"))
+	}
+	if len(places) == 0 {
+		return append(out, line(layout.NewSpacer(), append([]layout.Node{state}, resume...)...))
+	}
 	for i, p := range places {
 		where := filepath.Base(p.Top)
 		if p.Branch != "" {
@@ -420,20 +425,19 @@ func (s *State) agentPlaces(sess *agent.Session, state layout.Node) []layout.Nod
 			tip = "Review the changes in " + tildePath(p.Top)
 		}
 		var right []layout.Node
+		last := i == len(places)-1
+		if last {
+			right = append(right, state)
+		}
 		if tip != "" {
-			b := rowButton(agentChangesPrefix+sess.ID+"\x00"+p.Top, label, tip)
-			if len(places) == 1 {
-				bottom = append(bottom, b)
-			} else {
-				right = append(right, b)
-			}
+			right = append(right, rowButton(agentChangesPrefix+sess.ID+"\x00"+p.Top, label, tip))
+		}
+		if last {
+			right = append(right, resume...)
 		}
 		out = append(out, line(layout.Label{NodeBase: layout.NodeBase{W: layout.Grow(1), Tooltip: where + "  (" + tildePath(p.Top) + ")"}, Text: where, Style: subtle, Truncate: true}, right...))
 	}
-	if ended && resumable(sess.ID) {
-		bottom = append(bottom, rowButton(agentResumePrefix+sess.ID, "Resume", "Continue this session in a new terminal"))
-	}
-	return append(out, line(layout.NewSpacer(), bottom...))
+	return out
 }
 
 // rowButton is a button in an Agents row.

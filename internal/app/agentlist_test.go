@@ -111,13 +111,13 @@ func TestSessionsOutliveARelaunchAndResume(t *testing.T) {
 	d = launch(t, root)
 	s := d.State()
 	text := frameText(d.Frame())
-	for _, want := range []string{"Ended", "Lexer", "Resume"} {
+	for _, want := range []string{"Ended", "Lexer", "▶"} {
 		if !strings.Contains(text, want) {
 			t.Fatalf("relaunch lacks %q:\n%s", want, text)
 		}
 	}
 	// A terminal that cannot start leaves the session ended.
-	clickText(t, d, "Resume", 60, 160, flatte.MouseLeft, 1)
+	clickText(t, d, "▶", 60, 160, flatte.MouseLeft, 1)
 	if in == nil || s.agents.sessions["s-1"].State != agent.Done {
 		t.Fatalf("state %v", s.agents.sessions["s-1"].State)
 	}
@@ -176,7 +176,7 @@ func TestSubagentsShowUnderTheirSession(t *testing.T) {
 	t.Cleanup(d.Close)
 	d.Settle()
 	text := frameText(d.Frame())
-	for _, want := range []string{"↳ Kind0", "↳ Kind7", "asks Bash", "+3 more", "Needs permission"} {
+	for _, want := range []string{"↳ Kind0", "↳ Kind7", "asks Bash", "+3 more", "Permission"} {
 		if !strings.Contains(text, want) {
 			t.Fatalf("frame lacks %q:\n%s", want, text)
 		}
@@ -316,7 +316,7 @@ func TestAgentRowButtons(t *testing.T) {
 		t.Errorf("several repos: %s", got)
 	}
 	sess = &agent.Session{ID: "a", State: agent.Done, Reported: true, Places: []agent.Place{{Top: "/x/lib", Files: 1}}}
-	if got := tips(sess); !strings.Contains(got, "Review the file this") || !strings.Contains(got, "Continue this session") {
+	if got := tips(sess); !strings.Contains(got, "Review the file this") || !strings.Contains(got, "continue this session") {
 		t.Errorf("ended: %s", got)
 	}
 	sess = &agent.Session{ID: "a", State: agent.Open, Listed: true, Places: []agent.Place{{Top: "/x/lib"}}}

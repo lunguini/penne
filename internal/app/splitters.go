@@ -102,6 +102,9 @@ func (s *State) dragSplit(m flatte.MouseEvent) {
 
 func clamp(v, lo, hi int) int { return min(max(v, lo), hi) }
 
+// roomyEditor is an editor width the agents pane grows from.
+const roomyEditor = 90
+
 // treeWidth, sessionsWidth and termRows are the pane sizes to lay out: the
 // dragged size, or the default share of the frame.
 func (s *State) treeWidth(frameW int) int {
@@ -115,7 +118,9 @@ func (s *State) sessionsWidth(frameW int) int {
 	if s.sizes.sessionsW > 0 {
 		return min(s.sizes.sessionsW, max(frameW-minEditorCols, minSessionsW))
 	}
-	return min(max(frameW/5, sessionsMinW), sessionsMaxW)
+	// Wider where the editor has room anyway: a row has the branch, the
+	// state and its buttons on one line.
+	return min(max(frameW/5, sessionsMinW, frameW-s.treeWidth(frameW)-roomyEditor), sessionsMaxW)
 }
 
 func (s *State) termRows(frameH int) int {
