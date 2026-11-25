@@ -868,7 +868,7 @@ func (s *State) remapDiffs(remap func(string) string, fx flatte.Effects[State]) 
 		path, rev := splitDiffKey(key)
 		newPath := remap(path)
 		if newPath != path {
-			flatte.Cancel(fx, "diff.semantic:"+key)
+			s.cancelDiffWork(key, fx)
 			dv.path = newPath
 			dv.origin.Top = remap(dv.origin.Top)
 			dv.loading, dv.err, dv.computed = false, nil, false

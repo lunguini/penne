@@ -3,6 +3,7 @@ package semdiff
 import (
 	"context"
 	"math/rand"
+	"runtime"
 	"sort"
 	"strconv"
 	"strings"
@@ -15,6 +16,54 @@ import (
 func compareText(lang, a, b string) Result {
 	al, bl := strings.Split(a, "\n"), strings.Split(b, "\n")
 	return Compare(context.Background(), lang, al, bl, diff.Lines(al, bl))
+}
+
+func TestAmbiguousChangesKeepTextDiff(t *testing.T) {
+	tests := []struct{ name, lang, old, new string }{
+		{"dedent and comment", "python", "if ok:\n    run()\n    grant() # old", "if ok:\n    run()\ngrant() # new"},
+		{"tab indent", "python", "if ok:\n    run()\n    grant()", "if ok:\n    run()\n\tgrant()"},
+		{"automatic semicolon", "javascript", "function f() { return /* old */ 1; }", "function f() { return /* new\n*/ 1; }"},
+		{"regex", "javascript", "const r = / /;", "const r = /  /;"},
+		{"jsx", "javascript", "const x = <p>{a} {b}</p>;", "const x = <p>{a}{b}</p>;"},
+		{"character", "c", "int x = ' ';", "int x = '\t';"},
+		{"heredoc", "php", "<?php\n$x = <<<A\n{$a} {$b}\nA;", "<?php\n$x = <<<A\n{$a}  {$b}\nA;"},
+		{"command", "ruby", "x = `#{a} #{b}`", "x = `#{a}#{b}`"},
+		{"attribute", "html", "<input value=\" \">", "<input value=\"  \">"},
+		{"media query", "css", "@media screen and (color) {}", "@media screen and(color) {}"},
+		{"calc", "css", "p { width: calc(100% - 2px); }", "p { width: calc(100%- 2px); }"},
+		{"quoted key", "toml", "[\"my key\"]\na = 1", "[\"my  key\"]\na = 1"},
+		{"embed", "go", "package p\n//go:embed a.txt\nvar data string", "package p\n//go:embed b.txt\nvar data string"},
+		{"directive spacing", "go", "package p\n//go:noinline\nfunc f() {}", "package p\n// go:noinline\nfunc f() {}"},
+		{"cgo preamble", "go", "package p\n/* int f(void) { return 1; } */\nimport \"C\"", "package p\n/* int f(void) { return 2; } */\nimport \"C\""},
+		{"semicolon by line break", "javascript", "function f() { return a + b; }", "function f() { return a\n + b; }"},
+		{"broken return", "go", "package p\nfunc f() { g(); h() }", "package p\nfunc f() { g()\n h() }"},
+		{"jsx directive", "javascript", "/* @jsx h */\nf();", "/* @jsx g */\nf();"},
+		{"doc test", "rust", "/// ```\n/// assert!(true);\n/// ```\nfn f() {}", "/// ```\n/// assert!(false);\n/// ```\nfn f() {}"},
+		{"ssi", "html", "<!--#include virtual=\"a.html\" -->", "<!--#include virtual=\"b.html\" -->"},
+		{"encoding", "python", "# -*- coding: latin-1 -*-\nx = 'é'", "# -*- coding: utf-8 -*-\nx = 'é'"},
+		{"line splice", "c", "// comment \\\nint x;\nint y;", "// comment\nint x;\nint y;"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got := compareText(tt.lang, tt.old, tt.new)
+			for _, change := range got.Changes {
+				if change.Formatting || change.Comments {
+					t.Fatalf("unsafe label: %+v", change)
+				}
+			}
+		})
+	}
+}
+
+func TestDeepSyntaxUsesBoundedMemory(t *testing.T) {
+	line := "x = " + strings.Repeat("(", 4000) + "1" + strings.Repeat(")", 4000)
+	var before, after runtime.MemStats
+	runtime.ReadMemStats(&before)
+	got := compareText("python", line, line+" ")
+	runtime.ReadMemStats(&after)
+	if used := after.TotalAlloc - before.TotalAlloc; used > 64<<20 {
+		t.Fatalf("deep syntax allocated %d MiB (result %v, %q)", used>>20, got.OK, got.Why)
+	}
 }
 
 func TestCompareEqualAndFormatting(t *testing.T) {
@@ -31,6 +80,7 @@ func TestCompareEqualAndFormatting(t *testing.T) {
 }
 
 func TestFormattingRequiresSameTokensAndStructure(t *testing.T) {
+	// False where whitespace can have meaning the tree does not show.
 	tests := []struct {
 		name, lang, a, b string
 		format           bool
@@ -40,24 +90,25 @@ func TestFormattingRequiresSameTokensAndStructure(t *testing.T) {
 		{"javascript asi", "javascript", "function f(){ return\nvalue }", "function f(){ return value }", false},
 		{"string text", "javascript", "const x = " + string(rune(96)) + "a b" + string(rune(96)), "const x = " + string(rune(96)) + "a  b" + string(rune(96)), false},
 		{"tsx text", "tsx", "const x = <div>hello world</div>", "const x = <div>hello  world</div>", false},
-		{"tsx spacing", "tsx", "const x=<div id=\"x\">hello</div>", "const x = <div id = \"x\">hello</div>", true},
+		{"tsx spacing", "tsx", "const x=<div id=\"x\">hello</div>", "const x = <div id = \"x\">hello</div>", false},
 		{"javascript spacing", "javascript", "function f(){return 1}", "function f() { return 1 }", true},
-		{"rust spacing", "rust", "fn f(){let x=1;}", "fn f() { let x = 1; }", true},
+		{"rust spacing", "rust", "fn f(){let x=1;}", "fn f() { let x = 1; }", false},
 		{"java spacing", "java", "class A{int f(){return 1;}}", "class A { int f() { return 1; } }", true},
-		{"c spacing", "c", "int f(){return 1;}", "int f() { return 1; }", true},
-		{"cpp spacing", "cpp", "int f(){return 1;}", "int f() { return 1; }", true},
+		{"c spacing", "c", "int f(){return 1;}", "int f() { return 1; }", false},
+		{"cpp spacing", "cpp", "int f(){return 1;}", "int f() { return 1; }", false},
+		{"go wrapping", "go", "package p\nfunc f() int { return g(1, 2) }", "package p\nfunc f() int {\n\treturn g(1,\n\t\t2)\n}", true},
 		{"csharp spacing", "c_sharp", "class A{int F(){return 1;}}", "class A { int F() { return 1; } }", true},
-		{"ruby spacing", "ruby", "def f(x)\nx+1\nend", "def f(x)\n  x + 1\nend", true},
-		{"php spacing", "php", "<?php function f(){return 1;}", "<?php function f() { return 1; }", true},
-		{"swift spacing", "swift", "func f()->Int{return 1}", "func f() -> Int { return 1 }", true},
-		{"kotlin spacing", "kotlin", "fun f():Int{return 1}", "fun f(): Int { return 1 }", true},
+		{"ruby spacing", "ruby", "def f(x)\nx+1\nend", "def f(x)\n  x + 1\nend", false},
+		{"php spacing", "php", "<?php function f(){return 1;}", "<?php function f() { return 1; }", false},
+		{"swift spacing", "swift", "func f()->Int{return 1}", "func f() -> Int { return 1 }", false},
+		{"kotlin spacing", "kotlin", "fun f():Int{return 1}", "fun f(): Int { return 1 }", false},
 		{"typescript spacing", "typescript", "function f(x:number){return x+1}", "function f(x: number) { return x + 1 }", true},
-		{"python spacing", "python", "def f():\n    return 1", "def f():\n    return   1", true},
+		{"python spacing", "python", "def f():\n    return 1", "def f():\n    return   1", false},
 		{"json spacing", "json", "{\"a\":[1,2]}", "{\n  \"a\": [1, 2]\n}", true},
-		{"toml spacing", "toml", "[x]\na=1", "[x]\na = 1", true},
+		{"toml spacing", "toml", "[x]\na=1", "[x]\na = 1", false},
 		{"html text whitespace", "html", "<p><b>x</b></p>", "<p>\n  <b>x</b>\n</p>", false},
-		{"html attribute spacing", "html", "<p id=\"x\">x</p>", "<p id = \"x\">x</p>", true},
-		{"css spacing", "css", "a{color:red}", "a { color : red }", true},
+		{"html attribute spacing", "html", "<p id=\"x\">x</p>", "<p id = \"x\">x</p>", false},
+		{"css spacing", "css", "a{color:red}", "a { color : red }", false},
 		{"json string whitespace", "json", "{\"x\":\"a b\"}", "{\"x\":\"a  b\"}", false},
 		{"toml string whitespace", "toml", "x=\"a b\"", "x=\"a  b\"", false},
 		{"css string whitespace", "css", "a{x:\"a b\"}", "a{x:\"a  b\"}", false},
@@ -429,7 +480,7 @@ func FuzzCompare(f *testing.F) {
 		if got.Why != "" || !got.OK {
 			return
 		}
-		expected, valid := changesFromOps(al, bl, diff.Lines(al, bl))
+		expected, valid := changesFromOps(testBudget(), al, bl, diff.Lines(al, bl))
 		if !valid || len(got.Changes) != len(expected) {
 			t.Fatalf("changes do not match ops: got=%+v want=%+v", got.Changes, expected)
 		}
@@ -497,3 +548,102 @@ func TestEditedCommentsPair(t *testing.T) {
 		t.Fatalf("pairs %+v", r.Pairs)
 	}
 }
+
+func TestMovesRequireMatchingScopeAndWholeLines(t *testing.T) {
+	goGap := "const a = 1\nconst b = 2\nconst c = 3\nconst d = 4\n"
+	jsGap := "function a() { return 1; }\nfunction b() { return 2; }\nfunction c() { return 3; }\n"
+	pyGap := "a = 1\nb = 2\nc = 3\nd = 4\n"
+	for _, tc := range []struct {
+		name, lang, old, new string
+	}{
+		{"different function name", "go",
+			"package p\nfunc Old(x int) int { return 42 }\n" + goGap,
+			"package p\n" + goGap + "func fresh(x int) int { return 42 }\n"},
+		{"different constant name", "go",
+			"package p\nconst Timeout = 30\n" + goGap,
+			"package p\n" + goGap + "const Retries = 30\n"},
+		{"changed adjacent statement", "javascript",
+			"var value = 1; doOld();\n" + jsGap,
+			jsGap + "var value = 1; doNew();\n"},
+		{"removed export", "javascript",
+			"export function f() {\n return f1(1, 2);\n}\n" + jsGap,
+			jsGap + "function f() {\n return f1(1, 2);\n}\n"},
+		{"changed declaration modifier", "javascript",
+			"const value = make(1);\n" + jsGap,
+			jsGap + "let value = make(1);\n"},
+		{"left an enclosing block", "python",
+			"if False:\n    print(1)\n    print(2)\n    print(3)\n    pass\n" + pyGap,
+			"if False:\n    pass\n" + pyGap + "print(1)\nprint(2)\nprint(3)\n"},
+		{"identical text in a different scope", "python",
+			"if False:\n    print(1)\n    print(2)\n    print(3)\n    pass\n" + pyGap + "if True:\n    pass\n",
+			"if False:\n    pass\n" + pyGap + "if True:\n    pass\n    print(1)\n    print(2)\n    print(3)\n"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			a, b := strings.Split(tc.old, "\n"), strings.Split(tc.new, "\n")
+			got := Compare(context.Background(), tc.lang, a, b, diff.Tidy(a, diff.Lines(a, b)))
+			// The unchanged lines between may be what the line diff moved.
+			between := func(name string) bool { return len(name) == 1 && strings.Contains(tc.new, name+" = ") }
+			if !got.OK {
+				t.Fatalf("not compared: %+v", got)
+			}
+			for _, move := range got.Moves {
+				if !between(move.Name) || move.Edited {
+					t.Fatalf("unproven move: %+v", got)
+				}
+			}
+			for _, symbol := range got.Symbols {
+				if symbol.What == Moved && !between(symbol.Name) {
+					t.Fatalf("unproven moved symbol: %+v", symbol)
+				}
+			}
+		})
+	}
+}
+
+func TestRenamesRequireMatchedDeclarationAndReferences(t *testing.T) {
+	for _, tc := range []struct {
+		name, old, new string
+	}{
+		{"imported calls",
+			"package p\nimport \"example.com/data\"\nfunc f() int { return data.Apples() + data.Apples() }",
+			"package p\nimport \"example.com/data\"\nfunc f() int { return data.Pears() + data.Pears() }"},
+		{"unbound names",
+			"package p\nfunc f() int { return apples + apples }",
+			"package p\nfunc f() int { return pears + pears }"},
+		{"different declaration body",
+			"package p\nfunc check(x int) bool { return x > 1 }",
+			"package p\nfunc deny(x int) bool { return x < 1 }"},
+		{"different bindings",
+			"package p\nfunc f(old int) int { return old + 1 }\nfunc g(old int) int { return old + 2 }",
+			"package p\nfunc f(new int) int { return new + 1 }\nfunc g(new int) int { return new + 2 }"},
+		{"unrelated declaration and call",
+			"package p\nfunc first() {}\nfunc f() { data.first() }",
+			"package p\nfunc second() {}\nfunc f() { data.second() }"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got := compareText("go", tc.old, tc.new)
+			if !got.OK || len(got.Renames) != 0 {
+				t.Fatalf("unproven rename: %+v", got)
+			}
+			for _, symbol := range got.Symbols {
+				if symbol.What == Renamed {
+					t.Fatalf("unproven renamed symbol: %+v", symbol)
+				}
+			}
+		})
+	}
+}
+
+func TestChangedWhitespaceInSymbolIsNotReformatted(t *testing.T) {
+	got := compareText("javascript", "function f() { return / /; }", "function f() { return /  /; }")
+	if !got.OK || len(got.Symbols) != 1 || got.Symbols[0].What != Modified {
+		t.Fatalf("symbol: %+v", got)
+	}
+}
+
+func testBudget() *workBudget {
+	return &workBudget{ctx: context.Background(), left: maxCompareWork, nodes: maxNodes}
+}
+
+// Slow machines (and the race detector) are not what these test.
+func init() { compareTimeout, parseTimeout = 30*time.Second, 30*time.Second }

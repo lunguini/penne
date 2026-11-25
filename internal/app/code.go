@@ -174,13 +174,11 @@ func renderLine(line string, spans []syntax.Span, sel lineSel, st codeStyle) str
 		pos = sp.End
 	}
 	clamp := func(x int) int { return min(max(x, 0), len(line)) }
-	for i, r := range sel.ranges {
-		sel.ranges[i] = [2]int{clamp(r[0]), clamp(r[1])}
-		cuts = append(cuts, sel.ranges[i][0], sel.ranges[i][1])
+	for _, r := range sel.ranges {
+		cuts = append(cuts, clamp(r[0]), clamp(r[1]))
 	}
-	for i, r := range sel.marks {
-		sel.marks[i] = [2]int{clamp(r[0]), clamp(r[1])}
-		cuts = append(cuts, sel.marks[i][0], sel.marks[i][1])
+	for _, r := range sel.marks {
+		cuts = append(cuts, clamp(r[0]), clamp(r[1]))
 	}
 	carets := map[int]bool{}
 	for _, c := range sel.carets {

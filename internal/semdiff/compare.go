@@ -1,6 +1,7 @@
 package semdiff
 
 import (
+	"bytes"
 	"context"
 	"sort"
 	"strings"
@@ -13,42 +14,67 @@ import (
 )
 
 const (
-	maxBytes              = 2 << 20
-	maxTokens             = 200_000
-	maxComparedTokenBytes = 16 << 20
-	maxSymbolTokenWork    = 1_000_000
-	errorByteLimit        = 5
+	maxBytes       = 2 << 20
+	maxLines       = 100_000
+	maxNodes       = 400_000
+	maxTokens      = 200_000
+	maxCompareWork = 6_000_000
+	errorByteLimit = 5
 )
 
-var parseTimeout = 1500 * time.Millisecond
+var compareTimeout, parseTimeout = 1500 * time.Millisecond, 1500 * time.Millisecond
+
+type workBudget struct {
+	ctx   context.Context
+	left  int
+	nodes int
+}
+
+type stopComparison struct{}
+
+// The result is all-or-nothing when comparison runs out of work or time.
+func (b *workBudget) take(n int) {
+	b.left -= n
+	if b.left < 0 || b.ctx.Err() != nil {
+		panic(stopComparison{})
+	}
+}
 
 // Compare refines a line diff with syntax information. Unsupported or
 // untrusted input returns a Result whose Why explains what was skipped.
 func compare(ctx context.Context, lang string, a, b []string, ops []diff.Op) (result Result) {
-	defer func() {
-		if recover() != nil {
-			result = Result{Why: "does not parse"}
-		}
-	}()
 	if ctx == nil {
 		ctx = context.Background()
 	}
-	if ctx.Err() != nil {
-		return Result{}
-	}
-	if sourceSize(a) > maxBytes || sourceSize(b) > maxBytes {
+	entry := supportedEntry(lang) // its first use loads the grammar, off the clock
+	workCtx, cancel := context.WithTimeout(ctx, compareTimeout)
+	defer cancel()
+	defer func() {
+		stopped := recover()
+		switch {
+		case ctx.Err() != nil:
+			result = Result{}
+		case workCtx.Err() != nil || stopped == (stopComparison{}):
+			result = Result{Why: "too large"}
+		case stopped != nil:
+			result = Result{Why: "does not parse"}
+		}
+	}()
+	budget := &workBudget{ctx: workCtx, left: maxCompareWork, nodes: maxNodes}
+	budget.take(0)
+	if len(a) > maxLines || len(b) > maxLines || sourceSize(a) > maxBytes || sourceSize(b) > maxBytes {
 		return Result{Why: "too large"}
 	}
-	changes, ok := changesFromOps(a, b, ops)
+	changes, ok := changesFromOps(budget, a, b, ops)
 	if !ok {
 		return Result{Why: "does not parse"}
 	}
-	entry := supportedEntry(lang)
 	if entry == nil {
 		return Result{Why: "language not supported"}
 	}
 
-	ta, stop, err := parseSide(ctx, entry, a)
+	paths := make(map[treePath]int)
+	ta, stop, err := parseSide(budget, entry, a, paths)
 	if err != nil || stop {
 		if ctx.Err() != nil {
 			return Result{}
@@ -58,13 +84,10 @@ func compare(ctx context.Context, lang string, a, b []string, ops []diff.Op) (re
 		}
 		return Result{Why: "does not parse"}
 	}
-	if len(ta.tokens) > maxTokens {
-		return Result{Why: "too large"}
-	}
 	if tooManyErrors(ta) {
 		return Result{Why: "does not parse"}
 	}
-	tb, stop, err := parseSide(ctx, entry, b)
+	tb, stop, err := parseSide(budget, entry, b, paths)
 	if err != nil || stop {
 		if ctx.Err() != nil {
 			return Result{}
@@ -73,9 +96,6 @@ func compare(ctx context.Context, lang string, a, b []string, ops []diff.Op) (re
 			return Result{Why: "too large"}
 		}
 		return Result{Why: "does not parse"}
-	}
-	if len(tb.tokens) > maxTokens {
-		return Result{Why: "too large"}
 	}
 	if tooManyErrors(tb) {
 		return Result{Why: "does not parse"}
@@ -92,9 +112,11 @@ func compare(ctx context.Context, lang string, a, b []string, ops []diff.Op) (re
 	}
 	// What moved is compared with where it went, not with what is in its
 	// place: the rest of each change is compared without it.
-	result.Moves = findMoves(result.Changes, ta, tb, a, b)
+	result.Moves = findMoves(budget, result.Changes, ta, tb, a, b)
+	linkMoves(budget, &result)
 	moved := [2]map[int]bool{{}, {}}
 	for _, m := range result.Moves {
+		budget.take(m.A1 - m.A0 + m.B1 - m.B0)
 		for line := m.A0; line < m.A1; line++ {
 			moved[0][line] = true
 			if !m.Edited {
@@ -108,42 +130,27 @@ func compare(ctx context.Context, lang string, a, b []string, ops []diff.Op) (re
 			}
 		}
 	}
-	comparedTokenBytes := 0
 	for i := range result.Changes {
-		if ctx.Err() != nil {
-			return Result{}
-		}
+		budget.take(1)
 		change := &result.Changes[i]
 		if changeHasError(*change, 0, ta) || changeHasError(*change, 1, tb) {
 			// No move is in such a change.
-			plainMarks(change, a, b, &result)
+			plainMarks(budget, change, a, b, &result)
 			continue
 		}
 		oldTokens := unmoved(tokensIn(ta.tokens, lineRange(ta.starts, len(a), change.A0, change.A1, ta.source)), moved[0])
 		newTokens := unmoved(tokensIn(tb.tokens, lineRange(tb.starts, len(b), change.B0, change.B1, tb.source)), moved[1])
-		comparedTokenBytes += tokenBytes(oldTokens) + tokenBytes(newTokens)
-		if comparedTokenBytes > maxComparedTokenBytes {
-			return Result{Why: "too large"}
-		}
-		fillChange(&result, change, a, b, oldTokens, newTokens, ta, tb, moved)
+		fillChange(budget, &result, change, oldTokens, newTokens, ta, tb, moved)
 	}
 
-	result.Renames = findRenames(result.Changes, ta, tb, moved)
-	result.Symbols = compareSymbols(result.Changes, ta, tb, result.Moves)
-	setChangeSymbols(&result, ta.symbols, tb.symbols, ta, tb)
-	linkMoves(&result)
-	finalizeMarks(&result, a, b)
-	if ctx.Err() != nil {
-		return Result{}
-	}
+	result.Renames = findRenames(budget, entry.Name, result.Changes, ta, tb, moved)
+	result.Symbols = compareSymbols(budget, result.Changes, ta, tb, result.Moves, result.Renames)
+	setChangeSymbols(budget, &result, ta.symbols, tb.symbols, ta, tb)
+	mergeMarks(budget, &result, [2][]string{a, b})
 	return result
 }
 
-// supportedNames is deliberately narrow. Prose, data, and layout formats
-// such as Markdown, YAML, Makefiles, CSV, diffs, and commit messages do not
-// have formatting semantics that this token/tree comparison can guarantee.
-// JSON, TOML, HTML, and CSS are included only because exact tokens and tree
-// shape make the formatting claim conservative for those grammars.
+// Supported grammars provide token marks even when layout cannot be classified.
 var supportedNames = map[string]struct{}{
 	"go": {}, "javascript": {}, "typescript": {}, "tsx": {},
 	"python": {}, "rust": {}, "java": {}, "c": {}, "cpp": {}, "c_sharp": {},
@@ -163,6 +170,7 @@ func supportedEntry(name string) *grammars.LangEntry {
 }
 
 type parsedSide struct {
+	language    string
 	source      []byte
 	starts      []int
 	tokens      []leafToken
@@ -172,18 +180,24 @@ type parsedSide struct {
 	tooLarge    bool
 	lineCount   int
 	sourceLines []string
+	cgo         bool
+	escaped     bool
 }
 
-func parseSide(ctx context.Context, entry *grammars.LangEntry, lines []string) (side parsedSide, stopped bool, err error) {
+func parseSide(budget *workBudget, entry *grammars.LangEntry, lines []string, paths map[treePath]int) (side parsedSide, stopped bool, err error) {
+	ctx := budget.ctx
+	side.language = entry.Name
 	side.sourceLines = lines
 	side.source = []byte(strings.Join(lines, "\n"))
+	side.cgo = entry.Name == "go" && (bytes.Contains(side.source, []byte(`"C"`)) || bytes.Contains(side.source, []byte("`C`")))
+	side.escaped = entry.Name == "java" && bytes.Contains(side.source, []byte(`\u`))
 	side.lineCount = len(lines)
 	side.starts = lineStarts(lines)
 	language := entry.Language()
 	parser := gotreesitter.NewParser(language)
 	parser.SetTimeoutMicros(uint64(parseTimeout / time.Microsecond))
 	parser.SetMemoryBudgetBytes(128 << 20)
-	parser.SetParseWorkLimits(gotreesitter.ParseWorkLimits{StackDepthLimit: 10_000, NodeLimit: 1_200_000})
+	parser.SetParseWorkLimits(gotreesitter.ParseWorkLimits{StackDepthLimit: 10_000, NodeLimit: maxNodes})
 	var cancelled uint32
 	parser.SetCancellationFlag(&cancelled)
 	stopCancel := context.AfterFunc(ctx, func() { atomic.StoreUint32(&cancelled, 1) })
@@ -214,9 +228,10 @@ func parseSide(ctx context.Context, entry *grammars.LangEntry, lines []string) (
 	if root == nil {
 		return side, false, nil
 	}
-	walkTree(root, language, side.source, side.starts, &side.tokens, &side.errors, &side.symbols)
+	walkNode(budget, root, language, &side, paths, treePath{})
 	side.hasErrors = root.HasError()
-	if !finishSymbols(&side) {
+	side.errors = mergeErrors(side.errors)
+	if !finishSymbols(budget, &side) {
 		side.tooLarge = true
 		return side, true, nil
 	}
@@ -259,16 +274,30 @@ func changeHasError(change Change, side int, parsed parsedSide) bool {
 	if side == 1 {
 		r = lineRange(parsed.starts, parsed.lineCount, change.B0, change.B1, parsed.source)
 	}
-	for _, e := range parsed.errors {
-		if r[0] == r[1] {
-			if e[0] <= r[0] && r[0] <= e[1] {
-				return true
-			}
-		} else if e[0] < r[1] && r[0] < e[1] {
-			return true
+	if r[0] == r[1] {
+		i := sort.Search(len(parsed.errors), func(i int) bool { return parsed.errors[i][1] >= r[0] })
+		return i < len(parsed.errors) && parsed.errors[i][0] <= r[0]
+	}
+	i := sort.Search(len(parsed.errors), func(i int) bool { return parsed.errors[i][1] > r[0] })
+	return i < len(parsed.errors) && parsed.errors[i][0] < r[1]
+}
+
+func mergeErrors(ranges [][2]int) [][2]int {
+	sort.Slice(ranges, func(i, j int) bool {
+		if ranges[i][0] != ranges[j][0] {
+			return ranges[i][0] < ranges[j][0]
+		}
+		return ranges[i][1] < ranges[j][1]
+	})
+	out := ranges[:0]
+	for _, r := range ranges {
+		if n := len(out); n > 0 && r[0] <= out[n-1][1] {
+			out[n-1][1] = max(out[n-1][1], r[1])
+		} else {
+			out = append(out, r)
 		}
 	}
-	return false
+	return out
 }
 
 func tooManyErrors(side parsedSide) bool {
@@ -278,39 +307,20 @@ func tooManyErrors(side parsedSide) bool {
 	if len(side.errors) == 0 {
 		return true
 	}
-	ranges := append([][2]int(nil), side.errors...)
-	sort.Slice(ranges, func(i, j int) bool {
-		if ranges[i][0] != ranges[j][0] {
-			return ranges[i][0] < ranges[j][0]
-		}
-		return ranges[i][1] < ranges[j][1]
-	})
-	covered, start, end := 0, -1, -1
-	for _, r := range ranges {
-		if r[0] == r[1] {
-			r[1]++
-		}
-		if start < 0 {
-			start, end = r[0], r[1]
-		} else if r[0] <= end {
-			end = max(end, r[1])
-		} else {
-			covered += end - start
-			start, end = r[0], r[1]
-		}
-	}
-	if start >= 0 {
-		covered += end - start
+	covered := 0
+	for _, span := range side.errors {
+		covered += span[1] - span[0]
 	}
 	total := max(len(side.source), 1)
 	return covered*100 > total*errorByteLimit
 }
 
-func changesFromOps(a, b []string, ops []diff.Op) ([]Change, bool) {
+func changesFromOps(budget *workBudget, a, b []string, ops []diff.Op) ([]Change, bool) {
 	ai, bi := 0, 0
 	var changes []Change
 	last := diff.Kind(255)
 	for i := 0; i < len(ops); {
+		budget.take(1)
 		op := ops[i]
 		if op.A0 != ai || op.B0 != bi || op.A0 < 0 || op.B0 < 0 || op.A1 < op.A0 || op.B1 < op.B0 {
 			return nil, false
@@ -324,6 +334,7 @@ func changesFromOps(a, b []string, ops []diff.Op) ([]Change, bool) {
 				return nil, false
 			}
 			for k := 0; k < op.A1-op.A0; k++ {
+				budget.take(1)
 				if a[op.A0+k] != b[op.B0+k] {
 					return nil, false
 				}
@@ -341,13 +352,13 @@ func changesFromOps(a, b []string, ops []diff.Op) ([]Change, bool) {
 				}
 				switch step.Kind {
 				case diff.Delete:
-					if seenInsert || step.A1 <= step.A0 || step.B1 != step.B0 {
+					if seenInsert || step.A1 <= step.A0 || step.A1 > len(a) || step.B1 != step.B0 {
 						return nil, false
 					}
 					change.A1 = step.A1
 					ai = step.A1
 				case diff.Insert:
-					if step.B1 <= step.B0 || step.A1 != step.A0 {
+					if step.B1 <= step.B0 || step.B1 > len(b) || step.A1 != step.A0 {
 						return nil, false
 					}
 					seenInsert = true
@@ -373,10 +384,10 @@ func changesFromOps(a, b []string, ops []diff.Op) ([]Change, bool) {
 	return changes, true
 }
 
-func plainMarks(change *Change, a, b []string, result *Result) {
+func plainMarks(budget *workBudget, change *Change, a, b []string, result *Result) {
 	oldCount, newCount := change.A1-change.A0, change.B1-change.B0
 	for i := 0; i < min(oldCount, newCount); i++ {
-		ra, rb, ok := diff.Words(a[change.A0+i], b[change.B0+i])
+		ra, rb, ok := wordMarks(budget, a[change.A0+i], b[change.B0+i])
 		if !ok {
 			continue
 		}

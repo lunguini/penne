@@ -194,6 +194,26 @@ func TestLinesLargeInputsAreFast(t *testing.T) {
 	}
 }
 
+func TestLinesAlternatingChangesReuseOccurrences(t *testing.T) {
+	a, b := make([]string, 4001), make([]string, 4001)
+	for i := range a {
+		a[i] = fmt.Sprintf("line %d", i)
+		b[i] = a[i]
+		if i%2 == 0 {
+			b[i] = "changed " + a[i]
+		}
+	}
+	var ops []Op
+	allocs := testing.AllocsPerRun(1, func() { ops = Lines(a, b) })
+	apply(t, a, b, ops)
+	if del, ins := changed(ops); del != 2001 || ins != 2001 {
+		t.Fatalf("changed = -%d +%d, want -2001 +2001", del, ins)
+	}
+	if allocs > 4*float64(len(a)) {
+		t.Fatalf("Lines allocated %.0f times for %d lines", allocs, len(a))
+	}
+}
+
 func TestRowsPairsChangesAndFoldsContext(t *testing.T) {
 	a := lines("1\n2\n3\n4\n5\n6\n7\n8\n9\n10\nold\n12")
 	b := lines("1\n2\n3\n4\n5\n6\n7\n8\n9\n10\nnew\nmore\n12")

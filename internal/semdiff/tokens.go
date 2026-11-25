@@ -1,6 +1,7 @@
 package semdiff
 
 import (
+	"bytes"
 	"sort"
 	"strings"
 	"unicode"
@@ -18,131 +19,71 @@ type leafToken struct {
 	end        int
 	line0      int
 	line1      int
-	path       []string
+	path       int
 	identifier bool
 	comment    bool
 }
 
-func walkTree(node *gotreesitter.Node, lang *gotreesitter.Language, source []byte, starts []int, tokens *[]leafToken, errors *[][2]int, symbols *[]rawSymbol) {
-	walkNode(node, lang, source, starts, nil, "", tokens, errors, symbols)
-	if lang.Name == "html" {
-		addHTMLWhitespace(node, lang, source, starts, tokens)
-		sort.SliceStable(*tokens, func(i, j int) bool {
-			if (*tokens)[i].start != (*tokens)[j].start {
-				return (*tokens)[i].start < (*tokens)[j].start
-			}
-			return (*tokens)[i].end < (*tokens)[j].end
-		})
-	}
+// Interned across both trees so path equality is exact and constant time.
+type treePath struct {
+	parent int
+	symbol gotreesitter.Symbol
+	field  string
 }
 
-func walkNode(node *gotreesitter.Node, lang *gotreesitter.Language, source []byte, starts []int, path []string, field string, tokens *[]leafToken, errors *[][2]int, symbols *[]rawSymbol) {
+func walkNode(budget *workBudget, node *gotreesitter.Node, lang *gotreesitter.Language, side *parsedSide, paths map[treePath]int, path treePath) {
 	if node == nil {
 		return
 	}
-	kind := node.Type(lang)
-	if node.IsError() || node.IsMissing() {
-		start, end := int(node.StartByte()), int(node.EndByte())
-		if end == start {
-			end++
-		}
-		*errors = append(*errors, [2]int{start, end})
+	budget.take(1)
+	budget.nodes--
+	if budget.nodes < 0 {
+		panic(stopComparison{})
 	}
-	if sym, ok := extractSymbol(node, lang, source, starts); ok {
-		*symbols = append(*symbols, sym)
+	path.symbol = node.Symbol()
+	id, ok := paths[path]
+	if !ok {
+		id = len(paths) + 1
+		paths[path] = id
+	}
+	kind := node.Type(lang)
+	start, end := int(node.StartByte()), int(node.EndByte())
+	if node.IsError() || node.IsMissing() {
+		side.errors = append(side.errors, [2]int{start, max(start+1, end)})
+	}
+	if sym, ok := extractSymbol(budget, node, lang, side.source, side.starts); ok {
+		side.symbols = append(side.symbols, sym)
 	}
 	children := node.ChildCount()
-	if children > 0 && literalNode(kind) {
-		start, end := int(node.StartByte()), int(node.EndByte())
-		if start >= 0 && end <= len(source) && start < end {
-			text := string(source[start:end])
-			leafPath := append(append([]string(nil), path...), field+":"+kind)
-			*tokens = append(*tokens, leafToken{
-				kind: kind, text: text, key: tokenKey(kind, text), start: start, end: end,
-				line0: lineAt(starts, start), line1: lineAt(starts, end-1),
-				path: leafPath, identifier: identifierKind(kind), comment: strings.Contains(strings.ToLower(kind), "comment"),
-			})
-		}
-		return
-	}
-	if children == 0 {
-		start, end := int(node.StartByte()), int(node.EndByte())
-		if start < 0 || end > len(source) || start >= end {
+	if children == 0 || literalNode(kind) {
+		if start >= end || end > len(side.source) {
 			return
 		}
-		text := string(source[start:end])
-		if allSpace(text) && !significantWhitespace(lang.Name, kind) {
-			return
+		if len(side.tokens) >= maxTokens {
+			panic(stopComparison{})
 		}
-		leafPath := append(append([]string(nil), path...), field+":"+kind)
-		*tokens = append(*tokens, leafToken{
+		text := string(side.source[start:end])
+		side.tokens = append(side.tokens, leafToken{
 			kind: kind, text: text, key: tokenKey(kind, text), start: start, end: end,
-			line0: lineAt(starts, start), line1: lineAt(starts, end-1),
-			path: leafPath, identifier: identifierKind(kind), comment: strings.Contains(strings.ToLower(kind), "comment"),
+			line0: lineAt(side.starts, start), line1: lineAt(side.starts, end-1),
+			path: id, identifier: identifierKind(kind), comment: strings.Contains(kind, "comment"),
 		})
 		return
 	}
 	for i := 0; i < children; i++ {
-		child := node.Child(i)
-		name := node.FieldNameForChild(i, lang)
-		nextPath := append(append([]string(nil), path...), field+":"+kind)
-		walkNode(child, lang, source, starts, nextPath, name, tokens, errors, symbols)
+		walkNode(budget, node.Child(i), lang, side, paths, treePath{parent: id, field: node.FieldNameForChild(i, lang)})
 	}
 }
 
 func literalNode(kind string) bool {
-	kind = strings.ToLower(kind)
-	return strings.Contains(kind, "string") || strings.Contains(kind, "template") || strings.Contains(kind, "comment")
-}
-
-func significantWhitespace(language, kind string) bool {
-	switch language {
-	case "html":
-		return kind == "text"
-	case "jsx", "tsx":
-		return kind == "jsx_text" || strings.Contains(kind, "text")
+	switch kind {
+	case "regex", "regular_expression", "jsx_element", "jsx_self_closing_element", "jsx_fragment",
+		"char_literal", "character_literal", "rune_literal", "quoted_attribute_value",
+		"subshell", "command_substitution", "delimited_symbol", "quoted_key", "shell_command_expression":
+		return true
 	}
-	return false
-}
-
-func addHTMLWhitespace(node *gotreesitter.Node, lang *gotreesitter.Language, source []byte, starts []int, tokens *[]leafToken) {
-	if node == nil {
-		return
-	}
-	kind := node.Type(lang)
-	if kind == "element" || kind == "document" || kind == "fragment" {
-		previousEnd := int(node.StartByte())
-		for i := 0; i < node.ChildCount(); i++ {
-			child := node.Child(i)
-			if child == nil {
-				continue
-			}
-			start, end := int(child.StartByte()), int(child.EndByte())
-			if previousEnd < start && start <= len(source) && allSpace(string(source[previousEnd:start])) {
-				text := string(source[previousEnd:start])
-				*tokens = append(*tokens, leafToken{
-					kind: "text", text: text, key: tokenKey("text", text), start: previousEnd, end: start,
-					line0: lineAt(starts, previousEnd), line1: lineAt(starts, start-1),
-					path: []string{kind, "text"},
-				})
-			}
-			previousEnd = max(previousEnd, end)
-			addHTMLWhitespace(child, lang, source, starts, tokens)
-		}
-		nodeEnd := int(node.EndByte())
-		if previousEnd < nodeEnd && nodeEnd <= len(source) && allSpace(string(source[previousEnd:nodeEnd])) {
-			text := string(source[previousEnd:nodeEnd])
-			*tokens = append(*tokens, leafToken{
-				kind: "text", text: text, key: tokenKey("text", text), start: previousEnd, end: nodeEnd,
-				line0: lineAt(starts, previousEnd), line1: lineAt(starts, nodeEnd-1),
-				path: []string{kind, "text"},
-			})
-		}
-		return
-	}
-	for i := 0; i < node.ChildCount(); i++ {
-		addHTMLWhitespace(node.Child(i), lang, source, starts, tokens)
-	}
+	return strings.Contains(kind, "string") || strings.Contains(kind, "template") ||
+		strings.Contains(kind, "comment") || strings.Contains(kind, "heredoc")
 }
 
 func tokenKey(kind, text string) string {
@@ -194,15 +135,10 @@ type tokenEdit struct {
 	inserted []leafToken
 }
 
-func editsBetween(a, b []leafToken) []tokenEdit {
-	ak, bk := make([]string, len(a)), make([]string, len(b))
-	for i := range a {
-		ak[i] = a[i].key
-	}
-	for i := range b {
-		bk[i] = b[i].key
-	}
-	ops := diff.Lines(ak, bk)
+func editsBetween(budget *workBudget, a, b []leafToken) ([]tokenEdit, []diff.Op) {
+	budget.take(len(a) + len(b) + (tokenBytes(a)+tokenBytes(b))/32)
+	ops := diff.LinesContext(budget.ctx, tokenKeys(a), tokenKeys(b))
+	budget.take(len(ops))
 	var edits []tokenEdit
 	for i := 0; i < len(ops); {
 		if ops[i].Kind == diff.Equal {
@@ -220,33 +156,37 @@ func editsBetween(a, b []leafToken) []tokenEdit {
 		}
 		edits = append(edits, edit)
 	}
-	return edits
+	return edits, ops
 }
 
-func fillChange(result *Result, change *Change, a, b []string, oldTokens, newTokens []leafToken, oldSide, newSide parsedSide, moved [2]map[int]bool) {
-	oldText := changeText(a, change.A0, change.A1)
-	newText := changeText(b, change.B0, change.B1)
-	edits := editsBetween(oldTokens, newTokens)
-	equalTokens, equalCode, oldSolid, newSolid := 0, 0, tokenSolid(oldTokens), tokenSolid(newTokens)
-	oldComments, newComments := make([]string, 0), make([]string, 0)
-	oldCode, newCode := make([]string, 0), make([]string, 0)
-	for _, token := range oldTokens {
-		if token.comment {
-			oldComments = append(oldComments, token.key)
-		} else {
-			oldCode = append(oldCode, token.key)
+func fillChange(budget *workBudget, result *Result, change *Change, oldTokens, newTokens []leafToken, oldSide, newSide parsedSide, moved [2]map[int]bool) {
+	if len(change.From)+len(change.To) == 0 {
+		as := lineRange(oldSide.starts, oldSide.lineCount, change.A0, change.A1, oldSide.source)
+		bs := lineRange(newSide.starts, newSide.lineCount, change.B0, change.B1, newSide.source)
+		change.Formatting = formattingOnly(budget, oldSide, newSide, oldTokens, newTokens, as, bs)
+		change.Comments = !change.Formatting && commentsOnly(budget, oldSide, newSide, oldTokens, newTokens, as, bs)
+	}
+	if change.Formatting {
+		for line := change.A0; line < change.A1; line++ {
+			result.Marks[0][line] = nil
+		}
+		for line := change.B0; line < change.B1; line++ {
+			result.Marks[1][line] = nil
 		}
 	}
-	for _, token := range newTokens {
-		if token.comment {
-			newComments = append(newComments, token.key)
-		} else {
-			newCode = append(newCode, token.key)
-		}
+	if (len(oldTokens) == 0) != (len(newTokens) == 0) {
+		return
 	}
-	// Use exact sequence sharing rather than positional sharing for the
-	// confidence threshold.
-	for _, op := range diff.Lines(tokenKeys(oldTokens), tokenKeys(newTokens)) {
+	edits, ops := editsBetween(budget, oldTokens, newTokens)
+	if !change.Formatting && !change.Comments && len(change.From)+len(change.To) == 0 && commentEditsOnly(edits) {
+		for i := range min(change.A1-change.A0, change.B1-change.B0) {
+			result.Pairs[change.A0+i] = change.B0 + i
+		}
+		plainMarks(budget, change, oldSide.sourceLines, newSide.sourceLines, result)
+		return
+	}
+	equalTokens, equalCode := 0, 0
+	for _, op := range ops {
 		if op.Kind == diff.Equal {
 			for _, token := range oldTokens[op.A0:op.A1] {
 				equalTokens += solidToken(token.text)
@@ -262,47 +202,147 @@ func fillChange(result *Result, change *Change, a, b []string, oldTokens, newTok
 			if oldToken.kind != newToken.kind {
 				continue
 			}
-			oldRanges, newRanges, ok := diff.Words(oldToken.text, newToken.text)
+			oldRanges, newRanges, ok := wordMarks(budget, oldToken.text, newToken.text)
 			if ok {
 				equalTokens += min(unchangedSolid(oldToken.text, oldRanges), unchangedSolid(newToken.text, newRanges))
 			}
 		}
 	}
-	if (len(oldTokens) == 0) != (len(newTokens) == 0) {
-		return
-	}
-	// Alike enough to show side by side: much of both is the same, or most
-	// of the smaller side is (a block that grew).
-	// Code says it, where there is code: comments are often rewritten.
+	oldSolid, newSolid := tokenSolid(oldTokens), tokenSolid(newTokens)
+	// Pair lines only when much of their text is shared.
 	alike := equalTokens*5 >= max(oldSolid, newSolid)*2 ||
 		equalTokens*10 >= min(oldSolid, newSolid)*7 ||
-		len(oldCode) > 0 && len(newCode) > 0 && equalCode*10 >= min(codeSolid(oldTokens), codeSolid(newTokens))*7
-	if len(oldTokens) > 0 && len(newTokens) > 0 && !alike {
+		equalCode > 0 && equalCode*10 >= min(codeSolid(oldTokens), codeSolid(newTokens))*7
+	if len(oldTokens) > 0 && len(newTokens) > 0 && !alike && !change.Comments {
 		return
 	}
-	if change.A0 < change.A1 && change.B0 < change.B1 {
-		for line := change.A0; line < change.A1; line++ {
-			if !moved[0][line] {
-				result.Marks[0][line] = nil
-			}
-		}
-		for line := change.B0; line < change.B1; line++ {
-			if !moved[1][line] {
-				result.Marks[1][line] = nil
-			}
-		}
-	}
-	change.Formatting = oldText != newText && len(oldTokens) > 0 && sameTokenKeys(oldTokens, newTokens) && sameTreePaths(oldTokens, newTokens)
-	change.Comments = !sameStrings(oldComments, newComments) && sameStrings(oldCode, newCode)
-	addLinePairs(result.Pairs, change, oldSide, newSide, moved)
-	markEdits(edits, oldSide, newSide, result.Marks)
+	addLinePairs(budget, result.Pairs, change, oldSide, newSide, moved)
+	markEdits(budget, edits, oldSide, newSide, result.Marks)
 }
 
-func changeText(lines []string, from, to int) string {
-	if from < 0 || to < from || from >= len(lines) || to > len(lines) {
-		return ""
+func commentEditsOnly(edits []tokenEdit) bool {
+	for _, edit := range edits {
+		for _, t := range edit.deleted {
+			if !t.comment {
+				return false
+			}
+		}
+		for _, t := range edit.inserted {
+			if !t.comment {
+				return false
+			}
+		}
 	}
-	return strings.Join(lines[from:to], "\n")
+	return true
+}
+
+func formattingOnly(budget *workBudget, a, b parsedSide, at, bt []leafToken, as, bs [2]int) bool {
+	switch a.language {
+	case "go", "javascript", "typescript", "tsx", "java", "c_sharp", "json":
+	default:
+		return false
+	}
+	if a.hasErrors || b.hasErrors || a.escaped || b.escaped ||
+		len(at) == 0 || bytes.Equal(a.source[as[0]:as[1]], b.source[bs[0]:bs[1]]) {
+		return false
+	}
+	return triviaOnly(budget, a, b, at, bt, as, bs, false)
+}
+
+func commentsOnly(budget *workBudget, a, b parsedSide, at, bt []leafToken, as, bs [2]int) bool {
+	switch a.language {
+	case "go", "javascript", "typescript", "tsx", "python":
+		return !a.hasErrors && !b.hasErrors && triviaOnly(budget, a, b, at, bt, as, bs, true)
+	}
+	return false
+}
+
+// Account for every byte between tokens, including the edges of the change.
+func triviaOnly(budget *workBudget, a, b parsedSide, at, bt []leafToken, as, bs [2]int, comments bool) bool {
+	if len(at) != len(bt) {
+		return false
+	}
+	ap, bp := as[0], bs[0]
+	commentChanged, breaks := false, freeBreaks(a.language)
+	for i, x := range at {
+		budget.take(1)
+		y := bt[i]
+		if x.path != y.path || x.start > as[1] || y.start > bs[1] ||
+			!sameGap(a.source[ap:max(ap, x.start)], b.source[bp:max(bp, y.start)], comments, breaks) {
+			return false
+		}
+		if x.key != y.key {
+			if !comments || !ordinaryComment(a, x) || !ordinaryComment(b, y) ||
+				strings.ContainsAny(x.text, "\r\u2028\u2029") || strings.ContainsAny(y.text, "\r\u2028\u2029") ||
+				strings.Count(x.text, "\n") != strings.Count(y.text, "\n") {
+				return false
+			}
+			commentChanged = true
+		} else if !comments && x.comment && (!ordinaryComment(a, x) || !ordinaryComment(b, y)) {
+			return false
+		}
+		ap, bp = min(x.end, as[1]), min(y.end, bs[1])
+	}
+	return (!comments || commentChanged) && sameGap(a.source[ap:as[1]], b.source[bp:bs[1]], comments, breaks)
+}
+
+// freeBreaks are the languages where a line break between two tokens is
+// like a space, the same tokens in the same tree given.
+func freeBreaks(lang string) bool {
+	switch lang {
+	case "go", "java", "c_sharp", "json":
+		return true
+	}
+	return false
+}
+
+func sameGap(a, b []byte, exact, breaks bool) bool {
+	if bytes.Equal(a, b) {
+		return true
+	}
+	if exact {
+		return false
+	}
+	if breaks {
+		return len(bytes.Trim(a, " \t\r\n")) == 0 && len(bytes.Trim(b, " \t\r\n")) == 0
+	}
+	// Line breaks stay where a semicolon may be left out.
+	for {
+		a = bytes.TrimLeft(a, " \t")
+		b = bytes.TrimLeft(b, " \t")
+		if len(a) == 0 || len(b) == 0 {
+			return len(a) == len(b)
+		}
+		if a[0] != '\n' || b[0] != '\n' {
+			return false
+		}
+		a, b = a[1:], b[1:]
+	}
+}
+
+func ordinaryComment(side parsedSide, token leafToken) bool {
+	if !token.comment || side.cgo {
+		return false
+	}
+	text := strings.ToLower(token.text)
+	if strings.HasPrefix(text, "/**") || strings.Contains(text, "\\") {
+		return false
+	}
+	switch {
+	case strings.HasPrefix(text, "//"), strings.HasPrefix(text, "/*"):
+		text = text[2:]
+	case strings.HasPrefix(text, "#"):
+		text = text[1:]
+	default:
+		return false
+	}
+	text = strings.TrimLeft(text, " \t")
+	if text == "" || strings.ContainsAny(text[:1], "@#!+</") || strings.HasPrefix(text, "-*-") {
+		return false
+	}
+	first, _, _ := strings.Cut(text, " ")
+	return !strings.Contains(first, ":") && !strings.Contains(text, "coding:") && !strings.Contains(text, "coding=") &&
+		!strings.HasPrefix(text, "line ") && !strings.HasPrefix(text, "export ") && !strings.HasPrefix(text, "extern ")
 }
 
 func tokenSolid(tokens []leafToken) int {
@@ -376,7 +416,7 @@ func sameTreePaths(a, b []leafToken) bool {
 		return false
 	}
 	for i := range a {
-		if !sameStrings(a[i].path, b[i].path) {
+		if a[i].path != b[i].path {
 			return false
 		}
 	}
@@ -395,46 +435,57 @@ func sameStrings(a, b []string) bool {
 	return true
 }
 
-func markEdits(edits []tokenEdit, oldSide, newSide parsedSide, marks [2]map[int][][2]int) {
+func wordMarks(budget *workBudget, a, b string) (ra, rb [][2]int, ok bool) {
+	budget.take(1 + (len(a)+len(b))/32)
+	if len(a)+len(b) > 8<<10 {
+		return nil, nil, false
+	}
+	return diff.WordsContext(budget.ctx, a, b)
+}
+
+func markEdits(budget *workBudget, edits []tokenEdit, oldSide, newSide parsedSide, marks [2]map[int][][2]int) {
 	for _, edit := range edits {
 		n := min(len(edit.deleted), len(edit.inserted))
 		for i := 0; i < n; i++ {
 			oldToken, newToken := edit.deleted[i], edit.inserted[i]
 			if oldToken.kind == newToken.kind {
-				markTokenDifference(oldToken, newToken, oldSide, newSide, marks)
+				markTokenDifference(budget, oldToken, newToken, oldSide, newSide, marks)
 				continue
 			}
-			addTokenRange(marks[0], oldSide, oldToken.start, oldToken.end)
-			addTokenRange(marks[1], newSide, newToken.start, newToken.end)
+			addTokenRange(budget, marks[0], oldSide, oldToken.start, oldToken.end)
+			addTokenRange(budget, marks[1], newSide, newToken.start, newToken.end)
 		}
 		for _, token := range edit.deleted[n:] {
-			addTokenRange(marks[0], oldSide, token.start, token.end)
+			addTokenRange(budget, marks[0], oldSide, token.start, token.end)
 		}
 		for _, token := range edit.inserted[n:] {
-			addTokenRange(marks[1], newSide, token.start, token.end)
+			addTokenRange(budget, marks[1], newSide, token.start, token.end)
 		}
 	}
 }
 
-func markTokenDifference(oldToken, newToken leafToken, oldSide, newSide parsedSide, marks [2]map[int][][2]int) {
-	oldRanges, newRanges, ok := diff.Words(oldToken.text, newToken.text)
+func markTokenDifference(budget *workBudget, oldToken, newToken leafToken, oldSide, newSide parsedSide, marks [2]map[int][][2]int) {
+	oldRanges, newRanges, ok := wordMarks(budget, oldToken.text, newToken.text)
 	if ok {
 		for _, r := range oldRanges {
-			addTokenRange(marks[0], oldSide, oldToken.start+r[0], oldToken.start+r[1])
+			addTokenRange(budget, marks[0], oldSide, oldToken.start+r[0], oldToken.start+r[1])
 		}
 		for _, r := range newRanges {
-			addTokenRange(marks[1], newSide, newToken.start+r[0], newToken.start+r[1])
+			addTokenRange(budget, marks[1], newSide, newToken.start+r[0], newToken.start+r[1])
 		}
 		return
 	}
 	if !strings.Contains(oldToken.text, "\n") && !strings.Contains(newToken.text, "\n") {
-		addTokenRange(marks[0], oldSide, oldToken.start, oldToken.end)
-		addTokenRange(marks[1], newSide, newToken.start, newToken.end)
+		addTokenRange(budget, marks[0], oldSide, oldToken.start, oldToken.end)
+		addTokenRange(budget, marks[1], newSide, newToken.start, newToken.end)
 		return
 	}
 	oldLines, newLines := strings.Split(oldToken.text, "\n"), strings.Split(newToken.text, "\n")
-	ops := diff.Lines(oldLines, newLines)
+	budget.take(len(oldLines) + len(newLines))
+	oldStarts, newStarts := lineStarts(oldLines), lineStarts(newLines)
+	ops := diff.LinesContext(budget.ctx, oldLines, newLines)
 	for i := 0; i < len(ops); {
+		budget.take(1)
 		if ops[i].Kind == diff.Equal {
 			i++
 			continue
@@ -449,46 +500,41 @@ func markTokenDifference(oldToken, newToken leafToken, oldSide, newSide parsedSi
 			inserted = newLines[ops[i].B0:ops[i].B1]
 			i++
 		}
-		lineOffset := func(lines []string, line int) int {
-			offset := 0
-			for index := 0; index < line; index++ {
-				offset += len(lines[index]) + 1
-			}
-			return offset
-		}
 		paired := min(len(deleted), len(inserted))
 		for j := 0; j < paired; j++ {
-			ra, rb, lineOK := diff.Words(deleted[j], inserted[j])
-			oldStart := oldToken.start + lineOffset(oldLines, a0+j)
-			newStart := newToken.start + lineOffset(newLines, b0+j)
+			ra, rb, lineOK := wordMarks(budget, deleted[j], inserted[j])
+			oldStart := oldToken.start + oldStarts[a0+j]
+			newStart := newToken.start + newStarts[b0+j]
 			if lineOK {
 				for _, r := range ra {
-					addTokenRange(marks[0], oldSide, oldStart+r[0], oldStart+r[1])
+					addTokenRange(budget, marks[0], oldSide, oldStart+r[0], oldStart+r[1])
 				}
 				for _, r := range rb {
-					addTokenRange(marks[1], newSide, newStart+r[0], newStart+r[1])
+					addTokenRange(budget, marks[1], newSide, newStart+r[0], newStart+r[1])
 				}
 			} else {
-				addTokenRange(marks[0], oldSide, oldStart, oldStart+len(deleted[j]))
-				addTokenRange(marks[1], newSide, newStart, newStart+len(inserted[j]))
+				addTokenRange(budget, marks[0], oldSide, oldStart, oldStart+len(deleted[j]))
+				addTokenRange(budget, marks[1], newSide, newStart, newStart+len(inserted[j]))
 			}
 		}
 		for j, line := range deleted[paired:] {
-			start := oldToken.start + lineOffset(oldLines, a0+paired+j)
-			addTokenRange(marks[0], oldSide, start, start+len(line))
+			start := oldToken.start + oldStarts[a0+paired+j]
+			addTokenRange(budget, marks[0], oldSide, start, start+len(line))
 		}
 		for j, line := range inserted[paired:] {
-			start := newToken.start + lineOffset(newLines, b0+paired+j)
-			addTokenRange(marks[1], newSide, start, start+len(line))
+			start := newToken.start + newStarts[b0+paired+j]
+			addTokenRange(budget, marks[1], newSide, start, start+len(line))
 		}
 	}
 }
 
-func addTokenRange(marks map[int][][2]int, side parsedSide, start, end int) {
+func addTokenRange(budget *workBudget, marks map[int][][2]int, side parsedSide, start, end int) {
 	if start < 0 || end > len(side.source) || start >= end {
 		return
 	}
-	for line := lineAt(side.starts, start); line <= lineAt(side.starts, end-1); line++ {
+	lastLine := lineAt(side.starts, end-1)
+	for line := lineAt(side.starts, start); line <= lastLine; line++ {
+		budget.take(1)
 		if line < 0 || line >= len(side.starts) || line >= len(side.sourceLines) {
 			continue
 		}
@@ -536,43 +582,52 @@ func runeBoundary(text string, offset int) bool {
 	return true
 }
 
-func addLinePairs(pairs map[int]int, change *Change, a, b parsedSide, moved [2]map[int]bool) {
-	oldLines := unmovedLines(tokenLines(a, change.A0, change.A1), moved[0])
-	newLines := unmovedLines(tokenLines(b, change.B0, change.B1), moved[1])
+func addLinePairs(budget *workBudget, pairs map[int]int, change *Change, a, b parsedSide, moved [2]map[int]bool) {
+	if change.A0 == change.A1 || change.B0 == change.B1 {
+		return
+	}
+	oldLines := unmovedLines(tokenLines(budget, a, change.A0, change.A1), moved[0])
+	newLines := unmovedLines(tokenLines(budget, b, change.B0, change.B1), moved[1])
 	if len(oldLines) == 0 || len(newLines) == 0 {
 		return
 	}
 	if len(oldLines)*len(newLines) <= 200_000 {
-		pairLinesDP(pairs, oldLines, newLines)
+		pairLinesDP(budget, pairs, oldLines, newLines)
 		return
 	}
-	pairLinesGreedy(pairs, oldLines, newLines)
+	pairLinesGreedy(budget, pairs, oldLines, newLines)
 }
 
 type lineTokenSet struct {
 	line   int
 	tokens []string
+	work   int
 }
 
-func tokenLines(side parsedSide, from, to int) []lineTokenSet {
-	if from >= to {
-		return nil
-	}
+func tokenLines(budget *workBudget, side parsedSide, from, to int) []lineTokenSet {
+	budget.take(to - from)
 	out := make([]lineTokenSet, to-from)
 	for i := range out {
 		out[i].line = from + i
 	}
-	for _, token := range side.tokens {
+	span := lineRange(side.starts, side.lineCount, from, to, side.source)
+	for _, token := range tokensIn(side.tokens, span) {
 		for line := max(from, token.line0); line <= min(to-1, token.line1); line++ {
-			if token.comment { // an edited comment goes with what it was, by its words
+			budget.take(1)
+			row := &out[line-from]
+			if token.comment || token.line0 != token.line1 {
 				lo, hi := side.starts[line], side.starts[line]+len(side.sourceLines[line])
 				lo, hi = max(lo, token.start), min(hi, token.end)
 				if lo < hi {
-					out[line-from].tokens = append(out[line-from].tokens, strings.Fields(string(side.source[lo:hi]))...)
+					words := strings.Fields(string(side.source[lo:hi]))
+					budget.take(len(words) + (hi-lo)/32)
+					row.tokens = append(row.tokens, words...)
+					row.work += len(words) + (hi-lo)/32
 				}
 				continue
 			}
-			out[line-from].tokens = append(out[line-from].tokens, token.key)
+			row.tokens = append(row.tokens, token.key)
+			row.work += 1 + len(token.key)/32
 		}
 	}
 	return out
@@ -603,12 +658,13 @@ func lineShared(a, b []string) int {
 	return n
 }
 
-func pairLinesDP(pairs map[int]int, a, b []lineTokenSet) {
+func pairLinesDP(budget *workBudget, pairs map[int]int, a, b []lineTokenSet) {
 	width := len(b) + 1
-	score := make([]int32, (len(a)+1)*width)
+	score := make([]int64, (len(a)+1)*width)
 	shared := make([]uint16, len(a)*len(b))
 	for i := range a {
 		for j := range b {
+			budget.take(2 + a[i].work + b[j].work)
 			n := lineShared(a[i].tokens, b[j].tokens)
 			if n > 65535 {
 				n = 65535
@@ -618,9 +674,10 @@ func pairLinesDP(pairs map[int]int, a, b []lineTokenSet) {
 	}
 	for i := len(a) - 1; i >= 0; i-- {
 		for j := len(b) - 1; j >= 0; j-- {
+			budget.take(1)
 			best := max(score[(i+1)*width+j], score[i*width+j+1])
 			if n := shared[i*len(b)+j]; n > 0 {
-				match := score[(i+1)*width+j+1] + int32(n)*1024 + 1
+				match := score[(i+1)*width+j+1] + int64(n)*1024 + 1
 				best = max(best, match)
 			}
 			score[i*width+j] = best
@@ -628,7 +685,7 @@ func pairLinesDP(pairs map[int]int, a, b []lineTokenSet) {
 	}
 	for i, j := 0, 0; i < len(a) && j < len(b); {
 		if n := shared[i*len(b)+j]; n > 0 {
-			match := score[(i+1)*width+j+1] + int32(n)*1024 + 1
+			match := score[(i+1)*width+j+1] + int64(n)*1024 + 1
 			if match == score[i*width+j] {
 				pairs[a[i].line] = b[j].line
 				i++
@@ -644,21 +701,23 @@ func pairLinesDP(pairs map[int]int, a, b []lineTokenSet) {
 	}
 }
 
-func pairLinesGreedy(pairs map[int]int, a, b []lineTokenSet) {
+func pairLinesGreedy(budget *workBudget, pairs map[int]int, a, b []lineTokenSet) {
 	positions := make(map[string][]int)
 	for j, line := range b {
+		budget.take(1 + line.work)
 		for _, key := range line.tokens {
 			positions[key] = append(positions[key], j)
 		}
 	}
 	cursor := 0
 	for _, old := range a {
+		budget.take(1 + old.work + 32*len(old.tokens))
 		counts := make(map[int]int)
 		for _, key := range old.tokens {
 			at := positions[key]
 			i := sort.SearchInts(at, cursor)
-			for ; i < len(at) && i < sort.SearchInts(at, cursor)+32; i++ {
-				counts[at[i]]++
+			for _, j := range at[i:min(i+32, len(at))] {
+				counts[j]++
 			}
 		}
 		best, bestScore := -1, 0
@@ -674,9 +733,10 @@ func pairLinesGreedy(pairs map[int]int, a, b []lineTokenSet) {
 	}
 }
 
-func mergeMarks(result *Result, lines [2][]string) {
+func mergeMarks(budget *workBudget, result *Result, lines [2][]string) {
 	for side := range result.Marks {
 		for line, ranges := range result.Marks[side] {
+			budget.take(1 + len(ranges))
 			if len(ranges) == 0 {
 				continue
 			}
@@ -698,8 +758,4 @@ func mergeMarks(result *Result, lines [2][]string) {
 			result.Marks[side][line] = out
 		}
 	}
-}
-
-func finalizeMarks(result *Result, a, b []string) {
-	mergeMarks(result, [2][]string{a, b})
 }

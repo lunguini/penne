@@ -1,6 +1,7 @@
 package diff
 
 import (
+	"context"
 	"unicode"
 	"unicode/utf8"
 )
@@ -11,6 +12,11 @@ import (
 // little for marks to help (under 40% of the longer line's non-space
 // text): the whole line is the change.
 func Words(a, b string) (ra, rb [][2]int, ok bool) {
+	return WordsContext(context.Background(), a, b)
+}
+
+// WordsContext is Words with cancellation of its token diff.
+func WordsContext(ctx context.Context, a, b string) (ra, rb [][2]int, ok bool) {
 	ta, tb := tokens(a), tokens(b)
 	sa, sb := make([]string, len(ta)), make([]string, len(tb))
 	for i, t := range ta {
@@ -27,7 +33,11 @@ func Words(a, b string) (ra, rb [][2]int, ok bool) {
 		}
 		return append(rs, r)
 	}
-	for _, op := range Lines(sa, sb) {
+	ops := LinesContext(ctx, sa, sb)
+	if ctx.Err() != nil {
+		return nil, nil, false
+	}
+	for _, op := range ops {
 		switch op.Kind {
 		case Equal:
 			for _, t := range ta[op.A0:op.A1] {

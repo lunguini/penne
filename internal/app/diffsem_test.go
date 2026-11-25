@@ -132,6 +132,24 @@ func TestSemanticRowsFoldFormattingChanges(t *testing.T) {
 	}
 }
 
+func TestSemanticRowsKeepEditedMovesVisible(t *testing.T) {
+	rows := []diff.Row{
+		{Kind: diff.Changed, A: 0, B: 0},
+		{Kind: diff.Added, A: -1, B: 1},
+	}
+	result := semdiff.Result{
+		OK: true,
+		Changes: []semdiff.Change{
+			{A0: 0, A1: 1, B0: 0, B1: 2, Formatting: true, To: []int{0}},
+		},
+		Moves: []semdiff.Move{{A0: 9, A1: 10, B0: 1, B1: 2, Edited: true}},
+	}
+	got := semanticRows(rows, result, true, nil)
+	if rowIndex(got, diff.FormattingFold) >= 0 || rowIndex(got, diff.Added) < 0 || hasSemanticNote(got, "Formatting only") {
+		t.Fatalf("edited move hidden or labelled as formatting: %+v", got)
+	}
+}
+
 func TestSemanticLineMarksUseResultRanges(t *testing.T) {
 	result := &semdiff.Result{OK: true, Marks: [2]map[int][][2]int{
 		{1: {{2, 4}}},

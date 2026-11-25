@@ -280,6 +280,15 @@ func semanticRows(rows []diff.Row, result semdiff.Result, hideFormatting bool, o
 		}
 	}
 	labels := semanticChangeLabels(result)
+	movedA, movedB := make(map[int]bool), make(map[int]bool)
+	for _, move := range result.Moves {
+		for line := move.A0; line < move.A1; line++ {
+			movedA[line] = true
+		}
+		for line := move.B0; line < move.B1; line++ {
+			movedB[line] = true
+		}
+	}
 	seen, folded := map[int]bool{}, map[int]bool{}
 	out := make([]diff.Row, 0, len(rows)+len(labels))
 	for _, row := range rows {
@@ -292,7 +301,7 @@ func semanticRows(rows []diff.Row, result semdiff.Result, hideFormatting bool, o
 			continue
 		}
 		change := result.Changes[changeIndex]
-		folding := hideFormatting && change.Formatting && !opened[changeIndex]
+		folding := hideFormatting && formattingChange(change) && !opened[changeIndex]
 		if !seen[changeIndex] {
 			seen[changeIndex] = true
 			label := labels[changeIndex]
@@ -316,30 +325,14 @@ func semanticRows(rows []diff.Row, result semdiff.Result, hideFormatting bool, o
 			continue
 		}
 		row.Change = changeIndex
-		if movedLine(result.Moves, change, row) {
+		if movedA[row.A] || movedB[row.B] {
 			row.Tone = diff.ToneMoved
-		} else if change.Formatting || change.Comments {
+		} else if formattingChange(change) || commentsChange(change) {
 			row.Tone = diff.ToneQuiet
 		}
 		out = append(out, row)
 	}
 	return out
-}
-
-// movedLine reports whether row shows a line that moved out of or into
-// change.
-func movedLine(moves []semdiff.Move, change semdiff.Change, row diff.Row) bool {
-	for _, i := range change.From {
-		if i < len(moves) && row.A >= moves[i].A0 && row.A < moves[i].A1 {
-			return true
-		}
-	}
-	for _, i := range change.To {
-		if i < len(moves) && row.B >= moves[i].B0 && row.B < moves[i].B1 {
-			return true
-		}
-	}
-	return false
 }
 
 type semanticLabel struct {
@@ -349,22 +342,28 @@ type semanticLabel struct {
 	jumpB   bool
 }
 
+func formattingChange(change semdiff.Change) bool {
+	return change.Formatting && len(change.From)+len(change.To) == 0
+}
+
+func commentsChange(change semdiff.Change) bool {
+	return change.Comments && len(change.From)+len(change.To) == 0
+}
+
 func semanticChangeLabels(result semdiff.Result) []semanticLabel {
 	labels := make([]semanticLabel, len(result.Changes))
+	parts := make([][]string, len(labels))
 	add := func(i int, text string) {
 		if i < 0 || i >= len(labels) || text == "" {
 			return
 		}
-		if labels[i].text != "" {
-			labels[i].text += " · "
-		}
-		labels[i].text += text
+		parts[i] = append(parts[i], text)
 	}
 	for i, change := range result.Changes {
-		if change.Formatting {
+		if formattingChange(change) {
 			add(i, "Formatting only")
 		}
-		if change.Comments {
+		if commentsChange(change) {
 			add(i, "Comments only")
 		}
 		for _, moveIndex := range change.From {
@@ -400,16 +399,22 @@ func semanticChangeLabels(result semdiff.Result) []semanticLabel {
 		}
 		add(i, fmt.Sprintf("Renamed %s → %s (%d %s)", rename.From, rename.To, rename.Count, places))
 	}
+	for i, text := range parts {
+		labels[i].text = strings.Join(text, " · ")
+	}
 	return labels
 }
 
 func firstRenameChange(changes []semdiff.Change, rename semdiff.Rename) int {
-	for i, change := range changes {
-		for _, line := range rename.Lines {
-			if line >= change.B0 && line < change.B1 {
-				return i
-			}
+	best := len(changes)
+	for _, line := range rename.Lines {
+		i := sort.Search(best, func(i int) bool { return changes[i].B1 > line })
+		if i < best && changes[i].B0 <= line {
+			best = i
 		}
+	}
+	if best < len(changes) {
+		return best
 	}
 	if len(changes) > 0 {
 		return 0
@@ -431,10 +436,10 @@ func semanticSummary(result *semdiff.Result) string {
 	}
 	formatting, comments := 0, 0
 	for _, change := range result.Changes {
-		if change.Formatting {
+		if formattingChange(change) {
 			formatting++
 		}
-		if change.Comments {
+		if commentsChange(change) {
 			comments++
 		}
 	}
@@ -460,7 +465,7 @@ func semanticFormattingCount(result *semdiff.Result) int {
 	}
 	n := 0
 	for _, change := range result.Changes {
-		if change.Formatting {
+		if formattingChange(change) {
 			n++
 		}
 	}

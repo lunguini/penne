@@ -170,7 +170,7 @@ func (s *State) requestSwitch(root, open string, fx flatte.Effects[State]) {
 // find and quick open start over; terminals keep running.
 func (s *State) switchWorkspace(root, open string, fx flatte.Effects[State]) {
 	for key := range s.diffs {
-		flatte.Cancel(fx, "diff.semantic:"+key)
+		s.cancelDiffWork(key, fx)
 	}
 	s.root, s.scanning, s.scanErr = root, true, nil
 	s.treeEpoch++

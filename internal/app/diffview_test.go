@@ -11,7 +11,10 @@ import (
 	"github.com/lunguini/flatte"
 	"github.com/lunguini/flatte/flatest"
 
+	"github.com/lunguini/penne/internal/buffer"
 	"github.com/lunguini/penne/internal/diff"
+	"github.com/lunguini/penne/internal/editor"
+	"github.com/lunguini/penne/internal/vcs"
 )
 
 // gitWorkspace is a repository with files committed, then rewritten on
@@ -141,6 +144,43 @@ func TestDiffFollowsTheBufferAndGoesBackToTheFile(t *testing.T) {
 	d.Send(cmdKey('w'))
 	if _, ok := s.diffs["a.txt"]; ok || s.file.path != "a.txt" {
 		t.Fatalf("after ⌘W: diffs %v, shown %q", s.diffs, s.file.path)
+	}
+}
+
+func TestLargeDiffFollowsLatestBufferOffLoop(t *testing.T) {
+	const path = "a.txt"
+	s := New(t.TempDir())
+	old := strings.Split(numbered(10_000, nil), "\n")
+	f := &openFile{path: path, doc: editor.New(buffer.New(old))}
+	s.files[path] = f
+	dv := &diffView{path: path, rev: "HEAD", base: vcs.Base{Lines: old}}
+	s.diffs[path] = dv
+	s.file = &openFile{path: diffTab(path)}
+	d := flatest.Start(flatte.App[State]{
+		State: s,
+		Handle: func(s *State, ev flatte.Event, fx flatte.Effects[State]) {
+			if key, ok := ev.(flatte.KeyEvent); ok {
+				f.doc.Insert(string(key.Rune))
+				s.refreshDiffs(fx)
+			}
+		},
+		View: func(*State, flatte.RenderContext) flatte.Frame { return flatte.Frame{} },
+	}, 140)
+	t.Cleanup(d.Close)
+	d.Send(flatte.KeyEvent{Key: flatte.KeyCharacter, Rune: 'x'})
+	if len(dv.ops) != 0 {
+		t.Fatal("large diff was computed on the loop")
+	}
+	d.Send(flatte.KeyEvent{Key: flatte.KeyCharacter, Rune: 'y'})
+	d.Settle()
+	if len(dv.work) == 0 || dv.work[0] != "xyline 1" {
+		t.Fatalf("diff did not pick up the latest edit: %q", dv.work[:min(1, len(dv.work))])
+	}
+	if dv.opsVersion != 1 {
+		t.Fatalf("applied %d comparisons, want one", dv.opsVersion)
+	}
+	if del, ins := diffStats(dv.ops); del != 1 || ins != 1 {
+		t.Fatalf("after typing: −%d +%d, want −1 +1", del, ins)
 	}
 }
 

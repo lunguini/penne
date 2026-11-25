@@ -1,178 +1,242 @@
 package semdiff
 
 import (
-	"encoding/binary"
+	"bytes"
 	"sort"
 	"strings"
 )
 
-type moveCandidate struct {
-	move   Move
-	symbol bool
+type moveName struct {
+	kind, name, nodeType string
 }
 
-func findMoves(changes []Change, oldSide, newSide parsedSide, oldLines, newLines []string) []Move {
+func moveSymbolName(symbol rawSymbol) moveName {
+	return moveName{symbol.kind, symbol.qualified, symbol.nodeType}
+}
+
+func moveSymbols(budget *workBudget, symbols []rawSymbol) map[moveName]int {
+	names := make(map[moveName]int)
+	for i, symbol := range symbols {
+		budget.take(1)
+		if !symbol.fileLevel {
+			continue
+		}
+		key := moveSymbolName(symbol)
+		if _, exists := names[key]; exists {
+			names[key] = -1
+		} else {
+			names[key] = i
+		}
+	}
+	return names
+}
+
+func findMoves(budget *workBudget, changes []Change, a, b parsedSide, oldLines, newLines []string) []Move {
 	if len(changes) < 2 || len(changes) > 512 {
-		// Fragmented diffs can produce too many plausible block pairs to check
-		// within a review frame. Leave them unlabelled.
 		return nil
 	}
-	newByName := make(map[string][]int, len(newSide.symbols))
-	newByBody := make(map[string][]int, len(newSide.symbols))
-	newByExact := make(map[string][]int, len(newSide.symbols))
-	for j, symbol := range newSide.symbols {
-		nameKey := symbol.kind + "\x00" + symbol.qualified
-		newByName[nameKey] = append(newByName[nameKey], j)
-		bodyKey := symbol.kind + "\x00" + tokenSequenceKey(symbol.bodyKeys)
-		newByBody[bodyKey] = append(newByBody[bodyKey], j)
-		exactKey := nameKey + "\x00" + tokenSequenceKey(symbol.keys)
-		newByExact[exactKey] = append(newByExact[exactKey], j)
+	if a.language == "go" && (packageName(a.tokens) == "" || packageName(a.tokens) != packageName(b.tokens)) {
+		return nil
 	}
-	var candidates []moveCandidate
-	for _, old := range oldSide.symbols {
-		fromChange, a0, a1 := containingChange(changes, 0, old.line0, old.line1, oldLines)
-		if fromChange < 0 || changeHasError(changes[fromChange], 0, oldSide) {
-			continue
-		}
-		nameKey := old.kind + "\x00" + old.qualified
-		exactKey := nameKey + "\x00" + tokenSequenceKey(old.keys)
-		candidateIndexes := append([]int(nil), newByExact[exactKey]...)
-		if len(newByName[nameKey]) <= 128 {
-			candidateIndexes = append(candidateIndexes, newByName[nameKey]...)
-		}
-		bodyKey := old.kind + "\x00" + tokenSequenceKey(old.bodyKeys)
-		if len(newByBody[bodyKey]) <= 128 {
-			candidateIndexes = append(candidateIndexes, newByBody[bodyKey]...)
-		}
-		sort.Ints(candidateIndexes)
-		lastCandidate := -1
-		for _, j := range candidateIndexes {
-			if j == lastCandidate {
-				continue
-			}
-			lastCandidate = j
-			new := newSide.symbols[j]
-			toChange, b0, b1 := containingChange(changes, 1, new.line0, new.line1, newLines)
-			if toChange < 0 || toChange == fromChange || changeHasError(changes[toChange], 1, newSide) {
-				continue
-			}
-			sameName := old.qualified == new.qualified
-			exact := sameStrings(old.keys, new.keys)
-			bodyEqual := sameStrings(old.bodyKeys, new.bodyKeys)
-			shared := orderedShare(old.keys, new.keys)
-			denom := max(len(old.keys), len(new.keys))
-			edited := !exact && sameName && denom > 0 && shared*100 >= denom*70
-			if !sameName && !bodyEqual && !exact || !exact && !bodyEqual && !edited {
-				continue
-			}
-			if exact && occurrences(newSide.tokens, old.keys) > 1 {
-				continue
-			}
-			name := old.qualified
-			candidates = append(candidates, moveCandidate{
-				move:   Move{A0: a0, A1: a1, B0: b0, B1: b1, Name: name, Edited: edited},
-				symbol: true,
-			})
-		}
-	}
-	sort.SliceStable(candidates, func(i, j int) bool {
-		if candidates[i].symbol != candidates[j].symbol {
-			return candidates[i].symbol
-		}
-		wi := candidates[i].move.A1 - candidates[i].move.A0
-		wj := candidates[j].move.A1 - candidates[j].move.A0
-		if wi != wj {
-			return wi > wj
-		}
-		if candidates[i].move.A0 != candidates[j].move.A0 {
-			return candidates[i].move.A0 < candidates[j].move.A0
-		}
-		return candidates[i].move.B0 < candidates[j].move.B0
-	})
+	oldNames, newNames := moveSymbols(budget, a.symbols), moveSymbols(budget, b.symbols)
 	usedA, usedB := make([]bool, len(oldLines)), make([]bool, len(newLines))
-	var accepted []moveCandidate
-	for _, candidate := range candidates {
-		if !freeLines(usedA, candidate.move.A0, candidate.move.A1) || !freeLines(usedB, candidate.move.B0, candidate.move.B1) {
-			continue
-		}
-		markLines(usedA, candidate.move.A0, candidate.move.A1)
-		markLines(usedB, candidate.move.B0, candidate.move.B1)
-		accepted = append(accepted, candidate)
-	}
-	newRuns := make(map[string][]int)
-	for j, newChange := range changes {
-		if newChange.B0 == newChange.B1 || changeHasError(newChange, 1, newSide) || substantialLines(newLines[newChange.B0:newChange.B1]) < 3 {
-			continue
-		}
-		keys := tokenKeys(tokensIn(newSide.tokens, lineRange(newSide.starts, newSide.lineCount, newChange.B0, newChange.B1, newSide.source)))
-		if len(keys) > 0 {
-			sig := tokenSequenceKey(keys)
-			newRuns[sig] = append(newRuns[sig], j)
+	var moves []Move
+	add := func(move Move) {
+		budget.take(move.A1 - move.A0 + move.B1 - move.B0)
+		if freeLines(usedA, move.A0, move.A1) && freeLines(usedB, move.B0, move.B1) {
+			markLines(usedA, move.A0, move.A1)
+			markLines(usedB, move.B0, move.B1)
+			moves = append(moves, move)
 		}
 	}
-	for i, oldChange := range changes {
-		if oldChange.A0 == oldChange.A1 || changeHasError(oldChange, 0, oldSide) {
+	for i, old := range a.symbols {
+		budget.take(1)
+		name := moveSymbolName(old)
+		j, ok := newNames[name]
+		if !old.fileLevel || oldNames[name] != i || !ok || j < 0 {
 			continue
 		}
-		oldKeys := tokenKeys(tokensIn(oldSide.tokens, lineRange(oldSide.starts, oldSide.lineCount, oldChange.A0, oldChange.A1, oldSide.source)))
-		if substantialLines(oldLines[oldChange.A0:oldChange.A1]) < 3 || len(oldKeys) == 0 {
+		new := b.symbols[j]
+		from, a0, a1 := containingChange(budget, changes, 0, old, oldLines)
+		to, b0, b1 := containingChange(budget, changes, 1, new, newLines)
+		if from < 0 || to < 0 || from == to || changeHasError(changes[from], 0, a) || changeHasError(changes[to], 1, b) {
 			continue
 		}
-		destinations := newRuns[tokenSequenceKey(oldKeys)]
-		if len(destinations) != 1 || occurrences(newSide.tokens, oldKeys) > 1 {
+		if !wholeLines(a, old.start, old.end) || !wholeLines(b, new.start, new.end) {
 			continue
 		}
-		for _, j := range destinations {
-			newChange := changes[j]
-			if i == j || newChange.B0 == newChange.B1 || changeHasError(newChange, 1, newSide) {
-				continue
-			}
-			if !freeLines(usedA, oldChange.A0, oldChange.A1) || !freeLines(usedB, newChange.B0, newChange.B1) {
-				continue
-			}
-			candidate := moveCandidate{move: Move{A0: oldChange.A0, A1: oldChange.A1, B0: newChange.B0, B1: newChange.B1}}
-			markLines(usedA, candidate.move.A0, candidate.move.A1)
-			markLines(usedB, candidate.move.B0, candidate.move.B1)
-			accepted = append(accepted, candidate)
+		at := tokensIn(a.tokens, [2]int{old.start, old.end})
+		bt := tokensIn(b.tokens, [2]int{new.start, new.end})
+		budget.take(len(at) + len(bt))
+		exact := equalMoveLines(budget, oldLines[old.line0:old.line1], newLines[new.line0:new.line1]) && sameTreePaths(at, bt)
+		if !exact && !editedDeclarationMove(budget, a, b, old, new, at, bt) {
+			continue
 		}
+		add(Move{A0: a0, A1: a1, B0: b0, B1: b1, Name: old.qualified, Edited: !exact})
 	}
-	sort.SliceStable(accepted, func(i, j int) bool {
-		if accepted[i].move.A0 != accepted[j].move.A0 {
-			return accepted[i].move.A0 < accepted[j].move.A0
-		}
-		return accepted[i].move.B0 < accepted[j].move.B0
-	})
-	moves := make([]Move, len(accepted))
-	for i := range accepted {
-		moves[i] = accepted[i].move
+	if a.language == "go" {
+		addStatementMoves(budget, changes, a, b, oldNames, newNames, add)
 	}
+	sort.Slice(moves, func(i, j int) bool { return moves[i].A0 < moves[j].A0 })
 	return moves
 }
 
-// containingChange is the change that holds lines [line0,line1) of a side,
-// and the part of them in it: a line diff often matches a block's closing
-// bracket with another's, so bracket and blank lines may lie outside.
-func containingChange(changes []Change, side, line0, line1 int, lines []string) (change, from, to int) {
-	for i, change := range changes {
-		from, to := change.A0, change.A1
-		if side == 1 {
-			from, to = change.B0, change.B1
+func packageName(tokens []leafToken) string {
+	for _, token := range tokens {
+		if token.kind == "package_identifier" {
+			return token.text
 		}
-		from, to = max(from, line0), min(to, line1)
-		if from < to && substantialLines(lines[from:to]) > 0 &&
-			substantialLines(lines[line0:from]) == 0 && substantialLines(lines[to:line1]) == 0 {
+		if token.kind != "package" && !token.comment {
+			break
+		}
+	}
+	return ""
+}
+
+// An edited move keeps the same unique declaration and its full signature.
+func editedDeclarationMove(budget *workBudget, a, b parsedSide, old, new rawSymbol, at, bt []leafToken) bool {
+	if !sameDeclarationHeader(budget, a, b, old, new) {
+		return false
+	}
+	shared := orderedShare(budget, tokenKeys(at), tokenKeys(bt))
+	return shared*100 >= max(len(at), len(bt))*70
+}
+
+func sameDeclarationHeader(budget *workBudget, a, b parsedSide, old, new rawSymbol) bool {
+	if old.bodyStart <= old.start || new.bodyStart <= new.start {
+		return false
+	}
+	left, right := a.source[old.start:old.bodyStart], b.source[new.start:new.bodyStart]
+	budget.take(len(left) + len(right))
+	return bytes.Equal(left, right)
+}
+
+func wholeLines(side parsedSide, start, end int) bool {
+	first, last := lineAt(side.starts, start), lineAt(side.starts, end-1)
+	return horizontalSpace(side.source[side.starts[first]:start]) &&
+		horizontalSpace(side.source[end:side.starts[last]+len(side.sourceLines[last])])
+}
+
+func horizontalSpace(b []byte) bool {
+	for _, c := range b {
+		if c != ' ' && c != '\t' {
+			return false
+		}
+	}
+	return true
+}
+
+func equalMoveLines(budget *workBudget, a, b []string) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for i, line := range a {
+		budget.take(1 + len(line) + len(b[i]))
+		if line != b[i] {
+			return false
+		}
+	}
+	return true
+}
+
+type statementRun struct {
+	change int
+	scope  moveName
+	tokens []leafToken
+}
+
+func addStatementMoves(budget *workBudget, changes []Change, a, b parsedSide, oldNames, newNames map[moveName]int, add func(Move)) {
+	type runKey struct {
+		scope moveName
+		text  string
+	}
+	destinations := make(map[runKey]statementRun)
+	for i, change := range changes {
+		run, text, ok := scopedStatementRun(budget, i, change.B0, change.B1, b, newNames)
+		if !ok || changeHasError(change, 1, b) {
+			continue
+		}
+		key := runKey{run.scope, text}
+		if _, exists := destinations[key]; exists {
+			delete(destinations, key)
+			destinations[key] = statementRun{change: -1}
+		} else {
+			destinations[key] = run
+		}
+	}
+	for i, change := range changes {
+		run, text, ok := scopedStatementRun(budget, i, change.A0, change.A1, a, oldNames)
+		if !ok || changeHasError(change, 0, a) {
+			continue
+		}
+		new, ok := destinations[runKey{run.scope, text}]
+		if !ok || new.change < 0 || new.change == i || !sameTreePaths(run.tokens, new.tokens) {
+			continue
+		}
+		if !sameDeclarationHeader(budget, a, b, a.symbols[oldNames[run.scope]], b.symbols[newNames[run.scope]]) {
+			continue
+		}
+		keys := tokenKeys(run.tokens)
+		if occurrences(budget, a.tokens, keys) != 1 || occurrences(budget, b.tokens, keys) != 1 {
+			continue
+		}
+		dest := changes[new.change]
+		add(Move{A0: change.A0, A1: change.A1, B0: dest.B0, B1: dest.B1})
+	}
+}
+
+// A run can move within the same outer function body if it contains whole statements.
+func scopedStatementRun(budget *workBudget, change, from, to int, side parsedSide, names map[moveName]int) (statementRun, string, bool) {
+	if substantialLines(budget, side.sourceLines[from:to]) < 3 {
+		return statementRun{}, "", false
+	}
+	r := lineRange(side.starts, side.lineCount, from, to, side.source)
+	tokens := tokensIn(side.tokens, r)
+	if len(tokens) == 0 {
+		return statementRun{}, "", false
+	}
+	first, last := tokens[0].start, tokens[len(tokens)-1].end
+	for i, symbol := range side.symbols {
+		budget.take(1)
+		if len(symbol.statements) == 0 || symbol.bodyStart >= first || symbol.end <= last {
+			continue
+		}
+		scope := moveSymbolName(symbol)
+		if names[scope] != i {
+			continue
+		}
+		bounds := symbol.statements
+		at := sort.Search(len(bounds), func(i int) bool { return bounds[i][0] >= first })
+		end := sort.Search(len(bounds), func(i int) bool { return bounds[i][1] >= last })
+		if at < len(bounds) && end < len(bounds) && at <= end && bounds[at][0] == first && bounds[end][1] == last {
+			budget.take(r[1] - r[0])
+			return statementRun{change: change, scope: scope, tokens: tokens}, string(side.source[r[0]:r[1]]), true
+		}
+	}
+	return statementRun{}, "", false
+}
+
+// The line diff can match a closing bracket at the old or new location.
+func containingChange(budget *workBudget, changes []Change, side int, symbol rawSymbol, lines []string) (change, from, to int) {
+	for i, change := range changes {
+		budget.take(1)
+		from, to := changeLines(change, side)
+		from, to = max(from, symbol.line0), min(to, symbol.line1)
+		if from < to && substantialLines(budget, lines[from:to]) > 0 &&
+			substantialLines(budget, lines[symbol.line0:from]) == 0 && substantialLines(budget, lines[to:symbol.line1]) == 0 {
 			return i, from, to
 		}
 	}
 	return -1, 0, 0
 }
 
-func occurrences(tokens []leafToken, keys []string) int {
+func occurrences(budget *workBudget, tokens []leafToken, keys []string) int {
 	if len(keys) == 0 || len(keys) > len(tokens) {
 		return 0
 	}
 	prefix := make([]int, len(keys))
 	for i, matched := 1, 0; i < len(keys); i++ {
+		budget.take(1)
 		for matched > 0 && keys[i] != keys[matched] {
 			matched = prefix[matched-1]
 		}
@@ -183,6 +247,7 @@ func occurrences(tokens []leafToken, keys []string) int {
 	}
 	count, matched := 0, 0
 	for _, token := range tokens {
+		budget.take(1)
 		for matched > 0 && token.key != keys[matched] {
 			matched = prefix[matched-1]
 		}
@@ -190,6 +255,9 @@ func occurrences(tokens []leafToken, keys []string) int {
 			matched++
 			if matched == len(keys) {
 				count++
+				if count == 2 {
+					return count
+				}
 				matched = prefix[matched-1]
 			}
 		}
@@ -197,25 +265,14 @@ func occurrences(tokens []leafToken, keys []string) int {
 	return count
 }
 
-func tokenSequenceKey(keys []string) string {
-	var builder strings.Builder
-	var length [binary.MaxVarintLen64]byte
-	for _, key := range keys {
-		n := binary.PutUvarint(length[:], uint64(len(key)))
-		builder.Write(length[:n])
-		builder.WriteString(key)
-	}
-	return builder.String()
-}
-
-func substantialLines(lines []string) int {
+func substantialLines(budget *workBudget, lines []string) int {
 	n := 0
 	for _, line := range lines {
+		budget.take(1 + len(line))
 		s := strings.TrimSpace(line)
-		if s == "" || onlyBraces(s) {
-			continue
+		if s != "" && !onlyBraces(s) {
+			n++
 		}
-		n++
 	}
 	return n
 }
@@ -232,7 +289,6 @@ func onlyBraces(s string) bool {
 }
 
 func freeLines(used []bool, from, to int) bool {
-	from, to = max(from, 0), min(to, len(used))
 	for i := from; i < to; i++ {
 		if used[i] {
 			return false
@@ -242,14 +298,15 @@ func freeLines(used []bool, from, to int) bool {
 }
 
 func markLines(used []bool, from, to int) {
-	for i := max(from, 0); i < min(to, len(used)); i++ {
+	for i := from; i < to; i++ {
 		used[i] = true
 	}
 }
 
-func linkMoves(result *Result) {
+func linkMoves(budget *workBudget, result *Result) {
 	for i, move := range result.Moves {
 		for changeIndex := range result.Changes {
+			budget.take(1)
 			change := &result.Changes[changeIndex]
 			if move.A0 < change.A1 && change.A0 < move.A1 {
 				change.From = append(change.From, i)

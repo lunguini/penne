@@ -1,6 +1,7 @@
 package semdiff
 
 import (
+	"bytes"
 	"sort"
 	"strings"
 
@@ -8,24 +9,21 @@ import (
 )
 
 type rawSymbol struct {
-	kind      string
-	name      string
-	qualified string
-	nodeType  string
-	start     int
-	end       int
-	line0     int
-	line1     int
-	nameStart int
-	nameEnd   int
-	nameKey   string
-	keys      []string
-	bodyKeys  []string
-	parent    int
-	children  []int
+	kind       string
+	name       string
+	qualified  string
+	nodeType   string
+	start      int
+	end        int
+	line0      int
+	line1      int
+	bodyStart  int
+	fileLevel  bool
+	statements [][2]int
+	children   []int
 }
 
-func extractSymbol(node *gotreesitter.Node, lang *gotreesitter.Language, src []byte, starts []int) (rawSymbol, bool) {
+func extractSymbol(budget *workBudget, node *gotreesitter.Node, lang *gotreesitter.Language, src []byte, starts []int) (rawSymbol, bool) {
 	nodeType := node.Type(lang)
 	kind, topLevel := symbolKind(lang.Name, nodeType)
 	if kind == "" {
@@ -33,7 +31,7 @@ func extractSymbol(node *gotreesitter.Node, lang *gotreesitter.Language, src []b
 	}
 	name := node.ChildByFieldName("name", lang)
 	if name == nil {
-		name = firstIdentifier(node, lang)
+		name = firstIdentifier(budget, node, lang)
 	}
 	if name == nil {
 		return rawSymbol{}, false
@@ -43,9 +41,10 @@ func extractSymbol(node *gotreesitter.Node, lang *gotreesitter.Language, src []b
 	if start < 0 || end > len(src) || start >= end || nameStart < 0 || nameEnd > len(src) || nameStart >= nameEnd {
 		return rawSymbol{}, false
 	}
-	if topLevel && !isTopLevel(node, lang) {
+	if topLevel && !isTopLevel(budget, node, lang) {
 		return rawSymbol{}, false
 	}
+	budget.take(nameEnd - nameStart)
 	rawName := string(src[nameStart:nameEnd])
 	qualified := rawName
 	if lang.Name == "go" && nodeType == "method_declaration" {
@@ -54,23 +53,27 @@ func extractSymbol(node *gotreesitter.Node, lang *gotreesitter.Language, src []b
 			receiver = node.Child(0)
 		}
 		if receiver != nil {
-			if recvType := receiverType(receiver, lang, src); recvType != "" {
+			if recvType := receiverType(budget, receiver, lang, src); recvType != "" {
 				qualified = recvType + "." + rawName
 			}
 		}
 	}
 	if lang.Name == "rust" && nodeType == "function_item" {
 		for parent := node.Parent(); parent != nil; parent = parent.Parent() {
+			budget.take(1)
 			if parent.Type(lang) != "impl_item" {
 				continue
 			}
 			kind = "method"
 			if typ := parent.ChildByFieldName("type", lang); typ != nil {
+				budget.take(int(typ.EndByte() - typ.StartByte()))
 				qualified = string(src[typ.StartByte():typ.EndByte()]) + "." + rawName
 			} else {
 				for i := 0; i < parent.ChildCount(); i++ {
+					budget.take(1)
 					child := parent.Child(i)
 					if child != nil && child.IsNamed() && child.Type(lang) != "declaration_list" {
+						budget.take(int(child.EndByte() - child.StartByte()))
 						qualified = string(src[child.StartByte():child.EndByte()]) + "." + rawName
 						break
 					}
@@ -79,19 +82,55 @@ func extractSymbol(node *gotreesitter.Node, lang *gotreesitter.Language, src []b
 			break
 		}
 	}
-	return rawSymbol{
+	parent := node.Parent()
+	symbol := rawSymbol{
 		kind: kind, name: rawName, qualified: qualified, nodeType: nodeType,
 		start: start, end: end, line0: lineAt(starts, start), line1: lineAt(starts, end-1) + 1,
-		nameStart: nameStart, nameEnd: nameEnd, nameKey: string(src[nameStart:nameEnd]),
-		parent: -1,
-	}, true
+		fileLevel: parent != nil && parent.Parent() == nil,
+	}
+	if !symbol.fileLevel {
+		return symbol, true
+	}
+	if prev := node.PrevSibling(); prev != nil && strings.Contains(prev.Type(lang), "comment") &&
+		int(prev.EndPoint().Row)+1 >= symbol.line0 {
+		symbol.fileLevel = false
+		return symbol, true
+	}
+	if body := node.ChildByFieldName("body", lang); body != nil {
+		symbol.bodyStart = int(body.StartByte())
+		if lang.Name == "go" && body.Type(lang) == "block" {
+			symbol.statements = outerStatements(budget, body, lang)
+		}
+	}
+	return symbol, true
 }
 
-func firstIdentifier(node *gotreesitter.Node, lang *gotreesitter.Language) *gotreesitter.Node {
+func outerStatements(budget *workBudget, body *gotreesitter.Node, lang *gotreesitter.Language) [][2]int {
+	for i := 0; i < body.ChildCount(); i++ {
+		budget.take(1)
+		list := body.Child(i)
+		if list == nil || list.Type(lang) != "statement_list" {
+			continue
+		}
+		var statements [][2]int
+		for j := 0; j < list.ChildCount(); j++ {
+			budget.take(1)
+			child := list.Child(j)
+			if child != nil && child.IsNamed() {
+				statements = append(statements, [2]int{int(child.StartByte()), int(child.EndByte())})
+			}
+		}
+		return statements
+	}
+	return nil
+}
+
+func firstIdentifier(budget *workBudget, node *gotreesitter.Node, lang *gotreesitter.Language) *gotreesitter.Node {
 	if node == nil {
 		return nil
 	}
 	for i := 0; i < node.ChildCount(); i++ {
+		budget.take(1)
 		child := node.Child(i)
 		if child == nil {
 			continue
@@ -100,7 +139,7 @@ func firstIdentifier(node *gotreesitter.Node, lang *gotreesitter.Language) *gotr
 			return child
 		}
 		if child.IsNamed() {
-			if found := firstIdentifier(child, lang); found != nil {
+			if found := firstIdentifier(budget, child, lang); found != nil {
 				return found
 			}
 		}
@@ -108,44 +147,28 @@ func firstIdentifier(node *gotreesitter.Node, lang *gotreesitter.Language) *gotr
 	return nil
 }
 
-func receiverType(node *gotreesitter.Node, lang *gotreesitter.Language, src []byte) string {
+func receiverType(budget *workBudget, node *gotreesitter.Node, lang *gotreesitter.Language, src []byte) string {
 	if typ := node.ChildByFieldName("type", lang); typ != nil {
+		budget.take(int(typ.EndByte() - typ.StartByte()))
 		return string(src[typ.StartByte():typ.EndByte()])
 	}
-	if typ := descendantField(node, "type", lang); typ != nil {
+	if typ := descendantField(budget, node, "type", lang); typ != nil {
+		budget.take(int(typ.EndByte() - typ.StartByte()))
 		return string(src[typ.StartByte():typ.EndByte()])
 	}
+	budget.take(int(node.EndByte() - node.StartByte()))
 	text := strings.TrimSpace(string(src[node.StartByte():node.EndByte()]))
 	text = strings.Trim(text, "()")
 	parts := strings.Fields(text)
 	if len(parts) > 0 {
 		return parts[len(parts)-1]
 	}
-	var find func(*gotreesitter.Node) string
-	find = func(current *gotreesitter.Node) string {
-		if current == nil {
-			return ""
-		}
-		if current.Type(lang) == "parameter_declaration" {
-			for i := 0; i < current.ChildCount(); i++ {
-				part := current.Child(i)
-				if part != nil && part.IsNamed() && !identifierKind(part.Type(lang)) {
-					return string(src[part.StartByte():part.EndByte()])
-				}
-			}
-		}
-		for i := 0; i < current.ChildCount(); i++ {
-			if typ := find(current.Child(i)); typ != "" {
-				return typ
-			}
-		}
-		return ""
-	}
-	return find(node)
+	return ""
 }
 
-func descendantField(node *gotreesitter.Node, name string, lang *gotreesitter.Language) *gotreesitter.Node {
+func descendantField(budget *workBudget, node *gotreesitter.Node, name string, lang *gotreesitter.Language) *gotreesitter.Node {
 	for i := 0; i < node.ChildCount(); i++ {
+		budget.take(1)
 		child := node.Child(i)
 		if child == nil {
 			continue
@@ -153,7 +176,7 @@ func descendantField(node *gotreesitter.Node, name string, lang *gotreesitter.La
 		if node.FieldNameForChild(i, lang) == name {
 			return child
 		}
-		if found := descendantField(child, name, lang); found != nil {
+		if found := descendantField(budget, child, name, lang); found != nil {
 			return found
 		}
 	}
@@ -360,8 +383,9 @@ func identifierKind(nodeType string) bool {
 	return strings.HasSuffix(nodeType, "_identifier")
 }
 
-func isTopLevel(node *gotreesitter.Node, lang *gotreesitter.Language) bool {
+func isTopLevel(budget *workBudget, node *gotreesitter.Node, lang *gotreesitter.Language) bool {
 	for parent := node.Parent(); parent != nil; parent = parent.Parent() {
+		budget.take(1)
 		switch parent.Type(lang) {
 		case "source_file", "program", "translation_unit", "module", "compilation_unit",
 			"source", "script", "document", "go_source_file":
@@ -376,332 +400,233 @@ func isTopLevel(node *gotreesitter.Node, lang *gotreesitter.Language) bool {
 	return false
 }
 
-func finishSymbols(side *parsedSide) bool {
+func finishSymbols(budget *workBudget, side *parsedSide) bool {
+	const maxQualifiedNameBytes = 4 << 10
 	symbols := side.symbols
 	sort.SliceStable(symbols, func(i, j int) bool {
+		budget.take(1)
 		if symbols[i].start != symbols[j].start {
 			return symbols[i].start < symbols[j].start
 		}
 		return symbols[i].end > symbols[j].end
 	})
 	stack := make([]int, 0, 16)
-	tokenWork := 0
 	for i := range symbols {
-		for len(stack) > 0 {
-			parent := symbols[stack[len(stack)-1]]
-			if parent.end >= symbols[i].end && parent.start <= symbols[i].start {
-				break
-			}
+		budget.take(1)
+		for len(stack) > 0 && symbols[stack[len(stack)-1]].end < symbols[i].end {
 			stack = stack[:len(stack)-1]
 		}
-		best := -1
 		if len(stack) > 0 {
-			best = stack[len(stack)-1]
-			symbols[best].children = append(symbols[best].children, i)
-		}
-		symbols[i].parent = best
-		if best >= 0 && symbols[i].kind == "func" {
-			switch symbols[best].kind {
-			case "class", "type", "interface":
-				symbols[i].kind = "method"
-			}
-		}
-		if symbols[i].qualified == "" {
-			symbols[i].qualified = symbols[i].name
-		}
-		if best >= 0 && symbols[i].qualified == symbols[i].name {
-			symbols[i].qualified = symbols[best].qualified + "." + symbols[i].name
-		}
-		from := sort.Search(len(side.tokens), func(j int) bool { return side.tokens[j].start >= symbols[i].start })
-		end := sort.Search(len(side.tokens), func(j int) bool { return side.tokens[j].start >= symbols[i].end })
-		tokenWork += end - from
-		if tokenWork > maxSymbolTokenWork {
-			return false
-		}
-		for j := from; j < len(side.tokens) && side.tokens[j].start < symbols[i].end; j++ {
-			token := side.tokens[j]
-			if token.end <= symbols[i].end {
-				symbols[i].keys = append(symbols[i].keys, token.key)
-			}
-		}
-		symbols[i].bodyKeys = append([]string(nil), symbols[i].keys...)
-		if symbols[i].nameKey != "" {
-			for j, key := range symbols[i].bodyKeys {
-				if key == symbols[i].nameKey || strings.HasSuffix(key, "\x00"+symbols[i].nameKey) {
-					symbols[i].bodyKeys = append(symbols[i].bodyKeys[:j], symbols[i].bodyKeys[j+1:]...)
-					break
+			parent := &symbols[stack[len(stack)-1]]
+			symbol := &symbols[i]
+			parent.children = append(parent.children, i)
+			if symbol.kind == "func" {
+				switch parent.kind {
+				case "class", "type", "interface":
+					symbol.kind = "method"
 				}
 			}
+			if symbol.qualified == symbol.name {
+				n := len(parent.qualified) + 1 + len(symbol.name)
+				if n > maxQualifiedNameBytes {
+					return false
+				}
+				budget.take(n)
+				symbol.qualified = parent.qualified + "." + symbol.name
+			}
+		}
+		if len(symbols[i].qualified) > maxQualifiedNameBytes {
+			return false
 		}
 		stack = append(stack, i)
 	}
-	side.symbols = symbols
 	return true
 }
 
-func compareSymbols(changes []Change, a, b parsedSide, moves []Move) []Symbol {
-	matchesA := make([]int, len(a.symbols))
-	matchesB := make([]int, len(b.symbols))
-	for i := range matchesA {
-		matchesA[i] = -1
+func compareSymbols(budget *workBudget, changes []Change, a, b parsedSide, moves []Move, renames []Rename) []Symbol {
+	if len(changes) == 0 {
+		return nil
 	}
-	for i := range matchesB {
-		matchesB[i] = -1
+	errors, content := make([]int, len(changes)+1), make([]int, len(changes)+1)
+	for i, change := range changes {
+		budget.take(1)
+		errors[i+1], content[i+1] = errors[i], content[i]
+		if changeHasError(change, 0, a) || changeHasError(change, 1, b) {
+			errors[i+1]++
+		}
+		if !change.Formatting {
+			content[i+1]++
+		}
 	}
-	// Keep same-name overloads in source order, preferring identical bodies.
-	byName := make(map[string][]int, len(b.symbols))
-	byExact := make(map[string][]int, len(b.symbols))
-	newByChange := make([][]int, len(changes))
+	byName := make(map[moveName][]int)
 	for j, symbol := range b.symbols {
-		nameKey := symbol.kind + "\x00" + symbol.qualified
-		byName[nameKey] = append(byName[nameKey], j)
-		byExact[nameKey+"\x00"+tokenSequenceKey(symbol.keys)] = append(byExact[nameKey+"\x00"+tokenSequenceKey(symbol.keys)], j)
-		for _, changeIndex := range touchedChangeIndexes(symbol, 1, changes) {
-			newByChange[changeIndex] = append(newByChange[changeIndex], j)
-		}
+		budget.take(1)
+		key := moveSymbolName(symbol)
+		byName[key] = append(byName[key], j)
 	}
-	for i := range a.symbols {
-		best, bestExact, bestDistance := -1, false, int(^uint(0)>>1)
-		nameKey := a.symbols[i].kind + "\x00" + a.symbols[i].qualified
-		candidates := byName[nameKey]
-		if len(candidates) > 128 {
-			candidates = byExact[nameKey+"\x00"+tokenSequenceKey(a.symbols[i].keys)]
-		}
-		for _, j := range candidates {
-			if matchesB[j] >= 0 {
-				continue
-			}
-			exact := sameStrings(a.symbols[i].keys, b.symbols[j].keys)
-			distance := abs(a.symbols[i].line0 - b.symbols[j].line0)
-			if best < 0 || exact && !bestExact || exact == bestExact && distance < bestDistance {
-				best, bestExact, bestDistance = j, exact, distance
-			}
-		}
-		if best >= 0 {
-			matchesA[i], matchesB[best] = best, i
-		}
+	renamed := make(map[string]string, len(renames))
+	for _, rename := range renames {
+		budget.take(1)
+		renamed[rename.From] = rename.To
 	}
-	// Pair renamed declarations by body similarity and position.
-	for i := range a.symbols {
-		if matchesA[i] >= 0 || !symbolTouched(a.symbols[i], 0, changes) {
-			continue
-		}
-		best, bestScore, bestDistance := -1, 0, int(^uint(0)>>1)
-		var candidates []int
-		for _, changeIndex := range touchedChangeIndexes(a.symbols[i], 0, changes) {
-			candidates = append(candidates, newByChange[changeIndex]...)
-		}
-		sort.Ints(candidates)
-		if len(candidates) > 128 {
-			continue
-		}
-		lastCandidate := -1
-		for _, j := range candidates {
-			if j == lastCandidate {
-				continue
-			}
-			lastCandidate = j
-			if matchesB[j] >= 0 || a.symbols[i].kind != b.symbols[j].kind || !symbolTouched(b.symbols[j], 1, changes) {
-				continue
-			}
-			score := orderedShare(a.symbols[i].bodyKeys, b.symbols[j].bodyKeys)
-			distance := abs(a.symbols[i].line0 - b.symbols[j].line0)
-			if score > bestScore || score == bestScore && distance < bestDistance {
-				best, bestScore, bestDistance = j, score, distance
-			}
-		}
-		if best >= 0 {
-			denom := max(len(a.symbols[i].bodyKeys), len(b.symbols[best].bodyKeys))
-			if bestScore > 0 && bestScore*100 >= denom*70 {
-				matchesA[i], matchesB[best] = best, i
-			}
-		}
-	}
+	matched := make([]bool, len(b.symbols))
 	var out []Symbol
 	for i, old := range a.symbols {
-		j := matchesA[i]
+		budget.take(1)
+		from, to := symbolChanges(old, 0, changes)
+		key := moveSymbolName(old)
+		j := chooseSymbol(budget, a, b, old, byName[key], matched)
+		if j < 0 && old.qualified == old.name && renamed[old.name] != "" {
+			key.name = renamed[old.name]
+			j = chooseSymbol(budget, a, b, old, byName[key], matched)
+		}
 		if j < 0 {
-			if !symbolTouched(old, 0, changes) || symbolTouchesError(old, 0, changes, a, b) {
-				continue
+			if from < to && errors[from] == errors[to] {
+				pos := correspondingPosition(old.line0, changes, 0)
+				out = append(out, Symbol{Kind: old.kind, Name: old.qualified, What: Removed, A0: old.line0, A1: old.line1, B0: pos, B1: pos})
 			}
-			pos := correspondingPosition(old.line0, changes, 0)
-			out = append(out, Symbol{Kind: old.kind, Name: old.qualified, What: Removed, A0: old.line0, A1: old.line1, B0: pos, B1: pos})
 			continue
 		}
+		matched[j] = true
 		new := b.symbols[j]
-		if (!symbolTouched(old, 0, changes) && !symbolTouched(new, 1, changes)) || symbolTouchesError(old, 0, changes, a, b) || symbolTouchesError(new, 1, changes, a, b) {
+		left, right := symbolChanges(new, 1, changes)
+		if (from == to && left == right) || errors[from] != errors[to] || errors[left] != errors[right] {
 			continue
 		}
-		oldOwn := ownKeys(a, i)
-		newOwn := ownKeys(b, j)
-		oldText := ownText(a, i)
-		newText := ownText(b, j)
-		moved := symbolMoved(old, new, moves)
-		if sameStrings(oldOwn, newOwn) && old.name == new.name && oldText == newText && !moved {
+		moved := symbolMoved(budget, old, new, moves)
+		if !moved && sameOwnText(budget, a, b, i, j) {
 			continue
 		}
-		what := Modified
-		oldName := ""
-		if moved {
+		what, oldName := Modified, ""
+		switch {
+		case moved:
 			what = Moved
-		} else if old.qualified != new.qualified {
+		case old.qualified != new.qualified:
 			what, oldName = Renamed, old.qualified
-		} else if sameStrings(old.keys, new.keys) && sameTreePaths(tokensIn(a.tokens, [2]int{old.start, old.end}), tokensIn(b.tokens, [2]int{new.start, new.end})) {
-			what = Reformatted
-		} else if sameStrings(oldOwn, newOwn) && oldText != newText && sameTreePaths(tokensIn(a.tokens, [2]int{old.start, old.end}), tokensIn(b.tokens, [2]int{new.start, new.end})) {
+		case content[from] == content[to] && content[left] == content[right]:
 			what = Reformatted
 		}
 		out = append(out, Symbol{Kind: new.kind, Name: new.qualified, Old: oldName, What: what, A0: old.line0, A1: old.line1, B0: new.line0, B1: new.line1})
 	}
 	for j, added := range b.symbols {
-		if matchesB[j] >= 0 || !symbolTouched(added, 1, changes) || symbolTouchesError(added, 1, changes, a, b) {
+		budget.take(1)
+		if matched[j] {
 			continue
 		}
-		pos := correspondingPosition(added.line0, changes, 1)
-		out = append(out, Symbol{Kind: added.kind, Name: added.qualified, What: Added, A0: pos, A1: pos, B0: added.line0, B1: added.line1})
+		from, to := symbolChanges(added, 1, changes)
+		if from < to && errors[from] == errors[to] {
+			pos := correspondingPosition(added.line0, changes, 1)
+			out = append(out, Symbol{Kind: added.kind, Name: added.qualified, What: Added, A0: pos, A1: pos, B0: added.line0, B1: added.line1})
+		}
 	}
 	sortSymbols(out)
 	return out
 }
 
-func symbolMoved(old, new rawSymbol, moves []Move) bool {
+func chooseSymbol(budget *workBudget, a, b parsedSide, old rawSymbol, candidates []int, matched []bool) int {
+	// Long overload lists do not provide enough evidence for a match.
+	if len(candidates) > 128 {
+		return -1
+	}
+	best, bestExact, bestDistance := -1, false, int(^uint(0)>>1)
+	for _, j := range candidates {
+		budget.take(1)
+		if matched[j] {
+			continue
+		}
+		new := b.symbols[j]
+		left, right := a.source[old.start:old.end], b.source[new.start:new.end]
+		exact := false
+		if len(left) == len(right) && !bestExact {
+			budget.take(len(left))
+			exact = bytes.Equal(left, right)
+		}
+		distance := abs(old.line0 - new.line0)
+		if best < 0 || exact && !bestExact || exact == bestExact && distance < bestDistance {
+			best, bestExact, bestDistance = j, exact, distance
+		}
+	}
+	return best
+}
+
+func symbolMoved(budget *workBudget, old, new rawSymbol, moves []Move) bool {
 	for _, move := range moves {
-		if move.A0 <= old.line0 && move.A1 >= old.line1 && move.B0 <= new.line0 && move.B1 >= new.line1 {
+		budget.take(1)
+		if !move.Edited && move.Name == old.qualified && move.A0 <= old.line0 && move.A1 >= old.line1 && move.B0 <= new.line0 && move.B1 >= new.line1 {
 			return true
 		}
 	}
 	return false
 }
 
-func symbolTouchesError(symbol rawSymbol, side int, changes []Change, a, b parsedSide) bool {
-	for _, index := range touchedChangeIndexes(symbol, side, changes) {
-		change := changes[index]
-		if changeHasError(change, 0, a) || changeHasError(change, 1, b) {
-			return true
-		}
+func changeLines(change Change, side int) (int, int) {
+	if side == 1 {
+		return change.B0, change.B1
 	}
-	return false
+	return change.A0, change.A1
 }
 
-func symbolTouched(symbol rawSymbol, side int, changes []Change) bool {
-	return len(touchedChangeIndexes(symbol, side, changes)) > 0
-}
-
-func touchedChangeIndexes(symbol rawSymbol, side int, changes []Change) []int {
-	if len(changes) == 0 {
-		return nil
-	}
-	interval := func(index int) (int, int) {
-		change := changes[index]
-		from, to := change.A0, change.A1
-		if side == 1 {
-			from, to = change.B0, change.B1
-		}
-		return from, to
-	}
-	first := sort.Search(len(changes), func(index int) bool {
-		from, to := interval(index)
-		if from == to {
-			return from >= symbol.line0
-		}
-		return to > symbol.line0
+func symbolChanges(symbol rawSymbol, side int, changes []Change) (int, int) {
+	first := sort.Search(len(changes), func(i int) bool {
+		from, to := changeLines(changes[i], side)
+		return to > symbol.line0 || from == to && from == symbol.line0
 	})
-	var touched []int
-	for i := first; i < len(changes); i++ {
-		from, to := interval(i)
-		if from == to {
-			if from >= symbol.line1 {
-				break
-			}
-			if symbol.line0 <= from {
-				touched = append(touched, i)
-			}
-		} else {
-			if from >= symbol.line1 {
-				break
-			}
-			if symbol.line0 < to && from < symbol.line1 {
-				touched = append(touched, i)
-			}
-		}
-	}
-	return touched
+	end := first + sort.Search(len(changes)-first, func(i int) bool {
+		from, _ := changeLines(changes[first+i], side)
+		return from >= symbol.line1
+	})
+	return first, end
 }
 
-func correspondingPosition(line int, changes []Change, fromSide int) int {
-	for _, change := range changes {
-		from, to, pos := change.A0, change.A1, change.B0
-		if fromSide == 1 {
-			from, to, pos = change.B0, change.B1, change.A0
-		}
-		if line >= from && line <= to {
+func correspondingPosition(line int, changes []Change, side int) int {
+	i := sort.Search(len(changes), func(i int) bool {
+		_, to := changeLines(changes[i], side)
+		return to >= line
+	})
+	if i < len(changes) {
+		from, _ := changeLines(changes[i], side)
+		if line >= from {
+			pos, _ := changeLines(changes[i], 1-side)
 			return pos
 		}
 	}
 	return 0
 }
 
-func ownKeys(side parsedSide, index int) []string {
-	symbol := side.symbols[index]
-	var children [][2]int
-	for _, childIndex := range symbol.children {
-		if childIndex != index {
-			child := side.symbols[childIndex]
-			children = append(children, [2]int{child.start, child.end})
-		}
+func sameOwnText(budget *workBudget, a, b parsedSide, i, j int) bool {
+	old, new := a.symbols[i], b.symbols[j]
+	if len(old.children) != len(new.children) {
+		return false
 	}
-	var out []string
-	from := sort.Search(len(side.tokens), func(i int) bool { return side.tokens[i].start >= symbol.start })
-	for j := from; j < len(side.tokens) && side.tokens[j].start < symbol.end; j++ {
-		token := side.tokens[j]
-		if token.end > symbol.end {
-			continue
+	x, y := old.start, new.start
+	for k, child := range old.children {
+		other := new.children[k]
+		p, q := a.symbols[child], b.symbols[other]
+		if !sameText(budget, a.source[x:p.start], b.source[y:q.start]) {
+			return false
 		}
-		inside := false
-		for _, child := range children {
-			if token.start >= child[0] && token.end <= child[1] {
-				inside = true
-				break
-			}
-		}
-		if !inside {
-			out = append(out, token.key)
-		}
+		x, y = p.end, q.end
 	}
-	return out
+	return sameText(budget, a.source[x:old.end], b.source[y:new.end])
 }
 
-func ownText(side parsedSide, index int) string {
-	symbol := side.symbols[index]
-	var children [][2]int
-	for _, childIndex := range symbol.children {
-		if childIndex != index {
-			child := side.symbols[childIndex]
-			children = append(children, [2]int{child.start, child.end})
-		}
+func sameText(budget *workBudget, a, b []byte) bool {
+	if len(a) != len(b) {
+		return false
 	}
-	sort.Slice(children, func(i, j int) bool { return children[i][0] < children[j][0] })
-	var parts []string
-	at := symbol.start
-	for _, child := range children {
-		if child[0] > at {
-			parts = append(parts, string(side.source[at:child[0]]))
-		}
-		at = max(at, child[1])
-	}
-	if at < symbol.end {
-		parts = append(parts, string(side.source[at:symbol.end]))
-	}
-	return strings.Join(parts, "\x00")
+	budget.take(len(a))
+	return bytes.Equal(a, b)
 }
 
-func orderedShare(a, b []string) int {
+func orderedShare(budget *workBudget, a, b []string) int {
 	positions := make(map[string][]int, len(b))
 	for i, key := range b {
+		budget.take(1 + len(key))
 		positions[key] = append(positions[key], i)
 	}
 	cursor, count := 0, 0
 	for _, key := range a {
+		budget.take(1 + len(key))
 		at := positions[key]
 		i := sort.SearchInts(at, cursor)
 		if i < len(at) {
@@ -719,23 +644,26 @@ func abs(n int) int {
 	return n
 }
 
-func setChangeSymbols(result *Result, old, new []rawSymbol, a, b parsedSide) {
+func setChangeSymbols(budget *workBudget, result *Result, old, new []rawSymbol, a, b parsedSide) {
 	if len(result.Changes) > 512 {
 		return
 	}
 	for i := range result.Changes {
+		budget.take(1)
 		change := &result.Changes[i]
 		if changeHasError(*change, 0, a) || changeHasError(*change, 1, b) {
 			continue
 		}
 		bestName, bestWidth := "", int(^uint(0)>>1)
 		for _, symbol := range new {
+			budget.take(1)
 			if symbol.line0 <= change.B0 && symbol.line1 >= change.B1 && symbol.line1-symbol.line0 < bestWidth {
 				bestName, bestWidth = symbol.qualified, symbol.line1-symbol.line0
 			}
 		}
 		if bestName == "" {
 			for _, symbol := range old {
+				budget.take(1)
 				if symbol.line0 <= change.A0 && symbol.line1 >= change.A1 && symbol.line1-symbol.line0 < bestWidth {
 					bestName, bestWidth = symbol.qualified, symbol.line1-symbol.line0
 				}

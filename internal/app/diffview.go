@@ -96,6 +96,7 @@ type diffView struct {
 	from     *openFile // the buffer work came from; nil: disk
 	ver      uint64    // and its version then
 	computed bool
+	pending  *diffRequest
 	pairs    map[int]int // removed line → the added line in its place (word marks)
 	rpairs   map[int]int // and back
 
@@ -195,7 +196,7 @@ func readDiffDisk(root, path, lang string) (diffDisk, error) {
 
 func (s *State) loadDiff(path, rev string, fx flatte.Effects[State]) {
 	key := diffKey(path, rev)
-	flatte.Cancel(fx, "diff.semantic:"+key)
+	s.cancelDiffWork(key, fx)
 	dv := &diffView{path: path, rev: rev, loading: true}
 	s.diffs[key] = dv
 	root := s.root
@@ -237,12 +238,6 @@ func (s *State) loadDiff(path, rev string, fx flatte.Effects[State]) {
 			dv.base, dv.disk, dv.gone, dv.origin = l.base, l.disk.lines, l.disk.gone, l.origin
 			dv.colors = [2]*syntax.Colors{l.baseColor, l.disk.colors}
 			s.refreshDiffs(fx)
-			dv.pos = 0
-			view := s.diffViewSpecs(dv)[0]
-			if stops := diff.Changes(s.diffRowsAt(dv, view.sideBySide)); len(stops) > 0 {
-				dv.pos = float64(max(stops[0]-diffContext, 0))
-			}
-			s.clampDiffAt(dv, view.sideBySide, view.height)
 			s.colorizeDiff(fx)
 		})
 }
@@ -268,65 +263,160 @@ func (s *State) reloadDiffDisk(key string, dv *diffView, lang string, fx flatte.
 		})
 }
 
-// refreshDiffs recomputes each diff on screen (the editor's, or a split
-// pane's) whose working side changed: an edit in its buffer, or the file
-// opening or closing. A diff in a background tab catches up when shown.
+type diffRequest struct {
+	from   *openFile
+	ver    uint64
+	lang   string
+	cancel context.CancelFunc
+}
+
+type lineComparison struct {
+	work           []string
+	ops            []diff.Op
+	pairs, rpairs  map[int]int
+	removed, added int
+}
+
+func (s *State) diffSource(path string) (*openFile, uint64) {
+	if f := s.files[path]; f != nil && f.ready() {
+		return f, f.doc.Version()
+	}
+	return nil, 0
+}
+
+// refreshDiffs starts any comparison whose working side changed. A diff
+// in a background tab catches up when shown.
 func (s *State) refreshDiffs(fx flatte.Effects[State]) {
 	for _, view := range s.visibleDiffSpecs() {
-		p, ok := diffOf(view.tab)
-		dv := s.diffs[p]
+		key, ok := diffOf(view.tab)
+		dv := s.diffs[key]
 		if !ok || dv == nil || dv.loading || dv.err != nil {
 			continue
 		}
-		var from *openFile
-		var ver uint64
-		if f, ok := s.files[dv.path]; ok && f.ready() {
-			from, ver = f, f.doc.Version()
-		}
+		from, ver := s.diffSource(dv.path)
 		lang, _ := s.languageFor(dv.path)
-		changed := !dv.computed || from != dv.from || ver != dv.ver
-		if !changed && dv.semanticLang == lang {
-			s.diffRowsAt(dv, view.sideBySide)
-			s.clampDiffAt(dv, view.sideBySide, view.height)
-			continue
+		if pending := dv.pending; pending != nil {
+			if from != pending.from || ver != pending.ver || lang != pending.lang {
+				s.compareLines(dv, from, ver, lang, fx)
+			}
+		} else if !dv.computed || from != dv.from || ver != dv.ver {
+			s.compareLines(dv, from, ver, lang, fx)
+		} else if dv.semanticLang != lang {
+			dv.resetDiffSemantic(lang)
+			s.compareDiff(dv, lang, fx)
 		}
-		if changed {
-			detached := from == nil && dv.from != nil
-			if from != nil {
-				dv.work = from.doc.Text().LinesRange(nil, 0, from.doc.Lines())
-			} else {
-				dv.work = dv.disk
-			}
-			dv.from, dv.ver, dv.computed = from, ver, true
-			dv.ops = diff.Tidy(dv.base.Lines, diff.Lines(dv.base.Lines, dv.work))
-			dv.removed, dv.added = diffStats(dv.ops)
-			dv.pairs, dv.rpairs = diff.Pairs(dv.ops), map[int]int{}
-			for a, b := range dv.pairs {
-				dv.rpairs[b] = a
-			}
-			dv.opsVersion++
-			if detached {
-				s.reloadDiffDisk(p, dv, lang, fx)
-			}
-		}
-		dv.semantic = nil
-		dv.semanticSummary, dv.formatCount = "", 0
-		dv.resultVersion++
-		dv.semanticGen++
-		dv.semanticLang = lang
-		dv.semanticOpen = nil
-		dv.symbols = symbolPicker{}
-		s.compareDiff(dv, lang, fx)
-		s.diffRowsAt(dv, view.sideBySide)
 		s.clampDiffAt(dv, view.sideBySide, view.height)
 	}
 }
 
+func (s *State) compareLines(dv *diffView, from *openFile, ver uint64, lang string, fx flatte.Effects[State]) {
+	key, root := diffKey(dv.path, dv.rev), s.root
+	closed := dv.from
+	if pending := dv.pending; pending != nil && pending.from != nil {
+		closed = pending.from
+	}
+	s.cancelDiffWork(key, fx)
+	ctx, cancel := context.WithCancel(fx.Ctx())
+	req := &diffRequest{from: from, ver: ver, lang: lang, cancel: cancel}
+	dv.pending = req
+	dv.resetDiffSemantic(lang)
+
+	path, base, disk := dv.path, dv.base.Lines, dv.disk
+	var text buffer.Text
+	if from != nil {
+		text = from.doc.Text()
+	}
+	detached := from == nil && closed != nil
+
+	flatte.Go(fx, "diff.lines:"+key, func(context.Context) (lineComparison, error) {
+		defer cancel()
+		var result lineComparison
+		work := disk
+		if from != nil {
+			work = make([]string, 0, text.Lines())
+			for i := 0; i < text.Lines(); i += 1024 {
+				if err := ctx.Err(); err != nil {
+					return result, err
+				}
+				work = text.LinesRange(work, i, i+1024)
+			}
+		}
+		ops := diff.LinesContext(ctx, base, work)
+		if err := ctx.Err(); err != nil {
+			return result, err
+		}
+		result.work, result.ops = work, diff.Tidy(base, ops)
+		result.removed, result.added = diffStats(result.ops)
+		result.pairs, result.rpairs = diff.Pairs(result.ops), map[int]int{}
+		for a, b := range result.pairs {
+			result.rpairs[b] = a
+		}
+		return result, ctx.Err()
+	}, func(s *State, result lineComparison, err error) {
+		if s.root != root || s.diffs[key] != dv || dv.pending != req {
+			return
+		}
+		current, version := s.diffSource(path)
+		currentLang, _ := s.languageFor(path)
+		if err != nil {
+			dv.pending = nil
+			return
+		}
+		if current != from || version != ver || currentLang != lang {
+			s.refreshDiffs(fx)
+			return
+		}
+		first := !dv.computed
+		dv.pending, dv.from, dv.ver, dv.computed = nil, from, ver, true
+		dv.work, dv.ops = result.work, result.ops
+		dv.removed, dv.added = result.removed, result.added
+		dv.pairs, dv.rpairs = result.pairs, result.rpairs
+		dv.opsVersion++
+		if detached { // the disk may have what was saved, or not what was discarded
+			s.reloadDiffDisk(key, dv, lang, fx)
+		}
+		for i, view := range s.diffViewSpecs(dv) {
+			rows := s.diffRowsAt(dv, view.sideBySide)
+			if first && i == 0 {
+				for row, r := range rows {
+					if r.Kind != diff.Same && r.Kind != diff.Fold {
+						dv.pos = float64(max(row-diffContext, 0))
+						break
+					}
+				}
+			}
+			s.clampDiffAt(dv, view.sideBySide, view.height)
+		}
+		s.compareDiff(dv, lang, fx)
+		s.colorizeDiff(fx)
+	})
+}
+
+func (dv *diffView) resetDiffSemantic(lang string) {
+	if dv.semantic != nil {
+		dv.resultVersion++
+	}
+	dv.semantic = nil
+	dv.semanticSummary, dv.formatCount = "", 0
+	dv.semanticGen++
+	dv.semanticLang = lang
+	dv.semanticOpen = nil
+	dv.symbols = symbolPicker{}
+}
+
+func (s *State) cancelDiffWork(key string, fx flatte.Effects[State]) {
+	if dv := s.diffs[key]; dv != nil && dv.pending != nil {
+		dv.pending.cancel()
+		dv.pending = nil
+	}
+	flatte.Cancel(fx, "diff.semantic:"+key)
+}
+
 // dropDiff forgets path's diff once no pane has its tab.
 func (s *State) dropDiff(tab string, fx flatte.Effects[State]) {
-	if p, ok := diffOf(tab); ok && !s.tabbed(tab) {
-		flatte.Cancel(fx, "diff.semantic:"+p)
-		delete(s.diffs, p)
+	if key, ok := diffOf(tab); ok && !s.tabbed(tab) {
+		s.cancelDiffWork(key, fx)
+		delete(s.diffs, key)
 	}
 }
 
@@ -599,7 +689,9 @@ func (s *State) diffBar(dv *diffView, g bool, p *theme.Palette) layout.Node {
 	if !dv.loading && dv.err == nil {
 		del, ins := dv.removed, dv.added
 		runs := []layout.Run{{Text: "No changes", Style: subtle}}
-		if del+ins > 0 {
+		if dv.pending != nil {
+			runs[0].Text = "Comparing…"
+		} else if del+ins > 0 {
 			dc := diffColorsOf(p)
 			runs = []layout.Run{{Text: fmt.Sprintf("−%d", del), Style: layout.TextStyle{Fg: dc.delSign.GetForeground()}}, {Text: "  "}, {Text: fmt.Sprintf("+%d", ins), Style: layout.TextStyle{Fg: dc.addSign.GetForeground()}}}
 		}
@@ -700,6 +792,9 @@ func (s *State) diffBody(dv *diffView, p *theme.Palette) layout.Node {
 	if dv.err != nil {
 		return note(dv.err.Error())
 	}
+	if !dv.computed && dv.pending != nil {
+		return note("Comparing…")
+	}
 	rows := s.viewDiffRows(dv)
 	if len(rows) == 0 {
 		return note("No changes")
@@ -724,7 +819,10 @@ func (s *State) diffBody(dv *diffView, p *theme.Palette) layout.Node {
 		if right {
 			lines, c = dv.work, dv.colors[1]
 			if dv.from != nil {
-				c = dv.from.colors
+				c = nil
+				if dv.from.doc.Version() == dv.ver {
+					c = dv.from.colors
+				}
 			}
 		}
 		if c == nil {
