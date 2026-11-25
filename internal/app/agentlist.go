@@ -275,7 +275,7 @@ func (s *State) agentsBody(g bool) layout.Node {
 		}
 	}
 	if len(elsewhere) > 0 {
-		rows = append(rows, separator("Elsewhere", "Sessions running outside this workspace and Penne's terminals", g))
+		rows = append(rows, kit.Divider{Title: "Elsewhere", Tooltip: "Sessions running outside this workspace and Penne's terminals"}.Layout())
 		rows = append(rows, elsewhere...)
 	}
 	return layout.Scroll{
@@ -357,23 +357,6 @@ func (s *State) agentRow(sess *agent.Session, g bool) layout.Node {
 		nb.PadLeft, nb.PadRight, nb.PadBottom = 1, 1, 1
 	}
 	return layout.Col{NodeBase: nb, Children: rows}
-}
-
-// separator is a titled line across a list, with room around it.
-func separator(title, tip string, g bool) layout.Node {
-	line := func() layout.Node {
-		if g {
-			return hrule(g)
-		}
-		return hline{layout.NodeBase{W: layout.Grow(1), H: layout.Fixed(1)}}
-	}
-	nb := layout.NodeBase{Gap: 1, PadLeft: 1, PadRight: 1, PadBottom: 1, Tooltip: tip}
-	if g {
-		nb.PadTop = 1
-	}
-	return layout.Row{NodeBase: nb, Align: layout.AlignCenter, Children: []layout.Node{
-		line(), layout.Label{Text: title, Style: layout.TextStyle{Role: layout.TextCaption}}, line(),
-	}}
 }
 
 // maxSubagents is how many of a session's subagents are listed.

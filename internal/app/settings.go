@@ -359,14 +359,14 @@ func (s *State) settingsPage(g bool) layout.Node {
 		extensionRows = append(extensionRows, row(keyLanguageExtension+":"+ext, "Always use "+syntax.DisplayName(lang)+" for "+ext, "Used when a file has no language choice.", remove))
 	}
 	if len(extensionRows) == 0 {
-		extensionRows = append(extensionRows, layout.Label{Text: "No extension overrides", Style: subtle})
+		extensionRows = append(extensionRows, layout.Label{NodeBase: layout.NodeBase{PadLeft: 1}, Text: "No extension overrides", Style: subtle})
 	}
 	shellHint := "$SHELL"
 	if sh := shell()[0]; sh != "" {
 		shellHint = sh
 	}
 	kids := []layout.Node{
-		layout.Col{Children: []layout.Node{
+		layout.Col{NodeBase: layout.NodeBase{PadLeft: 1}, Children: []layout.Node{ // in line with the rows
 			layout.Label{Text: "Settings", Style: layout.TextStyle{Role: layout.TextPageTitle}},
 			layout.Label{Text: "Saved as you change them, in " + s.tildeConfig() + ".", Style: subtle, Truncate: true},
 		}},

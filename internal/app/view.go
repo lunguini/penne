@@ -446,13 +446,6 @@ func (r rule) Render(rc layout.Rect) string {
 	return strings.TrimSuffix(strings.Repeat(line+"\n", max(rc.H, 0)), "\n")
 }
 
-// hline is a terminal's horizontal line, as wide as its solved rect.
-type hline struct{ layout.NodeBase }
-
-func (hline) Render(rc layout.Rect) string {
-	return layout.TextStyle{Color: layout.ColorDisabled}.Render(strings.Repeat("─", max(rc.W, 0)))
-}
-
 // maxRenderedLines bounds the rows rendered per frame before the first
 // LayoutEvent reports the real height; the compositor clips the excess.
 const maxRenderedLines = 400

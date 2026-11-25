@@ -416,11 +416,11 @@ func (s *State) branchPanel(frameW, frameH int, g bool) layout.Node {
 		for i := start; i < end; i++ {
 			choice := choices[i]
 			if !haveLast || lastRemote != choice.remote {
-				section := "LOCAL"
+				section := "Local"
 				if choice.remote {
-					section = "REMOTE"
+					section = "Remote"
 				}
-				children = append(children, layout.Label{NodeBase: layout.NodeBase{H: layout.RowSize(), PadLeft: 1}, Text: section, Style: caption})
+				children = append(children, kit.Divider{Title: section}.Layout())
 				lastRemote, haveLast = choice.remote, true
 			}
 			children = append(children, branchRow(i, choice, i == b.cursor))
