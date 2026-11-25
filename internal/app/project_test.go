@@ -190,11 +190,17 @@ func TestClickingARepositoryChoosesItBeforeItOpens(t *testing.T) {
 	s := d.State()
 	clickRow := func(id string, clicks int) {
 		t.Helper()
-		r, ok := s.rects[treeRowPrefix+id]
-		if !ok {
+		// The rows start below the pane's header.
+		pane, at := s.rects[idTreePane], -1
+		for i, row := range s.tree.VisibleRows() {
+			if row.ID == id {
+				at = i
+			}
+		}
+		if at < 0 || !strings.Contains(treeLines(d, pane, at+2)[at+1], id) {
 			t.Fatalf("no row %s", id)
 		}
-		m := click(r.X+6, r.Y)
+		m := click(pane.X+6, pane.Y+1+at)
 		m.Clicks = clicks
 		d.Send(m)
 		d.Settle()
