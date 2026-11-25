@@ -443,7 +443,7 @@ func (s *State) termHeader(pn int, tm *terminal, active, g bool) layout.Node {
 	if t.splits.topRight() == pn {
 		actions = append(actions, kit.Action{ID: idTermHide, Icon: layout.IconChevronDown, Glyph: "▾", Tooltip: "Hide the terminal  ⌘J"}.Layout())
 	}
-	h := kit.PaneHeader{ID: tid(pn, idTermHeader), Active: active, Body: s.termTabs(pn, active, g), Actions: actions}
+	h := kit.PaneHeader{ID: tid(pn, idTermHeader), Active: active, Bare: true, Body: s.termTabs(pn, active, g), Actions: actions}
 	if t.splits.first() == pn {
 		h.Title = "Terminal"
 	}

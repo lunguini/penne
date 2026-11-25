@@ -145,7 +145,7 @@ func (s *State) codeLines(p *theme.Palette, withCarets bool) string {
 		if i == cursorLine {
 			gst = pal.gutterCur
 			if !f.doc.Multi() {
-				lst.line = p.CurrentLine
+				lst.line = s.currentLine(p)
 			}
 		}
 		out = append(out, gst.Render(fmt.Sprintf(" %*d   ", gutterW, i+1))+fillLine(
@@ -263,4 +263,15 @@ func fillLine(rendered string, bg color.Color, width int) string {
 		rendered += lipgloss.NewStyle().Background(bg).Render(strings.Repeat(" ", pad))
 	}
 	return rendered
+}
+
+// currentLine is the caret line's background. The dark palette's is chosen
+// for an opaque editor: on a translucent one, lighter for what shows
+// through, it would sink below the editor, so it is a step lighter.
+func (s *State) currentLine(p *theme.Palette) color.NRGBA {
+	dark := theme.Contrast(p.Text, color.NRGBA{A: 0xff}) > theme.Contrast(p.Text, color.NRGBA{0xff, 0xff, 0xff, 0xff})
+	if dark && s.settings.cfg.Appearance.Translucent {
+		return theme.Mix(p.CurrentLine, p.Text, 0.05)
+	}
+	return p.CurrentLine
 }

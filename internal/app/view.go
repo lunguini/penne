@@ -87,7 +87,6 @@ func View(s *State, ctx flatte.RenderContext) flatte.Frame {
 	kids := []layout.Node{
 		s.header(g),
 		layout.Row{NodeBase: layout.NodeBase{H: layout.Grow(1)}, Children: cols},
-		hrule(g),
 		s.status(g),
 	}
 	switch s.activeOverlay() {
@@ -240,7 +239,7 @@ func (s *State) treePane(frameW int, g bool, p *theme.Palette) layout.Node {
 		rows = s.treeRowNodes(g, focused, p)
 	}
 	return layout.Col{NodeBase: layout.NodeBase{ID: idTreePane, W: w, Box: paneBox}, Children: []layout.Node{
-		kit.PaneHeader{Title: "Files", Active: focused, Actions: []layout.Node{
+		kit.PaneHeader{Title: "Files", Bare: true, Active: focused, Actions: []layout.Node{
 			kit.Action{ID: idAddFolder, Icon: layout.IconPlus, Glyph: "+", Tooltip: "Add a folder of another project"}.Layout(),
 		}}.Layout(),
 		layout.Col{NodeBase: layout.NodeBase{ID: idTreeBody, W: layout.Grow(1), H: layout.Grow(1), PanePadding: true}, Children: rows},
@@ -372,11 +371,11 @@ func (s *State) editorPane(g bool, p *theme.Palette) layout.Node {
 		}
 		content = code
 	}
-	kids, surface := []layout.Node{}, panelBox
+	kids, surface := []layout.Node{}, paneBox
 	var strip layout.Node
 	if s.file.path != "" || len(s.tabs) > 0 {
 		// The tabs stand on the surface below them, which is square there.
-		strip, surface = s.tabStrip(g), layout.Box{Fill: panelBox.Fill}
+		strip, surface = s.tabStrip(g), underTabs
 		if s.findShown() {
 			kids = append(kids, s.findBar(g), hrule(g))
 		}
@@ -419,7 +418,7 @@ func (s *State) sessionsPane(frameW int, g bool) layout.Node {
 // sectionTitle is a pane's header (kit.PaneHeader): its caption at the bar
 // height, brighter while the pane has focus.
 func sectionTitle(text string, focused bool) layout.Node {
-	return kit.PaneHeader{Title: text, Active: focused}.Layout()
+	return kit.PaneHeader{Title: text, Bare: true, Active: focused}.Layout()
 }
 
 func note(text string) layout.Node {
@@ -432,15 +431,15 @@ func emptyState(title, hint string, inline bool, actions ...layout.Node) layout.
 	return kit.EmptyState{Title: title, Hint: hint, Inline: inline, Actions: actions}.Layout()
 }
 
-// panelBox is the editor's surface: in a window its top
-// corners round like the tab bar standing on it.
-var panelBox = layout.Box{Fill: layout.FillField, Round: true, Flat: layout.SideBottom}
+// paneBox is the one surface of every view (files, editor, agents,
+// terminals): the window's ground, shaded. underTabs is it below a strip of
+// tabs, which stand on its top.
+var (
+	paneBox   = layout.Box{Fill: layout.FillShade, Round: true, Tight: true}
+	underTabs = layout.Box{Fill: layout.FillShade, Round: true, Flat: layout.SideTop}
+)
 
-// paneBox is the surface of the other panes (files, agents, terminals):
-// shaded, so it and the header on it stand out from the window's ground.
-var paneBox = layout.Box{Fill: layout.FillShade, Round: true, Flat: layout.SideBottom}
-
-// hrule separates the status bar, and the bars of one pane: a hairline in
+// hrule separates the bars of one pane: a hairline in
 // the theme's separator colour in a window, nothing in a terminal.
 func hrule(g bool) layout.Node {
 	if g {

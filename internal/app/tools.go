@@ -103,18 +103,17 @@ func (s *State) toolBar(left bool) layout.Node {
 	}
 }
 
-// railButton is a side bar's button: a bare icon, which while its pane or
-// page shows turns accent on the panes' own shade — never a blue fill, which
-// a translucent window's blur tinted.
+// railButton is a side bar's button: a bare icon, on the panes' own
+// shade while its pane or page shows.
 func railButton(id string, icon layout.IconName, tip string, on bool) layout.Node {
-	st, fill := subtle, layout.FillNone
+	fill := layout.FillNone
 	if on {
-		st, fill = layout.TextStyle{Color: layout.ColorAccent}, paneBox.Fill
+		fill = paneBox.Fill
 	}
 	return layout.Row{
 		NodeBase: layout.NodeBase{ID: id, W: layout.ControlSize(), H: layout.ControlSize(), Tooltip: tip, Box: layout.Box{Fill: fill, Round: true, Interactive: true}},
 		Align:    layout.AlignCenter,
-		Children: []layout.Node{layout.Icon{NodeBase: layout.NodeBase{W: layout.Grow(1)}, Name: icon, Style: st}},
+		Children: []layout.Node{layout.Icon{NodeBase: layout.NodeBase{W: layout.Grow(1)}, Name: icon, Style: subtle}},
 	}
 }
 

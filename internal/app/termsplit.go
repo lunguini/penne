@@ -289,12 +289,10 @@ func (s *State) termPaneNode(pn int, g bool, p *theme.Palette) layout.Node {
 		bar.Offset, bar.Visible, bar.Total = sb-tm.back, tm.rows(), sb+tm.rows()
 	}
 	return layout.Col{
-		// Opaque under the shade: a program's colors are chosen for a
-		// known background, not for what a translucent window shows.
-		NodeBase: layout.NodeBase{W: layout.Grow(1), H: layout.Grow(1), Box: layout.Box{Fill: layout.FillChrome, Round: true, Flat: layout.SideBottom}},
+		NodeBase: layout.NodeBase{W: layout.Grow(1), H: layout.Grow(1)},
 		Children: []layout.Node{
 			header,
-			layout.Row{NodeBase: layout.NodeBase{W: layout.Grow(1), H: layout.Grow(1), Box: layout.Box{Fill: paneBox.Fill}}, Children: []layout.Node{
+			layout.Row{NodeBase: layout.NodeBase{W: layout.Grow(1), H: layout.Grow(1), Box: underTabs}, Children: []layout.Node{
 				layout.Col{NodeBase: layout.NodeBase{ID: tid(pn, idTermBody), W: layout.Grow(1), H: layout.Grow(1), PadLeft: 1}, Children: []layout.Node{body}},
 				bar, // always there, so the terminal's width never changes with it
 			}},
