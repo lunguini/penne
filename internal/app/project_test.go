@@ -236,3 +236,36 @@ func TestClickingARepositoryChoosesItBeforeItOpens(t *testing.T) {
 		t.Error("a double click did not open it")
 	}
 }
+
+// The tree's bold row is the window's project, whichever row is selected.
+func TestTheProjectsRowIsBold(t *testing.T) {
+	withState(t)
+	root := t.TempDir()
+	for _, dir := range []string{"one", "two"} {
+		os.MkdirAll(filepath.Join(root, dir), 0o755)
+		os.WriteFile(filepath.Join(root, dir, "f.txt"), nil, 0o644)
+		gitIn(t, filepath.Join(root, dir), "init", "-q")
+	}
+	other, _ := filepath.EvalSymlinks(t.TempDir())
+	os.WriteFile(filepath.Join(other, "o.txt"), nil, 0o644)
+	d := launch(t, root)
+	s := d.State()
+	d.Send(flatte.MenuEvent{ID: actAddFolder + actSep + other})
+	d.Settle()
+	bold := func() (out []string) {
+		for _, row := range s.tree.VisibleRows() {
+			for _, k := range s.treeRowNode(row, treeRowPrefix, s.tree.CursorID(), true, true).(layout.Row).Children {
+				if l, ok := k.(layout.Label); ok && l.Text == row.Label && l.Style.Role == layout.TextStrong {
+					out = append(out, row.ID)
+				}
+			}
+		}
+		return out
+	}
+	for _, c := range [][2]string{{"one", "one"}, {"two/f.txt", "two"}, {rootID, rootID}, {other + "/o.txt", other}} {
+		chooseRow(t, d, c[0])
+		if got := bold(); len(got) != 1 || got[0] != c[1] {
+			t.Errorf("at %s: bold %q, want %q", c[0], got, c[1])
+		}
+	}
+}
