@@ -144,11 +144,7 @@ func (s *State) languageKey(k flatte.KeyEvent, fx flatte.Effects[State]) {
 	case k.Key == flatte.KeyPageDown:
 		q.move(languageRows)
 	default:
-		before := q.query.Value
-		q.query.Edit(k)
-		if q.query.Value != before {
-			q.rank()
-		}
+		s.inputEvent(k, fx)
 	}
 }
 
@@ -163,12 +159,6 @@ func (q *languagePicker) move(n int) {
 	case q.cursor >= q.top+languageRows:
 		q.top = q.cursor - languageRows + 1
 	}
-}
-
-func (s *State) languagePaste(text string) {
-	q := &s.language
-	q.query.InsertText(text)
-	q.rank()
 }
 
 func (s *State) chooseLanguage(always bool, fx flatte.Effects[State]) {
@@ -276,8 +266,10 @@ func (s *State) languageMouse(m flatte.MouseEvent, fx flatte.Effects[State]) {
 		q.top = max(q.top-wheelLines, 0)
 	case m.Button == flatte.MouseWheelDown:
 		q.top = max(min(q.top+wheelLines, len(q.hits)-languageRows), 0)
+	case m.Target == idLanguageQuery:
+		s.inputEvent(m, fx)
 	case m.Action != flatte.MousePress || m.Button != flatte.MouseLeft:
-	case m.Target == idLanguagePanel || m.Target == idLanguageQuery:
+	case m.Target == idLanguagePanel:
 	case m.Target == idLanguageAlways:
 		s.chooseLanguage(true, fx)
 	case strings.HasPrefix(m.Target, languageRowPrefix):

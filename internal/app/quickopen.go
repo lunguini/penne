@@ -254,22 +254,9 @@ func (s *State) quickKey(k flatte.KeyEvent, fx flatte.Effects[State]) {
 		q.move(quickRows)
 	case command(k, 'p'):
 		q.move(1) // ⌘P again steps down, as in other editors
-	case command(k, 'c'):
-		if t := q.query.SelectedText(); t != "" {
-			fx.SetClipboard(t)
-		}
 	default:
-		before := q.query.Value
-		q.query.Edit(k)
-		if q.query.Value != before {
-			s.rerank(fx)
-		}
+		s.inputEvent(k, fx)
 	}
-}
-
-func (s *State) quickPaste(text string, fx flatte.Effects[State]) {
-	s.quick.query.InsertText(text)
-	s.rerank(fx)
 }
 
 // move steps the cursor, clamped, keeping it in the shown window.
@@ -333,7 +320,9 @@ func (s *State) quickMouse(m flatte.MouseEvent, fx flatte.Effects[State]) {
 		if i, err := strconv.Atoi(strings.TrimPrefix(m.Target, quickRowPrefix)); err == nil {
 			s.quickAccept(i, fx)
 		}
-	case m.Target == idQuickOpen || m.Target == idQuickOpenQuery:
+	case m.Target == idQuickOpenQuery:
+		s.inputEvent(m, fx)
+	case m.Target == idQuickOpen:
 	default:
 		s.closeQuick()
 	}

@@ -25,7 +25,10 @@ const mCopyPath = "edit.copyPath"
 // clicked (act), by what identifies it rather than by its row, which may
 // move while the menu is open.
 func ContextMenu(s *State, target string) []flatte.MenuItem {
-	if s.quick.open {
+	if f := s.inputAt(target); f != nil {
+		return f.EditMenu()
+	}
+	if s.quick.open || s.language.open {
 		return nil
 	}
 	if strings.HasPrefix(target, branchRowPrefix) {

@@ -79,6 +79,9 @@ func Menus(s *State) []flatte.Menu {
 	undo.Disabled = !editing || !f.doc.CanUndo()
 	redo := item(mRedo, "Redo", cmdChord('z', flatte.ModShift))
 	redo.Disabled = !editing || !f.doc.CanRedo()
+	if _, in := s.textInput(); in != nil {
+		undo.Disabled, redo.Disabled = !in.CanUndo(), !in.CanRedo()
+	}
 	files := item(mToggleFiles, "Files", cmdChord('b'))
 	files.Checked = !s.hideTree
 	agents := item(mToggleAgents, "Agents", cmdChord('b', flatte.ModAlt))

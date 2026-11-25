@@ -232,7 +232,7 @@ func (s *State) treeEditKey(k flatte.KeyEvent, fx flatte.Effects[State]) bool {
 	case flatte.KeyEscape:
 		s.treeEdit = nil
 	default:
-		if !e.name.Edit(k) && k.Mod.Contains(flatte.ModSuper) {
+		if !s.inputEvent(k, fx) && k.Mod.Contains(flatte.ModSuper) {
 			return false // Penne's own chords
 		}
 	}

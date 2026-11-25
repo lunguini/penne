@@ -309,10 +309,6 @@ func (s *State) replaceAll(fx flatte.Effects[State]) {
 func (s *State) findKeyEvent(k flatte.KeyEvent, fx flatte.Effects[State]) bool {
 	f := &s.find
 	at := f.focusedControl()
-	field := &f.query
-	if at == idFindReplace {
-		field = &f.repl
-	}
 	onButton := at != idFindQuery && at != idFindReplace
 	switch {
 	case k.Key == flatte.KeyEscape:
@@ -342,18 +338,11 @@ func (s *State) findKeyEvent(k flatte.KeyEvent, fx flatte.Effects[State]) bool {
 	case optionToggle(k, 'w'):
 		f.opts.Word = !f.opts.Word
 		s.requestFind(true, fx)
-	case command(k, 'c'):
-		if t := field.SelectedText(); t != "" {
-			fx.SetClipboard(t)
-		}
 	case onButton:
 		// A button takes no typing: only shortcuts (⌘G and the like) pass
 		// on, so a key never lands in the code behind the bar.
 		return !k.Mod.Contains(flatte.ModSuper) && !k.Mod.Contains(flatte.ModCtrl)
-	case field.Edit(k):
-		if at == idFindQuery {
-			s.requestFind(true, fx) // incremental search
-		}
+	case s.inputEvent(k, fx):
 	default:
 		return false
 	}
@@ -405,43 +394,19 @@ func optionToggle(k flatte.KeyEvent, r rune) bool {
 		(k.Rune == r || k.Rune == r-'a'+'A')
 }
 
-// findPaste puts pasted text into the focused find field (one line).
-func (s *State) findPaste(text string, fx flatte.Effects[State]) {
-	f := &s.find
-	if i := indexNewline(text); i >= 0 {
-		text = text[:i]
-	}
-	if f.focusedControl() == idFindReplace {
-		f.repl.InsertText(text)
-		return
-	}
-	f.query.InsertText(text)
-	s.requestFind(true, fx)
-}
-
-func indexNewline(s string) int {
-	for i := 0; i < len(s); i++ {
-		if s[i] == '\n' || s[i] == '\r' {
-			return i
-		}
-	}
-	return -1
-}
-
 // findMouse handles a press on the bar; it reports whether the press was
 // the bar's.
 func (s *State) findMouse(m flatte.MouseEvent, fx flatte.Effects[State]) bool {
-	f := &s.find
 	if !s.findShown() {
 		return false
 	}
 	switch m.Target {
 	case idFindQuery:
-		f.focused, f.at = true, idFindQuery
-		f.query.HandleMouse(idFindQuery, m)
+		s.focusInput(idFindQuery, fx)
+		s.inputEvent(m, fx)
 	case idFindReplace:
-		f.focused, f.at = true, idFindReplace
-		f.repl.HandleMouse(idFindReplace, m)
+		s.focusInput(idFindReplace, fx)
+		s.inputEvent(m, fx)
 	case idFindCase, idFindRegex, idFindWord, idFindPrev, idFindNext, idReplaceOne, idReplaceAll, idFindClose:
 		s.pressFindControl(m.Target, fx)
 	default:

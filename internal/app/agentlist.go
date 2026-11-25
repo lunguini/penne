@@ -55,8 +55,8 @@ func (s *State) agentClick(m flatte.MouseEvent, fx flatte.Effects[State]) bool {
 		return true
 	}
 	if m.Target == idAgentName {
-		a.name.HandleMouse(idAgentName, m)
 		s.focus.Select(int(PaneSessions))
+		s.inputEvent(m, fx)
 		return true
 	}
 	if id, ok := strings.CutPrefix(m.Target, agentResumePrefix); ok {
@@ -131,7 +131,7 @@ func (s *State) commitName() {
 }
 
 // renameKey edits the name while one is being edited.
-func (s *State) renameKey(k flatte.KeyEvent) bool {
+func (s *State) renameKey(k flatte.KeyEvent, fx flatte.Effects[State]) bool {
 	a := &s.agents
 	if a.renaming == "" || s.focused() != PaneSessions {
 		return false
@@ -142,7 +142,7 @@ func (s *State) renameKey(k flatte.KeyEvent) bool {
 	case flatte.KeyEscape:
 		a.renaming = ""
 	default:
-		return a.name.Edit(k)
+		return s.inputEvent(k, fx)
 	}
 	return true
 }

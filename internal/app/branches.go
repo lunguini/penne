@@ -268,7 +268,7 @@ func (s *State) branchKey(k flatte.KeyEvent, fx flatte.Effects[State]) {
 		case flatte.KeyEnter:
 			s.branchSubmit(fx)
 		default:
-			b.input.Edit(k)
+			s.inputEvent(k, fx)
 		}
 		return
 	}
@@ -289,26 +289,8 @@ func (s *State) branchKey(k flatte.KeyEvent, fx flatte.Effects[State]) {
 	case k.Key == flatte.KeyPageDown:
 		s.branchMove(s.branchVisibleRows())
 	default:
-		before := b.query.Value
-		b.query.Edit(k)
-		if before != b.query.Value {
-			b.cursor, b.top = 0, 0
-			s.branchClamp()
-		}
+		s.inputEvent(k, fx)
 	}
-}
-
-func (s *State) branchPaste(text string) {
-	if !s.branches.open || s.branches.busy != "" || s.branches.confirming {
-		return
-	}
-	if s.branches.mode != "" {
-		s.branches.input.InsertText(text)
-		return
-	}
-	s.branches.query.InsertText(text)
-	s.branches.cursor, s.branches.top = 0, 0
-	s.branchClamp()
 }
 
 func (s *State) branchMouse(m flatte.MouseEvent, fx flatte.Effects[State]) {
@@ -329,10 +311,8 @@ func (s *State) branchMouse(m flatte.MouseEvent, fx flatte.Effects[State]) {
 	}
 	switch {
 	case m.Target == idBranchPanel:
-	case m.Target == idBranchQuery:
-		s.branches.query.SetCursor(len(s.branches.query.Value))
-	case m.Target == idBranchInput:
-		s.branches.input.SetCursor(len(s.branches.input.Value))
+	case m.Target == idBranchQuery, m.Target == idBranchInput:
+		s.inputEvent(m, fx)
 	case m.Target == "branch.new":
 		s.branchNew("HEAD")
 	case m.Target == "branch.fetch":

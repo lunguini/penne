@@ -222,7 +222,7 @@ func (s *State) settingsClick(m flatte.MouseEvent, fx flatte.Effects[State]) boo
 		}
 		st.field = key
 		s.focus.Select(int(PaneEditor))
-		st.fieldOf(key).HandleMouse(m.Target, m)
+		s.inputEvent(m, fx)
 		return true
 	default:
 		return true
@@ -288,7 +288,7 @@ func (s *State) settingsKey(k flatte.KeyEvent, fx flatte.Effects[State]) bool {
 	switch {
 	case k.Key == flatte.KeyEnter, k.Key == flatte.KeyEscape, k.Key == flatte.KeyTab:
 		s.commitField(fx)
-	case st.fieldOf(st.field).Edit(k):
+	case s.inputEvent(k, fx):
 	default:
 		return false
 	}

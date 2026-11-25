@@ -339,6 +339,9 @@ func Handle(s *State, ev flatte.Event, fx flatte.Effects[State]) {
 		s.wide = e.Width >= sessionsHideBelow
 		s.leaveHidden()
 	case flatte.MenuEvent:
+		if s.inputMenu(e, fx) {
+			return
+		}
 		s.contextChoice(e)
 		if !s.act(e.ID, fx) {
 			s.menu(e.ID, fx)
@@ -355,22 +358,12 @@ func Handle(s *State, ev flatte.Event, fx flatte.Effects[State]) {
 // pasteText pastes where the focus is.
 func (s *State) pasteText(text string, fx flatte.Effects[State]) {
 	switch {
-	case s.language.open:
-		s.languagePaste(text)
-	case s.branches.open:
-		s.branchPaste(text)
-	case s.quick.open:
-		s.quickPaste(text, fx)
-	case s.focused() == PaneTree && s.treeEdit != nil:
-		s.treeEdit.name.InsertText(text)
+	case s.inputPaste(text, fx):
+	case s.language.open, s.branches.open, s.quick.open:
 	case s.focused() == PaneTerminal:
 		if tm := s.terms.current(); tm != nil && !tm.exited {
 			tm.screen.Paste(text)
 		}
-	case s.focused() == PaneSessions && s.agents.renaming != "":
-		s.agents.name.InsertText(strings.Join(strings.Fields(text), " "))
-	case s.focused() == PaneEditor && s.findShown() && s.find.focused:
-		s.findPaste(text, fx)
 	case s.focused() == PaneEditor:
 		s.paste(text, fx)
 	}
@@ -556,9 +549,7 @@ func (s *State) mouse(m flatte.MouseEvent, fx flatte.Effects[State]) {
 	if m.Target == idTreeEditName {
 		if m.Button == flatte.MouseLeft {
 			s.focus.Select(int(PaneTree))
-			if s.treeEdit != nil {
-				s.treeEdit.name.HandleMouse(idTreeEditName, m)
-			}
+			s.inputEvent(m, fx)
 		}
 		return
 	}
@@ -712,6 +703,9 @@ func (s *State) key(k flatte.KeyEvent, fx flatte.Effects[State]) {
 		s.requestQuit(fx)
 		return
 	}
+	if s.inputCommand(k, fx) {
+		return
+	}
 	if s.language.open {
 		s.languageKey(k, fx)
 		return
@@ -739,7 +733,7 @@ func (s *State) key(k flatte.KeyEvent, fx flatte.Effects[State]) {
 	if s.treeEditKey(k, fx) {
 		return
 	}
-	if s.renameKey(k) || s.globalKey(k, fx) {
+	if s.renameKey(k, fx) || s.globalKey(k, fx) {
 		return
 	}
 	// The editor takes keys first: Tab types a tab there. Escape steps back:
