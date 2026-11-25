@@ -292,7 +292,7 @@ func (s *State) tabStrip(g bool) layout.Node {
 	crowded := s.tabsCrowded()
 	// Only the pane with focus accents its active tab: other panes, and the
 	// editor while focus is in the files or a terminal, mark it neutrally.
-	strip := kit.Tabs{ID: s.id(idTabs), Active: -1, Fill: crowded, Unfocused: s.focused() != PaneEditor, Scroll: true, Offset: s.tabScroll.off, Surface: panelBox.Fill}
+	strip := kit.Tabs{ID: s.id(idTabs), Active: -1, Fill: crowded, Unfocused: s.focused() != PaneEditor, Scroll: true, Offset: s.tabScroll.off, Ground: paneBox.Fill}
 	hold := s.tabScroll.hold
 	if hold.of(len(s.tabs)) {
 		strip.Held = hold.cols

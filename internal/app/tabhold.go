@@ -38,7 +38,7 @@ func (s *State) holdTabs(strip string, i int, crowded bool) *tabHold {
 	widths := s.stripTabs[strip]
 	gap, limit := 1.0, float64(limitCols)
 	if s.tabPoints {
-		gap, limit = kit.TabGap, limitCols*layout.PointsPerColumn
+		gap, limit = kit.DetachedTabGap, limitCols*layout.PointsPerColumn
 	}
 	held := kit.HoldTabs(widths, i, gap, limit, crowded)
 	if len(held) == 0 {

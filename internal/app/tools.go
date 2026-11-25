@@ -97,29 +97,25 @@ func (s *State) toolBar(left bool) layout.Node {
 	kids := append(top, layout.NewSpacer())
 	kids = append(kids, foot...)
 	return layout.Col{
-		NodeBase: layout.NodeBase{W: layout.Points(toolBarPoints), H: layout.Grow(1), PadTop: 1, PadBottom: 1, Gap: 1},
+		NodeBase: layout.NodeBase{W: layout.Points(toolBarPoints), H: layout.Grow(1), PadBottom: 1, Gap: 1},
 		Align:    layout.AlignCenter,
 		Children: kids,
 	}
 }
 
-// railButton is a side bar's button: an icon on white glass (FillGlass),
-// so it reads the same whatever the window's translucency shows behind
-// it. While its pane or page shows, the icon turns accent and the
-// toggled-on wash (FillPressed) deepens the glass — never a blue fill,
-// which the blur tinted.
+// railButton is a side bar's button: a bare icon, which while its pane or
+// page shows turns accent on the panes' own shade — never a blue fill, which
+// a translucent window's blur tinted.
 func railButton(id string, icon layout.IconName, tip string, on bool) layout.Node {
-	st, wash := subtle, layout.FillNone
+	st, fill := subtle, layout.FillNone
 	if on {
-		st, wash = layout.TextStyle{Color: layout.ColorAccent}, layout.FillPressed
+		st, fill = layout.TextStyle{Color: layout.ColorAccent}, paneBox.Fill
 	}
-	button := layout.Row{
-		NodeBase: layout.NodeBase{ID: id, W: layout.Grow(1), H: layout.Grow(1), Tooltip: tip, Box: layout.Box{Fill: wash, Round: true, Interactive: true}},
+	return layout.Row{
+		NodeBase: layout.NodeBase{ID: id, W: layout.ControlSize(), H: layout.ControlSize(), Tooltip: tip, Box: layout.Box{Fill: fill, Round: true, Interactive: true}},
 		Align:    layout.AlignCenter,
 		Children: []layout.Node{layout.Icon{NodeBase: layout.NodeBase{W: layout.Grow(1)}, Name: icon, Style: st}},
 	}
-	// Interactive without an ID: no hover of its own, the control radius.
-	return layout.Row{NodeBase: layout.NodeBase{W: layout.ControlSize(), H: layout.ControlSize(), Box: layout.Box{Fill: layout.FillGlass, Round: true, Interactive: true}}, Children: []layout.Node{button}}
 }
 
 // toolBarPoints is a side bar's width in a window.

@@ -139,7 +139,7 @@ func (s *State) termTabID(tm *terminal) string {
 // for a new one.
 func (s *State) termTabs(p int, active bool) layout.Node {
 	t := &s.terms
-	strip := kit.Tabs{ID: tid(p, idTermTabs), Active: -1, Scroll: true, Unfocused: !active, Surface: paneBox.Fill}
+	strip := kit.Tabs{ID: tid(p, idTermTabs), Active: -1, Scroll: true, Unfocused: !active, Ground: paneBox.Fill}
 	if p < len(t.panes) {
 		strip.Offset = t.panes[p].scroll.off
 	}

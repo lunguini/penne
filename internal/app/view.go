@@ -372,9 +372,11 @@ func (s *State) editorPane(g bool, p *theme.Palette) layout.Node {
 		}
 		content = code
 	}
-	kids := []layout.Node{}
+	kids, surface := []layout.Node{}, panelBox
+	var strip layout.Node
 	if s.file.path != "" || len(s.tabs) > 0 {
-		kids = append(kids, s.tabStrip(g))
+		// The tabs stand on the surface below them, which is square there.
+		strip, surface = s.tabStrip(g), layout.Box{Fill: panelBox.Fill}
 		if s.findShown() {
 			kids = append(kids, s.findBar(g), hrule(g))
 		}
@@ -396,8 +398,12 @@ func (s *State) editorPane(g bool, p *theme.Palette) layout.Node {
 		body = layout.Row{NodeBase: layout.NodeBase{W: layout.Grow(1), H: layout.Grow(1)}, Children: []layout.Node{body, s.diffScrollBar(dv)}}
 	}
 	kids = append(kids, body)
+	kids = []layout.Node{layout.Col{NodeBase: layout.NodeBase{W: layout.Grow(1), H: layout.Grow(1), Box: surface}, Children: kids}}
+	if strip != nil {
+		kids = slices.Insert(kids, 0, strip)
+	}
 	return layout.Col{
-		NodeBase: layout.NodeBase{ID: s.id(idEditorPane), W: layout.Grow(1), H: layout.Grow(1), Box: panelBox},
+		NodeBase: layout.NodeBase{ID: s.id(idEditorPane), W: layout.Grow(1), H: layout.Grow(1)},
 		Children: kids,
 	}
 }
