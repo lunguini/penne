@@ -133,7 +133,7 @@ func TestAgentSessionChangesSinceItsBranchBegan(t *testing.T) {
 	d := flatest.Start(app, 200)
 	t.Cleanup(d.Close)
 	d.Settle()
-	clickText(t, d, "Review changes", 0, 200, flatte.MouseLeft, 1)
+	clickText(t, d, "±", 0, 200, flatte.MouseLeft, 1)
 	d.Settle()
 	cl := d.State().shownChanges()
 	if cl == nil || cl.err != nil || cl.set.Branch != "penne/session-1" || cl.set.Base == "HEAD" {
@@ -209,10 +209,10 @@ func TestSessionInTheWorkspaceListsOnlyItsOwnFiles(t *testing.T) {
 	)
 	d := openWorkspace(t, root, 200)
 	text := frameText(d.Frame())
-	if n := strings.Count(text, "Review changes"); n != 1 {
-		t.Fatalf("%d Review changes links, want 1 (the session that changed nothing has none):\n%s", n, text)
+	if n := strings.Count(text, "±"); n != 1 {
+		t.Fatalf("%d changes buttons, want 1 (the session that changed nothing has none):\n%s", n, text)
 	}
-	clickText(t, d, "Review changes", 0, 200, flatte.MouseLeft, 1)
+	clickText(t, d, "±", 0, 200, flatte.MouseLeft, 1)
 	d.Settle()
 	cl := d.State().shownChanges()
 	if cl == nil || len(cl.rows) != 1 || cl.rows[0].Path != "a.txt" {

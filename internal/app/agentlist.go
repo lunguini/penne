@@ -273,8 +273,9 @@ func (s *State) agentsBody() layout.Node {
 	}
 }
 
-// agentRow is one session: its state (and tool, and how long it has been
-// waiting), what it is for, its last prompt, and each repo it works in.
+// agentRow is one session. On the left: what it is for, its last prompt and
+// each repo it works in. On the right: its tool and how long it has been
+// waiting, and at the bottom its state and what can be done with it.
 func (s *State) agentRow(sess *agent.Session) layout.Node {
 	// The state is a kit.Badge in the theme's status tones: attention
 	// warning, working info, errors danger, ended neutral (the badge always
@@ -289,14 +290,6 @@ func (s *State) agentRow(sess *agent.Session) layout.Node {
 		tone = kit.ToneInfo
 	}
 	ended := sess.State == agent.Done
-	head := []layout.Node{kit.Badge{Text: sess.State.String(), Tone: tone}.Layout(),
-		layout.Label{NodeBase: layout.NodeBase{W: layout.Grow(1)}, Text: sess.Tool, Style: subtle, Truncate: true}}
-	if t := ago(s.agents.clock.Sub(sess.Changed)); t != "" && (ended || sess.State.Attention()) {
-		head = append(head, layout.Label{Text: t, Style: subtle})
-	}
-	if ended {
-		head = append(head, kit.Action{ID: agentForgetPrefix + sess.ID, Icon: layout.IconClose, Glyph: "✕", Tooltip: "Remove from the list"}.Layout())
-	}
 	title := sess.Title()
 	if title == "" {
 		title = "No prompt yet"
@@ -304,13 +297,25 @@ func (s *State) agentRow(sess *agent.Session) layout.Node {
 			title = filepath.Base(sess.Cwd)
 		}
 	}
-	var name layout.Node = layout.Label{Text: title, Style: body, Truncate: true}
+	var name layout.Node = layout.Label{NodeBase: layout.NodeBase{W: layout.Grow(1)}, Text: title, Style: strong, Truncate: true}
 	if s.agents.renaming == sess.ID {
 		in := s.agents.name.Layout(idAgentName, s.focused() == PaneSessions)
 		in.W = layout.Grow(1)
 		name = in
 	}
-	rows := []layout.Node{layout.Row{NodeBase: layout.NodeBase{Gap: 1}, Align: layout.AlignCenter, Children: head}, name}
+	head := []layout.Node{name}
+	if s.agents.renaming != sess.ID {
+		if sess.Tool != "" {
+			head = append(head, layout.Label{Text: sess.Tool, Style: subtle})
+		}
+		if t := ago(s.agents.clock.Sub(sess.Changed)); t != "" && (ended || sess.State.Attention()) {
+			head = append(head, layout.Label{Text: t, Style: subtle})
+		}
+		if ended {
+			head = append(head, kit.Action{ID: agentForgetPrefix + sess.ID, Icon: layout.IconClose, Glyph: "✕", Tooltip: "Remove from the list"}.Layout())
+		}
+	}
+	rows := []layout.Node{layout.Row{NodeBase: layout.NodeBase{Gap: 1}, Align: layout.AlignCenter, Children: head}}
 	switch {
 	case sess.Error != "":
 		rows = append(rows, layout.Label{Text: sess.Error, Style: layout.TextStyle{Color: layout.ColorDanger}, Truncate: true})
@@ -318,10 +323,7 @@ func (s *State) agentRow(sess *agent.Session) layout.Node {
 		rows = append(rows, layout.Label{Text: "› " + sess.Prompt, Style: subtle, Truncate: true})
 	}
 	rows = append(rows, subagentRows(sess)...)
-	rows = append(rows, s.agentPlaces(sess)...)
-	if ended && resumable(sess.ID) {
-		rows = append(rows, linkRow(agentResumePrefix+sess.ID, "Resume", "Continue this session in a new terminal"))
-	}
+	rows = append(rows, s.agentPlaces(sess, kit.Badge{Text: sess.State.String(), Tone: tone}.Layout())...)
 	tip := title
 	switch {
 	case sess.Terminal == "" && !ended:
@@ -377,46 +379,66 @@ func subagentRows(sess *agent.Session) []layout.Node {
 	return out
 }
 
-// agentPlaces is a line per repo the session works in — its name, branch
-// and changed files — each with its changes to review on a line of its
-// own, so neither crowds the other in a narrow sidebar.
-func (s *State) agentPlaces(sess *agent.Session) []layout.Node {
+// agentPlaces is where the session works, a line per repo with its branch,
+// then its state and, once ended, Resume, at the bottom right. A repo with
+// changes to look at has a button for them (± and how many files): beside
+// the state when there is one repo, else on the repo's line.
+func (s *State) agentPlaces(sess *agent.Session, state layout.Node) []layout.Node {
 	places, ended := sess.Places, sess.State == agent.Done
 	if len(places) == 0 && sess.Cwd != "" { // not in a repository, or not looked at yet
 		rel, err := filepath.Rel(s.rootAbs(), sess.Cwd)
 		places = []agent.Place{{Top: sess.Cwd, Files: len(sess.Files), Outside: err == nil && !filepath.IsLocal(rel)}}
 	}
+	line := func(left layout.Node, right ...layout.Node) layout.Node {
+		return layout.Row{NodeBase: layout.NodeBase{Gap: 1}, Align: layout.AlignCenter, Children: append([]layout.Node{left}, right...)}
+	}
 	var out []layout.Node
+	bottom := []layout.Node{state}
 	for i, p := range places {
-		meta := filepath.Base(p.Top)
+		where := filepath.Base(p.Top)
 		if p.Branch != "" {
-			meta += " · " + p.Branch
+			where += " · " + p.Branch
 		}
-		switch {
-		case p.Files == 1:
-			meta += " · 1 file changed"
-		case p.Files > 1:
-			meta += fmt.Sprintf(" · %d files changed", p.Files)
+		label := "±"
+		if p.Files > 0 {
+			label += " " + strconv.Itoa(p.Files)
 		}
-		out = append(out, layout.Label{Text: meta, Style: subtle, Truncate: true})
 		// A session in the workspace that changed nothing has no changes of
 		// its own: the workspace's are someone else's. One running in a
 		// folder outside it (a worktree) has.
-		if !sess.Detailed() { // whose changes they are is not known
+		tip := ""
+		switch {
+		case !sess.Detailed(): // whose changes they are is not known
 			if i == 0 && !ended {
-				out = append(out, linkRow(agentChangesPrefix+sess.ID+"\x00"+p.Top, "Show folder's changes", "Every change in "+tildePath(p.Top)))
+				tip = "Show every change in " + tildePath(p.Top) + " (which are this session's is not known)"
 			}
-			continue
+		case p.Files == 1:
+			tip = "Review the file this session changed in " + tildePath(p.Top)
+		case p.Files > 1:
+			tip = fmt.Sprintf("Review the %d files this session changed in %s", p.Files, tildePath(p.Top))
+		case i == 0 && p.Outside:
+			tip = "Review the changes in " + tildePath(p.Top)
 		}
-		if p.Files > 0 || i == 0 && p.Outside {
-			label := "Review changes"
-			if len(places) > 1 {
-				label += " in " + filepath.Base(p.Top)
+		var right []layout.Node
+		if tip != "" {
+			b := rowButton(agentChangesPrefix+sess.ID+"\x00"+p.Top, label, tip)
+			if len(places) == 1 {
+				bottom = append(bottom, b)
+			} else {
+				right = append(right, b)
 			}
-			out = append(out, linkRow(agentChangesPrefix+sess.ID+"\x00"+p.Top, label, "Changes in "+tildePath(p.Top)))
 		}
+		out = append(out, line(layout.Label{NodeBase: layout.NodeBase{W: layout.Grow(1), Tooltip: where + "  (" + tildePath(p.Top) + ")"}, Text: where, Style: subtle, Truncate: true}, right...))
 	}
-	return out
+	if ended && resumable(sess.ID) {
+		bottom = append(bottom, rowButton(agentResumePrefix+sess.ID, "Resume", "Continue this session in a new terminal"))
+	}
+	return append(out, line(layout.NewSpacer(), bottom...))
+}
+
+// rowButton is a button in an Agents row.
+func rowButton(id, label, tip string) layout.Node {
+	return layout.Button{NodeBase: layout.NodeBase{ID: id, Tooltip: tip}, Label: label}
 }
 
 // linkRow is a text action on a line of its own.
