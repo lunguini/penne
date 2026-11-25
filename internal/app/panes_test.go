@@ -16,7 +16,7 @@ func TestPaneBodiesTakeThePaneInset(t *testing.T) {
 	p := &th.Dark
 	for name, pane := range map[string]layout.Node{
 		"files":  s.treePane(120, true, p),
-		"agents": s.sessionsPane(120),
+		"agents": s.sessionsPane(120, false),
 	} {
 		col := pane.(layout.Col)
 		if len(col.Children) != 2 {

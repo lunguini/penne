@@ -221,7 +221,7 @@ func (s *State) scrollAgents(m flatte.MouseEvent) {
 
 // agentsBody is the Agents pane's body: the sessions (waiting ones first),
 // or how to get some.
-func (s *State) agentsBody() layout.Node {
+func (s *State) agentsBody(g bool) layout.Node {
 	a := &s.agents
 	shown := s.shownSessions()
 	note := func(n layout.Node) layout.Node {
@@ -257,9 +257,9 @@ func (s *State) agentsBody() layout.Node {
 	}
 	for _, sess := range shown {
 		if sess.Root == "" {
-			elsewhere = append(elsewhere, s.agentRow(sess))
+			elsewhere = append(elsewhere, s.agentRow(sess, g))
 		} else {
-			rows = append(rows, s.agentRow(sess))
+			rows = append(rows, s.agentRow(sess, g))
 		}
 	}
 	if len(elsewhere) > 0 {
@@ -276,7 +276,7 @@ func (s *State) agentsBody() layout.Node {
 // agentRow is one session. On the left: what it is for, its last prompt and
 // each repo it works in. On the right: its tool and how long it has been
 // waiting, and at the bottom its state and what can be done with it.
-func (s *State) agentRow(sess *agent.Session) layout.Node {
+func (s *State) agentRow(sess *agent.Session, g bool) layout.Node {
 	// The state is a kit.Badge in the theme's status tones: attention
 	// warning, working info, errors danger, ended neutral (the badge always
 	// says the state, so color is never alone).
@@ -331,10 +331,13 @@ func (s *State) agentRow(sess *agent.Session) layout.Node {
 	case s.agents.renaming == "":
 		tip += "  (double-click to rename)"
 	}
-	return layout.Col{
-		NodeBase: layout.NodeBase{ID: agentPrefix + sess.ID, PadLeft: 1, PadRight: 1, PadBottom: 1, Tooltip: tip, Box: layout.Box{Interactive: true, Round: true}},
-		Children: rows,
+	nb := layout.NodeBase{ID: agentPrefix + sess.ID, Tooltip: tip, Box: layout.Box{Interactive: true, Round: true}}
+	if g { // the same space above and below, inside the hover highlight
+		nb.ItemPadding = true
+	} else { // one blank line between sessions
+		nb.PadLeft, nb.PadRight, nb.PadBottom = 1, 1, 1
 	}
+	return layout.Col{NodeBase: nb, Children: rows}
 }
 
 // maxSubagents is how many of a session's subagents are listed.
@@ -440,9 +443,10 @@ func (s *State) agentPlaces(sess *agent.Session, state layout.Node) []layout.Nod
 	return out
 }
 
-// rowButton is a button in an Agents row.
+// rowButton is a button in an Agents row, as tall as the row's text: a
+// taller one would push its line away from the others.
 func rowButton(id, label, tip string) layout.Node {
-	return layout.Button{NodeBase: layout.NodeBase{ID: id, Tooltip: tip}, Label: label}
+	return layout.Button{NodeBase: layout.NodeBase{ID: id, H: layout.Fixed(1), PadLeft: 1, PadRight: 1, Tooltip: tip}, Label: label}
 }
 
 // linkRow is a text action on a line of its own.

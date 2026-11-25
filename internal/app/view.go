@@ -76,7 +76,7 @@ func View(s *State, ctx flatte.RenderContext) flatte.Frame {
 	}
 	cols = append(cols, editorCol)
 	if ctx.Width >= sessionsHideBelow && !s.hideSessions {
-		cols = append(cols, vsplit(idSplitSessions, g), s.sessionsPane(ctx.Width))
+		cols = append(cols, vsplit(idSplitSessions, g), s.sessionsPane(ctx.Width, g))
 	}
 	if g {
 		cols = append(cols, vrule(g), s.toolBar(false))
@@ -342,11 +342,11 @@ func (s *State) editorPane(g bool, p *theme.Palette) layout.Node {
 	}
 }
 
-func (s *State) sessionsPane(frameW int) layout.Node {
+func (s *State) sessionsPane(frameW int, g bool) layout.Node {
 	w := layout.Fixed(s.sessionsWidth(frameW))
 	return layout.Col{NodeBase: layout.NodeBase{ID: idSessionsPane, W: w}, Children: []layout.Node{
 		sectionTitle("Agents", s.focused() == PaneSessions),
-		s.agentsBody(),
+		s.agentsBody(g),
 	}}
 }
 

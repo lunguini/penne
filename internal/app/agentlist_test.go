@@ -327,3 +327,20 @@ func TestAgentRowButtons(t *testing.T) {
 		t.Errorf("no place yet: %d lines, want the state's", len(got))
 	}
 }
+
+// In a window a session's lines are evenly spaced and centered in its row:
+// as much room above the first as below the last, whatever buttons it has.
+func TestAgentRowIsCenteredVertically(t *testing.T) {
+	s := New(t.TempDir())
+	sess := &agent.Session{ID: "a", Goal: "fix it", Prompt: "and this", State: agent.Done, Reported: true, Places: []agent.Place{{Top: "/x/lib", Files: 1}}}
+	m := layout.Metrics{Column: 8, Line: 19, Step: 8, ControlHeight: 26, DefaultPadding: true}
+	rects := layout.LayoutScene(layout.Col{Children: []layout.Node{s.agentRow(sess, true), layout.NewSpacer()}}, 400, 300, m).Rects
+	row, first, last := rects[agentPrefix+"a"], rects[agentForgetPrefix+"a"], rects[agentResumePrefix+"a"]
+	above, below := first.Y-row.Y, row.Y+row.H-last.Y-last.H
+	if above <= 0 || above != below {
+		t.Errorf("%v above, %v below", above, below)
+	}
+	if want := 3*m.Line + above + below; row.H != want {
+		t.Errorf("row is %v tall, want its three lines and the padding: %v", row.H, want)
+	}
+}
