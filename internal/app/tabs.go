@@ -86,6 +86,9 @@ func (s *State) keepTab(path string) {
 // another pane has it open. Unsaved files are never dropped silently:
 // closing asks first.
 func (s *State) dropFile(path string, fx flatte.Effects[State]) {
+	if p := s.clipboardPaste; p != nil && p.file != nil && p.pane == s.pane && p.file.path == path {
+		*p = pasteTarget{}
+	}
 	if isPage(path) {
 		s.dropDiff(path, fx)
 		s.dropChanges(path)
@@ -154,7 +157,7 @@ func (s *State) closeTab(path string, fx flatte.Effects[State]) {
 	}
 	if len(s.tabs) == 0 {
 		s.file = &openFile{}
-		s.find.open = false
+		s.closeFind()
 		s.closeActivePane() // a split pane goes with its last tab
 		return
 	}

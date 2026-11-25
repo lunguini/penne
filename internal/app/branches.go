@@ -85,6 +85,7 @@ func (s *State) loadBranches(fx flatte.Effects[State]) {
 		root = s.branches.workspace
 	}
 	if s.branches.workspace != root { // what was known of it shows at once
+		s.cancelFieldPaste(&s.branches.query, &s.branches.input)
 		s.branches = branchesState{workspace: root, info: s.branchesSeen[root]}
 	}
 	s.branches.loading = true
@@ -161,8 +162,9 @@ func (s *State) openBranches(fx flatte.Effects[State]) {
 	if s.branches.info.Top == "" {
 		return
 	}
-	s.closeQuick()
-	s.closeLanguage()
+	if !s.branches.open {
+		s.closeOverlay()
+	}
 	s.branches.open = true
 	s.branches.mode = ""
 	s.branches.query = flatui.TextField{}
@@ -175,6 +177,7 @@ func (s *State) openBranches(fx flatte.Effects[State]) {
 // closeBranches closes the popover; a switch waiting for files to be saved
 // is off.
 func (s *State) closeBranches() {
+	s.cancelFieldPaste(&s.branches.query, &s.branches.input)
 	s.branches.open = false
 	s.branches.saving, s.branches.pending = false, nil
 }
@@ -265,6 +268,7 @@ func (s *State) branchKey(k flatte.KeyEvent, fx flatte.Effects[State]) {
 	if b.mode != "" {
 		switch k.Key {
 		case flatte.KeyEscape:
+			s.cancelFieldPaste(&b.input)
 			b.mode, b.start, b.target, b.input = "", "", "", flatui.TextField{}
 		case flatte.KeyEnter:
 			s.branchSubmit(fx)
@@ -450,6 +454,7 @@ func branchRow(i int, choice branchChoice, selected bool) layout.Node {
 }
 
 func (s *State) branchNew(start string) {
+	s.cancelFieldPaste(&s.branches.input)
 	s.branches.mode, s.branches.start, s.branches.target, s.branches.input = "new", start, "", flatui.TextField{}
 }
 
@@ -464,6 +469,7 @@ func (s *State) branchSubmit(fx flatte.Effects[State]) {
 	if b.mode == "rename" {
 		a.kind, a.start = actBranchRename, b.target
 	}
+	s.cancelFieldPaste(&b.input)
 	b.mode, b.start, b.target, b.input = "", "", "", flatui.TextField{}
 	if a.kind == "new" {
 		a.kind = actBranchNew
@@ -893,6 +899,7 @@ func (s *State) branchContextAction(kind, arg string, fx flatte.Effects[State]) 
 	case actBranchRebase:
 		s.confirmBranchRebase(arg, fx)
 	case actBranchRename:
+		s.cancelFieldPaste(&s.branches.input)
 		s.branches.mode, s.branches.target, s.branches.input = "rename", arg, flatui.TextField{}
 	case actBranchDelete:
 		s.branchDelete(arg, false, fx)

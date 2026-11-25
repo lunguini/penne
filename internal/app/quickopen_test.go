@@ -1,6 +1,8 @@
 package app
 
 import (
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -63,6 +65,39 @@ func TestQuickOpenEnterBeforeRankingLandsUsesTheTypedQuery(t *testing.T) {
 	d.Settle()
 	if s.file.path != "docs/notes.md" {
 		t.Fatalf("opened %q", s.file.path)
+	}
+}
+
+func TestQuickOpenChoosesTheFileInTheSelectedRow(t *testing.T) {
+	root := restoreRoot(t, nil)
+	projects := t.TempDir()
+	d := launch(t, root)
+	var files []string
+	for _, name := range []string{"one", "two"} {
+		project := filepath.Join(projects, name, "parent", "project")
+		if err := os.MkdirAll(project, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		path := filepath.Join(realPath(project), "README.md")
+		if err := os.WriteFile(path, []byte(name), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		files = append(files, path)
+		d.Send(flatte.MenuEvent{ID: mAddFolder})
+		d.Answer(flatte.DialogResult{Paths: []string{project}})
+		d.Settle()
+	}
+
+	for _, want := range files {
+		d.Send(cmdKey('p'))
+		if got := strings.Count(frameText(d.Frame()), "project · parent: README.md"); got != 2 {
+			t.Fatalf("want two identical labels, got %d:\n%s", got, frameText(d.Frame()))
+		}
+		d.Send(key(flatte.KeyEnter))
+		d.Settle()
+		if got := d.State().file.path; got != want {
+			t.Fatalf("opened %q, want %q", got, want)
+		}
 	}
 }
 
@@ -149,7 +184,7 @@ func TestQuickOpenKeysAndMouse(t *testing.T) {
 func TestQuickOpenScrollsWithTheCursor(t *testing.T) {
 	q := quickOpen{}
 	for range 30 {
-		q.hits = append(q.hits, quickHit{path: "x"})
+		q.hits = append(q.hits, quickHit{})
 	}
 	q.move(quickRows) // to row 12: just past the window
 	if q.cursor != quickRows || q.top != 1 {

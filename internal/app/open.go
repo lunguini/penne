@@ -189,12 +189,15 @@ func (s *State) switchWorkspace(root, open string, fx flatte.Effects[State]) {
 	quickGeneration := s.quick.generation + 1
 	s.find, s.quick = findState{}, quickOpen{generation: quickGeneration}
 	s.branches = branchesState{}
+	s.closeLanguage()
 	s.active, s.seenCursor, s.seenFile = "", "", ""
 	s.reloadCleanAfterCheck = false
 	s.openOnScan = open
 	s.notice = ""
 	s.quitAfterSave, s.switchAfterSave = false, nil
-	s.restore.last, s.restore.views, s.restore.unsaved, s.restore.loaded = nil, nil, nil, false
+	s.restore.last, s.restore.views, s.restore.unsaved = nil, nil, nil
+	s.restore.languages, s.restore.loaded = nil, false
+	s.clipboardPaste = nil
 	if s.restore.dir != "" {
 		s.loadState(false, fx)
 	}

@@ -54,14 +54,15 @@ func TestAddFolderBrowsesAnotherProject(t *testing.T) {
 
 	// Go to File covers it, by "folder: path".
 	s.openQuick()
-	i := slices.Index(s.quick.paths, filepath.Base(lib)+": deep/in/theme.txt")
+	label := filepath.Base(lib) + ": deep/in/theme.txt"
+	i := slices.IndexFunc(s.quick.candidates, func(file quickCandidate) bool { return file.label == label })
 	if i < 0 {
-		t.Fatalf("go to file: %v", s.quick.paths)
+		t.Fatalf("go to file: %v", s.quick.candidates)
 	}
-	if hits := rankQuick(s.quick.paths, s.quick.ignored, "theme"); len(hits) == 0 || hits[0].path != s.quick.paths[i] {
+	if hits := rankQuick(s.quick.candidates, "theme"); len(hits) == 0 || hits[0].quickCandidate != s.quick.candidates[i] {
 		t.Errorf("hits %v", hits)
 	}
-	s.quick.hits = rankQuick(s.quick.paths, s.quick.ignored, "theme")
+	s.quick.hits = rankQuick(s.quick.candidates, "theme")
 	s.quick.rankedQ = ""
 	d.Send(key(flatte.KeyEnter))
 	d.Settle()

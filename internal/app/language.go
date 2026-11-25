@@ -91,8 +91,7 @@ func (s *State) openLanguage() {
 	if !s.file.ready() {
 		return
 	}
-	s.closeQuick()
-	s.closeBranches()
+	s.closeOverlay()
 	q := languagePicker{open: true, root: s.root, path: s.file.path}
 	q.items = append(q.items, languageItem{label: "Detect automatically"}, languageItem{name: syntax.PlainText, label: syntax.DisplayName(syntax.PlainText)})
 	for _, lang := range syntax.Languages() {
@@ -119,7 +118,10 @@ func languageLabels(items []languageItem) []string {
 	return labels
 }
 
-func (s *State) closeLanguage() { s.language = languagePicker{} }
+func (s *State) closeLanguage() {
+	s.cancelFieldPaste(&s.language.query)
+	s.language = languagePicker{}
+}
 
 func (q *languagePicker) rank() {
 	q.hits = fuzzy.Rank(q.query.Value, languageLabels(q.items), 0)

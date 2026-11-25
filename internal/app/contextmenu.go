@@ -28,11 +28,11 @@ func ContextMenu(s *State, target string) []flatte.MenuItem {
 	if f := s.inputAt(target); f != nil {
 		return f.EditMenu()
 	}
-	if s.quick.open || s.language.open {
+	if overlay := s.activeOverlay(); overlay != overlayNone {
+		if overlay == overlayBranches && strings.HasPrefix(target, branchRowPrefix) {
+			return s.branchContextMenu(target)
+		}
 		return nil
-	}
-	if strings.HasPrefix(target, branchRowPrefix) {
-		return s.branchContextMenu(target)
 	}
 	i, base, other := paneOf(target)
 	if other {

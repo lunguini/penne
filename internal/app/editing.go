@@ -96,6 +96,9 @@ func (l loaded) openFile(path string, err error) *openFile {
 // open shows path in the editor: at once when it is already open, else
 // after loading it (a newer open supersedes a pending one).
 func (s *State) open(path string, fx flatte.Effects[State]) {
+	if path != s.file.path {
+		s.closeDiffSymbols(s.shownDiff())
+	}
 	s.focus.Select(int(PaneEditor))
 	if isPage(path) { // Settings or a diff, not a file
 		s.file = &openFile{path: path}
@@ -209,14 +212,10 @@ func (s *State) editorKey(k flatte.KeyEvent, fx flatte.Effects[State]) bool {
 		s.save(fx)
 		return true
 	case command(k, 'z') && k.Mod.Contains(flatte.ModShift), command(k, 'y'):
-		if before := d.Text(); d.Redo() {
-			s.afterHistory(before, fx)
-		}
+		s.editHistory(true, fx)
 		return true
 	case command(k, 'z'):
-		if before := d.Text(); d.Undo() {
-			s.afterHistory(before, fx)
-		}
+		s.editHistory(false, fx)
 		return true
 	case k.Key == flatte.KeyUp && primary(k):
 		d.SetCursor(buffer.Pos{}, extend)
@@ -281,24 +280,20 @@ func (s *State) editorKey(k flatte.KeyEvent, fx flatte.Effects[State]) bool {
 	return true
 }
 
-// paste inserts text at the cursor of the current file.
-func (s *State) paste(text string, fx flatte.Effects[State]) {
-	if !s.file.ready() || text == "" {
-		return
-	}
-	s.afterEdit(s.file.doc.Insert(text), fx)
-	s.ensureVisible()
-}
-
 // afterEdit keeps highlight spans aligned with the edited lines (the
 // edited lines lose their color until the new highlight lands) and asks for
 // a fresh highlight off the loop.
 func (s *State) afterEdit(e editor.Edit, fx flatte.Effects[State]) {
-	f := s.file
+	s.afterFileEdit(s.file, e, fx)
+}
+
+func (s *State) afterFileEdit(f *openFile, e editor.Edit, fx flatte.Effects[State]) {
 	if e.Lines == 0 { // nothing changed
 		return
 	}
-	s.find.noteEdit(e)
+	if f == s.file {
+		s.find.noteEdit(e)
+	}
 	if f.colors != nil {
 		f.colors.Edit(f.doc.Text(), e.From, e.To+1, e.From+e.Lines)
 	}
@@ -307,11 +302,18 @@ func (s *State) afterEdit(e editor.Edit, fx flatte.Effects[State]) {
 	s.colorize(f, fx)
 }
 
-// afterHistory follows an undo or redo from text before: it is an edit
-// like any other, found by comparing the versions (cheap: they share their
-// unchanged chunks).
-func (s *State) afterHistory(before buffer.Text, fx flatte.Effects[State]) {
-	if e, ok := editor.EditBetween(before, s.file.doc.Text()); ok {
+// editHistory finds the edit made by undo or redo by comparing the two versions.
+func (s *State) editHistory(redo bool, fx flatte.Effects[State]) {
+	d := &s.file.doc
+	before := d.Text()
+	step := d.Undo
+	if redo {
+		step = d.Redo
+	}
+	if !step() {
+		return
+	}
+	if e, ok := editor.EditBetween(before, d.Text()); ok {
 		s.afterEdit(e, fx)
 	}
 	s.ensureVisible()

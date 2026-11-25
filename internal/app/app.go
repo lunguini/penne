@@ -56,6 +56,7 @@ type State struct {
 	jumps                 map[string]place    // where files being opened are to show, by path
 	paneBodies            map[int]layout.Rect // the other panes' code views, by pane, likewise
 	dragging              bool                // a selection drag in the code view is in progress
+	fieldDrag             *flatui.TextField   // the field where a selection drag began
 	barDrag               bool                // the editor's scroll bar is held
 	tabDrag               tabDrag             // a tab held to reorder the strip
 	tabScroll             tabScroll           // and how far its strip is scrolled
@@ -133,6 +134,7 @@ type State struct {
 	quick           quickOpen
 	language        languagePicker
 	terms           terminals
+	clipboardPaste  *pasteTarget
 
 	hideTree, hideSessions bool // panes the user hid (View menu, toolbar)
 	wide                   bool // the frame is wide enough for the sessions pane
@@ -347,30 +349,20 @@ func Handle(s *State, ev flatte.Event, fx flatte.Effects[State]) {
 		if s.inputMenu(e, fx) {
 			return
 		}
+		if overlay := s.activeOverlay(); e.Target != "" && overlay != overlayNone &&
+			(overlay != overlayBranches || !strings.HasPrefix(e.Target, branchRowPrefix)) {
+			return
+		}
 		s.contextChoice(e)
 		if !s.act(e.ID, fx) {
 			s.menu(e.ID, fx)
 		}
 	case flatte.ClipboardEvent: // Edit ▸ Paste read the clipboard
-		s.pasteText(e.Text, fx)
+		s.pasteClipboard(e.Text, fx)
 	case flatte.PasteEvent:
 		s.pasteText(e.Text, fx)
 	case flatte.MouseEvent:
 		s.mouse(e, fx)
-	}
-}
-
-// pasteText pastes where the focus is.
-func (s *State) pasteText(text string, fx flatte.Effects[State]) {
-	switch {
-	case s.inputPaste(text, fx):
-	case s.language.open, s.branches.open, s.quick.open, s.diffSymbolsOpen():
-	case s.focused() == PaneTerminal:
-		if tm := s.terms.current(); tm != nil && !tm.exited {
-			tm.screen.Paste(text)
-		}
-	case s.focused() == PaneEditor:
-		s.paste(text, fx)
 	}
 }
 
@@ -474,6 +466,9 @@ func (s *State) scrollTree(m flatte.MouseEvent) {
 }
 
 func (s *State) mouse(m flatte.MouseEvent, fx flatte.Effects[State]) {
+	if s.dragField(m, fx) {
+		return
+	}
 	// A selection drag follows the pointer wherever it goes, until release.
 	switch m.Action {
 	case flatte.MouseRelease:
@@ -490,6 +485,9 @@ func (s *State) mouse(m flatte.MouseEvent, fx flatte.Effects[State]) {
 		s.sizes.dragging = splitNone
 		return
 	case flatte.MouseMotion:
+		if s.activeOverlay() != overlayNone {
+			return
+		}
 		switch {
 		case s.termMouse != flatte.MouseNone:
 			s.terminalMouse(m, s.termMouse)
@@ -540,19 +538,17 @@ func (s *State) mouse(m flatte.MouseEvent, fx flatte.Effects[State]) {
 		s.hoverDiffNote(m)
 		return
 	}
-	if s.language.open {
+	switch s.activeOverlay() {
+	case overlayLanguage:
 		s.languageMouse(m, fx)
 		return
-	}
-	if dv := s.shownDiff(); dv != nil && dv.symbols.open {
-		s.diffSymbolsMouse(dv, m, fx)
+	case overlaySymbols:
+		s.diffSymbolsMouse(s.shownDiff(), m, fx)
 		return
-	}
-	if s.quick.open {
+	case overlayQuick:
 		s.quickMouse(m, fx)
 		return
-	}
-	if s.branches.open {
+	case overlayBranches:
 		s.branchMouse(m, fx)
 		return
 	}
@@ -716,24 +712,22 @@ func (s *State) key(k flatte.KeyEvent, fx flatte.Effects[State]) {
 	if s.inputCommand(k, fx) {
 		return
 	}
-	if s.language.open {
+	switch s.activeOverlay() {
+	case overlayLanguage:
 		s.languageKey(k, fx)
 		return
-	}
-	if dv := s.shownDiff(); dv != nil && dv.symbols.open {
-		s.diffSymbolsKey(dv, k, fx)
+	case overlaySymbols:
+		s.diffSymbolsKey(s.shownDiff(), k, fx)
+		return
+	case overlayQuick:
+		s.quickKey(k, fx)
+		return
+	case overlayBranches:
+		s.branchKey(k, fx)
 		return
 	}
 	if k.Key == flatte.KeyF6 && s.file.ready() && s.focused() != PaneTerminal {
 		s.openLanguage()
-		return
-	}
-	if s.quick.open {
-		s.quickKey(k, fx)
-		return
-	}
-	if s.branches.open {
-		s.branchKey(k, fx)
 		return
 	}
 	if isTermToggle(k) {

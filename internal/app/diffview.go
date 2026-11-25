@@ -82,7 +82,7 @@ type diffView struct {
 	loading bool
 	err     error
 	base    vcs.Base
-	disk    []string // the file as it was on disk when the view loaded (nil: deleted)
+	disk    []string // the last read of the file on disk (nil: deleted)
 	gone    bool     // the file is not on disk
 	origin  vcs.Origin
 	// colors are HEAD's (0) and the disk side's (1, used while no buffer
@@ -169,11 +169,28 @@ func (s *State) openDiff(path, rev string, fresh bool, fx flatte.Effects[State])
 
 // diffLoad is what a diff tab reads off the loop.
 type diffLoad struct {
-	base   vcs.Base
-	disk   []string
+	base      vcs.Base
+	baseColor *syntax.Colors
+	disk      diffDisk
+	origin    vcs.Origin
+}
+
+type diffDisk struct {
+	lines  []string
 	gone   bool
-	origin vcs.Origin
-	colors [2]*syntax.Colors
+	colors *syntax.Colors
+}
+
+func readDiffDisk(root, path, lang string) (diffDisk, error) {
+	f, err := readIn(root, path)
+	switch {
+	case err == nil:
+		return diffDisk{lines: f.Lines, colors: firstColors(path, f.Lines, lang)}, nil
+	case errors.Is(err, fs.ErrNotExist):
+		return diffDisk{gone: true}, nil
+	default:
+		return diffDisk{}, err
+	}
 }
 
 func (s *State) loadDiff(path, rev string, fx flatte.Effects[State]) {
@@ -201,18 +218,11 @@ func (s *State) loadDiff(path, rev string, fx flatte.Effects[State]) {
 				return l, err
 			}
 			l.base, l.origin = base, originIn(ctx, root, path)
-			f, err := readIn(root, path)
-			switch {
-			case err == nil:
-				l.disk = f.Lines
-			case errors.Is(err, fs.ErrNotExist):
-				l.gone = true
-			default:
+			l.disk, err = readDiffDisk(root, path, lang)
+			if err != nil {
 				return l, err
 			}
-			for i, lines := range [][]string{l.base.Lines, l.disk} {
-				l.colors[i] = firstColors(path, lines, lang)
-			}
+			l.baseColor = firstColors(path, l.base.Lines, lang)
 			return l, nil
 		},
 		func(s *State, l diffLoad, err error) {
@@ -220,13 +230,12 @@ func (s *State) loadDiff(path, rev string, fx flatte.Effects[State]) {
 				return // the workspace changed, or the view was reopened
 			}
 			if current, _ := s.languageFor(path); current != lang {
-				l.colors = [2]*syntax.Colors{
-					colorsFor(path, buffer.New(l.base.Lines), current),
-					colorsFor(path, buffer.New(l.disk), current),
-				}
+				l.baseColor = colorsFor(path, buffer.New(l.base.Lines), current)
+				l.disk.colors = colorsFor(path, buffer.New(l.disk.lines), current)
 			}
 			dv.loading, dv.err = false, err
-			dv.base, dv.disk, dv.gone, dv.origin, dv.colors = l.base, l.disk, l.gone, l.origin, l.colors
+			dv.base, dv.disk, dv.gone, dv.origin = l.base, l.disk.lines, l.disk.gone, l.origin
+			dv.colors = [2]*syntax.Colors{l.baseColor, l.disk.colors}
 			s.refreshDiffs(fx)
 			dv.pos = 0
 			view := s.diffViewSpecs(dv)[0]
@@ -234,6 +243,27 @@ func (s *State) loadDiff(path, rev string, fx flatte.Effects[State]) {
 				dv.pos = float64(max(stops[0]-diffContext, 0))
 			}
 			s.clampDiffAt(dv, view.sideBySide, view.height)
+			s.colorizeDiff(fx)
+		})
+}
+
+func (s *State) reloadDiffDisk(key string, dv *diffView, lang string, fx flatte.Effects[State]) {
+	root, path, version := s.root, dv.path, dv.opsVersion
+	flatte.Go(fx, "diff.disk",
+		func(context.Context) (diffDisk, error) { return readDiffDisk(root, path, lang) },
+		func(s *State, disk diffDisk, err error) {
+			if s.root != root || s.diffs[key] != dv || dv.opsVersion != version {
+				return
+			}
+			if f := s.files[path]; f != nil && f.ready() {
+				return
+			}
+			if current, _ := s.languageFor(path); current != lang {
+				disk.colors = colorsFor(path, buffer.New(disk.lines), current)
+			}
+			dv.disk, dv.gone, dv.err = disk.lines, disk.gone, err
+			dv.colors[1], dv.coloring[1], dv.computed = disk.colors, false, false
+			s.refreshDiffs(fx)
 			s.colorizeDiff(fx)
 		})
 }
@@ -261,17 +291,10 @@ func (s *State) refreshDiffs(fx flatte.Effects[State]) {
 			continue
 		}
 		if changed {
-			switch {
-			case from != nil:
+			detached := from == nil && dv.from != nil
+			if from != nil {
 				dv.work = from.doc.Text().LinesRange(nil, 0, from.doc.Lines())
-			case dv.from != nil:
-				// The buffer closed; only a saved one closes, so its last
-				// lines (perhaps edited since this diff last looked) are the
-				// file's now.
-				dv.work = dv.from.doc.Text().LinesRange(nil, 0, dv.from.doc.Lines())
-				dv.disk, dv.gone = dv.work, false
-				dv.colors[1], dv.coloring[1] = colorsFor(dv.path, buffer.New(dv.work), lang), false
-			default:
+			} else {
 				dv.work = dv.disk
 			}
 			dv.from, dv.ver, dv.computed = from, ver, true
@@ -282,6 +305,9 @@ func (s *State) refreshDiffs(fx flatte.Effects[State]) {
 				dv.rpairs[b] = a
 			}
 			dv.opsVersion++
+			if detached {
+				s.reloadDiffDisk(p, dv, lang, fx)
+			}
 		}
 		dv.semantic = nil
 		dv.semanticSummary, dv.formatCount = "", 0

@@ -3,10 +3,14 @@
 package app
 
 import (
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/lunguini/flatte"
+
+	"github.com/lunguini/penne/internal/vcs"
 )
 
 func menuItem(t *testing.T, s *State, id string) flatte.MenuItem {
@@ -73,7 +77,7 @@ func TestMenuChoicesActLikeTheirKeys(t *testing.T) {
 	if got := s.file.doc.SelectedText(); !strings.HasPrefix(got, "line 1\nline 2") {
 		t.Fatalf("Select All selected %q", got[:min(len(got), 20)])
 	}
-	// Paste arrives as the clipboard's answer and goes where the focus is.
+	d.Send(flatte.MenuEvent{ID: mPaste})
 	d.Send(flatte.ClipboardEvent{Text: "pasted"})
 	if s.file.doc.Line(0) != "pasted" {
 		t.Fatalf("clipboard paste: line 0 = %q", s.file.doc.Line(0))
@@ -86,6 +90,58 @@ func TestMenuChoicesActLikeTheirKeys(t *testing.T) {
 	d.Send(flatte.MenuEvent{ID: mToggleFiles})
 	if s.hideTree {
 		t.Fatal("View ▸ Files did not bring the pane back")
+	}
+}
+
+func TestSaveMenuWorksWithBranchesOpen(t *testing.T) {
+	d, root := editing(t, "README.md")
+	s := d.State()
+	path := filepath.Join(root, "README.md")
+	before, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	typeText(d, "x")
+	s.branches.info = vcs.BranchState{Top: root}
+	d.Send(flatte.MenuEvent{ID: mBranches})
+	if !s.branches.open || menuItem(t, s, mSave).Disabled {
+		t.Fatal("Save unavailable with Branches open")
+	}
+	d.Send(flatte.MenuEvent{ID: mSave})
+	d.Settle()
+	got, err := os.ReadFile(path)
+	if err != nil || string(got) != "x"+string(before) || s.file.doc.Dirty() {
+		t.Fatalf("file was not saved: %q, %v", got, err)
+	}
+}
+
+func TestEditMenuFollowsItsTarget(t *testing.T) {
+	d, _ := editing(t, "README.md")
+	s := d.State()
+	typeText(d, "x")
+	s.focus.Select(int(PaneTree))
+	if !menuItem(t, s, mUndo).Disabled {
+		t.Error("Undo enabled with the file tree focused")
+	}
+	d.Send(flatte.MenuEvent{ID: mUndo})
+	if !s.file.doc.Dirty() {
+		t.Error("Undo edited the file from the tree")
+	}
+	d.Send(flatte.MenuEvent{ID: mGoToFile})
+	typeText(d, "read")
+	if !menuItem(t, s, mFind).Disabled {
+		t.Error("Find enabled behind Go to File")
+	}
+	d.Send(flatte.MenuEvent{ID: mFind})
+	if s.find.open {
+		t.Error("Find opened behind Go to File")
+	}
+	if menuItem(t, s, mSelectAll).Disabled {
+		t.Fatal("Select All disabled in Go to File")
+	}
+	d.Send(flatte.MenuEvent{ID: mSelectAll})
+	if s.quick.query.SelectedText() != "read" || s.file.doc.SelectedText() != "" {
+		t.Fatal("Select All did not act on the picker field")
 	}
 }
 

@@ -327,6 +327,46 @@ func TestDiffKeepsSavedEditsWhenTheBufferCloses(t *testing.T) {
 	}
 }
 
+func TestDiffUsesTheDiskAfterDiscardingEdits(t *testing.T) {
+	for _, disk := range []string{"base", "changed externally", ""} {
+		t.Run(fmt.Sprintf("disk=%q", disk), func(t *testing.T) {
+			root := gitWorkspace(t, map[string]string{"a.txt": "base\n"}, nil)
+			d := openWorkspace(t, root, 140)
+			dv := openForDiff(t, d, "a.txt")
+			d.Send(showChangesKey)
+			typeText(d, "discard me: ")
+			d.Send(showChangesKey)
+			d.Settle()
+			if got := dv.work; len(got) == 0 || got[0] != "discard me: base" {
+				t.Fatalf("diff missed the unsaved edit: %q", got)
+			}
+			d.Send(showChangesKey)
+			path := filepath.Join(root, "a.txt")
+			if disk == "" {
+				if err := os.Remove(path); err != nil {
+					t.Fatal(err)
+				}
+			} else if err := os.WriteFile(path, []byte(disk+"\n"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			d.Send(cmdKey('w'))
+			d.Answer(flatte.DialogResult{Button: closeDiscard})
+			d.Settle()
+			s := d.State()
+			if s.shownDiff() != dv || s.files["a.txt"] != nil || dv.from != nil || dv.err != nil {
+				t.Fatalf("after closing the file: shown %q, buffer %v, diff error %v", s.file.path, dv.from != nil, dv.err)
+			}
+			if disk == "" {
+				if !dv.gone || len(dv.work) != 0 {
+					t.Fatalf("the deleted file still shows %q", dv.work)
+				}
+			} else if dv.gone || len(dv.work) == 0 || dv.work[0] != disk {
+				t.Fatalf("working copy %q, want %q", dv.work, disk)
+			}
+		})
+	}
+}
+
 func TestFoldsOpenOnClickAndExpandAll(t *testing.T) {
 	root := gitWorkspace(t,
 		map[string]string{"a.txt": numbered(60, nil)},

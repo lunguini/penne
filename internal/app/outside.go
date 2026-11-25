@@ -213,13 +213,12 @@ func (s *State) openLink(tm *terminal, m flatte.MouseEvent, fx flatte.Effects[St
 func (s *State) choosePlace(found []place) {
 	s.openQuick()
 	q := &s.quick
-	q.paths, q.names, q.places = nil, nil, map[string]place{}
+	q.candidates, q.places = nil, map[string]place{}
 	for _, p := range found {
-		q.paths = append(q.paths, p.path)
+		q.candidates = append(q.candidates, quickCandidate{path: p.path, label: p.path})
 		q.places[p.path] = p
 	}
-	q.ignored = make([]bool, len(q.paths))
-	q.hits, q.rankedQ, q.cursor, q.top = rankQuick(q.paths, q.ignored, ""), "", 0, 0
+	q.hits, q.rankedQ, q.cursor, q.top = rankQuick(q.candidates, ""), "", 0, 0
 }
 
 // linkSearch is where a name in a terminal's output is looked for: root

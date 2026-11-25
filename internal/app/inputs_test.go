@@ -45,6 +45,7 @@ func checkInput(t *testing.T, d *flatest.Driver[State], id string) {
 	if f.Value != "" {
 		t.Fatalf("%s: cut left %q", id, f.Value)
 	}
+	d.Send(flatte.MenuEvent{ID: flatui.EditPaste, Target: id})
 	d.Send(flatte.ClipboardEvent{Text: "other"})
 	d.Send(flatte.MenuEvent{ID: mUndo})
 	if f.Value != "" {
@@ -142,6 +143,130 @@ func TestRenamingCopiesTheName(t *testing.T) {
 	typeText(d, "b")
 	if menus := Menus(s); itemDisabled(menus, mUndo) {
 		t.Error("typing in a name cannot be undone")
+	}
+}
+
+func TestQuickOpenFieldDragEndsOnRelease(t *testing.T) {
+	d := launch(t, restoreRoot(t, map[string]string{"a.txt": "one\n"}))
+	d.Send(cmdChord('p'))
+	typeText(d, "abcd")
+	s := d.State()
+	m := flatte.MouseEvent{Target: idQuickOpenQuery, Button: flatte.MouseLeft, Action: flatte.MousePress, HasCaret: true}
+	s.mouse(m, flatte.Effects[State]{})
+	m.Action, m.Caret = flatte.MouseMotion, 3
+	s.mouse(m, flatte.Effects[State]{})
+	if got := s.quick.query.SelectedText(); got != "abc" {
+		t.Fatalf("drag selected %q", got)
+	}
+	m.Action, m.Target, m.HasCaret = flatte.MouseRelease, idEditorBody, false
+	s.mouse(m, flatte.Effects[State]{})
+	m.Action, m.Target, m.HasCaret, m.Caret = flatte.MouseMotion, idQuickOpenQuery, true, 4
+	s.mouse(m, flatte.Effects[State]{})
+	if got := s.quick.query.SelectedText(); got != "abc" {
+		t.Fatalf("motion after release selected %q", got)
+	}
+}
+
+func TestClipboardPasteDropsClosedPicker(t *testing.T) {
+	withState(t)
+	d := launch(t, restoreRoot(t, map[string]string{"a.txt": "original\n"}))
+	openAll(t, d, "a.txt")
+	d.Send(cmdChord('p'))
+	d.Send(flatte.MenuEvent{ID: flatui.EditPaste, Target: idQuickOpenQuery})
+	d.Send(key(flatte.KeyEscape))
+	d.Send(flatte.ClipboardEvent{Text: "late"})
+	if got := d.State().file.doc.Line(0); got != "original" {
+		t.Fatalf("closed picker's paste went to the editor: %q", got)
+	}
+
+	d.Send(cmdChord('p'))
+	d.Send(flatte.MenuEvent{ID: flatui.EditPaste, Target: idQuickOpenQuery})
+	d.Send(key(flatte.KeyEscape))
+	d.Send(cmdChord('p'))
+	d.Send(flatte.ClipboardEvent{Text: "late"})
+	if got := d.State().quick.query.Value; got != "" {
+		t.Fatalf("closed picker's paste went to a new picker: %q", got)
+	}
+}
+
+func TestClipboardPasteStaysWithFindField(t *testing.T) {
+	withState(t)
+	d := launch(t, restoreRoot(t, map[string]string{"a.txt": "original\n"}))
+	openAll(t, d, "a.txt")
+	d.Send(cmdChord('f', flatte.ModAlt))
+	d.Send(flatte.MenuEvent{ID: flatui.EditPaste, Target: idFindQuery})
+	d.Send(flatte.MenuEvent{ID: flatui.EditSelectAll, Target: idFindReplace})
+	d.Send(flatte.ClipboardEvent{Text: "query"})
+	s := d.State()
+	if s.find.query.Value != "query" || s.find.repl.Value != "" || s.find.at != idFindReplace {
+		t.Fatalf("paste left query=%q, replace=%q, focus=%q", s.find.query.Value, s.find.repl.Value, s.find.at)
+	}
+}
+
+func TestClipboardPasteStaysWithEditorTab(t *testing.T) {
+	withState(t)
+	d := launch(t, restoreRoot(t, map[string]string{"a.txt": "one\n", "b.txt": "two\n"}))
+	openAll(t, d, "b.txt", "a.txt")
+	d.Send(flatte.MenuEvent{ID: mPaste})
+	d.Send(flatte.MenuEvent{ID: mPrevTab})
+	d.Send(flatte.ClipboardEvent{Text: "paste"})
+	s := d.State()
+	if got := s.files["a.txt"].doc.Line(0); got != "pasteone" {
+		t.Errorf("first tab has %q, want %q", got, "pasteone")
+	}
+	if got := s.file.doc.Line(0); s.file.path != "b.txt" || got != "two" {
+		t.Errorf("active tab is %q with text %q", s.file.path, got)
+	}
+}
+
+func TestClipboardPasteKeepsOriginalPaneSelection(t *testing.T) {
+	withState(t)
+	d := launch(t, restoreRoot(t, map[string]string{"a.txt": "one\n", "b.txt": "two\n"}))
+	openAll(t, d, "b.txt", "a.txt")
+	d.Send(cmdChord('\\'))
+	d.Send(cmdChord('1'))
+	d.Send(key(flatte.KeyEnd))
+	d.Send(flatte.MenuEvent{ID: mPaste})
+	d.Send(flatte.MenuEvent{ID: mPrevTab})
+	d.Send(cmdChord('2'))
+	d.Send(key(flatte.KeyHome))
+	d.Send(cmdChord('1'))
+	s := d.State()
+	if s.file.path != "b.txt" || !s.split() || s.pane != 0 {
+		t.Fatalf("expected first pane showing b.txt, got %q in pane %d", s.file.path, s.pane)
+	}
+	d.Send(flatte.ClipboardEvent{Text: "paste"})
+	if got := s.files["a.txt"].doc.Line(0); got != "onepaste" {
+		t.Fatalf("paste from the first pane landed at a different cursor: %q", got)
+	}
+}
+
+func TestEmptyClipboardPastePreservesSelection(t *testing.T) {
+	withState(t)
+	d := launch(t, restoreRoot(t, map[string]string{"a.txt": "original\n"}))
+	openAll(t, d, "a.txt")
+	d.Send(cmdChord('p'))
+	typeText(d, "keep")
+	d.Send(flatte.MenuEvent{ID: flatui.EditSelectAll, Target: idQuickOpenQuery})
+	d.Send(flatte.MenuEvent{ID: flatui.EditPaste, Target: idQuickOpenQuery})
+	d.Send(flatte.ClipboardEvent{})
+	if got := d.State().quick.query.SelectedText(); got != "keep" {
+		t.Fatalf("empty clipboard left selection %q", got)
+	}
+}
+
+func TestClipboardReplyGoesToTheNewestPasteOnce(t *testing.T) {
+	withState(t)
+	d := launch(t, restoreRoot(t, map[string]string{"a.txt": "original\n"}))
+	openAll(t, d, "a.txt")
+	d.Send(cmdChord('p'))
+	d.Send(flatte.MenuEvent{ID: flatui.EditPaste, Target: idQuickOpenQuery}) // never answered
+	d.Send(key(flatte.KeyEscape))
+	d.Send(flatte.MenuEvent{ID: mPaste})
+	d.Send(flatte.ClipboardEvent{Text: "now"})
+	d.Send(flatte.ClipboardEvent{Text: "again"})
+	if got := d.State().file.doc.Line(0); got != "noworiginal" {
+		t.Fatalf("pasted %q", got)
 	}
 }
 

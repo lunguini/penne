@@ -114,6 +114,22 @@ func TestEditorContextMenuOnADiff(t *testing.T) {
 	}
 }
 
+func TestContextMenuRespectsDiffSymbolPicker(t *testing.T) {
+	s := New(t.TempDir())
+	result := semanticFixture()
+	dv := &diffView{semantic: &result}
+	k := diffKey("a.go", "HEAD")
+	s.diffs[k] = dv
+	s.file = paneFile(diffTab(k))
+	s.openDiffSymbols(dv)
+	if items := ContextMenu(s, idEditorBody); len(items) != 0 {
+		t.Errorf("context menu behind the symbol picker: %+v", items)
+	}
+	if items := ContextMenu(s, s.id(idDiffSymbolsQuery)); len(items) == 0 {
+		t.Error("no context menu on the symbol field")
+	}
+}
+
 func TestContextPath(t *testing.T) {
 	s := New(t.TempDir())
 	for in, want := range map[string]string{"a/b.go": filepath.Join(s.rootAbs(), "a/b.go"), "/x/y": "/x/y", diffTab(diffKey("a/b.go", "HEAD")): filepath.Join(s.rootAbs(), "a/b.go")} {

@@ -194,6 +194,25 @@ func semanticWorkspace(t *testing.T, result semdiff.Result) (*flatest.Driver[Sta
 	return d, openForDiff(t, d, "a.go")
 }
 
+func TestBranchesReplaceDiffSymbolPicker(t *testing.T) {
+	d, dv := semanticWorkspace(t, semanticFixture())
+	s := d.State()
+	s.openDiffSymbols(dv)
+	s.branches.info = vcs.BranchState{Top: s.root}
+	d.Send(flatte.MenuEvent{ID: mBranches})
+	if dv.symbols.open || !s.branches.open {
+		t.Fatal("Branches did not replace the symbol picker")
+	}
+	typeText(d, "x")
+	if s.branches.query.Value != "x" || dv.symbols.query.Value != "" {
+		t.Fatal("typing did not go to the visible branch field")
+	}
+	d.Send(key(flatte.KeyEscape))
+	if dv.symbols.open || s.branches.open {
+		t.Fatal("a picker remained after Escape")
+	}
+}
+
 func TestSemanticModeShowsNotesSummaryAndReviewToggle(t *testing.T) {
 	d, dv := semanticWorkspace(t, semanticFixture())
 	s := d.State()

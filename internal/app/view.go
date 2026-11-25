@@ -90,19 +90,17 @@ func View(s *State, ctx flatte.RenderContext) flatte.Frame {
 		hrule(g),
 		s.status(g),
 	}
-	if s.quick.open {
+	switch s.activeOverlay() {
+	case overlayQuick:
 		kids = slices.Insert(kids, 1, quickAnchor(ctx.Width))
 		kids = append(kids, s.quickPanel(ctx.Width, g, pal))
-	}
-	if s.language.open {
+	case overlayLanguage:
 		kids = slices.Insert(kids, 1, languageAnchor(ctx.Width))
 		kids = append(kids, s.languagePanel(ctx.Width, g, pal))
-	}
-	if s.branches.open {
+	case overlayBranches:
 		kids = append(kids, s.branchPanel(ctx.Width, ctx.Height, g))
-	}
-	if dv := s.shownDiff(); dv != nil && dv.symbols.open {
-		kids = append(kids, s.diffSymbolsPanel(ctx.Width, g, pal, dv))
+	case overlaySymbols:
+		kids = append(kids, s.diffSymbolsPanel(ctx.Width, g, pal, s.shownDiff()))
 	}
 	root := layout.Col{Children: kids}
 	return flatte.Frame{Root: root, Title: s.title(), Translucent: s.settings.cfg.Appearance.Translucent, Theme: themeFor(s.settings.cfg.Appearance)}

@@ -83,6 +83,7 @@ func (s *State) findShown() bool { return s.find.open && s.file.ready() }
 func (s *State) openFind(replacing bool, fx flatte.Effects[State]) {
 	f := &s.find
 	if q := s.file.doc.SeedQuery(); q != "" {
+		s.cancelFieldPaste(&f.query)
 		f.query = flatui.TextField{}
 		f.query.InsertText(q)
 	}
@@ -94,6 +95,7 @@ func (s *State) openFind(replacing bool, fx flatte.Effects[State]) {
 }
 
 func (s *State) closeFind() {
+	s.cancelFieldPaste(&s.find.query, &s.find.repl)
 	s.find.open, s.find.focused = false, false
 }
 

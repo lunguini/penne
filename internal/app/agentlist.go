@@ -110,6 +110,7 @@ func (s *State) showSession(sess *agent.Session, fx flatte.Effects[State]) {
 
 // renameSession edits sess's name in place, its title selected.
 func (s *State) renameSession(sess *agent.Session) {
+	s.cancelFieldPaste(&s.agents.name)
 	s.hideSessions = false
 	s.agents.renaming, s.agents.name = sess.ID, flatui.TextField{}
 	s.agents.name.InsertText(sess.Title())

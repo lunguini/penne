@@ -30,7 +30,7 @@ const (
 	recentFiles = 20  // opened files remembered for the empty query
 )
 
-// quickOpen is the finder's state. paths is a snapshot of the workspace's
+// quickOpen is the finder's state. candidates is a snapshot of the workspace's
 // files taken when it opens (recently opened first), never mutated
 // afterwards, so ranking can read it off the loop.
 type quickOpen struct {
@@ -41,11 +41,9 @@ type quickOpen struct {
 	pendingPath   string
 	pendingCursor int
 	pendingTop    int
-	names         map[string]string // the files of added folders, by how they are listed
-	places        map[string]place  // choosing between these (choosePlace), not going to a file
+	places        map[string]place // choosing between these (choosePlace), not going to a file
 	query         flatui.TextField
-	paths         []string
-	ignored       []bool // parallel to paths
+	candidates    []quickCandidate
 
 	hits    []quickHit
 	rankedQ string // the query hits were ranked for
@@ -53,32 +51,37 @@ type quickOpen struct {
 	top     int    // first hit shown
 }
 
-// quickHit is a ranked path.
-type quickHit struct {
+type quickCandidate struct {
 	path    string
+	label   string
 	ignored bool
-	pos     []int // matched rune indexes into path
+}
+
+// quickHit is a ranked file.
+type quickHit struct {
+	quickCandidate
+	pos []int // matched rune indexes into label
 }
 
 // openQuick shows the finder with an empty query listing recent files.
 func (s *State) openQuick() {
-	s.closeLanguage()
-	s.closeBranches()
+	s.closeOverlay()
 	q := &s.quick
 	q.generation++
 	q.open = true
 	q.stale, q.pending = false, false
 	q.query = flatui.TextField{}
-	q.paths, q.ignored, q.names = s.quickCandidates()
+	q.candidates = s.quickCandidates()
 	q.cursor, q.top = 0, 0
-	q.hits, q.rankedQ = rankQuick(q.paths, q.ignored, ""), ""
+	q.hits, q.rankedQ = rankQuick(q.candidates, ""), ""
 	// Enter on the empty query goes back to the previous file.
-	if len(q.hits) > 1 && (q.hits[0].path == s.file.path || q.names[q.hits[0].path] == s.file.path && s.file.path != "") {
+	if len(q.hits) > 1 && q.hits[0].path == s.file.path {
 		q.cursor = 1
 	}
 }
 
 func (s *State) closeQuick() {
+	s.cancelFieldPaste(&s.quick.query)
 	s.quick = quickOpen{generation: s.quick.generation + 1}
 }
 
@@ -86,32 +89,29 @@ func (s *State) closeQuick() {
 // ones first (most recent first), then the rest in tree order. Files under
 // ignored folders that were never expanded are not known yet, so they are
 // not listed.
-func (s *State) quickCandidates() (paths []string, ignored []bool, names map[string]string) {
+func (s *State) quickCandidates() (candidates []quickCandidate) {
 	seen := map[string]bool{}
-	names = map[string]string{}
-	// An added folder's file is listed (and matched) as "folder: path".
-	listed := func(p string) string {
+	add := func(p string, ignored bool) {
+		path, label := p, p
 		if f := s.folderOf(p); f != nil {
-			n := f.name + ": " + strings.TrimPrefix(p, f.path+"/")
-			names[n] = p
-			return n
+			label = f.name + ": " + strings.TrimPrefix(p, f.path+"/")
+			path = filepath.Clean(p)
 		}
-		return p
+		if !seen[path] {
+			seen[path] = true
+			candidates = append(candidates, quickCandidate{path: path, label: label, ignored: ignored})
+		}
 	}
 	for _, p := range s.recent {
-		if !seen[p] {
-			seen[p] = true
-			paths, ignored = append(paths, listed(p)), append(ignored, s.ignored[p])
-		}
+		add(p, s.ignored[p])
 	}
 	var walk func(es []workspace.Entry)
 	walk = func(es []workspace.Entry) {
 		for _, e := range es {
-			switch {
-			case e.Dir:
+			if e.Dir {
 				walk(e.Children)
-			case !seen[e.Path]:
-				paths, ignored = append(paths, listed(e.Path)), append(ignored, e.Ignored)
+			} else {
+				add(e.Path, e.Ignored)
 			}
 		}
 	}
@@ -119,23 +119,23 @@ func (s *State) quickCandidates() (paths []string, ignored []bool, names map[str
 	for _, f := range s.folders {
 		walk(f.entries.Children)
 	}
-	return paths, ignored, names
+	return candidates
 }
 
 // rankQuick ranks paths for query: project files first, gitignored ones
 // after them, quickLimit in all.
-func rankQuick(paths []string, ignored []bool, query string) []quickHit {
+func rankQuick(candidates []quickCandidate, query string) []quickHit {
 	var hits []quickHit
 	for _, wantIgnored := range []bool{false, true} {
 		var idx []int
 		var sub []string
-		for i, p := range paths {
-			if ignored[i] == wantIgnored {
-				idx, sub = append(idx, i), append(sub, p)
+		for i, file := range candidates {
+			if file.ignored == wantIgnored {
+				idx, sub = append(idx, i), append(sub, file.label)
 			}
 		}
 		for _, h := range fuzzy.Rank(query, sub, quickLimit-len(hits)) {
-			hits = append(hits, quickHit{path: paths[idx[h.Index]], ignored: wantIgnored, pos: h.Pos})
+			hits = append(hits, quickHit{quickCandidate: candidates[idx[h.Index]], pos: h.Pos})
 		}
 		if len(hits) >= quickLimit {
 			break
@@ -151,9 +151,9 @@ func (s *State) rerank(fx flatte.Effects[State]) {
 	q.generation++
 	q.stale, q.pending = false, false
 	generation := q.generation
-	paths, ignored, query := q.paths, q.ignored, q.query.Value
+	candidates, query := q.candidates, q.query.Value
 	flatte.Latest(fx, "quickopen.rank",
-		func(context.Context) ([]quickHit, error) { return rankQuick(paths, ignored, query), nil },
+		func(context.Context) ([]quickHit, error) { return rankQuick(candidates, query), nil },
 		func(s *State, hits []quickHit, _ error) {
 			if s.quick.open && s.quick.query.Value == query && s.quick.generation == generation {
 				s.quick.hits, s.quick.rankedQ = hits, query
@@ -170,21 +170,21 @@ func (s *State) refreshQuickTree(fx flatte.Effects[State]) {
 	selected := ""
 	oldCursor, oldTop := q.cursor, q.top
 	if q.cursor >= 0 && q.cursor < len(q.hits) {
-		selected = quickPath(q, q.hits[q.cursor].path)
+		selected = q.hits[q.cursor].path
 	}
 	if q.pending {
 		selected = q.pendingPath
 		oldCursor, oldTop = q.pendingCursor, q.pendingTop
 	}
-	q.paths, q.ignored, q.names = s.quickCandidates()
+	q.candidates = s.quickCandidates()
 	query := q.query.Value
 	q.stale, q.pending = true, true
 	q.pendingPath, q.pendingCursor, q.pendingTop = selected, oldCursor, oldTop
 	q.generation++
 	generation := q.generation
-	paths, ignored := q.paths, q.ignored
+	candidates := q.candidates
 	flatte.Latest(fx, "quickopen.rank",
-		func(context.Context) ([]quickHit, error) { return rankQuick(paths, ignored, query), nil },
+		func(context.Context) ([]quickHit, error) { return rankQuick(candidates, query), nil },
 		func(s *State, hits []quickHit, err error) {
 			q := &s.quick
 			if err != nil || !q.open || q.places != nil || q.query.Value != query || q.generation != generation {
@@ -200,7 +200,7 @@ func setQuickHits(q *quickOpen, hits []quickHit, query, selected string, cursor,
 	q.cursor = min(max(cursor, 0), max(len(hits)-1, 0))
 	if selected != "" {
 		for i, hit := range hits {
-			if quickPath(q, hit.path) == selected {
+			if hit.path == selected {
 				q.cursor = i
 				break
 			}
@@ -214,18 +214,11 @@ func setQuickHits(q *quickOpen, hits []quickHit, query, selected string, cursor,
 	}
 }
 
-func quickPath(q *quickOpen, path string) string {
-	if real, ok := q.names[path]; ok {
-		return real
-	}
-	return path
-}
-
 // fresh makes the hits match the query before acting on them (Enter
 // pressed before the background ranking landed).
 func (q *quickOpen) fresh() {
 	if q.rankedQ != q.query.Value || q.stale {
-		hits := rankQuick(q.paths, q.ignored, q.query.Value)
+		hits := rankQuick(q.candidates, q.query.Value)
 		if q.pending {
 			setQuickHits(q, hits, q.query.Value, q.pendingPath, q.pendingCursor, q.pendingTop)
 		} else {
@@ -280,7 +273,7 @@ func (q *quickOpen) rememberPendingSelection() {
 	}
 	q.pendingCursor, q.pendingTop = q.cursor, q.top
 	if q.cursor >= 0 && q.cursor < len(q.hits) {
-		q.pendingPath = quickPath(q, q.hits[q.cursor].path)
+		q.pendingPath = q.hits[q.cursor].path
 	}
 }
 
@@ -292,13 +285,13 @@ func (s *State) quickAccept(i int, fx flatte.Effects[State]) {
 	}
 	path := q.hits[i].path
 	at, chosen := q.places[path]
-	if real, ok := q.names[path]; ok {
-		path = nameIn(s.root, real)
-	}
 	s.closeQuick()
 	if chosen {
 		s.openAt(at, fx)
 		return
+	}
+	if filepath.IsAbs(path) {
+		path = nameIn(s.root, path)
 	}
 	s.openTab(path, true, fx)
 	s.reveal(path)
@@ -376,13 +369,13 @@ func quickAnchor(frameW int) layout.Node {
 }
 
 func quickRow(i int, h quickHit, selected, g bool, p *theme.Palette) layout.Node {
-	dir, name := parentPath(h.path), baseName(h.path)
+	dir, name := parentPath(h.label), baseName(h.label)
 	nameStyle, dirStyle := body, subtle
 	if h.ignored {
 		nameStyle, dirStyle = ignoredStyle(), ignoredStyle()
 	}
 	hl := matchStyle()
-	nameStart := len([]rune(h.path)) - len([]rune(name))
+	nameStart := len([]rune(h.label)) - len([]rune(name))
 	runs := highlightRuns(name, nameStart, h.pos, nameStyle, hl)
 	if filepath.IsAbs(dir) && len(h.pos) == 0 {
 		dir = tildePath(dir)

@@ -2,6 +2,7 @@ package app
 
 import (
 	"github.com/lunguini/flatte"
+	"github.com/lunguini/flatte/flatui"
 )
 
 // Menu command IDs.
@@ -62,9 +63,7 @@ func cmdChord(r rune, extra ...flatte.Mod) flatte.KeyEvent {
 
 // Menus is the menu bar (a window's native one). Items carry ⌘ chords only:
 // a terminal never sends ⌘, so no shortcut there is taken from a shell or
-// a text field. Most items replay their chord through the key handling
-// (menuKeys), so a menu choice does exactly what the key does wherever the
-// focus is; the rest are commands of their own (menu).
+// a text field.
 func Menus(s *State) []flatte.Menu {
 	f := s.file
 	editing := f.ready()
@@ -76,12 +75,10 @@ func Menus(s *State) []flatte.Menu {
 	save.Disabled = !editing || !f.doc.Dirty()
 	saveAll := item(mSaveAll, "Save All", cmdChord('s', flatte.ModAlt))
 	saveAll.Disabled = len(s.dirtyFiles()) == 0
-	undo := item(mUndo, "Undo", cmdChord('z'))
-	undo.Disabled = !editing || !f.doc.CanUndo()
-	redo := item(mRedo, "Redo", cmdChord('z', flatte.ModShift))
-	redo.Disabled = !editing || !f.doc.CanRedo()
-	if _, in := s.textInput(); in != nil {
-		undo.Disabled, redo.Disabled = !in.CanUndo(), !in.CanRedo()
+	edit := func(id, label string, key flatte.KeyEvent) flatte.MenuItem {
+		it := item(id, label, key)
+		it.Disabled = !s.canEditMenu(id)
+		return it
 	}
 	files := item(mToggleFiles, "Files", cmdChord('b'))
 	files.Checked = !s.hideTree
@@ -92,7 +89,10 @@ func Menus(s *State) []flatte.Menu {
 	language := item(mLanguage, "Language…", cmdChord('l', flatte.ModShift))
 	language.Disabled = !f.ready()
 	closeTab := item(mCloseTab, "Close Tab", cmdChord('w'))
-	closeTab.Disabled = len(s.tabs) == 0 && len(s.terms.list) == 0
+	closeTab.Disabled = s.tabIndex(s.file.path) < 0
+	if s.focused() == PaneTerminal {
+		closeTab.Disabled = len(s.terms.list) == 0
+	}
 	nextTab := item(mNextTab, "Next Tab", cmdChord(']', flatte.ModShift))
 	nextTab.Disabled = len(s.tabs) < 2
 	prevTab := item(mPrevTab, "Previous Tab", cmdChord('[', flatte.ModShift))
@@ -140,18 +140,19 @@ func Menus(s *State) []flatte.Menu {
 			sep, closeTab,
 		}},
 		{Title: "Edit", Items: []flatte.MenuItem{
-			undo, redo, sep,
-			item(mCut, "Cut", cmdChord('x')),
-			item(mCopy, "Copy", cmdChord('c')),
-			item(mPaste, "Paste", cmdChord('v')),
-			item(mSelectAll, "Select All", cmdChord('a')),
+			edit(mUndo, "Undo", cmdChord('z')),
+			edit(mRedo, "Redo", cmdChord('z', flatte.ModShift)), sep,
+			edit(mCut, "Cut", cmdChord('x')),
+			edit(mCopy, "Copy", cmdChord('c')),
+			edit(mPaste, "Paste", cmdChord('v')),
+			edit(mSelectAll, "Select All", cmdChord('a')),
 			sep,
-			item(mFind, "Find…", cmdChord('f')),
-			item(mReplace, "Replace…", cmdChord('f', flatte.ModAlt)),
-			item(mFindNext, "Find Next", cmdChord('g')),
-			item(mFindPrev, "Find Previous", cmdChord('g', flatte.ModShift)),
+			edit(mFind, "Find…", cmdChord('f')),
+			edit(mReplace, "Replace…", cmdChord('f', flatte.ModAlt)),
+			edit(mFindNext, "Find Next", cmdChord('g')),
+			edit(mFindPrev, "Find Previous", cmdChord('g', flatte.ModShift)),
 			sep,
-			item(mNextMatch, "Add Next Occurrence", cmdChord('d')),
+			edit(mNextMatch, "Add Next Occurrence", cmdChord('d')),
 		}},
 		{Title: "View", Items: append([]flatte.MenuItem{files, agents, termItem, sep, language, branches, sep, nextTab, prevTab, sep}, splits...)},
 		{Title: "Review", Items: []flatte.MenuItem{item(mChangedFiles, "Changed Files", cmdChord('d', flatte.ModShift, flatte.ModAlt)), changes, sep, {ID: mSemanticDiff, Label: semanticDiff, Disabled: s.shownDiff() == nil}, sep, nextChange, prevChange}},
@@ -177,25 +178,97 @@ func (s *State) splitItems(term bool) []flatte.MenuItem {
 	}
 }
 
-// menuKeys are the commands that are their key: choosing one replays the
-// chord through key handling.
-var menuKeys = map[string]flatte.KeyEvent{
-	mGoToFile: cmdChord('p'), mSave: cmdChord('s'),
-	mUndo: cmdChord('z'), mRedo: cmdChord('z', flatte.ModShift),
-	mCut: cmdChord('x'), mCopy: cmdChord('c'), mSelectAll: cmdChord('a'),
-	mFind: cmdChord('f'), mReplace: cmdChord('f', flatte.ModAlt),
-	mFindNext: cmdChord('g'), mFindPrev: cmdChord('g', flatte.ModShift),
-	mNextMatch: cmdChord('d'),
+var fieldMenuCommands = map[string]string{
+	mUndo: flatui.EditUndo, mRedo: flatui.EditRedo, mCut: flatui.EditCut,
+	mCopy: flatui.EditCopy, mPaste: flatui.EditPaste, mSelectAll: flatui.EditSelectAll,
+}
+
+// canEditMenu reports whether the command has a target that can use it.
+func (s *State) canEditMenu(id string) bool {
+	if _, f := s.textInput(); f != nil && fieldMenuCommands[id] != "" {
+		switch id {
+		case mUndo:
+			return f.CanUndo()
+		case mRedo:
+			return f.CanRedo()
+		case mCut, mCopy:
+			return f.SelectedText() != ""
+		case mSelectAll:
+			return f.Value != ""
+		case mPaste:
+			return true
+		}
+	}
+	if s.activeOverlay() != overlayNone {
+		return false
+	}
+	if s.focused() == PaneTerminal {
+		tm := s.terms.current()
+		return tm != nil && (id == mCopy && !tm.sel.Empty() || id == mPaste && !tm.exited)
+	}
+	if s.focused() != PaneEditor || !s.file.ready() {
+		return false
+	}
+	switch id {
+	case mUndo:
+		return s.file.doc.CanUndo()
+	case mRedo:
+		return s.file.doc.CanRedo()
+	}
+	return true
+}
+
+func (s *State) editMenu(id string, fx flatte.Effects[State]) {
+	if !s.canEditMenu(id) {
+		return
+	}
+	if target, f := s.textInput(); f != nil && fieldMenuCommands[id] != "" {
+		s.inputEvent(flatte.MenuEvent{ID: fieldMenuCommands[id], Target: target}, fx)
+		return
+	}
+	if id == mCopy && s.focused() == PaneTerminal {
+		tm := s.terms.current()
+		fx.SetClipboard(tm.screen.SpanText(tm.sel))
+		return
+	}
+	switch id {
+	case mUndo, mRedo:
+		s.editHistory(id == mRedo, fx)
+	case mCut:
+		s.cut(fx)
+	case mCopy:
+		s.copy(fx)
+	case mPaste:
+		s.requestPaste(fx)
+	case mSelectAll:
+		s.file.doc.SelectAll()
+		s.ensureVisible()
+	case mFind, mReplace:
+		s.openFind(id == mReplace, fx)
+	case mFindNext:
+		s.stepMatch(1)
+	case mFindPrev:
+		s.stepMatch(-1)
+	case mNextMatch:
+		s.file.doc.SelectNextMatch()
+		s.ensureVisible()
+	}
 }
 
 // menu runs a menu choice (from the bar, a toolbar button, or a shortcut).
 func (s *State) menu(id string, fx flatte.Effects[State]) {
-	if k, ok := menuKeys[id]; ok {
-		s.key(k, fx)
-		return
-	}
 	s.notice = ""
 	switch id {
+	case mGoToFile:
+		if s.activeOverlay() == overlayQuick {
+			s.quick.move(1)
+		} else {
+			s.openQuick()
+		}
+	case mSave:
+		s.save(fx)
+	case mUndo, mRedo, mCut, mCopy, mPaste, mSelectAll, mFind, mReplace, mFindNext, mFindPrev, mNextMatch:
+		s.editMenu(id, fx)
 	case mLanguage:
 		s.openLanguage()
 	case mOpen:
@@ -253,8 +326,6 @@ func (s *State) menu(id string, fx flatte.Effects[State]) {
 		s.stepTab(1, fx)
 	case mPrevTab:
 		s.stepTab(-1, fx)
-	case mPaste:
-		fx.ReadClipboard() // arrives as a ClipboardEvent, pasted where the focus is
 	case mSaveAll:
 		for _, f := range s.dirtyFiles() {
 			s.saveFile(f, fx)

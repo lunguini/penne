@@ -222,6 +222,50 @@ func TestRestoreDropsLanguageChoiceForMissingFile(t *testing.T) {
 	}
 }
 
+func TestSwitchingWorkspacesKeepsLanguageChoicesLocal(t *testing.T) {
+	dir := withState(t)
+	a := restoreRoot(t, map[string]string{"note.txt": "first\n"})
+	b := restoreRoot(t, map[string]string{"note.txt": "second\n"})
+	d := launch(t, a)
+	openAll(t, d, "note.txt")
+	d.Send(flatte.MenuEvent{ID: mLanguage})
+	typeText(d, "python")
+	d.Send(key(flatte.KeyEnter))
+	d.Settle()
+	s := d.State()
+	if s.file.lang != "python" {
+		t.Fatalf("first workspace language = %q, want python", s.file.lang)
+	}
+
+	d.Send(flatte.MenuEvent{ID: mOpenFolder})
+	d.Send(flatte.MenuEvent{ID: mLanguage})
+	if !s.language.open {
+		t.Fatal("language picker did not open")
+	}
+	d.Answer(flatte.DialogResult{Paths: []string{b}})
+	d.Settle()
+	if s.rootAbs() != b {
+		t.Fatalf("workspace = %q, want %q", s.rootAbs(), b)
+	}
+	if s.language.open {
+		t.Error("language picker stayed open after the workspace switch")
+		d.Send(key(flatte.KeyEscape))
+	}
+	openAll(t, d, "note.txt")
+	if s.file.lang != syntax.PlainText {
+		t.Errorf("fresh workspace language = %q, want %q", s.file.lang, syntax.PlainText)
+	}
+
+	openVia(t, d, true, a)
+	if s.file.path != "note.txt" || s.file.lang != "python" {
+		t.Errorf("reopened %q with language %q, want note.txt with python", s.file.path, s.file.lang)
+	}
+	w, ok, err := restore.Load(dir, b)
+	if err != nil || !ok || len(w.Languages) != 0 {
+		t.Fatalf("saved languages for the second workspace = %v, found %v, error %v", w.Languages, ok, err)
+	}
+}
+
 func TestLanguageMenuAndTerminalShortcut(t *testing.T) {
 	root := restoreRoot(t, map[string]string{"a.go": "package p\n"})
 	d := launch(t, root)

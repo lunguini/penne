@@ -552,15 +552,14 @@ func (s *State) openDiffSymbols(dv *diffView) {
 	if dv == nil || dv.semantic == nil || !dv.semantic.OK || len(dv.semantic.Symbols) == 0 {
 		return
 	}
-	s.closeLanguage()
-	s.closeQuick()
-	s.closeBranches()
+	s.closeOverlay()
 	dv.symbols = symbolPicker{open: true, items: symbolItems(dv.semantic.Symbols)}
 	dv.symbols.rank()
 }
 
 func (s *State) closeDiffSymbols(dv *diffView) {
 	if dv != nil {
+		s.cancelFieldPaste(&dv.symbols.query)
 		dv.symbols.open = false
 	}
 }

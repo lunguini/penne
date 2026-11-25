@@ -59,6 +59,7 @@ func (s *State) liveView() editorView {
 
 // load makes v the active pane's state.
 func (s *State) load(v editorView) {
+	s.closeDiffSymbols(s.shownDiff())
 	s.tabs, s.tabScroll = v.tabs, v.tabScroll
 	f, ok := s.files[v.path]
 	if !ok {
@@ -169,6 +170,14 @@ func (s *State) closeActivePane() {
 // removePane takes pane i out of the panes and the splits; the caller
 // picks the active pane after it.
 func (s *State) removePane(i int) {
+	if p := s.clipboardPaste; p != nil && p.file != nil {
+		switch {
+		case p.pane == i:
+			*p = pasteTarget{}
+		case p.pane > i:
+			p.pane--
+		}
+	}
 	s.splits.remove(i)
 	clear(s.paneBodies) // renumbered; the next layout has them
 	s.panes = append(s.panes[:i], s.panes[i+1:]...)

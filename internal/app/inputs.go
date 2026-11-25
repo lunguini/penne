@@ -7,15 +7,52 @@ import (
 	"github.com/lunguini/flatte/flatui"
 )
 
+type overlay int
+
+const (
+	overlayNone overlay = iota
+	overlayQuick
+	overlayLanguage
+	overlayBranches
+	overlaySymbols
+)
+
+func (s *State) activeOverlay() overlay {
+	switch {
+	case s.diffSymbolsOpen():
+		return overlaySymbols
+	case s.branches.open:
+		return overlayBranches
+	case s.language.open:
+		return overlayLanguage
+	case s.quick.open:
+		return overlayQuick
+	}
+	return overlayNone
+}
+
+func (s *State) closeOverlay() {
+	switch s.activeOverlay() {
+	case overlayQuick:
+		s.closeQuick()
+	case overlayLanguage:
+		s.closeLanguage()
+	case overlayBranches:
+		s.closeBranches()
+	case overlaySymbols:
+		s.closeDiffSymbols(s.shownDiff())
+	}
+}
+
 // textInput is the text field that has the keyboard, by its node's ID;
 // nil when none has.
 func (s *State) textInput() (string, *flatui.TextField) {
-	switch {
-	case s.language.open:
+	switch s.activeOverlay() {
+	case overlayLanguage:
 		return idLanguageQuery, &s.language.query
-	case s.quick.open:
+	case overlayQuick:
 		return idQuickOpenQuery, &s.quick.query
-	case s.branches.open:
+	case overlayBranches:
 		switch {
 		case s.branches.busy != nil || s.branches.confirming != nil:
 			return "", nil
@@ -23,8 +60,10 @@ func (s *State) textInput() (string, *flatui.TextField) {
 			return idBranchInput, &s.branches.input
 		}
 		return idBranchQuery, &s.branches.query
-	case s.diffSymbolsOpen():
+	case overlaySymbols:
 		return s.id(idDiffSymbolsQuery), &s.shownDiff().symbols.query
+	}
+	switch {
 	case s.focused() == PaneTree && s.treeEdit != nil && !s.treeEdit.committing:
 		return idTreeEditName, &s.treeEdit.name
 	case s.focused() == PaneSessions && s.agents.renaming != "":
@@ -48,9 +87,13 @@ func (s *State) inputAt(id string) *flatui.TextField {
 	if at, f := s.textInput(); f != nil && at == id {
 		return f
 	}
-	if s.language.open || s.quick.open || s.branches.open || s.diffSymbolsOpen() {
+	if s.activeOverlay() != overlayNone {
 		return nil // the filter of the branch panel while it asks for a name
 	}
+	return s.paneInputAt(id)
+}
+
+func (s *State) paneInputAt(id string) *flatui.TextField {
 	switch id {
 	case idTreeEditName:
 		if s.treeEdit != nil && !s.treeEdit.committing {
@@ -105,12 +148,55 @@ func (s *State) inputEvent(ev flatte.Event, fx flatte.Effects[State]) bool {
 	if f == nil {
 		return false
 	}
+	switch e := ev.(type) {
+	case flatte.KeyEvent:
+		if flatui.EditCommand(e) == flatui.EditPaste {
+			s.requestPaste(fx)
+			return true
+		}
+	case flatte.MenuEvent:
+		if e.Target == id && e.ID == flatui.EditPaste {
+			s.requestPaste(fx)
+			return true
+		}
+	}
+	return s.fieldEvent(id, f, ev, fx)
+}
+
+func (s *State) fieldEvent(id string, f *flatui.TextField, ev flatte.Event, fx flatte.Effects[State]) bool {
 	before := f.Value
 	used := f.Handle(id, ev, fx)
+	if m, ok := ev.(flatte.MouseEvent); ok && used && m.Action == flatte.MousePress && m.HasCaret && !m.Clear {
+		s.fieldDrag = f
+	}
 	if f.Value != before {
 		s.inputChanged(id, fx)
 	}
 	return used
+}
+
+// dragField keeps a selection drag with the field through release.
+func (s *State) dragField(m flatte.MouseEvent, fx flatte.Effects[State]) bool {
+	f := s.fieldDrag
+	if f == nil {
+		return false
+	}
+	leftRelease := m.Action == flatte.MouseRelease && (m.Button == flatte.MouseLeft || m.Button == flatte.MouseNone)
+	if leftRelease || m.Action == flatte.MouseMotion && m.Button == flatte.MouseNone {
+		// Cell hosts can release outside the field, without a caret.
+		f.HandleMouse(m.Target, flatte.MouseEvent{
+			Target: m.Target, Action: flatte.MouseRelease, Button: flatte.MouseLeft, HasCaret: true,
+		})
+		s.fieldDrag = nil
+		return true
+	}
+	if m.Action == flatte.MouseMotion {
+		if _, focused := s.textInput(); focused == f {
+			s.inputEvent(m, fx)
+		}
+		return true
+	}
+	return false
 }
 
 // inputMenu runs a choice from a field's context menu; it reports whether e
@@ -129,15 +215,14 @@ func (s *State) inputCommand(k flatte.KeyEvent, fx flatte.Effects[State]) bool {
 	return flatui.EditCommand(k) != "" && s.inputEvent(k, fx)
 }
 
-// inputPaste pastes text in the focused field.
-func (s *State) inputPaste(text string, fx flatte.Effects[State]) bool {
-	switch id, _ := s.textInput(); id {
+func (s *State) pasteField(id string, f *flatui.TextField, text string, fx flatte.Effects[State]) {
+	switch id {
 	case idFindQuery, idFindReplace: // the first line
 		text, _, _ = strings.Cut(strings.ReplaceAll(text, "\r", "\n"), "\n")
 	case idAgentName:
 		text = strings.Join(strings.Fields(text), " ")
 	}
-	return s.inputEvent(flatte.PasteEvent{Text: text}, fx)
+	s.fieldEvent(id, f, flatte.PasteEvent{Text: text}, fx)
 }
 
 // inputChanged follows a change of field id's text.
