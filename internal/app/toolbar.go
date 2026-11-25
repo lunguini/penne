@@ -105,6 +105,8 @@ func (s *State) chromeClick(target string, fx flatte.Effects[State]) bool {
 		s.menu(mAddFolder, fx)
 	case target == idTermNew:
 		s.menu(mNewTerm, fx)
+	case target == idTermSplit:
+		s.splitTerminal(s.terms.current(), dropRight, fx)
 	case target == idTermHide:
 		s.hideTerminal()
 	case strings.HasPrefix(target, termXPrefix):
@@ -113,7 +115,7 @@ func (s *State) chromeClick(target string, fx flatte.Effects[State]) bool {
 		}
 	case strings.HasPrefix(target, termTabPrefix):
 		if i, err := strconv.Atoi(strings.TrimPrefix(target, termTabPrefix)); err == nil && i < len(s.terms.list) {
-			s.terms.cur = i
+			s.terms.show(s.terms.list[i])
 			s.focus.Select(int(PaneTerminal))
 		}
 	default:
@@ -122,31 +124,48 @@ func (s *State) chromeClick(target string, fx flatte.Effects[State]) bool {
 	return true
 }
 
-// termTabs is the terminal panel's tab strip (kit.Tabs): each terminal a
-// tab (click to show it, its close action to close it), then + for a new
-// one.
-func (s *State) termTabs() layout.Node {
+// idTermTabs is a terminal pane's tab strip.
+const idTermTabs = "term.tabs"
+
+// termTabID is tm's tab.
+func (s *State) termTabID(tm *terminal) string {
+	return termTabPrefix + strconv.Itoa(slices.Index(s.terms.list, tm))
+}
+
+// termTabs is terminal pane p's tab strip (kit.Tabs): each terminal a tab
+// with its number (click to show it, its close action to close it), then +
+// for a new one.
+func (s *State) termTabs(p int, active bool) layout.Node {
 	t := &s.terms
-	strip := kit.Tabs{Active: t.cur}
-	for i, tm := range t.list {
+	strip := kit.Tabs{ID: tid(p, idTermTabs), Active: -1, Scroll: true, Unfocused: !active, Surface: panelBox.Fill}
+	if p < len(t.panes) {
+		strip.Offset = t.panes[p].scroll.off
+	}
+	need := 0
+	for _, i := range t.in(p) {
+		tm := t.list[i]
 		name := s.termName(tm)
 		if tm.exited && tm.err == nil {
 			name += " (exited)"
 		}
-		strip.Tabs = append(strip.Tabs, kit.Tab{ID: termTabPrefix + strconv.Itoa(i), Label: name, Close: termXPrefix + strconv.Itoa(i)})
+		need += len([]rune(name)) + termTabOverhead
+		if tm == t.shownIn(p) {
+			strip.Active = len(strip.Tabs)
+		}
+		strip.Tabs = append(strip.Tabs, kit.Tab{ID: s.termTabID(tm), Label: name, Leading: []layout.Node{s.termNumber(tm)}, Close: termXPrefix + strconv.Itoa(i)})
 	}
-	strip.Trailing = []layout.Node{kit.Action{ID: idTermNew, Icon: layout.IconPlus, Glyph: "+", Tooltip: "New terminal"}.Layout()}
+	strip.Fill = need > s.rects[strip.ViewID()].W && s.rects[strip.ViewID()].W > 0
+	strip.Trailing = []layout.Node{kit.Action{ID: tid(p, idTermNew), Icon: layout.IconPlus, Glyph: "+", Tooltip: "New terminal"}.Layout()}
 	row := strip.Layout().(layout.Row)
-	for i, tm := range t.list { // each tab begins with its number
-		tab := row.Children[i].(layout.Row)
-		tab.Children = append([]layout.Node{s.termNumber(tm)}, tab.Children...)
-		row.Children[i] = tab
-	}
-	if s.terms.pointed != nil && s.terms.pointed == t.current() {
+	if t.pointed != nil && t.pointed == t.shownIn(p) {
 		row.Box.Fill = layout.FillInfoTint
 	}
 	return row
 }
+
+// termTabOverhead is a terminal tab's cells besides its name: its number,
+// padding and gaps, and its close action.
+const termTabOverhead = 11
 
 // termNumber is the chip that ties a terminal's tab to the agent running in
 // it: its place among the tabs, in color for the one shown, strongest right

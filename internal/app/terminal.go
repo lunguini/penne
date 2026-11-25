@@ -31,6 +31,7 @@ type terminal struct {
 	screen *term.Screen
 	proc   *term.Proc
 	scope  *flatte.Scope
+	pane   int // the panel pane it is in
 	exited bool
 	code   int
 	err    error // failed to start
@@ -77,7 +78,11 @@ type terminals struct {
 	list       []*terminal
 	cur        int
 	nextID     int
-	cols, rows int
+	cols, rows int // the active pane's size
+
+	// panes are the panel's panes when split, arranged by splits.
+	panes  []termPane
+	splits splitBox
 
 	// pointed is the terminal an agent was just clicked for: it stands out
 	// until pointing ends (nil: none).
@@ -157,11 +162,11 @@ func (s *State) startTerminal(dir, hist string, fx flatte.Effects[State]) *termi
 		cols, rows = max(s.editorBody.W-1, 80), panelRows
 	}
 	in := term.NewQueue()
-	tm := &terminal{id: t.nextID, screen: term.NewScreen(cols, rows, in), in: in, argv: shellFor(s.settings.cfg.Terminal.Shell), dir: dir}
+	tm := &terminal{id: t.nextID, screen: term.NewScreen(cols, rows, in), in: in, argv: shellFor(s.settings.cfg.Terminal.Shell), dir: dir, pane: t.pane()}
 	tm.screen.SetScrollback(s.settings.cfg.Terminal.ScrollbackLines())
 	t.nextID++
 	t.list = append(t.list, tm)
-	t.cur = len(t.list) - 1
+	t.show(tm)
 	env := s.termEnv(tm.id)
 	if h, name, ok := shellHistory(tm.argv[0], hist); ok {
 		if err := h.Seed(); err != nil {
@@ -257,8 +262,21 @@ func (s *State) closeTerminal(i int, forget bool) {
 	}
 	tm.screen.Close()
 	s.endSessions(tm.id)
+	cur := t.current()
 	t.list = append(t.list[:i], t.list[i+1:]...)
-	t.cur = min(t.cur, len(t.list)-1)
+	if cur == tm { // its pane's next one; the pane gone, the list's
+		if in := t.in(tm.pane); len(in) > 0 {
+			k := 0
+			for k+1 < len(in) && in[k] < i {
+				k++
+			}
+			cur = t.list[in[k]]
+		} else if len(t.list) > 0 {
+			cur = t.list[min(i, len(t.list)-1)]
+		}
+	}
+	t.show(cur)
+	t.prune(tm.pane)
 	if len(t.list) == 0 {
 		t.cur = 0
 		s.hideTerminal()
@@ -292,15 +310,21 @@ func (t *terminals) current() *terminal {
 	return t.list[t.cur]
 }
 
-// adoptTermSize follows the panel body's laid-out size: every terminal is
-// resized, and its program told (SIGWINCH).
-func (s *State) adoptTermSize(r layout.Rect) {
+// adoptTermSize follows pane p's laid-out size: its terminals are resized,
+// and their programs told (SIGWINCH).
+func (s *State) adoptTermSize(p int, r layout.Rect) {
 	t := &s.terms
-	if r.W <= 0 || r.H <= 0 || r.W == t.cols && r.H == t.rows {
+	if r.W <= 0 || r.H <= 0 {
 		return
 	}
-	t.cols, t.rows = r.W, r.H
-	for _, tm := range t.list {
+	if p == t.pane() {
+		t.cols, t.rows = r.W, r.H
+	}
+	for _, i := range t.in(p) {
+		tm := t.list[i]
+		if c, rows := tm.screen.Size(); c == r.W && rows == r.H {
+			continue
+		}
 		tm.screen.Resize(r.W, r.H)
 		if tm.proc != nil {
 			tm.proc.Resize(r.W, r.H)
@@ -334,13 +358,17 @@ func (s *State) terminalKey(k flatte.KeyEvent, fx flatte.Effects[State]) {
 			if k.Rune == '[' {
 				d = n - 1
 			}
-			s.terms.cur = (s.terms.cur + d) % n
+			s.terms.show(s.terms.list[(s.terms.cur+d)%n])
 		}
+	case (command(k, '\\') || command(k, '|')) && k.Mod.Contains(flatte.ModShift):
+		s.splitTerminal(tm, dropBottom, fx)
+	case command(k, '\\') && k.Mod.Contains(flatte.ModSuper):
+		s.splitTerminal(tm, dropRight, fx)
 	case k.Mod.Contains(flatte.ModSuper):
 		s.globalKey(k, fx) // ⌘P and friends work from the terminal too
 	case tm == nil:
 	case k.Mod == flatte.ModShift && (k.Key == flatte.KeyPageUp || k.Key == flatte.KeyPageDown):
-		page := max(s.terms.rows-1, 1)
+		page := max(tm.rows()-1, 1)
 		if k.Key == flatte.KeyPageDown {
 			page = -page
 		}
@@ -371,45 +399,61 @@ func (s *State) closeAllTerminals() {
 	}
 }
 
-// terminalPanel draws the shown terminal under the editor: a slim header
-// naming it (and its siblings), then the screen.
+// terminalPanel draws the terminals under the editor: one pane, or several
+// as split, each with its tabs and the screen of the one it shows.
 func (s *State) terminalPanel(g bool, frameH int, p *theme.Palette) layout.Node {
+	var kid layout.Node
+	leaf := func(pn int, base layout.NodeBase) layout.Node {
+		d := s.termDrag
+		hint := tabDrop{}
+		if d.moved && d.drop.pane == pn {
+			hint = d.drop
+		}
+		return dropHinted(hint, layout.Col{NodeBase: base, Children: []layout.Node{s.termPaneNode(pn, g, p)}}, g)
+	}
+	kid = splitLayout(s.terms.splits, nil, termSplitIDs, g, leaf)
+	return layout.Col{
+		NodeBase: layout.NodeBase{ID: idTermPanel, W: layout.Grow(1), H: layout.Fixed(s.termRows(frameH) + 1), Box: panelBox},
+		Children: []layout.Node{kid},
+	}
+}
+
+// termHeader is pane pn's header, a kit.PaneHeader: the caption (the first
+// pane's), its terminals' tabs, then the exit hint and its actions; the top
+// panes' are also the panel's splitter.
+func (s *State) termHeader(pn int, tm *terminal, active bool) layout.Node {
 	t := &s.terms
-	focused := s.focused() == PaneTerminal
-	tm := t.current()
-	// The header is a kit.PaneHeader: the caption, the terminals' tabs, then
-	// the exit hint and the hide action; it is also the panel's splitter.
 	var actions []layout.Node
 	if tm != nil && tm.exited && tm.err == nil {
 		actions = append(actions, layout.Label{Text: fmt.Sprintf("Exited (%d) · Enter to close", tm.code), Style: strong, Truncate: true})
 	}
-	actions = append(actions, kit.Action{ID: idTermHide, Icon: layout.IconChevronDown, Glyph: "▾", Tooltip: "Hide the terminal  ⌘J"}.Layout())
-	header := kit.PaneHeader{ID: idTermHeader, Title: "Terminal", Active: focused, Body: s.termTabs(), Actions: actions}.Layout().(layout.Row)
-	header.Box.Resize = layout.ResizeRows
+	if tm != nil {
+		actions = append(actions, termSplitAction(pn))
+	}
+	if t.splits.topRight() == pn {
+		actions = append(actions, kit.Action{ID: idTermHide, Icon: layout.IconChevronDown, Glyph: "▾", Tooltip: "Hide the terminal  ⌘J"}.Layout())
+	}
+	h := kit.PaneHeader{ID: tid(pn, idTermHeader), Active: active, Body: s.termTabs(pn, active), Actions: actions}
+	if t.splits.first() == pn {
+		h.Title = "Terminal"
+	}
+	header := h.Layout().(layout.Row)
+	if h.Title == "" {
+		header.Children = header.Children[1:] // no room kept for a caption
+	}
+	if t.splits.onTop(pn) {
+		header.Box.Resize = layout.ResizeRows
+	}
 	if tm != nil && tm == t.pointed {
 		header.Box.Fill = layout.FillInfoTint
 	}
-	var body layout.Node = layout.Label{}
-	bar := layout.ScrollBar{NodeBase: layout.NodeBase{ID: idTermBar}}
-	if tm != nil {
-		text := layout.Text{String: tm.screen.RenderBack(tm.back, tm.sel, p.TextSelection)}
-		if x, y, ok := tm.screen.Cursor(); ok && focused && !tm.exited && tm.back == 0 {
-			text.Caret = &layout.Caret{X: x, Y: y}
-		}
-		body = text
-		sb := tm.screen.Scrollback()
-		bar.Offset, bar.Visible, bar.Total = sb-tm.back, max(t.rows, 1), sb+max(t.rows, 1)
-	}
-	return layout.Col{
-		NodeBase: layout.NodeBase{ID: idTermPanel, W: layout.Grow(1), H: layout.Fixed(s.termRows(frameH) + 1), Box: panelBox},
-		Children: []layout.Node{
-			header,
-			layout.Row{NodeBase: layout.NodeBase{W: layout.Grow(1), H: layout.Grow(1)}, Children: []layout.Node{
-				layout.Col{NodeBase: layout.NodeBase{ID: idTermBody, W: layout.Grow(1), H: layout.Grow(1), PadLeft: 1}, Children: []layout.Node{body}},
-				bar, // always there, so the terminal's width never changes with it
-			}},
-		},
-	}
+	return header
+}
+
+// rows is how many lines the terminal shows.
+func (tm *terminal) rows() int {
+	_, rows := tm.screen.Size()
+	return max(rows, 1)
 }
 
 // name is the terminal's tab label: the title its program set, else the
@@ -494,12 +538,13 @@ func (s *State) terminalPress(m flatte.MouseEvent, fx flatte.Effects[State]) {
 // one event.
 func (s *State) terminalMouse(m flatte.MouseEvent, button flatte.MouseButton) {
 	tm := s.terms.current()
-	r, ok := s.rects[idTermBody]
+	r, ok := s.termRect(idTermBody)
 	if tm == nil || !ok {
 		return
 	}
-	x := min(max(m.X-r.X-1, 0), max(s.terms.cols-1, 0)) // less the body's left padding
-	y := min(max(m.Y-r.Y, 0), max(s.terms.rows-1, 0))
+	cols, rows := tm.screen.Size()
+	x := min(max(m.X-r.X-1, 0), max(cols-1, 0)) // less the body's left padding
+	y := min(max(m.Y-r.Y, 0), max(rows-1, 0))
 	if button == flatte.MouseWheelUp || button == flatte.MouseWheelDown {
 		n := int(m.ScrollLines()) // a notch is one event
 		if m.HasPrecise {         // a trackpad's lines add up
@@ -521,8 +566,9 @@ func (s *State) terminalMouse(m flatte.MouseEvent, button flatte.MouseButton) {
 
 // termCell is the screen cell under the pointer (clamped to the screen).
 func (s *State) termCell(m flatte.MouseEvent) (x, y int) {
-	r := s.rects[idTermBody]
-	return min(max(m.X-r.X-1, 0), max(s.terms.cols, 1)), m.Y - r.Y // the body's left padding
+	r, _ := s.termRect(idTermBody)
+	cols, _ := s.terms.current().screen.Size()
+	return min(max(m.X-r.X-1, 0), max(cols, 1)), m.Y - r.Y // the body's left padding
 }
 
 // dragTermSelection extends the selection to the pointer while the button
@@ -536,10 +582,10 @@ func (s *State) dragTermSelection(m flatte.MouseEvent) {
 	switch {
 	case y < 0:
 		tm.scrollBack(1)
-	case y >= s.terms.rows:
+	case y >= tm.rows():
 		tm.scrollBack(-1)
 	}
-	y = min(max(y, 0), max(s.terms.rows-1, 0))
+	y = min(max(y, 0), tm.rows()-1)
 	tm.sel = term.SpanOf(tm.anchor, tm.screen.At(tm.back, x, y))
 }
 
@@ -547,11 +593,11 @@ func (s *State) dragTermSelection(m flatte.MouseEvent) {
 // bar: line-precise in a window, the thumb centred under the pointer.
 func (s *State) termBarTo(m flatte.MouseEvent) {
 	tm := s.terms.current()
-	r, ok := s.rects[idTermBar]
+	r, ok := s.termRect(idTermBar)
 	if tm == nil || !ok || r.H <= 0 {
 		return
 	}
-	sb, rows := tm.screen.Scrollback(), max(s.terms.rows, 1)
+	sb, rows := tm.screen.Scrollback(), tm.rows()
 	_, py := m.Point()
 	at := (py - float64(r.Y)) / float64(r.H)
 	top := int(math.Round(at*float64(sb+rows) - float64(rows)/2))

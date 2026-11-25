@@ -13,6 +13,7 @@ import (
 
 // Layout IDs of the editor's tab strip.
 const (
+	idEditorSplit = "tabs.split"
 	idTabs        = "tabs"
 	tabPrefix     = "tab:"
 	tabClosPrefix = "tabx:"
@@ -192,9 +193,13 @@ func (s *State) tabClick(m flatte.MouseEvent, fx flatte.Effects[State]) bool {
 		}
 		return true
 	}
+	if m.Target == idEditorSplit {
+		s.splitEditor(dropRight)
+		return true
+	}
 	rest, ok := strings.CutPrefix(m.Target, tabPrefix)
 	if !ok {
-		return m.Target == idTabs
+		return m.Target == idTabs || m.Target == idTabs+".view" || m.Target == idTabs+".content"
 	}
 	i, err := strconv.Atoi(rest)
 	if err != nil || i >= len(s.tabs) {
@@ -269,12 +274,12 @@ func (s *State) dragTab(m flatte.MouseEvent) {
 
 // tabStrip is the editor's tabs (kit.Tabs): the file name (italic while a
 // preview), a close action or the unsaved dot in its place, the shown one
-// active; the shown file's folder follows as a breadcrumb.
+// active; the shown file's folder is at the far end.
 func (s *State) tabStrip(g bool) layout.Node {
 	crowded := s.tabNameWidth() > 0 // more tabs than fit at their names' width
 	// Only the pane with focus accents its active tab: other panes, and the
 	// editor while focus is in the files or a terminal, mark it neutrally.
-	strip := kit.Tabs{ID: s.id(idTabs), Active: -1, Fill: crowded, Unfocused: s.focused() != PaneEditor}
+	strip := kit.Tabs{ID: s.id(idTabs), Active: -1, Fill: crowded, Unfocused: s.focused() != PaneEditor, Scroll: true, Offset: s.tabScroll.off, Surface: panelBox.Fill}
 	for i, t := range s.tabs {
 		if t.path == s.file.path {
 			strip.Active = i
@@ -297,9 +302,17 @@ func (s *State) tabStrip(g bool) layout.Node {
 		}
 		strip.Tabs = append(strip.Tabs, tab)
 	}
-	// The shown file's folder, as a breadcrumb after the tabs.
+	// At the strip's far end, apart from the tabs: the shown file's folder,
+	// and the split action.
 	if dir := s.trail(s.file.path); dir != "" && !isPage(s.file.path) && !crowded {
-		strip.Trailing = []layout.Node{layout.Label{NodeBase: layout.NodeBase{PadLeft: 2, PadRight: 1}, Text: strings.ReplaceAll(dir, "/", " › "), Style: subtle, Truncate: true}}
+		folder := []layout.Node{layout.Label{NodeBase: layout.NodeBase{}, Text: strings.ReplaceAll(dir, "/", " › "), Style: layout.TextStyle{Role: layout.TextMeta}, Truncate: true}}
+		if g {
+			folder = append([]layout.Node{layout.Icon{NodeBase: layout.NodeBase{W: layout.Points(14)}, Name: layout.IconFolder, Style: subtle}}, folder...)
+		}
+		strip.End = append(strip.End, layout.Row{NodeBase: layout.NodeBase{Gap: 1, Tooltip: "The folder of " + baseName(s.file.path)}, Align: layout.AlignCenter, Children: folder})
+	}
+	if g && s.canSplit() {
+		strip.End = append(strip.End, kit.Action{ID: s.id(idEditorSplit), Icon: layout.IconSidebarRight, Glyph: "◫", Tooltip: "Split right  ⌘\\  (down: ⇧⌘\\)"}.Layout())
 	}
 	return strip.Layout()
 }
@@ -346,8 +359,8 @@ func (s *State) tabName(path string) string {
 }
 
 // tabOverhead is a tab's cells besides its name in a terminal: its left
-// padding, the gap, and its close action (or ●).
-const tabOverhead = 5
+// padding, the gaps, and its close action (or ●).
+const tabOverhead = 6
 
 // tabNameWidth is the most cells a tab's name gets so every tab fits the
 // strip (0: they fit as they are), at least a few characters each.

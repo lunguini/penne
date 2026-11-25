@@ -46,6 +46,10 @@ type Workspace struct {
 	TermOpen                   bool   `json:",omitempty"`
 	Terms                      []Term `json:"terms,omitempty"`
 	Term                       int    `json:"term,omitempty"` // the current terminal
+	// TermSplits is how the terminal panel's panes are arranged (none: one
+	// pane), TermShown the terminal each shows.
+	TermSplits *Split `json:"termSplits,omitempty"`
+	TermShown  []int  `json:"termShown,omitempty"`
 
 	Recent []string `json:"recent,omitempty"`
 
@@ -87,6 +91,7 @@ type Term struct {
 	Dir     string `json:"dir"`
 	Label   string `json:"label,omitempty"`
 	History string `json:"history,omitempty"` // its shell history's name
+	Pane    int    `json:"pane,omitempty"`    // the panel's pane it is in
 }
 
 // File is where root's state lives in dir.

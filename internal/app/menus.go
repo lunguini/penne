@@ -34,6 +34,8 @@ const (
 	mCloseTab      = "file.closeTab"
 	mSplit         = "view.split"
 	mSplitDown     = "view.splitDown"
+	mSplitLeft     = "view.splitLeft"
+	mSplitUp       = "view.splitUp"
 	mConnectClaude = "agents.connect"
 	mSettings      = "file.settings"
 	mNewAgent      = "agents.new"
@@ -87,10 +89,7 @@ func Menus(s *State) []flatte.Menu {
 	nextTab.Disabled = len(s.tabs) < 2
 	prevTab := item(mPrevTab, "Previous Tab", cmdChord('[', flatte.ModShift))
 	prevTab.Disabled = len(s.tabs) < 2
-	splitItem := item(mSplit, "Split Editor Right", cmdChord('\\'))
-	splitItem.Disabled = !s.file.ready() || len(s.panes) >= maxPanes
-	splitDown := item(mSplitDown, "Split Editor Down", cmdChord('\\', flatte.ModShift))
-	splitDown.Disabled = splitItem.Disabled
+	splits := s.splitItems(s.focused() == PaneTerminal)
 	changes := item(mShowChanges, "Show Changes", cmdChord('d', flatte.ModShift))
 	if s.shownDiff() != nil {
 		changes.Label = "Show File"
@@ -141,13 +140,27 @@ func Menus(s *State) []flatte.Menu {
 			sep,
 			item(mNextMatch, "Add Next Occurrence", cmdChord('d')),
 		}},
-		{Title: "View", Items: []flatte.MenuItem{files, agents, termItem, sep, nextTab, prevTab, sep, splitItem, splitDown}},
+		{Title: "View", Items: append([]flatte.MenuItem{files, agents, termItem, sep, nextTab, prevTab, sep}, splits...)},
 		{Title: "Review", Items: []flatte.MenuItem{item(mChangedFiles, "Changed Files", cmdChord('d', flatte.ModShift, flatte.ModAlt)), changes, sep, nextChange, prevChange}},
 		{Title: "Agents", Items: append([]flatte.MenuItem{item(mNewAgent, "New Agent Session", cmdChord('n', flatte.ModAlt)), rename, sep}, agentItems...)},
 		{Title: "Terminal", Items: []flatte.MenuItem{
 			item(mNewTerm, "New Terminal", cmdChord('t')),
 			closeTerm, sep, clear, sep, next, prev,
 		}},
+	}
+}
+
+// splitItems are the ways to split the terminal or the editor.
+func (s *State) splitItems(term bool) []flatte.MenuItem {
+	what, off := "Editor", !s.canSplit()
+	if term {
+		what, off = "Terminal", len(s.terms.splits.leaves()) >= maxTermPanes
+	}
+	return []flatte.MenuItem{
+		{ID: mSplit, Label: "Split " + what + " Right", Keys: []flatte.KeyEvent{cmdChord('\\')}, Disabled: off},
+		{ID: mSplitDown, Label: "Split " + what + " Down", Keys: []flatte.KeyEvent{cmdChord('\\', flatte.ModShift)}, Disabled: off},
+		{ID: mSplitLeft, Label: "Split " + what + " Left", Disabled: off},
+		{ID: mSplitUp, Label: "Split " + what + " Up", Disabled: off},
 	}
 }
 
@@ -202,10 +215,13 @@ func (s *State) menu(id string, fx flatte.Effects[State]) {
 		if p := s.copyPath(s.file.path); p != "" {
 			fx.SetClipboard(p)
 		}
-	case mSplit:
-		s.splitEditor(false)
-	case mSplitDown:
-		s.splitEditor(true)
+	case mSplit, mSplitDown, mSplitLeft, mSplitUp: // ⌘\: the terminal when it has focus, else the editor
+		zone := map[string]dropZone{mSplit: dropRight, mSplitDown: dropBottom, mSplitLeft: dropLeft, mSplitUp: dropTop}[id]
+		if s.focused() == PaneTerminal {
+			s.splitTerminal(s.terms.current(), zone, fx)
+		} else {
+			s.splitEditor(zone)
+		}
 	case mShowChanges:
 		s.showChanges(fx)
 	case mChangedFiles:

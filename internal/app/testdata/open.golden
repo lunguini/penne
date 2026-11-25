@@ -1,5 +1,5 @@
  project                                           Go to file…     ^P                        Files   Terminal   Agents
- FILES               +  │ main.go ✕   cmd › demo                                           │ AGENTS
+ FILES               +  │ main.go ✕                                             cmd › demo │ AGENTS
   ▸ build               │   1   package main                                               │ No agent sessions
   ▾ cmd                 │   2                                                              │
     ▾ demo              │   3   import "fmt"                                               │ Connect Claude Code to see

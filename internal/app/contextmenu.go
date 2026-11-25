@@ -47,6 +47,7 @@ func ContextMenu(s *State, target string) []flatte.MenuItem {
 	if n, ok := rowOf(base, changeRowPrefix); ok {
 		return s.changeMenu(n)
 	}
+	tp, termBase := termPaneOf(target)
 	switch {
 	case other:
 		return nil
@@ -56,8 +57,8 @@ func ContextMenu(s *State, target string) []flatte.MenuItem {
 		return s.treeMenu(strings.TrimPrefix(target, treePinPrefix))
 	case target == idTreeBody || target == idTreePane:
 		return append([]flatte.MenuItem{{ID: mAddFolder, Label: "Add Folder to Files…"}, menuSep}, placeMenu("", s.rootAbs())...)
-	case target == idTermBody:
-		return s.terminalMenu()
+	case termBase == idTermBody:
+		return s.terminalMenu(s.terms.shownIn(tp))
 	case strings.HasPrefix(target, agentPrefix):
 		return s.agentMenu(strings.TrimPrefix(target, agentPrefix))
 	case target == idAgentsView || target == idAgentsContent || target == idSessionsPane:
@@ -92,20 +93,16 @@ func (s *State) codeMenu() []flatte.MenuItem {
 	copyPath := flatte.MenuItem{ID: mCopyPath, Label: "Copy Path"}
 	if _, ok := diffOf(s.file.path); ok {
 		changes.Label = "Show File"
-		return []flatte.MenuItem{
+		return append([]flatte.MenuItem{
 			item(mNextChange, "Next Change", cmdChord(']', flatte.ModAlt)),
 			item(mPrevChange, "Previous Change", cmdChord('[', flatte.ModAlt)),
-			sep, changes, copyPath,
-		}
+			sep, changes, copyPath, sep,
+		}, s.splitItems(false)...)
 	}
 	if !s.file.ready() || isPage(s.file.path) {
 		return nil
 	}
-	right := item(mSplit, "Split Editor Right", cmdChord('\\'))
-	down := item(mSplitDown, "Split Editor Down", cmdChord('\\', flatte.ModShift))
-	right.Disabled = len(s.panes) >= maxPanes
-	down.Disabled = right.Disabled
-	return []flatte.MenuItem{
+	return append([]flatte.MenuItem{
 		item(mCut, "Cut", cmdChord('x')),
 		item(mCopy, "Copy", cmdChord('c')),
 		item(mPaste, "Paste", cmdChord('v')),
@@ -114,9 +111,8 @@ func (s *State) codeMenu() []flatte.MenuItem {
 		item(mFind, "Find…", cmdChord('f')),
 		item(mReplace, "Replace…", cmdChord('f', flatte.ModAlt)),
 		item(mNextMatch, "Add Next Occurrence", cmdChord('d')),
-		sep, changes, copyPath,
-		sep, right, down,
-	}
+		sep, changes, copyPath, sep,
+	}, s.splitItems(false)...)
 }
 
 // contextChoice makes the place a context menu was opened on the one its
@@ -125,8 +121,8 @@ func (s *State) codeMenu() []flatte.MenuItem {
 // a selection.
 func (s *State) contextChoice(e flatte.MenuEvent) {
 	i, base, other := paneOf(e.Target)
-	if base == idTermBody {
-		s.focus.Select(int(PaneTerminal))
+	if p, tb := termPaneOf(e.Target); tb == idTermBody {
+		s.activateTermPane(p)
 		return
 	}
 	if other {
@@ -187,6 +183,9 @@ const (
 	actReview        = "change.review"
 	actTermClose     = "terminal.close"
 	actTermRename    = "terminal.rename"
+	actTermSplit     = "terminal.split"
+	actTermMove      = "terminal.move"
+	actSplitTab      = "tab.split"
 	actGoTo          = "agent.terminal"
 	actResume        = "agent.resume"
 	actForget        = "agent.forget"
@@ -244,6 +243,8 @@ func (s *State) tabMenu(i int) []flatte.MenuItem {
 	if t.preview {
 		items = append(items, menuSep, action(actKeepTab, t.path, "Keep Open"))
 	}
+	split := flatte.MenuItem{ID: "tab.splitMenu", Label: "Split", Items: sideItems(actSplitTab, t.path, len(s.panes) >= maxPanes)}
+	items = append(items, menuSep, split)
 	if _, diff := diffOf(t.path); isPage(t.path) && !diff {
 		return items
 	} else if !diff {
@@ -299,8 +300,7 @@ func (s *State) changeMenu(i int) []flatte.MenuItem {
 
 // terminalMenu is the menu over the terminal, unless its program has asked
 // for the mouse: the click is the program's then.
-func (s *State) terminalMenu() []flatte.MenuItem {
-	tm := s.terms.current()
+func (s *State) terminalMenu(tm *terminal) []flatte.MenuItem {
 	if tm == nil || tm.screen.MouseMode() && !tm.exited {
 		return nil
 	}
@@ -311,11 +311,11 @@ func (s *State) terminalMenu() []flatte.MenuItem {
 	cp.Disabled = tm.sel.Empty()
 	paste := item(mPaste, "Paste", cmdChord('v'))
 	paste.Disabled = tm.exited
-	return append([]flatte.MenuItem{cp, paste, menuSep, item(mClearTerm, "Clear", cmdChord('k')), menuSep}, s.terminalTabMenu(s.terms.cur)...)
+	return append([]flatte.MenuItem{cp, paste, menuSep, item(mClearTerm, "Clear", cmdChord('k')), menuSep}, s.terminalTabMenu(slices.Index(s.terms.list, tm))...)
 }
 
 func (s *State) terminalTabMenu(i int) []flatte.MenuItem {
-	if i >= len(s.terms.list) {
+	if i < 0 || i >= len(s.terms.list) {
 		return nil
 	}
 	tm := s.terms.list[i]
@@ -324,9 +324,15 @@ func (s *State) terminalTabMenu(i int) []flatte.MenuItem {
 		items = append(items, menuSep, action(actTermRename, sess.ID, "Rename Session…"))
 		items = append(items, s.reviewItems(sess)...)
 	}
+	id := strconv.Itoa(tm.id)
+	full := len(s.terms.splits.leaves()) >= maxTermPanes
+	items = append(items, menuSep, flatte.MenuItem{ID: "terminal.splitMenu", Label: "Split", Items: sideItems(actTermSplit, id, full)})
+	if len(s.terms.in(tm.pane)) > 1 {
+		items = append(items, flatte.MenuItem{ID: "terminal.moveMenu", Label: "Move to New Split", Items: sideItems(actTermMove, id, full)})
+	}
 	return append(items, menuSep,
 		action(actCopy, tm.place(), "Copy Folder Path"),
-		menuSep, action(actTermClose, strconv.Itoa(tm.id), "Close Terminal"))
+		menuSep, action(actTermClose, id, "Close Terminal"))
 }
 
 // place is the folder the terminal is in: where its shell says, else where
@@ -444,6 +450,25 @@ func (s *State) act(id string, fx flatte.Effects[State]) bool {
 				s.requestCloseTerminal(i, fx)
 				break
 			}
+		}
+	case actTermSplit, actTermMove:
+		zone, id, ok := sideArg(arg)
+		for _, tm := range s.terms.list {
+			if !ok || strconv.Itoa(tm.id) != id {
+				continue
+			}
+			if act == actTermSplit {
+				s.splitTerminal(tm, zone, fx)
+			} else {
+				s.terms.move(tm, tm.pane, zone)
+				s.focus.Select(int(PaneTerminal))
+			}
+			break
+		}
+	case actSplitTab:
+		if zone, path, ok := sideArg(arg); ok && s.tabIndex(path) >= 0 {
+			s.open(path, fx)
+			s.splitEditor(zone)
 		}
 	case actReviewAgent:
 		s.agentChangesClick(agentChangesPrefix+arg, fx)

@@ -102,7 +102,8 @@ func (s *State) showSession(sess *agent.Session, fx flatte.Effects[State]) {
 	if tm == nil {
 		return
 	}
-	s.terms.open, s.terms.cur = true, slices.Index(s.terms.list, tm)
+	s.terms.open = true
+	s.terms.show(tm)
 	s.focus.Select(int(PaneTerminal))
 	s.pointAt(tm, fx)
 }

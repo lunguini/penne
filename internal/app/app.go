@@ -55,6 +55,8 @@ type State struct {
 	dragging   bool                // a selection drag in the code view is in progress
 	barDrag    bool                // the editor's scroll bar is held
 	tabDrag    tabDrag             // a tab held to reorder the strip
+	tabScroll  tabScroll           // and how far its strip is scrolled
+	termDrag   termDrag            // a terminal's tab held
 	tabRects   []layout.Rect       // the active pane's tabs, from the last layout
 	treeWheel  float64             // trackpad scrolling over the tree not yet a whole row
 	stepWheel  float64             // the same over the code, with line-by-line scrolling
@@ -236,6 +238,7 @@ func Handle(s *State, ev flatte.Event, fx flatte.Effects[State]) {
 	defer func() { s.colorize(s.file, fx) }() // scrolling colors what comes into view (the file as of the end)
 	defer s.colorizeDiff(fx)                  // and so does the shown diff (after the refresh below)
 	defer s.refreshDiffs()                    // diffs follow edits to their files
+	defer s.revealTabs()                      // the shown tabs stay in view
 	defer s.loadPanes(fx)                     // every pane's file loads, however it came to show
 	switch e := ev.(type) {
 	case flatte.LayoutEvent:
@@ -288,14 +291,14 @@ func (s *State) adoptLayout(rects map[string]layout.Rect, points map[string]layo
 	if s.rects == nil {
 		s.rects = map[string]layout.Rect{}
 	}
-	for _, id := range []string{idTreePane, idSessionsPane, idTermPanel, idTermBody, idTermBar, idEditorBar, idSettingsView, idSettingsContent, idChangesView, idChangesContent, idAgentsView, idAgentsContent} {
+	for _, id := range []string{idTreePane, idSessionsPane, idTermPanel, idEditorBar, idTabs + ".view", idTabs + ".content", idSettingsView, idSettingsContent, idChangesView, idChangesContent, idAgentsView, idAgentsContent} {
 		if r, ok := rects[id]; ok {
 			s.rects[id] = r
 		}
 	}
 	clear(s.splitRects)
 	for id, r := range rects {
-		if strings.HasPrefix(id, splitBoxPrefix) {
+		if strings.HasPrefix(id, splitBoxPrefix) || strings.HasPrefix(id, termSplitIDs+splitBoxPrefix) {
 			if s.splitRects == nil {
 				s.splitRects = map[string]layout.Rect{}
 			}
@@ -326,15 +329,17 @@ func (s *State) adoptLayout(rects map[string]layout.Rect, points map[string]layo
 			}
 			s.paneBodies[i] = r
 		}
+		for _, id := range []string{paneID(i) + idTabs + ".view", paneID(i) + idTabs + ".content"} {
+			if r, ok := rects[id]; ok {
+				s.rects[id] = r
+			}
+		}
 	}
 	if r, ok := rects[idEditorBody]; ok {
 		s.useBody(r)
 		s.clampScroll()
 	}
-	if r, ok := rects[idTermBody]; ok {
-		r.W-- // the body's left padding
-		s.adoptTermSize(r)
-	}
+	s.adoptTerms(rects)
 }
 
 // treeRowsIn is how many whole tree rows fit the tree's body in a window,
@@ -387,7 +392,8 @@ func (s *State) mouse(m flatte.MouseEvent, fx flatte.Effects[State]) {
 		if s.tabDrag.moved {
 			s.dropTab()
 		}
-		s.tabDrag, s.drop, s.splitDrag = tabDrag{}, tabDrop{}, splitDrag{}
+		s.dropTermTab()
+		s.tabDrag, s.drop, s.splitDrag, s.termDrag = tabDrag{}, tabDrop{}, splitDrag{}, termDrag{}
 		s.termSelecting = false
 		s.sizes.dragging = splitNone
 		return
@@ -415,6 +421,14 @@ func (s *State) mouse(m flatte.MouseEvent, fx flatte.Effects[State]) {
 			}
 			return
 		}
+		if s.termDrag.tm != nil {
+			if m.Button == flatte.MouseLeft {
+				s.dragTermTab(m)
+			} else {
+				s.termDrag = termDrag{}
+			}
+			return
+		}
 		if s.splitDrag.held {
 			s.dragSplitBorder(m)
 			return
@@ -437,8 +451,25 @@ func (s *State) mouse(m flatte.MouseEvent, fx flatte.Effects[State]) {
 		s.quickMouse(m, fx)
 		return
 	}
+	wheel := m.Button == flatte.MouseWheelUp || m.Button == flatte.MouseWheelDown
+	across := m.Button == flatte.MouseWheelLeft || m.Button == flatte.MouseWheelRight
+	if (wheel || across) && s.scrollTabs(m) || across {
+		return // only tab strips scroll sideways
+	}
 	if m.Button == flatte.MouseLeft && s.agents.renaming != "" && m.Target != idAgentName {
 		s.commitName() // a press elsewhere leaves the field
+	}
+	if s.termPaneMouse(&m, fx) {
+		return
+	}
+	if n, ok := rowOf(m.Target, termTabPrefix); ok && n < len(s.terms.list) {
+		switch m.Button {
+		case flatte.MouseLeft:
+			s.holdTermTab(s.terms.list[n], m)
+		case flatte.MouseMiddle:
+			s.requestCloseTerminal(n, fx)
+			return
+		}
 	}
 	if m.Button == flatte.MouseLeft && (s.startSplit(m) || s.startSplitBorder(m) || s.chromeClick(m.Target, fx)) {
 		return
@@ -770,9 +801,9 @@ func (s *State) globalKey(k flatte.KeyEvent, fx flatte.Effects[State]) bool {
 	case isShowChanges(k) || altRune(k, 'd'): // ⇧⌘D; Alt+D in a terminal
 		s.showChanges(fx)
 	case (command(k, '\\') || command(k, '|')) && k.Mod.Contains(flatte.ModShift):
-		s.splitEditor(true) // ⇧⌘\: down
+		s.splitEditor(dropBottom) // ⇧⌘\: down
 	case command(k, '\\'):
-		s.splitEditor(false)
+		s.splitEditor(dropRight)
 	case k.Key == flatte.KeyCharacter && k.Mod == flatte.ModSuper && k.Rune >= '1' && k.Rune <= '4':
 		s.activateNth(int(k.Rune - '1'))
 	case command(k, 'w'):

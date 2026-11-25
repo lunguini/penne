@@ -2,6 +2,7 @@ package app
 
 import (
 	"slices"
+	"strings"
 
 	"github.com/lunguini/flatte"
 	"github.com/lunguini/flatte/flatui/layout"
@@ -11,6 +12,7 @@ import (
 // along the split and their weights when the press came, and where it was.
 type splitDrag struct {
 	held   bool
+	ids    string // which split: the editor's or the terminals'
 	path   []int
 	i      int // the border is before Kids[i]
 	down   bool
@@ -29,11 +31,15 @@ const (
 // moves it, a double-click shares the room evenly. It reports whether the
 // press was on one.
 func (s *State) startSplitBorder(m flatte.MouseEvent) bool {
-	path, i, ok := borderOf(m.Target)
+	ids, target := "", m.Target
+	if rest, ok := strings.CutPrefix(target, termSplitIDs+splitBorderPrefix); ok {
+		ids, target = termSplitIDs, splitBorderPrefix+rest
+	}
+	path, i, ok := borderOf(target)
 	if !ok {
 		return false
 	}
-	box := s.splits.at(path)
+	box := s.splitTree(ids).at(path)
 	if box == nil || box.leaf() || i >= len(box.Kids) {
 		return true
 	}
@@ -43,10 +49,10 @@ func (s *State) startSplitBorder(m flatte.MouseEvent) bool {
 		ka.Weight, kb.Weight = w, w
 		return true
 	}
-	ra := s.splitRects[splitBoxPrefix+pathString(append(slices.Clip(path), i-1))]
-	rb := s.splitRects[splitBoxPrefix+pathString(append(slices.Clip(path), i))]
+	ra := s.splitRects[ids+splitBoxPrefix+pathString(append(slices.Clip(path), i-1))]
+	rb := s.splitRects[ids+splitBoxPrefix+pathString(append(slices.Clip(path), i))]
 	x, y := m.Point()
-	d := splitDrag{held: true, path: path, i: i, down: box.Down, origin: x, a: float64(ra.W), b: float64(rb.W), wa: ka.weight(), wb: kb.weight()}
+	d := splitDrag{held: true, ids: ids, path: path, i: i, down: box.Down, origin: x, a: float64(ra.W), b: float64(rb.W), wa: ka.weight(), wb: kb.weight()}
 	if box.Down {
 		d.origin, d.a, d.b = y, float64(ra.H), float64(rb.H)
 	}
@@ -54,10 +60,18 @@ func (s *State) startSplitBorder(m flatte.MouseEvent) bool {
 	return true
 }
 
+// splitTree is the split layout whose layout IDs begin ids.
+func (s *State) splitTree(ids string) *splitBox {
+	if ids == termSplitIDs {
+		return &s.terms.splits
+	}
+	return &s.splits
+}
+
 // dragSplitBorder follows the pointer with a held border.
 func (s *State) dragSplitBorder(m flatte.MouseEvent) {
 	d := s.splitDrag
-	box := s.splits.at(d.path)
+	box := s.splitTree(d.ids).at(d.path)
 	if box == nil || box.leaf() || d.i >= len(box.Kids) {
 		return
 	}
@@ -99,55 +113,43 @@ type tabDrop struct {
 // tab to make a new split.
 const dropEdge = 0.25
 
-// paneRect is pane i's rect in the last layout (one pane: the editor's).
-func (s *State) paneRect(i int) (layout.Rect, bool) {
-	var path []int
-	if s.split() {
-		p, ok := s.splits.pathOf(i)
+// zoneAt is the pane of a split at (x, y) and the zone of it there.
+func (s *State) zoneAt(ids string, tree splitBox, x, y float64) (int, dropZone) {
+	for _, i := range tree.leaves() {
+		path, ok := tree.pathOf(i)
 		if !ok {
-			return layout.Rect{}, false
+			continue
 		}
-		path = p
-	} else if i != 0 {
-		return layout.Rect{}, false
-	}
-	r, ok := s.splitRects[splitBoxPrefix+pathString(path)]
-	return r, ok
-}
-
-// dropAt is where the dragged tab would land at (x, y).
-func (s *State) dropAt(x, y float64) tabDrop {
-	panes := []int{0}
-	if s.split() {
-		panes = s.splits.leaves()
-	}
-	for _, i := range panes {
-		r, ok := s.paneRect(i)
+		r, ok := s.splitRects[ids+splitBoxPrefix+pathString(path)]
 		if !ok || r.W <= 0 || r.H <= 0 || x < float64(r.X) || x >= float64(r.X+r.W) || y < float64(r.Y) || y >= float64(r.Y+r.H) {
 			continue
 		}
 		fx, fy := (x-float64(r.X))/float64(r.W), (y-float64(r.Y))/float64(r.H)
-		zone := dropInto
 		switch edge := min(fx, 1-fx, fy, 1-fy); {
 		case edge >= dropEdge:
+			return i, dropInto
 		case edge == fx:
-			zone = dropLeft
+			return i, dropLeft
 		case edge == 1-fx:
-			zone = dropRight
+			return i, dropRight
 		case edge == fy:
-			zone = dropTop
-		default:
-			zone = dropBottom
+			return i, dropTop
 		}
-		if zone == dropInto && (i == s.pane || !s.split()) {
-			return tabDrop{} // its own pane: the strip reorders
-		}
-		if zone != dropInto && (len(s.tabs) < 2 && i == s.pane || len(s.panes) >= maxPanes) {
-			return tabDrop{} // a lone tab beside its own pane, or no room
-		}
-		return tabDrop{pane: i, zone: zone}
+		return i, dropBottom
 	}
-	return tabDrop{}
+	return 0, dropNone
+}
+
+// dropAt is where the dragged tab would land at (x, y).
+func (s *State) dropAt(x, y float64) tabDrop {
+	i, zone := s.zoneAt("", s.splits, x, y)
+	if zone == dropInto && (i == s.pane || !s.split()) {
+		return tabDrop{} // its own pane: the strip reorders
+	}
+	if zone == dropNone || zone != dropInto && (len(s.tabs) < 2 && i == s.pane || len(s.panes) >= maxPanes) {
+		return tabDrop{} // nowhere, a lone tab beside its own pane, or no room
+	}
+	return tabDrop{pane: i, zone: zone}
 }
 
 // dropTab moves the dragged tab where s.drop says: into another pane, or
@@ -206,11 +208,10 @@ func (s *State) dropTab() {
 	}
 }
 
-// dropHinted is pane i's box with an accent bar where a dragged tab would
-// land on it (a window only; a terminal just drops).
-func (s *State) dropHinted(i int, box layout.Col, g bool) layout.Node {
-	d := s.drop
-	if !g || !s.tabDrag.moved || d.zone == dropNone || d.pane != i {
+// dropHinted is a pane's box with an accent bar where a dragged tab would
+// land on it, d (a window only; a terminal just drops).
+func dropHinted(d tabDrop, box layout.Col, g bool) layout.Node {
+	if !g || d.zone == dropNone {
 		return box
 	}
 	outer := box.NodeBase

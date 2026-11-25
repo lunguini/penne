@@ -31,6 +31,8 @@ type editorView struct {
 	frac    float64
 	sels    []editor.Sel
 	primary int
+
+	tabScroll tabScroll
 }
 
 // id is a layout ID for the pane being drawn: the active pane's IDs are
@@ -48,7 +50,7 @@ func (s *State) split() bool { return len(s.panes) > 1 }
 
 // liveView is the active pane as an editorView.
 func (s *State) liveView() editorView {
-	v := editorView{tabs: append([]editorTab(nil), s.tabs...), path: s.file.path, scroll: s.file.scroll, frac: s.file.frac}
+	v := editorView{tabs: append([]editorTab(nil), s.tabs...), path: s.file.path, scroll: s.file.scroll, frac: s.file.frac, tabScroll: s.tabScroll}
 	if s.file.ready() {
 		v.sels, v.primary = s.file.doc.Sels()
 	}
@@ -57,7 +59,7 @@ func (s *State) liveView() editorView {
 
 // load makes v the active pane's state.
 func (s *State) load(v editorView) {
-	s.tabs = v.tabs
+	s.tabs, s.tabScroll = v.tabs, v.tabScroll
 	f, ok := s.files[v.path]
 	if !ok {
 		// A page, or a file not loaded yet (loadPanes starts it): the pane
@@ -73,16 +75,20 @@ func (s *State) load(v editorView) {
 	s.clampScroll()
 }
 
-// splitEditor opens a pane right of the active one (below it, down)
-// showing the same file at the same place (⌘\, ⇧⌘\).
-func (s *State) splitEditor(down bool) {
-	if !s.file.ready() || len(s.panes) >= maxPanes {
+// canSplit reports whether the editor has something to show in another
+// pane, and room for it.
+func (s *State) canSplit() bool { return s.file.path != "" && len(s.panes) < maxPanes }
+
+// splitEditor opens a pane on zone's side of the active one showing the
+// same file (or page) at the same place (⌘\ right, ⇧⌘\ down).
+func (s *State) splitEditor(zone dropZone) {
+	if !s.canSplit() {
 		return
 	}
 	v := s.liveView()
 	clone := v
-	clone.tabs = []editorTab{{path: v.path}}
-	s.addPane(s.pane, clone, down, false)
+	clone.tabs, clone.tabScroll = []editorTab{{path: v.path}}, tabScroll{}
+	s.addPane(s.pane, clone, zone == dropTop || zone == dropBottom, zone == dropLeft || zone == dropTop)
 }
 
 // addPane puts v in a new pane next to pane at (see splitBox.insert) and
@@ -244,34 +250,38 @@ func (s *State) scrollView(i int, lines float64) {
 // Every box is wrapped and ID'd (splitBoxPrefix), and held borders between
 // boxes resize them.
 func (s *State) editorArea(g bool, p *theme.Palette) layout.Node {
-	if !s.split() {
-		return s.dropHinted(0, layout.Col{NodeBase: layout.NodeBase{ID: splitBoxPrefix + pathString(nil), W: layout.Grow(1), H: layout.Grow(1)}, Children: []layout.Node{s.editorPane(g, p)}}, g)
-	}
-	return s.splitNode(s.splits, nil, g, p)
+	return splitLayout(s.splits, nil, "", g, func(i int, base layout.NodeBase) layout.Node {
+		pane := s.editorPane(g, p)
+		if i != s.pane && i < len(s.panes) {
+			pane = s.viewState(i, s.panes[i]).editorPane(g, p)
+		}
+		hint := tabDrop{}
+		if s.tabDrag.moved && s.drop.pane == i {
+			hint = s.drop
+		}
+		return dropHinted(hint, layout.Col{NodeBase: base, Children: []layout.Node{pane}}, g)
+	})
 }
 
-// splitNode draws box b at path.
-func (s *State) splitNode(b splitBox, path []int, g bool, p *theme.Palette) layout.Node {
-	base := layout.NodeBase{ID: splitBoxPrefix + pathString(path), W: layout.Grow(1), H: layout.Grow(1)}
+// splitLayout draws box b at path: its panes as leaf draws them in the
+// node base it is given, with draggable borders between. Its IDs begin ids.
+func splitLayout(b splitBox, path []int, ids string, g bool, leaf func(pane int, base layout.NodeBase) layout.Node) layout.Node {
+	base := layout.NodeBase{ID: ids + splitBoxPrefix + pathString(path), W: layout.Grow(1), H: layout.Grow(1)}
 	if b.leaf() {
-		pane := s.editorPane(g, p)
-		if b.Pane != s.pane && b.Pane < len(s.panes) {
-			pane = s.viewState(b.Pane, s.panes[b.Pane]).editorPane(g, p)
-		}
-		return s.dropHinted(b.Pane, layout.Col{NodeBase: base, Children: []layout.Node{pane}}, g)
+		return leaf(b.Pane, base)
 	}
 	kids := make([]layout.Node, 0, 2*len(b.Kids))
 	for i, k := range b.Kids {
 		kp := append(slices.Clip(path), i)
 		if i > 0 {
-			id := splitBorderPrefix + pathString(path) + ":" + strconv.Itoa(i)
+			id := ids + splitBorderPrefix + pathString(path) + ":" + strconv.Itoa(i)
 			if b.Down {
 				kids = append(kids, hsplit(id, g))
 			} else {
 				kids = append(kids, vsplit(id, g))
 			}
 		}
-		n := s.splitNode(k, kp, g, p)
+		n := splitLayout(k, kp, ids, g, leaf)
 		w := k.weight()
 		// The box's share along the split; it fills across it.
 		switch c := n.(type) {
@@ -309,7 +319,7 @@ func (s *State) viewState(i int, v editorView) *State {
 	} else {
 		c.editorRows = 0 // not laid out yet: as many lines as may fit
 	}
-	c.tabs = v.tabs
+	c.tabs, c.tabScroll = v.tabs, v.tabScroll
 	c.find = findState{}
 	c.focus.Select(int(PaneTree)) // no caret
 	c.file = paneFile(v.path)

@@ -132,7 +132,14 @@ func (s *State) snapshot() restore.Workspace {
 		}
 	}
 	for _, tm := range s.terms.list { // ended shells too: they come back fresh, history kept
-		w.Terms = append(w.Terms, restore.Term{Dir: tm.dir, Label: tm.label, History: tm.histName})
+		w.Terms = append(w.Terms, restore.Term{Dir: tm.dir, Label: tm.label, History: tm.histName, Pane: tm.pane})
+	}
+	if s.terms.split() {
+		sp := splitOut(s.terms.splits)
+		w.TermSplits = &sp
+		for p := range s.terms.splits.leaves() {
+			w.TermShown = append(w.TermShown, slices.Index(s.terms.list, s.terms.shownIn(p)))
+		}
 	}
 	return w
 }
@@ -272,8 +279,39 @@ func (s *State) applyState(w restore.Workspace, terms bool, fx flatte.Effects[St
 			tm.label = t.Label
 		}
 		if len(s.terms.list) > 0 {
-			s.terms.cur = min(max(w.Term, 0), len(s.terms.list)-1)
+			s.restoreTermSplits(w)
+			s.terms.show(s.terms.list[min(max(w.Term, 0), len(s.terms.list)-1)])
 			s.terms.open = w.TermOpen
+		}
+	}
+}
+
+// restoreTermSplits puts the restored terminals back in their panes, if
+// every saved pane has one.
+func (s *State) restoreTermSplits(w restore.Workspace) {
+	t := &s.terms
+	if w.TermSplits == nil || len(t.list) != len(w.Terms) {
+		return
+	}
+	n := 0
+	held := map[int]bool{}
+	for _, tm := range w.Terms {
+		if tm.Pane < 0 {
+			return
+		}
+		held[tm.Pane] = true
+		n = max(n, tm.Pane+1)
+	}
+	if n < 2 || n > maxTermPanes || len(held) != n {
+		return
+	}
+	t.splits = splitsIn(w.TermSplits, n)
+	for i, tm := range t.list {
+		tm.pane = w.Terms[i].Pane
+	}
+	for p, i := range w.TermShown {
+		if p < n && i >= 0 && i < len(t.list) && t.list[i].pane == p {
+			t.at(p).shown = t.list[i]
 		}
 	}
 }
