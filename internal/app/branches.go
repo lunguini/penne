@@ -1,0 +1,845 @@
+package app
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/lunguini/flatte"
+	"github.com/lunguini/flatte/flatui"
+	"github.com/lunguini/flatte/flatui/kit"
+	"github.com/lunguini/flatte/flatui/layout"
+
+	"github.com/lunguini/penne/internal/fuzzy"
+	"github.com/lunguini/penne/internal/vcs"
+)
+
+const (
+	idBranchButton  = "branch.button"
+	idBranchPanel   = "branch.panel"
+	idBranchQuery   = "branch.query"
+	idBranchInput   = "branch.input"
+	branchRowPrefix = "branch.row:"
+	branchRows      = 10
+	branchWidth     = 60
+)
+
+const (
+	actBranchCheckout = "branch.checkout"
+	actBranchNew      = "branch.new"
+	actBranchMerge    = "branch.merge"
+	actBranchRebase   = "branch.rebase"
+	actBranchRename   = "branch.rename"
+	actBranchDelete   = "branch.delete"
+)
+
+type branchesState struct {
+	workspace  string
+	info       vcs.BranchState
+	open       bool
+	loading    bool
+	polling    bool
+	idle       int // polls let pass outside a repository
+	query      flatui.TextField
+	input      flatui.TextField
+	cursor     int
+	top        int
+	mode       string
+	start      string
+	target     string
+	busy       string
+	err        string
+	confirming bool
+	pending    *branchAction
+	saving     bool
+}
+
+type branchChoice struct {
+	branch vcs.Branch
+	remote bool
+}
+
+type branchAction struct {
+	kind   string
+	name   string
+	start  string
+	remote bool
+}
+
+// listBranches lists a folder's branches; tests look only in their own
+// repositories.
+var listBranches = vcs.ListBranches
+
+func (s *State) watchBranches(fx flatte.Effects[State]) {
+	s.loadBranches(fx)
+	_ = flatte.Every(fx, "branches.watch", 2*time.Second, func(s *State, _ time.Time) { s.branchTick(fx) })
+}
+
+func (s *State) loadBranches(fx flatte.Effects[State]) {
+	root := s.root
+	if s.branches.workspace != root {
+		s.branches = branchesState{workspace: root}
+	}
+	s.branches.workspace = root
+	s.branches.loading = true
+	flatte.Latest(fx, "branches.list",
+		func(ctx context.Context) (vcs.BranchState, error) { return listBranches(ctx, root) },
+		func(s *State, state vcs.BranchState, err error) {
+			if s.root != root {
+				return
+			}
+			s.branches.loading = false
+			s.branches.workspace = root
+			if errors.Is(err, vcs.ErrNoRepo) {
+				s.branches.info, s.branches.err = vcs.BranchState{}, ""
+				return
+			}
+			if err != nil {
+				s.branches.err = err.Error()
+				return
+			}
+			s.branches.info = state
+			s.branchClamp()
+		})
+}
+
+func (s *State) branchTick(fx flatte.Effects[State]) {
+	if s.branches.workspace != s.root {
+		s.loadBranches(fx)
+		return
+	}
+	if s.branches.loading {
+		return
+	}
+	if s.branches.info.Top == "" { // no repository: look now and then for one
+		if s.branches.idle++; s.branches.idle%15 == 0 {
+			s.loadBranches(fx)
+		}
+		return
+	}
+	if s.branchWriteActive || s.branches.busy != "" || s.branches.polling {
+		return
+	}
+	s.branches.polling = true
+	root, dir := s.root, s.branches.info.Top
+	gitDir := s.branches.info.GitDir
+	flatte.Go(fx, "branches.head",
+		func(ctx context.Context) (vcs.BranchState, error) { return vcs.PollHead(ctx, dir, gitDir) },
+		func(s *State, state vcs.BranchState, err error) {
+			if s.root != root {
+				return
+			}
+			s.branches.polling = false
+			if s.branches.info.Top != dir || s.branchWriteActive || s.branches.busy != "" {
+				return
+			}
+			if err != nil { // the repository is gone, or another
+				s.loadBranches(fx)
+				return
+			}
+			old := s.branches.info
+			changed := old.Branch != state.Branch || old.Head != state.Head || old.Operation != state.Operation
+			s.branches.info.Branch, s.branches.info.Head = state.Branch, state.Head
+			s.branches.info.Operation = state.Operation
+			s.branches.info.Detached = state.Detached
+			if changed {
+				s.loadBranches(fx)
+			}
+		})
+}
+
+func (s *State) openBranches(fx flatte.Effects[State]) {
+	if s.branches.info.Top == "" {
+		return
+	}
+	s.closeQuick()
+	s.closeLanguage()
+	s.branches.open = true
+	s.branches.mode = ""
+	s.branches.query = flatui.TextField{}
+	s.branches.input = flatui.TextField{}
+	s.branches.err = ""
+	s.branches.cursor, s.branches.top = 0, 0
+	s.loadBranches(fx)
+}
+
+// closeBranches closes the popover; a switch waiting for files to be saved
+// is off.
+func (s *State) closeBranches() {
+	s.branches.open = false
+	s.branches.saving, s.branches.pending = false, nil
+}
+
+// branchLabel is the most characters of a branch's name in the title bar.
+const branchLabel = 32
+
+func (s *State) branchButton(g bool) layout.Node {
+	name := s.branches.info.Branch
+	label := name
+	if r := []rune(name); len(r) > branchLabel {
+		label = string(r[:branchLabel-1]) + "…"
+	}
+	h := layout.Fixed(1)
+	if g {
+		h = layout.ControlSize()
+	}
+	if s.branches.info.Operation != "" {
+		label += " · " + s.branches.info.Operation
+	}
+	label += " ▾"
+	return layout.Button{
+		NodeBase: layout.NodeBase{ID: idBranchButton, H: h, PadLeft: 1, PadRight: 1,
+			Tooltip: "Branch " + name + ": switch, create, merge, pull, push", Box: layout.Box{Round: true, Interactive: true}},
+		Label: label, Plain: true, Style: subtle,
+	}
+}
+
+func (s *State) branchChoices() []branchChoice {
+	var locals, remotes []branchChoice
+	var localNames, remoteNames []string
+	for _, b := range s.branches.info.Local {
+		locals = append(locals, branchChoice{branch: b})
+		localNames = append(localNames, b.Name)
+	}
+	for _, b := range s.branches.info.Remote {
+		remotes = append(remotes, branchChoice{branch: b, remote: true})
+		remoteNames = append(remoteNames, b.Name)
+	}
+	var choices []branchChoice
+	for _, h := range fuzzy.Rank(s.branches.query.Value, localNames, 0) {
+		choices = append(choices, locals[h.Index])
+	}
+	for _, h := range fuzzy.Rank(s.branches.query.Value, remoteNames, 0) {
+		choices = append(choices, remotes[h.Index])
+	}
+	return choices
+}
+
+func (s *State) branchClamp() {
+	choices := s.branchChoices()
+	if len(choices) == 0 {
+		s.branches.cursor, s.branches.top = 0, 0
+		return
+	}
+	s.branches.cursor = min(max(s.branches.cursor, 0), len(choices)-1)
+	rows := s.branchVisibleRows()
+	if s.branches.cursor < s.branches.top {
+		s.branches.top = s.branches.cursor
+	}
+	if s.branches.cursor >= s.branches.top+rows {
+		s.branches.top = s.branches.cursor - rows + 1
+	}
+	s.branches.top = max(min(s.branches.top, len(choices)-rows), 0)
+}
+
+func (s *State) branchVisibleRows() int {
+	return max(1, min(branchRows, s.frameH-9))
+}
+
+func (s *State) branchMove(n int) {
+	choices := s.branchChoices()
+	if len(choices) == 0 {
+		return
+	}
+	s.branches.cursor = min(max(s.branches.cursor+n, 0), len(choices)-1)
+	s.branchClamp()
+}
+
+func (s *State) branchKey(k flatte.KeyEvent, fx flatte.Effects[State]) {
+	b := &s.branches
+	if b.confirming || b.busy != "" {
+		if k.Key == flatte.KeyEscape && b.busy == "" {
+			b.confirming = false
+		}
+		return
+	}
+	if b.mode != "" {
+		switch k.Key {
+		case flatte.KeyEscape:
+			b.mode, b.start, b.target, b.input = "", "", "", flatui.TextField{}
+		case flatte.KeyEnter:
+			s.branchSubmit(fx)
+		default:
+			b.input.Edit(k)
+		}
+		return
+	}
+	switch {
+	case k.Key == flatte.KeyEscape:
+		s.closeBranches()
+	case k.Key == flatte.KeyEnter:
+		choices := s.branchChoices()
+		if b.cursor < len(choices) {
+			s.requestBranchCheckout(branchAction{kind: actBranchCheckout, name: choices[b.cursor].branch.Name, remote: choices[b.cursor].remote}, fx)
+		}
+	case k.Key == flatte.KeyUp || k.Key == flatte.KeyCharacter && k.Mod == flatte.ModCtrl && k.Rune == 'k':
+		s.branchMove(-1)
+	case k.Key == flatte.KeyDown || k.Key == flatte.KeyCharacter && k.Mod == flatte.ModCtrl && k.Rune == 'j':
+		s.branchMove(1)
+	case k.Key == flatte.KeyPageUp:
+		s.branchMove(-s.branchVisibleRows())
+	case k.Key == flatte.KeyPageDown:
+		s.branchMove(s.branchVisibleRows())
+	default:
+		before := b.query.Value
+		b.query.Edit(k)
+		if before != b.query.Value {
+			b.cursor, b.top = 0, 0
+			s.branchClamp()
+		}
+	}
+}
+
+func (s *State) branchPaste(text string) {
+	if !s.branches.open || s.branches.busy != "" || s.branches.confirming {
+		return
+	}
+	if s.branches.mode != "" {
+		s.branches.input.InsertText(text)
+		return
+	}
+	s.branches.query.InsertText(text)
+	s.branches.cursor, s.branches.top = 0, 0
+	s.branchClamp()
+}
+
+func (s *State) branchMouse(m flatte.MouseEvent, fx flatte.Effects[State]) {
+	if m.Button == flatte.MouseWheelUp || m.Button == flatte.MouseWheelDown {
+		if m.Button == flatte.MouseWheelUp {
+			s.branches.top = max(s.branches.top-3, 0)
+		} else {
+			choices := s.branchChoices()
+			s.branches.top = min(s.branches.top+3, max(len(choices)-s.branchVisibleRows(), 0))
+		}
+		return
+	}
+	if m.Button != flatte.MouseLeft {
+		return
+	}
+	if s.branches.confirming || s.branches.busy != "" {
+		return
+	}
+	switch {
+	case m.Target == idBranchPanel:
+	case m.Target == idBranchQuery:
+		s.branches.query.SetCursor(len(s.branches.query.Value))
+	case m.Target == idBranchInput:
+		s.branches.input.SetCursor(len(s.branches.input.Value))
+	case m.Target == "branch.new":
+		s.branchNew("HEAD")
+	case m.Target == "branch.fetch":
+		s.branchWrite("Fetching…", func(ctx context.Context, dir string) error { return vcs.Fetch(ctx, dir) }, nil, false, fx)
+	case m.Target == "branch.pull":
+		s.branchWrite("Pulling…", func(ctx context.Context, dir string) error { return vcs.Pull(ctx, dir) }, nil, true, fx)
+	case m.Target == "branch.push":
+		s.branchPush(fx)
+	case m.Target == "branch.abort":
+		op := s.branches.info.Operation
+		s.branchWrite("Aborting…", func(ctx context.Context, dir string) error { return vcs.Abort(ctx, dir, op) }, nil, true, fx)
+	case strings.HasPrefix(m.Target, branchRowPrefix):
+		if i, err := strconv.Atoi(strings.TrimPrefix(m.Target, branchRowPrefix)); err == nil {
+			choices := s.branchChoices()
+			if i >= 0 && i < len(choices) {
+				s.branches.cursor = i
+				s.requestBranchCheckout(branchAction{kind: actBranchCheckout, name: choices[i].branch.Name, remote: choices[i].remote}, fx)
+			}
+		}
+	case strings.HasPrefix(m.Target, "branch."):
+	default:
+		s.closeBranches()
+	}
+}
+
+func (s *State) branchPanel(frameW, frameH int, g bool) layout.Node {
+	b := &s.branches
+	field := b.query.Layout(idBranchQuery, b.mode == "")
+	field.Placeholder = "Filter branches"
+	field.W = layout.Grow(1)
+	fieldRow := layout.Row{NodeBase: layout.NodeBase{H: layout.Fixed(1), PadLeft: 1, PadRight: 1}, Children: []layout.Node{field}}
+	if g {
+		fieldRow.NodeBase = layout.NodeBase{H: layout.ControlSize(), NoPadding: true}
+	}
+	children := []layout.Node{fieldRow}
+	if b.mode != "" {
+		in := b.input.Layout(idBranchInput, true)
+		in.W, in.Placeholder = layout.Grow(1), "Branch name"
+		if b.mode == "rename" {
+			in.Placeholder = "New name for " + b.target
+		}
+		children = append(children, layout.Row{NodeBase: layout.NodeBase{H: layout.Fixed(1), PadLeft: 1, PadRight: 1}, Children: []layout.Node{in}})
+	}
+	btnH := layout.Fixed(1)
+	if g {
+		btnH = layout.ControlSize()
+	}
+	children = append(children, layout.Row{NodeBase: layout.NodeBase{H: btnH, Gap: 1}, Children: []layout.Node{
+		branchButton("branch.new", "New Branch…", btnH),
+		branchButton("branch.fetch", "Fetch", btnH),
+		branchButton("branch.pull", "Pull", btnH),
+		branchButton("branch.push", "Push", btnH),
+	}})
+	busy := b.busy
+	if busy == "" && s.branchWriteActive {
+		busy = "Git operation finishing…"
+	}
+	if busy != "" {
+		children = append(children, layout.Label{NodeBase: layout.NodeBase{H: layout.RowSize(), PadLeft: 1}, Text: busy, Style: subtle})
+	}
+	if b.err != "" {
+		children = append(children, layout.Label{NodeBase: layout.NodeBase{H: layout.RowSize(), PadLeft: 1, PadRight: 1}, Text: b.err, Style: layout.TextStyle{Role: layout.TextMeta, Color: layout.ColorWarning}, Truncate: true})
+	}
+	if b.info.Operation != "" {
+		op := "Abort Merge"
+		if b.info.Operation == "rebasing" {
+			op = "Abort Rebase"
+		}
+		children = append(children, layout.Row{NodeBase: layout.NodeBase{H: btnH, Gap: 1}, Children: []layout.Node{
+			layout.Label{NodeBase: layout.NodeBase{W: layout.Grow(1), PadLeft: 1}, Text: b.info.Operation, Style: layout.TextStyle{Role: layout.TextMeta, Color: layout.ColorWarning}},
+			branchButton("branch.abort", op, btnH),
+		}})
+	}
+	choices := s.branchChoices()
+	visible := max(1, min(branchRows, frameH-9))
+	start, end := b.top, min(b.top+visible, len(choices))
+	if len(choices) == 0 {
+		text := "No branches"
+		if b.query.Value != "" {
+			text = "No matching branches"
+		}
+		children = append(children, layout.Label{NodeBase: layout.NodeBase{H: layout.RowSize(), PadLeft: 1}, Text: text, Style: subtle})
+	} else {
+		lastRemote := false
+		haveLast := false
+		for i := start; i < end; i++ {
+			choice := choices[i]
+			if !haveLast || lastRemote != choice.remote {
+				section := "LOCAL"
+				if choice.remote {
+					section = "REMOTE"
+				}
+				children = append(children, layout.Label{NodeBase: layout.NodeBase{H: layout.RowSize(), PadLeft: 1}, Text: section, Style: caption})
+				lastRemote, haveLast = choice.remote, true
+			}
+			children = append(children, branchRow(i, choice, i == b.cursor))
+		}
+	}
+	if b.loading {
+		children = append(children, layout.Label{NodeBase: layout.NodeBase{H: layout.RowSize(), PadLeft: 1}, Text: "Loading branches…", Style: subtle})
+	}
+	return kit.Popover{ID: idBranchPanel, Anchor: idBranchButton, Width: layout.Fixed(min(branchWidth, max(frameW-4, 36))), Children: children}.Layout()
+}
+
+func branchButton(id, text string, h layout.Size) layout.Node {
+	return layout.Button{NodeBase: layout.NodeBase{ID: id, H: h, PadLeft: 1, PadRight: 1, Box: layout.Box{Round: true, Interactive: true}}, Label: text, Plain: true}
+}
+
+func branchRow(i int, choice branchChoice, selected bool) layout.Node {
+	name := choice.branch.Name
+	if choice.branch.Current {
+		name = "✓ " + name
+	}
+	nameStyle := body
+	if choice.remote {
+		nameStyle = subtle
+	}
+	counts := ""
+	if choice.branch.Ahead > 0 {
+		counts = fmt.Sprintf("↑%d", choice.branch.Ahead)
+	}
+	if choice.branch.Behind > 0 {
+		counts = strings.TrimSpace(counts + fmt.Sprintf(" ↓%d", choice.branch.Behind))
+	}
+	return layout.Row{
+		NodeBase: layout.NodeBase{ID: branchRowPrefix + strconv.Itoa(i), H: layout.RowSize(), PadLeft: 1, PadRight: 1, Box: layout.Box{Selected: selected, Round: true, Interactive: true}},
+		Align:    layout.AlignCenter,
+		Children: []layout.Node{
+			layout.Label{NodeBase: layout.NodeBase{W: layout.Grow(1)}, Text: name, Style: nameStyle, Truncate: true},
+			layout.Label{Text: counts, Style: subtle},
+		},
+	}
+}
+
+func (s *State) branchNew(start string) {
+	s.branches.mode, s.branches.start, s.branches.target, s.branches.input = "new", start, "", flatui.TextField{}
+}
+
+func (s *State) branchSubmit(fx flatte.Effects[State]) {
+	b := &s.branches
+	name := strings.TrimSpace(b.input.Value)
+	if name == "" {
+		b.err = "Enter a branch name"
+		return
+	}
+	a := branchAction{kind: b.mode, name: name, start: b.start, remote: false}
+	if b.mode == "rename" {
+		a.kind, a.start = actBranchRename, b.target
+	}
+	b.mode, b.start, b.target, b.input = "", "", "", flatui.TextField{}
+	if a.kind == "new" {
+		a.kind = actBranchNew
+	}
+	if a.kind == actBranchNew {
+		s.requestBranchCheckout(a, fx)
+	} else if a.kind == actBranchRename {
+		s.branchRename(a.start, a.name, fx)
+	}
+}
+
+func (s *State) requestBranchCheckout(a branchAction, fx flatte.Effects[State]) {
+	if s.branchWriteActive || s.branches.busy != "" || s.branches.confirming || s.branches.info.Top == "" {
+		return
+	}
+	if a.kind == actBranchCheckout && !a.remote && a.name == s.branches.info.Branch {
+		return
+	}
+	s.branches.pending = &a
+	dirty := s.branchDirtyBuffers()
+	if len(dirty) > 0 {
+		root := s.root
+		s.branches.confirming = true
+		flatte.Alert(fx, "branches.save", flatte.AlertDialog{Title: "Save changes before switching?", Message: "Save All and Switch saves open files in this repository before changing branches.", Buttons: []string{"Save All and Switch", "Cancel"}}, func(s *State, button int, err error) {
+			if s.root != root {
+				return
+			}
+			s.branches.confirming = false
+			if err != nil {
+				s.branches.pending = nil
+				s.branches.err = err.Error()
+				return
+			}
+			if button != 0 {
+				s.branches.pending = nil
+				return
+			}
+			s.branches.saving = true
+			for _, f := range s.branchDirtyBuffers() {
+				s.saveFile(f, fx)
+			}
+			s.continueBranchAfterSave(fx)
+		})
+		return
+	}
+	s.checkBranchDisk(a, fx)
+}
+
+func (s *State) branchDirtyBuffers() []*openFile {
+	top := s.branches.info.Top
+	if top == "" {
+		return nil
+	}
+	var out []*openFile
+	for _, f := range s.dirtyFiles() {
+		path := onDisk(s.root, f.path)
+		if inTree(path, top) {
+			out = append(out, f)
+		}
+	}
+	return out
+}
+
+func (s *State) continueBranchAfterSave(fx flatte.Effects[State]) {
+	if !s.branches.saving || s.branches.pending == nil {
+		return
+	}
+	for _, f := range s.branchDirtyBuffers() {
+		if f.saveErr != nil {
+			s.branches.saving, s.branches.pending = false, nil
+			s.branches.err = "Could not save " + baseName(f.path) + ": " + f.saveErr.Error()
+			return
+		}
+		if f.saving {
+			return
+		}
+		if f.doc.Dirty() {
+			s.saveFile(f, fx)
+			return
+		}
+	}
+	a := *s.branches.pending
+	s.branches.saving, s.branches.pending = false, nil
+	s.checkBranchDisk(a, fx)
+}
+
+func (s *State) checkBranchDisk(a branchAction, fx flatte.Effects[State]) {
+	root, dir := s.root, s.branches.info.Top
+	s.branches.busy, s.branches.err = "Checking out…", ""
+	flatte.Go(fx, "branches.checkout-check",
+		func(ctx context.Context) (bool, error) { return vcs.WorkingTreeDirty(ctx, dir) },
+		func(s *State, dirty bool, err error) {
+			if s.root != root || s.branches.info.Top != dir {
+				return
+			}
+			s.branches.busy = ""
+			if err != nil {
+				s.branches.pending = nil
+				s.branches.err = err.Error()
+				return
+			}
+			if len(s.branchDirtyBuffers()) > 0 {
+				s.requestBranchCheckout(a, fx)
+				return
+			}
+			if !dirty {
+				s.branchWriteAction(a, fx)
+				return
+			}
+			s.branches.confirming = true
+			flatte.Alert(fx, "branches.disk", flatte.AlertDialog{Title: "Uncommitted changes", Message: "Git will carry these changes over or refuse the switch.", Buttons: []string{"Switch anyway", "Cancel"}}, func(s *State, button int, err error) {
+				if s.root != root || s.branches.info.Top != dir {
+					return
+				}
+				s.branches.confirming = false
+				if err != nil {
+					s.branches.err = err.Error()
+				} else if button == 0 {
+					s.branchWriteAction(a, fx)
+				}
+			})
+		})
+}
+
+func (s *State) branchWriteAction(a branchAction, fx flatte.Effects[State]) {
+	if a.kind == actBranchCheckout || a.kind == actBranchNew {
+		s.branches.pending = nil
+	}
+	s.branchWrite("Checking out…", func(ctx context.Context, dir string) error {
+		if a.kind == actBranchNew {
+			return vcs.CreateBranch(ctx, dir, a.name, a.start)
+		}
+		if a.remote {
+			return vcs.CheckoutRemote(ctx, dir, a.name)
+		}
+		return vcs.Checkout(ctx, dir, a.name)
+	}, nil, true, fx)
+}
+
+func (s *State) branchRename(old, name string, fx flatte.Effects[State]) {
+	s.branchWrite("Renaming…", func(ctx context.Context, dir string) error { return vcs.RenameBranch(ctx, dir, old, name) }, nil, false, fx)
+}
+
+func (s *State) branchDelete(name string, force bool, fx flatte.Effects[State]) {
+	s.branchWrite("Deleting…", func(ctx context.Context, dir string) error { return vcs.DeleteBranch(ctx, dir, name, force) }, func(err error, fx flatte.Effects[State]) {
+		var notMerged *vcs.NotMergedError
+		if !force && errors.As(err, &notMerged) {
+			root := s.root
+			s.branches.confirming = true
+			flatte.Alert(fx, "branches.delete", flatte.AlertDialog{Title: "Branch is not merged", Message: notMerged.Error(), Buttons: []string{"Force Delete", "Cancel"}}, func(s *State, button int, dialogErr error) {
+				if s.root != root {
+					return
+				}
+				s.branches.confirming = false
+				if dialogErr == nil && button == 0 {
+					s.branchDelete(name, true, fx)
+				}
+			})
+		}
+	}, false, fx)
+}
+
+func (s *State) branchPush(fx flatte.Effects[State]) {
+	if s.branchWriteActive || s.branches.busy != "" || s.branches.confirming {
+		return
+	}
+	branch := s.branches.info.Branch
+	if branch == "" || strings.HasPrefix(branch, "detached ") {
+		s.branches.err = "Check out a local branch before pushing"
+		return
+	}
+	root, dir := s.root, s.branches.info.Top
+	s.branches.busy, s.branches.err = "Preparing push…", ""
+	flatte.Go(fx, "branches.push-target",
+		func(ctx context.Context) (struct {
+			remote, branch string
+			setUpstream    bool
+		}, error) {
+			remote, target, set, err := vcs.PushTarget(ctx, dir, branch)
+			return struct {
+				remote, branch string
+				setUpstream    bool
+			}{remote, target, set}, err
+		},
+		func(s *State, target struct {
+			remote, branch string
+			setUpstream    bool
+		}, err error) {
+			if s.root != root || s.branches.info.Top != dir {
+				return
+			}
+			s.branches.busy = ""
+			if err != nil {
+				s.branches.err = err.Error()
+				return
+			}
+			push := func() {
+				s.branchWrite("Pushing…", func(ctx context.Context, dir string) error {
+					return vcs.Push(ctx, dir, target.remote, branch, target.branch, target.setUpstream)
+				}, nil, false, fx)
+			}
+			if !target.setUpstream {
+				push()
+				return
+			}
+			s.branches.confirming = true
+			flatte.Alert(fx, "branches.push-confirm", flatte.AlertDialog{Title: "Set branch upstream", Message: "Push " + branch + " to " + target.remote + "/" + target.branch + " and set its upstream?", Buttons: []string{"Push", "Cancel"}}, func(s *State, button int, dialogErr error) {
+				if s.root != root {
+					return
+				}
+				s.branches.confirming = false
+				if dialogErr == nil && button == 0 {
+					s.branchWrite("Pushing…", func(ctx context.Context, dir string) error {
+						return vcs.Push(ctx, dir, target.remote, branch, target.branch, true)
+					}, nil, false, fx)
+				}
+			})
+		})
+}
+
+func (s *State) branchWrite(label string, work func(context.Context, string) error, onError func(error, flatte.Effects[State]), refresh bool, fx flatte.Effects[State]) {
+	if s.branchWriteActive || s.branches.busy != "" || s.branches.confirming || s.branches.info.Top == "" {
+		return
+	}
+	root, dir := s.root, s.branches.info.Top
+	s.branches.busy, s.branches.err = label, ""
+	s.branchWriteActive = true
+	flatte.Go(fx, "branches.write",
+		func(ctx context.Context) (struct{}, error) { return struct{}{}, work(ctx, dir) },
+		func(s *State, _ struct{}, err error) {
+			s.branchWriteActive = false
+			if s.root != root || s.branches.info.Top != dir {
+				s.branches.busy = ""
+				return
+			}
+			s.branches.busy = ""
+			if err != nil {
+				s.branches.err = err.Error()
+				s.loadBranches(fx)
+				var conflict *vcs.ConflictError
+				if errors.As(err, &conflict) {
+					s.refreshAfterBranchChange(fx)
+					s.refreshBranchPlaces(fx)
+					s.branchConflict(conflict, fx)
+				} else if onError != nil {
+					onError(err, fx)
+				}
+				return
+			}
+			if refresh {
+				s.refreshAfterBranchChange(fx)
+			} else {
+				s.loadBranches(fx)
+			}
+			s.refreshBranchPlaces(fx)
+		})
+}
+
+func (s *State) branchConflict(conflict *vcs.ConflictError, fx flatte.Effects[State]) {
+	name := "Merge"
+	if conflict.Operation == "rebase" {
+		name = "Rebase"
+	}
+	root := s.root
+	s.branches.confirming = true
+	flatte.Alert(fx, "branches.conflict", flatte.AlertDialog{Title: conflict.Error(), Message: "Abort the " + strings.ToLower(name) + " or keep resolving the conflicts?", Buttons: []string{"Abort " + name, "Keep Resolving"}}, func(s *State, button int, err error) {
+		if s.root != root {
+			return
+		}
+		s.branches.confirming = false
+		if err == nil && button == 0 {
+			op := "merging"
+			if conflict.Operation == "rebase" {
+				op = "rebasing"
+			}
+			s.branchWrite("Aborting…", func(ctx context.Context, dir string) error { return vcs.Abort(ctx, dir, op) }, nil, true, fx)
+		}
+	})
+}
+
+func (s *State) refreshAfterBranchChange(fx flatte.Effects[State]) {
+	s.loadBranches(fx)
+	s.scan(fx)
+	var files []*openFile
+	for _, f := range s.files {
+		files = append(files, f)
+	}
+	s.checkDiskAfterBranch(files, fx)
+	for _, dv := range s.diffs {
+		if !dv.loading {
+			s.loadDiff(dv.path, dv.rev, fx)
+		}
+	}
+	s.refreshDiffs()
+	s.refreshChanges(s.rootAbs(), fx)
+}
+
+func (s *State) refreshBranchPlaces(fx flatte.Effects[State]) {
+	for _, sess := range s.agents.sessions {
+		refresh := inTree(sess.Cwd, s.branches.info.Top)
+		if !refresh {
+			for _, p := range sess.Places {
+				if inTree(p.Top, s.branches.info.Top) {
+					refresh = true
+					break
+				}
+			}
+		}
+		if refresh {
+			s.locate(sess, fx)
+		}
+	}
+}
+
+func (s *State) branchContextMenu(target string) []flatte.MenuItem {
+	i, err := strconv.Atoi(strings.TrimPrefix(target, branchRowPrefix))
+	choices := s.branchChoices()
+	if err != nil || i < 0 || i >= len(choices) {
+		return nil
+	}
+	choice := choices[i]
+	ref := "refs/heads/" + choice.branch.Name
+	if choice.remote {
+		ref = "refs/remotes/" + choice.branch.Name
+	}
+	merge := action(actBranchMerge, ref, "Merge into Current")
+	rebase := action(actBranchRebase, ref, "Rebase Current onto This")
+	if !choice.remote && choice.branch.Current {
+		merge.Disabled, rebase.Disabled = true, true
+	}
+	items := []flatte.MenuItem{
+		action(actBranchCheckout, ref, "Checkout"),
+		action(actBranchNew, ref, "New Branch from Here…"),
+		menuSep,
+		merge,
+		rebase,
+	}
+	if !choice.remote {
+		items = append(items, menuSep, action(actBranchRename, choice.branch.Name, "Rename…"))
+		remove := action(actBranchDelete, choice.branch.Name, "Delete")
+		remove.Disabled = choice.branch.Current
+		items = append(items, remove)
+	}
+	return items
+}
+
+func (s *State) branchContextAction(kind, arg string, fx flatte.Effects[State]) {
+	switch kind {
+	case actBranchCheckout:
+		if ref, ok := strings.CutPrefix(arg, "refs/remotes/"); ok {
+			s.requestBranchCheckout(branchAction{kind: kind, name: ref, remote: true}, fx)
+		} else if name, ok := strings.CutPrefix(arg, "refs/heads/"); ok {
+			s.requestBranchCheckout(branchAction{kind: kind, name: name}, fx)
+		}
+	case actBranchNew:
+		s.branchNew(arg)
+	case actBranchMerge:
+		s.branchWrite("Merging…", func(ctx context.Context, dir string) error { return vcs.Merge(ctx, dir, arg) }, nil, true, fx)
+	case actBranchRebase:
+		s.branchWrite("Rebasing…", func(ctx context.Context, dir string) error { return vcs.Rebase(ctx, dir, arg) }, nil, true, fx)
+	case actBranchRename:
+		s.branches.mode, s.branches.target, s.branches.input = "rename", arg, flatui.TextField{}
+	case actBranchDelete:
+		s.branchDelete(arg, false, fx)
+	}
+}

@@ -95,6 +95,8 @@ func (s *State) chromeClick(target string, fx flatte.Effects[State]) bool {
 	switch {
 	case target == idGoToFile:
 		s.menu(mGoToFile, fx)
+	case target == idBranchButton:
+		s.openBranches(fx)
 	case target == idToggleFiles:
 		s.menu(mToggleFiles, fx)
 	case target == idToggleTerm:

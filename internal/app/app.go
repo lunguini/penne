@@ -14,6 +14,7 @@ import (
 	"github.com/lunguini/flatte/flatui/layout"
 
 	"github.com/lunguini/penne/internal/editor"
+	"github.com/lunguini/penne/internal/vcs"
 	"github.com/lunguini/penne/internal/workspace"
 )
 
@@ -44,19 +45,20 @@ func (p Pane) String() string {
 
 // State is the whole application state.
 type State struct {
-	root       string
-	focus      flatui.FocusRing
-	editorRows int                 // visible code lines, from the last LayoutEvent
-	editorBody layout.Rect         // the code view's rect, from the last LayoutEvent
-	folders    []*folder           // other projects' folders in the tree
-	checking   bool                // files on disk are being looked at
-	jumps      map[string]place    // where files being opened are to show, by path
-	paneBodies map[int]layout.Rect // the other panes' code views, by pane, likewise
-	dragging   bool                // a selection drag in the code view is in progress
-	barDrag    bool                // the editor's scroll bar is held
-	tabDrag    tabDrag             // a tab held to reorder the strip
-	tabScroll  tabScroll           // and how far its strip is scrolled
-	termDrag   termDrag            // a terminal's tab held
+	root                  string
+	focus                 flatui.FocusRing
+	editorRows            int                 // visible code lines, from the last LayoutEvent
+	editorBody            layout.Rect         // the code view's rect, from the last LayoutEvent
+	folders               []*folder           // other projects' folders in the tree
+	checking              bool                // files on disk are being looked at
+	reloadCleanAfterCheck bool                // a branch was switched during that: look again
+	jumps                 map[string]place    // where files being opened are to show, by path
+	paneBodies            map[int]layout.Rect // the other panes' code views, by pane, likewise
+	dragging              bool                // a selection drag in the code view is in progress
+	barDrag               bool                // the editor's scroll bar is held
+	tabDrag               tabDrag             // a tab held to reorder the strip
+	tabScroll             tabScroll           // and how far its strip is scrolled
+	termDrag              termDrag            // a terminal's tab held
 	// stripTabs is each tab strip's tabs' widths in the last layout, by the
 	// strip's ID: points (tabPoints) or cells.
 	stripTabs map[string][]float64
@@ -81,13 +83,15 @@ type State struct {
 	fileCount int
 	truncated bool
 
-	file     *openFile              // the file in the editor; an empty placeholder when none
-	files    map[string]*openFile   // every open file by path, so edits survive switching
-	tabs     []editorTab            // the editor's tabs, in order; s.file is one of them
-	agents   agentState             // agent sessions reported by their hooks
-	settings settingsState          // the user's settings and the Settings page
-	diffs    map[string]*diffView   // open diff tabs by the file they show
-	changes  map[string]*changeList // open changes tabs by the folder they list
+	file              *openFile              // the file in the editor; an empty placeholder when none
+	files             map[string]*openFile   // every open file by path, so edits survive switching
+	tabs              []editorTab            // the editor's tabs, in order; s.file is one of them
+	agents            agentState             // agent sessions reported by their hooks
+	settings          settingsState          // the user's settings and the Settings page
+	diffs             map[string]*diffView   // open diff tabs by the file they show
+	changes           map[string]*changeList // open changes tabs by the folder they list
+	branches          branchesState
+	branchWriteActive bool
 	// diffUnified: diffs show unified even where side by side fits.
 	diffUnified bool
 	// panes are the editor's split panes (none: not split), arranged by
@@ -133,12 +137,15 @@ func New(root string) *State {
 	return s
 }
 
-// NewScanned returns the state for root with the scan already applied and,
-// when open is not empty, that file loaded — synchronously, for snapshots
-// and screenshots that render a single first frame.
+// NewScanned returns the state for root with the scan and current branch
+// already applied and, when open is not empty, that file loaded — synchronously,
+// for snapshots and screenshots that render a single first frame.
 func NewScanned(root, open string) *State {
 	s := New(root)
 	s.applyScan(workspace.Scan(root, 0))
+	if branch, err := vcs.Head(context.Background(), root); err == nil {
+		s.branches = branchesState{workspace: root, info: branch}
+	}
 	if open != "" {
 		lang, _ := s.languageFor(open)
 		l, err := loadFile(context.Background(), root, open, lang)
@@ -190,6 +197,7 @@ func Init(s *State, fx flatte.Effects[State]) {
 	s.loadSettings(fx)
 	s.startAgents(fx)
 	s.watchDisk(fx)
+	s.watchBranches(fx)
 }
 
 func (s *State) applyScan(t workspace.Tree, err error) {
@@ -280,6 +288,8 @@ func (s *State) pasteText(text string, fx flatte.Effects[State]) {
 	switch {
 	case s.language.open:
 		s.languagePaste(text)
+	case s.branches.open:
+		s.branchPaste(text)
 	case s.quick.open:
 		s.quickPaste(text, fx)
 	case s.focused() == PaneTerminal:
@@ -468,6 +478,10 @@ func (s *State) mouse(m flatte.MouseEvent, fx flatte.Effects[State]) {
 		s.quickMouse(m, fx)
 		return
 	}
+	if s.branches.open {
+		s.branchMouse(m, fx)
+		return
+	}
 	wheel := m.Button == flatte.MouseWheelUp || m.Button == flatte.MouseWheelDown
 	across := m.Button == flatte.MouseWheelLeft || m.Button == flatte.MouseWheelRight
 	if (wheel || across) && s.scrollTabs(m) || across {
@@ -622,6 +636,10 @@ func (s *State) key(k flatte.KeyEvent, fx flatte.Effects[State]) {
 	}
 	if s.quick.open {
 		s.quickKey(k, fx)
+		return
+	}
+	if s.branches.open {
+		s.branchKey(k, fx)
 		return
 	}
 	if isTermToggle(k) {

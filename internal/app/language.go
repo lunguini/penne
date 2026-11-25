@@ -92,6 +92,7 @@ func (s *State) openLanguage() {
 		return
 	}
 	s.closeQuick()
+	s.closeBranches()
 	q := languagePicker{open: true, root: s.root, path: s.file.path}
 	q.items = append(q.items, languageItem{label: "Detect automatically"}, languageItem{name: syntax.PlainText, label: syntax.DisplayName(syntax.PlainText)})
 	for _, lang := range syntax.Languages() {

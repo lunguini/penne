@@ -65,6 +65,19 @@ func (s *State) watchDisk(fx flatte.Effects[State]) {
 
 // checkDisk compares files with the disk, off the loop.
 func (s *State) checkDisk(files []*openFile, fx flatte.Effects[State]) {
+	s.checkDiskMode(files, fx, false)
+}
+
+// checkDiskAfterBranch reloads clean open files that changed with the branch.
+func (s *State) checkDiskAfterBranch(files []*openFile, fx flatte.Effects[State]) {
+	if s.checking {
+		s.reloadCleanAfterCheck = true
+		return
+	}
+	s.checkDiskMode(files, fx, true)
+}
+
+func (s *State) checkDiskMode(files []*openFile, fx flatte.Effects[State], reloadClean bool) {
 	type look struct {
 		f        *openFile
 		was, now workspace.Version
@@ -97,6 +110,17 @@ func (s *State) checkDisk(files []*openFile, fx flatte.Effects[State]) {
 		},
 		func(s *State, looks []look, err error) {
 			s.checking = false
+			if s.reloadCleanAfterCheck { // this look may be from before the switch: look again
+				s.reloadCleanAfterCheck = false
+				if s.root == root {
+					var all []*openFile
+					for _, f := range s.files {
+						all = append(all, f)
+					}
+					s.checkDiskMode(all, fx, true)
+				}
+				return
+			}
 			if err != nil || s.root != root {
 				return
 			}
@@ -108,6 +132,10 @@ func (s *State) checkDisk(files []*openFile, fx flatte.Effects[State]) {
 				switch {
 				case l.now.Same(f.ver):
 					f.ver, f.disk = l.now, nil
+				case reloadClean && l.now.Gone:
+					f.disk = &diskChange{ver: l.now}
+				case reloadClean && !f.doc.Dirty():
+					s.useDisk(f, fx)
 				case f.disk == nil:
 					f.disk = &diskChange{ver: l.now}
 				default:

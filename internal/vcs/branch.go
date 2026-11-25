@@ -1,0 +1,632 @@
+package vcs
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"sort"
+	"strconv"
+	"strings"
+	"time"
+)
+
+// Reads give up after readTimeout and network commands after
+// networkTimeout. Local writes are never cut short: a checkout stopped
+// halfway leaves half of two branches.
+const (
+	readTimeout    = 20 * time.Second
+	networkTimeout = 5 * time.Minute
+)
+
+// Branch is a local or remote branch reference.
+type Branch struct {
+	Name     string
+	Upstream string
+	Ahead    int
+	Behind   int
+	When     time.Time
+	Recent   int // checkout recency from HEAD's reflog; lower is newer
+	Current  bool
+}
+
+// BranchState is the branch list and the inexpensive state shown in the title.
+type BranchState struct {
+	Top       string
+	GitDir    string
+	Branch    string
+	Head      string
+	Operation string
+	Detached  bool
+	Local     []Branch
+	Remote    []Branch
+	Remotes   []string
+}
+
+// ConflictError reports a merge or rebase that stopped with conflicts.
+type ConflictError struct {
+	Operation string
+	Count     int
+	Err       error
+}
+
+func (e *ConflictError) Error() string {
+	name := strings.ToUpper(e.Operation[:1]) + e.Operation[1:]
+	message := fmt.Sprintf("%s stopped: %d conflicts", name, e.Count)
+	if e.Err != nil && strings.TrimSpace(e.Err.Error()) != "" {
+		message += ": " + strings.TrimSpace(e.Err.Error())
+	}
+	return message
+}
+
+func (e *ConflictError) Unwrap() error { return e.Err }
+
+// NotMergedError reports a branch deletion refused by git because it is not merged.
+type NotMergedError struct{ Err error }
+
+func (e *NotMergedError) Error() string { return e.Err.Error() }
+func (e *NotMergedError) Unwrap() error { return e.Err }
+
+// ListBranches lists local and untracked remote branches in dir's repository.
+func ListBranches(ctx context.Context, dir string) (BranchState, error) {
+	top, err := branchTop(ctx, dir)
+	if err != nil {
+		return BranchState{}, err
+	}
+	gitDirOut, err := branchGit(ctx, top, "rev-parse", "--absolute-git-dir")
+	if err != nil {
+		return BranchState{}, err
+	}
+	gitDir := strings.TrimSpace(string(gitDirOut))
+	headState, err := pollBranchHead(ctx, top, gitDir)
+	if err != nil {
+		return BranchState{}, err
+	}
+	state := headState
+
+	localOut, err := branchGit(ctx, top, "for-each-ref", "--format=%(refname:short)%00%(upstream:short)%00%(upstream:track,nobracket)%00%(committerdate:unix)", "refs/heads")
+	if err != nil {
+		return BranchState{}, err
+	}
+	tracked := map[string]bool{}
+	recent := branchCheckoutOrder(ctx, top)
+	for _, line := range strings.Split(strings.TrimSpace(string(localOut)), "\n") {
+		if line == "" {
+			continue
+		}
+		parts := strings.SplitN(line, "\x00", 4)
+		if len(parts) != 4 {
+			continue
+		}
+		b := Branch{Name: parts[0], Upstream: parts[1], Recent: recent[parts[0]], Current: !headState.Detached && parts[0] == headState.Branch}
+		if n, e := strconv.ParseInt(parts[3], 10, 64); e == nil {
+			b.When = time.Unix(n, 0)
+		}
+		if parts[1] != "" {
+			tracked[parts[1]] = true
+			b.Ahead, b.Behind = trackCounts(parts[2])
+		}
+		state.Local = append(state.Local, b)
+	}
+	remoteOut, err := branchGit(ctx, top, "for-each-ref", "--format=%(refname:short)%00%(committerdate:unix)", "refs/remotes")
+	if err != nil {
+		return BranchState{}, err
+	}
+	for _, line := range strings.Split(strings.TrimSpace(string(remoteOut)), "\n") {
+		if line == "" || strings.HasSuffix(line, "/HEAD") {
+			continue
+		}
+		parts := strings.SplitN(line, "\x00", 2)
+		if len(parts) != 2 || tracked[parts[0]] {
+			continue
+		}
+		b := Branch{Name: parts[0]}
+		if n, e := strconv.ParseInt(parts[1], 10, 64); e == nil {
+			b.When = time.Unix(n, 0)
+		}
+		state.Remote = append(state.Remote, b)
+	}
+	remoteNames, err := branchGit(ctx, top, "remote")
+	if err != nil {
+		return BranchState{}, err
+	}
+	state.Remotes = strings.Fields(string(remoteNames))
+	sortBranches(state.Local)
+	sortBranches(state.Remote)
+	return state, nil
+}
+
+// trackCounts reads git's "ahead 1, behind 2".
+func trackCounts(track string) (ahead, behind int) {
+	for _, part := range strings.Split(track, ", ") {
+		if n, ok := strings.CutPrefix(part, "ahead "); ok {
+			ahead, _ = strconv.Atoi(n)
+		}
+		if n, ok := strings.CutPrefix(part, "behind "); ok {
+			behind, _ = strconv.Atoi(n)
+		}
+	}
+	return ahead, behind
+}
+
+// Head reads the checked-out branch and in-progress merge/rebase markers.
+func Head(ctx context.Context, dir string) (BranchState, error) {
+	top, err := branchTop(ctx, dir)
+	if err != nil {
+		return BranchState{}, err
+	}
+	gitDir, err := branchGit(ctx, top, "rev-parse", "--absolute-git-dir")
+	if err != nil {
+		return BranchState{}, err
+	}
+	return pollBranchHead(ctx, top, strings.TrimSpace(string(gitDir)))
+}
+
+// PollHead is Head from a known Git directory's files alone, cheap enough to
+// repeat (git is run only for a repository that keeps its refs otherwise).
+func PollHead(ctx context.Context, top, gitDir string) (BranchState, error) {
+	return pollBranchHead(ctx, top, gitDir)
+}
+
+func pollBranchHead(ctx context.Context, top, gitDir string) (BranchState, error) {
+	if err := ctx.Err(); err != nil {
+		return BranchState{}, err
+	}
+	headFile, err := os.ReadFile(filepath.Join(gitDir, "HEAD"))
+	if err != nil {
+		return BranchState{}, err
+	}
+	ref := strings.TrimSpace(string(headFile))
+	state := BranchState{Top: top, GitDir: gitDir}
+	if strings.HasPrefix(ref, "ref: refs/heads/") {
+		state.Branch = strings.TrimPrefix(ref, "ref: refs/heads/")
+	} else {
+		state.Detached = true
+	}
+	switch {
+	case state.Branch == ".invalid": // reftable: HEAD is not in the file
+		state.Branch = ""
+		if out, err := branchGit(ctx, top, "symbolic-ref", "--quiet", "--short", "HEAD"); err == nil {
+			state.Branch = strings.TrimSpace(string(out))
+		} else if out, err := branchGit(ctx, top, "rev-parse", "HEAD"); err == nil {
+			state.Detached, ref = true, strings.TrimSpace(string(out))
+		} else {
+			return BranchState{}, err
+		}
+	case state.Detached && len(ref) < 7:
+		return BranchState{}, errors.New("unreadable HEAD")
+	}
+	if state.Detached {
+		state.Head = ref[:7]
+		state.Branch = "detached " + state.Head
+	}
+	state.Operation = branchOperationAt(gitDir)
+	return state, nil
+}
+
+// Checkout switches to an existing local branch.
+func Checkout(ctx context.Context, dir, name string) error {
+	if err := validateBranch(ctx, dir, name); err != nil {
+		return err
+	}
+	top, err := branchTop(ctx, dir)
+	if err != nil {
+		return err
+	}
+	_, err = branchGitWrite(ctx, top, "switch", "--no-guess", "--", name)
+	return err
+}
+
+// CheckoutRemote creates and switches to a local branch tracking remoteName.
+func CheckoutRemote(ctx context.Context, dir, remoteName string) error {
+	top, err := branchTop(ctx, dir)
+	if err != nil {
+		return err
+	}
+	remotes, err := branchGit(ctx, top, "remote")
+	if err != nil {
+		return err
+	}
+	var remote, branch string
+	for _, name := range strings.Fields(string(remotes)) {
+		if strings.HasPrefix(remoteName, name+"/") && len(name) > len(remote) {
+			remote, branch = name, strings.TrimPrefix(remoteName, name+"/")
+		}
+	}
+	if remote == "" || branch == "" {
+		return errors.New("invalid remote branch")
+	}
+	if err := validateBranch(ctx, dir, branch); err != nil {
+		return err
+	}
+	_, err = branchGitWrite(ctx, top, "switch", "--track", "--no-guess", "--create="+branch, "refs/remotes/"+remote+"/"+branch)
+	return err
+}
+
+// CreateBranch creates and checks out name at start. start is HEAD or a full ref.
+func CreateBranch(ctx context.Context, dir, name, start string) error {
+	if err := validateBranch(ctx, dir, name); err != nil {
+		return err
+	}
+	top, err := branchTop(ctx, dir)
+	if err != nil {
+		return err
+	}
+	if start == "" || start == "HEAD" {
+		start = "HEAD"
+	} else if !strings.HasPrefix(start, "refs/") {
+		start = "refs/heads/" + start
+	}
+	if strings.HasPrefix(start, "refs/heads/") || strings.HasPrefix(start, "refs/remotes/") {
+		if _, err := branchGit(ctx, top, "check-ref-format", start); err != nil {
+			return errors.New("invalid start branch")
+		}
+	}
+	_, err = branchGitWrite(ctx, top, "switch", "--no-guess", "--create="+name, start)
+	return err
+}
+
+// RenameBranch renames a local branch.
+func RenameBranch(ctx context.Context, dir, old, name string) error {
+	if err := validateBranch(ctx, dir, old); err != nil {
+		return err
+	}
+	if err := validateBranch(ctx, dir, name); err != nil {
+		return err
+	}
+	top, err := branchTop(ctx, dir)
+	if err != nil {
+		return err
+	}
+	_, err = branchGitWrite(ctx, top, "branch", "-m", "--", old, name)
+	return err
+}
+
+// DeleteBranch deletes a local branch. It never deletes the checked-out branch.
+func DeleteBranch(ctx context.Context, dir, name string, force bool) error {
+	if err := validateBranch(ctx, dir, name); err != nil {
+		return err
+	}
+	top, err := branchTop(ctx, dir)
+	if err != nil {
+		return err
+	}
+	current, _ := branchGit(ctx, top, "symbolic-ref", "--quiet", "--short", "HEAD")
+	if strings.TrimSpace(string(current)) == name {
+		return errors.New("cannot delete the current branch")
+	}
+	flag := "-d"
+	if force {
+		flag = "-D"
+	}
+	_, err = branchGitWrite(ctx, top, "branch", flag, "--", name)
+	if err != nil && !force && strings.Contains(strings.ToLower(err.Error()), "not fully merged") {
+		return &NotMergedError{Err: err}
+	}
+	return err
+}
+
+// Merge merges name into the current branch.
+func Merge(ctx context.Context, dir, name string) error {
+	top, err := branchTop(ctx, dir)
+	if err != nil {
+		return err
+	}
+	ref, err := branchInputRef(ctx, top, name)
+	if err != nil {
+		return err
+	}
+	_, err = branchGitWrite(ctx, top, "merge", "--no-edit", "--", ref)
+	return operationError(ctx, top, "merge", err)
+}
+
+// Rebase rebases the current branch onto name.
+func Rebase(ctx context.Context, dir, name string) error {
+	top, err := branchTop(ctx, dir)
+	if err != nil {
+		return err
+	}
+	ref, err := branchInputRef(ctx, top, name)
+	if err != nil {
+		return err
+	}
+	_, err = branchGitWrite(ctx, top, "rebase", "--", ref)
+	return operationError(ctx, top, "rebase", err)
+}
+
+// Abort stops an in-progress merge or rebase.
+func Abort(ctx context.Context, dir, operation string) error {
+	if operation != "merging" && operation != "rebasing" {
+		return errors.New("no merge or rebase to abort")
+	}
+	top, err := branchTop(ctx, dir)
+	if err != nil {
+		return err
+	}
+	verb := "merge"
+	if operation == "rebasing" {
+		verb = "rebase"
+	}
+	_, err = branchGitWrite(ctx, top, verb, "--abort")
+	return err
+}
+
+// Fetch fetches all configured remotes without pruning their refs.
+func Fetch(ctx context.Context, dir string) error {
+	top, err := branchTop(ctx, dir)
+	if err != nil {
+		return err
+	}
+	_, err = branchGitNetwork(ctx, top, "fetch", "--all")
+	return err
+}
+
+// Pull fast-forwards the current branch from its upstream.
+func Pull(ctx context.Context, dir string) error {
+	top, err := branchTop(ctx, dir)
+	if err != nil {
+		return err
+	}
+	_, err = branchGitNetwork(ctx, top, "pull", "--ff-only")
+	return err
+}
+
+// PushTarget returns the remote and branch for a push. setUpstream is true
+// when the current local branch has no upstream.
+func PushTarget(ctx context.Context, dir, branch string) (remote, target string, setUpstream bool, err error) {
+	state, err := ListBranches(ctx, dir)
+	if err != nil {
+		return "", "", false, err
+	}
+	var local *Branch
+	for i := range state.Local {
+		if state.Local[i].Name == branch {
+			local = &state.Local[i]
+			break
+		}
+	}
+	if local == nil {
+		return "", "", false, errors.New("local branch no longer exists")
+	}
+	if local.Upstream != "" {
+		for _, r := range state.Remotes { // a remote's name may have a slash
+			if t, ok := strings.CutPrefix(local.Upstream, r+"/"); ok && len(r) > len(remote) {
+				remote, target = r, t
+			}
+		}
+		if remote == "" || target == "" {
+			return "", "", false, errors.New("invalid branch upstream")
+		}
+		return remote, target, false, nil
+	}
+	remote = "origin"
+	if len(state.Remotes) == 1 {
+		remote = state.Remotes[0]
+	}
+	return remote, branch, true, nil
+}
+
+// Push pushes branch to remote, optionally setting its upstream.
+func Push(ctx context.Context, dir, remote, branch, target string, setUpstream bool) error {
+	if err := validateBranch(ctx, dir, branch); err != nil {
+		return err
+	}
+	if err := validateBranch(ctx, dir, target); err != nil {
+		return err
+	}
+	if remote == "" || strings.ContainsAny(remote, "\x00\n\r") {
+		return errors.New("invalid remote")
+	}
+	top, err := branchTop(ctx, dir)
+	if err != nil {
+		return err
+	}
+	args := []string{"push"}
+	if setUpstream {
+		args = append(args, "--set-upstream")
+	}
+	args = append(args, "--", remote, "refs/heads/"+branch+":refs/heads/"+target)
+	_, err = branchGitNetwork(ctx, top, args...)
+	return err
+}
+
+// WorkingTreeDirty reports staged, unstaged, and untracked changes.
+func WorkingTreeDirty(ctx context.Context, dir string) (bool, error) {
+	top, err := branchTop(ctx, dir)
+	if err != nil {
+		return false, err
+	}
+	out, err := branchGit(ctx, top, "status", "--porcelain", "--untracked-files=normal")
+	return len(bytes.TrimSpace(out)) > 0, err
+}
+
+func operationError(ctx context.Context, top, operation string, err error) error {
+	if err == nil {
+		return nil
+	}
+	gitDir, _ := branchGit(ctx, top, "rev-parse", "--absolute-git-dir")
+	opNow := branchOperationAt(strings.TrimSpace(string(gitDir)))
+	if operation == "merge" && opNow == "merging" || operation == "rebase" && opNow == "rebasing" {
+		count := conflictCount(ctx, top)
+		if count > 0 {
+			return &ConflictError{Operation: operation, Count: count, Err: err}
+		}
+	}
+	return err
+}
+
+func conflictCount(ctx context.Context, top string) int {
+	out, err := branchGit(ctx, top, "status", "--porcelain", "-z", "--untracked-files=no")
+	if err != nil {
+		return 0
+	}
+	count := 0
+	for _, rec := range bytes.Split(out, []byte{0}) {
+		if len(rec) < 2 {
+			continue
+		}
+		if bytes.IndexByte(rec[:2], 'U') >= 0 || bytes.Equal(rec[:2], []byte("AA")) || bytes.Equal(rec[:2], []byte("DD")) {
+			count++
+		}
+	}
+	return count
+}
+
+func branchOperationAt(gitDir string) string {
+	for _, candidate := range []struct{ name, label string }{{"MERGE_HEAD", "merging"}, {"rebase-merge", "rebasing"}, {"rebase-apply", "rebasing"}} {
+		if _, err := os.Stat(filepath.Join(gitDir, candidate.name)); err == nil {
+			return candidate.label
+		}
+	}
+	return ""
+}
+
+func branchTop(ctx context.Context, dir string) (string, error) {
+	top, err := branchGit(ctx, dir, "rev-parse", "--show-toplevel")
+	if err != nil {
+		return "", ErrNoRepo
+	}
+	return strings.TrimSpace(string(top)), nil
+}
+
+func validateBranch(ctx context.Context, dir, name string) error {
+	if name == "" || strings.ContainsAny(name, "\x00\n\r") {
+		return errors.New("invalid branch name")
+	}
+	if _, err := branchGit(ctx, dir, "check-ref-format", "--branch", name); err != nil {
+		return err
+	}
+	if _, err := branchGit(ctx, dir, "check-ref-format", "refs/heads/"+name); err != nil {
+		return err
+	}
+	return nil
+}
+
+func branchInputRef(ctx context.Context, top, name string) (string, error) {
+	if strings.HasPrefix(name, "refs/heads/") || strings.HasPrefix(name, "refs/remotes/") {
+		if _, err := branchGit(ctx, top, "check-ref-format", name); err != nil {
+			return "", err
+		}
+		return name, nil
+	}
+	if err := validateBranch(ctx, top, name); err != nil {
+		return "", err
+	}
+	return "refs/heads/" + name, nil
+}
+
+func sortBranches(branches []Branch) {
+	sort.SliceStable(branches, func(i, j int) bool {
+		if branches[i].Current != branches[j].Current {
+			return branches[i].Current
+		}
+		if branches[i].Recent != branches[j].Recent {
+			if branches[i].Recent == 0 {
+				return false
+			}
+			if branches[j].Recent == 0 {
+				return true
+			}
+			return branches[i].Recent < branches[j].Recent
+		}
+		if !branches[i].When.Equal(branches[j].When) {
+			return branches[i].When.After(branches[j].When)
+		}
+		return branches[i].Name < branches[j].Name
+	})
+}
+
+func branchCheckoutOrder(ctx context.Context, top string) map[string]int {
+	out, err := branchGit(ctx, top, "reflog", "show", "--format=%gs", "HEAD")
+	if err != nil {
+		return nil
+	}
+	ranks := map[string]int{}
+	next := 1
+	for _, entry := range strings.Split(strings.TrimSpace(string(out)), "\n") {
+		move, ok := strings.CutPrefix(entry, "checkout: moving from ")
+		if !ok {
+			continue
+		}
+		_, branch, ok := strings.Cut(move, " to ")
+		if !ok || branch == "" || branch == "HEAD" {
+			continue
+		}
+		if _, seen := ranks[branch]; !seen {
+			ranks[branch] = next
+			next++
+		}
+	}
+	return ranks
+}
+
+// branchGit runs a git command that reads.
+func branchGit(parent context.Context, dir string, args ...string) ([]byte, error) {
+	return runBranchGit(parent, readTimeout, dir, args...)
+}
+
+// branchGitWrite runs one that changes the repository, branchGitNetwork one
+// that talks to a remote.
+func branchGitWrite(parent context.Context, dir string, args ...string) ([]byte, error) {
+	return runBranchGit(parent, 0, dir, args...)
+}
+
+func branchGitNetwork(parent context.Context, dir string, args ...string) ([]byte, error) {
+	return runBranchGit(parent, networkTimeout, dir, args...)
+}
+
+func runBranchGit(ctx context.Context, limit time.Duration, dir string, args ...string) ([]byte, error) {
+	if limit > 0 {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, limit)
+		defer cancel()
+	}
+	all := append([]string{"--no-optional-locks", "-C", dir}, args...)
+	cmd := exec.CommandContext(ctx, "git", all...)
+	cmd.Env = branchEnv()
+	// Interrupted, git removes its lock files; killed, it cannot.
+	cmd.Cancel = func() error {
+		if err := cmd.Process.Signal(os.Interrupt); err != nil {
+			return cmd.Process.Kill()
+		}
+		return nil
+	}
+	cmd.WaitDelay = 10 * time.Second
+	var stderr bytes.Buffer
+	cmd.Stderr = &stderr
+	out, err := cmd.Output()
+	if err == nil {
+		return out, nil
+	}
+	if errors.Is(ctx.Err(), context.DeadlineExceeded) {
+		return nil, fmt.Errorf("git %s took too long and was stopped", args[0])
+	}
+	if msg := strings.TrimSpace(stderr.String()); msg != "" {
+		return nil, errors.New(msg)
+	}
+	return nil, fmt.Errorf("git %s: %w", args[0], err)
+}
+
+func branchEnv() []string {
+	values := make(map[string]string)
+	for _, item := range os.Environ() {
+		if key, value, ok := strings.Cut(item, "="); ok {
+			values[key] = value
+		}
+	}
+	values["GIT_TERMINAL_PROMPT"] = "0"
+	values["GIT_PAGER"] = "cat"
+	values["PAGER"] = "cat"
+	values["GIT_EDITOR"] = "true"
+	values["GIT_SEQUENCE_EDITOR"] = "true"
+	values["LC_ALL"] = "C"
+	values["GIT_OPTIONAL_LOCKS"] = "0"
+	env := make([]string, 0, len(values))
+	for key, value := range values {
+		env = append(env, key+"="+value)
+	}
+	return env
+}

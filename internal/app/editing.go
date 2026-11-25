@@ -384,6 +384,7 @@ func (s *State) saveFile(f *openFile, fx flatte.Effects[State]) {
 			}
 			s.closeSavedTabs(fx)
 			s.continueAfterSave(fx)
+			s.continueBranchAfterSave(fx)
 		})
 }
 

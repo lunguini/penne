@@ -149,6 +149,8 @@ func (s *State) switchWorkspace(root, open string, fx flatte.Effects[State]) {
 	s.folders = nil
 	s.recent, s.jumps = nil, nil
 	s.find, s.quick = findState{}, quickOpen{}
+	s.branches = branchesState{}
+	s.reloadCleanAfterCheck = false
 	s.openOnScan = open
 	s.notice = ""
 	s.restore.last, s.restore.views = nil, nil

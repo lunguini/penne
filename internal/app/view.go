@@ -96,6 +96,9 @@ func View(s *State, ctx flatte.RenderContext) flatte.Frame {
 		kids = slices.Insert(kids, 1, languageAnchor(ctx.Width))
 		kids = append(kids, s.languagePanel(ctx.Width, g, pal))
 	}
+	if s.branches.open {
+		kids = append(kids, s.branchPanel(ctx.Width, ctx.Height, g))
+	}
 	root := layout.Col{Children: kids}
 	return flatte.Frame{Root: root, Title: s.title(), Translucent: s.settings.cfg.Appearance.Translucent, Theme: themeFor(s.settings.cfg.Appearance)}
 }
@@ -142,16 +145,20 @@ func (s *State) header(g bool) layout.Node {
 		sp.W = layout.Points(trafficLightsW)
 		lead = append(lead, sp)
 	}
-	return layout.Row{NodeBase: base, Align: layout.AlignCenter, Children: append(lead,
-		layout.Label{NodeBase: layout.NodeBase{W: layout.Grow(1)}, Runs: []layout.Run{
-			{Text: baseName(s.root), Style: strong},
-			{Text: "   " + info, Style: subtle},
-		}, Truncate: true},
+	// The branch is beside the project it is of.
+	left := []layout.Node{layout.Label{Text: baseName(s.root), Style: strong, Truncate: true}}
+	if s.branches.info.Top != "" {
+		left = append(left, s.branchButton(g))
+	}
+	left = append(left, layout.Label{NodeBase: layout.NodeBase{W: layout.Grow(1), PadLeft: 1}, Text: info, Style: subtle, Truncate: true})
+	children := append(lead,
+		layout.Row{NodeBase: layout.NodeBase{W: layout.Grow(1), Gap: 1}, Align: layout.AlignCenter, Children: left},
 		s.goToFileButton(g),
 		layout.Row{NodeBase: layout.NodeBase{W: layout.Grow(1)}, Align: layout.AlignCenter, Children: []layout.Node{
 			layout.NewSpacer(), s.titleToolbar(g),
 		}},
-	)}
+	)
+	return layout.Row{NodeBase: base, Align: layout.AlignCenter, Children: children}
 }
 
 // status is the bottom bar: a notice and the cursor on the left; the

@@ -48,6 +48,7 @@ const (
 	mChangedFiles  = "review.files"
 	mNextChange    = "review.next"
 	mPrevChange    = "review.prev"
+	mBranches      = "view.branches"
 )
 
 func cmdChord(r rune, extra ...flatte.Mod) flatte.KeyEvent {
@@ -118,6 +119,7 @@ func Menus(s *State) []flatte.Menu {
 	next.Disabled = len(s.terms.list) < 2
 	prev := item(mPrevTerm, "Previous Terminal", cmdChord('['))
 	prev.Disabled = len(s.terms.list) < 2
+	branches := flatte.MenuItem{ID: mBranches, Label: "Branches…", Disabled: s.branches.info.Top == ""}
 	return []flatte.Menu{
 		{Title: "File", Items: []flatte.MenuItem{
 			item(mOpen, "Open…", cmdChord('o')),
@@ -143,7 +145,7 @@ func Menus(s *State) []flatte.Menu {
 			sep,
 			item(mNextMatch, "Add Next Occurrence", cmdChord('d')),
 		}},
-		{Title: "View", Items: append([]flatte.MenuItem{files, agents, termItem, sep, language, sep, nextTab, prevTab, sep}, splits...)},
+		{Title: "View", Items: append([]flatte.MenuItem{files, agents, termItem, sep, language, branches, sep, nextTab, prevTab, sep}, splits...)},
 		{Title: "Review", Items: []flatte.MenuItem{item(mChangedFiles, "Changed Files", cmdChord('d', flatte.ModShift, flatte.ModAlt)), changes, sep, nextChange, prevChange}},
 		{Title: "Agents", Items: append([]flatte.MenuItem{item(mNewAgent, "New Agent Session", cmdChord('n', flatte.ModAlt)), rename, sep}, agentItems...)},
 		{Title: "Terminal", Items: []flatte.MenuItem{
@@ -229,6 +231,8 @@ func (s *State) menu(id string, fx flatte.Effects[State]) {
 		}
 	case mShowChanges:
 		s.showChanges(fx)
+	case mBranches:
+		s.openBranches(fx)
 	case mChangedFiles:
 		s.openChanges(s.root, "", fx)
 	case mNextChange:

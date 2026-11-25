@@ -28,6 +28,9 @@ func ContextMenu(s *State, target string) []flatte.MenuItem {
 	if s.quick.open {
 		return nil
 	}
+	if strings.HasPrefix(target, branchRowPrefix) {
+		return s.branchContextMenu(target)
+	}
 	i, base, other := paneOf(target)
 	if other {
 		if i < 0 || i >= len(s.panes) || i == s.pane {
@@ -402,6 +405,8 @@ func (s *State) act(id string, fx flatte.Effects[State]) bool {
 	}
 	s.notice = ""
 	switch act {
+	case actBranchCheckout, actBranchNew, actBranchMerge, actBranchRebase, actBranchRename, actBranchDelete:
+		s.branchContextAction(act, arg, fx)
 	case actCloseTab:
 		s.requestCloseTab(s.tabIndex(arg), fx)
 	case actCloseOthers, actCloseRight:

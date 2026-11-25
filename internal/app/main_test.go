@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"errors"
+	"github.com/lunguini/penne/internal/vcs"
 	"os"
 	"path/filepath"
 	"testing"
@@ -22,6 +23,8 @@ func (f fakeReceiver) Close() error               { return nil }
 // network: settings live in a temporary directory, and the receiver is a
 // closed fake unless a test installs its own.
 func TestMain(m *testing.M) {
+	// The fixtures are in Penne's own repository, on whatever branch.
+	listBranches = func(context.Context, string) (vcs.BranchState, error) { return vcs.BranchState{}, vcs.ErrNoRepo }
 	dir, err := os.MkdirTemp("", "penne-settings")
 	if err != nil {
 		panic(err)
