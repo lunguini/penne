@@ -100,6 +100,9 @@ func View(s *State, ctx flatte.RenderContext) flatte.Frame {
 	if s.branches.open {
 		kids = append(kids, s.branchPanel(ctx.Width, ctx.Height, g))
 	}
+	if dv := s.shownDiff(); dv != nil && dv.symbols.open {
+		kids = append(kids, s.diffSymbolsPanel(ctx.Width, g, pal, dv))
+	}
 	root := layout.Col{Children: kids}
 	return flatte.Frame{Root: root, Title: s.title(), Translucent: s.settings.cfg.Appearance.Translucent, Theme: themeFor(s.settings.cfg.Appearance)}
 }

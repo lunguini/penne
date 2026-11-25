@@ -21,6 +21,7 @@ import (
 
 	"github.com/lunguini/penne/internal/buffer"
 	"github.com/lunguini/penne/internal/diff"
+	"github.com/lunguini/penne/internal/semdiff"
 	"github.com/lunguini/penne/internal/syntax"
 	"github.com/lunguini/penne/internal/vcs"
 )
@@ -39,10 +40,13 @@ const sideBySideMin = 90
 
 // Layout IDs of the diff bar's controls.
 const (
-	idDiffPrev = "diff.prev"
-	idDiffNext = "diff.next"
-	idDiffMode = "diff.mode"
-	idDiffAll  = "diff.all"
+	idDiffPrev           = "diff.prev"
+	idDiffNext           = "diff.next"
+	idDiffMode           = "diff.mode"
+	idDiffText           = "diff.text"
+	idDiffAll            = "diff.all"
+	idDiffHideFormatting = "diff.hideFormatting"
+	idDiffSymbols        = "diff.symbols"
 )
 
 // diffKey names a diff: its file (root-relative, or absolute outside the
@@ -94,6 +98,25 @@ type diffView struct {
 	computed bool
 	pairs    map[int]int // removed line → the added line in its place (word marks)
 	rpairs   map[int]int // and back
+
+	semantic        *semdiff.Result
+	semanticLang    string
+	semanticGen     uint64
+	removed         int
+	added           int
+	semanticSummary string
+	formatCount     int
+	opsVersion      uint64
+	resultVersion   uint64
+	rows            [2][]diff.Row // unified, side by side
+	rowsKey         [2]diffRowsCacheKey
+	rowsCached      [2]bool
+	foldVersion     uint64
+	semanticOpen    map[int]bool
+	hideFormatting  bool
+	symbols         symbolPicker
+	hoverNote       int
+	noteHovered     bool
 
 	open map[int]bool // folds opened, by their first line on the HEAD side
 	all  bool         // every line shows (no folds)
@@ -155,6 +178,7 @@ type diffLoad struct {
 
 func (s *State) loadDiff(path, rev string, fx flatte.Effects[State]) {
 	key := diffKey(path, rev)
+	flatte.Cancel(fx, "diff.semantic:"+key)
 	dv := &diffView{path: path, rev: rev, loading: true}
 	s.diffs[key] = dv
 	root := s.root
@@ -203,12 +227,13 @@ func (s *State) loadDiff(path, rev string, fx flatte.Effects[State]) {
 			}
 			dv.loading, dv.err = false, err
 			dv.base, dv.disk, dv.gone, dv.origin, dv.colors = l.base, l.disk, l.gone, l.origin, l.colors
-			s.refreshDiffs()
+			s.refreshDiffs(fx)
 			dv.pos = 0
-			if stops := diff.Changes(s.diffRows(dv)); len(stops) > 0 {
+			view := s.diffViewSpecs(dv)[0]
+			if stops := diff.Changes(s.diffRowsAt(dv, view.sideBySide)); len(stops) > 0 {
 				dv.pos = float64(max(stops[0]-diffContext, 0))
 			}
-			s.clampDiff(dv)
+			s.clampDiffAt(dv, view.sideBySide, view.height)
 			s.colorizeDiff(fx)
 		})
 }
@@ -216,13 +241,9 @@ func (s *State) loadDiff(path, rev string, fx flatte.Effects[State]) {
 // refreshDiffs recomputes each diff on screen (the editor's, or a split
 // pane's) whose working side changed: an edit in its buffer, or the file
 // opening or closing. A diff in a background tab catches up when shown.
-func (s *State) refreshDiffs() {
-	shown := []string{s.file.path}
-	for _, v := range s.panes {
-		shown = append(shown, v.path)
-	}
-	for _, tab := range shown {
-		p, ok := diffOf(tab)
+func (s *State) refreshDiffs(fx flatte.Effects[State]) {
+	for _, view := range s.visibleDiffSpecs() {
+		p, ok := diffOf(view.tab)
 		dv := s.diffs[p]
 		if !ok || dv == nil || dv.loading || dv.err != nil {
 			continue
@@ -232,54 +253,69 @@ func (s *State) refreshDiffs() {
 		if f, ok := s.files[dv.path]; ok && f.ready() {
 			from, ver = f, f.doc.Version()
 		}
-		if dv.computed && from == dv.from && ver == dv.ver {
+		lang, _ := s.languageFor(dv.path)
+		changed := !dv.computed || from != dv.from || ver != dv.ver
+		if !changed && dv.semanticLang == lang {
+			s.diffRowsAt(dv, view.sideBySide)
+			s.clampDiffAt(dv, view.sideBySide, view.height)
 			continue
 		}
-		switch {
-		case from != nil:
-			dv.work = from.doc.Text().LinesRange(nil, 0, from.doc.Lines())
-		case dv.from != nil:
-			// The buffer closed; only a saved one closes, so its last
-			// lines (perhaps edited since this diff last looked) are the
-			// file's now.
-			dv.work = dv.from.doc.Text().LinesRange(nil, 0, dv.from.doc.Lines())
-			dv.disk, dv.gone = dv.work, false
-			lang, _ := s.languageFor(dv.path)
-			dv.colors[1], dv.coloring[1] = colorsFor(dv.path, buffer.New(dv.work), lang), false
-		default:
-			dv.work = dv.disk
+		if changed {
+			switch {
+			case from != nil:
+				dv.work = from.doc.Text().LinesRange(nil, 0, from.doc.Lines())
+			case dv.from != nil:
+				// The buffer closed; only a saved one closes, so its last
+				// lines (perhaps edited since this diff last looked) are the
+				// file's now.
+				dv.work = dv.from.doc.Text().LinesRange(nil, 0, dv.from.doc.Lines())
+				dv.disk, dv.gone = dv.work, false
+				dv.colors[1], dv.coloring[1] = colorsFor(dv.path, buffer.New(dv.work), lang), false
+			default:
+				dv.work = dv.disk
+			}
+			dv.from, dv.ver, dv.computed = from, ver, true
+			dv.ops = diff.Tidy(dv.base.Lines, diff.Lines(dv.base.Lines, dv.work))
+			dv.removed, dv.added = diffStats(dv.ops)
+			dv.pairs, dv.rpairs = diff.Pairs(dv.ops), map[int]int{}
+			for a, b := range dv.pairs {
+				dv.rpairs[b] = a
+			}
+			dv.opsVersion++
 		}
-		dv.from, dv.ver, dv.computed = from, ver, true
-		dv.ops = diff.Lines(dv.base.Lines, dv.work)
-		dv.pairs, dv.rpairs = diff.Pairs(dv.ops), map[int]int{}
-		for a, b := range dv.pairs {
-			dv.rpairs[b] = a
-		}
-		s.clampDiff(dv)
+		dv.semantic = nil
+		dv.semanticSummary, dv.formatCount = "", 0
+		dv.resultVersion++
+		dv.semanticGen++
+		dv.semanticLang = lang
+		dv.semanticOpen = nil
+		dv.symbols = symbolPicker{}
+		s.compareDiff(dv, lang, fx)
+		s.diffRowsAt(dv, view.sideBySide)
+		s.clampDiffAt(dv, view.sideBySide, view.height)
 	}
 }
 
 // dropDiff forgets path's diff once no pane has its tab.
-func (s *State) dropDiff(tab string) {
+func (s *State) dropDiff(tab string, fx flatte.Effects[State]) {
 	if p, ok := diffOf(tab); ok && !s.tabbed(tab) {
+		flatte.Cancel(fx, "diff.semantic:"+p)
 		delete(s.diffs, p)
 	}
 }
 
 // sideBySide reports whether diffs show side by side: unless the user
 // chose unified, when the view is wide enough.
-func (s *State) sideBySide() bool { return !s.diffUnified && s.editorBody.W >= sideBySideMin }
+func (s *State) sideBySide() bool { return s.sideBySideAt(s.editorBody.W) }
+
+func (s *State) sideBySideAt(width int) bool { return !s.diffUnified && width >= sideBySideMin }
 
 func (s *State) diffRows(dv *diffView) []diff.Row {
-	context := diffContext
-	if dv.all {
-		context = -1
-	}
-	rows := diff.Rows(dv.ops, context, s.sideBySide())
-	if len(dv.open) > 0 {
-		rows = diff.Unfold(rows, func(r diff.Row) bool { return dv.open[r.A] })
-	}
-	return rows
+	return s.diffRowsAt(dv, s.sideBySide())
+}
+
+func (s *State) diffRowsAt(dv *diffView, sideBySide bool) []diff.Row {
+	return s.cachedDiffRows(dv, sideBySide)
 }
 
 // firstColors chunks lines for coloring and colors the first screen, off
@@ -345,7 +381,15 @@ func (s *State) colorizeDiff(fx flatte.Effects[State]) {
 }
 
 func (s *State) clampDiff(dv *diffView) {
-	limit := float64(max(len(s.diffRows(dv))-max(s.editorRows, 1), 0))
+	s.clampDiffAt(dv, s.sideBySide())
+}
+
+func (s *State) clampDiffAt(dv *diffView, sideBySide bool, visibleRows ...int) {
+	visible := s.editorRows
+	if len(visibleRows) > 0 {
+		visible = visibleRows[0]
+	}
+	limit := float64(max(len(s.diffRowsAt(dv, sideBySide))-max(visible, 1), 0))
 	dv.pos = min(max(dv.pos, 0), limit)
 	if dv.pos != dv.pos {
 		dv.pos = 0
@@ -353,8 +397,12 @@ func (s *State) clampDiff(dv *diffView) {
 }
 
 func (s *State) scrollDiff(dv *diffView, rows float64) {
+	s.scrollDiffAt(dv, rows, s.sideBySide(), s.editorRows)
+}
+
+func (s *State) scrollDiffAt(dv *diffView, rows float64, sideBySide bool, visibleRows int) {
 	dv.pos += rows
-	s.clampDiff(dv)
+	s.clampDiffAt(dv, sideBySide, visibleRows)
 }
 
 // stepChange scrolls to the next (d 1) or previous (-1) change, with its
@@ -457,15 +505,33 @@ func (s *State) diffClick(target string) bool {
 	case idDiffMode:
 		s.diffUnified = !s.diffUnified
 		s.clampDiff(s.shownDiff())
+	case idDiffText:
+		s.toggleDiffText()
 	case idDiffAll:
 		dv := s.shownDiff()
 		dv.all, dv.open = !dv.all, nil
+		dv.foldVersion++
 		s.clampDiff(dv)
+	case idDiffHideFormatting:
+		dv := s.shownDiff()
+		dv.hideFormatting = !dv.hideFormatting
+		dv.foldVersion++
+		s.clampDiff(dv)
+	case idDiffSymbols:
+		s.openDiffSymbols(s.shownDiff())
 	default:
 		return false
 	}
 	s.focus.Select(int(PaneEditor))
 	return true
+}
+
+func (s *State) toggleDiffText() {
+	s.diffText = !s.diffText
+	if dv := s.shownDiff(); dv != nil {
+		s.closeDiffSymbols(dv)
+		s.clampDiff(dv)
+	}
 }
 
 // diffStats counts a diff's removed and added lines.
@@ -505,11 +571,16 @@ func (s *State) diffBar(dv *diffView, g bool, p *theme.Palette) layout.Node {
 	}
 	kids := []layout.Node{layout.Label{Text: what, Style: subtle, Truncate: true}}
 	if !dv.loading && dv.err == nil {
-		del, ins := diffStats(dv.ops)
+		del, ins := dv.removed, dv.added
 		runs := []layout.Run{{Text: "No changes", Style: subtle}}
 		if del+ins > 0 {
 			dc := diffColorsOf(p)
 			runs = []layout.Run{{Text: fmt.Sprintf("−%d", del), Style: layout.TextStyle{Fg: dc.delSign.GetForeground()}}, {Text: "  "}, {Text: fmt.Sprintf("+%d", ins), Style: layout.TextStyle{Fg: dc.addSign.GetForeground()}}}
+		}
+		if s.semanticActive(dv) {
+			if dv.semanticSummary != "" {
+				runs = append(runs, layout.Run{Text: "  ·  ", Style: subtle}, layout.Run{Text: dv.semanticSummary, Style: subtle})
+			}
 		}
 		kids = append(kids, layout.Label{NodeBase: layout.NodeBase{PadLeft: 2}, Runs: runs})
 	}
@@ -526,23 +597,59 @@ func (s *State) diffBar(dv *diffView, g bool, p *theme.Palette) layout.Node {
 	if s.diffUnified {
 		mode, modeTip = "Side by side", "Show the old and new file side by side"
 	}
-	modeBtn := layout.Button{
+	lineModeBtn := layout.Button{
 		NodeBase: layout.NodeBase{ID: s.id(idDiffMode), H: btnH, PadLeft: 1, PadRight: 1, Tooltip: modeTip, Box: layout.Box{Round: true, Interactive: true}},
 		Label:    mode, Style: subtle, Plain: true,
 	}
+	semanticMode, semanticTip := "Text diff", "Show the changed lines only"
+	if s.diffText {
+		semanticMode, semanticTip = "Semantic", "Show what the changes mean: moved, renamed, formatting only"
+	}
+	if dv.semantic != nil && !dv.semantic.OK {
+		switch dv.semantic.Why {
+		case "does not parse":
+			semanticTip = "A text diff: the file does not parse"
+		case "too large":
+			semanticTip = "A text diff: the file is too large"
+		}
+	}
+	semanticBtn := lineModeBtn
+	semanticBtn.ID, semanticBtn.Label, semanticBtn.Tooltip = s.id(idDiffText), semanticMode, semanticTip
 	all, allTip := "Expand all", "Show the unchanged lines between changes"
 	if dv.all {
 		all, allTip = "Collapse", "Fold the unchanged lines between changes"
 	}
-	allBtn := modeBtn
+	allBtn := lineModeBtn
 	allBtn.ID, allBtn.Label, allBtn.Tooltip = s.id(idDiffAll), all, allTip
-	kids = append(kids, button(idDiffPrev, layout.IconChevronUp, "↑", "Previous change  ⇧F7"), button(idDiffNext, layout.IconChevronDown, "↓", "Next change  F7"), allBtn, modeBtn)
+	if s.semanticActive(dv) {
+		formatCount := dv.formatCount
+		if formatCount > 0 {
+			label := fmt.Sprintf("Hide formatting %d", formatCount)
+			if dv.hideFormatting {
+				label = fmt.Sprintf("Show formatting %d", formatCount)
+			}
+			kids = append(kids, layout.Button{NodeBase: layout.NodeBase{ID: s.id(idDiffHideFormatting), H: btnH, PadLeft: 1, PadRight: 1, Tooltip: "Fold formatting-only changes", Box: layout.Box{Round: true, Interactive: true}}, Label: label, Style: subtle, Plain: true})
+		}
+		if len(dv.semantic.Symbols) > 0 {
+			label := fmt.Sprintf("%d symbols", len(dv.semantic.Symbols))
+			if len(dv.semantic.Symbols) == 1 {
+				label = "1 symbol"
+			}
+			kids = append(kids, layout.Button{NodeBase: layout.NodeBase{ID: s.id(idDiffSymbols), H: btnH, PadLeft: 1, PadRight: 1, Box: layout.Box{Round: true, Interactive: true}}, Label: label, Style: subtle, Plain: true})
+		}
+	}
+	kids = append(kids, button(idDiffPrev, layout.IconChevronUp, "↑", "Previous change  ⇧F7"), button(idDiffNext, layout.IconChevronDown, "↓", "Next change  F7"), allBtn, lineModeBtn)
+	if dv.semantic == nil || dv.semantic.Why != "language not supported" {
+		kids = append(kids, semanticBtn)
+	}
 	return layout.Row{NodeBase: layout.NodeBase{H: h, PadLeft: 1, PadRight: 1, Gap: 1}, Align: layout.AlignCenter, Children: kids}
 }
 
 // diffColors are a diff's line backgrounds and sign colors in a palette.
 type diffColors struct {
 	del, add, empty, fold color.Color
+	delQuiet, addQuiet    color.Color
+	moved                 color.Color
 	delWord, addWord      color.Color // a changed word inside a changed line
 	delSign, addSign      lipgloss.Style
 	foldText              color.Color // a fold's "N unchanged lines" label
@@ -552,6 +659,7 @@ func diffColorsOf(p *theme.Palette) diffColors {
 	d := p.Diff
 	return diffColors{
 		del: d.Del, add: d.Add, empty: d.Blank, fold: d.Fold,
+		delQuiet: theme.Mix(p.Field, d.Del, 0.28), addQuiet: theme.Mix(p.Field, d.Add, 0.28), moved: p.InfoTint,
 		delWord: d.DelWord, addWord: d.AddWord,
 		delSign: fg(p.Danger), addSign: fg(p.Success),
 		foldText: p.TextSecondary,
@@ -566,7 +674,7 @@ func (s *State) diffBody(dv *diffView, p *theme.Palette) layout.Node {
 	if dv.err != nil {
 		return note(dv.err.Error())
 	}
-	rows := s.diffRows(dv)
+	rows := s.viewDiffRows(dv)
 	if len(rows) == 0 {
 		return note("No changes")
 	}
@@ -602,6 +710,14 @@ func (s *State) diffBody(dv *diffView, p *theme.Palette) layout.Node {
 	marks := func(right bool, i int) [][2]int {
 		if i < 0 {
 			return nil
+		}
+		if s.semanticActive(dv) {
+			side := 0
+			lines := dv.base.Lines
+			if right {
+				side, lines = 1, dv.work
+			}
+			return semanticLineMarks(dv.semantic, side, lines, i)
 		}
 		if right {
 			if a, ok := dv.rpairs[i]; ok {
@@ -644,10 +760,23 @@ func (s *State) diffBody(dv *diffView, p *theme.Palette) layout.Node {
 	half := (w - 1) / 2
 	for _, r := range rows[top:end] {
 		switch {
-		case r.Kind == diff.Fold:
-			label := fmt.Sprintf("  ⋯  %d unchanged lines", r.N)
-			if r.N == 1 {
-				label = "  ⋯  1 unchanged line"
+		case r.Kind == diff.Note:
+			label := r.Text
+			if r.HasJump {
+				label = "↗ " + label
+			}
+			style := lipgloss.NewStyle().Foreground(dc.foldText)
+			if dv.noteHovered && dv.hoverNote == top+len(out) && r.HasJump {
+				style = style.Foreground(p.Info).Underline(true)
+			}
+			out = append(out, fillLine(style.Render("  "+label), nil, w))
+		case r.Kind == diff.Fold || r.Kind == diff.FormattingFold:
+			label := r.Text
+			if r.Kind == diff.Fold {
+				label = fmt.Sprintf("  ⋯  %d unchanged lines", r.N)
+				if r.N == 1 {
+					label = "  ⋯  1 unchanged line"
+				}
 			}
 			out = append(out, fillLine(lipgloss.NewStyle().Background(dc.fold).Foreground(dc.foldText).Render(label), dc.fold, w))
 		case side:
@@ -660,15 +789,45 @@ func (s *State) diffBody(dv *diffView, p *theme.Palette) layout.Node {
 			case diff.Changed:
 				lbg, rbg = dc.del, dc.add
 			}
+			switch r.Tone {
+			case diff.ToneQuiet:
+				if lbg != nil {
+					lbg = dc.delQuiet
+				}
+				if rbg != nil {
+					rbg = dc.addQuiet
+				}
+			case diff.ToneMoved:
+				if lbg != nil {
+					lbg = dc.moved
+				}
+				if rbg != nil {
+					rbg = dc.moved
+				}
+			}
 			out = append(out, cell(false, r.A, half, lbg)+" "+cell(true, r.B, w-half-1, rbg))
 		default:
 			var bg color.Color
 			sign, i, right := " ", r.A, false
+			var signStyle lipgloss.Style
 			switch r.Kind {
 			case diff.Removed:
-				bg, sign = dc.del, dc.delSign.Background(dc.del).Render("−")
+				bg, sign, signStyle = dc.del, "−", dc.delSign
 			case diff.Added:
-				bg, sign, i, right = dc.add, dc.addSign.Background(dc.add).Render("+"), r.B, true
+				bg, sign, signStyle, i, right = dc.add, "+", dc.addSign, r.B, true
+			}
+			switch r.Tone {
+			case diff.ToneQuiet:
+				if right {
+					bg = dc.addQuiet
+				} else {
+					bg = dc.delQuiet
+				}
+			case diff.ToneMoved:
+				bg = dc.moved
+			}
+			if sign != " " {
+				sign = signStyle.Background(bg).Render(sign)
 			}
 			text, spans := line(right, i)
 			gst := pal.gutter
@@ -711,21 +870,45 @@ func fitCells(rendered string, bg color.Color, w int) string {
 func (s *State) diffBodyClick(dv *diffView, y float64) {
 	rows := s.diffRows(dv)
 	i := int(math.Floor(dv.pos + y))
-	if i < 0 || i >= len(rows) || rows[i].Kind != diff.Fold {
+	if i < 0 || i >= len(rows) {
 		return
 	}
-	if dv.open == nil {
-		dv.open = map[int]bool{}
+	row := rows[i]
+	switch row.Kind {
+	case diff.Note:
+		if row.HasJump {
+			s.jumpToDiffLine(dv, row.JumpTo, row.JumpB)
+		}
+	case diff.FormattingFold:
+		if dv.semanticOpen == nil {
+			dv.semanticOpen = map[int]bool{}
+		}
+		dv.semanticOpen[row.Change] = true
+		dv.foldVersion++
+		s.clampDiff(dv)
+	case diff.Fold:
+		if dv.open == nil {
+			dv.open = map[int]bool{}
+		}
+		dv.open[row.A] = true
+		dv.foldVersion++
+		s.clampDiff(dv)
 	}
-	dv.open[rows[i].A] = true
-	s.clampDiff(dv)
+}
+
+func (s *State) jumpToDiffLine(dv *diffView, line int, sideB bool) {
+	if i := diffRowAt(s.diffRows(dv), line, sideB); i >= 0 {
+		dv.pos = float64(max(i-diffContext, 0))
+		s.clampDiff(dv)
+	}
 }
 
 // diffScrollBar is the diff's scroll bar.
 func (s *State) diffScrollBar(dv *diffView) layout.ScrollBar {
+	rows := s.viewDiffRows(dv)
 	return layout.ScrollBar{
 		NodeBase: layout.NodeBase{ID: s.id(idEditorBar)},
-		Offset:   int(dv.pos), Visible: max(s.editorRows, 1), Total: max(len(s.diffRows(dv)), 1),
+		Offset:   int(dv.pos), Visible: max(s.editorRows, 1), Total: max(len(rows), 1),
 	}
 }
 

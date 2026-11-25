@@ -755,7 +755,7 @@ func (s *State) refreshAfterBranchChange(fx flatte.Effects[State]) {
 			s.loadDiff(dv.path, dv.rev, fx)
 		}
 	}
-	s.refreshDiffs()
+	s.refreshDiffs(fx)
 	s.refreshChanges(s.branches.info.Top, fx)
 	for _, f := range s.folders {
 		if inTree(f.path, s.branches.info.Top) || inTree(s.branches.info.Top, f.path) {

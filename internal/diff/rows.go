@@ -4,11 +4,22 @@ package diff
 type RowKind uint8
 
 const (
-	Same    RowKind = iota // line A of a is line B of b
-	Removed                // line A of a is gone (B is -1)
-	Added                  // line B of b is new (A is -1)
-	Changed                // line A of a became line B of b (side by side)
-	Fold                   // N unchanged lines from A and B, folded away
+	Same           RowKind = iota // line A of a is line B of b
+	Removed                       // line A of a is gone (B is -1)
+	Added                         // line B of b is new (A is -1)
+	Changed                       // line A of a became line B of b (side by side)
+	Fold                          // N unchanged lines from A and B, folded away
+	Note                          // a quiet note about the change below it
+	FormattingFold                // a formatting-only change folded away
+)
+
+// Tone colors a semantic row while keeping the removed/added sign.
+type Tone uint8
+
+const (
+	ToneNone Tone = iota
+	ToneQuiet
+	ToneMoved
 )
 
 // Row is one line of a diff view.
@@ -16,6 +27,14 @@ type Row struct {
 	Kind RowKind
 	A, B int // line indexes; -1 for the side a row has no line on
 	N    int // a Fold's line count
+	Text string
+	Tone Tone
+	// Change is the semantic change index for a note or formatting fold.
+	Change int
+	// HasJump marks a note that jumps to JumpTo on the side JumpB selects.
+	HasJump bool
+	JumpTo  int
+	JumpB   bool
 }
 
 // Rows lays a script out for display. Side by side (paired), a change's
@@ -23,7 +42,9 @@ type Row struct {
 // its removed lines come first, then its added ones. Unchanged runs keep
 // context lines next to each change and fold the rest; a fold of under two
 // lines saves nothing, so those stay. A negative context folds nothing.
-func Rows(ops []Op, context int, paired bool) []Row {
+// When pairing is supplied, its old-to-new line indexes replace the default
+// positional pairing inside each change.
+func Rows(ops []Op, context int, paired bool, pairing ...map[int]int) []Row {
 	var rows []Row
 	for i := 0; i < len(ops); i++ {
 		op := ops[i]
@@ -65,9 +86,14 @@ func Rows(ops []Op, context int, paired bool) []Row {
 			nd, ni := del.A1-del.A0, ins.B1-ins.B0
 			both := 0
 			if paired {
-				both = min(nd, ni)
-				for k := range both {
-					rows = append(rows, Row{Kind: Changed, A: del.A0 + k, B: ins.B0 + k})
+				if len(pairing) == 0 {
+					both = min(nd, ni)
+					for k := range both {
+						rows = append(rows, Row{Kind: Changed, A: del.A0 + k, B: ins.B0 + k})
+					}
+				} else {
+					rows = append(rows, pairedRows(del, ins, pairing[0])...)
+					continue
 				}
 			}
 			for k := both; k < nd; k++ {
@@ -81,16 +107,61 @@ func Rows(ops []Op, context int, paired bool) []Row {
 	return rows
 }
 
+type linePair struct{ a, b int }
+
+// pairedRows uses only the supplied line pairs, preserving both sides' order.
+func pairedRows(del, ins Op, pairing map[int]int) []Row {
+	var pairs []linePair
+	lastB := ins.B0 - 1
+	for a := del.A0; a < del.A1; a++ {
+		b, ok := pairing[a]
+		if !ok || b < ins.B0 || b >= ins.B1 || b <= lastB {
+			continue
+		}
+		pairs = append(pairs, linePair{a: a, b: b})
+		lastB = b
+	}
+	rows := make([]Row, 0, del.A1-del.A0+ins.B1-ins.B0)
+	a, b := del.A0, ins.B0
+	for _, pair := range pairs {
+		for a < pair.a {
+			rows = append(rows, Row{Kind: Removed, A: a, B: -1})
+			a++
+		}
+		for b < pair.b {
+			rows = append(rows, Row{Kind: Added, A: -1, B: b})
+			b++
+		}
+		rows = append(rows, Row{Kind: Changed, A: pair.a, B: pair.b})
+		a, b = pair.a+1, pair.b+1
+	}
+	for a < del.A1 {
+		rows = append(rows, Row{Kind: Removed, A: a, B: -1})
+		a++
+	}
+	for b < ins.B1 {
+		rows = append(rows, Row{Kind: Added, A: -1, B: b})
+		b++
+	}
+	return rows
+}
+
 // Changes are the indexes of the rows where each change starts: the stops
 // for next/previous change.
 func Changes(rows []Row) []int {
 	var out []int
+	inChange := false
 	for i, r := range rows {
-		if r.Kind == Same || r.Kind == Fold {
+		if r.Kind == Note {
 			continue
 		}
-		if i == 0 || rows[i-1].Kind == Same || rows[i-1].Kind == Fold {
+		if r.Kind == Same || r.Kind == Fold {
+			inChange = false
+			continue
+		}
+		if !inChange {
 			out = append(out, i)
+			inChange = true
 		}
 	}
 	return out

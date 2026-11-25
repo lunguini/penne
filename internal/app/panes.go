@@ -220,6 +220,13 @@ func (s *State) paneMouse(m *flatte.MouseEvent) bool {
 		if !m.HasPrecise {
 			lines *= wheelLines
 		}
+		if key, isDiff := diffOf(s.panes[i].path); isDiff {
+			if dv := s.diffs[key]; dv != nil && !dv.loading && dv.err == nil {
+				body := s.paneBodies[i]
+				s.scrollDiffAt(dv, lines, s.sideBySideAt(body.W), body.H)
+			}
+			return true
+		}
 		s.scrollView(i, lines)
 		return true
 	}

@@ -46,6 +46,7 @@ const (
 	mPrevTab       = "view.prevTab"
 	mShowChanges   = "review.changes"
 	mChangedFiles  = "review.files"
+	mSemanticDiff  = "review.semantic"
 	mNextChange    = "review.next"
 	mPrevChange    = "review.prev"
 	mBranches      = "view.branches"
@@ -104,6 +105,10 @@ func Menus(s *State) []flatte.Menu {
 	nextChange := item(mNextChange, "Next Change", cmdChord(']', flatte.ModAlt))
 	prevChange := item(mPrevChange, "Previous Change", cmdChord('[', flatte.ModAlt))
 	nextChange.Disabled, prevChange.Disabled = s.shownDiff() == nil, s.shownDiff() == nil
+	semanticDiff := "Text Diff"
+	if s.diffText {
+		semanticDiff = "Semantic Diff"
+	}
 	connect := flatte.MenuItem{ID: mConnectClaude, Label: "Connect Claude Code…", Disabled: s.agents.url == ""}
 	agentItems := []flatte.MenuItem{connect}
 	switch {
@@ -149,7 +154,7 @@ func Menus(s *State) []flatte.Menu {
 			item(mNextMatch, "Add Next Occurrence", cmdChord('d')),
 		}},
 		{Title: "View", Items: append([]flatte.MenuItem{files, agents, termItem, sep, language, branches, sep, nextTab, prevTab, sep}, splits...)},
-		{Title: "Review", Items: []flatte.MenuItem{item(mChangedFiles, "Changed Files", cmdChord('d', flatte.ModShift, flatte.ModAlt)), changes, sep, nextChange, prevChange}},
+		{Title: "Review", Items: []flatte.MenuItem{item(mChangedFiles, "Changed Files", cmdChord('d', flatte.ModShift, flatte.ModAlt)), changes, sep, {ID: mSemanticDiff, Label: semanticDiff, Disabled: s.shownDiff() == nil}, sep, nextChange, prevChange}},
 		{Title: "Agents", Items: append([]flatte.MenuItem{item(mNewAgent, "New Agent Session", cmdChord('n', flatte.ModAlt)), rename, sep}, agentItems...)},
 		{Title: "Terminal", Items: []flatte.MenuItem{
 			item(mNewTerm, "New Terminal", cmdChord('t')),
@@ -242,6 +247,8 @@ func (s *State) menu(id string, fx flatte.Effects[State]) {
 		s.stepChange(1)
 	case mPrevChange:
 		s.stepChange(-1)
+	case mSemanticDiff:
+		s.toggleDiffText()
 	case mNextTab:
 		s.stepTab(1, fx)
 	case mPrevTab:

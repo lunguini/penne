@@ -106,6 +106,8 @@ type State struct {
 	emptyDirs                    map[string]bool // empty folders created in this session stay expandable
 	// diffUnified: diffs show unified even where side by side fits.
 	diffUnified bool
+	// diffText: show only the line diff (semantic display is the default).
+	diffText bool
 	// panes are the editor's split panes (none: not split), arranged by
 	// splits; pane is the active one, whose live state is s.tabs and
 	// s.file (its entry is stale until another pane becomes active).
@@ -319,7 +321,7 @@ func Handle(s *State, ev flatte.Event, fx flatte.Effects[State]) {
 	defer s.requestFind(false, fx)            // edits and file switches keep the matches current
 	defer func() { s.colorize(s.file, fx) }() // scrolling colors what comes into view (the file as of the end)
 	defer s.colorizeDiff(fx)                  // and so does the shown diff (after the refresh below)
-	defer s.refreshDiffs()                    // diffs follow edits to their files
+	defer s.refreshDiffs(fx)                  // diffs follow edits to their files
 	defer s.followProject(fx)                 // the window turns to the project chosen
 	defer s.revealTabs()                      // the shown tabs stay in view
 	defer s.loadPanes(fx)                     // every pane's file loads, however it came to show
@@ -328,6 +330,9 @@ func Handle(s *State, ev flatte.Event, fx flatte.Effects[State]) {
 		s.adoptLayout(e.Rects, e.PointRects)
 	case flatte.LeaveEvent:
 		s.releaseTabs(e.ID)
+		if dv := s.shownDiff(); dv != nil {
+			dv.noteHovered = false
+		}
 	case flatte.KeyEvent:
 		s.releaseTabs("")
 		s.key(e, fx)
@@ -359,7 +364,7 @@ func Handle(s *State, ev flatte.Event, fx flatte.Effects[State]) {
 func (s *State) pasteText(text string, fx flatte.Effects[State]) {
 	switch {
 	case s.inputPaste(text, fx):
-	case s.language.open, s.branches.open, s.quick.open:
+	case s.language.open, s.branches.open, s.quick.open, s.diffSymbolsOpen():
 	case s.focused() == PaneTerminal:
 		if tm := s.terms.current(); tm != nil && !tm.exited {
 			tm.screen.Paste(text)
@@ -532,10 +537,15 @@ func (s *State) mouse(m flatte.MouseEvent, fx flatte.Effects[State]) {
 			_, py := m.Point()
 			s.dragCode(m.X-s.editorBody.X, s.codeY(py-float64(s.editorBody.Y)))
 		}
+		s.hoverDiffNote(m)
 		return
 	}
 	if s.language.open {
 		s.languageMouse(m, fx)
+		return
+	}
+	if dv := s.shownDiff(); dv != nil && dv.symbols.open {
+		s.diffSymbolsMouse(dv, m, fx)
 		return
 	}
 	if s.quick.open {
@@ -708,6 +718,10 @@ func (s *State) key(k flatte.KeyEvent, fx flatte.Effects[State]) {
 	}
 	if s.language.open {
 		s.languageKey(k, fx)
+		return
+	}
+	if dv := s.shownDiff(); dv != nil && dv.symbols.open {
+		s.diffSymbolsKey(dv, k, fx)
 		return
 	}
 	if k.Key == flatte.KeyF6 && s.file.ready() && s.focused() != PaneTerminal {

@@ -54,7 +54,7 @@ func (s *State) openTab(path string, keep bool, fx flatte.Effects[State]) {
 	case !keep && p >= 0:
 		old := s.tabs[p].path
 		s.tabs[p] = t
-		s.dropFile(old)
+		s.dropFile(old, fx)
 	default:
 		at := len(s.tabs)
 		if c := s.tabIndex(s.file.path); c >= 0 {
@@ -85,9 +85,9 @@ func (s *State) keepTab(path string) {
 // dropFile forgets an open file's buffer (its tab went away), unless
 // another pane has it open. Unsaved files are never dropped silently:
 // closing asks first.
-func (s *State) dropFile(path string) {
+func (s *State) dropFile(path string, fx flatte.Effects[State]) {
 	if isPage(path) {
-		s.dropDiff(path)
+		s.dropDiff(path, fx)
 		s.dropChanges(path)
 		return
 	}
@@ -148,7 +148,7 @@ func (s *State) closeTab(path string, fx flatte.Effects[State]) {
 		return
 	}
 	s.tabs = append(s.tabs[:i], s.tabs[i+1:]...)
-	s.dropFile(path)
+	s.dropFile(path, fx)
 	if s.file.path != path {
 		return
 	}

@@ -23,6 +23,8 @@ func (s *State) textInput() (string, *flatui.TextField) {
 			return idBranchInput, &s.branches.input
 		}
 		return idBranchQuery, &s.branches.query
+	case s.diffSymbolsOpen():
+		return s.id(idDiffSymbolsQuery), &s.shownDiff().symbols.query
 	case s.focused() == PaneTree && s.treeEdit != nil && !s.treeEdit.committing:
 		return idTreeEditName, &s.treeEdit.name
 	case s.focused() == PaneSessions && s.agents.renaming != "":
@@ -46,7 +48,7 @@ func (s *State) inputAt(id string) *flatui.TextField {
 	if at, f := s.textInput(); f != nil && at == id {
 		return f
 	}
-	if s.language.open || s.quick.open || s.branches.open {
+	if s.language.open || s.quick.open || s.branches.open || s.diffSymbolsOpen() {
 		return nil // the filter of the branch panel while it asks for a name
 	}
 	switch id {
@@ -148,6 +150,8 @@ func (s *State) inputChanged(id string, fx flatte.Effects[State]) {
 	case idBranchQuery:
 		s.branches.cursor, s.branches.top = 0, 0
 		s.branchClamp()
+	case s.id(idDiffSymbolsQuery):
+		s.shownDiff().symbols.rank()
 	case idFindQuery:
 		s.requestFind(true, fx) // incremental search
 	}
