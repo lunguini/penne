@@ -40,8 +40,9 @@ const (
 
 // TitleBarPoints is the header's height in a window: the window's title
 // bar strip (window.Options.TitleBarHeight), so all of it drags the window
-// and the window buttons sit in its middle.
-const TitleBarPoints = 38
+// and the window buttons sit in its middle (macOS lays them out in a 40-point
+// bar).
+const TitleBarPoints = 40
 
 // Window chrome, in points. The title bar is hidden (cmd/penne sets
 // HideTitleBar), so the header row is the title bar and leaves the window
