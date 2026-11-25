@@ -23,8 +23,7 @@ type openFile struct {
 	move     *pathOp // the barrier between its saves and a rename or delete
 	path     string  // "" for the empty placeholder (nothing open)
 	doc      editor.Doc
-	crlf     bool           // line-ending style to write back
-	final    bool           // the file ends with a line ending
+	newFinal bool           // give a recovered buffer without a disk file a final newline
 	colors   *syntax.Colors // highlighting, per chunk; nil for plain text
 	coloring bool           // a highlighting pass is running for this file
 	lang     string
@@ -34,9 +33,10 @@ type openFile struct {
 	scroll   int        // first visible line
 	frac     float64    // and how far past its top the view is, 0 ≤ frac < 1 (smooth scrolling in a window)
 
-	ver   workspace.Version // what the buffer was read from or saved as
-	disk  *diskChange       // the file on disk is another version now
-	asked place             // the position it was last opened at
+	ver    workspace.Version    // what the buffer was read from or saved as
+	target workspace.FileTarget // where the path resolved when opened
+	disk   *diskChange          // the file on disk is another version now
+	asked  place                // the position it was last opened at
 
 	saving  bool
 	saveErr error
@@ -73,7 +73,7 @@ func loadFile(ctx context.Context, root, path, lang string) (loaded, error) {
 	if err != nil {
 		return loaded{}, err
 	}
-	l := loaded{file: f, text: buffer.New(f.Lines), lang: lang, origin: originIn(ctx, root, path)}
+	l := loaded{file: f, text: buffer.NewFile(f.Lines, f.CRLF, f.FinalNewline, f.AlternateEndings), lang: lang, origin: originIn(ctx, root, path)}
 	if l.colors = colorsFor(path, l.text, lang); l.colors != nil {
 		jobs := l.colors.Want(0, passLines)
 		l.colors.Apply(jobs, syntax.RunJobsForLanguage(path, lang, jobs, nil))
@@ -87,8 +87,8 @@ func (l loaded) openFile(path string, err error) *openFile {
 		return o
 	}
 	o.doc = editor.New(l.text)
-	o.ver = l.file.Version
-	o.crlf, o.final = l.file.CRLF, l.file.FinalNewline
+	o.ver, o.target = l.file.Version, l.file.Target
+	o.newFinal = !o.ver.Known() && l.file.FinalNewline
 	o.lang, o.colors, o.origin = l.lang, l.colors, l.origin
 	return o
 }
@@ -365,54 +365,58 @@ func (s *State) saveFile(f *openFile, fx flatte.Effects[State]) {
 	pathOp := s.pathOpFor(f)
 	if pathOp.moving.Load() {
 		s.notice = "File operation in progress"
+		f.saveErr = errPathMoved
+		s.continueSaves(fx)
 		return
 	}
 	generation := pathOp.generation.Load()
 	f.saving, f.saveErr = true, nil
 	f.doc.Checkpoint()
 	path, version, root := f.path, f.doc.Version(), s.root
-	text, crlf, final, was := f.doc.Text(), f.crlf, f.final, f.ver
+	text, newFinal, was, target := f.doc.Text(), f.newFinal, f.ver, f.target
 	flatte.Go(fx, "file.save",
-		func(context.Context) (workspace.Version, error) {
-			return withFileSystemLock(func() (workspace.Version, error) {
+		func(context.Context) (workspace.Saved, error) {
+			return withFileSystemLock(func() (workspace.Saved, error) {
 				if pathOp.moving.Load() || pathOp.generation.Load() != generation {
-					return workspace.Version{}, errPathMoved
+					return workspace.Saved{}, errPathMoved
 				}
-				if was.Known() {
-					if now, err := workspace.Current(onDisk(root, path), was); err == nil && !now.Same(was) {
-						return now, errChangedOnDisk
-					}
+				content := text.FileString()
+				if newFinal {
+					content += "\n"
 				}
-				return writeFileIn(root, path, text.LinesRange(nil, 0, text.Lines()), crlf, final)
+				return savePath(onDisk(root, path), content, was, target)
 			})
 		},
-		func(s *State, v workspace.Version, err error) {
-			g, ok := s.files[path]
-			if !ok && s.files[f.path] == f {
-				g, ok = f, true // renamed since: saved before that, or not at all
-			}
-			if !ok || s.root != root {
+		func(s *State, saved workspace.Saved, err error) {
+			if s.root != root {
 				return
 			}
-			g.saving = false
-			if errors.Is(err, errPathMoved) {
+			if s.files[f.path] != f { // closed since
+				s.continueSaves(fx)
 				return
 			}
-			g.saveErr = err
+			f.saving, f.saveErr = false, err
 			switch {
 			case err == nil:
-				g.doc.MarkSaved(version)
-				g.ver, g.disk = v, nil
-			case errors.Is(err, errChangedOnDisk):
-				g.disk = &diskChange{ver: v, blocked: true}
-				if g.closeAfterSave && s.tabIndex(path) >= 0 {
-					s.open(path, fx) // where it is asked
+				f.doc.MarkSaved(version)
+				f.ver, f.disk = saved.Version, nil
+				if f.path == path { // else renamed since, its target too
+					f.target = saved.Target
+				}
+			case errors.Is(err, workspace.ErrChangedOnDisk), errors.Is(err, workspace.ErrMoved):
+				f.disk = &diskChange{ver: saved.Version, blocked: true, moved: errors.Is(err, workspace.ErrMoved)}
+				if f.closeAfterSave && s.tabIndex(f.path) >= 0 {
+					s.open(f.path, fx) // where it is asked
 				}
 			}
-			s.closeSavedTabs(fx)
-			s.continueAfterSave(fx)
-			s.continueBranchAfterSave(fx)
+			s.continueSaves(fx)
 		})
+}
+
+func (s *State) continueSaves(fx flatte.Effects[State]) {
+	s.closeSavedTabs(fx)
+	s.continueAfterSave(fx)
+	s.continueBranchAfterSave(fx)
 }
 
 // ensureVisible scrolls so the cursor's line is on screen.

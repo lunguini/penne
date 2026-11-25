@@ -417,3 +417,20 @@ func TestADamagedStateIsSetAside(t *testing.T) {
 		t.Fatalf("a new state: %v %v", ok, err)
 	}
 }
+
+func TestRestoredEditsKeepOtherLinesEndings(t *testing.T) {
+	dir := withState(t)
+	root := restoreRoot(t, map[string]string{"a.txt": "one\r\ntwo\nthree\r\nfour\n"})
+	abs, _ := filepath.Abs(root)
+	if err := restore.Save(dir, abs, restore.Workspace{
+		Tabs: []restore.Tab{{Path: "a.txt"}}, Path: "a.txt", Unsaved: map[string]string{"a.txt": "one\ntwo\nTHREE\nfour"},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	d := launch(t, root)
+	d.Send(cmdChord('s'))
+	d.Settle()
+	if b, _ := os.ReadFile(filepath.Join(root, "a.txt")); string(b) != "one\r\ntwo\nTHREE\r\nfour\n" {
+		t.Fatalf("saved %q", b)
+	}
+}

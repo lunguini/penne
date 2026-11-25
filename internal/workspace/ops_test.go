@@ -4,6 +4,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"testing"
 )
@@ -100,6 +101,36 @@ func TestRenameDirectoryMovesSubtree(t *testing.T) {
 	if b, err := os.ReadFile(filepath.Join(root, "new", "sub", "a.txt")); err != nil || string(b) != "a" {
 		t.Fatalf("moved file = %q, %v", b, err)
 	}
+}
+
+func TestFileOperationsPreserveLiteralBackslash(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("backslash is a path separator")
+	}
+	root := t.TempDir()
+	const name = `a\b.txt`
+	write(t, root, name, "selected")
+	write(t, root, "a/b.txt", "neighbor")
+	t.Run("duplicate", func(t *testing.T) {
+		copy, err := Duplicate(root, name)
+		if err != nil || copy != `a\b copy.txt` {
+			t.Fatalf("duplicate = %q, %v", copy, err)
+		}
+		if b, err := os.ReadFile(filepath.Join(root, copy)); err != nil || string(b) != "selected" {
+			t.Fatalf("copy contains %q, %v", b, err)
+		}
+	})
+	t.Run("rename", func(t *testing.T) {
+		if err := Rename(root, name, "renamed.txt"); err != nil {
+			t.Fatal(err)
+		}
+		if b, err := os.ReadFile(filepath.Join(root, "renamed.txt")); err != nil || string(b) != "selected" {
+			t.Errorf("renamed file contains %q, %v", b, err)
+		}
+		if b, err := os.ReadFile(filepath.Join(root, "a", "b.txt")); err != nil || string(b) != "neighbor" {
+			t.Errorf("neighbor contains %q, %v", b, err)
+		}
+	})
 }
 
 func TestRenameCaseOnly(t *testing.T) {

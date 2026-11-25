@@ -68,6 +68,52 @@ func TestTerminalWheelScrollsBack(t *testing.T) {
 	}
 }
 
+func TestTerminalViewStaysOnItsLinesAtScrollbackLimit(t *testing.T) {
+	tm := &terminal{screen: term.NewScreen(20, 3, term.NewQueue())}
+	defer tm.screen.Close()
+	tm.screen.SetScrollback(10)
+	for i := 1; i <= 30; i++ {
+		tm.feed([]byte(fmt.Sprintf("line %d\r\n", i)))
+	}
+	tm.scrollBack(5)
+	shown := tm.screen.TextBack(tm.back)
+	tm.anchor = tm.screen.At(tm.back, 0, 0)
+	tm.sel = term.SpanOf(tm.anchor, tm.screen.At(tm.back, 7, 0))
+	want := tm.screen.SpanText(tm.sel)
+	tm.feed([]byte("line 31\r\nline 32\r\nline 33\r\nline 34\r\n"))
+	if got := tm.screen.TextBack(tm.back); got != shown {
+		t.Errorf("view = %q, want %q", got, shown)
+	}
+	if got := tm.screen.SpanText(tm.sel); got != want {
+		t.Errorf("selection = %q, want %q", got, want)
+	}
+	if tm.screen.At(tm.back, 0, 0) != tm.anchor {
+		t.Error("scrollback moved the drag anchor")
+	}
+	tm.feed([]byte("line 35\r\nline 36\r\n"))
+	if got := tm.screen.TextBack(tm.back); got != "line 25\nline 26\nline 27" {
+		t.Errorf("view after its first line was lost = %q", got)
+	}
+	if !tm.sel.Empty() {
+		t.Errorf("selection survived eviction: %q", tm.screen.SpanText(tm.sel))
+	}
+}
+
+func TestTerminalHistoryResetClearsSelection(t *testing.T) {
+	for _, reset := range []string{"\x1b[3J", "\x1b[?1049h\x1b[?1049l"} {
+		tm := &terminal{screen: term.NewScreen(20, 3, term.NewQueue())}
+		t.Cleanup(tm.screen.Close)
+		tm.feed([]byte("first\r\nsecond\r\nthird\r\n"))
+		tm.scrollBack(1)
+		tm.anchor = tm.screen.At(tm.back, 0, 0)
+		tm.sel = term.SpanOf(tm.anchor, tm.screen.At(tm.back, 5, 0))
+		tm.feed([]byte(reset + "new\r\nmore\r\noutput\r\n"))
+		if tm.back != 0 || !tm.sel.Empty() {
+			t.Errorf("%q: back = %d, selection = %q, anchor = %v", reset, tm.back, tm.screen.SpanText(tm.sel), tm.anchor)
+		}
+	}
+}
+
 // A program that asked for the mouse gets the wheel and clicks; Shift
 // keeps them for scrolling back.
 func TestTerminalMouseGoesToTheProgram(t *testing.T) {

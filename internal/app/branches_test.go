@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -331,6 +332,156 @@ func TestBranchMergeConflictOffersAbort(t *testing.T) {
 	}
 	if got, err := os.ReadFile(filepath.Join(root, "a.txt")); err != nil || string(got) != "main\n" {
 		t.Fatalf("main file after abort = %q, %v", got, err)
+	}
+}
+
+func TestBranchAbortConfirmsBeforeDiscardingResolutions(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		run  func(context.Context, string, string) error
+	}{{"Merge", vcs.Merge}, {"Rebase", vcs.Rebase}} {
+		t.Run(tc.name, func(t *testing.T) {
+			realBranches(t)
+			root := gitWorkspace(t, map[string]string{"a.txt": "base\n"}, nil)
+			path := filepath.Join(root, "a.txt")
+			write := func(text string) {
+				t.Helper()
+				if err := os.WriteFile(path, []byte(text), 0o644); err != nil {
+					t.Fatal(err)
+				}
+			}
+			appBranchGit(t, root, "switch", "-c", "topic")
+			write("topic\n")
+			appBranchGit(t, root, "commit", "-qam", "topic change")
+			appBranchGit(t, root, "switch", "main")
+			write("main\n")
+			appBranchGit(t, root, "commit", "-qam", "main change")
+			var conflict *vcs.ConflictError
+			if err := tc.run(context.Background(), root, "topic"); !errors.As(err, &conflict) {
+				t.Fatalf("expected a conflict, got %v", err)
+			}
+			write("staged resolution\n")
+			appBranchGit(t, root, "add", "a.txt")
+			write("unstaged resolution\n")
+			d := openWorkspace(t, root, 140)
+			d.Send(flatte.MenuEvent{ID: mBranches})
+			d.Settle()
+			label := "Abort " + tc.name
+			x, y := textAt(t, d, label)
+			d.Send(click(x, y))
+			d.Settle()
+			dialog, ok := d.Dialog()
+			if !ok || dialog.Alert == nil || dialog.Alert.Buttons[0] != label || !strings.Contains(dialog.Alert.Message, "a.txt") {
+				t.Fatalf("abort confirmation = %+v, %v", dialog, ok)
+			}
+			d.Answer(flatte.DialogResult{Button: 1})
+			d.Settle()
+			if got, err := os.ReadFile(path); err != nil || string(got) != "unstaged resolution\n" {
+				t.Fatalf("file after cancellation = %q, %v", got, err)
+			}
+			if got := appBranchGit(t, root, "show", ":a.txt"); got != "staged resolution" {
+				t.Fatalf("index after cancellation = %q", got)
+			}
+			if tc.name == "Merge" {
+				// Git refuses to abort a merge while the worktree differs from the staged resolution.
+				write("staged resolution\n")
+			}
+			x, y = textAt(t, d, label)
+			d.Send(click(x, y))
+			d.Settle()
+			d.Answer(flatte.DialogResult{Button: 0})
+			d.Settle()
+			if got, err := os.ReadFile(path); err != nil || string(got) != "main\n" {
+				t.Fatalf("file after confirmed abort = %q, %v (branch error %q)", got, err, d.State().branches.err)
+			}
+		})
+	}
+}
+
+func TestBranchRebaseConfirmsBeforeRewriting(t *testing.T) {
+	realBranches(t)
+	root := branchWorkspace(t)
+	prev := appBranchGit(t, root, "rev-parse", "HEAD")
+	d := openWorkspace(t, root, 140)
+	d.Send(flatte.MenuEvent{ID: mBranches})
+	d.Settle()
+	row := branchRowID(t, d.State(), "feature")
+	pick(t, d, row, "Rebase Current onto This")
+	d.Settle()
+	if dialog, ok := d.Dialog(); !ok || dialog.Alert == nil || dialog.Alert.Buttons[0] != "Rebase" {
+		t.Fatalf("rebase confirmation = %+v, %v", dialog, ok)
+	}
+	d.Answer(flatte.DialogResult{Button: 1})
+	d.Settle()
+	if got := appBranchGit(t, root, "rev-parse", "HEAD"); got != prev {
+		t.Fatalf("HEAD after cancellation = %s, want %s", got, prev)
+	}
+	pick(t, d, row, "Rebase Current onto This")
+	d.Answer(flatte.DialogResult{Button: 0})
+	d.Settle()
+	if got := appBranchGit(t, root, "rev-parse", "HEAD"); got != appBranchGit(t, root, "rev-parse", "refs/heads/feature") {
+		t.Fatalf("HEAD after confirmed rebase = %s", got)
+	}
+}
+
+func TestBranchPreparationReleasesRepositoryAfterItDisappears(t *testing.T) {
+	for _, action := range []string{"Checkout", "Push"} {
+		t.Run(action, func(t *testing.T) {
+			realBranches(t)
+			root := branchWorkspace(t)
+			d := openWorkspace(t, root, 140)
+			s := d.State()
+			d.Send(flatte.MenuEvent{ID: mBranches})
+			d.Settle()
+			if action == "Push" {
+				x, y := textAt(t, d, "Push")
+				d.Send(click(x, y))
+			} else {
+				d.Send(flatte.MenuEvent{ID: actBranchCheckout + actSep + "refs/heads/feature"})
+			}
+			if s.branches.busy == nil {
+				t.Fatal("branch preparation was not started")
+			}
+			s.branches.info = vcs.BranchState{}
+			s.branches.open = false
+			d.Settle()
+			if s.branchesHeld() {
+				t.Fatalf("finished action held the repository: busy=%v pending=%+v", s.branches.busy != nil, s.branches.pending)
+			}
+			if _, ok := d.Dialog(); ok {
+				t.Fatal("stale result opened a dialog")
+			}
+			if got := appBranchGit(t, root, "symbolic-ref", "HEAD"); got != "refs/heads/main" {
+				t.Fatalf("stale result changed HEAD to %q", got)
+			}
+		})
+	}
+}
+
+func TestBranchSaveDoesNotSwitchAReplacementRepository(t *testing.T) {
+	realBranches(t)
+	root, replacement := branchWorkspace(t), branchWorkspace(t)
+	d := openWorkspace(t, root, 140)
+	openAll(t, d, "a.txt")
+	typeText(d, "unsaved")
+	d.Send(flatte.MenuEvent{ID: mBranches})
+	d.Settle()
+	pick(t, d, branchRowID(t, d.State(), "feature"), "Checkout")
+	if dialog, ok := d.Dialog(); !ok || dialog.Alert == nil || dialog.Alert.Buttons[0] != "Save All and Switch" {
+		t.Fatalf("unsaved checkout dialog = %+v, %v", dialog, ok)
+	}
+	d.Answer(flatte.DialogResult{Button: 0})
+	state, err := vcs.Head(context.Background(), replacement)
+	if err != nil {
+		t.Fatal(err)
+	}
+	d.State().branches.info = state
+	d.Settle()
+	if got := appBranchGit(t, replacement, "symbolic-ref", "HEAD"); got != "refs/heads/main" {
+		t.Fatalf("late save switched the replacement repository to %q", got)
+	}
+	if b := d.State().branches; b.pending != nil || b.saving || b.busy != nil {
+		t.Fatalf("finished save left a pending checkout: %+v", b.pending)
 	}
 }
 

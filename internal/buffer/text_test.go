@@ -181,3 +181,16 @@ func BenchmarkNaiveLineArray100k(b *testing.B) {
 		ls = cp
 	}
 }
+
+func TestWithLines(t *testing.T) {
+	for _, c := range [][2][]string{
+		{{"a", "b", "c"}, {"a", "x", "y", "c"}}, {{"a", "b"}, {"a"}}, {{"a"}, {"a", "a"}},
+		{{"a", "b"}, {"b"}}, {{"a", "a"}, {"a", "a"}}, {{""}, {"x"}}, {{"x", "y"}, nil},
+	} {
+		got := NewFile(c[0], false, true, make([]bool, len(c[0]))).WithLines(c[1])
+		want := strings.Join(c[1], "\n")
+		if got.String() != want {
+			t.Errorf("%q with %q: %q", c[0], c[1], got.String())
+		}
+	}
+}

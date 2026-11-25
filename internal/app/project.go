@@ -80,5 +80,5 @@ func (s *State) setProject(path string) {
 // the repository it began in: the window turns to another after it.
 func (s *State) branchesHeld() bool {
 	b := &s.branches
-	return b.open || b.busy != "" || b.confirming || b.saving || b.pending != nil || s.branchWriteActive
+	return b.open || b.busy != nil || b.confirming != nil || b.saving || b.pending != nil || s.branchWriteActive
 }

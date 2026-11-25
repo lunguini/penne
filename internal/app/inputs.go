@@ -17,7 +17,7 @@ func (s *State) textInput() (string, *flatui.TextField) {
 		return idQuickOpenQuery, &s.quick.query
 	case s.branches.open:
 		switch {
-		case s.branches.busy != "" || s.branches.confirming:
+		case s.branches.busy != nil || s.branches.confirming != nil:
 			return "", nil
 		case s.branches.mode != "":
 			return idBranchInput, &s.branches.input

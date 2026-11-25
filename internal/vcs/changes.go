@@ -49,7 +49,7 @@ func Changes(ctx context.Context, dir string) (ChangeSet, error) {
 		return ChangeSet{}, ErrNoRepo
 	}
 	cs := ChangeSet{Top: top, Base: "HEAD"}
-	cs.Branch, _ = git(ctx, top, "symbolic-ref", "--short", "--quiet", "HEAD")
+	cs.Branch, _ = currentBranch(ctx, top)
 	head, err := git(ctx, top, "rev-parse", "--verify", "--quiet", "HEAD")
 	switch {
 	case err != nil:

@@ -68,6 +68,30 @@ func TestTreeCreateFileInlineAndOpen(t *testing.T) {
 	}
 }
 
+func TestTreeNamesPreserveLiteralBackslash(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("backslash is a path separator")
+	}
+	withState(t)
+	root := t.TempDir()
+	d := launch(t, root)
+	pick(t, d, idTreeBody, "New File…")
+	const name = `a\b.txt`
+	typeText(d, name)
+	d.Send(key(flatte.KeyEnter))
+	d.Settle()
+	if _, err := os.Stat(filepath.Join(root, name)); err != nil {
+		t.Fatalf("new file: %v", err)
+	}
+	pick(t, d, treeRowPrefix+name, "Rename…")
+	typeText(d, `a\c`)
+	d.Send(key(flatte.KeyEnter))
+	d.Settle()
+	if _, err := os.Stat(filepath.Join(root, `a\c.txt`)); err != nil {
+		t.Fatalf("renamed file: %v", err)
+	}
+}
+
 func TestTreeDuplicateFileOpensKeptCopy(t *testing.T) {
 	withState(t)
 	root := restoreRoot(t, map[string]string{"report.txt": "report\n"})
@@ -339,13 +363,13 @@ func TestRenameWaitsForOldPathSaveAndKeepsDirtyBuffer(t *testing.T) {
 	d.Send(key(flatte.KeyEnter))
 	d.Settle()
 	typeText(d, "!")
-	oldWrite := writeFileIn
+	oldSave := savePath
 	var writes []string
-	writeFileIn = func(root, path string, lines []string, crlf, final bool) (workspace.Version, error) {
+	savePath = func(path, content string, was workspace.Version, target workspace.FileTarget) (workspace.Saved, error) {
 		writes = append(writes, path)
-		return oldWrite(root, path, lines, crlf, final)
+		return oldSave(path, content, was, target)
 	}
-	t.Cleanup(func() { writeFileIn = oldWrite })
+	t.Cleanup(func() { savePath = oldSave })
 	d.Send(cmdChord('s'))
 	menu := ContextMenu(d.State(), treeRowPrefix+"a.txt")
 	var rename flatte.MenuItem

@@ -30,7 +30,7 @@ func OriginOf(ctx context.Context, dir string) (Origin, error) {
 	if o.Repo = strings.TrimSuffix(filepath.Base(common), ".git"); o.Repo == "" {
 		o.Repo = filepath.Base(filepath.Dir(common))
 	}
-	if b, err := git(ctx, dir, "symbolic-ref", "--short", "-q", "HEAD"); err == nil {
+	if b, err := currentBranch(ctx, dir); err == nil {
 		o.Branch = b
 	} else {
 		o.Branch, _ = git(ctx, dir, "rev-parse", "--short", "HEAD")

@@ -106,6 +106,51 @@ func TestListBranchesShowsTrackingAndOmitsTrackedRemote(t *testing.T) {
 	}
 }
 
+func TestListBranchesOmitsRemoteSymbolicRefs(t *testing.T) {
+	dir, run := branchRepo(t)
+	run("branch", "topic")
+	clone := filepath.Join(t.TempDir(), "clone")
+	branchRun(t, dir, "clone", "--local", dir, clone)
+	got, err := ListBranches(context.Background(), clone)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got.Remote) != 1 || got.Remote[0].Name != "origin/topic" {
+		t.Fatalf("remote branches = %+v", got.Remote)
+	}
+}
+
+func TestBranchNamesAreUnambiguousWhenTagsMatch(t *testing.T) {
+	dir, run := branchRepo(t)
+	run("branch", "topic")
+	run("tag", "main")
+	run("tag", "topic")
+	run("remote", "add", "origin", ".")
+	run("update-ref", "refs/remotes/origin/main", "HEAD")
+	run("tag", "origin/main")
+	run("branch", "--set-upstream-to=refs/remotes/origin/main", "main")
+	ctx := context.Background()
+	got, err := ListBranches(ctx, dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got.Local) != 2 || got.Local[0].Name != "main" || !got.Local[0].Current || got.Local[0].Upstream != "origin/main" || len(got.Remote) != 0 {
+		t.Fatalf("local branches = %+v, remote branches = %+v", got.Local, got.Remote)
+	}
+	if remote, target, set, err := PushTarget(ctx, dir, "main"); err != nil || remote != "origin" || target != "main" || set {
+		t.Fatalf("push target = %q, %q, %v, %v", remote, target, set, err)
+	}
+	if err := Checkout(ctx, dir, got.Local[1].Name); err != nil {
+		t.Fatal(err)
+	}
+	if _, branch, err := Place(ctx, dir); err != nil || branch != "topic" {
+		t.Fatalf("checked out branch = %q, %v", branch, err)
+	}
+	if changes, err := Changes(ctx, dir); err != nil || changes.Branch != "topic" {
+		t.Fatalf("changes branch = %q, %v", changes.Branch, err)
+	}
+}
+
 func TestCheckoutRemoteCreatesTrackingBranchAndRejectsDirtyBuffersViaStatus(t *testing.T) {
 	dir, run := branchRepo(t)
 	remote := filepath.Join(t.TempDir(), "origin.git")

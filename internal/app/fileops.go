@@ -60,9 +60,10 @@ type treeOperation struct {
 }
 
 type treeOpResult struct {
-	tree    workspace.Tree
-	created string
-	scanErr error
+	tree          workspace.Tree
+	created       string
+	movedFrom, to string
+	scanErr       error
 }
 
 type pathOp struct {
@@ -73,7 +74,7 @@ type pathOp struct {
 var (
 	fileSystemMu sync.Mutex
 	moveToTrash  = workspace.MoveToTrash
-	writeFileIn  = writeIn
+	savePath     = workspace.SavePath
 	errPathMoved = errors.New("file path changed")
 )
 
@@ -295,16 +296,16 @@ func (e *treeEdit) nameInitial() string {
 }
 
 func validTreeName(kind treeOpKind, name string) (string, error) {
+	name = filepath.ToSlash(name)
 	if strings.ContainsRune(name, 0) || name == "." || name == ".." {
 		return "", errors.New("choose a file or folder name")
 	}
 	if kind == treeRename {
-		if strings.ContainsAny(name, `/\`) || name == "" {
+		if strings.ContainsRune(name, '/') || name == "" {
 			return "", errors.New("a renamed item must have one name")
 		}
 		return name, nil
 	}
-	name = strings.ReplaceAll(name, `\`, "/")
 	if name == "" || strings.HasPrefix(name, "/") || filepath.IsAbs(filepath.FromSlash(name)) || filepath.VolumeName(filepath.FromSlash(name)) != "" {
 		return "", errors.New("choose a path inside this folder")
 	}
@@ -536,6 +537,10 @@ func (s *State) runTreeOperation(op *treeOperation, fx flatte.Effects[State]) {
 			case treeCreateDir:
 				err = workspace.CreateDir(op.root, op.to)
 			case treeRename:
+				from := filepath.Join(op.root, filepath.FromSlash(op.from))
+				to := filepath.Join(op.root, filepath.FromSlash(op.to))
+				result.movedFrom = filepath.Join(realPath(filepath.Dir(from)), filepath.Base(from))
+				result.to = filepath.Join(realPath(filepath.Dir(to)), filepath.Base(to))
 				err = workspace.Rename(op.root, op.from, op.to)
 			case treeDuplicate:
 				result.created, err = workspace.DuplicateAvoiding(op.root, op.from, op.occupied)
@@ -581,7 +586,7 @@ func (s *State) runTreeOperation(op *treeOperation, fx flatte.Effects[State]) {
 			return
 		}
 		if op.kind == treeRename {
-			s.renameTreePaths(op.from, op.to, op.root, fx)
+			s.renameTreePaths(op.from, op.to, op.root, result.movedFrom, result.to, fx)
 		}
 		if op.kind == treeTrash {
 			s.closeTrashed(op, fx)
@@ -703,7 +708,7 @@ func (s *State) applyTreeOperationScan(root string, tree workspace.Tree) {
 	}
 }
 
-func (s *State) renameTreePaths(from, to, root string, fx flatte.Effects[State]) {
+func (s *State) renameTreePaths(from, to, root, movedFrom, movedTo string, fx flatte.Effects[State]) {
 	oldID, newID := s.treePath(root, from), s.treePath(root, to)
 	var expanded []string
 	for _, row := range s.tree.VisibleRows() {
@@ -734,7 +739,8 @@ func (s *State) renameTreePaths(from, to, root string, fx flatte.Effects[State])
 			continue
 		}
 		if next != path {
-			f.path, f.saving = next, false // a save is over, or will find the path moved
+			f.path = next
+			f.target = f.target.Renamed(movedFrom, movedTo)
 			renamed = append(renamed, f)
 		}
 		if f.move != nil {

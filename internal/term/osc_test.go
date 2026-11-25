@@ -48,3 +48,32 @@ func TestTitles(t *testing.T) {
 		t.Errorf("fed bytes changed: %q", p)
 	}
 }
+
+func TestWorkingDirectoryWithC1ByteInACharacter(t *testing.T) {
+	const dir = "file:///tmp/✳❳"
+	for _, end := range []string{"\x07", "\x1b\\", "\x9c"} {
+		out := "a\x1b]7;" + dir + end + "b"
+		for _, step := range []int{1, 2, 3, len(out)} {
+			s := NewScreen(40, 2, NewQueue())
+			for i := 0; i < len(out); i += step {
+				s.Feed([]byte(out[i:min(i+step, len(out))]))
+			}
+			if got := s.Dir(); got != dir {
+				t.Errorf("end %q, %d at a time: working directory %q, want %q", end, step, got, dir)
+			}
+			if got := s.Text(); got != "ab\n" {
+				t.Errorf("end %q, %d at a time: screen %q", end, step, got)
+			}
+			s.Close()
+		}
+	}
+}
+
+func TestWorkingDirectoryIgnoresOtherStrings(t *testing.T) {
+	s := NewScreen(40, 2, NewQueue())
+	defer s.Close()
+	s.Feed([]byte("\x9d7;file:///tmp/✳\x9c\x1bPq\x9d7;file:///tmp/other\x07\x1b\\"))
+	if got := s.Dir(); got != "file:///tmp/✳" {
+		t.Errorf("working directory = %q", got)
+	}
+}

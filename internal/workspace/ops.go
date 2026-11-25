@@ -200,7 +200,7 @@ func rooted(root, rel string) (string, []string, error) {
 	if rel == "" || strings.ContainsRune(rel, 0) {
 		return "", nil, fmt.Errorf("path %q: invalid path", rel)
 	}
-	rel = strings.ReplaceAll(rel, `\`, "/")
+	rel = filepath.ToSlash(rel)
 	if filepath.IsAbs(filepath.FromSlash(rel)) || filepath.VolumeName(filepath.FromSlash(rel)) != "" {
 		return "", nil, fmt.Errorf("path %q: path escapes root", rel)
 	}

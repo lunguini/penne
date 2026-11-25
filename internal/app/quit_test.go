@@ -124,6 +124,32 @@ func TestQuitSaveAllStaysWhenASaveFails(t *testing.T) {
 	}
 }
 
+func TestQuitSaveAllCancelsWhenFileMoves(t *testing.T) {
+	for _, when := range []string{"before save", "during save"} {
+		t.Run(when, func(t *testing.T) {
+			d, _ := editing(t, "README.md")
+			typeText(d, "x")
+			s := d.State()
+			move := s.pathOpFor(s.file)
+			d.Send(flatte.QuitRequest{})
+			if when == "before save" {
+				move.moving.Store(true)
+			}
+			d.Answer(flatte.DialogResult{Button: quitSaveAll})
+			if when == "during save" {
+				move.generation.Add(1)
+			}
+			d.Settle()
+			move.moving.Store(false)
+			d.Send(cmdKey('s'))
+			d.Settle()
+			if d.Quit() || s.quitAfterSave || s.file.doc.Dirty() {
+				t.Fatalf("quit=%v pending=%v dirty=%v after later save", d.Quit(), s.quitAfterSave, s.file.doc.Dirty())
+			}
+		})
+	}
+}
+
 func TestUnsavedTitle(t *testing.T) {
 	mk := func(paths ...string) []*openFile {
 		var out []*openFile

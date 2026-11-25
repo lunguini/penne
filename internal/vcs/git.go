@@ -54,6 +54,11 @@ func git(ctx context.Context, dir string, args ...string) (string, error) {
 	return strings.TrimSpace(string(out)), err
 }
 
+func currentBranch(ctx context.Context, dir string) (string, error) {
+	ref, err := git(ctx, dir, "symbolic-ref", "--quiet", "HEAD")
+	return strings.TrimPrefix(ref, "refs/heads/"), err
+}
+
 // Quiet are the options every git command runs with: no program the
 // repository names watches its files (nothing was asked for yet), and a
 // directory made to look like a bare repository is not one.

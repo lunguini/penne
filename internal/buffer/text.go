@@ -34,16 +34,27 @@ type Text struct {
 	starts []int      // starts[i] = index of chunks[i]'s first line
 	lines  int
 	bytes  int // sum of line lengths (line endings excluded)
+
+	crlf, final bool
+	ends        [][]bool // alternate endings, chunked like lines; nil for uniform text
 }
 
 // New returns a Text holding lines (copied). No lines means one empty line.
 func New(lines []string) Text {
+	return NewFile(lines, false, false, nil)
+}
+
+// NewFile records the default ending and any lines using the other ending.
+func NewFile(lines []string, crlf, final bool, alternate []bool) Text {
 	if len(lines) == 0 {
 		lines = []string{""}
 	}
-	var t Text
+	t := Text{crlf: crlf, final: final}
 	t.chunks = chunk(append([]string(nil), lines...))
 	t.index()
+	if len(alternate) > 0 {
+		t.ends = splitEndings(append([]bool(nil), alternate...), t.chunks)
+	}
 	for _, l := range lines {
 		t.bytes += len(l)
 	}
@@ -64,6 +75,9 @@ func (t Text) Lines() int {
 
 // Len is the number of bytes, line endings excluded.
 func (t Text) Len() int { return t.bytes }
+
+// CRLF reports the default ending used for a new line.
+func (t Text) CRLF() bool { return t.crlf }
 
 // Line returns line i, or "" when i is out of range.
 func (t Text) Line(i int) string {
@@ -93,6 +107,25 @@ func (t Text) String() string {
 				b.WriteByte('\n')
 			}
 			b.WriteString(l)
+		}
+	}
+	return b.String()
+}
+
+// FileString joins lines with their original endings where present.
+func (t Text) FileString() string {
+	var b strings.Builder
+	b.Grow(t.bytes + t.lines)
+	for i, c := range t.chunks {
+		for j, line := range c {
+			b.WriteString(line)
+			if t.final || t.starts[i]+j+1 < t.lines {
+				alternate := t.ends != nil && t.ends[i][j]
+				if t.crlf != alternate {
+					b.WriteByte('\r')
+				}
+				b.WriteByte('\n')
+			}
 		}
 	}
 	return b.String()
@@ -168,6 +201,10 @@ func (t Text) splice(lo, hi int, repl []string) Text {
 		last = t.starts[b]
 	}
 	seg := make([]string, 0, last-first-(hi-lo)+len(repl))
+	var ends []bool
+	if t.ends != nil {
+		ends = make([]bool, 0, cap(seg))
+	}
 	removed, added := 0, 0
 	for c := a; c < b; c++ {
 		for j, l := range t.chunks[c] {
@@ -175,22 +212,65 @@ func (t Text) splice(lo, hi int, repl []string) Text {
 			switch {
 			case i == lo:
 				seg = append(seg, repl...)
+				if t.ends != nil {
+					// Only the last replacement line retains an existing break.
+					c := sort.Search(len(t.starts), func(k int) bool { return t.starts[k] >= hi }) - 1
+					ends = ends[:len(ends)+len(repl)]
+					ends[len(ends)-1] = t.ends[c][hi-1-t.starts[c]]
+				}
 				fallthrough
 			case i > lo && i < hi:
 				removed += len(l)
 			default:
 				seg = append(seg, l)
+				if t.ends != nil {
+					ends = append(ends, t.ends[c][j])
+				}
 			}
 		}
 	}
 	for _, l := range repl {
 		added += len(l)
 	}
-	out := Text{bytes: t.bytes - removed + added, chunks: make([][]string, 0, len(t.chunks)+len(seg)/chunkTarget+1)}
+	changed := chunk(seg)
+	out := Text{bytes: t.bytes - removed + added, chunks: make([][]string, 0, len(t.chunks)+len(seg)/chunkTarget+1), crlf: t.crlf, final: t.final}
 	out.chunks = append(out.chunks, t.chunks[:a]...)
-	out.chunks = append(out.chunks, chunk(seg)...)
+	out.chunks = append(out.chunks, changed...)
 	out.chunks = append(out.chunks, t.chunks[b:]...)
+	if t.ends != nil {
+		out.ends = make([][]bool, 0, len(out.chunks))
+		out.ends = append(out.ends, t.ends[:a]...)
+		out.ends = append(out.ends, splitEndings(ends, changed)...)
+		out.ends = append(out.ends, t.ends[b:]...)
+	}
 	out.index()
+	return out
+}
+
+// WithLines is t with lines as its text; lines at its start and end that
+// stay keep their endings.
+func (t Text) WithLines(lines []string) Text {
+	if len(lines) == 0 {
+		lines = []string{""}
+	}
+	n, most := t.Lines(), min(t.Lines(), len(lines))
+	a := 0
+	for a < most-1 && t.Line(a) == lines[a] {
+		a++
+	}
+	z := 0
+	for z < most-1-a && t.Line(n-1-z) == lines[len(lines)-1-z] {
+		z++
+	}
+	return t.splice(a, n-z, lines[a:len(lines)-z])
+}
+
+func splitEndings(ends []bool, chunks [][]string) [][]bool {
+	out := make([][]bool, 0, len(chunks))
+	for _, c := range chunks {
+		out = append(out, ends[:len(c):len(c)])
+		ends = ends[len(c):]
+	}
 	return out
 }
 

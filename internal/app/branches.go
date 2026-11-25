@@ -50,9 +50,9 @@ type branchesState struct {
 	mode       string
 	start      string
 	target     string
-	busy       string
+	busy       *string // also identifies the command that owns this label
 	err        string
-	confirming bool
+	confirming *flatte.AlertDialog
 	pending    *branchAction
 	saving     bool
 }
@@ -66,6 +66,7 @@ type branchAction struct {
 	kind   string
 	name   string
 	start  string
+	top    string
 	remote bool
 }
 
@@ -125,7 +126,7 @@ func (s *State) branchTick(fx flatte.Effects[State]) {
 		}
 		return
 	}
-	if s.branchWriteActive || s.branches.busy != "" || s.branches.polling {
+	if s.branchWriteActive || s.branches.busy != nil || s.branches.polling {
 		return
 	}
 	s.branches.polling = true
@@ -138,7 +139,7 @@ func (s *State) branchTick(fx flatte.Effects[State]) {
 				return
 			}
 			s.branches.polling = false
-			if s.branches.info.Top != dir || s.branchWriteActive || s.branches.busy != "" {
+			if s.branches.info.Top != dir || s.branchWriteActive || s.branches.busy != nil {
 				return
 			}
 			if err != nil { // the repository is gone, or another
@@ -255,9 +256,9 @@ func (s *State) branchMove(n int) {
 
 func (s *State) branchKey(k flatte.KeyEvent, fx flatte.Effects[State]) {
 	b := &s.branches
-	if b.confirming || b.busy != "" {
-		if k.Key == flatte.KeyEscape && b.busy == "" {
-			b.confirming = false
+	if b.confirming != nil || b.busy != nil {
+		if k.Key == flatte.KeyEscape && b.busy == nil {
+			b.confirming = nil
 		}
 		return
 	}
@@ -306,7 +307,7 @@ func (s *State) branchMouse(m flatte.MouseEvent, fx flatte.Effects[State]) {
 	if m.Button != flatte.MouseLeft {
 		return
 	}
-	if s.branches.confirming || s.branches.busy != "" {
+	if s.branches.confirming != nil || s.branches.busy != nil {
 		return
 	}
 	switch {
@@ -322,8 +323,7 @@ func (s *State) branchMouse(m flatte.MouseEvent, fx flatte.Effects[State]) {
 	case m.Target == "branch.push":
 		s.branchPush(fx)
 	case m.Target == "branch.abort":
-		op := s.branches.info.Operation
-		s.branchWrite("Aborting…", func(ctx context.Context, dir string) error { return vcs.Abort(ctx, dir, op) }, nil, true, fx)
+		s.confirmBranchAbort(fx)
 	case strings.HasPrefix(m.Target, branchRowPrefix):
 		if i, err := strconv.Atoi(strings.TrimPrefix(m.Target, branchRowPrefix)); err == nil {
 			choices := s.branchChoices()
@@ -366,8 +366,10 @@ func (s *State) branchPanel(frameW, frameH int, g bool) layout.Node {
 		branchButton("branch.pull", "Pull", btnH),
 		branchButton("branch.push", "Push", btnH),
 	}})
-	busy := b.busy
-	if busy == "" && s.branchWriteActive {
+	busy := ""
+	if b.busy != nil {
+		busy = *b.busy
+	} else if s.branchWriteActive {
 		busy = "Git operation finishing…"
 	}
 	if busy != "" {
@@ -473,33 +475,54 @@ func (s *State) branchSubmit(fx flatte.Effects[State]) {
 	}
 }
 
+func (s *State) branchAvailable() bool {
+	b := &s.branches
+	return !s.branchWriteActive && b.busy == nil && b.confirming == nil && !b.saving && b.info.Top != ""
+}
+
+func (s *State) startBranchBusy(label string) *string {
+	s.branches.busy, s.branches.err = &label, ""
+	return &label
+}
+
+func (s *State) finishBranchBusy(label *string, dir string) bool {
+	if s.branches.busy != label {
+		return false
+	}
+	s.branches.busy = nil
+	return s.branches.info.Top == dir
+}
+
+func (s *State) branchConfirm(fx flatte.Effects[State], name string, dialog flatte.AlertDialog, confirm func(*State)) {
+	dir := s.branches.info.Top
+	s.branches.confirming = &dialog
+	flatte.Alert(fx, name, dialog, func(s *State, button int, err error) {
+		if s.branches.confirming != &dialog {
+			return
+		}
+		s.branches.confirming = nil
+		if s.branches.info.Top != dir {
+			return
+		}
+		if err != nil {
+			s.branches.err = err.Error()
+		} else if button == 0 {
+			confirm(s)
+		}
+	})
+}
+
 func (s *State) requestBranchCheckout(a branchAction, fx flatte.Effects[State]) {
-	if s.branchWriteActive || s.branches.busy != "" || s.branches.confirming || s.branches.info.Top == "" {
+	if !s.branchAvailable() {
 		return
 	}
 	if a.kind == actBranchCheckout && !a.remote && a.name == s.branches.info.Branch {
 		return
 	}
-	s.branches.pending = &a
-	dirty := s.branchDirtyBuffers()
-	if len(dirty) > 0 {
-		root := s.root
-		s.branches.confirming = true
-		flatte.Alert(fx, "branches.save", flatte.AlertDialog{Title: "Save changes before switching?", Message: "Save All and Switch saves open files in this repository before changing branches.", Buttons: []string{"Save All and Switch", "Cancel"}}, func(s *State, button int, err error) {
-			if s.root != root {
-				return
-			}
-			s.branches.confirming = false
-			if err != nil {
-				s.branches.pending = nil
-				s.branches.err = err.Error()
-				return
-			}
-			if button != 0 {
-				s.branches.pending = nil
-				return
-			}
-			s.branches.saving = true
+	if len(s.branchDirtyBuffers()) > 0 {
+		s.branchConfirm(fx, "branches.save", flatte.AlertDialog{Title: "Save changes before switching?", Message: "Save All and Switch saves open files in this repository before changing branches.", Buttons: []string{"Save All and Switch", "Cancel"}}, func(s *State) {
+			a.top = s.branches.info.Top
+			s.branches.saving, s.branches.pending = true, &a
 			for _, f := range s.branchDirtyBuffers() {
 				s.saveFile(f, fx)
 			}
@@ -529,12 +552,19 @@ func (s *State) continueBranchAfterSave(fx flatte.Effects[State]) {
 	if !s.branches.saving || s.branches.pending == nil {
 		return
 	}
-	for _, f := range s.branchDirtyBuffers() {
+	if s.branches.pending.top != s.branches.info.Top {
+		s.branches.saving, s.branches.pending = false, nil
+		return
+	}
+	dirty := s.branchDirtyBuffers()
+	for _, f := range dirty {
 		if f.saveErr != nil {
 			s.branches.saving, s.branches.pending = false, nil
 			s.branches.err = "Could not save " + baseName(f.path) + ": " + f.saveErr.Error()
 			return
 		}
+	}
+	for _, f := range dirty {
 		if f.saving {
 			return
 		}
@@ -549,17 +579,15 @@ func (s *State) continueBranchAfterSave(fx flatte.Effects[State]) {
 }
 
 func (s *State) checkBranchDisk(a branchAction, fx flatte.Effects[State]) {
-	root, dir := s.root, s.branches.info.Top
-	s.branches.busy, s.branches.err = "Checking out…", ""
+	dir := s.branches.info.Top
+	busy := s.startBranchBusy("Checking out…")
 	flatte.Go(fx, "branches.checkout-check",
 		func(ctx context.Context) (bool, error) { return vcs.WorkingTreeDirty(ctx, dir) },
 		func(s *State, dirty bool, err error) {
-			if s.root != root || s.branches.info.Top != dir {
+			if !s.finishBranchBusy(busy, dir) {
 				return
 			}
-			s.branches.busy = ""
 			if err != nil {
-				s.branches.pending = nil
 				s.branches.err = err.Error()
 				return
 			}
@@ -571,15 +599,10 @@ func (s *State) checkBranchDisk(a branchAction, fx flatte.Effects[State]) {
 				s.branchWriteAction(a, fx)
 				return
 			}
-			s.branches.confirming = true
-			flatte.Alert(fx, "branches.disk", flatte.AlertDialog{Title: "Uncommitted changes", Message: "Git will carry these changes over or refuse the switch.", Buttons: []string{"Switch anyway", "Cancel"}}, func(s *State, button int, err error) {
-				if s.root != root || s.branches.info.Top != dir {
-					return
-				}
-				s.branches.confirming, s.branches.pending = false, nil
-				if err != nil {
-					s.branches.err = err.Error()
-				} else if button == 0 {
+			s.branchConfirm(fx, "branches.disk", flatte.AlertDialog{Title: "Uncommitted changes", Message: "Git will carry these changes over or refuse the switch.", Buttons: []string{"Switch anyway", "Cancel"}}, func(s *State) {
+				if len(s.branchDirtyBuffers()) > 0 {
+					s.requestBranchCheckout(a, fx)
+				} else {
 					s.branchWriteAction(a, fx)
 				}
 			})
@@ -587,9 +610,6 @@ func (s *State) checkBranchDisk(a branchAction, fx flatte.Effects[State]) {
 }
 
 func (s *State) branchWriteAction(a branchAction, fx flatte.Effects[State]) {
-	if a.kind == actBranchCheckout || a.kind == actBranchNew {
-		s.branches.pending = nil
-	}
 	s.branchWrite("Checking out…", func(ctx context.Context, dir string) error {
 		if a.kind == actBranchNew {
 			return vcs.CreateBranch(ctx, dir, a.name, a.start)
@@ -609,23 +629,15 @@ func (s *State) branchDelete(name string, force bool, fx flatte.Effects[State]) 
 	s.branchWrite("Deleting…", func(ctx context.Context, dir string) error { return vcs.DeleteBranch(ctx, dir, name, force) }, func(err error, fx flatte.Effects[State]) {
 		var notMerged *vcs.NotMergedError
 		if !force && errors.As(err, &notMerged) {
-			root := s.root
-			s.branches.confirming = true
-			flatte.Alert(fx, "branches.delete", flatte.AlertDialog{Title: "Branch is not merged", Message: notMerged.Error(), Buttons: []string{"Force Delete", "Cancel"}}, func(s *State, button int, dialogErr error) {
-				if s.root != root {
-					return
-				}
-				s.branches.confirming = false
-				if dialogErr == nil && button == 0 {
-					s.branchDelete(name, true, fx)
-				}
+			s.branchConfirm(fx, "branches.delete", flatte.AlertDialog{Title: "Branch is not merged", Message: notMerged.Error(), Buttons: []string{"Force Delete", "Cancel"}}, func(s *State) {
+				s.branchDelete(name, true, fx)
 			})
 		}
 	}, false, fx)
 }
 
 func (s *State) branchPush(fx flatte.Effects[State]) {
-	if s.branchWriteActive || s.branches.busy != "" || s.branches.confirming {
+	if !s.branchAvailable() {
 		return
 	}
 	branch := s.branches.info.Branch
@@ -633,8 +645,8 @@ func (s *State) branchPush(fx flatte.Effects[State]) {
 		s.branches.err = "Check out a local branch before pushing"
 		return
 	}
-	root, dir := s.root, s.branches.info.Top
-	s.branches.busy, s.branches.err = "Preparing push…", ""
+	dir := s.branches.info.Top
+	busy := s.startBranchBusy("Preparing push…")
 	flatte.Go(fx, "branches.push-target",
 		func(ctx context.Context) (struct {
 			remote, branch string
@@ -650,54 +662,43 @@ func (s *State) branchPush(fx flatte.Effects[State]) {
 			remote, branch string
 			setUpstream    bool
 		}, err error) {
-			if s.root != root || s.branches.info.Top != dir {
+			if !s.finishBranchBusy(busy, dir) || s.branches.info.Branch != branch {
 				return
 			}
-			s.branches.busy = ""
 			if err != nil {
 				s.branches.err = err.Error()
 				return
 			}
-			push := func() {
+			push := func(s *State) {
+				if s.branches.info.Branch != branch {
+					return
+				}
 				s.branchWrite("Pushing…", func(ctx context.Context, dir string) error {
 					return vcs.Push(ctx, dir, target.remote, branch, target.branch, target.setUpstream)
 				}, nil, false, fx)
 			}
 			if !target.setUpstream {
-				push()
+				push(s)
 				return
 			}
-			s.branches.confirming = true
-			flatte.Alert(fx, "branches.push-confirm", flatte.AlertDialog{Title: "Set branch upstream", Message: "Push " + branch + " to " + target.remote + "/" + target.branch + " and set its upstream?", Buttons: []string{"Push", "Cancel"}}, func(s *State, button int, dialogErr error) {
-				if s.root != root {
-					return
-				}
-				s.branches.confirming = false
-				if dialogErr == nil && button == 0 {
-					s.branchWrite("Pushing…", func(ctx context.Context, dir string) error {
-						return vcs.Push(ctx, dir, target.remote, branch, target.branch, true)
-					}, nil, false, fx)
-				}
-			})
+			s.branchConfirm(fx, "branches.push-confirm", flatte.AlertDialog{Title: "Set branch upstream", Message: "Push " + branch + " to " + target.remote + "/" + target.branch + " and set its upstream?", Buttons: []string{"Push", "Cancel"}}, push)
 		})
 }
 
 func (s *State) branchWrite(label string, work func(context.Context, string) error, onError func(error, flatte.Effects[State]), refresh bool, fx flatte.Effects[State]) {
-	if s.branchWriteActive || s.branches.busy != "" || s.branches.confirming || s.branches.info.Top == "" {
+	if !s.branchAvailable() {
 		return
 	}
-	root, dir := s.root, s.branches.info.Top
-	s.branches.busy, s.branches.err = label, ""
+	dir := s.branches.info.Top
+	busy := s.startBranchBusy(label)
 	s.branchWriteActive = true
 	flatte.Go(fx, "branches.write",
 		func(ctx context.Context) (struct{}, error) { return struct{}{}, work(ctx, dir) },
 		func(s *State, _ struct{}, err error) {
 			s.branchWriteActive = false
-			if s.root != root || s.branches.info.Top != dir {
-				s.branches.busy = ""
+			if !s.finishBranchBusy(busy, dir) {
 				return
 			}
-			s.branches.busy = ""
 			if err != nil {
 				s.branches.err = err.Error()
 				s.loadBranches(fx)
@@ -721,24 +722,88 @@ func (s *State) branchWrite(label string, work func(context.Context, string) err
 }
 
 func (s *State) branchConflict(conflict *vcs.ConflictError, fx flatte.Effects[State]) {
-	name := "Merge"
+	name, op := "Merge", "merging"
 	if conflict.Operation == "rebase" {
-		name = "Rebase"
+		name, op = "Rebase", "rebasing"
 	}
-	root := s.root
-	s.branches.confirming = true
-	flatte.Alert(fx, "branches.conflict", flatte.AlertDialog{Title: conflict.Error(), Message: "Abort the " + strings.ToLower(name) + " or keep resolving the conflicts?", Buttons: []string{"Abort " + name, "Keep Resolving"}}, func(s *State, button int, err error) {
-		if s.root != root {
+	s.branchConfirm(fx, "branches.conflict", flatte.AlertDialog{
+		Title: conflict.Error(), Message: abortWarning, Buttons: []string{"Abort " + name, "Keep Resolving"},
+	}, func(s *State) { s.branchAbort(op, fx) })
+}
+
+const abortWarning = "Aborting discards staged and unstaged conflict resolutions."
+
+func (s *State) confirmBranchAbort(fx flatte.Effects[State]) {
+	dir, op := s.branches.info.Top, s.branches.info.Operation
+	if !s.branchAvailable() || op == "" || !s.branchAbortReady() {
+		return
+	}
+	label := "Abort Merge"
+	if op == "rebasing" {
+		label = "Abort Rebase"
+	}
+	busy := s.startBranchBusy("Checking changes…")
+	flatte.Go(fx, "branches.abort-check",
+		func(ctx context.Context) ([]string, error) { return vcs.TrackedChanges(ctx, dir) },
+		func(s *State, paths []string, err error) {
+			if !s.finishBranchBusy(busy, dir) || s.branches.info.Operation != op {
+				return
+			}
+			if err != nil {
+				s.branches.err = err.Error()
+				return
+			}
+			message := abortWarning
+			if len(paths) > 0 {
+				message += "\n\nTracked files with changes"
+				const shown = 8
+				for _, path := range paths[:min(len(paths), shown)] {
+					message += "\n" + strconv.Quote(path)
+				}
+				if len(paths) > shown {
+					message += fmt.Sprintf("\n… and %d more", len(paths)-shown)
+				}
+			}
+			s.branchConfirm(fx, "branches.abort", flatte.AlertDialog{Title: label + "?", Message: message, Buttons: []string{label, "Cancel"}}, func(s *State) {
+				if s.branches.info.Operation == op {
+					s.branchAbort(op, fx)
+				}
+			})
+		})
+}
+
+func (s *State) branchAbortReady() bool {
+	if len(s.branchDirtyBuffers()) > 0 {
+		s.branches.err = "Save open changes in this repository before aborting."
+		return false
+	}
+	return true
+}
+
+func (s *State) branchAbort(op string, fx flatte.Effects[State]) {
+	if s.branchAbortReady() {
+		s.branchWrite("Aborting…", func(ctx context.Context, dir string) error { return vcs.Abort(ctx, dir, op) }, nil, true, fx)
+	}
+}
+
+func (s *State) confirmBranchRebase(ref string, fx flatte.Effects[State]) {
+	if !s.branchAvailable() {
+		return
+	}
+	current := s.branches.info.Branch
+	target, local := strings.CutPrefix(ref, "refs/heads/")
+	if !local {
+		target = strings.TrimPrefix(ref, "refs/remotes/")
+	}
+	s.branchConfirm(fx, "branches.rebase", flatte.AlertDialog{
+		Title:   "Rebase " + current + " onto " + target + "?",
+		Message: "Rebasing can rewrite the current branch’s commit history.",
+		Buttons: []string{"Rebase", "Cancel"},
+	}, func(s *State) {
+		if s.branches.info.Branch != current {
 			return
 		}
-		s.branches.confirming = false
-		if err == nil && button == 0 {
-			op := "merging"
-			if conflict.Operation == "rebase" {
-				op = "rebasing"
-			}
-			s.branchWrite("Aborting…", func(ctx context.Context, dir string) error { return vcs.Abort(ctx, dir, op) }, nil, true, fx)
-		}
+		s.branchWrite("Rebasing…", func(ctx context.Context, dir string) error { return vcs.Rebase(ctx, dir, ref) }, nil, true, fx)
 	})
 }
 
@@ -826,7 +891,7 @@ func (s *State) branchContextAction(kind, arg string, fx flatte.Effects[State]) 
 	case actBranchMerge:
 		s.branchWrite("Merging…", func(ctx context.Context, dir string) error { return vcs.Merge(ctx, dir, arg) }, nil, true, fx)
 	case actBranchRebase:
-		s.branchWrite("Rebasing…", func(ctx context.Context, dir string) error { return vcs.Rebase(ctx, dir, arg) }, nil, true, fx)
+		s.confirmBranchRebase(arg, fx)
 	case actBranchRename:
 		s.branches.mode, s.branches.target, s.branches.input = "rename", arg, flatui.TextField{}
 	case actBranchDelete:

@@ -19,19 +19,12 @@ import (
 // absolute path. Files of other repositories open beside the workspace's:
 // the tree, the terminals and the agents stay.
 
-// readIn and writeIn are a file's as named.
+// readIn reads a file as named.
 func readIn(root, path string) (workspace.File, error) {
 	if filepath.IsAbs(path) {
 		return workspace.ReadPath(path)
 	}
 	return workspace.ReadFile(root, path)
-}
-
-func writeIn(root, path string, lines []string, crlf, final bool) (workspace.Version, error) {
-	if filepath.IsAbs(path) {
-		return workspace.WritePath(path, lines, crlf, final)
-	}
-	return workspace.WriteFile(root, path, lines, crlf, final)
 }
 
 // nameIn is how the file at abs is named with the workspace at root: one

@@ -422,8 +422,7 @@ func (s *State) loadRestored(path string, fx flatte.Effects[State]) {
 			}
 			// The history starts at the disk's text: undo goes back to it.
 			doc := editor.New(l.text)
-			doc.SelectAll()
-			doc.Insert(kept.text)
+			doc.ReplaceText(l.text.WithLines(strings.Split(kept.text, "\n")))
 			l.text = doc.Text()
 			l.lang, l.colors = lang, nil
 			if l.colors = colorsFor(path, l.text, lang); l.colors != nil {
@@ -475,8 +474,7 @@ func (s *State) applyKept(f *openFile) {
 	if !ok {
 		return
 	}
-	f.doc.SelectAll()
-	f.doc.Insert(kept.text)
+	f.doc.ReplaceText(f.doc.Text().WithLines(strings.Split(kept.text, "\n")))
 	f.colors = colorsFor(f.path, f.doc.Text(), f.lang)
 	s.appliedKept(f, kept)
 }

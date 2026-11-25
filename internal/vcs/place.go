@@ -24,7 +24,7 @@ func Place(ctx context.Context, dir string) (top, branch string, err error) {
 	if err != nil || top == "" {
 		return "", "", ErrNoRepo
 	}
-	if branch, err = git(ctx, dir, "symbolic-ref", "--short", "-q", "HEAD"); err != nil {
+	if branch, err = currentBranch(ctx, dir); err != nil {
 		branch, err = git(ctx, dir, "rev-parse", "--short", "HEAD")
 	}
 	return top, branch, err

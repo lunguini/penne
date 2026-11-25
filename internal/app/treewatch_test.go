@@ -5,14 +5,42 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/lunguini/flatte"
+	"github.com/lunguini/flatte/flatest"
 	"github.com/lunguini/penne/internal/workspace"
 )
+
+func TestTreeWatchReleasesCompletedPollContext(t *testing.T) {
+	s := New(t.TempDir())
+	s.scanning = false
+	var loopCtx context.Context
+	d := flatest.Start(flatte.App[State]{
+		State: s,
+		Init: func(s *State, fx flatte.Effects[State]) {
+			loopCtx = fx.Ctx()
+			s.watchTree(fx)
+		},
+		View: func(*State, flatte.RenderContext) flatte.Frame { return flatte.Frame{} },
+	}, 80)
+	defer d.Close()
+	// The driver settles the poll before we inspect the loop context.
+	children := reflect.ValueOf(loopCtx).Elem().FieldByName("children")
+	before := children.Len()
+
+	d.Advance(treeWatchEvery)
+	if !s.treeWatch.base.set || s.treeWatch.running {
+		t.Fatal("tree poll did not complete")
+	}
+	if got := children.Len(); got != before {
+		t.Fatalf("loop context has %d children after poll, want %d", got, before)
+	}
+}
 
 func TestTreeWatchKeepsTreeAndQuickOpenPosition(t *testing.T) {
 	root := t.TempDir()

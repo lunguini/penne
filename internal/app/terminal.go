@@ -49,8 +49,7 @@ type terminal struct {
 	wheel float64
 
 	// sel is the selected text (empty: none), from anchor where the drag
-	// began; positions are in the terminal's history, so output does not
-	// move it.
+	// began; positions stay on their rows while the history keeps them.
 	sel    term.Span
 	anchor term.Pos
 }
@@ -58,10 +57,16 @@ type terminal struct {
 // feed applies output; a view scrolled back stays on the lines it shows
 // as new ones push older ones into the scrollback.
 func (tm *terminal) feed(b []byte) {
-	before := tm.screen.Scrollback()
-	tm.screen.Feed(b)
+	live := tm.screen.At(0, 0, 0).Line
+	if tm.screen.Feed(b) {
+		tm.back, tm.sel = 0, term.Span{}
+		return
+	}
 	if tm.back > 0 {
-		tm.back = min(tm.back+tm.screen.Scrollback()-before, tm.screen.Scrollback())
+		tm.scrollBack(tm.screen.At(0, 0, 0).Line - live)
+	}
+	if !tm.sel.Empty() && (!tm.screen.HasLine(tm.sel.From) || !tm.screen.HasLine(tm.sel.To)) {
+		tm.sel = term.Span{}
 	}
 }
 
@@ -580,7 +585,7 @@ func (s *State) termCell(m flatte.MouseEvent) (x, y int) {
 // is held, scrolling a line when the pointer is above or below the screen.
 func (s *State) dragTermSelection(m flatte.MouseEvent) {
 	tm := s.terms.current()
-	if tm == nil {
+	if tm == nil || !tm.screen.HasLine(tm.anchor) {
 		return
 	}
 	x, y := s.termCell(m)

@@ -12,6 +12,7 @@ package term
 import (
 	"image/color"
 	"io"
+	"math"
 	"strings"
 	"sync"
 	"unicode"
@@ -28,24 +29,34 @@ import (
 type Screen struct {
 	emu   *vt.Emulator
 	out   *Queue // bytes for the program (keys, paste, replies)
-	title string
 	osc   oscFilter
-	cwd   string
 	alt   bool
 	modes map[ansi.Mode]bool // set modes, as the emulator reports them
 	done  chan struct{}      // the pump has stopped
+
+	firstLine    int // position of the oldest retained line
+	historyReset bool
 }
 
 // NewScreen returns a cols×rows screen whose input bytes go to out.
 func NewScreen(cols, rows int, out *Queue) *Screen {
 	s := &Screen{emu: vt.NewEmulator(max(cols, 1), max(rows, 1)), out: out, modes: map[ansi.Mode]bool{}, done: make(chan struct{})}
-	s.osc.title = func(t string) { s.title = t }
 	s.emu.SetScrollbackSize(10_000)
 	s.emu.SetCallbacks(vt.Callbacks{
-		WorkingDirectory: func(d string) { s.cwd = d },
-		AltScreen:        func(on bool) { s.alt = on },
-		EnableMode:       func(m ansi.Mode) { s.modes[m] = true },
-		DisableMode:      func(m ansi.Mode) { delete(s.modes, m) },
+		AltScreen: func(on bool) {
+			if s.alt != on {
+				s.resetHistory()
+				s.alt = on
+			}
+		},
+		EnableMode:  func(m ansi.Mode) { s.modes[m] = true },
+		DisableMode: func(m ansi.Mode) { delete(s.modes, m) },
+	})
+	s.emu.RegisterCsiHandler('J', func(params ansi.Params) bool {
+		if n, _, _ := params.Param(0, 0); n == 3 {
+			s.resetHistory()
+		}
+		return false // let the emulator erase the display
 	})
 	// The emulator writes input to an unbuffered pipe, during Write too (its
 	// replies), so something must always be reading it: this pump moves it
@@ -76,10 +87,31 @@ func (s *Screen) Close() {
 }
 
 // SetScrollback sets how many lines the screen keeps above it.
-func (s *Screen) SetScrollback(lines int) { s.emu.SetScrollbackSize(max(lines, 0)) }
+func (s *Screen) SetScrollback(lines int) {
+	before := s.emu.ScrollbackLen()
+	s.emu.SetScrollbackSize(max(lines, 0))
+	s.firstLine += before - s.emu.ScrollbackLen()
+}
 
-// Feed applies program output.
-func (s *Screen) Feed(p []byte) { s.emu.Write(s.osc.filter(p)) }
+// Feed applies program output and reports if the displayed history reset.
+func (s *Screen) Feed(p []byte) bool {
+	s.historyReset = false
+	sb := s.emu.Scrollback()
+	limit := sb.MaxLines()
+	// Trim once after the write so every evicted line can be counted.
+	sb.SetMaxLines(math.MaxInt)
+	s.emu.Write(s.osc.filter(p))
+	evicted := max(sb.Len()-limit, 0)
+	clear(sb.Lines()[:evicted])
+	s.firstLine += evicted
+	sb.SetMaxLines(limit)
+	return s.historyReset
+}
+
+func (s *Screen) resetHistory() {
+	s.firstLine += s.Scrollback() + s.emu.Height()
+	s.historyReset = true
+}
 
 // Resize changes the screen size.
 func (s *Screen) Resize(cols, rows int) {
@@ -92,10 +124,10 @@ func (s *Screen) Resize(cols, rows int) {
 func (s *Screen) Size() (cols, rows int) { return s.emu.Width(), s.emu.Height() }
 
 // Title is the last title the program set ("" for none).
-func (s *Screen) Title() string { return s.title }
+func (s *Screen) Title() string { return s.osc.title }
 
 // Dir is the working directory the program last reported (OSC 7), or "".
-func (s *Screen) Dir() string { return s.cwd }
+func (s *Screen) Dir() string { return s.osc.dir }
 
 // AltScreen reports a full-screen program (vim, less, an agent's TUI).
 func (s *Screen) AltScreen() bool { return s.alt }
@@ -128,9 +160,8 @@ func (s *Screen) Scrollback() int {
 	return s.emu.ScrollbackLen()
 }
 
-// Pos is a cell in the terminal's history: Line counts from the oldest
-// scrollback line (the screen's rows follow the scrollback), Col from 0.
-// A Pos stays on its text as output scrolls lines into the scrollback.
+// Pos is a cell in the terminal's history, with Col counting from 0.
+// Line stays on its row as it moves into scrollback and until it is lost.
 type Pos struct{ Line, Col int }
 
 // Before reports whether p comes before q.
@@ -160,7 +191,16 @@ func (sp Span) covers(line, col int) bool {
 // back lines.
 func (s *Screen) At(back, x, y int) Pos {
 	back = min(max(back, 0), s.Scrollback())
-	return Pos{Line: s.Scrollback() - back + y, Col: max(x, 0)}
+	return Pos{Line: s.firstLine + s.Scrollback() - back + y, Col: max(x, 0)}
+}
+
+// HasLine reports whether p's row is still in the screen or scrollback.
+func (s *Screen) HasLine(p Pos) bool {
+	return p.Line >= s.firstLine && p.Line < s.firstLine+s.Scrollback()+s.emu.Height()
+}
+
+func (s *Screen) hasSpan(sp Span) bool {
+	return !sp.Empty() && s.HasLine(sp.From) && s.HasLine(sp.To)
 }
 
 // RenderBack is Render scrolled back by back lines (clamped to the
@@ -168,10 +208,13 @@ func (s *Screen) At(back, x, y int) Pos {
 // the cells of sel, when not empty, drawn on bg.
 func (s *Screen) RenderBack(back int, sel Span, bg color.Color) string {
 	back = min(max(back, 0), s.Scrollback())
+	if !s.hasSpan(sel) {
+		sel = Span{}
+	}
 	if back == 0 && sel.Empty() {
 		return s.Render()
 	}
-	top := s.Scrollback() - back
+	top := s.At(back, 0, 0).Line
 	return s.lines(back, func(i int, l uv.Line) string {
 		if sel.Empty() || bg == nil {
 			return l.Render()
@@ -189,7 +232,7 @@ func (s *Screen) RenderBack(back int, sel Span, bg color.Color) string {
 // SpanText is the text of sp, lines joined by newlines, trailing spaces
 // cut from each.
 func (s *Screen) SpanText(sp Span) string {
-	if sp.Empty() {
+	if !s.hasSpan(sp) {
 		return ""
 	}
 	var out []string
@@ -217,7 +260,7 @@ func (s *Screen) TextBack(back int) string {
 // i of the view) with line.
 func (s *Screen) lines(back int, line func(i int, l uv.Line) string) string {
 	rows := s.emu.Height()
-	top := s.Scrollback() - back
+	top := s.At(back, 0, 0).Line
 	out := make([]string, rows)
 	for i := range rows {
 		out[i] = line(i, s.lineAt(top+i))
@@ -230,7 +273,8 @@ func (s *Screen) lines(back int, line func(i int, l uv.Line) string) string {
 func (s *Screen) lineAt(idx int) uv.Line {
 	cols := s.emu.Width()
 	n := s.Scrollback()
-	if idx < 0 {
+	idx -= s.firstLine
+	if idx < 0 || idx >= n+s.emu.Height() {
 		return nil
 	}
 	if idx < n {
@@ -287,7 +331,10 @@ func (s *Screen) Mouse(x, y int, button flatte.MouseButton, action flatte.MouseA
 }
 
 // ClearScrollback forgets the lines scrolled off the top.
-func (s *Screen) ClearScrollback() { s.emu.ClearScrollback() }
+func (s *Screen) ClearScrollback() {
+	s.firstLine += s.emu.ScrollbackLen()
+	s.emu.ClearScrollback()
+}
 
 // SetColors sets the default foreground and background (the theme's), used
 // where the program sets none and reported when it asks.

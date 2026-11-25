@@ -94,6 +94,8 @@ func (s *State) continueAfterSave(fx flatte.Effects[State]) {
 			s.notice = what + baseName(f.path) + " could not be saved."
 			return
 		}
+	}
+	for _, f := range s.files {
 		if f.saving {
 			return
 		}

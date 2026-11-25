@@ -167,6 +167,7 @@ func (s *State) treeWatchTick(fx flatte.Effects[State], _ time.Time) {
 	s.treeWatch.running = true
 	flatte.Go(fx, "tree.watch.check",
 		func(context.Context) (treeWatchBatch, error) {
+			defer cancel()
 			return checkTreeWatch(checkCtx, generation, revision, targets)
 		},
 		func(s *State, batch treeWatchBatch, err error) {

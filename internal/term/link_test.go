@@ -68,3 +68,15 @@ func TestLinksAtWrappedAndHyperlinked(t *testing.T) {
 		t.Errorf("a web address: %+v", got)
 	}
 }
+
+func TestHyperlinkWithC1ByteInACharacter(t *testing.T) {
+	s := NewScreen(20, 2, NewQueue())
+	defer s.Close()
+	out := "\x1b]8;;file:///tmp/✳❳.go#L4\x1b\\here\x1b]8;;\x1b\\"
+	for i := range len(out) {
+		s.Feed([]byte(out[i : i+1]))
+	}
+	if got, want := s.LinksAt(s.At(0, 1, 0)), []Link{{"/tmp/✳❳.go", 4, 0}}; !slices.Equal(got, want) {
+		t.Errorf("hyperlink = %+v, want %+v", got, want)
+	}
+}

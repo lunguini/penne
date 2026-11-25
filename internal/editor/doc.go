@@ -130,6 +130,16 @@ func (d *Doc) MarkSaved(version uint64) { d.saved = version }
 // Call it when a save begins, so undo can return to exactly the saved text.
 func (d *Doc) Checkpoint() { d.group = groupNone }
 
+// ReplaceText replaces the whole text as one undoable edit.
+func (d *Doc) ReplaceText(t buffer.Text) {
+	d.undo = append(d.undo, d.snapshot())
+	d.redo = nil
+	d.group = groupNone
+	d.text = t
+	d.version, d.nextID = d.nextID, d.nextID+1
+	d.normalize()
+}
+
 // Selection is the primary selection's range; ok is false when it is empty.
 func (d *Doc) Selection() (from, to buffer.Pos, ok bool) {
 	from, to = d.sels[d.primary].Range()

@@ -25,16 +25,39 @@ var (
 	ErrBinary = errors.New("binary file")
 	// ErrTooLarge reports a file above MaxViewBytes.
 	ErrTooLarge = errors.New("file too large to view")
+	// ErrChangedOnDisk reports a save blocked by a newer version.
+	ErrChangedOnDisk = errors.New("it changed on disk")
+	// ErrMoved reports a save blocked because the path leads to another file
+	// than the one opened (a symbolic link was changed).
+	ErrMoved = errors.New("its link leads to another file now")
 )
 
-// File is a text file read for editing. CRLF and FinalNewline record the
-// file's line-ending style so WriteFile can preserve it.
+// File is a text file read for editing.
 type File struct {
-	Path         string // relative to the workspace root, slash-separated
-	Lines        []string
-	CRLF         bool // the first line ending is "\r\n"
-	FinalNewline bool // the file ends with a line ending
-	Version      Version
+	Path             string // relative to the workspace root, slash-separated
+	Lines            []string
+	CRLF             bool   // the first line ending is "\r\n"
+	FinalNewline     bool   // the file ends with a line ending
+	AlternateEndings []bool // lines with an ending different from the first, if mixed
+	Version          Version
+	Target           FileTarget
+}
+
+// FileTarget is where an open file's path led, its links followed; zero when
+// any place will do.
+type FileTarget struct {
+	path string
+}
+
+// Renamed follows a move of the target or an enclosing directory.
+func (t FileTarget) Renamed(from, to string) FileTarget {
+	if from == "" || t.path == "" {
+		return t
+	}
+	if rel, err := filepath.Rel(from, t.path); err == nil && filepath.IsLocal(rel) {
+		t.path = filepath.Join(to, rel)
+	}
+	return t
 }
 
 // Version identifies a file's content: Sum, with the time and size that
@@ -44,6 +67,7 @@ type Version struct {
 	Size int64
 	Sum  [sha256.Size]byte
 	Gone bool
+	info fs.FileInfo
 }
 
 // Known reports a version that was read (or found gone), not the zero one.
@@ -56,6 +80,10 @@ func (v Version) Same(w Version) bool { return v.Gone == w.Gone && v.Sum == w.Su
 // time or size differ from was's.
 func Current(path string, was Version) (Version, error) {
 	fi, err := os.Stat(path)
+	return current(path, was, fi, err)
+}
+
+func current(path string, was Version, fi fs.FileInfo, err error) (Version, error) {
 	switch {
 	case errors.Is(err, fs.ErrNotExist):
 		return Version{Gone: true}, nil
@@ -64,7 +92,7 @@ func Current(path string, was Version) (Version, error) {
 	case !fi.Mode().IsRegular():
 		return Version{}, fmt.Errorf("read %q: not a regular file", path)
 	}
-	if !was.Gone && fi.ModTime().Equal(was.Mod) && fi.Size() == was.Size {
+	if was.info != nil && os.SameFile(was.info, fi) && fi.ModTime().Equal(was.Mod) && fi.Size() == was.Size {
 		return was, nil
 	}
 	f, err := os.Open(path)
@@ -79,7 +107,7 @@ func Current(path string, was Version) (Version, error) {
 	if _, err := io.Copy(h, f); err != nil {
 		return Version{}, err
 	}
-	return Version{Mod: fi.ModTime(), Size: fi.Size(), Sum: [sha256.Size]byte(h.Sum(nil))}, nil
+	return Version{Mod: fi.ModTime(), Size: fi.Size(), Sum: [sha256.Size]byte(h.Sum(nil)), info: fi}, nil
 }
 
 // ReadFile reads rel (slash-separated, relative to root) as text. It rejects
@@ -102,6 +130,14 @@ func ReadPath(path string) (File, error) {
 }
 
 func readFile(path, name string) (File, error) {
+	abs, err := filepath.Abs(path)
+	if err != nil {
+		return File{}, err
+	}
+	path, err = resolvePath(abs)
+	if err != nil {
+		return File{}, err
+	}
 	// Opening a pipe would wait for its writer, and a device may never end.
 	if fi, err := os.Stat(path); err != nil {
 		return File{}, err
@@ -117,13 +153,17 @@ func readFile(path, name string) (File, error) {
 	if err != nil {
 		return File{}, err
 	}
+	if !fi.Mode().IsRegular() {
+		return File{}, fmt.Errorf("read %q: not a regular file", name)
+	}
 	data, err := io.ReadAll(io.LimitReader(f, MaxViewBytes+1))
 	if err != nil {
 		return File{}, err
 	}
 	file, err := Parse(name, data)
 	if err == nil {
-		file.Version = Version{Mod: fi.ModTime(), Size: fi.Size(), Sum: sha256.Sum256(data)}
+		file.Version = Version{Mod: fi.ModTime(), Size: fi.Size(), Sum: sha256.Sum256(data), info: fi}
+		file.Target = FileTarget{path: path}
 	}
 	return file, err
 }
@@ -140,24 +180,23 @@ func Parse(rel string, data []byte) (File, error) {
 	}
 	s := string(data)
 	nl := strings.IndexByte(s, '\n')
-	return File{
-		Path:         rel,
-		Lines:        splitLines(s),
-		CRLF:         nl > 0 && s[nl-1] == '\r',
-		FinalNewline: strings.HasSuffix(s, "\n"),
-	}, nil
-}
-
-func splitLines(s string) []string {
-	if s == "" {
-		return []string{""}
+	f := File{Path: rel, CRLF: nl > 0 && s[nl-1] == '\r', FinalNewline: strings.HasSuffix(s, "\n")}
+	f.Lines = strings.Split(strings.TrimSuffix(s, "\n"), "\n")
+	n := len(f.Lines)
+	if !f.FinalNewline {
+		n--
 	}
-	s = strings.TrimSuffix(s, "\n")
-	lines := strings.Split(s, "\n")
-	for i, l := range lines {
-		lines[i] = strings.TrimSuffix(l, "\r")
+	for i, line := range f.Lines[:n] {
+		stripped, crlf := strings.CutSuffix(line, "\r")
+		f.Lines[i] = stripped
+		if crlf != f.CRLF {
+			if f.AlternateEndings == nil {
+				f.AlternateEndings = make([]bool, len(f.Lines))
+			}
+			f.AlternateEndings[i] = true
+		}
 	}
-	return lines
+	return f, nil
 }
 
 // WriteFile saves lines to rel (slash-separated, relative to root) joined
@@ -187,13 +226,6 @@ func writeFile(path, name string, lines []string, crlf, finalNewline bool) (Vers
 	if err != nil {
 		return Version{}, fmt.Errorf("write %q: %w", name, err)
 	}
-	mode := os.FileMode(0o644)
-	if info, err := os.Stat(path); err == nil {
-		if !info.Mode().IsRegular() {
-			return Version{}, fmt.Errorf("write %q: not a regular file", name)
-		}
-		mode = info.Mode().Perm()
-	}
 	eol := "\n"
 	if crlf {
 		eol = "\r\n"
@@ -201,6 +233,55 @@ func writeFile(path, name string, lines []string, crlf, finalNewline bool) (Vers
 	content := strings.Join(lines, eol)
 	if finalNewline {
 		content += eol
+	}
+	return writeResolved(path, name, content, nil)
+}
+
+// Saved is the version written and the target of that write.
+type Saved struct {
+	Version Version
+	Target  FileTarget
+}
+
+// SavePath verifies an open file's target and version before replacing it.
+func SavePath(path, content string, was Version, target FileTarget) (Saved, error) {
+	abs, err := filepath.Abs(path)
+	if err != nil {
+		return Saved{}, err
+	}
+	resolved, err := resolvePath(abs)
+	if err != nil {
+		return Saved{}, err
+	}
+	fi, statErr := os.Lstat(resolved)
+	now, err := current(resolved, was, fi, statErr)
+	if err != nil {
+		return Saved{}, err
+	}
+	if target.path != "" && target.path != resolved {
+		return Saved{Version: now}, ErrMoved
+	}
+	if was.Known() && !now.Same(was) {
+		return Saved{Version: now}, ErrChangedOnDisk
+	}
+	v, err := writeResolved(resolved, path, content, func() error {
+		if again, err := resolvePath(abs); err != nil || again != resolved {
+			return errors.New("the path led elsewhere while it was saved")
+		}
+		return nil
+	})
+	return Saved{Version: v, Target: FileTarget{path: resolved}}, err
+}
+
+func writeResolved(path, name, content string, verify func() error) (Version, error) {
+	mode := os.FileMode(0o644)
+	if info, err := os.Lstat(path); err == nil {
+		if !info.Mode().IsRegular() {
+			return Version{}, fmt.Errorf("write %q: not a regular file", name)
+		}
+		mode = info.Mode().Perm()
+	} else if !errors.Is(err, fs.ErrNotExist) {
+		return Version{}, err
 	}
 	tmp, err := os.CreateTemp(filepath.Dir(path), "."+filepath.Base(path)+".penne-*")
 	if err != nil {
@@ -219,17 +300,23 @@ func writeFile(path, name string, lines []string, crlf, finalNewline bool) (Vers
 		tmp.Close()
 		return Version{}, err
 	}
+	fi, err := tmp.Stat() // the rename keeps its identity and time
+	if err != nil {
+		tmp.Close()
+		return Version{}, err
+	}
 	if err := tmp.Close(); err != nil {
 		return Version{}, err
 	}
-	fi, err := os.Stat(tmp.Name()) // the rename keeps its time
-	if err != nil {
-		return Version{}, err
+	if verify != nil {
+		if err := verify(); err != nil {
+			return Version{}, err
+		}
 	}
 	if err := os.Rename(tmp.Name(), path); err != nil {
 		return Version{}, err
 	}
-	return Version{Mod: fi.ModTime(), Size: fi.Size(), Sum: sha256.Sum256([]byte(content))}, nil
+	return Version{Mod: fi.ModTime(), Size: fi.Size(), Sum: sha256.Sum256([]byte(content)), info: fi}, nil
 }
 
 // resolvePath follows each symlink in path, including a dangling final link.

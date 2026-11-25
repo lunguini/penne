@@ -6,6 +6,7 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/lunguini/flatte"
 	"github.com/lunguini/flatte/flatest"
@@ -83,6 +84,107 @@ func TestTypeSaveAndUndo(t *testing.T) {
 	d.Send(flatte.KeyEvent{Key: flatte.KeyCharacter, Rune: 'z', Mod: flatte.ModCtrl})
 	if got := s.file.doc.Line(0); got != "# Demo" {
 		t.Fatalf("ctrl+z: %q", got)
+	}
+}
+
+func TestSavePreservesMixedLineEndings(t *testing.T) {
+	root := restoreRoot(t, map[string]string{"mixed.txt": "one\ntwo\r\nthree\nfour\r\nfive\n"})
+	d := launch(t, root)
+	openAll(t, d, "mixed.txt")
+	typeText(d, "new")
+	d.Send(key(flatte.KeyEnter))
+	d.Send(key(flatte.KeyDown))
+	typeText(d, "edited ")
+	d.Send(cmdKey('s'))
+	d.Settle()
+	got, err := os.ReadFile(filepath.Join(root, "mixed.txt"))
+	if want := "new\none\nedited two\r\nthree\nfour\r\nfive\n"; err != nil || string(got) != want {
+		t.Fatalf("saved %q, %v, want %q", got, err, want)
+	}
+
+	d.Send(cmdKey('z'))
+	d.Send(cmdKey('s'))
+	d.Settle()
+	got, err = os.ReadFile(filepath.Join(root, "mixed.txt"))
+	if want := "new\none\ntwo\r\nthree\nfour\r\nfive\n"; err != nil || string(got) != want {
+		t.Fatalf("saved after undo %q, %v, want %q", got, err, want)
+	}
+}
+
+func TestSaveRefusesRetargetedSymlink(t *testing.T) {
+	root := restoreRoot(t, map[string]string{"a.txt": "aaaa\n", "b.txt": "bbbb\n"})
+	stamp := time.Unix(1700000000, 0)
+	for _, name := range []string{"a.txt", "b.txt"} {
+		if err := os.Chtimes(filepath.Join(root, name), stamp, stamp); err != nil {
+			t.Fatal(err)
+		}
+	}
+	link := filepath.Join(root, "link.txt")
+	if err := os.Symlink("a.txt", link); err != nil {
+		t.Skipf("symlink: %v", err)
+	}
+	d := launch(t, root)
+	openAll(t, d, "link.txt")
+	typeText(d, "X")
+	if err := os.Remove(link); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("b.txt", link); err != nil {
+		t.Fatal(err)
+	}
+	d.Send(cmdKey('s'))
+	d.Settle()
+	for name, want := range map[string]string{"a.txt": "aaaa\n", "b.txt": "bbbb\n"} {
+		if got, err := os.ReadFile(filepath.Join(root, name)); err != nil || string(got) != want {
+			t.Errorf("%s contains %q, %v, want %q", name, got, err, want)
+		}
+	}
+	f := d.State().file
+	if f.doc.Line(0) != "Xaaaa" || !f.doc.Dirty() || f.saveErr == nil {
+		t.Fatalf("line=%q dirty=%v save error=%v", f.doc.Line(0), f.doc.Dirty(), f.saveErr)
+	}
+	// Asked, and kept asking; saved over the new target once chosen.
+	d.Advance(time.Minute)
+	d.Settle()
+	if text := frameText(d.Frame()); !strings.Contains(text, "leads to another file") {
+		t.Fatalf("not asked:\n%s", text)
+	}
+	press(t, d, idDiskKeep)
+	d.Settle()
+	if b, _ := os.ReadFile(filepath.Join(root, "b.txt")); string(b) != "Xaaaa\n" || d.State().file.doc.Dirty() {
+		t.Fatalf("b.txt now %q", b)
+	}
+}
+
+func TestSaveResultLeavesReopenedBufferDirty(t *testing.T) {
+	root := restoreRoot(t, map[string]string{"a.txt": "a\n"})
+	d := launch(t, root)
+	openAll(t, d, "a.txt")
+	typeText(d, "old ")
+	d.Send(cmdKey('s'))
+	old := d.State().file
+	if !old.saving {
+		t.Fatal("save did not start")
+	}
+	d.Send(cmdKey('w'))
+	d.Answer(flatte.DialogResult{Button: closeDiscard})
+	// Reopen before the old save result arrives, with the same edit counter.
+	s := d.State()
+	l, err := loadFile(t.Context(), root, "a.txt", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.file = l.openFile("a.txt", nil)
+	s.files["a.txt"] = s.file
+	s.tabs = append(s.tabs, editorTab{path: "a.txt"})
+	s.focus.Select(int(PaneEditor))
+	typeText(d, "new ")
+	if s.file == old || s.file.doc.Version() != old.doc.Version() || !s.file.doc.Dirty() {
+		t.Fatal("new buffer does not have a matching version")
+	}
+	d.Settle()
+	if !s.file.doc.Dirty() || s.file.doc.Line(0) != "new a" {
+		t.Fatalf("line=%q dirty=%v after old save", s.file.doc.Line(0), s.file.doc.Dirty())
 	}
 }
 

@@ -5,6 +5,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"sort"
 	"strings"
 	"testing"
@@ -143,6 +144,24 @@ func TestScanMatchesGit(t *testing.T) {
 func TestReadPatternsMissingFileFailsOpen(t *testing.T) {
 	if ps := readPatterns(filepath.Join(t.TempDir(), "nope"), nil); ps != nil {
 		t.Fatalf("patterns = %v", ps)
+	}
+}
+
+func TestReadPatternsSmallFileAllocation(t *testing.T) {
+	root := t.TempDir()
+	write(t, root, ".gitignore", "*.tmp\n")
+	path := filepath.Join(root, ".gitignore")
+	const reads = 16
+	var before, after runtime.MemStats
+	runtime.ReadMemStats(&before)
+	for range reads {
+		if ps := readPatterns(path, nil); len(ps) != 1 {
+			t.Fatalf("patterns = %v", ps)
+		}
+	}
+	runtime.ReadMemStats(&after)
+	if allocated := (after.TotalAlloc - before.TotalAlloc) / reads; allocated > maxIgnoreBytes/4 {
+		t.Errorf("allocated %d bytes per small ignore file", allocated)
 	}
 }
 

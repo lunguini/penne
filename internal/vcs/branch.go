@@ -88,7 +88,7 @@ func ListBranches(ctx context.Context, dir string) (BranchState, error) {
 	}
 	state := headState
 
-	localOut, err := branchGit(ctx, top, "for-each-ref", "--format=%(refname:short)%00%(upstream:short)%00%(upstream:track,nobracket)%00%(committerdate:unix)", "refs/heads")
+	localOut, err := branchGit(ctx, top, "for-each-ref", "--format=%(refname:lstrip=2)%00%(upstream)%00%(upstream:track,nobracket)%00%(committerdate:unix)", "refs/heads")
 	if err != nil {
 		return BranchState{}, err
 	}
@@ -102,30 +102,30 @@ func ListBranches(ctx context.Context, dir string) (BranchState, error) {
 		if len(parts) != 4 {
 			continue
 		}
-		b := Branch{Name: parts[0], Upstream: parts[1], Recent: recent[parts[0]], Current: !headState.Detached && parts[0] == headState.Branch}
+		upstream, remote := strings.CutPrefix(parts[1], "refs/remotes/")
+		if remote {
+			tracked[upstream] = true
+		} else {
+			upstream = strings.TrimPrefix(upstream, "refs/heads/")
+		}
+		b := Branch{Name: parts[0], Upstream: upstream, Recent: recent[parts[0]], Current: !headState.Detached && parts[0] == headState.Branch}
 		if n, e := strconv.ParseInt(parts[3], 10, 64); e == nil {
 			b.When = time.Unix(n, 0)
 		}
-		if parts[1] != "" {
-			tracked[parts[1]] = true
-			b.Ahead, b.Behind = trackCounts(parts[2])
-		}
+		b.Ahead, b.Behind = trackCounts(parts[2])
 		state.Local = append(state.Local, b)
 	}
-	remoteOut, err := branchGit(ctx, top, "for-each-ref", "--format=%(refname:short)%00%(committerdate:unix)", "refs/remotes")
+	remoteOut, err := branchGit(ctx, top, "for-each-ref", "--format=%(refname:lstrip=2)%00%(symref)%00%(committerdate:unix)", "refs/remotes")
 	if err != nil {
 		return BranchState{}, err
 	}
 	for _, line := range strings.Split(strings.TrimSpace(string(remoteOut)), "\n") {
-		if line == "" || strings.HasSuffix(line, "/HEAD") {
-			continue
-		}
-		parts := strings.SplitN(line, "\x00", 2)
-		if len(parts) != 2 || tracked[parts[0]] {
+		parts := strings.SplitN(line, "\x00", 3)
+		if len(parts) != 3 || parts[1] != "" || tracked[parts[0]] {
 			continue
 		}
 		b := Branch{Name: parts[0]}
-		if n, e := strconv.ParseInt(parts[1], 10, 64); e == nil {
+		if n, e := strconv.ParseInt(parts[2], 10, 64); e == nil {
 			b.When = time.Unix(n, 0)
 		}
 		state.Remote = append(state.Remote, b)
@@ -190,8 +190,8 @@ func pollBranchHead(ctx context.Context, top, gitDir string) (BranchState, error
 	switch {
 	case state.Branch == ".invalid": // reftable: HEAD is not in the file
 		state.Branch = ""
-		if out, err := branchGit(ctx, top, "symbolic-ref", "--quiet", "--short", "HEAD"); err == nil {
-			state.Branch = strings.TrimSpace(string(out))
+		if out, err := branchGit(ctx, top, "symbolic-ref", "--quiet", "HEAD"); err == nil {
+			state.Branch = strings.TrimPrefix(strings.TrimSpace(string(out)), "refs/heads/")
 		} else if out, err := branchGit(ctx, top, "rev-parse", "HEAD"); err == nil {
 			state.Detached, ref = true, strings.TrimSpace(string(out))
 		} else {
@@ -295,8 +295,8 @@ func DeleteBranch(ctx context.Context, dir, name string, force bool) error {
 	if err != nil {
 		return err
 	}
-	current, _ := branchGit(ctx, top, "symbolic-ref", "--quiet", "--short", "HEAD")
-	if strings.TrimSpace(string(current)) == name {
+	current, _ := branchGit(ctx, top, "symbolic-ref", "--quiet", "HEAD")
+	if strings.TrimSpace(string(current)) == "refs/heads/"+name {
 		return errors.New("cannot delete the current branch")
 	}
 	flag := "-d"
@@ -351,6 +351,9 @@ func Abort(ctx context.Context, dir, operation string) error {
 	if operation == "rebasing" {
 		verb = "rebase"
 	}
+	// Git refuses over a file merely rewritten with what is staged, going by
+	// its time, unless the index looks again first.
+	branchGitWrite(ctx, top, "update-index", "-q", "--refresh")
 	_, err = branchGitWrite(ctx, top, verb, "--abort")
 	return err
 }
@@ -442,6 +445,21 @@ func WorkingTreeDirty(ctx context.Context, dir string) (bool, error) {
 	}
 	out, err := branchGit(ctx, top, "status", "--porcelain", "--untracked-files=normal")
 	return len(bytes.TrimSpace(out)) > 0, err
+}
+
+// TrackedChanges lists paths with staged or unstaged changes.
+func TrackedChanges(ctx context.Context, dir string) ([]string, error) {
+	out, err := branchGit(ctx, dir, "status", "--porcelain=v1", "-z", "--no-renames", "--untracked-files=no")
+	if err != nil {
+		return nil, err
+	}
+	var paths []string
+	for _, row := range bytes.Split(out, []byte{0}) {
+		if len(row) > 3 {
+			paths = append(paths, string(row[3:]))
+		}
+	}
+	return paths, nil
 }
 
 func operationError(ctx context.Context, top, operation string, err error) error {

@@ -102,11 +102,11 @@ func TestEveryTextInputEditsAlike(t *testing.T) {
 	checkInput(t, d, idBranchQuery)
 	s.branches.mode = "new"
 	checkInput(t, d, idBranchInput)
-	s.branches.busy = "Fetching…"
+	s.startBranchBusy("Fetching…")
 	if len(ContextMenu(s, idBranchInput)) != 0 {
 		t.Fatal("a menu for a name being used")
 	}
-	s.branches.busy, s.branches.mode, s.branches.open = "", "", false
+	s.branches.busy, s.branches.mode, s.branches.open = nil, "", false
 
 	s.hideSessions = false
 	s.agents.renaming = "x"

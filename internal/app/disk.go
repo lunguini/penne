@@ -5,8 +5,6 @@ import (
 	"errors"
 	"io/fs"
 	"path/filepath"
-	"slices"
-	"strings"
 	"time"
 
 	"github.com/lunguini/flatte"
@@ -33,13 +31,12 @@ const (
 	diskRev = ":disk"
 )
 
-var errChangedOnDisk = errors.New("it changed on disk")
-
 // diskChange is a file's other version on disk. blocked: a save found it,
 // and did not write.
 type diskChange struct {
 	ver     workspace.Version
 	blocked bool
+	moved   bool // and the path leads to another file than the one opened
 }
 
 // onDisk is where the file named path is.
@@ -131,7 +128,7 @@ func (s *State) checkDiskMode(files []*openFile, fx flatte.Effects[State], reloa
 					continue // closed, saved or chosen meanwhile
 				}
 				switch {
-				case l.now.Same(f.ver):
+				case l.now.Same(f.ver) && (f.disk == nil || !f.disk.moved):
 					f.ver, f.disk = l.now, nil
 				case reloadClean && l.now.Gone:
 					f.disk = &diskChange{ver: l.now}
@@ -179,6 +176,9 @@ func (s *State) diskBar(f *openFile, g bool) layout.Node {
 		if f.disk.ver.Gone {
 			what = "Not saved: deleted on disk"
 		}
+		if f.disk.moved {
+			what = "Not saved: " + workspace.ErrMoved.Error()
+		}
 	} else if f.doc.Dirty() {
 		what += "; you have unsaved changes"
 	}
@@ -219,6 +219,9 @@ func (s *State) diskClick(target string, fx flatte.Effects[State]) bool {
 	switch {
 	case target == idDiskKeep:
 		blocked := f.disk.blocked
+		if f.disk.moved {
+			f.target = workspace.FileTarget{} // where it leads now will do
+		}
 		f.ver, f.disk, f.saveErr = f.disk.ver, nil, nil
 		f.doc.MarkSaved(^uint64(0)) // the disk has something else, whatever undo goes back to
 		s.keepTab(f.path)
@@ -254,18 +257,9 @@ func (s *State) useDisk(f *openFile, fx flatte.Effects[State]) {
 			}
 			back := f.asked.line > 0 && f.doc.Cursor().Line == min(f.asked.line, f.doc.Lines())-1 // still where it was opened
 			before := f.doc.Text()
-			sels, primary := f.doc.Sels()
-			f.doc.Checkpoint()
-			if slices.ContainsFunc(l.file.Lines, func(line string) bool { return strings.ContainsRune(line, '\r') }) {
-				f.doc = editor.New(l.text) // an edit would turn these into line ends
-			} else {
-				f.doc.SelectAll()
-				f.doc.Insert(strings.Join(l.file.Lines, "\n"))
-			}
-			f.doc.SetSels(sels, primary)
-			f.doc.Checkpoint()
+			f.doc.ReplaceText(l.text)
 			f.doc.MarkSaved(f.doc.Version())
-			f.crlf, f.final, f.ver, f.disk, f.saveErr = l.file.CRLF, l.file.FinalNewline, l.file.Version, nil, nil
+			f.ver, f.target, f.disk, f.saveErr, f.newFinal = l.file.Version, l.file.Target, nil, nil, false
 			if e, ok := editor.EditBetween(before, f.doc.Text()); ok {
 				if s.file == f {
 					s.find.noteEdit(e)

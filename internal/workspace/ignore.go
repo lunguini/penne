@@ -24,12 +24,23 @@ func readPatterns(path string, domain []string) []gitignore.Pattern {
 }
 
 func readPatternsContext(ctx context.Context, path string, domain []string) ([]gitignore.Pattern, error) {
-	f, err := os.Open(path)
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	info, err := os.Stat(path)
+	if err != nil || !info.Mode().IsRegular() {
+		return nil, nil
+	}
+	f, err := os.OpenFile(path, ignoreOpenFlags, 0)
 	if err != nil {
 		return nil, nil
 	}
 	defer f.Close()
-	data := make([]byte, 0, maxIgnoreBytes+1)
+	info, err = f.Stat()
+	if err != nil || !info.Mode().IsRegular() {
+		return nil, nil
+	}
+	var data []byte
 	buf := make([]byte, 32<<10)
 	for len(data) <= maxIgnoreBytes {
 		if err := ctx.Err(); err != nil {

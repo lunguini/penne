@@ -196,7 +196,7 @@ func (s *State) status(g bool) layout.Node {
 		right = ""
 		if f := s.file; f.ready() {
 			eol := "LF"
-			if f.crlf {
+			if f.doc.Text().CRLF() {
 				eol = "CRLF"
 			}
 			rightNodes = []layout.Node{
