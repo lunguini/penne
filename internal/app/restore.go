@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io/fs"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -40,10 +41,11 @@ const autosaveEvery = 5 * time.Second
 // restoring is the state restore: where it is kept, what was last written,
 // and the views of restored files still to load.
 type restoring struct {
-	started bool
-	dir     string // "" when off
-	last    []byte // the state as last written (unchanged state is not rewritten)
-	views   map[string]restore.View
+	started   bool
+	dir       string // "" when off
+	last      []byte // the state as last written (unchanged state is not rewritten)
+	views     map[string]restore.View
+	languages map[string]string
 }
 
 // startRestore reads the workspace's state, applies it (terminals too,
@@ -67,6 +69,13 @@ func (s *State) loadState(terms bool, fx flatte.Effects[State]) {
 			if !ok && err == nil {
 				err = fs.ErrNotExist
 			}
+			if err == nil {
+				for path := range w.Languages {
+					if !restoreLanguagePathExists(root, path) {
+						delete(w.Languages, path)
+					}
+				}
+			}
 			return w, err
 		},
 		func(s *State, w restore.Workspace, err error) {
@@ -83,6 +92,18 @@ func (s *State) loadState(terms bool, fx flatte.Effects[State]) {
 		})
 }
 
+func restoreLanguagePathExists(root, path string) bool {
+	name := path
+	if !filepath.IsAbs(name) {
+		if !filepath.IsLocal(filepath.FromSlash(name)) {
+			return false
+		}
+		name = filepath.Join(root, filepath.FromSlash(name))
+	}
+	_, err := os.Stat(name)
+	return err == nil || !errors.Is(err, fs.ErrNotExist)
+}
+
 // snapshot is the workspace's state now.
 func (s *State) snapshot() restore.Workspace {
 	w := restore.Workspace{
@@ -90,6 +111,7 @@ func (s *State) snapshot() restore.Workspace {
 		TreeW: s.sizes.treeW, SessionsW: s.sizes.sessionsW, TermRows: s.sizes.termRows,
 		HideTree: s.hideTree, HideSessions: s.hideSessions, TermOpen: s.terms.open, Term: s.terms.cur,
 		Recent: append([]string(nil), s.recent...), Sessions: s.agents.sessions.Keep(s.rootAbs()),
+		Languages: cloneStringMap(s.restore.languages),
 	}
 	for _, f := range s.folders {
 		w.Folders = append(w.Folders, f.path)
@@ -228,6 +250,7 @@ func (s *State) applyState(w restore.Workspace, terms bool, fx flatte.Effects[St
 	s.sizes.treeW, s.sizes.sessionsW, s.sizes.termRows = w.TreeW, w.SessionsW, w.TermRows
 	s.hideTree, s.hideSessions = w.HideTree, w.HideSessions
 	s.recent = append([]string(nil), w.Recent...)
+	s.restore.languages = cloneStringMap(w.Languages)
 	s.agents.sessions.Restore(s.rootAbs(), w.Sessions)
 	s.restore.views = map[string]restore.View{}
 	for p, v := range w.Views {
@@ -333,18 +356,19 @@ func (s *State) loadRestored(path, unsaved string, dirty bool, base string, fx f
 	}
 	s.files[path] = &openFile{path: path, loading: true}
 	root := s.root
+	lang, _ := s.languageFor(path)
 	type result struct {
 		l   loaded
 		doc editor.Doc
 	}
 	flatte.Go(fx, "state.file:"+path,
 		func(ctx context.Context) (result, error) {
-			l, err := loadFile(ctx, root, path)
+			l, err := loadFile(ctx, root, path, lang)
 			switch {
 			case err == nil && !dirty:
 				return result{l: l}, nil
 			case errors.Is(err, fs.ErrNotExist) && dirty:
-				l = loaded{file: workspace.File{FinalNewline: true}, text: buffer.New([]string{""}), origin: originIn(ctx, root, path)}
+				l = loaded{file: workspace.File{FinalNewline: true}, text: buffer.New([]string{""}), lang: lang, origin: originIn(ctx, root, path)}
 			case err != nil:
 				return result{}, err
 			}
@@ -353,11 +377,10 @@ func (s *State) loadRestored(path, unsaved string, dirty bool, base string, fx f
 			doc.SelectAll()
 			doc.Insert(unsaved)
 			l.text = doc.Text()
-			l.colors = nil
-			if lang, ok := syntax.Language(path); ok {
-				l.lang, l.colors = lang, syntax.NewColors(path, l.text)
+			l.lang, l.colors = lang, nil
+			if l.colors = colorsFor(path, l.text, lang); l.colors != nil {
 				jobs := l.colors.Want(0, passLines)
-				l.colors.Apply(jobs, syntax.RunJobs(path, jobs, nil))
+				l.colors.Apply(jobs, syntax.RunJobsForLanguage(path, lang, jobs, nil))
 			}
 			return result{l, doc}, nil
 		},
@@ -383,6 +406,9 @@ func (s *State) loadRestored(path, unsaved string, dirty bool, base string, fx f
 				}
 			}
 			s.files[path] = f
+			if current, _ := s.languageFor(path); current != f.lang {
+				s.setFileLanguage(f, current, fx)
+			}
 			s.restoreView(f)
 			if s.file == old {
 				s.file = f

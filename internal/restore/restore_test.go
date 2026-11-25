@@ -10,14 +10,15 @@ import (
 func TestSaveAndLoadRoundTrip(t *testing.T) {
 	dir := t.TempDir()
 	w := Workspace{
-		Tabs:     []Tab{{Path: "a.go"}, {Path: "b.go", Preview: true}},
-		Panes:    []Pane{{Tabs: []Tab{{Path: "a.go"}}, Path: "a.go"}},
-		Views:    map[string]View{"a.go": {Line: 3, Col: 4, AnchorLine: 3, AnchorCol: 1, Scroll: 2}},
-		Unsaved:  map[string]string{"a.go": "package a\n"},
-		TreeW:    30,
-		Terms:    []Term{{Dir: "/x", Label: "agent"}},
-		TermOpen: true,
-		Recent:   []string{"a.go"},
+		Tabs:      []Tab{{Path: "a.go"}, {Path: "b.go", Preview: true}},
+		Panes:     []Pane{{Tabs: []Tab{{Path: "a.go"}}, Path: "a.go"}},
+		Views:     map[string]View{"a.go": {Line: 3, Col: 4, AnchorLine: 3, AnchorCol: 1, Scroll: 2}},
+		Unsaved:   map[string]string{"a.go": "package a\n"},
+		TreeW:     30,
+		Terms:     []Term{{Dir: "/x", Label: "agent"}},
+		TermOpen:  true,
+		Recent:    []string{"a.go"},
+		Languages: map[string]string{"a.go": "go"},
 	}
 	if err := Save(dir, "/work/p", w); err != nil {
 		t.Fatal(err)

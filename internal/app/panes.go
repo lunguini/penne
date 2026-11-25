@@ -322,7 +322,7 @@ func (s *State) viewState(i int, v editorView) *State {
 	if r, ok := s.paneBodies[i]; ok {
 		c.useBody(r)
 	} else {
-		c.editorRows = 0 // not laid out yet: as many lines as may fit
+		c.editorBody, c.editorRows = layout.Rect{}, 0 // not laid out yet: use a safe width
 	}
 	c.tabs, c.tabScroll = v.tabs, v.tabScroll
 	c.find = findState{}

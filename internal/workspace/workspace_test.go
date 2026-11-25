@@ -247,6 +247,125 @@ func TestReadAndWritePath(t *testing.T) {
 	}
 }
 
+func TestWriteFileFollowsSymlinkChainsAndKeepsTargetMode(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("symlinks need privileges on windows")
+	}
+	root := t.TempDir()
+	write(t, root, "real/file.go", "package old\n")
+	target := filepath.Join(root, "real", "file.go")
+	if err := os.Chmod(target, 0o751); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("real/file.go", filepath.Join(root, "first")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("first", filepath.Join(root, "second")); err != nil {
+		t.Fatal(err)
+	}
+
+	want := "package changed\n"
+	v, err := WriteFile(root, "second", []string{"package changed"}, false, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for link, want := range map[string]string{"first": "real/file.go", "second": "first"} {
+		if got, err := os.Readlink(filepath.Join(root, link)); err != nil || got != want {
+			t.Fatalf("link %s = %q, %v; want %q", link, got, err, want)
+		}
+	}
+	if got, err := os.ReadFile(target); err != nil || string(got) != want {
+		t.Fatalf("target = %q, %v", got, err)
+	}
+	info, err := os.Stat(target)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if info.Mode().Perm() != 0o751 {
+		t.Fatalf("target mode = %v, want 0751", info.Mode().Perm())
+	}
+	if now, err := Current(filepath.Join(root, "second"), v); err != nil || now != v {
+		t.Fatalf("version through link = %+v, %v; want %+v", now, err, v)
+	}
+}
+
+func TestWriteFileFollowsWorkspaceLinkOutsideRoot(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("symlinks need privileges on windows")
+	}
+	root, outside := t.TempDir(), t.TempDir()
+	target := filepath.Join(outside, "shared.txt")
+	if err := os.WriteFile(target, []byte("before\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(root, "shared.txt")
+	if err := os.Symlink(target, link); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ReadFile(root, "shared.txt"); err != nil {
+		t.Fatalf("read through outside link: %v", err)
+	}
+	if _, err := WriteFile(root, "shared.txt", []string{"after"}, false, true); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := os.ReadFile(target); err != nil || string(got) != "after\n" {
+		t.Fatalf("target = %q, %v", got, err)
+	}
+	if got, err := os.Readlink(link); err != nil || got != target {
+		t.Fatalf("link = %q, %v", got, err)
+	}
+}
+
+func TestWritePathCreatesDanglingLinkTargetAndRejectsMissingDirectory(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("symlinks need privileges on windows")
+	}
+	root := t.TempDir()
+	if err := os.Mkdir(filepath.Join(root, "existing"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(root, "new.txt")
+	if err := os.Symlink("existing/new.txt", link); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := WritePath(link, []string{"created"}, false, true); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := os.ReadFile(filepath.Join(root, "existing", "new.txt")); err != nil || string(got) != "created\n" {
+		t.Fatalf("target = %q, %v", got, err)
+	}
+	if got, err := os.Readlink(link); err != nil || got != "existing/new.txt" {
+		t.Fatalf("link = %q, %v", got, err)
+	}
+
+	bad := filepath.Join(root, "bad.txt")
+	if err := os.Symlink("missing/file.txt", bad); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := WritePath(bad, []string{"no"}, false, true); err == nil {
+		t.Fatal("wrote through a link whose target directory is missing")
+	}
+	if got, err := os.Readlink(bad); err != nil || got != "missing/file.txt" {
+		t.Fatalf("failed write changed link to %q: %v", got, err)
+	}
+}
+
+func TestWritePathRejectsSymlinkLoop(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("symlinks need privileges on windows")
+	}
+	root := t.TempDir()
+	if err := os.Symlink("b", filepath.Join(root, "a")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("a", filepath.Join(root, "b")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := WritePath(filepath.Join(root, "a"), []string{"no"}, false, true); err == nil || !strings.Contains(strings.ToLower(err.Error()), "loop") {
+		t.Fatalf("loop error = %v", err)
+	}
+}
+
 func TestVersions(t *testing.T) {
 	p := filepath.Join(t.TempDir(), "a.txt")
 	os.WriteFile(p, []byte("one\n"), 0o644)

@@ -56,6 +56,7 @@ type quickHit struct {
 
 // openQuick shows the finder with an empty query listing recent files.
 func (s *State) openQuick() {
+	s.closeLanguage()
 	q := &s.quick
 	q.open = true
 	q.query = flatui.TextField{}

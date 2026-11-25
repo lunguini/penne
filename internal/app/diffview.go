@@ -158,6 +158,7 @@ func (s *State) loadDiff(path, rev string, fx flatte.Effects[State]) {
 	dv := &diffView{path: path, rev: rev, loading: true}
 	s.diffs[key] = dv
 	root := s.root
+	lang, _ := s.languageFor(path)
 	flatte.Latest(fx, "diff.load:"+key,
 		func(ctx context.Context) (diffLoad, error) {
 			var l diffLoad
@@ -186,13 +187,19 @@ func (s *State) loadDiff(path, rev string, fx flatte.Effects[State]) {
 				return l, err
 			}
 			for i, lines := range [][]string{l.base.Lines, l.disk} {
-				l.colors[i] = firstColors(path, lines)
+				l.colors[i] = firstColors(path, lines, lang)
 			}
 			return l, nil
 		},
 		func(s *State, l diffLoad, err error) {
 			if s.root != root || s.diffs[key] != dv {
 				return // the workspace changed, or the view was reopened
+			}
+			if current, _ := s.languageFor(path); current != lang {
+				l.colors = [2]*syntax.Colors{
+					colorsFor(path, buffer.New(l.base.Lines), current),
+					colorsFor(path, buffer.New(l.disk), current),
+				}
 			}
 			dv.loading, dv.err = false, err
 			dv.base, dv.disk, dv.gone, dv.origin, dv.colors = l.base, l.disk, l.gone, l.origin, l.colors
@@ -237,7 +244,8 @@ func (s *State) refreshDiffs() {
 			// file's now.
 			dv.work = dv.from.doc.Text().LinesRange(nil, 0, dv.from.doc.Lines())
 			dv.disk, dv.gone = dv.work, false
-			dv.colors[1], dv.coloring[1] = syntax.NewColors(dv.path, buffer.New(dv.work)), false
+			lang, _ := s.languageFor(dv.path)
+			dv.colors[1], dv.coloring[1] = colorsFor(dv.path, buffer.New(dv.work), lang), false
 		default:
 			dv.work = dv.disk
 		}
@@ -276,13 +284,13 @@ func (s *State) diffRows(dv *diffView) []diff.Row {
 
 // firstColors chunks lines for coloring and colors the first screen, off
 // the loop; the rest follows near the view (colorizeDiff).
-func firstColors(path string, lines []string) *syntax.Colors {
-	if _, ok := syntax.Language(path); !ok {
+func firstColors(path string, lines []string, lang string) *syntax.Colors {
+	c := colorsFor(path, buffer.New(lines), lang)
+	if c == nil {
 		return nil
 	}
-	c := syntax.NewColors(path, buffer.New(lines))
 	jobs := c.Want(0, passLines)
-	c.Apply(jobs, syntax.RunJobs(path, jobs, nil))
+	c.Apply(jobs, syntax.RunJobsForLanguage(path, lang, jobs, nil))
 	return c
 }
 
@@ -320,8 +328,11 @@ func (s *State) colorizeDiff(fx flatte.Effects[State]) {
 		}
 		dv.coloring[side] = true
 		path := dv.path
+		lang := c.Language()
 		flatte.Go(fx, "diff.highlight",
-			func(context.Context) (map[uint64][][]syntax.Span, error) { return syntax.RunJobs(path, jobs, nil), nil },
+			func(context.Context) (map[uint64][][]syntax.Span, error) {
+				return syntax.RunJobsForLanguage(path, lang, jobs, nil), nil
+			},
 			func(s *State, res map[uint64][][]syntax.Span, _ error) {
 				if dv.colors[side] != c {
 					return // replaced meanwhile (its jobs are void)

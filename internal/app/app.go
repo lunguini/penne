@@ -113,6 +113,7 @@ type State struct {
 	notice          string // a one-line message for the status bar; cleared by the next key
 	find            findState
 	quick           quickOpen
+	language        languagePicker
 	terms           terminals
 
 	hideTree, hideSessions bool // panes the user hid (View menu, toolbar)
@@ -139,7 +140,8 @@ func NewScanned(root, open string) *State {
 	s := New(root)
 	s.applyScan(workspace.Scan(root, 0))
 	if open != "" {
-		l, err := loadFile(context.Background(), root, open)
+		lang, _ := s.languageFor(open)
+		l, err := loadFile(context.Background(), root, open, lang)
 		s.file = l.openFile(open, err)
 		if err == nil {
 			s.files[open] = s.file
@@ -276,6 +278,8 @@ func Handle(s *State, ev flatte.Event, fx flatte.Effects[State]) {
 // pasteText pastes where the focus is.
 func (s *State) pasteText(text string, fx flatte.Effects[State]) {
 	switch {
+	case s.language.open:
+		s.languagePaste(text)
 	case s.quick.open:
 		s.quickPaste(text, fx)
 	case s.focused() == PaneTerminal:
@@ -456,6 +460,10 @@ func (s *State) mouse(m flatte.MouseEvent, fx flatte.Effects[State]) {
 		}
 		return
 	}
+	if s.language.open {
+		s.languageMouse(m, fx)
+		return
+	}
 	if s.quick.open {
 		s.quickMouse(m, fx)
 		return
@@ -484,6 +492,9 @@ func (s *State) mouse(m flatte.MouseEvent, fx flatte.Effects[State]) {
 		}
 	}
 	if m.Button == flatte.MouseLeft && (s.startSplit(m) || s.startSplitBorder(m) || s.chromeClick(m.Target, fx)) {
+		return
+	}
+	if m.Button == flatte.MouseLeft && s.languageStatusClick(m.Target) {
 		return
 	}
 	if s.paneMouse(&m) {
@@ -599,6 +610,14 @@ func (s *State) key(k flatte.KeyEvent, fx flatte.Effects[State]) {
 	s.notice = ""
 	if k.Key == flatte.KeyCharacter && k.Mod.Contains(flatte.ModCtrl) && k.Rune == 'q' {
 		s.requestQuit(fx)
+		return
+	}
+	if s.language.open {
+		s.languageKey(k, fx)
+		return
+	}
+	if k.Key == flatte.KeyF6 && s.file.ready() && s.focused() != PaneTerminal {
+		s.openLanguage()
 		return
 	}
 	if s.quick.open {
@@ -800,6 +819,8 @@ func findEntry(e *workspace.Entry, path string) *workspace.Entry {
 // passes only ⌘ chords here, so Ctrl+P still reaches the shell).
 func (s *State) globalKey(k flatte.KeyEvent, fx flatte.Effects[State]) bool {
 	switch {
+	case command(k, 'l') && k.Mod.Contains(flatte.ModShift) && s.file.ready():
+		s.openLanguage()
 	case command(k, 'p'):
 		s.openQuick()
 	case command(k, 'o'):

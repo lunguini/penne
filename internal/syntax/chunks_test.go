@@ -110,6 +110,43 @@ func TestUnsupportedLanguageHasNoChunksToDo(t *testing.T) {
 	}
 }
 
+func TestLanguageListAndExplicitHighlighting(t *testing.T) {
+	langs := Languages()
+	seen := map[string]bool{}
+	for _, lang := range langs {
+		seen[lang.Name] = true
+	}
+	if !seen["go"] || !seen["python"] {
+		t.Fatalf("language list lacks Go or Python: %v", langs)
+	}
+	if got, ok := ResolveLanguage("Python"); !ok || got != "python" {
+		t.Fatalf("ResolveLanguage(Python) = %q %v", got, ok)
+	}
+	if got, ok := ResolveLanguage("not-a-language"); ok || got != "" {
+		t.Fatalf("unknown language resolved to %q %v", got, ok)
+	}
+	if got, ok := ResolveLanguage(PlainText); !ok || got != PlainText {
+		t.Fatalf("Plain Text = %q %v", got, ok)
+	}
+
+	text := sliceLines([]string{"def hello():", "    return 1"})
+	c := NewColorsForLanguage("sample.go", text, "python")
+	jobs := c.Want(0, 100)
+	c.Apply(jobs, RunJobsForLanguage("sample.go", "python", jobs, nil))
+	keyword := ""
+	for _, span := range c.Line(0) {
+		if span.Kind == KindKeyword {
+			keyword += text.Line(0)[span.Start:span.End]
+		}
+	}
+	if keyword != "def" {
+		t.Fatalf("Python override did not highlight def: %v", c.Line(0))
+	}
+	if got := DisplayName(PlainText); got != "Plain Text" {
+		t.Fatalf("Plain Text display name = %q", got)
+	}
+}
+
 func TestPlainTextAndDisplayNames(t *testing.T) {
 	if _, ok := Language("notes/long.txt"); ok {
 		t.Fatal(".txt highlighted as a grammar (vimdoc)")

@@ -183,6 +183,10 @@ func WritePath(path string, lines []string, crlf, finalNewline bool) (Version, e
 }
 
 func writeFile(path, name string, lines []string, crlf, finalNewline bool) (Version, error) {
+	path, err := resolvePath(path)
+	if err != nil {
+		return Version{}, fmt.Errorf("write %q: %w", name, err)
+	}
 	mode := os.FileMode(0o644)
 	if info, err := os.Stat(path); err == nil {
 		if !info.Mode().IsRegular() {
@@ -226,4 +230,70 @@ func writeFile(path, name string, lines []string, crlf, finalNewline bool) (Vers
 		return Version{}, err
 	}
 	return Version{Mod: fi.ModTime(), Size: fi.Size(), Sum: sha256.Sum256([]byte(content))}, nil
+}
+
+// resolvePath follows each symlink in path, including a dangling final link.
+// Missing parent directories and loops are errors.
+func resolvePath(path string) (string, error) {
+	abs, err := filepath.Abs(path)
+	if err != nil {
+		return "", err
+	}
+	volume := filepath.VolumeName(abs)
+	root := volume + string(os.PathSeparator)
+	if !filepath.IsAbs(root) {
+		root = string(os.PathSeparator)
+	}
+	parts := splitPathComponents(strings.TrimPrefix(abs, root))
+	current := root
+	links := 0
+	for len(parts) > 0 {
+		part := parts[0]
+		parts = parts[1:]
+		switch part {
+		case "", ".":
+			continue
+		case "..":
+			current = filepath.Dir(current)
+			continue
+		}
+		candidate := filepath.Join(current, part)
+		info, err := os.Lstat(candidate)
+		if err != nil {
+			if !errors.Is(err, fs.ErrNotExist) || len(parts) > 0 {
+				return "", err
+			}
+			return candidate, nil // a new final file; CreateTemp checks its directory
+		}
+		if info.Mode()&fs.ModeSymlink == 0 {
+			current = candidate
+			continue
+		}
+		links++
+		if links > 255 {
+			return "", errors.New("too many symbolic links (loop)")
+		}
+		target, err := os.Readlink(candidate)
+		if err != nil {
+			return "", err
+		}
+		target = strings.ReplaceAll(target, "/", string(os.PathSeparator))
+		if filepath.IsAbs(target) {
+			volume = filepath.VolumeName(target)
+			current = volume + string(os.PathSeparator)
+			if !filepath.IsAbs(current) {
+				current = string(os.PathSeparator)
+			}
+			target = strings.TrimPrefix(target, current)
+		} else {
+			current = filepath.Dir(candidate)
+		}
+		parts = append(splitPathComponents(target), parts...)
+	}
+	return current, nil
+}
+
+func splitPathComponents(path string) []string {
+	path = strings.ReplaceAll(path, "/", string(os.PathSeparator))
+	return strings.Split(path, string(os.PathSeparator))
 }

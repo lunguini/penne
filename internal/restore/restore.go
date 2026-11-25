@@ -53,6 +53,8 @@ type Workspace struct {
 
 	Recent []string `json:"recent,omitempty"`
 
+	Languages map[string]string `json:"languages,omitempty"` // explicit language choices by file path
+
 	Sessions []agent.Session `json:"sessions,omitempty"` // agent sessions seen here
 }
 

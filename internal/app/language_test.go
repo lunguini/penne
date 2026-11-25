@@ -1,0 +1,270 @@
+package app
+
+import (
+	"path/filepath"
+	"reflect"
+	"strings"
+	"testing"
+
+	"github.com/lunguini/flatte"
+	"github.com/lunguini/flatte/flatui/layout"
+
+	"github.com/lunguini/penne/internal/config"
+	"github.com/lunguini/penne/internal/restore"
+	"github.com/lunguini/penne/internal/syntax"
+)
+
+func hasLanguageSpan(f *openFile, line int, kind syntax.Kind, text string) bool {
+	if f.colors == nil {
+		return false
+	}
+	for _, span := range f.colors.Line(line) {
+		if span.Kind == kind && f.doc.Line(line)[span.Start:span.End] == text {
+			return true
+		}
+	}
+	return false
+}
+
+func languageButton(n layout.Node) (layout.Button, bool) {
+	if button, ok := n.(layout.Button); ok && button.ID == idLanguageStatus {
+		return button, true
+	}
+	if children, ok := n.(interface{ GetChildren() []layout.Node }); ok {
+		for _, child := range children.GetChildren() {
+			if button, ok := languageButton(child); ok {
+				return button, true
+			}
+		}
+	}
+	return layout.Button{}, false
+}
+
+func TestLanguageChoiceFiltersAndRehighlightsWithoutEditing(t *testing.T) {
+	withState(t)
+	root := restoreRoot(t, map[string]string{"sample.go": "def f():\n    return 1\n"})
+	d := launch(t, root)
+	openAll(t, d, "sample.go")
+	d.Send(cmdChord('\\'))
+	d.Settle()
+	s := d.State()
+	f := s.file
+	if f.lang != "go" {
+		t.Fatalf("initial language %q, want Go detection", f.lang)
+	}
+	before := strings.Join(f.doc.Text().LinesRange(nil, 0, f.doc.Lines()), "\n")
+	version, dirty := f.doc.Version(), f.doc.Dirty()
+	sels, primary := f.doc.Sels()
+	canUndo := f.doc.CanUndo()
+	button, ok := languageButton(s.status(true))
+	if !ok || button.Label != "Go ▾" || !button.Plain {
+		t.Fatalf("status language control = %+v, found %v", button, ok)
+	}
+
+	s.mouse(flatte.MouseEvent{Target: idLanguageStatus, Button: flatte.MouseLeft, Action: flatte.MousePress}, flatte.Effects[State]{})
+	if !s.language.open {
+		t.Fatal("status language button did not open the picker")
+	}
+	typeText(d, "python")
+	if len(s.language.hits) != 1 || s.language.items[s.language.hits[0].Index].name != "python" {
+		t.Fatalf("filter hits = %+v", s.language.hits)
+	}
+	d.Send(key(flatte.KeyEnter))
+	d.Settle()
+	if f.lang != "python" || !hasLanguageSpan(f, 0, syntax.KindKeyword, "def") {
+		t.Fatalf("Python override did not rehighlight: lang=%q spans=%v", f.lang, f.colors.Line(0))
+	}
+	if after := strings.Join(f.doc.Text().LinesRange(nil, 0, f.doc.Lines()), "\n"); after != before {
+		t.Fatalf("language choice changed text: %q", after)
+	}
+	if f.doc.Version() != version || f.doc.Dirty() != dirty || f.doc.CanUndo() != canUndo {
+		t.Fatal("language choice changed the edit history")
+	}
+	if got, gotPrimary := f.doc.Sels(); !reflect.DeepEqual(got, sels) || gotPrimary != primary {
+		t.Fatalf("language choice changed selections: %v/%d, want %v/%d", got, gotPrimary, sels, primary)
+	}
+	if s.restore.languages["sample.go"] != "python" {
+		t.Fatalf("file choice not in workspace state: %v", s.restore.languages)
+	}
+	if s.panes[0].path != "sample.go" || s.files[s.panes[0].path] != f {
+		t.Fatal("split pane does not share the rehighlighted file")
+	}
+}
+
+func TestLanguageResolutionPriorityAndStaleNames(t *testing.T) {
+	s := New(t.TempDir())
+	s.settings.cfg.LanguageExtensions = map[string]string{".go": "c", ".bad": "missing-language"}
+	s.restore.languages = map[string]string{"file.go": "python", "stale.go": "missing-language"}
+	for _, tc := range []struct{ path, want, source string }{
+		{"file.go", "python", "file"},
+		{"other.go", "c", "extension"},
+		{"stale.go", "c", "extension"},
+		{"note.bad", syntax.PlainText, "detect"},
+		{"plain.txt", syntax.PlainText, "detect"},
+	} {
+		if got, source := s.languageFor(tc.path); got != tc.want || source != tc.source {
+			t.Errorf("languageFor(%q) = %q from %q, want %q from %q", tc.path, got, source, tc.want, tc.source)
+		}
+	}
+}
+
+func TestAlwaysLanguageForExtensionAndSettingsRemoval(t *testing.T) {
+	freshSettings(t)
+	withState(t)
+	root := restoreRoot(t, map[string]string{
+		"first.zz":  "def f():\n    return 1\n",
+		"second.zz": "def g():\n    return 2\n",
+	})
+	d := launch(t, root)
+	openAll(t, d, "first.zz")
+	d.Send(flatte.MenuEvent{ID: mLanguage})
+	typeText(d, "python")
+	x, y := textAt(t, d, "Always for .zz")
+	d.Send(flatte.MouseEvent{X: x + 1, Y: y, Button: flatte.MouseLeft, Action: flatte.MousePress})
+	d.Settle()
+	s := d.State()
+	if s.file.lang != "python" || s.restore.languages["first.zz"] != "" {
+		t.Fatalf("extension choice: lang=%q files=%v", s.file.lang, s.restore.languages)
+	}
+	c, err := config.Load(mustConfigPath(t))
+	if err != nil || c.LanguageExtensions[".zz"] != "python" {
+		t.Fatalf("saved extension setting = %v, %v", c.LanguageExtensions, err)
+	}
+	openAll(t, d, "second.zz")
+	if s.file.lang != "python" {
+		t.Fatalf("extension choice not applied to another file: %q", s.file.lang)
+	}
+	d.Send(cmdKey(','))
+	d.Resize(160, 80)
+	d.Settle()
+	if !strings.Contains(frameText(d.Frame()), "Always use Python for .zz") {
+		t.Fatalf("Settings does not show the extension choice:\n%s", frameText(d.Frame()))
+	}
+	x, y = textAt(t, d, "Remove")
+	d.Send(flatte.MouseEvent{X: x + 1, Y: y, Button: flatte.MouseLeft, Action: flatte.MousePress})
+	d.Settle()
+	c, err = config.Load(mustConfigPath(t))
+	if err != nil || len(c.LanguageExtensions) != 0 {
+		t.Fatalf("removed extension setting = %v, %v", c.LanguageExtensions, err)
+	}
+	if s.files["second.zz"].lang != syntax.PlainText {
+		t.Fatalf("removing extension override did not redetect: %q", s.files["second.zz"].lang)
+	}
+}
+
+func TestLanguageChoiceUpdatesExistingDiffColors(t *testing.T) {
+	withState(t)
+	root := gitWorkspace(t,
+		map[string]string{"sample.go": "def f():\n    return 1\n"},
+		map[string]string{"sample.go": "def f():\n    return 2\n"})
+	d := openWorkspace(t, root, 160)
+	openAll(t, d, "sample.go")
+	dv := openForDiff(t, d, "sample.go")
+	d.Send(showChangesKey) // back to the file
+	d.Settle()
+	d.Send(flatte.MenuEvent{ID: mLanguage})
+	typeText(d, "python")
+	d.Send(key(flatte.KeyEnter))
+	d.Settle()
+	if s := d.State(); s.file.lang != "python" || s.diffs["sample.go"] != dv {
+		t.Fatalf("language choice changed the wrong view: %q", s.file.lang)
+	}
+	d.Send(showChangesKey)
+	d.Settle()
+	if dv.colors[0] == nil {
+		t.Fatalf("diff base was not rehighlighted as Python: %v", dv.colors[0])
+	}
+	base := dv.colors[0].Line(0)
+	found := false
+	for _, span := range base {
+		if span.Kind == syntax.KindKeyword && dv.base.Lines[0][span.Start:span.End] == "def" {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("diff base colors = %v", base)
+	}
+}
+
+func TestRestoreDropsLanguageChoiceForMissingFile(t *testing.T) {
+	dir := withState(t)
+	root := restoreRoot(t, map[string]string{"present.go": "package p\n"})
+	abs, err := filepath.Abs(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := restore.Save(dir, abs, restore.Workspace{Languages: map[string]string{
+		"present.go": "python", "gone.go": "rust",
+	}}); err != nil {
+		t.Fatal(err)
+	}
+	d := launch(t, root)
+	if got := d.State().restore.languages; got["present.go"] != "python" || got["gone.go"] != "" {
+		t.Fatalf("restored languages = %v", got)
+	}
+	openAll(t, d, "present.go")
+	if d.State().file.lang != "python" {
+		t.Fatalf("restored file language = %q", d.State().file.lang)
+	}
+	d.Send(flatte.MenuEvent{ID: mLanguage})
+	typeText(d, "detect automatically")
+	d.Send(key(flatte.KeyEnter))
+	d.Settle()
+	if _, ok := d.State().restore.languages["present.go"]; ok || d.State().file.lang != "go" {
+		t.Fatalf("automatic choice retained an override: %v, %q", d.State().restore.languages, d.State().file.lang)
+	}
+	if !d.State().keepState() {
+		t.Fatal("could not save workspace state")
+	}
+	w, ok, err := restore.Load(dir, abs)
+	if err != nil || !ok || len(w.Languages) != 0 {
+		t.Fatalf("saved automatic choice = %v, %v, %v", w.Languages, ok, err)
+	}
+}
+
+func TestLanguageMenuAndTerminalShortcut(t *testing.T) {
+	root := restoreRoot(t, map[string]string{"a.go": "package p\n"})
+	d := launch(t, root)
+	openAll(t, d, "a.go")
+	var languageItem flatte.MenuItem
+	for _, menu := range Menus(d.State()) {
+		for _, item := range menu.Items {
+			if item.ID == mLanguage {
+				languageItem = item
+			}
+		}
+	}
+	if languageItem.ID == "" || languageItem.Disabled {
+		t.Fatal("View > Language is disabled for an open file")
+	}
+	d.Send(key(flatte.KeyF6))
+	if !d.State().language.open {
+		t.Fatal("F6 did not open the language picker in the terminal UI")
+	}
+}
+
+func mustConfigPath(t *testing.T) string {
+	t.Helper()
+	p, err := configPath()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return p
+}
+
+func TestLanguageListScrolls(t *testing.T) {
+	d, _ := editing(t, "README.md")
+	s := d.State()
+	d.Send(flatte.MenuEvent{ID: mLanguage})
+	top := s.language.top
+	s.languageMouse(flatte.MouseEvent{Button: flatte.MouseWheelDown, Action: flatte.MousePress}, flatte.Effects[State]{})
+	if s.language.top != top+wheelLines {
+		t.Fatalf("wheel moved the list from %d to %d", top, s.language.top)
+	}
+	for range 200 {
+		s.languageMouse(flatte.MouseEvent{Button: flatte.MouseWheelDown, Action: flatte.MousePress}, flatte.Effects[State]{})
+	}
+	if want := len(s.language.hits) - languageRows; s.language.top != want {
+		t.Fatalf("scrolled to %d, want the end %d", s.language.top, want)
+	}
+}

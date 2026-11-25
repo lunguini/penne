@@ -26,6 +26,7 @@ const hugeRadius = 3000
 // any goroutine, and Apply takes the results back.
 type Colors struct {
 	path     string
+	language string
 	lang     bool  // the path's language is highlighted at all
 	text     Lines // the text as of the last edit (jobs copy their lines from it)
 	ents     []entry
@@ -68,8 +69,21 @@ type Job struct {
 
 // NewColors chunks t for path, with nothing highlighted yet.
 func NewColors(path string, t Lines) *Colors {
-	_, lang := Language(path)
-	c := &Colors{path: path, lang: lang, text: t, total: t.Lines(), cache: map[uint64][][]Span{}, inflight: map[uint64]bool{}}
+	lang, ok := Language(path)
+	if !ok {
+		lang = PlainText
+	}
+	return NewColorsForLanguage(path, t, lang)
+}
+
+// NewColorsForLanguage chunks t for lang, regardless of path's suffix.
+func NewColorsForLanguage(path string, t Lines, lang string) *Colors {
+	canonical, ok := ResolveLanguage(lang)
+	if !ok {
+		canonical = PlainText
+	}
+	_, _, highlights := highlighterForName(canonical)
+	c := &Colors{path: path, language: canonical, lang: highlights, text: t, total: t.Lines(), cache: map[uint64][][]Span{}, inflight: map[uint64]bool{}}
 	scan := t
 	if r, ok := t.(interface {
 		LinesRange([]string, int, int) []string
@@ -84,6 +98,9 @@ func NewColors(path string, t Lines) *Colors {
 
 // Path is the file the colors are for.
 func (c *Colors) Path() string { return c.path }
+
+// Language is the canonical language used by these colors.
+func (c *Colors) Language() string { return c.language }
 
 // Line is line i's spans (nil when not highlighted).
 func (c *Colors) Line(i int) []Span {
@@ -299,12 +316,21 @@ func (c *Colors) Forget(near int) {
 // RunJobs highlights jobs for path; stop ends early (the missing results
 // are wanted again later). Safe on any goroutine.
 func RunJobs(path string, jobs []Job, stop func() bool) map[uint64][][]Span {
+	lang, ok := Language(path)
+	if !ok {
+		lang = PlainText
+	}
+	return RunJobsForLanguage(path, lang, jobs, stop)
+}
+
+// RunJobsForLanguage highlights jobs as lang, regardless of path's suffix.
+func RunJobsForLanguage(path, lang string, jobs []Job, stop func() bool) map[uint64][][]Span {
 	out := make(map[uint64][][]Span, len(jobs))
 	for i, j := range jobs {
 		if i > 0 && stop != nil && stop() {
 			break
 		}
-		r, ok := Highlight(path, j.Lines)
+		r, ok := HighlightLanguage(path, lang, j.Lines)
 		if !ok { // too large to parse: plain, not retried
 			r.Lines = make([][]Span, len(j.Lines))
 		}

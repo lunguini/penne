@@ -17,6 +17,9 @@ type Settings struct {
 	Editor     Editor     `json:"editor,omitzero"`
 	Terminal   Terminal   `json:"terminal,omitzero"`
 	Agents     Agents     `json:"agents,omitzero"`
+	// LanguageExtensions maps lowercase suffixes to grammar names. For example,
+	// ".h": "c"; use "plain" to disable highlighting.
+	LanguageExtensions map[string]string `json:"languageExtensions,omitempty"`
 }
 
 // Appearance is how the window looks.

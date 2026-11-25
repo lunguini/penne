@@ -209,8 +209,9 @@ func (s *State) diskClick(target string, fx flatte.Effects[State]) bool {
 // back.
 func (s *State) useDisk(f *openFile, fx flatte.Effects[State]) {
 	root, path, version := s.root, f.path, f.doc.Version()
+	lang, _ := s.languageFor(path)
 	flatte.Latest(fx, "file.reload:"+path,
-		func(ctx context.Context) (loaded, error) { return loadFile(ctx, root, path) },
+		func(ctx context.Context) (loaded, error) { return loadFile(ctx, root, path, lang) },
 		func(s *State, l loaded, err error) {
 			switch {
 			case s.root != root || s.files[path] != f:

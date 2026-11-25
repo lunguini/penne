@@ -67,17 +67,15 @@ const passLines = 600
 // first screen; the rest follows in background passes (all of a typical
 // file, the chunks near the view in a huge one). Highlighting is best
 // effort: an unknown language opens as plain text.
-func loadFile(ctx context.Context, root, path string) (loaded, error) {
+func loadFile(ctx context.Context, root, path, lang string) (loaded, error) {
 	f, err := readIn(root, path)
 	if err != nil {
 		return loaded{}, err
 	}
-	l := loaded{file: f, text: buffer.New(f.Lines), origin: originIn(ctx, root, path)}
-	if lang, ok := syntax.Language(path); ok {
-		l.lang = lang
-		l.colors = syntax.NewColors(path, l.text)
+	l := loaded{file: f, text: buffer.New(f.Lines), lang: lang, origin: originIn(ctx, root, path)}
+	if l.colors = colorsFor(path, l.text, lang); l.colors != nil {
 		jobs := l.colors.Want(0, passLines)
-		l.colors.Apply(jobs, syntax.RunJobs(path, jobs, nil))
+		l.colors.Apply(jobs, syntax.RunJobsForLanguage(path, lang, jobs, nil))
 	}
 	return l, nil
 }
@@ -117,8 +115,9 @@ func (s *State) open(path string, fx flatte.Effects[State]) {
 // s.files, showing it if it is the shown file.
 func (s *State) loadFile(path, name string, fx flatte.Effects[State]) {
 	root := s.root
+	lang, _ := s.languageFor(path)
 	flatte.Latest(fx, name,
-		func(ctx context.Context) (loaded, error) { return loadFile(ctx, root, path) },
+		func(ctx context.Context) (loaded, error) { return loadFile(ctx, root, path, lang) },
 		func(s *State, l loaded, err error) {
 			if s.root != root || !s.tabbed(path) {
 				return // the workspace changed, or the tab closed, while it loaded
@@ -132,6 +131,9 @@ func (s *State) loadFile(path, name string, fx flatte.Effects[State]) {
 				}
 				s.loadFailed[path] = true // and only then: loadPanes leaves it
 			} else {
+				if current, _ := s.languageFor(path); current != l.lang {
+					l.lang, l.colors = current, colorsFor(path, l.text, current)
+				}
 				s.files[path] = f
 			}
 			if err == nil {
@@ -327,14 +329,17 @@ func (s *State) colorizeAt(f *openFile, near int, fx flatte.Effects[State]) {
 	}
 	f.coloring = true
 	path := f.path
+	colors, lang := f.colors, f.lang
 	flatte.Go(fx, "syntax.highlight",
-		func(context.Context) (map[uint64][][]syntax.Span, error) { return syntax.RunJobs(path, jobs, nil), nil },
+		func(context.Context) (map[uint64][][]syntax.Span, error) {
+			return syntax.RunJobsForLanguage(path, lang, jobs, nil), nil
+		},
 		func(s *State, res map[uint64][][]syntax.Span, _ error) {
-			f.coloring = false
-			if s.files[path] != f {
+			if s.files[path] != f || f.colors != colors || f.lang != lang {
 				return // closed or reopened meanwhile
 			}
-			f.colors.Apply(jobs, res)
+			f.coloring = false
+			colors.Apply(jobs, res)
 			s.colorize(f, fx)
 		})
 }

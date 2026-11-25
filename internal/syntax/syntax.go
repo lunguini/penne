@@ -44,10 +44,19 @@ type Span struct {
 }
 
 // Result is a highlighted file: Lines[i] holds the spans of line i, sorted
-// and non-overlapping. Lang is the detected language name.
+// and non-overlapping. Lang is the language used.
 type Result struct {
 	Lang  string
 	Lines [][]Span
+}
+
+// PlainText is the explicit choice that disables syntax highlighting.
+const PlainText = "plain"
+
+// AvailableLanguage is a language with a highlight query.
+type AvailableLanguage struct {
+	Name  string
+	Label string
 }
 
 // MaxBytes bounds what one Highlight call parses. Long files are
@@ -60,11 +69,20 @@ const MaxBytes = 2 << 20
 // has no highlight query, or the text is too large; the caller shows plain
 // text. Safe for concurrent use.
 func Highlight(path string, lines []string) (r Result, ok bool) {
+	lang, ok := Language(path)
+	if !ok {
+		return Result{}, false
+	}
+	return HighlightLanguage(path, lang, lines)
+}
+
+// HighlightLanguage highlights lines as lang, regardless of path's suffix.
+func HighlightLanguage(path, lang string, lines []string) (r Result, ok bool) {
 	src := strings.Join(lines, "\n")
 	if len(src) > MaxBytes {
 		return Result{}, false
 	}
-	hl, name, ok := highlighterFor(path)
+	hl, name, ok := highlighterForName(lang)
 	if !ok {
 		return Result{}, false
 	}
@@ -92,6 +110,21 @@ func highlighterFor(path string) (*highlighter, string, bool) {
 	if e == nil || e.HighlightQuery == "" {
 		return nil, "", false
 	}
+	return highlighterForEntry(e)
+}
+
+func highlighterForName(name string) (*highlighter, string, bool) {
+	if name == "" || name == PlainText {
+		return nil, "", false
+	}
+	e := grammars.DetectLanguageByName(name)
+	if e == nil || e.HighlightQuery == "" {
+		return nil, "", false
+	}
+	return highlighterForEntry(e)
+}
+
+func highlighterForEntry(e *grammars.LangEntry) (*highlighter, string, bool) {
 	cacheMu.Lock()
 	defer cacheMu.Unlock()
 	if hl, seen := cache[e.Name]; seen {
@@ -105,6 +138,34 @@ func highlighterFor(path string) (*highlighter, string, bool) {
 	hl := &highlighter{h: h}
 	cache[e.Name] = hl
 	return hl, e.Name, true
+}
+
+// ResolveLanguage returns the canonical grammar name for a name or alias.
+// Plain Text is a valid explicit choice; unknown names are not.
+func ResolveLanguage(name string) (string, bool) {
+	name = strings.TrimSpace(name)
+	if strings.EqualFold(name, PlainText) || strings.EqualFold(name, "plain text") {
+		return PlainText, true
+	}
+	_, canonical, ok := highlighterForName(name)
+	return canonical, ok
+}
+
+// Languages lists grammars that have highlighting queries, by display name.
+func Languages() []AvailableLanguage {
+	var out []AvailableLanguage
+	for _, e := range grammars.AllLanguages() {
+		if e.HighlightQuery != "" {
+			out = append(out, AvailableLanguage{Name: e.Name, Label: grammars.DisplayName(&e)})
+		}
+	}
+	sort.Slice(out, func(i, j int) bool {
+		if out[i].Label != out[j].Label {
+			return out[i].Label < out[j].Label
+		}
+		return out[i].Name < out[j].Name
+	})
+	return out
 }
 
 // split cuts whole-source byte ranges into per-line spans: a range crossing
@@ -201,7 +262,7 @@ func plainText(path string) bool {
 // DisplayName is how a language is named to people (the status bar): the
 // grammar's name as editors spell it, "Plain Text" for none.
 func DisplayName(lang string) string {
-	if lang == "" {
+	if lang == "" || lang == PlainText {
 		return "Plain Text"
 	}
 	if n, ok := displayNames[lang]; ok {

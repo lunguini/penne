@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"sort"
 	"strconv"
 	"strings"
 
@@ -11,6 +12,7 @@ import (
 	"github.com/lunguini/flatte/flatui/layout"
 
 	"github.com/lunguini/penne/internal/config"
+	"github.com/lunguini/penne/internal/syntax"
 )
 
 // settingsTab is the Settings page's tab "path": no file can have it.
@@ -27,20 +29,21 @@ const (
 
 // Setting keys.
 const (
-	keyTranslucent  = "appearance.translucent"
-	keyDensity      = "appearance.density"
-	keyTextSize     = "appearance.textSize"
-	keyCodeSize     = "appearance.codeSize"
-	keyFont         = "appearance.font"
-	keyCodeFont     = "appearance.codeFont"
-	smallerSuffix   = ".smaller" // a size's − button: key + suffix
-	largerSuffix    = ".larger"
-	keySpacesForTab = "editor.spacesForTab"
-	keyStepScroll   = "editor.stepScroll"
-	keyShell        = "terminal.shell"
-	keyScrollback   = "terminal.scrollback"
-	keyWorktree     = "agents.worktree"
-	keyAgentCommand = "agents.command"
+	keyTranslucent       = "appearance.translucent"
+	keyDensity           = "appearance.density"
+	keyTextSize          = "appearance.textSize"
+	keyCodeSize          = "appearance.codeSize"
+	keyFont              = "appearance.font"
+	keyCodeFont          = "appearance.codeFont"
+	smallerSuffix        = ".smaller" // a size's − button: key + suffix
+	largerSuffix         = ".larger"
+	keySpacesForTab      = "editor.spacesForTab"
+	keyStepScroll        = "editor.stepScroll"
+	keyShell             = "terminal.shell"
+	keyScrollback        = "terminal.scrollback"
+	keyWorktree          = "agents.worktree"
+	keyAgentCommand      = "agents.command"
+	keyLanguageExtension = "languageExtension"
 )
 
 // settingsState is the settings and the page's own state: its text
@@ -90,6 +93,7 @@ func (s *State) loadSettings(fx flatte.Effects[State]) {
 				s.notice = "Settings file not read (using defaults): " + err.Error()
 			}
 			s.applySettings(c)
+			s.refreshLanguages(fx)
 			if !s.restore.started { // after the settings: restored terminals use the shell set
 				s.restore.started = true
 				s.startRestore(true, fx)
@@ -101,6 +105,12 @@ func (s *State) loadSettings(fx flatte.Effects[State]) {
 func (s *State) applySettings(c config.Settings) {
 	st := &s.settings
 	st.cfg = c
+	if len(c.LanguageExtensions) > 0 {
+		st.cfg.LanguageExtensions = map[string]string{}
+		for ext, lang := range c.LanguageExtensions {
+			st.cfg.LanguageExtensions[strings.ToLower(strings.TrimSpace(ext))] = lang
+		}
+	}
 	st.shell, st.cmd = flatui.TextField{}, flatui.TextField{}
 	st.shell.InsertText(c.Terminal.Shell)
 	st.cmd.InsertText(c.Agents.Command)
@@ -128,6 +138,7 @@ func sizeOf(key string) textSize {
 // saveSettings writes the settings off the loop.
 func (s *State) saveSettings(fx flatte.Effects[State]) {
 	c := s.settings.cfg
+	c.LanguageExtensions = cloneStringMap(c.LanguageExtensions)
 	flatte.Go(fx, "settings.save",
 		func(context.Context) (struct{}, error) {
 			p, err := configPath()
@@ -201,6 +212,10 @@ func (s *State) settingsClick(m flatte.MouseEvent, fx flatte.Effects[State]) boo
 			return true
 		}
 		c.Terminal.Scrollback = scrollbackOptions[i]
+	case keyLanguageExtension:
+		c.LanguageExtensions = cloneStringMap(c.LanguageExtensions)
+		delete(c.LanguageExtensions, option)
+		s.refreshLanguages(fx)
 	case keyShell, keyAgentCommand, keyTextSize, keyCodeSize, keyFont, keyCodeFont:
 		if st.field != key {
 			s.commitField(fx)
@@ -332,6 +347,20 @@ func (s *State) settingsPage(g bool) layout.Node {
 	section := func(title string, rows ...layout.Node) layout.Node {
 		return kit.Section{Title: title, Children: rows}.Layout()
 	}
+	var extensionRows []layout.Node
+	extensions := make([]string, 0, len(c.LanguageExtensions))
+	for ext := range c.LanguageExtensions {
+		extensions = append(extensions, ext)
+	}
+	sort.Strings(extensions)
+	for _, ext := range extensions {
+		lang := c.LanguageExtensions[ext]
+		remove := layout.Button{NodeBase: layout.NodeBase{ID: setPrefix + keyLanguageExtension + ":" + ext}, Label: "Remove"}
+		extensionRows = append(extensionRows, row(keyLanguageExtension+":"+ext, "Always use "+syntax.DisplayName(lang)+" for "+ext, "Used when a file has no language choice.", remove))
+	}
+	if len(extensionRows) == 0 {
+		extensionRows = append(extensionRows, layout.Label{Text: "No extension overrides", Style: subtle})
+	}
 	shellHint := "$SHELL"
 	if sh := shell()[0]; sh != "" {
 		shellHint = sh
@@ -351,6 +380,7 @@ func (s *State) settingsPage(g bool) layout.Node {
 		section("Editor",
 			row(keySpacesForTab, "Insert spaces for Tab", "Tab inserts spaces up to the next tab stop instead of a tab character.", toggle(keySpacesForTab, c.Editor.SpacesForTab)),
 			row(keyStepScroll, "Line-by-line scrolling", "A trackpad scrolls whole lines instead of smoothly.", toggle(keyStepScroll, c.Editor.StepScroll))),
+		section("Languages", extensionRows...),
 		section("Terminal",
 			row(keyShell, "Shell", "The program new terminals run (login shell). Empty: "+shellHint+".", field(keyShell, st.shell, shellHint)),
 			row(keyScrollback, "Scrollback", "Lines a terminal keeps above the screen (new terminals).", choice(keyScrollback, c.Terminal.ScrollbackLines(), scrollbackOptions))),

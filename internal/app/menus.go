@@ -26,6 +26,7 @@ const (
 	mToggleFiles   = "view.files"
 	mToggleAgents  = "view.agents"
 	mToggleTerm    = "view.terminal"
+	mLanguage      = "view.language"
 	mNewTerm       = "term.new"
 	mClearTerm     = "term.clear"
 	mNextTerm      = "term.next"
@@ -83,6 +84,8 @@ func Menus(s *State) []flatte.Menu {
 	agents.Checked = !s.hideSessions
 	termItem := item(mToggleTerm, "Terminal", cmdChord('j'))
 	termItem.Checked = s.terms.open
+	language := item(mLanguage, "Language…", cmdChord('l', flatte.ModShift))
+	language.Disabled = !f.ready()
 	closeTab := item(mCloseTab, "Close Tab", cmdChord('w'))
 	closeTab.Disabled = len(s.tabs) == 0 && len(s.terms.list) == 0
 	nextTab := item(mNextTab, "Next Tab", cmdChord(']', flatte.ModShift))
@@ -140,7 +143,7 @@ func Menus(s *State) []flatte.Menu {
 			sep,
 			item(mNextMatch, "Add Next Occurrence", cmdChord('d')),
 		}},
-		{Title: "View", Items: append([]flatte.MenuItem{files, agents, termItem, sep, nextTab, prevTab, sep}, splits...)},
+		{Title: "View", Items: append([]flatte.MenuItem{files, agents, termItem, sep, language, sep, nextTab, prevTab, sep}, splits...)},
 		{Title: "Review", Items: []flatte.MenuItem{item(mChangedFiles, "Changed Files", cmdChord('d', flatte.ModShift, flatte.ModAlt)), changes, sep, nextChange, prevChange}},
 		{Title: "Agents", Items: append([]flatte.MenuItem{item(mNewAgent, "New Agent Session", cmdChord('n', flatte.ModAlt)), rename, sep}, agentItems...)},
 		{Title: "Terminal", Items: []flatte.MenuItem{
@@ -183,6 +186,8 @@ func (s *State) menu(id string, fx flatte.Effects[State]) {
 	}
 	s.notice = ""
 	switch id {
+	case mLanguage:
+		s.openLanguage()
 	case mOpen:
 		s.openDialog(false, fx)
 	case mOpenFolder:

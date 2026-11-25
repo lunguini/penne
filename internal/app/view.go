@@ -92,6 +92,10 @@ func View(s *State, ctx flatte.RenderContext) flatte.Frame {
 		kids = slices.Insert(kids, 1, quickAnchor(ctx.Width))
 		kids = append(kids, s.quickPanel(ctx.Width, g, pal))
 	}
+	if s.language.open {
+		kids = slices.Insert(kids, 1, languageAnchor(ctx.Width))
+		kids = append(kids, s.languagePanel(ctx.Width, g, pal))
+	}
 	root := layout.Col{Children: kids}
 	return flatte.Frame{Root: root, Title: s.title(), Translucent: s.settings.cfg.Appearance.Translucent, Theme: themeFor(s.settings.cfg.Appearance)}
 }
@@ -169,9 +173,13 @@ func (s *State) status(g bool) layout.Node {
 		}
 	}
 	right := "^P go to file   ^S save   M-d changes   Tab: switch pane"
-	if f := s.file; !g && f.ready() && f.lang != "" {
+	if f := s.file; !g && f.ready() {
 		left = append(left, layout.Run{Text: "   " + syntax.DisplayName(f.lang), Style: subtle})
+		if s.focused() != PaneTerminal {
+			right = "^P go to file   ^S save   M-d changes   F6 language   Tab: switch pane"
+		}
 	}
+	var rightNodes []layout.Node
 	if g {
 		right = ""
 		if f := s.file; f.ready() {
@@ -179,7 +187,10 @@ func (s *State) status(g bool) layout.Node {
 			if f.crlf {
 				eol = "CRLF"
 			}
-			right = syntax.DisplayName(f.lang) + "   " + eol + "   UTF-8"
+			rightNodes = []layout.Node{
+				layout.Button{NodeBase: layout.NodeBase{ID: idLanguageStatus, Tooltip: "Choose language"}, Label: syntax.DisplayName(f.lang) + " ▾", Plain: true, Style: subtle},
+				layout.Label{Text: "   " + eol + "   UTF-8", Style: subtle},
+			}
 		}
 	}
 	// One line in a terminal; in a window the bar height every other bar
@@ -188,11 +199,16 @@ func (s *State) status(g bool) layout.Node {
 	if g {
 		nb = layout.NodeBase{H: layout.BarSize(), PadLeft: 2, PadRight: 2}
 	}
-	return layout.Row{NodeBase: nb, Align: layout.AlignCenter, Children: []layout.Node{
+	children := []layout.Node{
 		layout.Label{Runs: left, Truncate: true},
 		layout.NewSpacer(),
-		layout.Label{Text: right, Style: subtle, Truncate: true},
-	}}
+	}
+	if g {
+		children = append(children, layout.Row{Align: layout.AlignCenter, Children: rightNodes})
+	} else {
+		children = append(children, layout.Label{Text: right, Style: subtle, Truncate: true})
+	}
+	return layout.Row{NodeBase: nb, Align: layout.AlignCenter, Children: children}
 }
 
 func (s *State) treePane(frameW int, g bool, p *theme.Palette) layout.Node {
@@ -440,12 +456,30 @@ func (s *State) welcome(g bool) layout.Node {
 		ways = []way{{mGoToFile, "Go to file", "^P"}, {mOpen, "Open a file", "^O"}}
 		hint = "Open a file to start, or press Enter on one in the sidebar."
 	}
-	var actions []layout.Node
+	var buttons []layout.Node
 	for i, w := range ways {
-		actions = append(actions, layout.Button{NodeBase: layout.NodeBase{ID: welcomePrefix + w.id}, Label: w.what + "  " + w.keys, Default: i == 0})
+		buttons = append(buttons, layout.Button{NodeBase: layout.NodeBase{ID: welcomePrefix + w.id}, Label: w.what + "  " + w.keys, Default: i == 0})
+	}
+	width := s.editorBody.W // the last layout's pane width; zero means not laid out yet
+	var actions []layout.Node
+	switch {
+	case width <= 0 || width < welcomePairCols:
+		actions = append(actions, layout.Col{NodeBase: layout.NodeBase{Gap: 1}, Children: buttons})
+	case width < welcomeRowCols && len(buttons) > 2:
+		actions = append(actions, layout.Col{NodeBase: layout.NodeBase{Gap: 1}, Children: []layout.Node{
+			layout.Row{NodeBase: layout.NodeBase{Gap: 1}, Children: buttons[:2]},
+			layout.Row{NodeBase: layout.NodeBase{Gap: 1}, Children: buttons[2:]},
+		}})
+	default:
+		actions = buttons
 	}
 	return emptyState("No file open", hint, false, actions...)
 }
+
+const (
+	welcomePairCols = 39
+	welcomeRowCols  = 78
+)
 
 // welcomePrefix marks a Welcome action: the menu command it runs.
 const welcomePrefix = "welcome:"
