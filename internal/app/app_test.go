@@ -447,7 +447,7 @@ func TestExpandingIgnoredFolderLoadsItLazily(t *testing.T) {
 func TestGraftOfUnreadableFolderStopsLoading(t *testing.T) {
 	s := NewScanned(fixture, "")
 	s.loading = map[string]bool{"build": true}
-	s.graft("build", nil, os.ErrPermission)
+	s.graft("build", nil, nil, os.ErrPermission)
 	if s.pending["build"] || s.loading["build"] {
 		t.Fatalf("pending=%v loading=%v", s.pending["build"], s.loading["build"])
 	}

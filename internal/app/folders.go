@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/lunguini/flatte"
 	"github.com/lunguini/flatte/flatui"
@@ -23,12 +24,13 @@ const rootID = "."
 
 // folder is an added one.
 type folder struct {
-	path    string // real, absolute
-	name    string
-	entries workspace.Entry // with absolute paths
-	scanned bool
-	err     error
-	reveal  string // a file to show once the folder is listed
+	path     string // real, absolute
+	name     string
+	entries  workspace.Entry // with absolute paths
+	scanned  bool
+	scanning bool
+	err      error
+	reveal   string // a file to show once the folder is listed
 }
 
 // folderOf is the added folder that is, or holds, path; or nil.
@@ -58,16 +60,20 @@ func (s *State) rootNodes() []flatui.TreeNode {
 		return own
 	}
 	s.dirs[rootID] = true
+	s.expandable[rootID] = true
 	nodes := []flatui.TreeNode{{ID: rootID, Label: baseName(s.rootAbs()), Children: own}}
 	for _, f := range s.folders {
 		n := flatui.TreeNode{ID: f.path, Label: f.name}
 		s.dirs[f.path] = true
 		switch {
 		case f.err != nil:
+			s.expandable[f.path] = true
 			n.Children = []flatui.TreeNode{{ID: f.path + placeholderSuffix, Label: "Cannot read this folder"}}
 		case !f.scanned:
+			s.expandable[f.path] = true
 			n.Children = []flatui.TreeNode{{ID: f.path + placeholderSuffix, Label: "Loading…"}}
 		default:
+			s.expandable[f.path] = len(f.entries.Children) > 0
 			n.Children = s.treeNodes(f.entries.Children)
 		}
 		nodes = append(nodes, n)
@@ -147,19 +153,32 @@ func (s *State) nameFolders() {
 }
 
 func (s *State) scanFolder(f *folder, fx flatte.Effects[State]) {
+	s.cancelTreeWatch()
+	f.scanning = true
+	if s.treeWatch.folders != nil {
+		base := s.treeWatch.folders[f]
+		base.set, base.snapshot = false, workspace.DirSnapshot{}
+		base.dirs = []string{f.path}
+		s.treeWatch.folders[f] = base
+	}
 	type listing struct {
 		tree   workspace.Tree
+		base   treeWatchBase
 		origin vcs.Origin
 	}
 	flatte.Latest(fx, "folder.scan:"+f.path,
 		func(ctx context.Context) (listing, error) {
-			t, err := workspace.Scan(f.path, 0)
+			started := time.Now()
+			t, err := workspace.ScanContext(ctx, f.path, 0)
 			if err != nil {
 				return listing{}, err
 			}
 			prefixPaths(t.Root.Children, f.path)
 			t.Root.Path = f.path
 			l := listing{tree: t}
+			if l.base, err = watchedSince(ctx, f.path, t.Root, started); err != nil {
+				return listing{}, err
+			}
 			l.origin, _ = vcs.OriginOf(ctx, f.path) // none outside a repository
 			return l, nil
 		},
@@ -167,7 +186,16 @@ func (s *State) scanFolder(f *folder, fx flatte.Effects[State]) {
 			if !slices.Contains(s.folders, f) {
 				return // removed meanwhile
 			}
+			f.scanning = false
 			f.scanned, f.err, f.entries = true, err, l.tree.Root
+			if s.treeWatch.folders == nil {
+				s.treeWatch.folders = map[*folder]treeWatchBase{}
+			}
+			base := treeWatchBase{dirs: []string{f.path}, ready: s.treeWatch.folders[f].ready}
+			if err == nil {
+				base = l.base
+			}
+			s.treeWatch.folders[f] = base
 			if l.origin.Linked && l.origin.Top == f.path {
 				f.name = l.origin.Repo + " ⎇ " + l.origin.Branch
 			}
@@ -184,12 +212,25 @@ func (s *State) scanFolder(f *folder, fx flatte.Effects[State]) {
 
 // removeFolder takes an added folder out of the tree; its open tabs stay.
 func (s *State) removeFolder(path string) {
+	if s.fileOp != nil {
+		s.notice = "A file operation is in progress"
+		return
+	}
 	s.folders = slices.DeleteFunc(s.folders, func(f *folder) bool { return f.path == path })
+	for id := range s.emptyDirs {
+		if id == path || strings.HasPrefix(id, path+"/") {
+			delete(s.emptyDirs, id)
+		}
+	}
 	s.rebuildTree()
 }
 
 // refreshFolder lists section id again.
 func (s *State) refreshFolder(id string, fx flatte.Effects[State]) {
+	if s.fileOp != nil {
+		s.notice = "A file operation is in progress"
+		return
+	}
 	if id == rootID {
 		s.scan(fx)
 		return

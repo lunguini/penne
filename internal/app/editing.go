@@ -20,7 +20,8 @@ import (
 // openFile is one file loaded into the editor. Open files stay in
 // State.files while the app runs, so switching files never loses edits.
 type openFile struct {
-	path     string // "" for the empty placeholder (nothing open)
+	move     *pathOp // the barrier between its saves and a rename or delete
+	path     string  // "" for the empty placeholder (nothing open)
 	doc      editor.Doc
 	crlf     bool           // line-ending style to write back
 	final    bool           // the file ends with a line ending
@@ -121,6 +122,11 @@ func (s *State) loadFile(path, name string, fx flatte.Effects[State]) {
 		func(s *State, l loaded, err error) {
 			if s.root != root || !s.tabbed(path) {
 				return // the workspace changed, or the tab closed, while it loaded
+			}
+			if f := s.files[path]; f != nil {
+				if f.move != nil && f.move.moving.Load() {
+					return // a rename or delete is taking this path elsewhere
+				}
 			}
 			f := l.openFile(path, err)
 			if err != nil {
@@ -353,25 +359,43 @@ func (s *State) saveFile(f *openFile, fx flatte.Effects[State]) {
 	if !f.ready() || f.saving {
 		return
 	}
+	pathOp := s.pathOpFor(f)
+	if pathOp.moving.Load() {
+		s.notice = "File operation in progress"
+		return
+	}
+	generation := pathOp.generation.Load()
 	f.saving, f.saveErr = true, nil
 	f.doc.Checkpoint()
 	path, version, root := f.path, f.doc.Version(), s.root
 	text, crlf, final, was := f.doc.Text(), f.crlf, f.final, f.ver
 	flatte.Go(fx, "file.save",
 		func(context.Context) (workspace.Version, error) {
-			if was.Known() {
-				if now, err := workspace.Current(onDisk(root, path), was); err == nil && !now.Same(was) {
-					return now, errChangedOnDisk
+			return withFileSystemLock(func() (workspace.Version, error) {
+				if pathOp.moving.Load() || pathOp.generation.Load() != generation {
+					return workspace.Version{}, errPathMoved
 				}
-			}
-			return writeIn(root, path, text.LinesRange(nil, 0, text.Lines()), crlf, final)
+				if was.Known() {
+					if now, err := workspace.Current(onDisk(root, path), was); err == nil && !now.Same(was) {
+						return now, errChangedOnDisk
+					}
+				}
+				return writeFileIn(root, path, text.LinesRange(nil, 0, text.Lines()), crlf, final)
+			})
 		},
 		func(s *State, v workspace.Version, err error) {
 			g, ok := s.files[path]
+			if !ok && s.files[f.path] == f {
+				g, ok = f, true // renamed since: saved before that, or not at all
+			}
 			if !ok || s.root != root {
 				return
 			}
-			g.saving, g.saveErr = false, err
+			g.saving = false
+			if errors.Is(err, errPathMoved) {
+				return
+			}
+			g.saveErr = err
 			switch {
 			case err == nil:
 				g.doc.MarkSaved(version)

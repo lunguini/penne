@@ -80,13 +80,14 @@ func (s *State) checkDiskAfterBranch(files []*openFile, fx flatte.Effects[State]
 func (s *State) checkDiskMode(files []*openFile, fx flatte.Effects[State], reloadClean bool) {
 	type look struct {
 		f        *openFile
+		path     string
 		was, now workspace.Version
 		err      error
 	}
 	var looks []look
 	for _, f := range files {
 		if f.ready() && !f.saving && f.ver.Known() {
-			looks = append(looks, look{f: f, was: f.ver})
+			looks = append(looks, look{f: f, path: f.path, was: f.ver})
 		}
 	}
 	if len(looks) == 0 {
@@ -95,7 +96,7 @@ func (s *State) checkDiskMode(files []*openFile, fx flatte.Effects[State], reloa
 	root := s.root
 	paths := make([]string, len(looks))
 	for i, l := range looks {
-		paths[i] = onDisk(root, l.f.path)
+		paths[i] = onDisk(root, l.path)
 	}
 	s.checking = true
 	flatte.Go(fx, "files.compare",
@@ -126,7 +127,7 @@ func (s *State) checkDiskMode(files []*openFile, fx flatte.Effects[State], reloa
 			}
 			for _, l := range looks {
 				f := l.f
-				if l.err != nil || s.files[f.path] != f || f.saving || f.ver != l.was {
+				if l.err != nil || f.path != l.path || s.files[l.path] != f || f.saving || f.ver != l.was {
 					continue // closed, saved or chosen meanwhile
 				}
 				switch {

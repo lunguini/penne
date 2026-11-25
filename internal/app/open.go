@@ -5,12 +5,18 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/lunguini/flatte"
 	"github.com/lunguini/flatte/flatui"
 
 	"github.com/lunguini/penne/internal/workspace"
 )
+
+type workspaceListing struct {
+	tree workspace.Tree
+	base treeWatchBase // what the watch compares with next
+}
 
 // NewAt returns the state for a path given on the command line: a folder
 // is the workspace; a file opens in its folder.
@@ -26,14 +32,36 @@ func NewAt(path string) *State {
 // scan reads the workspace off the loop, then opens openOnScan if set. A
 // newer scan (another folder opened meanwhile) supersedes an older one.
 func (s *State) scan(fx flatte.Effects[State]) {
+	s.cancelTreeWatch()
 	root := s.root
+	s.treeEpoch++
+	s.loading = map[string]bool{}
+	rootAbs := s.rootAbs()
+	s.scanRunning = true
 	flatte.Latest(fx, "workspace.scan",
-		func(context.Context) (workspace.Tree, error) { return workspace.Scan(root, 0) },
-		func(s *State, t workspace.Tree, err error) {
+		func(ctx context.Context) (workspaceListing, error) {
+			started := time.Now()
+			t, err := workspace.ScanContext(ctx, root, 0)
+			if err != nil {
+				return workspaceListing{}, err
+			}
+			base, err := watchedSince(ctx, rootAbs, t.Root, started)
+			return workspaceListing{tree: t, base: base}, err
+		},
+		func(s *State, listing workspaceListing, err error) {
+			s.scanRunning = false
 			if s.root != root {
 				return
 			}
-			s.applyScan(t, err)
+			s.applyScan(listing.tree, err)
+			if s.treeWatch.root == rootAbs {
+				base := treeWatchBase{dirs: []string{rootAbs}, ready: s.treeWatch.base.ready}
+				if err == nil {
+					base = listing.base
+				}
+				s.treeWatch.base = base
+			}
+			s.reloadPendingDirs(fx)
 			if p := s.openOnScan; p != "" && err == nil {
 				s.openOnScan = ""
 				s.reveal(p)
@@ -104,6 +132,10 @@ type switchTarget struct{ root, open string }
 // requestSwitch makes root the workspace (opening open in it, when set),
 // first asking about unsaved changes as quitting does.
 func (s *State) requestSwitch(root, open string, fx flatte.Effects[State]) {
+	if s.fileOp != nil {
+		s.notice = "A file operation is in progress"
+		return
+	}
 	dirty := s.dirtyFiles()
 	if kept := s.keepState(); len(dirty) == 0 || kept { // unsaved edits come back when it reopens
 		s.switchWorkspace(root, open, fx)
@@ -138,17 +170,21 @@ func (s *State) requestSwitch(root, open string, fx flatte.Effects[State]) {
 // find and quick open start over; terminals keep running.
 func (s *State) switchWorkspace(root, open string, fx flatte.Effects[State]) {
 	s.root, s.scanning, s.scanErr = root, true, nil
+	s.treeEpoch++
+	s.resetTreeWatch()
 	s.tree = flatui.Tree{}
 	s.entries = workspace.Entry{}
-	s.dirs, s.ignored, s.pending, s.loading = map[string]bool{}, nil, nil, nil
+	s.dirs, s.expandable, s.ignored, s.pending, s.loading = map[string]bool{}, nil, nil, nil, nil
 	s.fileCount, s.truncated = 0, false
 	s.file, s.files, s.tabs = &openFile{}, map[string]*openFile{}, nil
 	s.diffs = map[string]*diffView{}
 	s.changes = map[string]*changeList{}
+	s.treeEdit, s.fileOp, s.emptyDirs = nil, nil, nil
 	s.panes, s.pane = nil, 0
 	s.folders = nil
 	s.recent, s.jumps = nil, nil
-	s.find, s.quick = findState{}, quickOpen{}
+	quickGeneration := s.quick.generation + 1
+	s.find, s.quick = findState{}, quickOpen{generation: quickGeneration}
 	s.branches = branchesState{}
 	s.reloadCleanAfterCheck = false
 	s.openOnScan = open

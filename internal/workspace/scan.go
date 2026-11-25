@@ -3,7 +3,9 @@
 package workspace
 
 import (
+	"context"
 	"errors"
+	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -53,12 +55,27 @@ type Tree struct {
 // directories rather than failing the whole scan; an unreadable root is an
 // error.
 func Scan(root string, maxEntries int) (Tree, error) {
+	return ScanContext(context.Background(), root, maxEntries)
+}
+
+// ScanContext walks root like Scan and stops when ctx is cancelled.
+func ScanContext(ctx context.Context, root string, maxEntries int) (Tree, error) {
+	if err := ctx.Err(); err != nil {
+		return Tree{}, err
+	}
 	if err := checkDir(root); err != nil {
 		return Tree{}, err
 	}
-	s := scanner{root: root, max: limit(maxEntries)}
+	s := scanner{ctx: ctx, root: root, max: limit(maxEntries)}
 	t := Tree{Root: Entry{Name: filepath.Base(filepath.Clean(root)), Dir: true}}
-	t.Root.Children = s.dir("", readPatterns(filepath.Join(root, ".git", "info", "exclude"), nil), false)
+	patterns, err := readPatternsContext(ctx, filepath.Join(root, ".git", "info", "exclude"), nil)
+	if err != nil {
+		return Tree{}, err
+	}
+	t.Root.Children = s.dir("", patterns, false)
+	if s.err != nil {
+		return Tree{}, s.err
+	}
 	t.Count, t.Truncated, t.Ignored = s.count, s.truncated, s.ignored
 	return t, nil
 }
@@ -73,7 +90,7 @@ func ScanDir(root, rel string, maxEntries int) (children []Entry, truncated bool
 	if err := checkDir(filepath.Join(root, filepath.FromSlash(rel))); err != nil {
 		return nil, false, err
 	}
-	s := scanner{root: root, max: limit(maxEntries)}
+	s := scanner{ctx: context.Background(), root: root, max: limit(maxEntries)}
 	return s.dir(rel, nil, true), s.truncated, nil
 }
 
@@ -92,30 +109,52 @@ func checkDir(path string) error {
 	if !info.IsDir() {
 		return &fs.PathError{Op: "scan", Path: path, Err: errors.New("not a directory")}
 	}
-	_, err = os.ReadDir(path)
+	f, err := os.Open(path)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	_, err = f.ReadDir(1)
+	if errors.Is(err, io.EOF) {
+		return nil
+	}
 	return err
 }
 
 type scanner struct {
+	ctx       context.Context
 	root      string
 	max       int
 	count     int
 	truncated bool
 	ignored   int
+	err       error
 }
 
 // dir lists rel. Under an ignored parent everything is ignored and
 // subdirectories stay Pending; otherwise rel's own .gitignore joins the
 // inherited patterns and non-ignored subdirectories are walked.
 func (s *scanner) dir(rel string, inherited []gitignore.Pattern, parentIgnored bool) []Entry {
-	des, err := os.ReadDir(filepath.Join(s.root, filepath.FromSlash(rel)))
+	if err := s.ctx.Err(); err != nil {
+		s.err = err
+		return nil
+	}
+	des, err := readDirContext(s.ctx, filepath.Join(s.root, filepath.FromSlash(rel)))
 	if err != nil {
+		if s.ctx.Err() != nil {
+			s.err = s.ctx.Err()
+		}
 		return nil
 	}
 	var ignore gitignore.Matcher
 	var patterns []gitignore.Pattern
 	if !parentIgnored {
-		patterns = append(slices.Clip(inherited), readPatterns(filepath.Join(s.root, filepath.FromSlash(rel), ".gitignore"), splitPath(rel))...)
+		more, err := readPatternsContext(s.ctx, filepath.Join(s.root, filepath.FromSlash(rel), ".gitignore"), splitPath(rel))
+		if err != nil {
+			s.err = err
+			return nil
+		}
+		patterns = append(slices.Clip(inherited), more...)
 		ignore = gitignore.NewMatcher(patterns)
 	}
 	sort.SliceStable(des, func(i, j int) bool {
@@ -131,6 +170,10 @@ func (s *scanner) dir(rel string, inherited []gitignore.Pattern, parentIgnored b
 	})
 	var out []Entry
 	for _, de := range des {
+		if err := s.ctx.Err(); err != nil {
+			s.err = err
+			return out
+		}
 		if s.count >= s.max {
 			s.truncated = true
 			return out
@@ -154,6 +197,32 @@ func (s *scanner) dir(rel string, inherited []gitignore.Pattern, parentIgnored b
 		out = append(out, e)
 	}
 	return out
+}
+
+func readDirContext(ctx context.Context, path string) ([]fs.DirEntry, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	var entries []fs.DirEntry
+	for {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		batch, err := f.ReadDir(256)
+		entries = append(entries, batch...)
+		if errors.Is(err, io.EOF) {
+			break
+		}
+		if err != nil {
+			return nil, err
+		}
+		if len(batch) == 0 {
+			break
+		}
+	}
+	return entries, nil
 }
 
 // isDir reports real directories only; symlinks are listed as files and

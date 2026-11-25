@@ -59,7 +59,9 @@ func ContextMenu(s *State, target string) []flatte.MenuItem {
 	case strings.HasPrefix(target, treePinPrefix):
 		return s.treeMenu(strings.TrimPrefix(target, treePinPrefix))
 	case target == idTreeBody || target == idTreePane:
-		return append([]flatte.MenuItem{{ID: mAddFolder, Label: "Add Folder to Files…"}, menuSep}, placeMenu("", s.rootAbs())...)
+		items := []flatte.MenuItem{{ID: mAddFolder, Label: "Add Folder to Files…"}, menuSep}
+		items = append(items, treeCreateItems("")...)
+		return append(items, placeMenu("", s.rootAbs())...)
 	case termBase == idTermBody:
 		return s.terminalMenu(s.terms.shownIn(tp))
 	case strings.HasPrefix(target, agentPrefix):
@@ -199,6 +201,11 @@ const (
 	actRefresh       = "folder.refresh"
 	actFolderChanges = "folder.changes"
 	actAgentHere     = "folder.agent"
+	actNewFile       = "tree.newFile"
+	actNewDir        = "tree.newFolder"
+	actRenamePath    = "tree.rename"
+	actDuplicatePath = "tree.duplicate"
+	actTrashPath     = "tree.trash"
 	actSep           = "\x00"
 )
 
@@ -274,7 +281,7 @@ func (s *State) treeMenu(id string) []flatte.MenuItem {
 				label = "Collapse"
 			}
 		}
-		items := []flatte.MenuItem{action(actFold, id, label), menuSep}
+		items := append(treeCreateItems(id), action(actFold, id, label), menuSep)
 		if s.isSection(id) {
 			abs := s.copyPath(id)
 			items = append(items, action(actFolderChanges, abs, "Show Folder's Changes"), action(actAgentHere, abs, "New Agent Session Here"), action(actRefresh, id, "Refresh"))
@@ -283,11 +290,21 @@ func (s *State) treeMenu(id string) []flatte.MenuItem {
 			}
 			return append(append(items, menuSep), placeMenu("", abs)...)
 		}
+		items = append(items, action(actRenamePath, id, "Rename…"), menuSep, action(actTrashPath, id, treeTrashLabel()), menuSep)
 		return append(items, s.fileMenu(id)...)
 	}
 	side := action(actOpenSide, id, "Open to the Side")
 	side.Disabled = len(s.panes) >= maxPanes
-	return append([]flatte.MenuItem{action(actOpen, id, "Open"), side, action(actChanges, id, "Show Changes"), menuSep}, s.fileMenu(id)...)
+	items := append(treeCreateItems(id), action(actRenamePath, id, "Rename…"), action(actDuplicatePath, id, "Duplicate"), action(actTrashPath, id, treeTrashLabel()), menuSep)
+	return append(append(items, action(actOpen, id, "Open"), side, action(actChanges, id, "Show Changes"), menuSep), s.fileMenu(id)...)
+}
+
+func treeCreateItems(id string) []flatte.MenuItem {
+	return []flatte.MenuItem{
+		action(actNewFile, id, "New File…"),
+		action(actNewDir, id, "New Folder…"),
+		menuSep,
+	}
 }
 
 func (s *State) changeMenu(i int) []flatte.MenuItem {
@@ -449,6 +466,16 @@ func (s *State) act(id string, fx flatte.Effects[State]) bool {
 		if s.dirs[arg] {
 			s.toggle(arg, fx)
 		}
+	case actNewFile:
+		s.beginTreeEdit(treeCreateFile, arg)
+	case actNewDir:
+		s.beginTreeEdit(treeCreateDir, arg)
+	case actRenamePath:
+		s.beginTreeRename(arg)
+	case actDuplicatePath:
+		s.startTreeDuplicate(arg, fx)
+	case actTrashPath:
+		s.confirmTreeTrash(arg, fx)
 	case actTermClose:
 		for i, tm := range s.terms.list {
 			if strconv.Itoa(tm.id) == arg {

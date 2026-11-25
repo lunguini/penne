@@ -34,12 +34,18 @@ const (
 // files taken when it opens (recently opened first), never mutated
 // afterwards, so ranking can read it off the loop.
 type quickOpen struct {
-	open    bool
-	names   map[string]string // the files of added folders, by how they are listed
-	places  map[string]place  // choosing between these (choosePlace), not going to a file
-	query   flatui.TextField
-	paths   []string
-	ignored []bool // parallel to paths
+	open          bool
+	generation    uint64
+	stale         bool
+	pending       bool
+	pendingPath   string
+	pendingCursor int
+	pendingTop    int
+	names         map[string]string // the files of added folders, by how they are listed
+	places        map[string]place  // choosing between these (choosePlace), not going to a file
+	query         flatui.TextField
+	paths         []string
+	ignored       []bool // parallel to paths
 
 	hits    []quickHit
 	rankedQ string // the query hits were ranked for
@@ -59,7 +65,9 @@ func (s *State) openQuick() {
 	s.closeLanguage()
 	s.closeBranches()
 	q := &s.quick
+	q.generation++
 	q.open = true
+	q.stale, q.pending = false, false
 	q.query = flatui.TextField{}
 	q.paths, q.ignored, q.names = s.quickCandidates()
 	q.cursor, q.top = 0, 0
@@ -70,7 +78,9 @@ func (s *State) openQuick() {
 	}
 }
 
-func (s *State) closeQuick() { s.quick = quickOpen{} }
+func (s *State) closeQuick() {
+	s.quick = quickOpen{generation: s.quick.generation + 1}
+}
 
 // quickCandidates lists every file in the scanned tree: recently opened
 // ones first (most recent first), then the rest in tree order. Files under
@@ -138,23 +148,91 @@ func rankQuick(paths []string, ignored []bool, query string) []quickHit {
 // supersedes it.
 func (s *State) rerank(fx flatte.Effects[State]) {
 	q := &s.quick
+	q.generation++
+	q.stale, q.pending = false, false
+	generation := q.generation
 	paths, ignored, query := q.paths, q.ignored, q.query.Value
 	flatte.Latest(fx, "quickopen.rank",
 		func(context.Context) ([]quickHit, error) { return rankQuick(paths, ignored, query), nil },
 		func(s *State, hits []quickHit, _ error) {
-			if s.quick.open && s.quick.query.Value == query {
+			if s.quick.open && s.quick.query.Value == query && s.quick.generation == generation {
 				s.quick.hits, s.quick.rankedQ = hits, query
 				s.quick.cursor, s.quick.top = 0, 0
 			}
 		})
 }
 
+func (s *State) refreshQuickTree(fx flatte.Effects[State]) {
+	q := &s.quick
+	if !q.open || q.places != nil {
+		return
+	}
+	selected := ""
+	oldCursor, oldTop := q.cursor, q.top
+	if q.cursor >= 0 && q.cursor < len(q.hits) {
+		selected = quickPath(q, q.hits[q.cursor].path)
+	}
+	if q.pending {
+		selected = q.pendingPath
+		oldCursor, oldTop = q.pendingCursor, q.pendingTop
+	}
+	q.paths, q.ignored, q.names = s.quickCandidates()
+	query := q.query.Value
+	q.stale, q.pending = true, true
+	q.pendingPath, q.pendingCursor, q.pendingTop = selected, oldCursor, oldTop
+	q.generation++
+	generation := q.generation
+	paths, ignored := q.paths, q.ignored
+	flatte.Latest(fx, "quickopen.rank",
+		func(context.Context) ([]quickHit, error) { return rankQuick(paths, ignored, query), nil },
+		func(s *State, hits []quickHit, err error) {
+			q := &s.quick
+			if err != nil || !q.open || q.places != nil || q.query.Value != query || q.generation != generation {
+				return
+			}
+			setQuickHits(q, hits, query, selected, oldCursor, oldTop)
+			q.stale, q.pending = false, false
+		})
+}
+
+func setQuickHits(q *quickOpen, hits []quickHit, query, selected string, cursor, top int) {
+	q.hits, q.rankedQ = hits, query
+	q.cursor = min(max(cursor, 0), max(len(hits)-1, 0))
+	if selected != "" {
+		for i, hit := range hits {
+			if quickPath(q, hit.path) == selected {
+				q.cursor = i
+				break
+			}
+		}
+	}
+	q.top = min(max(top, 0), max(len(hits)-quickRows, 0))
+	if q.cursor < q.top {
+		q.top = q.cursor
+	} else if q.cursor >= q.top+quickRows {
+		q.top = q.cursor - quickRows + 1
+	}
+}
+
+func quickPath(q *quickOpen, path string) string {
+	if real, ok := q.names[path]; ok {
+		return real
+	}
+	return path
+}
+
 // fresh makes the hits match the query before acting on them (Enter
 // pressed before the background ranking landed).
 func (q *quickOpen) fresh() {
-	if q.rankedQ != q.query.Value {
-		q.hits, q.rankedQ = rankQuick(q.paths, q.ignored, q.query.Value), q.query.Value
-		q.cursor, q.top = 0, 0
+	if q.rankedQ != q.query.Value || q.stale {
+		hits := rankQuick(q.paths, q.ignored, q.query.Value)
+		if q.pending {
+			setQuickHits(q, hits, q.query.Value, q.pendingPath, q.pendingCursor, q.pendingTop)
+		} else {
+			q.hits, q.rankedQ = hits, q.query.Value
+			q.cursor, q.top = 0, 0
+		}
+		q.stale, q.pending = false, false
 	}
 }
 
@@ -206,6 +284,17 @@ func (q *quickOpen) move(n int) {
 	case q.cursor >= q.top+quickRows:
 		q.top = q.cursor - quickRows + 1
 	}
+	q.rememberPendingSelection()
+}
+
+func (q *quickOpen) rememberPendingSelection() {
+	if !q.pending {
+		return
+	}
+	q.pendingCursor, q.pendingTop = q.cursor, q.top
+	if q.cursor >= 0 && q.cursor < len(q.hits) {
+		q.pendingPath = quickPath(q, q.hits[q.cursor].path)
+	}
 }
 
 // quickAccept opens hit i and closes the finder.
@@ -235,8 +324,10 @@ func (s *State) quickMouse(m flatte.MouseEvent, fx flatte.Effects[State]) {
 	switch {
 	case m.Button == flatte.MouseWheelUp:
 		q.top = max(q.top-wheelLines, 0)
+		q.rememberPendingSelection()
 	case m.Button == flatte.MouseWheelDown:
 		q.top = max(min(q.top+wheelLines, len(q.hits)-quickRows), 0)
+		q.rememberPendingSelection()
 	case m.Button != flatte.MouseLeft:
 	case strings.HasPrefix(m.Target, quickRowPrefix):
 		if i, err := strconv.Atoi(strings.TrimPrefix(m.Target, quickRowPrefix)); err == nil {

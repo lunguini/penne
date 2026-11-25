@@ -52,6 +52,7 @@ type State struct {
 	folders               []*folder           // other projects' folders in the tree
 	checking              bool                // files on disk are being looked at
 	reloadCleanAfterCheck bool                // a branch was switched during that: look again
+	treeEpoch             uint64              // folder reads made before a file operation are stale
 	jumps                 map[string]place    // where files being opened are to show, by path
 	paneBodies            map[int]layout.Rect // the other panes' code views, by pane, likewise
 	dragging              bool                // a selection drag in the code view is in progress
@@ -72,16 +73,19 @@ type State struct {
 	termSelecting, termBarDrag bool
 	treeRows                   int // visible tree rows, from the last LayoutEvent
 
-	scanning  bool
-	scanErr   error
-	tree      flatui.Tree
-	entries   workspace.Entry // scanned tree: the source the tree widget is built from
-	dirs      map[string]bool // tree IDs that are directories
-	ignored   map[string]bool // tree IDs gitignore rules exclude (shown dimmed)
-	pending   map[string]bool // ignored folders whose children are not read yet
-	loading   map[string]bool // pending folders being read now
-	fileCount int
-	truncated bool
+	scanning    bool
+	scanRunning bool // a workspace tree scan is in flight, including manual refresh
+	scanErr     error
+	tree        flatui.Tree
+	entries     workspace.Entry // scanned tree: the source the tree widget is built from
+	dirs        map[string]bool // tree IDs that are directories
+	expandable  map[string]bool // tree directories with children
+	ignored     map[string]bool // tree IDs gitignore rules exclude (shown dimmed)
+	pending     map[string]bool // ignored folders whose children are not read yet
+	loading     map[string]bool // pending folders being read now
+	fileCount   int
+	truncated   bool
+	treeWatch   treeWatchState
 
 	file              *openFile              // the file in the editor; an empty placeholder when none
 	files             map[string]*openFile   // every open file by path, so edits survive switching
@@ -92,6 +96,9 @@ type State struct {
 	changes           map[string]*changeList // open changes tabs by the folder they list
 	branches          branchesState
 	branchWriteActive bool
+	treeEdit          *treeEdit       // a file or folder name being edited in the tree
+	fileOp            *treeOperation  // the one tree file operation in progress
+	emptyDirs         map[string]bool // empty folders created in this session stay expandable
 	// diffUnified: diffs show unified even where side by side fits.
 	diffUnified bool
 	// panes are the editor's split panes (none: not split), arranged by
@@ -198,6 +205,7 @@ func Init(s *State, fx flatte.Effects[State]) {
 	s.startAgents(fx)
 	s.watchDisk(fx)
 	s.watchBranches(fx)
+	s.watchTree(fx)
 }
 
 func (s *State) applyScan(t workspace.Tree, err error) {
@@ -215,13 +223,56 @@ func (s *State) applyScan(t workspace.Tree, err error) {
 // the one source of truth for the file tree. Expansion and the cursor's
 // item survive.
 func (s *State) rebuildTree() {
+	s.cancelTreeWatch()
+	s.treeWatch.revision++
 	cursor := s.tree.CursorID()
-	s.dirs, s.ignored, s.pending = map[string]bool{}, map[string]bool{}, map[string]bool{}
+	rows := s.tree.VisibleRows()
+	expanded := map[string]bool{}
+	for _, row := range rows {
+		if row.Expanded {
+			expanded[row.ID] = true
+		}
+	}
+	for id := range s.treeWatch.pendingExpanded {
+		expanded[id] = true
+	}
+	anchor := ""
+	if len(rows) > 0 {
+		anchor = rows[min(s.tree.Offset()+len(s.tree.Pinned()), len(rows)-1)].ID
+	}
+	s.dirs, s.expandable, s.ignored, s.pending = map[string]bool{}, map[string]bool{}, map[string]bool{}, map[string]bool{}
 	s.tree.SetSticky(true) // a scrolled file's folders stay at the top
 	s.tree.SetNodes(s.rootNodes())
 	if cursor != "" {
 		s.selectTreeID(cursor)
 	}
+	pending := map[string]bool{}
+	currentExpanded := map[string]bool{}
+	for _, row := range s.tree.VisibleRows() {
+		currentExpanded[row.ID] = row.Expanded
+	}
+	for id := range expanded {
+		if !s.dirs[id] {
+			continue
+		}
+		if !s.expandable[id] {
+			pending[id] = true
+			continue
+		}
+		if !currentExpanded[id] {
+			s.tree.Toggle(id)
+		}
+	}
+	if anchor != "" {
+		for i, row := range s.tree.VisibleRows() {
+			if row.ID == anchor {
+				desired := max(i-len(s.tree.Pinned()), 0)
+				s.tree.Scroll(desired - s.tree.Offset())
+				break
+			}
+		}
+	}
+	s.treeWatch.pendingExpanded = pending
 }
 
 func (s *State) treeNodes(es []workspace.Entry) []flatui.TreeNode {
@@ -235,11 +286,19 @@ func (s *State) treeNodes(es []workspace.Entry) []flatui.TreeNode {
 		case e.Dir && e.Pending:
 			// A placeholder child makes the folder expandable; expanding it
 			// loads the real children (see toggle).
-			s.dirs[e.Path], s.pending[e.Path] = true, true
+			s.dirs[e.Path], s.expandable[e.Path], s.pending[e.Path] = true, true, true
 			n.Children = []flatui.TreeNode{{ID: e.Path + placeholderSuffix, Label: "Loading…"}}
 		case e.Dir:
 			s.dirs[e.Path] = true
+			s.expandable[e.Path] = len(e.Children) > 0
 			n.Children = s.treeNodes(e.Children)
+			if len(e.Children) == 0 && s.emptyDirs[e.Path] {
+				s.expandable[e.Path] = true
+				n.Children = []flatui.TreeNode{{ID: e.Path + placeholderSuffix, Label: "Empty folder"}}
+			}
+			if len(e.Children) > 0 {
+				delete(s.emptyDirs, e.Path)
+			}
 		}
 		nodes = append(nodes, n)
 	}
@@ -292,6 +351,8 @@ func (s *State) pasteText(text string, fx flatte.Effects[State]) {
 		s.branchPaste(text)
 	case s.quick.open:
 		s.quickPaste(text, fx)
+	case s.focused() == PaneTree && s.treeEdit != nil:
+		s.treeEdit.name.InsertText(text)
 	case s.focused() == PaneTerminal:
 		if tm := s.terms.current(); tm != nil && !tm.exited {
 			tm.screen.Paste(text)
@@ -482,6 +543,15 @@ func (s *State) mouse(m flatte.MouseEvent, fx flatte.Effects[State]) {
 		s.branchMouse(m, fx)
 		return
 	}
+	if m.Target == idTreeEditName {
+		if m.Button == flatte.MouseLeft {
+			s.focus.Select(int(PaneTree))
+			if s.treeEdit != nil {
+				s.treeEdit.name.HandleMouse(idTreeEditName, m)
+			}
+		}
+		return
+	}
 	wheel := m.Button == flatte.MouseWheelUp || m.Button == flatte.MouseWheelDown
 	across := m.Button == flatte.MouseWheelLeft || m.Button == flatte.MouseWheelRight
 	if (wheel || across) && s.scrollTabs(m) || across {
@@ -489,6 +559,12 @@ func (s *State) mouse(m flatte.MouseEvent, fx flatte.Effects[State]) {
 	}
 	if !wheel && !overTabs(m.Target) {
 		s.releaseTabs("") // the pointer is elsewhere (a terminal does not say it left)
+	}
+	mousePress := m.Button == flatte.MouseLeft || m.Button == flatte.MouseMiddle || m.Button == flatte.MouseRight
+	if m.Action == flatte.MousePress && mousePress && s.treeEdit != nil && m.Target != idTreeEditName {
+		if !s.commitTreeEdit(true, fx) {
+			return
+		}
 	}
 	if m.Button == flatte.MouseLeft && s.agents.renaming != "" && m.Target != idAgentName {
 		s.commitName() // a press elsewhere leaves the field
@@ -650,6 +726,9 @@ func (s *State) key(k flatte.KeyEvent, fx flatte.Effects[State]) {
 		s.terminalKey(k, fx)
 		return
 	}
+	if s.treeEditKey(k, fx) {
+		return
+	}
 	if s.renameKey(k) || s.globalKey(k, fx) {
 		return
 	}
@@ -698,6 +777,12 @@ func (s *State) key(k flatte.KeyEvent, fx flatte.Effects[State]) {
 func (s *State) treeKey(k flatte.KeyEvent, fx flatte.Effects[State]) {
 	id := s.tree.CursorID()
 	switch {
+	case k.Key == flatte.KeyF2:
+		s.beginTreeRename(id)
+	case k.Key == flatte.KeyBackspace && primary(k):
+		if id != "" {
+			s.confirmTreeTrash(id, fx)
+		}
 	case k.Key == flatte.KeyUp || isRune(k, 'k'):
 		s.tree.MoveUp()
 	case k.Key == flatte.KeyDown || isRune(k, 'j'):
@@ -769,28 +854,52 @@ func (s *State) toggle(id string, fx flatte.Effects[State]) {
 	if !s.pending[id] || s.loading[id] || !s.expanded(id) {
 		return
 	}
+	s.loadPending(id, fx)
+}
+
+func (s *State) loadPending(id string, fx flatte.Effects[State]) {
+	if !s.pending[id] || s.loading[id] || !s.expanded(id) {
+		return
+	}
 	if s.loading == nil {
 		s.loading = map[string]bool{}
 	}
 	s.loading[id] = true
-	root, top, rel := s.root, s.root, id
+	s.cancelTreeWatch()
+	root, epoch, top, rel := s.root, s.treeEpoch, s.root, id
 	if f := s.folderOf(id); f != nil {
 		top = f.path
 		rel = strings.TrimPrefix(id, f.path+"/")
 	}
 	flatte.Go(fx, "workspace.dir",
-		func(context.Context) ([]workspace.Entry, error) {
+		func(context.Context) (directoryListing, error) {
 			kids, _, err := workspace.ScanDir(top, rel, 0)
 			if top != root {
 				prefixPaths(kids, top)
 			}
-			return kids, err
+			if err != nil {
+				return directoryListing{}, err
+			}
+			watchRoot := top
+			if abs, err := filepath.Abs(top); err == nil {
+				watchRoot = abs
+			}
+			return directoryListing{children: kids, dirs: workspace.WatchDirs(watchRoot, workspace.Entry{Children: kids})}, nil
 		},
-		func(s *State, kids []workspace.Entry, err error) {
-			if s.root == root { // not a folder of a workspace since replaced
-				s.graft(id, kids, err)
+		func(s *State, listing directoryListing, err error) {
+			if s.root == root && s.treeEpoch == epoch {
+				s.graft(id, listing.children, listing.dirs, err)
+				s.reloadPendingDirs(fx)
 			}
 		})
+}
+
+func (s *State) reloadPendingDirs(fx flatte.Effects[State]) {
+	for _, row := range s.tree.VisibleRows() {
+		if row.Expanded && s.pending[row.ID] {
+			s.loadPending(row.ID, fx)
+		}
+	}
 }
 
 func (s *State) expanded(id string) bool {
@@ -804,7 +913,12 @@ func (s *State) expanded(id string) bool {
 
 // graft puts a loaded folder's children into s.entries. An unreadable
 // folder becomes an empty, loaded one rather than loading forever.
-func (s *State) graft(id string, kids []workspace.Entry, err error) {
+type directoryListing struct {
+	children []workspace.Entry
+	dirs     []string
+}
+
+func (s *State) graft(id string, kids []workspace.Entry, dirs []string, err error) {
 	delete(s.loading, id)
 	in := &s.entries
 	if f := s.folderOf(id); f != nil {
@@ -816,7 +930,21 @@ func (s *State) graft(id string, kids []workspace.Entry, err error) {
 		if err == nil {
 			e.Children = kids
 		}
+		if f := s.folderOf(id); f != nil {
+			if s.treeWatch.folders == nil {
+				s.treeWatch.folders = map[*folder]treeWatchBase{}
+			}
+			base := s.treeWatch.folders[f]
+			base.dirs = appendWatchDirs(base.dirs, dirs)
+			s.treeWatch.folders[f] = base
+		} else {
+			s.treeWatch.base.dirs = appendWatchDirs(s.treeWatch.base.dirs, dirs)
+		}
 		s.rebuildTree()
+		shown := s.file.path
+		if err == nil && (shown == id || strings.HasPrefix(shown, id+"/")) {
+			s.reveal(shown)
+		}
 	}
 }
 

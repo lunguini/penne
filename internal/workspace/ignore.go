@@ -1,6 +1,9 @@
 package workspace
 
 import (
+	"context"
+	"errors"
+	"io"
 	"os"
 	"strings"
 
@@ -16,9 +19,37 @@ const maxIgnoreBytes = 1 << 20
 // A missing or unreadable file yields no patterns: ignore rules only ever
 // hide entries, so failing open shows more, never less.
 func readPatterns(path string, domain []string) []gitignore.Pattern {
-	data, err := os.ReadFile(path)
+	patterns, _ := readPatternsContext(context.Background(), path, domain)
+	return patterns
+}
+
+func readPatternsContext(ctx context.Context, path string, domain []string) ([]gitignore.Pattern, error) {
+	f, err := os.Open(path)
 	if err != nil {
-		return nil
+		return nil, nil
+	}
+	defer f.Close()
+	data := make([]byte, 0, maxIgnoreBytes+1)
+	buf := make([]byte, 32<<10)
+	for len(data) <= maxIgnoreBytes {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		want := min(len(buf), maxIgnoreBytes+1-len(data))
+		n, readErr := f.Read(buf[:want])
+		data = append(data, buf[:n]...)
+		if readErr != nil {
+			if errors.Is(readErr, io.EOF) {
+				break
+			}
+			return nil, nil
+		}
+		if n == 0 {
+			break
+		}
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
 	}
 	if len(data) > maxIgnoreBytes {
 		data = data[:maxIgnoreBytes]
@@ -31,7 +62,7 @@ func readPatterns(path string, domain []string) []gitignore.Pattern {
 		}
 		ps = append(ps, gitignore.ParsePattern(line, domain))
 	}
-	return ps
+	return ps, nil
 }
 
 // splitPath splits a slash-separated relative path; "" is the root (nil).

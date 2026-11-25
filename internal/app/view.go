@@ -228,7 +228,11 @@ func (s *State) treePane(frameW int, g bool, p *theme.Palette) layout.Node {
 	case s.scanErr != nil:
 		rows = []layout.Node{note("Cannot read folder: " + s.scanErr.Error())}
 	case len(s.tree.VisibleRows()) == 0:
-		rows = []layout.Node{note("Empty folder")}
+		if s.treeEdit != nil && s.treeEdit.kind != treeRename {
+			rows = []layout.Node{s.treeEditNode(0, g, focused)}
+		} else {
+			rows = []layout.Node{note("Empty folder")}
+		}
 	default:
 		rows = s.treeRowNodes(g, focused, p)
 	}
@@ -255,13 +259,22 @@ func (s *State) treeRowNodes(g, focused bool, p *theme.Palette) []layout.Node {
 	pinned := s.tree.Pinned()
 	for _, row := range pinned {
 		rows = append(rows, s.treeRowNode(row, treePinPrefix, cursor, g, focused))
+		if s.treeEdit != nil && s.treeEdit.kind != treeRename && s.treeEdit.parent == row.ID {
+			rows = append(rows, s.treeEditNode(row.Depth+1, g, focused))
+		}
 	}
 	if g && len(pinned) > 0 {
 		// A hairline under the pins tells them from the rows scrolling by.
 		rows = append(rows, layout.Col{NodeBase: layout.NodeBase{W: layout.Grow(1), H: layout.Points(separatorPoints), Box: layout.Box{Fill: layout.FillSeparator}}})
 	}
+	if s.treeEdit != nil && s.treeEdit.kind != treeRename && s.treeEdit.parent == "" {
+		rows = append(rows, s.treeEditNode(0, g, focused))
+	}
 	for _, row := range visible[min(start+len(pinned), end):end] {
 		rows = append(rows, s.treeRowNode(row, treeRowPrefix, cursor, g, focused))
+		if s.treeEdit != nil && s.treeEdit.kind != treeRename && s.treeEdit.parent == row.ID {
+			rows = append(rows, s.treeEditNode(row.Depth+1, g, focused))
+		}
 	}
 	return rows
 }
@@ -300,6 +313,19 @@ func (s *State) treeRowNode(row flatui.TreeRow, prefix, cursor string, g, focuse
 		}
 	}
 	n := r.Layout()
+	if s.treeEdit != nil && s.treeEdit.kind == treeRename && s.treeEdit.target == row.ID {
+		if l, ok := n.(layout.Row); ok {
+			at := 0
+			if r.Disclosure != kit.DisclosureNone {
+				at++
+			}
+			if r.Icon != layout.IconNone {
+				at++
+			}
+			l.Children[at] = s.treeEdit.name.Layout(idTreeEditName, focused && !s.treeEdit.committing)
+			n = l
+		}
+	}
 	if l, ok := n.(layout.Row); ok && s.isSection(row.ID) {
 		l.Tooltip = tildePath(s.copyPath(row.ID))
 		n = l
