@@ -29,6 +29,7 @@ type editorView struct {
 	path    string
 	scroll  int
 	frac    float64
+	left    int
 	sels    []editor.Sel
 	primary int
 
@@ -50,7 +51,7 @@ func (s *State) split() bool { return len(s.panes) > 1 }
 
 // liveView is the active pane as an editorView.
 func (s *State) liveView() editorView {
-	v := editorView{tabs: append([]editorTab(nil), s.tabs...), path: s.file.path, scroll: s.file.scroll, frac: s.file.frac, tabScroll: s.tabScroll}
+	v := editorView{tabs: append([]editorTab(nil), s.tabs...), path: s.file.path, scroll: s.file.scroll, frac: s.file.frac, left: s.file.left, tabScroll: s.tabScroll}
 	if s.file.ready() {
 		v.sels, v.primary = s.file.doc.Sels()
 	}
@@ -69,7 +70,7 @@ func (s *State) load(v editorView) {
 		return
 	}
 	s.file = f
-	f.scroll, f.frac = v.scroll, v.frac
+	f.scroll, f.frac, f.left = v.scroll, v.frac, v.left
 	if f.ready() {
 		f.doc.SetSels(v.sels, v.primary)
 	}
@@ -346,7 +347,7 @@ func (s *State) viewState(i int, v editorView) *State {
 	c.file = paneFile(v.path)
 	if f, ok := s.files[v.path]; ok && !isPage(v.path) {
 		fc := *f
-		fc.scroll, fc.frac = v.scroll, v.frac
+		fc.scroll, fc.frac, fc.left = v.scroll, v.frac, v.left
 		if fc.ready() {
 			fc.doc.SetSels(v.sels, v.primary)
 		}

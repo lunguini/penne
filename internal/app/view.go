@@ -399,6 +399,9 @@ func (s *State) editorPane(g bool, p *theme.Palette) layout.Node {
 		body = layout.Row{NodeBase: layout.NodeBase{W: layout.Grow(1), H: layout.Grow(1)}, Children: []layout.Node{body, s.diffScrollBar(dv)}}
 	}
 	kids = append(kids, body)
+	if dv := s.shownDiff(); g && (dv != nil && !dv.loading && dv.err == nil || dv == nil && s.file.ready()) {
+		kids = append(kids, s.barX())
+	}
 	kids = []layout.Node{layout.Col{NodeBase: layout.NodeBase{W: layout.Grow(1), H: layout.Grow(1), Box: surface}, Children: kids}}
 	if strip != nil {
 		kids = slices.Insert(kids, 0, strip)

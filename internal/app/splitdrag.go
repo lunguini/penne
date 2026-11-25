@@ -169,7 +169,7 @@ func (s *State) dropTab() {
 	if len(rest) > 0 {
 		src.path = rest[min(g.at, len(rest)-1)].path
 		if f, ok := s.files[src.path]; ok {
-			src.scroll, src.frac = f.scroll, f.frac
+			src.scroll, src.frac, src.left = f.scroll, f.frac, f.left
 			if f.ready() {
 				src.sels, src.primary = f.doc.Sels()
 			}
@@ -186,7 +186,7 @@ func (s *State) dropTab() {
 		if !slices.ContainsFunc(v.tabs, func(t editorTab) bool { return t.path == tab.path }) {
 			v.tabs = append(v.tabs, tab)
 		}
-		v.path, v.scroll, v.frac, v.sels, v.primary = moved.path, moved.scroll, moved.frac, moved.sels, moved.primary
+		v.path, v.scroll, v.frac, v.left, v.sels, v.primary = moved.path, moved.scroll, moved.frac, moved.left, moved.sels, moved.primary
 	} else {
 		n := len(s.panes)
 		s.panes = append(s.panes, moved)

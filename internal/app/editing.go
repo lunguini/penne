@@ -31,6 +31,7 @@ type openFile struct {
 	loading  bool
 	origin   vcs.Origin // set for a file that is not the workspace's own
 	scroll   int        // first visible line
+	left     int        // first visible column
 	frac     float64    // and how far past its top the view is, 0 ≤ frac < 1 (smooth scrolling in a window)
 
 	ver    workspace.Version    // what the buffer was read from or saved as
@@ -435,6 +436,7 @@ func (s *State) ensureVisible() {
 		f.scroll, f.frac = line-rows+1, 0
 	}
 	s.clampScroll()
+	s.followColumn()
 }
 
 func (s *State) clampScroll() {
@@ -489,7 +491,10 @@ func (s *State) posAt(x, y int) buffer.Pos {
 		last := f.doc.Lines() - 1
 		return buffer.Pos{Line: last, Col: len(f.doc.Line(last))}
 	}
-	dc := max(x-gutterWidth(f.doc.Lines()), 0)
+	dc := 0
+	if g := gutterWidth(f.doc.Lines()); x >= g {
+		dc = x - g + f.left
+	}
 	return buffer.Pos{Line: line, Col: editor.ColAt(f.doc.Line(line), dc)}
 }
 
@@ -519,7 +524,8 @@ func (s *State) clickCode(x, y, clicks int, mod flatte.Mod) {
 }
 
 // dragCode extends the selection to cell (x, y) of the code view while the
-// button is held, scrolling a line when the pointer is above or below it.
+// button is held, scrolling a line when the pointer is above or below it, a
+// column when it is beside it.
 func (s *State) dragCode(x, y int) {
 	f := s.file
 	if !s.dragging || !f.ready() {
@@ -530,6 +536,12 @@ func (s *State) dragCode(x, y int) {
 		f.scroll--
 	case y >= s.editorRows:
 		f.scroll++
+	}
+	if g := gutterWidth(f.doc.Lines()); x < g && f.left > 0 {
+		f.left, x = f.left-1, g
+	} else if s.editorBody.W > 0 && x >= s.editorBody.W {
+		f.left = across(f.left, 1, s.textCols(), s.widestShown())
+		x = s.editorBody.W - 1
 	}
 	s.clampScroll()
 	f.doc.SetCursor(s.posAt(x, min(max(y, -1), s.editorRows)), true)
@@ -580,7 +592,18 @@ func (s *State) caretCell() (x, y int, ok bool) {
 	if y < 0 || y >= max(s.editorRows, 1) {
 		return 0, 0, false
 	}
-	return gutterWidth(f.doc.Lines()) + editor.DisplayCol(f.doc.Line(c.Line), c.Col), y, true
+	x, ok = s.caretX(c)
+	return x, y, ok
+}
+
+// caretX is p's cell across the code view, and whether it is in view.
+func (s *State) caretX(p buffer.Pos) (x int, ok bool) {
+	f := s.file
+	x = editor.DisplayCol(f.doc.Line(p.Line), p.Col) - f.left
+	if cols := s.textCols(); x < 0 || cols > 0 && x >= cols {
+		return 0, false
+	}
+	return gutterWidth(f.doc.Lines()) + x, true
 }
 
 // wordMod reports the word-wise modifier: Option (⌥) on macOS, Ctrl in
@@ -608,7 +631,9 @@ func (s *State) extraCarets() []layout.Caret {
 		if i == primary || y < 0 || y >= max(s.editorRows, 1) {
 			continue
 		}
-		out = append(out, layout.Caret{X: gutterWidth(f.doc.Lines()) + editor.DisplayCol(f.doc.Line(sel.Cursor.Line), sel.Cursor.Col), Y: y})
+		if x, ok := s.caretX(sel.Cursor); ok {
+			out = append(out, layout.Caret{X: x, Y: y})
+		}
 	}
 	return out
 }

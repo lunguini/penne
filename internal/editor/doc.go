@@ -882,10 +882,29 @@ func graphemes(s string) []grapheme {
 	return out
 }
 
+// asciiWidth is s's display width when it is printable ASCII and tabs only,
+// where every byte is a grapheme: long lines are mostly that.
+func asciiWidth(s string) (w int, ok bool) {
+	for i := range len(s) {
+		switch c := s[i]; {
+		case c == '\t':
+			w = Advance(w, "\t")
+		case c >= ' ' && c < 0x7f:
+			w++
+		default:
+			return 0, false
+		}
+	}
+	return w, true
+}
+
 // DisplayCol is the display column of byte col in line: tabs to the next
 // TabWidth stop, each grapheme its display width.
 func DisplayCol(line string, col int) int {
 	col = min(max(col, 0), len(line))
+	if w, ok := asciiWidth(line[:col]); ok {
+		return w
+	}
 	w := 0
 	for state, rest := -1, line[:col]; rest != ""; {
 		var g string

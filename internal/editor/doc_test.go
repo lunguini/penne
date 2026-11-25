@@ -1,6 +1,7 @@
 package editor
 
 import (
+	"github.com/rivo/uniseg"
 	"testing"
 
 	"github.com/lunguini/penne/internal/buffer"
@@ -465,5 +466,19 @@ func TestInsertSpacesToTabLinesUpEachCursor(t *testing.T) {
 	d.Undo()
 	if d.Line(0) != "ab" {
 		t.Fatal("not one undo step")
+	}
+}
+
+func TestDisplayColOfASCII(t *testing.T) {
+	for _, s := range []string{"", "abc", "\tx", "ab\tc\t", "a\u0301b", "x世", "a\x01b"} {
+		slow := 0
+		for state, rest := -1, s; rest != ""; {
+			var g string
+			g, rest, _, state = uniseg.FirstGraphemeClusterInString(rest, state)
+			slow = Advance(slow, g)
+		}
+		if got := DisplayCol(s, len(s)); got != slow {
+			t.Errorf("%q: %d, want %d", s, got, slow)
+		}
 	}
 }

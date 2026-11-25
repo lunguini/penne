@@ -167,6 +167,7 @@ func (s *State) jump(f *openFile) {
 	f.scroll, f.frac = max(at.Line-max(s.editorRows, 1)/2, 0), 0
 	if s.file == f {
 		s.clampScroll()
+		s.followColumn()
 	}
 }
 

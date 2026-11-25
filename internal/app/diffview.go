@@ -77,6 +77,7 @@ func isPage(path string) bool { return strings.HasPrefix(path, "\x00") }
 
 // diffView is one file's diff tab.
 type diffView struct {
+	left    int    // first visible column of its lines
 	path    string // the file, relative to the root (absolute outside it)
 	rev     string // the revision compared against
 	loading bool
@@ -878,7 +879,7 @@ func (s *State) diffBody(dv *diffView, p *theme.Palette) layout.Node {
 		if bg != nil {
 			sel.marks = marks(right, i)
 		}
-		return fitCells(gst.Render(num)+renderLine(text, spans, sel, styleOn(right, bg)), bg, cw)
+		return fitCells(gst.Render(num)+shiftCells(renderLine(text, spans, sel, styleOn(right, bg)), dv.left), bg, cw)
 	}
 	out := make([]string, 0, end-top)
 	half := (w - 1) / 2
@@ -969,7 +970,7 @@ func (s *State) diffBody(dv *diffView, p *theme.Palette) layout.Node {
 			if bg != nil {
 				sel.marks = marks(right, i)
 			}
-			out = append(out, fitCells(lead+renderLine(text, spans, sel, styleOn(right, bg)), bg, w))
+			out = append(out, fitCells(lead+shiftCells(renderLine(text, spans, sel, styleOn(right, bg)), dv.left), bg, w))
 		}
 	}
 	return layout.Text{String: strings.Join(out, "\n"), OffsetY: frac}

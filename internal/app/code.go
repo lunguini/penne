@@ -149,7 +149,7 @@ func (s *State) codeLines(p *theme.Palette, withCarets bool) string {
 			}
 		}
 		out = append(out, gst.Render(fmt.Sprintf(" %*d   ", gutterW, i+1))+fillLine(
-			renderLine(f.doc.Line(i), spans, sels[i], lst), lst.line, s.editorBody.W-gutterW-4))
+			shiftCells(renderLine(f.doc.Line(i), spans, sels[i], lst), f.left), lst.line, s.editorBody.W-gutterW-4))
 	}
 	return strings.Join(out, "\n")
 }

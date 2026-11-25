@@ -58,6 +58,8 @@ type State struct {
 	dragging              bool                // a selection drag in the code view is in progress
 	fieldDrag             *flatui.TextField   // the field where a selection drag began
 	barDrag               bool                // the editor's scroll bar is held
+	barXDrag              bool                // its sideways one is
+	acrossWheel           float64             // sideways scrolling not yet a column
 	tabDrag               tabDrag             // a tab held to reorder the strip
 	tabScroll             tabScroll           // and how far its strip is scrolled
 	termDrag              termDrag            // a terminal's tab held
@@ -475,7 +477,7 @@ func (s *State) mouse(m flatte.MouseEvent, fx flatte.Effects[State]) {
 		if s.termMouse != flatte.MouseNone {
 			s.terminalMouse(m, s.termMouse)
 		}
-		s.dragging, s.barDrag, s.termMouse, s.termBarDrag = false, false, flatte.MouseNone, false
+		s.dragging, s.barDrag, s.barXDrag, s.termMouse, s.termBarDrag = false, false, false, flatte.MouseNone, false
 		if s.tabDrag.moved {
 			s.dropTab()
 		}
@@ -523,6 +525,10 @@ func (s *State) mouse(m flatte.MouseEvent, fx flatte.Effects[State]) {
 			s.dragSplitBorder(m)
 			return
 		}
+		if s.barXDrag {
+			s.scrollToBarX(m)
+			return
+		}
 		if s.barDrag {
 			if dv := s.shownDiff(); dv != nil {
 				s.diffToBar(dv, m)
@@ -561,8 +567,11 @@ func (s *State) mouse(m flatte.MouseEvent, fx flatte.Effects[State]) {
 	}
 	wheel := m.Button == flatte.MouseWheelUp || m.Button == flatte.MouseWheelDown
 	across := m.Button == flatte.MouseWheelLeft || m.Button == flatte.MouseWheelRight
-	if (wheel || across) && s.scrollTabs(m) || across {
-		return // only tab strips scroll sideways
+	if (wheel || across) && s.scrollTabs(m) {
+		return
+	}
+	if (across || wheel && m.Mod.Contains(flatte.ModShift)) && s.scrollAcross(m) || across {
+		return // only tab strips and the editor scroll sideways
 	}
 	if !wheel && !overTabs(m.Target) {
 		s.releaseTabs("") // the pointer is elsewhere (a terminal does not say it left)
@@ -632,7 +641,11 @@ func (s *State) mouse(m flatte.MouseEvent, fx flatte.Effects[State]) {
 		} else {
 			s.scrollToBar(m)
 		}
-	case m.Target == idEditorBody || m.Target == idEditorPane || m.Target == idEditorBar:
+	case m.Target == idEditorBarX && m.Button == flatte.MouseLeft:
+		s.focus.Select(int(PaneEditor))
+		s.barXDrag = true
+		s.scrollToBarX(m)
+	case m.Target == idEditorBody || m.Target == idEditorPane || m.Target == idEditorBar || m.Target == idEditorBarX:
 		switch m.Button {
 		case flatte.MouseWheelUp, flatte.MouseWheelDown:
 			lines := m.ScrollLines()
