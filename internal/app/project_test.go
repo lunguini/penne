@@ -1,0 +1,176 @@
+//go:build !windows
+
+package app
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/lunguini/flatte"
+	"github.com/lunguini/flatte/flatest"
+	"github.com/lunguini/flatte/flatui/layout"
+)
+
+func chooseRow(t *testing.T, d *flatest.Driver[State], id string) {
+	t.Helper()
+	s := d.State()
+	s.reveal(id)
+	if s.tree.CursorID() != id {
+		t.Fatalf("%s is not in the tree: at %q", id, s.tree.CursorID())
+	}
+	s.focus.Select(int(PaneTree))
+	d.Send(flatte.FocusEvent{Focused: true})
+	d.Settle()
+}
+
+// The title, branch, new terminals, agents and change lists are the chosen
+// project's: an added folder, or a repository within one.
+func TestTheWindowFollowsTheProjectChosen(t *testing.T) {
+	realBranches(t)
+	noShells(t)
+	withState(t)
+	root := gitWorkspace(t, map[string]string{"a.txt": "a\n"}, nil)
+	other := gitWorkspace(t, map[string]string{"b.txt": "b\n"}, map[string]string{"b.txt": "changed\n"})
+	other, _ = filepath.EvalSymlinks(other)
+	gitIn(t, other, "checkout", "-q", "-b", "feat/other")
+	plain, _ := filepath.EvalSymlinks(t.TempDir())
+	plain = filepath.Join(plain, "notes")
+	os.MkdirAll(filepath.Join(plain, "inner"), 0o755)
+	os.WriteFile(filepath.Join(plain, "n.txt"), []byte("n\n"), 0o644)
+	gitIn(t, filepath.Join(plain, "inner"), "init", "-q", "-b", "nested")
+	os.WriteFile(filepath.Join(plain, "inner", "x.txt"), []byte("x\n"), 0o644)
+
+	d := launch(t, root)
+	d.Resize(160, 50)
+	s := d.State()
+	t.Cleanup(s.closeAllTerminals)
+	abs := s.rootAbs()
+	if s.project() != abs || s.branches.info.Branch != "main" && s.branches.info.Branch != "master" {
+		t.Fatalf("alone: %s on %q", s.project(), s.branches.info.Branch)
+	}
+	mine := s.branches.info.Branch
+	d.Send(flatte.MenuEvent{ID: actAddFolder + actSep + other})
+	d.Settle()
+	d.Send(flatte.MenuEvent{ID: actAddFolder + actSep + plain})
+	d.Settle()
+
+	chooseRow(t, d, other)
+	if s.project() != other || s.branches.info.Branch != "feat/other" || !strings.HasPrefix(s.title(), filepath.Base(other)) {
+		t.Fatalf("the other repo: %s on %q, title %q", s.project(), s.branches.info.Branch, s.title())
+	}
+	if !strings.Contains(frameText(d.Frame()), "feat/other") {
+		t.Error("its branch is not in the title bar")
+	}
+	d.Send(flatte.MenuEvent{ID: mNewTerm})
+	d.Settle()
+	if tm := s.terms.current(); tm == nil || tm.dir != other {
+		t.Fatalf("new terminal: %+v", tm)
+	}
+	d.Send(flatte.MenuEvent{ID: mNewAgent})
+	d.Settle()
+	if tm := s.terms.current(); tm.dir != other {
+		t.Errorf("new agent in %s", tm.dir)
+	}
+	d.Send(flatte.MenuEvent{ID: mChangedFiles})
+	d.Settle()
+	if cl := s.shownChanges(); cl == nil || cl.dir != other || len(cl.rows) != 1 {
+		t.Errorf("changed files: %+v", cl)
+	}
+
+	chooseRow(t, d, plain+"/n.txt")
+	if s.project() != plain || s.branches.info.Top != "" {
+		t.Errorf("a plain folder: %s, repository %q", s.project(), s.branches.info.Top)
+	}
+	chooseRow(t, d, plain+"/inner/x.txt")
+	if s.project() != plain+"/inner" || s.branches.info.Branch != "nested" {
+		t.Errorf("a repository in it: %s on %q", s.project(), s.branches.info.Branch)
+	}
+	chooseRow(t, d, rootID)
+	if s.project() != abs || s.branches.info.Branch != mine {
+		t.Errorf("back: %s on %q", s.project(), s.branches.info.Branch)
+	}
+	// Showing another project's file turns to it too; removing its folder
+	// turns back.
+	s.focus.Select(int(PaneTree))
+	chooseRow(t, d, other+"/b.txt")
+	chooseRow(t, d, "a.txt")
+	d.Send(flatte.MenuEvent{ID: actOpen + actSep + other + "/b.txt"})
+	d.Settle()
+	if s.project() != other {
+		t.Errorf("opening its file: %s", s.project())
+	}
+	d.Send(flatte.MenuEvent{ID: actRemoveFolder + actSep + other})
+	d.Settle()
+	if want, _ := s.projectOf(s.tree.CursorID()); s.project() != want || want == other { // where the selection went
+		t.Errorf("after it left the tree: %s, selected %s", s.project(), want)
+	}
+}
+
+// Repositories carry their own icon; folders do not.
+func TestRepositoriesAreMarkedInTheTree(t *testing.T) {
+	withState(t)
+	root := t.TempDir()
+	os.MkdirAll(filepath.Join(root, "plain"), 0o755)
+	os.WriteFile(filepath.Join(root, "plain", "p.txt"), nil, 0o644)
+	os.MkdirAll(filepath.Join(root, "repo"), 0o755)
+	os.WriteFile(filepath.Join(root, "repo", "r.txt"), nil, 0o644)
+	gitIn(t, filepath.Join(root, "repo"), "init", "-q")
+	os.MkdirAll(filepath.Join(root, "linked"), 0o755)
+	os.WriteFile(filepath.Join(root, "linked", ".git"), []byte("gitdir: elsewhere\n"), 0o644)
+	d := launch(t, root)
+	s := d.State()
+	if !s.repos["repo"] || !s.repos["linked"] || s.repos["plain"] {
+		t.Fatalf("repos %v", s.repos)
+	}
+	for _, row := range s.tree.VisibleRows() {
+		n := s.treeRowNode(row, treeRowPrefix, "", true, true).(layout.Row)
+		branch := false
+		for _, k := range n.Children {
+			if i, ok := k.(layout.Icon); ok && i.Name == layout.IconBranch {
+				branch = true
+			}
+		}
+		if branch != s.repos[row.ID] {
+			t.Errorf("%s: branch icon %v", row.ID, branch)
+		}
+	}
+	if !strings.Contains(frameText(d.Frame()), "⎇") {
+		t.Error("no mark in a terminal")
+	}
+	// One that becomes a repository is marked.
+	gitIn(t, filepath.Join(root, "plain"), "init", "-q")
+	d.Advance(treeWatchEvery)
+	d.Settle()
+	if !s.repos["plain"] {
+		t.Error("a new repository is not marked")
+	}
+}
+
+// A branch question stays about its own repository.
+func TestAnOpenBranchPopoverKeepsItsRepository(t *testing.T) {
+	realBranches(t)
+	withState(t)
+	root := gitWorkspace(t, map[string]string{"a.txt": "a\n"}, nil)
+	other := gitWorkspace(t, map[string]string{"b.txt": "b\n"}, nil)
+	other, _ = filepath.EvalSymlinks(other)
+	gitIn(t, other, "checkout", "-q", "-b", "feat/other")
+	d := launch(t, root)
+	s := d.State()
+	d.Send(flatte.MenuEvent{ID: actAddFolder + actSep + other})
+	d.Settle()
+	chooseRow(t, d, "a.txt")
+	top := s.branches.info.Top
+	d.Send(flatte.MenuEvent{ID: mBranches})
+	d.Settle()
+	chooseRow(t, d, other)
+	if s.branches.info.Top != top {
+		t.Fatalf("the open popover turned to %s", s.branches.info.Top)
+	}
+	d.Send(key(flatte.KeyEscape))
+	d.Settle()
+	if s.branches.info.Branch != "feat/other" {
+		t.Fatalf("closed: on %q", s.branches.info.Branch)
+	}
+}

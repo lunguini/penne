@@ -346,7 +346,7 @@ var newWorktree = agent.NewWorktree
 // for one, else in the workspace. Without a repository it says so and
 // uses the workspace.
 func (s *State) newAgentSession(fx flatte.Effects[State]) {
-	root, _ := filepath.Abs(s.root)
+	root := s.project()
 	if !s.settings.cfg.Agents.Worktree {
 		s.startAgentIn(root, "", fx)
 		return

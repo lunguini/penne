@@ -141,10 +141,9 @@ func (s *State) hideTerminal() {
 	}
 }
 
-// newTerminal starts a shell in the workspace and shows it.
+// newTerminal starts a shell in the window's project and shows it.
 func (s *State) newTerminal(fx flatte.Effects[State]) {
-	dir, _ := filepath.Abs(s.root)
-	s.newTerminalIn(dir, fx)
+	s.newTerminalIn(s.project(), fx)
 }
 
 // newTerminalIn starts a shell in dir and shows it.

@@ -79,20 +79,21 @@ func (s *State) watchBranches(fx flatte.Effects[State]) {
 }
 
 func (s *State) loadBranches(fx flatte.Effects[State]) {
-	root := s.root
-	if s.branches.workspace != root {
-		s.branches = branchesState{workspace: root}
+	root := s.project()
+	if s.branchesHeld() && s.branches.workspace != "" {
+		root = s.branches.workspace
 	}
-	s.branches.workspace = root
+	if s.branches.workspace != root { // what was known of it shows at once
+		s.branches = branchesState{workspace: root, info: s.branchesSeen[root]}
+	}
 	s.branches.loading = true
 	flatte.Latest(fx, "branches.list",
 		func(ctx context.Context) (vcs.BranchState, error) { return listBranches(ctx, root) },
 		func(s *State, state vcs.BranchState, err error) {
-			if s.root != root {
+			if s.branches.workspace != root {
 				return
 			}
 			s.branches.loading = false
-			s.branches.workspace = root
 			if errors.Is(err, vcs.ErrNoRepo) {
 				s.branches.info, s.branches.err = vcs.BranchState{}, ""
 				return
@@ -102,12 +103,16 @@ func (s *State) loadBranches(fx flatte.Effects[State]) {
 				return
 			}
 			s.branches.info = state
+			if s.branchesSeen == nil {
+				s.branchesSeen = map[string]vcs.BranchState{}
+			}
+			s.branchesSeen[root] = state
 			s.branchClamp()
 		})
 }
 
 func (s *State) branchTick(fx flatte.Effects[State]) {
-	if s.branches.workspace != s.root {
+	if s.branches.workspace == "" {
 		s.loadBranches(fx)
 		return
 	}
@@ -591,7 +596,7 @@ func (s *State) checkBranchDisk(a branchAction, fx flatte.Effects[State]) {
 				if s.root != root || s.branches.info.Top != dir {
 					return
 				}
-				s.branches.confirming = false
+				s.branches.confirming, s.branches.pending = false, nil
 				if err != nil {
 					s.branches.err = err.Error()
 				} else if button == 0 {
@@ -771,7 +776,12 @@ func (s *State) refreshAfterBranchChange(fx flatte.Effects[State]) {
 		}
 	}
 	s.refreshDiffs()
-	s.refreshChanges(s.rootAbs(), fx)
+	s.refreshChanges(s.branches.info.Top, fx)
+	for _, f := range s.folders {
+		if inTree(f.path, s.branches.info.Top) || inTree(s.branches.info.Top, f.path) {
+			s.scanFolder(f, fx)
+		}
+	}
 }
 
 func (s *State) refreshBranchPlaces(fx flatte.Effects[State]) {

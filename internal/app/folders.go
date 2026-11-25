@@ -61,10 +61,12 @@ func (s *State) rootNodes() []flatui.TreeNode {
 	}
 	s.dirs[rootID] = true
 	s.expandable[rootID] = true
+	s.repos[rootID] = s.entries.Repo
 	nodes := []flatui.TreeNode{{ID: rootID, Label: baseName(s.rootAbs()), Children: own}}
 	for _, f := range s.folders {
 		n := flatui.TreeNode{ID: f.path, Label: f.name}
 		s.dirs[f.path] = true
+		s.repos[f.path] = f.entries.Repo
 		switch {
 		case f.err != nil:
 			s.expandable[f.path] = true

@@ -81,6 +81,7 @@ type State struct {
 	dirs        map[string]bool // tree IDs that are directories
 	expandable  map[string]bool // tree directories with children
 	ignored     map[string]bool // tree IDs gitignore rules exclude (shown dimmed)
+	repos       map[string]bool // tree IDs that are the top of a git repository
 	pending     map[string]bool // ignored folders whose children are not read yet
 	loading     map[string]bool // pending folders being read now
 	fileCount   int
@@ -95,10 +96,14 @@ type State struct {
 	diffs             map[string]*diffView   // open diff tabs by the file they show
 	changes           map[string]*changeList // open changes tabs by the folder they list
 	branches          branchesState
+	branchesSeen      map[string]vcs.BranchState // by project, as last listed
 	branchWriteActive bool
-	treeEdit          *treeEdit       // a file or folder name being edited in the tree
-	fileOp            *treeOperation  // the one tree file operation in progress
-	emptyDirs         map[string]bool // empty folders created in this session stay expandable
+	// active is the project the window is about ("": the workspace); seen
+	// are the tree row and file it last followed.
+	active, seenCursor, seenFile string
+	treeEdit                     *treeEdit       // a file or folder name being edited in the tree
+	fileOp                       *treeOperation  // the one tree file operation in progress
+	emptyDirs                    map[string]bool // empty folders created in this session stay expandable
 	// diffUnified: diffs show unified even where side by side fits.
 	diffUnified bool
 	// panes are the editor's split panes (none: not split), arranged by
@@ -241,6 +246,7 @@ func (s *State) rebuildTree() {
 		anchor = rows[min(s.tree.Offset()+len(s.tree.Pinned()), len(rows)-1)].ID
 	}
 	s.dirs, s.expandable, s.ignored, s.pending = map[string]bool{}, map[string]bool{}, map[string]bool{}, map[string]bool{}
+	s.repos = map[string]bool{}
 	s.tree.SetSticky(true) // a scrolled file's folders stay at the top
 	s.tree.SetNodes(s.rootNodes())
 	if cursor != "" {
@@ -282,6 +288,9 @@ func (s *State) treeNodes(es []workspace.Entry) []flatui.TreeNode {
 		if e.Ignored {
 			s.ignored[e.Path] = true
 		}
+		if e.Repo {
+			s.repos[e.Path] = true
+		}
 		switch {
 		case e.Dir && e.Pending:
 			// A placeholder child makes the folder expandable; expanding it
@@ -311,6 +320,7 @@ func Handle(s *State, ev flatte.Event, fx flatte.Effects[State]) {
 	defer func() { s.colorize(s.file, fx) }() // scrolling colors what comes into view (the file as of the end)
 	defer s.colorizeDiff(fx)                  // and so does the shown diff (after the refresh below)
 	defer s.refreshDiffs()                    // diffs follow edits to their files
+	defer s.followProject(fx)                 // the window turns to the project chosen
 	defer s.revealTabs()                      // the shown tabs stay in view
 	defer s.loadPanes(fx)                     // every pane's file loads, however it came to show
 	switch e := ev.(type) {
@@ -976,7 +986,7 @@ func (s *State) globalKey(k flatte.KeyEvent, fx flatte.Effects[State]) bool {
 	case command(k, 's') && s.file.ready():
 		s.save(fx)
 	case isChangedFiles(k) || altRune(k, 'c'): // ⌥⇧⌘D; Alt+C in a terminal
-		s.openChanges(s.root, "", fx)
+		s.openChanges(s.project(), "", fx)
 	case isShowChanges(k) || altRune(k, 'd'): // ⇧⌘D; Alt+D in a terminal
 		s.showChanges(fx)
 	case (command(k, '\\') || command(k, '|')) && k.Mod.Contains(flatte.ModShift):

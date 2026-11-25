@@ -36,6 +36,7 @@ type Entry struct {
 	Dir      bool
 	Ignored  bool
 	Pending  bool
+	Repo     bool // the top of a git working tree (.git is in it)
 	Children []Entry
 }
 
@@ -66,13 +67,14 @@ func ScanContext(ctx context.Context, root string, maxEntries int) (Tree, error)
 	if err := checkDir(root); err != nil {
 		return Tree{}, err
 	}
-	s := scanner{ctx: ctx, root: root, max: limit(maxEntries)}
+	s := scanner{ctx: ctx, repos: map[string]bool{}, root: root, max: limit(maxEntries)}
 	t := Tree{Root: Entry{Name: filepath.Base(filepath.Clean(root)), Dir: true}}
 	patterns, err := readPatternsContext(ctx, filepath.Join(root, ".git", "info", "exclude"), nil)
 	if err != nil {
 		return Tree{}, err
 	}
 	t.Root.Children = s.dir("", patterns, false)
+	t.Root.Repo = s.repos[""]
 	if s.err != nil {
 		return Tree{}, s.err
 	}
@@ -90,7 +92,7 @@ func ScanDir(root, rel string, maxEntries int) (children []Entry, truncated bool
 	if err := checkDir(filepath.Join(root, filepath.FromSlash(rel))); err != nil {
 		return nil, false, err
 	}
-	s := scanner{ctx: context.Background(), root: root, max: limit(maxEntries)}
+	s := scanner{ctx: context.Background(), repos: map[string]bool{}, root: root, max: limit(maxEntries)}
 	return s.dir(rel, nil, true), s.truncated, nil
 }
 
@@ -128,6 +130,7 @@ type scanner struct {
 	count     int
 	truncated bool
 	ignored   int
+	repos     map[string]bool // folders with a .git
 	err       error
 }
 
@@ -145,6 +148,11 @@ func (s *scanner) dir(rel string, inherited []gitignore.Pattern, parentIgnored b
 			s.err = s.ctx.Err()
 		}
 		return nil
+	}
+	for _, de := range des {
+		if de.Name() == ".git" {
+			s.repos[rel] = true
+		}
 	}
 	var ignore gitignore.Matcher
 	var patterns []gitignore.Pattern
@@ -193,6 +201,7 @@ func (s *scanner) dir(rel string, inherited []gitignore.Pattern, parentIgnored b
 			e.Pending = true
 		case dir:
 			e.Children = s.dir(e.Path, patterns, false)
+			e.Repo = s.repos[e.Path]
 		}
 		out = append(out, e)
 	}

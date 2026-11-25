@@ -3,6 +3,7 @@ package app
 import (
 	"fmt"
 	"github.com/lunguini/penne/internal/syntax"
+	"path/filepath"
 	"slices"
 	"strings"
 
@@ -104,7 +105,7 @@ func View(s *State, ctx flatte.RenderContext) flatte.Frame {
 }
 
 func (s *State) title() string {
-	name := baseName(s.root)
+	name := filepath.Base(s.project())
 	if s.settingsShown() {
 		return "Settings — " + name
 	}
@@ -146,7 +147,7 @@ func (s *State) header(g bool) layout.Node {
 		lead = append(lead, sp)
 	}
 	// The branch is beside the project it is of.
-	left := []layout.Node{layout.Label{Text: baseName(s.root), Style: strong, Truncate: true}}
+	left := []layout.Node{layout.Label{NodeBase: layout.NodeBase{Tooltip: tildePath(s.project())}, Text: filepath.Base(s.project()), Style: strong, Truncate: true}}
 	if s.branches.info.Top != "" {
 		left = append(left, s.branchButton(g))
 	}
@@ -302,8 +303,14 @@ func (s *State) treeRowNode(row flatui.TreeRow, prefix, cursor string, g, focuse
 			r.Disclosure = kit.DisclosureOpen
 		}
 	}
-	if g { // a terminal has the chevrons only
+	repo := s.repos[row.ID]
+	if !g && repo { // a terminal has the chevrons only
+		r.Meta = "⎇"
+	}
+	if g {
 		switch {
+		case repo:
+			r.Icon = layout.IconBranch
 		case placeholder:
 			r.Icon = layout.IconBlank
 		case row.Expandable:
