@@ -43,10 +43,15 @@ const autosaveEvery = 5 * time.Second
 type restoring struct {
 	started   bool
 	dir       string // "" when off
+	loaded    bool   // the root's state was read, so writing replaces nothing unread
 	last      []byte // the state as last written (unchanged state is not rewritten)
 	views     map[string]restore.View
+	unsaved   map[string]keptText // edits kept for files still to load
 	languages map[string]string
 }
+
+// keptText is a file's unsaved text, and the SHA-256 of the version it edits.
+type keptText struct{ text, base string }
 
 // startRestore reads the workspace's state, applies it (terminals too,
 // at launch), and keeps writing it as it changes.
@@ -66,6 +71,13 @@ func (s *State) loadState(terms bool, fx flatte.Effects[State]) {
 	flatte.Go(fx, "state.load",
 		func(context.Context) (restore.Workspace, error) {
 			w, ok, err := restore.Load(dir, root)
+			if errors.Is(err, restore.ErrDamaged) {
+				aside, aerr := restore.SetAside(dir, root)
+				if aerr != nil {
+					return w, errors.Join(errors.New("it is damaged"), aerr)
+				}
+				return w, setAsideError{aside, err}
+			}
 			if !ok && err == nil {
 				err = fs.ErrNotExist
 			}
@@ -83,14 +95,25 @@ func (s *State) loadState(terms bool, fx flatte.Effects[State]) {
 				return // another folder opened meanwhile
 			}
 			if err != nil {
+				// Not read and still there: nothing is written over it.
+				s.restore.loaded = errors.Is(err, fs.ErrNotExist) || errors.As(err, new(setAsideError))
 				if !errors.Is(err, fs.ErrNotExist) {
 					s.notice = "Could not restore the workspace: " + err.Error()
 				}
 				return
 			}
+			s.restore.loaded = true
 			s.applyState(w, terms, fx)
 		})
 }
+
+// setAsideError is a damaged state file, moved to path.
+type setAsideError struct {
+	path string
+	err  error
+}
+
+func (e setAsideError) Error() string { return e.err.Error() + " (kept as " + e.path + ")" }
 
 func restoreLanguagePathExists(root, path string) bool {
 	name := path
@@ -153,6 +176,16 @@ func (s *State) snapshot() restore.Workspace {
 			w.Views[path] = v
 		}
 	}
+	for path, k := range s.restore.unsaved { // nor their edits
+		if f := s.files[path]; f != nil && f.ready() && f.doc.Dirty() {
+			continue
+		}
+		w.Unsaved[path] = k.text
+		delete(w.Bases, path)
+		if k.base != "" {
+			w.Bases[path] = k.base
+		}
+	}
 	for _, tm := range s.terms.list { // ended shells too: they come back fresh, history kept
 		w.Terms = append(w.Terms, restore.Term{Dir: tm.dir, Label: tm.label, History: tm.histName, Pane: tm.pane})
 	}
@@ -193,7 +226,7 @@ func selsOf(v restore.View) []editor.Sel {
 // writeState writes the state off the loop when it changed since the last
 // write.
 func (s *State) writeState(fx flatte.Effects[State]) {
-	if s.restore.dir == "" {
+	if s.restore.dir == "" || !s.restore.loaded {
 		return
 	}
 	w := s.snapshot()
@@ -202,9 +235,11 @@ func (s *State) writeState(fx flatte.Effects[State]) {
 		return
 	}
 	s.restore.last = data
-	dir, root := s.restore.dir, s.rootAbs()
+	dir, root, ticket := s.restore.dir, s.rootAbs(), writes.ticket()
 	flatte.Go(fx, "state.write",
-		func(context.Context) (struct{}, error) { return struct{}{}, restore.Save(dir, root, w) },
+		func(context.Context) (struct{}, error) {
+			return struct{}{}, writes.write(restore.File(dir, root), ticket, func() error { return restore.Save(dir, root, w) })
+		},
 		func(s *State, _ struct{}, err error) {
 			if err != nil {
 				s.restore.last = nil // try again next time
@@ -217,10 +252,11 @@ func (s *State) writeState(fx flatte.Effects[State]) {
 // workspace): it reports whether the state, unsaved edits included, is
 // safe.
 func (s *State) keepState() bool {
-	if s.restore.dir == "" {
+	if s.restore.dir == "" || !s.restore.loaded {
 		return false
 	}
-	if err := restore.Save(s.restore.dir, s.rootAbs(), s.snapshot()); err != nil {
+	dir, root, w := s.restore.dir, s.rootAbs(), s.snapshot()
+	if err := writes.write(restore.File(dir, root), writes.ticket(), func() error { return restore.Save(dir, root, w) }); err != nil {
 		s.notice = "Could not keep the workspace state: " + err.Error()
 		return false
 	}
@@ -272,6 +308,13 @@ func (s *State) applyState(w restore.Workspace, terms bool, fx flatte.Effects[St
 	for _, p := range w.Folders {
 		s.addFolder(p, "", fx)
 	}
+	s.restore.unsaved = map[string]keptText{}
+	for p, text := range w.Unsaved {
+		s.restore.unsaved[p] = keptText{text, w.Bases[p]}
+		if !s.tabbed(p) { // its tab was closed while it could not load
+			s.tabs = append(s.tabs, editorTab{path: p})
+		}
+	}
 	// Load what shows, and every unsaved file (its edits must not wait for
 	// a click).
 	want := map[string]bool{}
@@ -289,8 +332,7 @@ func (s *State) applyState(w restore.Workspace, terms bool, fx flatte.Effects[St
 		}
 	}
 	for p := range want {
-		text, dirty := w.Unsaved[p]
-		s.loadRestored(p, text, dirty, w.Bases[p], fx)
+		s.loadRestored(p, fx)
 	}
 	if shown != "" {
 		s.file = s.files[shown]
@@ -347,11 +389,17 @@ func tabsIn(tabs []restore.Tab) []editorTab {
 	return out
 }
 
-// loadRestored loads path off the loop as a restored buffer: unsaved is its
-// text (when dirty), put over the file on disk as one undoable edit — or,
-// the file gone, as a new unsaved file — and its view goes back.
-func (s *State) loadRestored(path, unsaved string, dirty bool, base string, fx flatte.Effects[State]) {
-	if _, ok := s.files[path]; ok {
+// loadRestored loads path off the loop as a restored buffer: its kept text,
+// if any, goes over the file on disk as one undoable edit — or, the file
+// gone, becomes a new unsaved file — and its view goes back. Kept text stays
+// kept until it is in a buffer.
+func (s *State) loadRestored(path string, fx flatte.Effects[State]) {
+	kept, dirty := s.restore.unsaved[path]
+	if f, ok := s.files[path]; ok {
+		if f.ready() {
+			s.applyKept(f)
+			s.colorize(f, fx)
+		}
 		return // already open, or loading
 	}
 	s.files[path] = &openFile{path: path, loading: true}
@@ -375,7 +423,7 @@ func (s *State) loadRestored(path, unsaved string, dirty bool, base string, fx f
 			// The history starts at the disk's text: undo goes back to it.
 			doc := editor.New(l.text)
 			doc.SelectAll()
-			doc.Insert(unsaved)
+			doc.Insert(kept.text)
 			l.text = doc.Text()
 			l.lang, l.colors = lang, nil
 			if l.colors = colorsFor(path, l.text, lang); l.colors != nil {
@@ -391,19 +439,22 @@ func (s *State) loadRestored(path, unsaved string, dirty bool, base string, fx f
 			}
 			if err != nil {
 				delete(s.files, path)
+				if s.loadFailed == nil {
+					s.loadFailed = map[string]bool{}
+				}
+				s.loadFailed[path] = true
+				if s.file == old {
+					s.file = &openFile{path: path, err: err}
+				}
 				if dirty {
-					s.notice = "Could not restore unsaved changes to " + path + ": " + err.Error()
+					s.notice = "Unsaved changes to " + path + " are kept, but could not be restored: " + err.Error()
 				}
 				return
 			}
 			f := r.l.openFile(path, nil)
 			if dirty {
 				f.doc = r.doc
-				// Edited over another version than is there now: the check
-				// of the disk finds the two differ, and asks.
-				if b, err := hex.DecodeString(base); err == nil && len(b) == len(f.ver.Sum) && [len(f.ver.Sum)]byte(b) != f.ver.Sum {
-					f.ver = workspace.Version{Sum: [len(f.ver.Sum)]byte(b)}
-				}
+				s.appliedKept(f, kept)
 			}
 			s.files[path] = f
 			if current, _ := s.languageFor(path); current != f.lang {
@@ -416,6 +467,27 @@ func (s *State) loadRestored(path, unsaved string, dirty bool, base string, fx f
 			s.jump(f)
 			s.colorize(f, fx)
 		})
+}
+
+// applyKept puts f's kept text, if any, in its buffer, as one undoable edit.
+func (s *State) applyKept(f *openFile) {
+	kept, ok := s.restore.unsaved[f.path]
+	if !ok {
+		return
+	}
+	f.doc.SelectAll()
+	f.doc.Insert(kept.text)
+	f.colors = colorsFor(f.path, f.doc.Text(), f.lang)
+	s.appliedKept(f, kept)
+}
+
+func (s *State) appliedKept(f *openFile, kept keptText) {
+	delete(s.restore.unsaved, f.path)
+	// Edited over another version than is there now: the check of the disk
+	// finds the two differ, and asks.
+	if b, err := hex.DecodeString(kept.base); err == nil && len(b) == len(f.ver.Sum) && [len(f.ver.Sum)]byte(b) != f.ver.Sum {
+		f.ver = workspace.Version{Sum: [len(f.ver.Sum)]byte(b)}
+	}
 }
 
 // restoreView puts a restored file's cursor and scroll back, once.

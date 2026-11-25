@@ -64,11 +64,11 @@ func Changes(ctx context.Context, dir string) (ChangeSet, error) {
 		}
 	}
 
-	nums, err := gitRaw(ctx, top, "diff", "--numstat", "-z", "--no-renames", cs.Base, "--")
+	nums, err := gitRaw(ctx, top, "diff", "--no-ext-diff", "--no-textconv", "--numstat", "-z", "--no-renames", cs.Base, "--")
 	if err != nil {
 		return ChangeSet{}, err
 	}
-	names, err := gitRaw(ctx, top, "diff", "--name-status", "-z", "--no-renames", cs.Base, "--")
+	names, err := gitRaw(ctx, top, "diff", "--no-ext-diff", "--no-textconv", "--name-status", "-z", "--no-renames", cs.Base, "--")
 	if err != nil {
 		return ChangeSet{}, err
 	}

@@ -139,13 +139,14 @@ func sizeOf(key string) textSize {
 func (s *State) saveSettings(fx flatte.Effects[State]) {
 	c := s.settings.cfg
 	c.LanguageExtensions = cloneStringMap(c.LanguageExtensions)
+	ticket := writes.ticket()
 	flatte.Go(fx, "settings.save",
 		func(context.Context) (struct{}, error) {
 			p, err := configPath()
 			if err != nil {
 				return struct{}{}, err
 			}
-			return struct{}{}, config.Save(p, c)
+			return struct{}{}, writes.write(p, ticket, func() error { return config.Save(p, c) })
 		},
 		func(s *State, _ struct{}, err error) {
 			if err != nil {

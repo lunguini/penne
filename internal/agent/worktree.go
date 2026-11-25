@@ -6,7 +6,10 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
+
+	"github.com/lunguini/penne/internal/vcs"
 )
 
 // NewWorktree makes a git worktree for a new agent session of the repo
@@ -40,7 +43,7 @@ func NewWorktree(ctx context.Context, dir string) (path, branch string, err erro
 // git runs git in dir and returns its trimmed output; a failure carries
 // git's own message.
 func git(ctx context.Context, dir string, args ...string) (string, error) {
-	cmd := exec.CommandContext(ctx, "git", args...)
+	cmd := exec.CommandContext(ctx, "git", slices.Concat(vcs.Quiet, args)...)
 	cmd.Dir = dir
 	out, err := cmd.CombinedOutput()
 	if err != nil {

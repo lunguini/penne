@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -584,7 +585,7 @@ func runBranchGit(ctx context.Context, limit time.Duration, dir string, args ...
 		ctx, cancel = context.WithTimeout(ctx, limit)
 		defer cancel()
 	}
-	all := append([]string{"--no-optional-locks", "-C", dir}, args...)
+	all := slices.Concat(Quiet, []string{"--no-optional-locks", "-C", dir}, args)
 	cmd := exec.CommandContext(ctx, "git", all...)
 	cmd.Env = branchEnv()
 	// Interrupted, git removes its lock files; killed, it cannot.

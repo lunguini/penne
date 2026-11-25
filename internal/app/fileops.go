@@ -777,6 +777,13 @@ func (s *State) renameTreePaths(from, to, root string, fx flatte.Effects[State])
 		}
 		s.restore.views = views
 	}
+	if len(s.restore.unsaved) > 0 {
+		unsaved := map[string]keptText{}
+		for path, value := range s.restore.unsaved {
+			unsaved[remap(path)] = value
+		}
+		s.restore.unsaved = unsaved
+	}
 	if len(s.emptyDirs) > 0 {
 		dirs := map[string]bool{}
 		for path, value := range s.emptyDirs {

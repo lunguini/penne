@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -167,28 +168,51 @@ func readSettings(path string) (map[string]any, error) {
 	if len(bytes.TrimSpace(b)) == 0 {
 		return s, nil
 	}
-	if err := json.Unmarshal(b, &s); err != nil {
+	dec := json.NewDecoder(bytes.NewReader(b))
+	dec.UseNumber() // as written: large integers keep every digit
+	err = dec.Decode(&s)
+	if err == nil {
+		if _, more := dec.Token(); more != io.EOF {
+			err = errors.New("more follows the settings")
+		}
+	}
+	if err != nil {
 		return nil, fmt.Errorf("%s is not valid JSON, so Penne left it alone: %w", filepath.Base(path), err)
 	}
 	return s, nil
 }
 
-// writeSettings replaces the file at path with s (indented JSON), keeping
-// the previous version as path.penne-backup and the file's mode. The
-// replacement is atomic (a rename).
+// writeSettings replaces the file at path (what it links to, for a link)
+// with s (indented JSON), keeping the file's mode, and its version without
+// Penne's hook as path.penne-backup. The replacement is atomic (a rename).
 func writeSettings(path string, s map[string]any) error {
-	b, err := json.MarshalIndent(s, "", "  ")
+	var out bytes.Buffer
+	enc := json.NewEncoder(&out)
+	enc.SetEscapeHTML(false)
+	enc.SetIndent("", "  ")
+	if err := enc.Encode(s); err != nil {
+		return err
+	}
+	b := out.Bytes()
+	hooked, _, err := Installed(path)
 	if err != nil {
 		return err
 	}
-	b = append(b, '\n')
+	backup := path + ".penne-backup"
+	if _, err := os.Lstat(path); err == nil {
+		if path, err = filepath.EvalSymlinks(path); err != nil {
+			return err // a link to nothing: not Penne's to replace
+		}
+	}
 	mode := fs.FileMode(0o644)
 	if old, err := os.ReadFile(path); err == nil {
 		if fi, err := os.Stat(path); err == nil {
 			mode = fi.Mode().Perm()
 		}
-		if err := os.WriteFile(path+".penne-backup", old, mode); err != nil {
-			return err
+		if !hooked {
+			if err := os.WriteFile(backup, old, mode); err != nil {
+				return err
+			}
 		}
 	} else if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return err

@@ -129,7 +129,9 @@ func (s *State) loadFile(path, name string, fx flatte.Effects[State]) {
 				}
 			}
 			f := l.openFile(path, err)
-			if err != nil {
+			if now := s.files[path]; now != nil && now.ready() && now.doc.Dirty() {
+				f, err = now, nil // restored meanwhile, unsaved edits and all
+			} else if err != nil {
 				delete(s.files, path) // retry on the next open
 				delete(s.jumps, path)
 				if s.loadFailed == nil {
@@ -141,6 +143,7 @@ func (s *State) loadFile(path, name string, fx flatte.Effects[State]) {
 					l.lang, l.colors = current, colorsFor(path, l.text, current)
 				}
 				s.files[path] = f
+				s.applyKept(f)
 			}
 			if err == nil {
 				s.restoreView(f)

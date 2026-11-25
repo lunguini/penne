@@ -14,6 +14,7 @@ import (
 	"io"
 	"strings"
 	"sync"
+	"unicode"
 
 	uv "github.com/charmbracelet/ultraviolet"
 	"github.com/charmbracelet/x/ansi"
@@ -295,8 +296,17 @@ func (s *Screen) SetColors(fg, bg color.Color) {
 	s.emu.SetDefaultBackgroundColor(bg)
 }
 
-// Paste sends text as a paste (bracketed when the program asked for it).
-func (s *Screen) Paste(text string) { s.emu.Paste(text) }
+// Paste sends text as a paste (bracketed when the program asked for it),
+// without control characters but tabs and line ends: an escape in it could
+// end the bracket, and what follows would be typed.
+func (s *Screen) Paste(text string) {
+	s.emu.Paste(strings.Map(func(r rune) rune {
+		if unicode.IsControl(r) && r != '\t' && r != '\n' && r != '\r' {
+			return -1
+		}
+		return r
+	}, text))
+}
 
 // Key sends a key press; ok is false for keys the terminal has no encoding
 // for.
@@ -391,10 +401,14 @@ func NewQueue() *Queue {
 	return q
 }
 
-// Push appends p (copied).
+// maxQueued is how much waits for a program that does not read: a flood of
+// replies it asked for is dropped past that.
+const maxQueued = 8 << 20
+
+// Push appends p (copied), unless too much waits already.
 func (q *Queue) Push(p []byte) {
 	q.mu.Lock()
-	if !q.closed {
+	if !q.closed && len(q.buf) < maxQueued {
 		q.buf = append(q.buf, p...)
 		q.cond.Signal()
 	}

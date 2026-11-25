@@ -254,10 +254,16 @@ func (s *State) closeTerminal(i int, forget bool) {
 		tm.scope.Cancel()
 	}
 	if tm.proc != nil {
-		tm.proc.Close() // the shell has exited (and written its history) once this returns
+		tm.proc.Close()
 	}
 	if forget && tm.histName != "" {
 		tm.hist.Remove()
+		if proc, hist := tm.proc, tm.hist; proc != nil { // the shell writes it as it exits
+			go func() {
+				<-proc.Exited()
+				hist.Remove()
+			}()
+		}
 	}
 	tm.screen.Close()
 	s.endSessions(tm.id)

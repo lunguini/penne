@@ -325,3 +325,33 @@ func TestKeptSessionsComeBackEnded(t *testing.T) {
 		t.Fatalf("merged %+v", s)
 	}
 }
+
+func TestInstallKeepsALinkedFileItsNumbersAndTheOriginalBackup(t *testing.T) {
+	dir := t.TempDir()
+	path, real := filepath.Join(dir, "settings.json"), filepath.Join(dir, "dotfiles.json")
+	orig := `{"big":12345678901234567890,"cmd":"a && b > c"}`
+	os.WriteFile(real, []byte(orig), 0o600)
+	if err := os.Symlink(real, path); err != nil {
+		t.Skip(err)
+	}
+	for _, change := range []func(string) error{Install, Install, Uninstall} {
+		if err := change(path); err != nil {
+			t.Fatal(err)
+		}
+		if fi, err := os.Lstat(path); err != nil || fi.Mode()&os.ModeSymlink == 0 {
+			t.Fatal("the link was replaced")
+		}
+		b, _ := os.ReadFile(real)
+		if !strings.Contains(string(b), "12345678901234567890") || !strings.Contains(string(b), "a && b > c") {
+			t.Fatalf("settings now %s", b)
+		}
+		if b, _ := os.ReadFile(path + ".penne-backup"); string(b) != orig {
+			t.Fatalf("backup now %s", b)
+		}
+	}
+	// A link to nothing is left alone.
+	os.Remove(real)
+	if err := Install(path); err == nil {
+		t.Fatal("installed through a link to nothing")
+	}
+}

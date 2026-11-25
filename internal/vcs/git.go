@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/lunguini/penne/internal/workspace"
@@ -53,9 +54,14 @@ func git(ctx context.Context, dir string, args ...string) (string, error) {
 	return strings.TrimSpace(string(out)), err
 }
 
+// Quiet are the options every git command runs with: no program the
+// repository names watches its files (nothing was asked for yet), and a
+// directory made to look like a bare repository is not one.
+var Quiet = []string{"-c", "core.fsmonitor=false", "-c", "safe.bareRepository=explicit"}
+
 // gitRaw runs git in dir; a failure carries git's own message.
 func gitRaw(ctx context.Context, dir string, args ...string) ([]byte, error) {
-	cmd := exec.CommandContext(ctx, "git", args...)
+	cmd := exec.CommandContext(ctx, "git", slices.Concat(Quiet, args)...)
 	cmd.Dir = dir
 	var stderr strings.Builder
 	cmd.Stderr = &stderr

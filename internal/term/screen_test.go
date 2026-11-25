@@ -253,3 +253,34 @@ func TestScreenSelection(t *testing.T) {
 		t.Fatal("Empty")
 	}
 }
+
+func TestPastesCarryNoControls(t *testing.T) {
+	q := NewQueue()
+	s := NewScreen(20, 3, q)
+	s.Feed([]byte("\x1b[?2004h"))
+	s.Paste("a\x1b[201~b\u009b201~\x03\x7f\tc\rd")
+	s.Close()
+	q.Close()
+	var got []byte
+	for p, ok := q.Pop(); ok; p, ok = q.Pop() {
+		got = append(got, p...)
+	}
+	if want := "\x1b[200~a[201~b201~\tc\rd\x1b[201~"; string(got) != want {
+		t.Fatalf("pasted %q, want %q", got, want)
+	}
+}
+
+func TestQueueIsBounded(t *testing.T) {
+	q := NewQueue()
+	reply := make([]byte, 1<<20)
+	for range 100 {
+		q.Push(reply)
+	}
+	if p, _ := q.Pop(); len(p) > maxQueued+len(reply) {
+		t.Fatalf("queued %d bytes", len(p))
+	}
+	q.Push([]byte("x"))
+	if p, _ := q.Pop(); string(p) != "x" {
+		t.Fatal("nothing is queued after a flood")
+	}
+}

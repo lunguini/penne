@@ -193,7 +193,7 @@ func (s *State) switchWorkspace(root, open string, fx flatte.Effects[State]) {
 	s.reloadCleanAfterCheck = false
 	s.openOnScan = open
 	s.notice = ""
-	s.restore.last, s.restore.views = nil, nil
+	s.restore.last, s.restore.views, s.restore.unsaved, s.restore.loaded = nil, nil, nil, false
 	if s.restore.dir != "" {
 		s.loadState(false, fx)
 	}

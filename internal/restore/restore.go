@@ -131,7 +131,7 @@ func Save(dir, root string, w Workspace) error {
 }
 
 // Load reads root's state; ok is false when there is none (or it belongs
-// to another root or format). A damaged file is an error.
+// to another root). A damaged file, or another format's, is ErrDamaged.
 func Load(dir, root string) (w Workspace, ok bool, err error) {
 	data, err := os.ReadFile(File(dir, root))
 	if errors.Is(err, fs.ErrNotExist) {
@@ -141,10 +141,31 @@ func Load(dir, root string) (w Workspace, ok bool, err error) {
 		return Workspace{}, false, err
 	}
 	if err := json.Unmarshal(data, &w); err != nil {
-		return Workspace{}, false, fmt.Errorf("workspace state: %w", err)
+		return Workspace{}, false, fmt.Errorf("%w: %w", ErrDamaged, err)
 	}
-	if w.Version != version || w.Root != root {
+	if w.Root != root {
 		return Workspace{}, false, nil
 	}
+	if w.Version != version {
+		return Workspace{}, false, fmt.Errorf("%w: version %d", ErrDamaged, w.Version)
+	}
 	return w, true, nil
+}
+
+// ErrDamaged is a state file that cannot be understood.
+var ErrDamaged = errors.New("the workspace state is damaged")
+
+// SetAside renames root's state file to a name of its own, returned, for a
+// person to recover what it holds.
+func SetAside(dir, root string) (string, error) {
+	f, err := os.CreateTemp(dir, filepath.Base(File(dir, root))+".damaged-*")
+	if err != nil {
+		return "", err
+	}
+	f.Close()
+	if err := os.Rename(File(dir, root), f.Name()); err != nil {
+		os.Remove(f.Name())
+		return "", err
+	}
+	return f.Name(), nil
 }

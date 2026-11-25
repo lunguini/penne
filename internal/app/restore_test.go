@@ -298,3 +298,122 @@ func TestOpeningAnotherFolderKeepsTheEditsOfThisOne(t *testing.T) {
 		t.Fatalf("back in %q: a.txt %+v", s.root, s.files["a.txt"])
 	}
 }
+
+// keptState saves a state whose a.txt has unsaved text, and returns what is
+// kept of it now.
+func keptState(t *testing.T, dir, root string) (now func() string) {
+	t.Helper()
+	abs, _ := filepath.Abs(root)
+	if err := restore.Save(dir, abs, restore.Workspace{
+		Tabs: []restore.Tab{{Path: "a.txt"}}, Path: "a.txt", Unsaved: map[string]string{"a.txt": "PRECIOUS"}, Bases: map[string]string{"a.txt": "00"},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	return func() string {
+		w, _, err := restore.Load(dir, abs)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return w.Unsaved["a.txt"]
+	}
+}
+
+func TestQuittingBeforeTheStateLoadsKeepsUnsavedEdits(t *testing.T) {
+	dir := withState(t)
+	root := restoreRoot(t, map[string]string{"a.txt": "a\n"})
+	kept := keptState(t, dir, root)
+	d := flatest.Start(App(New(root)), 160)
+	defer d.Close()
+	d.State().restore.dir = dir // its load in flight
+	d.Send(flatte.QuitRequest{})
+	if !d.Quit() || kept() != "PRECIOUS" {
+		t.Fatalf("quit %v, kept %q", d.Quit(), kept())
+	}
+}
+
+func TestUnsavedEditsStayKeptUntilTheirFileLoads(t *testing.T) {
+	dir := withState(t)
+	root := restoreRoot(t, map[string]string{"a.txt": "a\n"})
+	kept := keptState(t, dir, root)
+	s := New(root)
+	s.restore.dir, s.restore.loaded = dir, true
+	s.restore.unsaved = map[string]keptText{"a.txt": {text: "PRECIOUS", base: "00"}}
+	s.files["a.txt"] = &openFile{path: "a.txt", loading: true}
+	if !s.keepState() || kept() != "PRECIOUS" {
+		t.Fatalf("kept %q", kept())
+	}
+}
+
+func TestUnsavedEditsOfAFileThatCannotLoadStayKept(t *testing.T) {
+	dir := withState(t)
+	root := restoreRoot(t, map[string]string{"a.txt": "a\x00\n"})
+	kept := keptState(t, dir, root)
+	for range 2 {
+		d := launch(t, root)
+		if s := d.State(); !strings.Contains(s.notice, "a.txt are kept") || s.file.loading {
+			t.Fatalf("notice %q, loading %v", s.notice, s.file.loading)
+		}
+		d.Advance(2 * autosaveEvery)
+		d.Settle()
+		d.Send(flatte.QuitRequest{})
+		if kept() != "PRECIOUS" {
+			t.Fatalf("kept %q", kept())
+		}
+	}
+	// Its file readable again, they come back.
+	if err := os.WriteFile(filepath.Join(root, "a.txt"), []byte("a\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	d := launch(t, root)
+	if f := d.State().file; !f.ready() || !f.doc.Dirty() || lineText(f, 0) != "PRECIOUS" || len(d.State().restore.unsaved) != 0 {
+		t.Fatalf("restored %+v", f)
+	}
+}
+
+// A file opened in the same moment as the state loads takes its kept text,
+// whichever load lands first.
+func TestKeptEditsReachAFileOpenedMeanwhile(t *testing.T) {
+	dir := withState(t)
+	root := restoreRoot(t, map[string]string{"a.txt": "a\n"})
+	keptState(t, dir, root)
+	d := flatest.Start(App(New(root)), 160)
+	defer d.Close()
+	s := d.State()
+	s.tabs = []editorTab{{path: "a.txt"}}
+	l, err := loadFile(t.Context(), root, "a.txt", "")
+	s.files["a.txt"] = l.openFile("a.txt", err)
+	s.file = s.files["a.txt"]
+	d.Settle()
+	if f := d.State().file; !f.ready() || lineText(f, 0) != "PRECIOUS" {
+		t.Fatalf("shown %q", lineText(d.State().file, 0))
+	}
+	selectPath(t, d, "a.txt")
+	d.Send(key(flatte.KeyEnter))
+	d.Settle()
+	d.Send(cmdChord('z'))
+	if got := lineText(d.State().file, 0); got != "a" {
+		t.Fatalf("undo to %q", got)
+	}
+}
+
+func TestADamagedStateIsSetAside(t *testing.T) {
+	dir := withState(t)
+	root := restoreRoot(t, map[string]string{"a.txt": "a\n"})
+	abs, _ := filepath.Abs(root)
+	os.WriteFile(restore.File(dir, abs), []byte(`{"unsaved": PRECIOUS`), 0o600)
+	d := launch(t, root)
+	if !strings.Contains(d.State().notice, ".damaged-") {
+		t.Fatalf("notice %q", d.State().notice)
+	}
+	d.Send(flatte.QuitRequest{})
+	aside, _ := filepath.Glob(filepath.Join(dir, "*.damaged-*"))
+	if len(aside) != 1 {
+		t.Fatalf("set aside %q", aside)
+	}
+	if b, _ := os.ReadFile(aside[0]); string(b) != `{"unsaved": PRECIOUS` {
+		t.Fatalf("holds %q", b)
+	}
+	if _, ok, err := restore.Load(dir, abs); !ok || err != nil {
+		t.Fatalf("a new state: %v %v", ok, err)
+	}
+}
