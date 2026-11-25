@@ -123,6 +123,11 @@ func (s *State) activatePane(i int) {
 	if r, ok := s.paneBodies[i]; ok {
 		s.useBody(r) // before the load, which keeps the scroll within it
 	}
+	if s.stripTabs != nil { // its strip, until the next layout
+		s.stripTabs[idTabs] = s.stripTabs[paneID(i)+idTabs]
+	}
+	s.rects[idTabs+".content"] = s.rects[paneID(i)+idTabs+".content"]
+	s.rects[idTabs+".view"] = s.rects[paneID(i)+idTabs+".view"]
 	s.load(s.panes[i])
 	s.tabRects = nil // the other pane's; this one's come with the next layout
 	s.focus.Select(int(PaneEditor))

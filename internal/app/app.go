@@ -57,10 +57,14 @@ type State struct {
 	tabDrag    tabDrag             // a tab held to reorder the strip
 	tabScroll  tabScroll           // and how far its strip is scrolled
 	termDrag   termDrag            // a terminal's tab held
-	tabRects   []layout.Rect       // the active pane's tabs, from the last layout
-	treeWheel  float64             // trackpad scrolling over the tree not yet a whole row
-	stepWheel  float64             // the same over the code, with line-by-line scrolling
-	termMouse  flatte.MouseButton  // a button pressed over a terminal that asked for the mouse, until released
+	// stripTabs is each tab strip's tabs' widths in the last layout, by the
+	// strip's ID: points (tabPoints) or cells.
+	stripTabs map[string][]float64
+	tabPoints bool
+	tabRects  []layout.Rect      // the active pane's tabs, from the last layout
+	treeWheel float64            // trackpad scrolling over the tree not yet a whole row
+	stepWheel float64            // the same over the code, with line-by-line scrolling
+	termMouse flatte.MouseButton // a button pressed over a terminal that asked for the mouse, until released
 	// termSelecting: a text selection drag in the terminal; termBarDrag: its
 	// scroll bar is held.
 	termSelecting, termBarDrag bool
@@ -243,11 +247,15 @@ func Handle(s *State, ev flatte.Event, fx flatte.Effects[State]) {
 	switch e := ev.(type) {
 	case flatte.LayoutEvent:
 		s.adoptLayout(e.Rects, e.PointRects)
+	case flatte.LeaveEvent:
+		s.releaseTabs(e.ID)
 	case flatte.KeyEvent:
+		s.releaseTabs("")
 		s.key(e, fx)
 	case flatte.QuitRequest:
 		s.requestQuit(fx)
 	case flatte.ResizeEvent:
+		s.releaseTabs("")
 		s.frameW, s.frameH = e.Width, e.Height
 		s.wide = e.Width >= sessionsHideBelow
 		s.leaveHidden()
@@ -340,6 +348,7 @@ func (s *State) adoptLayout(rects map[string]layout.Rect, points map[string]layo
 		s.clampScroll()
 	}
 	s.adoptTerms(rects)
+	s.adoptTabs(rects, points)
 }
 
 // treeRowsIn is how many whole tree rows fit the tree's body in a window,
@@ -456,6 +465,9 @@ func (s *State) mouse(m flatte.MouseEvent, fx flatte.Effects[State]) {
 	if (wheel || across) && s.scrollTabs(m) || across {
 		return // only tab strips scroll sideways
 	}
+	if !wheel && !overTabs(m.Target) {
+		s.releaseTabs("") // the pointer is elsewhere (a terminal does not say it left)
+	}
 	if m.Button == flatte.MouseLeft && s.agents.renaming != "" && m.Target != idAgentName {
 		s.commitName() // a press elsewhere leaves the field
 	}
@@ -467,7 +479,7 @@ func (s *State) mouse(m flatte.MouseEvent, fx flatte.Effects[State]) {
 		case flatte.MouseLeft:
 			s.holdTermTab(s.terms.list[n], m)
 		case flatte.MouseMiddle:
-			s.requestCloseTerminal(n, fx)
+			s.pointerCloseTerm(n, func() { s.requestCloseTerminal(n, fx) })
 			return
 		}
 	}

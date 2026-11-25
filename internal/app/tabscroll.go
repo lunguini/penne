@@ -14,6 +14,7 @@ type tabScroll struct {
 	wheel      float64
 	seen       string // the tab
 	start, end int    // and where it was, in the strip's content
+	hold       *tabHold
 }
 
 // wheelCols is how many columns a wheel notch scrolls a strip, lineCols how
@@ -43,7 +44,7 @@ func (c *tabScroll) by(m flatte.MouseEvent, view, content layout.Rect) {
 func (c *tabScroll) reveal(id string, r, view, content layout.Rect) {
 	start := r.X - content.X
 	end := start + r.W
-	if view.W <= 0 || id == c.seen && start == c.start && end == c.end {
+	if c.hold != nil || view.W <= 0 || id == c.seen && start == c.start && end == c.end {
 		return
 	}
 	c.seen, c.start, c.end = id, start, end

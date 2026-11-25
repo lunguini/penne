@@ -111,7 +111,7 @@ func (s *State) chromeClick(target string, fx flatte.Effects[State]) bool {
 		s.hideTerminal()
 	case strings.HasPrefix(target, termXPrefix):
 		if i, err := strconv.Atoi(strings.TrimPrefix(target, termXPrefix)); err == nil {
-			s.requestCloseTerminal(i, fx)
+			s.pointerCloseTerm(i, func() { s.requestCloseTerminal(i, fx) })
 		}
 	case strings.HasPrefix(target, termTabPrefix):
 		if i, err := strconv.Atoi(strings.TrimPrefix(target, termTabPrefix)); err == nil && i < len(s.terms.list) {
@@ -141,26 +141,54 @@ func (s *State) termTabs(p int, active bool) layout.Node {
 	if p < len(t.panes) {
 		strip.Offset = t.panes[p].scroll.off
 	}
-	need := 0
-	for _, i := range t.in(p) {
+	var hold *tabHold
+	if p < len(t.panes) && t.panes[p].scroll.hold.of(len(t.in(p))) {
+		hold = t.panes[p].scroll.hold
+		strip.Held = hold.cols
+	}
+	for k, i := range t.in(p) {
 		tm := t.list[i]
-		name := s.termName(tm)
-		if tm.exited && tm.err == nil {
-			name += " (exited)"
-		}
-		need += len([]rune(name)) + termTabOverhead
 		if tm == t.shownIn(p) {
 			strip.Active = len(strip.Tabs)
 		}
-		strip.Tabs = append(strip.Tabs, kit.Tab{ID: s.termTabID(tm), Label: name, Leading: []layout.Node{s.termNumber(tm)}, Close: termXPrefix + strconv.Itoa(i)})
+		tab := kit.Tab{ID: s.termTabID(tm), Label: s.termTabName(tm), Leading: []layout.Node{s.termNumber(tm)}, Close: termXPrefix + strconv.Itoa(i)}
+		if hold != nil {
+			tab.W = s.tabW(hold.widths[k])
+		}
+		strip.Tabs = append(strip.Tabs, tab)
 	}
-	strip.Fill = need > s.rects[strip.ViewID()].W && s.rects[strip.ViewID()].W > 0
+	strip.Fill = s.termTabsCrowded(p)
 	strip.Trailing = []layout.Node{kit.Action{ID: tid(p, idTermNew), Icon: layout.IconPlus, Glyph: "+", Tooltip: "New terminal"}.Layout()}
 	row := strip.Layout().(layout.Row)
 	if t.pointed != nil && t.pointed == t.shownIn(p) {
 		row.Box.Fill = layout.FillInfoTint
 	}
 	return row
+}
+
+func (s *State) termTabName(tm *terminal) string {
+	if tm.exited && tm.err == nil {
+		return s.termName(tm) + " (exited)"
+	}
+	return s.termName(tm)
+}
+
+// termTabsCrowded reports more tabs in terminal pane p than fit at their
+// names' width (as they were drawn, while held).
+func (s *State) termTabsCrowded(p int) bool {
+	t := &s.terms
+	in := t.in(p)
+	if p < len(t.panes) {
+		if h := t.panes[p].scroll.hold; h.of(len(in)) {
+			return h.crowded
+		}
+	}
+	need := 0
+	for _, i := range in {
+		need += len([]rune(s.termTabName(t.list[i]))) + termTabOverhead
+	}
+	w := s.rects[tid(p, idTermTabs)+".view"].W
+	return w > 0 && need > w
 }
 
 // termTabOverhead is a terminal tab's cells besides its name: its number,

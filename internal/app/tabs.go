@@ -189,7 +189,7 @@ func (s *State) stepTab(d int, fx flatte.Effects[State]) {
 func (s *State) tabClick(m flatte.MouseEvent, fx flatte.Effects[State]) bool {
 	if rest, ok := strings.CutPrefix(m.Target, tabClosPrefix); ok {
 		if i, err := strconv.Atoi(rest); err == nil {
-			s.requestCloseTab(i, fx)
+			s.pointerClose(i, func() { s.requestCloseTab(i, fx) })
 		}
 		return true
 	}
@@ -207,7 +207,7 @@ func (s *State) tabClick(m flatte.MouseEvent, fx flatte.Effects[State]) bool {
 	}
 	switch {
 	case m.Button == flatte.MouseMiddle:
-		s.requestCloseTab(i, fx)
+		s.pointerClose(i, func() { s.requestCloseTab(i, fx) })
 	case m.Button == flatte.MouseLeft:
 		if m.Clicks == 2 {
 			s.tabs[i].preview = false
@@ -241,6 +241,7 @@ func (s *State) dragTab(m flatte.MouseEvent) {
 		return
 	}
 	g.moved = true
+	s.tabScroll.hold = nil
 	// Off the strip, the tab is headed for a pane or a new split.
 	if _, y := m.Point(); y < g.top || y >= g.bottom {
 		s.drop = s.dropAt(x, y)
@@ -272,14 +273,29 @@ func (s *State) dragTab(m flatte.MouseEvent) {
 	s.tabRects = s.tabRects[:0] // stale until the next layout
 }
 
+// tabsCrowded reports more tabs than fit at their names' width (as they
+// were drawn, while held).
+func (s *State) tabsCrowded() bool {
+	if h := s.tabScroll.hold; h.of(len(s.tabs)) {
+		return h.crowded
+	}
+	return s.tabNameWidth() > 0
+}
+
 // tabStrip is the editor's tabs (kit.Tabs): the file name (italic while a
 // preview), a close action or the unsaved dot in its place, the shown one
 // active; the shown file's folder is at the far end.
 func (s *State) tabStrip(g bool) layout.Node {
-	crowded := s.tabNameWidth() > 0 // more tabs than fit at their names' width
+	crowded := s.tabsCrowded()
 	// Only the pane with focus accents its active tab: other panes, and the
 	// editor while focus is in the files or a terminal, mark it neutrally.
 	strip := kit.Tabs{ID: s.id(idTabs), Active: -1, Fill: crowded, Unfocused: s.focused() != PaneEditor, Scroll: true, Offset: s.tabScroll.off, Surface: panelBox.Fill}
+	hold := s.tabScroll.hold
+	if hold.of(len(s.tabs)) {
+		strip.Held = hold.cols
+	} else {
+		hold = nil
+	}
 	for i, t := range s.tabs {
 		if t.path == s.file.path {
 			strip.Active = i
@@ -287,6 +303,9 @@ func (s *State) tabStrip(g bool) layout.Node {
 		tab := kit.Tab{
 			ID: s.id(tabPrefix) + strconv.Itoa(i), Label: s.tabName(t.path), Italic: t.preview,
 			Close: s.id(tabClosPrefix) + strconv.Itoa(i),
+		}
+		if hold != nil {
+			tab.W = s.tabW(hold.widths[i])
 		}
 		if f, ok := s.files[t.path]; ok && f.ready() && f.doc.Dirty() {
 			tab.Modified = true
