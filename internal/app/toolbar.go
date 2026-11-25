@@ -137,9 +137,9 @@ func (s *State) termTabID(tm *terminal) string {
 // termTabs is terminal pane p's tab strip (kit.Tabs): each terminal a tab
 // with its number (click to show it, its close action to close it), then +
 // for a new one.
-func (s *State) termTabs(p int, active bool) layout.Node {
+func (s *State) termTabs(p int, active, g bool) layout.Node {
 	t := &s.terms
-	strip := kit.Tabs{ID: tid(p, idTermTabs), Active: -1, Scroll: true, Unfocused: !active, Ground: paneBox.Fill}
+	strip := kit.Tabs{ID: tid(p, idTermTabs), Active: -1, Scroll: true, Unfocused: !active, Ground: paneBox.Fill, Plain: g}
 	if p < len(t.panes) {
 		strip.Offset = t.panes[p].scroll.off
 	}

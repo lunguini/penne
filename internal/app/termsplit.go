@@ -276,7 +276,7 @@ func (s *State) termPaneNode(pn int, g bool, p *theme.Palette) layout.Node {
 	t := &s.terms
 	tm := t.shownIn(pn)
 	active := s.focused() == PaneTerminal && pn == t.pane()
-	header := s.termHeader(pn, tm, active)
+	header := s.termHeader(pn, tm, active, g)
 	var body layout.Node = layout.Label{}
 	bar := layout.ScrollBar{NodeBase: layout.NodeBase{ID: tid(pn, idTermBar)}}
 	if tm != nil {

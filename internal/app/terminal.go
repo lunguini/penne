@@ -431,7 +431,7 @@ func (s *State) terminalPanel(g bool, frameH int, p *theme.Palette) layout.Node 
 // termHeader is pane pn's header, a kit.PaneHeader: the caption (the first
 // pane's), its terminals' tabs, then the exit hint and its actions; the top
 // panes' are also the panel's splitter.
-func (s *State) termHeader(pn int, tm *terminal, active bool) layout.Node {
+func (s *State) termHeader(pn int, tm *terminal, active, g bool) layout.Node {
 	t := &s.terms
 	var actions []layout.Node
 	if tm != nil && tm.exited && tm.err == nil {
@@ -443,7 +443,7 @@ func (s *State) termHeader(pn int, tm *terminal, active bool) layout.Node {
 	if t.splits.topRight() == pn {
 		actions = append(actions, kit.Action{ID: idTermHide, Icon: layout.IconChevronDown, Glyph: "▾", Tooltip: "Hide the terminal  ⌘J"}.Layout())
 	}
-	h := kit.PaneHeader{ID: tid(pn, idTermHeader), Active: active, Body: s.termTabs(pn, active), Actions: actions}
+	h := kit.PaneHeader{ID: tid(pn, idTermHeader), Active: active, Body: s.termTabs(pn, active, g), Actions: actions}
 	if t.splits.first() == pn {
 		h.Title = "Terminal"
 	}
