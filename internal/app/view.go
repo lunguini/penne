@@ -51,6 +51,7 @@ const (
 	titleBarH       = TitleBarPoints
 	trafficLightsW  = 78
 	separatorPoints = 1
+	paneGapPoints   = 6 // between panes, where there is no border
 	iconGapPoints   = 4
 )
 
@@ -71,7 +72,7 @@ func View(s *State, ctx flatte.RenderContext) flatte.Frame {
 	}
 	var cols []layout.Node
 	if g {
-		cols = append(cols, s.toolBar(true), vrule(g))
+		cols = append(cols, s.toolBar(true))
 	}
 	if !s.hideTree {
 		cols = append(cols, s.treePane(ctx.Width, g, pal), vsplit(idSplitTree, g))
@@ -81,11 +82,10 @@ func View(s *State, ctx flatte.RenderContext) flatte.Frame {
 		cols = append(cols, vsplit(idSplitSessions, g), s.sessionsPane(ctx.Width, g))
 	}
 	if g {
-		cols = append(cols, vrule(g), s.toolBar(false))
+		cols = append(cols, s.toolBar(false))
 	}
 	kids := []layout.Node{
 		s.header(g),
-		hrule(g),
 		layout.Row{NodeBase: layout.NodeBase{H: layout.Grow(1)}, Children: cols},
 		hrule(g),
 		s.status(g),
@@ -239,7 +239,7 @@ func (s *State) treePane(frameW int, g bool, p *theme.Palette) layout.Node {
 	default:
 		rows = s.treeRowNodes(g, focused, p)
 	}
-	return layout.Col{NodeBase: layout.NodeBase{ID: idTreePane, W: w}, Children: []layout.Node{
+	return layout.Col{NodeBase: layout.NodeBase{ID: idTreePane, W: w, Box: paneBox}, Children: []layout.Node{
 		kit.PaneHeader{Title: "Files", Active: focused, Actions: []layout.Node{
 			kit.Action{ID: idAddFolder, Icon: layout.IconPlus, Glyph: "+", Tooltip: "Add a folder of another project"}.Layout(),
 		}}.Layout(),
@@ -374,7 +374,7 @@ func (s *State) editorPane(g bool, p *theme.Palette) layout.Node {
 	}
 	kids := []layout.Node{}
 	if s.file.path != "" || len(s.tabs) > 0 {
-		kids = append(kids, s.tabStrip(g), hrule(g))
+		kids = append(kids, s.tabStrip(g))
 		if s.findShown() {
 			kids = append(kids, s.findBar(g), hrule(g))
 		}
@@ -404,7 +404,7 @@ func (s *State) editorPane(g bool, p *theme.Palette) layout.Node {
 
 func (s *State) sessionsPane(frameW int, g bool) layout.Node {
 	w := layout.Fixed(s.sessionsWidth(frameW))
-	return layout.Col{NodeBase: layout.NodeBase{ID: idSessionsPane, W: w}, Children: []layout.Node{
+	return layout.Col{NodeBase: layout.NodeBase{ID: idSessionsPane, W: w, Box: paneBox}, Children: []layout.Node{
 		sectionTitle("Agents", s.focused() == PaneSessions),
 		s.agentsBody(g),
 	}}
@@ -426,19 +426,16 @@ func emptyState(title, hint string, inline bool, actions ...layout.Node) layout.
 	return kit.EmptyState{Title: title, Hint: hint, Inline: inline, Actions: actions}.Layout()
 }
 
-// panelBox is the editor's and the terminal's surface: in a window its top
+// panelBox is the editor's surface: in a window its top
 // corners round like the tab bar standing on it.
 var panelBox = layout.Box{Fill: layout.FillField, Round: true, Flat: layout.SideBottom}
 
-// vrule and hrule separate regions: a hairline in the theme's separator
-// colour in a window, a box-drawing line in a terminal.
-func vrule(g bool) layout.Node {
-	if g {
-		return layout.Col{NodeBase: layout.NodeBase{W: layout.Points(separatorPoints), H: layout.Grow(1), Box: layout.Box{Fill: layout.FillSeparator}}}
-	}
-	return rule{NodeBase: layout.NodeBase{W: layout.Fixed(1), H: layout.Grow(1)}, glyph: "│"}
-}
+// paneBox is the surface of the other panes (files, agents, terminals):
+// shaded, so it and the header on it stand out from the window's ground.
+var paneBox = layout.Box{Fill: layout.FillShade, Round: true, Flat: layout.SideBottom}
 
+// hrule separates the status bar, and the bars of one pane: a hairline in
+// the theme's separator colour in a window, nothing in a terminal.
 func hrule(g bool) layout.Node {
 	if g {
 		return layout.Col{NodeBase: layout.NodeBase{W: layout.Grow(1), H: layout.Points(separatorPoints), Box: layout.Box{Fill: layout.FillSeparator}}}

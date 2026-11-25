@@ -423,7 +423,7 @@ func (s *State) terminalPanel(g bool, frameH int, p *theme.Palette) layout.Node 
 	}
 	kid = splitLayout(s.terms.splits, nil, termSplitIDs, g, leaf)
 	return layout.Col{
-		NodeBase: layout.NodeBase{ID: idTermPanel, W: layout.Grow(1), H: layout.Fixed(s.termRows(frameH) + 1), Box: panelBox},
+		NodeBase: layout.NodeBase{ID: idTermPanel, W: layout.Grow(1), H: layout.Fixed(s.termRows(frameH) + 1)},
 		Children: []layout.Node{kid},
 	}
 }

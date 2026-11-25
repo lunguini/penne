@@ -130,12 +130,11 @@ func (s *State) termRows(frameH int) int {
 	return min(panelRows, max(frameH*2/5, 4)-1)
 }
 
-// vsplit is a draggable vertical border: in a window a hairline flush with
-// the panes on both sides (Flatte widens a splitter's grab area past its
-// box), in a terminal the │ column.
+// vsplit is a draggable vertical border: in a window the gap between
+// the panes on both sides, in a terminal the │ column.
 func vsplit(id string, g bool) layout.Node {
 	if g {
-		return layout.Col{NodeBase: layout.NodeBase{ID: id, W: layout.Points(separatorPoints), H: layout.Grow(1), Box: layout.Box{Fill: layout.FillSeparator, Resize: layout.ResizeColumns}}}
+		return layout.Col{NodeBase: layout.NodeBase{ID: id, W: layout.Points(paneGapPoints), H: layout.Grow(1), Box: layout.Box{Resize: layout.ResizeColumns}}}
 	}
 	return rule{NodeBase: layout.NodeBase{ID: id, W: layout.Fixed(1), H: layout.Grow(1)}, glyph: "│"}
 }
@@ -146,5 +145,5 @@ func hsplit(id string, g bool) layout.Node {
 	if !g {
 		return hrule(g)
 	}
-	return layout.Col{NodeBase: layout.NodeBase{ID: id, W: layout.Grow(1), H: layout.Points(separatorPoints), Box: layout.Box{Fill: layout.FillSeparator, Resize: layout.ResizeRows}}}
+	return layout.Col{NodeBase: layout.NodeBase{ID: id, W: layout.Grow(1), H: layout.Points(paneGapPoints), Box: layout.Box{Resize: layout.ResizeRows}}}
 }

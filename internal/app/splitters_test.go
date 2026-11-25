@@ -104,17 +104,16 @@ func TestDraggingSidebarBordersResizesThem(t *testing.T) {
 	}
 }
 
-// In a window a splitter is the hairline itself, flush with the panes on
-// both sides: no inset showing the window behind it. (Flatte widens its
-// grab area.)
-func TestSplittersAreFlushHairlines(t *testing.T) {
+// In a window a splitter is the gap between the panes, with no line of its
+// own: the window shows through.
+func TestSplittersAreGaps(t *testing.T) {
 	for _, n := range []layout.Node{vsplit("v", true), hsplit("h", true)} {
 		c, ok := n.(layout.Col)
-		if !ok || len(c.Children) != 0 || c.Box.Fill != layout.FillSeparator || c.Box.Resize == layout.ResizeNone {
+		if !ok || len(c.Children) != 0 || c.Box.Fill != layout.FillNone || c.Box.Resize == layout.ResizeNone {
 			t.Fatalf("splitter %+v", n)
 		}
-		if w, h := c.W, c.H; w != layout.Points(separatorPoints) && h != layout.Points(separatorPoints) {
-			t.Errorf("splitter %v×%v, want a %dpt hairline", w, h, separatorPoints)
+		if w, h := c.W, c.H; w != layout.Points(paneGapPoints) && h != layout.Points(paneGapPoints) {
+			t.Errorf("splitter %v×%v, want a %dpt gap", w, h, paneGapPoints)
 		}
 	}
 }
