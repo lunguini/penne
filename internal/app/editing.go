@@ -409,6 +409,7 @@ func (s *State) saveFile(f *openFile, fx flatte.Effects[State]) {
 			case err == nil:
 				f.doc.MarkSaved(version)
 				f.ver, f.disk = saved.Version, nil
+				s.loadGitStatus(fx) // its color in the tree, now rather than at the next look
 				if f.path == path { // else renamed since, its target too
 					f.target = saved.Target
 				}

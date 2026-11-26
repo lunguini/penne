@@ -189,6 +189,7 @@ func realPath(p string) string {
 // refreshChanges lists afresh the open lists of the working tree that
 // holds dir (an agent reported working there).
 func (s *State) refreshChanges(dir string, fx flatte.Effects[State]) {
+	s.loadGitStatus(fx)
 	for _, cl := range s.changes {
 		top := cl.set.Top
 		if top == "" {

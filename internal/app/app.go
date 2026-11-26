@@ -86,13 +86,14 @@ type State struct {
 	scanRunning bool // a workspace tree scan is in flight, including manual refresh
 	scanErr     error
 	tree        flatui.Tree
-	entries     workspace.Entry // scanned tree: the source the tree widget is built from
-	dirs        map[string]bool // tree IDs that are directories
-	expandable  map[string]bool // tree directories with children
-	ignored     map[string]bool // tree IDs gitignore rules exclude (shown dimmed)
-	repos       map[string]bool // tree IDs that are the top of a git repository
-	pending     map[string]bool // ignored folders whose children are not read yet
-	loading     map[string]bool // pending folders being read now
+	entries     workspace.Entry          // scanned tree: the source the tree widget is built from
+	dirs        map[string]bool          // tree IDs that are directories
+	expandable  map[string]bool          // tree directories with children
+	ignored     map[string]bool          // tree IDs gitignore rules exclude (shown dimmed)
+	repos       map[string]bool          // tree IDs that are the top of a git repository
+	gitStates   map[string]vcs.FileState // tree IDs changed in git, folders the strongest inside
+	pending     map[string]bool          // ignored folders whose children are not read yet
+	loading     map[string]bool          // pending folders being read now
 	fileCount   int
 	truncated   bool
 	treeWatch   treeWatchState
@@ -224,6 +225,7 @@ func Init(s *State, fx flatte.Effects[State]) {
 	s.watchDisk(fx)
 	s.watchBranches(fx)
 	s.watchTree(fx)
+	s.watchGitStatus(fx)
 }
 
 func (s *State) applyScan(t workspace.Tree, err error) {

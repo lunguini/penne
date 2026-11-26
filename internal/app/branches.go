@@ -322,13 +322,15 @@ func (s *State) branchMouse(m flatte.MouseEvent, fx flatte.Effects[State]) {
 		}
 		return
 	}
-	if m.Button != flatte.MouseLeft {
+	if m.Button != flatte.MouseLeft || m.Action != flatte.MousePress {
 		return
 	}
 	if s.branches.confirming != nil || s.branches.busy != nil {
 		return
 	}
 	switch {
+	case m.Target == idBranchButton: // its button again: a toggle
+		s.closeBranches()
 	case m.Target == idBranchPanel:
 	case m.Target == idBranchQuery, m.Target == idBranchInput:
 		s.inputEvent(m, fx)

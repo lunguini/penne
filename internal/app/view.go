@@ -336,6 +336,13 @@ func (s *State) treeRowNode(row flatui.TreeRow, prefix, cursor string, g, focuse
 	if s.ignored[row.ID] || placeholder {
 		r.TitleColor = ignoredStyle().Color
 	}
+	// Changed in git: the name in the change's color, a file's letter after it.
+	if c, ok := gitColor(s.gitStates[row.ID]); ok && !placeholder {
+		r.TitleColor = c
+		if letter := gitLetter(s.gitStates[row.ID]); !folder && letter != "" {
+			r.Trailing = append(r.Trailing, layout.Label{Text: letter, Style: layout.TextStyle{Color: c}})
+		}
+	}
 	if row.Expandable {
 		r.Disclosure = kit.DisclosureClosed
 		if row.Expanded {
