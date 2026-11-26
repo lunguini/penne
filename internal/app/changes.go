@@ -14,6 +14,7 @@ import (
 	"github.com/lunguini/flatte/flatui/layout"
 	"github.com/lunguini/flatte/theme"
 
+	"github.com/lunguini/penne/internal/semdiff"
 	"github.com/lunguini/penne/internal/vcs"
 )
 
@@ -59,6 +60,9 @@ type changeList struct {
 	rows    []changeRow
 	sel     int
 	scroll  glide
+	// symbols are the declarations each file's change touches, by its
+	// row's path; read after the listing (none for other languages).
+	symbols map[string][]semdiff.Symbol
 }
 
 // changeRow is a changed file and the path its diff opens: relative to
@@ -145,6 +149,7 @@ func (s *State) loadChanges(cl *changeList, fx flatte.Effects[State]) {
 			cl.loading, cl.err = false, err
 			if err == nil {
 				cl.set, cl.rows, cl.loaded = l.set, s.sessionRows(cl, l.set, l.rows), true
+				s.loadChangeSymbols(cl, fx)
 			}
 			cl.sel = min(cl.sel, max(len(cl.rows)-1, 0))
 		})
@@ -236,6 +241,10 @@ func (s *State) changesClick(target string, fx flatte.Effects[State]) bool {
 		s.focus.Select(int(PaneEditor))
 		return true
 	}
+	if s.changeSymbolClick(cl, target, fx) {
+		s.focus.Select(int(PaneEditor))
+		return true
+	}
 	if n, ok := strings.CutPrefix(target, changeRowPrefix); ok {
 		if i, err := strconv.Atoi(n); err == nil {
 			s.openChange(cl, i, fx)
@@ -290,7 +299,7 @@ func (s *State) changesKey(k flatte.KeyEvent, fx flatte.Effects[State]) bool {
 	}
 	cl.sel = max(min(cl.sel, len(cl.rows)-1), 0)
 	view, content := s.glideLines(idChangesView, idChangesContent)
-	cl.scroll.at = revealRow(cl.scroll.at, cl.sel, len(cl.rows), view, content, s.line <= 0)
+	cl.scroll.at = revealRow(cl.scroll.at, cl.lineOf(cl.sel), len(cl.lines()), view, content, s.line <= 0)
 	return true
 }
 
@@ -316,7 +325,7 @@ func revealRow(scroll float64, i, n int, viewH, contentH float64, whole bool) fl
 
 // overChanges reports a target on the list, for the wheel.
 func overChanges(target string) bool {
-	return target == idChangesView || target == idChangesContent || strings.HasPrefix(target, changeRowPrefix)
+	return target == idChangesView || target == idChangesContent || strings.HasPrefix(target, changeRowPrefix) || strings.HasPrefix(target, changeSymbolPrefix)
 }
 
 func (s *State) scrollChanges(cl *changeList, m flatte.MouseEvent) {
@@ -412,17 +421,22 @@ func (s *State) changesPage(cl *changeList, g bool, p *theme.Palette) layout.Nod
 		}.Layout().(layout.Row)
 		row.Children = append([]layout.Node{layout.Label{NodeBase: layout.NodeBase{W: layout.Fixed(2)}, Text: string(rune(r.Status)), Style: mark}}, row.Children...)
 		rows = append(rows, row)
+		rows = append(rows, s.changeSymbolRows(cl, i, dc)...)
 	}
 	if len(rows) == 0 {
 		rows = append(rows, layout.Label{NodeBase: layout.NodeBase{PadLeft: 1}, Text: "Nothing to review.", Style: subtle})
 	}
-	return layout.Col{NodeBase: layout.NodeBase{W: layout.Grow(1), H: layout.Grow(1)}, Children: []layout.Node{
+	kids := []layout.Node{
 		head, hrule(g),
 		s.scrolled(layout.Scroll{
 			NodeBase: layout.NodeBase{ID: s.id(idChangesView), W: layout.Grow(1), H: layout.Grow(1)},
 			Child:    layout.Col{NodeBase: layout.NodeBase{ID: s.id(idChangesContent), W: layout.Grow(1), PanePadding: true}, Children: rows}, // inset like the file tree
 		}, cl.scroll),
-	}}
+	}
+	if foot := s.changesFooter(cl, g, dc); foot != nil {
+		kids = append(kids, hrule(g), foot)
+	}
+	return layout.Col{NodeBase: layout.NodeBase{W: layout.Grow(1), H: layout.Grow(1)}, Children: kids}
 }
 
 // isChangedFiles is ⌥⇧⌘D, Review ▸ Changed Files.

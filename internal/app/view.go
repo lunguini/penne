@@ -416,6 +416,9 @@ func (s *State) editorPane(g bool, p *theme.Palette) layout.Node {
 		}
 		if dv := s.shownDiff(); dv != nil {
 			kids = append(kids, s.diffBar(dv, g, p), hrule(g))
+			if o := s.diffOverview(dv, g, p); o != nil {
+				kids = append(kids, o, hrule(g))
+			}
 		}
 	}
 	var body layout.Node = layout.Col{

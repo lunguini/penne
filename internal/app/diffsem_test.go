@@ -247,7 +247,7 @@ func TestSemanticModeShowsNotesSummaryAndReviewToggle(t *testing.T) {
 		t.Fatal("View recomputed or replaced cached diff rows")
 	}
 	frame := frameText(d.Frame())
-	for _, want := range []string{"Text diff", "Renamed limit → maxItems (6 places)", "1 renamed", "1 symbol"} {
+	for _, want := range []string{"Text diff", "Renamed limit → maxItems (6 places)", "1 renamed", "old → f"} {
 		if !strings.Contains(frame, want) {
 			t.Fatalf("frame lacks %q:\n%s", want, frame)
 		}

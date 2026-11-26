@@ -124,6 +124,8 @@ type diffView struct {
 	all  bool         // every line shows (no folds)
 
 	pos float64 // the first visible row, fractional when scrolled smoothly
+
+	jump *diffJump // a line to show once compared
 }
 
 // shownDiff is the diff the editor shows, or nil.
@@ -388,6 +390,10 @@ func (s *State) compareLines(dv *diffView, from *openFile, ver uint64, lang stri
 			}
 			s.clampDiffAt(dv, view.sideBySide, view.height)
 		}
+		if j := dv.jump; j != nil {
+			dv.jump = nil
+			s.jumpToDiffLine(dv, j.line, j.sideB)
+		}
 		s.compareDiff(dv, lang, fx)
 		s.colorizeDiff(fx)
 	})
@@ -637,7 +643,9 @@ func (s *State) diffClick(target string) bool {
 	case idDiffSymbols:
 		s.openDiffSymbols(s.shownDiff())
 	default:
-		return false
+		if !s.overviewClick(target) {
+			return false
+		}
 	}
 	s.focus.Select(int(PaneEditor))
 	return true
@@ -748,13 +756,6 @@ func (s *State) diffBar(dv *diffView, g bool, p *theme.Palette) layout.Node {
 				label = fmt.Sprintf("Show formatting %d", formatCount)
 			}
 			kids = append(kids, layout.Button{NodeBase: layout.NodeBase{ID: s.id(idDiffHideFormatting), H: btnH, PadLeft: 1, PadRight: 1, Tooltip: "Fold formatting-only changes", Box: layout.Box{Round: true, Interactive: true}}, Label: label, Style: subtle, Plain: true})
-		}
-		if len(dv.semantic.Symbols) > 0 {
-			label := fmt.Sprintf("%d symbols", len(dv.semantic.Symbols))
-			if len(dv.semantic.Symbols) == 1 {
-				label = "1 symbol"
-			}
-			kids = append(kids, layout.Button{NodeBase: layout.NodeBase{ID: s.id(idDiffSymbols), H: btnH, PadLeft: 1, PadRight: 1, Box: layout.Box{Round: true, Interactive: true}}, Label: label, Style: subtle, Plain: true})
 		}
 	}
 	kids = append(kids, button(idDiffPrev, layout.IconChevronUp, "↑", "Previous change  ⇧F7"), button(idDiffNext, layout.IconChevronDown, "↓", "Next change  F7"), allBtn, lineModeBtn)
