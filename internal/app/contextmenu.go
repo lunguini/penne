@@ -61,7 +61,7 @@ func ContextMenu(s *State, target string) []flatte.MenuItem {
 		return s.treeMenu(strings.TrimPrefix(target, treeRowPrefix))
 	case strings.HasPrefix(target, treePinPrefix):
 		return s.treeMenu(strings.TrimPrefix(target, treePinPrefix))
-	case target == idTreeBody || target == idTreePane:
+	case overTreeBody(target) || target == idTreePane:
 		items := []flatte.MenuItem{{ID: mAddFolder, Label: "Add Folder to Files…"}, menuSep}
 		items = append(items, treeCreateItems("")...)
 		return append(items, placeMenu("", s.rootAbs())...)

@@ -56,20 +56,12 @@ type settingsState struct {
 	// the families.
 	size, codeSize, font, codeFont flatui.TextField
 	field                          string
-	scroll                         int // the page's first shown line
+	scroll                         glide // where the page is scrolled
 }
 
 // scrollSettings scrolls the page by the wheel, within its content.
 func (s *State) scrollSettings(m flatte.MouseEvent) {
-	lines := m.ScrollLines()
-	if !m.HasPrecise {
-		lines *= wheelLines
-	}
-	s.stepWheel += lines
-	n := int(s.stepWheel)
-	s.stepWheel -= float64(n)
-	view, content := s.rects[idSettingsView], s.rects[idSettingsContent]
-	s.settings.scroll = layout.ClampScroll(s.settings.scroll+n, view.H, content.H)
+	s.glideBy(&s.settings.scroll, m, idSettingsView, idSettingsContent)
 }
 
 // configPath is where settings live; tests point it elsewhere.
@@ -395,17 +387,18 @@ func (s *State) settingsPage(g bool) layout.Node {
 	}
 	// The form's width is capped so descriptions stay close to their
 	// names on a wide window.
-	form := layout.Col{NodeBase: layout.NodeBase{ID: idSettingsContent, W: layout.Grow(1), Gap: 1}, Children: kids}
+	form := layout.Col{NodeBase: layout.NodeBase{W: layout.Grow(1), Gap: 1}, Children: kids}
 	page := []layout.Node{form}
 	if avail := s.rects[idSettingsView].W - 2*pad; avail > settingsMaxCols {
 		form.W = layout.Fixed(settingsMaxCols)
 		page = []layout.Node{form, layout.NewSpacer()}
 	}
-	return layout.Scroll{
+	// The content's ID is on the padded row, so the scroll's end counts the
+	// padding below the last setting.
+	return s.scrolled(layout.Scroll{
 		NodeBase: layout.NodeBase{ID: idSettingsView, W: layout.Grow(1), H: layout.Grow(1)},
-		OffsetY:  st.scroll,
-		Child:    layout.Row{NodeBase: layout.NodeBase{W: layout.Grow(1), PadLeft: pad, PadRight: pad, PadTop: 1, PadBottom: 1}, Children: page},
-	}
+		Child:    layout.Row{NodeBase: layout.NodeBase{ID: idSettingsContent, W: layout.Grow(1), PadLeft: pad, PadRight: pad, PadTop: 1, PadBottom: 1}, Children: page},
+	}, st.scroll)
 }
 
 // settingsMaxCols caps the Settings form's width, in columns.

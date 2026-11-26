@@ -221,15 +221,7 @@ func overAgents(target string) bool {
 }
 
 func (s *State) scrollAgents(m flatte.MouseEvent) {
-	a := &s.agents
-	lines := m.ScrollLines()
-	if !m.HasPrecise {
-		lines *= wheelLines
-	}
-	a.wheel += lines
-	n := int(a.wheel)
-	a.wheel -= float64(n)
-	a.scroll = layout.ClampScroll(a.scroll+n, s.rects[idAgentsView].H, s.rects[idAgentsContent].H)
+	s.glideBy(&s.agents.scroll, m, idAgentsView, idAgentsContent)
 }
 
 // agentsBody is the Agents pane's body: the sessions (waiting ones first),
@@ -279,11 +271,10 @@ func (s *State) agentsBody(g bool) layout.Node {
 		rows = append(rows, kit.Divider{Title: "Elsewhere", Tooltip: "Sessions running outside this workspace and Penne's terminals"}.Layout())
 		rows = append(rows, elsewhere...)
 	}
-	return layout.Scroll{
+	return s.scrolled(layout.Scroll{
 		NodeBase: layout.NodeBase{ID: idAgentsView, W: layout.Grow(1), H: layout.Grow(1)},
-		OffsetY:  layout.ClampScroll(a.scroll, s.rects[idAgentsView].H, s.rects[idAgentsContent].H),
 		Child:    layout.Col{NodeBase: layout.NodeBase{ID: idAgentsContent, W: layout.Grow(1), PanePadding: true}, Children: rows},
-	}
+	}, glide{at: s.clampGlide(a.scroll.at, idAgentsView, idAgentsContent)})
 }
 
 // agentRow is one session. On the left: what it is for, its last prompt and

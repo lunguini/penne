@@ -35,8 +35,7 @@ type agentState struct {
 	listing  bool      // a listing of sessions is being made
 	failures int       // listings in a row that failed
 	skipped  int       // polls let pass since the last, after failures
-	scroll   int       // the list's offset, in lines
-	wheel    float64   // trackpad scrolling not yet a line
+	scroll   glide     // where the list is scrolled
 	renaming string    // the session whose name is being edited ("": none)
 	name     flatui.TextField
 }

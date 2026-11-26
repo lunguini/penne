@@ -21,6 +21,7 @@ import (
 const (
 	idTreePane     = "tree"
 	idTreeBody     = "tree.body"
+	idTreeRows     = "tree.rows" // a window's scrolled rows, under the pinned folders
 	idEditorPane   = "editor"
 	idEditorBody   = "editor.body"
 	idEditorBar    = "editor.bar"
@@ -272,14 +273,43 @@ func (s *State) treeRowNodes(g, focused bool, p *theme.Palette) []layout.Node {
 	if s.treeEdit != nil && s.treeEdit.kind != treeRename && s.treeEdit.parent == "" {
 		rows = append(rows, s.treeEditNode(0, g, focused))
 	}
+	fixed, shift := len(rows), s.treeShift()
+	if shift > 0 {
+		end = min(end+1, len(visible)) // the row coming in at the bottom
+	}
 	for _, row := range visible[min(start+len(pinned), end):end] {
 		rows = append(rows, s.treeRowNode(row, treeRowPrefix, cursor, g, focused))
 		if s.treeEdit != nil && s.treeEdit.kind != treeRename && s.treeEdit.parent == row.ID {
 			rows = append(rows, s.treeEditNode(row.Depth+1, g, focused))
 		}
 	}
-	return rows
+	if !g {
+		return rows
+	}
+	// In a window the rows glide under the pinned folders: a Scroll shows
+	// them shift points up, clipped at the pins and the body's inset.
+	moving := layout.Scroll{NodeBase: layout.NodeBase{ID: idTreeRows, W: layout.Grow(1), H: layout.Grow(1)}, OffsetPoints: shift,
+		Child: layout.Col{NodeBase: layout.NodeBase{W: layout.Grow(1)}, Children: rows[fixed:]}}
+	return append(rows[:fixed:fixed], moving)
 }
+
+// treeShift is how far, in points, the tree's rows are past its top row: a
+// window's trackpad scrolls them smoothly. None at the end, where no row
+// comes in below.
+func (s *State) treeShift() float64 {
+	if s.treeFrac <= 0 || s.treeRowPts <= 0 || s.treeAtEnd() {
+		return 0
+	}
+	return s.treeFrac * s.treeRowPts
+}
+
+// treeAtEnd reports the tree scrolled as far as it goes.
+func (s *State) treeAtEnd() bool {
+	return s.tree.Offset() >= len(s.tree.VisibleRows())-max(s.treeRows, 1)
+}
+
+// overTreeBody reports a target in the tree's body off its rows.
+func overTreeBody(target string) bool { return target == idTreeBody || target == idTreeRows }
 
 // treeRowNode is one row of the file tree, ID'd prefix + its path.
 func (s *State) treeRowNode(row flatui.TreeRow, prefix, cursor string, g, focused bool) layout.Node {

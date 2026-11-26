@@ -58,7 +58,7 @@ type changeList struct {
 	set     vcs.ChangeSet
 	rows    []changeRow
 	sel     int
-	scroll  int
+	scroll  glide
 }
 
 // changeRow is a changed file and the path its diff opens: relative to
@@ -289,22 +289,27 @@ func (s *State) changesKey(k flatte.KeyEvent, fx flatte.Effects[State]) bool {
 		return false
 	}
 	cl.sel = max(min(cl.sel, len(cl.rows)-1), 0)
-	cl.scroll = revealRow(cl.scroll, cl.sel, len(cl.rows), s.rects[idChangesView].H, s.rects[idChangesContent].H)
+	view, content := s.glideLines(idChangesView, idChangesContent)
+	cl.scroll.at = revealRow(cl.scroll.at, cl.sel, len(cl.rows), view, content, s.line <= 0)
 	return true
 }
 
 // revealRow is the scroll offset (in lines) that shows row i of n equal
 // rows: rows are a line each in a terminal, but taller than a line of the
-// font in a window, so a row's lines come from the content's height.
-func revealRow(scroll, i, n, viewH, contentH int) int {
+// font in a window, so a row's lines come from the content's height. In
+// whole lines (a terminal) a row's top rounds down and its bottom up.
+func revealRow(scroll float64, i, n int, viewH, contentH float64, whole bool) float64 {
 	if viewH <= 0 || n <= 0 {
 		return scroll
 	}
 	per := 1.0
-	if contentH > n {
-		per = float64(contentH) / float64(n)
+	if contentH > float64(n) {
+		per = contentH / float64(n)
 	}
-	top, bottom := int(float64(i)*per), int(math.Ceil(float64(i+1)*per))
+	top, bottom := float64(i)*per, float64(i+1)*per
+	if whole {
+		top, bottom = math.Floor(top), math.Ceil(bottom)
+	}
 	scroll = min(scroll, top)
 	return max(scroll, bottom-viewH)
 }
@@ -315,15 +320,7 @@ func overChanges(target string) bool {
 }
 
 func (s *State) scrollChanges(cl *changeList, m flatte.MouseEvent) {
-	lines := m.ScrollLines()
-	if !m.HasPrecise {
-		lines *= wheelLines
-	}
-	s.stepWheel += lines
-	n := int(s.stepWheel)
-	s.stepWheel -= float64(n)
-	view, content := s.rects[idChangesView], s.rects[idChangesContent]
-	cl.scroll = layout.ClampScroll(cl.scroll+n, view.H, content.H)
+	s.glideBy(&cl.scroll, m, idChangesView, idChangesContent)
 }
 
 // shortRev is a commit's short name.
@@ -421,11 +418,10 @@ func (s *State) changesPage(cl *changeList, g bool, p *theme.Palette) layout.Nod
 	}
 	return layout.Col{NodeBase: layout.NodeBase{W: layout.Grow(1), H: layout.Grow(1)}, Children: []layout.Node{
 		head, hrule(g),
-		layout.Scroll{
+		s.scrolled(layout.Scroll{
 			NodeBase: layout.NodeBase{ID: s.id(idChangesView), W: layout.Grow(1), H: layout.Grow(1)},
-			OffsetY:  cl.scroll,
 			Child:    layout.Col{NodeBase: layout.NodeBase{ID: s.id(idChangesContent), W: layout.Grow(1), PanePadding: true}, Children: rows}, // inset like the file tree
-		},
+		}, cl.scroll),
 	}}
 }
 

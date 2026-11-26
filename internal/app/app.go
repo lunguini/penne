@@ -5,6 +5,7 @@ package app
 import (
 	"context"
 	"errors"
+	"math"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -65,12 +66,16 @@ type State struct {
 	termDrag              termDrag            // a terminal's tab held
 	// stripTabs is each tab strip's tabs' widths in the last layout, by the
 	// strip's ID: points (tabPoints) or cells.
-	stripTabs map[string][]float64
-	tabPoints bool
-	tabRects  []layout.Rect      // the active pane's tabs, from the last layout
-	treeWheel float64            // trackpad scrolling over the tree not yet a whole row
-	stepWheel float64            // the same over the code, with line-by-line scrolling
-	termMouse flatte.MouseButton // a button pressed over a terminal that asked for the mouse, until released
+	stripTabs  map[string][]float64
+	tabPoints  bool
+	tabRects   []layout.Rect               // the active pane's tabs, from the last layout
+	treeWheel  float64                     // trackpad scrolling over the tree not yet a whole row
+	treeFrac   float64                     // and how far past its top row the tree is, 0 ≤ treeFrac < 1 (a window)
+	treeRowPts float64                     // a tree row's height in points (a window)
+	line       float64                     // a window's line height in points; 0 in a terminal
+	pointRects map[string]layout.PointRect // the rects of rects, in points (a window)
+	stepWheel  float64                     // the same over the code, with line-by-line scrolling
+	termMouse  flatte.MouseButton          // a button pressed over a terminal that asked for the mouse, until released
 	// termSelecting: a text selection drag in the terminal; termBarDrag: its
 	// scroll bar is held.
 	termSelecting, termBarDrag bool
@@ -331,6 +336,7 @@ func Handle(s *State, ev flatte.Event, fx flatte.Effects[State]) {
 	defer s.loadPanes(fx)                     // every pane's file loads, however it came to show
 	switch e := ev.(type) {
 	case flatte.LayoutEvent:
+		s.line = e.Line
 		s.adoptLayout(e.Rects, e.PointRects)
 	case flatte.LeaveEvent:
 		s.releaseTabs(e.ID)
@@ -379,6 +385,12 @@ func (s *State) adoptLayout(rects map[string]layout.Rect, points map[string]layo
 	for _, id := range []string{idTreePane, idSessionsPane, idTermPanel, idEditorBar, idTabs + ".view", idTabs + ".content", idSettingsView, idSettingsContent, idChangesView, idChangesContent, idAgentsView, idAgentsContent} {
 		if r, ok := rects[id]; ok {
 			s.rects[id] = r
+		}
+		if r, ok := points[id]; ok {
+			if s.pointRects == nil {
+				s.pointRects = map[string]layout.PointRect{}
+			}
+			s.pointRects[id] = r
 		}
 	}
 	clear(s.splitRects)
@@ -437,15 +449,35 @@ func (s *State) treeRowsIn(points map[string]layout.PointRect) (int, bool) {
 	if !ok {
 		return 0, false
 	}
-	for _, row := range s.tree.VisibleRows() {
-		if r, ok := points[treeRowPrefix+row.ID]; ok && r.H > 0 {
-			// The first drawn row sits the body's inset below its top; the
-			// same inset is kept free at the bottom.
-			inset := max(r.Y-body.Y, 0)
-			return max(int((body.H-2*inset)/r.H), 1), true
+	// The rows start the body's inset below its top (the pinned folders,
+	// else the rows' Scroll, whose top stays put as the rows glide); the
+	// same inset is kept free at the bottom.
+	top, rowH := math.Inf(1), 0.0
+	if r, ok := points[idTreeRows]; ok {
+		top = r.Y
+	}
+	for _, row := range s.tree.Pinned() {
+		if r, ok := points[treePinPrefix+row.ID]; ok {
+			top, rowH = min(top, r.Y), r.H
 		}
 	}
-	return 0, false
+	for _, row := range s.tree.VisibleRows() {
+		if rowH > 0 && !math.IsInf(top, 1) {
+			break
+		}
+		if r, ok := points[treeRowPrefix+row.ID]; ok && r.H > 0 {
+			if _, gliding := points[idTreeRows]; !gliding {
+				top = min(top, r.Y) // a gliding row is above its Scroll's top
+			}
+			rowH = r.H
+		}
+	}
+	if rowH <= 0 {
+		return 0, false
+	}
+	s.treeRowPts = rowH
+	inset := max(top-body.Y, 0)
+	return max(int((body.H-2*inset)/rowH), 1), true
 }
 
 // wheelLines is how far one wheel notch scrolls.
@@ -455,10 +487,18 @@ const wheelLines = 3
 // selection where it is (as Finder and other editors do). A trackpad's
 // fractions add up to whole rows.
 func (s *State) scrollTree(m flatte.MouseEvent) {
-	lines := m.ScrollLines()
-	if !m.HasPrecise {
-		lines *= wheelLines
+	lines := wheelBy(m)
+	if s.smooth(m) && s.treeRowPts > 0 {
+		pos := float64(s.tree.Offset()) + s.treeFrac + lines
+		whole := math.Floor(pos)
+		s.tree.Scroll(int(whole) - s.tree.Offset())
+		s.treeFrac = pos - whole
+		if float64(s.tree.Offset()) != whole || s.treeAtEnd() {
+			s.treeFrac = 0 // stopped at the top or the end
+		}
+		return
 	}
+	s.treeFrac = 0
 	s.treeWheel += lines
 	rows := int(s.treeWheel) // toward zero, keeping the remainder's sign
 	s.treeWheel -= float64(rows)
@@ -673,7 +713,7 @@ func (s *State) mouse(m flatte.MouseEvent, fx flatte.Effects[State]) {
 				s.clickCode(m.X-m.TargetRect.X, s.codeY(py-float64(m.TargetRect.Y)), m.Clicks, m.Mod)
 			}
 		}
-	case m.Target == idTreeBody || m.Target == idTreePane || strings.HasPrefix(m.Target, treeRowPrefix) || strings.HasPrefix(m.Target, treePinPrefix):
+	case overTreeBody(m.Target) || m.Target == idTreePane || strings.HasPrefix(m.Target, treeRowPrefix) || strings.HasPrefix(m.Target, treePinPrefix):
 		switch m.Button {
 		case flatte.MouseWheelUp, flatte.MouseWheelDown:
 			s.scrollTree(m)
