@@ -80,7 +80,7 @@ func Menus(s *State) []flatte.Menu {
 		it.Disabled = !s.canEditMenu(id)
 		return it
 	}
-	files := item(mToggleFiles, "Files", cmdChord('b'))
+	files := item(mToggleFiles, s.filesTitle(), cmdChord('b'))
 	files.Checked = !s.hideTree
 	agents := item(mToggleAgents, "Agents", cmdChord('b', flatte.ModAlt))
 	agents.Checked = !s.hideSessions
@@ -132,7 +132,7 @@ func Menus(s *State) []flatte.Menu {
 		{Title: "File", Items: []flatte.MenuItem{
 			item(mOpen, "Open…", cmdChord('o')),
 			item(mOpenFolder, "Open Folder…", cmdChord('o', flatte.ModShift)),
-			{ID: mAddFolder, Label: "Add Folder to Files…"},
+			{ID: mAddFolder, Label: "Add Folder to Projects…"},
 			sep,
 			item(mGoToFile, "Go to File…", cmdChord('p')),
 			sep, save, saveAll,

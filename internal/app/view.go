@@ -28,7 +28,10 @@ const (
 	idSessionsPane = "sessions"
 	idAddFolder    = "tree.add"
 	treeRowPrefix  = "tree:"
-	treePinPrefix  = "tree.pin:" // a pinned (sticky) folder at the tree's top
+	// treeChevronPrefix is a project row's chevron, which alone folds it
+	// on a single click.
+	treeChevronPrefix = "tree.chevron:"
+	treePinPrefix     = "tree.pin:" // a pinned (sticky) folder at the tree's top
 )
 
 // Pane widths in columns (terminal cells; columns of the UI font in a
@@ -240,7 +243,7 @@ func (s *State) treePane(frameW int, g bool, p *theme.Palette) layout.Node {
 		rows = s.treeRowNodes(g, focused, p)
 	}
 	return layout.Col{NodeBase: layout.NodeBase{ID: idTreePane, W: w, Box: paneBox}, Children: []layout.Node{
-		kit.PaneHeader{Title: "Files", Bare: true, Active: focused, Actions: []layout.Node{
+		kit.PaneHeader{Title: s.filesTitle(), Bare: true, Active: focused, Actions: []layout.Node{
 			kit.Action{ID: idAddFolder, Icon: layout.IconPlus, Glyph: "+", Tooltip: "Add a folder of another project"}.Layout(),
 		}}.Layout(),
 		layout.Col{NodeBase: layout.NodeBase{ID: idTreeBody, W: layout.Grow(1), H: layout.Grow(1), PanePadding: true}, Children: rows},
@@ -372,8 +375,19 @@ func (s *State) treeRowNode(row flatui.TreeRow, prefix, cursor string, g, focuse
 		l.Tooltip = tildePath(s.copyPath(row.ID))
 		n = l
 	}
+	if l, ok := n.(layout.Row); ok && row.Expandable && s.isProject(row.ID) {
+		if c, ok := l.Children[0].(layout.Icon); ok {
+			c.ID = treeChevronPrefix + row.ID
+			l.Children[0] = c
+			n = l
+		}
+	}
 	return n
 }
+
+// isProject reports a tree row that is a project: a repository or a
+// whole folder. Its name selects it; its chevron or a double-click folds it.
+func (s *State) isProject(id string) bool { return s.repos[id] || s.isSection(id) }
 
 func (s *State) editorPane(g bool, p *theme.Palette) layout.Node {
 	var content layout.Node

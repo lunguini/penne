@@ -34,7 +34,7 @@ func TestAddFolderBrowsesAnotherProject(t *testing.T) {
 		t.Fatalf("opened %q", s.file.path)
 	}
 	s.openAt(place{path: lib + "/deep/in/theme.txt"}, flatte.Effects[State]{})
-	pick(t, d, tabPrefix+"1", "Show in Files")
+	pick(t, d, tabPrefix+"1", "Show in Projects")
 	if s.tree.CursorID() != lib+"/deep/in/theme.txt" {
 		t.Errorf("cursor %q", s.tree.CursorID())
 	}
@@ -126,3 +126,37 @@ func rowIDs(s *State) (out []string) {
 }
 
 func hasRow(s *State, id string) bool { return slices.Contains(rowIDs(s), id) }
+
+func TestFolderPickerStartsBesideTheProject(t *testing.T) {
+	for dir, want := range map[string]string{"/a/b/proj": "/a/b", "/proj": "/", "/": "/"} {
+		if got := besideProject(dir); got != want {
+			t.Errorf("besideProject(%q) = %q, want %q", dir, got, want)
+		}
+	}
+	s := &State{}
+	if s.filesTitle() != "Files" {
+		t.Fatal("one project is not Files")
+	}
+	s.folders = append(s.folders, nil)
+	if s.filesTitle() != "Projects" {
+		t.Fatal("two projects are not Projects")
+	}
+}
+
+func TestAddFolderAddsEveryFolderChosen(t *testing.T) {
+	withState(t)
+	root := restoreRoot(t, map[string]string{"a.txt": "a\n"})
+	one, two := realPath(t.TempDir()), realPath(t.TempDir())
+	d := launch(t, root)
+	s := d.State()
+	d.Send(flatte.MenuEvent{ID: mAddFolder})
+	dlg, ok := d.Dialog()
+	if !ok || dlg.Open == nil || !dlg.Open.Multiple || dlg.Open.Title != "Add Folder to Projects" || dlg.Open.Directory != filepath.Dir(realPath(s.rootAbs())) && dlg.Open.Directory != filepath.Dir(s.rootAbs()) {
+		t.Fatalf("dialog = %+v", dlg.Open)
+	}
+	d.Answer(flatte.DialogResult{Paths: []string{one, two}})
+	d.Settle()
+	if len(s.folders) != 2 || s.filesTitle() != "Projects" {
+		t.Fatalf("%d folders added", len(s.folders))
+	}
+}

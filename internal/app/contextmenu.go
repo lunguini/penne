@@ -59,10 +59,12 @@ func ContextMenu(s *State, target string) []flatte.MenuItem {
 		return nil
 	case strings.HasPrefix(target, treeRowPrefix):
 		return s.treeMenu(strings.TrimPrefix(target, treeRowPrefix))
+	case strings.HasPrefix(target, treeChevronPrefix):
+		return s.treeMenu(strings.TrimPrefix(target, treeChevronPrefix))
 	case strings.HasPrefix(target, treePinPrefix):
 		return s.treeMenu(strings.TrimPrefix(target, treePinPrefix))
 	case overTreeBody(target) || target == idTreePane:
-		items := []flatte.MenuItem{{ID: mAddFolder, Label: "Add Folder to Files…"}, menuSep}
+		items := []flatte.MenuItem{{ID: mAddFolder, Label: "Add Folder to Projects…"}, menuSep}
 		items = append(items, treeCreateItems("")...)
 		return append(items, placeMenu("", s.rootAbs())...)
 	case termBase == idTermBody:
@@ -264,7 +266,7 @@ func (s *State) tabMenu(i int) []flatte.MenuItem {
 		side := action(actOpenSide, t.path, "Open to the Side")
 		side.Disabled = len(s.panes) >= maxPanes
 		items = append(items, menuSep, side, action(actChanges, t.path, "Show Changes"))
-		items = append(items, action(actRevealTree, t.path, "Show in Files"))
+		items = append(items, action(actRevealTree, t.path, "Show in "+s.filesTitle()))
 	}
 	path := t.path
 	if key, ok := diffOf(path); ok {
@@ -388,7 +390,7 @@ func (s *State) agentMenu(id string) []flatte.MenuItem {
 	}
 	for _, p := range sess.Places {
 		if _, in := within(s.root, p.Top); p.Outside && !in && s.folderOf(p.Top) == nil {
-			items = append(items, action(actAddFolder, p.Top, "Add "+filepath.Base(p.Top)+" to Files"))
+			items = append(items, action(actAddFolder, p.Top, "Add "+filepath.Base(p.Top)+" to Projects"))
 		}
 	}
 	if ended {

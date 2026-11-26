@@ -91,18 +91,39 @@ func prefixPaths(es []workspace.Entry, top string) {
 	}
 }
 
-// addFolderDialog is File ▸ Add Folder to Files….
+// addFolderDialog is File ▸ Add Folder to Projects…: one or more folders,
+// chosen from beside the selected project.
 func (s *State) addFolderDialog(fx flatte.Effects[State]) {
-	flatte.OpenFile(fx, "open.addFolder", flatte.OpenDialog{Title: "Add Folder to Files", Directory: filepath.Dir(s.rootAbs()), Folders: true},
+	flatte.OpenFile(fx, "open.addFolder", flatte.OpenDialog{Title: "Add Folder to Projects", Directory: besideProject(s.project()), Folders: true, Multiple: true},
 		func(s *State, paths []string, err error) {
 			switch {
 			case err != nil:
 				s.notice = "Could not show the open dialog: " + err.Error()
 			case len(paths) > 0:
 				s.hideTree = false
-				s.addFolder(paths[0], "", fx)
+				for _, p := range paths {
+					s.addFolder(p, "", fx)
+				}
 			}
 		})
+}
+
+// besideProject is where the folder picker starts: the folder holding the
+// project at dir, or dir itself at the file system's root.
+func besideProject(dir string) string {
+	if parent := filepath.Dir(dir); parent != dir {
+		return parent
+	}
+	return dir
+}
+
+// filesTitle is the tree's name: Projects once it holds more than one,
+// Files while it shows one.
+func (s *State) filesTitle() string {
+	if len(s.folders) > 0 {
+		return "Projects"
+	}
+	return "Files"
 }
 
 // addFolder adds the folder at path, then shows the file reveal in it. One
@@ -115,12 +136,12 @@ func (s *State) addFolder(path, reveal string, fx flatte.Effects[State]) {
 		if rel, ok := within(root, path); ok {
 			s.reveal(filepath.ToSlash(rel))
 		}
-		s.notice = filepath.Base(path) + " is already in Files"
+		s.notice = filepath.Base(path) + " is already in "+s.filesTitle()
 		return
 	}
 	if f := s.folderOf(path); f != nil {
 		s.reveal(path)
-		s.notice = filepath.Base(path) + " is already in Files"
+		s.notice = filepath.Base(path) + " is already in "+s.filesTitle()
 		return
 	}
 	if strings.HasPrefix(root, path+"/") {

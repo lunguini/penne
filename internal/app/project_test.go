@@ -177,7 +177,7 @@ func TestAnOpenBranchPopoverKeepsItsRepository(t *testing.T) {
 
 // The first click on a repository chooses it; only a click on the chosen one
 // opens or closes it. A folder opens on the first.
-func TestClickingARepositoryChoosesItBeforeItOpens(t *testing.T) {
+func TestAProjectFoldsFromItsChevronOrADoubleClick(t *testing.T) {
 	withState(t)
 	root := t.TempDir()
 	for _, dir := range []string{"plain", "repo"} {
@@ -214,26 +214,34 @@ func TestClickingARepositoryChoosesItBeforeItOpens(t *testing.T) {
 	if s.expanded("repo") || s.tree.CursorID() != "repo" || s.project() != filepath.Join(s.rootAbs(), "repo") {
 		t.Fatalf("first click: open %v, at %q, project %s", s.expanded("repo"), s.tree.CursorID(), s.project())
 	}
-	clickRow("repo", 1)
-	if !s.expanded("repo") {
-		t.Fatal("a click on the chosen repository did not open it")
-	}
-	// From elsewhere an open one is chosen too, and stays open.
-	clickRow("plain", 1)
-	clickRow("repo", 1)
-	if !s.expanded("repo") || s.tree.CursorID() != "repo" {
-		t.Error("choosing an open repository closed it")
-	}
+	// Its name only selects it, however often it is clicked.
 	clickRow("repo", 1)
 	if s.expanded("repo") {
-		t.Error("a click on the chosen repository did not close it")
+		t.Fatal("a single click on a project's name opened it")
 	}
-	// A double click, whose first press chooses, opens it.
-	clickRow("plain", 1)
-	clickRow("repo", 1)
+	// A double click opens and closes it.
 	clickRow("repo", 2)
 	if !s.expanded("repo") {
-		t.Error("a double click did not open it")
+		t.Fatal("a double click did not open it")
+	}
+	clickRow("repo", 1)
+	clickRow("repo", 2)
+	if s.expanded("repo") {
+		t.Fatal("a double click did not close it")
+	}
+	// Its chevron folds it with one click, without choosing it.
+	clickRow("plain", 1)
+	x, y := textAt(t, d, "▸ repo")
+	d.Send(click(x, y))
+	d.Settle()
+	if !s.expanded("repo") || s.tree.CursorID() != "plain" {
+		t.Fatalf("chevron: open %v, at %q", s.expanded("repo"), s.tree.CursorID())
+	}
+	x, y = textAt(t, d, "▾ repo")
+	d.Send(click(x, y))
+	d.Settle()
+	if s.expanded("repo") {
+		t.Fatal("the chevron did not close it")
 	}
 }
 

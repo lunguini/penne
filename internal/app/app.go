@@ -727,18 +727,20 @@ func (s *State) mouse(m flatte.MouseEvent, fx flatte.Effects[State]) {
 				s.clickCode(m.X-m.TargetRect.X, s.codeY(py-float64(m.TargetRect.Y)), m.Clicks, m.Mod)
 			}
 		}
-	case overTreeBody(m.Target) || m.Target == idTreePane || strings.HasPrefix(m.Target, treeRowPrefix) || strings.HasPrefix(m.Target, treePinPrefix):
+	case overTreeBody(m.Target) || m.Target == idTreePane || strings.HasPrefix(m.Target, treeRowPrefix) || strings.HasPrefix(m.Target, treePinPrefix) || strings.HasPrefix(m.Target, treeChevronPrefix):
 		switch m.Button {
 		case flatte.MouseWheelUp, flatte.MouseWheelDown:
 			s.scrollTree(m)
 		case flatte.MouseLeft:
 			s.focus.Select(int(PaneTree))
-			if id, ok := strings.CutPrefix(m.Target, treeRowPrefix); ok {
-				// The window turns to a repository clicked; only a click on
-				// the one already selected opens or closes it.
-				choosing := s.repos[id] && s.tree.CursorID() != id
+			if id, ok := strings.CutPrefix(m.Target, treeChevronPrefix); ok {
+				s.toggle(id, fx) // a project's chevron folds it, selected or not
+			} else if id, ok := strings.CutPrefix(m.Target, treeRowPrefix); ok {
+				// A project's name selects it (the window turns to it); only
+				// a double-click opens or closes it.
+				project := s.isProject(id)
 				s.selectTreeID(id)
-				if !choosing {
+				if !project || m.Clicks >= 2 {
 					s.activate(id, m.Clicks >= 2, fx) // a single click previews a file
 				}
 			} else if id, ok := strings.CutPrefix(m.Target, treePinPrefix); ok {
