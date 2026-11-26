@@ -14,6 +14,7 @@ import (
 	"image/color"
 	"io"
 	"math"
+	"strconv"
 	"strings"
 	"sync"
 	"unicode"
@@ -23,21 +24,27 @@ import (
 	"github.com/charmbracelet/x/vt"
 
 	"github.com/lunguini/flatte"
+	"github.com/lunguini/flatte/theme"
 )
 
 // Screen is a terminal screen: what a program's output has drawn, plus its
 // scrollback, modes, and title.
 type Screen struct {
-	emu   *vt.Emulator
-	out   *Queue // bytes for the program (keys, paste, replies)
-	osc   oscFilter
-	alt   bool
-	modes map[ansi.Mode]bool // set modes, as the emulator reports them
-	done  chan struct{}      // the pump has stopped
+	emu     *vt.Emulator
+	out     *Queue // bytes for the program (keys, paste, replies)
+	osc     oscFilter
+	palette theme.Palette
+	fgReset bool
+	bgReset bool
+	alt     bool
+	modes   map[ansi.Mode]bool // set modes, as the emulator reports them
+	done    chan struct{}      // the pump has stopped
 
 	firstLine    int // position of the oldest retained line
 	historyReset bool
 }
+
+const maxPaletteQueries = 256
 
 // NewScreen returns a cols×rows screen whose input bytes go to out.
 func NewScreen(cols, rows int, out *Queue) *Screen {
@@ -59,6 +66,14 @@ func NewScreen(cols, rows int, out *Queue) *Screen {
 		}
 		return false // let the emulator erase the display
 	})
+	s.emu.RegisterOscHandler(4, s.paletteQuery)
+	for _, cmd := range []int{10, 11, 110, 111} {
+		cmd := cmd
+		s.emu.RegisterOscHandler(cmd, func(data []byte) bool {
+			s.noteDefaultColor(cmd, data)
+			return false
+		})
+	}
 	// The emulator writes input to an unbuffered pipe, during Write too (its
 	// replies), so something must always be reading it: this pump moves it
 	// to the queue at once.
@@ -76,6 +91,71 @@ func NewScreen(cols, rows int, out *Queue) *Screen {
 		}
 	}()
 	return s
+}
+
+// SetPalette sets the terminal's default colors and the ANSI colors OSC 4
+// reports. Indexed SGR colors remain indexes so the host can map them live.
+func (s *Screen) SetPalette(p theme.Palette) {
+	s.palette = p
+	s.emu.SetDefaultForegroundColor(p.Text)
+	s.emu.SetDefaultBackgroundColor(p.Content)
+	if s.fgReset {
+		s.emu.SetForegroundColor(p.Text)
+	}
+	if s.bgReset {
+		s.emu.SetBackgroundColor(p.Content)
+	}
+}
+
+func (s *Screen) noteDefaultColor(cmd int, data []byte) {
+	parts := strings.Split(string(data), ";")
+	if len(parts) == 1 {
+		switch cmd {
+		case 10, 110:
+			s.fgReset = true
+		case 11, 111:
+			s.bgReset = true
+		}
+		return
+	}
+	if len(parts) != 2 || parts[1] == "?" || ansi.XParseColor(parts[1]) == nil {
+		return
+	}
+	switch cmd {
+	case 10:
+		s.fgReset = false
+	case 11:
+		s.bgReset = false
+	}
+}
+
+func (s *Screen) paletteQuery(data []byte) bool {
+	parts := strings.Split(string(data), ";")
+	if len(parts) < 3 || parts[0] != "4" {
+		return false
+	}
+	parts = parts[1:]
+	if len(parts)%2 != 0 || len(parts)/2 > maxPaletteQueries {
+		return false
+	}
+	var out strings.Builder
+	for i := 0; i < len(parts); i += 2 {
+		index, err := strconv.Atoi(parts[i])
+		if err != nil || index < 0 || index > 255 || parts[i+1] != "?" {
+			return false
+		}
+		c := color.Color(ansi.IndexedColor(index))
+		if index < len(s.palette.ANSI) && s.palette.ANSI[index].A != 0 {
+			c = s.palette.ANSI[index]
+		}
+		out.WriteString("\x1b]4;")
+		out.WriteString(strconv.Itoa(index))
+		out.WriteByte(';')
+		out.WriteString((ansi.XRGBColor{Color: c}).String())
+		out.WriteString("\x1b\\")
+	}
+	s.out.Push([]byte(out.String()))
+	return true
 }
 
 // Close stops the pump. It closes the emulator's pipe itself rather than

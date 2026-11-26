@@ -17,9 +17,6 @@ import (
 	"github.com/lunguini/penne/internal/syntax"
 )
 
-// codePalette colors code by syntax kind for one palette. The colors are
-// deliberately quiet: keywords, strings, comments, and literals carry
-// color; identifiers stay plain text so structure reads before decoration.
 type codePalette struct {
 	gutter, gutterCur lipgloss.Style // line numbers; the cursor's line's
 	kinds             map[syntax.Kind]lipgloss.Style
@@ -32,22 +29,29 @@ func codePaletteOf(p *theme.Palette) codePalette {
 	return codePalette{
 		gutter: fg(p.TextMuted), gutterCur: fg(p.TextSecondary),
 		kinds: map[syntax.Kind]lipgloss.Style{
-			syntax.KindKeyword:     fg(sy.Keyword),
-			syntax.KindString:      fg(sy.String),
-			syntax.KindEscape:      fg(sy.Number),
-			syntax.KindComment:     fg(sy.Comment).Italic(true),
-			syntax.KindNumber:      fg(sy.Number),
-			syntax.KindConstant:    fg(sy.Number),
-			syntax.KindType:        fg(sy.Type),
-			syntax.KindFunction:    fg(sy.Func),
-			syntax.KindBuiltin:     fg(sy.Type),
-			syntax.KindProperty:    fg(p.Text),
-			syntax.KindOperator:    fg(p.TextSecondary),
-			syntax.KindPunctuation: fg(p.TextSecondary),
-			syntax.KindTag:         fg(sy.Keyword),
-			syntax.KindAttribute:   fg(sy.Func),
-			syntax.KindHeading:     fg(sy.Type).Bold(true),
-			syntax.KindLink:        fg(p.Accent).Underline(true),
+			syntax.KindKeyword:      fg(sy.Keyword),
+			syntax.KindControl:      fg(sy.Control),
+			syntax.KindType:         fg(sy.Type),
+			syntax.KindFunction:     fg(sy.Func),
+			syntax.KindMethod:       fg(sy.Method),
+			syntax.KindVariable:     fg(sy.Variable),
+			syntax.KindParameter:    fg(sy.Parameter),
+			syntax.KindProperty:     fg(sy.Property),
+			syntax.KindBuiltin:      fg(sy.Builtin),
+			syntax.KindConstant:     fg(sy.Constant),
+			syntax.KindNumber:       fg(sy.Number),
+			syntax.KindString:       fg(sy.String),
+			syntax.KindEscape:       fg(sy.Escape),
+			syntax.KindComment:      fg(sy.Comment).Italic(true),
+			syntax.KindDocComment:   fg(sy.DocComment).Italic(true),
+			syntax.KindOperator:     fg(sy.Operator),
+			syntax.KindPunctuation:  fg(sy.Punctuation),
+			syntax.KindTag:          fg(sy.Tag),
+			syntax.KindAttribute:    fg(sy.Attribute),
+			syntax.KindPreprocessor: fg(sy.Preprocessor),
+			syntax.KindAnnotation:   fg(sy.Annotation),
+			syntax.KindHeading:      fg(sy.Heading).Bold(true),
+			syntax.KindLink:         fg(sy.Link).Underline(true),
 		},
 	}
 }

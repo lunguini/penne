@@ -166,7 +166,9 @@ func (s *State) startTerminal(dir, hist string, fx flatte.Effects[State]) *termi
 		cols, rows = max(s.editorBody.W-1, 80), panelRows
 	}
 	in := term.NewQueue()
-	tm := &terminal{id: t.nextID, screen: term.NewScreen(cols, rows, in), in: in, argv: shellFor(s.settings.cfg.Terminal.Shell), dir: dir, pane: t.pane()}
+	screen := term.NewScreen(cols, rows, in)
+	screen.SetPalette(*defaultTheme.Palette(s.appearance.Dark()))
+	tm := &terminal{id: t.nextID, screen: screen, in: in, argv: shellFor(s.settings.cfg.Terminal.Shell), dir: dir, pane: t.pane()}
 	tm.screen.SetScrollback(s.settings.cfg.Terminal.ScrollbackLines())
 	t.nextID++
 	t.list = append(t.list, tm)
@@ -217,6 +219,32 @@ func (s *State) startTerminal(dir, hist string, fx flatte.Effects[State]) *termi
 			}
 		})
 	return tm
+}
+
+func (s *State) setAppearance(a flatte.Appearance) {
+	if a == flatte.AppearanceUnknown {
+		a = flatte.AppearanceDark
+	}
+	if s.appearance == a {
+		return
+	}
+	s.appearance = a
+	p := *defaultTheme.Palette(a.Dark())
+	for _, tm := range s.terms.list {
+		if tm.screen != nil {
+			tm.screen.SetPalette(p)
+		}
+	}
+}
+
+func colorFGBGEnv(a flatte.Appearance, lookup func(string) (string, bool)) []string {
+	if _, ok := lookup("COLORFGBG"); ok {
+		return nil
+	}
+	if a == flatte.AppearanceLight {
+		return []string{"COLORFGBG=0;15"}
+	}
+	return []string{"COLORFGBG=15;0"}
 }
 
 // requestCloseTerminal closes terminal i, asking first when its shell

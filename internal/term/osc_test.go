@@ -1,6 +1,120 @@
 package term
 
-import "testing"
+import (
+	"image/color"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/lunguini/flatte/theme"
+)
+
+func popReply(t *testing.T, q *Queue, want string) string {
+	t.Helper()
+	var reply strings.Builder
+	for !strings.Contains(reply.String(), want) {
+		got := make(chan struct {
+			b  []byte
+			ok bool
+		}, 1)
+		go func() {
+			b, ok := q.Pop()
+			got <- struct {
+				b  []byte
+				ok bool
+			}{b, ok}
+		}()
+		select {
+		case item := <-got:
+			if !item.ok {
+				t.Fatal("terminal queue closed before its color reply")
+				return reply.String()
+			}
+			reply.Write(item.b)
+		case <-time.After(time.Second):
+			q.Close()
+			<-got
+			t.Fatal("terminal did not answer the color query")
+			return reply.String()
+		}
+	}
+	return reply.String()
+}
+
+func testTerminalPalette() theme.Palette {
+	return theme.Palette{
+		Text:    color.NRGBA{R: 0x1f, G: 0x1d, B: 0x1a, A: 0xff},
+		Content: color.NRGBA{R: 0xfe, G: 0xfd, B: 0xfb, A: 0xff},
+		ANSI: [16]color.NRGBA{
+			{R: 0x24, G: 0x29, B: 0x2f, A: 0xff},
+			{R: 0xcf, G: 0x22, B: 0x2e, A: 0xff},
+		},
+	}
+}
+
+func TestDefaultColorQueriesUsePalette(t *testing.T) {
+	q := NewQueue()
+	s := NewScreen(40, 2, q)
+	defer s.Close()
+	s.SetPalette(testTerminalPalette())
+	s.Feed([]byte("\x1b]10;?\a\x1b]11;?\a"))
+
+	const want = "\x1b]10;rgb:1f1f/1d1d/1a1a\a\x1b]11;rgb:fefe/fdfd/fbfb\a"
+	if got := popReply(t, q, want); got != want {
+		t.Fatalf("color replies = %q, want %q", got, want)
+	}
+}
+
+func TestDefaultColorResetsFollowPalette(t *testing.T) {
+	q := NewQueue()
+	s := NewScreen(40, 2, q)
+	defer s.Close()
+	palettes := theme.Default()
+	dark, light := palettes.Dark, palettes.Light
+	s.SetPalette(dark)
+	s.Feed([]byte("\x1b]10;#ff0000\a\x1b]11;#00ff00\a"))
+	s.SetPalette(light)
+	s.Feed([]byte("\x1b]10;?\a\x1b]11;?\a"))
+	const explicit = "\x1b]10;rgb:ffff/0000/0000\a\x1b]11;rgb:0000/ffff/0000\a"
+	if got := popReply(t, q, explicit); got != explicit {
+		t.Fatalf("explicit colors = %q, want %q", got, explicit)
+	}
+
+	s.Feed([]byte("\x1b]110\a\x1b]111\a"))
+	s.SetPalette(dark)
+	s.Feed([]byte("\x1b]10;?\a\x1b]11;?\a"))
+	const reset = "\x1b]10;rgb:ecec/e9e9/e3e3\a\x1b]11;rgb:2121/2020/1d1d\a"
+	if got := popReply(t, q, reset); got != reset {
+		t.Fatalf("reset colors = %q, want %q", got, reset)
+	}
+}
+
+func TestPaletteQueriesReturnCurrentANSIColors(t *testing.T) {
+	q := NewQueue()
+	s := NewScreen(40, 2, q)
+	defer s.Close()
+	s.SetPalette(testTerminalPalette())
+	s.Feed([]byte("\x1b]4;0;?;1;?;16;?\a"))
+
+	const want = "\x1b]4;0;rgb:2424/2929/2f2f\x1b\\\x1b]4;1;rgb:cfcf/2222/2e2e\x1b\\\x1b]4;16;rgb:0000/0000/0000\x1b\\"
+	if got := popReply(t, q, want); got != want {
+		t.Fatalf("palette replies = %q, want %q", got, want)
+	}
+}
+
+func TestPaletteQueryRejectsInvalidRequests(t *testing.T) {
+	s := NewScreen(40, 2, NewQueue())
+	defer s.Close()
+	for _, request := range []string{"4;0", "4;256;?", "4;0;#112233", "4;0;?;1"} {
+		if s.paletteQuery([]byte(request)) {
+			t.Errorf("palette query accepted %q", request)
+		}
+	}
+	request := "4;" + strings.TrimSuffix(strings.Repeat("0;?;", maxPaletteQueries+1), ";")
+	if s.paletteQuery([]byte(request)) {
+		t.Error("oversized palette query was accepted")
+	}
+}
 
 // Claude Code's title begins with ✳ (E2 9C B3): the 9C is not the string's
 // end, however the output is cut up.

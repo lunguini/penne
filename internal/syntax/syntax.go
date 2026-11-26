@@ -13,8 +13,7 @@ import (
 	"github.com/odvcencio/gotreesitter/grammars"
 )
 
-// Kind is what a span of code is, coarse enough that a palette stays small
-// and calm. Plain identifiers are KindNone on purpose.
+// Kind is what a span of code is. Unclassified text stays KindNone.
 type Kind uint8
 
 const (
@@ -35,6 +34,13 @@ const (
 	KindAttribute
 	KindHeading
 	KindLink
+	KindControl
+	KindMethod
+	KindVariable
+	KindParameter
+	KindDocComment
+	KindPreprocessor
+	KindAnnotation
 )
 
 // Span is a highlighted byte range [Start, End) within one line.
@@ -201,16 +207,21 @@ func split(ranges []gotreesitter.HighlightRange, lines []string) [][]Span {
 }
 
 // KindOf maps a tree-sitter capture name (e.g. "keyword.return",
-// "string.escape", "function.method") to a Kind. Unknown names and plain
-// variables are KindNone.
+// "string.escape", "function.method") to a Kind. Unknown names are KindNone.
 func KindOf(capture string) Kind {
 	switch capture {
-	case "string.escape", "escape", "string.special":
+	case "keyword.operator":
+		return KindOperator
+	case "keyword.directive", "preproc", "preprocessor", "directive", "include":
+		return KindPreprocessor
+	case "string.escape", "escape", "string.special", "character.special", "regex", "regexp", "string.regex", "string.regexp":
 		return KindEscape
-	case "variable.builtin", "function.builtin", "type.builtin", "module.builtin":
+	case "variable.builtin", "function.builtin", "type.builtin", "module.builtin", "constant.builtin":
 		return KindBuiltin
-	case "constant.builtin", "boolean":
+	case "boolean":
 		return KindConstant
+	case "annotation", "decorator", "attribute.decorator", "attribute.annotation":
+		return KindAnnotation
 	case "text.title", "markup.heading":
 		return KindHeading
 	case "text.uri", "text.reference", "markup.link", "markup.link.url":
@@ -218,22 +229,47 @@ func KindOf(capture string) Kind {
 	case "text.literal", "markup.raw":
 		return KindString
 	}
+	if capture == "comment.documentation" || capture == "comment.doc" || strings.HasPrefix(capture, "comment.documentation.") || strings.HasPrefix(capture, "comment.doc.") {
+		return KindDocComment
+	}
 	head, _, _ := strings.Cut(capture, ".")
 	switch head {
-	case "keyword", "conditional", "repeat", "include", "exception", "storageclass":
+	case "keyword":
+		switch capture {
+		case "keyword.control", "keyword.conditional", "keyword.return", "keyword.repeat", "keyword.exception":
+			return KindControl
+		}
+		return KindKeyword
+	case "conditional", "repeat", "exception", "control":
+		return KindControl
+	case "storageclass":
 		return KindKeyword
 	case "string", "character":
 		return KindString
 	case "comment":
 		return KindComment
+	case "parameter":
+		return KindParameter
+	case "preproc", "preprocessor", "directive":
+		return KindPreprocessor
 	case "number", "float":
 		return KindNumber
 	case "constant":
 		return KindConstant
 	case "type", "constructor":
 		return KindType
-	case "function", "method":
+	case "function":
+		if capture == "function.method" || capture == "function.call" {
+			return KindMethod
+		}
 		return KindFunction
+	case "method":
+		return KindMethod
+	case "variable":
+		if capture == "variable.parameter" || strings.HasPrefix(capture, "variable.parameter.") {
+			return KindParameter
+		}
+		return KindVariable
 	case "property", "field":
 		return KindProperty
 	case "operator":

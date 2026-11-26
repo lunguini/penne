@@ -3,6 +3,7 @@ package app
 import (
 	"charm.land/lipgloss/v2"
 	"fmt"
+	"image/color"
 	"os"
 	"reflect"
 	"strings"
@@ -352,6 +353,43 @@ func TestCodePaletteFollowsAppearance(t *testing.T) {
 	cl := darkPalette().CurrentLine
 	if !strings.Contains(strings.Split(dark, "\n")[0], fmt.Sprintf("48;2;%d;%d;%d", cl.R, cl.G, cl.B)) {
 		t.Errorf("the cursor's line has no current-line background: %q", strings.Split(dark, "\n")[0])
+	}
+}
+
+func TestCodePaletteMapsEveryKindToItsSyntaxRole(t *testing.T) {
+	for _, p := range []*theme.Palette{darkPalette(), lightPalette()} {
+		roles := map[syntax.Kind]color.NRGBA{
+			syntax.KindKeyword: p.Syntax.Keyword, syntax.KindControl: p.Syntax.Control,
+			syntax.KindType: p.Syntax.Type, syntax.KindFunction: p.Syntax.Func, syntax.KindMethod: p.Syntax.Method,
+			syntax.KindVariable: p.Syntax.Variable, syntax.KindParameter: p.Syntax.Parameter, syntax.KindProperty: p.Syntax.Property,
+			syntax.KindConstant: p.Syntax.Constant, syntax.KindNumber: p.Syntax.Number,
+			syntax.KindString: p.Syntax.String, syntax.KindEscape: p.Syntax.Escape,
+			syntax.KindComment: p.Syntax.Comment, syntax.KindDocComment: p.Syntax.DocComment,
+			syntax.KindOperator: p.Syntax.Operator, syntax.KindPunctuation: p.Syntax.Punctuation,
+			syntax.KindTag: p.Syntax.Tag, syntax.KindAttribute: p.Syntax.Attribute, syntax.KindBuiltin: p.Syntax.Builtin,
+			syntax.KindPreprocessor: p.Syntax.Preprocessor, syntax.KindAnnotation: p.Syntax.Annotation,
+			syntax.KindHeading: p.Syntax.Heading, syntax.KindLink: p.Syntax.Link,
+		}
+		pal := codePaletteOf(p)
+		if len(pal.kinds) != len(roles) {
+			t.Fatalf("appearance palette has %d syntax kinds, want %d", len(pal.kinds), len(roles))
+		}
+		seen := make(map[color.NRGBA]syntax.Kind, len(roles))
+		for kind, want := range roles {
+			if other, exists := seen[want]; exists {
+				t.Errorf("kinds %d and %d share syntax color %v", other, kind, want)
+			}
+			seen[want] = kind
+			got, ok := pal.kinds[kind]
+			if !ok {
+				t.Errorf("kind %d has no style", kind)
+				continue
+			}
+			fg, ok := got.GetForeground().(color.NRGBA)
+			if !ok || fg != want {
+				t.Errorf("kind %d foreground = %v, want %v", kind, got.GetForeground(), want)
+			}
+		}
 	}
 }
 

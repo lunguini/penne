@@ -113,19 +113,23 @@ func TestHighlightEmptyAndConcurrent(t *testing.T) {
 
 func TestKindOf(t *testing.T) {
 	cases := map[string]Kind{
-		"keyword": KindKeyword, "keyword.return": KindKeyword, "conditional": KindKeyword,
-		"string": KindString, "string.special": KindEscape, "string.escape": KindEscape, "escape": KindEscape,
-		"comment": KindComment, "comment.documentation": KindComment,
+		"keyword": KindKeyword, "keyword.import": KindKeyword,
+		"keyword.return": KindControl, "keyword.control": KindControl, "keyword.conditional": KindControl, "conditional": KindControl, "repeat": KindControl,
+		"keyword.operator": KindOperator, "keyword.directive": KindPreprocessor, "include": KindPreprocessor,
+		"string": KindString, "string.special": KindEscape, "string.escape": KindEscape, "string.regexp": KindEscape, "regex": KindEscape, "escape": KindEscape,
+		"comment": KindComment, "comment.block": KindComment, "comment.documentation": KindDocComment, "comment.documentation.block": KindDocComment, "comment.doc": KindDocComment,
 		"number": KindNumber, "float": KindNumber,
-		"constant": KindConstant, "constant.builtin": KindConstant, "boolean": KindConstant,
+		"constant": KindConstant, "boolean": KindConstant,
 		"type": KindType, "type.builtin": KindBuiltin, "constructor": KindType,
-		"function": KindFunction, "function.method": KindFunction, "method": KindFunction, "function.builtin": KindBuiltin,
-		"variable": KindNone, "variable.parameter": KindNone, "variable.builtin": KindBuiltin,
+		"function": KindFunction, "function.method": KindMethod, "function.call": KindMethod, "method": KindMethod, "function.builtin": KindBuiltin,
+		"variable": KindVariable, "variable.parameter": KindParameter, "variable.parameter.reference": KindParameter, "parameter": KindParameter,
+		"variable.builtin": KindBuiltin, "constant.builtin": KindBuiltin, "module.builtin": KindBuiltin,
 		"property": KindProperty, "field": KindProperty,
 		"operator": KindOperator, "punctuation.bracket": KindPunctuation,
-		"tag": KindTag, "attribute": KindAttribute,
+		"tag": KindTag, "attribute": KindAttribute, "decorator": KindAnnotation, "annotation": KindAnnotation, "attribute.decorator": KindAnnotation,
+		"preproc": KindPreprocessor, "preprocessor": KindPreprocessor, "preproc.include": KindPreprocessor, "preprocessor.directive": KindPreprocessor,
 		"text.title": KindHeading, "markup.heading.1": KindHeading, "text.uri": KindLink, "markup.raw": KindString,
-		"embedded": KindNone, "": KindNone,
+		"embedded": KindNone, "identifier": KindNone, "": KindNone,
 	}
 	for capture, want := range cases {
 		if got := KindOf(capture); got != want {

@@ -263,10 +263,11 @@ func (s *State) checkHooks(fx flatte.Effects[State]) {
 // termEnv is what terminal id's shell gets so Claude Code's hook (when
 // installed) reports to this Penne, naming the terminal.
 func (s *State) termEnv(id int) []string {
+	env := colorFGBGEnv(s.appearance, os.LookupEnv)
 	if s.agents.url == "" {
-		return nil
+		return env
 	}
-	return []string{agent.EnvHookURL + "=" + s.agents.url, agent.EnvTerminal + "=" + strconv.Itoa(id)}
+	return append(env, agent.EnvHookURL+"="+s.agents.url, agent.EnvTerminal+"="+strconv.Itoa(id))
 }
 
 // connectClaude asks before adding Penne's hook to Claude Code's settings

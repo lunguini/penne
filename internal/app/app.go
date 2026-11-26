@@ -47,6 +47,7 @@ func (p Pane) String() string {
 // State is the whole application state.
 type State struct {
 	root                  string
+	appearance            flatte.Appearance
 	focus                 flatui.FocusRing
 	editorRows            int                 // visible code lines, from the last LayoutEvent
 	editorBody            layout.Rect         // the code view's rect, from the last LayoutEvent
@@ -156,7 +157,7 @@ type State struct {
 
 // New returns the state for a workspace rooted at root.
 func New(root string) *State {
-	s := &State{root: root, dirs: map[string]bool{}, scanning: true, file: &openFile{}, files: map[string]*openFile{}, wraps: &wrapCache{}, diffs: map[string]*diffView{}, changes: map[string]*changeList{}, wide: true}
+	s := &State{root: root, appearance: flatte.AppearanceDark, dirs: map[string]bool{}, scanning: true, file: &openFile{}, files: map[string]*openFile{}, wraps: &wrapCache{}, diffs: map[string]*diffView{}, changes: map[string]*changeList{}, wide: true}
 	s.focus.SetCount(int(paneCount))
 	return s
 }
@@ -336,6 +337,8 @@ func Handle(s *State, ev flatte.Event, fx flatte.Effects[State]) {
 	defer s.revealTabs()                      // the shown tabs stay in view
 	defer s.loadPanes(fx)                     // every pane's file loads, however it came to show
 	switch e := ev.(type) {
+	case flatte.AppearanceEvent:
+		s.setAppearance(e.Appearance)
 	case flatte.LayoutEvent:
 		s.line = e.Line
 		s.adoptLayout(e.Rects, e.PointRects)
