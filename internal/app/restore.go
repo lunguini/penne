@@ -48,6 +48,7 @@ type restoring struct {
 	views     map[string]restore.View
 	unsaved   map[string]keptText // edits kept for files still to load
 	languages map[string]string
+	fit       fitting // restored split shares still to fit to the frame
 }
 
 // keptText is a file's unsaved text, and the SHA-256 of the version it edits.
@@ -131,7 +132,7 @@ func restoreLanguagePathExists(root, path string) bool {
 func (s *State) snapshot() restore.Workspace {
 	w := restore.Workspace{
 		Tabs: tabsOut(s.tabs), Views: map[string]restore.View{}, Unsaved: map[string]string{}, Bases: map[string]string{},
-		TreeW: s.sizes.treeW, SessionsW: s.sizes.sessionsW, TermRows: s.sizes.termRows,
+		Sizes: sizesOut(s.sizes.terminal()), Window: new(sizesOut(s.sizes.windowed())),
 		HideTree: s.hideTree, HideSessions: s.hideSessions, TermOpen: s.terms.open, Term: s.terms.cur,
 		Recent: append([]string(nil), s.recent...), Sessions: s.agents.sessions.Keep(s.rootAbs()),
 		Languages: cloneStringMap(s.restore.languages),
@@ -283,7 +284,7 @@ func shellHistory(shell, name string) (term.Hist, string, bool) {
 // applyState puts a saved state back: sizes, tabs and panes (their files
 // load, unsaved edits on top), and at launch the terminals.
 func (s *State) applyState(w restore.Workspace, terms bool, fx flatte.Effects[State]) {
-	s.sizes.treeW, s.sizes.sessionsW, s.sizes.termRows = w.TreeW, w.SessionsW, w.TermRows
+	s.applySizes(w)
 	s.hideTree, s.hideSessions = w.HideTree, w.HideSessions
 	s.recent = append([]string(nil), w.Recent...)
 	s.restore.languages = cloneStringMap(w.Languages)
@@ -499,8 +500,31 @@ func (s *State) restoreView(f *openFile) {
 	f.scroll = min(max(v.Scroll, 0), max(f.doc.Lines()-1, 0))
 }
 
+func sizesOut(z paneSizes) restore.Sizes {
+	return restore.Sizes{TreeW: restore.Cells(z.treeW), SessionsW: restore.Cells(z.sessionsW), TermRows: restore.Cells(z.termRows)}
+}
+
+func sizesIn(z restore.Sizes) paneSizes {
+	return paneSizes{treeW: int(z.TreeW), sessionsW: int(z.SessionsW), termRows: int(z.TermRows)}
+}
+
+// applySizes puts the saved pane sizes back, a terminal's and a window's
+// (a state without the window's gives the terminal's to both). The split
+// shares are fitted to the frame once it is laid out.
+func (s *State) applySizes(w restore.Workspace) {
+	term, win := sizesIn(w.Sizes), sizesIn(w.Sizes)
+	if w.Window != nil {
+		win = sizesIn(*w.Window)
+	}
+	s.sizes.paneSizes, s.sizes.other = term, win
+	if s.sizes.window {
+		s.sizes.paneSizes, s.sizes.other = win, term
+	}
+	s.restore.fit = fitEditor | fitTerminals
+}
+
 func splitOut(b splitBox) restore.Split {
-	out := restore.Split{Down: b.Down, Pane: b.Pane, Weight: b.Weight}
+	out := restore.Split{Down: b.Down, Pane: b.Pane, Weight: restore.Share(b.Weight)}
 	for _, k := range b.Kids {
 		out.Kids = append(out.Kids, splitOut(k))
 	}
@@ -508,7 +532,7 @@ func splitOut(b splitBox) restore.Split {
 }
 
 func splitIn(s restore.Split) splitBox {
-	b := splitBox{Down: s.Down, Pane: s.Pane, Weight: s.Weight}
+	b := splitBox{Down: s.Down, Pane: s.Pane, Weight: float64(s.Weight)}
 	for _, k := range s.Kids {
 		b.Kids = append(b.Kids, splitIn(k))
 	}

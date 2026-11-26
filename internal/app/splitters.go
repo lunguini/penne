@@ -23,14 +23,45 @@ const (
 	splitTerm
 )
 
-// sizes are pane sizes the user dragged to (0: the default), and the drag
-// in progress.
+// sizes are pane sizes the user dragged to, and the drag in progress. A
+// window and a terminal keep sizes of their own: paneSizes are the ones
+// shown, other the other kind's, kept for it.
 type sizes struct {
-	treeW, sessionsW, termRows int
+	paneSizes
+	other  paneSizes
+	window bool // laid out in a window
 
 	dragging split
 	origin   int // pointer column (or line) at the press
 	start    int // the pane's size at the press
+}
+
+// paneSizes are the files and agents panes' widths and the terminal's
+// rows, in cells (0: the default).
+type paneSizes struct{ treeW, sessionsW, termRows int }
+
+// inWindow notes the frame is laid out in a window, from then on showing
+// the window's sizes.
+func (z *sizes) inWindow() {
+	if !z.window {
+		z.window = true
+		z.paneSizes, z.other = z.other, z.paneSizes
+	}
+}
+
+// terminal and windowed are the terminal's and the window's sizes.
+func (z *sizes) terminal() paneSizes {
+	if z.window {
+		return z.other
+	}
+	return z.paneSizes
+}
+
+func (z *sizes) windowed() paneSizes {
+	if z.window {
+		return z.paneSizes
+	}
+	return z.other
 }
 
 // Smallest sizes a drag leaves, so a pane never collapses to nothing.
@@ -106,26 +137,41 @@ func clamp(v, lo, hi int) int { return min(max(v, lo), hi) }
 const roomyEditor = 90
 
 // treeWidth, sessionsWidth and termRows are the pane sizes to lay out: the
-// dragged size, or the default share of the frame.
+// dragged size, or the default share of the frame. A dragged size is kept
+// to what the frame has room for, so a size from a larger frame never
+// pushes the editor below its minimum or off the frame.
 func (s *State) treeWidth(frameW int) int {
 	if s.sizes.treeW > 0 {
-		return min(s.sizes.treeW, max(frameW-minEditorCols, minTreeW))
+		room := frameW - minEditorCols - 1 // and its border
+		if s.sessionsShown(frameW) {
+			room -= minSessionsW + 1
+		}
+		return clamp(s.sizes.treeW, minTreeW, max(room, minTreeW))
 	}
 	return min(max(frameW/5, treeMinW), treeMaxW)
 }
 
 func (s *State) sessionsWidth(frameW int) int {
 	if s.sizes.sessionsW > 0 {
-		return min(s.sizes.sessionsW, max(frameW-minEditorCols, minSessionsW))
+		room := frameW - minEditorCols - 1
+		if !s.hideTree {
+			room -= s.treeWidth(frameW) + 1
+		}
+		return clamp(s.sizes.sessionsW, minSessionsW, max(room, minSessionsW))
 	}
 	// Wider where the editor has room anyway: a row has the branch, the
 	// state and its buttons on one line.
 	return min(max(frameW/5, sessionsMinW, frameW-s.treeWidth(frameW)-roomyEditor), sessionsMaxW)
 }
 
+// sessionsShown reports whether a frame frameW wide shows the agents pane.
+func (s *State) sessionsShown(frameW int) bool {
+	return frameW >= sessionsHideBelow && !s.hideSessions
+}
+
 func (s *State) termRows(frameH int) int {
 	if s.sizes.termRows > 0 {
-		return min(s.sizes.termRows, max(frameH-minEditorRows-8, minTermRows))
+		return clamp(s.sizes.termRows, minTermRows, max(frameH-minEditorRows-8, minTermRows))
 	}
 	return min(panelRows, max(frameH*2/5, 4)-1)
 }

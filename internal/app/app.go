@@ -338,6 +338,10 @@ func Handle(s *State, ev flatte.Event, fx flatte.Effects[State]) {
 	case flatte.LayoutEvent:
 		s.line = e.Line
 		s.adoptLayout(e.Rects, e.PointRects)
+		if e.Line > 0 {
+			s.sizes.inWindow()
+		}
+		s.fitRestored()
 	case flatte.LeaveEvent:
 		s.releaseTabs(e.ID)
 		if dv := s.shownDiff(); dv != nil {
@@ -522,9 +526,13 @@ func (s *State) mouse(m flatte.MouseEvent, fx flatte.Effects[State]) {
 			s.dropTab()
 		}
 		s.dropTermTab()
+		resized := s.splitDrag.held || s.sizes.dragging != splitNone
 		s.tabDrag, s.drop, s.splitDrag, s.termDrag = tabDrag{}, tabDrop{}, splitDrag{}, termDrag{}
 		s.termSelecting = false
 		s.sizes.dragging = splitNone
+		if resized {
+			s.writeState(fx) // the new sizes are kept now, not at the next autosave
+		}
 		return
 	case flatte.MouseMotion:
 		if s.activeOverlay() != overlayNone {
@@ -637,7 +645,13 @@ func (s *State) mouse(m flatte.MouseEvent, fx flatte.Effects[State]) {
 			return
 		}
 	}
-	if m.Button == flatte.MouseLeft && (s.startSplit(m) || s.startSplitBorder(m) || s.chromeClick(m.Target, fx)) {
+	if m.Button == flatte.MouseLeft && (s.startSplit(m) || s.startSplitBorder(m)) {
+		if m.Clicks == 2 {
+			s.writeState(fx) // put back to the default size
+		}
+		return
+	}
+	if m.Button == flatte.MouseLeft && s.chromeClick(m.Target, fx) {
 		return
 	}
 	if m.Button == flatte.MouseLeft && s.languageStatusClick(m.Target) {

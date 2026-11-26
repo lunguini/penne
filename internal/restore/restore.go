@@ -11,6 +11,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"math"
 	"os"
 	"path/filepath"
 
@@ -41,11 +42,14 @@ type Workspace struct {
 
 	Folders []string `json:"folders,omitempty"` // other folders in the file tree
 
-	TreeW, SessionsW, TermRows int    `json:",omitempty"`
-	HideTree, HideSessions     bool   `json:",omitempty"`
-	TermOpen                   bool   `json:",omitempty"`
-	Terms                      []Term `json:"terms,omitempty"`
-	Term                       int    `json:"term,omitempty"` // the current terminal
+	// Sizes are the panes' sizes in a terminal, Window theirs in a window
+	// (none: the terminal's serve both).
+	Sizes
+	Window                 *Sizes `json:"window,omitempty"`
+	HideTree, HideSessions bool   `json:",omitempty"`
+	TermOpen               bool   `json:",omitempty"`
+	Terms                  []Term `json:"terms,omitempty"`
+	Term                   int    `json:"term,omitempty"` // the current terminal
 	// TermSplits is how the terminal panel's panes are arranged (none: one
 	// pane), TermShown the terminal each shows.
 	TermSplits *Split `json:"termSplits,omitempty"`
@@ -77,7 +81,42 @@ type Split struct {
 	Down   bool    `json:"down,omitempty"`
 	Kids   []Split `json:"kids,omitempty"`
 	Pane   int     `json:"pane,omitempty"`
-	Weight float64 `json:"weight,omitempty"`
+	Weight Share   `json:"weight,omitempty"`
+}
+
+// Sizes are the sizes the user dragged the panes to, in cells (0: the
+// default): the files and agents panes' widths and the terminal's rows.
+type Sizes struct {
+	TreeW, SessionsW, TermRows Cells `json:",omitempty"`
+}
+
+// Cells is a pane size in cells. A value that is not a whole number from 0
+// to maxCells reads as 0, the default, rather than damaging the file.
+type Cells int
+
+const maxCells = 10000
+
+func (c *Cells) UnmarshalJSON(b []byte) error {
+	var f float64
+	if json.Unmarshal(b, &f) != nil || f != math.Trunc(f) || f < 0 || f > maxCells {
+		f = 0
+	}
+	*c = Cells(f)
+	return nil
+}
+
+// Share is a split box's share of the room among its siblings. A value
+// that is not a positive number reads as 0 (an even share) rather than
+// damaging the file.
+type Share float64
+
+func (s *Share) UnmarshalJSON(b []byte) error {
+	var f float64
+	if json.Unmarshal(b, &f) != nil || !(f > 0) || math.IsInf(f, 0) {
+		f = 0
+	}
+	*s = Share(f)
+	return nil
 }
 
 // View is where a file was: its primary cursor and selection anchor, and
