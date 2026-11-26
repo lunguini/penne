@@ -328,16 +328,37 @@ func (s *State) tabStrip(g bool) layout.Node {
 	// At the strip's far end, apart from the tabs: the shown file's folder,
 	// and the split action.
 	if dir := s.trail(s.file.path); dir != "" && !isPage(s.file.path) && !crowded {
-		folder := []layout.Node{layout.Label{NodeBase: layout.NodeBase{}, Text: strings.ReplaceAll(dir, "/", " › "), Style: layout.TextStyle{Role: layout.TextMeta}, Truncate: true}}
-		if g {
-			folder = append([]layout.Node{layout.Icon{NodeBase: layout.NodeBase{W: layout.Points(14)}, Name: layout.IconFolder, Style: subtle}}, folder...)
+		if w, fits := s.folderRoom(); fits {
+			folder := []layout.Node{&layout.Spacer{NodeBase: layout.NodeBase{W: layout.Grow(1)}}}
+			if g {
+				folder = append(folder, layout.Icon{NodeBase: layout.NodeBase{W: layout.Points(14)}, Name: layout.IconFolder, Style: subtle})
+			}
+			folder = append(folder, layout.Label{Text: strings.ReplaceAll(dir, "/", " › "), Style: layout.TextStyle{Role: layout.TextMeta}, Truncate: true})
+			strip.End = append(strip.End, layout.Row{NodeBase: layout.NodeBase{W: w, Gap: 1, Tooltip: "The folder of " + baseName(s.file.path)}, Align: layout.AlignCenter, Children: folder})
 		}
-		strip.End = append(strip.End, layout.Row{NodeBase: layout.NodeBase{Gap: 1, Tooltip: "The folder of " + baseName(s.file.path)}, Align: layout.AlignCenter, Children: folder})
 	}
 	if g && s.canSplit() {
 		strip.End = append(strip.End, kit.Action{ID: s.id(idEditorSplit), Icon: layout.IconSidebarRight, Glyph: "◫", Tooltip: "Split right  ⌘\\  (down: ⇧⌘\\)"}.Layout())
 	}
 	return strip.Layout()
+}
+
+// folderRoom is the width the shown file's folder may take at the strip's
+// far end: what the tabs and the split action leave of the last layout,
+// so the folder never takes the tabs' room (a tab it squeezed out of the
+// strip's view could not be clicked). It does not fit when what is left is
+// too little to read; before any layout, it takes what it needs.
+func (s *State) folderRoom() (layout.Size, bool) {
+	room, ok := s.stripRoom[s.id(idTabs)]
+	if !ok {
+		return layout.Size{}, true
+	}
+	if s.tabPoints {
+		room -= 28 // the far end's padding and gap, and a margin
+		return layout.Points(int(room)), room >= 80
+	}
+	room -= 4
+	return layout.Fixed(int(room)), room >= 10
 }
 
 // tabName is a tab's label: the file name, with its folder when another

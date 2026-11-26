@@ -132,9 +132,40 @@ func (s *State) adoptTabs(rects map[string]layout.Rect, points map[string]layout
 	for i := range s.panes {
 		prefixes = append(prefixes, paneID(i))
 	}
+	if s.stripRoom == nil {
+		s.stripRoom = map[string]float64{}
+	}
+	clear(s.stripRoom)
+	span := func(id string) (from, to float64, ok bool) {
+		r, ok := rects[id]
+		if !ok {
+			return 0, 0, false
+		}
+		if s.tabPoints {
+			p := points[id]
+			return p.X, p.X + p.W, true
+		}
+		return float64(r.X), float64(r.X + r.W), true
+	}
 	for _, pre := range prefixes {
 		for i := 0; take(pre+idTabs, pre+tabPrefix+strconv.Itoa(i)); i++ {
 		}
+		// The room the strip has besides its tabs and split action: what
+		// the shown file's folder may take at its far end.
+		from, to, ok := span(pre + idTabs)
+		if !ok {
+			continue
+		}
+		room := to - from
+		if n := len(s.stripTabs[pre+idTabs]); n > 0 {
+			a, _, _ := span(pre + tabPrefix + "0")
+			_, b, _ := span(pre + tabPrefix + strconv.Itoa(n-1))
+			room -= b - a
+		}
+		if a, b, ok := span(pre + idEditorSplit); ok {
+			room -= b - a
+		}
+		s.stripRoom[pre+idTabs] = room
 	}
 	for _, p := range s.terms.splits.leaves() {
 		for _, i := range s.terms.in(p) {

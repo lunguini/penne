@@ -4,11 +4,14 @@ import (
 	"context"
 	"errors"
 	"os"
+	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 
 	"github.com/lunguini/flatte"
 	"github.com/lunguini/flatte/flatest"
+	"github.com/lunguini/flatte/flatui/layout"
 
 	"github.com/lunguini/penne/internal/config"
 	"github.com/lunguini/penne/internal/term"
@@ -407,5 +410,53 @@ func TestNormalExt(t *testing.T) {
 		if _, ok := normalExt(bad); ok {
 			t.Errorf("normalExt(%q) ok", bad)
 		}
+	}
+}
+
+// In a window, the shown file's folder at the strip's far end takes only
+// the room the tabs leave: it once took all of it, so the tabs' view
+// shrank and a tab past it (Settings, say) could not be clicked.
+func TestTheFolderNeverTakesTheTabsRoom(t *testing.T) {
+	freshSettings(t)
+	root := t.TempDir()
+	if err := os.CopyFS(root, os.DirFS(fixture)); err != nil {
+		t.Fatal(err)
+	}
+	d := flatest.StartWith(App(New(root)), flatest.Options{Width: 160, Height: 40, Graphical: true})
+	t.Cleanup(d.Close)
+	d.Settle()
+	s := d.State()
+	s.openTab(filepath.Join(root, "docs", "notes.md"), true, flatte.Effects[State]{})
+	d.Send(cmdKey(','))
+	d.Settle()
+	for _, i := range []int{0, 1, 0, 1} {
+		d.Frame()
+		c := layout.Compose(View(s, flatte.RenderContext{Width: 160, Height: 40, Graphical: true}).Root, 160, 40)
+		id := s.id(tabPrefix) + strconv.Itoa(i)
+		r := c.Rects[id]
+		if hit, _ := c.HitTest(r.X+r.W/2, r.Y); hit != id {
+			t.Fatalf("a press on tab %d (%+v) hit %q", i, r, hit)
+		}
+		d.Send(flatte.MouseEvent{X: r.X + r.W/2, Y: r.Y, Button: flatte.MouseLeft, Action: flatte.MousePress, Clicks: 1})
+		d.Send(flatte.MouseEvent{X: r.X + r.W/2, Y: r.Y, Button: flatte.MouseLeft, Action: flatte.MouseRelease})
+		d.Settle()
+		if s.file.path != s.tabs[i].path {
+			t.Fatalf("tab %d shows %q", i, s.file.path)
+		}
+	}
+}
+
+func TestTheSettingsTabShowsAgainFromAnotherTab(t *testing.T) {
+	freshSettings(t)
+	d, _ := editing(t, "long.txt")
+	d.Send(cmdKey(','))
+	d.Settle()
+	nth(t, d, "long.txt", 0)
+	if d.State().settingsShown() {
+		t.Fatal("the file's tab did not show the file")
+	}
+	nth(t, d, "Settings", 0)
+	if !d.State().settingsShown() {
+		t.Fatalf("the Settings tab did not show Settings:\n%s", frameText(d.Frame()))
 	}
 }
