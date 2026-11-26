@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"os"
 	"sort"
 	"strconv"
 	"strings"
@@ -21,12 +22,14 @@ const settingsTab = "\x00settings"
 // Layout IDs on the Settings page: set:<key> for a control,
 // set:<key>=<value> for one of a choice's options.
 const (
-	setPrefix         = "set:"
-	idOpenSettings    = "settings.open"
-	idSettingsView    = "settings.view"    // the page's scrolled window
-	idSettingsContent = "settings.content" // all of the page
-	idSettingsGroups  = "settings.groups"  // the list of groups
-	setGroupPrefix    = "setgroup:"        // a group in the list: setgroup:<id>
+	setPrefix            = "set:"
+	idOpenSettings       = "settings.open"
+	idSettingsView       = "settings.view"    // the page's scrolled window
+	idSettingsContent    = "settings.content" // all of the page
+	idSettingsGroups     = "settings.groups"  // the list of groups
+	idSettingsOpenFile   = "settings.openFile"
+	idSettingsRevealFile = "settings.revealFile"
+	setGroupPrefix       = "setgroup:" // a group in the list: setgroup:<id>
 )
 
 // settingsGroup is one entry of the page's list: its settings show beside
@@ -66,6 +69,10 @@ const (
 	keyWorktree          = "agents.worktree"
 	keyAgentCommand      = "agents.command"
 	keyLanguageExtension = "languageExtension"
+	keyLanguageAdd       = "languageAdd"     // the extension to add an override for
+	keySettingsSearch    = "settings.search" // the filter at the top of the groups
+	addPickSuffix        = ".pick"           // Add's Language… button: keyLanguageAdd + suffix
+	resetSuffix          = ".reset"          // a changed setting's reset: key + suffix
 )
 
 // settingsState is the settings and the page's own state: its text
@@ -81,7 +88,39 @@ type settingsState struct {
 	scroll                         glide // where the page is scrolled
 	fonts                          fontList
 	fontPick                       fontPicker
-	group                          string // the group shown ("": the first)
+	group                          string           // the group shown ("": the first)
+	query, addExt                  flatui.TextField // the search, and the extension to add
+	defs                           []settingDef     // the settings as last drawn
+}
+
+// settingDef is one setting on the page: where it is, what it says, its
+// control, and whether it differs from its default and how to put that
+// back (no reset: it has no default, like an extension override).
+type settingDef struct {
+	key, group, section, name, about string
+	control                          func() layout.Node
+	changed                          bool
+	reset                            func()
+}
+
+// matches reports whether a search for q (lower case) finds d.
+func (d settingDef) matches(q string) bool {
+	for _, w := range strings.Fields(q) {
+		if !strings.Contains(strings.ToLower(d.name+" "+d.about+" "+d.section+" "+groupTitle(d.group)), w) {
+			return false
+		}
+	}
+	return true
+}
+
+// groupTitle is group id's name in the list.
+func groupTitle(id string) string {
+	for _, g := range settingsGroups {
+		if g.id == id {
+			return g.title
+		}
+	}
+	return id
 }
 
 // shownGroup is the group whose settings show.
@@ -99,9 +138,67 @@ func (s *State) showGroup(id string, fx flatte.Effects[State]) {
 	st := &s.settings
 	s.commitField(fx)
 	s.closeFontPicker()
-	if st.shownGroup() != id {
+	if st.shownGroup() != id || st.query.Value != "" {
 		st.group, st.scroll = id, glide{}
 	}
+	s.cancelFieldPaste(&st.query)
+	st.query = flatui.TextField{} // a group chosen ends a search
+}
+
+// focusSettingsSearch puts the typing in the settings' search (⌘F).
+func (s *State) focusSettingsSearch(fx flatte.Effects[State]) {
+	st := &s.settings
+	if st.field != keySettingsSearch {
+		s.commitField(fx)
+	}
+	st.field = keySettingsSearch
+	s.focus.Select(int(PaneEditor))
+}
+
+// resetSetting puts setting key back to its default.
+func (s *State) resetSetting(key string, fx flatte.Effects[State]) {
+	st := &s.settings
+	for _, d := range st.defs {
+		if d.key == key && d.reset != nil {
+			s.commitField(fx)
+			d.reset()
+			st.resetSize()
+			st.shell, st.cmd = flatui.TextField{}, flatui.TextField{}
+			st.shell.InsertText(st.cfg.Terminal.Shell)
+			st.cmd.InsertText(st.cfg.Agents.Command)
+			s.saveSettings(fx)
+			return
+		}
+	}
+}
+
+// addExtensionLanguage makes files ending in ext open in lang.
+func (s *State) addExtensionLanguage(ext, lang string, fx flatte.Effects[State]) {
+	canonical, ok := syntax.ResolveLanguage(lang)
+	if !ok {
+		return
+	}
+	lang = canonical
+	c := &s.settings.cfg
+	c.LanguageExtensions = cloneStringMap(c.LanguageExtensions)
+	if c.LanguageExtensions == nil {
+		c.LanguageExtensions = map[string]string{}
+	}
+	c.LanguageExtensions[ext] = lang
+	s.settings.addExt = flatui.TextField{}
+	s.refreshLanguages(fx)
+	s.saveSettings(fx)
+}
+
+// normalExt is an extension as typed ("rs", ".RS") as the settings keep
+// it (".rs"); ok is false for one that cannot be.
+func normalExt(v string) (string, bool) {
+	v = strings.ToLower(strings.TrimSpace(v))
+	v = "." + strings.TrimLeft(v, ".")
+	if v == "." || strings.ContainsAny(v, " /\\\t*?") || strings.Count(v, ".") > 1 {
+		return "", false
+	}
+	return v, true
 }
 
 // scrollSettings scrolls the page by the wheel, within its content.
@@ -219,6 +316,35 @@ func (s *State) settingsClick(m flatte.MouseEvent, fx flatte.Effects[State]) boo
 		return false
 	}
 	st := &s.settings
+	if m.Target == idSettingsOpenFile || m.Target == idSettingsRevealFile {
+		s.openSettingsFile(m.Target == idSettingsRevealFile, fx)
+		return true
+	}
+	if key, ok := strings.CutPrefix(m.Target, setPrefix); ok {
+		if k, reset := strings.CutSuffix(key, resetSuffix); reset {
+			s.resetSetting(k, fx)
+			return true
+		}
+		if key == keyLanguageAdd+addPickSuffix {
+			s.commitField(fx)
+			ext, ok := normalExt(st.addExt.Value)
+			if !ok {
+				s.notice = "Type an extension first, like .rs"
+				return true
+			}
+			s.openLanguageForExt(ext, m.Target)
+			return true
+		}
+	}
+	if m.Target == keySettingsSearch {
+		if st.field != keySettingsSearch {
+			s.commitField(fx)
+		}
+		st.field = keySettingsSearch
+		s.focus.Select(int(PaneEditor))
+		s.inputEvent(m, fx)
+		return true
+	}
 	if id, ok := strings.CutPrefix(m.Target, setGroupPrefix); ok {
 		s.showGroup(id, fx)
 		s.focus.Select(int(PaneEditor))
@@ -279,7 +405,7 @@ func (s *State) settingsClick(m flatte.MouseEvent, fx flatte.Effects[State]) boo
 			return true
 		}
 		fallthrough
-	case keyShell, keyAgentCommand, keyTextSize, keyCodeSize:
+	case keyShell, keyAgentCommand, keyTextSize, keyCodeSize, keyLanguageAdd:
 		if st.field != key {
 			s.commitField(fx)
 		}
@@ -297,6 +423,10 @@ func (s *State) settingsClick(m flatte.MouseEvent, fx flatte.Effects[State]) boo
 
 func (st *settingsState) fieldOf(key string) *flatui.TextField {
 	switch key {
+	case keySettingsSearch:
+		return &st.query
+	case keyLanguageAdd:
+		return &st.addExt
 	case keyShell:
 		return &st.shell
 	case keyTextSize:
@@ -320,6 +450,9 @@ func (s *State) commitField(fx flatte.Effects[State]) {
 	}
 	v := strings.TrimSpace(st.fieldOf(st.field).Value)
 	switch st.field {
+	case keySettingsSearch, keyLanguageAdd:
+		st.field = "" // they keep their text; nothing to save
+		return
 	case keyShell:
 		st.cfg.Terminal.Shell = v
 	case keyAgentCommand:
@@ -345,8 +478,32 @@ func (s *State) commitField(fx flatte.Effects[State]) {
 // whether it used the key.
 func (s *State) settingsKey(k flatte.KeyEvent, fx flatte.Effects[State]) bool {
 	st := &s.settings
-	if !s.settingsShown() || st.field == "" {
+	if !s.settingsShown() {
 		return false
+	}
+	if st.field == "" {
+		// ↑ and ↓ move through the groups.
+		if (k.Key == flatte.KeyUp || k.Key == flatte.KeyDown) && k.Mod == 0 && s.activeOverlay() == overlayNone {
+			i := 0
+			for j, g := range settingsGroups {
+				if g.id == st.shownGroup() {
+					i = j
+				}
+			}
+			if k.Key == flatte.KeyUp {
+				i = max(i-1, 0)
+			} else {
+				i = min(i+1, len(settingsGroups)-1)
+			}
+			s.showGroup(settingsGroups[i].id, fx)
+			return true
+		}
+		return false
+	}
+	if st.field == keySettingsSearch && k.Key == flatte.KeyEscape {
+		s.cancelFieldPaste(&st.query)
+		st.query, st.field = flatui.TextField{}, "" // Esc ends the search
+		return true
 	}
 	switch {
 	case k.Key == flatte.KeyEnter, k.Key == flatte.KeyEscape, k.Key == flatte.KeyTab:
@@ -366,8 +523,14 @@ func (s *State) settingsPage(g bool) layout.Node {
 	// left, the control at the right.
 	// A page too narrow for a name and its control side by side stacks them.
 	narrow := s.rects[idSettingsView].W > 0 && s.rects[idSettingsView].W < settingsStackCols
-	row := func(key, name, about string, control layout.Node) layout.Node {
-		return kit.Setting{ID: setPrefix + "row:" + key, Name: name, Description: about, Control: control, Stacked: narrow}.Layout()
+	row := func(d settingDef) layout.Node {
+		control := d.control()
+		if d.changed {
+			// A changed setting says so, and goes back to its default.
+			reset := kit.Action{ID: setPrefix + d.key + resetSuffix, Icon: layout.IconRepeat, Glyph: "↺", Tooltip: "Reset to default"}.Layout()
+			control = layout.Row{NodeBase: layout.NodeBase{Gap: 1}, Align: layout.AlignCenter, Children: []layout.Node{reset, control}}
+		}
+		return kit.Setting{ID: setPrefix + "row:" + d.key, Name: d.name, Description: d.about, Control: control, Stacked: narrow}.Layout()
 	}
 	toggle := func(key string, on bool) layout.Node {
 		return layout.Toggle{NodeBase: layout.NodeBase{ID: setPrefix + key}, Kind: layout.ToggleSwitch, Checked: on}
@@ -417,75 +580,97 @@ func (s *State) settingsPage(g bool) layout.Node {
 		return field(key, f, systemFontName(key))
 	}
 	sizes := "In points (" + formatPoints(config.MinFontSize) + "–" + formatPoints(config.MaxFontSize) + "; "
-	section := func(title string, rows ...layout.Node) layout.Node {
-		return kit.Section{Title: title, Children: rows}.Layout()
-	}
-	var extensionRows []layout.Node
 	extensions := make([]string, 0, len(c.LanguageExtensions))
 	for ext := range c.LanguageExtensions {
 		extensions = append(extensions, ext)
 	}
 	sort.Strings(extensions)
-	for _, ext := range extensions {
-		lang := c.LanguageExtensions[ext]
-		remove := layout.Button{NodeBase: layout.NodeBase{ID: setPrefix + keyLanguageExtension + ":" + ext}, Label: "Remove"}
-		extensionRows = append(extensionRows, row(keyLanguageExtension+":"+ext, "Always use "+syntax.DisplayName(lang)+" for "+ext, "Used when a file has no language choice.", remove))
-	}
-	if len(extensionRows) == 0 {
-		extensionRows = append(extensionRows, layout.Label{NodeBase: layout.NodeBase{PadLeft: 1}, Text: "No extension overrides", Style: subtle})
-	}
 	shellHint := "$SHELL"
 	if sh := shell()[0]; sh != "" {
 		shellHint = sh
 	}
-	var title string
+	// The live settings, not c's copy: a reset writes through them.
+	a, e, tm, ag := &st.cfg.Appearance, &st.cfg.Editor, &st.cfg.Terminal, &st.cfg.Agents
+	defs := []settingDef{
+		{key: keyTranslucent, group: "appearance", section: "Window", name: "Translucent sidebars", about: "The files and agents panes and the header show what is behind the window, blurred (macOS window).",
+			control: func() layout.Node { return toggle(keyTranslucent, a.Translucent) }, changed: a.Translucent, reset: func() { a.Translucent = false }},
+		{key: keyDensity, group: "appearance", section: "Window", name: "Density", about: "How much room the panes, rows and controls take (window).",
+			control: func() layout.Node { return pick(keyDensity, a.Density, densityOptions) }, changed: a.Density != "", reset: func() { a.Density = "" }},
+		{key: keyFont, group: "appearance", section: "Text", name: "Interface font", about: "A font family installed on this Mac. Empty: the system font.",
+			control: func() layout.Node { return fontField(keyFont, st.font) }, changed: a.Font != "", reset: func() { a.Font = "" }},
+		{key: keyTextSize, group: "appearance", section: "Text", name: "Interface text size", about: "Menus, panes, tabs and settings. " + sizes + formatPoints(defaultTextPoints()) + " by default, window).",
+			control: func() layout.Node { return sizer(keyTextSize, "interface text") }, changed: a.FontSize > 0, reset: func() { a.FontSize = 0 }},
+		{key: keyCodeFont, group: "editor", section: "Font", name: "Code font", about: "A fixed-width font family, e.g. JetBrains Mono. Empty: the system's monospaced font.",
+			control: func() layout.Node { return fontField(keyCodeFont, st.codeFont) }, changed: a.CodeFont != "", reset: func() { a.CodeFont = "" }},
+		{key: keyCodeSize, group: "editor", section: "Font", name: "Code text size", about: "The editor and diffs. " + sizes + formatPoints(defaultCodePoints()) + " by default, window).",
+			control: func() layout.Node { return sizer(keyCodeSize, "code text") }, changed: a.CodeFontSize > 0, reset: func() { a.CodeFontSize = 0 }},
+		{key: keySpacesForTab, group: "editor", section: "Editing", name: "Insert spaces for Tab", about: "Tab inserts spaces up to the next tab stop instead of a tab character.",
+			control: func() layout.Node { return toggle(keySpacesForTab, e.SpacesForTab) }, changed: e.SpacesForTab, reset: func() { e.SpacesForTab = false }},
+		{key: keySoftWrap, group: "editor", section: "Editing", name: "Soft wrap", about: "Long lines wrap at the pane's width instead of scrolling sideways (⌥Z, or the editor's context menu).",
+			control: func() layout.Node { return toggle(keySoftWrap, e.SoftWrap) }, changed: e.SoftWrap, reset: func() { e.SoftWrap = false; s.wrapChanged() }},
+		{key: keyStepScroll, group: "editor", section: "Scrolling", name: "Line-by-line scrolling", about: "A trackpad scrolls whole lines instead of smoothly.",
+			control: func() layout.Node { return toggle(keyStepScroll, e.StepScroll) }, changed: e.StepScroll, reset: func() { e.StepScroll = false }},
+		{key: keyShell, group: "terminal", section: "Shell", name: "Shell", about: "The program new terminals run (login shell). Empty: " + shellHint + ".",
+			control: func() layout.Node { return field(keyShell, st.shell, shellHint) }, changed: tm.Shell != "", reset: func() { tm.Shell = "" }},
+		{key: keyScrollback, group: "terminal", section: "Shell", name: "Scrollback", about: "Lines a terminal keeps above the screen (new terminals).",
+			control: func() layout.Node { return choice(keyScrollback, tm.ScrollbackLines(), scrollbackOptions) },
+			changed: tm.Scrollback != 0 && tm.Scrollback != config.DefaultScrollback, reset: func() { tm.Scrollback = 0 }},
+		{key: keyAgentCommand, group: "agents", section: "Sessions", name: "Agent command", about: "What Agents ▸ New Agent Session runs in its terminal.",
+			control: func() layout.Node { return field(keyAgentCommand, st.cmd, config.DefaultAgentCommand) }, changed: ag.Command != "", reset: func() { ag.Command = "" }},
+		{key: keyWorktree, group: "agents", section: "Sessions", name: "Worktree per session", about: "Give each new agent session its own git worktree and branch, so sessions never edit the same files. Leave off when one agent orchestrates the others in a single checkout.",
+			control: func() layout.Node { return toggle(keyWorktree, ag.Worktree) }, changed: ag.Worktree, reset: func() { ag.Worktree = false }},
+	}
+	for _, ext := range extensions {
+		lang := c.LanguageExtensions[ext]
+		remove := layout.Button{NodeBase: layout.NodeBase{ID: setPrefix + keyLanguageExtension + ":" + ext}, Label: "Remove"}
+		defs = append(defs, settingDef{key: keyLanguageExtension + ":" + ext, group: "languages", section: "File extensions",
+			name: "Always use " + syntax.DisplayName(lang) + " for " + ext, about: "Used when a file has no language choice.",
+			control: func() layout.Node { return remove }})
+	}
+	addExt := st.addExt.Layout(setPrefix+keyLanguageAdd, st.field == keyLanguageAdd && s.focused() == PaneEditor)
+	addExt.Placeholder, addExt.W = ".ext", layout.Fixed(8)
+	defs = append(defs, settingDef{key: keyLanguageAdd, group: "languages", section: "File extensions", name: "Add an extension",
+		about: "Files ending in it open in the language you choose, unless a file has its own choice.",
+		control: func() layout.Node {
+			return layout.Row{NodeBase: layout.NodeBase{Gap: 1}, Align: layout.AlignCenter, Children: []layout.Node{
+				addExt, layout.Button{NodeBase: layout.NodeBase{ID: setPrefix + keyLanguageAdd + addPickSuffix}, Label: "Language…"},
+			}}
+		}})
+	st.defs = defs
+
+	// The rows: the shown group's, or, while searching, every match with
+	// its group in its section's title.
+	query := strings.ToLower(strings.TrimSpace(st.query.Value))
+	title := groupTitle(st.shownGroup())
+	if query != "" {
+		title = "Search"
+	}
 	var sections []layout.Node
-	switch st.shownGroup() {
-	case "appearance":
-		title = "Appearance"
-		sections = []layout.Node{
-			section("Window",
-				row(keyTranslucent, "Translucent sidebars", "The files and agents panes and the header show what is behind the window, blurred (macOS window).", toggle(keyTranslucent, c.Appearance.Translucent)),
-				row(keyDensity, "Density", "How much room the panes, rows and controls take (window).", pick(keyDensity, c.Appearance.Density, densityOptions))),
-			section("Text",
-				row(keyFont, "Interface font", "A font family installed on this Mac. Empty: the system font.", fontField(keyFont, st.font)),
-				row(keyTextSize, "Interface text size", "Menus, panes, tabs and settings. "+sizes+formatPoints(defaultTextPoints())+" by default, window).", sizer(keyTextSize, "interface text"))),
+	var order []string
+	bySection := map[string][]layout.Node{}
+	for _, d := range defs {
+		head := d.section
+		switch {
+		case query == "" && d.group != st.shownGroup():
+			continue
+		case query != "" && !d.matches(query):
+			continue
+		case query != "":
+			head = groupTitle(d.group) + " ▸ " + d.section
 		}
-	case "editor":
-		title = "Editor"
-		sections = []layout.Node{
-			section("Font",
-				row(keyCodeFont, "Code font", "A fixed-width font family, e.g. JetBrains Mono. Empty: the system's monospaced font.", fontField(keyCodeFont, st.codeFont)),
-				row(keyCodeSize, "Code text size", "The editor and diffs. "+sizes+formatPoints(defaultCodePoints())+" by default, window).", sizer(keyCodeSize, "code text"))),
-			section("Editing",
-				row(keySpacesForTab, "Insert spaces for Tab", "Tab inserts spaces up to the next tab stop instead of a tab character.", toggle(keySpacesForTab, c.Editor.SpacesForTab)),
-				row(keySoftWrap, "Soft wrap", "Long lines wrap at the pane's width instead of scrolling sideways (⌥Z, or the editor's context menu).", toggle(keySoftWrap, c.Editor.SoftWrap))),
-			section("Scrolling",
-				row(keyStepScroll, "Line-by-line scrolling", "A trackpad scrolls whole lines instead of smoothly.", toggle(keyStepScroll, c.Editor.StepScroll))),
+		if _, ok := bySection[head]; !ok {
+			order = append(order, head)
 		}
-	case "languages":
-		title = "Languages"
-		sections = []layout.Node{section("File extensions", extensionRows...)}
-	case "terminal":
-		title = "Terminal"
-		sections = []layout.Node{
-			section("Shell",
-				row(keyShell, "Shell", "The program new terminals run (login shell). Empty: "+shellHint+".", field(keyShell, st.shell, shellHint)),
-				row(keyScrollback, "Scrollback", "Lines a terminal keeps above the screen (new terminals).", choice(keyScrollback, c.Terminal.ScrollbackLines(), scrollbackOptions))),
-		}
-	case "agents":
-		title = "Agents"
-		sections = []layout.Node{
-			section("Sessions",
-				row(keyAgentCommand, "Agent command", "What Agents ▸ New Agent Session runs in its terminal.", field(keyAgentCommand, st.cmd, config.DefaultAgentCommand)),
-				row(keyWorktree, "Worktree per session", "Give each new agent session its own git worktree and branch, so sessions never edit the same files. Leave off when one agent orchestrates the others in a single checkout.", toggle(keyWorktree, c.Agents.Worktree))),
-		}
+		bySection[head] = append(bySection[head], row(d))
+	}
+	for _, head := range order {
+		sections = append(sections, kit.Section{Title: head, Children: bySection[head], Card: true}.Layout())
+	}
+	if len(sections) == 0 {
+		sections = append(sections, layout.Label{NodeBase: layout.NodeBase{PadLeft: 1}, Text: "No settings match “" + strings.TrimSpace(st.query.Value) + "”", Style: subtle})
 	}
 	kids := append([]layout.Node{
-		layout.Col{NodeBase: layout.NodeBase{PadLeft: 1}, Children: []layout.Node{ // in line with the rows
-			layout.Label{Text: title, Style: layout.TextStyle{Role: layout.TextPageTitle}},
-			layout.Label{Text: "Saved as you change them, in " + s.tildeConfig() + ".", Style: subtle, Truncate: true},
-		}},
+		layout.Label{NodeBase: layout.NodeBase{PadLeft: 1}, Text: title, Style: layout.TextStyle{Role: layout.TextPageTitle}}, // in line with the rows
 	}, sections...)
 	pad := 2
 	if g {
@@ -513,12 +698,46 @@ func (s *State) settingsPage(g bool) layout.Node {
 // settingsGroupList is the list of groups at the page's left, the shown
 // one selected.
 func (s *State) settingsGroupList() layout.Node {
-	shown := s.settings.shownGroup()
-	rows := make([]layout.Node, 0, len(settingsGroups))
+	st := &s.settings
+	shown := st.shownGroup()
+	search := st.query.Layout(keySettingsSearch, st.field == keySettingsSearch && s.focused() == PaneEditor)
+	search.Placeholder, search.W = "Search settings", layout.Grow(1)
+	rows := []layout.Node{layout.Row{NodeBase: layout.NodeBase{PadBottom: 1}, Children: []layout.Node{search}}}
 	for _, g := range settingsGroups {
-		rows = append(rows, kit.ListRow{ID: setGroupPrefix + g.id, Title: g.title, Icon: g.icon, Selected: g.id == shown, Active: s.focused() == PaneEditor, Plain: true}.Layout())
+		rows = append(rows, kit.ListRow{ID: setGroupPrefix + g.id, Title: g.title, Icon: g.icon, Selected: g.id == shown && st.query.Value == "", Active: s.focused() == PaneEditor, Plain: true}.Layout())
 	}
-	return layout.Col{NodeBase: layout.NodeBase{ID: idSettingsGroups, W: layout.Fixed(settingsGroupWidth), H: layout.Grow(1), PanePadding: true, PadTop: 1}, Children: rows}
+	// At its foot, where the settings are kept, once for every group: rows
+	// like the groups', quieter.
+	file := func(id, label, tip string, icon layout.IconName) layout.Node {
+		r := kit.ListRow{ID: id, Title: label, Icon: icon, Plain: true, TitleColor: layout.ColorSecondary}.Layout().(layout.Row)
+		r.Tooltip = tip
+		return r
+	}
+	rows = append(rows, layout.NewSpacer(),
+		layout.Label{NodeBase: layout.NodeBase{PadLeft: 1, PadBottom: 1}, Text: "Saved as you change them", Style: layout.TextStyle{Role: layout.TextMeta}, Truncate: true},
+		file(idSettingsOpenFile, "Open settings.json", s.tildeConfig(), layout.IconFile),
+		file(idSettingsRevealFile, "Reveal in Finder", "Show the settings file in Finder", layout.IconFolder),
+	)
+	return layout.Col{NodeBase: layout.NodeBase{ID: idSettingsGroups, W: layout.Fixed(settingsGroupWidth), H: layout.Grow(1), PanePadding: true, PadTop: 1, PadBottom: 1}, Children: rows}
+}
+
+// openSettingsFile opens the settings file in the editor, or shows it in
+// Finder (reveal); one not written yet is said so.
+func (s *State) openSettingsFile(reveal bool, fx flatte.Effects[State]) {
+	p := s.settings.path
+	if p == "" {
+		s.notice = "Settings are not saved to a file here"
+		return
+	}
+	if _, err := os.Stat(p); err != nil {
+		s.notice = "No settings file yet: it is written when a setting changes"
+		return
+	}
+	if reveal {
+		s.revealOnDisk(p, fx)
+		return
+	}
+	s.openPath(p, fx)
 }
 
 // settingsStackCols is the page's width, in columns, below which a

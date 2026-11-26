@@ -285,7 +285,13 @@ func (s *State) menu(id string, fx flatte.Effects[State]) {
 		}
 	case mSave:
 		s.save(fx)
-	case mUndo, mRedo, mCut, mCopy, mPaste, mSelectAll, mFind, mReplace, mFindNext, mFindPrev, mNextMatch:
+	case mFind:
+		if s.settingsShown() { // the settings' search
+			s.focusSettingsSearch(fx)
+			return
+		}
+		s.editMenu(id, fx)
+	case mUndo, mRedo, mCut, mCopy, mPaste, mSelectAll, mReplace, mFindNext, mFindPrev, mNextMatch:
 		s.editMenu(id, fx)
 	case mLanguage:
 		s.openLanguage()

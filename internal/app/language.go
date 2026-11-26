@@ -27,14 +27,17 @@ const (
 )
 
 type languagePicker struct {
-	open   bool
-	root   string
-	path   string
-	query  flatui.TextField
-	items  []languageItem
-	hits   []fuzzy.Hit
-	cursor int
-	top    int
+	open bool
+	root string
+	path string
+	// ext, when set, is the extension the choice is for (Settings ▸
+	// Languages ▸ Add), anchored at anchor, instead of the open file.
+	ext, anchor string
+	query       flatui.TextField
+	items       []languageItem
+	hits        []fuzzy.Hit
+	cursor      int
+	top         int
 }
 
 type languageItem struct {
@@ -118,6 +121,27 @@ func languageLabels(items []languageItem) []string {
 	return labels
 }
 
+// openLanguageForExt picks the language files ending in ext always use,
+// below the control anchor.
+func (s *State) openLanguageForExt(ext, anchor string) {
+	s.closeOverlay()
+	q := languagePicker{open: true, root: s.root, ext: ext, anchor: anchor}
+	q.items = append(q.items, languageItem{name: syntax.PlainText, label: syntax.DisplayName(syntax.PlainText)})
+	for _, lang := range syntax.Languages() {
+		q.items = append(q.items, languageItem{name: lang.Name, label: lang.Label})
+	}
+	q.hits = fuzzy.Rank("", languageLabels(q.items), 0)
+	if cur, ok := s.settings.cfg.LanguageExtensions[ext]; ok {
+		for i, hit := range q.hits {
+			if q.items[hit.Index].name == cur {
+				q.cursor = i
+			}
+		}
+	}
+	q.top = max(q.cursor-languageRows+1, 0)
+	s.language = q
+}
+
 func (s *State) closeLanguage() {
 	s.cancelFieldPaste(&s.language.query)
 	s.language = languagePicker{}
@@ -165,6 +189,13 @@ func (q *languagePicker) move(n int) {
 
 func (s *State) chooseLanguage(always bool, fx flatte.Effects[State]) {
 	q := &s.language
+	if q.ext != "" {
+		if s.root == q.root && q.cursor >= 0 && q.cursor < len(q.hits) {
+			s.addExtensionLanguage(q.ext, q.items[q.hits[q.cursor].Index].name, fx)
+		}
+		s.closeLanguage()
+		return
+	}
 	if s.root != q.root || s.file.path != q.path || !s.file.ready() || q.cursor < 0 || q.cursor >= len(q.hits) {
 		s.closeLanguage()
 		return
@@ -334,9 +365,13 @@ func (s *State) languagePanel(frameW int, g bool, _ *theme.Palette) layout.Node 
 		rows = append(rows, layout.Label{NodeBase: layout.NodeBase{H: layout.RowSize(), PadLeft: 1}, Text: "No matching languages", Style: subtle})
 	}
 	children := []layout.Node{field, &layout.Spacer{NodeBase: layout.NodeBase{H: layout.Points(4)}}, layout.Col{Children: rows}}
-	if ext := filepath.Ext(q.path); ext != "" {
+	anchor := idLanguageAnchor
+	if q.anchor != "" {
+		anchor = q.anchor
+	}
+	if ext := filepath.Ext(q.path); ext != "" && q.ext == "" {
 		btn := layout.Button{NodeBase: layout.NodeBase{ID: idLanguageAlways}, Label: "Always for " + strings.ToLower(ext), Disabled: len(q.hits) == 0}
 		children = append(children, layout.Row{NodeBase: layout.NodeBase{H: layout.RowSize(), PadLeft: 1, PadRight: 1}, Children: []layout.Node{layout.NewSpacer(), btn}})
 	}
-	return kit.Popover{ID: idLanguagePanel, Anchor: idLanguageAnchor, Width: pickerWidth(frameW, g), Children: children}.Layout()
+	return kit.Popover{ID: idLanguagePanel, Anchor: anchor, Width: pickerWidth(frameW, g), Children: children}.Layout()
 }

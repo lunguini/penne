@@ -287,11 +287,125 @@ func TestSettingsGroupsListOnTheLeft(t *testing.T) {
 	if s.settings.shownGroup() != "languages" || s.settings.scroll.at != 0 {
 		t.Fatalf("group %q scroll %v", s.settings.shownGroup(), s.settings.scroll.at)
 	}
-	if !strings.Contains(frameText(d.Frame()), "No extension overrides") {
+	if !strings.Contains(frameText(d.Frame()), "Add an extension") {
 		t.Fatalf("the Languages group does not show:\n%s", frameText(d.Frame()))
 	}
 	s.settings.group = "nonsense"
 	if s.settings.shownGroup() != "appearance" {
 		t.Fatal("an unknown group does not fall back to the first")
+	}
+}
+
+func TestSettingsSearchFindsAcrossGroups(t *testing.T) {
+	freshSettings(t)
+	d, _ := editing(t, "long.txt")
+	s := d.State()
+	d.Send(cmdKey(','))
+	d.Resize(160, 60)
+	d.Send(flatte.MenuEvent{ID: mFind})
+	if s.settings.field != keySettingsSearch {
+		t.Fatal("⌘F did not focus the search")
+	}
+	typeText(d, "font")
+	frame := frameText(d.Frame())
+	for _, want := range []string{"Search", "Interface font", "Code font"} {
+		if !strings.Contains(frame, want) {
+			t.Fatalf("search lacks %q:\n%s", want, frame)
+		}
+	}
+	if strings.Contains(frame, "Worktree per session") || strings.Contains(frame, "Translucent sidebars") {
+		t.Fatalf("search shows settings that do not match:\n%s", frame)
+	}
+	typeText(d, " zzz")
+	if !strings.Contains(frameText(d.Frame()), "No settings match") {
+		t.Fatalf("no empty state:\n%s", frameText(d.Frame()))
+	}
+	d.Send(key(flatte.KeyEscape))
+	if s.settings.query.Value != "" || s.settings.field != "" {
+		t.Fatal("Esc did not end the search")
+	}
+	// ↑/↓ move through the groups while no field has focus.
+	d.Send(key(flatte.KeyDown))
+	if s.settings.shownGroup() != "editor" {
+		t.Fatalf("↓ showed %q", s.settings.shownGroup())
+	}
+	d.Send(key(flatte.KeyUp))
+	d.Send(key(flatte.KeyUp))
+	if s.settings.shownGroup() != "appearance" {
+		t.Fatalf("↑ showed %q", s.settings.shownGroup())
+	}
+}
+
+func TestAChangedSettingResets(t *testing.T) {
+	path := freshSettings(t)
+	d, _ := editing(t, "long.txt")
+	s := d.State()
+	d.Send(cmdKey(','))
+	s.settings.group = "agents"
+	d.Resize(160, 60)
+	if strings.Contains(frameText(d.Frame()), "↺") {
+		t.Fatal("a default setting offers a reset")
+	}
+	nth(t, d, "[○ ]", 0) // worktree on
+	if !s.settings.cfg.Agents.Worktree || !strings.Contains(frameText(d.Frame()), "↺") {
+		t.Fatalf("no reset for a changed setting:\n%s", frameText(d.Frame()))
+	}
+	nth(t, d, "↺", 0)
+	d.Settle()
+	if s.settings.cfg.Agents.Worktree {
+		t.Fatal("reset did not turn it off")
+	}
+	if c, _ := config.Load(path); c.Agents.Worktree {
+		t.Fatal("the reset was not saved")
+	}
+	s.settings.cfg.Agents.Command = "codex"
+	s.settings.cmd.InsertText("codex")
+	s.resetSetting(keyAgentCommand, flatte.Effects[State]{})
+	if s.settings.cfg.Agents.Command != "" || s.settings.cmd.Value != "" {
+		t.Fatalf("command %q field %q", s.settings.cfg.Agents.Command, s.settings.cmd.Value)
+	}
+}
+
+func TestLanguagesAddsAnExtension(t *testing.T) {
+	path := freshSettings(t)
+	d, _ := editing(t, "long.txt")
+	s := d.State()
+	d.Send(cmdKey(','))
+	s.settings.group = "languages"
+	d.Resize(160, 60)
+	nth(t, d, "Language…", 0)
+	if s.language.open || !strings.Contains(s.notice, "extension") {
+		t.Fatalf("no extension: open %v notice %q", s.language.open, s.notice)
+	}
+	nth(t, d, ".ext", 0)
+	typeText(d, "ZZ")
+	nth(t, d, "Language…", 0)
+	if !s.language.open || s.language.ext != ".zz" {
+		t.Fatalf("picker open %v ext %q", s.language.open, s.language.ext)
+	}
+	typeText(d, "python")
+	d.Send(key(flatte.KeyEnter))
+	if s.language.open || s.settings.cfg.LanguageExtensions[".zz"] != "python" {
+		t.Fatalf("not added: %v", s.settings.cfg.LanguageExtensions)
+	}
+	d.Settle()
+	if c, _ := config.Load(path); c.LanguageExtensions[".zz"] != "python" {
+		t.Fatalf("not saved: %v", c.LanguageExtensions)
+	}
+	if !strings.Contains(frameText(d.Frame()), "Always use Python for .zz") || s.settings.addExt.Value != "" {
+		t.Fatalf("not listed, or the field kept its text:\n%s", frameText(d.Frame()))
+	}
+}
+
+func TestNormalExt(t *testing.T) {
+	for in, want := range map[string]string{"rs": ".rs", ".RS": ".rs", " ..go ": ".go"} {
+		if got, ok := normalExt(in); !ok || got != want {
+			t.Errorf("normalExt(%q) = %q %v", in, got, ok)
+		}
+	}
+	for _, bad := range []string{"", ".", "a b", "a/b", "tar.gz", "*"} {
+		if _, ok := normalExt(bad); ok {
+			t.Errorf("normalExt(%q) ok", bad)
+		}
 	}
 }
