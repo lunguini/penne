@@ -1,14 +1,14 @@
  project                                           Go to file…     ^P                        Files   Terminal   Agents
- FILES               +  │ main.go ✕                                             cmd › demo │ AGENTS
-  ▸ build               │   1   package main                                               │ No agent sessions
+  FILES              +  │ main.go ✕                                             cmd › demo │  AGENTS
+  ▸ build               │   1   package main                                               │  No agent sessions
   ▾ cmd                 │   2                                                              │
-    ▾ demo              │   3   import "fmt"                                               │ Connect Claude Code to see
-        main.go         │   4                                                              │ each claude session in
-  ▸ docs                │   5   func main() {                                              │ Penne's terminals here,
-    .gitignore          │   6       fmt.Println("hello, penne")                            │ with its exact state.
-    logo.bin            │   7   }                                                          │
-    long.txt            │                                                                  │ [ Connect Claude Code… ]
-    README.md           │                                                                  │
+    ▾ demo              │   3   import "fmt"                                               │  Connect Claude Code to
+        main.go         │   4                                                              │  see each claude session
+  ▸ docs                │   5   func main() {                                              │  in Penne's terminals
+    .gitignore          │   6       fmt.Println("hello, penne")                            │  here, with its exact
+    logo.bin            │   7   }                                                          │  state.
+    long.txt            │                                                                  │
+    README.md           │                                                                  │  [ Connect Claude Code… ]
                         │                                                                  │
                         │                                                                  │
                         │                                                                  │

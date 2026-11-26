@@ -450,6 +450,7 @@ func (s *State) termHeader(pn int, tm *terminal, active, g bool) layout.Node {
 	header := h.Layout().(layout.Row)
 	if h.Title == "" {
 		header.Children = header.Children[1:] // no room kept for a caption
+		header.PadLeft = 1                    // nor the caption's inset: the tabs start the bar
 	}
 	if t.splits.onTop(pn) {
 		header.Box.Resize = layout.ResizeRows

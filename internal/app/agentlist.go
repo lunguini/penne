@@ -230,7 +230,9 @@ func (s *State) agentsBody(g bool) layout.Node {
 	a := &s.agents
 	shown := s.shownSessions()
 	note := func(n layout.Node) layout.Node {
-		return layout.Col{NodeBase: layout.NodeBase{W: layout.Grow(1), H: layout.Grow(1), PanePadding: true}, Children: []layout.Node{n}}
+		// Inset a row's own step inside the body's, in line with the title.
+		inset := layout.Col{NodeBase: layout.NodeBase{W: layout.Grow(1), PadLeft: 1, PadRight: 1}, Children: []layout.Node{n}}
+		return layout.Col{NodeBase: layout.NodeBase{W: layout.Grow(1), H: layout.Grow(1), PanePadding: true}, Children: []layout.Node{inset}}
 	}
 	switch {
 	case a.err != nil:

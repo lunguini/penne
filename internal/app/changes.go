@@ -374,7 +374,7 @@ func (s *State) changesPage(cl *changeList, g bool, p *theme.Palette) layout.Nod
 	if g {
 		refresh.H = layout.ControlSize()
 	}
-	head := layout.Row{NodeBase: layout.NodeBase{H: h, PadLeft: 1, PadRight: 1, Gap: 1}, Align: layout.AlignCenter, Children: []layout.Node{
+	head := layout.Row{NodeBase: layout.NodeBase{H: h, PadLeft: 2, PadRight: 1, Gap: 1}, Align: layout.AlignCenter, Children: []layout.Node{
 		layout.Label{NodeBase: layout.NodeBase{W: layout.Grow(1)}, Text: changesSummary(cl), Style: subtle, Truncate: true},
 		refresh,
 	}}
