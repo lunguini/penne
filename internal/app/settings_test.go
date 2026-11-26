@@ -57,6 +57,7 @@ func TestSettingsPageOpensAndSaves(t *testing.T) {
 	d, _ := editing(t, "long.txt")
 	s := d.State()
 	d.Send(cmdKey(','))
+	s.settings.group = "agents"
 	d.Resize(120, 80) // the whole page in view
 	if !s.settingsShown() || s.tabName(settingsTab) != "Settings" || !strings.Contains(frameText(d.Frame()), "Worktree per session") {
 		t.Fatalf("settings not shown:\n%s", frameText(d.Frame()))
@@ -66,8 +67,12 @@ func TestSettingsPageOpensAndSaves(t *testing.T) {
 			t.Fatal("the settings page joined the recent files")
 		}
 	}
-	nth(t, d, "[○ ]", 4) // the fifth switch: worktree per session
+	nth(t, d, "[○ ]", 0) // the group's one switch: worktree per session
+	s.settings.group = "terminal"
+	d.Settle()
 	nth(t, d, "1,000", 0)
+	s.settings.group = "agents"
+	d.Settle()
 	c, err := config.Load(path)
 	if err != nil || !c.Agents.Worktree || c.Terminal.Scrollback != 1000 {
 		t.Fatalf("saved %+v %v", c, err)
@@ -186,6 +191,8 @@ func TestSettingsPageScrolls(t *testing.T) {
 	d, _ := editing(t, "long.txt")
 	s := d.State()
 	d.Send(cmdKey(','))
+	s.settings.group = "agents"
+	d.Resize(120, 20) // shorter than the group
 	d.Settle()
 	r := s.rects[idSettingsView]
 	for range 20 {
@@ -256,5 +263,35 @@ func TestEscapeOnPagesGoesBackToTheFiles(t *testing.T) {
 	d.Send(key(flatte.KeyEscape))
 	if s := d.State(); s.focused() != PaneTree {
 		t.Fatalf("empty editor then Escape: focus %v", s.focused())
+	}
+}
+
+func TestSettingsGroupsListOnTheLeft(t *testing.T) {
+	freshSettings(t)
+	d, _ := editing(t, "long.txt")
+	s := d.State()
+	d.Send(cmdKey(','))
+	d.Resize(140, 50)
+	d.Settle()
+	frame := frameText(d.Frame())
+	for _, want := range []string{"Appearance", "Editor", "Languages", "Agents", "Translucent sidebars"} {
+		if !strings.Contains(frame, want) {
+			t.Fatalf("frame lacks %q:\n%s", want, frame)
+		}
+	}
+	if strings.Contains(frame, "Worktree per session") {
+		t.Fatal("another group's settings show")
+	}
+	s.settings.scroll.at = 3
+	nth(t, d, "Languages", 0)
+	if s.settings.shownGroup() != "languages" || s.settings.scroll.at != 0 {
+		t.Fatalf("group %q scroll %v", s.settings.shownGroup(), s.settings.scroll.at)
+	}
+	if !strings.Contains(frameText(d.Frame()), "No extension overrides") {
+		t.Fatalf("the Languages group does not show:\n%s", frameText(d.Frame()))
+	}
+	s.settings.group = "nonsense"
+	if s.settings.shownGroup() != "appearance" {
+		t.Fatal("an unknown group does not fall back to the first")
 	}
 }

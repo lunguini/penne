@@ -280,6 +280,7 @@ func TestSoftWrapSetting(t *testing.T) {
 	}
 	// The Settings page shows and turns it off.
 	d.Send(cmdKey(','))
+	s.settings.group = "editor"
 	d.Resize(120, 72)
 	nth(t, d, "[ ●]", 0) // the one switch on
 	d.Settle()

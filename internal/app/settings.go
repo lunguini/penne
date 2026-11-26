@@ -25,7 +25,28 @@ const (
 	idOpenSettings    = "settings.open"
 	idSettingsView    = "settings.view"    // the page's scrolled window
 	idSettingsContent = "settings.content" // all of the page
+	idSettingsGroups  = "settings.groups"  // the list of groups
+	setGroupPrefix    = "setgroup:"        // a group in the list: setgroup:<id>
 )
+
+// settingsGroup is one entry of the page's list: its settings show beside
+// it.
+type settingsGroup struct {
+	id, title string
+	icon      layout.IconName
+}
+
+// settingsGroups are the page's groups, in the list's order.
+var settingsGroups = []settingsGroup{
+	{"appearance", "Appearance", layout.IconEqualizer},
+	{"editor", "Editor", layout.IconFile},
+	{"languages", "Languages", layout.IconLibrary},
+	{"terminal", "Terminal", layout.IconTerminal},
+	{"agents", "Agents", layout.IconSparkle},
+}
+
+// settingsGroupWidth is the list's width, in columns.
+const settingsGroupWidth = 22
 
 // Setting keys.
 const (
@@ -60,6 +81,27 @@ type settingsState struct {
 	scroll                         glide // where the page is scrolled
 	fonts                          fontList
 	fontPick                       fontPicker
+	group                          string // the group shown ("": the first)
+}
+
+// shownGroup is the group whose settings show.
+func (st *settingsState) shownGroup() string {
+	for _, g := range settingsGroups {
+		if g.id == st.group {
+			return g.id
+		}
+	}
+	return settingsGroups[0].id
+}
+
+// showGroup shows group id's settings from their top.
+func (s *State) showGroup(id string, fx flatte.Effects[State]) {
+	st := &s.settings
+	s.commitField(fx)
+	s.closeFontPicker()
+	if st.shownGroup() != id {
+		st.group, st.scroll = id, glide{}
+	}
 }
 
 // scrollSettings scrolls the page by the wheel, within its content.
@@ -177,6 +219,11 @@ func (s *State) settingsClick(m flatte.MouseEvent, fx flatte.Effects[State]) boo
 		return false
 	}
 	st := &s.settings
+	if id, ok := strings.CutPrefix(m.Target, setGroupPrefix); ok {
+		s.showGroup(id, fx)
+		s.focus.Select(int(PaneEditor))
+		return true
+	}
 	key, ok := strings.CutPrefix(m.Target, setPrefix)
 	if !ok {
 		s.commitField(fx) // a press elsewhere leaves a field
@@ -317,8 +364,10 @@ func (s *State) settingsPage(g bool) layout.Node {
 	c := st.cfg
 	// kit.Setting rows in kit.Sections: the name and what it does on the
 	// left, the control at the right.
+	// A page too narrow for a name and its control side by side stacks them.
+	narrow := s.rects[idSettingsView].W > 0 && s.rects[idSettingsView].W < settingsStackCols
 	row := func(key, name, about string, control layout.Node) layout.Node {
-		return kit.Setting{ID: setPrefix + "row:" + key, Name: name, Description: about, Control: control}.Layout()
+		return kit.Setting{ID: setPrefix + "row:" + key, Name: name, Description: about, Control: control, Stacked: narrow}.Layout()
 	}
 	toggle := func(key string, on bool) layout.Node {
 		return layout.Toggle{NodeBase: layout.NodeBase{ID: setPrefix + key}, Kind: layout.ToggleSwitch, Checked: on}
@@ -389,30 +438,55 @@ func (s *State) settingsPage(g bool) layout.Node {
 	if sh := shell()[0]; sh != "" {
 		shellHint = sh
 	}
-	kids := []layout.Node{
+	var title string
+	var sections []layout.Node
+	switch st.shownGroup() {
+	case "appearance":
+		title = "Appearance"
+		sections = []layout.Node{
+			section("Window",
+				row(keyTranslucent, "Translucent sidebars", "The files and agents panes and the header show what is behind the window, blurred (macOS window).", toggle(keyTranslucent, c.Appearance.Translucent)),
+				row(keyDensity, "Density", "How much room the panes, rows and controls take (window).", pick(keyDensity, c.Appearance.Density, densityOptions))),
+			section("Text",
+				row(keyFont, "Interface font", "A font family installed on this Mac. Empty: the system font.", fontField(keyFont, st.font)),
+				row(keyTextSize, "Interface text size", "Menus, panes, tabs and settings. "+sizes+formatPoints(defaultTextPoints())+" by default, window).", sizer(keyTextSize, "interface text"))),
+		}
+	case "editor":
+		title = "Editor"
+		sections = []layout.Node{
+			section("Font",
+				row(keyCodeFont, "Code font", "A fixed-width font family, e.g. JetBrains Mono. Empty: the system's monospaced font.", fontField(keyCodeFont, st.codeFont)),
+				row(keyCodeSize, "Code text size", "The editor and diffs. "+sizes+formatPoints(defaultCodePoints())+" by default, window).", sizer(keyCodeSize, "code text"))),
+			section("Editing",
+				row(keySpacesForTab, "Insert spaces for Tab", "Tab inserts spaces up to the next tab stop instead of a tab character.", toggle(keySpacesForTab, c.Editor.SpacesForTab)),
+				row(keySoftWrap, "Soft wrap", "Long lines wrap at the pane's width instead of scrolling sideways (⌥Z, or the editor's context menu).", toggle(keySoftWrap, c.Editor.SoftWrap))),
+			section("Scrolling",
+				row(keyStepScroll, "Line-by-line scrolling", "A trackpad scrolls whole lines instead of smoothly.", toggle(keyStepScroll, c.Editor.StepScroll))),
+		}
+	case "languages":
+		title = "Languages"
+		sections = []layout.Node{section("File extensions", extensionRows...)}
+	case "terminal":
+		title = "Terminal"
+		sections = []layout.Node{
+			section("Shell",
+				row(keyShell, "Shell", "The program new terminals run (login shell). Empty: "+shellHint+".", field(keyShell, st.shell, shellHint)),
+				row(keyScrollback, "Scrollback", "Lines a terminal keeps above the screen (new terminals).", choice(keyScrollback, c.Terminal.ScrollbackLines(), scrollbackOptions))),
+		}
+	case "agents":
+		title = "Agents"
+		sections = []layout.Node{
+			section("Sessions",
+				row(keyAgentCommand, "Agent command", "What Agents ▸ New Agent Session runs in its terminal.", field(keyAgentCommand, st.cmd, config.DefaultAgentCommand)),
+				row(keyWorktree, "Worktree per session", "Give each new agent session its own git worktree and branch, so sessions never edit the same files. Leave off when one agent orchestrates the others in a single checkout.", toggle(keyWorktree, c.Agents.Worktree))),
+		}
+	}
+	kids := append([]layout.Node{
 		layout.Col{NodeBase: layout.NodeBase{PadLeft: 1}, Children: []layout.Node{ // in line with the rows
-			layout.Label{Text: "Settings", Style: layout.TextStyle{Role: layout.TextPageTitle}},
+			layout.Label{Text: title, Style: layout.TextStyle{Role: layout.TextPageTitle}},
 			layout.Label{Text: "Saved as you change them, in " + s.tildeConfig() + ".", Style: subtle, Truncate: true},
 		}},
-		section("Appearance",
-			row(keyTranslucent, "Translucent sidebars", "The files and agents panes and the header show what is behind the window, blurred (macOS window).", toggle(keyTranslucent, c.Appearance.Translucent)),
-			row(keyDensity, "Density", "How much room the panes, rows and controls take (window).", pick(keyDensity, c.Appearance.Density, densityOptions)),
-			row(keyTextSize, "Interface text size", "Menus, panes, tabs and settings. "+sizes+formatPoints(defaultTextPoints())+" by default, window).", sizer(keyTextSize, "interface text")),
-			row(keyCodeSize, "Code text size", "The editor, diffs and terminals. "+sizes+formatPoints(defaultCodePoints())+" by default, window).", sizer(keyCodeSize, "code text")),
-			row(keyFont, "Interface font", "A font family installed on this Mac. Empty: the system font.", fontField(keyFont, st.font)),
-			row(keyCodeFont, "Code font", "A fixed-width font family, e.g. JetBrains Mono. Empty: the system's monospaced font.", fontField(keyCodeFont, st.codeFont))),
-		section("Editor",
-			row(keySpacesForTab, "Insert spaces for Tab", "Tab inserts spaces up to the next tab stop instead of a tab character.", toggle(keySpacesForTab, c.Editor.SpacesForTab)),
-			row(keyStepScroll, "Line-by-line scrolling", "A trackpad scrolls whole lines instead of smoothly.", toggle(keyStepScroll, c.Editor.StepScroll)),
-			row(keySoftWrap, "Soft wrap", "Long lines wrap at the pane's width instead of scrolling sideways (⌥Z).", toggle(keySoftWrap, c.Editor.SoftWrap))),
-		section("Languages", extensionRows...),
-		section("Terminal",
-			row(keyShell, "Shell", "The program new terminals run (login shell). Empty: "+shellHint+".", field(keyShell, st.shell, shellHint)),
-			row(keyScrollback, "Scrollback", "Lines a terminal keeps above the screen (new terminals).", choice(keyScrollback, c.Terminal.ScrollbackLines(), scrollbackOptions))),
-		section("Agents",
-			row(keyAgentCommand, "Agent command", "What Agents ▸ New Agent Session runs in its terminal.", field(keyAgentCommand, st.cmd, config.DefaultAgentCommand)),
-			row(keyWorktree, "Worktree per session", "Give each new agent session its own git worktree and branch, so sessions never edit the same files. Leave off when one agent orchestrates the others in a single checkout.", toggle(keyWorktree, c.Agents.Worktree))),
-	}
+	}, sections...)
 	pad := 2
 	if g {
 		pad = 4
@@ -427,11 +501,29 @@ func (s *State) settingsPage(g bool) layout.Node {
 	}
 	// The content's ID is on the padded row, so the scroll's end counts the
 	// padding below the last setting.
-	return s.scrolled(layout.Scroll{
+	body := s.scrolled(layout.Scroll{
 		NodeBase: layout.NodeBase{ID: idSettingsView, W: layout.Grow(1), H: layout.Grow(1)},
 		Child:    layout.Row{NodeBase: layout.NodeBase{ID: idSettingsContent, W: layout.Grow(1), PadLeft: pad, PadRight: pad, PadTop: 1, PadBottom: 1}, Children: page},
 	}, st.scroll)
+	return layout.Row{NodeBase: layout.NodeBase{W: layout.Grow(1), H: layout.Grow(1)}, Children: []layout.Node{
+		s.settingsGroupList(), vrule(g), body,
+	}}
 }
+
+// settingsGroupList is the list of groups at the page's left, the shown
+// one selected.
+func (s *State) settingsGroupList() layout.Node {
+	shown := s.settings.shownGroup()
+	rows := make([]layout.Node, 0, len(settingsGroups))
+	for _, g := range settingsGroups {
+		rows = append(rows, kit.ListRow{ID: setGroupPrefix + g.id, Title: g.title, Icon: g.icon, Selected: g.id == shown, Active: s.focused() == PaneEditor, Plain: true}.Layout())
+	}
+	return layout.Col{NodeBase: layout.NodeBase{ID: idSettingsGroups, W: layout.Fixed(settingsGroupWidth), H: layout.Grow(1), PanePadding: true, PadTop: 1}, Children: rows}
+}
+
+// settingsStackCols is the page's width, in columns, below which a
+// setting's control goes under its name.
+const settingsStackCols = 64
 
 // settingsMaxCols caps the Settings form's width, in columns.
 const settingsMaxCols = 84

@@ -135,6 +135,7 @@ func TestAlwaysLanguageForExtensionAndSettingsRemoval(t *testing.T) {
 		t.Fatalf("extension choice not applied to another file: %q", s.file.lang)
 	}
 	d.Send(cmdKey(','))
+	s.settings.group = "languages"
 	d.Resize(160, 80)
 	d.Settle()
 	if !strings.Contains(frameText(d.Frame()), "Always use Python for .zz") {

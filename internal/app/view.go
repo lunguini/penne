@@ -508,6 +508,15 @@ func hrule(g bool) layout.Node {
 	return layout.Col{NodeBase: layout.NodeBase{H: layout.Fixed(0)}}
 }
 
+// vrule separates side-by-side parts of one pane: a hairline in a window,
+// a column of │ in a terminal.
+func vrule(g bool) layout.Node {
+	if g {
+		return layout.Col{NodeBase: layout.NodeBase{W: layout.Points(separatorPoints), H: layout.Grow(1), Box: layout.Box{Fill: layout.FillSeparator}}}
+	}
+	return rule{NodeBase: layout.NodeBase{W: layout.Fixed(1), H: layout.Grow(1)}, glyph: "│"}
+}
+
 // rule is a terminal divider drawn from its solved rect.
 type rule struct {
 	layout.NodeBase

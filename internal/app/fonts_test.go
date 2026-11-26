@@ -58,6 +58,8 @@ func TestCodeFontPickerListsMonospacedFamilies(t *testing.T) {
 	fakeFonts(t, testFonts)
 	d := fontSettings(t)
 	s := d.State()
+	s.settings.group = "editor"
+	d.Settle()
 	nth(t, d, "System monospaced ▾", 0)
 	if s.activeOverlay() != overlayFont || s.settings.fontPick.key != keyCodeFont {
 		t.Fatalf("no code font picker:\n%s", frameText(d.Frame()))
@@ -142,7 +144,7 @@ func TestInterfaceFontPickerKeyboardAndMouse(t *testing.T) {
 	}
 	// A press outside closes it, also unchanged.
 	nth(t, d, "System ▾", 0)
-	nth(t, d, "Worktree per session", 0)
+	nth(t, d, "Translucent sidebars", 0)
 	if s.activeOverlay() != overlayNone || s.settings.cfg.Appearance.Font != "" {
 		t.Fatalf("press outside: overlay %v font %q", s.activeOverlay(), s.settings.cfg.Appearance.Font)
 	}
@@ -220,11 +222,14 @@ func TestMissingFontWarnsAndStaysSaved(t *testing.T) {
 	d.Resize(120, 72)
 	d.Settle()
 	frame := frameText(d.Frame())
-	if !strings.Contains(frame, "Not installed, using System") || strings.Contains(frame, "using System monospaced") {
-		t.Fatalf("no warning for the missing family alone:\n%s", frame)
+	if !strings.Contains(frame, "Not installed, using System") || !strings.Contains(frame, "Gone Sans ▾") {
+		t.Fatalf("no warning for the missing interface family:\n%s", frame)
 	}
-	if !strings.Contains(frame, "Gone Sans ▾") || !strings.Contains(frame, "menlo ▾") {
-		t.Fatalf("the saved families are not shown:\n%s", frame)
+	d.State().settings.group = "editor"
+	d.Settle()
+	frame = frameText(d.Frame())
+	if strings.Contains(frame, "Not installed") || !strings.Contains(frame, "menlo ▾") {
+		t.Fatalf("the installed code family is not shown as set:\n%s", frame)
 	}
 	// The picker marks the installed family whatever its case.
 	nth(t, d, "menlo ▾", 0)
@@ -233,6 +238,8 @@ func TestMissingFontWarnsAndStaysSaved(t *testing.T) {
 	}
 	d.Send(key(flatte.KeyEscape))
 	// Other settings save it as it is.
+	d.State().settings.group = "appearance"
+	d.Settle()
 	nth(t, d, "[○ ]", 0)
 	if c, _ := config.Load(path); c.Appearance.Font != "Gone Sans" || c.Appearance.CodeFont != "menlo" {
 		t.Fatalf("saved %+v", c.Appearance)
