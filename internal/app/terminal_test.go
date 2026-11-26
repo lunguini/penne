@@ -3,6 +3,7 @@
 package app
 
 import (
+	"context"
 	"fmt"
 	"path/filepath"
 	"slices"
@@ -254,5 +255,24 @@ func TestCommandClickOpensAPath(t *testing.T) {
 	}
 	if i := s.tabIndex(s.file.path); !s.tabs[i].preview {
 		t.Error("not a preview")
+	}
+}
+
+func TestCommandClickOpensAWebLink(t *testing.T) {
+	withShell(t, `printf 'docs https://go.dev/doc/effective_go.'`)
+	var opened string
+	old := urlOpener
+	urlOpener = func(_ context.Context, u string) error { opened = u; return nil }
+	t.Cleanup(func() { urlOpener = old })
+	d, _ := editing(t, "README.md")
+	s := d.State()
+	d.Send(cmdJ())
+	settle(t, d)
+	d.Frame()
+	r := s.rects[idTermBody]
+	d.Send(flatte.MouseEvent{X: r.X + 1 + 12, Y: r.Y, Button: flatte.MouseLeft, Action: flatte.MousePress, Mod: flatte.ModSuper})
+	settle(t, d)
+	if opened != "https://go.dev/doc/effective_go" {
+		t.Fatalf("opened %q; screen %q", opened, s.terms.current().screen.Text())
 	}
 }

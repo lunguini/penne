@@ -36,8 +36,23 @@ func (s *Screen) LinksAt(p Pos) []Link {
 		}
 		return []Link{l}
 	}
-	// A row whose last cell is taken runs on into one whose first is.
-	first, last := p.Line, p.Line
+	first, last := s.wrapped(p)
+	text := func(from, to int) ([]rune, int) { return s.rowsText(from, to, p) }
+	links := linksIn(text(first, last))
+	if first != last {
+		for _, l := range linksIn(text(p.Line, p.Line)) {
+			if !slices.Contains(links, l) {
+				links = append(links, l)
+			}
+		}
+	}
+	return links
+}
+
+// wrapped is the rows the line at p runs over: a row whose last cell is
+// taken runs on into one whose first is.
+func (s *Screen) wrapped(p Pos) (first, last int) {
+	first, last = p.Line, p.Line
 	full := func(i int) bool {
 		l := s.lineAt(i)
 		return len(l) > 0 && len(l) == s.emu.Width() && !blank(l[len(l)-1].Content)
@@ -49,34 +64,87 @@ func (s *Screen) LinksAt(p Pos) []Link {
 	for last-p.Line < maxWrapped && full(last) && begun(last+1) {
 		last++
 	}
-	text := func(from, to int) ([]rune, int) {
-		var out []rune
-		at := 0
-		for i := from; i <= to; i++ {
-			for x, c := range s.lineAt(i) {
-				if i == p.Line && x == p.Col {
-					at = len(out)
-				}
-				if c.Width == 0 && c.Content == "" && len(out) > 0 && x > 0 && s.lineAt(i)[x-1].Width == 2 {
-					continue // a wide character's second cell
-				}
-				if c.Content == "" {
-					out = append(out, ' ')
-				}
-				out = append(out, []rune(c.Content)...)
+	return first, last
+}
+
+// rowsText is rows from to to as text, and the index in it of p's cell.
+func (s *Screen) rowsText(from, to int, p Pos) ([]rune, int) {
+	var out []rune
+	at := 0
+	for i := from; i <= to; i++ {
+		for x, c := range s.lineAt(i) {
+			if i == p.Line && x == p.Col {
+				at = len(out)
 			}
-		}
-		return out, at
-	}
-	links := linksIn(text(first, last))
-	if first != last {
-		for _, l := range linksIn(text(p.Line, p.Line)) {
-			if !slices.Contains(links, l) {
-				links = append(links, l)
+			if c.Width == 0 && c.Content == "" && len(out) > 0 && x > 0 && s.lineAt(i)[x-1].Width == 2 {
+				continue // a wide character's second cell
 			}
+			if c.Content == "" {
+				out = append(out, ' ')
+			}
+			out = append(out, []rune(c.Content)...)
 		}
 	}
-	return links
+	return out, at
+}
+
+// URLAt is the web address at p: the program's hyperlink (OSC 8), or one
+// written out (http, https); "" for none.
+func (s *Screen) URLAt(p Pos) string {
+	row := s.lineAt(p.Line)
+	if p.Col < 0 || p.Col >= len(row) {
+		return ""
+	}
+	if u, err := url.Parse(row[p.Col].Link.URL); err == nil && webScheme(u.Scheme) && u.Host != "" {
+		return u.String()
+	}
+	first, last := s.wrapped(p)
+	return urlIn(s.rowsText(first, last, p))
+}
+
+func webScheme(scheme string) bool { return scheme == "http" || scheme == "https" }
+
+var webURL = regexp.MustCompile(`https?://[^\s<>"'` + "`" + `]+`)
+
+// urlIn is the web address written in text over rune i, less the
+// punctuation that ends a sentence or closes a bracket it did not open.
+func urlIn(text []rune, i int) string {
+	if i < 0 || i >= len(text) {
+		return ""
+	}
+	str := string(text)
+	b := len(string(text[:i]))
+	for _, m := range webURL.FindAllStringIndex(str, -1) {
+		if b < m[0] || b >= m[1] {
+			continue
+		}
+		u := trimURL(str[m[0]:m[1]])
+		if b >= m[0]+len(u) {
+			return "" // on the punctuation after it
+		}
+		if p, err := url.Parse(u); err != nil || p.Host == "" {
+			return ""
+		}
+		return u
+	}
+	return ""
+}
+
+func trimURL(u string) string {
+	for u != "" {
+		last := u[len(u)-1]
+		if strings.IndexByte(".,;:!?'\"*", last) >= 0 {
+			u = u[:len(u)-1]
+			continue
+		}
+		open := map[byte]byte{')': '(', ']': '[', '}': '{'}[last]
+		if open != 0 && strings.Count(u, string(open)) < strings.Count(u, string(last)) {
+			u = u[:len(u)-1]
+			continue
+		}
+		break
+	}
+	return u
 }
 
 func blank(s string) bool { return strings.TrimSpace(s) == "" }

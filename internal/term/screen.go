@@ -439,6 +439,10 @@ func (s *Screen) Paste(text string) {
 // Key sends a key press; ok is false for keys the terminal has no encoding
 // for.
 func (s *Screen) Key(k flatte.KeyEvent) (ok bool) {
+	if seq, ok := EditKey(k); ok {
+		s.emu.SendText(seq)
+		return true
+	}
 	if seq, ok := modifiedKey(k); ok {
 		s.emu.SendText(seq)
 		return true
@@ -468,6 +472,32 @@ func (s *Screen) MouseMode() bool {
 		}
 	}
 	return false
+}
+
+// EditKey is what macOS terminals send for text editing keys, as Warp and
+// iTerm's natural text editing do: Ctrl or Option+Delete deletes a word
+// (Ctrl-W, ESC DEL), ⌘+Delete the line before the cursor (Ctrl-U), Option+
+// arrows move by word (ESC b, ESC f), ⌘+arrows to the line's start and end
+// (Ctrl-A, Ctrl-E). ok is false for other keys.
+func EditKey(k flatte.KeyEvent) (seq string, ok bool) {
+	mod := k.Mod &^ flatte.ModShift
+	switch {
+	case k.Key == flatte.KeyBackspace && mod == flatte.ModCtrl:
+		return "\x17", true
+	case k.Key == flatte.KeyBackspace && mod == flatte.ModAlt:
+		return "\x1b\x7f", true
+	case k.Key == flatte.KeyBackspace && mod == flatte.ModSuper:
+		return "\x15", true
+	case k.Key == flatte.KeyLeft && mod == flatte.ModAlt:
+		return "\x1bb", true
+	case k.Key == flatte.KeyRight && mod == flatte.ModAlt:
+		return "\x1bf", true
+	case k.Key == flatte.KeyLeft && mod == flatte.ModSuper:
+		return "\x01", true
+	case k.Key == flatte.KeyRight && mod == flatte.ModSuper:
+		return "\x05", true
+	}
+	return "", false
 }
 
 // modifiedKey is xterm's encoding of a cursor, editing or function key

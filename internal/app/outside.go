@@ -179,6 +179,10 @@ func (s *State) jump(f *openFile) {
 // or the one chosen of several.
 func (s *State) openLink(tm *terminal, m flatte.MouseEvent, fx flatte.Effects[State]) {
 	x, y := s.termCell(m)
+	if u := tm.screen.URLAt(tm.screen.At(tm.back, x, y)); u != "" {
+		s.openURL(u, fx) // a web address opens in the browser
+		return
+	}
 	links := tm.screen.LinksAt(tm.screen.At(tm.back, x, y))
 	if len(links) == 0 {
 		return

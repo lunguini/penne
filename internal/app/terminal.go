@@ -402,6 +402,9 @@ func (s *State) terminalKey(k flatte.KeyEvent, fx flatte.Effects[State]) {
 		s.splitTerminal(tm, dropBottom, fx)
 	case command(k, '\\') && k.Mod.Contains(flatte.ModSuper):
 		s.splitTerminal(tm, dropRight, fx)
+	case k.Mod.Contains(flatte.ModSuper) && tm != nil && !tm.exited && isEditKey(k):
+		tm.back, tm.sel = 0, term.Span{}
+		tm.screen.Key(k) // ⌘+Delete and ⌘+arrows edit the program's line
 	case k.Mod.Contains(flatte.ModSuper):
 		s.globalKey(k, fx) // ⌘P and friends work from the terminal too
 	case tm == nil:
@@ -420,6 +423,8 @@ func (s *State) terminalKey(k flatte.KeyEvent, fx flatte.Effects[State]) {
 		tm.screen.Key(k)
 	}
 }
+
+func isEditKey(k flatte.KeyEvent) bool { _, ok := term.EditKey(k); return ok }
 
 // isTermToggle is Ctrl+` (any terminal) or ⌘J (a window).
 func isTermToggle(k flatte.KeyEvent) bool {

@@ -586,6 +586,33 @@ func (s *State) terminalHere(path string, fx flatte.Effects[State]) {
 	s.focus.Select(int(PaneTerminal))
 }
 
+// urlOpener opens a web address in the default browser (nil: none here).
+var urlOpener = func() func(ctx context.Context, u string) error {
+	name := map[string]string{"darwin": "/usr/bin/open", "linux": "xdg-open"}[runtime.GOOS]
+	if name == "" {
+		return nil
+	}
+	return func(ctx context.Context, u string) error {
+		return exec.CommandContext(ctx, name, u).Run()
+	}
+}()
+
+// openURL opens u, an http or https address, in the default browser.
+func (s *State) openURL(u string, fx flatte.Effects[State]) {
+	open := urlOpener
+	if open == nil {
+		s.notice = "Cannot open links here: " + u
+		return
+	}
+	flatte.Go(fx, "url.open",
+		func(ctx context.Context) (struct{}, error) { return struct{}{}, open(ctx, u) },
+		func(s *State, _ struct{}, err error) {
+			if err != nil {
+				s.notice = "Could not open " + u
+			}
+		})
+}
+
 // revealer shows a path in the system's file manager (nil: none here).
 var revealer = func() func(ctx context.Context, path string) error {
 	if runtime.GOOS != "darwin" {
