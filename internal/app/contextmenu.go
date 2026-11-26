@@ -121,6 +121,7 @@ func (s *State) codeMenu() []flatte.MenuItem {
 		item(mFind, "Find…", cmdChord('f')),
 		item(mReplace, "Replace…", cmdChord('f', flatte.ModAlt)),
 		item(mNextMatch, "Add Next Occurrence", cmdChord('d')),
+		sep, s.softWrapItem(),
 		sep, changes, copyPath, sep,
 	}, s.splitItems(false)...)
 }

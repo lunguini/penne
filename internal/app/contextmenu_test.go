@@ -276,3 +276,33 @@ func TestAgentContextMenu(t *testing.T) {
 		t.Error("no menu on the pane")
 	}
 }
+
+func TestEditorContextMenuTogglesSoftWrap(t *testing.T) {
+	withState(t)
+	d := launch(t, restoreRoot(t, map[string]string{"a.txt": "alpha\n"}))
+	openAll(t, d, "a.txt")
+	s := d.State()
+	var wrap flatte.MenuItem
+	for _, it := range ContextMenu(s, idEditorBody) {
+		if it.ID == mSoftWrap {
+			wrap = it
+		}
+	}
+	if wrap.Label != "Soft Wrap" || wrap.Checked {
+		t.Fatalf("soft wrap item = %+v", wrap)
+	}
+	b := s.editorBody
+	choose(t, d, idEditorBody, b.X+8, b.Y, mSoftWrap)
+	if !s.settings.cfg.Editor.SoftWrap {
+		t.Fatal("the context menu did not turn soft wrap on")
+	}
+	for _, it := range ContextMenu(s, idEditorBody) {
+		if it.ID == mSoftWrap && !it.Checked {
+			t.Fatal("the item is not ticked while soft wrap is on")
+		}
+	}
+	choose(t, d, idEditorBody, b.X+8, b.Y, mSoftWrap)
+	if s.settings.cfg.Editor.SoftWrap {
+		t.Fatal("the context menu did not turn soft wrap off")
+	}
+}

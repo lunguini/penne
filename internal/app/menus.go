@@ -65,6 +65,19 @@ func cmdChord(r rune, extra ...flatte.Mod) flatte.KeyEvent {
 	return flatte.KeyEvent{Key: flatte.KeyCharacter, Rune: r, Mod: m}
 }
 
+// softWrapItem is Soft Wrap, ticked while on, in the View menu and the
+// editor's context menu.
+func (s *State) softWrapItem() flatte.MenuItem {
+	item := flatte.MenuItem{ID: mSoftWrap, Label: "Soft Wrap", Checked: s.settings.cfg.Editor.SoftWrap}
+	if s.line > 0 {
+		// ⌥Z, in a window only: there Option and a letter type a character
+		// unless the menu takes the chord. A terminal's Alt+Z is a shell's
+		// too, so there it is the editor's own key (editorKey).
+		item.Keys = []flatte.KeyEvent{altZ}
+	}
+	return item
+}
+
 // Menus is the menu bar (a window's native one). Items carry ⌘ chords only:
 // a terminal never sends ⌘, so no shortcut there is taken from a shell or
 // a text field.
@@ -92,13 +105,7 @@ func Menus(s *State) []flatte.Menu {
 	termItem.Checked = s.terms.open
 	language := item(mLanguage, "Language…", cmdChord('l', flatte.ModShift))
 	language.Disabled = !f.ready()
-	softWrap := flatte.MenuItem{ID: mSoftWrap, Label: "Soft Wrap", Checked: s.settings.cfg.Editor.SoftWrap}
-	if s.line > 0 {
-		// ⌥Z, in a window only: there Option and a letter type a character
-		// unless the menu takes the chord. A terminal's Alt+Z is a shell's
-		// too, so there it is the editor's own key (editorKey).
-		softWrap.Keys = []flatte.KeyEvent{altZ}
-	}
+	softWrap := s.softWrapItem()
 	closeTab := item(mCloseTab, "Close Tab", cmdChord('w'))
 	closeTab.Disabled = s.tabIndex(s.file.path) < 0
 	if s.focused() == PaneTerminal {

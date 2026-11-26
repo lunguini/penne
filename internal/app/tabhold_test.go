@@ -43,8 +43,8 @@ func TestClosingTabsWithoutMoving(t *testing.T) {
 			t.Fatalf("crowded %v", s.tabsCrowded())
 		}
 		clickTab := s.tabRects[n-5]
-		x, y := clickTab.X+clickTab.W-2, clickTab.Y
-		for k := range 4 { // the one there, then the next ones
+		x, y := clickTab.X+clickTab.W-3, clickTab.Y // the close action, a step in from the edge
+		for k := range 4 {                          // the one there, then the next ones
 			clickXY(d, x, y)
 			if len(s.tabs) != n-1-k {
 				t.Fatalf("crowded %v: click %d at %d left %d tabs", crowded, k, x, len(s.tabs))

@@ -10,6 +10,7 @@
 package term
 
 import (
+	"fmt"
 	"image/color"
 	"io"
 	"math"
@@ -358,6 +359,10 @@ func (s *Screen) Paste(text string) {
 // Key sends a key press; ok is false for keys the terminal has no encoding
 // for.
 func (s *Screen) Key(k flatte.KeyEvent) (ok bool) {
+	if seq, ok := modifiedKey(k); ok {
+		s.emu.SendText(seq)
+		return true
+	}
 	ev, ok := keyEvent(k)
 	if ok {
 		s.emu.SendKey(ev)
@@ -383,6 +388,46 @@ func (s *Screen) MouseMode() bool {
 		}
 	}
 	return false
+}
+
+// modifiedKey is xterm's encoding of a cursor, editing or function key
+// held with Shift or Ctrl (CSI 1;m A, CSI n;m ~), which the emulator drops:
+// Shift+Up and Down, Ctrl+Left and Right reach the program as other
+// terminals send them. Alt alone keeps the emulator's ESC prefix.
+func modifiedKey(k flatte.KeyEvent) (string, bool) {
+	if !k.Mod.Contains(flatte.ModShift) && !k.Mod.Contains(flatte.ModCtrl) {
+		return "", false
+	}
+	m := 1
+	if k.Mod.Contains(flatte.ModShift) {
+		m++
+	}
+	if k.Mod.Contains(flatte.ModAlt) {
+		m += 2
+	}
+	if k.Mod.Contains(flatte.ModCtrl) {
+		m += 4
+	}
+	if k.Key == flatte.KeyTab && m == 2 {
+		return "\x1b[Z", true // Shift+Tab, a back tab
+	}
+	letters := map[flatte.Key]byte{
+		flatte.KeyUp: 'A', flatte.KeyDown: 'B', flatte.KeyRight: 'C', flatte.KeyLeft: 'D',
+		flatte.KeyHome: 'H', flatte.KeyEnd: 'F',
+		flatte.KeyF1: 'P', flatte.KeyF2: 'Q', flatte.KeyF3: 'R', flatte.KeyF4: 'S',
+	}
+	if c, ok := letters[k.Key]; ok {
+		return fmt.Sprintf("\x1b[1;%d%c", m, c), true
+	}
+	numbers := map[flatte.Key]int{
+		flatte.KeyDelete: 3, flatte.KeyPageUp: 5, flatte.KeyPageDown: 6,
+		flatte.KeyF5: 15, flatte.KeyF6: 17, flatte.KeyF7: 18, flatte.KeyF8: 19,
+		flatte.KeyF9: 20, flatte.KeyF10: 21, flatte.KeyF11: 23, flatte.KeyF12: 24,
+	}
+	if n, ok := numbers[k.Key]; ok {
+		return fmt.Sprintf("\x1b[%d;%d~", n, m), true
+	}
+	return "", false
 }
 
 // keyEvent maps a Flatte key to the emulator's.
