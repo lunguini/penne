@@ -220,7 +220,7 @@ func (s *State) termRect(id string) (layout.Rect, bool) {
 }
 
 // adoptTerms takes the panel's geometry from a layout.
-func (s *State) adoptTerms(rects map[string]layout.Rect) {
+func (s *State) adoptTerms(rects map[string]layout.Rect, points map[string]layout.PointRect) {
 	t := &s.terms
 	for _, p := range t.splits.leaves() {
 		for _, id := range []string{idTermBody, idTermBar, idTermTabs + ".view", idTermTabs + ".content"} {
@@ -229,8 +229,8 @@ func (s *State) adoptTerms(rects map[string]layout.Rect) {
 			}
 		}
 		if r, ok := rects[tid(p, idTermBody)]; ok {
-			r.W-- // the body's left padding
-			s.adoptTermSize(p, r)
+			pr, hasPoints := points[tid(p, idTermBody)]
+			s.adoptTermSize(p, s.termGridSize(r, pr, hasPoints))
 		}
 		for _, i := range t.in(p) {
 			if r, ok := rects[termTabPrefix+strconv.Itoa(i)]; ok {
@@ -280,7 +280,9 @@ func (s *State) termPaneNode(pn int, g bool, p *theme.Palette) layout.Node {
 	var body layout.Node = layout.Label{}
 	bar := layout.ScrollBar{NodeBase: layout.NodeBase{ID: tid(pn, idTermBar)}}
 	if tm != nil {
-		text := layout.Text{String: tm.screen.RenderBack(tm.back, tm.sel, p.TextSelection)}
+		// The screen fills the body in the terminal's face, its left
+		// padding a cell of it.
+		text := layout.Text{NodeBase: layout.NodeBase{W: layout.Grow(1), H: layout.Grow(1), PadLeft: 1}, String: tm.screen.RenderBack(tm.back, tm.sel, p.TextSelection), Face: layout.FaceTerminal}
 		if x, y, ok := tm.screen.Cursor(); ok && active && !tm.exited && tm.back == 0 {
 			text.Caret = &layout.Caret{X: x, Y: y}
 		}
@@ -293,7 +295,7 @@ func (s *State) termPaneNode(pn int, g bool, p *theme.Palette) layout.Node {
 		Children: []layout.Node{
 			header,
 			layout.Row{NodeBase: layout.NodeBase{W: layout.Grow(1), H: layout.Grow(1), Box: underTabs}, Children: []layout.Node{
-				layout.Col{NodeBase: layout.NodeBase{ID: tid(pn, idTermBody), W: layout.Grow(1), H: layout.Grow(1), PadLeft: 1}, Children: []layout.Node{body}},
+				layout.Col{NodeBase: layout.NodeBase{ID: tid(pn, idTermBody), W: layout.Grow(1), H: layout.Grow(1)}, Children: []layout.Node{body}},
 				bar, // always there, so the terminal's width never changes with it
 			}},
 		},

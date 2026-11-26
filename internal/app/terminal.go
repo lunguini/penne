@@ -555,7 +555,7 @@ func (s *State) terminalPress(m flatte.MouseEvent, fx flatte.Effects[State]) {
 	if !wheel {
 		return
 	}
-	lines := m.ScrollLines()
+	lines := s.termLines(m)
 	if !m.HasPrecise {
 		lines *= wheelLines
 	}
@@ -582,17 +582,16 @@ func (s *State) terminalPress(m flatte.MouseEvent, fx flatte.Effects[State]) {
 // one event.
 func (s *State) terminalMouse(m flatte.MouseEvent, button flatte.MouseButton) {
 	tm := s.terms.current()
-	r, ok := s.termRect(idTermBody)
-	if tm == nil || !ok {
+	if _, ok := s.termRect(idTermBody); tm == nil || !ok {
 		return
 	}
 	cols, rows := tm.screen.Size()
-	x := min(max(m.X-r.X-1, 0), max(cols-1, 0)) // less the body's left padding
-	y := min(max(m.Y-r.Y, 0), max(rows-1, 0))
+	x, y := s.termPoint(m)
+	x, y = min(max(x, 0), max(cols-1, 0)), min(max(y, 0), max(rows-1, 0))
 	if button == flatte.MouseWheelUp || button == flatte.MouseWheelDown {
 		n := int(m.ScrollLines()) // a notch is one event
 		if m.HasPrecise {         // a trackpad's lines add up
-			tm.wheel += m.ScrollLines()
+			tm.wheel += s.termLines(m)
 			n = int(tm.wheel)
 			tm.wheel -= float64(n)
 		}
@@ -610,9 +609,9 @@ func (s *State) terminalMouse(m flatte.MouseEvent, button flatte.MouseButton) {
 
 // termCell is the screen cell under the pointer (clamped to the screen).
 func (s *State) termCell(m flatte.MouseEvent) (x, y int) {
-	r, _ := s.termRect(idTermBody)
 	cols, _ := s.terms.current().screen.Size()
-	return min(max(m.X-r.X-1, 0), max(cols, 1)), m.Y - r.Y // the body's left padding
+	x, y = s.termPoint(m)
+	return min(max(x, 0), max(cols, 1)), y
 }
 
 // dragTermSelection extends the selection to the pointer while the button

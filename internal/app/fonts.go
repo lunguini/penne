@@ -36,10 +36,10 @@ type fontList struct {
 
 // fontPicker is the list a font setting picks from.
 type fontPicker struct {
-	key   string // keyFont or keyCodeFont; "": closed
+	key   string // keyFont, keyCodeFont or keyTermFont; "": closed
 	query flatui.TextField
-	// all lists every family for the code font, monospaced ones first;
-	// off, only those.
+	// all lists every family for a fixed-width font (monoKey), monospaced
+	// ones first; off, only those.
 	all    bool
 	items  []fontItem
 	hits   []int // items shown, in order
@@ -83,7 +83,7 @@ func (s *State) loadFonts(fx flatte.Effects[State]) {
 		func(s *State, fams []window.FontFamily, _ error) {
 			st := &s.settings
 			st.fonts = fontList{families: fams, loaded: true}
-			if len(fams) > 0 && (st.field == keyFont || st.field == keyCodeFont) {
+			if len(fams) > 0 && (st.field == keyFont || st.field == keyCodeFont || st.field == keyTermFont) {
 				s.commitField(fx) // the field becomes the picker's button
 			}
 			if p := &st.fontPick; p.key != "" {
@@ -108,18 +108,28 @@ func (st *settingsState) shownAppearance() config.Appearance {
 	return a
 }
 
-// fontOf is the family a font setting has ("": the system's).
+// monoKey reports a font setting that lists fixed-width families first.
+func monoKey(key string) bool { return key == keyCodeFont || key == keyTermFont }
+
+// fontOf is the family a font setting has ("": the system's, or for the
+// terminal the code font).
 func (st *settingsState) fontOf(key string) string {
-	if key == keyCodeFont {
+	switch key {
+	case keyCodeFont:
 		return strings.TrimSpace(st.cfg.Appearance.CodeFont)
+	case keyTermFont:
+		return strings.TrimSpace(st.cfg.Terminal.Font)
 	}
 	return strings.TrimSpace(st.cfg.Appearance.Font)
 }
 
 // systemFontName is what a font setting's empty value shows as.
 func systemFontName(key string) string {
-	if key == keyCodeFont {
+	switch key {
+	case keyCodeFont:
 		return "System monospaced"
+	case keyTermFont:
+		return "Same as code"
 	}
 	return "System"
 }
@@ -131,8 +141,8 @@ func (s *State) openFontPicker(key string, fx flatte.Effects[State]) {
 	st := &s.settings
 	cur := st.fontOf(key)
 	p := fontPicker{key: key}
-	if key == keyCodeFont {
-		// A proportional family set as the code font is listed.
+	if monoKey(key) {
+		// A proportional family set as a fixed-width font is listed.
 		for _, f := range st.fonts.families {
 			if strings.EqualFold(f.Name, cur) && !f.Monospace {
 				p.all = true
@@ -151,9 +161,9 @@ func (s *State) closeFontPicker() {
 }
 
 // rank lists the families matching the query: the system's first, then
-// for the code font the monospaced ones, each group best match first.
+// for a fixed-width font the monospaced ones, each group best match first.
 func (p *fontPicker) rank(fams []window.FontFamily) {
-	code := p.key == keyCodeFont
+	code := monoKey(p.key)
 	p.items = append(p.items[:0], fontItem{})
 	for _, f := range fams {
 		if !code || f.Monospace || p.all {
@@ -232,9 +242,12 @@ func (s *State) chooseFont(fx flatte.Effects[State]) {
 	if !ok {
 		return
 	}
-	if key == keyCodeFont {
+	switch key {
+	case keyCodeFont:
 		st.cfg.Appearance.CodeFont = it.name
-	} else {
+	case keyTermFont:
+		st.cfg.Terminal.Font = it.name
+	default:
 		st.cfg.Appearance.Font = it.name
 	}
 	st.resetSize()
@@ -299,7 +312,11 @@ func (s *State) fontControl(key string) layout.Node {
 	btn := layout.Button{NodeBase: layout.NodeBase{ID: setPrefix + key, W: layout.Grow(1)}, Label: label + " ▾"}
 	kids := []layout.Node{btn}
 	if st.fonts.missing(cur) {
-		kids = append(kids, layout.Label{Text: "Not installed, using " + systemFontName(key), Style: layout.TextStyle{Role: layout.TextMeta, Color: layout.ColorWarning}, Wrap: true})
+		using := systemFontName(key)
+		if key == keyTermFont {
+			using = "the code font"
+		}
+		kids = append(kids, layout.Label{Text: "Not installed, using " + using, Style: layout.TextStyle{Role: layout.TextMeta, Color: layout.ColorWarning}, Wrap: true})
 	}
 	return layout.Col{NodeBase: layout.NodeBase{W: layout.Fixed(28)}, Children: kids}
 }
@@ -314,7 +331,7 @@ func (s *State) fontPanel(frameW int, g bool) layout.Node {
 		field.NodeBase = layout.NodeBase{H: layout.ControlSize(), NoPadding: true}
 	}
 	children := []layout.Node{field}
-	if p.key == keyCodeFont {
+	if monoKey(p.key) {
 		all := layout.Toggle{NodeBase: layout.NodeBase{ID: idFontAll}, Kind: layout.ToggleCheckbox, Label: "Show all fonts", Checked: p.all}
 		children = append(children, layout.Row{NodeBase: layout.NodeBase{H: layout.RowSize(), PadLeft: 1, PadRight: 1}, Align: layout.AlignCenter, Children: []layout.Node{all}})
 	}

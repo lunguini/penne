@@ -90,6 +90,7 @@ type settingsState struct {
 	fontPick                       fontPicker
 	group                          string           // the group shown ("": the first)
 	query, addExt                  flatui.TextField // the search, and the extension to add
+	termFont, termSize             flatui.TextField // the terminal's family and size
 	defs                           []settingDef     // the settings as last drawn
 }
 
@@ -232,7 +233,7 @@ func (s *State) loadSettings(fx flatte.Effects[State]) {
 				s.restore.started = true
 				s.startRestore(true, fx)
 			}
-			if c.Appearance.Font != "" || c.Appearance.CodeFont != "" {
+			if c.Appearance.Font != "" || c.Appearance.CodeFont != "" || c.Terminal.Font != "" {
 				s.loadFonts(fx) // the window falls back for a missing family
 			}
 		})
@@ -266,6 +267,9 @@ func (st *settingsState) resetSize() {
 	st.codeSize.InsertText(formatPoints(codeSize.shown(a)))
 	st.font.InsertText(a.Font)
 	st.codeFont.InsertText(a.CodeFont)
+	st.termFont, st.termSize = flatui.TextField{}, flatui.TextField{}
+	st.termFont.InsertText(st.cfg.Terminal.Font)
+	st.termSize.InsertText(formatPoints(st.termPointsShown()))
 }
 
 // sizeOf is the text size a key sets.
@@ -388,6 +392,20 @@ func (s *State) settingsClick(m flatte.MouseEvent, fx flatte.Effects[State]) boo
 		ts := sizeOf(size)
 		ts.set(&c.Appearance, ts.shown(c.Appearance)+step)
 		st.resetSize()
+	case keyTermSize + smallerSuffix, keyTermSize + largerSuffix:
+		if st.field != "" {
+			s.commitField(fx)
+		}
+		step := 1.0
+		if strings.HasSuffix(key, smallerSuffix) {
+			step = -1
+		}
+		st.setTermPoints(st.termPointsShown() + step)
+		st.resetSize()
+	case keyTermSpacing:
+		if !st.setSpacing(option) {
+			return true
+		}
 	case keyScrollback:
 		i, err := strconv.Atoi(option)
 		if err != nil || i < 0 || i >= len(scrollbackOptions) {
@@ -398,14 +416,14 @@ func (s *State) settingsClick(m flatte.MouseEvent, fx flatte.Effects[State]) boo
 		c.LanguageExtensions = cloneStringMap(c.LanguageExtensions)
 		delete(c.LanguageExtensions, option)
 		s.refreshLanguages(fx)
-	case keyFont, keyCodeFont:
+	case keyFont, keyCodeFont, keyTermFont:
 		if st.fontPicking() {
 			s.commitField(fx)
 			s.openFontPicker(key, fx)
 			return true
 		}
 		fallthrough
-	case keyShell, keyAgentCommand, keyTextSize, keyCodeSize, keyLanguageAdd:
+	case keyShell, keyAgentCommand, keyTextSize, keyCodeSize, keyTermSize, keyLanguageAdd:
 		if st.field != key {
 			s.commitField(fx)
 		}
@@ -437,6 +455,10 @@ func (st *settingsState) fieldOf(key string) *flatui.TextField {
 		return &st.font
 	case keyCodeFont:
 		return &st.codeFont
+	case keyTermFont:
+		return &st.termFont
+	case keyTermSize:
+		return &st.termSize
 	}
 	return &st.cmd
 }
@@ -468,6 +490,13 @@ func (s *State) commitField(fx flatte.Effects[State]) {
 		st.cfg.Appearance.Font = v
 	case keyCodeFont:
 		st.cfg.Appearance.CodeFont = v
+	case keyTermSize:
+		if pt, err := strconv.ParseFloat(strings.TrimSpace(strings.TrimSuffix(v, "pt")), 64); err == nil && pt > 0 {
+			st.setTermPoints(pt)
+		}
+		st.resetSize()
+	case keyTermFont:
+		st.cfg.Terminal.Font = v
 	}
 	st.field = ""
 	s.saveSettings(fx)
@@ -610,6 +639,12 @@ func (s *State) settingsPage(g bool) layout.Node {
 			control: func() layout.Node { return toggle(keySoftWrap, e.SoftWrap) }, changed: e.SoftWrap, reset: func() { e.SoftWrap = false; s.wrapChanged() }},
 		{key: keyStepScroll, group: "editor", section: "Scrolling", name: "Line-by-line scrolling", about: "A trackpad scrolls whole lines instead of smoothly.",
 			control: func() layout.Node { return toggle(keyStepScroll, e.StepScroll) }, changed: e.StepScroll, reset: func() { e.StepScroll = false }},
+		{key: keyTermFont, group: "terminal", section: "Font", name: "Terminal font", about: "A fixed-width font family for terminals. Empty: the code font.",
+			control: func() layout.Node { return fontField(keyTermFont, st.termFont) }, changed: tm.Font != "", reset: func() { tm.Font = "" }},
+		{key: keyTermSize, group: "terminal", section: "Font", name: "Terminal text size", about: "Terminals' text. " + sizes + "the code size by default, window).",
+			control: func() layout.Node { return sizer(keyTermSize, "terminal text") }, changed: tm.FontSize > 0, reset: func() { tm.FontSize = 0 }},
+		{key: keyTermSpacing, group: "terminal", section: "Font", name: "Line spacing", about: "The height of a terminal's lines over the code's (window).",
+			control: func() layout.Node { return spacingChoice(tm.Spacing()) }, changed: tm.Spacing() != 1, reset: func() { tm.LineSpacing = 0 }},
 		{key: keyShell, group: "terminal", section: "Shell", name: "Shell", about: "The program new terminals run (login shell). Empty: " + shellHint + ".",
 			control: func() layout.Node { return field(keyShell, st.shell, shellHint) }, changed: tm.Shell != "", reset: func() { tm.Shell = "" }},
 		{key: keyScrollback, group: "terminal", section: "Shell", name: "Scrollback", about: "Lines a terminal keeps above the screen (new terminals).",

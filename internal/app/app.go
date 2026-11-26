@@ -69,14 +69,15 @@ type State struct {
 	// strip's ID: points (tabPoints) or cells.
 	stripTabs  map[string][]float64
 	tabPoints  bool
-	tabRects   []layout.Rect               // the active pane's tabs, from the last layout
-	treeWheel  float64                     // trackpad scrolling over the tree not yet a whole row
-	treeFrac   float64                     // and how far past its top row the tree is, 0 ≤ treeFrac < 1 (a window)
-	treeRowPts float64                     // a tree row's height in points (a window)
-	line       float64                     // a window's line height in points; 0 in a terminal
-	pointRects map[string]layout.PointRect // the rects of rects, in points (a window)
-	stepWheel  float64                     // the same over the code, with line-by-line scrolling
-	termMouse  flatte.MouseButton          // a button pressed over a terminal that asked for the mouse, until released
+	tabRects   []layout.Rect                   // the active pane's tabs, from the last layout
+	treeWheel  float64                         // trackpad scrolling over the tree not yet a whole row
+	treeFrac   float64                         // and how far past its top row the tree is, 0 ≤ treeFrac < 1 (a window)
+	treeRowPts float64                         // a tree row's height in points (a window)
+	line       float64                         // a window's line height in points; 0 in a terminal
+	faces      map[layout.Face]layout.CellSize // each grid face's cell in points (a window); nil in a terminal
+	pointRects map[string]layout.PointRect     // the rects of rects, in points (a window)
+	stepWheel  float64                         // the same over the code, with line-by-line scrolling
+	termMouse  flatte.MouseButton              // a button pressed over a terminal that asked for the mouse, until released
 	// termSelecting: a text selection drag in the terminal; termBarDrag: its
 	// scroll bar is held.
 	termSelecting, termBarDrag bool
@@ -342,7 +343,7 @@ func Handle(s *State, ev flatte.Event, fx flatte.Effects[State]) {
 	case flatte.AppearanceEvent:
 		s.setAppearance(e.Appearance)
 	case flatte.LayoutEvent:
-		s.line = e.Line
+		s.line, s.faces = e.Line, e.Faces
 		s.adoptLayout(e.Rects, e.PointRects)
 		if e.Line > 0 {
 			s.sizes.inWindow()
@@ -446,7 +447,7 @@ func (s *State) adoptLayout(rects map[string]layout.Rect, points map[string]layo
 		s.useBody(r)
 		s.clampScroll()
 	}
-	s.adoptTerms(rects)
+	s.adoptTerms(rects, points)
 	s.adoptTabs(rects, points)
 }
 

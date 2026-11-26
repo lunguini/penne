@@ -121,7 +121,7 @@ func (s *State) paneInputAt(id string) *flatui.TextField {
 	}
 	if key, ok := strings.CutPrefix(id, setPrefix); ok && s.settingsShown() {
 		switch key {
-		case keyShell, keyAgentCommand, keyTextSize, keyCodeSize, keyFont, keyCodeFont:
+		case keyShell, keyAgentCommand, keyTextSize, keyCodeSize, keyFont, keyCodeFont, keyTermFont, keyTermSize:
 			return s.settings.fieldOf(key)
 		}
 	}

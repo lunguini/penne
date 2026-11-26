@@ -103,6 +103,30 @@ type Terminal struct {
 	Shell string `json:"shell,omitempty"`
 	// Scrollback is how many lines a terminal keeps (0: DefaultScrollback).
 	Scrollback int `json:"scrollback,omitempty"`
+	// Font is the terminals' font family ("": the code font); FontSize
+	// its size in points (0: the code size); LineSpacing a line's height
+	// over the code's at that size (0: 1).
+	Font        string  `json:"font,omitempty"`
+	FontSize    float64 `json:"fontSize,omitempty"`
+	LineSpacing float64 `json:"lineSpacing,omitempty"`
+}
+
+// MaxLineSpacing is the most a terminal's lines are spaced.
+const MaxLineSpacing = 2
+
+// Points is the chosen terminal text size in points, within range, or 0
+// for the code size.
+func (t Terminal) Points() float64 {
+	if t.FontSize > 0 {
+		return fontPoints(t.FontSize)
+	}
+	return 0
+}
+
+// Spacing is the terminal's line spacing, 1 (the code's) to
+// MaxLineSpacing.
+func (t Terminal) Spacing() float64 {
+	return min(max(t.LineSpacing, 1), MaxLineSpacing)
 }
 
 // Agents is how agent sessions start.
