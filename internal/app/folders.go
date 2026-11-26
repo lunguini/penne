@@ -31,6 +31,7 @@ type folder struct {
 	scanning bool
 	err      error
 	reveal   string // a file to show once the folder is listed
+	origin   vcs.Origin
 }
 
 // folderOf is the added folder that is, or holds, path; or nil.
@@ -136,12 +137,12 @@ func (s *State) addFolder(path, reveal string, fx flatte.Effects[State]) {
 		if rel, ok := within(root, path); ok {
 			s.reveal(filepath.ToSlash(rel))
 		}
-		s.notice = filepath.Base(path) + " is already in "+s.filesTitle()
+		s.notice = filepath.Base(path) + " is already in " + s.filesTitle()
 		return
 	}
 	if f := s.folderOf(path); f != nil {
 		s.reveal(path)
-		s.notice = filepath.Base(path) + " is already in "+s.filesTitle()
+		s.notice = filepath.Base(path) + " is already in " + s.filesTitle()
 		return
 	}
 	if strings.HasPrefix(root, path+"/") {
@@ -162,15 +163,34 @@ func (s *State) addFolder(path, reveal string, fx flatte.Effects[State]) {
 	s.scanFolder(f, fx)
 }
 
-// nameFolders tells apart folders of the same name by their parent's.
+// nameFolders names each added folder: a linked worktree by its
+// repository and branch, unless another project has that repository's name
+// (a worktree beside its repository), then by its own folder; folders of
+// the same name by their parent's.
 func (s *State) nameFolders() {
-	n := map[string]int{baseName(s.rootAbs()): 1}
+	root := baseName(s.rootAbs())
+	linked := func(f *folder) bool { return f.origin.Linked && f.origin.Top == f.path }
+	repos, bases := map[string]int{root: 1}, map[string]int{root: 1}
 	for _, f := range s.folders {
-		n[filepath.Base(f.path)]++
+		base := filepath.Base(f.path)
+		bases[base]++
+		if linked(f) {
+			repos[f.origin.Repo]++
+		} else {
+			repos[base]++
+		}
 	}
 	for _, f := range s.folders {
-		if base := filepath.Base(f.path); n[base] > 1 && !strings.Contains(f.name, "⎇") {
+		base := filepath.Base(f.path)
+		switch {
+		case linked(f) && repos[f.origin.Repo] > 1:
+			f.name = base + " ⎇ " + f.origin.Branch
+		case linked(f):
+			f.name = f.origin.Repo + " ⎇ " + f.origin.Branch
+		case bases[base] > 1:
 			f.name = base + " · " + filepath.Base(filepath.Dir(f.path))
+		default:
+			f.name = base
 		}
 	}
 }
@@ -219,9 +239,8 @@ func (s *State) scanFolder(f *folder, fx flatte.Effects[State]) {
 				base = l.base
 			}
 			s.treeWatch.folders[f] = base
-			if l.origin.Linked && l.origin.Top == f.path {
-				f.name = l.origin.Repo + " ⎇ " + l.origin.Branch
-			}
+			f.origin = l.origin
+			s.nameFolders()
 			if l.tree.Truncated {
 				s.notice = f.name + " has too many files: not all are listed"
 			}
@@ -240,6 +259,7 @@ func (s *State) removeFolder(path string) {
 		return
 	}
 	s.folders = slices.DeleteFunc(s.folders, func(f *folder) bool { return f.path == path })
+	s.nameFolders()
 	for id := range s.emptyDirs {
 		if id == path || strings.HasPrefix(id, path+"/") {
 			delete(s.emptyDirs, id)

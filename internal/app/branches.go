@@ -183,7 +183,11 @@ func (s *State) closeBranches() {
 }
 
 // branchLabel is the most characters of a branch's name in the title bar.
-const branchLabel = 32
+const branchLabel = 48
+
+// branchMin is the title bar's branch selector's least width, in cells, so
+// a short name still reads as a control.
+const branchMin = 18
 
 func (s *State) branchButton(g bool) layout.Node {
 	name := s.branches.info.Branch
@@ -191,18 +195,28 @@ func (s *State) branchButton(g bool) layout.Node {
 	if r := []rune(name); len(r) > branchLabel {
 		label = string(r[:branchLabel-1]) + "…"
 	}
-	h := layout.Fixed(1)
-	if g {
-		h = layout.ControlSize()
-	}
 	if s.branches.info.Operation != "" {
 		label += " · " + s.branches.info.Operation
 	}
-	label += " ▾"
-	return layout.Button{
-		NodeBase: layout.NodeBase{ID: idBranchButton, H: h, PadLeft: 1, PadRight: 1,
-			Tooltip: "Branch " + name + ": switch, create, merge, pull, push", Box: layout.Box{Round: true, Interactive: true}},
-		Label: label, Plain: true, Style: subtle,
+	tip := "Branch " + name + ": switch, create, merge, pull, push"
+	if !g {
+		return layout.Button{
+			NodeBase: layout.NodeBase{ID: idBranchButton, H: layout.Fixed(1), PadLeft: 1, PadRight: 1, Tooltip: tip, Box: layout.Box{Round: true, Interactive: true}},
+			Label:    label + " ▾", Plain: true, Style: subtle,
+		}
+	}
+	// A window's selector is a field like Go to file's: the branch icon,
+	// the name, a chevron at its end.
+	w := max(len([]rune(label))+6, branchMin)
+	return layout.Row{
+		NodeBase: layout.NodeBase{ID: idBranchButton, W: layout.Fixed(w), H: layout.ControlSize(), PadLeft: 1, PadRight: 1, Gap: 1, Tooltip: tip,
+			Box: layout.Box{Fill: layout.FillGlass, Round: true, Interactive: true}},
+		Align: layout.AlignCenter,
+		Children: []layout.Node{
+			layout.Icon{NodeBase: layout.NodeBase{W: layout.Points(14)}, Name: layout.IconBranch, Text: "⎇", Style: subtle},
+			layout.Label{NodeBase: layout.NodeBase{W: layout.Grow(1)}, Text: label, Style: subtle, Truncate: true},
+			layout.Icon{NodeBase: layout.NodeBase{W: layout.Points(10)}, Name: layout.IconChevronDown, Text: "▾", Style: subtle},
+		},
 	}
 }
 

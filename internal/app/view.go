@@ -324,8 +324,7 @@ func (s *State) treeRowNode(row flatui.TreeRow, prefix, cursor string, g, focuse
 		ID: prefix + row.ID, Title: row.Label, Indent: 2 * row.Depth,
 		Selected: row.ID == cursor, Active: focused,
 		Disclosure: kit.DisclosureLeaf, Italic: placeholder,
-		// Bold is the window's project; a terminal's selection keeps it too.
-		Plain: g, Strong: s.isProjectRow(row.ID),
+		Plain: true, // the selection is its fill, not bold text
 	}
 	folder := row.Expandable || s.dirs[row.ID] // an empty one has no chevron
 	if !folder {

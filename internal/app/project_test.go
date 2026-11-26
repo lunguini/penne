@@ -245,8 +245,9 @@ func TestAProjectFoldsFromItsChevronOrADoubleClick(t *testing.T) {
 	}
 }
 
-// The tree's bold row is the window's project, whichever row is selected.
-func TestTheProjectsRowIsBold(t *testing.T) {
+// No row of the tree is bold, selected or the window's project, in a
+// window or a terminal.
+func TestNoTreeRowIsBold(t *testing.T) {
 	withState(t)
 	root := t.TempDir()
 	for _, dir := range []string{"one", "two"} {
@@ -262,18 +263,20 @@ func TestTheProjectsRowIsBold(t *testing.T) {
 	d.Settle()
 	bold := func() (out []string) {
 		for _, row := range s.tree.VisibleRows() {
-			for _, k := range s.treeRowNode(row, treeRowPrefix, s.tree.CursorID(), true, true).(layout.Row).Children {
-				if l, ok := k.(layout.Label); ok && l.Text == row.Label && l.Style.Role == layout.TextStrong {
-					out = append(out, row.ID)
+			for _, g := range []bool{true, false} {
+				for _, k := range s.treeRowNode(row, treeRowPrefix, s.tree.CursorID(), g, true).(layout.Row).Children {
+					if l, ok := k.(layout.Label); ok && l.Text == row.Label && l.Style.Role == layout.TextStrong {
+						out = append(out, row.ID)
+					}
 				}
 			}
 		}
 		return out
 	}
-	for _, c := range [][2]string{{"one", "one"}, {"two/f.txt", "two"}, {rootID, rootID}, {other + "/o.txt", other}} {
-		chooseRow(t, d, c[0])
-		if got := bold(); len(got) != 1 || got[0] != c[1] {
-			t.Errorf("at %s: bold %q, want %q", c[0], got, c[1])
+	for _, at := range []string{"one", "two/f.txt", rootID, other + "/o.txt"} {
+		chooseRow(t, d, at)
+		if got := bold(); len(got) != 0 {
+			t.Errorf("at %s: bold %q", at, got)
 		}
 	}
 }

@@ -1,6 +1,7 @@
 package app
 
 import (
+	"github.com/lunguini/penne/internal/vcs"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -158,5 +159,30 @@ func TestAddFolderAddsEveryFolderChosen(t *testing.T) {
 	d.Settle()
 	if len(s.folders) != 2 || s.filesTitle() != "Projects" {
 		t.Fatalf("%d folders added", len(s.folders))
+	}
+}
+
+func TestAWorktreeBesideItsRepositoryIsNamedByItsFolder(t *testing.T) {
+	s := &State{root: "/src/project-x"}
+	wt := &folder{path: "/src/claude-project-x", origin: vcs.Origin{Linked: true, Top: "/src/claude-project-x", Repo: "project-x", Branch: "fix"}}
+	other := &folder{path: "/elsewhere/tool", origin: vcs.Origin{Linked: true, Top: "/elsewhere/tool", Repo: "lib", Branch: "main"}}
+	s.folders = []*folder{wt, other}
+	s.nameFolders()
+	if wt.name != "claude-project-x ⎇ fix" || other.name != "lib ⎇ main" {
+		t.Fatalf("names %q, %q", wt.name, other.name)
+	}
+	// Two worktrees of one repository elsewhere are told apart too.
+	twin := &folder{path: "/b/lib2", origin: vcs.Origin{Linked: true, Top: "/b/lib2", Repo: "lib", Branch: "main"}}
+	s.folders = append(s.folders, twin)
+	s.nameFolders()
+	if other.name != "tool ⎇ main" || twin.name != "lib2 ⎇ main" {
+		t.Fatalf("names %q, %q", other.name, twin.name)
+	}
+	// Plain folders of one name by their parent's.
+	a, b := &folder{path: "/a/x"}, &folder{path: "/b/x"}
+	s.folders = []*folder{a, b}
+	s.nameFolders()
+	if a.name != "x · a" || b.name != "x · b" {
+		t.Fatalf("names %q, %q", a.name, b.name)
 	}
 }
