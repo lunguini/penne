@@ -29,13 +29,13 @@ func (s *State) scrollToBar(m flatte.MouseEvent) {
 		return
 	}
 	if !m.HasPrecise {
-		f.scroll, f.frac = s.editorBar().OffsetAt(m.Y-r.Y, r.H), 0
+		f.scroll, f.frac, f.scrollCol = s.editorBar().OffsetAt(m.Y-r.Y, r.H), 0, 0
 		s.clampScroll()
 		return
 	}
 	_, py := m.Point()
 	at := (py - float64(r.Y)) / float64(r.H) // 0 at the top, 1 at the bottom
 	top := at*float64(f.doc.Lines()) - float64(max(s.editorRows, 1))/2
-	f.scroll, f.frac = int(math.Round(top)), 0
+	f.scroll, f.frac, f.scrollCol = int(math.Round(top)), 0, 0
 	s.clampScroll()
 }

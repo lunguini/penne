@@ -728,22 +728,32 @@ func (d *Doc) WordRight(extend bool) {
 // display column its first vertical move started from. Past the first or
 // last line it goes to that line's start or end.
 func (d *Doc) Vertical(n int, extend bool) {
+	d.VerticalBy(n, extend,
+		func(p buffer.Pos) int { return DisplayCol(d.text.Line(p.Line), p.Col) },
+		func(p buffer.Pos, n, x int) buffer.Pos {
+			target := p.Line + n
+			switch {
+			case target < 0:
+				return buffer.Pos{}
+			case target >= d.text.Lines():
+				last := d.text.Lines() - 1
+				return buffer.Pos{Line: last, Col: len(d.text.Line(last))}
+			}
+			return buffer.Pos{Line: target, Col: ColAt(d.text.Line(target), x)}
+		})
+}
+
+// VerticalBy moves each cursor n rows of a view down (negative: up),
+// keeping the column its first vertical move started from: x is p's
+// column in the view, and to is the place n rows from p nearest column x.
+func (d *Doc) VerticalBy(n int, extend bool, x func(p buffer.Pos) int, to func(p buffer.Pos, n, x int) buffer.Pos) {
 	for i := range d.sels {
 		s := &d.sels[i]
 		goal := s.goal
 		if goal < 0 {
-			goal = DisplayCol(d.text.Line(s.Cursor.Line), s.Cursor.Col)
+			goal = x(s.Cursor)
 		}
-		target := s.Cursor.Line + n
-		switch {
-		case target < 0:
-			s.Cursor = buffer.Pos{}
-		case target >= d.text.Lines():
-			last := d.text.Lines() - 1
-			s.Cursor = buffer.Pos{Line: last, Col: len(d.text.Line(last))}
-		default:
-			s.Cursor = buffer.Pos{Line: target, Col: ColAt(d.text.Line(target), goal)}
-		}
+		s.Cursor = d.text.Clamp(to(s.Cursor, n, goal))
 		if !extend {
 			s.Anchor = s.Cursor
 		}
@@ -751,6 +761,12 @@ func (d *Doc) Vertical(n int, extend bool) {
 	}
 	d.group = groupNone
 	d.normalize() // keeps each unmerged selection's goal
+}
+
+// Move moves each cursor to to(cursor); extend keeps each anchor. Goals
+// reset.
+func (d *Doc) Move(extend bool, to func(p buffer.Pos) buffer.Pos) {
+	d.move(extend, func(s Sel) buffer.Pos { return to(s.Cursor) })
 }
 
 // prev is the position one grapheme before p (the previous line's end at a

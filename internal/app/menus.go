@@ -28,6 +28,7 @@ const (
 	mToggleAgents  = "view.agents"
 	mToggleTerm    = "view.terminal"
 	mLanguage      = "view.language"
+	mSoftWrap      = "view.softWrap"
 	mNewTerm       = "term.new"
 	mClearTerm     = "term.clear"
 	mNextTerm      = "term.next"
@@ -52,6 +53,9 @@ const (
 	mPrevChange    = "review.prev"
 	mBranches      = "view.branches"
 )
+
+// altZ is ⌥Z, Soft Wrap's key.
+var altZ = flatte.KeyEvent{Key: flatte.KeyCharacter, Rune: 'z', Mod: flatte.ModAlt}
 
 func cmdChord(r rune, extra ...flatte.Mod) flatte.KeyEvent {
 	m := flatte.ModSuper
@@ -88,6 +92,13 @@ func Menus(s *State) []flatte.Menu {
 	termItem.Checked = s.terms.open
 	language := item(mLanguage, "Language…", cmdChord('l', flatte.ModShift))
 	language.Disabled = !f.ready()
+	softWrap := flatte.MenuItem{ID: mSoftWrap, Label: "Soft Wrap", Checked: s.settings.cfg.Editor.SoftWrap}
+	if s.line > 0 {
+		// ⌥Z, in a window only: there Option and a letter type a character
+		// unless the menu takes the chord. A terminal's Alt+Z is a shell's
+		// too, so there it is the editor's own key (editorKey).
+		softWrap.Keys = []flatte.KeyEvent{altZ}
+	}
 	closeTab := item(mCloseTab, "Close Tab", cmdChord('w'))
 	closeTab.Disabled = s.tabIndex(s.file.path) < 0
 	if s.focused() == PaneTerminal {
@@ -154,7 +165,7 @@ func Menus(s *State) []flatte.Menu {
 			sep,
 			edit(mNextMatch, "Add Next Occurrence", cmdChord('d')),
 		}},
-		{Title: "View", Items: append([]flatte.MenuItem{files, agents, termItem, sep, language, branches, sep, nextTab, prevTab, sep}, splits...)},
+		{Title: "View", Items: append([]flatte.MenuItem{files, agents, termItem, sep, language, softWrap, branches, sep, nextTab, prevTab, sep}, splits...)},
 		{Title: "Review", Items: []flatte.MenuItem{item(mChangedFiles, "Changed Files", cmdChord('d', flatte.ModShift, flatte.ModAlt)), changes, sep, {ID: mSemanticDiff, Label: semanticDiff, Disabled: s.shownDiff() == nil}, sep, nextChange, prevChange}},
 		{Title: "Agents", Items: append([]flatte.MenuItem{item(mNewAgent, "New Agent Session", cmdChord('n', flatte.ModAlt)), rename, sep}, agentItems...)},
 		{Title: "Terminal", Items: []flatte.MenuItem{
@@ -271,6 +282,8 @@ func (s *State) menu(id string, fx flatte.Effects[State]) {
 		s.editMenu(id, fx)
 	case mLanguage:
 		s.openLanguage()
+	case mSoftWrap:
+		s.toggleSoftWrap(fx)
 	case mOpen:
 		s.openDialog(false, fx)
 	case mOpenFolder:

@@ -8,6 +8,8 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/lunguini/flatte/window"
+
 	"github.com/lunguini/penne/internal/agent"
 )
 
@@ -38,6 +40,7 @@ func TestMain(m *testing.M) {
 		return fakeReceiver{ch}, nil
 	}
 	listAgents = func(context.Context, string) ([]agent.Listed, error) { return nil, errors.New("off in tests") }
+	installedFonts = func() []window.FontFamily { return nil } // the fonts tests set their own
 	code := m.Run()
 	os.RemoveAll(dir)
 	os.Exit(code)

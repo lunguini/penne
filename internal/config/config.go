@@ -93,6 +93,8 @@ type Editor struct {
 	SpacesForTab bool `json:"spacesForTab,omitempty"`
 	// StepScroll: the trackpad scrolls whole lines, not smoothly.
 	StepScroll bool `json:"stepScroll,omitempty"`
+	// SoftWrap: long lines wrap at the pane's width.
+	SoftWrap bool `json:"softWrap,omitempty"`
 }
 
 // Terminal is how new terminals start.

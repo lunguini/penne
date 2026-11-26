@@ -285,14 +285,6 @@ func (s *State) languageMouse(m flatte.MouseEvent, fx flatte.Effects[State]) {
 	}
 }
 
-func languageAnchor(frameW int) layout.Node {
-	return layout.Row{NodeBase: layout.NodeBase{H: layout.Fixed(0)}, Children: []layout.Node{
-		layout.NewSpacer(),
-		layout.Col{NodeBase: layout.NodeBase{ID: idLanguageAnchor, W: layout.Fixed(languagePanelWidth(frameW)), H: layout.Fixed(0)}},
-		layout.NewSpacer(),
-	}}
-}
-
 func (s *State) languageStatusClick(target string) bool {
 	if target != idLanguageStatus {
 		return false
@@ -300,8 +292,6 @@ func (s *State) languageStatusClick(target string) bool {
 	s.openLanguage()
 	return true
 }
-
-func languagePanelWidth(frameW int) int { return min(quickWidth, max(frameW-8, 20)) }
 
 func (s *State) languagePanel(frameW int, g bool, _ *theme.Palette) layout.Node {
 	q := &s.language
@@ -348,5 +338,5 @@ func (s *State) languagePanel(frameW int, g bool, _ *theme.Palette) layout.Node 
 		btn := layout.Button{NodeBase: layout.NodeBase{ID: idLanguageAlways}, Label: "Always for " + strings.ToLower(ext), Disabled: len(q.hits) == 0}
 		children = append(children, layout.Row{NodeBase: layout.NodeBase{H: layout.RowSize(), PadLeft: 1, PadRight: 1}, Children: []layout.Node{layout.NewSpacer(), btn}})
 	}
-	return kit.Popover{ID: idLanguagePanel, Anchor: "language.anchor", Width: layout.Fixed(languagePanelWidth(frameW)), Children: children}.Layout()
+	return kit.Popover{ID: idLanguagePanel, Anchor: idLanguageAnchor, Width: pickerWidth(frameW, g), Children: children}.Layout()
 }

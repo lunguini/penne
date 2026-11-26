@@ -663,7 +663,6 @@ func (s *State) diffSymbolsPanel(frameW int, g bool, _ *theme.Palette, dv *diffV
 	if len(q.hits) == 0 {
 		rows = append(rows, layout.Label{NodeBase: layout.NodeBase{H: layout.RowSize(), PadLeft: 1}, Text: "No matching symbols", Style: subtle})
 	}
-	width := min(quickWidth, max(frameW-8, 20))
 	children := []layout.Node{field, &layout.Spacer{NodeBase: layout.NodeBase{H: layout.Points(4)}}, layout.Col{Children: rows}}
-	return kit.Popover{ID: s.id(idDiffSymbolsPanel), Anchor: s.id(idDiffSymbols), Width: layout.Fixed(width), Children: children}.Layout()
+	return kit.Popover{ID: s.id(idDiffSymbolsPanel), Anchor: s.id(idDiffSymbols), Width: pickerWidth(frameW, g), Children: children}.Layout()
 }

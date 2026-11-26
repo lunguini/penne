@@ -1,0 +1,423 @@
+package app
+
+import (
+	"fmt"
+	"math"
+	"strings"
+
+	"charm.land/lipgloss/v2"
+	"github.com/lunguini/flatte"
+	"github.com/lunguini/flatte/theme"
+
+	"github.com/lunguini/penne/internal/buffer"
+	"github.com/lunguini/penne/internal/editor"
+	"github.com/lunguini/penne/internal/syntax"
+)
+
+// Soft wrap shows a line too long for the code view on as many rows as it
+// takes (editor.Wrap), and the view works in those rows: drawing, the
+// caret, clicks, scrolling, and moving up and down. The view's top is a
+// line and the byte its top row starts at (scroll, scrollCol), so a new
+// width keeps the place. Lines are wrapped as they are reached, never the
+// whole file: the scroll bar still counts lines.
+
+// vrow is a row of the code view: a line, and which of its rows.
+type vrow struct{ line, sub int }
+
+func (a vrow) before(b vrow) bool { return a.line < b.line || a.line == b.line && a.sub < b.sub }
+
+// oneRow is a line that is not wrapped.
+var oneRow = []editor.Row{{}}
+
+// softWrap reports whether the code view wraps lines: the setting, once a
+// layout has given the view's width.
+func (s *State) softWrap() bool { return s.settings.cfg.Editor.SoftWrap && s.textCols() > 0 }
+
+// wrapCols is the width lines wrap to: the text's columns less the one
+// kept for a caret after a full row.
+func (s *State) wrapCols() int { return max(s.textCols()-1, 1) }
+
+// toggleSoftWrap turns soft wrap on or off and saves the setting.
+func (s *State) toggleSoftWrap(fx flatte.Effects[State]) {
+	s.settings.cfg.Editor.SoftWrap = !s.settings.cfg.Editor.SoftWrap
+	s.wrapChanged()
+	s.saveSettings(fx)
+}
+
+// wrapChanged keeps every view's place once soft wrap is turned on or off:
+// the same top line, and the cursor in view.
+func (s *State) wrapChanged() {
+	for _, f := range s.files {
+		f.scrollCol, f.left = 0, 0
+	}
+	s.file.scrollCol, s.file.left = 0, 0
+	for i := range s.panes {
+		s.panes[i].col, s.panes[i].left = 0, 0
+	}
+	s.ensureVisible()
+}
+
+// wrapKey is a file at a width: panes of one file can differ.
+type wrapKey struct {
+	path  string
+	width int
+}
+
+// wrapped is a line's rows, with the text they were made from.
+type wrapped struct {
+	text   string
+	rows   []editor.Row
+	indent int
+}
+
+// wrapCache keeps lines' rows as they are wrapped, by file and width. An
+// entry counts only while its line's text is the same, so an edit, an
+// undo, or a reload never shows stale rows; a new width has its own.
+type wrapCache struct {
+	by map[wrapKey]map[int]wrapped
+}
+
+const (
+	wrapCacheLines  = 1 << 14 // lines kept for one file and width
+	wrapCacheWidths = 16      // files and widths kept
+)
+
+func (c *wrapCache) rows(key wrapKey, i int, line string) ([]editor.Row, int) {
+	if c == nil {
+		return editor.Wrap(line, key.width)
+	}
+	m := c.by[key]
+	if w, ok := m[i]; ok && w.text == line {
+		return w.rows, w.indent
+	}
+	if m == nil || len(m) >= wrapCacheLines {
+		if c.by == nil || len(c.by) >= wrapCacheWidths {
+			c.by = map[wrapKey]map[int]wrapped{}
+		}
+		m = map[int]wrapped{}
+		c.by[key] = m
+	}
+	rows, indent := editor.Wrap(line, key.width)
+	m[i] = wrapped{text: line, rows: rows, indent: indent}
+	return rows, indent
+}
+
+// lineRows is line i's rows in the code view, and its continuation rows'
+// indent: one row unless wrapping.
+func (s *State) lineRows(i int) ([]editor.Row, int) {
+	f := s.file
+	if !s.softWrap() || i < 0 || i >= f.doc.Lines() {
+		return oneRow, 0
+	}
+	return s.wraps.rows(wrapKey{f.path, s.wrapCols()}, i, f.doc.Line(i))
+}
+
+// step is the row n rows below r (above when n is negative), stopping at
+// the first and the last; moved is how far it went.
+func (s *State) step(r vrow, n int) (to vrow, moved int) {
+	for n > 0 {
+		rows, _ := s.lineRows(r.line)
+		left := len(rows) - 1 - r.sub
+		switch {
+		case left >= n:
+			r.sub += n
+			return r, moved + n
+		case r.line+1 >= s.file.doc.Lines():
+			r.sub = len(rows) - 1
+			return r, moved + left
+		}
+		moved, n = moved+left+1, n-left-1
+		r = vrow{r.line + 1, 0}
+	}
+	for n < 0 {
+		switch {
+		case r.sub >= -n:
+			r.sub += n
+			return r, moved + n
+		case r.line == 0:
+			moved -= r.sub
+			r.sub = 0
+			return r, moved
+		}
+		moved, n = moved-r.sub-1, n+r.sub+1
+		r.line--
+		rows, _ := s.lineRows(r.line)
+		r.sub = len(rows) - 1
+	}
+	return r, moved
+}
+
+// rowsBetween is how many rows b is below a, or -1 when it is above;
+// counting stops once past limit.
+func (s *State) rowsBetween(a, b vrow, limit int) int {
+	if b.before(a) {
+		return -1
+	}
+	n := 0
+	for a.line < b.line {
+		rows, _ := s.lineRows(a.line)
+		n += len(rows) - a.sub
+		if n > limit {
+			return n
+		}
+		a = vrow{a.line + 1, 0}
+	}
+	return n + b.sub - a.sub
+}
+
+// rowOf is the row p is on: a place where a line breaks is on the row the
+// break starts.
+func (s *State) rowOf(p buffer.Pos) vrow {
+	rows, _ := s.lineRows(p.Line)
+	return vrow{p.Line, editor.RowOf(rows, p.Col)}
+}
+
+// top is the code view's first row.
+func (s *State) top() vrow { return s.rowOf(buffer.Pos{Line: s.file.scroll, Col: s.file.scrollCol}) }
+
+// setTop scrolls the code view so r is its first row.
+func (s *State) setTop(r vrow) {
+	rows, _ := s.lineRows(r.line)
+	s.file.scroll, s.file.scrollCol = r.line, rows[min(r.sub, len(rows)-1)].Start
+}
+
+// lastRow is the file's last row.
+func (s *State) lastRow() vrow {
+	last := s.file.doc.Lines() - 1
+	rows, _ := s.lineRows(last)
+	return vrow{last, len(rows) - 1}
+}
+
+// rowX is p's cell across the text of its row, the continuation rows'
+// indent included.
+func (s *State) rowX(p buffer.Pos) int {
+	line := s.file.doc.Line(p.Line)
+	rows, indent := s.lineRows(p.Line)
+	k := editor.RowOf(rows, p.Col)
+	x := editor.DisplayCol(line, p.Col) - rows[k].Col
+	if k > 0 {
+		x += indent
+	}
+	return x
+}
+
+// atRowX is the place on row r nearest cell x across the text.
+func (s *State) atRowX(r vrow, x int) buffer.Pos {
+	rows, indent := s.lineRows(r.line)
+	if r.sub > 0 {
+		x -= indent
+	}
+	return buffer.Pos{Line: r.line, Col: editor.ColInRow(s.file.doc.Line(r.line), rows, r.sub, x)}
+}
+
+// vertical moves the cursors n rows down (up when negative), keeping their
+// columns; past the first or last row, to the file's start or end.
+func (s *State) vertical(n int, extend bool) {
+	d := &s.file.doc
+	if !s.softWrap() {
+		d.Vertical(n, extend)
+		return
+	}
+	d.VerticalBy(n, extend, s.rowX, func(p buffer.Pos, n, x int) buffer.Pos {
+		r, moved := s.step(s.rowOf(p), n)
+		switch {
+		case moved > n:
+			return buffer.Pos{}
+		case moved < n:
+			last := d.Lines() - 1
+			return buffer.Pos{Line: last, Col: len(d.Line(last))}
+		}
+		return s.atRowX(r, x)
+	})
+}
+
+// scrollRows scrolls the code view n rows (a page); clampScroll keeps it
+// within the file.
+func (s *State) scrollRows(n int) {
+	if !s.softWrap() {
+		s.file.scroll += n
+		return
+	}
+	r, _ := s.step(s.top(), n)
+	s.setTop(r)
+}
+
+// home moves the cursors to their row's start, then as Doc.Home does.
+func (s *State) home(extend bool) {
+	d := &s.file.doc
+	if !s.softWrap() {
+		d.Home(extend)
+		return
+	}
+	d.Move(extend, func(p buffer.Pos) buffer.Pos {
+		rows, _ := s.lineRows(p.Line)
+		if k := editor.RowOf(rows, p.Col); k > 0 && p.Col != rows[k].Start {
+			return buffer.Pos{Line: p.Line, Col: rows[k].Start}
+		}
+		line := d.Line(p.Line)
+		first := len(line) - len(strings.TrimLeft(line, " \t"))
+		if p.Col == first {
+			first = 0
+		}
+		return buffer.Pos{Line: p.Line, Col: first}
+	})
+}
+
+// end moves the cursors to their row's end, then to their line's.
+func (s *State) end(extend bool) {
+	d := &s.file.doc
+	if !s.softWrap() {
+		d.End(extend)
+		return
+	}
+	d.Move(extend, func(p buffer.Pos) buffer.Pos {
+		line := d.Line(p.Line)
+		rows, _ := s.lineRows(p.Line)
+		if k := editor.RowOf(rows, p.Col); k < len(rows)-1 {
+			if e := editor.RowEnd(line, rows, k); p.Col != e {
+				return buffer.Pos{Line: p.Line, Col: e}
+			}
+		}
+		return buffer.Pos{Line: p.Line, Col: len(line)}
+	})
+}
+
+// ensureWrapped is ensureVisible with soft wrap: the cursor's row in view.
+func (s *State) ensureWrapped() {
+	f := s.file
+	c, top, rows := s.rowOf(f.doc.Cursor()), s.top(), max(s.editorRows, 1)
+	switch {
+	case c.before(top) || c == top && f.frac > 0:
+		s.setTop(c)
+		f.frac = 0
+	case s.rowsBetween(top, c, rows) >= rows:
+		r, _ := s.step(c, -(rows - 1))
+		s.setTop(r)
+		f.frac = 0
+	}
+	s.clampScroll()
+}
+
+// clampWrapped is clampScroll with soft wrap: the top on a row's start,
+// and the last row no higher than the view's bottom.
+func (s *State) clampWrapped() {
+	f := s.file
+	if f.frac < 0 || f.frac >= 1 || f.frac != f.frac {
+		f.frac = 0
+	}
+	f.scroll, f.left = min(max(f.scroll, 0), f.doc.Lines()-1), 0
+	top := s.top()
+	if bottom, _ := s.step(s.lastRow(), -(max(s.editorRows, 1) - 1)); !top.before(bottom) {
+		top, f.frac = bottom, 0
+	}
+	s.setTop(top)
+}
+
+// scrollWrapped is scrollBy with soft wrap: by rows, and fractions of one.
+func (s *State) scrollWrapped(lines float64) {
+	f := s.file
+	at := f.frac + lines
+	whole := math.Floor(at)
+	r, moved := s.step(s.top(), int(whole))
+	f.frac = at - whole
+	if moved != int(whole) { // at the start or the end
+		f.frac = 0
+	}
+	s.setTop(r)
+	s.clampScroll()
+}
+
+// posWrapped is posAt with soft wrap.
+func (s *State) posWrapped(x, y int) buffer.Pos {
+	d := &s.file.doc
+	r, moved := s.step(s.top(), y)
+	switch {
+	case moved > y:
+		return buffer.Pos{}
+	case moved < y:
+		last := d.Lines() - 1
+		return buffer.Pos{Line: last, Col: len(d.Line(last))}
+	}
+	return s.atRowX(r, max(x-gutterWidth(d.Lines()), 0))
+}
+
+// cellOf is p's cell in the code view, and whether it is in view.
+func (s *State) cellOf(p buffer.Pos) (x, y int, ok bool) {
+	f := s.file
+	if !s.softWrap() {
+		y = p.Line - f.scroll
+		if y < 0 || y >= max(s.editorRows, 1) {
+			return 0, 0, false
+		}
+		x, ok = s.caretX(p)
+		return x, y, ok
+	}
+	rows := max(s.editorRows, 1)
+	if y = s.rowsBetween(s.top(), s.rowOf(p), rows); y < 0 || y >= rows {
+		return 0, 0, false
+	}
+	return gutterWidth(f.doc.Lines()) + s.rowX(p), y, true
+}
+
+// wrappedLines renders the rows in view, as codeLines does lines: a line
+// number on each line's first row, the rest indented as the line.
+func (s *State) wrappedLines(p *theme.Palette, withCarets bool) string {
+	f := s.file
+	n := max(s.editorRows, 1)
+	if f.frac > 0 {
+		n++ // the row the view is part way into at the bottom
+	}
+	top := s.top()
+	shown := make([]vrow, 0, n)
+	for r, i := top, 0; i < n; i++ {
+		shown = append(shown, r)
+		next, moved := s.step(r, 1)
+		if moved == 0 {
+			break
+		}
+		r = next
+	}
+	pal := codePaletteOf(p)
+	st := codeStyle{kinds: pal.kinds, selection: bg(p.TextSelection), match: bg(p.Match), caret: lipgloss.NewStyle().Reverse(true)}
+	sels := s.lineSelections(top.line, shown[len(shown)-1].line+1, withCarets)
+	gutterW := gutterWidth(f.doc.Lines()) - 4
+	blank := strings.Repeat(" ", gutterW+4)
+	cursorLine := f.doc.Cursor().Line
+	out := make([]string, 0, len(shown))
+	var spans []syntax.Span
+	for k, r := range shown {
+		line := f.doc.Line(r.line)
+		rows, indent := s.lineRows(r.line)
+		if k == 0 || r.sub == 0 {
+			spans = nil
+			if f.colors != nil {
+				spans = f.colors.Line(r.line)
+			}
+		}
+		gst, lst := pal.gutter, st
+		if r.line == cursorLine {
+			gst = pal.gutterCur
+			if !f.doc.Multi() {
+				lst.line = s.currentLine(p)
+			}
+		}
+		head := blank
+		if r.sub == 0 {
+			head = gst.Render(fmt.Sprintf(" %*d   ", gutterW, r.line+1))
+		}
+		end := len(line)
+		if r.sub+1 < len(rows) {
+			end = rows[r.sub+1].Start
+		}
+		text := renderRange(line, rows[r.sub].Start, end, rows[r.sub].Col, spans, sels[r.line], lst)
+		if r.sub > 0 && indent > 0 {
+			pad := strings.Repeat(" ", indent)
+			if lst.line != nil {
+				pad = lipgloss.NewStyle().Background(lst.line).Render(pad)
+			}
+			text = pad + text
+		}
+		out = append(out, head+fillLine(text, lst.line, s.textCols()))
+	}
+	return strings.Join(out, "\n")
+}

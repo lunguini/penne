@@ -33,6 +33,9 @@ type openFile struct {
 	scroll   int        // first visible line
 	left     int        // first visible column
 	frac     float64    // and how far past its top the view is, 0 ≤ frac < 1 (smooth scrolling in a window)
+	// scrollCol is, with soft wrap, the byte of the first visible line
+	// where the top row starts.
+	scrollCol int
 
 	ver    workspace.Version    // what the buffer was read from or saved as
 	target workspace.FileTarget // where the path resolved when opened
@@ -223,15 +226,15 @@ func (s *State) editorKey(k flatte.KeyEvent, fx flatte.Effects[State]) bool {
 	case k.Key == flatte.KeyDown && primary(k):
 		d.SetCursor(buffer.Pos{Line: d.Lines() - 1, Col: len(d.Line(d.Lines() - 1))}, extend)
 	case k.Key == flatte.KeyUp:
-		d.Vertical(-1, extend)
+		s.vertical(-1, extend)
 	case k.Key == flatte.KeyDown:
-		d.Vertical(1, extend)
+		s.vertical(1, extend)
 	case k.Key == flatte.KeyPageUp:
-		d.Vertical(-page, extend)
-		f.scroll -= page
+		s.vertical(-page, extend)
+		s.scrollRows(-page)
 	case k.Key == flatte.KeyPageDown:
-		d.Vertical(page, extend)
-		f.scroll += page
+		s.vertical(page, extend)
+		s.scrollRows(page)
 	// Word movement: ⌥←/→ in a window, Ctrl+←/→ or readline Alt+b/f in a
 	// terminal; with Shift it extends the selection.
 	case k.Key == flatte.KeyLeft && wordMod(k), altRune(k, 'b'):
@@ -255,9 +258,9 @@ func (s *State) editorKey(k flatte.KeyEvent, fx flatte.Effects[State]) bool {
 	case k.Key == flatte.KeyRight:
 		d.Right(extend)
 	case k.Key == flatte.KeyHome:
-		d.Home(extend)
+		s.home(extend)
 	case k.Key == flatte.KeyEnd:
-		d.End(extend)
+		s.end(extend)
 	case k.Key == flatte.KeyEnter:
 		s.afterEdit(d.Newline(), fx)
 	case k.Key == flatte.KeyTab && k.Mod == 0 && s.settings.cfg.Editor.SpacesForTab:
@@ -272,6 +275,9 @@ func (s *State) editorKey(k flatte.KeyEvent, fx flatte.Effects[State]) bool {
 		if e, ok := d.Delete(); ok {
 			s.afterEdit(e, fx)
 		}
+	case altRune(k, 'z'): // a terminal's ⌥Z (a window's is the menu's)
+		s.toggleSoftWrap(fx)
+		return true
 	case k.Key == flatte.KeyCharacter && !primary(k):
 		s.afterEdit(d.Insert(string(k.Rune)), fx)
 	default:
@@ -428,6 +434,10 @@ func (s *State) ensureVisible() {
 	if !f.ready() {
 		return
 	}
+	if s.softWrap() {
+		s.ensureWrapped()
+		return
+	}
 	line, rows := f.doc.Cursor().Line, max(s.editorRows, 1)
 	if line < f.scroll || line == f.scroll && f.frac > 0 {
 		f.scroll, f.frac = line, 0
@@ -444,6 +454,11 @@ func (s *State) clampScroll() {
 	if !f.ready() {
 		return
 	}
+	if s.softWrap() {
+		s.clampWrapped()
+		return
+	}
+	f.scrollCol = 0
 	maxScroll := max(f.doc.Lines()-s.editorRows, 0)
 	if f.frac < 0 || f.frac >= 1 || f.frac != f.frac {
 		f.frac = 0
@@ -461,6 +476,10 @@ func (s *State) clampScroll() {
 func (s *State) scrollBy(lines float64) {
 	f := s.file
 	if !f.ready() || lines != lines {
+		return
+	}
+	if s.softWrap() {
+		s.scrollWrapped(lines)
 		return
 	}
 	pos := float64(f.scroll) + f.frac + lines
@@ -483,6 +502,9 @@ func gutterWidth(n int) int { return max(len(strconv.Itoa(n)), 3) + 4 }
 // gutter is the line start.
 func (s *State) posAt(x, y int) buffer.Pos {
 	f := s.file
+	if s.softWrap() {
+		return s.posWrapped(x, y)
+	}
 	line := f.scroll + y
 	switch {
 	case line < 0:
@@ -533,13 +555,15 @@ func (s *State) dragCode(x, y int) {
 	}
 	switch {
 	case y < 0:
-		f.scroll--
+		s.scrollRows(-1)
 	case y >= s.editorRows:
-		f.scroll++
+		s.scrollRows(1)
 	}
-	if g := gutterWidth(f.doc.Lines()); x < g && f.left > 0 {
+	switch g := gutterWidth(f.doc.Lines()); {
+	case s.softWrap(): // no sideways scrolling
+	case x < g && f.left > 0:
 		f.left, x = f.left-1, g
-	} else if s.editorBody.W > 0 && x >= s.editorBody.W {
+	case s.editorBody.W > 0 && x >= s.editorBody.W:
 		f.left = across(f.left, 1, s.textCols(), s.widestShown())
 		x = s.editorBody.W - 1
 	}
@@ -587,13 +611,7 @@ func (s *State) caretCell() (x, y int, ok bool) {
 	if !f.ready() {
 		return 0, 0, false
 	}
-	c := f.doc.Cursor()
-	y = c.Line - f.scroll
-	if y < 0 || y >= max(s.editorRows, 1) {
-		return 0, 0, false
-	}
-	x, ok = s.caretX(c)
-	return x, y, ok
+	return s.cellOf(f.doc.Cursor())
 }
 
 // caretX is p's cell across the code view, and whether it is in view.
@@ -627,11 +645,10 @@ func (s *State) extraCarets() []layout.Caret {
 	sels, primary := f.doc.Sels()
 	var out []layout.Caret
 	for i, sel := range sels {
-		y := sel.Cursor.Line - f.scroll
-		if i == primary || y < 0 || y >= max(s.editorRows, 1) {
+		if i == primary {
 			continue
 		}
-		if x, ok := s.caretX(sel.Cursor); ok {
+		if x, y, ok := s.cellOf(sel.Cursor); ok {
 			out = append(out, layout.Caret{X: x, Y: y})
 		}
 	}

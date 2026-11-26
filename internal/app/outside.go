@@ -164,7 +164,11 @@ func (s *State) jump(f *openFile) {
 		}
 	}
 	f.doc.SetCursor(at, false)
-	f.scroll, f.frac = max(at.Line-max(s.editorRows, 1)/2, 0), 0
+	f.scroll, f.frac, f.scrollCol = max(at.Line-max(s.editorRows, 1)/2, 0), 0, 0
+	if s.file == f && s.softWrap() { // centred by rows
+		r, _ := s.step(s.rowOf(at), -max(s.editorRows, 1)/2)
+		s.setTop(r)
+	}
 	if s.file == f {
 		s.clampScroll()
 		s.followColumn()

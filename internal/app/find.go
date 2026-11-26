@@ -6,6 +6,7 @@ import (
 
 	"github.com/lunguini/flatte"
 	"github.com/lunguini/flatte/flatui"
+	"github.com/lunguini/flatte/flatui/kit"
 	"github.com/lunguini/flatte/flatui/layout"
 
 	"github.com/lunguini/penne/internal/buffer"
@@ -490,14 +491,7 @@ func (s *State) findBar(g bool) layout.Node {
 	// Buttons draw the focus look (a ring in a window, the label reversed
 	// in a terminal) while Tab has put the bar's focus on them.
 	toggle := func(id, text, tip string, on bool) layout.Node {
-		st := subtle
-		if on {
-			st = strong
-		}
-		return layout.Button{
-			NodeBase: layout.NodeBase{ID: id, W: square, H: ctlH, Tooltip: tip, Box: layout.Box{Selected: on, Round: true, Interactive: true}},
-			Label:    text, Style: st, Plain: true, Focused: f.focused && at == id,
-		}
+		return kit.ToggleButton{ID: id, Label: text, Tooltip: tip, On: on, Focused: f.focused && at == id}.Layout()
 	}
 	button := func(id, text, tip string, w layout.Size) layout.Node {
 		return layout.Button{

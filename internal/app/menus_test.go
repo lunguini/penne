@@ -44,7 +44,7 @@ func TestMenusListCommandsWithState(t *testing.T) {
 		titles = append(titles, m.Title)
 		for _, it := range m.Items {
 			for _, k := range it.Keys {
-				if !k.Mod.Contains(flatte.ModSuper) {
+				if !k.Mod.Contains(flatte.ModSuper) { // a terminal's menus (see TestSoftWrapSetting for a window's)
 					t.Errorf("%s has a non-⌘ shortcut %+v: it would be taken from shells and fields", it.ID, k)
 				}
 			}

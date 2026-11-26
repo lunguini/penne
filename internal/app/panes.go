@@ -30,6 +30,7 @@ type editorView struct {
 	scroll  int
 	frac    float64
 	left    int
+	col     int // the top row's byte in the top line (soft wrap)
 	sels    []editor.Sel
 	primary int
 
@@ -51,7 +52,7 @@ func (s *State) split() bool { return len(s.panes) > 1 }
 
 // liveView is the active pane as an editorView.
 func (s *State) liveView() editorView {
-	v := editorView{tabs: append([]editorTab(nil), s.tabs...), path: s.file.path, scroll: s.file.scroll, frac: s.file.frac, left: s.file.left, tabScroll: s.tabScroll}
+	v := editorView{tabs: append([]editorTab(nil), s.tabs...), path: s.file.path, scroll: s.file.scroll, frac: s.file.frac, left: s.file.left, col: s.file.scrollCol, tabScroll: s.tabScroll}
 	if s.file.ready() {
 		v.sels, v.primary = s.file.doc.Sels()
 	}
@@ -70,7 +71,7 @@ func (s *State) load(v editorView) {
 		return
 	}
 	s.file = f
-	f.scroll, f.frac, f.left = v.scroll, v.frac, v.left
+	f.scroll, f.frac, f.left, f.scrollCol = v.scroll, v.frac, v.left, v.col
 	if f.ready() {
 		f.doc.SetSels(v.sels, v.primary)
 	}
@@ -261,6 +262,11 @@ func (s *State) scrollView(i int, lines float64) {
 	if !ok || !f.ready() {
 		return
 	}
+	if c := s.viewState(i, *v); c.softWrap() {
+		c.scrollBy(lines)
+		v.scroll, v.frac, v.col = c.file.scroll, c.file.frac, c.file.scrollCol
+		return
+	}
 	pos := float64(v.scroll) + v.frac + lines
 	pos = min(max(pos, 0), float64(max(f.doc.Lines()-s.paneRows(i), 0)))
 	whole := math.Floor(pos)
@@ -347,7 +353,7 @@ func (s *State) viewState(i int, v editorView) *State {
 	c.file = paneFile(v.path)
 	if f, ok := s.files[v.path]; ok && !isPage(v.path) {
 		fc := *f
-		fc.scroll, fc.frac, fc.left = v.scroll, v.frac, v.left
+		fc.scroll, fc.frac, fc.left, fc.scrollCol = v.scroll, v.frac, v.left, v.col
 		if fc.ready() {
 			fc.doc.SetSels(v.sels, v.primary)
 		}

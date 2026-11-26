@@ -39,6 +39,7 @@ const (
 	largerSuffix         = ".larger"
 	keySpacesForTab      = "editor.spacesForTab"
 	keyStepScroll        = "editor.stepScroll"
+	keySoftWrap          = "editor.softWrap"
 	keyShell             = "terminal.shell"
 	keyScrollback        = "terminal.scrollback"
 	keyWorktree          = "agents.worktree"
@@ -57,6 +58,8 @@ type settingsState struct {
 	size, codeSize, font, codeFont flatui.TextField
 	field                          string
 	scroll                         glide // where the page is scrolled
+	fonts                          fontList
+	fontPick                       fontPicker
 }
 
 // scrollSettings scrolls the page by the wheel, within its content.
@@ -90,12 +93,16 @@ func (s *State) loadSettings(fx flatte.Effects[State]) {
 				s.restore.started = true
 				s.startRestore(true, fx)
 			}
+			if c.Appearance.Font != "" || c.Appearance.CodeFont != "" {
+				s.loadFonts(fx) // the window falls back for a missing family
+			}
 		})
 }
 
 // applySettings makes c the settings, the page's fields included.
 func (s *State) applySettings(c config.Settings) {
 	st := &s.settings
+	wrap := st.cfg.Editor.SoftWrap
 	st.cfg = c
 	if len(c.LanguageExtensions) > 0 {
 		st.cfg.LanguageExtensions = map[string]string{}
@@ -107,6 +114,9 @@ func (s *State) applySettings(c config.Settings) {
 	st.shell.InsertText(c.Terminal.Shell)
 	st.cmd.InsertText(c.Agents.Command)
 	st.resetSize()
+	if c.Editor.SoftWrap != wrap {
+		s.wrapChanged()
+	}
 }
 
 // resetSize shows the settings' text sizes and fonts in their fields.
@@ -148,7 +158,10 @@ func (s *State) saveSettings(fx flatte.Effects[State]) {
 }
 
 // openSettings shows the Settings page in a tab (⌘,).
-func (s *State) openSettings(fx flatte.Effects[State]) { s.openTab(settingsTab, true, fx) }
+func (s *State) openSettings(fx flatte.Effects[State]) {
+	s.openTab(settingsTab, true, fx)
+	s.loadFonts(fx)
+}
 
 // settingsShown reports whether the Settings page is the editor's.
 func (s *State) settingsShown() bool { return s.file.path == settingsTab }
@@ -178,6 +191,9 @@ func (s *State) settingsClick(m flatte.MouseEvent, fx flatte.Effects[State]) boo
 		c.Editor.SpacesForTab = !c.Editor.SpacesForTab
 	case keyStepScroll:
 		c.Editor.StepScroll = !c.Editor.StepScroll
+	case keySoftWrap:
+		c.Editor.SoftWrap = !c.Editor.SoftWrap
+		s.wrapChanged()
 	case keyWorktree:
 		c.Agents.Worktree = !c.Agents.Worktree
 	case keyDensity:
@@ -209,7 +225,14 @@ func (s *State) settingsClick(m flatte.MouseEvent, fx flatte.Effects[State]) boo
 		c.LanguageExtensions = cloneStringMap(c.LanguageExtensions)
 		delete(c.LanguageExtensions, option)
 		s.refreshLanguages(fx)
-	case keyShell, keyAgentCommand, keyTextSize, keyCodeSize, keyFont, keyCodeFont:
+	case keyFont, keyCodeFont:
+		if st.fontPicking() {
+			s.commitField(fx)
+			s.openFontPicker(key, fx)
+			return true
+		}
+		fallthrough
+	case keyShell, keyAgentCommand, keyTextSize, keyCodeSize:
 		if st.field != key {
 			s.commitField(fx)
 		}
@@ -336,6 +359,14 @@ func (s *State) settingsPage(g bool) layout.Node {
 			step(key+smallerSuffix, "−", "Smaller "+what), in, step(key+largerSuffix, "+", "Larger "+what),
 		}}
 	}
+	// fontField picks from the installed families, or is typed where they
+	// cannot be listed.
+	fontField := func(key string, f flatui.TextField) layout.Node {
+		if st.fontPicking() {
+			return s.fontControl(key)
+		}
+		return field(key, f, systemFontName(key))
+	}
 	sizes := "In points (" + formatPoints(config.MinFontSize) + "–" + formatPoints(config.MaxFontSize) + "; "
 	section := func(title string, rows ...layout.Node) layout.Node {
 		return kit.Section{Title: title, Children: rows}.Layout()
@@ -368,11 +399,12 @@ func (s *State) settingsPage(g bool) layout.Node {
 			row(keyDensity, "Density", "How much room the panes, rows and controls take (window).", pick(keyDensity, c.Appearance.Density, densityOptions)),
 			row(keyTextSize, "Interface text size", "Menus, panes, tabs and settings. "+sizes+formatPoints(defaultTextPoints())+" by default, window).", sizer(keyTextSize, "interface text")),
 			row(keyCodeSize, "Code text size", "The editor, diffs and terminals. "+sizes+formatPoints(defaultCodePoints())+" by default, window).", sizer(keyCodeSize, "code text")),
-			row(keyFont, "Interface font", "A font family installed on this Mac. Empty: the system font.", field(keyFont, st.font, "System")),
-			row(keyCodeFont, "Code font", "A fixed-width font family, e.g. JetBrains Mono. Empty: the system's monospaced font.", field(keyCodeFont, st.codeFont, "System monospaced"))),
+			row(keyFont, "Interface font", "A font family installed on this Mac. Empty: the system font.", fontField(keyFont, st.font)),
+			row(keyCodeFont, "Code font", "A fixed-width font family, e.g. JetBrains Mono. Empty: the system's monospaced font.", fontField(keyCodeFont, st.codeFont))),
 		section("Editor",
 			row(keySpacesForTab, "Insert spaces for Tab", "Tab inserts spaces up to the next tab stop instead of a tab character.", toggle(keySpacesForTab, c.Editor.SpacesForTab)),
-			row(keyStepScroll, "Line-by-line scrolling", "A trackpad scrolls whole lines instead of smoothly.", toggle(keyStepScroll, c.Editor.StepScroll))),
+			row(keyStepScroll, "Line-by-line scrolling", "A trackpad scrolls whole lines instead of smoothly.", toggle(keyStepScroll, c.Editor.StepScroll)),
+			row(keySoftWrap, "Soft wrap", "Long lines wrap at the pane's width instead of scrolling sideways (⌥Z).", toggle(keySoftWrap, c.Editor.SoftWrap))),
 		section("Languages", extensionRows...),
 		section("Terminal",
 			row(keyShell, "Shell", "The program new terminals run (login shell). Empty: "+shellHint+".", field(keyShell, st.shell, shellHint)),

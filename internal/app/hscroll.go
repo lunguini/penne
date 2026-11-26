@@ -61,6 +61,10 @@ func (s *State) followColumn() {
 	if cols == 0 {
 		return
 	}
+	if s.softWrap() {
+		f.left = 0
+		return
+	}
 	c := f.doc.Cursor()
 	x := editor.DisplayCol(f.doc.Line(c.Line), c.Col)
 	margin := min(caretMargin, (cols-1)/2)
@@ -136,7 +140,7 @@ func (s *State) scrollAcross(m flatte.MouseEvent) bool {
 		}
 		return true
 	}
-	if !v.file.ready() || v.textCols() == 0 {
+	if !v.file.ready() || v.textCols() == 0 || v.softWrap() {
 		return true
 	}
 	left := across(v.file.left, step, v.textCols(), v.widestShown())
@@ -158,7 +162,7 @@ func (s *State) extent() (left, cols, widest int, ok bool) {
 		cols, widest = s.diffExtent(dv, s.editorBody.W, s.editorRows)
 		return dv.left, cols, max(widest, dv.left+cols), true
 	}
-	if !s.file.ready() || s.textCols() == 0 {
+	if !s.file.ready() || s.textCols() == 0 || s.softWrap() {
 		return 0, 0, 0, false
 	}
 	cols = s.textCols()

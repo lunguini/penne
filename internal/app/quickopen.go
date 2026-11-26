@@ -27,6 +27,7 @@ const (
 	quickRows   = 12  // result rows shown at once
 	quickLimit  = 200 // results ranked and kept
 	quickWidth  = 84  // panel columns, at most
+	quickPoints = 520 // panel width in a window, at most
 	recentFiles = 20  // opened files remembered for the empty query
 )
 
@@ -347,7 +348,7 @@ func (s *State) quickPanel(frameW int, g bool, p *theme.Palette) layout.Node {
 		field.NodeBase = layout.NodeBase{H: layout.ControlSize(), NoPadding: true}
 	}
 	return kit.Popover{
-		ID: idQuickOpen, Anchor: idQuickAnchor, Width: layout.Fixed(quickPanelWidth(frameW)),
+		ID: idQuickOpen, Anchor: idQuickAnchor, Width: pickerWidth(frameW, g),
 		Children: []layout.Node{
 			field,
 			&layout.Spacer{NodeBase: layout.NodeBase{H: layout.Points(4)}}, // a line in a terminal
@@ -356,14 +357,23 @@ func (s *State) quickPanel(frameW int, g bool, p *theme.Palette) layout.Node {
 	}.Layout()
 }
 
-func quickPanelWidth(frameW int) int { return min(quickWidth, max(frameW-8, 20)) }
+// pickerWidth is the width of a finder-style panel (quick open, the
+// language and symbol pickers): quickWidth columns, less in a narrow
+// frame, and at most quickPoints in a window.
+func pickerWidth(frameW int, g bool) layout.Size {
+	w := layout.Fixed(min(quickWidth, max(frameW-8, 20)))
+	if g {
+		w = w.AtMost(quickPoints)
+	}
+	return w
+}
 
-// quickAnchor is an invisible line under the title bar, centered, that the
-// panel hangs from: the field stays put while the list grows and shrinks.
-func quickAnchor(frameW int) layout.Node {
+// pickerAnchor is an invisible line under the title bar, centered, that a
+// picker hangs from: the field stays put while the list grows and shrinks.
+func pickerAnchor(id string, frameW int, g bool) layout.Node {
 	return layout.Row{NodeBase: layout.NodeBase{H: layout.Fixed(0)}, Children: []layout.Node{
 		layout.NewSpacer(),
-		layout.Col{NodeBase: layout.NodeBase{ID: idQuickAnchor, W: layout.Fixed(quickPanelWidth(frameW)), H: layout.Fixed(0)}},
+		layout.Col{NodeBase: layout.NodeBase{ID: id, W: pickerWidth(frameW, g), H: layout.Fixed(0)}},
 		layout.NewSpacer(),
 	}}
 }

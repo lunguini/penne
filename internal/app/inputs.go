@@ -15,6 +15,7 @@ const (
 	overlayLanguage
 	overlayBranches
 	overlaySymbols
+	overlayFont
 )
 
 func (s *State) activeOverlay() overlay {
@@ -25,6 +26,8 @@ func (s *State) activeOverlay() overlay {
 		return overlayBranches
 	case s.language.open:
 		return overlayLanguage
+	case s.settings.fontPick.key != "" && s.settingsShown():
+		return overlayFont
 	case s.quick.open:
 		return overlayQuick
 	}
@@ -41,6 +44,8 @@ func (s *State) closeOverlay() {
 		s.closeBranches()
 	case overlaySymbols:
 		s.closeDiffSymbols(s.shownDiff())
+	case overlayFont:
+		s.closeFontPicker()
 	}
 }
 
@@ -52,6 +57,8 @@ func (s *State) textInput() (string, *flatui.TextField) {
 		return idLanguageQuery, &s.language.query
 	case overlayQuick:
 		return idQuickOpenQuery, &s.quick.query
+	case overlayFont:
+		return idFontQuery, &s.settings.fontPick.query
 	case overlayBranches:
 		switch {
 		case s.branches.busy != nil || s.branches.confirming != nil:
@@ -230,6 +237,8 @@ func (s *State) inputChanged(id string, fx flatte.Effects[State]) {
 	switch id {
 	case idLanguageQuery:
 		s.language.rank()
+	case idFontQuery:
+		s.settings.fontPick.rank(s.settings.fonts.families)
 	case idQuickOpenQuery:
 		s.rerank(fx)
 	case idBranchQuery:

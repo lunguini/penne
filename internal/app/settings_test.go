@@ -57,7 +57,7 @@ func TestSettingsPageOpensAndSaves(t *testing.T) {
 	d, _ := editing(t, "long.txt")
 	s := d.State()
 	d.Send(cmdKey(','))
-	d.Resize(120, 72) // the whole page in view
+	d.Resize(120, 80) // the whole page in view
 	if !s.settingsShown() || s.tabName(settingsTab) != "Settings" || !strings.Contains(frameText(d.Frame()), "Worktree per session") {
 		t.Fatalf("settings not shown:\n%s", frameText(d.Frame()))
 	}
@@ -66,7 +66,7 @@ func TestSettingsPageOpensAndSaves(t *testing.T) {
 			t.Fatal("the settings page joined the recent files")
 		}
 	}
-	nth(t, d, "[○ ]", 3) // the fourth switch: worktree per session
+	nth(t, d, "[○ ]", 4) // the fifth switch: worktree per session
 	nth(t, d, "1,000", 0)
 	c, err := config.Load(path)
 	if err != nil || !c.Agents.Worktree || c.Terminal.Scrollback != 1000 {

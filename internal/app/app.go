@@ -98,6 +98,7 @@ type State struct {
 
 	file              *openFile              // the file in the editor; an empty placeholder when none
 	files             map[string]*openFile   // every open file by path, so edits survive switching
+	wraps             *wrapCache             // wrapped lines' rows (soft wrap), shared by every pane
 	tabs              []editorTab            // the editor's tabs, in order; s.file is one of them
 	agents            agentState             // agent sessions reported by their hooks
 	settings          settingsState          // the user's settings and the Settings page
@@ -155,7 +156,7 @@ type State struct {
 
 // New returns the state for a workspace rooted at root.
 func New(root string) *State {
-	s := &State{root: root, dirs: map[string]bool{}, scanning: true, file: &openFile{}, files: map[string]*openFile{}, diffs: map[string]*diffView{}, changes: map[string]*changeList{}, wide: true}
+	s := &State{root: root, dirs: map[string]bool{}, scanning: true, file: &openFile{}, files: map[string]*openFile{}, wraps: &wrapCache{}, diffs: map[string]*diffView{}, changes: map[string]*changeList{}, wide: true}
 	s.focus.SetCount(int(paneCount))
 	return s
 }
@@ -596,6 +597,9 @@ func (s *State) mouse(m flatte.MouseEvent, fx flatte.Effects[State]) {
 	case overlayLanguage:
 		s.languageMouse(m, fx)
 		return
+	case overlayFont:
+		s.fontMouse(m, fx)
+		return
 	case overlaySymbols:
 		s.diffSymbolsMouse(s.shownDiff(), m, fx)
 		return
@@ -789,6 +793,9 @@ func (s *State) key(k flatte.KeyEvent, fx flatte.Effects[State]) {
 	switch s.activeOverlay() {
 	case overlayLanguage:
 		s.languageKey(k, fx)
+		return
+	case overlayFont:
+		s.fontKey(k, fx)
 		return
 	case overlaySymbols:
 		s.diffSymbolsKey(s.shownDiff(), k, fx)

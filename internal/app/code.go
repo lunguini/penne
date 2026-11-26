@@ -121,6 +121,9 @@ type codeStyle struct {
 // caret); a window draws them as bars instead (see codeCarets). Code is a
 // Text node — a monospace cell grid in every host (Labels use the UI font).
 func (s *State) codeLines(p *theme.Palette, withCarets bool) string {
+	if s.softWrap() {
+		return s.wrappedLines(p, withCarets)
+	}
 	rows := s.editorRows
 	if rows <= 0 {
 		rows = maxRenderedLines
@@ -162,27 +165,41 @@ func (s *State) codeLines(p *theme.Palette, withCarets bool) string {
 // non-overlapping; malformed spans, and kinds the palette lacks, render
 // plain.
 func renderLine(line string, spans []syntax.Span, sel lineSel, st codeStyle) string {
-	cuts := []int{0, len(line)}
+	return renderRange(line, 0, len(line), 0, spans, sel, st)
+}
+
+// renderRange renders bytes from to to of line as renderLine does, the
+// first at display column col (a wrapped row). What follows the line (a
+// caret at its end, its selected break) is drawn only when to is its end.
+func renderRange(line string, from, to, col int, spans []syntax.Span, sel lineSel, st codeStyle) string {
+	cuts := []int{from, to}
 	valid := spans[:0:0]
 	pos := 0
+	clamp := func(x int) int { return min(max(x, from), to) }
 	for _, sp := range spans {
 		if sp.Start < pos || sp.End > len(line) || sp.Start >= sp.End {
 			continue
 		}
-		valid = append(valid, sp)
-		cuts = append(cuts, sp.Start, sp.End)
 		pos = sp.End
+		if sp.End <= from || sp.Start >= to {
+			continue
+		}
+		valid = append(valid, sp)
+		cuts = append(cuts, clamp(sp.Start), clamp(sp.End))
 	}
-	clamp := func(x int) int { return min(max(x, 0), len(line)) }
 	for _, r := range sel.ranges {
 		cuts = append(cuts, clamp(r[0]), clamp(r[1]))
 	}
 	for _, r := range sel.marks {
 		cuts = append(cuts, clamp(r[0]), clamp(r[1]))
 	}
+	last := to == len(line)
 	carets := map[int]bool{}
 	for _, c := range sel.carets {
-		c = clamp(c)
+		c = min(max(c, 0), len(line))
+		if c < from || c > to || c == to && !last {
+			continue // another row's
+		}
 		carets[c] = true
 		cuts = append(cuts, c)
 	}
@@ -198,7 +215,7 @@ func renderLine(line string, spans []syntax.Span, sel lineSel, st codeStyle) str
 	}
 
 	var b strings.Builder
-	col, si := 0, 0
+	si := 0
 	for i := 0; i+1 < len(cuts); i++ {
 		a, z := cuts[i], cuts[i+1]
 		for si < len(valid) && valid[si].End <= a {
@@ -245,6 +262,7 @@ func renderLine(line string, spans []syntax.Span, sel lineSel, st codeStyle) str
 		}
 	}
 	switch {
+	case !last:
 	case carets[len(line)]:
 		b.WriteString(st.caret.Render(" "))
 	case sel.eol:
