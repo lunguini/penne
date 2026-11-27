@@ -49,10 +49,10 @@ type Workspace struct {
 	HideTree, HideSessions bool   `json:",omitempty"`
 	// Sides are the side panes moved to the other side: "left" or
 	// "right", by tool ID ("files", "agents").
-	Sides map[string]string `json:"sides,omitempty"`
-	TermOpen               bool   `json:",omitempty"`
-	Terms                  []Term `json:"terms,omitempty"`
-	Term                   int    `json:"term,omitempty"` // the current terminal
+	Sides    map[string]string `json:"sides,omitempty"`
+	TermOpen bool              `json:",omitempty"`
+	Terms    []Term            `json:"terms,omitempty"`
+	Term     int               `json:"term,omitempty"` // the current terminal
 	// TermSplits is how the terminal panel's panes are arranged (none: one
 	// pane), TermShown the terminal each shows.
 	TermSplits *Split `json:"termSplits,omitempty"`
