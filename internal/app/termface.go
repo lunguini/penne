@@ -83,8 +83,8 @@ func (st *settingsState) setTermPoints(pt float64) {
 
 // spacingChoice is the Line spacing control: the options, the one set
 // selected (none for a value only the file has).
-func spacingChoice(cur float64) layout.Node {
-	seg := kit.Segmented{ID: setPrefix + keyTermSpacing, Selected: -1}
+func spacingChoice(cur float64, open bool, highlighted int) layout.Node {
+	seg := kit.Segmented{ID: setPrefix + keyTermSpacing, Selected: -1, Open: open, Highlighted: highlighted}
 	for i, o := range lineSpacingOptions {
 		seg.Options = append(seg.Options, strconv.FormatFloat(o, 'f', 1, 64))
 		if o == cur {

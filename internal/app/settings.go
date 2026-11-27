@@ -89,6 +89,8 @@ type settingsState struct {
 	// the families.
 	size, codeSize, font, codeFont flatui.TextField
 	field                          string
+	choiceOpen                     string
+	choiceIndex                    int
 	scroll                         glide // where the page is scrolled
 	fonts                          fontList
 	fontPick                       fontPicker
@@ -332,6 +334,9 @@ func (s *State) settingsClick(m flatte.MouseEvent, fx flatte.Effects[State]) boo
 		return false
 	}
 	st := &s.settings
+	if st.choiceOpen != "" && m.Target != setPrefix+st.choiceOpen && !strings.HasPrefix(m.Target, setPrefix+st.choiceOpen+":") {
+		st.choiceOpen = ""
+	}
 	if m.Target == idSettingsOpenFile || m.Target == idSettingsRevealFile {
 		s.openSettingsFile(m.Target == idSettingsRevealFile, fx)
 		return true
@@ -372,6 +377,22 @@ func (s *State) settingsClick(m flatte.MouseEvent, fx flatte.Effects[State]) boo
 		return false
 	}
 	key, option, _ := strings.Cut(key, ":") // a kit.Segmented option: key:index
+	if option == "" {
+		if _, selected, ok := s.choiceSelection(key); ok {
+			if st.field != "" {
+				s.commitField(fx)
+			}
+			if st.choiceOpen == key {
+				st.choiceOpen = ""
+			} else {
+				st.choiceOpen, st.choiceIndex = key, selected
+			}
+			s.focus.Select(int(PaneEditor))
+			return true
+		}
+	} else if st.choiceOpen == key {
+		st.choiceOpen = ""
+	}
 	c := &st.cfg
 	switch key {
 	case keyTranslucent:
@@ -534,6 +555,30 @@ func (s *State) settingsKey(k flatte.KeyEvent, fx flatte.Effects[State]) bool {
 	if !s.settingsShown() {
 		return false
 	}
+	if st.choiceOpen != "" {
+		count, _, ok := s.choiceSelection(st.choiceOpen)
+		if !ok || count == 0 {
+			st.choiceOpen = ""
+		} else {
+			switch {
+			case k.Key == flatte.KeyEscape:
+				st.choiceOpen = ""
+				return true
+			case k.Key == flatte.KeyUp && k.Mod == 0:
+				st.choiceIndex = (st.choiceIndex + count - 1) % count
+				return true
+			case k.Key == flatte.KeyDown && k.Mod == 0:
+				st.choiceIndex = (st.choiceIndex + 1) % count
+				return true
+			case k.Key == flatte.KeyEnter:
+				s.settingsClick(flatte.MouseEvent{Target: setPrefix + st.choiceOpen + ":" + strconv.Itoa(st.choiceIndex), Button: flatte.MouseLeft, Action: flatte.MousePress}, fx)
+				return true
+			case k.Key == flatte.KeyTab:
+				st.choiceOpen = ""
+				return false
+			}
+		}
+	}
 	if st.field == "" {
 		// ↑ and ↓ move through the groups.
 		if (k.Key == flatte.KeyUp || k.Key == flatte.KeyDown) && k.Mod == 0 && s.activeOverlay() == overlayNone {
@@ -568,6 +613,41 @@ func (s *State) settingsKey(k flatte.KeyEvent, fx flatte.Effects[State]) bool {
 	return true
 }
 
+func (s *State) choiceSelection(key string) (count, selected int, ok bool) {
+	switch key {
+	case keyDensity:
+		count, selected = len(densityOptions), 1
+		for i, option := range densityOptions {
+			if option.value == s.settings.cfg.Appearance.Density {
+				selected = i
+				break
+			}
+		}
+	case keyTermSpacing:
+		count, selected = len(lineSpacingOptions), -1
+		for i, option := range lineSpacingOptions {
+			if option == s.settings.cfg.Terminal.Spacing() {
+				selected = i
+				break
+			}
+		}
+	case keyScrollback:
+		count, selected = len(scrollbackOptions), -1
+		for i, option := range scrollbackOptions {
+			if option == s.settings.cfg.Terminal.ScrollbackLines() {
+				selected = i
+				break
+			}
+		}
+	default:
+		return 0, 0, false
+	}
+	if selected < 0 {
+		selected = 0
+	}
+	return count, selected, true
+}
+
 // settingsPage draws the settings, grouped.
 func (s *State) settingsPage(g bool) layout.Node {
 	st := &s.settings
@@ -578,7 +658,7 @@ func (s *State) settingsPage(g bool) layout.Node {
 	narrow := s.rects[idSettingsView].W > 0 && s.rects[idSettingsView].W < settingsStackCols
 	row := func(d settingDef) layout.Node {
 		control := d.control()
-		_, small := control.(layout.Toggle) // a switch fits beside any description
+		_, small := control.(layout.Toggle) // a switch fits beside a description, but for a page cut to its narrowest
 		if d.changed {
 			// A changed setting says so, and goes back to its default.
 			reset := kit.Action{ID: setPrefix + d.key + resetSuffix, Icon: layout.IconRepeat, Glyph: "↺", Tooltip: "Reset to default"}.Layout()
@@ -586,7 +666,7 @@ func (s *State) settingsPage(g bool) layout.Node {
 			// (a release would otherwise land on it and change it back).
 			control = layout.Row{NodeBase: layout.NodeBase{Gap: 1}, Align: layout.AlignCenter, Children: []layout.Node{control, reset}}
 		}
-		return kit.Setting{ID: setPrefix + "row:" + d.key, Name: d.name, Description: d.about, Control: control, Stacked: narrow && !d.inline && !small}.Layout()
+		return kit.Setting{ID: setPrefix + "row:" + d.key, Name: d.name, Description: d.about, Control: control, Stacked: narrow && !d.inline && (!small || s.settingsCompact())}.Layout()
 	}
 	toggle := func(key string, on bool) layout.Node {
 		return layout.Toggle{NodeBase: layout.NodeBase{ID: setPrefix + key}, Kind: layout.ToggleSwitch, Checked: on}
@@ -597,7 +677,7 @@ func (s *State) settingsPage(g bool) layout.Node {
 		return in
 	}
 	choice := func(key string, cur int, opts []int) layout.Node {
-		seg := kit.Segmented{ID: setPrefix + key, Selected: -1}
+		seg := kit.Segmented{ID: setPrefix + key, Selected: -1, Open: st.choiceOpen == key, Highlighted: st.choiceIndex}
 		for i, o := range opts {
 			seg.Options = append(seg.Options, groupDigits(o))
 			if o == cur {
@@ -607,7 +687,7 @@ func (s *State) settingsPage(g bool) layout.Node {
 		return seg.Layout()
 	}
 	pick := func(key, cur string, opts []appearanceOption) layout.Node {
-		seg := kit.Segmented{ID: setPrefix + key, Selected: 1} // unknown: regular
+		seg := kit.Segmented{ID: setPrefix + key, Selected: 1, Open: st.choiceOpen == key, Highlighted: st.choiceIndex} // unknown: regular
 		for i, o := range opts {
 			seg.Options = append(seg.Options, o.label)
 			if o.value == cur {
@@ -672,7 +752,9 @@ func (s *State) settingsPage(g bool) layout.Node {
 		{key: keyTermSize, group: "terminal", section: "Font", name: "Terminal text size", about: "Terminals' text. " + sizes + "the code size by default, window).",
 			control: func() layout.Node { return sizer(keyTermSize, "terminal text", int(cmp.Or(a.CodeFontSize, 13))) }, changed: tm.FontSize > 0, reset: func() { tm.FontSize = 0 }},
 		{key: keyTermSpacing, group: "terminal", section: "Font", name: "Line spacing", about: "The height of a terminal's lines over the code's (window).",
-			control: func() layout.Node { return spacingChoice(tm.Spacing()) }, changed: tm.Spacing() != 1, reset: func() { tm.LineSpacing = 0 }},
+			control: func() layout.Node {
+				return spacingChoice(tm.Spacing(), st.choiceOpen == keyTermSpacing, st.choiceIndex)
+			}, changed: tm.Spacing() != 1, reset: func() { tm.LineSpacing = 0 }},
 		{key: keyShell, group: "terminal", section: "Shell", name: "Shell", about: "The program new terminals run (login shell). Empty: " + shellHint + ".",
 			control: func() layout.Node { return field(keyShell, st.shell, shellHint) }, changed: tm.Shell != "", reset: func() { tm.Shell = "" }},
 		{key: keyScrollback, group: "terminal", section: "Shell", name: "Scrollback", about: "Lines a terminal keeps above the screen (new terminals).",

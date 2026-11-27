@@ -378,6 +378,7 @@ func Handle(s *State, ev flatte.Event, fx flatte.Effects[State]) {
 		s.requestQuit(fx)
 	case flatte.ResizeEvent:
 		s.releaseTabs("")
+		s.settings.choiceOpen = ""
 		s.frameW, s.frameH = e.Width, e.Height
 		s.wide = e.Width >= sessionsHideBelow
 		s.leaveHidden()
@@ -540,6 +541,12 @@ func (s *State) scrollTree(m flatte.MouseEvent) {
 func (s *State) mouse(m flatte.MouseEvent, fx flatte.Effects[State]) {
 	if s.dragField(m, fx) {
 		return
+	}
+	if s.settingsShown() && s.settings.choiceOpen != "" && m.Action == flatte.MousePress && m.Button == flatte.MouseLeft {
+		id := setPrefix + s.settings.choiceOpen
+		if m.Target != id && !strings.HasPrefix(m.Target, id+":") {
+			s.settings.choiceOpen = ""
+		}
 	}
 	// A selection drag follows the pointer wherever it goes, until release.
 	switch m.Action {
