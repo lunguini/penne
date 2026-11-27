@@ -163,31 +163,26 @@ func isSidePane(id string) bool { _, ok := sidePaneHome[id]; return ok }
 // railDrag is a side bar button held: a click shows or hides its pane on
 // release; dragged onto the other side bar, the pane moves there.
 type railDrag struct {
-	id    string
-	x, y  int
-	moved bool
-	over  bool // the pointer is over the other side bar
+	hold pointerHold
+	id   string
+	over bool // the pointer is over the other side bar
 }
-
-// railDragStart is how far, in cells, a held button moves before it drags.
-const railDragStart = 2
 
 // dragRailButton follows the pointer while a side bar button is held.
 func (s *State) dragRailButton(m flatte.MouseEvent) {
 	d := &s.railDrag
-	if abs(m.X-d.x) >= railDragStart || abs(m.Y-d.y) >= railDragStart {
-		d.moved = true
-	}
-	d.over = d.moved && s.overOtherRail(d.id, m.X, m.Y)
+	d.hold.move(m)
+	d.over = d.hold.moved && s.overOtherRail(d.id, m.X, m.Y)
 }
 
 // dropRailButton ends a side bar button's hold: a click toggles its pane,
 // a drop on the other side bar moves the pane there.
 func (s *State) dropRailButton(m flatte.MouseEvent, fx flatte.Effects[State]) {
 	d := s.railDrag
+	moved := s.railDrag.hold.release()
 	s.railDrag = railDrag{}
 	switch {
-	case !d.moved:
+	case !moved:
 		s.toggleTool(d.id, fx)
 	case s.overOtherRail(d.id, m.X, m.Y):
 		s.moveToOtherSide(d.id, fx)
@@ -207,8 +202,6 @@ func (s *State) overOtherRail(id string, x, y int) bool {
 	}
 	return s.rects[rail].Contains(x, y) || s.rects[side].Contains(x, y)
 }
-
-func abs(n int) int { return max(n, -n) }
 
 // dragTarget reports the side bar (left or right) a held button would move
 // its pane to: the other one than its own.

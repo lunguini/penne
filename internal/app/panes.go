@@ -283,7 +283,7 @@ func (s *State) editorArea(g bool, p *theme.Palette) layout.Node {
 			pane = s.viewState(i, s.panes[i]).editorPane(g, p)
 		}
 		hint := tabDrop{}
-		if s.tabDrag.moved && s.drop.pane == i {
+		if s.tabDrag.hold.moved && s.drop.pane == i {
 			hint = s.drop
 		}
 		return dropHinted(hint, layout.Col{NodeBase: base, Children: []layout.Node{pane}}, g)

@@ -528,28 +528,34 @@ func (s *State) posAt(x, y int) buffer.Pos {
 	return buffer.Pos{Line: line, Col: f.doc.Tabs().ColAt(f.doc.Line(line), dc)}
 }
 
-// clickCode is a press at cell (x, y) of the code view: one click places the
-// cursor (shift-click extends the selection; ⌥-click adds or removes a
-// cursor) and starts a drag, two select the word, three the line.
-func (s *State) clickCode(x, y, clicks int, mod flatte.Mod) {
+func (s *State) clickCodeAt(m flatte.MouseEvent, x, y int) {
+	if s.clickCode(x, y, m.Clicks, m.Mod) {
+		s.codeDrag.press(m, 0)
+	}
+}
+
+// clickCode places the cursor or selects a word or line; true starts a drag.
+func (s *State) clickCode(x, y, clicks int, mod flatte.Mod) bool {
 	f := s.file
 	if !f.ready() {
-		return
+		return false
 	}
 	p := s.posAt(x, y)
 	extend := mod.Contains(flatte.ModShift)
 	if mod.Contains(flatte.ModAlt) && clicks <= 1 {
 		f.doc.AddCursor(p)
-		return
+		return false
 	}
 	switch clicks {
 	case 2:
 		f.doc.SelectWord(p)
+		return false
 	case 3:
 		f.doc.SelectLine(p.Line)
+		return false
 	default:
 		f.doc.SetCursor(p, extend)
-		s.dragging = true
+		return true
 	}
 }
 
@@ -558,7 +564,7 @@ func (s *State) clickCode(x, y, clicks int, mod flatte.Mod) {
 // column when it is beside it.
 func (s *State) dragCode(x, y int) {
 	f := s.file
-	if !s.dragging || !f.ready() {
+	if !s.codeDrag.held || !f.ready() {
 		return
 	}
 	switch {
@@ -577,6 +583,55 @@ func (s *State) dragCode(x, y int) {
 	}
 	s.clampScroll()
 	f.doc.SetCursor(s.posAt(x, min(max(y, -1), s.editorRows)), true)
+}
+
+func (s *State) mouseEditorArea(m flatte.MouseEvent) bool {
+	switch {
+	case m.Target == idEditorBar && m.Button == flatte.MouseLeft:
+		s.focus.Select(int(PaneEditor))
+		s.barDrag = true
+		if dv := s.shownDiff(); dv != nil {
+			s.diffToBar(dv, m)
+		} else {
+			s.scrollToBar(m)
+		}
+		return true
+	case m.Target == idEditorBarX && m.Button == flatte.MouseLeft:
+		s.focus.Select(int(PaneEditor))
+		s.barXDrag = true
+		s.scrollToBarX(m)
+		return true
+	case m.Target != idEditorBody && m.Target != idEditorPane && m.Target != idEditorBar && m.Target != idEditorBarX:
+		return false
+	}
+	switch m.Button {
+	case flatte.MouseWheelUp, flatte.MouseWheelDown:
+		lines := m.ScrollLines()
+		switch {
+		case !m.HasPrecise:
+			lines *= wheelLines
+		case s.settings.cfg.Editor.StepScroll:
+			s.stepWheel += lines
+			lines = float64(int(s.stepWheel))
+			s.stepWheel -= lines
+		}
+		if dv := s.shownDiff(); dv != nil {
+			s.scrollDiff(dv, lines)
+		} else {
+			s.scrollBy(lines)
+		}
+	case flatte.MouseLeft:
+		s.focus.Select(int(PaneEditor))
+		if dv := s.shownDiff(); dv != nil && m.Target == idEditorBody {
+			_, py := m.Point()
+			s.diffBodyClick(dv, py-float64(m.TargetRect.Y))
+		} else if m.Target == idEditorBody {
+			s.find.focused = false
+			_, py := m.Point()
+			s.clickCodeAt(m, m.X-m.TargetRect.X, s.codeY(py-float64(m.TargetRect.Y)))
+		}
+	}
+	return true
 }
 
 // copy puts the selection (or, with none, the cursor's whole line) on the

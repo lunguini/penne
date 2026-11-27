@@ -99,8 +99,27 @@ func TestDraggingSidebarBordersResizesThem(t *testing.T) {
 		t.Fatalf("files width %d, want the minimum %d", got, minTreeW)
 	}
 	// A drag that starts on a border never selects text or opens files.
-	if s.dragging || s.file.path != "" {
-		t.Fatalf("drag leaked: selecting=%v file=%q", s.dragging, s.file.path)
+	if s.codeDrag.held || s.file.path != "" {
+		t.Fatalf("drag leaked: selecting=%v file=%q", s.codeDrag.held, s.file.path)
+	}
+}
+
+func TestPaneSplitterStartsAtTwoCells(t *testing.T) {
+	d := flatest.StartWith(App(New(fixture)), flatest.Options{Width: 120, Height: 40})
+	t.Cleanup(d.Close)
+	d.Settle()
+	s := d.State()
+	before := s.rects[idTreePane].W
+	x, y := borderX(t, d, 0)
+	drag(d, x, y+3, x+1, y+3)
+	d.Frame()
+	if got := s.rects[idTreePane].W; got != before {
+		t.Fatalf("one-cell motion resized files from %d to %d", before, got)
+	}
+	drag(d, x, y+3, x+2, y+3)
+	d.Frame()
+	if got := s.rects[idTreePane].W; got != before+2 {
+		t.Fatalf("two-cell motion resized files to %d, want %d", got, before+2)
 	}
 }
 

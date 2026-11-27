@@ -68,7 +68,8 @@ func (s *State) toolClick(m flatte.MouseEvent, fx flatte.Effects[State]) bool {
 		return false
 	}
 	if isSidePane(id) { // shown or hidden on release, unless dragged to the other side
-		s.railDrag = railDrag{id: id, x: m.X, y: m.Y}
+		s.railDrag = railDrag{id: id}
+		s.railDrag.hold.press(m, moveDragThreshold)
 		return true
 	}
 	s.toggleTool(id, fx)

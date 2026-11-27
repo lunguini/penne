@@ -316,16 +316,14 @@ func (s *State) termPaneNode(pn int, g bool, p *theme.Palette) layout.Node {
 // termDrag is a terminal's tab held: where the press was, and where it
 // would land.
 type termDrag struct {
-	tm          *terminal
-	moved       bool
-	x           float64
-	top, bottom float64
-	drop        tabDrop
+	hold pointerHold
+	tm   *terminal
+	drop tabDrop
 }
 
 func (s *State) holdTermTab(tm *terminal, m flatte.MouseEvent) {
-	x, _ := m.Point()
-	s.termDrag = termDrag{tm: tm, x: x, top: float64(m.TargetRect.Y), bottom: float64(m.TargetRect.Y + m.TargetRect.H)}
+	s.termDrag = termDrag{tm: tm}
+	s.termDrag.hold.press(m, moveDragThreshold)
 }
 
 // dragTermTab follows a held terminal tab: over another pane it would move
@@ -333,10 +331,9 @@ func (s *State) holdTermTab(tm *terminal, m flatte.MouseEvent) {
 func (s *State) dragTermTab(m flatte.MouseEvent) {
 	g, t := &s.termDrag, &s.terms
 	x, y := m.Point()
-	if !g.moved && x-g.x < tabDragStart && g.x-x < tabDragStart && y >= g.top && y < g.bottom {
+	if !g.hold.move(m) {
 		return
 	}
-	g.moved = true
 	pane, zone := s.zoneAt(termSplitIDs, t.splits, x, y)
 	switch own := g.tm.pane == pane; {
 	case own && zone == dropInto, own && len(t.in(pane)) < 2,
@@ -354,9 +351,27 @@ func (s *State) dragTermTab(m flatte.MouseEvent) {
 	g.drop = tabDrop{pane: pane, zone: zone}
 }
 
+func (s *State) mouseTermTab(m flatte.MouseEvent, fx flatte.Effects[State]) bool {
+	n, ok := rowOf(m.Target, termTabPrefix)
+	if !ok || n >= len(s.terms.list) {
+		return false
+	}
+	switch m.Button {
+	case flatte.MouseLeft:
+		tm := s.terms.list[n]
+		s.terms.show(tm)
+		s.holdTermTab(tm, m)
+		return true
+	case flatte.MouseMiddle:
+		s.pointerCloseTerm(n, func() { s.requestCloseTerminal(n, fx) })
+		return true
+	}
+	return false
+}
+
 func (s *State) dropTermTab() {
 	g := s.termDrag
-	if g.moved && slices.Contains(s.terms.list, g.tm) {
+	if g.hold.moved && slices.Contains(s.terms.list, g.tm) {
 		s.terms.move(g.tm, g.drop.pane, g.drop.zone)
 	}
 }

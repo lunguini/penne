@@ -39,7 +39,7 @@ func TestEditorScrollBar(t *testing.T) {
 	if s.file.scroll != before {
 		t.Fatal("the bar still followed the pointer after release")
 	}
-	if s.file.doc.Cursor() != cursor || s.dragging {
+	if s.file.doc.Cursor() != cursor || s.codeDrag.held {
 		t.Fatalf("the bar moved the cursor (%v → %v) or started a selection", cursor, s.file.doc.Cursor())
 	}
 

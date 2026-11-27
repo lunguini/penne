@@ -475,7 +475,7 @@ func (s *State) terminalPanel(g bool, frameH int, p *theme.Palette) layout.Node 
 	leaf := func(pn int, base layout.NodeBase) layout.Node {
 		d := s.termDrag
 		hint := tabDrop{}
-		if d.moved && d.drop.pane == pn {
+		if d.hold.moved && d.drop.pane == pn {
 			hint = d.drop
 		}
 		return dropHinted(hint, layout.Col{NodeBase: base, Children: []layout.Node{s.termPaneNode(pn, g, p)}}, g)
@@ -601,6 +601,17 @@ func (s *State) terminalPress(m flatte.MouseEvent, fx flatte.Effects[State]) {
 	default:
 		tm.scrollBack(-n) // the wheel down moves toward the output
 	}
+}
+
+func (s *State) mouseTerminalArea(m flatte.MouseEvent, fx flatte.Effects[State]) bool {
+	if m.Target != idTermBody && m.Target != idTermPanel && m.Target != idTermBar {
+		return false
+	}
+	if m.Button == flatte.MouseLeft || m.Button == flatte.MouseMiddle || m.Button == flatte.MouseRight {
+		s.focus.Select(int(PaneTerminal))
+	}
+	s.terminalPress(m, fx)
+	return true
 }
 
 // terminalMouse sends m to the current terminal's program as button,

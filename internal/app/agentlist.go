@@ -224,6 +224,22 @@ func (s *State) scrollAgents(m flatte.MouseEvent) {
 	s.glideBy(&s.agents.scroll, m, idAgentsView, idAgentsContent)
 }
 
+func (s *State) mouseAgentsScroll(m flatte.MouseEvent) bool {
+	if m.Button != flatte.MouseWheelUp && m.Button != flatte.MouseWheelDown || !overAgents(m.Target) {
+		return false
+	}
+	s.scrollAgents(m)
+	return true
+}
+
+func (s *State) mouseSessionsArea(m flatte.MouseEvent) bool {
+	if m.Target != idSessionsPane || m.Button != flatte.MouseLeft {
+		return false
+	}
+	s.focus.Select(int(PaneSessions))
+	return true
+}
+
 // agentsBody is the Agents pane's body: the sessions (waiting ones first),
 // or how to get some.
 func (s *State) agentsBody(g bool) layout.Node {

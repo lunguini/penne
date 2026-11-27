@@ -1,7 +1,6 @@
 package app
 
 import (
-	"math"
 	"slices"
 	"strconv"
 	"strings"
@@ -217,33 +216,39 @@ func (s *State) tabClick(m flatte.MouseEvent, fx flatte.Effects[State]) bool {
 		}
 		s.open(s.tabs[i].path, fx)
 		s.reveal(s.tabs[i].path)
-		x, _ := m.Point()
-		s.tabDrag = tabDrag{held: true, at: i, x: x, top: float64(m.TargetRect.Y), bottom: float64(m.TargetRect.Y + m.TargetRect.H)}
+		s.tabDrag = tabDrag{at: i, top: float64(m.TargetRect.Y), bottom: float64(m.TargetRect.Y + m.TargetRect.H)}
+		s.tabDrag.hold.press(m, moveDragThreshold)
 	}
+	return true
+}
+
+func (s *State) mouseTab(m flatte.MouseEvent, fx flatte.Effects[State]) bool {
+	if m.Button != flatte.MouseLeft && m.Button != flatte.MouseMiddle {
+		return false
+	}
+	if !s.tabClick(m, fx) {
+		return false
+	}
+	s.focus.Select(int(PaneEditor))
 	return true
 }
 
 // tabDrag is a tab held on the strip: where it is now and where the press
 // was, in columns; moved once the pointer has gone far enough to be a drag.
 type tabDrag struct {
-	held, moved bool
+	hold        pointerHold
 	at          int
-	x           float64
 	top, bottom float64 // the strip's lines
 }
-
-// tabDragStart is how far, in columns, a held tab moves before it drags.
-const tabDragStart = 0.5
 
 // dragTab follows a held tab: past the middle of a neighbour, the tab
 // takes its place (the tabs reorder live, as a browser's do).
 func (s *State) dragTab(m flatte.MouseEvent) {
 	g := &s.tabDrag
 	x, _ := m.Point()
-	if !g.moved && math.Abs(x-g.x) < tabDragStart {
+	if !g.hold.move(m) {
 		return
 	}
-	g.moved = true
 	s.tabScroll.hold = nil
 	// Off the strip, the tab is headed for a pane or a new split.
 	if _, y := m.Point(); y < g.top || y >= g.bottom {

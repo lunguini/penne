@@ -11,12 +11,11 @@ import (
 // splitDrag is a border between two split boxes held: the boxes' sizes
 // along the split and their weights when the press came, and where it was.
 type splitDrag struct {
-	held   bool
+	hold   pointerHold
 	ids    string // which split: the editor's or the terminals'
 	path   []int
 	i      int // the border is before Kids[i]
 	down   bool
-	origin float64
 	a, b   float64
 	wa, wb float64
 }
@@ -51,11 +50,11 @@ func (s *State) startSplitBorder(m flatte.MouseEvent) bool {
 	}
 	ra := s.splitRects[ids+splitBoxPrefix+pathString(append(slices.Clip(path), i-1))]
 	rb := s.splitRects[ids+splitBoxPrefix+pathString(append(slices.Clip(path), i))]
-	x, y := m.Point()
-	d := splitDrag{held: true, ids: ids, path: path, i: i, down: box.Down, origin: x, a: float64(ra.W), b: float64(rb.W), wa: ka.weight(), wb: kb.weight()}
+	d := splitDrag{ids: ids, path: path, i: i, down: box.Down, a: float64(ra.W), b: float64(rb.W), wa: ka.weight(), wb: kb.weight()}
 	if box.Down {
-		d.origin, d.a, d.b = y, float64(ra.H), float64(rb.H)
+		d.a, d.b = float64(ra.H), float64(rb.H)
 	}
+	d.hold.press(m, moveDragThreshold)
 	s.splitDrag = d
 	return true
 }
@@ -71,20 +70,23 @@ func (s *State) splitTree(ids string) *splitBox {
 // dragSplitBorder follows the pointer with a held border.
 func (s *State) dragSplitBorder(m flatte.MouseEvent) {
 	d := s.splitDrag
+	if !d.hold.move(m) {
+		return
+	}
 	box := s.splitTree(d.ids).at(d.path)
 	if box == nil || box.leaf() || d.i >= len(box.Kids) {
 		return
 	}
 	x, y := m.Point()
-	pos, least := x, float64(minSplitCols)
+	origin, pos, least := d.hold.originX, x, float64(minSplitCols)
 	if d.down {
-		pos, least = y, minSplitLines
+		origin, pos, least = d.hold.originY, y, float64(minSplitLines)
 	}
 	total := d.a + d.b
 	if total < 2*least {
 		return
 	}
-	a := min(max(d.a+pos-d.origin, least), total-least)
+	a := min(max(d.a+pos-origin, least), total-least)
 	w := d.wa + d.wb
 	box.Kids[d.i-1].Weight = w * a / total
 	box.Kids[d.i].Weight = w - box.Kids[d.i-1].Weight

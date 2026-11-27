@@ -79,6 +79,15 @@ func (s *State) scrollTabs(m flatte.MouseEvent) bool {
 	return false
 }
 
+func (s *State) mouseTabScroll(m flatte.MouseEvent) bool {
+	wheel := m.Button == flatte.MouseWheelUp || m.Button == flatte.MouseWheelDown
+	across := m.Button == flatte.MouseWheelLeft || m.Button == flatte.MouseWheelRight
+	if (wheel || across) && s.scrollTabs(m) {
+		return true
+	}
+	return (across || wheel && m.Mod.Contains(flatte.ModShift)) && s.scrollAcross(m) || across
+}
+
 // revealTabs keeps the shown tabs in view, as they change and as a layout
 // tells where they are.
 func (s *State) revealTabs() {

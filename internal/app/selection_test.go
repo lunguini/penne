@@ -103,6 +103,19 @@ func TestMouseSelection(t *testing.T) {
 	}
 }
 
+func TestMouseSelectionStartsOnOneCell(t *testing.T) {
+	d, _ := editing(t, "cmd/demo/main.go")
+	s := d.State()
+	g := gutterWidth(s.file.doc.Lines())
+	x, y := s.editorBody.X+g, s.editorBody.Y
+	d.Send(flatte.MouseEvent{X: x, Y: y, Button: flatte.MouseLeft, Action: flatte.MousePress})
+	d.Send(flatte.MouseEvent{X: x + 1, Y: y, Button: flatte.MouseLeft, Action: flatte.MouseMotion})
+	d.Send(flatte.MouseEvent{X: x + 1, Y: y, Button: flatte.MouseLeft, Action: flatte.MouseRelease})
+	if got := s.file.doc.SelectedText(); got != "p" {
+		t.Fatalf("one-cell drag selected %q, want %q", got, "p")
+	}
+}
+
 func TestRenderLineSelection(t *testing.T) {
 	sel := lipgloss.NewStyle().Background(lipgloss.Color("#123456"))
 	kw := map[syntax.Kind]lipgloss.Style{syntax.KindKeyword: lipgloss.NewStyle().Bold(true)}

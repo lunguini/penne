@@ -338,6 +338,18 @@ func (s *State) scrollChanges(cl *changeList, m flatte.MouseEvent) {
 	s.glideBy(&cl.scroll, m, idChangesView, idChangesContent)
 }
 
+func (s *State) mouseChangesScroll(m flatte.MouseEvent) bool {
+	if m.Button != flatte.MouseWheelUp && m.Button != flatte.MouseWheelDown || !overChanges(m.Target) {
+		return false
+	}
+	cl := s.shownChanges()
+	if cl == nil {
+		return false
+	}
+	s.scrollChanges(cl, m)
+	return true
+}
+
 // shortRev is a commit's short name.
 func shortRev(rev string) string {
 	if len(rev) > 7 {

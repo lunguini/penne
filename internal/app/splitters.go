@@ -1,6 +1,8 @@
 package app
 
 import (
+	"math"
+
 	"github.com/lunguini/flatte"
 	"github.com/lunguini/flatte/flatui/layout"
 )
@@ -34,10 +36,13 @@ type sizes struct {
 	paneSizes
 	other  paneSizes
 	window bool // laid out in a window
+}
 
-	dragging split
-	origin   int // pointer column (or line) at the press
-	start    int // the pane's size at the press
+// sizeDrag is a pane border held, and the pane's size when it was pressed.
+type sizeDrag struct {
+	hold  pointerHold
+	split split
+	start int
 }
 
 // paneSizes are the files and agents panes' widths and the terminal's
@@ -107,7 +112,7 @@ func (s *State) startSplit(m flatte.MouseEvent) bool {
 	if sp == splitNone {
 		return false
 	}
-	z := &s.sizes
+	z, d := &s.sizes, &s.sizeDrag
 	if m.Clicks == 2 {
 		switch sp {
 		case splitTree:
@@ -125,41 +130,57 @@ func (s *State) startSplit(m flatte.MouseEvent) bool {
 		}
 		return true
 	}
-	z.dragging = sp
+	*d = sizeDrag{split: sp}
 	switch sp {
 	case splitTree:
-		z.origin, z.start = m.X, s.rects[idSideLeft].W
+		d.start = s.rects[idSideLeft].W
 	case splitSessions:
-		z.origin, z.start = m.X, s.rects[idSideRight].W
+		d.start = s.rects[idSideRight].W
 	case splitStackL, splitStackR:
-		z.origin, z.start = m.Y, s.stackRows(sp == splitStackL, s.frameH)
+		d.start = s.stackRows(sp == splitStackL, s.frameH)
 	case splitSettings:
-		z.origin, z.start = m.X, s.rects[idSettingsGroups].W
+		d.start = s.rects[idSettingsGroups].W
 	case splitTerm:
-		z.origin, z.start = m.Y, s.rects[idTermPanel].H-1 // less the header
+		d.start = s.rects[idTermPanel].H - 1 // less the header
+	}
+	d.hold.press(m, moveDragThreshold)
+	return true
+}
+
+func (s *State) mouseSplitter(m flatte.MouseEvent, fx flatte.Effects[State]) bool {
+	if m.Button != flatte.MouseLeft || !s.startSplit(m) && !s.startSplitBorder(m) {
+		return false
+	}
+	if m.Clicks == 2 {
+		s.writeState(fx) // put back to the default size
 	}
 	return true
 }
 
 // dragSplit follows the pointer while a border is held.
 func (s *State) dragSplit(m flatte.MouseEvent) {
-	z := &s.sizes
+	d, z := &s.sizeDrag, &s.sizes
+	if !d.hold.move(m) {
+		return
+	}
+	dx := m.X - int(math.Floor(d.hold.originX))
+	dy := m.Y - int(math.Floor(d.hold.originY))
 	w, h := s.frameW, s.frameH
-	switch z.dragging {
+	switch d.split {
 	case splitTree:
-		z.treeW = clamp(z.start+m.X-z.origin, minTreeW, max(w/2, minTreeW))
+		z.treeW = clamp(d.start+dx, minTreeW, max(w/2, minTreeW))
 	case splitSessions:
-		z.sessionsW = clamp(z.start-(m.X-z.origin), minSessionsW, max(w/2, minSessionsW))
+		z.sessionsW = clamp(d.start-dx, minSessionsW, max(w/2, minSessionsW))
 	case splitTerm:
-		z.termRows = clamp(z.start-(m.Y-z.origin), minTermRows, max(h-minEditorRows-8, minTermRows))
+		z.termRows = clamp(d.start-dy, minTermRows, max(h-minEditorRows-8, minTermRows))
 	case splitStackL:
-		z.stackL = z.start - (m.Y - z.origin)
+		z.stackL = d.start - dy
 		z.stackL = s.stackRows(true, h)
 	case splitStackR:
-		z.stackR = z.start - (m.Y - z.origin)
+		z.stackR = d.start - dy
 		z.stackR = s.stackRows(false, h)
 	case splitSettings:
-		z.settingsW = clamp(z.start+m.X-z.origin, minSettingsGroupW, maxSettingsGroupW)
+		z.settingsW = clamp(d.start+dx, minSettingsGroupW, maxSettingsGroupW)
 	}
 }
 

@@ -1,0 +1,214 @@
+package app
+
+import (
+	"strings"
+
+	"github.com/lunguini/flatte"
+)
+
+func (s *State) mouse(m flatte.MouseEvent, fx flatte.Effects[State]) {
+	// A field owns its drag through release, even outside its bounds.
+	if s.dragField(m, fx) {
+		return
+	}
+	s.dismissSettingChoice(m)
+	if s.mouseHold(m, fx) {
+		return
+	}
+	// An overlay owns presses before the target beneath it.
+	if s.mouseOverlay(m, fx) {
+		return
+	}
+	if s.mouseTreeEdit(m, fx) {
+		return
+	}
+	if s.mouseTabScroll(m) {
+		return
+	}
+	if s.mousePrelude(m, fx) {
+		return
+	}
+	if s.termPaneMouse(&m, fx) || s.mouseTermTab(m, fx) || s.mouseSplitter(m, fx) {
+		return
+	}
+	if s.mouseChrome(m, fx) || s.paneMouse(&m) {
+		return
+	}
+	if s.mouseActions(m, fx) || s.mouseTab(m, fx) || s.mouseSettings(m, fx) || s.mousePanelClick(m, fx) {
+		return
+	}
+	if s.mouseChangesScroll(m) || s.mouseAgentsScroll(m) {
+		return
+	}
+	if m.Button == flatte.MouseLeft && s.findMouse(m, fx) {
+		s.focus.Select(int(PaneEditor))
+		return
+	}
+	if s.mouseEditorArea(m) || s.mouseTreeArea(m, fx) || s.mouseSessionsArea(m) {
+		return
+	}
+	s.mouseTerminalArea(m, fx)
+}
+
+func (s *State) dismissSettingChoice(m flatte.MouseEvent) {
+	if !s.settingsShown() || s.settings.choiceOpen == "" || m.Action != flatte.MousePress || m.Button != flatte.MouseLeft {
+		return
+	}
+	id := setPrefix + s.settings.choiceOpen
+	if m.Target != id && !strings.HasPrefix(m.Target, id+":") {
+		s.settings.choiceOpen = ""
+	}
+}
+
+func (s *State) mouseHold(m flatte.MouseEvent, fx flatte.Effects[State]) bool {
+	switch m.Action {
+	case flatte.MouseRelease:
+		s.releaseMouseHolds(m, fx)
+		return true
+	case flatte.MouseMotion:
+		s.mouseMotion(m)
+		return true
+	}
+	return false
+}
+
+func (s *State) releaseMouseHolds(m flatte.MouseEvent, fx flatte.Effects[State]) {
+	if s.railDrag.hold.held {
+		s.dropRailButton(m, fx)
+	}
+	if s.termMouse != flatte.MouseNone {
+		s.terminalMouse(m, s.termMouse)
+	}
+	s.codeDrag.release()
+	s.barDrag, s.barXDrag, s.termBarDrag, s.termMouse = false, false, false, flatte.MouseNone
+	if s.tabDrag.hold.release() {
+		s.dropTab()
+	}
+	if s.termDrag.hold.moved {
+		s.dropTermTab()
+	}
+	s.termDrag.hold.release()
+	resized := s.splitDrag.hold.held || s.sizeDrag.hold.held
+	s.splitDrag.hold.release()
+	s.sizeDrag.hold.release()
+	s.tabDrag, s.drop, s.splitDrag, s.termDrag = tabDrag{}, tabDrop{}, splitDrag{}, termDrag{}
+	s.termSelecting = false
+	s.sizeDrag = sizeDrag{}
+	if resized {
+		s.writeState(fx) // the new sizes are kept now, not at the next autosave
+	}
+}
+
+func (s *State) mouseMotion(m flatte.MouseEvent) {
+	s.terminalHover(m)
+	// An open overlay owns pointer motion; an existing drag remains held.
+	if s.activeOverlay() != overlayNone {
+		return
+	}
+	switch {
+	case s.termMouse != flatte.MouseNone:
+		s.terminalMouse(m, s.termMouse)
+	case s.termSelecting:
+		s.dragTermSelection(m)
+	case s.termBarDrag:
+		s.termBarTo(m)
+	case s.sizeDrag.hold.held:
+		s.dragSplit(m)
+	case s.railDrag.hold.held:
+		s.dragRailButton(m)
+	case s.tabDrag.hold.held:
+		if m.Button == flatte.MouseLeft {
+			s.dragTab(m)
+		} else {
+			s.tabDrag.hold.release()
+			s.tabDrag, s.drop = tabDrag{}, tabDrop{}
+		}
+	case s.termDrag.hold.held:
+		if m.Button == flatte.MouseLeft {
+			s.dragTermTab(m)
+		} else {
+			s.termDrag.hold.release()
+			s.termDrag = termDrag{}
+		}
+	case s.splitDrag.hold.held:
+		s.dragSplitBorder(m)
+	case s.barXDrag:
+		s.scrollToBarX(m)
+	case s.barDrag:
+		if dv := s.shownDiff(); dv != nil {
+			s.diffToBar(dv, m)
+		} else {
+			s.scrollToBar(m)
+		}
+	case s.codeDrag.held:
+		_, py := m.Point()
+		s.codeDrag.move(m)
+		s.dragCode(m.X-s.editorBody.X, s.codeY(py-float64(s.editorBody.Y)))
+		s.hoverDiffNote(m)
+	default:
+		s.hoverDiffNote(m)
+	}
+}
+
+func (s *State) mouseOverlay(m flatte.MouseEvent, fx flatte.Effects[State]) bool {
+	switch s.activeOverlay() {
+	case overlayDiffOverflow:
+		s.diffOverflowMouse(m)
+	case overlayLanguage:
+		s.languageMouse(m, fx)
+	case overlayFont:
+		s.fontMouse(m, fx)
+	case overlaySymbols:
+		s.diffSymbolsMouse(s.shownDiff(), m, fx)
+	case overlayQuick:
+		s.quickMouse(m, fx)
+	case overlayBranches:
+		s.branchMouse(m, fx)
+	default:
+		return false
+	}
+	return true
+}
+
+func (s *State) mouseTreeEdit(m flatte.MouseEvent, fx flatte.Effects[State]) bool {
+	if m.Target != idTreeEditName {
+		return false
+	}
+	if m.Button == flatte.MouseLeft {
+		s.focus.Select(int(PaneTree))
+		s.inputEvent(m, fx)
+	}
+	return true
+}
+
+func (s *State) mousePrelude(m flatte.MouseEvent, fx flatte.Effects[State]) bool {
+	wheel := m.Button == flatte.MouseWheelUp || m.Button == flatte.MouseWheelDown
+	if !wheel && !overTabs(m.Target) {
+		s.releaseTabs("") // terminals do not report when the pointer leaves a strip
+	}
+	mousePress := m.Button == flatte.MouseLeft || m.Button == flatte.MouseMiddle || m.Button == flatte.MouseRight
+	if m.Action == flatte.MousePress && mousePress && s.treeEdit != nil && m.Target != idTreeEditName {
+		if !s.commitTreeEdit(true, fx) {
+			return true
+		}
+	}
+	if m.Button == flatte.MouseLeft && s.agents.renaming != "" && m.Target != idAgentName {
+		s.commitName()
+	}
+	return false
+}
+
+func (s *State) mouseChrome(m flatte.MouseEvent, fx flatte.Effects[State]) bool {
+	if m.Button != flatte.MouseLeft {
+		return false
+	}
+	return s.chromeClick(m.Target, fx) || s.languageStatusClick(m.Target)
+}
+
+func (s *State) mouseActions(m flatte.MouseEvent, fx flatte.Effects[State]) bool {
+	return m.Button == flatte.MouseLeft && (s.toolClick(m, fx) || s.agentChangesClick(m.Target, fx) || s.agentClick(m, fx) || s.welcomeClick(m.Target, fx))
+}
+
+func (s *State) mousePanelClick(m flatte.MouseEvent, fx flatte.Effects[State]) bool {
+	return m.Button == flatte.MouseLeft && (s.diskClick(m.Target, fx) || s.diffClick(m.Target) || s.changesClick(m.Target, fx))
+}

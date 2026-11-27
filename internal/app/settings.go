@@ -486,6 +486,17 @@ func (s *State) settingsClick(m flatte.MouseEvent, fx flatte.Effects[State]) boo
 	return true
 }
 
+func (s *State) mouseSettings(m flatte.MouseEvent, fx flatte.Effects[State]) bool {
+	if m.Button == flatte.MouseLeft && s.settingsClick(m, fx) {
+		return true
+	}
+	if s.settingsShown() && (m.Button == flatte.MouseWheelUp || m.Button == flatte.MouseWheelDown) && s.overSettings(m.Target) {
+		s.scrollSettings(m)
+		return true
+	}
+	return false
+}
+
 func (st *settingsState) fieldOf(key string) *flatui.TextField {
 	switch key {
 	case keySettingsSearch:
