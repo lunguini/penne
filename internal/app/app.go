@@ -396,7 +396,7 @@ func (s *State) adoptLayout(rects map[string]layout.Rect, points map[string]layo
 	if s.rects == nil {
 		s.rects = map[string]layout.Rect{}
 	}
-	for _, id := range []string{idTreePane, idSessionsPane, idTermPanel, idEditorBar, idTabs + ".view", idTabs + ".content", idSettingsView, idSettingsContent, idChangesView, idChangesContent, idAgentsView, idAgentsContent} {
+	for _, id := range []string{idTreePane, idSessionsPane, idTermPanel, idEditorBar, idTabs + ".view", idTabs + ".content", idSettingsView, idSettingsContent, idSettingsGroups, idChangesView, idChangesContent, idAgentsView, idAgentsContent} {
 		if r, ok := rects[id]; ok {
 			s.rects[id] = r
 		}

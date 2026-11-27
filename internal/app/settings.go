@@ -704,12 +704,18 @@ func (s *State) settingsPage(g bool) layout.Node {
 	if len(sections) == 0 {
 		sections = append(sections, layout.Label{NodeBase: layout.NodeBase{PadLeft: 1}, Text: "No settings match “" + strings.TrimSpace(st.query.Value) + "”", Style: subtle})
 	}
-	kids := append([]layout.Node{
-		layout.Label{NodeBase: layout.NodeBase{PadLeft: 1}, Text: title, Style: layout.TextStyle{Role: layout.TextPageTitle}}, // in line with the rows
-	}, sections...)
-	pad := 2
+	// A narrow editor keeps the page's room: the groups shrink to their
+	// icons, and the search moves onto the page.
+	compact := s.settingsCompact()
+	kids := []layout.Node{layout.Label{NodeBase: layout.NodeBase{PadLeft: 1}, Text: title, Style: layout.TextStyle{Role: layout.TextPageTitle}}} // in line with the rows
+	if compact {
+		kids = append([]layout.Node{s.settingsSearch()}, kids...)
+	}
+	kids = append(kids, sections...)
+	// The same inset on every side in a window (a terminal spares rows).
+	pad, top := 2, 1
 	if g {
-		pad = 4
+		pad, top = 3, 3
 	}
 	// The form's width is capped so descriptions stay close to their
 	// names on a wide window.
@@ -723,23 +729,35 @@ func (s *State) settingsPage(g bool) layout.Node {
 	// padding below the last setting.
 	body := s.scrolled(layout.Scroll{
 		NodeBase: layout.NodeBase{ID: idSettingsView, W: layout.Grow(1), H: layout.Grow(1)},
-		Child:    layout.Row{NodeBase: layout.NodeBase{ID: idSettingsContent, W: layout.Grow(1), PadLeft: pad, PadRight: pad, PadTop: 1, PadBottom: 1}, Children: page},
+		Child:    layout.Row{NodeBase: layout.NodeBase{ID: idSettingsContent, W: layout.Grow(1), PadLeft: pad, PadRight: pad, PadTop: top, PadBottom: top}, Children: page},
 	}, st.scroll)
 	return layout.Row{NodeBase: layout.NodeBase{W: layout.Grow(1), H: layout.Grow(1)}, Children: []layout.Node{
-		s.settingsGroupList(), vrule(g), body,
+		s.settingsGroupList(compact), vrule(g), body,
 	}}
 }
 
 // settingsGroupList is the list of groups at the page's left, the shown
 // one selected.
-func (s *State) settingsGroupList() layout.Node {
+func (s *State) settingsGroupList(compact bool) layout.Node {
 	st := &s.settings
 	shown := st.shownGroup()
-	search := st.query.Layout(keySettingsSearch, st.field == keySettingsSearch && s.focused() == PaneEditor)
-	search.Placeholder, search.W = "Search settings", layout.Grow(1)
-	rows := []layout.Node{layout.Row{NodeBase: layout.NodeBase{PadBottom: 1}, Children: []layout.Node{search}}}
+	var rows []layout.Node
+	if !compact {
+		rows = append(rows, s.settingsSearch())
+	}
 	for _, g := range settingsGroups {
-		rows = append(rows, kit.ListRow{ID: setGroupPrefix + g.id, Title: g.title, Icon: g.icon, Selected: g.id == shown && st.query.Value == "", Active: s.focused() == PaneEditor, Plain: true}.Layout())
+		r := kit.ListRow{ID: setGroupPrefix + g.id, Title: g.title, Icon: g.icon, Selected: g.id == shown && st.query.Value == "", Active: s.focused() == PaneEditor, Plain: true}
+		if compact {
+			r.Title = " " // keeps the row's line, which sizes its icon
+			row := r.Layout().(layout.Row)
+			row.Tooltip = g.title
+			rows = append(rows, row)
+			continue
+		}
+		rows = append(rows, r.Layout())
+	}
+	if compact {
+		return layout.Col{NodeBase: layout.NodeBase{ID: idSettingsGroups, W: layout.Fixed(settingsCompactWidth), H: layout.Grow(1), PanePadding: true, PadTop: 1, PadBottom: 1}, Children: rows}
 	}
 	// At its foot, where the settings are kept, once for every group: rows
 	// like the groups', quieter.
@@ -781,6 +799,29 @@ const settingsStackCols = 64
 
 // settingsMaxCols caps the Settings form's width, in columns.
 const settingsMaxCols = 84
+
+// settingsCompactWidth is the group list's width as icons alone, and
+// settingsCompactBelow the page's width (list and form) under which it
+// takes it.
+const (
+	settingsCompactWidth = 8
+	settingsCompactBelow = 60
+)
+
+// settingsCompact reports a page too narrow for the group list's names,
+// from the last layout.
+func (s *State) settingsCompact() bool {
+	w := s.rects[idSettingsGroups].W + s.rects[idSettingsView].W
+	return w > 0 && w < settingsCompactBelow
+}
+
+// settingsSearch is the field that searches every group.
+func (s *State) settingsSearch() layout.Node {
+	st := &s.settings
+	search := st.query.Layout(keySettingsSearch, st.field == keySettingsSearch && s.focused() == PaneEditor)
+	search.Placeholder, search.W = "Search settings", layout.Grow(1)
+	return layout.Row{NodeBase: layout.NodeBase{PadBottom: 1}, Children: []layout.Node{search}}
+}
 
 // scrollbackOptions are the Scrollback choice's values, in order.
 var scrollbackOptions = []int{1_000, 10_000, 100_000}

@@ -460,3 +460,28 @@ func TestTheSettingsTabShowsAgainFromAnotherTab(t *testing.T) {
 		t.Fatalf("the Settings tab did not show Settings:\n%s", frameText(d.Frame()))
 	}
 }
+
+// A narrow editor keeps the page readable: the groups shrink to icons
+// (their names as tooltips) and the search moves onto the page; a wide one
+// keeps the named list.
+func TestNarrowSettingsShrinkTheGroupsToIcons(t *testing.T) {
+	freshSettings(t)
+	for _, c := range []struct {
+		width   int
+		compact bool
+	}{{160, false}, {90, true}} {
+		root := t.TempDir()
+		if err := os.CopyFS(root, os.DirFS(fixture)); err != nil {
+			t.Fatal(err)
+		}
+		d := flatest.StartWith(App(New(root)), flatest.Options{Width: c.width, Height: 40, Graphical: true})
+		d.Send(cmdKey(','))
+		d.Settle()
+		d.Frame()
+		s := d.State()
+		if got := s.settingsCompact(); got != c.compact {
+			t.Errorf("width %d: compact %v, want %v (list %+v page %+v)", c.width, got, c.compact, s.rects[idSettingsGroups], s.rects[idSettingsView])
+		}
+		d.Close()
+	}
+}
