@@ -104,11 +104,16 @@ func (s *State) quickCandidates() (candidates []quickCandidate) {
 		}
 	}
 	for _, p := range s.recent {
-		add(p, s.ignored[p])
+		if !s.hiddenEntry(workspace.Entry{Path: p, Ignored: s.ignored[p]}) {
+			add(p, s.ignored[p])
+		}
 	}
 	var walk func(es []workspace.Entry)
 	walk = func(es []workspace.Entry) {
 		for _, e := range es {
+			if s.hiddenEntry(e) {
+				continue
+			}
 			if e.Dir {
 				walk(e.Children)
 			} else {

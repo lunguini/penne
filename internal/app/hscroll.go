@@ -41,7 +41,7 @@ func (s *State) textCols() int {
 	if s.editorBody.W <= 0 {
 		return 0
 	}
-	return max(s.editorBody.W-gutterWidth(s.file.doc.Lines()), 1)
+	return max(s.editorBody.W-s.gutterCols(s.file.doc.Lines()), 1)
 }
 
 // widestShown is the width of the longest line in view, with room for a

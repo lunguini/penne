@@ -9,6 +9,8 @@ import (
 	"github.com/lunguini/flatte/flatui/kit"
 	"github.com/lunguini/flatte/flatui/layout"
 	"github.com/lunguini/flatte/theme"
+
+	"github.com/lunguini/penne/internal/term"
 )
 
 // maxTermPanes is how many panes the terminal panel splits into at most.
@@ -282,7 +284,12 @@ func (s *State) termPaneNode(pn int, g bool, p *theme.Palette) layout.Node {
 	if tm != nil {
 		// The screen fills the body in the terminal's face, its left
 		// padding a cell of it.
-		text := layout.Text{NodeBase: layout.NodeBase{W: layout.Grow(1), H: layout.Grow(1), PadLeft: 1}, String: tm.screen.RenderBack(tm.back, tm.sel, p.TextSelection), Face: layout.FaceTerminal}
+		sel := tm.sel
+		if tm.flash != nil { // a visual bell: the whole screen, as selected
+			cols, rows := tm.screen.Size()
+			sel = term.Span{From: tm.screen.At(tm.back, 0, 0), To: tm.screen.At(tm.back, cols, rows-1)}
+		}
+		text := layout.Text{NodeBase: layout.NodeBase{W: layout.Grow(1), H: layout.Grow(1), PadLeft: 1}, String: tm.screen.RenderBack(tm.back, sel, p.TextSelection), Face: layout.FaceTerminal}
 		if x, y, ok := tm.screen.Cursor(); ok && active && !tm.exited && tm.back == 0 {
 			text.Caret = &layout.Caret{X: x, Y: y}
 		}

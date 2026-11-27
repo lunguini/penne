@@ -1,7 +1,6 @@
 package app
 
 import (
-	"fmt"
 	"github.com/charmbracelet/x/ansi"
 	"image/color"
 	"slices"
@@ -140,7 +139,7 @@ func (s *State) codeLines(p *theme.Palette, withCarets bool) string {
 	f := s.file
 	end := min(f.scroll+rows, f.doc.Lines())
 	sels := s.lineSelections(f.scroll, end, withCarets)
-	gutterW := gutterWidth(f.doc.Lines()) - 4
+	cols := s.gutterCols(f.doc.Lines())
 	cursorLine := f.doc.Cursor().Line
 	out := make([]string, 0, max(end-f.scroll, 0))
 	for i := f.scroll; i < end; i++ {
@@ -155,8 +154,8 @@ func (s *State) codeLines(p *theme.Palette, withCarets bool) string {
 				lst.line = s.currentLine(p)
 			}
 		}
-		out = append(out, gst.Render(fmt.Sprintf(" %*d   ", gutterW, i+1))+fillLine(
-			shiftCells(renderLine(f.doc.Line(i), spans, sels[i], lst), f.left), lst.line, s.editorBody.W-gutterW-4))
+		out = append(out, s.gutterText(gst, cols, i)+fillLine(
+			shiftCells(renderLine(f.doc.Line(i), spans, sels[i], lst), f.left), lst.line, s.editorBody.W-cols))
 	}
 	return strings.Join(out, "\n")
 }
@@ -290,7 +289,10 @@ func fillLine(rendered string, bg color.Color, width int) string {
 // currentLine is the caret line's background. The dark palette's is chosen
 // for an opaque editor: on a translucent one, lighter for what shows
 // through, it would sink below the editor, so it is a step lighter.
-func (s *State) currentLine(p *theme.Palette) color.NRGBA {
+func (s *State) currentLine(p *theme.Palette) color.Color {
+	if s.settings.cfg.Editor.NoLineHighlight {
+		return nil
+	}
 	dark := theme.Contrast(p.Text, color.NRGBA{A: 0xff}) > theme.Contrast(p.Text, color.NRGBA{0xff, 0xff, 0xff, 0xff})
 	if dark && s.settings.cfg.Appearance.Translucent {
 		return theme.Mix(p.CurrentLine, p.Text, 0.05)

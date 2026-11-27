@@ -14,9 +14,6 @@ import (
 	"github.com/lunguini/penne/internal/buffer"
 )
 
-// TabWidth is the distance between tab stops, in display cells.
-const TabWidth = 4
-
 // Sel is one selection: it runs from Anchor to Cursor and is empty (a plain
 // cursor) when they are equal.
 type Sel struct {
@@ -547,7 +544,7 @@ func (d *Doc) InsertSpacesToTab() Edit {
 	cs, _ := d.each(func(sel Sel) change {
 		from, to := sel.Range()
 		col := DisplayCol(d.text.Line(from.Line), from.Col)
-		return change{from: from, to: to, s: strings.Repeat(" ", TabWidth-col%TabWidth)}
+		return change{from: from, to: to, s: strings.Repeat(" ", TabWidth()-col%TabWidth())}
 	})
 	return d.apply(cs, groupType)
 }
@@ -915,7 +912,7 @@ func asciiWidth(s string) (w int, ok bool) {
 }
 
 // DisplayCol is the display column of byte col in line: tabs to the next
-// TabWidth stop, each grapheme its display width.
+// TabWidth() stop, each grapheme its display width.
 func DisplayCol(line string, col int) int {
 	col = min(max(col, 0), len(line))
 	if w, ok := asciiWidth(line[:col]); ok {
@@ -947,11 +944,12 @@ func ColAt(line string, dc int) int {
 }
 
 // Advance is the display column after grapheme g at column w: a tab goes to
-// the next TabWidth stop; anything else adds its display width. Renderers
+// the next TabWidth() stop; anything else adds its display width. Renderers
 // use it so the caret and the drawn text agree.
 func Advance(w int, g string) int {
 	if g == "\t" {
-		return w + TabWidth - w%TabWidth
+		tw := TabWidth()
+		return w + tw - w%tw
 	}
 	return w + ansi.StringWidth(g)
 }

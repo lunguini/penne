@@ -43,6 +43,8 @@ type terminal struct {
 	histName string      // that history's name, kept with the workspace
 	label    string      // its tab name until the program sets a title ("": the shell's)
 
+	flash *flatte.Scope // a visual bell showing (nil: none), ending it
+
 	// back is how many lines the view is scrolled into the scrollback (0:
 	// following the output); wheel is trackpad scrolling not yet a line.
 	back  int
@@ -55,12 +57,12 @@ type terminal struct {
 }
 
 // feed applies output; a view scrolled back stays on the lines it shows
-// as new ones push older ones into the scrollback.
-func (tm *terminal) feed(b []byte) {
+// as new ones push older ones into the scrollback. It reports a bell rung.
+func (tm *terminal) feed(b []byte) bool {
 	live := tm.screen.At(0, 0, 0).Line
 	if tm.screen.Feed(b) {
 		tm.back, tm.sel = 0, term.Span{}
-		return
+		return tm.screen.Rang()
 	}
 	if tm.back > 0 {
 		tm.scrollBack(tm.screen.At(0, 0, 0).Line - live)
@@ -68,6 +70,7 @@ func (tm *terminal) feed(b []byte) {
 	if !tm.sel.Empty() && (!tm.screen.HasLine(tm.sel.From) || !tm.screen.HasLine(tm.sel.To)) {
 		tm.sel = term.Span{}
 	}
+	return tm.screen.Rang()
 }
 
 // scrollBack moves the view n lines into the scrollback (negative: toward
@@ -146,9 +149,10 @@ func (s *State) hideTerminal() {
 	}
 }
 
-// newTerminal starts a shell in the window's project and shows it.
+// newTerminal starts a shell where new terminals start (the project's
+// folder unless set otherwise) and shows it.
 func (s *State) newTerminal(fx flatte.Effects[State]) {
-	s.newTerminalIn(s.project(), fx)
+	s.newTerminalIn(s.termStartDir(), fx)
 }
 
 // newTerminalIn starts a shell in dir and shows it.
@@ -202,7 +206,11 @@ func (s *State) startTerminal(dir, hist string, fx flatte.Effects[State]) *termi
 				}
 			}
 		},
-		func(s *State, b []byte) { tm.feed(b) })
+		func(s *State, b []byte) {
+			if tm.feed(b) {
+				s.ring(tm, fx)
+			}
+		})
 	flatte.ScopeGo(tm.scope, fx,
 		func(ctx context.Context) (int, error) {
 			select {

@@ -1,6 +1,7 @@
 package app
 
 import (
+	"image/color"
 	"testing"
 
 	"github.com/lunguini/flatte"
@@ -87,10 +88,10 @@ func TestViewsShareOneSurface(t *testing.T) {
 	}
 	// The caret's line stands out from a translucent dark editor.
 	s.settings.cfg.Appearance.Translucent = true
-	if theme.Contrast(s.currentLine(p), p.Chrome) <= theme.Contrast(p.CurrentLine, p.Chrome) {
+	if theme.Contrast(s.currentLine(p).(color.NRGBA), p.Chrome) <= theme.Contrast(p.CurrentLine, p.Chrome) {
 		t.Error("the current line is no lighter on a translucent editor")
 	}
-	if l := &th.Light; s.currentLine(l) != l.CurrentLine {
+	if l := &th.Light; s.currentLine(l) != color.Color(l.CurrentLine) {
 		t.Error("the light current line changed")
 	}
 }

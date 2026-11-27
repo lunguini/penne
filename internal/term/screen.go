@@ -42,6 +42,7 @@ type Screen struct {
 
 	firstLine    int // position of the oldest retained line
 	historyReset bool
+	rang         bool // a bell since Rang last asked
 }
 
 const maxPaletteQueries = 256
@@ -57,6 +58,7 @@ func NewScreen(cols, rows int, out *Queue) *Screen {
 				s.alt = on
 			}
 		},
+		Bell:        func() { s.rang = true },
 		EnableMode:  func(m ansi.Mode) { s.modes[m] = true },
 		DisableMode: func(m ansi.Mode) { delete(s.modes, m) },
 	})
@@ -192,6 +194,13 @@ func (s *Screen) Feed(p []byte) bool {
 func (s *Screen) resetHistory() {
 	s.firstLine += s.Scrollback() + s.emu.Height()
 	s.historyReset = true
+}
+
+// Rang reports whether the program rang the bell since the last call.
+func (s *Screen) Rang() bool {
+	r := s.rang
+	s.rang = false
+	return r
 }
 
 // Resize changes the screen size.

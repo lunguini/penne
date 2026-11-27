@@ -307,6 +307,7 @@ func (s *State) afterFileEdit(f *openFile, e editor.Edit, fx flatte.Effects[Stat
 	f.saveErr = nil
 	s.keepTab(f.path) // an edited preview stays
 	s.colorize(f, fx)
+	s.noteEditForAutoSave(fx)
 }
 
 // editHistory finds the edit made by undo or redo by comparing the two versions.
@@ -367,7 +368,11 @@ func (s *State) save(fx flatte.Effects[State]) { s.saveFile(s.file, fx) }
 
 // saveFile writes f off the loop. The saved version is the one at the time
 // of the save, so edits made meanwhile stay unsaved.
-func (s *State) saveFile(f *openFile, fx flatte.Effects[State]) {
+func (s *State) saveFile(f *openFile, fx flatte.Effects[State]) { s.saveFileAs(f, false, fx) }
+
+// saveFileAs is saveFile; typing is an auto-save while typing, which
+// leaves the text untidied.
+func (s *State) saveFileAs(f *openFile, typing bool, fx flatte.Effects[State]) {
 	if !f.ready() || f.saving {
 		return
 	}
@@ -379,6 +384,7 @@ func (s *State) saveFile(f *openFile, fx flatte.Effects[State]) {
 		return
 	}
 	generation := pathOp.generation.Load()
+	s.tidyForSave(f, typing, fx)
 	f.saving, f.saveErr = true, nil
 	f.doc.Checkpoint()
 	path, version, root := f.path, f.doc.Version(), s.root
@@ -515,7 +521,7 @@ func (s *State) posAt(x, y int) buffer.Pos {
 		return buffer.Pos{Line: last, Col: len(f.doc.Line(last))}
 	}
 	dc := 0
-	if g := gutterWidth(f.doc.Lines()); x >= g {
+	if g := s.gutterCols(f.doc.Lines()); x >= g {
 		dc = x - g + f.left
 	}
 	return buffer.Pos{Line: line, Col: editor.ColAt(f.doc.Line(line), dc)}
@@ -560,7 +566,7 @@ func (s *State) dragCode(x, y int) {
 	case y >= s.editorRows:
 		s.scrollRows(1)
 	}
-	switch g := gutterWidth(f.doc.Lines()); {
+	switch g := s.gutterCols(f.doc.Lines()); {
 	case s.softWrap(): // no sideways scrolling
 	case x < g && f.left > 0:
 		f.left, x = f.left-1, g
@@ -622,7 +628,7 @@ func (s *State) caretX(p buffer.Pos) (x int, ok bool) {
 	if cols := s.textCols(); x < 0 || cols > 0 && x >= cols {
 		return 0, false
 	}
-	return gutterWidth(f.doc.Lines()) + x, true
+	return s.gutterCols(f.doc.Lines()) + x, true
 }
 
 // wordMod reports the word-wise modifier: Option (⌥) on macOS, Ctrl in

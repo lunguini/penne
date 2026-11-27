@@ -1,0 +1,76 @@
+package editor
+
+import (
+	"testing"
+
+	"github.com/lunguini/penne/internal/buffer"
+)
+
+func TestTidyForSaveTrimsLineEnds(t *testing.T) {
+	d := doc("a  \nb\n\tc\t \n  ")
+	d.SetCursor(at(2, 4), false) // past what stays of its line
+	e, ok := d.TidyForSave(true, false)
+	if !ok || d.Text().String() != "a\nb\n\tc\n" {
+		t.Fatalf("ok %v text %q", ok, d.Text().String())
+	}
+	if e.From != 0 || e.To != 3 || e.Lines != 4 {
+		t.Fatalf("edit %+v", e)
+	}
+	if d.Cursor() != at(2, 2) {
+		t.Fatalf("cursor %v, want clamped to its line", d.Cursor())
+	}
+	if !d.Undo() || d.Text().String() != "a  \nb\n\tc\t \n  " {
+		t.Fatalf("undo: %q", d.Text().String())
+	}
+}
+
+func TestTidyForSaveFinalNewline(t *testing.T) {
+	d := New(buffer.NewFile([]string{"x", "y"}, false, false, nil))
+	v := d.Version()
+	e, ok := d.TidyForSave(false, true)
+	if !ok || e.Lines != 0 || d.Text().FileString() != "x\ny\n" || d.Version() == v {
+		t.Fatalf("ok %v edit %+v file %q", ok, e, d.Text().FileString())
+	}
+	if _, ok := d.TidyForSave(true, true); ok {
+		t.Fatal("tidy text changed again")
+	}
+	if !d.Undo() || d.Text().FileString() != "x\ny" {
+		t.Fatalf("undo: %q", d.Text().FileString())
+	}
+	empty := New(buffer.NewFile([]string{""}, false, false, nil))
+	if _, ok := empty.TidyForSave(true, true); ok || empty.Text().FileString() != "" {
+		t.Fatalf("an empty file got %q", empty.Text().FileString())
+	}
+	crlf := New(buffer.NewFile([]string{"a "}, true, false, nil))
+	crlf.TidyForSave(true, true)
+	if got := crlf.Text().FileString(); got != "a\r\n" {
+		t.Fatalf("crlf: %q", got)
+	}
+}
+
+func TestTidyForSaveOff(t *testing.T) {
+	d := doc("a  ")
+	if _, ok := d.TidyForSave(false, false); ok || d.Dirty() || d.CanUndo() {
+		t.Fatal("tidy with nothing on changed the doc")
+	}
+}
+
+func TestSetTabWidth(t *testing.T) {
+	defer SetTabWidth(DefaultTabWidth)
+	SetTabWidth(8)
+	if TabWidth() != 8 || DisplayCol("\tx", 1) != 8 || ColAt("\tx", 8) != 1 {
+		t.Fatalf("width %d col %d", TabWidth(), DisplayCol("\tx", 1))
+	}
+	d := doc("ab")
+	d.SetCursor(at(0, 2), false)
+	d.InsertSpacesToTab()
+	if d.Text().String() != "ab      " {
+		t.Fatalf("soft tab %q", d.Text().String())
+	}
+	for _, bad := range []int{0, -1, 17} {
+		SetTabWidth(bad)
+		if TabWidth() != DefaultTabWidth {
+			t.Fatalf("SetTabWidth(%d) = %d", bad, TabWidth())
+		}
+	}
+}

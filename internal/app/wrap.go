@@ -1,7 +1,6 @@
 package app
 
 import (
-	"fmt"
 	"math"
 	"strings"
 
@@ -338,7 +337,7 @@ func (s *State) posWrapped(x, y int) buffer.Pos {
 		last := d.Lines() - 1
 		return buffer.Pos{Line: last, Col: len(d.Line(last))}
 	}
-	return s.atRowX(r, max(x-gutterWidth(d.Lines()), 0))
+	return s.atRowX(r, max(x-s.gutterCols(d.Lines()), 0))
 }
 
 // cellOf is p's cell in the code view, and whether it is in view.
@@ -356,7 +355,7 @@ func (s *State) cellOf(p buffer.Pos) (x, y int, ok bool) {
 	if y = s.rowsBetween(s.top(), s.rowOf(p), rows); y < 0 || y >= rows {
 		return 0, 0, false
 	}
-	return gutterWidth(f.doc.Lines()) + s.rowX(p), y, true
+	return s.gutterCols(f.doc.Lines()) + s.rowX(p), y, true
 }
 
 // wrappedLines renders the rows in view, as codeLines does lines: a line
@@ -380,8 +379,8 @@ func (s *State) wrappedLines(p *theme.Palette, withCarets bool) string {
 	pal := codePaletteOf(p)
 	st := codeStyle{kinds: pal.kinds, selection: bg(p.TextSelection), match: bg(p.Match), caret: lipgloss.NewStyle().Reverse(true)}
 	sels := s.lineSelections(top.line, shown[len(shown)-1].line+1, withCarets)
-	gutterW := gutterWidth(f.doc.Lines()) - 4
-	blank := strings.Repeat(" ", gutterW+4)
+	cols := s.gutterCols(f.doc.Lines())
+	blank := strings.Repeat(" ", cols)
 	cursorLine := f.doc.Cursor().Line
 	out := make([]string, 0, len(shown))
 	var spans []syntax.Span
@@ -403,7 +402,7 @@ func (s *State) wrappedLines(p *theme.Palette, withCarets bool) string {
 		}
 		head := blank
 		if r.sub == 0 {
-			head = gst.Render(fmt.Sprintf(" %*d   ", gutterW, r.line+1))
+			head = s.gutterText(gst, cols, r.line)
 		}
 		end := len(line)
 		if r.sub+1 < len(rows) {

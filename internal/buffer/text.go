@@ -329,3 +329,12 @@ func Diff(a, b Text) (from, aEnd, bEnd int, same bool) {
 
 // sameChunk reports two chunks that are one shared slice.
 func sameChunk(x, y []string) bool { return len(x) == len(y) && len(x) > 0 && &x[0] == &y[0] }
+
+// Final reports whether the last line ends with a line break.
+func (t Text) Final() bool { return t.final }
+
+// WithFinal is t with its last line ending in a line break (final) or not.
+func (t Text) WithFinal(final bool) Text {
+	t.final = final
+	return t
+}

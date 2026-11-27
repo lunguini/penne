@@ -112,7 +112,8 @@ func View(s *State, ctx flatte.RenderContext) flatte.Frame {
 		kids = append(kids, s.fontPanel(ctx.Width, g))
 	}
 	root := layout.Col{Children: kids}
-	return flatte.Frame{Root: root, Title: s.title(), Translucent: s.settings.cfg.Appearance.Translucent, Theme: s.settings.frameTheme()}
+	return flatte.Frame{Root: root, Title: s.title(), Translucent: s.settings.cfg.Appearance.Translucent, Theme: s.settings.frameTheme(),
+		Appearance: s.settings.frameAppearance(), CursorStyle: s.frameCursorStyle()}
 }
 
 func (s *State) title() string {
@@ -342,7 +343,11 @@ func (s *State) treeRowNode(row flatui.TreeRow, prefix, cursor string, g, focuse
 	}
 	// Changed in git: the name in the change's color, a file's letter after it.
 	if c, ok := gitColor(s.gitStates[row.ID]); ok && !placeholder {
-		r.TitleColor = c
+		if s.settings.cfg.Files.NoGitColors {
+			c = layout.ColorSecondary // the letter alone says it
+		} else {
+			r.TitleColor = c
+		}
 		if letter := gitLetter(s.gitStates[row.ID]); !folder && letter != "" {
 			r.Trailing = append(r.Trailing, layout.Label{Text: letter, Style: layout.TextStyle{Color: c}})
 		}

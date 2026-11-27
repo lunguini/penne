@@ -47,6 +47,7 @@ func (p Pane) String() string {
 // State is the whole application state.
 type State struct {
 	root                  string
+	autoSaving            autoSave // the pending auto-save after a delay
 	appearance            flatte.Appearance
 	focus                 flatui.FocusRing
 	editorRows            int                 // visible code lines, from the last LayoutEvent
@@ -305,10 +306,13 @@ func (s *State) rebuildTree() {
 func (s *State) treeNodes(es []workspace.Entry) []flatui.TreeNode {
 	nodes := make([]flatui.TreeNode, 0, len(es))
 	for _, e := range es {
-		n := flatui.TreeNode{ID: e.Path, Label: e.Name}
 		if e.Ignored {
-			s.ignored[e.Path] = true
+			s.ignored[e.Path] = true // Go to File's recent files dim it, or leave it out
 		}
+		if s.hiddenEntry(e) {
+			continue
+		}
+		n := flatui.TreeNode{ID: e.Path, Label: e.Name}
 		if e.Repo {
 			s.repos[e.Path] = true
 		}
@@ -337,6 +341,9 @@ func (s *State) treeNodes(es []workspace.Entry) []flatui.TreeNode {
 
 // Handle applies one input event.
 func Handle(s *State, ev flatte.Event, fx flatte.Effects[State]) {
+	left, wasEditor := s.file, s.focused() == PaneEditor
+	defer func() { s.autoSaveLeft(left, wasEditor, fx) }() // auto-save on focus change, once the event is done
+
 	defer s.requestFind(false, fx)            // edits and file switches keep the matches current
 	defer func() { s.colorize(s.file, fx) }() // scrolling colors what comes into view (the file as of the end)
 	defer s.colorizeDiff(fx)                  // and so does the shown diff (after the refresh below)
@@ -347,6 +354,8 @@ func Handle(s *State, ev flatte.Event, fx flatte.Effects[State]) {
 	switch e := ev.(type) {
 	case flatte.AppearanceEvent:
 		s.setAppearance(e.Appearance)
+	case flatte.FocusEvent:
+		s.windowFocus(e, fx)
 	case flatte.LayoutEvent:
 		s.line, s.faces = e.Line, e.Faces
 		s.adoptLayout(e.Rects, e.PointRects)

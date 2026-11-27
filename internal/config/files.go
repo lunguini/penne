@@ -1,0 +1,41 @@
+package config
+
+// Files is what the files pane shows.
+type Files struct {
+	// Hide are patterns of names to leave out, like "*.log" or "build/out"
+	// (matched against a name or its path's last parts).
+	Hide []string `json:"hide,omitempty"`
+	// HideIgnored leaves out what gitignore rules exclude (shown dimmed
+	// otherwise).
+	HideIgnored bool `json:"hideIgnored,omitempty"`
+	// NoGitColors keeps changed files' names in their usual color.
+	NoGitColors bool `json:"noGitColors,omitempty"`
+}
+
+// Values of the settings that are a choice.
+const (
+	ModeLight       = "light"
+	ModeDark        = "dark"
+	CursorBlock     = "block"
+	CursorUnderline = "underline"
+	AutoSaveDelay   = "delay"
+	AutoSaveFocus   = "focus"
+	BellVisual      = "visual"
+	BellSound       = "sound"
+	StartFileFolder = "file"
+	StartHome       = "home"
+)
+
+// Tab widths.
+const (
+	DefaultTabWidth = 4
+	MaxTabWidth     = 16
+)
+
+// Tabs is the distance between tab stops to use.
+func (e Editor) Tabs() int {
+	if e.TabWidth < 1 || e.TabWidth > MaxTabWidth {
+		return DefaultTabWidth
+	}
+	return e.TabWidth
+}

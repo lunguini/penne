@@ -1,8 +1,10 @@
 package app
 
 import (
+	"cmp"
 	"context"
 	"os"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -43,9 +45,11 @@ type settingsGroup struct {
 var settingsGroups = []settingsGroup{
 	{"appearance", "Appearance", layout.IconEqualizer},
 	{"editor", "Editor", layout.IconFile},
+	{"files", "Files", layout.IconFolder},
 	{"languages", "Languages", layout.IconLibrary},
 	{"terminal", "Terminal", layout.IconTerminal},
 	{"agents", "Agents", layout.IconSparkle},
+	{"keyboard", "Shortcuts", layout.IconGear},
 }
 
 // settingsGroupWidth is the list's width, in columns.
@@ -91,23 +95,27 @@ type settingsState struct {
 	group                          string           // the group shown ("": the first)
 	query, addExt                  flatui.TextField // the search, and the extension to add
 	termFont, termSize             flatui.TextField // the terminal's family and size
+	hideAdd                        flatui.TextField // a Files pattern to hide
 	defs                           []settingDef     // the settings as last drawn
 }
 
 // settingDef is one setting on the page: where it is, what it says, its
 // control, and whether it differs from its default and how to put that
-// back (no reset: it has no default, like an extension override).
+// back (no reset: it has no default, like an extension override). Also
+// is more for the search to find (a shortcut's keys).
 type settingDef struct {
 	key, group, section, name, about string
 	control                          func() layout.Node
 	changed                          bool
 	reset                            func()
+	also                             string
+	inline                           bool // one line at any width: a name and a short value (a shortcut)
 }
 
 // matches reports whether a search for q (lower case) finds d.
 func (d settingDef) matches(q string) bool {
 	for _, w := range strings.Fields(q) {
-		if !strings.Contains(strings.ToLower(d.name+" "+d.about+" "+d.section+" "+groupTitle(d.group)), w) {
+		if !strings.Contains(strings.ToLower(d.name+" "+d.about+" "+d.also+" "+d.section+" "+groupTitle(d.group)), w) {
 			return false
 		}
 	}
@@ -242,7 +250,7 @@ func (s *State) loadSettings(fx flatte.Effects[State]) {
 // applySettings makes c the settings, the page's fields included.
 func (s *State) applySettings(c config.Settings) {
 	st := &s.settings
-	wrap := st.cfg.Editor.SoftWrap
+	wrap, files := st.cfg.Editor.SoftWrap, st.cfg.Files
 	st.cfg = c
 	if len(c.LanguageExtensions) > 0 {
 		st.cfg.LanguageExtensions = map[string]string{}
@@ -256,6 +264,10 @@ func (s *State) applySettings(c config.Settings) {
 	st.resetSize()
 	if c.Editor.SoftWrap != wrap {
 		s.wrapChanged()
+	}
+	s.tabsChanged()
+	if !sameFiles(files, c.Files) {
+		s.rebuildTree()
 	}
 }
 
@@ -423,7 +435,7 @@ func (s *State) settingsClick(m flatte.MouseEvent, fx flatte.Effects[State]) boo
 			return true
 		}
 		fallthrough
-	case keyShell, keyAgentCommand, keyTextSize, keyCodeSize, keyTermSize, keyLanguageAdd:
+	case keyShell, keyAgentCommand, keyTextSize, keyCodeSize, keyTermSize, keyLanguageAdd, keyHideAdd:
 		if st.field != key {
 			s.commitField(fx)
 		}
@@ -432,7 +444,9 @@ func (s *State) settingsClick(m flatte.MouseEvent, fx flatte.Effects[State]) boo
 		s.inputEvent(m, fx)
 		return true
 	default:
-		return true
+		if !s.moreSettingClick(key, option, fx) {
+			return true
+		}
 	}
 	s.commitField(fx)
 	s.saveSettings(fx)
@@ -445,6 +459,8 @@ func (st *settingsState) fieldOf(key string) *flatui.TextField {
 		return &st.query
 	case keyLanguageAdd:
 		return &st.addExt
+	case keyHideAdd:
+		return &st.hideAdd
 	case keyShell:
 		return &st.shell
 	case keyTextSize:
@@ -497,6 +513,14 @@ func (s *State) commitField(fx flatte.Effects[State]) {
 		st.resetSize()
 	case keyTermFont:
 		st.cfg.Terminal.Font = v
+	case keyHideAdd:
+		st.field = ""
+		if s.addHidePattern(v) {
+			s.cancelFieldPaste(&st.hideAdd)
+			st.hideAdd = flatui.TextField{}
+			s.saveSettings(fx)
+		}
+		return
 	}
 	st.field = ""
 	s.saveSettings(fx)
@@ -554,12 +578,15 @@ func (s *State) settingsPage(g bool) layout.Node {
 	narrow := s.rects[idSettingsView].W > 0 && s.rects[idSettingsView].W < settingsStackCols
 	row := func(d settingDef) layout.Node {
 		control := d.control()
+		_, small := control.(layout.Toggle) // a switch fits beside any description
 		if d.changed {
 			// A changed setting says so, and goes back to its default.
 			reset := kit.Action{ID: setPrefix + d.key + resetSuffix, Icon: layout.IconRepeat, Glyph: "↺", Tooltip: "Reset to default"}.Layout()
-			control = layout.Row{NodeBase: layout.NodeBase{Gap: 1}, Align: layout.AlignCenter, Children: []layout.Node{reset, control}}
+			// After the control, so the control stays put when the reset goes
+			// (a release would otherwise land on it and change it back).
+			control = layout.Row{NodeBase: layout.NodeBase{Gap: 1}, Align: layout.AlignCenter, Children: []layout.Node{control, reset}}
 		}
-		return kit.Setting{ID: setPrefix + "row:" + d.key, Name: d.name, Description: d.about, Control: control, Stacked: narrow}.Layout()
+		return kit.Setting{ID: setPrefix + "row:" + d.key, Name: d.name, Description: d.about, Control: control, Stacked: narrow && !d.inline && !small}.Layout()
 	}
 	toggle := func(key string, on bool) layout.Node {
 		return layout.Toggle{NodeBase: layout.NodeBase{ID: setPrefix + key}, Kind: layout.ToggleSwitch, Checked: on}
@@ -590,9 +617,9 @@ func (s *State) settingsPage(g bool) layout.Node {
 		return seg.Layout()
 	}
 	// sizer is a text size: smaller, the points to type over, larger.
-	sizer := func(key, what string) layout.Node {
+	sizer := func(key, what string, def int) layout.Node {
 		in := st.fieldOf(key).Layout(setPrefix+key, st.field == key && s.focused() == PaneEditor)
-		in.W = layout.Fixed(6)
+		in.W, in.Placeholder = layout.Fixed(6), strconv.Itoa(def) // the default, kept as no value
 		step := func(id, label, tip string) layout.Node {
 			return layout.Button{NodeBase: layout.NodeBase{ID: setPrefix + id, Tooltip: tip}, Label: label}
 		}
@@ -620,7 +647,8 @@ func (s *State) settingsPage(g bool) layout.Node {
 	}
 	// The live settings, not c's copy: a reset writes through them.
 	a, e, tm, ag := &st.cfg.Appearance, &st.cfg.Editor, &st.cfg.Terminal, &st.cfg.Agents
-	defs := []settingDef{
+	lead, rest := s.moreSettings()
+	defs := append(slices.Clip(lead), []settingDef{ // never into lead's spare room
 		{key: keyTranslucent, group: "appearance", section: "Window", name: "Translucent sidebars", about: "The files and agents panes and the header show what is behind the window, blurred (macOS window).",
 			control: func() layout.Node { return toggle(keyTranslucent, a.Translucent) }, changed: a.Translucent, reset: func() { a.Translucent = false }},
 		{key: keyDensity, group: "appearance", section: "Window", name: "Density", about: "How much room the panes, rows and controls take (window).",
@@ -628,11 +656,11 @@ func (s *State) settingsPage(g bool) layout.Node {
 		{key: keyFont, group: "appearance", section: "Text", name: "Interface font", about: "A font family installed on this Mac. Empty: the system font.",
 			control: func() layout.Node { return fontField(keyFont, st.font) }, changed: a.Font != "", reset: func() { a.Font = "" }},
 		{key: keyTextSize, group: "appearance", section: "Text", name: "Interface text size", about: "Menus, panes, tabs and settings. " + sizes + formatPoints(defaultTextPoints()) + " by default, window).",
-			control: func() layout.Node { return sizer(keyTextSize, "interface text") }, changed: a.FontSize > 0, reset: func() { a.FontSize = 0 }},
+			control: func() layout.Node { return sizer(keyTextSize, "interface text", 13) }, changed: a.FontSize > 0, reset: func() { a.FontSize = 0 }},
 		{key: keyCodeFont, group: "editor", section: "Font", name: "Code font", about: "A fixed-width font family, e.g. JetBrains Mono. Empty: the system's monospaced font.",
 			control: func() layout.Node { return fontField(keyCodeFont, st.codeFont) }, changed: a.CodeFont != "", reset: func() { a.CodeFont = "" }},
 		{key: keyCodeSize, group: "editor", section: "Font", name: "Code text size", about: "The editor and diffs. " + sizes + formatPoints(defaultCodePoints()) + " by default, window).",
-			control: func() layout.Node { return sizer(keyCodeSize, "code text") }, changed: a.CodeFontSize > 0, reset: func() { a.CodeFontSize = 0 }},
+			control: func() layout.Node { return sizer(keyCodeSize, "code text", 13) }, changed: a.CodeFontSize > 0, reset: func() { a.CodeFontSize = 0 }},
 		{key: keySpacesForTab, group: "editor", section: "Editing", name: "Insert spaces for Tab", about: "Tab inserts spaces up to the next tab stop instead of a tab character.",
 			control: func() layout.Node { return toggle(keySpacesForTab, e.SpacesForTab) }, changed: e.SpacesForTab, reset: func() { e.SpacesForTab = false }},
 		{key: keySoftWrap, group: "editor", section: "Editing", name: "Soft wrap", about: "Long lines wrap at the pane's width instead of scrolling sideways (⌥Z, or the editor's context menu).",
@@ -642,7 +670,7 @@ func (s *State) settingsPage(g bool) layout.Node {
 		{key: keyTermFont, group: "terminal", section: "Font", name: "Terminal font", about: "A fixed-width font family for terminals. Empty: the code font.",
 			control: func() layout.Node { return fontField(keyTermFont, st.termFont) }, changed: tm.Font != "", reset: func() { tm.Font = "" }},
 		{key: keyTermSize, group: "terminal", section: "Font", name: "Terminal text size", about: "Terminals' text. " + sizes + "the code size by default, window).",
-			control: func() layout.Node { return sizer(keyTermSize, "terminal text") }, changed: tm.FontSize > 0, reset: func() { tm.FontSize = 0 }},
+			control: func() layout.Node { return sizer(keyTermSize, "terminal text", int(cmp.Or(a.CodeFontSize, 13))) }, changed: tm.FontSize > 0, reset: func() { tm.FontSize = 0 }},
 		{key: keyTermSpacing, group: "terminal", section: "Font", name: "Line spacing", about: "The height of a terminal's lines over the code's (window).",
 			control: func() layout.Node { return spacingChoice(tm.Spacing()) }, changed: tm.Spacing() != 1, reset: func() { tm.LineSpacing = 0 }},
 		{key: keyShell, group: "terminal", section: "Shell", name: "Shell", about: "The program new terminals run (login shell). Empty: " + shellHint + ".",
@@ -654,7 +682,8 @@ func (s *State) settingsPage(g bool) layout.Node {
 			control: func() layout.Node { return field(keyAgentCommand, st.cmd, config.DefaultAgentCommand) }, changed: ag.Command != "", reset: func() { ag.Command = "" }},
 		{key: keyWorktree, group: "agents", section: "Sessions", name: "Worktree per session", about: "Give each new agent session its own git worktree and branch, so sessions never edit the same files. Leave off when one agent orchestrates the others in a single checkout.",
 			control: func() layout.Node { return toggle(keyWorktree, ag.Worktree) }, changed: ag.Worktree, reset: func() { ag.Worktree = false }},
-	}
+	}...)
+	defs = append(defs, rest...)
 	for _, ext := range extensions {
 		lang := c.LanguageExtensions[ext]
 		remove := layout.Button{NodeBase: layout.NodeBase{ID: setPrefix + keyLanguageExtension + ":" + ext}, Label: "Remove"}

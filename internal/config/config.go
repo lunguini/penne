@@ -17,6 +17,7 @@ type Settings struct {
 	Editor     Editor     `json:"editor,omitzero"`
 	Terminal   Terminal   `json:"terminal,omitzero"`
 	Agents     Agents     `json:"agents,omitzero"`
+	Files      Files      `json:"files,omitzero"`
 	// LanguageExtensions maps lowercase suffixes to grammar names. For example,
 	// ".h": "c"; use "plain" to disable highlighting.
 	LanguageExtensions map[string]string `json:"languageExtensions,omitempty"`
@@ -42,6 +43,8 @@ type Appearance struct {
 	// TextSize is the old preset (TextSmall, TextLarge), read when FontSize
 	// is unset; Penne writes FontSize instead.
 	TextSize string `json:"textSize,omitempty"`
+	// Mode is ModeLight or ModeDark, or "" to match the system.
+	Mode string `json:"mode,omitempty"`
 }
 
 // The text sizes a person can choose, in points.
@@ -95,6 +98,22 @@ type Editor struct {
 	StepScroll bool `json:"stepScroll,omitempty"`
 	// SoftWrap: long lines wrap at the pane's width.
 	SoftWrap bool `json:"softWrap,omitempty"`
+	// TabWidth is the distance between tab stops (0: DefaultTabWidth; kept
+	// within 1..MaxTabWidth).
+	TabWidth int `json:"tabWidth,omitempty"`
+	// HideLineNumbers drops the line numbers; NoLineHighlight leaves the
+	// cursor's line unshaded.
+	HideLineNumbers bool `json:"hideLineNumbers,omitempty"`
+	NoLineHighlight bool `json:"noLineHighlight,omitempty"`
+	// Cursor is CursorBlock or CursorUnderline, or "" for a bar;
+	// SteadyCursor stops it blinking.
+	Cursor       string `json:"cursor,omitempty"`
+	SteadyCursor bool   `json:"steadyCursor,omitempty"`
+	// TrimTrailingWhitespace and FinalNewline tidy a file as it is saved.
+	TrimTrailingWhitespace bool `json:"trimTrailingWhitespace,omitempty"`
+	FinalNewline           bool `json:"insertFinalNewline,omitempty"`
+	// AutoSave is AutoSaveDelay or AutoSaveFocus, or "" for off.
+	AutoSave string `json:"autoSave,omitempty"`
 }
 
 // Terminal is how new terminals start.
@@ -109,6 +128,15 @@ type Terminal struct {
 	Font        string  `json:"font,omitempty"`
 	FontSize    float64 `json:"fontSize,omitempty"`
 	LineSpacing float64 `json:"lineSpacing,omitempty"`
+	// Cursor and SteadyCursor are as the editor's.
+	Cursor       string `json:"cursor,omitempty"`
+	SteadyCursor bool   `json:"steadyCursor,omitempty"`
+	// Bell is what a terminal's bell does: BellVisual or BellSound, or ""
+	// for nothing.
+	Bell string `json:"bell,omitempty"`
+	// StartIn is where a new terminal starts: StartFileFolder or StartHome,
+	// or "" for the project's folder.
+	StartIn string `json:"startIn,omitempty"`
 }
 
 // MaxLineSpacing is the most a terminal's lines are spaced.

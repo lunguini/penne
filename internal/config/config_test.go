@@ -92,3 +92,35 @@ func TestTerminalPointsAndSpacing(t *testing.T) {
 		}
 	}
 }
+
+func TestEditorFilesAndTerminalRoundTrip(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "settings.json")
+	s := Settings{
+		Appearance: Appearance{Mode: ModeLight},
+		Editor: Editor{TabWidth: 8, HideLineNumbers: true, NoLineHighlight: true, Cursor: CursorBlock, SteadyCursor: true,
+			TrimTrailingWhitespace: true, FinalNewline: true, AutoSave: AutoSaveFocus},
+		Terminal: Terminal{Cursor: CursorUnderline, SteadyCursor: true, Bell: BellVisual, StartIn: StartHome},
+		Files:    Files{Hide: []string{"*.log", "build/out"}, HideIgnored: true, NoGitColors: true},
+	}
+	if err := Save(path, s); err != nil {
+		t.Fatal(err)
+	}
+	got, err := Load(path)
+	if err != nil || !reflect.DeepEqual(got, s) {
+		t.Fatalf("round trip %+v %v", got, err)
+	}
+	if err := Save(path, Settings{Files: Files{HideIgnored: true}}); err != nil {
+		t.Fatal(err)
+	}
+	if b, _ := os.ReadFile(path); string(b) != "{\n  \"files\": {\n    \"hideIgnored\": true\n  }\n}\n" {
+		t.Fatalf("file %q", b)
+	}
+}
+
+func TestTabs(t *testing.T) {
+	for in, want := range map[int]int{0: 4, 1: 1, 2: 2, 8: 8, 16: 16, 17: 4, -3: 4} {
+		if got := (Editor{TabWidth: in}).Tabs(); got != want {
+			t.Errorf("Tabs(%d) = %d, want %d", in, got, want)
+		}
+	}
+}
