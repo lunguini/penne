@@ -52,8 +52,20 @@ var settingsGroups = []settingsGroup{
 	{"keyboard", "Shortcuts", layout.IconGear},
 }
 
-// settingsGroupWidth is the list's width, in columns.
-const settingsGroupWidth = 22
+// settingsGroupWidth is the list's width, in columns, unless dragged
+// (between minSettingsGroupW and maxSettingsGroupW).
+const (
+	settingsGroupWidth                   = 22
+	minSettingsGroupW, maxSettingsGroupW = 16, 40
+)
+
+// settingsGroupW is the group list's width now.
+func (s *State) settingsGroupW() int {
+	if w := s.sizes.settingsW; w > 0 {
+		return clamp(w, minSettingsGroupW, maxSettingsGroupW)
+	}
+	return settingsGroupWidth
+}
 
 // Setting keys.
 const (
@@ -843,7 +855,7 @@ func (s *State) settingsPage(g bool) layout.Node {
 		Child:    layout.Row{NodeBase: layout.NodeBase{ID: idSettingsContent, W: layout.Grow(1), PadLeft: pad, PadRight: pad, PadTop: top, PadBottom: top}, Children: page},
 	}, st.scroll)
 	return layout.Row{NodeBase: layout.NodeBase{W: layout.Grow(1), H: layout.Grow(1)}, Children: []layout.Node{
-		s.settingsGroupList(compact), vrule(g), body,
+		s.settingsGroupList(compact), s.settingsDivider(compact, g), body,
 	}}
 }
 
@@ -882,7 +894,17 @@ func (s *State) settingsGroupList(compact bool) layout.Node {
 		file(idSettingsOpenFile, "Open settings.json", s.tildeConfig(), layout.IconFile),
 		file(idSettingsRevealFile, "Reveal in Finder", "Show the settings file in Finder", layout.IconFolder),
 	)
-	return layout.Col{NodeBase: layout.NodeBase{ID: idSettingsGroups, W: layout.Fixed(settingsGroupWidth), H: layout.Grow(1), PanePadding: true, PadTop: 1, PadBottom: 1}, Children: rows}
+	return layout.Col{NodeBase: layout.NodeBase{ID: idSettingsGroups, W: layout.Fixed(s.settingsGroupW()), H: layout.Grow(1), PanePadding: true, PadTop: 1, PadBottom: 1}, Children: rows}
+}
+
+// settingsDivider is the line after the group list: a splitter that
+// widens or narrows it, but for the icons alone (compact), which have
+// their width.
+func (s *State) settingsDivider(compact, g bool) layout.Node {
+	if compact {
+		return vrule(g)
+	}
+	return settingsSplit(g)
 }
 
 // openSettingsFile opens the settings file in the editor, or shows it in

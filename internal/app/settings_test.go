@@ -485,3 +485,45 @@ func TestNarrowSettingsShrinkTheGroupsToIcons(t *testing.T) {
 		d.Close()
 	}
 }
+
+// The settings group list widens and narrows by its border, like the
+// panes, keeps its width with the workspace, and a double-click puts it
+// back.
+func TestTheSettingsGroupListResizes(t *testing.T) {
+	freshSettings(t)
+	root := t.TempDir()
+	if err := os.CopyFS(root, os.DirFS(fixture)); err != nil {
+		t.Fatal(err)
+	}
+	d := flatest.StartWith(App(New(root)), flatest.Options{Width: 160, Height: 40, Graphical: true})
+	t.Cleanup(d.Close)
+	d.Send(cmdKey(','))
+	d.Settle()
+	d.Frame()
+	s := d.State()
+	c := layout.Compose(View(s, flatte.RenderContext{Width: 160, Height: 40, Graphical: true}).Root, 160, 40)
+	r := c.Rects[idSplitSettings]
+	if hit, _ := c.HitTest(r.X, r.Y+3); hit != idSplitSettings {
+		t.Fatalf("the border (%+v) hits %q", r, hit)
+	}
+	before := s.rects[idSettingsGroups].W
+	d.Send(flatte.MouseEvent{X: r.X, Y: r.Y + 3, Button: flatte.MouseLeft, Action: flatte.MousePress, Clicks: 1})
+	d.Send(flatte.MouseEvent{X: r.X + 6, Y: r.Y + 3, Button: flatte.MouseLeft, Action: flatte.MouseMotion})
+	d.Send(flatte.MouseEvent{X: r.X + 6, Y: r.Y + 3, Button: flatte.MouseLeft, Action: flatte.MouseRelease})
+	d.Settle()
+	if got := s.rects[idSettingsGroups].W; got != before+6 {
+		t.Fatalf("dragged 6 columns: list %d wide, was %d", got, before)
+	}
+	kept := s.snapshot().Sizes // the sizes of the kind shown (this driver reports no window line)
+	if s.sizes.window {
+		kept = *s.snapshot().Window
+	}
+	if int(kept.SettingsW) != before+6 {
+		t.Fatalf("width not kept: %+v", kept)
+	}
+	d.Send(flatte.MouseEvent{X: r.X + 6, Y: r.Y + 3, Button: flatte.MouseLeft, Action: flatte.MousePress, Clicks: 2})
+	d.Settle()
+	if got := s.rects[idSettingsGroups].W; got != settingsGroupWidth {
+		t.Fatalf("double-click: list %d wide, want %d", got, settingsGroupWidth)
+	}
+}

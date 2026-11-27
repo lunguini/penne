@@ -516,11 +516,11 @@ func (s *State) restoreView(f *openFile) {
 }
 
 func sizesOut(z paneSizes) restore.Sizes {
-	return restore.Sizes{TreeW: restore.Cells(z.treeW), SessionsW: restore.Cells(z.sessionsW), TermRows: restore.Cells(z.termRows), StackL: restore.Cells(z.stackL), StackR: restore.Cells(z.stackR)}
+	return restore.Sizes{TreeW: restore.Cells(z.treeW), SessionsW: restore.Cells(z.sessionsW), TermRows: restore.Cells(z.termRows), StackL: restore.Cells(z.stackL), StackR: restore.Cells(z.stackR), SettingsW: restore.Cells(z.settingsW)}
 }
 
 func sizesIn(z restore.Sizes) paneSizes {
-	return paneSizes{treeW: int(z.TreeW), sessionsW: int(z.SessionsW), termRows: int(z.TermRows), stackL: int(z.StackL), stackR: int(z.StackR)}
+	return paneSizes{treeW: int(z.TreeW), sessionsW: int(z.SessionsW), termRows: int(z.TermRows), stackL: int(z.StackL), stackR: int(z.StackR), settingsW: int(z.SettingsW)}
 }
 
 // applySizes puts the saved pane sizes back, a terminal's and a window's

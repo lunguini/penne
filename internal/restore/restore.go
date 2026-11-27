@@ -93,6 +93,7 @@ type Sizes struct {
 	TreeW, SessionsW, TermRows Cells `json:",omitempty"`
 	// StackL and StackR are a side's lower pane's rows when two stack.
 	StackL, StackR Cells `json:",omitempty"`
+	SettingsW      Cells `json:",omitempty"` // the settings page's group list
 }
 
 // Cells is a pane size in cells. A value that is not a whole number from 0

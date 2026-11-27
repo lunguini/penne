@@ -11,6 +11,7 @@ const (
 	idSplitSessions = "split.sessions" // editor | agents
 	idSplitTerm     = "split.term"     // editor above the terminal
 	idTermHeader    = "term.header"    // the terminal panel's header drags too
+	idSplitSettings = "split.settings" // the settings groups | the page
 )
 
 // split is a pane border being dragged.
@@ -23,6 +24,7 @@ const (
 	splitTerm
 	splitStackL
 	splitStackR
+	splitSettings
 )
 
 // sizes are pane sizes the user dragged to, and the drag in progress. A
@@ -43,6 +45,7 @@ type sizes struct {
 type paneSizes struct {
 	treeW, sessionsW, termRows int
 	stackL, stackR             int // a side's lower pane, in rows, when two stack
+	settingsW                  int // the settings page's group list
 }
 
 // inWindow notes the frame is laid out in a window, from then on showing
@@ -90,6 +93,8 @@ func splitFor(target string) split {
 		return splitStackL
 	case idSplitStackR:
 		return splitStackR
+	case idSplitSettings:
+		return splitSettings
 	}
 	return splitNone
 }
@@ -115,6 +120,8 @@ func (s *State) startSplit(m flatte.MouseEvent) bool {
 			z.stackL = 0
 		case splitStackR:
 			z.stackR = 0
+		case splitSettings:
+			z.settingsW = 0
 		}
 		return true
 	}
@@ -126,6 +133,8 @@ func (s *State) startSplit(m flatte.MouseEvent) bool {
 		z.origin, z.start = m.X, s.rects[idSideRight].W
 	case splitStackL, splitStackR:
 		z.origin, z.start = m.Y, s.stackRows(sp == splitStackL, s.frameH)
+	case splitSettings:
+		z.origin, z.start = m.X, s.rects[idSettingsGroups].W
 	case splitTerm:
 		z.origin, z.start = m.Y, s.rects[idTermPanel].H-1 // less the header
 	}
@@ -149,7 +158,19 @@ func (s *State) dragSplit(m flatte.MouseEvent) {
 	case splitStackR:
 		z.stackR = z.start - (m.Y - z.origin)
 		z.stackR = s.stackRows(false, h)
+	case splitSettings:
+		z.settingsW = clamp(z.start+m.X-z.origin, minSettingsGroupW, maxSettingsGroupW)
 	}
+}
+
+// settingsSplit is the border between the settings groups and the page:
+// a splitter, drawn as the hairline it replaces.
+func settingsSplit(g bool) layout.Node {
+	if !g {
+		return rule{NodeBase: layout.NodeBase{ID: idSplitSettings, W: layout.Fixed(1), H: layout.Grow(1)}, glyph: "│"}
+	}
+	return layout.Row{NodeBase: layout.NodeBase{ID: idSplitSettings, W: layout.Points(paneGapPoints), H: layout.Grow(1), Box: layout.Box{Resize: layout.ResizeColumns}},
+		Align: layout.AlignStretch, Children: []layout.Node{layout.NewSpacer(), vrule(true), layout.NewSpacer()}}
 }
 
 func clamp(v, lo, hi int) int { return min(max(v, lo), hi) }
