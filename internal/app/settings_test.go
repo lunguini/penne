@@ -427,7 +427,7 @@ func TestNarrowSettingsShrinkTheGroupsToIcons(t *testing.T) {
 		d.Settle()
 		d.Frame()
 		s := d.State()
-		if got := s.settingsCompact(); got != c.compact {
+		if got := s.rects[idSettingsGroups].W == settingsCompactWidth; got != c.compact {
 			t.Errorf("width %d: compact %v, want %v (list %+v page %+v)", c.width, got, c.compact, s.rects[idSettingsGroups], s.rects[idSettingsView])
 		}
 		d.Close()
@@ -473,5 +473,23 @@ func TestTheSettingsGroupListResizes(t *testing.T) {
 	d.Settle()
 	if got := s.rects[idSettingsGroups].W; got != settingsGroupWidth {
 		t.Fatalf("double-click: list %d wide, want %d", got, settingsGroupWidth)
+	}
+}
+
+// The page decides its group list in the frame it draws, with no layout
+// before it: icons alone below settingsCompactBelow columns, named at it.
+func TestSettingsGroupsFitTheFrameTheyAreDrawnIn(t *testing.T) {
+	s := New(t.TempDir())
+	s.file = &openFile{path: settingsTab}
+	for _, c := range []struct {
+		width   int
+		compact bool
+	}{{settingsCompactBelow - 1, true}, {settingsCompactBelow, false}, {120, false}} {
+		for _, g := range []bool{false, true} {
+			r := layout.Compose(s.settingsPage(g), c.width, 40).Rects
+			if got := r[idSettingsGroups].W == settingsCompactWidth; got != c.compact {
+				t.Errorf("width %d (window %v): compact %v, want %v (list %+v)", c.width, g, got, c.compact, r[idSettingsGroups])
+			}
+		}
 	}
 }

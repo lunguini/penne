@@ -325,17 +325,10 @@ func (s *State) tabStrip(g bool) layout.Node {
 		}
 		strip.Tabs = append(strip.Tabs, tab)
 	}
-	// At the strip's far end, apart from the tabs: the shown file's folder,
-	// and the split action.
+	// After the tabs, in what they leave: the shown file's folder; at the
+	// strip's far end, the split action.
 	if dir := s.trail(s.file.path); dir != "" && !isPage(s.file.path) && !crowded {
-		if w, fits := s.folderRoom(); fits {
-			folder := []layout.Node{&layout.Spacer{NodeBase: layout.NodeBase{W: layout.Grow(1)}}}
-			if g {
-				folder = append(folder, layout.Icon{NodeBase: layout.NodeBase{W: layout.Points(14)}, Name: layout.IconFolder, Style: subtle})
-			}
-			folder = append(folder, layout.Label{Text: strings.ReplaceAll(dir, "/", " › "), Style: layout.TextStyle{Role: layout.TextMeta}, Truncate: true})
-			strip.End = append(strip.End, layout.Row{NodeBase: layout.NodeBase{W: w, Gap: 1, Tooltip: "The folder of " + baseName(s.file.path)}, Align: layout.AlignCenter, Children: folder})
-		}
+		strip.Rest = stripFolder(dir, baseName(s.file.path), g)
 	}
 	if g && s.canSplit() {
 		strip.End = append(strip.End, kit.Action{ID: s.id(idEditorSplit), Icon: layout.IconSidebarRight, Glyph: "◫", Tooltip: "Split right  ⌘\\  (down: ⇧⌘\\)"}.Layout())
@@ -343,22 +336,20 @@ func (s *State) tabStrip(g bool) layout.Node {
 	return strip.Layout()
 }
 
-// folderRoom is the width the shown file's folder may take at the strip's
-// far end: what the tabs and the split action leave of the last layout,
-// so the folder never takes the tabs' room (a tab it squeezed out of the
-// strip's view could not be clicked). It does not fit when what is left is
-// too little to read; before any layout, it takes what it needs.
-func (s *State) folderRoom() (layout.Size, bool) {
-	room, ok := s.stripRoom[s.id(idTabs)]
-	if !ok {
-		return layout.Size{}, true
+// stripFolder is a file's folder, at the end of the room its tab strip's
+// tabs leave: left out when that is too little to read, so it never takes
+// the tabs' room.
+func stripFolder(dir, file string, g bool) layout.Node {
+	folder := []layout.Node{&layout.Spacer{NodeBase: layout.NodeBase{W: layout.Grow(1)}}}
+	if g {
+		folder = append(folder, layout.Icon{NodeBase: layout.NodeBase{W: layout.Points(14)}, Name: layout.IconFolder, Style: subtle})
 	}
-	if s.tabPoints {
-		room -= 28 // the far end's padding and gap, and a margin
-		return layout.Points(int(room)), room >= 80
+	folder = append(folder, layout.Label{Text: strings.ReplaceAll(dir, "/", " › "), Style: layout.TextStyle{Role: layout.TextMeta}, Truncate: true})
+	return layout.Fit{
+		Preferred: layout.Row{NodeBase: layout.NodeBase{W: layout.Grow(1), Gap: 1, Tooltip: "The folder of " + file}, Align: layout.AlignCenter, Children: folder},
+		Fallback:  &layout.Spacer{},
+		MinWidth:  layout.Points(80).Cells(10),
 	}
-	room -= 4
-	return layout.Fixed(int(room)), room >= 10
 }
 
 // tabName is a tab's label: the file name, with its folder when another

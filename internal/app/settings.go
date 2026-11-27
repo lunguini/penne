@@ -660,8 +660,16 @@ func (s *State) choiceSelection(key string) (count, selected int, ok bool) {
 	return count, selected, true
 }
 
-// settingsPage draws the settings, grouped.
+// settingsPage draws the settings, grouped. A page too narrow for the
+// group list's names keeps its room for the settings: the groups shrink to
+// their icons, and the search moves onto the page.
 func (s *State) settingsPage(g bool) layout.Node {
+	return layout.Fit{Preferred: s.settingsLayout(g, false), Fallback: s.settingsLayout(g, true), MinWidth: layout.Fixed(settingsCompactBelow)}
+}
+
+// settingsLayout is the settings page, with the group list as icons alone
+// (compact) or named.
+func (s *State) settingsLayout(g, compact bool) layout.Node {
 	st := &s.settings
 	c := st.cfg
 	// kit.Setting rows in kit.Sections: the name and what it does on the
@@ -678,7 +686,7 @@ func (s *State) settingsPage(g bool) layout.Node {
 			// (a release would otherwise land on it and change it back).
 			control = layout.Row{NodeBase: layout.NodeBase{Gap: 1}, Align: layout.AlignCenter, Children: []layout.Node{control, reset}}
 		}
-		return kit.Setting{ID: setPrefix + "row:" + d.key, Name: d.name, Description: d.about, Control: control, Stacked: narrow && !d.inline && (!small || s.settingsCompact())}.Layout()
+		return kit.Setting{ID: setPrefix + "row:" + d.key, Name: d.name, Description: d.about, Control: control, Stacked: narrow && !d.inline && (!small || compact)}.Layout()
 	}
 	toggle := func(key string, on bool) layout.Node {
 		return layout.Toggle{NodeBase: layout.NodeBase{ID: setPrefix + key}, Kind: layout.ToggleSwitch, Checked: on}
@@ -827,9 +835,6 @@ func (s *State) settingsPage(g bool) layout.Node {
 	if len(sections) == 0 {
 		sections = append(sections, layout.Label{NodeBase: layout.NodeBase{PadLeft: 1}, Text: "No settings match “" + strings.TrimSpace(st.query.Value) + "”", Style: subtle})
 	}
-	// A narrow editor keeps the page's room: the groups shrink to their
-	// icons, and the search moves onto the page.
-	compact := s.settingsCompact()
 	kids := []layout.Node{layout.Label{NodeBase: layout.NodeBase{PadLeft: 1}, Text: title, Style: layout.TextStyle{Role: layout.TextPageTitle}}} // in line with the rows
 	if compact {
 		kids = append([]layout.Node{s.settingsSearch()}, kids...)
@@ -934,19 +939,12 @@ const settingsStackCols = 64
 const settingsMaxCols = 84
 
 // settingsCompactWidth is the group list's width as icons alone, and
-// settingsCompactBelow the page's width (list and form) under which it
-// takes it.
+// settingsCompactBelow the page's width (list, divider and form) under
+// which it takes it.
 const (
 	settingsCompactWidth = 8
 	settingsCompactBelow = 60
 )
-
-// settingsCompact reports a page too narrow for the group list's names,
-// from the last layout.
-func (s *State) settingsCompact() bool {
-	w := s.rects[idSettingsGroups].W + s.rects[idSettingsView].W
-	return w > 0 && w < settingsCompactBelow
-}
 
 // settingsSearch is the field that searches every group.
 func (s *State) settingsSearch() layout.Node {

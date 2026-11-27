@@ -1,0 +1,209 @@
+package app
+
+import (
+	"fmt"
+	"image/color"
+	"strings"
+
+	"charm.land/lipgloss/v2"
+
+	"github.com/lunguini/flatte/theme"
+
+	"github.com/lunguini/penne/internal/diff"
+	"github.com/lunguini/penne/internal/syntax"
+)
+
+// diffRows draws a diff view's rows, one line of text each: w cells wide,
+// line numbers gw digits.
+type diffRows struct {
+	s     *State
+	dv    *diffView
+	p     *theme.Palette
+	pal   codePalette
+	dc    diffColors
+	w, gw int
+}
+
+// note is a note row (at index at of the rows), underlined while hovered
+// when it jumps somewhere.
+func (d diffRows) note(r diff.Row, at int) string {
+	label := r.Text
+	if r.HasJump {
+		label = "↗ " + label
+	}
+	style := lipgloss.NewStyle().Foreground(d.dc.foldText)
+	if d.dv.noteHovered && d.dv.hoverNote == at && r.HasJump {
+		style = style.Foreground(d.p.Info).Underline(true)
+	}
+	return fillLine(style.Render("  "+label), nil, d.w)
+}
+
+// fold is a folded run of unchanged (or formatting-only) lines.
+func (d diffRows) fold(r diff.Row) string {
+	label := r.Text
+	if r.Kind == diff.Fold {
+		label = fmt.Sprintf("  ⋯  %d unchanged lines", r.N)
+		if r.N == 1 {
+			label = "  ⋯  1 unchanged line"
+		}
+	}
+	return fillLine(lipgloss.NewStyle().Background(d.dc.fold).Foreground(d.dc.foldText).Render(label), d.dc.fold, d.w)
+}
+
+// sideBySide is a row as its two sides, each on its change's background.
+func (d diffRows) sideBySide(r diff.Row) string {
+	lbg, rbg := d.dc.sides(r)
+	half := (d.w - 1) / 2
+	return d.cell(false, r.A, half, lbg) + " " + d.cell(true, r.B, d.w-half-1, rbg)
+}
+
+// sides is a side-by-side row's backgrounds, left and right (nil: none).
+func (dc diffColors) sides(r diff.Row) (left, right color.Color) {
+	switch r.Kind {
+	case diff.Removed:
+		left = dc.del
+	case diff.Added:
+		right = dc.add
+	case diff.Changed:
+		left, right = dc.del, dc.add
+	}
+	switch r.Tone {
+	case diff.ToneQuiet:
+		if left != nil {
+			left = dc.delQuiet
+		}
+		if right != nil {
+			right = dc.addQuiet
+		}
+	case diff.ToneMoved:
+		if left != nil {
+			left = dc.moved
+		}
+		if right != nil {
+			right = dc.moved
+		}
+	}
+	return left, right
+}
+
+// cell is one side's line i in cw cells: its number, then its text, on bg.
+func (d diffRows) cell(right bool, i, cw int, bg color.Color) string {
+	if i < 0 {
+		return lipgloss.NewStyle().Background(d.dc.empty).Render(strings.Repeat(" ", cw))
+	}
+	num := fmt.Sprintf(" %*d  ", d.gw, i+1)
+	return fitCells(d.gutter(bg).Render(num)+d.text(right, i, bg), bg, cw)
+}
+
+// unified is a row in one column: both line numbers, the sign, the line.
+func (d diffRows) unified(r diff.Row) string {
+	bg, sign, i, right := d.dc.unified(r)
+	gst := d.gutter(bg)
+	num := func(k int) string {
+		if k < 0 {
+			return strings.Repeat(" ", d.gw)
+		}
+		return fmt.Sprintf("%*d", d.gw, k+1)
+	}
+	lead := gst.Render(" "+num(r.A)+" "+num(r.B)+" ") + sign + gst.Render(" ")
+	return fitCells(lead+d.text(right, i, bg), bg, d.w)
+}
+
+// unified is a unified row's background and sign (rendered), and the line
+// it shows: line i of the right side (the work) or the left (the base).
+func (dc diffColors) unified(r diff.Row) (bg color.Color, sign string, i int, right bool) {
+	sign, i = " ", r.A
+	var signStyle lipgloss.Style
+	switch r.Kind {
+	case diff.Removed:
+		bg, sign, signStyle = dc.del, "−", dc.delSign
+	case diff.Added:
+		bg, sign, signStyle, i, right = dc.add, "+", dc.addSign, r.B, true
+	}
+	switch r.Tone {
+	case diff.ToneQuiet:
+		if right {
+			bg = dc.addQuiet
+		} else {
+			bg = dc.delQuiet
+		}
+	case diff.ToneMoved:
+		bg = dc.moved
+	}
+	if sign != " " {
+		sign = signStyle.Background(bg).Render(sign)
+	}
+	return bg, sign, i, right
+}
+
+// gutter is the line numbers' style on bg.
+func (d diffRows) gutter(bg color.Color) lipgloss.Style {
+	if bg != nil {
+		return d.pal.gutter.Background(bg)
+	}
+	return d.pal.gutter
+}
+
+// text is side right's line i, highlighted, its changed words marked on a
+// changed line (one with a bg), scrolled left.
+func (d diffRows) text(right bool, i int, bg color.Color) string {
+	text, spans := d.line(right, i)
+	var sel lineSel
+	if bg != nil {
+		sel.marks = d.marks(right, i)
+	}
+	word := d.dc.delWord
+	if right {
+		word = d.dc.addWord
+	}
+	style := codeStyle{kinds: d.pal.kinds, line: bg, match: lipgloss.NewStyle().Background(word), tabs: d.s.tabStops()}
+	return shiftCells(renderLine(text, spans, sel, style), d.dv.left)
+}
+
+// line is side right's line i and its highlighting (none while unknown,
+// or stale for the work's open document).
+func (d diffRows) line(right bool, i int) (string, []syntax.Span) {
+	dv := d.dv
+	lines, c := dv.base.Lines, dv.colors[0]
+	if right {
+		lines, c = dv.work, dv.colors[1]
+		if dv.from != nil {
+			c = nil
+			if dv.from.doc.Version() == dv.ver {
+				c = dv.from.colors
+			}
+		}
+	}
+	if c == nil {
+		return lines[i], nil
+	}
+	return lines[i], c.Line(i)
+}
+
+// marks are side right's line i's changed words, against the line it
+// pairs with.
+func (d diffRows) marks(right bool, i int) [][2]int {
+	dv := d.dv
+	if i < 0 {
+		return nil
+	}
+	if d.s.semanticActive(dv) {
+		side, lines := 0, dv.base.Lines
+		if right {
+			side, lines = 1, dv.work
+		}
+		return semanticLineMarks(dv.semantic, side, lines, i)
+	}
+	if right {
+		if a, ok := dv.rpairs[i]; ok {
+			_, rb, _ := diff.Words(dv.base.Lines[a], dv.work[i])
+			return rb
+		}
+		return nil
+	}
+	if b, ok := dv.pairs[i]; ok {
+		ra, _, _ := diff.Words(dv.base.Lines[i], dv.work[b])
+		return ra
+	}
+	return nil
+}

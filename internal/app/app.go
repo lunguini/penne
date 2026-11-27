@@ -68,11 +68,8 @@ type State struct {
 	termDrag              termDrag            // a terminal's tab held
 	// stripTabs is each tab strip's tabs' widths in the last layout, by the
 	// strip's ID: points (tabPoints) or cells.
-	stripTabs map[string][]float64
-	tabPoints bool
-	// stripRoom is each editor tab strip's width besides its tabs and split
-	// action in the last layout, in the same units: the folder's room.
-	stripRoom  map[string]float64
+	stripTabs  map[string][]float64
+	tabPoints  bool
 	tabRects   []layout.Rect                   // the active pane's tabs, from the last layout
 	treeWheel  float64                         // trackpad scrolling over the tree not yet a whole row
 	treeFrac   float64                         // and how far past its top row the tree is, 0 ≤ treeFrac < 1 (a window)

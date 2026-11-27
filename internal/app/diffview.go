@@ -3,7 +3,6 @@ package app
 import (
 	"context"
 	"errors"
-	"fmt"
 	"image/color"
 	"io/fs"
 	"math"
@@ -770,167 +769,20 @@ func (s *State) diffBody(dv *diffView, p *theme.Palette) layout.Node {
 		n++
 	}
 	end := min(top+n, len(rows))
-	pal, dc := codePaletteOf(p), diffColorsOf(p)
-	w := max(s.editorBody.W, 20)
-	gw := len(strconv.Itoa(max(len(dv.base.Lines), len(dv.work))))
-	gw = max(gw, 3)
+	gw := max(len(strconv.Itoa(max(len(dv.base.Lines), len(dv.work)))), 3)
+	d := diffRows{s: s, dv: dv, p: p, pal: codePaletteOf(p), dc: diffColorsOf(p), w: max(s.editorBody.W, 20), gw: gw}
 	side := s.sideBySide()
-	line := func(right bool, i int) (string, []syntax.Span) {
-		lines, c := dv.base.Lines, dv.colors[0]
-		if right {
-			lines, c = dv.work, dv.colors[1]
-			if dv.from != nil {
-				c = nil
-				if dv.from.doc.Version() == dv.ver {
-					c = dv.from.colors
-				}
-			}
-		}
-		if c == nil {
-			return lines[i], nil
-		}
-		return lines[i], c.Line(i)
-	}
-	// marks are line i's changed words, against the line it pairs with.
-	marks := func(right bool, i int) [][2]int {
-		if i < 0 {
-			return nil
-		}
-		if s.semanticActive(dv) {
-			side := 0
-			lines := dv.base.Lines
-			if right {
-				side, lines = 1, dv.work
-			}
-			return semanticLineMarks(dv.semantic, side, lines, i)
-		}
-		if right {
-			if a, ok := dv.rpairs[i]; ok {
-				_, rb, _ := diff.Words(dv.base.Lines[a], dv.work[i])
-				return rb
-			}
-			return nil
-		}
-		if b, ok := dv.pairs[i]; ok {
-			ra, _, _ := diff.Words(dv.base.Lines[i], dv.work[b])
-			return ra
-		}
-		return nil
-	}
-	styleOn := func(right bool, bg color.Color) codeStyle {
-		word := dc.delWord
-		if right {
-			word = dc.addWord
-		}
-		return codeStyle{kinds: pal.kinds, line: bg, match: lipgloss.NewStyle().Background(word), tabs: s.tabStops()}
-	}
-	// cell is one side's line in cw cells: its number, then its text, on bg.
-	cell := func(right bool, i, cw int, bg color.Color) string {
-		if i < 0 {
-			return lipgloss.NewStyle().Background(dc.empty).Render(strings.Repeat(" ", cw))
-		}
-		text, spans := line(right, i)
-		num := fmt.Sprintf(" %*d  ", gw, i+1)
-		gst := pal.gutter
-		if bg != nil {
-			gst = gst.Background(bg)
-		}
-		var sel lineSel
-		if bg != nil {
-			sel.marks = marks(right, i)
-		}
-		return fitCells(gst.Render(num)+shiftCells(renderLine(text, spans, sel, styleOn(right, bg)), dv.left), bg, cw)
-	}
 	out := make([]string, 0, end-top)
-	half := (w - 1) / 2
-	for _, r := range rows[top:end] {
+	for i, r := range rows[top:end] {
 		switch {
 		case r.Kind == diff.Note:
-			label := r.Text
-			if r.HasJump {
-				label = "↗ " + label
-			}
-			style := lipgloss.NewStyle().Foreground(dc.foldText)
-			if dv.noteHovered && dv.hoverNote == top+len(out) && r.HasJump {
-				style = style.Foreground(p.Info).Underline(true)
-			}
-			out = append(out, fillLine(style.Render("  "+label), nil, w))
+			out = append(out, d.note(r, top+i))
 		case r.Kind == diff.Fold || r.Kind == diff.FormattingFold:
-			label := r.Text
-			if r.Kind == diff.Fold {
-				label = fmt.Sprintf("  ⋯  %d unchanged lines", r.N)
-				if r.N == 1 {
-					label = "  ⋯  1 unchanged line"
-				}
-			}
-			out = append(out, fillLine(lipgloss.NewStyle().Background(dc.fold).Foreground(dc.foldText).Render(label), dc.fold, w))
+			out = append(out, d.fold(r))
 		case side:
-			var lbg, rbg color.Color
-			switch r.Kind {
-			case diff.Removed:
-				lbg = dc.del
-			case diff.Added:
-				rbg = dc.add
-			case diff.Changed:
-				lbg, rbg = dc.del, dc.add
-			}
-			switch r.Tone {
-			case diff.ToneQuiet:
-				if lbg != nil {
-					lbg = dc.delQuiet
-				}
-				if rbg != nil {
-					rbg = dc.addQuiet
-				}
-			case diff.ToneMoved:
-				if lbg != nil {
-					lbg = dc.moved
-				}
-				if rbg != nil {
-					rbg = dc.moved
-				}
-			}
-			out = append(out, cell(false, r.A, half, lbg)+" "+cell(true, r.B, w-half-1, rbg))
+			out = append(out, d.sideBySide(r))
 		default:
-			var bg color.Color
-			sign, i, right := " ", r.A, false
-			var signStyle lipgloss.Style
-			switch r.Kind {
-			case diff.Removed:
-				bg, sign, signStyle = dc.del, "−", dc.delSign
-			case diff.Added:
-				bg, sign, signStyle, i, right = dc.add, "+", dc.addSign, r.B, true
-			}
-			switch r.Tone {
-			case diff.ToneQuiet:
-				if right {
-					bg = dc.addQuiet
-				} else {
-					bg = dc.delQuiet
-				}
-			case diff.ToneMoved:
-				bg = dc.moved
-			}
-			if sign != " " {
-				sign = signStyle.Background(bg).Render(sign)
-			}
-			text, spans := line(right, i)
-			gst := pal.gutter
-			if bg != nil {
-				gst = gst.Background(bg)
-			}
-			num := func(k int) string {
-				if k < 0 {
-					return strings.Repeat(" ", gw)
-				}
-				return fmt.Sprintf("%*d", gw, k+1)
-			}
-			lead := gst.Render(" "+num(r.A)+" "+num(r.B)+" ") + sign + gst.Render(" ")
-			var sel lineSel
-			if bg != nil {
-				sel.marks = marks(right, i)
-			}
-			out = append(out, fitCells(lead+shiftCells(renderLine(text, spans, sel, styleOn(right, bg)), dv.left), bg, w))
+			out = append(out, d.unified(r))
 		}
 	}
 	return layout.Text{String: strings.Join(out, "\n"), OffsetY: frac}

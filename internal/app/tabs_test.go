@@ -9,6 +9,7 @@ import (
 
 	"github.com/lunguini/flatte"
 	"github.com/lunguini/flatte/flatest"
+	"github.com/lunguini/flatte/flatui/layout"
 )
 
 const treeCols = 22 // the tree pane's columns at the test width
@@ -185,5 +186,36 @@ func TestTabsShareTheStrip(t *testing.T) {
 	}
 	if w := s.tabNameWidth(); w != 6 {
 		t.Fatalf("too many tabs: cap %d, want the 6-cell minimum", w)
+	}
+}
+
+// The shown file's folder takes what the tabs leave of the strip, in the
+// frame they are drawn in: never their room, and nothing when that is too
+// little to read.
+func TestTheFolderTakesWhatTheTabsLeave(t *testing.T) {
+	s := New(t.TempDir())
+	dir := "some/long/folder"
+	s.file = &openFile{path: dir + "/a.go"}
+	s.tabs = []editorTab{{path: dir + "/a.go"}, {path: dir + "/b.go"}}
+	for _, g := range []bool{false, true} {
+		wide := layout.Compose(s.tabStrip(g), 80, 1)
+		if !strings.Contains(wide.Frame, "some › long › folder") {
+			t.Errorf("window %v: no folder on a wide strip: %q", g, wide.Frame)
+		}
+		last := wide.Rects[tabPrefix+"1"]
+		for w := 80; w > 0; w-- {
+			c := layout.Compose(s.tabStrip(g), w, 1)
+			view := c.Rects[s.id(idTabs)+".view"]
+			shown := strings.Contains(c.Frame, "some")
+			if tab := c.Rects[tabPrefix+"1"]; tab != last || shown && tab.X+tab.W > view.X+view.W {
+				t.Fatalf("window %v, %d columns: the folder took the last tab's room: tab %+v (was %+v), view %+v", g, w, tab, last, view)
+			}
+			if shown && c.Rects[tabPrefix+"1"].X+c.Rects[tabPrefix+"1"].W+10 > w {
+				t.Fatalf("window %v, %d columns: the folder in less than ten columns: %q", g, w, c.Frame)
+			}
+			if last.X+last.W > view.X+view.W {
+				break // the tabs alone no longer fit
+			}
+		}
 	}
 }
