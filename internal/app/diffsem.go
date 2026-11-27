@@ -88,7 +88,7 @@ func (s *State) diffViewSpecs(dv *diffView) []diffViewSpec {
 }
 
 func (s *State) semanticActive(dv *diffView) bool {
-	return !s.diffText && dv.semantic != nil && dv.semantic.OK
+	return dv != nil && !isConfigPath(dv.path) && !s.diffText && dv.semantic != nil && dv.semantic.OK
 }
 
 func (s *State) hoverDiffNote(m flatte.MouseEvent) {
@@ -262,6 +262,10 @@ func applySemanticResult(s *State, dv *diffView, key, root string, generation ui
 	dv.semanticSummary = semanticSummary(&result)
 	dv.formatCount = semanticFormattingCount(&result)
 	dv.resultVersion++
+	if dv.openSymbolsWhenReady {
+		dv.openSymbolsWhenReady = false
+		s.openDiffSymbols(dv)
+	}
 	return true
 }
 
@@ -554,11 +558,23 @@ func (q *symbolPicker) move(n int) {
 }
 
 func (s *State) openDiffSymbols(dv *diffView) {
-	if dv == nil || dv.semantic == nil || !dv.semantic.OK || len(dv.semantic.Symbols) == 0 {
+	if dv == nil {
 		return
 	}
+	var items []diffSymbolItem
+	if isConfigPath(dv.path) {
+		if !dv.configOK || len(dv.configChanges) == 0 {
+			return
+		}
+		items = configSymbolItems(dv.configChanges)
+	} else {
+		if dv.semantic == nil || !dv.semantic.OK || len(dv.semantic.Symbols) == 0 {
+			return
+		}
+		items = symbolItems(dv.semantic.Symbols)
+	}
 	s.closeOverlay()
-	dv.symbols = symbolPicker{open: true, items: symbolItems(dv.semantic.Symbols)}
+	dv.symbols = symbolPicker{open: true, items: items}
 	dv.symbols.rank()
 }
 
@@ -639,7 +655,11 @@ func (s *State) jumpToSymbol(dv *diffView, symbol semdiff.Symbol) {
 func (s *State) diffSymbolsPanel(frameW int, g bool, _ *theme.Palette, dv *diffView) layout.Node {
 	q := &dv.symbols
 	in := q.query.Layout(s.id(idDiffSymbolsQuery), true)
-	in.Placeholder, in.W = "Filter symbols", layout.Grow(1)
+	placeholder := "Filter symbols"
+	if isConfigPath(dv.path) {
+		placeholder = "Filter key paths"
+	}
+	in.Placeholder, in.W = placeholder, layout.Grow(1)
 	field := layout.Row{NodeBase: layout.NodeBase{H: layout.Fixed(1), PadLeft: 1, PadRight: 1}, Align: layout.AlignCenter, Children: []layout.Node{in}}
 	if g {
 		field.NodeBase = layout.NodeBase{H: layout.ControlSize(), NoPadding: true}

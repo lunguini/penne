@@ -40,6 +40,7 @@ const sideBySideMin = 90
 
 // Layout IDs of the diff bar's controls.
 const (
+	idDiffBar            = "diff.bar"
 	idDiffPrev           = "diff.prev"
 	idDiffNext           = "diff.next"
 	idDiffMode           = "diff.mode"
@@ -47,6 +48,8 @@ const (
 	idDiffAll            = "diff.all"
 	idDiffHideFormatting = "diff.hideFormatting"
 	idDiffSymbols        = "diff.symbols"
+	idDiffOverflow       = "diff.overflow"
+	idDiffOverflowPanel  = "diff.overflow.panel"
 )
 
 // diffKey names a diff: its file (root-relative, or absolute outside the
@@ -101,24 +104,29 @@ type diffView struct {
 	pairs    map[int]int // removed line → the added line in its place (word marks)
 	rpairs   map[int]int // and back
 
-	semantic        *semdiff.Result
-	semanticLang    string
-	semanticGen     uint64
-	removed         int
-	added           int
-	semanticSummary string
-	formatCount     int
-	opsVersion      uint64
-	resultVersion   uint64
-	rows            [2][]diff.Row // unified, side by side
-	rowsKey         [2]diffRowsCacheKey
-	rowsCached      [2]bool
-	foldVersion     uint64
-	semanticOpen    map[int]bool
-	hideFormatting  bool
-	symbols         symbolPicker
-	hoverNote       int
-	noteHovered     bool
+	semantic             *semdiff.Result
+	configChanges        []configChange
+	configOK             bool
+	semanticLang         string
+	semanticGen          uint64
+	removed              int
+	added                int
+	semanticSummary      string
+	formatCount          int
+	opsVersion           uint64
+	resultVersion        uint64
+	rows                 [2][]diff.Row // unified, side by side
+	rowsKey              [2]diffRowsCacheKey
+	rowsCached           [2]bool
+	foldVersion          uint64
+	semanticOpen         map[int]bool
+	hideFormatting       bool
+	symbols              symbolPicker
+	diffOverflow         bool
+	overflowCursor       int
+	openSymbolsWhenReady bool
+	hoverNote            int
+	noteHovered          bool
 
 	open map[int]bool // folds opened, by their first line on the HEAD side
 	all  bool         // every line shows (no folds)
@@ -278,6 +286,8 @@ type lineComparison struct {
 	ops            []diff.Op
 	pairs, rpairs  map[int]int
 	removed, added int
+	configChanges  []configChange
+	configOK       bool
 }
 
 func (s *State) diffSource(path string) (*openFile, uint64) {
@@ -323,6 +333,7 @@ func (s *State) compareLines(dv *diffView, from *openFile, ver uint64, lang stri
 	req := &diffRequest{from: from, ver: ver, lang: lang, cancel: cancel}
 	dv.pending = req
 	dv.resetDiffSemantic(lang)
+	dv.configChanges, dv.configOK = nil, false
 
 	path, base, disk := dv.path, dv.base.Lines, dv.disk
 	var text buffer.Text
@@ -351,6 +362,9 @@ func (s *State) compareLines(dv *diffView, from *openFile, ver uint64, lang stri
 		result.work, result.ops = work, diff.Tidy(base, ops)
 		result.removed, result.added = diffStats(result.ops)
 		result.pairs, result.rpairs = diff.Pairs(result.ops), map[int]int{}
+		if isConfigPath(path) {
+			result.configChanges, result.configOK = configDiff(path, base, work)
+		}
 		for a, b := range result.pairs {
 			result.rpairs[b] = a
 		}
@@ -374,6 +388,7 @@ func (s *State) compareLines(dv *diffView, from *openFile, ver uint64, lang stri
 		dv.work, dv.ops = result.work, result.ops
 		dv.removed, dv.added = result.removed, result.added
 		dv.pairs, dv.rpairs = result.pairs, result.rpairs
+		dv.configChanges, dv.configOK = result.configChanges, result.configOK
 		dv.opsVersion++
 		if detached { // the disk may have what was saved, or not what was discarded
 			s.reloadDiffDisk(key, dv, lang, fx)
@@ -617,8 +632,12 @@ func (s *State) diffKey(k flatte.KeyEvent) bool {
 
 // diffClick handles the diff bar's buttons.
 func (s *State) diffClick(target string) bool {
-	if s.shownDiff() == nil {
+	dv := s.shownDiff()
+	if dv == nil {
 		return false
+	}
+	if target != idDiffOverflow {
+		dv.diffOverflow = false
 	}
 	switch target {
 	case idDiffPrev:
@@ -641,7 +660,10 @@ func (s *State) diffClick(target string) bool {
 		dv.foldVersion++
 		s.clampDiff(dv)
 	case idDiffSymbols:
-		s.openDiffSymbols(s.shownDiff())
+		s.openDiffSymbols(dv)
+	case idDiffOverflow:
+		dv.diffOverflow = !dv.diffOverflow
+		dv.overflowCursor = 0
 	default:
 		if !s.overviewClick(target) {
 			return false
@@ -679,90 +701,27 @@ func (s *State) diffBar(dv *diffView, g bool, p *theme.Palette) layout.Node {
 	if g {
 		h = layout.BarSize()
 	}
-	base := "HEAD"
-	if dv.rev != "HEAD" {
-		base = "Branch start " + shortRev(dv.rev)
+	actions := s.diffBarActions(dv)
+	fit := diffBarFitFor(s.diffBarWidth(), g, actions)
+	kids := []layout.Node{s.diffBarLabel(dv, p)}
+	prev := diffBarAction{idDiffPrev, "Previous change", "Previous change  ⇧F7", "↑"}
+	next := diffBarAction{idDiffNext, "Next change", "Next change  F7", "↓"}
+	if fit != diffBarTiny {
+		kids = append(kids, diffBarIconButton(s.id(prev.id), prev.glyph, prev.tip), diffBarIconButton(s.id(next.id), next.glyph, next.tip))
 	}
-	what := base + " ↔ Working copy"
-	switch {
-	case dv.rev == diskRev:
-		what = "On disk ↔ This version"
-	case dv.base.New && dv.rev == "HEAD":
-		what = "New file (not in HEAD)"
-	case dv.base.New:
-		what = "New file (not at the branch start)"
-	case dv.gone:
-		what = base + " ↔ Deleted"
-	}
-	kids := []layout.Node{layout.Label{Text: what, Style: subtle, Truncate: true}}
-	if !dv.loading && dv.err == nil {
-		del, ins := dv.removed, dv.added
-		runs := []layout.Run{{Text: "No changes", Style: subtle}}
-		if dv.pending != nil {
-			runs[0].Text = "Comparing…"
-		} else if del+ins > 0 {
-			dc := diffColorsOf(p)
-			runs = []layout.Run{{Text: fmt.Sprintf("−%d", del), Style: layout.TextStyle{Fg: dc.delSign.GetForeground()}}, {Text: "  "}, {Text: fmt.Sprintf("+%d", ins), Style: layout.TextStyle{Fg: dc.addSign.GetForeground()}}}
+	switch fit {
+	case diffBarText:
+		for _, action := range actions {
+			kids = append(kids, diffBarTextButton(s.id(action.id), action, g))
 		}
-		if s.semanticActive(dv) {
-			if dv.semanticSummary != "" {
-				runs = append(runs, layout.Run{Text: "  ·  ", Style: subtle}, layout.Run{Text: dv.semanticSummary, Style: subtle})
-			}
+	case diffBarIcons:
+		for _, action := range actions {
+			kids = append(kids, diffBarIconButton(s.id(action.id), action.glyph, action.tip))
 		}
-		kids = append(kids, layout.Label{NodeBase: layout.NodeBase{PadLeft: 2}, Runs: runs})
+	case diffBarOverflow, diffBarTiny:
+		kids = append(kids, kit.Action{ID: s.id(idDiffOverflow), Icon: layout.IconEllipsis, Glyph: "⋯", Tooltip: "More diff actions"}.Layout())
 	}
-	kids = append(kids, layout.NewSpacer())
-	btnH := layout.Fixed(1)
-	if g {
-		btnH = layout.ControlSize()
-	}
-	// ↑/↓ are kit.Actions: icon buttons sized like every inner action.
-	button := func(id string, icon layout.IconName, glyph, tip string) layout.Node {
-		return kit.Action{ID: s.id(id), Icon: icon, Glyph: glyph, Tooltip: tip}.Layout()
-	}
-	mode, modeTip := "Unified", "Show the changes in one column"
-	if s.diffUnified {
-		mode, modeTip = "Side by side", "Show the old and new file side by side"
-	}
-	lineModeBtn := layout.Button{
-		NodeBase: layout.NodeBase{ID: s.id(idDiffMode), H: btnH, PadLeft: 1, PadRight: 1, Tooltip: modeTip, Box: layout.Box{Round: true, Interactive: true}},
-		Label:    mode, Style: subtle, Plain: true,
-	}
-	semanticMode, semanticTip := "Text diff", "Show the changed lines only"
-	if s.diffText {
-		semanticMode, semanticTip = "Semantic", "Show what the changes mean: moved, renamed, formatting only"
-	}
-	if dv.semantic != nil && !dv.semantic.OK {
-		switch dv.semantic.Why {
-		case "does not parse":
-			semanticTip = "A text diff: the file does not parse"
-		case "too large":
-			semanticTip = "A text diff: the file is too large"
-		}
-	}
-	semanticBtn := lineModeBtn
-	semanticBtn.ID, semanticBtn.Label, semanticBtn.Tooltip = s.id(idDiffText), semanticMode, semanticTip
-	all, allTip := "Expand all", "Show the unchanged lines between changes"
-	if dv.all {
-		all, allTip = "Collapse", "Fold the unchanged lines between changes"
-	}
-	allBtn := lineModeBtn
-	allBtn.ID, allBtn.Label, allBtn.Tooltip = s.id(idDiffAll), all, allTip
-	if s.semanticActive(dv) {
-		formatCount := dv.formatCount
-		if formatCount > 0 {
-			label := fmt.Sprintf("Hide formatting %d", formatCount)
-			if dv.hideFormatting {
-				label = fmt.Sprintf("Show formatting %d", formatCount)
-			}
-			kids = append(kids, layout.Button{NodeBase: layout.NodeBase{ID: s.id(idDiffHideFormatting), H: btnH, PadLeft: 1, PadRight: 1, Tooltip: "Fold formatting-only changes", Box: layout.Box{Round: true, Interactive: true}}, Label: label, Style: subtle, Plain: true})
-		}
-	}
-	kids = append(kids, button(idDiffPrev, layout.IconChevronUp, "↑", "Previous change  ⇧F7"), button(idDiffNext, layout.IconChevronDown, "↓", "Next change  F7"), allBtn, lineModeBtn)
-	if dv.semantic == nil || dv.semantic.Why != "language not supported" {
-		kids = append(kids, semanticBtn)
-	}
-	return layout.Row{NodeBase: layout.NodeBase{H: h, PadLeft: 1, PadRight: 1, Gap: 1}, Align: layout.AlignCenter, Children: kids}
+	return layout.Row{NodeBase: layout.NodeBase{ID: s.id(idDiffBar), H: h, PadLeft: 1, PadRight: 1, Gap: 1}, Align: layout.AlignCenter, Children: kids}
 }
 
 // diffColors are a diff's line backgrounds and sign colors in a palette.

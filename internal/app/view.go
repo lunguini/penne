@@ -108,6 +108,8 @@ func View(s *State, ctx flatte.RenderContext) flatte.Frame {
 		kids = append(kids, s.branchPanel(ctx.Width, ctx.Height, g))
 	case overlaySymbols:
 		kids = append(kids, s.diffSymbolsPanel(ctx.Width, g, pal, s.shownDiff()))
+	case overlayDiffOverflow:
+		kids = append(kids, s.diffOverflowPanel(ctx.Width, g, s.shownDiff()))
 	case overlayFont:
 		kids = append(kids, s.fontPanel(ctx.Width, g))
 	}

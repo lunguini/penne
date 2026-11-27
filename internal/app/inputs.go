@@ -16,9 +16,13 @@ const (
 	overlayBranches
 	overlaySymbols
 	overlayFont
+	overlayDiffOverflow
 )
 
 func (s *State) activeOverlay() overlay {
+	if dv := s.shownDiff(); dv != nil && dv.diffOverflow {
+		return overlayDiffOverflow
+	}
 	switch {
 	case s.diffSymbolsOpen():
 		return overlaySymbols
@@ -46,6 +50,10 @@ func (s *State) closeOverlay() {
 		s.closeDiffSymbols(s.shownDiff())
 	case overlayFont:
 		s.closeFontPicker()
+	case overlayDiffOverflow:
+		if dv := s.shownDiff(); dv != nil {
+			dv.diffOverflow = false
+		}
 	}
 }
 

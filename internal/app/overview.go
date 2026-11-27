@@ -72,6 +72,19 @@ func symbolRow(id string, sym semdiff.Symbol, kindW, padLeft int, dc diffColors)
 	}
 }
 
+func configSymbolRow(id string, change configChange, padLeft int, dc diffColors) layout.Node {
+	sign, _, style := symbolMark(change.symbol.What, dc)
+	return layout.Row{
+		NodeBase: layout.NodeBase{ID: id, W: layout.Grow(1), H: layout.RowSize(), PadLeft: padLeft, PadRight: 1, Gap: 1, Box: layout.Box{Round: true, Interactive: true}},
+		Align:    layout.AlignCenter,
+		Children: []layout.Node{
+			layout.Label{NodeBase: layout.NodeBase{W: layout.Fixed(1)}, Text: sign, Style: style},
+			layout.Label{NodeBase: layout.NodeBase{W: layout.Fixed(len(change.symbol.Kind))}, Text: change.symbol.Kind, Style: layout.TextStyle{Color: layout.ColorAccent}},
+			layout.Label{NodeBase: layout.NodeBase{W: layout.Grow(1)}, Text: configChangeText(change), Truncate: true},
+		},
+	}
+}
+
 // symbolTally counts syms by what happened to them: "1 added · 2 modified".
 func symbolTally(syms []semdiff.Symbol, dc diffColors) []layout.Run {
 	order := []semdiff.What{semdiff.Added, semdiff.Modified, semdiff.Removed, semdiff.Renamed, semdiff.Moved, semdiff.Reformatted}
@@ -96,6 +109,12 @@ func symbolTally(syms []semdiff.Symbol, dc diffColors) []layout.Run {
 // overviewSymbols are the declarations a diff lists above its lines, in
 // file order, or none while it has none to show.
 func (s *State) overviewSymbols(dv *diffView) []diffSymbolItem {
+	if dv != nil && isConfigPath(dv.path) {
+		if s.diffText || !dv.configOK {
+			return nil
+		}
+		return configSymbolItems(dv.configChanges)
+	}
 	if dv == nil || !s.semanticActive(dv) || len(dv.semantic.Symbols) == 0 {
 		return nil
 	}
@@ -121,16 +140,24 @@ func (s *State) diffOverview(dv *diffView, g bool, p *theme.Palette) layout.Node
 	kindW := kindWidth(syms)
 	rows := make([]layout.Node, 0, len(shown)+1)
 	for i, item := range shown {
-		rows = append(rows, symbolRow(s.id(diffOverviewRowPrefix)+strconv.Itoa(i), item.symbol, kindW, 1, dc))
+		if isConfigPath(dv.path) {
+			rows = append(rows, configSymbolRow(s.id(diffOverviewRowPrefix)+strconv.Itoa(i), dv.configChanges[i], 1, dc))
+		} else {
+			rows = append(rows, symbolRow(s.id(diffOverviewRowPrefix)+strconv.Itoa(i), item.symbol, kindW, 1, dc))
+		}
 	}
 	if more := len(items) - len(shown); more > 0 {
 		h := layout.Fixed(1)
 		if g {
 			h = layout.ControlSize()
 		}
+		label := fmt.Sprintf("All %d symbols…", len(items))
+		if isConfigPath(dv.path) {
+			label = fmt.Sprintf("All %d properties…", len(items))
+		}
 		rows = append(rows, layout.Button{
 			NodeBase: layout.NodeBase{ID: s.id(idDiffSymbols), H: h, PadLeft: 1, PadRight: 1, Box: layout.Box{Round: true, Interactive: true}},
-			Label:    fmt.Sprintf("All %d symbols…", len(items)), Style: subtle, Plain: true,
+			Label:    label, Style: subtle, Plain: true,
 		})
 	}
 	return layout.Col{NodeBase: layout.NodeBase{ID: s.id(idDiffOverview), W: layout.Grow(1), PanePadding: true}, Children: rows}

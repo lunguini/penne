@@ -60,9 +60,10 @@ type changeList struct {
 	rows    []changeRow
 	sel     int
 	scroll  glide
-	// symbols are the declarations each file's change touches, by its
-	// row's path; read after the listing (none for other languages).
-	symbols map[string][]semdiff.Symbol
+	// symbols are the paths each file's change touches, by row path.
+	// configSymbols adds values for config files.
+	symbols       map[string][]semdiff.Symbol
+	configSymbols map[string][]configChange
 }
 
 // changeRow is a changed file and the path its diff opens: relative to
@@ -239,6 +240,10 @@ func (s *State) changesClick(target string, fx flatte.Effects[State]) bool {
 	}
 	if target == idChangesRefresh {
 		s.loadChanges(cl, fx)
+		s.focus.Select(int(PaneEditor))
+		return true
+	}
+	if s.changeSymbolMoreClick(cl, target, fx) {
 		s.focus.Select(int(PaneEditor))
 		return true
 	}

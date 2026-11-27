@@ -621,6 +621,9 @@ func (s *State) mouse(m flatte.MouseEvent, fx flatte.Effects[State]) {
 		return
 	}
 	switch s.activeOverlay() {
+	case overlayDiffOverflow:
+		s.diffOverflowMouse(m)
+		return
 	case overlayLanguage:
 		s.languageMouse(m, fx)
 		return
@@ -818,6 +821,10 @@ func (s *State) key(k flatte.KeyEvent, fx flatte.Effects[State]) {
 		return
 	}
 	switch s.activeOverlay() {
+	case overlayDiffOverflow:
+		if s.diffOverflowKey(k) {
+			return
+		}
 	case overlayLanguage:
 		s.languageKey(k, fx)
 		return
