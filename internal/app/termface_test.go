@@ -5,6 +5,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/lunguini/penne/internal/fonts"
+
 	"github.com/lunguini/flatte"
 	"github.com/lunguini/flatte/flatest"
 	"github.com/lunguini/flatte/flatui/layout"
@@ -22,7 +24,7 @@ func TestWithTerminalFace(t *testing.T) {
 	}
 	def := theme.Default()
 	th := withTerminalFace(nil, config.Terminal{Font: " Hack ", FontSize: 13})
-	if th == nil || th.TerminalFont != "Hack" || th.Type.Terminal.Size != 13 || th.Type.Terminal.Line != 0 || th.Type.Code != def.Type.Code || th.MonoFont != "" {
+	if th == nil || th.TerminalFont != "Hack" || th.Type.Terminal.Size != 13 || th.Type.Terminal.Line != 0 || th.Type.Code != def.Type.Code || th.MonoFont != fonts.Mono {
 		t.Fatalf("Hack 13: %q %+v", th.TerminalFont, th.Type)
 	}
 	// Spacing scales the line code has at the size: the code size when
@@ -88,7 +90,7 @@ func TestTerminalFontSettings(t *testing.T) {
 	typeText(d, "menlo")
 	d.Send(key(flatte.KeyEnter))
 	d.Settle()
-	if th := d.Frame().Theme; th == nil || th.TerminalFont != "Menlo" || th.MonoFont != "" {
+	if th := d.Frame().Theme; th == nil || th.TerminalFont != "Menlo" || th.MonoFont != fonts.Mono {
 		t.Fatalf("terminal font not applied: %+v", th)
 	}
 

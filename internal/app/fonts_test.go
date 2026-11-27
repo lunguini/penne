@@ -5,6 +5,8 @@ import (
 	"sync/atomic"
 	"testing"
 
+	"github.com/lunguini/penne/internal/fonts"
+
 	"github.com/lunguini/flatte"
 	"github.com/lunguini/flatte/flatest"
 	"github.com/lunguini/flatte/window"
@@ -157,7 +159,7 @@ func TestInterfaceFontPickerKeyboardAndMouse(t *testing.T) {
 	if c, _ := config.Load(path); c.Appearance.Font != "Fira Code" {
 		t.Fatalf("saved %+v", c.Appearance)
 	}
-	if th := d.Frame().Theme; th == nil || th.Font != "Fira Code" || th.MonoFont != "" {
+	if th := d.Frame().Theme; th == nil || th.Font != "Fira Code" || th.MonoFont != fonts.Mono {
 		t.Fatalf("interface font not applied: %+v", th)
 	}
 	// And the system's row goes back to the default.
@@ -332,5 +334,32 @@ func TestFontRanking(t *testing.T) {
 		if got := strings.Join(names, ","); got != tc.want {
 			t.Errorf("%s %q all=%v: %q, want %q", tc.key, tc.query, tc.all, got, tc.want)
 		}
+	}
+}
+
+// Penne ships its code and terminal font: a window draws in it whatever
+// the Mac has, and the pickers list it; a terminal keeps its own look.
+func TestTheShippedFontIsTheDefault(t *testing.T) {
+	freshSettings(t)
+	d, _ := editing(t, "long.txt")
+	s := d.State()
+	if th := s.settings.frameTheme(true); th == nil || th.MonoFont != fonts.Mono || th.TerminalFont != "" {
+		t.Fatalf("a window's default design: %+v", th)
+	}
+	if th := s.settings.frameTheme(false); th != nil {
+		t.Fatal("a terminal was given a design")
+	}
+	got := withShipped([]window.FontFamily{{Name: "Menlo", Monospace: true}, {Name: "Arial"}})
+	if len(got) != 3 || got[1].Name != fonts.Mono || !got[1].Monospace {
+		t.Fatalf("families with the shipped one: %+v", got)
+	}
+	if len(withShipped(nil)) != 0 {
+		t.Fatal("an empty list (fonts typed) gained an entry")
+	}
+	if !(fontList{families: got}).installed("fira code") {
+		t.Fatal("the shipped font reads as missing")
+	}
+	if len(fonts.Files()) != 2 || !strings.Contains(fonts.License, "SIL Open Font License") {
+		t.Fatal("the fonts or their license are not shipped")
 	}
 }

@@ -116,7 +116,7 @@ func View(s *State, ctx flatte.RenderContext) flatte.Frame {
 	if s.terms.hover != nil {
 		pointer = flatte.PointerShapeHand
 	}
-	return flatte.Frame{Root: root, Title: s.title(), Translucent: s.settings.cfg.Appearance.Translucent, Theme: s.settings.frameTheme(),
+	return flatte.Frame{Root: root, Title: s.title(), Translucent: s.settings.cfg.Appearance.Translucent, Theme: s.settings.frameTheme(g),
 		Appearance: s.settings.frameAppearance(), CursorStyle: s.frameCursorStyle(), Pointer: pointer}
 }
 

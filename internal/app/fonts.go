@@ -2,8 +2,11 @@ package app
 
 import (
 	"context"
+	"slices"
 	"strconv"
 	"strings"
+
+	"github.com/lunguini/penne/internal/fonts"
 
 	"github.com/lunguini/flatte"
 	"github.com/lunguini/flatte/flatui"
@@ -56,6 +59,9 @@ type fontItem struct {
 // installed reports whether family is in the list, ignoring case (CoreText
 // does too).
 func (l fontList) installed(family string) bool {
+	if strings.EqualFold(family, fonts.Mono) { // shipped: there whatever the Mac has
+		return true
+	}
 	for _, f := range l.families {
 		if strings.EqualFold(f.Name, family) {
 			return true
@@ -82,7 +88,7 @@ func (s *State) loadFonts(fx flatte.Effects[State]) {
 		func(context.Context) ([]window.FontFamily, error) { return list(), nil },
 		func(s *State, fams []window.FontFamily, _ error) {
 			st := &s.settings
-			st.fonts = fontList{families: fams, loaded: true}
+			st.fonts = fontList{families: withShipped(fams), loaded: true}
 			if len(fams) > 0 && (st.field == keyFont || st.field == keyCodeFont || st.field == keyTermFont) {
 				s.commitField(fx) // the field becomes the picker's button
 			}
@@ -106,6 +112,23 @@ func (st *settingsState) shownAppearance() config.Appearance {
 		a.CodeFont = ""
 	}
 	return a
+}
+
+// withShipped is the installed families with the font Penne ships, which
+// every Mac has for Penne whether or not it is installed.
+func withShipped(fams []window.FontFamily) []window.FontFamily {
+	if len(fams) == 0 {
+		return fams // no list: fonts are typed
+	}
+	for _, f := range fams {
+		if strings.EqualFold(f.Name, fonts.Mono) {
+			return fams
+		}
+	}
+	return slices.SortedFunc(slices.Values(append(slices.Clip(fams), window.FontFamily{Name: fonts.Mono, Monospace: true})),
+		func(a, b window.FontFamily) int {
+			return strings.Compare(strings.ToLower(a.Name), strings.ToLower(b.Name))
+		})
 }
 
 // monoKey reports a font setting that lists fixed-width families first.

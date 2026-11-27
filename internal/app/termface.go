@@ -37,8 +37,12 @@ func (st *settingsState) shownTerminal() config.Terminal {
 
 // frameTheme is the design the frame is drawn in: the appearance's, with
 // the terminal's face.
-func (st *settingsState) frameTheme() *theme.Theme {
-	return withTerminalFace(themeFor(st.shownAppearance()), st.shownTerminal())
+func (st *settingsState) frameTheme(g bool) *theme.Theme {
+	th := withTerminalFace(themeFor(st.shownAppearance()), st.shownTerminal())
+	if th == nil && g { // a window draws in Penne's design, its shipped fonts included
+		th = &defaultTheme
+	}
+	return th
 }
 
 // withTerminalFace is th (nil: the default design) with t's font, size

@@ -757,7 +757,7 @@ func (s *State) settingsLayout(g, compact bool) layout.Node {
 			control: func() layout.Node { return fontField(keyFont, st.font) }, changed: a.Font != "", reset: func() { a.Font = "" }},
 		{key: keyTextSize, group: "appearance", section: "Text", name: "Interface text size", about: "Menus, panes, tabs and settings. " + sizes + formatPoints(defaultTextPoints()) + " by default, window).",
 			control: func() layout.Node { return sizer(keyTextSize, "interface text", 13) }, changed: a.FontSize > 0, reset: func() { a.FontSize = 0 }},
-		{key: keyCodeFont, group: "editor", section: "Font", name: "Code font", about: "A fixed-width font family, e.g. JetBrains Mono. Empty: the system's monospaced font.",
+		{key: keyCodeFont, group: "editor", section: "Font", name: "Code font", about: "A fixed-width font family, e.g. JetBrains Mono. Empty: Fira Code, which Penne ships.",
 			control: func() layout.Node { return fontField(keyCodeFont, st.codeFont) }, changed: a.CodeFont != "", reset: func() { a.CodeFont = "" }},
 		{key: keyCodeSize, group: "editor", section: "Font", name: "Code text size", about: "The editor and diffs. " + sizes + formatPoints(defaultCodePoints()) + " by default, window).",
 			control: func() layout.Node { return sizer(keyCodeSize, "code text", 13) }, changed: a.CodeFontSize > 0, reset: func() { a.CodeFontSize = 0 }},
