@@ -1,0 +1,13 @@
+id: shared-test-helpers
+language: go
+severity: error
+message: This helper is shared; use the one in internal/app/helpers_test.go instead of defining another.
+rule:
+  kind: function_declaration
+  has:
+    field: name
+    regex: ^(editing|launch|withState|gitWorkspace|openWorkspace|freshSettings|withTerminal|key|cmdKey|char|typeText|click|clickXY|nth|clickText|frameText|textPos|textAt|selectPath|restoreRoot|copyFixture)$
+files:
+  - internal/app/*_test.go
+ignores:
+  - internal/app/helpers_test.go

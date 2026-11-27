@@ -1,0 +1,14 @@
+id: no-package-state
+language: go
+severity: error
+message: No package-level atomic value; give it to whoever needs it (a document, the State). A mutex that serialises work or guards a cache is fine.
+note: The editor's tab width was a process-wide atomic set from settings (2026-11-27).
+rule:
+  kind: var_declaration
+  has:
+    stopBy: end
+    kind: qualified_type
+    regex: ^atomic\.
+  inside: {kind: source_file}
+ignores:
+  - "**/*_test.go"

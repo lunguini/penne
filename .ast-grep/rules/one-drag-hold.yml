@@ -1,0 +1,12 @@
+id: one-drag-hold
+language: go
+severity: error
+message: A press that may become a drag uses pointerHold (internal/app/hold.go); keep only the payload in your feature.
+note: Five drag trackers with three thresholds were merged into one (2026-11-27).
+rule:
+  kind: struct_type
+  all:
+    - has: {stopBy: end, kind: field_identifier, regex: ^moved$}
+    - has: {stopBy: end, kind: field_identifier, regex: ^(held|origin|originX|start)$}
+ignores:
+  - internal/app/hold.go

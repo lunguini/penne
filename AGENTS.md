@@ -83,6 +83,36 @@ pinned to a fixed width — no wall clock or randomness in `View`.
   evaluation log.
 - Frame composition uses `flatui/layout` node trees, as in Flatte samples.
 
+## Building blocks (search before you add)
+
+Before adding a type, helper or pattern, look here and grep for one that does
+the job. When something close exists, extend it instead of writing a sibling;
+when nothing fits, say why in your report. Flatte's own building blocks are
+in its `quick-reference.md` (layout nodes, `kit` widgets, effects): use those
+before writing a Penne one, and propose a Flatte addition when Penne would
+otherwise work around a gap.
+
+| Need | Use |
+|---|---|
+| A press that may become a drag (tabs, splitters, rail buttons) | `pointerHold` (`internal/app/hold.go`) and its two-cell threshold; keep only the payload in your feature |
+| Mouse routing | `(*State).mouse` in `mouse.go` routes by active hold, overlay, then area; add a handler in your feature's file and one call there |
+| Something that fits or falls back by width | `layout.Fit` (with `MinWidth`); the room a tab strip leaves: `kit.Tabs.Rest`. Never size from the last frame's rects (`s.rects`) with hard-coded overheads |
+| Pane borders | `vsplit`, `hsplit`, `settingsSplit` (`splitters.go`), sizes in `paneSizes` (kept by `restore`) |
+| Side panes, rail buttons | `tools` and `sideColumn` (`tools.go`, `sides.go`); `railButton` |
+| Pane header, empty state, list rows, settings rows, segmented choices | `sectionTitle`, `emptyState`; `kit.ListRow`, `kit.Setting`, `kit.Section`, `kit.Segmented` |
+| A setting | a `settingDef` (`settings.go`): saved, searchable and resettable for free |
+| Columns, tabs, wrapping in text | the document's `editor.Tabs` (`DisplayCol`, `ColAt`, `Advance`, `Wrap`); `s.tabStops()` where no document is at hand. No package-level state |
+| Drawing code | `renderLine` / `renderRange` with a `codeStyle`; diff rows: `diffRows` |
+| Work off the loop | `flatte.Go` / `flatte.Latest`; a delay or debounce: `flatte.NewScope` + `ScopeEvery` (see `noteEditForAutoSave`, `reflowLater`) |
+| Context menu items | `action(act, arg, label)` and a case in `act` (`contextmenu.go`) |
+| IDs of panes and rows | `s.id`, `paneOf`, `rowOf` |
+| Tests | `internal/app/helpers_test.go`: `editing`, `launch`, `withState`, `gitWorkspace`, `freshSettings`, `withTerminal`; input `key`, `cmdKey`, `typeText`, `clickXY`, `nth`, `clickText`; reading the frame `frameText`, `textPos`, `textAt`. A helper a second test file needs moves there |
+
+`golangci-lint run ./...` must report 0 issues. Copy-paste in new code is
+caught by `golangci-lint run --new-from-rev=origin/main --enable-only dupl ./...`,
+and patterns this project has already removed once by `ast-grep scan`
+(rules in `.ast-grep/`).
+
 ## Principles
 
 Flatte's principles apply unchanged (single source of truth, pure view, no

@@ -1,0 +1,4 @@
+# ast-grep (https://ast-grep.github.io): patterns this project removed once
+# and does not want back. Run: ast-grep scan
+ruleDirs:
+  - .ast-grep/rules
