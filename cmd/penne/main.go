@@ -61,7 +61,7 @@ func run(tui bool, snapshot, open string, dark bool) error {
 		opts.Theme = &th
 		return writeSnapshot(snapshot, app.App(app.NewScanned(abs, open)), opts)
 	}
-	runOpts := []flatte.Option{flatte.WithoutDefaultQuit(), flatte.WithQuitRequests(), flatte.WithMouse(flatte.MouseModeCellMotion), flatte.WithPreciseScrolling(), flatte.WithReportFocus()}
+	runOpts := []flatte.Option{flatte.WithoutDefaultQuit(), flatte.WithQuitRequests(), flatte.WithMouse(flatte.MouseModeAllMotion), flatte.WithPreciseScrolling(), flatte.WithReportFocus()}
 	if !tui {
 		// A native window on macOS (a canvas in a browser); other platforms
 		// fall back to the terminal.

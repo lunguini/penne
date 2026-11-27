@@ -114,8 +114,12 @@ func View(s *State, ctx flatte.RenderContext) flatte.Frame {
 		kids = append(kids, s.fontPanel(ctx.Width, g))
 	}
 	root := layout.Col{Children: kids}
+	pointer := flatte.PointerShapeDefault
+	if s.terms.hover != nil {
+		pointer = flatte.PointerShapeHand
+	}
 	return flatte.Frame{Root: root, Title: s.title(), Translucent: s.settings.cfg.Appearance.Translucent, Theme: s.settings.frameTheme(),
-		Appearance: s.settings.frameAppearance(), CursorStyle: s.frameCursorStyle()}
+		Appearance: s.settings.frameAppearance(), CursorStyle: s.frameCursorStyle(), Pointer: pointer}
 }
 
 func (s *State) title() string {

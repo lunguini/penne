@@ -27,14 +27,15 @@ const (
 // draws, and the scope its output stream and exit watch run in (cancelled
 // when it is closed).
 type terminal struct {
-	id     int
-	screen *term.Screen
-	proc   *term.Proc
-	scope  *flatte.Scope
-	pane   int // the panel pane it is in
-	exited bool
-	code   int
-	err    error // failed to start
+	pending layout.Rect // a size it takes once the size settles (W 0: none)
+	id      int
+	screen  *term.Screen
+	proc    *term.Proc
+	scope   *flatte.Scope
+	pane    int // the panel pane it is in
+	exited  bool
+	code    int
+	err     error // failed to start
 
 	in       *term.Queue // input to the program (keys go through the screen)
 	argv     []string    // what it runs
@@ -82,6 +83,8 @@ func (tm *terminal) scrollBack(n int) {
 // terminals is the panel: open or not, its terminals, which is shown, and
 // the size its body was laid out at (cells).
 type terminals struct {
+	reflow     *flatte.Scope // the pending reflow of large terminals (reflowLater)
+	reflowDue  bool          // a terminal waits for one
 	open       bool
 	list       []*terminal
 	cur        int
@@ -91,6 +94,12 @@ type terminals struct {
 	// panes are the panel's panes when split, arranged by splits.
 	panes  []termPane
 	splits splitBox
+
+	hover      *terminal
+	hoverSpan  term.Span
+	pointer    flatte.MouseEvent
+	pointerSet bool
+	mods       flatte.Mod
 
 	// pointed is the terminal an agent was just clicked for: it stands out
 	// until pointing ends (nil: none).
@@ -366,15 +375,24 @@ func (s *State) adoptTermSize(p int, r layout.Rect) {
 	if p == t.pane() {
 		t.cols, t.rows = r.W, r.H
 	}
+	changed := false
 	for _, i := range t.in(p) {
 		tm := t.list[i]
 		if c, rows := tm.screen.Size(); c == r.W && rows == r.H {
+			tm.pending = layout.Rect{} // back to its size before it settled
 			continue
 		}
-		tm.screen.Resize(r.W, r.H)
-		if tm.proc != nil {
-			tm.proc.Resize(r.W, r.H)
+		if tm.screen.Scrollback() > reflowNowBelow {
+			tm.pending = r // reflowed once the size settles
+			t.reflowDue = true
+			continue
 		}
+		tm.pending = layout.Rect{}
+		tm.resize(r.W, r.H)
+		changed = true
+	}
+	if changed {
+		s.refreshTerminalHover()
 	}
 }
 

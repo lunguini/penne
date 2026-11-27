@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"strings"
 	"unicode"
+	"unicode/utf8"
 )
 
 // Link is a file named in the terminal's output; Line and Col count from 1
@@ -16,10 +17,6 @@ type Link struct {
 	Path      string
 	Line, Col int
 }
-
-// maxWrapped is how many rows a path is followed across when a program's
-// output ran past the terminal's edge.
-const maxWrapped = 4
 
 // LinksAt is what the text at p may name, the likeliest first. Which of
 // them is a file is for the caller to find out.
@@ -53,39 +50,62 @@ func (s *Screen) LinksAt(p Pos) []Link {
 // taken runs on into one whose first is.
 func (s *Screen) wrapped(p Pos) (first, last int) {
 	first, last = p.Line, p.Line
-	full := func(i int) bool {
-		l := s.lineAt(i)
-		return len(l) > 0 && len(l) == s.emu.Width() && !blank(l[len(l)-1].Content)
-	}
-	begun := func(i int) bool { l := s.lineAt(i); return len(l) > 0 && !blank(l[0].Content) }
-	for first > 0 && p.Line-first < maxWrapped && full(first-1) && begun(first) {
+	for first > s.firstLine && s.softWrappedLine(first-1) {
 		first--
 	}
-	for last-p.Line < maxWrapped && full(last) && begun(last+1) {
+	for s.HasLine(Pos{Line: last + 1}) && s.softWrappedLine(last) {
 		last++
 	}
 	return first, last
 }
 
+func (s *Screen) softWrappedLine(line int) bool {
+	if s.hardBreaks[line] || !s.HasLine(Pos{Line: line}) || !s.HasLine(Pos{Line: line + 1}) {
+		return false
+	}
+	row, next := s.lineAt(line), s.lineAt(line+1)
+	if len(row) != s.emu.Width() || len(next) == 0 {
+		return false
+	}
+	for _, cell := range next {
+		if !blank(cell.Content) {
+			return true
+		}
+	}
+	return false
+}
+
 // rowsText is rows from to to as text, and the index in it of p's cell.
 func (s *Screen) rowsText(from, to int, p Pos) ([]rune, int) {
+	text, _, at := s.rowsTextPositions(from, to, p)
+	return text, at
+}
+
+func (s *Screen) rowsTextPositions(from, to int, p Pos) ([]rune, []Pos, int) {
 	var out []rune
+	var positions []Pos
 	at := 0
 	for i := from; i <= to; i++ {
-		for x, c := range s.lineAt(i) {
+		line := s.lineAt(i)
+		for x, c := range line {
 			if i == p.Line && x == p.Col {
 				at = len(out)
 			}
-			if c.Width == 0 && c.Content == "" && len(out) > 0 && x > 0 && s.lineAt(i)[x-1].Width == 2 {
+			if c.Width == 0 && c.Content == "" && len(out) > 0 && x > 0 && line[x-1].Width == 2 {
 				continue // a wide character's second cell
 			}
 			if c.Content == "" {
 				out = append(out, ' ')
+				positions = append(positions, Pos{Line: i, Col: x})
+				continue
 			}
-			out = append(out, []rune(c.Content)...)
+			for _, r := range c.Content {
+				out = append(out, r)
+				positions = append(positions, Pos{Line: i, Col: x})
+			}
 		}
 	}
-	return out, at
+	return out, positions, at
 }
 
 // URLAt is the web address at p: the program's hyperlink (OSC 8), or one
@@ -104,13 +124,95 @@ func (s *Screen) URLAt(p Pos) string {
 
 func webScheme(scheme string) bool { return scheme == "http" || scheme == "https" }
 
+// LinkSpanAt is the clickable text under p: a web URL, OSC 8 hyperlink, or
+// file path. The returned span includes the whole link across wrapped rows.
+func (s *Screen) LinkSpanAt(p Pos) (Span, bool) {
+	row := s.lineAt(p.Line)
+	if p.Col < 0 || p.Col >= len(row) {
+		return Span{}, false
+	}
+	if raw := row[p.Col].Link.URL; raw != "" && validLinkURL(raw) {
+		return s.hyperlinkSpan(p, raw)
+	}
+
+	first, last := s.wrapped(p)
+	text, positions, at := s.rowsTextPositions(first, last, p)
+	if _, from, to := urlRangeAt(text, at); to > from {
+		return s.runeSpan(positions, from, to), true
+	}
+	if len(s.LinksAt(p)) == 0 {
+		return Span{}, false
+	}
+	from, to := pathRangeAt(text, at)
+	if to <= from {
+		return Span{}, false
+	}
+	return s.runeSpan(positions, from, to), true
+}
+
+func validLinkURL(raw string) bool {
+	u, err := url.Parse(raw)
+	if err != nil {
+		return false
+	}
+	return webScheme(u.Scheme) && u.Host != "" || u.Scheme == "file" && filepath.IsAbs(u.Path)
+}
+
+func (s *Screen) hyperlinkSpan(p Pos, raw string) (Span, bool) {
+	first, last := s.wrapped(p)
+	var cells []Pos
+	for line := first; line <= last; line++ {
+		for col := range s.lineAt(line) {
+			cells = append(cells, Pos{Line: line, Col: col})
+		}
+	}
+	at := -1
+	for i, cell := range cells {
+		if cell == p {
+			at = i
+			break
+		}
+	}
+	if at < 0 {
+		return Span{}, false
+	}
+	linked := func(pos Pos) bool {
+		row := s.lineAt(pos.Line)
+		return pos.Col >= 0 && pos.Col < len(row) && row[pos.Col].Link.URL == raw
+	}
+	from, to := at, at+1
+	for from > 0 && linked(cells[from-1]) {
+		from--
+	}
+	for to < len(cells) && linked(cells[to]) {
+		to++
+	}
+	endCell := cells[to-1]
+	end := endCell.Col + max(s.lineAt(endCell.Line)[endCell.Col].Width, 1)
+	return Span{From: cells[from], To: Pos{Line: endCell.Line, Col: end}}, true
+}
+
+func (s *Screen) runeSpan(positions []Pos, from, to int) Span {
+	if from < 0 || from >= to || to > len(positions) {
+		return Span{}
+	}
+	last := positions[to-1]
+	cell := s.lineAt(last.Line)[last.Col]
+	return Span{From: positions[from], To: Pos{Line: last.Line, Col: last.Col + max(cell.Width, 1)}}
+}
+
 var webURL = regexp.MustCompile(`https?://[^\s<>"'` + "`" + `]+`)
 
 // urlIn is the web address written in text over rune i, less the
 // punctuation that ends a sentence or closes a bracket it did not open.
 func urlIn(text []rune, i int) string {
+	u, _, _ := urlRangeAt(text, i)
+	return u
+}
+
+func urlRangeAt(text []rune, i int) (string, int, int) {
 	if i < 0 || i >= len(text) {
-		return ""
+		return "", 0, 0
 	}
 	str := string(text)
 	b := len(string(text[:i]))
@@ -120,14 +222,48 @@ func urlIn(text []rune, i int) string {
 		}
 		u := trimURL(str[m[0]:m[1]])
 		if b >= m[0]+len(u) {
-			return "" // on the punctuation after it
+			return "", 0, 0 // on the punctuation after it
 		}
 		if p, err := url.Parse(u); err != nil || p.Host == "" {
-			return ""
+			return "", 0, 0
 		}
-		return u
+		from := utf8.RuneCountInString(str[:m[0]])
+		return u, from, from + utf8.RuneCountInString(u)
 	}
-	return ""
+	return "", 0, 0
+}
+
+func pathRangeAt(text []rune, i int) (int, int) {
+	if i < 0 || i >= len(text) || unicode.IsSpace(text[i]) {
+		return 0, 0
+	}
+	for _, quote := range []rune{'"', '\'', '`'} {
+		if count(text[:i], quote)%2 == 0 {
+			continue
+		}
+		from, to := i, i
+		for from > 0 && text[from-1] != quote {
+			from--
+		}
+		for to < len(text) && text[to] != quote {
+			to++
+		}
+		if from > 0 && to < len(text) {
+			return from, to
+		}
+	}
+	const splits = "()[]{}<>\"'``,;=|*"
+	from, to := i, i+1
+	for from > 0 && !unicode.IsSpace(text[from-1]) && !strings.ContainsRune(splits, text[from-1]) {
+		from--
+	}
+	for to < len(text) && !unicode.IsSpace(text[to]) && !strings.ContainsRune(splits, text[to]) {
+		to++
+	}
+	for to > from && strings.ContainsRune(".,;:!?", text[to-1]) {
+		to--
+	}
+	return from, to
 }
 
 func trimURL(u string) string {

@@ -80,3 +80,51 @@ func TestHyperlinkWithC1ByteInACharacter(t *testing.T) {
 		t.Errorf("hyperlink = %+v, want %+v", got, want)
 	}
 }
+
+func TestLinkSpanAtFindsWholeLinksAcrossWrappedRows(t *testing.T) {
+	s := NewScreen(10, 4, NewQueue())
+	defer s.Close()
+	s.Feed([]byte("https://x.io/abcdefghijkl!"))
+	urlAt := Pos{Line: 1, Col: 2}
+	span, ok := s.LinkSpanAt(urlAt)
+	if !ok || span.From != (Pos{Line: 0, Col: 0}) || span.To != (Pos{Line: 2, Col: 5}) {
+		t.Fatalf("URL span = %+v, %v", span, ok)
+	}
+	if span.covers(2, 5) || !span.covers(2, 4) {
+		t.Fatalf("URL punctuation range = %+v", span)
+	}
+
+	styled := s.RenderBack(0, Span{}, nil, span)
+	if !strings.Contains(styled, "\x1b[4") {
+		t.Fatalf("URL underline missing: %q", styled)
+	}
+	if s.lineAt(0)[0].Style.Underline != 0 {
+		t.Fatal("render changed the terminal cell")
+	}
+}
+
+func TestLinkSpanAtFindsFilePath(t *testing.T) {
+	s := NewScreen(40, 2, NewQueue())
+	defer s.Close()
+	s.Feed([]byte("see internal/app/open.go:7. now"))
+	span, ok := s.LinkSpanAt(Pos{Line: 0, Col: 12})
+	if !ok || span.From != (Pos{Line: 0, Col: 4}) || span.To != (Pos{Line: 0, Col: 26}) {
+		t.Fatalf("file path span = %+v, %v", span, ok)
+	}
+}
+
+func TestLinkSpanAtFindsOSC8AndFileLinks(t *testing.T) {
+	s := NewScreen(8, 4, NewQueue())
+	defer s.Close()
+	s.Feed([]byte("\x1b]8;;https://go.dev\x1b\\go.dev/docs\x1b]8;;\x1b\\\r\n"))
+	span, ok := s.LinkSpanAt(Pos{Line: 0, Col: 2})
+	if !ok || span.From != (Pos{Line: 0, Col: 0}) || span.To != (Pos{Line: 1, Col: 3}) {
+		t.Fatalf("OSC 8 span = %+v, %v", span, ok)
+	}
+
+	s.Feed([]byte("\x1b]8;;file:///tmp/a.go\x1b\\/tmp/a.go\x1b]8;;\x1b\\"))
+	span, ok = s.LinkSpanAt(Pos{Line: 2, Col: 3})
+	if !ok || span.Empty() {
+		t.Fatalf("file hyperlink span = %+v, %v", span, ok)
+	}
+}

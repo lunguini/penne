@@ -359,6 +359,9 @@ func Handle(s *State, ev flatte.Event, fx flatte.Effects[State]) {
 	case flatte.LayoutEvent:
 		s.line, s.faces = e.Line, e.Faces
 		s.adoptLayout(e.Rects, e.PointRects)
+		if s.terms.reflowDue {
+			s.reflowLater(fx)
+		}
 		if e.Line > 0 {
 			s.sizes.inWindow()
 		}
@@ -394,6 +397,8 @@ func Handle(s *State, ev flatte.Event, fx flatte.Effects[State]) {
 		s.pasteClipboard(e.Text, fx)
 	case flatte.PasteEvent:
 		s.pasteText(e.Text, fx)
+	case flatte.ModifiersEvent:
+		s.terminalModifiers(e)
 	case flatte.MouseEvent:
 		s.mouse(e, fx)
 	}
@@ -559,6 +564,7 @@ func (s *State) mouse(m flatte.MouseEvent, fx flatte.Effects[State]) {
 		}
 		return
 	case flatte.MouseMotion:
+		s.terminalHover(m)
 		if s.activeOverlay() != overlayNone {
 			return
 		}

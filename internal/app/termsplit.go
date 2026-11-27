@@ -289,7 +289,11 @@ func (s *State) termPaneNode(pn int, g bool, p *theme.Palette) layout.Node {
 			cols, rows := tm.screen.Size()
 			sel = term.Span{From: tm.screen.At(tm.back, 0, 0), To: tm.screen.At(tm.back, cols, rows-1)}
 		}
-		text := layout.Text{NodeBase: layout.NodeBase{W: layout.Grow(1), H: layout.Grow(1), PadLeft: 1}, String: tm.screen.RenderBack(tm.back, sel, p.TextSelection), Face: layout.FaceTerminal}
+		hover := term.Span{}
+		if s.terms.hover == tm {
+			hover = s.terms.hoverSpan
+		}
+		text := layout.Text{NodeBase: layout.NodeBase{W: layout.Grow(1), H: layout.Grow(1), PadLeft: 1}, String: tm.screen.RenderBack(tm.back, sel, p.TextSelection, hover), Face: layout.FaceTerminal}
 		if x, y, ok := tm.screen.Cursor(); ok && active && !tm.exited && tm.back == 0 {
 			text.Caret = &layout.Caret{X: x, Y: y}
 		}

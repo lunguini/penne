@@ -38,18 +38,20 @@ type Screen struct {
 	bgReset bool
 	alt     bool
 	modes   map[ansi.Mode]bool // set modes, as the emulator reports them
-	done    chan struct{}      // the pump has stopped
+	noWrap  bool
+	done    chan struct{} // the pump has stopped
 
 	firstLine    int // position of the oldest retained line
 	historyReset bool
-	rang         bool // a bell since Rang last asked
+	rang         bool         // a bell since Rang last asked
+	hardBreaks   map[int]bool // rows ended by a newline, keyed by history line
 }
 
 const maxPaletteQueries = 256
 
 // NewScreen returns a cols×rows screen whose input bytes go to out.
 func NewScreen(cols, rows int, out *Queue) *Screen {
-	s := &Screen{emu: vt.NewEmulator(max(cols, 1), max(rows, 1)), out: out, modes: map[ansi.Mode]bool{}, done: make(chan struct{})}
+	s := &Screen{emu: vt.NewEmulator(max(cols, 1), max(rows, 1)), out: out, modes: map[ansi.Mode]bool{}, hardBreaks: map[int]bool{}, done: make(chan struct{})}
 	s.emu.SetScrollbackSize(10_000)
 	s.emu.SetCallbacks(vt.Callbacks{
 		AltScreen: func(on bool) {
@@ -58,9 +60,19 @@ func NewScreen(cols, rows int, out *Queue) *Screen {
 				s.alt = on
 			}
 		},
-		Bell:        func() { s.rang = true },
-		EnableMode:  func(m ansi.Mode) { s.modes[m] = true },
-		DisableMode: func(m ansi.Mode) { delete(s.modes, m) },
+		Bell: func() { s.rang = true },
+		EnableMode: func(m ansi.Mode) {
+			s.modes[m] = true
+			if m == ansi.ModeAutoWrap {
+				s.noWrap = false
+			}
+		},
+		DisableMode: func(m ansi.Mode) {
+			delete(s.modes, m)
+			if m == ansi.ModeAutoWrap {
+				s.noWrap = true
+			}
+		},
 	})
 	s.emu.RegisterCsiHandler('J', func(params ansi.Params) bool {
 		if n, _, _ := params.Param(0, 0); n == 3 {
@@ -174,6 +186,7 @@ func (s *Screen) SetScrollback(lines int) {
 	before := s.emu.ScrollbackLen()
 	s.emu.SetScrollbackSize(max(lines, 0))
 	s.firstLine += before - s.emu.ScrollbackLen()
+	s.pruneHardBreaks()
 }
 
 // Feed applies program output and reports if the displayed history reset.
@@ -183,17 +196,36 @@ func (s *Screen) Feed(p []byte) bool {
 	limit := sb.MaxLines()
 	// Trim once after the write so every evicted line can be counted.
 	sb.SetMaxLines(math.MaxInt)
-	s.emu.Write(s.osc.filter(p))
+	s.write(s.osc.filter(p))
 	evicted := max(sb.Len()-limit, 0)
 	clear(sb.Lines()[:evicted])
 	s.firstLine += evicted
 	sb.SetMaxLines(limit)
+	s.pruneHardBreaks()
 	return s.historyReset
 }
 
-func (s *Screen) resetHistory() {
-	s.firstLine += s.Scrollback() + s.emu.Height()
-	s.historyReset = true
+func (s *Screen) write(p []byte) {
+	for start := 0; start < len(p); {
+		i, n := start, 0
+		for i < len(p) {
+			if n = hardBreakLength(p, i); n > 0 {
+				break
+			}
+			i++
+		}
+		if i > start {
+			_, _ = s.emu.Write(p[start:i]) // to memory: it cannot fail
+		}
+		if n == 0 {
+			return
+		}
+		cursor := s.emu.CursorPosition()
+		line := s.firstLine + s.emu.ScrollbackLen() + cursor.Y
+		s.hardBreaks[line] = true
+		_, _ = s.emu.Write(p[i : i+n])
+		start = i + n
+	}
 }
 
 // Rang reports whether the program rang the bell since the last call.
@@ -203,11 +235,30 @@ func (s *Screen) Rang() bool {
 	return r
 }
 
-// Resize changes the screen size.
-func (s *Screen) Resize(cols, rows int) {
-	if cols > 0 && rows > 0 && (cols != s.emu.Width() || rows != s.emu.Height()) {
-		s.emu.Resize(cols, rows)
+func hardBreakLength(p []byte, i int) int {
+	switch p[i] {
+	case '\n', '\v', '\f':
+		return 1
+	case 0x1b:
+		if i+1 < len(p) && (p[i+1] == 'D' || p[i+1] == 'E') {
+			return 2
+		}
 	}
+	return 0
+}
+
+func (s *Screen) pruneHardBreaks() {
+	for line := range s.hardBreaks {
+		if line < s.firstLine {
+			delete(s.hardBreaks, line)
+		}
+	}
+}
+
+func (s *Screen) resetHistory() {
+	s.firstLine += s.Scrollback() + s.emu.Height()
+	clear(s.hardBreaks)
+	s.historyReset = true
 }
 
 // Size is the screen size in cells.
@@ -296,23 +347,30 @@ func (s *Screen) hasSpan(sp Span) bool {
 // RenderBack is Render scrolled back by back lines (clamped to the
 // scrollback): the last back scrollback lines, then the top of the screen;
 // the cells of sel, when not empty, drawn on bg.
-func (s *Screen) RenderBack(back int, sel Span, bg color.Color) string {
+func (s *Screen) RenderBack(back int, sel Span, bg color.Color, hover ...Span) string {
 	back = min(max(back, 0), s.Scrollback())
 	if !s.hasSpan(sel) {
 		sel = Span{}
 	}
-	if back == 0 && sel.Empty() {
+	link := Span{}
+	if len(hover) > 0 && s.hasSpan(hover[0]) {
+		link = hover[0]
+	}
+	if back == 0 && sel.Empty() && link.Empty() {
 		return s.Render()
 	}
 	top := s.At(back, 0, 0).Line
 	return s.lines(back, func(i int, l uv.Line) string {
-		if sel.Empty() || bg == nil {
+		if sel.Empty() && link.Empty() {
 			return l.Render()
 		}
 		l = append(uv.Line(nil), l...)
 		for x := range l {
-			if sel.covers(top+i, x) {
+			if !sel.Empty() && bg != nil && sel.covers(top+i, x) {
 				l[x].Style.Bg = bg
+			}
+			if link.covers(top+i, x) {
+				l[x].Style.Underline = uv.UnderlineSingle
 			}
 		}
 		return l.Render()
@@ -337,7 +395,14 @@ func (s *Screen) SpanText(sp Span) string {
 		}
 		out = append(out, strings.TrimRight(uv.Line(l[from:max(from, to)]).String(), " "))
 	}
-	return strings.Join(out, "\n")
+	var text strings.Builder
+	for i, line := range out {
+		if i > 0 && !s.softWrappedLine(sp.From.Line+i-1) {
+			text.WriteByte('\n')
+		}
+		text.WriteString(line)
+	}
+	return text.String()
 }
 
 // TextBack is RenderBack as plain text, trailing spaces cut.
@@ -424,6 +489,7 @@ func (s *Screen) Mouse(x, y int, button flatte.MouseButton, action flatte.MouseA
 func (s *Screen) ClearScrollback() {
 	s.firstLine += s.emu.ScrollbackLen()
 	s.emu.ClearScrollback()
+	s.pruneHardBreaks()
 }
 
 // SetColors sets the default foreground and background (the theme's), used
