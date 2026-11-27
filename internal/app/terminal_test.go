@@ -18,18 +18,6 @@ import (
 	"github.com/lunguini/penne/internal/term"
 )
 
-// withShell makes new terminals run script (sh -c) instead of a login
-// shell: the test driver settles background work to completion, so each
-// script must end on its own.
-func withShell(t *testing.T, script string) {
-	t.Helper()
-	old := startTerm
-	startTerm = func(_ []string, dir string, _ []string, cols, rows int, in *term.Queue) (*term.Proc, error) {
-		return term.Start(term.Spec{Argv: []string{"/bin/sh", "-c", script}, Dir: dir, Cols: cols, Rows: rows}, in)
-	}
-	t.Cleanup(func() { startTerm = old })
-}
-
 // settle runs Settle with a deadline, so a terminal that never exits fails
 // the test instead of hanging it.
 func settle(t *testing.T, d *flatest.Driver[State]) {
@@ -41,10 +29,6 @@ func settle(t *testing.T, d *flatest.Driver[State]) {
 	case <-time.After(10 * time.Second):
 		t.Fatal("settle: a terminal did not finish")
 	}
-}
-
-func cmdJ() flatte.KeyEvent {
-	return flatte.KeyEvent{Key: flatte.KeyCharacter, Rune: 'j', Mod: flatte.ModSuper}
 }
 
 func TestTerminalRunsAShellUnderTheEditor(t *testing.T) {

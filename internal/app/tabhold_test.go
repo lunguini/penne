@@ -7,14 +7,7 @@ import (
 	"testing"
 
 	"github.com/lunguini/flatte"
-	"github.com/lunguini/flatte/flatest"
 )
-
-func clickXY(d *flatest.Driver[State], x, y int) {
-	d.Send(flatte.MouseEvent{X: x, Y: y, Button: flatte.MouseLeft, Action: flatte.MousePress})
-	d.Send(flatte.MouseEvent{X: x, Y: y, Button: flatte.MouseLeft, Action: flatte.MouseRelease})
-	d.Settle()
-}
 
 // Clicking a tab's close action again and again, without moving, closes the
 // tabs after it one by one, whatever their names' lengths; leaving the strip

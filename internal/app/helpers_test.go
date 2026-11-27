@@ -1,0 +1,496 @@
+package app
+
+import (
+	"errors"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+	"unicode/utf8"
+
+	"github.com/lunguini/flatte"
+	"github.com/lunguini/flatte/flatest"
+	"github.com/lunguini/penne/internal/agent"
+	"github.com/lunguini/penne/internal/semdiff"
+	"github.com/lunguini/penne/internal/term"
+	"github.com/lunguini/penne/internal/vcs"
+)
+
+// Helpers the package's tests share, by what they do.
+
+// --- Workspaces and drivers ---
+
+// editing starts the app on a writable copy of the fixture with path open
+// and the editor focused.
+func editing(t *testing.T, path string) (*flatest.Driver[State], string) {
+	t.Helper()
+	root := t.TempDir()
+	if err := os.CopyFS(root, os.DirFS(fixture)); err != nil {
+		t.Fatal(err)
+	}
+	d := flatest.Start(App(New(root)), 120)
+	t.Cleanup(d.Close)
+	d.Settle()
+	selectPath(t, d, path)
+	d.Send(key(flatte.KeyEnter))
+	d.Settle()
+	if !d.State().file.ready() || d.State().focused() != PaneEditor {
+		t.Fatalf("%s did not open for editing", path)
+	}
+	return d, root
+}
+
+func launch(t *testing.T, root string) *flatest.Driver[State] {
+	t.Helper()
+	d := flatest.Start(App(New(root)), 160)
+	t.Cleanup(d.Close)
+	d.Settle()
+	return d
+}
+
+func restoreRoot(t *testing.T, files map[string]string) string {
+	t.Helper()
+	root := t.TempDir()
+	for name, text := range files {
+		if err := os.WriteFile(filepath.Join(root, name), []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return root
+}
+
+// withState turns restoring on, kept in a directory of the test's own.
+func withState(t *testing.T) string {
+	t.Helper()
+	dir := t.TempDir()
+	old := stateDir
+	stateDir = func() (string, error) { return dir, nil }
+	t.Cleanup(func() { stateDir = old })
+	return dir
+}
+
+func openWorkspace(t *testing.T, root string, width int) *flatest.Driver[State] {
+	t.Helper()
+	d := flatest.Start(App(New(root)), width)
+	t.Cleanup(d.Close)
+	d.Settle()
+	return d
+}
+
+// gitWorkspace is a repository with files committed, then rewritten on
+// disk as changed says (a nil value deletes the file).
+func gitWorkspace(t *testing.T, committed, changed map[string]string) string {
+	t.Helper()
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("no git")
+	}
+	root := t.TempDir()
+	run := func(args ...string) {
+		t.Helper()
+		cmd := exec.Command("git", args...)
+		cmd.Dir = root
+		cmd.Env = append(os.Environ(), "GIT_AUTHOR_NAME=t", "GIT_AUTHOR_EMAIL=t@t", "GIT_COMMITTER_NAME=t", "GIT_COMMITTER_EMAIL=t@t")
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v %s", args, err, out)
+		}
+	}
+	write := func(files map[string]string) {
+		for name, text := range files {
+			p := filepath.Join(root, filepath.FromSlash(name))
+			os.MkdirAll(filepath.Dir(p), 0o755)
+			if err := os.WriteFile(p, []byte(text), 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	run("init", "-q", "-b", "main")
+	write(committed)
+	run("add", ".")
+	run("commit", "-q", "-m", "init")
+	write(changed)
+	return root
+}
+
+// copyFixture is a writable copy of the test project.
+func copyFixture(t *testing.T) string {
+	t.Helper()
+	root := t.TempDir()
+	if err := os.CopyFS(root, os.DirFS(fixture)); err != nil {
+		t.Fatal(err)
+	}
+	return root
+}
+
+// freshSettings removes the test settings file, so a test starts from the
+// defaults.
+func freshSettings(t *testing.T) string {
+	t.Helper()
+	p, _ := configPath()
+	os.Remove(p)
+	t.Cleanup(func() { os.Remove(p) })
+	return p
+}
+
+func openAll(t *testing.T, d *flatest.Driver[State], paths ...string) {
+	t.Helper()
+	for _, p := range paths {
+		d.State().focus.Select(int(PaneTree))
+		selectPath(t, d, p)
+		d.Send(key(flatte.KeyEnter))
+		d.Settle()
+	}
+}
+
+func openForDiff(t *testing.T, d *flatest.Driver[State], path string) *diffView {
+	t.Helper()
+	selectPath(t, d, path)
+	d.Send(key(flatte.KeyEnter))
+	d.Settle()
+	d.Send(showChangesKey)
+	d.Settle()
+	s := d.State()
+	dv := s.shownDiff()
+	if s.file.path != diffTab(path) || dv == nil || dv.loading {
+		t.Fatalf("⇧⌘D showed %q (diff %v)", s.file.path, dv)
+	}
+	return dv
+}
+
+// numbered is n lines "line 1" … "line n", each replaced where edits says.
+func numbered(n int, edits map[int]string) string {
+	var b strings.Builder
+	for i := 1; i <= n; i++ {
+		if e, ok := edits[i]; ok {
+			b.WriteString(e)
+		} else {
+			fmt.Fprintf(&b, "line %d", i)
+		}
+		b.WriteString("\n")
+	}
+	return b.String()
+}
+
+func semanticFixture() semdiff.Result {
+	return semdiff.Result{
+		OK:      true,
+		Pairs:   map[int]int{1: 1},
+		Marks:   [2]map[int][][2]int{{1: {{9, 14}}}, {1: {{9, 17}}}},
+		Changes: []semdiff.Change{{A0: 1, A1: 2, B0: 1, B1: 2}},
+		Renames: []semdiff.Rename{{From: "limit", To: "maxItems", Count: 6, Lines: []int{1}}},
+		Symbols: []semdiff.Symbol{{Kind: "func", Name: "f", Old: "old", What: semdiff.Renamed, A0: 0, A1: 3, B0: 0, B1: 3}},
+	}
+}
+
+func semanticWorkspace(t *testing.T, result semdiff.Result) (*flatest.Driver[State], *diffView) {
+	t.Helper()
+	useSemanticResult(t, result)
+	root := gitWorkspace(t,
+		map[string]string{"a.go": "func f() int {\n\treturn limit\n}\n"},
+		map[string]string{"a.go": "func f() int {\n\treturn maxItems\n}\n"})
+	d := openWorkspace(t, root, 200)
+	return d, openForDiff(t, d, "a.go")
+}
+
+// openVia asks for the open dialog with ⌘O (or ⇧⌘O for folders) and
+// answers it with path.
+func openVia(t *testing.T, d *flatest.Driver[State], folders bool, path string) {
+	t.Helper()
+	k := cmdKey('o')
+	if folders {
+		k = cmdKey('o', flatte.ModShift)
+	}
+	d.Send(k)
+	dlg, ok := d.Dialog()
+	if !ok || dlg.Open == nil || dlg.Open.Folders != folders {
+		t.Fatalf("no open dialog (folders=%v): %+v", folders, dlg)
+	}
+	d.Answer(flatte.DialogResult{Paths: []string{path}})
+	d.Settle()
+}
+
+// realBranches lets the test see its repository's branches.
+func realBranches(t *testing.T) {
+	t.Helper()
+	old := listBranches
+	listBranches = vcs.ListBranches
+	t.Cleanup(func() { listBranches = old })
+}
+
+func gitIn(t *testing.T, dir string, args ...string) {
+	t.Helper()
+	cmd := exec.Command("git", args...)
+	cmd.Dir = dir
+	cmd.Env = append(os.Environ(), "GIT_AUTHOR_NAME=t", "GIT_AUTHOR_EMAIL=t@t", "GIT_COMMITTER_NAME=t", "GIT_COMMITTER_EMAIL=t@t")
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("git %v: %v %s", args, err, out)
+	}
+}
+
+// fakeTerminal is a terminal with a screen and no process.
+func fakeTerminal(t *testing.T) *terminal {
+	t.Helper()
+	return &terminal{screen: term.NewScreen(80, 10, term.NewQueue())}
+}
+
+// fakeStart records what terminals were asked to run, without a process.
+func fakeStart(t *testing.T) *[][]string {
+	t.Helper()
+	var runs [][]string
+	old := startTerm
+	startTerm = func(argv []string, dir string, env []string, cols, rows int, in *term.Queue) (*term.Proc, error) {
+		runs = append(runs, append([]string{dir}, argv...))
+		return nil, errors.New("no process in tests")
+	}
+	t.Cleanup(func() { startTerm = old })
+	return &runs
+}
+
+// withTerminal opens the panel on a process-less terminal whose input
+// bytes go to the returned queue.
+func withTerminal(t *testing.T, d *flatest.Driver[State]) (*terminal, *term.Queue) {
+	t.Helper()
+	s := d.State()
+	q := term.NewQueue()
+	tm := &terminal{screen: term.NewScreen(80, 10, q)}
+	t.Cleanup(tm.screen.Close)
+	s.terms.list = append(s.terms.list, tm)
+	s.terms.open = true
+	s.focus.Select(int(PaneTerminal))
+	d.Settle()
+	return tm, q
+}
+
+// withShell makes new terminals run script (sh -c) instead of a login
+// shell: the test driver settles background work to completion, so each
+// script must end on its own.
+func withShell(t *testing.T, script string) {
+	t.Helper()
+	old := startTerm
+	startTerm = func(_ []string, dir string, _ []string, cols, rows int, in *term.Queue) (*term.Proc, error) {
+		return term.Start(term.Spec{Argv: []string{"/bin/sh", "-c", script}, Dir: dir, Cols: cols, Rows: rows}, in)
+	}
+	t.Cleanup(func() { startTerm = old })
+}
+
+// withReports makes the next app's receiver deliver events, then end.
+func withReports(t *testing.T, events ...agent.Event) {
+	t.Helper()
+	old := listenAgents
+	listenAgents = func() (receiver, error) {
+		ch := make(chan agent.Event, len(events))
+		for _, e := range events {
+			ch <- e
+		}
+		close(ch)
+		return fakeReceiver{ch}, nil
+	}
+	t.Cleanup(func() { listenAgents = old })
+}
+
+func hookReport(name, session, terminal string, sec int, kv ...string) agent.Event {
+	p := map[string]any{"hook_event_name": name, "session_id": session, "cwd": "/work/" + session}
+	for i := 0; i+1 < len(kv); i += 2 {
+		p[kv[i]] = kv[i+1]
+	}
+	return agent.Event{Name: name, Terminal: terminal, Payload: p, At: time.Unix(int64(sec), 0)}
+}
+
+// --- Input ---
+
+// clickXY presses and releases the left button at (x, y), and settles.
+func clickXY(d *flatest.Driver[State], x, y int) {
+	d.Send(flatte.MouseEvent{X: x, Y: y, Button: flatte.MouseLeft, Action: flatte.MousePress})
+	d.Send(flatte.MouseEvent{X: x, Y: y, Button: flatte.MouseLeft, Action: flatte.MouseRelease})
+	d.Settle()
+}
+
+// nth clicks the n-th (from 0) occurrence of text right of the tree, into
+// the text past any leading spaces.
+func nth(t *testing.T, d *flatest.Driver[State], text string, n int) {
+	t.Helper()
+	x, y := textPos(t, d, text, n, treeCols, 0)
+	clickXY(d, x+len(text)-len(strings.TrimLeft(text, " "))+1, y)
+}
+
+// clickText clicks text (its first occurrence starting in columns minX to
+// maxX) clicks times with button.
+func clickText(t *testing.T, d *flatest.Driver[State], text string, minX, maxX int, button flatte.MouseButton, clicks int) {
+	t.Helper()
+	x, y := textPos(t, d, text, 0, minX, maxX)
+	for c := 1; c <= clicks; c++ {
+		d.Send(flatte.MouseEvent{X: x, Y: y, Button: button, Action: flatte.MousePress, Clicks: c})
+		d.Send(flatte.MouseEvent{X: x, Y: y, Button: button, Action: flatte.MouseRelease})
+	}
+	d.Settle()
+}
+
+func key(k flatte.Key) flatte.KeyEvent { return flatte.KeyEvent{Key: k} }
+func char(r rune) flatte.KeyEvent      { return flatte.KeyEvent{Key: flatte.KeyCharacter, Rune: r} }
+
+func frameText(f flatte.Frame) string { return flatest.CleanFrame(f.Content) }
+
+// selectPath moves the tree cursor to path, expanding parents on the way.
+func selectPath(t *testing.T, d *flatest.Driver[State], path string) {
+	t.Helper()
+	d.State().tree.SelectVisible(0)
+	parts := strings.Split(path, "/")
+	for i := range parts {
+		want := strings.Join(parts[:i+1], "/")
+		found := false
+		for range 200 {
+			if d.State().tree.CursorID() == want {
+				found = true
+				break
+			}
+			d.Send(key(flatte.KeyDown))
+		}
+		if !found {
+			t.Fatalf("tree never reached %q", want)
+		}
+		if i < len(parts)-1 {
+			d.Send(key(flatte.KeyRight))
+		}
+	}
+}
+
+func cmdKey(r rune, mods ...flatte.Mod) flatte.KeyEvent {
+	m := flatte.ModSuper
+	for _, x := range mods {
+		m |= x
+	}
+	return flatte.KeyEvent{Key: flatte.KeyCharacter, Rune: r, Mod: m}
+}
+
+func typeText(d *flatest.Driver[State], s string) {
+	for _, r := range s {
+		d.Send(char(r))
+	}
+}
+
+// typeInto replaces a Settings field's text and presses Enter.
+func typeInto(d *flatest.Driver[State], key, text string) {
+	s := d.State()
+	s.settings.field = key
+	s.settings.fieldOf(key).SelectAll()
+	if text == "" {
+		d.Send(flatte.KeyEvent{Key: flatte.KeyBackspace})
+	} else {
+		typeText(d, text)
+	}
+	d.Send(flatte.KeyEvent{Key: flatte.KeyEnter})
+	d.Settle()
+}
+
+func click(x, y int) flatte.MouseEvent {
+	return flatte.MouseEvent{X: x, Y: y, Button: flatte.MouseLeft, Action: flatte.MousePress}
+}
+
+// press clicks the control whose ID is target, through the frame.
+func press(t *testing.T, d *flatest.Driver[State], target string) {
+	t.Helper()
+	d.Frame()
+	label := map[string]string{idDiskUse: "Show Disk Version", idDiskKeep: "This Version", idDiskCompare: "Compare"}[target]
+	if d.State().diskFile() != nil && d.State().diskFile().disk.ver.Gone {
+		label = map[string]string{idDiskUse: "Close Tab", idDiskKeep: "This Version"}[target]
+	}
+	for y, l := range strings.Split(frameText(d.Frame()), "\n") {
+		if i := strings.Index(l, label); i >= 0 {
+			d.Send(flatte.MouseEvent{X: len([]rune(l[:i])) + 1, Y: y, Button: flatte.MouseLeft, Action: flatte.MousePress})
+			d.Settle()
+			return
+		}
+	}
+	t.Fatalf("no %q on screen:\n%s", label, frameText(d.Frame()))
+}
+
+// trackpad is a window's wheel event: lines (fractional) at a precise
+// pointer over target.
+func trackpad(s *State, target string, lines float64) flatte.MouseEvent {
+	r := s.editorBody
+	b := flatte.MouseWheelDown
+	if lines < 0 {
+		b = flatte.MouseWheelUp
+	}
+	return flatte.MouseEvent{X: r.X + 5, Y: r.Y + 1, PreciseX: float64(r.X) + 5, PreciseY: float64(r.Y) + 1, HasPrecise: true,
+		Button: b, Action: flatte.MousePress, Scroll: lines, Target: target, TargetRect: r}
+}
+
+func cmdJ() flatte.KeyEvent {
+	return flatte.KeyEvent{Key: flatte.KeyCharacter, Rune: 'j', Mod: flatte.ModSuper}
+}
+
+func pick(t *testing.T, d *flatest.Driver[State], target, label string) {
+	t.Helper()
+	for _, it := range ContextMenu(d.State(), target) {
+		if it.Label == label {
+			if it.Disabled {
+				t.Fatalf("%q on %q is disabled", label, target)
+			}
+			d.Send(flatte.MenuEvent{ID: it.ID, Target: target})
+			if len(d.State().terms.list) == 0 { // a live shell never settles
+				d.Settle()
+			}
+			return
+		}
+	}
+	t.Fatalf("no %q on %q: %+v", label, target, ContextMenu(d.State(), target))
+}
+
+func labels(s *State, target string) (out []string) {
+	for _, it := range ContextMenu(s, target) {
+		if !it.Separator && !it.Disabled {
+			out = append(out, it.Label)
+		}
+	}
+	return out
+}
+
+// --- Reading the frame ---
+
+// textPos is where the n-th (from 0) occurrence of text is drawn in the
+// frame, counting only those starting in columns minX to maxX (maxX ≤ 0:
+// to the edge), in cells.
+func textPos(t *testing.T, d *flatest.Driver[State], text string, n, minX, maxX int) (x, y int) {
+	t.Helper()
+	for y, line := range strings.Split(frameText(d.Frame()), "\n") {
+		for from := 0; ; {
+			i := strings.Index(line[from:], text)
+			if i < 0 {
+				break
+			}
+			x := utf8.RuneCountInString(line[:from+i])
+			from += i + len(text)
+			if x < minX || maxX > 0 && x >= maxX {
+				continue
+			}
+			if n == 0 {
+				return x, y
+			}
+			n--
+		}
+	}
+	t.Fatalf("%q #%d not in columns %d–%d of:\n%s", text, n, minX, maxX, frameText(d.Frame()))
+	return 0, 0
+}
+
+// textAt is where text is first drawn in the frame.
+func textAt(t *testing.T, d *flatest.Driver[State], text string) (x, y int) {
+	t.Helper()
+	return textPos(t, d, text, 0, 0, 0)
+}
+
+// tabPaths lists the tabs, a preview's path in parentheses.
+func tabPaths(s *State) string {
+	var out []string
+	for _, tb := range s.tabs {
+		if tb.preview {
+			out = append(out, "("+tb.path+")")
+		} else {
+			out = append(out, tb.path)
+		}
+	}
+	return strings.Join(out, " ")
+}

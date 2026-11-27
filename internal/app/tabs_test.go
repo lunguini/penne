@@ -6,53 +6,10 @@ import (
 	"strconv"
 	"strings"
 	"testing"
-	"unicode/utf8"
 
 	"github.com/lunguini/flatte"
 	"github.com/lunguini/flatte/flatest"
-
-	"github.com/lunguini/penne/internal/term"
 )
-
-// clickText presses (clicks times, then releases) on the nth (from 0)
-// occurrence of text in the frame, at its first cell, within columns
-// [minX, maxX).
-func clickText(t *testing.T, d *flatest.Driver[State], text string, minX, maxX int, button flatte.MouseButton, clicks int) {
-	t.Helper()
-	for y, line := range strings.Split(frameText(d.Frame()), "\n") {
-		for from := 0; ; {
-			i := strings.Index(line[from:], text)
-			if i < 0 {
-				break
-			}
-			x := utf8.RuneCountInString(line[:from+i])
-			from += i + len(text)
-			if x < minX || x >= maxX {
-				continue
-			}
-			for c := 1; c <= clicks; c++ {
-				d.Send(flatte.MouseEvent{X: x, Y: y, Button: button, Action: flatte.MousePress, Clicks: c})
-				d.Send(flatte.MouseEvent{X: x, Y: y, Button: button, Action: flatte.MouseRelease})
-			}
-			d.Settle()
-			return
-		}
-	}
-	t.Fatalf("%q not in columns %d–%d of:\n%s", text, minX, maxX, frameText(d.Frame()))
-}
-
-// tabPaths lists the tabs, a preview's path in parentheses.
-func tabPaths(s *State) string {
-	var out []string
-	for _, tb := range s.tabs {
-		if tb.preview {
-			out = append(out, "("+tb.path+")")
-		} else {
-			out = append(out, tb.path)
-		}
-	}
-	return strings.Join(out, " ")
-}
 
 const treeCols = 22 // the tree pane's columns at the test width
 
@@ -196,16 +153,6 @@ func TestSameNameTabsShowTheirFolder(t *testing.T) {
 	}
 }
 
-// copyFixture is a writable copy of the test project.
-func copyFixture(t *testing.T) string {
-	t.Helper()
-	root := t.TempDir()
-	if err := os.CopyFS(root, os.DirFS(fixture)); err != nil {
-		t.Fatal(err)
-	}
-	return root
-}
-
 func readFile(t *testing.T, root, path string) string {
 	t.Helper()
 	b, err := os.ReadFile(filepath.Join(root, path))
@@ -216,12 +163,6 @@ func readFile(t *testing.T, root, path string) string {
 }
 
 func menuEvent(id string) flatte.MenuEvent { return flatte.MenuEvent{ID: id} }
-
-// fakeTerminal is a terminal with a screen and no process.
-func fakeTerminal(t *testing.T) *terminal {
-	t.Helper()
-	return &terminal{screen: term.NewScreen(80, 10, term.NewQueue())}
-}
 
 // Many tabs share the strip: names are capped so all of them fit.
 func TestTabsShareTheStrip(t *testing.T) {

@@ -215,15 +215,3 @@ func TestHighlightRuns(t *testing.T) {
 		t.Fatalf("runs = %s", got)
 	}
 }
-
-// textAt is the cell where text first appears in the frame.
-func textAt(t *testing.T, d *flatest.Driver[State], text string) (x, y int) {
-	t.Helper()
-	for y, line := range strings.Split(frameText(d.Frame()), "\n") {
-		if i := strings.Index(line, text); i >= 0 {
-			return len([]rune(line[:i])), y
-		}
-	}
-	t.Fatalf("%q not in frame:\n%s", text, frameText(d.Frame()))
-	return 0, 0
-}

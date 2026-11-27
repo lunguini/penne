@@ -7,25 +7,9 @@ import (
 	"time"
 
 	"github.com/lunguini/flatte"
-	"github.com/lunguini/flatte/flatest"
 
 	"github.com/lunguini/penne/internal/term"
 )
-
-// withTerminal opens the panel on a process-less terminal whose input
-// bytes go to the returned queue.
-func withTerminal(t *testing.T, d *flatest.Driver[State]) (*terminal, *term.Queue) {
-	t.Helper()
-	s := d.State()
-	q := term.NewQueue()
-	tm := &terminal{screen: term.NewScreen(80, 10, q)}
-	t.Cleanup(tm.screen.Close)
-	s.terms.list = append(s.terms.list, tm)
-	s.terms.open = true
-	s.focus.Select(int(PaneTerminal))
-	d.Settle()
-	return tm, q
-}
 
 func termWheel(s *State, b flatte.MouseButton, mod flatte.Mod) flatte.MouseEvent {
 	r := s.rects[idTermBody]

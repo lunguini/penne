@@ -17,35 +17,6 @@ import (
 	"github.com/lunguini/penne/internal/term"
 )
 
-// withState turns restoring on, kept in a directory of the test's own.
-func withState(t *testing.T) string {
-	t.Helper()
-	dir := t.TempDir()
-	old := stateDir
-	stateDir = func() (string, error) { return dir, nil }
-	t.Cleanup(func() { stateDir = old })
-	return dir
-}
-
-func restoreRoot(t *testing.T, files map[string]string) string {
-	t.Helper()
-	root := t.TempDir()
-	for name, text := range files {
-		if err := os.WriteFile(filepath.Join(root, name), []byte(text), 0o644); err != nil {
-			t.Fatal(err)
-		}
-	}
-	return root
-}
-
-func launch(t *testing.T, root string) *flatest.Driver[State] {
-	t.Helper()
-	d := flatest.Start(App(New(root)), 160)
-	t.Cleanup(d.Close)
-	d.Settle()
-	return d
-}
-
 func lineText(f *openFile, i int) string { return f.doc.Line(i) }
 
 func TestQuitKeepsTheWorkspaceAndUnsavedEditsComeBack(t *testing.T) {

@@ -14,16 +14,6 @@ import (
 	"github.com/lunguini/penne/internal/restore"
 )
 
-func openAll(t *testing.T, d *flatest.Driver[State], paths ...string) {
-	t.Helper()
-	for _, p := range paths {
-		d.State().focus.Select(int(PaneTree))
-		selectPath(t, d, p)
-		d.Send(key(flatte.KeyEnter))
-		d.Settle()
-	}
-}
-
 func dragFrom(d *flatest.Driver[State], x0, y0, x1, y1 int) {
 	d.Send(flatte.MouseEvent{X: x0, Y: y0, Button: flatte.MouseLeft, Action: flatte.MousePress})
 	d.Settle()

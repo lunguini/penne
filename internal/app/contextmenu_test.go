@@ -139,32 +139,6 @@ func TestContextPath(t *testing.T) {
 	}
 }
 
-func pick(t *testing.T, d *flatest.Driver[State], target, label string) {
-	t.Helper()
-	for _, it := range ContextMenu(d.State(), target) {
-		if it.Label == label {
-			if it.Disabled {
-				t.Fatalf("%q on %q is disabled", label, target)
-			}
-			d.Send(flatte.MenuEvent{ID: it.ID, Target: target})
-			if len(d.State().terms.list) == 0 { // a live shell never settles
-				d.Settle()
-			}
-			return
-		}
-	}
-	t.Fatalf("no %q on %q: %+v", label, target, ContextMenu(d.State(), target))
-}
-
-func labels(s *State, target string) (out []string) {
-	for _, it := range ContextMenu(s, target) {
-		if !it.Separator && !it.Disabled {
-			out = append(out, it.Label)
-		}
-	}
-	return out
-}
-
 func TestTabContextMenu(t *testing.T) {
 	withState(t)
 	d := launch(t, restoreRoot(t, map[string]string{"a.txt": "a\n", "b.txt": "b\n", "c.txt": "c\n", "d.txt": "d\n"}))

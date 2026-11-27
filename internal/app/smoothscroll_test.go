@@ -8,18 +8,6 @@ import (
 	"github.com/lunguini/flatte/flatui/layout"
 )
 
-// trackpad is a window's wheel event: lines (fractional) at a precise
-// pointer over target.
-func trackpad(s *State, target string, lines float64) flatte.MouseEvent {
-	r := s.editorBody
-	b := flatte.MouseWheelDown
-	if lines < 0 {
-		b = flatte.MouseWheelUp
-	}
-	return flatte.MouseEvent{X: r.X + 5, Y: r.Y + 1, PreciseX: float64(r.X) + 5, PreciseY: float64(r.Y) + 1, HasPrecise: true,
-		Button: b, Action: flatte.MousePress, Scroll: lines, Target: target, TargetRect: r}
-}
-
 func near(a, b float64) bool { return math.Abs(a-b) < 1e-9 }
 
 func TestSmoothScrollByFractions(t *testing.T) {

@@ -10,24 +10,6 @@ import (
 	"github.com/lunguini/flatte/flatest"
 )
 
-// press clicks the control whose ID is target, through the frame.
-func press(t *testing.T, d *flatest.Driver[State], target string) {
-	t.Helper()
-	d.Frame()
-	label := map[string]string{idDiskUse: "Show Disk Version", idDiskKeep: "This Version", idDiskCompare: "Compare"}[target]
-	if d.State().diskFile() != nil && d.State().diskFile().disk.ver.Gone {
-		label = map[string]string{idDiskUse: "Close Tab", idDiskKeep: "This Version"}[target]
-	}
-	for y, l := range strings.Split(frameText(d.Frame()), "\n") {
-		if i := strings.Index(l, label); i >= 0 {
-			d.Send(flatte.MouseEvent{X: len([]rune(l[:i])) + 1, Y: y, Button: flatte.MouseLeft, Action: flatte.MousePress})
-			d.Settle()
-			return
-		}
-	}
-	t.Fatalf("no %q on screen:\n%s", label, frameText(d.Frame()))
-}
-
 func onDiskTest(t *testing.T) (d *flatest.Driver[State], s *State, write func(string), read func() string) {
 	t.Helper()
 	withState(t)

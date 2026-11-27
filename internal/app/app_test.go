@@ -29,35 +29,6 @@ func start(t *testing.T, width int) *flatest.Driver[State] {
 	return d
 }
 
-func key(k flatte.Key) flatte.KeyEvent { return flatte.KeyEvent{Key: k} }
-func char(r rune) flatte.KeyEvent      { return flatte.KeyEvent{Key: flatte.KeyCharacter, Rune: r} }
-
-func frameText(f flatte.Frame) string { return flatest.CleanFrame(f.Content) }
-
-// selectPath moves the tree cursor to path, expanding parents on the way.
-func selectPath(t *testing.T, d *flatest.Driver[State], path string) {
-	t.Helper()
-	d.State().tree.SelectVisible(0)
-	parts := strings.Split(path, "/")
-	for i := range parts {
-		want := strings.Join(parts[:i+1], "/")
-		found := false
-		for range 200 {
-			if d.State().tree.CursorID() == want {
-				found = true
-				break
-			}
-			d.Send(key(flatte.KeyDown))
-		}
-		if !found {
-			t.Fatalf("tree never reached %q", want)
-		}
-		if i < len(parts)-1 {
-			d.Send(key(flatte.KeyRight))
-		}
-	}
-}
-
 func TestScanFillsTreeAndHeader(t *testing.T) {
 	d := flatest.Start(App(New(fixture)), 120)
 	defer d.Close()
@@ -266,10 +237,6 @@ func TestBaseName(t *testing.T) {
 			t.Fatalf("baseName(%q) = %q, want %q", in, got, want)
 		}
 	}
-}
-
-func click(x, y int) flatte.MouseEvent {
-	return flatte.MouseEvent{X: x, Y: y, Button: flatte.MouseLeft, Action: flatte.MousePress}
 }
 
 func TestClickTreeRowOpensFileAndTogglesFolder(t *testing.T) {

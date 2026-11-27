@@ -14,46 +14,7 @@ import (
 	"github.com/lunguini/flatte/flatui/layout"
 
 	"github.com/lunguini/penne/internal/config"
-	"github.com/lunguini/penne/internal/term"
 )
-
-// freshSettings removes the test settings file, so a test starts from the
-// defaults.
-func freshSettings(t *testing.T) string {
-	t.Helper()
-	p, _ := configPath()
-	os.Remove(p)
-	t.Cleanup(func() { os.Remove(p) })
-	return p
-}
-
-// nth clicks the n-th (from 0) occurrence of text right of the tree.
-func nth(t *testing.T, d *flatest.Driver[State], text string, n int) {
-	t.Helper()
-	lines := strings.Split(frameText(d.Frame()), "\n")
-	for y, line := range lines {
-		for from := 0; ; {
-			i := strings.Index(line[from:], text)
-			if i < 0 {
-				break
-			}
-			x := len([]rune(line[:from+i]))
-			from += i + len(text)
-			if x < treeCols {
-				continue
-			}
-			if n == 0 {
-				x += len(text) - len(strings.TrimLeft(text, " ")) + 1 // into the text, past leading spaces
-				d.Send(flatte.MouseEvent{X: x, Y: y, Button: flatte.MouseLeft, Action: flatte.MousePress})
-				d.Send(flatte.MouseEvent{X: x, Y: y, Button: flatte.MouseLeft, Action: flatte.MouseRelease})
-				d.Settle()
-				return
-			}
-			n--
-		}
-	}
-	t.Fatalf("%q #%d not in:\n%s", text, n, frameText(d.Frame()))
-}
 
 func TestSettingsPageOpensAndSaves(t *testing.T) {
 	path := freshSettings(t)
@@ -115,19 +76,6 @@ func TestEditorSettingsApply(t *testing.T) {
 	if s.file.scroll != 1 || s.file.frac != 0 {
 		t.Fatalf("a whole line: %d %v", s.file.scroll, s.file.frac)
 	}
-}
-
-// fakeStart records what terminals were asked to run, without a process.
-func fakeStart(t *testing.T) *[][]string {
-	t.Helper()
-	var runs [][]string
-	old := startTerm
-	startTerm = func(argv []string, dir string, env []string, cols, rows int, in *term.Queue) (*term.Proc, error) {
-		runs = append(runs, append([]string{dir}, argv...))
-		return nil, errors.New("no process in tests")
-	}
-	t.Cleanup(func() { startTerm = old })
-	return &runs
 }
 
 func TestTerminalSettingsApply(t *testing.T) {

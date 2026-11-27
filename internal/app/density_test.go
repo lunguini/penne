@@ -3,8 +3,6 @@ package app
 import (
 	"testing"
 
-	"github.com/lunguini/flatte"
-	"github.com/lunguini/flatte/flatest"
 	"github.com/lunguini/flatte/theme"
 
 	"github.com/lunguini/penne/internal/config"
@@ -68,20 +66,6 @@ func TestDensityAndTextSizeSwitchLive(t *testing.T) {
 	if c, _ := config.Load(path); c.Appearance != (config.Appearance{}) {
 		t.Fatalf("defaults saved as %+v, want them left out", c.Appearance)
 	}
-}
-
-// typeInto replaces a Settings field's text and presses Enter.
-func typeInto(d *flatest.Driver[State], key, text string) {
-	s := d.State()
-	s.settings.field = key
-	s.settings.fieldOf(key).SelectAll()
-	if text == "" {
-		d.Send(flatte.KeyEvent{Key: flatte.KeyBackspace})
-	} else {
-		typeText(d, text)
-	}
-	d.Send(flatte.KeyEvent{Key: flatte.KeyEnter})
-	d.Settle()
 }
 
 // Sizes stay in range; unknown values and the old presets read sensibly.

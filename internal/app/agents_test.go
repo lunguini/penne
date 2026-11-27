@@ -4,36 +4,12 @@ import (
 	"os"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/lunguini/flatte"
 	"github.com/lunguini/flatte/flatest"
 
 	"github.com/lunguini/penne/internal/agent"
 )
-
-// withReports makes the next app's receiver deliver events, then end.
-func withReports(t *testing.T, events ...agent.Event) {
-	t.Helper()
-	old := listenAgents
-	listenAgents = func() (receiver, error) {
-		ch := make(chan agent.Event, len(events))
-		for _, e := range events {
-			ch <- e
-		}
-		close(ch)
-		return fakeReceiver{ch}, nil
-	}
-	t.Cleanup(func() { listenAgents = old })
-}
-
-func hookReport(name, session, terminal string, sec int, kv ...string) agent.Event {
-	p := map[string]any{"hook_event_name": name, "session_id": session, "cwd": "/work/" + session}
-	for i := 0; i+1 < len(kv); i += 2 {
-		p[kv[i]] = kv[i+1]
-	}
-	return agent.Event{Name: name, Terminal: terminal, Payload: p, At: time.Unix(int64(sec), 0)}
-}
 
 func TestAgentsPaneShowsReportedSessions(t *testing.T) {
 	withReports(t,

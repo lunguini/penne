@@ -3,7 +3,6 @@ package app
 import (
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -17,78 +16,7 @@ import (
 	"github.com/lunguini/penne/internal/vcs"
 )
 
-// gitWorkspace is a repository with files committed, then rewritten on
-// disk as changed says (a nil value deletes the file).
-func gitWorkspace(t *testing.T, committed, changed map[string]string) string {
-	t.Helper()
-	if _, err := exec.LookPath("git"); err != nil {
-		t.Skip("no git")
-	}
-	root := t.TempDir()
-	run := func(args ...string) {
-		t.Helper()
-		cmd := exec.Command("git", args...)
-		cmd.Dir = root
-		cmd.Env = append(os.Environ(), "GIT_AUTHOR_NAME=t", "GIT_AUTHOR_EMAIL=t@t", "GIT_COMMITTER_NAME=t", "GIT_COMMITTER_EMAIL=t@t")
-		if out, err := cmd.CombinedOutput(); err != nil {
-			t.Fatalf("git %v: %v %s", args, err, out)
-		}
-	}
-	write := func(files map[string]string) {
-		for name, text := range files {
-			p := filepath.Join(root, filepath.FromSlash(name))
-			os.MkdirAll(filepath.Dir(p), 0o755)
-			if err := os.WriteFile(p, []byte(text), 0o644); err != nil {
-				t.Fatal(err)
-			}
-		}
-	}
-	run("init", "-q", "-b", "main")
-	write(committed)
-	run("add", ".")
-	run("commit", "-q", "-m", "init")
-	write(changed)
-	return root
-}
-
-// numbered is n lines "line 1" … "line n", each replaced where edits says.
-func numbered(n int, edits map[int]string) string {
-	var b strings.Builder
-	for i := 1; i <= n; i++ {
-		if e, ok := edits[i]; ok {
-			b.WriteString(e)
-		} else {
-			fmt.Fprintf(&b, "line %d", i)
-		}
-		b.WriteString("\n")
-	}
-	return b.String()
-}
-
 var showChangesKey = flatte.KeyEvent{Key: flatte.KeyCharacter, Rune: 'd', Mod: flatte.ModSuper | flatte.ModShift}
-
-func openWorkspace(t *testing.T, root string, width int) *flatest.Driver[State] {
-	t.Helper()
-	d := flatest.Start(App(New(root)), width)
-	t.Cleanup(d.Close)
-	d.Settle()
-	return d
-}
-
-func openForDiff(t *testing.T, d *flatest.Driver[State], path string) *diffView {
-	t.Helper()
-	selectPath(t, d, path)
-	d.Send(key(flatte.KeyEnter))
-	d.Settle()
-	d.Send(showChangesKey)
-	d.Settle()
-	s := d.State()
-	dv := s.shownDiff()
-	if s.file.path != diffTab(path) || dv == nil || dv.loading {
-		t.Fatalf("⇧⌘D showed %q (diff %v)", s.file.path, dv)
-	}
-	return dv
-}
 
 func TestShowChangesDiffsAgainstHead(t *testing.T) {
 	root := gitWorkspace(t,

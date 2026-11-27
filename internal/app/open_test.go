@@ -20,23 +20,6 @@ func otherProject(t *testing.T) string {
 	return dir
 }
 
-// openVia asks for the open dialog with ⌘O (or ⇧⌘O for folders) and
-// answers it with path.
-func openVia(t *testing.T, d *flatest.Driver[State], folders bool, path string) {
-	t.Helper()
-	k := cmdKey('o')
-	if folders {
-		k = cmdKey('o', flatte.ModShift)
-	}
-	d.Send(k)
-	dlg, ok := d.Dialog()
-	if !ok || dlg.Open == nil || dlg.Open.Folders != folders {
-		t.Fatalf("no open dialog (folders=%v): %+v", folders, dlg)
-	}
-	d.Answer(flatte.DialogResult{Paths: []string{path}})
-	d.Settle()
-}
-
 func TestOpenFileInsideTheWorkspace(t *testing.T) {
 	d, root := editing(t, "long.txt")
 	openVia(t, d, false, filepath.Join(root, "README.md"))

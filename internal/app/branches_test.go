@@ -484,11 +484,3 @@ func TestBranchSaveDoesNotSwitchAReplacementRepository(t *testing.T) {
 		t.Fatalf("finished save left a pending checkout: %+v", b.pending)
 	}
 }
-
-// realBranches lets the test see its repository's branches.
-func realBranches(t *testing.T) {
-	t.Helper()
-	old := listBranches
-	listBranches = vcs.ListBranches
-	t.Cleanup(func() { listBranches = old })
-}

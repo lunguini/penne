@@ -8,7 +8,6 @@ import (
 	"testing"
 
 	"github.com/lunguini/flatte"
-	"github.com/lunguini/flatte/flatest"
 	"github.com/lunguini/flatte/flatui/layout"
 	"github.com/lunguini/flatte/theme"
 
@@ -189,27 +188,6 @@ func useSemanticResult(t *testing.T, result semdiff.Result) {
 	previous := semCompare
 	semCompare = func(context.Context, string, []string, []string, []diff.Op) semdiff.Result { return result }
 	t.Cleanup(func() { semCompare = previous })
-}
-
-func semanticFixture() semdiff.Result {
-	return semdiff.Result{
-		OK:      true,
-		Pairs:   map[int]int{1: 1},
-		Marks:   [2]map[int][][2]int{{1: {{9, 14}}}, {1: {{9, 17}}}},
-		Changes: []semdiff.Change{{A0: 1, A1: 2, B0: 1, B1: 2}},
-		Renames: []semdiff.Rename{{From: "limit", To: "maxItems", Count: 6, Lines: []int{1}}},
-		Symbols: []semdiff.Symbol{{Kind: "func", Name: "f", Old: "old", What: semdiff.Renamed, A0: 0, A1: 3, B0: 0, B1: 3}},
-	}
-}
-
-func semanticWorkspace(t *testing.T, result semdiff.Result) (*flatest.Driver[State], *diffView) {
-	t.Helper()
-	useSemanticResult(t, result)
-	root := gitWorkspace(t,
-		map[string]string{"a.go": "func f() int {\n\treturn limit\n}\n"},
-		map[string]string{"a.go": "func f() int {\n\treturn maxItems\n}\n"})
-	d := openWorkspace(t, root, 200)
-	return d, openForDiff(t, d, "a.go")
 }
 
 func TestBranchesReplaceDiffSymbolPicker(t *testing.T) {

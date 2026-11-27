@@ -17,40 +17,6 @@ import (
 	"github.com/lunguini/penne/internal/syntax"
 )
 
-// editing starts the app on a writable copy of the fixture with path open
-// and the editor focused.
-func editing(t *testing.T, path string) (*flatest.Driver[State], string) {
-	t.Helper()
-	root := t.TempDir()
-	if err := os.CopyFS(root, os.DirFS(fixture)); err != nil {
-		t.Fatal(err)
-	}
-	d := flatest.Start(App(New(root)), 120)
-	t.Cleanup(d.Close)
-	d.Settle()
-	selectPath(t, d, path)
-	d.Send(key(flatte.KeyEnter))
-	d.Settle()
-	if !d.State().file.ready() || d.State().focused() != PaneEditor {
-		t.Fatalf("%s did not open for editing", path)
-	}
-	return d, root
-}
-
-func typeText(d *flatest.Driver[State], s string) {
-	for _, r := range s {
-		d.Send(char(r))
-	}
-}
-
-func cmdKey(r rune, mods ...flatte.Mod) flatte.KeyEvent {
-	m := flatte.ModSuper
-	for _, x := range mods {
-		m |= x
-	}
-	return flatte.KeyEvent{Key: flatte.KeyCharacter, Rune: r, Mod: m}
-}
-
 func TestTypeSaveAndUndo(t *testing.T) {
 	d, root := editing(t, "README.md")
 	s := d.State()
