@@ -21,7 +21,7 @@ func TestAPanicShowsAnAlertAndPenneKeepsRunning(t *testing.T) {
 	app.Handle = func(s *State, ev flatte.Event, fx flatte.Effects[State]) {
 		if k, ok := ev.(flatte.KeyEvent); ok && k.Key == flatte.KeyF12 {
 			var m map[string]int
-			m["x"] = 1 // a bug: assignment to entry in nil map
+			m["x"] = 1 //nolint:staticcheck // the bug this test recovers from
 		}
 		handle(s, ev, fx)
 	}

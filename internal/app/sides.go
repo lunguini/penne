@@ -3,7 +3,6 @@ package app
 import (
 	"github.com/lunguini/flatte"
 	"github.com/lunguini/flatte/flatui/layout"
-	"github.com/lunguini/flatte/theme"
 )
 
 // Layout IDs of the side columns, the border between two panes stacked in
@@ -79,7 +78,7 @@ func (s *State) rightShown(frameW int) bool { return len(s.sidePanes(false, fram
 
 // sideColumn is a side's panes, stacked with a border between them, at
 // the side's width; nil when none shows.
-func (s *State) sideColumn(left bool, frameW, frameH int, g bool, pal *theme.Palette) layout.Node {
+func (s *State) sideColumn(left bool, frameW, frameH int, g bool) layout.Node {
 	ids := s.sidePanes(left, frameW)
 	if len(ids) == 0 {
 		return nil
@@ -93,7 +92,7 @@ func (s *State) sideColumn(left bool, frameW, frameH int, g bool, pal *theme.Pal
 		var n layout.Col
 		switch p {
 		case "files":
-			n = s.treePane(frameW, g, pal).(layout.Col)
+			n = s.treePane(frameW, g).(layout.Col)
 		case "agents":
 			n = s.sessionsPane(frameW, g).(layout.Col)
 		}

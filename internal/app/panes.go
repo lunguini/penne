@@ -96,7 +96,7 @@ func (s *State) splitEditor(zone dropZone) {
 
 // addPane puts v in a new pane next to pane at (see splitBox.insert) and
 // makes it the active one. Not yet split, the editor becomes pane 0.
-func (s *State) addPane(at int, v editorView, down, before bool) int {
+func (s *State) addPane(at int, v editorView, down, before bool) {
 	if len(s.panes) == 0 {
 		s.panes, s.pane, s.splits = []editorView{{}}, 0, leafBox(0)
 		at = 0
@@ -109,7 +109,6 @@ func (s *State) addPane(at int, v editorView, down, before bool) int {
 	s.load(v)
 	s.tabRects = nil
 	s.focus.Select(int(PaneEditor))
-	return n
 }
 
 // activatePane makes pane i the active one.

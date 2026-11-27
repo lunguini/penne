@@ -76,7 +76,7 @@ func TestViewsShareOneSurface(t *testing.T) {
 	s := d.State()
 	th := theme.Default()
 	p := &th.Dark
-	for name, pane := range map[string]layout.Node{"files": s.treePane(160, true, p), "agents": s.sessionsPane(160, true)} {
+	for name, pane := range map[string]layout.Node{"files": s.treePane(160, true), "agents": s.sessionsPane(160, true)} {
 		c := pane.(layout.Col)
 		if c.Box != paneBox || c.Box.Flat != layout.SideNone || c.Children[0].(layout.Row).Box.Fill != layout.FillNone {
 			t.Errorf("%s: %+v", name, c.Box)

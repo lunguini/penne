@@ -7,6 +7,7 @@ import (
 	"sort"
 	"strings"
 	"unicode"
+	"unicode/utf8"
 
 	"github.com/charmbracelet/x/ansi"
 	"github.com/rivo/uniseg"
@@ -845,7 +846,7 @@ func WordAt(line string, col int) (from, to int) {
 		if n := len(runs); n > 0 && g.class != classOther && runs[n-1].class == g.class {
 			continue
 		}
-		runs = append(runs, run{g.start, g.class})
+		runs = append(runs, run(g))
 	}
 	for i, r := range runs {
 		end := len(line)
@@ -870,7 +871,7 @@ const (
 
 // classOf groups graphemes for word movement and selection.
 func classOf(g string) int {
-	r := []rune(g)[0]
+	r, _ := utf8.DecodeRuneInString(g)
 	switch {
 	case r == '_' || unicode.IsLetter(r) || unicode.IsDigit(r):
 		return classWord

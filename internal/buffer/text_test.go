@@ -15,7 +15,7 @@ func (m model) replace(from, to Pos, s string) (model, Pos) {
 	src := strings.Join(m, "\n")
 	off := func(p Pos) int {
 		o := 0
-		for i := 0; i < p.Line; i++ {
+		for i := range p.Line {
 			o += len(m[i]) + 1
 		}
 		return o + p.Col
@@ -91,7 +91,7 @@ func TestRandomEditsMatchModel(t *testing.T) {
 		x, m := New(init), model(init)
 		var history []Text
 		var models []model
-		for step := 0; step < 400; step++ {
+		for step := range 400 {
 			pos := func() Pos {
 				l := rng.IntN(len(m))
 				return Pos{l, rng.IntN(len(m[l]) + 1)}
@@ -124,7 +124,7 @@ func TestRandomEditsMatchModel(t *testing.T) {
 func TestChunksStayBounded(t *testing.T) {
 	big := make([]string, 50_000)
 	x := New(big)
-	for i := 0; i < 2000; i++ {
+	for i := range 2000 {
 		x, _ = x.Replace(Pos{Line: (i * 7919) % x.Lines()}, Pos{Line: (i * 7919) % x.Lines()}, "a\nb")
 		x, _ = x.Replace(Pos{Line: (i * 104729) % x.Lines()}, Pos{Line: (i*104729)%x.Lines() + 1}, "")
 	}

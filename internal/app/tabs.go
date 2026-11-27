@@ -208,10 +208,10 @@ func (s *State) tabClick(m flatte.MouseEvent, fx flatte.Effects[State]) bool {
 	if err != nil || i >= len(s.tabs) {
 		return true
 	}
-	switch {
-	case m.Button == flatte.MouseMiddle:
+	switch m.Button {
+	case flatte.MouseMiddle:
 		s.pointerClose(i, func() { s.requestCloseTab(i, fx) })
-	case m.Button == flatte.MouseLeft:
+	case flatte.MouseLeft:
 		if m.Clicks == 2 {
 			s.tabs[i].preview = false
 		}

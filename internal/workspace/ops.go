@@ -278,7 +278,7 @@ func renameCaseOnly(oldPath, newPath string) error {
 		}
 		if err := renameNoReplace(temporary, newPath); err != nil {
 			if restoreErr := renameNoReplace(temporary, oldPath); restoreErr != nil {
-				return fmt.Errorf("rename %q: %v (could not restore %q: %w)", newPath, err, oldPath, restoreErr)
+				return fmt.Errorf("rename %q: %w (could not restore %q: %w)", newPath, err, oldPath, restoreErr)
 			}
 			return err
 		}

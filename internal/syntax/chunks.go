@@ -84,7 +84,7 @@ func nextBoundary(t Lines, start int) int {
 }
 
 func isBlank(s string) bool {
-	for i := 0; i < len(s); i++ {
+	for i := range len(s) {
 		switch s[i] {
 		case ' ', '\t', '\r', '\f', '\v':
 		default:
@@ -113,7 +113,7 @@ const (
 )
 
 func fnvString(h uint64, s string) uint64 {
-	for i := 0; i < len(s); i++ {
+	for i := range len(s) {
 		h = (h ^ uint64(s[i])) * fnvPrime
 	}
 	return h
@@ -124,7 +124,7 @@ func lineHash(s string) uint64 { return fnvString(fnvOffset, s) }
 // pick chooses about 1 in m hashes. FNV-1a's low bits depend only on the
 // low bits of each byte, so they are mixed first (splitmix64's finalizer)
 // and the top bits decide.
-func pick(h uint64, m uint64) bool {
+func pick(h, m uint64) bool {
 	h ^= h >> 30
 	h *= 0xbf58476d1ce4e5b9
 	h ^= h >> 27

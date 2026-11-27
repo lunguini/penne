@@ -4,7 +4,6 @@ import (
 	"testing"
 
 	"github.com/lunguini/flatte/flatui/layout"
-	"github.com/lunguini/flatte/theme"
 )
 
 // Every side pane's body takes the design's pane inset, so its first row
@@ -12,10 +11,8 @@ import (
 func TestPaneBodiesTakeThePaneInset(t *testing.T) {
 	d, _ := editing(t, "long.txt")
 	s := d.State()
-	th := theme.Default()
-	p := &th.Dark
 	for name, pane := range map[string]layout.Node{
-		"files":  s.treePane(120, true, p),
+		"files":  s.treePane(120, true),
 		"agents": s.sessionsPane(120, false),
 	} {
 		col := pane.(layout.Col)

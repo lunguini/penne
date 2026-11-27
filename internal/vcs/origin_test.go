@@ -2,6 +2,7 @@ package vcs
 
 import (
 	"context"
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -41,7 +42,7 @@ func TestOriginAndFind(t *testing.T) {
 	if o, err := OriginOf(ctx, tree); err != nil || o != (Origin{Repo: "lib", Top: tree, Branch: "fix", Linked: true}) {
 		t.Errorf("worktree: %+v %v", o, err)
 	}
-	if _, err := OriginOf(ctx, base); err != ErrNoRepo {
+	if _, err := OriginOf(ctx, base); !errors.Is(err, ErrNoRepo) {
 		t.Errorf("no repository: %v", err)
 	}
 	want := []string{filepath.Join(repo, "a/b/x.go"), filepath.Join(repo, "a/x.go")}

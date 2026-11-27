@@ -7,8 +7,9 @@ import (
 	"unicode"
 	"unicode/utf8"
 
-	"github.com/lunguini/penne/internal/diff"
 	"github.com/odvcencio/gotreesitter"
+
+	"github.com/lunguini/penne/internal/diff"
 )
 
 type leafToken struct {
@@ -70,7 +71,7 @@ func walkNode(budget *workBudget, node *gotreesitter.Node, lang *gotreesitter.La
 		})
 		return
 	}
-	for i := 0; i < children; i++ {
+	for i := range children {
 		walkNode(budget, node.Child(i), lang, side, paths, treePath{parent: id, field: node.FieldNameForChild(i, lang)})
 	}
 }
@@ -399,36 +400,12 @@ func tokenKeys(tokens []leafToken) []string {
 	return keys
 }
 
-func sameTokenKeys(a, b []leafToken) bool {
-	if len(a) != len(b) {
-		return false
-	}
-	for i := range a {
-		if a[i].key != b[i].key {
-			return false
-		}
-	}
-	return true
-}
-
 func sameTreePaths(a, b []leafToken) bool {
 	if len(a) != len(b) {
 		return false
 	}
 	for i := range a {
 		if a[i].path != b[i].path {
-			return false
-		}
-	}
-	return true
-}
-
-func sameStrings(a, b []string) bool {
-	if len(a) != len(b) {
-		return false
-	}
-	for i := range a {
-		if a[i] != b[i] {
 			return false
 		}
 	}
@@ -446,7 +423,7 @@ func wordMarks(budget *workBudget, a, b string) (ra, rb [][2]int, ok bool) {
 func markEdits(budget *workBudget, edits []tokenEdit, oldSide, newSide parsedSide, marks [2]map[int][][2]int) {
 	for _, edit := range edits {
 		n := min(len(edit.deleted), len(edit.inserted))
-		for i := 0; i < n; i++ {
+		for i := range n {
 			oldToken, newToken := edit.deleted[i], edit.inserted[i]
 			if oldToken.kind == newToken.kind {
 				markTokenDifference(budget, oldToken, newToken, oldSide, newSide, marks)
@@ -501,7 +478,7 @@ func markTokenDifference(budget *workBudget, oldToken, newToken leafToken, oldSi
 			i++
 		}
 		paired := min(len(deleted), len(inserted))
-		for j := 0; j < paired; j++ {
+		for j := range paired {
 			ra, rb, lineOK := wordMarks(budget, deleted[j], inserted[j])
 			oldStart := oldToken.start + oldStarts[a0+j]
 			newStart := newToken.start + newStarts[b0+j]

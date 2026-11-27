@@ -1,13 +1,14 @@
 package app
 
 import (
-	"charm.land/lipgloss/v2"
 	"fmt"
 	"image/color"
 	"os"
 	"reflect"
 	"strings"
 	"testing"
+
+	"charm.land/lipgloss/v2"
 
 	"github.com/lunguini/flatte"
 	"github.com/lunguini/flatte/flatest"
@@ -408,12 +409,11 @@ func TestIgnoredEntriesAreListedAndDimmed(t *testing.T) {
 			t.Fatalf("frame lacks %q:\n%s", want, got)
 		}
 	}
-	// Dimmed in both appearances, in a color the plain files do not use.
-	for _, p := range []*theme.Palette{darkPalette(), lightPalette()} {
-		rows := s.treeRowNodes(false, true, p)
-		if !rowHasStyle(rows, "tree:logo.bin", ignoredStyle()) || rowHasStyle(rows, "tree:long.txt", ignoredStyle()) {
-			t.Fatal("ignored styling wrong")
-		}
+	// Dimmed, by a text role (the host resolves it in either appearance),
+	// in a color the plain files do not use.
+	rows := s.treeRowNodes(false, true)
+	if !rowHasStyle(rows, "tree:logo.bin", ignoredStyle()) || rowHasStyle(rows, "tree:long.txt", ignoredStyle()) {
+		t.Fatal("ignored styling wrong")
 	}
 }
 

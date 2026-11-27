@@ -119,7 +119,7 @@ func (s *State) adoptTabs(rects map[string]layout.Rect, points map[string]layout
 	}
 	clear(s.stripTabs)
 	take := func(strip, id string) bool {
-		w := 0.0
+		var w float64
 		if r, ok := rects[id]; !ok {
 			return false
 		} else if w = float64(r.W); s.tabPoints {

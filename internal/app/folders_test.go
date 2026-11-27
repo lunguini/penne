@@ -1,11 +1,12 @@
 package app
 
 import (
-	"github.com/lunguini/penne/internal/vcs"
 	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/lunguini/penne/internal/vcs"
 
 	"github.com/lunguini/flatte"
 )

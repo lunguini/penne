@@ -353,7 +353,7 @@ func Abort(ctx context.Context, dir, operation string) error {
 	}
 	// Git refuses over a file merely rewritten with what is staged, going by
 	// its time, unless the index looks again first.
-	branchGitWrite(ctx, top, "update-index", "-q", "--refresh")
+	_, _ = branchGitWrite(ctx, top, "update-index", "-q", "--refresh") // a hint; the abort reports failure
 	_, err = branchGitWrite(ctx, top, verb, "--abort")
 	return err
 }

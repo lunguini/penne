@@ -385,7 +385,7 @@ func TestGoTypesMethodsAndFields(t *testing.T) {
 func TestRandomGoRelayoutAndTokenEdits(t *testing.T) {
 	tokens := []string{"func", "f", "(", "x", "int", ")", "int", "{", "y", ":=", "x", "+", "1", ";", "return", "y", "}"}
 	base := "package p\n" + strings.Join(tokens, " ")
-	for seed := int64(0); seed < 40; seed++ {
+	for seed := range int64(40) {
 		random := rand.New(rand.NewSource(seed))
 		var body strings.Builder
 		for i, token := range tokens {
@@ -450,7 +450,7 @@ func BenchmarkCompare3kGo100(b *testing.B) {
 	oldLines := make([]string, 3001)
 	newLines := make([]string, 3001)
 	oldLines[0], newLines[0] = "package p", "package p"
-	for i := 0; i < 3000; i++ {
+	for i := range 3000 {
 		oldLines[i+1] = "func F" + strconv.Itoa(i) + "() int { return " + strconv.Itoa(i) + " }"
 		value := i
 		if i < 100 {
@@ -460,7 +460,7 @@ func BenchmarkCompare3kGo100(b *testing.B) {
 	}
 	ops := diff.Lines(oldLines, newLines)
 	b.ResetTimer()
-	for i := 0; i < b.N; i++ {
+	for range b.N {
 		result := Compare(context.Background(), "go", oldLines, newLines, ops)
 		if !result.OK {
 			b.Fatalf("Compare: %+v", result)

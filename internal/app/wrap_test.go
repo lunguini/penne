@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"charm.land/lipgloss/v2"
+
 	"github.com/lunguini/flatte"
 	"github.com/lunguini/flatte/flatest"
 

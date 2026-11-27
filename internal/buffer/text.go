@@ -282,7 +282,7 @@ func chunk(lines []string) [][]string {
 	}
 	n := max((len(lines)+chunkTarget/2)/chunkTarget, 1)
 	out := make([][]string, 0, n)
-	for i := 0; i < n; i++ {
+	for i := range n {
 		lo, hi := i*len(lines)/n, (i+1)*len(lines)/n
 		out = append(out, lines[lo:hi:hi])
 	}

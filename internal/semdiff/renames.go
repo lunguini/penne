@@ -104,7 +104,7 @@ type goRenameFile struct {
 }
 
 type renameBinding struct {
-	object  *ast.Object
+	object  *ast.Object //nolint:staticcheck // deprecated; resolving names needs go/types (see the cleanup item)
 	offsets []int
 }
 

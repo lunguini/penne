@@ -109,10 +109,10 @@ func (t *terminals) split() bool { return !t.splits.leaf() }
 // left without terminals closes.
 func (t *terminals) move(tm *terminal, p int, zone dropZone) {
 	from := tm.pane
-	switch {
-	case zone == dropNone:
+	switch zone {
+	case dropNone:
 		return
-	case zone == dropInto:
+	case dropInto:
 		tm.pane = p
 	default:
 		leaves := t.splits.leaves()

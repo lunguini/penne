@@ -337,9 +337,9 @@ func (s *State) branchMouse(m flatte.MouseEvent, fx flatte.Effects[State]) {
 	case m.Target == "branch.new":
 		s.branchNew("HEAD")
 	case m.Target == "branch.fetch":
-		s.branchWrite("Fetching…", func(ctx context.Context, dir string) error { return vcs.Fetch(ctx, dir) }, nil, false, fx)
+		s.branchWrite("Fetching…", vcs.Fetch, nil, false, fx)
 	case m.Target == "branch.pull":
-		s.branchWrite("Pulling…", func(ctx context.Context, dir string) error { return vcs.Pull(ctx, dir) }, nil, true, fx)
+		s.branchWrite("Pulling…", vcs.Pull, nil, true, fx)
 	case m.Target == "branch.push":
 		s.branchPush(fx)
 	case m.Target == "branch.abort":
@@ -490,9 +490,10 @@ func (s *State) branchSubmit(fx flatte.Effects[State]) {
 	if a.kind == "new" {
 		a.kind = actBranchNew
 	}
-	if a.kind == actBranchNew {
+	switch a.kind {
+	case actBranchNew:
 		s.requestBranchCheckout(a, fx)
-	} else if a.kind == actBranchRename {
+	case actBranchRename:
 		s.branchRename(a.start, a.name, fx)
 	}
 }

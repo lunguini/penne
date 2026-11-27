@@ -1,6 +1,7 @@
 package app
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
 	"encoding/hex"
@@ -63,7 +64,7 @@ func (s *State) startRestore(terms bool, fx flatte.Effects[State]) {
 	}
 	s.restore.dir = dir
 	s.loadState(terms, fx)
-	flatte.Every(fx, "state.autosave", autosaveEvery, func(s *State, _ time.Time) { s.writeState(fx) })
+	_ = flatte.Every(fx, "state.autosave", autosaveEvery, func(s *State, _ time.Time) { s.writeState(fx) })
 }
 
 // loadState reads the current root's state off the loop and applies it.
@@ -238,7 +239,7 @@ func (s *State) writeState(fx flatte.Effects[State]) {
 	}
 	w := s.snapshot()
 	data, err := json.Marshal(w)
-	if err != nil || string(data) == string(s.restore.last) {
+	if err != nil || bytes.Equal(data, s.restore.last) {
 		return
 	}
 	s.restore.last = data

@@ -26,7 +26,7 @@ type Receiver struct {
 
 // Listen starts a receiver on a free loopback port.
 func Listen() (*Receiver, error) {
-	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	ln, err := (&net.ListenConfig{}).Listen(context.Background(), "tcp", "127.0.0.1:0")
 	if err != nil {
 		return nil, err
 	}
@@ -40,7 +40,7 @@ func Listen() (*Receiver, error) {
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST "+path, r.handle)
 	r.srv = &http.Server{Handler: mux, ReadHeaderTimeout: 5 * time.Second}
-	go r.srv.Serve(ln)
+	go func() { _ = r.srv.Serve(ln) }() // returns when Close stops it
 	return r, nil
 }
 
@@ -76,5 +76,5 @@ func (r *Receiver) handle(w http.ResponseWriter, req *http.Request) {
 	default:
 	}
 	w.Header().Set("Content-Type", "application/json")
-	io.WriteString(w, "{}")
+	_, _ = io.WriteString(w, "{}") // the hook ignores the body
 }

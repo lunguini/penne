@@ -92,7 +92,7 @@ func TestListBranchesShowsTrackingAndOmitsTrackedRemote(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got.Top != real(t, dir) || got.Branch != "feature" || got.Detached {
+	if got.Top != realPath(t, dir) || got.Branch != "feature" || got.Detached {
 		t.Fatalf("state = %+v", got)
 	}
 	if len(got.Local) != 2 || got.Local[0].Name != "feature" || !got.Local[0].Current {
@@ -269,7 +269,7 @@ func TestBranchListFindsRepositoryFromLinkedWorktree(t *testing.T) {
 		t.Fatalf("linked worktree .git file = %q, %v", data, err)
 	}
 	state, err := ListBranches(context.Background(), worktree)
-	if err != nil || state.Top != real(t, worktree) || state.Branch != "session" {
+	if err != nil || state.Top != realPath(t, worktree) || state.Branch != "session" {
 		t.Fatalf("worktree branch state = %+v, %v", state, err)
 	}
 }

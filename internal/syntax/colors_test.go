@@ -219,10 +219,6 @@ func TestColorsEditWorkIsBounded(t *testing.T) {
 			}
 		}
 	}
-	blank := never("", chunkModulus*8)
-	if blank != "" {
-		blank = never(strings.Repeat(" ", 1)+"N"[:0], chunkModulus*8)
-	}
 	decl := never("var xN = 1", chunkModulus, chunkModulus*8)
 	body := never("\t// bodyN", chunkModulus*8)
 	if pick(lineHash(""), chunkModulus*8) {

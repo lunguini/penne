@@ -1,8 +1,9 @@
 package editor
 
 import (
-	"github.com/rivo/uniseg"
 	"testing"
+
+	"github.com/rivo/uniseg"
 
 	"github.com/lunguini/penne/internal/buffer"
 )

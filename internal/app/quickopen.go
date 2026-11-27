@@ -11,7 +11,6 @@ import (
 	"github.com/lunguini/flatte/flatui"
 	"github.com/lunguini/flatte/flatui/kit"
 	"github.com/lunguini/flatte/flatui/layout"
-	"github.com/lunguini/flatte/theme"
 
 	"github.com/lunguini/penne/internal/fuzzy"
 	"github.com/lunguini/penne/internal/workspace"
@@ -329,7 +328,7 @@ func (s *State) quickMouse(m flatte.MouseEvent, fx flatte.Effects[State]) {
 
 // quickPanel is the finder: a query field over the ranked files, as a
 // centered layer above the frame.
-func (s *State) quickPanel(frameW int, g bool, p *theme.Palette) layout.Node {
+func (s *State) quickPanel(frameW int, g bool) layout.Node {
 	q := &s.quick
 	in := q.query.Layout(idQuickOpenQuery, true)
 	in.Placeholder = "Go to file"
@@ -341,7 +340,7 @@ func (s *State) quickPanel(frameW int, g bool, p *theme.Palette) layout.Node {
 	var rows []layout.Node
 	end := min(q.top+quickRows, len(q.hits))
 	for i := q.top; i < end; i++ {
-		rows = append(rows, quickRow(i, q.hits[i], i == q.cursor, g, p))
+		rows = append(rows, quickRow(i, q.hits[i], i == q.cursor, g))
 	}
 	if len(q.hits) == 0 {
 		rows = append(rows, layout.Label{NodeBase: layout.NodeBase{H: layout.RowSize(), PadLeft: 1}, Text: "No matching files", Style: subtle})
@@ -383,7 +382,7 @@ func pickerAnchor(id string, frameW int, g bool) layout.Node {
 	}}
 }
 
-func quickRow(i int, h quickHit, selected, g bool, p *theme.Palette) layout.Node {
+func quickRow(i int, h quickHit, selected, g bool) layout.Node {
 	dir, name := parentPath(h.label), baseName(h.label)
 	nameStyle, dirStyle := body, subtle
 	if h.ignored {

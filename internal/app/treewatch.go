@@ -74,7 +74,7 @@ func (s *State) watchTree(fx flatte.Effects[State]) {
 		s.treeWatch.root = s.rootAbs()
 		s.treeWatch.generation++
 	}
-	flatte.Every(fx, "tree.watch.tick", treeWatchEvery, func(s *State, now time.Time) {
+	_ = flatte.Every(fx, "tree.watch.tick", treeWatchEvery, func(s *State, now time.Time) {
 		s.treeWatchTick(fx, now)
 	})
 }

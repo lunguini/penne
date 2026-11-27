@@ -2,10 +2,11 @@ package app
 
 import (
 	"fmt"
-	"github.com/lunguini/penne/internal/syntax"
 	"path/filepath"
 	"slices"
 	"strings"
+
+	"github.com/lunguini/penne/internal/syntax"
 
 	"github.com/lunguini/flatte"
 	"github.com/lunguini/flatte/flatui"
@@ -60,17 +61,16 @@ const (
 )
 
 var (
-	body    = layout.TextStyle{}
-	subtle  = layout.TextStyle{Role: layout.TextSubtle}
-	strong  = layout.TextStyle{Bold: true}
-	caption = layout.TextStyle{Role: layout.TextSubtle, Size: 11, Bold: true}
+	body   = layout.TextStyle{}
+	subtle = layout.TextStyle{Role: layout.TextSubtle}
+	strong = layout.TextStyle{Bold: true}
 )
 
 // View renders the frame as a layout tree. It is pure: it reads state and
 // never mutates it.
 func View(s *State, ctx flatte.RenderContext) flatte.Frame {
 	g, pal := ctx.Graphical, palette(ctx)
-	var editorCol layout.Node = s.editorArea(g, pal)
+	var editorCol = s.editorArea(g, pal)
 	if s.terms.open {
 		editorCol = layout.Col{NodeBase: layout.NodeBase{W: layout.Grow(1)}, Children: []layout.Node{editorCol, hsplit(idSplitTerm, g), s.terminalPanel(g, ctx.Height, pal)}}
 	}
@@ -78,11 +78,11 @@ func View(s *State, ctx flatte.RenderContext) flatte.Frame {
 	if g {
 		cols = append(cols, s.toolBar(true))
 	}
-	if side := s.sideColumn(true, ctx.Width, ctx.Height, g, pal); side != nil {
+	if side := s.sideColumn(true, ctx.Width, ctx.Height, g); side != nil {
 		cols = append(cols, side, vsplit(idSplitTree, g))
 	}
 	cols = append(cols, editorCol)
-	if side := s.sideColumn(false, ctx.Width, ctx.Height, g, pal); side != nil {
+	if side := s.sideColumn(false, ctx.Width, ctx.Height, g); side != nil {
 		cols = append(cols, vsplit(idSplitSessions, g), side)
 	}
 	if g {
@@ -100,7 +100,7 @@ func View(s *State, ctx flatte.RenderContext) flatte.Frame {
 	switch s.activeOverlay() {
 	case overlayQuick:
 		kids = slices.Insert(kids, 1, pickerAnchor(idQuickAnchor, ctx.Width, g))
-		kids = append(kids, s.quickPanel(ctx.Width, g, pal))
+		kids = append(kids, s.quickPanel(ctx.Width, g))
 	case overlayLanguage:
 		kids = slices.Insert(kids, 1, pickerAnchor(idLanguageAnchor, ctx.Width, g))
 		kids = append(kids, s.languagePanel(ctx.Width, g, pal))
@@ -170,7 +170,7 @@ func (s *State) header(g bool) layout.Node {
 		left = append(left, s.branchButton(g))
 	}
 	left = append(left, layout.Label{NodeBase: layout.NodeBase{W: layout.Grow(1), PadLeft: 1}, Text: info, Style: subtle, Truncate: true})
-	children := append(lead,
+	children := append(slices.Clip(lead),
 		layout.Row{NodeBase: layout.NodeBase{W: layout.Grow(1), Gap: 1}, Align: layout.AlignCenter, Children: left},
 		s.goToFileButton(g),
 		layout.Row{NodeBase: layout.NodeBase{W: layout.Grow(1)}, Align: layout.AlignCenter, Children: []layout.Node{
@@ -237,7 +237,7 @@ func (s *State) status(g bool) layout.Node {
 	return layout.Row{NodeBase: nb, Align: layout.AlignCenter, Children: children}
 }
 
-func (s *State) treePane(frameW int, g bool, p *theme.Palette) layout.Node {
+func (s *State) treePane(frameW int, g bool) layout.Node {
 	w := layout.Fixed(s.treeWidth(frameW))
 	focused := s.focused() == PaneTree
 	var rows []layout.Node
@@ -253,7 +253,7 @@ func (s *State) treePane(frameW int, g bool, p *theme.Palette) layout.Node {
 			rows = []layout.Node{note("Empty folder")}
 		}
 	default:
-		rows = s.treeRowNodes(g, focused, p)
+		rows = s.treeRowNodes(g, focused)
 	}
 	return layout.Col{NodeBase: layout.NodeBase{ID: idTreePane, W: w, Box: paneBox}, Children: []layout.Node{
 		kit.PaneHeader{Title: s.filesTitle(), Bare: true, Active: focused, Actions: []layout.Node{
@@ -263,7 +263,7 @@ func (s *State) treePane(frameW int, g bool, p *theme.Palette) layout.Node {
 	}}
 }
 
-func (s *State) treeRowNodes(g, focused bool, p *theme.Palette) []layout.Node {
+func (s *State) treeRowNodes(g, focused bool) []layout.Node {
 	visible := s.tree.VisibleRows()
 	start := min(s.tree.Offset(), len(visible))
 	limit := s.treeRows
@@ -556,13 +556,6 @@ func baseName(p string) string {
 		return "/"
 	}
 	return p
-}
-
-// gap is fixed horizontal space in points (a window) — a cell in a terminal.
-func gap(points int) layout.Node {
-	sp := layout.NewSpacer()
-	sp.W = layout.Points(points)
-	return sp
 }
 
 // ignoredStyle dims gitignored entries below the theme's secondary text:

@@ -307,11 +307,11 @@ func (s *State) closeTerminal(i int, forget bool) {
 		tm.proc.Close()
 	}
 	if forget && tm.histName != "" {
-		tm.hist.Remove()
+		_ = tm.hist.Remove()                             // best effort: a leftover history file is harmless
 		if proc, hist := tm.proc, tm.hist; proc != nil { // the shell writes it as it exits
 			go func() {
 				<-proc.Exited()
-				hist.Remove()
+				_ = hist.Remove()
 			}()
 		}
 	}
@@ -349,7 +349,7 @@ func (s *State) pointAt(tm *terminal, fx flatte.Effects[State]) {
 	}
 	scope := flatte.NewScope(fx, "term.point")
 	t.pointed, t.pointing = tm, scope
-	flatte.ScopeEvery(scope, fx, pointFor, func(s *State, _ time.Time) {
+	_ = flatte.ScopeEvery(scope, fx, pointFor, func(s *State, _ time.Time) {
 		scope.Cancel()
 		if s.terms.pointing == scope {
 			s.terms.pointed, s.terms.pointing = nil, nil

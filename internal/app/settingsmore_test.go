@@ -534,11 +534,11 @@ func TestGitColorsCanBeOff(t *testing.T) {
 	s.gitStates = map[string]vcs.FileState{"long.txt": vcs.FileModified}
 	c, _ := gitColor(vcs.FileModified)
 	changed := layout.TextStyle{Color: c}
-	if rows := s.treeRowNodes(false, true, darkPalette()); !rowHasStyle(rows, "tree:long.txt", changed) {
+	if rows := s.treeRowNodes(false, true); !rowHasStyle(rows, "tree:long.txt", changed) {
 		t.Fatal("a changed file is not in its change's color")
 	}
 	s.settings.cfg.Files.NoGitColors = true
-	rows := s.treeRowNodes(false, true, darkPalette())
+	rows := s.treeRowNodes(false, true)
 	if rowHasStyle(rows, "tree:long.txt", changed) {
 		t.Fatal("in its change's color with the colors off")
 	}

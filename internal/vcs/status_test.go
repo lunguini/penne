@@ -2,6 +2,7 @@ package vcs
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"testing"
@@ -43,7 +44,7 @@ func TestStatusesReadEachChangedFile(t *testing.T) {
 }
 
 func TestStatusesOutsideARepository(t *testing.T) {
-	if _, _, err := Statuses(context.Background(), t.TempDir()); err != ErrNoRepo {
+	if _, _, err := Statuses(context.Background(), t.TempDir()); !errors.Is(err, ErrNoRepo) {
 		t.Fatalf("err = %v", err)
 	}
 }

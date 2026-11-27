@@ -1,11 +1,12 @@
 package app
 
 import (
-	"github.com/charmbracelet/x/ansi"
 	"image/color"
 	"slices"
 	"sort"
 	"strings"
+
+	"github.com/charmbracelet/x/ansi"
 
 	"charm.land/lipgloss/v2"
 	"github.com/rivo/uniseg"

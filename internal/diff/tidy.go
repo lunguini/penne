@@ -8,7 +8,7 @@ import "strings"
 // matched with another's), and cuts each block in two. a is the old side.
 func Tidy(a []string, ops []Op) []Op {
 	var out []Op
-	for i := 0; i < len(ops); i++ {
+	for i := range len(ops) {
 		op := ops[i]
 		if op.Kind == Equal && op.A1-op.A0 <= 3 && i > 0 && i < len(ops)-1 && trivial(a[op.A0:op.A1]) && (lopsided(ops, i-1, -1) || lopsided(ops, i+1, 1)) {
 			out = append(out, Op{Kind: Delete, A0: op.A0, A1: op.A1}, Op{Kind: Insert, B0: op.B0, B1: op.B1})

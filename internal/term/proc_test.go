@@ -4,6 +4,7 @@ package term
 
 import (
 	"bytes"
+	"errors"
 	"io"
 	"strings"
 	"testing"
@@ -57,7 +58,7 @@ func TestProcRunsInATerminal(t *testing.T) {
 	}
 	buf := make([]byte, 64)
 	for {
-		if _, err := p.Read(buf); err == io.EOF {
+		if _, err := p.Read(buf); errors.Is(err, io.EOF) {
 			break
 		} else if err != nil {
 			t.Fatalf("after exit: %v, want io.EOF", err)

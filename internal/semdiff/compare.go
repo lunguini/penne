@@ -8,9 +8,10 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/lunguini/penne/internal/diff"
 	"github.com/odvcencio/gotreesitter"
 	"github.com/odvcencio/gotreesitter/grammars"
+
+	"github.com/lunguini/penne/internal/diff"
 )
 
 const (
@@ -333,7 +334,7 @@ func changesFromOps(budget *workBudget, a, b []string, ops []diff.Op) ([]Change,
 			if op.A1 <= op.A0 || op.A1-op.A0 != op.B1-op.B0 {
 				return nil, false
 			}
-			for k := 0; k < op.A1-op.A0; k++ {
+			for k := range op.A1 - op.A0 {
 				budget.take(1)
 				if a[op.A0+k] != b[op.B0+k] {
 					return nil, false

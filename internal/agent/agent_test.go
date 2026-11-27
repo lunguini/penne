@@ -92,7 +92,7 @@ func TestReceiverTakesReportsAtItsTokenOnly(t *testing.T) {
 	}
 	defer r.Close()
 	body := `{"hook_event_name":"Stop","session_id":"abc"}`
-	req, _ := http.NewRequest("POST", r.URL(), strings.NewReader(body))
+	req, _ := http.NewRequest(http.MethodPost, r.URL(), strings.NewReader(body))
 	req.Header.Set(HeaderTerminal, "3")
 	res, err := http.DefaultClient.Do(req)
 	if err != nil {
@@ -101,7 +101,7 @@ func TestReceiverTakesReportsAtItsTokenOnly(t *testing.T) {
 	var answer map[string]any
 	json.NewDecoder(res.Body).Decode(&answer)
 	res.Body.Close()
-	if res.StatusCode != 200 || len(answer) != 0 {
+	if res.StatusCode != http.StatusOK || len(answer) != 0 {
 		t.Fatalf("answer %d %v, want 200 {}", res.StatusCode, answer)
 	}
 	select {
@@ -115,13 +115,13 @@ func TestReceiverTakesReportsAtItsTokenOnly(t *testing.T) {
 	wrong := strings.Replace(r.URL(), "/hook/", "/hook/x", 1)
 	if res, err := http.Post(wrong, "application/json", strings.NewReader(body)); err == nil {
 		res.Body.Close()
-		if res.StatusCode == 200 {
+		if res.StatusCode == http.StatusOK {
 			t.Fatal("a guessed path was accepted")
 		}
 	}
 	if res, err := http.Post(r.URL(), "application/json", strings.NewReader("not json")); err == nil {
 		res.Body.Close()
-		if res.StatusCode != 400 {
+		if res.StatusCode != http.StatusBadRequest {
 			t.Fatalf("bad JSON answered %d", res.StatusCode)
 		}
 	}

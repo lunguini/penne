@@ -82,7 +82,7 @@ func NewScreen(cols, rows int, out *Queue) *Screen {
 	})
 	s.emu.RegisterOscHandler(4, s.paletteQuery)
 	for _, cmd := range []int{10, 11, 110, 111} {
-		cmd := cmd
+
 		s.emu.RegisterOscHandler(cmd, func(data []byte) bool {
 			s.noteDefaultColor(cmd, data)
 			return false
@@ -393,7 +393,7 @@ func (s *Screen) SpanText(sp Span) string {
 		if line == sp.To.Line {
 			to = min(sp.To.Col, len(l))
 		}
-		out = append(out, strings.TrimRight(uv.Line(l[from:max(from, to)]).String(), " "))
+		out = append(out, strings.TrimRight(l[from:max(from, to)].String(), " "))
 	}
 	var text strings.Builder
 	for i, line := range out {

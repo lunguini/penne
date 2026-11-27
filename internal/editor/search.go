@@ -172,7 +172,7 @@ func (s *Searcher) appendLine(ms []Match, t buffer.Text, l int, low *[]byte) []M
 func (s *Searcher) appendLiteral(ms []Match, line string, l int, low *[]byte) []Match {
 	hay := line
 	if s.fold {
-		b := append((*low)[:0], line...)
+		b := append((*low)[:0], line...) //nolint:gocritic // reuses the caller's buffer on purpose
 		for i, c := range b {
 			if 'A' <= c && c <= 'Z' {
 				b[i] = c + 'a' - 'A'
@@ -187,7 +187,7 @@ func (s *Searcher) appendLiteral(ms []Match, line string, l int, low *[]byte) []
 			break
 		}
 		from, to := at+i, at+i+len(s.lit)
-		if s.word && !(wordBoundary(line, from) && wordBoundary(line, to)) {
+		if s.word && (!wordBoundary(line, from) || !wordBoundary(line, to)) {
 			at = from + 1
 			continue
 		}
@@ -209,7 +209,7 @@ func isWordByte(c byte) bool {
 }
 
 func isASCII(s string) bool {
-	for i := 0; i < len(s); i++ {
+	for i := range len(s) {
 		if s[i] >= 0x80 {
 			return false
 		}

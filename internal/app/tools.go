@@ -1,6 +1,7 @@
 package app
 
 import (
+	"slices"
 	"strings"
 
 	"github.com/lunguini/flatte"
@@ -93,8 +94,7 @@ func (s *State) toolBar(left bool) layout.Node {
 	if left { // the gear, as in IntelliJ and VS Code
 		foot = append(foot, railButton(idOpenSettings, layout.IconGear, "Settings  ⌘,", s.settingsShown()))
 	}
-	kids := append(top, layout.NewSpacer())
-	kids = append(kids, foot...)
+	kids := slices.Concat(top, []layout.Node{layout.NewSpacer()}, foot)
 	id := idRailRight
 	if left {
 		id = idRailLeft

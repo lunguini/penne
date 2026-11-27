@@ -3,10 +3,11 @@ package app
 import (
 	"context"
 	"errors"
-	"github.com/lunguini/penne/internal/vcs"
 	"os"
 	"path/filepath"
 	"testing"
+
+	"github.com/lunguini/penne/internal/vcs"
 
 	"github.com/lunguini/flatte/window"
 

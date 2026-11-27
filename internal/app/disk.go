@@ -48,7 +48,7 @@ func onDisk(root, path string) string {
 }
 
 func (s *State) watchDisk(fx flatte.Effects[State]) {
-	flatte.Every(fx, "files.check", checkEvery, func(s *State, _ time.Time) {
+	_ = flatte.Every(fx, "files.check", checkEvery, func(s *State, _ time.Time) {
 		if s.checking {
 			return // a slow disk: the last look is not over
 		}

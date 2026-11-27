@@ -187,7 +187,7 @@ func TestMultiCut(t *testing.T) {
 func TestRandomMultiEditsMatchModel(t *testing.T) {
 	rng := rand.New(rand.NewPCG(7, 9))
 	pieces := []string{"x", "yz", "\n", "a\nb", ""}
-	for round := 0; round < 300; round++ {
+	for round := range 300 {
 		lines := make([]string, 1+rng.IntN(6))
 		for i := range lines {
 			lines[i] = strings.Repeat("ab", rng.IntN(5))
@@ -238,7 +238,7 @@ func TestRandomMultiEditsMatchModel(t *testing.T) {
 				}
 			}
 			var b strings.Builder
-			for i := 0; i < len(src); i++ {
+			for i := range len(src) {
 				if !del[i] {
 					b.WriteByte(src[i])
 				}

@@ -36,7 +36,7 @@ func Show(ctx context.Context, file, rev string) (Base, error) {
 	}
 	spec := rev + ":" + prefix + name
 	if _, err := git(ctx, dir, "rev-parse", "--verify", "--quiet", spec); err != nil {
-		return Base{New: true, Rev: rev}, nil
+		return Base{New: true, Rev: rev}, nil //nolint:nilerr // not at rev: the file is new there
 	}
 	out, err := gitRaw(ctx, dir, "cat-file", "blob", spec)
 	if err != nil {

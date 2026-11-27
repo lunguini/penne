@@ -26,7 +26,7 @@ func appBranchGit(t *testing.T, dir string, args ...string) string {
 			env = append(env, item)
 		}
 	}
-	cmd.Env = append(env,
+	cmd.Env = append(slices.Clip(env),
 		"GIT_CONFIG_GLOBAL=/dev/null", "GIT_CONFIG_SYSTEM=/dev/null",
 		"GIT_AUTHOR_NAME=Penne Test", "GIT_AUTHOR_EMAIL=penne@example.test",
 		"GIT_COMMITTER_NAME=Penne Test", "GIT_COMMITTER_EMAIL=penne@example.test")

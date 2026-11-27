@@ -96,7 +96,7 @@ func TestChangesListsEverythingSinceTheBranchStart(t *testing.T) {
 	// The workspace itself compares against HEAD.
 	write(t, filepath.Join(repo, "keep.txt"), "a\nB\nc\nd\n")
 	cs, err := Changes(ctx, filepath.Join(repo, "dir"))
-	if err != nil || cs.Base != "HEAD" || cs.Top != real(t, repo) || cs.Linked {
+	if err != nil || cs.Base != "HEAD" || cs.Top != realPath(t, repo) || cs.Linked {
 		t.Fatalf("workspace changes: %+v %v", cs, err)
 	}
 	if want := []Change{{Path: "keep.txt", Status: Modified, Added: 2, Deleted: 1}}; !slices.Equal(cs.Files, want) {
@@ -125,7 +125,7 @@ func TestChangesListsEverythingSinceTheBranchStart(t *testing.T) {
 		t.Fatal(err)
 	}
 	start := strings.TrimSpace(gitOut(t, repo, "rev-parse", "HEAD~1"))
-	if cs.Base != start || cs.Top != real(t, wt) || cs.Branch != "penne/session-1" || !cs.Linked {
+	if cs.Base != start || cs.Top != realPath(t, wt) || cs.Branch != "penne/session-1" || !cs.Linked {
 		t.Fatalf("session base = %q top %q branch %q, want %q %q", cs.Base, cs.Top, cs.Branch, start, wt)
 	}
 	want := []Change{
@@ -169,7 +169,7 @@ func gitOut(t *testing.T, dir string, args ...string) string {
 
 // real resolves symlinks (macOS's /var is /private/var), as git reports
 // paths.
-func real(t *testing.T, p string) string {
+func realPath(t *testing.T, p string) string {
 	t.Helper()
 	r, err := filepath.EvalSymlinks(p)
 	if err != nil {

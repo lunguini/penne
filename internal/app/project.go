@@ -43,15 +43,6 @@ func (s *State) projectOf(path string) (dir string, ok bool) {
 	return abs, true
 }
 
-// isProjectRow reports the tree row that is the window's project itself.
-func (s *State) isProjectRow(id string) bool {
-	if !s.repos[id] && !s.isSection(id) {
-		return false
-	}
-	dir, ok := s.projectOf(id)
-	return ok && dir == s.project()
-}
-
 // followProject makes the project just chosen the window's: a tree row or a
 // shown file that changed since the last look.
 func (s *State) followProject(fx flatte.Effects[State]) {

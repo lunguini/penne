@@ -115,7 +115,7 @@ func semanticLineMarks(result *semdiff.Result, side int, lines []string, line in
 	if marks, ok := result.Marks[side][line]; ok {
 		return marks
 	}
-	if len(lines[line]) == 0 {
+	if lines[line] == "" {
 		return nil
 	}
 	return [][2]int{{0, len(lines[line])}}
@@ -309,7 +309,7 @@ func semanticRows(rows []diff.Row, result semdiff.Result, hideFormatting bool, o
 		if !seen[changeIndex] {
 			seen[changeIndex] = true
 			label := labels[changeIndex]
-			if label.text != "" && !(folding && label.text == "Formatting only") {
+			if label.text != "" && (!folding || label.text != "Formatting only") {
 				out = append(out, diff.Row{
 					Kind: diff.Note, A: -1, B: -1, Text: label.text,
 					Tone: diff.ToneQuiet, Change: changeIndex,
