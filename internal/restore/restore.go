@@ -47,6 +47,9 @@ type Workspace struct {
 	Sizes
 	Window                 *Sizes `json:"window,omitempty"`
 	HideTree, HideSessions bool   `json:",omitempty"`
+	// Sides are the side panes moved to the other side: "left" or
+	// "right", by tool ID ("files", "agents").
+	Sides map[string]string `json:"sides,omitempty"`
 	TermOpen               bool   `json:",omitempty"`
 	Terms                  []Term `json:"terms,omitempty"`
 	Term                   int    `json:"term,omitempty"` // the current terminal
@@ -88,6 +91,8 @@ type Split struct {
 // default): the files and agents panes' widths and the terminal's rows.
 type Sizes struct {
 	TreeW, SessionsW, TermRows Cells `json:",omitempty"`
+	// StackL and StackR are a side's lower pane's rows when two stack.
+	StackL, StackR Cells `json:",omitempty"`
 }
 
 // Cells is a pane size in cells. A value that is not a whole number from 0

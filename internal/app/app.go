@@ -150,9 +150,11 @@ type State struct {
 	terms           terminals
 	clipboardPaste  *pasteTarget
 
-	hideTree, hideSessions bool // panes the user hid (View menu, toolbar)
-	wide                   bool // the frame is wide enough for the sessions pane
-	frameW, frameH         int  // the frame, in cells (columns and lines)
+	hideTree, hideSessions bool                // panes the user hid (View menu, toolbar)
+	toolSides              map[string]toolSide // side panes the user moved, by tool ID
+	railDrag               railDrag            // a side bar button held
+	wide                   bool                // the frame is wide enough for the sessions pane
+	frameW, frameH         int                 // the frame, in cells (columns and lines)
 	sizes                  sizes
 	restore                restoring              // the workspace's state, kept and put back
 	panics                 panicState             // the caught-error alert
@@ -396,7 +398,7 @@ func (s *State) adoptLayout(rects map[string]layout.Rect, points map[string]layo
 	if s.rects == nil {
 		s.rects = map[string]layout.Rect{}
 	}
-	for _, id := range []string{idTreePane, idSessionsPane, idTermPanel, idEditorBar, idTabs + ".view", idTabs + ".content", idSettingsView, idSettingsContent, idSettingsGroups, idChangesView, idChangesContent, idAgentsView, idAgentsContent} {
+	for _, id := range []string{idTreePane, idSessionsPane, idTermPanel, idEditorBar, idTabs + ".view", idTabs + ".content", idSettingsView, idSettingsContent, idSettingsGroups, idSideLeft, idSideRight, idRailLeft, idRailRight, idChangesView, idChangesContent, idAgentsView, idAgentsContent} {
 		if r, ok := rects[id]; ok {
 			s.rects[id] = r
 		}
@@ -528,6 +530,9 @@ func (s *State) mouse(m flatte.MouseEvent, fx flatte.Effects[State]) {
 	// A selection drag follows the pointer wherever it goes, until release.
 	switch m.Action {
 	case flatte.MouseRelease:
+		if s.railDrag.id != "" {
+			s.dropRailButton(m, fx)
+		}
 		if s.termMouse != flatte.MouseNone {
 			s.terminalMouse(m, s.termMouse)
 		}
@@ -561,6 +566,10 @@ func (s *State) mouse(m flatte.MouseEvent, fx flatte.Effects[State]) {
 		}
 		if s.sizes.dragging != splitNone {
 			s.dragSplit(m)
+			return
+		}
+		if s.railDrag.id != "" {
+			s.dragRailButton(m)
 			return
 		}
 		if s.tabDrag.held {
@@ -673,7 +682,7 @@ func (s *State) mouse(m flatte.MouseEvent, fx flatte.Effects[State]) {
 	if s.paneMouse(&m) {
 		return
 	}
-	if m.Button == flatte.MouseLeft && (s.toolClick(m.Target, fx) || s.agentChangesClick(m.Target, fx) || s.agentClick(m, fx) || s.welcomeClick(m.Target, fx)) {
+	if m.Button == flatte.MouseLeft && (s.toolClick(m, fx) || s.agentChangesClick(m.Target, fx) || s.agentClick(m, fx) || s.welcomeClick(m.Target, fx)) {
 		return
 	}
 	if (m.Button == flatte.MouseLeft || m.Button == flatte.MouseMiddle) && s.tabClick(m, fx) {

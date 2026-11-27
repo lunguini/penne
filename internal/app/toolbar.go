@@ -57,11 +57,11 @@ func (s *State) titleToolbar(g bool) layout.Node {
 // toolbar is the pane toggles as words.
 func (s *State) toolbar(g bool) layout.Node {
 	kids := []layout.Node{
-		toolButton(idToggleFiles, layout.IconSidebarLeft, s.filesTitle(), !s.hideTree, g),
+		toolButton(idToggleFiles, s.sideIcon("files"), s.filesTitle(), !s.hideTree, g),
 		toolButton(idToggleTerm, layout.IconPanelBottom, "Terminal", s.terms.open, g),
 	}
 	if s.wide { // the agents pane only fits a wide frame
-		kids = append(kids, toolButton(idToggleAgents, layout.IconSidebarRight, "Agents", !s.hideSessions, g))
+		kids = append(kids, toolButton(idToggleAgents, s.sideIcon("agents"), "Agents", !s.hideSessions, g))
 	}
 	return layout.Row{NodeBase: layout.NodeBase{Gap: 1}, Align: layout.AlignCenter, Children: kids}
 }

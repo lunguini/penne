@@ -78,15 +78,19 @@ func View(s *State, ctx flatte.RenderContext) flatte.Frame {
 	if g {
 		cols = append(cols, s.toolBar(true))
 	}
-	if !s.hideTree {
-		cols = append(cols, s.treePane(ctx.Width, g, pal), vsplit(idSplitTree, g))
+	if side := s.sideColumn(true, ctx.Width, ctx.Height, g, pal); side != nil {
+		cols = append(cols, side, vsplit(idSplitTree, g))
 	}
 	cols = append(cols, editorCol)
-	if ctx.Width >= sessionsHideBelow && !s.hideSessions {
-		cols = append(cols, vsplit(idSplitSessions, g), s.sessionsPane(ctx.Width, g))
+	if side := s.sideColumn(false, ctx.Width, ctx.Height, g, pal); side != nil {
+		cols = append(cols, vsplit(idSplitSessions, g), side)
 	}
 	if g {
-		cols = append(cols, s.toolBar(false))
+		if s.railTools(false) || s.railDrag.id != "" {
+			cols = append(cols, s.toolBar(false))
+		} else { // an empty right bar gives way, but for a button dragged there
+			cols = append(cols, layout.Col{NodeBase: layout.NodeBase{W: layout.Points(paneGapPoints), H: layout.Grow(1)}})
+		}
 	}
 	kids := []layout.Node{
 		s.header(g),

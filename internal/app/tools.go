@@ -17,8 +17,9 @@ const (
 )
 
 // tool is a tool window, as in IntelliJ: a pane's content the side bars
-// open and close. A side shows one tool at a time; adding a tool is an
-// entry here (and its view where the side draws it).
+// open and close. A side shows its open tools stacked, and a side tool can
+// move to the other side (moveTool); adding a tool is an entry here (and
+// its view where the side draws it).
 type tool struct {
 	id     string
 	label  string
@@ -55,21 +56,19 @@ func (s *State) toggleTool(id string, fx flatte.Effects[State]) {
 	if t == nil {
 		return
 	}
-	if !t.open(s) {
-		for _, o := range tools {
-			if o.side == t.side && o.id != t.id && o.open(s) {
-				o.toggle(s, fx)
-			}
-		}
-	}
-	t.toggle(s, fx)
+	t.toggle(s, fx) // a side shows its open tools stacked
 }
 
 // toolClick handles a press on a side bar button.
-func (s *State) toolClick(target string, fx flatte.Effects[State]) bool {
+func (s *State) toolClick(m flatte.MouseEvent, fx flatte.Effects[State]) bool {
+	target := m.Target
 	id, ok := strings.CutPrefix(target, toolPrefix)
 	if !ok {
 		return false
+	}
+	if isSidePane(id) { // shown or hidden on release, unless dragged to the other side
+		s.railDrag = railDrag{id: id, x: m.X, y: m.Y}
+		return true
 	}
 	s.toggleTool(id, fx)
 	return true
@@ -85,7 +84,7 @@ func (s *State) toolBar(left bool) layout.Node {
 	var top, foot []layout.Node
 	for _, t := range tools {
 		switch {
-		case t.side == sideLeft && left, t.side == sideRight && !left:
+		case s.sideOf(t) == sideLeft && left, s.sideOf(t) == sideRight && !left:
 			top = append(top, button(t))
 		case t.side == sideBottom && left:
 			foot = append(foot, button(t))
@@ -96,8 +95,16 @@ func (s *State) toolBar(left bool) layout.Node {
 	}
 	kids := append(top, layout.NewSpacer())
 	kids = append(kids, foot...)
+	id := idRailRight
+	if left {
+		id = idRailLeft
+	}
+	var box layout.Box
+	if d := s.railDrag; d.over && s.dragTarget(left) { // where a dragged button would land
+		box = layout.Box{Fill: layout.FillSelection, Round: true}
+	}
 	return layout.Col{
-		NodeBase: layout.NodeBase{W: layout.Points(toolBarPoints), H: layout.Grow(1), PadBottom: 1, Gap: 1},
+		NodeBase: layout.NodeBase{ID: id, W: layout.Points(toolBarPoints), H: layout.Grow(1), PadBottom: 1, Gap: 1, Box: box},
 		Align:    layout.AlignCenter,
 		Children: kids,
 	}

@@ -66,13 +66,18 @@ func ContextMenu(s *State, target string) []flatte.MenuItem {
 	case overTreeBody(target) || target == idTreePane:
 		items := []flatte.MenuItem{{ID: mAddFolder, Label: "Add Folder to Projects…"}, menuSep}
 		items = append(items, treeCreateItems("")...)
-		return append(items, placeMenu("", s.rootAbs())...)
+		items = append(items, placeMenu("", s.rootAbs())...)
+		return append(items, menuSep, s.moveSideItem("files"))
 	case termBase == idTermBody:
 		return s.terminalMenu(s.terms.shownIn(tp))
 	case strings.HasPrefix(target, agentPrefix):
 		return s.agentMenu(strings.TrimPrefix(target, agentPrefix))
 	case target == idAgentsView || target == idAgentsContent || target == idSessionsPane:
-		return []flatte.MenuItem{{ID: mNewAgent, Label: "New Agent Session", Keys: []flatte.KeyEvent{cmdChord('n', flatte.ModAlt)}}}
+		return []flatte.MenuItem{{ID: mNewAgent, Label: "New Agent Session", Keys: []flatte.KeyEvent{cmdChord('n', flatte.ModAlt)}}, menuSep, s.moveSideItem("agents")}
+	case strings.HasPrefix(target, toolPrefix):
+		if id := strings.TrimPrefix(target, toolPrefix); isSidePane(id) {
+			return []flatte.MenuItem{s.moveSideItem(id)}
+		}
 	}
 	if n, ok := rowOf(target, termTabPrefix); ok {
 		return s.terminalTabMenu(n)
@@ -182,6 +187,7 @@ const (
 	actCloseOthers   = "tab.closeOthers"
 	actCloseRight    = "tab.closeRight"
 	actKeepTab       = "tab.keep"
+	actMoveSide      = "side.move" // arg: a side pane's tool ID
 	actOpen          = "path.open"
 	actOpenSide      = "path.openSide"
 	actChanges       = "path.changes"
@@ -436,6 +442,8 @@ func (s *State) act(id string, fx flatte.Effects[State]) bool {
 		s.closeTabs(arg, act == actCloseRight, fx)
 	case actKeepTab:
 		s.keepTab(arg)
+	case actMoveSide:
+		s.moveToOtherSide(arg, fx)
 	case actOpen:
 		s.reveal(arg)
 		s.openTab(arg, true, fx)

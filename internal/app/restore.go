@@ -140,6 +140,12 @@ func (s *State) snapshot() restore.Workspace {
 	for _, f := range s.folders {
 		w.Folders = append(w.Folders, f.path)
 	}
+	for id, side := range s.toolSides {
+		if w.Sides == nil {
+			w.Sides = map[string]string{}
+		}
+		w.Sides[id] = map[toolSide]string{sideLeft: "left", sideRight: "right"}[side]
+	}
 	if !isPage(s.file.path) {
 		w.Path = s.file.path
 	}
@@ -285,6 +291,15 @@ func shellHistory(shell, name string) (term.Hist, string, bool) {
 // load, unsaved edits on top), and at launch the terminals.
 func (s *State) applyState(w restore.Workspace, terms bool, fx flatte.Effects[State]) {
 	s.applySizes(w)
+	s.toolSides = nil
+	for id, side := range w.Sides {
+		switch side {
+		case "left":
+			s.moveTool(id, sideLeft)
+		case "right":
+			s.moveTool(id, sideRight)
+		}
+	}
 	s.hideTree, s.hideSessions = w.HideTree, w.HideSessions
 	s.recent = append([]string(nil), w.Recent...)
 	s.restore.languages = cloneStringMap(w.Languages)
@@ -501,11 +516,11 @@ func (s *State) restoreView(f *openFile) {
 }
 
 func sizesOut(z paneSizes) restore.Sizes {
-	return restore.Sizes{TreeW: restore.Cells(z.treeW), SessionsW: restore.Cells(z.sessionsW), TermRows: restore.Cells(z.termRows)}
+	return restore.Sizes{TreeW: restore.Cells(z.treeW), SessionsW: restore.Cells(z.sessionsW), TermRows: restore.Cells(z.termRows), StackL: restore.Cells(z.stackL), StackR: restore.Cells(z.stackR)}
 }
 
 func sizesIn(z restore.Sizes) paneSizes {
-	return paneSizes{treeW: int(z.TreeW), sessionsW: int(z.SessionsW), termRows: int(z.TermRows)}
+	return paneSizes{treeW: int(z.TreeW), sessionsW: int(z.SessionsW), termRows: int(z.TermRows), stackL: int(z.StackL), stackR: int(z.StackR)}
 }
 
 // applySizes puts the saved pane sizes back, a terminal's and a window's

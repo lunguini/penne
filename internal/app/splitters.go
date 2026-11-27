@@ -21,6 +21,8 @@ const (
 	splitTree
 	splitSessions
 	splitTerm
+	splitStackL
+	splitStackR
 )
 
 // sizes are pane sizes the user dragged to, and the drag in progress. A
@@ -38,7 +40,10 @@ type sizes struct {
 
 // paneSizes are the files and agents panes' widths and the terminal's
 // rows, in cells (0: the default).
-type paneSizes struct{ treeW, sessionsW, termRows int }
+type paneSizes struct {
+	treeW, sessionsW, termRows int
+	stackL, stackR             int // a side's lower pane, in rows, when two stack
+}
 
 // inWindow notes the frame is laid out in a window, from then on showing
 // the window's sizes.
@@ -81,6 +86,10 @@ func splitFor(target string) split {
 		return splitSessions
 	case idSplitTerm, idTermHeader:
 		return splitTerm
+	case idSplitStackL:
+		return splitStackL
+	case idSplitStackR:
+		return splitStackR
 	}
 	return splitNone
 }
@@ -102,15 +111,21 @@ func (s *State) startSplit(m flatte.MouseEvent) bool {
 			z.sessionsW = 0
 		case splitTerm:
 			z.termRows = 0
+		case splitStackL:
+			z.stackL = 0
+		case splitStackR:
+			z.stackR = 0
 		}
 		return true
 	}
 	z.dragging = sp
 	switch sp {
 	case splitTree:
-		z.origin, z.start = m.X, s.rects[idTreePane].W
+		z.origin, z.start = m.X, s.rects[idSideLeft].W
 	case splitSessions:
-		z.origin, z.start = m.X, s.rects[idSessionsPane].W
+		z.origin, z.start = m.X, s.rects[idSideRight].W
+	case splitStackL, splitStackR:
+		z.origin, z.start = m.Y, s.stackRows(sp == splitStackL, s.frameH)
 	case splitTerm:
 		z.origin, z.start = m.Y, s.rects[idTermPanel].H-1 // less the header
 	}
@@ -128,6 +143,12 @@ func (s *State) dragSplit(m flatte.MouseEvent) {
 		z.sessionsW = clamp(z.start-(m.X-z.origin), minSessionsW, max(w/2, minSessionsW))
 	case splitTerm:
 		z.termRows = clamp(z.start-(m.Y-z.origin), minTermRows, max(h-minEditorRows-8, minTermRows))
+	case splitStackL:
+		z.stackL = z.start - (m.Y - z.origin)
+		z.stackL = s.stackRows(true, h)
+	case splitStackR:
+		z.stackR = z.start - (m.Y - z.origin)
+		z.stackR = s.stackRows(false, h)
 	}
 }
 
@@ -143,7 +164,7 @@ const roomyEditor = 90
 func (s *State) treeWidth(frameW int) int {
 	if s.sizes.treeW > 0 {
 		room := frameW - minEditorCols - 1 // and its border
-		if s.sessionsShown(frameW) {
+		if s.rightShown(frameW) {
 			room -= minSessionsW + 1
 		}
 		return clamp(s.sizes.treeW, minTreeW, max(room, minTreeW))
@@ -154,14 +175,18 @@ func (s *State) treeWidth(frameW int) int {
 func (s *State) sessionsWidth(frameW int) int {
 	if s.sizes.sessionsW > 0 {
 		room := frameW - minEditorCols - 1
-		if !s.hideTree {
+		if s.leftShown(frameW) {
 			room -= s.treeWidth(frameW) + 1
 		}
 		return clamp(s.sizes.sessionsW, minSessionsW, max(room, minSessionsW))
 	}
 	// Wider where the editor has room anyway: a row has the branch, the
 	// state and its buttons on one line.
-	return min(max(frameW/5, sessionsMinW, frameW-s.treeWidth(frameW)-roomyEditor), sessionsMaxW)
+	left := 0
+	if s.leftShown(frameW) {
+		left = s.treeWidth(frameW)
+	}
+	return min(max(frameW/5, sessionsMinW, frameW-left-roomyEditor), sessionsMaxW)
 }
 
 // sessionsShown reports whether a frame frameW wide shows the agents pane.

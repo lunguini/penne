@@ -11,18 +11,18 @@ import (
 func TestToolBarTogglesPanes(t *testing.T) {
 	d, _ := editing(t, "long.txt")
 	s := d.State()
-	if !s.toolClick(toolPrefix+"files", flatte.Effects[State]{}) || !s.hideTree {
+	if !railClick(s, "files") || !s.hideTree {
 		t.Fatal("Files button did not hide the files")
 	}
-	s.toolClick(toolPrefix+"files", flatte.Effects[State]{})
+	railClick(s, "files")
 	if s.hideTree {
 		t.Fatal("Files button did not show the files again")
 	}
-	s.toolClick(toolPrefix+"agents", flatte.Effects[State]{})
+	railClick(s, "agents")
 	if !s.hideSessions {
 		t.Fatal("Agents button did not hide the agents")
 	}
-	if s.toolClick("tree:x", flatte.Effects[State]{}) {
+	if s.toolClick(flatte.MouseEvent{Target: "tree:x"}, flatte.Effects[State]{}) {
 		t.Fatal("a non-tool press was taken")
 	}
 	// The bars list their side's tools, each selected while it shows.
@@ -35,33 +35,36 @@ func TestToolBarTogglesPanes(t *testing.T) {
 	if icon := b.Children[0].(layout.Icon); b.Box.Fill != layout.FillShade || b.Box.Selected || icon.Style != subtle {
 		t.Fatalf("shown Files button: %+v, icon %v", b.Box, icon.Style)
 	}
-	s.toolClick(toolPrefix+"files", flatte.Effects[State]{}) // hide
+	railClick(s, "files") // hide
 	if b = button(); b.Box.Fill != layout.FillNone {
 		t.Fatalf("hidden Files button: %+v", b.Box)
 	}
 }
 
-// A side shows one tool: opening another tool there hides the first.
-func TestToolsShareASide(t *testing.T) {
+// railClick presses and releases side bar button id where it is.
+func railClick(s *State, id string) bool {
+	took := s.toolClick(flatte.MouseEvent{Target: toolPrefix + id}, flatte.Effects[State]{})
+	if s.railDrag.id != "" {
+		s.dropRailButton(flatte.MouseEvent{}, flatte.Effects[State]{})
+	}
+	return took
+}
+
+// A side shows its open tools stacked: opening another tool there keeps
+// the first.
+func TestToolsStackOnASide(t *testing.T) {
 	d, _ := editing(t, "long.txt")
 	s := d.State()
-	shown := false
-	old := tools
-	t.Cleanup(func() { tools = old })
-	tools = append(append([]tool(nil), old...), tool{id: "outline", side: sideLeft,
-		open:   func(*State) bool { return shown },
-		toggle: func(*State, flatte.Effects[State]) { shown = !shown }})
-	s.toggleTool("outline", flatte.Effects[State]{})
-	if !shown || !s.hideTree {
-		t.Fatalf("opening outline: shown %v, files hidden %v", shown, s.hideTree)
+	s.moveTool("agents", sideLeft)
+	if got := s.sidePanes(true, 160); len(got) != 2 || got[0] != "files" || got[1] != "agents" {
+		t.Fatalf("left side shows %v, want files over agents", got)
 	}
-	s.toggleTool("files", flatte.Effects[State]{})
-	if shown || s.hideTree {
-		t.Fatalf("opening files: outline shown %v, files hidden %v", shown, s.hideTree)
+	if s.rightShown(160) {
+		t.Fatal("the right side still shows a pane")
 	}
-	s.toggleTool("agents", flatte.Effects[State]{}) // another side: files stays
-	if s.hideTree {
-		t.Fatal("a right-side tool closed the left one")
+	s.toggleTool("agents", flatte.Effects[State]{})
+	if s.hideTree || !s.hideSessions {
+		t.Fatalf("hiding agents: files hidden %v, agents hidden %v", s.hideTree, s.hideSessions)
 	}
 }
 
