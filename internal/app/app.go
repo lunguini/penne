@@ -182,7 +182,7 @@ func NewScanned(root, open string) *State {
 	if open != "" {
 		lang, _ := s.languageFor(open)
 		l, err := loadFile(context.Background(), root, open, lang)
-		s.file = l.openFile(open, err)
+		s.file = l.openFile(open, err, s.tabStops())
 		if err == nil {
 			s.files[open] = s.file
 			s.tabs = []editorTab{{path: open}}

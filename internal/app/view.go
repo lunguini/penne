@@ -13,8 +13,6 @@ import (
 	"github.com/lunguini/flatte/flatui/kit"
 	"github.com/lunguini/flatte/flatui/layout"
 	"github.com/lunguini/flatte/theme"
-
-	"github.com/lunguini/penne/internal/editor"
 )
 
 // Layout IDs. Panes and bodies are named so the host reports their geometry
@@ -190,7 +188,7 @@ func (s *State) status(g bool) layout.Node {
 	}
 	if f := s.file; f.ready() {
 		c := f.doc.Cursor()
-		left = append(left, layout.Run{Text: fmt.Sprintf("Ln %d, Col %d", c.Line+1, editor.DisplayCol(f.doc.Line(c.Line), c.Col)+1), Style: subtle})
+		left = append(left, layout.Run{Text: fmt.Sprintf("Ln %d, Col %d", c.Line+1, f.doc.Tabs().DisplayCol(f.doc.Line(c.Line), c.Col)+1), Style: subtle})
 		switch {
 		case f.saving:
 			left = append(left, layout.Run{Text: "   Saving…", Style: subtle})

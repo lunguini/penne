@@ -467,7 +467,7 @@ func (s *State) loadRestored(path string, fx flatte.Effects[State]) {
 				}
 				return
 			}
-			f := r.l.openFile(path, nil)
+			f := r.l.openFile(path, nil, s.tabStops())
 			if dirty {
 				f.doc = r.doc
 				s.appliedKept(f, kept)

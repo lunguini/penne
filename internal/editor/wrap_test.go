@@ -39,13 +39,13 @@ func TestWrapBreaksAfterSpacesAndPunctuation(t *testing.T) {
 		{"世界世界", 5, []string{"世界", "世界"}}, // wide characters are not split
 		{"世", 1, []string{"世"}},           // one grapheme wider than the row stays
 	} {
-		rows, _ := Wrap(c.line, c.width)
+		rows, _ := DefaultTabs.Wrap(c.line, c.width)
 		if got := rowsOf(c.line, rows); strings.Join(got, "|") != strings.Join(c.want, "|") {
 			t.Errorf("Wrap(%q, %d) = %q, want %q", c.line, c.width, got, c.want)
 		}
 		for k, r := range rows {
-			if r.Col != DisplayCol(c.line, r.Start) {
-				t.Errorf("Wrap(%q, %d) row %d: col %d, want %d", c.line, c.width, k, r.Col, DisplayCol(c.line, r.Start))
+			if r.Col != DefaultTabs.DisplayCol(c.line, r.Start) {
+				t.Errorf("Wrap(%q, %d) row %d: col %d, want %d", c.line, c.width, k, r.Col, DefaultTabs.DisplayCol(c.line, r.Start))
 			}
 		}
 	}
@@ -53,7 +53,7 @@ func TestWrapBreaksAfterSpacesAndPunctuation(t *testing.T) {
 
 func TestWrapKeepsIndentWithinTheMinimum(t *testing.T) {
 	line := "    alpha beta gamma delta epsilon zeta eta theta"
-	rows, indent := Wrap(line, 30)
+	rows, indent := DefaultTabs.Wrap(line, 30)
 	if indent != 4 {
 		t.Fatalf("indent %d", indent)
 	}
@@ -62,7 +62,7 @@ func TestWrapKeepsIndentWithinTheMinimum(t *testing.T) {
 		t.Fatalf("rows %q", got)
 	}
 	for k, r := range got {
-		w := DisplayCol(r, len(r))
+		w := DefaultTabs.DisplayCol(r, len(r))
 		if k > 0 {
 			w += indent
 		}
@@ -72,11 +72,11 @@ func TestWrapKeepsIndentWithinTheMinimum(t *testing.T) {
 	}
 	// A deep indent gives way so MinWrapCols stay.
 	deep := strings.Repeat("\t", 6) + strings.Repeat("word ", 20)
-	_, indent = Wrap(deep, 30)
+	_, indent = DefaultTabs.Wrap(deep, 30)
 	if indent != 30-MinWrapCols {
 		t.Errorf("deep indent %d", indent)
 	}
-	if _, indent = Wrap(deep, 15); indent != 0 {
+	if _, indent = DefaultTabs.Wrap(deep, 15); indent != 0 {
 		t.Errorf("narrow indent %d", indent)
 	}
 }
@@ -90,7 +90,7 @@ func TestWrapRowsFitAndCoverTheLine(t *testing.T) {
 	}
 	for _, line := range lines {
 		for width := 1; width < 70; width++ {
-			rows, indent := Wrap(line, width)
+			rows, indent := DefaultTabs.Wrap(line, width)
 			if rows[0].Start != 0 {
 				t.Fatalf("first row at %d", rows[0].Start)
 			}
@@ -103,7 +103,7 @@ func TestWrapRowsFitAndCoverTheLine(t *testing.T) {
 					}
 				}
 				// Spaces may hang past the edge: they are not drawn.
-				w := DisplayCol(line, len(strings.TrimRight(line[:end], " \t"))) - rows[k].Col
+				w := DefaultTabs.DisplayCol(line, len(strings.TrimRight(line[:end], " \t"))) - rows[k].Col
 				avail := width
 				if k > 0 {
 					avail -= indent
@@ -119,7 +119,7 @@ func TestWrapRowsFitAndCoverTheLine(t *testing.T) {
 
 func TestRowLookups(t *testing.T) {
 	line := "one two three"
-	rows, _ := Wrap(line, 10) // "one two " | "three"
+	rows, _ := DefaultTabs.Wrap(line, 10) // "one two " | "three"
 	for col, want := range map[int]int{0: 0, 7: 0, 8: 1, 13: 1} {
 		if got := RowOf(rows, col); got != want {
 			t.Errorf("RowOf(%d) = %d, want %d", col, got, want)
@@ -134,13 +134,13 @@ func TestRowLookups(t *testing.T) {
 	for _, c := range []struct{ k, dc, want int }{
 		{0, 0, 0}, {0, 2, 2}, {0, 50, 7}, {1, 0, 8}, {1, 3, 11}, {1, 50, 13}, {1, -1, 8},
 	} {
-		if got := ColInRow(line, rows, c.k, c.dc); got != c.want {
-			t.Errorf("ColInRow(%d, %d) = %d, want %d", c.k, c.dc, got, c.want)
+		if got := DefaultTabs.ColInRow(line, rows, c.k, c.dc); got != c.want {
+			t.Errorf("DefaultTabs.ColInRow(%d, %d) = %d, want %d", c.k, c.dc, got, c.want)
 		}
 	}
 	tabs := "a\tb\tc"
 	trows := []Row{{0, 0}, {2, 4}} // "a\t" | "b\tc"
-	if got := ColInRow(tabs, trows, 1, 2); got != 3 {
+	if got := DefaultTabs.ColInRow(tabs, trows, 1, 2); got != 3 {
 		t.Errorf("into a tab: %d", got) // b is 1 cell, the tab spans to 8: column 2 does not pass it
 	}
 }
@@ -149,7 +149,7 @@ func BenchmarkWrap(b *testing.B) {
 	line := strings.Repeat("func (s *State) codeLines(p *theme.Palette, withCarets bool) string { ", 20)
 	b.SetBytes(int64(len(line)))
 	for b.Loop() {
-		Wrap(line, 80)
+		DefaultTabs.Wrap(line, 80)
 	}
 }
 
@@ -206,7 +206,7 @@ func TestMoveMovesEveryCursor(t *testing.T) {
 
 func TestASpaceAtTheEdgeHangsThere(t *testing.T) {
 	line := "abcd efgh ijkl"
-	rows, _ := Wrap(line, 9)
+	rows, _ := DefaultTabs.Wrap(line, 9)
 	for _, r := range rows[1:] {
 		if line[r.Start] == ' ' {
 			t.Fatalf("a row starts with a space: %+v", rows)

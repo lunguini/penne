@@ -55,22 +55,24 @@ func TestTidyForSaveOff(t *testing.T) {
 	}
 }
 
-func TestSetTabWidth(t *testing.T) {
-	defer SetTabWidth(DefaultTabWidth)
-	SetTabWidth(8)
-	if TabWidth() != 8 || DisplayCol("\tx", 1) != 8 || ColAt("\tx", 8) != 1 {
-		t.Fatalf("width %d col %d", TabWidth(), DisplayCol("\tx", 1))
+// Tab stops are a document's: another document, and the default, are
+// left alone.
+func TestTabs(t *testing.T) {
+	if Tabs(8).DisplayCol("\tx", 1) != 8 || Tabs(8).ColAt("\tx", 8) != 1 || DefaultTabs.DisplayCol("\tx", 1) != 4 {
+		t.Fatal("columns do not follow the stops")
 	}
-	d := doc("ab")
+	d, other := doc("ab"), doc("ab")
+	d.SetTabs(8)
 	d.SetCursor(at(0, 2), false)
 	d.InsertSpacesToTab()
-	if d.Text().String() != "ab      " {
-		t.Fatalf("soft tab %q", d.Text().String())
+	other.SetCursor(at(0, 2), false)
+	other.InsertSpacesToTab()
+	if d.Text().String() != "ab      " || other.Text().String() != "ab  " {
+		t.Fatalf("soft tabs %q and %q", d.Text().String(), other.Text().String())
 	}
-	for _, bad := range []int{0, -1, 17} {
-		SetTabWidth(bad)
-		if TabWidth() != DefaultTabWidth {
-			t.Fatalf("SetTabWidth(%d) = %d", bad, TabWidth())
+	for _, bad := range []Tabs{0, -1, 17} {
+		if bad.Width() != int(DefaultTabs) {
+			t.Fatalf("Tabs(%d).Width() = %d", bad, bad.Width())
 		}
 	}
 }

@@ -822,7 +822,7 @@ func (s *State) diffBody(dv *diffView, p *theme.Palette) layout.Node {
 		if right {
 			word = dc.addWord
 		}
-		return codeStyle{kinds: pal.kinds, line: bg, match: lipgloss.NewStyle().Background(word)}
+		return codeStyle{kinds: pal.kinds, line: bg, match: lipgloss.NewStyle().Background(word), tabs: s.tabStops()}
 	}
 	// cell is one side's line in cw cells: its number, then its text, on bg.
 	cell := func(right bool, i, cw int, bg color.Color) string {

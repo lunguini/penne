@@ -61,6 +61,7 @@ func (s *State) wrapChanged() {
 type wrapKey struct {
 	path  string
 	width int
+	tabs  editor.Tabs // rows wrapped at other stops are not these
 }
 
 // wrapped is a line's rows, with the text they were made from.
@@ -84,7 +85,7 @@ const (
 
 func (c *wrapCache) rows(key wrapKey, i int, line string) ([]editor.Row, int) {
 	if c == nil {
-		return editor.Wrap(line, key.width)
+		return key.tabs.Wrap(line, key.width)
 	}
 	m := c.by[key]
 	if w, ok := m[i]; ok && w.text == line {
@@ -97,7 +98,7 @@ func (c *wrapCache) rows(key wrapKey, i int, line string) ([]editor.Row, int) {
 		m = map[int]wrapped{}
 		c.by[key] = m
 	}
-	rows, indent := editor.Wrap(line, key.width)
+	rows, indent := key.tabs.Wrap(line, key.width)
 	m[i] = wrapped{text: line, rows: rows, indent: indent}
 	return rows, indent
 }
@@ -109,7 +110,7 @@ func (s *State) lineRows(i int) ([]editor.Row, int) {
 	if !s.softWrap() || i < 0 || i >= f.doc.Lines() {
 		return oneRow, 0
 	}
-	return s.wraps.rows(wrapKey{f.path, s.wrapCols()}, i, f.doc.Line(i))
+	return s.wraps.rows(wrapKey{f.path, s.wrapCols(), f.doc.Tabs()}, i, f.doc.Line(i))
 }
 
 // step is the row n rows below r (above when n is negative), stopping at
@@ -194,7 +195,7 @@ func (s *State) rowX(p buffer.Pos) int {
 	line := s.file.doc.Line(p.Line)
 	rows, indent := s.lineRows(p.Line)
 	k := editor.RowOf(rows, p.Col)
-	x := editor.DisplayCol(line, p.Col) - rows[k].Col
+	x := s.tabStops().DisplayCol(line, p.Col) - rows[k].Col
 	if k > 0 {
 		x += indent
 	}
@@ -207,7 +208,7 @@ func (s *State) atRowX(r vrow, x int) buffer.Pos {
 	if r.sub > 0 {
 		x -= indent
 	}
-	return buffer.Pos{Line: r.line, Col: editor.ColInRow(s.file.doc.Line(r.line), rows, r.sub, x)}
+	return buffer.Pos{Line: r.line, Col: s.tabStops().ColInRow(s.file.doc.Line(r.line), rows, r.sub, x)}
 }
 
 // vertical moves the cursors n rows down (up when negative), keeping their
@@ -378,7 +379,7 @@ func (s *State) wrappedLines(p *theme.Palette, withCarets bool) string {
 		r = next
 	}
 	pal := codePaletteOf(p)
-	st := codeStyle{kinds: pal.kinds, selection: bg(p.TextSelection), match: bg(p.Match), caret: lipgloss.NewStyle().Reverse(true)}
+	st := codeStyle{kinds: pal.kinds, selection: bg(p.TextSelection), match: bg(p.Match), caret: lipgloss.NewStyle().Reverse(true), tabs: s.tabStops()}
 	sels := s.lineSelections(top.line, shown[len(shown)-1].line+1, withCarets)
 	cols := s.gutterCols(f.doc.Lines())
 	blank := strings.Repeat(" ", cols)

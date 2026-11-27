@@ -68,14 +68,18 @@ func (s *State) frameCursorStyle() *flatte.CursorStyle {
 // tabsChanged follows the tab width set: the editor's stops, and lines'
 // rows wrapped at the old ones.
 func (s *State) tabsChanged() {
-	n := s.settings.cfg.Editor.Tabs()
-	if editor.TabWidth() == n {
-		return
+	t := s.tabStops()
+	for _, f := range s.files {
+		if f.ready() {
+			f.doc.SetTabs(t)
+		}
 	}
-	editor.SetTabWidth(n)
 	s.wraps = &wrapCache{}
 	s.wrapChanged()
 }
+
+// tabStops is the tab stops the settings give every document.
+func (s *State) tabStops() editor.Tabs { return editor.Tabs(s.settings.cfg.Editor.Tabs()) }
 
 // lineNumbersGutter is the gutter's width without line numbers: a margin.
 const lineNumbersGutter = 2

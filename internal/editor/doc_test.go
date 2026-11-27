@@ -217,7 +217,7 @@ func TestDisplayColAndColAt(t *testing.T) {
 		line   string
 		col    int
 		dc     int
-		atBack int // ColAt(line, dc)
+		atBack int // DefaultTabs.ColAt(line, dc)
 	}{
 		{"abc", 2, 2, 2},
 		{"\tx", 1, 4, 1},
@@ -226,14 +226,14 @@ func TestDisplayColAndColAt(t *testing.T) {
 		{"e\u0301x", len("e\u0301"), 1, len("e\u0301")},
 	}
 	for _, c := range cases {
-		if got := DisplayCol(c.line, c.col); got != c.dc {
-			t.Errorf("DisplayCol(%q,%d) = %d, want %d", c.line, c.col, got, c.dc)
+		if got := DefaultTabs.DisplayCol(c.line, c.col); got != c.dc {
+			t.Errorf("DefaultTabs.DisplayCol(%q,%d) = %d, want %d", c.line, c.col, got, c.dc)
 		}
-		if got := ColAt(c.line, c.dc); got != c.atBack {
-			t.Errorf("ColAt(%q,%d) = %d, want %d", c.line, c.dc, got, c.atBack)
+		if got := DefaultTabs.ColAt(c.line, c.dc); got != c.atBack {
+			t.Errorf("DefaultTabs.ColAt(%q,%d) = %d, want %d", c.line, c.dc, got, c.atBack)
 		}
 	}
-	if got := ColAt("世x", 1); got != 0 { // inside a wide char: do not split it
+	if got := DefaultTabs.ColAt("世x", 1); got != 0 { // inside a wide char: do not split it
 		t.Errorf("ColAt inside wide char = %d, want 0", got)
 	}
 }
@@ -476,9 +476,9 @@ func TestDisplayColOfASCII(t *testing.T) {
 		for state, rest := -1, s; rest != ""; {
 			var g string
 			g, rest, _, state = uniseg.FirstGraphemeClusterInString(rest, state)
-			slow = Advance(slow, g)
+			slow = DefaultTabs.Advance(slow, g)
 		}
-		if got := DisplayCol(s, len(s)); got != slow {
+		if got := DefaultTabs.DisplayCol(s, len(s)); got != slow {
 			t.Errorf("%q: %d, want %d", s, got, slow)
 		}
 	}

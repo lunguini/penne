@@ -11,7 +11,6 @@ import (
 	"github.com/lunguini/flatte/flatui/layout"
 
 	"github.com/lunguini/penne/internal/diff"
-	"github.com/lunguini/penne/internal/editor"
 )
 
 // The editor and the diff scroll sideways by whole columns, the line
@@ -51,7 +50,7 @@ func (s *State) widestShown() int {
 	f, w := s.file, 0
 	for i := f.scroll; i < min(f.scroll+max(s.editorRows, 1)+1, f.doc.Lines()); i++ {
 		line := f.doc.Line(i)
-		w = max(w, editor.DisplayCol(line, len(line))+1)
+		w = max(w, f.doc.Tabs().DisplayCol(line, len(line))+1)
 	}
 	return w
 }
@@ -67,7 +66,7 @@ func (s *State) followColumn() {
 		return
 	}
 	c := f.doc.Cursor()
-	x := editor.DisplayCol(f.doc.Line(c.Line), c.Col)
+	x := f.doc.Tabs().DisplayCol(f.doc.Line(c.Line), c.Col)
 	margin := min(caretMargin, (cols-1)/2)
 	switch {
 	case x < f.left+margin && f.left > 0:
@@ -89,7 +88,7 @@ func (s *State) diffExtent(dv *diffView, w, h int) (cols, widest int) {
 	}
 	measure := func(lines []string, i int) {
 		if i >= 0 && i < len(lines) {
-			widest = max(widest, editor.DisplayCol(lines[i], len(lines[i])))
+			widest = max(widest, s.tabStops().DisplayCol(lines[i], len(lines[i])))
 		}
 	}
 	rows := s.diffRowsAt(dv, side)

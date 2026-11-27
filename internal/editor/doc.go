@@ -44,6 +44,7 @@ func caret(p buffer.Pos) Sel { return Sel{Anchor: p, Cursor: p, goal: -1} }
 // extend set keeps each anchor (shift-movement), without it each selection
 // collapses.
 type Doc struct {
+	tabs    Tabs // its tab stops (SetTabs)
 	text    buffer.Text
 	sels    []Sel
 	primary int
@@ -242,9 +243,9 @@ func (d *Doc) AddCursorVertical(n int) bool {
 	}
 	goal := p.goal
 	if goal < 0 {
-		goal = DisplayCol(d.text.Line(p.Cursor.Line), p.Cursor.Col)
+		goal = d.tabs.DisplayCol(d.text.Line(p.Cursor.Line), p.Cursor.Col)
 	}
-	s := caret(buffer.Pos{Line: line, Col: ColAt(d.text.Line(line), goal)})
+	s := caret(buffer.Pos{Line: line, Col: d.tabs.ColAt(d.text.Line(line), goal)})
 	s.goal = goal
 	d.add(s)
 	return true
@@ -544,8 +545,8 @@ func (d *Doc) Insert(s string) Edit {
 func (d *Doc) InsertSpacesToTab() Edit {
 	cs, _ := d.each(func(sel Sel) change {
 		from, to := sel.Range()
-		col := DisplayCol(d.text.Line(from.Line), from.Col)
-		return change{from: from, to: to, s: strings.Repeat(" ", TabWidth()-col%TabWidth())}
+		col, tw := d.tabs.DisplayCol(d.text.Line(from.Line), from.Col), d.tabs.Width()
+		return change{from: from, to: to, s: strings.Repeat(" ", tw-col%tw)}
 	})
 	return d.apply(cs, groupType)
 }
@@ -727,7 +728,7 @@ func (d *Doc) WordRight(extend bool) {
 // last line it goes to that line's start or end.
 func (d *Doc) Vertical(n int, extend bool) {
 	d.VerticalBy(n, extend,
-		func(p buffer.Pos) int { return DisplayCol(d.text.Line(p.Line), p.Col) },
+		func(p buffer.Pos) int { return d.tabs.DisplayCol(d.text.Line(p.Line), p.Col) },
 		func(p buffer.Pos, n, x int) buffer.Pos {
 			target := p.Line + n
 			switch {
@@ -737,7 +738,7 @@ func (d *Doc) Vertical(n int, extend bool) {
 				last := d.text.Lines() - 1
 				return buffer.Pos{Line: last, Col: len(d.text.Line(last))}
 			}
-			return buffer.Pos{Line: target, Col: ColAt(d.text.Line(target), x)}
+			return buffer.Pos{Line: target, Col: d.tabs.ColAt(d.text.Line(target), x)}
 		})
 }
 
@@ -898,11 +899,11 @@ func graphemes(s string) []grapheme {
 
 // asciiWidth is s's display width when it is printable ASCII and tabs only,
 // where every byte is a grapheme: long lines are mostly that.
-func asciiWidth(s string) (w int, ok bool) {
+func (t Tabs) asciiWidth(s string) (w int, ok bool) {
 	for i := range len(s) {
 		switch c := s[i]; {
 		case c == '\t':
-			w = Advance(w, "\t")
+			w = t.Advance(w, "\t")
 		case c >= ' ' && c < 0x7f:
 			w++
 		default:
@@ -912,30 +913,36 @@ func asciiWidth(s string) (w int, ok bool) {
 	return w, true
 }
 
+// Tabs is the document's tab stops.
+func (d *Doc) Tabs() Tabs { return d.tabs }
+
+// SetTabs sets the document's tab stops.
+func (d *Doc) SetTabs(t Tabs) { d.tabs = t }
+
 // DisplayCol is the display column of byte col in line: tabs to the next
-// TabWidth() stop, each grapheme its display width.
-func DisplayCol(line string, col int) int {
+// stop, each grapheme its display width.
+func (t Tabs) DisplayCol(line string, col int) int {
 	col = min(max(col, 0), len(line))
-	if w, ok := asciiWidth(line[:col]); ok {
+	if w, ok := t.asciiWidth(line[:col]); ok {
 		return w
 	}
 	w := 0
 	for state, rest := -1, line[:col]; rest != ""; {
 		var g string
 		g, rest, _, state = uniseg.FirstGraphemeClusterInString(rest, state)
-		w = Advance(w, g)
+		w = t.Advance(w, g)
 	}
 	return w
 }
 
 // ColAt is the byte column in line nearest display column dc without
 // passing it (a wide character or tab spanning dc is not split).
-func ColAt(line string, dc int) int {
+func (t Tabs) ColAt(line string, dc int) int {
 	w, col := 0, 0
 	for state, rest := -1, line; rest != ""; {
 		var g string
 		g, rest, _, state = uniseg.FirstGraphemeClusterInString(rest, state)
-		nw := Advance(w, g)
+		nw := t.Advance(w, g)
 		if nw > dc {
 			return col
 		}
@@ -945,11 +952,11 @@ func ColAt(line string, dc int) int {
 }
 
 // Advance is the display column after grapheme g at column w: a tab goes to
-// the next TabWidth() stop; anything else adds its display width. Renderers
-// use it so the caret and the drawn text agree.
-func Advance(w int, g string) int {
+// the next stop; anything else adds its display width. Renderers use it so
+// the caret and the drawn text agree.
+func (t Tabs) Advance(w int, g string) int {
 	if g == "\t" {
-		tw := TabWidth()
+		tw := t.Width()
 		return w + tw - w%tw
 	}
 	return w + ansi.StringWidth(g)

@@ -85,12 +85,13 @@ func loadFile(ctx context.Context, root, path, lang string) (loaded, error) {
 	return l, nil
 }
 
-func (l loaded) openFile(path string, err error) *openFile {
+func (l loaded) openFile(path string, err error, tabs editor.Tabs) *openFile {
 	o := &openFile{path: path, err: err}
 	if err != nil {
 		return o
 	}
 	o.doc = editor.New(l.text)
+	o.doc.SetTabs(tabs)
 	o.ver, o.target = l.file.Version, l.file.Target
 	o.newFinal = !o.ver.Known() && l.file.FinalNewline
 	o.lang, o.colors, o.origin = l.lang, l.colors, l.origin
@@ -135,7 +136,7 @@ func (s *State) loadFile(path, name string, fx flatte.Effects[State]) {
 					return // a rename or delete is taking this path elsewhere
 				}
 			}
-			f := l.openFile(path, err)
+			f := l.openFile(path, err, s.tabStops())
 			if now := s.files[path]; now != nil && now.ready() && now.doc.Dirty() {
 				f, err = now, nil // restored meanwhile, unsaved edits and all
 			} else if err != nil {
@@ -524,7 +525,7 @@ func (s *State) posAt(x, y int) buffer.Pos {
 	if g := s.gutterCols(f.doc.Lines()); x >= g {
 		dc = x - g + f.left
 	}
-	return buffer.Pos{Line: line, Col: editor.ColAt(f.doc.Line(line), dc)}
+	return buffer.Pos{Line: line, Col: f.doc.Tabs().ColAt(f.doc.Line(line), dc)}
 }
 
 // clickCode is a press at cell (x, y) of the code view: one click places the
@@ -624,7 +625,7 @@ func (s *State) caretCell() (x, y int, ok bool) {
 // caretX is p's cell across the code view, and whether it is in view.
 func (s *State) caretX(p buffer.Pos) (x int, ok bool) {
 	f := s.file
-	x = editor.DisplayCol(f.doc.Line(p.Line), p.Col) - f.left
+	x = f.doc.Tabs().DisplayCol(f.doc.Line(p.Line), p.Col) - f.left
 	if cols := s.textCols(); x < 0 || cols > 0 && x >= cols {
 		return 0, false
 	}

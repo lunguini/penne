@@ -2,29 +2,24 @@ package editor
 
 import (
 	"strings"
-	"sync/atomic"
 
 	"github.com/lunguini/penne/internal/buffer"
 )
 
-// DefaultTabWidth is the tab stops' distance unless SetTabWidth changes it.
-const DefaultTabWidth = 4
+// Tabs is the distance between tab stops, in display cells: a document's
+// (Doc.Tabs), so one setting reaches the documents it is given to and no
+// others. Outside 1 to 16 (the zero Tabs included) it is DefaultTabs.
+type Tabs int
 
-// tabWidth is the distance between tab stops, in display cells.
-var tabWidth atomic.Int32
+// DefaultTabs is the tab stops' distance unless a document is given another.
+const DefaultTabs Tabs = 4
 
-func init() { tabWidth.Store(DefaultTabWidth) }
-
-// TabWidth is the distance between tab stops, in display cells.
-func TabWidth() int { return int(tabWidth.Load()) }
-
-// SetTabWidth sets the distance between tab stops for every document (1
-// to 16; anything else is DefaultTabWidth). Views drawn after it use it.
-func SetTabWidth(n int) {
-	if n < 1 || n > 16 {
-		n = DefaultTabWidth
+// Width is the distance in cells, DefaultTabs for an unset or invalid t.
+func (t Tabs) Width() int {
+	if t < 1 || t > 16 {
+		return int(DefaultTabs)
 	}
-	tabWidth.Store(int32(n))
+	return int(t)
 }
 
 // TidyForSave readies the text for saving as one undoable edit: trim

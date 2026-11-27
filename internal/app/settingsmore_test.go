@@ -17,7 +17,6 @@ import (
 
 	"github.com/lunguini/penne/internal/buffer"
 	"github.com/lunguini/penne/internal/config"
-	"github.com/lunguini/penne/internal/editor"
 	"github.com/lunguini/penne/internal/term"
 	"github.com/lunguini/penne/internal/vcs"
 )
@@ -30,7 +29,6 @@ func onSettings(t *testing.T, group string) (*flatest.Driver[State], string) {
 	d.State().settings.group = group
 	d.Resize(settingsW, settingsH)
 	d.Settle()
-	t.Cleanup(func() { editor.SetTabWidth(editor.DefaultTabWidth) })
 	return d, root
 }
 
@@ -241,22 +239,30 @@ func TestTabWidthSetsTheStops(t *testing.T) {
 	freshSettings(t)
 	d, _ := onSettings(t, "editor")
 	s := d.State()
+	stops := func() int { // the open file's
+		for _, f := range s.files {
+			if f.ready() {
+				return f.doc.Tabs().Width()
+			}
+		}
+		return 0
+	}
 	clickID(t, d, kit.OptionID(setPrefix+keyTabWidth, 2))
-	if editor.TabWidth() != 8 {
-		t.Fatalf("tab width %d", editor.TabWidth())
+	if stops() != 8 {
+		t.Fatalf("tab width %d", stops())
 	}
 	clickID(t, d, kit.OptionID(setPrefix+keyTabWidth, 0))
-	if editor.TabWidth() != 2 || s.settings.cfg.Editor.TabWidth != 2 {
-		t.Fatalf("tab width %d (%d)", editor.TabWidth(), s.settings.cfg.Editor.TabWidth)
+	if stops() != 2 || s.settings.cfg.Editor.TabWidth != 2 {
+		t.Fatalf("tab width %d (%d)", stops(), s.settings.cfg.Editor.TabWidth)
 	}
 	clickID(t, d, kit.OptionID(setPrefix+keyTabWidth, 1))
-	if editor.TabWidth() != 4 || s.settings.cfg.Editor.TabWidth != 0 {
+	if stops() != 4 || s.settings.cfg.Editor.TabWidth != 0 {
 		t.Fatalf("the default is saved as itself: %d", s.settings.cfg.Editor.TabWidth)
 	}
 	// Loading a file's setting applies it.
 	s.applySettings(config.Settings{Editor: config.Editor{TabWidth: 3}})
-	if editor.TabWidth() != 3 {
-		t.Fatalf("loaded tab width %d", editor.TabWidth())
+	if stops() != 3 {
+		t.Fatalf("loaded tab width %d", stops())
 	}
 }
 

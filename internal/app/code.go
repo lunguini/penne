@@ -117,6 +117,7 @@ type codeStyle struct {
 	match     lipgloss.Style // a find match's background
 	caret     lipgloss.Style // a secondary cursor's cell, where carets are cells
 	line      color.Color    // the cursor's line's background (nil: not this line)
+	tabs      editor.Tabs    // the tab stops (zero: the default)
 }
 
 // codeLines renders the visible slice: a right-aligned gutter, then each
@@ -136,7 +137,7 @@ func (s *State) codeLines(p *theme.Palette, withCarets bool) string {
 		rows++ // the line the view is part way into at the bottom
 	}
 	pal := codePaletteOf(p)
-	st := codeStyle{kinds: pal.kinds, selection: bg(p.TextSelection), match: bg(p.Match), caret: lipgloss.NewStyle().Reverse(true)}
+	st := codeStyle{kinds: pal.kinds, selection: bg(p.TextSelection), match: bg(p.Match), caret: lipgloss.NewStyle().Reverse(true), tabs: s.tabStops()}
 	f := s.file
 	end := min(f.scroll+rows, f.doc.Lines())
 	sels := s.lineSelections(f.scroll, end, withCarets)
@@ -243,7 +244,7 @@ func renderRange(line string, from, to, col int, spans []syntax.Span, sel lineSe
 		for state, rest := -1, line[a:z]; rest != ""; {
 			var g string
 			g, rest, _, state = uniseg.FirstGraphemeClusterInString(rest, state)
-			next := editor.Advance(col, g)
+			next := st.tabs.Advance(col, g)
 			if g == "\t" {
 				g = strings.Repeat(" ", next-col)
 			}

@@ -8,6 +8,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/lunguini/penne/internal/editor"
+
 	"github.com/lunguini/flatte"
 	"github.com/lunguini/flatte/flatest"
 
@@ -174,7 +176,7 @@ func TestSaveResultLeavesReopenedBufferDirty(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	s.file = l.openFile("a.txt", nil)
+	s.file = l.openFile("a.txt", nil, editor.DefaultTabs)
 	s.files["a.txt"] = s.file
 	s.tabs = append(s.tabs, editorTab{path: "a.txt"})
 	s.focus.Select(int(PaneEditor))

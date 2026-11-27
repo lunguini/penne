@@ -20,12 +20,12 @@ type Row struct{ Start, Col int }
 // the row is full. Rows after the first are drawn indent cells in: the
 // line's leading whitespace, less where fewer than MinWrapCols columns
 // would stay. A width of 0 or less is no wrapping.
-func Wrap(line string, width int) (rows []Row, indent int) {
+func (t Tabs) Wrap(line string, width int) (rows []Row, indent int) {
 	rows = []Row{{}}
 	if width <= 0 {
 		return rows, 0
 	}
-	indent = min(DisplayCol(line, len(line)-len(trimIndent(line))), max(width-MinWrapCols, 0))
+	indent = min(t.DisplayCol(line, len(line)-len(trimIndent(line))), max(width-MinWrapCols, 0))
 	avail := width
 	rs, rc := 0, 0  // the row's start: byte, column
 	brk, bc := 0, 0 // the row's last break, after its start (brk > rs)
@@ -37,7 +37,7 @@ func Wrap(line string, width int) (rows []Row, indent int) {
 		g := graphemeAt(line, i)
 		next := col + 1
 		if len(g) > 1 || g[0] < ' ' || g[0] >= 0x7f {
-			next = Advance(col, g)
+			next = t.Advance(col, g)
 		}
 		space := g == " " || g == "\t"
 		if i > rs && (after || space) {
@@ -121,13 +121,13 @@ func RowEnd(line string, rows []Row, k int) int {
 
 // ColInRow is the byte of row k of line nearest display column dc of the
 // row (0 at the row's first character) without passing it, within the row.
-func ColInRow(line string, rows []Row, k, dc int) int {
+func (t Tabs) ColInRow(line string, rows []Row, k, dc int) int {
 	start := rows[k].Start
 	end := RowEnd(line, rows, k)
 	w, col := rows[k].Col, start
 	for col < end {
 		g := graphemeAt(line, col)
-		nw := Advance(w, g)
+		nw := t.Advance(w, g)
 		if nw-rows[k].Col > dc {
 			break
 		}

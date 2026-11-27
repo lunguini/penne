@@ -8,6 +8,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/lunguini/penne/internal/editor"
+
 	"github.com/lunguini/flatte"
 	"github.com/lunguini/flatte/flatest"
 
@@ -381,7 +383,7 @@ func TestKeptEditsReachAFileOpenedMeanwhile(t *testing.T) {
 	s := d.State()
 	s.tabs = []editorTab{{path: "a.txt"}}
 	l, err := loadFile(t.Context(), root, "a.txt", "")
-	s.files["a.txt"] = l.openFile("a.txt", err)
+	s.files["a.txt"] = l.openFile("a.txt", err, editor.DefaultTabs)
 	s.file = s.files["a.txt"]
 	d.Settle()
 	if f := d.State().file; !f.ready() || lineText(f, 0) != "PRECIOUS" {
