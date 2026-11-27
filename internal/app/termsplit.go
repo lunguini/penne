@@ -13,10 +13,10 @@ import (
 	"github.com/lunguini/penne/internal/term"
 )
 
-// maxTermPanes is how many panes the terminal panel splits into at most.
+// maxTermPanes is the most terminal panes in a workspace.
 const maxTermPanes = 8
 
-// termPane is one pane of the terminal panel: the terminal it shows and
+// termPane is one terminal pane: the terminal it shows and
 // how far its tabs are scrolled. Which terminals are in it is their own
 // (terminal.pane); the active pane is the current terminal's.
 type termPane struct {
@@ -24,12 +24,9 @@ type termPane struct {
 	scroll tabScroll
 }
 
-// Layout IDs in the terminal panel: pane 0's are the plain ones, pane i's
-// begin "tpane<i>:"; its split boxes' and borders' begin "t".
-const (
-	termPanePrefix = "tpane"
-	termSplitIDs   = "t"
-)
+// Terminal pane content IDs: pane 0's are plain; pane i's begin
+// "tpane<i>:".
+const termPanePrefix = "tpane"
 
 func tid(p int, base string) string {
 	if p == 0 {
@@ -102,53 +99,87 @@ func (t *terminals) show(tm *terminal) {
 	}
 }
 
-// split reports whether the panel has more than one pane.
-func (t *terminals) split() bool { return !t.splits.leaf() }
-
-// move puts tm in pane p, or in a new pane on zone's side of it. A pane
-// left without terminals closes.
-func (t *terminals) move(tm *terminal, p int, zone dropZone) {
+// moveTerminal puts tm in pane p, or in a new pane on zone's side of it.
+// A pane left without terminals closes.
+func (s *State) moveTerminal(tm *terminal, target splitRef, zone dropZone) {
+	t := &s.terms
 	from := tm.pane
 	switch zone {
 	case dropNone:
 		return
 	case dropInto:
-		tm.pane = p
+		if !target.Term || target.Pane >= len(t.panes) || len(t.in(target.Pane)) == 0 {
+			return
+		}
+		tm.pane = target.Pane
 	default:
-		leaves := t.splits.leaves()
-		if len(leaves) >= maxTermPanes || len(t.in(from)) < 2 && p == from {
+		if len(s.splits.leavesOf(true)) >= maxTermPanes || target.Term && len(t.in(from)) < 2 && target.Pane == from {
 			return // no room, or alone beside its own place
 		}
-		if !t.split() {
-			t.splits = leafBox(0)
-		}
-		n := len(leaves)
-		if !t.splits.insert(p, n, zone == dropTop || zone == dropBottom, zone == dropLeft || zone == dropTop) {
+		n := len(s.splits.leavesOf(true))
+		if !s.splits.insertRef(target, splitRef{Pane: n, Term: true}, zone == dropTop || zone == dropBottom, zone == dropLeft || zone == dropTop) {
 			return
 		}
 		*t.at(n) = termPane{}
 		tm.pane = n
 	}
 	t.show(tm)
-	t.prune(from)
+	s.pruneTerminalPane(from)
 }
 
-// prune closes pane p when no terminal is left in it.
-func (t *terminals) prune(p int) {
-	if !t.split() || len(t.in(p)) > 0 {
+// pruneTerminalPane closes pane p when no terminal is left in it.
+func (s *State) pruneTerminalPane(p int) {
+	t := &s.terms
+	if len(t.in(p)) > 0 || !slices.Contains(s.splits.leavesOf(true), p) {
 		return
 	}
-	t.splits.remove(p)
-	t.at(p)
+	for len(t.panes) <= p {
+		t.panes = append(t.panes, termPane{})
+	}
+	s.splits.removeRef(splitRef{Pane: p, Term: true})
 	t.panes = slices.Delete(t.panes, p, p+1)
 	for _, tm := range t.list {
 		if tm.pane > p {
 			tm.pane--
 		}
 	}
-	if t.splits.leaf() {
-		t.splits = splitBox{}
+}
+
+// ensureTerminalLeaf adds the default bottom terminal pane when the
+// workspace has none. Its weight matches the former panel's first-open size.
+func (s *State) ensureTerminalLeaf() {
+	if len(s.splits.leavesOf(true)) > 0 {
+		return
 	}
+	n := 0
+	if s.splits.empty() {
+		s.splits = termLeafBox(n)
+		return
+	}
+	frameH := s.frameH
+	if frameH <= 0 {
+		frameH = panelRows + minEditorRows + 2
+	}
+	termWeight := float64(s.termRows(frameH) + 1)
+	editorWeight := float64(max(frameH-int(termWeight)-1, minEditorRows))
+	if s.splits.Down {
+		total := 0.0
+		for _, k := range s.splits.Kids {
+			total += k.weight()
+		}
+		for i := range s.splits.Kids {
+			s.splits.Kids[i].Weight = editorWeight * s.splits.Kids[i].weight() / total
+		}
+		s.splits.Kids = append(s.splits.Kids, termLeafBox(n))
+		s.splits.Kids[len(s.splits.Kids)-1].Weight = termWeight
+		s.splits.Weight = editorWeight + termWeight
+		return
+	}
+	root := s.splits
+	root.Weight = editorWeight
+	terminal := termLeafBox(n)
+	terminal.Weight = termWeight
+	s.splits = splitBox{Down: true, Weight: editorWeight + termWeight, Kids: []splitBox{root, terminal}}
 }
 
 // splitTerminal opens a terminal in the folder of tm's, in a new pane on
@@ -161,13 +192,13 @@ func (s *State) splitTerminal(tm *terminal, zone dropZone, fx flatte.Effects[Sta
 		s.focus.Select(int(PaneTerminal))
 		return
 	}
-	if len(t.splits.leaves()) >= maxTermPanes {
+	if len(s.splits.leavesOf(true)) >= maxTermPanes {
 		return
 	}
 	p, was := tm.pane, t.shownIn(tm.pane)
 	t.show(tm)
 	fresh := s.startTerminal(tm.place(), "", fx)
-	t.move(fresh, p, zone)
+	s.moveTerminal(fresh, splitRef{Pane: p, Term: true}, zone)
 	t.at(p).shown = was
 	t.open = true
 	s.focus.Select(int(PaneTerminal))
@@ -193,12 +224,12 @@ func (s *State) termPaneMouse(m *flatte.MouseEvent, fx flatte.Effects[State]) bo
 	default:
 		return false
 	}
-	m.Target = base
 	tm := t.shownIn(p)
 	if tm == nil {
 		return false
 	}
 	if m.Button == flatte.MouseWheelUp || m.Button == flatte.MouseWheelDown {
+		m.Target = base
 		cur := t.cur
 		t.cur = slices.Index(t.list, tm)
 		s.terminalPress(*m, fx)
@@ -208,10 +239,15 @@ func (s *State) termPaneMouse(m *flatte.MouseEvent, fx flatte.Effects[State]) bo
 	if tm != t.current() {
 		t.show(tm)
 	}
-	if base == idTermHeader && !t.splits.onTop(p) {
-		s.focus.Select(int(PaneTerminal)) // only the top panes' headers drag the panel
-		return true
+	if base == idTermHeader {
+		if _, _, ok := s.splits.borderBeforeTerminal(p); !ok {
+			m.Target = base
+			s.focus.Select(int(PaneTerminal))
+			return true
+		}
+		return false
 	}
+	m.Target = base
 	return false
 }
 
@@ -221,10 +257,10 @@ func (s *State) termRect(id string) (layout.Rect, bool) {
 	return r, ok
 }
 
-// adoptTerms takes the panel's geometry from a layout.
+// adoptTerms takes terminal geometry from a layout.
 func (s *State) adoptTerms(rects map[string]layout.Rect, points map[string]layout.PointRect) {
 	t := &s.terms
-	for _, p := range t.splits.leaves() {
+	for _, p := range s.splits.leavesOf(true) {
 		for _, id := range []string{idTermBody, idTermBar, idTermTabs + ".view", idTermTabs + ".content"} {
 			if r, ok := rects[tid(p, id)]; ok {
 				s.rects[tid(p, id)] = r
@@ -242,37 +278,7 @@ func (s *State) adoptTerms(rects map[string]layout.Rect, points map[string]layou
 	}
 }
 
-// onTop reports whether pane p touches the top of the box; first and
-// topRight are the top corners' panes.
-func (b splitBox) onTop(p int) bool {
-	if b.leaf() {
-		return b.Pane == p
-	}
-	for i, k := range b.Kids {
-		if i > 0 && b.Down {
-			break
-		}
-		if k.onTop(p) {
-			return true
-		}
-	}
-	return false
-}
-
-func (b splitBox) first() int { return b.leaves()[0] }
-
-func (b splitBox) topRight() int {
-	for !b.leaf() {
-		if b.Down {
-			b = b.Kids[0]
-		} else {
-			b = b.Kids[len(b.Kids)-1]
-		}
-	}
-	return b.Pane
-}
-
-// termPaneNode draws pane pn of the panel: its header (the terminals' tabs)
+// termPaneNode draws terminal pane pn: its header (the terminals' tabs)
 // and the shown one's screen.
 func (s *State) termPaneNode(pn int, g bool, p *theme.Palette) layout.Node {
 	t := &s.terms
@@ -334,21 +340,27 @@ func (s *State) dragTermTab(m flatte.MouseEvent) {
 	if !g.hold.move(m) {
 		return
 	}
-	pane, zone := s.zoneAt(termSplitIDs, t.splits, x, y)
-	switch own := g.tm.pane == pane; {
-	case own && zone == dropInto, own && len(t.in(pane)) < 2,
-		zone != dropInto && len(t.splits.leaves()) >= maxTermPanes:
+	ref, zone := s.zoneAt(s.workspaceTree(), x, y)
+	switch {
+	case zone == dropInto && !ref.Term:
+		zone = dropNone
+	case zone == dropInto && ref.Pane == g.tm.pane:
+		zone = dropNone
+	case zone != dropInto && ref.Term && ref.Pane == g.tm.pane && len(t.in(g.tm.pane)) < 2:
+		zone = dropNone
+	case zone != dropInto && len(s.splits.leavesOf(true)) >= maxTermPanes:
 		zone = dropNone
 	}
 	// Along the strips a tab goes into that pane, never beside it.
-	for _, p := range t.splits.leaves() {
+	for _, p := range s.splits.leavesOf(true) {
 		if r, ok := s.rects[tid(p, idTermTabs+".view")]; ok && y >= float64(r.Y) && y < float64(r.Y+r.H) && x >= float64(r.X) && x < float64(r.X+r.W) {
-			if pane, zone = p, dropInto; p == g.tm.pane {
+			ref, zone = splitRef{Pane: p, Term: true}, dropInto
+			if p == g.tm.pane {
 				zone = dropNone
 			}
 		}
 	}
-	g.drop = tabDrop{pane: pane, zone: zone}
+	g.drop = tabDrop{pane: ref.Pane, term: ref.Term, zone: zone}
 }
 
 func (s *State) mouseTermTab(m flatte.MouseEvent, fx flatte.Effects[State]) bool {
@@ -372,7 +384,7 @@ func (s *State) mouseTermTab(m flatte.MouseEvent, fx flatte.Effects[State]) bool
 func (s *State) dropTermTab() {
 	g := s.termDrag
 	if g.hold.moved && slices.Contains(s.terms.list, g.tm) {
-		s.terms.move(g.tm, g.drop.pane, g.drop.zone)
+		s.moveTerminal(g.tm, splitRef{Pane: g.drop.pane, Term: g.drop.term}, g.drop.zone)
 	}
 }
 

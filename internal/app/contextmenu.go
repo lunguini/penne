@@ -357,7 +357,7 @@ func (s *State) terminalTabMenu(i int) []flatte.MenuItem {
 		items = append(items, s.reviewItems(sess)...)
 	}
 	id := strconv.Itoa(tm.id)
-	full := len(s.terms.splits.leaves()) >= maxTermPanes
+	full := len(s.splits.leavesOf(true)) >= maxTermPanes
 	items = append(items, menuSep, flatte.MenuItem{ID: "terminal.splitMenu", Label: "Split", Items: sideItems(actTermSplit, id, full)})
 	if len(s.terms.in(tm.pane)) > 1 {
 		items = append(items, flatte.MenuItem{ID: "terminal.moveMenu", Label: "Move to New Split", Items: sideItems(actTermMove, id, full)})
@@ -506,7 +506,7 @@ func (s *State) act(id string, fx flatte.Effects[State]) bool {
 			if act == actTermSplit {
 				s.splitTerminal(tm, zone, fx)
 			} else {
-				s.terms.move(tm, tm.pane, zone)
+				s.moveTerminal(tm, splitRef{Pane: tm.pane, Term: true}, zone)
 				s.focus.Select(int(PaneTerminal))
 			}
 			break

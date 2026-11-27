@@ -43,24 +43,52 @@ func TestFitBoxFitsNestedBoxes(t *testing.T) {
 	}
 }
 
-// A split layout not laid out yet (the terminal panel closed) is fitted
-// once it shows.
+// A workspace tree with hidden terminal leaves waits to be fitted until all
+// of its boxes are visible.
 func TestRestoredSharesWaitForTheirLayout(t *testing.T) {
 	s := New(t.TempDir())
-	s.terms.splits = splitBox{Weight: 1, Kids: []splitBox{{Pane: 0, Weight: 1000}, {Pane: 1, Weight: 1}}}
-	s.restore.fit = fitEditor | fitTerminals
+	s.splits = splitBox{Down: true, Weight: 1, Kids: []splitBox{
+		leafBox(0),
+		{Down: false, Weight: 1, Kids: []splitBox{{Pane: 0, Term: true, Weight: 1000}, {Pane: 1, Term: true, Weight: 1}}},
+	}}
+	s.restore.fit = fitWorkspace
 	s.fitRestored()
-	if s.restore.fit != fitTerminals {
-		t.Fatalf("fit %v: the unsplit editor is done, the terminals wait", s.restore.fit)
+	if s.restore.fit != fitWorkspace {
+		t.Fatalf("fit %v: hidden terminal leaves wait for their boxes", s.restore.fit)
 	}
+	s.terms.open = true
 	s.splitRects = map[string]layout.Rect{
-		termSplitIDs + splitBoxPrefix + "r":   {W: 81, H: 10},
-		termSplitIDs + splitBoxPrefix + "r.0": {W: 80, H: 10},
-		termSplitIDs + splitBoxPrefix + "r.1": {X: 81, W: 0, H: 10},
+		splitBoxPrefix + "r":     {W: 81, H: 30},
+		splitBoxPrefix + "r.0":   {W: 81, H: 19},
+		splitBoxPrefix + "r.1":   {W: 81, H: 10},
+		splitBoxPrefix + "r.1.0": {W: 40, H: 10},
+		splitBoxPrefix + "r.1.1": {X: 41, W: 40, H: 10},
 	}
 	s.fitRestored()
-	k := s.terms.splits.Kids
+	k := s.splits.Kids[1].Kids
 	if s.restore.fit != 0 || 80*k[1].weight()/(k[0].weight()+k[1].weight()) < minSplitCols-1e-9 {
 		t.Fatalf("fit %v, shares %+v", s.restore.fit, k)
+	}
+}
+
+func TestHiddenWorkspaceFitStillFitsEditorBoxes(t *testing.T) {
+	s := New(t.TempDir())
+	s.splits = splitBox{Down: true, Weight: 1, Kids: []splitBox{
+		{Down: false, Weight: 1, Kids: []splitBox{{Pane: 0, Weight: 1000}, {Pane: 1, Weight: 1}}},
+		termLeafBox(0),
+	}}
+	s.restore.fit = fitWorkspace
+	s.splitRects = map[string]layout.Rect{
+		splitBoxPrefix + "r":   {W: 60, H: 20},
+		splitBoxPrefix + "r.0": {W: 30, H: 20},
+		splitBoxPrefix + "r.1": {X: 31, W: 29, H: 20},
+	}
+	s.fitRestored()
+	editors := s.splits.Kids[0].Kids
+	if editors[1].weight()/editors[0].weight() < 0.2 {
+		t.Fatalf("hidden fit did not raise the narrow editor: %+v", editors)
+	}
+	if s.restore.fit != fitWorkspace || len(s.splits.leavesOf(true)) != 1 {
+		t.Fatalf("fit flag/leaves %v %+v", s.restore.fit, s.splits.refs())
 	}
 }

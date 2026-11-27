@@ -253,10 +253,12 @@ func fakeStart(t *testing.T) *[][]string {
 func withTerminal(t *testing.T, d *flatest.Driver[State]) (*terminal, *term.Queue) {
 	t.Helper()
 	s := d.State()
+	s.ensureTerminalLeaf()
 	q := term.NewQueue()
 	tm := &terminal{screen: term.NewScreen(80, 10, q)}
 	t.Cleanup(tm.screen.Close)
 	s.terms.list = append(s.terms.list, tm)
+	s.terms.show(tm)
 	s.terms.open = true
 	s.focus.Select(int(PaneTerminal))
 	d.Settle()

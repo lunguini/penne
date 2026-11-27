@@ -6,26 +6,115 @@ import "github.com/lunguini/flatte/flatui/layout"
 type fitting uint8
 
 const (
-	fitEditor fitting = 1 << iota
-	fitTerminals
+	fitWorkspace fitting = 1 << iota
 )
 
 // fitRestored fits restored split shares to the frame just laid out, each
 // split layout once it shows, so a layout kept from a larger frame leaves
 // no pane below the smallest size a drag leaves.
 func (s *State) fitRestored() {
-	if s.restore.fit&fitEditor != 0 && fitSplits("", &s.splits, s.splitRects) {
-		s.restore.fit &^= fitEditor
+	if s.restore.fit&fitWorkspace == 0 {
+		return
 	}
-	if s.restore.fit&fitTerminals != 0 && fitSplits(termSplitIDs, &s.terms.splits, s.splitRects) {
-		s.restore.fit &^= fitTerminals
+	if len(s.splits.leavesOf(true)) > 0 && !s.terms.open {
+		visible := s.workspaceTree()
+		if fitSplits("", &visible, s.splitRects) {
+			syncVisibleWeights(&s.splits, visible)
+		}
+		return // hidden terminal boxes still need fitting when they show
 	}
+	if fitSplits("", &s.splits, s.splitRects) {
+		s.restore.fit &^= fitWorkspace
+	}
+}
+
+// syncVisibleWeights copies fits made against a tree with hidden terminals
+// back into the corresponding editor boxes of the stored tree.
+func syncVisibleWeights(actual *splitBox, visible splitBox) bool {
+	projected := withoutTerminals(*actual)
+	if sameSplitShape(projected, visible) {
+		return copyProjectedWeights(actual, visible)
+	}
+	if actual.leaf() || actual.empty() {
+		return false
+	}
+	for i := range actual.Kids {
+		if syncVisibleWeights(&actual.Kids[i], visible) {
+			return true
+		}
+	}
+	return false
+}
+
+func copyProjectedWeights(actual *splitBox, visible splitBox) bool {
+	actual.Weight = visible.Weight
+	if visible.leaf() {
+		if actual.leaf() {
+			return refOf(*actual) == refOf(visible)
+		}
+		for i := range actual.Kids {
+			if !withoutTerminals(actual.Kids[i]).empty() {
+				return copyProjectedWeights(&actual.Kids[i], visible)
+			}
+		}
+		return false
+	}
+	if actual.leaf() || actual.empty() {
+		return false
+	}
+	first := -1
+	count := 0
+	for i := range actual.Kids {
+		if !withoutTerminals(actual.Kids[i]).empty() {
+			first, count = i, count+1
+		}
+	}
+	if count == 1 && !sameSplitShape(*actual, visible) {
+		actual.Kids[first].Weight = visible.Weight
+		return copyProjectedWeights(&actual.Kids[first], visible)
+	}
+	if actual.Down != visible.Down {
+		return false
+	}
+	visibleChild := 0
+	for i := range actual.Kids {
+		if withoutTerminals(actual.Kids[i]).empty() {
+			continue
+		}
+		if visibleChild >= len(visible.Kids) {
+			return false
+		}
+		child := visible.Kids[visibleChild]
+		actual.Kids[i].Weight = child.Weight
+		if !copyProjectedWeights(&actual.Kids[i], child) {
+			return false
+		}
+		visibleChild++
+	}
+	return visibleChild == len(visible.Kids)
+}
+
+func sameSplitShape(a, b splitBox) bool {
+	switch {
+	case a.empty() || b.empty():
+		return a.empty() && b.empty()
+	case a.leaf() || b.leaf():
+		return a.leaf() && b.leaf() && refOf(a) == refOf(b)
+	case a.Down != b.Down || len(a.Kids) != len(b.Kids):
+		return false
+	}
+	for i := range a.Kids {
+		if !sameSplitShape(a.Kids[i], b.Kids[i]) {
+			return false
+		}
+	}
+	return true
 }
 
 // fitSplits fits tree, laid out with IDs beginning ids, to its rects; it
 // reports false when the tree is split but not laid out (yet).
 func fitSplits(ids string, tree *splitBox, rects map[string]layout.Rect) bool {
-	if tree.leaf() {
+	if tree.leaf() || tree.empty() {
 		return true
 	}
 	root, ok := rects[ids+splitBoxPrefix+pathString(nil)]

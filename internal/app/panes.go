@@ -98,13 +98,21 @@ func (s *State) splitEditor(zone dropZone) {
 // makes it the active one. Not yet split, the editor becomes pane 0.
 func (s *State) addPane(at int, v editorView, down, before bool) {
 	if len(s.panes) == 0 {
-		s.panes, s.pane, s.splits = []editorView{{}}, 0, leafBox(0)
+		s.panes, s.pane = []editorView{{}}, 0
+		if len(s.splits.leavesOf(false)) == 0 {
+			if len(s.splits.refs()) == 0 {
+				s.splits = leafBox(0)
+			} else {
+				ref := s.splits.refs()[0]
+				_ = s.splits.insertRef(ref, splitRef{Pane: 0}, false, true)
+			}
+		}
 		at = 0
 	}
 	s.panes[s.pane] = s.liveView()
 	n := len(s.panes)
 	s.panes = append(s.panes, v)
-	s.splits.insert(at, n, down, before)
+	s.splits.insertRef(splitRef{Pane: at}, splitRef{Pane: n}, down, before)
 	s.pane = n
 	s.load(v)
 	s.tabRects = nil
@@ -164,7 +172,10 @@ func (s *State) closeActivePane() {
 	s.load(s.panes[s.pane])
 	s.tabRects = nil
 	if len(s.panes) == 1 {
-		s.panes, s.pane, s.splits = nil, 0, splitBox{}
+		s.panes, s.pane = nil, 0
+		if len(s.splits.leavesOf(true)) == 0 {
+			s.splits = leafBox(0)
+		}
 	}
 }
 
@@ -179,7 +190,7 @@ func (s *State) removePane(i int) {
 			p.pane--
 		}
 	}
-	s.splits.remove(i)
+	s.splits.removeRef(splitRef{Pane: i})
 	clear(s.paneBodies) // renumbered; the next layout has them
 	s.panes = append(s.panes[:i], s.panes[i+1:]...)
 }
@@ -272,43 +283,59 @@ func (s *State) scrollView(i int, lines float64) {
 	v.scroll, v.frac = int(whole), pos-whole
 }
 
-// editorArea is the editor's panes as split: the active one live, the
-// others drawn from their views (no caret, no find bar, IDs prefixed).
-// Every box is wrapped and ID'd (splitBoxPrefix), and held borders between
-// boxes resize them.
-func (s *State) editorArea(g bool, p *theme.Palette) layout.Node {
-	return splitLayout(s.splits, nil, "", g, func(i int, base layout.NodeBase) layout.Node {
-		pane := s.editorPane(g, p)
-		if i != s.pane && i < len(s.panes) {
-			pane = s.viewState(i, s.panes[i]).editorPane(g, p)
-		}
+// workspaceArea draws both pane kinds in their shared split tree. Hidden
+// terminal panes stay in state but are removed from this frame's tree.
+func (s *State) workspaceArea(g bool, p *theme.Palette) layout.Node {
+	tree := s.workspaceTree()
+	if tree.empty() {
+		tree = leafBox(0)
+	}
+	return splitLayout(tree, nil, g, func(ref splitRef, base layout.NodeBase) layout.Node {
 		hint := tabDrop{}
-		if s.tabDrag.hold.moved && s.drop.pane == i {
-			hint = s.drop
+		if d := s.drop; s.tabDrag.hold.moved && d.term == ref.Term && d.pane == ref.Pane {
+			hint = d
 		}
-		return dropHinted(hint, layout.Col{NodeBase: base, Children: []layout.Node{pane}}, g)
+		if d := s.termDrag.drop; s.termDrag.hold.moved && d.term == ref.Term && d.pane == ref.Pane {
+			hint = d
+		}
+		if ref.Term {
+			pane := layout.Col{NodeBase: base, Children: []layout.Node{s.termPaneNode(ref.Pane, g, p)}}
+			return dropHinted(hint, pane, g)
+		}
+		pane := s.editorPane(g, p)
+		if ref.Pane != s.pane && ref.Pane < len(s.panes) {
+			pane = s.viewState(ref.Pane, s.panes[ref.Pane]).editorPane(g, p)
+		}
+		box := layout.Col{NodeBase: base, Children: []layout.Node{pane}}
+		return dropHinted(hint, box, g)
 	})
 }
 
-// splitLayout draws box b at path: its panes as leaf draws them in the
-// node base it is given, with draggable borders between. Its IDs begin ids.
-func splitLayout(b splitBox, path []int, ids string, g bool, leaf func(pane int, base layout.NodeBase) layout.Node) layout.Node {
-	base := layout.NodeBase{ID: ids + splitBoxPrefix + pathString(path), W: layout.Grow(1), H: layout.Grow(1)}
+func (s *State) workspaceTree() splitBox {
+	if s.terms.open {
+		return s.splits
+	}
+	return withoutTerminals(s.splits)
+}
+
+// splitLayout draws one workspace box at path, with draggable borders.
+func splitLayout(b splitBox, path []int, g bool, leaf func(splitRef, layout.NodeBase) layout.Node) layout.Node {
+	base := layout.NodeBase{ID: splitBoxPrefix + pathString(path), W: layout.Grow(1), H: layout.Grow(1)}
 	if b.leaf() {
-		return leaf(b.Pane, base)
+		return leaf(refOf(b), base)
 	}
 	kids := make([]layout.Node, 0, 2*len(b.Kids))
 	for i, k := range b.Kids {
 		kp := append(slices.Clip(path), i)
 		if i > 0 {
-			id := ids + splitBorderPrefix + pathString(path) + ":" + strconv.Itoa(i)
+			id := splitBorderPrefix + pathString(path) + ":" + strconv.Itoa(i)
 			if b.Down {
 				kids = append(kids, hsplit(id, g))
 			} else {
 				kids = append(kids, vsplit(id, g))
 			}
 		}
-		n := splitLayout(k, kp, ids, g, leaf)
+		n := splitLayout(k, kp, g, leaf)
 		w := k.weight()
 		// The box's share along the split; it fills across it.
 		switch c := n.(type) {

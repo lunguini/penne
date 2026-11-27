@@ -411,7 +411,7 @@ func (s *State) adoptLayout(rects map[string]layout.Rect, points map[string]layo
 	if s.rects == nil {
 		s.rects = map[string]layout.Rect{}
 	}
-	for _, id := range []string{idTreePane, idSessionsPane, idTermPanel, idEditorBar, idTabs + ".view", idTabs + ".content", idSettingsView, idSettingsContent, idSettingsGroups, idSideLeft, idSideRight, idRailLeft, idRailRight, idChangesView, idChangesContent, idAgentsView, idAgentsContent} {
+	for _, id := range []string{idTreePane, idSessionsPane, idEditorBar, idTabs + ".view", idTabs + ".content", idSettingsView, idSettingsContent, idSettingsGroups, idSideLeft, idSideRight, idRailLeft, idRailRight, idChangesView, idChangesContent, idAgentsView, idAgentsContent} {
 		if r, ok := rects[id]; ok {
 			s.rects[id] = r
 		}
@@ -424,7 +424,7 @@ func (s *State) adoptLayout(rects map[string]layout.Rect, points map[string]layo
 	}
 	clear(s.splitRects)
 	for id, r := range rects {
-		if strings.HasPrefix(id, splitBoxPrefix) || strings.HasPrefix(id, termSplitIDs+splitBoxPrefix) {
+		if strings.HasPrefix(id, splitBoxPrefix) {
 			if s.splitRects == nil {
 				s.splitRects = map[string]layout.Rect{}
 			}

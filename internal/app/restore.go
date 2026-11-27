@@ -162,8 +162,6 @@ func (s *State) snapshot() restore.Workspace {
 			}
 			w.Panes = append(w.Panes, p)
 		}
-		sp := splitOut(s.splits)
-		w.Splits = &sp
 	}
 	for path, f := range s.files {
 		if !f.ready() {
@@ -197,10 +195,12 @@ func (s *State) snapshot() restore.Workspace {
 	for _, tm := range s.terms.list { // ended shells too: they come back fresh, history kept
 		w.Terms = append(w.Terms, restore.Term{Dir: tm.dir, Label: tm.label, History: tm.histName, Pane: tm.pane})
 	}
-	if s.terms.split() {
-		sp := splitOut(s.terms.splits)
-		w.TermSplits = &sp
-		for p := range s.terms.splits.leaves() {
+	if len(s.splits.refs()) > 1 || len(s.splits.leavesOf(true)) > 0 {
+		sp := splitOut(s.splits)
+		w.Layout = &sp
+	}
+	if len(s.splits.leavesOf(true)) > 1 {
+		for _, p := range s.splits.leavesOf(true) {
 			w.TermShown = append(w.TermShown, slices.Index(s.terms.list, s.terms.shownIn(p)))
 		}
 	}
@@ -360,42 +360,160 @@ func (s *State) applyState(w restore.Workspace, terms bool, fx flatte.Effects[St
 			tm := s.startTerminal(t.Dir, t.History, fx)
 			tm.label = t.Label
 		}
-		if len(s.terms.list) > 0 {
-			s.restoreTermSplits(w)
-			s.terms.show(s.terms.list[min(max(w.Term, 0), len(s.terms.list)-1)])
-			s.terms.open = w.TermOpen
-		}
 	}
+	if terms && len(s.terms.list) > 0 {
+		s.restoreTermPanes(w)
+		s.terms.show(s.terms.list[min(max(w.Term, 0), len(s.terms.list)-1)])
+		s.terms.open = w.TermOpen
+	}
+	s.restoreWorkspaceLayout(w, terms)
 }
 
-// restoreTermSplits puts the restored terminals back in their panes, if
-// every saved pane has one.
-func (s *State) restoreTermSplits(w restore.Workspace) {
+// restoreTermPanes puts the restored terminals back in their saved panes.
+// Invalid pane indexes fall back to one terminal pane.
+func (s *State) restoreTermPanes(w restore.Workspace) {
 	t := &s.terms
-	if w.TermSplits == nil || len(t.list) != len(w.Terms) {
+	if len(t.list) != len(w.Terms) {
 		return
 	}
 	n := 0
 	held := map[int]bool{}
 	for _, tm := range w.Terms {
-		if tm.Pane < 0 {
-			return
+		if tm.Pane < 0 || tm.Pane >= maxTermPanes {
+			n = 1
+			break
 		}
 		held[tm.Pane] = true
 		n = max(n, tm.Pane+1)
 	}
-	if n < 2 || n > maxTermPanes || len(held) != n {
-		return
+	if n == 0 {
+		n = 1
 	}
-	t.splits = splitsIn(w.TermSplits, n)
+	if len(held) != n {
+		n = 1
+		held = map[int]bool{0: true}
+	}
+	t.panes = make([]termPane, n)
 	for i, tm := range t.list {
-		tm.pane = w.Terms[i].Pane
+		pane := w.Terms[i].Pane
+		if pane < 0 || pane >= n || !held[pane] {
+			pane = 0
+		}
+		tm.pane = pane
 	}
 	for p, i := range w.TermShown {
 		if p < n && i >= 0 && i < len(t.list) && t.list[i].pane == p {
 			t.at(p).shown = t.list[i]
 		}
 	}
+}
+
+// restoreWorkspaceLayout loads the shared tree or converts the two legacy
+// trees into the old editor-above-terminal arrangement.
+func (s *State) restoreWorkspaceLayout(w restore.Workspace, terms bool) {
+	editorN := len(s.panes)
+	if editorN == 0 {
+		switch {
+		case len(w.Panes) > 0:
+			editorN = len(w.Panes)
+		case w.Layout != nil && len(splitIn(*w.Layout).leavesOf(false)) == 0 && len(w.Tabs) == 0 && w.Path == "":
+			editorN = 0
+		default:
+			editorN = 1
+		}
+	}
+	termN := 0
+	if terms {
+		termN = len(s.terms.panes)
+	}
+	if w.Layout != nil {
+		b := splitIn(*w.Layout)
+		if !terms {
+			b = withoutTerminals(b)
+		}
+		if validWorkspaceTree(b, editorN, termN) {
+			s.splits = b
+			s.restore.fit = fitWorkspace
+			return
+		}
+	}
+	editor := splitsIn(w.Splits, editorN)
+	if terms && termN > 0 {
+		var terminals splitBox
+		if w.TermSplits != nil {
+			terminals = splitsIn(w.TermSplits, termN)
+			markTermTree(&terminals)
+		} else if termN == 1 {
+			terminals = termLeafBox(0)
+		} else {
+			terminals = splitBox{Weight: 1}
+			for i := range termN {
+				terminals.Kids = append(terminals.Kids, termLeafBox(i))
+			}
+		}
+		frameH := s.frameH
+		if frameH <= 0 {
+			frameH = panelRows + minEditorRows + 2
+		}
+		rows := s.sizes.terminal().termRows
+		if rows <= 0 {
+			rows = s.termRows(frameH)
+		}
+		termWeight := float64(rows + 1)
+		editorWeight := float64(max(frameH-rows-2, minEditorRows))
+		editor.Weight, terminals.Weight = editorWeight, termWeight
+		s.splits = splitBox{Down: true, Weight: editorWeight + termWeight, Kids: []splitBox{editor, terminals}}
+	} else {
+		s.splits = editor
+	}
+	s.restore.fit = fitWorkspace
+}
+
+func markTermTree(b *splitBox) {
+	if b.leaf() {
+		b.Term = true
+		return
+	}
+	for i := range b.Kids {
+		markTermTree(&b.Kids[i])
+	}
+}
+
+func validWorkspaceTree(b splitBox, editors, terminals int) bool {
+	if b.empty() {
+		return editors == 0 && terminals == 0
+	}
+	if !validSplitShape(b) {
+		return false
+	}
+	seenEditor, seenTerminal := make(map[int]bool), make(map[int]bool)
+	for _, ref := range b.refs() {
+		seen := seenEditor
+		n := editors
+		if ref.Term {
+			seen, n = seenTerminal, terminals
+		}
+		if ref.Pane < 0 || ref.Pane >= n || seen[ref.Pane] {
+			return false
+		}
+		seen[ref.Pane] = true
+	}
+	return len(seenEditor) == editors && len(seenTerminal) == terminals
+}
+
+func validSplitShape(b splitBox) bool {
+	if b.leaf() {
+		return true
+	}
+	if b.empty() || len(b.Kids) < 2 {
+		return false
+	}
+	for _, child := range b.Kids {
+		if !validSplitShape(child) {
+			return false
+		}
+	}
+	return true
 }
 
 func tabsIn(tabs []restore.Tab) []editorTab {
@@ -517,7 +635,7 @@ func (s *State) restoreView(f *openFile) {
 }
 
 func sizesOut(z paneSizes) restore.Sizes {
-	return restore.Sizes{TreeW: restore.Cells(z.treeW), SessionsW: restore.Cells(z.sessionsW), TermRows: restore.Cells(z.termRows), StackL: restore.Cells(z.stackL), StackR: restore.Cells(z.stackR), SettingsW: restore.Cells(z.settingsW)}
+	return restore.Sizes{TreeW: restore.Cells(z.treeW), SessionsW: restore.Cells(z.sessionsW), StackL: restore.Cells(z.stackL), StackR: restore.Cells(z.stackR), SettingsW: restore.Cells(z.settingsW)}
 }
 
 func sizesIn(z restore.Sizes) paneSizes {
@@ -536,11 +654,11 @@ func (s *State) applySizes(w restore.Workspace) {
 	if s.sizes.window {
 		s.sizes.paneSizes, s.sizes.other = win, term
 	}
-	s.restore.fit = fitEditor | fitTerminals
+	s.restore.fit = fitWorkspace
 }
 
 func splitOut(b splitBox) restore.Split {
-	out := restore.Split{Down: b.Down, Pane: b.Pane, Weight: restore.Share(b.Weight)}
+	out := restore.Split{Down: b.Down, Pane: b.Pane, Weight: restore.Share(b.Weight), Term: b.Term}
 	for _, k := range b.Kids {
 		out.Kids = append(out.Kids, splitOut(k))
 	}
@@ -548,7 +666,7 @@ func splitOut(b splitBox) restore.Split {
 }
 
 func splitIn(s restore.Split) splitBox {
-	b := splitBox{Down: s.Down, Pane: s.Pane, Weight: float64(s.Weight)}
+	b := splitBox{Down: s.Down, Pane: s.Pane, Weight: float64(s.Weight), Term: s.Term}
 	for _, k := range s.Kids {
 		b.Kids = append(b.Kids, splitIn(k))
 	}

@@ -11,19 +11,18 @@ import (
 	"github.com/lunguini/flatte"
 	"github.com/lunguini/flatte/flatui/kit"
 	"github.com/lunguini/flatte/flatui/layout"
-	"github.com/lunguini/flatte/theme"
 
 	"github.com/lunguini/penne/internal/term"
 )
 
-// Layout IDs of the terminal panel.
+// Layout IDs inside a terminal pane.
 const (
-	idTermPanel = "term"
-	idTermBody  = "term.body"
-	idTermBar   = "term.bar"
+	idTermBody   = "term.body"
+	idTermBar    = "term.bar"
+	idTermHeader = "term.header"
 )
 
-// terminal is one shell in the panel: its process, the screen its output
+// terminal is one shell in a workspace pane: its process, the screen output
 // draws, and the scope its output stream and exit watch run in (cancelled
 // when it is closed).
 type terminal struct {
@@ -32,7 +31,7 @@ type terminal struct {
 	screen  *term.Screen
 	proc    *term.Proc
 	scope   *flatte.Scope
-	pane    int // the panel pane it is in
+	pane    int // the terminal pane it is in
 	exited  bool
 	code    int
 	err     error // failed to start
@@ -80,8 +79,7 @@ func (tm *terminal) scrollBack(n int) {
 	tm.back = min(max(tm.back+n, 0), tm.screen.Scrollback())
 }
 
-// terminals is the panel: open or not, its terminals, which is shown, and
-// the size its body was laid out at (cells).
+// terminals holds the terminal panes, current terminal, and open state.
 type terminals struct {
 	reflow     *flatte.Scope // the pending reflow of large terminals (reflowLater)
 	reflowDue  bool          // a terminal waits for one
@@ -91,9 +89,8 @@ type terminals struct {
 	nextID     int
 	cols, rows int // the active pane's size
 
-	// panes are the panel's panes when split, arranged by splits.
-	panes  []termPane
-	splits splitBox
+	// panes are terminal-specific state; the workspace tree arranges them.
+	panes []termPane
 
 	hover      *terminal
 	hoverSpan  term.Span
@@ -107,8 +104,7 @@ type terminals struct {
 	pointing *flatte.Scope
 }
 
-// panelRows is the panel's share of the editor column when nothing has
-// laid it out yet.
+// panelRows is the default terminal body size before a frame is laid out.
 const panelRows = 12
 
 // shell is what a new terminal runs: the user's login shell.
@@ -132,9 +128,7 @@ var startTerm = func(argv []string, dir string, env []string, cols, rows int, in
 	return term.Start(term.Spec{Argv: argv, Dir: dir, Env: env, Cols: cols, Rows: rows}, in)
 }
 
-// toggleTerminal is ⌘J / Ctrl+`: open the panel (starting a shell the first
-// time) and focus it; from the terminal, hand focus back to the editor; from
-// elsewhere with the panel open, focus it.
+// toggleTerminal opens the terminal panes if needed and focuses them.
 func (s *State) toggleTerminal(fx flatte.Effects[State]) {
 	t := &s.terms
 	switch {
@@ -150,7 +144,7 @@ func (s *State) toggleTerminal(fx flatte.Effects[State]) {
 	s.focus.Select(int(PaneTerminal))
 }
 
-// hideTerminal closes the panel; its shells keep running.
+// hideTerminal hides the panes; their shells keep running.
 func (s *State) hideTerminal() {
 	s.terms.open = false
 	if s.focused() == PaneTerminal {
@@ -166,6 +160,7 @@ func (s *State) newTerminal(fx flatte.Effects[State]) {
 
 // newTerminalIn starts a shell in dir and shows it.
 func (s *State) newTerminalIn(dir string, fx flatte.Effects[State]) *terminal {
+	s.ensureTerminalLeaf()
 	return s.startTerminal(dir, "", fx)
 }
 
@@ -292,7 +287,7 @@ func (s *State) requestCloseTerminal(i int, fx flatte.Effects[State]) {
 }
 
 // closeTerminal ends terminal i (hanging up its shell) and removes it,
-// deleting its shell history when forget says; the panel hides when none
+// deleting its shell history when forget says; the panes hide when none
 // are left.
 func (s *State) closeTerminal(i int, forget bool) {
 	t := &s.terms
@@ -331,7 +326,7 @@ func (s *State) closeTerminal(i int, forget bool) {
 		}
 	}
 	t.show(cur)
-	t.prune(tm.pane)
+	s.pruneTerminalPane(tm.pane)
 	if len(t.list) == 0 {
 		t.cur = 0
 		s.hideTerminal()
@@ -398,7 +393,7 @@ func (s *State) adoptTermSize(p int, r layout.Rect) {
 
 // terminalKey handles a key while the terminal has focus. Everything goes
 // to the shell (Tab, Esc, Ctrl+letters included) except Penne's own
-// bindings: the panel toggle, and ⌘ shortcuts in a window.
+// bindings: the terminal toggle and ⌘ shortcuts in a window.
 func (s *State) terminalKey(k flatte.KeyEvent, fx flatte.Effects[State]) {
 	tm := s.terms.current()
 	switch {
@@ -468,28 +463,8 @@ func (s *State) closeAllTerminals() {
 	}
 }
 
-// terminalPanel draws the terminals under the editor: one pane, or several
-// as split, each with its tabs and the screen of the one it shows.
-func (s *State) terminalPanel(g bool, frameH int, p *theme.Palette) layout.Node {
-	var kid layout.Node
-	leaf := func(pn int, base layout.NodeBase) layout.Node {
-		d := s.termDrag
-		hint := tabDrop{}
-		if d.hold.moved && d.drop.pane == pn {
-			hint = d.drop
-		}
-		return dropHinted(hint, layout.Col{NodeBase: base, Children: []layout.Node{s.termPaneNode(pn, g, p)}}, g)
-	}
-	kid = splitLayout(s.terms.splits, nil, termSplitIDs, g, leaf)
-	return layout.Col{
-		NodeBase: layout.NodeBase{ID: idTermPanel, W: layout.Grow(1), H: layout.Fixed(s.termRows(frameH) + 1)},
-		Children: []layout.Node{kid},
-	}
-}
-
 // termHeader is pane pn's header, a kit.PaneHeader: the caption (the first
-// pane's), its terminals' tabs, then the exit hint and its actions; the top
-// panes' are also the panel's splitter.
+// pane's), its terminals' tabs, then the exit hint and its actions.
 func (s *State) termHeader(pn int, tm *terminal, active, g bool) layout.Node {
 	t := &s.terms
 	var actions []layout.Node
@@ -499,11 +474,11 @@ func (s *State) termHeader(pn int, tm *terminal, active, g bool) layout.Node {
 	if tm != nil {
 		actions = append(actions, termSplitAction(pn))
 	}
-	if t.splits.topRight() == pn {
+	if s.splits.topRightTerminal() == pn {
 		actions = append(actions, kit.Action{ID: idTermHide, Icon: layout.IconChevronDown, Glyph: "▾", Tooltip: "Hide the terminal  ⌘J"}.Layout())
 	}
 	h := kit.PaneHeader{ID: tid(pn, idTermHeader), Active: active, Bare: true, Body: s.termTabs(pn, active, g), Actions: actions}
-	if t.splits.first() == pn {
+	if s.splits.firstTerminal() == pn {
 		h.Title = "Terminal"
 	}
 	header := h.Layout().(layout.Row)
@@ -511,7 +486,7 @@ func (s *State) termHeader(pn int, tm *terminal, active, g bool) layout.Node {
 		header.Children = header.Children[1:] // no room kept for a caption
 		header.PadLeft = 1                    // nor the caption's inset: the tabs start the bar
 	}
-	if t.splits.onTop(pn) {
+	if _, _, ok := s.splits.borderBeforeTerminal(pn); ok {
 		header.Box.Resize = layout.ResizeRows
 	}
 	if tm != nil && tm == t.pointed {
@@ -541,7 +516,7 @@ func (tm *terminal) name() string {
 	return filepath.Base(tm.argv[0])
 }
 
-// terminalPress handles a press or wheel over the terminal panel. A ⌘-press
+// terminalPress handles a press or wheel over a terminal pane. A ⌘-press
 // opens the file the text there names. A program
 // that asked for the mouse gets it (Shift keeps it for Penne, as in other
 // terminals); otherwise the wheel scrolls back through the scrollback, or,
@@ -604,7 +579,7 @@ func (s *State) terminalPress(m flatte.MouseEvent, fx flatte.Effects[State]) {
 }
 
 func (s *State) mouseTerminalArea(m flatte.MouseEvent, fx flatte.Effects[State]) bool {
-	if m.Target != idTermBody && m.Target != idTermPanel && m.Target != idTermBar {
+	if m.Target != idTermBody && m.Target != idTermBar {
 		return false
 	}
 	if m.Button == flatte.MouseLeft || m.Button == flatte.MouseMiddle || m.Button == flatte.MouseRight {

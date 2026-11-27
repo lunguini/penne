@@ -2,7 +2,7 @@ package app
 
 import (
 	"slices"
-	"strings"
+	"strconv"
 
 	"github.com/lunguini/flatte"
 	"github.com/lunguini/flatte/flatui/layout"
@@ -12,9 +12,9 @@ import (
 // along the split and their weights when the press came, and where it was.
 type splitDrag struct {
 	hold   pointerHold
-	ids    string // which split: the editor's or the terminals'
 	path   []int
-	i      int // the border is before Kids[i]
+	left   int
+	right  int
 	down   bool
 	a, b   float64
 	wa, wb float64
@@ -30,27 +30,52 @@ const (
 // moves it, a double-click shares the room evenly. It reports whether the
 // press was on one.
 func (s *State) startSplitBorder(m flatte.MouseEvent) bool {
-	ids, target := "", m.Target
-	if rest, ok := strings.CutPrefix(target, termSplitIDs+splitBorderPrefix); ok {
-		ids, target = termSplitIDs, splitBorderPrefix+rest
+	target := m.Target
+	if p, base := termPaneOf(target); base == idTermHeader {
+		path, i, ok := s.splits.borderBeforeTerminal(p)
+		if !ok {
+			return false
+		}
+		target = splitBorderPrefix + pathString(path) + ":" + strconv.Itoa(i)
 	}
 	path, i, ok := borderOf(target)
 	if !ok {
 		return false
 	}
-	box := s.splitTree(ids).at(path)
-	if box == nil || box.leaf() || i >= len(box.Kids) {
+	visible := s.workspaceTree()
+	visibleBox := visible.at(path)
+	if visibleBox == nil || visibleBox.leaf() || i >= len(visibleBox.Kids) {
 		return true
 	}
-	ka, kb := &box.Kids[i-1], &box.Kids[i]
+	actualPath := path
+	if !s.terms.open {
+		var ok bool
+		actualPath, ok = s.splits.pathOfVisible(path)
+		if !ok {
+			return true
+		}
+	}
+	box := s.splits.at(actualPath)
+	if box == nil || box.leaf() {
+		return true
+	}
+	left, right := i-1, i
+	if !s.terms.open {
+		children := box.visibleChildren()
+		if i >= len(children) {
+			return true
+		}
+		left, right = children[i-1], children[i]
+	}
+	ka, kb := &box.Kids[left], &box.Kids[right]
 	if m.Clicks == 2 {
 		w := (ka.weight() + kb.weight()) / 2
 		ka.Weight, kb.Weight = w, w
 		return true
 	}
-	ra := s.splitRects[ids+splitBoxPrefix+pathString(append(slices.Clip(path), i-1))]
-	rb := s.splitRects[ids+splitBoxPrefix+pathString(append(slices.Clip(path), i))]
-	d := splitDrag{ids: ids, path: path, i: i, down: box.Down, a: float64(ra.W), b: float64(rb.W), wa: ka.weight(), wb: kb.weight()}
+	ra := s.splitRects[splitBoxPrefix+pathString(append(slices.Clip(path), i-1))]
+	rb := s.splitRects[splitBoxPrefix+pathString(append(slices.Clip(path), i))]
+	d := splitDrag{path: actualPath, left: left, right: right, down: box.Down, a: float64(ra.W), b: float64(rb.W), wa: ka.weight(), wb: kb.weight()}
 	if box.Down {
 		d.a, d.b = float64(ra.H), float64(rb.H)
 	}
@@ -59,22 +84,14 @@ func (s *State) startSplitBorder(m flatte.MouseEvent) bool {
 	return true
 }
 
-// splitTree is the split layout whose layout IDs begin ids.
-func (s *State) splitTree(ids string) *splitBox {
-	if ids == termSplitIDs {
-		return &s.terms.splits
-	}
-	return &s.splits
-}
-
 // dragSplitBorder follows the pointer with a held border.
 func (s *State) dragSplitBorder(m flatte.MouseEvent) {
 	d := s.splitDrag
 	if !d.hold.move(m) {
 		return
 	}
-	box := s.splitTree(d.ids).at(d.path)
-	if box == nil || box.leaf() || d.i >= len(box.Kids) {
+	box := s.splits.at(d.path)
+	if box == nil || box.leaf() || d.left < 0 || d.right >= len(box.Kids) {
 		return
 	}
 	x, y := m.Point()
@@ -88,8 +105,8 @@ func (s *State) dragSplitBorder(m flatte.MouseEvent) {
 	}
 	a := min(max(d.a+pos-origin, least), total-least)
 	w := d.wa + d.wb
-	box.Kids[d.i-1].Weight = w * a / total
-	box.Kids[d.i].Weight = w - box.Kids[d.i-1].Weight
+	box.Kids[d.left].Weight = w * a / total
+	box.Kids[d.right].Weight = w - box.Kids[d.left].Weight
 }
 
 // dropZone is where a dragged tab would land on a pane: into it, or a new
@@ -108,6 +125,7 @@ const (
 // tabDrop is the pane and zone under a tab dragged off the strip.
 type tabDrop struct {
 	pane int
+	term bool
 	zone dropZone
 }
 
@@ -115,43 +133,43 @@ type tabDrop struct {
 // tab to make a new split.
 const dropEdge = 0.25
 
-// zoneAt is the pane of a split at (x, y) and the zone of it there.
-func (s *State) zoneAt(ids string, tree splitBox, x, y float64) (int, dropZone) {
-	for _, i := range tree.leaves() {
-		path, ok := tree.pathOf(i)
+// zoneAt is the pane of the workspace tree at (x, y) and its drop zone.
+func (s *State) zoneAt(tree splitBox, x, y float64) (splitRef, dropZone) {
+	for _, ref := range tree.refs() {
+		path, ok := tree.pathOfRef(ref)
 		if !ok {
 			continue
 		}
-		r, ok := s.splitRects[ids+splitBoxPrefix+pathString(path)]
+		r, ok := s.splitRects[splitBoxPrefix+pathString(path)]
 		if !ok || r.W <= 0 || r.H <= 0 || x < float64(r.X) || x >= float64(r.X+r.W) || y < float64(r.Y) || y >= float64(r.Y+r.H) {
 			continue
 		}
 		fx, fy := (x-float64(r.X))/float64(r.W), (y-float64(r.Y))/float64(r.H)
 		switch edge := min(fx, 1-fx, fy, 1-fy); {
 		case edge >= dropEdge:
-			return i, dropInto
+			return ref, dropInto
 		case edge == fx:
-			return i, dropLeft
+			return ref, dropLeft
 		case edge == 1-fx:
-			return i, dropRight
+			return ref, dropRight
 		case edge == fy:
-			return i, dropTop
+			return ref, dropTop
 		}
-		return i, dropBottom
+		return ref, dropBottom
 	}
-	return 0, dropNone
+	return splitRef{}, dropNone
 }
 
 // dropAt is where the dragged tab would land at (x, y).
 func (s *State) dropAt(x, y float64) tabDrop {
-	i, zone := s.zoneAt("", s.splits, x, y)
-	if zone == dropInto && (i == s.pane || !s.split()) {
+	ref, zone := s.zoneAt(s.workspaceTree(), x, y)
+	if zone == dropInto && (ref.Term || ref.Pane == s.pane) {
 		return tabDrop{} // its own pane: the strip reorders
 	}
-	if zone == dropNone || zone != dropInto && (len(s.tabs) < 2 && i == s.pane || len(s.panes) >= maxPanes) {
+	if zone == dropNone || zone != dropInto && (len(s.tabs) < 2 && !ref.Term && ref.Pane == s.pane || len(s.panes) >= maxPanes) {
 		return tabDrop{} // nowhere, a lone tab beside its own pane, or no room
 	}
-	return tabDrop{pane: i, zone: zone}
+	return tabDrop{pane: ref.Pane, term: ref.Term, zone: zone}
 }
 
 // dropTab moves the dragged tab where s.drop says: into another pane, or
@@ -159,6 +177,16 @@ func (s *State) dropAt(x, y float64) tabDrop {
 func (s *State) dropTab() {
 	g, d := s.tabDrag, s.drop
 	if d.zone == dropNone || g.at < 0 || g.at >= len(s.tabs) {
+		return
+	}
+	if d.zone == dropInto && d.term {
+		return
+	}
+	if d.zone == dropInto {
+		if d.pane >= len(s.panes) {
+			return
+		}
+	} else if _, ok := s.splits.pathOfRef(splitRef{Pane: d.pane, Term: d.term}); !ok {
 		return
 	}
 	tab := s.tabs[g.at]
@@ -177,13 +205,19 @@ func (s *State) dropTab() {
 			}
 		}
 	}
-	if !s.split() {
-		s.panes, s.pane, s.splits = []editorView{{}}, 0, leafBox(0)
-	}
 	from := s.pane
-	s.panes[from] = src
+	if len(s.panes) == 0 {
+		s.panes = []editorView{src}
+		s.pane = 0
+		from = 0
+	} else {
+		s.panes[from] = src
+	}
 	to := d.pane
 	if d.zone == dropInto {
+		if d.term || to >= len(s.panes) {
+			return
+		}
 		v := &s.panes[to]
 		if !slices.ContainsFunc(v.tabs, func(t editorTab) bool { return t.path == tab.path }) {
 			v.tabs = append(v.tabs, tab)
@@ -192,7 +226,10 @@ func (s *State) dropTab() {
 	} else {
 		n := len(s.panes)
 		s.panes = append(s.panes, moved)
-		s.splits.insert(to, n, d.zone == dropTop || d.zone == dropBottom, d.zone == dropLeft || d.zone == dropTop)
+		if !s.splits.insertRef(splitRef{Pane: d.pane, Term: d.term}, splitRef{Pane: n}, d.zone == dropTop || d.zone == dropBottom, d.zone == dropLeft || d.zone == dropTop) {
+			s.panes = s.panes[:len(s.panes)-1]
+			return
+		}
 		to = n
 	}
 	if len(rest) == 0 {
@@ -206,7 +243,10 @@ func (s *State) dropTab() {
 	s.tabRects = nil
 	s.focus.Select(int(PaneEditor))
 	if len(s.panes) == 1 {
-		s.panes, s.pane, s.splits = nil, 0, splitBox{}
+		s.panes, s.pane = nil, 0
+		if len(s.splits.leavesOf(true)) == 0 {
+			s.splits = leafBox(0)
+		}
 	}
 }
 

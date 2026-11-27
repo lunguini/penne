@@ -49,7 +49,7 @@ func TestSplitIDs(t *testing.T) {
 	if p, i, ok := borderOf(splitBorderPrefix + "r.1:2"); !ok || !slices.Equal(p, []int{1}) || i != 2 {
 		t.Errorf("border: %v %d %v", p, i, ok)
 	}
-	for _, bad := range []string{"esplit:r:0", "esplit:x:1", "esplit:r.a:1", "tab:1"} {
+	for _, bad := range []string{splitBorderPrefix + "r:0", splitBorderPrefix + "x:1", splitBorderPrefix + "r.a:1", "tab:1"} {
 		if _, _, ok := borderOf(bad); ok {
 			t.Errorf("%q read as a border", bad)
 		}

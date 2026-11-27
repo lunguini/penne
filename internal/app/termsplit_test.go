@@ -29,7 +29,7 @@ func noShells(t *testing.T) {
 
 func panesOf(s *State) string {
 	var out []string
-	for _, p := range s.terms.splits.leaves() {
+	for _, p := range s.splits.leavesOf(true) {
 		var tabs []string
 		for _, i := range s.terms.in(p) {
 			n := strconv.Itoa(i)
@@ -61,13 +61,13 @@ func TestSplitTerminals(t *testing.T) {
 	d, s := termDriver(t)
 	d.Send(cmdChord('\\'))
 	d.Settle()
-	if got := panesOf(s); got != "0* | 1*" || s.terms.splits.Down || s.split() {
-		t.Fatalf("⌘\\: %q, down %v, editor split %v", got, s.terms.splits.Down, s.split())
+	if got := panesOf(s); got != "0* | 1*" || s.splits.at([]int{1}) == nil || s.splits.at([]int{1}).Down || s.split() {
+		t.Fatalf("⌘\\: %q, tree %+v, editor split %v", got, s.splits, s.split())
 	}
 	d.Send(cmdChord('\\', flatte.ModShift))
 	d.Settle()
-	if got := panesOf(s); got != "0* | 1* | 2*" || !s.terms.splits.Kids[1].Down {
-		t.Fatalf("⇧⌘\\: %q %+v", got, s.terms.splits)
+	if got := panesOf(s); got != "0* | 1* | 2*" || !s.splits.at([]int{1, 1}).Down {
+		t.Fatalf("⇧⌘\\: %q %+v", got, s.splits)
 	}
 	d.Send(flatte.MenuEvent{ID: mSplitLeft})
 	d.Settle()
@@ -98,8 +98,8 @@ func TestSplitTerminals(t *testing.T) {
 		s.closeTerminal(s.terms.cur, true)
 		d.Settle()
 	}
-	if s.terms.split() || panesOf(s) != "0*" {
-		t.Fatalf("closed down to %q, split %v", panesOf(s), s.terms.split())
+	if len(s.splits.leavesOf(true)) != 1 || panesOf(s) != "0*" {
+		t.Fatalf("closed down to %q, panes %v", panesOf(s), s.splits.leavesOf(true))
 	}
 	if c, _ := s.terms.list[0].screen.Size(); c <= c0 {
 		t.Errorf("the last terminal stayed %d wide", c)
@@ -112,7 +112,7 @@ func TestTerminalSplitLimit(t *testing.T) {
 	for range maxTermPanes + 2 {
 		d.Send(cmdChord('\\'))
 	}
-	if n := len(s.terms.splits.leaves()); n != maxTermPanes || len(s.terms.list) != maxTermPanes {
+	if n := len(s.splits.leavesOf(true)); n != maxTermPanes || len(s.terms.list) != maxTermPanes {
 		t.Fatalf("%d panes, %d terminals", n, len(s.terms.list))
 	}
 }
@@ -188,15 +188,15 @@ func TestDraggingATerminalTab(t *testing.T) {
 	d.Send(cmdKey('t'))
 	d.Settle()
 	tab := s.rects[termTabPrefix+"0"]
-	area := s.splitRects[termSplitIDs+splitBoxPrefix+"r"]
+	area := s.splitRects[splitBoxPrefix+"r.1"]
 	dragFrom(d, tab.X+1, tab.Y, area.X+area.W-2, area.Y+area.H/2)
 	if got := panesOf(s); got != "1* | 0*" {
 		t.Fatalf("to the right edge: %q", got)
 	}
 	tab = s.rects[termTabPrefix+"0"]
-	left := s.splitRects[termSplitIDs+splitBoxPrefix+"r.0"]
+	left := s.splitRects[splitBoxPrefix+"r.1.0"]
 	dragFrom(d, tab.X+1, tab.Y, left.X+left.W/2, left.Y+left.H/2)
-	if got := panesOf(s); got != "0* 1" || s.terms.split() {
+	if got := panesOf(s); got != "0* 1" || len(s.splits.leavesOf(true)) != 1 {
 		t.Fatalf("back into the left pane: %q", got)
 	}
 	// A click alone moves nothing.
@@ -212,9 +212,9 @@ func TestTerminalSplitBorder(t *testing.T) {
 	d, s := termDriver(t)
 	d.Send(cmdChord('\\'))
 	d.Settle()
-	before := s.splitRects[termSplitIDs+splitBoxPrefix+"r.0"]
+	before := s.splitRects[splitBoxPrefix+"r.1.0"]
 	dragFrom(d, before.X+before.W, before.Y+2, before.X+before.W-10, before.Y+2)
-	after := s.splitRects[termSplitIDs+splitBoxPrefix+"r.0"]
+	after := s.splitRects[splitBoxPrefix+"r.1.0"]
 	if after.W != before.W-10 {
 		t.Fatalf("width %d, was %d", after.W, before.W)
 	}
@@ -227,7 +227,7 @@ func TestTerminalSplitsAreRestored(t *testing.T) {
 	d.Send(cmdKey('t'))
 	d.Settle()
 	w := s.snapshot()
-	if len(w.TermShown) != 2 || w.Terms[2].Pane != 1 || w.TermSplits == nil {
+	if len(w.TermShown) != 2 || w.Terms[2].Pane != 1 || w.Layout == nil || w.Splits != nil || w.TermSplits != nil {
 		t.Fatalf("snapshot %+v %+v", w.Terms, w.TermShown)
 	}
 	for _, broken := range []bool{false, true} {

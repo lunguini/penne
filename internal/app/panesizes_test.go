@@ -103,10 +103,10 @@ func TestDraggedSplitSharesAreKeptWhenTheDragEnds(t *testing.T) {
 	pull(d, left.X+left.W, left.Y+left.H/2, left.X+left.W+10, left.Y+left.H/2)
 	d.Settle()
 	w := savedState(t, dir, root)
-	if w.Splits == nil || len(w.Splits.Kids) != 2 || !(w.Splits.Kids[0].Weight > w.Splits.Kids[1].Weight) {
-		t.Fatalf("kept splits %+v", w.Splits)
+	if w.Layout == nil || len(w.Layout.Kids) != 2 || !(w.Layout.Kids[0].Weight > w.Layout.Kids[1].Weight) {
+		t.Fatalf("kept layout %+v", w.Layout)
 	}
-	if got := float64(w.Splits.Kids[0].Weight); got != s.splits.Kids[0].Weight {
+	if got := float64(w.Layout.Kids[0].Weight); got != s.splits.Kids[0].Weight {
 		t.Fatalf("kept share %v, shown %v", got, s.splits.Kids[0].Weight)
 	}
 }
@@ -129,12 +129,12 @@ func TestWindowAndTerminalKeepTheirOwnSizes(t *testing.T) {
 	s.sizes.treeW, s.sizes.sessionsW = 40, 33
 	d.Send(flatte.QuitRequest{})
 	w := savedState(t, dir, root)
-	if w.Sizes != (restore.Sizes{TreeW: 20, TermRows: 6}) || w.Window == nil || *w.Window != (restore.Sizes{TreeW: 40, SessionsW: 33}) {
+	if w.Sizes != (restore.Sizes{TreeW: 20}) || w.Window == nil || *w.Window != (restore.Sizes{TreeW: 40, SessionsW: 33}) {
 		t.Fatalf("kept terminal %+v window %+v", w.Sizes, w.Window)
 	}
 
 	d = launch(t, root)
-	if z := d.State().sizes.paneSizes; z != (paneSizes{treeW: 20, termRows: 6}) {
+	if z := d.State().sizes.paneSizes; z != (paneSizes{treeW: 20}) {
 		t.Fatalf("terminal sizes %+v", z)
 	}
 	inWindow(d)
@@ -287,14 +287,13 @@ func TestHiddenPanesKeepTheirSize(t *testing.T) {
 	pull(d, x, y, x+7, y)
 	d.Frame()
 	want := s.rects[idTreePane].W
-	s.sizes.termRows = 9 // the terminal is closed
 	d.Send(flatte.MenuEvent{ID: mToggleFiles})
 	d.Frame()
 	if !s.hideTree {
 		t.Fatal("the files pane did not hide")
 	}
 	d.Send(flatte.QuitRequest{})
-	if w := savedState(t, dir, root); !w.HideTree || int(w.TreeW) != want || w.TermRows != 9 || w.TermOpen {
+	if w := savedState(t, dir, root); !w.HideTree || int(w.TreeW) != want || w.TermRows != 0 || w.TermOpen {
 		t.Fatalf("kept %+v", w)
 	}
 
@@ -307,8 +306,5 @@ func TestHiddenPanesKeepTheirSize(t *testing.T) {
 	d.Frame()
 	if got := s.rects[idTreePane].W; got != want {
 		t.Fatalf("shown again %d columns, want %d", got, want)
-	}
-	if got := s.termRows(s.frameH); got != 9 {
-		t.Fatalf("terminal rows %d, want 9", got)
 	}
 }

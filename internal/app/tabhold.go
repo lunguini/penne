@@ -69,7 +69,7 @@ func (s *State) pointerCloseTerm(i int, close func()) {
 		return
 	}
 	p := t.list[i].pane
-	in, panes := t.in(p), len(t.splits.leaves())
+	in, panes := t.in(p), len(s.splits.leavesOf(true))
 	strip := tid(p, idTermTabs)
 	crowded := s.termTabsCrowded(p)
 	hold := s.holdTabs(strip, slices.Index(in, i), crowded)
@@ -77,7 +77,7 @@ func (s *State) pointerCloseTerm(i int, close func()) {
 		hold = nil
 	}
 	close()
-	if len(t.in(p)) == len(in)-1 && len(t.splits.leaves()) == panes && len(t.list) > 0 {
+	if len(t.in(p)) == len(in)-1 && len(s.splits.leavesOf(true)) == panes && len(t.list) > 0 {
 		t.at(p).scroll.hold = hold
 	}
 }
@@ -136,7 +136,7 @@ func (s *State) adoptTabs(rects map[string]layout.Rect, points map[string]layout
 		for i := 0; take(pre+idTabs, pre+tabPrefix+strconv.Itoa(i)); i++ {
 		}
 	}
-	for _, p := range s.terms.splits.leaves() {
+	for _, p := range s.splits.leavesOf(true) {
 		for _, i := range s.terms.in(p) {
 			take(tid(p, idTermTabs), termTabPrefix+strconv.Itoa(i))
 		}

@@ -11,8 +11,6 @@ import (
 const (
 	idSplitTree     = "split.tree"     // files | editor
 	idSplitSessions = "split.sessions" // editor | agents
-	idSplitTerm     = "split.term"     // editor above the terminal
-	idTermHeader    = "term.header"    // the terminal panel's header drags too
 	idSplitSettings = "split.settings" // the settings groups | the page
 )
 
@@ -23,7 +21,6 @@ const (
 	splitNone split = iota
 	splitTree
 	splitSessions
-	splitTerm
 	splitStackL
 	splitStackR
 	splitSettings
@@ -92,8 +89,6 @@ func splitFor(target string) split {
 		return splitTree
 	case idSplitSessions:
 		return splitSessions
-	case idSplitTerm, idTermHeader:
-		return splitTerm
 	case idSplitStackL:
 		return splitStackL
 	case idSplitStackR:
@@ -119,8 +114,6 @@ func (s *State) startSplit(m flatte.MouseEvent) bool {
 			z.treeW = 0
 		case splitSessions:
 			z.sessionsW = 0
-		case splitTerm:
-			z.termRows = 0
 		case splitStackL:
 			z.stackL = 0
 		case splitStackR:
@@ -140,8 +133,6 @@ func (s *State) startSplit(m flatte.MouseEvent) bool {
 		d.start = s.stackRows(sp == splitStackL, s.frameH)
 	case splitSettings:
 		d.start = s.rects[idSettingsGroups].W
-	case splitTerm:
-		d.start = s.rects[idTermPanel].H - 1 // less the header
 	}
 	d.hold.press(m, moveDragThreshold)
 	return true
@@ -171,8 +162,6 @@ func (s *State) dragSplit(m flatte.MouseEvent) {
 		z.treeW = clamp(d.start+dx, minTreeW, max(w/2, minTreeW))
 	case splitSessions:
 		z.sessionsW = clamp(d.start-dx, minSessionsW, max(w/2, minSessionsW))
-	case splitTerm:
-		z.termRows = clamp(d.start-dy, minTermRows, max(h-minEditorRows-8, minTermRows))
 	case splitStackL:
 		z.stackL = d.start - dy
 		z.stackL = s.stackRows(true, h)
@@ -236,6 +225,8 @@ func (s *State) sessionsShown(frameW int) bool {
 	return frameW >= sessionsHideBelow && !s.hideSessions
 }
 
+// termRows is the former panel size used for its first-open weight and
+// legacy workspace migration.
 func (s *State) termRows(frameH int) int {
 	if s.sizes.termRows > 0 {
 		return clamp(s.sizes.termRows, minTermRows, max(frameH-minEditorRows-8, minTermRows))
@@ -252,8 +243,7 @@ func vsplit(id string, g bool) layout.Node {
 	return rule{NodeBase: layout.NodeBase{ID: id, W: layout.Fixed(1), H: layout.Grow(1)}, glyph: "│"}
 }
 
-// hsplit is the draggable border above the terminal panel (a window's; a
-// terminal drags the panel header instead).
+// hsplit is a draggable horizontal border between workspace boxes.
 func hsplit(id string, g bool) layout.Node {
 	if !g {
 		return hrule(g)

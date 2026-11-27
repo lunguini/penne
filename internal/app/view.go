@@ -68,10 +68,7 @@ var (
 // never mutates it.
 func View(s *State, ctx flatte.RenderContext) flatte.Frame {
 	g, pal := ctx.Graphical, palette(ctx)
-	var editorCol = s.editorArea(g, pal)
-	if s.terms.open {
-		editorCol = layout.Col{NodeBase: layout.NodeBase{W: layout.Grow(1)}, Children: []layout.Node{editorCol, hsplit(idSplitTerm, g), s.terminalPanel(g, ctx.Height, pal)}}
-	}
+	var editorCol = s.workspaceArea(g, pal)
 	var cols []layout.Node
 	if g {
 		cols = append(cols, s.toolBar(true))

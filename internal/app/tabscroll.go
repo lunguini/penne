@@ -95,7 +95,7 @@ func (s *State) revealTabs() {
 		s.tabScroll.reveal(s.file.path, s.tabRects[i], s.rects[idTabs+".view"], s.rects[idTabs+".content"])
 	}
 	t := &s.terms
-	for _, p := range t.splits.leaves() {
+	for _, p := range s.splits.leavesOf(true) {
 		tm := t.shownIn(p)
 		if tm == nil {
 			continue

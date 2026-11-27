@@ -36,40 +36,116 @@ func borderX(t *testing.T, d *flatest.Driver[State], n int) (x, y int) {
 }
 
 func TestDraggingTheTerminalBorderResizesIt(t *testing.T) {
-	withShell(t, `read x`)
+	noShells(t)
 	d := flatest.StartWith(App(New(fixture)), flatest.Options{Width: 120, Height: 40})
 	t.Cleanup(d.Close)
 	d.Settle()
 	s := d.State()
 	d.Send(cmdJ())
-	before := s.rects[idTermPanel].H
+	before := s.rects[idTermBody].H
 	x, y := textAt(t, d, "TERMINAL")
 	drag(d, x, y, x, y-6) // up: taller
 	d.Frame()
-	if got := s.rects[idTermPanel].H; got != before+6 {
-		t.Fatalf("panel height %d → %d, want +6", before, got)
+	if got := s.rects[idTermBody].H; got != before+6 {
+		t.Fatalf("terminal body height %d → %d, want +6", before, got)
 	}
-	if s.terms.rows != s.rects[idTermPanel].H-1 {
-		t.Fatalf("the shell's size (%d rows) did not follow the panel (%d)", s.terms.rows, s.rects[idTermPanel].H-1)
+	if s.terms.rows != s.rects[idTermBody].H {
+		t.Fatalf("terminal size is %d rows, body is %d", s.terms.rows, s.rects[idTermBody].H)
 	}
-	// Way down: no smaller than the minimum; way up: the editor keeps its rows.
+	// Way down: the editor and terminal pane keep their minimum sizes.
 	_, y = textAt(t, d, "TERMINAL")
 	drag(d, x, y, x, y+100)
 	d.Frame()
-	if got := s.rects[idTermPanel].H - 1; got != minTermRows {
-		t.Fatalf("dragged down to %d rows, want the minimum %d", got, minTermRows)
+	if got := s.rects[idTermBody].H; got < minSplitLines-1 {
+		t.Fatalf("dragged down to %d rows, want at least %d", got, minSplitLines-1)
 	}
 	_, y = textAt(t, d, "TERMINAL")
 	drag(d, x, y, x, 0)
 	if s.editorRows < minEditorRows {
 		t.Fatalf("the editor was squeezed to %d rows", s.editorRows)
 	}
-	// Double-click puts it back.
+	// Double-click evens the two boxes.
 	_, y = textAt(t, d, "TERMINAL")
 	d.Send(flatte.MouseEvent{X: x, Y: y, Button: flatte.MouseLeft, Action: flatte.MousePress, Clicks: 2})
 	d.Frame()
-	if got := s.rects[idTermPanel].H; got != before {
-		t.Fatalf("double-click: height %d, want the default %d", got, before)
+	if a, b := s.splits.Kids[0].weight(), s.splits.Kids[1].weight(); a != b {
+		t.Fatalf("double-click shares %v and %v, want even", a, b)
+	}
+	s.closeAllTerminals()
+}
+
+func TestTerminalHeaderResizesTheBorderAboveItsPane(t *testing.T) {
+	d, s := termDriver(t)
+	d.Send(flatte.MenuEvent{ID: mSplitDown})
+	d.Settle()
+	d.Frame()
+	before := s.rects[tid(1, idTermBody)].H
+	path, _ := s.splits.pathOfRef(splitRef{Pane: 1, Term: true})
+	pane := s.splitRects[splitBoxPrefix+pathString(path)]
+	x, y := pane.X+2, pane.Y+1
+	header := tid(1, idTermHeader)
+	beforeWeight := s.splits.Kids[2].weight()
+	s.mouse(flatte.MouseEvent{X: x, Y: y, Target: header, Button: flatte.MouseLeft, Action: flatte.MousePress}, flatte.Effects[State]{})
+	s.mouse(flatte.MouseEvent{X: x, Y: y - 3, Target: header, Button: flatte.MouseLeft, Action: flatte.MouseMotion}, flatte.Effects[State]{})
+	s.mouse(flatte.MouseEvent{X: x, Y: y - 3, Target: header, Button: flatte.MouseLeft, Action: flatte.MouseRelease}, flatte.Effects[State]{})
+	d.Frame()
+	if got := s.rects[tid(1, idTermBody)].H; got <= before || s.splits.Kids[2].weight() <= beforeWeight {
+		t.Fatalf("terminal pane 1 body height %d, was %d; weight %v, was %v", got, before, s.splits.Kids[2].weight(), beforeWeight)
+	}
+	s.closeAllTerminals()
+}
+
+func TestTerminalResizeSignalsAfterMovingToEditorEdge(t *testing.T) {
+	withShell(t, `trap 'stty size; echo RESIZED' WINCH; read x; echo EXITED`)
+	withState(t)
+	root := restoreRoot(t, map[string]string{"a.txt": "a\n", "b.txt": "b\n"})
+	d := launch(t, root)
+	t.Cleanup(d.Close)
+	d.Resize(160, 50)
+	openAll(t, d, "a.txt", "b.txt")
+	s := d.State()
+	d.Send(cmdChord('\\'))
+	d.Settle()
+	d.Send(cmdJ())
+	d.Frame()
+	tm := s.terms.current()
+	beforeCols, _ := tm.screen.Size()
+	tab := s.rects[termTabPrefix+"0"]
+	path, _ := s.splits.pathOfRef(splitRef{Pane: 0})
+	editor := s.splitRects[splitBoxPrefix+pathString(path)]
+	drag(d, tab.X+1, tab.Y, editor.X+editor.W-1, editor.Y+editor.H/2)
+	d.Frame()
+	afterCols, _ := tm.screen.Size()
+	if afterCols >= beforeCols {
+		t.Fatalf("terminal width did not follow the move: %d → %d", beforeCols, afterCols)
+	}
+	d.Send(key(flatte.KeyEnter))
+	settle(t, d)
+	if text := tm.screen.Text(); !strings.Contains(text, "RESIZED") {
+		t.Fatalf("shell did not receive SIGWINCH after the move:\n%s", text)
+	}
+	s.closeAllTerminals()
+}
+
+func TestHiddenTerminalLeavesKeepEditorBorderRouting(t *testing.T) {
+	d, s := termDriver(t)
+	openAll(t, d, "a.txt")
+	s.focus.Select(int(PaneEditor))
+	d.Send(cmdChord('\\'))
+	d.Settle()
+	s.hideTerminal()
+	d.Frame()
+	editors := &s.splits.Kids[0]
+	beforeLeft, beforeRight := editors.Kids[0].Weight, editors.Kids[1].Weight
+	terminalWeight := s.splits.Kids[1].Weight
+	left := s.splitRects[splitBoxPrefix+"r.0"]
+	pull(d, left.X+left.W, left.Y+left.H/2, left.X+left.W+8, left.Y+left.H/2)
+	d.Settle()
+	if s.splits.Kids[1].Weight != terminalWeight {
+		t.Fatalf("editor border changed the hidden terminal weight: %v → %v", terminalWeight, s.splits.Kids[1].Weight)
+	}
+	if editors.Kids[0].Weight == beforeLeft || editors.Kids[1].Weight == beforeRight {
+		t.Fatalf("editor border did not change its own shares: %+v", editors.Kids)
 	}
 	s.closeAllTerminals()
 }

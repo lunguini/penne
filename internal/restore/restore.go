@@ -32,8 +32,9 @@ type Workspace struct {
 	// it was last seen); Pane is the active one.
 	Panes []Pane `json:"panes,omitempty"`
 	Pane  int    `json:"pane,omitempty"`
-	// Splits is how the panes are arranged (none: side by side, as before
-	// splits could nest).
+	// Layout is the shared editor and terminal pane tree.
+	Layout *Split `json:"layout,omitempty"`
+	// Splits is the legacy editor-only tree, kept for migration.
 	Splits *Split `json:"splits,omitempty"`
 
 	Views   map[string]View   `json:"views,omitempty"`   // where each open file was
@@ -53,8 +54,8 @@ type Workspace struct {
 	TermOpen bool              `json:",omitempty"`
 	Terms    []Term            `json:"terms,omitempty"`
 	Term     int               `json:"term,omitempty"` // the current terminal
-	// TermSplits is how the terminal panel's panes are arranged (none: one
-	// pane), TermShown the terminal each shows.
+	// TermSplits is a legacy terminal-only tree. TermShown remains to keep
+	// the selected terminal in each pane.
 	TermSplits *Split `json:"termSplits,omitempty"`
 	TermShown  []int  `json:"termShown,omitempty"`
 
@@ -78,17 +79,18 @@ type Pane struct {
 	View View   `json:"view"`
 }
 
-// Split is a box of the editor's split layout: pane Pane, or Kids side by
-// side or, Down, stacked, each with its share of the room.
+// Split is a pane of the shared layout, or Kids side by side or, Down,
+// stacked, each with its share of the room. Term selects terminal panes.
 type Split struct {
 	Down   bool    `json:"down,omitempty"`
 	Kids   []Split `json:"kids,omitempty"`
 	Pane   int     `json:"pane,omitempty"`
 	Weight Share   `json:"weight,omitempty"`
+	Term   bool    `json:"term,omitempty"`
 }
 
-// Sizes are the sizes the user dragged the panes to, in cells (0: the
-// default): the files and agents panes' widths and the terminal's rows.
+// Sizes are the sizes the user dragged the panes to, in cells. TermRows is
+// kept for reading workspaces written before Layout.
 type Sizes struct {
 	TreeW, SessionsW, TermRows Cells `json:",omitempty"`
 	// StackL and StackR are a side's lower pane's rows when two stack.

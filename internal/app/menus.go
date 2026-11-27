@@ -186,7 +186,7 @@ func Menus(s *State) []flatte.Menu {
 func (s *State) splitItems(term bool) []flatte.MenuItem {
 	what, off := "Editor", !s.canSplit()
 	if term {
-		what, off = "Terminal", len(s.terms.splits.leaves()) >= maxTermPanes
+		what, off = "Terminal", len(s.splits.leavesOf(true)) >= maxTermPanes
 	}
 	return []flatte.MenuItem{
 		{ID: mSplit, Label: "Split " + what + " Right", Keys: []flatte.KeyEvent{cmdChord('\\')}, Disabled: off},
