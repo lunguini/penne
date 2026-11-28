@@ -6,9 +6,12 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/lunguini/penne/internal/restore"
 	"github.com/lunguini/penne/internal/vcs"
+	"github.com/lunguini/penne/internal/workspace"
 
 	"github.com/lunguini/flatte"
+	"github.com/lunguini/flatte/flatest"
 )
 
 func TestAddFolderBrowsesAnotherProject(t *testing.T) {
@@ -185,5 +188,56 @@ func TestAWorktreeBesideItsRepositoryIsNamedByItsFolder(t *testing.T) {
 	s.nameFolders()
 	if a.name != "x · a" || b.name != "x · b" {
 		t.Fatalf("names %q, %q", a.name, b.name)
+	}
+}
+
+func TestProjectSectionsKeepTheirExpansionAcrossRelaunch(t *testing.T) {
+	withState(t)
+	root := restoreRoot(t, map[string]string{"main.txt": "main"})
+	closed := realPath(restoreRoot(t, map[string]string{"closed.txt": "closed"}))
+	open := realPath(restoreRoot(t, map[string]string{"open.txt": "open"}))
+	d := launch(t, root)
+	d.Send(flatte.MenuEvent{ID: mAddFolder})
+	d.Answer(flatte.DialogResult{Paths: []string{closed, open}})
+	d.Settle()
+	for _, id := range []string{rootID, closed} {
+		d.State().selectTreeID(id)
+		d.Send(key(flatte.KeyLeft))
+	}
+	for range 2 {
+		d.Send(flatte.QuitRequest{})
+		d = launch(t, root)
+		s := d.State()
+		if !hasRow(s, closed) || !hasRow(s, rootID) || s.expanded(closed) || s.expanded(rootID) || !s.expanded(open) {
+			t.Fatalf("reopened project rows %v", rowIDs(s))
+		}
+	}
+}
+
+func TestRestoreProjectSectionsBeforeWorkspaceScan(t *testing.T) {
+	root := restoreRoot(t, map[string]string{"a.txt": "a"})
+	other := realPath(restoreRoot(t, map[string]string{"b.txt": "b"}))
+	for _, tc := range []struct {
+		name     string
+		closed   []string
+		wantOpen bool
+	}{
+		{name: "legacy workspace", wantOpen: true},
+		{name: "collapsed workspace", closed: []string{rootID}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s := New(root)
+			a := App(s)
+			a.Init = func(s *State, fx flatte.Effects[State]) {
+				s.applyState(restore.Workspace{Folders: []string{other}, CollapsedProjects: tc.closed}, false, fx)
+			}
+			d := flatest.Start(a, 160)
+			defer d.Close()
+			d.Settle()
+			s.applyScan(workspace.Scan(root, 0))
+			if s.expanded(rootID) != tc.wantOpen || !s.expanded(other) {
+				t.Fatalf("rows after workspace scan %v", rowIDs(s))
+			}
+		})
 	}
 }

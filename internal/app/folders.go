@@ -89,7 +89,7 @@ func (s *State) rootNodes() []flatui.TreeNode {
 		return own
 	}
 	s.dirs[rootID] = true
-	s.expandable[rootID] = true
+	s.expandable[rootID] = len(own) > 0
 	s.repos[rootID] = s.entries.Repo
 	nodes := []flatui.TreeNode{{ID: rootID, Label: baseName(s.rootAbs()), Children: own}}
 	for _, f := range s.folders {
@@ -185,6 +185,10 @@ func (s *State) addFolder(path, reveal string, fx flatte.Effects[State]) {
 	s.rebuildTree()
 	if first {
 		s.expand(rootID)
+		if !s.expandable[rootID] {
+			// The workspace scan may still be in flight.
+			s.treeWatch.pendingExpanded[rootID] = true
+		}
 	}
 	s.expand(path)
 	s.selectTreeID(path)

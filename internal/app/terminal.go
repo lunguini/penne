@@ -56,6 +56,17 @@ type terminal struct {
 	anchor term.Pos
 }
 
+// restoreDir follows the local shell even when its prompt does not emit OSC 7.
+func (tm *terminal) restoreDir() string {
+	if dir := tm.proc.Directory(); dir != "" {
+		return dir
+	}
+	if tm.screen != nil {
+		return tm.place()
+	}
+	return tm.dir
+}
+
 // feed applies output; a view scrolled back stays on the lines it shows
 // as new ones push older ones into the scrollback. It reports a bell rung.
 func (tm *terminal) feed(b []byte) bool {

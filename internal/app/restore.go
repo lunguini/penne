@@ -141,6 +141,11 @@ func (s *State) snapshot() restore.Workspace {
 	for _, f := range s.folders {
 		w.Folders = append(w.Folders, f.path)
 	}
+	for _, row := range s.tree.VisibleRows() {
+		if row.Depth == 0 && s.isSection(row.ID) && !row.Expanded && !s.treeWatch.pendingExpanded[row.ID] {
+			w.CollapsedProjects = append(w.CollapsedProjects, row.ID)
+		}
+	}
 	for id, side := range s.toolSides {
 		if w.Sides == nil {
 			w.Sides = map[string]string{}
@@ -203,7 +208,7 @@ func (s *State) snapshot() restore.Workspace {
 		}
 	}
 	for _, tm := range s.terms.list { // ended shells too: they come back fresh, history kept
-		w.Terms = append(w.Terms, restore.Term{Dir: tm.dir, Label: tm.label, History: tm.histName, Pane: tm.pane})
+		w.Terms = append(w.Terms, restore.Term{Dir: tm.restoreDir(), Label: tm.label, History: tm.histName, Pane: tm.pane})
 	}
 	if len(s.splits.refs()) > 1 || len(s.splits.leavesOf(true)) > 0 {
 		sp := splitOut(s.splits)
@@ -342,6 +347,14 @@ func (s *State) applyState(w restore.Workspace, terms bool, fx flatte.Effects[St
 	for _, p := range w.Folders {
 		s.addFolder(p, "", fx)
 	}
+	for _, id := range w.CollapsedProjects {
+		if s.isSection(id) {
+			delete(s.treeWatch.pendingExpanded, id)
+			if s.expanded(id) {
+				s.tree.Toggle(id)
+			}
+		}
+	}
 	s.restore.unsaved = map[string]keptText{}
 	for p, text := range w.Unsaved {
 		s.restore.unsaved[p] = keptText{text, w.Bases[p]}
@@ -374,7 +387,11 @@ func (s *State) applyState(w restore.Workspace, terms bool, fx flatte.Effects[St
 	}
 	if terms && len(s.terms.list) == 0 {
 		for _, t := range w.Terms {
-			tm := s.startTerminal(t.Dir, t.History, fx)
+			dir := t.Dir
+			if info, err := os.Stat(dir); err != nil || !info.IsDir() || !filepath.IsAbs(dir) {
+				dir = s.rootAbs()
+			}
+			tm := s.startTerminal(dir, t.History, fx)
 			tm.label = t.Label
 		}
 	}

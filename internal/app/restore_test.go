@@ -2,6 +2,7 @@ package app
 
 import (
 	"errors"
+	"net/url"
 	"os"
 	"path/filepath"
 	"slices"
@@ -251,8 +252,14 @@ func TestTerminalsComeBackAsFreshShells(t *testing.T) {
 	if b, _ := os.ReadFile(second.hist.File); string(b) != "make test\n" {
 		t.Fatalf("new history not seeded: %q", b)
 	}
+	// Each terminal keeps its own current folder across a quit and relaunch.
+	outside := filepath.Join(sub, "folder with spaces")
+	if err := os.Mkdir(outside, 0700); err != nil {
+		t.Fatal(err)
+	}
+	second.screen.Feed([]byte("\x1b]7;" + (&url.URL{Scheme: "file", Path: outside}).String() + "\x07"))
 	// Every terminal is kept with its history's name, ended ones too.
-	if w := s.snapshot(); len(w.Terms) != 2 || w.Terms[0].Dir != abs || w.Terms[0].History != "penne_old" || w.Terms[1].History != second.histName {
+	if w := s.snapshot(); len(w.Terms) != 2 || w.Terms[0].Dir != abs || w.Terms[0].History != "penne_old" || w.Terms[1].Dir != outside || w.Terms[1].History != second.histName {
 		t.Fatalf("snapshot terms %+v", w.Terms)
 	}
 	// Quitting keeps every history.
@@ -262,6 +269,19 @@ func TestTerminalsComeBackAsFreshShells(t *testing.T) {
 		if _, err := os.Stat(f); err != nil {
 			t.Fatalf("quitting deleted %s: %v", f, err)
 		}
+	}
+	dirs = nil
+	launch(t, root)
+	if !slices.Equal(dirs, []string{abs, outside}) {
+		t.Fatalf("relaunched terminals in %v", dirs)
+	}
+	if err := os.Remove(outside); err != nil {
+		t.Fatal(err)
+	}
+	dirs = nil
+	launch(t, root)
+	if !slices.Equal(dirs, []string{abs, abs}) {
+		t.Fatalf("relaunched with a missing directory in %v", dirs)
 	}
 }
 

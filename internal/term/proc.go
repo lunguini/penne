@@ -113,6 +113,19 @@ func (p *Proc) ExitCode() int {
 	return p.cmd.ProcessState.ExitCode()
 }
 
+// Directory returns the running shell's current directory where supported.
+func (p *Proc) Directory() string {
+	if p == nil {
+		return ""
+	}
+	select {
+	case <-p.wait:
+		return ""
+	default:
+		return processDirectory(p.Pid())
+	}
+}
+
 // Pid is the process id.
 func (p *Proc) Pid() int {
 	if p.cmd.Process == nil {

@@ -40,7 +40,8 @@ type Workspace struct {
 	Unsaved map[string]string `json:"unsaved,omitempty"` // unsaved files' text
 	Bases   map[string]string `json:"bases,omitempty"`   // and the SHA-256 of the file each edits
 
-	Folders []string `json:"folders,omitempty"` // other folders in the file tree
+	Folders           []string `json:"folders,omitempty"`           // other folders in the file tree
+	CollapsedProjects []string `json:"collapsedProjects,omitempty"` // section IDs, including "." for the workspace
 
 	// Sizes are the panes' sizes in a terminal, Window theirs in a window
 	// (none: the terminal's serve both).
