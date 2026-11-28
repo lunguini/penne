@@ -60,10 +60,10 @@ func TestTreeCreateFileInlineAndOpen(t *testing.T) {
 	if _, err := os.Stat(path); err != nil {
 		t.Fatalf("new file: %v", err)
 	}
-	if got := tabPaths(d.State()); got != "nested/new.go" || d.State().file.path != "nested/new.go" || !d.State().file.ready() {
-		t.Fatalf("tabs %q, showing %+v", got, d.State().file)
+	if got := tabPaths(d.State()); got != "nested/new.go" || d.State().currentFile().path != "nested/new.go" || !d.State().currentFile().ready() {
+		t.Fatalf("tabs %q, showing %+v", got, d.State().currentFile())
 	}
-	if d.State().tabIndex("nested/new.go") < 0 || d.State().tabs[d.State().tabIndex("nested/new.go")].preview {
+	if d.State().tabIndex("nested/new.go") < 0 || d.State().activeTabs()[d.State().tabIndex("nested/new.go")].preview {
 		t.Fatal("new file was not kept in a tab")
 	}
 }
@@ -101,8 +101,8 @@ func TestTreeDuplicateFileOpensKeptCopy(t *testing.T) {
 		t.Fatalf("duplicate contents = %q, %v", b, err)
 	}
 	s := d.State()
-	if s.file.path != "report copy.txt" || s.tabIndex(s.file.path) < 0 || s.tabs[s.tabIndex(s.file.path)].preview {
-		t.Fatalf("duplicate not opened as a kept tab: %q %v", s.file.path, s.tabs)
+	if s.currentFile().path != "report copy.txt" || s.tabIndex(s.currentFile().path) < 0 || s.activeTabs()[s.tabIndex(s.currentFile().path)].preview {
+		t.Fatalf("duplicate not opened as a kept tab: %q %v", s.currentFile().path, s.activeTabs())
 	}
 }
 
@@ -112,7 +112,7 @@ func TestTreeDuplicateSkipsAnOpenPathWithoutADiskFile(t *testing.T) {
 	d := launch(t, root)
 	s := d.State()
 	s.files["report copy.txt"] = &openFile{path: "report copy.txt", loading: true}
-	s.tabs = append(s.tabs, editorTab{path: "report copy.txt"})
+	s.setActiveTabs(append(s.activeTabs(), editorTab{path: "report copy.txt"}))
 	pick(t, d, treeRowPrefix+"report.txt", "Duplicate")
 	if _, err := os.Stat(filepath.Join(root, "report copy.txt")); !os.IsNotExist(err) {
 		t.Fatalf("duplicate reused an open missing path: %v", err)
@@ -120,8 +120,8 @@ func TestTreeDuplicateSkipsAnOpenPathWithoutADiskFile(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(root, "report copy 2.txt")); err != nil {
 		t.Fatalf("duplicate did not skip open path: %v", err)
 	}
-	if d.State().file.path != "report copy 2.txt" {
-		t.Fatalf("opened %q", d.State().file.path)
+	if d.State().currentFile().path != "report copy 2.txt" {
+		t.Fatalf("opened %q", d.State().currentFile().path)
 	}
 }
 
@@ -152,7 +152,7 @@ func TestTreeRenameKeepsDirtyBufferTabsAndSavedPaths(t *testing.T) {
 	selectPath(t, d, "a.txt")
 	d.Send(key(flatte.KeyEnter))
 	d.Settle()
-	f := d.State().file
+	f := d.State().currentFile().openFile
 	typeText(d, "!")
 	if !f.doc.Dirty() {
 		t.Fatal("edit did not become dirty")
@@ -178,8 +178,8 @@ func TestTreeRenameKeepsDirtyBufferTabsAndSavedPaths(t *testing.T) {
 	if s.files["renamed.txt"] != f || s.files["a.txt"] != nil || f.path != "renamed.txt" || !f.doc.Dirty() {
 		t.Fatalf("buffer did not follow rename: path=%q dirty=%v files=%v", f.path, f.doc.Dirty(), s.files)
 	}
-	if s.file.path != "renamed.txt" || s.panes[0].path != "renamed.txt" || s.panes[1].path != "renamed.txt" {
-		t.Fatalf("pane paths: active=%q panes=%+v", s.file.path, s.panes)
+	if s.currentFile().path != "renamed.txt" || s.panes[0].path != "renamed.txt" || s.panes[1].path != "renamed.txt" {
+		t.Fatalf("pane paths: active=%q panes=%+v", s.currentFile().path, s.panes)
 	}
 	if s.recent[0] != "renamed.txt" || !s.loadFailed["renamed.txt"] || s.restore.views["renamed.txt"].Scroll != 1 || s.find.key.path != "renamed.txt" {
 		t.Fatalf("path state not migrated: recent=%v failed=%v views=%v find=%+v", s.recent, s.loadFailed, s.restore.views, s.find.key)
@@ -187,10 +187,10 @@ func TestTreeRenameKeepsDirtyBufferTabsAndSavedPaths(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(root, "a.txt")); !os.IsNotExist(err) {
 		t.Fatalf("old file still exists: %v", err)
 	}
-	if !s.file.doc.Undo() {
+	if !s.currentFile().doc.Undo() {
 		t.Fatal("undo after rename failed")
 	}
-	if got := s.file.doc.Line(0); got != "a" {
+	if got := s.currentFile().doc.Line(0); got != "a" {
 		t.Fatalf("undo after rename = %q", got)
 	}
 	d.Send(cmdChord('s'))
@@ -214,7 +214,7 @@ func TestTreeRenameFolderMovesOpenDescendantsAndKeepsExpansion(t *testing.T) {
 	d.Send(key(flatte.KeyEnter))
 	d.Settle()
 	typeText(d, "!")
-	f := d.State().file
+	f := d.State().currentFile().openFile
 	d.State().focus.Select(int(PaneTree))
 	pick(t, d, treeRowPrefix+"old", "Rename…")
 	typeText(d, "new")
@@ -350,8 +350,8 @@ func TestTreeOperationsInAddedFolderSection(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(outside, "created.txt")); err != nil {
 		t.Fatalf("new file in added folder: %v", err)
 	}
-	if d.State().file.path != filepath.Join(outside, "created.txt") || d.State().tabIndex(d.State().file.path) < 0 {
-		t.Fatalf("outside file did not open: %q, tabs=%v", d.State().file.path, tabPaths(d.State()))
+	if d.State().currentFile().path != filepath.Join(outside, "created.txt") || d.State().tabIndex(d.State().currentFile().path) < 0 {
+		t.Fatalf("outside file did not open: %q, tabs=%v", d.State().currentFile().path, tabPaths(d.State()))
 	}
 }
 

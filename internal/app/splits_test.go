@@ -11,6 +11,7 @@ import (
 	"github.com/lunguini/flatte/flatest"
 	"github.com/lunguini/flatte/flatui/layout"
 
+	"github.com/lunguini/penne/internal/buffer"
 	"github.com/lunguini/penne/internal/restore"
 )
 
@@ -93,8 +94,8 @@ func TestDraggingATabSplitsAndMoves(t *testing.T) {
 	tab := s.tabRects[1] // b.txt
 	// Onto the right edge of the editor.
 	dragFrom(d, tab.X+1, tab.Y, area.X+area.W-2, area.Y+area.H/2)
-	if len(s.panes) != 2 || s.splits.Down || s.file.path != "b.txt" || tabPaths(s) != "b.txt" {
-		t.Fatalf("dropped on the right edge: %d panes, showing %q, tabs %q", len(s.panes), s.file.path, tabPaths(s))
+	if len(s.panes) != 2 || s.splits.Down || s.currentFile().path != "b.txt" || tabPaths(s) != "b.txt" {
+		t.Fatalf("dropped on the right edge: %d panes, showing %q, tabs %q", len(s.panes), s.currentFile().path, tabPaths(s))
 	}
 	if left := s.panes[s.splits.leaves()[0]]; len(left.tabs) != 2 || left.tabs[0].path != "a.txt" || left.tabs[1].path != "c.txt" {
 		t.Fatalf("the left pane kept %+v", left.tabs)
@@ -103,8 +104,8 @@ func TestDraggingATabSplitsAndMoves(t *testing.T) {
 	leftRect := s.splitRects[splitBoxPrefix+"r.0"]
 	tab = s.tabRects[0]
 	dragFrom(d, tab.X+1, tab.Y, leftRect.X+leftRect.W/2, leftRect.Y+leftRect.H/2)
-	if s.split() || tabPaths(s) != "a.txt c.txt b.txt" || s.file.path != "b.txt" {
-		t.Fatalf("dropped into the other pane: split %v, tabs %q showing %q", s.split(), tabPaths(s), s.file.path)
+	if s.split() || tabPaths(s) != "a.txt c.txt b.txt" || s.currentFile().path != "b.txt" {
+		t.Fatalf("dropped into the other pane: split %v, tabs %q showing %q", s.split(), tabPaths(s), s.currentFile().path)
 	}
 	// A lone tab cannot split from its own pane.
 	d2 := launch(t, root)
@@ -133,8 +134,8 @@ func TestDroppedTabsLeaveNoPaneOnTheWelcome(t *testing.T) {
 	d := launch(t, root)
 	d.Resize(160, 50)
 	s := d.State()
-	if s.file.path != "c.txt" || s.files["a.txt"] != nil {
-		t.Fatalf("restored showing %q, a.txt loaded %v", s.file.path, s.files["a.txt"] != nil)
+	if s.currentFile().path != "c.txt" || s.files["a.txt"] != nil {
+		t.Fatalf("restored showing %q, a.txt loaded %v", s.currentFile().path, s.files["a.txt"] != nil)
 	}
 	area := s.splitRects[splitBoxPrefix+"r"]
 	tab := s.tabRects[2] // c.txt, the shown one: b.txt shows in its place
@@ -152,8 +153,8 @@ func TestDroppedTabsLeaveNoPaneOnTheWelcome(t *testing.T) {
 	// Activating it shows its file, not an empty one.
 	d.Send(cmdChord('1'))
 	d.Settle()
-	if s.file.path != "b.txt" || !s.file.ready() {
-		t.Fatalf("⌘1 shows %q ready %v", s.file.path, s.file.ready())
+	if s.currentFile().path != "b.txt" || !s.currentFile().ready() {
+		t.Fatalf("⌘1 shows %q ready %v", s.currentFile().path, s.currentFile().ready())
 	}
 }
 
@@ -190,6 +191,78 @@ func TestOnlyTheFocusedPanesTabIsAccented(t *testing.T) {
 	s.focus.Select(int(PaneTree))
 	if e := edges(); e[tabPrefix+"0"] != layout.FillBorder || e[other] != layout.FillBorder {
 		t.Fatalf("focus in the files: %v", e)
+	}
+}
+
+func TestSplitPaneCaretFollowsTextEditedInOtherPane(t *testing.T) {
+	withState(t)
+	root := restoreRoot(t, map[string]string{"a.txt": "alpha beta omega\n"})
+	d := launch(t, root)
+	openAll(t, d, "a.txt")
+	s := d.State()
+	d.Send(cmdChord('\\'))
+	d.Settle()
+	if s.pane != 1 {
+		t.Fatalf("split activated pane %d", s.pane)
+	}
+	s.currentFile().doc.SetCursor(buffer.Pos{Col: 13}, false) // inside omega
+	s.activatePane(0)
+	s.currentFile().doc.SetCursor(buffer.Pos{Col: 6}, false) // before beta
+	typeText(d, "x ")
+	d.Settle()
+
+	s.activatePane(1)
+	if got := s.currentFile().doc.Cursor(); got != (buffer.Pos{Col: 15}) {
+		t.Fatalf("inactive caret moved to %v, want it on omega at column 15", got)
+	}
+}
+
+func TestSplitPanesKeepIndependentCaretsAndScroll(t *testing.T) {
+	withState(t)
+	root := restoreRoot(t, map[string]string{"a.txt": numbered(100, nil)})
+	d := launch(t, root)
+	d.Resize(160, 50)
+	openAll(t, d, "a.txt")
+	s := d.State()
+	d.Send(cmdChord('\\'))
+	d.Settle()
+
+	s.currentFile().doc.SetCursor(buffer.Pos{Line: 60, Col: 2}, false)
+	s.activePane().scroll = 45
+	s.activatePane(0)
+	s.currentFile().doc.SetCursor(buffer.Pos{Line: 4, Col: 1}, false)
+	s.activePane().scroll = 3
+	s.activatePane(1)
+	if got := s.currentFile().doc.Cursor(); got != (buffer.Pos{Line: 60, Col: 2}) || s.activePane().scroll != 45 {
+		t.Fatalf("pane 1: cursor %v scroll %d", got, s.activePane().scroll)
+	}
+	s.activatePane(0)
+	if got := s.currentFile().doc.Cursor(); got != (buffer.Pos{Line: 4, Col: 1}) || s.activePane().scroll != 3 {
+		t.Fatalf("pane 0: cursor %v scroll %d", got, s.activePane().scroll)
+	}
+}
+
+func TestTrashClosesTabShownInInactivePane(t *testing.T) {
+	withState(t)
+	root := restoreRoot(t, map[string]string{"a.txt": "a\n", "b.txt": "b\n"})
+	d := launch(t, root)
+	openAll(t, d, "a.txt", "b.txt", "a.txt")
+	s := d.State()
+	d.Send(cmdChord('\\'))
+	d.Settle()
+	openAll(t, d, "b.txt")
+	if s.pane == 0 || s.panes[0].path != "a.txt" || s.activePane().path != "b.txt" {
+		t.Fatalf("setup: active %d panes %+v", s.pane, s.panes)
+	}
+
+	s.closeTrashed(&treeOperation{kind: treeTrash, root: root, from: "a.txt"}, flatte.Effects[State]{})
+	for i, pane := range s.panes {
+		if pane.path == "a.txt" || slices.ContainsFunc(pane.tabs, func(tab editorTab) bool { return tab.path == "a.txt" }) {
+			t.Fatalf("pane %d retained the trashed tab: %+v", i, pane)
+		}
+	}
+	if s.files["a.txt"] != nil || s.tabbed("a.txt") {
+		t.Fatalf("trashed file remained: tabs=%+v files=%v", s.panes, s.files)
 	}
 }
 
@@ -250,11 +323,11 @@ func TestPanesDrawAtTheirOwnSize(t *testing.T) {
 	d.Send(cmdChord('2'))
 	d.Settle()
 	s.scrollBy(1000)
-	at := s.file.scroll
+	at := s.activePane().scroll
 	d.Send(cmdChord('1'))
 	d.Settle()
 	d.Send(cmdChord('2'))
-	if s.file.scroll != at {
-		t.Errorf("scroll %d after visiting the tall pane, was %d", s.file.scroll, at)
+	if s.activePane().scroll != at {
+		t.Errorf("scroll %d after visiting the tall pane, was %d", s.activePane().scroll, at)
 	}
 }

@@ -41,28 +41,32 @@ func TestWelcomeActionsFitNarrowPaneWidths(t *testing.T) {
 
 func TestSplitWelcomeUsesEachPaneWidth(t *testing.T) {
 	s := New(fixture)
+	s.panes = []editorPaneState{{viewID: 1}, {viewID: 2}, {viewID: 3}}
+	s.pane = 2
 	s.paneBodies = map[int]layout.Rect{0: {W: 30}, 1: {W: 100}}
 	for i, tc := range map[int]struct{ width, rows int }{0: {30, 4}, 1: {100, 1}} {
-		pane := s.viewState(i, editorView{})
-		_, rects := layout.SolveAndCompose(pane.welcome(true), tc.width, 30)
+		pane := s.paneView(i)
+		_, rects := layout.SolveAndCompose(s.welcomeAt(true, pane.body.W), tc.width, 30)
 		rows := map[int]bool{}
 		for _, id := range []string{mGoToFile, mOpen, mOpenFolder, mToggleTerm} {
 			rows[rects[welcomePrefix+id].Y] = true
 		}
 		if len(rows) != tc.rows {
-			t.Errorf("pane %d width %d: actions occupy %d rows, want %d", i, pane.editorBody.W, len(rows), tc.rows)
+			t.Errorf("pane %d width %d: actions occupy %d rows, want %d", i, pane.body.W, len(rows), tc.rows)
 		}
 	}
 }
 
 func TestUnmeasuredSplitWelcomeUsesSafeWidth(t *testing.T) {
 	s := New(fixture)
+	s.panes = []editorPaneState{{viewID: 1}, {viewID: 2}}
+	s.pane = 1
 	s.editorBody.W = 100
-	pane := s.viewState(0, editorView{})
-	if pane.editorBody.W != 0 {
-		t.Fatalf("unmeasured pane inherited width %d", pane.editorBody.W)
+	pane := s.paneView(0)
+	if pane.body.W != 0 {
+		t.Fatalf("unmeasured pane inherited width %d", pane.body.W)
 	}
-	_, rects := layout.SolveAndCompose(pane.welcome(true), 100, 30)
+	_, rects := layout.SolveAndCompose(s.welcomeAt(true, pane.body.W), 100, 30)
 	rows := map[int]bool{}
 	for _, id := range []string{mGoToFile, mOpen, mOpenFolder, mToggleTerm} {
 		rows[rects[welcomePrefix+id].Y] = true

@@ -18,7 +18,7 @@ func TestOverlayConsumesClickBeforeUnderlyingTab(t *testing.T) {
 	selectPath(t, d, "README.md")
 	d.Send(key(flatte.KeyEnter))
 	d.Settle()
-	shown := s.file.path
+	shown := s.currentFile().path
 	r := s.rects[tabPrefix+"0"]
 	d.Send(cmdChord('p'))
 	d.Settle()
@@ -27,8 +27,8 @@ func TestOverlayConsumesClickBeforeUnderlyingTab(t *testing.T) {
 	}
 	sendMouse(s, flatte.MouseEvent{Target: tabPrefix + "0", TargetRect: r, X: r.X, Y: r.Y, Button: flatte.MouseLeft, Action: flatte.MousePress})
 	d.Settle()
-	if s.file.path != shown {
-		t.Fatalf("overlay click-through switched to %q", s.file.path)
+	if s.currentFile().path != shown {
+		t.Fatalf("overlay click-through switched to %q", s.currentFile().path)
 	}
 	if s.quick.open {
 		t.Fatal("clicking outside did not close quick open")
@@ -69,8 +69,8 @@ func TestMiddleClickClosesTab(t *testing.T) {
 	r := s.rects[tabPrefix+"0"]
 	sendMouse(s, flatte.MouseEvent{Target: tabPrefix + "0", TargetRect: r, X: r.X, Y: r.Y, Button: flatte.MouseMiddle, Action: flatte.MousePress})
 	d.Settle()
-	if got := tabPaths(s); got != "README.md" || s.file.path != "README.md" {
-		t.Fatalf("middle click left %q showing %q", got, s.file.path)
+	if got := tabPaths(s); got != "README.md" || s.currentFile().path != "README.md" {
+		t.Fatalf("middle click left %q showing %q", got, s.currentFile().path)
 	}
 	if s.tabDrag.hold.held {
 		t.Fatal("middle click started a tab drag")

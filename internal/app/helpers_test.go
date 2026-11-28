@@ -37,7 +37,7 @@ func editing(t *testing.T, path string) (*flatest.Driver[State], string) {
 	selectPath(t, d, path)
 	d.Send(key(flatte.KeyEnter))
 	d.Settle()
-	if !d.State().file.ready() || d.State().focused() != PaneEditor {
+	if !d.State().currentFile().ready() || d.State().focused() != PaneEditor {
 		t.Fatalf("%s did not open for editing", path)
 	}
 	return d, root
@@ -62,13 +62,14 @@ func restoreRoot(t *testing.T, files map[string]string) string {
 	return root
 }
 
-// withState turns restoring on, kept in a directory of the test's own.
+// withState points persistence and settings at the test's own directory.
 func withState(t *testing.T) string {
 	t.Helper()
 	dir := t.TempDir()
-	old := stateDir
+	oldStateDir, oldConfigPath := stateDir, configPath
 	stateDir = func() (string, error) { return dir, nil }
-	t.Cleanup(func() { stateDir = old })
+	configPath = func() (string, error) { return filepath.Join(dir, "settings.json"), nil }
+	t.Cleanup(func() { stateDir, configPath = oldStateDir, oldConfigPath })
 	return dir
 }
 
@@ -124,13 +125,18 @@ func copyFixture(t *testing.T) string {
 	return root
 }
 
-// freshSettings removes the test settings file, so a test starts from the
-// defaults.
+// freshSettings points settings and workspace state at a fresh test directory.
 func freshSettings(t *testing.T) string {
 	t.Helper()
-	p, _ := configPath()
-	os.Remove(p)
-	t.Cleanup(func() { os.Remove(p) })
+	dir := t.TempDir()
+	p := filepath.Join(dir, "settings.json")
+	oldConfigPath, oldStateDir := configPath, stateDir
+	configPath = func() (string, error) { return p, nil }
+	stateDir = func() (string, error) { return filepath.Join(dir, "state"), nil }
+	t.Cleanup(func() {
+		configPath, stateDir = oldConfigPath, oldStateDir
+		os.Remove(p)
+	})
 	return p
 }
 
@@ -153,8 +159,8 @@ func openForDiff(t *testing.T, d *flatest.Driver[State], path string) *diffView 
 	d.Settle()
 	s := d.State()
 	dv := s.shownDiff()
-	if s.file.path != diffTab(path) || dv == nil || dv.loading {
-		t.Fatalf("⇧⌘D showed %q (diff %v)", s.file.path, dv)
+	if s.currentFile().path != diffTab(path) || dv == nil || dv.loading {
+		t.Fatalf("⇧⌘D showed %q (diff %v)", s.currentFile().path, dv)
 	}
 	return dv
 }
@@ -487,7 +493,7 @@ func textAt(t *testing.T, d *flatest.Driver[State], text string) (x, y int) {
 // tabPaths lists the tabs, a preview's path in parentheses.
 func tabPaths(s *State) string {
 	var out []string
-	for _, tb := range s.tabs {
+	for _, tb := range s.activeTabs() {
 		if tb.preview {
 			out = append(out, "("+tb.path+")")
 		} else {

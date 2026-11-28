@@ -27,7 +27,7 @@ func TestChangedFilesListsTheWorkspaceAndOpensEachDiff(t *testing.T) {
 	s := d.State()
 	cl := s.shownChanges()
 	if cl == nil || cl.loading || cl.err != nil {
-		t.Fatalf("⌥⇧⌘D showed %q (%+v)", s.file.path, cl)
+		t.Fatalf("⌥⇧⌘D showed %q (%+v)", s.currentFile().path, cl)
 	}
 	text := frameText(d.Frame())
 	for _, want := range []string{"3 files changed since HEAD", "a.txt", "b.txt", "c.txt", "+1", "−1", "+2", "Refresh", "Changes"} {
@@ -39,16 +39,16 @@ func TestChangedFilesListsTheWorkspaceAndOpensEachDiff(t *testing.T) {
 	d.Send(key(flatte.KeyDown))
 	d.Send(key(flatte.KeyEnter))
 	d.Settle()
-	if s := d.State(); s.file.path != diffTab("b.txt") || s.shownDiff() == nil || !s.shownDiff().base.New {
-		t.Fatalf("Enter on b.txt showed %q", s.file.path)
+	if s := d.State(); s.currentFile().path != diffTab("b.txt") || s.shownDiff() == nil || !s.shownDiff().base.New {
+		t.Fatalf("Enter on b.txt showed %q", s.currentFile().path)
 	}
 	// Back on the list, a click opens a file's diff.
 	d.Send(changedFilesKey)
 	d.Settle()
 	clickText(t, d, "c.txt", 20, 160, flatte.MouseLeft, 1)
 	d.Settle()
-	if s := d.State(); s.file.path != diffTab("c.txt") || s.shownDiff() == nil || !s.shownDiff().gone {
-		t.Fatalf("clicking c.txt showed %q", s.file.path)
+	if s := d.State(); s.currentFile().path != diffTab("c.txt") || s.shownDiff() == nil || !s.shownDiff().gone {
+		t.Fatalf("clicking c.txt showed %q", s.currentFile().path)
 	}
 	if !strings.Contains(frameText(d.Frame()), "HEAD ↔ Deleted") {
 		t.Fatalf("the deleted file's diff:\n%s", frameText(d.Frame()))
@@ -72,8 +72,8 @@ func TestChangedFilesRefreshAndEmpty(t *testing.T) {
 	// The tab toggles nothing else: closing it forgets the list.
 	d.Send(cmdChord('w'))
 	d.Settle()
-	if s := d.State(); len(s.changes) != 0 || s.file.path != "" {
-		t.Fatalf("closing the tab kept %v, shows %q", s.changes, s.file.path)
+	if s := d.State(); len(s.changes) != 0 || s.currentFile().path != "" {
+		t.Fatalf("closing the tab kept %v, shows %q", s.changes, s.currentFile().path)
 	}
 }
 
@@ -144,7 +144,7 @@ func TestAgentSessionChangesSinceItsBranchBegan(t *testing.T) {
 	s := d.State()
 	dv := s.shownDiff()
 	if dv == nil || dv.err != nil || dv.rev != cl.set.Base || !filepath.IsAbs(dv.path) {
-		t.Fatalf("a.txt's diff: %q %+v", s.file.path, dv)
+		t.Fatalf("a.txt's diff: %q %+v", s.currentFile().path, dv)
 	}
 	if del, ins := diffStats(dv.ops); del != 1 || ins != 1 {
 		t.Fatalf("a.txt −%d +%d, want the agent's committed edit −1 +1", del, ins)
@@ -158,8 +158,8 @@ func TestAgentSessionChangesSinceItsBranchBegan(t *testing.T) {
 	// Show File opens the worktree's file beside the workspace's, and back.
 	d.Send(showChangesKey)
 	d.Settle()
-	if s := d.State(); s.file.path != dv.path || !filepath.IsAbs(s.file.path) || !s.file.ready() {
-		t.Fatalf("⇧⌘D on the session's diff: %q, notice %q", s.file.path, s.notice)
+	if s := d.State(); s.currentFile().path != dv.path || !filepath.IsAbs(s.currentFile().path) || !s.currentFile().ready() {
+		t.Fatalf("⇧⌘D on the session's diff: %q, notice %q", s.currentFile().path, s.notice)
 	}
 	d.State().requestCloseTab(d.State().tabIndex(dv.path), flatte.Effects[State]{})
 	d.State().open(diffTab(diffKey(dv.path, dv.rev)), flatte.Effects[State]{})

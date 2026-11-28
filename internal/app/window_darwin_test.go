@@ -4,6 +4,7 @@ import (
 	"image"
 	"testing"
 
+	"github.com/lunguini/flatte"
 	"github.com/lunguini/flatte/window"
 )
 
@@ -14,7 +15,9 @@ func TestWindowSnapshotRenders(t *testing.T) {
 	for name, th := range map[string]window.Theme{"dark": window.Dark(), "light": window.Light()} {
 		t.Run(name, func(t *testing.T) {
 			opts := window.Options{Width: 120, Height: 30, Theme: &th}
-			img, err := window.Snapshot(App(NewScanned(fixture, "cmd/demo/main.go")), opts, 1)
+			a := App(NewScanned(fixture, "cmd/demo/main.go"))
+			a.Init = func(*State, flatte.Effects[State]) {}
+			img, err := window.Snapshot(a, opts, 1)
 			if err != nil {
 				t.Fatal(err)
 			}

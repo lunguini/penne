@@ -33,8 +33,8 @@ func (s *State) pasteTarget() pasteTarget {
 			return pasteTarget{term: tm}
 		}
 	case PaneEditor:
-		if s.file.ready() {
-			return pasteTarget{file: s.file, pane: s.pane}
+		if s.currentFile().ready() {
+			return pasteTarget{file: s.currentFile().openFile, pane: s.pane}
 		}
 	}
 	return pasteTarget{}
@@ -109,8 +109,8 @@ func (s *State) pasteInTab(p pasteTarget, text string, fx flatte.Effects[State])
 	if s.files[f.path] != f || !f.ready() {
 		return
 	}
-	var v *editorView
-	tabs := s.tabs
+	var v *editorPaneState
+	tabs := s.activeTabs()
 	if p.pane != s.pane {
 		if p.pane >= len(s.panes) {
 			return
@@ -122,37 +122,33 @@ func (s *State) pasteInTab(p pasteTarget, text string, fx flatte.Effects[State])
 	if i < 0 {
 		return
 	}
-	if v == nil && s.file == f {
+	if v == nil && s.showsFile(f) {
 		s.pasteFile(f, text, fx)
 		return
 	}
-
-	sels, primary := p.sels, p.primary
-	if v != nil && v.path == f.path {
-		sels, primary = v.sels, v.primary
-	} else if f.doc.Version() != p.version {
+	viewID := s.panes[p.pane].viewID
+	doc := f.doc.View(viewID)
+	if doc == nil {
+		return
+	}
+	if s.panes[p.pane].path != f.path && f.doc.Version() != p.version {
 		return // the tab has no current selection, and the text changed
 	}
-	var live []editor.Sel
-	var active int
-	if s.file == f {
-		live, active = f.doc.Sels()
+	if s.panes[p.pane].path != f.path {
+		doc.SetSels(p.sels, p.primary)
 	}
-	f.doc.SetSels(sels, primary)
-	e := f.doc.Insert(text)
-	if v != nil && v.path == f.path {
-		v.sels, v.primary = f.doc.Sels()
-	}
-	if live != nil {
-		f.doc.SetSels(live, active)
-	}
+	e := doc.Insert(text)
 	tabs[i].preview = false
 	s.afterFileEdit(f, e, fx)
 }
 
 func (s *State) pasteFile(f *openFile, text string, fx flatte.Effects[State]) {
-	s.afterFileEdit(f, f.doc.Insert(text), fx)
-	if f == s.file {
+	doc := f.doc.View(s.activePane().viewID)
+	if doc == nil {
+		doc = &f.doc
+	}
+	s.afterFileEdit(f, doc.Insert(text), fx)
+	if s.showsFile(f) {
 		s.ensureVisible()
 	}
 }

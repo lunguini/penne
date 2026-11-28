@@ -35,22 +35,35 @@ func ContextMenu(s *State, target string) []flatte.MenuItem {
 		return nil
 	}
 	i, base, other := paneOf(target)
+	var v paneView
 	if other {
 		if i < 0 || i >= len(s.panes) || i == s.pane {
 			return nil
 		}
-		s = s.viewState(i, s.panes[i])
+		v = s.paneView(i)
 	}
 	if base == idEditorBody {
+		if other {
+			return s.codeMenuAt(v)
+		}
 		return s.codeMenu()
 	}
 	if n, ok := rowOf(base, tabPrefix); ok {
+		if other {
+			return s.tabMenuAt(v.pane.tabs, n)
+		}
 		return s.tabMenu(n)
 	}
 	if n, ok := rowOf(base, tabClosPrefix); ok {
+		if other {
+			return s.tabMenuAt(v.pane.tabs, n)
+		}
 		return s.tabMenu(n)
 	}
 	if n, ok := rowOf(base, changeRowPrefix); ok {
+		if other {
+			return s.changeMenuAt(v, n)
+		}
 		return s.changeMenu(n)
 	}
 	tp, termBase := termPaneOf(target)
@@ -100,21 +113,25 @@ func rowOf(target, prefix string) (int, bool) {
 
 // codeMenu is the menu over a pane's code or diff.
 func (s *State) codeMenu() []flatte.MenuItem {
+	return s.codeMenuAt(s.paneView(s.pane))
+}
+
+func (s *State) codeMenuAt(v paneView) []flatte.MenuItem {
 	item := func(id, label string, key flatte.KeyEvent) flatte.MenuItem {
 		return flatte.MenuItem{ID: id, Label: label, Keys: []flatte.KeyEvent{key}}
 	}
 	sep := flatte.MenuItem{Separator: true}
 	changes := item(mShowChanges, "Show Changes", cmdChord('d', flatte.ModShift))
 	copyPath := flatte.MenuItem{ID: mCopyPath, Label: "Copy Path"}
-	if _, ok := diffOf(s.file.path); ok {
+	if _, ok := diffOf(v.file.path); ok {
 		changes.Label = "Show File"
 		return append([]flatte.MenuItem{
 			item(mNextChange, "Next Change", cmdChord(']', flatte.ModAlt)),
 			item(mPrevChange, "Previous Change", cmdChord('[', flatte.ModAlt)),
 			sep, changes, copyPath, sep,
-		}, s.splitItems(false)...)
+		}, s.splitItemsAt(v.file.path, false)...)
 	}
-	if !s.file.ready() || isPage(s.file.path) {
+	if !v.file.ready() || isPage(v.file.path) {
 		return nil
 	}
 	return append([]flatte.MenuItem{
@@ -128,7 +145,7 @@ func (s *State) codeMenu() []flatte.MenuItem {
 		item(mNextMatch, "Add Next Occurrence", cmdChord('d')),
 		sep, s.softWrapItem(),
 		sep, changes, copyPath, sep,
-	}, s.splitItems(false)...)
+	}, s.splitItemsAt(v.file.path, false)...)
 }
 
 // contextChoice makes the place a context menu was opened on the one its
@@ -154,19 +171,19 @@ func (s *State) contextChoice(e flatte.MenuEvent) {
 	default:
 		return
 	}
-	if !s.file.ready() {
+	if !s.currentFile().ready() {
 		return
 	}
 	_, py := e.Press.Point()
 	p := s.posAt(e.Press.X-e.Press.TargetRect.X, s.codeY(py-float64(e.Press.TargetRect.Y)))
-	sels, _ := s.file.doc.Sels()
+	sels, _ := s.currentFile().doc.Sels()
 	for _, sel := range sels {
 		from, to := sel.Range()
 		if !sel.Empty() && !p.Less(from) && !to.Less(p) {
 			return
 		}
 	}
-	s.file.doc.SetCursor(p, false)
+	s.currentFile().doc.SetCursor(p, false)
 }
 
 // copyPath is the full path of what tab path shows: a file, or a diff's.
@@ -255,12 +272,16 @@ func (s *State) fileMenu(path string) []flatte.MenuItem {
 }
 
 func (s *State) tabMenu(i int) []flatte.MenuItem {
-	if i >= len(s.tabs) {
+	return s.tabMenuAt(s.activeTabs(), i)
+}
+
+func (s *State) tabMenuAt(tabs []editorTab, i int) []flatte.MenuItem {
+	if i < 0 || i >= len(tabs) {
 		return nil
 	}
-	t := s.tabs[i]
+	t := tabs[i]
 	others, right := action(actCloseOthers, t.path, "Close Others"), action(actCloseRight, t.path, "Close to the Right")
-	others.Disabled, right.Disabled = len(s.tabs) < 2, i == len(s.tabs)-1
+	others.Disabled, right.Disabled = len(tabs) < 2, i == len(tabs)-1
 	items := []flatte.MenuItem{action(actCloseTab, t.path, "Close"), others, right}
 	if t.preview {
 		items = append(items, menuSep, action(actKeepTab, t.path, "Keep Open"))
@@ -321,6 +342,14 @@ func treeCreateItems(id string) []flatte.MenuItem {
 
 func (s *State) changeMenu(i int) []flatte.MenuItem {
 	cl := s.shownChanges()
+	return s.changeMenuFor(cl, i)
+}
+
+func (s *State) changeMenuAt(v paneView, i int) []flatte.MenuItem {
+	return s.changeMenuFor(v.shownChanges(), i)
+}
+
+func (s *State) changeMenuFor(cl *changeList, i int) []flatte.MenuItem {
 	if cl == nil || i >= len(cl.rows) {
 		return nil
 	}
@@ -545,11 +574,11 @@ func (s *State) closeTabs(path string, right bool, fx flatte.Effects[State]) {
 	if at < 0 {
 		return
 	}
-	if cur := s.tabIndex(s.file.path); cur != at && (!right || cur > at) {
+	if cur := s.tabIndex(s.currentFile().path); cur != at && (!right || cur > at) {
 		s.open(path, fx) // the shown one goes: show the one that stays
 	}
 	kept := 0
-	for i, t := range slices.Clone(s.tabs) {
+	for i, t := range slices.Clone(s.activeTabs()) {
 		if i == at || right && i < at {
 			continue
 		}
@@ -569,14 +598,14 @@ func (s *State) closeTabs(path string, right bool, fx flatte.Effects[State]) {
 
 // openSide shows path in a new pane right of the active one.
 func (s *State) openSide(path string, fx flatte.Effects[State]) {
-	if s.file.path == "" && len(s.tabs) == 0 {
+	if s.currentFile().path == "" && len(s.activeTabs()) == 0 {
 		s.openTab(path, true, fx)
 		return
 	}
 	if len(s.panes) >= maxPanes {
 		return
 	}
-	s.addPane(s.pane, editorView{tabs: []editorTab{{path: path}}, path: path}, false, false)
+	s.addPane(s.pane, editorPaneState{tabs: []editorTab{{path: path}}, path: path}, false, false)
 	s.open(path, fx)
 }
 

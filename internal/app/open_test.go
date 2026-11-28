@@ -24,8 +24,8 @@ func TestOpenFileInsideTheWorkspace(t *testing.T) {
 	d, root := editing(t, "long.txt")
 	openVia(t, d, false, filepath.Join(root, "README.md"))
 	s := d.State()
-	if s.file.path != "README.md" || !s.file.ready() || s.tree.CursorID() != "README.md" {
-		t.Fatalf("opened %q ready=%v cursor=%q", s.file.path, s.file.ready(), s.tree.CursorID())
+	if s.currentFile().path != "README.md" || !s.currentFile().ready() || s.tree.CursorID() != "README.md" {
+		t.Fatalf("opened %q ready=%v cursor=%q", s.currentFile().path, s.currentFile().ready(), s.tree.CursorID())
 	}
 	if !strings.HasSuffix(s.root, filepath.Base(root)) {
 		t.Fatalf("root changed to %q", s.root)
@@ -37,8 +37,8 @@ func TestOpenFolderSwitchesTheWorkspace(t *testing.T) {
 	other := otherProject(t)
 	openVia(t, d, true, other)
 	s := d.State()
-	if s.root != other || s.scanning || len(s.files) != 0 || s.file.path != "" {
-		t.Fatalf("root=%q scanning=%v files=%d file=%q", s.root, s.scanning, len(s.files), s.file.path)
+	if s.root != other || s.scanning || len(s.files) != 0 || s.currentFile().path != "" {
+		t.Fatalf("root=%q scanning=%v files=%d file=%q", s.root, s.scanning, len(s.files), s.currentFile().path)
 	}
 	if f := frameText(d.Frame()); !strings.Contains(f, "other.go") || strings.Contains(f, "long.txt") {
 		t.Fatalf("tree not replaced:\n%s", f)
@@ -50,8 +50,8 @@ func TestOpenFileElsewhereOpensBesideTheWorkspace(t *testing.T) {
 	other := otherProject(t)
 	openVia(t, d, false, filepath.Join(other, "other.go"))
 	s := d.State()
-	if s.root == other || s.file.path != realPath(filepath.Join(other, "other.go")) || !s.file.ready() || s.focused() != PaneEditor {
-		t.Fatalf("root=%q file=%q ready=%v focus=%v", s.root, s.file.path, s.file.ready(), s.focused())
+	if s.root == other || s.currentFile().path != realPath(filepath.Join(other, "other.go")) || !s.currentFile().ready() || s.focused() != PaneEditor {
+		t.Fatalf("root=%q file=%q ready=%v focus=%v", s.root, s.currentFile().path, s.currentFile().ready(), s.focused())
 	}
 }
 
@@ -61,8 +61,8 @@ func TestNewAtAFileOpensIt(t *testing.T) {
 	t.Cleanup(d.Close)
 	d.Settle()
 	s := d.State()
-	if s.root != other || s.file.path != "other.go" || !s.file.ready() {
-		t.Fatalf("root=%q file=%q ready=%v", s.root, s.file.path, s.file.ready())
+	if s.root != other || s.currentFile().path != "other.go" || !s.currentFile().ready() {
+		t.Fatalf("root=%q file=%q ready=%v", s.root, s.currentFile().path, s.currentFile().ready())
 	}
 }
 
@@ -79,7 +79,7 @@ func TestOpenFolderAsksAboutUnsavedChanges(t *testing.T) {
 		t.Fatalf("no unsaved-changes alert: %+v", dlg)
 	}
 	d.Answer(flatte.DialogResult{Button: quitCancel})
-	if s.root == other || !s.file.doc.Dirty() {
+	if s.root == other || !s.currentFile().doc.Dirty() {
 		t.Fatal("Cancel still switched")
 	}
 
@@ -117,8 +117,8 @@ func TestOpenCancelledChangesNothing(t *testing.T) {
 	d, root := editing(t, "long.txt")
 	d.Send(cmdKey('o'))
 	d.Answer(flatte.DialogResult{})
-	if s := d.State(); s.file.path != "long.txt" || !strings.HasSuffix(s.root, filepath.Base(root)) {
-		t.Fatalf("cancel changed state: %q %q", s.root, s.file.path)
+	if s := d.State(); s.currentFile().path != "long.txt" || !strings.HasSuffix(s.root, filepath.Base(root)) {
+		t.Fatalf("cancel changed state: %q %q", s.root, s.currentFile().path)
 	}
 }
 

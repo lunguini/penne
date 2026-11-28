@@ -50,7 +50,7 @@ func (s *State) followProject(fx flatte.Effects[State]) {
 		s.seenCursor = cursor
 		s.setProject(strings.TrimSuffix(cursor, placeholderSuffix))
 	}
-	path := s.file.path
+	path := s.currentFile().path
 	if key, ok := diffOf(path); ok {
 		path, _ = splitDiffKey(key)
 	}

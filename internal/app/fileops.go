@@ -328,7 +328,7 @@ func (s *State) targetOpen(root, rel, source string) bool {
 			return true
 		}
 	}
-	for _, tab := range s.tabs {
+	for _, tab := range s.activeTabs() {
 		if tab.path == target || pathWithin(target, tab.path) {
 			return true
 		}
@@ -412,7 +412,7 @@ func (s *State) occupiedPaths(root, source string) []string {
 	for path := range s.files {
 		add(path)
 	}
-	for _, tab := range s.tabs {
+	for _, tab := range s.activeTabs() {
 		add(tab.path)
 	}
 	for i, pane := range s.panes {
@@ -731,8 +731,8 @@ func (s *State) renameTreePaths(from, to, root, movedFrom, movedTo string, fx fl
 		if next != path && f.loading {
 			loaded := &openFile{path: next, loading: true}
 			files[next] = loaded
-			if s.file == f {
-				s.file = loaded
+			if s.showsFile(f) {
+				s.setCurrentFile(loaded)
 			}
 			f.move = nil
 			reload = append(reload, next)
@@ -750,8 +750,8 @@ func (s *State) renameTreePaths(from, to, root, movedFrom, movedTo string, fx fl
 		files[next] = f
 	}
 	s.files = files
-	for i := range s.tabs {
-		s.tabs[i].path = remapTabPath(s.tabs[i].path, remap)
+	for i := range s.activeTabs() {
+		s.activeTabs()[i].path = remapTabPath(s.activeTabs()[i].path, remap)
 	}
 	for i := range s.panes {
 		s.panes[i].path = remapTabPath(s.panes[i].path, remap)
@@ -759,7 +759,6 @@ func (s *State) renameTreePaths(from, to, root, movedFrom, movedTo string, fx fl
 			s.panes[i].tabs[j].path = remapTabPath(s.panes[i].tabs[j].path, remap)
 		}
 	}
-	s.file.path = remapTabPath(s.file.path, remap)
 	s.recent = remapList(s.recent, remap)
 	if len(s.jumps) > 0 {
 		jumps := make(map[string]place, len(s.jumps))
@@ -926,7 +925,7 @@ func (s *State) closeTrashed(op *treeOperation, fx flatte.Effects[State]) {
 	}
 	for {
 		closed := false
-		for _, tab := range s.tabs {
+		for _, tab := range s.activeTabs() {
 			if affected(tab.path) {
 				s.closeTab(tab.path, fx)
 				closed = true

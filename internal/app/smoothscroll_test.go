@@ -13,7 +13,7 @@ func near(a, b float64) bool { return math.Abs(a-b) < 1e-9 }
 func TestSmoothScrollByFractions(t *testing.T) {
 	d, _ := editing(t, "long.txt")
 	s := d.State()
-	f := s.file
+	f := s.currentFile()
 	for range 3 {
 		d.Send(trackpad(s, idEditorBody, 0.5))
 	}
@@ -53,7 +53,7 @@ func TestSmoothScrollClickHitsTheDrawnLine(t *testing.T) {
 		d.Send(flatte.MouseEvent{X: r.X + 10, Y: r.Y + int(py), PreciseX: float64(r.X) + 10, PreciseY: float64(r.Y) + py, HasPrecise: true,
 			Button: flatte.MouseLeft, Action: flatte.MousePress, Target: idEditorBody, TargetRect: r})
 		d.Send(flatte.MouseEvent{Button: flatte.MouseLeft, Action: flatte.MouseRelease})
-		return s.file.doc.Cursor().Line
+		return s.currentFile().doc.Cursor().Line
 	}
 	if got := press(0.1); got != 2 { // the rest of line 3 (index 2)
 		t.Fatalf("press at 0.1 → line index %d, want 2", got)
@@ -72,14 +72,14 @@ func TestScrollBarPreciseInAWindow(t *testing.T) {
 	at := func(py float64, action flatte.MouseAction) int {
 		d.Send(flatte.MouseEvent{X: r.X, Y: r.Y + int(py), PreciseX: float64(r.X), PreciseY: float64(r.Y) + py, HasPrecise: true,
 			Button: flatte.MouseLeft, Action: action, Target: idEditorBar, TargetRect: r})
-		return s.file.scroll
+		return s.activePane().scroll
 	}
 	first := at(float64(r.H)/2, flatte.MousePress)
 	second := at(float64(r.H)/2+0.4, flatte.MouseMotion)
 	if second <= first {
 		t.Fatalf("moving 0.4 of a cell did not scroll: %d → %d", first, second)
 	}
-	if at(-3, flatte.MouseMotion) != 0 || at(float64(r.H)+3, flatte.MouseMotion) != s.file.doc.Lines()-s.editorRows {
+	if at(-3, flatte.MouseMotion) != 0 || at(float64(r.H)+3, flatte.MouseMotion) != s.currentFile().doc.Lines()-s.editorRows {
 		t.Fatal("the bar's ends do not reach the file's ends")
 	}
 }

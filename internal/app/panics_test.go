@@ -64,7 +64,7 @@ func TestAPanicShowsAnAlertAndPenneKeepsRunning(t *testing.T) {
 	selectPath(t, d, "README.md")
 	d.Send(key(flatte.KeyEnter))
 	d.Settle()
-	if s := d.State(); s.file.path != "README.md" || !s.file.ready() {
-		t.Fatalf("after the panic: %q", s.file.path)
+	if s := d.State(); s.currentFile().path != "README.md" || !s.currentFile().ready() {
+		t.Fatalf("after the panic: %q", s.currentFile().path)
 	}
 }

@@ -78,32 +78,32 @@ func TestEditorScrollClamps(t *testing.T) {
 
 	cmd := func(k flatte.Key) flatte.KeyEvent { return flatte.KeyEvent{Key: k, Mod: flatte.ModSuper} }
 	d.Send(key(flatte.KeyUp))
-	if s.file.scroll != 0 || s.file.doc.Cursor().Line != 0 {
-		t.Fatalf("up at top: scroll %d cursor %v", s.file.scroll, s.file.doc.Cursor())
+	if s.activePane().scroll != 0 || s.currentFile().doc.Cursor().Line != 0 {
+		t.Fatalf("up at top: scroll %d cursor %v", s.activePane().scroll, s.currentFile().doc.Cursor())
 	}
 	d.Send(cmd(flatte.KeyDown)) // ⌘↓: end of file; the view follows
-	if want := 60 - rows; s.file.scroll != want || s.file.doc.Cursor().Line != 59 {
-		t.Fatalf("⌘↓: scroll %d (want %d) cursor %v", s.file.scroll, want, s.file.doc.Cursor())
+	if want := 60 - rows; s.activePane().scroll != want || s.currentFile().doc.Cursor().Line != 59 {
+		t.Fatalf("⌘↓: scroll %d (want %d) cursor %v", s.activePane().scroll, want, s.currentFile().doc.Cursor())
 	}
 	d.Send(key(flatte.KeyDown))
-	if want := 60 - rows; s.file.scroll != want {
-		t.Fatalf("scroll past end = %d, want %d", s.file.scroll, want)
+	if want := 60 - rows; s.activePane().scroll != want {
+		t.Fatalf("scroll past end = %d, want %d", s.activePane().scroll, want)
 	}
 	if got := frameText(d.Frame()); !strings.Contains(got, "line 60") || !strings.Contains(got, "Ln 60, Col 8") {
 		t.Fatalf("bottom frame:\n%s", got)
 	}
 	d.Send(cmd(flatte.KeyUp))
-	if s.file.scroll != 0 || s.file.doc.Cursor() != (buffer.Pos{}) {
-		t.Fatalf("⌘↑: scroll %d cursor %v", s.file.scroll, s.file.doc.Cursor())
+	if s.activePane().scroll != 0 || s.currentFile().doc.Cursor() != (buffer.Pos{}) {
+		t.Fatalf("⌘↑: scroll %d cursor %v", s.activePane().scroll, s.currentFile().doc.Cursor())
 	}
 	d.Send(key(flatte.KeyPageDown)) // the cursor moves a page; the view follows
-	if c := s.file.doc.Cursor().Line; c != rows-1 || s.file.scroll > c || c >= s.file.scroll+rows {
-		t.Fatalf("page down: cursor line %d, scroll %d, rows %d", c, s.file.scroll, rows)
+	if c := s.currentFile().doc.Cursor().Line; c != rows-1 || s.activePane().scroll > c || c >= s.activePane().scroll+rows {
+		t.Fatalf("page down: cursor line %d, scroll %d, rows %d", c, s.activePane().scroll, rows)
 	}
 	// Shrinking the frame keeps scroll valid.
 	d.Send(flatte.ResizeEvent{Width: 120, Height: 80})
-	if s.file.scroll != 0 {
-		t.Fatalf("scroll after grow = %d, want 0 (everything fits)", s.file.scroll)
+	if s.activePane().scroll != 0 {
+		t.Fatalf("scroll after grow = %d, want 0 (everything fits)", s.activePane().scroll)
 	}
 }
 
@@ -128,8 +128,8 @@ func TestLatestOpenWins(t *testing.T) {
 	}
 	d.Send(key(flatte.KeyEnter))
 	d.Settle()
-	if p := d.State().file.path; p != "long.txt" || d.State().file.doc.Lines() != 60 {
-		t.Fatalf("open file = %q (%d lines), want long.txt", p, d.State().file.doc.Lines())
+	if p := d.State().currentFile().path; p != "long.txt" || d.State().currentFile().doc.Lines() != 60 {
+		t.Fatalf("open file = %q (%d lines), want long.txt", p, d.State().currentFile().doc.Lines())
 	}
 }
 
@@ -246,8 +246,8 @@ func TestClickTreeRowOpensFileAndTogglesFolder(t *testing.T) {
 	d.Send(click(8, 7))
 	d.Settle()
 	s := d.State()
-	if s.file.path != "long.txt" || s.tree.CursorID() != "long.txt" {
-		t.Fatalf("click opened %q, cursor %q; want long.txt", s.file.path, s.tree.CursorID())
+	if s.currentFile().path != "long.txt" || s.tree.CursorID() != "long.txt" {
+		t.Fatalf("click opened %q, cursor %q; want long.txt", s.currentFile().path, s.tree.CursorID())
 	}
 	if s.focused() != PaneEditor {
 		t.Fatalf("focus after open = %v, want editor", s.focused())
@@ -270,12 +270,12 @@ func TestWheelScrollsEditor(t *testing.T) {
 		d.Send(flatte.MouseEvent{X: 60, Y: 10, Button: b, Action: flatte.MousePress})
 	}
 	wheel(flatte.MouseWheelDown)
-	if got := d.State().file.scroll; got != wheelLines {
+	if got := d.State().currentFile().scroll; got != wheelLines {
 		t.Fatalf("scroll after wheel down = %d, want %d", got, wheelLines)
 	}
 	wheel(flatte.MouseWheelUp)
 	wheel(flatte.MouseWheelUp)
-	if got := d.State().file.scroll; got != 0 {
+	if got := d.State().currentFile().scroll; got != 0 {
 		t.Fatalf("scroll after wheel up = %d, want 0", got)
 	}
 }
@@ -297,8 +297,8 @@ func TestLayoutSetsPaneHeights(t *testing.T) {
 
 func TestCodePaletteFollowsAppearance(t *testing.T) {
 	s := NewScanned(fixture, "cmd/demo/main.go")
-	if s.file.lang != "go" || len(s.file.colors.Line(0)) == 0 {
-		t.Fatalf("fixture not highlighted: lang=%q", s.file.lang)
+	if s.currentFile().lang != "go" || len(s.currentFile().colors.Line(0)) == 0 {
+		t.Fatalf("fixture not highlighted: lang=%q", s.currentFile().lang)
 	}
 	at := func(a flatte.Appearance) string {
 		return s.codeLines(palette(flatte.RenderContext{Appearance: a}), false)
@@ -415,8 +415,8 @@ func TestExpandingIgnoredFolderLoadsItLazily(t *testing.T) {
 	// Enter on the placeholder does nothing (it is not a file).
 	d.Send(key(flatte.KeyDown))
 	d.Send(key(flatte.KeyEnter))
-	if s.file.path != "" {
-		t.Fatalf("placeholder opened %q", s.file.path)
+	if s.currentFile().path != "" {
+		t.Fatalf("placeholder opened %q", s.currentFile().path)
 	}
 	d.Send(key(flatte.KeyUp))
 	d.Settle()

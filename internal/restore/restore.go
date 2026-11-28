@@ -28,8 +28,7 @@ type Workspace struct {
 
 	Tabs []Tab  `json:"tabs,omitempty"` // the active editor pane's
 	Path string `json:"path,omitempty"` // the tab shown there
-	// Panes are every editor pane when split (the active one included, as
-	// it was last seen); Pane is the active one.
+	// Panes are every editor pane, the active one included; Pane is active.
 	Panes []Pane `json:"panes,omitempty"`
 	Pane  int    `json:"pane,omitempty"`
 	// Layout is the shared editor and terminal pane tree.

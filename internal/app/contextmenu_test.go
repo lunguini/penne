@@ -50,30 +50,30 @@ func TestEditorContextMenu(t *testing.T) {
 	if got := ContextMenu(s, idGoToFile); got != nil {
 		t.Errorf("a menu off the editor: %+v", got)
 	}
-	g := gutterWidth(s.file.doc.Lines())
+	g := gutterWidth(s.currentFile().doc.Lines())
 	b := s.editorBody
 
 	// Away from any selection, the caret goes where the menu was opened.
 	choose(t, d, idEditorBody, b.X+g+2, b.Y+1, mCut)
-	if s.file.doc.Line(1) != "four" || s.file.doc.Line(0) != "one two" {
-		t.Fatalf("cut where clicked: %q %q", s.file.doc.Line(0), s.file.doc.Line(1))
+	if s.currentFile().doc.Line(1) != "four" || s.currentFile().doc.Line(0) != "one two" {
+		t.Fatalf("cut where clicked: %q %q", s.currentFile().doc.Line(0), s.currentFile().doc.Line(1))
 	}
 	// Inside a selection, the selection stays.
-	s.file.doc.SetSels([]editor.Sel{{Anchor: buffer.Pos{}, Cursor: buffer.Pos{Col: 4}}}, 0)
+	s.currentFile().doc.SetSels([]editor.Sel{{Anchor: buffer.Pos{}, Cursor: buffer.Pos{Col: 4}}}, 0)
 	choose(t, d, idEditorBody, b.X+g+1, b.Y, mCut)
-	if s.file.doc.Line(0) != "two" {
-		t.Fatalf("cut the selection: %q", s.file.doc.Line(0))
+	if s.currentFile().doc.Line(0) != "two" {
+		t.Fatalf("cut the selection: %q", s.currentFile().doc.Line(0))
 	}
 	// Select All does not move the place first; Escape leaves all as it is.
 	choose(t, d, idEditorBody, b.X+g, b.Y, mSelectAll)
-	if got := s.file.doc.SelectedText(); got != "two\nfour" && got != "two\nfour\n" {
+	if got := s.currentFile().doc.SelectedText(); got != "two\nfour" && got != "two\nfour\n" {
 		t.Fatalf("select all: %q", got)
 	}
-	s.file.doc.SetCursor(buffer.Pos{}, false)
+	s.currentFile().doc.SetCursor(buffer.Pos{}, false)
 	d.Send(flatte.MouseEvent{X: b.X + g, Y: b.Y + 1, Button: flatte.MouseRight, Action: flatte.MousePress})
 	d.Send(key(flatte.KeyEscape))
-	if s.file.doc.Cursor() != (buffer.Pos{}) {
-		t.Errorf("a dismissed menu moved the caret to %v", s.file.doc.Cursor())
+	if s.currentFile().doc.Cursor() != (buffer.Pos{}) {
+		t.Errorf("a dismissed menu moved the caret to %v", s.currentFile().doc.Cursor())
 	}
 
 	// On an inactive pane it acts in that pane.
@@ -85,8 +85,8 @@ func TestEditorContextMenu(t *testing.T) {
 	}
 	b0 := s.paneBodies[0]
 	choose(t, d, paneID(0)+idEditorBody, b0.X+g, b0.Y+1, mSplitDown)
-	if s.file.path != "a.txt" || len(s.panes) != 3 {
-		t.Fatalf("split down in the clicked pane: %q, %d panes", s.file.path, len(s.panes))
+	if s.currentFile().path != "a.txt" || len(s.panes) != 3 {
+		t.Fatalf("split down in the clicked pane: %q, %d panes", s.currentFile().path, len(s.panes))
 	}
 
 	// The find bar does not take what was chosen on the code.
@@ -96,8 +96,8 @@ func TestEditorContextMenu(t *testing.T) {
 	d.Settle()
 	b = s.editorBody
 	choose(t, d, idEditorBody, b.X+g+1, b.Y, mSelectAll)
-	if s.file.doc.SelectedText() != "bee" && s.file.doc.SelectedText() != "bee\n" {
-		t.Fatalf("select all with the find bar open: %q", s.file.doc.SelectedText())
+	if s.currentFile().doc.SelectedText() != "bee" && s.currentFile().doc.SelectedText() != "bee\n" {
+		t.Fatalf("select all with the find bar open: %q", s.currentFile().doc.SelectedText())
 	}
 }
 
@@ -120,7 +120,7 @@ func TestContextMenuRespectsDiffSymbolPicker(t *testing.T) {
 	dv := &diffView{semantic: &result}
 	k := diffKey("a.go", "HEAD")
 	s.diffs[k] = dv
-	s.file = paneFile(diffTab(k))
+	s.setCurrentFile(paneFile(diffTab(k)))
 	s.openDiffSymbols(dv)
 	if items := ContextMenu(s, idEditorBody); len(items) != 0 {
 		t.Errorf("context menu behind the symbol picker: %+v", items)
@@ -146,15 +146,15 @@ func TestTabContextMenu(t *testing.T) {
 	openAll(t, d, "a.txt", "b.txt", "c.txt", "d.txt")
 	s := d.State()
 	paths := func() (out []string) {
-		for _, x := range s.tabs {
+		for _, x := range s.activeTabs() {
 			out = append(out, x.path)
 		}
 		return out
 	}
 	s.files["d.txt"].doc.Insert("x")
 	pick(t, d, tabPrefix+"1", "Close to the Right") // d is unsaved: it stays
-	if !slices.Equal(paths(), []string{"a.txt", "b.txt", "d.txt"}) || s.notice == "" || s.file.path != "b.txt" {
-		t.Fatalf("close right: %v, notice %q, shows %q", paths(), s.notice, s.file.path)
+	if !slices.Equal(paths(), []string{"a.txt", "b.txt", "d.txt"}) || s.notice == "" || s.currentFile().path != "b.txt" {
+		t.Fatalf("close right: %v, notice %q, shows %q", paths(), s.notice, s.currentFile().path)
 	}
 	// An item acts on the tab it was opened on, though that has moved.
 	items := ContextMenu(s, tabPrefix+"1")
@@ -168,8 +168,8 @@ func TestTabContextMenu(t *testing.T) {
 		t.Error("Close Others with one tab")
 	}
 	pick(t, d, tabPrefix+"0", "Open to the Side")
-	if len(s.panes) != 2 || s.file.path != "d.txt" {
-		t.Fatalf("to the side: %d panes, %q", len(s.panes), s.file.path)
+	if len(s.panes) != 2 || s.currentFile().path != "d.txt" {
+		t.Fatalf("to the side: %d panes, %q", len(s.panes), s.currentFile().path)
 	}
 	// An inactive pane's tab.
 	pick(t, d, paneID(0)+tabPrefix+"0", "Close")
@@ -193,8 +193,8 @@ func TestTreeContextMenu(t *testing.T) {
 	}
 	pick(t, d, treeRowPrefix+"sub/b.txt", "Open")
 	pick(t, d, treeRowPrefix+"a.txt", "Open to the Side")
-	if len(s.panes) != 2 || s.file.path != "a.txt" || !s.file.ready() {
-		t.Fatalf("%d panes, %q", len(s.panes), s.file.path)
+	if len(s.panes) != 2 || s.currentFile().path != "a.txt" || !s.currentFile().ready() {
+		t.Fatalf("%d panes, %q", len(s.panes), s.currentFile().path)
 	}
 	pick(t, d, treeRowPrefix+"sub/b.txt", "Reveal in Finder")
 	if shown != filepath.Join(s.rootAbs(), "sub/b.txt") {
@@ -218,8 +218,8 @@ func TestChangesContextMenu(t *testing.T) {
 	d.Send(flatte.MenuEvent{ID: mChangedFiles})
 	d.Settle()
 	pick(t, d, changeRowPrefix+"1", "Review Changes")
-	if key, ok := diffOf(s.file.path); !ok {
-		t.Fatalf("shows %q", s.file.path)
+	if key, ok := diffOf(s.currentFile().path); !ok {
+		t.Fatalf("shows %q", s.currentFile().path)
 	} else if p, _ := splitDiffKey(key); p != "b.txt" {
 		t.Fatalf("reviews %q", p)
 	}

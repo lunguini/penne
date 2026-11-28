@@ -38,16 +38,16 @@ func TestDraggingATabReordersTheTabs(t *testing.T) {
 		d.Settle()
 	}
 	press(first.X+1, flatte.MousePress)
-	if got := tabPaths(s); got != "long.txt README.md .gitignore" || s.file.path != "long.txt" {
-		t.Fatalf("a press moved tabs: %q showing %q", got, s.file.path)
+	if got := tabPaths(s); got != "long.txt README.md .gitignore" || s.currentFile().path != "long.txt" {
+		t.Fatalf("a press moved tabs: %q showing %q", got, s.currentFile().path)
 	}
 	press(last.X+last.W-1, flatte.MouseMotion) // past .gitignore's middle
 	press(last.X+last.W-1, flatte.MouseRelease)
 	if got := tabPaths(s); got != "README.md .gitignore long.txt" {
 		t.Fatalf("dragged to the end: %q", got)
 	}
-	if s.file.path != "long.txt" || s.tabIndex("long.txt") != 2 {
-		t.Errorf("the dragged tab is not the shown one at its new place: %q", s.file.path)
+	if s.currentFile().path != "long.txt" || s.tabIndex("long.txt") != 2 {
+		t.Errorf("the dragged tab is not the shown one at its new place: %q", s.currentFile().path)
 	}
 	// Back to the front, then a motion after release moves nothing.
 	end := tabRect(t, d, 2)

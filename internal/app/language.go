@@ -91,11 +91,11 @@ func colorsFor(path string, text syntax.Lines, lang string) *syntax.Colors {
 
 // openLanguage shows the language picker for the active file.
 func (s *State) openLanguage() {
-	if !s.file.ready() {
+	if !s.currentFile().ready() {
 		return
 	}
 	s.closeOverlay()
-	q := languagePicker{open: true, root: s.root, path: s.file.path}
+	q := languagePicker{open: true, root: s.root, path: s.currentFile().path}
 	q.items = append(q.items, languageItem{label: "Detect automatically"}, languageItem{name: syntax.PlainText, label: syntax.DisplayName(syntax.PlainText)})
 	for _, lang := range syntax.Languages() {
 		q.items = append(q.items, languageItem{name: lang.Name, label: lang.Label})
@@ -196,7 +196,7 @@ func (s *State) chooseLanguage(always bool, fx flatte.Effects[State]) {
 		s.closeLanguage()
 		return
 	}
-	if s.root != q.root || s.file.path != q.path || !s.file.ready() || q.cursor < 0 || q.cursor >= len(q.hits) {
+	if s.root != q.root || s.currentFile().path != q.path || !s.currentFile().ready() || q.cursor < 0 || q.cursor >= len(q.hits) {
 		s.closeLanguage()
 		return
 	}
@@ -288,7 +288,11 @@ func (s *State) setFileLanguage(f *openFile, lang string, fx flatte.Effects[Stat
 	f.lang = lang
 	f.colors = colorsFor(f.path, f.doc.Text(), lang)
 	f.coloring = false
-	s.colorizeAt(f, f.scroll+max(s.editorRows, 1)/2, fx)
+	near := 0
+	if s.showsFile(f) {
+		near = s.activePane().scroll
+	}
+	s.colorizeAt(f, near+max(s.editorRows, 1)/2, fx)
 }
 
 // languageMouse handles the picker without changing its selection on hover.

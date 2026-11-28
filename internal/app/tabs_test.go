@@ -21,8 +21,8 @@ func TestSingleClickPreviewsDoubleClickKeeps(t *testing.T) {
 	s := d.State()
 
 	clickText(t, d, "long.txt", 0, treeCols, flatte.MouseLeft, 1)
-	if got := tabPaths(s); got != "(long.txt)" || s.file.path != "long.txt" {
-		t.Fatalf("single click: tabs %q file %q", got, s.file.path)
+	if got := tabPaths(s); got != "(long.txt)" || s.currentFile().path != "long.txt" {
+		t.Fatalf("single click: tabs %q file %q", got, s.currentFile().path)
 	}
 	clickText(t, d, "README.md", 0, treeCols, flatte.MouseLeft, 1)
 	if got := tabPaths(s); got != "(README.md)" {
@@ -48,8 +48,8 @@ func TestSingleClickPreviewsDoubleClickKeeps(t *testing.T) {
 	}
 	// Clicking a tab shows its file.
 	clickText(t, d, "README.md", treeCols, 200, flatte.MouseLeft, 1)
-	if s.file.path != "README.md" || s.focused() != PaneEditor {
-		t.Fatalf("tab click showed %q focus %v", s.file.path, s.focused())
+	if s.currentFile().path != "README.md" || s.focused() != PaneEditor {
+		t.Fatalf("tab click showed %q focus %v", s.currentFile().path, s.focused())
 	}
 }
 
@@ -64,29 +64,29 @@ func TestTabKeysStepAndClose(t *testing.T) {
 		d.Send(key(flatte.KeyEnter))
 		d.Settle()
 	}
-	if got := tabPaths(s); got != "long.txt README.md .gitignore" || s.file.path != ".gitignore" {
-		t.Fatalf("Enter opened %q, showing %q", got, s.file.path)
+	if got := tabPaths(s); got != "long.txt README.md .gitignore" || s.currentFile().path != ".gitignore" {
+		t.Fatalf("Enter opened %q, showing %q", got, s.currentFile().path)
 	}
 	d.Send(cmdKey(']', flatte.ModShift))
 	d.Settle()
-	if s.file.path != "long.txt" {
-		t.Fatalf("⇧⌘] wrapped to %q", s.file.path)
+	if s.currentFile().path != "long.txt" {
+		t.Fatalf("⇧⌘] wrapped to %q", s.currentFile().path)
 	}
 	d.Send(flatte.KeyEvent{Key: flatte.KeyTab, Mod: flatte.ModCtrl | flatte.ModShift})
 	d.Settle()
-	if s.file.path != ".gitignore" {
-		t.Fatalf("Ctrl+Shift+Tab went to %q", s.file.path)
+	if s.currentFile().path != ".gitignore" {
+		t.Fatalf("Ctrl+Shift+Tab went to %q", s.currentFile().path)
 	}
 	d.Send(cmdKey('w'))
 	d.Settle()
-	if got := tabPaths(s); got != "long.txt README.md" || s.file.path != "README.md" {
-		t.Fatalf("⌘W: tabs %q showing %q", got, s.file.path)
+	if got := tabPaths(s); got != "long.txt README.md" || s.currentFile().path != "README.md" {
+		t.Fatalf("⌘W: tabs %q showing %q", got, s.currentFile().path)
 	}
 	d.Send(menuEvent(mCloseTab))
 	d.Send(menuEvent(mCloseTab))
 	d.Settle()
-	if len(s.tabs) != 0 || s.file.path != "" || !strings.Contains(frameText(d.Frame()), "No file open") {
-		t.Fatalf("closing every tab: %q file %q", tabPaths(s), s.file.path)
+	if len(s.activeTabs()) != 0 || s.currentFile().path != "" || !strings.Contains(frameText(d.Frame()), "No file open") {
+		t.Fatalf("closing every tab: %q file %q", tabPaths(s), s.currentFile().path)
 	}
 }
 
@@ -100,13 +100,13 @@ func TestClosingAnUnsavedTabAsks(t *testing.T) {
 		t.Fatalf("no save alert: %+v", dlg)
 	}
 	d.Answer(flatte.DialogResult{Button: closeCancel})
-	if len(s.tabs) != 1 || !s.file.doc.Dirty() {
+	if len(s.activeTabs()) != 1 || !s.currentFile().doc.Dirty() {
 		t.Fatal("Cancel closed the tab")
 	}
 	d.Send(cmdKey('w'))
 	d.Answer(flatte.DialogResult{Button: closeSave})
 	d.Settle()
-	if len(s.tabs) != 0 {
+	if len(s.activeTabs()) != 0 {
 		t.Fatalf("Save did not close the tab once saved: %q", tabPaths(s))
 	}
 	if b := readFile(t, root, "long.txt"); !strings.HasPrefix(b, "x") {
@@ -121,7 +121,7 @@ func TestClosingAnUnsavedTabDiscarding(t *testing.T) {
 	d.Send(cmdKey('w'))
 	d.Answer(flatte.DialogResult{Button: closeDiscard})
 	d.Settle()
-	if len(s.tabs) != 0 || len(s.files) != 0 {
+	if len(s.activeTabs()) != 0 || len(s.files) != 0 {
 		t.Fatalf("Don't Save left tabs %q files %d", tabPaths(s), len(s.files))
 	}
 	if b := readFile(t, root, "long.txt"); strings.HasPrefix(b, "x") {
@@ -138,14 +138,14 @@ func TestCloseTabMenuInTheTerminalClosesIt(t *testing.T) {
 	s.terms.open = true
 	s.focus.Select(int(PaneTerminal))
 	d.Send(menuEvent(mCloseTab))
-	if len(s.terms.list) != 0 || len(s.tabs) != 1 {
-		t.Fatalf("terminals %d tabs %d", len(s.terms.list), len(s.tabs))
+	if len(s.terms.list) != 0 || len(s.activeTabs()) != 1 {
+		t.Fatalf("terminals %d tabs %d", len(s.terms.list), len(s.activeTabs()))
 	}
 }
 
 func TestSameNameTabsShowTheirFolder(t *testing.T) {
 	s := New(t.TempDir())
-	s.tabs = []editorTab{{path: "a/main.go"}, {path: "b/main.go"}, {path: "x.go"}}
+	s.setActiveTabs([]editorTab{{path: "a/main.go"}, {path: "b/main.go"}, {path: "x.go"}})
 	if got := s.tabName("a/main.go"); got != "main.go · a" {
 		t.Fatalf("tabName = %q", got)
 	}
@@ -169,12 +169,12 @@ func menuEvent(id string) flatte.MenuEvent { return flatte.MenuEvent{ID: id} }
 func TestTabsShareTheStrip(t *testing.T) {
 	s := New(t.TempDir())
 	s.editorBody.W = 80
-	s.tabs = []editorTab{{path: "a.go"}, {path: "b.go"}}
+	s.setActiveTabs([]editorTab{{path: "a.go"}, {path: "b.go"}})
 	if w := s.tabNameWidth(); w != 0 {
 		t.Fatalf("two short tabs capped to %d", w)
 	}
 	for i := range 2 {
-		s.tabs = append(s.tabs, editorTab{path: strings.Repeat("x", 30) + strconv.Itoa(i) + ".go"})
+		s.setActiveTabs(append(s.activeTabs(), editorTab{path: strings.Repeat("x", 30) + strconv.Itoa(i) + ".go"}))
 	}
 	// Four tabs in 78 usable cells: each name gets 78/4 less the overhead,
 	// and then they all fit.
@@ -182,7 +182,7 @@ func TestTabsShareTheStrip(t *testing.T) {
 		t.Fatalf("cap %d for 4 tabs", w)
 	}
 	for i := range 20 {
-		s.tabs = append(s.tabs, editorTab{path: strings.Repeat("y", 10) + strconv.Itoa(i) + ".go"})
+		s.setActiveTabs(append(s.activeTabs(), editorTab{path: strings.Repeat("y", 10) + strconv.Itoa(i) + ".go"}))
 	}
 	if w := s.tabNameWidth(); w != 6 {
 		t.Fatalf("too many tabs: cap %d, want the 6-cell minimum", w)
@@ -195,8 +195,8 @@ func TestTabsShareTheStrip(t *testing.T) {
 func TestTheFolderTakesWhatTheTabsLeave(t *testing.T) {
 	s := New(t.TempDir())
 	dir := "some/long/folder"
-	s.file = &openFile{path: dir + "/a.go"}
-	s.tabs = []editorTab{{path: dir + "/a.go"}, {path: dir + "/b.go"}}
+	s.setCurrentFile(&openFile{path: dir + "/a.go"})
+	s.setActiveTabs([]editorTab{{path: dir + "/a.go"}, {path: dir + "/b.go"}})
 	for _, g := range []bool{false, true} {
 		wide := layout.Compose(s.tabStrip(g), 80, 1)
 		if !strings.Contains(wide.Frame, "some › long › folder") {

@@ -10,10 +10,14 @@ import (
 // editorBar is the code view's scroll bar: where the visible lines sit in
 // the file. A press or drag on it scrolls there (scrollToBar).
 func (s *State) editorBar() layout.ScrollBar {
-	f := s.file
+	return s.editorBarAt(s.paneView(s.pane))
+}
+
+func (s *State) editorBarAt(v paneView) layout.ScrollBar {
+	f := v.file
 	return layout.ScrollBar{
-		NodeBase: layout.NodeBase{ID: s.id(idEditorBar)},
-		Offset:   f.scroll, Visible: max(s.editorRows, 1), Total: f.doc.Lines(),
+		NodeBase: layout.NodeBase{ID: v.id(idEditorBar)},
+		Offset:   f.scroll, Visible: max(v.rows, 1), Total: f.doc.Lines(),
 	}
 }
 
@@ -24,18 +28,18 @@ func (s *State) editorBar() layout.ScrollBar {
 // editors.
 func (s *State) scrollToBar(m flatte.MouseEvent) {
 	r, ok := s.rects[idEditorBar]
-	f := s.file
+	f := s.currentFile()
 	if !ok || !f.ready() || r.H <= 0 {
 		return
 	}
 	if !m.HasPrecise {
-		f.scroll, f.frac, f.scrollCol = s.editorBar().OffsetAt(m.Y-r.Y, r.H), 0, 0
+		f.scroll, f.frac, f.col = s.editorBar().OffsetAt(m.Y-r.Y, r.H), 0, 0
 		s.clampScroll()
 		return
 	}
 	_, py := m.Point()
 	at := (py - float64(r.Y)) / float64(r.H) // 0 at the top, 1 at the bottom
 	top := at*float64(f.doc.Lines()) - float64(max(s.editorRows, 1))/2
-	f.scroll, f.frac, f.scrollCol = int(math.Round(top)), 0, 0
+	f.scroll, f.frac, f.col = int(math.Round(top)), 0, 0
 	s.clampScroll()
 }

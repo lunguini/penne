@@ -179,14 +179,14 @@ func (cl *changeList) allSymbols() []semdiff.Symbol {
 }
 
 // changeSymbolRows are file i's changed paths as rows under it.
-func (s *State) changeSymbolRows(cl *changeList, i int, dc diffColors) []layout.Node {
+func (s *State) changeSymbolRowsAt(v paneView, cl *changeList, i int, dc diffColors) []layout.Node {
 	path := cl.rows[i].path
 	syms := cl.symbols[path]
 	kindW := kindWidth(syms)
 	shown := min(len(syms), overviewMax-1)
 	rows := make([]layout.Node, 0, min(len(syms), overviewMax))
 	for j := range shown {
-		id := s.id(changeSymbolPrefix) + strconv.Itoa(i) + ":" + strconv.Itoa(j)
+		id := v.id(changeSymbolPrefix) + strconv.Itoa(i) + ":" + strconv.Itoa(j)
 		if change, ok := changeSymbolAt(cl.configSymbols[path], syms[j].Name); ok {
 			rows = append(rows, configSymbolRow(id, change, 4, dc))
 		} else {
@@ -199,7 +199,7 @@ func (s *State) changeSymbolRows(cl *changeList, i int, dc diffColors) []layout.
 			label = fmt.Sprintf("All %d properties…", len(syms))
 		}
 		rows = append(rows, layout.Button{
-			NodeBase: layout.NodeBase{ID: s.id(changeSymbolMorePrefix) + strconv.Itoa(i), H: layout.RowSize(), PadLeft: 4, PadRight: 1, Tooltip: "Show all changed paths", Box: layout.Box{Round: true, Interactive: true}},
+			NodeBase: layout.NodeBase{ID: v.id(changeSymbolMorePrefix) + strconv.Itoa(i), H: layout.RowSize(), PadLeft: 4, PadRight: 1, Tooltip: "Show all changed paths", Box: layout.Box{Round: true, Interactive: true}},
 			Label:    label, Style: subtle, Plain: true,
 		})
 	}

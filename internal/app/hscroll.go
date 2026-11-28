@@ -38,17 +38,18 @@ func across(left, n, cols, widest int) int {
 // textCols is how many columns of text the code view shows, 0 before a
 // layout.
 func (s *State) textCols() int {
-	if s.editorBody.W <= 0 {
-		return 0
-	}
-	return max(s.editorBody.W-s.gutterCols(s.file.doc.Lines()), 1)
+	return s.paneView(s.pane).textCols()
 }
 
 // widestShown is the width of the longest line in view, with room for a
 // caret after it.
 func (s *State) widestShown() int {
-	f, w := s.file, 0
-	for i := f.scroll; i < min(f.scroll+max(s.editorRows, 1)+1, f.doc.Lines()); i++ {
+	return s.paneView(s.pane).widestShown()
+}
+
+func (v paneView) widestShown() int {
+	f, w := v.file, 0
+	for i := f.scroll; i < min(f.scroll+max(v.rows, 1)+1, f.doc.Lines()); i++ {
 		line := f.doc.Line(i)
 		w = max(w, f.doc.Tabs().DisplayCol(line, len(line))+1)
 	}
@@ -57,7 +58,7 @@ func (s *State) widestShown() int {
 
 // followColumn scrolls the code view sideways to show the caret.
 func (s *State) followColumn() {
-	f, cols := s.file, s.textCols()
+	f, cols := s.currentFile(), s.textCols()
 	if cols == 0 {
 		return
 	}
@@ -126,16 +127,16 @@ func (s *State) scrollAcross(m flatte.MouseEvent) bool {
 	case m.Button == flatte.MouseWheelUp || m.Button == flatte.MouseWheelDown:
 		n *= lineCols
 	}
-	s.acrossWheel += n
-	step := int(s.acrossWheel)
-	s.acrossWheel -= float64(step)
-	v := s // the pane's state: the live one, or a copy of an inactive one's
+	v := s.paneView(s.pane)
 	if other && i != s.pane {
-		v = s.viewState(i, s.panes[i])
+		v = s.paneView(i)
 	}
+	v.pane.acrossWheel += n
+	step := int(v.pane.acrossWheel)
+	v.pane.acrossWheel -= float64(step)
 	if dv := v.shownDiff(); dv != nil {
 		if !dv.loading && dv.err == nil {
-			cols, widest := v.diffExtent(dv, v.editorBody.W, v.editorRows)
+			cols, widest := s.diffExtent(dv, v.body.W, v.rows)
 			dv.left = across(dv.left, step, cols, widest)
 		}
 		return true
@@ -143,37 +144,40 @@ func (s *State) scrollAcross(m flatte.MouseEvent) bool {
 	if !v.file.ready() || v.textCols() == 0 || v.softWrap() {
 		return true
 	}
-	left := across(v.file.left, step, v.textCols(), v.widestShown())
-	if v != s {
-		s.panes[i].left = left
-	} else {
-		s.file.left = left
-	}
+	v.pane.left = across(v.pane.left, step, v.textCols(), v.widestShown())
 	return true
 }
 
 // extent is the shown file's or diff's place across: where the view is, how
 // wide, over how much; ok is false without one.
 func (s *State) extent() (left, cols, widest int, ok bool) {
-	if dv := s.shownDiff(); dv != nil {
-		if dv.loading || dv.err != nil || s.editorBody.W <= 0 {
+	return s.paneView(s.pane).extent()
+}
+
+func (v paneView) extent() (left, cols, widest int, ok bool) {
+	if dv := v.shownDiff(); dv != nil {
+		if dv.loading || dv.err != nil || v.body.W <= 0 {
 			return 0, 0, 0, false
 		}
-		cols, widest = s.diffExtent(dv, s.editorBody.W, s.editorRows)
+		cols, widest = v.state.diffExtent(dv, v.body.W, v.rows)
 		return dv.left, cols, max(widest, dv.left+cols), true
 	}
-	if !s.file.ready() || s.textCols() == 0 || s.softWrap() {
+	if !v.file.ready() || v.textCols() == 0 || v.softWrap() {
 		return 0, 0, 0, false
 	}
-	cols = s.textCols()
-	return s.file.left, cols, max(s.widestShown(), s.file.left+cols), true
+	cols = v.textCols()
+	return v.pane.left, cols, max(v.widestShown(), v.pane.left+cols), true
 }
 
 // barX is the sideways scroll bar under the text: its room is always there,
 // so the lines never move, its thumb only when a line is cut off.
 func (s *State) barX() layout.Node {
-	base := layout.NodeBase{ID: s.id(idEditorBarX), W: layout.Grow(1), H: layout.Points(barXPoints), NoPadding: true}
-	left, cols, total, ok := s.extent()
+	return s.paneView(s.pane).barX()
+}
+
+func (s *State) barXAt(v paneView) layout.Node {
+	base := layout.NodeBase{ID: v.id(idEditorBarX), W: layout.Grow(1), H: layout.Points(barXPoints), NoPadding: true}
+	left, cols, total, ok := v.extent()
 	if !ok || total <= cols {
 		return layout.Row{NodeBase: base}
 	}
@@ -206,7 +210,7 @@ func (s *State) scrollToBarX(m flatte.MouseEvent) {
 	if dv := s.shownDiff(); dv != nil {
 		dv.left = left
 	} else {
-		s.file.left = left
+		s.activePane().left = left
 	}
 }
 

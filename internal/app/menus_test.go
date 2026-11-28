@@ -74,13 +74,13 @@ func TestMenuChoicesActLikeTheirKeys(t *testing.T) {
 	}
 	d.Send(key(flatte.KeyEscape))
 	d.Send(flatte.MenuEvent{ID: mSelectAll})
-	if got := s.file.doc.SelectedText(); !strings.HasPrefix(got, "line 1\nline 2") {
+	if got := s.currentFile().doc.SelectedText(); !strings.HasPrefix(got, "line 1\nline 2") {
 		t.Fatalf("Select All selected %q", got[:min(len(got), 20)])
 	}
 	d.Send(flatte.MenuEvent{ID: mPaste})
 	d.Send(flatte.ClipboardEvent{Text: "pasted"})
-	if s.file.doc.Line(0) != "pasted" {
-		t.Fatalf("clipboard paste: line 0 = %q", s.file.doc.Line(0))
+	if s.currentFile().doc.Line(0) != "pasted" {
+		t.Fatalf("clipboard paste: line 0 = %q", s.currentFile().doc.Line(0))
 	}
 	// A shortcut on a menu item arrives as the menu choice.
 	d.Send(cmdKey('b'))
@@ -110,7 +110,7 @@ func TestSaveMenuWorksWithBranchesOpen(t *testing.T) {
 	d.Send(flatte.MenuEvent{ID: mSave})
 	d.Settle()
 	got, err := os.ReadFile(path)
-	if err != nil || string(got) != "x"+string(before) || s.file.doc.Dirty() {
+	if err != nil || string(got) != "x"+string(before) || s.currentFile().doc.Dirty() {
 		t.Fatalf("file was not saved: %q, %v", got, err)
 	}
 }
@@ -124,7 +124,7 @@ func TestEditMenuFollowsItsTarget(t *testing.T) {
 		t.Error("Undo enabled with the file tree focused")
 	}
 	d.Send(flatte.MenuEvent{ID: mUndo})
-	if !s.file.doc.Dirty() {
+	if !s.currentFile().doc.Dirty() {
 		t.Error("Undo edited the file from the tree")
 	}
 	d.Send(flatte.MenuEvent{ID: mGoToFile})
@@ -140,7 +140,7 @@ func TestEditMenuFollowsItsTarget(t *testing.T) {
 		t.Fatal("Select All disabled in Go to File")
 	}
 	d.Send(flatte.MenuEvent{ID: mSelectAll})
-	if s.quick.query.SelectedText() != "read" || s.file.doc.SelectedText() != "" {
+	if s.quick.query.SelectedText() != "read" || s.currentFile().doc.SelectedText() != "" {
 		t.Fatal("Select All did not act on the picker field")
 	}
 }

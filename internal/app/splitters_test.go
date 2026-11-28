@@ -175,8 +175,8 @@ func TestDraggingSidebarBordersResizesThem(t *testing.T) {
 		t.Fatalf("files width %d, want the minimum %d", got, minTreeW)
 	}
 	// A drag that starts on a border never selects text or opens files.
-	if s.codeDrag.held || s.file.path != "" {
-		t.Fatalf("drag leaked: selecting=%v file=%q", s.codeDrag.held, s.file.path)
+	if s.codeDrag.held || s.currentFile().path != "" {
+		t.Fatalf("drag leaked: selecting=%v file=%q", s.codeDrag.held, s.currentFile().path)
 	}
 }
 

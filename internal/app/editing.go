@@ -30,12 +30,6 @@ type openFile struct {
 	err      error // load error
 	loading  bool
 	origin   vcs.Origin // set for a file that is not the workspace's own
-	scroll   int        // first visible line
-	left     int        // first visible column
-	frac     float64    // and how far past its top the view is, 0 ≤ frac < 1 (smooth scrolling in a window)
-	// scrollCol is, with soft wrap, the byte of the first visible line
-	// where the top row starts.
-	scrollCol int
 
 	ver    workspace.Version    // what the buffer was read from or saved as
 	target workspace.FileTarget // where the path resolved when opened
@@ -51,7 +45,7 @@ type openFile struct {
 
 // ready reports a file that loaded and can be edited.
 func (f *openFile) ready() bool {
-	return f.path != "" && !isPage(f.path) && !f.loading && f.err == nil // Settings and diffs are no file
+	return f.path != "" && !isPage(f.path) && !f.loading && f.err == nil && f.doc.Valid() // Settings and diffs are no file
 }
 
 // loaded is a file read off the loop: its text, chunked for coloring,
@@ -101,21 +95,21 @@ func (l loaded) openFile(path string, err error, tabs editor.Tabs) *openFile {
 // open shows path in the editor: at once when it is already open, else
 // after loading it (a newer open supersedes a pending one).
 func (s *State) open(path string, fx flatte.Effects[State]) {
-	if path != s.file.path {
+	if path != s.currentFile().path {
 		s.closeDiffSymbols(s.shownDiff())
 	}
 	s.focus.Select(int(PaneEditor))
 	if isPage(path) { // Settings or a diff, not a file
-		s.file = &openFile{path: path}
+		s.setCurrentFile(&openFile{path: path})
 		return
 	}
 	s.remember(path)
 	if f, ok := s.files[path]; ok && !f.loading && f.err == nil {
-		s.file = f
+		s.setCurrentFile(f)
 		return
 	}
-	s.file = &openFile{path: path, loading: true}
-	s.files[path] = s.file
+	f := &openFile{path: path, loading: true}
+	s.setCurrentFile(f)
 	delete(s.loadFailed, path)
 	s.loadFile(path, "file.open", fx)
 }
@@ -151,13 +145,14 @@ func (s *State) loadFile(path, name string, fx flatte.Effects[State]) {
 					l.lang, l.colors = current, colorsFor(path, l.text, current)
 				}
 				s.files[path] = f
+				s.ensureViewsForFile(f)
 				s.applyKept(f)
 			}
 			if err == nil {
 				s.restoreView(f)
 			}
-			if s.file.path == path {
-				s.file = f
+			if s.currentFile().path == path {
+				s.setCurrentFile(f)
 				s.ensureVisible()
 			}
 			s.jump(f)
@@ -179,11 +174,11 @@ func command(k flatte.KeyEvent, r rune) bool {
 
 // editorKey edits the current file. It reports whether it used the key.
 func (s *State) editorKey(k flatte.KeyEvent, fx flatte.Effects[State]) bool {
-	f := s.file
+	f := s.currentFile()
 	if !f.ready() {
 		return false
 	}
-	d := &f.doc
+	d := f.doc
 	page := max(s.editorRows-1, 1)
 	extend := k.Mod.Contains(flatte.ModShift)
 	switch {
@@ -292,14 +287,14 @@ func (s *State) editorKey(k flatte.KeyEvent, fx flatte.Effects[State]) bool {
 // edited lines lose their color until the new highlight lands) and asks for
 // a fresh highlight off the loop.
 func (s *State) afterEdit(e editor.Edit, fx flatte.Effects[State]) {
-	s.afterFileEdit(s.file, e, fx)
+	s.afterFileEdit(s.currentFile().openFile, e, fx)
 }
 
 func (s *State) afterFileEdit(f *openFile, e editor.Edit, fx flatte.Effects[State]) {
 	if e.Lines == 0 { // nothing changed
 		return
 	}
-	if f == s.file {
+	if s.showsFile(f) {
 		s.find.noteEdit(e)
 	}
 	if f.colors != nil {
@@ -313,7 +308,7 @@ func (s *State) afterFileEdit(f *openFile, e editor.Edit, fx flatte.Effects[Stat
 
 // editHistory finds the edit made by undo or redo by comparing the two versions.
 func (s *State) editHistory(redo bool, fx flatte.Effects[State]) {
-	d := &s.file.doc
+	d := s.currentFile().doc
 	before := d.Text()
 	step := d.Undo
 	if redo {
@@ -334,7 +329,11 @@ func (s *State) editHistory(redo bool, fx flatte.Effects[State]) {
 // call it again. Results apply by chunk hash, so a pass that ran on text
 // edited since still colors every chunk that did not change.
 func (s *State) colorize(f *openFile, fx flatte.Effects[State]) {
-	s.colorizeAt(f, f.scroll+max(s.editorRows, 1)/2, fx)
+	near := 0
+	if s.showsFile(f) {
+		near = s.activePane().scroll
+	}
+	s.colorizeAt(f, near+max(s.editorRows, 1)/2, fx)
 }
 
 // colorizeAt is colorize around line near (a diff's view of the file).
@@ -365,7 +364,7 @@ func (s *State) colorizeAt(f *openFile, near int, fx flatte.Effects[State]) {
 }
 
 // save writes the current file.
-func (s *State) save(fx flatte.Effects[State]) { s.saveFile(s.file, fx) }
+func (s *State) save(fx flatte.Effects[State]) { s.saveFile(s.currentFile().openFile, fx) }
 
 // saveFile writes f off the loop. The saved version is the one at the time
 // of the save, so edits made meanwhile stay unsaved.
@@ -438,7 +437,7 @@ func (s *State) continueSaves(fx flatte.Effects[State]) {
 
 // ensureVisible scrolls so the cursor's line is on screen.
 func (s *State) ensureVisible() {
-	f := s.file
+	f := s.currentFile()
 	if !f.ready() {
 		return
 	}
@@ -458,7 +457,7 @@ func (s *State) ensureVisible() {
 }
 
 func (s *State) clampScroll() {
-	f := s.file
+	f := s.currentFile()
 	if !f.ready() {
 		return
 	}
@@ -466,7 +465,7 @@ func (s *State) clampScroll() {
 		s.clampWrapped()
 		return
 	}
-	f.scrollCol = 0
+	f.col = 0
 	maxScroll := max(f.doc.Lines()-s.editorRows, 0)
 	if f.frac < 0 || f.frac >= 1 || f.frac != f.frac {
 		f.frac = 0
@@ -482,7 +481,7 @@ func (s *State) clampScroll() {
 // scrollBy moves the view lines lines toward the end (back when negative),
 // by fractions of a line from a trackpad in a window.
 func (s *State) scrollBy(lines float64) {
-	f := s.file
+	f := s.currentFile()
 	if !f.ready() || lines != lines {
 		return
 	}
@@ -499,7 +498,7 @@ func (s *State) scrollBy(lines float64) {
 
 // codeY is the code view's line under the pointer's line y (fractional,
 // relative to the view's top), counting the part of a line scrolled past.
-func (s *State) codeY(y float64) int { return int(math.Floor(y + s.file.frac)) }
+func (s *State) codeY(y float64) int { return int(math.Floor(y + s.activePane().frac)) }
 
 // gutterWidth is the width of the line-number gutter for a file of n lines:
 // a space, the right-aligned number (at least 3 digits), and three spaces.
@@ -509,7 +508,7 @@ func gutterWidth(n int) int { return max(len(strconv.Itoa(n)), 3) + 4 }
 // to its top-left): above the text is its start, below it its end, the
 // gutter is the line start.
 func (s *State) posAt(x, y int) buffer.Pos {
-	f := s.file
+	f := s.currentFile()
 	if s.softWrap() {
 		return s.posWrapped(x, y)
 	}
@@ -536,7 +535,7 @@ func (s *State) clickCodeAt(m flatte.MouseEvent, x, y int) {
 
 // clickCode places the cursor or selects a word or line; true starts a drag.
 func (s *State) clickCode(x, y, clicks int, mod flatte.Mod) bool {
-	f := s.file
+	f := s.currentFile()
 	if !f.ready() {
 		return false
 	}
@@ -563,7 +562,7 @@ func (s *State) clickCode(x, y, clicks int, mod flatte.Mod) bool {
 // button is held, scrolling a line when the pointer is above or below it, a
 // column when it is beside it.
 func (s *State) dragCode(x, y int) {
-	f := s.file
+	f := s.currentFile()
 	if !s.codeDrag.held || !f.ready() {
 		return
 	}
@@ -611,9 +610,9 @@ func (s *State) mouseEditorArea(m flatte.MouseEvent) bool {
 		case !m.HasPrecise:
 			lines *= wheelLines
 		case s.settings.cfg.Editor.StepScroll:
-			s.stepWheel += lines
-			lines = float64(int(s.stepWheel))
-			s.stepWheel -= lines
+			s.activePane().stepWheel += lines
+			lines = float64(int(s.activePane().stepWheel))
+			s.activePane().stepWheel -= lines
 		}
 		if dv := s.shownDiff(); dv != nil {
 			s.scrollDiff(dv, lines)
@@ -644,7 +643,7 @@ func (s *State) copy(fx flatte.Effects[State]) {
 
 // cut copies like copy, then deletes what it copied.
 func (s *State) cut(fx flatte.Effects[State]) {
-	d := &s.file.doc
+	d := s.currentFile().doc
 	if d.SelectedText() == "" && !d.Multi() {
 		d.SelectLine(d.Cursor().Line)
 	}
@@ -657,7 +656,7 @@ func (s *State) cut(fx flatte.Effects[State]) {
 // selectionOrLine is what copy takes: the selected texts (joined by "\n"),
 // else with a single cursor its whole line, else nothing.
 func (s *State) selectionOrLine() string {
-	d := &s.file.doc
+	d := s.currentFile().doc
 	if text := d.SelectedText(); text != "" {
 		return text
 	}
@@ -670,21 +669,11 @@ func (s *State) selectionOrLine() string {
 // caretCell is the cursor's cell in the code view, and whether it is in
 // view.
 func (s *State) caretCell() (x, y int, ok bool) {
-	f := s.file
+	f := s.currentFile()
 	if !f.ready() {
 		return 0, 0, false
 	}
 	return s.cellOf(f.doc.Cursor())
-}
-
-// caretX is p's cell across the code view, and whether it is in view.
-func (s *State) caretX(p buffer.Pos) (x int, ok bool) {
-	f := s.file
-	x = f.doc.Tabs().DisplayCol(f.doc.Line(p.Line), p.Col) - f.left
-	if cols := s.textCols(); x < 0 || cols > 0 && x >= cols {
-		return 0, false
-	}
-	return s.gutterCols(f.doc.Lines()) + x, true
 }
 
 // wordMod reports the word-wise modifier: Option (⌥) on macOS, Ctrl in
@@ -704,7 +693,7 @@ func altRune(k flatte.KeyEvent, r rune) bool {
 // extraCarets are the visible cells of the cursors other than the primary,
 // for a window to draw as further caret bars.
 func (s *State) extraCarets() []layout.Caret {
-	f := s.file
+	f := s.currentFile()
 	sels, primary := f.doc.Sels()
 	var out []layout.Caret
 	for i, sel := range sels {

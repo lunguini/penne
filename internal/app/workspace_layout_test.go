@@ -92,7 +92,7 @@ func TestWorkspaceTreeMovesBothPaneKinds(t *testing.T) {
 	}
 	d.Send(cmdChord('w'))
 	d.Settle()
-	if len(s.panes) != 0 || !s.terms.open || !slices.Equal(s.splits.refs(), []splitRef{{Pane: 0}, {Pane: 0, Term: true}}) {
+	if len(s.panes) != 1 || !s.terms.open || !slices.Equal(s.splits.refs(), []splitRef{{Pane: 0}, {Pane: 0, Term: true}}) {
 		t.Fatalf("closing an editor split lost the terminal: panes %d, tree %+v", len(s.panes), s.splits.refs())
 	}
 

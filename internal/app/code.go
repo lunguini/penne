@@ -68,9 +68,10 @@ type lineSel struct {
 
 // lineSelections maps each visible line to its lineSel. Selections are in
 // text order, so one pass covers them all.
-func (s *State) lineSelections(first, end int, withCarets bool) map[int]lineSel {
+func (v paneView) lineSelections(first, end int, withCarets bool) map[int]lineSel {
+	s := v.state
 	out := map[int]lineSel{}
-	if s.find.open && s.find.key.path == s.file.path {
+	if v.index == s.pane && s.find.open && s.find.key.path == v.file.path {
 		ms := s.find.matches
 		lo := sort.Search(len(ms), func(i int) bool { return ms[i].From.Line >= first })
 		for _, m := range ms[lo:] {
@@ -82,7 +83,7 @@ func (s *State) lineSelections(first, end int, withCarets bool) map[int]lineSel 
 			out[m.From.Line] = ls
 		}
 	}
-	sels, primary := s.file.doc.Sels()
+	sels, primary := v.file.doc.Sels()
 	for k, sel := range sels {
 		if withCarets && k != primary && sel.Cursor.Line >= first && sel.Cursor.Line < end {
 			ls := out[sel.Cursor.Line]
@@ -95,7 +96,7 @@ func (s *State) lineSelections(first, end int, withCarets bool) map[int]lineSel 
 		from, to := sel.Range()
 		for i := max(from.Line, first); i <= to.Line && i < end; i++ {
 			ls := out[i]
-			r := [2]int{0, len(s.file.doc.Line(i))}
+			r := [2]int{0, len(v.file.doc.Line(i))}
 			if i == from.Line {
 				r[0] = from.Col
 			}
@@ -108,6 +109,10 @@ func (s *State) lineSelections(first, end int, withCarets bool) map[int]lineSel 
 		}
 	}
 	return out
+}
+
+func (s *State) lineSelections(first, end int, withCarets bool) map[int]lineSel {
+	return s.paneView(s.pane).lineSelections(first, end, withCarets)
 }
 
 // codeStyle is how code is drawn for one appearance.
@@ -125,22 +130,22 @@ type codeStyle struct {
 // cursors are drawn as cells when withCarets (a terminal has one hardware
 // caret); a window draws them as bars instead (see codeCarets). Code is a
 // Text node — a monospace cell grid in every host (Labels use the UI font).
-func (s *State) codeLines(p *theme.Palette, withCarets bool) string {
-	if s.softWrap() {
-		return s.wrappedLines(p, withCarets)
+func (v paneView) codeLines(p *theme.Palette, withCarets bool) string {
+	s, f := v.state, v.file
+	if v.softWrap() {
+		return v.wrappedLines(p, withCarets)
 	}
-	rows := s.editorRows
+	rows := v.rows
 	if rows <= 0 {
 		rows = maxRenderedLines
 	}
-	if s.file.frac > 0 {
+	if v.pane.frac > 0 {
 		rows++ // the line the view is part way into at the bottom
 	}
 	pal := codePaletteOf(p)
 	st := codeStyle{kinds: pal.kinds, selection: bg(p.TextSelection), match: bg(p.Match), caret: lipgloss.NewStyle().Reverse(true), tabs: s.tabStops()}
-	f := s.file
 	end := min(f.scroll+rows, f.doc.Lines())
-	sels := s.lineSelections(f.scroll, end, withCarets)
+	sels := v.lineSelections(f.scroll, end, withCarets)
 	cols := s.gutterCols(f.doc.Lines())
 	cursorLine := f.doc.Cursor().Line
 	out := make([]string, 0, max(end-f.scroll, 0))
@@ -157,9 +162,13 @@ func (s *State) codeLines(p *theme.Palette, withCarets bool) string {
 			}
 		}
 		out = append(out, s.gutterText(gst, cols, i)+fillLine(
-			shiftCells(renderLine(f.doc.Line(i), spans, sels[i], lst), f.left), lst.line, s.editorBody.W-cols))
+			shiftCells(renderLine(f.doc.Line(i), spans, sels[i], lst), f.left), lst.line, v.body.W-cols))
 	}
 	return strings.Join(out, "\n")
+}
+
+func (s *State) codeLines(p *theme.Palette, withCarets bool) string {
+	return s.paneView(s.pane).codeLines(p, withCarets)
 }
 
 // renderLine expands tabs (by editor.Advance, so text and caret agree),

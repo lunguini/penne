@@ -163,13 +163,19 @@ func (s *State) jump(f *openFile) {
 			at.Col-- // within a character
 		}
 	}
-	f.doc.SetCursor(at, false)
-	f.scroll, f.frac, f.scrollCol = max(at.Line-max(s.editorRows, 1)/2, 0), 0, 0
-	if s.file == f && s.softWrap() { // centred by rows
+	doc := &f.doc
+	if s.showsFile(f) {
+		doc = s.currentFile().doc
+	}
+	doc.SetCursor(at, false)
+	if s.showsFile(f) {
+		s.activePane().scroll, s.activePane().frac, s.activePane().col = max(at.Line-max(s.editorRows, 1)/2, 0), 0, 0
+	}
+	if s.showsFile(f) && s.softWrap() { // centred by rows
 		r, _ := s.step(s.rowOf(at), -max(s.editorRows, 1)/2)
 		s.setTop(r)
 	}
-	if s.file == f {
+	if s.showsFile(f) {
 		s.clampScroll()
 		s.followColumn()
 	}

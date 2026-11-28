@@ -278,8 +278,8 @@ func TestEditorSplitsFourWays(t *testing.T) {
 	}
 	d.Send(flatte.MenuEvent{ID: menu[i].Items[2].ID, Target: tabPrefix + "0"}) // Down
 	d.Settle()
-	if !s.split() || !s.splits.Down || s.file.path != "a.txt" {
-		t.Fatalf("split %v down %v showing %q", s.split(), s.splits.Down, s.file.path)
+	if !s.split() || !s.splits.Down || s.currentFile().path != "a.txt" {
+		t.Fatalf("split %v down %v showing %q", s.split(), s.splits.Down, s.currentFile().path)
 	}
 	// A page splits too.
 	d2 := launch(t, root)
@@ -287,8 +287,8 @@ func TestEditorSplitsFourWays(t *testing.T) {
 	d2.Send(flatte.MenuEvent{ID: mSettings})
 	d2.Send(flatte.MenuEvent{ID: mSplitDown})
 	d2.Settle()
-	if s := d2.State(); !s.split() || s.file.path != settingsTab {
-		t.Fatalf("settings: split %v showing %q", s.split(), s.file.path)
+	if s := d2.State(); !s.split() || s.currentFile().path != settingsTab {
+		t.Fatalf("settings: split %v showing %q", s.split(), s.currentFile().path)
 	}
 }
 
@@ -316,24 +316,24 @@ func TestTabStripScrolls(t *testing.T) {
 	}
 	d.Send(flatte.MouseEvent{X: s.rects[idTabs+".view"].X + 2, Y: s.rects[idTabs+".view"].Y, Button: flatte.MouseWheelLeft, Action: flatte.MousePress})
 	d.Settle()
-	after := s.tabScroll.off
+	after := s.activePane().tabScroll.off
 	for range 60 {
 		d.Send(flatte.MouseEvent{X: s.rects[idTabs+".view"].X + 2, Y: s.rects[idTabs+".view"].Y, Button: flatte.MouseWheelUp, Action: flatte.MousePress})
 	}
 	d.Settle()
-	if after <= 0 || s.tabScroll.off != 0 || !inView(0) || s.file.path != names[11] {
-		t.Fatalf("wheel: %d then %d, showing %q", after, s.tabScroll.off, s.file.path)
+	if after <= 0 || s.activePane().tabScroll.off != 0 || !inView(0) || s.currentFile().path != names[11] {
+		t.Fatalf("wheel: %d then %d, showing %q", after, s.activePane().tabScroll.off, s.currentFile().path)
 	}
 	// Scrolled away on purpose stays; showing another tab reveals it.
 	d.Send(flatte.MenuEvent{ID: mPrevTab})
 	d.Settle()
-	if s.file.path != names[10] || !inView(10) {
-		t.Fatalf("showing %q, in view %v", s.file.path, inView(10))
+	if s.currentFile().path != names[10] || !inView(10) {
+		t.Fatalf("showing %q, in view %v", s.currentFile().path, inView(10))
 	}
 	// Sideways scrolling elsewhere does nothing.
 	r := s.rects[idEditorBar]
 	d.Send(flatte.MouseEvent{X: r.X - 5, Y: r.Y + 3, Button: flatte.MouseWheelRight, Action: flatte.MousePress})
-	if s.file.scroll != 0 {
+	if s.activePane().scroll != 0 {
 		t.Error("sideways scrolled the code")
 	}
 }

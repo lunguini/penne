@@ -287,14 +287,14 @@ func TestLineNumbersAndCurrentLineCanBeOff(t *testing.T) {
 	if strings.Contains(first(), "  1   line") || !strings.Contains(first(), "│  line 1") {
 		t.Fatalf("unnumbered: %q", first())
 	}
-	if x2, _, _ := s.caretCell(); x2 != x-gutterWidth(s.file.doc.Lines())+lineNumbersGutter {
+	if x2, _, _ := s.caretCell(); x2 != x-gutterWidth(s.currentFile().doc.Lines())+lineNumbersGutter {
 		t.Fatalf("caret at %d, was %d", x2, x)
 	}
 	// A click in the text lands where it shows.
 	x2, y2 := textAt(t, d, "line 2")
 	d.Send(flatte.MouseEvent{X: x2 + 2, Y: y2, Button: flatte.MouseLeft, Action: flatte.MousePress})
 	d.Send(flatte.MouseEvent{X: x2 + 2, Y: y2, Button: flatte.MouseLeft, Action: flatte.MouseRelease})
-	if c := s.file.doc.Cursor(); c.Line != 1 || c.Col != 2 {
+	if c := s.currentFile().doc.Cursor(); c.Line != 1 || c.Col != 2 {
 		t.Fatalf("clicked to %+v", c)
 	}
 	p := palette(flatte.RenderContext{})
@@ -358,7 +358,7 @@ func TestSaveTidiesWhenSet(t *testing.T) {
 	d, root := editing(t, "docs/notes.md")
 	s := d.State()
 	// Off: saved as typed, without a final line break added.
-	s.file.doc.ReplaceText(buffer.NewFile([]string{"a"}, false, false, nil))
+	s.currentFile().doc.ReplaceText(buffer.NewFile([]string{"a"}, false, false, nil))
 	if got := saveText(t, d, root, "docs/notes.md", "x  "); got != "ax  " {
 		t.Fatalf("off: saved %q", got)
 	}
@@ -366,12 +366,12 @@ func TestSaveTidiesWhenSet(t *testing.T) {
 	if got := saveText(t, d, root, "docs/notes.md", " "); got != "ax\n" {
 		t.Fatalf("on: saved %q", got)
 	}
-	if s.file.doc.Dirty() {
+	if s.currentFile().doc.Dirty() {
 		t.Fatal("dirty after a tidied save")
 	}
 	// The tidy is undone as its own step.
 	d.Send(cmdKey('z'))
-	if got := s.file.doc.Text().FileString(); got != "ax   " {
+	if got := s.currentFile().doc.Text().FileString(); got != "ax   " {
 		t.Fatalf("undo: %q", got)
 	}
 }
@@ -387,21 +387,21 @@ func TestAutoSaveAfterADelay(t *testing.T) {
 	typeText(d, "c ") // typing again waits again
 	d.Advance(autoSaveDelay / 2)
 	d.Settle()
-	if !s.file.doc.Dirty() {
+	if !s.currentFile().doc.Dirty() {
 		t.Fatal("saved while typing")
 	}
 	d.Advance(autoSaveDelay)
 	d.Settle()
 	b, _ := os.ReadFile(filepath.Join(root, "docs", "notes.md"))
-	if s.file.doc.Dirty() || !strings.HasPrefix(string(b), "ab c ") {
-		t.Fatalf("not saved (or trimmed while typing): dirty %v %q", s.file.doc.Dirty(), b)
+	if s.currentFile().doc.Dirty() || !strings.HasPrefix(string(b), "ab c ") {
+		t.Fatalf("not saved (or trimmed while typing): dirty %v %q", s.currentFile().doc.Dirty(), b)
 	}
 	// Off: nothing pending saves.
 	typeText(d, "z")
 	clickSettingsOption(t, d, keyAutoSave, 0)
 	d.Advance(2 * autoSaveDelay)
 	d.Settle()
-	if !s.file.doc.Dirty() {
+	if !s.currentFile().doc.Dirty() {
 		t.Fatal("saved after auto-save was turned off")
 	}
 }
@@ -411,7 +411,7 @@ func TestAutoSaveAfterADelay(t *testing.T) {
 func clickSettingsOption(t *testing.T, d *flatest.Driver[State], key string, i int) {
 	t.Helper()
 	s := d.State()
-	back := s.file.path
+	back := s.currentFile().path
 	d.Send(cmdKey(','))
 	s.settings.group = "editor"
 	d.Resize(settingsW, settingsH)
@@ -434,24 +434,24 @@ func TestAutoSaveOnFocusChange(t *testing.T) {
 	typeText(d, "one")
 	d.Advance(time.Minute)
 	d.Settle()
-	if !s.file.doc.Dirty() {
+	if !s.currentFile().doc.Dirty() {
 		t.Fatal("saved without a focus change")
 	}
 	d.Send(flatte.FocusEvent{Focused: false}) // the window goes to the back
 	d.Settle()
-	if s.file.doc.Dirty() || !strings.HasPrefix(disk(), "one") {
-		t.Fatalf("window: dirty %v %q", s.file.doc.Dirty(), disk())
+	if s.currentFile().doc.Dirty() || !strings.HasPrefix(disk(), "one") {
+		t.Fatalf("window: dirty %v %q", s.currentFile().doc.Dirty(), disk())
 	}
 	typeText(d, "two")
 	d.Send(flatte.MenuEvent{ID: mNewTerm}) // focus to a terminal
 	d.Settle()
-	if s.file.doc.Dirty() || !strings.HasPrefix(disk(), "onetwo") {
-		t.Fatalf("terminal: dirty %v %q", s.file.doc.Dirty(), disk())
+	if s.currentFile().doc.Dirty() || !strings.HasPrefix(disk(), "onetwo") {
+		t.Fatalf("terminal: dirty %v %q", s.currentFile().doc.Dirty(), disk())
 	}
 	d.Send(flatte.MenuEvent{ID: mToggleTerm})
 	s.focus.Select(int(PaneEditor))
 	typeText(d, "three")
-	f := s.file
+	f := s.currentFile()
 	d.Send(cmdKey(',')) // another tab shows
 	d.Settle()
 	if f.doc.Dirty() || !strings.HasPrefix(disk(), "onetwothree") {

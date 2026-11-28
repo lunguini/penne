@@ -1,4 +1,4 @@
- 001                           Go to file…     ^P             Files   Terminal
+ 002                           Go to file…     ^P             Files   Terminal
   FILES              +  │ w.txt ✕
     w.txt               │   1   func main() {                                  
                         │   2       fmt.Println("one two three four five six
@@ -11,4 +11,4 @@
                         │
  Ln 1, Col 1   Plain Text^P go to file   ^S save   M-d changes   F6 language  …
 [cursor 32,2]
-[title w.txt — 001]
+[title w.txt — 002]

@@ -76,7 +76,7 @@ func TestEveryTextInputEditsAlike(t *testing.T) {
 	checkInput(t, d, idFindQuery)
 	s.find.at = idFindReplace
 	checkInput(t, d, idFindReplace)
-	if got := s.file.doc.Line(0); got != "one" {
+	if got := s.currentFile().doc.Line(0); got != "one" {
 		t.Fatalf("the code behind the bar is %q", got)
 	}
 	// Its menu gives a field the keyboard.
@@ -175,7 +175,7 @@ func TestClipboardPasteDropsClosedPicker(t *testing.T) {
 	d.Send(flatte.MenuEvent{ID: flatui.EditPaste, Target: idQuickOpenQuery})
 	d.Send(key(flatte.KeyEscape))
 	d.Send(flatte.ClipboardEvent{Text: "late"})
-	if got := d.State().file.doc.Line(0); got != "original" {
+	if got := d.State().currentFile().doc.Line(0); got != "original" {
 		t.Fatalf("closed picker's paste went to the editor: %q", got)
 	}
 
@@ -214,8 +214,8 @@ func TestClipboardPasteStaysWithEditorTab(t *testing.T) {
 	if got := s.files["a.txt"].doc.Line(0); got != "pasteone" {
 		t.Errorf("first tab has %q, want %q", got, "pasteone")
 	}
-	if got := s.file.doc.Line(0); s.file.path != "b.txt" || got != "two" {
-		t.Errorf("active tab is %q with text %q", s.file.path, got)
+	if got := s.currentFile().doc.Line(0); s.currentFile().path != "b.txt" || got != "two" {
+		t.Errorf("active tab is %q with text %q", s.currentFile().path, got)
 	}
 }
 
@@ -232,8 +232,8 @@ func TestClipboardPasteKeepsOriginalPaneSelection(t *testing.T) {
 	d.Send(key(flatte.KeyHome))
 	d.Send(cmdChord('1'))
 	s := d.State()
-	if s.file.path != "b.txt" || !s.split() || s.pane != 0 {
-		t.Fatalf("expected first pane showing b.txt, got %q in pane %d", s.file.path, s.pane)
+	if s.currentFile().path != "b.txt" || !s.split() || s.pane != 0 {
+		t.Fatalf("expected first pane showing b.txt, got %q in pane %d", s.currentFile().path, s.pane)
 	}
 	d.Send(flatte.ClipboardEvent{Text: "paste"})
 	if got := s.files["a.txt"].doc.Line(0); got != "onepaste" {
@@ -265,7 +265,7 @@ func TestClipboardReplyGoesToTheNewestPasteOnce(t *testing.T) {
 	d.Send(flatte.MenuEvent{ID: mPaste})
 	d.Send(flatte.ClipboardEvent{Text: "now"})
 	d.Send(flatte.ClipboardEvent{Text: "again"})
-	if got := d.State().file.doc.Line(0); got != "noworiginal" {
+	if got := d.State().currentFile().doc.Line(0); got != "noworiginal" {
 		t.Fatalf("pasted %q", got)
 	}
 }

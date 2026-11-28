@@ -46,7 +46,7 @@ func TestChangedFilesListDeclarationsAndASummary(t *testing.T) {
 	s := d.State()
 	dv := s.shownDiff()
 	if dv == nil || dv.path != "a.go" || dv.jump != nil {
-		t.Fatalf("clicking a declaration showed %q (jump left: %v)", s.file.path, dv != nil && dv.jump != nil)
+		t.Fatalf("clicking a declaration showed %q (jump left: %v)", s.currentFile().path, dv != nil && dv.jump != nil)
 	}
 	if !strings.Contains(frameText(d.Frame()), "− func legacy") {
 		t.Fatalf("the diff has no overview:\n%s", frameText(d.Frame()))

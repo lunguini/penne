@@ -15,37 +15,37 @@ func TestEditorScrollBar(t *testing.T) {
 	if !ok || r.H <= 0 || r.X <= s.editorBody.X {
 		t.Fatalf("no scroll bar right of the code: bar %+v body %+v", r, s.editorBody)
 	}
-	maxScroll := s.file.doc.Lines() - s.editorRows
+	maxScroll := s.currentFile().doc.Lines() - s.editorRows
 	if maxScroll <= 0 {
 		t.Fatalf("fixture fits the view (%d rows)", s.editorRows)
 	}
-	cursor := s.file.doc.Cursor()
+	cursor := s.currentFile().doc.Cursor()
 
 	d.Send(flatte.MouseEvent{X: r.X, Y: r.Y + r.H - 1, Button: flatte.MouseLeft, Action: flatte.MousePress})
-	if s.file.scroll != maxScroll {
-		t.Fatalf("press at the bottom: scroll %d, want %d", s.file.scroll, maxScroll)
+	if s.activePane().scroll != maxScroll {
+		t.Fatalf("press at the bottom: scroll %d, want %d", s.activePane().scroll, maxScroll)
 	}
 	d.Send(flatte.MouseEvent{X: r.X - 30, Y: r.Y - 5, Button: flatte.MouseLeft, Action: flatte.MouseMotion})
-	if s.file.scroll != 0 {
-		t.Fatalf("drag above the bar: scroll %d, want 0", s.file.scroll)
+	if s.activePane().scroll != 0 {
+		t.Fatalf("drag above the bar: scroll %d, want 0", s.activePane().scroll)
 	}
 	d.Send(flatte.MouseEvent{X: r.X, Y: r.Y + r.H/2, Button: flatte.MouseLeft, Action: flatte.MouseMotion})
-	if mid := s.file.scroll; mid <= 0 || mid >= maxScroll {
+	if mid := s.activePane().scroll; mid <= 0 || mid >= maxScroll {
 		t.Fatalf("drag to the middle: scroll %d of %d", mid, maxScroll)
 	}
 	d.Send(flatte.MouseEvent{X: r.X, Y: r.Y + r.H/2, Button: flatte.MouseLeft, Action: flatte.MouseRelease})
-	before := s.file.scroll
+	before := s.activePane().scroll
 	d.Send(flatte.MouseEvent{X: r.X, Y: r.Y, Action: flatte.MouseMotion})
-	if s.file.scroll != before {
+	if s.activePane().scroll != before {
 		t.Fatal("the bar still followed the pointer after release")
 	}
-	if s.file.doc.Cursor() != cursor || s.codeDrag.held {
-		t.Fatalf("the bar moved the cursor (%v → %v) or started a selection", cursor, s.file.doc.Cursor())
+	if s.currentFile().doc.Cursor() != cursor || s.codeDrag.held {
+		t.Fatalf("the bar moved the cursor (%v → %v) or started a selection", cursor, s.currentFile().doc.Cursor())
 	}
 
 	d.Send(flatte.MouseEvent{X: r.X, Y: r.Y, Button: flatte.MouseWheelDown, Action: flatte.MousePress})
-	if s.file.scroll != min(before+wheelLines, maxScroll) {
-		t.Fatalf("wheel over the bar: scroll %d", s.file.scroll)
+	if s.activePane().scroll != min(before+wheelLines, maxScroll) {
+		t.Fatalf("wheel over the bar: scroll %d", s.activePane().scroll)
 	}
 }
 
@@ -54,7 +54,7 @@ func TestEditorScrollBar(t *testing.T) {
 func TestEditorScrollBarWhenTheFileFits(t *testing.T) {
 	d, _ := editing(t, "README.md")
 	s := d.State()
-	if s.file.doc.Lines() >= s.editorRows {
+	if s.currentFile().doc.Lines() >= s.editorRows {
 		t.Skip("fixture longer than the view")
 	}
 	if _, _, ok := s.editorBar().Thumb(s.rects[idEditorBar].H); ok {
@@ -62,7 +62,7 @@ func TestEditorScrollBarWhenTheFileFits(t *testing.T) {
 	}
 	r := s.rects[idEditorBar]
 	d.Send(flatte.MouseEvent{X: r.X, Y: r.Y + r.H - 1, Button: flatte.MouseLeft, Action: flatte.MousePress})
-	if s.file.scroll != 0 {
-		t.Fatalf("scroll %d for a file that fits", s.file.scroll)
+	if s.activePane().scroll != 0 {
+		t.Fatalf("scroll %d for a file that fits", s.activePane().scroll)
 	}
 }

@@ -82,7 +82,7 @@ func (s *State) softWrapItem() flatte.MenuItem {
 // a terminal never sends ⌘, so no shortcut there is taken from a shell or
 // a text field.
 func Menus(s *State) []flatte.Menu {
-	f := s.file
+	f := s.currentFile()
 	editing := f.ready()
 	item := func(id, label string, key flatte.KeyEvent) flatte.MenuItem {
 		return flatte.MenuItem{ID: id, Label: label, Keys: []flatte.KeyEvent{key}}
@@ -107,14 +107,14 @@ func Menus(s *State) []flatte.Menu {
 	language.Disabled = !f.ready()
 	softWrap := s.softWrapItem()
 	closeTab := item(mCloseTab, "Close Tab", cmdChord('w'))
-	closeTab.Disabled = s.tabIndex(s.file.path) < 0
+	closeTab.Disabled = s.tabIndex(s.currentFile().path) < 0
 	if s.focused() == PaneTerminal {
 		closeTab.Disabled = len(s.terms.list) == 0
 	}
 	nextTab := item(mNextTab, "Next Tab", cmdChord(']', flatte.ModShift))
-	nextTab.Disabled = len(s.tabs) < 2
+	nextTab.Disabled = len(s.activeTabs()) < 2
 	prevTab := item(mPrevTab, "Previous Tab", cmdChord('[', flatte.ModShift))
-	prevTab.Disabled = len(s.tabs) < 2
+	prevTab.Disabled = len(s.activeTabs()) < 2
 	splits := s.splitItems(s.focused() == PaneTerminal)
 	changes := item(mShowChanges, "Show Changes", cmdChord('d', flatte.ModShift))
 	if s.shownDiff() != nil {
@@ -184,7 +184,11 @@ func Menus(s *State) []flatte.Menu {
 
 // splitItems are the ways to split the terminal or the editor.
 func (s *State) splitItems(term bool) []flatte.MenuItem {
-	what, off := "Editor", !s.canSplit()
+	return s.splitItemsAt(s.currentFile().path, term)
+}
+
+func (s *State) splitItemsAt(path string, term bool) []flatte.MenuItem {
+	what, off := "Editor", path == "" || len(s.panes) >= maxPanes
 	if term {
 		what, off = "Terminal", len(s.splits.leavesOf(true)) >= maxTermPanes
 	}
@@ -224,14 +228,14 @@ func (s *State) canEditMenu(id string) bool {
 		tm := s.terms.current()
 		return tm != nil && (id == mCopy && !tm.sel.Empty() || id == mPaste && !tm.exited)
 	}
-	if s.focused() != PaneEditor || !s.file.ready() {
+	if s.focused() != PaneEditor || !s.currentFile().ready() {
 		return false
 	}
 	switch id {
 	case mUndo:
-		return s.file.doc.CanUndo()
+		return s.currentFile().doc.CanUndo()
 	case mRedo:
-		return s.file.doc.CanRedo()
+		return s.currentFile().doc.CanRedo()
 	}
 	return true
 }
@@ -259,7 +263,7 @@ func (s *State) editMenu(id string, fx flatte.Effects[State]) {
 	case mPaste:
 		s.requestPaste(fx)
 	case mSelectAll:
-		s.file.doc.SelectAll()
+		s.currentFile().doc.SelectAll()
 		s.ensureVisible()
 	case mFind, mReplace:
 		s.openFind(id == mReplace, fx)
@@ -268,7 +272,7 @@ func (s *State) editMenu(id string, fx flatte.Effects[State]) {
 	case mFindPrev:
 		s.stepMatch(-1)
 	case mNextMatch:
-		s.file.doc.SelectNextMatch()
+		s.currentFile().doc.SelectNextMatch()
 		s.ensureVisible()
 	}
 }
@@ -307,7 +311,7 @@ func (s *State) menu(id string, fx flatte.Effects[State]) {
 		if s.focused() == PaneTerminal {
 			s.requestCloseTerminal(s.terms.cur, fx)
 		} else {
-			s.requestCloseTab(s.tabIndex(s.file.path), fx)
+			s.requestCloseTab(s.tabIndex(s.currentFile().path), fx)
 		}
 	case mSettings:
 		s.openSettings(fx)
@@ -326,7 +330,7 @@ func (s *State) menu(id string, fx flatte.Effects[State]) {
 			s.connectClaude(fx)
 		}
 	case mCopyPath:
-		if p := s.copyPath(s.file.path); p != "" {
+		if p := s.copyPath(s.currentFile().path); p != "" {
 			fx.SetClipboard(p)
 		}
 	case mSplit, mSplitDown, mSplitLeft, mSplitUp: // ⌘\: the terminal when it has focus, else the editor

@@ -56,8 +56,8 @@ func TestDiffFollowsTheBufferAndGoesBackToTheFile(t *testing.T) {
 	}
 	d.Send(showChangesKey) // back to the file
 	s := d.State()
-	if s.file.path != "a.txt" || !s.file.ready() {
-		t.Fatalf("⇧⌘D on a diff showed %q", s.file.path)
+	if s.currentFile().path != "a.txt" || !s.currentFile().ready() {
+		t.Fatalf("⇧⌘D on a diff showed %q", s.currentFile().path)
 	}
 	typeText(d, "zzz")
 	d.Send(showChangesKey)
@@ -70,8 +70,8 @@ func TestDiffFollowsTheBufferAndGoesBackToTheFile(t *testing.T) {
 	}
 	// The diff tab closes like any tab, and forgets its view.
 	d.Send(cmdKey('w'))
-	if _, ok := s.diffs["a.txt"]; ok || s.file.path != "a.txt" {
-		t.Fatalf("after ⌘W: diffs %v, shown %q", s.diffs, s.file.path)
+	if _, ok := s.diffs["a.txt"]; ok || s.currentFile().path != "a.txt" {
+		t.Fatalf("after ⌘W: diffs %v, shown %q", s.diffs, s.currentFile().path)
 	}
 }
 
@@ -83,7 +83,7 @@ func TestLargeDiffFollowsLatestBufferOffLoop(t *testing.T) {
 	s.files[path] = f
 	dv := &diffView{path: path, rev: "HEAD", base: vcs.Base{Lines: old}}
 	s.diffs[path] = dv
-	s.file = &openFile{path: diffTab(path)}
+	s.setCurrentFile(&openFile{path: diffTab(path)})
 	d := flatest.Start(flatte.App[State]{
 		State: s,
 		Handle: func(s *State, ev flatte.Event, fx flatte.Effects[State]) {
@@ -269,7 +269,7 @@ func TestShowChangesNeedsAFile(t *testing.T) {
 	d.Send(showChangesKey)
 	s := d.State()
 	if s.shownDiff() != nil || !strings.Contains(s.notice, "Open a file") {
-		t.Fatalf("shown %q, notice %q", s.file.path, s.notice)
+		t.Fatalf("shown %q, notice %q", s.currentFile().path, s.notice)
 	}
 }
 
@@ -286,8 +286,8 @@ func TestDiffKeepsSavedEditsWhenTheBufferCloses(t *testing.T) {
 	d.Settle()
 	d.Send(cmdKey('w')) // close the file; the diff tab stays
 	d.Settle()
-	if _, open := s.files["a.txt"]; open || s.file.path != diffTab("a.txt") {
-		t.Fatalf("after closing the file: open %v, shown %q", open, s.file.path)
+	if _, open := s.files["a.txt"]; open || s.currentFile().path != diffTab("a.txt") {
+		t.Fatalf("after closing the file: open %v, shown %q", open, s.currentFile().path)
 	}
 	dv := s.shownDiff()
 	if del, ins := diffStats(dv.ops); del != 1 || ins != 1 || dv.from != nil || dv.work[0] != "zzzline 1" {
@@ -322,7 +322,7 @@ func TestDiffUsesTheDiskAfterDiscardingEdits(t *testing.T) {
 			d.Settle()
 			s := d.State()
 			if s.shownDiff() != dv || s.files["a.txt"] != nil || dv.from != nil || dv.err != nil {
-				t.Fatalf("after closing the file: shown %q, buffer %v, diff error %v", s.file.path, dv.from != nil, dv.err)
+				t.Fatalf("after closing the file: shown %q, buffer %v, diff error %v", s.currentFile().path, dv.from != nil, dv.err)
 			}
 			if disk == "" {
 				if !dv.gone || len(dv.work) != 0 {
@@ -421,7 +421,7 @@ func TestAltDShowsChangesInATerminal(t *testing.T) {
 	d.Send(flatte.KeyEvent{Key: flatte.KeyCharacter, Rune: 'd', Mod: flatte.ModAlt})
 	d.Settle()
 	if d.State().shownDiff() == nil {
-		t.Fatalf("Alt+D showed %q", d.State().file.path)
+		t.Fatalf("Alt+D showed %q", d.State().currentFile().path)
 	}
 }
 
@@ -442,6 +442,6 @@ func TestBackgroundDiffCatchesUpWhenShown(t *testing.T) {
 	d.Send(cmdKey('w')) // the file closes; the diff shows
 	d.Settle()
 	if s.shownDiff() != dv || dv.work[0] != "zzzline 1" {
-		t.Fatalf("shown %q, first line %q", s.file.path, dv.work[0])
+		t.Fatalf("shown %q, first line %q", s.currentFile().path, dv.work[0])
 	}
 }

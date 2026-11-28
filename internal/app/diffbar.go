@@ -237,13 +237,3 @@ func (s *State) diffOverflowKey(k flatte.KeyEvent) bool {
 		return false
 	}
 }
-
-func (s *State) diffBarWidth() int {
-	if s.editorBody.W > 0 {
-		return s.editorBody.W
-	}
-	if s.idp != "" {
-		return 0
-	}
-	return s.frameW
-}

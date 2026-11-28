@@ -123,18 +123,18 @@ func (s *State) title() string {
 		return "Settings — " + name
 	}
 	if cl := s.shownChanges(); cl != nil {
-		return s.tabName(s.file.path) + " — " + name
+		return s.tabName(s.currentFile().path) + " — " + name
 	}
-	if key, ok := diffOf(s.file.path); ok {
+	if key, ok := diffOf(s.currentFile().path); ok {
 		p, _ := splitDiffKey(key)
 		return "Changes: " + tildePath(p) + " — " + name
 	}
-	if s.file.path != "" {
+	if s.currentFile().path != "" {
 		dot := ""
-		if s.file.ready() && s.file.doc.Dirty() {
+		if s.currentFile().ready() && s.currentFile().doc.Dirty() {
 			dot = "● "
 		}
-		return dot + tildePath(s.file.path) + " — " + name
+		return dot + tildePath(s.currentFile().path) + " — " + name
 	}
 	return name + " — Penne"
 }
@@ -183,7 +183,7 @@ func (s *State) status(g bool) layout.Node {
 	if s.notice != "" {
 		left = append(left, layout.Run{Text: s.notice, Style: strong}, layout.Run{Text: "   ", Style: subtle})
 	}
-	if f := s.file; f.ready() {
+	if f := s.currentFile(); f.ready() {
 		c := f.doc.Cursor()
 		left = append(left, layout.Run{Text: fmt.Sprintf("Ln %d, Col %d", c.Line+1, f.doc.Tabs().DisplayCol(f.doc.Line(c.Line), c.Col)+1), Style: subtle})
 		switch {
@@ -194,7 +194,7 @@ func (s *State) status(g bool) layout.Node {
 		}
 	}
 	right := "^P go to file   ^S save   M-d changes   Tab: switch pane"
-	if f := s.file; !g && f.ready() {
+	if f := s.currentFile(); !g && f.ready() {
 		left = append(left, layout.Run{Text: "   " + syntax.DisplayName(f.lang), Style: subtle})
 		if s.focused() != PaneTerminal {
 			right = "^P go to file   ^S save   M-d changes   F6 language   Tab: switch pane"
@@ -203,7 +203,7 @@ func (s *State) status(g bool) layout.Node {
 	var rightNodes []layout.Node
 	if g {
 		right = ""
-		if f := s.file; f.ready() {
+		if f := s.currentFile(); f.ready() {
 			eol := "LF"
 			if f.doc.Text().CRLF() {
 				eol = "CRLF"
@@ -408,73 +408,7 @@ func (s *State) treeRowNode(row flatui.TreeRow, prefix, cursor string, g, focuse
 func (s *State) isProject(id string) bool { return s.repos[id] || s.isSection(id) }
 
 func (s *State) editorPane(g bool, p *theme.Palette) layout.Node {
-	var content layout.Node
-	switch {
-	case s.file.path == "":
-		content = s.welcome(g)
-	case s.settingsShown():
-		content = s.settingsPage(g)
-	case s.shownDiff() != nil:
-		content = s.diffBody(s.shownDiff(), p)
-	case s.shownChanges() != nil:
-		content = s.changesPage(s.shownChanges(), g, p)
-	case s.file.loading:
-		content = note("Loading…")
-	case s.file.err != nil:
-		content = note(fileError(s.file.err))
-	default:
-		code := layout.Text{String: s.codeLines(p, !g)}
-		if g {
-			code.OffsetY = s.file.frac
-		}
-		if x, y, ok := s.caretCell(); ok && s.focused() == PaneEditor {
-			code.Caret = &layout.Caret{X: x, Y: y}
-			if g {
-				code.Carets = s.extraCarets()
-			}
-		}
-		content = code
-	}
-	kids, surface := []layout.Node{}, paneBox
-	var strip layout.Node
-	if s.file.path != "" || len(s.tabs) > 0 {
-		// The tabs stand on the surface below them, which is square there.
-		strip, surface = s.tabStrip(g), underTabs
-		if s.findShown() {
-			kids = append(kids, s.findBar(g), hrule(g))
-		}
-		if f := s.diskFile(); f != nil {
-			kids = append(kids, s.diskBar(f, g), hrule(g))
-		}
-		if dv := s.shownDiff(); dv != nil {
-			kids = append(kids, s.diffBar(dv, g, p), hrule(g))
-			if o := s.diffOverview(dv, g, p); o != nil {
-				kids = append(kids, o, hrule(g))
-			}
-		}
-	}
-	var body layout.Node = layout.Col{
-		NodeBase: layout.NodeBase{ID: s.id(idEditorBody), W: layout.Grow(1), H: layout.Grow(1)},
-		Children: []layout.Node{content},
-	}
-	switch dv := s.shownDiff(); {
-	case s.file.ready():
-		body = layout.Row{NodeBase: layout.NodeBase{W: layout.Grow(1), H: layout.Grow(1)}, Children: []layout.Node{body, s.editorBar()}}
-	case dv != nil && !dv.loading && dv.err == nil:
-		body = layout.Row{NodeBase: layout.NodeBase{W: layout.Grow(1), H: layout.Grow(1)}, Children: []layout.Node{body, s.diffScrollBar(dv)}}
-	}
-	kids = append(kids, body)
-	if dv := s.shownDiff(); g && (dv != nil && !dv.loading && dv.err == nil || dv == nil && s.file.ready()) {
-		kids = append(kids, s.barX())
-	}
-	kids = []layout.Node{layout.Col{NodeBase: layout.NodeBase{W: layout.Grow(1), H: layout.Grow(1), Box: surface}, Children: kids}}
-	if strip != nil {
-		kids = slices.Insert(kids, 0, strip)
-	}
-	return layout.Col{
-		NodeBase: layout.NodeBase{ID: s.id(idEditorPane), W: layout.Grow(1), H: layout.Grow(1)},
-		Children: kids,
-	}
+	return s.paneView(s.pane).editorPane(g, p)
 }
 
 func (s *State) sessionsPane(frameW int, g bool) layout.Node {
@@ -560,6 +494,10 @@ func ignoredStyle() layout.TextStyle { return layout.TextStyle{Color: layout.Col
 // welcome is the editor with no file open: the ways to open one, as
 // buttons (kit.EmptyState) naming their shortcut.
 func (s *State) welcome(g bool) layout.Node {
+	return s.welcomeAt(g, s.editorBody.W)
+}
+
+func (s *State) welcomeAt(g bool, width int) layout.Node {
 	type way struct{ id, what, keys string }
 	ways := []way{{mGoToFile, "Go to file", "⌘P"}, {mOpen, "Open a file", "⌘O"}, {mOpenFolder, "Open a folder", "⇧⌘O"}, {mToggleTerm, "Terminal", "⌘J"}}
 	hint := "Open a file to start, or pick one in the sidebar."
@@ -571,7 +509,6 @@ func (s *State) welcome(g bool) layout.Node {
 	for i, w := range ways {
 		buttons = append(buttons, layout.Button{NodeBase: layout.NodeBase{ID: welcomePrefix + w.id}, Label: w.what + "  " + w.keys, Default: i == 0})
 	}
-	width := s.editorBody.W // the last layout's pane width; zero means not laid out yet
 	var actions []layout.Node
 	switch {
 	case width <= 0 || width < welcomePairCols:

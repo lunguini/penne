@@ -234,10 +234,10 @@ func TestCommandClickOpensAPath(t *testing.T) {
 	r := s.rects[idTermBody]
 	d.Send(flatte.MouseEvent{X: r.X + 1 + 8, Y: r.Y, Button: flatte.MouseLeft, Action: flatte.MousePress, Mod: flatte.ModSuper})
 	settle(t, d)
-	if filepath.Base(s.file.path) != "theme.go" || !filepath.IsAbs(s.file.path) || s.file.doc.Cursor().Line != 1 {
-		t.Fatalf("opened %q at %v; notice %q; screen %q", s.file.path, s.file.doc.Cursor(), s.notice, tm.screen.Text())
+	if filepath.Base(s.currentFile().path) != "theme.go" || !filepath.IsAbs(s.currentFile().path) || s.currentFile().doc.Cursor().Line != 1 {
+		t.Fatalf("opened %q at %v; notice %q; screen %q", s.currentFile().path, s.currentFile().doc.Cursor(), s.notice, tm.screen.Text())
 	}
-	if i := s.tabIndex(s.file.path); !s.tabs[i].preview {
+	if i := s.tabIndex(s.currentFile().path); !s.activeTabs()[i].preview {
 		t.Error("not a preview")
 	}
 }

@@ -38,7 +38,7 @@ const wide = "start" + "0123456789012345678901234567890123456789" + "01234567890
 func TestEditorScrollsSideways(t *testing.T) {
 	d := openText(t, wide+"\nshort\n")
 	s := d.State()
-	f := s.file
+	f := s.currentFile()
 	if strings.Contains(frameText(d.Frame()), "the-end") {
 		t.Fatal("the line fits")
 	}
@@ -78,7 +78,7 @@ func TestEditorScrollsSideways(t *testing.T) {
 func TestEditorFollowsTheCaretSideways(t *testing.T) {
 	d := openText(t, wide+"\nshort\n")
 	s := d.State()
-	f := s.file
+	f := s.currentFile()
 	d.Send(key(flatte.KeyEnd))
 	if x, _, ok := s.caretCell(); !ok || x >= s.editorBody.W || f.left == 0 {
 		t.Fatalf("End: caret %d %v, left %d", x, ok, f.left)
@@ -108,12 +108,12 @@ func TestSidewaysBar(t *testing.T) {
 	}
 	s.rects[idEditorBarX] = layout.Rect{X: 0, W: 100, H: 1}
 	s.scrollToBarX(flatte.MouseEvent{X: 100})
-	if want := len(wide) + 1 - s.textCols(); s.file.left != want {
-		t.Errorf("dragged to the end: %d, want %d", s.file.left, want)
+	if want := len(wide) + 1 - s.textCols(); s.activePane().left != want {
+		t.Errorf("dragged to the end: %d, want %d", s.activePane().left, want)
 	}
 	s.scrollToBarX(flatte.MouseEvent{X: 0})
-	if s.file.left != 0 {
-		t.Errorf("dragged back: %d", s.file.left)
+	if s.activePane().left != 0 {
+		t.Errorf("dragged back: %d", s.activePane().left)
 	}
 	if d := openText(t, "short\n"); len(d.State().barX().(layout.Row).Children) != 0 {
 		t.Error("a bar with nothing cut off")
@@ -147,12 +147,12 @@ func TestInactivePaneScrollsSideways(t *testing.T) {
 	m, r := swipe(s, paneID(other)+idEditorBody, 6), s.paneBodies[other]
 	m.X, m.Y, m.PreciseX, m.PreciseY, m.TargetRect = r.X+9, r.Y+1, float64(r.X)+9, float64(r.Y)+1, r
 	d.Send(m)
-	if s.panes[other].left != 6 || s.file.left != 0 {
-		t.Fatalf("other %d, active %d", s.panes[other].left, s.file.left)
+	if s.panes[other].left != 6 || s.activePane().left != 0 {
+		t.Fatalf("other %d, active %d", s.panes[other].left, s.activePane().left)
 	}
 	s.activatePane(other)
-	if s.file.left != 6 {
-		t.Errorf("made active: %d", s.file.left)
+	if s.activePane().left != 6 {
+		t.Errorf("made active: %d", s.activePane().left)
 	}
 }
 

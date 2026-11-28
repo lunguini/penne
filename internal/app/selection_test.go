@@ -25,30 +25,30 @@ func TestShiftSelectCopyCutPaste(t *testing.T) {
 	for range 6 {
 		d.Send(shift(flatte.KeyRight))
 	}
-	if got := s.file.doc.SelectedText(); got != "# Demo" {
+	if got := s.currentFile().doc.SelectedText(); got != "# Demo" {
 		t.Fatalf("shift-right selection = %q", got)
 	}
 	if got := s.selectionOrLine(); got != "# Demo" {
 		t.Fatalf("copy text = %q", got)
 	}
 	d.Send(cmdKey('x'))
-	if got := s.file.doc.Line(0); got != "" {
+	if got := s.currentFile().doc.Line(0); got != "" {
 		t.Fatalf("after cut, line 0 = %q", got)
 	}
 	d.Send(flatte.PasteEvent{Text: "# Title"})
-	if got := s.file.doc.Line(0); got != "# Title" {
+	if got := s.currentFile().doc.Line(0); got != "# Title" {
 		t.Fatalf("after paste, line 0 = %q", got)
 	}
 	// Typing over a selection replaces it.
 	d.Send(shift(flatte.KeyHome))
 	d.Send(shift(flatte.KeyHome)) // toggles to the line start
 	typeText(d, "X")
-	if got := s.file.doc.Line(0); got != "X" {
+	if got := s.currentFile().doc.Line(0); got != "X" {
 		t.Fatalf("typing over selection: %q", got)
 	}
 	// ⌘A selects everything; with no selection, copy takes the whole line.
 	d.Send(cmdKey('a'))
-	if from, to, ok := s.file.doc.Selection(); !ok || from != (buffer.Pos{}) || to.Line != s.file.doc.Lines()-1 {
+	if from, to, ok := s.currentFile().doc.Selection(); !ok || from != (buffer.Pos{}) || to.Line != s.currentFile().doc.Lines()-1 {
 		t.Fatalf("select all: %v %v %v", from, to, ok)
 	}
 	d.Send(key(flatte.KeyLeft)) // collapses to the start
@@ -57,7 +57,7 @@ func TestShiftSelectCopyCutPaste(t *testing.T) {
 	}
 	// Cut with no selection cuts the whole line.
 	d.Send(cmdKey('x'))
-	if got := s.file.doc.Line(0); got != "" { // line 1 of README was blank
+	if got := s.currentFile().doc.Line(0); got != "" { // line 1 of README was blank
 		t.Fatalf("cut line: line 0 = %q", got)
 	}
 }
@@ -65,7 +65,7 @@ func TestShiftSelectCopyCutPaste(t *testing.T) {
 func TestMouseSelection(t *testing.T) {
 	d, _ := editing(t, "cmd/demo/main.go")
 	s := d.State()
-	g := gutterWidth(s.file.doc.Lines())
+	g := gutterWidth(s.currentFile().doc.Lines())
 	body := s.editorBody
 	at := func(col, row int, action flatte.MouseAction, clicks int, mod flatte.Mod) flatte.MouseEvent {
 		return flatte.MouseEvent{X: body.X + col, Y: body.Y + row, Button: flatte.MouseLeft, Action: action, Clicks: clicks, Mod: mod}
@@ -74,31 +74,31 @@ func TestMouseSelection(t *testing.T) {
 	d.Send(at(g, 0, flatte.MousePress, 1, 0))
 	d.Send(flatte.MouseEvent{X: body.X + g + 12, Y: body.Y, Action: flatte.MouseMotion, Button: flatte.MouseLeft})
 	d.Send(at(g+12, 0, flatte.MouseRelease, 1, 0))
-	if got := s.file.doc.SelectedText(); got != "package main" {
+	if got := s.currentFile().doc.SelectedText(); got != "package main" {
 		t.Fatalf("drag selection = %q", got)
 	}
 	// Motion after release does not extend.
 	d.Send(flatte.MouseEvent{X: body.X + g, Y: body.Y + 2, Action: flatte.MouseMotion})
-	if got := s.file.doc.SelectedText(); got != "package main" {
+	if got := s.currentFile().doc.SelectedText(); got != "package main" {
 		t.Fatalf("motion after release changed the selection: %q", got)
 	}
 	// Shift-click extends; double-click selects a word; triple-click a line.
 	d.Send(at(g+6, 2, flatte.MousePress, 1, flatte.ModShift))
-	if got := s.file.doc.SelectedText(); got != "package main\n\nimport" {
+	if got := s.currentFile().doc.SelectedText(); got != "package main\n\nimport" {
 		t.Fatalf("shift-click = %q", got)
 	}
 	d.Send(at(g+1, 0, flatte.MousePress, 2, 0))
-	if got := s.file.doc.SelectedText(); got != "package" {
+	if got := s.currentFile().doc.SelectedText(); got != "package" {
 		t.Fatalf("double-click = %q", got)
 	}
 	d.Send(at(g+1, 2, flatte.MousePress, 3, 0))
-	if got := s.file.doc.SelectedText(); got != "import \"fmt\"\n" {
+	if got := s.currentFile().doc.SelectedText(); got != "import \"fmt\"\n" {
 		t.Fatalf("triple-click = %q", got)
 	}
 	// Dragging above the view clamps to the text start.
 	d.Send(at(g, 1, flatte.MousePress, 1, 0))
 	d.Send(flatte.MouseEvent{X: body.X + g, Y: body.Y - 3, Action: flatte.MouseMotion, Button: flatte.MouseLeft})
-	if c := s.file.doc.Cursor(); c != (buffer.Pos{}) {
+	if c := s.currentFile().doc.Cursor(); c != (buffer.Pos{}) {
 		t.Fatalf("drag above view → %v", c)
 	}
 }
@@ -106,12 +106,12 @@ func TestMouseSelection(t *testing.T) {
 func TestMouseSelectionStartsOnOneCell(t *testing.T) {
 	d, _ := editing(t, "cmd/demo/main.go")
 	s := d.State()
-	g := gutterWidth(s.file.doc.Lines())
+	g := gutterWidth(s.currentFile().doc.Lines())
 	x, y := s.editorBody.X+g, s.editorBody.Y
 	d.Send(flatte.MouseEvent{X: x, Y: y, Button: flatte.MouseLeft, Action: flatte.MousePress})
 	d.Send(flatte.MouseEvent{X: x + 1, Y: y, Button: flatte.MouseLeft, Action: flatte.MouseMotion})
 	d.Send(flatte.MouseEvent{X: x + 1, Y: y, Button: flatte.MouseLeft, Action: flatte.MouseRelease})
-	if got := s.file.doc.SelectedText(); got != "p" {
+	if got := s.currentFile().doc.SelectedText(); got != "p" {
 		t.Fatalf("one-cell drag selected %q, want %q", got, "p")
 	}
 }
@@ -143,10 +143,10 @@ func TestRenderLineSelection(t *testing.T) {
 func TestLineSelectionSlices(t *testing.T) {
 	d, _ := editing(t, "cmd/demo/main.go")
 	s := d.State()
-	s.file.doc.Select(buffer.Pos{Line: 0, Col: 3}, buffer.Pos{Line: 2, Col: 2})
+	s.currentFile().doc.Select(buffer.Pos{Line: 0, Col: 3}, buffer.Pos{Line: 2, Col: 2})
 	got := s.lineSelections(0, 4, false)
 	cases := map[int]lineSel{
-		0: {ranges: [][2]int{{3, len(s.file.doc.Line(0))}}, eol: true},
+		0: {ranges: [][2]int{{3, len(s.currentFile().doc.Line(0))}}, eol: true},
 		1: {ranges: [][2]int{{0, 0}}, eol: true},
 		2: {ranges: [][2]int{{0, 2}}},
 	}
@@ -177,45 +177,45 @@ func TestOptionWordKeys(t *testing.T) {
 	k := func(key flatte.Key, mods flatte.Mod) flatte.KeyEvent { return flatte.KeyEvent{Key: key, Mod: mods} }
 	// ⌥⇧→ twice on "package main" selects word by word.
 	d.Send(k(flatte.KeyRight, flatte.ModAlt|flatte.ModShift))
-	if got := s.file.doc.SelectedText(); got != "package" {
+	if got := s.currentFile().doc.SelectedText(); got != "package" {
 		t.Fatalf("⌥⇧→ selected %q", got)
 	}
 	d.Send(k(flatte.KeyRight, flatte.ModAlt|flatte.ModShift))
-	if got := s.file.doc.SelectedText(); got != "package main" {
+	if got := s.currentFile().doc.SelectedText(); got != "package main" {
 		t.Fatalf("⌥⇧→ ×2 selected %q", got)
 	}
 	d.Send(k(flatte.KeyLeft, flatte.ModAlt|flatte.ModShift))
-	if got := s.file.doc.SelectedText(); got != "package " {
+	if got := s.currentFile().doc.SelectedText(); got != "package " {
 		t.Fatalf("⌥⇧← shrank to %q", got)
 	}
 	// ⌥← without shift moves and collapses.
 	d.Send(k(flatte.KeyEnd, 0))
 	d.Send(k(flatte.KeyLeft, flatte.ModAlt))
-	if c := s.file.doc.Cursor(); c != (buffer.Pos{Col: 8}) {
+	if c := s.currentFile().doc.Cursor(); c != (buffer.Pos{Col: 8}) {
 		t.Fatalf("⌥← → %v", c)
 	}
 	// Terminal spellings: Ctrl+→ and readline Alt+b.
 	d.Send(k(flatte.KeyRight, flatte.ModCtrl))
-	if c := s.file.doc.Cursor(); c != (buffer.Pos{Col: 12}) {
+	if c := s.currentFile().doc.Cursor(); c != (buffer.Pos{Col: 12}) {
 		t.Fatalf("ctrl+→ → %v", c)
 	}
 	d.Send(flatte.KeyEvent{Key: flatte.KeyCharacter, Rune: 'b', Mod: flatte.ModAlt})
-	if c := s.file.doc.Cursor(); c != (buffer.Pos{Col: 8}) || s.file.doc.Line(0) != "package main" {
-		t.Fatalf("alt+b → %v, line %q", c, s.file.doc.Line(0))
+	if c := s.currentFile().doc.Cursor(); c != (buffer.Pos{Col: 8}) || s.currentFile().doc.Line(0) != "package main" {
+		t.Fatalf("alt+b → %v, line %q", c, s.currentFile().doc.Line(0))
 	}
 	// A window's ⌥b types its character instead.
 	d.Send(flatte.KeyEvent{Key: flatte.KeyCharacter, Rune: '∫', Mod: flatte.ModAlt})
-	if got := s.file.doc.Line(0); got != "package ∫main" {
+	if got := s.currentFile().doc.Line(0); got != "package ∫main" {
 		t.Fatalf("⌥b in a window: %q", got)
 	}
 	// ⌥⌫ deletes the word before; ⌘⌫ deletes to the line start.
 	d.Send(k(flatte.KeyEnd, 0))
 	d.Send(k(flatte.KeyBackspace, flatte.ModAlt))
-	if got := s.file.doc.Line(0); got != "package ∫" { // ∫ is a symbol, not part of the word
+	if got := s.currentFile().doc.Line(0); got != "package ∫" { // ∫ is a symbol, not part of the word
 		t.Fatalf("⌥⌫ → %q", got)
 	}
 	d.Send(k(flatte.KeyBackspace, flatte.ModSuper))
-	if got := s.file.doc.Line(0); got != "" {
+	if got := s.currentFile().doc.Line(0); got != "" {
 		t.Fatalf("⌘⌫ → %q", got)
 	}
 }

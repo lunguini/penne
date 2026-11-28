@@ -6,6 +6,8 @@ import (
 
 	"github.com/lunguini/flatte"
 	"github.com/lunguini/flatte/flatui/layout"
+
+	"github.com/lunguini/penne/internal/editor"
 )
 
 // splitDrag is a border between two split boxes held: the boxes' sizes
@@ -166,7 +168,7 @@ func (s *State) dropAt(x, y float64) tabDrop {
 	if zone == dropInto && (ref.Term || ref.Pane == s.pane) {
 		return tabDrop{} // its own pane: the strip reorders
 	}
-	if zone == dropNone || zone != dropInto && (len(s.tabs) < 2 && !ref.Term && ref.Pane == s.pane || len(s.panes) >= maxPanes) {
+	if zone == dropNone || zone != dropInto && (len(s.activeTabs()) < 2 && !ref.Term && ref.Pane == s.pane || len(s.panes) >= maxPanes) {
 		return tabDrop{} // nowhere, a lone tab beside its own pane, or no room
 	}
 	return tabDrop{pane: ref.Pane, term: ref.Term, zone: zone}
@@ -176,74 +178,131 @@ func (s *State) dropAt(x, y float64) tabDrop {
 // into a new split beside one. A pane left without tabs closes.
 func (s *State) dropTab() {
 	g, d := s.tabDrag, s.drop
-	if d.zone == dropNone || g.at < 0 || g.at >= len(s.tabs) {
+	if !s.canDropTab(g, d) {
 		return
 	}
-	if d.zone == dropInto && d.term {
-		return
-	}
-	if d.zone == dropInto {
-		if d.pane >= len(s.panes) {
-			return
-		}
-	} else if _, ok := s.splits.pathOfRef(splitRef{Pane: d.pane, Term: d.term}); !ok {
-		return
-	}
-	tab := s.tabs[g.at]
-	moved := s.liveView()
-	moved.tabs = []editorTab{tab}
-	moved.path = tab.path
-	// What the source pane keeps.
-	rest := slices.Delete(slices.Clone(s.tabs), g.at, g.at+1)
-	src := editorView{tabs: rest}
-	if len(rest) > 0 {
-		src.path = rest[min(g.at, len(rest)-1)].path
-		if f, ok := s.files[src.path]; ok {
-			src.scroll, src.frac, src.left, src.col = f.scroll, f.frac, f.left, f.scrollCol
-			if f.ready() {
-				src.sels, src.primary = f.doc.Sels()
-			}
-		}
-	}
+	tab := s.activeTabs()[g.at]
 	from := s.pane
-	if len(s.panes) == 0 {
-		s.panes = []editorView{src}
-		s.pane = 0
-		from = 0
-	} else {
-		s.panes[from] = src
-	}
-	to := d.pane
+	source := s.panes[from]
+	rest := slices.Delete(slices.Clone(source.tabs), g.at, g.at+1)
+	sels, primary := s.selectionsForTab(tab.path, source.viewID)
+	moved := movedPane(source, tab)
+	var to int
 	if d.zone == dropInto {
-		if d.term || to >= len(s.panes) {
-			return
-		}
-		v := &s.panes[to]
-		if !slices.ContainsFunc(v.tabs, func(t editorTab) bool { return t.path == tab.path }) {
-			v.tabs = append(v.tabs, tab)
-		}
-		v.path, v.scroll, v.frac, v.left, v.col, v.sels, v.primary = moved.path, moved.scroll, moved.frac, moved.left, moved.col, moved.sels, moved.primary
+		to = s.dropTabInto(d.pane, from, g.at, tab, source, rest, moved, sels, primary)
 	} else {
-		n := len(s.panes)
-		s.panes = append(s.panes, moved)
-		if !s.splits.insertRef(splitRef{Pane: d.pane, Term: d.term}, splitRef{Pane: n}, d.zone == dropTop || d.zone == dropBottom, d.zone == dropLeft || d.zone == dropTop) {
-			s.panes = s.panes[:len(s.panes)-1]
+		var ok bool
+		to, ok = s.dropTabBeside(d, from, g.at, tab, source, rest, moved, sels, primary)
+		if !ok {
 			return
 		}
-		to = n
 	}
+	s.focusDroppedTab(to)
+}
+
+func (s *State) canDropTab(g tabDrag, d tabDrop) bool {
+	if d.zone == dropNone || g.at < 0 || g.at >= len(s.activeTabs()) {
+		return false
+	}
+	if d.zone == dropInto {
+		return !d.term && d.pane >= 0 && d.pane < len(s.panes) && d.pane != s.pane
+	}
+	_, ok := s.splits.pathOfRef(splitRef{Pane: d.pane, Term: d.term})
+	return ok
+}
+
+func (s *State) selectionsForTab(path string, viewID int) ([]editor.Sel, int) {
+	f := s.files[path]
+	if f == nil || !f.ready() {
+		return nil, 0
+	}
+	if !f.doc.HasView(viewID) {
+		f.doc.AddView(viewID, 0)
+	}
+	return f.doc.SelsForView(viewID)
+}
+
+func movedPane(source editorPaneState, tab editorTab) editorPaneState {
+	moved := source
+	moved.tabs, moved.path = []editorTab{tab}, tab.path
+	if source.path != tab.path {
+		moved.scroll, moved.frac, moved.left, moved.col = 0, 0, 0, 0
+	}
+	return moved
+}
+
+func (s *State) sourcePaneAfterDrop(from, at int, source editorPaneState, rest []editorTab) {
+	if len(rest) == 0 {
+		return
+	}
+	oldPath := source.path
+	source.tabs = rest
+	source.path = rest[min(at, len(rest)-1)].path
+	if source.path != oldPath {
+		source.scroll, source.frac, source.left, source.col = 0, 0, 0, 0
+	}
+	s.panes[from] = source
+}
+
+func (s *State) seedPaneView(path string, from, to int, sels []editor.Sel, primary int) {
+	if f := s.files[path]; f != nil && f.ready() && !f.doc.HasView(to) {
+		f.doc.AddView(to, from)
+		f.doc.SetSelsForView(to, sels, primary)
+	}
+}
+
+func (s *State) dropTabInto(to, from, at int, tab editorTab, source editorPaneState, rest []editorTab, moved editorPaneState, sels []editor.Sel, primary int) int {
 	if len(rest) == 0 {
 		s.removePane(from)
 		if to > from {
 			to--
 		}
+	} else {
+		s.sourcePaneAfterDrop(from, at, source, rest)
 	}
+	dest := &s.panes[to]
+	if !slices.ContainsFunc(dest.tabs, func(t editorTab) bool { return t.path == tab.path }) {
+		dest.tabs = append(dest.tabs, tab)
+	}
+	if dest.path != tab.path {
+		dest.scroll, dest.frac, dest.left, dest.col = moved.scroll, moved.frac, moved.left, moved.col
+	}
+	dest.path = moved.path
+	s.seedPaneView(tab.path, source.viewID, dest.viewID, sels, primary)
+	return to
+}
+
+func (s *State) dropTabBeside(d tabDrop, from, at int, tab editorTab, source editorPaneState, rest []editorTab, moved editorPaneState, sels []editor.Sel, primary int) (int, bool) {
+	if len(rest) == 0 {
+		s.removePane(from)
+		if d.pane > from {
+			d.pane--
+		}
+	} else {
+		s.sourcePaneAfterDrop(from, at, source, rest)
+	}
+	moved.viewID = s.nextPaneViewID()
+	s.seedPaneView(tab.path, source.viewID, moved.viewID, sels, primary)
+	n := len(s.panes)
+	s.panes = append(s.panes, moved)
+	if !s.splits.insertRef(splitRef{Pane: d.pane, Term: d.term}, splitRef{Pane: n}, d.zone == dropTop || d.zone == dropBottom, d.zone == dropLeft || d.zone == dropTop) {
+		s.removePane(n)
+		return 0, false
+	}
+	return n, true
+}
+
+func (s *State) focusDroppedTab(to int) {
 	s.pane = to
-	s.load(s.panes[to])
+	if f := s.currentFile(); f.ready() {
+		s.ensurePaneView(s.activePane(), f.openFile)
+		f.openFile.doc.SetView(s.activePane().viewID)
+	}
+	s.clampScroll()
 	s.tabRects = nil
 	s.focus.Select(int(PaneEditor))
 	if len(s.panes) == 1 {
-		s.panes, s.pane = nil, 0
+		s.pane = 0
 		if len(s.splits.leavesOf(true)) == 0 {
 			s.splits = leafBox(0)
 		}

@@ -137,7 +137,7 @@ type diffView struct {
 
 // shownDiff is the diff the editor shows, or nil.
 func (s *State) shownDiff() *diffView {
-	if p, ok := diffOf(s.file.path); ok {
+	if p, ok := diffOf(s.currentFile().path); ok {
 		return s.diffs[p]
 	}
 	return nil
@@ -146,7 +146,7 @@ func (s *State) shownDiff() *diffView {
 // showChanges opens the diff of the file in the editor (or, from the
 // files pane, the selected file); on a diff, it goes back to the file.
 func (s *State) showChanges(fx flatte.Effects[State]) {
-	if key, ok := diffOf(s.file.path); ok {
+	if key, ok := diffOf(s.currentFile().path); ok {
 		p, _ := splitDiffKey(key)
 		s.openTab(p, true, fx)
 		return
@@ -157,8 +157,8 @@ func (s *State) showChanges(fx flatte.Effects[State]) {
 		if row, ok := s.cursorRow(); ok && !s.dirs[row.ID] && !strings.HasSuffix(row.ID, placeholderSuffix) {
 			path = row.ID
 		}
-	case s.file.ready():
-		path = s.file.path
+	case s.currentFile().ready():
+		path = s.currentFile().path
 	}
 	if path == "" {
 		s.notice = "Open a file to see its changes"
@@ -695,32 +695,32 @@ func diffStats(ops []diff.Op) (del, ins int) {
 
 // diffBar is the strip over a diff: what it compares, how much changed,
 // and its controls.
-func (s *State) diffBar(dv *diffView, g bool, p *theme.Palette) layout.Node {
+func (s *State) diffBarAt(v paneView, dv *diffView, g bool, p *theme.Palette) layout.Node {
 	h := layout.Fixed(1)
 	if g {
 		h = layout.BarSize()
 	}
 	actions := s.diffBarActions(dv)
-	fit := diffBarFitFor(s.diffBarWidth(), g, actions)
+	fit := diffBarFitFor(v.diffBarWidth(), g, actions)
 	kids := []layout.Node{s.diffBarLabel(dv, p)}
 	prev := diffBarAction{idDiffPrev, "Previous change", "Previous change  ⇧F7", "↑"}
 	next := diffBarAction{idDiffNext, "Next change", "Next change  F7", "↓"}
 	if fit != diffBarTiny {
-		kids = append(kids, diffBarIconButton(s.id(prev.id), prev.glyph, prev.tip), diffBarIconButton(s.id(next.id), next.glyph, next.tip))
+		kids = append(kids, diffBarIconButton(v.id(prev.id), prev.glyph, prev.tip), diffBarIconButton(v.id(next.id), next.glyph, next.tip))
 	}
 	switch fit {
 	case diffBarText:
 		for _, action := range actions {
-			kids = append(kids, diffBarTextButton(s.id(action.id), action, g))
+			kids = append(kids, diffBarTextButton(v.id(action.id), action, g))
 		}
 	case diffBarIcons:
 		for _, action := range actions {
-			kids = append(kids, diffBarIconButton(s.id(action.id), action.glyph, action.tip))
+			kids = append(kids, diffBarIconButton(v.id(action.id), action.glyph, action.tip))
 		}
 	case diffBarOverflow, diffBarTiny:
-		kids = append(kids, kit.Action{ID: s.id(idDiffOverflow), Icon: layout.IconEllipsis, Glyph: "⋯", Tooltip: "More diff actions"}.Layout())
+		kids = append(kids, kit.Action{ID: v.id(idDiffOverflow), Icon: layout.IconEllipsis, Glyph: "⋯", Tooltip: "More diff actions"}.Layout())
 	}
-	return layout.Row{NodeBase: layout.NodeBase{ID: s.id(idDiffBar), H: h, PadLeft: 1, PadRight: 1, Gap: 1}, Align: layout.AlignCenter, Children: kids}
+	return layout.Row{NodeBase: layout.NodeBase{ID: v.id(idDiffBar), H: h, PadLeft: 1, PadRight: 1, Gap: 1}, Align: layout.AlignCenter, Children: kids}
 }
 
 // diffColors are a diff's line backgrounds and sign colors in a palette.
@@ -745,7 +745,7 @@ func diffColorsOf(p *theme.Palette) diffColors {
 }
 
 // diffBody is the diff's visible rows as text.
-func (s *State) diffBody(dv *diffView, p *theme.Palette) layout.Node {
+func (s *State) diffBodyAt(v paneView, dv *diffView, p *theme.Palette) layout.Node {
 	if dv.loading {
 		return note("Loading…")
 	}
@@ -759,7 +759,7 @@ func (s *State) diffBody(dv *diffView, p *theme.Palette) layout.Node {
 	if len(rows) == 0 {
 		return note("No changes")
 	}
-	n := s.editorRows
+	n := v.rows
 	if n <= 0 {
 		n = maxRenderedLines
 	}
@@ -770,8 +770,8 @@ func (s *State) diffBody(dv *diffView, p *theme.Palette) layout.Node {
 	}
 	end := min(top+n, len(rows))
 	gw := max(len(strconv.Itoa(max(len(dv.base.Lines), len(dv.work)))), 3)
-	d := diffRows{s: s, dv: dv, p: p, pal: codePaletteOf(p), dc: diffColorsOf(p), w: max(s.editorBody.W, 20), gw: gw}
-	side := s.sideBySide()
+	d := diffRows{s: s, dv: dv, p: p, pal: codePaletteOf(p), dc: diffColorsOf(p), w: max(v.body.W, 20), gw: gw}
+	side := s.sideBySideAt(v.body.W)
 	out := make([]string, 0, end-top)
 	for i, r := range rows[top:end] {
 		switch {
@@ -842,10 +842,14 @@ func (s *State) jumpToDiffLine(dv *diffView, line int, sideB bool) {
 
 // diffScrollBar is the diff's scroll bar.
 func (s *State) diffScrollBar(dv *diffView) layout.ScrollBar {
+	return s.diffScrollBarAt(s.paneView(s.pane), dv)
+}
+
+func (s *State) diffScrollBarAt(v paneView, dv *diffView) layout.ScrollBar {
 	rows := s.viewDiffRows(dv)
 	return layout.ScrollBar{
-		NodeBase: layout.NodeBase{ID: s.id(idEditorBar)},
-		Offset:   int(dv.pos), Visible: max(s.editorRows, 1), Total: max(len(rows), 1),
+		NodeBase: layout.NodeBase{ID: v.id(idEditorBar)},
+		Offset:   int(dv.pos), Visible: max(v.rows, 1), Total: max(len(rows), 1),
 	}
 }
 

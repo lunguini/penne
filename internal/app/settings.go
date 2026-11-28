@@ -333,7 +333,7 @@ func (s *State) openSettings(fx flatte.Effects[State]) {
 }
 
 // settingsShown reports whether the Settings page is the editor's.
-func (s *State) settingsShown() bool { return s.file.path == settingsTab }
+func (s *State) settingsShown() bool { return s.currentFile().path == settingsTab }
 
 // settingsClick handles a press on the page; it reports whether it was
 // the page's.

@@ -50,15 +50,15 @@ func (s *State) holdTabs(strip string, i int, crowded bool) *tabHold {
 // pointerClose closes a tab of the editor's active pane (by its close
 // action, or a middle click), holding the others.
 func (s *State) pointerClose(i int, close func()) {
-	n, panes := len(s.tabs), len(s.panes)
+	n, panes := len(s.activeTabs()), len(s.panes)
 	crowded := s.tabsCrowded()
 	hold := s.holdTabs(idTabs, i, crowded)
 	if len(s.stripTabs[idTabs]) != n {
 		hold = nil
 	}
 	close()
-	if len(s.tabs) == n-1 && len(s.panes) == panes {
-		s.tabScroll.hold = hold
+	if len(s.activeTabs()) == n-1 && len(s.panes) == panes {
+		s.activePane().tabScroll.hold = hold
 	}
 }
 
@@ -85,7 +85,7 @@ func (s *State) pointerCloseTerm(i int, close func()) {
 // releaseTabs lets the held strips go: strip's, or every one's ("").
 func (s *State) releaseTabs(strip string) {
 	if strip == "" || strip == idTabs {
-		s.tabScroll.hold = nil
+		s.activePane().tabScroll.hold = nil
 	}
 	for i := range s.panes {
 		if strip == "" || strip == paneID(i)+idTabs {

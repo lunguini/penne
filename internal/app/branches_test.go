@@ -109,7 +109,7 @@ func TestBranchSwitchReloadsOpenCleanFile(t *testing.T) {
 	d := openWorkspace(t, root, 140)
 	s := d.State()
 	openAll(t, d, "a.txt")
-	if got := s.file.doc.Line(0); got != "base" {
+	if got := s.currentFile().doc.Line(0); got != "base" {
 		t.Fatalf("initial file = %q", got)
 	}
 	d.Send(flatte.MenuEvent{ID: mBranches})
@@ -117,8 +117,8 @@ func TestBranchSwitchReloadsOpenCleanFile(t *testing.T) {
 	typeText(d, "rewrite")
 	d.Send(key(flatte.KeyEnter))
 	d.Settle()
-	if s.branches.info.Branch != "rewrite" || s.file.doc.Line(0) != "rewrite" || s.file.doc.Dirty() {
-		t.Fatalf("after switch: branch=%q line=%q dirty=%v", s.branches.info.Branch, s.file.doc.Line(0), s.file.doc.Dirty())
+	if s.branches.info.Branch != "rewrite" || s.currentFile().doc.Line(0) != "rewrite" || s.currentFile().doc.Dirty() {
+		t.Fatalf("after switch: branch=%q line=%q dirty=%v", s.branches.info.Branch, s.currentFile().doc.Line(0), s.currentFile().doc.Dirty())
 	}
 }
 

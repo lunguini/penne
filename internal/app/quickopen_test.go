@@ -48,8 +48,8 @@ func TestQuickOpenFindsAndOpensAFile(t *testing.T) {
 	}
 	d.Send(key(flatte.KeyEnter))
 	d.Settle()
-	if s.quick.open || s.file.path != "cmd/demo/main.go" || !s.file.ready() || s.focused() != PaneEditor {
-		t.Fatalf("enter: open=%v file=%q focus=%v", s.quick.open, s.file.path, s.focused())
+	if s.quick.open || s.currentFile().path != "cmd/demo/main.go" || !s.currentFile().ready() || s.focused() != PaneEditor {
+		t.Fatalf("enter: open=%v file=%q focus=%v", s.quick.open, s.currentFile().path, s.focused())
 	}
 	if s.tree.CursorID() != "cmd/demo/main.go" {
 		t.Fatalf("tree cursor = %q, want the opened file revealed", s.tree.CursorID())
@@ -63,8 +63,8 @@ func TestQuickOpenEnterBeforeRankingLandsUsesTheTypedQuery(t *testing.T) {
 	typeText(d, "notes")
 	d.Send(key(flatte.KeyEnter)) // no Settle: the background rank has not landed
 	d.Settle()
-	if s.file.path != "docs/notes.md" {
-		t.Fatalf("opened %q", s.file.path)
+	if s.currentFile().path != "docs/notes.md" {
+		t.Fatalf("opened %q", s.currentFile().path)
 	}
 }
 
@@ -95,7 +95,7 @@ func TestQuickOpenChoosesTheFileInTheSelectedRow(t *testing.T) {
 		}
 		d.Send(key(flatte.KeyEnter))
 		d.Settle()
-		if got := d.State().file.path; got != want {
+		if got := d.State().currentFile().path; got != want {
 			t.Fatalf("opened %q, want %q", got, want)
 		}
 	}
@@ -108,8 +108,8 @@ func TestQuickOpenRecentFirstAndPreviousFileOnEnter(t *testing.T) {
 	typeText(d, "long")
 	d.Send(key(flatte.KeyEnter))
 	d.Settle()
-	if s.file.path != "long.txt" {
-		t.Fatalf("opened %q", s.file.path)
+	if s.currentFile().path != "long.txt" {
+		t.Fatalf("opened %q", s.currentFile().path)
 	}
 	// Recent files lead, most recent first; Enter goes back to the previous one.
 	d.Send(cmdKey('p'))
@@ -118,11 +118,11 @@ func TestQuickOpenRecentFirstAndPreviousFileOnEnter(t *testing.T) {
 	}
 	d.Send(key(flatte.KeyEnter))
 	d.Settle()
-	if s.file.path != "README.md" {
-		t.Fatalf("enter on empty query opened %q", s.file.path)
+	if s.currentFile().path != "README.md" {
+		t.Fatalf("enter on empty query opened %q", s.currentFile().path)
 	}
 	// Edits survive the round trip (open files are kept).
-	if s.file.doc.Dirty() {
+	if s.currentFile().doc.Dirty() {
 		t.Fatal("unexpected dirty file")
 	}
 }
@@ -170,8 +170,8 @@ func TestQuickOpenKeysAndMouse(t *testing.T) {
 	x, y := textAt(t, d, "main.go  cmd")
 	d.Send(flatte.MouseEvent{X: x, Y: y, Button: flatte.MouseLeft, Action: flatte.MousePress})
 	d.Settle()
-	if s.quick.open || s.file.path != "cmd/demo/main.go" {
-		t.Fatalf("row click: open=%v file=%q", s.quick.open, s.file.path)
+	if s.quick.open || s.currentFile().path != "cmd/demo/main.go" {
+		t.Fatalf("row click: open=%v file=%q", s.quick.open, s.currentFile().path)
 	}
 	d.Send(cmdKey('p'))
 	x, y = textAt(t, d, "FILES")

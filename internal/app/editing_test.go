@@ -21,7 +21,7 @@ func TestTypeSaveAndUndo(t *testing.T) {
 	d, root := editing(t, "README.md")
 	s := d.State()
 	typeText(d, "Hi ")
-	if got := s.file.doc.Line(0); got != "Hi # Demo" {
+	if got := s.currentFile().doc.Line(0); got != "Hi # Demo" {
 		t.Fatalf("line 0 = %q", got)
 	}
 	frame := d.Frame()
@@ -29,7 +29,7 @@ func TestTypeSaveAndUndo(t *testing.T) {
 		t.Fatalf("dirty marker missing: title %q\n%s", frame.Title, frameText(frame))
 	}
 	d.Send(cmdKey('s'))
-	if !s.file.saving {
+	if !s.currentFile().saving {
 		t.Fatal("save did not start")
 	}
 	d.Settle()
@@ -37,20 +37,20 @@ func TestTypeSaveAndUndo(t *testing.T) {
 	if string(disk) != "Hi # Demo\n\nA tiny fixture project.\n" {
 		t.Fatalf("saved %q", disk)
 	}
-	if s.file.doc.Dirty() || s.file.saving || strings.HasPrefix(d.Frame().Title, "●") {
+	if s.currentFile().doc.Dirty() || s.currentFile().saving || strings.HasPrefix(d.Frame().Title, "●") {
 		t.Fatal("still dirty after save")
 	}
 	d.Send(cmdKey('z'))
-	if got := s.file.doc.Line(0); got != "# Demo" || !s.file.doc.Dirty() {
-		t.Fatalf("undo: %q dirty=%v", got, s.file.doc.Dirty())
+	if got := s.currentFile().doc.Line(0); got != "# Demo" || !s.currentFile().doc.Dirty() {
+		t.Fatalf("undo: %q dirty=%v", got, s.currentFile().doc.Dirty())
 	}
 	d.Send(cmdKey('z', flatte.ModShift))
-	if got := s.file.doc.Line(0); got != "Hi # Demo" || s.file.doc.Dirty() {
-		t.Fatalf("redo: %q dirty=%v", got, s.file.doc.Dirty())
+	if got := s.currentFile().doc.Line(0); got != "Hi # Demo" || s.currentFile().doc.Dirty() {
+		t.Fatalf("redo: %q dirty=%v", got, s.currentFile().doc.Dirty())
 	}
 	// The terminal spelling: Ctrl instead of ⌘.
 	d.Send(flatte.KeyEvent{Key: flatte.KeyCharacter, Rune: 'z', Mod: flatte.ModCtrl})
-	if got := s.file.doc.Line(0); got != "# Demo" {
+	if got := s.currentFile().doc.Line(0); got != "# Demo" {
 		t.Fatalf("ctrl+z: %q", got)
 	}
 }
@@ -107,7 +107,7 @@ func TestSaveRefusesRetargetedSymlink(t *testing.T) {
 			t.Errorf("%s contains %q, %v, want %q", name, got, err, want)
 		}
 	}
-	f := d.State().file
+	f := d.State().currentFile()
 	if f.doc.Line(0) != "Xaaaa" || !f.doc.Dirty() || f.saveErr == nil {
 		t.Fatalf("line=%q dirty=%v save error=%v", f.doc.Line(0), f.doc.Dirty(), f.saveErr)
 	}
@@ -119,7 +119,7 @@ func TestSaveRefusesRetargetedSymlink(t *testing.T) {
 	}
 	press(t, d, idDiskKeep)
 	d.Settle()
-	if b, _ := os.ReadFile(filepath.Join(root, "b.txt")); string(b) != "Xaaaa\n" || d.State().file.doc.Dirty() {
+	if b, _ := os.ReadFile(filepath.Join(root, "b.txt")); string(b) != "Xaaaa\n" || d.State().currentFile().doc.Dirty() {
 		t.Fatalf("b.txt now %q", b)
 	}
 }
@@ -130,7 +130,7 @@ func TestSaveResultLeavesReopenedBufferDirty(t *testing.T) {
 	openAll(t, d, "a.txt")
 	typeText(d, "old ")
 	d.Send(cmdKey('s'))
-	old := d.State().file
+	old := d.State().currentFile().openFile
 	if !old.saving {
 		t.Fatal("save did not start")
 	}
@@ -142,17 +142,17 @@ func TestSaveResultLeavesReopenedBufferDirty(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	s.file = l.openFile("a.txt", nil, editor.DefaultTabs)
-	s.files["a.txt"] = s.file
-	s.tabs = append(s.tabs, editorTab{path: "a.txt"})
+	s.setCurrentFile(l.openFile("a.txt", nil, editor.DefaultTabs))
+	s.files["a.txt"] = s.currentFile().openFile
+	s.setActiveTabs(append(s.activeTabs(), editorTab{path: "a.txt"}))
 	s.focus.Select(int(PaneEditor))
 	typeText(d, "new ")
-	if s.file == old || s.file.doc.Version() != old.doc.Version() || !s.file.doc.Dirty() {
+	if s.showsFile(old) || s.currentFile().doc.Version() != old.doc.Version() || !s.currentFile().doc.Dirty() {
 		t.Fatal("new buffer does not have a matching version")
 	}
 	d.Settle()
-	if !s.file.doc.Dirty() || s.file.doc.Line(0) != "new a" {
-		t.Fatalf("line=%q dirty=%v after old save", s.file.doc.Line(0), s.file.doc.Dirty())
+	if !s.currentFile().doc.Dirty() || s.currentFile().doc.Line(0) != "new a" {
+		t.Fatalf("line=%q dirty=%v after old save", s.currentFile().doc.Line(0), s.currentFile().doc.Dirty())
 	}
 }
 
@@ -166,8 +166,8 @@ func TestSaveErrorIsShown(t *testing.T) {
 	d.Send(cmdKey('s'))
 	d.Settle()
 	s := d.State()
-	if s.file.saveErr == nil || !s.file.doc.Dirty() {
-		t.Fatalf("saveErr=%v dirty=%v", s.file.saveErr, s.file.doc.Dirty())
+	if s.currentFile().saveErr == nil || !s.currentFile().doc.Dirty() {
+		t.Fatalf("saveErr=%v dirty=%v", s.currentFile().saveErr, s.currentFile().doc.Dirty())
 	}
 	if !strings.Contains(frameText(d.Frame()), "Save failed") {
 		t.Fatalf("no save error shown:\n%s", frameText(d.Frame()))
@@ -185,16 +185,16 @@ func TestEditingKeys(t *testing.T) {
 	d.Send(key(flatte.KeyEnter))
 	d.Send(key(flatte.KeyTab))
 	typeText(d, "x := 1")
-	if got := s.file.doc.Line(5); got != "\tx := 1" {
+	if got := s.currentFile().doc.Line(5); got != "\tx := 1" {
 		t.Fatalf("new line = %q", got)
 	}
 	d.Send(key(flatte.KeyBackspace))
 	d.Send(key(flatte.KeyHome))
-	if c := s.file.doc.Cursor(); c != (buffer.Pos{Line: 5, Col: 1}) {
+	if c := s.currentFile().doc.Cursor(); c != (buffer.Pos{Line: 5, Col: 1}) {
 		t.Fatalf("home → %v, want first non-blank", c)
 	}
 	d.Send(key(flatte.KeyDelete))
-	if got := s.file.doc.Line(5); got != "\t := " {
+	if got := s.currentFile().doc.Line(5); got != "\t := " {
 		t.Fatalf("after delete = %q", got)
 	}
 	// Escape hands focus to the files; Tab there cycles panes again.
@@ -212,16 +212,16 @@ func TestPasteInsertsAtCursor(t *testing.T) {
 	d, _ := editing(t, "README.md")
 	d.Send(flatte.PasteEvent{Text: "one\r\ntwo\n"})
 	s := d.State()
-	if got := s.file.doc.Text().Slice(buffer.Pos{}, buffer.Pos{Line: 3}); got != "one\ntwo\n# Demo\n" {
+	if got := s.currentFile().doc.Text().Slice(buffer.Pos{}, buffer.Pos{Line: 3}); got != "one\ntwo\n# Demo\n" {
 		t.Fatalf("after paste: %q", got)
 	}
-	if c := s.file.doc.Cursor(); c != (buffer.Pos{Line: 2}) {
+	if c := s.currentFile().doc.Cursor(); c != (buffer.Pos{Line: 2}) {
 		t.Fatalf("cursor after paste = %v", c)
 	}
 	// Paste with the files focused does nothing.
 	d.Send(key(flatte.KeyEscape))
 	d.Send(flatte.PasteEvent{Text: "zzz"})
-	if strings.Contains(s.file.doc.Text().String(), "zzz") {
+	if strings.Contains(s.currentFile().doc.Text().String(), "zzz") {
 		t.Fatal("paste reached the editor while the files had focus")
 	}
 }
@@ -233,15 +233,15 @@ func TestSwitchingFilesKeepsEdits(t *testing.T) {
 	selectPath(t, d, "long.txt")
 	d.Send(key(flatte.KeyEnter))
 	d.Settle()
-	if d.State().file.path != "long.txt" {
+	if d.State().currentFile().path != "long.txt" {
 		t.Fatal("did not switch")
 	}
 	d.Send(key(flatte.KeyEscape))
 	selectPath(t, d, "README.md")
 	d.Send(key(flatte.KeyEnter)) // already open: no reload, edits intact
 	s := d.State()
-	if s.file.path != "README.md" || s.file.doc.Line(0) != "edited # Demo" || !s.file.doc.Dirty() {
-		t.Fatalf("edits lost on switch: %q", s.file.doc.Line(0))
+	if s.currentFile().path != "README.md" || s.currentFile().doc.Line(0) != "edited # Demo" || !s.currentFile().doc.Dirty() {
+		t.Fatalf("edits lost on switch: %q", s.currentFile().doc.Line(0))
 	}
 }
 
@@ -254,7 +254,7 @@ func TestCaretFollowsCursorAndFocus(t *testing.T) {
 		}
 		return &layoutCaret{x, y}
 	}
-	g := gutterWidth(d.State().file.doc.Lines())
+	g := gutterWidth(d.State().currentFile().doc.Lines())
 	if c := caret(); c == nil || *c != (layoutCaret{g, 0}) {
 		t.Fatalf("caret at open = %v, want {%d 0}", c, g)
 	}
@@ -262,7 +262,7 @@ func TestCaretFollowsCursorAndFocus(t *testing.T) {
 		d.Send(key(flatte.KeyDown))
 	}
 	d.Send(key(flatte.KeyEnd)) // line 6 is "\tfmt.Println(...)": tab = 4 cells
-	line := d.State().file.doc.Line(5)
+	line := d.State().currentFile().doc.Line(5)
 	want := layoutCaret{g + 4 + len(line) - 1, 5}
 	if c := caret(); c == nil || *c != want {
 		t.Fatalf("caret = %v, want %v", c, want)
@@ -283,17 +283,17 @@ type layoutCaret struct{ X, Y int }
 func TestClickPlacesCursor(t *testing.T) {
 	d, _ := editing(t, "cmd/demo/main.go")
 	r := d.State()
-	g := gutterWidth(r.file.doc.Lines())
+	g := gutterWidth(r.currentFile().doc.Lines())
 	r.clickCode(g+4+3, 5, 1, 0) // line 6 "\tfmt...": tab is 4 cells, then "fmt" → after "fmt"
-	if c := r.file.doc.Cursor(); c != (buffer.Pos{Line: 5, Col: 4}) {
+	if c := r.currentFile().doc.Cursor(); c != (buffer.Pos{Line: 5, Col: 4}) {
 		t.Fatalf("click → %v, want 5:4", c)
 	}
 	r.clickCode(1, 2, 1, 0) // inside the gutter: line start
-	if c := r.file.doc.Cursor(); c != (buffer.Pos{Line: 2, Col: 0}) {
+	if c := r.currentFile().doc.Cursor(); c != (buffer.Pos{Line: 2, Col: 0}) {
 		t.Fatalf("gutter click → %v", c)
 	}
 	r.clickCode(g, 50, 1, 0) // below the last line: end of text
-	if c := r.file.doc.Cursor(); c.Line != r.file.doc.Lines()-1 {
+	if c := r.currentFile().doc.Cursor(); c.Line != r.currentFile().doc.Lines()-1 {
 		t.Fatalf("click below text → %v", c)
 	}
 }
@@ -302,7 +302,7 @@ func TestEditRehighlights(t *testing.T) {
 	d, _ := editing(t, "cmd/demo/main.go")
 	s := d.State()
 	d.Send(key(flatte.KeyEnter)) // new line 0 shifts everything down
-	c := s.file.colors
+	c := s.currentFile().colors
 	if len(c.Line(0)) != 0 || len(c.Line(1)) != 0 {
 		t.Fatal("edited lines kept stale spans")
 	}
@@ -324,8 +324,8 @@ func TestNoOpEditKeepsSpansAligned(t *testing.T) {
 	s := d.State()
 	spans := func() [][]syntax.Span {
 		var out [][]syntax.Span
-		for i := range s.file.doc.Lines() {
-			out = append(out, s.file.colors.Line(i))
+		for i := range s.currentFile().doc.Lines() {
+			out = append(out, s.currentFile().colors.Line(i))
 		}
 		return out
 	}
@@ -335,7 +335,7 @@ func TestNoOpEditKeepsSpansAligned(t *testing.T) {
 	}
 	d.Send(flatte.KeyEvent{Key: flatte.KeyDown, Mod: flatte.ModAlt | flatte.ModSuper}) // a second cursor
 	d.Send(flatte.PasteEvent{Text: "\n\n"})
-	if s.file.doc.Dirty() {
+	if s.currentFile().doc.Dirty() {
 		t.Fatal("the paste changed the text")
 	}
 	if after := spans(); !reflect.DeepEqual(after, before) {
@@ -359,7 +359,7 @@ func TestLongFileHighlightsInChunks(t *testing.T) {
 	s := d.State()
 	check := func(when string) {
 		t.Helper()
-		lines := s.file.doc.Text().LinesRange(nil, 0, s.file.doc.Lines())
+		lines := s.currentFile().doc.Text().LinesRange(nil, 0, s.currentFile().doc.Lines())
 		cs := syntax.Chunks(lines)
 		if len(cs) < 3 {
 			t.Fatalf("%s: %d chunks", when, len(cs))
@@ -367,14 +367,14 @@ func TestLongFileHighlightsInChunks(t *testing.T) {
 		for _, c := range cs {
 			want, _ := syntax.Highlight("big.go", lines[c.Start:c.End])
 			for i := c.Start; i < c.End; i++ {
-				if !reflect.DeepEqual(s.file.colors.Line(i), want.Lines[i-c.Start]) {
+				if !reflect.DeepEqual(s.currentFile().colors.Line(i), want.Lines[i-c.Start]) {
 					t.Fatalf("%s: line %d colors differ", when, i)
 				}
 			}
 		}
 	}
 	check("after open")
-	s.file.doc.SetCursor(buffer.Pos{Line: 3000}, false)
+	s.currentFile().doc.SetCursor(buffer.Pos{Line: 3000}, false)
 	typeText(d, "var x = \"s\"")
 	d.Send(key(flatte.KeyEnter))
 	d.Settle()
@@ -401,7 +401,7 @@ func TestHugeFileColorsFollowTheView(t *testing.T) {
 	s := d.State()
 	colored := func(line int) bool { // some line near line has colors
 		for i := line; i < line+10; i++ {
-			if len(s.file.colors.Line(i)) > 0 {
+			if len(s.currentFile().colors.Line(i)) > 0 {
 				return true
 			}
 		}

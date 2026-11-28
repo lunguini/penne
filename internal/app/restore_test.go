@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/lunguini/penne/internal/buffer"
 	"github.com/lunguini/penne/internal/editor"
 
 	"github.com/lunguini/flatte"
@@ -48,8 +49,8 @@ func TestQuitKeepsTheWorkspaceAndUnsavedEditsComeBack(t *testing.T) {
 
 	d = launch(t, root)
 	s := d.State()
-	if got := tabPaths(s); got != "a.txt b.txt" || s.file.path != "b.txt" || !s.file.ready() {
-		t.Fatalf("tabs %q showing %q (ready %v)", got, s.file.path, s.file.ready())
+	if got := tabPaths(s); got != "a.txt b.txt" || s.currentFile().path != "b.txt" || !s.currentFile().ready() {
+		t.Fatalf("tabs %q showing %q (ready %v)", got, s.currentFile().path, s.currentFile().ready())
 	}
 	if s.sizes.treeW != 33 || !s.hideSessions {
 		t.Fatalf("sizes %+v, agents hidden %v", s.sizes, s.hideSessions)
@@ -67,8 +68,8 @@ func TestQuitKeepsTheWorkspaceAndUnsavedEditsComeBack(t *testing.T) {
 	d.Send(key(flatte.KeyEnter))
 	d.Settle()
 	d.Send(cmdChord('z'))
-	if s := d.State(); s.file.doc.Dirty() || lineText(s.file, 5) != "line 6" {
-		t.Fatalf("undo after restore: dirty %v, line %q", s.file.doc.Dirty(), lineText(s.file, 5))
+	if s := d.State(); s.currentFile().doc.Dirty() || lineText(s.currentFile().openFile, 5) != "line 6" {
+		t.Fatalf("undo after restore: dirty %v, line %q", s.currentFile().doc.Dirty(), lineText(s.currentFile().openFile, 5))
 	}
 }
 
@@ -84,8 +85,8 @@ func TestUnsavedEditsOfADeletedFileComeBackAsANewFile(t *testing.T) {
 	}
 	d := launch(t, root)
 	s := d.State()
-	if s.file.path != "gone.txt" || !s.file.ready() || !s.file.doc.Dirty() || lineText(s.file, 1) != "text" {
-		t.Fatalf("restored %q ready %v", s.file.path, s.file.ready())
+	if s.currentFile().path != "gone.txt" || !s.currentFile().ready() || !s.currentFile().doc.Dirty() || lineText(s.currentFile().openFile, 1) != "text" {
+		t.Fatalf("restored %q ready %v", s.currentFile().path, s.currentFile().ready())
 	}
 	// Saving writes it back.
 	d.Send(cmdChord('s'))
@@ -120,8 +121,8 @@ func TestStateIsKeptWhileWorkingAndSplitPanesComeBack(t *testing.T) {
 
 	d = launch(t, root) // as after a crash: no quit
 	s := d.State()
-	if len(s.panes) != 2 || s.pane != 1 || s.file.path != "b.txt" || s.panes[0].path != "a.txt" {
-		t.Fatalf("panes %+v active %d showing %q", s.panes, s.pane, s.file.path)
+	if len(s.panes) != 2 || s.pane != 1 || s.currentFile().path != "b.txt" || s.panes[0].path != "a.txt" {
+		t.Fatalf("panes %+v active %d showing %q", s.panes, s.pane, s.currentFile().path)
 	}
 	if f := s.files["a.txt"]; f == nil || !f.ready() {
 		t.Fatal("the inactive pane's file did not load")
@@ -130,8 +131,75 @@ func TestStateIsKeptWhileWorkingAndSplitPanesComeBack(t *testing.T) {
 	d.Send(cmdChord(','))
 	d.Send(flatte.QuitRequest{})
 	d = launch(t, root)
-	if slices.ContainsFunc(d.State().tabs, func(t editorTab) bool { return isPage(t.path) }) {
+	if slices.ContainsFunc(d.State().activeTabs(), func(t editorTab) bool { return isPage(t.path) }) {
 		t.Fatalf("a page came back: %v", tabPaths(d.State()))
+	}
+}
+
+func TestLegacySplitPaneViewsRestore(t *testing.T) {
+	dir := withState(t)
+	root := restoreRoot(t, map[string]string{"a.txt": numbered(100, nil)})
+	abs, _ := filepath.Abs(root)
+	err := restore.Save(dir, abs, restore.Workspace{
+		Panes: []restore.Pane{
+			{Tabs: []restore.Tab{{Path: "a.txt"}}, Path: "a.txt", View: restore.View{Line: 4, Col: 1, Scroll: 3}},
+			{Tabs: []restore.Tab{{Path: "a.txt"}}, Path: "a.txt", View: restore.View{Line: 60, Col: 2, Scroll: 45}},
+		},
+		Pane: 1,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	d := launch(t, root)
+	s := d.State()
+	if len(s.panes) != 2 || s.pane != 1 {
+		t.Fatalf("restored panes %+v active %d", s.panes, s.pane)
+	}
+	if c := s.currentFile().doc.Cursor(); c != (buffer.Pos{Line: 60, Col: 2}) || s.activePane().scroll != 45 {
+		t.Fatalf("active restored view: cursor %v scroll %d", c, s.activePane().scroll)
+	}
+	s.activatePane(0)
+	if c := s.currentFile().doc.Cursor(); c != (buffer.Pos{Line: 4, Col: 1}) || s.activePane().scroll != 3 {
+		t.Fatalf("inactive restored view: cursor %v scroll %d", c, s.activePane().scroll)
+	}
+}
+
+func TestSplitPaneViewsRestoreIndependently(t *testing.T) {
+	dir := withState(t)
+	root := restoreRoot(t, map[string]string{"a.txt": numbered(100, nil)})
+	d := launch(t, root)
+	d.Resize(160, 50)
+	openAll(t, d, "a.txt")
+	s := d.State()
+	d.Send(cmdChord('\\'))
+	d.Settle()
+	s.currentFile().doc.SetCursor(buffer.Pos{Line: 60, Col: 2}, false)
+	s.activePane().scroll = 45
+	s.activatePane(0)
+	s.currentFile().doc.SetCursor(buffer.Pos{Line: 4, Col: 1}, false)
+	s.activePane().scroll = 3
+
+	w := s.snapshot()
+	if len(w.Panes) != 2 || w.Panes[0].View.Line != 4 || w.Panes[1].View.Line != 60 {
+		t.Fatalf("saved pane views %+v", w.Panes)
+	}
+	abs, _ := filepath.Abs(root)
+	if err := restore.Save(dir, abs, w); err != nil {
+		t.Fatal(err)
+	}
+
+	d2 := launch(t, root)
+	s2 := d2.State()
+	if len(s2.panes) != 2 {
+		t.Fatalf("restored %d panes", len(s2.panes))
+	}
+	s2.activatePane(1)
+	if c := s2.currentFile().doc.Cursor(); c != (buffer.Pos{Line: 60, Col: 2}) || s2.activePane().scroll != 45 {
+		t.Fatalf("pane 1 restored cursor %v scroll %d", c, s2.activePane().scroll)
+	}
+	s2.activatePane(0)
+	if c := s2.currentFile().doc.Cursor(); c != (buffer.Pos{Line: 4, Col: 1}) || s2.activePane().scroll != 3 {
+		t.Fatalf("pane 0 restored cursor %v scroll %d", c, s2.activePane().scroll)
 	}
 }
 
@@ -323,8 +391,8 @@ func TestUnsavedEditsOfAFileThatCannotLoadStayKept(t *testing.T) {
 	kept := keptState(t, dir, root)
 	for range 2 {
 		d := launch(t, root)
-		if s := d.State(); !strings.Contains(s.notice, "a.txt are kept") || s.file.loading {
-			t.Fatalf("notice %q, loading %v", s.notice, s.file.loading)
+		if s := d.State(); !strings.Contains(s.notice, "a.txt are kept") || s.currentFile().loading {
+			t.Fatalf("notice %q, loading %v", s.notice, s.currentFile().loading)
 		}
 		d.Advance(2 * autosaveEvery)
 		d.Settle()
@@ -338,7 +406,7 @@ func TestUnsavedEditsOfAFileThatCannotLoadStayKept(t *testing.T) {
 		t.Fatal(err)
 	}
 	d := launch(t, root)
-	if f := d.State().file; !f.ready() || !f.doc.Dirty() || lineText(f, 0) != "PRECIOUS" || len(d.State().restore.unsaved) != 0 {
+	if f := d.State().currentFile(); !f.ready() || !f.doc.Dirty() || lineText(f.openFile, 0) != "PRECIOUS" || len(d.State().restore.unsaved) != 0 {
 		t.Fatalf("restored %+v", f)
 	}
 }
@@ -352,19 +420,19 @@ func TestKeptEditsReachAFileOpenedMeanwhile(t *testing.T) {
 	d := flatest.Start(App(New(root)), 160)
 	defer d.Close()
 	s := d.State()
-	s.tabs = []editorTab{{path: "a.txt"}}
+	s.setActiveTabs([]editorTab{{path: "a.txt"}})
 	l, err := loadFile(t.Context(), root, "a.txt", "")
 	s.files["a.txt"] = l.openFile("a.txt", err, editor.DefaultTabs)
-	s.file = s.files["a.txt"]
+	s.setCurrentFile(s.files["a.txt"])
 	d.Settle()
-	if f := d.State().file; !f.ready() || lineText(f, 0) != "PRECIOUS" {
-		t.Fatalf("shown %q", lineText(d.State().file, 0))
+	if f := d.State().currentFile(); !f.ready() || lineText(f.openFile, 0) != "PRECIOUS" {
+		t.Fatalf("shown %q", lineText(d.State().currentFile().openFile, 0))
 	}
 	selectPath(t, d, "a.txt")
 	d.Send(key(flatte.KeyEnter))
 	d.Settle()
 	d.Send(cmdChord('z'))
-	if got := lineText(d.State().file, 0); got != "a" {
+	if got := lineText(d.State().currentFile().openFile, 0); got != "a" {
 		t.Fatalf("undo to %q", got)
 	}
 }

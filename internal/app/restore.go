@@ -132,7 +132,7 @@ func restoreLanguagePathExists(root, path string) bool {
 // snapshot is the workspace's state now.
 func (s *State) snapshot() restore.Workspace {
 	w := restore.Workspace{
-		Tabs: tabsOut(s.tabs), Views: map[string]restore.View{}, Unsaved: map[string]string{}, Bases: map[string]string{},
+		Tabs: tabsOut(s.activeTabs()), Views: map[string]restore.View{}, Unsaved: map[string]string{}, Bases: map[string]string{},
 		Sizes: sizesOut(s.sizes.terminal()), Window: new(sizesOut(s.sizes.windowed())),
 		HideTree: s.hideTree, HideSessions: s.hideSessions, TermOpen: s.terms.open, Term: s.terms.cur,
 		Recent: append([]string(nil), s.recent...), Sessions: s.agents.sessions.Keep(s.rootAbs()),
@@ -147,28 +147,38 @@ func (s *State) snapshot() restore.Workspace {
 		}
 		w.Sides[id] = map[toolSide]string{sideLeft: "left", sideRight: "right"}[side]
 	}
-	if !isPage(s.file.path) {
-		w.Path = s.file.path
+	if !isPage(s.currentFile().path) {
+		w.Path = s.currentFile().path
 	}
-	if len(s.panes) > 0 {
-		w.Pane = s.pane
-		for i, v := range s.panes {
-			if i == s.pane {
-				v = s.liveView()
-			}
-			p := restore.Pane{Tabs: tabsOut(v.tabs), View: viewOut(v.sels, v.primary, v.scroll)}
-			if !isPage(v.path) {
-				p.Path = v.path
-			}
-			w.Panes = append(w.Panes, p)
+	w.Pane = s.pane
+	for _, v := range s.panes {
+		var sels []editor.Sel
+		primary := 0
+		if f := s.files[v.path]; f != nil && f.ready() {
+			sels, primary = f.doc.SelsForView(v.viewID)
+		} else if v.restored != nil {
+			sels = selsOf(*v.restored)
 		}
+		p := restore.Pane{Tabs: tabsOut(v.tabs), View: viewOut(sels, primary, v.scroll)}
+		if !isPage(v.path) {
+			p.Path = v.path
+		}
+		w.Panes = append(w.Panes, p)
 	}
 	for path, f := range s.files {
 		if !f.ready() {
 			continue
 		}
 		sels, primary := f.doc.Sels()
-		w.Views[path] = viewOut(sels, primary, f.scroll)
+		scroll := 0
+		for _, pane := range s.panes {
+			if pane.path == path {
+				sels, primary = f.doc.SelsForView(pane.viewID)
+				scroll = pane.scroll
+				break
+			}
+		}
+		w.Views[path] = viewOut(sels, primary, scroll)
 		if f.doc.Dirty() {
 			t := f.doc.Text()
 			if f.ver.Known() && !f.ver.Gone {
@@ -309,17 +319,24 @@ func (s *State) applyState(w restore.Workspace, terms bool, fx flatte.Effects[St
 	for p, v := range w.Views {
 		s.restore.views[p] = v
 	}
-	if len(s.tabs) == 0 && len(s.panes) == 0 { // nothing opened since launch
-		s.tabs = tabsIn(w.Tabs)
-		if len(w.Panes) > 1 && w.Pane >= 0 && w.Pane < len(w.Panes) {
-			for _, p := range w.Panes {
-				v := editorView{tabs: tabsIn(p.Tabs), path: p.Path, scroll: p.View.Scroll, sels: selsOf(p.View)}
-				s.panes = append(s.panes, v)
+	if len(s.activeTabs()) == 0 && len(s.panes) == 1 && s.activePane().path == "" {
+		if len(w.Panes) > 0 {
+			s.panes = nil
+			for i, p := range w.Panes[:min(len(w.Panes), maxPanes)] {
+				view := p.View
+				s.panes = append(s.panes, editorPaneState{
+					viewID: i + 1, tabs: tabsIn(p.Tabs), path: p.Path, scroll: p.View.Scroll,
+					restored: &view,
+				})
 			}
-			s.pane = w.Pane
+			s.pane = min(max(w.Pane, 0), len(s.panes)-1)
 			s.splits = splitsIn(w.Splits, len(s.panes))
-			s.tabs = s.panes[w.Pane].tabs
-			s.restore.views[w.Panes[w.Pane].Path] = w.Panes[w.Pane].View
+		} else {
+			s.setActiveTabs(tabsIn(w.Tabs))
+			s.activePane().path = w.Path
+			if v, ok := w.Views[w.Path]; ok {
+				s.activePane().restored = &v
+			}
 		}
 	}
 	for _, p := range w.Folders {
@@ -329,7 +346,7 @@ func (s *State) applyState(w restore.Workspace, terms bool, fx flatte.Effects[St
 	for p, text := range w.Unsaved {
 		s.restore.unsaved[p] = keptText{text, w.Bases[p]}
 		if !s.tabbed(p) { // its tab was closed while it could not load
-			s.tabs = append(s.tabs, editorTab{path: p})
+			s.setActiveTabs(append(s.activeTabs(), editorTab{path: p}))
 		}
 	}
 	// Load what shows, and every unsaved file (its edits must not wait for
@@ -339,7 +356,7 @@ func (s *State) applyState(w restore.Workspace, terms bool, fx flatte.Effects[St
 		want[p] = true
 	}
 	shown := ""
-	if s.file.path == "" && s.tabIndex(w.Path) >= 0 {
+	if s.activePane().path == "" && s.tabIndex(w.Path) >= 0 {
 		shown = w.Path
 		want[shown] = true
 	}
@@ -352,7 +369,7 @@ func (s *State) applyState(w restore.Workspace, terms bool, fx flatte.Effects[St
 		s.loadRestored(p, fx)
 	}
 	if shown != "" {
-		s.file = s.files[shown]
+		s.setCurrentFile(s.files[shown])
 		s.focus.Select(int(PaneEditor))
 	}
 	if terms && len(s.terms.list) == 0 {
@@ -533,6 +550,7 @@ func (s *State) loadRestored(path string, fx flatte.Effects[State]) {
 	if f, ok := s.files[path]; ok {
 		if f.ready() {
 			s.applyKept(f)
+			s.restoreView(f)
 			s.colorize(f, fx)
 		}
 		return // already open, or loading
@@ -577,8 +595,8 @@ func (s *State) loadRestored(path string, fx flatte.Effects[State]) {
 					s.loadFailed = map[string]bool{}
 				}
 				s.loadFailed[path] = true
-				if s.file == old {
-					s.file = &openFile{path: path, err: err}
+				if s.activePane().path == path {
+					s.setCurrentFile(&openFile{path: path, err: err})
 				}
 				if dirty {
 					s.notice = "Unsaved changes to " + path + " are kept, but could not be restored: " + err.Error()
@@ -595,8 +613,9 @@ func (s *State) loadRestored(path string, fx flatte.Effects[State]) {
 				s.setFileLanguage(f, current, fx)
 			}
 			s.restoreView(f)
-			if s.file == old {
-				s.file = f
+			s.ensureViewsForFile(f)
+			if s.activePane().path == path {
+				s.setCurrentFile(f)
 			}
 			s.jump(f)
 			s.colorize(f, fx)
@@ -625,13 +644,32 @@ func (s *State) appliedKept(f *openFile, kept keptText) {
 
 // restoreView puts a restored file's cursor and scroll back, once.
 func (s *State) restoreView(f *openFile) {
-	v, ok := s.restore.views[f.path]
-	if !ok || !f.ready() {
+	if !f.ready() {
 		return
 	}
-	delete(s.restore.views, f.path)
-	f.doc.SetSels(selsOf(v), 0)
-	f.scroll = min(max(v.Scroll, 0), max(f.doc.Lines()-1, 0))
+	if v, ok := s.restore.views[f.path]; ok {
+		f.doc.SetSelsForView(0, selsOf(v), 0)
+		for i := range s.panes {
+			p := &s.panes[i]
+			if p.path != f.path || p.restored != nil {
+				continue
+			}
+			s.ensurePaneView(p, f)
+			f.doc.SetSelsForView(p.viewID, selsOf(v), 0)
+			p.scroll = min(max(v.Scroll, 0), max(f.doc.Lines()-1, 0))
+		}
+		delete(s.restore.views, f.path)
+	}
+	for i := range s.panes {
+		p := &s.panes[i]
+		if p.path != f.path || p.restored == nil {
+			continue
+		}
+		s.ensurePaneView(p, f)
+		f.doc.SetSelsForView(p.viewID, selsOf(*p.restored), 0)
+		p.scroll = min(max(p.restored.Scroll, 0), max(f.doc.Lines()-1, 0))
+		p.restored = nil
+	}
 }
 
 func sizesOut(z paneSizes) restore.Sizes {

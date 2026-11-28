@@ -90,7 +90,7 @@ func (s *State) continueAfterSave(fx flatte.Effects[State]) {
 				what = "Not opening the folder: "
 			}
 			s.quitAfterSave, s.switchAfterSave = false, nil
-			s.file = f
+			s.setCurrentFile(f)
 			s.notice = what + baseName(f.path) + " could not be saved."
 			return
 		}

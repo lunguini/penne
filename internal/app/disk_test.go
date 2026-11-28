@@ -33,24 +33,24 @@ func tick(d *flatest.Driver[State]) { d.Advance(checkEvery); d.Settle() }
 func TestChangedOnDiskAsks(t *testing.T) {
 	d, s, write, _ := onDiskTest(t)
 	tick(d)
-	if s.file.disk != nil {
+	if s.currentFile().disk != nil {
 		t.Fatal("asked about an unchanged file")
 	}
 	write("one\nTWO, and more\n")
 	tick(d)
-	if s.file.disk == nil || s.file.doc.Line(1) != "two" || !strings.Contains(frameText(d.Frame()), "Changed on disk") {
-		t.Fatalf("not asked: %+v\n%s", s.file.disk, frameText(d.Frame()))
+	if s.currentFile().disk == nil || s.currentFile().doc.Line(1) != "two" || !strings.Contains(frameText(d.Frame()), "Changed on disk") {
+		t.Fatalf("not asked: %+v\n%s", s.currentFile().disk, frameText(d.Frame()))
 	}
 	press(t, d, idDiskUse)
-	if s.file.disk != nil || s.file.doc.Line(1) != "TWO, and more" || s.file.doc.Dirty() {
-		t.Fatalf("disk version: %q dirty %v", s.file.doc.Line(1), s.file.doc.Dirty())
+	if s.currentFile().disk != nil || s.currentFile().doc.Line(1) != "TWO, and more" || s.currentFile().doc.Dirty() {
+		t.Fatalf("disk version: %q dirty %v", s.currentFile().doc.Line(1), s.currentFile().doc.Dirty())
 	}
 	d.Send(cmdKey('z')) // the earlier version is an undo away
-	if s.file.doc.Line(1) != "two" || !s.file.doc.Dirty() {
-		t.Fatalf("undo: %q dirty %v", s.file.doc.Line(1), s.file.doc.Dirty())
+	if s.currentFile().doc.Line(1) != "two" || !s.currentFile().doc.Dirty() {
+		t.Fatalf("undo: %q dirty %v", s.currentFile().doc.Line(1), s.currentFile().doc.Dirty())
 	}
 	tick(d)
-	if s.file.disk != nil {
+	if s.currentFile().disk != nil {
 		t.Error("asked again about the version already seen")
 	}
 
@@ -59,7 +59,7 @@ func TestChangedOnDiskAsks(t *testing.T) {
 	tick(d)
 	write("one\nTWO, and more\n")
 	tick(d)
-	if s.file.disk != nil {
+	if s.currentFile().disk != nil {
 		t.Error("asked about a change that was undone")
 	}
 }
@@ -70,22 +70,22 @@ func TestKeepThisVersion(t *testing.T) {
 	tick(d)
 	press(t, d, idDiskKeep)
 	tick(d)
-	if s.file.disk != nil || s.file.doc.Line(0) != "one" || !s.file.doc.Dirty() || read() != "theirs\n" {
-		t.Fatalf("kept: asked %v, %q, dirty %v, disk %q", s.file.disk != nil, s.file.doc.Line(0), s.file.doc.Dirty(), read())
+	if s.currentFile().disk != nil || s.currentFile().doc.Line(0) != "one" || !s.currentFile().doc.Dirty() || read() != "theirs\n" {
+		t.Fatalf("kept: asked %v, %q, dirty %v, disk %q", s.currentFile().disk != nil, s.currentFile().doc.Line(0), s.currentFile().doc.Dirty(), read())
 	}
 	write("theirs again\n") // another change asks again
 	tick(d)
-	if s.file.disk == nil {
+	if s.currentFile().disk == nil {
 		t.Fatal("not asked about a newer version")
 	}
 	press(t, d, idDiskKeep)
 	d.Send(cmdKey('s'))
 	d.Settle()
-	if read() != "one\ntwo\n" || s.file.doc.Dirty() || s.file.disk != nil {
-		t.Fatalf("saved %q, dirty %v", read(), s.file.doc.Dirty())
+	if read() != "one\ntwo\n" || s.currentFile().doc.Dirty() || s.currentFile().disk != nil {
+		t.Fatalf("saved %q, dirty %v", read(), s.currentFile().doc.Dirty())
 	}
 	tick(d)
-	if s.file.disk != nil {
+	if s.currentFile().disk != nil {
 		t.Error("asked about Penne's own save")
 	}
 }
@@ -93,12 +93,12 @@ func TestKeepThisVersion(t *testing.T) {
 // A save never writes over a version not seen, even between checks.
 func TestSaveAsksFirst(t *testing.T) {
 	d, s, write, read := onDiskTest(t)
-	s.file.doc.Insert("mine ")
+	s.currentFile().doc.Insert("mine ")
 	write("theirs\n")
 	d.Send(cmdKey('s'))
 	d.Settle()
-	if read() != "theirs\n" || !s.file.doc.Dirty() || s.file.disk == nil || !strings.Contains(frameText(d.Frame()), "Not saved: changed on disk") {
-		t.Fatalf("disk %q dirty %v\n%s", read(), s.file.doc.Dirty(), frameText(d.Frame()))
+	if read() != "theirs\n" || !s.currentFile().doc.Dirty() || s.currentFile().disk == nil || !strings.Contains(frameText(d.Frame()), "Not saved: changed on disk") {
+		t.Fatalf("disk %q dirty %v\n%s", read(), s.currentFile().doc.Dirty(), frameText(d.Frame()))
 	}
 	press(t, d, idDiskCompare)
 	dv := s.shownDiff()
@@ -106,8 +106,8 @@ func TestSaveAsksFirst(t *testing.T) {
 		t.Fatalf("compare: %+v", dv)
 	}
 	press(t, d, idDiskKeep) // chosen from the comparison
-	if s.file.path != "a.txt" || read() != "mine one\ntwo\n" || s.file.doc.Dirty() || s.file.disk != nil {
-		t.Fatalf("shows %q, disk %q, dirty %v", s.file.path, read(), s.file.doc.Dirty())
+	if s.currentFile().path != "a.txt" || read() != "mine one\ntwo\n" || s.currentFile().doc.Dirty() || s.currentFile().disk != nil {
+		t.Fatalf("shows %q, disk %q, dirty %v", s.currentFile().path, read(), s.currentFile().doc.Dirty())
 	}
 	if s.tabIndex(diffTab(diffKey("a.txt", diskRev))) >= 0 {
 		t.Error("the comparison stayed open")
@@ -118,7 +118,7 @@ func TestDeletedOnDisk(t *testing.T) {
 	d, s, _, read := onDiskTest(t)
 	os.Remove(filepath.Join(s.root, "a.txt"))
 	tick(d)
-	if s.file.disk == nil || !strings.Contains(frameText(d.Frame()), "Deleted on disk") {
+	if s.currentFile().disk == nil || !strings.Contains(frameText(d.Frame()), "Deleted on disk") {
 		t.Fatalf("not asked:\n%s", frameText(d.Frame()))
 	}
 	press(t, d, idDiskKeep)
@@ -138,7 +138,7 @@ func TestDeletedOnDisk(t *testing.T) {
 // Unsaved edits that come back over a file changed meanwhile ask too.
 func TestRestoredEditsOverAChangedFileAsk(t *testing.T) {
 	d, s, write, read := onDiskTest(t)
-	s.file.doc.Insert("mine ")
+	s.currentFile().doc.Insert("mine ")
 	d.Send(flatte.QuitRequest{})
 	write("theirs\n")
 	d = launch(t, s.root)

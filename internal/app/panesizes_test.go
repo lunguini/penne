@@ -251,8 +251,8 @@ func TestBadSizesFallBackToTheDefaults(t *testing.T) {
 	d := launch(t, root)
 	d.Frame()
 	s := d.State()
-	if s.notice != "" || s.file.path != "a.txt" || len(s.panes) != 2 {
-		t.Fatalf("notice %q, showing %q in %d panes", s.notice, s.file.path, len(s.panes))
+	if s.notice != "" || s.currentFile().path != "a.txt" || len(s.panes) != 2 {
+		t.Fatalf("notice %q, showing %q in %d panes", s.notice, s.currentFile().path, len(s.panes))
 	}
 	if s.sizes.paneSizes != (paneSizes{}) || s.sizes.other != (paneSizes{}) {
 		t.Fatalf("sizes %+v", s.sizes)

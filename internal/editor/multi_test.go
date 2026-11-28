@@ -57,6 +57,66 @@ func TestMultiCursorTypingNewlineBackspaceUndo(t *testing.T) {
 	}
 }
 
+func TestViewsKeepTheirSelectionsThroughEditsUndoAndRedo(t *testing.T) {
+	d := doc("alpha beta omega")
+	d.AddView(1, 0)
+	d.SetView(1)
+	d.SetCursor(at(0, 13), false)
+	d.SetView(0)
+	d.SetCursor(at(0, 6), false)
+	d.Insert("x ")
+
+	d.SetView(1)
+	if got := d.Cursor(); got != at(0, 15) {
+		t.Fatalf("other view cursor after edit: %v", got)
+	}
+	if !d.Undo() || d.Text().String() != "alpha beta omega" || d.Cursor() != at(0, 13) {
+		t.Fatalf("undo: text %q cursor %v", d.Text().String(), d.Cursor())
+	}
+	if !d.Redo() || d.Text().String() != "alpha x beta omega" || d.Cursor() != at(0, 15) {
+		t.Fatalf("redo: text %q cursor %v", d.Text().String(), d.Cursor())
+	}
+}
+
+func TestViewsRebaseAcrossNewlinesAndSaveCleanup(t *testing.T) {
+	d := doc("first   \nword last")
+	d.AddView(1, 0)
+	d.SetView(1)
+	d.SetCursor(at(1, 6), false)
+	d.SetView(0)
+	d.SetCursor(at(0, 0), false)
+	d.Insert("new\n")
+	d.SetView(1)
+	if got := d.Cursor(); got != at(2, 6) {
+		t.Fatalf("caret after newline insertion: %v", got)
+	}
+	if !d.Undo() || d.Cursor() != at(1, 6) {
+		t.Fatalf("caret after undo: %v", d.Cursor())
+	}
+	if !d.Redo() || d.Cursor() != at(2, 6) {
+		t.Fatalf("caret after redo: %v", d.Cursor())
+	}
+
+	d = doc("tail   ")
+	d.AddView(1, 0)
+	d.SetView(1)
+	d.SetCursor(at(0, 6), false)
+	d.SetView(0)
+	if _, ok := d.TidyForSave(true, false); !ok {
+		t.Fatal("save cleanup did not trim the line")
+	}
+	d.SetView(1)
+	if got := d.Cursor(); got != at(0, 4) {
+		t.Fatalf("caret after trimming: %v", got)
+	}
+	if !d.Undo() || d.Cursor() != at(0, 6) {
+		t.Fatalf("caret after restoring trimmed text: %v", d.Cursor())
+	}
+	if !d.Redo() || d.Cursor() != at(0, 4) {
+		t.Fatalf("caret after reapplying trim: %v", d.Cursor())
+	}
+}
+
 func TestAddCursorTogglesAndMerges(t *testing.T) {
 	d := multi("hello", at(0, 1), at(0, 3))
 	if !d.Multi() {

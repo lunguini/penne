@@ -75,7 +75,7 @@ func (s *State) openQuick() {
 	q.cursor, q.top = 0, 0
 	q.hits, q.rankedQ = rankQuick(q.candidates, ""), ""
 	// Enter on the empty query goes back to the previous file.
-	if len(q.hits) > 1 && q.hits[0].path == s.file.path {
+	if len(q.hits) > 1 && q.hits[0].path == s.currentFile().path {
 		q.cursor = 1
 	}
 }

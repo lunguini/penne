@@ -17,12 +17,12 @@ func TestCmdDAndTypingEverywhere(t *testing.T) {
 	d.Send(cmdKey('d')) // selects the word "line"
 	d.Send(cmdKey('d'))
 	d.Send(cmdKey('d'))
-	if sels, _ := s.file.doc.Sels(); len(sels) != 3 {
+	if sels, _ := s.currentFile().doc.Sels(); len(sels) != 3 {
 		t.Fatalf("⌘D ×3: %d selections", len(sels))
 	}
 	typeText(d, "row")
 	for i, want := range []string{"row 1", "row 2", "row 3", "line 4"} {
-		if got := s.file.doc.Line(i); got != want {
+		if got := s.currentFile().doc.Line(i); got != want {
 			t.Fatalf("line %d = %q, want %q", i, got, want)
 		}
 	}
@@ -34,14 +34,14 @@ func TestCmdDAndTypingEverywhere(t *testing.T) {
 	}
 	// Esc steps back: extra cursors first, then the selection, then focus.
 	d.Send(key(flatte.KeyEscape))
-	if s.file.doc.Multi() {
+	if s.currentFile().doc.Multi() {
 		t.Fatal("esc kept extra cursors")
 	}
-	if _, _, ok := s.file.doc.Selection(); !ok || s.focused() != PaneEditor {
+	if _, _, ok := s.currentFile().doc.Selection(); !ok || s.focused() != PaneEditor {
 		t.Fatal("esc dropped the selection along with the cursors")
 	}
 	d.Send(key(flatte.KeyEscape))
-	if _, _, ok := s.file.doc.Selection(); ok || s.focused() != PaneEditor {
+	if _, _, ok := s.currentFile().doc.Selection(); ok || s.focused() != PaneEditor {
 		t.Fatal("second esc did not just collapse the selection")
 	}
 	d.Send(key(flatte.KeyEscape))
@@ -53,14 +53,14 @@ func TestCmdDAndTypingEverywhere(t *testing.T) {
 func TestAltClickAndVerticalAdd(t *testing.T) {
 	d, _ := editing(t, "long.txt")
 	s := d.State()
-	g := gutterWidth(s.file.doc.Lines())
+	g := gutterWidth(s.currentFile().doc.Lines())
 	s.clickCode(g+2, 3, 1, flatte.ModAlt) // ⌥-click line 4 col 2
-	sels, primary := s.file.doc.Sels()
+	sels, primary := s.currentFile().doc.Sels()
 	if len(sels) != 2 || sels[primary].Cursor != (buffer.Pos{Line: 3, Col: 2}) {
 		t.Fatalf("⌥-click: %v primary %d", sels, primary)
 	}
 	d.Send(flatte.KeyEvent{Key: flatte.KeyDown, Mod: flatte.ModSuper | flatte.ModAlt})
-	if sels, _ := s.file.doc.Sels(); len(sels) != 3 || sels[2].Cursor != (buffer.Pos{Line: 4, Col: 2}) {
+	if sels, _ := s.currentFile().doc.Sels(); len(sels) != 3 || sels[2].Cursor != (buffer.Pos{Line: 4, Col: 2}) {
 		t.Fatalf("⌥⌘↓: %v", sels)
 	}
 	// The window draws the non-primary cursors as extra carets.
@@ -70,7 +70,7 @@ func TestAltClickAndVerticalAdd(t *testing.T) {
 	}
 	typeText(d, ">")
 	for i, want := range map[int]string{0: ">line 1", 3: "li>ne 4", 4: "li>ne 5"} {
-		if got := s.file.doc.Line(i); got != want {
+		if got := s.currentFile().doc.Line(i); got != want {
 			t.Fatalf("line %d = %q, want %q", i, got, want)
 		}
 	}
@@ -79,7 +79,7 @@ func TestAltClickAndVerticalAdd(t *testing.T) {
 func TestTerminalDrawsExtraCursorsAsCells(t *testing.T) {
 	d, _ := editing(t, "long.txt")
 	s := d.State()
-	s.file.doc.AddCursor(buffer.Pos{Line: 1, Col: 0})
+	s.currentFile().doc.AddCursor(buffer.Pos{Line: 1, Col: 0})
 	term := s.codeLines(darkPalette(), true)
 	window := s.codeLines(darkPalette(), false)
 	rev := lipgloss.NewStyle().Reverse(true).Render("l")

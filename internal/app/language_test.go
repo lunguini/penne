@@ -48,7 +48,7 @@ func TestLanguageChoiceFiltersAndRehighlightsWithoutEditing(t *testing.T) {
 	d.Send(cmdChord('\\'))
 	d.Settle()
 	s := d.State()
-	f := s.file
+	f := s.currentFile().openFile
 	if f.lang != "go" {
 		t.Fatalf("initial language %q, want Go detection", f.lang)
 	}
@@ -123,16 +123,16 @@ func TestAlwaysLanguageForExtensionAndSettingsRemoval(t *testing.T) {
 	d.Send(flatte.MouseEvent{X: x + 1, Y: y, Button: flatte.MouseLeft, Action: flatte.MousePress})
 	d.Settle()
 	s := d.State()
-	if s.file.lang != "python" || s.restore.languages["first.zz"] != "" {
-		t.Fatalf("extension choice: lang=%q files=%v", s.file.lang, s.restore.languages)
+	if s.currentFile().lang != "python" || s.restore.languages["first.zz"] != "" {
+		t.Fatalf("extension choice: lang=%q files=%v", s.currentFile().lang, s.restore.languages)
 	}
 	c, err := config.Load(mustConfigPath(t))
 	if err != nil || c.LanguageExtensions[".zz"] != "python" {
 		t.Fatalf("saved extension setting = %v, %v", c.LanguageExtensions, err)
 	}
 	openAll(t, d, "second.zz")
-	if s.file.lang != "python" {
-		t.Fatalf("extension choice not applied to another file: %q", s.file.lang)
+	if s.currentFile().lang != "python" {
+		t.Fatalf("extension choice not applied to another file: %q", s.currentFile().lang)
 	}
 	d.Send(cmdKey(','))
 	s.settings.group = "languages"
@@ -167,8 +167,8 @@ func TestLanguageChoiceUpdatesExistingDiffColors(t *testing.T) {
 	typeText(d, "python")
 	d.Send(key(flatte.KeyEnter))
 	d.Settle()
-	if s := d.State(); s.file.lang != "python" || s.diffs["sample.go"] != dv {
-		t.Fatalf("language choice changed the wrong view: %q", s.file.lang)
+	if s := d.State(); s.currentFile().lang != "python" || s.diffs["sample.go"] != dv {
+		t.Fatalf("language choice changed the wrong view: %q", s.currentFile().lang)
 	}
 	d.Send(showChangesKey)
 	d.Settle()
@@ -204,15 +204,15 @@ func TestRestoreDropsLanguageChoiceForMissingFile(t *testing.T) {
 		t.Fatalf("restored languages = %v", got)
 	}
 	openAll(t, d, "present.go")
-	if d.State().file.lang != "python" {
-		t.Fatalf("restored file language = %q", d.State().file.lang)
+	if d.State().currentFile().lang != "python" {
+		t.Fatalf("restored file language = %q", d.State().currentFile().lang)
 	}
 	d.Send(flatte.MenuEvent{ID: mLanguage})
 	typeText(d, "detect automatically")
 	d.Send(key(flatte.KeyEnter))
 	d.Settle()
-	if _, ok := d.State().restore.languages["present.go"]; ok || d.State().file.lang != "go" {
-		t.Fatalf("automatic choice retained an override: %v, %q", d.State().restore.languages, d.State().file.lang)
+	if _, ok := d.State().restore.languages["present.go"]; ok || d.State().currentFile().lang != "go" {
+		t.Fatalf("automatic choice retained an override: %v, %q", d.State().restore.languages, d.State().currentFile().lang)
 	}
 	if !d.State().keepState() {
 		t.Fatal("could not save workspace state")
@@ -234,8 +234,8 @@ func TestSwitchingWorkspacesKeepsLanguageChoicesLocal(t *testing.T) {
 	d.Send(key(flatte.KeyEnter))
 	d.Settle()
 	s := d.State()
-	if s.file.lang != "python" {
-		t.Fatalf("first workspace language = %q, want python", s.file.lang)
+	if s.currentFile().lang != "python" {
+		t.Fatalf("first workspace language = %q, want python", s.currentFile().lang)
 	}
 
 	d.Send(flatte.MenuEvent{ID: mOpenFolder})
@@ -253,13 +253,13 @@ func TestSwitchingWorkspacesKeepsLanguageChoicesLocal(t *testing.T) {
 		d.Send(key(flatte.KeyEscape))
 	}
 	openAll(t, d, "note.txt")
-	if s.file.lang != syntax.PlainText {
-		t.Errorf("fresh workspace language = %q, want %q", s.file.lang, syntax.PlainText)
+	if s.currentFile().lang != syntax.PlainText {
+		t.Errorf("fresh workspace language = %q, want %q", s.currentFile().lang, syntax.PlainText)
 	}
 
 	openVia(t, d, true, a)
-	if s.file.path != "note.txt" || s.file.lang != "python" {
-		t.Errorf("reopened %q with language %q, want note.txt with python", s.file.path, s.file.lang)
+	if s.currentFile().path != "note.txt" || s.currentFile().lang != "python" {
+		t.Errorf("reopened %q with language %q, want note.txt with python", s.currentFile().path, s.currentFile().lang)
 	}
 	w, ok, err := restore.Load(dir, b)
 	if err != nil || !ok || len(w.Languages) != 0 {

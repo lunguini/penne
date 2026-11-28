@@ -54,7 +54,7 @@ func (s *State) frameCursorStyle() *flatte.CursorStyle {
 	c := s.settings.cfg
 	switch s.focused() {
 	case PaneEditor:
-		if s.file.ready() && s.shownDiff() == nil && s.shownChanges() == nil {
+		if s.currentFile().ready() && s.shownDiff() == nil && s.shownChanges() == nil {
 			return cursorStyleOf(c.Editor.Cursor, c.Editor.SteadyCursor)
 		}
 	case PaneTerminal:
@@ -154,7 +154,7 @@ func (s *State) autoSaveLeft(left *openFile, wasEditor bool, fx flatte.Effects[S
 	if s.settings.cfg.Editor.AutoSave != config.AutoSaveFocus || left == nil {
 		return
 	}
-	if left != s.file || wasEditor && s.focused() != PaneEditor {
+	if left != s.currentFile().openFile || wasEditor && s.focused() != PaneEditor {
 		if s.files[left.path] == left && left.ready() && left.doc.Dirty() {
 			s.saveFile(left, fx)
 		}
@@ -219,8 +219,8 @@ var homeDir = os.UserHomeDir
 func (s *State) termStartDir() string {
 	switch s.settings.cfg.Terminal.StartIn {
 	case config.StartFileFolder:
-		if s.file.ready() {
-			return filepath.Dir(onDisk(s.rootAbs(), s.file.path))
+		if s.currentFile().ready() {
+			return filepath.Dir(onDisk(s.rootAbs(), s.currentFile().path))
 		}
 	case config.StartHome:
 		if h, err := homeDir(); err == nil && h != "" {

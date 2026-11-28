@@ -32,8 +32,8 @@ func TestAddFolderBrowsesAnotherProject(t *testing.T) {
 	s.focus.Select(int(PaneTree))
 	d.Send(key(flatte.KeyEnter))
 	d.Settle()
-	if s.file.path != lib+"/x.txt" || !s.file.ready() {
-		t.Fatalf("opened %q", s.file.path)
+	if s.currentFile().path != lib+"/x.txt" || !s.currentFile().ready() {
+		t.Fatalf("opened %q", s.currentFile().path)
 	}
 	s.openAt(place{path: lib + "/deep/in/theme.txt"}, flatte.Effects[State]{})
 	pick(t, d, tabPrefix+"1", "Show in Projects")
@@ -68,8 +68,8 @@ func TestAddFolderBrowsesAnotherProject(t *testing.T) {
 	s.quick.rankedQ = ""
 	d.Send(key(flatte.KeyEnter))
 	d.Settle()
-	if s.file.path != lib+"/deep/in/theme.txt" {
-		t.Errorf("went to %q", s.file.path)
+	if s.currentFile().path != lib+"/deep/in/theme.txt" {
+		t.Errorf("went to %q", s.currentFile().path)
 	}
 
 	// Once each, whatever is asked.
@@ -87,9 +87,9 @@ func TestAddFolderBrowsesAnotherProject(t *testing.T) {
 	if len(s.folders) != 1 || !s.folders[0].scanned || !hasRow(s, lib) {
 		t.Fatalf("after a relaunch: %d folders, rows %v", len(s.folders), rowIDs(s))
 	}
-	tabs := len(s.tabs)
+	tabs := len(s.activeTabs())
 	pick(t, d, treeRowPrefix+lib, "Remove from Files")
-	if len(s.folders) != 0 || hasRow(s, lib) || hasRow(s, rootID) || len(s.tabs) != tabs {
+	if len(s.folders) != 0 || hasRow(s, lib) || hasRow(s, rootID) || len(s.activeTabs()) != tabs {
 		t.Errorf("removed: %d folders, rows %v", len(s.folders), rowIDs(s))
 	}
 }

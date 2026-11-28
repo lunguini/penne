@@ -77,13 +77,13 @@ type findKey struct {
 // findShown reports the find bar on screen: open, over a file (a page,
 // Settings or a diff, has no text to search; the bar comes back with the
 // file).
-func (s *State) findShown() bool { return s.find.open && s.file.ready() }
+func (s *State) findShown() bool { return s.find.open && s.currentFile().ready() }
 
 // openFind shows the bar with focus in the query (seeded from a one-line
 // selection), all of it selected so typing replaces it.
 func (s *State) openFind(replacing bool, fx flatte.Effects[State]) {
 	f := &s.find
-	if q := s.file.doc.SeedQuery(); q != "" {
+	if q := s.currentFile().doc.SeedQuery(); q != "" {
 		s.cancelFieldPaste(&f.query)
 		f.query = flatui.TextField{}
 		f.query.InsertText(q)
@@ -106,7 +106,7 @@ func (s *State) closeFind() {
 // actions that need the matches now (step, replace) use syncFind.
 func (s *State) requestFind(jump bool, fx flatte.Effects[State]) {
 	f := &s.find
-	file := s.file
+	file := s.currentFile()
 	if !f.open || !file.ready() {
 		return
 	}
@@ -149,7 +149,7 @@ type found struct {
 }
 
 func (s *State) findKeyNow() findKey {
-	return findKey{s.file.path, s.file.doc.Version(), s.find.query.Value, s.find.opts}
+	return findKey{s.currentFile().path, s.currentFile().doc.Version(), s.find.query.Value, s.find.opts}
 }
 
 // canUpdate reports whether k differs from the searched key only by one
@@ -165,7 +165,7 @@ func (f *findState) canUpdate(k findKey, jump bool) bool {
 // incremental search); otherwise the current match is kept by position.
 func (s *State) syncFind(jump bool) {
 	f := &s.find
-	file := s.file
+	file := s.currentFile()
 	if !f.open || !file.ready() {
 		return
 	}
@@ -192,7 +192,7 @@ func (s *State) syncFind(jump bool) {
 // placeCurrent picks the current match from the selection and, for a jump,
 // selects it.
 func (s *State) placeCurrent(jump bool) {
-	f, file := &s.find, s.file
+	f, file := &s.find, s.currentFile()
 	from, _, _ := file.doc.Selection()
 	if !jump {
 		from = file.doc.Anchor()
@@ -213,14 +213,14 @@ func (s *State) selectMatch() {
 		return
 	}
 	m := f.matches[f.current]
-	s.file.doc.Select(m.From, m.To)
+	s.currentFile().doc.Select(m.From, m.To)
 	s.ensureVisible()
 }
 
 // stepMatch moves to the next (+1) or previous (-1) match, wrapping.
 func (s *State) stepMatch(dir int) {
 	f := &s.find
-	if !s.file.ready() {
+	if !s.currentFile().ready() {
 		return
 	}
 	if !f.open {
@@ -232,7 +232,7 @@ func (s *State) stepMatch(dir int) {
 		return
 	}
 	// From the cursor, so moving it between steps is respected.
-	c := s.file.doc.Cursor()
+	c := s.currentFile().doc.Cursor()
 	switch {
 	case dir > 0:
 		f.current = editor.At(f.matches, c)
@@ -253,12 +253,12 @@ func (s *State) stepMatch(dir int) {
 }
 
 func (s *State) selectionStart() buffer.Pos {
-	from, _, _ := s.file.doc.Selection()
+	from, _, _ := s.currentFile().doc.Selection()
 	return from
 }
 
 func (s *State) hasSelection() bool {
-	_, _, ok := s.file.doc.Selection()
+	_, _, ok := s.currentFile().doc.Selection()
 	return ok
 }
 
@@ -271,7 +271,7 @@ func (s *State) replaceOne(fx flatte.Effects[State]) {
 		return
 	}
 	m := f.matches[f.current]
-	from, to, _ := s.file.doc.Selection()
+	from, to, _ := s.currentFile().doc.Selection()
 	if from != m.From || to != m.To {
 		s.selectMatch() // first press selects; the next replaces
 		return
@@ -280,8 +280,8 @@ func (s *State) replaceOne(fx flatte.Effects[State]) {
 	if err != nil {
 		return
 	}
-	text := searcher.Replacement(s.file.doc.Text(), m, f.repl.Value)
-	s.afterEdit(s.file.doc.Insert(text), fx)
+	text := searcher.Replacement(s.currentFile().doc.Text(), m, f.repl.Value)
+	s.afterEdit(s.currentFile().doc.Insert(text), fx)
 	s.syncFind(false)
 	s.stepMatch(1)
 }
@@ -299,10 +299,10 @@ func (s *State) replaceAll(fx flatte.Effects[State]) {
 	}
 	reps := make([]string, len(f.matches))
 	for i, m := range f.matches {
-		reps[i] = searcher.Replacement(s.file.doc.Text(), m, f.repl.Value)
+		reps[i] = searcher.Replacement(s.currentFile().doc.Text(), m, f.repl.Value)
 	}
 	n := len(f.matches)
-	s.afterEdit(s.file.doc.ReplaceRanges(f.matches, reps), fx)
+	s.afterEdit(s.currentFile().doc.ReplaceRanges(f.matches, reps), fx)
 	s.notice = fmt.Sprintf("Replaced %d", n)
 	s.syncFind(false)
 }
@@ -465,7 +465,7 @@ func (s *State) findStatus() string {
 	}
 	cur := 0
 	if f.current >= 0 {
-		from, to, _ := s.file.doc.Selection()
+		from, to, _ := s.currentFile().doc.Selection()
 		if m := f.matches[f.current]; m.From == from && m.To == to {
 			cur = f.current + 1
 		}

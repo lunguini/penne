@@ -44,10 +44,10 @@ func gateDriver(tb testing.TB, n int, graphical bool) *flatest.Driver[State] {
 	d.Send(key(flatte.KeyEnter))
 	d.Settle()
 	s := d.State()
-	if !s.file.ready() || s.file.doc.Lines() < n {
-		tb.Fatalf("file not open: ready=%v lines=%d err=%v", s.file.ready(), s.file.doc.Lines(), s.file.err)
+	if !s.currentFile().ready() || s.currentFile().doc.Lines() < n {
+		tb.Fatalf("file not open: ready=%v lines=%d err=%v", s.currentFile().ready(), s.currentFile().doc.Lines(), s.currentFile().err)
 	}
-	s.file.doc.SetCursor(buffer.Pos{Line: n / 2, Col: 1}, false)
+	s.currentFile().doc.SetCursor(buffer.Pos{Line: n / 2, Col: 1}, false)
 	s.ensureVisible()
 	d.Send(key(flatte.KeyEnd))
 	return d
@@ -172,7 +172,7 @@ func TestLatencyGate(t *testing.T) {
 	// opening it): its allocations and CPU compete with the loop.
 	t.Run("terminal+background-highlight", func(t *testing.T) {
 		d := gateDriver(t, n, false)
-		text := d.State().file.doc.Text()
+		text := d.State().currentFile().doc.Text()
 		stop := make(chan struct{})
 		done := make(chan struct{})
 		go func() { // the whole file, over and over, on its own Colors
@@ -203,7 +203,7 @@ func TestLatencyGate(t *testing.T) {
 	t.Run("colors-after-key", func(t *testing.T) {
 		d := gateDriver(t, n, false)
 		d.Settle() // the move to mid-file asked for the chunks there
-		if len(d.State().file.colors.Line(n/2+2)) == 0 {
+		if len(d.State().currentFile().colors.Line(n/2+2)) == 0 {
 			t.Fatal("the middle of the file has no colors")
 		}
 		var l latencies

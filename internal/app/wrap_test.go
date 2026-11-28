@@ -53,7 +53,7 @@ func TestSoftWrapDrawsRows(t *testing.T) {
 func TestSoftWrapMovesByRows(t *testing.T) {
 	d := wrapping(t, "func main() {\n"+wrapLong+"\n}\n")
 	s := d.State()
-	f := s.file
+	f := s.currentFile()
 	seven, thirteen := strings.Index(wrapLong, "seven"), strings.Index(wrapLong, "thirteen")
 	f.doc.SetCursor(pos(1, 1), false) // before fmt, 4 cells in
 	for _, step := range []struct {
@@ -102,7 +102,7 @@ func TestSoftWrapMovesByRows(t *testing.T) {
 func TestSoftWrapClicksLandOnRows(t *testing.T) {
 	d := wrapping(t, "func main() {\n"+wrapLong+"\n}\n")
 	s := d.State()
-	f := s.file
+	f := s.currentFile()
 	g := gutterWidth(f.doc.Lines())
 	seven := strings.Index(wrapLong, "seven")
 	at := func(x, y int) buffer.Pos {
@@ -152,7 +152,7 @@ func longLines(n int) string {
 func TestSoftWrapScrollsByRows(t *testing.T) {
 	d := wrapping(t, longLines(30))
 	s := d.State()
-	f := s.file
+	f := s.currentFile()
 	rows, _ := s.lineRows(0)
 	if len(rows) != 3 {
 		t.Fatalf("a line is %d rows", len(rows))
@@ -168,8 +168,8 @@ func TestSoftWrapScrollsByRows(t *testing.T) {
 		t.Fatalf("1.5 rows: top %v frac %v", top, f.frac)
 	}
 	d.Send(trackpad(s, idEditorBody, -100))
-	if f.scroll != 0 || f.scrollCol != 0 || f.frac != 0 {
-		t.Fatalf("back to the top: %d %d %v", f.scroll, f.scrollCol, f.frac)
+	if f.scroll != 0 || f.col != 0 || f.frac != 0 {
+		t.Fatalf("back to the top: %d %d %v", f.scroll, f.col, f.frac)
 	}
 	// The end stops with the last row at the bottom.
 	d.Send(trackpad(s, idEditorBody, 1e6))
@@ -179,7 +179,7 @@ func TestSoftWrapScrollsByRows(t *testing.T) {
 	s.line = 0
 	// Page Down moves the cursor and the view a page of rows.
 	f.doc.SetCursor(pos(0, 0), false)
-	f.scroll, f.scrollCol = 0, 0
+	f.scroll, f.col = 0, 0
 	d.Send(key(flatte.KeyPageDown))
 	page := s.editorRows - 1
 	if c := f.doc.Cursor(); c != pos(page/3, rows[page%3].Start) {
@@ -206,7 +206,7 @@ func TestSoftWrapToggleKeepsTheCursor(t *testing.T) {
 	d := openText(t, longLines(40))
 	d.Resize(80, 12)
 	s := d.State()
-	f := s.file
+	f := s.currentFile()
 	at := pos(6, 70)
 	f.doc.SetCursor(at, false)
 	s.ensureVisible()
@@ -217,27 +217,27 @@ func TestSoftWrapToggleKeepsTheCursor(t *testing.T) {
 			t.Fatalf("wrap %v: cursor %v", s.softWrap(), f.doc.Cursor())
 		}
 		if _, _, ok := s.caretCell(); !ok {
-			t.Fatalf("wrap %v: the caret is out of view (top %d:%d, left %d)", s.softWrap(), f.scroll, f.scrollCol, f.left)
+			t.Fatalf("wrap %v: the caret is out of view (top %d:%d, left %d)", s.softWrap(), f.scroll, f.col, f.left)
 		}
 	}
-	if s.softWrap() || f.scrollCol != 0 {
-		t.Fatalf("off: %v %d", s.softWrap(), f.scrollCol)
+	if s.softWrap() || f.col != 0 {
+		t.Fatalf("off: %v %d", s.softWrap(), f.col)
 	}
 }
 
 func TestSoftWrapFollowsTheWidth(t *testing.T) {
 	d := wrapping(t, longLines(30))
 	s := d.State()
-	f := s.file
+	f := s.currentFile()
 	s.setTop(vrow{5, 2})
-	third := f.scrollCol
+	third := f.col
 	d.Resize(160, 12) // wider: fewer rows
 	rows, _ := s.lineRows(5)
 	if len(rows) != 2 {
 		t.Fatalf("at 160 columns a line is %d rows", len(rows))
 	}
-	if top := s.top(); top.line != 5 || rows[top.sub].Start > third || f.scrollCol != rows[top.sub].Start {
-		t.Fatalf("top %v at byte %d, was %d", top, f.scrollCol, third)
+	if top := s.top(); top.line != 5 || rows[top.sub].Start > third || f.col != rows[top.sub].Start {
+		t.Fatalf("top %v at byte %d, was %d", top, f.col, third)
 	}
 	if !strings.Contains(frameText(d.Frame()), "wordf") {
 		t.Fatalf("the place is gone:\n%s", frameText(d.Frame()))
@@ -272,8 +272,8 @@ func TestSoftWrapSetting(t *testing.T) {
 	s.line = 0
 	d.Send(altZ)
 	d.Settle()
-	if !item().Checked || !s.softWrap() || s.file.doc.Text().String() != longLines(3)[:len(longLines(3))-1] {
-		t.Fatalf("⌥Z did not turn it on, or typed: %q", s.file.doc.Line(0))
+	if !item().Checked || !s.softWrap() || s.currentFile().doc.Text().String() != longLines(3)[:len(longLines(3))-1] {
+		t.Fatalf("⌥Z did not turn it on, or typed: %q", s.currentFile().doc.Line(0))
 	}
 	c, err := config.Load(path)
 	if err != nil || !c.Editor.SoftWrap {
@@ -302,9 +302,9 @@ func TestSoftWrapSetting(t *testing.T) {
 func TestSoftWrapJumpCentresByRows(t *testing.T) {
 	d := wrapping(t, longLines(40))
 	s := d.State()
-	f := s.file
+	f := s.currentFile()
 	s.jumps = map[string]place{f.path: {path: f.path, line: 30, col: 3}}
-	s.jump(f)
+	s.jump(f.openFile)
 	if f.doc.Cursor() != pos(29, 2) {
 		t.Fatalf("cursor %v", f.doc.Cursor())
 	}
@@ -323,7 +323,7 @@ func TestSoftWrapInactivePaneScrolls(t *testing.T) {
 	}
 	s.scrollView(0, 4)
 	v := s.panes[0]
-	c := s.viewState(0, v)
+	c := s.paneView(0)
 	if want, _ := c.step(vrow{}, 4); c.top() != want || v.col == 0 || v.frac != 0 {
 		t.Fatalf("pane 0 top %v (col %d), want %v", c.top(), v.col, want)
 	}
@@ -388,10 +388,10 @@ func BenchmarkSoftWrapKeystroke(b *testing.B) {
 			typeText(d, "big.txt")
 			d.Send(key(flatte.KeyEnter))
 			d.Settle()
-			if !s.file.ready() || s.softWrap() != wrap {
-				b.Fatalf("not open, or wrapping %v: %v", !wrap, s.file.ready())
+			if !s.currentFile().ready() || s.softWrap() != wrap {
+				b.Fatalf("not open, or wrapping %v: %v", !wrap, s.currentFile().ready())
 			}
-			s.file.doc.SetCursor(pos(5000, 10), false)
+			s.currentFile().doc.SetCursor(pos(5000, 10), false)
 			s.ensureVisible()
 			keys := keystrokes()
 			b.ResetTimer()

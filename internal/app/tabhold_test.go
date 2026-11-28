@@ -39,8 +39,8 @@ func TestClosingTabsWithoutMoving(t *testing.T) {
 		x, y := clickTab.X+clickTab.W-3, clickTab.Y // the close action, a step in from the edge
 		for k := range 4 {                          // the one there, then the next ones
 			clickXY(d, x, y)
-			if len(s.tabs) != n-1-k {
-				t.Fatalf("crowded %v: click %d at %d left %d tabs", crowded, k, x, len(s.tabs))
+			if len(s.activeTabs()) != n-1-k {
+				t.Fatalf("crowded %v: click %d at %d left %d tabs", crowded, k, x, len(s.activeTabs()))
 			}
 			if want := names[n-4+k]; s.tabIndex(want) != n-5 {
 				t.Fatalf("crowded %v: click %d closed another tab: %s", crowded, k, tabPaths(s))
@@ -49,23 +49,23 @@ func TestClosingTabsWithoutMoving(t *testing.T) {
 		// Now the last tab is under the pointer: closing it brings the one
 		// before it there.
 		clickXY(d, x, y)
-		if len(s.tabs) != n-5 {
+		if len(s.activeTabs()) != n-5 {
 			t.Fatalf("crowded %v: the last one stayed: %s", crowded, tabPaths(s))
 		}
 		if crowded {
-			if clickXY(d, x, y); len(s.tabs) != n-6 {
+			if clickXY(d, x, y); len(s.activeTabs()) != n-6 {
 				t.Errorf("past the end: %s", tabPaths(s))
 			}
 		}
-		if s.tabScroll.hold == nil {
+		if s.activePane().tabScroll.hold == nil {
 			t.Fatal("not held")
 		}
 		d.Send(flatte.LeaveEvent{ID: "elsewhere"})
-		if s.tabScroll.hold == nil {
+		if s.activePane().tabScroll.hold == nil {
 			t.Fatal("another box's leaving let go")
 		}
 		d.Send(flatte.LeaveEvent{ID: idTabs})
-		if s.tabScroll.hold != nil {
+		if s.activePane().tabScroll.hold != nil {
 			t.Fatal("still held")
 		}
 	}
@@ -85,16 +85,16 @@ func TestHeldTabsLetGo(t *testing.T) {
 		openAll(t, d, "a.txt", "b.txt", "c.txt")
 		r := s.tabRects[0]
 		clickXY(d, r.X+r.W-2, r.Y)
-		if s.tabScroll.hold == nil {
+		if s.activePane().tabScroll.hold == nil {
 			t.Fatalf("%s: not held", name)
 		}
 		let()
-		if s.tabScroll.hold != nil {
+		if s.activePane().tabScroll.hold != nil {
 			t.Errorf("%s: still held", name)
 		}
 	}
 	d.Send(cmdKey('w'))
-	if s.tabScroll.hold != nil {
+	if s.activePane().tabScroll.hold != nil {
 		t.Error("⌘W holds the strip")
 	}
 }

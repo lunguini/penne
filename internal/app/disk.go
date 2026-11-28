@@ -145,25 +145,18 @@ func (s *State) checkDiskMode(files []*openFile, fx flatte.Effects[State], reloa
 
 // diskFile is the file shown (or compared) that differs on disk, or nil.
 func (s *State) diskFile() *openFile {
-	f := s.file
-	if dv := s.shownDiff(); dv != nil && dv.rev == diskRev {
-		f = s.files[dv.path]
-	}
-	if f == nil || f.disk == nil || !f.ready() {
-		return nil
-	}
-	return f
+	return s.paneView(s.pane).diskFile()
 }
 
 // diskBar asks which version of f to show.
-func (s *State) diskBar(f *openFile, g bool) layout.Node {
+func (s *State) diskBarAt(v paneView, f *openFile, g bool) layout.Node {
 	h, btnH := layout.Fixed(1), layout.Fixed(1)
 	if g {
 		h, btnH = layout.BarSize(), layout.ControlSize()
 	}
 	button := func(id, label, tip string) layout.Node {
 		return layout.Button{
-			NodeBase: layout.NodeBase{ID: s.id(id), H: btnH, PadLeft: 1, PadRight: 1, Tooltip: tip, Box: layout.Box{Round: true, Interactive: true}},
+			NodeBase: layout.NodeBase{ID: v.id(id), H: btnH, PadLeft: 1, PadRight: 1, Tooltip: tip, Box: layout.Box{Round: true, Interactive: true}},
 			Label:    label, Style: layout.TextStyle{Color: layout.ColorAccent}, Plain: true,
 		}
 	}
@@ -212,7 +205,7 @@ func (s *State) diskClick(target string, fx flatte.Effects[State]) bool {
 		s.openDiff(f.path, diskRev, true, fx)
 		return true
 	}
-	if tab := diffTab(diffKey(f.path, diskRev)); s.file.path == tab { // chosen: back to the file
+	if tab := diffTab(diffKey(f.path, diskRev)); s.currentFile().path == tab { // chosen: back to the file
 		s.openTab(f.path, false, fx)
 		s.closeTab(tab, fx)
 	}
@@ -261,14 +254,14 @@ func (s *State) useDisk(f *openFile, fx flatte.Effects[State]) {
 			f.doc.MarkSaved(f.doc.Version())
 			f.ver, f.target, f.disk, f.saveErr, f.newFinal = l.file.Version, l.file.Target, nil, nil, false
 			if e, ok := editor.EditBetween(before, f.doc.Text()); ok {
-				if s.file == f {
+				if s.showsFile(f) {
 					s.find.noteEdit(e)
 				}
 				if f.colors != nil {
 					f.colors.Edit(f.doc.Text(), e.From, e.To+1, e.From+e.Lines)
 				}
 			}
-			if s.file == f {
+			if s.showsFile(f) {
 				s.clampScroll()
 			}
 			if back {

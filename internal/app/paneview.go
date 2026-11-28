@@ -1,0 +1,251 @@
+package app
+
+import (
+	"math"
+	"slices"
+
+	"github.com/lunguini/flatte/flatui/layout"
+	"github.com/lunguini/flatte/theme"
+)
+
+// paneView is the small render context for one editor pane. Buffers and
+// application services stay on State; the pane supplies its view state.
+type paneView struct {
+	state *State
+	pane  *editorPaneState
+	file  *paneFileView
+	index int
+	body  layout.Rect
+	rows  int
+}
+
+func (s *State) paneView(i int) paneView {
+	p := &s.panes[i]
+	body, rows := s.editorBody, s.editorRows
+	if i != s.pane {
+		if r, ok := s.paneBodies[i]; ok {
+			body, rows = r, r.H
+		} else {
+			body, rows = layout.Rect{}, 0
+		}
+	}
+	return paneView{state: s, pane: p, file: s.paneFileAt(i), index: i, body: body, rows: rows}
+}
+
+func (v paneView) id(base string) string {
+	if v.index == v.state.pane {
+		return base
+	}
+	return paneID(v.index) + base
+}
+
+func (v paneView) focused() bool {
+	return v.index == v.state.pane && v.state.focused() == PaneEditor
+}
+
+func (v paneView) textCols() int {
+	if v.body.W <= 0 {
+		return 0
+	}
+	return max(v.body.W-v.state.gutterCols(v.file.doc.Lines()), 1)
+}
+
+func (v paneView) softWrap() bool {
+	return v.state.settings.cfg.Editor.SoftWrap && v.textCols() > 0
+}
+
+func (v paneView) diffBarWidth() int {
+	if v.body.W > 0 {
+		return v.body.W
+	}
+	if v.index == v.state.pane {
+		return v.state.frameW
+	}
+	return 0
+}
+
+func (s *State) softWrapAt(i int) bool { return s.paneView(i).softWrap() }
+
+func (s *State) scrollWrappedAt(i int, lines float64) {
+	s.paneView(i).scrollWrapped(lines)
+}
+
+func (v paneView) scrollWrapped(lines float64) {
+	if lines != lines {
+		return
+	}
+	at := v.pane.frac + lines
+	whole := math.Floor(at)
+	r, moved := v.step(v.top(), int(whole))
+	v.pane.frac = at - whole
+	if moved != int(whole) {
+		v.pane.frac = 0
+	}
+	v.setTop(r)
+	v.clampWrapped()
+}
+
+func (v paneView) clampWrapped() {
+	f := v.file
+	if f.frac < 0 || f.frac >= 1 || f.frac != f.frac {
+		f.frac = 0
+	}
+	f.scroll, f.left = min(max(f.scroll, 0), f.doc.Lines()-1), 0
+	top := v.top()
+	if bottom, _ := v.step(v.lastRow(), -(max(v.rows, 1) - 1)); !top.before(bottom) {
+		top, f.frac = bottom, 0
+	}
+	v.setTop(top)
+}
+
+func (v paneView) shownDiff() *diffView {
+	if key, ok := diffOf(v.file.path); ok {
+		return v.state.diffs[key]
+	}
+	return nil
+}
+
+func (v paneView) shownChanges() *changeList {
+	if dir, ok := changesOf(v.file.path); ok {
+		return v.state.changes[dir]
+	}
+	return nil
+}
+
+func (v paneView) settingsShown() bool { return v.file.path == settingsTab }
+
+func (v paneView) findShown() bool { return v.index == v.state.pane && v.state.findShown() }
+
+func (v paneView) diskFile() *openFile {
+	if dv := v.shownDiff(); dv != nil && dv.rev == diskRev {
+		f := v.state.files[dv.path]
+		if f == nil || f.disk == nil || !f.ready() {
+			return nil
+		}
+		return f
+	}
+	if v.file.disk == nil || !v.file.ready() {
+		return nil
+	}
+	return v.file.openFile
+}
+
+func (v paneView) caretCell() (x, y int, ok bool) {
+	if !v.file.ready() {
+		return 0, 0, false
+	}
+	return v.cellOf(v.file.doc.Cursor())
+}
+
+func (v paneView) extraCarets() []layout.Caret {
+	sels, primary := v.file.doc.Sels()
+	var out []layout.Caret
+	for i, sel := range sels {
+		if i == primary {
+			continue
+		}
+		if x, y, ok := v.cellOf(sel.Cursor); ok {
+			out = append(out, layout.Caret{X: x, Y: y})
+		}
+	}
+	return out
+}
+
+func (v paneView) editorPane(g bool, p *theme.Palette) layout.Node {
+	s, f := v.state, v.file
+	var content layout.Node
+	switch {
+	case f.path == "":
+		content = s.welcomeAt(g, v.body.W)
+	case v.settingsShown():
+		content = s.settingsPage(g)
+	case v.shownDiff() != nil:
+		content = v.diffBody(v.shownDiff(), p)
+	case v.shownChanges() != nil:
+		content = v.changesPage(v.shownChanges(), g, p)
+	case f.loading:
+		content = note("Loading…")
+	case f.err != nil:
+		content = note(fileError(f.err))
+	default:
+		code := layout.Text{String: v.codeLines(p, !g)}
+		if g {
+			code.OffsetY = v.pane.frac
+		}
+		if x, y, ok := v.caretCell(); ok && v.focused() {
+			code.Caret = &layout.Caret{X: x, Y: y}
+			if g {
+				code.Carets = v.extraCarets()
+			}
+		}
+		content = code
+	}
+
+	kids, surface := []layout.Node{}, paneBox
+	var strip layout.Node
+	if f.path != "" || len(v.pane.tabs) > 0 {
+		strip, surface = v.tabStrip(g), underTabs
+		if v.findShown() {
+			kids = append(kids, s.findBar(g), hrule(g))
+		}
+		if disk := v.diskFile(); disk != nil {
+			kids = append(kids, v.diskBar(disk, g), hrule(g))
+		}
+		if dv := v.shownDiff(); dv != nil {
+			kids = append(kids, v.diffBar(dv, g, p), hrule(g))
+			if overview := v.diffOverview(dv, g, p); overview != nil {
+				kids = append(kids, overview, hrule(g))
+			}
+		}
+	}
+	var body layout.Node = layout.Col{
+		NodeBase: layout.NodeBase{ID: v.id(idEditorBody), W: layout.Grow(1), H: layout.Grow(1)},
+		Children: []layout.Node{content},
+	}
+	dv := v.shownDiff()
+	switch {
+	case f.ready():
+		body = layout.Row{NodeBase: layout.NodeBase{W: layout.Grow(1), H: layout.Grow(1)}, Children: []layout.Node{body, v.editorBar()}}
+	case dv != nil && !dv.loading && dv.err == nil:
+		body = layout.Row{NodeBase: layout.NodeBase{W: layout.Grow(1), H: layout.Grow(1)}, Children: []layout.Node{body, v.diffScrollBar(dv)}}
+	}
+	kids = append(kids, body)
+	if g && (dv != nil && !dv.loading && dv.err == nil || dv == nil && f.ready()) {
+		kids = append(kids, v.barX())
+	}
+	kids = []layout.Node{layout.Col{NodeBase: layout.NodeBase{W: layout.Grow(1), H: layout.Grow(1), Box: surface}, Children: kids}}
+	if strip != nil {
+		kids = slices.Insert(kids, 0, strip)
+	}
+	return layout.Col{NodeBase: layout.NodeBase{ID: v.id(idEditorPane), W: layout.Grow(1), H: layout.Grow(1)}, Children: kids}
+}
+
+func (v paneView) diskBar(f *openFile, g bool) layout.Node {
+	return v.state.diskBarAt(v, f, g)
+}
+
+func (v paneView) diffBar(dv *diffView, g bool, p *theme.Palette) layout.Node {
+	return v.state.diffBarAt(v, dv, g, p)
+}
+
+func (v paneView) diffOverview(dv *diffView, g bool, p *theme.Palette) layout.Node {
+	return v.state.diffOverviewAt(v, dv, g, p)
+}
+
+func (v paneView) diffBody(dv *diffView, p *theme.Palette) layout.Node {
+	return v.state.diffBodyAt(v, dv, p)
+}
+
+func (v paneView) diffScrollBar(dv *diffView) layout.Node {
+	return v.state.diffScrollBarAt(v, dv)
+}
+
+func (v paneView) changesPage(cl *changeList, g bool, p *theme.Palette) layout.Node {
+	return v.state.changesPageAt(v, cl, g, p)
+}
+
+func (v paneView) editorBar() layout.Node {
+	return v.state.editorBarAt(v)
+}
+
+func (v paneView) barX() layout.Node { return v.state.barXAt(v) }

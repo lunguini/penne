@@ -89,7 +89,7 @@ func changeRows(set vcs.ChangeSet, root string) []changeRow {
 
 // shownChanges is the list the editor shows, or nil.
 func (s *State) shownChanges() *changeList {
-	if dir, ok := changesOf(s.file.path); ok {
+	if dir, ok := changesOf(s.currentFile().path); ok {
 		return s.changes[dir]
 	}
 	return nil
@@ -381,7 +381,7 @@ func changesSummary(cl *changeList) string {
 }
 
 // changesPage is the list: a heading with Refresh, then a row per file.
-func (s *State) changesPage(cl *changeList, g bool, p *theme.Palette) layout.Node {
+func (s *State) changesPageAt(v paneView, cl *changeList, g bool, p *theme.Palette) layout.Node {
 	switch {
 	case !cl.loaded && cl.err == nil:
 		return note("Listing changes…")
@@ -395,7 +395,7 @@ func (s *State) changesPage(cl *changeList, g bool, p *theme.Palette) layout.Nod
 		h = layout.BarSize()
 	}
 	refresh := layout.Button{
-		NodeBase: layout.NodeBase{ID: s.id(idChangesRefresh), H: layout.Fixed(1), PadLeft: 1, PadRight: 1, Box: layout.Box{Round: true, Interactive: true}},
+		NodeBase: layout.NodeBase{ID: v.id(idChangesRefresh), H: layout.Fixed(1), PadLeft: 1, PadRight: 1, Box: layout.Box{Round: true, Interactive: true}},
 		Label:    "Refresh", Style: subtle, Plain: true,
 	}
 	if g {
@@ -406,7 +406,7 @@ func (s *State) changesPage(cl *changeList, g bool, p *theme.Palette) layout.Nod
 		refresh,
 	}}
 	dc := diffColorsOf(p)
-	focused := s.focused() == PaneEditor && s.idp == ""
+	focused := v.focused()
 	var rows []layout.Node
 	for i, r := range cl.rows {
 		mark := layout.TextStyle{Bold: true, Color: layout.ColorWarning}
@@ -434,12 +434,12 @@ func (s *State) changesPage(cl *changeList, g bool, p *theme.Palette) layout.Nod
 		// kit.ListRow: the status letter where a row's icon goes (fixed
 		// width: M is wider than A), the path, the line counts trailing.
 		row := kit.ListRow{
-			ID: s.id(changeRowPrefix) + strconv.Itoa(i), Title: r.Path, KeepEnd: kit.NameEnd(r.Path), Selected: i == cl.sel, Active: focused,
+			ID: v.id(changeRowPrefix) + strconv.Itoa(i), Title: r.Path, KeepEnd: kit.NameEnd(r.Path), Selected: i == cl.sel, Active: focused,
 			Trailing: []layout.Node{layout.Label{Runs: counts}},
 		}.Layout().(layout.Row)
 		row.Children = append([]layout.Node{layout.Label{NodeBase: layout.NodeBase{W: layout.Fixed(2)}, Text: string(rune(r.Status)), Style: mark}}, row.Children...)
 		rows = append(rows, row)
-		rows = append(rows, s.changeSymbolRows(cl, i, dc)...)
+		rows = append(rows, s.changeSymbolRowsAt(v, cl, i, dc)...)
 	}
 	if len(rows) == 0 {
 		rows = append(rows, layout.Label{NodeBase: layout.NodeBase{PadLeft: 1}, Text: "Nothing to review.", Style: subtle})
@@ -447,8 +447,8 @@ func (s *State) changesPage(cl *changeList, g bool, p *theme.Palette) layout.Nod
 	kids := []layout.Node{
 		head, hrule(g),
 		s.scrolled(layout.Scroll{
-			NodeBase: layout.NodeBase{ID: s.id(idChangesView), W: layout.Grow(1), H: layout.Grow(1)},
-			Child:    layout.Col{NodeBase: layout.NodeBase{ID: s.id(idChangesContent), W: layout.Grow(1), PanePadding: true}, Children: rows}, // inset like the file tree
+			NodeBase: layout.NodeBase{ID: v.id(idChangesView), W: layout.Grow(1), H: layout.Grow(1)},
+			Child:    layout.Col{NodeBase: layout.NodeBase{ID: v.id(idChangesContent), W: layout.Grow(1), PanePadding: true}, Children: rows}, // inset like the file tree
 		}, cl.scroll),
 	}
 	if foot := s.changesFooter(cl, g, dc); foot != nil {

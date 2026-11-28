@@ -24,29 +24,29 @@ func TestFindIncrementalStepAndStatus(t *testing.T) {
 	if got := s.findStatus(); got != "1 of 11" {
 		t.Fatalf("status = %q", got)
 	}
-	if got := s.file.doc.SelectedText(); got != "line 2" || s.file.doc.Cursor().Line != 1 {
-		t.Fatalf("selected %q at %v", got, s.file.doc.Cursor())
+	if got := s.currentFile().doc.SelectedText(); got != "line 2" || s.currentFile().doc.Cursor().Line != 1 {
+		t.Fatalf("selected %q at %v", got, s.currentFile().doc.Cursor())
 	}
 	d.Send(key(flatte.KeyEnter))
-	if s.file.doc.Cursor().Line != 19 || s.findStatus() != "2 of 11" {
-		t.Fatalf("enter → line %d, %q", s.file.doc.Cursor().Line, s.findStatus())
+	if s.currentFile().doc.Cursor().Line != 19 || s.findStatus() != "2 of 11" {
+		t.Fatalf("enter → line %d, %q", s.currentFile().doc.Cursor().Line, s.findStatus())
 	}
 	d.Send(shift(flatte.KeyEnter))
 	d.Send(shift(flatte.KeyEnter)) // wraps to the last
-	if s.file.doc.Cursor().Line != 28 || s.findStatus() != "11 of 11" {
-		t.Fatalf("shift-enter wrap → line %d, %q", s.file.doc.Cursor().Line, s.findStatus())
+	if s.currentFile().doc.Cursor().Line != 28 || s.findStatus() != "11 of 11" {
+		t.Fatalf("shift-enter wrap → line %d, %q", s.currentFile().doc.Cursor().Line, s.findStatus())
 	}
 	if !strings.Contains(frameText(d.Frame()), "11 of 11") {
 		t.Fatalf("bar not drawn:\n%s", frameText(d.Frame()))
 	}
 	// Esc closes the bar and keeps the match selected; ⌘G still steps.
 	d.Send(key(flatte.KeyEscape))
-	if s.find.open || s.file.doc.SelectedText() != "line 2" || s.file.doc.Cursor().Line != 28 || s.focused() != PaneEditor {
-		t.Fatalf("esc: open=%v selected=%q at %v", s.find.open, s.file.doc.SelectedText(), s.file.doc.Cursor())
+	if s.find.open || s.currentFile().doc.SelectedText() != "line 2" || s.currentFile().doc.Cursor().Line != 28 || s.focused() != PaneEditor {
+		t.Fatalf("esc: open=%v selected=%q at %v", s.find.open, s.currentFile().doc.SelectedText(), s.currentFile().doc.Cursor())
 	}
 	d.Send(cmdKey('g')) // wraps to the first match
-	if s.file.doc.SelectedText() != "line 2" || s.file.doc.Cursor().Line != 1 {
-		t.Fatalf("⌘G after close → %q at %v", s.file.doc.SelectedText(), s.file.doc.Cursor())
+	if s.currentFile().doc.SelectedText() != "line 2" || s.currentFile().doc.Cursor().Line != 1 {
+		t.Fatalf("⌘G after close → %q at %v", s.currentFile().doc.SelectedText(), s.currentFile().doc.Cursor())
 	}
 }
 
@@ -91,12 +91,12 @@ func TestReplaceOneAndAll(t *testing.T) {
 	d.Send(shiftKey(flatte.KeyTab)) // the replace field
 	typeText(d, "row 1")
 	d.Send(key(flatte.KeyEnter)) // replaces the selected first match, selects the next
-	if s.file.doc.Line(0) != "row 1" || s.file.doc.SelectedText() != "line 1" || s.file.doc.Cursor().Line != 9 {
-		t.Fatalf("replace one: line0=%q selected=%q at %v", s.file.doc.Line(0), s.file.doc.SelectedText(), s.file.doc.Cursor())
+	if s.currentFile().doc.Line(0) != "row 1" || s.currentFile().doc.SelectedText() != "line 1" || s.currentFile().doc.Cursor().Line != 9 {
+		t.Fatalf("replace one: line0=%q selected=%q at %v", s.currentFile().doc.Line(0), s.currentFile().doc.SelectedText(), s.currentFile().doc.Cursor())
 	}
 	d.Send(flatte.KeyEvent{Key: flatte.KeyEnter, Mod: flatte.ModSuper}) // replace all
 	for _, i := range []int{9, 10, 18} {
-		if got := s.file.doc.Line(i); !strings.HasPrefix(got, "row 1") {
+		if got := s.currentFile().doc.Line(i); !strings.HasPrefix(got, "row 1") {
 			t.Fatalf("line %d = %q after replace all", i, got)
 		}
 	}
@@ -105,7 +105,7 @@ func TestReplaceOneAndAll(t *testing.T) {
 	}
 	d.Send(key(flatte.KeyEscape))
 	d.Send(cmdKey('z')) // replace all is one undo step
-	if got := s.file.doc.Line(9); got != "line 10" {
+	if got := s.currentFile().doc.Line(9); got != "line 10" {
 		t.Fatalf("undo replace all: line 9 = %q", got)
 	}
 }
@@ -120,7 +120,7 @@ func TestFindTracksEditsAndHighlights(t *testing.T) {
 	}
 	// Edit the code with the bar open: matches follow the new text.
 	s.find.focused = false
-	s.file.doc.SetCursor(buffer.Pos{Line: 4}, false)
+	s.currentFile().doc.SetCursor(buffer.Pos{Line: 4}, false)
 	d.Send(key(flatte.KeyDelete))
 	if got := s.findStatus(); !strings.HasSuffix(got, "10 results") && !strings.HasSuffix(got, "of 10") {
 		t.Fatalf("after deleting a match's first letter: %q", got)
@@ -154,7 +154,7 @@ func TestFindMatchesStayExactUnderRandomEditing(t *testing.T) {
 	for i := range 1500 {
 		ev := keys[r.Intn(len(keys))]
 		if _, ok := ev.(flatte.KeyEvent); ok && ev.(flatte.KeyEvent).Key == flatte.KeyEscape {
-			s.file.doc.Collapse() // Esc would leave the editor; just drop extra cursors
+			s.currentFile().doc.Collapse() // Esc would leave the editor; just drop extra cursors
 			continue
 		}
 		if i%200 == 199 { // replace all now and then
@@ -165,7 +165,7 @@ func TestFindMatchesStayExactUnderRandomEditing(t *testing.T) {
 		}
 		d.Send(ev)
 		srch, _ := editor.NewSearcher(s.find.query.Value, s.find.opts)
-		want, _ := srch.FindAll(s.file.doc.Text(), maxMatches)
+		want, _ := srch.FindAll(s.currentFile().doc.Text(), maxMatches)
 		if len(want) != len(s.find.matches) {
 			t.Fatalf("step %d (%T %+v): %d matches, fresh search %d", i, ev, ev, len(s.find.matches), len(want))
 		}
@@ -197,23 +197,23 @@ func TestFindSearchesLongFilesOffTheLoop(t *testing.T) {
 	}
 	d.Send(key(flatte.KeyRight)) // unrelated keys do not restart or lose it
 	d.Settle()
-	if got := s.findStatus(); got != "1 of 11" || s.file.doc.SelectedText() != "line 4" || s.file.doc.Cursor().Line != 3 {
-		t.Fatalf("after settle: %q selected %q at %v", got, s.file.doc.SelectedText(), s.file.doc.Cursor())
+	if got := s.findStatus(); got != "1 of 11" || s.currentFile().doc.SelectedText() != "line 4" || s.currentFile().doc.Cursor().Line != 3 {
+		t.Fatalf("after settle: %q selected %q at %v", got, s.currentFile().doc.SelectedText(), s.currentFile().doc.Cursor())
 	}
 	// A superseded search never lands over a newer one.
 	typeText(d, "5")
 	d.Send(key(flatte.KeyBackspace))
 	typeText(d, "2")
 	d.Settle()
-	if s.find.query.Value != "line 42" || s.findStatus() != "1 of 1" || s.file.doc.Cursor().Line != 41 {
-		t.Fatalf("latest wins: %q %q at %v", s.find.query.Value, s.findStatus(), s.file.doc.Cursor())
+	if s.find.query.Value != "line 42" || s.findStatus() != "1 of 1" || s.currentFile().doc.Cursor().Line != 41 {
+		t.Fatalf("latest wins: %q %q at %v", s.find.query.Value, s.findStatus(), s.currentFile().doc.Cursor())
 	}
 	// Enter before the search lands searches now and steps on from the
 	// cursor (still on "line 42"): to "line 43".
 	d.Send(key(flatte.KeyBackspace))
 	d.Send(key(flatte.KeyEnter))
-	if s.find.searching || s.findStatus() != "5 of 11" || s.file.doc.Cursor().Line != 42 {
-		t.Fatalf("enter mid-search: %q at %v searching=%v", s.findStatus(), s.file.doc.Cursor(), s.find.searching)
+	if s.find.searching || s.findStatus() != "5 of 11" || s.currentFile().doc.Cursor().Line != 42 {
+		t.Fatalf("enter mid-search: %q at %v searching=%v", s.findStatus(), s.currentFile().doc.Cursor(), s.find.searching)
 	}
 	d.Settle() // the stale result is dropped
 	if s.findStatus() != "5 of 11" {
@@ -236,7 +236,7 @@ func TestFindTabWalksTheBar(t *testing.T) {
 	s := d.State()
 	d.Send(cmdKey('f'))
 	typeText(d, "line 1")
-	before := s.file.doc.Line(0)
+	before := s.currentFile().doc.Line(0)
 	want := []string{idFindCase, idFindRegex, idFindWord, idFindPrev, idFindNext, idFindClose, idFindQuery}
 	for _, id := range want {
 		d.Send(key(flatte.KeyTab))
@@ -244,8 +244,8 @@ func TestFindTabWalksTheBar(t *testing.T) {
 			t.Fatalf("Tab went to %q, want %q", got, id)
 		}
 	}
-	if s.file.doc.Line(0) != before || s.file.doc.SelectedText() != "line 1" {
-		t.Fatalf("Tab edited the code: line0=%q selected=%q", s.file.doc.Line(0), s.file.doc.SelectedText())
+	if s.currentFile().doc.Line(0) != before || s.currentFile().doc.SelectedText() != "line 1" {
+		t.Fatalf("Tab edited the code: line0=%q selected=%q", s.currentFile().doc.Line(0), s.currentFile().doc.SelectedText())
 	}
 	d.Send(shiftKey(flatte.KeyTab))
 	if got := s.find.focusedControl(); got != idFindClose {
@@ -260,8 +260,8 @@ func TestFindTabWalksTheBar(t *testing.T) {
 		t.Fatal("Space on Aa did not toggle case")
 	}
 	typeText(d, "xyz")
-	if s.find.query.Value != "line 1" || s.file.doc.Line(0) != before {
-		t.Fatalf("typing on a button: query=%q line0=%q", s.find.query.Value, s.file.doc.Line(0))
+	if s.find.query.Value != "line 1" || s.currentFile().doc.Line(0) != before {
+		t.Fatalf("typing on a button: query=%q line0=%q", s.find.query.Value, s.currentFile().doc.Line(0))
 	}
 	d.Send(key(flatte.KeyRight)) // .*
 	d.Send(key(flatte.KeyRight)) // W
@@ -303,7 +303,7 @@ func TestFindBarWaitsOutPages(t *testing.T) {
 	}
 	d.Send(cmdKey('w')) // back to the file
 	d.Settle()
-	if s := d.State(); s.file.path != "long.txt" || !s.findShown() {
-		t.Fatalf("back on %q, find shown %v", s.file.path, s.findShown())
+	if s := d.State(); s.currentFile().path != "long.txt" || !s.findShown() {
+		t.Fatalf("back on %q, find shown %v", s.currentFile().path, s.findShown())
 	}
 }

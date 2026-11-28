@@ -124,6 +124,10 @@ func (s *State) overviewSymbols(dv *diffView) []diffSymbolItem {
 // diffOverview lists what the diff changes, declaration by declaration,
 // so it reads before its lines do. Nil when there is nothing to list.
 func (s *State) diffOverview(dv *diffView, g bool, p *theme.Palette) layout.Node {
+	return s.diffOverviewAt(s.paneView(s.pane), dv, g, p)
+}
+
+func (s *State) diffOverviewAt(v paneView, dv *diffView, g bool, p *theme.Palette) layout.Node {
 	items := s.overviewSymbols(dv)
 	if len(items) == 0 {
 		return nil
@@ -141,9 +145,9 @@ func (s *State) diffOverview(dv *diffView, g bool, p *theme.Palette) layout.Node
 	rows := make([]layout.Node, 0, len(shown)+1)
 	for i, item := range shown {
 		if isConfigPath(dv.path) {
-			rows = append(rows, configSymbolRow(s.id(diffOverviewRowPrefix)+strconv.Itoa(i), dv.configChanges[i], 1, dc))
+			rows = append(rows, configSymbolRow(v.id(diffOverviewRowPrefix)+strconv.Itoa(i), dv.configChanges[i], 1, dc))
 		} else {
-			rows = append(rows, symbolRow(s.id(diffOverviewRowPrefix)+strconv.Itoa(i), item.symbol, kindW, 1, dc))
+			rows = append(rows, symbolRow(v.id(diffOverviewRowPrefix)+strconv.Itoa(i), item.symbol, kindW, 1, dc))
 		}
 	}
 	if more := len(items) - len(shown); more > 0 {
@@ -156,11 +160,11 @@ func (s *State) diffOverview(dv *diffView, g bool, p *theme.Palette) layout.Node
 			label = fmt.Sprintf("All %d properties…", len(items))
 		}
 		rows = append(rows, layout.Button{
-			NodeBase: layout.NodeBase{ID: s.id(idDiffSymbols), H: h, PadLeft: 1, PadRight: 1, Box: layout.Box{Round: true, Interactive: true}},
+			NodeBase: layout.NodeBase{ID: v.id(idDiffSymbols), H: h, PadLeft: 1, PadRight: 1, Box: layout.Box{Round: true, Interactive: true}},
 			Label:    label, Style: subtle, Plain: true,
 		})
 	}
-	return layout.Col{NodeBase: layout.NodeBase{ID: s.id(idDiffOverview), W: layout.Grow(1), PanePadding: true}, Children: rows}
+	return layout.Col{NodeBase: layout.NodeBase{ID: v.id(idDiffOverview), W: layout.Grow(1), PanePadding: true}, Children: rows}
 }
 
 // overviewClick jumps to the declaration clicked in a diff's overview.

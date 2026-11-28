@@ -114,7 +114,7 @@ func TestQuitSaveAllStaysWhenASaveFails(t *testing.T) {
 	if d.Quit() || s.quitAfterSave {
 		t.Fatalf("quit=%v quitAfterSave=%v after a failed save", d.Quit(), s.quitAfterSave)
 	}
-	if s.file.path != "README.md" || !strings.Contains(frameText(d.Frame()), "could not be saved") {
+	if s.currentFile().path != "README.md" || !strings.Contains(frameText(d.Frame()), "could not be saved") {
 		t.Fatalf("failure not shown:\n%s", frameText(d.Frame()))
 	}
 	// The notice clears on the next key.
@@ -130,7 +130,7 @@ func TestQuitSaveAllCancelsWhenFileMoves(t *testing.T) {
 			d, _ := editing(t, "README.md")
 			typeText(d, "x")
 			s := d.State()
-			move := s.pathOpFor(s.file)
+			move := s.pathOpFor(s.currentFile().openFile)
 			d.Send(flatte.QuitRequest{})
 			if when == "before save" {
 				move.moving.Store(true)
@@ -143,8 +143,8 @@ func TestQuitSaveAllCancelsWhenFileMoves(t *testing.T) {
 			move.moving.Store(false)
 			d.Send(cmdKey('s'))
 			d.Settle()
-			if d.Quit() || s.quitAfterSave || s.file.doc.Dirty() {
-				t.Fatalf("quit=%v pending=%v dirty=%v after later save", d.Quit(), s.quitAfterSave, s.file.doc.Dirty())
+			if d.Quit() || s.quitAfterSave || s.currentFile().doc.Dirty() {
+				t.Fatalf("quit=%v pending=%v dirty=%v after later save", d.Quit(), s.quitAfterSave, s.currentFile().doc.Dirty())
 			}
 		})
 	}

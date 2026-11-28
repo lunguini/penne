@@ -56,7 +56,7 @@ func (c *tabScroll) reveal(id string, r, view, content layout.Rect) {
 func (s *State) scrollTabs(m flatte.MouseEvent) bool {
 	i, base, other := paneOf(m.Target)
 	if strings.HasPrefix(base, tabPrefix) || strings.HasPrefix(base, tabClosPrefix) || base == idTabs || base == idTabs+".view" || base == idTabs+".content" {
-		pre, c := "", &s.tabScroll
+		pre, c := "", &s.activePane().tabScroll
 		if other {
 			if i >= len(s.panes) {
 				return true
@@ -91,8 +91,8 @@ func (s *State) mouseTabScroll(m flatte.MouseEvent) bool {
 // revealTabs keeps the shown tabs in view, as they change and as a layout
 // tells where they are.
 func (s *State) revealTabs() {
-	if i := s.tabIndex(s.file.path); i >= 0 && len(s.tabRects) == len(s.tabs) {
-		s.tabScroll.reveal(s.file.path, s.tabRects[i], s.rects[idTabs+".view"], s.rects[idTabs+".content"])
+	if i := s.tabIndex(s.currentFile().path); i >= 0 && len(s.tabRects) == len(s.activeTabs()) {
+		s.activePane().tabScroll.reveal(s.currentFile().path, s.tabRects[i], s.rects[idTabs+".view"], s.rects[idTabs+".content"])
 	}
 	t := &s.terms
 	for _, p := range s.splits.leavesOf(true) {

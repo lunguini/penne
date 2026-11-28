@@ -64,17 +64,17 @@ func TestEditorSettingsApply(t *testing.T) {
 	s := d.State()
 	s.settings.cfg.Editor.SpacesForTab = true
 	d.Send(key(flatte.KeyTab))
-	if got := s.file.doc.Line(0); !strings.HasPrefix(got, "    line") {
+	if got := s.currentFile().doc.Line(0); !strings.HasPrefix(got, "    line") {
 		t.Fatalf("soft tab: %q", got)
 	}
 	s.settings.cfg.Editor.StepScroll = true
 	d.Send(trackpad(s, idEditorBody, 0.5))
-	if s.file.scroll != 0 || s.file.frac != 0 {
-		t.Fatalf("half a line scrolled with line-by-line on: %d %v", s.file.scroll, s.file.frac)
+	if s.activePane().scroll != 0 || s.activePane().frac != 0 {
+		t.Fatalf("half a line scrolled with line-by-line on: %d %v", s.activePane().scroll, s.activePane().frac)
 	}
 	d.Send(trackpad(s, idEditorBody, 0.5))
-	if s.file.scroll != 1 || s.file.frac != 0 {
-		t.Fatalf("a whole line: %d %v", s.file.scroll, s.file.frac)
+	if s.activePane().scroll != 1 || s.activePane().frac != 0 {
+		t.Fatalf("a whole line: %d %v", s.activePane().scroll, s.activePane().frac)
 	}
 }
 
@@ -194,8 +194,8 @@ func TestEscapeOnPagesGoesBackToTheFiles(t *testing.T) {
 			t.Fatalf("%+v: the page has no focus", open)
 		}
 		d.Send(key(flatte.KeyEscape))
-		if s := d.State(); s.focused() != PaneTree || !isPage(s.file.path) {
-			t.Fatalf("%+v then Escape: focus %v on %q", open, s.focused(), s.file.path)
+		if s := d.State(); s.focused() != PaneTree || !isPage(s.currentFile().path) {
+			t.Fatalf("%+v then Escape: focus %v on %q", open, s.focused(), s.currentFile().path)
 		}
 	}
 	// A diff tab, and an editor with nothing open, the same.
@@ -207,7 +207,7 @@ func TestEscapeOnPagesGoesBackToTheFiles(t *testing.T) {
 	d.Settle()
 	d.Send(key(flatte.KeyEscape))
 	if s := d.State(); s.shownDiff() == nil || s.focused() != PaneTree {
-		t.Fatalf("diff then Escape: focus %v on %q", s.focused(), s.file.path)
+		t.Fatalf("diff then Escape: focus %v on %q", s.focused(), s.currentFile().path)
 	}
 	d.Send(cmdKey('w'))
 	d.State().focus.Select(int(PaneEditor))
@@ -388,8 +388,8 @@ func TestTheFolderNeverTakesTheTabsRoom(t *testing.T) {
 		d.Send(flatte.MouseEvent{X: r.X + r.W/2, Y: r.Y, Button: flatte.MouseLeft, Action: flatte.MousePress, Clicks: 1})
 		d.Send(flatte.MouseEvent{X: r.X + r.W/2, Y: r.Y, Button: flatte.MouseLeft, Action: flatte.MouseRelease})
 		d.Settle()
-		if s.file.path != s.tabs[i].path {
-			t.Fatalf("tab %d shows %q", i, s.file.path)
+		if s.currentFile().path != s.activeTabs()[i].path {
+			t.Fatalf("tab %d shows %q", i, s.currentFile().path)
 		}
 	}
 }
@@ -480,7 +480,7 @@ func TestTheSettingsGroupListResizes(t *testing.T) {
 // before it: icons alone below settingsCompactBelow columns, named at it.
 func TestSettingsGroupsFitTheFrameTheyAreDrawnIn(t *testing.T) {
 	s := New(t.TempDir())
-	s.file = &openFile{path: settingsTab}
+	s.setCurrentFile(&openFile{path: settingsTab})
 	for _, c := range []struct {
 		width   int
 		compact bool

@@ -35,25 +35,34 @@ func (s Sel) Empty() bool { return s.Anchor == s.Cursor }
 
 func caret(p buffer.Pos) Sel { return Sel{Anchor: p, Cursor: p, goal: -1} }
 
-// Doc is an open document. The zero Doc is not ready; use New.
-//
-// It holds one or more selections, sorted by position and never
-// overlapping. One of them is primary: the one the single-selection methods
-// (Cursor, Selection, SetCursor, ...) refer to, and the one the view keeps
-// on screen. Movement and edits apply to every selection; movement with
-// extend set keeps each anchor (shift-movement), without it each selection
-// collapses.
-type Doc struct {
-	tabs    Tabs // its tab stops (SetTabs)
-	text    buffer.Text
+type selections struct {
 	sels    []Sel
 	primary int
+}
 
-	undo, redo []state
+type docCore struct {
+	tabs  Tabs // its tab stops (SetTabs)
+	text  buffer.Text
+	views map[int]*selections
+
+	undo, redo []history
 	group      group // the kind of the last edit, for coalescing undo steps
 	version    uint64
 	nextID     uint64 // version ids are never reused, so undo can restore one
 	saved      uint64
+}
+
+// Doc is an open document. The zero Doc is not ready; use New.
+//
+// Its text and history are shared by every view. Each view has its own
+// selections, sorted by position and never overlapping. One is primary: the
+// one the single-selection methods refer to and the view keeps on screen.
+// Movement and edits apply to every selection; movement with extend set keeps
+// each anchor, without it each selection collapses.
+type Doc struct {
+	*docCore
+	*selections
+	viewID int
 }
 
 type state struct {
@@ -61,6 +70,24 @@ type state struct {
 	sels    []Sel
 	primary int
 	version uint64
+	viewID  int
+}
+
+type history struct {
+	before      state
+	after       state
+	beforeViews map[int]selectionSnapshot
+	afterViews  map[int]selectionSnapshot
+	edits       []editTransform
+}
+
+type selectionSnapshot struct {
+	sels    []Sel
+	primary int
+}
+
+type editTransform struct {
+	from, to, end buffer.Pos
 }
 
 // group classifies edits so a run of typing is one undo step.
@@ -85,10 +112,107 @@ type Edit struct {
 
 // New opens t with one cursor at the start, clean.
 func New(t buffer.Text) Doc {
-	return Doc{text: t, sels: []Sel{caret(buffer.Pos{})}, nextID: 1}
+	vs := &selections{sels: []Sel{caret(buffer.Pos{})}}
+	c := &docCore{text: t, views: map[int]*selections{0: vs}, nextID: 1}
+	return Doc{docCore: c, selections: vs}
+}
+
+// AddView gives id its own selection set, copied from from. It does nothing
+// when id already has a view.
+func (d *Doc) AddView(id, from int) {
+	if d.docCore == nil {
+		return
+	}
+	if _, ok := d.views[id]; ok || id == 0 {
+		return
+	}
+	base := d.views[from]
+	if base == nil {
+		base = d.selections
+	}
+	d.views[id] = &selections{sels: append([]Sel(nil), base.sels...), primary: base.primary}
+}
+
+// CopyView replaces id's selections with a copy of from's.
+func (d *Doc) CopyView(from, id int) {
+	if d.docCore == nil || id == 0 {
+		return
+	}
+	base := d.views[from]
+	if base == nil {
+		base = d.selections
+	}
+	d.views[id] = &selections{sels: append([]Sel(nil), base.sels...), primary: base.primary}
+}
+
+// DropView removes a pane's selections from the document.
+func (d *Doc) DropView(id int) {
+	if d.docCore != nil && id != 0 {
+		delete(d.views, id)
+		if d.viewID == id {
+			d.SetView(0)
+		}
+	}
+}
+
+// HasView reports whether id has a selection set in this document.
+func (d *Doc) HasView(id int) bool { return d.docCore != nil && d.views[id] != nil }
+
+// View selects a pane's selection set on a shallow view of this document.
+// The returned view shares text and history, but not selections with other
+// views.
+func (d *Doc) View(id int) *Doc {
+	if d.docCore == nil {
+		return nil
+	}
+	vs := d.views[id]
+	if vs == nil {
+		return nil
+	}
+	return &Doc{docCore: d.docCore, selections: vs, viewID: id}
+}
+
+// SetView selects an existing pane's selection set on this Doc value.
+func (d *Doc) SetView(id int) bool {
+	if d.docCore == nil {
+		return false
+	}
+	vs := d.views[id]
+	if vs == nil {
+		return false
+	}
+	d.selections, d.viewID = vs, id
+	d.group = groupNone
+	return true
+}
+
+// SelsForView returns a copy of id's selections and its primary index.
+func (d *Doc) SelsForView(id int) ([]Sel, int) {
+	if d.docCore == nil {
+		return nil, 0
+	}
+	vs := d.views[id]
+	if vs == nil {
+		return nil, 0
+	}
+	return append([]Sel(nil), vs.sels...), vs.primary
+}
+
+// SetSelsForView sets an existing view's selections.
+func (d *Doc) SetSelsForView(id int, sels []Sel, primary int) bool {
+	v := d.View(id)
+	if v == nil {
+		return false
+	}
+	v.SetSels(sels, primary)
+	if id == 0 {
+		d.selections, d.viewID = d.views[0], 0
+	}
+	return true
 }
 
 func (d *Doc) Text() buffer.Text { return d.text }
+func (d *Doc) Valid() bool       { return d.docCore != nil }
 func (d *Doc) Dirty() bool       { return d.version != d.saved }
 func (d *Doc) CanUndo() bool     { return len(d.undo) > 0 }
 func (d *Doc) CanRedo() bool     { return len(d.redo) > 0 }
@@ -109,11 +233,17 @@ func (d *Doc) Multi() bool { return len(d.sels) > 1 }
 
 // SetSels puts back selections taken with Sels (another view of the same
 // text, say): clamped to the text as it is now, merged where they overlap.
-// No selections leaves the current ones. The slice is copied, so a copy of
-// a Doc can take its own without touching the original's.
+// No selections leaves the current ones. The slice is copied; a base Doc
+// copy can set its own view-0 selections.
 func (d *Doc) SetSels(sels []Sel, primary int) {
 	if len(sels) == 0 {
 		return
+	}
+	if d.viewID == 0 {
+		// A copied base Doc can set its own selections without changing the
+		// original value.
+		d.selections = &selections{}
+		d.views[0] = d.selections
 	}
 	d.sels = append([]Sel(nil), sels...)
 	d.primary = min(max(primary, 0), len(sels)-1)
@@ -131,12 +261,18 @@ func (d *Doc) Checkpoint() { d.group = groupNone }
 
 // ReplaceText replaces the whole text as one undoable edit.
 func (d *Doc) ReplaceText(t buffer.Text) {
-	d.undo = append(d.undo, d.snapshot())
+	before := d.snapshot()
+	beforeViews := d.viewSnapshot()
 	d.redo = nil
 	d.group = groupNone
 	d.text = t
 	d.version, d.nextID = d.nextID, d.nextID+1
+	d.adjustViews(nil, d.viewID)
 	d.normalize()
+	d.undo = append(d.undo, history{
+		before: before, after: d.snapshot(),
+		beforeViews: beforeViews, afterViews: d.viewSnapshot(),
+	})
 }
 
 // Selection is the primary selection's range; ok is false when it is empty.
@@ -409,6 +545,7 @@ type change struct {
 func (d *Doc) apply(cs []change, g group) Edit {
 	pushed := g == groupNone || g != d.group
 	before := d.snapshot()
+	beforeViews := d.viewSnapshot()
 
 	for i := range cs {
 		cs[i].from, cs[i].to = d.text.Clamp(cs[i].from), d.text.Clamp(cs[i].to)
@@ -433,6 +570,7 @@ func (d *Doc) apply(cs []change, g group) Edit {
 	}
 
 	ends := make([]buffer.Pos, len(cs))
+	edits := make([]editTransform, 0, len(cs))
 	e := Edit{From: -1}
 	delta := 0
 	for k := len(order) - 1; k >= 0; k-- {
@@ -444,6 +582,7 @@ func (d *Doc) apply(cs []change, g group) Edit {
 		}
 		var end buffer.Pos
 		d.text, end = d.text.Replace(c.from, c.to, c.s)
+		edits = append(edits, editTransform{from: c.from, to: c.to, end: end})
 		ends[i] = end
 		for _, j := range order[k+1:] {
 			ends[j] = shift(ends[j], c.to, end)
@@ -457,13 +596,11 @@ func (d *Doc) apply(cs []change, g group) Edit {
 	if e.From < 0 { // nothing changed: no history, selections as they were
 		return Edit{}
 	}
-	if pushed {
-		d.undo = append(d.undo, before)
-	}
 	d.redo = nil
 	d.group = g
 	e.Lines = e.To - e.From + 1 + delta
 	d.version, d.nextID = d.nextID, d.nextID+1
+	d.adjustViews(edits, d.viewID)
 	if len(cs) == len(d.sels) {
 		for i := range d.sels {
 			d.sels[i] = caret(ends[i])
@@ -472,6 +609,18 @@ func (d *Doc) apply(cs []change, g group) Edit {
 		d.sels, d.primary = []Sel{caret(ends[order[0]])}, 0
 	}
 	d.normalize()
+	after := d.snapshot()
+	afterViews := d.viewSnapshot()
+	if pushed || len(d.undo) == 0 {
+		d.undo = append(d.undo, history{
+			before: before, after: after, beforeViews: beforeViews, afterViews: afterViews, edits: edits,
+		})
+	} else {
+		last := &d.undo[len(d.undo)-1]
+		last.after = after
+		last.afterViews = afterViews
+		last.edits = append(last.edits, edits...)
+	}
 	return e
 }
 
@@ -485,6 +634,86 @@ func shift(p, to, end buffer.Pos) buffer.Pos {
 		p.Line, p.Col = end.Line, end.Col+p.Col-to.Col
 	}
 	return p
+}
+
+func transform(p buffer.Pos, edit editTransform) buffer.Pos {
+	if p.Less(edit.from) {
+		return p
+	}
+	if edit.from != edit.to && p.Less(edit.to) {
+		return edit.end
+	}
+	return shift(p, edit.to, edit.end)
+}
+
+func (d *Doc) adjustViews(edits []editTransform, except int) {
+	for id, vs := range d.views {
+		if id == except {
+			continue
+		}
+		for _, e := range edits {
+			for j := range vs.sels {
+				vs.sels[j].Anchor = transform(vs.sels[j].Anchor, e)
+				vs.sels[j].Cursor = transform(vs.sels[j].Cursor, e)
+				vs.sels[j].goal = -1
+			}
+		}
+		view := Doc{docCore: d.docCore, selections: vs, viewID: id}
+		view.normalize()
+	}
+}
+
+func (d *Doc) viewSnapshot() map[int]selectionSnapshot {
+	views := make(map[int]selectionSnapshot, len(d.views))
+	for id, view := range d.views {
+		views[id] = selectionSnapshot{sels: append([]Sel(nil), view.sels...), primary: view.primary}
+	}
+	return views
+}
+
+func sameSelections(a, b selectionSnapshot) bool {
+	if a.primary != b.primary || len(a.sels) != len(b.sels) {
+		return false
+	}
+	for i := range a.sels {
+		if a.sels[i] != b.sels[i] {
+			return false
+		}
+	}
+	return true
+}
+
+func (d *Doc) restoreViews(target, expected map[int]selectionSnapshot, edits []editTransform, reverse bool) {
+	for id, view := range d.views {
+		current := selectionSnapshot{sels: append([]Sel(nil), view.sels...), primary: view.primary}
+		if after, ok := expected[id]; ok && sameSelections(current, after) {
+			if before, ok := target[id]; ok {
+				view.sels, view.primary = append([]Sel(nil), before.sels...), before.primary
+				continue
+			}
+		}
+		if reverse {
+			for i := len(edits) - 1; i >= 0; i-- {
+				e := edits[i]
+				inverse := editTransform{from: e.from, to: e.end, end: e.to}
+				for j := range view.sels {
+					view.sels[j].Anchor = transform(view.sels[j].Anchor, inverse)
+					view.sels[j].Cursor = transform(view.sels[j].Cursor, inverse)
+					view.sels[j].goal = -1
+				}
+			}
+		} else {
+			for _, e := range edits {
+				for j := range view.sels {
+					view.sels[j].Anchor = transform(view.sels[j].Anchor, e)
+					view.sels[j].Cursor = transform(view.sels[j].Cursor, e)
+					view.sels[j].goal = -1
+				}
+			}
+		}
+		tmp := Doc{docCore: d.docCore, selections: view, viewID: id}
+		tmp.normalize()
+	}
 }
 
 // each builds one change per selection with f; ok is false when every
@@ -639,8 +868,11 @@ func (d *Doc) Undo() bool {
 	if len(d.undo) == 0 {
 		return false
 	}
-	d.redo = append(d.redo, d.snapshot())
-	d.restore(d.undo[len(d.undo)-1])
+	h := d.undo[len(d.undo)-1]
+	d.text = h.before.text
+	d.restoreViews(h.beforeViews, h.afterViews, h.edits, true)
+	d.restore(h.before)
+	d.redo = append(d.redo, h)
 	d.undo = d.undo[:len(d.undo)-1]
 	return true
 }
@@ -650,20 +882,29 @@ func (d *Doc) Redo() bool {
 	if len(d.redo) == 0 {
 		return false
 	}
-	d.undo = append(d.undo, d.snapshot())
-	d.restore(d.redo[len(d.redo)-1])
+	h := d.redo[len(d.redo)-1]
+	d.text = h.after.text
+	d.restoreViews(h.afterViews, h.beforeViews, h.edits, false)
+	d.restore(h.after)
+	d.undo = append(d.undo, h)
 	d.redo = d.redo[:len(d.redo)-1]
 	return true
 }
 
 func (d *Doc) snapshot() state {
-	return state{d.text, append([]Sel(nil), d.sels...), d.primary, d.version}
+	return state{text: d.text, sels: append([]Sel(nil), d.sels...), primary: d.primary, version: d.version, viewID: d.viewID}
 }
 
 func (d *Doc) restore(s state) {
-	d.text, d.sels, d.primary, d.version = s.text, append([]Sel(nil), s.sels...), s.primary, s.version
-	for i := range d.sels {
-		d.sels[i].goal = -1
+	d.text, d.version = s.text, s.version
+	if vs := d.views[s.viewID]; vs != nil {
+		vs.sels, vs.primary = append([]Sel(nil), s.sels...), s.primary
+		for i := range vs.sels {
+			vs.sels[i].goal = -1
+		}
+		if d.viewID == s.viewID {
+			d.selections = vs
+		}
 	}
 	d.group = groupNone
 }

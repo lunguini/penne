@@ -24,17 +24,17 @@ func TestOutsideFileOpensEditsSavesAndDiffs(t *testing.T) {
 	s := d.State()
 	s.jumps = map[string]place{x: {path: x, line: 2, col: 2}}
 	openVia(t, d, false, x) // File ▸ Open does not leave the workspace
-	if s.root != root || s.file.path != x || !s.file.ready() {
-		t.Fatalf("root %q shows %q ready %v", s.root, s.file.path, s.file.ready())
+	if s.root != root || s.currentFile().path != x || !s.currentFile().ready() {
+		t.Fatalf("root %q shows %q ready %v", s.root, s.currentFile().path, s.currentFile().ready())
 	}
-	if c := s.file.doc.Cursor(); c.Line != 1 || c.Col != 1 {
+	if c := s.currentFile().doc.Cursor(); c.Line != 1 || c.Col != 1 {
 		t.Errorf("cursor %v, want 1,1", c)
 	}
 	if got, want := s.tabName(x), "x.txt · "+filepath.Base(lib); got != want {
 		t.Errorf("tab %q, want %q", got, want)
 	}
-	s.file.doc.SelectAll()
-	s.file.doc.Insert("new")
+	s.currentFile().doc.SelectAll()
+	s.currentFile().doc.Insert("new")
 	d.Send(cmdKey('s'))
 	d.Settle()
 	if b, _ := os.ReadFile(x); string(b) != "new\n" {
@@ -46,20 +46,20 @@ func TestOutsideFileOpensEditsSavesAndDiffs(t *testing.T) {
 	if dv == nil || dv.err != nil || len(dv.base.Lines) != 3 || len(dv.work) != 1 {
 		t.Fatalf("its diff against its own repository: %+v", dv)
 	}
-	if got := s.tabName(s.file.path); !strings.Contains(got, filepath.Base(lib)) {
+	if got := s.tabName(s.currentFile().path); !strings.Contains(got, filepath.Base(lib)) {
 		t.Errorf("diff tab %q", got)
 	}
 	d.Send(cmdChord('d', flatte.ModShift)) // and back
 	d.Settle()
-	if s.file.path != x {
-		t.Errorf("back to %q", s.file.path)
+	if s.currentFile().path != x {
+		t.Errorf("back to %q", s.currentFile().path)
 	}
 
 	// It comes back after a relaunch.
 	d.Send(flatte.QuitRequest{})
 	d = launch(t, root)
-	if s = d.State(); s.tabIndex(x) < 0 || s.file.path != x || !s.file.ready() {
-		t.Errorf("after a relaunch: %v, shows %q", s.tabs, s.file.path)
+	if s = d.State(); s.tabIndex(x) < 0 || s.currentFile().path != x || !s.currentFile().ready() {
+		t.Errorf("after a relaunch: %v, shows %q", s.activeTabs(), s.currentFile().path)
 	}
 }
 
@@ -162,17 +162,17 @@ func TestOpenAtChecksTheDisk(t *testing.T) {
 	}
 	os.WriteFile(filepath.Join(root, "a.txt"), []byte("one\ntwo\n"), 0o644)
 	again()
-	if s.file.disk == nil || s.file.doc.Lines() != 1 {
-		t.Fatalf("a change on disk: asked %v, %d lines", s.file.disk != nil, s.file.doc.Lines())
+	if s.currentFile().disk == nil || s.currentFile().doc.Lines() != 1 {
+		t.Fatalf("a change on disk: asked %v, %d lines", s.currentFile().disk != nil, s.currentFile().doc.Lines())
 	}
 	press(t, d, idDiskUse)
-	if s.file.doc.Lines() != 2 || s.file.doc.Cursor().Line != 1 {
-		t.Fatalf("%d lines, cursor %v", s.file.doc.Lines(), s.file.doc.Cursor())
+	if s.currentFile().doc.Lines() != 2 || s.currentFile().doc.Cursor().Line != 1 {
+		t.Fatalf("%d lines, cursor %v", s.currentFile().doc.Lines(), s.currentFile().doc.Cursor())
 	}
-	s.file.doc.Insert("mine")
+	s.currentFile().doc.Insert("mine")
 	os.WriteFile(filepath.Join(root, "a.txt"), []byte("other\n"), 0o644)
 	again()
-	if s.file.disk == nil || !strings.Contains(s.file.doc.Line(1), "mine") {
+	if s.currentFile().disk == nil || !strings.Contains(s.currentFile().doc.Line(1), "mine") {
 		t.Fatal("unsaved edits: not asked, or replaced")
 	}
 }

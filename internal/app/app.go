@@ -62,9 +62,7 @@ type State struct {
 	fieldDrag             *flatui.TextField   // the field where a selection drag began
 	barDrag               bool                // the editor's scroll bar is held
 	barXDrag              bool                // its sideways one is
-	acrossWheel           float64             // sideways scrolling not yet a column
 	tabDrag               tabDrag             // a tab held to reorder the strip
-	tabScroll             tabScroll           // and how far its strip is scrolled
 	termDrag              termDrag            // a terminal's tab held
 	// stripTabs is each tab strip's tabs' widths in the last layout, by the
 	// strip's ID: points (tabPoints) or cells.
@@ -77,7 +75,6 @@ type State struct {
 	line       float64                         // a window's line height in points; 0 in a terminal
 	faces      map[layout.Face]layout.CellSize // each grid face's cell in points (a window); nil in a terminal
 	pointRects map[string]layout.PointRect     // the rects of rects, in points (a window)
-	stepWheel  float64                         // the same over the code, with line-by-line scrolling
 	termMouse  flatte.MouseButton              // a button pressed over a terminal that asked for the mouse, until released
 	// termSelecting: a text selection drag in the terminal; termBarDrag: its
 	// scroll bar is held.
@@ -100,10 +97,8 @@ type State struct {
 	truncated   bool
 	treeWatch   treeWatchState
 
-	file              *openFile              // the file in the editor; an empty placeholder when none
 	files             map[string]*openFile   // every open file by path, so edits survive switching
 	wraps             *wrapCache             // wrapped lines' rows (soft wrap), shared by every pane
-	tabs              []editorTab            // the editor's tabs, in order; s.file is one of them
 	agents            agentState             // agent sessions reported by their hooks
 	settings          settingsState          // the user's settings and the Settings page
 	diffs             map[string]*diffView   // open diff tabs by the file they show
@@ -121,10 +116,8 @@ type State struct {
 	diffUnified bool
 	// diffText: show only the line diff (semantic display is the default).
 	diffText bool
-	// panes are the editor's split panes (none: not split), arranged by
-	// splits; pane is the active one, whose live state is s.tabs and
-	// s.file (its entry is stale until another pane becomes active).
-	panes  []editorView
+	// panes own the editor's view state; pane is the active pane.
+	panes  []editorPaneState
 	pane   int
 	splits splitBox
 	// splitDrag is a border between split panes held; splitRects are the
@@ -133,7 +126,6 @@ type State struct {
 	splitRects map[string]layout.Rect
 	drop       tabDrop         // where a tab dragged off the strip would land
 	loadFailed map[string]bool // files whose last load failed: opened again only on request
-	idp        string          // the layout ID prefix of the pane being drawn ("" the active one)
 
 	confirmingQuit bool // the unsaved-changes alert is up
 	quitAfterSave  bool // "Save All" chosen: quit once every save lands
@@ -163,7 +155,7 @@ type State struct {
 
 // New returns the state for a workspace rooted at root.
 func New(root string) *State {
-	s := &State{root: root, appearance: flatte.AppearanceDark, dirs: map[string]bool{}, scanning: true, file: &openFile{}, files: map[string]*openFile{}, wraps: &wrapCache{}, diffs: map[string]*diffView{}, changes: map[string]*changeList{}, wide: true}
+	s := &State{root: root, appearance: flatte.AppearanceDark, dirs: map[string]bool{}, scanning: true, files: map[string]*openFile{}, wraps: &wrapCache{}, diffs: map[string]*diffView{}, changes: map[string]*changeList{}, panes: []editorPaneState{{viewID: 1}}, wide: true}
 	s.focus.SetCount(int(paneCount))
 	return s
 }
@@ -180,11 +172,12 @@ func NewScanned(root, open string) *State {
 	if open != "" {
 		lang, _ := s.languageFor(open)
 		l, err := loadFile(context.Background(), root, open, lang)
-		s.file = l.openFile(open, err, s.tabStops())
+		f := l.openFile(open, err, s.tabStops())
 		if err == nil {
-			s.files[open] = s.file
-			s.tabs = []editorTab{{path: open}}
+			s.files[open] = f
+			s.activePane().tabs = []editorTab{{path: open}}
 		}
+		s.setCurrentFile(f)
 		s.focus.Select(int(PaneEditor))
 		s.reveal(open)
 	}
@@ -339,16 +332,16 @@ func (s *State) treeNodes(es []workspace.Entry) []flatui.TreeNode {
 
 // Handle applies one input event.
 func Handle(s *State, ev flatte.Event, fx flatte.Effects[State]) {
-	left, wasEditor := s.file, s.focused() == PaneEditor
+	left, wasEditor := s.currentFile().openFile, s.focused() == PaneEditor
 	defer func() { s.autoSaveLeft(left, wasEditor, fx) }() // auto-save on focus change, once the event is done
 
-	defer s.requestFind(false, fx)            // edits and file switches keep the matches current
-	defer func() { s.colorize(s.file, fx) }() // scrolling colors what comes into view (the file as of the end)
-	defer s.colorizeDiff(fx)                  // and so does the shown diff (after the refresh below)
-	defer s.refreshDiffs(fx)                  // diffs follow edits to their files
-	defer s.followProject(fx)                 // the window turns to the project chosen
-	defer s.revealTabs()                      // the shown tabs stay in view
-	defer s.loadPanes(fx)                     // every pane's file loads, however it came to show
+	defer s.requestFind(false, fx)                              // edits and file switches keep the matches current
+	defer func() { s.colorize(s.currentFile().openFile, fx) }() // scrolling colors what comes into view (the file as of the end)
+	defer s.colorizeDiff(fx)                                    // and so does the shown diff (after the refresh below)
+	defer s.refreshDiffs(fx)                                    // diffs follow edits to their files
+	defer s.followProject(fx)                                   // the window turns to the project chosen
+	defer s.revealTabs()                                        // the shown tabs stay in view
+	defer s.loadPanes(fx)                                       // every pane's file loads, however it came to show
 	switch e := ev.(type) {
 	case flatte.AppearanceEvent:
 		s.setAppearance(e.Appearance)
@@ -586,7 +579,7 @@ func (s *State) key(k flatte.KeyEvent, fx flatte.Effects[State]) {
 		s.branchKey(k, fx)
 		return
 	}
-	if k.Key == flatte.KeyF6 && s.file.ready() && s.focused() != PaneTerminal {
+	if k.Key == flatte.KeyF6 && s.currentFile().ready() && s.focused() != PaneTerminal {
 		s.openLanguage()
 		return
 	}
@@ -616,9 +609,9 @@ func (s *State) key(k flatte.KeyEvent, fx flatte.Effects[State]) {
 		if k.Key == flatte.KeyEscape {
 			// Pages (Settings, diffs, lists) and an empty editor have no
 			// buffer to ask about selections: focus goes back to the files.
-			d := &s.file.doc
+			d := s.currentFile().doc
 			switch {
-			case !s.file.ready():
+			case !s.currentFile().ready():
 				s.focus.Select(int(PaneTree))
 			case d.Multi():
 				d.Collapse()
@@ -813,7 +806,7 @@ func (s *State) graft(id string, kids []workspace.Entry, dirs []string, err erro
 			s.treeWatch.base.dirs = appendWatchDirs(s.treeWatch.base.dirs, dirs)
 		}
 		s.rebuildTree()
-		shown := s.file.path
+		shown := s.currentFile().path
 		if err == nil && (shown == id || strings.HasPrefix(shown, id+"/")) {
 			s.reveal(shown)
 		}
@@ -837,7 +830,7 @@ func findEntry(e *workspace.Entry, path string) *workspace.Entry {
 // passes only ⌘ chords here, so Ctrl+P still reaches the shell).
 func (s *State) globalKey(k flatte.KeyEvent, fx flatte.Effects[State]) bool {
 	switch {
-	case command(k, 'l') && k.Mod.Contains(flatte.ModShift) && s.file.ready():
+	case command(k, 'l') && k.Mod.Contains(flatte.ModShift) && s.currentFile().ready():
 		s.openLanguage()
 	case command(k, 'p'):
 		s.openQuick()
@@ -845,7 +838,7 @@ func (s *State) globalKey(k flatte.KeyEvent, fx flatte.Effects[State]) bool {
 		s.openDialog(false, fx)
 	case primary(k) && k.Mod.Contains(flatte.ModShift) && k.Key == flatte.KeyCharacter && (k.Rune == 'o' || k.Rune == 'O'):
 		s.openDialog(true, fx)
-	case command(k, 's') && s.file.ready():
+	case command(k, 's') && s.currentFile().ready():
 		s.save(fx)
 	case isChangedFiles(k) || altRune(k, 'c'): // ⌥⇧⌘D; Alt+C in a terminal
 		s.openChanges(s.project(), "", fx)
@@ -858,7 +851,7 @@ func (s *State) globalKey(k flatte.KeyEvent, fx flatte.Effects[State]) bool {
 	case k.Key == flatte.KeyCharacter && k.Mod == flatte.ModSuper && k.Rune >= '1' && k.Rune <= '4':
 		s.activateNth(int(k.Rune - '1'))
 	case command(k, 'w'):
-		s.requestCloseTab(s.tabIndex(s.file.path), fx)
+		s.requestCloseTab(s.tabIndex(s.currentFile().path), fx)
 	case command(k, ','):
 		s.openSettings(fx)
 	case isTabStep(k, 1):

@@ -29,6 +29,8 @@ func (t Tabs) Width() int {
 // 0 when only the final line break did).
 func (d *Doc) TidyForSave(trim, final bool) (e Edit, ok bool) {
 	before := d.snapshot()
+	beforeViews := d.viewSnapshot()
+	var edits []editTransform
 	e = Edit{From: -1}
 	if trim {
 		for i := d.text.Lines() - 1; i >= 0; i-- {
@@ -37,7 +39,10 @@ func (d *Doc) TidyForSave(trim, final bool) (e Edit, ok bool) {
 			if len(kept) == len(line) {
 				continue
 			}
-			d.text, _ = d.text.Replace(buffer.Pos{Line: i, Col: len(kept)}, buffer.Pos{Line: i, Col: len(line)}, "")
+			from, to := buffer.Pos{Line: i, Col: len(kept)}, buffer.Pos{Line: i, Col: len(line)}
+			var end buffer.Pos
+			d.text, end = d.text.Replace(from, to, "")
+			edits = append(edits, editTransform{from: from, to: to, end: end})
 			if e.From < 0 {
 				e.To = i
 			}
@@ -56,10 +61,13 @@ func (d *Doc) TidyForSave(trim, final bool) (e Edit, ok bool) {
 	if !changed {
 		return Edit{}, false
 	}
-	d.undo = append(d.undo, before)
 	d.redo = nil
 	d.group = groupNone
 	d.version, d.nextID = d.nextID, d.nextID+1
+	d.adjustViews(edits, d.viewID)
 	d.normalize()
+	d.undo = append(d.undo, history{
+		before: before, after: d.snapshot(), beforeViews: beforeViews, afterViews: d.viewSnapshot(), edits: edits,
+	})
 	return e, true
 }

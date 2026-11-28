@@ -179,11 +179,13 @@ func (s *State) switchWorkspace(root, open string, fx flatte.Effects[State]) {
 	s.entries = workspace.Entry{}
 	s.dirs, s.expandable, s.ignored, s.pending, s.loading = map[string]bool{}, nil, nil, nil, nil
 	s.fileCount, s.truncated = 0, false
-	s.file, s.files, s.tabs = &openFile{}, map[string]*openFile{}, nil
+	s.files = map[string]*openFile{}
 	s.diffs = map[string]*diffView{}
 	s.changes = map[string]*changeList{}
 	s.treeEdit, s.fileOp, s.emptyDirs = nil, nil, nil
-	s.panes, s.pane = nil, 0
+	s.panes, s.pane = []editorPaneState{{viewID: 1}}, 0
+	s.setActiveTabs(nil)
+	s.setCurrentFile(&openFile{})
 	s.folders = nil
 	s.recent, s.jumps = nil, nil
 	quickGeneration := s.quick.generation + 1
