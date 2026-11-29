@@ -151,7 +151,7 @@ func TestCloseTabMenuInTheTerminalClosesIt(t *testing.T) {
 func TestSameNameTabsShowTheirFolder(t *testing.T) {
 	t.Parallel()
 	s := testState(t, t.TempDir())
-	s.setActiveTabs([]editorTab{{path: "a/main.go"}, {path: "b/main.go"}, {path: "x.go"}})
+	s.setActiveTabs([]paneTab{{path: "a/main.go"}, {path: "b/main.go"}, {path: "x.go"}})
 	if got := s.tabName("a/main.go"); got != "main.go · a" {
 		t.Fatalf("tabName = %q", got)
 	}
@@ -176,12 +176,12 @@ func TestTabsShareTheStrip(t *testing.T) {
 	t.Parallel()
 	s := testState(t, t.TempDir())
 	s.editorBody.W = 80
-	s.setActiveTabs([]editorTab{{path: "a.go"}, {path: "b.go"}})
+	s.setActiveTabs([]paneTab{{path: "a.go"}, {path: "b.go"}})
 	if w := s.tabNameWidth(); w != 0 {
 		t.Fatalf("two short tabs capped to %d", w)
 	}
 	for i := range 2 {
-		s.setActiveTabs(append(s.activeTabs(), editorTab{path: strings.Repeat("x", 30) + strconv.Itoa(i) + ".go"}))
+		s.setActiveTabs(append(s.activeTabs(), paneTab{path: strings.Repeat("x", 30) + strconv.Itoa(i) + ".go"}))
 	}
 	// Four tabs in 78 usable cells: each name gets 78/4 less the overhead,
 	// and then they all fit.
@@ -189,7 +189,7 @@ func TestTabsShareTheStrip(t *testing.T) {
 		t.Fatalf("cap %d for 4 tabs", w)
 	}
 	for i := range 20 {
-		s.setActiveTabs(append(s.activeTabs(), editorTab{path: strings.Repeat("y", 10) + strconv.Itoa(i) + ".go"}))
+		s.setActiveTabs(append(s.activeTabs(), paneTab{path: strings.Repeat("y", 10) + strconv.Itoa(i) + ".go"}))
 	}
 	if w := s.tabNameWidth(); w != 6 {
 		t.Fatalf("too many tabs: cap %d, want the 6-cell minimum", w)
@@ -204,7 +204,7 @@ func TestTheFolderTakesWhatTheTabsLeave(t *testing.T) {
 	s := testState(t, t.TempDir())
 	dir := "some/long/folder"
 	s.setCurrentFile(&openFile{path: dir + "/a.go"})
-	s.setActiveTabs([]editorTab{{path: dir + "/a.go"}, {path: dir + "/b.go"}})
+	s.setActiveTabs([]paneTab{{path: dir + "/a.go"}, {path: dir + "/b.go"}})
 	for _, g := range []bool{false, true} {
 		wide := layout.Compose(s.tabStrip(g), 80, 1)
 		if !strings.Contains(wide.Frame, "some › long › folder") {

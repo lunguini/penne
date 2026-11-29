@@ -50,9 +50,14 @@ func TestFitBoxFitsNestedBoxes(t *testing.T) {
 func TestRestoredSharesWaitForTheirLayout(t *testing.T) {
 	t.Parallel()
 	s := testState(t, t.TempDir())
+	s.panes = []paneState{
+		{viewID: 1, tabs: []paneTab{{path: "a.txt"}}, shown: 0},
+		{viewID: 2, tabs: []paneTab{{terminal: &terminal{}}}, shown: 0},
+		{viewID: 3, tabs: []paneTab{{terminal: &terminal{}}}, shown: 0},
+	}
 	s.splits = splitBox{Down: true, Weight: 1, Kids: []splitBox{
 		leafBox(0),
-		{Down: false, Weight: 1, Kids: []splitBox{{Pane: 0, Term: true, Weight: 1000}, {Pane: 1, Term: true, Weight: 1}}},
+		{Down: false, Weight: 1, Kids: []splitBox{{Pane: 1, Weight: 1000}, {Pane: 2, Weight: 1}}},
 	}}
 	s.restore.fit = fitWorkspace
 	s.fitRestored()
@@ -77,9 +82,14 @@ func TestRestoredSharesWaitForTheirLayout(t *testing.T) {
 func TestHiddenWorkspaceFitStillFitsEditorBoxes(t *testing.T) {
 	t.Parallel()
 	s := testState(t, t.TempDir())
+	s.panes = []paneState{
+		{viewID: 1, tabs: []paneTab{{path: "a.txt"}}, shown: 0},
+		{viewID: 2, tabs: []paneTab{{path: "b.txt"}}, shown: 0},
+		{viewID: 3, tabs: []paneTab{{terminal: &terminal{}}}, shown: 0},
+	}
 	s.splits = splitBox{Down: true, Weight: 1, Kids: []splitBox{
 		{Down: false, Weight: 1, Kids: []splitBox{{Pane: 0, Weight: 1000}, {Pane: 1, Weight: 1}}},
-		termLeafBox(0),
+		leafBox(2),
 	}}
 	s.restore.fit = fitWorkspace
 	s.splitRects = map[string]layout.Rect{
@@ -92,7 +102,7 @@ func TestHiddenWorkspaceFitStillFitsEditorBoxes(t *testing.T) {
 	if editors[1].weight()/editors[0].weight() < 0.2 {
 		t.Fatalf("hidden fit did not raise the narrow editor: %+v", editors)
 	}
-	if s.restore.fit != fitWorkspace || len(s.splits.leavesOf(true)) != 1 {
+	if s.restore.fit != fitWorkspace || len(s.terminalOnlyPanes()) != 1 {
 		t.Fatalf("fit flag/leaves %v %+v", s.restore.fit, s.splits.refs())
 	}
 }

@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -14,6 +15,7 @@ import (
 
 	"github.com/lunguini/flatte"
 	"github.com/lunguini/flatte/flatest"
+	"github.com/lunguini/flatte/flatui/layout"
 	"github.com/lunguini/flatte/window"
 	"github.com/lunguini/penne/internal/agent"
 	"github.com/lunguini/penne/internal/semdiff"
@@ -363,16 +365,43 @@ func fakeStart(t *testing.T) (*[][]string, testOption) {
 func withTerminal(t *testing.T, d *flatest.Driver[State]) (*terminal, *term.Queue) {
 	t.Helper()
 	s := d.State()
-	s.ensureTerminalLeaf()
+	p := s.ensureTerminalLeaf()
 	q := term.NewQueue()
 	tm := &terminal{screen: term.NewScreen(80, 10, q)}
 	t.Cleanup(tm.screen.Close)
 	s.terms.list = append(s.terms.list, tm)
-	s.terms.show(tm)
+	s.panes[p].tabs = append(s.panes[p].tabs, paneTab{terminal: tm})
+	s.panes[p].shown = len(s.panes[p].tabs) - 1
+	s.showTerminal(tm)
 	s.terms.open = true
-	s.focus.Select(int(PaneTerminal))
 	d.Settle()
 	return tm, q
+}
+
+func addFakeTerminal(s *State, tm *terminal) int {
+	p := s.ensureTerminalLeaf()
+	s.terms.list = append(s.terms.list, tm)
+	s.panes[p].tabs = append(s.panes[p].tabs, paneTab{terminal: tm})
+	if s.panes[p].shown < 0 {
+		s.panes[p].shown = len(s.panes[p].tabs) - 1
+	}
+	return p
+}
+
+func paneTarget(s *State, p int, id string) string {
+	if p == s.pane {
+		return id
+	}
+	return paneID(p) + id
+}
+
+func tabTarget(s *State, p, i int) string {
+	return paneTarget(s, p, tabPrefix+strconv.Itoa(i))
+}
+
+func tabRectAt(s *State, p, i int) (layout.Rect, bool) {
+	r, ok := s.rects[tabTarget(s, p, i)]
+	return r, ok
 }
 
 // withShell makes new terminals run script (sh -c) instead of a login

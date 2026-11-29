@@ -28,7 +28,7 @@ func (s *State) mouse(m flatte.MouseEvent, fx flatte.Effects[State]) {
 	if s.mousePrelude(m, fx) {
 		return
 	}
-	if s.termPaneMouse(&m, fx) || s.mouseTermTab(m, fx) || s.mouseSplitter(m, fx) {
+	if s.mouseSplitter(m, fx) {
 		return
 	}
 	if s.mouseChrome(m, fx) || s.paneMouse(&m) {
@@ -84,14 +84,10 @@ func (s *State) releaseMouseHolds(m flatte.MouseEvent, fx flatte.Effects[State])
 	if s.tabDrag.hold.release() {
 		s.dropTab()
 	}
-	if s.termDrag.hold.moved {
-		s.dropTermTab()
-	}
-	s.termDrag.hold.release()
 	resized := s.splitDrag.hold.held || s.sizeDrag.hold.held
 	s.splitDrag.hold.release()
 	s.sizeDrag.hold.release()
-	s.tabDrag, s.drop, s.splitDrag, s.termDrag = tabDrag{}, tabDrop{}, splitDrag{}, termDrag{}
+	s.tabDrag, s.drop, s.splitDrag = tabDrag{}, tabDrop{}, splitDrag{}
 	s.termSelecting = false
 	s.sizeDrag = sizeDrag{}
 	if resized {
@@ -122,13 +118,6 @@ func (s *State) mouseMotion(m flatte.MouseEvent) {
 		} else {
 			s.tabDrag.hold.release()
 			s.tabDrag, s.drop = tabDrag{}, tabDrop{}
-		}
-	case s.termDrag.hold.held:
-		if m.Button == flatte.MouseLeft {
-			s.dragTermTab(m)
-		} else {
-			s.termDrag.hold.release()
-			s.termDrag = termDrag{}
 		}
 	case s.splitDrag.hold.held:
 		s.dragSplitBorder(m)

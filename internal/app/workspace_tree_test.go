@@ -5,46 +5,49 @@ import (
 	"testing"
 )
 
-func TestWorkspaceTreeMixedLeaves(t *testing.T) {
+func TestWorkspaceTreeIndexesEachPaneOnce(t *testing.T) {
 	t.Parallel()
 	b := leafBox(0)
-	if !b.insertRef(splitRef{Pane: 0}, splitRef{Term: true, Pane: 0}, true, false) {
-		t.Fatal("insert terminal below editor")
+	if !b.insertRef(splitRef{Pane: 0}, splitRef{Pane: 1}, true, false) {
+		t.Fatal("insert pane below")
 	}
-	if !b.insertRef(splitRef{Term: true, Pane: 0}, splitRef{Pane: 1}, false, false) {
-		t.Fatal("insert editor beside terminal")
+	if !b.insertRef(splitRef{Pane: 1}, splitRef{Pane: 2}, false, false) {
+		t.Fatal("insert pane beside")
 	}
-	want := []splitRef{{Pane: 0}, {Term: true, Pane: 0}, {Pane: 1}}
-	if got := b.refs(); !slices.Equal(got, want) {
+	if got, want := b.refs(), []splitRef{{Pane: 0}, {Pane: 1}, {Pane: 2}}; !slices.Equal(got, want) {
 		t.Fatalf("leaves %+v, want %+v", got, want)
 	}
-	if p, ok := b.pathOfRef(splitRef{Term: true, Pane: 0}); !ok || !slices.Equal(p, []int{1, 0}) {
-		t.Fatalf("terminal path %v, %v", p, ok)
+	if p, ok := b.pathOf(1); !ok || !slices.Equal(p, []int{1, 0}) {
+		t.Fatalf("path of pane 1 %v, %v", p, ok)
 	}
-
-	b.removeRef(splitRef{Term: true, Pane: 0})
-	if got := b.refs(); !slices.Equal(got, []splitRef{{Pane: 0}, {Pane: 1}}) {
-		t.Fatalf("after terminal removal %+v", got)
-	}
-	b.removeRef(splitRef{Pane: 0})
-	if got := b.refs(); !slices.Equal(got, []splitRef{{Pane: 0}}) {
-		t.Fatalf("editor indexes were not renumbered independently: %+v", got)
+	b.removeRef(splitRef{Pane: 1})
+	if got, want := b.refs(), []splitRef{{Pane: 0}, {Pane: 1}}; !slices.Equal(got, want) {
+		t.Fatalf("after close %+v", got)
 	}
 }
 
-func TestWorkspaceTreeTerminalCorners(t *testing.T) {
+func TestTerminalOnlyPaneProjection(t *testing.T) {
 	t.Parallel()
-	b := splitBox{Down: true, Kids: []splitBox{
-		{Down: false, Kids: []splitBox{leafBox(0), termLeafBox(0)}},
-		termLeafBox(1),
+	s := testState(t, t.TempDir())
+	s.panes = []paneState{
+		{viewID: 1, tabs: []paneTab{{path: "a.go"}}, shown: 0},
+		{viewID: 2, tabs: []paneTab{{terminal: &terminal{}}}, shown: 0},
+		{viewID: 3, tabs: []paneTab{{terminal: &terminal{}}}, shown: 0},
+	}
+	s.splits = splitBox{Down: true, Kids: []splitBox{
+		{Down: false, Kids: []splitBox{leafBox(0), leafBox(1)}},
+		leafBox(2),
 	}}
-	if got := b.firstTerminal(); got != 0 {
-		t.Fatalf("first terminal %d", got)
+	if s.firstTerminalPane() != 1 || s.topRightTerminalPane() != 1 {
+		t.Fatalf("terminal caption panes: first %d, top-right %d", s.firstTerminalPane(), s.topRightTerminalPane())
 	}
-	if got := b.topRightTerminal(); got != 0 {
-		t.Fatalf("top-right terminal %d", got)
+	if path, i, ok := s.borderBeforeTerminal(2); !ok || len(path) != 0 || i != 1 {
+		t.Fatalf("border before lower terminal: %v %d %v", path, i, ok)
 	}
-	if !b.terminalOnTop(0) || b.terminalOnTop(1) {
-		t.Fatalf("terminal top edges: 0=%v 1=%v", b.terminalOnTop(0), b.terminalOnTop(1))
+	if got := s.withoutTerminalOnly(s.splits).leaves(); !slices.Equal(got, []int{0}) {
+		t.Fatalf("visible panes while closed: %v", got)
+	}
+	if got := s.splits.leaves(); !slices.Equal(got, []int{0, 1, 2}) {
+		t.Fatalf("opening changed the stored panes: %v", got)
 	}
 }

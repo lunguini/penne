@@ -17,6 +17,29 @@ import (
 
 const mCopyPath = "edit.copyPath"
 
+const actNewTerminalHere = "terminal.newHere"
+
+var splitSides = []struct {
+	zone  dropZone
+	label string
+}{{dropRight, "Right"}, {dropLeft, "Left"}, {dropBottom, "Down"}, {dropTop, "Up"}}
+
+func sideItems(act, arg string, disabled bool) []flatte.MenuItem {
+	var out []flatte.MenuItem
+	for _, sd := range splitSides {
+		it := action(act, strconv.Itoa(int(sd.zone))+":"+arg, sd.label)
+		it.Disabled = disabled
+		out = append(out, it)
+	}
+	return out
+}
+
+func sideArg(arg string) (dropZone, string, bool) {
+	z, rest, ok := strings.Cut(arg, ":")
+	n, err := strconv.Atoi(z)
+	return dropZone(n), rest, ok && err == nil && n >= int(dropLeft) && n <= int(dropBottom)
+}
+
 // ContextMenu is the menu for a right-click on target. In an editor pane's
 // code or diff and in the terminal, an item is a menu bar command, run
 // where the click was (contextChoice). Elsewhere it names the thing
@@ -33,6 +56,9 @@ func ContextMenu(s *State, target string) []flatte.MenuItem {
 		return nil
 	}
 	i, base, other := paneOf(target)
+	if !other {
+		i = s.pane
+	}
 	var v paneView
 	if other {
 		if i < 0 || i >= len(s.panes) || i == s.pane {
@@ -41,22 +67,17 @@ func ContextMenu(s *State, target string) []flatte.MenuItem {
 		v = s.paneView(i)
 	}
 	if base == idEditorBody {
+		newTerm := s.newTerminalHereItem(i)
 		if other {
-			return s.codeMenuAt(v)
+			return append(s.codeMenuAt(v), newTerm...)
 		}
-		return s.codeMenu()
+		return append(s.codeMenu(), newTerm...)
 	}
 	if n, ok := rowOf(base, tabPrefix); ok {
-		if other {
-			return s.tabMenuAt(v.pane.tabs, n)
-		}
-		return s.tabMenu(n)
+		return s.tabMenuAtPane(i, n)
 	}
 	if n, ok := rowOf(base, tabClosPrefix); ok {
-		if other {
-			return s.tabMenuAt(v.pane.tabs, n)
-		}
-		return s.tabMenu(n)
+		return s.tabMenuAtPane(i, n)
 	}
 	if n, ok := rowOf(base, changeRowPrefix); ok {
 		if other {
@@ -64,7 +85,6 @@ func ContextMenu(s *State, target string) []flatte.MenuItem {
 		}
 		return s.changeMenu(n)
 	}
-	tp, termBase := termPaneOf(target)
 	switch {
 	case other:
 		return nil
@@ -79,8 +99,12 @@ func ContextMenu(s *State, target string) []flatte.MenuItem {
 		items = append(items, treeCreateItems("")...)
 		items = append(items, s.placeMenu("", s.rootAbs())...)
 		return append(items, menuSep, s.moveSideItem("files"))
-	case termBase == idTermBody:
-		return s.terminalMenu(s.terms.shownIn(tp))
+	case base == idTermBody:
+		tm := s.terminalAtPane(i)
+		if tm == nil || tm.screen.MouseMode() && !tm.exited {
+			return nil
+		}
+		return append(s.terminalMenu(tm), s.newTerminalHereItem(i)...)
 	case strings.HasPrefix(target, agentPrefix):
 		return s.agentMenu(strings.TrimPrefix(target, agentPrefix))
 	case target == idAgentsView || target == idAgentsContent || target == idSessionsPane:
@@ -89,12 +113,6 @@ func ContextMenu(s *State, target string) []flatte.MenuItem {
 		if id := strings.TrimPrefix(target, toolPrefix); isSidePane(id) {
 			return []flatte.MenuItem{s.moveSideItem(id)}
 		}
-	}
-	if n, ok := rowOf(target, termTabPrefix); ok {
-		return s.terminalTabMenu(n)
-	}
-	if n, ok := rowOf(target, termXPrefix); ok {
-		return s.terminalTabMenu(n)
 	}
 	return nil
 }
@@ -152,8 +170,11 @@ func (s *State) codeMenuAt(v paneView) []flatte.MenuItem {
 // a selection.
 func (s *State) contextChoice(e flatte.MenuEvent) {
 	i, base, other := paneOf(e.Target)
-	if p, tb := termPaneOf(e.Target); tb == idTermBody {
-		s.activateTermPane(p)
+	if base == idTermBody {
+		if !other {
+			i = s.pane
+		}
+		s.activateTermPane(i)
 		return
 	}
 	if other {
@@ -269,11 +290,20 @@ func (s *State) fileMenu(path string) []flatte.MenuItem {
 	return s.placeMenu(rel, s.copyPath(path))
 }
 
-func (s *State) tabMenu(i int) []flatte.MenuItem {
-	return s.tabMenuAt(s.activeTabs(), i)
+func (s *State) tabMenuAtPane(p, i int) []flatte.MenuItem {
+	if p < 0 || p >= len(s.panes) || i < 0 || i >= len(s.panes[p].tabs) {
+		return nil
+	}
+	t := s.panes[p].tabs[i]
+	if t.terminal != nil {
+		items := s.terminalTabMenu(slices.Index(s.terms.list, t.terminal))
+		return append(items, s.newTerminalHereItem(p)...)
+	}
+	items := s.tabMenuAt(s.panes[p].tabs, i)
+	return append(items, s.newTerminalHereItem(p)...)
 }
 
-func (s *State) tabMenuAt(tabs []editorTab, i int) []flatte.MenuItem {
+func (s *State) tabMenuAt(tabs []paneTab, i int) []flatte.MenuItem {
 	if i < 0 || i >= len(tabs) {
 		return nil
 	}
@@ -284,13 +314,13 @@ func (s *State) tabMenuAt(tabs []editorTab, i int) []flatte.MenuItem {
 	if t.preview {
 		items = append(items, menuSep, action(actKeepTab, t.path, "Keep Open"))
 	}
-	split := flatte.MenuItem{ID: "tab.splitMenu", Label: "Split", Items: sideItems(actSplitTab, t.path, len(s.panes) >= maxPanes)}
+	split := flatte.MenuItem{ID: "tab.splitMenu", Label: "Split", Items: sideItems(actSplitTab, t.path, s.filePaneCount() >= maxPanes)}
 	items = append(items, menuSep, split)
 	if _, diff := diffOf(t.path); isPage(t.path) && !diff {
 		return items
 	} else if !diff {
 		side := action(actOpenSide, t.path, "Open to the Side")
-		side.Disabled = len(s.panes) >= maxPanes
+		side.Disabled = s.filePaneCount() >= maxPanes
 		items = append(items, menuSep, side, action(actChanges, t.path, "Show Changes"))
 		items = append(items, action(actRevealTree, t.path, "Show in "+s.filesTitle()))
 	}
@@ -299,6 +329,10 @@ func (s *State) tabMenuAt(tabs []editorTab, i int) []flatte.MenuItem {
 		path, _ = splitDiffKey(key)
 	}
 	return append(append(items, menuSep), s.fileMenu(path)...)
+}
+
+func (s *State) newTerminalHereItem(p int) []flatte.MenuItem {
+	return []flatte.MenuItem{action(actNewTerminalHere, strconv.Itoa(p), "New Terminal Here")}
 }
 
 func (s *State) treeMenu(id string) []flatte.MenuItem {
@@ -325,7 +359,7 @@ func (s *State) treeMenu(id string) []flatte.MenuItem {
 		return append(items, s.fileMenu(id)...)
 	}
 	side := action(actOpenSide, id, "Open to the Side")
-	side.Disabled = len(s.panes) >= maxPanes
+	side.Disabled = s.filePaneCount() >= maxPanes
 	items := append(treeCreateItems(id), action(actRenamePath, id, "Rename…"), action(actDuplicatePath, id, "Duplicate"), action(actTrashPath, id, treeTrashLabel()), menuSep)
 	return append(append(items, action(actOpen, id, "Open"), side, action(actChanges, id, "Show Changes"), menuSep), s.fileMenu(id)...)
 }
@@ -384,9 +418,10 @@ func (s *State) terminalTabMenu(i int) []flatte.MenuItem {
 		items = append(items, s.reviewItems(sess)...)
 	}
 	id := strconv.Itoa(tm.id)
-	full := len(s.splits.leavesOf(true)) >= maxTermPanes
+	pane := s.terminalPane(tm)
+	full := len(s.terminalOnlyPanes()) >= maxTermPanes
 	items = append(items, menuSep, flatte.MenuItem{ID: "terminal.splitMenu", Label: "Split", Items: sideItems(actTermSplit, id, full)})
-	if len(s.terms.in(tm.pane)) > 1 {
+	if pane >= 0 && len(s.panes[pane].tabs) > 1 {
 		items = append(items, flatte.MenuItem{ID: "terminal.moveMenu", Label: "Move to New Split", Items: sideItems(actTermMove, id, full)})
 	}
 	return append(items, menuSep,
@@ -501,6 +536,10 @@ func (s *State) act(id string, fx flatte.Effects[State]) bool {
 		s.startAgentIn(arg, "", fx)
 	case actTerminalHere:
 		s.terminalHere(arg, fx)
+	case actNewTerminalHere:
+		if p, err := strconv.Atoi(arg); err == nil {
+			s.newTerminalHereAt(p, fx)
+		}
 	case actFold:
 		s.selectTreeID(arg)
 		s.focus.Select(int(PaneTree))
@@ -533,8 +572,7 @@ func (s *State) act(id string, fx flatte.Effects[State]) bool {
 			if act == actTermSplit {
 				s.splitTerminal(tm, zone, fx)
 			} else {
-				s.moveTerminal(tm, splitRef{Pane: tm.pane, Term: true}, zone)
-				s.focus.Select(int(PaneTerminal))
+				s.moveTerminalToNewPane(tm, zone)
 			}
 			break
 		}
@@ -580,6 +618,9 @@ func (s *State) closeTabs(path string, right bool, fx flatte.Effects[State]) {
 		if i == at || right && i < at {
 			continue
 		}
+		if t.terminal != nil {
+			continue
+		}
 		if f, ok := s.files[t.path]; ok && f.ready() && f.doc.Dirty() {
 			kept++
 			continue
@@ -600,10 +641,10 @@ func (s *State) openSide(path string, fx flatte.Effects[State]) {
 		s.openTab(path, true, fx)
 		return
 	}
-	if len(s.panes) >= maxPanes {
+	if s.filePaneCount() >= maxPanes || len(s.panes) >= maxPanes+maxTermPanes {
 		return
 	}
-	s.addPane(s.pane, editorPaneState{tabs: []editorTab{{path: path}}, path: path}, false, false)
+	s.addPane(s.pane, paneState{tabs: []paneTab{{path: path}}, shown: 0}, false, false)
 	s.open(path, fx)
 }
 

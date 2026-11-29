@@ -62,11 +62,14 @@ type diffViewSpec struct {
 func (s *State) visibleDiffSpecs() []diffViewSpec {
 	specs := []diffViewSpec{{tab: s.currentFile().path, sideBySide: s.sideBySide(), height: s.editorRows}}
 	for i, view := range s.panes {
+		if view.terminal() != nil {
+			continue
+		}
 		width, height := s.editorBody.W, s.editorRows
 		if body, ok := s.paneBodies[i]; ok {
 			width, height = body.W, body.H
 		}
-		specs = append(specs, diffViewSpec{tab: view.path, sideBySide: s.sideBySideAt(width), height: height})
+		specs = append(specs, diffViewSpec{tab: view.shownPath(), sideBySide: s.sideBySideAt(width), height: height})
 	}
 	return specs
 }

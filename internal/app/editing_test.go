@@ -148,7 +148,7 @@ func TestSaveResultLeavesReopenedBufferDirty(t *testing.T) {
 	}
 	s.setCurrentFile(l.openFile("a.txt", nil, editor.DefaultTabs))
 	s.files["a.txt"] = s.currentFile().openFile
-	s.setActiveTabs(append(s.activeTabs(), editorTab{path: "a.txt"}))
+	s.setActiveTabs(append(s.activeTabs(), paneTab{path: "a.txt"}))
 	s.focus.Select(int(PaneEditor))
 	typeText(d, "new ")
 	if s.showsFile(old) || s.currentFile().doc.Version() != old.doc.Version() || !s.currentFile().doc.Dirty() {

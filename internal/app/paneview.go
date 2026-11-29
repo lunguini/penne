@@ -8,11 +8,11 @@ import (
 	"github.com/lunguini/flatte/theme"
 )
 
-// paneView is the small render context for one editor pane. Buffers and
-// application services stay on State; the pane supplies its view state.
+// paneView is the render context for one pane. Buffers and services stay on
+// State; the pane supplies its view state.
 type paneView struct {
 	state *State
-	pane  *editorPaneState
+	pane  *paneState
 	file  *paneFileView
 	index int
 	body  layout.Rect
@@ -40,7 +40,27 @@ func (v paneView) id(base string) string {
 }
 
 func (v paneView) focused() bool {
-	return v.index == v.state.pane && v.state.focused() == PaneEditor
+	if v.index != v.state.pane {
+		return false
+	}
+	if v.pane.terminal() != nil {
+		return v.state.focused() == PaneTerminal
+	}
+	return v.state.focused() == PaneEditor
+}
+
+func (v paneView) node(g bool, p *theme.Palette) layout.Node {
+	if tm := v.pane.terminal(); tm != nil {
+		kids := []layout.Node{}
+		if v.pane.terminalOnly() {
+			kids = append(kids, v.state.termHeader(v, tm, g))
+		} else {
+			kids = append(kids, v.tabStrip(g))
+		}
+		kids = append(kids, v.state.terminalBody(v.index, tm, p))
+		return layout.Col{NodeBase: layout.NodeBase{ID: v.id(idEditorPane), W: layout.Grow(1), H: layout.Grow(1)}, Children: kids}
+	}
+	return v.editorPane(g, p)
 }
 
 func (v paneView) textCols() int {

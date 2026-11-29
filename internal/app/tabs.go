@@ -10,7 +10,7 @@ import (
 	"github.com/lunguini/flatte/flatui/layout"
 )
 
-// Layout IDs of the editor's tab strip.
+// Layout IDs of the shared pane tab strip.
 const (
 	idEditorSplit = "tabs.split"
 	idTabs        = "tabs"
@@ -18,19 +18,18 @@ const (
 	tabClosPrefix = "tabx:"
 )
 
-// editorTab is an open file's tab. A preview tab (a file looked at with a
-// single click) is replaced by the next one; it is kept once the file is
-// opened deliberately (double click, Enter, quick open), edited, or its tab
-// double-clicked. At most one tab is a preview.
-type editorTab struct {
-	path    string
-	preview bool
+// paneTab is either a file or terminal tab. A file preview is replaced by
+// the next one until it is kept; at most one file tab is a preview.
+type paneTab struct {
+	path     string
+	preview  bool
+	terminal *terminal
 }
 
 // tabIndex is path's tab, or -1.
 func (s *State) tabIndex(path string) int {
 	for i, t := range s.activeTabs() {
-		if t.path == path {
+		if t.terminal == nil && t.path == path {
 			return i
 		}
 	}
@@ -48,7 +47,7 @@ func (s *State) openTab(path string, keep bool, fx flatte.Effects[State]) {
 		s.open(path, fx)
 		return
 	}
-	t := editorTab{path: path, preview: !keep}
+	t := paneTab{path: path, preview: !keep}
 	switch p := s.previewIndex(); {
 	case !keep && p >= 0:
 		old := s.activeTabs()[p].path
@@ -56,10 +55,10 @@ func (s *State) openTab(path string, keep bool, fx flatte.Effects[State]) {
 		s.dropFile(old, fx)
 	default:
 		at := len(s.activeTabs())
-		if c := s.tabIndex(s.currentFile().path); c >= 0 {
-			at = c + 1
+		if p := s.activePane(); p.shown >= 0 && p.shown < len(p.tabs) {
+			at = p.shown + 1
 		}
-		s.setActiveTabs(append(s.activeTabs()[:at], append([]editorTab{t}, s.activeTabs()[at:]...)...))
+		s.setActiveTabs(append(s.activeTabs()[:at], append([]paneTab{t}, s.activeTabs()[at:]...)...))
 	}
 	s.open(path, fx)
 }
@@ -111,6 +110,12 @@ func (s *State) requestCloseTab(i int, fx flatte.Effects[State]) {
 	if i < 0 || i >= len(s.activeTabs()) {
 		return
 	}
+	if tm := s.activeTabs()[i].terminal; tm != nil {
+		if n := slices.Index(s.terms.list, tm); n >= 0 {
+			s.requestCloseTerminal(n, fx)
+		}
+		return
+	}
 	path := s.activeTabs()[i].path
 	f, ok := s.files[path]
 	if !ok || !f.ready() || !f.doc.Dirty() {
@@ -149,9 +154,10 @@ func (s *State) closeTab(path string, fx flatte.Effects[State]) {
 	if i < 0 {
 		return
 	}
+	wasShown := s.activePane().shown == i
 	s.setActiveTabs(append(s.activeTabs()[:i], s.activeTabs()[i+1:]...))
 	s.dropFile(path, fx)
-	if s.currentFile().path != path {
+	if !wasShown {
 		return
 	}
 	if len(s.activeTabs()) == 0 {
@@ -160,12 +166,15 @@ func (s *State) closeTab(path string, fx flatte.Effects[State]) {
 		s.closeActivePane() // a split pane goes with its last tab
 		return
 	}
-	s.open(s.activeTabs()[min(i, len(s.activeTabs())-1)].path, fx)
+	s.showPaneTab(s.pane, min(i, len(s.activeTabs())-1), fx)
 }
 
 // closeSavedTabs closes the tabs whose "Save" before closing has landed.
 func (s *State) closeSavedTabs(fx flatte.Effects[State]) {
-	for _, t := range append([]editorTab(nil), s.activeTabs()...) {
+	for _, t := range append([]paneTab(nil), s.activeTabs()...) {
+		if t.terminal != nil {
+			continue
+		}
 		f, ok := s.files[t.path]
 		if !ok || !f.closeAfterSave || f.saving {
 			continue
@@ -183,8 +192,37 @@ func (s *State) stepTab(d int, fx flatte.Effects[State]) {
 	if n < 2 {
 		return
 	}
-	i := max(s.tabIndex(s.currentFile().path), 0)
-	s.open(s.activeTabs()[((i+d)%n+n)%n].path, fx)
+	i := max(s.activePane().shown, 0)
+	s.showPaneTab(s.pane, ((i+d)%n+n)%n, fx)
+}
+
+func (s *State) showPaneTab(p, i int, fx flatte.Effects[State]) {
+	if p < 0 || p >= len(s.panes) || i < 0 || i >= len(s.panes[p].tabs) {
+		return
+	}
+	tab := s.panes[p].tabs[i]
+	s.pane = p
+	s.panes[p].shown = i
+	if tab.terminal != nil {
+		s.showTerminal(tab.terminal)
+		return
+	}
+	s.lastEditorView = s.panes[p].viewID
+	s.lastEditorPath = tab.path
+	s.open(tab.path, fx)
+}
+
+func (s *State) activateShownTab(p int) {
+	if p < 0 || p >= len(s.panes) {
+		return
+	}
+	if tm := s.panes[p].terminal(); tm != nil {
+		s.showTerminal(tm)
+		return
+	}
+	s.lastEditorView = s.panes[p].viewID
+	s.lastEditorPath = s.panes[p].shownPath()
+	s.focus.Select(int(PaneEditor))
 }
 
 // tabClick handles a press on the tab strip; it reports whether it was one.
@@ -211,11 +249,14 @@ func (s *State) tabClick(m flatte.MouseEvent, fx flatte.Effects[State]) bool {
 	case flatte.MouseMiddle:
 		s.pointerClose(i, func() { s.requestCloseTab(i, fx) })
 	case flatte.MouseLeft:
-		if m.Clicks == 2 {
+		tab := s.activeTabs()[i]
+		if m.Clicks == 2 && tab.terminal == nil {
 			s.activeTabs()[i].preview = false
 		}
-		s.open(s.activeTabs()[i].path, fx)
-		s.reveal(s.activeTabs()[i].path)
+		s.showPaneTab(s.pane, i, fx)
+		if tab.terminal == nil {
+			s.reveal(tab.path)
+		}
 		s.tabDrag = tabDrag{at: i, top: float64(m.TargetRect.Y), bottom: float64(m.TargetRect.Y + m.TargetRect.H)}
 		s.tabDrag.hold.press(m, moveDragThreshold)
 	}
@@ -229,7 +270,6 @@ func (s *State) mouseTab(m flatte.MouseEvent, fx flatte.Effects[State]) bool {
 	if !s.tabClick(m, fx) {
 		return false
 	}
-	s.focus.Select(int(PaneEditor))
 	return true
 }
 
@@ -274,9 +314,12 @@ func (s *State) dragTab(m flatte.MouseEvent) {
 	if to == g.at {
 		return
 	}
+	pane := s.activePane()
+	shown := pane.tabs[pane.shown]
 	t := s.activeTabs()[g.at]
 	s.setActiveTabs(slices.Delete(s.activeTabs(), g.at, g.at+1))
 	s.setActiveTabs(slices.Insert(s.activeTabs(), to, t))
+	pane.shown = slices.Index(pane.tabs, shown)
 	g.at = to
 	s.tabRects = s.tabRects[:0] // stale until the next layout
 }
@@ -294,9 +337,8 @@ func (v paneView) tabsCrowded() bool {
 	return v.tabNameWidth() > 0
 }
 
-// tabStrip is the editor's tabs (kit.Tabs): the file name (italic while a
-// preview), a close action or the unsaved dot in its place, the shown one
-// active; the shown file's folder is at the far end.
+// tabStrip is kit.Tabs for both kinds: file names and previews, or terminal
+// titles and numbers; the shown tab is active.
 func (s *State) tabStrip(g bool) layout.Node {
 	return s.paneView(s.pane).tabStrip(g)
 }
@@ -308,7 +350,11 @@ func (v paneView) tabNameWidth() int {
 	}
 	need := 0
 	for _, t := range v.pane.tabs {
-		need += len([]rune(v.state.tabNameAt(t.path, v.pane.tabs))) + tabOverhead
+		overhead := tabOverhead
+		if t.terminal != nil {
+			overhead = terminalTabOverhead
+		}
+		need += len([]rune(v.tabName(t))) + overhead
 	}
 	if need <= avail {
 		return 0
@@ -329,37 +375,55 @@ func (v paneView) tabStrip(g bool) layout.Node {
 		hold = nil
 	}
 	for i, t := range v.pane.tabs {
-		if t.path == v.file.path {
+		if i == v.pane.shown {
 			strip.Active = i
 		}
-		tab := kit.Tab{
-			ID: v.id(tabPrefix) + strconv.Itoa(i), Label: s.tabNameAt(t.path, v.pane.tabs), Italic: t.preview,
-			Close: v.id(tabClosPrefix) + strconv.Itoa(i),
+		tab := kit.Tab{ID: v.id(tabPrefix) + strconv.Itoa(i), Close: v.id(tabClosPrefix) + strconv.Itoa(i)}
+		if t.terminal != nil {
+			tab.Label = s.termTabName(t.terminal)
+			tab.Leading = []layout.Node{s.termNumber(t.terminal)}
+			if t.terminal.exited && t.terminal.err == nil {
+				tab.Leading = append(tab.Leading, kit.Badge{Text: "!", Tone: kit.ToneWarning}.Layout())
+				tab.KeepEnd = len(" (exited)")
+			}
+		} else {
+			tab.Label, tab.Italic = s.tabNameAt(t.path, v.pane.tabs), t.preview
 		}
-		tab.KeepEnd = kit.NameEnd(tab.Label)
+		if tab.KeepEnd == 0 {
+			tab.KeepEnd = kit.NameEnd(tab.Label)
+		}
 		if hold != nil {
 			tab.W = s.tabW(hold.widths[i])
 		}
-		if f, ok := s.files[t.path]; ok && f.ready() && f.doc.Dirty() {
+		if f, ok := s.files[t.path]; t.terminal == nil && ok && f.ready() && f.doc.Dirty() {
 			tab.Modified = true
 		}
 		if g && !crowded { // crowded tabs keep the room for their names
-			tab.Icon = layout.IconFile
-			switch {
-			case t.path == settingsTab:
-				tab.Icon = layout.IconGear
-			case strings.HasPrefix(t.path, diffPrefix), strings.HasPrefix(t.path, changesPrefix):
-				tab.Icon = layout.IconSearch
+			if t.terminal != nil {
+				tab.Icon = layout.IconTerminal
+			} else {
+				tab.Icon = layout.IconFile
+				switch {
+				case t.path == settingsTab:
+					tab.Icon = layout.IconGear
+				case strings.HasPrefix(t.path, diffPrefix), strings.HasPrefix(t.path, changesPrefix):
+					tab.Icon = layout.IconSearch
+				}
 			}
 		}
 		strip.Tabs = append(strip.Tabs, tab)
 	}
 	// After the tabs, in what they leave: the shown file's folder; at the
 	// strip's far end, the split action.
-	if dir := s.trail(v.file.path); dir != "" && !isPage(v.file.path) && !crowded {
-		strip.Rest = stripFolder(dir, baseName(v.file.path), g)
+	if t := v.pane.shownTab(); t.terminal == nil && t.path != "" && !crowded {
+		if dir := s.trail(t.path); dir != "" && !isPage(t.path) {
+			strip.Rest = stripFolder(dir, baseName(t.path), g)
+		}
 	}
-	if g && v.file.path != "" && len(s.panes) < maxPanes {
+	if v.pane.hasTerminal() {
+		strip.Trailing = []layout.Node{kit.Action{ID: v.id(idTermNew), Icon: layout.IconPlus, Glyph: "+", Tooltip: "New Terminal Here"}.Layout()}
+	}
+	if g && v.pane.terminal() == nil && v.file.path != "" && s.filePaneCount() < maxPanes && len(s.panes) < maxPanes+maxTermPanes {
 		strip.End = append(strip.End, kit.Action{ID: v.id(idEditorSplit), Icon: layout.IconSidebarRight, Glyph: "◫", Tooltip: "Split right  ⌘\\  (down: ⇧⌘\\)"}.Layout())
 	}
 	return strip.Layout()
@@ -387,7 +451,7 @@ func (s *State) tabName(path string) string {
 	return s.tabNameAt(path, s.activeTabs())
 }
 
-func (s *State) tabNameAt(path string, tabs []editorTab) string {
+func (s *State) tabNameAt(path string, tabs []paneTab) string {
 	if path == settingsTab {
 		return "Settings"
 	}
@@ -409,14 +473,14 @@ func (s *State) tabNameAt(path string, tabs []editorTab) string {
 	if from := s.originName(path); from != "" {
 		name += " · " + from
 		for _, t := range tabs {
-			if t.path != path && baseName(t.path) == baseName(path) && s.originName(t.path) == from {
+			if t.terminal == nil && t.path != path && baseName(t.path) == baseName(path) && s.originName(t.path) == from {
 				return name + "/" + baseName(parentPath(path))
 			}
 		}
 		return name
 	}
 	for _, t := range tabs {
-		if t.path != path && baseName(t.path) == name {
+		if t.terminal == nil && t.path != path && baseName(t.path) == name {
 			if dir := baseName(parentPath(path)); dir != "" {
 				return name + " · " + dir
 			}
@@ -426,9 +490,28 @@ func (s *State) tabNameAt(path string, tabs []editorTab) string {
 	return name
 }
 
+func (v paneView) tabName(tab paneTab) string {
+	if tab.terminal != nil {
+		return v.state.termTabName(tab.terminal)
+	}
+	return v.state.tabNameAt(tab.path, v.pane.tabs)
+}
+
+func (s *State) filePaneCount() int {
+	n := 0
+	for _, pane := range s.panes {
+		if slices.ContainsFunc(pane.tabs, func(tab paneTab) bool { return tab.terminal == nil }) {
+			n++
+		}
+	}
+	return n
+}
+
 // tabOverhead is a tab's cells besides its name in a terminal: its left
 // padding, the gaps, and its close action (or ●).
 const tabOverhead = 6
+
+const terminalTabOverhead = 15
 
 // tabNameWidth is the most cells a tab's name gets so every tab fits the
 // strip (0: they fit as they are), at least a few characters each.

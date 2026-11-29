@@ -125,7 +125,7 @@ func TestStateIsKeptWhileWorkingAndSplitPanesComeBack(t *testing.T) {
 
 	d = launch(t, root, stateAt(dir)) // as after a crash: no quit
 	s := d.State()
-	if len(s.panes) != 2 || s.pane != 1 || s.currentFile().path != "b.txt" || s.panes[0].path != "a.txt" {
+	if len(s.panes) != 2 || s.pane != 1 || s.currentFile().path != "b.txt" || s.panes[0].shownPath() != "a.txt" {
 		t.Fatalf("panes %+v active %d showing %q", s.panes, s.pane, s.currentFile().path)
 	}
 	if f := s.files["a.txt"]; f == nil || !f.ready() {
@@ -135,7 +135,7 @@ func TestStateIsKeptWhileWorkingAndSplitPanesComeBack(t *testing.T) {
 	d.Send(cmdChord(','))
 	d.Send(flatte.QuitRequest{})
 	d = launch(t, root, stateAt(dir))
-	if slices.ContainsFunc(d.State().activeTabs(), func(t editorTab) bool { return isPage(t.path) }) {
+	if slices.ContainsFunc(d.State().activeTabs(), func(t paneTab) bool { return isPage(t.path) }) {
 		t.Fatalf("a page came back: %v", tabPaths(d.State()))
 	}
 }
@@ -444,7 +444,7 @@ func TestKeptEditsReachAFileOpenedMeanwhile(t *testing.T) {
 	d := flatest.Start(App(testState(t, root, stateAt(dir))), 160)
 	defer d.Close()
 	s := d.State()
-	s.setActiveTabs([]editorTab{{path: "a.txt"}})
+	s.setActiveTabs([]paneTab{{path: "a.txt"}})
 	l, err := loadFile(t.Context(), root, "a.txt", "")
 	s.files["a.txt"] = l.openFile("a.txt", err, editor.DefaultTabs)
 	s.setCurrentFile(s.files["a.txt"])

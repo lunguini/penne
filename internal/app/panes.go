@@ -14,18 +14,18 @@ import (
 	"github.com/lunguini/penne/internal/restore"
 )
 
-// maxPanes is how many editor panes a split makes at most.
+// maxPanes is how many panes may hold files.
 const maxPanes = 4
 
-// panePrefix starts the layout IDs of an editor pane other than the active
+// panePrefix starts the layout IDs of a pane other than the active
 // one: "pane<i>:" then the active pane's ID.
 const panePrefix = "pane"
 
-// editorPaneState owns one editor pane's tabs, shown path, and view position.
-type editorPaneState struct {
+// paneState owns one pane's tabs and editor view state.
+type paneState struct {
 	viewID      int
-	tabs        []editorTab
-	path        string
+	tabs        []paneTab
+	shown       int
 	scroll      int
 	frac        float64
 	left        int
@@ -39,7 +39,7 @@ type editorPaneState struct {
 
 type paneFileView struct {
 	*openFile
-	*editorPaneState
+	*paneState
 	path string
 	doc  *editor.View
 }
@@ -54,28 +54,126 @@ func paneID(i int) string { return panePrefix + strconv.Itoa(i) + ":" }
 // useBody makes r the code view's size.
 func (s *State) useBody(r layout.Rect) { s.editorBody, s.editorRows = r, r.H }
 
-// split reports whether the editor shows more than one pane.
+// split reports whether the workspace has more than one pane.
 func (s *State) split() bool { return len(s.panes) > 1 }
 
-func (s *State) activePane() *editorPaneState {
+func (s *State) activePane() *paneState {
 	return &s.panes[s.pane]
 }
 
-func (s *State) activeTabs() []editorTab { return s.activePane().tabs }
+func (s *State) activeTabs() []paneTab { return s.activePane().tabs }
 
-func (s *State) setActiveTabs(tabs []editorTab) { s.activePane().tabs = tabs }
-
-func (s *State) currentFile() *paneFileView {
-	return s.paneFileAt(s.pane)
+func (s *State) setActiveTabs(tabs []paneTab) {
+	p := s.activePane()
+	p.tabs = tabs
+	if len(tabs) == 0 {
+		p.shown = -1
+	} else if p.shown < 0 || p.shown >= len(tabs) {
+		p.shown = min(max(p.shown, 0), len(tabs)-1)
+	}
 }
 
-func (s *State) showsFile(f *openFile) bool { return s.currentFile().openFile == f }
+func (p *paneState) shownTab() paneTab {
+	if p == nil || p.shown < 0 || p.shown >= len(p.tabs) {
+		return paneTab{}
+	}
+	return p.tabs[p.shown]
+}
+
+func (p *paneState) shownPath() string {
+	return p.shownTab().path
+}
+
+func (p *paneState) terminal() *terminal {
+	return p.shownTab().terminal
+}
+
+// hasTerminal reports a terminal among the pane's tabs.
+func (p *paneState) hasTerminal() bool {
+	return slices.ContainsFunc(p.tabs, func(tab paneTab) bool { return tab.terminal != nil })
+}
+
+func (p *paneState) terminalOnly() bool {
+	if len(p.tabs) == 0 {
+		return false
+	}
+	for _, tab := range p.tabs {
+		if tab.terminal == nil {
+			return false
+		}
+	}
+	return true
+}
+
+func (s *State) editorPaneIndex() int {
+	if s.lastEditorView != 0 {
+		for i := range s.panes {
+			if s.panes[i].viewID == s.lastEditorView && paneHasFile(&s.panes[i]) {
+				return i
+			}
+		}
+	}
+	for i := range s.panes {
+		if paneHasFile(&s.panes[i]) {
+			return i
+		}
+	}
+	if s.pane >= 0 && s.pane < len(s.panes) && s.panes[s.pane].terminal() == nil {
+		return s.pane
+	}
+	if s.pane >= 0 && s.pane < len(s.panes) {
+		return s.pane
+	}
+	return 0
+}
+
+func (s *State) currentFile() *paneFileView {
+	if s.pane >= 0 && s.pane < len(s.panes) && s.panes[s.pane].terminal() == nil {
+		return s.paneFileAt(s.pane)
+	}
+	i := s.editorPaneIndex()
+	if i < 0 || i >= len(s.panes) {
+		return s.paneFileAt(i)
+	}
+	p := &s.panes[i]
+	path := s.lastEditorPath
+	if !slices.ContainsFunc(p.tabs, func(tab paneTab) bool { return tab.terminal == nil && tab.path == path }) {
+		path = ""
+		for _, tab := range p.tabs {
+			if tab.terminal == nil {
+				path = tab.path
+				break
+			}
+		}
+	}
+	return s.paneFileForPath(i, path)
+}
+
+func paneHasFile(p *paneState) bool {
+	return slices.ContainsFunc(p.tabs, func(tab paneTab) bool { return tab.terminal == nil })
+}
+
+func (s *State) showsFile(f *openFile) bool {
+	return f != nil && s.pane >= 0 && s.pane < len(s.panes) && s.panes[s.pane].terminal() == nil && s.paneFileAt(s.pane).openFile == f
+}
 
 func (s *State) paneFileAt(i int) *paneFileView {
+	if i < 0 || i >= len(s.panes) {
+		return &paneFileView{openFile: &openFile{}, paneState: &paneState{}}
+	}
 	p := &s.panes[i]
-	f := s.fileAt(p.path)
+	path := p.shownPath()
+	if p.terminal() != nil {
+		return &paneFileView{openFile: &openFile{}, paneState: p}
+	}
+	return s.paneFileForPath(i, path)
+}
+
+func (s *State) paneFileForPath(i int, path string) *paneFileView {
+	p := &s.panes[i]
+	f := s.fileAt(path)
 	doc := f.doc.View(p.viewID)
-	return &paneFileView{openFile: f, editorPaneState: p, path: p.path, doc: doc}
+	return &paneFileView{openFile: f, paneState: p, path: path, doc: doc}
 }
 
 func (s *State) fileAt(path string) *openFile {
@@ -93,7 +191,7 @@ func (s *State) viewForFile(f *openFile) *editor.View {
 	}
 	for i := range s.panes {
 		pane := &s.panes[i]
-		if pane.path != f.path && !slices.ContainsFunc(pane.tabs, func(tab editorTab) bool { return tab.path == f.path }) {
+		if !slices.ContainsFunc(pane.tabs, func(tab paneTab) bool { return tab.path == f.path }) {
 			continue
 		}
 		if view := f.doc.View(pane.viewID); view != nil {
@@ -108,7 +206,21 @@ func (s *State) setCurrentFile(f *openFile) {
 		f = &openFile{}
 	}
 	p := s.activePane()
-	p.path = f.path
+	oldPath := p.shownPath()
+	if f.path == "" {
+		p.shown = -1
+		s.lastEditorView = p.viewID
+		s.lastEditorPath = ""
+		return
+	}
+	i := slices.IndexFunc(p.tabs, func(tab paneTab) bool { return tab.terminal == nil && tab.path == f.path })
+	if i < 0 {
+		p.tabs = append(p.tabs, paneTab{path: f.path})
+		i = len(p.tabs) - 1
+	}
+	p.shown = i
+	s.lastEditorView = p.viewID
+	s.lastEditorPath = f.path
 	if f.path != "" && !isPage(f.path) {
 		if current := s.files[f.path]; current != nil {
 			f = current
@@ -117,12 +229,12 @@ func (s *State) setCurrentFile(f *openFile) {
 		}
 		s.ensurePaneView(p, f)
 	}
-	if f.ready() {
+	if f.ready() && oldPath != f.path {
 		f.doc.Checkpoint()
 	}
 }
 
-func (s *State) ensurePaneView(p *editorPaneState, f *openFile) {
+func (s *State) ensurePaneView(p *paneState, f *openFile) {
 	if p == nil || f == nil || !f.ready() {
 		return
 	}
@@ -133,14 +245,14 @@ func (s *State) ensurePaneView(p *editorPaneState, f *openFile) {
 
 func (s *State) ensureViewsForFile(f *openFile) {
 	for i := range s.panes {
-		if s.panes[i].path == f.path {
+		if slices.ContainsFunc(s.panes[i].tabs, func(tab paneTab) bool { return tab.path == f.path && tab.terminal == nil }) {
 			s.ensurePaneView(&s.panes[i], f)
 		}
 	}
 }
 
 func (s *State) nextPaneViewID() int {
-	for id := 1; id <= maxPanes; id++ {
+	for id := 1; id <= maxPanes+maxTermPanes; id++ {
 		found := false
 		for _, p := range s.panes {
 			found = found || p.viewID == id
@@ -154,7 +266,9 @@ func (s *State) nextPaneViewID() int {
 
 // canSplit reports whether the editor has something to show in another
 // pane, and room for it.
-func (s *State) canSplit() bool { return s.activePane().path != "" && len(s.panes) < maxPanes }
+func (s *State) canSplit() bool {
+	return s.activePane().shownPath() != "" && s.filePaneCount() < maxPanes && len(s.panes) < maxPanes+maxTermPanes
+}
 
 // splitEditor opens a pane on zone's side of the active one showing the
 // same file (or page) at the same place (⌘\ right, ⇧⌘\ down).
@@ -165,7 +279,7 @@ func (s *State) splitEditor(zone dropZone) {
 	v := *s.activePane()
 	v.viewID = s.nextPaneViewID()
 	clone := v
-	clone.tabs, clone.tabScroll = []editorTab{{path: v.path}}, tabScroll{}
+	clone.tabs, clone.tabScroll, clone.shown = []paneTab{{path: v.shownPath()}}, tabScroll{}, 0
 	if f := s.currentFile(); f.ready() {
 		f.openFile.doc.CopyView(s.activePane().viewID, clone.viewID)
 	}
@@ -174,16 +288,14 @@ func (s *State) splitEditor(zone dropZone) {
 
 // addPane puts v in a new pane next to pane at (see splitBox.insert) and
 // makes it the active one. Not yet split, the editor becomes pane 0.
-func (s *State) addPane(at int, v editorPaneState, down, before bool) {
+func (s *State) addPane(at int, v paneState, down, before bool) {
 	if len(s.panes) == 0 {
-		s.panes, s.pane = []editorPaneState{{viewID: 1}}, 0
-		if len(s.splits.leavesOf(false)) == 0 {
-			if len(s.splits.refs()) == 0 {
-				s.splits = leafBox(0)
-			} else {
-				ref := s.splits.refs()[0]
-				_ = s.splits.insertRef(ref, splitRef{Pane: 0}, false, true)
-			}
+		s.panes, s.pane = []paneState{{viewID: 1, shown: -1}}, 0
+		if s.splits.empty() {
+			s.splits = leafBox(0)
+		} else {
+			ref := s.splits.refs()[0]
+			_ = s.splits.insertRef(ref, splitRef{Pane: 0}, false, true)
 		}
 		at = 0
 	}
@@ -201,6 +313,8 @@ func (s *State) addPane(at int, v editorPaneState, down, before bool) {
 	s.clampScroll()
 	s.tabRects = nil
 	s.focus.Select(int(PaneEditor))
+	s.lastEditorView = s.activePane().viewID
+	s.lastEditorPath = s.activePane().shownPath()
 }
 
 // activatePane makes pane i the active one.
@@ -222,13 +336,19 @@ func (s *State) activatePane(i int) {
 	}
 	s.rects[idTabs+".content"] = s.rects[paneID(i)+idTabs+".content"]
 	s.rects[idTabs+".view"] = s.rects[paneID(i)+idTabs+".view"]
-	if f := s.currentFile(); f.ready() {
+	if s.activePane().terminal() != nil {
+		s.showTerminal(s.activePane().terminal())
+	} else {
+		s.lastEditorView = s.activePane().viewID
+		s.lastEditorPath = s.activePane().shownPath()
+		s.focus.Select(int(PaneEditor))
+	}
+	if f := s.paneFileAt(i); f.ready() {
 		s.ensurePaneView(s.activePane(), f.openFile)
 		f.openFile.doc.Checkpoint()
 	}
 	s.clampScroll()
 	s.tabRects = nil // the other pane's; this one's come with the next layout
-	s.focus.Select(int(PaneEditor))
 }
 
 // activateNth makes the nth pane in reading order active (⌘1 … ⌘4).
@@ -247,18 +367,26 @@ func (s *State) closeActivePane() {
 	if !s.split() {
 		return
 	}
+	i := s.pane
 	order := s.splits.leaves()
-	next := order[max(slices.Index(order, s.pane)-1, 0)]
-	if next == s.pane {
+	next := order[max(slices.Index(order, i)-1, 0)]
+	if next == i {
 		next = order[1]
 	}
 	s.closeDiffSymbols(s.shownDiff())
-	s.removePane(s.pane)
-	if next > s.pane {
+	s.removePane(i)
+	if next > i {
 		next--
 	}
 	s.pane = next
-	if f := s.currentFile(); f.ready() {
+	if s.activePane().terminal() != nil {
+		s.showTerminal(s.activePane().terminal())
+	} else {
+		s.lastEditorView = s.activePane().viewID
+		s.lastEditorPath = s.activePane().shownPath()
+		s.focus.Select(int(PaneEditor))
+	}
+	if f := s.paneFileAt(s.pane); f.ready() {
 		s.ensurePaneView(s.activePane(), f.openFile)
 		f.openFile.doc.Checkpoint()
 	}
@@ -266,9 +394,6 @@ func (s *State) closeActivePane() {
 	s.tabRects = nil
 	if len(s.panes) == 1 {
 		s.pane = 0
-		if len(s.splits.leavesOf(true)) == 0 {
-			s.splits = leafBox(0)
-		}
 	}
 }
 
@@ -292,13 +417,20 @@ func (s *State) removePane(i int) {
 	s.splits.removeRef(splitRef{Pane: i})
 	clear(s.paneBodies) // renumbered; the next layout has them
 	s.panes = append(s.panes[:i], s.panes[i+1:]...)
+	if len(s.panes) == 0 {
+		s.pane = 0
+	} else if s.pane > i {
+		s.pane--
+	} else if s.pane == i {
+		s.pane = min(i, len(s.panes)-1)
+	}
 }
 
 // tabbed reports whether path has a tab in any pane (its buffer is kept).
 func (s *State) tabbed(path string) bool {
 	for _, v := range s.panes {
 		for _, t := range v.tabs {
-			if t.path == path {
+			if t.terminal == nil && t.path == path {
 				return true
 			}
 		}
@@ -330,11 +462,19 @@ func (s *State) paneMouse(m *flatte.MouseEvent) bool {
 		return false
 	}
 	if m.Button == flatte.MouseWheelUp || m.Button == flatte.MouseWheelDown {
+		if tm := s.panes[i].terminal(); tm != nil {
+			cur := s.terms.cur
+			s.terms.cur = slices.Index(s.terms.list, tm)
+			m.Target = idTermBody
+			s.terminalPress(*m, flatte.Effects[State]{})
+			s.terms.cur = cur
+			return true
+		}
 		lines := m.ScrollLines()
 		if !m.HasPrecise {
 			lines *= wheelLines
 		}
-		if key, isDiff := diffOf(s.panes[i].path); isDiff {
+		if key, isDiff := diffOf(s.panes[i].shownPath()); isDiff {
 			if dv := s.diffs[key]; dv != nil && !dv.loading && dv.err == nil {
 				body := s.paneBodies[i]
 				s.scrollDiffAt(dv, lines, s.sideBySideAt(body.W), body.H)
@@ -361,7 +501,7 @@ func (s *State) paneRows(i int) int {
 // scrollView scrolls inactive pane i by lines.
 func (s *State) scrollView(i int, lines float64) {
 	v := &s.panes[i]
-	f, ok := s.files[v.path]
+	f, ok := s.files[v.shownPath()]
 	if !ok || !f.ready() {
 		return
 	}
@@ -384,17 +524,10 @@ func (s *State) workspaceArea(g bool, p *theme.Palette) layout.Node {
 	}
 	return splitLayout(tree, nil, g, func(ref splitRef, base layout.NodeBase) layout.Node {
 		hint := tabDrop{}
-		if d := s.drop; s.tabDrag.hold.moved && d.term == ref.Term && d.pane == ref.Pane {
+		if d := s.drop; s.tabDrag.hold.moved && d.pane == ref.Pane {
 			hint = d
 		}
-		if d := s.termDrag.drop; s.termDrag.hold.moved && d.term == ref.Term && d.pane == ref.Pane {
-			hint = d
-		}
-		if ref.Term {
-			pane := layout.Col{NodeBase: base, Children: []layout.Node{s.termPaneNode(ref.Pane, g, p)}}
-			return dropHinted(hint, pane, g)
-		}
-		pane := s.paneView(ref.Pane).editorPane(g, p)
+		pane := s.paneView(ref.Pane).node(g, p)
 		box := layout.Col{NodeBase: base, Children: []layout.Node{pane}}
 		return dropHinted(hint, box, g)
 	})
@@ -404,7 +537,58 @@ func (s *State) workspaceTree() splitBox {
 	if s.terms.open {
 		return s.splits
 	}
-	return withoutTerminals(s.splits)
+	return s.withoutTerminalOnly(s.splits)
+}
+
+func (s *State) hasTerminalOnlyPane() bool {
+	for i := range s.panes {
+		if s.panes[i].terminalOnly() {
+			return true
+		}
+	}
+	return false
+}
+
+func (s *State) withoutTerminalOnly(b splitBox) splitBox {
+	return withoutPanes(b, func(i int) bool {
+		return i < 0 || i >= len(s.panes) || s.panes[i].terminalOnly()
+	})
+}
+
+func (s *State) terminalOnlyPanes() []int {
+	var out []int
+	for _, i := range s.splits.leaves() {
+		if i >= 0 && i < len(s.panes) && s.panes[i].terminalOnly() {
+			out = append(out, i)
+		}
+	}
+	return out
+}
+
+func (s *State) firstTerminalPane() int {
+	if panes := s.terminalOnlyPanes(); len(panes) > 0 {
+		return panes[0]
+	}
+	return -1
+}
+
+func (s *State) topRightTerminalPane() int {
+	b := withoutPanes(s.splits, func(i int) bool { return i < 0 || i >= len(s.panes) || !s.panes[i].terminalOnly() })
+	for !b.leaf() {
+		if b.empty() {
+			return -1
+		}
+		if b.Down {
+			b = b.Kids[0]
+		} else {
+			b = b.Kids[len(b.Kids)-1]
+		}
+	}
+	return b.Pane
+}
+
+func (s *State) borderBeforeTerminal(p int) ([]int, int, bool) {
+	return s.splits.borderBeforePane(p)
 }
 
 // splitLayout draws one workspace box at path, with draggable borders.
@@ -466,7 +650,9 @@ func paneFile(path string) *openFile {
 func (s *State) loadPanes(fx flatte.Effects[State]) {
 	paths := make([]string, 0, len(s.panes))
 	for _, v := range s.panes {
-		paths = append(paths, v.path)
+		if v.terminal() == nil {
+			paths = append(paths, v.shownPath())
+		}
 	}
 	for _, p := range paths {
 		if p == "" || isPage(p) {
@@ -480,7 +666,7 @@ func (s *State) loadPanes(fx flatte.Effects[State]) {
 		s.loadFile(p, "file.load:"+p, fx)
 	}
 	for i := range s.panes {
-		if f := s.files[s.panes[i].path]; f != nil {
+		if f := s.files[s.panes[i].shownPath()]; f != nil && s.panes[i].terminal() == nil {
 			s.ensurePaneView(&s.panes[i], f)
 		}
 	}

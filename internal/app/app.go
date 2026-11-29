@@ -58,13 +58,12 @@ type State struct {
 	reloadCleanAfterCheck bool                // a branch was switched during that: look again
 	treeEpoch             uint64              // folder reads made before a file operation are stale
 	jumps                 map[string]place    // where files being opened are to show, by path
-	paneBodies            map[int]layout.Rect // the other panes' code views, by pane, likewise
+	paneBodies            map[int]layout.Rect // the other panes' bodies, by pane, from the last LayoutEvent
 	codeDrag              pointerHold         // a selection drag in the code view
 	fieldDrag             *flatui.TextField   // the field where a selection drag began
 	barDrag               bool                // the editor's scroll bar is held
 	barXDrag              bool                // its sideways one is
 	tabDrag               tabDrag             // a tab held to reorder the strip
-	termDrag              termDrag            // a terminal's tab held
 	// stripTabs is each tab strip's tabs' widths in the last layout, by the
 	// strip's ID: points (tabPoints) or cells.
 	stripTabs  map[string][]float64
@@ -117,10 +116,12 @@ type State struct {
 	diffUnified bool
 	// diffText: show only the line diff (semantic display is the default).
 	diffText bool
-	// panes own the editor's view state; pane is the active pane.
-	panes  []editorPaneState
-	pane   int
-	splits splitBox
+	// panes own both tab kinds and the editor's view state; pane is active.
+	panes          []paneState
+	pane           int
+	lastEditorView int
+	lastEditorPath string
+	splits         splitBox
 	// splitDrag is a border between split panes held; splitRects are the
 	// split boxes' rects from the last layout, by ID.
 	splitDrag  splitDrag
@@ -156,7 +157,7 @@ type State struct {
 
 // New returns the state for a workspace rooted at root.
 func New(root string) *State {
-	s := &State{root: root, deps: defaultDeps(), appearance: flatte.AppearanceDark, dirs: map[string]bool{}, scanning: true, files: map[string]*openFile{}, wraps: &wrapCache{}, diffs: map[string]*diffView{}, changes: map[string]*changeList{}, panes: []editorPaneState{{viewID: 1}}, wide: true}
+	s := &State{root: root, deps: defaultDeps(), appearance: flatte.AppearanceDark, dirs: map[string]bool{}, scanning: true, files: map[string]*openFile{}, wraps: &wrapCache{}, diffs: map[string]*diffView{}, changes: map[string]*changeList{}, panes: []paneState{{viewID: 1, shown: -1}}, wide: true}
 	s.focus.SetCount(int(paneCount))
 	return s
 }
@@ -176,7 +177,8 @@ func NewScanned(root, open string) *State {
 		f := l.openFile(open, err, s.tabStops())
 		if err == nil {
 			s.files[open] = f
-			s.activePane().tabs = []editorTab{{path: open}}
+			s.activePane().tabs = []paneTab{{path: open}}
+			s.activePane().shown = 0
 		}
 		s.setCurrentFile(f)
 		s.focus.Select(int(PaneEditor))
@@ -405,6 +407,10 @@ func (s *State) adoptLayout(rects map[string]layout.Rect, points map[string]layo
 	if s.rects == nil {
 		s.rects = map[string]layout.Rect{}
 	}
+	clear(s.rects)
+	for id, r := range rects {
+		s.rects[id] = r
+	}
 	for _, id := range []string{idTreePane, idSessionsPane, idEditorBar, idTabs + ".view", idTabs + ".content", idSettingsView, idSettingsContent, idSettingsGroups, idSideLeft, idSideRight, idRailLeft, idRailRight, idChangesView, idChangesContent, idAgentsView, idAgentsContent} {
 		if r, ok := rects[id]; ok {
 			s.rects[id] = r
@@ -426,12 +432,25 @@ func (s *State) adoptLayout(rects map[string]layout.Rect, points map[string]layo
 		}
 	}
 	s.tabRects = s.tabRects[:0]
-	for i := 0; ; i++ {
-		r, ok := rects[tabPrefix+strconv.Itoa(i)]
-		if !ok {
-			break
+	for i, pane := range s.panes {
+		prefix := paneID(i)
+		if i == s.pane {
+			prefix = ""
 		}
-		s.tabRects = append(s.tabRects, r)
+		for j := range pane.tabs {
+			id := prefix + tabPrefix + strconv.Itoa(j)
+			if r, ok := rects[id]; ok {
+				s.rects[id] = r
+				if i == s.pane {
+					s.tabRects = append(s.tabRects, r)
+				}
+			}
+		}
+		for _, id := range []string{prefix + idTabs + ".view", prefix + idTabs + ".content"} {
+			if r, ok := rects[id]; ok {
+				s.rects[id] = r
+			}
+		}
 	}
 	if r, ok := rects[idTreeBody]; ok {
 		n := r.H
@@ -443,21 +462,26 @@ func (s *State) adoptLayout(rects map[string]layout.Rect, points map[string]layo
 	}
 	clear(s.paneBodies)
 	for i := range s.panes {
-		if r, ok := rects[paneID(i)+idEditorBody]; ok {
+		prefix := paneID(i)
+		if i == s.pane {
+			prefix = ""
+		}
+		bodyID := prefix + idEditorBody
+		if s.panes[i].terminal() != nil {
+			bodyID = prefix + idTermBody
+		}
+		if r, ok := rects[bodyID]; ok {
 			if s.paneBodies == nil {
 				s.paneBodies = map[int]layout.Rect{}
 			}
 			s.paneBodies[i] = r
 		}
-		for _, id := range []string{paneID(i) + idTabs + ".view", paneID(i) + idTabs + ".content"} {
-			if r, ok := rects[id]; ok {
-				s.rects[id] = r
-			}
-		}
 	}
 	if r, ok := rects[idEditorBody]; ok {
 		s.useBody(r)
 		s.clampScroll()
+	} else if r, ok := rects[idTermBody]; ok {
+		s.useBody(r)
 	}
 	s.adoptTerms(rects, points)
 	s.adoptTabs(rects, points)
@@ -585,7 +609,11 @@ func (s *State) key(k flatte.KeyEvent, fx flatte.Effects[State]) {
 		return
 	}
 	if isTermToggle(k) {
-		s.toggleTerminal(fx)
+		if k.Mod.Contains(flatte.ModCtrl) {
+			s.toggleTerminalFocus(fx)
+		} else {
+			s.toggleTerminal(fx)
+		}
 		return
 	}
 	if s.focused() == PaneTerminal {

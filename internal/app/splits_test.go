@@ -149,8 +149,8 @@ func TestDroppedTabsLeaveNoPaneOnTheWelcome(t *testing.T) {
 		t.Fatalf("a pane shows the welcome view:\n%s", frameText(d.Frame()))
 	}
 	left := s.panes[s.splits.leaves()[0]]
-	if f := s.files[left.path]; left.path != "b.txt" || f == nil || !f.ready() {
-		t.Fatalf("the left pane shows %q (loaded %v)", left.path, f != nil && f.ready())
+	if f := s.files[left.shownPath()]; left.shownPath() != "b.txt" || f == nil || !f.ready() {
+		t.Fatalf("the left pane shows %q (loaded %v)", left.shownPath(), f != nil && f.ready())
 	}
 	// Activating it shows its file, not an empty one.
 	d.Send(cmdChord('1'))
@@ -300,13 +300,13 @@ func TestTrashClosesTabShownInInactivePane(t *testing.T) {
 	d.Send(cmdChord('\\'))
 	d.Settle()
 	openAll(t, d, "b.txt")
-	if s.pane == 0 || s.panes[0].path != "a.txt" || s.activePane().path != "b.txt" {
+	if s.pane == 0 || s.panes[0].shownPath() != "a.txt" || s.activePane().shownPath() != "b.txt" {
 		t.Fatalf("setup: active %d panes %+v", s.pane, s.panes)
 	}
 
 	s.closeTrashed(&treeOperation{kind: treeTrash, root: root, from: "a.txt"}, flatte.Effects[State]{})
 	for i, pane := range s.panes {
-		if pane.path == "a.txt" || slices.ContainsFunc(pane.tabs, func(tab editorTab) bool { return tab.path == "a.txt" }) {
+		if pane.shownPath() == "a.txt" || slices.ContainsFunc(pane.tabs, func(tab paneTab) bool { return tab.terminal == nil && tab.path == "a.txt" }) {
 			t.Fatalf("pane %d retained the trashed tab: %+v", i, pane)
 		}
 	}
@@ -364,7 +364,7 @@ func TestPanesDrawAtTheirOwnSize(t *testing.T) {
 		d.Send(flatte.MouseEvent{X: r.X + 10, Y: r.Y + 10, Button: flatte.MouseWheelDown, Action: flatte.MousePress})
 	}
 	d.Settle()
-	if last, rows := leftCol(); rows != want || last != strconv.Itoa(s.files[s.panes[0].path].doc.Lines()) {
+	if last, rows := leftCol(); rows != want || last != strconv.Itoa(s.files[s.panes[0].shownPath()].doc.Lines()) {
 		t.Errorf("scrolled to the end: %d lines to %s", rows, last)
 	}
 

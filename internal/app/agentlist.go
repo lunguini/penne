@@ -103,8 +103,7 @@ func (s *State) showSession(sess *agent.Session, fx flatte.Effects[State]) {
 		return
 	}
 	s.terms.open = true
-	s.terms.show(tm)
-	s.focus.Select(int(PaneTerminal))
+	s.showTerminal(tm)
 	s.pointAt(tm, fx)
 }
 

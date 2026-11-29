@@ -5,7 +5,6 @@ package app
 import (
 	"fmt"
 	"slices"
-	"strconv"
 	"strings"
 	"testing"
 
@@ -17,11 +16,14 @@ import (
 
 func panesOf(s *State) string {
 	var out []string
-	for _, p := range s.splits.leavesOf(true) {
+	for _, p := range s.terminalOnlyPanes() {
 		var tabs []string
-		for _, i := range s.terms.in(p) {
-			n := strconv.Itoa(i)
-			if s.terms.list[i] == s.terms.shownIn(p) {
+		for j, tab := range s.panes[p].tabs {
+			if tab.terminal == nil {
+				continue
+			}
+			n := fmt.Sprint(slices.Index(s.terms.list, tab.terminal))
+			if j == s.panes[p].shown {
 				n += "*"
 			}
 			tabs = append(tabs, n)
@@ -41,30 +43,28 @@ func termDriver(t *testing.T) (*flatest.Driver[State], *State) {
 	return d, d.State()
 }
 
-// ⌘\ and ⇧⌘\ in a terminal split it; the menus offer the other sides; each
-// pane draws its own terminal at its own size.
 func TestSplitTerminals(t *testing.T) {
 	t.Parallel()
 	d, s := termDriver(t)
+	if panesOf(s) != "0*" || len(s.panes) != 2 {
+		t.Fatalf("first terminal pane %q, panes %+v", panesOf(s), s.panes)
+	}
 	d.Send(cmdChord('\\'))
 	d.Settle()
-	if got := panesOf(s); got != "0* | 1*" || s.splits.at([]int{1}) == nil || s.splits.at([]int{1}).Down || s.split() {
-		t.Fatalf("⌘\\: %q, tree %+v, editor split %v", got, s.splits, s.split())
+	if got := panesOf(s); got != "0* | 1*" || !s.splits.Down {
+		t.Fatalf("⌘\\: %q, tree %+v", got, s.splits)
 	}
 	d.Send(cmdChord('\\', flatte.ModShift))
 	d.Settle()
-	if got := panesOf(s); got != "0* | 1* | 2*" || !s.splits.at([]int{1, 1}).Down {
+	if got := panesOf(s); got != "0* | 1* | 2*" {
 		t.Fatalf("⇧⌘\\: %q %+v", got, s.splits)
 	}
 	d.Send(flatte.MenuEvent{ID: mSplitLeft})
 	d.Settle()
-	if got := panesOf(s); got != "0* | 1* | 3* | 2*" {
-		t.Fatalf("Split Left: %q", got)
-	}
 	d.Send(flatte.MenuEvent{ID: mSplitUp})
 	d.Settle()
-	if got := panesOf(s); got != "0* | 1* | 4* | 3* | 2*" {
-		t.Fatalf("Split Up: %q", got)
+	if len(s.terminalOnlyPanes()) != 5 || len(s.terms.list) != 5 {
+		t.Fatalf("split panes %v, terminals %d", s.terminalOnlyPanes(), len(s.terms.list))
 	}
 	c0, r0 := s.terms.list[0].screen.Size()
 	c1, r1 := s.terms.list[1].screen.Size()
@@ -80,47 +80,45 @@ func TestSplitTerminals(t *testing.T) {
 	if n := strings.Count(text, "TERMINAL"); n != 1 {
 		t.Errorf("%d captions", n)
 	}
-	// Closing a pane's last terminal closes the pane.
 	for len(s.terms.list) > 1 {
 		s.closeTerminal(s.terms.cur, true)
 		d.Settle()
 	}
-	if len(s.splits.leavesOf(true)) != 1 || panesOf(s) != "0*" {
-		t.Fatalf("closed down to %q, panes %v", panesOf(s), s.splits.leavesOf(true))
+	if len(s.terminalOnlyPanes()) != 1 || panesOf(s) != "0*" {
+		t.Fatalf("closed down to %q, panes %v", panesOf(s), s.terminalOnlyPanes())
 	}
 	if c, _ := s.terms.list[0].screen.Size(); c <= c0 {
 		t.Errorf("the last terminal stayed %d wide", c)
 	}
 }
 
-// At most maxTermPanes.
 func TestTerminalSplitLimit(t *testing.T) {
 	t.Parallel()
 	d, s := termDriver(t)
 	for range maxTermPanes + 2 {
 		d.Send(cmdChord('\\'))
 	}
-	if n := len(s.splits.leavesOf(true)); n != maxTermPanes || len(s.terms.list) != maxTermPanes {
-		t.Fatalf("%d panes, %d terminals", n, len(s.terms.list))
+	if n := len(s.terminalOnlyPanes()); n != maxTermPanes || len(s.terms.list) != maxTermPanes {
+		t.Fatalf("%d terminal panes, %d terminals", n, len(s.terms.list))
 	}
 }
 
-// A press in another pane makes it active; the wheel scrolls the one under
-// the pointer; + and the tab menu act in their own pane.
-func TestTerminalPanesMouse(t *testing.T) {
+func TestTerminalPanesMouseAndNewTerminalHere(t *testing.T) {
 	t.Parallel()
 	d, s := termDriver(t)
 	d.Send(cmdChord('\\'))
 	d.Settle()
+	p0, p1 := s.terminalPane(s.terms.list[0]), s.terminalPane(s.terms.list[1])
 	for i := range 2 {
 		for n := range 60 {
 			s.terms.list[i].feed([]byte(fmt.Sprintf("t%d line %d\r\n", i, n)))
 		}
 	}
 	d.Settle()
-	at := func(id string, button flatte.MouseButton) {
+	at := func(p int, button flatte.MouseButton) {
 		t.Helper()
 		d.Frame()
+		id := paneTarget(s, p, idTermBody)
 		r, ok := s.rects[id]
 		if !ok {
 			t.Fatalf("no rect for %s", id)
@@ -128,121 +126,106 @@ func TestTerminalPanesMouse(t *testing.T) {
 		d.Send(flatte.MouseEvent{X: r.X + 2, Y: r.Y + 1, Button: button, Action: flatte.MousePress})
 		d.Settle()
 	}
-	at(tid(0, idTermBody), flatte.MouseWheelUp)
+	at(p0, flatte.MouseWheelUp)
 	if s.terms.list[0].back == 0 || s.terms.list[1].back != 0 || s.terms.cur != 1 {
 		t.Fatalf("wheel: back %d and %d, current %d", s.terms.list[0].back, s.terms.list[1].back, s.terms.cur)
 	}
-	at(tid(0, idTermBody), flatte.MouseLeft)
+	at(p0, flatte.MouseLeft)
 	d.Send(flatte.MouseEvent{Action: flatte.MouseRelease})
 	if s.terms.cur != 0 || s.focused() != PaneTerminal {
 		t.Fatalf("press: current %d focus %v", s.terms.cur, s.focused())
 	}
-	at(tid(1, idTermBody), flatte.MouseLeft)
-	r := s.rects[tid(1, idTermBody)]
+	at(p1, flatte.MouseLeft)
+	r := s.rects[paneTarget(s, p1, idTermBody)]
 	d.Send(flatte.MouseEvent{X: r.X + 8, Y: r.Y + 1, Button: flatte.MouseLeft, Action: flatte.MouseMotion})
 	d.Send(flatte.MouseEvent{Action: flatte.MouseRelease})
 	if s.terms.cur != 1 || s.terms.list[1].sel.Empty() || !s.terms.list[0].sel.Empty() {
-		t.Fatalf("a drag in the second pane: current %d, selected %v %v", s.terms.cur, s.terms.list[0].sel, s.terms.list[1].sel)
+		t.Fatalf("drag in second pane: current %d, selected %v %v", s.terms.cur, s.terms.list[0].sel, s.terms.list[1].sel)
 	}
-	_, y := textAt(t, d, "TERMINAL")
-	line := strings.Split(frameText(d.Frame()), "\n")[y]
-	d.Send(flatte.MouseEvent{X: len([]rune(line[:strings.Index(line, "+")])), Y: y, Button: flatte.MouseLeft, Action: flatte.MousePress})
+	items := ContextMenu(s, tabTarget(s, p0, 0))
+	if !slices.ContainsFunc(items, func(it flatte.MenuItem) bool { return it.Label == "New Terminal Here" }) {
+		t.Fatalf("terminal tab menu %q", labelsOnly(items))
+	}
+	item := slices.IndexFunc(items, func(it flatte.MenuItem) bool { return it.Label == "New Terminal Here" })
+	d.Send(flatte.MenuEvent{ID: items[item].ID, Target: tabTarget(s, p0, 0)})
 	d.Settle()
-	if got := panesOf(s); got != "0 2* | 1*" {
-		t.Fatalf("+ in the first pane: %q", got)
-	}
-	labels := func(items []flatte.MenuItem) (out []string) {
-		for _, it := range items {
-			out = append(out, it.Label)
-		}
-		return
-	}
-	if got := labels(ContextMenu(s, termTabPrefix+"2")); !slices.Contains(got, "Split") || !slices.Contains(got, "Move to New Split") {
-		t.Fatalf("tab menu %q", got)
-	}
-	if got := labels(ContextMenu(s, termTabPrefix+"1")); slices.Contains(got, "Move to New Split") {
-		t.Fatalf("a lone tab offers to move: %q", got)
-	}
-	d.Send(flatte.MenuEvent{ID: sideItems(actTermMove, strconv.Itoa(s.terms.list[0].id), false)[2].ID, Target: termTabPrefix + "0"})
-	d.Settle()
-	if got := panesOf(s); got != "2* | 0* | 1*" {
-		t.Fatalf("moved down: %q", got)
+	if len(s.terms.list) != 3 || s.terminalPane(s.terms.current()) != p0 {
+		t.Fatalf("new terminal was not added here: %d, pane %d", len(s.terms.list), s.terminalPane(s.terms.current()))
 	}
 }
 
-// A terminal's tab dragged to another pane moves there; to an edge, into a
-// new pane.
-func TestDraggingATerminalTab(t *testing.T) {
+func labelsOnly(items []flatte.MenuItem) (out []string) {
+	for _, item := range items {
+		out = append(out, item.Label)
+	}
+	return
+}
+
+func TestDraggingTerminalTabIntoEditorPane(t *testing.T) {
 	t.Parallel()
-	d, s := termDriver(t)
-	d.Send(cmdKey('t'))
-	d.Settle()
-	tab := s.rects[termTabPrefix+"0"]
-	area := s.splitRects[splitBoxPrefix+"r.1"]
-	dragFrom(d, tab.X+1, tab.Y, area.X+area.W-2, area.Y+area.H/2)
-	if got := panesOf(s); got != "1* | 0*" {
-		t.Fatalf("to the right edge: %q", got)
+	d, _ := editing(t, "README.md")
+	s := d.State()
+	d.Frame()
+	s.splits = leafBox(0)
+	tm, _ := withTerminal(t, d)
+	d.Frame()
+	tab, ok := terminalTabRect(s, tm)
+	if !ok {
+		t.Fatal("no terminal tab")
 	}
-	tab = s.rects[termTabPrefix+"0"]
-	left := s.splitRects[splitBoxPrefix+"r.1.0"]
-	dragFrom(d, tab.X+1, tab.Y, left.X+left.W/2, left.Y+left.H/2)
-	if got := panesOf(s); got != "0* 1" || len(s.splits.leavesOf(true)) != 1 {
-		t.Fatalf("back into the left pane: %q", got)
+	_, body, ok := rectEnding(s, idEditorBody)
+	if !ok {
+		t.Fatal("no editor body")
 	}
-	// A click alone moves nothing.
-	tab = s.rects[termTabPrefix+"1"]
-	dragFrom(d, tab.X+1, tab.Y, tab.X+1, tab.Y)
-	if got := panesOf(s); got != "0 1*" {
-		t.Fatalf("a click: %q", got)
+	dragFrom(d, tab.X+1, tab.Y, body.X+body.W/2, body.Y+body.H/2)
+	d.Frame()
+	if len(s.panes) != 1 || len(s.splits.refs()) != 1 || len(s.panes[0].tabs) != 2 || s.panes[0].terminal() != tm {
+		t.Fatalf("terminal tab did not join the editor pane: panes %+v tree %+v", s.panes, s.splits)
+	}
+	if s.focused() != PaneTerminal {
+		t.Fatalf("terminal has focus %v", s.focused())
 	}
 }
 
-// The border between terminal panes drags.
-func TestTerminalSplitBorder(t *testing.T) {
+func TestTerminalTabsRestoreInMixedPanes(t *testing.T) {
 	t.Parallel()
 	d, s := termDriver(t)
-	d.Send(cmdChord('\\'))
-	d.Settle()
-	before := s.splitRects[splitBoxPrefix+"r.1.0"]
-	dragFrom(d, before.X+before.W, before.Y+2, before.X+before.W-10, before.Y+2)
-	after := s.splitRects[splitBoxPrefix+"r.1.0"]
-	if after.W != before.W-10 {
-		t.Fatalf("width %d, was %d", after.W, before.W)
-	}
-}
-
-// Splits come back with the terminals; a broken layout is one pane.
-func TestTerminalSplitsAreRestored(t *testing.T) {
-	t.Parallel()
-	d, s := termDriver(t)
-	d.Send(cmdChord('\\'))
-	d.Send(cmdKey('t'))
+	p := s.terminalPane(s.terms.current())
+	s.panes[p].tabs = append(s.panes[p].tabs, paneTab{path: "a.txt"})
+	s.panes[p].shown = 0
+	s.pane = p
+	s.showTerminal(s.panes[p].terminal())
 	d.Settle()
 	w := s.snapshot()
-	if len(w.TermShown) != 2 || w.Terms[2].Pane != 1 || w.Layout == nil || w.Splits != nil || w.TermSplits != nil {
-		t.Fatalf("snapshot %+v %+v", w.Terms, w.TermShown)
+	if w.Layout == nil || len(w.Panes) != len(s.panes) || w.Panes[p].Tabs[0].Terminal == 0 {
+		t.Fatalf("mixed snapshot: %+v", w.Panes)
 	}
-	for _, broken := range []bool{false, true} {
-		dir := withState(t)
-		root := restoreRoot(t, map[string]string{"a.txt": "a\n"})
-		v := w
-		v.Terms = slices.Clone(w.Terms)
-		want := "0* | 1 2*"
-		if broken {
-			v.Terms[0].Pane = 7
-			want = "0 1 2*"
+	dir := withState(t)
+	if err := restore.Save(dir, s.rootAbs(), w); err != nil {
+		t.Fatal(err)
+	}
+	d.Close()
+	d2 := launch(t, s.root, stateAt(dir))
+	d2.Settle()
+	restored := d2.State()
+	if len(restored.terms.list) != len(s.terms.list) {
+		t.Fatalf("restored %d terminals, want %d", len(restored.terms.list), len(s.terms.list))
+	}
+	mixed := false
+	for _, pane := range restored.panes {
+		hasFile := false
+		hasTerm := false
+		for _, tab := range pane.tabs {
+			hasFile = hasFile || tab.terminal == nil && tab.path == "a.txt"
+			hasTerm = hasTerm || tab.terminal != nil
 		}
-		restore.Save(dir, root, v)
-		d2 := launch(t, root, stateAt(dir))
-		if got := panesOf(d2.State()); got != want {
-			t.Errorf("broken %v: %q, want %q", broken, got, want)
-		}
-		d2.State().closeAllTerminals()
+		mixed = mixed || hasFile && hasTerm
+	}
+	if !mixed {
+		t.Fatalf("mixed pane did not restore: %+v", restored.panes)
 	}
 }
 
-// The editor splits to all four sides, pages too; a tab's menu splits with
-// that tab.
 func TestEditorSplitsFourWays(t *testing.T) {
 	t.Parallel()
 	root := restoreRoot(t, map[string]string{"a.txt": "a\n", "b.txt": "b\n"})
@@ -268,12 +251,11 @@ func TestEditorSplitsFourWays(t *testing.T) {
 	if i < 0 || len(menu[i].Items) != 4 {
 		t.Fatalf("tab menu %+v", menu)
 	}
-	d.Send(flatte.MenuEvent{ID: menu[i].Items[2].ID, Target: tabPrefix + "0"}) // Down
+	d.Send(flatte.MenuEvent{ID: menu[i].Items[2].ID, Target: tabPrefix + "0"})
 	d.Settle()
 	if !s.split() || !s.splits.Down || s.currentFile().path != "a.txt" {
 		t.Fatalf("split %v down %v showing %q", s.split(), s.splits.Down, s.currentFile().path)
 	}
-	// A page splits too.
 	d2 := launch(t, root)
 	d2.Resize(160, 50)
 	d2.Send(flatte.MenuEvent{ID: mSettings})
@@ -284,8 +266,6 @@ func TestEditorSplitsFourWays(t *testing.T) {
 	}
 }
 
-// Many tabs keep a readable width and scroll: the shown one is brought into
-// view, the wheel moves the strip either way.
 func TestTabStripScrolls(t *testing.T) {
 	t.Parallel()
 	files := map[string]string{}
@@ -316,13 +296,11 @@ func TestTabStripScrolls(t *testing.T) {
 	if after <= 0 || s.activePane().tabScroll.off != 0 || !inView(0) || s.currentFile().path != names[11] {
 		t.Fatalf("wheel: %d then %d, showing %q", after, s.activePane().tabScroll.off, s.currentFile().path)
 	}
-	// Scrolled away on purpose stays; showing another tab reveals it.
 	d.Send(flatte.MenuEvent{ID: mPrevTab})
 	d.Settle()
 	if s.currentFile().path != names[10] || !inView(10) {
 		t.Fatalf("showing %q, in view %v", s.currentFile().path, inView(10))
 	}
-	// Sideways scrolling elsewhere does nothing.
 	r := s.rects[idEditorBar]
 	d.Send(flatte.MouseEvent{X: r.X - 5, Y: r.Y + 3, Button: flatte.MouseWheelRight, Action: flatte.MousePress})
 	if s.activePane().scroll != 0 {

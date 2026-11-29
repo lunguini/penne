@@ -57,7 +57,7 @@ func (s *State) frameCursorStyle() *flatte.CursorStyle {
 			return cursorStyleOf(c.Editor.Cursor, c.Editor.SteadyCursor)
 		}
 	case PaneTerminal:
-		if s.terms.open && s.terms.shownIn(s.terms.pane()) != nil {
+		if s.pane >= 0 && s.pane < len(s.panes) && s.panes[s.pane].terminal() != nil {
 			return cursorStyleOf(c.Terminal.Cursor, c.Terminal.SteadyCursor)
 		}
 	}

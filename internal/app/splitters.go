@@ -246,7 +246,7 @@ func vsplit(id string, g bool) layout.Node {
 // hsplit is a draggable horizontal border between workspace boxes.
 func hsplit(id string, g bool) layout.Node {
 	if !g {
-		return hrule(g)
+		return rule{NodeBase: layout.NodeBase{W: layout.Grow(1), H: layout.Fixed(1)}, glyph: "─", across: true}
 	}
 	return layout.Col{NodeBase: layout.NodeBase{ID: id, W: layout.Grow(1), H: layout.Points(paneGapPoints), Box: layout.Box{Resize: layout.ResizeRows}}}
 }

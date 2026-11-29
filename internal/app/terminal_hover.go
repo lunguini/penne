@@ -29,15 +29,22 @@ func (s *State) refreshTerminalHover() {
 	if !t.pointerSet || !t.mods.Contains(flatte.ModSuper) {
 		return
 	}
-	pane, base := termPaneOf(t.pointer.Target)
+	pane, base, other := paneOf(t.pointer.Target)
+	if !other {
+		pane = s.pane
+	}
 	if base != idTermBody {
 		return
 	}
-	tm := t.shownIn(pane)
+	tm := s.terminalAtPane(pane)
 	if tm == nil {
 		return
 	}
-	r, ok := s.rects[tid(pane, idTermBody)]
+	id := paneID(pane) + idTermBody
+	if pane == s.pane {
+		id = idTermBody
+	}
+	r, ok := s.rects[id]
 	if !ok {
 		r = t.pointer.TargetRect
 	}

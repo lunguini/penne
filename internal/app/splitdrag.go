@@ -10,8 +10,6 @@ import (
 	"github.com/lunguini/penne/internal/editor"
 )
 
-// splitDrag is a border between two split boxes held: the boxes' sizes
-// along the split and their weights when the press came, and where it was.
 type splitDrag struct {
 	hold   pointerHold
 	path   []int
@@ -22,19 +20,18 @@ type splitDrag struct {
 	wa, wb float64
 }
 
-// Smallest split box a border drag leaves, in columns and lines.
 const (
 	minSplitCols  = 12
 	minSplitLines = 4
 )
 
-// startSplitBorder takes a press on a border between split boxes: a drag
-// moves it, a double-click shares the room evenly. It reports whether the
-// press was on one.
 func (s *State) startSplitBorder(m flatte.MouseEvent) bool {
 	target := m.Target
-	if p, base := termPaneOf(target); base == idTermHeader {
-		path, i, ok := s.splits.borderBeforeTerminal(p)
+	if p, base, other := paneOf(target); base == idTermHeader {
+		if !other {
+			p = s.pane
+		}
+		path, i, ok := s.borderBeforeTerminal(p)
 		if !ok {
 			return false
 		}
@@ -52,7 +49,7 @@ func (s *State) startSplitBorder(m flatte.MouseEvent) bool {
 	actualPath := path
 	if !s.terms.open {
 		var ok bool
-		actualPath, ok = s.splits.pathOfVisible(path)
+		actualPath, ok = s.splits.pathOfVisible(path, func(p int) bool { return p >= len(s.panes) || s.panes[p].terminalOnly() })
 		if !ok {
 			return true
 		}
@@ -63,7 +60,7 @@ func (s *State) startSplitBorder(m flatte.MouseEvent) bool {
 	}
 	left, right := i-1, i
 	if !s.terms.open {
-		children := box.visibleChildren()
+		children := box.visibleChildren(func(p int) bool { return p >= len(s.panes) || s.panes[p].terminalOnly() })
 		if i >= len(children) {
 			return true
 		}
@@ -86,7 +83,6 @@ func (s *State) startSplitBorder(m flatte.MouseEvent) bool {
 	return true
 }
 
-// dragSplitBorder follows the pointer with a held border.
 func (s *State) dragSplitBorder(m flatte.MouseEvent) {
 	d := s.splitDrag
 	if !d.hold.move(m) {
@@ -111,8 +107,6 @@ func (s *State) dragSplitBorder(m flatte.MouseEvent) {
 	box.Kids[d.right].Weight = w - box.Kids[d.left].Weight
 }
 
-// dropZone is where a dragged tab would land on a pane: into it, or a new
-// split on one of its sides.
 type dropZone int
 
 const (
@@ -124,18 +118,13 @@ const (
 	dropBottom
 )
 
-// tabDrop is the pane and zone under a tab dragged off the strip.
 type tabDrop struct {
 	pane int
-	term bool
 	zone dropZone
 }
 
-// dropEdge is how far into a pane, as a share of its size, its edges take a
-// tab to make a new split.
 const dropEdge = 0.25
 
-// zoneAt is the pane of the workspace tree at (x, y) and its drop zone.
 func (s *State) zoneAt(tree splitBox, x, y float64) (splitRef, dropZone) {
 	for _, ref := range tree.refs() {
 		path, ok := tree.pathOfRef(ref)
@@ -162,53 +151,104 @@ func (s *State) zoneAt(tree splitBox, x, y float64) (splitRef, dropZone) {
 	return splitRef{}, dropNone
 }
 
-// dropAt is where the dragged tab would land at (x, y).
 func (s *State) dropAt(x, y float64) tabDrop {
 	ref, zone := s.zoneAt(s.workspaceTree(), x, y)
-	if zone == dropInto && (ref.Term || ref.Pane == s.pane) {
-		return tabDrop{} // its own pane: the strip reorders
+	if zone == dropInto && ref.Pane == s.pane {
+		return tabDrop{}
 	}
-	if zone == dropNone || zone != dropInto && (len(s.activeTabs()) < 2 && !ref.Term && ref.Pane == s.pane || len(s.panes) >= maxPanes) {
-		return tabDrop{} // nowhere, a lone tab beside its own pane, or no room
+	if zone == dropNone {
+		return tabDrop{}
 	}
-	return tabDrop{pane: ref.Pane, term: ref.Term, zone: zone}
+	if zone != dropInto && len(s.activeTabs()) < 2 && ref.Pane == s.pane {
+		return tabDrop{}
+	}
+	if zone != dropInto {
+		if !s.canSplitDroppedTab(s.activeTabs()[s.tabDrag.at]) {
+			return tabDrop{}
+		}
+	}
+	return tabDrop{pane: ref.Pane, zone: zone}
 }
 
-// dropTab moves the dragged tab where s.drop says: into another pane, or
-// into a new split beside one. A pane left without tabs closes.
+func (s *State) canSplitDroppedTab(tab paneTab) bool {
+	source := s.activePane()
+	removesSource := len(source.tabs) == 1
+	newPanes := len(s.panes)
+	if !removesSource {
+		newPanes++
+	}
+	if newPanes > maxPanes+maxTermPanes {
+		return false
+	}
+	if tab.terminal == nil {
+		count := s.filePaneCount()
+		if removesSource {
+			count--
+		}
+		return count < maxPanes
+	}
+	count := len(s.terminalOnlyPanes())
+	if source.terminalOnly() && removesSource {
+		count--
+	}
+	return count < maxTermPanes
+}
+
 func (s *State) dropTab() {
 	g, d := s.tabDrag, s.drop
-	if !s.canDropTab(g, d) {
+	if d.zone == dropNone || g.at < 0 || g.at >= len(s.activeTabs()) || d.pane < 0 || d.pane >= len(s.panes) {
 		return
 	}
-	tab := s.activeTabs()[g.at]
-	from := s.pane
+	from, tab := s.pane, s.activeTabs()[g.at]
 	source := s.panes[from]
-	rest := slices.Delete(slices.Clone(source.tabs), g.at, g.at+1)
+	wasShown := source.shown == g.at
 	sels, primary := s.selectionsForTab(tab.path, source.viewID)
-	moved := movedPane(source, tab)
-	var to int
-	if d.zone == dropInto {
-		to = s.dropTabInto(d.pane, from, g.at, tab, source, rest, moved, sels, primary)
+	source.tabs = slices.Delete(slices.Clone(source.tabs), g.at, g.at+1)
+	if len(source.tabs) == 0 {
+		s.removePane(from)
+		if d.pane > from {
+			d.pane--
+		}
 	} else {
-		var ok bool
-		to, ok = s.dropTabBeside(d, from, g.at, tab, source, rest, moved, sels, primary)
-		if !ok {
+		if source.shown == g.at {
+			source.shown = min(g.at, len(source.tabs)-1)
+		} else if source.shown > g.at {
+			source.shown--
+		}
+		s.panes[from] = source
+	}
+	to := d.pane
+	if d.zone != dropInto {
+		to = len(s.panes)
+		moved := paneState{tabs: []paneTab{tab}, shown: 0, viewID: s.nextPaneViewID()}
+		if tab.terminal == nil && wasShown {
+			moved.scroll, moved.frac, moved.left, moved.col = source.scroll, source.frac, source.left, source.col
+		}
+		s.panes = append(s.panes, moved)
+		if !s.splits.insertRef(splitRef{Pane: d.pane}, splitRef{Pane: to}, d.zone == dropTop || d.zone == dropBottom, d.zone == dropLeft || d.zone == dropTop) {
+			s.removePane(to)
 			return
 		}
 	}
-	s.focusDroppedTab(to)
-}
-
-func (s *State) canDropTab(g tabDrag, d tabDrop) bool {
-	if d.zone == dropNone || g.at < 0 || g.at >= len(s.activeTabs()) {
-		return false
+	dest := &s.panes[to]
+	index := -1
+	if tab.terminal == nil {
+		index = slices.IndexFunc(dest.tabs, func(other paneTab) bool { return other.terminal == nil && other.path == tab.path })
 	}
-	if d.zone == dropInto {
-		return !d.term && d.pane >= 0 && d.pane < len(s.panes) && d.pane != s.pane
+	if index < 0 {
+		if tab.terminal == nil && wasShown && dest.shownPath() != tab.path {
+			dest.scroll, dest.frac, dest.left, dest.col = source.scroll, source.frac, source.left, source.col
+		}
+		dest.tabs = append(dest.tabs, tab)
+		index = len(dest.tabs) - 1
 	}
-	_, ok := s.splits.pathOfRef(splitRef{Pane: d.pane, Term: d.term})
-	return ok
+	dest.shown = index
+	if tab.terminal == nil {
+		s.seedPaneView(tab.path, source.viewID, dest.viewID, sels, primary)
+	}
+	s.pane = to
+	s.activateShownTab(to)
+	s.tabRects = nil
 }
 
 func (s *State) selectionsForTab(path string, viewID int) ([]editor.Sel, int) {
@@ -222,28 +262,6 @@ func (s *State) selectionsForTab(path string, viewID int) ([]editor.Sel, int) {
 	return f.doc.SelsForView(viewID)
 }
 
-func movedPane(source editorPaneState, tab editorTab) editorPaneState {
-	moved := source
-	moved.tabs, moved.path = []editorTab{tab}, tab.path
-	if source.path != tab.path {
-		moved.scroll, moved.frac, moved.left, moved.col = 0, 0, 0, 0
-	}
-	return moved
-}
-
-func (s *State) sourcePaneAfterDrop(from, at int, source editorPaneState, rest []editorTab) {
-	if len(rest) == 0 {
-		return
-	}
-	oldPath := source.path
-	source.tabs = rest
-	source.path = rest[min(at, len(rest)-1)].path
-	if source.path != oldPath {
-		source.scroll, source.frac, source.left, source.col = 0, 0, 0, 0
-	}
-	s.panes[from] = source
-}
-
 func (s *State) seedPaneView(path string, from, to int, sels []editor.Sel, primary int) {
 	if f := s.files[path]; f != nil && f.ready() && !f.doc.HasView(to) {
 		f.doc.AddView(to, from)
@@ -251,66 +269,6 @@ func (s *State) seedPaneView(path string, from, to int, sels []editor.Sel, prima
 	}
 }
 
-func (s *State) dropTabInto(to, from, at int, tab editorTab, source editorPaneState, rest []editorTab, moved editorPaneState, sels []editor.Sel, primary int) int {
-	if len(rest) == 0 {
-		s.removePane(from)
-		if to > from {
-			to--
-		}
-	} else {
-		s.sourcePaneAfterDrop(from, at, source, rest)
-	}
-	dest := &s.panes[to]
-	if !slices.ContainsFunc(dest.tabs, func(t editorTab) bool { return t.path == tab.path }) {
-		dest.tabs = append(dest.tabs, tab)
-	}
-	if dest.path != tab.path {
-		dest.scroll, dest.frac, dest.left, dest.col = moved.scroll, moved.frac, moved.left, moved.col
-	}
-	dest.path = moved.path
-	s.seedPaneView(tab.path, source.viewID, dest.viewID, sels, primary)
-	return to
-}
-
-func (s *State) dropTabBeside(d tabDrop, from, at int, tab editorTab, source editorPaneState, rest []editorTab, moved editorPaneState, sels []editor.Sel, primary int) (int, bool) {
-	if len(rest) == 0 {
-		s.removePane(from)
-		if d.pane > from {
-			d.pane--
-		}
-	} else {
-		s.sourcePaneAfterDrop(from, at, source, rest)
-	}
-	moved.viewID = s.nextPaneViewID()
-	s.seedPaneView(tab.path, source.viewID, moved.viewID, sels, primary)
-	n := len(s.panes)
-	s.panes = append(s.panes, moved)
-	if !s.splits.insertRef(splitRef{Pane: d.pane, Term: d.term}, splitRef{Pane: n}, d.zone == dropTop || d.zone == dropBottom, d.zone == dropLeft || d.zone == dropTop) {
-		s.removePane(n)
-		return 0, false
-	}
-	return n, true
-}
-
-func (s *State) focusDroppedTab(to int) {
-	s.pane = to
-	if f := s.currentFile(); f.ready() {
-		s.ensurePaneView(s.activePane(), f.openFile)
-		f.openFile.doc.Checkpoint()
-	}
-	s.clampScroll()
-	s.tabRects = nil
-	s.focus.Select(int(PaneEditor))
-	if len(s.panes) == 1 {
-		s.pane = 0
-		if len(s.splits.leavesOf(true)) == 0 {
-			s.splits = leafBox(0)
-		}
-	}
-}
-
-// dropHinted is a pane's box with an accent bar where a dragged tab would
-// land on it, d (a window only; a terminal just drops).
 func dropHinted(d tabDrop, box layout.Col, g bool) layout.Node {
 	if !g || d.zone == dropNone {
 		return box
@@ -334,7 +292,6 @@ func dropHinted(d tabDrop, box layout.Col, g bool) layout.Node {
 	case dropBottom:
 		return layout.Col{NodeBase: outer, Children: []layout.Node{box, bar(true)}}
 	}
-	// Into the pane: a frame of bars.
 	return layout.Col{NodeBase: outer, Children: []layout.Node{
 		bar(true),
 		layout.Row{NodeBase: layout.NodeBase{W: layout.Grow(1), H: layout.Grow(1)}, Children: []layout.Node{bar(false), box, bar(false)}},
@@ -342,5 +299,4 @@ func dropHinted(d tabDrop, box layout.Col, g bool) layout.Node {
 	}}
 }
 
-// dropBarPoints is a drop hint bar's thickness.
 const dropBarPoints = 3

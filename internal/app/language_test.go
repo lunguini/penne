@@ -87,7 +87,7 @@ func TestLanguageChoiceFiltersAndRehighlightsWithoutEditing(t *testing.T) {
 	if s.restore.languages["sample.go"] != "python" {
 		t.Fatalf("file choice not in workspace state: %v", s.restore.languages)
 	}
-	if s.panes[0].path != "sample.go" || s.files[s.panes[0].path] != f {
+	if s.panes[0].shownPath() != "sample.go" || s.files[s.panes[0].shownPath()] != f {
 		t.Fatal("split pane does not share the rehighlighted file")
 	}
 }

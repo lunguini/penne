@@ -37,8 +37,10 @@ func TestAgentsPaneShowsReportedSessions(t *testing.T) {
 		}
 	}
 	// Clicking a session shows the terminal it runs in.
-	s.terms.list = []*terminal{fakeTerminal(t), fakeTerminal(t)}
-	s.terms.list[0].id, s.terms.list[1].id = 0, 1
+	one, two := fakeTerminal(t), fakeTerminal(t)
+	one.id, two.id = 0, 1
+	addFakeTerminal(s, one)
+	addFakeTerminal(s, two)
 	if !s.agentClick(flatte.MouseEvent{Target: agentPrefix + "asks", Clicks: 1}, flatte.Effects[State]{}) {
 		t.Fatal("session row not handled")
 	}

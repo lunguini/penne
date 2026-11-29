@@ -188,9 +188,9 @@ func (s *State) splitItems(term bool) []flatte.MenuItem {
 }
 
 func (s *State) splitItemsAt(path string, term bool) []flatte.MenuItem {
-	what, off := "Editor", path == "" || len(s.panes) >= maxPanes
+	what, off := "Editor", path == "" || s.filePaneCount() >= maxPanes
 	if term {
-		what, off = "Terminal", len(s.splits.leavesOf(true)) >= maxTermPanes
+		what, off = "Terminal", len(s.terminalOnlyPanes()) >= maxTermPanes
 	}
 	return []flatte.MenuItem{
 		{ID: mSplit, Label: "Split " + what + " Right", Keys: []flatte.KeyEvent{cmdChord('\\')}, Disabled: off},
@@ -367,11 +367,7 @@ func (s *State) menu(id string, fx flatte.Effects[State]) {
 		s.hideSessions = !s.hideSessions
 		s.leaveHidden()
 	case mToggleTerm:
-		if s.terms.open {
-			s.hideTerminal()
-		} else {
-			s.toggleTerminal(fx)
-		}
+		s.toggleTerminal(fx)
 	case mNewTerm:
 		s.terms.open = true
 		s.newTerminal(fx)
@@ -392,7 +388,7 @@ func (s *State) visible(p Pane) bool {
 	case PaneSessions:
 		return !s.hideSessions && s.wide
 	case PaneTerminal:
-		return s.terms.open
+		return s.terms.open || s.pane >= 0 && s.pane < len(s.panes) && s.panes[s.pane].terminal() != nil && !s.panes[s.pane].terminalOnly()
 	}
 	return true
 }
@@ -400,6 +396,12 @@ func (s *State) visible(p Pane) bool {
 // leaveHidden moves focus off a pane that was just hidden.
 func (s *State) leaveHidden() {
 	if !s.visible(s.focused()) {
-		s.focus.Select(int(PaneEditor))
+		if p := s.editorPaneIndex(); p >= 0 && p < len(s.panes) && s.panes[p].shownPath() != "" {
+			s.pane = p
+			s.lastEditorView = s.panes[p].viewID
+			s.focus.Select(int(PaneEditor))
+		} else {
+			s.focus.Select(int(PaneTree))
+		}
 	}
 }

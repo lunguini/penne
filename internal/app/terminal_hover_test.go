@@ -68,7 +68,8 @@ func TestALargeTerminalReflowsOnceTheSizeSettles(t *testing.T) {
 	s := d.State()
 	tm, _ := withTerminal(t, d)
 	cols, rows := tm.screen.Size()
-	s.adoptTermSize(s.terms.pane(), layout.Rect{W: cols - 2, H: rows})
+	p := s.terminalPane(tm)
+	s.adoptTermSize(p, layout.Rect{W: cols - 2, H: rows})
 	if c, _ := tm.screen.Size(); c != cols-2 {
 		t.Fatalf("a short terminal waited: %d columns, want %d", c, cols-2)
 	}
@@ -76,7 +77,7 @@ func TestALargeTerminalReflowsOnceTheSizeSettles(t *testing.T) {
 		tm.screen.Feed([]byte("a line\r\n"))
 	}
 	for _, w := range []int{cols - 6, cols - 4} { // two frames of a drag
-		s.adoptTermSize(s.terms.pane(), layout.Rect{W: w, H: rows})
+		s.adoptTermSize(p, layout.Rect{W: w, H: rows})
 		d.Send(flatte.LayoutEvent{})
 	}
 	if c, _ := tm.screen.Size(); c != cols-2 {

@@ -183,7 +183,19 @@ func (s *State) switchWorkspace(root, open string, fx flatte.Effects[State]) {
 	s.diffs = map[string]*diffView{}
 	s.changes = map[string]*changeList{}
 	s.treeEdit, s.fileOp, s.emptyDirs = nil, nil, nil
-	s.panes, s.pane = []editorPaneState{{viewID: 1}}, 0
+	s.panes, s.pane, s.lastEditorView, s.lastEditorPath = []paneState{{viewID: 1, shown: -1}}, 0, 1, ""
+	s.splits = leafBox(0)
+	if len(s.terms.list) > 0 {
+		p := s.ensureTerminalLeaf()
+		if p >= 0 {
+			for _, tm := range s.terms.list {
+				s.panes[p].tabs = append(s.panes[p].tabs, paneTab{terminal: tm})
+			}
+			s.panes[p].shown = min(max(s.terms.cur, 0), len(s.panes[p].tabs)-1)
+		}
+	} else {
+		s.terms.open = false
+	}
 	s.setActiveTabs(nil)
 	s.setCurrentFile(&openFile{})
 	s.folders = nil

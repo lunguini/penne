@@ -1,31 +1,26 @@
 package app
 
 import (
+	"strconv"
 	"strings"
 
 	"github.com/lunguini/flatte"
 	"github.com/lunguini/flatte/flatui/layout"
 )
 
-// tabScroll is how far a tab strip is scrolled, in columns, the trackpad
-// scrolling not yet a column, and the tab last brought into view.
 type tabScroll struct {
 	off        int
 	wheel      float64
-	seen       string // the tab
-	start, end int    // and where it was, in the strip's content
+	seen       string
+	start, end int
 	hold       *tabHold
 }
 
-// wheelCols is how many columns a wheel notch scrolls a strip, lineCols how
-// many a line of a trackpad's vertical scrolling does.
 const (
 	wheelCols = 8
 	lineCols  = 2.5
 )
 
-// by scrolls the strip with a wheel event; either way of the wheel moves
-// it, as a mouse without a sideways wheel needs.
 func (c *tabScroll) by(m flatte.MouseEvent, view, content layout.Rect) {
 	cols := m.ScrollLines()
 	switch {
@@ -40,7 +35,6 @@ func (c *tabScroll) by(m flatte.MouseEvent, view, content layout.Rect) {
 	c.off = layout.ClampScroll(c.off+n, view.W, content.W)
 }
 
-// reveal brings tab id, at r, into view, once for each place it takes.
 func (c *tabScroll) reveal(id string, r, view, content layout.Rect) {
 	start := r.X - content.X
 	end := start + r.W
@@ -51,32 +45,20 @@ func (c *tabScroll) reveal(id string, r, view, content layout.Rect) {
 	c.off = layout.ClampScroll(layout.ScrollToShow(c.off, view.W, start, end), view.W, content.W)
 }
 
-// scrollTabs handles a wheel over a tab strip, the editor's or a
-// terminal's; it reports whether it was over one.
 func (s *State) scrollTabs(m flatte.MouseEvent) bool {
 	i, base, other := paneOf(m.Target)
-	if strings.HasPrefix(base, tabPrefix) || strings.HasPrefix(base, tabClosPrefix) || base == idTabs || base == idTabs+".view" || base == idTabs+".content" {
-		pre, c := "", &s.activePane().tabScroll
-		if other {
-			if i >= len(s.panes) {
-				return true
-			}
-			pre, c = paneID(i), &s.panes[i].tabScroll
-		}
-		c.by(m, s.rects[pre+idTabs+".view"], s.rects[pre+idTabs+".content"])
+	if _, ok := rowOf(base, tabPrefix); !ok && !strings.HasPrefix(base, tabClosPrefix) && base != idTabs && base != idTabs+".view" && base != idTabs+".content" {
+		return false
+	}
+	if other && (i < 0 || i >= len(s.panes)) {
 		return true
 	}
-	p, base := termPaneOf(m.Target)
-	for _, prefix := range []string{termTabPrefix, termXPrefix} {
-		if n, ok := rowOf(base, prefix); ok && n < len(s.terms.list) {
-			p, base = s.terms.list[n].pane, idTermTabs
-		}
+	prefix, pane := "", s.pane
+	if other {
+		prefix, pane = paneID(i), i
 	}
-	if base == idTermTabs || base == idTermTabs+".view" || base == idTermTabs+".content" {
-		s.terms.at(p).scroll.by(m, s.rects[tid(p, idTermTabs+".view")], s.rects[tid(p, idTermTabs+".content")])
-		return true
-	}
-	return false
+	s.panes[pane].tabScroll.by(m, s.rects[prefix+idTabs+".view"], s.rects[prefix+idTabs+".content"])
+	return true
 }
 
 func (s *State) mouseTabScroll(m flatte.MouseEvent) bool {
@@ -88,21 +70,21 @@ func (s *State) mouseTabScroll(m flatte.MouseEvent) bool {
 	return (across || wheel && m.Mod.Contains(flatte.ModShift)) && s.scrollAcross(m) || across
 }
 
-// revealTabs keeps the shown tabs in view, as they change and as a layout
-// tells where they are.
 func (s *State) revealTabs() {
-	if i := s.tabIndex(s.currentFile().path); i >= 0 && len(s.tabRects) == len(s.activeTabs()) {
-		s.activePane().tabScroll.reveal(s.currentFile().path, s.tabRects[i], s.rects[idTabs+".view"], s.rects[idTabs+".content"])
-	}
-	t := &s.terms
-	for _, p := range s.splits.leavesOf(true) {
-		tm := t.shownIn(p)
-		if tm == nil {
+	for i := range s.panes {
+		pane := &s.panes[i]
+		if pane.shown < 0 || pane.shown >= len(pane.tabs) {
 			continue
 		}
-		id := s.termTabID(tm)
-		if r, ok := s.rects[id]; ok {
-			t.at(p).scroll.reveal(id, r, s.rects[tid(p, idTermTabs+".view")], s.rects[tid(p, idTermTabs+".content")])
+		prefix := paneID(i)
+		if i == s.pane {
+			prefix = ""
 		}
+		id := prefix + tabPrefix + strconv.Itoa(pane.shown)
+		r, ok := s.rects[id]
+		if !ok {
+			continue
+		}
+		pane.tabScroll.reveal(id, r, s.rects[prefix+idTabs+".view"], s.rects[prefix+idTabs+".content"])
 	}
 }

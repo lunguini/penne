@@ -6,10 +6,10 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"slices"
 	"time"
 
 	"github.com/lunguini/flatte"
-	"github.com/lunguini/flatte/flatui/kit"
 	"github.com/lunguini/flatte/flatui/layout"
 
 	"github.com/lunguini/penne/internal/term"
@@ -22,7 +22,7 @@ const (
 	idTermHeader = "term.header"
 )
 
-// terminal is one shell in a workspace pane: its process, the screen output
+// terminal is one shell: its process, the screen output
 // draws, and the scope its output stream and exit watch run in (cancelled
 // when it is closed).
 type terminal struct {
@@ -31,7 +31,6 @@ type terminal struct {
 	screen  *term.Screen
 	proc    *term.Proc
 	scope   *flatte.Scope
-	pane    int // the terminal pane it is in
 	exited  bool
 	code    int
 	err     error // failed to start
@@ -90,7 +89,7 @@ func (tm *terminal) scrollBack(n int) {
 	tm.back = min(max(tm.back+n, 0), tm.screen.Scrollback())
 }
 
-// terminals holds the terminal panes, current terminal, and open state.
+// terminals holds terminal processes, the most recently shown one, and panel state.
 type terminals struct {
 	reflow     *flatte.Scope // the pending reflow of large terminals (reflowLater)
 	reflowDue  bool          // a terminal waits for one
@@ -99,9 +98,6 @@ type terminals struct {
 	cur        int
 	nextID     int
 	cols, rows int // the active pane's size
-
-	// panes are terminal-specific state; the workspace tree arranges them.
-	panes []termPane
 
 	hover      *terminal
 	hoverSpan  term.Span
@@ -137,24 +133,72 @@ func shellFor(setting string) []string {
 // toggleTerminal opens the terminal panes if needed and focuses them.
 func (s *State) toggleTerminal(fx flatte.Effects[State]) {
 	t := &s.terms
-	switch {
-	case s.focused() == PaneTerminal:
-		s.focus.Select(int(PaneEditor))
+	if t.open {
+		s.hideTerminal()
 		return
-	case !t.open:
-		t.open = true
 	}
-	if len(t.list) == 0 {
+	t.open = true
+	if s.firstTerminalPane() < 0 {
 		s.newTerminal(fx)
+		return
 	}
-	s.focus.Select(int(PaneTerminal))
+	p := s.firstTerminalPane()
+	if tm := s.terminalAtPane(p); tm != nil {
+		s.showTerminal(tm)
+	}
+}
+
+func (s *State) toggleTerminalFocus(fx flatte.Effects[State]) {
+	if s.focused() == PaneTerminal {
+		p := s.editorPaneIndex()
+		if p >= 0 && p < len(s.panes) {
+			pane := &s.panes[p]
+			for i, tab := range pane.tabs {
+				if tab.terminal == nil {
+					pane.shown = i
+					break
+				}
+			}
+			s.pane = p
+			s.lastEditorView = pane.viewID
+			s.lastEditorPath = pane.shownPath()
+			s.focus.Select(int(PaneEditor))
+			s.tabRects = nil
+			return
+		}
+		s.focus.Select(int(PaneTree))
+		return
+	}
+	if !s.terms.open {
+		s.terms.open = true
+	}
+	if s.firstTerminalPane() < 0 {
+		s.newTerminal(fx)
+		return
+	}
+	s.showTerminal(s.terminalAtPane(s.firstTerminalPane()))
 }
 
 // hideTerminal hides the panes; their shells keep running.
 func (s *State) hideTerminal() {
 	s.terms.open = false
+	if s.pane < 0 || s.pane >= len(s.panes) || !s.panes[s.pane].terminalOnly() {
+		return
+	}
+	// Focus moves to a pane that stays: one showing a file first, else a
+	// mixed one as it is (its shown tab untouched).
+	target := -1
+	for i := range s.panes {
+		if p := &s.panes[i]; !p.terminalOnly() && (target < 0 || p.terminal() == nil && s.panes[target].terminal() != nil) {
+			target = i
+		}
+	}
+	if target >= 0 {
+		s.activatePane(target)
+		return
+	}
 	if s.focused() == PaneTerminal {
-		s.focus.Select(int(PaneEditor))
+		s.focus.Select(int(PaneTree))
 	}
 }
 
@@ -166,8 +210,15 @@ func (s *State) newTerminal(fx flatte.Effects[State]) {
 
 // newTerminalIn starts a shell in dir and shows it.
 func (s *State) newTerminalIn(dir string, fx flatte.Effects[State]) *terminal {
-	s.ensureTerminalLeaf()
-	return s.startTerminal(dir, "", fx)
+	p := s.ensureTerminalLeaf()
+	if p < 0 {
+		return nil
+	}
+	tm := s.startTerminal(dir, "", fx)
+	s.panes[p].tabs = append(s.panes[p].tabs, paneTab{terminal: tm})
+	s.panes[p].shown = len(s.panes[p].tabs) - 1
+	s.showTerminal(tm)
+	return tm
 }
 
 // startTerminal starts a terminal in dir whose shell keeps its history
@@ -182,11 +233,10 @@ func (s *State) startTerminal(dir, hist string, fx flatte.Effects[State]) *termi
 	in := term.NewQueue()
 	screen := term.NewScreen(cols, rows, in)
 	screen.SetPalette(*defaultTheme.Palette(s.appearance.Dark()))
-	tm := &terminal{id: t.nextID, screen: screen, in: in, argv: shellFor(s.settings.cfg.Terminal.Shell), dir: dir, pane: t.pane()}
+	tm := &terminal{id: t.nextID, screen: screen, in: in, argv: shellFor(s.settings.cfg.Terminal.Shell), dir: dir}
 	tm.screen.SetScrollback(s.settings.cfg.Terminal.ScrollbackLines())
 	t.nextID++
 	t.list = append(t.list, tm)
-	t.show(tm)
 	env := s.termEnv(tm.id)
 	if h, name, ok := s.shellHistory(tm.argv[0], hist); ok {
 		if err := h.Seed(); err != nil {
@@ -318,25 +368,72 @@ func (s *State) closeTerminal(i int, forget bool) {
 	}
 	tm.screen.Close()
 	s.endSessions(tm.id)
-	cur := t.current()
-	t.list = append(t.list[:i], t.list[i+1:]...)
-	if cur == tm { // its pane's next one; the pane gone, the list's
-		if in := t.in(tm.pane); len(in) > 0 {
-			k := 0
-			for k+1 < len(in) && in[k] < i {
-				k++
+	p := s.terminalPane(tm)
+	wasActive := p == s.pane
+	if p >= 0 {
+		pane := &s.panes[p]
+		at := slices.IndexFunc(pane.tabs, func(tab paneTab) bool { return tab.terminal == tm })
+		if at >= 0 {
+			pane.tabs = slices.Delete(pane.tabs, at, at+1)
+		}
+		if len(pane.tabs) == 0 {
+			if len(s.panes) > 1 {
+				order := s.splits.leaves()
+				pos := slices.Index(order, p)
+				next := order[max(pos-1, 0)]
+				if next == p && len(order) > 1 {
+					next = order[1]
+				}
+				s.removePane(p)
+				if next > p {
+					next--
+				}
+				if wasActive {
+					s.pane = next
+				}
+			} else {
+				pane.shown = -1
 			}
-			cur = t.list[in[k]]
-		} else if len(t.list) > 0 {
-			cur = t.list[min(i, len(t.list)-1)]
+		} else {
+			if pane.shown == at {
+				pane.shown = min(at, len(pane.tabs)-1)
+			} else if pane.shown > at {
+				pane.shown--
+			}
 		}
 	}
-	t.show(cur)
-	s.pruneTerminalPane(tm.pane)
+	cur := t.current()
+	t.list = append(t.list[:i], t.list[i+1:]...)
+	if cur == tm {
+		cur = nil
+		if p >= 0 && p < len(s.panes) {
+			cur = s.panes[p].terminal()
+		}
+		if cur == nil && len(t.list) > 0 {
+			cur = t.list[min(i, len(t.list)-1)]
+		}
+	} else if t.cur > i {
+		t.cur--
+	}
+	if cur != nil {
+		t.cur = slices.Index(t.list, cur)
+	} else {
+		t.cur = 0
+	}
+	if wasActive && s.pane >= 0 && s.pane < len(s.panes) {
+		if active := s.panes[s.pane].terminal(); active != nil {
+			s.showTerminal(active)
+		} else {
+			s.lastEditorView = s.panes[s.pane].viewID
+			s.lastEditorPath = s.panes[s.pane].shownPath()
+			s.focus.Select(int(PaneEditor))
+		}
+	}
 	if len(t.list) == 0 {
 		t.cur = 0
 		s.hideTerminal()
 	}
+	s.tabRects = nil
 }
 
 // pointFor is how long a pointed-at terminal stands out.
@@ -373,28 +470,25 @@ func (s *State) adoptTermSize(p int, r layout.Rect) {
 	if r.W <= 0 || r.H <= 0 {
 		return
 	}
-	if p == t.pane() {
+	tm := s.terminalAtPane(p)
+	if tm == nil {
+		return
+	}
+	if p == s.pane {
 		t.cols, t.rows = r.W, r.H
 	}
-	changed := false
-	for _, i := range t.in(p) {
-		tm := t.list[i]
-		if c, rows := tm.screen.Size(); c == r.W && rows == r.H {
-			tm.pending = layout.Rect{} // back to its size before it settled
-			continue
-		}
-		if tm.screen.Scrollback() > reflowNowBelow {
-			tm.pending = r // reflowed once the size settles
-			t.reflowDue = true
-			continue
-		}
+	if c, rows := tm.screen.Size(); c == r.W && rows == r.H {
 		tm.pending = layout.Rect{}
-		tm.resize(r.W, r.H)
-		changed = true
+		return
 	}
-	if changed {
-		s.refreshTerminalHover()
+	if tm.screen.Scrollback() > reflowNowBelow {
+		tm.pending = r
+		t.reflowDue = true
+		return
 	}
+	tm.pending = layout.Rect{}
+	tm.resize(r.W, r.H)
+	s.refreshTerminalHover()
 }
 
 // terminalKey handles a key while the terminal has focus. Everything goes
@@ -404,7 +498,7 @@ func (s *State) terminalKey(k flatte.KeyEvent, fx flatte.Effects[State]) {
 	tm := s.terms.current()
 	switch {
 	case isTermToggle(k):
-		s.toggleTerminal(fx)
+		s.toggleTerminalFocus(fx)
 	case k.Mod.Contains(flatte.ModSuper) && k.Key == flatte.KeyCharacter && (k.Rune == 't' || k.Rune == 'T'):
 		s.newTerminal(fx)
 	case k.Mod.Contains(flatte.ModSuper) && k.Key == flatte.KeyCharacter && (k.Rune == 'w' || k.Rune == 'W'):
@@ -423,7 +517,7 @@ func (s *State) terminalKey(k flatte.KeyEvent, fx flatte.Effects[State]) {
 			if k.Rune == '[' {
 				d = n - 1
 			}
-			s.terms.show(s.terms.list[(s.terms.cur+d)%n])
+			s.showTerminal(s.terms.list[(s.terms.cur+d)%n])
 		}
 	case (command(k, '\\') || command(k, '|')) && k.Mod.Contains(flatte.ModShift):
 		s.splitTerminal(tm, dropBottom, fx)
@@ -467,38 +561,6 @@ func (s *State) closeAllTerminals() {
 	for len(s.terms.list) > 0 {
 		s.closeTerminal(len(s.terms.list)-1, false)
 	}
-}
-
-// termHeader is pane pn's header, a kit.PaneHeader: the caption (the first
-// pane's), its terminals' tabs, then the exit hint and its actions.
-func (s *State) termHeader(pn int, tm *terminal, active, g bool) layout.Node {
-	t := &s.terms
-	var actions []layout.Node
-	if tm != nil && tm.exited && tm.err == nil {
-		actions = append(actions, layout.Label{Text: fmt.Sprintf("Exited (%d) · Enter to close", tm.code), Style: strong, Truncate: true})
-	}
-	if tm != nil {
-		actions = append(actions, termSplitAction(pn))
-	}
-	if s.splits.topRightTerminal() == pn {
-		actions = append(actions, kit.Action{ID: idTermHide, Icon: layout.IconChevronDown, Glyph: "▾", Tooltip: "Hide the terminal  ⌘J"}.Layout())
-	}
-	h := kit.PaneHeader{ID: tid(pn, idTermHeader), Active: active, Bare: true, Body: s.termTabs(pn, active, g), Actions: actions}
-	if s.splits.firstTerminal() == pn {
-		h.Title = "Terminal"
-	}
-	header := h.Layout().(layout.Row)
-	if h.Title == "" {
-		header.Children = header.Children[1:] // no room kept for a caption
-		header.PadLeft = 1                    // nor the caption's inset: the tabs start the bar
-	}
-	if _, _, ok := s.splits.borderBeforeTerminal(pn); ok {
-		header.Box.Resize = layout.ResizeRows
-	}
-	if tm != nil && tm == t.pointed {
-		header.Box.Fill = layout.FillInfoTint
-	}
-	return header
 }
 
 // rows is how many lines the terminal shows.

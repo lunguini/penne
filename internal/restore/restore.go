@@ -26,12 +26,12 @@ type Workspace struct {
 	Version int    `json:"version"`
 	Root    string `json:"root"`
 
-	Tabs []Tab  `json:"tabs,omitempty"` // the active editor pane's
-	Path string `json:"path,omitempty"` // the tab shown there
-	// Panes are every editor pane, the active one included; Pane is active.
+	Tabs []Tab  `json:"tabs,omitempty"` // legacy active editor pane tabs
+	Path string `json:"path,omitempty"` // legacy shown file
+	// Panes are every workspace pane, the active one included; Pane is active.
 	Panes []Pane `json:"panes,omitempty"`
 	Pane  int    `json:"pane,omitempty"`
-	// Layout is the shared editor and terminal pane tree.
+	// Layout is the pane tree. Term leaves are read for migration.
 	Layout *Split `json:"layout,omitempty"`
 	// Splits is the legacy editor-only tree, kept for migration.
 	Splits *Split `json:"splits,omitempty"`
@@ -66,21 +66,23 @@ type Workspace struct {
 	Sessions []agent.Session `json:"sessions,omitempty"` // agent sessions seen here
 }
 
-// Tab is an editor tab.
+// Tab is a file tab or a terminal reference in Workspace.Terms.
 type Tab struct {
-	Path    string `json:"path"`
-	Preview bool   `json:"preview,omitempty"`
+	Path     string `json:"path,omitempty"`
+	Preview  bool   `json:"preview,omitempty"`
+	Terminal int    `json:"terminal,omitempty"` // 1-based index in Workspace.Terms
 }
 
-// Pane is an editor pane: its tabs, the one shown, and where in it.
+// Pane is a workspace pane: its tabs, the one shown, and editor view state.
 type Pane struct {
-	Tabs []Tab  `json:"tabs"`
-	Path string `json:"path,omitempty"`
-	View View   `json:"view"`
+	Tabs  []Tab  `json:"tabs"`
+	Shown int    `json:"shown,omitempty"`
+	Path  string `json:"path,omitempty"` // legacy shown file
+	View  View   `json:"view"`
 }
 
-// Split is a pane of the shared layout, or Kids side by side or, Down,
-// stacked, each with its share of the room. Term selects terminal panes.
+// Split is a pane of the layout, or Kids side by side or, Down, stacked,
+// each with its share. Term is read only for old layouts.
 type Split struct {
 	Down   bool    `json:"down,omitempty"`
 	Kids   []Split `json:"kids,omitempty"`
@@ -140,7 +142,7 @@ type Term struct {
 	Dir     string `json:"dir"`
 	Label   string `json:"label,omitempty"`
 	History string `json:"history,omitempty"` // its shell history's name
-	Pane    int    `json:"pane,omitempty"`    // the panel's pane it is in
+	Pane    int    `json:"pane,omitempty"`    // legacy terminal pane index
 }
 
 // File is where root's state lives in dir.

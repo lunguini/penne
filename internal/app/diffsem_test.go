@@ -426,7 +426,7 @@ func TestInactiveDiffWheelUsesItsOwnView(t *testing.T) {
 	first, second := &diffView{path: "a", ops: ops}, &diffView{path: "b", ops: ops}
 	s := &State{
 		diffs:      map[string]*diffView{"a": first, "b": second},
-		panes:      []editorPaneState{{viewID: 1, path: diffTab("a")}, {viewID: 2, path: diffTab("b")}},
+		panes:      []paneState{{viewID: 1, tabs: []paneTab{{path: diffTab("a")}}, shown: 0}, {viewID: 2, tabs: []paneTab{{path: diffTab("b")}}, shown: 0}},
 		pane:       1,
 		paneBodies: map[int]layout.Rect{0: {W: 80, H: 5}, 1: {W: 120, H: 5}},
 	}
@@ -456,7 +456,7 @@ func TestMoveNoteJumpsToOtherSide(t *testing.T) {
 		Moves:   []semdiff.Move{{A0: 2, A1: 3, B0: 13, B1: 14}},
 	}}
 	dv.path = "a"
-	s := &State{editorRows: 10, editorBody: layout.Rect{W: 140}, diffText: false, panes: []editorPaneState{{viewID: 1, path: diffTab("a")}}, diffs: map[string]*diffView{"a": dv}}
+	s := &State{editorRows: 10, editorBody: layout.Rect{W: 140}, diffText: false, panes: []paneState{{viewID: 1, tabs: []paneTab{{path: diffTab("a")}}, shown: 0}}, diffs: map[string]*diffView{"a": dv}}
 	rows := s.diffRows(dv)
 	note := -1
 	for i, row := range rows {
@@ -606,7 +606,7 @@ func TestSemanticResultKeepsThePlace(t *testing.T) {
 	b := append([]string{"new"}, a...)
 	ops := diff.Lines(a, b)
 	dv := &diffView{path: "a", ops: ops, base: vcsBase(a), work: b, all: true, pos: 30.5}
-	s := &State{editorRows: 10, editorBody: layout.Rect{W: 140}, panes: []editorPaneState{{viewID: 1, path: diffTab("a")}}, diffs: map[string]*diffView{"a": dv}}
+	s := &State{editorRows: 10, editorBody: layout.Rect{W: 140}, panes: []paneState{{viewID: 1, tabs: []paneTab{{path: diffTab("a")}}, shown: 0}}, diffs: map[string]*diffView{"a": dv}}
 	before := s.diffRows(dv)[30]
 	s.keepDiffPlace(dv, s.sideBySide(), func() {
 		dv.semantic = &semdiff.Result{OK: true, Changes: []semdiff.Change{{B1: 1, Comments: true}}}

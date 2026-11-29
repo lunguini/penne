@@ -5,25 +5,20 @@ import (
 	"strings"
 )
 
-// splitBox is a pane or boxes side by side or, Down, stacked, each taking
-// their Weight's share of the room. Pane indexes its kind's pane list.
+// splitBox is a pane or boxes arranged side by side or, Down, stacked.
+// Weight is its share of the room (0 reads as 1).
 type splitBox struct {
 	Down   bool
 	Kids   []splitBox
 	Pane   int
-	Weight float64 // share among its siblings (0 reads as 1)
-	Term   bool
+	Weight float64
 }
 
-// splitRef names a pane in one of the workspace's pane lists.
-type splitRef struct {
-	Pane int
-	Term bool
-}
+// splitRef names a pane in the workspace tree.
+type splitRef struct{ Pane int }
 
-func leafBox(i int) splitBox     { return splitBox{Pane: i, Weight: 1} }
-func termLeafBox(i int) splitBox { return splitBox{Pane: i, Weight: 1, Term: true} }
-func emptyBox() splitBox         { return splitBox{Pane: -1} }
+func leafBox(i int) splitBox { return splitBox{Pane: i, Weight: 1} }
+func emptyBox() splitBox     { return splitBox{Pane: -1} }
 
 func (b splitBox) leaf() bool  { return len(b.Kids) == 0 && b.Pane >= 0 }
 func (b splitBox) empty() bool { return len(b.Kids) == 0 && b.Pane < 0 }
@@ -38,10 +33,7 @@ func (b splitBox) weight() float64 {
 // refs is the panes in reading order: left to right, top to bottom.
 func (b splitBox) refs() []splitRef {
 	if b.leaf() {
-		return []splitRef{{Pane: b.Pane, Term: b.Term}}
-	}
-	if b.empty() {
-		return nil
+		return []splitRef{{Pane: b.Pane}}
 	}
 	var out []splitRef
 	for _, k := range b.Kids {
@@ -50,27 +42,20 @@ func (b splitBox) refs() []splitRef {
 	return out
 }
 
-// leaves lists editor panes in reading order.
-func (b splitBox) leaves() []int { return b.leavesOf(false) }
-
-// leavesOf lists panes of one kind in reading order.
-func (b splitBox) leavesOf(term bool) []int {
-	var out []int
-	for _, ref := range b.refs() {
-		if ref.Term == term {
-			out = append(out, ref.Pane)
-		}
+func (b splitBox) leaves() []int {
+	refs := b.refs()
+	out := make([]int, len(refs))
+	for i, ref := range refs {
+		out[i] = ref.Pane
 	}
 	return out
 }
 
-// insert puts editor pane n next to editor pane at. The two share at's
-// room. It reports whether at was found.
+// insert puts pane n next to pane at. It reports whether at was found.
 func (b *splitBox) insert(at, n int, down, before bool) bool {
 	return b.insertRef(splitRef{Pane: at}, splitRef{Pane: n}, down, before)
 }
 
-// insertRef puts pane n next to at, preserving the target's share.
 func (b *splitBox) insertRef(at, n splitRef, down, before bool) bool {
 	pair := func() []splitBox {
 		if before {
@@ -117,22 +102,14 @@ func (b *splitBox) insertRef(at, n splitRef, down, before bool) bool {
 	return false
 }
 
-func refOf(b splitBox) splitRef { return splitRef{Pane: b.Pane, Term: b.Term} }
+func refOf(b splitBox) splitRef    { return splitRef{Pane: b.Pane} }
+func boxFor(ref splitRef) splitBox { return leafBox(ref.Pane) }
 
-func boxFor(ref splitRef) splitBox {
-	if ref.Term {
-		return termLeafBox(ref.Pane)
-	}
-	return leafBox(ref.Pane)
-}
-
-// remove takes editor pane i out and renumbers the editor panes after it.
 func (b *splitBox) remove(i int) { b.removeRef(splitRef{Pane: i}) }
 
-// removeRef removes one leaf and renumbers only the matching pane list.
 func (b *splitBox) removeRef(ref splitRef) {
 	if b.removeLeaf(ref) {
-		b.renumber(ref.Term, ref.Pane)
+		b.renumber(ref.Pane)
 	}
 }
 
@@ -172,19 +149,18 @@ func (b *splitBox) removeLeaf(ref splitRef) bool {
 	return true
 }
 
-func (b *splitBox) renumber(term bool, removed int) {
+func (b *splitBox) renumber(removed int) {
 	if b.leaf() {
-		if b.Term == term && b.Pane > removed {
+		if b.Pane > removed {
 			b.Pane--
 		}
 		return
 	}
 	for i := range b.Kids {
-		b.Kids[i].renumber(term, removed)
+		b.Kids[i].renumber(removed)
 	}
 }
 
-// at is the box at path (indexes of Kids from the root), or nil.
 func (b *splitBox) at(path []int) *splitBox {
 	for _, i := range path {
 		if b.leaf() || b.empty() || i < 0 || i >= len(b.Kids) {
@@ -198,12 +174,10 @@ func (b *splitBox) at(path []int) *splitBox {
 	return b
 }
 
-// pathOf is the path to editor pane i's box, ok false when it is not in b.
 func (b splitBox) pathOf(i int) ([]int, bool) {
 	return b.pathOfRef(splitRef{Pane: i})
 }
 
-// pathOfRef is the path to a pane's box, ok false when it is not in b.
 func (b splitBox) pathOfRef(ref splitRef) ([]int, bool) {
 	if b.empty() {
 		return nil, false
@@ -219,15 +193,13 @@ func (b splitBox) pathOfRef(ref splitRef) ([]int, bool) {
 	return nil, false
 }
 
-// pathOfVisible maps a box path in the tree with hidden terminals pruned
-// back into this tree.
-func (b splitBox) pathOfVisible(path []int) ([]int, bool) {
+func (b splitBox) pathOfVisible(path []int, hide func(int) bool) ([]int, bool) {
 	var actual []int
 	for {
 		if b.leaf() || b.empty() {
 			return actual, len(path) == 0
 		}
-		children := b.visibleChildren()
+		children := b.visibleChildren(hide)
 		if len(children) == 1 {
 			actual = append(actual, children[0])
 			b = b.Kids[children[0]]
@@ -247,53 +219,19 @@ func (b splitBox) pathOfVisible(path []int) ([]int, bool) {
 	}
 }
 
-func (b splitBox) visibleChildren() []int {
+func (b splitBox) visibleChildren(hide func(int) bool) []int {
 	var out []int
 	for i, child := range b.Kids {
-		if !withoutTerminals(child).empty() {
+		if !withoutPanes(child, hide).empty() {
 			out = append(out, i)
 		}
 	}
 	return out
 }
 
-// firstTerminal is the first terminal leaf in reading order, or -1.
-func (b splitBox) firstTerminal() int {
-	for _, ref := range b.refs() {
-		if ref.Term {
-			return ref.Pane
-		}
-	}
-	return -1
-}
-
-// topRightTerminal is the rightmost terminal leaf touching the top edge,
-// or -1 when none does.
-func (b splitBox) topRightTerminal() int {
-	b = withoutEditors(b)
-	for !b.leaf() {
-		if b.empty() {
-			return -1
-		}
-		if b.Down {
-			b = b.Kids[0]
-		} else {
-			b = b.Kids[len(b.Kids)-1]
-		}
-	}
-	if b.Term {
-		return b.Pane
-	}
-	return -1
-}
-
-func withoutTerminals(b splitBox) splitBox { return withoutKind(b, false) }
-
-func withoutEditors(b splitBox) splitBox { return withoutKind(b, true) }
-
-func withoutKind(b splitBox, term bool) splitBox {
+func withoutPanes(b splitBox, hide func(int) bool) splitBox {
 	if b.leaf() {
-		if b.Term != term {
+		if hide != nil && hide(b.Pane) {
 			return emptyBox()
 		}
 		return b
@@ -303,7 +241,7 @@ func withoutKind(b splitBox, term bool) splitBox {
 	}
 	kids := make([]splitBox, 0, len(b.Kids))
 	for _, k := range b.Kids {
-		if visible := withoutKind(k, term); !visible.empty() {
+		if visible := withoutPanes(k, hide); !visible.empty() {
 			kids = append(kids, visible)
 		}
 	}
@@ -319,30 +257,8 @@ func withoutKind(b splitBox, term bool) splitBox {
 	}
 }
 
-// terminalOnTop reports whether terminal pane p touches the top edge.
-func (b splitBox) terminalOnTop(p int) bool {
-	if b.empty() {
-		return false
-	}
-	if b.leaf() {
-		return b.Term && b.Pane == p
-	}
-	for i, k := range b.Kids {
-		if i > 0 && b.Down {
-			break
-		}
-		if k.terminalOnTop(p) {
-			return true
-		}
-	}
-	return false
-}
-
-// borderBeforeTerminal is the horizontal border immediately above p when
-// p is at the top of a stacked sibling box.
-func (b splitBox) borderBeforeTerminal(p int) ([]int, int, bool) {
-	ref := splitRef{Pane: p, Term: true}
-	return b.borderBefore(ref, nil)
+func (b splitBox) borderBeforePane(p int) ([]int, int, bool) {
+	return b.borderBefore(splitRef{Pane: p}, nil)
 }
 
 func (b splitBox) borderBefore(ref splitRef, path []int) ([]int, int, bool) {
@@ -382,9 +298,6 @@ func (b splitBox) pathHasTop(ref splitRef) bool {
 	return false
 }
 
-// Layout IDs: each workspace box is wrapped as splitBoxPrefix + its path
-// ("r", "r.0", "r.0.1"), and the border before Kids[i] is splitBorderPrefix
-// + the box's path + ":" + i.
 const (
 	splitBoxPrefix    = "split.box:"
 	splitBorderPrefix = "split.border:"
@@ -416,7 +329,6 @@ func parsePath(s string) ([]int, bool) {
 	return path, true
 }
 
-// borderOf reads a border's ID: the box's path and the kid it comes before.
 func borderOf(id string) (path []int, i int, ok bool) {
 	rest, found := strings.CutPrefix(id, splitBorderPrefix)
 	if !found {

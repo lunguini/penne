@@ -112,7 +112,7 @@ func TestTreeDuplicateSkipsAnOpenPathWithoutADiskFile(t *testing.T) {
 	d := launch(t, root)
 	s := d.State()
 	s.files["report copy.txt"] = &openFile{path: "report copy.txt", loading: true}
-	s.setActiveTabs(append(s.activeTabs(), editorTab{path: "report copy.txt"}))
+	s.setActiveTabs(append(s.activeTabs(), paneTab{path: "report copy.txt"}))
 	pick(t, d, treeRowPrefix+"report.txt", "Duplicate")
 	if _, err := os.Stat(filepath.Join(root, "report copy.txt")); !os.IsNotExist(err) {
 		t.Fatalf("duplicate reused an open missing path: %v", err)
@@ -178,7 +178,7 @@ func TestTreeRenameKeepsDirtyBufferTabsAndSavedPaths(t *testing.T) {
 	if s.files["renamed.txt"] != f || s.files["a.txt"] != nil || f.path != "renamed.txt" || !f.doc.Dirty() {
 		t.Fatalf("buffer did not follow rename: path=%q dirty=%v files=%v", f.path, f.doc.Dirty(), s.files)
 	}
-	if s.currentFile().path != "renamed.txt" || s.panes[0].path != "renamed.txt" || s.panes[1].path != "renamed.txt" {
+	if s.currentFile().path != "renamed.txt" || s.panes[0].shownPath() != "renamed.txt" || s.panes[1].shownPath() != "renamed.txt" {
 		t.Fatalf("pane paths: active=%q panes=%+v", s.currentFile().path, s.panes)
 	}
 	if s.recent[0] != "renamed.txt" || !s.loadFailed["renamed.txt"] || s.restore.views["renamed.txt"].Scroll != 1 || s.find.key.path != "renamed.txt" {

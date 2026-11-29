@@ -464,11 +464,15 @@ func vrule(g bool) layout.Node {
 // rule is a terminal divider drawn from its solved rect.
 type rule struct {
 	layout.NodeBase
-	glyph string
+	glyph  string
+	across bool
 }
 
 func (r rule) Render(rc layout.Rect) string {
 	line := layout.TextStyle{Color: layout.ColorDisabled}.Render(r.glyph)
+	if r.across {
+		return strings.TrimSuffix(strings.Repeat(strings.Repeat(line, max(rc.W, 0))+"\n", max(rc.H, 0)), "\n")
+	}
 	return strings.TrimSuffix(strings.Repeat(line+"\n", max(rc.H, 0)), "\n")
 }
 

@@ -98,11 +98,13 @@ otherwise work around a gap.
 | Mouse routing | `(*State).mouse` in `mouse.go` routes by active hold, overlay, then area; add a handler in your feature's file and one call there |
 | Something that fits or falls back by width | `layout.Fit` (with `MinWidth`); the room a tab strip leaves: `kit.Tabs.Rest`. Never size from the last frame's rects (`s.rects`) with hard-coded overheads |
 | Pane borders | `vsplit`, `hsplit`, `settingsSplit` (`splitters.go`), sizes in `paneSizes` (kept by `restore`) |
+| Workspace panes and tabs | `State.panes` is the one pane list; `splitBox.Pane` indexes it. `paneState` owns mixed `paneTab`s, the shown index, editor view state and shared tab scroll; `paneView.node` chooses the shown tab's body. `paneTab.terminal` refers to a terminal in exactly one pane. |
 | Side panes, rail buttons | `tools` and `sideColumn` (`tools.go`, `sides.go`); `railButton` |
 | Pane header, empty state, list rows, settings rows, segmented choices | `sectionTitle`, `emptyState`; `kit.ListRow`, `kit.Setting`, `kit.Section`, `kit.Segmented` |
 | A setting | a `settingDef` (`settings.go`): saved, searchable and resettable for free |
 | Columns, tabs, wrapping in text | the document's `editor.Tabs` (`DisplayCol`, `ColAt`, `Advance`, `Wrap`); `s.tabStops()` where no document is at hand. No package-level state |
-| A pane's carets and edits | that pane's `editor.View` (`s.currentFile().doc`, `s.paneFileAt(i).doc`, `s.viewForFile(f)`); `openFile.doc` is the shared `editor.Doc` (text, history, save state) and has no carets. A file no pane shows uses `editor.UnshownView` |
+| A pane's carets and edits | its file tab's `editor.View` (`s.currentFile().doc`, `s.paneFileAt(i).doc`, `s.viewForFile(f)`); `openFile.doc` is the shared `editor.Doc` (text, history, save state) and has no carets. A file no pane shows uses `editor.UnshownView`. `currentFile()` uses the active file tab or the most recently active editor pane when a terminal is shown. |
+| Terminal process and screen | `terminal` and `terminals.list` (`terminal.go`); a terminal has no pane index. `terminalPane(tm)` finds its pane tab, and `terms.current()` is the most recently shown terminal. |
 | Drawing code | `renderLine` / `renderRange` with a `codeStyle`; diff rows: `diffRows` |
 | Work off the loop | `flatte.Go` / `flatte.Latest`; a delay or debounce: `flatte.NewScope` + `ScopeEvery` (see `noteEditForAutoSave`, `reflowLater`) |
 | A dependency tests replace (a process, a path, a clock…) | `State.deps` (`internal/app/deps.go`); pass a test option through `testState`, `launch`, `editing` or `openWorkspace` before the first frame |

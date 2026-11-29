@@ -368,7 +368,8 @@ func TestClickingAnAgentPointsAtItsTerminal(t *testing.T) {
 	s := d.State()
 	one, two := fakeTerminal(t), fakeTerminal(t)
 	two.id = 7
-	s.terms.list = []*terminal{one, two}
+	addFakeTerminal(s, one)
+	addFakeTerminal(s, two)
 	fill := func(id string) layout.Fill {
 		return s.agentRow(s.agents.sessions[id], true).(layout.Col).Box.Fill
 	}

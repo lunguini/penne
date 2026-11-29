@@ -109,7 +109,7 @@ func (s *State) pasteInTab(p pasteTarget, text string, fx flatte.Effects[State])
 	if s.files[f.path] != f || !f.ready() {
 		return
 	}
-	var v *editorPaneState
+	var v *paneState
 	tabs := s.activeTabs()
 	if p.pane != s.pane {
 		if p.pane >= len(s.panes) {
@@ -118,7 +118,7 @@ func (s *State) pasteInTab(p pasteTarget, text string, fx flatte.Effects[State])
 		v = &s.panes[p.pane]
 		tabs = v.tabs
 	}
-	i := slices.IndexFunc(tabs, func(t editorTab) bool { return t.path == f.path })
+	i := slices.IndexFunc(tabs, func(t paneTab) bool { return t.terminal == nil && t.path == f.path })
 	if i < 0 {
 		return
 	}
@@ -131,10 +131,10 @@ func (s *State) pasteInTab(p pasteTarget, text string, fx flatte.Effects[State])
 	if doc == nil {
 		return
 	}
-	if s.panes[p.pane].path != f.path && f.doc.Version() != p.version {
+	if s.panes[p.pane].shownPath() != f.path && f.doc.Version() != p.version {
 		return // the tab has no current selection, and the text changed
 	}
-	if s.panes[p.pane].path != f.path {
+	if s.panes[p.pane].shownPath() != f.path {
 		doc.SetSels(p.sels, p.primary)
 	}
 	e := doc.Insert(text)

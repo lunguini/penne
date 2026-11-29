@@ -121,7 +121,7 @@ func restoreLanguagePathExists(root, path string) bool {
 // snapshot is the workspace's state now.
 func (s *State) snapshot() restore.Workspace {
 	w := restore.Workspace{
-		Tabs: tabsOut(s.activeTabs()), Views: map[string]restore.View{}, Unsaved: map[string]string{}, Bases: map[string]string{},
+		Views: map[string]restore.View{}, Unsaved: map[string]string{}, Bases: map[string]string{},
 		Sizes: sizesOut(s.sizes.terminal()), Window: new(sizesOut(s.sizes.windowed())),
 		HideTree: s.hideTree, HideSessions: s.hideSessions, TermOpen: s.terms.open, Term: s.terms.cur,
 		Recent: append([]string(nil), s.recent...), Sessions: s.agents.sessions.Keep(s.rootAbs()),
@@ -141,22 +141,28 @@ func (s *State) snapshot() restore.Workspace {
 		}
 		w.Sides[id] = map[toolSide]string{sideLeft: "left", sideRight: "right"}[side]
 	}
-	if !isPage(s.currentFile().path) {
+	if s.currentFile().path != "" && !isPage(s.currentFile().path) {
 		w.Path = s.currentFile().path
 	}
 	w.Pane = s.pane
 	for _, v := range s.panes {
 		var sels []editor.Sel
 		primary := 0
-		if f := s.files[v.path]; f != nil && f.ready() {
+		path := v.shownPath()
+		if v.terminal() != nil {
+			for _, tab := range v.tabs {
+				if tab.terminal == nil && tab.path != "" {
+					path = tab.path
+					break
+				}
+			}
+		}
+		if f := s.files[path]; f != nil && f.ready() {
 			sels, primary = f.doc.SelsForView(v.viewID)
 		} else if v.restored != nil {
 			sels = selsOf(*v.restored)
 		}
-		p := restore.Pane{Tabs: tabsOut(v.tabs), View: viewOut(sels, primary, v.scroll)}
-		if !isPage(v.path) {
-			p.Path = v.path
-		}
+		p := restore.Pane{Tabs: tabsOut(s, v.tabs), Shown: shownTabOut(v.tabs, v.shown), View: viewOut(sels, primary, v.scroll)}
 		w.Panes = append(w.Panes, p)
 	}
 	for path, f := range s.files {
@@ -166,9 +172,9 @@ func (s *State) snapshot() restore.Workspace {
 		sels, primary := f.doc.SelsForView(editor.UnshownView)
 		scroll := 0
 		for _, pane := range s.panes {
-			if slices.ContainsFunc(pane.tabs, func(tab editorTab) bool { return tab.path == path }) {
+			if slices.ContainsFunc(pane.tabs, func(tab paneTab) bool { return tab.terminal == nil && tab.path == path }) {
 				sels, primary = f.doc.SelsForView(pane.viewID)
-				if pane.path == path {
+				if pane.shownPath() == path {
 					scroll = pane.scroll
 				}
 				break
@@ -199,28 +205,46 @@ func (s *State) snapshot() restore.Workspace {
 		}
 	}
 	for _, tm := range s.terms.list { // ended shells too: they come back fresh, history kept
-		w.Terms = append(w.Terms, restore.Term{Dir: tm.restoreDir(), Label: tm.label, History: tm.histName, Pane: tm.pane})
+		w.Terms = append(w.Terms, restore.Term{Dir: tm.restoreDir(), Label: tm.label, History: tm.histName})
 	}
-	if len(s.splits.refs()) > 1 || len(s.splits.leavesOf(true)) > 0 {
+	if len(s.splits.refs()) > 1 {
 		sp := splitOut(s.splits)
 		w.Layout = &sp
-	}
-	if len(s.splits.leavesOf(true)) > 1 {
-		for _, p := range s.splits.leavesOf(true) {
-			w.TermShown = append(w.TermShown, slices.Index(s.terms.list, s.terms.shownIn(p)))
-		}
 	}
 	return w
 }
 
-func tabsOut(tabs []editorTab) []restore.Tab {
+func tabsOut(s *State, tabs []paneTab) []restore.Tab {
 	var out []restore.Tab
 	for _, t := range tabs {
-		if !isPage(t.path) { // pages (Settings, diffs, lists) are not kept
+		if t.terminal != nil {
+			if i := slices.Index(s.terms.list, t.terminal); i >= 0 {
+				out = append(out, restore.Tab{Terminal: i + 1})
+			}
+		} else if !isPage(t.path) {
 			out = append(out, restore.Tab{Path: t.path, Preview: t.preview})
 		}
 	}
 	return out
+}
+
+func shownTabOut(tabs []paneTab, shown int) int {
+	if shown < 0 || shown >= len(tabs) {
+		return 0
+	}
+	index := 0
+	for i, tab := range tabs {
+		if i == shown {
+			if tab.terminal != nil || !isPage(tab.path) {
+				return index
+			}
+			return 0
+		}
+		if tab.terminal != nil || !isPage(tab.path) {
+			index++
+		}
+	}
+	return 0
 }
 
 func viewOut(sels []editor.Sel, primary, scroll int) restore.View {
@@ -315,24 +339,96 @@ func (s *State) applyState(w restore.Workspace, terms bool, fx flatte.Effects[St
 	for p, v := range w.Views {
 		s.restore.views[p] = v
 	}
-	if len(s.activeTabs()) == 0 && len(s.panes) == 1 && s.activePane().path == "" {
+	if terms && len(s.terms.list) == 0 {
+		for _, saved := range w.Terms {
+			dir := saved.Dir
+			if info, err := os.Stat(dir); err != nil || !info.IsDir() || !filepath.IsAbs(dir) {
+				dir = s.rootAbs()
+			}
+			tm := s.startTerminal(dir, saved.History, fx)
+			tm.label = saved.Label
+		}
+	}
+	hasFiles := false
+	for i := range s.panes {
+		hasFiles = hasFiles || paneHasFile(&s.panes[i])
+	}
+	if !hasFiles {
+		terminalRefs := s.terms.list
+		if !terms {
+			terminalRefs = nil
+		}
+		paneMap := make([]int, max(len(w.Panes), 1))
+		for i := range paneMap {
+			paneMap[i] = -1
+		}
+		s.panes = nil
 		if len(w.Panes) > 0 {
-			s.panes = nil
-			for i, p := range w.Panes[:min(len(w.Panes), maxPanes)] {
-				view := p.View
-				s.panes = append(s.panes, editorPaneState{
-					viewID: i + 1, tabs: tabsIn(p.Tabs), path: p.Path, scroll: p.View.Scroll,
-					restored: &view,
-				})
+			for i, saved := range w.Panes[:min(len(w.Panes), maxPanes+maxTermPanes)] {
+				tabs := tabsIn(saved.Tabs, terminalRefs)
+				if len(tabs) == 0 && saved.Path != "" {
+					tabs = []paneTab{{path: saved.Path}}
+				}
+				if !terms && len(tabs) == 0 && hasTerminalRefs([]restore.Pane{saved}) {
+					continue
+				}
+				shown := min(max(saved.Shown, 0), len(tabs)-1)
+				if saved.Path != "" {
+					if j := slices.IndexFunc(tabs, func(tab paneTab) bool { return tab.terminal == nil && tab.path == saved.Path }); j >= 0 {
+						shown = j
+					}
+				}
+				if len(tabs) == 0 {
+					shown = -1
+				}
+				view := saved.View
+				paneMap[i] = len(s.panes)
+				s.panes = append(s.panes, paneState{viewID: len(s.panes) + 1, tabs: tabs, shown: shown, scroll: saved.View.Scroll, restored: &view})
 			}
-			s.pane = min(max(w.Pane, 0), len(s.panes)-1)
-			s.splits = splitsIn(w.Splits, len(s.panes))
 		} else {
-			s.setActiveTabs(tabsIn(w.Tabs))
-			s.activePane().path = w.Path
-			if v, ok := w.Views[w.Path]; ok {
-				s.activePane().restored = &v
+			tabs := tabsIn(w.Tabs, terminalRefs)
+			shown := 0
+			if len(tabs) == 0 {
+				shown = -1
 			}
+			if w.Path != "" {
+				if i := slices.IndexFunc(tabs, func(tab paneTab) bool { return tab.terminal == nil && tab.path == w.Path }); i >= 0 {
+					shown = i
+				} else {
+					tabs = append(tabs, paneTab{path: w.Path})
+					shown = len(tabs) - 1
+				}
+			}
+			s.panes = []paneState{{viewID: 1, tabs: tabs, shown: shown}}
+			paneMap[0] = 0
+			if v, ok := w.Views[w.Path]; ok {
+				s.panes[0].restored = &v
+			}
+		}
+		if len(s.panes) == 0 {
+			s.panes = []paneState{{viewID: 1, shown: -1}}
+			paneMap[0] = 0
+		}
+		editorPanes := len(s.panes)
+		if !terms && len(s.terms.list) > 0 {
+			tabs := make([]paneTab, len(s.terms.list))
+			for i, tm := range s.terms.list {
+				tabs[i] = paneTab{terminal: tm}
+			}
+			shown := min(max(s.terms.cur, 0), len(tabs)-1)
+			s.panes = append(s.panes, paneState{viewID: len(s.panes) + 1, tabs: tabs, shown: shown})
+		}
+		s.pane = min(max(w.Pane, 0), max(editorPanes-1, 0))
+		if !terms {
+			w.Layout = remapSavedSplit(w.Layout, paneMap)
+			w.Splits = remapSavedSplit(w.Splits, paneMap)
+			w.TermSplits = nil
+			w.TermShown = nil
+		}
+		if terms && len(w.Panes) > 0 && !hasTerminalRefs(w.Panes) {
+			s.restoreLegacyTerminalTabs(w)
+		} else if terms && len(w.Panes) == 0 && len(s.terms.list) > 0 {
+			s.restoreLegacyTerminalTabs(w)
 		}
 	}
 	for _, p := range w.Folders {
@@ -350,7 +446,12 @@ func (s *State) applyState(w restore.Workspace, terms bool, fx flatte.Effects[St
 	for p, text := range w.Unsaved {
 		s.restore.unsaved[p] = keptText{text, w.Bases[p]}
 		if !s.tabbed(p) { // its tab was closed while it could not load
-			s.setActiveTabs(append(s.activeTabs(), editorTab{path: p}))
+			i := s.editorPaneIndex()
+			s.pane = i
+			s.setActiveTabs(append(s.activeTabs(), paneTab{path: p}))
+			if s.activePane().shown < 0 {
+				s.activePane().shown = len(s.activePane().tabs) - 1
+			}
 		}
 	}
 	// Load what shows, and every unsaved file (its edits must not wait for
@@ -360,122 +461,121 @@ func (s *State) applyState(w restore.Workspace, terms bool, fx flatte.Effects[St
 		want[p] = true
 	}
 	shown := ""
-	if s.activePane().path == "" && s.tabIndex(w.Path) >= 0 {
+	if s.activePane().shownPath() == "" && s.tabIndex(w.Path) >= 0 {
 		shown = w.Path
 		want[shown] = true
 	}
 	for _, p := range s.panes {
-		if p.path != "" {
-			want[p.path] = true
+		if p.terminal() == nil && p.shownPath() != "" {
+			want[p.shownPath()] = true
 		}
 	}
 	for p := range want {
 		s.loadRestored(p, fx)
 	}
+	if s.panes[s.pane].terminal() == nil {
+		s.lastEditorView = s.panes[s.pane].viewID
+		s.lastEditorPath = s.panes[s.pane].shownPath()
+	}
 	if shown != "" {
 		s.setCurrentFile(s.files[shown])
 		s.focus.Select(int(PaneEditor))
 	}
-	if terms && len(s.terms.list) == 0 {
-		for _, t := range w.Terms {
-			dir := t.Dir
-			if info, err := os.Stat(dir); err != nil || !info.IsDir() || !filepath.IsAbs(dir) {
-				dir = s.rootAbs()
-			}
-			tm := s.startTerminal(dir, t.History, fx)
-			tm.label = t.Label
-		}
-	}
 	if terms && len(s.terms.list) > 0 {
-		s.restoreTermPanes(w)
-		s.terms.show(s.terms.list[min(max(w.Term, 0), len(s.terms.list)-1)])
 		s.terms.open = w.TermOpen
+		if s.panes[s.pane].terminal() != nil {
+			s.showTerminal(s.panes[s.pane].terminal())
+		} else if len(s.terms.list) > 0 {
+			s.terms.cur = min(max(w.Term, 0), len(s.terms.list)-1)
+		}
 	}
 	s.restoreWorkspaceLayout(w, terms)
 }
 
-// restoreTermPanes puts the restored terminals back in their saved panes.
-// Invalid pane indexes fall back to one terminal pane.
-func (s *State) restoreTermPanes(w restore.Workspace) {
-	t := &s.terms
-	if len(t.list) != len(w.Terms) {
+func hasTerminalRefs(panes []restore.Pane) bool {
+	for _, pane := range panes {
+		for _, tab := range pane.Tabs {
+			if tab.Terminal > 0 {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func (s *State) restoreLegacyTerminalTabs(w restore.Workspace) {
+	if len(s.terms.list) == 0 {
 		return
 	}
-	n := 0
-	held := map[int]bool{}
-	for _, tm := range w.Terms {
-		if tm.Pane < 0 || tm.Pane >= maxTermPanes {
-			n = 1
+	groups := make([]int, len(s.terms.list))
+	maxGroup := 0
+	valid := true
+	for i := range s.terms.list {
+		if i >= len(w.Terms) || w.Terms[i].Pane < 0 || w.Terms[i].Pane >= maxTermPanes {
+			valid = false
 			break
 		}
-		held[tm.Pane] = true
-		n = max(n, tm.Pane+1)
+		groups[i] = w.Terms[i].Pane
+		maxGroup = max(maxGroup, groups[i])
 	}
-	if n == 0 {
-		n = 1
-	}
-	if len(held) != n {
-		n = 1
-		held = map[int]bool{0: true}
-	}
-	t.panes = make([]termPane, n)
-	for i, tm := range t.list {
-		pane := w.Terms[i].Pane
-		if pane < 0 || pane >= n || !held[pane] {
-			pane = 0
+	used := map[int]bool{}
+	if valid {
+		for _, group := range groups {
+			used[group] = true
 		}
-		tm.pane = pane
+		valid = len(used) == maxGroup+1
 	}
-	for p, i := range w.TermShown {
-		if p < n && i >= 0 && i < len(t.list) && t.list[i].pane == p {
-			t.at(p).shown = t.list[i]
+	if !valid {
+		clear(groups)
+		maxGroup = 0
+	}
+	for group := 0; group <= maxGroup; group++ {
+		var tabs []paneTab
+		shown := -1
+		for i, tm := range s.terms.list {
+			if groups[i] != group {
+				continue
+			}
+			if shown < 0 {
+				shown = len(tabs)
+			}
+			tabs = append(tabs, paneTab{terminal: tm})
+		}
+		if group < len(w.TermShown) {
+			index := w.TermShown[group]
+			if index >= 0 && index < len(s.terms.list) && groups[index] == group {
+				shown = slices.IndexFunc(tabs, func(tab paneTab) bool { return tab.terminal == s.terms.list[index] })
+			}
+		}
+		if len(tabs) > 0 {
+			s.panes = append(s.panes, paneState{viewID: len(s.panes) + 1, tabs: tabs, shown: shown})
 		}
 	}
 }
 
-// restoreWorkspaceLayout loads the shared tree or converts the two legacy
-// trees into the old editor-above-terminal arrangement.
 func (s *State) restoreWorkspaceLayout(w restore.Workspace, terms bool) {
-	editorN := len(s.panes)
-	if editorN == 0 {
-		switch {
-		case len(w.Panes) > 0:
-			editorN = len(w.Panes)
-		case w.Layout != nil && len(splitIn(*w.Layout).leavesOf(false)) == 0 && len(w.Tabs) == 0 && w.Path == "":
-			editorN = 0
-		default:
-			editorN = 1
-		}
-	}
-	termN := 0
-	if terms {
-		termN = len(s.terms.panes)
+	termN := len(s.terminalOnlyPanes())
+	editorN := len(s.panes) - termN
+	if editorN < 0 {
+		editorN = 0
 	}
 	if w.Layout != nil {
-		b := splitIn(*w.Layout)
-		if !terms {
-			b = withoutTerminals(b)
+		var b splitBox
+		if hasLegacyTermLeaves(*w.Layout) {
+			b = legacySplitIn(*w.Layout, editorN, terms)
+		} else {
+			b = splitIn(*w.Layout)
 		}
-		if validWorkspaceTree(b, editorN, termN) {
+		if validPaneTree(b, len(s.panes)) {
 			s.splits = b
 			s.restore.fit = fitWorkspace
 			return
 		}
 	}
-	editor := splitsIn(w.Splits, editorN)
-	if terms && termN > 0 {
-		var terminals splitBox
-		if w.TermSplits != nil {
-			terminals = splitsIn(w.TermSplits, termN)
-			markTermTree(&terminals)
-		} else if termN == 1 {
-			terminals = termLeafBox(0)
-		} else {
-			terminals = splitBox{Weight: 1}
-			for i := range termN {
-				terminals.Kids = append(terminals.Kids, termLeafBox(i))
-			}
-		}
+	editors := splitsIn(w.Splits, editorN)
+	if terms && termN > 0 && !hasTerminalRefs(w.Panes) {
+		terminals := splitsIn(w.TermSplits, termN)
+		offsetPanes(&terminals, editorN)
 		frameH := s.frameH
 		if frameH <= 0 {
 			frameH = panelRows + minEditorRows + 2
@@ -486,44 +586,78 @@ func (s *State) restoreWorkspaceLayout(w restore.Workspace, terms bool) {
 		}
 		termWeight := float64(rows + 1)
 		editorWeight := float64(max(frameH-rows-2, minEditorRows))
-		editor.Weight, terminals.Weight = editorWeight, termWeight
-		s.splits = splitBox{Down: true, Weight: editorWeight + termWeight, Kids: []splitBox{editor, terminals}}
+		editors.Weight, terminals.Weight = editorWeight, termWeight
+		s.splits = splitBox{Down: true, Weight: editorWeight + termWeight, Kids: []splitBox{editors, terminals}}
 	} else {
-		s.splits = editor
+		s.splits = splitsIn(w.Splits, len(s.panes))
 	}
 	s.restore.fit = fitWorkspace
 }
 
-func markTermTree(b *splitBox) {
-	if b.leaf() {
-		b.Term = true
-		return
+func hasLegacyTermLeaves(split restore.Split) bool {
+	if split.Term {
+		return true
 	}
-	for i := range b.Kids {
-		markTermTree(&b.Kids[i])
+	for _, child := range split.Kids {
+		if hasLegacyTermLeaves(child) {
+			return true
+		}
+	}
+	return false
+}
+
+func legacySplitIn(saved restore.Split, editorN int, terms bool) splitBox {
+	if len(saved.Kids) == 0 {
+		if saved.Term {
+			if !terms {
+				return emptyBox()
+			}
+			return leafBox(editorN + saved.Pane)
+		}
+		return leafBox(saved.Pane)
+	}
+	b := splitBox{Down: saved.Down, Weight: float64(saved.Weight)}
+	for _, child := range saved.Kids {
+		if box := legacySplitIn(child, editorN, terms); !box.empty() {
+			b.Kids = append(b.Kids, box)
+		}
+	}
+	switch len(b.Kids) {
+	case 0:
+		return emptyBox()
+	case 1:
+		b.Kids[0].Weight = b.weight()
+		return b.Kids[0]
+	default:
+		return b
 	}
 }
 
-func validWorkspaceTree(b splitBox, editors, terminals int) bool {
-	if b.empty() {
-		return editors == 0 && terminals == 0
+func offsetPanes(b *splitBox, offset int) {
+	if b.leaf() {
+		b.Pane += offset
+		return
+	}
+	for i := range b.Kids {
+		offsetPanes(&b.Kids[i], offset)
+	}
+}
+
+func validPaneTree(b splitBox, panes int) bool {
+	if panes == 0 {
+		return b.empty()
 	}
 	if !validSplitShape(b) {
 		return false
 	}
-	seenEditor, seenTerminal := make(map[int]bool), make(map[int]bool)
+	seen := make([]bool, panes)
 	for _, ref := range b.refs() {
-		seen := seenEditor
-		n := editors
-		if ref.Term {
-			seen, n = seenTerminal, terminals
-		}
-		if ref.Pane < 0 || ref.Pane >= n || seen[ref.Pane] {
+		if ref.Pane < 0 || ref.Pane >= panes || seen[ref.Pane] {
 			return false
 		}
 		seen[ref.Pane] = true
 	}
-	return len(seenEditor) == editors && len(seenTerminal) == terminals
+	return len(b.refs()) == panes
 }
 
 func validSplitShape(b splitBox) bool {
@@ -541,10 +675,16 @@ func validSplitShape(b splitBox) bool {
 	return true
 }
 
-func tabsIn(tabs []restore.Tab) []editorTab {
-	var out []editorTab
-	for _, t := range tabs {
-		out = append(out, editorTab{path: t.Path, preview: t.Preview})
+func tabsIn(tabs []restore.Tab, terminals []*terminal) []paneTab {
+	var out []paneTab
+	for _, tab := range tabs {
+		if tab.Terminal > 0 {
+			if i := tab.Terminal - 1; i < len(terminals) {
+				out = append(out, paneTab{terminal: terminals[i]})
+			}
+		} else if tab.Path != "" {
+			out = append(out, paneTab{path: tab.Path, preview: tab.Preview})
+		}
 	}
 	return out
 }
@@ -603,7 +743,7 @@ func (s *State) loadRestored(path string, fx flatte.Effects[State]) {
 					s.loadFailed = map[string]bool{}
 				}
 				s.loadFailed[path] = true
-				if s.activePane().path == path {
+				if s.activePane().shownPath() == path && s.activePane().terminal() == nil {
 					s.setCurrentFile(&openFile{path: path, err: err})
 				}
 				if dirty {
@@ -622,7 +762,7 @@ func (s *State) loadRestored(path string, fx flatte.Effects[State]) {
 			}
 			s.restoreView(f)
 			s.ensureViewsForFile(f)
-			if s.activePane().path == path {
+			if s.activePane().shownPath() == path && s.activePane().terminal() == nil {
 				s.setCurrentFile(f)
 			}
 			s.jump(f)
@@ -659,7 +799,7 @@ func (s *State) restoreView(f *openFile) {
 		f.doc.SetSelsForView(editor.UnshownView, selsOf(v), 0)
 		for i := range s.panes {
 			p := &s.panes[i]
-			if p.path != f.path || p.restored != nil {
+			if p.terminal() != nil || !slices.ContainsFunc(p.tabs, func(tab paneTab) bool { return tab.terminal == nil && tab.path == f.path }) || p.restored != nil {
 				continue
 			}
 			s.ensurePaneView(p, f)
@@ -670,7 +810,7 @@ func (s *State) restoreView(f *openFile) {
 	}
 	for i := range s.panes {
 		p := &s.panes[i]
-		if p.path != f.path || p.restored == nil {
+		if p.terminal() != nil || !slices.ContainsFunc(p.tabs, func(tab paneTab) bool { return tab.terminal == nil && tab.path == f.path }) || p.restored == nil {
 			continue
 		}
 		s.ensurePaneView(p, f)
@@ -704,7 +844,7 @@ func (s *State) applySizes(w restore.Workspace) {
 }
 
 func splitOut(b splitBox) restore.Split {
-	out := restore.Split{Down: b.Down, Pane: b.Pane, Weight: restore.Share(b.Weight), Term: b.Term}
+	out := restore.Split{Down: b.Down, Pane: b.Pane, Weight: restore.Share(b.Weight)}
 	for _, k := range b.Kids {
 		out.Kids = append(out.Kids, splitOut(k))
 	}
@@ -712,7 +852,7 @@ func splitOut(b splitBox) restore.Split {
 }
 
 func splitIn(s restore.Split) splitBox {
-	b := splitBox{Down: s.Down, Pane: s.Pane, Weight: float64(s.Weight), Term: s.Term}
+	b := splitBox{Down: s.Down, Pane: s.Pane, Weight: float64(s.Weight)}
 	for _, k := range s.Kids {
 		b.Kids = append(b.Kids, splitIn(k))
 	}
@@ -734,9 +874,49 @@ func splitsIn(s *restore.Split, n int) splitBox {
 			return b
 		}
 	}
+	if n <= 0 {
+		return emptyBox()
+	}
+	if n == 1 {
+		return leafBox(0)
+	}
 	row := splitBox{Weight: 1}
 	for i := range n {
 		row.Kids = append(row.Kids, leafBox(i))
 	}
 	return row
+}
+
+// remapSavedSplit renumbers a saved tree's leaves through m (saved pane ->
+// restored pane, -1: not restored), dropping terminal leaves and leaves
+// with no pane, and collapsing a box left with one child into it.
+func remapSavedSplit(b *restore.Split, m []int) *restore.Split {
+	if b == nil {
+		return nil
+	}
+	if len(b.Kids) == 0 {
+		if b.Term || b.Pane < 0 || b.Pane >= len(m) || m[b.Pane] < 0 {
+			return nil
+		}
+		leaf := *b
+		leaf.Pane = m[b.Pane]
+		return &leaf
+	}
+	var kids []restore.Split
+	for i := range b.Kids {
+		if k := remapSavedSplit(&b.Kids[i], m); k != nil {
+			kids = append(kids, *k)
+		}
+	}
+	switch len(kids) {
+	case 0:
+		return nil
+	case 1:
+		only := kids[0]
+		only.Weight = b.Weight
+		return &only
+	}
+	box := *b
+	box.Kids = kids
+	return &box
 }

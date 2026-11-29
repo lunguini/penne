@@ -115,18 +115,22 @@ func TestClosingTerminalTabsWithoutMoving(t *testing.T) {
 	d.Send(flatte.LeaveEvent{})
 	d.Settle()
 	want := s.terms.list[3]
-	r := s.rects[termTabPrefix+"1"]
+	p := s.terminalPane(want)
+	r, ok := terminalTabRect(s, s.terms.list[1])
+	if !ok {
+		t.Fatal("no terminal tab")
+	}
 	x, y := r.X+r.W-2, r.Y
 	clickXY(d, x, y)
 	clickXY(d, x, y)
 	if len(s.terms.list) != 3 || s.terms.list[1] != want {
 		t.Fatalf("%d terminals left", len(s.terms.list))
 	}
-	if s.terms.at(0).scroll.hold == nil {
+	if s.panes[p].tabScroll.hold == nil {
 		t.Fatal("not held")
 	}
-	d.Send(flatte.LeaveEvent{ID: idTermTabs})
-	if s.terms.at(0).scroll.hold != nil {
+	d.Send(flatte.LeaveEvent{ID: paneTarget(s, p, idTabs)})
+	if s.panes[p].tabScroll.hold != nil {
 		t.Fatal("still held")
 	}
 }

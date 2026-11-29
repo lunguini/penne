@@ -204,13 +204,13 @@ func TestTerminalContextMenu(t *testing.T) {
 	}
 	// The session in a terminal is renamed from its tab.
 	s.agents.sessions["x"] = &agent.Session{ID: "x", State: agent.Working, Goal: "Fix", Terminal: fmt.Sprint(tm.id)}
-	pick(t, d, termTabPrefix+"1", "Rename Session…")
+	pick(t, d, tabPrefix+"1", "Rename Session…")
 	if s.agents.renaming != "x" {
 		t.Error("not renaming")
 	}
 	d.Send(key(flatte.KeyEscape))
 	first := s.terms.list[0].id
-	pick(t, d, termTabPrefix+"1", "Close Terminal")
+	pick(t, d, tabPrefix+"1", "Close Terminal")
 	if len(s.terms.list) != 1 || s.terms.list[0].id != first {
 		t.Errorf("closed the wrong terminal")
 	}

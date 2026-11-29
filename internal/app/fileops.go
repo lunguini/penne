@@ -326,20 +326,9 @@ func (s *State) targetOpen(root, rel, source string) bool {
 			return true
 		}
 	}
-	for _, tab := range s.activeTabs() {
-		if tab.path == target || pathWithin(target, tab.path) {
-			return true
-		}
-	}
-	for i, pane := range s.panes {
-		if i == s.pane {
-			continue
-		}
-		if pane.path == target || pathWithin(target, pane.path) {
-			return true
-		}
+	for _, pane := range s.panes {
 		for _, tab := range pane.tabs {
-			if tab.path == target || pathWithin(target, tab.path) {
+			if tab.terminal == nil && (tab.path == target || pathWithin(target, tab.path)) {
 				return true
 			}
 		}
@@ -410,13 +399,9 @@ func (s *State) occupiedPaths(root, source string) []string {
 	for path := range s.files {
 		add(path)
 	}
-	for _, tab := range s.activeTabs() {
-		add(tab.path)
-	}
-	for i, pane := range s.panes {
-		if i != s.pane {
-			add(pane.path)
-			for _, tab := range pane.tabs {
+	for _, pane := range s.panes {
+		for _, tab := range pane.tabs {
+			if tab.terminal == nil {
 				add(tab.path)
 			}
 		}
@@ -749,13 +734,11 @@ func (s *State) renameTreePaths(from, to, root, movedFrom, movedTo string, fx fl
 		files[next] = f
 	}
 	s.files = files
-	for i := range s.activeTabs() {
-		s.activeTabs()[i].path = remapTabPath(s.activeTabs()[i].path, remap)
-	}
 	for i := range s.panes {
-		s.panes[i].path = remapTabPath(s.panes[i].path, remap)
 		for j := range s.panes[i].tabs {
-			s.panes[i].tabs[j].path = remapTabPath(s.panes[i].tabs[j].path, remap)
+			if s.panes[i].tabs[j].terminal == nil {
+				s.panes[i].tabs[j].path = remapTabPath(s.panes[i].tabs[j].path, remap)
+			}
 		}
 	}
 	s.recent = remapList(s.recent, remap)
@@ -925,7 +908,7 @@ func (s *State) closeTrashed(op *treeOperation, fx flatte.Effects[State]) {
 	for {
 		closed := false
 		for _, tab := range s.activeTabs() {
-			if affected(tab.path) {
+			if tab.terminal == nil && affected(tab.path) {
 				s.closeTab(tab.path, fx)
 				closed = true
 				break
@@ -939,7 +922,7 @@ func (s *State) closeTrashed(op *treeOperation, fx flatte.Effects[State]) {
 				continue
 			}
 			for _, tab := range pane.tabs {
-				if affected(tab.path) {
+				if tab.terminal == nil && affected(tab.path) {
 					s.activatePane(i)
 					s.closeTab(tab.path, fx)
 					closed = true

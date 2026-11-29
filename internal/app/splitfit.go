@@ -16,10 +16,10 @@ func (s *State) fitRestored() {
 	if s.restore.fit&fitWorkspace == 0 {
 		return
 	}
-	if len(s.splits.leavesOf(true)) > 0 && !s.terms.open {
+	if s.hasTerminalOnlyPane() && !s.terms.open {
 		visible := s.workspaceTree()
 		if fitSplits("", &visible, s.splitRects) {
-			syncVisibleWeights(&s.splits, visible)
+			syncVisibleWeights(s, &s.splits, visible)
 		}
 		return // hidden terminal boxes still need fitting when they show
 	}
@@ -30,31 +30,31 @@ func (s *State) fitRestored() {
 
 // syncVisibleWeights copies fits made against a tree with hidden terminals
 // back into the corresponding editor boxes of the stored tree.
-func syncVisibleWeights(actual *splitBox, visible splitBox) bool {
-	projected := withoutTerminals(*actual)
+func syncVisibleWeights(s *State, actual *splitBox, visible splitBox) bool {
+	projected := s.withoutTerminalOnly(*actual)
 	if sameSplitShape(projected, visible) {
-		return copyProjectedWeights(actual, visible)
+		return copyProjectedWeights(s, actual, visible)
 	}
 	if actual.leaf() || actual.empty() {
 		return false
 	}
 	for i := range actual.Kids {
-		if syncVisibleWeights(&actual.Kids[i], visible) {
+		if syncVisibleWeights(s, &actual.Kids[i], visible) {
 			return true
 		}
 	}
 	return false
 }
 
-func copyProjectedWeights(actual *splitBox, visible splitBox) bool {
+func copyProjectedWeights(s *State, actual *splitBox, visible splitBox) bool {
 	actual.Weight = visible.Weight
 	if visible.leaf() {
 		if actual.leaf() {
 			return refOf(*actual) == refOf(visible)
 		}
 		for i := range actual.Kids {
-			if !withoutTerminals(actual.Kids[i]).empty() {
-				return copyProjectedWeights(&actual.Kids[i], visible)
+			if !s.withoutTerminalOnly(actual.Kids[i]).empty() {
+				return copyProjectedWeights(s, &actual.Kids[i], visible)
 			}
 		}
 		return false
@@ -65,20 +65,20 @@ func copyProjectedWeights(actual *splitBox, visible splitBox) bool {
 	first := -1
 	count := 0
 	for i := range actual.Kids {
-		if !withoutTerminals(actual.Kids[i]).empty() {
+		if !s.withoutTerminalOnly(actual.Kids[i]).empty() {
 			first, count = i, count+1
 		}
 	}
 	if count == 1 && !sameSplitShape(*actual, visible) {
 		actual.Kids[first].Weight = visible.Weight
-		return copyProjectedWeights(&actual.Kids[first], visible)
+		return copyProjectedWeights(s, &actual.Kids[first], visible)
 	}
 	if actual.Down != visible.Down {
 		return false
 	}
 	visibleChild := 0
 	for i := range actual.Kids {
-		if withoutTerminals(actual.Kids[i]).empty() {
+		if s.withoutTerminalOnly(actual.Kids[i]).empty() {
 			continue
 		}
 		if visibleChild >= len(visible.Kids) {
@@ -86,7 +86,7 @@ func copyProjectedWeights(actual *splitBox, visible splitBox) bool {
 		}
 		child := visible.Kids[visibleChild]
 		actual.Kids[i].Weight = child.Weight
-		if !copyProjectedWeights(&actual.Kids[i], child) {
+		if !copyProjectedWeights(s, &actual.Kids[i], child) {
 			return false
 		}
 		visibleChild++

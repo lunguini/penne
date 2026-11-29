@@ -80,18 +80,19 @@ func TestTerminalHeaderResizesTheBorderAboveItsPane(t *testing.T) {
 	d.Send(flatte.MenuEvent{ID: mSplitDown})
 	d.Settle()
 	d.Frame()
-	before := s.rects[tid(1, idTermBody)].H
-	path, _ := s.splits.pathOfRef(splitRef{Pane: 1, Term: true})
+	p := s.terminalPane(s.terms.current())
+	before := s.rects[paneTarget(s, p, idTermBody)].H
+	path, _ := s.splits.pathOf(p)
 	pane := s.splitRects[splitBoxPrefix+pathString(path)]
 	x, y := pane.X+2, pane.Y+1
-	header := tid(1, idTermHeader)
-	beforeWeight := s.splits.Kids[2].weight()
+	header := paneTarget(s, p, idTermHeader)
+	beforeWeight := s.splits.Kids[p].weight()
 	s.mouse(flatte.MouseEvent{X: x, Y: y, Target: header, Button: flatte.MouseLeft, Action: flatte.MousePress}, flatte.Effects[State]{})
 	s.mouse(flatte.MouseEvent{X: x, Y: y - 3, Target: header, Button: flatte.MouseLeft, Action: flatte.MouseMotion}, flatte.Effects[State]{})
 	s.mouse(flatte.MouseEvent{X: x, Y: y - 3, Target: header, Button: flatte.MouseLeft, Action: flatte.MouseRelease}, flatte.Effects[State]{})
 	d.Frame()
-	if got := s.rects[tid(1, idTermBody)].H; got <= before || s.splits.Kids[2].weight() <= beforeWeight {
-		t.Fatalf("terminal pane 1 body height %d, was %d; weight %v, was %v", got, before, s.splits.Kids[2].weight(), beforeWeight)
+	if got := s.rects[paneTarget(s, p, idTermBody)].H; got <= before || s.splits.Kids[p].weight() <= beforeWeight {
+		t.Fatalf("terminal pane %d body height %d, was %d; weight %v, was %v", p, got, before, s.splits.Kids[p].weight(), beforeWeight)
 	}
 	s.closeAllTerminals()
 }
@@ -111,7 +112,7 @@ func TestTerminalResizeSignalsAfterMovingToEditorEdge(t *testing.T) {
 	d.Frame()
 	tm := s.terms.current()
 	beforeCols, _ := tm.screen.Size()
-	tab := s.rects[termTabPrefix+"0"]
+	tab, _ := terminalTabRect(s, tm)
 	path, _ := s.splits.pathOfRef(splitRef{Pane: 0})
 	editor := s.splitRects[splitBoxPrefix+pathString(path)]
 	drag(d, tab.X+1, tab.Y, editor.X+editor.W-1, editor.Y+editor.H/2)
@@ -130,9 +131,14 @@ func TestTerminalResizeSignalsAfterMovingToEditorEdge(t *testing.T) {
 
 func TestHiddenTerminalLeavesKeepEditorBorderRouting(t *testing.T) {
 	t.Parallel()
-	d, s := termDriver(t)
+	root := restoreRoot(t, map[string]string{"a.txt": "a\n"})
+	d := launch(t, root)
+	d.Resize(160, 50)
 	openAll(t, d, "a.txt")
-	s.focus.Select(int(PaneEditor))
+	s := d.State()
+	d.Send(cmdJ())
+	d.Settle()
+	s.activatePane(0)
 	d.Send(cmdChord('\\'))
 	d.Settle()
 	s.hideTerminal()

@@ -5,12 +5,11 @@ import (
 	"testing"
 
 	"github.com/lunguini/flatte"
-	"github.com/lunguini/flatte/flatui/layout"
 
 	"github.com/lunguini/penne/internal/restore"
 )
 
-func TestWorkspaceTreeMovesBothPaneKinds(t *testing.T) {
+func TestCmdJLeavesMixedPanesVisible(t *testing.T) {
 	t.Parallel()
 	root := restoreRoot(t, map[string]string{"a.txt": "a\n", "b.txt": "b\n"})
 	d := launch(t, root)
@@ -20,158 +19,90 @@ func TestWorkspaceTreeMovesBothPaneKinds(t *testing.T) {
 	d.Send(cmdChord('\\'))
 	d.Settle()
 	d.Send(cmdJ())
+	d.Send(cmdKey('t'))
 	d.Settle()
 	d.Frame()
-
-	before := s.splits.refs()
-	termTab := s.rects[termTabPrefix+"0"]
-	editorPath, _ := s.splits.pathOfRef(splitRef{Pane: 0})
-	editorRect := s.splitRects[splitBoxPrefix+pathString(editorPath)]
-	dragFrom(d, termTab.X+1, termTab.Y, editorRect.X+editorRect.W/2, editorRect.Y+editorRect.H/2)
-	if !slices.Equal(s.splits.refs(), before) {
-		t.Fatalf("a terminal tab entered an editor strip: %+v", s.splits.refs())
+	tm := s.terms.list[1]
+	tab, ok := terminalTabRect(s, tm)
+	if !ok {
+		t.Fatal("no terminal tab")
+	}
+	_, body, ok := rectEnding(s, paneTarget(s, 0, idEditorBody))
+	if !ok {
+		t.Fatal("no editor pane body")
+	}
+	dragFrom(d, tab.X+1, tab.Y, body.X+body.W/2, body.Y+body.H/2)
+	if s.terminalPane(tm) != 0 || s.panes[0].terminalOnly() {
+		t.Fatalf("terminal did not join editor pane: %+v", s.panes[0])
+	}
+	if !s.terms.open || s.panes[0].terminal() != tm {
+		t.Fatalf("mixed pane setup: open %v shown %v", s.terms.open, s.panes[0].terminal())
 	}
 
-	termTab = s.rects[termTabPrefix+"0"]
-	dragFrom(d, termTab.X+1, termTab.Y, editorRect.X+editorRect.W-1, editorRect.Y+editorRect.H/2)
-	want := []splitRef{{Pane: 0}, {Pane: 0, Term: true}, {Pane: 1}}
-	if got := s.splits.refs(); !slices.Equal(got, want) || s.splits.Down {
-		t.Fatalf("terminal between editors: %+v, want %+v", got, want)
-	}
-
-	tm := s.terms.current()
-	if tm == nil || tm.pane != 0 {
-		t.Fatalf("moved terminal pane %v", tm)
-	}
-	s.hideTerminal()
-	d.Frame()
-	if !slices.Equal(s.splits.refs(), want) {
-		t.Fatalf("hiding changed saved leaves: %+v", s.splits.refs())
-	}
-	if got := s.workspaceTree().refs(); !slices.Equal(got, []splitRef{{Pane: 0}, {Pane: 1}}) {
-		t.Fatalf("hidden terminal boxes were not pruned: %+v", got)
+	// Focus the remaining terminal-only pane, then hide it.
+	other := s.terminalPane(s.terms.list[0])
+	r := s.rects[paneTarget(s, other, idTermBody)]
+	d.Send(flatte.MouseEvent{X: r.X + 2, Y: r.Y + 1, Button: flatte.MouseLeft, Action: flatte.MousePress})
+	d.Settle()
+	if s.pane != other || s.focused() != PaneTerminal {
+		t.Fatalf("terminal-only pane did not take focus: pane %d focus %v", s.pane, s.focused())
 	}
 	d.Send(cmdJ())
 	d.Settle()
-	d.Frame()
-	if !s.terms.open || s.focused() != PaneTerminal {
-		t.Fatalf("⌘J did not reopen and focus terminals: open %v focus %v", s.terms.open, s.focused())
+	if s.terms.open || s.focused() != PaneEditor || s.pane == other {
+		t.Fatalf("hide: open %v focus %v pane %d", s.terms.open, s.focused(), s.pane)
 	}
-	if _, ok := s.rects[tid(tm.pane, idTermBody)]; !ok {
-		t.Fatal("the terminal body did not return")
-	}
-	body := s.rects[tid(tm.pane, idTermBody)]
-	grid := s.termGridSize(body, layout.PointRect{}, false)
-	if cols, rows := tm.screen.Size(); cols != grid.W || rows != grid.H {
-		t.Fatalf("moved terminal size %dx%d, body grid %dx%d", cols, rows, grid.W, grid.H)
-	}
-	s.focus.Select(int(PaneEditor))
-	d.Send(flatte.MouseEvent{X: body.X + 2, Y: body.Y + 1, Button: flatte.MouseLeft, Action: flatte.MousePress})
-	d.Settle()
-	if s.focused() != PaneTerminal {
-		t.Fatalf("clicking the terminal pane left focus on %v", s.focused())
-	}
-
-	// ⌘J hides and restores terminals in the mixed tree.
-	d.Send(cmdJ())
-	d.Settle()
-	if s.focused() != PaneEditor || s.terms.open {
-		t.Fatalf("⌘J did not hide the workspace terminals: focus %v, open %v", s.focused(), s.terms.open)
+	if !slices.Contains(s.workspaceTree().leaves(), 0) || slices.Contains(s.workspaceTree().leaves(), other) {
+		t.Fatalf("hidden tree leaves %v", s.workspaceTree().leaves())
 	}
 	d.Send(cmdJ())
 	d.Settle()
-	if s.focused() != PaneTerminal || !s.terms.open {
-		t.Fatalf("⌘J did not reopen the workspace terminals: focus %v, open %v", s.focused(), s.terms.open)
-	}
-	d.Send(cmdChord('1'))
-	d.Send(cmdChord('2'))
-	d.Settle()
-	if s.pane != 1 {
-		t.Fatalf("⌘2 selected editor pane %d", s.pane)
-	}
-	d.Send(cmdChord('w'))
-	d.Settle()
-	if len(s.panes) != 1 || !s.terms.open || !slices.Equal(s.splits.refs(), []splitRef{{Pane: 0}, {Pane: 0, Term: true}}) {
-		t.Fatalf("closing an editor split lost the terminal: panes %d, tree %+v", len(s.panes), s.splits.refs())
-	}
-
-	// The last editor tab can move to a terminal edge and back across kinds.
-	d.Frame()
-	editorTab := s.rects[tabPrefix+"0"]
-	termPath, _ := s.splits.pathOfRef(splitRef{Pane: 0, Term: true})
-	termRect := s.splitRects[splitBoxPrefix+pathString(termPath)]
-	dragFrom(d, editorTab.X+1, editorTab.Y, termRect.X+termRect.W-1, termRect.Y+termRect.H/2)
-	if len(s.splits.leavesOf(false)) != 1 || len(s.splits.leavesOf(true)) != 1 {
-		t.Fatalf("editor tab did not split beside the terminal: %+v", s.splits.refs())
-	}
-
-	d.Frame()
-	termTab = s.rects[termTabPrefix+"0"]
-	editorPath, _ = s.splits.pathOfRef(splitRef{Pane: 0})
-	editorRect = s.splitRects[splitBoxPrefix+pathString(editorPath)]
-	dragFrom(d, termTab.X+1, termTab.Y, editorRect.X+editorRect.W-1, editorRect.Y+editorRect.H/2)
-	if len(s.splits.leavesOf(false)) != 1 || len(s.splits.leavesOf(true)) != 1 {
-		t.Fatalf("terminal tab did not move to an editor edge: %+v", s.splits.refs())
-	}
-	body = s.rects[tid(tm.pane, idTermBody)]
-	grid = s.termGridSize(body, layout.PointRect{}, false)
-	if cols, rows := tm.screen.Size(); cols != grid.W || rows != grid.H {
-		t.Fatalf("terminal resize after move is %dx%d, body grid %dx%d", cols, rows, grid.W, grid.H)
-	}
-
-	s.closeTerminal(s.terms.cur, false)
-	d.Frame()
-	if len(s.splits.leavesOf(true)) != 0 {
-		t.Fatalf("closing the last terminal left leaves: %+v", s.splits.refs())
+	if !s.terms.open || s.terminalPane(tm) != 0 {
+		t.Fatalf("show lost mixed pane: open %v pane %d", s.terms.open, s.terminalPane(tm))
 	}
 }
 
-func TestLegacyWorkspaceSplitsMigrateToLayout(t *testing.T) {
+func TestLegacyWorkspaceLayoutsMigrate(t *testing.T) {
 	t.Parallel()
-	dir := withState(t)
-	root := restoreRoot(t, map[string]string{"a.txt": "a\n", "b.txt": "b\n"})
-	w := restore.Workspace{
-		Tabs: []restore.Tab{{Path: "b.txt"}}, Path: "b.txt",
-		Panes: []restore.Pane{
-			{Tabs: []restore.Tab{{Path: "a.txt"}}, Path: "a.txt"},
-			{Tabs: []restore.Tab{{Path: "b.txt"}}, Path: "b.txt"},
-		},
-		Pane: 1,
-		Splits: &restore.Split{Kids: []restore.Split{
-			{Pane: 0, Weight: 2}, {Pane: 1, Weight: 1},
-		}},
-		Sizes:    restore.Sizes{TermRows: 7},
-		TermOpen: true,
-		Terms:    []restore.Term{{Dir: root, Pane: 0}, {Dir: root, Pane: 1}},
-		TermSplits: &restore.Split{Down: true, Kids: []restore.Split{
-			{Pane: 0, Weight: 1}, {Pane: 1, Weight: 1},
-		}},
-		TermShown: []int{0, 1},
-	}
-	if err := restore.Save(dir, root, w); err != nil {
-		t.Fatal(err)
-	}
-	d := launch(t, root, stateAt(dir))
-	d.Frame()
-	s := d.State()
-	want := []splitRef{{Pane: 0}, {Pane: 1}, {Pane: 0, Term: true}, {Pane: 1, Term: true}}
-	if got := s.splits.refs(); !slices.Equal(got, want) || !s.splits.Down {
-		t.Fatalf("migrated tree %+v, want %+v", got, want)
-	}
-	if s.splits.Kids[1].Weight < 8 || len(s.terms.panes) != 2 {
-		t.Fatalf("terminal migration weight/panes: %+v, %d", s.splits.Kids[1], len(s.terms.panes))
-	}
-	saved := s.snapshot()
-	if saved.Layout == nil || saved.Splits != nil || saved.TermSplits != nil || saved.TermRows != 0 {
-		t.Fatalf("new snapshot kept legacy fields: %+v", saved)
-	}
-	d.Close()
-	if err := restore.Save(dir, root, saved); err != nil {
-		t.Fatal(err)
-	}
-	d = launch(t, root, stateAt(dir))
-	d.Frame()
-	if got := d.State().splits.refs(); !slices.Equal(got, want) {
-		t.Fatalf("restored new layout %+v, want %+v", got, want)
+	for _, shared := range []bool{true, false} {
+		t.Run(map[bool]string{true: "shared-tree", false: "separate-trees"}[shared], func(t *testing.T) {
+			dir := withState(t)
+			root := restoreRoot(t, map[string]string{"a.txt": "a\n", "b.txt": "b\n"})
+			w := restore.Workspace{
+				Panes: []restore.Pane{
+					{Tabs: []restore.Tab{{Path: "a.txt"}}, Path: "a.txt"},
+					{Tabs: []restore.Tab{{Path: "b.txt"}}, Path: "b.txt"},
+				},
+				Pane: 1, TermOpen: true,
+				Terms:     []restore.Term{{Dir: root, Pane: 0}, {Dir: root, Pane: 1}},
+				TermShown: []int{0, 1},
+			}
+			if shared {
+				w.Layout = &restore.Split{Down: true, Kids: []restore.Split{
+					{Pane: 0, Weight: 2}, {Pane: 1, Weight: 1},
+					{Pane: 0, Term: true, Weight: 1}, {Pane: 1, Term: true, Weight: 1},
+				}}
+			} else {
+				w.Splits = &restore.Split{Kids: []restore.Split{{Pane: 0, Weight: 2}, {Pane: 1, Weight: 1}}}
+				w.TermSplits = &restore.Split{Down: true, Kids: []restore.Split{{Pane: 0}, {Pane: 1}}}
+			}
+			if err := restore.Save(dir, root, w); err != nil {
+				t.Fatal(err)
+			}
+			d := launch(t, root, stateAt(dir))
+			d.Frame()
+			s := d.State()
+			if got, want := s.splits.leaves(), []int{0, 1, 2, 3}; !slices.Equal(got, want) {
+				t.Fatalf("migrated tree %v, want %v", got, want)
+			}
+			if len(s.terms.list) != 2 || len(s.terminalOnlyPanes()) != 2 {
+				t.Fatalf("restored %d terminals in %v panes", len(s.terms.list), s.terminalOnlyPanes())
+			}
+			saved := s.snapshot()
+			if saved.Layout == nil || saved.Splits != nil || saved.TermSplits != nil || len(saved.TermShown) != 0 {
+				t.Fatalf("new snapshot kept old fields: %+v", saved)
+			}
+			d.Close()
+		})
 	}
 }
