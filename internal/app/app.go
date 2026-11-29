@@ -895,7 +895,7 @@ func (s *State) cycleFocus(dir int) {
 }
 
 // hasSelection reports a selection in d (a ready buffer's).
-func hasSelection(d *editor.Doc) bool {
+func hasSelection(d *editor.View) bool {
 	_, _, ok := d.Selection()
 	return ok
 }

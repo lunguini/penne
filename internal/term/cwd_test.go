@@ -14,7 +14,7 @@ func TestProcDirectoryAfterCD(t *testing.T) {
 		t.Fatal(err)
 	}
 	child := filepath.Join(parent, "project")
-	if err := os.Mkdir(child, 0700); err != nil {
+	if err := os.Mkdir(child, 0o700); err != nil {
 		t.Fatal(err)
 	}
 	p, err := Start(Spec{Argv: []string{"/bin/sh", "-c", "cd .. && echo ready; read line"}, Dir: child, Cols: 80, Rows: 24}, NewQueue())

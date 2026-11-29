@@ -163,11 +163,9 @@ func (s *State) jump(f *openFile) {
 			at.Col-- // within a character
 		}
 	}
-	doc := &f.doc
-	if s.showsFile(f) {
-		doc = s.currentFile().doc
+	if view := s.viewForFile(f); view != nil {
+		view.SetCursor(at, false)
 	}
-	doc.SetCursor(at, false)
 	if s.showsFile(f) {
 		s.activePane().scroll, s.activePane().frac, s.activePane().col = max(at.Line-max(s.editorRows, 1)/2, 0), 0, 0
 	}

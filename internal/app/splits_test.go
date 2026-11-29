@@ -215,6 +215,53 @@ func TestSplitPaneCaretFollowsTextEditedInOtherPane(t *testing.T) {
 	if got := s.currentFile().doc.Cursor(); got != (buffer.Pos{Col: 15}) {
 		t.Fatalf("inactive caret moved to %v, want it on omega at column 15", got)
 	}
+
+	s.currentFile().doc.SetCursor(buffer.Pos{}, false)
+	typeText(d, "q ")
+	s.activatePane(0)
+	if got := s.currentFile().doc.Cursor(); got != (buffer.Pos{Col: 10}) {
+		t.Fatalf("pane 0 caret after pane 1 edit: %v, want column 10", got)
+	}
+	s.activatePane(1)
+	if got := s.currentFile().doc.Cursor(); got != (buffer.Pos{Col: 2}) {
+		t.Fatalf("pane 1 caret after its edit: %v, want column 2", got)
+	}
+	d.Send(cmdChord('z'))
+	d.Settle()
+	if got := s.currentFile().doc.Text().String(); got != "alpha x beta omega" {
+		t.Fatalf("undo in pane 1: %q", got)
+	}
+	s.activatePane(0)
+	if got := s.currentFile().doc.Cursor(); got != (buffer.Pos{Col: 8}) {
+		t.Fatalf("pane 0 caret after undo in pane 1: %v, want column 8", got)
+	}
+	s.activatePane(1)
+	d.Send(cmdChord('z', flatte.ModShift))
+	d.Settle()
+	if got := s.currentFile().doc.Text().String(); got != "q alpha x beta omega" {
+		t.Fatalf("redo in pane 1: %q", got)
+	}
+}
+
+func TestPaneActivationStartsANewUndoStep(t *testing.T) {
+	withState(t)
+	root := restoreRoot(t, map[string]string{"a.txt": "abc\n"})
+	d := launch(t, root)
+	openAll(t, d, "a.txt")
+	s := d.State()
+	d.Send(cmdChord('\\'))
+	d.Settle()
+	s.activatePane(0)
+	s.currentFile().doc.SetCursor(buffer.Pos{}, false)
+	typeText(d, "xy")
+	s.activatePane(1)
+	s.activatePane(0)
+	typeText(d, "z")
+	d.Send(cmdChord('z'))
+	d.Settle()
+	if got := s.currentFile().doc.Text().String(); got != "xyabc" {
+		t.Fatalf("undo crossed a pane activation: %q", got)
+	}
 }
 
 func TestSplitPanesKeepIndependentCaretsAndScroll(t *testing.T) {

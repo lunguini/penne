@@ -1,5 +1,5 @@
-// Package editor is the editing model: a document (text, selections, and
-// history) and the operations a user performs on it. It owns no UI state,
+// Package editor is the editing model: a document (text and history) and
+// the operations a user performs on a view of it. It owns no UI state,
 // no goroutines, and no key policy: the app decides which key does what.
 package editor
 
@@ -52,14 +52,18 @@ type docCore struct {
 	saved      uint64
 }
 
-// Doc is an open document. The zero Doc is not ready; use New.
-//
-// Its text and history are shared by every view. Each view has its own
-// selections, sorted by position and never overlapping. One is primary: the
-// one the single-selection methods refer to and the view keeps on screen.
-// Movement and edits apply to every selection; movement with extend set keeps
-// each anchor, without it each selection collapses.
+// Doc is an open document. The zero Doc is not ready; use New. View 0 is the
+// explicit unshown view used when a file has no pane.
 type Doc struct {
+	*docCore
+}
+
+// View is one pane's handle to a document. Its selections are private to
+// this view; text and history are shared with every other view.
+// Selections are sorted by position and never overlap. Movement and edits
+// apply to every selection; movement with extend set keeps each anchor,
+// without it each selection collapses.
+type View struct {
 	*docCore
 	*selections
 	viewID int
@@ -67,10 +71,8 @@ type Doc struct {
 
 type state struct {
 	text    buffer.Text
-	sels    []Sel
-	primary int
 	version uint64
-	viewID  int
+	viewID  int // view whose goal undo resets
 }
 
 type history struct {
@@ -110,11 +112,14 @@ type Edit struct {
 	From, To, Lines int
 }
 
-// New opens t with one cursor at the start, clean.
+// UnshownView is the view ID kept for a document that no pane shows.
+const UnshownView = 0
+
+// New opens t with one unshown view at the start, clean.
 func New(t buffer.Text) Doc {
 	vs := &selections{sels: []Sel{caret(buffer.Pos{})}}
-	c := &docCore{text: t, views: map[int]*selections{0: vs}, nextID: 1}
-	return Doc{docCore: c, selections: vs}
+	c := &docCore{text: t, views: map[int]*selections{UnshownView: vs}, nextID: 1}
+	return Doc{docCore: c}
 }
 
 // AddView gives id its own selection set, copied from from. It does nothing
@@ -123,45 +128,46 @@ func (d *Doc) AddView(id, from int) {
 	if d.docCore == nil {
 		return
 	}
-	if _, ok := d.views[id]; ok || id == 0 {
+	if _, ok := d.views[id]; ok || id == UnshownView {
 		return
 	}
 	base := d.views[from]
 	if base == nil {
-		base = d.selections
+		base = d.views[UnshownView]
 	}
 	d.views[id] = &selections{sels: append([]Sel(nil), base.sels...), primary: base.primary}
 }
 
 // CopyView replaces id's selections with a copy of from's.
 func (d *Doc) CopyView(from, id int) {
-	if d.docCore == nil || id == 0 {
+	if d.docCore == nil || id == UnshownView {
 		return
 	}
 	base := d.views[from]
 	if base == nil {
-		base = d.selections
+		base = d.views[UnshownView]
 	}
-	d.views[id] = &selections{sels: append([]Sel(nil), base.sels...), primary: base.primary}
+	sels, primary := append([]Sel(nil), base.sels...), base.primary
+	target := d.views[id]
+	if target == nil {
+		target = &selections{}
+		d.views[id] = target
+	}
+	target.sels, target.primary = sels, primary
 }
 
 // DropView removes a pane's selections from the document.
 func (d *Doc) DropView(id int) {
-	if d.docCore != nil && id != 0 {
+	if d.docCore != nil && id != UnshownView {
 		delete(d.views, id)
-		if d.viewID == id {
-			d.SetView(0)
-		}
 	}
 }
 
 // HasView reports whether id has a selection set in this document.
 func (d *Doc) HasView(id int) bool { return d.docCore != nil && d.views[id] != nil }
 
-// View selects a pane's selection set on a shallow view of this document.
-// The returned view shares text and history, but not selections with other
-// views.
-func (d *Doc) View(id int) *Doc {
+// View returns the handle for id, or nil when it has no selection set.
+func (d *Doc) View(id int) *View {
 	if d.docCore == nil {
 		return nil
 	}
@@ -169,21 +175,7 @@ func (d *Doc) View(id int) *Doc {
 	if vs == nil {
 		return nil
 	}
-	return &Doc{docCore: d.docCore, selections: vs, viewID: id}
-}
-
-// SetView selects an existing pane's selection set on this Doc value.
-func (d *Doc) SetView(id int) bool {
-	if d.docCore == nil {
-		return false
-	}
-	vs := d.views[id]
-	if vs == nil {
-		return false
-	}
-	d.selections, d.viewID = vs, id
-	d.group = groupNone
-	return true
+	return &View{docCore: d.docCore, selections: vs, viewID: id}
 }
 
 // SelsForView returns a copy of id's selections and its primary index.
@@ -205,45 +197,35 @@ func (d *Doc) SetSelsForView(id int, sels []Sel, primary int) bool {
 		return false
 	}
 	v.SetSels(sels, primary)
-	if id == 0 {
-		d.selections, d.viewID = d.views[0], 0
-	}
 	return true
 }
 
-func (d *Doc) Text() buffer.Text { return d.text }
-func (d *Doc) Valid() bool       { return d.docCore != nil }
-func (d *Doc) Dirty() bool       { return d.version != d.saved }
-func (d *Doc) CanUndo() bool     { return len(d.undo) > 0 }
-func (d *Doc) CanRedo() bool     { return len(d.redo) > 0 }
-func (d *Doc) Line(i int) string { return d.text.Line(i) }
-func (d *Doc) Lines() int        { return d.text.Lines() }
-func (d *Doc) Version() uint64   { return d.version }
+func (d *docCore) Text() buffer.Text { return d.text }
+func (d *docCore) Valid() bool       { return d != nil }
+func (d *docCore) Dirty() bool       { return d.version != d.saved }
+func (d *docCore) CanUndo() bool     { return len(d.undo) > 0 }
+func (d *docCore) CanRedo() bool     { return len(d.redo) > 0 }
+func (d *docCore) Line(i int) string { return d.text.Line(i) }
+func (d *docCore) Lines() int        { return d.text.Lines() }
+func (d *docCore) Version() uint64   { return d.version }
 
 // Cursor and Anchor are the primary selection's ends.
-func (d *Doc) Cursor() buffer.Pos { return d.sels[d.primary].Cursor }
-func (d *Doc) Anchor() buffer.Pos { return d.sels[d.primary].Anchor }
+func (d *View) Cursor() buffer.Pos { return d.sels[d.primary].Cursor }
+func (d *View) Anchor() buffer.Pos { return d.sels[d.primary].Anchor }
 
 // Sels returns a copy of every selection, in text order, and the primary's
 // index.
-func (d *Doc) Sels() ([]Sel, int) { return append([]Sel(nil), d.sels...), d.primary }
+func (d *View) Sels() ([]Sel, int) { return append([]Sel(nil), d.sels...), d.primary }
 
 // Multi reports more than one selection.
-func (d *Doc) Multi() bool { return len(d.sels) > 1 }
+func (d *View) Multi() bool { return len(d.sels) > 1 }
 
 // SetSels puts back selections taken with Sels (another view of the same
 // text, say): clamped to the text as it is now, merged where they overlap.
-// No selections leaves the current ones. The slice is copied; a base Doc
-// copy can set its own view-0 selections.
-func (d *Doc) SetSels(sels []Sel, primary int) {
+// No selections leaves the current ones. The slice is copied.
+func (d *View) SetSels(sels []Sel, primary int) {
 	if len(sels) == 0 {
 		return
-	}
-	if d.viewID == 0 {
-		// A copied base Doc can set its own selections without changing the
-		// original value.
-		d.selections = &selections{}
-		d.views[0] = d.selections
 	}
 	d.sels = append([]Sel(nil), sels...)
 	d.primary = min(max(primary, 0), len(sels)-1)
@@ -253,40 +235,39 @@ func (d *Doc) SetSels(sels []Sel, primary int) {
 // MarkSaved records that version (a Version() value taken when the save
 // began) is what the file on disk now holds; edits made during the save
 // keep the doc dirty.
-func (d *Doc) MarkSaved(version uint64) { d.saved = version }
+func (d *docCore) MarkSaved(version uint64) { d.saved = version }
 
 // Checkpoint ends the current undo step: the next edit starts a new one.
-// Call it when a save begins, so undo can return to exactly the saved text.
-func (d *Doc) Checkpoint() { d.group = groupNone }
+// Call it when a pane becomes active or a save begins.
+func (d *docCore) Checkpoint() { d.group = groupNone }
 
 // ReplaceText replaces the whole text as one undoable edit.
 func (d *Doc) ReplaceText(t buffer.Text) {
-	before := d.snapshot()
+	before := d.snapshot(UnshownView)
 	beforeViews := d.viewSnapshot()
 	d.redo = nil
 	d.group = groupNone
 	d.text = t
 	d.version, d.nextID = d.nextID, d.nextID+1
-	d.adjustViews(nil, d.viewID)
-	d.normalize()
+	d.adjustViews(nil, -1)
 	d.undo = append(d.undo, history{
-		before: before, after: d.snapshot(),
+		before: before, after: d.snapshot(UnshownView),
 		beforeViews: beforeViews, afterViews: d.viewSnapshot(),
 	})
 }
 
 // Selection is the primary selection's range; ok is false when it is empty.
-func (d *Doc) Selection() (from, to buffer.Pos, ok bool) {
+func (d *View) Selection() (from, to buffer.Pos, ok bool) {
 	from, to = d.sels[d.primary].Range()
 	return from, to, from != to
 }
 
 // SelectedText is the selected text of every non-empty selection, joined
 // with "\n" in text order ("" when nothing is selected).
-func (d *Doc) SelectedText() string { return strings.Join(d.SelectedTexts(), "\n") }
+func (d *View) SelectedText() string { return strings.Join(d.SelectedTexts(), "\n") }
 
 // SelectedTexts is each non-empty selection's text, in text order.
-func (d *Doc) SelectedTexts() []string {
+func (d *View) SelectedTexts() []string {
 	var out []string
 	for _, s := range d.sels {
 		if !s.Empty() {
@@ -298,14 +279,14 @@ func (d *Doc) SelectedTexts() []string {
 }
 
 // set replaces the selections with one.
-func (d *Doc) set(s Sel) {
+func (d *View) set(s Sel) {
 	s.Anchor, s.Cursor = d.text.Clamp(s.Anchor), d.text.Clamp(s.Cursor)
 	d.sels, d.primary, d.group = []Sel{s}, 0, groupNone
 }
 
 // SetCursor leaves one selection, moved to p (clamped): extend keeps the
 // primary's anchor, otherwise it is a plain cursor at p.
-func (d *Doc) SetCursor(p buffer.Pos, extend bool) {
+func (d *View) SetCursor(p buffer.Pos, extend bool) {
 	s := caret(d.text.Clamp(p))
 	if extend {
 		s.Anchor = d.sels[d.primary].Anchor
@@ -314,19 +295,21 @@ func (d *Doc) SetCursor(p buffer.Pos, extend bool) {
 }
 
 // Select leaves one selection, from anchor to cursor (both clamped).
-func (d *Doc) Select(anchor, cursor buffer.Pos) { d.set(Sel{Anchor: anchor, Cursor: cursor, goal: -1}) }
+func (d *View) Select(anchor, cursor buffer.Pos) {
+	d.set(Sel{Anchor: anchor, Cursor: cursor, goal: -1})
+}
 
 // Collapse leaves only the primary selection, as it is.
-func (d *Doc) Collapse() { d.set(d.sels[d.primary]) }
+func (d *View) Collapse() { d.set(d.sels[d.primary]) }
 
 // SelectAll selects the whole text, cursor at the end.
-func (d *Doc) SelectAll() {
+func (d *View) SelectAll() {
 	last := d.text.Lines() - 1
 	d.Select(buffer.Pos{}, buffer.Pos{Line: last, Col: len(d.text.Line(last))})
 }
 
 // SelectWord leaves one selection: the word at p (see WordAt).
-func (d *Doc) SelectWord(p buffer.Pos) {
+func (d *View) SelectWord(p buffer.Pos) {
 	p = d.text.Clamp(p)
 	from, to := WordAt(d.text.Line(p.Line), p.Col)
 	d.Select(buffer.Pos{Line: p.Line, Col: from}, buffer.Pos{Line: p.Line, Col: to})
@@ -334,7 +317,7 @@ func (d *Doc) SelectWord(p buffer.Pos) {
 
 // SelectLine leaves one selection: line i including its line break (up to
 // the next line's start), as a triple-click does.
-func (d *Doc) SelectLine(i int) {
+func (d *View) SelectLine(i int) {
 	i = min(max(i, 0), d.text.Lines()-1)
 	end := buffer.Pos{Line: i + 1}
 	if i == d.text.Lines()-1 {
@@ -346,7 +329,7 @@ func (d *Doc) SelectLine(i int) {
 // AddCursor toggles a cursor at p (⌥-click): it removes a selection that
 // already contains p (when more than one is left), else adds a cursor there
 // as the new primary.
-func (d *Doc) AddCursor(p buffer.Pos) {
+func (d *View) AddCursor(p buffer.Pos) {
 	p = d.text.Clamp(p)
 	if len(d.sels) > 1 {
 		for i, s := range d.sels {
@@ -362,7 +345,7 @@ func (d *Doc) AddCursor(p buffer.Pos) {
 }
 
 // add appends s as the new primary and normalizes.
-func (d *Doc) add(s Sel) {
+func (d *View) add(s Sel) {
 	d.sels = append(d.sels, s)
 	d.primary = len(d.sels) - 1
 	d.group = groupNone
@@ -371,7 +354,7 @@ func (d *Doc) add(s Sel) {
 
 // AddCursorVertical adds a cursor n lines from the primary (⌥⌘↓ / ⌥⌘↑),
 // at its display column, as the new primary. ok is false past the text.
-func (d *Doc) AddCursorVertical(n int) bool {
+func (d *View) AddCursorVertical(n int) bool {
 	p := d.sels[d.primary]
 	line := p.Cursor.Line + n
 	if line < 0 || line >= d.text.Lines() {
@@ -391,7 +374,7 @@ func (d *Doc) AddCursorVertical(n int) bool {
 // word there; otherwise it adds a selection on the next occurrence of the
 // primary's text after the last selection (wrapping around), as the new
 // primary. ok is false when there is nothing new to add.
-func (d *Doc) SelectNextMatch() bool {
+func (d *View) SelectNextMatch() bool {
 	p := d.sels[d.primary]
 	if p.Empty() {
 		from, to := WordAt(d.text.Line(p.Cursor.Line), p.Cursor.Col)
@@ -427,7 +410,7 @@ func (d *Doc) SelectNextMatch() bool {
 }
 
 // find is the first occurrence of needle at or after start.
-func (d *Doc) find(needle string, start buffer.Pos) (from, to buffer.Pos, ok bool) {
+func (d *View) find(needle string, start buffer.Pos) (from, to buffer.Pos, ok bool) {
 	if needle == "" {
 		return from, to, false
 	}
@@ -459,7 +442,7 @@ func (d *Doc) find(needle string, start buffer.Pos) (from, to buffer.Pos, ok boo
 
 // matchesFrom reports whether lines from l on are parts: whole lines for
 // all but the last part, which must be a prefix.
-func (d *Doc) matchesFrom(parts []string, l int) bool {
+func (d *View) matchesFrom(parts []string, l int) bool {
 	for i, part := range parts {
 		if l+i >= d.text.Lines() {
 			return false
@@ -474,7 +457,7 @@ func (d *Doc) matchesFrom(parts []string, l int) bool {
 
 // normalize clamps, sorts, and merges the selections, keeping track of the
 // primary. Selections that overlap merge; two cursors at one position merge.
-func (d *Doc) normalize() {
+func (d *View) normalize() {
 	type tagged struct {
 		Sel
 		primary bool
@@ -519,7 +502,7 @@ func (d *Doc) normalize() {
 
 // move applies f to every selection: f returns the new cursor position for
 // a selection; extend keeps each anchor. Goals reset.
-func (d *Doc) move(extend bool, f func(s Sel) buffer.Pos) {
+func (d *View) move(extend bool, f func(s Sel) buffer.Pos) {
 	for i, s := range d.sels {
 		c := d.text.Clamp(f(s))
 		d.sels[i].Cursor, d.sels[i].goal = c, -1
@@ -542,9 +525,9 @@ type change struct {
 // coalesces like a single edit) and leaves a cursor after each inserted
 // text. Changes are applied bottom-up, so each one's positions are valid
 // when it runs, and the cursors already placed below shift with it.
-func (d *Doc) apply(cs []change, g group) Edit {
+func (d *View) apply(cs []change, g group) Edit {
 	pushed := g == groupNone || g != d.group
-	before := d.snapshot()
+	before := d.snapshot(d.viewID)
 	beforeViews := d.viewSnapshot()
 
 	for i := range cs {
@@ -609,7 +592,7 @@ func (d *Doc) apply(cs []change, g group) Edit {
 		d.sels, d.primary = []Sel{caret(ends[order[0]])}, 0
 	}
 	d.normalize()
-	after := d.snapshot()
+	after := d.snapshot(d.viewID)
 	afterViews := d.viewSnapshot()
 	if pushed || len(d.undo) == 0 {
 		d.undo = append(d.undo, history{
@@ -646,7 +629,7 @@ func transform(p buffer.Pos, edit editTransform) buffer.Pos {
 	return shift(p, edit.to, edit.end)
 }
 
-func (d *Doc) adjustViews(edits []editTransform, except int) {
+func (d *docCore) adjustViews(edits []editTransform, except int) {
 	for id, vs := range d.views {
 		if id == except {
 			continue
@@ -658,12 +641,12 @@ func (d *Doc) adjustViews(edits []editTransform, except int) {
 				vs.sels[j].goal = -1
 			}
 		}
-		view := Doc{docCore: d.docCore, selections: vs, viewID: id}
+		view := View{docCore: d, selections: vs, viewID: id}
 		view.normalize()
 	}
 }
 
-func (d *Doc) viewSnapshot() map[int]selectionSnapshot {
+func (d *docCore) viewSnapshot() map[int]selectionSnapshot {
 	views := make(map[int]selectionSnapshot, len(d.views))
 	for id, view := range d.views {
 		views[id] = selectionSnapshot{sels: append([]Sel(nil), view.sels...), primary: view.primary}
@@ -683,7 +666,7 @@ func sameSelections(a, b selectionSnapshot) bool {
 	return true
 }
 
-func (d *Doc) restoreViews(target, expected map[int]selectionSnapshot, edits []editTransform, reverse bool) {
+func (d *docCore) restoreViews(target, expected map[int]selectionSnapshot, edits []editTransform, reverse bool) {
 	for id, view := range d.views {
 		current := selectionSnapshot{sels: append([]Sel(nil), view.sels...), primary: view.primary}
 		if after, ok := expected[id]; ok && sameSelections(current, after) {
@@ -711,14 +694,14 @@ func (d *Doc) restoreViews(target, expected map[int]selectionSnapshot, edits []e
 				}
 			}
 		}
-		tmp := Doc{docCore: d.docCore, selections: view, viewID: id}
+		tmp := View{docCore: d, selections: view, viewID: id}
 		tmp.normalize()
 	}
 }
 
 // each builds one change per selection with f; ok is false when every
 // change is a no-op.
-func (d *Doc) each(f func(s Sel) change) ([]change, bool) {
+func (d *View) each(f func(s Sel) change) ([]change, bool) {
 	cs := make([]change, len(d.sels))
 	any := false
 	for i, s := range d.sels {
@@ -738,7 +721,7 @@ func (d *Doc) each(f func(s Sel) change) ([]change, bool) {
 // own line (multi-cursor paste). Runs of single-grapheme typing coalesce
 // into one undo step (a run that began by typing over a selection
 // included); a paste is its own.
-func (d *Doc) Insert(s string) Edit {
+func (d *View) Insert(s string) Edit {
 	s = strings.ReplaceAll(strings.ReplaceAll(s, "\r\n", "\n"), "\r", "\n")
 	parts := strings.Split(strings.TrimSuffix(s, "\n"), "\n")
 	split := len(d.sels) > 1 && len(parts) == len(d.sels)
@@ -771,7 +754,7 @@ func (d *Doc) Insert(s string) Edit {
 // InsertSpacesToTab replaces each selection with spaces up to the next
 // tab stop from where it starts (a soft tab), so cursors at different
 // columns each line up.
-func (d *Doc) InsertSpacesToTab() Edit {
+func (d *View) InsertSpacesToTab() Edit {
 	cs, _ := d.each(func(sel Sel) change {
 		from, to := sel.Range()
 		col, tw := d.tabs.DisplayCol(d.text.Line(from.Line), from.Col), d.tabs.Width()
@@ -783,7 +766,7 @@ func (d *Doc) InsertSpacesToTab() Edit {
 // Newline replaces each selection with a line break and indents the new
 // line like the line it starts from (its leading spaces and tabs, up to the
 // break).
-func (d *Doc) Newline() Edit {
+func (d *View) Newline() Edit {
 	cs, _ := d.each(func(sel Sel) change {
 		from, to := sel.Range()
 		line := d.text.Line(from.Line)
@@ -799,7 +782,7 @@ func (d *Doc) Newline() Edit {
 // deleteWith deletes every non-empty selection, and for each empty one the
 // range from reach(cursor) to the cursor (either order). ok is false when
 // nothing would change.
-func (d *Doc) deleteWith(g group, reach func(p buffer.Pos) buffer.Pos) (Edit, bool) {
+func (d *View) deleteWith(g group, reach func(p buffer.Pos) buffer.Pos) (Edit, bool) {
 	anySel := false
 	for _, s := range d.sels {
 		anySel = anySel || !s.Empty()
@@ -822,21 +805,21 @@ func (d *Doc) deleteWith(g group, reach func(p buffer.Pos) buffer.Pos) (Edit, bo
 
 // Backspace deletes each selection, or the grapheme before each cursor
 // (joining with the previous line at a line start).
-func (d *Doc) Backspace() (Edit, bool) { return d.deleteWith(groupDelete, d.prev) }
+func (d *View) Backspace() (Edit, bool) { return d.deleteWith(groupDelete, d.prev) }
 
 // Delete deletes each selection, or the grapheme after each cursor
 // (joining with the next line at a line end).
-func (d *Doc) Delete() (Edit, bool) { return d.deleteWith(groupDelete, d.next) }
+func (d *View) Delete() (Edit, bool) { return d.deleteWith(groupDelete, d.next) }
 
 // DeleteWordBackward deletes each selection, or back to WordLeft (⌥⌫).
-func (d *Doc) DeleteWordBackward() (Edit, bool) { return d.deleteWith(groupNone, d.wordLeft) }
+func (d *View) DeleteWordBackward() (Edit, bool) { return d.deleteWith(groupNone, d.wordLeft) }
 
 // DeleteWordForward deletes each selection, or up to WordRight (⌥⌦).
-func (d *Doc) DeleteWordForward() (Edit, bool) { return d.deleteWith(groupNone, d.wordRight) }
+func (d *View) DeleteWordForward() (Edit, bool) { return d.deleteWith(groupNone, d.wordRight) }
 
 // DeleteToLineStart deletes each selection, or from the line start to the
 // cursor (⌘⌫); at a line start it joins with the previous line.
-func (d *Doc) DeleteToLineStart() (Edit, bool) {
+func (d *View) DeleteToLineStart() (Edit, bool) {
 	return d.deleteWith(groupNone, func(p buffer.Pos) buffer.Pos {
 		if p.Col == 0 {
 			return d.prev(p)
@@ -847,7 +830,7 @@ func (d *Doc) DeleteToLineStart() (Edit, bool) {
 
 // Cut deletes the non-empty selections and returns their text joined with
 // "\n"; ok is false (and nothing changes) when nothing is selected.
-func (d *Doc) Cut() (text string, e Edit, ok bool) {
+func (d *View) Cut() (text string, e Edit, ok bool) {
 	texts := d.SelectedTexts()
 	if len(texts) == 0 {
 		return "", Edit{}, false
@@ -864,7 +847,7 @@ func (d *Doc) Cut() (text string, e Edit, ok bool) {
 
 // Undo restores the state before the last undo step, selections included;
 // ok is false when there is none.
-func (d *Doc) Undo() bool {
+func (d *View) Undo() bool {
 	if len(d.undo) == 0 {
 		return false
 	}
@@ -878,7 +861,7 @@ func (d *Doc) Undo() bool {
 }
 
 // Redo re-applies the last undone step; ok is false when there is none.
-func (d *Doc) Redo() bool {
+func (d *View) Redo() bool {
 	if len(d.redo) == 0 {
 		return false
 	}
@@ -891,19 +874,15 @@ func (d *Doc) Redo() bool {
 	return true
 }
 
-func (d *Doc) snapshot() state {
-	return state{text: d.text, sels: append([]Sel(nil), d.sels...), primary: d.primary, version: d.version, viewID: d.viewID}
+func (d *docCore) snapshot(viewID int) state {
+	return state{text: d.text, version: d.version, viewID: viewID}
 }
 
-func (d *Doc) restore(s state) {
+func (d *docCore) restore(s state) {
 	d.text, d.version = s.text, s.version
-	if vs := d.views[s.viewID]; vs != nil {
-		vs.sels, vs.primary = append([]Sel(nil), s.sels...), s.primary
-		for i := range vs.sels {
-			vs.sels[i].goal = -1
-		}
-		if d.viewID == s.viewID {
-			d.selections = vs
+	if view := d.views[s.viewID]; view != nil {
+		for i := range view.sels {
+			view.sels[i].goal = -1
 		}
 	}
 	d.group = groupNone
@@ -912,7 +891,7 @@ func (d *Doc) restore(s state) {
 // Left and Right move each selection one grapheme, across line ends.
 // Without extend, a non-empty selection collapses to its start (Left) or
 // end (Right) instead.
-func (d *Doc) Left(extend bool) {
+func (d *View) Left(extend bool) {
 	d.move(extend, func(s Sel) buffer.Pos {
 		if from, _ := s.Range(); !s.Empty() && !extend {
 			return from
@@ -921,7 +900,7 @@ func (d *Doc) Left(extend bool) {
 	})
 }
 
-func (d *Doc) Right(extend bool) {
+func (d *View) Right(extend bool) {
 	d.move(extend, func(s Sel) buffer.Pos {
 		if _, to := s.Range(); !s.Empty() && !extend {
 			return to
@@ -933,7 +912,7 @@ func (d *Doc) Right(extend bool) {
 // Home moves each cursor to the first non-blank character of its line, or
 // to the line start when already there (the usual editor toggle). End moves
 // to the line end.
-func (d *Doc) Home(extend bool) {
+func (d *View) Home(extend bool) {
 	d.move(extend, func(s Sel) buffer.Pos {
 		line := d.text.Line(s.Cursor.Line)
 		first := len(line) - len(strings.TrimLeft(line, " \t"))
@@ -944,7 +923,7 @@ func (d *Doc) Home(extend bool) {
 	})
 }
 
-func (d *Doc) End(extend bool) {
+func (d *View) End(extend bool) {
 	d.move(extend, func(s Sel) buffer.Pos {
 		return buffer.Pos{Line: s.Cursor.Line, Col: len(d.text.Line(s.Cursor.Line))}
 	})
@@ -953,21 +932,21 @@ func (d *Doc) End(extend bool) {
 // WordLeft moves each cursor to the start of the word before it: back over
 // separators (spaces, punctuation), then over the word — the macOS ⌥←. At
 // a line start it goes to the previous line's end.
-func (d *Doc) WordLeft(extend bool) {
+func (d *View) WordLeft(extend bool) {
 	d.move(extend, func(s Sel) buffer.Pos { return d.wordLeft(s.Cursor) })
 }
 
 // WordRight moves each cursor to the end of the word after it: over
 // separators, then over the word — the macOS ⌥→. At a line end it goes to
 // the next line's start.
-func (d *Doc) WordRight(extend bool) {
+func (d *View) WordRight(extend bool) {
 	d.move(extend, func(s Sel) buffer.Pos { return d.wordRight(s.Cursor) })
 }
 
 // Vertical moves each cursor n lines down (negative: up), keeping the
 // display column its first vertical move started from. Past the first or
 // last line it goes to that line's start or end.
-func (d *Doc) Vertical(n int, extend bool) {
+func (d *View) Vertical(n int, extend bool) {
 	d.VerticalBy(n, extend,
 		func(p buffer.Pos) int { return d.tabs.DisplayCol(d.text.Line(p.Line), p.Col) },
 		func(p buffer.Pos, n, x int) buffer.Pos {
@@ -986,7 +965,7 @@ func (d *Doc) Vertical(n int, extend bool) {
 // VerticalBy moves each cursor n rows of a view down (negative: up),
 // keeping the column its first vertical move started from: x is p's
 // column in the view, and to is the place n rows from p nearest column x.
-func (d *Doc) VerticalBy(n int, extend bool, x func(p buffer.Pos) int, to func(p buffer.Pos, n, x int) buffer.Pos) {
+func (d *View) VerticalBy(n int, extend bool, x func(p buffer.Pos) int, to func(p buffer.Pos, n, x int) buffer.Pos) {
 	for i := range d.sels {
 		s := &d.sels[i]
 		goal := s.goal
@@ -1005,13 +984,13 @@ func (d *Doc) VerticalBy(n int, extend bool, x func(p buffer.Pos) int, to func(p
 
 // Move moves each cursor to to(cursor); extend keeps each anchor. Goals
 // reset.
-func (d *Doc) Move(extend bool, to func(p buffer.Pos) buffer.Pos) {
+func (d *View) Move(extend bool, to func(p buffer.Pos) buffer.Pos) {
 	d.move(extend, func(s Sel) buffer.Pos { return to(s.Cursor) })
 }
 
 // prev is the position one grapheme before p (the previous line's end at a
 // line start); p itself at the start of the text.
-func (d *Doc) prev(p buffer.Pos) buffer.Pos {
+func (d *View) prev(p buffer.Pos) buffer.Pos {
 	p = d.text.Clamp(p)
 	if p.Col == 0 {
 		if p.Line == 0 {
@@ -1025,7 +1004,7 @@ func (d *Doc) prev(p buffer.Pos) buffer.Pos {
 
 // next is the position one grapheme after p (the next line's start at a
 // line end); p itself at the end of the text.
-func (d *Doc) next(p buffer.Pos) buffer.Pos {
+func (d *View) next(p buffer.Pos) buffer.Pos {
 	p = d.text.Clamp(p)
 	line := d.text.Line(p.Line)
 	if p.Col >= len(line) {
@@ -1038,7 +1017,7 @@ func (d *Doc) next(p buffer.Pos) buffer.Pos {
 	return buffer.Pos{Line: p.Line, Col: p.Col + len(g)}
 }
 
-func (d *Doc) wordLeft(p buffer.Pos) buffer.Pos {
+func (d *View) wordLeft(p buffer.Pos) buffer.Pos {
 	p = d.text.Clamp(p)
 	if p.Col == 0 {
 		return d.prev(p)
@@ -1057,7 +1036,7 @@ func (d *Doc) wordLeft(p buffer.Pos) buffer.Pos {
 	return buffer.Pos{Line: p.Line, Col: segs[i].start}
 }
 
-func (d *Doc) wordRight(p buffer.Pos) buffer.Pos {
+func (d *View) wordRight(p buffer.Pos) buffer.Pos {
 	p = d.text.Clamp(p)
 	line := d.text.Line(p.Line)
 	if p.Col >= len(line) {
@@ -1155,10 +1134,10 @@ func (t Tabs) asciiWidth(s string) (w int, ok bool) {
 }
 
 // Tabs is the document's tab stops.
-func (d *Doc) Tabs() Tabs { return d.tabs }
+func (d *docCore) Tabs() Tabs { return d.tabs }
 
 // SetTabs sets the document's tab stops.
-func (d *Doc) SetTabs(t Tabs) { d.tabs = t }
+func (d *docCore) SetTabs(t Tabs) { d.tabs = t }
 
 // DisplayCol is the display column of byte col in line: tabs to the next
 // stop, each grapheme its display width.

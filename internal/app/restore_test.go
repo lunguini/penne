@@ -60,7 +60,7 @@ func TestQuitKeepsTheWorkspaceAndUnsavedEditsComeBack(t *testing.T) {
 	if a == nil || !a.ready() || !a.doc.Dirty() || lineText(a, 5) != "Xline 6" {
 		t.Fatalf("a.txt restored as %+v", a)
 	}
-	if c := a.doc.Cursor(); c.Line != 5 || c.Col != 1 {
+	if c := a.doc.View(editor.UnshownView).Cursor(); c.Line != 5 || c.Col != 1 {
 		t.Fatalf("a.txt cursor %+v, want 5:1", c)
 	}
 	// Undo goes back to what is on disk.
@@ -254,7 +254,7 @@ func TestTerminalsComeBackAsFreshShells(t *testing.T) {
 	}
 	// Each terminal keeps its own current folder across a quit and relaunch.
 	outside := filepath.Join(sub, "folder with spaces")
-	if err := os.Mkdir(outside, 0700); err != nil {
+	if err := os.Mkdir(outside, 0o700); err != nil {
 		t.Fatal(err)
 	}
 	second.screen.Feed([]byte("\x1b]7;" + (&url.URL{Scheme: "file", Path: outside}).String() + "\x07"))

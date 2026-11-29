@@ -151,7 +151,7 @@ func TestTabContextMenu(t *testing.T) {
 		}
 		return out
 	}
-	s.files["d.txt"].doc.Insert("x")
+	s.files["d.txt"].doc.View(editor.UnshownView).Insert("x")
 	pick(t, d, tabPrefix+"1", "Close to the Right") // d is unsaved: it stays
 	if !slices.Equal(paths(), []string{"a.txt", "b.txt", "d.txt"}) || s.notice == "" || s.currentFile().path != "b.txt" {
 		t.Fatalf("close right: %v, notice %q, shows %q", paths(), s.notice, s.currentFile().path)

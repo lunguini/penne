@@ -358,7 +358,7 @@ func TestSaveTidiesWhenSet(t *testing.T) {
 	d, root := editing(t, "docs/notes.md")
 	s := d.State()
 	// Off: saved as typed, without a final line break added.
-	s.currentFile().doc.ReplaceText(buffer.NewFile([]string{"a"}, false, false, nil))
+	s.currentFile().openFile.doc.ReplaceText(buffer.NewFile([]string{"a"}, false, false, nil))
 	if got := saveText(t, d, root, "docs/notes.md", "x  "); got != "ax  " {
 		t.Fatalf("off: saved %q", got)
 	}

@@ -10,7 +10,7 @@ import (
 	"github.com/lunguini/penne/internal/buffer"
 )
 
-func cursors(d *Doc) []buffer.Pos {
+func cursors(d *View) []buffer.Pos {
 	sels, _ := d.Sels()
 	out := make([]buffer.Pos, len(sels))
 	for i, s := range sels {
@@ -19,7 +19,7 @@ func cursors(d *Doc) []buffer.Pos {
 	return out
 }
 
-func multi(s string, ps ...buffer.Pos) Doc {
+func multi(s string, ps ...buffer.Pos) *View {
 	d := doc(s)
 	d.SetCursor(ps[0], false)
 	for _, p := range ps[1:] {
@@ -36,7 +36,7 @@ func TestMultiCursorTypingNewlineBackspaceUndo(t *testing.T) {
 	if got := d.Text().String(); got != "aXYb\ncXYd\neXYf" {
 		t.Fatalf("typing: %q", got)
 	}
-	if got := cursors(&d); len(got) != 3 || got[0] != at(0, 3) || got[2] != at(2, 3) {
+	if got := cursors(d); len(got) != 3 || got[0] != at(0, 3) || got[2] != at(2, 3) {
 		t.Fatalf("cursors after typing: %v", got)
 	}
 	d.Newline()
@@ -52,68 +52,126 @@ func TestMultiCursorTypingNewlineBackspaceUndo(t *testing.T) {
 	d.Undo() // backspaces
 	d.Undo() // newline
 	d.Undo() // typing
-	if got := d.Text().String(); got != "ab\ncd\nef" || len(cursors(&d)) != 3 {
-		t.Fatalf("undo: %q, %d cursors", got, len(cursors(&d)))
+	if got := d.Text().String(); got != "ab\ncd\nef" || len(cursors(d)) != 3 {
+		t.Fatalf("undo: %q, %d cursors", got, len(cursors(d)))
 	}
 }
 
 func TestViewsKeepTheirSelectionsThroughEditsUndoAndRedo(t *testing.T) {
-	d := doc("alpha beta omega")
-	d.AddView(1, 0)
-	d.SetView(1)
-	d.SetCursor(at(0, 13), false)
-	d.SetView(0)
-	d.SetCursor(at(0, 6), false)
-	d.Insert("x ")
+	d := New(buffer.FromString("alpha beta omega"))
+	d.AddView(1, UnshownView)
+	a, b := d.View(UnshownView), d.View(1)
+	b.SetCursor(at(0, 13), false)
+	a.SetCursor(at(0, 6), false)
+	a.Insert("x ")
 
-	d.SetView(1)
-	if got := d.Cursor(); got != at(0, 15) {
+	if got := b.Cursor(); got != at(0, 15) {
 		t.Fatalf("other view cursor after edit: %v", got)
 	}
-	if !d.Undo() || d.Text().String() != "alpha beta omega" || d.Cursor() != at(0, 13) {
-		t.Fatalf("undo: text %q cursor %v", d.Text().String(), d.Cursor())
+	if !b.Undo() || d.Text().String() != "alpha beta omega" || b.Cursor() != at(0, 13) {
+		t.Fatalf("undo: text %q cursor %v", d.Text().String(), b.Cursor())
 	}
-	if !d.Redo() || d.Text().String() != "alpha x beta omega" || d.Cursor() != at(0, 15) {
-		t.Fatalf("redo: text %q cursor %v", d.Text().String(), d.Cursor())
+	if !b.Redo() || d.Text().String() != "alpha x beta omega" || b.Cursor() != at(0, 15) {
+		t.Fatalf("redo: text %q cursor %v", d.Text().String(), b.Cursor())
+	}
+}
+
+func TestViewHandlesKeepIndependentCarets(t *testing.T) {
+	d := New(buffer.FromString("abcdef"))
+	d.AddView(1, UnshownView)
+	a, b := d.View(UnshownView), d.View(1)
+	a.SetCursor(at(0, 1), false)
+	b.SetCursor(at(0, 4), false)
+
+	a.Insert("X")
+	if got := d.Text().String(); got != "aXbcdef" || a.Cursor() != at(0, 2) || b.Cursor() != at(0, 5) {
+		t.Fatalf("view A insert: text %q, A %v, B %v", got, a.Cursor(), b.Cursor())
+	}
+
+	b.SetCursor(at(0, 0), false)
+	b.Insert("Y")
+	if got := d.Text().String(); got != "YaXbcdef" || b.Cursor() != at(0, 1) || a.Cursor() != at(0, 3) {
+		t.Fatalf("view B insert: text %q, A %v, B %v", got, a.Cursor(), b.Cursor())
+	}
+	if !a.Undo() || d.Text().String() != "aXbcdef" || a.Cursor() != at(0, 2) || b.Cursor() != at(0, 0) {
+		t.Fatalf("undo in A: text %q, A %v, B %v", d.Text().String(), a.Cursor(), b.Cursor())
+	}
+}
+
+func TestCopyViewUpdatesAnExistingHandle(t *testing.T) {
+	d := New(buffer.FromString("abcdef"))
+	d.AddView(1, UnshownView)
+	a, b := d.View(UnshownView), d.View(1)
+	a.SetCursor(at(0, 1), false)
+	b.SetCursor(at(0, 4), false)
+	d.CopyView(UnshownView, 1)
+	if got := b.Cursor(); got != at(0, 1) {
+		t.Fatalf("existing view handle kept stale caret %v", got)
+	}
+}
+
+func TestCheckpointStartsANewTypingStep(t *testing.T) {
+	d := doc("")
+	d.Insert("a")
+	d.Insert("b")
+	d.Checkpoint()
+	d.Insert("c")
+	if !d.Undo() || d.Text().String() != "ab" {
+		t.Fatalf("undo after checkpoint: %q", d.Text().String())
+	}
+	if !d.Undo() || d.Text().String() != "" {
+		t.Fatalf("undo before checkpoint: %q", d.Text().String())
+	}
+}
+
+func TestUndoResetsTheEditingViewsVerticalGoal(t *testing.T) {
+	d := doc("abcd\nx\nabcd")
+	d.SetCursor(at(0, 3), false)
+	d.Vertical(1, false)
+	if d.sels[d.primary].goal != 3 {
+		t.Fatalf("vertical goal before edit = %d", d.sels[d.primary].goal)
+	}
+	d.Insert("!")
+	if !d.Undo() {
+		t.Fatal("undo failed")
+	}
+	if got := d.sels[d.primary].goal; got != -1 {
+		t.Fatalf("undo kept vertical goal %d", got)
 	}
 }
 
 func TestViewsRebaseAcrossNewlinesAndSaveCleanup(t *testing.T) {
-	d := doc("first   \nword last")
-	d.AddView(1, 0)
-	d.SetView(1)
-	d.SetCursor(at(1, 6), false)
-	d.SetView(0)
-	d.SetCursor(at(0, 0), false)
-	d.Insert("new\n")
-	d.SetView(1)
-	if got := d.Cursor(); got != at(2, 6) {
+	d := New(buffer.FromString("first   \nword last"))
+	d.AddView(1, UnshownView)
+	a, b := d.View(UnshownView), d.View(1)
+	b.SetCursor(at(1, 6), false)
+	a.SetCursor(at(0, 0), false)
+	a.Insert("new\n")
+	if got := b.Cursor(); got != at(2, 6) {
 		t.Fatalf("caret after newline insertion: %v", got)
 	}
-	if !d.Undo() || d.Cursor() != at(1, 6) {
-		t.Fatalf("caret after undo: %v", d.Cursor())
+	if !b.Undo() || b.Cursor() != at(1, 6) {
+		t.Fatalf("caret after undo: %v", b.Cursor())
 	}
-	if !d.Redo() || d.Cursor() != at(2, 6) {
-		t.Fatalf("caret after redo: %v", d.Cursor())
+	if !b.Redo() || b.Cursor() != at(2, 6) {
+		t.Fatalf("caret after redo: %v", b.Cursor())
 	}
 
-	d = doc("tail   ")
-	d.AddView(1, 0)
-	d.SetView(1)
-	d.SetCursor(at(0, 6), false)
-	d.SetView(0)
+	d = New(buffer.FromString("tail   "))
+	d.AddView(1, UnshownView)
+	b = d.View(1)
+	b.SetCursor(at(0, 6), false)
 	if _, ok := d.TidyForSave(true, false); !ok {
 		t.Fatal("save cleanup did not trim the line")
 	}
-	d.SetView(1)
-	if got := d.Cursor(); got != at(0, 4) {
+	if got := b.Cursor(); got != at(0, 4) {
 		t.Fatalf("caret after trimming: %v", got)
 	}
-	if !d.Undo() || d.Cursor() != at(0, 6) {
-		t.Fatalf("caret after restoring trimmed text: %v", d.Cursor())
+	if !b.Undo() || b.Cursor() != at(0, 6) {
+		t.Fatalf("caret after restoring trimmed text: %v", b.Cursor())
 	}
-	if !d.Redo() || d.Cursor() != at(0, 4) {
-		t.Fatalf("caret after reapplying trim: %v", d.Cursor())
+	if !b.Redo() || b.Cursor() != at(0, 4) {
+		t.Fatalf("caret after reapplying trim: %v", b.Cursor())
 	}
 }
 
@@ -133,7 +191,7 @@ func TestAddCursorTogglesAndMerges(t *testing.T) {
 	d = multi("hello world", at(0, 0), at(0, 6))
 	d.End(true) // both extend to the line end: they overlap and merge
 	if d.Multi() || d.SelectedText() != "hello world" {
-		t.Fatalf("overlapping selections did not merge: %v %q", cursors(&d), d.SelectedText())
+		t.Fatalf("overlapping selections did not merge: %v %q", cursors(d), d.SelectedText())
 	}
 	d.Collapse()
 	if d.Multi() {
@@ -207,7 +265,7 @@ func TestAddCursorVerticalKeepsColumn(t *testing.T) {
 	d.SetCursor(at(0, 4), false)
 	d.AddCursorVertical(1)
 	d.AddCursorVertical(1)
-	if got := cursors(&d); len(got) != 3 || got[1] != at(1, 2) || got[2] != at(2, 4) {
+	if got := cursors(d); len(got) != 3 || got[1] != at(1, 2) || got[2] != at(2, 4) {
 		t.Fatalf("cursors: %v", got)
 	}
 	if d.AddCursorVertical(1) {
@@ -319,7 +377,8 @@ func TestRandomMultiEditsMatchModel(t *testing.T) {
 // (replace [From, To] with the new text's [From, From+Lines)) gives the new.
 func TestEditBetweenDescribesUndo(t *testing.T) {
 	r := rand.New(rand.NewPCG(21, 0))
-	d := New(buffer.FromString("a\nb\n\nc\nd"))
+	core := New(buffer.FromString("a\nb\n\nc\nd"))
+	d := core.View(UnshownView)
 	for range 500 {
 		l := r.IntN(d.Lines())
 		d.SetCursor(buffer.Pos{Line: l, Col: r.IntN(len(d.Line(l)) + 1)}, r.IntN(2) == 0)

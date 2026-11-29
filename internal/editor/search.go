@@ -243,7 +243,7 @@ func At(ms []Match, p buffer.Pos) int {
 // ReplaceRanges replaces each range [ms[i].From, ms[i].To) with texts[i]
 // as one undo step, leaving one cursor after the first replacement. Ranges
 // must be in text order and not overlap.
-func (d *Doc) ReplaceRanges(ms []Match, texts []string) Edit {
+func (d *View) ReplaceRanges(ms []Match, texts []string) Edit {
 	if len(ms) == 0 {
 		return Edit{}
 	}
@@ -259,7 +259,7 @@ func isSingleLine(s string) bool { return s != "" && !strings.Contains(s, "\n") 
 
 // SeedQuery is the primary selection's text when it can seed a search (one
 // line, not empty), else "".
-func (d *Doc) SeedQuery() string {
+func (d *View) SeedQuery() string {
 	from, to, ok := d.Selection()
 	if !ok {
 		return ""

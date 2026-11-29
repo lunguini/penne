@@ -88,7 +88,7 @@ func TestLargeDiffFollowsLatestBufferOffLoop(t *testing.T) {
 		State: s,
 		Handle: func(s *State, ev flatte.Event, fx flatte.Effects[State]) {
 			if key, ok := ev.(flatte.KeyEvent); ok {
-				f.doc.Insert(string(key.Rune))
+				f.doc.View(editor.UnshownView).Insert(string(key.Rune))
 				s.refreshDiffs(fx)
 			}
 		},

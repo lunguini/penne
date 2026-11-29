@@ -121,7 +121,8 @@ func TestSearchUpdateMatchesFullSearch(t *testing.T) {
 			t.Fatal(err)
 		}
 		for _, limit := range []int{1000, 1, 3, 5} {
-			d := New(buffer.FromString("ab x ab\nb a\n\nabab"))
+			core := New(buffer.FromString("ab x ab\nb a\n\nabab"))
+			d := core.View(UnshownView)
 			ms, trunc := srch.FindAll(d.Text(), limit)
 			for round := range 400 {
 				line := r.Intn(d.Lines())
@@ -175,7 +176,8 @@ func TestSearchUpdateMatchesFullSearch(t *testing.T) {
 
 func TestSearchUpdateRespectsTheLimit(t *testing.T) {
 	srch, _ := NewSearcher("a", SearchOptions{})
-	d := New(buffer.FromString("aaa\naaa"))
+	core := New(buffer.FromString("aaa\naaa"))
+	d := core.View(UnshownView)
 	ms, trunc := srch.FindAll(d.Text(), 7) // 6: complete
 	if trunc {
 		t.Fatal("setup truncated")

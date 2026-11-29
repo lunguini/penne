@@ -174,12 +174,14 @@ func (s *State) snapshot() restore.Workspace {
 		if !f.ready() {
 			continue
 		}
-		sels, primary := f.doc.Sels()
+		sels, primary := f.doc.SelsForView(editor.UnshownView)
 		scroll := 0
 		for _, pane := range s.panes {
-			if pane.path == path {
+			if slices.ContainsFunc(pane.tabs, func(tab editorTab) bool { return tab.path == path }) {
 				sels, primary = f.doc.SelsForView(pane.viewID)
-				scroll = pane.scroll
+				if pane.path == path {
+					scroll = pane.scroll
+				}
 				break
 			}
 		}
@@ -665,7 +667,7 @@ func (s *State) restoreView(f *openFile) {
 		return
 	}
 	if v, ok := s.restore.views[f.path]; ok {
-		f.doc.SetSelsForView(0, selsOf(v), 0)
+		f.doc.SetSelsForView(editor.UnshownView, selsOf(v), 0)
 		for i := range s.panes {
 			p := &s.panes[i]
 			if p.path != f.path || p.restored != nil {

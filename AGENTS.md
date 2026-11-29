@@ -102,6 +102,7 @@ otherwise work around a gap.
 | Pane header, empty state, list rows, settings rows, segmented choices | `sectionTitle`, `emptyState`; `kit.ListRow`, `kit.Setting`, `kit.Section`, `kit.Segmented` |
 | A setting | a `settingDef` (`settings.go`): saved, searchable and resettable for free |
 | Columns, tabs, wrapping in text | the document's `editor.Tabs` (`DisplayCol`, `ColAt`, `Advance`, `Wrap`); `s.tabStops()` where no document is at hand. No package-level state |
+| A pane's carets and edits | that pane's `editor.View` (`s.currentFile().doc`, `s.paneFileAt(i).doc`, `s.viewForFile(f)`); `openFile.doc` is the shared `editor.Doc` (text, history, save state) and has no carets. A file no pane shows uses `editor.UnshownView` |
 | Drawing code | `renderLine` / `renderRange` with a `codeStyle`; diff rows: `diffRows` |
 | Work off the loop | `flatte.Go` / `flatte.Latest`; a delay or debounce: `flatte.NewScope` + `ScopeEvery` (see `noteEditForAutoSave`, `reflowLater`) |
 | Context menu items | `action(act, arg, label)` and a case in `act` (`contextmenu.go`) |

@@ -7,8 +7,9 @@ import (
 )
 
 func TestTidyForSaveTrimsLineEnds(t *testing.T) {
-	d := doc("a  \nb\n\tc\t \n  ")
-	d.SetCursor(at(2, 4), false) // past what stays of its line
+	d := New(buffer.FromString("a  \nb\n\tc\t \n  "))
+	v := d.View(UnshownView)
+	v.SetCursor(at(2, 4), false) // past what stays of its line
 	e, ok := d.TidyForSave(true, false)
 	if !ok || d.Text().String() != "a\nb\n\tc\n" {
 		t.Fatalf("ok %v text %q", ok, d.Text().String())
@@ -16,10 +17,10 @@ func TestTidyForSaveTrimsLineEnds(t *testing.T) {
 	if e.From != 0 || e.To != 3 || e.Lines != 4 {
 		t.Fatalf("edit %+v", e)
 	}
-	if d.Cursor() != at(2, 2) {
-		t.Fatalf("cursor %v, want clamped to its line", d.Cursor())
+	if v.Cursor() != at(2, 2) {
+		t.Fatalf("cursor %v, want clamped to its line", v.Cursor())
 	}
-	if !d.Undo() || d.Text().String() != "a  \nb\n\tc\t \n  " {
+	if !v.Undo() || d.Text().String() != "a  \nb\n\tc\t \n  " {
 		t.Fatalf("undo: %q", d.Text().String())
 	}
 }
@@ -34,7 +35,7 @@ func TestTidyForSaveFinalNewline(t *testing.T) {
 	if _, ok := d.TidyForSave(true, true); ok {
 		t.Fatal("tidy text changed again")
 	}
-	if !d.Undo() || d.Text().FileString() != "x\ny" {
+	if !d.View(UnshownView).Undo() || d.Text().FileString() != "x\ny" {
 		t.Fatalf("undo: %q", d.Text().FileString())
 	}
 	empty := New(buffer.NewFile([]string{""}, false, false, nil))
@@ -49,7 +50,7 @@ func TestTidyForSaveFinalNewline(t *testing.T) {
 }
 
 func TestTidyForSaveOff(t *testing.T) {
-	d := doc("a  ")
+	d := New(buffer.FromString("a  "))
 	if _, ok := d.TidyForSave(false, false); ok || d.Dirty() || d.CanUndo() {
 		t.Fatal("tidy with nothing on changed the doc")
 	}

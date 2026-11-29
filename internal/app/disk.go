@@ -248,7 +248,8 @@ func (s *State) useDisk(f *openFile, fx flatte.Effects[State]) {
 				s.notice = baseName(path) + " was edited meanwhile: choose again"
 				return
 			}
-			back := f.asked.line > 0 && f.doc.Cursor().Line == min(f.asked.line, f.doc.Lines())-1 // still where it was opened
+			view := s.viewForFile(f)
+			back := f.asked.line > 0 && view.Cursor().Line == min(f.asked.line, f.doc.Lines())-1 // still where it was opened
 			before := f.doc.Text()
 			f.doc.ReplaceText(l.text)
 			f.doc.MarkSaved(f.doc.Version())

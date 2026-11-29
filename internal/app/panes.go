@@ -41,7 +41,7 @@ type paneFileView struct {
 	*openFile
 	*editorPaneState
 	path string
-	doc  *editor.Doc
+	doc  *editor.View
 }
 
 // id is a layout ID for the pane being drawn: the active pane's IDs are
@@ -74,12 +74,7 @@ func (s *State) showsFile(f *openFile) bool { return s.currentFile().openFile ==
 func (s *State) paneFileAt(i int) *paneFileView {
 	p := &s.panes[i]
 	f := s.fileAt(p.path)
-	doc := &f.doc
-	if f.ready() {
-		if view := f.doc.View(p.viewID); view != nil {
-			doc = view
-		}
-	}
+	doc := f.doc.View(p.viewID)
 	return &paneFileView{openFile: f, editorPaneState: p, path: p.path, doc: doc}
 }
 
@@ -88,6 +83,24 @@ func (s *State) fileAt(path string) *openFile {
 		return f
 	}
 	return paneFile(path)
+}
+
+// viewForFile chooses the active pane's view, another pane's tab view, or
+// the explicit unshown view when no pane has f.
+func (s *State) viewForFile(f *openFile) *editor.View {
+	if s.showsFile(f) {
+		return s.currentFile().doc
+	}
+	for i := range s.panes {
+		pane := &s.panes[i]
+		if pane.path != f.path && !slices.ContainsFunc(pane.tabs, func(tab editorTab) bool { return tab.path == f.path }) {
+			continue
+		}
+		if view := f.doc.View(pane.viewID); view != nil {
+			return view
+		}
+	}
+	return f.doc.View(editor.UnshownView)
 }
 
 func (s *State) setCurrentFile(f *openFile) {
@@ -105,7 +118,7 @@ func (s *State) setCurrentFile(f *openFile) {
 		s.ensurePaneView(p, f)
 	}
 	if f.ready() {
-		f.doc.SetView(p.viewID)
+		f.doc.Checkpoint()
 	}
 }
 
@@ -114,7 +127,7 @@ func (s *State) ensurePaneView(p *editorPaneState, f *openFile) {
 		return
 	}
 	if !f.doc.HasView(p.viewID) {
-		f.doc.AddView(p.viewID, 0)
+		f.doc.AddView(p.viewID, editor.UnshownView)
 	}
 }
 
@@ -154,7 +167,7 @@ func (s *State) splitEditor(zone dropZone) {
 	clone := v
 	clone.tabs, clone.tabScroll = []editorTab{{path: v.path}}, tabScroll{}
 	if f := s.currentFile(); f.ready() {
-		f.doc.CopyView(s.activePane().viewID, clone.viewID)
+		f.openFile.doc.CopyView(s.activePane().viewID, clone.viewID)
 	}
 	s.addPane(s.pane, clone, zone == dropTop || zone == dropBottom, zone == dropLeft || zone == dropTop)
 }
@@ -183,7 +196,7 @@ func (s *State) addPane(at int, v editorPaneState, down, before bool) {
 	s.pane = n
 	if f := s.currentFile(); f.ready() {
 		s.ensurePaneView(s.activePane(), f.openFile)
-		f.openFile.doc.SetView(s.activePane().viewID)
+		f.openFile.doc.Checkpoint()
 	}
 	s.clampScroll()
 	s.tabRects = nil
@@ -211,7 +224,7 @@ func (s *State) activatePane(i int) {
 	s.rects[idTabs+".view"] = s.rects[paneID(i)+idTabs+".view"]
 	if f := s.currentFile(); f.ready() {
 		s.ensurePaneView(s.activePane(), f.openFile)
-		f.openFile.doc.SetView(s.activePane().viewID)
+		f.openFile.doc.Checkpoint()
 	}
 	s.clampScroll()
 	s.tabRects = nil // the other pane's; this one's come with the next layout
@@ -247,7 +260,7 @@ func (s *State) closeActivePane() {
 	s.pane = next
 	if f := s.currentFile(); f.ready() {
 		s.ensurePaneView(s.activePane(), f.openFile)
-		f.openFile.doc.SetView(s.activePane().viewID)
+		f.openFile.doc.Checkpoint()
 	}
 	s.clampScroll()
 	s.tabRects = nil

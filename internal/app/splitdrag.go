@@ -217,7 +217,7 @@ func (s *State) selectionsForTab(path string, viewID int) ([]editor.Sel, int) {
 		return nil, 0
 	}
 	if !f.doc.HasView(viewID) {
-		f.doc.AddView(viewID, 0)
+		f.doc.AddView(viewID, editor.UnshownView)
 	}
 	return f.doc.SelsForView(viewID)
 }
@@ -296,7 +296,7 @@ func (s *State) focusDroppedTab(to int) {
 	s.pane = to
 	if f := s.currentFile(); f.ready() {
 		s.ensurePaneView(s.activePane(), f.openFile)
-		f.openFile.doc.SetView(s.activePane().viewID)
+		f.openFile.doc.Checkpoint()
 	}
 	s.clampScroll()
 	s.tabRects = nil

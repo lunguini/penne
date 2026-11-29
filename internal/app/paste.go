@@ -48,7 +48,7 @@ func (s *State) requestPaste(fx flatte.Effects[State]) {
 		return
 	}
 	if p.file != nil {
-		p.sels, p.primary = p.file.doc.Sels()
+		p.sels, p.primary = s.currentFile().doc.Sels()
 		p.version = p.file.doc.Version()
 	}
 	s.clipboardPaste = &p
@@ -143,9 +143,9 @@ func (s *State) pasteInTab(p pasteTarget, text string, fx flatte.Effects[State])
 }
 
 func (s *State) pasteFile(f *openFile, text string, fx flatte.Effects[State]) {
-	doc := f.doc.View(s.activePane().viewID)
+	doc := s.viewForFile(f)
 	if doc == nil {
-		doc = &f.doc
+		return
 	}
 	s.afterFileEdit(f, doc.Insert(text), fx)
 	if s.showsFile(f) {

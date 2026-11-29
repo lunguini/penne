@@ -8,7 +8,10 @@ import (
 	"github.com/lunguini/penne/internal/buffer"
 )
 
-func doc(s string) Doc { return New(buffer.FromString(s)) }
+func doc(s string) *View {
+	d := New(buffer.FromString(s))
+	return d.View(UnshownView)
+}
 
 func at(line, col int) buffer.Pos { return buffer.Pos{Line: line, Col: col} }
 
@@ -285,19 +288,19 @@ func TestShiftMovementSelectsAndPlainMovementCollapses(t *testing.T) {
 func TestEditsReplaceTheSelection(t *testing.T) {
 	cases := []struct {
 		name string
-		do   func(d *Doc)
+		do   func(d *View)
 		want string
 	}{
-		{"type", func(d *Doc) { d.Insert("X") }, "aXccc"},
-		{"paste", func(d *Doc) { d.Insert("1\n2") }, "a1\n2ccc"},
-		{"newline", func(d *Doc) { d.Newline() }, "a\nccc"},
-		{"backspace", func(d *Doc) { d.Backspace() }, "accc"},
-		{"delete", func(d *Doc) { d.Delete() }, "accc"},
+		{"type", func(d *View) { d.Insert("X") }, "aXccc"},
+		{"paste", func(d *View) { d.Insert("1\n2") }, "a1\n2ccc"},
+		{"newline", func(d *View) { d.Newline() }, "a\nccc"},
+		{"backspace", func(d *View) { d.Backspace() }, "accc"},
+		{"delete", func(d *View) { d.Delete() }, "accc"},
 	}
 	for _, c := range cases {
 		d := doc("abb\nbbccc")
 		d.Select(at(0, 1), at(1, 2)) // "bb\nbb"
-		c.do(&d)
+		c.do(d)
 		if got := d.Text().String(); got != c.want {
 			t.Errorf("%s: %q, want %q", c.name, got, c.want)
 		}
@@ -445,10 +448,13 @@ func TestSetSelsClampsAndCopies(t *testing.T) {
 	if c := d.Cursor(); c != (buffer.Pos{Line: 2, Col: 3}) {
 		t.Fatalf("restored cursor %v", c)
 	}
-	cp := d // a copy takes its own selections
+	docCore := New(buffer.FromString("one\ntwo\nthree"))
+	docCore.AddView(1, UnshownView)
+	base, cp := docCore.View(UnshownView), docCore.View(1)
+	base.SetCursor(buffer.Pos{Line: 2, Col: 3}, false)
 	cp.SetSels([]Sel{{Cursor: buffer.Pos{Line: 1}, Anchor: buffer.Pos{Line: 1}, goal: -1}}, 0)
-	if d.Cursor() != (buffer.Pos{Line: 2, Col: 3}) || cp.Cursor() != (buffer.Pos{Line: 1}) {
-		t.Fatalf("copy shared selections: %v %v", d.Cursor(), cp.Cursor())
+	if base.Cursor() != (buffer.Pos{Line: 2, Col: 3}) || cp.Cursor() != (buffer.Pos{Line: 1}) {
+		t.Fatalf("views shared selections: %v %v", base.Cursor(), cp.Cursor())
 	}
 	d.SetSels(nil, 0)
 	if d.Cursor() != (buffer.Pos{Line: 2, Col: 3}) {

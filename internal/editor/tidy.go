@@ -28,7 +28,7 @@ func (t Tabs) Width() int {
 // false when nothing changed; e covers the lines whose text changed (Lines
 // 0 when only the final line break did).
 func (d *Doc) TidyForSave(trim, final bool) (e Edit, ok bool) {
-	before := d.snapshot()
+	before := d.snapshot(UnshownView)
 	beforeViews := d.viewSnapshot()
 	var edits []editTransform
 	e = Edit{From: -1}
@@ -64,10 +64,9 @@ func (d *Doc) TidyForSave(trim, final bool) (e Edit, ok bool) {
 	d.redo = nil
 	d.group = groupNone
 	d.version, d.nextID = d.nextID, d.nextID+1
-	d.adjustViews(edits, d.viewID)
-	d.normalize()
+	d.adjustViews(edits, -1)
 	d.undo = append(d.undo, history{
-		before: before, after: d.snapshot(), beforeViews: beforeViews, afterViews: d.viewSnapshot(), edits: edits,
+		before: before, after: d.snapshot(UnshownView), beforeViews: beforeViews, afterViews: d.viewSnapshot(), edits: edits,
 	})
 	return e, true
 }

@@ -10,6 +10,7 @@ import (
 	"github.com/lunguini/flatte/flatui/layout"
 
 	"github.com/lunguini/penne/internal/config"
+	"github.com/lunguini/penne/internal/editor"
 	"github.com/lunguini/penne/internal/restore"
 	"github.com/lunguini/penne/internal/syntax"
 )
@@ -54,7 +55,7 @@ func TestLanguageChoiceFiltersAndRehighlightsWithoutEditing(t *testing.T) {
 	}
 	before := strings.Join(f.doc.Text().LinesRange(nil, 0, f.doc.Lines()), "\n")
 	version, dirty := f.doc.Version(), f.doc.Dirty()
-	sels, primary := f.doc.Sels()
+	sels, primary := f.doc.SelsForView(editor.UnshownView)
 	canUndo := f.doc.CanUndo()
 	button, ok := languageButton(s.status(true))
 	if !ok || button.Label != "Go ▾" || !button.Plain {
@@ -80,7 +81,7 @@ func TestLanguageChoiceFiltersAndRehighlightsWithoutEditing(t *testing.T) {
 	if f.doc.Version() != version || f.doc.Dirty() != dirty || f.doc.CanUndo() != canUndo {
 		t.Fatal("language choice changed the edit history")
 	}
-	if got, gotPrimary := f.doc.Sels(); !reflect.DeepEqual(got, sels) || gotPrimary != primary {
+	if got, gotPrimary := f.doc.SelsForView(editor.UnshownView); !reflect.DeepEqual(got, sels) || gotPrimary != primary {
 		t.Fatalf("language choice changed selections: %v/%d, want %v/%d", got, gotPrimary, sels, primary)
 	}
 	if s.restore.languages["sample.go"] != "python" {
