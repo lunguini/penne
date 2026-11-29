@@ -36,8 +36,8 @@ func borderX(t *testing.T, d *flatest.Driver[State], n int) (x, y int) {
 }
 
 func TestDraggingTheTerminalBorderResizesIt(t *testing.T) {
-	noShells(t)
-	d := flatest.StartWith(App(New(fixture)), flatest.Options{Width: 120, Height: 40})
+	t.Parallel()
+	d := flatest.StartWith(App(testState(t, copyFixture(t))), flatest.Options{Width: 120, Height: 40})
 	t.Cleanup(d.Close)
 	d.Settle()
 	s := d.State()
@@ -75,6 +75,7 @@ func TestDraggingTheTerminalBorderResizesIt(t *testing.T) {
 }
 
 func TestTerminalHeaderResizesTheBorderAboveItsPane(t *testing.T) {
+	t.Parallel()
 	d, s := termDriver(t)
 	d.Send(flatte.MenuEvent{ID: mSplitDown})
 	d.Settle()
@@ -95,11 +96,11 @@ func TestTerminalHeaderResizesTheBorderAboveItsPane(t *testing.T) {
 	s.closeAllTerminals()
 }
 
+// Kept serial: it uses a real PTY.
 func TestTerminalResizeSignalsAfterMovingToEditorEdge(t *testing.T) {
-	withShell(t, `trap 'stty size; echo RESIZED' WINCH; read x; echo EXITED`)
-	withState(t)
+	shell := withShell(t, `trap 'stty size; echo RESIZED' WINCH; read x; echo EXITED`)
 	root := restoreRoot(t, map[string]string{"a.txt": "a\n", "b.txt": "b\n"})
-	d := launch(t, root)
+	d := launch(t, root, shell)
 	t.Cleanup(d.Close)
 	d.Resize(160, 50)
 	openAll(t, d, "a.txt", "b.txt")
@@ -128,6 +129,7 @@ func TestTerminalResizeSignalsAfterMovingToEditorEdge(t *testing.T) {
 }
 
 func TestHiddenTerminalLeavesKeepEditorBorderRouting(t *testing.T) {
+	t.Parallel()
 	d, s := termDriver(t)
 	openAll(t, d, "a.txt")
 	s.focus.Select(int(PaneEditor))
@@ -151,7 +153,8 @@ func TestHiddenTerminalLeavesKeepEditorBorderRouting(t *testing.T) {
 }
 
 func TestDraggingSidebarBordersResizesThem(t *testing.T) {
-	d := flatest.StartWith(App(New(fixture)), flatest.Options{Width: 140, Height: 30})
+	t.Parallel()
+	d := flatest.StartWith(App(testState(t, copyFixture(t))), flatest.Options{Width: 140, Height: 30})
 	t.Cleanup(d.Close)
 	d.Settle()
 	s := d.State()
@@ -181,7 +184,8 @@ func TestDraggingSidebarBordersResizesThem(t *testing.T) {
 }
 
 func TestPaneSplitterStartsAtTwoCells(t *testing.T) {
-	d := flatest.StartWith(App(New(fixture)), flatest.Options{Width: 120, Height: 40})
+	t.Parallel()
+	d := flatest.StartWith(App(testState(t, copyFixture(t))), flatest.Options{Width: 120, Height: 40})
 	t.Cleanup(d.Close)
 	d.Settle()
 	s := d.State()
@@ -202,6 +206,7 @@ func TestPaneSplitterStartsAtTwoCells(t *testing.T) {
 // In a window a splitter is the gap between the panes, with no line of its
 // own: the window shows through.
 func TestSplittersAreGaps(t *testing.T) {
+	t.Parallel()
 	for _, n := range []layout.Node{vsplit("v", true), hsplit("h", true)} {
 		c, ok := n.(layout.Col)
 		if !ok || len(c.Children) != 0 || c.Box.Fill != layout.FillNone || c.Box.Resize == layout.ResizeNone {

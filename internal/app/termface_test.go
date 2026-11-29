@@ -16,6 +16,7 @@ import (
 )
 
 func TestWithTerminalFace(t *testing.T) {
+	t.Parallel()
 	if th := withTerminalFace(nil, config.Terminal{}); th != nil {
 		t.Fatalf("a theme with nothing set: %+v", th.Type.Terminal)
 	}
@@ -48,9 +49,9 @@ func TestWithTerminalFace(t *testing.T) {
 }
 
 // terminalSettings opens Settings ▸ Terminal, the page all in view.
-func terminalSettings(t *testing.T) *flatest.Driver[State] {
+func terminalSettings(t *testing.T, options ...testOption) *flatest.Driver[State] {
 	t.Helper()
-	d, _ := editing(t, "long.txt")
+	d, _ := editing(t, "long.txt", options...)
 	d.Send(cmdKey(','))
 	d.Resize(120, 72)
 	d.State().settings.group = "terminal"
@@ -58,10 +59,11 @@ func terminalSettings(t *testing.T) *flatest.Driver[State] {
 	return d
 }
 
+// Kept serial: the terminal test host shares one cell palette.
 func TestTerminalFontSettings(t *testing.T) {
 	path := freshSettings(t)
-	fakeFonts(t, testFonts)
-	d := terminalSettings(t)
+	_, fontOption, _ := fakeFonts(t, testFonts)
+	d := terminalSettings(t, settingsAt(path), fontOption)
 	s := d.State()
 	frame := frameText(d.Frame())
 	for _, want := range []string{"FONT", "Terminal font", "Same as code ▾", "Terminal text size", "Line spacing", "1.0", "1.5", "Shell"} {
@@ -145,12 +147,13 @@ func TestTerminalFontSettings(t *testing.T) {
 	}
 }
 
+// Kept serial: the terminal test host shares one cell palette.
 func TestTerminalSpacingFromTheFile(t *testing.T) {
 	path := freshSettings(t)
 	if err := config.Save(path, config.Settings{Terminal: config.Terminal{LineSpacing: 1.25}}); err != nil {
 		t.Fatal(err)
 	}
-	d := terminalSettings(t)
+	d := terminalSettings(t, settingsAt(path))
 	s := d.State()
 	// A spacing only the file has selects no option, and still applies.
 	if !strings.Contains(frameText(d.Frame()), "Line spacing") || s.settings.cfg.Terminal.Spacing() != 1.25 {
@@ -166,12 +169,13 @@ func TestTerminalSpacingFromTheFile(t *testing.T) {
 }
 
 func TestMissingTerminalFontWarns(t *testing.T) {
+	t.Parallel()
 	path := freshSettings(t)
 	if err := config.Save(path, config.Settings{Terminal: config.Terminal{Font: "Hack"}}); err != nil {
 		t.Fatal(err)
 	}
-	reads := fakeFonts(t, testFonts)
-	d := terminalSettings(t)
+	reads, fontOption, _ := fakeFonts(t, testFonts)
+	d := terminalSettings(t, settingsAt(path), fontOption)
 	if reads.Load() < 1 {
 		t.Fatal("fonts not read at startup with a terminal font set")
 	}
@@ -190,8 +194,6 @@ func TestMissingTerminalFontWarns(t *testing.T) {
 // openTerminal opens a terminal (no process) and lays the frame out.
 func openTerminal(t *testing.T) (*flatest.Driver[State], *terminal) {
 	t.Helper()
-	freshSettings(t)
-	fakeStart(t)
 	d, _ := editing(t, "long.txt")
 	d.Send(flatte.MenuEvent{ID: mNewTerm})
 	d.Frame()
@@ -210,6 +212,7 @@ func windowLayout(s *State, x, y, w, h float64, code, term layout.CellSize) flat
 }
 
 func TestTerminalSizesInItsFace(t *testing.T) {
+	t.Parallel()
 	d, tm := openTerminal(t)
 	s := d.State()
 	r := s.rects[idTermBody]
@@ -239,6 +242,7 @@ func TestTerminalSizesInItsFace(t *testing.T) {
 }
 
 func TestTerminalTextUsesItsFace(t *testing.T) {
+	t.Parallel()
 	d, _ := openTerminal(t)
 	var found bool
 	var walk func(n layout.Node)
@@ -259,6 +263,7 @@ func TestTerminalTextUsesItsFace(t *testing.T) {
 }
 
 func TestTerminalClicksMapToItsFace(t *testing.T) {
+	t.Parallel()
 	d, tm := openTerminal(t)
 	s := d.State()
 	code, term := layout.CellSize{Column: 8, Line: 16}, layout.CellSize{Column: 12, Line: 24}
@@ -302,6 +307,7 @@ func TestTerminalClicksMapToItsFace(t *testing.T) {
 }
 
 func TestTerminalWheelScrollsItsLines(t *testing.T) {
+	t.Parallel()
 	d, tm := openTerminal(t)
 	s := d.State()
 	for range 200 {

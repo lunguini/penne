@@ -37,6 +37,7 @@ func menuItem(t *testing.T, s *State, id string) flatte.MenuItem {
 }
 
 func TestMenusListCommandsWithState(t *testing.T) {
+	t.Parallel()
 	d, _ := editing(t, "README.md")
 	s := d.State()
 	var titles []string
@@ -66,6 +67,7 @@ func TestMenusListCommandsWithState(t *testing.T) {
 }
 
 func TestMenuChoicesActLikeTheirKeys(t *testing.T) {
+	t.Parallel()
 	d, _ := editing(t, "long.txt")
 	s := d.State()
 	d.Send(flatte.MenuEvent{ID: mFind})
@@ -94,6 +96,7 @@ func TestMenuChoicesActLikeTheirKeys(t *testing.T) {
 }
 
 func TestSaveMenuWorksWithBranchesOpen(t *testing.T) {
+	t.Parallel()
 	d, root := editing(t, "README.md")
 	s := d.State()
 	path := filepath.Join(root, "README.md")
@@ -116,6 +119,7 @@ func TestSaveMenuWorksWithBranchesOpen(t *testing.T) {
 }
 
 func TestEditMenuFollowsItsTarget(t *testing.T) {
+	t.Parallel()
 	d, _ := editing(t, "README.md")
 	s := d.State()
 	typeText(d, "x")
@@ -145,9 +149,9 @@ func TestEditMenuFollowsItsTarget(t *testing.T) {
 	}
 }
 
+// Kept serial: it uses a real PTY.
 func TestToolbarButtonsTogglePanes(t *testing.T) {
-	withShell(t, `read x`)
-	d, _ := editing(t, "README.md")
+	d, _ := editing(t, "README.md", withShell(t, `read x`))
 	s := d.State()
 	click := func(text string) {
 		t.Helper()
@@ -185,9 +189,9 @@ func TestToolbarButtonsTogglePanes(t *testing.T) {
 	s.closeAllTerminals()
 }
 
+// Kept serial: it uses a real PTY.
 func TestTerminalTabsAreClickable(t *testing.T) {
-	withShell(t, `read x`)
-	d, _ := editing(t, "README.md")
+	d, _ := editing(t, "README.md", stateOff(), withShell(t, `read x`))
 	s := d.State()
 	d.Send(cmdJ())
 	d.Send(cmdKey('t')) // a second terminal (Terminal ▸ New Terminal)
@@ -229,7 +233,7 @@ func TestTerminalTabsAreClickable(t *testing.T) {
 	x := len([]rune(line[:strings.Index(line, "✕")]))
 	d.Send(flatte.MouseEvent{X: x, Y: y, Button: flatte.MouseLeft, Action: flatte.MousePress})
 	if len(s.terms.list) != 1 {
-		t.Fatalf("✕ left %d terminals", len(s.terms.list))
+		t.Fatalf("✕ left %d terminals:\n%s", len(s.terms.list), frameText(d.Frame()))
 	}
 	// + opens another.
 	line = strings.Split(frameText(d.Frame()), "\n")[y]

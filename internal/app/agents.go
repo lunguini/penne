@@ -12,7 +12,6 @@ import (
 	"github.com/lunguini/flatte/flatui"
 
 	"github.com/lunguini/penne/internal/agent"
-	"github.com/lunguini/penne/internal/vcs"
 )
 
 // Layout IDs of the Agents pane.
@@ -40,9 +39,6 @@ type agentState struct {
 	name     flatui.TextField
 }
 
-// settingsPath is Claude Code's settings file; tests point it elsewhere.
-var settingsPath = agent.SettingsPath
-
 // receiver is where agent reports arrive (an *agent.Receiver).
 type receiver interface {
 	URL() string
@@ -50,16 +46,12 @@ type receiver interface {
 	Close() error
 }
 
-// listenAgents starts the receiver; tests swap it for one whose events
-// they feed.
-var listenAgents = func() (receiver, error) { return agent.Listen() }
-
 // startAgents starts the hook receiver, folds its reports into the
 // sessions as they arrive, and reads whether the hook is installed.
 func (s *State) startAgents(fx flatte.Effects[State]) {
 	a := &s.agents
 	a.sessions = agent.Sessions{}
-	r, err := listenAgents()
+	r, err := s.deps.listenAgents()
 	if err != nil {
 		a.err = err
 		return
@@ -97,13 +89,6 @@ const (
 	retryPolls      = 60
 )
 
-// listAgents and processParents ask for the sessions and processes; tests
-// swap them.
-var (
-	listAgents     = agent.List
-	processParents = agent.Parents
-)
-
 // listSessions asks Claude Code for its live sessions, off the loop, while
 // the pane shows.
 func (s *State) listSessions(fx flatte.Effects[State]) {
@@ -117,6 +102,7 @@ func (s *State) listSessions(fx flatte.Effects[State]) {
 	}
 	a.listing, a.skipped = true, 0
 	claude, root := agent.ClaudeOf(s.settings.cfg.Agents.AgentCommand()), s.rootAbs()
+	listAgents, processParents := s.deps.listAgents, s.deps.processParents
 	shells := map[int]string{}
 	for _, tm := range s.terms.list {
 		if tm.proc != nil && !tm.exited {
@@ -192,16 +178,14 @@ func (s *State) agentReport(e agent.Event, fx flatte.Effects[State]) {
 // agentClockEvery is how often the waiting times move on.
 const agentClockEvery = 30 * time.Second
 
-// placeOf finds a folder's working tree; tests swap it.
-var placeOf = vcs.Place
-
 // locate finds, off the loop, the working trees and branches sess works
 // in. A newer look supersedes an older one.
 func (s *State) locate(sess *agent.Session, fx flatte.Effects[State]) {
 	id, root, dirs, files := sess.ID, s.rootAbs(), sess.Dirs(), append([]string(nil), sess.Files...)
+	placeOf := s.deps.placeOf
 	flatte.Latest(fx, "agents.places:"+id,
 		func(ctx context.Context) ([]agent.Place, error) {
-			return findPlaces(ctx, root, dirs, files), ctx.Err()
+			return findPlaces(ctx, root, dirs, files, placeOf), ctx.Err()
 		},
 		func(s *State, places []agent.Place, err error) {
 			if sess := s.agents.sessions[id]; sess != nil && err == nil {
@@ -212,7 +196,7 @@ func (s *State) locate(sess *agent.Session, fx flatte.Effects[State]) {
 
 // findPlaces is the working trees holding dirs, each with how many of
 // files it holds (a nested tree counts its own).
-func findPlaces(ctx context.Context, root string, dirs, files []string) []agent.Place {
+func findPlaces(ctx context.Context, root string, dirs, files []string, placeOf func(context.Context, string) (string, string, error)) []agent.Place {
 	var out []agent.Place
 	index := map[string]int{}
 	for _, d := range dirs {
@@ -244,6 +228,7 @@ func findPlaces(ctx context.Context, root string, dirs, files []string) []agent.
 
 // checkHooks reads whether Penne's hook is in Claude Code's settings.
 func (s *State) checkHooks(fx flatte.Effects[State]) {
+	settingsPath := s.deps.settingsPath
 	flatte.Go(fx, "agents.check",
 		func(context.Context) ([2]bool, error) {
 			p, err := settingsPath()
@@ -273,7 +258,7 @@ func (s *State) termEnv(id int) []string {
 // connectClaude asks before adding Penne's hook to Claude Code's settings
 // (Agents ▸ Connect Claude Code…), then adds it.
 func (s *State) connectClaude(fx flatte.Effects[State]) {
-	path, err := settingsPath()
+	path, err := s.deps.settingsPath()
 	if err != nil {
 		s.notice = "Could not find Claude Code's settings: " + err.Error()
 		return
@@ -320,7 +305,7 @@ func (s *State) setHooks(on bool, path string, fx flatte.Effects[State]) {
 
 // disconnectClaude removes Penne's hook.
 func (s *State) disconnectClaude(fx flatte.Effects[State]) {
-	path, err := settingsPath()
+	path, err := s.deps.settingsPath()
 	if err != nil {
 		s.notice = err.Error()
 		return
@@ -330,16 +315,11 @@ func (s *State) disconnectClaude(fx flatte.Effects[State]) {
 
 // tildePath writes a path under the home directory as ~/….
 func tildePath(p string) string {
-	if home, err := filepathHome(); err == nil && strings.HasPrefix(p, home+string(filepath.Separator)) {
+	if home, err := os.UserHomeDir(); err == nil && strings.HasPrefix(p, home+string(filepath.Separator)) {
 		return "~" + p[len(home):]
 	}
 	return p
 }
-
-var filepathHome = os.UserHomeDir
-
-// newWorktree makes an agent session's worktree; tests swap it.
-var newWorktree = agent.NewWorktree
 
 // newAgentSession starts the agent command in a new terminal (Agents ▸
 // New Agent Session): in a git worktree of its own when the setting asks
@@ -352,6 +332,7 @@ func (s *State) newAgentSession(fx flatte.Effects[State]) {
 		return
 	}
 	s.notice = "Making a worktree…"
+	newWorktree := s.deps.newWorktree
 	flatte.Go(fx, "agents.worktree",
 		func(ctx context.Context) ([2]string, error) {
 			path, branch, err := newWorktree(ctx, root)

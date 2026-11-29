@@ -24,7 +24,7 @@ const wrapLong = "\tfmt.Println(\"one two three four five six seven eight nine t
 // wrapping opens text in an 80×12 frame with soft wrap on.
 func wrapping(t *testing.T, text string) *flatest.Driver[State] {
 	t.Helper()
-	freshSettings(t)
+	freshSettings(t) // the golden keeps the fixture workspace's second temp name
 	d := openText(t, text)
 	d.Resize(80, 12)
 	d.Send(flatte.MenuEvent{ID: mSoftWrap})
@@ -37,6 +37,7 @@ func wrapping(t *testing.T, text string) *flatest.Driver[State] {
 
 func pos(line, col int) buffer.Pos { return buffer.Pos{Line: line, Col: col} }
 
+// Kept serial: other terminal hosts install the shared cell palette.
 func TestSoftWrapDrawsRows(t *testing.T) {
 	d := wrapping(t, "func main() {\n"+wrapLong+"\n}\n")
 	flatest.AssertGoldenFrame(t, "testdata/wrap.golden", d.Frame())
@@ -51,6 +52,7 @@ func TestSoftWrapDrawsRows(t *testing.T) {
 }
 
 func TestSoftWrapMovesByRows(t *testing.T) {
+	t.Parallel()
 	d := wrapping(t, "func main() {\n"+wrapLong+"\n}\n")
 	s := d.State()
 	f := s.currentFile()
@@ -100,6 +102,7 @@ func TestSoftWrapMovesByRows(t *testing.T) {
 }
 
 func TestSoftWrapClicksLandOnRows(t *testing.T) {
+	t.Parallel()
 	d := wrapping(t, "func main() {\n"+wrapLong+"\n}\n")
 	s := d.State()
 	f := s.currentFile()
@@ -150,6 +153,7 @@ func longLines(n int) string {
 }
 
 func TestSoftWrapScrollsByRows(t *testing.T) {
+	t.Parallel()
 	d := wrapping(t, longLines(30))
 	s := d.State()
 	f := s.currentFile()
@@ -202,7 +206,7 @@ func TestSoftWrapScrollsByRows(t *testing.T) {
 }
 
 func TestSoftWrapToggleKeepsTheCursor(t *testing.T) {
-	freshSettings(t)
+	t.Parallel()
 	d := openText(t, longLines(40))
 	d.Resize(80, 12)
 	s := d.State()
@@ -226,6 +230,7 @@ func TestSoftWrapToggleKeepsTheCursor(t *testing.T) {
 }
 
 func TestSoftWrapFollowsTheWidth(t *testing.T) {
+	t.Parallel()
 	d := wrapping(t, longLines(30))
 	s := d.State()
 	f := s.currentFile()
@@ -245,8 +250,9 @@ func TestSoftWrapFollowsTheWidth(t *testing.T) {
 }
 
 func TestSoftWrapSetting(t *testing.T) {
+	t.Parallel()
 	path := freshSettings(t)
-	d := openText(t, longLines(3))
+	d := openText(t, longLines(3), settingsAt(path))
 	s := d.State()
 	item := func() flatte.MenuItem {
 		for _, it := range Menus(s)[2].Items { // View
@@ -300,6 +306,7 @@ func TestSoftWrapSetting(t *testing.T) {
 }
 
 func TestSoftWrapJumpCentresByRows(t *testing.T) {
+	t.Parallel()
 	d := wrapping(t, longLines(40))
 	s := d.State()
 	f := s.currentFile()
@@ -314,6 +321,7 @@ func TestSoftWrapJumpCentresByRows(t *testing.T) {
 }
 
 func TestSoftWrapInactivePaneScrolls(t *testing.T) {
+	t.Parallel()
 	d := wrapping(t, longLines(30))
 	s := d.State()
 	d.Send(flatte.MenuEvent{ID: mSplit})
@@ -333,6 +341,7 @@ func TestSoftWrapInactivePaneScrolls(t *testing.T) {
 }
 
 func TestRenderRangeClipsToItsRow(t *testing.T) {
+	t.Parallel()
 	sel := lipgloss.NewStyle().Background(lipgloss.Color("#123456"))
 	match := lipgloss.NewStyle().Background(lipgloss.Color("#654321"))
 	st := codeStyle{selection: sel, match: match, caret: lipgloss.NewStyle().Reverse(true)}
@@ -356,6 +365,7 @@ func TestRenderRangeClipsToItsRow(t *testing.T) {
 }
 
 func TestRenderRangeKeepsColorsAcrossABreak(t *testing.T) {
+	t.Parallel()
 	kw := lipgloss.NewStyle().Bold(true)
 	st := codeStyle{kinds: map[syntax.Kind]lipgloss.Style{syntax.KindKeyword: kw}}
 	line := "\tx := function"
@@ -379,7 +389,7 @@ func BenchmarkSoftWrapKeystroke(b *testing.B) {
 	}
 	for _, wrap := range []bool{false, true} {
 		b.Run(map[bool]string{false: "off", true: "on"}[wrap], func(b *testing.B) {
-			d := flatest.StartWith(App(New(root)), flatest.Options{Width: 160, Height: 50})
+			d := flatest.StartWith(App(testState(b, root)), flatest.Options{Width: 160, Height: 50})
 			b.Cleanup(d.Close)
 			d.Settle()
 			s := d.State()

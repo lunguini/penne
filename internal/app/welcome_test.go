@@ -7,7 +7,8 @@ import (
 )
 
 func TestWelcomeActionsFitNarrowPaneWidths(t *testing.T) {
-	s := New(fixture)
+	t.Parallel()
+	s := testState(t, fixture)
 	for _, width := range []int{0, 30, 39, 55, 78, 100} {
 		s.editorBody.W = width
 		frameWidth := width
@@ -40,7 +41,8 @@ func TestWelcomeActionsFitNarrowPaneWidths(t *testing.T) {
 }
 
 func TestSplitWelcomeUsesEachPaneWidth(t *testing.T) {
-	s := New(fixture)
+	t.Parallel()
+	s := testState(t, fixture)
 	s.panes = []editorPaneState{{viewID: 1}, {viewID: 2}, {viewID: 3}}
 	s.pane = 2
 	s.paneBodies = map[int]layout.Rect{0: {W: 30}, 1: {W: 100}}
@@ -58,7 +60,8 @@ func TestSplitWelcomeUsesEachPaneWidth(t *testing.T) {
 }
 
 func TestUnmeasuredSplitWelcomeUsesSafeWidth(t *testing.T) {
-	s := New(fixture)
+	t.Parallel()
+	s := testState(t, fixture)
 	s.panes = []editorPaneState{{viewID: 1}, {viewID: 2}}
 	s.pane = 1
 	s.editorBody.W = 100

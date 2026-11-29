@@ -3,7 +3,6 @@
 package app
 
 import (
-	"errors"
 	"fmt"
 	"slices"
 	"strconv"
@@ -14,18 +13,7 @@ import (
 	"github.com/lunguini/flatte/flatest"
 
 	"github.com/lunguini/penne/internal/restore"
-	"github.com/lunguini/penne/internal/term"
 )
-
-// noShells makes terminals start without a process.
-func noShells(t *testing.T) {
-	t.Helper()
-	old := startTerm
-	startTerm = func([]string, string, []string, int, int, *term.Queue) (*term.Proc, error) {
-		return nil, errors.New("not in tests")
-	}
-	t.Cleanup(func() { startTerm = old })
-}
 
 func panesOf(s *State) string {
 	var out []string
@@ -45,8 +33,6 @@ func panesOf(s *State) string {
 
 func termDriver(t *testing.T) (*flatest.Driver[State], *State) {
 	t.Helper()
-	noShells(t)
-	withState(t)
 	d := launch(t, restoreRoot(t, map[string]string{"a.txt": "a\n"}))
 	d.Resize(160, 50)
 	d.Send(cmdJ())
@@ -58,6 +44,7 @@ func termDriver(t *testing.T) (*flatest.Driver[State], *State) {
 // ⌘\ and ⇧⌘\ in a terminal split it; the menus offer the other sides; each
 // pane draws its own terminal at its own size.
 func TestSplitTerminals(t *testing.T) {
+	t.Parallel()
 	d, s := termDriver(t)
 	d.Send(cmdChord('\\'))
 	d.Settle()
@@ -108,6 +95,7 @@ func TestSplitTerminals(t *testing.T) {
 
 // At most maxTermPanes.
 func TestTerminalSplitLimit(t *testing.T) {
+	t.Parallel()
 	d, s := termDriver(t)
 	for range maxTermPanes + 2 {
 		d.Send(cmdChord('\\'))
@@ -120,6 +108,7 @@ func TestTerminalSplitLimit(t *testing.T) {
 // A press in another pane makes it active; the wheel scrolls the one under
 // the pointer; + and the tab menu act in their own pane.
 func TestTerminalPanesMouse(t *testing.T) {
+	t.Parallel()
 	d, s := termDriver(t)
 	d.Send(cmdChord('\\'))
 	d.Settle()
@@ -184,6 +173,7 @@ func TestTerminalPanesMouse(t *testing.T) {
 // A terminal's tab dragged to another pane moves there; to an edge, into a
 // new pane.
 func TestDraggingATerminalTab(t *testing.T) {
+	t.Parallel()
 	d, s := termDriver(t)
 	d.Send(cmdKey('t'))
 	d.Settle()
@@ -209,6 +199,7 @@ func TestDraggingATerminalTab(t *testing.T) {
 
 // The border between terminal panes drags.
 func TestTerminalSplitBorder(t *testing.T) {
+	t.Parallel()
 	d, s := termDriver(t)
 	d.Send(cmdChord('\\'))
 	d.Settle()
@@ -222,6 +213,7 @@ func TestTerminalSplitBorder(t *testing.T) {
 
 // Splits come back with the terminals; a broken layout is one pane.
 func TestTerminalSplitsAreRestored(t *testing.T) {
+	t.Parallel()
 	d, s := termDriver(t)
 	d.Send(cmdChord('\\'))
 	d.Send(cmdKey('t'))
@@ -241,7 +233,7 @@ func TestTerminalSplitsAreRestored(t *testing.T) {
 			want = "0 1 2*"
 		}
 		restore.Save(dir, root, v)
-		d2 := launch(t, root)
+		d2 := launch(t, root, stateAt(dir))
 		if got := panesOf(d2.State()); got != want {
 			t.Errorf("broken %v: %q, want %q", broken, got, want)
 		}
@@ -252,7 +244,7 @@ func TestTerminalSplitsAreRestored(t *testing.T) {
 // The editor splits to all four sides, pages too; a tab's menu splits with
 // that tab.
 func TestEditorSplitsFourWays(t *testing.T) {
-	withState(t)
+	t.Parallel()
 	root := restoreRoot(t, map[string]string{"a.txt": "a\n", "b.txt": "b\n"})
 	for id, want := range map[string]struct{ down, first bool }{
 		mSplit: {false, false}, mSplitDown: {true, false}, mSplitLeft: {false, true}, mSplitUp: {true, true},
@@ -295,7 +287,7 @@ func TestEditorSplitsFourWays(t *testing.T) {
 // Many tabs keep a readable width and scroll: the shown one is brought into
 // view, the wheel moves the strip either way.
 func TestTabStripScrolls(t *testing.T) {
-	withState(t)
+	t.Parallel()
 	files := map[string]string{}
 	var names []string
 	for i := range 12 {

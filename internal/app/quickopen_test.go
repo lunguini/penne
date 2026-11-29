@@ -20,13 +20,14 @@ func quickPaths(s *State) []string {
 
 func started(t *testing.T) *flatest.Driver[State] {
 	t.Helper()
-	d := flatest.Start(App(New(fixture)), 120)
+	d := flatest.Start(App(testState(t, copyFixture(t))), 120)
 	t.Cleanup(d.Close)
 	d.Settle()
 	return d
 }
 
 func TestQuickOpenFindsAndOpensAFile(t *testing.T) {
+	t.Parallel()
 	d := started(t)
 	s := d.State()
 	d.Send(cmdKey('p'))
@@ -57,6 +58,7 @@ func TestQuickOpenFindsAndOpensAFile(t *testing.T) {
 }
 
 func TestQuickOpenEnterBeforeRankingLandsUsesTheTypedQuery(t *testing.T) {
+	t.Parallel()
 	d := started(t)
 	s := d.State()
 	d.Send(cmdKey('p'))
@@ -69,6 +71,7 @@ func TestQuickOpenEnterBeforeRankingLandsUsesTheTypedQuery(t *testing.T) {
 }
 
 func TestQuickOpenChoosesTheFileInTheSelectedRow(t *testing.T) {
+	t.Parallel()
 	root := restoreRoot(t, nil)
 	projects := t.TempDir()
 	d := launch(t, root)
@@ -102,6 +105,7 @@ func TestQuickOpenChoosesTheFileInTheSelectedRow(t *testing.T) {
 }
 
 func TestQuickOpenRecentFirstAndPreviousFileOnEnter(t *testing.T) {
+	t.Parallel()
 	d, _ := editing(t, "README.md")
 	s := d.State()
 	d.Send(cmdKey('p'))
@@ -128,6 +132,7 @@ func TestQuickOpenRecentFirstAndPreviousFileOnEnter(t *testing.T) {
 }
 
 func TestQuickOpenKeysAndMouse(t *testing.T) {
+	t.Parallel()
 	d := started(t)
 	s := d.State()
 	d.Send(cmdKey('p'))
@@ -182,6 +187,7 @@ func TestQuickOpenKeysAndMouse(t *testing.T) {
 }
 
 func TestQuickOpenScrollsWithTheCursor(t *testing.T) {
+	t.Parallel()
 	q := quickOpen{}
 	for range 30 {
 		q.hits = append(q.hits, quickHit{})
@@ -201,6 +207,7 @@ func TestQuickOpenScrollsWithTheCursor(t *testing.T) {
 }
 
 func TestHighlightRuns(t *testing.T) {
+	t.Parallel()
 	st, hl := body, strong
 	runs := highlightRuns("main.go", 9, []int{1, 9, 10, 14}, st, hl) // path "cmd/demo/main.go"
 	var b strings.Builder

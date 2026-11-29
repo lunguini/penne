@@ -10,6 +10,7 @@ import (
 )
 
 func TestToolBarTogglesPanes(t *testing.T) {
+	t.Parallel()
 	d, _ := editing(t, "long.txt")
 	s := d.State()
 	if !railClick(s, "files") || !s.hideTree {
@@ -54,6 +55,7 @@ func railClick(s *State, id string) bool {
 // A side shows its open tools stacked: opening another tool there keeps
 // the first.
 func TestToolsStackOnASide(t *testing.T) {
+	t.Parallel()
 	d, _ := editing(t, "long.txt")
 	s := d.State()
 	s.moveTool("agents", sideLeft)
@@ -72,6 +74,7 @@ func TestToolsStackOnASide(t *testing.T) {
 // Views are one surface, rounded all round; the editor's is square where
 // its tabs stand on it. Headers have no fill of their own.
 func TestViewsShareOneSurface(t *testing.T) {
+	t.Parallel()
 	d, _ := editing(t, "long.txt")
 	s := d.State()
 	th := theme.Default()

@@ -4,9 +4,7 @@ import (
 	"context"
 	"net/url"
 	"os"
-	"os/exec"
 	"path/filepath"
-	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -79,7 +77,7 @@ func ContextMenu(s *State, target string) []flatte.MenuItem {
 	case overTreeBody(target) || target == idTreePane:
 		items := []flatte.MenuItem{{ID: mAddFolder, Label: "Add Folder to Projects…"}, menuSep}
 		items = append(items, treeCreateItems("")...)
-		items = append(items, placeMenu("", s.rootAbs())...)
+		items = append(items, s.placeMenu("", s.rootAbs())...)
 		return append(items, menuSep, s.moveSideItem("files"))
 	case termBase == idTermBody:
 		return s.terminalMenu(s.terms.shownIn(tp))
@@ -246,7 +244,7 @@ var menuSep = flatte.MenuItem{Separator: true}
 
 // placeMenu is what any file or folder offers: rel is its path in the
 // workspace ("" outside it, or for the workspace itself), abs on disk.
-func placeMenu(rel, abs string) []flatte.MenuItem {
+func (s *State) placeMenu(rel, abs string) []flatte.MenuItem {
 	items := []flatte.MenuItem{
 		action(actTerminalHere, abs, "Open Terminal Here"),
 		menuSep,
@@ -255,7 +253,7 @@ func placeMenu(rel, abs string) []flatte.MenuItem {
 	if rel != "" {
 		items = append(items, action(actCopyRel, rel, "Copy Relative Path"))
 	}
-	if revealer != nil {
+	if s.deps.revealPath != nil {
 		items = append(items, action(actReveal, abs, "Reveal in Finder"))
 	}
 	return items
@@ -268,7 +266,7 @@ func (s *State) fileMenu(path string) []flatte.MenuItem {
 	if filepath.IsAbs(path) {
 		rel = ""
 	}
-	return placeMenu(rel, s.copyPath(path))
+	return s.placeMenu(rel, s.copyPath(path))
 }
 
 func (s *State) tabMenu(i int) []flatte.MenuItem {
@@ -321,7 +319,7 @@ func (s *State) treeMenu(id string) []flatte.MenuItem {
 			if id != rootID {
 				items = append(items, action(actRemoveFolder, id, "Remove from Files"))
 			}
-			return append(append(items, menuSep), placeMenu("", abs)...)
+			return append(append(items, menuSep), s.placeMenu("", abs)...)
 		}
 		items = append(items, action(actRenamePath, id, "Rename…"), menuSep, action(actTrashPath, id, treeTrashLabel()), menuSep)
 		return append(items, s.fileMenu(id)...)
@@ -422,7 +420,7 @@ func (s *State) agentMenu(id string) []flatte.MenuItem {
 	items = append(items, s.reviewItems(sess)...)
 	if sess.Cwd != "" {
 		items = append(items, menuSep)
-		items = append(items, placeMenu("", sess.Cwd)...)
+		items = append(items, s.placeMenu("", sess.Cwd)...)
 	}
 	for _, p := range sess.Places {
 		if _, in := within(s.root, p.Top); p.Outside && !in && s.folderOf(p.Top) == nil {
@@ -623,20 +621,9 @@ func (s *State) terminalHere(path string, fx flatte.Effects[State]) {
 	s.focus.Select(int(PaneTerminal))
 }
 
-// urlOpener opens a web address in the default browser (nil: none here).
-var urlOpener = func() func(ctx context.Context, u string) error {
-	name := map[string]string{"darwin": "/usr/bin/open", "linux": "xdg-open"}[runtime.GOOS]
-	if name == "" {
-		return nil
-	}
-	return func(ctx context.Context, u string) error {
-		return exec.CommandContext(ctx, name, u).Run()
-	}
-}()
-
 // openURL opens u, an http or https address, in the default browser.
 func (s *State) openURL(u string, fx flatte.Effects[State]) {
-	open := urlOpener
+	open := s.deps.openURL
 	if open == nil {
 		s.notice = "Cannot open links here: " + u
 		return
@@ -650,18 +637,8 @@ func (s *State) openURL(u string, fx flatte.Effects[State]) {
 		})
 }
 
-// revealer shows a path in the system's file manager (nil: none here).
-var revealer = func() func(ctx context.Context, path string) error {
-	if runtime.GOOS != "darwin" {
-		return nil
-	}
-	return func(ctx context.Context, path string) error {
-		return exec.CommandContext(ctx, "/usr/bin/open", "-R", path).Run()
-	}
-}()
-
 func (s *State) revealOnDisk(path string, fx flatte.Effects[State]) {
-	show := revealer
+	show := s.deps.revealPath
 	if show == nil {
 		return
 	}

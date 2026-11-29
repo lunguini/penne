@@ -28,7 +28,7 @@ type panicState struct {
 // from where it was.
 func (s *State) onPanic(p flatte.Panic, fx flatte.Effects[State]) {
 	details := fmt.Sprintf("Penne caught a panic at %s\n\n%v\n\n%s", time.Now().Format(time.RFC3339), p, p.Stack)
-	logged := writePanicLog(details)
+	logged := s.writePanicLog(details)
 	if s.panics.showing {
 		s.panics.more++
 		s.notice = fmt.Sprintf("%d more errors caught (Penne kept running)", s.panics.more)
@@ -68,20 +68,10 @@ func panicMessage(p flatte.Panic, logged string) string {
 	return b.String()
 }
 
-// panicLogDir is where caught panics are written (beside the settings);
-// tests point it elsewhere.
-var panicLogDir = func() (string, error) {
-	p, err := configPath()
-	if err != nil {
-		return "", err
-	}
-	return filepath.Join(filepath.Dir(p), "logs"), nil
-}
-
 // writePanicLog writes details to a new log file and returns its path ("":
 // not written).
-func writePanicLog(details string) string {
-	dir, err := panicLogDir()
+func (s *State) writePanicLog(details string) string {
+	dir, err := s.deps.panicLogDir()
 	if err != nil || dir == "" {
 		return ""
 	}

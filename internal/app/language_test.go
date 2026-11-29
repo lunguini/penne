@@ -42,7 +42,7 @@ func languageButton(n layout.Node) (layout.Button, bool) {
 }
 
 func TestLanguageChoiceFiltersAndRehighlightsWithoutEditing(t *testing.T) {
-	withState(t)
+	t.Parallel()
 	root := restoreRoot(t, map[string]string{"sample.go": "def f():\n    return 1\n"})
 	d := launch(t, root)
 	openAll(t, d, "sample.go")
@@ -93,7 +93,8 @@ func TestLanguageChoiceFiltersAndRehighlightsWithoutEditing(t *testing.T) {
 }
 
 func TestLanguageResolutionPriorityAndStaleNames(t *testing.T) {
-	s := New(t.TempDir())
+	t.Parallel()
+	s := testState(t, t.TempDir())
 	s.settings.cfg.LanguageExtensions = map[string]string{".go": "c", ".bad": "missing-language"}
 	s.restore.languages = map[string]string{"file.go": "python", "stale.go": "missing-language"}
 	for _, tc := range []struct{ path, want, source string }{
@@ -110,13 +111,13 @@ func TestLanguageResolutionPriorityAndStaleNames(t *testing.T) {
 }
 
 func TestAlwaysLanguageForExtensionAndSettingsRemoval(t *testing.T) {
-	freshSettings(t)
-	withState(t)
+	t.Parallel()
+	settings := freshSettings(t)
 	root := restoreRoot(t, map[string]string{
 		"first.zz":  "def f():\n    return 1\n",
 		"second.zz": "def g():\n    return 2\n",
 	})
-	d := launch(t, root)
+	d := launch(t, root, settingsAt(settings))
 	openAll(t, d, "first.zz")
 	d.Send(flatte.MenuEvent{ID: mLanguage})
 	typeText(d, "python")
@@ -127,7 +128,7 @@ func TestAlwaysLanguageForExtensionAndSettingsRemoval(t *testing.T) {
 	if s.currentFile().lang != "python" || s.restore.languages["first.zz"] != "" {
 		t.Fatalf("extension choice: lang=%q files=%v", s.currentFile().lang, s.restore.languages)
 	}
-	c, err := config.Load(mustConfigPath(t))
+	c, err := config.Load(mustConfigPath(t, s))
 	if err != nil || c.LanguageExtensions[".zz"] != "python" {
 		t.Fatalf("saved extension setting = %v, %v", c.LanguageExtensions, err)
 	}
@@ -145,7 +146,7 @@ func TestAlwaysLanguageForExtensionAndSettingsRemoval(t *testing.T) {
 	x, y = textAt(t, d, "Remove")
 	d.Send(flatte.MouseEvent{X: x + 1, Y: y, Button: flatte.MouseLeft, Action: flatte.MousePress})
 	d.Settle()
-	c, err = config.Load(mustConfigPath(t))
+	c, err = config.Load(mustConfigPath(t, s))
 	if err != nil || len(c.LanguageExtensions) != 0 {
 		t.Fatalf("removed extension setting = %v, %v", c.LanguageExtensions, err)
 	}
@@ -155,7 +156,7 @@ func TestAlwaysLanguageForExtensionAndSettingsRemoval(t *testing.T) {
 }
 
 func TestLanguageChoiceUpdatesExistingDiffColors(t *testing.T) {
-	withState(t)
+	t.Parallel()
 	root := gitWorkspace(t,
 		map[string]string{"sample.go": "def f():\n    return 1\n"},
 		map[string]string{"sample.go": "def f():\n    return 2\n"})
@@ -189,6 +190,7 @@ func TestLanguageChoiceUpdatesExistingDiffColors(t *testing.T) {
 }
 
 func TestRestoreDropsLanguageChoiceForMissingFile(t *testing.T) {
+	t.Parallel()
 	dir := withState(t)
 	root := restoreRoot(t, map[string]string{"present.go": "package p\n"})
 	abs, err := filepath.Abs(root)
@@ -200,7 +202,7 @@ func TestRestoreDropsLanguageChoiceForMissingFile(t *testing.T) {
 	}}); err != nil {
 		t.Fatal(err)
 	}
-	d := launch(t, root)
+	d := launch(t, root, stateAt(dir))
 	if got := d.State().restore.languages; got["present.go"] != "python" || got["gone.go"] != "" {
 		t.Fatalf("restored languages = %v", got)
 	}
@@ -225,10 +227,11 @@ func TestRestoreDropsLanguageChoiceForMissingFile(t *testing.T) {
 }
 
 func TestSwitchingWorkspacesKeepsLanguageChoicesLocal(t *testing.T) {
+	t.Parallel()
 	dir := withState(t)
 	a := restoreRoot(t, map[string]string{"note.txt": "first\n"})
 	b := restoreRoot(t, map[string]string{"note.txt": "second\n"})
-	d := launch(t, a)
+	d := launch(t, a, stateAt(dir))
 	openAll(t, d, "note.txt")
 	d.Send(flatte.MenuEvent{ID: mLanguage})
 	typeText(d, "python")
@@ -269,6 +272,7 @@ func TestSwitchingWorkspacesKeepsLanguageChoicesLocal(t *testing.T) {
 }
 
 func TestLanguageMenuAndTerminalShortcut(t *testing.T) {
+	t.Parallel()
 	root := restoreRoot(t, map[string]string{"a.go": "package p\n"})
 	d := launch(t, root)
 	openAll(t, d, "a.go")
@@ -289,9 +293,9 @@ func TestLanguageMenuAndTerminalShortcut(t *testing.T) {
 	}
 }
 
-func mustConfigPath(t *testing.T) string {
+func mustConfigPath(t *testing.T, s *State) string {
 	t.Helper()
-	p, err := configPath()
+	p, err := s.deps.configPath()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -299,6 +303,7 @@ func mustConfigPath(t *testing.T) string {
 }
 
 func TestLanguageListScrolls(t *testing.T) {
+	t.Parallel()
 	d, _ := editing(t, "README.md")
 	s := d.State()
 	d.Send(flatte.MenuEvent{ID: mLanguage})

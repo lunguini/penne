@@ -22,6 +22,7 @@ func overviewFixture(extra int) semdiff.Result {
 }
 
 func TestDiffOverviewListsChangedDeclarations(t *testing.T) {
+	t.Parallel()
 	d, _ := semanticWorkspace(t, overviewFixture(0))
 	frame := frameText(d.Frame())
 	for _, want := range []string{"+ func validateToken", "added", "Δ func authenticateUser", "modified", "− type legacyAuth", "deleted"} {
@@ -35,6 +36,7 @@ func TestDiffOverviewListsChangedDeclarations(t *testing.T) {
 }
 
 func TestDiffOverviewRowJumpsToItsDeclaration(t *testing.T) {
+	t.Parallel()
 	d, dv := semanticWorkspace(t, overviewFixture(0))
 	s := d.State()
 	dv.pos = 2
@@ -49,6 +51,7 @@ func TestDiffOverviewRowJumpsToItsDeclaration(t *testing.T) {
 }
 
 func TestDiffOverviewHidesInTextModeAndWithoutSymbols(t *testing.T) {
+	t.Parallel()
 	d, dv := semanticWorkspace(t, overviewFixture(0))
 	s := d.State()
 	s.toggleDiffText()
@@ -63,6 +66,7 @@ func TestDiffOverviewHidesInTextModeAndWithoutSymbols(t *testing.T) {
 }
 
 func TestLongDiffOverviewOpensThePicker(t *testing.T) {
+	t.Parallel()
 	d, dv := semanticWorkspace(t, overviewFixture(10))
 	frame := frameText(d.Frame())
 	if !strings.Contains(frame, "All 13 symbols…") || strings.Contains(frame, "extra9") {
@@ -76,6 +80,7 @@ func TestLongDiffOverviewOpensThePicker(t *testing.T) {
 }
 
 func TestSymbolTallyCountsInOrder(t *testing.T) {
+	t.Parallel()
 	syms := overviewFixture(2).Symbols
 	var b strings.Builder
 	for _, r := range symbolTally(syms, diffColors{}) {

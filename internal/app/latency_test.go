@@ -36,7 +36,7 @@ func gateDriver(tb testing.TB, n int, graphical bool) *flatest.Driver[State] {
 	if err := os.WriteFile(filepath.Join(root, "big.go"), []byte(src), 0o644); err != nil {
 		tb.Fatal(err)
 	}
-	d := flatest.StartWith(App(New(root)), flatest.Options{Width: 160, Height: 50, Graphical: graphical})
+	d := flatest.StartWith(App(testState(tb, root)), flatest.Options{Width: 160, Height: 50, Graphical: graphical})
 	tb.Cleanup(d.Close)
 	d.Settle()
 	d.Send(cmdKey('p'))
@@ -130,6 +130,7 @@ func measure(d *flatest.Driver[State], rounds int) latencies {
 // TestLatencyGate is the P1 gate. It is timing-sensitive, so it runs only
 // when asked: PENNE_LATENCY=1 go test ./internal/app -run LatencyGate -v
 // (no -race: the race detector slows everything several times over).
+// Kept serial: it measures keystroke latency.
 func TestLatencyGate(t *testing.T) {
 	if os.Getenv("PENNE_LATENCY") == "" {
 		t.Skip("set PENNE_LATENCY=1 to run the latency gate")

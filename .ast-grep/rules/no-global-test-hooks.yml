@@ -1,0 +1,14 @@
+id: no-global-test-hooks
+language: go
+severity: error
+message: Test fakes belong on the app State; do not assign package-level hooks.
+rule:
+  kind: assignment_statement
+  has:
+    field: left
+    kind: expression_list
+    has:
+      kind: identifier
+      regex: ^(startTerm|listBranches|stateDir|semCompare|newWorktree|listenAgents|installedFonts|urlOpener|settingsPath|savePath|revealer|panicLogDir|configPath|listAgents|homeDir|moveToTrash|processParents|placeOf|filepathHome|readStatuses|compareTimeout|parseTimeout|asyncFindLines)$
+files:
+  - internal/**/*_test.go

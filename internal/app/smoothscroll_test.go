@@ -11,6 +11,7 @@ import (
 func near(a, b float64) bool { return math.Abs(a-b) < 1e-9 }
 
 func TestSmoothScrollByFractions(t *testing.T) {
+	t.Parallel()
 	d, _ := editing(t, "long.txt")
 	s := d.State()
 	f := s.currentFile()
@@ -45,6 +46,7 @@ func TestSmoothScrollByFractions(t *testing.T) {
 // With the view part way into a line, a press lands on the line drawn
 // under the pointer.
 func TestSmoothScrollClickHitsTheDrawnLine(t *testing.T) {
+	t.Parallel()
 	d, _ := editing(t, "long.txt")
 	s := d.State()
 	d.Send(trackpad(s, idEditorBody, 2.75)) // line 3 is drawn from 0.25 lines above the top
@@ -66,6 +68,7 @@ func TestSmoothScrollClickHitsTheDrawnLine(t *testing.T) {
 // In a window the bar scrolls to any line as the pointer moves, not in
 // steps of a cell.
 func TestScrollBarPreciseInAWindow(t *testing.T) {
+	t.Parallel()
 	d, _ := editing(t, "long.txt")
 	s := d.State()
 	r := s.rects[idEditorBar]

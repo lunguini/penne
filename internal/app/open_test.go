@@ -21,6 +21,7 @@ func otherProject(t *testing.T) string {
 }
 
 func TestOpenFileInsideTheWorkspace(t *testing.T) {
+	t.Parallel()
 	d, root := editing(t, "long.txt")
 	openVia(t, d, false, filepath.Join(root, "README.md"))
 	s := d.State()
@@ -33,6 +34,7 @@ func TestOpenFileInsideTheWorkspace(t *testing.T) {
 }
 
 func TestOpenFolderSwitchesTheWorkspace(t *testing.T) {
+	t.Parallel()
 	d, _ := editing(t, "long.txt")
 	other := otherProject(t)
 	openVia(t, d, true, other)
@@ -46,6 +48,7 @@ func TestOpenFolderSwitchesTheWorkspace(t *testing.T) {
 }
 
 func TestOpenFileElsewhereOpensBesideTheWorkspace(t *testing.T) {
+	t.Parallel()
 	d, _ := editing(t, "long.txt")
 	other := otherProject(t)
 	openVia(t, d, false, filepath.Join(other, "other.go"))
@@ -56,8 +59,9 @@ func TestOpenFileElsewhereOpensBesideTheWorkspace(t *testing.T) {
 }
 
 func TestNewAtAFileOpensIt(t *testing.T) {
+	t.Parallel()
 	other := otherProject(t)
-	d := flatest.Start(App(NewAt(filepath.Join(other, "other.go"))), 120)
+	d := flatest.Start(App(testStateAt(t, filepath.Join(other, "other.go"))), 120)
 	t.Cleanup(d.Close)
 	d.Settle()
 	s := d.State()
@@ -67,7 +71,8 @@ func TestNewAtAFileOpensIt(t *testing.T) {
 }
 
 func TestOpenFolderAsksAboutUnsavedChanges(t *testing.T) {
-	d, root := editing(t, "long.txt")
+	t.Parallel()
+	d, root := editing(t, "long.txt", stateOff())
 	s := d.State()
 	typeText(d, "x")
 	other := otherProject(t)
@@ -97,7 +102,8 @@ func TestOpenFolderAsksAboutUnsavedChanges(t *testing.T) {
 }
 
 func TestOpenFolderDiscardingChanges(t *testing.T) {
-	d, root := editing(t, "long.txt")
+	t.Parallel()
+	d, root := editing(t, "long.txt", stateOff())
 	s := d.State()
 	typeText(d, "x")
 	other := otherProject(t)
@@ -114,6 +120,7 @@ func TestOpenFolderDiscardingChanges(t *testing.T) {
 }
 
 func TestOpenCancelledChangesNothing(t *testing.T) {
+	t.Parallel()
 	d, root := editing(t, "long.txt")
 	d.Send(cmdKey('o'))
 	d.Answer(flatte.DialogResult{})
@@ -123,6 +130,7 @@ func TestOpenCancelledChangesNothing(t *testing.T) {
 }
 
 func TestWithin(t *testing.T) {
+	t.Parallel()
 	for _, c := range []struct {
 		root, p, rel string
 		ok           bool

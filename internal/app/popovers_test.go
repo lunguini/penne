@@ -9,7 +9,7 @@ import (
 // A popover closes on a press on the button that opened it, and on one
 // outside it.
 func TestPopoversCloseFromTheirButtonOrOutside(t *testing.T) {
-	realBranches(t)
+	t.Parallel()
 	root := branchWorkspace(t)
 	d := openWorkspace(t, root, 140)
 	s := d.State()

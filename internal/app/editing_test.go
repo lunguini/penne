@@ -18,6 +18,7 @@ import (
 )
 
 func TestTypeSaveAndUndo(t *testing.T) {
+	t.Parallel()
 	d, root := editing(t, "README.md")
 	s := d.State()
 	typeText(d, "Hi ")
@@ -56,6 +57,7 @@ func TestTypeSaveAndUndo(t *testing.T) {
 }
 
 func TestSavePreservesMixedLineEndings(t *testing.T) {
+	t.Parallel()
 	root := restoreRoot(t, map[string]string{"mixed.txt": "one\ntwo\r\nthree\nfour\r\nfive\n"})
 	d := launch(t, root)
 	openAll(t, d, "mixed.txt")
@@ -80,6 +82,7 @@ func TestSavePreservesMixedLineEndings(t *testing.T) {
 }
 
 func TestSaveRefusesRetargetedSymlink(t *testing.T) {
+	t.Parallel()
 	root := restoreRoot(t, map[string]string{"a.txt": "aaaa\n", "b.txt": "bbbb\n"})
 	stamp := time.Unix(1700000000, 0)
 	for _, name := range []string{"a.txt", "b.txt"} {
@@ -125,6 +128,7 @@ func TestSaveRefusesRetargetedSymlink(t *testing.T) {
 }
 
 func TestSaveResultLeavesReopenedBufferDirty(t *testing.T) {
+	t.Parallel()
 	root := restoreRoot(t, map[string]string{"a.txt": "a\n"})
 	d := launch(t, root)
 	openAll(t, d, "a.txt")
@@ -157,6 +161,7 @@ func TestSaveResultLeavesReopenedBufferDirty(t *testing.T) {
 }
 
 func TestSaveErrorIsShown(t *testing.T) {
+	t.Parallel()
 	d, root := editing(t, "long.txt")
 	if err := os.Chmod(root, 0o500); err != nil { // temp file cannot be created
 		t.Fatal(err)
@@ -175,6 +180,7 @@ func TestSaveErrorIsShown(t *testing.T) {
 }
 
 func TestEditingKeys(t *testing.T) {
+	t.Parallel()
 	d, _ := editing(t, "cmd/demo/main.go")
 	s := d.State()
 	// Line 4 is "func main() {": End then Enter opens line 5 with no indent.
@@ -209,6 +215,7 @@ func TestEditingKeys(t *testing.T) {
 }
 
 func TestPasteInsertsAtCursor(t *testing.T) {
+	t.Parallel()
 	d, _ := editing(t, "README.md")
 	d.Send(flatte.PasteEvent{Text: "one\r\ntwo\n"})
 	s := d.State()
@@ -227,6 +234,7 @@ func TestPasteInsertsAtCursor(t *testing.T) {
 }
 
 func TestSwitchingFilesKeepsEdits(t *testing.T) {
+	t.Parallel()
 	d, _ := editing(t, "README.md")
 	typeText(d, "edited ")
 	d.Send(key(flatte.KeyEscape))
@@ -246,6 +254,7 @@ func TestSwitchingFilesKeepsEdits(t *testing.T) {
 }
 
 func TestCaretFollowsCursorAndFocus(t *testing.T) {
+	t.Parallel()
 	d, _ := editing(t, "cmd/demo/main.go")
 	caret := func() *layoutCaret {
 		x, y, ok := d.State().caretCell()
@@ -281,6 +290,7 @@ func TestCaretFollowsCursorAndFocus(t *testing.T) {
 type layoutCaret struct{ X, Y int }
 
 func TestClickPlacesCursor(t *testing.T) {
+	t.Parallel()
 	d, _ := editing(t, "cmd/demo/main.go")
 	r := d.State()
 	g := gutterWidth(r.currentFile().doc.Lines())
@@ -299,6 +309,7 @@ func TestClickPlacesCursor(t *testing.T) {
 }
 
 func TestEditRehighlights(t *testing.T) {
+	t.Parallel()
 	d, _ := editing(t, "cmd/demo/main.go")
 	s := d.State()
 	d.Send(key(flatte.KeyEnter)) // new line 0 shifts everything down
@@ -320,6 +331,7 @@ func TestEditRehighlights(t *testing.T) {
 // A no-op edit (here: a two-line paste spread over two cursors as two
 // empty pieces) must leave the highlight spans aligned.
 func TestNoOpEditKeepsSpansAligned(t *testing.T) {
+	t.Parallel()
 	d, _ := editing(t, "cmd/demo/main.go")
 	s := d.State()
 	spans := func() [][]syntax.Span {
@@ -346,11 +358,12 @@ func TestNoOpEditKeepsSpansAligned(t *testing.T) {
 // A long file is highlighted in chunks off the loop; after the passes
 // settle every line has its chunk's colors, and edits keep them exact.
 func TestLongFileHighlightsInChunks(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	if err := os.WriteFile(filepath.Join(root, "big.go"), []byte(genLines(6000)), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	d := flatest.Start(App(New(root)), 120)
+	d := flatest.Start(App(testState(t, root)), 120)
 	t.Cleanup(d.Close)
 	d.Settle()
 	selectPath(t, d, "big.go")
@@ -387,12 +400,13 @@ func TestLongFileHighlightsInChunks(t *testing.T) {
 // A huge file colors only near the view: jumping to the end colors the
 // end and lets the top go, so memory follows the view.
 func TestHugeFileColorsFollowTheView(t *testing.T) {
+	t.Parallel()
 	const n = 210_000 // over the lazy threshold
 	root := t.TempDir()
 	if err := os.WriteFile(filepath.Join(root, "huge.go"), []byte(genLines(n)), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	d := flatest.Start(App(New(root)), 120)
+	d := flatest.Start(App(testState(t, root)), 120)
 	t.Cleanup(d.Close)
 	d.Settle()
 	selectPath(t, d, "huge.go")

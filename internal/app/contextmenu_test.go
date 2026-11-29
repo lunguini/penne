@@ -41,7 +41,7 @@ func choose(t *testing.T, d *flatest.Driver[State], target string, x, y int, id 
 }
 
 func TestEditorContextMenu(t *testing.T) {
-	withState(t)
+	t.Parallel()
 	root := restoreRoot(t, map[string]string{"a.txt": "one two\nthree\nfour\n", "b.txt": "bee\n"})
 	d := launch(t, root)
 	d.Resize(140, 40)
@@ -102,6 +102,7 @@ func TestEditorContextMenu(t *testing.T) {
 }
 
 func TestEditorContextMenuOnADiff(t *testing.T) {
+	t.Parallel()
 	d := openWorkspace(t, gitWorkspace(t, map[string]string{"a.txt": "a\n"}, map[string]string{"a.txt": "b\n"}), 140)
 	openForDiff(t, d, "a.txt")
 	s := d.State()
@@ -115,7 +116,8 @@ func TestEditorContextMenuOnADiff(t *testing.T) {
 }
 
 func TestContextMenuRespectsDiffSymbolPicker(t *testing.T) {
-	s := New(t.TempDir())
+	t.Parallel()
+	s := testState(t, t.TempDir())
 	result := semanticFixture()
 	dv := &diffView{semantic: &result}
 	k := diffKey("a.go", "HEAD")
@@ -131,7 +133,8 @@ func TestContextMenuRespectsDiffSymbolPicker(t *testing.T) {
 }
 
 func TestContextPath(t *testing.T) {
-	s := New(t.TempDir())
+	t.Parallel()
+	s := testState(t, t.TempDir())
 	for in, want := range map[string]string{"a/b.go": filepath.Join(s.rootAbs(), "a/b.go"), "/x/y": "/x/y", diffTab(diffKey("a/b.go", "HEAD")): filepath.Join(s.rootAbs(), "a/b.go")} {
 		if got := s.copyPath(in); got != want {
 			t.Errorf("copyPath(%q) = %q, want %q", in, got, want)
@@ -140,7 +143,7 @@ func TestContextPath(t *testing.T) {
 }
 
 func TestTabContextMenu(t *testing.T) {
-	withState(t)
+	t.Parallel()
 	d := launch(t, restoreRoot(t, map[string]string{"a.txt": "a\n", "b.txt": "b\n", "c.txt": "c\n", "d.txt": "d\n"}))
 	d.Resize(160, 40)
 	openAll(t, d, "a.txt", "b.txt", "c.txt", "d.txt")
@@ -179,12 +182,10 @@ func TestTabContextMenu(t *testing.T) {
 }
 
 func TestTreeContextMenu(t *testing.T) {
-	withState(t)
+	t.Parallel()
 	var shown string
-	old := revealer
-	revealer = func(_ context.Context, p string) error { shown = p; return nil }
-	t.Cleanup(func() { revealer = old })
-	d := launch(t, gitWorkspace(t, map[string]string{"a.txt": "a\n", "sub/b.txt": "b\n"}, nil))
+	reveal := func(d *deps) { d.revealPath = func(_ context.Context, p string) error { shown = p; return nil } }
+	d := launch(t, gitWorkspace(t, map[string]string{"a.txt": "a\n", "sub/b.txt": "b\n"}, nil), reveal)
 	d.Resize(160, 40)
 	s := d.State()
 	pick(t, d, treeRowPrefix+"sub", "Expand")
@@ -213,6 +214,7 @@ func TestTreeContextMenu(t *testing.T) {
 }
 
 func TestChangesContextMenu(t *testing.T) {
+	t.Parallel()
 	d := openWorkspace(t, gitWorkspace(t, map[string]string{"a.txt": "a\n", "b.txt": "b\n"}, map[string]string{"a.txt": "x\n", "b.txt": "y\n"}), 140)
 	s := d.State()
 	d.Send(flatte.MenuEvent{ID: mChangedFiles})
@@ -226,7 +228,7 @@ func TestChangesContextMenu(t *testing.T) {
 }
 
 func TestAgentContextMenu(t *testing.T) {
-	withState(t)
+	t.Parallel()
 	d := launch(t, restoreRoot(t, map[string]string{"a.txt": "a\n"}))
 	d.Resize(160, 40)
 	s := d.State()
@@ -252,7 +254,7 @@ func TestAgentContextMenu(t *testing.T) {
 }
 
 func TestEditorContextMenuTogglesSoftWrap(t *testing.T) {
-	withState(t)
+	t.Parallel()
 	d := launch(t, restoreRoot(t, map[string]string{"a.txt": "alpha\n"}))
 	openAll(t, d, "a.txt")
 	s := d.State()

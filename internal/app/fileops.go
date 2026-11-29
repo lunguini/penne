@@ -73,8 +73,6 @@ type pathOp struct {
 
 var (
 	fileSystemMu sync.Mutex
-	moveToTrash  = workspace.MoveToTrash
-	savePath     = workspace.SavePath
 	errPathMoved = errors.New("file path changed")
 )
 
@@ -524,6 +522,7 @@ func (s *State) runTreeOperation(op *treeOperation, fx flatte.Effects[State]) {
 	if !sameTreeRoot(op.root, workspaceRoot) {
 		flatte.Cancel(fx, "folder.scan:"+op.root)
 	}
+	moveToTrash := s.deps.moveToTrash
 	flatte.Go(fx, "tree.fileop", func(ctx context.Context) (treeOpResult, error) {
 		result, err := withFileSystemLock(func() (treeOpResult, error) {
 			var result treeOpResult

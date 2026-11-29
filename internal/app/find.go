@@ -60,10 +60,6 @@ type findState struct {
 	jumpWhenDone bool
 }
 
-// asyncFindLines is the file length above which a full search leaves the
-// loop (a regexp over 100k lines takes tens of milliseconds).
-var asyncFindLines = 20_000
-
 // noteEdit records an edit to the current file's text.
 func (f *findState) noteEdit(e editor.Edit) { f.edit, f.edits = e, f.edits+1 }
 
@@ -115,7 +111,7 @@ func (s *State) requestFind(jump bool, fx flatte.Effects[State]) {
 		f.jumpWhenDone = f.jumpWhenDone || jump
 		return // the running search is for exactly this
 	}
-	if k == f.key && !jump || f.canUpdate(k, jump) || file.doc.Lines() <= asyncFindLines {
+	if k == f.key && !jump || f.canUpdate(k, jump) || file.doc.Lines() <= s.deps.asyncFindLines {
 		s.syncFind(jump)
 		return
 	}

@@ -22,9 +22,10 @@ import (
 func lineText(f *openFile, i int) string { return f.doc.Line(i) }
 
 func TestQuitKeepsTheWorkspaceAndUnsavedEditsComeBack(t *testing.T) {
-	withState(t)
+	t.Parallel()
+	dir := withState(t)
 	root := restoreRoot(t, map[string]string{"a.txt": numbered(40, nil), "b.txt": "b\n"})
-	d := launch(t, root)
+	d := launch(t, root, stateAt(dir))
 	selectPath(t, d, "a.txt")
 	d.Send(key(flatte.KeyEnter))
 	d.Settle()
@@ -48,7 +49,7 @@ func TestQuitKeepsTheWorkspaceAndUnsavedEditsComeBack(t *testing.T) {
 		t.Fatal("quitting wrote the unsaved edit to disk")
 	}
 
-	d = launch(t, root)
+	d = launch(t, root, stateAt(dir))
 	s := d.State()
 	if got := tabPaths(s); got != "a.txt b.txt" || s.currentFile().path != "b.txt" || !s.currentFile().ready() {
 		t.Fatalf("tabs %q showing %q (ready %v)", got, s.currentFile().path, s.currentFile().ready())
@@ -75,6 +76,7 @@ func TestQuitKeepsTheWorkspaceAndUnsavedEditsComeBack(t *testing.T) {
 }
 
 func TestUnsavedEditsOfADeletedFileComeBackAsANewFile(t *testing.T) {
+	t.Parallel()
 	dir := withState(t)
 	root := restoreRoot(t, map[string]string{"a.txt": "a\n"})
 	abs, _ := filepath.Abs(root)
@@ -84,7 +86,7 @@ func TestUnsavedEditsOfADeletedFileComeBackAsANewFile(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	d := launch(t, root)
+	d := launch(t, root, stateAt(dir))
 	s := d.State()
 	if s.currentFile().path != "gone.txt" || !s.currentFile().ready() || !s.currentFile().doc.Dirty() || lineText(s.currentFile().openFile, 1) != "text" {
 		t.Fatalf("restored %q ready %v", s.currentFile().path, s.currentFile().ready())
@@ -98,9 +100,10 @@ func TestUnsavedEditsOfADeletedFileComeBackAsANewFile(t *testing.T) {
 }
 
 func TestStateIsKeptWhileWorkingAndSplitPanesComeBack(t *testing.T) {
+	t.Parallel()
 	dir := withState(t)
 	root := restoreRoot(t, map[string]string{"a.txt": numbered(10, nil), "b.txt": "b\n"})
-	d := launch(t, root)
+	d := launch(t, root, stateAt(dir))
 	selectPath(t, d, "a.txt")
 	d.Send(key(flatte.KeyEnter))
 	d.Settle()
@@ -120,7 +123,7 @@ func TestStateIsKeptWhileWorkingAndSplitPanesComeBack(t *testing.T) {
 		t.Fatalf("autosaved: %+v %v %v", w, ok, err)
 	}
 
-	d = launch(t, root) // as after a crash: no quit
+	d = launch(t, root, stateAt(dir)) // as after a crash: no quit
 	s := d.State()
 	if len(s.panes) != 2 || s.pane != 1 || s.currentFile().path != "b.txt" || s.panes[0].path != "a.txt" {
 		t.Fatalf("panes %+v active %d showing %q", s.panes, s.pane, s.currentFile().path)
@@ -131,13 +134,14 @@ func TestStateIsKeptWhileWorkingAndSplitPanesComeBack(t *testing.T) {
 	// Pages are not kept: Settings does not come back.
 	d.Send(cmdChord(','))
 	d.Send(flatte.QuitRequest{})
-	d = launch(t, root)
+	d = launch(t, root, stateAt(dir))
 	if slices.ContainsFunc(d.State().activeTabs(), func(t editorTab) bool { return isPage(t.path) }) {
 		t.Fatalf("a page came back: %v", tabPaths(d.State()))
 	}
 }
 
 func TestLegacySplitPaneViewsRestore(t *testing.T) {
+	t.Parallel()
 	dir := withState(t)
 	root := restoreRoot(t, map[string]string{"a.txt": numbered(100, nil)})
 	abs, _ := filepath.Abs(root)
@@ -151,7 +155,7 @@ func TestLegacySplitPaneViewsRestore(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	d := launch(t, root)
+	d := launch(t, root, stateAt(dir))
 	s := d.State()
 	if len(s.panes) != 2 || s.pane != 1 {
 		t.Fatalf("restored panes %+v active %d", s.panes, s.pane)
@@ -166,9 +170,10 @@ func TestLegacySplitPaneViewsRestore(t *testing.T) {
 }
 
 func TestSplitPaneViewsRestoreIndependently(t *testing.T) {
+	t.Parallel()
 	dir := withState(t)
 	root := restoreRoot(t, map[string]string{"a.txt": numbered(100, nil)})
-	d := launch(t, root)
+	d := launch(t, root, stateAt(dir))
 	d.Resize(160, 50)
 	openAll(t, d, "a.txt")
 	s := d.State()
@@ -189,7 +194,7 @@ func TestSplitPaneViewsRestoreIndependently(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	d2 := launch(t, root)
+	d2 := launch(t, root, stateAt(dir))
 	s2 := d2.State()
 	if len(s2.panes) != 2 {
 		t.Fatalf("restored %d panes", len(s2.panes))
@@ -204,6 +209,7 @@ func TestSplitPaneViewsRestoreIndependently(t *testing.T) {
 	}
 }
 
+// Kept serial: it changes process-wide environment variables.
 func TestTerminalsComeBackAsFreshShells(t *testing.T) {
 	dir := withState(t)
 	root := restoreRoot(t, map[string]string{"a.txt": "a\n"})
@@ -222,13 +228,13 @@ func TestTerminalsComeBackAsFreshShells(t *testing.T) {
 	// their output streams open).
 	var dirs []string
 	var envs [][]string
-	old := startTerm
-	startTerm = func(_ []string, dir string, env []string, _, _ int, _ *term.Queue) (*term.Proc, error) {
-		dirs, envs = append(dirs, dir), append(envs, env)
-		return nil, errors.New("not in tests")
+	start := func(d *deps) {
+		d.startTerm = func(_ []string, dir string, env []string, _, _ int, _ *term.Queue) (*term.Proc, error) {
+			dirs, envs = append(dirs, dir), append(envs, env)
+			return nil, errors.New("not in tests")
+		}
 	}
-	t.Cleanup(func() { startTerm = old })
-	d := launch(t, root)
+	d := launch(t, root, stateAt(dir), start)
 	s := d.State()
 	if !slices.Equal(dirs, []string{abs, sub}) || len(s.terms.list) != 2 || !s.terms.open || s.terms.cur != 1 {
 		t.Fatalf("started in %v: %d terminals, open %v, current %d", dirs, len(s.terms.list), s.terms.open, s.terms.cur)
@@ -271,7 +277,7 @@ func TestTerminalsComeBackAsFreshShells(t *testing.T) {
 		}
 	}
 	dirs = nil
-	launch(t, root)
+	launch(t, root, stateAt(dir), start)
 	if !slices.Equal(dirs, []string{abs, outside}) {
 		t.Fatalf("relaunched terminals in %v", dirs)
 	}
@@ -279,24 +285,19 @@ func TestTerminalsComeBackAsFreshShells(t *testing.T) {
 		t.Fatal(err)
 	}
 	dirs = nil
-	launch(t, root)
+	launch(t, root, stateAt(dir), start)
 	if !slices.Equal(dirs, []string{abs, abs}) {
 		t.Fatalf("relaunched with a missing directory in %v", dirs)
 	}
 }
 
+// Kept serial: it changes process-wide environment variables.
 func TestClosingATerminalAsksBeforeDeletingItsHistory(t *testing.T) {
-	withState(t)
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	t.Setenv("HISTFILE", "")
 	t.Setenv("SHELL", "/bin/zsh")
 	os.WriteFile(filepath.Join(home, ".zsh_history"), []byte("make test\n"), 0o600)
-	old := startTerm
-	startTerm = func([]string, string, []string, int, int, *term.Queue) (*term.Proc, error) {
-		return nil, errors.New("not in tests")
-	}
-	t.Cleanup(func() { startTerm = old })
 	d := launch(t, restoreRoot(t, map[string]string{"a.txt": "a\n"}))
 	d.Send(cmdChord('t'))
 	d.Settle()
@@ -323,12 +324,12 @@ func TestClosingATerminalAsksBeforeDeletingItsHistory(t *testing.T) {
 }
 
 func TestOpeningAnotherFolderKeepsTheEditsOfThisOne(t *testing.T) {
-	withState(t)
+	t.Parallel()
 	a := restoreRoot(t, map[string]string{"a.txt": "a\n"})
 	b := restoreRoot(t, map[string]string{"b.txt": "b\n"})
 	// Switches arrive on F12 (the Open Folder dialog cannot run in tests).
 	var to string
-	app := App(New(a))
+	app := App(testState(t, a))
 	handle := app.Handle
 	app.Handle = func(s *State, ev flatte.Event, fx flatte.Effects[State]) {
 		if k, ok := ev.(flatte.KeyEvent); ok && k.Key == flatte.KeyF12 {
@@ -380,12 +381,12 @@ func keptState(t *testing.T, dir, root string) (now func() string) {
 }
 
 func TestQuittingBeforeTheStateLoadsKeepsUnsavedEdits(t *testing.T) {
+	t.Parallel()
 	dir := withState(t)
 	root := restoreRoot(t, map[string]string{"a.txt": "a\n"})
 	kept := keptState(t, dir, root)
-	d := flatest.Start(App(New(root)), 160)
+	d := flatest.Start(App(testState(t, root, stateAt(dir))), 160)
 	defer d.Close()
-	d.State().restore.dir = dir // its load in flight
 	d.Send(flatte.QuitRequest{})
 	if !d.Quit() || kept() != "PRECIOUS" {
 		t.Fatalf("quit %v, kept %q", d.Quit(), kept())
@@ -393,10 +394,11 @@ func TestQuittingBeforeTheStateLoadsKeepsUnsavedEdits(t *testing.T) {
 }
 
 func TestUnsavedEditsStayKeptUntilTheirFileLoads(t *testing.T) {
+	t.Parallel()
 	dir := withState(t)
 	root := restoreRoot(t, map[string]string{"a.txt": "a\n"})
 	kept := keptState(t, dir, root)
-	s := New(root)
+	s := testState(t, root, stateAt(dir))
 	s.restore.dir, s.restore.loaded = dir, true
 	s.restore.unsaved = map[string]keptText{"a.txt": {text: "PRECIOUS", base: "00"}}
 	s.files["a.txt"] = &openFile{path: "a.txt", loading: true}
@@ -406,11 +408,12 @@ func TestUnsavedEditsStayKeptUntilTheirFileLoads(t *testing.T) {
 }
 
 func TestUnsavedEditsOfAFileThatCannotLoadStayKept(t *testing.T) {
+	t.Parallel()
 	dir := withState(t)
 	root := restoreRoot(t, map[string]string{"a.txt": "a\x00\n"})
 	kept := keptState(t, dir, root)
 	for range 2 {
-		d := launch(t, root)
+		d := launch(t, root, stateAt(dir))
 		if s := d.State(); !strings.Contains(s.notice, "a.txt are kept") || s.currentFile().loading {
 			t.Fatalf("notice %q, loading %v", s.notice, s.currentFile().loading)
 		}
@@ -425,7 +428,7 @@ func TestUnsavedEditsOfAFileThatCannotLoadStayKept(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(root, "a.txt"), []byte("a\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	d := launch(t, root)
+	d := launch(t, root, stateAt(dir))
 	if f := d.State().currentFile(); !f.ready() || !f.doc.Dirty() || lineText(f.openFile, 0) != "PRECIOUS" || len(d.State().restore.unsaved) != 0 {
 		t.Fatalf("restored %+v", f)
 	}
@@ -434,10 +437,11 @@ func TestUnsavedEditsOfAFileThatCannotLoadStayKept(t *testing.T) {
 // A file opened in the same moment as the state loads takes its kept text,
 // whichever load lands first.
 func TestKeptEditsReachAFileOpenedMeanwhile(t *testing.T) {
+	t.Parallel()
 	dir := withState(t)
 	root := restoreRoot(t, map[string]string{"a.txt": "a\n"})
 	keptState(t, dir, root)
-	d := flatest.Start(App(New(root)), 160)
+	d := flatest.Start(App(testState(t, root, stateAt(dir))), 160)
 	defer d.Close()
 	s := d.State()
 	s.setActiveTabs([]editorTab{{path: "a.txt"}})
@@ -458,11 +462,12 @@ func TestKeptEditsReachAFileOpenedMeanwhile(t *testing.T) {
 }
 
 func TestADamagedStateIsSetAside(t *testing.T) {
+	t.Parallel()
 	dir := withState(t)
 	root := restoreRoot(t, map[string]string{"a.txt": "a\n"})
 	abs, _ := filepath.Abs(root)
 	os.WriteFile(restore.File(dir, abs), []byte(`{"unsaved": PRECIOUS`), 0o600)
-	d := launch(t, root)
+	d := launch(t, root, stateAt(dir))
 	if !strings.Contains(d.State().notice, ".damaged-") {
 		t.Fatalf("notice %q", d.State().notice)
 	}
@@ -480,6 +485,7 @@ func TestADamagedStateIsSetAside(t *testing.T) {
 }
 
 func TestRestoredEditsKeepOtherLinesEndings(t *testing.T) {
+	t.Parallel()
 	dir := withState(t)
 	root := restoreRoot(t, map[string]string{"a.txt": "one\r\ntwo\nthree\r\nfour\n"})
 	abs, _ := filepath.Abs(root)
@@ -488,7 +494,7 @@ func TestRestoredEditsKeepOtherLinesEndings(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	d := launch(t, root)
+	d := launch(t, root, stateAt(dir))
 	d.Send(cmdChord('s'))
 	d.Settle()
 	if b, _ := os.ReadFile(filepath.Join(root, "a.txt")); string(b) != "one\r\ntwo\nTHREE\r\nfour\n" {

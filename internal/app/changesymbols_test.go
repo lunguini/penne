@@ -13,6 +13,7 @@ const (
 )
 
 func TestChangedFilesListDeclarationsAndASummary(t *testing.T) {
+	t.Parallel()
 	root := gitWorkspace(t,
 		map[string]string{"a.go": goBefore, "notes.txt": "x\n"},
 		map[string]string{"a.go": goAfter, "notes.txt": "y\n"})
@@ -54,6 +55,7 @@ func TestChangedFilesListDeclarationsAndASummary(t *testing.T) {
 }
 
 func TestChangeSymbolClickIgnoresStaleTargets(t *testing.T) {
+	t.Parallel()
 	cl := &changeList{rows: []changeRow{{path: "a.go"}}}
 	s := &State{}
 	for _, target := range []string{"changes.symbol:x", "changes.symbol:3:0", "changes.symbol:0:5", "changes.symbol:0"} {
@@ -67,6 +69,7 @@ func TestChangeSymbolClickIgnoresStaleTargets(t *testing.T) {
 }
 
 func TestDiffOverviewWithRealGo(t *testing.T) {
+	t.Parallel()
 	root := gitWorkspace(t, map[string]string{"a.go": goBefore}, map[string]string{"a.go": goAfter})
 	d := openWorkspace(t, root, 200)
 	openForDiff(t, d, "a.go")

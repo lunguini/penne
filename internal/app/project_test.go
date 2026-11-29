@@ -28,9 +28,7 @@ func chooseRow(t *testing.T, d *flatest.Driver[State], id string) {
 // The title, branch, new terminals, agents and change lists are the chosen
 // project's: an added folder, or a repository within one.
 func TestTheWindowFollowsTheProjectChosen(t *testing.T) {
-	realBranches(t)
-	noShells(t)
-	withState(t)
+	t.Parallel()
 	root := gitWorkspace(t, map[string]string{"a.txt": "a\n"}, nil)
 	other := gitWorkspace(t, map[string]string{"b.txt": "b\n"}, map[string]string{"b.txt": "changed\n"})
 	other, _ = filepath.EvalSymlinks(other)
@@ -110,7 +108,7 @@ func TestTheWindowFollowsTheProjectChosen(t *testing.T) {
 
 // Repositories carry their own icon; folders do not.
 func TestRepositoriesAreMarkedInTheTree(t *testing.T) {
-	withState(t)
+	t.Parallel()
 	root := t.TempDir()
 	os.MkdirAll(filepath.Join(root, "plain"), 0o755)
 	os.WriteFile(filepath.Join(root, "plain", "p.txt"), nil, 0o644)
@@ -150,8 +148,7 @@ func TestRepositoriesAreMarkedInTheTree(t *testing.T) {
 
 // A branch question stays about its own repository.
 func TestAnOpenBranchPopoverKeepsItsRepository(t *testing.T) {
-	realBranches(t)
-	withState(t)
+	t.Parallel()
 	root := gitWorkspace(t, map[string]string{"a.txt": "a\n"}, nil)
 	other := gitWorkspace(t, map[string]string{"b.txt": "b\n"}, nil)
 	other, _ = filepath.EvalSymlinks(other)
@@ -178,7 +175,7 @@ func TestAnOpenBranchPopoverKeepsItsRepository(t *testing.T) {
 // The first click on a repository chooses it; only a click on the chosen one
 // opens or closes it. A folder opens on the first.
 func TestAProjectFoldsFromItsChevronOrADoubleClick(t *testing.T) {
-	withState(t)
+	t.Parallel()
 	root := t.TempDir()
 	for _, dir := range []string{"plain", "repo"} {
 		os.MkdirAll(filepath.Join(root, dir), 0o755)
@@ -248,7 +245,7 @@ func TestAProjectFoldsFromItsChevronOrADoubleClick(t *testing.T) {
 // No row of the tree is bold, selected or the window's project, in a
 // window or a terminal.
 func TestNoTreeRowIsBold(t *testing.T) {
-	withState(t)
+	t.Parallel()
 	root := t.TempDir()
 	for _, dir := range []string{"one", "two"} {
 		os.MkdirAll(filepath.Join(root, dir), 0o755)

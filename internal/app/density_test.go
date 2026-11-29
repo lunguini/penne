@@ -11,9 +11,10 @@ import (
 // Density and text size switch live from Settings: the next frame carries
 // the design with the chosen spacing and sizes or type, and both are
 // saved. The defaults leave the frame on the default design.
+// Kept serial: the terminal test host shares one cell palette.
 func TestDensityAndTextSizeSwitchLive(t *testing.T) {
 	path := freshSettings(t)
-	d, _ := editing(t, "long.txt")
+	d, _ := editing(t, "long.txt", settingsAt(path))
 	s := d.State()
 	if th := d.Frame().Theme; th != nil {
 		t.Fatalf("a theme by default: %+v", th.Size)
@@ -70,6 +71,7 @@ func TestDensityAndTextSizeSwitchLive(t *testing.T) {
 
 // Sizes stay in range; unknown values and the old presets read sensibly.
 func TestTextSizeBounds(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		a    config.Appearance
 		want float64 // body size, 0: the default design

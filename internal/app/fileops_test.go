@@ -15,7 +15,7 @@ import (
 )
 
 func TestTreeFileOperationMenus(t *testing.T) {
-	withState(t)
+	t.Parallel()
 	root := restoreRoot(t, map[string]string{"a.txt": "a\n"})
 	if err := os.Mkdir(filepath.Join(root, "dir"), 0o755); err != nil {
 		t.Fatal(err)
@@ -49,7 +49,7 @@ func TestTreeFileOperationMenus(t *testing.T) {
 }
 
 func TestTreeCreateFileInlineAndOpen(t *testing.T) {
-	withState(t)
+	t.Parallel()
 	root := restoreRoot(t, map[string]string{"a.txt": "a\n"})
 	d := launch(t, root)
 	pick(t, d, treeRowPrefix+"a.txt", "New File…")
@@ -69,10 +69,10 @@ func TestTreeCreateFileInlineAndOpen(t *testing.T) {
 }
 
 func TestTreeNamesPreserveLiteralBackslash(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS == "windows" {
 		t.Skip("backslash is a path separator")
 	}
-	withState(t)
 	root := t.TempDir()
 	d := launch(t, root)
 	pick(t, d, idTreeBody, "New File…")
@@ -93,7 +93,7 @@ func TestTreeNamesPreserveLiteralBackslash(t *testing.T) {
 }
 
 func TestTreeDuplicateFileOpensKeptCopy(t *testing.T) {
-	withState(t)
+	t.Parallel()
 	root := restoreRoot(t, map[string]string{"report.txt": "report\n"})
 	d := launch(t, root)
 	pick(t, d, treeRowPrefix+"report.txt", "Duplicate")
@@ -107,7 +107,7 @@ func TestTreeDuplicateFileOpensKeptCopy(t *testing.T) {
 }
 
 func TestTreeDuplicateSkipsAnOpenPathWithoutADiskFile(t *testing.T) {
-	withState(t)
+	t.Parallel()
 	root := restoreRoot(t, map[string]string{"report.txt": "report\n"})
 	d := launch(t, root)
 	s := d.State()
@@ -126,7 +126,7 @@ func TestTreeDuplicateSkipsAnOpenPathWithoutADiskFile(t *testing.T) {
 }
 
 func TestTreeCreateFolderSelectsAndExpands(t *testing.T) {
-	withState(t)
+	t.Parallel()
 	root := restoreRoot(t, map[string]string{"a.txt": "a\n"})
 	d := launch(t, root)
 	pick(t, d, idTreeBody, "New Folder…")
@@ -146,7 +146,7 @@ func TestTreeCreateFolderSelectsAndExpands(t *testing.T) {
 }
 
 func TestTreeRenameKeepsDirtyBufferTabsAndSavedPaths(t *testing.T) {
-	withState(t)
+	t.Parallel()
 	root := restoreRoot(t, map[string]string{"a.txt": "a\nb\n"})
 	d := launch(t, root)
 	selectPath(t, d, "a.txt")
@@ -201,7 +201,7 @@ func TestTreeRenameKeepsDirtyBufferTabsAndSavedPaths(t *testing.T) {
 }
 
 func TestTreeRenameFolderMovesOpenDescendantsAndKeepsExpansion(t *testing.T) {
-	withState(t)
+	t.Parallel()
 	root := t.TempDir()
 	if err := os.Mkdir(filepath.Join(root, "old"), 0o755); err != nil {
 		t.Fatal(err)
@@ -233,7 +233,7 @@ func TestTreeRenameFolderMovesOpenDescendantsAndKeepsExpansion(t *testing.T) {
 }
 
 func TestTreeInvalidCreateStaysOpenWithoutOverwriting(t *testing.T) {
-	withState(t)
+	t.Parallel()
 	root := restoreRoot(t, map[string]string{"taken.txt": "keep\n"})
 	d := launch(t, root)
 	pick(t, d, idTreeBody, "New File…")
@@ -249,7 +249,7 @@ func TestTreeInvalidCreateStaysOpenWithoutOverwriting(t *testing.T) {
 }
 
 func TestTreeBadNamesStayInTheField(t *testing.T) {
-	withState(t)
+	t.Parallel()
 	root := restoreRoot(t, map[string]string{"a.txt": "keep\n"})
 	d := launch(t, root)
 	pick(t, d, idTreeBody, "New File…")
@@ -274,7 +274,7 @@ func TestTreeBadNamesStayInTheField(t *testing.T) {
 }
 
 func TestTreeNameFieldCommitsOnOutsidePressAndCancelsOnEscape(t *testing.T) {
-	withState(t)
+	t.Parallel()
 	root := t.TempDir()
 	d := launch(t, root)
 	pick(t, d, idTreeBody, "New File…")
@@ -296,7 +296,7 @@ func TestTreeNameFieldCommitsOnOutsidePressAndCancelsOnEscape(t *testing.T) {
 }
 
 func TestTreeF2AndCommandBackspace(t *testing.T) {
-	withState(t)
+	t.Parallel()
 	root := restoreRoot(t, map[string]string{"a.txt": "a\n"})
 	d := launch(t, root)
 	selectPath(t, d, "a.txt")
@@ -320,9 +320,9 @@ func TestTreeF2AndCommandBackspace(t *testing.T) {
 }
 
 func TestTreeOperationsInAddedFolderSection(t *testing.T) {
-	withState(t)
+	t.Parallel()
 	root, outside := t.TempDir(), t.TempDir()
-	state := New(root)
+	state := testState(t, root)
 	treeRoot, err := workspace.Scan(root, 0)
 	if err != nil {
 		t.Fatal(err)
@@ -356,20 +356,20 @@ func TestTreeOperationsInAddedFolderSection(t *testing.T) {
 }
 
 func TestRenameWaitsForOldPathSaveAndKeepsDirtyBuffer(t *testing.T) {
-	withState(t)
+	t.Parallel()
 	root := restoreRoot(t, map[string]string{"a.txt": "a\n"})
-	d := launch(t, root)
+	var writes []string
+	save := func(d *deps) {
+		d.savePath = func(path, content string, was workspace.Version, target workspace.FileTarget) (workspace.Saved, error) {
+			writes = append(writes, path)
+			return workspace.SavePath(path, content, was, target)
+		}
+	}
+	d := launch(t, root, save)
 	selectPath(t, d, "a.txt")
 	d.Send(key(flatte.KeyEnter))
 	d.Settle()
 	typeText(d, "!")
-	oldSave := savePath
-	var writes []string
-	savePath = func(path, content string, was workspace.Version, target workspace.FileTarget) (workspace.Saved, error) {
-		writes = append(writes, path)
-		return oldSave(path, content, was, target)
-	}
-	t.Cleanup(func() { savePath = oldSave })
 	d.Send(cmdChord('s'))
 	menu := ContextMenu(d.State(), treeRowPrefix+"a.txt")
 	var rename flatte.MenuItem
@@ -407,7 +407,7 @@ func flatestStart(t *testing.T, state *State) *flatest.Driver[State] {
 }
 
 func TestTreeTrashConfirmsAndClosesDirtyTabs(t *testing.T) {
-	withState(t)
+	t.Parallel()
 	root := t.TempDir()
 	if err := os.Mkdir(filepath.Join(root, "dir"), 0o755); err != nil {
 		t.Fatal(err)
@@ -415,18 +415,18 @@ func TestTreeTrashConfirmsAndClosesDirtyTabs(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(root, "dir", "a.txt"), []byte("a\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	d := launch(t, root)
+	var gotRoot, gotPath string
+	trash := func(d *deps) {
+		d.moveToTrash = func(r, p string) error {
+			gotRoot, gotPath = r, p
+			return os.RemoveAll(filepath.Join(r, filepath.FromSlash(p)))
+		}
+	}
+	d := launch(t, root, trash)
 	selectPath(t, d, "dir/a.txt")
 	d.Send(key(flatte.KeyEnter))
 	d.Settle()
 	typeText(d, "!")
-	old := moveToTrash
-	var gotRoot, gotPath string
-	moveToTrash = func(r, p string) error {
-		gotRoot, gotPath = r, p
-		return os.RemoveAll(filepath.Join(r, filepath.FromSlash(p)))
-	}
-	t.Cleanup(func() { moveToTrash = old })
 	pick(t, d, treeRowPrefix+"dir", trashLabel())
 	dialog, ok := d.Dialog()
 	if !ok || dialog.Alert == nil || !strings.Contains(dialog.Alert.Message, "unsaved") {

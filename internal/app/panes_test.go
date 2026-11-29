@@ -9,6 +9,7 @@ import (
 // Every side pane's body takes the design's pane inset, so its first row
 // sits as far below the pane header as from the pane's sides.
 func TestPaneBodiesTakeThePaneInset(t *testing.T) {
+	t.Parallel()
 	d, _ := editing(t, "long.txt")
 	s := d.State()
 	for name, pane := range map[string]layout.Node{

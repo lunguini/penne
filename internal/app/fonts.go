@@ -27,9 +27,6 @@ const (
 	fontWidth     = 48 // panel columns, at most
 )
 
-// installedFonts lists the system's font families; tests replace it.
-var installedFonts = window.FontFamilies
-
 // fontList is the installed font families, read off the loop.
 type fontList struct {
 	families []window.FontFamily
@@ -83,7 +80,7 @@ func (s *State) loadFonts(fx flatte.Effects[State]) {
 		return
 	}
 	s.settings.fonts.loading = true
-	list := installedFonts
+	list := s.deps.installedFonts
 	flatte.Go(fx, "fonts.load",
 		func(context.Context) ([]window.FontFamily, error) { return list(), nil },
 		func(s *State, fams []window.FontFamily, _ error) {

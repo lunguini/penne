@@ -1,0 +1,101 @@
+package app
+
+import (
+	"context"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"runtime"
+
+	"github.com/lunguini/flatte/window"
+
+	"github.com/lunguini/penne/internal/agent"
+	"github.com/lunguini/penne/internal/config"
+	"github.com/lunguini/penne/internal/diff"
+	"github.com/lunguini/penne/internal/semdiff"
+	"github.com/lunguini/penne/internal/term"
+	"github.com/lunguini/penne/internal/vcs"
+	"github.com/lunguini/penne/internal/workspace"
+)
+
+// deps are the external services and paths this app instance uses.
+type deps struct {
+	stateDir       func() (string, error)
+	configPath     func() (string, error)
+	settingsPath   func() (string, error)
+	panicLogDir    func() (string, error)
+	startTerm      func([]string, string, []string, int, int, *term.Queue) (*term.Proc, error)
+	listBranches   func(context.Context, string) (vcs.BranchState, error)
+	listenAgents   func() (receiver, error)
+	listAgents     func(context.Context, string) ([]agent.Listed, error)
+	processParents func(context.Context) map[int]int
+	placeOf        func(context.Context, string) (string, string, error)
+	homeDir        func() (string, error)
+	newWorktree    func(context.Context, string) (string, string, error)
+	installedFonts func() []window.FontFamily
+	openURL        func(context.Context, string) error
+	revealPath     func(context.Context, string) error
+	semCompare     func(context.Context, string, []string, []string, []diff.Op) semdiff.Result
+	readStatuses   func(context.Context, string) (string, map[string]vcs.FileState, error)
+	savePath       func(string, string, workspace.Version, workspace.FileTarget) (workspace.Saved, error)
+	moveToTrash    func(string, string) error
+	asyncFindLines int // the largest file searched synchronously
+}
+
+func defaultDeps() deps {
+	return deps{
+		stateDir: func() (string, error) {
+			p, err := config.Path()
+			if err != nil {
+				return "", err
+			}
+			return filepath.Join(filepath.Dir(p), "state"), nil
+		},
+		configPath:   config.Path,
+		settingsPath: agent.SettingsPath,
+		panicLogDir: func() (string, error) {
+			p, err := config.Path()
+			if err != nil {
+				return "", err
+			}
+			return filepath.Join(filepath.Dir(p), "logs"), nil
+		},
+		startTerm: func(argv []string, dir string, env []string, cols, rows int, in *term.Queue) (*term.Proc, error) {
+			return term.Start(term.Spec{Argv: argv, Dir: dir, Env: env, Cols: cols, Rows: rows}, in)
+		},
+		listBranches:   vcs.ListBranches,
+		listenAgents:   func() (receiver, error) { return agent.Listen() },
+		listAgents:     agent.List,
+		processParents: agent.Parents,
+		placeOf:        vcs.Place,
+		homeDir:        os.UserHomeDir,
+		newWorktree:    agent.NewWorktree,
+		installedFonts: window.FontFamilies,
+		openURL:        defaultURLOpener(),
+		revealPath:     defaultRevealer(),
+		semCompare:     semdiff.Compare,
+		readStatuses:   vcs.Statuses,
+		savePath:       workspace.SavePath,
+		moveToTrash:    workspace.MoveToTrash,
+		asyncFindLines: 20_000,
+	}
+}
+
+func defaultURLOpener() func(context.Context, string) error {
+	name := map[string]string{"darwin": "/usr/bin/open", "linux": "xdg-open"}[runtime.GOOS]
+	if name == "" {
+		return nil
+	}
+	return func(ctx context.Context, url string) error {
+		return exec.CommandContext(ctx, name, url).Run()
+	}
+}
+
+func defaultRevealer() func(context.Context, string) error {
+	if runtime.GOOS != "darwin" {
+		return nil
+	}
+	return func(ctx context.Context, path string) error {
+		return exec.CommandContext(ctx, "/usr/bin/open", "-R", path).Run()
+	}
+}

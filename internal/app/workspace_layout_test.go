@@ -11,8 +11,7 @@ import (
 )
 
 func TestWorkspaceTreeMovesBothPaneKinds(t *testing.T) {
-	fakeStart(t)
-	withState(t)
+	t.Parallel()
 	root := restoreRoot(t, map[string]string{"a.txt": "a\n", "b.txt": "b\n"})
 	d := launch(t, root)
 	d.Resize(160, 50)
@@ -128,7 +127,7 @@ func TestWorkspaceTreeMovesBothPaneKinds(t *testing.T) {
 }
 
 func TestLegacyWorkspaceSplitsMigrateToLayout(t *testing.T) {
-	fakeStart(t)
+	t.Parallel()
 	dir := withState(t)
 	root := restoreRoot(t, map[string]string{"a.txt": "a\n", "b.txt": "b\n"})
 	w := restore.Workspace{
@@ -152,7 +151,7 @@ func TestLegacyWorkspaceSplitsMigrateToLayout(t *testing.T) {
 	if err := restore.Save(dir, root, w); err != nil {
 		t.Fatal(err)
 	}
-	d := launch(t, root)
+	d := launch(t, root, stateAt(dir))
 	d.Frame()
 	s := d.State()
 	want := []splitRef{{Pane: 0}, {Pane: 1}, {Pane: 0, Term: true}, {Pane: 1, Term: true}}
@@ -170,7 +169,7 @@ func TestLegacyWorkspaceSplitsMigrateToLayout(t *testing.T) {
 	if err := restore.Save(dir, root, saved); err != nil {
 		t.Fatal(err)
 	}
-	d = launch(t, root)
+	d = launch(t, root, stateAt(dir))
 	d.Frame()
 	if got := d.State().splits.refs(); !slices.Equal(got, want) {
 		t.Fatalf("restored new layout %+v, want %+v", got, want)

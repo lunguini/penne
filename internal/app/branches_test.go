@@ -64,7 +64,7 @@ func branchRowID(t *testing.T, s *State, name string) string {
 }
 
 func TestBranchPickerFiltersAndChecksOut(t *testing.T) {
-	realBranches(t)
+	t.Parallel()
 	root := branchWorkspace(t)
 	d := openWorkspace(t, root, 140)
 	s := d.State()
@@ -98,7 +98,7 @@ func TestBranchPickerFiltersAndChecksOut(t *testing.T) {
 }
 
 func TestBranchSwitchReloadsOpenCleanFile(t *testing.T) {
-	realBranches(t)
+	t.Parallel()
 	root := branchWorkspace(t)
 	appBranchGit(t, root, "switch", "-c", "rewrite", "main")
 	if err := os.WriteFile(filepath.Join(root, "a.txt"), []byte("rewrite\n"), 0o644); err != nil {
@@ -123,7 +123,7 @@ func TestBranchSwitchReloadsOpenCleanFile(t *testing.T) {
 }
 
 func TestBranchSwitcherIsAbsentOutsideARepository(t *testing.T) {
-	realBranches(t)
+	t.Parallel()
 	d := openWorkspace(t, t.TempDir(), 120)
 	s := d.State()
 	if s.branches.info.Top != "" || strings.Contains(frameText(d.Frame()), "main ▾") {
@@ -139,16 +139,16 @@ func TestBranchSwitcherIsAbsentOutsideARepository(t *testing.T) {
 }
 
 func TestScannedSnapshotIncludesBranchTitle(t *testing.T) {
-	realBranches(t)
+	t.Parallel()
 	root := branchWorkspace(t)
-	s := NewScanned(root, "")
+	s := testScannedState(t, root, "")
 	if s.branches.info.Branch != "main" {
 		t.Fatalf("snapshot branch title = %q", s.branches.info.Branch)
 	}
 }
 
 func TestBranchContextActionsCreateRenameAndDelete(t *testing.T) {
-	realBranches(t)
+	t.Parallel()
 	root := branchWorkspace(t)
 	d := openWorkspace(t, root, 140)
 	s := d.State()
@@ -196,7 +196,7 @@ func TestBranchContextActionsCreateRenameAndDelete(t *testing.T) {
 }
 
 func TestBranchCheckoutConfirmsUnsavedAndDiskChanges(t *testing.T) {
-	realBranches(t)
+	t.Parallel()
 	root := branchWorkspace(t)
 	d := openWorkspace(t, root, 140)
 	s := d.State()
@@ -225,7 +225,7 @@ func TestBranchCheckoutConfirmsUnsavedAndDiskChanges(t *testing.T) {
 }
 
 func TestBranchPickerEscapesAndMouseCheckout(t *testing.T) {
-	realBranches(t)
+	t.Parallel()
 	root := branchWorkspace(t)
 	d := openWorkspace(t, root, 140)
 	s := d.State()
@@ -245,7 +245,7 @@ func TestBranchPickerEscapesAndMouseCheckout(t *testing.T) {
 }
 
 func TestBranchDeleteConfirmsBeforeForce(t *testing.T) {
-	realBranches(t)
+	t.Parallel()
 	root := branchWorkspace(t)
 	d := openWorkspace(t, root, 140)
 	s := d.State()
@@ -263,7 +263,7 @@ func TestBranchDeleteConfirmsBeforeForce(t *testing.T) {
 }
 
 func TestBranchPushConfirmsRemoteAndSetsUpstream(t *testing.T) {
-	realBranches(t)
+	t.Parallel()
 	root := branchWorkspace(t)
 	remote := filepath.Join(t.TempDir(), "origin.git")
 	cmd := exec.Command("git", "init", "--bare", "-q", remote)
@@ -304,7 +304,7 @@ func appBranchEnv() []string {
 }
 
 func TestBranchMergeConflictOffersAbort(t *testing.T) {
-	realBranches(t)
+	t.Parallel()
 	root := branchWorkspace(t)
 	appBranchGit(t, root, "switch", "-c", "topic")
 	if err := os.WriteFile(filepath.Join(root, "a.txt"), []byte("topic\n"), 0o644); err != nil {
@@ -336,12 +336,13 @@ func TestBranchMergeConflictOffersAbort(t *testing.T) {
 }
 
 func TestBranchAbortConfirmsBeforeDiscardingResolutions(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name string
 		run  func(context.Context, string, string) error
 	}{{"Merge", vcs.Merge}, {"Rebase", vcs.Rebase}} {
 		t.Run(tc.name, func(t *testing.T) {
-			realBranches(t)
+			t.Parallel()
 			root := gitWorkspace(t, map[string]string{"a.txt": "base\n"}, nil)
 			path := filepath.Join(root, "a.txt")
 			write := func(text string) {
@@ -399,7 +400,7 @@ func TestBranchAbortConfirmsBeforeDiscardingResolutions(t *testing.T) {
 }
 
 func TestBranchRebaseConfirmsBeforeRewriting(t *testing.T) {
-	realBranches(t)
+	t.Parallel()
 	root := branchWorkspace(t)
 	prev := appBranchGit(t, root, "rev-parse", "HEAD")
 	d := openWorkspace(t, root, 140)
@@ -425,9 +426,10 @@ func TestBranchRebaseConfirmsBeforeRewriting(t *testing.T) {
 }
 
 func TestBranchPreparationReleasesRepositoryAfterItDisappears(t *testing.T) {
+	t.Parallel()
 	for _, action := range []string{"Checkout", "Push"} {
 		t.Run(action, func(t *testing.T) {
-			realBranches(t)
+			t.Parallel()
 			root := branchWorkspace(t)
 			d := openWorkspace(t, root, 140)
 			s := d.State()
@@ -459,7 +461,7 @@ func TestBranchPreparationReleasesRepositoryAfterItDisappears(t *testing.T) {
 }
 
 func TestBranchSaveDoesNotSwitchAReplacementRepository(t *testing.T) {
-	realBranches(t)
+	t.Parallel()
 	root, replacement := branchWorkspace(t), branchWorkspace(t)
 	d := openWorkspace(t, root, 140)
 	openAll(t, d, "a.txt")

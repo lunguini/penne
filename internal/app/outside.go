@@ -262,7 +262,7 @@ func (l linkSearch) find(ctx context.Context, links []term.Link) []place {
 				path = filepath.FromSlash(rest)
 			}
 			var at []string
-			switch home, err := filepathHome(); {
+			switch home, err := os.UserHomeDir(); {
 			case filepath.IsAbs(path):
 				at = []string{path}
 			case strings.HasPrefix(path, "~/"):

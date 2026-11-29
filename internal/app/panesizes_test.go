@@ -55,9 +55,10 @@ func inWindow(d *flatest.Driver[State]) {
 // A drag is kept when it ends, not at the next autosave; the size comes
 // back after a relaunch, and a double-click's default is kept too.
 func TestDraggedSizesAreKeptWhenTheDragEnds(t *testing.T) {
+	t.Parallel()
 	dir := withState(t)
 	root := restoreRoot(t, map[string]string{"a.txt": "a\n"})
-	d := launch(t, root)
+	d := launch(t, root, stateAt(dir))
 	s := d.State()
 	before := s.rects[idTreePane].W
 	x, y := treeBorder(s)
@@ -75,7 +76,7 @@ func TestDraggedSizesAreKeptWhenTheDragEnds(t *testing.T) {
 	}
 
 	d.Send(flatte.QuitRequest{})
-	d = launch(t, root)
+	d = launch(t, root, stateAt(dir))
 	d.Frame()
 	s = d.State()
 	if got := s.rects[idTreePane].W; got != before+9 {
@@ -91,9 +92,10 @@ func TestDraggedSizesAreKeptWhenTheDragEnds(t *testing.T) {
 
 // A border between split panes is kept when its drag ends too.
 func TestDraggedSplitSharesAreKeptWhenTheDragEnds(t *testing.T) {
+	t.Parallel()
 	dir := withState(t)
 	root := restoreRoot(t, map[string]string{"a.txt": "a\n"})
-	d := launch(t, root)
+	d := launch(t, root, stateAt(dir))
 	openAll(t, d, "a.txt")
 	d.Send(cmdChord('\\'))
 	d.Settle()
@@ -114,13 +116,14 @@ func TestDraggedSplitSharesAreKeptWhenTheDragEnds(t *testing.T) {
 // A window and a terminal keep sizes of their own: their cells differ,
 // and a terminal is often much smaller.
 func TestWindowAndTerminalKeepTheirOwnSizes(t *testing.T) {
+	t.Parallel()
 	dir := withState(t)
 	root := restoreRoot(t, map[string]string{"a.txt": "a\n"})
-	d := launch(t, root)
+	d := launch(t, root, stateAt(dir))
 	d.State().sizes.treeW, d.State().sizes.termRows = 20, 6
 	d.Send(flatte.QuitRequest{})
 
-	d = launch(t, root)
+	d = launch(t, root, stateAt(dir))
 	inWindow(d)
 	s := d.State()
 	if s.sizes.treeW != 0 {
@@ -133,7 +136,7 @@ func TestWindowAndTerminalKeepTheirOwnSizes(t *testing.T) {
 		t.Fatalf("kept terminal %+v window %+v", w.Sizes, w.Window)
 	}
 
-	d = launch(t, root)
+	d = launch(t, root, stateAt(dir))
 	if z := d.State().sizes.paneSizes; z != (paneSizes{treeW: 20}) {
 		t.Fatalf("terminal sizes %+v", z)
 	}
@@ -148,10 +151,11 @@ func TestWindowAndTerminalKeepTheirOwnSizes(t *testing.T) {
 
 // A state without a window's sizes gives the terminal's to both.
 func TestOlderStateSizesServeBoth(t *testing.T) {
+	t.Parallel()
 	dir := withState(t)
 	root := restoreRoot(t, map[string]string{"a.txt": "a\n"})
 	saveState(t, dir, root, restore.Workspace{Sizes: restore.Sizes{TreeW: 31}})
-	d := launch(t, root)
+	d := launch(t, root, stateAt(dir))
 	if d.State().sizes.treeW != 31 {
 		t.Fatalf("terminal files width %d", d.State().sizes.treeW)
 	}
@@ -160,7 +164,7 @@ func TestOlderStateSizesServeBoth(t *testing.T) {
 		t.Fatalf("window files width %d", d.State().sizes.treeW)
 	}
 	// The window's layout may come before the state loads.
-	d = flatest.Start(App(New(root)), 160)
+	d = flatest.Start(App(testState(t, root, stateAt(dir))), 160)
 	t.Cleanup(d.Close)
 	inWindow(d)
 	d.Settle()
@@ -173,6 +177,7 @@ func TestOlderStateSizesServeBoth(t *testing.T) {
 // keeps its minimum and the editor its room, and the kept size comes back
 // when the frame has room again.
 func TestRestoredSizesFitASmallerFrame(t *testing.T) {
+	t.Parallel()
 	dir := withState(t)
 	root := restoreRoot(t, map[string]string{"a.txt": "a\n", "b.txt": "b\n"})
 	saveState(t, dir, root, restore.Workspace{
@@ -185,7 +190,7 @@ func TestRestoredSizesFitASmallerFrame(t *testing.T) {
 			{Pane: 1, Weight: 1},
 		}},
 	})
-	d := flatest.StartWith(App(New(root)), flatest.Options{Width: 120, Height: 30})
+	d := flatest.StartWith(App(testState(t, root, stateAt(dir))), flatest.Options{Width: 120, Height: 30})
 	t.Cleanup(d.Close)
 	d.Settle()
 	d.Frame()
@@ -220,10 +225,11 @@ func TestRestoredSizesFitASmallerFrame(t *testing.T) {
 
 // A size too small to show a pane is raised to its minimum.
 func TestRestoredSizesKeepTheirMinimum(t *testing.T) {
+	t.Parallel()
 	dir := withState(t)
 	root := restoreRoot(t, map[string]string{"a.txt": "a\n"})
 	saveState(t, dir, root, restore.Workspace{Sizes: restore.Sizes{TreeW: 2, SessionsW: 1, TermRows: 1}})
-	d := launch(t, root)
+	d := launch(t, root, stateAt(dir))
 	d.Frame()
 	s := d.State()
 	if s.rects[idTreePane].W != minTreeW || s.rects[idSessionsPane].W != minSessionsW || s.termRows(24) != minTermRows {
@@ -234,6 +240,7 @@ func TestRestoredSizesKeepTheirMinimum(t *testing.T) {
 // A size or share that cannot be one reads as the default, with no error;
 // the rest of the state still comes back.
 func TestBadSizesFallBackToTheDefaults(t *testing.T) {
+	t.Parallel()
 	dir := withState(t)
 	root := restoreRoot(t, map[string]string{"a.txt": "a\n", "b.txt": "b\n"})
 	fresh := launch(t, restoreRoot(t, map[string]string{"a.txt": "a\n"}))
@@ -248,7 +255,7 @@ func TestBadSizesFallBackToTheDefaults(t *testing.T) {
 		"splits":{"kids":[{"pane":0,"weight":"half"},{"pane":1,"weight":-1}]}}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	d := launch(t, root)
+	d := launch(t, root, stateAt(dir))
 	d.Frame()
 	s := d.State()
 	if s.notice != "" || s.currentFile().path != "a.txt" || len(s.panes) != 2 {
@@ -279,9 +286,10 @@ func quote(s string) string {
 // A hidden pane keeps its size, kept across a relaunch, for when it shows
 // again.
 func TestHiddenPanesKeepTheirSize(t *testing.T) {
+	t.Parallel()
 	dir := withState(t)
 	root := restoreRoot(t, map[string]string{"a.txt": "a\n"})
-	d := launch(t, root)
+	d := launch(t, root, stateAt(dir))
 	s := d.State()
 	x, y := treeBorder(s)
 	pull(d, x, y, x+7, y)
@@ -297,7 +305,7 @@ func TestHiddenPanesKeepTheirSize(t *testing.T) {
 		t.Fatalf("kept %+v", w)
 	}
 
-	d = launch(t, root)
+	d = launch(t, root, stateAt(dir))
 	s = d.State()
 	if !s.hideTree || s.sizes.treeW != want {
 		t.Fatalf("relaunched: hidden %v, width %d", s.hideTree, s.sizes.treeW)

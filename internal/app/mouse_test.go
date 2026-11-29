@@ -12,6 +12,7 @@ func sendMouse(s *State, m flatte.MouseEvent) {
 }
 
 func TestOverlayConsumesClickBeforeUnderlyingTab(t *testing.T) {
+	t.Parallel()
 	d, _ := editing(t, "long.txt")
 	s := d.State()
 	s.focus.Select(int(PaneTree))
@@ -36,6 +37,7 @@ func TestOverlayConsumesClickBeforeUnderlyingTab(t *testing.T) {
 }
 
 func TestTabDragReleaseOutsideClearsHold(t *testing.T) {
+	t.Parallel()
 	d, _ := editing(t, "long.txt")
 	s := d.State()
 	s.focus.Select(int(PaneTree))
@@ -60,6 +62,7 @@ func TestTabDragReleaseOutsideClearsHold(t *testing.T) {
 }
 
 func TestMiddleClickClosesTab(t *testing.T) {
+	t.Parallel()
 	d, _ := editing(t, "long.txt")
 	s := d.State()
 	s.focus.Select(int(PaneTree))
@@ -78,6 +81,7 @@ func TestMiddleClickClosesTab(t *testing.T) {
 }
 
 func TestRailDragUsesTheActiveHoldRoute(t *testing.T) {
+	t.Parallel()
 	d, _ := editing(t, "long.txt")
 	s := d.State()
 	s.rects[idRailLeft] = layout.Rect{X: 0, Y: 2, W: 3, H: 30}

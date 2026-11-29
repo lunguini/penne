@@ -17,23 +17,12 @@ import (
 	"github.com/lunguini/flatte"
 
 	"github.com/lunguini/penne/internal/buffer"
-	"github.com/lunguini/penne/internal/config"
 	"github.com/lunguini/penne/internal/editor"
 	"github.com/lunguini/penne/internal/restore"
 	"github.com/lunguini/penne/internal/syntax"
 	"github.com/lunguini/penne/internal/term"
 	"github.com/lunguini/penne/internal/workspace"
 )
-
-// stateDir is where workspace state lives (beside the settings); "" turns
-// restoring off. Tests point it elsewhere.
-var stateDir = func() (string, error) {
-	p, err := config.Path()
-	if err != nil {
-		return "", err
-	}
-	return filepath.Join(filepath.Dir(p), "state"), nil
-}
 
 // autosaveEvery is how often changed state is written, so a crash loses
 // little.
@@ -58,7 +47,7 @@ type keptText struct{ text, base string }
 // startRestore reads the workspace's state, applies it (terminals too,
 // at launch), and keeps writing it as it changes.
 func (s *State) startRestore(terms bool, fx flatte.Effects[State]) {
-	dir, err := stateDir()
+	dir, err := s.deps.stateDir()
 	if err != nil || dir == "" {
 		return
 	}
@@ -291,8 +280,8 @@ func (s *State) keepState() bool {
 // shellHistory is the history a terminal running shell keeps, named name
 // (a new name when ""), while state is kept; ok is false otherwise or for
 // a shell whose history Penne does not know.
-func shellHistory(shell, name string) (term.Hist, string, bool) {
-	dir, err := stateDir()
+func (s *State) shellHistory(shell, name string) (term.Hist, string, bool) {
+	dir, err := s.deps.stateDir()
 	if err != nil || dir == "" {
 		return term.Hist{}, "", false
 	}

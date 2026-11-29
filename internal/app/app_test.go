@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"image/color"
 	"os"
+	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
@@ -23,14 +24,15 @@ const fixture = "testdata/project"
 
 func start(t *testing.T, width int) *flatest.Driver[State] {
 	t.Helper()
-	d := flatest.Start(App(New(fixture)), width)
+	d := flatest.Start(App(testState(t, copyFixture(t))), width)
 	t.Cleanup(d.Close)
 	d.Settle()
 	return d
 }
 
+// Kept serial: other terminal hosts install the shared cell palette.
 func TestScanFillsTreeAndHeader(t *testing.T) {
-	d := flatest.Start(App(New(fixture)), 120)
+	d := flatest.Start(App(testState(t, copyFixture(t))), 120)
 	defer d.Close()
 	if got := frameText(d.Frame()); strings.Count(got, "Scanning…") != 2 {
 		t.Fatalf("pre-scan frame lacks scanning state:\n%s", got)
@@ -43,6 +45,7 @@ func TestScanFillsTreeAndHeader(t *testing.T) {
 	}
 }
 
+// Kept serial: other terminal hosts install the shared cell palette.
 func TestOpenFileShowsLinesWithGutter(t *testing.T) {
 	d := start(t, 120)
 	selectPath(t, d, "cmd/demo/main.go")
@@ -56,6 +59,7 @@ func TestOpenFileShowsLinesWithGutter(t *testing.T) {
 	flatest.AssertGoldenFrame(t, "testdata/open.golden", d.Settle())
 }
 
+// Kept serial: other terminal hosts install the shared cell palette.
 func TestNarrowFrameHidesSessions(t *testing.T) {
 	d := start(t, 80)
 	got := frameText(d.Frame())
@@ -66,6 +70,7 @@ func TestNarrowFrameHidesSessions(t *testing.T) {
 }
 
 func TestEditorScrollClamps(t *testing.T) {
+	t.Parallel()
 	d := start(t, 120)
 	selectPath(t, d, "long.txt")
 	d.Send(key(flatte.KeyEnter))
@@ -108,6 +113,7 @@ func TestEditorScrollClamps(t *testing.T) {
 }
 
 func TestBinaryFileShowsMessage(t *testing.T) {
+	t.Parallel()
 	d := start(t, 120)
 	selectPath(t, d, "logo.bin")
 	d.Send(key(flatte.KeyEnter))
@@ -117,6 +123,7 @@ func TestBinaryFileShowsMessage(t *testing.T) {
 }
 
 func TestLatestOpenWins(t *testing.T) {
+	t.Parallel()
 	d := start(t, 120)
 	selectPath(t, d, "README.md")
 	d.Send(key(flatte.KeyEnter))
@@ -134,6 +141,7 @@ func TestLatestOpenWins(t *testing.T) {
 }
 
 func TestTreeLeftCollapsesThenSelectsParent(t *testing.T) {
+	t.Parallel()
 	d := start(t, 120)
 	selectPath(t, d, "cmd/demo/main.go")
 	d.Send(key(flatte.KeyLeft))
@@ -151,6 +159,7 @@ func TestTreeLeftCollapsesThenSelectsParent(t *testing.T) {
 }
 
 func TestFocusAndQuitBindings(t *testing.T) {
+	t.Parallel()
 	d := start(t, 120)
 	s := d.State()
 	for _, want := range []Pane{PaneEditor, PaneSessions, PaneTree} {
@@ -174,7 +183,8 @@ func TestFocusAndQuitBindings(t *testing.T) {
 }
 
 func TestScanErrorIsShown(t *testing.T) {
-	d := flatest.Start(App(New("testdata/missing")), 120)
+	t.Parallel()
+	d := flatest.Start(App(testState(t, filepath.Join(t.TempDir(), "missing"))), 120)
 	defer d.Close()
 	got := frameText(d.Settle())
 	if !strings.Contains(got, "Scan failed") || !strings.Contains(got, "Cannot read folder:") || !strings.Contains(got, "directory") {
@@ -183,23 +193,28 @@ func TestScanErrorIsShown(t *testing.T) {
 }
 
 func TestViewIsPure(t *testing.T) {
+	t.Parallel()
 	d := start(t, 120)
 	selectPath(t, d, "README.md")
 	d.Send(key(flatte.KeyEnter))
 	d.Settle()
 	s := d.State()
 	before := *s
+	before.deps = deps{}
 	a := View(s, flatte.RenderContext{Width: 120})
 	b := View(s, flatte.RenderContext{Width: 120})
 	if !reflect.DeepEqual(a, b) {
 		t.Fatal("View is not deterministic")
 	}
-	if !reflect.DeepEqual(before, *s) {
+	after := *s
+	after.deps = deps{}
+	if !reflect.DeepEqual(before, after) {
 		t.Fatal("View mutated state")
 	}
 }
 
 func TestTinyFramesDoNotPanic(t *testing.T) {
+	t.Parallel()
 	d := start(t, 120)
 	for _, size := range [][2]int{{0, 0}, {1, 1}, {5, 2}, {20, 3}, {200, 4}} {
 		d.Send(flatte.ResizeEvent{Width: size[0], Height: size[1]})
@@ -208,6 +223,7 @@ func TestTinyFramesDoNotPanic(t *testing.T) {
 }
 
 func TestRenderLineExpandsTabsByDisplayCells(t *testing.T) {
+	t.Parallel()
 	for in, want := range map[string]string{
 		"\tx": "    x", "ab\tc": "ab  c", "none": "none", "a\t\tb": "a       b",
 		"世\tx": "世  x", // a wide rune takes two cells before the tab stop
@@ -220,6 +236,7 @@ func TestRenderLineExpandsTabsByDisplayCells(t *testing.T) {
 }
 
 func TestRenderLineStylesSpansAndIgnoresBadOnes(t *testing.T) {
+	t.Parallel()
 	styles := map[syntax.Kind]lipgloss.Style{syntax.KindKeyword: lipgloss.NewStyle().Bold(true)}
 	line := "\tfunc x"
 	got := renderLine(line, []syntax.Span{{Start: 1, End: 5, Kind: syntax.KindKeyword}, {Start: 3, End: 9, Kind: syntax.KindString}}, lineSel{}, codeStyle{kinds: styles})
@@ -232,6 +249,7 @@ func TestRenderLineStylesSpansAndIgnoresBadOnes(t *testing.T) {
 }
 
 func TestBaseName(t *testing.T) {
+	t.Parallel()
 	for in, want := range map[string]string{"/a/b": "b", "/a/b/": "b", "b": "b", "/": "/", `C:\x\y`: "y"} {
 		if got := baseName(in); got != want {
 			t.Fatalf("baseName(%q) = %q, want %q", in, got, want)
@@ -240,6 +258,7 @@ func TestBaseName(t *testing.T) {
 }
 
 func TestClickTreeRowOpensFileAndTogglesFolder(t *testing.T) {
+	t.Parallel()
 	d := start(t, 120)
 	// Rows start below the header (0) and the section title (1): build 2,
 	// cmd 3, docs 4, .gitignore 5, logo.bin 6, long.txt 7, README.md 8.
@@ -262,6 +281,7 @@ func TestClickTreeRowOpensFileAndTogglesFolder(t *testing.T) {
 }
 
 func TestWheelScrollsEditor(t *testing.T) {
+	t.Parallel()
 	d := start(t, 120)
 	selectPath(t, d, "long.txt")
 	d.Send(key(flatte.KeyEnter))
@@ -281,6 +301,7 @@ func TestWheelScrollsEditor(t *testing.T) {
 }
 
 func TestLayoutSetsPaneHeights(t *testing.T) {
+	t.Parallel()
 	d := start(t, 120)
 	s := d.State()
 	// 24 rows - header - status = 22 for the editor body (no file open, so
@@ -296,7 +317,8 @@ func TestLayoutSetsPaneHeights(t *testing.T) {
 }
 
 func TestCodePaletteFollowsAppearance(t *testing.T) {
-	s := NewScanned(fixture, "cmd/demo/main.go")
+	t.Parallel()
+	s := testScannedState(t, copyFixture(t), "cmd/demo/main.go")
 	if s.currentFile().lang != "go" || len(s.currentFile().colors.Line(0)) == 0 {
 		t.Fatalf("fixture not highlighted: lang=%q", s.currentFile().lang)
 	}
@@ -325,6 +347,7 @@ func TestCodePaletteFollowsAppearance(t *testing.T) {
 }
 
 func TestCodePaletteMapsEveryKindToItsSyntaxRole(t *testing.T) {
+	t.Parallel()
 	for _, p := range []*theme.Palette{darkPalette(), lightPalette()} {
 		roles := map[syntax.Kind]color.NRGBA{
 			syntax.KindKeyword: p.Syntax.Keyword, syntax.KindControl: p.Syntax.Control,
@@ -362,6 +385,7 @@ func TestCodePaletteMapsEveryKindToItsSyntaxRole(t *testing.T) {
 }
 
 func TestIgnoredEntriesAreListedAndDimmed(t *testing.T) {
+	t.Parallel()
 	d := start(t, 120)
 	s := d.State()
 	if !s.ignored["logo.bin"] || !s.ignored["build"] || s.ignored["long.txt"] {
@@ -402,6 +426,7 @@ func rowHasStyle(rows []layout.Node, id string, st layout.TextStyle) bool {
 }
 
 func TestExpandingIgnoredFolderLoadsItLazily(t *testing.T) {
+	t.Parallel()
 	d := start(t, 120)
 	selectPath(t, d, "build")
 	d.Send(key(flatte.KeyRight))
@@ -450,7 +475,8 @@ func TestExpandingIgnoredFolderLoadsItLazily(t *testing.T) {
 }
 
 func TestGraftOfUnreadableFolderStopsLoading(t *testing.T) {
-	s := NewScanned(fixture, "")
+	t.Parallel()
+	s := testScannedState(t, copyFixture(t), "")
 	s.loading = map[string]bool{"build": true}
 	s.graft("build", nil, nil, os.ErrPermission)
 	if s.pending["build"] || s.loading["build"] {
@@ -467,7 +493,8 @@ func TestGraftOfUnreadableFolderStopsLoading(t *testing.T) {
 // In a window the tree's visible rows are counted in row heights, not in
 // lines of the font: kit rows are taller than a line.
 func TestTreeRowsCountedInPoints(t *testing.T) {
-	s := NewScanned(fixture, "")
+	t.Parallel()
+	s := testScannedState(t, copyFixture(t), "")
 	first := s.tree.VisibleRows()[0].ID
 	points := map[string]layout.PointRect{idTreeBody: {H: 240}, treeRowPrefix + first: {H: 24}}
 	s.adoptLayout(map[string]layout.Rect{idTreeBody: {H: 12}}, points)

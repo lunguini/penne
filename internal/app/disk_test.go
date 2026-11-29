@@ -10,11 +10,10 @@ import (
 	"github.com/lunguini/flatte/flatest"
 )
 
-func onDiskTest(t *testing.T) (d *flatest.Driver[State], s *State, write func(string), read func() string) {
+func onDiskTest(t *testing.T, options ...testOption) (d *flatest.Driver[State], s *State, write func(string), read func() string) {
 	t.Helper()
-	withState(t)
 	root := restoreRoot(t, map[string]string{"a.txt": "one\ntwo\n", "b.txt": "b\n"})
-	d = launch(t, root)
+	d = launch(t, root, options...)
 	d.Resize(160, 40)
 	openAll(t, d, "a.txt")
 	p := filepath.Join(root, "a.txt")
@@ -31,6 +30,7 @@ func onDiskTest(t *testing.T) (d *flatest.Driver[State], s *State, write func(st
 func tick(d *flatest.Driver[State]) { d.Advance(checkEvery); d.Settle() }
 
 func TestChangedOnDiskAsks(t *testing.T) {
+	t.Parallel()
 	d, s, write, _ := onDiskTest(t)
 	tick(d)
 	if s.currentFile().disk != nil {
@@ -65,6 +65,7 @@ func TestChangedOnDiskAsks(t *testing.T) {
 }
 
 func TestKeepThisVersion(t *testing.T) {
+	t.Parallel()
 	d, s, write, read := onDiskTest(t)
 	write("theirs\n")
 	tick(d)
@@ -92,6 +93,7 @@ func TestKeepThisVersion(t *testing.T) {
 
 // A save never writes over a version not seen, even between checks.
 func TestSaveAsksFirst(t *testing.T) {
+	t.Parallel()
 	d, s, write, read := onDiskTest(t)
 	s.currentFile().doc.Insert("mine ")
 	write("theirs\n")
@@ -115,6 +117,7 @@ func TestSaveAsksFirst(t *testing.T) {
 }
 
 func TestDeletedOnDisk(t *testing.T) {
+	t.Parallel()
 	d, s, _, read := onDiskTest(t)
 	os.Remove(filepath.Join(s.root, "a.txt"))
 	tick(d)
@@ -137,11 +140,13 @@ func TestDeletedOnDisk(t *testing.T) {
 
 // Unsaved edits that come back over a file changed meanwhile ask too.
 func TestRestoredEditsOverAChangedFileAsk(t *testing.T) {
-	d, s, write, read := onDiskTest(t)
+	t.Parallel()
+	dir := withState(t)
+	d, s, write, read := onDiskTest(t, stateAt(dir))
 	s.currentFile().doc.Insert("mine ")
 	d.Send(flatte.QuitRequest{})
 	write("theirs\n")
-	d = launch(t, s.root)
+	d = launch(t, s.root, stateAt(dir))
 	s = d.State()
 	tick(d)
 	f := s.files["a.txt"]

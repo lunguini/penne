@@ -31,9 +31,9 @@ func settle(t *testing.T, d *flatest.Driver[State]) {
 	}
 }
 
+// Kept serial: it uses a real PTY.
 func TestTerminalRunsAShellUnderTheEditor(t *testing.T) {
-	withShell(t, `read line; stty size; echo "got:$line"; exit 4`) // typing comes after the first layout
-	d, _ := editing(t, "README.md")
+	d, _ := editing(t, "README.md", stateOff(), withShell(t, `read line; stty size; echo "got:$line"; exit 4`)) // typing comes after the first layout
 	s := d.State()
 	d.Send(cmdJ())
 	if !s.terms.open || s.focused() != PaneTerminal || len(s.terms.list) != 1 {
@@ -64,9 +64,9 @@ func TestTerminalRunsAShellUnderTheEditor(t *testing.T) {
 	}
 }
 
+// Kept serial: it uses a real PTY.
 func TestTerminalTogglesFocusAndKeepsPenneShortcuts(t *testing.T) {
-	withShell(t, `read a; echo "a:$a"`)
-	d, _ := editing(t, "README.md")
+	d, _ := editing(t, "README.md", stateOff(), withShell(t, `read a; echo "a:$a"`))
 	s := d.State()
 	d.Send(cmdJ())
 	ctrlTick := flatte.KeyEvent{Key: flatte.KeyCharacter, Rune: '`', Mod: flatte.ModCtrl}
@@ -105,6 +105,7 @@ func TestTerminalTogglesFocusAndKeepsPenneShortcuts(t *testing.T) {
 }
 
 func TestTabSkipsAHiddenTerminal(t *testing.T) {
+	t.Parallel()
 	d, _ := editing(t, "README.md")
 	s := d.State()
 	seen := map[Pane]bool{}
@@ -119,12 +120,13 @@ func TestTabSkipsAHiddenTerminal(t *testing.T) {
 }
 
 func TestTerminalStartFailureIsShown(t *testing.T) {
-	old := startTerm
-	startTerm = func([]string, string, []string, int, int, *term.Queue) (*term.Proc, error) {
-		return nil, fmt.Errorf("no pty")
+	t.Parallel()
+	startFailure := func(d *deps) {
+		d.startTerm = func([]string, string, []string, int, int, *term.Queue) (*term.Proc, error) {
+			return nil, fmt.Errorf("no pty")
+		}
 	}
-	t.Cleanup(func() { startTerm = old })
-	d, _ := editing(t, "README.md")
+	d, _ := editing(t, "README.md", startFailure)
 	d.Send(cmdJ())
 	if !strings.Contains(frameText(d.Frame()), "Could not start a shell: no pty") {
 		t.Fatalf("failure not shown:\n%s", frameText(d.Frame()))
@@ -132,9 +134,9 @@ func TestTerminalStartFailureIsShown(t *testing.T) {
 }
 
 // Resume types the agent's resume command in the session's folder, once.
+// Kept serial: it uses a real PTY.
 func TestResumeRunsTheAgent(t *testing.T) {
-	withShell(t, `read line; echo "got:$line"`)
-	d := flatest.Start(App(New(copyFixture(t))), 160)
+	d := flatest.Start(App(testState(t, copyFixture(t), withShell(t, `read line; echo "got:$line"`))), 160)
 	t.Cleanup(d.Close)
 	d.Settle()
 	s := d.State()
@@ -169,9 +171,9 @@ func TestResumeRunsTheAgent(t *testing.T) {
 	}
 }
 
+// Kept serial: it uses a real PTY.
 func TestTerminalContextMenu(t *testing.T) {
-	withShell(t, `read x`)
-	d, root := editing(t, "README.md")
+	d, root := editing(t, "README.md", stateOff(), withShell(t, `read x`))
 	s := d.State()
 	d.Send(cmdJ())
 	d.Send(cmdKey('t'))
@@ -220,10 +222,11 @@ func TestTerminalContextMenu(t *testing.T) {
 
 // ⌘-click opens the file the output names, in another repository, even
 // over a program that uses the mouse.
+// Kept serial: it uses a real PTY.
 func TestCommandClickOpensAPath(t *testing.T) {
-	withShell(t, `printf '\033[?1000hsee window/theme.go:2'`)
+	shell := withShell(t, `printf '\033[?1000hsee window/theme.go:2'`)
 	lib := gitWorkspace(t, map[string]string{"window/theme.go": "one\ntwo\n"}, nil)
-	d, _ := editing(t, "README.md")
+	d, _ := editing(t, "README.md", shell)
 	s := d.State()
 	d.Send(cmdJ())
 	settle(t, d)
@@ -242,13 +245,12 @@ func TestCommandClickOpensAPath(t *testing.T) {
 	}
 }
 
+// Kept serial: it uses a real PTY.
 func TestCommandClickOpensAWebLink(t *testing.T) {
-	withShell(t, `printf 'docs https://go.dev/doc/effective_go.'`)
+	shell := withShell(t, `printf 'docs https://go.dev/doc/effective_go.'`)
 	var opened string
-	old := urlOpener
-	urlOpener = func(_ context.Context, u string) error { opened = u; return nil }
-	t.Cleanup(func() { urlOpener = old })
-	d, _ := editing(t, "README.md")
+	open := func(d *deps) { d.openURL = func(_ context.Context, u string) error { opened = u; return nil } }
+	d, _ := editing(t, "README.md", shell, open)
 	s := d.State()
 	d.Send(cmdJ())
 	settle(t, d)

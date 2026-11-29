@@ -11,7 +11,8 @@ import (
 )
 
 func TestSettingsChoicePopupMouseAndKeyboard(t *testing.T) {
-	s := New(t.TempDir())
+	t.Parallel()
+	s := testState(t, t.TempDir())
 	s.setCurrentFile(&openFile{path: settingsTab})
 	fx := flatte.Effects[State]{}
 	button := flatte.MouseEvent{Target: setPrefix + keyDensity, Button: flatte.MouseLeft, Action: flatte.MousePress}
@@ -51,9 +52,10 @@ func TestSettingsChoicePopupMouseAndKeyboard(t *testing.T) {
 	}
 }
 
+// Kept serial: it changes a process-wide environment variable.
 func TestNarrowSettingsChoiceShowsPopupOptions(t *testing.T) {
 	t.Setenv("SHELL", "/bin/sh")
-	s := New(t.TempDir())
+	s := testState(t, t.TempDir())
 	s.setCurrentFile(&openFile{path: settingsTab})
 	s.frameW = 40
 	s.settings.choiceOpen, s.settings.choiceIndex = keyDensity, 1

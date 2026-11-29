@@ -17,6 +17,7 @@ import (
 )
 
 func TestSemanticResultRejectsStaleInputs(t *testing.T) {
+	t.Parallel()
 	const key, root, lang = "a.go", "/work", "go"
 	dv := &diffView{semanticGen: 4, semanticLang: lang}
 	s := &State{root: root, diffs: map[string]*diffView{key: dv}}
@@ -44,6 +45,7 @@ func TestSemanticResultRejectsStaleInputs(t *testing.T) {
 }
 
 func TestSemanticRowsLabelChangesAndMarkMoves(t *testing.T) {
+	t.Parallel()
 	ops := []diff.Op{
 		{Kind: diff.Delete, A0: 1, A1: 2, B0: 1, B1: 1},
 		{Kind: diff.Insert, A0: 2, A1: 2, B0: 1, B1: 2},
@@ -81,6 +83,7 @@ func TestSemanticRowsLabelChangesAndMarkMoves(t *testing.T) {
 }
 
 func TestSemanticDestinationNoteNamesTheSourceAndEdit(t *testing.T) {
+	t.Parallel()
 	result := semdiff.Result{
 		OK:      true,
 		Changes: []semdiff.Change{{A0: 20, A1: 21, B0: 30, B1: 31, To: []int{0}}},
@@ -93,6 +96,7 @@ func TestSemanticDestinationNoteNamesTheSourceAndEdit(t *testing.T) {
 }
 
 func TestSemanticRowsUseResultPairings(t *testing.T) {
+	t.Parallel()
 	ops := []diff.Op{
 		{Kind: diff.Delete, A0: 0, A1: 2, B0: 0, B1: 0},
 		{Kind: diff.Insert, A0: 2, A1: 2, B0: 0, B1: 2},
@@ -108,6 +112,7 @@ func TestSemanticRowsUseResultPairings(t *testing.T) {
 }
 
 func TestSemanticRowsFoldFormattingChanges(t *testing.T) {
+	t.Parallel()
 	ops := []diff.Op{
 		{Kind: diff.Delete, A0: 0, A1: 3, B0: 0, B1: 0},
 		{Kind: diff.Insert, A0: 3, A1: 3, B0: 0, B1: 3},
@@ -132,6 +137,7 @@ func TestSemanticRowsFoldFormattingChanges(t *testing.T) {
 }
 
 func TestSemanticRowsKeepEditedMovesVisible(t *testing.T) {
+	t.Parallel()
 	rows := []diff.Row{
 		{Kind: diff.Changed, A: 0, B: 0},
 		{Kind: diff.Added, A: -1, B: 1},
@@ -150,6 +156,7 @@ func TestSemanticRowsKeepEditedMovesVisible(t *testing.T) {
 }
 
 func TestSemanticLineMarksUseResultRanges(t *testing.T) {
+	t.Parallel()
 	result := &semdiff.Result{OK: true, Marks: [2]map[int][][2]int{
 		{1: {{2, 4}}},
 		{1: {}},
@@ -168,6 +175,7 @@ func TestSemanticLineMarksUseResultRanges(t *testing.T) {
 }
 
 func TestSemanticDiffTonesKeepTextReadable(t *testing.T) {
+	t.Parallel()
 	palettes := theme.Default()
 	for _, p := range []*theme.Palette{&palettes.Light, &palettes.Dark} {
 		colors := diffColorsOf(p)
@@ -183,14 +191,14 @@ func TestSemanticDiffTonesKeepTextReadable(t *testing.T) {
 	}
 }
 
-func useSemanticResult(t *testing.T, result semdiff.Result) {
-	t.Helper()
-	previous := semCompare
-	semCompare = func(context.Context, string, []string, []string, []diff.Op) semdiff.Result { return result }
-	t.Cleanup(func() { semCompare = previous })
+func semanticResult(result semdiff.Result) testOption {
+	return func(d *deps) {
+		d.semCompare = func(context.Context, string, []string, []string, []diff.Op) semdiff.Result { return result }
+	}
 }
 
 func TestBranchesReplaceDiffSymbolPicker(t *testing.T) {
+	t.Parallel()
 	d, dv := semanticWorkspace(t, semanticFixture())
 	s := d.State()
 	s.openDiffSymbols(dv)
@@ -210,6 +218,7 @@ func TestBranchesReplaceDiffSymbolPicker(t *testing.T) {
 }
 
 func TestSemanticModeShowsNotesSummaryAndReviewToggle(t *testing.T) {
+	t.Parallel()
 	d, dv := semanticWorkspace(t, semanticFixture())
 	s := d.State()
 	if s.diffText || !s.semanticActive(dv) {
@@ -242,17 +251,18 @@ func TestSemanticModeShowsNotesSummaryAndReviewToggle(t *testing.T) {
 }
 
 func TestSemanticComparisonIsDebouncedAndSupersededByEdits(t *testing.T) {
-	previous := semCompare
+	t.Parallel()
 	calls := 0
-	semCompare = func(_ context.Context, _ string, _ []string, work []string, _ []diff.Op) semdiff.Result {
-		calls++
-		return semdiff.Result{OK: true, Why: strings.Join(work, "\n")}
+	compare := func(d *deps) {
+		d.semCompare = func(_ context.Context, _ string, _ []string, work []string, _ []diff.Op) semdiff.Result {
+			calls++
+			return semdiff.Result{OK: true, Why: strings.Join(work, "\n")}
+		}
 	}
-	t.Cleanup(func() { semCompare = previous })
 	root := gitWorkspace(t,
 		map[string]string{"a.go": "func f() int {\n\treturn limit\n}\n"},
 		map[string]string{"a.go": "func f() int {\n\treturn maxItems\n}\n"})
-	d := openWorkspace(t, root, 200)
+	d := openWorkspace(t, root, 200, compare)
 	selectPath(t, d, "a.go")
 	d.Send(key(flatte.KeyEnter))
 	d.Settle()
@@ -288,8 +298,10 @@ func TestSemanticComparisonIsDebouncedAndSupersededByEdits(t *testing.T) {
 }
 
 func TestSemanticFailureTooltipExplainsParseAndSizeLimits(t *testing.T) {
+	t.Parallel()
 	for why, want := range map[string]string{"does not parse": "A text diff: the file does not parse", "too large": "A text diff: the file is too large", "language not supported": ""} {
 		t.Run(why, func(t *testing.T) {
+			t.Parallel()
 			result := semdiff.Result{Why: why}
 			d, _ := semanticWorkspace(t, result)
 			root := View(d.State(), flatte.RenderContext{Width: 200, Height: 24, Graphical: true}).Root
@@ -331,6 +343,7 @@ func layoutTooltip(n layout.Node, id string) string {
 }
 
 func TestHideFormattingFoldsAndOpensChange(t *testing.T) {
+	t.Parallel()
 	result := semdiff.Result{OK: true, Pairs: map[int]int{1: 1}, Changes: []semdiff.Change{{A0: 1, A1: 2, B0: 1, B1: 2, Formatting: true}}}
 	d, dv := semanticWorkspace(t, result)
 	s := d.State()
@@ -361,6 +374,7 @@ func TestHideFormattingFoldsAndOpensChange(t *testing.T) {
 }
 
 func TestChangeSteppingKeepsItsNoteVisible(t *testing.T) {
+	t.Parallel()
 	d, dv := semanticWorkspace(t, semanticFixture())
 	s := d.State()
 	rows := s.diffRows(dv)
@@ -376,6 +390,7 @@ func TestChangeSteppingKeepsItsNoteVisible(t *testing.T) {
 }
 
 func TestSemanticRowsAndCacheStayWithEachDiffView(t *testing.T) {
+	t.Parallel()
 	ops := []diff.Op{{Kind: diff.Delete, A0: 0, A1: 1}, {Kind: diff.Insert, A0: 1, B0: 0, B1: 1}}
 	first := &diffView{ops: ops, semantic: &semdiff.Result{OK: true, Changes: []semdiff.Change{{A0: 0, A1: 1, B0: 0, B1: 1, Formatting: true}}}}
 	second := &diffView{ops: ops, semantic: &semdiff.Result{OK: true, Changes: []semdiff.Change{{A0: 0, A1: 1, B0: 0, B1: 1, Comments: true}}}}
@@ -390,6 +405,7 @@ func TestSemanticRowsAndCacheStayWithEachDiffView(t *testing.T) {
 }
 
 func TestDiffRowsCacheBothWidthKindsForSplitViews(t *testing.T) {
+	t.Parallel()
 	d, dv := semanticWorkspace(t, semanticFixture())
 	s := d.State()
 	side := s.diffRowsAt(dv, true)
@@ -405,6 +421,7 @@ func TestDiffRowsCacheBothWidthKindsForSplitViews(t *testing.T) {
 }
 
 func TestInactiveDiffWheelUsesItsOwnView(t *testing.T) {
+	t.Parallel()
 	ops := []diff.Op{{Kind: diff.Delete, A0: 0, A1: 20, B0: 0, B1: 0}, {Kind: diff.Insert, A0: 20, A1: 20, B0: 0, B1: 20}}
 	first, second := &diffView{path: "a", ops: ops}, &diffView{path: "b", ops: ops}
 	s := &State{
@@ -420,6 +437,7 @@ func TestInactiveDiffWheelUsesItsOwnView(t *testing.T) {
 }
 
 func TestMoveNoteJumpsToOtherSide(t *testing.T) {
+	t.Parallel()
 	var a, b []string
 	for i := range 20 {
 		a = append(a, fmt.Sprintf("line %d", i+1))
@@ -472,6 +490,7 @@ func TestMoveNoteJumpsToOtherSide(t *testing.T) {
 }
 
 func TestSymbolPickerFiltersJumpsAndStaysWithItsDiff(t *testing.T) {
+	t.Parallel()
 	result := semanticFixture()
 	result.Symbols = []semdiff.Symbol{
 		{Kind: "func", Name: "State.move", What: semdiff.Modified, A0: 1, A1: 2, B0: 1, B1: 2},
@@ -558,6 +577,7 @@ func hasSemanticNote(rows []diff.Row, text string) bool {
 }
 
 func TestDiffRowAtFindsTheFoldThatHoldsALine(t *testing.T) {
+	t.Parallel()
 	rows := []diff.Row{
 		{Kind: diff.Note, A: -1, B: -1},
 		{Kind: diff.Same, A: 0, B: 0},
@@ -581,6 +601,7 @@ func TestDiffRowAtFindsTheFoldThatHoldsALine(t *testing.T) {
 
 // Notes that arrive above leave the line at the top where it is.
 func TestSemanticResultKeepsThePlace(t *testing.T) {
+	t.Parallel()
 	a := strings.Split(strings.Repeat("x\n", 60), "\n")
 	b := append([]string{"new"}, a...)
 	ops := diff.Lines(a, b)

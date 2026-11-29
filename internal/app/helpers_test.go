@@ -1,6 +1,7 @@
 package app
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"os"
@@ -13,25 +14,149 @@ import (
 
 	"github.com/lunguini/flatte"
 	"github.com/lunguini/flatte/flatest"
+	"github.com/lunguini/flatte/window"
 	"github.com/lunguini/penne/internal/agent"
 	"github.com/lunguini/penne/internal/semdiff"
 	"github.com/lunguini/penne/internal/term"
 	"github.com/lunguini/penne/internal/vcs"
 )
 
+type testOption func(*deps)
+
+func testState(t testing.TB, root string, options ...testOption) *State {
+	t.Helper()
+	s := New(root)
+	applyTestDeps(t, s, options...)
+	return s
+}
+
+func testStateAt(t testing.TB, path string, options ...testOption) *State {
+	t.Helper()
+	s := NewAt(path)
+	applyTestDeps(t, s, options...)
+	return s
+}
+
+func testScannedState(t testing.TB, root, open string, options ...testOption) *State {
+	t.Helper()
+	s := NewScanned(root, open)
+	applyTestDeps(t, s, options...)
+	return s
+}
+
+func applyTestDeps(t testing.TB, s *State, options ...testOption) {
+	t.Helper()
+	dir := t.TempDir()
+	s.deps.configPath = func() (string, error) { return filepath.Join(dir, "settings.json"), nil }
+	s.deps.stateDir = func() (string, error) { return filepath.Join(dir, "state"), nil }
+	s.deps.settingsPath = func() (string, error) { return filepath.Join(dir, "claude.json"), nil }
+	s.deps.panicLogDir = func() (string, error) { return filepath.Join(dir, "logs"), nil }
+	s.deps.startTerm = func([]string, string, []string, int, int, *term.Queue) (*term.Proc, error) {
+		return nil, errors.New("no process in tests")
+	}
+	s.deps.listBranches = func(ctx context.Context, path string) (vcs.BranchState, error) {
+		if !testPath(path) {
+			return vcs.BranchState{}, vcs.ErrNoRepo
+		}
+		return vcs.ListBranches(ctx, path)
+	}
+	ch := make(chan agent.Event)
+	close(ch)
+	s.deps.listenAgents = func() (receiver, error) { return fakeReceiver{ch}, nil }
+	s.deps.listAgents = func(context.Context, string) ([]agent.Listed, error) {
+		return nil, errors.New("off in tests")
+	}
+	s.deps.processParents = func(context.Context) map[int]int { return nil }
+	s.deps.placeOf = func(ctx context.Context, path string) (string, string, error) {
+		if !testPath(path) {
+			return "", "", vcs.ErrNoRepo
+		}
+		return vcs.Place(ctx, path)
+	}
+	s.deps.homeDir = func() (string, error) { return dir, nil }
+	s.deps.installedFonts = func() []window.FontFamily { return nil }
+	s.deps.openURL = nil
+	s.deps.revealPath = nil
+	s.deps.newWorktree = func(context.Context, string) (string, string, error) {
+		return "", "", errors.New("worktrees are disabled in tests")
+	}
+	s.deps.readStatuses = func(ctx context.Context, path string) (string, map[string]vcs.FileState, error) {
+		if !testPath(path) {
+			return "", nil, vcs.ErrNoRepo
+		}
+		return vcs.Statuses(ctx, path)
+	}
+	s.deps.moveToTrash = func(string, string) error { return errors.New("trash is disabled in tests") }
+	for _, option := range options {
+		option(&s.deps)
+	}
+}
+
+func testPath(path string) bool {
+	abs, err := filepath.Abs(path)
+	if err != nil {
+		return false
+	}
+	abs = realPath(abs)
+	tmp, err := filepath.Abs(os.TempDir())
+	if err != nil {
+		return false
+	}
+	tmp = realPath(tmp)
+	rel, err := filepath.Rel(tmp, abs)
+	return err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))
+}
+
+func stateAt(dir string) testOption {
+	return func(d *deps) {
+		d.configPath = func() (string, error) { return filepath.Join(dir, "settings.json"), nil }
+		d.stateDir = func() (string, error) { return dir, nil }
+		d.settingsPath = func() (string, error) { return filepath.Join(dir, "claude.json"), nil }
+		d.panicLogDir = func() (string, error) { return filepath.Join(dir, "logs"), nil }
+	}
+}
+
+func settingsAt(path string) testOption {
+	return func(d *deps) {
+		dir := filepath.Dir(path)
+		d.configPath = func() (string, error) { return path, nil }
+		d.stateDir = func() (string, error) { return filepath.Join(dir, "state"), nil }
+		d.settingsPath = func() (string, error) { return filepath.Join(dir, "claude.json"), nil }
+		d.panicLogDir = func() (string, error) { return filepath.Join(dir, "logs"), nil }
+	}
+}
+
+func stateOff() testOption {
+	return func(d *deps) { d.stateDir = func() (string, error) { return "", nil } }
+}
+
+func testAgentSettings(t testing.TB) (string, testOption) {
+	t.Helper()
+	dir := t.TempDir()
+	path := filepath.Join(dir, "claude.json")
+	return path, stateAt(dir)
+}
+
 // Helpers the package's tests share, by what they do.
 
 // --- Workspaces and drivers ---
 
+// fakeReceiver returns the events a test supplies, then closes.
+type fakeReceiver struct{ ch chan agent.Event }
+
+func (f fakeReceiver) URL() string                { return "http://127.0.0.1:9/hook/test" }
+func (f fakeReceiver) Events() <-chan agent.Event { return f.ch }
+func (f fakeReceiver) Close() error               { return nil }
+
 // editing starts the app on a writable copy of the fixture with path open
 // and the editor focused.
-func editing(t *testing.T, path string) (*flatest.Driver[State], string) {
+func editing(t *testing.T, path string, options ...testOption) (*flatest.Driver[State], string) {
 	t.Helper()
 	root := t.TempDir()
 	if err := os.CopyFS(root, os.DirFS(fixture)); err != nil {
 		t.Fatal(err)
 	}
-	d := flatest.Start(App(New(root)), 120)
+	d := flatest.Start(App(testState(t, root, options...)), 120)
 	t.Cleanup(d.Close)
 	d.Settle()
 	selectPath(t, d, path)
@@ -43,9 +168,9 @@ func editing(t *testing.T, path string) (*flatest.Driver[State], string) {
 	return d, root
 }
 
-func launch(t *testing.T, root string) *flatest.Driver[State] {
+func launch(t *testing.T, root string, options ...testOption) *flatest.Driver[State] {
 	t.Helper()
-	d := flatest.Start(App(New(root)), 160)
+	d := flatest.Start(App(testState(t, root, options...)), 160)
 	t.Cleanup(d.Close)
 	d.Settle()
 	return d
@@ -62,20 +187,15 @@ func restoreRoot(t *testing.T, files map[string]string) string {
 	return root
 }
 
-// withState points persistence and settings at the test's own directory.
+// withState returns a temporary directory for tests that keep state across app instances.
 func withState(t *testing.T) string {
 	t.Helper()
-	dir := t.TempDir()
-	oldStateDir, oldConfigPath := stateDir, configPath
-	stateDir = func() (string, error) { return dir, nil }
-	configPath = func() (string, error) { return filepath.Join(dir, "settings.json"), nil }
-	t.Cleanup(func() { stateDir, configPath = oldStateDir, oldConfigPath })
-	return dir
+	return t.TempDir()
 }
 
-func openWorkspace(t *testing.T, root string, width int) *flatest.Driver[State] {
+func openWorkspace(t *testing.T, root string, width int, options ...testOption) *flatest.Driver[State] {
 	t.Helper()
-	d := flatest.Start(App(New(root)), width)
+	d := flatest.Start(App(testState(t, root, options...)), width)
 	t.Cleanup(d.Close)
 	d.Settle()
 	return d
@@ -118,25 +238,18 @@ func gitWorkspace(t *testing.T, committed, changed map[string]string) string {
 // copyFixture is a writable copy of the test project.
 func copyFixture(t *testing.T) string {
 	t.Helper()
-	root := t.TempDir()
+	root := filepath.Join(t.TempDir(), filepath.Base(fixture))
 	if err := os.CopyFS(root, os.DirFS(fixture)); err != nil {
 		t.Fatal(err)
 	}
 	return root
 }
 
-// freshSettings points settings and workspace state at a fresh test directory.
+// freshSettings returns a settings path for a test to inject.
 func freshSettings(t *testing.T) string {
 	t.Helper()
 	dir := t.TempDir()
 	p := filepath.Join(dir, "settings.json")
-	oldConfigPath, oldStateDir := configPath, stateDir
-	configPath = func() (string, error) { return p, nil }
-	stateDir = func() (string, error) { return filepath.Join(dir, "state"), nil }
-	t.Cleanup(func() {
-		configPath, stateDir = oldConfigPath, oldStateDir
-		os.Remove(p)
-	})
 	return p
 }
 
@@ -192,11 +305,10 @@ func semanticFixture() semdiff.Result {
 
 func semanticWorkspace(t *testing.T, result semdiff.Result) (*flatest.Driver[State], *diffView) {
 	t.Helper()
-	useSemanticResult(t, result)
 	root := gitWorkspace(t,
 		map[string]string{"a.go": "func f() int {\n\treturn limit\n}\n"},
 		map[string]string{"a.go": "func f() int {\n\treturn maxItems\n}\n"})
-	d := openWorkspace(t, root, 200)
+	d := openWorkspace(t, root, 200, semanticResult(result))
 	return d, openForDiff(t, d, "a.go")
 }
 
@@ -218,13 +330,6 @@ func openVia(t *testing.T, d *flatest.Driver[State], folders bool, path string) 
 }
 
 // realBranches lets the test see its repository's branches.
-func realBranches(t *testing.T) {
-	t.Helper()
-	old := listBranches
-	listBranches = vcs.ListBranches
-	t.Cleanup(func() { listBranches = old })
-}
-
 func gitIn(t *testing.T, dir string, args ...string) {
 	t.Helper()
 	cmd := exec.Command("git", args...)
@@ -242,16 +347,15 @@ func fakeTerminal(t *testing.T) *terminal {
 }
 
 // fakeStart records what terminals were asked to run, without a process.
-func fakeStart(t *testing.T) *[][]string {
+func fakeStart(t *testing.T) (*[][]string, testOption) {
 	t.Helper()
 	var runs [][]string
-	old := startTerm
-	startTerm = func(argv []string, dir string, env []string, cols, rows int, in *term.Queue) (*term.Proc, error) {
-		runs = append(runs, append([]string{dir}, argv...))
-		return nil, errors.New("no process in tests")
+	return &runs, func(d *deps) {
+		d.startTerm = func(argv []string, dir string, env []string, cols, rows int, in *term.Queue) (*term.Proc, error) {
+			runs = append(runs, append([]string{dir}, argv...))
+			return nil, errors.New("no process in tests")
+		}
 	}
-	t.Cleanup(func() { startTerm = old })
-	return &runs
 }
 
 // withTerminal opens the panel on a process-less terminal whose input
@@ -274,28 +378,29 @@ func withTerminal(t *testing.T, d *flatest.Driver[State]) (*terminal, *term.Queu
 // withShell makes new terminals run script (sh -c) instead of a login
 // shell: the test driver settles background work to completion, so each
 // script must end on its own.
-func withShell(t *testing.T, script string) {
+func withShell(t *testing.T, script string) testOption {
 	t.Helper()
-	old := startTerm
-	startTerm = func(_ []string, dir string, _ []string, cols, rows int, in *term.Queue) (*term.Proc, error) {
-		return term.Start(term.Spec{Argv: []string{"/bin/sh", "-c", script}, Dir: dir, Cols: cols, Rows: rows}, in)
+	return func(d *deps) {
+		d.startTerm = func(_ []string, dir string, _ []string, cols, rows int, in *term.Queue) (*term.Proc, error) {
+			return term.Start(term.Spec{Argv: []string{"/bin/sh", "-c", script}, Dir: dir, Cols: cols, Rows: rows}, in)
+		}
 	}
-	t.Cleanup(func() { startTerm = old })
 }
 
 // withReports makes the next app's receiver deliver events, then end.
-func withReports(t *testing.T, events ...agent.Event) {
+func withReports(t *testing.T, events ...agent.Event) testOption {
 	t.Helper()
-	old := listenAgents
-	listenAgents = func() (receiver, error) {
-		ch := make(chan agent.Event, len(events))
-		for _, e := range events {
-			ch <- e
+	copyEvents := append([]agent.Event(nil), events...)
+	return func(d *deps) {
+		d.listenAgents = func() (receiver, error) {
+			ch := make(chan agent.Event, len(copyEvents))
+			for _, e := range copyEvents {
+				ch <- e
+			}
+			close(ch)
+			return fakeReceiver{ch}, nil
 		}
-		close(ch)
-		return fakeReceiver{ch}, nil
 	}
-	t.Cleanup(func() { listenAgents = old })
 }
 
 func hookReport(name, session, terminal string, sec int, kv ...string) agent.Event {

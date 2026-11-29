@@ -23,22 +23,24 @@ var testFonts = []window.FontFamily{
 }
 
 // fakeFonts makes fams the installed font families and counts the reads.
-func fakeFonts(t *testing.T, fams []window.FontFamily) *atomic.Int32 {
+func fakeFonts(t *testing.T, fams []window.FontFamily) (*atomic.Int32, testOption, func([]window.FontFamily)) {
 	t.Helper()
 	var reads atomic.Int32
-	old := installedFonts
-	installedFonts = func() []window.FontFamily {
-		reads.Add(1)
-		return append([]window.FontFamily(nil), fams...)
+	items := append([]window.FontFamily(nil), fams...)
+	option := func(d *deps) {
+		d.installedFonts = func() []window.FontFamily {
+			reads.Add(1)
+			return append([]window.FontFamily(nil), items...)
+		}
 	}
-	t.Cleanup(func() { installedFonts = old })
-	return &reads
+	set := func(next []window.FontFamily) { items = append([]window.FontFamily(nil), next...) }
+	return &reads, option, set
 }
 
 // fontSettings opens Settings with the fonts read, the page all in view.
-func fontSettings(t *testing.T) *flatest.Driver[State] {
+func fontSettings(t *testing.T, options ...testOption) *flatest.Driver[State] {
 	t.Helper()
-	d, _ := editing(t, "long.txt")
+	d, _ := editing(t, "long.txt", options...)
 	d.Send(cmdKey(','))
 	d.Resize(120, 72)
 	d.Settle()
@@ -55,10 +57,11 @@ func fontNames(s *State) []string {
 	return out
 }
 
+// Kept serial: the terminal test host shares one cell palette.
 func TestCodeFontPickerListsMonospacedFamilies(t *testing.T) {
 	path := freshSettings(t)
-	fakeFonts(t, testFonts)
-	d := fontSettings(t)
+	_, fontOption, _ := fakeFonts(t, testFonts)
+	d := fontSettings(t, settingsAt(path), fontOption)
 	s := d.State()
 	s.settings.group = "editor"
 	d.Settle()
@@ -113,10 +116,11 @@ func TestCodeFontPickerListsMonospacedFamilies(t *testing.T) {
 	}
 }
 
+// Kept serial: the terminal test host shares one cell palette.
 func TestInterfaceFontPickerKeyboardAndMouse(t *testing.T) {
 	path := freshSettings(t)
-	fakeFonts(t, testFonts)
-	d := fontSettings(t)
+	_, fontOption, _ := fakeFonts(t, testFonts)
+	d := fontSettings(t, settingsAt(path), fontOption)
 	s := d.State()
 	nth(t, d, "System ▾", 0)
 	if s.settings.fontPick.key != keyFont || strings.Contains(frameText(d.Frame()), "Show all fonts") {
@@ -171,13 +175,13 @@ func TestInterfaceFontPickerKeyboardAndMouse(t *testing.T) {
 }
 
 func TestFontPickerScrollsAndFiltersToNothing(t *testing.T) {
-	freshSettings(t)
+	t.Parallel()
 	var many []window.FontFamily
 	for _, c := range "ABCDEFGHIJKLMNOPQRST" {
 		many = append(many, window.FontFamily{Name: "Font " + string(c)})
 	}
-	fakeFonts(t, many)
-	d := fontSettings(t)
+	_, fontOption, _ := fakeFonts(t, many)
+	d := fontSettings(t, fontOption)
 	s := d.State()
 	nth(t, d, "System ▾", 0)
 	p := &s.settings.fontPick
@@ -205,13 +209,14 @@ func TestFontPickerScrollsAndFiltersToNothing(t *testing.T) {
 	}
 }
 
+// Kept serial: the terminal test host shares one cell palette.
 func TestMissingFontWarnsAndStaysSaved(t *testing.T) {
 	path := freshSettings(t)
 	if err := config.Save(path, config.Settings{Appearance: config.Appearance{Font: "Gone Sans", CodeFont: "menlo"}}); err != nil {
 		t.Fatal(err)
 	}
-	reads := fakeFonts(t, testFonts)
-	d, _ := editing(t, "long.txt")
+	reads, fontOption, setFonts := fakeFonts(t, testFonts)
+	d, _ := editing(t, "long.txt", settingsAt(path), fontOption)
 	// A font is set, so the list is read at startup: the window falls back
 	// for the missing family at once, and names the installed one as set.
 	if reads.Load() != 1 {
@@ -247,7 +252,7 @@ func TestMissingFontWarnsAndStaysSaved(t *testing.T) {
 		t.Fatalf("saved %+v", c.Appearance)
 	}
 	// Installed later: the next read clears the warning.
-	fakeFonts(t, append(append([]window.FontFamily(nil), testFonts...), window.FontFamily{Name: "Gone Sans"}))
+	setFonts(append(append([]window.FontFamily(nil), testFonts...), window.FontFamily{Name: "Gone Sans"}))
 	nth(t, d, "Gone Sans ▾", 0)
 	d.Send(key(flatte.KeyEscape))
 	if strings.Contains(frameText(d.Frame()), "Not installed") {
@@ -260,10 +265,11 @@ func TestMissingFontWarnsAndStaysSaved(t *testing.T) {
 
 // TestFontFieldsWithoutAFontList: where the fonts cannot be listed (a
 // terminal off macOS), the settings stay typed names, and nothing warns.
+// Kept serial: the terminal test host shares one cell palette.
 func TestFontFieldsWithoutAFontList(t *testing.T) {
 	path := freshSettings(t)
-	reads := fakeFonts(t, nil)
-	d, _ := editing(t, "long.txt")
+	reads, fontOption, _ := fakeFonts(t, nil)
+	d, _ := editing(t, "long.txt", settingsAt(path), fontOption)
 	if reads.Load() != 0 {
 		t.Fatalf("fonts read %d times at startup with none set", reads.Load())
 	}
@@ -291,10 +297,11 @@ func TestFontFieldsWithoutAFontList(t *testing.T) {
 
 // TestFontsArriveWhileTyping: a field being typed in when the list arrives
 // is committed, not left with the keyboard under a picker's button.
+// Kept serial: the terminal test host shares one cell palette.
 func TestFontsArriveWhileTyping(t *testing.T) {
 	path := freshSettings(t)
-	fakeFonts(t, testFonts)
-	d, _ := editing(t, "long.txt")
+	_, fontOption, _ := fakeFonts(t, testFonts)
+	d, _ := editing(t, "long.txt", settingsAt(path), fontOption)
 	s := d.State()
 	s.settings.field = keyFont
 	s.settings.font.InsertText("Arial")
@@ -309,6 +316,7 @@ func TestFontsArriveWhileTyping(t *testing.T) {
 }
 
 func TestFontRanking(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		key, query string
 		all        bool
@@ -340,7 +348,7 @@ func TestFontRanking(t *testing.T) {
 // Penne ships its code and terminal font: a window draws in it whatever
 // the Mac has, and the pickers list it; a terminal keeps its own look.
 func TestTheShippedFontIsTheDefault(t *testing.T) {
-	freshSettings(t)
+	t.Parallel()
 	d, _ := editing(t, "long.txt")
 	s := d.State()
 	if th := s.settings.frameTheme(true); th == nil || th.MonoFont != fonts.Mono || th.TerminalFont != "" {

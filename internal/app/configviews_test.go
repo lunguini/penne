@@ -9,6 +9,7 @@ import (
 )
 
 func TestConfigDiffOverviewShowsValuesAndJumps(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		path, before, after, want string
 	}{
@@ -33,6 +34,7 @@ func TestConfigDiffOverviewShowsValuesAndJumps(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.path, func(t *testing.T) {
+			t.Parallel()
 			root := gitWorkspace(t, map[string]string{tc.path: tc.before}, map[string]string{tc.path: tc.after})
 			d := openWorkspace(t, root, 200)
 			dv := openForDiff(t, d, tc.path)
@@ -53,6 +55,7 @@ func TestConfigDiffOverviewShowsValuesAndJumps(t *testing.T) {
 }
 
 func TestChangedFilesListsConfigValuesAndCapsRows(t *testing.T) {
+	t.Parallel()
 	var before, after strings.Builder
 	before.WriteString("{\n  \"production\": {\n")
 	after.WriteString("{\n  \"production\": {\n")
@@ -97,6 +100,7 @@ func TestChangedFilesListsConfigValuesAndCapsRows(t *testing.T) {
 }
 
 func TestChangedFileConfigPathClickJumpsToItsLine(t *testing.T) {
+	t.Parallel()
 	root := gitWorkspace(t,
 		map[string]string{"settings.json": "{\n  \"production\": {\n    \"pool_size\": 5\n  }\n}\n"},
 		map[string]string{"settings.json": "{\n  \"production\": {\n    \"pool_size\": 20\n  }\n}\n"})
@@ -119,6 +123,7 @@ func TestChangedFileConfigPathClickJumpsToItsLine(t *testing.T) {
 }
 
 func TestConfigDiffOverviewCapsRowsAndOpensPicker(t *testing.T) {
+	t.Parallel()
 	var before, after strings.Builder
 	before.WriteString("{\n")
 	after.WriteString("{\n")
@@ -156,6 +161,7 @@ func TestConfigDiffOverviewCapsRowsAndOpensPicker(t *testing.T) {
 }
 
 func TestConfigDiffFallbackShowsPlainText(t *testing.T) {
+	t.Parallel()
 	root := gitWorkspace(t,
 		map[string]string{"broken.yaml": "value: |\n  old\n"},
 		map[string]string{"broken.yaml": "value: |\n  new\n"})

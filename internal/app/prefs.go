@@ -2,7 +2,6 @@ package app
 
 import (
 	"fmt"
-	"os"
 	"path"
 	"path/filepath"
 	"slices"
@@ -211,9 +210,6 @@ func validPattern(p string) bool {
 	return p != "" && err == nil
 }
 
-// homeDir is the user's home folder; tests point it elsewhere.
-var homeDir = os.UserHomeDir
-
 // termStartDir is where a new terminal starts, as set: the project's
 // folder, the shown file's, or home. Either falls back to the project's.
 func (s *State) termStartDir() string {
@@ -223,7 +219,7 @@ func (s *State) termStartDir() string {
 			return filepath.Dir(onDisk(s.rootAbs(), s.currentFile().path))
 		}
 	case config.StartHome:
-		if h, err := homeDir(); err == nil && h != "" {
+		if h, err := s.deps.homeDir(); err == nil && h != "" {
 			return h
 		}
 	}

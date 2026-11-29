@@ -229,17 +229,15 @@ func (s *State) scrollSettings(m flatte.MouseEvent) {
 	s.glideBy(&s.settings.scroll, m, idSettingsView, idSettingsContent)
 }
 
-// configPath is where settings live; tests point it elsewhere.
-var configPath = config.Path
-
 // loadSettings reads the settings off the loop at startup.
 func (s *State) loadSettings(fx flatte.Effects[State]) {
-	if p, err := configPath(); err == nil {
+	path := s.deps.configPath
+	if p, err := path(); err == nil {
 		s.settings.path = p
 	}
 	flatte.Go(fx, "settings.load",
 		func(context.Context) (config.Settings, error) {
-			p, err := configPath()
+			p, err := path()
 			if err != nil {
 				return config.Settings{}, err
 			}
@@ -310,10 +308,11 @@ func sizeOf(key string) textSize {
 func (s *State) saveSettings(fx flatte.Effects[State]) {
 	c := s.settings.cfg
 	c.LanguageExtensions = cloneStringMap(c.LanguageExtensions)
+	path := s.deps.configPath
 	ticket := writes.ticket()
 	flatte.Go(fx, "settings.save",
 		func(context.Context) (struct{}, error) {
-			p, err := configPath()
+			p, err := path()
 			if err != nil {
 				return struct{}{}, err
 			}

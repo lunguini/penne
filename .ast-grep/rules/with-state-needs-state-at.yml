@@ -1,0 +1,10 @@
+id: with-state-needs-state-at
+language: go
+severity: error
+message: withState only makes a folder; pass it to the State with stateAt(dir).
+rule:
+  kind: expression_statement
+  has:
+    pattern: withState($T)
+files:
+  - internal/app/*_test.go

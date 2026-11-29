@@ -27,9 +27,10 @@ func dragFrom(d *flatest.Driver[State], x0, y0, x1, y1 int) {
 // The editor splits right and down, nested; ⌘1… follow reading order; a
 // held border resizes; the layout comes back after a relaunch.
 func TestEditorSplitsNestAndResize(t *testing.T) {
-	withState(t)
+	t.Parallel()
+	dir := withState(t)
 	root := restoreRoot(t, map[string]string{"a.txt": numbered(40, nil), "b.txt": "b\n", "c.txt": "c\n"})
-	d := launch(t, root)
+	d := launch(t, root, stateAt(dir))
 	d.Resize(160, 50)
 	openAll(t, d, "a.txt")
 	s := d.State()
@@ -63,7 +64,7 @@ func TestEditorSplitsNestAndResize(t *testing.T) {
 	// Relaunch: the same arrangement and shares.
 	want := s.splits
 	d.Send(flatte.QuitRequest{})
-	d = launch(t, root)
+	d = launch(t, root, stateAt(dir))
 	if got := d.State().splits; !splitsEqual(got, want) || len(d.State().panes) != 3 {
 		t.Fatalf("after relaunch %+v, want %+v", got, want)
 	}
@@ -84,7 +85,7 @@ func splitsEqual(a, b splitBox) bool {
 // A tab dragged onto a pane's edge makes a split there with it; dragged
 // into another pane, it moves there, and a pane left without tabs closes.
 func TestDraggingATabSplitsAndMoves(t *testing.T) {
-	withState(t)
+	t.Parallel()
 	root := restoreRoot(t, map[string]string{"a.txt": "a\n", "b.txt": "b\n", "c.txt": "c\n"})
 	d := launch(t, root)
 	d.Resize(160, 50)
@@ -123,6 +124,7 @@ func TestDraggingATabSplitsAndMoves(t *testing.T) {
 // Panes whose files were never opened (restored tabs load lazily) still
 // show their tabs and their file after a tab drop, never the welcome view.
 func TestDroppedTabsLeaveNoPaneOnTheWelcome(t *testing.T) {
+	t.Parallel()
 	dir := withState(t)
 	root := restoreRoot(t, map[string]string{"a.txt": "a\n", "b.txt": "b\n", "c.txt": "c\n"})
 	abs, _ := filepath.Abs(root)
@@ -131,7 +133,7 @@ func TestDroppedTabsLeaveNoPaneOnTheWelcome(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	d := launch(t, root)
+	d := launch(t, root, stateAt(dir))
 	d.Resize(160, 50)
 	s := d.State()
 	if s.currentFile().path != "c.txt" || s.files["a.txt"] != nil {
@@ -161,7 +163,7 @@ func TestDroppedTabsLeaveNoPaneOnTheWelcome(t *testing.T) {
 // Only the focused pane's active tab carries the accent edge; the other
 // panes', and the editor's when focus is elsewhere, are neutral.
 func TestOnlyTheFocusedPanesTabIsAccented(t *testing.T) {
-	withState(t)
+	t.Parallel()
 	root := restoreRoot(t, map[string]string{"a.txt": "a\n"})
 	d := launch(t, root)
 	openAll(t, d, "a.txt")
@@ -195,7 +197,7 @@ func TestOnlyTheFocusedPanesTabIsAccented(t *testing.T) {
 }
 
 func TestSplitPaneCaretFollowsTextEditedInOtherPane(t *testing.T) {
-	withState(t)
+	t.Parallel()
 	root := restoreRoot(t, map[string]string{"a.txt": "alpha beta omega\n"})
 	d := launch(t, root)
 	openAll(t, d, "a.txt")
@@ -244,9 +246,9 @@ func TestSplitPaneCaretFollowsTextEditedInOtherPane(t *testing.T) {
 }
 
 func TestPaneActivationStartsANewUndoStep(t *testing.T) {
-	withState(t)
+	dir := withState(t)
 	root := restoreRoot(t, map[string]string{"a.txt": "abc\n"})
-	d := launch(t, root)
+	d := launch(t, root, stateAt(dir))
 	openAll(t, d, "a.txt")
 	s := d.State()
 	d.Send(cmdChord('\\'))
@@ -265,7 +267,7 @@ func TestPaneActivationStartsANewUndoStep(t *testing.T) {
 }
 
 func TestSplitPanesKeepIndependentCaretsAndScroll(t *testing.T) {
-	withState(t)
+	t.Parallel()
 	root := restoreRoot(t, map[string]string{"a.txt": numbered(100, nil)})
 	d := launch(t, root)
 	d.Resize(160, 50)
@@ -290,7 +292,7 @@ func TestSplitPanesKeepIndependentCaretsAndScroll(t *testing.T) {
 }
 
 func TestTrashClosesTabShownInInactivePane(t *testing.T) {
-	withState(t)
+	t.Parallel()
 	root := restoreRoot(t, map[string]string{"a.txt": "a\n", "b.txt": "b\n"})
 	d := launch(t, root)
 	openAll(t, d, "a.txt", "b.txt", "a.txt")
@@ -317,7 +319,7 @@ func TestTrashClosesTabShownInInactivePane(t *testing.T) {
 // pane shows all its lines beside two stacked ones, and a pane's scroll
 // place survives a visit to a pane of another height.
 func TestPanesDrawAtTheirOwnSize(t *testing.T) {
-	withState(t)
+	t.Parallel()
 	root := restoreRoot(t, map[string]string{"a.txt": numbered(100, nil), "b.txt": "b\nb\nb\n"})
 	d := launch(t, root)
 	d.Resize(160, 50)

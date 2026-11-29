@@ -47,6 +47,7 @@ func (p Pane) String() string {
 // State is the whole application state.
 type State struct {
 	root                  string
+	deps                  deps
 	autoSaving            autoSave // the pending auto-save after a delay
 	appearance            flatte.Appearance
 	focus                 flatui.FocusRing
@@ -155,7 +156,7 @@ type State struct {
 
 // New returns the state for a workspace rooted at root.
 func New(root string) *State {
-	s := &State{root: root, appearance: flatte.AppearanceDark, dirs: map[string]bool{}, scanning: true, files: map[string]*openFile{}, wraps: &wrapCache{}, diffs: map[string]*diffView{}, changes: map[string]*changeList{}, panes: []editorPaneState{{viewID: 1}}, wide: true}
+	s := &State{root: root, deps: defaultDeps(), appearance: flatte.AppearanceDark, dirs: map[string]bool{}, scanning: true, files: map[string]*openFile{}, wraps: &wrapCache{}, diffs: map[string]*diffView{}, changes: map[string]*changeList{}, panes: []editorPaneState{{viewID: 1}}, wide: true}
 	s.focus.SetCount(int(paneCount))
 	return s
 }

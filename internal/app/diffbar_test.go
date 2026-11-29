@@ -24,6 +24,7 @@ func nodeByID(root layout.Node, id string) layout.Node {
 	return nil
 }
 
+// Kept serial: the terminal test host shares one cell palette.
 func TestDiffBarFitsAsItsPaneShrinks(t *testing.T) {
 	root := gitWorkspace(t,
 		map[string]string{"a.go": "package a\n\nfunc value() int { return 1 }\n"},
@@ -31,8 +32,9 @@ func TestDiffBarFitsAsItsPaneShrinks(t *testing.T) {
 
 	for _, graphical := range []bool{false, true} {
 		t.Run(map[bool]string{false: "terminal", true: "window"}[graphical], func(t *testing.T) {
+			t.Parallel()
 			widths := []int{200, 120, 90, 72, 56, 40, 32}
-			d := flatest.StartWith(App(New(root)), flatest.Options{Width: 200, Height: 32, Graphical: graphical})
+			d := flatest.StartWith(App(testState(t, root)), flatest.Options{Width: 200, Height: 32, Graphical: graphical})
 			t.Cleanup(d.Close)
 			d.Settle()
 			openForDiff(t, d, "a.go")
@@ -103,10 +105,11 @@ func TestDiffBarFitsAsItsPaneShrinks(t *testing.T) {
 }
 
 func TestDiffBarOverflowMenuClosesWithEscapeAndOutsideClick(t *testing.T) {
+	t.Parallel()
 	root := gitWorkspace(t,
 		map[string]string{"a.go": "package a\n\nfunc value() int { return 1 }\n"},
 		map[string]string{"a.go": "package a\n\nfunc value() int { return 2 }\n"})
-	d := flatest.StartWith(App(New(root)), flatest.Options{Width: 200, Height: 32})
+	d := flatest.StartWith(App(testState(t, root)), flatest.Options{Width: 200, Height: 32})
 	t.Cleanup(d.Close)
 	d.Settle()
 	openForDiff(t, d, "a.go")

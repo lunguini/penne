@@ -17,6 +17,7 @@ func termWheel(s *State, b flatte.MouseButton, mod flatte.Mod) flatte.MouseEvent
 }
 
 func TestTerminalWheelScrollsBack(t *testing.T) {
+	t.Parallel()
 	d, _ := editing(t, "long.txt")
 	s := d.State()
 	tm, _ := withTerminal(t, d)
@@ -53,6 +54,7 @@ func TestTerminalWheelScrollsBack(t *testing.T) {
 }
 
 func TestTerminalViewStaysOnItsLinesAtScrollbackLimit(t *testing.T) {
+	t.Parallel()
 	tm := &terminal{screen: term.NewScreen(20, 3, term.NewQueue())}
 	defer tm.screen.Close()
 	tm.screen.SetScrollback(10)
@@ -84,6 +86,7 @@ func TestTerminalViewStaysOnItsLinesAtScrollbackLimit(t *testing.T) {
 }
 
 func TestTerminalHistoryResetClearsSelection(t *testing.T) {
+	t.Parallel()
 	for _, reset := range []string{"\x1b[3J", "\x1b[?1049h\x1b[?1049l"} {
 		tm := &terminal{screen: term.NewScreen(20, 3, term.NewQueue())}
 		t.Cleanup(tm.screen.Close)
@@ -101,6 +104,7 @@ func TestTerminalHistoryResetClearsSelection(t *testing.T) {
 // A program that asked for the mouse gets the wheel and clicks; Shift
 // keeps them for scrolling back.
 func TestTerminalMouseGoesToTheProgram(t *testing.T) {
+	t.Parallel()
 	d, _ := editing(t, "long.txt")
 	s := d.State()
 	tm, q := withTerminal(t, d)
@@ -130,6 +134,7 @@ func TestTerminalMouseGoesToTheProgram(t *testing.T) {
 // A full-screen program without mouse support gets arrow keys for the
 // wheel.
 func TestTerminalWheelInAFullScreenProgramSendsArrows(t *testing.T) {
+	t.Parallel()
 	d, _ := editing(t, "long.txt")
 	s := d.State()
 	tm, q := withTerminal(t, d)
@@ -167,6 +172,7 @@ func readQueue(q *term.Queue, want string) string {
 // A drag in the terminal selects text (into the scrollback when it runs
 // off the top), a click clears it, and typing clears it too.
 func TestTerminalDragSelects(t *testing.T) {
+	t.Parallel()
 	d, _ := editing(t, "long.txt")
 	s := d.State()
 	tm, _ := withTerminal(t, d)
@@ -217,6 +223,7 @@ func TestTerminalDragSelects(t *testing.T) {
 
 // The terminal's scroll bar drags through the history.
 func TestTerminalScrollBarDrags(t *testing.T) {
+	t.Parallel()
 	d, _ := editing(t, "long.txt")
 	s := d.State()
 	tm, _ := withTerminal(t, d)

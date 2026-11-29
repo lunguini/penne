@@ -87,6 +87,7 @@ func untipped(n layout.Node, out map[string]bool) {
 // main window with a terminal, the replace bar, a diff, the changed files
 // and Settings.
 func TestIconControlsHaveTooltips(t *testing.T) {
+	t.Parallel()
 	missing := map[string]bool{}
 	look := func(d *flatest.Driver[State]) {
 		d.Settle()

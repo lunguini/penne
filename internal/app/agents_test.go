@@ -12,13 +12,14 @@ import (
 )
 
 func TestAgentsPaneShowsReportedSessions(t *testing.T) {
-	withReports(t,
+	t.Parallel()
+	reports := withReports(t,
 		hookReport("UserPromptSubmit", "busy", "0", 1, "prompt", "refactor the lexer"),
 		hookReport("PreToolUse", "busy", "0", 2, "tool_name", "Edit"),
 		hookReport("UserPromptSubmit", "asks", "1", 3, "prompt", "run the migration"),
 		hookReport("PermissionRequest", "asks", "1", 4, "tool_name", "Bash"),
 	)
-	d := flatest.Start(App(New(copyFixture(t))), 140)
+	d := flatest.Start(App(testState(t, copyFixture(t), reports)), 140)
 	t.Cleanup(d.Close)
 	d.Settle()
 	s := d.State()
@@ -47,7 +48,8 @@ func TestAgentsPaneShowsReportedSessions(t *testing.T) {
 }
 
 func TestTerminalsGetTheHookEnvironment(t *testing.T) {
-	d := flatest.Start(App(New(copyFixture(t))), 120)
+	t.Parallel()
+	d := flatest.Start(App(testState(t, copyFixture(t))), 120)
 	t.Cleanup(d.Close)
 	d.Settle()
 	env := strings.Join(d.State().termEnv(4), " ")
@@ -57,10 +59,11 @@ func TestTerminalsGetTheHookEnvironment(t *testing.T) {
 }
 
 func TestConnectClaudeAsksThenInstalls(t *testing.T) {
-	path, _ := settingsPath()
+	t.Parallel()
+	path, pathDeps := testAgentSettings(t)
 	os.Remove(path)
 	t.Cleanup(func() { os.Remove(path); os.Remove(path + ".penne-backup") })
-	d := flatest.Start(App(New(copyFixture(t))), 140)
+	d := flatest.Start(App(testState(t, copyFixture(t), pathDeps)), 140)
 	t.Cleanup(d.Close)
 	d.Settle()
 	s := d.State()

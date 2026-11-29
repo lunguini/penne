@@ -13,8 +13,8 @@ import (
 // tabs after it one by one, whatever their names' lengths; leaving the strip
 // lets the widths go.
 func TestClosingTabsWithoutMoving(t *testing.T) {
+	t.Parallel()
 	for _, crowded := range []bool{false, true} {
-		withState(t)
 		files := map[string]string{}
 		var names []string
 		n := 6
@@ -73,7 +73,7 @@ func TestClosingTabsWithoutMoving(t *testing.T) {
 
 // Keys, presses elsewhere and new tabs let go; a close by key never holds.
 func TestHeldTabsLetGo(t *testing.T) {
-	withState(t)
+	t.Parallel()
 	d := launch(t, restoreRoot(t, map[string]string{"a.txt": "a\n", "b.txt": "b\n", "c.txt": "c\n", "d.txt": "d\n"}))
 	d.Resize(160, 40)
 	s := d.State()
@@ -101,6 +101,7 @@ func TestHeldTabsLetGo(t *testing.T) {
 
 // Terminal tabs hold the same way, each pane's strip on its own.
 func TestClosingTerminalTabsWithoutMoving(t *testing.T) {
+	t.Parallel()
 	d, s := termDriver(t)
 	d.Resize(300, 50)
 	for range 4 {

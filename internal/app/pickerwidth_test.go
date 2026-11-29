@@ -57,6 +57,7 @@ func checkPickerWidth(t *testing.T, s *State, id string, centered bool) {
 }
 
 func TestQuickOpenIsAtMost520PointsWide(t *testing.T) {
+	t.Parallel()
 	d := started(t)
 	d.Send(cmdKey('p'))
 	if !d.State().quick.open {
@@ -66,7 +67,7 @@ func TestQuickOpenIsAtMost520PointsWide(t *testing.T) {
 }
 
 func TestLanguagePickerIsAtMost520PointsWide(t *testing.T) {
-	withState(t)
+	t.Parallel()
 	root := restoreRoot(t, map[string]string{"sample.go": "package main\n"})
 	d := launch(t, root)
 	openAll(t, d, "sample.go")
@@ -78,6 +79,7 @@ func TestLanguagePickerIsAtMost520PointsWide(t *testing.T) {
 }
 
 func TestSymbolPickerIsAtMost520PointsWide(t *testing.T) {
+	t.Parallel()
 	result := semanticFixture()
 	result.Symbols = nil
 	for i := range overviewMax + 2 {

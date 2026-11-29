@@ -17,6 +17,7 @@ import (
 var changedFilesKey = flatte.KeyEvent{Key: flatte.KeyCharacter, Rune: 'd', Mod: flatte.ModSuper | flatte.ModShift | flatte.ModAlt}
 
 func TestChangedFilesListsTheWorkspaceAndOpensEachDiff(t *testing.T) {
+	t.Parallel()
 	root := gitWorkspace(t,
 		map[string]string{"a.txt": numbered(10, nil), "c.txt": "gone\n"},
 		map[string]string{"a.txt": numbered(10, map[int]string{5: "five"}), "b.txt": "new\nfile\n"})
@@ -56,6 +57,7 @@ func TestChangedFilesListsTheWorkspaceAndOpensEachDiff(t *testing.T) {
 }
 
 func TestChangedFilesRefreshAndEmpty(t *testing.T) {
+	t.Parallel()
 	root := gitWorkspace(t, map[string]string{"a.txt": "a\n"}, nil)
 	d := openWorkspace(t, root, 160)
 	d.Send(changedFilesKey)
@@ -78,6 +80,7 @@ func TestChangedFilesRefreshAndEmpty(t *testing.T) {
 }
 
 func TestChangedFilesOutsideARepository(t *testing.T) {
+	t.Parallel()
 	d := openWorkspace(t, t.TempDir(), 120)
 	d.Send(changedFilesKey)
 	d.Settle()
@@ -103,12 +106,13 @@ func agentWorktree(t *testing.T) (root, wt string) {
 }
 
 func TestAgentSessionChangesSinceItsBranchBegan(t *testing.T) {
+	t.Parallel()
 	root, wt := agentWorktree(t)
-	withReports(t, hookReport("UserPromptSubmit", "s1", "", 1, "cwd", wt, "prompt", "add new.go"), hookReport("Stop", "s1", "", 1, "cwd", wt))
+	reports := withReports(t, hookReport("UserPromptSubmit", "s1", "", 1, "cwd", wt, "prompt", "add new.go"), hookReport("Stop", "s1", "", 1, "cwd", wt))
 	// Later reports arrive on F12: the driver settles a stream to its end,
 	// so a test cannot hold one open.
 	var later []agent.Event
-	app := App(New(root))
+	app := App(testState(t, root, reports))
 	handle := app.Handle
 	app.Handle = func(s *State, ev flatte.Event, fx flatte.Effects[State]) {
 		if k, ok := ev.(flatte.KeyEvent); ok && k.Key == flatte.KeyF12 {
@@ -177,6 +181,7 @@ func TestAgentSessionChangesSinceItsBranchBegan(t *testing.T) {
 }
 
 func TestChangeRowsUseWorkspacePathsInside(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	in := changeRows(vcs.ChangeSet{Top: root, Files: []vcs.Change{{Path: "x/a.go"}}}, root)
 	out := changeRows(vcs.ChangeSet{Top: root, Files: []vcs.Change{{Path: "x/a.go"}}}, filepath.Join(root, "y"))
@@ -186,17 +191,18 @@ func TestChangeRowsUseWorkspacePathsInside(t *testing.T) {
 }
 
 func TestSessionInTheWorkspaceListsOnlyItsOwnFiles(t *testing.T) {
+	t.Parallel()
 	root := gitWorkspace(t,
 		map[string]string{"a.txt": "a\n", "b.txt": "b\n"},
 		map[string]string{"a.txt": "agent\n", "b.txt": "mine\n"})
-	withReports(t,
+	reports := withReports(t,
 		hookReport("UserPromptSubmit", "busy", "", 1, "cwd", root, "prompt", "edit a"),
 		agent.Event{Name: "PostToolUse", At: time.Unix(2, 0), Payload: map[string]any{
 			"hook_event_name": "PostToolUse", "session_id": "busy", "cwd": root, "tool_name": "Edit",
 			"tool_input": map[string]any{"file_path": filepath.Join(root, "a.txt")}}},
 		hookReport("UserPromptSubmit", "idle", "", 3, "cwd", root, "prompt", "just asking"),
 	)
-	d := openWorkspace(t, root, 200)
+	d := openWorkspace(t, root, 200, reports)
 	text := frameText(d.Frame())
 	if n := strings.Count(text, "±"); n != 1 {
 		t.Fatalf("%d changes buttons, want 1 (the session that changed nothing has none):\n%s", n, text)

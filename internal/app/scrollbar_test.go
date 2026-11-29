@@ -9,6 +9,7 @@ import (
 // The scroll bar sits right of the code: a press scrolls the view there,
 // holding it follows the pointer (even off the bar), and the cursor stays.
 func TestEditorScrollBar(t *testing.T) {
+	t.Parallel()
 	d, _ := editing(t, "long.txt") // 60 lines, more than the view shows
 	s := d.State()
 	r, ok := s.rects[idEditorBar]
@@ -52,6 +53,7 @@ func TestEditorScrollBar(t *testing.T) {
 // A file the view holds has a bar with no thumb, and pressing it does
 // nothing.
 func TestEditorScrollBarWhenTheFileFits(t *testing.T) {
+	t.Parallel()
 	d, _ := editing(t, "README.md")
 	s := d.State()
 	if s.currentFile().doc.Lines() >= s.editorRows {

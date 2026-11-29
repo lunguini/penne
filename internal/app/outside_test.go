@@ -15,11 +15,12 @@ import (
 )
 
 func TestOutsideFileOpensEditsSavesAndDiffs(t *testing.T) {
-	withState(t)
+	t.Parallel()
+	dir := withState(t)
 	root := gitWorkspace(t, map[string]string{"a.txt": "a\n"}, nil)
 	lib, _ := filepath.EvalSymlinks(gitWorkspace(t, map[string]string{"sub/x.txt": "one\ntwo\nthree\n"}, nil))
 	x := filepath.Join(lib, "sub", "x.txt")
-	d := launch(t, root)
+	d := launch(t, root, stateAt(dir))
 	d.Resize(160, 40)
 	s := d.State()
 	s.jumps = map[string]place{x: {path: x, line: 2, col: 2}}
@@ -57,13 +58,14 @@ func TestOutsideFileOpensEditsSavesAndDiffs(t *testing.T) {
 
 	// It comes back after a relaunch.
 	d.Send(flatte.QuitRequest{})
-	d = launch(t, root)
+	d = launch(t, root, stateAt(dir))
 	if s = d.State(); s.tabIndex(x) < 0 || s.currentFile().path != x || !s.currentFile().ready() {
 		t.Errorf("after a relaunch: %v, shows %q", s.activeTabs(), s.currentFile().path)
 	}
 }
 
 func TestWorktreeFileSaysItsBranch(t *testing.T) {
+	t.Parallel()
 	root := gitWorkspace(t, map[string]string{"a.txt": "a\n"}, nil)
 	root, _ = filepath.EvalSymlinks(root)
 	for _, tree := range []string{filepath.Join(t.TempDir(), "wt"), filepath.Join(root, "trees", "in")} {
@@ -76,7 +78,7 @@ func TestWorktreeFileSaysItsBranch(t *testing.T) {
 		if !o.Linked || o.Branch != branch || o.Repo != filepath.Base(root) {
 			t.Errorf("%s: %+v", p, o)
 		}
-		s := New(root)
+		s := testState(t, root)
 		s.files[p] = &openFile{path: p, origin: o}
 		if got, want := s.tabName(p), "a.txt · "+filepath.Base(root)+" ⎇ "+branch; got != want {
 			t.Errorf("tab %q, want %q", got, want)
@@ -88,6 +90,7 @@ func TestWorktreeFileSaysItsBranch(t *testing.T) {
 }
 
 func TestNameIn(t *testing.T) {
+	t.Parallel()
 	root, out := t.TempDir(), t.TempDir()
 	os.WriteFile(filepath.Join(root, "a"), nil, 0o644)
 	os.WriteFile(filepath.Join(out, "b"), nil, 0o644)
@@ -106,6 +109,7 @@ func TestNameIn(t *testing.T) {
 }
 
 func TestLinkSearch(t *testing.T) {
+	t.Parallel()
 	root := gitWorkspace(t, map[string]string{"main.go": "m\n", "deep/in/util.go": "u\n"}, nil)
 	lib := gitWorkspace(t, map[string]string{"main.go": "m\n", "window/theme.go": "t\n"}, nil)
 	loose := filepath.Join(t.TempDir(), "notes", "n.md")
@@ -143,7 +147,7 @@ func TestLinkSearch(t *testing.T) {
 
 // Opening a file again asks when the disk has another version.
 func TestOpenAtChecksTheDisk(t *testing.T) {
-	withState(t)
+	t.Parallel()
 	root := restoreRoot(t, map[string]string{"a.txt": "one\n"})
 	d := launch(t, root)
 	d.Resize(120, 40)

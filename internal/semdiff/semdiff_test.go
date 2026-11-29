@@ -15,7 +15,11 @@ import (
 
 func compareText(lang, a, b string) Result {
 	al, bl := strings.Split(a, "\n"), strings.Split(b, "\n")
-	return Compare(context.Background(), lang, al, bl, diff.Lines(al, bl))
+	return compareTest(context.Background(), lang, al, bl, diff.Lines(al, bl))
+}
+
+func compareTest(ctx context.Context, lang string, a, b []string, ops []diff.Op) Result {
+	return compareWithTimeouts(ctx, lang, a, b, ops, 30*time.Second, 30*time.Second)
 }
 
 func TestAmbiguousChangesKeepTextDiff(t *testing.T) {
@@ -237,7 +241,7 @@ func TestUnsupportedAndInvalidOps(t *testing.T) {
 			t.Errorf("%s: %+v", lang, got)
 		}
 	}
-	got := Compare(context.Background(), "go", []string{"a"}, []string{"b"}, []diff.Op{{Kind: diff.Equal, A0: 0, A1: 1, B0: 0, B1: 1}})
+	got := compareTest(context.Background(), "go", []string{"a"}, []string{"b"}, []diff.Op{{Kind: diff.Equal, A0: 0, A1: 1, B0: 0, B1: 1}})
 	if got.Why != "does not parse" || got.OK {
 		t.Fatalf("invalid ops: %+v", got)
 	}
@@ -256,36 +260,33 @@ func TestErrorRegionOnlyGetsWordMarks(t *testing.T) {
 
 func TestLimitsAndCancellation(t *testing.T) {
 	large := strings.Repeat("x", maxBytes+1)
-	got := Compare(context.Background(), "go", []string{large}, []string{"x"}, nil)
+	got := compareTest(context.Background(), "go", []string{large}, []string{"x"}, nil)
 	if got.Why != "too large" {
 		t.Fatalf("size limit: %+v", got)
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	got = Compare(ctx, "go", []string{"package p"}, []string{"package p"}, []diff.Op{{Kind: diff.Equal, A0: 0, A1: 1, B0: 0, B1: 1}})
+	got = compareTest(ctx, "go", []string{"package p"}, []string{"package p"}, []diff.Op{{Kind: diff.Equal, A0: 0, A1: 1, B0: 0, B1: 1}})
 	if got.OK || got.Why != "" || len(got.Changes) != 0 {
 		t.Fatalf("cancelled: %+v", got)
 	}
 }
 
 func TestParseTimeoutStopsEarly(t *testing.T) {
-	oldTimeout := parseTimeout
-	parseTimeout = time.Microsecond
-	defer func() { parseTimeout = oldTimeout }()
 	source := "package p\nvar x = []int{" + strings.Repeat("1,", 20_000) + "1}"
 	lines := strings.Split(source, "\n")
-	got := Compare(context.Background(), "go", lines, []string{"package p", "var x = []int{}"}, diff.Lines(lines, []string{"package p", "var x = []int{}"}))
+	got := compareWithTimeouts(context.Background(), "go", lines, []string{"package p", "var x = []int{}"}, diff.Lines(lines, []string{"package p", "var x = []int{}"}), 30*time.Second, time.Microsecond)
 	if got.OK || got.Why != "does not parse" {
 		t.Fatalf("timeout result: %+v", got)
 	}
 }
 
 func TestWholeFileChanges(t *testing.T) {
-	add := Compare(context.Background(), "go", nil, []string{"package p", "func f() {}"}, diff.Lines(nil, []string{"package p", "func f() {}"}))
+	add := compareTest(context.Background(), "go", nil, []string{"package p", "func f() {}"}, diff.Lines(nil, []string{"package p", "func f() {}"}))
 	if !add.OK || len(add.Changes) != 1 || len(add.Symbols) == 0 || add.Symbols[0].What != Added {
 		t.Fatalf("add: %+v", add)
 	}
-	del := Compare(context.Background(), "go", []string{"package p", "func f() {}"}, nil, diff.Lines([]string{"package p", "func f() {}"}, nil))
+	del := compareTest(context.Background(), "go", []string{"package p", "func f() {}"}, nil, diff.Lines([]string{"package p", "func f() {}"}, nil))
 	if !del.OK || len(del.Changes) != 1 || len(del.Symbols) == 0 || del.Symbols[0].What != Removed {
 		t.Fatalf("delete: %+v", del)
 	}
@@ -421,13 +422,7 @@ func TestLargeTokenLimitAndActiveCancellation(t *testing.T) {
 	source := "package p\nvar x = []int{" + numbers
 	oldLines := strings.Split(source, "\n")
 	newLines := []string{"package p", "var x = []int{}"}
-	var got Result
-	func() {
-		oldTimeout := parseTimeout
-		parseTimeout = 10 * time.Second
-		defer func() { parseTimeout = oldTimeout }()
-		got = Compare(context.Background(), "go", oldLines, newLines, diff.Lines(oldLines, newLines))
-	}()
+	got := compareWithTimeouts(context.Background(), "go", oldLines, newLines, diff.Lines(oldLines, newLines), 30*time.Second, 10*time.Second)
 	if got.Why != "too large" {
 		t.Fatalf("token limit: %s", got.Why)
 	}
@@ -437,11 +432,11 @@ func TestLargeTokenLimitAndActiveCancellation(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Millisecond)
 	defer cancel()
 	start := time.Now()
-	cancelled := Compare(ctx, "go", cancelLines, []string{"package p", "var x = []int{}"}, diff.Lines(cancelLines, []string{"package p", "var x = []int{}"}))
+	cancelled := compareTest(ctx, "go", cancelLines, []string{"package p", "var x = []int{}"}, diff.Lines(cancelLines, []string{"package p", "var x = []int{}"}))
 	if cancelled.OK || cancelled.Why != "" {
 		t.Fatalf("active cancellation: %+v", cancelled)
 	}
-	if time.Since(start) > 2*parseTimeout {
+	if time.Since(start) > 20*time.Second {
 		t.Fatalf("cancellation took too long: %s", time.Since(start))
 	}
 }
@@ -476,7 +471,7 @@ func FuzzCompare(f *testing.F) {
 			t.Skip()
 		}
 		al, bl := strings.Split(a, "\n"), strings.Split(b, "\n")
-		got := Compare(context.Background(), "go", al, bl, diff.Lines(al, bl))
+		got := compareTest(context.Background(), "go", al, bl, diff.Lines(al, bl))
 		if got.Why != "" || !got.OK {
 			return
 		}
@@ -523,7 +518,7 @@ func FuzzCompare(f *testing.F) {
 func TestMoveBesideAnEdit(t *testing.T) {
 	a := strings.Split("package a\n\nfunc Load(limit int) int {\n\tif limit > 3 {\n\t\treturn limit\n\t}\n\treturn limit + 1\n}\n\nfunc gap() {}\n\nfunc gap2() {}\n\nfunc gap3() {}\n\nfunc gap4() {}\n\nfunc gap5() {}\n\nfunc Moved(a, b int) int {\n\tc := a + b\n\td := c * 2\n\tprintln(d)\n\treturn d\n}\n", "\n")
 	b := strings.Split("package a\n\nfunc Moved(a, b int) int {\n\tc := a + b\n\td := c * 2\n\tprintln(d)\n\treturn d\n}\n\nfunc Load(maxItems int) int {\n\tif maxItems > 3 {\n\t\treturn maxItems\n\t}\n\treturn maxItems + 1\n}\n\nfunc gap() {}\n\nfunc gap2() {}\n\nfunc gap3() {}\n\nfunc gap4() {}\n\nfunc gap5() {}\n", "\n")
-	r := Compare(context.Background(), "go", a, b, diff.Tidy(a, diff.Lines(a, b)))
+	r := compareTest(context.Background(), "go", a, b, diff.Tidy(a, diff.Lines(a, b)))
 	if len(r.Moves) != 1 || r.Moves[0].Name != "Moved" || r.Moves[0].Edited {
 		t.Fatalf("moves %+v of %+v", r.Moves, r.Changes)
 	}
@@ -543,7 +538,7 @@ func TestMoveBesideAnEdit(t *testing.T) {
 func TestEditedCommentsPair(t *testing.T) {
 	a := strings.Split("package a\n\n// Load reads the file.\nfunc Load(a int) {}\n", "\n")
 	b := strings.Split("package a\n\n// New one\nvar n = 1\n\n// Load reads the whole file.\nfunc Load(b int) {}\n", "\n")
-	r := Compare(context.Background(), "go", a, b, diff.Lines(a, b))
+	r := compareTest(context.Background(), "go", a, b, diff.Lines(a, b))
 	if r.Pairs[2] != 5 || r.Pairs[3] != 6 {
 		t.Fatalf("pairs %+v", r.Pairs)
 	}
@@ -580,7 +575,7 @@ func TestMovesRequireMatchingScopeAndWholeLines(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			a, b := strings.Split(tc.old, "\n"), strings.Split(tc.new, "\n")
-			got := Compare(context.Background(), tc.lang, a, b, diff.Tidy(a, diff.Lines(a, b)))
+			got := compareTest(context.Background(), tc.lang, a, b, diff.Tidy(a, diff.Lines(a, b)))
 			// The unchanged lines between may be what the line diff moved.
 			between := func(name string) bool { return len(name) == 1 && strings.Contains(tc.new, name+" = ") }
 			if !got.OK {
@@ -644,6 +639,3 @@ func TestChangedWhitespaceInSymbolIsNotReformatted(t *testing.T) {
 func testBudget() *workBudget {
 	return &workBudget{ctx: context.Background(), left: maxCompareWork, nodes: maxNodes}
 }
-
-// Slow machines (and the race detector) are not what these test.
-func init() { compareTimeout, parseTimeout = 30*time.Second, 30*time.Second }

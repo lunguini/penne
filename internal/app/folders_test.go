@@ -15,10 +15,11 @@ import (
 )
 
 func TestAddFolderBrowsesAnotherProject(t *testing.T) {
-	withState(t)
+	t.Parallel()
+	dir := withState(t)
 	root := gitWorkspace(t, map[string]string{"a.txt": "a\n", "sub/b.txt": "b\n"}, nil)
 	lib := realPath(gitWorkspace(t, map[string]string{"x.txt": "x\n", "deep/in/theme.txt": "t\n"}, nil))
-	d := launch(t, root)
+	d := launch(t, root, stateAt(dir))
 	d.Resize(160, 40)
 	s := d.State()
 	if s.isSection(rootID) || !hasRow(s, "a.txt") {
@@ -85,7 +86,7 @@ func TestAddFolderBrowsesAnotherProject(t *testing.T) {
 
 	// It comes back, and goes when removed; its tabs stay.
 	d.Send(flatte.QuitRequest{})
-	d = launch(t, root)
+	d = launch(t, root, stateAt(dir))
 	s = d.State()
 	if len(s.folders) != 1 || !s.folders[0].scanned || !hasRow(s, lib) {
 		t.Fatalf("after a relaunch: %d folders, rows %v", len(s.folders), rowIDs(s))
@@ -99,7 +100,7 @@ func TestAddFolderBrowsesAnotherProject(t *testing.T) {
 
 // An outside file's tab can bring its whole repository into the tree.
 func TestShowInFilesAddsTheRepository(t *testing.T) {
-	withState(t)
+	t.Parallel()
 	root := restoreRoot(t, map[string]string{"a.txt": "a\n"})
 	lib := realPath(gitWorkspace(t, map[string]string{"deep/in/x.txt": "x\n", ".gitignore": "out/\n", "out/gen/y.txt": "y\n"}, nil))
 	d := launch(t, root)
@@ -133,6 +134,7 @@ func rowIDs(s *State) (out []string) {
 func hasRow(s *State, id string) bool { return slices.Contains(rowIDs(s), id) }
 
 func TestFolderPickerStartsBesideTheProject(t *testing.T) {
+	t.Parallel()
 	for dir, want := range map[string]string{"/a/b/proj": "/a/b", "/proj": "/", "/": "/"} {
 		if got := besideProject(dir); got != want {
 			t.Errorf("besideProject(%q) = %q, want %q", dir, got, want)
@@ -149,7 +151,7 @@ func TestFolderPickerStartsBesideTheProject(t *testing.T) {
 }
 
 func TestAddFolderAddsEveryFolderChosen(t *testing.T) {
-	withState(t)
+	t.Parallel()
 	root := restoreRoot(t, map[string]string{"a.txt": "a\n"})
 	one, two := realPath(t.TempDir()), realPath(t.TempDir())
 	d := launch(t, root)
@@ -167,6 +169,7 @@ func TestAddFolderAddsEveryFolderChosen(t *testing.T) {
 }
 
 func TestAWorktreeBesideItsRepositoryIsNamedByItsFolder(t *testing.T) {
+	t.Parallel()
 	s := &State{root: "/src/project-x"}
 	wt := &folder{path: "/src/claude-project-x", origin: vcs.Origin{Linked: true, Top: "/src/claude-project-x", Repo: "project-x", Branch: "fix"}}
 	other := &folder{path: "/elsewhere/tool", origin: vcs.Origin{Linked: true, Top: "/elsewhere/tool", Repo: "lib", Branch: "main"}}
@@ -192,11 +195,11 @@ func TestAWorktreeBesideItsRepositoryIsNamedByItsFolder(t *testing.T) {
 }
 
 func TestProjectSectionsKeepTheirExpansionAcrossRelaunch(t *testing.T) {
-	withState(t)
+	dir := withState(t)
 	root := restoreRoot(t, map[string]string{"main.txt": "main"})
 	closed := realPath(restoreRoot(t, map[string]string{"closed.txt": "closed"}))
 	open := realPath(restoreRoot(t, map[string]string{"open.txt": "open"}))
-	d := launch(t, root)
+	d := launch(t, root, stateAt(dir))
 	d.Send(flatte.MenuEvent{ID: mAddFolder})
 	d.Answer(flatte.DialogResult{Paths: []string{closed, open}})
 	d.Settle()
@@ -206,7 +209,7 @@ func TestProjectSectionsKeepTheirExpansionAcrossRelaunch(t *testing.T) {
 	}
 	for range 2 {
 		d.Send(flatte.QuitRequest{})
-		d = launch(t, root)
+		d = launch(t, root, stateAt(dir))
 		s := d.State()
 		if !hasRow(s, closed) || !hasRow(s, rootID) || s.expanded(closed) || s.expanded(rootID) || !s.expanded(open) {
 			t.Fatalf("reopened project rows %v", rowIDs(s))
@@ -226,7 +229,7 @@ func TestRestoreProjectSectionsBeforeWorkspaceScan(t *testing.T) {
 		{name: "collapsed workspace", closed: []string{rootID}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			s := New(root)
+			s := testState(t, root)
 			a := App(s)
 			a.Init = func(s *State, fx flatte.Effects[State]) {
 				s.applyState(restore.Workspace{Folders: []string{other}, CollapsedProjects: tc.closed}, false, fx)

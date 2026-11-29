@@ -105,9 +105,10 @@ otherwise work around a gap.
 | A pane's carets and edits | that pane's `editor.View` (`s.currentFile().doc`, `s.paneFileAt(i).doc`, `s.viewForFile(f)`); `openFile.doc` is the shared `editor.Doc` (text, history, save state) and has no carets. A file no pane shows uses `editor.UnshownView` |
 | Drawing code | `renderLine` / `renderRange` with a `codeStyle`; diff rows: `diffRows` |
 | Work off the loop | `flatte.Go` / `flatte.Latest`; a delay or debounce: `flatte.NewScope` + `ScopeEvery` (see `noteEditForAutoSave`, `reflowLater`) |
+| A dependency tests replace (a process, a path, a clock…) | `State.deps` (`internal/app/deps.go`); pass a test option through `testState`, `launch`, `editing` or `openWorkspace` before the first frame |
 | Context menu items | `action(act, arg, label)` and a case in `act` (`contextmenu.go`) |
 | IDs of panes and rows | `s.id`, `paneOf`, `rowOf` |
-| Tests | `internal/app/helpers_test.go`: `editing`, `launch`, `withState`, `gitWorkspace`, `freshSettings`, `withTerminal`; input `key`, `cmdKey`, `typeText`, `clickXY`, `nth`, `clickText`; reading the frame `frameText`, `textPos`, `textAt`. A helper a second test file needs moves there |
+| Tests | `internal/app/helpers_test.go`: a State only through `testState` (or `launch`, `editing`), which keeps it off your real files; tests that relaunch share `dir := withState(t)` via `stateAt(dir)`; `t.Parallel()` unless the test uses `t.Setenv`, a real PTY or timing (say why). Also `editing`, `launch`, `gitWorkspace`, `freshSettings`, `withTerminal`; input `key`, `cmdKey`, `typeText`, `clickXY`, `nth`, `clickText`; reading the frame `frameText`, `textPos`, `textAt`. A helper a second test file needs moves there |
 
 `golangci-lint run ./...` must report 0 issues. Copy-paste in new code is
 caught by `golangci-lint run --new-from-rev=origin/main --enable-only dupl ./...`,

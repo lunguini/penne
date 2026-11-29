@@ -29,8 +29,6 @@ const (
 	diffSymbolRows      = 12
 )
 
-var semCompare = semdiff.Compare
-
 type diffRowsCacheKey struct {
 	ops, result uint64
 	folds       uint64
@@ -224,6 +222,7 @@ func (s *State) compareDiff(dv *diffView, lang string, fx flatte.Effects[State])
 	root, key := s.root, diffKey(dv.path, dv.rev)
 	generation := dv.semanticGen
 	a, b, ops := dv.base.Lines, dv.work, dv.ops
+	semCompare := s.deps.semCompare
 	name := "diff.semantic:" + key
 	flatte.Latest(fx, name,
 		func(ctx context.Context) (semdiff.Result, error) {

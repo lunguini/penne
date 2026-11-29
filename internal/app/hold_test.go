@@ -7,6 +7,7 @@ import (
 )
 
 func TestPointerHold(t *testing.T) {
+	t.Parallel()
 	var h pointerHold
 	press := flatte.MouseEvent{
 		HasPrecise: true,

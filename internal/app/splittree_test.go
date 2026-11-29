@@ -6,6 +6,7 @@ import (
 )
 
 func TestSplitBoxInsertAndRemove(t *testing.T) {
+	t.Parallel()
 	b := leafBox(0)
 	b.insert(0, 1, false, false) // 0 | 1
 	if !slices.Equal(b.leaves(), []int{0, 1}) || b.Down {
@@ -40,6 +41,7 @@ func TestSplitBoxInsertAndRemove(t *testing.T) {
 }
 
 func TestSplitIDs(t *testing.T) {
+	t.Parallel()
 	for _, path := range [][]int{nil, {0}, {2, 1}} {
 		got, ok := parsePath(pathString(path))
 		if !ok || !slices.Equal(got, path) {

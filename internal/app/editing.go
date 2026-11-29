@@ -389,6 +389,7 @@ func (s *State) saveFileAs(f *openFile, typing bool, fx flatte.Effects[State]) {
 	f.doc.Checkpoint()
 	path, version, root := f.path, f.doc.Version(), s.root
 	text, newFinal, was, target := f.doc.Text(), f.newFinal, f.ver, f.target
+	savePath := s.deps.savePath
 	flatte.Go(fx, "file.save",
 		func(context.Context) (workspace.Saved, error) {
 			return withFileSystemLock(func() (workspace.Saved, error) {

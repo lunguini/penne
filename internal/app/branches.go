@@ -70,10 +70,6 @@ type branchAction struct {
 	remote bool
 }
 
-// listBranches lists a folder's branches; tests look only in their own
-// repositories.
-var listBranches = vcs.ListBranches
-
 func (s *State) watchBranches(fx flatte.Effects[State]) {
 	s.loadBranches(fx)
 	_ = flatte.Every(fx, "branches.watch", 2*time.Second, func(s *State, _ time.Time) { s.branchTick(fx) })
@@ -89,6 +85,7 @@ func (s *State) loadBranches(fx flatte.Effects[State]) {
 		s.branches = branchesState{workspace: root, info: s.branchesSeen[root]}
 	}
 	s.branches.loading = true
+	listBranches := s.deps.listBranches
 	flatte.Latest(fx, "branches.list",
 		func(ctx context.Context) (vcs.BranchState, error) { return listBranches(ctx, root) },
 		func(s *State, state vcs.BranchState, err error) {

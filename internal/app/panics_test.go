@@ -11,12 +11,10 @@ import (
 )
 
 func TestAPanicShowsAnAlertAndPenneKeepsRunning(t *testing.T) {
+	t.Parallel()
 	logs := t.TempDir()
-	old := panicLogDir
-	panicLogDir = func() (string, error) { return logs, nil }
-	t.Cleanup(func() { panicLogDir = old })
-
-	app := App(New(copyFixture(t)))
+	logPath := func(d *deps) { d.panicLogDir = func() (string, error) { return logs, nil } }
+	app := App(testState(t, copyFixture(t), logPath))
 	handle := app.Handle
 	app.Handle = func(s *State, ev flatte.Event, fx flatte.Effects[State]) {
 		if k, ok := ev.(flatte.KeyEvent); ok && k.Key == flatte.KeyF12 {

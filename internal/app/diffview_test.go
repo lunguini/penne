@@ -19,6 +19,7 @@ import (
 var showChangesKey = flatte.KeyEvent{Key: flatte.KeyCharacter, Rune: 'd', Mod: flatte.ModSuper | flatte.ModShift}
 
 func TestShowChangesDiffsAgainstHead(t *testing.T) {
+	t.Parallel()
 	root := gitWorkspace(t,
 		map[string]string{"a.txt": numbered(40, nil)},
 		map[string]string{"a.txt": numbered(40, map[int]string{20: "changed twenty\nextra line"})})
@@ -48,6 +49,7 @@ func TestShowChangesDiffsAgainstHead(t *testing.T) {
 }
 
 func TestDiffFollowsTheBufferAndGoesBackToTheFile(t *testing.T) {
+	t.Parallel()
 	root := gitWorkspace(t, map[string]string{"a.txt": numbered(10, nil)}, nil)
 	d := openWorkspace(t, root, 140)
 	dv := openForDiff(t, d, "a.txt")
@@ -76,8 +78,9 @@ func TestDiffFollowsTheBufferAndGoesBackToTheFile(t *testing.T) {
 }
 
 func TestLargeDiffFollowsLatestBufferOffLoop(t *testing.T) {
+	t.Parallel()
 	const path = "a.txt"
-	s := New(t.TempDir())
+	s := testState(t, t.TempDir())
 	old := strings.Split(numbered(10_000, nil), "\n")
 	f := &openFile{path: path, doc: editor.New(buffer.New(old))}
 	s.files[path] = f
@@ -113,6 +116,7 @@ func TestLargeDiffFollowsLatestBufferOffLoop(t *testing.T) {
 }
 
 func TestStepBetweenChanges(t *testing.T) {
+	t.Parallel()
 	root := gitWorkspace(t,
 		map[string]string{"a.txt": numbered(300, nil)},
 		map[string]string{"a.txt": numbered(300, map[int]string{5: "c1", 50: "c2", 100: "c3", 150: "c4", 200: "c5", 290: "c6"})})
@@ -173,6 +177,7 @@ func TestStepBetweenChanges(t *testing.T) {
 }
 
 func TestUnifiedDiff(t *testing.T) {
+	t.Parallel()
 	root := gitWorkspace(t,
 		map[string]string{"a.txt": numbered(10, nil)},
 		map[string]string{"a.txt": numbered(10, map[int]string{5: "five"})})
@@ -222,6 +227,7 @@ func TestUnifiedDiff(t *testing.T) {
 }
 
 func TestDiffOfNewFileAndFromTheTree(t *testing.T) {
+	t.Parallel()
 	root := gitWorkspace(t,
 		map[string]string{"a.txt": "a\n"},
 		map[string]string{"new.txt": "one\ntwo\n"})
@@ -246,6 +252,7 @@ func TestDiffOfNewFileAndFromTheTree(t *testing.T) {
 }
 
 func TestDiffOutsideARepository(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	os.WriteFile(filepath.Join(root, "a.txt"), []byte("a\n"), 0o644)
 	d := openWorkspace(t, root, 140)
@@ -263,6 +270,7 @@ func TestDiffOutsideARepository(t *testing.T) {
 }
 
 func TestShowChangesNeedsAFile(t *testing.T) {
+	t.Parallel()
 	root := gitWorkspace(t, map[string]string{"a.txt": "a\n"}, nil)
 	d := openWorkspace(t, root, 140)
 	d.Send(key(flatte.KeyTab)) // to the editor, which has nothing open
@@ -276,6 +284,7 @@ func TestShowChangesNeedsAFile(t *testing.T) {
 // A saved buffer that closes leaves the diff on its last lines (the file's
 // now), not on what the disk held when the diff opened.
 func TestDiffKeepsSavedEditsWhenTheBufferCloses(t *testing.T) {
+	t.Parallel()
 	root := gitWorkspace(t, map[string]string{"a.txt": numbered(10, nil)}, nil)
 	d := openWorkspace(t, root, 140)
 	openForDiff(t, d, "a.txt")
@@ -296,8 +305,10 @@ func TestDiffKeepsSavedEditsWhenTheBufferCloses(t *testing.T) {
 }
 
 func TestDiffUsesTheDiskAfterDiscardingEdits(t *testing.T) {
+	t.Parallel()
 	for _, disk := range []string{"base", "changed externally", ""} {
 		t.Run(fmt.Sprintf("disk=%q", disk), func(t *testing.T) {
+			t.Parallel()
 			root := gitWorkspace(t, map[string]string{"a.txt": "base\n"}, nil)
 			d := openWorkspace(t, root, 140)
 			dv := openForDiff(t, d, "a.txt")
@@ -336,6 +347,7 @@ func TestDiffUsesTheDiskAfterDiscardingEdits(t *testing.T) {
 }
 
 func TestFoldsOpenOnClickAndExpandAll(t *testing.T) {
+	t.Parallel()
 	root := gitWorkspace(t,
 		map[string]string{"a.txt": numbered(60, nil)},
 		map[string]string{"a.txt": numbered(60, map[int]string{30: "thirty"})})
@@ -373,6 +385,7 @@ func TestFoldsOpenOnClickAndExpandAll(t *testing.T) {
 
 // Inside a changed line, the changed words carry a stronger band.
 func TestChangedWordsAreMarked(t *testing.T) {
+	t.Parallel()
 	root := gitWorkspace(t,
 		map[string]string{"a.txt": "keep\nreturn total + 1\nkeep\n"},
 		map[string]string{"a.txt": "keep\nreturn total + 2\nkeep\n"})
@@ -392,6 +405,7 @@ func TestChangedWordsAreMarked(t *testing.T) {
 // Files past one coloring pass color HEAD's side near the view, chunk by
 // chunk, like the editor.
 func TestBigFilesColorBothSidesNearTheView(t *testing.T) {
+	t.Parallel()
 	var b strings.Builder
 	for i := range 8000 {
 		fmt.Fprintf(&b, "func f%d() int {\n\treturn %d\n}\n\n", i, i)
@@ -415,6 +429,7 @@ func TestBigFilesColorBothSidesNearTheView(t *testing.T) {
 }
 
 func TestAltDShowsChangesInATerminal(t *testing.T) {
+	t.Parallel()
 	root := gitWorkspace(t, map[string]string{"a.txt": "a\n"}, map[string]string{"a.txt": "b\n"})
 	d := openWorkspace(t, root, 140)
 	selectPath(t, d, "a.txt")
@@ -428,6 +443,7 @@ func TestAltDShowsChangesInATerminal(t *testing.T) {
 // A diff in a background tab is not recomputed per keystroke, and catches
 // up — edits saved and the buffer closed meanwhile included — when shown.
 func TestBackgroundDiffCatchesUpWhenShown(t *testing.T) {
+	t.Parallel()
 	root := gitWorkspace(t, map[string]string{"a.txt": numbered(10, nil)}, nil)
 	d := openWorkspace(t, root, 140)
 	dv := openForDiff(t, d, "a.txt")

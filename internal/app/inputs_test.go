@@ -61,7 +61,7 @@ func checkInput(t *testing.T, d *flatest.Driver[State], id string) {
 }
 
 func TestEveryTextInputEditsAlike(t *testing.T) {
-	withState(t)
+	t.Parallel()
 	root := restoreRoot(t, map[string]string{"a.txt": "one\n", "b.txt": "b\n"})
 	d := launch(t, root)
 	s := d.State()
@@ -124,7 +124,7 @@ func TestEveryTextInputEditsAlike(t *testing.T) {
 
 // ⌘C in a name being edited copies it, not the code or the tree's path.
 func TestRenamingCopiesTheName(t *testing.T) {
-	withState(t)
+	t.Parallel()
 	d := launch(t, restoreRoot(t, map[string]string{"a.txt": "one\n"}))
 	s := d.State()
 	selectPath(t, d, "a.txt")
@@ -147,6 +147,7 @@ func TestRenamingCopiesTheName(t *testing.T) {
 }
 
 func TestQuickOpenFieldDragEndsOnRelease(t *testing.T) {
+	t.Parallel()
 	d := launch(t, restoreRoot(t, map[string]string{"a.txt": "one\n"}))
 	d.Send(cmdChord('p'))
 	typeText(d, "abcd")
@@ -168,7 +169,7 @@ func TestQuickOpenFieldDragEndsOnRelease(t *testing.T) {
 }
 
 func TestClipboardPasteDropsClosedPicker(t *testing.T) {
-	withState(t)
+	t.Parallel()
 	d := launch(t, restoreRoot(t, map[string]string{"a.txt": "original\n"}))
 	openAll(t, d, "a.txt")
 	d.Send(cmdChord('p'))
@@ -190,7 +191,7 @@ func TestClipboardPasteDropsClosedPicker(t *testing.T) {
 }
 
 func TestClipboardPasteStaysWithFindField(t *testing.T) {
-	withState(t)
+	t.Parallel()
 	d := launch(t, restoreRoot(t, map[string]string{"a.txt": "original\n"}))
 	openAll(t, d, "a.txt")
 	d.Send(cmdChord('f', flatte.ModAlt))
@@ -204,7 +205,7 @@ func TestClipboardPasteStaysWithFindField(t *testing.T) {
 }
 
 func TestClipboardPasteStaysWithEditorTab(t *testing.T) {
-	withState(t)
+	t.Parallel()
 	d := launch(t, restoreRoot(t, map[string]string{"a.txt": "one\n", "b.txt": "two\n"}))
 	openAll(t, d, "b.txt", "a.txt")
 	d.Send(flatte.MenuEvent{ID: mPaste})
@@ -220,7 +221,7 @@ func TestClipboardPasteStaysWithEditorTab(t *testing.T) {
 }
 
 func TestClipboardPasteKeepsOriginalPaneSelection(t *testing.T) {
-	withState(t)
+	t.Parallel()
 	d := launch(t, restoreRoot(t, map[string]string{"a.txt": "one\n", "b.txt": "two\n"}))
 	openAll(t, d, "b.txt", "a.txt")
 	d.Send(cmdChord('\\'))
@@ -242,7 +243,7 @@ func TestClipboardPasteKeepsOriginalPaneSelection(t *testing.T) {
 }
 
 func TestEmptyClipboardPastePreservesSelection(t *testing.T) {
-	withState(t)
+	t.Parallel()
 	d := launch(t, restoreRoot(t, map[string]string{"a.txt": "original\n"}))
 	openAll(t, d, "a.txt")
 	d.Send(cmdChord('p'))
@@ -256,7 +257,7 @@ func TestEmptyClipboardPastePreservesSelection(t *testing.T) {
 }
 
 func TestClipboardReplyGoesToTheNewestPasteOnce(t *testing.T) {
-	withState(t)
+	t.Parallel()
 	d := launch(t, restoreRoot(t, map[string]string{"a.txt": "original\n"}))
 	openAll(t, d, "a.txt")
 	d.Send(cmdChord('p'))

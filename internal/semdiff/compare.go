@@ -23,7 +23,10 @@ const (
 	errorByteLimit = 5
 )
 
-var compareTimeout, parseTimeout = 1500 * time.Millisecond, 1500 * time.Millisecond
+const (
+	compareTimeout = 1500 * time.Millisecond
+	parseTimeout   = 1500 * time.Millisecond
+)
 
 type workBudget struct {
 	ctx   context.Context
@@ -44,11 +47,15 @@ func (b *workBudget) take(n int) {
 // Compare refines a line diff with syntax information. Unsupported or
 // untrusted input returns a Result whose Why explains what was skipped.
 func compare(ctx context.Context, lang string, a, b []string, ops []diff.Op) (result Result) {
+	return compareWithTimeouts(ctx, lang, a, b, ops, compareTimeout, parseTimeout)
+}
+
+func compareWithTimeouts(ctx context.Context, lang string, a, b []string, ops []diff.Op, overallTimeout, parserTimeout time.Duration) (result Result) {
 	if ctx == nil {
 		ctx = context.Background()
 	}
 	entry := supportedEntry(lang) // its first use loads the grammar, off the clock
-	workCtx, cancel := context.WithTimeout(ctx, compareTimeout)
+	workCtx, cancel := context.WithTimeout(ctx, overallTimeout)
 	defer cancel()
 	defer func() {
 		stopped := recover()
@@ -75,7 +82,7 @@ func compare(ctx context.Context, lang string, a, b []string, ops []diff.Op) (re
 	}
 
 	paths := make(map[treePath]int)
-	ta, stop, err := parseSide(budget, entry, a, paths)
+	ta, stop, err := parseSide(budget, entry, a, paths, parserTimeout)
 	if err != nil || stop {
 		if ctx.Err() != nil {
 			return Result{}
@@ -88,7 +95,7 @@ func compare(ctx context.Context, lang string, a, b []string, ops []diff.Op) (re
 	if tooManyErrors(ta) {
 		return Result{Why: "does not parse"}
 	}
-	tb, stop, err := parseSide(budget, entry, b, paths)
+	tb, stop, err := parseSide(budget, entry, b, paths, parserTimeout)
 	if err != nil || stop {
 		if ctx.Err() != nil {
 			return Result{}
@@ -185,7 +192,7 @@ type parsedSide struct {
 	escaped     bool
 }
 
-func parseSide(budget *workBudget, entry *grammars.LangEntry, lines []string, paths map[treePath]int) (side parsedSide, stopped bool, err error) {
+func parseSide(budget *workBudget, entry *grammars.LangEntry, lines []string, paths map[treePath]int, parserTimeout time.Duration) (side parsedSide, stopped bool, err error) {
 	ctx := budget.ctx
 	side.language = entry.Name
 	side.sourceLines = lines
@@ -196,7 +203,7 @@ func parseSide(budget *workBudget, entry *grammars.LangEntry, lines []string, pa
 	side.starts = lineStarts(lines)
 	language := entry.Language()
 	parser := gotreesitter.NewParser(language)
-	parser.SetTimeoutMicros(uint64(parseTimeout / time.Microsecond))
+	parser.SetTimeoutMicros(uint64(parserTimeout / time.Microsecond))
 	parser.SetMemoryBudgetBytes(128 << 20)
 	parser.SetParseWorkLimits(gotreesitter.ParseWorkLimits{StackDepthLimit: 10_000, NodeLimit: maxNodes})
 	var cancelled uint32

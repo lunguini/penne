@@ -12,6 +12,7 @@ import (
 )
 
 func TestCmdDAndTypingEverywhere(t *testing.T) {
+	t.Parallel()
 	d, _ := editing(t, "long.txt") // "line 1" … "line 60"
 	s := d.State()
 	d.Send(cmdKey('d')) // selects the word "line"
@@ -51,6 +52,7 @@ func TestCmdDAndTypingEverywhere(t *testing.T) {
 }
 
 func TestAltClickAndVerticalAdd(t *testing.T) {
+	t.Parallel()
 	d, _ := editing(t, "long.txt")
 	s := d.State()
 	g := gutterWidth(s.currentFile().doc.Lines())
@@ -77,6 +79,7 @@ func TestAltClickAndVerticalAdd(t *testing.T) {
 }
 
 func TestTerminalDrawsExtraCursorsAsCells(t *testing.T) {
+	t.Parallel()
 	d, _ := editing(t, "long.txt")
 	s := d.State()
 	s.currentFile().doc.AddCursor(buffer.Pos{Line: 1, Col: 0})

@@ -13,6 +13,7 @@ import (
 )
 
 func TestFindIncrementalStepAndStatus(t *testing.T) {
+	t.Parallel()
 	d, _ := editing(t, "long.txt") // "line 1" … "line 60"
 	s := d.State()
 	d.Send(cmdKey('f'))
@@ -51,6 +52,7 @@ func TestFindIncrementalStepAndStatus(t *testing.T) {
 }
 
 func TestFindSeedsTogglesAndErrors(t *testing.T) {
+	t.Parallel()
 	d, _ := editing(t, "cmd/demo/main.go")
 	s := d.State()
 	d.Send(cmdKey('d')) // selects "package"
@@ -79,6 +81,7 @@ func TestFindSeedsTogglesAndErrors(t *testing.T) {
 }
 
 func TestReplaceOneAndAll(t *testing.T) {
+	t.Parallel()
 	d, _ := editing(t, "long.txt")
 	s := d.State()
 	d.Send(flatte.KeyEvent{Key: flatte.KeyCharacter, Rune: 'f', Mod: flatte.ModAlt | flatte.ModSuper})
@@ -111,6 +114,7 @@ func TestReplaceOneAndAll(t *testing.T) {
 }
 
 func TestFindTracksEditsAndHighlights(t *testing.T) {
+	t.Parallel()
 	d, _ := editing(t, "long.txt")
 	s := d.State()
 	d.Send(cmdKey('f'))
@@ -138,6 +142,7 @@ func TestFindTracksEditsAndHighlights(t *testing.T) {
 // Whatever the keys do to the text (typing, deletes, multi-cursor, cut,
 // paste, undo, redo, replace), the bar's matches equal a fresh search.
 func TestFindMatchesStayExactUnderRandomEditing(t *testing.T) {
+	t.Parallel()
 	d, _ := editing(t, "long.txt")
 	s := d.State()
 	d.Send(cmdKey('f'))
@@ -181,11 +186,9 @@ func TestFindMatchesStayExactUnderRandomEditing(t *testing.T) {
 // lands with the first match selected, and actions that need matches
 // (Enter) finish the search first.
 func TestFindSearchesLongFilesOffTheLoop(t *testing.T) {
-	old := asyncFindLines
-	asyncFindLines = 10 // long.txt (60 lines) counts as long
-	t.Cleanup(func() { asyncFindLines = old })
-
-	d, _ := editing(t, "long.txt")
+	t.Parallel()
+	longSearch := func(d *deps) { d.asyncFindLines = 10 }
+	d, _ := editing(t, "long.txt", longSearch)
 	s := d.State()
 	d.Send(cmdKey('f'))
 	typeText(d, "line 4")
@@ -232,6 +235,7 @@ func shiftKey(k flatte.Key) flatte.KeyEvent { return flatte.KeyEvent{Key: k, Mod
 // Tab walks the find bar's controls and never reaches the code: a Tab with
 // a match selected must not type over it.
 func TestFindTabWalksTheBar(t *testing.T) {
+	t.Parallel()
 	d, _ := editing(t, "long.txt")
 	s := d.State()
 	d.Send(cmdKey('f'))
@@ -289,7 +293,7 @@ func TestFindTabWalksTheBar(t *testing.T) {
 // on a page (Settings has no text; drawing it there crashed), and is back
 // on the file.
 func TestFindBarWaitsOutPages(t *testing.T) {
-	freshSettings(t)
+	t.Parallel()
 	d, _ := editing(t, "long.txt")
 	d.Send(cmdKey('f'))
 	typeText(d, "line")

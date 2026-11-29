@@ -23,6 +23,7 @@ func quitAlert(t *testing.T, d *flatest.Driver[State]) *flatte.AlertDialog {
 }
 
 func TestQuitWithNothingUnsavedQuitsAtOnce(t *testing.T) {
+	t.Parallel()
 	d, _ := editing(t, "README.md")
 	d.Send(flatte.QuitRequest{})
 	if !d.Quit() || quitAlert(t, d) != nil {
@@ -31,7 +32,8 @@ func TestQuitWithNothingUnsavedQuitsAtOnce(t *testing.T) {
 }
 
 func TestQuitAsksAboutUnsavedFiles(t *testing.T) {
-	d, root := editing(t, "README.md")
+	t.Parallel()
+	d, root := editing(t, "README.md", stateOff())
 	typeText(d, "x")
 	d.Send(flatte.QuitRequest{})
 	a := quitAlert(t, d)
@@ -70,7 +72,8 @@ func TestQuitAsksAboutUnsavedFiles(t *testing.T) {
 }
 
 func TestQuitSaveAllSavesThenQuits(t *testing.T) {
-	d, root := editing(t, "README.md")
+	t.Parallel()
+	d, root := editing(t, "README.md", stateOff())
 	typeText(d, "a")
 	d.Send(key(flatte.KeyEscape))
 	selectPath(t, d, "long.txt")
@@ -101,7 +104,8 @@ func TestQuitSaveAllSavesThenQuits(t *testing.T) {
 }
 
 func TestQuitSaveAllStaysWhenASaveFails(t *testing.T) {
-	d, root := editing(t, "README.md")
+	t.Parallel()
+	d, root := editing(t, "README.md", stateOff())
 	typeText(d, "a")
 	if err := os.Chmod(root, 0o500); err != nil {
 		t.Fatal(err)
@@ -125,9 +129,11 @@ func TestQuitSaveAllStaysWhenASaveFails(t *testing.T) {
 }
 
 func TestQuitSaveAllCancelsWhenFileMoves(t *testing.T) {
+	t.Parallel()
 	for _, when := range []string{"before save", "during save"} {
 		t.Run(when, func(t *testing.T) {
-			d, _ := editing(t, "README.md")
+			t.Parallel()
+			d, _ := editing(t, "README.md", stateOff())
 			typeText(d, "x")
 			s := d.State()
 			move := s.pathOpFor(s.currentFile().openFile)
@@ -151,6 +157,7 @@ func TestQuitSaveAllCancelsWhenFileMoves(t *testing.T) {
 }
 
 func TestUnsavedTitle(t *testing.T) {
+	t.Parallel()
 	mk := func(paths ...string) []*openFile {
 		var out []*openFile
 		for _, p := range paths {

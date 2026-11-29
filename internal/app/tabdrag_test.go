@@ -21,7 +21,8 @@ func tabRect(t *testing.T, d *flatest.Driver[State], i int) layout.Rect {
 // Dragging a tab along the strip reorders the tabs as it passes the
 // middle of its neighbours; a press without moving only opens it.
 func TestDraggingATabReordersTheTabs(t *testing.T) {
-	d := flatest.Start(App(New(copyFixture(t))), 120)
+	t.Parallel()
+	d := flatest.Start(App(testState(t, copyFixture(t))), 120)
 	t.Cleanup(d.Close)
 	d.Settle()
 	s := d.State()

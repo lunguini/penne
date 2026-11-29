@@ -15,6 +15,7 @@ import (
 // Scrolling the files keeps a scrolled-past folder pinned at the top of the
 // tree, and clicking the pin goes back to the folder's row.
 func TestTreeKeepsScrolledFoldersPinned(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	if err := os.MkdirAll(filepath.Join(root, "pkg", "inner"), 0o755); err != nil {
 		t.Fatal(err)
@@ -68,6 +69,7 @@ func treeLines(d *flatest.Driver[State], r layout.Rect, n int) []string {
 // With a file selected, a trackpad scrolls on past it as it reaches the
 // pinned folders, every line moving the tree (it stuck there).
 func TestTreeWheelScrollsPastTheSelectionAtThePins(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	if err := os.MkdirAll(filepath.Join(root, "pkg"), 0o755); err != nil {
 		t.Fatal(err)

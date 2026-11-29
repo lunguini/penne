@@ -1,0 +1,10 @@
+id: tests-use-test-state
+language: go
+severity: error
+message: Build test States with testState (helpers_test.go), which keeps them off the user's real settings, state and processes.
+rule:
+  pattern: New($ROOT)
+files:
+  - internal/app/*_test.go
+ignores:
+  - internal/app/helpers_test.go

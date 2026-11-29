@@ -9,8 +9,8 @@ import (
 
 // glideState is a list of view and content heights, in points in a window
 // (line > 0, with the cells a window rounds them down to) or in rows.
-func glideState(line, view, content float64) *State {
-	s := New(".")
+func glideState(t *testing.T, line, view, content float64) *State {
+	s := testState(t, ".")
 	s.line = line
 	s.rects = map[string]layout.Rect{"v": {H: int(view)}, "c": {H: int(content)}}
 	if line > 0 {
@@ -25,7 +25,8 @@ func pad(lines float64) flatte.MouseEvent {
 }
 
 func TestListsGlideToTheirEndInAWindow(t *testing.T) {
-	s := glideState(20, 300, 1010)
+	t.Parallel()
+	s := glideState(t, 20, 300, 1010)
 	var g glide
 	s.glideBy(&g, pad(1000), "v", "c")
 	if g.at != 35.5 {
@@ -43,7 +44,8 @@ func TestListsGlideToTheirEndInAWindow(t *testing.T) {
 }
 
 func TestListsScrollWholeLinesInATerminal(t *testing.T) {
-	s := glideState(0, 10, 30)
+	t.Parallel()
+	s := glideState(t, 0, 10, 30)
 	var g glide
 	s.glideBy(&g, flatte.MouseEvent{Button: flatte.MouseWheelDown}, "v", "c")
 	if g.at != wheelLines {
@@ -61,7 +63,8 @@ func TestListsScrollWholeLinesInATerminal(t *testing.T) {
 }
 
 func TestLineByLineScrollingGlidesWholeLines(t *testing.T) {
-	s := glideState(20, 300, 1010)
+	t.Parallel()
+	s := glideState(t, 20, 300, 1010)
 	s.settings.cfg.Editor.StepScroll = true
 	var g glide
 	for range 2 {
@@ -77,6 +80,7 @@ func TestLineByLineScrollingGlidesWholeLines(t *testing.T) {
 }
 
 func TestRevealRowInPoints(t *testing.T) {
+	t.Parallel()
 	// Ten rows of 1.5 lines in a 4-line window: row 5 ends at 9 lines.
 	if at := revealRow(0, 5, 10, 4, 15, false); at != 5 {
 		t.Fatalf("at %v, want 9-4", at)

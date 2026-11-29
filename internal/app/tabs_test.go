@@ -15,7 +15,8 @@ import (
 const treeCols = 22 // the tree pane's columns at the test width
 
 func TestSingleClickPreviewsDoubleClickKeeps(t *testing.T) {
-	d := flatest.Start(App(New(copyFixture(t))), 120)
+	t.Parallel()
+	d := flatest.Start(App(testState(t, copyFixture(t))), 120)
 	t.Cleanup(d.Close)
 	d.Settle()
 	s := d.State()
@@ -54,7 +55,8 @@ func TestSingleClickPreviewsDoubleClickKeeps(t *testing.T) {
 }
 
 func TestTabKeysStepAndClose(t *testing.T) {
-	d := flatest.Start(App(New(copyFixture(t))), 120)
+	t.Parallel()
+	d := flatest.Start(App(testState(t, copyFixture(t))), 120)
 	t.Cleanup(d.Close)
 	d.Settle()
 	s := d.State()
@@ -91,6 +93,7 @@ func TestTabKeysStepAndClose(t *testing.T) {
 }
 
 func TestClosingAnUnsavedTabAsks(t *testing.T) {
+	t.Parallel()
 	d, root := editing(t, "long.txt")
 	s := d.State()
 	typeText(d, "x")
@@ -115,6 +118,7 @@ func TestClosingAnUnsavedTabAsks(t *testing.T) {
 }
 
 func TestClosingAnUnsavedTabDiscarding(t *testing.T) {
+	t.Parallel()
 	d, root := editing(t, "long.txt")
 	s := d.State()
 	typeText(d, "x")
@@ -132,6 +136,7 @@ func TestClosingAnUnsavedTabDiscarding(t *testing.T) {
 // ⌘W in the terminal closes the terminal, not the tab (it arrives as the
 // menu's shortcut in a window).
 func TestCloseTabMenuInTheTerminalClosesIt(t *testing.T) {
+	t.Parallel()
 	d, _ := editing(t, "long.txt")
 	s := d.State()
 	s.terms.list = append(s.terms.list, fakeTerminal(t))
@@ -144,7 +149,8 @@ func TestCloseTabMenuInTheTerminalClosesIt(t *testing.T) {
 }
 
 func TestSameNameTabsShowTheirFolder(t *testing.T) {
-	s := New(t.TempDir())
+	t.Parallel()
+	s := testState(t, t.TempDir())
 	s.setActiveTabs([]editorTab{{path: "a/main.go"}, {path: "b/main.go"}, {path: "x.go"}})
 	if got := s.tabName("a/main.go"); got != "main.go · a" {
 		t.Fatalf("tabName = %q", got)
@@ -167,7 +173,8 @@ func menuEvent(id string) flatte.MenuEvent { return flatte.MenuEvent{ID: id} }
 
 // Many tabs share the strip: names are capped so all of them fit.
 func TestTabsShareTheStrip(t *testing.T) {
-	s := New(t.TempDir())
+	t.Parallel()
+	s := testState(t, t.TempDir())
 	s.editorBody.W = 80
 	s.setActiveTabs([]editorTab{{path: "a.go"}, {path: "b.go"}})
 	if w := s.tabNameWidth(); w != 0 {
@@ -193,7 +200,8 @@ func TestTabsShareTheStrip(t *testing.T) {
 // frame they are drawn in: never their room, and nothing when that is too
 // little to read.
 func TestTheFolderTakesWhatTheTabsLeave(t *testing.T) {
-	s := New(t.TempDir())
+	t.Parallel()
+	s := testState(t, t.TempDir())
 	dir := "some/long/folder"
 	s.setCurrentFile(&openFile{path: dir + "/a.go"})
 	s.setActiveTabs([]editorTab{{path: dir + "/a.go"}, {path: dir + "/b.go"}})

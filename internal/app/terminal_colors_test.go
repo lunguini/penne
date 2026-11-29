@@ -42,6 +42,7 @@ func terminalColorReply(t *testing.T, q *term.Queue, want string) string {
 	return reply.String()
 }
 
+// Kept serial: it waits for an asynchronous terminal reply with a one-second deadline.
 func TestTerminalAppearanceUpdatesColorReplies(t *testing.T) {
 	d, _ := editing(t, "README.md")
 	s := d.State()
@@ -65,6 +66,7 @@ func TestTerminalAppearanceUpdatesColorReplies(t *testing.T) {
 }
 
 func TestTerminalColorFGBGDefaultsAndPreservesUserValue(t *testing.T) {
+	t.Parallel()
 	lookup := func(value string, present bool) func(string) (string, bool) {
 		return func(key string) (string, bool) {
 			if key == "COLORFGBG" {
@@ -83,6 +85,7 @@ func TestTerminalColorFGBGDefaultsAndPreservesUserValue(t *testing.T) {
 		{"unknown", flatte.AppearanceUnknown, "COLORFGBG=15;0"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 			if got := colorFGBGEnv(tc.appearance, lookup("", false)); len(got) != 1 || got[0] != tc.want {
 				t.Fatalf("default env = %v, want [%q]", got, tc.want)
 			}
@@ -94,6 +97,7 @@ func TestTerminalColorFGBGDefaultsAndPreservesUserValue(t *testing.T) {
 }
 
 func TestTerminalANSIPaletteContrastsWithContent(t *testing.T) {
+	t.Parallel()
 	for name, p := range map[string]*theme.Palette{"dark": darkPalette(), "light": lightPalette()} {
 		for i, c := range p.ANSI {
 			if name == "dark" && i == 0 { // black is allowed to blend into a dark background.

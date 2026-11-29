@@ -10,7 +10,7 @@ import (
 // A file name the tree cuts off keeps its extension; a folder's, and a name
 // without one, end in "…".
 func TestTreeKeepsTheExtensionOfACutOffName(t *testing.T) {
-	withState(t)
+	t.Parallel()
 	root := restoreRoot(t, map[string]string{
 		"a_very_long_controller_integration_test.go":    "x\n",
 		"b_very_long_name_without_any_extension_at_all": "x\n",

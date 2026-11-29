@@ -11,6 +11,7 @@ import (
 // control-sized squares, selected while on, with their tooltips and the
 // focus look; in a terminal their labels, which a click flips.
 func TestFindTogglesAreToggleButtons(t *testing.T) {
+	t.Parallel()
 	d, _ := editing(t, "long.txt")
 	s := d.State()
 	d.Send(cmdKey('f'))

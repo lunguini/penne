@@ -9,6 +9,7 @@ import (
 	"github.com/lunguini/penne/internal/term"
 )
 
+// Kept serial: it checks modifier-release routing between hover frames.
 func TestCommandHoverUnderlinesAndClearsTerminalLink(t *testing.T) {
 	d, _ := editing(t, "README.md")
 	s := d.State()
@@ -47,6 +48,7 @@ func TestCommandHoverUnderlinesAndClearsTerminalLink(t *testing.T) {
 }
 
 func TestTerminalSelectionFollowsScreenReflow(t *testing.T) {
+	t.Parallel()
 	d, _ := editing(t, "README.md")
 	tm, _ := withTerminal(t, d)
 	tm.screen.Resize(8, 3)
@@ -61,6 +63,7 @@ func TestTerminalSelectionFollowsScreenReflow(t *testing.T) {
 // A terminal with a long scrollback reflows once its size has settled,
 // not on every frame of a drag; a short one at once.
 func TestALargeTerminalReflowsOnceTheSizeSettles(t *testing.T) {
+	t.Parallel()
 	d, _ := editing(t, "README.md")
 	s := d.State()
 	tm, _ := withTerminal(t, d)

@@ -13,11 +13,11 @@ import (
 	"github.com/lunguini/flatte/flatui/layout"
 )
 
-func openText(t *testing.T, text string) *flatest.Driver[State] {
+func openText(t *testing.T, text string, options ...testOption) *flatest.Driver[State] {
 	t.Helper()
 	root := t.TempDir()
 	os.WriteFile(filepath.Join(root, "w.txt"), []byte(text), 0o644)
-	d := openWorkspace(t, root, 120)
+	d := openWorkspace(t, root, 120, options...)
 	selectPath(t, d, "w.txt")
 	d.Send(key(flatte.KeyEnter))
 	d.Settle()
@@ -36,6 +36,7 @@ func swipe(s *State, target string, cols float64) flatte.MouseEvent {
 const wide = "start" + "0123456789012345678901234567890123456789" + "0123456789012345678901234567890123456789" + "0123456789012345678901234567890123456789" + "0123456789012345678901234567890123456789" + "the-end"
 
 func TestEditorScrollsSideways(t *testing.T) {
+	t.Parallel()
 	d := openText(t, wide+"\nshort\n")
 	s := d.State()
 	f := s.currentFile()
@@ -76,6 +77,7 @@ func TestEditorScrollsSideways(t *testing.T) {
 }
 
 func TestEditorFollowsTheCaretSideways(t *testing.T) {
+	t.Parallel()
 	d := openText(t, wide+"\nshort\n")
 	s := d.State()
 	f := s.currentFile()
@@ -100,6 +102,7 @@ func TestEditorFollowsTheCaretSideways(t *testing.T) {
 }
 
 func TestSidewaysBar(t *testing.T) {
+	t.Parallel()
 	d := openText(t, wide+"\n")
 	s := d.State()
 	thumbs := func() int { return len(s.barX().(layout.Row).Children) }
@@ -121,6 +124,7 @@ func TestSidewaysBar(t *testing.T) {
 }
 
 func TestDiffScrollsSideways(t *testing.T) {
+	t.Parallel()
 	for _, width := range []int{100, 220} { // unified, side by side
 		root := gitWorkspace(t, map[string]string{"a.txt": "old\n"}, map[string]string{"a.txt": wide + wide + "\n"})
 		d := openWorkspace(t, root, width)
@@ -138,6 +142,7 @@ func TestDiffScrollsSideways(t *testing.T) {
 }
 
 func TestInactivePaneScrollsSideways(t *testing.T) {
+	t.Parallel()
 	d := openText(t, wide+"\n")
 	s := d.State()
 	s.splitEditor(dropRight)
@@ -157,6 +162,7 @@ func TestInactivePaneScrollsSideways(t *testing.T) {
 }
 
 func TestShiftCells(t *testing.T) {
+	t.Parallel()
 	for _, c := range []struct {
 		in   string
 		n    int

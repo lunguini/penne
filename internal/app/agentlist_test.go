@@ -27,15 +27,16 @@ func wroteFile(session, cwd, file string, sec int) agent.Event {
 // A session begun in one repo that edits another shows both, with their
 // branches, and each one's changes open on their own.
 func TestSessionShowsEveryRepoItWorksIn(t *testing.T) {
+	t.Parallel()
 	base := gitWorkspace(t, map[string]string{"notes.md": "a\n"}, nil)
 	api := gitWorkspace(t, map[string]string{"a.txt": "a\n", "b.txt": "b\n"}, map[string]string{"a.txt": "agent\n", "b.txt": "mine\n"})
 	gitIn(t, api, "checkout", "-q", "-b", "feat/auth")
-	withReports(t,
+	reports := withReports(t,
 		hookReport("UserPromptSubmit", "s1", "", 1, "cwd", base, "prompt", "move billing to auth"),
 		wroteFile("s1", base, filepath.Join(api, "a.txt"), 2),
 		hookReport("UserPromptSubmit", "s1", "", 3, "cwd", base, "prompt", "yep"),
 	)
-	d := openWorkspace(t, base, 200)
+	d := openWorkspace(t, base, 200, reports)
 	d.State().sizes.sessionsW = 60
 	text := frameText(d.Frame())
 	name := filepath.Base(api)
@@ -55,8 +56,8 @@ func TestSessionShowsEveryRepoItWorksIn(t *testing.T) {
 }
 
 func TestRenameSession(t *testing.T) {
-	withReports(t, hookReport("UserPromptSubmit", "s1", "0", 1, "prompt", "refactor the lexer"))
-	d := flatest.Start(App(New(copyFixture(t))), 160)
+	t.Parallel()
+	d := flatest.Start(App(testState(t, copyFixture(t), withReports(t, hookReport("UserPromptSubmit", "s1", "0", 1, "prompt", "refactor the lexer")))), 160)
 	t.Cleanup(d.Close)
 	d.Settle()
 	s := d.State()
@@ -90,25 +91,26 @@ func TestRenameSession(t *testing.T) {
 }
 
 func TestSessionsOutliveARelaunchAndResume(t *testing.T) {
-	withState(t)
+	t.Parallel()
+	dir := withState(t)
 	root := restoreRoot(t, map[string]string{"a.txt": "a\n"})
-	withReports(t, hookReport("UserPromptSubmit", "s-1", "0", 1, "cwd", root, "prompt", "refactor the lexer"))
-	d := launch(t, root)
+	reports := withReports(t, hookReport("UserPromptSubmit", "s-1", "0", 1, "cwd", root, "prompt", "refactor the lexer"))
+	d := launch(t, root, stateAt(dir), reports)
 	d.State().agents.sessions["s-1"].Name = "Lexer"
 	if !d.State().keepState() {
 		t.Fatal("not kept")
 	}
 	d.Close()
 
-	withReports(t)
+	reports = withReports(t)
 	var in *term.Queue
-	old := startTerm
-	startTerm = func(_ []string, _ string, _ []string, _, _ int, q *term.Queue) (*term.Proc, error) {
-		in = q
-		return nil, os.ErrNotExist
+	start := func(d *deps) {
+		d.startTerm = func(_ []string, _ string, _ []string, _, _ int, q *term.Queue) (*term.Proc, error) {
+			in = q
+			return nil, os.ErrNotExist
+		}
 	}
-	t.Cleanup(func() { startTerm = old })
-	d = launch(t, root)
+	d = launch(t, root, stateAt(dir), reports, start)
 	s := d.State()
 	text := frameText(d.Frame())
 	for _, want := range []string{"Ended", "Lexer", "▶"} {
@@ -128,12 +130,12 @@ func TestSessionsOutliveARelaunchAndResume(t *testing.T) {
 }
 
 func TestAgentsListScrolls(t *testing.T) {
+	t.Parallel()
 	var evs []agent.Event
 	for i := range 30 {
 		evs = append(evs, hookReport("UserPromptSubmit", fmt.Sprint("s", i), "", 100-i, "prompt", fmt.Sprintf("work on part %02d", i)))
 	}
-	withReports(t, evs...)
-	d := flatest.Start(App(New(copyFixture(t))), 160)
+	d := flatest.Start(App(testState(t, copyFixture(t), withReports(t, evs...))), 160)
 	t.Cleanup(d.Close)
 	d.Settle()
 	if strings.Contains(frameText(d.Frame()), "part 29") {
@@ -150,9 +152,10 @@ func TestAgentsListScrolls(t *testing.T) {
 }
 
 func TestWaitingTimeIsShown(t *testing.T) {
-	withReports(t, hookReport("UserPromptSubmit", "s1", "", 1, "prompt", "run the migration"), hookReport("PermissionRequest", "s1", "", 2, "tool_name", "Bash"),
+	t.Parallel()
+	reports := withReports(t, hookReport("UserPromptSubmit", "s1", "", 1, "prompt", "run the migration"), hookReport("PermissionRequest", "s1", "", 2, "tool_name", "Bash"),
 		hookReport("UserPromptSubmit", "s2", "", 2+4*60, "prompt", "something else entirely"))
-	d := flatest.Start(App(New(copyFixture(t))), 160)
+	d := flatest.Start(App(testState(t, copyFixture(t), reports)), 160)
 	t.Cleanup(d.Close)
 	d.Settle()
 	if text := frameText(d.Frame()); !strings.Contains(text, " 4m") {
@@ -166,13 +169,13 @@ func TestWaitingTimeIsShown(t *testing.T) {
 }
 
 func TestSubagentsShowUnderTheirSession(t *testing.T) {
+	t.Parallel()
 	evs := []agent.Event{hookReport("UserPromptSubmit", "s1", "", 1, "prompt", "look into the auth flow")}
 	for i := range 8 {
 		evs = append(evs, hookReport("SubagentStart", "s1", "", 2, "agent_id", fmt.Sprint("a", i), "agent_type", fmt.Sprint("Kind", i)))
 	}
 	evs = append(evs, hookReport("PermissionRequest", "s1", "", 3, "agent_id", "a7", "tool_name", "Bash"))
-	withReports(t, evs...)
-	d := flatest.Start(App(New(copyFixture(t))), 160)
+	d := flatest.Start(App(testState(t, copyFixture(t), withReports(t, evs...))), 160)
 	t.Cleanup(d.Close)
 	d.Settle()
 	text := frameText(d.Frame())
@@ -188,7 +191,8 @@ func TestSubagentsShowUnderTheirSession(t *testing.T) {
 
 // Hooks an older Penne installed keep working, and offer the new events.
 func TestOlderHooksOfferAnUpdate(t *testing.T) {
-	path, _ := settingsPath()
+	t.Parallel()
+	path, pathDeps := testAgentSettings(t)
 	t.Cleanup(func() { os.Remove(path); os.Remove(path + ".penne-backup") })
 	if err := agent.Install(path); err != nil {
 		t.Fatal(err)
@@ -197,8 +201,8 @@ func TestOlderHooksOfferAnUpdate(t *testing.T) {
 	if err := os.WriteFile(path, []byte(strings.Replace(string(b), `"SubagentStart"`, `"Other"`, 1)), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	withReports(t, hookReport("UserPromptSubmit", "s1", "", 1, "prompt", "refactor the lexer"))
-	d := flatest.Start(App(New(copyFixture(t))), 160)
+	reports := withReports(t, hookReport("UserPromptSubmit", "s1", "", 1, "prompt", "refactor the lexer"))
+	d := flatest.Start(App(testState(t, copyFixture(t), pathDeps, reports)), 160)
 	t.Cleanup(d.Close)
 	d.Settle()
 	s := d.State()
@@ -218,22 +222,24 @@ func TestOlderHooksOfferAnUpdate(t *testing.T) {
 	}
 }
 
-func withListing(t *testing.T, ls ...agent.Listed) {
+func withListing(t *testing.T, ls ...agent.Listed) testOption {
 	t.Helper()
-	old := listAgents
-	listAgents = func(context.Context, string) ([]agent.Listed, error) { return slices.Clone(ls), nil }
-	t.Cleanup(func() { listAgents = old })
+	items := slices.Clone(ls)
+	return func(d *deps) {
+		d.listAgents = func(context.Context, string) ([]agent.Listed, error) { return slices.Clone(items), nil }
+	}
 }
 
 // Without hooks, Claude Code's own listing fills the pane: sessions in the
 // workspace first, the rest of the machine's under Elsewhere.
 func TestListedSessionsShowWithoutHooks(t *testing.T) {
+	t.Parallel()
 	root := gitWorkspace(t, map[string]string{"a.txt": "a\n"}, map[string]string{"a.txt": "b\n"})
-	withListing(t,
+	listing := withListing(t,
 		agent.Listed{SessionID: "far", Cwd: "/somewhere/web", Name: "web-work", Status: "waiting", WaitingFor: "dialog open"},
 		agent.Listed{SessionID: "near", Cwd: root, Name: "near-work", Status: "busy"},
 	)
-	d := openWorkspace(t, root, 200)
+	d := openWorkspace(t, root, 200, listing)
 	text := frameText(d.Frame())
 	near, label, far := strings.Index(text, "near-work"), strings.Index(text, "ELSEWHERE"), strings.Index(text, "web-work")
 	if near < 0 || label < near || far < label {
@@ -253,12 +259,13 @@ func TestListedSessionsShowWithoutHooks(t *testing.T) {
 // Hooks that are installed yet never run are said to be blocked, with what
 // an administrator needs.
 func TestBlockedHooksAreExplained(t *testing.T) {
-	path, _ := settingsPath()
+	t.Parallel()
+	path, pathDeps := testAgentSettings(t)
 	t.Cleanup(func() { os.Remove(path); os.Remove(path + ".penne-backup") })
 	if err := agent.Install(path); err != nil {
 		t.Fatal(err)
 	}
-	d := flatest.Start(App(New(copyFixture(t))), 160)
+	d := flatest.Start(App(testState(t, copyFixture(t), pathDeps)), 160)
 	t.Cleanup(d.Close)
 	d.Settle()
 	s := d.State()
@@ -275,11 +282,12 @@ func TestBlockedHooksAreExplained(t *testing.T) {
 }
 
 func TestListingBacksOffWhenItFails(t *testing.T) {
+	t.Parallel()
 	n := 0
-	old := listAgents
-	listAgents = func(context.Context, string) ([]agent.Listed, error) { n++; return nil, os.ErrNotExist }
-	t.Cleanup(func() { listAgents = old })
-	app := App(New(copyFixture(t)))
+	listing := func(d *deps) {
+		d.listAgents = func(context.Context, string) ([]agent.Listed, error) { n++; return nil, os.ErrNotExist }
+	}
+	app := App(testState(t, copyFixture(t), listing))
 	handle := app.Handle
 	app.Handle = func(s *State, ev flatte.Event, fx flatte.Effects[State]) {
 		if k, ok := ev.(flatte.KeyEvent); ok && k.Key == flatte.KeyF12 {
@@ -307,7 +315,8 @@ func TestListingBacksOffWhenItFails(t *testing.T) {
 
 // The changes button says what it shows in its tooltip.
 func TestAgentRowButtons(t *testing.T) {
-	s := New(t.TempDir())
+	t.Parallel()
+	s := testState(t, t.TempDir())
 	tips := func(sess *agent.Session) string {
 		return fmt.Sprintf("%+v", s.agentPlaces(sess, layout.Label{Text: "state"}))
 	}
@@ -331,7 +340,8 @@ func TestAgentRowButtons(t *testing.T) {
 // In a window a session's lines are evenly spaced and centered in its row:
 // as much room above the first as below the last, whatever buttons it has.
 func TestAgentRowIsCenteredVertically(t *testing.T) {
-	s := New(t.TempDir())
+	t.Parallel()
+	s := testState(t, t.TempDir())
 	sess := &agent.Session{ID: "a", Goal: "fix it", Prompt: "and this", State: agent.Done, Reported: true, Places: []agent.Place{{Top: "/x/lib", Files: 1}}}
 	m := layout.Metrics{Column: 8, Line: 19, Step: 8, ControlHeight: 26, DefaultPadding: true}
 	rects := layout.LayoutScene(layout.Col{Children: []layout.Node{s.agentRow(sess, true), layout.NewSpacer()}}, 400, 300, m).Rects
@@ -348,10 +358,11 @@ func TestAgentRowIsCenteredVertically(t *testing.T) {
 // A session and the terminal it runs in carry the same number; a click on
 // the session shows that terminal and points at it for a moment.
 func TestClickingAnAgentPointsAtItsTerminal(t *testing.T) {
-	withReports(t,
+	t.Parallel()
+	reports := withReports(t,
 		hookReport("UserPromptSubmit", "s1", "0", 1, "prompt", "first job"),
 		hookReport("UserPromptSubmit", "s2", "7", 2, "prompt", "second job"))
-	d := flatest.Start(App(New(copyFixture(t))), 160)
+	d := flatest.Start(App(testState(t, copyFixture(t), reports)), 160)
 	t.Cleanup(d.Close)
 	d.Settle()
 	s := d.State()

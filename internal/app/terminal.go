@@ -134,11 +134,6 @@ func shellFor(setting string) []string {
 	return []string{sh, "-l"}
 }
 
-// startTerm is how terminals start; tests swap it for a fixed command.
-var startTerm = func(argv []string, dir string, env []string, cols, rows int, in *term.Queue) (*term.Proc, error) {
-	return term.Start(term.Spec{Argv: argv, Dir: dir, Env: env, Cols: cols, Rows: rows}, in)
-}
-
 // toggleTerminal opens the terminal panes if needed and focuses them.
 func (s *State) toggleTerminal(fx flatte.Effects[State]) {
 	t := &s.terms
@@ -193,14 +188,14 @@ func (s *State) startTerminal(dir, hist string, fx flatte.Effects[State]) *termi
 	t.list = append(t.list, tm)
 	t.show(tm)
 	env := s.termEnv(tm.id)
-	if h, name, ok := shellHistory(tm.argv[0], hist); ok {
+	if h, name, ok := s.shellHistory(tm.argv[0], hist); ok {
 		if err := h.Seed(); err != nil {
 			s.notice = "Terminal history not seeded: " + err.Error()
 		}
 		tm.hist, tm.histName = h, name
 		env = append(env, h.Env...)
 	}
-	proc, err := startTerm(tm.argv, dir, env, cols, rows, in)
+	proc, err := s.deps.startTerm(tm.argv, dir, env, cols, rows, in)
 	if err != nil {
 		tm.err, tm.exited = err, true
 		tm.screen.Feed([]byte("Could not start a shell: " + err.Error() + "\r\n"))

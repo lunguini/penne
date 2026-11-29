@@ -50,7 +50,7 @@ func (s *State) changeSymbolJobs(cl *changeList) []changeSymbolJob {
 
 // fileSymbols are the paths a file's change touches, against rev; none
 // when the file does not parse.
-func fileSymbols(ctx context.Context, root, rev string, job changeSymbolJob) ([]semdiff.Symbol, []configChange) {
+func fileSymbols(ctx context.Context, root, rev string, job changeSymbolJob, compare func(context.Context, string, []string, []string, []diff.Op) semdiff.Result) ([]semdiff.Symbol, []configChange) {
 	base, err := vcs.Show(ctx, job.abs, rev)
 	if err != nil {
 		return nil, nil
@@ -74,7 +74,7 @@ func fileSymbols(ctx context.Context, root, rev string, job changeSymbolJob) ([]
 		}
 		return syms, changes
 	}
-	result := semCompare(ctx, job.lang, base.Lines, work, ops)
+	result := compare(ctx, job.lang, base.Lines, work, ops)
 	if !result.OK {
 		return nil, nil
 	}
@@ -85,6 +85,7 @@ func fileSymbols(ctx context.Context, root, rev string, job changeSymbolJob) ([]
 func (s *State) loadChangeSymbols(cl *changeList, fx flatte.Effects[State]) {
 	jobs := s.changeSymbolJobs(cl)
 	root, key, rev, rows := s.root, changesKey(cl.dir, cl.session), cl.set.Base, cl.rows
+	semCompare := s.deps.semCompare
 	type loadedSymbols struct {
 		symbols map[string][]semdiff.Symbol
 		config  map[string][]configChange
@@ -96,7 +97,7 @@ func (s *State) loadChangeSymbols(cl *changeList, fx flatte.Effects[State]) {
 				if err := ctx.Err(); err != nil {
 					return loadedSymbols{}, err
 				}
-				if syms, config := fileSymbols(ctx, root, rev, job); len(syms) > 0 {
+				if syms, config := fileSymbols(ctx, root, rev, job, semCompare); len(syms) > 0 {
 					out.symbols[job.path] = symbolItemsOrder(syms)
 					if len(config) > 0 {
 						out.config[job.path] = config

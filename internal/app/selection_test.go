@@ -20,6 +20,7 @@ func shift(k flatte.Key) flatte.KeyEvent { return flatte.KeyEvent{Key: k, Mod: f
 // harness has no clipboard, so tests read the copy through the app's own
 // selection logic plus the SetClipboard effect seam.
 func TestShiftSelectCopyCutPaste(t *testing.T) {
+	t.Parallel()
 	d, _ := editing(t, "README.md")
 	s := d.State()
 	for range 6 {
@@ -63,6 +64,7 @@ func TestShiftSelectCopyCutPaste(t *testing.T) {
 }
 
 func TestMouseSelection(t *testing.T) {
+	t.Parallel()
 	d, _ := editing(t, "cmd/demo/main.go")
 	s := d.State()
 	g := gutterWidth(s.currentFile().doc.Lines())
@@ -104,6 +106,7 @@ func TestMouseSelection(t *testing.T) {
 }
 
 func TestMouseSelectionStartsOnOneCell(t *testing.T) {
+	t.Parallel()
 	d, _ := editing(t, "cmd/demo/main.go")
 	s := d.State()
 	g := gutterWidth(s.currentFile().doc.Lines())
@@ -117,6 +120,7 @@ func TestMouseSelectionStartsOnOneCell(t *testing.T) {
 }
 
 func TestRenderLineSelection(t *testing.T) {
+	t.Parallel()
 	sel := lipgloss.NewStyle().Background(lipgloss.Color("#123456"))
 	kw := map[syntax.Kind]lipgloss.Style{syntax.KindKeyword: lipgloss.NewStyle().Bold(true)}
 	line := "\tfunc x"
@@ -141,6 +145,7 @@ func TestRenderLineSelection(t *testing.T) {
 }
 
 func TestLineSelectionSlices(t *testing.T) {
+	t.Parallel()
 	d, _ := editing(t, "cmd/demo/main.go")
 	s := d.State()
 	s.currentFile().doc.Select(buffer.Pos{Line: 0, Col: 3}, buffer.Pos{Line: 2, Col: 2})
@@ -161,6 +166,7 @@ func TestLineSelectionSlices(t *testing.T) {
 }
 
 func TestEmojiCaretMatchesRendering(t *testing.T) {
+	t.Parallel()
 	// A ZWJ sequence is one grapheme two cells wide: the caret after it must
 	// sit where the renderer put the next character.
 	line := "👨‍👩‍👧x"
@@ -172,6 +178,7 @@ func TestEmojiCaretMatchesRendering(t *testing.T) {
 }
 
 func TestOptionWordKeys(t *testing.T) {
+	t.Parallel()
 	d, _ := editing(t, "cmd/demo/main.go")
 	s := d.State()
 	k := func(key flatte.Key, mods flatte.Mod) flatte.KeyEvent { return flatte.KeyEvent{Key: key, Mod: mods} }

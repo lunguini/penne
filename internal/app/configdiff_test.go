@@ -20,6 +20,7 @@ func configByPath(changes []configChange) map[string]configChange {
 }
 
 func TestConfigDiffJSONPathsValuesAndLines(t *testing.T) {
+	t.Parallel()
 	old := configLines(`{
   "production": {
     "pool_size": 5,
@@ -60,6 +61,7 @@ func TestConfigDiffJSONPathsValuesAndLines(t *testing.T) {
 }
 
 func TestConfigDiffJSONArrayIndices(t *testing.T) {
+	t.Parallel()
 	changes, ok := configDiff("settings.json", configLines(`{"servers":[{"port":8080}]}`), configLines(`{"servers":[{"port":9090},{"port":7070}]}`))
 	if !ok {
 		t.Fatal("valid JSON array was not parsed")
@@ -71,6 +73,7 @@ func TestConfigDiffJSONArrayIndices(t *testing.T) {
 }
 
 func TestConfigDiffYAMLNestedKeysAndLists(t *testing.T) {
+	t.Parallel()
 	old := configLines("production:\n  pool_size: 5\n  keep: true\nservers:\n  - name: api\n    port: 8080\n")
 	new := configLines("production:\n  pool_size: 20\n  endpoint: https://example.test\nservers:\n  - name: api\n    port: 9090\n")
 	changes, ok := configDiff("settings.yaml", old, new)
@@ -95,6 +98,7 @@ func TestConfigDiffYAMLNestedKeysAndLists(t *testing.T) {
 }
 
 func TestConfigDiffTOMLSectionsAndDottedKeys(t *testing.T) {
+	t.Parallel()
 	old := configLines("[production]\npool_size = 5\nkeep = true\nold = \"x\"\n")
 	new := configLines("[production]\npool_size = 20\nkeep = true\nfresh = \"y\"\n")
 	changes, ok := configDiff("settings.toml", old, new)
@@ -114,6 +118,7 @@ func TestConfigDiffTOMLSectionsAndDottedKeys(t *testing.T) {
 }
 
 func TestConfigDiffFallsBackWhenAFileDoesNotParse(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		path string
 		text string
@@ -125,6 +130,7 @@ func TestConfigDiffFallsBackWhenAFileDoesNotParse(t *testing.T) {
 		{"bad.conf", "value=1\n"},
 	} {
 		t.Run(tc.path, func(t *testing.T) {
+			t.Parallel()
 			if changes, ok := configDiff(tc.path, configLines(tc.text), configLines(tc.text)); ok || len(changes) != 0 {
 				t.Fatalf("unsupported input parsed: %v, %v", changes, ok)
 			}
@@ -133,6 +139,7 @@ func TestConfigDiffFallsBackWhenAFileDoesNotParse(t *testing.T) {
 }
 
 func TestConfigDiffCapsValues(t *testing.T) {
+	t.Parallel()
 	long := strings.Repeat("x", configValueMax+30)
 	changes, ok := configDiff("settings.json", configLines(`{"value":"`+long+`"}`), configLines(`{"value":"short"}`))
 	if !ok || len(changes) != 1 {
@@ -147,6 +154,7 @@ func TestConfigDiffCapsValues(t *testing.T) {
 }
 
 func TestConfigDiffLimitsInputSize(t *testing.T) {
+	t.Parallel()
 	tooManyLines := make([]string, configLinesMax+1)
 	if _, ok := configDiff("settings.json", tooManyLines, tooManyLines); ok {
 		t.Fatal("an oversized line list was parsed")

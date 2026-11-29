@@ -14,13 +14,14 @@ import (
 // The wheel over the files scrolls them and leaves the selection; a
 // trackpad's fractions add up to rows.
 func TestTreeWheelScrollsWithoutSelecting(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	for i := range 120 {
 		if err := os.WriteFile(filepath.Join(root, fmt.Sprintf("f%03d.txt", i)), nil, 0o644); err != nil {
 			t.Fatal(err)
 		}
 	}
-	d := flatest.Start(App(New(root)), 120)
+	d := flatest.Start(App(testState(t, root)), 120)
 	t.Cleanup(d.Close)
 	d.Settle()
 	s := d.State()
@@ -67,13 +68,14 @@ func findScroll(n layout.Node, id string) *layout.Scroll {
 // In a window a trackpad glides the tree's rows by points; at the end
 // they stop flush.
 func TestTreeGlidesInAWindow(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	for i := range 40 {
 		if err := os.WriteFile(filepath.Join(root, fmt.Sprintf("f%03d.txt", i)), nil, 0o644); err != nil {
 			t.Fatal(err)
 		}
 	}
-	s := NewScanned(root, "")
+	s := testScannedState(t, root, "")
 	s.line, s.treeRows, s.treeRowPts = 17, 10, 24
 	s.tree.SetHeight(10)
 	pad := func(lines float64) {

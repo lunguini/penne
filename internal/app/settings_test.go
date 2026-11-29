@@ -17,8 +17,9 @@ import (
 )
 
 func TestSettingsPageOpensAndSaves(t *testing.T) {
+	t.Parallel()
 	path := freshSettings(t)
-	d, _ := editing(t, "long.txt")
+	d, _ := editing(t, "long.txt", settingsAt(path))
 	s := d.State()
 	d.Send(cmdKey(','))
 	s.settings.group = "agents"
@@ -50,7 +51,7 @@ func TestSettingsPageOpensAndSaves(t *testing.T) {
 		t.Fatalf("command %q field %q", c.Agents.Command, s.settings.field)
 	}
 	// Loaded at startup.
-	d2 := flatest.Start(App(New(copyFixture(t))), 120)
+	d2 := flatest.Start(App(testState(t, copyFixture(t), settingsAt(path))), 120)
 	t.Cleanup(d2.Close)
 	d2.Settle()
 	if got := d2.State().settings.cfg; !got.Agents.Worktree || got.Agents.Command != "codex" {
@@ -59,7 +60,7 @@ func TestSettingsPageOpensAndSaves(t *testing.T) {
 }
 
 func TestEditorSettingsApply(t *testing.T) {
-	freshSettings(t)
+	t.Parallel()
 	d, _ := editing(t, "long.txt")
 	s := d.State()
 	s.settings.cfg.Editor.SpacesForTab = true
@@ -79,9 +80,9 @@ func TestEditorSettingsApply(t *testing.T) {
 }
 
 func TestTerminalSettingsApply(t *testing.T) {
-	freshSettings(t)
-	runs := fakeStart(t)
-	d, _ := editing(t, "long.txt")
+	t.Parallel()
+	runs, start := fakeStart(t)
+	d, _ := editing(t, "long.txt", start)
 	s := d.State()
 	s.settings.cfg.Terminal.Shell = "/bin/zsh"
 	s.settings.cfg.Terminal.Scrollback = 1000
@@ -99,9 +100,15 @@ func TestTerminalSettingsApply(t *testing.T) {
 }
 
 func TestNewAgentSession(t *testing.T) {
-	freshSettings(t)
-	runs := fakeStart(t)
-	d, root := editing(t, "long.txt")
+	t.Parallel()
+	runs, start := fakeStart(t)
+	var makeWorktree func(context.Context, string) (string, string, error)
+	worktree := func(d *deps) {
+		d.newWorktree = func(ctx context.Context, root string) (string, string, error) {
+			return makeWorktree(ctx, root)
+		}
+	}
+	d, root := editing(t, "long.txt", start, worktree)
 	s := d.State()
 	// Worktrees off: the workspace.
 	d.Send(flatte.MenuEvent{ID: mNewAgent})
@@ -113,9 +120,7 @@ func TestNewAgentSession(t *testing.T) {
 	}
 	// Worktrees on: the session's own.
 	s.settings.cfg.Agents.Worktree = true
-	old := newWorktree
-	t.Cleanup(func() { newWorktree = old })
-	newWorktree = func(context.Context, string) (string, string, error) {
+	makeWorktree = func(context.Context, string) (string, string, error) {
 		return "/wt/proj-agents/session-1", "penne/session-1", nil
 	}
 	d.Send(flatte.MenuEvent{ID: mNewAgent})
@@ -127,7 +132,7 @@ func TestNewAgentSession(t *testing.T) {
 		t.Fatalf("label %q notice %q", s.terms.current().label, s.notice)
 	}
 	// A failed worktree falls back to the workspace and says why.
-	newWorktree = func(context.Context, string) (string, string, error) {
+	makeWorktree = func(context.Context, string) (string, string, error) {
 		return "", "", errors.New("not in a git repository")
 	}
 	d.Send(flatte.MenuEvent{ID: mNewAgent})
@@ -138,7 +143,7 @@ func TestNewAgentSession(t *testing.T) {
 }
 
 func TestSettingsPageScrolls(t *testing.T) {
-	freshSettings(t)
+	t.Parallel()
 	d, _ := editing(t, "long.txt")
 	s := d.State()
 	d.Send(cmdKey(','))
@@ -165,8 +170,9 @@ func TestSettingsPageScrolls(t *testing.T) {
 }
 
 func TestTranslucentSidebarsSwitchLive(t *testing.T) {
+	t.Parallel()
 	path := freshSettings(t)
-	d, _ := editing(t, "long.txt")
+	d, _ := editing(t, "long.txt", settingsAt(path))
 	if d.Frame().Translucent {
 		t.Fatal("translucent by default")
 	}
@@ -184,7 +190,7 @@ func TestTranslucentSidebarsSwitchLive(t *testing.T) {
 // TestEscapeOnPagesGoesBackToTheFiles: pages have no buffer; Escape there
 // (it crashed on Settings) hands focus to the files.
 func TestEscapeOnPagesGoesBackToTheFiles(t *testing.T) {
-	freshSettings(t)
+	t.Parallel()
 	root := gitWorkspace(t, map[string]string{"a.txt": "a\n"}, map[string]string{"a.txt": "b\n"})
 	d := openWorkspace(t, root, 160)
 	for _, open := range []flatte.KeyEvent{cmdKey(','), changedFilesKey} {
@@ -218,7 +224,7 @@ func TestEscapeOnPagesGoesBackToTheFiles(t *testing.T) {
 }
 
 func TestSettingsGroupsListOnTheLeft(t *testing.T) {
-	freshSettings(t)
+	t.Parallel()
 	d, _ := editing(t, "long.txt")
 	s := d.State()
 	d.Send(cmdKey(','))
@@ -248,7 +254,7 @@ func TestSettingsGroupsListOnTheLeft(t *testing.T) {
 }
 
 func TestSettingsSearchFindsAcrossGroups(t *testing.T) {
-	freshSettings(t)
+	t.Parallel()
 	d, _ := editing(t, "long.txt")
 	s := d.State()
 	d.Send(cmdKey(','))
@@ -288,8 +294,9 @@ func TestSettingsSearchFindsAcrossGroups(t *testing.T) {
 }
 
 func TestAChangedSettingResets(t *testing.T) {
+	t.Parallel()
 	path := freshSettings(t)
-	d, _ := editing(t, "long.txt")
+	d, _ := editing(t, "long.txt", settingsAt(path))
 	s := d.State()
 	d.Send(cmdKey(','))
 	s.settings.group = "agents"
@@ -318,8 +325,9 @@ func TestAChangedSettingResets(t *testing.T) {
 }
 
 func TestLanguagesAddsAnExtension(t *testing.T) {
+	t.Parallel()
 	path := freshSettings(t)
-	d, _ := editing(t, "long.txt")
+	d, _ := editing(t, "long.txt", settingsAt(path))
 	s := d.State()
 	d.Send(cmdKey(','))
 	s.settings.group = "languages"
@@ -349,6 +357,7 @@ func TestLanguagesAddsAnExtension(t *testing.T) {
 }
 
 func TestNormalExt(t *testing.T) {
+	t.Parallel()
 	for in, want := range map[string]string{"rs": ".rs", ".RS": ".rs", " ..go ": ".go"} {
 		if got, ok := normalExt(in); !ok || got != want {
 			t.Errorf("normalExt(%q) = %q %v", in, got, ok)
@@ -364,13 +373,13 @@ func TestNormalExt(t *testing.T) {
 // In a window, the shown file's folder at the strip's far end takes only
 // the room the tabs leave: it once took all of it, so the tabs' view
 // shrank and a tab past it (Settings, say) could not be clicked.
+// Kept serial: the terminal test host shares one cell palette.
 func TestTheFolderNeverTakesTheTabsRoom(t *testing.T) {
-	freshSettings(t)
 	root := t.TempDir()
 	if err := os.CopyFS(root, os.DirFS(fixture)); err != nil {
 		t.Fatal(err)
 	}
-	d := flatest.StartWith(App(New(root)), flatest.Options{Width: 160, Height: 40, Graphical: true})
+	d := flatest.StartWith(App(testState(t, root)), flatest.Options{Width: 160, Height: 40, Graphical: true})
 	t.Cleanup(d.Close)
 	d.Settle()
 	s := d.State()
@@ -395,7 +404,7 @@ func TestTheFolderNeverTakesTheTabsRoom(t *testing.T) {
 }
 
 func TestTheSettingsTabShowsAgainFromAnotherTab(t *testing.T) {
-	freshSettings(t)
+	t.Parallel()
 	d, _ := editing(t, "long.txt")
 	d.Send(cmdKey(','))
 	d.Settle()
@@ -412,8 +421,8 @@ func TestTheSettingsTabShowsAgainFromAnotherTab(t *testing.T) {
 // A narrow editor keeps the page readable: the groups shrink to icons
 // (their names as tooltips) and the search moves onto the page; a wide one
 // keeps the named list.
+// Kept serial: the terminal test host shares one cell palette.
 func TestNarrowSettingsShrinkTheGroupsToIcons(t *testing.T) {
-	freshSettings(t)
 	for _, c := range []struct {
 		width   int
 		compact bool
@@ -422,7 +431,7 @@ func TestNarrowSettingsShrinkTheGroupsToIcons(t *testing.T) {
 		if err := os.CopyFS(root, os.DirFS(fixture)); err != nil {
 			t.Fatal(err)
 		}
-		d := flatest.StartWith(App(New(root)), flatest.Options{Width: c.width, Height: 40, Graphical: true})
+		d := flatest.StartWith(App(testState(t, root)), flatest.Options{Width: c.width, Height: 40, Graphical: true})
 		d.Send(cmdKey(','))
 		d.Settle()
 		d.Frame()
@@ -437,13 +446,13 @@ func TestNarrowSettingsShrinkTheGroupsToIcons(t *testing.T) {
 // The settings group list widens and narrows by its border, like the
 // panes, keeps its width with the workspace, and a double-click puts it
 // back.
+// Kept serial: the terminal test host shares one cell palette.
 func TestTheSettingsGroupListResizes(t *testing.T) {
-	freshSettings(t)
 	root := t.TempDir()
 	if err := os.CopyFS(root, os.DirFS(fixture)); err != nil {
 		t.Fatal(err)
 	}
-	d := flatest.StartWith(App(New(root)), flatest.Options{Width: 160, Height: 40, Graphical: true})
+	d := flatest.StartWith(App(testState(t, root)), flatest.Options{Width: 160, Height: 40, Graphical: true})
 	t.Cleanup(d.Close)
 	d.Send(cmdKey(','))
 	d.Settle()
@@ -479,7 +488,8 @@ func TestTheSettingsGroupListResizes(t *testing.T) {
 // The page decides its group list in the frame it draws, with no layout
 // before it: icons alone below settingsCompactBelow columns, named at it.
 func TestSettingsGroupsFitTheFrameTheyAreDrawnIn(t *testing.T) {
-	s := New(t.TempDir())
+	t.Parallel()
+	s := testState(t, t.TempDir())
 	s.setCurrentFile(&openFile{path: settingsTab})
 	for _, c := range []struct {
 		width   int

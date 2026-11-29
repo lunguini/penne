@@ -16,9 +16,6 @@ import (
 // change made outside Penne shows within it.
 const gitStatusEvery = 3 * time.Second
 
-// readStatuses reads a working tree's statuses; tests stub it.
-var readStatuses = vcs.Statuses
-
 // watchGitStatus colors the tree by git status now and every few seconds.
 func (s *State) watchGitStatus(fx flatte.Effects[State]) {
 	s.loadGitStatus(fx)
@@ -47,6 +44,7 @@ func (s *State) statusDirs() []string {
 // keeps their states by tree ID, folders taking the strongest inside.
 func (s *State) loadGitStatus(fx flatte.Effects[State]) {
 	root, dirs := s.root, s.statusDirs()
+	readStatuses := s.deps.readStatuses
 	flatte.Latest(fx, "git.status",
 		func(ctx context.Context) (map[string]vcs.FileState, error) {
 			out, seen := map[string]vcs.FileState{}, map[string]bool{}

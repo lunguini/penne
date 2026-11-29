@@ -11,6 +11,7 @@ import (
 )
 
 func TestTheTreeShowsGitStatus(t *testing.T) {
+	t.Parallel()
 	root := gitWorkspace(t,
 		map[string]string{"a.txt": "a\n", "src/b.txt": "b\n", "src/c.txt": "c\n", ".gitignore": "out/\n"},
 		map[string]string{"a.txt": "A\n", "src/new.txt": "n\n"})
@@ -59,6 +60,7 @@ func TestTheTreeShowsGitStatus(t *testing.T) {
 }
 
 func TestParentIDs(t *testing.T) {
+	t.Parallel()
 	for id, want := range map[string]string{"a/b/c.txt": "a/b", "a": rootID, rootID: "", "/x/y": "/x", "/": ""} {
 		if got := parentID(id); got != want {
 			t.Errorf("parentID(%q) = %q, want %q", id, got, want)

@@ -10,6 +10,7 @@ import (
 // The agents pane moves under the files from its menu, its button with
 // it, and back.
 func TestAgentsMoveUnderTheFiles(t *testing.T) {
+	t.Parallel()
 	d, _ := editing(t, "long.txt")
 	s := d.State()
 	menu := ContextMenu(s, idSessionsPane)
@@ -57,6 +58,7 @@ func TestAgentsMoveUnderTheFiles(t *testing.T) {
 // Dragging a side bar button onto the other bar moves its pane there; a
 // press and release in place still shows or hides it.
 func TestARailButtonDragsToTheOtherSide(t *testing.T) {
+	t.Parallel()
 	d, _ := editing(t, "long.txt")
 	s := d.State()
 	s.rects[idRailLeft] = layout.Rect{X: 0, Y: 2, W: 3, H: 30}
@@ -90,6 +92,7 @@ func TestARailButtonDragsToTheOtherSide(t *testing.T) {
 // Where the panes are and how the stack is split are kept with the
 // workspace.
 func TestSidesAreKept(t *testing.T) {
+	t.Parallel()
 	d, _ := editing(t, "long.txt")
 	s := d.State()
 	s.moveTool("agents", sideLeft)

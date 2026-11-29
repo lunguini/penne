@@ -8,6 +8,7 @@ import (
 )
 
 func TestFitSharesRaisesOnlyBoxesShortOfTheirNeed(t *testing.T) {
+	t.Parallel()
 	if _, changed := fitShares([]float64{1, 1}, []float64{12, 12}, 40); changed {
 		t.Fatal("shares with room were changed")
 	}
@@ -23,6 +24,7 @@ func TestFitSharesRaisesOnlyBoxesShortOfTheirNeed(t *testing.T) {
 
 // Nested boxes are fitted in the room their parent leaves them.
 func TestFitBoxFitsNestedBoxes(t *testing.T) {
+	t.Parallel()
 	b := splitBox{Weight: 1, Kids: []splitBox{
 		{Pane: 0, Weight: 50},
 		{Down: true, Weight: 1, Kids: []splitBox{{Pane: 1, Weight: 1}, {Pane: 2, Weight: 0.01}}},
@@ -46,7 +48,8 @@ func TestFitBoxFitsNestedBoxes(t *testing.T) {
 // A workspace tree with hidden terminal leaves waits to be fitted until all
 // of its boxes are visible.
 func TestRestoredSharesWaitForTheirLayout(t *testing.T) {
-	s := New(t.TempDir())
+	t.Parallel()
+	s := testState(t, t.TempDir())
 	s.splits = splitBox{Down: true, Weight: 1, Kids: []splitBox{
 		leafBox(0),
 		{Down: false, Weight: 1, Kids: []splitBox{{Pane: 0, Term: true, Weight: 1000}, {Pane: 1, Term: true, Weight: 1}}},
@@ -72,7 +75,8 @@ func TestRestoredSharesWaitForTheirLayout(t *testing.T) {
 }
 
 func TestHiddenWorkspaceFitStillFitsEditorBoxes(t *testing.T) {
-	s := New(t.TempDir())
+	t.Parallel()
+	s := testState(t, t.TempDir())
 	s.splits = splitBox{Down: true, Weight: 1, Kids: []splitBox{
 		{Down: false, Weight: 1, Kids: []splitBox{{Pane: 0, Weight: 1000}, {Pane: 1, Weight: 1}}},
 		termLeafBox(0),

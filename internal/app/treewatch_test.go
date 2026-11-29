@@ -17,7 +17,8 @@ import (
 )
 
 func TestTreeWatchReleasesCompletedPollContext(t *testing.T) {
-	s := New(t.TempDir())
+	t.Parallel()
+	s := testState(t, t.TempDir())
 	s.scanning = false
 	var loopCtx context.Context
 	d := flatest.Start(flatte.App[State]{
@@ -43,6 +44,7 @@ func TestTreeWatchReleasesCompletedPollContext(t *testing.T) {
 }
 
 func TestTreeWatchKeepsTreeAndQuickOpenPosition(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	if err := os.Mkdir(filepath.Join(root, "pkg"), 0o755); err != nil {
 		t.Fatal(err)
@@ -102,6 +104,7 @@ func TestTreeWatchKeepsTreeAndQuickOpenPosition(t *testing.T) {
 }
 
 func TestTreeWatchRescansWhenGitignoreChanges(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	if err := os.WriteFile(filepath.Join(root, ".gitignore"), []byte("*.tmp\n"), 0o644); err != nil {
 		t.Fatal(err)
@@ -129,6 +132,7 @@ func TestTreeWatchRescansWhenGitignoreChanges(t *testing.T) {
 }
 
 func TestTreeWatchKeepsExpandedFolderWhenItBecomesEmpty(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	if err := os.Mkdir(filepath.Join(root, "pkg"), 0o755); err != nil {
 		t.Fatal(err)
@@ -161,6 +165,7 @@ func TestTreeWatchKeepsExpandedFolderWhenItBecomesEmpty(t *testing.T) {
 }
 
 func TestTreeWatchTracksAddedFolders(t *testing.T) {
+	t.Parallel()
 	root := restoreRoot(t, map[string]string{"root.txt": "root\n"})
 	lib := realPath(t.TempDir())
 	if err := os.WriteFile(filepath.Join(lib, "before.txt"), nil, 0o644); err != nil {
@@ -212,6 +217,7 @@ func TestTreeWatchTracksAddedFolders(t *testing.T) {
 }
 
 func TestTreeWatchRootDisappearanceIsReportedOnceAndRecovers(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	if err := os.WriteFile(filepath.Join(root, "a.txt"), nil, 0o644); err != nil {
 		t.Fatal(err)
@@ -242,6 +248,7 @@ func TestTreeWatchRootDisappearanceIsReportedOnceAndRecovers(t *testing.T) {
 }
 
 func TestTreeWatchDoesNotRebuildAnUnchangedTree(t *testing.T) {
+	t.Parallel()
 	root := restoreRoot(t, map[string]string{"a.txt": "a\n"})
 	d := launch(t, root)
 	d.Advance(treeWatchEvery)
@@ -262,6 +269,7 @@ func TestTreeWatchDoesNotRebuildAnUnchangedTree(t *testing.T) {
 }
 
 func TestTreeWatchKeepsDeletedOpenFilesInTabs(t *testing.T) {
+	t.Parallel()
 	root := restoreRoot(t, map[string]string{"a.txt": "a\n"})
 	d := launch(t, root)
 	d.Advance(treeWatchEvery)
@@ -277,7 +285,8 @@ func TestTreeWatchKeepsDeletedOpenFilesInTabs(t *testing.T) {
 }
 
 func TestTreeWatchSkipsBusyOrClosingState(t *testing.T) {
-	s := New(t.TempDir())
+	t.Parallel()
+	s := testState(t, t.TempDir())
 	fx := flatte.Effects[State]{}
 	s.treeWatch.running = true
 	s.treeWatchTick(fx, time.Time{})
@@ -323,9 +332,10 @@ func TestTreeWatchSkipsBusyOrClosingState(t *testing.T) {
 }
 
 func TestTreeWatchDropsResultsForChangedWorkspaceAndRemovedFolder(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	other := t.TempDir()
-	s := New(root)
+	s := testState(t, root)
 	s.treeWatch.root = s.rootAbs()
 	s.treeWatch.generation = 1
 	s.treeWatch.revision = 1
@@ -383,6 +393,7 @@ func visibleIDs(s *State) (ids []string) {
 // What changed between the first listing and the first look is not missed,
 // nor held up by the check of open files.
 func TestTreeWatchSeesChangesBeforeItsFirstLook(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	os.WriteFile(filepath.Join(root, "a.txt"), nil, 0o644)
 	d := launch(t, root)
@@ -398,6 +409,7 @@ func TestTreeWatchSeesChangesBeforeItsFirstLook(t *testing.T) {
 
 // An opened ignored folder keeps its files, and follows them.
 func TestTreeWatchFollowsAnOpenIgnoredFolder(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	os.WriteFile(filepath.Join(root, ".gitignore"), []byte("out/\n"), 0o644)
 	os.MkdirAll(filepath.Join(root, "out"), 0o755)

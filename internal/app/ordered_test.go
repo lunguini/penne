@@ -6,6 +6,7 @@ import (
 )
 
 func TestAnOlderWriteNeverReplacesANewerOne(t *testing.T) {
+	t.Parallel()
 	var o ordered
 	old, newer, failing := o.ticket(), o.ticket(), o.ticket()
 	var wrote []string

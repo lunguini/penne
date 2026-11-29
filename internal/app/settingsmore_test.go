@@ -22,9 +22,9 @@ import (
 )
 
 // onSettings opens the Settings page on group, big enough to show it all.
-func onSettings(t *testing.T, group string) (*flatest.Driver[State], string) {
+func onSettings(t *testing.T, group string, options ...testOption) (*flatest.Driver[State], string) {
 	t.Helper()
-	d, root := editing(t, "long.txt")
+	d, root := editing(t, "long.txt", options...)
 	d.Send(cmdKey(','))
 	d.State().settings.group = group
 	d.Resize(settingsW, settingsH)
@@ -80,6 +80,7 @@ func saved(t *testing.T, path string) config.Settings {
 // A setting's control changes it, saves it, offers its reset, and the
 // reset puts the default back and saves that too.
 func TestMoreSettingsChangeSaveAndReset(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		group, key, click string
 		want              func(config.Settings) bool
@@ -101,8 +102,9 @@ func TestMoreSettingsChangeSaveAndReset(t *testing.T) {
 		{"terminal", keyStartIn, kit.OptionID(setPrefix+keyStartIn, 2), func(c config.Settings) bool { return c.Terminal.StartIn == config.StartHome }},
 	} {
 		t.Run(tc.key, func(t *testing.T) {
+			t.Parallel()
 			path := freshSettings(t)
-			d, _ := onSettings(t, tc.group)
+			d, _ := onSettings(t, tc.group, settingsAt(path))
 			s := d.State()
 			if _, ok := onScreen(d)[setPrefix+tc.key+resetSuffix]; ok {
 				t.Fatal("a default setting offers a reset")
@@ -121,7 +123,7 @@ func TestMoreSettingsChangeSaveAndReset(t *testing.T) {
 
 // Every setting here is found by the search, from any group.
 func TestMoreSettingsSearch(t *testing.T) {
-	freshSettings(t)
+	t.Parallel()
 	d, _ := onSettings(t, "agents")
 	s := d.State()
 	for query, want := range map[string]string{
@@ -156,7 +158,7 @@ func TestMoreSettingsSearch(t *testing.T) {
 // The Shortcuts group lists the menus' shortcuts, by menu, as
 // the menus have them: a change to a menu shows there.
 func TestKeyboardShortcutsListTheMenus(t *testing.T) {
-	freshSettings(t)
+	t.Parallel()
 	d, _ := onSettings(t, "keyboard")
 	s := d.State()
 	text := frameText(d.Frame())
@@ -202,6 +204,7 @@ func TestKeyboardShortcutsListTheMenus(t *testing.T) {
 }
 
 func TestKeyLabel(t *testing.T) {
+	t.Parallel()
 	for want, k := range map[string]flatte.KeyEvent{
 		"⌘S":     cmdKey('s'),
 		"⌥⇧⌘D":   cmdKey('d', flatte.ModShift, flatte.ModAlt),
@@ -219,7 +222,7 @@ func TestKeyLabel(t *testing.T) {
 }
 
 func TestAppearanceModeFixesTheWindow(t *testing.T) {
-	freshSettings(t)
+	t.Parallel()
 	d, _ := editing(t, "long.txt")
 	s := d.State()
 	for mode, want := range map[string]flatte.Appearance{"": flatte.AppearanceUnknown, config.ModeLight: flatte.AppearanceLight, config.ModeDark: flatte.AppearanceDark} {
@@ -236,7 +239,7 @@ func TestAppearanceModeFixesTheWindow(t *testing.T) {
 }
 
 func TestTabWidthSetsTheStops(t *testing.T) {
-	freshSettings(t)
+	t.Parallel()
 	d, _ := onSettings(t, "editor")
 	s := d.State()
 	stops := func() int { // the open file's
@@ -267,7 +270,7 @@ func TestTabWidthSetsTheStops(t *testing.T) {
 }
 
 func TestLineNumbersAndCurrentLineCanBeOff(t *testing.T) {
-	freshSettings(t)
+	t.Parallel()
 	d, _ := editing(t, "long.txt")
 	s := d.State()
 	first := func() string {
@@ -308,8 +311,7 @@ func TestLineNumbersAndCurrentLineCanBeOff(t *testing.T) {
 }
 
 func TestCursorStyleFollowsFocus(t *testing.T) {
-	freshSettings(t)
-	fakeStart(t)
+	t.Parallel()
 	d, _ := editing(t, "long.txt")
 	s := d.State()
 	if d.Frame().CursorStyle != nil {
@@ -354,7 +356,7 @@ func saveText(t *testing.T, d *flatest.Driver[State], root, path, typed string) 
 }
 
 func TestSaveTidiesWhenSet(t *testing.T) {
-	freshSettings(t)
+	t.Parallel()
 	d, root := editing(t, "docs/notes.md")
 	s := d.State()
 	// Off: saved as typed, without a final line break added.
@@ -377,7 +379,7 @@ func TestSaveTidiesWhenSet(t *testing.T) {
 }
 
 func TestAutoSaveAfterADelay(t *testing.T) {
-	freshSettings(t)
+	t.Parallel()
 	d, root := editing(t, "docs/notes.md")
 	s := d.State()
 	s.settings.cfg.Editor.AutoSave = config.AutoSaveDelay
@@ -425,8 +427,7 @@ func clickSettingsOption(t *testing.T, d *flatest.Driver[State], key string, i i
 }
 
 func TestAutoSaveOnFocusChange(t *testing.T) {
-	freshSettings(t)
-	fakeStart(t)
+	t.Parallel()
 	d, root := editing(t, "docs/notes.md")
 	s := d.State()
 	s.settings.cfg.Editor.AutoSave = config.AutoSaveFocus
@@ -460,7 +461,7 @@ func TestAutoSaveOnFocusChange(t *testing.T) {
 }
 
 func TestHiddenFilesAndGitignored(t *testing.T) {
-	freshSettings(t)
+	t.Parallel()
 	d, _ := onSettings(t, "files")
 	s := d.State()
 	visible := func(id string) bool {
@@ -513,6 +514,7 @@ func TestHiddenFilesAndGitignored(t *testing.T) {
 func sameStrings(in []string, want ...string) bool { return reflect.DeepEqual(in, want) }
 
 func TestHiddenBy(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		pats []string
 		path string
@@ -534,7 +536,7 @@ func TestHiddenBy(t *testing.T) {
 }
 
 func TestGitColorsCanBeOff(t *testing.T) {
-	freshSettings(t)
+	t.Parallel()
 	d, _ := editing(t, "long.txt")
 	s := d.State()
 	s.gitStates = map[string]vcs.FileState{"long.txt": vcs.FileModified}
@@ -554,13 +556,11 @@ func TestGitColorsCanBeOff(t *testing.T) {
 }
 
 func TestTerminalStartsWhereSet(t *testing.T) {
-	freshSettings(t)
-	runs := fakeStart(t)
+	t.Parallel()
+	runs, start := fakeStart(t)
 	home := t.TempDir()
-	old := homeDir
-	homeDir = func() (string, error) { return home, nil }
-	t.Cleanup(func() { homeDir = old })
-	d, root := editing(t, "docs/notes.md")
+	homeOption := func(d *deps) { d.homeDir = func() (string, error) { return home, nil } }
+	d, root := editing(t, "docs/notes.md", start, homeOption)
 	s := d.State()
 	for _, tc := range []struct{ startIn, want string }{
 		{"", s.project()},
@@ -585,13 +585,12 @@ func TestTerminalStartsWhereSet(t *testing.T) {
 }
 
 func TestTerminalBell(t *testing.T) {
-	freshSettings(t)
-	fakeStart(t)
+	t.Parallel()
 	root := t.TempDir()
 	if err := os.CopyFS(root, os.DirFS(fixture)); err != nil {
 		t.Fatal(err)
 	}
-	app := App(New(root))
+	app := App(testState(t, root))
 	var fx flatte.Effects[State] // the loop's, as a terminal's output fold has it
 	handle := app.Handle
 	app.Handle = func(s *State, ev flatte.Event, f flatte.Effects[State]) { fx = f; handle(s, ev, f) }

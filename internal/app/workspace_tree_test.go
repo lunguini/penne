@@ -6,6 +6,7 @@ import (
 )
 
 func TestWorkspaceTreeMixedLeaves(t *testing.T) {
+	t.Parallel()
 	b := leafBox(0)
 	if !b.insertRef(splitRef{Pane: 0}, splitRef{Term: true, Pane: 0}, true, false) {
 		t.Fatal("insert terminal below editor")
@@ -32,6 +33,7 @@ func TestWorkspaceTreeMixedLeaves(t *testing.T) {
 }
 
 func TestWorkspaceTreeTerminalCorners(t *testing.T) {
+	t.Parallel()
 	b := splitBox{Down: true, Kids: []splitBox{
 		{Down: false, Kids: []splitBox{leafBox(0), termLeafBox(0)}},
 		termLeafBox(1),
