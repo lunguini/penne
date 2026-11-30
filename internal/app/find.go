@@ -489,10 +489,12 @@ func (s *State) findBar(g bool) layout.Node {
 	toggle := func(id, text, tip string, on bool) layout.Node {
 		return kit.ToggleButton{ID: id, Label: text, Tooltip: tip, On: on, Focused: f.focused && at == id}.Layout()
 	}
-	button := func(id, text, tip string, w layout.Size) layout.Node {
+	// A quiet button; with an icon, the icon in a window and the text in a
+	// terminal (the recipe's icon button).
+	button := func(id, text, tip string, icon layout.IconName, w layout.Size) layout.Node {
 		return layout.Button{
 			NodeBase: layout.NodeBase{ID: id, W: w, H: ctlH, Tooltip: tip, Box: layout.Box{Round: true, Interactive: true}},
-			Label:    text, Style: subtle, Plain: true, Focused: f.focused && at == id,
+			Icon:     icon, Label: text, Style: subtle, Plain: true, Focused: f.focused && at == id,
 		}
 	}
 	h := layout.Fixed(1)
@@ -513,16 +515,16 @@ func (s *State) findBar(g bool) layout.Node {
 		toggle(idFindRegex, ".*", "Regular expression", f.opts.Regex),
 		toggle(idFindWord, "W", "Whole words", f.opts.Word),
 		layout.Label{NodeBase: layout.NodeBase{W: layout.Fixed(findStatusW)}, Text: s.findStatus(), Style: subtle, Truncate: true},
-		button(idFindPrev, "↑", "Previous match  "+s.chord(mFindPrev), square),
-		button(idFindNext, "↓", "Next match  "+s.chord(mFindNext), square),
-		button(idFindClose, "✕", "Close  Esc", square),
+		button(idFindPrev, "↑", "Previous match  "+s.chord(mFindPrev), layout.IconArrowUp, square),
+		button(idFindNext, "↓", "Next match  "+s.chord(mFindNext), layout.IconArrowDown, square),
+		button(idFindClose, "✕", "Close  Esc", layout.IconClose, square),
 	)}
 	if f.replacing {
 		repl := f.repl.Layout(idFindReplace, f.focused && at == idFindReplace)
 		repl.Placeholder = "Replace"
 		repl.W, repl.H = layout.Grow(1), ctlH
 		fields = append(fields, line(repl))
-		buttons = append(buttons, line(button(idReplaceOne, "Replace", "Replace this match", layout.Auto()), button(idReplaceAll, "All", "Replace all matches", layout.Auto())))
+		buttons = append(buttons, line(button(idReplaceOne, "Replace", "Replace this match", layout.IconNone, layout.Auto()), button(idReplaceAll, "All", "Replace all matches", layout.IconNone, layout.Auto())))
 	}
 	return layout.Row{NodeBase: layout.NodeBase{PadLeft: 1, PadRight: 1, Gap: 1}, Children: []layout.Node{
 		layout.Col{NodeBase: layout.NodeBase{W: layout.Grow(1)}, Children: fields},

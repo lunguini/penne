@@ -946,11 +946,9 @@ func (s *State) settingsLayout(g, compact bool) layout.Node {
 		kids = append([]layout.Node{s.settingsSearch()}, kids...)
 	}
 	kids = append(kids, sections...)
-	// The same inset on every side in a window (a terminal spares rows).
+	// The page's inset, as the design system's pages: two steps at the
+	// sides and one above (a terminal keeps it).
 	pad, top := 2, 1
-	if g {
-		pad, top = 3, 3
-	}
 	// The form's width is capped so descriptions stay close to their
 	// names on a wide window.
 	form := layout.Col{NodeBase: layout.NodeBase{W: layout.Grow(1), Gap: 1}, Children: kids}

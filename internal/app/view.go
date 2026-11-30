@@ -41,17 +41,16 @@ const (
 	sessionsHideBelow          = 100 // narrower frames hide the sessions pane
 )
 
-// TitleBarPoints is the header's height in a window: the window's title
-// bar strip (window.Options.TitleBarHeight), so all of it drags the window
-// and the window buttons sit in its middle (macOS lays them out in a 40-point
-// bar).
-const TitleBarPoints = 40
+// TitleBarPoints is the header's height in a window: the design system's
+// header strip (the regular density's; AppKit lays the window buttons out
+// in its middle), which the window reserves as its title bar
+// (window.Options.TitleBarHeight), so all of it drags the window.
+var TitleBarPoints = int(theme.Default().Size.Header)
 
 // Window chrome, in points. The title bar is hidden (cmd/penne sets
 // HideTitleBar), so the header row is the title bar and leaves the window
 // buttons' corner clear.
 const (
-	titleBarH       = TitleBarPoints
 	trafficLightsW  = 78
 	separatorPoints = 1
 	paneGapPoints   = 6 // between panes, where there is no border
@@ -154,7 +153,7 @@ func (s *State) header(g bool) layout.Node {
 	base := layout.NodeBase{H: layout.Fixed(1), PadLeft: 1, PadRight: 1}
 	var lead []layout.Node
 	if g {
-		base = layout.NodeBase{H: layout.Points(titleBarH), PadRight: 1}
+		base = layout.NodeBase{H: layout.Points(TitleBarPoints), PadRight: 1} // the strip the window reserved
 		sp := layout.NewSpacer()
 		sp.W = layout.Points(trafficLightsW)
 		lead = append(lead, sp)
