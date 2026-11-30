@@ -43,7 +43,7 @@ func TestDraggingTheTerminalBorderResizesIt(t *testing.T) {
 	s := d.State()
 	d.Send(cmdJ())
 	before := s.rects[idTermBody].H
-	x, y := textAt(t, d, "TERMINAL")
+	x, y := termHeaderHandle(t, d)
 	drag(d, x, y, x, y-6) // up: taller
 	d.Frame()
 	if got := s.rects[idTermBody].H; got != before+6 {
@@ -53,19 +53,19 @@ func TestDraggingTheTerminalBorderResizesIt(t *testing.T) {
 		t.Fatalf("terminal size is %d rows, body is %d", s.terms.rows, s.rects[idTermBody].H)
 	}
 	// Way down: the editor and terminal pane keep their minimum sizes.
-	_, y = textAt(t, d, "TERMINAL")
+	x, y = termHeaderHandle(t, d)
 	drag(d, x, y, x, y+100)
 	d.Frame()
 	if got := s.rects[idTermBody].H; got < minSplitLines-1 {
 		t.Fatalf("dragged down to %d rows, want at least %d", got, minSplitLines-1)
 	}
-	_, y = textAt(t, d, "TERMINAL")
+	x, y = termHeaderHandle(t, d)
 	drag(d, x, y, x, 0)
 	if s.editorRows < minEditorRows {
 		t.Fatalf("the editor was squeezed to %d rows", s.editorRows)
 	}
 	// Double-click evens the two boxes.
-	_, y = textAt(t, d, "TERMINAL")
+	x, y = termHeaderHandle(t, d)
 	d.Send(flatte.MouseEvent{X: x, Y: y, Button: flatte.MouseLeft, Action: flatte.MousePress, Clicks: 2})
 	d.Frame()
 	if a, b := s.splits.Kids[0].weight(), s.splits.Kids[1].weight(); a != b {

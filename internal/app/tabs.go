@@ -381,7 +381,9 @@ func (v paneView) tabStrip(g bool) layout.Node {
 		tab := kit.Tab{ID: v.id(tabPrefix) + strconv.Itoa(i), Close: v.id(tabClosPrefix) + strconv.Itoa(i)}
 		if t.terminal != nil {
 			tab.Label = s.termTabName(t.terminal)
-			tab.Leading = []layout.Node{s.termNumber(t.terminal)}
+			chip := s.termNumber(t.terminal).(layout.Label) // a prompt before its number: a terminal, not a file
+			chip.Text = "›" + chip.Text
+			tab.Leading = []layout.Node{chip}
 			if t.terminal.exited && t.terminal.err == nil {
 				tab.Leading = append(tab.Leading, kit.Badge{Text: "!", Tone: kit.ToneWarning}.Layout())
 				tab.KeepEnd = len(" (exited)")

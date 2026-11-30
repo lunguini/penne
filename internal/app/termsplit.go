@@ -242,15 +242,12 @@ func (s *State) termHeader(v paneView, tm *terminal, g bool) layout.Node {
 	if s.topRightTerminalPane() == pn {
 		actions = append(actions, kit.Action{ID: ids(idTermHide), Icon: layout.IconChevronDown, Glyph: "▾", Tooltip: "Hide the terminal  " + s.chord(mToggleTerm)}.Layout())
 	}
+	// No caption: the tabs start the bar, as an editor's do (each
+	// terminal's tab says it is one with its prompt chip).
 	h := kit.PaneHeader{ID: ids(idTermHeader), Active: active, Bare: true, Body: v.tabStrip(g), Actions: actions}
-	if s.firstTerminalPane() == pn {
-		h.Title = "Terminal"
-	}
 	header := h.Layout().(layout.Row)
-	if h.Title == "" {
-		header.Children = header.Children[1:]
-		header.PadLeft = 1
-	}
+	header.Children = header.Children[1:] // no room kept for a caption
+	header.PadLeft = 1
 	if _, _, ok := s.borderBeforeTerminal(pn); ok {
 		header.Box.Resize = layout.ResizeRows
 	}

@@ -39,7 +39,7 @@ func TestTerminalRunsAShellUnderTheEditor(t *testing.T) {
 	if !s.terms.open || s.focused() != PaneTerminal || len(s.terms.list) != 1 {
 		t.Fatalf("⌘J: open=%v focus=%v terminals=%d", s.terms.open, s.focused(), len(s.terms.list))
 	}
-	if !strings.Contains(frameText(d.Frame()), "TERMINAL") {
+	if _, ok := frameLayout(d).Rects[idTermHeader]; !ok || !strings.Contains(frameText(d.Frame()), "›1") {
 		t.Fatalf("panel not drawn:\n%s", frameText(d.Frame()))
 	}
 	// Keys go to the shell, Tab and Ctrl-letters included.

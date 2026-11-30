@@ -652,3 +652,35 @@ func tabPaths(s *State) string {
 	}
 	return strings.Join(out, " ")
 }
+
+// frameLayout is the driver's frame composed, for hit tests.
+func frameLayout(d *flatest.Driver[State]) layout.Composition {
+	s := d.State()
+	_, comp := flatte.ComposeFrame(d.Frame(), s.frameW, s.frameH)
+	return comp
+}
+
+// pressID presses the middle of id's area in the frame.
+func pressID(t *testing.T, d *flatest.Driver[State], id string) {
+	t.Helper()
+	r, ok := frameLayout(d).Rects[id]
+	if !ok || r.W == 0 || r.H == 0 {
+		t.Fatalf("%s has no area:\n%s", id, frameText(d.Frame()))
+	}
+	d.Send(flatte.MouseEvent{X: r.X + r.W/2, Y: r.Y, Button: flatte.MouseLeft, Action: flatte.MousePress}) // no Settle: a live shell's reads never settle
+}
+
+// termHeaderHandle is a point of the active terminal pane's header that
+// is the header itself (past its tabs and actions), to drag it by.
+func termHeaderHandle(t *testing.T, d *flatest.Driver[State]) (int, int) {
+	t.Helper()
+	frame := frameLayout(d)
+	header := frame.Rects[idTermHeader]
+	for x := header.X + header.W - 1; x >= header.X; x-- {
+		if target, _ := frame.HitTest(x, header.Y); target == idTermHeader {
+			return x, header.Y
+		}
+	}
+	t.Fatalf("no bare header to drag %+v", header)
+	return 0, 0
+}

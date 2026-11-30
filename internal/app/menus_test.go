@@ -198,47 +198,20 @@ func TestTerminalTabsAreClickable(t *testing.T) {
 	if len(s.terms.list) != 2 || s.terms.cur != 1 {
 		t.Fatalf("terminals=%d cur=%d", len(s.terms.list), s.terms.cur)
 	}
-	tabs := func() []int { // x of each tab's name in the panel header
-		var xs []int
-		for _, line := range strings.Split(frameText(d.Frame()), "\n") {
-			if strings.Contains(line, "TERMINAL") {
-				rest, off := line, 0
-				for {
-					i := strings.Index(rest, "zsh")
-					if i < 0 {
-						i = strings.Index(rest, "sh ")
-					}
-					if i < 0 {
-						break
-					}
-					xs = append(xs, len([]rune(line[:off+i])))
-					off += i + 3
-					rest = line[off:]
-				}
-			}
-		}
-		return xs
-	}
-	xs := tabs()
-	if len(xs) != 2 {
+	if !strings.Contains(frameText(d.Frame()), "›1") || !strings.Contains(frameText(d.Frame()), "›2") {
 		t.Fatalf("tab strip:\n%s", frameText(d.Frame()))
 	}
-	_, y := textAt(t, d, "TERMINAL")
-	d.Send(flatte.MouseEvent{X: xs[0], Y: y, Button: flatte.MouseLeft, Action: flatte.MousePress})
+	pressID(t, d, tabPrefix+"0")
 	if s.terms.cur != 0 {
 		t.Fatalf("clicking tab 0 → cur %d", s.terms.cur)
 	}
-	// The ✕ after the first tab closes it.
-	line := strings.Split(frameText(d.Frame()), "\n")[y]
-	x := len([]rune(line[:strings.Index(line, "✕")]))
-	d.Send(flatte.MouseEvent{X: x, Y: y, Button: flatte.MouseLeft, Action: flatte.MousePress})
+	// The ✕ of the first tab closes it.
+	pressID(t, d, tabClosPrefix+"0")
 	if len(s.terms.list) != 1 {
 		t.Fatalf("✕ left %d terminals:\n%s", len(s.terms.list), frameText(d.Frame()))
 	}
 	// + opens another.
-	line = strings.Split(frameText(d.Frame()), "\n")[y]
-	x = len([]rune(line[:strings.Index(line, "+")]))
-	d.Send(flatte.MouseEvent{X: x, Y: y, Button: flatte.MouseLeft, Action: flatte.MousePress})
+	pressID(t, d, idTermNew)
 	if len(s.terms.list) != 2 {
 		t.Fatalf("+ left %d terminals", len(s.terms.list))
 	}

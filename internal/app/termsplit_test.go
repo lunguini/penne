@@ -77,8 +77,8 @@ func TestSplitTerminals(t *testing.T) {
 	if !strings.Contains(text, "first here") || !strings.Contains(text, "second here") {
 		t.Errorf("not both drawn:\n%s", text)
 	}
-	if n := strings.Count(text, "TERMINAL"); n != 1 {
-		t.Errorf("%d captions", n)
+	if strings.Contains(text, "TERMINAL") { // the tabs start each bar, as an editor's do
+		t.Error("a terminal pane has a caption")
 	}
 	for len(s.terms.list) > 1 {
 		s.closeTerminal(s.terms.cur, true)
