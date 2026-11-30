@@ -100,19 +100,107 @@ func HighlightLanguage(path, lang string, lines []string) (r Result, ok bool) {
 		return Result{}, false
 	}
 	b := []byte(src)
+	var tree *gotreesitter.Tree
+	var ranges []gotreesitter.HighlightRange
 	hl.mu.Lock()
-	ranges := hl.h.Highlight(b)
+	if name == "markdown" {
+		// Markdown's block query colors a heading's whole inline span; the
+		// inline layer must win inside it, so keep the tree to find those
+		// spans and merge the two layers rather than append them.
+		ranges, tree = hl.h.HighlightIncremental(b, nil)
+	} else {
+		ranges = hl.h.Highlight(b)
+	}
 	hl.mu.Unlock()
 	if name == "go" {
 		ranges = goPass(ranges, b)
+	}
+	if name == "kotlin" || name == "bash" {
+		ranges = stringEscapePass(ranges, b, name)
+	}
+	if name == "markdown" {
+		ranges = markdownInline(ranges, tree, hl.lang, b)
+	}
+	if tree != nil {
+		tree.Release()
 	}
 	ranges = todoPass(ranges, b)
 	return Result{Lang: name, Lines: split(ranges, lines)}, true
 }
 
+// stringEscapePass separates escapes from string captures for grammars that
+// keep them inside string_content, where a query cannot capture the bytes.
+func stringEscapePass(rs []gotreesitter.HighlightRange, src []byte, lang string) []gotreesitter.HighlightRange {
+	var out []gotreesitter.HighlightRange
+	for i, r := range rs {
+		var cuts [][2]int
+		if KindOf(r.Capture) == KindString {
+			text := src[r.StartByte:r.EndByte]
+			quoted := len(text) > 0 && text[0] == '"'
+			rawKotlin := lang == "kotlin" && len(text) >= 3 && text[1] == '"' && text[2] == '"'
+			if quoted && !rawKotlin {
+				for at := 0; at+1 < len(text); {
+					if text[at] != '\\' {
+						at++
+						continue
+					}
+					end := at + 2
+					valid := false
+					switch lang {
+					case "bash":
+						valid = strings.ContainsRune("abefnrtv\\\"$`", rune(text[at+1]))
+					case "kotlin":
+						switch text[at+1] {
+						case 't', 'b', 'n', 'r', '\'', '"', '\\', '$':
+							valid = true
+						case 'u':
+							end = at + 6
+							valid = end <= len(text) && hexBytes(text[at+2:end])
+						}
+					}
+					if !valid {
+						at++
+						continue
+					}
+					cuts = append(cuts, [2]int{at, end})
+					at = end
+				}
+			}
+		}
+		if len(cuts) == 0 {
+			if out != nil {
+				out = append(out, r)
+			}
+			continue
+		}
+		if out == nil {
+			out = append(make([]gotreesitter.HighlightRange, 0, len(rs)+len(cuts)*2), rs[:i]...)
+		}
+		out = appendCut(out, r, cuts, "string.escape", r.Capture)
+	}
+	if out == nil {
+		return rs
+	}
+	return out
+}
+
+func hexBytes(b []byte) bool {
+	for _, c := range b {
+		if !isHexDigit(c) {
+			return false
+		}
+	}
+	return true
+}
+
+func isHexDigit(c byte) bool {
+	return c >= '0' && c <= '9' || c >= 'a' && c <= 'f' || c >= 'A' && c <= 'F'
+}
+
 type highlighter struct {
-	mu sync.Mutex // a Highlighter's query cursor is not documented as concurrency-safe
-	h  *gotreesitter.Highlighter
+	mu   sync.Mutex // a Highlighter's query cursor is not documented as concurrency-safe
+	h    *gotreesitter.Highlighter
+	lang *gotreesitter.Language
 }
 
 // queries holds Penne's own highlight queries, queries/<language>.scm.
@@ -172,7 +260,7 @@ func highlighterForEntry(e *grammars.LangEntry) (*highlighter, string, bool) {
 		cache[e.Name] = nil
 		return nil, "", false
 	}
-	hl := &highlighter{h: h}
+	hl := &highlighter{h: h, lang: e.Language()}
 	cache[e.Name] = hl
 	return hl, e.Name, true
 }
