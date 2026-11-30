@@ -117,6 +117,16 @@ func TestCommonLanguageKinds(t *testing.T) {
 				{11, "auto", 0, KindBuiltin}, {11, "f", 0, KindVariable}, {11, "x", 0, KindParameter},
 			},
 		},
+		{
+			name: "ruby", lang: "ruby", file: "rb",
+			cases: []kindExpectation{
+				{1, "## Parser docs.", 0, KindDocComment}, {2, "Parser", 0, KindType}, {3, "LIMIT", 0, KindConstant}, {3, "42", 0, KindNumber},
+				{4, "initialize", 0, KindMethod}, {4, "name", 0, KindParameter}, {5, "@name", 0, KindProperty}, {5, "name", 1, KindVariable},
+				{7, "greet", 0, KindMethod}, {7, "user", 0, KindParameter}, {8, "if", 0, KindControl}, {8, "user", 0, KindVariable},
+				{9, "puts", 0, KindBuiltin}, {9, `"hi`, 0, KindString}, {9, `\n`, 0, KindEscape}, {9, "user", 0, KindVariable},
+				{11, "return", 0, KindControl}, {11, "nil", 0, KindBuiltin},
+			},
+		},
 	}
 
 	for _, tt := range tests {
