@@ -1,0 +1,7 @@
+# Configuration docs
+name: "item\n"
+enabled: true
+items: [one, two]
+defaults: &defaults
+  retry: 3
+copy: *defaults

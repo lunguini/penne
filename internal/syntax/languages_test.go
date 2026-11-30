@@ -166,6 +166,29 @@ func TestCommonLanguageKinds(t *testing.T) {
 				{12, "greet", 0, KindFunction}, {12, "name", 0, KindVariable}, {12, "echo", 0, KindBuiltin}, {12, "hi", 0, KindString},
 			},
 		},
+		{
+			name: "json", lang: "json", file: "json",
+			cases: []kindExpectation{
+				{2, `"name"`, 0, KindProperty}, {2, `"item`, 0, KindString}, {2, `\n`, 0, KindEscape},
+				{3, "enabled", 0, KindProperty}, {3, "true", 0, KindBuiltin}, {4, "count", 0, KindProperty}, {4, "42", 0, KindNumber},
+			},
+		},
+		{
+			name: "yaml", lang: "yaml", file: "yaml",
+			cases: []kindExpectation{
+				{1, "# Configuration docs", 0, KindComment}, {2, "name", 0, KindProperty}, {2, `"item`, 0, KindString}, {2, `\n`, 0, KindEscape},
+				{3, "enabled", 0, KindProperty}, {3, "true", 0, KindConstant}, {4, "items", 0, KindProperty}, {5, "defaults", 0, KindProperty},
+				{5, "defaults", 1, KindVariable}, {6, "retry", 0, KindProperty}, {6, "3", 0, KindNumber}, {7, "defaults", 0, KindVariable},
+			},
+		},
+		{
+			name: "toml", lang: "toml", file: "toml",
+			cases: []kindExpectation{
+				{1, "# Server docs", 0, KindComment}, {2, "title", 0, KindProperty}, {2, `"item`, 0, KindString}, {2, `\n`, 0, KindEscape},
+				{3, `"quoted key"`, 0, KindProperty}, {3, "true", 0, KindBuiltin}, {5, "host", 0, KindProperty}, {5, `"localhost"`, 0, KindString},
+				{6, "port", 0, KindProperty}, {6, "42", 0, KindNumber},
+			},
+		},
 	}
 
 	for _, tt := range tests {

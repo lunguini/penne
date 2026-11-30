@@ -1,0 +1,6 @@
+# Server docs
+title = "item\n"
+"quoted key" = true
+[server]
+host = "localhost"
+port = 42
