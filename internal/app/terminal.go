@@ -14,6 +14,7 @@ import (
 	"github.com/lunguini/flatte/theme"
 
 	"github.com/lunguini/penne/internal/term"
+	"github.com/lunguini/penne/internal/zmx"
 )
 
 // Layout IDs inside a terminal pane.
@@ -42,6 +43,7 @@ type terminal struct {
 	hist     term.Hist   // its shell's own history (none: Hist{})
 	histName string      // that history's name, kept with the workspace
 	label    string      // its tab name until the program sets a title ("": the shell's)
+	session  string      // the zmx session it shows ("": a plain shell)
 
 	flash *flatte.Scope // a visual bell showing (nil: none), ending it
 
@@ -58,8 +60,10 @@ type terminal struct {
 
 // restoreDir follows the local shell even when its prompt does not emit OSC 7.
 func (tm *terminal) restoreDir() string {
-	if dir := tm.proc.Directory(); dir != "" {
-		return dir
+	if tm.session == "" { // a zmx client's directory is not its shell's
+		if dir := tm.proc.Directory(); dir != "" {
+			return dir
+		}
 	}
 	if tm.screen != nil {
 		return tm.place()
@@ -92,14 +96,15 @@ func (tm *terminal) scrollBack(n int) {
 
 // terminals holds terminal processes, the most recently shown one, and panel state.
 type terminals struct {
-	reflow     *flatte.Scope // the pending reflow of large terminals (reflowLater)
-	reflowDue  bool          // a terminal waits for one
-	open       bool
-	list       []*terminal
-	cur        int
-	nextID     int
-	cols, rows int           // the active pane's size
-	palette    theme.Palette // what the terminals were last painted in (syncTermPalette)
+	reflow         *flatte.Scope // the pending reflow of large terminals (reflowLater)
+	reflowDue      bool          // a terminal waits for one
+	open           bool
+	list           []*terminal
+	cur            int
+	nextID         int
+	cols, rows     int           // the active pane's size
+	palette        theme.Palette // what the terminals were last painted in (syncTermPalette)
+	zmxMissingSaid bool          // the notice that zmx is missing was shown
 
 	hover      *terminal
 	hoverSpan  term.Span
@@ -228,7 +233,7 @@ func (s *State) newTerminalIn(dir string, fx flatte.Effects[State]) *terminal {
 	if p < 0 {
 		return nil
 	}
-	tm := s.startTerminal(dir, "", fx)
+	tm := s.startTerminal(dir, "", "", fx)
 	s.panes[p].tabs = append(s.panes[p].tabs, paneTab{terminal: tm})
 	s.panes[p].shown = len(s.panes[p].tabs) - 1
 	s.showTerminal(tm)
@@ -238,7 +243,7 @@ func (s *State) newTerminalIn(dir string, fx flatte.Effects[State]) *terminal {
 // startTerminal starts a terminal in dir whose shell keeps its history
 // under hist (a new name when ""), so a restored terminal's ↑ finds its
 // commands.
-func (s *State) startTerminal(dir, hist string, fx flatte.Effects[State]) *terminal {
+func (s *State) startTerminal(dir, hist, session string, fx flatte.Effects[State]) *terminal {
 	t := &s.terms
 	cols, rows := t.cols, t.rows
 	if cols <= 0 || rows <= 0 { // not laid out yet: the editor's width
@@ -260,7 +265,15 @@ func (s *State) startTerminal(dir, hist string, fx flatte.Effects[State]) *termi
 		tm.hist, tm.histName = h, name
 		env = append(env, h.Env...)
 	}
-	proc, err := s.deps.startTerm(tm.argv, dir, env, cols, rows, in)
+	argv := tm.argv
+	if zmxPath := s.zmxProgram(); zmxPath != "" {
+		if session == "" {
+			session = zmx.NewName(filepath.Base(s.rootAbs()))
+		}
+		tm.session = session
+		argv = zmx.Argv(zmxPath, session, filepath.Base(s.rootAbs()), tm.argv) // reattaches when it still runs
+	}
+	proc, err := s.deps.startTerm(argv, dir, env, cols, rows, in)
 	if err != nil {
 		tm.err, tm.exited = err, true
 		tm.screen.Feed([]byte("Could not start a shell: " + err.Error() + "\r\n"))
@@ -388,6 +401,10 @@ func (s *State) closeTerminal(i int, forget bool) {
 	}
 	if tm.proc != nil {
 		tm.proc.Close()
+	}
+	if zmxPath := s.zmxProgram(); forget && tm.session != "" && zmxPath != "" {
+		kill, name := s.deps.killSession, tm.session
+		go func() { _ = kill(zmxPath, name) }() // closed by hand: its shell ends (best effort)
 	}
 	if forget && tm.histName != "" {
 		_ = tm.hist.Remove()                             // best effort: a leftover history file is harmless
@@ -757,4 +774,18 @@ func (s *State) restoreHiddenTerminals() {
 			p.hidden = nil
 		}
 	}
+}
+
+// zmxProgram is the zmx to run terminals in, or "" for plain shells: off in the
+// settings, or not installed (said once, in the notice line).
+func (s *State) zmxProgram() string {
+	if s.settings.cfg.Terminal.NoZmx {
+		return ""
+	}
+	p := s.deps.zmxPath()
+	if p == "" && !s.terms.zmxMissingSaid {
+		s.terms.zmxMissingSaid = true
+		s.notice = "zmx is not installed: terminals end when Penne quits (brew install neurosnap/tap/zmx)"
+	}
+	return p
 }

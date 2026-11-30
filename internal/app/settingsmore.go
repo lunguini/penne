@@ -15,6 +15,7 @@ import (
 // Keys of the settings in this file.
 const (
 	keyMode          = "appearance.mode"
+	keyZmx           = "terminal.zmx"
 	keyTabWidth      = "editor.tabWidth"
 	keyLineNumbers   = "editor.lineNumbers"
 	keyLineHighlight = "editor.lineHighlight"
@@ -134,6 +135,9 @@ func (s *State) moreSettings() (lead, rest []settingDef) {
 			control: func() layout.Node { return switchOf(keyTermBlink, !tm.SteadyCursor) }, changed: tm.SteadyCursor, reset: func() { tm.SteadyCursor = false }},
 		settingDef{key: keyStartIn, group: "terminal", section: "Shell", name: "Start in", about: "The folder Terminal ▸ New Terminal starts in: the project's, the shown file's, or your home folder.",
 			control: func() layout.Node { return choiceOf(keyStartIn, tm.StartIn, startInOptions) }, changed: tm.StartIn != "", reset: func() { tm.StartIn = "" }},
+		settingDef{key: keyZmx, group: "terminal", section: "Shell", name: "Keep shells running with zmx",
+			about:   "Each terminal is a zmx session: it outlasts Penne, comes back on relaunch, and any terminal can attach to it (zmx attach). New terminals only; needs zmx installed.",
+			control: func() layout.Node { return switchOf(keyZmx, !tm.NoZmx) }, changed: tm.NoZmx, reset: func() { tm.NoZmx = false }},
 		settingDef{key: keyBell, group: "terminal", section: "Shell", name: "Bell", about: "What a program's bell does: nothing, flash its terminal, or play the alert sound.",
 			control: func() layout.Node { return choiceOf(keyBell, tm.Bell, bellOptions) }, changed: tm.Bell != "", reset: func() { tm.Bell = "" }},
 	)
@@ -167,6 +171,8 @@ func (s *State) moreSettingClick(key, option string, fx flatte.Effects[State]) b
 		s.tabsChanged()
 	case keyLineNumbers:
 		c.Editor.HideLineNumbers = !c.Editor.HideLineNumbers
+	case keyZmx:
+		c.Terminal.NoZmx = !c.Terminal.NoZmx
 	case keyLineHighlight:
 		c.Editor.NoLineHighlight = !c.Editor.NoLineHighlight
 	case keyCursor:

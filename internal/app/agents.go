@@ -103,18 +103,31 @@ func (s *State) listSessions(fx flatte.Effects[State]) {
 	a.listing, a.skipped = true, 0
 	claude, root := agent.ClaudeOf(s.settings.cfg.Agents.AgentCommand()), s.rootAbs()
 	listAgents, processParents := s.deps.listAgents, s.deps.processParents
-	shells := map[int]string{}
+	shells, sessions := map[int]string{}, map[string]string{}
 	for _, tm := range s.terms.list {
 		if tm.proc != nil && !tm.exited {
 			shells[tm.proc.Pid()] = strconv.Itoa(tm.id)
+			if tm.session != "" {
+				sessions[tm.session] = strconv.Itoa(tm.id) // its shell runs under zmx, not under the client
+			}
 		}
 	}
+	zmxPath, listSessions := s.zmxProgram(), s.deps.listSessions
 	at := time.Now()
 	flatte.Go(fx, "agents.list",
 		func(ctx context.Context) ([]agent.Listed, error) {
 			ls, err := listAgents(ctx, claude)
 			if err != nil {
 				return nil, err
+			}
+			if len(sessions) > 0 && len(ls) > 0 && zmxPath != "" {
+				if live, err := listSessions(ctx, zmxPath); err == nil {
+					for name, id := range sessions {
+						if z, ok := live[name]; ok && z.Pid > 0 {
+							shells[z.Pid] = id
+						}
+					}
+				}
 			}
 			var parents map[int]int
 			if len(shells) > 0 && len(ls) > 0 {

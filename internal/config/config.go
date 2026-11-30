@@ -132,6 +132,9 @@ type Editor struct {
 type Terminal struct {
 	// Shell is the program a terminal runs ("": $SHELL, else /bin/sh).
 	Shell string `json:"shell,omitempty"`
+	// NoZmx runs shells directly instead of in zmx sessions (which outlast
+	// Penne and other terminals can attach to; used when zmx is installed).
+	NoZmx bool `json:"noZmx,omitempty"`
 	// Scrollback is how many lines a terminal keeps (0: DefaultScrollback).
 	Scrollback int `json:"scrollback,omitempty"`
 	// Font is the terminals' font family ("": the code font); FontSize

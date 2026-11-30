@@ -1,7 +1,6 @@
 package app
 
 import (
-	"github.com/lunguini/penne/internal/term"
 	"image"
 	"image/png"
 	"os"
@@ -10,6 +9,8 @@ import (
 
 	"github.com/lunguini/flatte"
 	"github.com/lunguini/flatte/window"
+
+	"github.com/lunguini/penne/internal/term"
 )
 
 // TestWindowSnapshotRenders draws the first native frame offscreen in both

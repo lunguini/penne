@@ -16,6 +16,7 @@ import (
 	"github.com/lunguini/penne/internal/term"
 	"github.com/lunguini/penne/internal/vcs"
 	"github.com/lunguini/penne/internal/workspace"
+	"github.com/lunguini/penne/internal/zmx"
 )
 
 // deps are the external services and paths this app instance uses.
@@ -25,6 +26,9 @@ type deps struct {
 	settingsPath   func() (string, error)
 	panicLogDir    func() (string, error)
 	startTerm      func([]string, string, []string, int, int, *term.Queue) (*term.Proc, error)
+	zmxPath        func() string // zmx on PATH ("": not installed)
+	listSessions   func(context.Context, string) (map[string]zmx.Session, error)
+	killSession    func(zmxPath, name string) error
 	listBranches   func(context.Context, string) (vcs.BranchState, error)
 	listenAgents   func() (receiver, error)
 	listAgents     func(context.Context, string) ([]agent.Listed, error)
@@ -63,6 +67,9 @@ func defaultDeps() deps {
 		startTerm: func(argv []string, dir string, env []string, cols, rows int, in *term.Queue) (*term.Proc, error) {
 			return term.Start(term.Spec{Argv: argv, Dir: dir, Env: env, Cols: cols, Rows: rows}, in)
 		},
+		zmxPath:        zmx.Path,
+		listSessions:   zmx.List,
+		killSession:    zmx.Kill,
 		listBranches:   vcs.ListBranches,
 		listenAgents:   func() (receiver, error) { return agent.Listen() },
 		listAgents:     agent.List,
