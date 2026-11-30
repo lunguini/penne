@@ -42,9 +42,10 @@ func Argv(zmx, name, project string, cmd []string) []string {
 
 // Session is a running session as zmx lists it.
 type Session struct {
-	Name string
-	Pid  int    // its process; a shell's ancestors include it
-	Dir  string // the directory it reports ("": none)
+	Name    string
+	Pid     int    // its process; a shell's ancestors include it
+	Dir     string // the directory it reports ("": none)
+	Clients int    // the terminals attached to it now
 }
 
 // List is zmx's sessions by name (ended ones left out).
@@ -73,6 +74,8 @@ func parseList(out string) map[string]Session {
 				s.Name = v
 			case "pid":
 				s.Pid, _ = strconv.Atoi(v)
+			case "clients":
+				s.Clients, _ = strconv.Atoi(v)
 			case "cwd":
 				s.Dir = fileURLPath(v)
 			case "ended":
@@ -84,6 +87,26 @@ func parseList(out string) map[string]Session {
 		}
 	}
 	return sessions
+}
+
+// KillUnshared ends session name unless a terminal is still attached to
+// it (one elsewhere, after Penne's own has let go): a shared shell is
+// left running. It reports whether it ended it.
+func KillUnshared(zmx, name string) (bool, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	sessions, err := List(ctx, zmx)
+	if err != nil {
+		return false, err
+	}
+	s, ok := sessions[name]
+	if !ok {
+		return false, nil // already gone
+	}
+	if s.Clients > 0 {
+		return false, nil
+	}
+	return true, Kill(zmx, name)
 }
 
 // Kill ends session name and its shell, giving zmx a few seconds.

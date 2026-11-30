@@ -32,11 +32,11 @@ func withFakeZmx(s *State) *fakeZmx {
 		f.mu.Unlock()
 		return nil, errors.New("no process in tests")
 	}
-	s.deps.killSession = func(_, name string) error {
+	s.deps.killSession = func(_, name string) (bool, error) {
 		f.mu.Lock()
 		f.killed = append(f.killed, name)
 		f.mu.Unlock()
-		return nil
+		return true, nil
 	}
 	return f
 }

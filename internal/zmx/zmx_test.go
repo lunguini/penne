@@ -13,7 +13,7 @@ func TestParseList(t *testing.T) {
 	if len(got) != 1 {
 		t.Fatalf("sessions %+v", got)
 	}
-	if s := got["penne-api-1a2b"]; s.Pid != 13115 || s.Dir != "/Users/me/api" {
+	if s := got["penne-api-1a2b"]; s.Pid != 13115 || s.Dir != "/Users/me/api" || s.Clients != 1 {
 		t.Fatalf("session %+v", s)
 	}
 	if len(parseList("No sessions found in /tmp/zmx-501\n")) != 0 {

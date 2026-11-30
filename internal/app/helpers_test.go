@@ -59,7 +59,7 @@ func applyTestDeps(t testing.TB, s *State, options ...testOption) {
 	}
 	s.deps.zmxPath = func() string { return "" } // plain shells unless a test fakes zmx
 	s.deps.listSessions = func(context.Context, string) (map[string]zmx.Session, error) { return map[string]zmx.Session{}, nil }
-	s.deps.killSession = func(string, string) error { return nil }
+	s.deps.killSession = func(string, string) (bool, error) { return false, nil }
 	s.terms.zmxMissingSaid = true // no notice in other tests' frames
 	s.deps.listBranches = func(ctx context.Context, path string) (vcs.BranchState, error) {
 		if !testPath(path) {

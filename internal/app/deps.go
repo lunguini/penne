@@ -28,7 +28,7 @@ type deps struct {
 	startTerm      func([]string, string, []string, int, int, *term.Queue) (*term.Proc, error)
 	zmxPath        func() string // zmx on PATH ("": not installed)
 	listSessions   func(context.Context, string) (map[string]zmx.Session, error)
-	killSession    func(zmxPath, name string) error
+	killSession    func(zmxPath, name string) (bool, error) // ends a session nobody else is attached to
 	listBranches   func(context.Context, string) (vcs.BranchState, error)
 	listenAgents   func() (receiver, error)
 	listAgents     func(context.Context, string) ([]agent.Listed, error)
@@ -69,7 +69,7 @@ func defaultDeps() deps {
 		},
 		zmxPath:        zmx.Path,
 		listSessions:   zmx.List,
-		killSession:    zmx.Kill,
+		killSession:    zmx.KillUnshared,
 		listBranches:   vcs.ListBranches,
 		listenAgents:   func() (receiver, error) { return agent.Listen() },
 		listAgents:     agent.List,

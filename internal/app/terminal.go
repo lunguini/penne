@@ -403,8 +403,16 @@ func (s *State) closeTerminal(i int, forget bool) {
 		tm.proc.Close()
 	}
 	if zmxPath := s.zmxProgram(); forget && tm.session != "" && zmxPath != "" {
-		kill, name := s.deps.killSession, tm.session
-		go func() { _ = kill(zmxPath, name) }() // closed by hand: its shell ends (best effort)
+		kill, name, proc := s.deps.killSession, tm.session, tm.proc
+		go func() { // closed by hand: its shell ends, unless a terminal elsewhere still shows it
+			if proc != nil {
+				select { // Penne's own client lets go first, so it is not counted
+				case <-proc.Exited():
+				case <-time.After(2 * time.Second):
+				}
+			}
+			_, _ = kill(zmxPath, name)
+		}()
 	}
 	if forget && tm.histName != "" {
 		_ = tm.hist.Remove()                             // best effort: a leftover history file is harmless
