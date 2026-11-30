@@ -40,6 +40,9 @@ func TestMarkdownOpensAsSourceAndTogglesRendered(t *testing.T) {
 	if s.previewShown() || !strings.Contains(frameText(d.Frame()), "# Read Me") {
 		t.Fatalf("a Markdown file should open as source:\n%s", frameText(d.Frame()))
 	}
+	if !strings.Contains(frameText(d.Frame()), "M↓") {
+		t.Fatalf("the Markdown toggle should show its full glyph:\n%s", frameText(d.Frame()))
+	}
 	d.Send(mdPreviewKey)
 	d.Settle()
 	frame := frameText(d.Frame())
@@ -178,29 +181,36 @@ func TestMarkdownLinksOpen(t *testing.T) {
 	s := d.State()
 	d.Send(mdPreviewKey)
 	d.Settle()
-	pressID(t, d, markdownPrefix+markdown.LinkPrefix+"0")
+	clickTarget(t, d, markdownPrefix+markdown.LinkPrefix+"0:0")
 	d.Settle()
 	if opened != "https://example.com/docs" {
 		t.Fatalf("a click on the link opened %q", opened)
 	}
-	pressID(t, d, markdownPrefix+markdown.LinkPrefix+"1")
+	clickTarget(t, d, markdownPrefix+markdown.LinkPrefix+"1:0")
 	d.Settle()
 	if s.currentFile().path != "notes.md" {
 		t.Fatalf("a link to a file should open it; current %q (%s)", s.currentFile().path, s.notice)
 	}
 }
 
-func TestMarkdownTextWithSeveralLinksListsThem(t *testing.T) {
+func TestMarkdownSecondLinkInParagraphOpensIt(t *testing.T) {
 	t.Parallel()
-	d := openMarkdown(t, map[string]string{"a.md": "[one](https://one.example) and [two](https://two.example)\n"}, "a.md")
+	var opened string
+	open := func(d *deps) {
+		d.openURL = func(_ context.Context, u string) error {
+			opened = u
+			return nil
+		}
+	}
+	d := openMarkdown(t, map[string]string{"a.md": "[one](https://one.example) and [two](https://two.example)\n"}, "a.md", open)
 	s := d.State()
 	d.Send(mdPreviewKey)
 	d.Settle()
-	target := markdownPrefix + markdown.LinkPrefix + "0"
-	pressID(t, d, target)
-	if !strings.Contains(s.notice, "2 links") {
-		t.Errorf("notice %q", s.notice)
+	clickText(t, d, "two", 0, 0, flatte.MouseLeft, 1)
+	if opened != "https://two.example" {
+		t.Fatalf("a click on the second link opened %q", opened)
 	}
+	target := markdownPrefix + markdown.LinkPrefix + "0:0"
 	var labels []string
 	for _, it := range ContextMenu(s, target) {
 		labels = append(labels, it.Label)
@@ -218,7 +228,7 @@ func TestMarkdownAnchorLinkScrollsToItsHeading(t *testing.T) {
 	s := d.State()
 	d.Send(mdPreviewKey)
 	d.Settle()
-	pressID(t, d, markdownPrefix+markdown.LinkPrefix+"0")
+	clickTarget(t, d, markdownPrefix+markdown.LinkPrefix+"0:0")
 	d.Settle()
 	if at := s.activePane().shownTab().mdScroll.at; at < 50 {
 		t.Fatalf("scrolled to %v, want the heading near line 100", at)
@@ -300,12 +310,12 @@ func TestMarkdownFootnoteLinksJumpBothWays(t *testing.T) {
 	s := d.State()
 	d.Send(mdPreviewKey)
 	d.Settle()
-	pressID(t, d, markdownPrefix+markdown.LinkPrefix+"0")
+	clickTarget(t, d, markdownPrefix+markdown.LinkPrefix+"0:0")
 	d.Settle()
 	if at := s.activePane().shownTab().mdScroll.at; at < 40 || !strings.Contains(frameText(d.Frame()), "The source note.") {
 		t.Fatalf("reference did not jump to its note at %v:\n%s", at, frameText(d.Frame()))
 	}
-	pressID(t, d, markdownPrefix+markdown.LinkPrefix+"1")
+	clickTarget(t, d, markdownPrefix+markdown.LinkPrefix+"1:0")
 	d.Settle()
 	if at := s.activePane().shownTab().mdScroll.at; at != 0 {
 		t.Fatalf("back link returned to row %v, want the reference at the top", at)

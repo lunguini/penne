@@ -323,7 +323,7 @@ func (v paneView) markdownBody(g bool, p *theme.Palette) layout.Node {
 	pal := codePaletteOf(p)
 	st := codeStyle{kinds: pal.kinds, tabs: f.doc.Tabs()}
 	o := markdown.Options{
-		Graphical: g, Palette: p, ID: v.id(markdownPrefix),
+		Graphical: g, Palette: p, ID: v.id(markdownPrefix), LinePoints: s.line,
 		WidthPoints: s.pointRects[v.id(idMarkdownView)].W,
 		OffsetX: func(line int) int {
 			return t.mdAcross[line].at
@@ -472,8 +472,8 @@ func (s *State) mouseMarkdown(m flatte.MouseEvent, fx flatte.Effects[State]) boo
 			s.activatePane(i)
 		}
 		s.focus.Select(int(PaneEditor))
-		if n, ok := rowOf(base, markdownPrefix+markdown.LinkPrefix); ok {
-			s.followMarkdownLinks(n, fx)
+		if group, link, ok := markdownLinkTarget(base); ok {
+			s.followMarkdownLink(group, link, fx)
 		}
 		return true
 	}
@@ -592,17 +592,34 @@ func (s *State) markdownLayoutID(v paneView, base string) string {
 	return id
 }
 
-// followMarkdownLinks opens a clicked text's link; a text with several
-// lists them in its context menu instead.
-func (s *State) followMarkdownLinks(n int, fx flatte.Effects[State]) {
-	links := s.markdownLinks(n)
-	switch len(links) {
-	case 0:
-	case 1:
-		s.followLink(links[0], fx)
-	default:
-		s.notice = "Right-click for this text's " + strconv.Itoa(len(links)) + " links"
+func markdownLinkTarget(base string) (group, link int, ok bool) {
+	suffix := strings.TrimPrefix(base, markdownPrefix+markdown.LinkPrefix)
+	if suffix == base {
+		return 0, 0, false
 	}
+	groupText, linkText, found := strings.Cut(suffix, ":")
+	if !found {
+		return 0, 0, false
+	}
+	group, groupErr := strconv.Atoi(groupText)
+	link, linkErr := strconv.Atoi(linkText)
+	return group, link, groupErr == nil && linkErr == nil && group >= 0 && link >= 0
+}
+
+// followMarkdownLink opens the destination of the clicked run.
+func (s *State) followMarkdownLink(group, link int, fx flatte.Effects[State]) {
+	links := s.markdownLinkTargets(group)
+	if link >= 0 && link < len(links) {
+		s.followLink(links[link], fx)
+	}
+}
+
+func (s *State) markdownLinkTargets(group int) []string {
+	d := s.markdownDoc(s.currentFile().openFile)
+	if group < 0 || group >= len(d.LinkTargets) {
+		return nil
+	}
+	return d.LinkTargets[group]
 }
 
 func (s *State) markdownLinks(n int) []string {
@@ -663,7 +680,7 @@ func (s *State) scrollToHeading(anchor string) {
 // what switches back to the source.
 func (s *State) markdownMenu(base string) []flatte.MenuItem {
 	var items []flatte.MenuItem
-	if n, ok := rowOf(base, markdownPrefix+markdown.LinkPrefix); ok {
+	if n, _, ok := markdownLinkTarget(base); ok {
 		for _, l := range s.markdownLinks(n) {
 			items = append(items, action(actFollowLink, l, "Open "+l))
 		}

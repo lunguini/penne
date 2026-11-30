@@ -51,11 +51,26 @@ func TestParseLinksAreGroupedPerText(t *testing.T) {
 	if p.Links != 0 || !reflect.DeepEqual(d.Links[0], []string{"https://example.com/docs", "https://go.dev"}) {
 		t.Fatalf("first paragraph's links: %d %v", p.Links, d.Links)
 	}
-	if p.Spans[1] != (Span{Text: "docs", Link: "https://example.com/docs"}) || p.Spans[3] != (Span{Text: "https://go.dev", Link: "https://go.dev"}) {
+	if p.Spans[1] != (Span{Text: "docs", Link: "https://example.com/docs"}) || p.Spans[3] != (Span{Text: "https://go.dev", Link: "https://go.dev", LinkIndex: 1}) {
 		t.Errorf("link spans: %+v", p.Spans)
 	}
 	if d.Blocks[1].Text.Links != -1 || d.Blocks[2].Text.Links != 1 || d.Links[1][0] != "README.md#install" {
 		t.Errorf("later groups: %d %d %v", d.Blocks[1].Text.Links, d.Blocks[2].Text.Links, d.Links)
+	}
+}
+
+func TestParseRepeatedLinkDestinationsKeepRunIndices(t *testing.T) {
+	t.Parallel()
+	d := Parse("[one](https://same.example) and [two](https://same.example)\n")
+	in := d.Blocks[0].Text
+	if !reflect.DeepEqual(d.Links[in.Links], []string{"https://same.example"}) {
+		t.Fatalf("context-menu links: %v", d.Links[in.Links])
+	}
+	if !reflect.DeepEqual(d.LinkTargets[in.Links], []string{"https://same.example", "https://same.example"}) {
+		t.Fatalf("link run targets: %v", d.LinkTargets[in.Links])
+	}
+	if in.Spans[0].LinkIndex != 0 || in.Spans[2].LinkIndex != 1 {
+		t.Fatalf("repeated links share a run index: %+v", in.Spans)
 	}
 }
 

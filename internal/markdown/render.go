@@ -3,6 +3,7 @@ package markdown
 import (
 	"image"
 	"image/color"
+	"math"
 	"strconv"
 	"strings"
 
@@ -14,9 +15,8 @@ import (
 	"github.com/lunguini/penne/internal/syntax"
 )
 
-// ID suffixes of the nodes a click can act on, after Options.ID: a text
-// with links ("link:" and its Doc.Links index) and a heading ("h:" and its
-// anchor).
+// ID suffixes of nodes a click can act on, after Options.ID: linked runs
+// ("link:<group>:<link>") and headings ("h:" and their anchor).
 const (
 	LinkPrefix         = "link:"
 	HeadingPrefix      = "h:"
@@ -31,6 +31,9 @@ type Options struct {
 	// WidthPoints is the view's width in points in a window (0: unknown):
 	// it caps a line's length and an image's width.
 	WidthPoints float64
+	// LinePoints is the window's line height from LayoutEvent (0: unknown).
+	// It sizes a table's viewport to its text rows plus hairline separators.
+	LinePoints float64
 	// ID starts every node ID the tree records.
 	ID string
 	// Image is a local image, loaded ("": none yet, or none at all: its
@@ -56,7 +59,7 @@ const maxImagePoints = 360
 // Render draws d: blocks top to bottom at the width they get, text
 // wrapped by words.
 func Render(d Doc, o Options) layout.Node {
-	r := renderer{o: o}
+	r := renderer{o: o, linkTargets: d.LinkTargets}
 	children := r.blocks(d.Blocks)
 	if len(d.Footnotes) > 0 {
 		children = append(children, space(28, 1))
@@ -103,8 +106,9 @@ func space(points, cells int) layout.Node {
 }
 
 type renderer struct {
-	o     Options
-	quote bool // inside a quote: text in the secondary color
+	o           Options
+	linkTargets [][]string
+	quote       bool // inside a quote: text in the secondary color
 }
 
 // blocks draws bs with the space between them that their kinds want
@@ -153,7 +157,7 @@ func (r renderer) block(b Block) []layout.Node {
 	case Table:
 		return []layout.Node{r.table(b)}
 	case Rule:
-		return []layout.Node{layout.Rule{}}
+		return []layout.Node{layout.Rule{Hairline: true}}
 	case Image:
 		return []layout.Node{r.image(b)}
 	case HTML:
@@ -199,20 +203,21 @@ func (r renderer) heading(b Block) []layout.Node {
 		Children: []layout.Node{r.text(b.Text, st)},
 	}}
 	if lv <= 2 {
-		out = append(out, space(6, 0), layout.Rule{})
+		out = append(out, space(6, 0), layout.Rule{Hairline: true})
 	}
 	return out
 }
 
-// text is inline text, wrapped, in base with each span's own emphasis. A
-// text with links is named, so a click on it can open them.
+// text is inline text, wrapped, in base with each span's own emphasis. Link
+// runs have their own targets, so a click opens the destination under it.
 func (r renderer) text(in Inline, base layout.TextStyle) layout.Node {
 	l := layout.Label{Wrap: true, Selectable: true, Style: base}
-	if in.Links >= 0 {
-		l.ID = r.o.ID + LinkPrefix + strconv.Itoa(in.Links)
-	}
 	for _, sp := range in.Spans {
-		l.Runs = append(l.Runs, layout.Run{Text: sp.Text, Style: r.spanStyle(sp, base)})
+		run := layout.Run{Text: sp.Text, Style: r.spanStyle(sp, base)}
+		if sp.Link != "" && in.Links >= 0 && in.Links < len(r.linkTargets) && sp.LinkIndex < len(r.linkTargets[in.Links]) {
+			run.ID = r.o.ID + LinkPrefix + strconv.Itoa(in.Links) + ":" + strconv.Itoa(sp.LinkIndex)
+		}
+		l.Runs = append(l.Runs, run)
 	}
 	if len(l.Runs) == 0 {
 		l.Text = " "
@@ -405,7 +410,7 @@ func (r renderer) footnotes(notes []Footnote) []layout.Node {
 	return out
 }
 
-func (r renderer) scrollBlock(b Block, child layout.Node, height int) layout.Node {
+func (r renderer) scrollBlock(b Block, child layout.Node, height layout.Size) layout.Node {
 	line := strconv.Itoa(b.Line)
 	offset := 0
 	if r.o.OffsetX != nil {
@@ -413,7 +418,7 @@ func (r renderer) scrollBlock(b Block, child layout.Node, height int) layout.Nod
 	}
 	content := layout.Col{NodeBase: layout.NodeBase{ID: r.o.ID + BlockContentPrefix + line}, Children: []layout.Node{child}}
 	return layout.Scroll{
-		NodeBase: layout.NodeBase{ID: r.o.ID + BlockPrefix + line, W: layout.Grow(1), H: layout.Fixed(height)},
+		NodeBase: layout.NodeBase{ID: r.o.ID + BlockPrefix + line, W: layout.Grow(1), H: height},
 		ScrollX:  true, OffsetX: offset, Child: content,
 	}
 }
@@ -447,7 +452,7 @@ func (r renderer) code(b Block) layout.Node {
 	if r.o.Graphical {
 		height += 2 // the rounded code box reserves its top and bottom border rows
 	}
-	return r.scrollBlock(b, box, height)
+	return r.scrollBlock(b, box, layout.Fixed(height))
 }
 
 // table draws columns at their longest cell's width and lets the block's
@@ -491,41 +496,54 @@ func (r renderer) table(b Block) layout.Node {
 			}
 			return layout.Row{NodeBase: layout.NodeBase{W: layout.Grow(1), Gap: gap}, Children: cells}
 		}
-		out := []layout.Node{line(b.Head, true), layout.Rule{}}
+		out := []layout.Node{line(b.Head, true), layout.Rule{Hairline: true}}
 		for i, row := range b.Rows {
 			if i > 0 && r.o.Graphical {
-				out = append(out, layout.Rule{})
+				out = append(out, layout.Rule{Hairline: true})
 			}
 			out = append(out, line(row, false))
 		}
 		return layout.Col{NodeBase: layout.NodeBase{W: layout.Fixed(total)}, Children: out}
 	}
 	rows := len(b.Rows)
-	height := rows + 2
+	height := layout.Fixed(rows + 2)
 	if r.o.Graphical {
-		height += max(rows-1, 0)
+		if r.o.LinePoints > 0 {
+			rules := max(rows, 1)
+			points := int(math.Ceil(float64(rows+1)*r.o.LinePoints + float64(rules)))
+			height = layout.Points(points).Cells(rows + 2)
+		} else {
+			height = layout.Fixed(rows + 2 + max(rows-1, 0))
+		}
 	}
 	return r.scrollBlock(b, build(), height)
 }
 
 func (r renderer) cell(in Inline, st layout.TextStyle, a Align, w layout.Size) layout.Node {
 	n := r.text(in, st)
-	if l, ok := n.(layout.Label); ok {
-		l.Wrap, l.Truncate = false, false
-		if a == AlignNone || a == AlignLeft {
-			l.W = w
-			return l
+	return alignCell(n, w, a)
+}
+
+func alignCell(n layout.Node, w layout.Size, a Align) layout.Node {
+	switch n := n.(type) {
+	case layout.Label:
+		n.W = w
+		switch a {
+		case AlignCenter:
+			n.Align = layout.AlignCenter
+		case AlignRight:
+			n.Align = layout.AlignEnd
 		}
-		n = l
-	}
-	if a == AlignNone || a == AlignLeft {
+		return n
+	case layout.Col:
+		n.W = w
+		for i, child := range n.Children {
+			n.Children[i] = alignCell(child, layout.Grow(1), a)
+		}
+		return n
+	default:
 		return layout.Col{NodeBase: layout.NodeBase{W: w}, Children: []layout.Node{n}}
 	}
-	kids := []layout.Node{grow(), n}
-	if a == AlignCenter {
-		kids = append(kids, grow())
-	}
-	return layout.Row{NodeBase: layout.NodeBase{W: w}, Children: kids}
 }
 
 // image draws a local picture in a window at its own size, narrowed to

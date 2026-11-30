@@ -49,15 +49,16 @@ const (
 )
 
 // Span is a run of inline text in one style. Link is its destination
-// ("": not a link).
+// ("": not a link); LinkIndex indexes Doc.LinkTargets[Inline.Links].
 type Span struct {
-	Text  string
-	Style Style
-	Link  string
+	Text      string
+	Style     Style
+	Link      string
+	LinkIndex int
 }
 
-// Inline is a block's text. Links indexes Doc.Links when it has any (-1:
-// none), so a click on it finds what it can open.
+// Inline is a block's text. Links indexes Doc.Links and Doc.LinkTargets when
+// it has any (-1: none), so a click on it finds what it can open.
 type Inline struct {
 	Spans []Span
 	Links int
@@ -120,12 +121,13 @@ type Block struct {
 	Src, Alt string // Image
 }
 
-// Doc is a parsed document. Links lists, per linked text, the
-// destinations it holds, in order.
+// Doc is a parsed document. Links lists unique destinations per Inline;
+// LinkTargets keeps each linked run occurrence, including repeated URLs.
 type Doc struct {
-	Blocks    []Block
-	Links     [][]string
-	Footnotes []Footnote
+	Blocks      []Block
+	Links       [][]string
+	LinkTargets [][]string
+	Footnotes   []Footnote
 }
 
 // Footnote is a numbered note placed after the document's blocks.
@@ -142,14 +144,15 @@ func Parse(src string) Doc {
 	root := md.Parser().Parse(text.NewReader(b))
 	p := parser{src: b, slugs: map[string]int{}}
 	blocks := p.blocks(root)
-	return Doc{Blocks: blocks, Links: p.links, Footnotes: p.footnotes}
+	return Doc{Blocks: blocks, Links: p.links, LinkTargets: p.linkTargets, Footnotes: p.footnotes}
 }
 
 type parser struct {
-	src       []byte
-	links     [][]string
-	slugs     map[string]int
-	footnotes []Footnote
+	src         []byte
+	links       [][]string
+	linkTargets [][]string
+	slugs       map[string]int
+	footnotes   []Footnote
 }
 
 func (p *parser) blocks(parent gast.Node) []Block {
@@ -522,25 +525,28 @@ func (p *parser) inline(n gast.Node) Inline {
 	if len(w.links) > 0 {
 		in.Links = len(p.links)
 		p.links = append(p.links, w.links)
+		p.linkTargets = append(p.linkTargets, w.targets)
 	}
 	return in
 }
 
 type spanWriter struct {
-	spans []Span
-	links []string
-	refs  []string
+	spans   []Span
+	links   []string
+	targets []string
+	target  int
+	refs    []string
 }
 
 func (w *spanWriter) add(s string, st Style, link string) {
 	if s == "" {
 		return
 	}
-	if k := len(w.spans) - 1; k >= 0 && w.spans[k].Style == st && w.spans[k].Link == link {
+	if k := len(w.spans) - 1; k >= 0 && w.spans[k].Style == st && w.spans[k].Link == link && (link == "" || w.spans[k].LinkIndex == w.target) {
 		w.spans[k].Text += s
 		return
 	}
-	w.spans = append(w.spans, Span{Text: s, Style: st, Link: link})
+	w.spans = append(w.spans, Span{Text: s, Style: st, Link: link, LinkIndex: w.target})
 }
 
 func (w *spanWriter) link(dest string) {
@@ -550,6 +556,12 @@ func (w *spanWriter) link(dest string) {
 		}
 	}
 	w.links = append(w.links, dest)
+}
+
+func (w *spanWriter) linkTarget(dest string) int {
+	index := len(w.targets)
+	w.targets = append(w.targets, dest)
+	return index
 }
 
 func (p *parser) walk(n gast.Node, st Style, link string, w *spanWriter) {
@@ -578,14 +590,20 @@ func (p *parser) walk(n gast.Node, st Style, link string, w *spanWriter) {
 		case *gast.Link:
 			dest := string(c.Destination)
 			w.link(dest)
+			previous := w.target
+			w.target = w.linkTarget(dest)
 			p.walk(c, st, dest, w)
+			w.target = previous
 		case *gast.AutoLink:
 			dest := string(c.URL(p.src))
 			if c.AutoLinkType == gast.AutoLinkEmail && !strings.HasPrefix(dest, "mailto:") {
 				dest = "mailto:" + dest
 			}
 			w.link(dest)
+			previous := w.target
+			w.target = w.linkTarget(dest)
 			w.add(string(c.Label(p.src)), st, dest)
+			w.target = previous
 		case *gast.Image:
 			// An image inside text shows as its description.
 			alt := p.plain(c)
@@ -604,12 +622,18 @@ func (p *parser) walk(n gast.Node, st Style, link string, w *spanWriter) {
 		case *east.FootnoteLink:
 			dest := "#fn-" + strconv.Itoa(c.Index)
 			w.link(dest)
+			previous := w.target
+			w.target = w.linkTarget(dest)
 			w.refs = append(w.refs, footnoteRef(c.Index, c.RefIndex))
 			w.add(strconv.Itoa(c.Index), st|Small, dest)
+			w.target = previous
 		case *east.FootnoteBacklink:
 			dest := "#" + footnoteRef(c.Index, c.RefIndex)
 			w.link(dest)
+			previous := w.target
+			w.target = w.linkTarget(dest)
 			w.add("↩", st, dest)
+			w.target = previous
 		case *east.TaskCheckBox:
 			// The item's marker (see item).
 		default:

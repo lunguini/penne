@@ -51,14 +51,125 @@ func TestTerminalGolden(t *testing.T) {
 func TestRenderNamesLinksAndHeadings(t *testing.T) {
 	t.Parallel()
 	d := Parse("# Title\n\nSee [a](https://a.example).\n\nNo links.\n")
-	_, rects := layout.SolveAndCompose(layout.Scroll{Child: Render(d, Options{ID: "p:"})}, 40, 20)
-	for _, id := range []string{"p:" + HeadingPrefix + "title", "p:" + LinkPrefix + "0"} {
-		if r, ok := rects[id]; !ok || r.W == 0 {
-			t.Errorf("%s not laid out: %v", id, rects)
+	n := Render(d, Options{ID: "p:"})
+	comp := layout.Compose(layout.Scroll{Child: n}, 40, 80)
+	for _, id := range []string{"p:" + HeadingPrefix + "title", "p:" + LinkPrefix + "0:0"} {
+		if id == "p:"+HeadingPrefix+"title" {
+			if r, ok := comp.Rects[id]; !ok || r.W == 0 {
+				t.Errorf("%s not laid out: %v", id, comp.Rects)
+			}
+		} else if !hasHit(comp, id, 40, 80) {
+			t.Errorf("%s has no run hit target", id)
 		}
 	}
-	if _, ok := rects["p:"+LinkPrefix+"1"]; ok {
-		t.Error("a text without links is not named")
+	if hasHit(comp, "p:"+LinkPrefix+"1:0", 40, 80) {
+		t.Error("a text without links has no run target")
+	}
+}
+
+func TestRenderGivesEachLinkRunItsOwnTarget(t *testing.T) {
+	t.Parallel()
+	d := Parse("[one](https://one.example) and [two](https://two.example)\n")
+	label, ok := find[layout.Label](Render(d, Options{ID: "p:"}))
+	if !ok {
+		t.Fatal("paragraph label missing")
+	}
+	var got []string
+	for _, run := range label.Runs {
+		if run.ID != "" {
+			got = append(got, run.Text+"="+run.ID)
+		}
+	}
+	want := []string{"one=p:" + LinkPrefix + "0:0", "two=p:" + LinkPrefix + "0:1"}
+	if strings.Join(got, "|") != strings.Join(want, "|") {
+		t.Fatalf("link run targets: %v, want %v", got, want)
+	}
+}
+
+func TestRenderRepeatedLinkDestinationsHaveDistinctTargets(t *testing.T) {
+	t.Parallel()
+	d := Parse("[one](https://same.example) and [two](https://same.example)\n")
+	label, ok := find[layout.Label](Render(d, Options{ID: "p:"}))
+	if !ok {
+		t.Fatal("paragraph label missing")
+	}
+	var got []string
+	for _, run := range label.Runs {
+		if run.ID != "" {
+			got = append(got, run.ID)
+		}
+	}
+	want := []string{"p:" + LinkPrefix + "0:0", "p:" + LinkPrefix + "0:1"}
+	if strings.Join(got, "|") != strings.Join(want, "|") {
+		t.Fatalf("repeated destination targets: %v, want %v", got, want)
+	}
+}
+
+func TestRenderAlignedTableCellsWrap(t *testing.T) {
+	t.Parallel()
+	d := Parse("| Left | Center | Right |\n|:---|:---:|---:|\n| left content | center content | right content |\n")
+	var labels []layout.Label
+	collectLabels(Render(d, Options{Graphical: true}), &labels)
+	found := map[string]bool{}
+	for _, label := range labels {
+		var text string
+		for _, run := range label.Runs {
+			text += run.Text
+		}
+		if strings.Contains(text, "center content") {
+			found["center"] = label.Align == layout.AlignCenter && label.Wrap
+		}
+		if strings.Contains(text, "right content") {
+			found["right"] = label.Align == layout.AlignEnd && label.Wrap
+		}
+	}
+	if !found["center"] || !found["right"] {
+		t.Fatalf("aligned cells should keep wrapping and use Label.Align: %v", found)
+	}
+}
+
+func TestAlignedCellWrapsEachLine(t *testing.T) {
+	t.Parallel()
+	in := Inline{Spans: []Span{{Text: "one two three"}}, Links: -1}
+	for _, c := range []struct {
+		name  string
+		align Align
+		want  string
+	}{{"center", AlignCenter, " one\n two\nthree"}, {"right", AlignRight, "  one\n  two\nthree"}} {
+		t.Run(c.name, func(t *testing.T) {
+			n := (renderer{}).cell(in, layout.TextStyle{}, c.align, layout.Fixed(5))
+			got, _ := layout.SolveAndCompose(n, 5, 3)
+			if got != c.want {
+				t.Fatalf("wrapped alignment:\n%q\nwant:\n%q", got, c.want)
+			}
+		})
+	}
+}
+
+func TestRenderTableWindowHeightIncludesOnlyHairlineRules(t *testing.T) {
+	t.Parallel()
+	n := Render(Parse("| A | B |\n|---|---|\n| one | two |\n| three | four |\n"), Options{Graphical: true, LinePoints: 16})
+	scroll, ok := find[layout.Scroll](n)
+	if !ok {
+		t.Fatal("table scroll missing")
+	}
+	if got, want := scroll.H, layout.Points(50).Cells(4); got.Kind != want.Kind || got.Value != want.Value {
+		t.Fatalf("table viewport height %+v, want %+v", got, want)
+	}
+}
+
+func TestRenderMarkdownRulesUseHairlines(t *testing.T) {
+	t.Parallel()
+	n := Render(Parse("# Heading\n\n## Subheading\n\n---\n\n| A | B |\n|---|---|\n| one | two |\n| three | four |\n"), Options{Graphical: true})
+	var rules []layout.Rule
+	collectRules(n, &rules)
+	if len(rules) < 5 {
+		t.Fatalf("expected heading, horizontal, and table rules; got %d", len(rules))
+	}
+	for _, rule := range rules {
+		if !rule.Hairline {
+			t.Errorf("Markdown rule has line height: %+v", rule)
+		}
 	}
 }
 
@@ -209,4 +320,26 @@ func collectLabels(n layout.Node, out *[]layout.Label) {
 			collectLabels(child, out)
 		}
 	}
+}
+
+func collectRules(n layout.Node, out *[]layout.Rule) {
+	if rule, ok := n.(layout.Rule); ok {
+		*out = append(*out, rule)
+	}
+	if c, ok := n.(interface{ GetChildren() []layout.Node }); ok {
+		for _, child := range c.GetChildren() {
+			collectRules(child, out)
+		}
+	}
+}
+
+func hasHit(comp layout.Composition, id string, width, height int) bool {
+	for y := range height {
+		for x := range width {
+			if target, _ := comp.HitTest(x, y); target == id {
+				return true
+			}
+		}
+	}
+	return false
 }

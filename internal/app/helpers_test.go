@@ -675,6 +675,22 @@ func pressID(t *testing.T, d *flatest.Driver[State], id string) {
 	d.Send(flatte.MouseEvent{X: r.X + r.W/2, Y: r.Y, Button: flatte.MouseLeft, Action: flatte.MousePress}) // no Settle: a live shell's reads never settle
 }
 
+// clickTarget clicks a visible hit region, including a layout.Run target
+// whose fragment rect is only available through HitTest.
+func clickTarget(t *testing.T, d *flatest.Driver[State], id string) {
+	t.Helper()
+	comp := frameLayout(d)
+	for y := range d.State().frameH {
+		for x := range d.State().frameW {
+			if target, _ := comp.HitTest(x, y); target == id {
+				clickXY(d, x, y)
+				return
+			}
+		}
+	}
+	t.Fatalf("%s has no hit region:\n%s", id, frameText(d.Frame()))
+}
+
 // termHeaderHandle is a point of the active terminal pane's header that
 // is the header itself (past its tabs and actions), to drag it by.
 func termHeaderHandle(t *testing.T, d *flatest.Driver[State]) (int, int) {
