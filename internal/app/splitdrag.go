@@ -220,10 +220,7 @@ func (s *State) dropTab() {
 	to := d.pane
 	if d.zone != dropInto {
 		to = len(s.panes)
-		moved := paneState{tabs: []paneTab{tab}, shown: 0, viewID: s.nextPaneViewID()}
-		if tab.terminal == nil && wasShown {
-			moved.scroll, moved.frac, moved.left, moved.col = source.scroll, source.frac, source.left, source.col
-		}
+		moved := paneState{viewID: s.nextPaneViewID()} // the tab joins it below, as it would any pane
 		s.panes = append(s.panes, moved)
 		if !s.splits.insertRef(splitRef{Pane: d.pane}, splitRef{Pane: to}, d.zone == dropTop || d.zone == dropBottom, d.zone == dropLeft || d.zone == dropTop) {
 			s.removePane(to)
@@ -231,10 +228,14 @@ func (s *State) dropTab() {
 		}
 	}
 	dest := &s.panes[to]
-	index := -1
-	if tab.terminal == nil {
-		index = slices.IndexFunc(dest.tabs, func(other paneTab) bool { return other.terminal == nil && other.path == tab.path })
-	}
+	// A pane holds a file or a terminal once: a dropped tab already there
+	// is shown, not added again.
+	index := slices.IndexFunc(dest.tabs, func(other paneTab) bool {
+		if tab.terminal != nil {
+			return other.terminal == tab.terminal
+		}
+		return other.terminal == nil && other.path == tab.path
+	})
 	if index < 0 {
 		if tab.terminal == nil && wasShown && dest.shownPath() != tab.path {
 			dest.scroll, dest.frac, dest.left, dest.col = source.scroll, source.frac, source.left, source.col
