@@ -1,7 +1,6 @@
 package app
 
 import (
-	"github.com/lunguini/penne/internal/restore"
 	"slices"
 	"strconv"
 	"strings"
@@ -10,6 +9,8 @@ import (
 	"github.com/lunguini/flatte"
 	"github.com/lunguini/flatte/flatest"
 	"github.com/lunguini/flatte/flatui/layout"
+
+	"github.com/lunguini/penne/internal/restore"
 )
 
 func rectEnding(s *State, suffix string) (string, layout.Rect, bool) {
