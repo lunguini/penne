@@ -159,6 +159,7 @@ type State struct {
 func New(root string) *State {
 	s := &State{root: root, deps: defaultDeps(), appearance: flatte.AppearanceDark, dirs: map[string]bool{}, scanning: true, files: map[string]*openFile{}, wraps: &wrapCache{}, diffs: map[string]*diffView{}, changes: map[string]*changeList{}, panes: []paneState{{viewID: 1, shown: -1}}, wide: true}
 	s.focus.SetCount(int(paneCount))
+	s.resolveKeys()
 	return s
 }
 
@@ -576,6 +577,10 @@ func (s *State) focused() Pane { return Pane(s.focus.Index()) }
 func (s *State) key(k flatte.KeyEvent, fx flatte.Effects[State]) {
 	// Global bindings first.
 	s.notice = ""
+	if s.settings.recording != "" && s.settingsShown() { // a chord being recorded is never run
+		s.recordShortcut(k, fx)
+		return
+	}
 	if s.is(k, mQuit) {
 		s.requestQuit(fx)
 		return
@@ -615,7 +620,7 @@ func (s *State) key(k flatte.KeyEvent, fx flatte.Effects[State]) {
 	if s.treeEditKey(k, fx) {
 		return
 	}
-	if s.renameKey(k, fx) || s.shortcut(k, fx) || s.nthPaneKey(k) {
+	if s.renameKey(k, fx) || s.shortcut(k, fx) {
 		return
 	}
 	// The editor takes keys first: Tab types a tab there. Escape steps back:
@@ -845,16 +850,6 @@ func findEntry(e *workspace.Entry, path string) *workspace.Entry {
 		}
 	}
 	return nil
-}
-
-// nthPaneKey is ⌘1–⌘4: the nth pane. (The rest of the global bindings
-// are the registry's: shortcut.)
-func (s *State) nthPaneKey(k flatte.KeyEvent) bool {
-	if k.Key != flatte.KeyCharacter || k.Mod != flatte.ModSuper || k.Rune < '1' || k.Rune > '4' {
-		return false
-	}
-	s.activateNth(int(k.Rune - '1'))
-	return true
 }
 
 // cycleFocus moves focus to the next (dir 1) or previous (-1) pane,

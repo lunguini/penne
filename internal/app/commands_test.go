@@ -194,7 +194,7 @@ func TestLookupFindsEachChordInItsScope(t *testing.T) {
 		if c.scope == anywhere {
 			other = inEditor
 		}
-		for _, k := range keys(c.id) {
+		for _, k := range s.keys(c.id) {
 			if got := s.lookup(k, c.scope); got != c.id {
 				t.Errorf("%s: %s is %s's in its scope", c.id, keyLabel(k), got)
 			}

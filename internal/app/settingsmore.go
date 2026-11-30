@@ -14,25 +14,24 @@ import (
 
 // Keys of the settings in this file.
 const (
-	keyMode           = "appearance.mode"
-	keyTabWidth       = "editor.tabWidth"
-	keyLineNumbers    = "editor.lineNumbers"
-	keyLineHighlight  = "editor.lineHighlight"
-	keyCursor         = "editor.cursor"
-	keyCursorBlink    = "editor.cursorBlink"
-	keyTrimSpace      = "editor.trimTrailingWhitespace"
-	keyFinalNewline   = "editor.finalNewline"
-	keyAutoSave       = "editor.autoSave"
-	keyShowIgnored    = "files.showIgnored"
-	keyGitColors      = "files.gitColors"
-	keyHidePattern    = "files.hide"    // a pattern's Remove: key:index
-	keyHideAdd        = "files.hideAdd" // the pattern to add
-	addSuffix         = ".add"          // a field's Add button: key + suffix
-	keyTermCursor     = "terminal.cursor"
-	keyTermBlink      = "terminal.cursorBlink"
-	keyBell           = "terminal.bell"
-	keyStartIn        = "terminal.startIn"
-	keyShortcutPrefix = "shortcut:" // a shortcut's row: shortcut:<menu>/<item>
+	keyMode          = "appearance.mode"
+	keyTabWidth      = "editor.tabWidth"
+	keyLineNumbers   = "editor.lineNumbers"
+	keyLineHighlight = "editor.lineHighlight"
+	keyCursor        = "editor.cursor"
+	keyCursorBlink   = "editor.cursorBlink"
+	keyTrimSpace     = "editor.trimTrailingWhitespace"
+	keyFinalNewline  = "editor.finalNewline"
+	keyAutoSave      = "editor.autoSave"
+	keyShowIgnored   = "files.showIgnored"
+	keyGitColors     = "files.gitColors"
+	keyHidePattern   = "files.hide"    // a pattern's Remove: key:index
+	keyHideAdd       = "files.hideAdd" // the pattern to add
+	addSuffix        = ".add"          // a field's Add button: key + suffix
+	keyTermCursor    = "terminal.cursor"
+	keyTermBlink     = "terminal.cursorBlink"
+	keyBell          = "terminal.bell"
+	keyStartIn       = "terminal.startIn"
 )
 
 // The choices of the settings in this file, in order; the first of each
@@ -213,7 +212,7 @@ func (s *State) moreSettingClick(key, option string, fx flatte.Effects[State]) b
 	case keyStartIn:
 		return pick(&c.Terminal.StartIn, startInOptions)
 	default:
-		return false
+		return s.keymapClick(key, option, fx)
 	}
 	return true
 }
@@ -235,40 +234,4 @@ func (s *State) addHidePattern(p string) bool {
 	fc.Hide = append(slices.Clone(fc.Hide), p)
 	s.rebuildTree()
 	return true
-}
-
-// shortcutSettings are the Shortcuts group's rows: every menu
-// item with a shortcut, by menu, read from the menus themselves.
-func (s *State) shortcutSettings() []settingDef {
-	var defs []settingDef
-	seen := map[flatte.KeyEvent]bool{}
-	var walk func(menu, prefix string, items []flatte.MenuItem)
-	walk = func(menu, prefix string, items []flatte.MenuItem) {
-		for _, it := range items {
-			if len(it.Items) > 0 {
-				walk(menu, prefix+it.Label+" ▸ ", it.Items)
-				continue
-			}
-			var keys []string
-			for _, k := range it.Keys {
-				if !seen[k] {
-					seen[k] = true
-					keys = append(keys, keyLabel(k))
-				}
-			}
-			if it.Separator || len(keys) == 0 {
-				continue
-			}
-			chord := strings.Join(keys, "  ")
-			defs = append(defs, settingDef{key: keyShortcutPrefix + menu + "/" + it.ID, group: "keyboard", section: menu,
-				name: prefix + strings.TrimSuffix(it.Label, "…"), also: chord + " keyboard", inline: true,
-				control: func() layout.Node {
-					return layout.Label{Text: chord, Style: layout.TextStyle{Color: layout.ColorSecondary}}
-				}})
-		}
-	}
-	for _, m := range Menus(s) {
-		walk(m.Title, "", m.Items)
-	}
-	return defs
 }

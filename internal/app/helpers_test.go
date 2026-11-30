@@ -512,6 +512,11 @@ func cmdChord(r rune, mods ...flatte.Mod) flatte.KeyEvent { return cmdKey(r, mod
 // altZ is ⌥Z, Soft Wrap's chord.
 var altZ = flatte.KeyEvent{Key: flatte.KeyCharacter, Rune: 'z', Mod: flatte.ModAlt}
 
+// modKey is a character with modifiers mod.
+func modKey(r rune, mod flatte.Mod) flatte.KeyEvent {
+	return flatte.KeyEvent{Key: flatte.KeyCharacter, Rune: r, Mod: mod}
+}
+
 func typeText(d *flatest.Driver[State], s string) {
 	for _, r := range s {
 		d.Send(char(r))

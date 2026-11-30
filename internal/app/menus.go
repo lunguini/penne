@@ -316,6 +316,8 @@ func (s *State) menu(id string, fx flatte.Effects[State]) {
 		s.requestQuit(fx)
 	case mTerminalFocus:
 		s.toggleTerminalFocus(fx)
+	case mPane1, mPane2, mPane3, mPane4:
+		s.activateNth(int(id[len(id)-1] - '1'))
 	}
 }
 

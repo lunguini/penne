@@ -18,9 +18,18 @@ type Settings struct {
 	Terminal   Terminal   `json:"terminal,omitzero"`
 	Agents     Agents     `json:"agents,omitzero"`
 	Files      Files      `json:"files,omitzero"`
+	Keymap     Keymap     `json:"keymap,omitzero"`
 	// LanguageExtensions maps lowercase suffixes to grammar names. For example,
 	// ".h": "c"; use "plain" to disable highlighting.
 	LanguageExtensions map[string]string `json:"languageExtensions,omitempty"`
+}
+
+// Keymap is the shortcuts: the preset they come from ("" : Penne's own)
+// and, by command id, the chords changed on top of it ("" : none). A
+// command's list replaces the preset's; an empty list unbinds it.
+type Keymap struct {
+	Preset   string              `json:"preset,omitempty"`
+	Bindings map[string][]string `json:"bindings,omitempty"`
 }
 
 // Appearance is how the window looks.

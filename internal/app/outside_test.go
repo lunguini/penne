@@ -41,7 +41,7 @@ func TestOutsideFileOpensEditsSavesAndDiffs(t *testing.T) {
 	if b, _ := os.ReadFile(x); string(b) != "new\n" {
 		t.Fatalf("saved %q", b)
 	}
-	d.Send(cmdChord('d', flatte.ModShift))
+	d.Send(showChangesKey)
 	d.Settle()
 	dv := s.shownDiff()
 	if dv == nil || dv.err != nil || len(dv.base.Lines) != 3 || len(dv.work) != 1 {
@@ -50,7 +50,7 @@ func TestOutsideFileOpensEditsSavesAndDiffs(t *testing.T) {
 	if got := s.tabName(s.currentFile().path); !strings.Contains(got, filepath.Base(lib)) {
 		t.Errorf("diff tab %q", got)
 	}
-	d.Send(cmdChord('d', flatte.ModShift)) // and back
+	d.Send(showChangesKey) // and back
 	d.Settle()
 	if s.currentFile().path != x {
 		t.Errorf("back to %q", s.currentFile().path)

@@ -143,8 +143,10 @@ func TestMoreSettingsSearch(t *testing.T) {
 		"blinking terminal":   keyTermBlink,
 		"bell":                keyBell,
 		"start in":            keyStartIn,
-		"save all":            keyShortcutPrefix + "File/" + mSaveAll,
-		"⇧⌘o":                 keyShortcutPrefix + "File/" + mOpenFolder,
+		"save all":            keyShortcutPrefix + mSaveAll,
+		"⇧⌘o":                 keyShortcutPrefix + mOpenFolder,
+		"cmd+alt+s":           keyShortcutPrefix + mSaveAll, // a chord as typed
+		"command shift o":     keyShortcutPrefix + mOpenFolder,
 	} {
 		s.settings.query = flatui.TextField{}
 		s.settings.query.InsertText(query)
@@ -155,51 +157,40 @@ func TestMoreSettingsSearch(t *testing.T) {
 	}
 }
 
-// The Shortcuts group lists the menus' shortcuts, by menu, as
-// the menus have them: a change to a menu shows there.
-func TestKeyboardShortcutsListTheMenus(t *testing.T) {
+// The Shortcuts group lists every command with its chords, by menu, as
+// the keymap has them.
+func TestKeyboardShortcutsListTheCommands(t *testing.T) {
 	t.Parallel()
 	d, _ := onSettings(t, "keyboard")
 	s := d.State()
 	text := frameText(d.Frame())
-	for _, want := range []string{"Shortcuts", "FILE", "Save All", "⌥⌘S", "EDIT", "Find Previous", "⇧⌘G"} {
+	for _, want := range []string{"Shortcuts", "FILE", "Save All", "⌥⌘S", "EDIT", "Find Previous", "⇧⌘G", "Keymap", "Penne"} {
 		if !strings.Contains(text, want) {
 			t.Errorf("no %q:\n%s", want, text)
 		}
 	}
 	terminal := false
 	for _, def := range s.settings.defs {
-		if def.key == keyShortcutPrefix+"Terminal/"+mNewTerm && def.section == "Terminal" && def.name == "New Terminal" && def.also == "⌘T keyboard" {
+		if def.key == keyShortcutPrefix+mNewTerm && def.section == "Terminal" && def.name == "New Terminal" && def.also == "⌘T keyboard" {
 			terminal = true
 		}
 	}
 	if !terminal {
 		t.Error("no Terminal ▸ New Terminal ⌘T")
 	}
-	n := 0
-	for _, m := range Menus(s) {
-		var count func([]flatte.MenuItem)
-		count = func(items []flatte.MenuItem) {
-			for _, it := range items {
-				count(it.Items)
-				if len(it.Keys) > 0 {
-					n++
-				}
-			}
-		}
-		count(m.Items)
-	}
-	rows := 0
+	rows := map[string]bool{}
 	for _, def := range s.settings.defs {
-		if def.group == "keyboard" {
-			rows++
-			if def.reset != nil || def.changed {
-				t.Errorf("%s can be reset", def.key)
+		if def.group == "keyboard" && strings.HasPrefix(def.key, keyShortcutPrefix) && def.key != keyShortcutFind {
+			rows[strings.TrimPrefix(def.key, keyShortcutPrefix)] = true
+			if def.reset == nil && def.changed {
+				t.Errorf("%s changed but cannot be reset", def.key)
 			}
 		}
 	}
-	if rows == 0 || rows > n {
-		t.Fatalf("%d rows for %d shortcuts", rows, n)
+	for _, c := range commands {
+		if !rows[c.id] {
+			t.Errorf("no row for %s", c.id)
+		}
 	}
 }
 

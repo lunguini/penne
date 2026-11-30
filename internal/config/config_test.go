@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"strings"
 	"testing"
 )
 
@@ -18,12 +19,17 @@ func TestDefaultsAndRoundTrip(t *testing.T) {
 	}
 	s.Agents.Worktree, s.Agents.Command, s.Terminal.Scrollback, s.Editor.SpacesForTab = true, "codex", 500, true
 	s.LanguageExtensions = map[string]string{".foo": "python", ".txt": "plain"}
+	s.Keymap = Keymap{Preset: "intellij", Bindings: map[string][]string{"review.changes": {"cmd+d"}, "edit.addNext": {}}}
 	if err := Save(path, s); err != nil {
 		t.Fatal(err)
 	}
 	got, err := Load(path)
 	if err != nil || !reflect.DeepEqual(got, s) {
 		t.Fatalf("round trip %+v %v", got, err)
+	}
+	raw, _ := os.ReadFile(path)
+	if !strings.Contains(string(raw), "\"keymap\": {\n    \"preset\": \"intellij\",\n    \"bindings\": {\n      \"edit.addNext\": [],\n      \"review.changes\": [\n        \"cmd+d\"\n      ]\n    }\n  }") {
+		t.Fatalf("keymap file %s", raw)
 	}
 	// Only what differs from the defaults is written.
 	if err := Save(path, Settings{Agents: Agents{Worktree: true}}); err != nil {

@@ -61,6 +61,10 @@ const (
 	mPrevChange    = "review.prev"
 	mBranches      = "view.branches"
 	mQuit          = "app.quit"
+	mPane1         = "view.pane1"
+	mPane2         = "view.pane2"
+	mPane3         = "view.pane3"
+	mPane4         = "view.pane4"
 )
 
 // scope is where a command's chords are keys the dispatcher takes (a menu
@@ -113,13 +117,17 @@ var commands = []command{
 	{id: mToggleAgents, label: "Agents", keys: []string{"cmd+alt+b"}},
 	{id: mToggleTerm, label: "Terminal", keys: []string{"cmd+j"}},
 	{id: mTerminalFocus, label: "Toggle Terminal Focus", keys: []string{"ctrl+`"}},
+	{id: mPane1, label: "Pane 1", keys: []string{"cmd+1"}},
+	{id: mPane2, label: "Pane 2", keys: []string{"cmd+2"}},
+	{id: mPane3, label: "Pane 3", keys: []string{"cmd+3"}},
+	{id: mPane4, label: "Pane 4", keys: []string{"cmd+4"}},
 	{id: mLanguage, label: "Language…", keys: []string{"cmd+shift+l", "f6", "ctrl+shift+l"}},
 	{id: mSoftWrap, label: "Soft Wrap", keys: []string{"alt+z"}, scope: inEditor},
 	{id: mBranches, label: "Branches…"},
-	{id: mNextTab, label: "Next Tab", keys: []string{"cmd+shift+]", "ctrl+tab", "cmd+shift+}"}},
-	{id: mPrevTab, label: "Previous Tab", keys: []string{"cmd+shift+[", "ctrl+shift+tab", "cmd+shift+{"}},
+	{id: mNextTab, label: "Next Tab", keys: []string{"cmd+shift+]", "ctrl+tab"}},
+	{id: mPrevTab, label: "Previous Tab", keys: []string{"cmd+shift+[", "ctrl+shift+tab"}},
 	{id: mSplit, label: "Split Right", keys: []string{`cmd+\`, `ctrl+\`}},
-	{id: mSplitDown, label: "Split Down", keys: []string{`cmd+shift+\`, `ctrl+shift+\`, "cmd+shift+|", "ctrl+shift+|"}},
+	{id: mSplitDown, label: "Split Down", keys: []string{`cmd+shift+\`, `ctrl+shift+\`}},
 	{id: mSplitLeft, label: "Split Left"},
 	{id: mSplitUp, label: "Split Up"},
 
@@ -141,8 +149,9 @@ var commands = []command{
 	{id: mPrevTerm, label: "Previous Terminal", keys: []string{"cmd+["}},
 }
 
-// keyTable is every command's chords, parsed. A chord that does not parse
-// is a typo in the table: it fails at once, where a test sees it.
+// keyTable is every default chord, parsed: a chord that does not parse is
+// a typo in a table (the presets' too), and fails at once, where a test
+// sees it.
 var keyTable = func() map[string][]flatte.KeyEvent {
 	t := make(map[string][]flatte.KeyEvent, len(commands))
 	for _, c := range commands {
@@ -154,11 +163,179 @@ var keyTable = func() map[string][]flatte.KeyEvent {
 			t[c.id] = append(t[c.id], ev)
 		}
 	}
+	for _, p := range presets {
+		for id, chords := range p.chords {
+			for _, k := range chords {
+				if _, err := parseChord(k); err != nil {
+					panic("penne: preset " + p.id + ", command " + id + ": " + err.Error())
+				}
+			}
+			if _, ok := t[id]; !ok {
+				panic("penne: preset " + p.id + " binds " + id + ", which is no command")
+			}
+		}
+	}
 	return t
 }()
 
-// keys is command id's chords, its menu's first.
-func keys(id string) []flatte.KeyEvent { return keyTable[id] }
+// keys is command id's chords as the keymap has them, its menu's first:
+// the preset's over the defaults, the user's over those (resolveKeys).
+func (s *State) keys(id string) []flatte.KeyEvent {
+	if s.settings.keys == nil {
+		s.resolveKeys()
+	}
+	return s.settings.keys[id]
+}
+
+// preset is a keymap to choose from: the chords it changes, over Penne's
+// ("" : Penne's own); the rest stay as Penne has them. swap makes every ⌘
+// Ctrl, for keyboards without a Command key.
+type preset struct {
+	id, label string
+	chords    map[string][]string
+	swap      bool
+}
+
+// presets are the keymaps to choose from, in the Settings page's order.
+var presets = []preset{
+	{id: "", label: "Penne"},
+	// IntelliJ IDEA on macOS: ⌘D shows the diff (and ⌥J adds the next
+	// occurrence, as the default has it), ⌘R replaces, ⇧⌘O goes to a file,
+	// ⌘1 and ⌘9 are the files and the changes, ⌘] and ⌘[ step between
+	// changes, ⌥F12 the terminal.
+	{id: "intellij", label: "IntelliJ IDEA", chords: map[string][]string{
+		mReplace:      {"cmd+r", "ctrl+r"},
+		mGoToFile:     {"cmd+shift+o", "ctrl+shift+o"},
+		mOpenFolder:   {"cmd+alt+o", "ctrl+alt+o"},
+		mSaveAll:      {"cmd+shift+s", "ctrl+shift+s"},
+		mToggleFiles:  {"cmd+1"},
+		mPane1:        {},
+		mChangedFiles: {"cmd+9"},
+		mNextChange:   {"cmd+]", "f7"},
+		mPrevChange:   {"cmd+[", "shift+f7"},
+		mToggleTerm:   {"alt+f12"},
+		mNextTerm:     {"cmd+alt+]"}, // ⌘] steps between changes here
+		mPrevTerm:     {"cmd+alt+["},
+		mShowChanges:  {"cmd+d", "alt+d", "ctrl+d"},
+		mNextMatch:    {"alt+j"},
+	}},
+	// VS Code on macOS: ⌘D adds the next occurrence, ⇧⌘D shows the changes
+	// (Penne's own chords, before the diff took ⌘D).
+	{id: "vscode", label: "VS Code", chords: map[string][]string{
+		mShowChanges: {"cmd+shift+d", "alt+d", "ctrl+shift+d"},
+		mNextMatch:   {"cmd+d", "ctrl+d"},
+	}},
+	{id: "winlinux", label: "Windows / Linux", swap: true},
+}
+
+// presetOf is the preset id names ("" : Penne's own; an unknown one too).
+func presetOf(id string) preset {
+	for _, p := range presets {
+		if p.id == id {
+			return p
+		}
+	}
+	return presets[0]
+}
+
+// resolveKeys makes every command's chords from the settings: the preset's
+// over the defaults, the user's over those (a swapping preset's ⌘ is
+// Ctrl); a chord the file writes wrong is left out, and the first is kept
+// as keyErr for the page to say.
+func (s *State) resolveKeys() {
+	st := &s.settings
+	p := presetOf(st.cfg.Keymap.Preset)
+	st.keys = make(map[string][]flatte.KeyEvent, len(commands))
+	st.keyErr = ""
+	for _, c := range commands {
+		var parsed []flatte.KeyEvent
+		for _, ch := range st.chordStrings(c) {
+			k, err := parseChord(ch)
+			if err != nil {
+				if st.keyErr == "" {
+					st.keyErr = c.id + ": " + ch
+				}
+				continue
+			}
+			parsed = append(parsed, k)
+		}
+		for _, k := range parsed {
+			if p.swap {
+				if twin, ok := swapTwin(k, parsed); !ok {
+					continue // a terminal's twin of a ⌘ chord, which the swap makes Ctrl itself
+				} else {
+					k = twin
+				}
+			}
+			st.keys[c.id] = append(st.keys[c.id], k)
+		}
+	}
+}
+
+// swapTwin is k as a chord without ⌘ reads: a ⌘ chord's ⌘ is Ctrl. A Ctrl
+// chord that twins a ⌘ chord of the same key and other modifiers is no
+// chord of its own then (ok false); any other is itself.
+func swapTwin(k flatte.KeyEvent, of []flatte.KeyEvent) (flatte.KeyEvent, bool) {
+	if !k.Mod.Contains(flatte.ModSuper) {
+		if k.Mod.Contains(flatte.ModCtrl) {
+			for _, o := range of {
+				if o.Key == k.Key && o.Mod.Contains(flatte.ModSuper) && o.Mod&^flatte.ModSuper == k.Mod&^flatte.ModCtrl {
+					return k, false
+				}
+			}
+		}
+		return k, true
+	}
+	return flatte.KeyEvent{Key: k.Key, Rune: k.Rune, Mod: k.Mod&^flatte.ModSuper | flatte.ModCtrl}, true
+}
+
+// formatChord is k as the settings file writes it (parseChord's inverse):
+// cmd, ctrl, alt and shift, then the key, a letter in lower case.
+func formatChord(k flatte.KeyEvent) string {
+	var parts []string
+	for _, m := range []struct {
+		mod, name string
+	}{{"cmd", "cmd"}, {"ctrl", "ctrl"}, {"alt", "alt"}, {"shift", "shift"}} {
+		if k.Mod.Contains(modOf(m.mod)) {
+			parts = append(parts, m.name)
+		}
+	}
+	return strings.Join(append(parts, keyName(k)), "+")
+}
+
+func modOf(name string) flatte.Mod {
+	switch name {
+	case "cmd":
+		return flatte.ModSuper
+	case "ctrl":
+		return flatte.ModCtrl
+	case "alt":
+		return flatte.ModAlt
+	}
+	return flatte.ModShift
+}
+
+// keyName is k's key as a chord writes it: a character in lower case, f1,
+// or a name of keyNames and specialKeys.
+func keyName(k flatte.KeyEvent) string {
+	if k.Key >= flatte.KeyF1 && k.Key <= flatte.KeyF12 {
+		return "f" + strconv.Itoa(int(k.Key-flatte.KeyF1)+1)
+	}
+	if k.Key != flatte.KeyCharacter {
+		for name, key := range specialKeys {
+			if key == k.Key {
+				return name
+			}
+		}
+		return "?"
+	}
+	for name, r := range keyNames {
+		if r == k.Rune {
+			return name
+		}
+	}
+	return strings.ToLower(string(k.Rune))
+}
 
 // commandOf is the command with id.
 func commandOf(id string) command {
@@ -174,7 +351,10 @@ func commandOf(id string) command {
 // chord, or ⌥ with a character in a window (a menu takes it there; a
 // terminal's Alt is its own). None: ok is false.
 func (s *State) menuKey(id string) (flatte.KeyEvent, bool) {
-	for _, k := range keys(id) {
+	if s.settings.recording != "" {
+		return flatte.KeyEvent{}, false
+	}
+	for _, k := range s.keys(id) {
 		option := s.line > 0 && k.Key == flatte.KeyCharacter && k.Mod.Contains(flatte.ModAlt) && !k.Mod.Contains(flatte.ModCtrl)
 		if k.Mod.Contains(flatte.ModSuper) || option {
 			return k, true
@@ -213,11 +393,14 @@ func (s *State) termChord(id string) string {
 // (the first); in a terminal, which cannot send ⌘, the first without one,
 // else the menu's.
 func (s *State) surfaceKey(id string) (flatte.KeyEvent, bool) {
-	ks := keys(id)
+	ks := s.keys(id)
 	if len(ks) == 0 {
 		return flatte.KeyEvent{}, false
 	}
 	if s.line > 0 {
+		if k, ok := s.menuKey(id); ok {
+			return k, true
+		}
 		return ks[0], true
 	}
 	for _, k := range ks {
@@ -231,7 +414,7 @@ func (s *State) surfaceKey(id string) (flatte.KeyEvent, bool) {
 // is reports whether k is one of id's chords (a letter in either case; a
 // terminal's Ctrl+C arrives as its own key).
 func (s *State) is(k flatte.KeyEvent, id string) bool {
-	for _, key := range keys(id) {
+	for _, key := range s.keys(id) {
 		if chordEq(key, k) {
 			return true
 		}
@@ -271,12 +454,34 @@ func (s *State) lookup(k flatte.KeyEvent, where scope) string {
 }
 
 // chordEq is whether a and b are the same chord: the key, the letter in
-// either case, and exactly the modifiers.
+// either case, and exactly the modifiers. With Shift, a punctuation key is
+// also its shifted twin on a US keyboard (⇧⌘| is ⇧⌘\), as hosts report
+// either.
 func chordEq(a, b flatte.KeyEvent) bool {
 	if a.Key == flatte.KeyCharacter && a.Rune == 'c' && a.Mod == flatte.ModCtrl && b.Key == flatte.KeyCtrlC && b.Mod&^flatte.ModCtrl == 0 {
 		return true
 	}
-	return a.Key == b.Key && unicode.ToLower(a.Rune) == unicode.ToLower(b.Rune) && a.Mod == b.Mod
+	if a.Key != b.Key || a.Mod != b.Mod {
+		return false
+	}
+	x, y := unicode.ToLower(a.Rune), unicode.ToLower(b.Rune)
+	if x == y {
+		return true
+	}
+	return a.Mod.Contains(flatte.ModShift) && (shiftTwin(x) == y || shiftTwin(y) == x)
+}
+
+// shiftTwin is the key beside r on a US keyboard's number row or its
+// punctuation: 1 is !, [ is {, \ is |.
+func shiftTwin(r rune) rune {
+	const plain, shifted = `1234567890-=[]\;',./`, `!@#$%^&*()_+{}|:"<>?`
+	if i := strings.IndexRune(plain, r); i >= 0 {
+		return []rune(shifted)[i]
+	}
+	if i := strings.IndexRune(shifted, r); i >= 0 {
+		return []rune(plain)[i]
+	}
+	return 0
 }
 
 // parseChord reads a chord as the settings file writes it: modifiers

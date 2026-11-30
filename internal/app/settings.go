@@ -111,6 +111,22 @@ type settingsState struct {
 	termFont, termSize             flatui.TextField // the terminal's family and size
 	hideAdd                        flatui.TextField // a Files pattern to hide
 	defs                           []settingDef     // the settings as last drawn
+	// keys is every command's chords as the keymap has them (resolveKeys);
+	// keyErr the first chord the settings file wrote wrong ("" none).
+	keys   map[string][]flatte.KeyEvent
+	keyErr string
+	// recording is the shortcut being recorded: a command's id, or
+	// keyShortcutFind for the search; "" when none. conflict is the chord
+	// just recorded that another command has too, and that command.
+	recording string
+	conflict  *shortcutConflict
+}
+
+// shortcutConflict is a chord recorded for id that other has too, until
+// the person chooses: remove it from other, or keep both.
+type shortcutConflict struct {
+	id, other string
+	chord     flatte.KeyEvent
 }
 
 // settingDef is one setting on the page: where it is, what it says, its
@@ -123,11 +139,15 @@ type settingDef struct {
 	changed                          bool
 	reset                            func()
 	also                             string
-	inline                           bool // one line at any width: a name and a short value (a shortcut)
+	inline                           bool     // one line at any width: a name and a short value (a shortcut)
+	chords                           []string // a shortcut row's chords, as they show: found as whole chords
 }
 
 // matches reports whether a search for q (lower case) finds d.
 func (d settingDef) matches(q string) bool {
+	if label := chordQuery(q); label != "" && len(d.chords) > 0 {
+		return slices.Contains(d.chords, label)
+	}
 	for _, w := range strings.Fields(q) {
 		if !strings.Contains(strings.ToLower(d.name+" "+d.about+" "+d.also+" "+d.section+" "+groupTitle(d.group)), w) {
 			return false
@@ -161,6 +181,7 @@ func (s *State) showGroup(id string, fx flatte.Effects[State]) {
 	st := &s.settings
 	s.commitField(fx)
 	s.closeFontPicker()
+	st.recording = ""
 	if st.shownGroup() != id || st.query.Value != "" {
 		st.group, st.scroll = id, glide{}
 	}
@@ -248,6 +269,9 @@ func (s *State) loadSettings(fx flatte.Effects[State]) {
 				s.notice = "Settings file not read (using defaults): " + err.Error()
 			}
 			s.applySettings(c)
+			if st := s.settings.keyErr; err == nil && st != "" {
+				s.notice = "A shortcut in the settings file is not a chord (" + st + ")"
+			}
 			s.refreshLanguages(fx)
 			if !s.restore.started { // after the settings: restored terminals use the shell set
 				s.restore.started = true
@@ -274,6 +298,7 @@ func (s *State) applySettings(c config.Settings) {
 	st.shell.InsertText(c.Terminal.Shell)
 	st.cmd.InsertText(c.Agents.Command)
 	st.resetSize()
+	s.resolveKeys()
 	if c.Editor.SoftWrap != wrap {
 		s.wrapChanged()
 	}
@@ -353,6 +378,9 @@ func (s *State) settingsClick(m flatte.MouseEvent, fx flatte.Effects[State]) boo
 		return true
 	}
 	if key, ok := strings.CutPrefix(m.Target, setPrefix); ok {
+		if st.recording != "" && key != st.recording {
+			st.recording = ""
+		}
 		if k, reset := strings.CutSuffix(key, resetSuffix); reset {
 			s.resetSetting(k, fx)
 			return true
@@ -577,6 +605,10 @@ func (s *State) settingsKey(k flatte.KeyEvent, fx flatte.Effects[State]) bool {
 	if !s.settingsShown() {
 		return false
 	}
+	if st.recording != "" {
+		s.recordShortcut(k, fx)
+		return true
+	}
 	if st.choiceOpen != "" {
 		count, _, ok := s.choiceSelection(st.choiceOpen)
 		if !ok || count == 0 {
@@ -637,6 +669,13 @@ func (s *State) settingsKey(k flatte.KeyEvent, fx flatte.Effects[State]) bool {
 
 func (s *State) choiceSelection(key string) (count, selected int, ok bool) {
 	switch key {
+	case keyKeymap:
+		count = len(keymapOptions)
+		for i, o := range keymapOptions {
+			if o.value == s.settings.cfg.Keymap.Preset {
+				selected = i
+			}
+		}
 	case keyDensity:
 		count, selected = len(densityOptions), 1
 		for i, option := range densityOptions {
