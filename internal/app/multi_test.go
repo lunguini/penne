@@ -11,15 +11,15 @@ import (
 	"github.com/lunguini/penne/internal/buffer"
 )
 
-func TestCmdDAndTypingEverywhere(t *testing.T) {
+func TestAddNextAndTypingEverywhere(t *testing.T) {
 	t.Parallel()
 	d, _ := editing(t, "long.txt") // "line 1" … "line 60"
 	s := d.State()
-	d.Send(cmdKey('d')) // selects the word "line"
-	d.Send(cmdKey('d'))
-	d.Send(cmdKey('d'))
+	d.Send(altKey('j')) // selects the word "line"
+	d.Send(altKey('j'))
+	d.Send(altKey('j'))
 	if sels, _ := s.currentFile().doc.Sels(); len(sels) != 3 {
-		t.Fatalf("⌘D ×3: %d selections", len(sels))
+		t.Fatalf("⌥J ×3: %d selections", len(sels))
 	}
 	typeText(d, "row")
 	for i, want := range []string{"row 1", "row 2", "row 3", "line 4"} {

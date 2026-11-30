@@ -55,7 +55,7 @@ func TestFindSeedsTogglesAndErrors(t *testing.T) {
 	t.Parallel()
 	d, _ := editing(t, "cmd/demo/main.go")
 	s := d.State()
-	d.Send(cmdKey('d')) // selects "package"
+	d.Send(altKey('j')) // selects "package"
 	d.Send(cmdKey('f'))
 	if s.find.query.Value != "package" {
 		t.Fatalf("seed = %q", s.find.query.Value)
@@ -152,7 +152,7 @@ func TestFindMatchesStayExactUnderRandomEditing(t *testing.T) {
 	keys := []flatte.Event{
 		char('n'), char('e'), char(' '), char('1'), key(flatte.KeyEnter), key(flatte.KeyBackspace),
 		key(flatte.KeyDelete), key(flatte.KeyDown), key(flatte.KeyUp), key(flatte.KeyRight),
-		shift(flatte.KeyDown), cmdKey('z'), cmdKey('z', flatte.ModShift), cmdKey('x'), cmdKey('d'),
+		shift(flatte.KeyDown), cmdKey('z'), cmdKey('z', flatte.ModShift), cmdKey('x'), altKey('j'),
 		flatte.KeyEvent{Key: flatte.KeyDown, Mod: flatte.ModAlt | flatte.ModSuper},
 		flatte.PasteEvent{Text: "line 1\nne 1"}, key(flatte.KeyEscape),
 	}

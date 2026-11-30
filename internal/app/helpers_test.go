@@ -509,6 +509,11 @@ func cmdKey(r rune, mods ...flatte.Mod) flatte.KeyEvent {
 // cmdChord is cmdKey, as the menus' chords were once written.
 func cmdChord(r rune, mods ...flatte.Mod) flatte.KeyEvent { return cmdKey(r, mods...) }
 
+// altKey is ⌥ and a letter.
+func altKey(r rune) flatte.KeyEvent {
+	return flatte.KeyEvent{Key: flatte.KeyCharacter, Rune: r, Mod: flatte.ModAlt}
+}
+
 // altZ is ⌥Z, Soft Wrap's chord.
 var altZ = flatte.KeyEvent{Key: flatte.KeyCharacter, Rune: 'z', Mod: flatte.ModAlt}
 

@@ -110,7 +110,7 @@ var commands = []command{
 	{id: mReplace, label: "Replace…", keys: []string{"cmd+alt+f", "ctrl+alt+f"}},
 	{id: mFindNext, label: "Find Next", keys: []string{"cmd+g", "ctrl+g", "f3"}},
 	{id: mFindPrev, label: "Find Previous", keys: []string{"cmd+shift+g", "ctrl+shift+g", "shift+f3"}},
-	{id: mNextMatch, label: "Add Next Occurrence", keys: []string{"cmd+d", "ctrl+d"}},
+	{id: mNextMatch, label: "Add Next Occurrence", keys: []string{"alt+j"}},
 	{id: mCopyPath, label: "Copy Path"},
 
 	{id: mToggleFiles, label: "Files", keys: []string{"cmd+b"}},
@@ -132,7 +132,7 @@ var commands = []command{
 	{id: mSplitUp, label: "Split Up"},
 
 	{id: mChangedFiles, label: "Changed Files", keys: []string{"cmd+alt+shift+d", "alt+c", "ctrl+alt+shift+d"}},
-	{id: mShowChanges, label: "Show Changes", keys: []string{"cmd+shift+d", "alt+d", "ctrl+shift+d"}},
+	{id: mShowChanges, label: "Show Changes", keys: []string{"cmd+d", "alt+d", "ctrl+d"}},
 	{id: mSemanticDiff, label: "Semantic Diff"},
 	{id: mNextChange, label: "Next Change", keys: []string{"cmd+alt+]", "f7"}, scope: inEditor},
 	{id: mPrevChange, label: "Previous Change", keys: []string{"cmd+alt+[", "shift+f7"}, scope: inEditor},

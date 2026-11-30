@@ -96,11 +96,11 @@ func TestParseChord(t *testing.T) {
 func TestChordsMatchExactly(t *testing.T) {
 	t.Parallel()
 	s := testState(t, "testdata/project")
-	if !s.is(flatte.KeyEvent{Key: flatte.KeyCharacter, Rune: 'D', Mod: flatte.ModShift | flatte.ModSuper}, mShowChanges) {
-		t.Error("⇧⌘D is not Show Changes")
+	if !s.is(flatte.KeyEvent{Key: flatte.KeyCharacter, Rune: 'D', Mod: flatte.ModSuper}, mShowChanges) {
+		t.Error("⌘D is not Show Changes")
 	}
-	if s.is(flatte.KeyEvent{Key: flatte.KeyCharacter, Rune: 'D', Mod: flatte.ModShift | flatte.ModSuper | flatte.ModAlt}, mShowChanges) {
-		t.Error("⌥⇧⌘D is Show Changes too")
+	if s.is(flatte.KeyEvent{Key: flatte.KeyCharacter, Rune: 'D', Mod: flatte.ModShift | flatte.ModSuper}, mShowChanges) {
+		t.Error("⇧⌘D is Show Changes too")
 	}
 	if !s.is(flatte.KeyEvent{Key: flatte.KeyCtrlC, Mod: flatte.ModCtrl}, mCopy) || !s.is(flatte.KeyEvent{Key: flatte.KeyCtrlC}, mCopy) {
 		t.Error("Ctrl+C is not Copy")
@@ -163,7 +163,7 @@ func flatten(menus []flatte.Menu) []flatte.MenuItem {
 func TestChordFollowsTheSurface(t *testing.T) {
 	t.Parallel()
 	s := testState(t, "testdata/project")
-	for id, window := range map[string]string{mGoToFile: "⌘P", mShowChanges: "⇧⌘D", mNextChange: "⌥⌘]", mSettings: "⌘,", mFindPrev: "⇧⌘G"} {
+	for id, window := range map[string]string{mGoToFile: "⌘P", mShowChanges: "⌘D", mNextChange: "⌥⌘]", mSettings: "⌘,", mFindPrev: "⇧⌘G"} {
 		term := map[string]string{mGoToFile: "⌃P", mShowChanges: "⌥D", mNextChange: "F7", mSettings: "⌃,", mFindPrev: "⌃⇧G"}[id]
 		s.line = 16
 		if got := s.chord(id); got != window {

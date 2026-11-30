@@ -16,7 +16,7 @@ import (
 	"github.com/lunguini/penne/internal/vcs"
 )
 
-var showChangesKey = flatte.KeyEvent{Key: flatte.KeyCharacter, Rune: 'd', Mod: flatte.ModSuper | flatte.ModShift}
+var showChangesKey = flatte.KeyEvent{Key: flatte.KeyCharacter, Rune: 'd', Mod: flatte.ModSuper}
 
 func TestShowChangesDiffsAgainstHead(t *testing.T) {
 	t.Parallel()

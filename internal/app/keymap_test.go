@@ -35,8 +35,8 @@ func TestKeymapPresetsResolve(t *testing.T) {
 		id     string
 		want   []string
 	}{
-		{"", mShowChanges, []string{"⇧⌘D", "⌥D", "⌃⇧D"}},
-		{"", mNextMatch, []string{"⌘D", "⌃D"}},
+		{"", mShowChanges, []string{"⌘D", "⌥D", "⌃D"}},
+		{"", mNextMatch, []string{"⌥J"}},
 		{"", mSave, []string{"⌘S", "⌃S"}},
 		{"intellij", mGoToFile, []string{"⇧⌘O", "⌃⇧O"}},
 		{"intellij", mToggleFiles, []string{"⌘1"}},
@@ -45,14 +45,12 @@ func TestKeymapPresetsResolve(t *testing.T) {
 		{"intellij", mToggleTerm, []string{"⌥F12"}},
 		{"intellij", mSave, []string{"⌘S", "⌃S"}},
 		{"intellij", mNextMatch, []string{"⌥J"}},
-		{"intellij", mShowChanges, []string{"⌘D", "⌥D", "⌃D"}},
 		{"vscode", mShowChanges, []string{"⇧⌘D", "⌥D", "⌃⇧D"}},
 		{"vscode", mNextMatch, []string{"⌘D", "⌃D"}},
 		{"winlinux", mSave, []string{"⌃S"}},
 		{"winlinux", mSaveAll, []string{"⌃⌥S"}},
 		{"winlinux", mNextTab, []string{"⌃⇧]", "⌃⇥"}},
-		{"winlinux", mNextMatch, []string{"⌃D"}},
-		{"winlinux", mShowChanges, []string{"⌃⇧D", "⌥D"}},
+		{"winlinux", mNextMatch, []string{"⌥J"}},
 		{"winlinux", mRedo, []string{"⌃⇧Z", "⌃Y"}},
 		{"winlinux", mTerminalFocus, []string{"⌃`"}},
 		{"intellij", mNextTerm, []string{"⌥⌘]"}},
@@ -219,8 +217,8 @@ func TestChordQuery(t *testing.T) {
 	s := testState(t, t.TempDir())
 	s.setCurrentFile(&openFile{path: settingsTab})
 	row := s.shortcutRow(mShowChanges)
-	if !row.matches("cmd+shift+d") || !row.matches("⇧⌘D") || row.matches("cmd+d") {
-		t.Errorf("Show Changes' chords %v match ⇧⌘D only", row.chords)
+	if !row.matches("cmd+d") || !row.matches("⌘D") || row.matches("cmd+shift+d") {
+		t.Errorf("Show Changes' chords %v match ⌘D only", row.chords)
 	}
 	if !row.matches("show") || !row.matches("review") {
 		t.Error("a word no longer finds the row")
@@ -237,9 +235,9 @@ func TestFindByShortcut(t *testing.T) {
 	if s.settings.recording != keyShortcutFind {
 		t.Fatalf("recording %q", s.settings.recording)
 	}
-	d.Send(showChangesKey)
+	d.Send(cmdKey('d'))
 	d.Settle()
-	if s.settings.recording != "" || s.settings.query.Value != "⇧⌘D" {
+	if s.settings.recording != "" || s.settings.query.Value != "⌘D" {
 		t.Fatalf("query %q (recording %q)", s.settings.query.Value, s.settings.recording)
 	}
 	screen := frameText(d.Frame())
