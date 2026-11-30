@@ -95,6 +95,28 @@ func TestCommonLanguageKinds(t *testing.T) {
 				{11, "Lambda", 0, KindType}, {11, "Function", 0, KindType}, {11, "Integer", 0, KindBuiltin}, {11, "f", 0, KindProperty}, {11, "x", 0, KindParameter},
 			},
 		},
+		{
+			name: "c", lang: "c", file: "c",
+			cases: []kindExpectation{
+				{1, "/** Add values. */", 0, KindDocComment}, {2, "#define", 0, KindPreprocessor}, {2, "LIMIT", 0, KindConstant},
+				{3, "Item", 0, KindType}, {3, "int", 0, KindBuiltin}, {3, "count", 0, KindProperty},
+				{4, "add", 0, KindFunction}, {4, "left", 0, KindParameter}, {4, "Item", 0, KindType}, {4, "item", 0, KindParameter},
+				{5, "if", 0, KindControl}, {5, "return", 0, KindControl}, {5, "printf", 0, KindBuiltin}, {5, `"%d`, 0, KindString}, {5, `\n`, 0, KindEscape},
+				{5, "item", 0, KindVariable}, {5, "count", 0, KindProperty},
+				{8, "grade", 0, KindFunction}, {8, "void", 0, KindBuiltin}, {8, "'A'", 0, KindString},
+			},
+		},
+		{
+			name: "cpp", lang: "cpp", file: "cpp",
+			cases: []kindExpectation{
+				{1, "/** Parse an item. */", 0, KindDocComment}, {2, "Item", 0, KindType}, {2, "int", 0, KindBuiltin}, {2, "value", 0, KindProperty},
+				{5, "parse", 0, KindMethod}, {5, "item", 0, KindParameter}, {5, "bool", 0, KindBuiltin}, {5, "enabled", 0, KindParameter},
+				{6, "if", 0, KindControl}, {6, "return", 0, KindControl},
+				{7, "return", 0, KindControl}, {7, "run", 0, KindMethod}, {7, `R"(raw\ntext)"`, 0, KindString},
+				{10, "grade", 0, KindFunction}, {10, "char", 0, KindBuiltin}, {10, "'A'", 0, KindString},
+				{11, "auto", 0, KindBuiltin}, {11, "f", 0, KindVariable}, {11, "x", 0, KindParameter},
+			},
+		},
 	}
 
 	for _, tt := range tests {
