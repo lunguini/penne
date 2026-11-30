@@ -39,6 +39,9 @@ const (
 	mLanguage        = "view.language"
 	mSoftWrap        = "view.softWrap"
 	mMarkdownPreview = "view.markdownPreview"
+	mZoomIn          = "view.zoomIn"
+	mZoomOut         = "view.zoomOut"
+	mZoomReset       = "view.zoomReset"
 	mNewTerm         = "term.new"
 	mClearTerm       = "term.clear"
 	mNextTerm        = "term.next"
@@ -127,6 +130,9 @@ var commands = []command{
 	{id: mLanguage, label: "Language…", keys: []string{"cmd+shift+l", "f6", "ctrl+shift+l"}},
 	{id: mSoftWrap, label: "Soft Wrap", keys: []string{"alt+z"}, scope: inEditor},
 	{id: mMarkdownPreview, label: "Markdown Preview", keys: []string{"cmd+shift+v", "alt+v"}, scope: inEditor},
+	{id: mZoomIn, label: "Zoom In", keys: []string{"cmd+=", "cmd+shift+=", "ctrl+="}},
+	{id: mZoomOut, label: "Zoom Out", keys: []string{"cmd+-", "ctrl+-"}},
+	{id: mZoomReset, label: "Actual Size", keys: []string{"cmd+0", "ctrl+0"}},
 	{id: mBranches, label: "Branches…"},
 	{id: mNextTab, label: "Next Tab", keys: []string{"cmd+shift+]", "ctrl+tab"}},
 	{id: mPrevTab, label: "Previous Tab", keys: []string{"cmd+shift+[", "ctrl+shift+tab"}},

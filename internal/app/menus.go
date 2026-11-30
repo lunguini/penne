@@ -139,7 +139,7 @@ func Menus(s *State) []flatte.Menu {
 			sep,
 			edit(mNextMatch),
 		},
-		menuViewPrefix:   append([]flatte.MenuItem{files, agents, termItem, sep, language, softWrap, mdPreview, branches, sep, nextTab, prevTab, sep}, splits...),
+		menuViewPrefix:   append([]flatte.MenuItem{files, agents, termItem, sep, item(mZoomIn), item(mZoomOut), item(mZoomReset), sep, language, softWrap, mdPreview, branches, sep, nextTab, prevTab, sep}, splits...),
 		menuReviewPrefix: {item(mChangedFiles), changes, sep, semanticDiff, sep, nextChange, prevChange},
 		menuAgentsPrefix: append([]flatte.MenuItem{item(mNewAgent), rename, sep}, agentItems...),
 		menuTermPrefix: {
@@ -282,6 +282,8 @@ func (s *State) menu(id string, fx flatte.Effects[State]) {
 		s.toggleSoftWrap(fx)
 	case mMarkdownPreview:
 		s.toggleMarkdownPreview()
+	case mZoomIn, mZoomOut, mZoomReset:
+		s.zoom(id, fx)
 	case mOpen:
 		s.openDialog(false, fx)
 	case mOpenFolder:
