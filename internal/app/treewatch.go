@@ -61,12 +61,14 @@ type treeWatchResult struct {
 }
 
 type treeWatchBatch struct {
-	appRoot    string
-	generation uint64
-	revision   uint64
-	results    []treeWatchResult
-	rescanned  bool
-	scanTime   time.Duration
+	appRoot       string
+	generation    uint64
+	revision      uint64
+	results       []treeWatchResult
+	rescanned     bool
+	scanTime      time.Duration
+	symbolChanges []string
+	symbolStamps  map[string]symbolDiskStamp
 }
 
 func (s *State) watchTree(fx flatte.Effects[State]) {
@@ -146,6 +148,12 @@ func (s *State) treeWatchTick(fx flatte.Effects[State], _ time.Time) {
 		workspace: true, root: root, appRoot: s.root, generation: generation, revision: revision, loaded: loadedDirs(s.entries),
 		dirs: slices.Clone(workspaceDirs), base: s.treeWatch.base, ready: s.treeWatch.base.ready,
 	}}
+	var symbolPaths []symbolFileCandidate
+	var symbolStamps map[string]symbolDiskStamp
+	if s.projectSymbols.ready && s.projectSymbols.root == s.root {
+		symbolPaths = s.projectSymbolCandidates()
+		symbolStamps = cloneSymbolStamps(s.projectSymbols.stamps)
+	}
 	for _, f := range s.folders {
 		if !f.scanned {
 			continue
@@ -168,7 +176,12 @@ func (s *State) treeWatchTick(fx flatte.Effects[State], _ time.Time) {
 	flatte.Go(fx, "tree.watch.check",
 		func(context.Context) (treeWatchBatch, error) {
 			defer cancel()
-			return checkTreeWatch(checkCtx, generation, revision, targets)
+			batch, err := checkTreeWatch(checkCtx, generation, revision, targets)
+			if err != nil || len(symbolPaths) == 0 {
+				return batch, err
+			}
+			batch.symbolChanges, batch.symbolStamps, err = watchProjectSymbolFiles(checkCtx, symbolPaths, symbolStamps)
+			return batch, err
 		},
 		func(s *State, batch treeWatchBatch, err error) {
 			if s.treeWatch.checkID != checkID {
@@ -348,6 +361,9 @@ func (s *State) applyTreeWatch(batch treeWatchBatch, err error, fx flatte.Effect
 	if err != nil || s.scanning || s.scanRunning || len(s.loading) > 0 || s.fileOp != nil || s.confirmingQuit || s.quitAfterSave || s.root != batch.appRoot || s.treeWatch.generation != batch.generation || s.treeWatch.revision != batch.revision {
 		return
 	}
+	if s.projectSymbols.ready && s.projectSymbols.root == s.root && batch.symbolStamps != nil {
+		s.projectSymbols.stamps = batch.symbolStamps
+	}
 	changed := false
 	for _, result := range batch.results {
 		target := result.target
@@ -407,6 +423,9 @@ func (s *State) applyTreeWatch(batch treeWatchBatch, err error, fx flatte.Effect
 	if changed {
 		s.rebuildTree()
 		s.refreshQuickTree(fx)
+	}
+	if changed || len(batch.symbolChanges) > 0 {
+		s.syncProjectSymbolIndex(batch.symbolChanges, fx)
 	}
 	if batch.rescanned && batch.scanTime > 0 {
 		s.treeWatch.wait = treeWatchDelay(batch.scanTime)

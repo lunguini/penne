@@ -140,6 +140,8 @@ type State struct {
 	notice          string // a one-line message for the status bar; cleared by the next key
 	find            findState
 	quick           quickOpen
+	projectSymbols  projectSymbolIndex
+	currentSymbols  currentSymbolState
 	language        languagePicker
 	terms           terminals
 	clipboardPaste  *pasteTarget
@@ -201,7 +203,7 @@ func (s *State) ShowLauncherForSnapshot(query string) {
 		return
 	}
 	s.quick.query.InsertText(query)
-	result := rankQuickEntries(s.quick.candidates, s.quick.catalog, query, false)
+	result := s.snapshotQuickRank(query)
 	s.quick.hits, s.quick.entries, s.quick.message, s.quick.rankedQ = result.hits, result.entries, result.message, query
 	s.quick.cursor, s.quick.top = 0, 0
 }
@@ -815,6 +817,8 @@ func (s *State) loadPending(id string, fx flatte.Effects[State]) {
 		func(s *State, listing directoryListing, err error) {
 			if s.root == root && s.treeEpoch == epoch {
 				s.graft(id, listing.children, listing.dirs, err)
+				s.refreshQuickTree(fx)
+				s.syncProjectSymbolIndex(nil, fx)
 				s.reloadPendingDirs(fx)
 			}
 		})

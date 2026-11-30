@@ -248,6 +248,11 @@ func (s *State) inputChanged(id string, fx flatte.Effects[State]) {
 	case idFontQuery:
 		s.settings.fontPick.rank(s.settings.fonts.families)
 	case idQuickOpenQuery:
+		s.quick.acceptWhenReady = false
+		if s.quick.preview != nil && quickSymbolScope(s.quick.query.Value) != '@' {
+			s.restoreQuickPreview()
+			s.quick.preview = nil
+		}
 		s.rerank(fx)
 	case idBranchQuery:
 		s.branches.cursor, s.branches.top = 0, 0

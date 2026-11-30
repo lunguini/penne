@@ -54,6 +54,9 @@ func (s *State) scan(fx flatte.Effects[State]) {
 				return
 			}
 			s.applyScan(listing.tree, err)
+			if err == nil {
+				s.startProjectSymbolIndex(fx)
+			}
 			if s.treeWatch.root == rootAbs {
 				base := treeWatchBase{dirs: []string{rootAbs}, ready: s.treeWatch.base.ready}
 				if err == nil {
@@ -200,6 +203,8 @@ func (s *State) switchWorkspace(root, open string, fx flatte.Effects[State]) {
 	s.setCurrentFile(&openFile{})
 	s.folders = nil
 	s.recent, s.jumps = nil, nil
+	s.projectSymbols = projectSymbolIndex{generation: s.projectSymbols.generation + 1}
+	s.currentSymbols = currentSymbolState{generation: s.currentSymbols.generation + 1}
 	quickGeneration := s.quick.generation + 1
 	s.find, s.quick = findState{}, quickOpen{generation: quickGeneration}
 	s.branches = branchesState{}

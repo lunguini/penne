@@ -617,6 +617,8 @@ func (s *State) runTreeOperation(op *treeOperation, fx flatte.Effects[State]) {
 		case treeTrash:
 			s.rebuildTree()
 		}
+		s.refreshQuickTree(fx)
+		s.syncProjectSymbolIndex(nil, fx)
 		s.reloadPendingDirs(fx)
 	})
 }

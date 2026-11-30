@@ -281,11 +281,13 @@ func (s *State) scanFolder(f *folder, fx flatte.Effects[State]) {
 				s.reveal(f.reveal)
 				f.reveal = ""
 			}
+			s.refreshQuickTree(fx)
+			s.syncProjectSymbolIndex(nil, fx)
 		})
 }
 
 // removeFolder takes an added folder out of the tree; its open tabs stay.
-func (s *State) removeFolder(path string) {
+func (s *State) removeFolder(path string, fx flatte.Effects[State]) {
 	if s.fileOp != nil {
 		s.notice = "A file operation is in progress"
 		return
@@ -298,6 +300,8 @@ func (s *State) removeFolder(path string) {
 		}
 	}
 	s.rebuildTree()
+	s.refreshQuickTree(fx)
+	s.syncProjectSymbolIndex(nil, fx)
 }
 
 // refreshFolder lists section id again.

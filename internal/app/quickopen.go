@@ -15,6 +15,7 @@ import (
 
 	"github.com/lunguini/penne/internal/agent"
 	"github.com/lunguini/penne/internal/fuzzy"
+	"github.com/lunguini/penne/internal/symbols"
 	"github.com/lunguini/penne/internal/workspace"
 )
 
@@ -49,23 +50,27 @@ const (
 	quickEntryCommand
 	quickEntrySetting
 	quickEntryAction
+	quickEntrySymbol
 )
 
 // quickOpen is the finder's state. candidates is a snapshot of the workspace's
 // files taken when it opens (recently opened first), never mutated
 // afterwards, so ranking can read it off the loop.
 type quickOpen struct {
-	open          bool
-	generation    uint64
-	stale         bool
-	pending       bool
-	pendingKey    string
-	pendingCursor int
-	pendingTop    int
-	places        map[string]place // choosing between these (choosePlace), not going to a file
-	query         flatui.TextField
-	candidates    []quickCandidate
-	catalog       quickCatalog
+	open            bool
+	generation      uint64
+	stale           bool
+	pending         bool
+	pendingKey      string
+	pendingCursor   int
+	pendingTop      int
+	acceptWhenReady bool
+	keepPreview     bool
+	preview         *quickPreview
+	places          map[string]place // choosing between these (choosePlace), not going to a file
+	query           flatui.TextField
+	candidates      []quickCandidate
+	catalog         quickCatalog
 
 	hits    []quickHit // file results, kept separate to preserve Quick Open ranking
 	entries []quickEntry
@@ -90,21 +95,24 @@ type quickHit struct {
 }
 
 type quickEntry struct {
-	kind         quickEntryKind
-	group        string
-	key          string
-	file         quickHit
-	commandID    string
-	settingKey   string
-	settingGroup string
-	actionID     string
-	label        string
-	detail       string
-	shortcut     string
-	text         string
-	labelRunes   int
-	pos          []int
-	score        int
+	kind          quickEntryKind
+	group         string
+	key           string
+	file          quickHit
+	commandID     string
+	settingKey    string
+	settingGroup  string
+	actionID      string
+	symbolPath    string
+	symbol        symbols.Symbol
+	projectSymbol bool
+	label         string
+	detail        string
+	shortcut      string
+	text          string
+	labelRunes    int
+	pos           []int
+	score         int
 }
 
 type quickCommand struct {
@@ -166,6 +174,9 @@ func (s *State) openQuickMode(mode quickMode) {
 }
 
 func (s *State) closeQuick() {
+	if !s.quick.keepPreview {
+		s.restoreQuickPreview()
+	}
 	s.cancelFieldPaste(&s.quick.query)
 	s.quick = quickOpen{generation: s.quick.generation + 1}
 }
@@ -339,7 +350,7 @@ func rankQuickEntries(candidates []quickCandidate, catalog quickCatalog, input s
 	}
 	mode, query := parseQuickQuery(input)
 	if mode == quickSymbols {
-		return quickRank{message: "Symbols coming later"}
+		return quickRank{message: "Symbols are loading"}
 	}
 	var result quickRank
 	if mode != quickCommands {
@@ -508,9 +519,52 @@ func quickCommandEntry(command quickCommand, group string, pos []int, score int)
 func (s *State) rerank(fx flatte.Effects[State]) {
 	q := &s.quick
 	q.generation++
-	q.stale, q.pending = false, false
+	q.stale, q.pending = true, false
 	generation := q.generation
 	candidates, catalog, query, places := q.candidates, q.catalog, q.query.Value, q.places != nil
+	if scope := quickSymbolScope(query); scope != 0 && !places {
+		var sources []quickSymbolSource
+		switch scope {
+		case '@':
+			current := s.currentFile()
+			if !current.ready() {
+				q.hits, q.entries, q.message, q.rankedQ = nil, nil, "Open a source file to search its symbols", query
+				q.stale = false
+				q.acceptWhenReady = false
+				return
+			}
+			if !s.ensureCurrentSymbols(current.openFile, fx) {
+				q.hits, q.entries, q.message = nil, nil, "Reading current file symbols…"
+				return
+			}
+			sources = []quickSymbolSource{{path: current.path, openPath: current.path, symbols: s.currentSymbols.symbols}}
+		case '#':
+			if !s.projectSymbols.ready || s.projectSymbols.root != s.root {
+				q.hits, q.entries, q.message = nil, nil, "Building project symbol index…"
+				return
+			}
+			sources = s.projectQuickSymbolSources()
+		}
+		needle := strings.TrimSpace(query[1:])
+		flatte.Latest(fx, "quickopen.rank",
+			func(context.Context) (quickRank, error) {
+				return quickRank{entries: rankQuickSymbols(sources, needle, scope == '#')}, nil
+			},
+			func(s *State, result quickRank, _ error) {
+				if !s.quick.open || s.quick.query.Value != query || s.quick.generation != generation {
+					return
+				}
+				s.quick.hits, s.quick.entries, s.quick.message = nil, result.entries, result.message
+				s.quick.rankedQ = query
+				s.quick.cursor, s.quick.top = 0, 0
+				s.quick.stale, s.quick.pending = false, false
+				if s.quick.acceptWhenReady {
+					s.quick.acceptWhenReady = false
+					s.quickAccept(s.quick.cursor, fx, false)
+				}
+			})
+		return
+	}
 	flatte.Latest(fx, "quickopen.rank",
 		func(context.Context) (quickRank, error) {
 			return rankQuickEntries(candidates, catalog, query, places), nil
@@ -520,6 +574,7 @@ func (s *State) rerank(fx flatte.Effects[State]) {
 				s.quick.hits, s.quick.entries, s.quick.message = result.hits, result.entries, result.message
 				s.quick.rankedQ = query
 				s.quick.cursor, s.quick.top = 0, 0
+				s.quick.stale, s.quick.pending = false, false
 			}
 		})
 }
@@ -539,6 +594,10 @@ func (s *State) refreshQuickTree(fx flatte.Effects[State]) {
 		oldCursor, oldTop = q.pendingCursor, q.pendingTop
 	}
 	q.candidates = s.quickCandidates()
+	if quickSymbolScope(q.query.Value) != 0 && q.places == nil {
+		s.rerank(fx)
+		return
+	}
 	query, catalog := q.query.Value, q.catalog
 	q.stale, q.pending = true, true
 	q.pendingKey, q.pendingCursor, q.pendingTop = selected, oldCursor, oldTop
@@ -580,10 +639,15 @@ func setQuickResults(q *quickOpen, result quickRank, query, selected string, cur
 
 // freshQuick makes results match the query before an action when Enter
 // arrives before the background ranking lands.
-func (s *State) freshQuick() {
+func (s *State) freshQuick(fx flatte.Effects[State]) bool {
 	q := &s.quick
 	if q.rankedQ == q.query.Value && !q.stale {
-		return
+		return true
+	}
+	if quickSymbolScope(q.query.Value) != 0 && q.places == nil {
+		q.acceptWhenReady = true
+		s.rerank(fx)
+		return false
 	}
 	result := rankQuickEntries(q.candidates, q.catalog, q.query.Value, q.places != nil)
 	if q.pending {
@@ -593,6 +657,7 @@ func (s *State) freshQuick() {
 		q.cursor, q.top = 0, 0
 	}
 	q.stale, q.pending = false, false
+	return true
 }
 
 func (s *State) quickKey(k flatte.KeyEvent, fx flatte.Effects[State]) {
@@ -603,15 +668,21 @@ func (s *State) quickKey(k flatte.KeyEvent, fx flatte.Effects[State]) {
 	case s.is(k, mCommandPalette):
 		s.menu(mCommandPalette, fx)
 	case k.Key == flatte.KeyEnter && k.Mod.Contains(flatte.ModSuper):
-		s.freshQuick()
+		if !s.freshQuick(fx) {
+			return
+		}
 		s.quickAccept(q.cursor, fx, true)
 	case k.Key == flatte.KeyEnter:
-		s.freshQuick()
+		if !s.freshQuick(fx) {
+			return
+		}
 		s.quickAccept(q.cursor, fx, false)
 	case k.Key == flatte.KeyUp || (k.Key == flatte.KeyCharacter && k.Mod == flatte.ModCtrl && k.Rune == 'k'):
 		q.move(-1)
+		s.previewQuickSelection()
 	case k.Key == flatte.KeyDown || (k.Key == flatte.KeyCharacter && k.Mod == flatte.ModCtrl && k.Rune == 'j'):
 		q.move(1)
+		s.previewQuickSelection()
 	case k.Key == flatte.KeyPageUp:
 		q.move(-quickRows)
 	case k.Key == flatte.KeyPageDown:
@@ -686,6 +757,8 @@ func (s *State) quickAccept(i int, fx flatte.Effects[State], alternate bool) {
 	case quickEntryAction:
 		s.closeQuick()
 		s.openAgentAction(entry.actionID, fx)
+	case quickEntrySymbol:
+		s.acceptQuickSymbol(entry, fx, alternate)
 	}
 }
 

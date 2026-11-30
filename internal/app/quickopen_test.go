@@ -238,15 +238,130 @@ func TestQuickOpenCommandModeAndReservedSymbolPrefixes(t *testing.T) {
 	d.Send(cmdKey('p'))
 	typeText(d, "@main")
 	d.Settle()
-	if !strings.Contains(frameText(d.Frame()), "Symbols coming later") || strings.Contains(frameText(d.Frame()), "No matching files") {
-		t.Fatalf("symbol mode should show only its hint:\n%s", frameText(d.Frame()))
+	if !strings.Contains(frameText(d.Frame()), "Open a source file to search its symbols") || strings.Contains(frameText(d.Frame()), "Symbols coming later") {
+		t.Fatalf("current-file symbol mode without an open file:\n%s", frameText(d.Frame()))
 	}
 	d.Send(key(flatte.KeyEscape))
 	d.Send(cmdKey('p'))
 	typeText(d, "#main")
 	d.Settle()
-	if !strings.Contains(frameText(d.Frame()), "Symbols coming later") || strings.Contains(frameText(d.Frame()), "No matching files") {
-		t.Fatalf("type-symbol mode should show only its hint:\n%s", frameText(d.Frame()))
+	if strings.Contains(frameText(d.Frame()), "Symbols coming later") || !strings.Contains(frameText(d.Frame()), "main") {
+		t.Fatalf("project symbol mode should find main:\n%s", frameText(d.Frame()))
+	}
+}
+
+func TestQuickOpenCurrentSymbolsPreviewAndEnter(t *testing.T) {
+	t.Parallel()
+	d, _ := editing(t, "cmd/demo/main.go")
+	s := d.State()
+	current := s.currentFile()
+	wantOriginal := current.doc.Cursor()
+
+	d.Send(cmdKey('p'))
+	typeText(d, "@main")
+	d.Settle()
+	if len(s.quick.entries) != 1 || s.quick.entries[0].kind != quickEntrySymbol || s.quick.entries[0].symbol.Name != "main" {
+		t.Fatalf("@main results: %+v", s.quick.entries)
+	}
+	d.Send(key(flatte.KeyDown))
+	if got := current.doc.Cursor(); got.Line != 4 || got.Col != 5 {
+		t.Fatalf("preview cursor = %+v, want main at line 5 column 6", got)
+	}
+	d.Send(key(flatte.KeyEscape))
+	if got := current.doc.Cursor(); got != wantOriginal {
+		t.Fatalf("Esc restored cursor to %+v, want %+v", got, wantOriginal)
+	}
+
+	d.Send(cmdKey('p'))
+	typeText(d, "@ma")
+	d.Settle()
+	d.Send(key(flatte.KeyEnter))
+	d.Settle()
+	if s.quick.open || s.currentFile().path != "cmd/demo/main.go" || s.focused() != PaneEditor {
+		t.Fatalf("Enter did not accept @ symbol: open=%v path=%q focus=%v", s.quick.open, s.currentFile().path, s.focused())
+	}
+	if got := s.currentFile().doc.Cursor(); got.Line != 4 || got.Col != 5 {
+		t.Fatalf("Enter cursor = %+v, want main at line 5 column 6", got)
+	}
+}
+
+func TestQuickOpenCurrentSymbolsUseTheOpenDocument(t *testing.T) {
+	t.Parallel()
+	d, _ := editing(t, "cmd/demo/main.go")
+	s := d.State()
+	d.Send(flatte.KeyEvent{Key: flatte.KeyDown, Mod: flatte.ModSuper})
+	d.Send(key(flatte.KeyEnter))
+	typeText(d, "func Fresh() {}")
+	d.Settle()
+
+	d.Send(cmdKey('p'))
+	typeText(d, "@")
+	d.Settle()
+	if len(s.quick.entries) < 2 || s.quick.entries[0].symbol.Name != "main" || s.quick.entries[1].symbol.Name != "Fresh" {
+		t.Fatalf("empty @ order from open document: %+v", s.quick.entries)
+	}
+	d.Send(key(flatte.KeyEscape))
+	d.Send(cmdKey('p'))
+	typeText(d, "@Fresh")
+	d.Settle()
+	if len(s.quick.entries) != 1 || s.quick.entries[0].symbol.Name != "Fresh" {
+		t.Fatalf("@Fresh did not see the unsaved definition: %+v", s.quick.entries)
+	}
+}
+
+func TestQuickOpenProjectSymbolsRankAndOpenAt(t *testing.T) {
+	t.Parallel()
+	root := restoreRoot(t, map[string]string{
+		"pkg/store.go": "package store\n\ntype Store struct{}\nfunc (s *Store) Lookup() {}\n",
+		"pkg/other.go": "package store\nfunc LookupAll() {}\n",
+	})
+	d := launch(t, root)
+	s := d.State()
+	d.Send(cmdKey('p'))
+	typeText(d, "#lookup")
+	d.Settle()
+	if len(s.quick.entries) == 0 || s.quick.entries[0].kind != quickEntrySymbol {
+		t.Fatalf("#lookup results: %+v", s.quick.entries)
+	}
+	entry := s.quick.entries[0]
+	if entry.symbol.Name != "Lookup" || entry.symbol.Kind != "method" || entry.symbol.Container != "Store" || entry.symbolPath != "pkg/store.go" {
+		t.Fatalf("top project symbol = %+v", entry)
+	}
+	if !strings.Contains(frameText(d.Frame()), "pkg/store.go:4") {
+		t.Fatalf("project result does not show its relative path and line:\n%s", frameText(d.Frame()))
+	}
+	d.Send(key(flatte.KeyEnter))
+	d.Settle()
+	if s.quick.open || s.currentFile().path != "pkg/store.go" || !s.currentFile().ready() {
+		t.Fatalf("Enter did not open project symbol: open=%v path=%q", s.quick.open, s.currentFile().path)
+	}
+	if got := s.currentFile().doc.Cursor(); got.Line != 3 || got.Col != entry.symbol.Col {
+		t.Fatalf("opened at %+v, want symbol position line=%d col=%d", got, entry.symbol.Line, entry.symbol.Col)
+	}
+}
+
+func TestQuickOpenProjectSymbolIndexUpdatesChangedFile(t *testing.T) {
+	t.Parallel()
+	root := restoreRoot(t, map[string]string{"pkg/data.go": "package pkg\nfunc Before() {}\n"})
+	d := launch(t, root)
+	d.Advance(treeWatchEvery)
+	s := d.State()
+	d.Send(cmdKey('p'))
+	typeText(d, "#Before")
+	d.Settle()
+	if len(s.quick.entries) == 0 || s.quick.entries[0].symbol.Name != "Before" {
+		t.Fatalf("initial symbol index: %+v", s.quick.entries)
+	}
+	d.Send(key(flatte.KeyEscape))
+	if err := os.WriteFile(filepath.Join(root, "pkg", "data.go"), []byte("package pkg\nfunc After() {}\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	d.Advance(treeWatchEvery)
+	d.Send(cmdKey('p'))
+	typeText(d, "#After")
+	d.Settle()
+	if len(s.quick.entries) == 0 || s.quick.entries[0].symbol.Name != "After" {
+		t.Fatalf("updated symbol index: %+v", s.quick.entries)
 	}
 }
 
@@ -367,6 +482,25 @@ func TestQuickOpenShowsRecentCommandsWhenEmpty(t *testing.T) {
 	}
 }
 
+func TestQuickOpenProjectSymbolsIncludeAddedFolders(t *testing.T) {
+	t.Parallel()
+	root := restoreRoot(t, map[string]string{"root.go": "package root\nfunc Root() {}\n"})
+	extra := t.TempDir()
+	if err := os.WriteFile(filepath.Join(extra, "extra.go"), []byte("package extra\nfunc External() {}\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	d := launch(t, root)
+	d.Send(flatte.MenuEvent{ID: mAddFolder})
+	d.Answer(flatte.DialogResult{Paths: []string{extra}})
+	d.Settle()
+	d.Send(cmdKey('p'))
+	typeText(d, "#External")
+	d.Settle()
+	if len(d.State().quick.entries) == 0 || d.State().quick.entries[0].symbol.Name != "External" || d.State().quick.entries[0].symbolPath != filepath.Join(realPath(extra), "extra.go") {
+		t.Fatalf("added-folder symbol results: %+v", d.State().quick.entries)
+	}
+}
+
 func TestQuickLauncherCatalogCoversRegistryAndSettings(t *testing.T) {
 	t.Parallel()
 	d := started(t)
@@ -419,7 +553,7 @@ func TestProjectLauncherTerminalGolden(t *testing.T) {
 	t.Parallel()
 	d := started(t)
 	d.Send(cmdKey('p'))
-	typeText(d, "terminal")
+	typeText(d, "#main")
 	d.Settle()
 	flatest.AssertGoldenFrame(t, "testdata/launcher.golden", d.Frame())
 }

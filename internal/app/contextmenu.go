@@ -521,7 +521,7 @@ func (s *State) act(id string, fx flatte.Effects[State]) bool {
 		s.hideTree = false
 		s.addFolder(arg, "", fx)
 	case actRemoveFolder:
-		s.removeFolder(arg)
+		s.removeFolder(arg, fx)
 	case actRefresh:
 		s.refreshFolder(arg, fx)
 	case actFolderChanges:
