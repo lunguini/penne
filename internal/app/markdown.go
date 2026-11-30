@@ -122,7 +122,7 @@ func (s *State) ShowRendered() {
 		return
 	}
 	s.activePane().shownTabRef().rendered = true
-	s.syncMarkdown(flate.Effects[State]{}, true)
+	s.syncMarkdown(flatte.Effects[State]{}, true)
 }
 
 // markdownDoc reads only the parse Handle prepared for f's current version.
@@ -163,17 +163,9 @@ func (s *State) syncMarkdown(fx flatte.Effects[State], eager bool) {
 			text := f.doc.Text().String()
 			if eager || len(text) <= markdownSyncLimit {
 				flatte.Cancel(fx, "markdown.parse:"+f.path)
-				if s.mdDocs == nil {
-					s.mdDocs = map[string]*mdDoc{}
-				}
-				d = &mdDoc{version: version, doc: markdown.Parse(text)}
-				s.mdDocs[f.path] = d
+				d = s.putMarkdownDoc(f.path, &mdDoc{version: version, doc: markdown.Parse(text)})
 			} else {
-				if s.mdDocs == nil {
-					s.mdDocs = map[string]*mdDoc{}
-				}
-				d = &mdDoc{version: version, pending: true}
-				s.mdDocs[f.path] = d
+				d = s.putMarkdownDoc(f.path, &mdDoc{version: version, pending: true})
 				file, captured, name := f, text, f.path
 				flatte.Latest(fx, "markdown.parse:"+name,
 					func(ctx context.Context) (markdown.Doc, error) {
@@ -222,10 +214,7 @@ func (s *State) acceptMarkdownParse(f *openFile, version uint64, d markdown.Doc,
 		}
 		return
 	}
-	if s.mdDocs == nil {
-		s.mdDocs = map[string]*mdDoc{}
-	}
-	s.mdDocs[f.path] = &mdDoc{version: version, doc: d}
+	s.putMarkdownDoc(f.path, &mdDoc{version: version, doc: d})
 	if s.line > 0 {
 		s.syncMarkdownImages(f.path, d, fx, false)
 	}
@@ -828,4 +817,13 @@ func (s *State) previewKey(k flatte.KeyEvent) bool {
 	}
 	t.mdScroll.at = s.clampGlide(at, idMarkdownView, idMarkdownContent)
 	return true
+}
+
+// putMarkdownDoc caches d as path's parse and returns it.
+func (s *State) putMarkdownDoc(path string, d *mdDoc) *mdDoc {
+	if s.mdDocs == nil {
+		s.mdDocs = map[string]*mdDoc{}
+	}
+	s.mdDocs[path] = d
+	return d
 }

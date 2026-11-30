@@ -342,38 +342,36 @@ func TestRenderAlertUsesSemanticThemeRoles(t *testing.T) {
 	}
 }
 
-func collectScrolls(n layout.Node, out *[]layout.Scroll) {
-	if s, ok := n.(layout.Scroll); ok {
-		*out = append(*out, s)
+// walk visits n and every node under it, both branches of a Fit included.
+func walk(n layout.Node, visit func(layout.Node)) {
+	if n == nil {
+		return
+	}
+	visit(n)
+	if f, ok := n.(layout.Fit); ok {
+		walk(f.Preferred, visit)
+		walk(f.Fallback, visit)
+		return
 	}
 	if c, ok := n.(interface{ GetChildren() []layout.Node }); ok {
 		for _, child := range c.GetChildren() {
-			collectScrolls(child, out)
+			walk(child, visit)
 		}
 	}
 }
 
-func collectLabels(n layout.Node, out *[]layout.Label) {
-	if l, ok := n.(layout.Label); ok {
-		*out = append(*out, l)
-	}
-	if c, ok := n.(interface{ GetChildren() []layout.Node }); ok {
-		for _, child := range c.GetChildren() {
-			collectLabels(child, out)
+// collect appends every node of type T under n.
+func collect[T layout.Node](n layout.Node, out *[]T) {
+	walk(n, func(n layout.Node) {
+		if v, ok := n.(T); ok {
+			*out = append(*out, v)
 		}
-	}
+	})
 }
 
-func collectRules(n layout.Node, out *[]layout.Rule) {
-	if rule, ok := n.(layout.Rule); ok {
-		*out = append(*out, rule)
-	}
-	if c, ok := n.(interface{ GetChildren() []layout.Node }); ok {
-		for _, child := range c.GetChildren() {
-			collectRules(child, out)
-		}
-	}
-}
+func collectScrolls(n layout.Node, out *[]layout.Scroll) { collect(n, out) }
+func collectLabels(n layout.Node, out *[]layout.Label)   { collect(n, out) }
+func collectRules(n layout.Node, out *[]layout.Rule)     { collect(n, out) }
 
 func hasHit(comp layout.Composition, id string, width, height int) bool {
 	for y := range height {

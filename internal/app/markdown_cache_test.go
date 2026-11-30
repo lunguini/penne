@@ -47,7 +47,7 @@ func TestMarkdownParseResultForAnOldVersionIsDiscarded(t *testing.T) {
 		t.Fatal("test edit did not change the file version")
 	}
 	s.activePane().shownTabRef().rendered = true
-	s.mdDocs[f.path] = &mdDoc{version: version, pending: true}
+	s.putMarkdownDoc(f.path, &mdDoc{version: version, pending: true})
 	s.acceptMarkdownParse(f, version, markdown.Parse("# Stale\n"), nil, flatte.Effects[State]{})
 	if got := s.mdDocs[f.path]; got != nil {
 		t.Fatalf("old parse was retained for version %d: %+v", version, got)

@@ -30,7 +30,7 @@ func TestMarkdownFileReferenceIsSharedByLinksAndImages(t *testing.T) {
 
 func TestMarkdownImageWalkerVisitsNestedBlocksAndFootnotes(t *testing.T) {
 	t.Parallel()
-	doc := markdown.Parse("![top](top.png)\n\n- nested\n  - ![list](list.png)\n\n> ![quote](quote.png)\n\nSee note[^n].\n\n[^n]: ![foot](foot.png)\n")
+	doc := markdown.Parse("![top](top.png)\n\n- nested\n  - ![list](list.png)\n\n> ![quote](quote.png)\n\nSee note[^n].\n\n[^n]: ![foot](foot.png)\n\n    A note (its last paragraph carries the back link).\n")
 	got := map[string]bool{}
 	eachMarkdownImage(doc, func(src string) { got[src] = true })
 	for _, src := range []string{"top.png", "list.png", "quote.png", "foot.png"} {

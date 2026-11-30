@@ -68,7 +68,7 @@ func Render(d Doc, o Options) layout.Node {
 	column := func(width layout.Size) layout.Node {
 		return layout.Col{NodeBase: layout.NodeBase{ID: o.ID + "column", W: width}, Children: children}
 	}
-	var main layout.Node = column(layout.Grow(1))
+	main := column(layout.Grow(1))
 	if o.Graphical {
 		main = layout.Fit{
 			Preferred: layout.Row{NodeBase: layout.NodeBase{W: layout.Grow(1)}, Children: []layout.Node{
