@@ -541,8 +541,10 @@ func alignCell(n layout.Node, w layout.Size, a Align) layout.Node {
 	}
 }
 
-// image draws a local picture in a window at its own size, narrowed to
-// the line; a terminal, or a picture not loaded, shows its description.
+// image draws a local picture in a window at its own size (as wide as the
+// line, 360pt tall at most). Narrower than that, the line gets the picture
+// at its ratio — the height follows the width — rather than the reserved
+// natural height. A terminal, or a picture not loaded, shows its description.
 func (r renderer) image(b Block) layout.Node {
 	alt := b.Alt
 	if alt == "" {
@@ -571,8 +573,8 @@ func (r renderer) image(b Block) layout.Node {
 		Source:   img, Text: alt, Fit: layout.ImageContain,
 	}
 	fitted := layout.Image{
-		NodeBase: layout.NodeBase{W: layout.Grow(1), H: layout.Points(int(h)), Tooltip: b.Alt},
-		Source:   img, Text: alt, Fit: layout.ImageContain,
+		NodeBase: layout.NodeBase{W: layout.Grow(1), H: layout.Auto().AtMost(int(maxImagePoints)), Tooltip: b.Alt},
+		Source:   img, Text: alt, Fit: layout.ImageContain, Aspect: true,
 	}
 	return layout.Col{NodeBase: layout.NodeBase{W: layout.Grow(1)}, Children: []layout.Node{
 		layout.Fit{Preferred: natural, Fallback: fitted, MinWidth: layout.Points(int(w))},

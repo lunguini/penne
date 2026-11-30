@@ -173,11 +173,8 @@ func TestRenderMarkdownRulesUseHairlines(t *testing.T) {
 	}
 }
 
-// find is the first node of type T in n's tree.
-func find[T layout.Node](n layout.Node) (T, bool) {
-	if t, ok := n.(T); ok {
-		return t, true
-	}
+// children lists n's layout children, a Fit's both branches included.
+func children(n layout.Node) []layout.Node {
 	var kids []layout.Node
 	switch c := n.(type) {
 	case layout.Col:
@@ -185,10 +182,23 @@ func find[T layout.Node](n layout.Node) (T, bool) {
 	case layout.Row:
 		kids = c.Children
 	case layout.Fit:
-		kids = []layout.Node{c.Preferred}
+		kids = []layout.Node{c.Preferred, c.Fallback}
 	}
-	for _, k := range kids {
-		if t, ok := find[T](k); ok {
+	return kids
+}
+
+// find is the first node of type T in n's tree.
+func find[T layout.Node](n layout.Node) (T, bool) {
+	return findWhere(n, func(T) bool { return true })
+}
+
+// findWhere is the first node of type T in n's tree that keep accepts.
+func findWhere[T layout.Node](n layout.Node, keep func(T) bool) (T, bool) {
+	if t, ok := n.(T); ok && keep(t) {
+		return t, true
+	}
+	for _, k := range children(n) {
+		if t, ok := findWhere(k, keep); ok {
 			return t, true
 		}
 	}
@@ -200,17 +210,25 @@ func TestRenderWindowSizesHeadingsAndImages(t *testing.T) {
 	t.Parallel()
 	pic := image.NewRGBA(image.Rect(0, 0, 2000, 1000))
 	d := Parse("![Logo](logo.png)\n")
-	img, ok := find[layout.Image](Render(d, Options{Graphical: true, Image: func(src string) image.Image {
+	node := Render(d, Options{Graphical: true, Image: func(src string) image.Image {
 		if src == "logo.png" {
 			return pic
 		}
 		return nil
-	}}))
+	}})
+	img, ok := find[layout.Image](node)
 	if !ok || img.Source != pic || img.Text != "Logo" {
 		t.Fatalf("a loaded picture should draw as an Image: %+v", img)
 	}
 	if w, h := img.W, img.H; w != layout.Points(720) || h != layout.Points(360) {
 		t.Errorf("a wide picture is capped by the column and height: %v × %v", w, h)
+	}
+	fitted, ok := findWhere(node, func(img layout.Image) bool { return img.Aspect })
+	if !ok {
+		t.Fatal("an image should have an aspect-sized fitted layout")
+	}
+	if fitted.H.Kind != layout.SizeAuto || fitted.H.Max != int(maxImagePoints) {
+		t.Errorf("fitted image = %+v, want aspect sizing capped at %vpt", fitted, maxImagePoints)
 	}
 	// A terminal, or a picture not loaded, shows its description.
 	if _, ok := find[layout.Image](Render(d, Options{Image: func(string) image.Image { return pic }})); ok {
@@ -222,23 +240,32 @@ func TestRenderWindowSizesHeadingsAndImages(t *testing.T) {
 	}
 }
 
-func TestRenderImageUsesTheCurrentColumnWidth(t *testing.T) {
+func TestRenderImageFillsANarrowerColumnAtItsRatio(t *testing.T) {
 	t.Parallel()
-	pic := image.NewRGBA(image.Rect(0, 0, 2000, 1000))
 	doc := Parse("![Logo](logo.png)\n")
-	scene := layout.LayoutScene(Render(doc, Options{
-		Graphical: true,
-		Image:     func(string) image.Image { return pic },
-	}), 600, 1000, layout.Metrics{Column: 8, Line: 16, Step: 8})
-	for _, op := range scene.Ops {
-		if img, ok := op.(layout.ImageOp); ok {
-			if img.Rect.W != 536 || img.Rect.H != 360 {
-				t.Fatalf("image box = %+v, want current column width 536 and height cap 360", img.Rect)
+	box := func(pic image.Image, width float64) layout.PointRect {
+		scene := layout.LayoutScene(Render(doc, Options{
+			Graphical: true,
+			Image:     func(string) image.Image { return pic },
+		}), width, 1000, layout.Metrics{Column: 8, Line: 16, Step: 8})
+		for _, op := range scene.Ops {
+			if img, ok := op.(layout.ImageOp); ok {
+				return img.Rect
 			}
-			return
 		}
+		t.Fatalf("rendered scene has no image operation at width %v", width)
+		return layout.PointRect{}
 	}
-	t.Fatal("rendered scene has no image operation")
+	// A 600×300 picture wider than the 536pt column fills it at its ratio,
+	// instead of reserving its natural height; once the column (760pt at
+	// most, less its margins) holds it, it keeps its natural size.
+	pic := image.NewRGBA(image.Rect(0, 0, 600, 300))
+	if got := box(pic, 600); got.W != 536 || got.H != 268 {
+		t.Errorf("narrow column: image box = %+v, want 536×268 from the column width and the ratio", got)
+	}
+	if got := box(pic, 800); got.X != 32 || got.W != 600 || got.H != 300 {
+		t.Errorf("wide column: image box = %+v, want the natural 600×300 at the column's left edge", got)
+	}
 }
 
 func TestRenderCentersAtTheAssignedWidth(t *testing.T) {
