@@ -144,6 +144,10 @@ func TestListRunsClaude(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("needs sh")
 	}
+	// A full parallel run can be slow to start even this small script, so
+	// the test allows more than List's own 5s.
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
 	claude := filepath.Join(t.TempDir(), "claude")
 	write := func(body string) {
 		if err := os.WriteFile(claude, []byte("#!/bin/sh\n"+body), 0o755); err != nil {
@@ -151,15 +155,15 @@ func TestListRunsClaude(t *testing.T) {
 		}
 	}
 	write(`[ "$*" = "agents --json" ] && echo '[{"sessionId":"a","pid":7,"status":"waiting","waitingFor":"dialog open","startedAt":1,"new":{}}]'`)
-	ls, err := List(context.Background(), claude)
+	ls, err := List(ctx, claude)
 	if err != nil || len(ls) != 1 || ls[0].Pid != 7 || ls[0].WaitingFor != "dialog open" {
 		t.Fatalf("%+v %v", ls, err)
 	}
 	write("echo 'No agents'")
-	if _, err := List(context.Background(), claude); err == nil {
+	if _, err := List(ctx, claude); err == nil {
 		t.Fatal("an old claude's answer passed")
 	}
-	if _, err := List(context.Background(), claude+"-none"); err == nil {
+	if _, err := List(ctx, claude+"-none"); err == nil {
 		t.Fatal("no claude passed")
 	}
 	if ClaudeOf("/opt/bin/claude --model x") != "/opt/bin/claude" || ClaudeOf("codex") != "claude" || ClaudeOf("") != "claude" {

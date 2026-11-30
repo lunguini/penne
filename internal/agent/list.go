@@ -33,8 +33,11 @@ type Listed struct {
 
 // List asks claude (a command name or path) for its sessions.
 func List(ctx context.Context, claude string) ([]Listed, error) {
-	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
-	defer cancel()
+	if _, ok := ctx.Deadline(); !ok { // a caller's deadline wins; else answer within 5s
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, 5*time.Second)
+		defer cancel()
+	}
 	cmd := exec.CommandContext(ctx, claude, "agents", "--json")
 	if home, err := os.UserHomeDir(); err == nil {
 		cmd.Dir = home
