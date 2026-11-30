@@ -111,7 +111,10 @@ otherwise work around a gap.
 | Drawing code | `renderLine` / `renderRange` with a `codeStyle`; diff rows: `diffRows` |
 | Work off the loop | `flatte.Go` / `flatte.Latest`; a delay or debounce: `flatte.NewScope` + `ScopeEvery` (see `noteEditForAutoSave`, `reflowLater`) |
 | A dependency tests replace (a process, a path, a clock…) | `State.deps` (`internal/app/deps.go`); pass a test option through `testState`, `launch`, `editing` or `openWorkspace` before the first frame |
-| Markdown shown rendered | `internal/markdown`: `Parse` (text to a block model, fences highlighted) and pure `Render`; linked runs use `Run.ID`, wrapped table cells use `Label.Align`, and thin separators use `Rule.Hairline`. The app side is `markdown.go` (`paneTab.rendered`, `syncMarkdown`, link target dispatch via `followLink`) |
+| Markdown shown rendered | `internal/markdown`: `Parse` (text to a block model, fences highlighted) and pure `Render`; linked runs use `Run.ID`, wrapped table cells use `Label.Align`, and thin separators use `Rule.Hairline`. The app caches exact versions in `syncMarkdown` before `View`; files over 8 KiB use `flatte.Latest` and a version-checked fold. `followLink` dispatches link targets |
+| Walking a Markdown document for images | `eachMarkdownImage` (`internal/app/markdown.go`) visits images in nested blocks, list items and footnotes; use it for reads, loads and cache pruning |
+| Resolving a local Markdown link or image reference | `markdownFileReference` (`internal/app/markdown.go`) returns the decoded name, tab path and disk path; keep link and image resolution on this shared path |
+| A view's visible and total lines | `s.glideLines(view, content)` (`internal/app/glide.go`), including fractional window lines; use it for page sizes instead of redoing rect arithmetic |
 | Context menu items | `action(act, arg, label)` and a case in `act` (`contextmenu.go`) |
 | IDs of panes and rows | `s.id`, `paneOf`, `rowOf` |
 | Window options (app and snapshots) | `WindowOptions()` (`windowopts.go`): size limits, hidden title bar, the shipped fonts; tests set only Width/Height/Theme on it (ast-grep `window-options-from-app`) |
