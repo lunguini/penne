@@ -350,30 +350,24 @@ func TestCodePaletteMapsEveryKindToItsSyntaxRole(t *testing.T) {
 	t.Parallel()
 	for _, p := range []*theme.Palette{darkPalette(), lightPalette()} {
 		roles := map[syntax.Kind]color.NRGBA{
-			syntax.KindKeyword: p.Syntax.Keyword, syntax.KindControl: p.Syntax.Control,
-			syntax.KindType: p.Syntax.Type, syntax.KindFunction: p.Syntax.Func, syntax.KindMethod: p.Syntax.Method,
+			syntax.KindKeyword: p.Syntax.Keyword, syntax.KindControl: p.Syntax.Control, syntax.KindLabel: p.Syntax.Label,
+			syntax.KindType: p.Syntax.Type, syntax.KindTypeParameter: p.Syntax.TypeParameter,
+			syntax.KindFunction: p.Syntax.Func, syntax.KindMethod: p.Syntax.Method,
 			syntax.KindVariable: p.Syntax.Variable, syntax.KindParameter: p.Syntax.Parameter, syntax.KindProperty: p.Syntax.Property,
 			syntax.KindConstant: p.Syntax.Constant, syntax.KindNumber: p.Syntax.Number,
-			syntax.KindString: p.Syntax.String, syntax.KindEscape: p.Syntax.Escape,
+			syntax.KindString: p.Syntax.String, syntax.KindEscape: p.Syntax.Escape, syntax.KindFormatVerb: p.Syntax.FormatVerb,
 			syntax.KindComment: p.Syntax.Comment, syntax.KindDocComment: p.Syntax.DocComment,
+			syntax.KindTodo:     p.Syntax.Todo,
 			syntax.KindOperator: p.Syntax.Operator, syntax.KindPunctuation: p.Syntax.Punctuation,
-			syntax.KindTag: p.Syntax.Tag, syntax.KindAttribute: p.Syntax.Attribute, syntax.KindBuiltin: p.Syntax.Builtin,
+			syntax.KindTag: p.Syntax.Tag, syntax.KindAttribute: p.Syntax.Attribute, syntax.KindStructTag: p.Syntax.StructTag,
+			syntax.KindBuiltin:      p.Syntax.Builtin,
 			syntax.KindPreprocessor: p.Syntax.Preprocessor, syntax.KindAnnotation: p.Syntax.Annotation,
 			syntax.KindHeading: p.Syntax.Heading, syntax.KindLink: p.Syntax.Link,
+			syntax.KindNamespace: p.Syntax.Namespace,
 		}
-		// Kinds the palette has no color of their own for borrow one.
-		shared := map[syntax.Kind]color.NRGBA{syntax.KindTodo: p.Syntax.Annotation}
 		pal := codePaletteOf(p)
-		if len(pal.kinds) != len(roles)+len(shared) {
-			t.Fatalf("appearance palette has %d syntax kinds, want %d", len(pal.kinds), len(roles)+len(shared))
-		}
-		for kind, want := range shared {
-			if fg, ok := pal.kinds[kind].GetForeground().(color.NRGBA); !ok || fg != want {
-				t.Errorf("shared kind %d foreground = %v, want %v", kind, pal.kinds[kind].GetForeground(), want)
-			}
-		}
-		if _, ok := pal.kinds[syntax.KindNamespace]; ok {
-			t.Error("a package name is styled; it should keep the text color")
+		if len(pal.kinds) != len(roles) {
+			t.Fatalf("appearance palette has %d syntax kinds, want %d", len(pal.kinds), len(roles))
 		}
 		seen := make(map[color.NRGBA]syntax.Kind, len(roles))
 		for kind, want := range roles {
@@ -390,6 +384,12 @@ func TestCodePaletteMapsEveryKindToItsSyntaxRole(t *testing.T) {
 			if !ok || fg != want {
 				t.Errorf("kind %d foreground = %v, want %v", kind, got.GetForeground(), want)
 			}
+		}
+		if !pal.kinds[syntax.KindTodo].GetItalic() {
+			t.Error("TODO markers are not italic")
+		}
+		if pal.kinds[syntax.KindNamespace].GetItalic() {
+			t.Error("package names should stay plain")
 		}
 	}
 }

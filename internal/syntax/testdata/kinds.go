@@ -65,3 +65,5 @@ outer:
 	fmt.Println(r, raw, ok, box.Area(), str.ToUpper(s.String()), any(n), Small)
 	return fmt.Sprintf("%5.2f%%", s.Area()), err
 }
+
+// FIXME: add a triangle fixture.

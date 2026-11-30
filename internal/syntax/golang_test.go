@@ -62,7 +62,7 @@ func TestGoKinds(t *testing.T) {
 		{24, "fmt", 0, KindNamespace},
 		{24, "Stringer", 0, KindType},
 		{29, "Width", 0, KindProperty},
-		{29, "`json:\"width\"`", 0, KindAttribute},
+		{29, "`json:\"width\"`", 0, KindStructTag},
 		{34, "b", 0, KindParameter},
 		{34, "Box", 0, KindType},
 		{34, "Area", 0, KindFunction},
@@ -71,7 +71,8 @@ func TestGoKinds(t *testing.T) {
 		{35, "Width", 0, KindProperty},
 		{38, "String", 0, KindFunction},
 		{41, "Map", 0, KindFunction},
-		{41, "T", 0, KindType},
+		{41, "T", 0, KindTypeParameter},
+		{41, "U", 0, KindTypeParameter},
 		{41, "any", 0, KindBuiltin},
 		{41, "comparable", 0, KindBuiltin},
 		{41, "xs", 0, KindParameter},
@@ -91,15 +92,15 @@ func TestGoKinds(t *testing.T) {
 		{51, "nil", 0, KindBuiltin},
 		{52, "fmt", 0, KindNamespace},
 		{52, "Errorf", 0, KindMethod},
-		{52, "%q", 0, KindEscape},
-		{52, "%v", 0, KindEscape},
+		{52, "%q", 0, KindFormatVerb},
+		{52, "%v", 0, KindFormatVerb},
 		{52, `\n`, 0, KindEscape},
 		{52, "box", 0, KindVariable},
 		{52, "Label", 0, KindProperty},
 		{55, "true", 0, KindBuiltin},
-		{56, "outer", 0, KindControl},
+		{56, "outer", 0, KindLabel},
 		{59, "continue", 0, KindControl},
-		{59, "outer", 0, KindControl},
+		{59, "outer", 0, KindLabel},
 		{62, "'x'", 0, KindString},
 		{63, "`raw\\n %d`", 0, KindString},
 		{64, "// ", 0, KindComment},
@@ -111,8 +112,9 @@ func TestGoKinds(t *testing.T) {
 		{65, "ToUpper", 0, KindMethod},
 		{65, "s", 0, KindVariable},
 		{65, "any", 0, KindBuiltin},
-		{66, `%5.2f`, 0, KindEscape},
-		{66, `%%`, 0, KindEscape},
+		{66, `%5.2f`, 0, KindFormatVerb},
+		{66, `%%`, 0, KindFormatVerb},
+		{69, "FIXME: add a triangle fixture.", 0, KindTodo},
 	}
 	for _, c := range cases {
 		i := c.line - 1
@@ -239,13 +241,13 @@ func TestGoFormatVerbsOnlyInFormatStrings(t *testing.T) {
 		"}",
 	}
 	r, _ := Highlight("p.go", lines)
-	if k := kindAt(r, 2, strings.Index(lines[2], "%d"), strings.Index(lines[2], "%d")+2); k == KindEscape {
+	if k := kindAt(r, 2, strings.Index(lines[2], "%d"), strings.Index(lines[2], "%d")+2); k == KindFormatVerb {
 		t.Errorf("Println's argument has a format verb: %v", kinds(r, lines, 2))
 	}
-	if k := kindAt(r, 3, strings.Index(lines[3], "%d"), strings.Index(lines[3], "%d")+2); k != KindEscape {
+	if k := kindAt(r, 3, strings.Index(lines[3], "%d"), strings.Index(lines[3], "%d")+2); k != KindFormatVerb {
 		t.Errorf("Fprintf's format has no verb: %v", kinds(r, lines, 3))
 	}
-	if k := kindAt(r, 3, strings.Index(lines[3], "%s"), strings.Index(lines[3], "%s")+2); k == KindEscape {
+	if k := kindAt(r, 3, strings.Index(lines[3], "%s"), strings.Index(lines[3], "%s")+2); k == KindFormatVerb {
 		t.Errorf("Fprintf's later argument has a format verb: %v", kinds(r, lines, 3))
 	}
 }

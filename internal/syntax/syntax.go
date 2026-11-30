@@ -42,8 +42,12 @@ const (
 	KindDocComment
 	KindPreprocessor
 	KindAnnotation
-	KindNamespace // a package or module name
-	KindTodo      // a TODO or FIXME marker in a comment, to the end of its line
+	KindNamespace     // a package or module name
+	KindTodo          // a TODO or FIXME marker in a comment, to the end of its line
+	KindLabel         // a jump label
+	KindFormatVerb    // a formatting verb such as %v
+	KindStructTag     // a Go struct tag
+	KindTypeParameter // a generic type parameter declaration
 )
 
 // Span is a highlighted byte range [Start, End) within one line.
@@ -238,6 +242,12 @@ func KindOf(capture string) Kind {
 		return KindPreprocessor
 	case "string.escape", "escape", "string.special", "character.special", "regex", "regexp", "string.regex", "string.regexp":
 		return KindEscape
+	case "format.verb":
+		return KindFormatVerb
+	case "struct.tag":
+		return KindStructTag
+	case "type.parameter":
+		return KindTypeParameter
 	case "variable.builtin", "function.builtin", "type.builtin", "module.builtin", "constant.builtin":
 		return KindBuiltin
 	case "boolean":
@@ -253,7 +263,7 @@ func KindOf(capture string) Kind {
 	case "comment.todo", "comment.fixme":
 		return KindTodo
 	case "label":
-		return KindControl // a jump target reads with the jump, as Vim's Label is a Statement
+		return KindLabel
 	}
 	if capture == "comment.documentation" || capture == "comment.doc" || strings.HasPrefix(capture, "comment.documentation.") || strings.HasPrefix(capture, "comment.doc.") {
 		return KindDocComment

@@ -173,7 +173,7 @@
 
 (escape_sequence) @escape
 
-(field_declaration tag: (_) @attribute)
+(field_declaration tag: (_) @struct.tag)
 
 [
   (int_literal)

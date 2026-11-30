@@ -14,7 +14,7 @@ import (
 //     import still reads as the package, and a chunk after the first of a
 //     long file sees no imports);
 //   - @string.format, a printf-style format string, has its verbs cut out
-//     as @string.special;
+//     as @format.verb;
 //   - a @comment documents what follows when docComments says so.
 //
 // It runs over the resolved ranges once, so it costs a scan of them and
@@ -35,7 +35,7 @@ func goPass(rs []gotreesitter.HighlightRange, src []byte) []gotreesitter.Highlig
 				r.Capture = "comment.documentation"
 			}
 		case "string.format":
-			out = appendCut(out, r, formatVerbs(src[r.StartByte:r.EndByte]), "string.special", "string")
+			out = appendCut(out, r, formatVerbs(src[r.StartByte:r.EndByte]), "format.verb", "string")
 			continue
 		}
 		out = append(out, r)

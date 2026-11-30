@@ -130,7 +130,8 @@ func TestKindOf(t *testing.T) {
 		"preproc": KindPreprocessor, "preprocessor": KindPreprocessor, "preproc.include": KindPreprocessor, "preprocessor.directive": KindPreprocessor,
 		"text.title": KindHeading, "markup.heading.1": KindHeading, "text.uri": KindLink, "markup.raw": KindString,
 		"function.method.call": KindMethod, "function.call.builtin": KindMethod,
-		"module": KindNamespace, "namespace": KindNamespace, "label": KindControl, "comment.todo": KindTodo,
+		"module": KindNamespace, "namespace": KindNamespace, "label": KindLabel, "comment.todo": KindTodo,
+		"format.verb": KindFormatVerb, "struct.tag": KindStructTag, "type.parameter": KindTypeParameter,
 		"embedded": KindNone, "identifier": KindNone, "": KindNone,
 	}
 	for capture, want := range cases {
