@@ -44,7 +44,7 @@ func (s *State) moveTool(id string, side toolSide) {
 
 // sidePaneHome is each movable side pane's own side (as in tools, which
 // cannot be read here: tools' toggles reach this through the menus).
-var sidePaneHome = map[string]toolSide{"files": sideLeft, "agents": sideRight}
+var sidePaneHome = map[string]toolSide{"files": sideLeft, "agents": sideRight, "outline": sideRight}
 
 // paneShown reports whether side pane id shows in a frame frameW wide.
 func (s *State) paneShown(id string, frameW int) bool {
@@ -53,6 +53,8 @@ func (s *State) paneShown(id string, frameW int) bool {
 		return !s.hideTree
 	case "agents":
 		return s.sessionsShown(frameW)
+	case "outline":
+		return !s.hideOutline && frameW >= sessionsHideBelow
 	}
 	return false
 }
@@ -95,11 +97,16 @@ func (s *State) sideColumn(left bool, frameW, frameH int, g bool) layout.Node {
 			n = s.treePane(frameW, g).(layout.Col)
 		case "agents":
 			n = s.sessionsPane(frameW, g).(layout.Col)
+		case "outline":
+			n = s.outlinePane(frameW, g).(layout.Col)
 		}
 		n.W, n.H = layout.Grow(1), layout.Grow(1)
-		if i > 0 {
+		switch {
+		case i > 0 && i == len(ids)-1: // the last pane takes the dragged size
 			n.H = layout.Fixed(s.stackRows(left, frameH))
 			kids = append(kids, hsplit(split, g))
+		case i > 0: // a third pane shares the rest evenly
+			kids = append(kids, hsplit("", g))
 		}
 		kids = append(kids, n)
 	}

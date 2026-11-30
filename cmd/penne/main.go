@@ -29,6 +29,7 @@ func main() {
 	open := flag.String("open", "", "with -snapshot: file to show, relative to the project")
 	launcherQuery := flag.String("launcher-query", "", "with -snapshot: open the project launcher with this query")
 	tabDrag := flag.String("tab-drag", "", "with -snapshot: pose a tab drag (ghost, strip, left, right, top, bottom, into)")
+	outline := flag.Bool("outline", false, "with -snapshot: open the Outline pane")
 	folds := flag.String("fold", "", "with -snapshot and -open: fold the ranges that start on these lines (comma-separated, from 1)")
 	dark := flag.Bool("dark", true, "with -snapshot: dark theme (false: light)")
 	rendered := flag.Bool("rendered", false, "with -snapshot and -open: show the Markdown file rendered")
@@ -43,13 +44,13 @@ func main() {
 		fmt.Println("penne", version)
 		return
 	}
-	if err := run(*tui, *snapshot, *open, *dark, *rendered, *lsp, *width, *launcherQuery, *tabDrag, *folds); err != nil {
+	if err := run(*tui, *snapshot, *open, *dark, *rendered, *lsp, *outline, *width, *launcherQuery, *tabDrag, *folds); err != nil {
 		fmt.Fprintln(os.Stderr, "penne:", err)
 		os.Exit(1)
 	}
 }
 
-func run(tui bool, snapshot, open string, dark, rendered, lsp bool, width int, launcherQuery, tabDrag, folds string) error {
+func run(tui bool, snapshot, open string, dark, rendered, lsp, outline bool, width int, launcherQuery, tabDrag, folds string) error {
 	root := "."
 	if flag.NArg() > 0 {
 		root = flag.Arg(0)
@@ -85,6 +86,9 @@ func run(tui bool, snapshot, open string, dark, rendered, lsp bool, width int, l
 			if err != nil {
 				return fmt.Errorf("waiting for the language server: %w", err)
 			}
+		}
+		if outline {
+			s.ShowOutlineForSnapshot()
 		}
 		if folds != "" {
 			lines, err := foldLines(folds)

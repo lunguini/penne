@@ -146,22 +146,24 @@ func TestLatencyGate(t *testing.T) {
 		name      string
 		graphical bool
 		find      bool
-		folds     bool // every range folded
+		outline   bool // the Outline pane open and every range folded
 	}{
 		{"terminal", false, false, false},
 		{"window-tree", true, false, false},
 		{"terminal+find", false, true, false},
 		{"window-tree+find", true, true, false},
-		{"window-tree+folds", true, false, true},
+		{"window-tree+outline+folds", true, false, true},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			d := gateDriver(t, n, c.graphical)
-			if c.folds {
+			if c.outline {
+				d.Send(flatte.MenuEvent{ID: mToggleOutline})
+				d.Settle()
 				d.Send(flatte.MenuEvent{ID: mFoldAll})
 				f := d.State().currentFile()
-				parses := len(f.doc.Text().String()) <= symbols.MaxBytes // a larger file has no fold ranges
-				if parses && len(f.doc.Folds()) == 0 {
-					t.Fatal("Fold All folded nothing")
+				parses := len(f.doc.Text().String()) <= symbols.MaxBytes // a larger file has no outline or folds
+				if d.State().hideOutline || parses && len(f.doc.Folds()) == 0 {
+					t.Fatalf("outline hidden=%v folds %d structure loaded=%v ready=%v pending=%v ranges %d syms %d", d.State().hideOutline, len(f.doc.Folds()), f.structure.loaded, f.structure.ready, f.structure.pending, len(f.structure.folds), len(f.structure.symbols))
 				}
 			}
 			if c.find {

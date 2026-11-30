@@ -27,6 +27,7 @@ const (
 	PaneEditor
 	PaneSessions
 	PaneTerminal // the terminal panel; skipped by Tab while it is hidden
+	PaneOutline
 	paneCount
 )
 
@@ -38,6 +39,8 @@ func (p Pane) String() string {
 		return "editor"
 	case PaneSessions:
 		return "sessions"
+	case PaneOutline:
+		return "outline"
 	case PaneTerminal:
 		return "terminal"
 	}
@@ -142,12 +145,14 @@ type State struct {
 	find            findState
 	quick           quickOpen
 	projectSymbols  projectSymbolIndex
+	outline         outlineState
 	language        languagePicker
 	terms           terminals
 	clipboardPaste  *pasteTarget
 
-	hideTree, hideSessions bool                // panes the user hid (View menu, toolbar)
-	keyed                  bool                // the event being handled is a key: a waiting parse waits on
+	hideTree, hideSessions bool // panes the user hid (View menu, toolbar)
+	keyed                  bool // the event being handled is a key: a waiting parse waits on
+	hideOutline            bool
 	foldHover              int                 // 1 + the pane whose gutter the pointer is over; 0: none
 	toolSides              map[string]toolSide // side panes the user moved, by tool ID
 	railDrag               railDrag            // a side bar button held
@@ -164,7 +169,7 @@ type State struct {
 
 // New returns the state for a workspace rooted at root.
 func New(root string) *State {
-	s := &State{root: root, deps: defaultDeps(), appearance: flatte.AppearanceDark, dirs: map[string]bool{}, scanning: true, files: map[string]*openFile{}, wraps: &wrapCache{}, diffs: map[string]*diffView{}, changes: map[string]*changeList{}, panes: []paneState{{viewID: 1, shown: -1}}, wide: true}
+	s := &State{root: root, deps: defaultDeps(), appearance: flatte.AppearanceDark, dirs: map[string]bool{}, scanning: true, files: map[string]*openFile{}, wraps: &wrapCache{}, diffs: map[string]*diffView{}, changes: map[string]*changeList{}, panes: []paneState{{viewID: 1, shown: -1}}, wide: true, hideOutline: true}
 	s.focus.SetCount(int(paneCount))
 	s.resolveKeys()
 	s.syncKeymapChoice()
@@ -372,6 +377,7 @@ func Handle(s *State, ev flatte.Event, fx flatte.Effects[State]) {
 	defer s.syncMarkdown(fx, false)                             // rendered Markdown follows its text after pane loads
 	defer s.syncLanguage(fx)                                    // the language servers' documents follow the tabs and their text
 	defer s.loadPanes(fx)                                       // every pane's file loads, however it came to show
+	defer s.syncOutline(fx)                                     // the outline uses the file's symbols
 	defer s.syncTermPalette()                                   // terminals take the theme however it changed
 	switch e := ev.(type) {
 	case flatte.AppearanceEvent:
@@ -440,7 +446,7 @@ func (s *State) adoptLayout(rects map[string]layout.Rect, points map[string]layo
 	for id, r := range rects {
 		s.rects[id] = r
 	}
-	for _, id := range []string{idTreePane, idSessionsPane, idEditorBar, idTabs + ".view", idTabs + ".content", idSettingsView, idSettingsContent, idSettingsGroups, idSideLeft, idSideRight, idRailLeft, idRailRight, idChangesView, idChangesContent, idAgentsView, idAgentsContent} {
+	for _, id := range []string{idTreePane, idSessionsPane, idOutlinePane, idEditorBar, idTabs + ".view", idTabs + ".content", idSettingsView, idSettingsContent, idSettingsGroups, idSideLeft, idSideRight, idRailLeft, idRailRight, idChangesView, idChangesContent, idAgentsView, idAgentsContent, idOutlineView, idOutlineContent} {
 		if r, ok := rects[id]; ok {
 			s.rects[id] = r
 		}
@@ -694,6 +700,9 @@ func (s *State) key(k flatte.KeyEvent, fx flatte.Effects[State]) {
 		if s.editorKey(k, fx) {
 			return
 		}
+	}
+	if s.focused() == PaneOutline && s.outlineKey(k, fx) {
+		return
 	}
 	switch {
 	case k.Key == flatte.KeyTab && k.Mod.Contains(flatte.ModShift):

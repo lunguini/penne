@@ -1,0 +1,499 @@
+package app
+
+import (
+	"fmt"
+	"math"
+	"sort"
+	"strings"
+
+	"github.com/lunguini/flatte"
+	"github.com/lunguini/flatte/flatui"
+	"github.com/lunguini/flatte/flatui/kit"
+	"github.com/lunguini/flatte/flatui/layout"
+
+	"github.com/lunguini/penne/internal/buffer"
+	"github.com/lunguini/penne/internal/symbols"
+)
+
+const (
+	idOutlinePane    = "outline"
+	idOutlineFilter  = "outline.filter"
+	idOutlineView    = "outline.view"
+	idOutlineContent = "outline.content"
+	outlineRowPrefix = "outline.row:"
+)
+
+// outlineState is the Outline pane: its filter, the row picked (the
+// caret's while the pane is not focused), the types folded shut, and a memo
+// of the rows the current file's symbols make.
+type outlineState struct {
+	filter        flatui.TextField
+	filterFocused bool
+	selected      string
+	caret         string // the row last marked for the caret
+	collapsed     map[string]bool
+	collapses     int // counts changes to collapsed, for the memo
+	scroll        glide
+	memo          *outlineMemo
+}
+
+// outlineMemo is the rows built for one set of symbols, filter and
+// collapsed types: the pane reads them on every frame and keystroke.
+type outlineMemo struct {
+	symbols   []symbols.Symbol
+	filter    string
+	collapses int
+	rows      []outlineRow
+}
+
+type outlineRow struct {
+	key      string
+	symbol   symbols.Symbol
+	depth    int
+	children bool
+	open     bool
+}
+
+func outlineSymbolKey(sym symbols.Symbol) string {
+	return fmt.Sprintf("%s:%d:%d:%s", sym.Kind, sym.Line, sym.Col, sym.Name)
+}
+
+// outlineRows are the current file's symbols as the pane's rows, built
+// once for each parse, filter and collapse.
+func (s *State) outlineRows() []outlineRow {
+	f := s.currentFile()
+	if !f.ready() || !f.structure.loaded {
+		return nil
+	}
+	o, syms := &s.outline, f.structure.symbols
+	if m := o.memo; m != nil && sameSymbols(m.symbols, syms) && m.filter == o.filter.Value && m.collapses == o.collapses {
+		return m.rows
+	}
+	o.memo = &outlineMemo{symbols: syms, filter: o.filter.Value, collapses: o.collapses, rows: buildOutlineRows(syms, o.filter.Value, o.collapsed)}
+	return o.memo.rows
+}
+
+// sameSymbols reports whether a and b are the same parse's symbols.
+func sameSymbols(a, b []symbols.Symbol) bool {
+	return len(a) == len(b) && (len(a) == 0 || &a[0] == &b[0])
+}
+
+// setCollapsed opens or shuts type key's children.
+func (o *outlineState) setCollapsed(key string, shut bool) {
+	if o.collapsed[key] == shut {
+		return
+	}
+	if o.collapsed == nil {
+		o.collapsed = map[string]bool{}
+	}
+	if shut {
+		o.collapsed[key] = true
+	} else {
+		delete(o.collapsed, key)
+	}
+	o.collapses++
+}
+
+// syncOutline keeps the shown Outline on the current file's symbols, the
+// caret's row marked and in view.
+func (s *State) syncOutline(fx flatte.Effects[State]) {
+	if s.hideOutline || !s.visible(PaneOutline) {
+		return
+	}
+	f := s.currentFile()
+	if !f.ready() {
+		return
+	}
+	if !f.structure.loaded {
+		s.structureNow(f.openFile, fx) // the pane shows nothing until a parse lands
+	} else {
+		s.ensureStructure(f.openFile, fx)
+	}
+	if f.structure.loaded {
+		s.revealOutlineCaret()
+	}
+}
+
+// currentOutlineSymbol is the innermost definition around the caret, from
+// the latest parse.
+func (s *State) currentOutlineSymbol() (symbols.Symbol, bool) {
+	f := s.currentFile()
+	if !f.ready() || !f.structure.loaded {
+		return symbols.Symbol{}, false
+	}
+	line := f.doc.Cursor().Line
+	best, found := symbols.Symbol{}, false
+	for _, sym := range f.structure.symbols { // in source order: a nested one comes after its parent
+		if sym.Line > line {
+			break
+		}
+		if line <= sym.EndLine {
+			best, found = sym, true
+		}
+	}
+	return best, found
+}
+
+// revealOutlineCaret marks the row of the definition around the caret (its
+// type's row while the type is shut) and scrolls it into view, when the
+// caret has moved to another definition. While the pane has focus, its
+// own pick stays.
+func (s *State) revealOutlineCaret() {
+	sym, ok := s.currentOutlineSymbol()
+	if !ok {
+		return
+	}
+	rows := s.outlineRows()
+	index := outlineRowIndex(rows, outlineSymbolKey(sym))
+	if index < 0 && sym.Container != "" {
+		if parent, found := s.outlineTypeKey(sym.Container); found {
+			index = outlineRowIndex(rows, parent)
+		}
+	}
+	if index < 0 || s.focused() == PaneOutline || s.outline.caret == rows[index].key {
+		return // the filter hides it, the pane is browsed, or it is marked
+	}
+	s.outline.selected, s.outline.caret = rows[index].key, rows[index].key
+	s.revealOutlineRow(index)
+}
+
+func (s *State) outlineTypeKey(name string) (string, bool) {
+	for _, row := range s.outlineRows() {
+		if row.depth == 0 && row.children && row.symbol.Name == name {
+			return row.key, true
+		}
+	}
+	return "", false
+}
+
+func outlineRowIndex(rows []outlineRow, key string) int {
+	for i, row := range rows {
+		if row.key == key {
+			return i
+		}
+	}
+	return -1
+}
+
+func (s *State) revealOutlineRow(index int) {
+	rows := s.outlineRows()
+	if index < 0 || index >= len(rows) {
+		return
+	}
+	view, content := s.glideLines(idOutlineView, idOutlineContent)
+	s.outline.scroll.at = revealRow(s.outline.scroll.at, index, len(rows), view, content, s.line <= 0)
+}
+
+// outlinePane is the Outline side pane: the current file's definitions as
+// a tree under a filter field, the caret's row marked.
+func (s *State) outlinePane(frameW int, g bool) layout.Node {
+	focused := s.focused() == PaneOutline
+	filter := s.outline.filter.Layout(idOutlineFilter, focused && s.outline.filterFocused)
+	filter.Placeholder, filter.W = "Filter symbols", layout.Grow(1)
+	h := layout.Fixed(1)
+	if g {
+		h = layout.ControlSize()
+	}
+	var rows []layout.Node
+	f := s.currentFile()
+	switch {
+	case !f.ready():
+		rows = []layout.Node{inset(emptyState("No outline", "Open a source file to see its definitions here.", true))}
+	case !f.structure.loaded:
+		rows = []layout.Node{inset(note("Reading symbols…"))}
+	case len(f.structure.symbols) == 0:
+		rows = []layout.Node{inset(emptyState("No symbols", "This file has no definitions to list.", true))}
+	default:
+		outline := s.outlineRows()
+		if len(outline) == 0 {
+			rows = []layout.Node{inset(note("No matching symbols."))}
+		}
+		first, end, per := s.outlineWindow(len(outline))
+		rows = append(rows, s.outlineSpacer(first, per))
+		for _, row := range outline[first:end] {
+			rows = append(rows, outlineRowNode(row, row.key == s.outline.selected, focused))
+		}
+		rows = append(rows, s.outlineSpacer(len(outline)-end, per))
+	}
+	// The view holds the pane's inset, not the content: a long file's
+	// content is thousands of rows tall, and a padded node is painted whole.
+	content := layout.Col{NodeBase: layout.NodeBase{ID: idOutlineContent, W: layout.Grow(1)}, Children: rows}
+	view := s.scrolled(layout.Scroll{NodeBase: layout.NodeBase{ID: idOutlineView, W: layout.Grow(1), H: layout.Grow(1), PanePadding: true}, Child: content}, s.outline.scroll)
+	field := layout.Col{NodeBase: layout.NodeBase{W: layout.Grow(1), PanePadding: true}, Children: []layout.Node{
+		layout.Row{NodeBase: layout.NodeBase{W: layout.Grow(1), H: h, PadLeft: 1, PadRight: 1}, Align: layout.AlignCenter, Children: []layout.Node{filter}},
+	}}
+	return layout.Col{NodeBase: layout.NodeBase{ID: idOutlinePane, W: layout.Fixed(s.sessionsWidth(frameW)), H: layout.Grow(1), Box: s.paneBox()}, Children: []layout.Node{
+		sectionTitle("Outline", focused),
+		field,
+		hrule(g),
+		view,
+	}}
+}
+
+// outlineWindow is the rows worth drawing, first to end: those in view,
+// and per, a row's height in lines. Layout walks
+// and paints every node of a scrolled list, which a long file's thousand
+// rows make too slow for a keystroke, so the rows out of view are spacers
+// of their height. A row's height comes from the last layout, as
+// revealRow's does.
+func (s *State) outlineWindow(n int) (first, end int, per float64) {
+	view, content := s.glideLines(idOutlineView, idOutlineContent)
+	per = 1
+	if content > float64(n) {
+		per = content / float64(n)
+	}
+	if view <= 0 {
+		return 0, min(n, maxRenderedLines), per
+	}
+	page := int(math.Ceil(view / per))
+	top := int(s.outline.scroll.at / per)
+	return min(top, n), min(top+page+1, n), per
+}
+
+// outlineSpacer holds the room of n rows per lines tall, or nothing.
+func (s *State) outlineSpacer(n int, per float64) layout.Node {
+	h := layout.Fixed(n)
+	if s.line > 0 { // a window: rows are taller than a line
+		h = layout.Points(int(math.Round(float64(n) * per * s.line)))
+	}
+	return layout.Col{NodeBase: layout.NodeBase{H: h}}
+}
+
+// inset steps a note inside a pane's body in line with its title, as a
+// row's own inset does.
+func inset(n layout.Node) layout.Node {
+	return layout.Col{NodeBase: layout.NodeBase{W: layout.Grow(1), PadLeft: 1, PadRight: 1}, Children: []layout.Node{n}}
+}
+
+func outlineRowNode(row outlineRow, selected, focused bool) layout.Node {
+	sym := row.symbol
+	r := kit.ListRow{
+		ID: outlineRowPrefix + row.key, Title: symbolKindGlyph(sym.Kind) + " " + sym.Name,
+		Meta: quickSymbolKind(sym.Kind), Indent: row.depth * 2,
+		Selected: selected, Active: focused, Plain: true,
+		Disclosure: kit.DisclosureLeaf,
+	}
+	if row.children {
+		r.Disclosure = kit.DisclosureClosed
+		if row.open {
+			r.Disclosure = kit.DisclosureOpen
+		}
+	}
+	return r.Layout()
+}
+
+// outlineKey handles a key while the Outline has focus, as the Files tree
+// does: arrows (or hjkl) move and open or shut a type, Enter jumps, Escape
+// returns to the editor, and / types in the filter. It reports whether it
+// used the key.
+func (s *State) outlineKey(k flatte.KeyEvent, fx flatte.Effects[State]) bool {
+	o := &s.outline
+	if o.filterFocused {
+		switch k.Key {
+		case flatte.KeyTab:
+			o.filterFocused = false
+			return false // Tab moves focus as anywhere else
+		case flatte.KeyEnter, flatte.KeyEscape, flatte.KeyDown:
+			o.filterFocused = false
+			return true
+		}
+		return s.inputEvent(k, fx)
+	}
+	if isRune(k, '/') {
+		o.filterFocused = true
+		return true
+	}
+	if k.Key == flatte.KeyEscape {
+		s.focus.Select(int(PaneEditor))
+		return true
+	}
+	rows := s.outlineRows()
+	if len(rows) == 0 {
+		return false
+	}
+	index := max(outlineRowIndex(rows, o.selected), 0)
+	row := rows[index]
+	page := max(s.rects[idOutlineView].H-1, 1)
+	switch {
+	case k.Key == flatte.KeyUp || isRune(k, 'k'):
+		index--
+	case k.Key == flatte.KeyDown || isRune(k, 'j'):
+		index++
+	case k.Key == flatte.KeyPageUp:
+		index -= page
+	case k.Key == flatte.KeyPageDown:
+		index += page
+	case k.Key == flatte.KeyHome:
+		index = 0
+	case k.Key == flatte.KeyEnd:
+		index = len(rows) - 1
+	case k.Key == flatte.KeyEnter:
+		s.jumpOutlineRow(row)
+		return true
+	case k.Key == flatte.KeyLeft || isRune(k, 'h'):
+		switch {
+		case row.children && row.open:
+			o.setCollapsed(row.key, true)
+		case row.depth > 0:
+			for index > 0 && rows[index].depth > 0 { // up to its type
+				index--
+			}
+		}
+	case k.Key == flatte.KeyRight || isRune(k, 'l'):
+		if row.children && !row.open {
+			o.setCollapsed(row.key, false)
+		}
+	default:
+		return false
+	}
+	rows = s.outlineRows() // a type opened or shut
+	index = min(max(index, 0), len(rows)-1)
+	o.selected = rows[index].key
+	s.revealOutlineRow(index)
+	return true
+}
+
+func (s *State) jumpOutlineRow(row outlineRow) {
+	f := s.currentFile()
+	if !f.ready() {
+		return
+	}
+	s.focus.Select(int(PaneEditor))
+	f.doc.SetCursor(buffer.Pos{Line: row.symbol.Line, Col: row.symbol.Col}, false)
+	s.ensureVisible()
+}
+
+func (s *State) outlineClick(m flatte.MouseEvent, fx flatte.Effects[State]) bool {
+	if m.Button != flatte.MouseLeft {
+		return false
+	}
+	if m.Target == idOutlineFilter {
+		s.focus.Select(int(PaneOutline))
+		s.outline.filterFocused = true
+		s.inputEvent(m, fx)
+		return true
+	}
+	if strings.HasPrefix(m.Target, outlineRowPrefix) {
+		key := strings.TrimPrefix(m.Target, outlineRowPrefix)
+		rows := s.outlineRows()
+		if index := outlineRowIndex(rows, key); index >= 0 {
+			s.outline.selected = key
+			s.jumpOutlineRow(rows[index])
+		}
+		return true
+	}
+	if m.Target == idOutlinePane || m.Target == idOutlineView || m.Target == idOutlineContent {
+		s.focus.Select(int(PaneOutline))
+		s.outline.filterFocused = false
+		return true
+	}
+	return false
+}
+
+func (s *State) mouseOutlineScroll(m flatte.MouseEvent) bool {
+	if m.Button != flatte.MouseWheelUp && m.Button != flatte.MouseWheelDown {
+		return false
+	}
+	if m.Target != idOutlinePane && m.Target != idOutlineView && m.Target != idOutlineContent && !strings.HasPrefix(m.Target, outlineRowPrefix) {
+		return false
+	}
+	s.glideBy(&s.outline.scroll, m, idOutlineView, idOutlineContent)
+	return true
+}
+
+func buildOutlineRows(all []symbols.Symbol, query string, collapsed map[string]bool) []outlineRow {
+	query = strings.ToLower(strings.TrimSpace(query))
+	groups := make(map[string]*outlineGroup)
+	var roots []outlineRow
+	for _, sym := range all {
+		if !outlineTypeKind(sym.Kind) {
+			continue
+		}
+		key := outlineSymbolKey(sym)
+		groups[sym.Name] = &outlineGroup{symbol: sym, key: key}
+	}
+	for _, sym := range all {
+		if sym.Container != "" && groups[sym.Container] == nil && sym.Kind == "method" {
+			// Methods of a type declared in another file gather under its
+			// name, at the first one.
+			recv := symbols.Symbol{Name: sym.Container, Kind: "type", Line: sym.Line, Col: sym.Col, EndLine: sym.EndLine}
+			groups[sym.Container] = &outlineGroup{symbol: recv, key: "recv:" + sym.Container}
+		}
+		if sym.Container != "" {
+			if group := groups[sym.Container]; group != nil {
+				group.children = append(group.children, sym)
+				continue
+			}
+		}
+		if sym.Container == "" || outlineTopLevelKind(sym.Kind) {
+			if outlineTypeKind(sym.Kind) {
+				continue
+			}
+			roots = append(roots, outlineRow{key: outlineSymbolKey(sym), symbol: sym})
+		}
+	}
+	for _, group := range groups {
+		sort.SliceStable(group.children, func(i, j int) bool { return symbolBefore(group.children[i], group.children[j]) })
+		roots = append(roots, outlineRow{key: group.key, symbol: group.symbol, children: len(group.children) > 0, open: !collapsed[group.key]})
+	}
+	sort.SliceStable(roots, func(i, j int) bool { return symbolBefore(roots[i].symbol, roots[j].symbol) })
+	var rows []outlineRow
+	for _, root := range roots {
+		group := groups[root.symbol.Name]
+		rootMatch := query == "" || strings.Contains(strings.ToLower(root.symbol.Name), query)
+		childMatches := 0
+		if group != nil {
+			for _, child := range group.children {
+				if query == "" || strings.Contains(strings.ToLower(child.Name), query) {
+					childMatches++
+				}
+			}
+		}
+		if !rootMatch && childMatches == 0 {
+			continue
+		}
+		rows = append(rows, root)
+		if group == nil || len(group.children) == 0 || collapsed[root.key] && query == "" {
+			continue
+		}
+		for _, child := range group.children {
+			if query != "" && !rootMatch && !strings.Contains(strings.ToLower(child.Name), query) {
+				continue
+			}
+			rows = append(rows, outlineRow{key: outlineSymbolKey(child), symbol: child, depth: 1})
+		}
+	}
+	return rows
+}
+
+type outlineGroup struct {
+	symbol   symbols.Symbol
+	key      string
+	children []symbols.Symbol
+}
+
+func symbolBefore(a, b symbols.Symbol) bool {
+	if a.Line != b.Line {
+		return a.Line < b.Line
+	}
+	if a.Col != b.Col {
+		return a.Col < b.Col
+	}
+	return a.Name < b.Name
+}
+
+func outlineTypeKind(kind string) bool {
+	switch kind {
+	case "struct", "interface", "type", "class", "enum", "trait", "union":
+		return true
+	}
+	return false
+}
+
+func outlineTopLevelKind(kind string) bool {
+	switch kind {
+	case "function", "constructor", "constant", "variable", "struct", "interface", "type", "class", "enum", "trait", "union":
+		return true
+	}
+	return false
+}

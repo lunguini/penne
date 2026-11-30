@@ -413,10 +413,11 @@ func rankQuickSymbols(sources []quickSymbolSource, query string, project bool) [
 			if project && (symbol.Kind == "field" || symbol.Kind == "interface method" || symbol.Container != "" && symbol.Kind != "method") {
 				continue
 			}
-			label := symbol.Name
+			indent := ""
 			if symbol.Container != "" {
-				label = "  " + label
+				indent = "  "
 			}
+			label := indent + symbolKindGlyph(symbol.Kind) + " " + symbol.Name
 			detail := quickSymbolKind(symbol.Kind)
 			if symbol.Container != "" {
 				detail += " · " + symbol.Container
@@ -446,14 +447,37 @@ func rankQuickSymbols(sources []quickSymbolSource, query string, project bool) [
 	for _, hit := range fuzzy.Rank(query, texts, quickLimit) {
 		entry := entries[hit.Index]
 		entry.pos, entry.score = hit.Pos, hit.Score
+		shift := 2 // the kind's mark and a space
 		if entry.symbol.Container != "" {
-			for i := range entry.pos {
-				entry.pos[i] += 2 // child labels have a two-cell visual indent
-			}
+			shift += 2 // child labels have a two-cell visual indent
+		}
+		for i := range entry.pos {
+			entry.pos[i] += shift
 		}
 		ranked = append(ranked, entry)
 	}
 	return ranked
+}
+
+// symbolKindGlyph is a definition kind's mark in the launcher's symbol
+// results and the Outline (Flatte has no icons for definition kinds).
+func symbolKindGlyph(kind string) string {
+	switch kind {
+	case "function", "constructor":
+		return "ƒ"
+	case "method", "interface method":
+		return "m"
+	case "struct", "interface", "type", "class", "enum", "trait", "union":
+		return "T"
+	case "field":
+		return "f"
+	case "constant":
+		return "C"
+	case "variable":
+		return "v"
+	default:
+		return "·"
+	}
 }
 
 func quickSymbolKind(kind string) string {

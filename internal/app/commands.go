@@ -38,6 +38,7 @@ const (
 	mCopyPath        = "edit.copyPath"
 	mToggleFiles     = "view.files"
 	mToggleAgents    = "view.agents"
+	mToggleOutline   = "view.outline"
 	mToggleTerm      = "view.terminal"
 	mTerminalFocus   = "view.terminalFocus"
 	mLanguage        = "view.language"
@@ -129,6 +130,7 @@ var commands = []command{
 
 	{id: mToggleFiles, label: "Files", keys: []string{"cmd+b"}},
 	{id: mToggleAgents, label: "Agents", keys: []string{"cmd+alt+b"}},
+	{id: mToggleOutline, label: "Outline"},
 	{id: mToggleTerm, label: "Terminal", keys: []string{"cmd+j"}},
 	{id: mTerminalFocus, label: "Toggle Terminal Focus", keys: []string{"ctrl+`"}},
 	{id: mPane1, label: "Pane 1", keys: []string{"cmd+1"}},

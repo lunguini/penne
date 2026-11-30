@@ -123,7 +123,7 @@ func (s *State) snapshot() restore.Workspace {
 	w := restore.Workspace{
 		Views: map[string]restore.View{}, Unsaved: map[string]string{}, Bases: map[string]string{},
 		Sizes: sizesOut(s.sizes.terminal()), Window: new(sizesOut(s.sizes.windowed())),
-		HideTree: s.hideTree, HideSessions: s.hideSessions, TermOpen: s.terms.open, Term: s.terms.cur,
+		HideTree: s.hideTree, HideSessions: s.hideSessions, OutlineOpen: !s.hideOutline, TermOpen: s.terms.open, Term: s.terms.cur,
 		Recent: append([]string(nil), s.recent...), Sessions: s.agents.sessions.Keep(s.rootAbs()),
 		Languages: cloneStringMap(s.restore.languages),
 	}
@@ -334,7 +334,7 @@ func (s *State) applyState(w restore.Workspace, terms bool, fx flatte.Effects[St
 			s.moveTool(id, sideRight)
 		}
 	}
-	s.hideTree, s.hideSessions = w.HideTree, w.HideSessions
+	s.hideTree, s.hideSessions, s.hideOutline = w.HideTree, w.HideSessions, !w.OutlineOpen
 	s.recent = append([]string(nil), w.Recent...)
 	s.restore.languages = cloneStringMap(w.Languages)
 	s.agents.sessions.Restore(s.rootAbs(), w.Sessions)

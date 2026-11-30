@@ -32,7 +32,7 @@ func TestAgentsMoveUnderTheFiles(t *testing.T) {
 		}
 		return out
 	}
-	if l, r := ids(true), ids(false); len(l) < 2 || l[1] != toolPrefix+"agents" || len(r) != 0 {
+	if l, r := ids(true), ids(false); len(l) < 2 || l[1] != toolPrefix+"agents" || len(r) != 1 || r[0] != toolPrefix+"outline" {
 		t.Fatalf("bars: left %v right %v", l, r)
 	}
 	if s.sideIcon("agents") != layout.IconSidebarLeft {

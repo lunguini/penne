@@ -3,7 +3,7 @@
   ▸ build         │ #main                                                                            │ sessions
   ▸ cmd           │                                                                                  │
   ▸ docs          │ Symbols                                                                          │Claude Code to
-    .gitignore    │ main  func · cmd/demo/main.go:5                                                  │ claude session
+    .gitignore    │ ƒ main  func · cmd/demo/main.go:5                                                │ claude session
     logo.bin      ╰──────────────────────────────────────────────────────────────────────────────────╯'s terminals
     long.txt            │                                                                  │  here, with its exact
     README.md           │                                                                  │  state.

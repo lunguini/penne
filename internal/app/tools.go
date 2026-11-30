@@ -39,6 +39,7 @@ func byMenu(cmd string) func(*State, flatte.Effects[State]) {
 var tools = []tool{
 	{id: "files", label: "Files", cmd: mToggleFiles, icon: layout.IconFolder, side: sideLeft, toggle: byMenu(mToggleFiles), open: func(s *State) bool { return !s.hideTree }},
 	{id: "agents", label: "Agents", cmd: mToggleAgents, icon: layout.IconSparkle, side: sideRight, toggle: byMenu(mToggleAgents), open: func(s *State) bool { return !s.hideSessions }},
+	{id: "outline", label: "Outline", cmd: mToggleOutline, icon: layout.IconBraces /* code: Flatte has no outline icon */, side: sideRight, toggle: byMenu(mToggleOutline), open: func(s *State) bool { return !s.hideOutline }},
 	{id: "terminal", label: "Terminal", cmd: mToggleTerm, icon: layout.IconTerminal, side: sideBottom, toggle: byMenu(mToggleTerm), open: func(s *State) bool { return s.terms.open }},
 }
 

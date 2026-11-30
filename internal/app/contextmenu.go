@@ -110,6 +110,8 @@ func ContextMenu(s *State, target string) []flatte.MenuItem {
 		return s.agentMenu(strings.TrimPrefix(target, agentPrefix))
 	case target == idAgentsView || target == idAgentsContent || target == idSessionsPane:
 		return []flatte.MenuItem{s.commandItem(mNewAgent), menuSep, s.moveSideItem("agents")}
+	case target == idOutlinePane || target == idOutlineView || target == idOutlineContent || strings.HasPrefix(target, outlineRowPrefix):
+		return []flatte.MenuItem{s.moveSideItem("outline")}
 	case strings.HasPrefix(target, toolPrefix):
 		if id := strings.TrimPrefix(target, toolPrefix); isSidePane(id) {
 			return []flatte.MenuItem{s.moveSideItem(id)}

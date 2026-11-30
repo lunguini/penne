@@ -12,8 +12,8 @@ import (
 
 // structureCache is one file's parse: its symbols and the ranges a fold can
 // hide. It lives on the file, so every pane showing it shares the ranges
-// while each pane's view keeps its own folds. The launcher's '@' and
-// folding read it.
+// while each pane's view keeps its own folds. The launcher's '@', the
+// Outline and folding all read it.
 type structureCache struct {
 	loaded  bool   // a parse has landed; its results stay while a newer one waits or runs
 	ready   bool   // the results are for the text's current version
@@ -142,6 +142,18 @@ func (s *State) structureArrived(f *openFile, fx flatte.Effects[State]) {
 	if s.quick.open && quickSymbolScope(s.quick.query.Value) == '@' {
 		s.rerank(fx)
 	}
+	if !s.hideOutline {
+		s.revealOutlineCaret()
+	}
+}
+
+// ShowOutlineForSnapshot opens the Outline pane with the open file's
+// symbols, for the offscreen snapshot command, which runs no update loop.
+func (s *State) ShowOutlineForSnapshot() {
+	s.loadStructureSync()
+	s.hideOutline = false
+	s.leaveHidden()
+	s.revealOutlineCaret()
 }
 
 // FoldForSnapshot folds the foldable ranges that start on lines (0-based),

@@ -70,6 +70,8 @@ func Menus(s *State) []flatte.Menu {
 	files.Checked = !s.hideTree
 	agents := item(mToggleAgents)
 	agents.Checked = !s.hideSessions
+	outline := item(mToggleOutline)
+	outline.Checked = !s.hideOutline
 	termItem := item(mToggleTerm)
 	termItem.Checked = s.terms.open
 	language := item(mLanguage)
@@ -141,7 +143,7 @@ func Menus(s *State) []flatte.Menu {
 			sep,
 			edit(mFold), edit(mUnfold), edit(mFoldAll), edit(mUnfoldAll),
 		},
-		menuViewPrefix:   append([]flatte.MenuItem{files, agents, termItem, sep, item(mZoomIn), item(mZoomOut), item(mZoomReset), sep, language, softWrap, mdPreview, branches, sep, nextTab, prevTab, sep}, splits...),
+		menuViewPrefix:   append([]flatte.MenuItem{files, agents, outline, termItem, sep, item(mZoomIn), item(mZoomOut), item(mZoomReset), sep, language, softWrap, mdPreview, branches, sep, nextTab, prevTab, sep}, splits...),
 		menuReviewPrefix: {item(mChangedFiles), changes, sep, semanticDiff, sep, nextChange, prevChange},
 		menuAgentsPrefix: append([]flatte.MenuItem{item(mNewAgent), rename, sep}, agentItems...),
 		menuTermPrefix: {
@@ -359,6 +361,9 @@ func (s *State) menu(id string, fx flatte.Effects[State]) {
 	case mToggleAgents:
 		s.hideSessions = !s.hideSessions
 		s.leaveHidden()
+	case mToggleOutline:
+		s.hideOutline = !s.hideOutline
+		s.leaveHidden()
 	case mToggleTerm:
 		s.toggleTerminal(fx)
 	case mNewTerm:
@@ -389,6 +394,8 @@ func (s *State) visible(p Pane) bool {
 		return !s.hideTree
 	case PaneSessions:
 		return !s.hideSessions && s.wide
+	case PaneOutline:
+		return !s.hideOutline && s.wide
 	case PaneTerminal:
 		return s.terms.open || s.pane >= 0 && s.pane < len(s.panes) && s.panes[s.pane].terminal() != nil && !s.panes[s.pane].terminalOnly()
 	}
