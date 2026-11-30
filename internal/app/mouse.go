@@ -51,7 +51,13 @@ func (s *State) mouse(m flatte.MouseEvent, fx flatte.Effects[State]) {
 }
 
 func (s *State) dismissSettingChoice(m flatte.MouseEvent) {
-	if !s.settingsShown() || s.settings.choiceOpen == "" || m.Action != flatte.MousePress || m.Button != flatte.MouseLeft {
+	if !s.settingsShown() || m.Action != flatte.MousePress || m.Button != flatte.MouseLeft {
+		return
+	}
+	if s.settings.keymap.IsOpen() && m.Target != setPrefix+keyKeymap && !strings.HasPrefix(m.Target, setPrefix+keyKeymap+":") {
+		s.settings.keymap.Close()
+	}
+	if s.settings.choiceOpen == "" {
 		return
 	}
 	id := setPrefix + s.settings.choiceOpen

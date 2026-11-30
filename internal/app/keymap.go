@@ -1,6 +1,8 @@
 package app
 
 import (
+	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/lunguini/flatte"
@@ -9,15 +11,19 @@ import (
 	"github.com/lunguini/flatte/flatui/layout"
 )
 
-// Keys of the Shortcuts group's rows: the keymap, the search by chord, a
-// recorded chord's conflict (conflict.<choice>), and every command's chords
-// (shortcut.<id>).
+// Keys of the Shortcuts group: the keymap (a dropdown), the search by chord,
+// a recorded chord's conflict (conflict.<choice>), and every command's
+// chords (shortcut.<id>: a row of the tree, grouped by menu under
+// shortcutgroup.<menu>).
 const (
-	keyShortcutPrefix = "shortcut." // a command's row: shortcut.<id>
-	keyKeymap         = "keymap"
-	keyShortcutFind   = "shortcut.find"
-	conflictPrefix    = "conflict."
-	unboundLabel      = "Not bound"
+	keyShortcutPrefix    = "shortcut."      // a command's row: shortcut.<id>
+	keyShortcutGroup     = "shortcutgroup." // a menu's row in the tree
+	keyKeymap            = "keymap"         // the preset's dropdown
+	keyShortcutFind      = "shortcut.find"  // the search by chord
+	conflictPrefix       = "conflict."      // a conflict's choices
+	unboundLabel         = "Not bound"
+	idShortcutTree       = "settings.shortcuts"
+	shortcutsSectionName = "Commands"
 )
 
 // keymapOptions are the presets as a choice.
@@ -38,8 +44,8 @@ func (s *State) shortcutSettings() []settingDef {
 	defs := []settingDef{
 		{key: keyKeymap, group: "keyboard", section: "Keymap", name: "Keymap",
 			about:   "Whose shortcuts Penne uses. A chord you change below stays yours when you switch.",
-			control: func() layout.Node { return s.keymapChoice() },
-			changed: c.Preset != "", reset: func() { c.Preset = ""; st.conflict = nil; s.resolveKeys() }},
+			control: func() layout.Node { return st.keymap.Layout(setPrefix+keyKeymap, st.keymap.IsOpen()) },
+			changed: c.Preset != "", reset: func() { c.Preset = ""; st.conflict = nil; s.resolveKeys(); s.syncKeymapChoice() }},
 		{key: keyShortcutFind, group: "keyboard", section: "Keymap", name: "Find by shortcut",
 			about:   "Press a chord to see every command that has it.",
 			control: func() layout.Node { return s.recordButton(keyShortcutFind, "Press keys…") }},
@@ -67,14 +73,8 @@ func (s *State) shortcutRow(id string) settingDef {
 	st := &s.settings
 	_, own := st.cfg.Keymap.Bindings[id]
 	var chords []string
-	ks := s.keys(id)
-	if first, ok := s.surfaceKey(id); ok { // the chord that works here shows first
-		chords = append(chords, keyLabel(first))
-		for _, k := range ks {
-			if !chordEq(k, first) {
-				chords = append(chords, keyLabel(k))
-			}
-		}
+	if text := s.shortcutChords(id); text != unboundLabel {
+		chords = strings.Split(text, "  ")
 	}
 	d := settingDef{key: keyShortcutPrefix + id, group: "keyboard", section: menuOf(id), name: strings.TrimSuffix(commandOf(id).label, "…"),
 		also: strings.Join(chords, "  ") + " keyboard", inline: true, chords: chords, changed: own,
@@ -93,17 +93,173 @@ func menuOf(id string) string {
 	return "Other"
 }
 
-// keymapChoice is the presets, the current one chosen.
-func (s *State) keymapChoice() layout.Node {
+// syncKeymapChoice keeps the dropdown on the settings' preset.
+func (s *State) syncKeymapChoice() {
 	st := &s.settings
-	seg := kit.Segmented{ID: setPrefix + keyKeymap, Open: st.choiceOpen == keyKeymap, Highlighted: st.choiceIndex}
+	var labels []string
+	for _, o := range keymapOptions {
+		labels = append(labels, o.label)
+	}
+	st.keymap.SetOptions(labels)
 	for i, o := range keymapOptions {
-		seg.Options = append(seg.Options, o.label)
 		if o.value == st.cfg.Keymap.Preset {
-			seg.Selected = i
+			st.keymap.Select(i)
 		}
 	}
-	return seg.Layout()
+}
+
+// keymapChosen applies the dropdown's choice (a preset's index) when it
+// is a change; it reports whether it was.
+func (s *State) keymapChosen(i int) bool {
+	st := &s.settings
+	v, ok := optionValue(strconv.Itoa(i), keymapOptions)
+	if !ok || v == st.cfg.Keymap.Preset {
+		return false
+	}
+	st.cfg.Keymap.Preset, st.conflict = v, nil
+	s.resolveKeys()
+	return true
+}
+
+// shortcutTree is the commands as a tree, grouped by menu: every command
+// with its chords at the right (a click on the row records a new one), the
+// cursor row selected while the page has the keyboard.
+func (s *State) shortcutTree() layout.Node {
+	st := &s.settings
+	if !st.treeBuilt {
+		st.shortcuts, st.treeBuilt = shortcutTreeNodes(), true
+	}
+	rows := st.shortcuts.VisibleRows()
+	cursor := st.shortcuts.CursorID()
+	focused := s.focused() == PaneEditor && st.field == ""
+	nodes := make([]layout.Node, 0, len(rows))
+	for _, row := range rows {
+		r := kit.ListRow{ID: row.ID, Title: row.Label, Selected: row.ID == cursor, Active: focused, Plain: true}
+		if row.Expandable {
+			r.Disclosure = kit.DisclosureClosed
+			if row.Expanded {
+				r.Disclosure = kit.DisclosureOpen
+			}
+			r.Strong = true
+			nodes = append(nodes, r.Layout())
+			continue
+		}
+		id := strings.TrimPrefix(row.ID, keyShortcutPrefix)
+		r.Indent, r.Disclosure = 1, kit.DisclosureLeaf
+		if _, own := st.cfg.Keymap.Bindings[id]; own {
+			r.Trailing = append(r.Trailing, kit.Action{ID: setPrefix + keyShortcutPrefix + id + resetSuffix, Icon: layout.IconRepeat, Glyph: "↺", Tooltip: "Reset to the keymap's"}.Layout())
+		}
+		if st.recording == keyShortcutPrefix+id {
+			r.Trailing = append([]layout.Node{layout.Label{Text: "Press keys…  (Esc cancels, ⌫ unbinds)", Style: layout.TextStyle{Color: layout.ColorSecondary}}}, r.Trailing...)
+		} else {
+			r.Trailing = append([]layout.Node{layout.Label{Text: s.shortcutChords(id), Style: layout.TextStyle{Color: chordColor(s, id)}}}, r.Trailing...)
+		}
+		nodes = append(nodes, r.Layout())
+	}
+	return layout.Col{NodeBase: layout.NodeBase{ID: idShortcutTree, W: layout.Grow(1), PanePadding: true}, Children: nodes}
+}
+
+// shortcutChords is command id's chords as its row shows them: the one
+// that works here first, "  " between them; "Not bound" with none.
+func (s *State) shortcutChords(id string) string {
+	var chords []string
+	if first, ok := s.surfaceKey(id); ok {
+		chords = append(chords, keyLabel(first))
+		for _, k := range s.keys(id) {
+			if !chordEq(k, first) {
+				chords = append(chords, keyLabel(k))
+			}
+		}
+	}
+	if len(chords) == 0 {
+		return unboundLabel
+	}
+	return strings.Join(chords, "  ")
+}
+
+// chordColor is a row's chords': dimmed when the command has none.
+func chordColor(s *State, id string) layout.TextColor {
+	if len(s.keys(id)) == 0 {
+		return layout.ColorDisabled
+	}
+	return layout.ColorSecondary
+}
+
+// menuOrder is the tree's order of menus; menuOf names the rest Other.
+var menuOrder = []string{"File", "Edit", "View", "Review", "Agents", "Terminal", "Other"}
+
+// shortcutTreeNodes is every command under its menu, the menus in menuOrder
+// and their commands in the registry's order, the menus expanded.
+func shortcutTreeNodes() flatui.Tree {
+	var nodes []flatui.TreeNode
+	for _, menu := range menuOrder {
+		var children []flatui.TreeNode
+		for _, c := range commands {
+			if menuOf(c.id) == menu {
+				children = append(children, flatui.TreeNode{ID: keyShortcutPrefix + c.id, Label: strings.TrimSuffix(c.label, "…")})
+			}
+		}
+		if len(children) > 0 {
+			nodes = append(nodes, flatui.TreeNode{ID: keyShortcutGroup + menu, Label: menu, Children: children})
+		}
+	}
+	t := flatui.NewTree(nodes)
+	for _, n := range nodes {
+		t.Toggle(n.ID)
+	}
+	return t
+}
+
+// shortcutTreeKey handles a key over the commands' tree: ↑ and ↓ move
+// (running off either end is the groups', and reports false), → expands
+// or steps in, ← collapses or steps out, Enter records the row's chords.
+func (s *State) shortcutTreeKey(k flatte.KeyEvent) bool {
+	t := &s.settings.shortcuts
+	rows := t.VisibleRows()
+	if len(rows) == 0 {
+		return false
+	}
+	at := slices.IndexFunc(rows, func(r flatui.TreeRow) bool { return r.ID == t.CursorID() })
+	if at < 0 {
+		return false
+	}
+	switch k.Key {
+	case flatte.KeyUp:
+		if at == 0 {
+			return false
+		}
+		t.MoveUp()
+	case flatte.KeyDown:
+		if at == len(rows)-1 {
+			return false
+		}
+		t.MoveDown()
+	case flatte.KeyRight:
+		if rows[at].Expandable && !rows[at].Expanded {
+			t.Toggle(rows[at].ID)
+		} else if at < len(rows)-1 {
+			t.MoveDown()
+		}
+	case flatte.KeyLeft:
+		if rows[at].Expandable && rows[at].Expanded {
+			t.Toggle(rows[at].ID)
+		} else {
+			for i := at - 1; i >= 0; i-- {
+				if rows[i].Expandable && rows[i].Depth < rows[at].Depth {
+					t.SelectVisible(i)
+					break
+				}
+			}
+		}
+	case flatte.KeyEnter:
+		if !rows[at].Expandable {
+			s.settings.recording = rows[at].ID
+			s.focus.Select(int(PaneEditor))
+		}
+	default:
+		return false
+	}
+	return true
 }
 
 // recordButton is the control of row key: its label, or that keys are
@@ -125,21 +281,13 @@ func (s *State) keymapClick(key, option string, fx flatte.Effects[State]) bool {
 	st := &s.settings
 	switch {
 	case key == keyKeymap:
-		v, ok := optionValue(option, keymapOptions)
-		if !ok || v == st.cfg.Keymap.Preset {
+		i, err := strconv.Atoi(option)
+		if err != nil {
 			return false
 		}
-		st.cfg.Keymap.Preset, st.conflict = v, nil
-		s.resolveKeys()
+		return s.keymapChosen(i)
 	case key == keyShortcutFind, strings.HasPrefix(key, keyShortcutPrefix):
-		if st.recording == key {
-			st.recording = "" // again: never mind
-			return false
-		}
-		if st.recording == "" {
-			st.recording = key
-			s.focus.Select(int(PaneEditor))
-		}
+		s.startRecording(key)
 	case key == conflictPrefix+"remove":
 		cf := st.conflict
 		if cf == nil {
@@ -159,6 +307,20 @@ func (s *State) keymapClick(key, option string, fx flatte.Effects[State]) bool {
 		return false
 	}
 	return key == keyKeymap
+}
+
+// startRecording records a chord for row key (a command's, or the
+// search's) unless one is being recorded for it already.
+func (s *State) startRecording(key string) {
+	st := &s.settings
+	if st.recording == key {
+		st.recording = "" // again: never mind
+		return
+	}
+	if st.recording == "" {
+		st.recording = key
+		s.focus.Select(int(PaneEditor))
+	}
 }
 
 // recordShortcut takes the key pressed while a chord is recorded for

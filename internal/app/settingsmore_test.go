@@ -157,16 +157,38 @@ func TestMoreSettingsSearch(t *testing.T) {
 	}
 }
 
-// The Shortcuts group lists every command with its chords, by menu, as
-// the keymap has them.
+// The Shortcuts group is a tree of every command under its menu, each with
+// its chords as the keymap has them, under the keymap's dropdown and the
+// search by chord.
 func TestKeyboardShortcutsListTheCommands(t *testing.T) {
 	t.Parallel()
 	d, _ := onSettings(t, "keyboard")
 	s := d.State()
 	text := frameText(d.Frame())
-	for _, want := range []string{"Shortcuts", "FILE", "Save All", "⌥⌘S", "EDIT", "Find Previous", "⇧⌘G", "Keymap", "Penne"} {
+	for _, want := range []string{"Shortcuts", "COMMANDS", "▾ File", "Save All", "⌥⌘S", "Edit", "Find Previous", "⇧⌘G", "Keymap", "Penne ▾", "Not bound"} {
 		if !strings.Contains(text, want) {
 			t.Errorf("no %q:\n%s", want, text)
+		}
+	}
+	rows := map[string]flatui.TreeRow{}
+	for _, row := range s.settings.shortcuts.VisibleRows() {
+		rows[row.ID] = row
+	}
+	for _, c := range commands {
+		row, ok := rows[keyShortcutPrefix+c.id]
+		if !ok {
+			t.Errorf("no row for %s", c.id)
+			continue
+		}
+		if row.Label != strings.TrimSuffix(c.label, "…") || row.Depth != 1 || row.Expandable {
+			t.Errorf("%s: %+v", c.id, row)
+		}
+	}
+	for _, def := range s.settings.defs { // the search's rows, and the resets
+		if def.group == "keyboard" && strings.HasPrefix(def.key, keyShortcutPrefix) && def.key != keyShortcutFind {
+			if def.reset == nil && def.changed {
+				t.Errorf("%s changed but cannot be reset", def.key)
+			}
 		}
 	}
 	terminal := false
@@ -178,19 +200,86 @@ func TestKeyboardShortcutsListTheCommands(t *testing.T) {
 	if !terminal {
 		t.Error("no Terminal ▸ New Terminal ⌘T")
 	}
-	rows := map[string]bool{}
-	for _, def := range s.settings.defs {
-		if def.group == "keyboard" && strings.HasPrefix(def.key, keyShortcutPrefix) && def.key != keyShortcutFind {
-			rows[strings.TrimPrefix(def.key, keyShortcutPrefix)] = true
-			if def.reset == nil && def.changed {
-				t.Errorf("%s changed but cannot be reset", def.key)
-			}
+}
+
+// Over the commands, ↑ ↓ ← → and Enter are the tree's: rows move, groups
+// fold and unfold, Enter records the row's chords; ↑ off the top row is
+// the groups' again.
+func TestShortcutTreeKeys(t *testing.T) {
+	t.Parallel()
+	d, _ := onSettings(t, "keyboard")
+	s := d.State()
+	tree := &s.settings.shortcuts
+	d.Send(key(flatte.KeyDown))
+	if tree.CursorID() != keyShortcutPrefix+mGoToFile || !strings.Contains(frameText(d.Frame()), ">") {
+		t.Fatalf("↓: cursor %q", tree.CursorID())
+	}
+	d.Send(key(flatte.KeyLeft)) // a leaf: out to its menu, and folding it
+	if tree.CursorID() != keyShortcutGroup+"File" {
+		t.Fatalf("←: cursor %q", tree.CursorID())
+	}
+	before := len(tree.VisibleRows())
+	file := 0
+	for _, c := range commands {
+		if menuOf(c.id) == "File" {
+			file++
 		}
 	}
-	for _, c := range commands {
-		if !rows[c.id] {
-			t.Errorf("no row for %s", c.id)
-		}
+	d.Send(key(flatte.KeyLeft))
+	if rows := tree.VisibleRows(); len(rows) != before-file {
+		t.Fatalf("← folded File: %d rows, want %d", len(rows), before-file)
+	}
+	d.Send(key(flatte.KeyRight))
+	if rows := tree.VisibleRows(); len(rows) != before {
+		t.Fatalf("→ unfolded File: %d rows, want %d", len(rows), before)
+	}
+	d.Send(key(flatte.KeyRight))
+	d.Send(key(flatte.KeyDown))
+	d.Send(key(flatte.KeyEnter))
+	if s.settings.recording != keyShortcutPrefix+mOpen {
+		t.Fatalf("Enter: recording %q", s.settings.recording)
+	}
+	d.Send(key(flatte.KeyEscape))
+	for range 3 {
+		d.Send(key(flatte.KeyUp))
+	}
+	if s.settings.shownGroup() != "agents" {
+		t.Fatalf("↑ off the top: group %q", s.settings.shownGroup())
+	}
+}
+
+// The keymap is a dropdown: its button opens the presets under it, an
+// option chooses one (and the tree's chords follow), Escape closes it.
+func TestKeymapDropdown(t *testing.T) {
+	t.Parallel()
+	d, _ := onSettings(t, "keyboard")
+	s := d.State()
+	fx := flatte.Effects[State]{}
+	press := func(target string) {
+		s.settingsClick(flatte.MouseEvent{Target: target, Button: flatte.MouseLeft, Action: flatte.MousePress}, fx)
+		d.Settle()
+	}
+	press(setPrefix + keyKeymap)
+	if !s.settings.keymap.IsOpen() || !strings.Contains(frameText(d.Frame()), "IntelliJ IDEA") {
+		t.Fatalf("the dropdown did not open:\n%s", frameText(d.Frame()))
+	}
+	d.Send(key(flatte.KeyDown))
+	d.Send(key(flatte.KeyEnter))
+	if s.settings.keymap.IsOpen() || s.settings.cfg.Keymap.Preset != "intellij" || !s.is(cmdKey('d'), mShowChanges) || s.is(cmdKey('p'), mGoToFile) {
+		t.Fatalf("choice: open %v preset %q", s.settings.keymap.IsOpen(), s.settings.cfg.Keymap.Preset)
+	}
+	if !strings.Contains(frameText(d.Frame()), "IntelliJ IDEA ▾") || !strings.Contains(s.shortcutChords(mGoToFile), "⇧⌘O") {
+		t.Fatalf("the page did not follow:\n%s", frameText(d.Frame()))
+	}
+	press(setPrefix + keyKeymap)
+	press(setPrefix + keyKeymap + ":option:0")
+	if s.settings.cfg.Keymap.Preset != "" || !s.is(cmdKey('p'), mGoToFile) {
+		t.Fatal("an option's click did not choose")
+	}
+	press(setPrefix + keyKeymap)
+	press("outside")
+	if s.settings.keymap.IsOpen() {
+		t.Fatal("a press outside left the dropdown open")
 	}
 }
 

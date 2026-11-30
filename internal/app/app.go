@@ -160,6 +160,7 @@ func New(root string) *State {
 	s := &State{root: root, deps: defaultDeps(), appearance: flatte.AppearanceDark, dirs: map[string]bool{}, scanning: true, files: map[string]*openFile{}, wraps: &wrapCache{}, diffs: map[string]*diffView{}, changes: map[string]*changeList{}, panes: []paneState{{viewID: 1, shown: -1}}, wide: true}
 	s.focus.SetCount(int(paneCount))
 	s.resolveKeys()
+	s.syncKeymapChoice()
 	return s
 }
 

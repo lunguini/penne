@@ -120,6 +120,11 @@ type settingsState struct {
 	// just recorded that another command has too, and that command.
 	recording string
 	conflict  *shortcutConflict
+	// keymap is the preset's dropdown; shortcuts the commands' tree, built
+	// (treeBuilt) when the Shortcuts group first shows.
+	keymap    flatui.Select
+	shortcuts flatui.Tree
+	treeBuilt bool
 }
 
 // shortcutConflict is a chord recorded for id that other has too, until
@@ -299,6 +304,7 @@ func (s *State) applySettings(c config.Settings) {
 	st.cmd.InsertText(c.Agents.Command)
 	st.resetSize()
 	s.resolveKeys()
+	s.syncKeymapChoice()
 	if c.Editor.SoftWrap != wrap {
 		s.wrapChanged()
 	}
@@ -372,6 +378,34 @@ func (s *State) settingsClick(m flatte.MouseEvent, fx flatte.Effects[State]) boo
 	st := &s.settings
 	if st.choiceOpen != "" && m.Target != setPrefix+st.choiceOpen && !strings.HasPrefix(m.Target, setPrefix+st.choiceOpen+":") {
 		st.choiceOpen = ""
+	}
+	if m.Button == flatte.MouseLeft && m.Action == flatte.MousePress {
+		// The commands' tree: a menu's row folds it, a command's records.
+		if st.treeBuilt {
+			rows := st.shortcuts.VisibleRows()
+			if menu, ok := strings.CutPrefix(m.Target, keyShortcutGroup); ok {
+				st.shortcuts.Toggle(m.Target)
+				st.shortcuts.SelectVisible(slices.IndexFunc(rows, func(r flatui.TreeRow) bool { return r.ID == keyShortcutGroup+menu }))
+				s.focus.Select(int(PaneEditor))
+				return true
+			}
+			if id, ok := strings.CutPrefix(m.Target, keyShortcutPrefix); ok {
+				st.shortcuts.SelectVisible(slices.IndexFunc(rows, func(r flatui.TreeRow) bool { return r.ID == m.Target }))
+				s.startRecording(keyShortcutPrefix + id)
+				return true
+			}
+		}
+		// The keymap's dropdown: its button opens it, an option chooses.
+		if wasOpen := st.keymap.IsOpen(); st.keymap.Click(m.Target, setPrefix+keyKeymap) {
+			if wasOpen && !st.keymap.IsOpen() {
+				s.keymapChosen(st.keymap.Selected())
+			}
+			s.focus.Select(int(PaneEditor))
+			return true
+		}
+		if st.keymap.IsOpen() {
+			st.keymap.Close()
+		}
 	}
 	if m.Target == idSettingsOpenFile || m.Target == idSettingsRevealFile {
 		s.openSettingsFile(m.Target == idSettingsRevealFile, fx)
@@ -609,6 +643,22 @@ func (s *State) settingsKey(k flatte.KeyEvent, fx flatte.Effects[State]) bool {
 		s.recordShortcut(k, fx)
 		return true
 	}
+	if st.keymap.IsOpen() {
+		switch k.Key {
+		case flatte.KeyEscape, flatte.KeyTab:
+			st.keymap.Close()
+		case flatte.KeyUp:
+			st.keymap.MoveUp()
+		case flatte.KeyDown:
+			st.keymap.MoveDown()
+		case flatte.KeyEnter:
+			st.keymap.Confirm()
+			s.keymapChosen(st.keymap.Selected())
+		default:
+			return false
+		}
+		return true
+	}
 	if st.choiceOpen != "" {
 		count, _, ok := s.choiceSelection(st.choiceOpen)
 		if !ok || count == 0 {
@@ -633,8 +683,16 @@ func (s *State) settingsKey(k flatte.KeyEvent, fx flatte.Effects[State]) bool {
 			}
 		}
 	}
+	if st.field == "" && st.query.Value == "" && st.shownGroup() == "keyboard" && k.Mod == 0 && s.activeOverlay() == overlayNone {
+		if !st.treeBuilt {
+			st.shortcuts, st.treeBuilt = shortcutTreeNodes(), true
+		}
+		if s.shortcutTreeKey(k) { // over the commands, ↑ ↓ ← → Enter are the tree's
+			return true
+		}
+	}
 	if st.field == "" {
-		// ↑ and ↓ move through the groups.
+		// ↑ and ↓ move through the groups (off the ends of the commands).
 		if (k.Key == flatte.KeyUp || k.Key == flatte.KeyDown) && k.Mod == 0 && s.activeOverlay() == overlayNone {
 			i := 0
 			for j, g := range settingsGroups {
@@ -669,13 +727,6 @@ func (s *State) settingsKey(k flatte.KeyEvent, fx flatte.Effects[State]) bool {
 
 func (s *State) choiceSelection(key string) (count, selected int, ok bool) {
 	switch key {
-	case keyKeymap:
-		count = len(keymapOptions)
-		for i, o := range keymapOptions {
-			if o.value == s.settings.cfg.Keymap.Preset {
-				selected = i
-			}
-		}
 	case keyDensity:
 		count, selected = len(densityOptions), 1
 		for i, option := range densityOptions {
@@ -863,10 +914,13 @@ func (s *State) settingsLayout(g, compact bool) layout.Node {
 	var sections []layout.Node
 	var order []string
 	bySection := map[string][]layout.Node{}
+	tree := query == "" && st.shownGroup() == "keyboard" // the commands are the tree's, not rows
 	for _, d := range defs {
 		head := d.section
 		switch {
 		case query == "" && d.group != st.shownGroup():
+			continue
+		case tree && d.group == "keyboard" && strings.HasPrefix(d.key, keyShortcutPrefix) && d.key != keyShortcutFind:
 			continue
 		case query != "" && !d.matches(query):
 			continue
@@ -880,6 +934,9 @@ func (s *State) settingsLayout(g, compact bool) layout.Node {
 	}
 	for _, head := range order {
 		sections = append(sections, kit.Section{Title: head, Children: bySection[head], Card: true}.Layout())
+	}
+	if tree {
+		sections = append(sections, kit.Section{Title: shortcutsSectionName, Children: []layout.Node{s.shortcutTree()}, Card: true}.Layout())
 	}
 	if len(sections) == 0 {
 		sections = append(sections, layout.Label{NodeBase: layout.NodeBase{PadLeft: 1}, Text: "No settings match “" + strings.TrimSpace(st.query.Value) + "”", Style: subtle})
