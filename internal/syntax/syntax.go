@@ -6,6 +6,7 @@ package syntax
 import (
 	"embed"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -559,4 +560,39 @@ func todoMarker(text []byte) int {
 		}
 	}
 	return -1
+}
+
+// Overlay puts over over base: every span of over replaces the parts of
+// base's spans under it (those are cut at its ends), so what over says wins
+// where it speaks and base shows everywhere else. Both are sorted and
+// non-overlapping, as is the result. Spans of over that overlap (a server
+// may) win in order.
+func Overlay(base, over []Span) []Span {
+	if len(over) == 0 {
+		return base
+	}
+	out := make([]Span, 0, len(base)+len(over))
+	for _, b := range base {
+		pos := b.Start
+		for _, o := range over {
+			if o.End <= pos || o.Start >= b.End {
+				continue
+			}
+			if o.Start > pos {
+				out = append(out, Span{Start: pos, End: o.Start, Kind: b.Kind})
+			}
+			pos = max(pos, o.End)
+		}
+		if pos < b.End {
+			out = append(out, Span{Start: pos, End: b.End, Kind: b.Kind})
+		}
+	}
+	out = append(out, over...)
+	sort.SliceStable(out, func(i, j int) bool { return out[i].Start < out[j].Start })
+	for i := 1; i < len(out); i++ {
+		if out[i].Start < out[i-1].End {
+			out[i-1].End = out[i].Start
+		}
+	}
+	return slices.DeleteFunc(out, func(s Span) bool { return s.Start >= s.End })
 }
