@@ -122,7 +122,7 @@ func TestTabSkipsAHiddenTerminal(t *testing.T) {
 func TestTerminalStartFailureIsShown(t *testing.T) {
 	t.Parallel()
 	startFailure := func(d *deps) {
-		d.startTerm = func([]string, string, []string, int, int, *term.Queue) (*term.Proc, error) {
+		d.startTerm = func([]string, string, []string, int, int, *term.Queue) (term.Process, error) {
 			return nil, fmt.Errorf("no pty")
 		}
 	}

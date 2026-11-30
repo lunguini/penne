@@ -10,9 +10,22 @@ import (
 	pty "github.com/aymanbagabas/go-pty"
 )
 
+// Process is a program running on a pseudo-terminal as the rest of Penne
+// sees it. Proc is the real one; a test can supply its own, without a PTY.
+type Process interface {
+	Read(b []byte) (int, error)
+	Resize(cols, rows int) error
+	Exited() <-chan struct{}
+	ExitCode() int
+	Directory() string
+	Pid() int
+	Close()
+}
+
 // Proc is a process attached to a pseudo-terminal. Read its output with
-// Read (on a goroutine of its own); send it input with Input, which never
-// blocks: a writer goroutine drains the queue into the PTY.
+// Read (on a goroutine of its own); send it input through the queue it was
+// started with, which never blocks: a writer goroutine drains it into the
+// PTY.
 type Proc struct {
 	pty  pty.Pty
 	cmd  *pty.Cmd

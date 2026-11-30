@@ -229,7 +229,7 @@ func TestTerminalsComeBackAsFreshShells(t *testing.T) {
 	var dirs []string
 	var envs [][]string
 	start := func(d *deps) {
-		d.startTerm = func(_ []string, dir string, env []string, _, _ int, _ *term.Queue) (*term.Proc, error) {
+		d.startTerm = func(_ []string, dir string, env []string, _, _ int, _ *term.Queue) (term.Process, error) {
 			dirs, envs = append(dirs, dir), append(envs, env)
 			return nil, errors.New("not in tests")
 		}

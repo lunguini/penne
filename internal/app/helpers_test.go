@@ -54,7 +54,7 @@ func applyTestDeps(t testing.TB, s *State, options ...testOption) {
 	s.deps.stateDir = func() (string, error) { return filepath.Join(dir, "state"), nil }
 	s.deps.settingsPath = func() (string, error) { return filepath.Join(dir, "claude.json"), nil }
 	s.deps.panicLogDir = func() (string, error) { return filepath.Join(dir, "logs"), nil }
-	s.deps.startTerm = func([]string, string, []string, int, int, *term.Queue) (*term.Proc, error) {
+	s.deps.startTerm = func([]string, string, []string, int, int, *term.Queue) (term.Process, error) {
 		return nil, errors.New("no process in tests")
 	}
 	s.deps.zmxPath = func() string { return "" } // plain shells unless a test fakes zmx
@@ -362,7 +362,7 @@ func fakeStart(t *testing.T) (*[][]string, testOption) {
 	t.Helper()
 	var runs [][]string
 	return &runs, func(d *deps) {
-		d.startTerm = func(argv []string, dir string, env []string, cols, rows int, in *term.Queue) (*term.Proc, error) {
+		d.startTerm = func(argv []string, dir string, env []string, cols, rows int, in *term.Queue) (term.Process, error) {
 			runs = append(runs, append([]string{dir}, argv...))
 			return nil, errors.New("no process in tests")
 		}
@@ -419,7 +419,7 @@ func tabRectAt(s *State, p, i int) (layout.Rect, bool) {
 func withShell(t *testing.T, script string) testOption {
 	t.Helper()
 	return func(d *deps) {
-		d.startTerm = func(_ []string, dir string, _ []string, cols, rows int, in *term.Queue) (*term.Proc, error) {
+		d.startTerm = func(_ []string, dir string, _ []string, cols, rows int, in *term.Queue) (term.Process, error) {
 			return term.Start(term.Spec{Argv: []string{"/bin/sh", "-c", script}, Dir: dir, Cols: cols, Rows: rows}, in)
 		}
 	}

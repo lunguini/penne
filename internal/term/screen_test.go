@@ -105,6 +105,28 @@ func TestScreenEncodesKeys(t *testing.T) {
 	}
 }
 
+// A screen's keys go to the queue it was made with, or to a later one: a
+// terminal that reattached its program sends keys to the new process.
+func TestScreenSetOutput(t *testing.T) {
+	q := NewQueue()
+	s := NewScreen(10, 2, q)
+	defer s.Close()
+	s.Key(flatte.KeyEvent{Key: flatte.KeyCharacter, Rune: 'a'})
+	if got := drain(t, q, "a"); got != "a" {
+		t.Fatalf("the first queue got %q", got)
+	}
+	next := NewQueue()
+	s.SetOutput(next)
+	s.Key(flatte.KeyEvent{Key: flatte.KeyCharacter, Rune: 'b'})
+	if got := drain(t, next, "b"); got != "b" {
+		t.Fatalf("the new queue got %q", got)
+	}
+	q.Close()
+	if p, _ := q.Pop(); len(p) != 0 {
+		t.Fatalf("the old queue still got %q", p)
+	}
+}
+
 // The emulator answers queries (cursor position report) through the same
 // queue; feeding must not block even though nobody reads the queue yet.
 func TestScreenRepliesWithoutBlocking(t *testing.T) {

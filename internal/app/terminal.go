@@ -31,7 +31,7 @@ type terminal struct {
 	pending layout.Rect // a size it takes once the size settles (W 0: none)
 	id      int
 	screen  *term.Screen
-	proc    *term.Proc
+	proc    term.Process
 	scope   *flatte.Scope
 	exited  bool
 	code    int
@@ -47,6 +47,10 @@ type terminal struct {
 
 	flash *flatte.Scope // a visual bell showing (nil: none), ending it
 
+	// reattached is when its zmx client was reattached, newest last: too
+	// many in a short while end the terminal instead.
+	reattached []time.Time
+
 	// back is how many lines the view is scrolled into the scrollback (0:
 	// following the output); wheel is trackpad scrolling not yet a line.
 	back  int
@@ -60,7 +64,7 @@ type terminal struct {
 
 // restoreDir follows the local shell even when its prompt does not emit OSC 7.
 func (tm *terminal) restoreDir() string {
-	if tm.session == "" { // a zmx client's directory is not its shell's
+	if tm.session == "" && tm.proc != nil { // a zmx client's directory is not its shell's
 		if dir := tm.proc.Directory(); dir != "" {
 			return dir
 		}
@@ -257,30 +261,57 @@ func (s *State) startTerminal(dir, hist, session string, fx flatte.Effects[State
 	tm.screen.SetScrollback(s.settings.cfg.Terminal.ScrollbackLines())
 	t.nextID++
 	t.list = append(t.list, tm)
-	env := s.termEnv(tm.id)
 	if h, name, ok := s.shellHistory(tm.argv[0], hist); ok {
 		if err := h.Seed(); err != nil {
 			s.notice = "Terminal history not seeded: " + err.Error()
 		}
 		tm.hist, tm.histName = h, name
-		env = append(env, h.Env...)
 	}
-	argv := tm.argv
 	if zmxPath := s.zmxProgram(); zmxPath != "" {
 		if session == "" {
 			session = zmx.NewName(filepath.Base(s.rootAbs()))
 		}
 		tm.session = session
-		argv = zmx.Argv(zmxPath, session, filepath.Base(s.rootAbs()), tm.argv) // reattaches when it still runs
 	}
-	proc, err := s.deps.startTerm(argv, dir, env, cols, rows, in)
+	s.startTermProcess(tm, fx)
+	return tm
+}
+
+// startTermProcess runs tm's program in a new process, attached to its zmx
+// session when it has one, and watches its output and its exit in a scope
+// of its own. It replaces the process tm had (a zmx client that let go):
+// that one is closed with the input queue it read, and the new one reads a
+// fresh queue, which the screen sends keys to from now on. A program that
+// fails to start ends the terminal, the reason on its screen.
+func (s *State) startTermProcess(tm *terminal, fx flatte.Effects[State]) {
+	if tm.scope != nil {
+		tm.scope.Cancel()
+	}
+	if tm.proc != nil {
+		tm.proc.Close()
+		tm.in = term.NewQueue()
+		tm.screen.SetOutput(tm.in)
+	}
+	env := s.termEnv(tm.id)
+	if tm.histName != "" {
+		env = append(env, tm.hist.Env...)
+	}
+	cols, rows := tm.screen.Size()
+	argv := tm.argv
+	zmxPath := s.zmxProgram()
+	if tm.session != "" {
+		argv = zmx.Argv(zmxPath, tm.session, filepath.Base(s.rootAbs()), tm.argv) // reattaches when it still runs
+	}
+	proc, err := s.deps.startTerm(argv, tm.dir, env, cols, rows, tm.in)
 	if err != nil {
+		tm.proc = nil
 		tm.err, tm.exited = err, true
 		tm.screen.Feed([]byte("Could not start a shell: " + err.Error() + "\r\n"))
-		return tm
+		return
 	}
 	tm.proc = proc
 	tm.scope = flatte.NewScope(fx, fmt.Sprintf("term.%d", tm.id))
+	session, list := tm.session, s.deps.listSessions
 	flatte.ScopeStream(tm.scope, fx,
 		func(ctx context.Context, emit func([]byte)) {
 			buf := make([]byte, 32<<10)
@@ -300,21 +331,23 @@ func (s *State) startTerminal(dir, hist, session string, fx flatte.Effects[State
 			}
 		})
 	flatte.ScopeGo(tm.scope, fx,
-		func(ctx context.Context) (int, error) {
+		func(ctx context.Context) (termExit, error) {
 			select {
 			case <-proc.Exited():
-				return proc.ExitCode(), nil
+				e := termExit{code: proc.ExitCode()}
+				if session != "" {
+					e.live = sessionRuns(ctx, zmxPath, session, list)
+				}
+				return e, nil
 			case <-ctx.Done():
-				return -1, ctx.Err()
+				return termExit{}, ctx.Err()
 			}
 		},
-		func(s *State, code int, err error) {
+		func(s *State, e termExit, err error) {
 			if err == nil {
-				tm.exited, tm.code = true, code
-				s.endSessions(tm.id)
+				s.clientExited(tm, e, fx)
 			}
 		})
-	return tm
 }
 
 func (s *State) setAppearance(a flatte.Appearance) {

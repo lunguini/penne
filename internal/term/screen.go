@@ -32,6 +32,7 @@ import (
 type Screen struct {
 	emu     *vt.Emulator
 	out     *Queue // bytes for the program (keys, paste, replies)
+	outMu   sync.Mutex
 	osc     oscFilter
 	palette theme.Palette
 	fgReset bool
@@ -97,7 +98,7 @@ func NewScreen(cols, rows int, out *Queue) *Screen {
 		for {
 			n, err := s.emu.Read(buf)
 			if n > 0 {
-				out.Push(buf[:n])
+				s.pushOut(buf[:n])
 			}
 			if err != nil {
 				return
@@ -105,6 +106,24 @@ func NewScreen(cols, rows int, out *Queue) *Screen {
 		}
 	}()
 	return s
+}
+
+// SetOutput sends the keys and replies from now on to out. A terminal that
+// starts a new process (a zmx client reattached to its session) gives it a
+// fresh queue: the old one closed with the old process.
+func (s *Screen) SetOutput(out *Queue) {
+	s.outMu.Lock()
+	defer s.outMu.Unlock()
+	s.out = out
+}
+
+// pushOut sends program input to the queue. The pump goroutine writes
+// through it, so the queue is guarded: SetOutput may replace it between
+// two of its reads.
+func (s *Screen) pushOut(b []byte) {
+	s.outMu.Lock()
+	defer s.outMu.Unlock()
+	s.out.Push(b)
 }
 
 // SetPalette sets the terminal's default colors and the ANSI colors OSC 4
@@ -168,7 +187,7 @@ func (s *Screen) paletteQuery(data []byte) bool {
 		out.WriteString((ansi.XRGBColor{Color: c}).String())
 		out.WriteString("\x1b\\")
 	}
-	s.out.Push([]byte(out.String()))
+	s.pushOut([]byte(out.String()))
 	return true
 }
 

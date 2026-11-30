@@ -26,7 +26,7 @@ type fakeZmx struct {
 func withFakeZmx(s *State) *fakeZmx {
 	f := &fakeZmx{}
 	s.deps.zmxPath = func() string { return "/opt/zmx" }
-	s.deps.startTerm = func(argv []string, _ string, _ []string, _, _ int, _ *term.Queue) (*term.Proc, error) {
+	s.deps.startTerm = func(argv []string, _ string, _ []string, _, _ int, _ *term.Queue) (term.Process, error) {
 		f.mu.Lock()
 		f.argvs = append(f.argvs, argv)
 		f.mu.Unlock()

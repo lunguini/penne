@@ -26,7 +26,7 @@ type deps struct {
 	configPath         func() (string, error)
 	settingsPath       func() (string, error)
 	panicLogDir        func() (string, error)
-	startTerm          func([]string, string, []string, int, int, *term.Queue) (*term.Proc, error)
+	startTerm          func([]string, string, []string, int, int, *term.Queue) (term.Process, error)
 	zmxPath            func() string // zmx on PATH ("": not installed)
 	listSessions       func(context.Context, string) (map[string]zmx.Session, error)
 	killSession        func(zmxPath, name string) (bool, error) // ends a session nobody else is attached to
@@ -66,7 +66,7 @@ func defaultDeps() deps {
 			}
 			return filepath.Join(filepath.Dir(p), "logs"), nil
 		},
-		startTerm: func(argv []string, dir string, env []string, cols, rows int, in *term.Queue) (*term.Proc, error) {
+		startTerm: func(argv []string, dir string, env []string, cols, rows int, in *term.Queue) (term.Process, error) {
 			return term.Start(term.Spec{Argv: argv, Dir: dir, Env: env, Cols: cols, Rows: rows}, in)
 		},
 		zmxPath:            zmx.Path,

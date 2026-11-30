@@ -105,7 +105,7 @@ func TestSessionsOutliveARelaunchAndResume(t *testing.T) {
 	reports = withReports(t)
 	var in *term.Queue
 	start := func(d *deps) {
-		d.startTerm = func(_ []string, _ string, _ []string, _, _ int, q *term.Queue) (*term.Proc, error) {
+		d.startTerm = func(_ []string, _ string, _ []string, _, _ int, q *term.Queue) (term.Process, error) {
 			in = q
 			return nil, os.ErrNotExist
 		}
