@@ -81,12 +81,12 @@ func TestViewsShareOneSurface(t *testing.T) {
 	p := &th.Dark
 	for name, pane := range map[string]layout.Node{"files": s.treePane(160, true), "agents": s.sessionsPane(160, true)} {
 		c := pane.(layout.Col)
-		if c.Box != paneBox || c.Box.Flat != layout.SideNone || c.Children[0].(layout.Row).Box.Fill != layout.FillNone {
+		if c.Box != s.paneBox() || c.Box.Fill != layout.FillShade || c.Box.Flat != layout.SideNone || c.Children[0].(layout.Row).Box.Fill != layout.FillNone {
 			t.Errorf("%s: %+v", name, c.Box)
 		}
 	}
 	editor := s.editorPane(true, p).(layout.Col)
-	if surface := editor.Children[1].(layout.Col); surface.Box != underTabs || underTabs.Fill != paneBox.Fill {
+	if surface := editor.Children[1].(layout.Col); surface.Box != s.underTabs() || s.underTabs().Fill != s.paneBox().Fill {
 		t.Errorf("editor: %+v", surface.Box)
 	}
 	// The caret's line stands out from a translucent dark editor.

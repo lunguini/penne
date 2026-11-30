@@ -249,7 +249,7 @@ func (s *State) treePane(frameW int, g bool) layout.Node {
 	default:
 		rows = s.treeRowNodes(g, focused)
 	}
-	return layout.Col{NodeBase: layout.NodeBase{ID: idTreePane, W: w, Box: paneBox}, Children: []layout.Node{
+	return layout.Col{NodeBase: layout.NodeBase{ID: idTreePane, W: w, Box: s.paneBox()}, Children: []layout.Node{
 		kit.PaneHeader{Title: s.filesTitle(), Bare: true, Active: focused, Actions: []layout.Node{
 			kit.Action{ID: idAddFolder, Icon: layout.IconPlus, Glyph: "+", Tooltip: "Add a folder of another project"}.Layout(),
 		}}.Layout(),
@@ -412,7 +412,7 @@ func (s *State) editorPane(g bool, p *theme.Palette) layout.Node {
 
 func (s *State) sessionsPane(frameW int, g bool) layout.Node {
 	w := layout.Fixed(s.sessionsWidth(frameW))
-	return layout.Col{NodeBase: layout.NodeBase{ID: idSessionsPane, W: w, Box: paneBox}, Children: []layout.Node{
+	return layout.Col{NodeBase: layout.NodeBase{ID: idSessionsPane, W: w, Box: s.paneBox()}, Children: []layout.Node{
 		sectionTitle("Agents", s.focused() == PaneSessions),
 		s.agentsBody(g),
 	}}
@@ -435,12 +435,26 @@ func emptyState(title, hint string, inline bool, actions ...layout.Node) layout.
 }
 
 // paneBox is the one surface of every view (files, editor, agents,
-// terminals): the window's ground, shaded. underTabs is it below a strip of
-// tabs, which stand on its top.
-var (
-	paneBox   = layout.Box{Fill: layout.FillShade, Round: true, Tight: true}
-	underTabs = layout.Box{Fill: layout.FillShade, Round: true, Flat: layout.SideTop}
-)
+// terminals). underTabs is it below a strip of tabs, which stand on its top.
+func (s *State) paneBox() layout.Box {
+	return layout.Box{Fill: s.paneFill(), Round: true, Tight: true}
+}
+
+func (s *State) underTabs() layout.Box {
+	return layout.Box{Fill: s.paneFill(), Round: true, Flat: layout.SideTop}
+}
+
+// paneFill is the panes' surface: Penne's own look, the window's ground
+// shaded, in Flatte's theme and whenever the window is translucent (the
+// shade darkens the blur); a chosen theme's own content surface otherwise,
+// so the editor sits on the ground its scheme was made for.
+func (s *State) paneFill() layout.Fill {
+	a := s.settings.shownAppearance()
+	if _, themed := baseTheme(a); themed && !a.Translucent {
+		return layout.FillContent
+	}
+	return layout.FillShade
+}
 
 // hrule separates the bars of one pane: a hairline in
 // the theme's separator colour in a window, nothing in a terminal.

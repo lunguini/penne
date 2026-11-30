@@ -81,6 +81,24 @@ func TestDesignReviewSnapshots(t *testing.T) {
 			s.focus.Select(int(PaneEditor))
 			return s
 		}},
+		{"main-gruvbox", func(t *testing.T) *State {
+			s := testScannedState(t, copyFixture(t), "cmd/demo/main.go")
+			s.settings.cfg.Appearance.Theme = "gruvbox"
+			return s
+		}},
+		{"main-solarized", func(t *testing.T) *State {
+			s := testScannedState(t, copyFixture(t), "cmd/demo/main.go")
+			s.settings.cfg.Appearance.Theme = "solarized"
+			return s
+		}},
+		{"settings-theme-catppuccin", func(t *testing.T) *State {
+			s := testScannedState(t, copyFixture(t), "README.md")
+			s.settings.cfg.Appearance.Theme = "catppuccin"
+			s.openTab(settingsTab, true, flatte.Effects[State]{})
+			s.focus.Select(int(PaneEditor))
+			s.settings.choiceOpen, s.settings.choiceIndex = keyTheme, 3
+			return s
+		}},
 		{"find", func(t *testing.T) *State {
 			s := testScannedState(t, copyFixture(t), "cmd/demo/main.go")
 			s.openFind(false, flatte.Effects[State]{})
@@ -107,7 +125,14 @@ func TestDesignReviewSnapshots(t *testing.T) {
 				s := surface.show(t)
 				a := App(s)
 				a.Init = func(*State, flatte.Effects[State]) {}
-				img, err := window.Snapshot(a, window.Options{Width: 120, Height: 44, Theme: &th}, 2)
+				opts := window.Options{Width: 120, Height: 44, Theme: &th}
+				if s.settings.cfg.Appearance.Theme != "" { // the frame's theme, as the app runs: no window theme over it
+					opts.Theme, opts.Appearance = nil, flatte.AppearanceLight
+					if theme == "dark" {
+						opts.Appearance = flatte.AppearanceDark
+					}
+				}
+				img, err := window.Snapshot(a, opts, 2)
 				if err != nil {
 					t.Fatal(err)
 				}

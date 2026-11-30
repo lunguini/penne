@@ -40,6 +40,9 @@ type Appearance struct {
 	// Density is the spacing and component sizes: DensityCompact,
 	// DensityComfortable, or "" (regular; unknown values read as it).
 	Density string `json:"density,omitempty"`
+	// Theme is a built-in color theme by name (theme.ByName: "solarized",
+	// "gruvbox", …; "" and unknown names are Flatte's own).
+	Theme string `json:"theme,omitempty"`
 	// FontSize is the interface text size in points and CodeFontSize the
 	// editor's and terminals' (0: the design's own; kept within
 	// MinFontSize..MaxFontSize).

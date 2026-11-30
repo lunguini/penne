@@ -201,10 +201,10 @@ func (v paneView) editorPane(g bool, p *theme.Palette) layout.Node {
 		content = code
 	}
 
-	kids, surface := []layout.Node{}, paneBox
+	kids, surface := []layout.Node{}, v.state.paneBox()
 	var strip layout.Node
 	if f.path != "" || len(v.pane.tabs) > 0 {
-		strip, surface = v.tabStrip(g), underTabs
+		strip, surface = v.tabStrip(g), v.state.underTabs()
 		if v.findShown() {
 			kids = append(kids, s.findBar(g), hrule(g))
 		}

@@ -71,6 +71,7 @@ func (s *State) settingsGroupW() int {
 const (
 	keyTranslucent       = "appearance.translucent"
 	keyDensity           = "appearance.density"
+	keyTheme             = "appearance.theme"
 	keyTextSize          = "appearance.textSize"
 	keyCodeSize          = "appearance.codeSize"
 	keyFont              = "appearance.font"
@@ -485,6 +486,12 @@ func (s *State) settingsClick(m flatte.MouseEvent, fx flatte.Effects[State]) boo
 			return true
 		}
 		c.Appearance.Density = densityOptions[i].value
+	case keyTheme:
+		v, ok := optionValue(option, themeOptions)
+		if !ok {
+			return true
+		}
+		c.Appearance.Theme = v
 	case keyTextSize + smallerSuffix, keyTextSize + largerSuffix, keyCodeSize + smallerSuffix, keyCodeSize + largerSuffix:
 		if st.field != "" {
 			s.commitField(fx)
@@ -735,6 +742,14 @@ func (s *State) choiceSelection(key string) (count, selected int, ok bool) {
 				break
 			}
 		}
+	case keyTheme:
+		count, selected = len(themeOptions), 0
+		for i, option := range themeOptions {
+			if option.value == strings.ToLower(strings.TrimSpace(s.settings.cfg.Appearance.Theme)) { // unknown: Flatte's
+				selected = i
+				break
+			}
+		}
 	case keyTermSpacing:
 		count, selected = len(lineSpacingOptions), -1
 		for i, option := range lineSpacingOptions {
@@ -806,8 +821,9 @@ func (s *State) settingsLayout(g, compact bool) layout.Node {
 		}
 		return seg.Layout()
 	}
-	pick := func(key, cur string, opts []appearanceOption) layout.Node {
-		seg := kit.Segmented{ID: setPrefix + key, Selected: 1, Open: st.choiceOpen == key, Highlighted: st.choiceIndex} // unknown: regular
+	// pick is a choice's dropdown; an unknown value shows as opts[unknown].
+	pick := func(key, cur string, opts []appearanceOption, unknown int) layout.Node {
+		seg := kit.Segmented{ID: setPrefix + key, Selected: unknown, Open: st.choiceOpen == key, Highlighted: st.choiceIndex}
 		for i, o := range opts {
 			seg.Options = append(seg.Options, o.label)
 			if o.value == cur {
@@ -849,10 +865,14 @@ func (s *State) settingsLayout(g, compact bool) layout.Node {
 	a, e, tm, ag := &st.cfg.Appearance, &st.cfg.Editor, &st.cfg.Terminal, &st.cfg.Agents
 	lead, rest := s.moreSettings()
 	defs := append(slices.Clip(lead), []settingDef{ // never into lead's spare room
+		{key: keyTheme, group: "appearance", section: "Window", name: "Theme", about: "The colors of the whole window: Flatte's own, or a well-known scheme, each in light and dark.",
+			control: func() layout.Node {
+				return pick(keyTheme, strings.ToLower(strings.TrimSpace(a.Theme)), themeOptions, 0)
+			}, changed: a.Theme != "", reset: func() { a.Theme = "" }},
 		{key: keyTranslucent, group: "appearance", section: "Window", name: "Translucent sidebars", about: "The files and agents panes and the header show what is behind the window, blurred (macOS window).",
 			control: func() layout.Node { return toggle(keyTranslucent, a.Translucent) }, changed: a.Translucent, reset: func() { a.Translucent = false }},
 		{key: keyDensity, group: "appearance", section: "Window", name: "Density", about: "How much room the panes, rows and controls take (window).",
-			control: func() layout.Node { return pick(keyDensity, a.Density, densityOptions) }, changed: a.Density != "", reset: func() { a.Density = "" }},
+			control: func() layout.Node { return pick(keyDensity, a.Density, densityOptions, 1) }, changed: a.Density != "", reset: func() { a.Density = "" }},
 		{key: keyFont, group: "appearance", section: "Text", name: "Interface font", about: "A font family installed on this Mac. Empty: the system font.",
 			control: func() layout.Node { return fontField(keyFont, st.font) }, changed: a.Font != "", reset: func() { a.Font = "" }},
 		{key: keyTextSize, group: "appearance", section: "Text", name: "Interface text size", about: "Menus, panes, tabs and settings. " + sizes + formatPoints(defaultTextPoints()) + " by default, window).",

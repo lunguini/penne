@@ -20,7 +20,31 @@ var densityOptions = []appearanceOption{
 	{"Compact", config.DensityCompact}, {"Regular", ""}, {"Comfortable", config.DensityComfortable},
 }
 
-// themeFor is the design for a: Flatte's default with the density's
+// themeOptions are the Theme choices, Flatte's built-ins in their order;
+// Flatte's own saves nothing.
+var themeOptions = func() []appearanceOption {
+	var out []appearanceOption
+	for _, n := range theme.Builtin() {
+		v := n.Name
+		if v == "flatte" {
+			v = ""
+		}
+		out = append(out, appearanceOption{strings.ToUpper(n.Name[:1]) + n.Name[1:], v})
+	}
+	return out
+}()
+
+// baseTheme is the built-in theme a names, with Penne's shipped fonts;
+// the default for "" and a name Flatte does not know.
+func baseTheme(a config.Appearance) (theme.Theme, bool) {
+	th, ok := theme.ByName(a.Theme)
+	if !ok || strings.TrimSpace(a.Theme) == "" || th == theme.Default() {
+		return defaultTheme, false
+	}
+	return withShippedFonts(th), true
+}
+
+// themeFor is the design for a: the chosen theme with the density's
 // spacing and sizes, the interface type scaled so body text is the chosen
 // size, code at its own size, and the chosen fonts; nil when all are the
 // defaults (the frame keeps the default design).
@@ -40,10 +64,11 @@ func themeFor(a config.Appearance) *theme.Theme {
 		code = pt / defaultCodePoints()
 	}
 	font, mono := strings.TrimSpace(a.Font), strings.TrimSpace(a.CodeFont)
-	if d == theme.Regular && ui == 1 && code == 1 && font == "" && mono == "" {
+	base, themed := baseTheme(a)
+	if d == theme.Regular && ui == 1 && code == 1 && font == "" && mono == "" && !themed {
 		return nil
 	}
-	th := defaultTheme.With(theme.Seeds{Density: d})
+	th := base.With(theme.Seeds{Density: d})
 	for _, spec := range []*theme.TextSpec{&th.Type.PageTitle, &th.Type.Title, &th.Type.Body, &th.Type.Meta, &th.Type.Caption} {
 		scaleSpec(spec, ui)
 	}

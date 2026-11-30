@@ -81,7 +81,7 @@ func (s *State) toolClick(m flatte.MouseEvent, fx flatte.Effects[State]) bool {
 // bar's foot, each highlighted while it shows.
 func (s *State) toolBar(left bool) layout.Node {
 	button := func(t tool) layout.Node {
-		return railButton(toolPrefix+t.id, t.icon, t.label+"  "+s.chord(t.cmd), t.open(s))
+		return s.railButton(toolPrefix+t.id, t.icon, t.label+"  "+s.chord(t.cmd), t.open(s))
 	}
 	var top, foot []layout.Node
 	for _, t := range tools {
@@ -93,7 +93,7 @@ func (s *State) toolBar(left bool) layout.Node {
 		}
 	}
 	if left { // the gear, as in IntelliJ and VS Code
-		foot = append(foot, railButton(idOpenSettings, layout.IconGear, "Settings  "+s.chord(mSettings), s.settingsShown()))
+		foot = append(foot, s.railButton(idOpenSettings, layout.IconGear, "Settings  "+s.chord(mSettings), s.settingsShown()))
 	}
 	kids := slices.Concat(top, []layout.Node{layout.NewSpacer()}, foot)
 	id := idRailRight
@@ -112,11 +112,11 @@ func (s *State) toolBar(left bool) layout.Node {
 }
 
 // railButton is a side bar's button: a bare icon, on the panes' own
-// shade while its pane or page shows.
-func railButton(id string, icon layout.IconName, tip string, on bool) layout.Node {
+// surface while its pane or page shows.
+func (s *State) railButton(id string, icon layout.IconName, tip string, on bool) layout.Node {
 	fill := layout.FillNone
 	if on {
-		fill = paneBox.Fill
+		fill = s.paneFill()
 	}
 	return layout.Row{
 		NodeBase: layout.NodeBase{ID: id, W: layout.ControlSize(), H: layout.ControlSize(), Tooltip: tip, Box: layout.Box{Fill: fill, Round: true, Interactive: true}},

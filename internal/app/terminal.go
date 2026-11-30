@@ -11,6 +11,7 @@ import (
 
 	"github.com/lunguini/flatte"
 	"github.com/lunguini/flatte/flatui/layout"
+	"github.com/lunguini/flatte/theme"
 
 	"github.com/lunguini/penne/internal/term"
 )
@@ -97,7 +98,8 @@ type terminals struct {
 	list       []*terminal
 	cur        int
 	nextID     int
-	cols, rows int // the active pane's size
+	cols, rows int           // the active pane's size
+	palette    theme.Palette // what the terminals were last painted in (syncTermPalette)
 
 	hover      *terminal
 	hoverSpan  term.Span
@@ -232,7 +234,8 @@ func (s *State) startTerminal(dir, hist string, fx flatte.Effects[State]) *termi
 	}
 	in := term.NewQueue()
 	screen := term.NewScreen(cols, rows, in)
-	screen.SetPalette(*defaultTheme.Palette(s.appearance.Dark()))
+	screen.SetPalette(s.termPalette())
+	t.palette = s.termPalette()
 	tm := &terminal{id: t.nextID, screen: screen, in: in, argv: shellFor(s.settings.cfg.Terminal.Shell), dir: dir}
 	tm.screen.SetScrollback(s.settings.cfg.Terminal.ScrollbackLines())
 	t.nextID++
@@ -297,7 +300,24 @@ func (s *State) setAppearance(a flatte.Appearance) {
 		return
 	}
 	s.appearance = a
-	p := *defaultTheme.Palette(a.Dark())
+	s.syncTermPalette()
+}
+
+// termPalette is the palette terminals draw their colors in: the chosen
+// theme's, in the window's appearance.
+func (s *State) termPalette() theme.Palette {
+	th, _ := baseTheme(s.settings.shownAppearance())
+	return *th.Palette(s.appearance.Dark())
+}
+
+// syncTermPalette repaints every terminal in termPalette when it changed
+// (a theme chosen, reset or read from the settings file; the appearance).
+func (s *State) syncTermPalette() {
+	p := s.termPalette()
+	if p == s.terms.palette {
+		return
+	}
+	s.terms.palette = p
 	for _, tm := range s.terms.list {
 		if tm.screen != nil {
 			tm.screen.SetPalette(p)

@@ -223,7 +223,7 @@ func (s *State) terminalBody(pn int, tm *terminal, p *theme.Palette) layout.Node
 		sb := tm.screen.Scrollback()
 		bar.Offset, bar.Visible, bar.Total = sb-tm.back, tm.rows(), sb+tm.rows()
 	}
-	return layout.Row{NodeBase: layout.NodeBase{W: layout.Grow(1), H: layout.Grow(1), Box: underTabs}, Children: []layout.Node{
+	return layout.Row{NodeBase: layout.NodeBase{W: layout.Grow(1), H: layout.Grow(1), Box: s.underTabs()}, Children: []layout.Node{
 		layout.Col{NodeBase: layout.NodeBase{ID: ids(idTermBody), W: layout.Grow(1), H: layout.Grow(1)}, Children: []layout.Node{body}},
 		bar,
 	}}
