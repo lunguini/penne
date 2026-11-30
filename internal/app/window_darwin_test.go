@@ -1,7 +1,6 @@
 package app
 
 import (
-	"github.com/lunguini/penne/internal/agent"
 	"image"
 	"image/png"
 	"os"
@@ -11,6 +10,7 @@ import (
 	"github.com/lunguini/flatte"
 	"github.com/lunguini/flatte/window"
 
+	"github.com/lunguini/penne/internal/agent"
 	"github.com/lunguini/penne/internal/term"
 )
 
