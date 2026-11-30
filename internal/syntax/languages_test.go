@@ -51,6 +51,23 @@ func TestCommonLanguageKinds(t *testing.T) {
 				{7, "c", 0, KindParameter},
 			},
 		},
+		{
+			name: "python", lang: "python", file: "py",
+			cases: []kindExpectation{
+				{1, `"""Module docs."""`, 0, KindDocComment},
+				{2, "MAX_ITEMS", 0, KindConstant}, {2, "42", 0, KindNumber},
+				{3, "Parser", 0, KindType}, {4, `"""Parser docs."""`, 0, KindDocComment},
+				{5, "parse", 0, KindMethod}, {5, "self", 0, KindParameter}, {5, "item", 0, KindParameter}, {5, "Item", 0, KindType},
+				{5, "enabled", 0, KindParameter}, {5, "bool", 0, KindBuiltin}, {5, "str", 0, KindBuiltin},
+				{6, `"""Parse docs."""`, 0, KindDocComment}, {7, "if", 0, KindControl}, {8, "return", 0, KindControl},
+				{8, "len", 0, KindBuiltin}, {8, "item", 0, KindVariable}, {8, "name", 0, KindProperty},
+				{9, "return", 0, KindControl}, {9, "print", 0, KindBuiltin}, {9, `"ok`, 0, KindString}, {9, `\n`, 0, KindEscape},
+				{10, "# A regular comment.", 0, KindComment},
+				{11, "splat", 0, KindFunction}, {11, "args", 0, KindParameter}, {11, "kwargs", 0, KindParameter},
+				{12, "f", 0, KindVariable}, {12, "a", 0, KindParameter}, {12, "b", 0, KindParameter},
+				{13, "f", 0, KindFunction}, {13, "key", 0, KindProperty},
+			},
+		},
 	}
 
 	for _, tt := range tests {
