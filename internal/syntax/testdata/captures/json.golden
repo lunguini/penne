@@ -1,0 +1,18 @@
+# json captures
+4-10 string.special.key "\"name\""
+12-17 string "\"item"
+17-19 escape "\\n"
+19-20 string "\""
+24-33 string.special.key "\"enabled\""
+35-39 constant.builtin "true"
+43-50 string.special.key "\"count\""
+52-54 number "42"
+# spans
+2:2-8 kind=10 "\"name\""
+2:10-15 kind=2 "\"item"
+2:15-17 kind=3 "\\n"
+2:17-18 kind=2 "\""
+3:2-11 kind=10 "\"enabled\""
+3:13-17 kind=9 "true"
+4:2-9 kind=10 "\"count\""
+4:11-13 kind=5 "42"

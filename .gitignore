@@ -7,3 +7,4 @@ go.work.sum
 *.test
 *.out
 .gocache/
+*.golden.actual
