@@ -757,20 +757,19 @@ func (s *State) settingsLayout(g, compact bool) layout.Node {
 	st := &s.settings
 	c := st.cfg
 	// kit.Setting rows in kit.Sections: the name and what it does on the
-	// left, the control at the right.
-	// A page too narrow for a name and its control side by side stacks them.
-	narrow := s.rects[idSettingsView].W > 0 && s.rects[idSettingsView].W < settingsStackCols
+	// left, the control right-aligned in a column of its own (a row too
+	// narrow for both stacks them by itself).
 	row := func(d settingDef) layout.Node {
 		control := d.control()
-		_, small := control.(layout.Toggle) // a switch fits beside a description, but for a page cut to its narrowest
-		if d.changed {
-			// A changed setting says so, and goes back to its default.
-			reset := kit.Action{ID: setPrefix + d.key + resetSuffix, Icon: layout.IconRepeat, Glyph: "↺", Tooltip: "Reset to default"}.Layout()
-			// After the control, so the control stays put when the reset goes
-			// (a release would otherwise land on it and change it back).
-			control = layout.Row{NodeBase: layout.NodeBase{Gap: 1}, Align: layout.AlignCenter, Children: []layout.Node{control, reset}}
+		w := 0        // one column for all (switches too), so every text ends at one edge
+		if d.inline { // a short value (a shortcut), in a group of its own
+			w = settingInlineW
 		}
-		return kit.Setting{ID: setPrefix + "row:" + d.key, Name: d.name, Description: d.about, Control: control, Stacked: narrow && !d.inline && (!small || compact)}.Layout()
+		// A changed setting says so (its name in the accent) and can go back
+		// to its default; the reset's slot is kept either way, so nothing
+		// moves when it shows (and a release never lands on the control).
+		return kit.Setting{ID: setPrefix + "row:" + d.key, Name: d.name, Description: d.about, Control: control,
+			Modified: d.changed, ResetID: setPrefix + d.key + resetSuffix, ControlW: w}.Layout()
 	}
 	toggle := func(key string, on bool) layout.Node {
 		return layout.Toggle{NodeBase: layout.NodeBase{ID: setPrefix + key}, Kind: layout.ToggleSwitch, Checked: on}
@@ -1022,9 +1021,9 @@ func (s *State) openSettingsFile(reveal bool, fx flatte.Effects[State]) {
 	s.openPath(p, fx)
 }
 
-// settingsStackCols is the page's width, in columns, below which a
-// setting's control goes under its name.
-const settingsStackCols = 64
+// settingInlineW is the control column of an inline row (a shortcut's
+// chord), in points.
+const settingInlineW = 120
 
 // settingsMaxCols caps the Settings form's width, in columns.
 const settingsMaxCols = 84

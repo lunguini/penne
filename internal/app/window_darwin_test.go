@@ -103,6 +103,24 @@ func TestDesignReviewSnapshots(t *testing.T) {
 			s.settings.themeChoice.Open()
 			return s
 		}},
+		{"settings-editor", func(t *testing.T) *State {
+			s := testScannedState(t, copyFixture(t), "README.md")
+			s.openTab(settingsTab, true, flatte.Effects[State]{})
+			s.settings.group = "editor"
+			s.focus.Select(int(PaneEditor))
+			return s
+		}},
+		{"settings-editor-changed", func(t *testing.T) *State {
+			s := testScannedState(t, copyFixture(t), "README.md")
+			s.openTab(settingsTab, true, flatte.Effects[State]{})
+			s.settings.group = "editor"
+			s.settings.cfg.Editor.SoftWrap = true
+			s.settings.cfg.Appearance.CodeFontSize = 15
+			s.settings.field = keyCodeFont
+			s.hideSessions = true // room for the controls beside their text
+			s.focus.Select(int(PaneEditor))
+			return s
+		}},
 		{"agents", func(t *testing.T) *State {
 			s := testScannedState(t, copyFixture(t), "cmd/demo/main.go")
 			root := s.rootAbs()

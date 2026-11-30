@@ -10,7 +10,7 @@ require (
 	github.com/charmbracelet/x/vt v0.1.0
 	github.com/ebitengine/purego v0.11.2
 	github.com/go-git/go-git/v5 v5.19.3
-	github.com/lunguini/flatte v0.3.1-0.20261130154013-d8f607ac0175
+	github.com/lunguini/flatte v0.3.1-0.20261130154915-5d3cbd15b6ef
 	github.com/lunguini/flatte/window v0.2.1-0.20261130134622-98afacf483a0
 	github.com/odvcencio/gotreesitter v0.57.0
 	github.com/rivo/uniseg v0.4.7

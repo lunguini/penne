@@ -140,7 +140,7 @@ func TestAlwaysLanguageForExtensionAndSettingsRemoval(t *testing.T) {
 	s.settings.group = "languages"
 	d.Resize(160, 80)
 	d.Settle()
-	if !strings.Contains(frameText(d.Frame()), "Always use Python for .zz") {
+	if f := frameText(d.Frame()); !strings.Contains(f, "Always use Python for") || !strings.Contains(f, ".zz") {
 		t.Fatalf("Settings does not show the extension choice:\n%s", frameText(d.Frame()))
 	}
 	x, y = textAt(t, d, "Remove")

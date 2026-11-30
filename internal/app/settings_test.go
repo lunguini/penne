@@ -351,7 +351,7 @@ func TestLanguagesAddsAnExtension(t *testing.T) {
 	if c, _ := config.Load(path); c.LanguageExtensions[".zz"] != "python" {
 		t.Fatalf("not saved: %v", c.LanguageExtensions)
 	}
-	if !strings.Contains(frameText(d.Frame()), "Always use Python for .zz") || s.settings.addExt.Value != "" {
+	if f := frameText(d.Frame()); !strings.Contains(f, "Always use Python for") || !strings.Contains(f, ".zz") || s.settings.addExt.Value != "" {
 		t.Fatalf("not listed, or the field kept its text:\n%s", frameText(d.Frame()))
 	}
 }
