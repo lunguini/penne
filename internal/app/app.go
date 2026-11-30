@@ -365,8 +365,8 @@ func Handle(s *State, ev flatte.Event, fx flatte.Effects[State]) {
 	defer s.refreshDiffs(fx)                                    // diffs follow edits to their files
 	defer s.followProject(fx)                                   // the window turns to the project chosen
 	defer s.revealTabs()                                        // the shown tabs stay in view
+	defer s.syncMarkdown(fx, false)                             // rendered Markdown follows its text after pane loads
 	defer s.loadPanes(fx)                                       // every pane's file loads, however it came to show
-	defer s.syncMarkdown(fx)                                    // rendered Markdown follows its text (after the loads)
 	defer s.syncTermPalette()                                   // terminals take the theme however it changed
 	switch e := ev.(type) {
 	case flatte.AppearanceEvent:

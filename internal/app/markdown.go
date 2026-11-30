@@ -40,10 +40,15 @@ const (
 	actFollowLink     = "md.follow"
 )
 
+// markdownSyncLimit bounds parsing and fenced-code highlighting on the
+// event loop. Only an explicit pre-frame snapshot bypasses it.
+const markdownSyncLimit = 8 << 10
+
 // mdDoc is a file's text, parsed, as of a version of it.
 type mdDoc struct {
 	version uint64
 	doc     markdown.Doc
+	pending bool
 }
 
 // mdImage is a picture a rendered file shows: loading, loaded (img),
@@ -107,56 +112,40 @@ func (s *State) markdownItem() flatte.MenuItem {
 	return item
 }
 
-// ShowRendered shows the open Markdown file rendered and reads its local
-// pictures now. Remote pictures load from syncMarkdown's loop effect.
+// ShowRendered prepares a rendered preview before the snapshot's first frame.
 func (s *State) ShowRendered() {
 	if !s.canPreview() {
 		return
 	}
 	s.activePane().shownTabRef().rendered = true
-	f := s.currentFile().openFile
-	d := markdown.Parse(f.doc.Text().String())
-	s.mdDocs = map[string]*mdDoc{f.path: {version: f.doc.Version(), doc: d}}
-	s.readMarkdownImagesDoc(f.path, d)
+	s.syncMarkdown(flate.Effects[State]{}, true)
 }
 
-func (s *State) readMarkdownImages(file string, bs []markdown.Block) {
-	for _, b := range bs {
-		if key, remote, ok := s.markdownImageKey(file, b.Src); b.Kind == markdown.Image && ok && !remote {
-			img, _ := readImage(key)
-			if s.mdImages == nil {
-				s.mdImages = map[string]*mdImage{}
-			}
-			s.mdImages[key] = &mdImage{img: img, done: true}
-		}
-		s.readMarkdownImages(file, b.Blocks)
-		for _, it := range b.Items {
-			s.readMarkdownImages(file, it.Blocks)
-		}
-	}
-}
-
-func (s *State) readMarkdownImagesDoc(file string, d markdown.Doc) {
-	s.readMarkdownImages(file, d.Blocks)
-	for _, note := range d.Footnotes {
-		s.readMarkdownImages(file, note.Blocks)
-	}
-}
-
-// markdownDoc is f's text parsed: the one kept for its version, else
-// parsed now (a frame drawn before the loop has kept one).
+// markdownDoc reads only the parse Handle prepared for f's current version.
 func (s *State) markdownDoc(f *openFile) markdown.Doc {
-	if d := s.mdDocs[f.path]; d != nil && d.version == f.doc.Version() {
+	if f == nil || !f.ready() {
+		return markdown.Doc{}
+	}
+	if d := s.mdDocs[f.path]; d != nil && !d.pending && d.version == f.doc.Version() {
 		return d.doc
 	}
-	return markdown.Parse(f.doc.Text().String())
+	return markdown.Doc{}
+}
+
+func (s *State) markdownPending(f *openFile) bool {
+	if f == nil || !f.ready() {
+		return false
+	}
+	d := s.mdDocs[f.path]
+	return d == nil || d.pending || d.version != f.doc.Version()
 }
 
 // syncMarkdown keeps every rendered tab's parse current and starts
-// loading the pictures it shows (Handle runs it after each event,
-// so View only reads).
-func (s *State) syncMarkdown(fx flatte.Effects[State]) {
+// loading the pictures it shows. Large parses run off the loop; eager is
+// only for the snapshot path, which has no event loop to receive a result.
+func (s *State) syncMarkdown(fx flatte.Effects[State], eager bool) {
 	keep := map[string]bool{}
+	keepImages := map[string]bool{}
 	for i := range s.panes {
 		v := s.paneView(i)
 		if !v.rendered() {
@@ -165,58 +154,147 @@ func (s *State) syncMarkdown(fx flatte.Effects[State]) {
 		f := v.file.openFile
 		keep[f.path] = true
 		d := s.mdDocs[f.path]
-		if d == nil || d.version != f.doc.Version() {
-			if s.mdDocs == nil {
-				s.mdDocs = map[string]*mdDoc{}
+		version := f.doc.Version()
+		if d == nil || d.version != version || (eager && d.pending) {
+			text := f.doc.Text().String()
+			if eager || len(text) <= markdownSyncLimit {
+				flatte.Cancel(fx, "markdown.parse:"+f.path)
+				if s.mdDocs == nil {
+					s.mdDocs = map[string]*mdDoc{}
+				}
+				d = &mdDoc{version: version, doc: markdown.Parse(text)}
+				s.mdDocs[f.path] = d
+			} else {
+				if s.mdDocs == nil {
+					s.mdDocs = map[string]*mdDoc{}
+				}
+				d = &mdDoc{version: version, pending: true}
+				s.mdDocs[f.path] = d
+				file, captured, name := f, text, f.path
+				flatte.Latest(fx, "markdown.parse:"+name,
+					func(ctx context.Context) (markdown.Doc, error) {
+						if err := ctx.Err(); err != nil {
+							return markdown.Doc{}, err
+						}
+						return markdown.Parse(captured), nil
+					},
+					func(s *State, parsed markdown.Doc, err error) {
+						s.acceptMarkdownParse(file, version, parsed, err, fx)
+					})
 			}
-			d = &mdDoc{version: f.doc.Version(), doc: markdown.Parse(f.doc.Text().String())}
-			s.mdDocs[f.path] = d
 		}
-		if s.line > 0 { // a window can draw pictures; a terminal shows their descriptions
-			s.loadMarkdownImages(f.path, d.doc.Blocks, fx)
-			for _, note := range d.doc.Footnotes {
-				s.loadMarkdownImages(f.path, note.Blocks, fx)
+		if d == nil || d.pending {
+			continue
+		}
+		eachMarkdownImage(d.doc, func(src string) {
+			if key, _, ok := s.markdownImageKey(f.path, src); ok {
+				keepImages[key] = true
 			}
+		})
+		if eager {
+			s.syncMarkdownImages(f.path, d.doc, fx, true)
+		} else if s.line > 0 { // a window draws pictures; a terminal shows their descriptions
+			s.syncMarkdownImages(f.path, d.doc, fx, false)
 		}
 	}
 	for p := range s.mdDocs {
 		if !keep[p] {
+			flatte.Cancel(fx, "markdown.parse:"+p)
 			delete(s.mdDocs, p)
+		}
+	}
+	for key := range s.mdImages {
+		if !keepImages[key] {
+			delete(s.mdImages, key)
 		}
 	}
 }
 
-func (s *State) loadMarkdownImages(file string, bs []markdown.Block, fx flatte.Effects[State]) {
-	for _, b := range bs {
-		if b.Kind == markdown.Image {
-			key, remote, ok := s.markdownImageKey(file, b.Src)
-			if !ok || s.mdImages[key] != nil {
-				continue
+func (s *State) acceptMarkdownParse(f *openFile, version uint64, d markdown.Doc, err error, fx flatte.Effects[State]) {
+	current := s.mdDocs[f.path]
+	if err != nil || s.files[f.path] != f || f.doc.Version() != version || !s.showsMarkdown(f) {
+		if current != nil && current.version == version {
+			delete(s.mdDocs, f.path)
+		}
+		return
+	}
+	if s.mdDocs == nil {
+		s.mdDocs = map[string]*mdDoc{}
+	}
+	s.mdDocs[f.path] = &mdDoc{version: version, doc: d}
+	if s.line > 0 {
+		s.syncMarkdownImages(f.path, d, fx, false)
+	}
+}
+
+func (s *State) showsMarkdown(f *openFile) bool {
+	for i := range s.panes {
+		v := s.paneView(i)
+		if v.rendered() && v.file.openFile == f {
+			return true
+		}
+	}
+	return false
+}
+
+func eachMarkdownImage(d markdown.Doc, visit func(string)) {
+	var blocks func([]markdown.Block)
+	blocks = func(bs []markdown.Block) {
+		for _, b := range bs {
+			if b.Kind == markdown.Image {
+				visit(b.Src)
 			}
+			blocks(b.Blocks)
+			for _, item := range b.Items {
+				blocks(item.Blocks)
+			}
+		}
+	}
+	blocks(d.Blocks)
+	for _, note := range d.Footnotes {
+		blocks(note.Blocks)
+	}
+}
+
+func (s *State) syncMarkdownImages(file string, d markdown.Doc, fx flatte.Effects[State], eager bool) {
+	eachMarkdownImage(d, func(src string) {
+		key, remote, ok := s.markdownImageKey(file, src)
+		if !ok {
+			return
+		}
+		if eager {
+			if remote {
+				return
+			}
+			img, _ := readImage(key)
 			if s.mdImages == nil {
 				s.mdImages = map[string]*mdImage{}
 			}
-			s.mdImages[key] = &mdImage{}
-			flatte.Go(fx, "markdown.image", func(ctx context.Context) (image.Image, error) {
-				if remote {
-					return s.deps.fetchMarkdownImage(ctx, key)
+			s.mdImages[key] = &mdImage{img: img, done: true}
+			return
+		}
+		if s.mdImages[key] != nil {
+			return
+		}
+		if s.mdImages == nil {
+			s.mdImages = map[string]*mdImage{}
+		}
+		s.mdImages[key] = &mdImage{}
+		imageKey, isRemote := key, remote
+		flatte.Go(fx, "markdown.image", func(ctx context.Context) (image.Image, error) {
+			if isRemote {
+				return s.deps.fetchMarkdownImage(ctx, imageKey)
+			}
+			return readImage(imageKey)
+		}, func(s *State, img image.Image, err error) {
+			if m := s.mdImages[imageKey]; m != nil {
+				m.img, m.done = img, true
+				if err != nil {
+					m.img = nil
 				}
-				return readImage(key)
-			},
-				func(s *State, img image.Image, err error) {
-					if m := s.mdImages[key]; m != nil {
-						m.img, m.done = img, true
-						if err != nil {
-							m.img = nil
-						}
-					}
-				})
-		}
-		s.loadMarkdownImages(file, b.Blocks, fx)
-		for _, it := range b.Items {
-			s.loadMarkdownImages(file, it.Blocks, fx)
-		}
-	}
+			}
+		})
+	})
 }
 
 // Image limits keep a rendered Markdown document from reading unbounded data.
@@ -350,10 +428,16 @@ func (v paneView) markdownBody(g bool, p *theme.Palette) layout.Node {
 	if mono := strings.TrimSpace(s.settings.cfg.Appearance.CodeFont); mono != "" {
 		o.MonoFont = mono
 	}
+	var content layout.Node
+	if s.markdownPending(f.openFile) {
+		content = layout.Label{Text: "Preparing preview…", Style: layout.TextStyle{Role: layout.TextSubtle}}
+	} else {
+		content = markdown.Render(s.markdownDoc(f.openFile), o)
+	}
 	return s.scrolled(layout.Scroll{
 		NodeBase: layout.NodeBase{ID: v.id(idMarkdownView), W: layout.Grow(1), H: layout.Grow(1)},
 		Child: layout.Col{NodeBase: layout.NodeBase{ID: v.id(idMarkdownContent), W: layout.Grow(1)}, Children: []layout.Node{
-			markdown.Render(s.markdownDoc(f.openFile), o),
+			content,
 		}},
 	}, glide{at: v.markdownPlace(t.mdScroll.at)})
 }
