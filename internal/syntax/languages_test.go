@@ -127,6 +127,20 @@ func TestCommonLanguageKinds(t *testing.T) {
 				{11, "return", 0, KindControl}, {11, "nil", 0, KindBuiltin},
 			},
 		},
+		{
+			name: "swift", lang: "swift", file: "swift",
+			cases: []kindExpectation{
+				{1, "/// Parser docs.", 0, KindDocComment}, {2, "Parser", 0, KindType},
+				{3, "MAX_ITEMS", 0, KindConstant}, {3, "42", 0, KindNumber},
+				{4, "name", 0, KindProperty}, {4, "String", 0, KindBuiltin},
+				{5, "parse", 0, KindMethod}, {5, "item", 0, KindParameter}, {5, "Item", 0, KindType}, {5, "enabled", 0, KindParameter}, {5, "Bool", 0, KindBuiltin}, {5, "String", 0, KindBuiltin},
+				{6, "if", 0, KindControl}, {7, "print", 0, KindBuiltin}, {7, "item", 0, KindVariable}, {7, "name", 0, KindProperty},
+				{8, "return", 0, KindControl}, {8, "uppercased", 0, KindMethod},
+				{10, "return", 0, KindControl}, {10, `"none`, 0, KindString}, {10, `\n`, 0, KindEscape},
+				{13, "helper", 0, KindFunction}, {13, "value", 0, KindParameter}, {13, "Int", 0, KindBuiltin},
+				{14, "Box", 0, KindType}, {14, "init", 0, KindMethod},
+			},
+		},
 	}
 
 	for _, tt := range tests {
