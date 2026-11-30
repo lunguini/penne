@@ -8,6 +8,7 @@ import (
 
 	"github.com/lunguini/flatte"
 	"github.com/lunguini/flatte/flatest"
+	"github.com/lunguini/penne/internal/agent"
 )
 
 func quickPaths(s *State) []string {
@@ -39,7 +40,7 @@ func TestQuickOpenFindsAndOpensAFile(t *testing.T) {
 	if len(got) != 6 || got[len(got)-1] != "logo.bin" || !s.quick.hits[len(got)-1].ignored {
 		t.Fatalf("empty query lists %v", got)
 	}
-	if !strings.Contains(frameText(d.Frame()), "Go to file") {
+	if !strings.Contains(frameText(d.Frame()), "Search project") {
 		t.Fatalf("panel not drawn:\n%s", frameText(d.Frame()))
 	}
 	typeText(d, "mgo")
@@ -159,7 +160,7 @@ func TestQuickOpenKeysAndMouse(t *testing.T) {
 	// Typing never reaches the editor or the tree while the finder is open.
 	typeText(d, "zzzz")
 	d.Settle()
-	if len(s.quick.hits) != 0 || !strings.Contains(frameText(d.Frame()), "No matching files") {
+	if len(s.quick.hits) != 0 || !strings.Contains(frameText(d.Frame()), "No matching results") {
 		t.Fatalf("no-match state: %v\n%s", quickPaths(s), frameText(d.Frame()))
 	}
 	d.Send(key(flatte.KeyEnter)) // nothing to open: stays open
@@ -190,7 +191,7 @@ func TestQuickOpenScrollsWithTheCursor(t *testing.T) {
 	t.Parallel()
 	q := quickOpen{}
 	for range 30 {
-		q.hits = append(q.hits, quickHit{})
+		q.entries = append(q.entries, quickEntry{})
 	}
 	q.move(quickRows) // to row 12: just past the window
 	if q.cursor != quickRows || q.top != 1 {
@@ -204,6 +205,223 @@ func TestQuickOpenScrollsWithTheCursor(t *testing.T) {
 	if q.cursor != 0 || q.top != 0 {
 		t.Fatalf("start: cursor %d top %d", q.cursor, q.top)
 	}
+}
+
+func TestQuickOpenFindsCommandsAndRunsThem(t *testing.T) {
+	t.Parallel()
+	d := started(t)
+	s := d.State()
+	d.Send(cmdKey('p'))
+	typeText(d, "Files")
+	d.Settle()
+	frame := frameText(d.Frame())
+	if !strings.Contains(frame, "Commands") || !strings.Contains(frame, "Files") || !strings.Contains(frame, s.chord(mToggleFiles)) {
+		t.Fatalf("command result or active shortcut missing:\n%s", frame)
+	}
+	d.Send(key(flatte.KeyEnter))
+	d.Settle()
+	if s.quick.open || !s.hideTree {
+		t.Fatalf("command did not run: launcher open=%v hideTree=%v", s.quick.open, s.hideTree)
+	}
+}
+
+func TestQuickOpenCommandModeAndReservedSymbolPrefixes(t *testing.T) {
+	t.Parallel()
+	d := started(t)
+	s := d.State()
+	d.Send(cmdKey('p', flatte.ModShift))
+	d.Settle()
+	if !s.quick.open || !strings.Contains(frameText(d.Frame()), "Commands") {
+		t.Fatalf("⇧⌘P did not open command mode:\n%s", frameText(d.Frame()))
+	}
+	d.Send(key(flatte.KeyEscape))
+	d.Send(cmdKey('p'))
+	typeText(d, "@main")
+	d.Settle()
+	if !strings.Contains(frameText(d.Frame()), "Symbols coming later") || strings.Contains(frameText(d.Frame()), "No matching files") {
+		t.Fatalf("symbol mode should show only its hint:\n%s", frameText(d.Frame()))
+	}
+	d.Send(key(flatte.KeyEscape))
+	d.Send(cmdKey('p'))
+	typeText(d, "#main")
+	d.Settle()
+	if !strings.Contains(frameText(d.Frame()), "Symbols coming later") || strings.Contains(frameText(d.Frame()), "No matching files") {
+		t.Fatalf("type-symbol mode should show only its hint:\n%s", frameText(d.Frame()))
+	}
+}
+
+func TestQuickOpenCommandPrefixShowsOnlyCommands(t *testing.T) {
+	t.Parallel()
+	d := started(t)
+	d.Send(cmdKey('p'))
+	typeText(d, ">New Terminal")
+	d.Settle()
+	frame := frameText(d.Frame())
+	if !strings.Contains(frame, "Commands") || !strings.Contains(frame, "New Terminal") || strings.Contains(frame, "Settings  ") {
+		t.Fatalf("> prefix should narrow results to commands:\n%s", frame)
+	}
+}
+
+func TestQuickOpenFindsASettingAndOpensItInSettings(t *testing.T) {
+	t.Parallel()
+	d := started(t)
+	s := d.State()
+	d.Send(cmdKey('p'))
+	typeText(d, "Line numbers")
+	d.Settle()
+	if !strings.Contains(frameText(d.Frame()), "Line numbers") {
+		t.Fatalf("setting not found:\n%s", frameText(d.Frame()))
+	}
+	d.Send(key(flatte.KeyEnter))
+	d.Settle()
+	if s.quick.open || !s.settingsShown() || s.settings.shownGroup() != "editor" || !strings.Contains(frameText(d.Frame()), "Line numbers") {
+		t.Fatalf("setting did not open in its Settings group: open=%v page=%v group=%q\n%s", s.quick.open, s.settingsShown(), s.settings.shownGroup(), frameText(d.Frame()))
+	}
+}
+
+func TestQuickOpenOpensDuplicateSettingNamesInTheChosenGroup(t *testing.T) {
+	t.Parallel()
+	d := started(t)
+	s := d.State()
+	d.Send(cmdKey('p'))
+	typeText(d, "Cursor style Terminal")
+	d.Settle()
+	if !strings.Contains(frameText(d.Frame()), "Cursor style") {
+		t.Fatal("terminal cursor setting not found")
+	}
+	d.Send(key(flatte.KeyEnter))
+	d.Settle()
+	frame := frameText(d.Frame())
+	if !s.settingsShown() || s.settings.shownGroup() != "terminal" || !strings.Contains(frame, "The terminal cursor's shape.") || strings.Contains(frame, "The text cursor's shape.") {
+		t.Fatalf("setting did not open unambiguously in Terminal: page=%v group=%q\n%s", s.settingsShown(), s.settings.shownGroup(), frame)
+	}
+}
+
+func TestQuickOpenPathResultsLeadWithFilesAndCommandEnterOpensToTheSide(t *testing.T) {
+	t.Parallel()
+	d, _ := editing(t, "README.md")
+	s := d.State()
+	d.Send(cmdKey('p'))
+	typeText(d, "cmd/demo/main.go")
+	d.Settle()
+	frame := frameText(d.Frame())
+	if !strings.Contains(frame, "Files") || !strings.Contains(frame, "main.go  cmd") {
+		t.Fatalf("path query should show file results:\n%s", frame)
+	}
+	d.Send(flatte.KeyEvent{Key: flatte.KeyEnter, Mod: flatte.ModSuper})
+	d.Settle()
+	if s.quick.open || len(s.panes) < 2 || s.currentFile().path != "cmd/demo/main.go" {
+		t.Fatalf("⌘Enter did not open to the side: open=%v panes=%d file=%q", s.quick.open, len(s.panes), s.currentFile().path)
+	}
+}
+
+func TestQuickLauncherPathQueryGroupsFilesBeforeCommands(t *testing.T) {
+	t.Parallel()
+	candidates := []quickCandidate{{path: "foo/bar.go", label: "foo/bar.go"}}
+	catalog := quickCatalog{commands: []quickCommand{{id: "x", label: "foo/bar.go", text: "foo/bar.go"}}}
+	result := rankQuickEntries(candidates, catalog, "foo/bar.go", false)
+	if len(result.entries) != 2 || result.entries[0].kind != quickEntryFile || result.entries[1].kind != quickEntryCommand {
+		t.Fatalf("path query result order = %+v", result.entries)
+	}
+}
+
+func TestQuickOpenPlaceChooserKeepsFileOnlySearch(t *testing.T) {
+	t.Parallel()
+	candidates := []quickCandidate{{path: "@main.go", label: "@main.go"}}
+	result := rankQuickEntries(candidates, quickCatalog{}, "@main", true)
+	if len(result.entries) != 1 || result.entries[0].kind != quickEntryFile || result.message != "" {
+		t.Fatalf("place picker results = %+v, message %q", result.entries, result.message)
+	}
+}
+
+func TestQuickOpenFindsAgentSessionsAsActions(t *testing.T) {
+	t.Parallel()
+	d := started(t)
+	s := d.State()
+	s.agents.sessions["session-42"] = &agent.Session{
+		ID: "session-42", Root: s.rootAbs(), Cwd: s.rootAbs(), State: agent.Working, Goal: "Fix syntax coloring",
+	}
+	d.Send(cmdKey('p'))
+	typeText(d, "Fix syntax coloring")
+	d.Settle()
+	if !strings.Contains(frameText(d.Frame()), "Actions") || !strings.Contains(frameText(d.Frame()), "Fix syntax coloring") {
+		t.Fatalf("agent session action not found:\n%s", frameText(d.Frame()))
+	}
+	d.Send(key(flatte.KeyEnter))
+	d.Settle()
+	if s.quick.open || s.focused() != PaneSessions || s.hideSessions {
+		t.Fatalf("agent session action did not open the session pane: open=%v focus=%v hidden=%v", s.quick.open, s.focused(), s.hideSessions)
+	}
+}
+
+func TestQuickOpenShowsRecentCommandsWhenEmpty(t *testing.T) {
+	t.Parallel()
+	d := started(t)
+	s := d.State()
+	s.menu(mToggleAgents, flatte.Effects[State]{})
+	d.Send(cmdKey('p'))
+	d.Settle()
+	frame := frameText(d.Frame())
+	if !strings.Contains(frame, "Recent Commands") || !strings.Contains(frame, "Agents") {
+		t.Fatalf("empty launcher should include recent commands:\n%s", frame)
+	}
+}
+
+func TestQuickLauncherCatalogCoversRegistryAndSettings(t *testing.T) {
+	t.Parallel()
+	d := started(t)
+	s := d.State()
+	s.settings.cfg.Keymap.Preset = "intellij"
+	s.resolveKeys()
+	catalog := s.quickCatalog()
+	if len(catalog.commands) != len(commands) {
+		t.Fatalf("catalog has %d commands, registry has %d", len(catalog.commands), len(commands))
+	}
+	for _, command := range commands {
+		found := false
+		for _, item := range catalog.commands {
+			if item.id == command.id {
+				found = true
+				if item.shortcut != s.chord(command.id) {
+					t.Errorf("%s shortcut = %q, want active keymap %q", command.id, item.shortcut, s.chord(command.id))
+				}
+				break
+			}
+		}
+		if !found {
+			t.Errorf("command %q missing from launcher", command.id)
+		}
+	}
+	var defs []settingDef
+	for _, def := range s.settingDefinitions() {
+		if launchable(def) {
+			defs = append(defs, def)
+		}
+	}
+	if len(catalog.settings) != len(defs) {
+		t.Fatalf("catalog has %d settings, Settings defines %d", len(catalog.settings), len(defs))
+	}
+	for _, def := range defs {
+		found := false
+		for _, item := range catalog.settings {
+			if item.def.key == def.key && item.def.group == def.group {
+				found = true
+				break
+			}
+		}
+		if !found {
+			t.Errorf("setting %s/%s missing from launcher", def.group, def.key)
+		}
+	}
+}
+
+func TestProjectLauncherTerminalGolden(t *testing.T) {
+	t.Parallel()
+	d := started(t)
+	d.Send(cmdKey('p'))
+	typeText(d, "terminal")
+	d.Settle()
+	flatest.AssertGoldenFrame(t, "testdata/launcher.golden", d.Frame())
 }
 
 func TestHighlightRuns(t *testing.T) {

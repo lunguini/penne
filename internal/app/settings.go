@@ -754,26 +754,11 @@ func (s *State) settingsPage(g bool) layout.Node {
 	return layout.Fit{Preferred: s.settingsLayout(g, false), Fallback: s.settingsLayout(g, true), MinWidth: layout.Fixed(settingsCompactBelow)}
 }
 
-// settingsLayout is the settings page, with the group list as icons alone
-// (compact) or named.
-func (s *State) settingsLayout(g, compact bool) layout.Node {
+// settingDefinitions is the Settings page's one catalogue, shared by its
+// view and the project launcher.
+func (s *State) settingDefinitions() []settingDef {
 	st := &s.settings
 	c := st.cfg
-	// kit.Setting rows in kit.Sections: the name and what it does on the
-	// left, the control right-aligned in a column of its own (a row too
-	// narrow for both stacks them by itself).
-	row := func(d settingDef) layout.Node {
-		control := d.control()
-		w := 0        // one column for all (switches too), so every text ends at one edge
-		if d.inline { // a short value (a shortcut), in a group of its own
-			w = settingInlineW
-		}
-		// A changed setting says so (its name in the accent) and can go back
-		// to its default; the reset's slot is kept either way, so nothing
-		// moves when it shows (and a release never lands on the control).
-		return kit.Setting{ID: setPrefix + "row:" + d.key, Name: d.name, Description: d.about, Control: control,
-			Modified: d.changed, ResetID: setPrefix + d.key + resetSuffix, ControlW: w}.Layout()
-	}
 	toggle := func(key string, on bool) layout.Node {
 		return layout.Toggle{NodeBase: layout.NodeBase{ID: setPrefix + key}, Kind: layout.ToggleSwitch, Checked: on}
 	}
@@ -893,6 +878,29 @@ func (s *State) settingsLayout(g, compact bool) layout.Node {
 				addExt, layout.Button{NodeBase: layout.NodeBase{ID: setPrefix + keyLanguageAdd + addPickSuffix}, Label: "Language…"},
 			}}
 		}})
+	return defs
+}
+
+// settingsLayout is the settings page, with the group list as icons alone
+// (compact) or named.
+func (s *State) settingsLayout(g, compact bool) layout.Node {
+	st := &s.settings
+	// kit.Setting rows in kit.Sections: the name and what it does on the
+	// left, the control right-aligned in a column of its own (a row too
+	// narrow for both stacks them by itself).
+	row := func(d settingDef) layout.Node {
+		control := d.control()
+		w := 0        // one column for all (switches too), so every text ends at one edge
+		if d.inline { // a short value (a shortcut), in a group of its own
+			w = settingInlineW
+		}
+		// A changed setting says so (its name in the accent) and can go back
+		// to its default; the reset's slot is kept either way, so nothing
+		// moves when it shows (and a release never lands on the control).
+		return kit.Setting{ID: setPrefix + "row:" + d.key, Name: d.name, Description: d.about, Control: control,
+			Modified: d.changed, ResetID: setPrefix + d.key + resetSuffix, ControlW: w}.Layout()
+	}
+	defs := s.settingDefinitions()
 	st.defs = defs
 
 	// The rows: the shown group's, or, while searching, every match with

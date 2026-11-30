@@ -155,6 +155,7 @@ type State struct {
 	panics                 panicState             // the caught-error alert
 	rects                  map[string]layout.Rect // laid-out panes the splitters measure
 	recent                 []string               // opened files, most recent first (quick open)
+	recentCommands         []string               // commands run in this session, most recent first
 }
 
 // New returns the state for a workspace rooted at root.
@@ -190,6 +191,19 @@ func NewScanned(root, open string) *State {
 		s.reveal(open)
 	}
 	return s
+}
+
+// ShowLauncherForSnapshot opens the launcher with query as its search text.
+// It is used by the offscreen snapshot command, which has no input loop.
+func (s *State) ShowLauncherForSnapshot(query string) {
+	s.openQuick()
+	if query == "" {
+		return
+	}
+	s.quick.query.InsertText(query)
+	result := rankQuickEntries(s.quick.candidates, s.quick.catalog, query, false)
+	s.quick.hits, s.quick.entries, s.quick.message, s.quick.rankedQ = result.hits, result.entries, result.message, query
+	s.quick.cursor, s.quick.top = 0, 0
 }
 
 // reveal expands path's folders and puts the tree cursor on it.

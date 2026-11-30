@@ -68,8 +68,11 @@ func TestAddFolderBrowsesAnotherProject(t *testing.T) {
 	if hits := rankQuick(s.quick.candidates, "theme"); len(hits) == 0 || hits[0].quickCandidate != s.quick.candidates[i] {
 		t.Errorf("hits %v", hits)
 	}
-	s.quick.hits = rankQuick(s.quick.candidates, "theme")
-	s.quick.rankedQ = ""
+	query := "deep/in/theme.txt"
+	s.quick.query.InsertText(query)
+	result := rankQuickEntries(s.quick.candidates, s.quick.catalog, query, false)
+	s.quick.hits, s.quick.entries, s.quick.message = result.hits, result.entries, result.message
+	s.quick.rankedQ = query
 	d.Send(key(flatte.KeyEnter))
 	d.Settle()
 	if s.currentFile().path != lib+"/deep/in/theme.txt" {

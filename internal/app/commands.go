@@ -14,6 +14,7 @@ import (
 // shortcut may share.
 const (
 	mGoToFile        = "file.goto"
+	mCommandPalette  = "app.commandPalette"
 	mOpen            = "file.open"
 	mOpenFolder      = "file.openFolder"
 	mAddFolder       = "file.addFolder"
@@ -92,6 +93,7 @@ type command struct {
 // the first that can act where it was pressed.
 var commands = []command{
 	{id: mGoToFile, label: "Go to File…", keys: []string{"cmd+p", "ctrl+p"}},
+	{id: mCommandPalette, label: "Command Palette", keys: []string{"cmd+shift+p", "ctrl+shift+p"}},
 	{id: mOpen, label: "Open…", keys: []string{"cmd+o", "ctrl+o"}},
 	{id: mOpenFolder, label: "Open Folder…", keys: []string{"cmd+shift+o", "ctrl+shift+o"}},
 	{id: mAddFolder, label: "Add Folder to Projects…"},

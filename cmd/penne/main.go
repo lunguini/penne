@@ -26,6 +26,7 @@ func main() {
 	tui := flag.Bool("tui", !window.Supported(), "run in the terminal instead of a window")
 	snapshot := flag.String("snapshot", "", "render the first window frame to this PNG and exit")
 	open := flag.String("open", "", "with -snapshot: file to show, relative to the project")
+	launcherQuery := flag.String("launcher-query", "", "with -snapshot: open the project launcher with this query")
 	dark := flag.Bool("dark", true, "with -snapshot: dark theme (false: light)")
 	rendered := flag.Bool("rendered", false, "with -snapshot and -open: show the Markdown file rendered")
 	width := flag.Int("width", 0, "with -snapshot: window width (default 140, minimum 80)")
@@ -38,13 +39,13 @@ func main() {
 		fmt.Println("penne", version)
 		return
 	}
-	if err := run(*tui, *snapshot, *open, *dark, *rendered, *width); err != nil {
+	if err := run(*tui, *snapshot, *open, *dark, *rendered, *width, *launcherQuery); err != nil {
 		fmt.Fprintln(os.Stderr, "penne:", err)
 		os.Exit(1)
 	}
 }
 
-func run(tui bool, snapshot, open string, dark, rendered bool, width int) error {
+func run(tui bool, snapshot, open string, dark, rendered bool, width int, launcherQuery string) error {
 	root := "."
 	if flag.NArg() > 0 {
 		root = flag.Arg(0)
@@ -68,6 +69,9 @@ func run(tui bool, snapshot, open string, dark, rendered bool, width int) error 
 		}
 		opts.Theme = &th
 		s := app.NewScanned(abs, open)
+		if launcherQuery != "" {
+			s.ShowLauncherForSnapshot(launcherQuery)
+		}
 		if rendered {
 			s.ShowRendered()
 		}

@@ -216,6 +216,7 @@ func (s *State) editMenu(id string, fx flatte.Effects[State]) {
 // menu runs a menu choice (from the bar, a toolbar button, or a shortcut).
 func (s *State) menu(id string, fx flatte.Effects[State]) {
 	s.notice = ""
+	s.rememberQuickCommand(id)
 	switch id {
 	case mGoToFile:
 		if s.activeOverlay() == overlayQuick {
@@ -223,6 +224,8 @@ func (s *State) menu(id string, fx flatte.Effects[State]) {
 		} else {
 			s.openQuick()
 		}
+	case mCommandPalette:
+		s.openQuickMode(quickCommands)
 	case mSave:
 		s.save(fx)
 	case mFind:

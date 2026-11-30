@@ -231,7 +231,8 @@ func (s *State) choosePlace(found []place) {
 		q.candidates = append(q.candidates, quickCandidate{path: p.path, label: p.path})
 		q.places[p.path] = p
 	}
-	q.hits, q.rankedQ, q.cursor, q.top = rankQuick(q.candidates, ""), "", 0, 0
+	result := rankQuickEntries(q.candidates, q.catalog, "", true)
+	q.hits, q.entries, q.message, q.rankedQ, q.cursor, q.top = result.hits, result.entries, result.message, "", 0, 0
 }
 
 // linkSearch is where a name in a terminal's output is looked for: root

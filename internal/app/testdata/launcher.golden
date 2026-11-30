@@ -1,0 +1,26 @@
+ project                                           Go to file…     ^P                        Files   Terminal   Agents
+  FILES           ╭──────────────────────────────────────────────────────────────────────────────────╮
+  ▸ build         │ terminal                                                                         │ sessions
+  ▸ cmd           │                                                                                  │
+  ▸ docs          │ Commands                                                                         │Claude Code to
+    .gitignore    │ Terminal  View  ⌘J                                                               │ claude session
+    logo.bin      │ Clear  Terminal  ⌘K                                                              │'s terminals
+    long.txt      │ Close Terminal  Terminal                                                         │th its exact
+    README.md     │ New Terminal  Terminal  ⌘T                                                       │
+                  │ Next Terminal  Terminal  ⌘]                                                      │
+                  │ Toggle Terminal Focus  View  ⌃`                                                  │t Claude Code… ]
+                  │ Previous Terminal  Terminal  ⌘[                                                  │
+                  │ Settings                                                                         │
+                  │ Terminal font  Terminal · Font                                                   │
+                  │ Terminal text size  Terminal · Font                                              │
+                  │ Bell  Terminal · Shell                                                           │
+                  │ Shell  Terminal · Shell                                                          │
+                  │ Start in  Terminal · Shell                                                       │
+                  ╰──────────────────────────────────────────────────────────────────────────────────╯
+                        │                                                                  │
+                        │                                                                  │
+                        │                                                                  │
+                        │                                                                  │
+                                                               ^P go to file   ^S save   M-d changes   Tab: switch pane
+[cursor 28,2]
+[title project — Penne]

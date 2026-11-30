@@ -68,12 +68,12 @@ func TestTreeWatchKeepsTreeAndQuickOpenPosition(t *testing.T) {
 		t.Fatalf("tree cursor=%q offset=%d", treeCursor, treeOffset)
 	}
 	d.Send(cmdKey('p'))
-	i := slices.IndexFunc(s.quick.hits, func(h quickHit) bool { return h.path == "pkg/f20.txt" })
+	i := slices.IndexFunc(s.quick.entries, func(entry quickEntry) bool { return entry.kind == quickEntryFile && entry.file.path == "pkg/f20.txt" })
 	if i < 0 {
 		t.Fatal("quick open did not list selected file")
 	}
 	s.quick.cursor, s.quick.top = i, max(i-5, 0)
-	quickPath, quickTop, query := s.quick.hits[s.quick.cursor].path, s.quick.top, s.quick.query.Value
+	quickKey, quickTop, query := s.quick.entries[s.quick.cursor].key, s.quick.top, s.quick.query.Value
 	if err := os.WriteFile(filepath.Join(root, "pkg", "aaa.txt"), nil, 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -87,8 +87,8 @@ func TestTreeWatchKeepsTreeAndQuickOpenPosition(t *testing.T) {
 	if s.tree.CursorID() != treeCursor || newAnchor != treeAnchor || !s.expanded("pkg") {
 		t.Fatalf("tree cursor=%q offset=%d anchor=%q want %q expanded=%v", s.tree.CursorID(), s.tree.Offset(), newAnchor, treeAnchor, s.expanded("pkg"))
 	}
-	if s.quick.query.Value != query || s.quick.top != quickTop || s.quick.cursor >= len(s.quick.hits) || s.quick.hits[s.quick.cursor].path != quickPath {
-		t.Fatalf("quick query=%q top=%d cursor=%d selected=%q", s.quick.query.Value, s.quick.top, s.quick.cursor, s.quick.hits[s.quick.cursor].path)
+	if s.quick.query.Value != query || s.quick.top != quickTop || s.quick.cursor >= len(s.quick.entries) || s.quick.entries[s.quick.cursor].key != quickKey {
+		t.Fatalf("quick query=%q top=%d cursor=%d selected=%q", s.quick.query.Value, s.quick.top, s.quick.cursor, s.quick.entries[s.quick.cursor].key)
 	}
 	if pins := s.tree.Pinned(); len(pins) == 0 || pins[0].ID != "pkg" {
 		t.Fatalf("sticky rows after rescan: %v", pins)
