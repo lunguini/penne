@@ -5,6 +5,8 @@ package syntax
 
 import (
 	"embed"
+	"fmt"
+	"io/fs"
 	"path/filepath"
 	"slices"
 	"sort"
@@ -205,22 +207,71 @@ type highlighter struct {
 }
 
 // queries holds Penne's own highlight queries, queries/<language>.scm.
-// An override replaces the bundled query; a file starting with "; extends"
-// appends focused captures after the bundled query so they win same-range
-// overlaps without copying the grammar's full query.
+// An override replaces the bundled query. A file whose first line is
+// "; extends" appends focused captures after the bundled query, so they
+// win same-range overlaps without copying the grammar's full query; with a
+// name, "; extends <base>", the lines of queries/<base>.scm come first.
+// A base adds only its own lines (and its bases'), never its grammar's
+// bundled query; a base no grammar is named after starts with "_".
 //
 //go:embed queries/*.scm
 var queries embed.FS
 
-// highlightQuery is the query Penne highlights e's language with.
+// highlightQuery is the query Penne highlights e's language with. A file
+// whose bases do not resolve leaves the bundled query (a test keeps every
+// shipped file resolving).
 func highlightQuery(e *grammars.LangEntry) string {
-	if q, err := queries.ReadFile("queries/" + e.Name + ".scm"); err == nil {
-		if strings.HasPrefix(string(q), "; extends\n") {
-			return e.HighlightQuery + "\n" + strings.TrimPrefix(string(q), "; extends\n")
-		}
-		return string(q)
+	q, err := composeQuery(queries, e.Name, e.HighlightQuery)
+	if err != nil {
+		return e.HighlightQuery
 	}
-	return e.HighlightQuery
+	return q
+}
+
+const extendsLine = "; extends"
+
+// composeQuery is name's query from fsys's queries/<name>.scm over the
+// grammar's bundled query.
+func composeQuery(fsys fs.FS, name, bundled string) (string, error) {
+	q, err := fs.ReadFile(fsys, "queries/"+name+".scm")
+	if err != nil {
+		return bundled, nil
+	}
+	first, _, _ := strings.Cut(string(q), "\n")
+	if first != extendsLine && !strings.HasPrefix(first, extendsLine+" ") {
+		return string(q), nil
+	}
+	own, err := queryLines(fsys, name, map[string]bool{})
+	if err != nil {
+		return "", err
+	}
+	return bundled + "\n" + own, nil
+}
+
+// queryLines is name's own lines after its "; extends" line, preceded by
+// its base's, recursively.
+func queryLines(fsys fs.FS, name string, seen map[string]bool) (string, error) {
+	if seen[name] {
+		return "", fmt.Errorf("query %s extends itself", name)
+	}
+	seen[name] = true
+	q, err := fs.ReadFile(fsys, "queries/"+name+".scm")
+	if err != nil {
+		return "", fmt.Errorf("query base %s: %w", name, err)
+	}
+	first, rest, _ := strings.Cut(string(q), "\n")
+	if first != extendsLine && !strings.HasPrefix(first, extendsLine+" ") {
+		return string(q), nil // a plain base: all of it
+	}
+	base := strings.TrimSpace(strings.TrimPrefix(first, extendsLine))
+	if base == "" {
+		return rest, nil
+	}
+	inherited, err := queryLines(fsys, base, seen)
+	if err != nil {
+		return "", err
+	}
+	return inherited + rest, nil
 }
 
 var (
