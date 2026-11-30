@@ -27,7 +27,7 @@ func TestAgentsPaneShowsReportedSessions(t *testing.T) {
 		t.Fatalf("sessions %d", len(s.agents.sessions))
 	}
 	frame := frameText(d.Frame())
-	ask, busy := strings.Index(frame, "Permission"), strings.Index(frame, "Working")
+	ask, busy := strings.Index(frame, "run the mi"), strings.Index(frame, "refactor the")
 	if ask < 0 || busy < 0 || ask > busy {
 		t.Fatalf("the waiting session is not first:\n%s", frame)
 	}

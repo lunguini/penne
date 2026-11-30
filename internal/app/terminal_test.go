@@ -143,7 +143,7 @@ func TestResumeRunsTheAgent(t *testing.T) {
 	sess := &agent.Session{ID: "s-1", Cwd: s.rootAbs(), Root: s.rootAbs(), Goal: "fix the tests", State: agent.Done}
 	s.agents.sessions["s-1"] = sess
 	d.Send(key(flatte.KeyDown)) // lay the list out
-	clickText(t, d, "Resume", 60, 160, flatte.MouseLeft, 1)
+	clickText(t, d, "▶", 60, 160, flatte.MouseLeft, 1)
 	if len(s.terms.list) != 1 || s.terms.list[0].dir != s.rootAbs() || s.terms.list[0].label != "fix the tests" {
 		t.Fatalf("terminals %d", len(s.terms.list))
 	}

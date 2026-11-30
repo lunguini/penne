@@ -23,6 +23,9 @@ const (
 	idAgentsContent   = "agents.content" // all of the list
 	idAgentName       = "agent.name"     // the name being edited
 	idAgentCopyHook   = "agents.copyhook"
+	idAgentsRows      = "agents.rows"   // the sessions, without the legend
+	idAgentsBody      = "agents.body"   // the list and the legend
+	idAgentsLegend    = "agents.legend" // what the dots' colors mean
 	agentResumePrefix = "agent.resume:"
 	agentForgetPrefix = "agent.forget:"
 )
@@ -288,28 +291,35 @@ func (s *State) agentsBody(g bool) layout.Node {
 		rows = append(rows, kit.Divider{Title: "Elsewhere", Tooltip: "Sessions running outside this workspace and Penne's terminals"}.Layout())
 		rows = append(rows, elsewhere...)
 	}
-	return s.scrolled(layout.Scroll{
+	// The legend sits at the pane's foot while the sessions leave room for
+	// it; once they need that room it goes after the last one, and the
+	// sessions take its place.
+	list := layout.Col{NodeBase: layout.NodeBase{ID: idAgentsRows, W: layout.Grow(1)}, Children: rows}
+	content := []layout.Node{list}
+	// Measured on the body, the same in both places, so it cannot flip.
+	body, room := s.rects[idAgentsBody].H, s.rects[idAgentsLegend].H
+	if room == 0 {
+		room = 2
+	}
+	below := body > 0 && s.rects[idAgentsRows].H+2*room >= body
+	if below {
+		content = append(content, legend())
+	}
+	scroll := s.scrolled(layout.Scroll{
 		NodeBase: layout.NodeBase{ID: idAgentsView, W: layout.Grow(1), H: layout.Grow(1)},
-		Child:    layout.Col{NodeBase: layout.NodeBase{ID: idAgentsContent, W: layout.Grow(1), PanePadding: true}, Children: rows},
+		Child:    layout.Col{NodeBase: layout.NodeBase{ID: idAgentsContent, W: layout.Grow(1), PanePadding: true}, Children: content},
 	}, glide{at: s.clampGlide(a.scroll.at, idAgentsView, idAgentsContent)})
+	kids := []layout.Node{scroll}
+	if !below {
+		kids = append(kids, layout.Col{NodeBase: layout.NodeBase{W: layout.Grow(1), PanePadding: true}, Children: []layout.Node{legend()}})
+	}
+	return layout.Col{NodeBase: layout.NodeBase{ID: idAgentsBody, W: layout.Grow(1), H: layout.Grow(1)}, Children: kids}
 }
 
 // agentRow is one session. On the left: what it is for, its last prompt and
 // each repo it works in. On the right: its tool and how long it has been
 // waiting, and at the bottom its state and what can be done with it.
 func (s *State) agentRow(sess *agent.Session, g bool) layout.Node {
-	// The state is a kit.Badge in the theme's status tones: attention
-	// warning, working info, errors danger, ended neutral (the badge always
-	// says the state, so color is never alone).
-	tone := kit.ToneNeutral
-	switch {
-	case sess.State == agent.Errored:
-		tone = kit.ToneDanger
-	case sess.State.Attention():
-		tone = kit.ToneWarning
-	case sess.State == agent.Working || sess.State == agent.Starting:
-		tone = kit.ToneInfo
-	}
 	ended := sess.State == agent.Done
 	title := sess.Title()
 	if title == "" {
@@ -324,16 +334,21 @@ func (s *State) agentRow(sess *agent.Session, g bool) layout.Node {
 		in.W = layout.Grow(1)
 		name = in
 	}
-	head := []layout.Node{name}
+	// The state is a dot in its status color, named in the pane's legend
+	// and the dot's tooltip.
+	head := []layout.Node{stateDot(sess.State)}
 	tm := s.terminalOf(sess)
 	if tm != nil { // the number of the terminal tab it runs in
-		head = []layout.Node{s.termNumber(tm), name}
+		head = append(head, s.termNumber(tm))
 	}
+	head = append(head, name)
 	if s.agents.renaming != sess.ID {
 		if t := ago(s.agents.clock.Sub(sess.Changed)); t != "" && (ended || sess.State.Attention()) {
 			head = append(head, layout.Label{Text: t, Style: subtle})
 		}
-		head = append(head, kit.Badge{Text: sess.State.String(), Tone: tone}.Layout())
+		if ended && resumable(sess.ID) {
+			head = append(head, kit.Action{ID: agentResumePrefix + sess.ID, Icon: layout.IconPlay, Glyph: "▶", Tooltip: "Resume: continue this session in a new terminal"}.Layout())
+		}
 		if ended {
 			head = append(head, kit.Action{ID: agentForgetPrefix + sess.ID, Icon: layout.IconClose, Glyph: "✕", Tooltip: "Remove from the list"}.Layout())
 		}
@@ -438,15 +453,8 @@ func (s *State) agentPlaces(sess *agent.Session) []layout.Node {
 	line := func(left layout.Node, right ...layout.Node) layout.Node {
 		return layout.Row{NodeBase: layout.NodeBase{Gap: 2}, Align: layout.AlignCenter, Children: append([]layout.Node{left}, right...)}
 	}
-	var resume []layout.Node
-	if ended && resumable(sess.ID) {
-		resume = append(resume, kit.Chip{ID: agentResumePrefix + sess.ID, Text: "Resume", Icon: layout.IconPlay, Glyph: "▶", Tooltip: "Continue this session in a new terminal"}.Layout())
-	}
 	if len(places) == 0 {
-		if len(resume) == 0 {
-			return nil
-		}
-		return []layout.Node{line(layout.NewSpacer(), resume...)}
+		return nil
 	}
 	var out []layout.Node
 	for i, p := range places {
@@ -479,14 +487,65 @@ func (s *State) agentPlaces(sess *agent.Session) []layout.Node {
 		}
 		var right []layout.Node
 		if tip != "" {
-			right = append(right, kit.Chip{ID: agentChangesPrefix + sess.ID + "\x00" + p.Top, Text: label, Tooltip: tip}.Layout())
-		}
-		if i == len(places)-1 {
-			right = append(right, resume...)
+			right = append(right, changesLink(agentChangesPrefix+sess.ID+"\x00"+p.Top, label, tip))
 		}
 		out = append(out, line(layout.Label{NodeBase: layout.NodeBase{W: layout.Grow(1), Tooltip: where + "  (" + tildePath(p.Top) + ")"}, Text: where, Style: subtle, Truncate: true}, right...))
 	}
 	return out
+}
+
+// changesLink is a repo line's changes: quiet text like the line's own,
+// with the hover wash under it, so a row has one strong line (its title).
+func changesLink(id, label, tip string) layout.Node {
+	return layout.Row{NodeBase: layout.NodeBase{ID: id, H: layout.Fixed(1), PadLeft: 1, PadRight: 1, NoPadding: true, Tooltip: tip, Box: layout.Box{Round: true, Interactive: true}},
+		Align: layout.AlignCenter, Children: []layout.Node{layout.Label{Text: label, Style: subtle}}}
+}
+
+// stateLegend is each state color's meaning, in the order a list sorts
+// them.
+var stateLegend = []struct {
+	color layout.TextColor
+	label string
+}{
+	{layout.ColorWarning, "Needs you"},
+	{layout.ColorSuccess, "Ready"},
+	{layout.ColorDanger, "Error"},
+	{layout.ColorInfo, "Working"},
+	{layout.ColorSecondary, "Ended"},
+}
+
+// stateColor is the dot's color for st.
+func stateColor(st agent.State) layout.TextColor {
+	switch st {
+	case agent.NeedsPermission, agent.NeedsInput:
+		return layout.ColorWarning
+	case agent.Idle:
+		return layout.ColorSuccess
+	case agent.Errored:
+		return layout.ColorDanger
+	case agent.Starting, agent.Working:
+		return layout.ColorInfo
+	}
+	return layout.ColorSecondary
+}
+
+// stateDot is a session's state as a dot in its color.
+func stateDot(st agent.State) layout.Node {
+	// The legend's glyph at the legend's size, so the two read as one.
+	return layout.Label{NodeBase: layout.NodeBase{Tooltip: st.String()}, Text: "●", Style: layout.TextStyle{Role: layout.TextMeta, Color: stateColor(st)}}
+}
+
+// legend says what the dots' colors mean, wrapping as the pane narrows.
+func legend() layout.Node {
+	var runs []layout.Run
+	for i, l := range stateLegend {
+		if i > 0 {
+			runs = append(runs, layout.Run{Text: "  ", Style: layout.TextStyle{Role: layout.TextMeta}})
+		}
+		meta := layout.TextStyle{Role: layout.TextMeta, Color: layout.ColorSecondary}
+		runs = append(runs, layout.Run{Text: "●", Style: layout.TextStyle{Role: layout.TextMeta, Color: l.color}}, layout.Run{Text: "\u00a0" + l.label, Style: meta})
+	}
+	return layout.Label{NodeBase: layout.NodeBase{ID: idAgentsLegend, W: layout.Grow(1), PadLeft: 1, PadRight: 1}, Runs: runs, Wrap: true}
 }
 
 // linkRow is a text action on a line of its own.

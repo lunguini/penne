@@ -113,13 +113,13 @@ func TestSessionsOutliveARelaunchAndResume(t *testing.T) {
 	d = launch(t, root, stateAt(dir), reports, start)
 	s := d.State()
 	text := frameText(d.Frame())
-	for _, want := range []string{"Ended", "Lexer", "Resume"} {
+	for _, want := range []string{"Ended", "Lexer", "▶"} {
 		if !strings.Contains(text, want) {
 			t.Fatalf("relaunch lacks %q:\n%s", want, text)
 		}
 	}
 	// A terminal that cannot start leaves the session ended.
-	clickText(t, d, "Resume", 60, 160, flatte.MouseLeft, 1)
+	clickText(t, d, "▶", 60, 160, flatte.MouseLeft, 1)
 	if in == nil || s.agents.sessions["s-1"].State != agent.Done {
 		t.Fatalf("state %v", s.agents.sessions["s-1"].State)
 	}
@@ -179,7 +179,7 @@ func TestSubagentsShowUnderTheirSession(t *testing.T) {
 	t.Cleanup(d.Close)
 	d.Settle()
 	text := frameText(d.Frame())
-	for _, want := range []string{"↳ Kind0", "↳ Kind7", "asks Bash", "+3 more", "Permission"} {
+	for _, want := range []string{"↳ Kind0", "↳ Kind7", "asks Bash", "+3 more"} {
 		if !strings.Contains(text, want) {
 			t.Fatalf("frame lacks %q:\n%s", want, text)
 		}
@@ -245,7 +245,7 @@ func TestListedSessionsShowWithoutHooks(t *testing.T) {
 	if near < 0 || label < near || far < label {
 		t.Fatalf("order %d %d %d:\n%s", near, label, far, text)
 	}
-	for _, want := range []string{"Working", "Needs input", "dialog open", "Connect Claude Code"} {
+	for _, want := range []string{"dialog open", "Connect Claude Code"} {
 		if !strings.Contains(text, want) {
 			t.Fatalf("lacks %q:\n%s", want, text)
 		}
@@ -325,7 +325,7 @@ func TestAgentRowButtons(t *testing.T) {
 		t.Errorf("several repos: %s", got)
 	}
 	sess = &agent.Session{ID: "a", State: agent.Done, Reported: true, Places: []agent.Place{{Top: "/x/lib", Files: 1}}}
-	if got := tips(sess); !strings.Contains(got, "Review the file this") || !strings.Contains(got, "Continue this session") {
+	if got := tips(sess) + fmt.Sprintf("%+v", s.agentRow(sess, true)); !strings.Contains(got, "Review the file this") || !strings.Contains(got, "continue this session") {
 		t.Errorf("ended: %s", got)
 	}
 	sess = &agent.Session{ID: "a", State: agent.Open, Listed: true, Places: []agent.Place{{Top: "/x/lib"}}}
@@ -345,7 +345,7 @@ func TestAgentRowIsCenteredVertically(t *testing.T) {
 	sess := &agent.Session{ID: "a", Goal: "fix it", Prompt: "and this", State: agent.Done, Reported: true, Places: []agent.Place{{Top: "/x/lib", Files: 1}}}
 	m := layout.Metrics{Column: 8, Line: 19, Step: 8, ControlHeight: 26, DefaultPadding: true}
 	rects := layout.LayoutScene(layout.Col{Children: []layout.Node{s.agentRow(sess, true), layout.NewSpacer()}}, 400, 300, m).Rects
-	row, first, last := rects[agentPrefix+"a"], rects[agentForgetPrefix+"a"], rects[agentResumePrefix+"a"]
+	row, first, last := rects[agentPrefix+"a"], rects[agentForgetPrefix+"a"], rects[agentChangesPrefix+"a\x00/x/lib"]
 	above, below := first.Y-row.Y, row.Y+row.H-last.Y-last.H
 	if above <= 0 || above != below {
 		t.Errorf("%v above, %v below", above, below)
@@ -402,5 +402,35 @@ func TestClickingAnAgentPointsAtItsTerminal(t *testing.T) {
 	s.agents.sessions["s2"].End(time.Unix(9, 0))
 	if s.terminalOf(s.agents.sessions["s2"]) != nil || fill("s2") != 0 {
 		t.Error("an ended session still has a terminal")
+	}
+}
+
+// The legend sits at the pane's foot while the sessions leave room for it,
+// and goes after the last one when they need that room.
+func TestAgentsLegendGivesWayToSessions(t *testing.T) {
+	t.Parallel()
+	root := copyFixture(t)
+	var evs []agent.Event
+	for i := range 2 {
+		evs = append(evs, hookReport("UserPromptSubmit", fmt.Sprint("s", i), "", i+1, "cwd", root, "prompt", fmt.Sprint("task ", i)))
+	}
+	d := flatest.Start(App(testState(t, root, withReports(t, evs...))), 160)
+	t.Cleanup(d.Close)
+	d.Settle()
+	d.Send(key(flatte.KeyDown))
+	s := d.State()
+	body, leg, rows := s.rects[idAgentsBody], s.rects[idAgentsLegend], s.rects[idAgentsRows]
+	if leg.Y+leg.H < body.Y+body.H-1 || leg.Y <= rows.Y+rows.H {
+		t.Fatalf("few: legend %+v, body %+v, rows %+v", leg, body, rows)
+	}
+	for i := 2; i < 30; i++ {
+		s.agents.sessions.Apply(hookReport("UserPromptSubmit", fmt.Sprint("s", i), "", i+1, "cwd", root, "prompt", fmt.Sprint("task ", i)))
+	}
+	for range 3 {
+		d.Send(key(flatte.KeyDown))
+	}
+	body, leg, rows = s.rects[idAgentsBody], s.rects[idAgentsLegend], s.rects[idAgentsRows]
+	if rows.H < body.H || leg.Y < rows.Y+rows.H {
+		t.Fatalf("many: legend %+v, body %+v, rows %+v", leg, body, rows)
 	}
 }
