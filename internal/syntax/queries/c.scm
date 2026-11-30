@@ -18,5 +18,10 @@
  (#match? @comment.documentation "^/\\*\\*|^///"))
 (escape_sequence) @string.escape
 
+; Calls: the bundled query names them as it names definitions.
+(call_expression function: (identifier) @function.call)
+(call_expression
+  function: (field_expression field: (field_identifier) @function.method.call))
+
 ((call_expression function: (identifier) @function.builtin)
  (#any-of? @function.builtin "abort" "assert" "calloc" "exit" "fclose" "fopen" "fprintf" "fscanf" "free" "malloc" "memcpy" "memmove" "memset" "printf" "realloc" "scanf" "snprintf" "sprintf" "sscanf" "strcmp" "strcpy" "strlen"))

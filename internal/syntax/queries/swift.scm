@@ -5,10 +5,11 @@
 ["return" "break" "continue" "fallthrough"] @keyword.control
 ["throw" "try" "catch" "defer"] @keyword.exception
 
-(class_body (function_declaration (simple_identifier) @method))
-(protocol_function_declaration name: (simple_identifier) @method)
-(call_expression (navigation_expression (navigation_suffix (simple_identifier) @method)))
-(init_declaration "init" @function.method)
+(init_declaration "init" @function)
+; Calls: the bundled query names them as it names definitions.
+(call_expression (simple_identifier) @function.call)
+(call_expression (navigation_expression (navigation_suffix (simple_identifier) @function.method.call)))
+(call_expression (prefix_expression (simple_identifier) @function.method.call))
 (lambda_parameter (simple_identifier) @variable.parameter)
 
 ((simple_identifier) @constant

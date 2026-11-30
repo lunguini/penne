@@ -29,7 +29,7 @@ const (
 	KindNumber
 	KindConstant
 	KindType
-	KindFunction
+	KindFunction // a function's or method's name where it is declared
 	KindBuiltin
 	KindProperty
 	KindOperator
@@ -39,7 +39,7 @@ const (
 	KindHeading
 	KindLink
 	KindControl
-	KindMethod
+	KindMethod // a function or method called: queries capture calls as @function.call or @function.method.call
 	KindVariable
 	KindParameter
 	KindDocComment
@@ -471,16 +471,15 @@ func KindOf(capture string) Kind {
 		return KindConstant
 	case "type", "constructor":
 		return KindType
-	case "function":
-		if capture == "function.method" || capture == "function.call" ||
-			strings.HasPrefix(capture, "function.method.") || strings.HasPrefix(capture, "function.call.") {
+	case "function", "method":
+		// A declaration's name is a function, method or not; a use of one
+		// is a call (KindMethod), as IntelliJ colours them.
+		if isCallCapture(capture) {
 			return KindMethod
 		}
 		return KindFunction
 	case "module", "namespace":
 		return KindNamespace
-	case "method":
-		return KindMethod
 	case "variable":
 		if capture == "variable.parameter" || strings.HasPrefix(capture, "variable.parameter.") {
 			return KindParameter
@@ -508,6 +507,17 @@ func KindOf(capture string) Kind {
 		}
 	}
 	return KindNone
+}
+
+// isCallCapture reports a capture that names a call: function.call,
+// function.method.call, method.call, and their refinements.
+func isCallCapture(capture string) bool {
+	for _, call := range [...]string{"function.call", "function.method.call", "method.call"} {
+		if capture == call || strings.HasPrefix(capture, call+".") {
+			return true
+		}
+	}
+	return false
 }
 
 // plainText reports files that are prose, whatever a grammar claims:

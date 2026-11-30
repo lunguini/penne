@@ -1,6 +1,6 @@
 ; extends
 
-(function_call function: (identifier) @function)
+(function_call function: (identifier) @function.call)
 ; The bundled builtin-type pattern loses to the later whole-type capture on
 ; the same span; repeat it after it so a builtin type keeps its color.
 ((type (identifier) @type.builtin)

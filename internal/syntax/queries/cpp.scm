@@ -5,7 +5,7 @@
 (parameter_declaration
   declarator: (reference_declarator (identifier) @variable.parameter))
 
-(function_definition
-  declarator: (function_declarator declarator: (field_identifier) @method))
 (call_expression
-  function: (field_expression field: (field_identifier) @method))
+  function: (qualified_identifier name: (identifier) @function.call))
+(call_expression
+  function: (template_function name: (identifier) @function.call))

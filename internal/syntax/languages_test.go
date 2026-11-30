@@ -1,6 +1,9 @@
 package syntax
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 type kindExpectation struct {
 	line int
@@ -24,7 +27,7 @@ func TestCommonLanguageKinds(t *testing.T) {
 				{4, "boolean", 0, KindBuiltin}, {4, "string", 0, KindBuiltin},
 				{5, "if", 0, KindControl}, {5, "return", 0, KindControl}, {5, `"no`, 0, KindString}, {5, `\n`, 0, KindEscape},
 				{6, "return", 0, KindControl}, {6, "entry", 0, KindVariable}, {6, "name", 0, KindProperty},
-				{8, "Parser", 0, KindType}, {9, "run", 0, KindMethod}, {9, "size", 0, KindParameter}, {9, "parse", 0, KindFunction},
+				{8, "Parser", 0, KindType}, {9, "run", 0, KindFunction}, {9, "size", 0, KindParameter}, {9, "parse", 0, KindMethod},
 				{11, "Color", 0, KindType}, {11, "Red", 0, KindConstant}, {11, "Green", 0, KindConstant},
 				{12, "destructure", 0, KindFunction}, {12, "a", 0, KindParameter}, {12, "b", 0, KindParameter},
 				{12, "O", 0, KindType}, {12, "c", 0, KindParameter}, {12, "rest", 0, KindParameter}, {12, "e", 0, KindParameter},
@@ -57,7 +60,7 @@ func TestCommonLanguageKinds(t *testing.T) {
 				{1, `"""Module docs."""`, 0, KindDocComment},
 				{2, "MAX_ITEMS", 0, KindConstant}, {2, "42", 0, KindNumber},
 				{3, "Parser", 0, KindType}, {4, `"""Parser docs."""`, 0, KindDocComment},
-				{5, "parse", 0, KindMethod}, {5, "self", 0, KindParameter}, {5, "item", 0, KindParameter}, {5, "Item", 0, KindType},
+				{5, "parse", 0, KindFunction}, {5, "self", 0, KindParameter}, {5, "item", 0, KindParameter}, {5, "Item", 0, KindType},
 				{5, "enabled", 0, KindParameter}, {5, "bool", 0, KindBuiltin}, {5, "str", 0, KindBuiltin},
 				{6, `"""Parse docs."""`, 0, KindDocComment}, {7, "if", 0, KindControl}, {8, "return", 0, KindControl},
 				{8, "len", 0, KindBuiltin}, {8, "item", 0, KindVariable}, {8, "name", 0, KindProperty},
@@ -65,7 +68,7 @@ func TestCommonLanguageKinds(t *testing.T) {
 				{10, "# A regular comment.", 0, KindComment},
 				{11, "splat", 0, KindFunction}, {11, "args", 0, KindParameter}, {11, "kwargs", 0, KindParameter},
 				{12, "f", 0, KindVariable}, {12, "a", 0, KindParameter}, {12, "b", 0, KindParameter},
-				{13, "f", 0, KindFunction}, {13, "key", 0, KindProperty},
+				{13, "f", 0, KindMethod}, {13, "key", 0, KindProperty},
 			},
 		},
 		{
@@ -76,7 +79,7 @@ func TestCommonLanguageKinds(t *testing.T) {
 				{3, "static", 0, KindType},
 				{4, "PI", 0, KindConstant}, {4, "f64", 0, KindBuiltin}, {4, "3.14", 0, KindNumber},
 				{5, "helper", 0, KindFunction}, {5, "value", 0, KindParameter}, {5, "i32", 0, KindBuiltin},
-				{7, "parse", 0, KindMethod}, {7, "self", 0, KindBuiltin}, {7, "item", 0, KindParameter}, {7, "enabled", 0, KindParameter},
+				{7, "parse", 0, KindFunction}, {7, "self", 0, KindBuiltin}, {7, "item", 0, KindParameter}, {7, "enabled", 0, KindParameter},
 				{7, "bool", 0, KindBuiltin}, {7, "f64", 0, KindBuiltin},
 				{8, "if", 0, KindControl}, {8, "return", 0, KindControl}, {8, "score", 0, KindProperty}, {8, "PI", 0, KindConstant},
 				{9, "println", 0, KindBuiltin}, {9, `"none`, 0, KindString}, {9, `\n`, 0, KindEscape},
@@ -88,7 +91,7 @@ func TestCommonLanguageKinds(t *testing.T) {
 			cases: []kindExpectation{
 				{1, "/** Parser docs. */", 0, KindDocComment}, {2, "Parser", 0, KindType},
 				{3, "MAX_ITEMS", 0, KindConstant}, {3, "42", 0, KindNumber}, {4, "name", 0, KindProperty}, {4, "String", 0, KindBuiltin},
-				{5, "/** Parse an item. */", 0, KindDocComment}, {6, "parse", 0, KindMethod}, {6, "size", 0, KindParameter}, {6, "item", 0, KindParameter},
+				{5, "/** Parse an item. */", 0, KindDocComment}, {6, "parse", 0, KindFunction}, {6, "size", 0, KindParameter}, {6, "item", 0, KindParameter},
 				{6, "int", 0, KindBuiltin}, {6, "String", 0, KindBuiltin},
 				{7, "if", 0, KindControl}, {7, "return", 0, KindControl}, {7, `"none`, 0, KindString}, {7, `\n`, 0, KindEscape},
 				{8, "return", 0, KindControl}, {8, "trim", 0, KindMethod}, {8, "item", 0, KindVariable},
@@ -110,7 +113,7 @@ func TestCommonLanguageKinds(t *testing.T) {
 			name: "cpp", lang: "cpp", file: "cpp",
 			cases: []kindExpectation{
 				{1, "/** Parse an item. */", 0, KindDocComment}, {2, "Item", 0, KindType}, {2, "int", 0, KindBuiltin}, {2, "value", 0, KindProperty},
-				{5, "parse", 0, KindMethod}, {5, "item", 0, KindParameter}, {5, "bool", 0, KindBuiltin}, {5, "enabled", 0, KindParameter},
+				{5, "parse", 0, KindFunction}, {5, "item", 0, KindParameter}, {5, "bool", 0, KindBuiltin}, {5, "enabled", 0, KindParameter},
 				{6, "if", 0, KindControl}, {6, "return", 0, KindControl},
 				{7, "return", 0, KindControl}, {7, "run", 0, KindMethod}, {7, `R"(raw\ntext)"`, 0, KindString},
 				{10, "grade", 0, KindFunction}, {10, "char", 0, KindBuiltin}, {10, "'A'", 0, KindString},
@@ -121,8 +124,8 @@ func TestCommonLanguageKinds(t *testing.T) {
 			name: "ruby", lang: "ruby", file: "rb",
 			cases: []kindExpectation{
 				{1, "## Parser docs.", 0, KindDocComment}, {2, "Parser", 0, KindType}, {3, "LIMIT", 0, KindConstant}, {3, "42", 0, KindNumber},
-				{4, "initialize", 0, KindMethod}, {4, "name", 0, KindParameter}, {5, "@name", 0, KindProperty}, {5, "name", 1, KindVariable},
-				{7, "greet", 0, KindMethod}, {7, "user", 0, KindParameter}, {8, "if", 0, KindControl}, {8, "user", 0, KindVariable},
+				{4, "initialize", 0, KindFunction}, {4, "name", 0, KindParameter}, {5, "@name", 0, KindProperty}, {5, "name", 1, KindVariable},
+				{7, "greet", 0, KindFunction}, {7, "user", 0, KindParameter}, {8, "if", 0, KindControl}, {8, "user", 0, KindVariable},
 				{9, "puts", 0, KindBuiltin}, {9, `"hi`, 0, KindString}, {9, `\n`, 0, KindEscape}, {9, "user", 0, KindVariable},
 				{11, "return", 0, KindControl}, {11, "nil", 0, KindBuiltin},
 			},
@@ -133,12 +136,12 @@ func TestCommonLanguageKinds(t *testing.T) {
 				{1, "/// Parser docs.", 0, KindDocComment}, {2, "Parser", 0, KindType},
 				{3, "MAX_ITEMS", 0, KindConstant}, {3, "42", 0, KindNumber},
 				{4, "name", 0, KindProperty}, {4, "String", 0, KindBuiltin},
-				{5, "parse", 0, KindMethod}, {5, "item", 0, KindParameter}, {5, "Item", 0, KindType}, {5, "enabled", 0, KindParameter}, {5, "Bool", 0, KindBuiltin}, {5, "String", 0, KindBuiltin},
+				{5, "parse", 0, KindFunction}, {5, "item", 0, KindParameter}, {5, "Item", 0, KindType}, {5, "enabled", 0, KindParameter}, {5, "Bool", 0, KindBuiltin}, {5, "String", 0, KindBuiltin},
 				{6, "if", 0, KindControl}, {7, "print", 0, KindBuiltin}, {7, "item", 0, KindVariable}, {7, "name", 0, KindProperty},
 				{8, "return", 0, KindControl}, {8, "uppercased", 0, KindMethod},
 				{10, "return", 0, KindControl}, {10, `"none`, 0, KindString}, {10, `\n`, 0, KindEscape},
 				{13, "helper", 0, KindFunction}, {13, "value", 0, KindParameter}, {13, "Int", 0, KindBuiltin},
-				{14, "Box", 0, KindType}, {14, "init", 0, KindMethod},
+				{14, "Box", 0, KindType}, {14, "init", 0, KindFunction},
 			},
 		},
 		{
@@ -147,7 +150,7 @@ func TestCommonLanguageKinds(t *testing.T) {
 				{1, "/** Parser docs. */", 0, KindDocComment},
 				{2, "Item", 0, KindType}, {2, "name", 0, KindProperty}, {2, "String", 0, KindBuiltin},
 				{3, "MAX_ITEMS", 0, KindConstant}, {3, "42", 0, KindNumber},
-				{5, "parse", 0, KindMethod}, {5, "item", 0, KindParameter}, {5, "Item", 0, KindType}, {5, "enabled", 0, KindParameter}, {5, "Boolean", 0, KindBuiltin}, {5, "String", 0, KindBuiltin},
+				{5, "parse", 0, KindFunction}, {5, "item", 0, KindParameter}, {5, "Item", 0, KindType}, {5, "enabled", 0, KindParameter}, {5, "Boolean", 0, KindBuiltin}, {5, "String", 0, KindBuiltin},
 				{6, "if", 0, KindControl}, {6, "return", 0, KindControl}, {6, `"none`, 0, KindString}, {6, `\n`, 0, KindEscape},
 				{7, "println", 0, KindBuiltin}, {7, "item", 0, KindVariable}, {7, "name", 0, KindProperty},
 				{8, "created", 0, KindVariable}, {8, "Item", 0, KindType}, {8, `"new"`, 0, KindString},
@@ -162,7 +165,7 @@ func TestCommonLanguageKinds(t *testing.T) {
 				{2, "## Print one item.", 0, KindDocComment}, {3, "MAX_ITEMS", 0, KindVariable}, {3, "42", 0, KindNumber},
 				{4, "show_item", 0, KindFunction}, {5, "item", 0, KindVariable},
 				{6, "if", 0, KindControl}, {6, "item", 0, KindVariable}, {7, "printf", 0, KindBuiltin}, {7, `"%s`, 0, KindString}, {7, `\n`, 0, KindEscape},
-				{8, "return", 0, KindControl}, {8, "0", 0, KindNumber}, {11, "show_item", 0, KindFunction},
+				{8, "return", 0, KindControl}, {8, "0", 0, KindNumber}, {11, "show_item", 0, KindMethod},
 				{12, "greet", 0, KindFunction}, {12, "name", 0, KindVariable}, {12, "echo", 0, KindBuiltin}, {12, "hi", 0, KindString},
 			},
 		},
@@ -211,7 +214,7 @@ func TestCommonLanguageKinds(t *testing.T) {
 				{1, "--! SQL docs", 0, KindDocComment}, {2, "CREATE", 0, KindKeyword}, {2, "TABLE", 0, KindKeyword},
 				{2, "items", 0, KindType},
 				{3, "id", 0, KindProperty}, {3, "INTEGER", 0, KindBuiltin}, {4, "name", 0, KindProperty}, {4, "TEXT", 0, KindBuiltin},
-				{6, "SELECT", 0, KindKeyword}, {6, "COUNT", 0, KindFunction}, {6, "id", 0, KindVariable}, {6, "FROM", 0, KindKeyword}, {6, "items", 0, KindType},
+				{6, "SELECT", 0, KindKeyword}, {6, "COUNT", 0, KindMethod}, {6, "id", 0, KindVariable}, {6, "FROM", 0, KindKeyword}, {6, "items", 0, KindType},
 				{6, "WHERE", 0, KindKeyword}, {6, "$1", 0, KindParameter},
 				{7, "CREATE", 0, KindKeyword}, {7, "TYPE", 0, KindKeyword}, {7, "mood", 0, KindType}, {7, "'sad'", 0, KindString},
 			},
@@ -262,4 +265,68 @@ func kindCovering(r Result, line, start, end int) Kind {
 		}
 	}
 	return KindNone
+}
+
+// TestDeclarationAndCallKinds pins one meaning for KindFunction and
+// KindMethod in every language, as IntelliJ colours them: a function's or
+// method's name where it is declared is KindFunction, and any call (a
+// plain function's or a method's) is KindMethod.
+func TestDeclarationAndCallKinds(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		lang, path, src string
+		decls, calls    []string
+	}{
+		{"go", "a.go", "package a\nfunc helper() {}\ntype T struct{}\nfunc (T) run() { helper(); T{}.run() }",
+			[]string{"helper", "run"}, []string{"helper(", "run("}},
+		{"javascript", "a.js", "function helper() {}\nclass T { run() { helper(); this.run(); } }",
+			[]string{"helper", "run"}, []string{"helper(", "run("}},
+		{"typescript", "a.ts", "function helper(): void {}\nclass T { run(): void { helper(); this.run(); } }",
+			[]string{"helper", "run"}, []string{"helper(", "run("}},
+		{"tsx", "a.tsx", "function helper() {}\nclass T { run() { helper(); this.run(); } }",
+			[]string{"helper", "run"}, []string{"helper(", "run("}},
+		{"python", "a.py", "def helper(): pass\nclass T:\n    def run(self):\n        helper(); self.run()",
+			[]string{"helper", "run"}, []string{"helper(", "run("}},
+		{"rust", "a.rs", "fn helper() {}\nstruct T;\nimpl T { fn run(&self) { helper(); self.run(); } }",
+			[]string{"helper", "run"}, []string{"helper(", "run("}},
+		{"java", "A.java", "class T { void run() { helper(); this.run(); } }",
+			[]string{"run"}, []string{"helper(", "run("}},
+		{"c", "a.c", "void helper(void) {}\nvoid run(struct T *t) { helper(); t->run(); }",
+			[]string{"helper", "run"}, []string{"helper(", "run("}},
+		{"cpp", "a.cpp", "void helper() {}\nclass T { void run() { helper(); this->run(); } };",
+			[]string{"helper", "run"}, []string{"helper(", "run("}},
+		{"kotlin", "a.kt", "fun helper() {}\nclass T { fun run() { helper(); this.run() } }",
+			[]string{"helper", "run"}, []string{"helper(", "run("}},
+		{"swift", "a.swift", "func helper() {}\nclass T { func run() { helper(); self.run() } }",
+			[]string{"helper", "run"}, []string{"helper(", "run("}},
+		{"ruby", "a.rb", "def helper; end\nclass T\n  def run\n    self.run()\n  end\nend",
+			[]string{"helper", "run"}, []string{"run("}},
+		{"bash", "a.sh", "helper() { :; }\nhelper",
+			[]string{"helper"}, []string{"\nhelper"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.lang, func(t *testing.T) {
+			t.Parallel()
+			lines := strings.Split(tt.src, "\n")
+			r, ok := HighlightLanguage(tt.path, tt.lang, lines)
+			if !ok {
+				t.Fatalf("%s did not highlight", tt.lang)
+			}
+			check := func(at int, name string, want Kind) {
+				t.Helper()
+				line := strings.Count(tt.src[:at], "\n")
+				col := at - (strings.LastIndex(tt.src[:at], "\n") + 1)
+				if got := kindAt(r, line, col, col+len(name)); got != want {
+					t.Errorf("%s at %d:%d: kind %d, want %d (spans %v)", name, line+1, col, got, want, kinds(r, lines, line))
+				}
+			}
+			for _, d := range tt.decls { // the first occurrence is the declaration
+				check(strings.Index(tt.src, d), d, KindFunction)
+			}
+			for _, c := range tt.calls { // the last is the call
+				name := strings.Trim(c, "(\n")
+				check(strings.LastIndex(tt.src, c)+strings.Index(c, name), name, KindMethod)
+			}
+		})
+	}
 }

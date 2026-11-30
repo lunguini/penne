@@ -19,3 +19,13 @@
 
 (object_pattern (shorthand_property_identifier_pattern) @variable)
 (escape_sequence) @string.escape
+
+; Calls. The bundled queries name a definition and a call alike
+; (@function, @function.method); a call is @function.call, and an
+; upper-case callee stays the bundled constructor.
+((call_expression function: (identifier) @function.call)
+ (#not-match? @function.call "^[A-Z]"))
+(call_expression
+  function: (member_expression property: (property_identifier) @function.method.call))
+((call_expression function: (identifier) @function.builtin)
+ (#eq? @function.builtin "require"))

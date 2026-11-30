@@ -8,11 +8,15 @@
 ((identifier) @variable
  (#is? local))
 
+; Calls: the bundled query names a method called as it names a
+; definition; the definitions follow.
+(call method: (identifier) @function.method.call)
+
 ((comment) @comment.documentation
  (#match? @comment.documentation "^##"))
 
-((method name: [(identifier) (constant)] @function.method))
-((singleton_method name: [(identifier) (constant)] @function.method))
+(method name: [(identifier) (constant)] @function)
+(singleton_method name: [(identifier) (constant)] @function)
 
 (block_parameter (identifier) @variable.parameter)
 (block_parameters (identifier) @variable.parameter)

@@ -133,7 +133,7 @@ func TestKindOf(t *testing.T) {
 		"constant.character": KindString, "constant.character.escape": KindEscape, "constant.language": KindBuiltin,
 		"constant.builtin.boolean": KindBuiltin, "constant.null": KindBuiltin,
 		"type": KindType, "type.builtin": KindBuiltin, "constructor": KindType,
-		"function": KindFunction, "function.definition": KindFunction, "function.method": KindMethod, "function.method.definition": KindMethod, "function.call": KindMethod, "method": KindMethod, "function.builtin": KindBuiltin, "function.method.builtin": KindBuiltin,
+		"function": KindFunction, "function.definition": KindFunction, "function.method": KindFunction, "function.method.definition": KindFunction, "function.call": KindMethod, "method": KindFunction, "method.call": KindMethod, "function.builtin": KindBuiltin, "function.method.builtin": KindBuiltin,
 		"variable": KindVariable, "variable.member": KindProperty, "variable.other.member": KindProperty, "variable.parameter": KindParameter, "variable.parameter.reference": KindParameter, "parameter": KindParameter,
 		"variable.builtin": KindBuiltin, "constant.builtin": KindBuiltin, "module.builtin": KindBuiltin,
 		"property": KindProperty, "field": KindProperty,

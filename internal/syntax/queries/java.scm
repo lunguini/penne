@@ -5,6 +5,8 @@
 ["return" "break" "continue"] @keyword.control
 ["try" "catch" "finally" "throw"] @keyword.exception
 
+(method_invocation name: (identifier) @function.method.call)
+
 (field_declaration
   declarator: (variable_declarator name: (identifier) @property))
 ((field_declaration

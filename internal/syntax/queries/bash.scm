@@ -4,6 +4,7 @@
 ["for" "while" "until" "select"] @keyword.repeat
 ["return" "break" "continue"] @keyword.control
 
+(command_name) @function.call
 (variable_name) @variable
 (number) @number
 

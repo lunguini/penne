@@ -26,7 +26,7 @@
 107-113 keyword.control "return"
 114-121 variable.builtin "console"
 121-122 punctuation.delimiter "."
-122-125 function.method "log"
+122-125 function.method.call "log"
 125-126 punctuation.bracket "("
 126-130 variable "item"
 130-131 punctuation.delimiter "."
