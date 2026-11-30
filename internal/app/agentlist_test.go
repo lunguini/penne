@@ -405,9 +405,9 @@ func TestClickingAnAgentPointsAtItsTerminal(t *testing.T) {
 	}
 }
 
-// The legend sits at the pane's foot while the sessions leave room for it,
-// and goes after the last one when they need that room.
-func TestAgentsLegendGivesWayToSessions(t *testing.T) {
+// The legend follows the sessions in the same scroll, whether or not they
+// fill the pane.
+func TestAgentsLegendFollowsSessionsInScroll(t *testing.T) {
 	t.Parallel()
 	root := copyFixture(t)
 	var evs []agent.Event
@@ -417,11 +417,10 @@ func TestAgentsLegendGivesWayToSessions(t *testing.T) {
 	d := flatest.Start(App(testState(t, root, withReports(t, evs...))), 160)
 	t.Cleanup(d.Close)
 	d.Settle()
-	d.Send(key(flatte.KeyDown))
 	s := d.State()
 	body, leg, rows := s.rects[idAgentsBody], s.rects[idAgentsLegend], s.rects[idAgentsRows]
-	if leg.Y+leg.H < body.Y+body.H-1 || leg.Y <= rows.Y+rows.H {
-		t.Fatalf("few: legend %+v, body %+v, rows %+v", leg, body, rows)
+	if leg.Y < rows.Y+rows.H || leg.Y+leg.H >= body.Y+body.H-1 {
+		t.Fatalf("few: legend should follow the short list inside its scroll: legend %+v, body %+v, rows %+v", leg, body, rows)
 	}
 	for i := 2; i < 30; i++ {
 		s.agents.sessions.Apply(hookReport("UserPromptSubmit", fmt.Sprint("s", i), "", i+1, "cwd", root, "prompt", fmt.Sprint("task ", i)))
@@ -432,5 +431,35 @@ func TestAgentsLegendGivesWayToSessions(t *testing.T) {
 	body, leg, rows = s.rects[idAgentsBody], s.rects[idAgentsLegend], s.rects[idAgentsRows]
 	if rows.H < body.H || leg.Y < rows.Y+rows.H {
 		t.Fatalf("many: legend %+v, body %+v, rows %+v", leg, body, rows)
+	}
+}
+
+func TestAgentOpenHasItsOwnStateColor(t *testing.T) {
+	t.Parallel()
+	covered := make(map[agent.State]int)
+	for _, group := range stateLegend {
+		for _, st := range group.states {
+			covered[st]++
+			if got := stateColor(st); got != group.color {
+				t.Errorf("stateColor(%s) = %v, group %q uses %v", st, got, group.label, group.color)
+			}
+		}
+	}
+	for st := agent.Starting; st <= agent.Open; st++ {
+		if covered[st] != 1 {
+			t.Errorf("state %s belongs to %d groups", st, covered[st])
+		}
+	}
+	var open, ended *agentStateGroup
+	for i := range stateLegend {
+		switch stateLegend[i].label {
+		case "Open":
+			open = &stateLegend[i]
+		case "Ended":
+			ended = &stateLegend[i]
+		}
+	}
+	if open == nil || ended == nil || open.color == ended.color {
+		t.Fatalf("Open and Ended need distinct legend groups: Open=%+v Ended=%+v", open, ended)
 	}
 }

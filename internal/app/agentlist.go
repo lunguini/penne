@@ -291,29 +291,17 @@ func (s *State) agentsBody(g bool) layout.Node {
 		rows = append(rows, kit.Divider{Title: "Elsewhere", Tooltip: "Sessions running outside this workspace and Penne's terminals"}.Layout())
 		rows = append(rows, elsewhere...)
 	}
-	// The legend sits at the pane's foot while the sessions leave room for
-	// it; once they need that room it goes after the last one, and the
-	// sessions take its place.
+	// The legend follows the sessions in the same scroll. layout.Fit chooses
+	// by width, so keeping one vertical composition avoids a stale-height
+	// decision and a jump when the pane resizes.
 	list := layout.Col{NodeBase: layout.NodeBase{ID: idAgentsRows, W: layout.Grow(1)}, Children: rows}
-	content := []layout.Node{list}
-	// Measured on the body, the same in both places, so it cannot flip.
-	body, room := s.rects[idAgentsBody].H, s.rects[idAgentsLegend].H
-	if room == 0 {
-		room = 2
-	}
-	below := body > 0 && s.rects[idAgentsRows].H+2*room >= body
-	if below {
-		content = append(content, legend())
-	}
 	scroll := s.scrolled(layout.Scroll{
 		NodeBase: layout.NodeBase{ID: idAgentsView, W: layout.Grow(1), H: layout.Grow(1)},
-		Child:    layout.Col{NodeBase: layout.NodeBase{ID: idAgentsContent, W: layout.Grow(1), PanePadding: true}, Children: content},
+		Child: layout.Col{NodeBase: layout.NodeBase{ID: idAgentsContent, W: layout.Grow(1), PanePadding: true}, Children: []layout.Node{
+			list, legend(),
+		}},
 	}, glide{at: s.clampGlide(a.scroll.at, idAgentsView, idAgentsContent)})
-	kids := []layout.Node{scroll}
-	if !below {
-		kids = append(kids, layout.Col{NodeBase: layout.NodeBase{W: layout.Grow(1), PanePadding: true}, Children: []layout.Node{legend()}})
-	}
-	return layout.Col{NodeBase: layout.NodeBase{ID: idAgentsBody, W: layout.Grow(1), H: layout.Grow(1)}, Children: kids}
+	return layout.Col{NodeBase: layout.NodeBase{ID: idAgentsBody, W: layout.Grow(1), H: layout.Grow(1)}, Children: []layout.Node{scroll}}
 }
 
 // agentRow is one session. On the left: what it is for, its last prompt and
@@ -494,37 +482,36 @@ func (s *State) agentPlaces(sess *agent.Session) []layout.Node {
 	return out
 }
 
-// changesLink is a repo line's changes: quiet text like the line's own,
-// with the hover wash under it, so a row has one strong line (its title).
+// changesLink is a quiet, inline text action: a row has one strong line
+// (its title).
 func changesLink(id, label, tip string) layout.Node {
-	return layout.Row{NodeBase: layout.NodeBase{ID: id, H: layout.Fixed(1), PadLeft: 1, PadRight: 1, NoPadding: true, Tooltip: tip, Box: layout.Box{Round: true, Interactive: true}},
-		Align: layout.AlignCenter, Children: []layout.Node{layout.Label{Text: label, Style: subtle}}}
+	return textAction(id, label, tip, subtle, true)
 }
 
-// stateLegend is each state color's meaning, in the order a list sorts
-// them.
-var stateLegend = []struct {
-	color layout.TextColor
-	label string
-}{
-	{layout.ColorWarning, "Needs you"},
-	{layout.ColorSuccess, "Ready"},
-	{layout.ColorDanger, "Error"},
-	{layout.ColorInfo, "Working"},
-	{layout.ColorSecondary, "Ended"},
+type agentStateGroup struct {
+	states []agent.State
+	color  layout.TextColor
+	label  string
+}
+
+// stateLegend is the source for both each dot's color and the legend. Open
+// is a live but idle session with nothing known to be ready; Ended is
+// disabled, so the two states have separate neutral colors.
+var stateLegend = []agentStateGroup{
+	{[]agent.State{agent.NeedsPermission, agent.NeedsInput}, layout.ColorWarning, "Needs you"},
+	{[]agent.State{agent.Idle}, layout.ColorSuccess, "Ready"},
+	{[]agent.State{agent.Errored}, layout.ColorDanger, "Error"},
+	{[]agent.State{agent.Starting, agent.Working}, layout.ColorInfo, "Working"},
+	{[]agent.State{agent.Open}, layout.ColorSecondary, "Open"},
+	{[]agent.State{agent.Done}, layout.ColorDisabled, "Ended"},
 }
 
 // stateColor is the dot's color for st.
 func stateColor(st agent.State) layout.TextColor {
-	switch st {
-	case agent.NeedsPermission, agent.NeedsInput:
-		return layout.ColorWarning
-	case agent.Idle:
-		return layout.ColorSuccess
-	case agent.Errored:
-		return layout.ColorDanger
-	case agent.Starting, agent.Working:
-		return layout.ColorInfo
+	for _, group := range stateLegend {
+		if slices.Contains(group.states, st) {
+			return group.color
+		}
 	}
 	return layout.ColorSecondary
 }
@@ -548,10 +535,20 @@ func legend() layout.Node {
 	return layout.Label{NodeBase: layout.NodeBase{ID: idAgentsLegend, W: layout.Grow(1), PadLeft: 1, PadRight: 1}, Runs: runs, Wrap: true}
 }
 
-// linkRow is a text action on a line of its own.
+// textAction builds the quiet inline or accent row text action.
+func textAction(id, label, tip string, style layout.TextStyle, inline bool) layout.Button {
+	base := layout.NodeBase{ID: id, NoPadding: true, Tooltip: tip}
+	if inline {
+		base.H, base.PadLeft, base.PadRight = layout.Fixed(1), 1, 1
+		base.Box = layout.Box{Round: true, Interactive: true}
+	}
+	return layout.Button{NodeBase: base, Label: label, Style: style, Plain: true}
+}
+
+// linkRow is an accent text action on a line of its own.
 func linkRow(id, label, tip string) layout.Node {
 	return layout.Row{Children: []layout.Node{
-		layout.Button{NodeBase: layout.NodeBase{ID: id, NoPadding: true, Tooltip: tip}, Label: label, Style: layout.TextStyle{Color: layout.ColorAccent}, Plain: true},
+		textAction(id, label, tip, layout.TextStyle{Color: layout.ColorAccent}, false),
 		layout.NewSpacer(),
 	}}
 }
