@@ -383,7 +383,7 @@ func (v paneView) wrappedLines(p *theme.Palette, withCarets bool) string {
 		r = next
 	}
 	pal := codePaletteOf(p)
-	st := codeStyle{kinds: pal.kinds, selection: bg(p.TextSelection), match: bg(p.Match), caret: lipgloss.NewStyle().Reverse(true), tabs: v.state.tabStops()}
+	st := codeStyle{kinds: pal.kinds, selection: bg(p.TextSelection), match: bg(p.Match), caret: lipgloss.NewStyle().Reverse(true), under: underlinesOf(p), tabs: v.state.tabStops()}
 	sels := v.lineSelections(top.line, shown[len(shown)-1].line+1, withCarets)
 	cols := v.state.gutterCols(f.doc.Lines())
 	blank := strings.Repeat(" ", cols)
@@ -398,6 +398,7 @@ func (v paneView) wrappedLines(p *theme.Palette, withCarets bool) string {
 			if f.colors != nil {
 				spans = f.colors.Line(r.line)
 			}
+			spans = v.file.tokens.over(spans, r.line) // the server's kinds win where it has them
 		}
 		gst, lst := pal.gutter, st
 		if r.line == cursorLine {
@@ -408,7 +409,7 @@ func (v paneView) wrappedLines(p *theme.Palette, withCarets bool) string {
 		}
 		head := blank
 		if r.sub == 0 {
-			head = v.state.gutterText(gst, cols, r.line)
+			head = v.gutter(gst, cols, r.line, p)
 		}
 		end := len(line)
 		if r.sub+1 < len(rows) {

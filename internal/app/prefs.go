@@ -91,12 +91,19 @@ func (s *State) gutterCols(n int) int {
 	return gutterWidth(n)
 }
 
-// gutterText is line i's gutter, cols wide: its number, or the margin.
-func (s *State) gutterText(st lipgloss.Style, cols, i int) string {
+// gutterText is line i's gutter, cols wide: its number, or the margin; a
+// mark (a diagnostic's) takes the place of the space before the last.
+func (s *State) gutterText(st lipgloss.Style, cols, i int, mark string, markStyle lipgloss.Style) string {
 	if s.settings.cfg.Editor.HideLineNumbers {
-		return strings.Repeat(" ", cols)
+		if mark == "" {
+			return strings.Repeat(" ", cols)
+		}
+		return " " + markStyle.Render(mark)
 	}
-	return st.Render(fmt.Sprintf(" %*d   ", cols-4, i+1))
+	if mark == "" {
+		return st.Render(fmt.Sprintf(" %*d   ", cols-4, i+1))
+	}
+	return st.Render(fmt.Sprintf(" %*d ", cols-4, i+1)) + markStyle.Render(mark) + " "
 }
 
 // tidyForSave trims f's line ends and gives it a final line break, as

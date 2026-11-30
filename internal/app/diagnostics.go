@@ -1,0 +1,267 @@
+package app
+
+import (
+	"sort"
+
+	"github.com/lunguini/penne/internal/buffer"
+	"github.com/lunguini/penne/internal/editor"
+	"github.com/lunguini/penne/internal/lsp"
+	"github.com/lunguini/penne/internal/syntax"
+)
+
+// diagnostic is one problem on one line of a file, in byte columns of that
+// line at the version the server computed it for (from == to: a problem at
+// a point, marked in the gutter only).
+type diagnostic struct {
+	line     int
+	from, to int
+	severity lsp.Severity
+	message  string
+}
+
+// diagnostics is a file's problems for one version of its text, in line
+// order. They move with edits to the lines after them and stay on the lines
+// edited until the server publishes again, so typing does not blink them.
+type diagnostics struct {
+	items   []diagnostic
+	version int32
+}
+
+// set shows items as computed for text at version, in the text's columns.
+func (d *diagnostics) set(items []lsp.Diagnostic, text buffer.Text, version int32) {
+	d.items = d.items[:0]
+	d.version = version
+	for _, item := range items {
+		line := int(item.Range.Start.Line)
+		if line >= text.Lines() {
+			continue
+		}
+		l := text.Line(line)
+		from := lsp.ByteColumn(l, item.Range.Start.Character)
+		var to int
+		if item.Range.End.Line == item.Range.Start.Line {
+			to = lsp.ByteColumn(l, item.Range.End.Character)
+		} else {
+			to = len(l) // a multi-line problem: its first line, to the end
+		}
+		d.items = append(d.items, diagnostic{line: line, from: from, to: to, severity: item.Severity, message: item.Message})
+	}
+	sort.SliceStable(d.items, func(i, j int) bool {
+		a, b := d.items[i], d.items[j]
+		return a.line < b.line || a.line == b.line && a.from < b.from
+	})
+}
+
+// edit follows an edit to the text: problems on lines after it move with
+// them, those on a line it replaced stay on the first of them.
+func (d *diagnostics) edit(e editor.Edit) {
+	if e.Lines == 0 || len(d.items) == 0 {
+		return
+	}
+	delta := e.Lines - (e.To - e.From + 1)
+	out := d.items[:0]
+	for _, item := range d.items {
+		switch {
+		case item.line > e.To:
+			item.line += delta
+		case item.line > e.From:
+			continue
+		}
+		out = append(out, item)
+	}
+	d.items = out
+}
+
+// line is the problems on line i.
+func (d *diagnostics) line(i int) []diagnostic {
+	lo := sort.Search(len(d.items), func(k int) bool { return d.items[k].line >= i })
+	hi := lo
+	for hi < len(d.items) && d.items[hi].line == i {
+		hi++
+	}
+	return d.items[lo:hi]
+}
+
+// mark is the strongest problem on line i, if any.
+func (d *diagnostics) mark(i int) (lsp.Severity, bool) {
+	items := d.line(i)
+	if len(items) == 0 {
+		return 0, false
+	}
+	worst := items[0].severity
+	for _, item := range items[1:] {
+		if item.severity < worst {
+			worst = item.severity
+		}
+	}
+	return worst, true
+}
+
+// covering is the problem covering byte column col of line i.
+func (d *diagnostics) covering(i, col int) (diagnostic, bool) {
+	for _, item := range d.line(i) {
+		if col >= item.from && col <= item.to {
+			return item, true
+		}
+	}
+	return diagnostic{}, false
+}
+
+// at is the problem covering byte column col of line i, else the first on
+// the line.
+func (d *diagnostics) at(i, col int) (diagnostic, bool) {
+	if item, ok := d.covering(i, col); ok {
+		return item, true
+	}
+	if items := d.line(i); len(items) > 0 {
+		return items[0], true
+	}
+	return diagnostic{}, false
+}
+
+// strongest is the lowest severity among the items (0: none).
+func strongest(items []diagnostic) lsp.Severity {
+	worst := lsp.Severity(0)
+	for _, item := range items {
+		if worst == 0 || item.severity < worst {
+			worst = item.severity
+		}
+	}
+	return worst
+}
+
+// semanticTokens is what a server said about a file's identifiers, as
+// spans by line for the version they were asked for, and the line ranges
+// it answered. Edits move both; the lines an edit replaced lose their
+// coverage, so they are asked for again.
+type semanticTokens struct {
+	version int32
+	lines   map[int][]syntax.Span
+	covered [][2]int // sorted, disjoint [first, end)
+	pending bool     // a request for more is out
+}
+
+// uncovered is the first part of lines [first, end) with no answer (ok is
+// false when all of it is covered).
+func (t *semanticTokens) uncovered(first, end int) ([2]int, bool) {
+	at := first
+	for _, c := range t.covered {
+		if c[1] <= at {
+			continue
+		}
+		if c[0] >= end {
+			break
+		}
+		if c[0] > at {
+			return [2]int{at, min(c[0], end)}, true
+		}
+		if at = c[1]; at >= end {
+			return [2]int{}, false
+		}
+	}
+	if at < end {
+		return [2]int{at, end}, true
+	}
+	return [2]int{}, false
+}
+
+// merge shows tokens as the answer for lines [first, end) of version.
+func (t *semanticTokens) merge(tokens []lsp.Token, text buffer.Text, first, end int, version int32) {
+	if t.lines == nil {
+		t.lines = map[int][]syntax.Span{}
+	}
+	if t.version != version {
+		clear(t.lines)
+		t.covered = t.covered[:0]
+		t.version = version
+	}
+	for line := first; line < end; line++ {
+		delete(t.lines, line)
+	}
+	for line, spans := range lsp.Spans(tokens, text) {
+		if line >= first && line < end {
+			t.lines[line] = spans
+		}
+	}
+	t.covered = append(t.covered, [2]int{first, end})
+	sort.Slice(t.covered, func(i, j int) bool { return t.covered[i][0] < t.covered[j][0] })
+	merged := t.covered[:1]
+	for _, c := range t.covered[1:] {
+		if last := &merged[len(merged)-1]; c[0] <= last[1] {
+			last[1] = max(last[1], c[1])
+		} else {
+			merged = append(merged, c)
+		}
+	}
+	t.covered = merged
+}
+
+// edit follows an edit to the text: spans on later lines move with them,
+// those on a replaced line are dropped, as is the coverage of the lines it
+// replaced.
+func (t *semanticTokens) edit(e editor.Edit) {
+	if e.Lines == 0 {
+		return
+	}
+	delta := e.Lines - (e.To - e.From + 1)
+	lines := map[int][]syntax.Span{}
+	for line, spans := range t.lines {
+		switch {
+		case line > e.To:
+			lines[line+delta] = spans
+		case line < e.From:
+			lines[line] = spans
+		}
+	}
+	t.lines = lines
+	var covered [][2]int
+	for _, c := range t.covered {
+		switch {
+		case c[1] <= e.From:
+			covered = append(covered, c)
+		case c[0] > e.To:
+			covered = append(covered, [2]int{c[0] + delta, c[1] + delta})
+		default:
+			if c[0] < e.From {
+				covered = append(covered, [2]int{c[0], e.From})
+			}
+			if c[1] > e.To+1 {
+				covered = append(covered, [2]int{e.To + 1 + delta, c[1] + delta})
+			}
+		}
+	}
+	t.covered = covered
+}
+
+// line is the spans on line i.
+func (t *semanticTokens) line(i int) []syntax.Span { return t.lines[i] }
+
+// over layers line i's tokens over the grammar's spans base: the server's
+// kinds win where they are more specific. A plain variable is the one kind
+// that is not: a grammar that calls the identifier a property, a parameter
+// or anything else knows more (gopls, for one, reports fields and
+// receivers as variables).
+func (t *semanticTokens) over(base []syntax.Span, i int) []syntax.Span {
+	tokens := t.lines[i]
+	if len(tokens) == 0 {
+		return base
+	}
+	kept := make([]syntax.Span, 0, len(tokens))
+	for _, tok := range tokens {
+		if tok.Kind != syntax.KindVariable || !spansCover(base, tok) {
+			kept = append(kept, tok)
+		}
+	}
+	return syntax.Overlay(base, kept)
+}
+
+// spansCover reports whether a span of base with a kind of its own
+// overlaps tok.
+func spansCover(base []syntax.Span, tok syntax.Span) bool {
+	for _, b := range base {
+		if b.Start < tok.End && tok.Start < b.End && b.Kind != syntax.KindNone && b.Kind != syntax.KindVariable {
+			return true
+		}
+	}
+	return false
+}

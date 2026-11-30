@@ -13,6 +13,7 @@ import (
 	"github.com/lunguini/penne/internal/agent"
 	"github.com/lunguini/penne/internal/config"
 	"github.com/lunguini/penne/internal/diff"
+	"github.com/lunguini/penne/internal/lsp"
 	"github.com/lunguini/penne/internal/semdiff"
 	"github.com/lunguini/penne/internal/term"
 	"github.com/lunguini/penne/internal/vcs"
@@ -45,7 +46,10 @@ type deps struct {
 	readStatuses       func(context.Context, string) (string, map[string]vcs.FileState, error)
 	savePath           func(string, string, workspace.Version, workspace.FileTarget) (workspace.Saved, error)
 	moveToTrash        func(string, string) error
-	asyncFindLines     int // the largest file searched synchronously
+	asyncFindLines     int                                      // the largest file searched synchronously
+	lspServer          func(language string) (lsp.Server, bool) // the server table: the user's, then the built-in one
+	lspFind            func(command string) (string, bool)      // the server's program, on PATH or in the Go bin directories
+	lspFactory         lsp.Factory                              // starts a server process (tests: a fake over pipes)
 }
 
 func defaultDeps() deps {
@@ -88,8 +92,14 @@ func defaultDeps() deps {
 		savePath:           workspace.SavePath,
 		moveToTrash:        workspace.MoveToTrash,
 		asyncFindLines:     20_000,
+		lspServer:          builtinLanguageServer,
+		lspFind:            lsp.FindExecutable,
+		lspFactory:         lsp.StartProcess,
 	}
 }
+
+// builtinLanguageServer is the built-in server for a language.
+func builtinLanguageServer(language string) (lsp.Server, bool) { return lsp.ConfigFor(language) }
 
 func defaultURLOpener() func(context.Context, string) error {
 	name := map[string]string{"darwin": "/usr/bin/open", "linux": "xdg-open"}[runtime.GOOS]

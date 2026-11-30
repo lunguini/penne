@@ -14,6 +14,7 @@ import (
 	"github.com/lunguini/flatte/theme"
 
 	"github.com/lunguini/penne/internal/editor"
+	"github.com/lunguini/penne/internal/lsp"
 	"github.com/lunguini/penne/internal/syntax"
 )
 
@@ -69,7 +70,14 @@ type lineSel struct {
 	ranges [][2]int
 	eol    bool
 	carets []int
-	marks  [][2]int // find matches, highlighted under the selection
+	marks  [][2]int    // find matches, highlighted under the selection
+	under  []underline // a diagnostic's bytes, underlined in its severity's color
+}
+
+// underline is a diagnostic's bytes on one line.
+type underline struct {
+	from, to int
+	severity lsp.Severity
 }
 
 // lineSelections maps each visible line to its lineSel. Selections are in
@@ -87,6 +95,13 @@ func (v paneView) lineSelections(first, end int, withCarets bool) map[int]lineSe
 			ls := out[m.From.Line]
 			ls.marks = append(ls.marks, [2]int{m.From.Col, m.To.Col})
 			out[m.From.Line] = ls
+		}
+	}
+	for _, item := range v.file.diagnostics.items {
+		if item.line >= first && item.line < end && item.from < item.to {
+			ls := out[item.line]
+			ls.under = append(ls.under, underline{item.from, item.to, item.severity})
+			out[item.line] = ls
 		}
 	}
 	sels, primary := v.file.doc.Sels()
@@ -125,10 +140,30 @@ func (s *State) lineSelections(first, end int, withCarets bool) map[int]lineSel 
 type codeStyle struct {
 	kinds     map[syntax.Kind]lipgloss.Style
 	selection lipgloss.Style
-	match     lipgloss.Style // a find match's background
-	caret     lipgloss.Style // a secondary cursor's cell, where carets are cells
-	line      color.Color    // the cursor's line's background (nil: not this line)
-	tabs      editor.Tabs    // the tab stops (zero: the default)
+	match     lipgloss.Style               // a find match's background
+	caret     lipgloss.Style               // a secondary cursor's cell, where carets are cells
+	line      color.Color                  // the cursor's line's background (nil: not this line)
+	under     map[lsp.Severity]color.Color // a diagnostic's underline color, by severity
+	tabs      editor.Tabs                  // the tab stops (zero: the default)
+}
+
+// underlinesOf is the underline colors of each diagnostic severity.
+func underlinesOf(p *theme.Palette) map[lsp.Severity]color.Color {
+	return map[lsp.Severity]color.Color{
+		lsp.SeverityError:       p.Danger,
+		lsp.SeverityWarning:     p.Warning,
+		lsp.SeverityInformation: p.Info,
+		lsp.SeverityHint:        p.TextSecondary,
+	}
+}
+
+// diagnosticMark is the gutter's mark: a dot in the severity's color, as
+// the header's dirty marker is a dot in its own.
+func diagnosticMark(lsp.Severity) string { return "●" }
+
+// diagnosticStyle is the lipgloss style of a gutter mark.
+func diagnosticStyle(p *theme.Palette, severity lsp.Severity) lipgloss.Style {
+	return fg(underlinesOf(p)[severity])
 }
 
 // codeLines renders the visible slice: a right-aligned gutter, then each
@@ -149,7 +184,7 @@ func (v paneView) codeLines(p *theme.Palette, withCarets bool) string {
 		rows++ // the line the view is part way into at the bottom
 	}
 	pal := codePaletteOf(p)
-	st := codeStyle{kinds: pal.kinds, selection: bg(p.TextSelection), match: bg(p.Match), caret: lipgloss.NewStyle().Reverse(true), tabs: s.tabStops()}
+	st := codeStyle{kinds: pal.kinds, selection: bg(p.TextSelection), match: bg(p.Match), caret: lipgloss.NewStyle().Reverse(true), under: underlinesOf(p), tabs: s.tabStops()}
 	end := min(f.scroll+rows, f.doc.Lines())
 	sels := v.lineSelections(f.scroll, end, withCarets)
 	cols := s.gutterCols(f.doc.Lines())
@@ -160,6 +195,7 @@ func (v paneView) codeLines(p *theme.Palette, withCarets bool) string {
 		if f.colors != nil {
 			spans = f.colors.Line(i)
 		}
+		spans = v.file.tokens.over(spans, i) // the server's kinds win where it has them
 		gst, lst := pal.gutter, st
 		if i == cursorLine {
 			gst = pal.gutterCur
@@ -167,7 +203,7 @@ func (v paneView) codeLines(p *theme.Palette, withCarets bool) string {
 				lst.line = s.currentLine(p)
 			}
 		}
-		out = append(out, s.gutterText(gst, cols, i)+fillLine(
+		out = append(out, v.gutter(gst, cols, i, p)+fillLine(
 			shiftCells(renderLine(f.doc.Line(i), spans, sels[i], lst), f.left), lst.line, v.body.W-cols))
 	}
 	return strings.Join(out, "\n")
@@ -213,6 +249,9 @@ func renderRange(line string, from, to, col int, spans []syntax.Span, sel lineSe
 	for _, r := range sel.marks {
 		cuts = append(cuts, clamp(r[0]), clamp(r[1]))
 	}
+	for _, r := range sel.under {
+		cuts = append(cuts, clamp(r.from), clamp(r.to))
+	}
 	last := to == len(line)
 	carets := map[int]bool{}
 	for _, c := range sel.carets {
@@ -253,6 +292,12 @@ func renderRange(line string, from, to, col int, spans []syntax.Span, sel lineSe
 		case st.line != nil:
 			style, styled = style.Background(st.line), true
 		}
+		if severity, ok := underAt(sel.under, a, z); ok {
+			// A diagnostic: a curly underline in its severity's color, under
+			// the code's own color (the native window draws underlines in
+			// the text's color; see the Flatte gap in the report).
+			style, styled = style.UnderlineStyle(lipgloss.UnderlineCurly).UnderlineColor(st.under[severity]), true
+		}
 		// A secondary caret sits on the segment's first grapheme (carets are
 		// cuts); the rest of the segment is one styled run.
 		var head, run strings.Builder
@@ -289,6 +334,26 @@ func renderRange(line string, from, to, col int, spans []syntax.Span, sel lineSe
 		b.WriteString(st.selection.Render(" "))
 	}
 	return b.String()
+}
+
+// underAt is the diagnostic whose bytes [a, z) lie in, when the line has
+// one (cuts include every diagnostic's ends, so a segment is within one or
+// none). Segments touch at most one; the first wins.
+func underAt(under []underline, a, z int) (lsp.Severity, bool) {
+	for _, r := range under {
+		if a >= r.from && z <= r.to && z > a {
+			return r.severity, true
+		}
+	}
+	return 0, false
+}
+
+// gutter is line i's gutter with its diagnostic mark, when it has one.
+func (v paneView) gutter(st lipgloss.Style, cols, i int, p *theme.Palette) string {
+	if severity, ok := v.file.diagnostics.mark(i); ok {
+		return v.state.gutterText(st, cols, i, diagnosticMark(severity), diagnosticStyle(p, severity))
+	}
+	return v.state.gutterText(st, cols, i, "", lipgloss.Style{})
 }
 
 // fillLine pads a rendered line with bg to width cells (the current line's

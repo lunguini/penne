@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/lunguini/penne/internal/lsp"
 	"github.com/lunguini/penne/internal/syntax"
 
 	"github.com/lunguini/flatte"
@@ -197,6 +198,7 @@ func (s *State) status(g bool) layout.Node {
 		case f.saveErr != nil:
 			left = append(left, layout.Run{Text: "   Save failed: " + f.saveErr.Error(), Style: strong})
 		}
+		left = append(left, s.problemsRuns(f)...)
 	}
 	right := s.termChord(mGoToFile) + " go to file   " + s.termChord(mSave) + " save   " + s.termChord(mShowChanges) + " changes   Tab: switch pane"
 	if f := s.currentFile(); !g && f.ready() {
@@ -235,6 +237,75 @@ func (s *State) status(g bool) layout.Node {
 		children = append(children, layout.Label{Text: right, Style: subtle, Truncate: true})
 	}
 	return layout.Row{NodeBase: nb, Align: layout.AlignCenter, Children: children}
+}
+
+// problemsRuns is the status bar's word on the file's problems: their count
+// in the strongest one's color, and the message of the one under the
+// pointer, else of the caret's line.
+func (s *State) problemsRuns(f *paneFileView) []layout.Run {
+	if len(f.diagnostics.items) == 0 {
+		return nil
+	}
+	color := severityColor(strongest(f.diagnostics.items))
+	out := []layout.Run{{Text: "   " + problemsCount(f.diagnostics.items), Style: layout.TextStyle{Color: color}}}
+	item, ok := diagnostic{}, false
+	if h := s.hoverCode; h.file == f.openFile {
+		item, ok = f.diagnostics.covering(h.pos.Line, h.pos.Col)
+	}
+	if !ok {
+		c := f.doc.Cursor()
+		item, ok = f.diagnostics.at(c.Line, c.Col)
+	}
+	if ok && item.message != "" {
+		out = append(out, layout.Run{Text: "   " + item.message, Style: layout.TextStyle{Color: severityColor(item.severity)}})
+	}
+	return out
+}
+
+// problemsCount is "3 problems", "1 error", "2 errors, 1 warning"…
+func problemsCount(items []diagnostic) string {
+	var errors, warnings, others int
+	for _, item := range items {
+		switch item.severity {
+		case lsp.SeverityError:
+			errors++
+		case lsp.SeverityWarning:
+			warnings++
+		default:
+			others++
+		}
+	}
+	var parts []string
+	for _, c := range []struct {
+		n    int
+		name string
+	}{{errors, "error"}, {warnings, "warning"}, {others, "hint"}} {
+		if c.n > 0 {
+			parts = append(parts, fmt.Sprintf("%d %s", c.n, c.name+plural(c.n)))
+		}
+	}
+	if len(parts) == 0 {
+		return "no problems"
+	}
+	return strings.Join(parts, ", ")
+}
+
+func plural(n int) string {
+	if n == 1 {
+		return ""
+	}
+	return "s"
+}
+
+// severityColor is the theme text color of a diagnostic severity.
+func severityColor(severity lsp.Severity) layout.TextColor {
+	switch severity {
+	case lsp.SeverityError:
+		return layout.ColorDanger
+	case lsp.SeverityWarning:
+		return layout.ColorWarning
+	}
+	return layout.ColorAccent
 }
 
 func (s *State) treePane(frameW int, g bool) layout.Node {

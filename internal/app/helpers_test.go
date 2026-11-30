@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -18,6 +19,8 @@ import (
 	"github.com/lunguini/flatte/flatui/layout"
 	"github.com/lunguini/flatte/window"
 	"github.com/lunguini/penne/internal/agent"
+	"github.com/lunguini/penne/internal/lsp"
+	"github.com/lunguini/penne/internal/lsp/lsptest"
 	"github.com/lunguini/penne/internal/semdiff"
 	"github.com/lunguini/penne/internal/term"
 	"github.com/lunguini/penne/internal/vcs"
@@ -94,6 +97,8 @@ func applyTestDeps(t testing.TB, s *State, options ...testOption) {
 		return vcs.Statuses(ctx, path)
 	}
 	s.deps.moveToTrash = func(string, string) error { return errors.New("trash is disabled in tests") }
+	s.deps.lspServer = func(string) (lsp.Server, bool) { return lsp.Server{}, false } // no server unless a test brings one
+	s.deps.lspFind = func(string) (string, bool) { return "", false }
 	for _, option := range options {
 		option(&s.deps)
 	}
@@ -348,6 +353,42 @@ func gitIn(t *testing.T, dir string, args ...string) {
 	cmd.Env = append(os.Environ(), "GIT_AUTHOR_NAME=t", "GIT_AUTHOR_EMAIL=t@t", "GIT_COMMITTER_NAME=t", "GIT_COMMITTER_EMAIL=t@t")
 	if out, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("git %v: %v %s", args, err, out)
+	}
+}
+
+// withLanguageServer runs fake as the server of every language named
+// (Go unless none is), started over pipes instead of a process.
+func withLanguageServer(fake *lsptest.Server, langs ...string) testOption {
+	names := langs
+	if len(names) == 0 {
+		names = []string{"go"}
+	}
+	return func(d *deps) {
+		d.lspServer = func(language string) (lsp.Server, bool) {
+			if slices.Contains(names, language) {
+				return lsp.Server{Command: "fake"}, true
+			}
+			return lsp.Server{}, false
+		}
+		d.lspFind = func(string) (string, bool) { return "fake", true }
+		d.lspFactory = func(command string, args []string, root string) (lsp.Process, error) {
+			return fake.Start(command, args, root)
+		}
+	}
+}
+
+// waitFor settles the app until cond holds, failing at the deadline: the
+// language servers run in their own goroutines, so their reports land
+// between settles.
+func waitFor(t *testing.T, d *flatest.Driver[State], what string, cond func(*State) bool) {
+	t.Helper()
+	deadline := time.Now().Add(5 * time.Second)
+	for !cond(d.State()) {
+		if time.Now().After(deadline) {
+			t.Fatalf("timed out waiting for %s", what)
+		}
+		time.Sleep(2 * time.Millisecond)
+		d.Settle()
 	}
 }
 

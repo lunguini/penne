@@ -41,6 +41,14 @@ type openFile struct {
 	// closeAfterSave: "Save" was chosen when closing its tab; the tab
 	// closes once the save lands.
 	closeAfterSave bool
+
+	// The language server's view of the file (lsp.go): the version it was
+	// last told and what it said about the text: diagnostics and semantic
+	// tokens, which move with edits.
+	lspVersion    int32          // 0: the server does not have it open
+	lspDocVersion uint64         // the doc version that was
+	diagnostics   diagnostics    // for lspVersion's text
+	tokens        semanticTokens // as the server answered for the visible lines
 }
 
 // ready reports a file that loaded and can be edited.
@@ -276,6 +284,8 @@ func (s *State) afterFileEdit(f *openFile, e editor.Edit, fx flatte.Effects[Stat
 	if f.colors != nil {
 		f.colors.Edit(f.doc.Text(), e.From, e.To+1, e.From+e.Lines)
 	}
+	f.tokens.edit(e)      // what the server said moves with the lines
+	f.diagnostics.edit(e) // and stays on the edited lines until it says anew
 	f.saveErr = nil
 	s.keepTab(f.path) // an edited preview stays
 	s.colorize(f, fx)
@@ -392,6 +402,7 @@ func (s *State) saveFileAs(f *openFile, typing bool, fx flatte.Effects[State]) {
 			case err == nil:
 				f.doc.MarkSaved(version)
 				f.ver, f.disk = saved.Version, nil
+				s.languageSaved(f)
 				s.loadGitStatus(fx) // its color in the tree, now rather than at the next look
 				if f.path == path { // else renamed since, its target too
 					f.target = saved.Target

@@ -22,6 +22,19 @@ type Settings struct {
 	// LanguageExtensions maps lowercase suffixes to grammar names. For example,
 	// ".h": "c"; use "plain" to disable highlighting.
 	LanguageExtensions map[string]string `json:"languageExtensions,omitempty"`
+	// LanguageServers is the user's language-server table, by language
+	// name ("go", "rust", …): the command to run and its arguments, and
+	// the settings the server is configured with when it asks for them.
+	// An entry replaces the built-in one for that language (Go: gopls);
+	// a language with no entry and no built-in server has none.
+	LanguageServers map[string]LanguageServer `json:"languageServers,omitempty"`
+}
+
+// LanguageServer is how a language's server is launched and configured.
+type LanguageServer struct {
+	Command  string         `json:"command"`
+	Args     []string       `json:"args,omitempty"`
+	Settings map[string]any `json:"settings,omitempty"`
 }
 
 // Keymap is the shortcuts: the preset they come from ("" : Penne's own)

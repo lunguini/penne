@@ -9,6 +9,7 @@ import (
 	"image/png"
 	"os"
 	"path/filepath"
+	"time"
 
 	"github.com/lunguini/flatte"
 	"github.com/lunguini/flatte/window"
@@ -29,6 +30,7 @@ func main() {
 	dark := flag.Bool("dark", true, "with -snapshot: dark theme (false: light)")
 	rendered := flag.Bool("rendered", false, "with -snapshot and -open: show the Markdown file rendered")
 	width := flag.Int("width", 0, "with -snapshot: window width (default 140, minimum 80)")
+	lsp := flag.Bool("lsp", false, "with -snapshot and -open: wait for the language server's diagnostics and semantic tokens first")
 	flag.Usage = func() {
 		fmt.Fprintln(flag.CommandLine.Output(), "usage: penne [flags] [project-dir]")
 		flag.PrintDefaults()
@@ -38,13 +40,13 @@ func main() {
 		fmt.Println("penne", version)
 		return
 	}
-	if err := run(*tui, *snapshot, *open, *dark, *rendered, *width, *launcherQuery, *tabDrag); err != nil {
+	if err := run(*tui, *snapshot, *open, *dark, *rendered, *lsp, *width, *launcherQuery, *tabDrag); err != nil {
 		fmt.Fprintln(os.Stderr, "penne:", err)
 		os.Exit(1)
 	}
 }
 
-func run(tui bool, snapshot, open string, dark, rendered bool, width int, launcherQuery, tabDrag string) error {
+func run(tui bool, snapshot, open string, dark, rendered, lsp bool, width int, launcherQuery, tabDrag string) error {
 	root := "."
 	if flag.NArg() > 0 {
 		root = flag.Arg(0)
@@ -73,6 +75,14 @@ func run(tui bool, snapshot, open string, dark, rendered bool, width int, launch
 		if rendered {
 			s.ShowRendered()
 		}
+		if lsp {
+			ctx, cancel := context.WithTimeout(context.Background(), lspSnapshotWait)
+			err := s.LanguageSnapshot(ctx)
+			cancel()
+			if err != nil {
+				return fmt.Errorf("waiting for the language server: %w", err)
+			}
+		}
 		return writeSnapshot(snapshot, app.App(s), opts)
 	}
 	runOpts := []flatte.Option{flatte.WithoutDefaultQuit(), flatte.WithQuitRequests(), flatte.WithMouse(flatte.MouseModeAllMotion), flatte.WithPreciseScrolling(), flatte.WithReportFocus()}
@@ -83,6 +93,10 @@ func run(tui bool, snapshot, open string, dark, rendered bool, width int, launch
 	}
 	return flatte.Run(context.Background(), app.App(app.NewAt(abs)), runOpts...)
 }
+
+// lspSnapshotWait bounds how long -lsp waits for the language server (a
+// first gopls load of a large module takes a while).
+const lspSnapshotWait = time.Minute
 
 func writeSnapshot(path string, a flatte.App[app.State], opts window.Options) error {
 	// A posed drag places its preview from the panes' rects, which the first

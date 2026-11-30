@@ -4,6 +4,8 @@ import (
 	"strings"
 
 	"github.com/lunguini/flatte"
+
+	"github.com/lunguini/penne/internal/buffer"
 )
 
 func (s *State) mouse(m flatte.MouseEvent, fx flatte.Effects[State]) {
@@ -143,6 +145,30 @@ func (s *State) mouseMotion(m flatte.MouseEvent, fx flatte.Effects[State]) {
 	default:
 		s.hoverDiffNote(m)
 	}
+	s.hoverDiagnosticAt(m)
+}
+
+// hoverDiagnosticAt keeps where the pointer is over the code, for the
+// status bar to name the problem there; leaving the code clears it.
+func (s *State) hoverDiagnosticAt(m flatte.MouseEvent) {
+	s.hoverCode = codeHover{}
+	if m.Target != idEditorBody || m.Action == flatte.MouseRelease {
+		return
+	}
+	f := s.currentFile()
+	if !f.ready() {
+		return
+	}
+	_, py := m.Point()
+	p := s.posAt(m.X-m.TargetRect.X, s.codeY(py-float64(m.TargetRect.Y)))
+	s.hoverCode = codeHover{file: f.openFile, pos: p}
+}
+
+// codeHover is the text position under the pointer in the current file
+// (file nil: the pointer is elsewhere).
+type codeHover struct {
+	file *openFile
+	pos  buffer.Pos
 }
 
 func (s *State) mouseOverlay(m flatte.MouseEvent, fx flatte.Effects[State]) bool {

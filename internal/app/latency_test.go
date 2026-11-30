@@ -16,6 +16,8 @@ import (
 	"github.com/lunguini/flatte/flatest"
 
 	"github.com/lunguini/penne/internal/buffer"
+	"github.com/lunguini/penne/internal/lsp"
+	"github.com/lunguini/penne/internal/lsp/lsptest"
 	"github.com/lunguini/penne/internal/syntax"
 )
 
@@ -29,14 +31,14 @@ const (
 
 // gateDriver opens a generated file of n lines with the cursor in the
 // middle, the way a person would be editing it.
-func gateDriver(tb testing.TB, n int, graphical bool) *flatest.Driver[State] {
+func gateDriver(tb testing.TB, n int, graphical bool, options ...testOption) *flatest.Driver[State] {
 	tb.Helper()
 	root := tb.TempDir()
 	src := genLines(n)
 	if err := os.WriteFile(filepath.Join(root, "big.go"), []byte(src), 0o644); err != nil {
 		tb.Fatal(err)
 	}
-	d := flatest.StartWith(App(testState(tb, root)), flatest.Options{Width: 160, Height: 50, Graphical: graphical})
+	d := flatest.StartWith(App(testState(tb, root, options...)), flatest.Options{Width: 160, Height: 50, Graphical: graphical})
 	tb.Cleanup(d.Close)
 	d.Settle()
 	d.Send(cmdKey('p'))
@@ -169,6 +171,29 @@ func TestLatencyGate(t *testing.T) {
 			}
 		})
 	}
+	// Typing with the language server on: gopls when it is installed (the
+	// server the app runs), else the fake. Each key hands the server a
+	// snapshot; telling it the change, its diagnostics and the semantic
+	// tokens after the debounce all land between keys, as they would.
+	t.Run("terminal+language-server", func(t *testing.T) {
+		server := realLanguageServer
+		if _, _, ok := lsp.FindServer("go"); !ok || os.Getenv("PENNE_LATENCY_FAKE_LSP") != "" {
+			server = withLanguageServer(lsptest.New())
+		}
+		d := gateDriver(t, n, false, server)
+		waitFor(t, d, "the server's diagnostics", func(s *State) bool { return s.currentFile().lspVersion > 0 && s.currentFile().diagnostics.version > 0 })
+		measure(d, 1)
+		var l latencies
+		for range 5 {
+			l = append(l, measure(d, 1)...)
+			d.Advance(tokensDelay + 1) // the visible range's tokens are asked for
+			d.Settle()
+		}
+		f := d.State().currentFile()
+		t.Logf("synced version %d; %d diagnostics", f.lspVersion, len(f.diagnostics.items))
+		report(t, n, l)
+	})
+
 	// Typing while the background highlights the whole file (as right after
 	// opening it): its allocations and CPU compete with the loop.
 	t.Run("terminal+background-highlight", func(t *testing.T) {
@@ -288,4 +313,9 @@ func report(t *testing.T, n int, l latencies) {
 	if p99 > gateBudget {
 		t.Errorf("p99 %v over the %v budget", p99, gateBudget)
 	}
+}
+
+// realLanguageServer runs the language servers the app would.
+func realLanguageServer(d *deps) {
+	d.lspServer, d.lspFind, d.lspFactory = builtinLanguageServer, lsp.FindExecutable, lsp.StartProcess
 }

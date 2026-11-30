@@ -136,8 +136,10 @@ type State struct {
 	// switchAfterSave: "Save All" chosen before opening another folder,
 	// opened once every save lands.
 	switchAfterSave *switchTarget
-	openOnScan      string // a file to open once the workspace scan lands
-	notice          string // a one-line message for the status bar; cleared by the next key
+	openOnScan      string        // a file to open once the workspace scan lands
+	notice          string        // a one-line message for the status bar; cleared by the next key
+	servers         languageState // the language servers running for the shown files
+	hoverCode       codeHover     // the code under the pointer: its problem shows in the status bar
 	find            findState
 	quick           quickOpen
 	projectSymbols  projectSymbolIndex
@@ -236,7 +238,8 @@ func (s *State) expand(id string) {
 // App wires the state into a Flatte application.
 func App(s *State) flatte.App[State] {
 	return flatte.App[State]{State: s, Init: Init, Handle: Handle, View: View, Menus: Menus, ContextMenu: ContextMenu,
-		Panic: func(s *State, p flatte.Panic, fx flatte.Effects[State]) { s.onPanic(p, fx) }}
+		OnExit: func(s *State) { s.stopLanguageServers() },
+		Panic:  func(s *State, p flatte.Panic, fx flatte.Effects[State]) { s.onPanic(p, fx) }}
 }
 
 // Init starts the workspace scan.
@@ -366,6 +369,7 @@ func Handle(s *State, ev flatte.Event, fx flatte.Effects[State]) {
 	defer s.followProject(fx)                                   // the window turns to the project chosen
 	defer s.revealTabs()                                        // the shown tabs stay in view
 	defer s.syncMarkdown(fx, false)                             // rendered Markdown follows its text after pane loads
+	defer s.syncLanguage(fx)                                    // the language servers' documents follow the tabs and their text
 	defer s.loadPanes(fx)                                       // every pane's file loads, however it came to show
 	defer s.syncTermPalette()                                   // terminals take the theme however it changed
 	switch e := ev.(type) {
