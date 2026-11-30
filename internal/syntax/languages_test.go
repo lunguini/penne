@@ -83,6 +83,18 @@ func TestCommonLanguageKinds(t *testing.T) {
 				{13, "closures", 0, KindFunction}, {13, "x", 0, KindParameter}, {13, "y", 0, KindParameter},
 			},
 		},
+		{
+			name: "java", lang: "java", file: "java",
+			cases: []kindExpectation{
+				{1, "/** Parser docs. */", 0, KindDocComment}, {2, "Parser", 0, KindType},
+				{3, "MAX_ITEMS", 0, KindConstant}, {3, "42", 0, KindNumber}, {4, "name", 0, KindProperty}, {4, "String", 0, KindBuiltin},
+				{5, "/** Parse an item. */", 0, KindDocComment}, {6, "parse", 0, KindMethod}, {6, "size", 0, KindParameter}, {6, "item", 0, KindParameter},
+				{6, "int", 0, KindBuiltin}, {6, "String", 0, KindBuiltin},
+				{7, "if", 0, KindControl}, {7, "return", 0, KindControl}, {7, `"none`, 0, KindString}, {7, `\n`, 0, KindEscape},
+				{8, "return", 0, KindControl}, {8, "trim", 0, KindMethod}, {8, "item", 0, KindVariable},
+				{11, "Lambda", 0, KindType}, {11, "Function", 0, KindType}, {11, "Integer", 0, KindBuiltin}, {11, "f", 0, KindProperty}, {11, "x", 0, KindParameter},
+			},
+		},
 	}
 
 	for _, tt := range tests {
