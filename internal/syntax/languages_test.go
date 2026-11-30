@@ -1,0 +1,91 @@
+package syntax
+
+import "testing"
+
+type kindExpectation struct {
+	line int
+	text string
+	nth  int
+	want Kind
+}
+
+func TestCommonLanguageKinds(t *testing.T) {
+	tests := []struct {
+		name, lang, file string
+		cases            []kindExpectation
+	}{
+		{
+			name: "typescript", lang: "typescript", file: "ts",
+			cases: []kindExpectation{
+				{1, "/** Parse a value. */", 0, KindDocComment},
+				{2, "Entry", 0, KindType}, {2, "name", 0, KindProperty}, {2, "string", 0, KindBuiltin},
+				{3, "MAX_ITEMS", 0, KindConstant}, {3, "42", 0, KindNumber},
+				{4, "parse", 0, KindFunction}, {4, "entry", 0, KindParameter}, {4, "enabled", 0, KindParameter},
+				{4, "boolean", 0, KindBuiltin}, {4, "string", 0, KindBuiltin},
+				{5, "if", 0, KindControl}, {5, "return", 0, KindControl}, {5, `"no`, 0, KindString}, {5, `\n`, 0, KindEscape},
+				{6, "return", 0, KindControl}, {6, "entry", 0, KindVariable}, {6, "name", 0, KindProperty},
+				{8, "Parser", 0, KindType}, {9, "run", 0, KindMethod}, {9, "size", 0, KindParameter}, {9, "parse", 0, KindFunction},
+				{11, "Color", 0, KindType}, {11, "Red", 0, KindConstant}, {11, "Green", 0, KindConstant},
+				{12, "destructure", 0, KindFunction}, {12, "a", 0, KindParameter}, {12, "b", 0, KindParameter},
+				{12, "O", 0, KindType}, {12, "c", 0, KindParameter}, {12, "rest", 0, KindParameter}, {12, "e", 0, KindParameter},
+			},
+		},
+		{
+			name: "tsx", lang: "tsx", file: "tsx",
+			cases: []kindExpectation{
+				{1, "/** Render a value. */", 0, KindDocComment},
+				{2, "Props", 0, KindType}, {2, "name", 0, KindProperty}, {2, "string", 0, KindBuiltin},
+				{3, "View", 0, KindFunction}, {3, "Props", 0, KindType}, {3, "div", 0, KindTag},
+				{3, "title", 0, KindAttribute}, {3, `"item"`, 0, KindString}, {3, "name", 1, KindVariable},
+			},
+		},
+		{
+			name: "javascript", lang: "javascript", file: "js",
+			cases: []kindExpectation{
+				{1, "/** Parse a value. */", 0, KindDocComment},
+				{2, "LIMIT", 0, KindConstant}, {2, "42", 0, KindNumber},
+				{3, "parse", 0, KindFunction}, {3, "item", 0, KindParameter}, {3, "enabled", 0, KindParameter},
+				{4, "if", 0, KindControl}, {4, "return", 0, KindControl}, {4, `"none`, 0, KindString}, {4, `\n`, 0, KindEscape},
+				{5, "console", 0, KindBuiltin}, {5, "log", 0, KindMethod}, {5, "item", 0, KindVariable}, {5, "name", 0, KindProperty},
+				{7, "destructure", 0, KindFunction}, {7, "a", 0, KindParameter}, {7, "b", 0, KindParameter}, {7, "rest", 0, KindParameter},
+				{7, "c", 0, KindParameter},
+			},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			path := "kinds." + tt.file
+			lines := fixture(t, path)
+			r, ok := HighlightLanguage(path, tt.lang, lines)
+			if !ok {
+				t.Fatalf("%s did not produce highlights", tt.lang)
+			}
+			for _, c := range tt.cases {
+				line := c.line - 1
+				start := tokenIndex(lines[line], c.text, c.nth)
+				if start < 0 {
+					t.Errorf("line %d: token %q occurrence %d missing from %q", c.line, c.text, c.nth, lines[line])
+					continue
+				}
+				got := kindAt(r, line, start, start+len(c.text))
+				if got == KindNone {
+					got = kindCovering(r, line, start, start+len(c.text))
+				}
+				if got != c.want {
+					t.Errorf("line %d %q: kind %d, want %d (spans %v)", c.line, c.text, got, c.want, kinds(r, lines, line))
+				}
+			}
+		})
+	}
+}
+
+func kindCovering(r Result, line, start, end int) Kind {
+	for _, s := range r.Lines[line] {
+		if s.Start <= start && end <= s.End {
+			return s.Kind
+		}
+	}
+	return KindNone
+}
