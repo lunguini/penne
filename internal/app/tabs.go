@@ -188,12 +188,18 @@ func (s *State) closeSavedTabs(fx flatte.Effects[State]) {
 
 // stepTab shows the tab d tabs along, wrapping.
 func (s *State) stepTab(d int, fx flatte.Effects[State]) {
-	n := len(s.activeTabs())
-	if n < 2 {
-		return
-	}
+	tabs := s.activeTabs()
+	n := len(tabs)
 	i := max(s.activePane().shown, 0)
-	s.showPaneTab(s.pane, ((i+d)%n+n)%n, fx)
+	for range n { // past tabs hidden with the terminals
+		i = ((i+d)%n + n) % n
+		if !s.tabHidden(tabs[i]) {
+			break
+		}
+	}
+	if i != s.activePane().shown {
+		s.showPaneTab(s.pane, i, fx)
+	}
 }
 
 func (s *State) showPaneTab(p, i int, fx flatte.Effects[State]) {
@@ -375,8 +381,11 @@ func (v paneView) tabStrip(g bool) layout.Node {
 		hold = nil
 	}
 	for i, t := range v.pane.tabs {
+		if s.tabHidden(t) {
+			continue // hidden with the terminals; IDs keep the tab's own index
+		}
 		if i == v.pane.shown {
-			strip.Active = i
+			strip.Active = len(strip.Tabs)
 		}
 		tab := kit.Tab{ID: v.id(tabPrefix) + strconv.Itoa(i), Close: v.id(tabClosPrefix) + strconv.Itoa(i)}
 		if t.terminal != nil {

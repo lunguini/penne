@@ -35,6 +35,10 @@ type paneState struct {
 
 	tabScroll tabScroll
 	restored  *restore.View
+	// hidden is the terminal the pane showed when terminals were hidden
+	// (a pane of files and terminals turns to a file then); showing
+	// terminals again brings it back.
+	hidden *terminal
 }
 
 type paneFileView struct {
@@ -92,6 +96,23 @@ func (p *paneState) terminal() *terminal {
 func (p *paneState) hasTerminal() bool {
 	return slices.ContainsFunc(p.tabs, func(tab paneTab) bool { return tab.terminal != nil })
 }
+
+// fileNear is the index of the file tab nearest i (before it first), or
+// -1 when the pane holds none.
+func (p *paneState) fileNear(i int) int {
+	for d := 0; d < len(p.tabs); d++ {
+		for _, j := range []int{i - d, i + d} {
+			if j >= 0 && j < len(p.tabs) && p.tabs[j].terminal == nil {
+				return j
+			}
+		}
+	}
+	return -1
+}
+
+// tabHidden reports whether tab is out of view: a terminal while the
+// terminals are hidden, wherever it sits.
+func (s *State) tabHidden(tab paneTab) bool { return tab.terminal != nil && !s.terms.open }
 
 func (p *paneState) terminalOnly() bool {
 	if len(p.tabs) == 0 {

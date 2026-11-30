@@ -140,6 +140,7 @@ func (s *State) toggleTerminal(fx flatte.Effects[State]) {
 		return
 	}
 	t.open = true
+	s.restoreHiddenTerminals()
 	if s.firstTerminalPane() < 0 {
 		s.newTerminal(fx)
 		return
@@ -181,9 +182,20 @@ func (s *State) toggleTerminalFocus(fx flatte.Effects[State]) {
 	s.showTerminal(s.terminalAtPane(s.firstTerminalPane()))
 }
 
-// hideTerminal hides the panes; their shells keep running.
+// hideTerminal hides every terminal tab, their shells running on: the
+// panes holding only terminals go, and a pane of files and terminals
+// showing a terminal turns to its nearest file (it comes back with them).
 func (s *State) hideTerminal() {
 	s.terms.open = false
+	for i := range s.panes {
+		p := &s.panes[i]
+		if tm := p.terminal(); tm != nil && !p.terminalOnly() {
+			p.hidden, p.shown = tm, p.fileNear(p.shown)
+			if i == s.pane {
+				s.activateShownTab(i)
+			}
+		}
+	}
 	if s.pane < 0 || s.pane >= len(s.panes) || !s.panes[s.pane].terminalOnly() {
 		return
 	}
@@ -731,4 +743,18 @@ func (s *State) termBarTo(m flatte.MouseEvent) {
 	at := (py - float64(r.Y)) / float64(r.H)
 	top := int(math.Round(at*float64(sb+rows) - float64(rows)/2))
 	tm.back = min(max(sb-top, 0), sb)
+}
+
+// restoreHiddenTerminals shows again the terminal each pane of files and
+// terminals showed when they were hidden, if the pane still holds it.
+func (s *State) restoreHiddenTerminals() {
+	for i := range s.panes {
+		p := &s.panes[i]
+		if tm := p.hidden; tm != nil {
+			if j := slices.IndexFunc(p.tabs, func(tab paneTab) bool { return tab.terminal == tm }); j >= 0 {
+				p.shown = j
+			}
+			p.hidden = nil
+		}
+	}
 }

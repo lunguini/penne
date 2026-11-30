@@ -198,22 +198,47 @@ func TestClosingAMixedPanesLastFileShowsItsTerminal(t *testing.T) {
 	}
 }
 
-func TestHidingTerminalsLeavesAMixedPanesShownTerminal(t *testing.T) {
+func TestHidingTerminalsHidesEveryTerminalTab(t *testing.T) {
 	t.Parallel()
-	d, tm := mixedPane(t)
+	d, tm := mixedPane(t) // README.md and a terminal in one pane
 	s := d.State()
 	tab, _ := terminalTabRect(s, tm)
 	d.Send(flatte.MouseEvent{X: tab.X + tab.W/2, Y: tab.Y, Button: flatte.MouseLeft, Action: flatte.MousePress})
 	d.Settle()
-	d.Send(flatte.MenuEvent{ID: mNewTerm}) // a terminal-only pane, now active
+	d.Send(flatte.MenuEvent{ID: mNewTerm}) // and a terminal-only pane, now active
 	d.Settle()
 	if len(s.panes) != 2 || !s.activePane().terminalOnly() {
 		t.Fatalf("want a terminal-only pane active: %d panes", len(s.panes))
 	}
-	s.hideTerminal()
+	d.Send(flatte.MenuEvent{ID: mToggleTerm}) // the terminal button
+	d.Settle()
 	d.Frame()
-	if s.pane != 0 || s.activePane().terminal() != tm || s.focused() != PaneTerminal {
+	// The terminal-only pane is gone, and the mixed pane shows its file
+	// with no terminal tab in its strip.
+	if s.pane != 0 || s.activePane().terminal() != nil || s.activePane().shownPath() == "" || s.focused() != PaneEditor {
 		t.Fatalf("after hiding: pane %d shows %+v, focus %v", s.pane, s.activePane().shownTab(), s.focused())
+	}
+	if _, ok := terminalTabRect(s, tm); ok {
+		t.Fatal("a terminal tab is still drawn in the mixed pane")
+	}
+	if strings.Contains(frameText(d.Frame()), "›") {
+		t.Fatalf("a terminal tab is drawn:\n%s", frameText(d.Frame()))
+	}
+	// Stepping through tabs passes the hidden terminal.
+	shown := s.activePane().shown
+	s.stepTab(1, flatte.Effects[State]{})
+	if s.activePane().shown != shown || !s.tabHidden(s.activePane().tabs[1-shown]) {
+		t.Fatalf("stepping showed tab %d", s.activePane().shown)
+	}
+	// The button again brings every terminal back, the mixed pane's too.
+	d.Send(flatte.MenuEvent{ID: mToggleTerm})
+	d.Settle()
+	d.Frame()
+	if !s.terms.open || len(s.workspaceTree().leaves()) != 2 || s.panes[0].terminal() != tm {
+		t.Fatalf("after showing: open %v, %d panes shown, mixed pane shows %+v", s.terms.open, len(s.workspaceTree().leaves()), s.panes[0].shownTab())
+	}
+	if _, ok := terminalTabRect(s, tm); !ok {
+		t.Fatal("the mixed pane's terminal tab did not come back")
 	}
 }
 
