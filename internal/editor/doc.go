@@ -435,6 +435,9 @@ func (d *View) find(needle string, start buffer.Pos) (from, to buffer.Pos, ok bo
 				return buffer.Pos{Line: l, Col: at}, buffer.Pos{Line: last, Col: len(parts[len(parts)-1])}, true
 			}
 			col = at + 1
+			if col > len(line) { // an empty first part (a needle starting with a line break) matched at the end
+				break
+			}
 		}
 	}
 	return from, to, false

@@ -414,3 +414,22 @@ func TestEditBetweenDescribesUndo(t *testing.T) {
 		d.Redo()
 	}
 }
+
+// A selection that starts at a line's end (its needle opens with a line
+// break) finds the next one without reading past the line (it panicked:
+// slice bounds out of range).
+func TestSelectNextMatchFromALinesEnd(t *testing.T) {
+	d := doc("ab\ncd\nab\ncd\nx")
+	d.Select(at(0, 2), at(1, 1)) // "\nc"
+	if !d.SelectNextMatch() {
+		t.Fatal("the next line break and c not found")
+	}
+	if got := strings.Join(d.SelectedTexts(), ","); got != "\nc,\nc" {
+		t.Fatalf("selected %q", got)
+	}
+	d = doc("a\nb")
+	d.Select(at(0, 1), at(1, 0)) // "\n" alone, the only one
+	if d.SelectNextMatch() {
+		t.Fatal("found a second line break where there is none")
+	}
+}
