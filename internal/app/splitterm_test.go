@@ -53,3 +53,22 @@ func TestTerminalDraggedToAnEdgeSplitsOnce(t *testing.T) {
 		})
 	}
 }
+
+// A terminal pane's first tab starts at the pane's left edge, as an
+// editor pane's does (a caption's inset was left in front of it).
+func TestTerminalTabsLineUpWithEditorTabs(t *testing.T) {
+	t.Parallel()
+	d, _ := editing(t, "README.md")
+	s := d.State()
+	d.Frame()
+	tm, _ := withTerminal(t, d)
+	d.Frame()
+	termTab, ok := terminalTabRect(s, tm)
+	_, header, ok2 := rectEnding(s, idTermHeader)
+	if !ok || !ok2 {
+		t.Fatal("no terminal tab or header")
+	}
+	if termTab.X != header.X {
+		t.Errorf("terminal tab at x %d, its bar starts at %d", termTab.X, header.X)
+	}
+}

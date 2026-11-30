@@ -1,6 +1,7 @@
 package app
 
 import (
+	"github.com/lunguini/penne/internal/term"
 	"image"
 	"image/png"
 	"os"
@@ -113,6 +114,21 @@ func TestDesignReviewSnapshots(t *testing.T) {
 			s.focus.Select(int(PaneEditor))
 			s.settings.themeChoice.Open()
 			s.settings.themeChoice.Edit(flatte.KeyEvent{Key: flatte.KeyCharacter, Rune: 'a'})
+			return s
+		}},
+		{"terminal-tabs", func(t *testing.T) *State {
+			s := testScannedState(t, copyFixture(t), "cmd/demo/main.go")
+			p := s.ensureTerminalLeaf()
+			for range 2 {
+				q := term.NewQueue()
+				tm := &terminal{screen: term.NewScreen(80, 10, q)}
+				t.Cleanup(tm.screen.Close)
+				s.terms.list = append(s.terms.list, tm)
+				s.panes[p].tabs = append(s.panes[p].tabs, paneTab{terminal: tm})
+			}
+			s.panes[p].shown = 0
+			s.showTerminal(s.terms.list[0])
+			s.terms.open = true
 			return s
 		}},
 		{"find", func(t *testing.T) *State {
