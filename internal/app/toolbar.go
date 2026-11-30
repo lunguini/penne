@@ -56,7 +56,7 @@ func (s *State) toolbar(g bool) layout.Node {
 }
 
 func (s *State) goToFileButton(g bool) layout.Node {
-	box := layout.Box{Fill: layout.FillGlass, Round: true, Interactive: true, Border: layout.BorderRounded}
+	box := layout.Box{Fill: layout.FillGlass, Round: true, Interactive: true}
 	kids := []layout.Node{}
 	h, w, chord, gap := layout.Fixed(1), 20, "^P", 0
 	if g {
