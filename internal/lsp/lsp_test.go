@@ -159,6 +159,34 @@ func applyChange(text string, c Change) string {
 	return text[:offset(c.Range.Start)] + c.Text + text[offset(c.Range.End):]
 }
 
+// A function or method name where it is declared colours as a function,
+// every call as a method: the grammars' meaning, so a server does not flip
+// them.
+func TestSemanticDeclarationsAreFunctionsAndCallsMethods(t *testing.T) {
+	t.Parallel()
+	legend := protocol.SemanticTokensLegend{
+		TokenTypes:     []string{"method", "function"},
+		TokenModifiers: []string{"declaration", "definition", "defaultLibrary"},
+	}
+	data := []uint32{
+		0, 0, 1, 0, 1, // method declaration
+		0, 2, 1, 1, 2, // function definition
+		0, 2, 1, 0, 0, // method call
+		0, 2, 1, 1, 0, // function call
+		0, 2, 1, 1, 4, // default-library function call
+	}
+	got := DecodeSemanticTokens(data, legend)
+	want := []syntax.Kind{syntax.KindFunction, syntax.KindFunction, syntax.KindMethod, syntax.KindMethod, syntax.KindBuiltin}
+	if len(got) != len(want) {
+		t.Fatalf("decoded %d tokens: %+v", len(got), got)
+	}
+	for i := range want {
+		if got[i].Kind != want[i] {
+			t.Errorf("token %d kind = %v, want %v", i, got[i].Kind, want[i])
+		}
+	}
+}
+
 func TestDecodeSemanticTokensUsesServerLegend(t *testing.T) {
 	t.Parallel()
 	legend := protocol.SemanticTokensLegend{

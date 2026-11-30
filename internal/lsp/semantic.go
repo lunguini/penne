@@ -79,13 +79,16 @@ func semanticKind(tokenType string, modifiers uint32, legend map[string]uint) sy
 		return syntax.KindVariable
 	case "namespace":
 		return syntax.KindNamespace
-	case "method":
-		return syntax.KindMethod
-	case "function":
-		if has("defaultLibrary") {
+	case "method", "function":
+		// As in the grammars: a name where it is declared is a function,
+		// every call (to a function or a method) a method.
+		switch {
+		case has("declaration") || has("definition"):
+			return syntax.KindFunction
+		case tokenType == "function" && has("defaultLibrary"):
 			return syntax.KindBuiltin
 		}
-		return syntax.KindFunction
+		return syntax.KindMethod
 	case "property":
 		return syntax.KindProperty
 	case "enumMember":

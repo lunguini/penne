@@ -47,6 +47,9 @@ func TestTerminalRunsAShellUnderTheEditor(t *testing.T) {
 	d.Send(key(flatte.KeyEnter))
 	settle(t, d)
 	tm := s.terms.current()
+	if tm == nil || tm.screen == nil {
+		t.Fatalf("the shell did not start (no PTY in a sandbox?): %s", s.notice)
+	}
 	text := tm.screen.Text()
 	if want := fmt.Sprintf("%d %d", s.terms.rows, s.terms.cols); !strings.Contains(text, want) {
 		t.Fatalf("the shell saw a size other than the panel's (%s):\n%s", want, text)
