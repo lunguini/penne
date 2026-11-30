@@ -50,6 +50,10 @@ github.com/lunguini/flatte v0.3.1-0.20261130130342-51a4f6255998 h1:2M0IxVRw0DUlQ
 github.com/lunguini/flatte v0.3.1-0.20261130130342-51a4f6255998/go.mod h1:Iet7Zl+t7J/vcof6mmo1wZsZ8oRBIXgaFqBEbNNn0fE=
 github.com/lunguini/flatte v0.3.1-0.20261130134622-98afacf483a0 h1:eDYu1gItmI0Gm++iOdY67XWgUFViHa7miL77ypPQd98=
 github.com/lunguini/flatte v0.3.1-0.20261130134622-98afacf483a0/go.mod h1:Iet7Zl+t7J/vcof6mmo1wZsZ8oRBIXgaFqBEbNNn0fE=
+github.com/lunguini/flatte v0.3.1-0.20261130153750-37444e0912e6 h1:OpDMLIKOmtIpE7TYRrpr7oua+Z7ONM0wQpCUpxEvIQY=
+github.com/lunguini/flatte v0.3.1-0.20261130153750-37444e0912e6/go.mod h1:Iet7Zl+t7J/vcof6mmo1wZsZ8oRBIXgaFqBEbNNn0fE=
+github.com/lunguini/flatte v0.3.1-0.20261130154013-d8f607ac0175 h1:5tLUEmViyBk+5To0IoJnB4yDTfaI97F2dM3rbHD/OBk=
+github.com/lunguini/flatte v0.3.1-0.20261130154013-d8f607ac0175/go.mod h1:Iet7Zl+t7J/vcof6mmo1wZsZ8oRBIXgaFqBEbNNn0fE=
 github.com/lunguini/flatte/window v0.2.1-0.20261130104618-2994fec115c4 h1:TSAk9zl1rpZRnzQT/VQ8nfHQHizGZuCN9CTGzvfpMf4=
 github.com/lunguini/flatte/window v0.2.1-0.20261130104618-2994fec115c4/go.mod h1:v/kMR+iYO17ahttGgVT4c9Cru9bjVFikvro2xfKAiqI=
 github.com/lunguini/flatte/window v0.2.1-0.20261130125021-060d7cad9c88 h1:XSdvJFkFXmVxiBsg3kGNTBWbgTDcWDyYDJUnHWie3Uc=

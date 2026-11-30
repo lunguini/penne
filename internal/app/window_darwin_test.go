@@ -1,6 +1,7 @@
 package app
 
 import (
+	"github.com/lunguini/penne/internal/agent"
 	"image"
 	"image/png"
 	"os"
@@ -100,6 +101,16 @@ func TestDesignReviewSnapshots(t *testing.T) {
 			s.focus.Select(int(PaneEditor))
 			s.syncThemeChoice()
 			s.settings.themeChoice.Open()
+			return s
+		}},
+		{"agents", func(t *testing.T) *State {
+			s := testScannedState(t, copyFixture(t), "cmd/demo/main.go")
+			root := s.rootAbs()
+			s.agents.checked, s.agents.installed, s.agents.sessions = true, true, agent.Sessions{}
+			s.agents.sessions["a"] = &agent.Session{ID: "a", Root: root, Cwd: root, Goal: "port the terminal tabs", Doing: "Running the app tests", State: agent.Working, Reported: true,
+				Places: []agent.Place{{Top: root, Branch: "main", Files: 3, Outside: true}}}
+			s.agents.sessions["b"] = &agent.Session{ID: "b", Root: root, Cwd: root, Goal: "fix the split bug", Activity: "Editing splitdrag.go", State: agent.Done, Reported: true,
+				Places: []agent.Place{{Top: root, Branch: "fix/split", Files: 1, Outside: true}}}
 			return s
 		}},
 		{"main-islands", func(t *testing.T) *State {

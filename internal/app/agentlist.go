@@ -427,7 +427,7 @@ func subagentRows(sess *agent.Session) []layout.Node {
 }
 
 // agentPlaces is where the session works: a line per repo with its branch
-// and, at the right, a link to its changes. The last line also has Resume
+// and, at the right, a chip for its changes. The last line also has Resume
 // once the session ended.
 func (s *State) agentPlaces(sess *agent.Session) []layout.Node {
 	places, ended := sess.Places, sess.State == agent.Done
@@ -440,7 +440,7 @@ func (s *State) agentPlaces(sess *agent.Session) []layout.Node {
 	}
 	var resume []layout.Node
 	if ended && resumable(sess.ID) {
-		resume = append(resume, rowLink(agentResumePrefix+sess.ID, "Resume", "Continue this session in a new terminal"))
+		resume = append(resume, kit.Chip{ID: agentResumePrefix + sess.ID, Text: "Resume", Icon: layout.IconPlay, Glyph: "▶", Tooltip: "Continue this session in a new terminal"}.Layout())
 	}
 	if len(places) == 0 {
 		if len(resume) == 0 {
@@ -479,7 +479,7 @@ func (s *State) agentPlaces(sess *agent.Session) []layout.Node {
 		}
 		var right []layout.Node
 		if tip != "" {
-			right = append(right, rowLink(agentChangesPrefix+sess.ID+"\x00"+p.Top, label, tip))
+			right = append(right, kit.Chip{ID: agentChangesPrefix + sess.ID + "\x00" + p.Top, Text: label, Tooltip: tip}.Layout())
 		}
 		if i == len(places)-1 {
 			right = append(right, resume...)
@@ -487,12 +487,6 @@ func (s *State) agentPlaces(sess *agent.Session) []layout.Node {
 		out = append(out, line(layout.Label{NodeBase: layout.NodeBase{W: layout.Grow(1), Tooltip: where + "  (" + tildePath(p.Top) + ")"}, Text: where, Style: subtle, Truncate: true}, right...))
 	}
 	return out
-}
-
-// rowLink is a text action in an Agents row, in the accent color and as
-// tall as the row's text.
-func rowLink(id, label, tip string) layout.Node {
-	return layout.Button{NodeBase: layout.NodeBase{ID: id, NoPadding: true, H: layout.Fixed(1), Tooltip: tip}, Label: label, Style: layout.TextStyle{Color: layout.ColorAccent}, Plain: true}
 }
 
 // linkRow is a text action on a line of its own.
