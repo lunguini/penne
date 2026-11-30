@@ -68,6 +68,21 @@ func TestCommonLanguageKinds(t *testing.T) {
 				{13, "f", 0, KindFunction}, {13, "key", 0, KindProperty},
 			},
 		},
+		{
+			name: "rust", lang: "rust", file: "rs",
+			cases: []kindExpectation{
+				{1, "//! Module docs.", 0, KindDocComment}, {2, "/// A data item.", 0, KindDocComment},
+				{3, "Item", 0, KindType}, {3, "name", 0, KindProperty}, {3, "str", 0, KindBuiltin}, {3, "bool", 0, KindBuiltin},
+				{3, "static", 0, KindType},
+				{4, "PI", 0, KindConstant}, {4, "f64", 0, KindBuiltin}, {4, "3.14", 0, KindNumber},
+				{5, "helper", 0, KindFunction}, {5, "value", 0, KindParameter}, {5, "i32", 0, KindBuiltin},
+				{7, "parse", 0, KindMethod}, {7, "self", 0, KindBuiltin}, {7, "item", 0, KindParameter}, {7, "enabled", 0, KindParameter},
+				{7, "bool", 0, KindBuiltin}, {7, "f64", 0, KindBuiltin},
+				{8, "if", 0, KindControl}, {8, "return", 0, KindControl}, {8, "score", 0, KindProperty}, {8, "PI", 0, KindConstant},
+				{9, "println", 0, KindBuiltin}, {9, `"none`, 0, KindString}, {9, `\n`, 0, KindEscape},
+				{13, "closures", 0, KindFunction}, {13, "x", 0, KindParameter}, {13, "y", 0, KindParameter},
+			},
+		},
 	}
 
 	for _, tt := range tests {
