@@ -96,8 +96,7 @@ otherwise work around a gap.
 |---|---|
 | A press that may become a drag (tabs, splitters, rail buttons) | `pointerHold` (`internal/app/hold.go`) and its two-cell threshold; keep only the payload in your feature |
 | Mouse routing | `(*State).mouse` in `mouse.go` routes by active hold, overlay, then area; add a handler in your feature's file and one call there |
-| Something that fits or falls back by width | `layout.Fit` (with `MinWidth`); the room a tab strip leaves: `kit.Tabs.Rest`. Never size or render from prior-frame rects (`s.rects`, `s.pointRects`) or substitute magic overheads |
-| A press that must keep the `layout.Fit` branch it landed on | put an ID on the Fallback (`fillTabStrip`, `tabs.go`); `tabsCrowded` reads that marker for the close hold's event policy, not to size the current view |
+| Something that fits or falls back by width | `layout.Fit` (with `MinWidth`); tab strips: `kit.Tabs.AutoFill` chooses from current host metrics and reports the filled branch at `Tabs.ID + ".fill"` (read it from layout events only for event policy, such as a close hold keeping the strip under the pointer); the room a strip leaves: `kit.Tabs.Rest`. Never size or render from prior-frame rects (`s.rects`, `s.pointRects`) or substitute magic overheads |
 | Pane borders | `vsplit`, `hsplit`, `settingsSplit` (`splitters.go`), sizes in `paneSizes` (kept by `restore`) |
 | Workspace panes and tabs | `State.panes` is the one pane list; `splitBox.Pane` indexes it. `paneState` owns mixed `paneTab`s, the shown index, editor view state and shared tab scroll; `paneView.node` chooses the shown tab's body. `paneTab.terminal` refers to a terminal in exactly one pane. |
 | Side panes, rail buttons | `tools` and `sideColumn` (`tools.go`, `sides.go`); `railButton` |

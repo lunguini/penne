@@ -14,7 +14,7 @@ import (
 const (
 	idEditorSplit = "tabs.split"
 	idTabs        = "tabs"
-	idTabsFill    = "tabs.fill"
+	idTabsFill    = idTabs + ".fill"
 	tabPrefix     = "tab:"
 	tabClosPrefix = "tabx:"
 )
@@ -353,9 +353,8 @@ func (v paneView) tabsCrowded() bool {
 	if h := v.pane.tabScroll.hold; h.of(len(v.pane.tabs)) {
 		return h.crowded
 	}
-	// Fit selects this branch while laying out the current frame. Keep its
-	// marker only for a close hold, which must preserve the strip under the
-	// pointer until the next leave event.
+	// AutoFill reports the branch selected for this frame. A pointer close
+	// hold preserves it until the next leave event.
 	_, ok := v.state.rects[v.id(idTabsFill)]
 	return ok
 }
@@ -368,32 +367,19 @@ func (s *State) tabStrip(g bool) layout.Node {
 
 func (v paneView) tabStrip(g bool) layout.Node {
 	hold := v.pane.tabScroll.hold
-	if hold.of(len(v.pane.tabs)) {
-		return v.tabStripLayout(g, hold.crowded, hold)
+	if !hold.of(len(v.pane.tabs)) {
+		hold = nil
 	}
-	return layout.Fit{
-		Preferred: v.tabStripLayout(g, false, nil),
-		Fallback:  v.fillTabStrip(g),
-	}
+	return v.tabStripLayout(g, hold)
 }
 
-// fillTabStrip keeps kit.Tabs' equal-width variant in the frame only when
-// the measured, natural-width strip no longer fits. Its marker tells close
-// holds which policy was visible in the frame that received the click.
-func (v paneView) fillTabStrip(g bool) layout.Node {
-	return layout.Col{
-		NodeBase: layout.NodeBase{ID: v.id(idTabsFill), W: layout.Grow(1), H: layout.BarSize(), NoPadding: true},
-		Align:    layout.AlignStretch,
-		Children: []layout.Node{v.tabStripLayout(g, true, nil)},
-	}
-}
-
-func (v paneView) tabStripLayout(g, crowded bool, hold *tabHold) layout.Node {
+func (v paneView) tabStripLayout(g bool, hold *tabHold) layout.Node {
 	s := v.state
+	crowded := hold != nil && hold.crowded
 	// Only the pane with focus accents its active tab: other panes, and the
 	// editor while focus is in the files or a terminal, mark it neutrally.
-	strip := kit.Tabs{ID: v.id(idTabs), Active: -1, Fill: crowded, Unfocused: !v.focused(), Scroll: crowded || hold != nil, Offset: v.pane.tabScroll.off, Ground: v.state.paneFill(), Plain: g}
-	if hold.of(len(v.pane.tabs)) {
+	strip := kit.Tabs{ID: v.id(idTabs), Active: -1, AutoFill: hold == nil, Unfocused: !v.focused(), Scroll: hold != nil, Offset: v.pane.tabScroll.off, Ground: v.state.paneFill(), Plain: g}
+	if hold != nil {
 		strip.Held = hold.cols
 	}
 	for i, t := range v.pane.tabs {
@@ -440,9 +426,12 @@ func (v paneView) tabStripLayout(g, crowded bool, hold *tabHold) layout.Node {
 		}
 		strip.Tabs = append(strip.Tabs, tab)
 	}
+	if hold == nil && len(strip.Tabs) > 0 {
+		strip.Scroll = true // AutoFill uses it only for its equal-width branch.
+	}
 	// After the tabs, in what they leave: the shown file's folder; at the
-	// strip's far end, the split action. The unfilled Fit branch is measured
-	// with this room in place and drops it when the tabs need the width.
+	// strip's far end, the split action. AutoFill measures the folder with
+	// the natural tabs and drops it when the filled branch is selected.
 	if t := v.pane.shownTab(); t.terminal == nil && t.path != "" && !crowded {
 		if dir := s.trail(t.path); dir != "" && !isPage(t.path) {
 			strip.Rest = stripFolder(dir, baseName(t.path), g)
