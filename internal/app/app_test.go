@@ -361,9 +361,19 @@ func TestCodePaletteMapsEveryKindToItsSyntaxRole(t *testing.T) {
 			syntax.KindPreprocessor: p.Syntax.Preprocessor, syntax.KindAnnotation: p.Syntax.Annotation,
 			syntax.KindHeading: p.Syntax.Heading, syntax.KindLink: p.Syntax.Link,
 		}
+		// Kinds the palette has no color of their own for borrow one.
+		shared := map[syntax.Kind]color.NRGBA{syntax.KindTodo: p.Syntax.Annotation}
 		pal := codePaletteOf(p)
-		if len(pal.kinds) != len(roles) {
-			t.Fatalf("appearance palette has %d syntax kinds, want %d", len(pal.kinds), len(roles))
+		if len(pal.kinds) != len(roles)+len(shared) {
+			t.Fatalf("appearance palette has %d syntax kinds, want %d", len(pal.kinds), len(roles)+len(shared))
+		}
+		for kind, want := range shared {
+			if fg, ok := pal.kinds[kind].GetForeground().(color.NRGBA); !ok || fg != want {
+				t.Errorf("shared kind %d foreground = %v, want %v", kind, pal.kinds[kind].GetForeground(), want)
+			}
+		}
+		if _, ok := pal.kinds[syntax.KindNamespace]; ok {
+			t.Error("a package name is styled; it should keep the text color")
 		}
 		seen := make(map[color.NRGBA]syntax.Kind, len(roles))
 		for kind, want := range roles {

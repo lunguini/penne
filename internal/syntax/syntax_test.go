@@ -42,14 +42,14 @@ func TestHighlightGo(t *testing.T) {
 	if k := kinds(r, lines, 0); !has(k, KindKeyword, "package") {
 		t.Errorf("line 0: %v", k)
 	}
-	if k := kinds(r, lines, 2); !has(k, KindComment, "// Hello says hi.") {
+	if k := kinds(r, lines, 2); !has(k, KindDocComment, "// Hello says hi.") {
 		t.Errorf("line 2: %v", k)
 	}
-	if k := kinds(r, lines, 3); !has(k, KindKeyword, "func") || !has(k, KindType, "int") || !has(k, KindType, "string") {
+	if k := kinds(r, lines, 3); !has(k, KindKeyword, "func") || !has(k, KindBuiltin, "int") || !has(k, KindBuiltin, "string") {
 		t.Errorf("line 3: %v", k)
 	}
 	k := kinds(r, lines, 4)
-	if !has(k, KindKeyword, "return") || !has(k, KindNumber, "42") || !has(k, KindEscape, `\n`) {
+	if !has(k, KindControl, "return") || !has(k, KindNumber, "42") || !has(k, KindEscape, `\n`) {
 		t.Errorf("line 4: %v", k)
 	}
 	// The escape keeps its own kind inside the string: the string's other
@@ -129,6 +129,8 @@ func TestKindOf(t *testing.T) {
 		"tag": KindTag, "attribute": KindAttribute, "decorator": KindAnnotation, "annotation": KindAnnotation, "attribute.decorator": KindAnnotation,
 		"preproc": KindPreprocessor, "preprocessor": KindPreprocessor, "preproc.include": KindPreprocessor, "preprocessor.directive": KindPreprocessor,
 		"text.title": KindHeading, "markup.heading.1": KindHeading, "text.uri": KindLink, "markup.raw": KindString,
+		"function.method.call": KindMethod, "function.call.builtin": KindMethod,
+		"module": KindNamespace, "namespace": KindNamespace, "label": KindControl, "comment.todo": KindTodo,
 		"embedded": KindNone, "identifier": KindNone, "": KindNone,
 	}
 	for capture, want := range cases {

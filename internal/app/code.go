@@ -23,7 +23,7 @@ type codePalette struct {
 }
 
 // codePaletteOf maps each syntax kind onto the theme's syntax colors and
-// text roles.
+// text roles. A kind with no style here is drawn in the text color.
 func codePaletteOf(p *theme.Palette) codePalette {
 	sy := p.Syntax
 	return codePalette{
@@ -52,6 +52,11 @@ func codePaletteOf(p *theme.Palette) codePalette {
 			syntax.KindAnnotation:   fg(sy.Annotation),
 			syntax.KindHeading:      fg(sy.Heading).Bold(true),
 			syntax.KindLink:         fg(sy.Link).Underline(true),
+			// The palette has no color of its own for these, so they share
+			// one: a TODO is a note to the reader, as an annotation is. A
+			// package name (KindNamespace) stays in the text color, as
+			// GoLand shows it, set apart from the variables beside it.
+			syntax.KindTodo: fg(sy.Annotation).Italic(true),
 		},
 	}
 }

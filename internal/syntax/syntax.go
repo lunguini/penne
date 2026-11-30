@@ -4,6 +4,7 @@
 package syntax
 
 import (
+	"embed"
 	"path/filepath"
 	"sort"
 	"strings"
@@ -41,6 +42,8 @@ const (
 	KindDocComment
 	KindPreprocessor
 	KindAnnotation
+	KindNamespace // a package or module name
+	KindTodo      // a TODO or FIXME marker in a comment, to the end of its line
 )
 
 // Span is a highlighted byte range [Start, End) within one line.
@@ -92,15 +95,34 @@ func HighlightLanguage(path, lang string, lines []string) (r Result, ok bool) {
 	if !ok {
 		return Result{}, false
 	}
+	b := []byte(src)
 	hl.mu.Lock()
-	ranges := hl.h.Highlight([]byte(src))
+	ranges := hl.h.Highlight(b)
 	hl.mu.Unlock()
+	if name == "go" {
+		ranges = goPass(ranges, b)
+	}
+	ranges = todoPass(ranges, b)
 	return Result{Lang: name, Lines: split(ranges, lines)}, true
 }
 
 type highlighter struct {
 	mu sync.Mutex // a Highlighter's query cursor is not documented as concurrency-safe
 	h  *gotreesitter.Highlighter
+}
+
+// queries holds Penne's own highlight queries, queries/<language>.scm,
+// which replace a grammar's bundled one.
+//
+//go:embed queries/*.scm
+var queries embed.FS
+
+// highlightQuery is the query Penne highlights e's language with.
+func highlightQuery(e *grammars.LangEntry) string {
+	if q, err := queries.ReadFile("queries/" + e.Name + ".scm"); err == nil {
+		return string(q)
+	}
+	return e.HighlightQuery
 }
 
 var (
@@ -136,7 +158,7 @@ func highlighterForEntry(e *grammars.LangEntry) (*highlighter, string, bool) {
 	if hl, seen := cache[e.Name]; seen {
 		return hl, e.Name, hl != nil
 	}
-	h, err := gotreesitter.NewHighlighter(e.Language(), e.HighlightQuery)
+	h, err := gotreesitter.NewHighlighter(e.Language(), highlightQuery(e))
 	if err != nil {
 		cache[e.Name] = nil
 		return nil, "", false
@@ -228,6 +250,10 @@ func KindOf(capture string) Kind {
 		return KindLink
 	case "text.literal", "markup.raw":
 		return KindString
+	case "comment.todo", "comment.fixme":
+		return KindTodo
+	case "label":
+		return KindControl // a jump target reads with the jump, as Vim's Label is a Statement
 	}
 	if capture == "comment.documentation" || capture == "comment.doc" || strings.HasPrefix(capture, "comment.documentation.") || strings.HasPrefix(capture, "comment.doc.") {
 		return KindDocComment
@@ -259,10 +285,13 @@ func KindOf(capture string) Kind {
 	case "type", "constructor":
 		return KindType
 	case "function":
-		if capture == "function.method" || capture == "function.call" {
+		if capture == "function.method" || capture == "function.call" ||
+			strings.HasPrefix(capture, "function.method.") || strings.HasPrefix(capture, "function.call.") {
 			return KindMethod
 		}
 		return KindFunction
+	case "module", "namespace":
+		return KindNamespace
 	case "method":
 		return KindMethod
 	case "variable":
@@ -316,4 +345,57 @@ var displayNames = map[string]string{
 	"vue": "Vue", "svelte": "Svelte", "zig": "Zig", "elixir": "Elixir", "haskell": "Haskell", "ocaml": "OCaml",
 	"proto": "Protocol Buffers", "graphql": "GraphQL", "hcl": "HCL", "terraform": "Terraform", "nix": "Nix",
 	"vimdoc": "Vim Help", "diff": "Diff", "gitignore": "Ignore",
+}
+
+// todoPass marks a TODO or FIXME in a comment, from the marker to the end
+// of its line, as GoLand does (the word in any case, on its own).
+func todoPass(rs []gotreesitter.HighlightRange, src []byte) []gotreesitter.HighlightRange {
+	var out []gotreesitter.HighlightRange // nil until a marker is found
+	for i, r := range rs {
+		var at int
+		if k := KindOf(r.Capture); k == KindComment || k == KindDocComment {
+			at = todoMarker(src[r.StartByte:r.EndByte])
+		} else {
+			at = -1
+		}
+		if at < 0 {
+			if out != nil {
+				out = append(out, r)
+			}
+			continue
+		}
+		if out == nil {
+			out = append(make([]gotreesitter.HighlightRange, 0, len(rs)+4), rs[:i]...)
+		}
+		text := src[r.StartByte:r.EndByte]
+		end := len(text)
+		if nl := strings.IndexByte(string(text[at:]), '\n'); nl >= 0 {
+			end = at + nl
+		}
+		out = appendCut(out, r, [][2]int{{at, end}}, "comment.todo", r.Capture)
+	}
+	if out == nil {
+		return rs
+	}
+	return out
+}
+
+// todoMarker is the offset of the first "todo" or "fixme" word in a
+// comment, in any case, or -1.
+func todoMarker(text []byte) int {
+	word := func(b byte) bool {
+		return b == '_' || b >= '0' && b <= '9' || b >= 'a' && b <= 'z' || b >= 'A' && b <= 'Z'
+	}
+	for i := range text {
+		if i > 0 && word(text[i-1]) {
+			continue
+		}
+		for _, m := range [...]string{"todo", "fixme"} {
+			end := i + len(m)
+			if end <= len(text) && strings.EqualFold(string(text[i:end]), m) && (end == len(text) || !word(text[end])) {
+				return i
+			}
+		}
+	}
+	return -1
 }

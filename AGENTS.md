@@ -105,6 +105,7 @@ otherwise work around a gap.
 | Columns, tabs, wrapping in text | the document's `editor.Tabs` (`DisplayCol`, `ColAt`, `Advance`, `Wrap`); `s.tabStops()` where no document is at hand. No package-level state |
 | A pane's carets and edits | its file tab's `editor.View` (`s.currentFile().doc`, `s.paneFileAt(i).doc`, `s.viewForFile(f)`); `openFile.doc` is the shared `editor.Doc` (text, history, save state) and has no carets. A file no pane shows uses `editor.UnshownView`. `currentFile()` uses the active file tab or the most recently active editor pane when a terminal is shown. |
 | Terminal process and screen | `terminal` and `terminals.list` (`terminal.go`); a terminal has no pane index. `terminalPane(tm)` finds its pane tab, and `terms.current()` is the most recently shown terminal. |
+| Highlighting rules for a language | `internal/syntax/queries/<lang>.scm` replaces the grammar's query (later patterns win in gotreesitter); token fixes the query cannot make go in a post-pass beside `goPass` / `todoPass`; new kinds get a colour in `codePaletteOf` |
 | Drawing code | `renderLine` / `renderRange` with a `codeStyle`; diff rows: `diffRows` |
 | Work off the loop | `flatte.Go` / `flatte.Latest`; a delay or debounce: `flatte.NewScope` + `ScopeEvery` (see `noteEditForAutoSave`, `reflowLater`) |
 | A dependency tests replace (a process, a path, a clock…) | `State.deps` (`internal/app/deps.go`); pass a test option through `testState`, `launch`, `editing` or `openWorkspace` before the first frame |
