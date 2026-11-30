@@ -205,6 +205,17 @@ func TestCommonLanguageKinds(t *testing.T) {
 				{6, "content", 0, KindProperty}, {6, `"item`, 0, KindString}, {6, `\n`, 0, KindEscape},
 			},
 		},
+		{
+			name: "sql", lang: "sql", file: "sql",
+			cases: []kindExpectation{
+				{1, "--! SQL docs", 0, KindDocComment}, {2, "CREATE", 0, KindKeyword}, {2, "TABLE", 0, KindKeyword},
+				{2, "items", 0, KindType},
+				{3, "id", 0, KindProperty}, {3, "INTEGER", 0, KindBuiltin}, {4, "name", 0, KindProperty}, {4, "TEXT", 0, KindBuiltin},
+				{6, "SELECT", 0, KindKeyword}, {6, "COUNT", 0, KindFunction}, {6, "id", 0, KindVariable}, {6, "FROM", 0, KindKeyword}, {6, "items", 0, KindType},
+				{6, "WHERE", 0, KindKeyword}, {6, "$1", 0, KindParameter},
+				{7, "CREATE", 0, KindKeyword}, {7, "TYPE", 0, KindKeyword}, {7, "mood", 0, KindType}, {7, "'sad'", 0, KindString},
+			},
+		},
 	}
 
 	for _, tt := range tests {
