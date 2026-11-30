@@ -868,8 +868,3 @@ func (s *State) diffToBar(dv *diffView, m flatte.MouseEvent) {
 	}
 	s.clampDiff(dv)
 }
-
-// isShowChanges is ⇧⌘D (⇧Ctrl+D in a terminal that tells it from Ctrl+D).
-func isShowChanges(k flatte.KeyEvent) bool {
-	return k.Key == flatte.KeyCharacter && primary(k) && k.Mod.Contains(flatte.ModShift) && (k.Rune == 'd' || k.Rune == 'D')
-}
