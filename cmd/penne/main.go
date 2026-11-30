@@ -25,6 +25,7 @@ func main() {
 	snapshot := flag.String("snapshot", "", "render the first window frame to this PNG and exit")
 	open := flag.String("open", "", "with -snapshot: file to show, relative to the project")
 	launcherQuery := flag.String("launcher-query", "", "with -snapshot: open the project launcher with this query")
+	tabDrag := flag.String("tab-drag", "", "with -snapshot: pose a tab drag (ghost, strip, left, right, top, bottom, into)")
 	dark := flag.Bool("dark", true, "with -snapshot: dark theme (false: light)")
 	rendered := flag.Bool("rendered", false, "with -snapshot and -open: show the Markdown file rendered")
 	width := flag.Int("width", 0, "with -snapshot: window width (default 140, minimum 80)")
@@ -37,13 +38,13 @@ func main() {
 		fmt.Println("penne", version)
 		return
 	}
-	if err := run(*tui, *snapshot, *open, *dark, *rendered, *width, *launcherQuery); err != nil {
+	if err := run(*tui, *snapshot, *open, *dark, *rendered, *width, *launcherQuery, *tabDrag); err != nil {
 		fmt.Fprintln(os.Stderr, "penne:", err)
 		os.Exit(1)
 	}
 }
 
-func run(tui bool, snapshot, open string, dark, rendered bool, width int, launcherQuery string) error {
+func run(tui bool, snapshot, open string, dark, rendered bool, width int, launcherQuery, tabDrag string) error {
 	root := "."
 	if flag.NArg() > 0 {
 		root = flag.Arg(0)
@@ -66,6 +67,9 @@ func run(tui bool, snapshot, open string, dark, rendered bool, width int, launch
 		if launcherQuery != "" {
 			s.ShowLauncherForSnapshot(launcherQuery)
 		}
+		if tabDrag != "" {
+			s.ShowTabDragForSnapshot(tabDrag)
+		}
 		if rendered {
 			s.ShowRendered()
 		}
@@ -81,6 +85,11 @@ func run(tui bool, snapshot, open string, dark, rendered bool, width int, launch
 }
 
 func writeSnapshot(path string, a flatte.App[app.State], opts window.Options) error {
+	// A posed drag places its preview from the panes' rects, which the first
+	// frame only reports: render once to lay out, then capture.
+	if _, err := window.Snapshot(a, opts, 2); err != nil {
+		return err
+	}
 	img, err := window.Snapshot(a, opts, 2)
 	if err != nil {
 		return err

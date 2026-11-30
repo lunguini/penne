@@ -33,10 +33,7 @@ func (s *State) paneView(i int) paneView {
 }
 
 func (v paneView) id(base string) string {
-	if v.index == v.state.pane {
-		return base
-	}
-	return paneID(v.index) + base
+	return v.state.paneLayoutID(v.index, base)
 }
 
 func (v paneView) focused() bool {

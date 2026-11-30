@@ -3,6 +3,7 @@ package app
 import (
 	"slices"
 	"strconv"
+	"time"
 
 	"github.com/lunguini/flatte"
 	"github.com/lunguini/flatte/flatui/layout"
@@ -116,16 +117,89 @@ const (
 	dropRight
 	dropTop
 	dropBottom
+	dropStrip // a pane's tab strip: insert at Slot
 )
 
+// tabDrop is where a held tab would land: a pane, and either a split zone
+// or a slot in that pane's tab strip. Settled reports that the pointer has
+// rested in the zone long enough for the split preview to show.
 type tabDrop struct {
-	pane int
-	zone dropZone
+	pane    int
+	zone    dropZone
+	slot    int
+	settled bool
 }
 
-const dropEdge = 0.25
+const (
+	dropEdge   = 0.25
+	dropMargin = 2.0 // cells: a zone or slot changes only clearly past its edge
+	dropSettle = 120 * time.Millisecond
+)
 
-func (s *State) zoneAt(tree splitBox, x, y float64) (splitRef, dropZone) {
+// dropAt is where a tab held at x, y would land. The current drop d keeps a
+// zone, a slot and a pane until the pointer is clearly in another, so the
+// preview does not flicker at a threshold or a shared border.
+func (s *State) dropAt(x, y float64) tabDrop {
+	cur := s.drop
+	curPane := -1 // no target yet: the pane under the pointer is the target
+	if cur.zone != dropNone {
+		curPane = cur.pane
+	}
+	ref, outside, ok := s.paneAt(x, y, curPane)
+	if !ok {
+		return tabDrop{}
+	}
+	if outside {
+		return cur // still within a pane's margin: hold the last target
+	}
+	if slot, ok := s.stripDrop(ref.Pane, x, y, cur); ok {
+		d := tabDrop{pane: ref.Pane, zone: dropStrip, slot: slot}
+		if cur.pane == d.pane && cur.zone == dropStrip && cur.slot == slot {
+			d.settled = cur.settled
+		}
+		return d
+	}
+	r, ok := s.paneRect(ref.Pane)
+	if !ok {
+		return tabDrop{}
+	}
+	zone := s.zoneAt(r, x, y, cur.zoneOf(ref.Pane))
+	switch zone {
+	case dropInto:
+		if ref.Pane == s.pane {
+			return tabDrop{}
+		}
+	case dropNone:
+		return tabDrop{}
+	default:
+		if len(s.activeTabs()) < 2 && ref.Pane == s.pane {
+			return tabDrop{}
+		}
+		g := s.tabDrag
+		if g.at < 0 || g.at >= len(s.activeTabs()) || !s.canSplitDroppedTab(s.activeTabs()[g.at]) {
+			return tabDrop{}
+		}
+	}
+	d := tabDrop{pane: ref.Pane, zone: zone}
+	if cur.pane == d.pane && cur.zone == d.zone {
+		d.settled = cur.settled
+	}
+	return d
+}
+
+// zoneOf is the drop's zone when it is pane's, else none.
+func (d tabDrop) zoneOf(pane int) dropZone {
+	if d.pane == pane && d.zone != dropStrip {
+		return d.zone
+	}
+	return dropNone
+}
+
+// paneAt is the pane under the pointer, keeping cur while the pointer is
+// within dropMargin of it. outside reports that the pointer is in that
+// margin rather than in the pane.
+func (s *State) paneAt(x, y float64, cur int) (ref splitRef, outside, ok bool) {
+	tree := s.workspaceTree()
 	for _, ref := range tree.refs() {
 		path, ok := tree.pathOfRef(ref)
 		if !ok {
@@ -135,39 +209,211 @@ func (s *State) zoneAt(tree splitBox, x, y float64) (splitRef, dropZone) {
 		if !ok || r.W <= 0 || r.H <= 0 || x < float64(r.X) || x >= float64(r.X+r.W) || y < float64(r.Y) || y >= float64(r.Y+r.H) {
 			continue
 		}
-		fx, fy := (x-float64(r.X))/float64(r.W), (y-float64(r.Y))/float64(r.H)
-		switch edge := min(fx, 1-fx, fy, 1-fy); {
-		case edge >= dropEdge:
-			return ref, dropInto
-		case edge == fx:
-			return ref, dropLeft
-		case edge == 1-fx:
-			return ref, dropRight
-		case edge == fy:
-			return ref, dropTop
+		if cur >= 0 && ref.Pane != cur && s.nearPane(cur, x, y) {
+			return splitRef{Pane: cur}, true, true
 		}
-		return ref, dropBottom
+		return ref, false, true
 	}
-	return splitRef{}, dropNone
+	if cur >= 0 && s.nearPane(cur, x, y) {
+		return splitRef{Pane: cur}, true, true
+	}
+	return splitRef{}, false, false
 }
 
-func (s *State) dropAt(x, y float64) tabDrop {
-	ref, zone := s.zoneAt(s.workspaceTree(), x, y)
-	if zone == dropInto && ref.Pane == s.pane {
-		return tabDrop{}
+// nearPane reports that x, y is within dropMargin of pane's box.
+func (s *State) nearPane(pane int, x, y float64) bool {
+	r, ok := s.paneRect(pane)
+	return ok && x >= float64(r.X)-dropMargin && x < float64(r.X+r.W)+dropMargin && y >= float64(r.Y)-dropMargin && y < float64(r.Y+r.H)+dropMargin
+}
+
+// paneRect is pane's box in the last layout.
+func (s *State) paneRect(pane int) (layout.Rect, bool) {
+	if pane < 0 || pane >= len(s.panes) {
+		return layout.Rect{}, false
 	}
-	if zone == dropNone {
-		return tabDrop{}
+	path, ok := s.workspaceTree().pathOf(pane)
+	if !ok {
+		return layout.Rect{}, false
 	}
-	if zone != dropInto && len(s.activeTabs()) < 2 && ref.Pane == s.pane {
-		return tabDrop{}
+	r, ok := s.splitRects[splitBoxPrefix+pathString(path)]
+	return r, ok && r.W > 0 && r.H > 0
+}
+
+// zoneAt is the split zone at x, y in r: into the pane, or a new split at
+// its nearest edge. A zone changes only when the pointer is clearly in the
+// new one: an edge keeps the current zone until the pointer is dropMargin
+// inside another edge, and into keeps it until the pointer is dropMargin
+// away from every edge.
+func (s *State) zoneAt(r layout.Rect, x, y float64, cur dropZone) dropZone {
+	fx, fy := (x-float64(r.X))/float64(r.W), (y-float64(r.Y))/float64(r.H)
+	dl, dr := fx*float64(r.W), (1-fx)*float64(r.W)
+	dt, db := fy*float64(r.H), (1-fy)*float64(r.H)
+	fl, fr, ft, fb := fx, 1-fx, fy, 1-fy
+	var raw dropZone
+	switch m := min(fl, fr, ft, fb); {
+	case m >= dropEdge:
+		raw = dropInto
+	case m == fl:
+		raw = dropLeft
+	case m == fr:
+		raw = dropRight
+	case m == ft:
+		raw = dropTop
+	default:
+		raw = dropBottom
 	}
-	if zone != dropInto {
-		if !s.canSplitDroppedTab(s.activeTabs()[s.tabDrag.at]) {
-			return tabDrop{}
+	if cur == dropNone || cur == raw {
+		return raw
+	}
+	mx := min(dropMargin/float64(r.W), dropEdge/2)
+	my := min(dropMargin/float64(r.H), dropEdge/2)
+	switch raw {
+	case dropInto:
+		if min(fl, fr, ft, fb) >= dropEdge+min(mx, my) {
+			return dropInto
+		}
+	case dropLeft:
+		if fl <= dropEdge-mx && dl <= dt-dropMargin && dl <= db-dropMargin {
+			return dropLeft
+		}
+	case dropRight:
+		if fr <= dropEdge-mx && dr <= dt-dropMargin && dr <= db-dropMargin {
+			return dropRight
+		}
+	case dropTop:
+		if ft <= dropEdge-my && dt <= dl-dropMargin && dt <= dr-dropMargin {
+			return dropTop
+		}
+	case dropBottom:
+		if fb <= dropEdge-my && db <= dl-dropMargin && db <= dr-dropMargin {
+			return dropBottom
 		}
 	}
-	return tabDrop{pane: ref.Pane, zone: zone}
+	return cur
+}
+
+// stripDrop reports a slot in pane's tab strip when the pointer is on it.
+// A strip is a thin target: it is entered at once, and left only when the
+// pointer is clearly past its top or bottom.
+func (s *State) stripDrop(pane int, x, y float64, cur tabDrop) (int, bool) {
+	strip := s.paneStripRect(pane)
+	if strip.W <= 0 || strip.H <= 0 {
+		return 0, false
+	}
+	pr, ok := s.paneRect(pane)
+	if !ok || x < float64(pr.X) || x >= float64(pr.X+pr.W) {
+		return 0, false
+	}
+	if y >= float64(strip.Y) && y < float64(strip.Y+strip.H) {
+		return s.tabSlot(pane, x, cur), true
+	}
+	if cur.zone == dropStrip && cur.pane == pane && y >= float64(strip.Y)-dropMargin && y < float64(strip.Y+strip.H)+dropMargin {
+		return s.tabSlot(pane, x, cur), true
+	}
+	return 0, false
+}
+
+// paneStripRect is pane's tab strip in the last layout.
+func (s *State) paneStripRect(pane int) layout.Rect {
+	return s.rects[s.paneLayoutID(pane, idTabs)]
+}
+
+// tabSlot is the insertion slot in pane's strip at x: how many tabs lie
+// before it. It changes only clearly past the middle of the tab between
+// the current slot and the new one.
+func (s *State) tabSlot(pane int, x float64, cur tabDrop) int {
+	rects := s.visibleTabRects(pane)
+	raw := len(rects)
+	for i, r := range rects {
+		if x < float64(r.X)+float64(r.W)/2 {
+			raw = i
+			break
+		}
+	}
+	if cur.zone != dropStrip || cur.pane != pane || cur.slot == raw {
+		return raw
+	}
+	j := min(cur.slot, raw)
+	if j < 0 || j >= len(rects) {
+		return raw
+	}
+	mid := float64(rects[j].X) + float64(rects[j].W)/2
+	switch {
+	case raw > cur.slot && x >= mid+dropMargin:
+		return raw
+	case raw < cur.slot && x < mid-dropMargin:
+		return raw
+	}
+	return cur.slot
+}
+
+// visibleTabRects is pane's tab rects, in order, leaving out tabs hidden
+// with the terminals (whose IDs keep their own index).
+func (s *State) visibleTabRects(pane int) []layout.Rect {
+	if pane < 0 || pane >= len(s.panes) {
+		return nil
+	}
+	var out []layout.Rect
+	for i, t := range s.panes[pane].tabs {
+		if s.tabHidden(t) {
+			continue
+		}
+		if r, ok := s.rects[s.paneLayoutID(pane, tabPrefix+strconv.Itoa(i))]; ok {
+			out = append(out, r)
+		}
+	}
+	return out
+}
+
+// tabInsertIndex is where visible slot falls in tabs, past tabs hidden with
+// the terminals; the end when it is past them all.
+func tabInsertIndex(tabs []paneTab, slot int, hidden func(paneTab) bool) int {
+	for i, t := range tabs {
+		if hidden(t) {
+			continue
+		}
+		if slot <= 0 {
+			return i
+		}
+		slot--
+	}
+	return len(tabs)
+}
+
+// settleDrop starts the wait before a split preview shows: the pointer must
+// rest in its zone. A new zone restarts the wait; a strip slot shows at once.
+func (s *State) settleDrop(fx flatte.Effects[State]) {
+	s.cancelDropSettle()
+	if s.drop.zone == dropNone {
+		return
+	}
+	if s.drop.zone == dropStrip {
+		s.drop.settled = true
+		return
+	}
+	if s.drop.settled {
+		return
+	}
+	scope := flatte.NewScope(fx, "tab.drop")
+	s.tabDrag.settle = scope
+	_ = flatte.ScopeEvery(scope, fx, dropSettle, func(s *State, _ time.Time) {
+		if s.tabDrag.settle != scope {
+			return
+		}
+		scope.Cancel()
+		s.tabDrag.settle = nil
+		if s.drop.zone != dropNone {
+			s.drop.settled = true
+		}
+	})
+}
+
+// cancelDropSettle ends the wait for the split preview.
+func (s *State) cancelDropSettle() {
+	if s.tabDrag.settle != nil {
+		s.tabDrag.settle.Cancel()
+		s.tabDrag.settle = nil
+	}
 }
 
 func (s *State) canSplitDroppedTab(tab paneTab) bool {
@@ -203,11 +449,30 @@ func (s *State) dropTab() {
 	source := s.panes[from]
 	wasShown := source.shown == g.at
 	sels, primary := s.selectionsForTab(tab.path, source.viewID)
+	to := d.pane
+	same := to == from
+	at := len(s.panes[to].tabs)
+	if d.zone == dropStrip {
+		at = tabInsertIndex(s.panes[to].tabs, d.slot, s.tabHidden)
+		if same && len(source.tabs) == 1 {
+			return // its only tab, dropped on its own strip: it is already there
+		}
+	}
+	if d.zone != dropInto && d.zone != dropStrip {
+		to = len(s.panes)
+		moved := paneState{viewID: s.nextPaneViewID()} // the tab joins it below, as it would any pane
+		s.panes = append(s.panes, moved)
+		if !s.splits.insertRef(splitRef{Pane: d.pane}, splitRef{Pane: to}, d.zone == dropTop || d.zone == dropBottom, d.zone == dropLeft || d.zone == dropTop) {
+			s.removePane(to)
+			return
+		}
+		at = 0
+	}
 	source.tabs = slices.Delete(slices.Clone(source.tabs), g.at, g.at+1)
 	if len(source.tabs) == 0 {
 		s.removePane(from)
-		if d.pane > from {
-			d.pane--
+		if to > from {
+			to--
 		}
 	} else {
 		if source.shown == g.at {
@@ -217,15 +482,8 @@ func (s *State) dropTab() {
 		}
 		s.panes[from] = source
 	}
-	to := d.pane
-	if d.zone != dropInto {
-		to = len(s.panes)
-		moved := paneState{viewID: s.nextPaneViewID()} // the tab joins it below, as it would any pane
-		s.panes = append(s.panes, moved)
-		if !s.splits.insertRef(splitRef{Pane: d.pane}, splitRef{Pane: to}, d.zone == dropTop || d.zone == dropBottom, d.zone == dropLeft || d.zone == dropTop) {
-			s.removePane(to)
-			return
-		}
+	if same && at > g.at {
+		at-- // the tab left its place
 	}
 	dest := &s.panes[to]
 	// A pane holds a file or a terminal once: a dropped tab already there
@@ -240,8 +498,9 @@ func (s *State) dropTab() {
 		if tab.terminal == nil && wasShown && dest.shownPath() != tab.path {
 			dest.scroll, dest.frac, dest.left, dest.col = source.scroll, source.frac, source.left, source.col
 		}
-		dest.tabs = append(dest.tabs, tab)
-		index = len(dest.tabs) - 1
+		at = min(max(at, 0), len(dest.tabs))
+		dest.tabs = slices.Insert(dest.tabs, at, tab)
+		index = at
 	}
 	dest.shown = index
 	if tab.terminal == nil {
@@ -269,35 +528,3 @@ func (s *State) seedPaneView(path string, from, to int, sels []editor.Sel, prima
 		f.doc.SetSelsForView(to, sels, primary)
 	}
 }
-
-func dropHinted(d tabDrop, box layout.Col, g bool) layout.Node {
-	if !g || d.zone == dropNone {
-		return box
-	}
-	outer := box.NodeBase
-	box.NodeBase = layout.NodeBase{W: layout.Grow(1), H: layout.Grow(1)}
-	bar := func(across bool) layout.Node {
-		nb := layout.NodeBase{W: layout.Points(dropBarPoints), H: layout.Grow(1), Box: layout.Box{Fill: layout.FillAccent}}
-		if across {
-			nb.W, nb.H = layout.Grow(1), layout.Points(dropBarPoints)
-		}
-		return layout.Col{NodeBase: nb}
-	}
-	switch d.zone {
-	case dropLeft:
-		return layout.Row{NodeBase: outer, Children: []layout.Node{bar(false), box}}
-	case dropRight:
-		return layout.Row{NodeBase: outer, Children: []layout.Node{box, bar(false)}}
-	case dropTop:
-		return layout.Col{NodeBase: outer, Children: []layout.Node{bar(true), box}}
-	case dropBottom:
-		return layout.Col{NodeBase: outer, Children: []layout.Node{box, bar(true)}}
-	}
-	return layout.Col{NodeBase: outer, Children: []layout.Node{
-		bar(true),
-		layout.Row{NodeBase: layout.NodeBase{W: layout.Grow(1), H: layout.Grow(1)}, Children: []layout.Node{bar(false), box, bar(false)}},
-		bar(true),
-	}}
-}
-
-const dropBarPoints = 3

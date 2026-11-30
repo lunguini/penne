@@ -55,6 +55,15 @@ func (s *State) id(base string) string { return base }
 // paneID is the prefix of pane i's layout IDs while another is active.
 func paneID(i int) string { return panePrefix + strconv.Itoa(i) + ":" }
 
+// paneLayoutID is base's layout ID in pane i: the plain one for the active
+// pane.
+func (s *State) paneLayoutID(i int, base string) string {
+	if i == s.pane {
+		return base
+	}
+	return paneID(i) + base
+}
+
 // useBody makes r the code view's size.
 func (s *State) useBody(r layout.Rect) { s.editorBody, s.editorRows = r, r.H }
 
@@ -550,7 +559,7 @@ func (s *State) workspaceArea(g bool, p *theme.Palette) layout.Node {
 		}
 		pane := s.paneView(ref.Pane).node(g, p)
 		box := layout.Col{NodeBase: base, Children: []layout.Node{pane}}
-		return dropHinted(hint, box, g)
+		return s.dropView(hint, box, g, p)
 	})
 }
 

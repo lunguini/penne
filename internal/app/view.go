@@ -107,9 +107,15 @@ func View(s *State, ctx flatte.RenderContext) flatte.Frame {
 	case overlayFont:
 		kids = append(kids, s.fontPanel(ctx.Width, g))
 	}
+	if ghost := s.dragGhost(g, pal); ghost != nil {
+		kids = append(kids, ghost)
+	}
 	root := layout.Col{Children: kids}
 	pointer := flatte.PointerShapeDefault
 	if s.terms.hover != nil {
+		pointer = flatte.PointerShapeHand
+	}
+	if s.tabDrag.hold.held {
 		pointer = flatte.PointerShapeHand
 	}
 	return flatte.Frame{Root: root, Title: s.title(), Translucent: s.settings.cfg.Appearance.Translucent, Theme: s.settings.frameTheme(g),

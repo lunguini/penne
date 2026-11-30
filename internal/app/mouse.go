@@ -70,7 +70,7 @@ func (s *State) mouseHold(m flatte.MouseEvent, fx flatte.Effects[State]) bool {
 		s.releaseMouseHolds(m, fx)
 		return true
 	case flatte.MouseMotion:
-		s.mouseMotion(m)
+		s.mouseMotion(m, fx)
 		return true
 	}
 	return false
@@ -88,6 +88,7 @@ func (s *State) releaseMouseHolds(m flatte.MouseEvent, fx flatte.Effects[State])
 	if s.tabDrag.hold.release() {
 		s.dropTab()
 	}
+	s.cancelDropSettle()
 	resized := s.splitDrag.hold.held || s.sizeDrag.hold.held
 	s.splitDrag.hold.release()
 	s.sizeDrag.hold.release()
@@ -99,7 +100,7 @@ func (s *State) releaseMouseHolds(m flatte.MouseEvent, fx flatte.Effects[State])
 	}
 }
 
-func (s *State) mouseMotion(m flatte.MouseEvent) {
+func (s *State) mouseMotion(m flatte.MouseEvent, fx flatte.Effects[State]) {
 	s.terminalHover(m)
 	// An open overlay owns pointer motion; an existing drag remains held.
 	if s.activeOverlay() != overlayNone {
@@ -118,10 +119,9 @@ func (s *State) mouseMotion(m flatte.MouseEvent) {
 		s.dragRailButton(m)
 	case s.tabDrag.hold.held:
 		if m.Button == flatte.MouseLeft {
-			s.dragTab(m)
+			s.dragTab(m, fx)
 		} else {
-			s.tabDrag.hold.release()
-			s.tabDrag, s.drop = tabDrag{}, tabDrop{}
+			s.cancelTabDrag()
 		}
 	case s.splitDrag.hold.held:
 		s.dragSplitBorder(m)

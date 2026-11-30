@@ -274,7 +274,9 @@ func (s *State) tabClick(m flatte.MouseEvent, fx flatte.Effects[State]) bool {
 		if tab.terminal == nil {
 			s.reveal(tab.path)
 		}
-		s.tabDrag = tabDrag{at: i, top: float64(m.TargetRect.Y), bottom: float64(m.TargetRect.Y + m.TargetRect.H)}
+		x, y := m.Point()
+		label, _ := s.tabFace(tab, s.activeTabs())
+		s.tabDrag = tabDrag{at: i, rect: m.TargetRect, x: x, y: y, label: label}
 		s.tabDrag.hold.press(m, moveDragThreshold)
 	}
 	return true
@@ -290,57 +292,58 @@ func (s *State) mouseTab(m flatte.MouseEvent, fx flatte.Effects[State]) bool {
 	return true
 }
 
-// tabDrag is a tab held on the strip: where it is now and where the press
-// was, in columns; moved once the pointer has gone far enough to be a drag.
+// tabDrag is a tab held on the strip: which one, the tab as it was pressed
+// (the ghost's size), and where the pointer is; moved once it has gone far
+// enough to be a drag.
 type tabDrag struct {
-	hold        pointerHold
-	at          int
-	top, bottom float64 // the strip's lines
+	hold   pointerHold
+	at     int
+	rect   layout.Rect // the tab at press: the ghost's size
+	x, y   float64     // the pointer, in cells
+	label  string
+	settle *flatte.Scope // the wait for the split preview
 }
 
-// dragTab follows a held tab: past the middle of a neighbour, the tab
-// takes its place (the tabs reorder live, as a browser's do).
-func (s *State) dragTab(m flatte.MouseEvent) {
+// dragTab follows a held tab: where it would land (a slot in a strip, or a
+// pane zone) is recomputed from the pointer on every move. The tabs stay
+// put until the drop, so the rects the drag began with stay true.
+func (s *State) dragTab(m flatte.MouseEvent, fx flatte.Effects[State]) {
 	g := &s.tabDrag
-	x, _ := m.Point()
 	if !g.hold.move(m) {
 		return
 	}
-	s.activePane().tabScroll.hold = nil
-	// Off the strip, the tab is headed for a pane or a new split.
-	if _, y := m.Point(); y < g.top || y >= g.bottom {
-		s.drop = s.dropAt(x, y)
-		return
+	x, y := m.Point()
+	g.x, g.y = x, y
+	s.drop = s.dropAt(x, y)
+	s.settleDrop(fx)
+}
+
+// cancelTabDrag ends a drag without dropping anything.
+func (s *State) cancelTabDrag() {
+	s.cancelDropSettle()
+	s.tabDrag, s.drop = tabDrag{}, tabDrop{}
+}
+
+// tabFace is a tab's label and whether it is a preview.
+func (s *State) tabFace(t paneTab, tabs []paneTab) (string, bool) {
+	if t.terminal != nil {
+		return s.termTabName(t.terminal), false
 	}
-	s.drop = tabDrop{}
-	// The rects are the last layout's; after a move they are stale until
-	// the next one, so a move waits for it.
-	if g.at >= len(s.activeTabs()) || len(s.tabRects) != len(s.activeTabs()) {
-		return
+	return s.tabNameAt(t.path, tabs), t.preview
+}
+
+// tabIcon is a tab's icon: a terminal's, a page's, or a file's.
+func (s *State) tabIcon(t paneTab) layout.IconName {
+	if t.terminal != nil {
+		return layout.IconTerminal
 	}
-	to := g.at
-	for j, r := range s.tabRects {
-		mid := float64(r.X) + float64(r.W)/2
-		if j < g.at && x < mid && j < to {
-			to = j
-		}
-		if j > g.at && x > mid {
-			to = j
-		}
+	switch {
+	case t.path == settingsTab:
+		return layout.IconGear
+	case strings.HasPrefix(t.path, diffPrefix), strings.HasPrefix(t.path, changesPrefix):
+		return layout.IconSearch
 	}
-	if to == g.at {
-		return
-	}
-	pane := s.activePane()
-	shown := pane.tabs[pane.shown]
-	t := s.activeTabs()[g.at]
-	s.setActiveTabs(slices.Delete(s.activeTabs(), g.at, g.at+1))
-	s.setActiveTabs(slices.Insert(s.activeTabs(), to, t))
-	pane.shown = slices.IndexFunc(pane.tabs, func(tab paneTab) bool {
-		return tab.path == shown.path && tab.terminal == shown.terminal
-	})
-	g.at = to
-	s.tabRects = s.tabRects[:0] // stale until the next layout
+	return layout.IconFile
 }
 
 // tabsCrowded reports more tabs than fit at their names' width (as they
@@ -391,7 +394,6 @@ func (v paneView) tabStripLayout(g bool, hold *tabHold) layout.Node {
 		}
 		tab := kit.Tab{ID: v.id(tabPrefix) + strconv.Itoa(i), Close: v.id(tabClosPrefix) + strconv.Itoa(i)}
 		if t.terminal != nil {
-			tab.Label = s.termTabName(t.terminal)
 			chip := s.termNumber(t.terminal).(layout.Label) // a prompt before its number: a terminal, not a file
 			chip.Text = "›" + chip.Text
 			tab.Leading = []layout.Node{chip}
@@ -399,9 +401,8 @@ func (v paneView) tabStripLayout(g bool, hold *tabHold) layout.Node {
 				tab.Leading = append(tab.Leading, kit.Badge{Text: "!", Tone: kit.ToneWarning}.Layout())
 				tab.KeepEnd = len(" (exited)")
 			}
-		} else {
-			tab.Label, tab.Italic = s.tabNameAt(t.path, v.pane.tabs), t.preview
 		}
+		tab.Label, tab.Italic = s.tabFace(t, v.pane.tabs)
 		if tab.KeepEnd == 0 {
 			tab.KeepEnd = kit.NameEnd(tab.Label)
 		}
@@ -412,17 +413,7 @@ func (v paneView) tabStripLayout(g bool, hold *tabHold) layout.Node {
 			tab.Modified = true
 		}
 		if g && !crowded { // crowded tabs keep the room for their names
-			if t.terminal != nil {
-				tab.Icon = layout.IconTerminal
-			} else {
-				tab.Icon = layout.IconFile
-				switch {
-				case t.path == settingsTab:
-					tab.Icon = layout.IconGear
-				case strings.HasPrefix(t.path, diffPrefix), strings.HasPrefix(t.path, changesPrefix):
-					tab.Icon = layout.IconSearch
-				}
-			}
+			tab.Icon = s.tabIcon(t)
 		}
 		strip.Tabs = append(strip.Tabs, tab)
 	}

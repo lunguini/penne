@@ -614,6 +614,11 @@ func (s *State) focused() Pane { return Pane(s.focus.Index()) }
 func (s *State) key(k flatte.KeyEvent, fx flatte.Effects[State]) {
 	// Global bindings first.
 	s.notice = ""
+	// A held tab is cancelled by Esc before any binding sees the key.
+	if s.tabDrag.hold.held && k.Key == flatte.KeyEscape && k.Mod == 0 {
+		s.cancelTabDrag()
+		return
+	}
 	if s.settings.recording != "" && s.settingsShown() { // a chord being recorded is never run
 		s.recordShortcut(k, fx)
 		return
