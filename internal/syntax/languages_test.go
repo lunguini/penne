@@ -216,6 +216,15 @@ func TestCommonLanguageKinds(t *testing.T) {
 				{7, "CREATE", 0, KindKeyword}, {7, "TYPE", 0, KindKeyword}, {7, "mood", 0, KindType}, {7, "'sad'", 0, KindString},
 			},
 		},
+		{
+			name: "markdown", lang: "markdown", file: "md",
+			cases: []kindExpectation{
+				{1, "Notes", 0, KindHeading}, {3, "parseItem", 0, KindLink}, {3, "https://example.com", 0, KindLink},
+				{4, `\*`, 0, KindEscape}, {6, "true", 0, KindString},
+				{8, "A", 0, KindHeading}, {8, "link", 0, KindLink}, {8, "https://example.com", 0, KindLink}, {8, "heading", 0, KindHeading},
+				{10, "[x](y)", 0, KindString}, {13, "[x](y)", 0, KindNone}, {16, "[x](y)", 0, KindString},
+			},
+		},
 	}
 
 	for _, tt := range tests {
