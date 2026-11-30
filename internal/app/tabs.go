@@ -14,6 +14,7 @@ import (
 const (
 	idEditorSplit = "tabs.split"
 	idTabs        = "tabs"
+	idTabsFill    = "tabs.fill"
 	tabPrefix     = "tab:"
 	tabClosPrefix = "tabx:"
 )
@@ -344,7 +345,11 @@ func (v paneView) tabsCrowded() bool {
 	if h := v.pane.tabScroll.hold; h.of(len(v.pane.tabs)) {
 		return h.crowded
 	}
-	return v.tabNameWidth() > 0
+	// Fit selects this branch while laying out the current frame. Keep its
+	// marker only for a close hold, which must preserve the strip under the
+	// pointer until the next leave event.
+	_, ok := v.state.rects[v.id(idTabsFill)]
+	return ok
 }
 
 // tabStrip is kit.Tabs for both kinds: file names and previews, or terminal
@@ -353,36 +358,35 @@ func (s *State) tabStrip(g bool) layout.Node {
 	return s.paneView(s.pane).tabStrip(g)
 }
 
-func (v paneView) tabNameWidth() int {
-	avail := v.body.W - 2
-	if avail <= 0 || len(v.pane.tabs) == 0 {
-		return 0
-	}
-	need := 0
-	for _, t := range v.pane.tabs {
-		overhead := tabOverhead
-		if t.terminal != nil {
-			overhead = terminalTabOverhead
-		}
-		need += len([]rune(v.tabName(t))) + overhead
-	}
-	if need <= avail {
-		return 0
-	}
-	return max(avail/len(v.pane.tabs)-tabOverhead, 6)
-}
-
 func (v paneView) tabStrip(g bool) layout.Node {
-	s := v.state
-	crowded := v.tabsCrowded()
-	// Only the pane with focus accents its active tab: other panes, and the
-	// editor while focus is in the files or a terminal, mark it neutrally.
-	strip := kit.Tabs{ID: v.id(idTabs), Active: -1, Fill: crowded, Unfocused: !v.focused(), Scroll: true, Offset: v.pane.tabScroll.off, Ground: v.state.paneFill(), Plain: g}
 	hold := v.pane.tabScroll.hold
 	if hold.of(len(v.pane.tabs)) {
+		return v.tabStripLayout(g, hold.crowded, hold)
+	}
+	return layout.Fit{
+		Preferred: v.tabStripLayout(g, false, nil),
+		Fallback:  v.fillTabStrip(g),
+	}
+}
+
+// fillTabStrip keeps kit.Tabs' equal-width variant in the frame only when
+// the measured, natural-width strip no longer fits. Its marker tells close
+// holds which policy was visible in the frame that received the click.
+func (v paneView) fillTabStrip(g bool) layout.Node {
+	return layout.Col{
+		NodeBase: layout.NodeBase{ID: v.id(idTabsFill), W: layout.Grow(1), H: layout.BarSize(), NoPadding: true},
+		Align:    layout.AlignStretch,
+		Children: []layout.Node{v.tabStripLayout(g, true, nil)},
+	}
+}
+
+func (v paneView) tabStripLayout(g, crowded bool, hold *tabHold) layout.Node {
+	s := v.state
+	// Only the pane with focus accents its active tab: other panes, and the
+	// editor while focus is in the files or a terminal, mark it neutrally.
+	strip := kit.Tabs{ID: v.id(idTabs), Active: -1, Fill: crowded, Unfocused: !v.focused(), Scroll: crowded || hold != nil, Offset: v.pane.tabScroll.off, Ground: v.state.paneFill(), Plain: g}
+	if hold.of(len(v.pane.tabs)) {
 		strip.Held = hold.cols
-	} else {
-		hold = nil
 	}
 	for i, t := range v.pane.tabs {
 		if s.tabHidden(t) {
@@ -429,7 +433,8 @@ func (v paneView) tabStrip(g bool) layout.Node {
 		strip.Tabs = append(strip.Tabs, tab)
 	}
 	// After the tabs, in what they leave: the shown file's folder; at the
-	// strip's far end, the split action.
+	// strip's far end, the split action. The unfilled Fit branch is measured
+	// with this room in place and drops it when the tabs need the width.
 	if t := v.pane.shownTab(); t.terminal == nil && t.path != "" && !crowded {
 		if dir := s.trail(t.path); dir != "" && !isPage(t.path) {
 			strip.Rest = stripFolder(dir, baseName(t.path), g)
@@ -508,13 +513,6 @@ func (s *State) tabNameAt(path string, tabs []paneTab) string {
 	return name
 }
 
-func (v paneView) tabName(tab paneTab) string {
-	if tab.terminal != nil {
-		return v.state.termTabName(tab.terminal)
-	}
-	return v.state.tabNameAt(tab.path, v.pane.tabs)
-}
-
 func (s *State) filePaneCount() int {
 	n := 0
 	for _, pane := range s.panes {
@@ -523,16 +521,4 @@ func (s *State) filePaneCount() int {
 		}
 	}
 	return n
-}
-
-// tabOverhead is a tab's cells besides its name in a terminal: its left
-// padding, the gaps, and its close action (or ●).
-const tabOverhead = 6
-
-const terminalTabOverhead = 15
-
-// tabNameWidth is the most cells a tab's name gets so every tab fits the
-// strip (0: they fit as they are), at least a few characters each.
-func (s *State) tabNameWidth() int {
-	return s.paneView(s.pane).tabNameWidth()
 }

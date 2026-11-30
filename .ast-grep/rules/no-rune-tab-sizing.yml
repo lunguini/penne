@@ -1,0 +1,8 @@
+id: no-rune-tab-sizing
+language: go
+severity: error
+message: Use layout.Fit with kit.Tabs instead of rune counts and a tab overhead.
+rule:
+  pattern: len([]rune($LABEL)) + $OVERHEAD
+constraints:
+  LABEL: {regex: tabName}

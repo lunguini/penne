@@ -172,18 +172,13 @@ func TestOnlyTheFocusedPanesTabIsAccented(t *testing.T) {
 	d.Settle()
 	edges := func() map[string]layout.Fill {
 		out := map[string]layout.Fill{}
-		var walk func(n layout.Node)
-		walk = func(n layout.Node) {
-			if r, ok := n.(layout.Row); ok && r.Box.Edge == layout.SideTop && strings.Contains(r.ID, tabPrefix) {
-				out[r.ID] = r.Box.EdgeFill
-			}
-			if c, ok := n.(interface{ GetChildren() []layout.Node }); ok {
-				for _, k := range c.GetChildren() {
-					walk(k)
-				}
+		m := windowMetrics
+		scene := layout.LayoutScene(View(s, flatte.RenderContext{Width: 160, Height: 40, Graphical: true}).Root, 160*m.Column, 40*m.Line, m)
+		for _, op := range scene.Ops {
+			if box, ok := op.(layout.BoxOp); ok && box.Box.Edge == layout.SideTop && strings.Contains(box.ID, tabPrefix) {
+				out[box.ID] = box.Box.EdgeFill
 			}
 		}
-		walk(View(s, flatte.RenderContext{Width: 160, Height: 40, Graphical: true}).Root)
 		return out
 	}
 	other := panePrefix + "0:" + tabPrefix + "0"

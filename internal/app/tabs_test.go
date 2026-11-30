@@ -171,28 +171,75 @@ func readFile(t *testing.T, root, path string) string {
 
 func menuEvent(id string) flatte.MenuEvent { return flatte.MenuEvent{ID: id} }
 
-// Many tabs share the strip: names are capped so all of them fit.
-func TestTabsShareTheStrip(t *testing.T) {
+// Tabs fit against the host's measured text and the width of kit.Tabs itself.
+func TestTabsFitByTerminalDisplayWidth(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name    string
+		label   func(int) string
+		tabs    int
+		crowded bool
+	}{
+		{"CJK", func(i int) string { return strings.Repeat("界", 10) + strconv.Itoa(i) }, 4, true},
+		{"emoji", func(i int) string { return strings.Repeat("😀", 10) + strconv.Itoa(i) }, 4, true},
+		{"combining marks", func(i int) string { return strings.Repeat("e\u0301", 8) + strconv.Itoa(i) }, 4, false},
+		{"many tabs", func(i int) string { return "file-" + strconv.Itoa(i) + ".go" }, 24, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			s := testState(t, t.TempDir())
+			tabs := make([]paneTab, tc.tabs)
+			for i := range tabs {
+				tabs[i].path = tc.label(i)
+			}
+			s.setActiveTabs(tabs)
+
+			c := layout.Compose(s.tabStrip(false), 80, 1)
+			_, gotCrowded := c.Rects[idTabs+".fill"]
+			if gotCrowded != tc.crowded {
+				t.Fatalf("fill branch = %v, want %v; frame %q", gotCrowded, tc.crowded, c.Frame)
+			}
+			if tc.name == "CJK" && !strings.Contains(c.Frame, "…") {
+				t.Fatalf("long CJK labels were not truncated: %q", c.Frame)
+			}
+		})
+	}
+}
+
+func TestTabsFitByGraphicalTextMetrics(t *testing.T) {
 	t.Parallel()
 	s := testState(t, t.TempDir())
-	s.editorBody.W = 80
-	s.setActiveTabs([]paneTab{{path: "a.go"}, {path: "b.go"}})
-	if w := s.tabNameWidth(); w != 0 {
-		t.Fatalf("two short tabs capped to %d", w)
+	var tabs []paneTab
+	for i := range 4 {
+		tabs = append(tabs, paneTab{path: strings.Repeat("W", 8) + strconv.Itoa(i)})
 	}
-	for i := range 2 {
-		s.setActiveTabs(append(s.activeTabs(), paneTab{path: strings.Repeat("x", 30) + strconv.Itoa(i) + ".go"}))
+	s.setActiveTabs(tabs)
+
+	measure := func(perW float64) layout.Metrics {
+		m := windowMetrics
+		m.MeasureText = func(text string, _ layout.TextStyle, _ float64) (float64, float64) {
+			w := 0.0
+			for _, r := range text {
+				if r == 'W' {
+					w += perW
+				} else {
+					w += m.Column
+				}
+			}
+			return w, m.Line
+		}
+		return m
 	}
-	// Four tabs in 78 usable cells: each name gets 78/4 less the overhead,
-	// and then they all fit.
-	if w := s.tabNameWidth(); w != 78/4-tabOverhead || 4*(w+tabOverhead) > 78 {
-		t.Fatalf("cap %d for 4 tabs", w)
+	compose := func(m layout.Metrics) layout.Scene {
+		return layout.LayoutScene(s.tabStrip(true), 80*m.Column, m.Line, m)
 	}
-	for i := range 20 {
-		s.setActiveTabs(append(s.activeTabs(), paneTab{path: strings.Repeat("y", 10) + strconv.Itoa(i) + ".go"}))
+	mono := compose(measure(windowMetrics.Column))
+	if _, crowded := mono.Rects[idTabs+".fill"]; crowded {
+		t.Fatal("monospace text unexpectedly needs filled tabs")
 	}
-	if w := s.tabNameWidth(); w != 6 {
-		t.Fatalf("too many tabs: cap %d, want the 6-cell minimum", w)
+	proportional := compose(measure(windowMetrics.Column * 1.8))
+	if _, crowded := proportional.Rects[idTabs+".fill"]; !crowded {
+		t.Fatal("wide GUI text did not select filled tabs")
 	}
 }
 
@@ -215,14 +262,20 @@ func TestTheFolderTakesWhatTheTabsLeave(t *testing.T) {
 			c := layout.Compose(s.tabStrip(g), w, 1)
 			view := c.Rects[s.id(idTabs)+".view"]
 			shown := strings.Contains(c.Frame, "some")
+			if _, filled := c.Rects[idTabsFill]; filled {
+				if shown {
+					t.Fatalf("window %v, %d columns: folder shown after tabs needed the strip", g, w)
+				}
+				break
+			}
+			if view.W == 0 { // a fitted unfilled kit.Tabs row does not need a scroller
+				view = c.Rects[idTabs]
+			}
 			if tab := c.Rects[tabPrefix+"1"]; tab != last || shown && tab.X+tab.W > view.X+view.W {
 				t.Fatalf("window %v, %d columns: the folder took the last tab's room: tab %+v (was %+v), view %+v", g, w, tab, last, view)
 			}
 			if shown && c.Rects[tabPrefix+"1"].X+c.Rects[tabPrefix+"1"].W+10 > w {
 				t.Fatalf("window %v, %d columns: the folder in less than ten columns: %q", g, w, c.Frame)
-			}
-			if last.X+last.W > view.X+view.W {
-				break // the tabs alone no longer fit
 			}
 		}
 	}
