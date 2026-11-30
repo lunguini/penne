@@ -156,7 +156,9 @@ func (s *State) shortcutTree() layout.Node {
 		}
 		nodes = append(nodes, r.Layout())
 	}
-	return layout.Col{NodeBase: layout.NodeBase{ID: idShortcutTree, W: layout.Grow(1), PanePadding: true}, Children: nodes}
+	// No padding of its own: a row pads itself a step, as the Setting rows
+	// above it do, so the tree's text lines up with theirs on the card.
+	return layout.Col{NodeBase: layout.NodeBase{ID: idShortcutTree, W: layout.Grow(1)}, Children: nodes}
 }
 
 // shortcutChords is command id's chords as its row shows them: the one

@@ -2,6 +2,9 @@ package app
 
 import (
 	"image"
+	"image/png"
+	"os"
+	"path/filepath"
 	"testing"
 
 	"github.com/lunguini/flatte"
@@ -43,4 +46,80 @@ func distinctColors(img image.Image, step int) int {
 		}
 	}
 	return len(seen)
+}
+
+// TestDesignReviewSnapshots writes Penne's surfaces as PNGs, in both
+// themes, to compare with Flatte's design system by eye: run with
+// PENNE_DESIGN_SNAPSHOTS=<dir> (it skips otherwise), then open the files
+// beside the showcase (Flatte: go run ./cmd/flat-design -gui).
+//
+// Kept serial: the snapshot host shares the terminal cell palette.
+func TestDesignReviewSnapshots(t *testing.T) {
+	dir := os.Getenv("PENNE_DESIGN_SNAPSHOTS")
+	if dir == "" {
+		t.Skip("set PENNE_DESIGN_SNAPSHOTS to a directory to write them")
+	}
+	t.Setenv("SHELL", "/bin/sh")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	surfaces := []struct {
+		name string
+		show func(t *testing.T) *State
+	}{
+		{"main", func(t *testing.T) *State { return testScannedState(t, copyFixture(t), "cmd/demo/main.go") }},
+		{"settings-shortcuts", func(t *testing.T) *State {
+			s := testScannedState(t, copyFixture(t), "README.md")
+			s.openTab(settingsTab, true, flatte.Effects[State]{})
+			s.settings.group = "keyboard"
+			s.focus.Select(int(PaneEditor))
+			return s
+		}},
+		{"settings-appearance", func(t *testing.T) *State {
+			s := testScannedState(t, copyFixture(t), "README.md")
+			s.openTab(settingsTab, true, flatte.Effects[State]{})
+			s.focus.Select(int(PaneEditor))
+			return s
+		}},
+		{"find", func(t *testing.T) *State {
+			s := testScannedState(t, copyFixture(t), "cmd/demo/main.go")
+			s.openFind(false, flatte.Effects[State]{})
+			s.find.query.InsertText("func")
+			return s
+		}},
+		{"quick-open", func(t *testing.T) *State {
+			s := testScannedState(t, copyFixture(t), "README.md")
+			s.openQuick()
+			s.quick.query.InsertText("main")
+			return s
+		}},
+		{"diff", func(t *testing.T) *State {
+			root := gitWorkspace(t, map[string]string{"a.txt": numbered(300, nil)},
+				map[string]string{"a.txt": numbered(300, map[int]string{5: "c1", 50: "c2", 100: "c3"})})
+			d := openWorkspace(t, root, 140)
+			openForDiff(t, d, "a.txt")
+			return d.State()
+		}},
+	}
+	for _, surface := range surfaces {
+		for theme, th := range map[string]window.Theme{"dark": window.Dark(), "light": window.Light()} {
+			t.Run(surface.name+"-"+theme, func(t *testing.T) {
+				s := surface.show(t)
+				a := App(s)
+				a.Init = func(*State, flatte.Effects[State]) {}
+				img, err := window.Snapshot(a, window.Options{Width: 120, Height: 44, Theme: &th}, 2)
+				if err != nil {
+					t.Fatal(err)
+				}
+				f, err := os.Create(filepath.Join(dir, surface.name+"-"+theme+".png"))
+				if err != nil {
+					t.Fatal(err)
+				}
+				defer f.Close()
+				if err := png.Encode(f, img); err != nil {
+					t.Fatal(err)
+				}
+			})
+		}
+	}
 }
