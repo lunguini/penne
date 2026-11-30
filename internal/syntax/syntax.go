@@ -115,8 +115,10 @@ type highlighter struct {
 	h  *gotreesitter.Highlighter
 }
 
-// queries holds Penne's own highlight queries, queries/<language>.scm,
-// which replace a grammar's bundled one.
+// queries holds Penne's own highlight queries, queries/<language>.scm.
+// An override replaces the bundled query; a file starting with "; extends"
+// appends focused captures after the bundled query so they win same-range
+// overlaps without copying the grammar's full query.
 //
 //go:embed queries/*.scm
 var queries embed.FS
@@ -124,6 +126,9 @@ var queries embed.FS
 // highlightQuery is the query Penne highlights e's language with.
 func highlightQuery(e *grammars.LangEntry) string {
 	if q, err := queries.ReadFile("queries/" + e.Name + ".scm"); err == nil {
+		if strings.HasPrefix(string(q), "; extends\n") {
+			return e.HighlightQuery + "\n" + strings.TrimPrefix(string(q), "; extends\n")
+		}
 		return string(q)
 	}
 	return e.HighlightQuery
