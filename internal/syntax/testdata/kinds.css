@@ -1,0 +1,7 @@
+/** Card styles. */
+.card {
+  --gap: 2px;
+  color: #12abef;
+  opacity: 0.5;
+  content: "item\n";
+}

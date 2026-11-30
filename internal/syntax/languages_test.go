@@ -189,6 +189,14 @@ func TestCommonLanguageKinds(t *testing.T) {
 				{6, "port", 0, KindProperty}, {6, "42", 0, KindNumber},
 			},
 		},
+		{
+			name: "css", lang: "css", file: "css",
+			cases: []kindExpectation{
+				{1, "/** Card styles. */", 0, KindDocComment}, {2, "card", 0, KindProperty}, {3, "--gap", 0, KindVariable},
+				{4, "color", 0, KindProperty}, {4, "12abef", 0, KindConstant}, {5, "opacity", 0, KindProperty}, {5, "0.5", 0, KindNumber},
+				{6, "content", 0, KindProperty}, {6, `"item`, 0, KindString}, {6, `\n`, 0, KindEscape},
+			},
+		},
 	}
 
 	for _, tt := range tests {
