@@ -5,6 +5,7 @@ package syntax
 
 import (
 	"embed"
+	"errors"
 	"fmt"
 	"io/fs"
 	"path/filepath"
@@ -234,8 +235,11 @@ const extendsLine = "; extends"
 // grammar's bundled query.
 func composeQuery(fsys fs.FS, name, bundled string) (string, error) {
 	q, err := fs.ReadFile(fsys, "queries/"+name+".scm")
+	if errors.Is(err, fs.ErrNotExist) {
+		return bundled, nil // no Penne query: the grammar's own
+	}
 	if err != nil {
-		return bundled, nil
+		return "", err
 	}
 	first, _, _ := strings.Cut(string(q), "\n")
 	if first != extendsLine && !strings.HasPrefix(first, extendsLine+" ") {
