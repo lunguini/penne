@@ -248,6 +248,12 @@ func KindOf(capture string) Kind {
 		return KindStructTag
 	case "type.parameter":
 		return KindTypeParameter
+	case "string.special.regex", "string.special.regexp":
+		return KindEscape
+	case "string.special.key":
+		return KindProperty
+	case "string.special.url", "string.special.uri", "markup.link.label":
+		return KindLink
 	case "variable.builtin", "function.builtin", "type.builtin", "module.builtin", "constant.builtin":
 		return KindBuiltin
 	case "boolean":
@@ -264,6 +270,32 @@ func KindOf(capture string) Kind {
 		return KindTodo
 	case "label":
 		return KindLabel
+	case "delimiter":
+		return KindPunctuation
+	case "variable.other.member":
+		return KindProperty
+	}
+	if (strings.HasPrefix(capture, "function.") || capture == "method.builtin") && strings.HasSuffix(capture, ".builtin") {
+		return KindBuiltin
+	}
+	if strings.HasPrefix(capture, "keyword.control.") && !strings.HasPrefix(capture, "keyword.control.import") {
+		return KindControl
+	}
+	if strings.HasPrefix(capture, "keyword.conditional") || strings.HasPrefix(capture, "keyword.repeat") ||
+		strings.HasPrefix(capture, "keyword.exception") || capture == "keyword.return" {
+		return KindControl
+	}
+	if strings.HasPrefix(capture, "constant.numeric") {
+		return KindNumber
+	}
+	if strings.HasPrefix(capture, "constant.character.escape") {
+		return KindEscape
+	}
+	if strings.HasPrefix(capture, "constant.builtin") || capture == "constant.language" || capture == "constant.null" {
+		return KindBuiltin
+	}
+	if capture == "constant.character" {
+		return KindString
 	}
 	if capture == "comment.documentation" || capture == "comment.doc" || strings.HasPrefix(capture, "comment.documentation.") || strings.HasPrefix(capture, "comment.doc.") {
 		return KindDocComment
@@ -308,6 +340,9 @@ func KindOf(capture string) Kind {
 		if capture == "variable.parameter" || strings.HasPrefix(capture, "variable.parameter.") {
 			return KindParameter
 		}
+		if capture == "variable.member" {
+			return KindProperty
+		}
 		return KindVariable
 	case "property", "field":
 		return KindProperty
@@ -322,6 +357,9 @@ func KindOf(capture string) Kind {
 	case "markup":
 		if strings.HasPrefix(capture, "markup.heading") {
 			return KindHeading
+		}
+		if strings.HasPrefix(capture, "markup.raw") {
+			return KindString
 		}
 	}
 	return KindNone

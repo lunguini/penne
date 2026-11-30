@@ -97,6 +97,12 @@ func TestHighlightEmptyAndConcurrent(t *testing.T) {
 	if r, ok := Highlight("e.go", []string{""}); !ok || len(r.Lines) != 1 || len(r.Lines[0]) != 0 {
 		t.Fatalf("empty: ok=%v %+v", ok, r)
 	}
+	if r, ok := HighlightLanguage("e.md", "markdown", []string{""}); !ok || len(r.Lines) != 1 || len(r.Lines[0]) != 0 {
+		t.Fatalf("empty markdown: ok=%v %+v", ok, r)
+	}
+	if r, ok := HighlightLanguage("e.md", "markdown", []string{"plain text"}); !ok || len(r.Lines) != 1 {
+		t.Fatalf("plain markdown: ok=%v %+v", ok, r)
+	}
 	lines := strings.Split(goSample, "\n")
 	var wg sync.WaitGroup
 	for range 8 {
@@ -113,23 +119,29 @@ func TestHighlightEmptyAndConcurrent(t *testing.T) {
 
 func TestKindOf(t *testing.T) {
 	cases := map[string]Kind{
-		"keyword": KindKeyword, "keyword.import": KindKeyword,
+		"keyword": KindKeyword, "keyword.import": KindKeyword, "keyword.function": KindKeyword,
 		"keyword.return": KindControl, "keyword.control": KindControl, "keyword.conditional": KindControl, "conditional": KindControl, "repeat": KindControl,
 		"keyword.operator": KindOperator, "keyword.directive": KindPreprocessor, "include": KindPreprocessor,
-		"string": KindString, "string.special": KindEscape, "string.escape": KindEscape, "string.regexp": KindEscape, "regex": KindEscape, "escape": KindEscape,
+		"keyword.control.conditional": KindControl, "keyword.control.repeat": KindControl,
+		"keyword.control.exception": KindControl, "keyword.control.return": KindControl, "keyword.control.import": KindKeyword,
+		"keyword.conditional.ternary": KindControl, "keyword.repeat": KindControl, "keyword.exception": KindControl,
+		"string": KindString, "string.special": KindEscape, "string.special.key": KindProperty, "string.special.url": KindLink, "string.escape": KindEscape, "string.regexp": KindEscape, "regex": KindEscape, "escape": KindEscape,
+		"string.special.regex": KindEscape, "string.special.uri": KindLink, "delimiter": KindPunctuation,
 		"comment": KindComment, "comment.block": KindComment, "comment.documentation": KindDocComment, "comment.documentation.block": KindDocComment, "comment.doc": KindDocComment,
 		"number": KindNumber, "float": KindNumber,
-		"constant": KindConstant, "boolean": KindConstant,
+		"constant": KindConstant, "boolean": KindConstant, "constant.numeric": KindNumber, "constant.numeric.integer": KindNumber,
+		"constant.character": KindString, "constant.character.escape": KindEscape, "constant.language": KindBuiltin,
+		"constant.builtin.boolean": KindBuiltin, "constant.null": KindBuiltin,
 		"type": KindType, "type.builtin": KindBuiltin, "constructor": KindType,
-		"function": KindFunction, "function.method": KindMethod, "function.call": KindMethod, "method": KindMethod, "function.builtin": KindBuiltin,
-		"variable": KindVariable, "variable.parameter": KindParameter, "variable.parameter.reference": KindParameter, "parameter": KindParameter,
+		"function": KindFunction, "function.definition": KindFunction, "function.method": KindMethod, "function.method.definition": KindMethod, "function.call": KindMethod, "method": KindMethod, "function.builtin": KindBuiltin, "function.method.builtin": KindBuiltin,
+		"variable": KindVariable, "variable.member": KindProperty, "variable.other.member": KindProperty, "variable.parameter": KindParameter, "variable.parameter.reference": KindParameter, "parameter": KindParameter,
 		"variable.builtin": KindBuiltin, "constant.builtin": KindBuiltin, "module.builtin": KindBuiltin,
 		"property": KindProperty, "field": KindProperty,
 		"operator": KindOperator, "punctuation.bracket": KindPunctuation,
 		"tag": KindTag, "attribute": KindAttribute, "decorator": KindAnnotation, "annotation": KindAnnotation, "attribute.decorator": KindAnnotation,
 		"preproc": KindPreprocessor, "preprocessor": KindPreprocessor, "preproc.include": KindPreprocessor, "preprocessor.directive": KindPreprocessor,
-		"text.title": KindHeading, "markup.heading.1": KindHeading, "text.uri": KindLink, "markup.raw": KindString,
-		"function.method.call": KindMethod, "function.call.builtin": KindMethod,
+		"text.title": KindHeading, "markup.heading.1": KindHeading, "text.uri": KindLink, "markup.link.label": KindLink, "markup.raw": KindString, "markup.raw.block": KindString,
+		"function.method.call": KindMethod, "function.call.builtin": KindBuiltin,
 		"module": KindNamespace, "namespace": KindNamespace, "label": KindLabel, "comment.todo": KindTodo,
 		"format.verb": KindFormatVerb, "struct.tag": KindStructTag, "type.parameter": KindTypeParameter,
 		"embedded": KindNone, "identifier": KindNone, "": KindNone,
