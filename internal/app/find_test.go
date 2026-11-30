@@ -168,7 +168,10 @@ func TestFindMatchesStayExactUnderRandomEditing(t *testing.T) {
 			s.replaceAll(flatte.Effects[State]{})
 			s.find.focused = false
 		}
-		d.Send(ev)
+		Handle(s, ev, flatte.Effects[State]{}) // matches are state: no frame per step
+		if i%100 == 0 {
+			d.Frame() // now and then, so layout-driven state (rows, wraps) stays real
+		}
 		srch, _ := editor.NewSearcher(s.find.query.Value, s.find.opts)
 		want, _ := srch.FindAll(s.currentFile().doc.Text(), maxMatches)
 		if len(want) != len(s.find.matches) {
