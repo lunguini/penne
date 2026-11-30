@@ -1,0 +1,12 @@
+id: one-markdown-rule
+language: go
+severity: error
+message: Which files are Markdown is markdownExts (internal/app/markdown.go); use isMarkdown or fileIcon, not an extension literal.
+note: The preview and the file icon disagreed on .mdown, .mkd and .mdx (2026-12-01).
+rule:
+  kind: interpreted_string_literal
+  regex: ^"\.(md|markdown|mdown|mkd|mdx)"$
+files:
+  - internal/app/*.go
+ignores:
+  - internal/app/*_test.go

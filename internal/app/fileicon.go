@@ -7,7 +7,8 @@ import (
 )
 
 // fileIcon is a file's icon by its name: a well-known name first, then a
-// name's beginning, then its extension, else the generic file. The tree,
+// name's beginning, then its extension, else the generic file. Which
+// extensions are Markdown is markdownExts', as for the preview. The tree,
 // the tab strip and the launcher all ask it, so a file looks the same
 // everywhere. The icons are monochrome: colour stays for status.
 func fileIcon(path string) layout.IconName {
@@ -48,7 +49,7 @@ var fileKinds = []struct {
 	{icon: layout.IconSliders, names: ".editorconfig .env .npmrc", prefixes: ".env.",
 		exts: "yaml yml toml ini cfg conf properties env"},
 	{icon: layout.IconGit, names: ".gitignore .gitattributes .gitmodules .gitkeep .mailmap .git-blame-ignore-revs"},
-	{icon: layout.IconMarkdown, exts: "md markdown mdx"},
+	{icon: layout.IconMarkdown, exts: strings.Join(markdownExts, " ")}, // isMarkdown's rule
 	{icon: layout.IconGo, names: "go.mod go.work", exts: "go"},
 	{icon: layout.IconJavaScript, names: "package.json", exts: "js mjs cjs jsx"},
 	{icon: layout.IconTypeScript, names: "tsconfig.json", exts: "ts tsx mts cts"},

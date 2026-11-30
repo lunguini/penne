@@ -10,6 +10,18 @@ import (
 	"github.com/lunguini/flatte/flatui/layout"
 )
 
+// TestMarkdownIconIsThePreviewRule keeps one rule for which files are
+// Markdown: those a tab can show rendered are those with its icon.
+func TestMarkdownIconIsThePreviewRule(t *testing.T) {
+	t.Parallel()
+	for _, ext := range []string{"md", "MD", "markdown", "mdown", "mkd", "mdx", "txt", "rst", "html", "markdown~"} {
+		path := "docs/notes." + ext
+		if icon := fileIcon(path) == layout.IconMarkdown; icon != isMarkdown(path) {
+			t.Errorf("%s: Markdown icon %v, previewable %v", path, icon, isMarkdown(path))
+		}
+	}
+}
+
 func TestFileIconByNameAndExtension(t *testing.T) {
 	t.Parallel()
 	for path, want := range map[string]layout.IconName{
@@ -18,6 +30,9 @@ func TestFileIconByNameAndExtension(t *testing.T) {
 		"README.rst":               layout.IconBook,
 		"notes.md":                 layout.IconMarkdown,
 		"docs/Guide.MARKDOWN":      layout.IconMarkdown,
+		"notes.mdown":              layout.IconMarkdown,
+		"notes.mkd":                layout.IconMarkdown,
+		"page.mdx":                 layout.IconFile, // JSX in Markdown: not previewable, so not Markdown
 		"cmd/main.go":              layout.IconGo,
 		"go.mod":                   layout.IconGo,
 		"go.work":                  layout.IconGo,

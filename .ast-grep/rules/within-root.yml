@@ -1,0 +1,12 @@
+id: within-root
+language: go
+severity: error
+message: Use within(root, path) (internal/app/open.go) to make a path relative to a root it lies in.
+note: markdownTabPath repeated within's Rel-and-".." check (2026-12-01).
+rule:
+  pattern: strings.HasPrefix($REL, ".."+string(filepath.Separator))
+files:
+  - internal/app/*.go
+ignores:
+  - internal/app/open.go
+  - internal/app/*_test.go

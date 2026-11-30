@@ -100,7 +100,7 @@ otherwise work around a gap.
 | Pane borders | `vsplit`, `hsplit`, `settingsSplit` (`splitters.go`), sizes in `paneSizes` (kept by `restore`) |
 | Workspace panes and tabs | `State.panes` is the one pane list; `splitBox.Pane` indexes it. `paneState` owns mixed `paneTab`s, the shown index, editor view state and shared tab scroll; `paneView.node` chooses the shown tab's body. `paneTab.terminal` refers to a terminal in exactly one pane. |
 | Side panes, rail buttons | `tools` and `sideColumn` (`tools.go`, `sides.go`); `railButton` |
-| A file's icon (tree, tabs, launcher) | `fileIcon(path)` (`internal/app/fileicon.go`): well-known names, then the extension, else `layout.IconFile`; add a file kind there, never a per-site switch |
+| A file's icon (tree, tabs, launcher) | `fileIcon(path)` (`internal/app/fileicon.go`): well-known names, then name beginnings, then the extension, else `layout.IconFile`; add a file kind there, never a per-site switch. Which files are Markdown is `markdownExts` (`markdown.go`), read by both `fileIcon` and `isMarkdown` (ast-grep `one-markdown-rule`) |
 | Pane header, empty state, list rows, settings rows, segmented choices | `sectionTitle`, `emptyState`; `kit.ListRow`, `kit.Setting`, `kit.Section`, `kit.Segmented` |
 | A setting | a `settingDef` (`settings.go`): saved, searchable and resettable for free |
 | A command ID, label, default chord, preset override, or Shortcuts projection | `commands` and `presets` (`commands.go`) are the registry; `shortcutSettings` and `shortcutTreeNodes` (`keymap.go`) project it |
@@ -115,6 +115,7 @@ otherwise work around a gap.
 | A dependency tests replace (a process, a path, a clock…) | `State.deps` (`internal/app/deps.go`); pass a test option through `testState`, `launch`, `editing` or `openWorkspace` before the first frame |
 | Markdown shown rendered | `internal/markdown`: `Parse` (text to a block model, fences highlighted) and pure `Render`; linked runs use `Run.ID`, wrapped table cells use `Label.Align`, and thin separators use `Rule.Hairline`. The app caches exact versions in `syncMarkdown` before `View`; files over 8 KiB use `flatte.Latest` and a version-checked fold. `followLink` dispatches link targets |
 | Walking a Markdown document for images | `eachMarkdownImage` (`internal/app/markdown.go`) visits images in nested blocks, list items and footnotes; use it for reads, loads and cache pruning |
+| A path relative to a root it lies in | `within(root, path)` (`internal/app/open.go`): the slash-separated relative path, or false outside the root (ast-grep `within-root`) |
 | Resolving a local Markdown link or image reference | `markdownFileReference` (`internal/app/markdown.go`) returns the decoded name, tab path and disk path; keep link and image resolution on this shared path |
 | A view's visible and total lines | `s.glideLines(view, content)` (`internal/app/glide.go`), including fractional window lines; use it for page sizes instead of redoing rect arithmetic |
 | Context menu items | `action(act, arg, label)` and a case in `act` (`contextmenu.go`) |

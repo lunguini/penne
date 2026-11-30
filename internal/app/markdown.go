@@ -14,6 +14,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -58,16 +59,18 @@ type mdImage struct {
 	done bool
 }
 
+// markdownExts are a Markdown file's extensions, in lower case without the
+// dot: the one rule for which files are Markdown. A tab can show them
+// rendered (isMarkdown), and fileIcon gives them the Markdown icon.
+var markdownExts = []string{"md", "markdown", "mdown", "mkd"}
+
 // isMarkdown reports a path a tab can show rendered.
 func isMarkdown(p string) bool {
 	if isPage(p) {
 		return false
 	}
-	switch strings.ToLower(path.Ext(p)) {
-	case ".md", ".markdown", ".mdown", ".mkd":
-		return true
-	}
-	return false
+	ext := strings.ToLower(path.Ext(p))
+	return ext != "" && slices.Contains(markdownExts, ext[1:])
 }
 
 // shownTabRef is the pane's shown tab, to change in place (nil: none).
@@ -382,9 +385,8 @@ func (s *State) markdownFileReference(file, ref string) (name, target, abs strin
 }
 
 func (s *State) markdownTabPath(abs string) string {
-	rel, err := filepath.Rel(s.rootAbs(), abs)
-	if err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
-		return filepath.ToSlash(rel)
+	if rel, ok := within(s.root, abs); ok {
+		return rel
 	}
 	return abs
 }
