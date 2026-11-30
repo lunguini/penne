@@ -440,7 +440,7 @@ func (v paneView) tabStripLayout(g bool, hold *tabHold) layout.Node {
 	if v.pane.hasTerminal() {
 		strip.Trailing = []layout.Node{kit.Action{ID: v.id(idTermNew), Icon: layout.IconPlus, Glyph: "+", Tooltip: "New Terminal Here"}.Layout()}
 	}
-	if t := v.pane.shownTab(); t.terminal == nil && isMarkdown(t.path) && v.file.ready() {
+	if v.previewable() {
 		strip.End = append(strip.End, v.markdownToggle())
 	}
 	if g && v.pane.terminal() == nil && v.file.path != "" && s.filePaneCount() < maxPanes && len(s.panes) < maxPanes+maxTermPanes {

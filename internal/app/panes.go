@@ -78,10 +78,10 @@ func (s *State) setActiveTabs(tabs []paneTab) {
 }
 
 func (p *paneState) shownTab() paneTab {
-	if p == nil || p.shown < 0 || p.shown >= len(p.tabs) {
-		return paneTab{}
+	if t := p.shownTabRef(); t != nil {
+		return *t
 	}
-	return p.tabs[p.shown]
+	return paneTab{}
 }
 
 func (p *paneState) shownPath() string {

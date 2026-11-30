@@ -78,10 +78,15 @@ func (p *paneState) shownTabRef() *paneTab {
 	return &p.tabs[p.shown]
 }
 
+// previewable reports whether this pane has a Markdown file to render.
+func (v paneView) previewable() bool {
+	t := v.pane.shownTab()
+	return t.terminal == nil && isMarkdown(t.path) && v.file.ready()
+}
+
 // rendered reports whether the pane shows its Markdown file rendered.
 func (v paneView) rendered() bool {
-	t := v.pane.shownTab()
-	return t.rendered && t.terminal == nil && isMarkdown(t.path) && v.file.ready()
+	return v.pane.shownTab().rendered && v.previewable()
 }
 
 func (s *State) previewShown() bool { return s.paneView(s.pane).rendered() }
@@ -89,8 +94,7 @@ func (s *State) previewShown() bool { return s.paneView(s.pane).rendered() }
 // canPreview reports whether the current tab is a Markdown file that can
 // be shown rendered.
 func (s *State) canPreview() bool {
-	t := s.activePane().shownTab()
-	return t.terminal == nil && isMarkdown(t.path) && s.currentFile().ready()
+	return s.paneView(s.pane).previewable()
 }
 
 // toggleMarkdownPreview turns the current tab between source and
@@ -362,14 +366,38 @@ func (s *State) markdownImagePath(file, src string) (string, bool) {
 	if src == "" || strings.Contains(src, "://") || strings.HasPrefix(src, "data:") {
 		return "", false
 	}
-	if u, err := url.PathUnescape(src); err == nil {
-		src = u
+	_, _, abs, ok := s.markdownFileReference(file, src)
+	return abs, ok
+}
+
+// markdownFileReference resolves a local link or image reference once. It
+// returns the decoded name, the tab path, and the path to read from disk.
+func (s *State) markdownFileReference(file, ref string) (name, target, abs string, ok bool) {
+	name, _, _ = strings.Cut(ref, "#")
+	if unescaped, err := url.PathUnescape(name); err == nil {
+		name = unescaped
 	}
-	src, _, _ = strings.Cut(src, "#")
-	if filepath.IsAbs(src) {
-		return filepath.Clean(src), true
+	if name == "" {
+		return "", "", "", false
 	}
-	return filepath.Join(filepath.Dir(s.copyPath(file)), filepath.FromSlash(src)), true
+	if filepath.IsAbs(name) {
+		abs = filepath.Clean(name)
+		return name, s.markdownTabPath(abs), abs, true
+	}
+	target = path.Clean(path.Join(path.Dir(file), filepath.ToSlash(name)))
+	abs = filepath.Join(filepath.Dir(s.copyPath(file)), filepath.FromSlash(name))
+	if filepath.IsAbs(file) || strings.HasPrefix(target, "../") {
+		target = s.markdownTabPath(abs)
+	}
+	return name, target, abs, true
+}
+
+func (s *State) markdownTabPath(abs string) string {
+	rel, err := filepath.Rel(s.rootAbs(), abs)
+	if err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+		return filepath.ToSlash(rel)
+	}
+	return abs
 }
 
 func (s *State) markdownImageKey(file, src string) (key string, remote, ok bool) {
@@ -490,6 +518,10 @@ func (v paneView) markdownToggle() layout.Node {
 // markdownID reports an ID in a rendered view, any pane's.
 func markdownID(id string) bool {
 	_, base, _ := paneOf(id)
+	return markdownViewID(base)
+}
+
+func markdownViewID(base string) bool {
 	return base == idMarkdownView || base == idMarkdownContent || base == idMarkdownBar || strings.HasPrefix(base, markdownPrefix)
 }
 
@@ -499,7 +531,7 @@ func (s *State) overMarkdown(target string) (int, string, bool) {
 	if !other {
 		i = s.pane
 	}
-	if base != idMarkdownView && base != idMarkdownContent && base != idMarkdownBar && !strings.HasPrefix(base, markdownPrefix) {
+	if !markdownViewID(base) {
 		return 0, "", false
 	}
 	if i < 0 || i >= len(s.panes) || !s.paneView(i).rendered() {
@@ -726,15 +758,11 @@ func (s *State) followLink(dest string, fx flatte.Effects[State]) {
 	case strings.Contains(dest, "://"):
 		s.notice = "Cannot open " + dest
 	default:
-		file, _, _ := strings.Cut(dest, "#")
-		if u, err := url.PathUnescape(file); err == nil {
-			file = u
+		file, target, abs, ok := s.markdownFileReference(f.path, dest)
+		if !ok {
+			return
 		}
-		target := path.Clean(path.Join(path.Dir(f.path), file))
-		if filepath.IsAbs(f.path) || strings.HasPrefix(target, "../") {
-			target = filepath.Join(filepath.Dir(s.copyPath(f.path)), filepath.FromSlash(file))
-		}
-		if fi, err := os.Stat(s.copyPath(target)); err != nil || fi.IsDir() {
+		if fi, err := os.Stat(abs); err != nil || fi.IsDir() {
 			s.notice = "No file " + file
 			return
 		}
@@ -779,10 +807,8 @@ func (s *State) markdownMenu(base string) []flatte.MenuItem {
 // menu's chords, so nothing types into a text not shown.
 func (s *State) previewKey(k flatte.KeyEvent) bool {
 	t := s.activePane().shownTabRef()
-	page := max(float64(s.rects[idMarkdownView].H-1), 1)
-	if v, ok := s.pointRects[idMarkdownView]; ok && s.line > 0 {
-		page = max(v.H/s.line-1, 1)
-	}
+	view, _ := s.glideLines(idMarkdownView, idMarkdownContent)
+	page := max(view-1, 1)
 	at := t.mdScroll.at
 	switch {
 	case k.Key == flatte.KeyUp && primary(k), k.Key == flatte.KeyHome:

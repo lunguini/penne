@@ -646,11 +646,7 @@ func (p *parser) walk(n gast.Node, st Style, link string, w *spanWriter) {
 func (p *parser) plain(n gast.Node) string {
 	var w spanWriter
 	p.walk(n, 0, "", &w)
-	var b strings.Builder
-	for _, sp := range w.spans {
-		b.WriteString(sp.Text)
-	}
-	return b.String()
+	return Inline{Spans: w.spans}.Plain()
 }
 
 // slug is a heading's anchor as GitHub makes it: lower case, spaces to
