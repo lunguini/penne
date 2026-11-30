@@ -1,0 +1,280 @@
+package lsp
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"time"
+
+	"go.lsp.dev/jsonrpc2"
+	"go.lsp.dev/protocol"
+	"go.lsp.dev/uri"
+)
+
+// ErrSemanticTokensUnsupported is what a range request returns from a server
+// that does not provide semantic tokens for ranges.
+var ErrSemanticTokensUnsupported = errors.New("language server does not support semantic tokens for a range")
+
+// initializeTimeout bounds the initialize handshake and a semantic-token
+// request; shutdownTimeout the shutdown handshake.
+const (
+	initializeTimeout = 15 * time.Second
+	requestTimeout    = 10 * time.Second
+	shutdownTimeout   = 2 * time.Second
+)
+
+// client is one server connection: Penne's side of the protocol for one
+// session. Its methods may be called from any goroutine (the service's loop
+// syncs documents, the loop's Latest work requests tokens); the connection
+// serializes writes.
+type client struct {
+	protocol.UnimplementedClient // every other server-to-client message is a no-op or "not implemented"
+	conn                         jsonrpc2.Conn
+	server                       protocol.Server
+	root                         string
+	folder                       protocol.WorkspaceFolder
+	legend                       protocol.SemanticTokensLegend
+	tokens                       bool   // the server answers semantic-token range requests
+	incremental                  bool   // it takes incremental didChange (else whole documents)
+	settings                     []byte // its configuration as JSON, when it asks (nil: nothing set)
+
+	onDiagnostics func(Diagnostics)
+}
+
+// newClient starts serving Penne's client side over stream, answering the
+// server's settings requests with settings (nil: nothing set).
+func newClient(stream jsonrpc2.Stream, root string, settings []byte, onDiagnostics func(Diagnostics)) *client {
+	c := &client{root: root, folder: protocol.WorkspaceFolder{URI: uri.File(root), Name: filepath.Base(root)}, settings: settings, onDiagnostics: onDiagnostics, incremental: true}
+	// The connection's context is its own: a cancelled caller must still be
+	// able to perform the shutdown handshake before it closes.
+	_, c.conn, c.server = protocol.NewClient(context.Background(), c, stream)
+	return c
+}
+
+// initialize performs the lifecycle handshake and reads the server's
+// capabilities.
+func (c *client) initialize(ctx context.Context) error {
+	pid := int32(os.Getpid())
+	rootURI := c.folder.URI
+	params := &protocol.InitializeParams{
+		ProcessID:    &pid,
+		RootURI:      &rootURI, //nolint:staticcheck // servers that predate workspace folders still read it
+		ClientInfo:   protocol.ClientInfo{Name: "penne"},
+		Capabilities: capabilities(),
+	}
+	params.WorkspaceFolders = protocol.NewNullable([]protocol.WorkspaceFolder{c.folder})
+	ctx, cancel := context.WithTimeout(ctx, initializeTimeout)
+	defer cancel()
+	result, err := c.server.Initialize(ctx, params)
+	if err != nil {
+		return fmt.Errorf("initialize: %w", err)
+	}
+	c.readCapabilities(result.Capabilities)
+	if err := c.server.Initialized(ctx, &protocol.InitializedParams{}); err != nil {
+		return fmt.Errorf("initialized: %w", err)
+	}
+	return nil
+}
+
+// capabilities is what Penne tells a server it can do: incremental text
+// sync with save notifications, diagnostics tagged with the document
+// version, semantic tokens for full documents and ranges, and UTF-16
+// positions (the only encoding it converts).
+func capabilities() protocol.ClientCapabilities {
+	return protocol.ClientCapabilities{
+		Workspace: &protocol.WorkspaceClientCapabilities{
+			WorkspaceFolders: boolPointer(true),
+			Configuration:    boolPointer(true),
+		},
+		TextDocument: &protocol.TextDocumentClientCapabilities{
+			Synchronization: &protocol.TextDocumentSyncClientCapabilities{DynamicRegistration: boolPointer(false), DidSave: boolPointer(true)},
+			PublishDiagnostics: &protocol.PublishDiagnosticsClientCapabilities{
+				VersionSupport: boolPointer(true),
+			},
+			SemanticTokens: protocol.SemanticTokensClientCapabilities{
+				DynamicRegistration: boolPointer(false),
+				Requests: protocol.ClientSemanticTokensRequestOptions{
+					Range: protocol.Boolean(true),
+					Full:  protocol.Boolean(true),
+				},
+				TokenTypes: []string{
+					"namespace", "type", "class", "enum", "interface", "struct", "typeParameter",
+					"parameter", "variable", "property", "enumMember", "event", "function", "method",
+					"macro", "keyword", "modifier", "comment", "string", "number", "regexp", "operator", "decorator",
+				},
+				TokenModifiers: []string{
+					"declaration", "definition", "readonly", "static", "deprecated", "abstract", "async",
+					"modification", "documentation", "defaultLibrary",
+				},
+				Formats:                 []protocol.TokenFormat{protocol.TokenFormatRelative},
+				OverlappingTokenSupport: boolPointer(false),
+				MultilineTokenSupport:   boolPointer(false),
+				AugmentsSyntaxTokens:    boolPointer(true),
+			},
+		},
+		General: &protocol.GeneralClientCapabilities{
+			PositionEncodings: []protocol.PositionEncodingKind{protocol.PositionEncodingKindUTF16},
+		},
+	}
+}
+
+func boolPointer(value bool) *bool { return &value }
+
+// readCapabilities keeps what the rest of the client depends on: how
+// documents sync, and the semantic-token legend (and whether ranges are
+// served).
+func (c *client) readCapabilities(cs protocol.ServerCapabilities) {
+	if sync, ok := cs.TextDocumentSync.(*protocol.TextDocumentSyncOptions); ok && sync.Change != nil {
+		c.incremental = *sync.Change == protocol.TextDocumentSyncKindIncremental
+	} else if kind, ok := cs.TextDocumentSync.(protocol.TextDocumentSyncKind); ok {
+		c.incremental = kind == protocol.TextDocumentSyncKindIncremental
+	}
+	switch p := cs.SemanticTokensProvider.(type) {
+	case *protocol.SemanticTokensOptions:
+		c.legend, c.tokens = p.Legend, rangeServed(p.Range)
+	case *protocol.SemanticTokensRegistrationOptions:
+		c.legend, c.tokens = p.Legend, rangeServed(p.Range)
+	}
+}
+
+func rangeServed(value protocol.ClientSemanticTokensRequestOptionsRange) bool {
+	switch r := value.(type) {
+	case protocol.Boolean:
+		return bool(r)
+	case *protocol.SemanticTokensOptionsRange:
+		return r != nil
+	}
+	return false
+}
+
+func (c *client) identifier(u string) protocol.TextDocumentIdentifier {
+	return protocol.TextDocumentIdentifier{URI: uri.URI(u)}
+}
+
+func (c *client) didOpen(ctx context.Context, u, language, text string, version int32) error {
+	return c.server.DidOpen(ctx, &protocol.DidOpenTextDocumentParams{TextDocument: protocol.TextDocumentItem{
+		URI: uri.URI(u), LanguageID: protocol.LanguageKind(language), Version: version, Text: text,
+	}})
+}
+
+// didChange sends one replacement (incremental servers), else the whole
+// document text.
+func (c *client) didChange(ctx context.Context, u string, version int32, change Change, text string) error {
+	event := protocol.TextDocumentContentChangeEvent(&protocol.TextDocumentContentChangePartial{
+		Range: protocol.Range{
+			Start: protocol.Position{Line: change.Range.Start.Line, Character: change.Range.Start.Character},
+			End:   protocol.Position{Line: change.Range.End.Line, Character: change.Range.End.Character},
+		},
+		Text: change.Text,
+	})
+	if !c.incremental {
+		event = &protocol.TextDocumentContentChangeWholeDocument{Text: text}
+	}
+	return c.server.DidChange(ctx, &protocol.DidChangeTextDocumentParams{
+		TextDocument:   protocol.VersionedTextDocumentIdentifier{TextDocumentIdentifier: c.identifier(u), Version: version},
+		ContentChanges: []protocol.TextDocumentContentChangeEvent{event},
+	})
+}
+
+func (c *client) didSave(ctx context.Context, u string) error {
+	return c.server.DidSave(ctx, &protocol.DidSaveTextDocumentParams{TextDocument: c.identifier(u)})
+}
+
+func (c *client) didClose(ctx context.Context, u string) error {
+	return c.server.DidClose(ctx, &protocol.DidCloseTextDocumentParams{TextDocument: c.identifier(u)})
+}
+
+// semanticTokens asks for the tokens of r in the document as last synced.
+func (c *client) semanticTokens(ctx context.Context, u string, r Range) ([]Token, error) {
+	if !c.tokens {
+		return nil, ErrSemanticTokensUnsupported
+	}
+	ctx, cancel := context.WithTimeout(ctx, requestTimeout)
+	defer cancel()
+	result, err := c.server.SemanticTokensRange(ctx, &protocol.SemanticTokensRangeParams{
+		TextDocument: c.identifier(u),
+		Range: protocol.Range{
+			Start: protocol.Position{Line: r.Start.Line, Character: r.Start.Character},
+			End:   protocol.Position{Line: r.End.Line, Character: r.End.Character},
+		},
+	})
+	if err != nil {
+		return nil, err
+	}
+	if result == nil {
+		return nil, nil
+	}
+	return DecodeSemanticTokens(result.Data, c.legend), nil
+}
+
+// shutdown ends the session by the protocol: a shutdown request, an exit
+// notification, then the connection. Each step is best effort within its
+// budget so a hung server never holds the quit.
+func (c *client) shutdown(ctx context.Context) {
+	ctx, cancel := context.WithTimeout(ctx, shutdownTimeout)
+	defer cancel()
+	_ = c.server.Shutdown(ctx)
+	_ = c.server.Exit(context.WithoutCancel(ctx))
+	_ = c.conn.Close()
+}
+
+func (c *client) close() { _ = c.conn.Close() }
+
+// PublishDiagnostics forwards a server's diagnostics with the version they
+// were computed for, when it says.
+func (c *client) PublishDiagnostics(_ context.Context, params *protocol.PublishDiagnosticsParams) error {
+	d := Diagnostics{URI: string(params.URI)}
+	if v, ok := params.Version.Get(); ok {
+		d.Version = &v
+	}
+	for _, item := range params.Diagnostics {
+		d.Items = append(d.Items, Diagnostic{
+			Range: Range{
+				Start: Position{Line: item.Range.Start.Line, Character: item.Range.Start.Character},
+				End:   Position{Line: item.Range.End.Line, Character: item.Range.End.Character},
+			},
+			Severity: Severity(item.Severity),
+			Message:  diagnosticMessage(item.Message),
+		})
+	}
+	if c.onDiagnostics != nil {
+		c.onDiagnostics(d)
+	}
+	return nil
+}
+
+// diagnosticMessage flattens a diagnostic's message: a string, or the text
+// of markup (the generated type names the string-or-markup union after a
+// feature that shares it).
+func diagnosticMessage(value protocol.InlayHintTooltip) string {
+	switch message := value.(type) {
+	case protocol.String:
+		return string(message)
+	case *protocol.MarkupContent:
+		if message != nil {
+			return message.Value
+		}
+	}
+	return ""
+}
+
+// Configuration answers a settings request with the server's configured
+// settings (its table entry; nothing set when it has none).
+func (c *client) Configuration(_ context.Context, params *protocol.ConfigurationParams) ([]protocol.LSPAny, error) {
+	settings := protocol.LSPAny(c.settings)
+	if len(settings) == 0 {
+		settings = protocol.LSPAny("{}")
+	}
+	out := make([]protocol.LSPAny, len(params.Items))
+	for i := range out {
+		out[i] = settings
+	}
+	return out, nil
+}
+
+// WorkspaceFolders names the one folder a service was started for.
+func (c *client) WorkspaceFolders(context.Context) ([]protocol.WorkspaceFolder, error) {
+	return []protocol.WorkspaceFolder{c.folder}, nil
+}

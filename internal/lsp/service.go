@@ -1,0 +1,462 @@
+// Package lsp is Penne's Language Server Protocol client: it starts one
+// server process per (workspace root, language), keeps the server's copy of
+// the shown documents current (open, incremental change, save, close),
+// relays its diagnostics, and fetches semantic tokens. Everything here runs
+// off the app loop: callers hand over immutable document snapshots and
+// version numbers, and events come back through the callback Run is given.
+package lsp
+
+import (
+	"context"
+	"errors"
+	"io"
+	"sort"
+	"sync"
+	"time"
+
+	"go.lsp.dev/jsonrpc2"
+	"go.lsp.dev/protocol"
+
+	"github.com/lunguini/penne/internal/buffer"
+)
+
+// Severity is an LSP diagnostic severity.
+type Severity uint32
+
+const (
+	SeverityError       Severity = 1
+	SeverityWarning     Severity = 2
+	SeverityInformation Severity = 3
+	SeverityHint        Severity = 4
+)
+
+// Diagnostic is one problem in a document, in LSP coordinates.
+type Diagnostic struct {
+	Range    Range
+	Severity Severity
+	Message  string
+}
+
+// Diagnostics is what one publish carried: the document's URI, the version
+// they were computed for (nil when the server did not say) and the items.
+type Diagnostics struct {
+	URI     string
+	Version *int32
+	Items   []Diagnostic
+}
+
+// EventKind is what a service reports.
+type EventKind uint8
+
+const (
+	EventReady       EventKind = iota + 1 // the server is initialized
+	EventRestarting                       // it crashed: a new one starts after a delay
+	EventFailed                           // it crashed once too often: given up
+	EventUnavailable                      // there is no such program: never started
+	EventDiagnostics                      // the server published diagnostics
+)
+
+// Event is one report from a running service.
+type Event struct {
+	Kind        EventKind
+	Diagnostics Diagnostics
+	Err         error
+	Attempt     int // the restart that follows (1: the first)
+}
+
+// ErrStopped is what requests get once the service gave up or was stopped;
+// errExited is a server that ended without a word.
+var (
+	ErrStopped = errors.New("language server stopped")
+	errExited  = errors.New("language server exited")
+)
+
+// maxRestarts bounds how often a crashed server is started again.
+const maxRestarts = 3
+
+// document is the latest snapshot of a shown document the loop has handed
+// over: copied out under the lock, as text is immutable and copying it is
+// a pointer copy.
+type document struct {
+	uri      string
+	language string
+	text     buffer.Text
+	version  int32
+	save     bool // a save landed since the last sync
+}
+
+// syncedDocument is what the server has: the text it was last told.
+type syncedDocument struct {
+	language string
+	text     buffer.Text
+	version  int32
+}
+
+// Service owns the lifecycle and serialized text sync for one workspace and
+// language. Its methods take snapshots and return at once; Run (one
+// goroutine) does the work: it starts the server, keeps the server's
+// documents current with the latest snapshots and restarts a crashed server
+// with a growing delay, at most maxRestarts times.
+type Service struct {
+	command  string
+	args     []string
+	settings []byte // the server's settings as JSON, for its configuration requests
+	root     string
+	factory  Factory
+
+	mu      sync.Mutex
+	docs    map[string]document
+	synced  map[string]int32 // the version the server has, by URI
+	client  *client
+	changed chan struct{} // closed and replaced whenever synced or client changes
+	wake    chan struct{} // a snapshot changed: the loop looks again
+	done    chan struct{}
+	stopped bool // Run returned
+}
+
+// NewService returns a service for root that runs server (its settings are
+// what the server is configured with when it asks).
+func NewService(server Server, root string, factory Factory) *Service {
+	if factory == nil {
+		factory = StartProcess
+	}
+	var settings []byte
+	if len(server.Settings) > 0 {
+		settings, _ = protocol.Marshal(server.Settings) // a map of JSON values: it marshals
+	}
+	return &Service{
+		command: normalizeCommand(server.Command), args: append([]string(nil), server.Args...), settings: settings, root: root, factory: factory,
+		docs: map[string]document{}, synced: map[string]int32{}, changed: make(chan struct{}), wake: make(chan struct{}, 1), done: make(chan struct{}),
+	}
+}
+
+// Sync hands over the document's text at version (versions only grow).
+// The first Sync of a document opens it; a later one with the same version
+// does nothing; bursts of edits coalesce to the latest snapshot, and the
+// server is told the one change from what it last had.
+func (s *Service) Sync(uri, language string, text buffer.Text, version int32) {
+	s.mu.Lock()
+	d := s.docs[uri]
+	d.uri, d.language, d.text, d.version = uri, language, text, version
+	s.docs[uri] = d
+	s.mu.Unlock()
+	s.wakeWorker()
+}
+
+// Saved notes that the document's latest text was written to disk; the
+// server is told once it has that text.
+func (s *Service) Saved(uri string) {
+	s.mu.Lock()
+	if d, ok := s.docs[uri]; ok {
+		d.save = true
+		s.docs[uri] = d
+	}
+	s.mu.Unlock()
+	s.wakeWorker()
+}
+
+// Close ends the sync of a document no editor shows; the server is told
+// unless it is stopped. A later Sync opens it again.
+func (s *Service) Close(uri string) {
+	s.mu.Lock()
+	delete(s.docs, uri)
+	s.mu.Unlock()
+	s.wakeWorker()
+}
+
+// Done is closed once Run has returned.
+func (s *Service) Done() <-chan struct{} { return s.done }
+
+// Run serves until ctx is done, shutting the server down by the protocol,
+// and reports what happens through emit (from this goroutine and the
+// connection's; emit must be safe for that).
+func (s *Service) Run(ctx context.Context, emit func(Event)) {
+	defer close(s.done)
+	defer func() {
+		s.mu.Lock()
+		s.stopped, s.client = true, nil
+		s.signalLocked()
+		s.mu.Unlock()
+	}()
+	for attempt := 0; ; attempt++ {
+		if ctx.Err() != nil {
+			return
+		}
+		proc, err := s.factory(s.command, append([]string(nil), s.args...), s.root)
+		if err != nil {
+			if isMissingExecutable(err) {
+				emit(Event{Kind: EventUnavailable, Err: err})
+				return
+			}
+			if attempt >= maxRestarts {
+				emit(Event{Kind: EventFailed, Err: err, Attempt: attempt})
+				return
+			}
+			emit(Event{Kind: EventRestarting, Err: err, Attempt: attempt + 1})
+			if !waitBackoff(ctx, attempt) {
+				return
+			}
+			continue
+		}
+		err = s.session(ctx, proc, emit)
+		if ctx.Err() != nil {
+			return
+		}
+		if attempt >= maxRestarts {
+			emit(Event{Kind: EventFailed, Err: err, Attempt: attempt})
+			return
+		}
+		emit(Event{Kind: EventRestarting, Err: err, Attempt: attempt + 1})
+		if !waitBackoff(ctx, attempt) {
+			return
+		}
+	}
+}
+
+// session runs one server until it exits or ctx is done, keeping its
+// documents current. It returns the error that ended it (nil on shutdown).
+func (s *Service) session(ctx context.Context, proc Process, emit func(Event)) error {
+	wait := make(chan error, 1)
+	go func() { wait <- proc.Wait() }()
+	c := newClient(jsonrpc2.NewStream(proc), s.root, s.settings, func(d Diagnostics) { emit(Event{Kind: EventDiagnostics, Diagnostics: d}) })
+	if err := c.initialize(ctx); err != nil {
+		c.close()
+		_ = proc.Kill()
+		_ = proc.Close()
+		waitProcess(wait)
+		return err
+	}
+	s.mu.Lock()
+	s.client = c
+	clear(s.synced)
+	s.signalLocked()
+	s.mu.Unlock()
+	emit(Event{Kind: EventReady})
+	// Syncing is not cut short by ctx (a write cancelled midway would end
+	// the session without the shutdown handshake): the loop below sees ctx
+	// end between flushes, and a write that hangs past quitGrace after it
+	// ends with the process.
+	work := context.WithoutCancel(ctx)
+	quit := make(chan struct{})
+	defer close(quit)
+	go func() {
+		select {
+		case <-quit:
+			return
+		case <-ctx.Done():
+		}
+		timer := time.NewTimer(quitGrace)
+		defer timer.Stop()
+		select {
+		case <-quit:
+		case <-timer.C:
+			_ = proc.Kill()
+		}
+	}()
+	opened := map[string]*syncedDocument{}
+	if err := s.flush(work, c, opened); err != nil { // what the last session had, if it had anything
+		c.close()
+		_ = proc.Kill()
+		_ = proc.Close()
+		waitProcess(wait)
+		s.clearClient(c)
+		return err
+	}
+	for {
+		select {
+		case <-ctx.Done():
+			shutdownCtx, cancel := context.WithTimeout(context.Background(), shutdownTimeout)
+			c.shutdown(shutdownCtx)
+			cancel()
+			_ = proc.Close()
+			if !waitProcess(wait) {
+				_ = proc.Kill()
+				waitProcess(wait)
+			}
+			s.clearClient(c)
+			return nil
+		case err := <-wait:
+			if err == nil {
+				err = errExited
+			}
+			c.close()
+			s.clearClient(c)
+			return err
+		case <-c.conn.Done():
+			err := c.conn.Err()
+			if err == nil {
+				err = io.EOF
+			}
+			c.close()
+			_ = proc.Kill()
+			_ = proc.Close()
+			waitProcess(wait)
+			s.clearClient(c)
+			return err
+		case <-s.wake:
+			if err := s.flush(work, c, opened); err != nil {
+				c.close()
+				_ = proc.Kill()
+				_ = proc.Close()
+				waitProcess(wait)
+				s.clearClient(c)
+				return err
+			}
+		}
+	}
+}
+
+// flush brings the server's documents in line with the latest snapshots:
+// opens new ones, sends each changed one the change from what the server
+// had (the whole text for a server without incremental sync), tells it of
+// saves, and closes the documents no longer shown. It returns at the first
+// failure, which ends the session.
+func (s *Service) flush(ctx context.Context, c *client, opened map[string]*syncedDocument) error {
+	s.mu.Lock()
+	docs := make([]document, 0, len(s.docs))
+	for _, d := range s.docs {
+		docs = append(docs, d)
+	}
+	s.mu.Unlock()
+	sort.Slice(docs, func(i, j int) bool { return docs[i].uri < docs[j].uri })
+	shown := make(map[string]bool, len(docs))
+	for _, d := range docs {
+		shown[d.uri] = true
+		old := opened[d.uri]
+		if old == nil {
+			if err := c.didOpen(ctx, d.uri, d.language, d.text.String(), d.version); err != nil {
+				return err
+			}
+			opened[d.uri] = &syncedDocument{language: d.language, text: d.text, version: d.version}
+			s.markSynced(d.uri, d.version)
+		} else if old.version != d.version {
+			if c.incremental {
+				change, _ := ChangeBetween(old.text, d.text)
+				if err := c.didChange(ctx, d.uri, d.version, change, d.text.String()); err != nil {
+					return err
+				}
+			} else if err := c.didChange(ctx, d.uri, d.version, Change{}, d.text.String()); err != nil {
+				return err
+			}
+			old.text, old.version = d.text, d.version
+			s.markSynced(d.uri, d.version)
+		}
+		if d.save {
+			if err := c.didSave(ctx, d.uri); err != nil {
+				return err
+			}
+			s.mu.Lock()
+			if cur, ok := s.docs[d.uri]; ok {
+				cur.save = false
+				s.docs[d.uri] = cur
+			}
+			s.mu.Unlock()
+		}
+	}
+	closed := make([]string, 0)
+	for uri := range opened {
+		if !shown[uri] {
+			closed = append(closed, uri)
+		}
+	}
+	sort.Strings(closed)
+	for _, uri := range closed {
+		if err := c.didClose(ctx, uri); err != nil {
+			return err
+		}
+		delete(opened, uri)
+		s.mu.Lock()
+		delete(s.synced, uri)
+		s.signalLocked()
+		s.mu.Unlock()
+	}
+	return nil
+}
+
+// SemanticTokens returns the server's tokens for r in the document, after it
+// has synced version of it (so the answer is about that text). It waits for
+// the sync, and for a server that is starting, until ctx is done.
+func (s *Service) SemanticTokens(ctx context.Context, uri string, r Range, version int32) ([]Token, error) {
+	for {
+		s.mu.Lock()
+		c, synced, stopped, changed := s.client, s.synced[uri], s.stopped, s.changed
+		s.mu.Unlock()
+		if stopped {
+			return nil, ErrStopped
+		}
+		if c != nil && synced >= version {
+			return c.semanticTokens(ctx, uri, r)
+		}
+		select {
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		case <-changed:
+		}
+	}
+}
+
+// markSynced records the version the server has, so token requests for it
+// go through.
+func (s *Service) markSynced(uri string, version int32) {
+	s.mu.Lock()
+	s.synced[uri] = version
+	s.signalLocked()
+	s.mu.Unlock()
+}
+
+func (s *Service) clearClient(c *client) {
+	s.mu.Lock()
+	if s.client == c {
+		s.client = nil
+		clear(s.synced)
+		s.signalLocked()
+	}
+	s.mu.Unlock()
+}
+
+// signalLocked wakes what waits for the server's state.
+func (s *Service) signalLocked() {
+	close(s.changed)
+	s.changed = make(chan struct{})
+}
+
+func (s *Service) wakeWorker() {
+	select {
+	case s.wake <- struct{}{}:
+	default:
+	}
+}
+
+// waitBackoff waits before restart attempt+1, growing with each; false when
+// ctx ended first.
+func waitBackoff(ctx context.Context, attempt int) bool {
+	timer := time.NewTimer(restartDelay << min(attempt, 4))
+	defer timer.Stop()
+	select {
+	case <-ctx.Done():
+		return false
+	case <-timer.C:
+		return true
+	}
+}
+
+// quitGrace is how long a session may take to end once its context is
+// done: the shutdown handshake and the process's exit, with room to spare.
+const quitGrace = shutdownTimeout + 3*time.Second
+
+// restartDelay is the first wait before a crashed server is started again.
+const restartDelay = 250 * time.Millisecond
+
+func waitProcess(wait <-chan error) bool { return waitProcessWithin(wait, 2*time.Second) }
+
+func waitProcessWithin(wait <-chan error, timeout time.Duration) bool {
+	timer := time.NewTimer(timeout)
+	defer timer.Stop()
+	select {
+	case err := <-wait:
+		_ = err // how a server being stopped exited says nothing more
+		return true
+	case <-timer.C:
+		return false
+	}
+}
