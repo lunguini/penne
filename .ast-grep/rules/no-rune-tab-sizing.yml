@@ -5,4 +5,4 @@ message: Use layout.Fit with kit.Tabs instead of rune counts and a tab overhead.
 rule:
   pattern: len([]rune($LABEL)) + $OVERHEAD
 constraints:
-  LABEL: {regex: tabName}
+  LABEL: {regex: '(?i)tabname'}

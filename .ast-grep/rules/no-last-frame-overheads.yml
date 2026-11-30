@@ -1,12 +1,16 @@
 id: no-last-frame-overheads
 language: go
 severity: error
-message: Don't size from the last frame's rects with a hard-coded overhead; decide in the frame you draw (layout.Fit, kit.Tabs.Rest).
+message: Don't size or render from the last frame's rects; decide in the frame you draw (layout.Fit, kit.Tabs.Rest).
 note: folderRoom and settingsCompact did this and were a frame late (2026-11-27).
 rule:
   any:
     - pattern: s.rects[$K].W - $N
     - pattern: s.rects[$K].H - $N
     - pattern: s.rects[$K].W + $N
+    - pattern: s.rects[$K].H + $N
+    - pattern: 'WidthPoints: s.pointRects[$K].W'
 constraints:
-  N: {kind: int_literal, regex: '^([2-9]|[1-9][0-9]+)$'} # 1 is a header or border; magic overheads were 4, 6, 28
+  N: {regex: '^([2-9]|[1-9][0-9]+|[2-9][[:space:]]*\*[[:space:]]*[A-Za-z_][A-Za-z0-9_]*)$'} # 1 is a header or border; also catch measured room * a border
+ignores:
+  - internal/app/markdown.go # Temporary: the Markdown lane is replacing its pointRects sizing.

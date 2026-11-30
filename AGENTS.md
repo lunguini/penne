@@ -96,12 +96,15 @@ otherwise work around a gap.
 |---|---|
 | A press that may become a drag (tabs, splitters, rail buttons) | `pointerHold` (`internal/app/hold.go`) and its two-cell threshold; keep only the payload in your feature |
 | Mouse routing | `(*State).mouse` in `mouse.go` routes by active hold, overlay, then area; add a handler in your feature's file and one call there |
-| Something that fits or falls back by width | `layout.Fit` (with `MinWidth`); the room a tab strip leaves: `kit.Tabs.Rest`. Never size from the last frame's rects (`s.rects`) with hard-coded overheads |
+| Something that fits or falls back by width | `layout.Fit` (with `MinWidth`); the room a tab strip leaves: `kit.Tabs.Rest`. Never size or render from prior-frame rects (`s.rects`, `s.pointRects`) or substitute magic overheads |
+| A press that must keep the `layout.Fit` branch it landed on | put an ID on the Fallback (`fillTabStrip`, `tabs.go`); `tabsCrowded` reads that marker for the close hold's event policy, not to size the current view |
 | Pane borders | `vsplit`, `hsplit`, `settingsSplit` (`splitters.go`), sizes in `paneSizes` (kept by `restore`) |
 | Workspace panes and tabs | `State.panes` is the one pane list; `splitBox.Pane` indexes it. `paneState` owns mixed `paneTab`s, the shown index, editor view state and shared tab scroll; `paneView.node` chooses the shown tab's body. `paneTab.terminal` refers to a terminal in exactly one pane. |
 | Side panes, rail buttons | `tools` and `sideColumn` (`tools.go`, `sides.go`); `railButton` |
 | Pane header, empty state, list rows, settings rows, segmented choices | `sectionTitle`, `emptyState`; `kit.ListRow`, `kit.Setting`, `kit.Section`, `kit.Segmented` |
 | A setting | a `settingDef` (`settings.go`): saved, searchable and resettable for free |
+| A command ID, label, default chord, preset override, or Shortcuts projection | `commands` and `presets` (`commands.go`) are the registry; `shortcutSettings` and `shortcutTreeNodes` (`keymap.go`) project it |
+| An agent state's dot color and legend label | `stateLegend` (`agentlist.go`) is the state-group table; `stateColor` and `legend` both read it |
 | Columns, tabs, wrapping in text | the document's `editor.Tabs` (`DisplayCol`, `ColAt`, `Advance`, `Wrap`); `s.tabStops()` where no document is at hand. No package-level state |
 | A pane's carets and edits | its file tab's `editor.View` (`s.currentFile().doc`, `s.paneFileAt(i).doc`, `s.viewForFile(f)`); `openFile.doc` is the shared `editor.Doc` (text, history, save state) and has no carets. A file no pane shows uses `editor.UnshownView`. `currentFile()` uses the active file tab or the most recently active editor pane when a terminal is shown. |
 | Terminal process and screen | `terminal` and `terminals.list` (`terminal.go`); a terminal has no pane index. `terminalPane(tm)` finds its pane tab, and `terms.current()` is the most recently shown terminal. |
