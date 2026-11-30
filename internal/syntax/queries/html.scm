@@ -1,0 +1,3 @@
+; extends
+
+(entity) @string.escape

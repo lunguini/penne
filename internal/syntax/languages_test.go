@@ -190,6 +190,14 @@ func TestCommonLanguageKinds(t *testing.T) {
 			},
 		},
 		{
+			name: "html", lang: "html", file: "html",
+			cases: []kindExpectation{
+				{1, "<!-- Template docs -->", 0, KindComment}, {2, "a", 0, KindTag}, {2, "href", 0, KindAttribute}, {2, "https://example.com", 0, KindLink}, {2, "Open", 0, KindLink},
+				{3, "h1", 0, KindTag}, {3, "title", 0, KindAttribute}, {3, "item", 0, KindString}, {3, "Heading", 0, KindHeading},
+				{4, "p", 0, KindTag}, {4, "&amp;", 0, KindEscape},
+			},
+		},
+		{
 			name: "css", lang: "css", file: "css",
 			cases: []kindExpectation{
 				{1, "/** Card styles. */", 0, KindDocComment}, {2, "card", 0, KindProperty}, {3, "--gap", 0, KindVariable},
