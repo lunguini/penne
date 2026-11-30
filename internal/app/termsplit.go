@@ -237,10 +237,10 @@ func (s *State) termHeader(v paneView, tm *terminal, g bool) layout.Node {
 		actions = append(actions, layout.Label{Text: fmt.Sprintf("Exited (%d) · Enter to close", tm.code), Style: strong, Truncate: true})
 	}
 	if tm != nil {
-		actions = append(actions, termSplitActionFor(ids(idTermSplit)))
+		actions = append(actions, s.termSplitActionFor(ids(idTermSplit)))
 	}
 	if s.topRightTerminalPane() == pn {
-		actions = append(actions, kit.Action{ID: ids(idTermHide), Icon: layout.IconChevronDown, Glyph: "▾", Tooltip: "Hide the terminal  ⌘J"}.Layout())
+		actions = append(actions, kit.Action{ID: ids(idTermHide), Icon: layout.IconChevronDown, Glyph: "▾", Tooltip: "Hide the terminal  " + s.chord(mToggleTerm)}.Layout())
 	}
 	h := kit.PaneHeader{ID: ids(idTermHeader), Active: active, Bare: true, Body: v.tabStrip(g), Actions: actions}
 	if s.firstTerminalPane() == pn {
@@ -260,8 +260,8 @@ func (s *State) termHeader(v paneView, tm *terminal, g bool) layout.Node {
 	return header
 }
 
-func termSplitActionFor(id string) layout.Node {
-	return kit.Action{ID: id, Icon: layout.IconSidebarRight, Glyph: "◫", Tooltip: "Split right  ⌘\\  (down: ⇧⌘\\)"}.Layout()
+func (s *State) termSplitActionFor(id string) layout.Node {
+	return kit.Action{ID: id, Icon: layout.IconSidebarRight, Glyph: "◫", Tooltip: "Split right  " + s.chord(mSplit) + "  (down: " + s.chord(mSplitDown) + ")"}.Layout()
 }
 
 func (s *State) activateTermPane(p int) {

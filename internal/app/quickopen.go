@@ -250,7 +250,7 @@ func (s *State) quickKey(k flatte.KeyEvent, fx flatte.Effects[State]) {
 		q.move(-quickRows)
 	case k.Key == flatte.KeyPageDown:
 		q.move(quickRows)
-	case command(k, 'p'):
+	case primaryLetter(k, 'p'):
 		q.move(1) // ⌘P again steps down, as in other editors
 	default:
 		s.inputEvent(k, fx)

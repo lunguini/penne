@@ -456,8 +456,3 @@ func (s *State) changesPageAt(v paneView, cl *changeList, g bool, p *theme.Palet
 	}
 	return layout.Col{NodeBase: layout.NodeBase{W: layout.Grow(1), H: layout.Grow(1)}, Children: kids}
 }
-
-// isChangedFiles is ⌥⇧⌘D, Review ▸ Changed Files.
-func isChangedFiles(k flatte.KeyEvent) bool {
-	return isShowChanges(k) && k.Mod.Contains(flatte.ModAlt)
-}

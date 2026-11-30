@@ -493,41 +493,18 @@ func (s *State) adoptTermSize(p int, r layout.Rect) {
 
 // terminalKey handles a key while the terminal has focus. Everything goes
 // to the shell (Tab, Esc, Ctrl+letters included) except Penne's own
-// bindings: the terminal toggle and ⌘ shortcuts in a window.
+// bindings: the terminal toggle, and ⌘ chords, which a shell never gets
+// (a window's menu takes most of them before the view does).
 func (s *State) terminalKey(k flatte.KeyEvent, fx flatte.Effects[State]) {
 	tm := s.terms.current()
 	switch {
-	case isTermToggle(k):
+	case s.is(k, mTerminalFocus):
 		s.toggleTerminalFocus(fx)
-	case k.Mod.Contains(flatte.ModSuper) && k.Key == flatte.KeyCharacter && (k.Rune == 't' || k.Rune == 'T'):
-		s.newTerminal(fx)
-	case k.Mod.Contains(flatte.ModSuper) && k.Key == flatte.KeyCharacter && (k.Rune == 'w' || k.Rune == 'W'):
-		s.requestCloseTerminal(s.terms.cur, fx)
-	case k.Mod.Contains(flatte.ModSuper) && k.Key == flatte.KeyCharacter && k.Rune == 'k':
-		if tm != nil {
-			tm.screen.Feed([]byte("\x1b[H\x1b[2J")) // clear, as Terminal.app's ⌘K
-			tm.screen.ClearScrollback()
-			tm.back, tm.sel = 0, term.Span{}
-		}
-	case k.Mod.Contains(flatte.ModSuper) && k.Key == flatte.KeyCharacter && k.Rune == 'c' && tm != nil && !tm.sel.Empty():
-		fx.SetClipboard(tm.screen.SpanText(tm.sel))
-	case k.Mod.Contains(flatte.ModSuper) && k.Key == flatte.KeyCharacter && (k.Rune == ']' || k.Rune == '['):
-		if n := len(s.terms.list); n > 0 {
-			d := 1
-			if k.Rune == '[' {
-				d = n - 1
-			}
-			s.showTerminal(s.terms.list[(s.terms.cur+d)%n])
-		}
-	case (command(k, '\\') || command(k, '|')) && k.Mod.Contains(flatte.ModShift):
-		s.splitTerminal(tm, dropBottom, fx)
-	case command(k, '\\') && k.Mod.Contains(flatte.ModSuper):
-		s.splitTerminal(tm, dropRight, fx)
 	case k.Mod.Contains(flatte.ModSuper) && tm != nil && !tm.exited && isEditKey(k):
 		tm.back, tm.sel = 0, term.Span{}
-		tm.screen.Key(k) // ⌘+Delete and ⌘+arrows edit the program's line
+		tm.screen.Key(k) // ⌘+Delete and ⌘-arrows edit the program's line
 	case k.Mod.Contains(flatte.ModSuper):
-		s.globalKey(k, fx) // ⌘P and friends work from the terminal too
+		s.shortcut(k, fx) // ⌘P and friends work from the terminal too
 	case tm == nil:
 	case k.Mod == flatte.ModShift && (k.Key == flatte.KeyPageUp || k.Key == flatte.KeyPageDown):
 		page := max(tm.rows()-1, 1)
@@ -545,15 +522,24 @@ func (s *State) terminalKey(k flatte.KeyEvent, fx flatte.Effects[State]) {
 	}
 }
 
-func isEditKey(k flatte.KeyEvent) bool { _, ok := term.EditKey(k); return ok }
-
-// isTermToggle is Ctrl+` (any terminal) or ⌘J (a window).
-func isTermToggle(k flatte.KeyEvent) bool {
-	if k.Key != flatte.KeyCharacter {
-		return false
+// clearTerminal clears the current terminal's screen and scrollback, as
+// Terminal.app's ⌘K.
+func (s *State) clearTerminal() {
+	if tm := s.terms.current(); tm != nil {
+		tm.screen.Feed([]byte("\x1b[H\x1b[2J"))
+		tm.screen.ClearScrollback()
+		tm.back, tm.sel = 0, term.Span{}
 	}
-	return k.Rune == '`' && k.Mod.Contains(flatte.ModCtrl) || (k.Rune == 'j' || k.Rune == 'J') && k.Mod.Contains(flatte.ModSuper)
 }
+
+// stepTerminal shows the next (1) or previous (-1) terminal.
+func (s *State) stepTerminal(d int) {
+	if n := len(s.terms.list); n > 0 {
+		s.showTerminal(s.terms.list[(s.terms.cur+d+n)%n])
+	}
+}
+
+func isEditKey(k flatte.KeyEvent) bool { _, ok := term.EditKey(k); return ok }
 
 // closeAllTerminals hangs up every shell (quitting Penne), keeping their
 // histories for the restored terminals.

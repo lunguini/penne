@@ -37,7 +37,7 @@ func (s *State) requestQuit(fx flatte.Effects[State]) {
 		switch {
 		case err != nil:
 			// No dialogs on this host: never discard silently.
-			s.notice = "Unsaved changes — save them (⌘S) before quitting."
+			s.notice = "Unsaved changes — save them (" + s.chord(mSave) + ") before quitting."
 		case button == quitSaveAll:
 			s.quitAfterSave = true
 			for _, f := range s.dirtyFiles() {

@@ -209,7 +209,7 @@ func TestKeyLabel(t *testing.T) {
 		"⌘S":     cmdKey('s'),
 		"⌥⇧⌘D":   cmdKey('d', flatte.ModShift, flatte.ModAlt),
 		"⌃⇥":     {Key: flatte.KeyTab, Mod: flatte.ModCtrl},
-		"⌥Z":     altZ,
+		"⌥Z":     {Key: flatte.KeyCharacter, Rune: 'z', Mod: flatte.ModAlt},
 		"F5":     {Key: flatte.KeyF5},
 		"⌘Space": {Key: flatte.KeyCharacter, Rune: ' ', Mod: flatte.ModSuper},
 		"↑":      {Key: flatte.KeyUp},

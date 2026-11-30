@@ -60,7 +60,7 @@ func (s *State) goToFileButton(g bool) layout.Node {
 	kids := []layout.Node{}
 	h, w, chord, gap := layout.Fixed(1), 20, "^P", 0
 	if g {
-		w, chord, gap = 34, "⌘P", 1
+		w, chord, gap = 34, s.chord(mGoToFile), 1
 		h = layout.ControlSize()
 		kids = append(kids, layout.Icon{NodeBase: layout.NodeBase{W: layout.Points(14)}, Name: layout.IconSearch, Text: "⌕ ", Style: subtle})
 	} else {

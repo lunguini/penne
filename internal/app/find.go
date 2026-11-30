@@ -513,8 +513,8 @@ func (s *State) findBar(g bool) layout.Node {
 		toggle(idFindRegex, ".*", "Regular expression", f.opts.Regex),
 		toggle(idFindWord, "W", "Whole words", f.opts.Word),
 		layout.Label{NodeBase: layout.NodeBase{W: layout.Fixed(findStatusW)}, Text: s.findStatus(), Style: subtle, Truncate: true},
-		button(idFindPrev, "↑", "Previous match  ⇧⌘G", square),
-		button(idFindNext, "↓", "Next match  ⌘G", square),
+		button(idFindPrev, "↑", "Previous match  "+s.chord(mFindPrev), square),
+		button(idFindNext, "↓", "Next match  "+s.chord(mFindNext), square),
 		button(idFindClose, "✕", "Close  Esc", square),
 	)}
 	if f.replacing {

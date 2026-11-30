@@ -773,7 +773,7 @@ func (s *State) settingsLayout(g, compact bool) layout.Node {
 			control: func() layout.Node { return sizer(keyCodeSize, "code text", 13) }, changed: a.CodeFontSize > 0, reset: func() { a.CodeFontSize = 0 }},
 		{key: keySpacesForTab, group: "editor", section: "Editing", name: "Insert spaces for Tab", about: "Tab inserts spaces up to the next tab stop instead of a tab character.",
 			control: func() layout.Node { return toggle(keySpacesForTab, e.SpacesForTab) }, changed: e.SpacesForTab, reset: func() { e.SpacesForTab = false }},
-		{key: keySoftWrap, group: "editor", section: "Editing", name: "Soft wrap", about: "Long lines wrap at the pane's width instead of scrolling sideways (⌥Z, or the editor's context menu).",
+		{key: keySoftWrap, group: "editor", section: "Editing", name: "Soft wrap", about: "Long lines wrap at the pane's width instead of scrolling sideways (" + s.chord(mSoftWrap) + ", or the editor's context menu).",
 			control: func() layout.Node { return toggle(keySoftWrap, e.SoftWrap) }, changed: e.SoftWrap, reset: func() { e.SoftWrap = false; s.wrapChanged() }},
 		{key: keyStepScroll, group: "editor", section: "Scrolling", name: "Line-by-line scrolling", about: "A trackpad scrolls whole lines instead of smoothly.",
 			control: func() layout.Node { return toggle(keyStepScroll, e.StepScroll) }, changed: e.StepScroll, reset: func() { e.StepScroll = false }},

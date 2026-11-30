@@ -193,11 +193,11 @@ func (s *State) status(g bool) layout.Node {
 			left = append(left, layout.Run{Text: "   Save failed: " + f.saveErr.Error(), Style: strong})
 		}
 	}
-	right := "^P go to file   ^S save   M-d changes   Tab: switch pane"
+	right := s.termChord(mGoToFile) + " go to file   " + s.termChord(mSave) + " save   " + s.termChord(mShowChanges) + " changes   Tab: switch pane"
 	if f := s.currentFile(); !g && f.ready() {
 		left = append(left, layout.Run{Text: "   " + syntax.DisplayName(f.lang), Style: subtle})
 		if s.focused() != PaneTerminal {
-			right = "^P go to file   ^S save   M-d changes   F6 language   Tab: switch pane"
+			right = s.termChord(mGoToFile) + " go to file   " + s.termChord(mSave) + " save   " + s.termChord(mShowChanges) + " changes   " + s.termChord(mLanguage) + " language   Tab: switch pane"
 		}
 	}
 	var rightNodes []layout.Node
@@ -502,16 +502,20 @@ func (s *State) welcome(g bool) layout.Node {
 }
 
 func (s *State) welcomeAt(g bool, width int) layout.Node {
-	type way struct{ id, what, keys string }
-	ways := []way{{mGoToFile, "Go to file", "⌘P"}, {mOpen, "Open a file", "⌘O"}, {mOpenFolder, "Open a folder", "⇧⌘O"}, {mToggleTerm, "Terminal", "⌘J"}}
+	type way struct{ id, what, term string } // term: the chord as a terminal's button writes it
+	ways := []way{{mGoToFile, "Go to file", "^P"}, {mOpen, "Open a file", "^O"}, {mOpenFolder, "Open a folder", ""}, {mToggleTerm, "Terminal", ""}}
 	hint := "Open a file to start, or pick one in the sidebar."
 	if !g {
-		ways = []way{{mGoToFile, "Go to file", "^P"}, {mOpen, "Open a file", "^O"}}
+		ways = ways[:2]
 		hint = "Open a file to start, or press Enter on one in the sidebar."
 	}
 	var buttons []layout.Node
 	for i, w := range ways {
-		buttons = append(buttons, layout.Button{NodeBase: layout.NodeBase{ID: welcomePrefix + w.id}, Label: w.what + "  " + w.keys, Default: i == 0})
+		keys := s.chord(w.id) // a window writes the menu's chord; a terminal, where ⌘ cannot be sent, its Ctrl chord
+		if !g {
+			keys = w.term
+		}
+		buttons = append(buttons, layout.Button{NodeBase: layout.NodeBase{ID: welcomePrefix + w.id}, Label: w.what + "  " + keys, Default: i == 0})
 	}
 	var actions []layout.Node
 	switch {

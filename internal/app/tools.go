@@ -24,7 +24,7 @@ const (
 type tool struct {
 	id     string
 	label  string
-	keys   string // the shortcut, for the tooltip
+	cmd    string // its menu command: the toggle, and the tooltip's chord
 	icon   layout.IconName
 	side   toolSide
 	open   func(s *State) bool                      // whether it shows now
@@ -37,9 +37,9 @@ func byMenu(cmd string) func(*State, flatte.Effects[State]) {
 }
 
 var tools = []tool{
-	{id: "files", label: "Files", keys: "⌘B", icon: layout.IconFolder, side: sideLeft, toggle: byMenu(mToggleFiles), open: func(s *State) bool { return !s.hideTree }},
-	{id: "agents", label: "Agents", keys: "⌥⌘B", icon: layout.IconSparkle, side: sideRight, toggle: byMenu(mToggleAgents), open: func(s *State) bool { return !s.hideSessions }},
-	{id: "terminal", label: "Terminal", keys: "⌘J", icon: layout.IconTerminal, side: sideBottom, toggle: byMenu(mToggleTerm), open: func(s *State) bool { return s.terms.open }},
+	{id: "files", label: "Files", cmd: mToggleFiles, icon: layout.IconFolder, side: sideLeft, toggle: byMenu(mToggleFiles), open: func(s *State) bool { return !s.hideTree }},
+	{id: "agents", label: "Agents", cmd: mToggleAgents, icon: layout.IconSparkle, side: sideRight, toggle: byMenu(mToggleAgents), open: func(s *State) bool { return !s.hideSessions }},
+	{id: "terminal", label: "Terminal", cmd: mToggleTerm, icon: layout.IconTerminal, side: sideBottom, toggle: byMenu(mToggleTerm), open: func(s *State) bool { return s.terms.open }},
 }
 
 // toolPrefix starts a side bar button's ID.
@@ -81,7 +81,7 @@ func (s *State) toolClick(m flatte.MouseEvent, fx flatte.Effects[State]) bool {
 // bar's foot, each highlighted while it shows.
 func (s *State) toolBar(left bool) layout.Node {
 	button := func(t tool) layout.Node {
-		return railButton(toolPrefix+t.id, t.icon, t.label+"  "+t.keys, t.open(s))
+		return railButton(toolPrefix+t.id, t.icon, t.label+"  "+s.chord(t.cmd), t.open(s))
 	}
 	var top, foot []layout.Node
 	for _, t := range tools {
@@ -93,7 +93,7 @@ func (s *State) toolBar(left bool) layout.Node {
 		}
 	}
 	if left { // the gear, as in IntelliJ and VS Code
-		foot = append(foot, railButton(idOpenSettings, layout.IconGear, "Settings  ⌘,", s.settingsShown()))
+		foot = append(foot, railButton(idOpenSettings, layout.IconGear, "Settings  "+s.chord(mSettings), s.settingsShown()))
 	}
 	kids := slices.Concat(top, []layout.Node{layout.NewSpacer()}, foot)
 	id := idRailRight

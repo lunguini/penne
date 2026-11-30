@@ -168,7 +168,9 @@ func primary(k flatte.KeyEvent) bool {
 	return k.Mod.Contains(flatte.ModSuper) || k.Mod.Contains(flatte.ModCtrl)
 }
 
-func command(k flatte.KeyEvent, r rune) bool {
+// primaryLetter is the primary modifier and a letter, in either
+// case: an overlay's own chord (the quick open's ⌘P again), not a command's.
+func primaryLetter(k flatte.KeyEvent, r rune) bool {
 	return k.Key == flatte.KeyCharacter && primary(k) && (k.Rune == r || k.Rune == r-'a'+'A')
 }
 
@@ -181,21 +183,9 @@ func (s *State) editorKey(k flatte.KeyEvent, fx flatte.Effects[State]) bool {
 	d := f.doc
 	page := max(s.editorRows-1, 1)
 	extend := k.Mod.Contains(flatte.ModShift)
+	// The menu's chords (Find, Add Next Occurrence, Undo…) are the
+	// registry's, run before this (shortcut).
 	switch {
-	case command(k, 'f'):
-		s.openFind(k.Mod.Contains(flatte.ModAlt), fx)
-		return true
-	case command(k, 'g'), k.Key == flatte.KeyF3:
-		dir := 1
-		if k.Mod.Contains(flatte.ModShift) {
-			dir = -1
-		}
-		s.stepMatch(dir)
-		return true
-	case command(k, 'a'):
-		d.SelectAll()
-	case command(k, 'd'):
-		d.SelectNextMatch()
 	case (k.Key == flatte.KeyUp || k.Key == flatte.KeyDown) && k.Mod.Contains(flatte.ModAlt) && primary(k):
 		// ⌥⌘↑/↓ (Ctrl+Alt in a terminal) adds a cursor above or below.
 		n := 1
@@ -203,20 +193,6 @@ func (s *State) editorKey(k flatte.KeyEvent, fx flatte.Effects[State]) bool {
 			n = -1
 		}
 		d.AddCursorVertical(n)
-	case command(k, 'c'), k.Key == flatte.KeyCtrlC:
-		s.copy(fx)
-		return true
-	case command(k, 'x'):
-		s.cut(fx)
-	case command(k, 's'):
-		s.save(fx)
-		return true
-	case command(k, 'z') && k.Mod.Contains(flatte.ModShift), command(k, 'y'):
-		s.editHistory(true, fx)
-		return true
-	case command(k, 'z'):
-		s.editHistory(false, fx)
-		return true
 	case k.Key == flatte.KeyUp && primary(k):
 		d.SetCursor(buffer.Pos{}, extend)
 	case k.Key == flatte.KeyDown && primary(k):
@@ -271,9 +247,6 @@ func (s *State) editorKey(k flatte.KeyEvent, fx flatte.Effects[State]) bool {
 		if e, ok := d.Delete(); ok {
 			s.afterEdit(e, fx)
 		}
-	case altRune(k, 'z'): // a terminal's ⌥Z (a window's is the menu's)
-		s.toggleSoftWrap(fx)
-		return true
 	case k.Key == flatte.KeyCharacter && !primary(k):
 		s.afterEdit(d.Insert(string(k.Rune)), fx)
 	default:

@@ -153,7 +153,7 @@ func (s *State) requestSwitch(root, open string, fx flatte.Effects[State]) {
 		s.confirmingQuit = false
 		switch {
 		case err != nil:
-			s.notice = "Unsaved changes — save them (⌘S) before opening another folder."
+			s.notice = "Unsaved changes — save them (" + s.chord(mSave) + ") before opening another folder."
 		case button == quitSaveAll:
 			s.switchAfterSave = &switchTarget{root, open}
 			for _, f := range s.dirtyFiles() {

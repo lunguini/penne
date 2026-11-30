@@ -256,7 +256,7 @@ func (s *State) agentsBody(g bool) layout.Node {
 		return note(emptyState("No agent sessions", "Connect Claude Code to see each claude session in Penne's terminals here, with its exact state.", true,
 			layout.Button{NodeBase: layout.NodeBase{ID: idAgentConnect}, Label: "Connect Claude Code…"}))
 	case len(shown) == 0:
-		return note(emptyState("No agent sessions", "Run claude in a terminal (⌘J); its sessions show here with their state.", true))
+		return note(emptyState("No agent sessions", "Run claude in a terminal ("+s.chord(mToggleTerm)+"); its sessions show here with their state.", true))
 	}
 	var rows, elsewhere []layout.Node
 	advise := func(text, id, label, tip string) {

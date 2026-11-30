@@ -15,8 +15,6 @@ import (
 	"github.com/lunguini/penne/internal/vcs"
 )
 
-const mCopyPath = "edit.copyPath"
-
 const actNewTerminalHere = "terminal.newHere"
 
 var splitSides = []struct {
@@ -108,7 +106,7 @@ func ContextMenu(s *State, target string) []flatte.MenuItem {
 	case strings.HasPrefix(target, agentPrefix):
 		return s.agentMenu(strings.TrimPrefix(target, agentPrefix))
 	case target == idAgentsView || target == idAgentsContent || target == idSessionsPane:
-		return []flatte.MenuItem{{ID: mNewAgent, Label: "New Agent Session", Keys: []flatte.KeyEvent{cmdChord('n', flatte.ModAlt)}}, menuSep, s.moveSideItem("agents")}
+		return []flatte.MenuItem{s.commandItem(mNewAgent), menuSep, s.moveSideItem("agents")}
 	case strings.HasPrefix(target, toolPrefix):
 		if id := strings.TrimPrefix(target, toolPrefix); isSidePane(id) {
 			return []flatte.MenuItem{s.moveSideItem(id)}
@@ -133,17 +131,15 @@ func (s *State) codeMenu() []flatte.MenuItem {
 }
 
 func (s *State) codeMenuAt(v paneView) []flatte.MenuItem {
-	item := func(id, label string, key flatte.KeyEvent) flatte.MenuItem {
-		return flatte.MenuItem{ID: id, Label: label, Keys: []flatte.KeyEvent{key}}
-	}
+	item := s.commandItem
 	sep := flatte.MenuItem{Separator: true}
-	changes := item(mShowChanges, "Show Changes", cmdChord('d', flatte.ModShift))
+	changes := item(mShowChanges)
 	copyPath := flatte.MenuItem{ID: mCopyPath, Label: "Copy Path"}
 	if _, ok := diffOf(v.file.path); ok {
 		changes.Label = "Show File"
 		return append([]flatte.MenuItem{
-			item(mNextChange, "Next Change", cmdChord(']', flatte.ModAlt)),
-			item(mPrevChange, "Previous Change", cmdChord('[', flatte.ModAlt)),
+			item(mNextChange),
+			item(mPrevChange),
 			sep, changes, copyPath, sep,
 		}, s.splitItemsAt(v.file.path, false)...)
 	}
@@ -151,14 +147,9 @@ func (s *State) codeMenuAt(v paneView) []flatte.MenuItem {
 		return nil
 	}
 	return append([]flatte.MenuItem{
-		item(mCut, "Cut", cmdChord('x')),
-		item(mCopy, "Copy", cmdChord('c')),
-		item(mPaste, "Paste", cmdChord('v')),
-		item(mSelectAll, "Select All", cmdChord('a')),
+		item(mCut), item(mCopy), item(mPaste), item(mSelectAll),
 		sep,
-		item(mFind, "Find…", cmdChord('f')),
-		item(mReplace, "Replace…", cmdChord('f', flatte.ModAlt)),
-		item(mNextMatch, "Add Next Occurrence", cmdChord('d')),
+		item(mFind), item(mReplace), item(mNextMatch),
 		sep, s.softWrapItem(),
 		sep, changes, copyPath, sep,
 	}, s.splitItemsAt(v.file.path, false)...)
@@ -397,14 +388,12 @@ func (s *State) terminalMenu(tm *terminal) []flatte.MenuItem {
 	if tm == nil || tm.screen.MouseMode() && !tm.exited {
 		return nil
 	}
-	item := func(id, label string, key flatte.KeyEvent) flatte.MenuItem {
-		return flatte.MenuItem{ID: id, Label: label, Keys: []flatte.KeyEvent{key}}
-	}
-	cp := item(mCopy, "Copy", cmdChord('c'))
+	item := s.commandItem
+	cp := item(mCopy)
 	cp.Disabled = tm.sel.Empty()
-	paste := item(mPaste, "Paste", cmdChord('v'))
+	paste := item(mPaste)
 	paste.Disabled = tm.exited
-	return append([]flatte.MenuItem{cp, paste, menuSep, item(mClearTerm, "Clear", cmdChord('k')), menuSep}, s.terminalTabMenu(slices.Index(s.terms.list, tm))...)
+	return append([]flatte.MenuItem{cp, paste, menuSep, item(mClearTerm), menuSep}, s.terminalTabMenu(slices.Index(s.terms.list, tm))...)
 }
 
 func (s *State) terminalTabMenu(i int) []flatte.MenuItem {
@@ -412,7 +401,7 @@ func (s *State) terminalTabMenu(i int) []flatte.MenuItem {
 		return nil
 	}
 	tm := s.terms.list[i]
-	items := []flatte.MenuItem{{ID: mNewTerm, Label: "New Terminal", Keys: []flatte.KeyEvent{cmdChord('t')}}}
+	items := []flatte.MenuItem{s.commandItem(mNewTerm)}
 	if sess := s.sessionIn(tm); sess != nil {
 		items = append(items, menuSep, action(actTermRename, sess.ID, "Rename Session…"))
 		items = append(items, s.reviewItems(sess)...)

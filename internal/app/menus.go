@@ -5,76 +5,11 @@ import (
 	"github.com/lunguini/flatte/flatui"
 )
 
-// Menu command IDs.
-const (
-	mGoToFile      = "file.goto"
-	mOpen          = "file.open"
-	mOpenFolder    = "file.openFolder"
-	mAddFolder     = "file.addFolder"
-	mSave          = "file.save"
-	mSaveAll       = "file.saveAll"
-	mUndo          = "edit.undo"
-	mRedo          = "edit.redo"
-	mCut           = "edit.cut"
-	mCopy          = "edit.copy"
-	mPaste         = "edit.paste"
-	mSelectAll     = "edit.selectAll"
-	mFind          = "edit.find"
-	mReplace       = "edit.replace"
-	mFindNext      = "edit.findNext"
-	mFindPrev      = "edit.findPrev"
-	mNextMatch     = "edit.addNext"
-	mToggleFiles   = "view.files"
-	mToggleAgents  = "view.agents"
-	mToggleTerm    = "view.terminal"
-	mLanguage      = "view.language"
-	mSoftWrap      = "view.softWrap"
-	mNewTerm       = "term.new"
-	mClearTerm     = "term.clear"
-	mNextTerm      = "term.next"
-	mPrevTerm      = "term.prev"
-	mCloseTerminal = "term.close"
-	mCloseTab      = "file.closeTab"
-	mSplit         = "view.split"
-	mSplitDown     = "view.splitDown"
-	mSplitLeft     = "view.splitLeft"
-	mSplitUp       = "view.splitUp"
-	mConnectClaude = "agents.connect"
-	mSettings      = "file.settings"
-	mNewAgent      = "agents.new"
-	mDisconnect    = "agents.disconnect"
-	mRenameAgent   = "agents.rename"
-	mNextTab       = "view.nextTab"
-	mPrevTab       = "view.prevTab"
-	mShowChanges   = "review.changes"
-	mChangedFiles  = "review.files"
-	mSemanticDiff  = "review.semantic"
-	mNextChange    = "review.next"
-	mPrevChange    = "review.prev"
-	mBranches      = "view.branches"
-)
-
-// altZ is ⌥Z, Soft Wrap's key.
-var altZ = flatte.KeyEvent{Key: flatte.KeyCharacter, Rune: 'z', Mod: flatte.ModAlt}
-
-func cmdChord(r rune, extra ...flatte.Mod) flatte.KeyEvent {
-	m := flatte.ModSuper
-	for _, x := range extra {
-		m |= x
-	}
-	return flatte.KeyEvent{Key: flatte.KeyCharacter, Rune: r, Mod: m}
-}
-
 // softWrapItem is Soft Wrap, ticked while on, in the View menu and the
 // editor's context menu.
 func (s *State) softWrapItem() flatte.MenuItem {
-	item := flatte.MenuItem{ID: mSoftWrap, Label: "Soft Wrap", Checked: s.settings.cfg.Editor.SoftWrap}
-	if s.line > 0 {
-		// ⌥Z, in a window only: there Option and a letter type a character
-		// unless the menu takes the chord. A terminal's Alt+Z is a shell's
-		// too, so there it is the editor's own key (editorKey).
-		item.Keys = []flatte.KeyEvent{altZ}
-	}
+	item := s.commandItem(mSoftWrap)
+	item.Checked = s.settings.cfg.Editor.SoftWrap
 	return item
 }
 
@@ -84,99 +19,95 @@ func (s *State) softWrapItem() flatte.MenuItem {
 func Menus(s *State) []flatte.Menu {
 	f := s.currentFile()
 	editing := f.ready()
-	item := func(id, label string, key flatte.KeyEvent) flatte.MenuItem {
-		return flatte.MenuItem{ID: id, Label: label, Keys: []flatte.KeyEvent{key}}
-	}
+	item := s.commandItem
 	sep := flatte.MenuItem{Separator: true}
-	save := item(mSave, "Save", cmdChord('s'))
+	save := item(mSave)
 	save.Disabled = !editing || !f.doc.Dirty()
-	saveAll := item(mSaveAll, "Save All", cmdChord('s', flatte.ModAlt))
+	saveAll := item(mSaveAll)
 	saveAll.Disabled = len(s.dirtyFiles()) == 0
-	edit := func(id, label string, key flatte.KeyEvent) flatte.MenuItem {
-		it := item(id, label, key)
+	edit := func(id string) flatte.MenuItem {
+		it := item(id)
 		it.Disabled = !s.canEditMenu(id)
 		return it
 	}
-	files := item(mToggleFiles, s.filesTitle(), cmdChord('b'))
+	files := item(mToggleFiles)
+	files.Label = s.filesTitle()
 	files.Checked = !s.hideTree
-	agents := item(mToggleAgents, "Agents", cmdChord('b', flatte.ModAlt))
+	agents := item(mToggleAgents)
 	agents.Checked = !s.hideSessions
-	termItem := item(mToggleTerm, "Terminal", cmdChord('j'))
+	termItem := item(mToggleTerm)
 	termItem.Checked = s.terms.open
-	language := item(mLanguage, "Language…", cmdChord('l', flatte.ModShift))
+	language := item(mLanguage)
 	language.Disabled = !f.ready()
 	softWrap := s.softWrapItem()
-	closeTab := item(mCloseTab, "Close Tab", cmdChord('w'))
+	closeTab := item(mCloseTab)
 	closeTab.Disabled = s.tabIndex(s.currentFile().path) < 0
 	if s.focused() == PaneTerminal {
 		closeTab.Disabled = len(s.terms.list) == 0
 	}
-	nextTab := item(mNextTab, "Next Tab", cmdChord(']', flatte.ModShift))
+	nextTab := item(mNextTab)
 	nextTab.Disabled = len(s.activeTabs()) < 2
-	prevTab := item(mPrevTab, "Previous Tab", cmdChord('[', flatte.ModShift))
+	prevTab := item(mPrevTab)
 	prevTab.Disabled = len(s.activeTabs()) < 2
 	splits := s.splitItems(s.focused() == PaneTerminal)
-	changes := item(mShowChanges, "Show Changes", cmdChord('d', flatte.ModShift))
+	changes := item(mShowChanges)
 	if s.shownDiff() != nil {
 		changes.Label = "Show File"
 	}
-	nextChange := item(mNextChange, "Next Change", cmdChord(']', flatte.ModAlt))
-	prevChange := item(mPrevChange, "Previous Change", cmdChord('[', flatte.ModAlt))
+	nextChange := item(mNextChange)
+	prevChange := item(mPrevChange)
 	nextChange.Disabled, prevChange.Disabled = s.shownDiff() == nil, s.shownDiff() == nil
-	semanticDiff := "Text Diff"
+	semanticDiff := item(mSemanticDiff)
+	semanticDiff.Label = "Text Diff"
 	if s.diffText {
-		semanticDiff = "Semantic Diff"
+		semanticDiff.Label = "Semantic Diff"
 	}
-	connect := flatte.MenuItem{ID: mConnectClaude, Label: "Connect Claude Code…", Disabled: s.agents.url == ""}
+	semanticDiff.Disabled = s.shownDiff() == nil
+	connect := item(mConnectClaude)
+	connect.Disabled = s.agents.url == ""
 	agentItems := []flatte.MenuItem{connect}
 	switch {
 	case s.agents.outdated:
 		agentItems[0].Label = "Update Claude Code Connection…"
-		agentItems = append(agentItems, flatte.MenuItem{ID: mDisconnect, Label: "Disconnect Claude Code"})
+		agentItems = append(agentItems, item(mDisconnect))
 	case s.agents.installed:
 		agentItems[0].Label = "Disconnect Claude Code"
 	}
-	rename := flatte.MenuItem{ID: mRenameAgent, Label: "Rename Session…", Disabled: s.currentSession() == nil}
+	rename := item(mRenameAgent)
+	rename.Disabled = s.currentSession() == nil
 	noTerm := len(s.terms.list) == 0
-	closeTerm := flatte.MenuItem{ID: mCloseTerminal, Label: "Close Terminal", Disabled: noTerm}
-	clear := item(mClearTerm, "Clear", cmdChord('k'))
+	closeTerm := item(mCloseTerminal)
+	closeTerm.Disabled = noTerm
+	clear := item(mClearTerm)
 	clear.Disabled = noTerm
-	next := item(mNextTerm, "Next Terminal", cmdChord(']'))
+	next := item(mNextTerm)
 	next.Disabled = len(s.terms.list) < 2
-	prev := item(mPrevTerm, "Previous Terminal", cmdChord('['))
+	prev := item(mPrevTerm)
 	prev.Disabled = len(s.terms.list) < 2
-	branches := flatte.MenuItem{ID: mBranches, Label: "Branches…", Disabled: s.branches.info.Top == ""}
+	branches := item(mBranches)
+	branches.Disabled = s.branches.info.Top == ""
 	return []flatte.Menu{
 		{Title: "File", Items: []flatte.MenuItem{
-			item(mOpen, "Open…", cmdChord('o')),
-			item(mOpenFolder, "Open Folder…", cmdChord('o', flatte.ModShift)),
-			{ID: mAddFolder, Label: "Add Folder to Projects…"},
+			item(mOpen), item(mOpenFolder), item(mAddFolder),
 			sep,
-			item(mGoToFile, "Go to File…", cmdChord('p')),
+			item(mGoToFile),
 			sep, save, saveAll,
-			sep, item(mSettings, "Settings…", cmdChord(',')),
+			sep, item(mSettings),
 			sep, closeTab,
 		}},
 		{Title: "Edit", Items: []flatte.MenuItem{
-			edit(mUndo, "Undo", cmdChord('z')),
-			edit(mRedo, "Redo", cmdChord('z', flatte.ModShift)), sep,
-			edit(mCut, "Cut", cmdChord('x')),
-			edit(mCopy, "Copy", cmdChord('c')),
-			edit(mPaste, "Paste", cmdChord('v')),
-			edit(mSelectAll, "Select All", cmdChord('a')),
+			edit(mUndo), edit(mRedo), sep,
+			edit(mCut), edit(mCopy), edit(mPaste), edit(mSelectAll),
 			sep,
-			edit(mFind, "Find…", cmdChord('f')),
-			edit(mReplace, "Replace…", cmdChord('f', flatte.ModAlt)),
-			edit(mFindNext, "Find Next", cmdChord('g')),
-			edit(mFindPrev, "Find Previous", cmdChord('g', flatte.ModShift)),
+			edit(mFind), edit(mReplace), edit(mFindNext), edit(mFindPrev),
 			sep,
-			edit(mNextMatch, "Add Next Occurrence", cmdChord('d')),
+			edit(mNextMatch),
 		}},
 		{Title: "View", Items: append([]flatte.MenuItem{files, agents, termItem, sep, language, softWrap, branches, sep, nextTab, prevTab, sep}, splits...)},
-		{Title: "Review", Items: []flatte.MenuItem{item(mChangedFiles, "Changed Files", cmdChord('d', flatte.ModShift, flatte.ModAlt)), changes, sep, {ID: mSemanticDiff, Label: semanticDiff, Disabled: s.shownDiff() == nil}, sep, nextChange, prevChange}},
-		{Title: "Agents", Items: append([]flatte.MenuItem{item(mNewAgent, "New Agent Session", cmdChord('n', flatte.ModAlt)), rename, sep}, agentItems...)},
+		{Title: "Review", Items: []flatte.MenuItem{item(mChangedFiles), changes, sep, semanticDiff, sep, nextChange, prevChange}},
+		{Title: "Agents", Items: append([]flatte.MenuItem{item(mNewAgent), rename, sep}, agentItems...)},
 		{Title: "Terminal", Items: []flatte.MenuItem{
-			item(mNewTerm, "New Terminal", cmdChord('t')),
+			item(mNewTerm),
 			closeTerm, sep, clear, sep, next, prev,
 		}},
 	}
@@ -192,12 +123,13 @@ func (s *State) splitItemsAt(path string, term bool) []flatte.MenuItem {
 	if term {
 		what, off = "Terminal", len(s.terminalOnlyPanes()) >= maxTermPanes
 	}
-	return []flatte.MenuItem{
-		{ID: mSplit, Label: "Split " + what + " Right", Keys: []flatte.KeyEvent{cmdChord('\\')}, Disabled: off},
-		{ID: mSplitDown, Label: "Split " + what + " Down", Keys: []flatte.KeyEvent{cmdChord('\\', flatte.ModShift)}, Disabled: off},
-		{ID: mSplitLeft, Label: "Split " + what + " Left", Disabled: off},
-		{ID: mSplitUp, Label: "Split " + what + " Up", Disabled: off},
+	var items []flatte.MenuItem
+	for _, way := range []struct{ id, dir string }{{mSplit, "Right"}, {mSplitDown, "Down"}, {mSplitLeft, "Left"}, {mSplitUp, "Up"}} {
+		it := s.commandItem(way.id)
+		it.Label, it.Disabled = "Split "+what+" "+way.dir, off
+		items = append(items, it)
 	}
+	return items
 }
 
 var fieldMenuCommands = map[string]string{
@@ -374,9 +306,16 @@ func (s *State) menu(id string, fx flatte.Effects[State]) {
 		s.focus.Select(int(PaneTerminal))
 	case mCloseTerminal:
 		s.requestCloseTerminal(s.terms.cur, fx)
-	case mClearTerm, mNextTerm, mPrevTerm:
-		r := map[string]rune{mClearTerm: 'k', mNextTerm: ']', mPrevTerm: '['}[id]
-		s.terminalKey(cmdChord(r), fx)
+	case mClearTerm:
+		s.clearTerminal()
+	case mNextTerm:
+		s.stepTerminal(1)
+	case mPrevTerm:
+		s.stepTerminal(-1)
+	case mQuit:
+		s.requestQuit(fx)
+	case mTerminalFocus:
+		s.toggleTerminalFocus(fx)
 	}
 }
 

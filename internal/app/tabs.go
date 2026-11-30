@@ -135,7 +135,7 @@ func (s *State) requestCloseTab(i int, fx flatte.Effects[State]) {
 		f, ok := s.files[path]
 		switch {
 		case err != nil:
-			s.notice = "Unsaved changes — save them (⌘S) before closing."
+			s.notice = "Unsaved changes — save them (" + s.chord(mSave) + ") before closing."
 		case !ok:
 		case button == closeSave:
 			f.closeAfterSave = true
@@ -424,7 +424,7 @@ func (v paneView) tabStrip(g bool) layout.Node {
 		strip.Trailing = []layout.Node{kit.Action{ID: v.id(idTermNew), Icon: layout.IconPlus, Glyph: "+", Tooltip: "New Terminal Here"}.Layout()}
 	}
 	if g && v.pane.terminal() == nil && v.file.path != "" && s.filePaneCount() < maxPanes && len(s.panes) < maxPanes+maxTermPanes {
-		strip.End = append(strip.End, kit.Action{ID: v.id(idEditorSplit), Icon: layout.IconSidebarRight, Glyph: "◫", Tooltip: "Split right  ⌘\\  (down: ⇧⌘\\)"}.Layout())
+		strip.End = append(strip.End, kit.Action{ID: v.id(idEditorSplit), Icon: layout.IconSidebarRight, Glyph: "◫", Tooltip: "Split right  " + s.chord(mSplit) + "  (down: " + s.chord(mSplitDown) + ")"}.Layout())
 	}
 	return strip.Layout()
 }

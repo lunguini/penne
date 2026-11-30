@@ -576,7 +576,7 @@ func (s *State) focused() Pane { return Pane(s.focus.Index()) }
 func (s *State) key(k flatte.KeyEvent, fx flatte.Effects[State]) {
 	// Global bindings first.
 	s.notice = ""
-	if k.Key == flatte.KeyCharacter && k.Mod.Contains(flatte.ModCtrl) && k.Rune == 'q' {
+	if s.is(k, mQuit) {
 		s.requestQuit(fx)
 		return
 	}
@@ -604,16 +604,8 @@ func (s *State) key(k flatte.KeyEvent, fx flatte.Effects[State]) {
 		s.branchKey(k, fx)
 		return
 	}
-	if k.Key == flatte.KeyF6 && s.currentFile().ready() && s.focused() != PaneTerminal {
-		s.openLanguage()
-		return
-	}
-	if isTermToggle(k) {
-		if k.Mod.Contains(flatte.ModCtrl) {
-			s.toggleTerminalFocus(fx)
-		} else {
-			s.toggleTerminal(fx)
-		}
+	if s.is(k, mTerminalFocus) { // ⌃`: the terminal's own toggle, from any pane
+		s.toggleTerminalFocus(fx)
 		return
 	}
 	if s.focused() == PaneTerminal {
@@ -623,13 +615,13 @@ func (s *State) key(k flatte.KeyEvent, fx flatte.Effects[State]) {
 	if s.treeEditKey(k, fx) {
 		return
 	}
-	if s.renameKey(k, fx) || s.globalKey(k, fx) {
+	if s.renameKey(k, fx) || s.shortcut(k, fx) || s.nthPaneKey(k) {
 		return
 	}
 	// The editor takes keys first: Tab types a tab there. Escape steps back:
 	// extra cursors, then the selection, then focus to the files.
 	if s.focused() == PaneEditor {
-		if s.settingsKey(k, fx) || s.diffKey(k) || s.changesKey(k, fx) {
+		if s.settingsKey(k, fx) || s.editorShortcut(k, fx) || s.diffKey(k) || s.changesKey(k, fx) {
 			return
 		}
 		if s.findShown() && s.find.focused && s.findKeyEvent(k, fx) {
@@ -855,57 +847,14 @@ func findEntry(e *workspace.Entry, path string) *workspace.Entry {
 	return nil
 }
 
-// globalKey handles the bindings that work from any pane (the terminal
-// passes only ⌘ chords here, so Ctrl+P still reaches the shell).
-func (s *State) globalKey(k flatte.KeyEvent, fx flatte.Effects[State]) bool {
-	switch {
-	case command(k, 'l') && k.Mod.Contains(flatte.ModShift) && s.currentFile().ready():
-		s.openLanguage()
-	case command(k, 'p'):
-		s.openQuick()
-	case command(k, 'o'):
-		s.openDialog(false, fx)
-	case primary(k) && k.Mod.Contains(flatte.ModShift) && k.Key == flatte.KeyCharacter && (k.Rune == 'o' || k.Rune == 'O'):
-		s.openDialog(true, fx)
-	case command(k, 's') && s.currentFile().ready():
-		s.save(fx)
-	case isChangedFiles(k) || altRune(k, 'c'): // ⌥⇧⌘D; Alt+C in a terminal
-		s.openChanges(s.project(), "", fx)
-	case isShowChanges(k) || altRune(k, 'd'): // ⇧⌘D; Alt+D in a terminal
-		s.showChanges(fx)
-	case (command(k, '\\') || command(k, '|')) && k.Mod.Contains(flatte.ModShift):
-		s.splitEditor(dropBottom) // ⇧⌘\: down
-	case command(k, '\\'):
-		s.splitEditor(dropRight)
-	case k.Key == flatte.KeyCharacter && k.Mod == flatte.ModSuper && k.Rune >= '1' && k.Rune <= '4':
-		s.activateNth(int(k.Rune - '1'))
-	case command(k, 'w'):
-		s.requestCloseTab(s.tabIndex(s.currentFile().path), fx)
-	case command(k, ','):
-		s.openSettings(fx)
-	case isTabStep(k, 1):
-		s.stepTab(1, fx)
-	case isTabStep(k, -1):
-		s.stepTab(-1, fx)
-	default:
+// nthPaneKey is ⌘1–⌘4: the nth pane. (The rest of the global bindings
+// are the registry's: shortcut.)
+func (s *State) nthPaneKey(k flatte.KeyEvent) bool {
+	if k.Key != flatte.KeyCharacter || k.Mod != flatte.ModSuper || k.Rune < '1' || k.Rune > '4' {
 		return false
 	}
+	s.activateNth(int(k.Rune - '1'))
 	return true
-}
-
-// isTabStep is the next (d 1) or previous (-1) tab: ⇧⌘] / ⇧⌘[ in a window,
-// Ctrl+Tab / Ctrl+Shift+Tab anywhere.
-func isTabStep(k flatte.KeyEvent, d int) bool {
-	if k.Key == flatte.KeyTab && k.Mod.Contains(flatte.ModCtrl) {
-		return k.Mod.Contains(flatte.ModShift) == (d < 0)
-	}
-	if k.Key != flatte.KeyCharacter || !k.Mod.Contains(flatte.ModSuper) || !k.Mod.Contains(flatte.ModShift) {
-		return false
-	}
-	if d > 0 {
-		return k.Rune == ']' || k.Rune == '}'
-	}
-	return k.Rune == '[' || k.Rune == '{'
 }
 
 // cycleFocus moves focus to the next (dir 1) or previous (-1) pane,

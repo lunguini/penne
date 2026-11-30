@@ -4,7 +4,6 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"unicode"
 
 	"github.com/lunguini/flatte"
 	"github.com/lunguini/flatte/flatui/kit"
@@ -272,36 +271,4 @@ func (s *State) shortcutSettings() []settingDef {
 		walk(m.Title, "", m.Items)
 	}
 	return defs
-}
-
-// keyLabel is k as macOS menus write it: its modifiers (⌃⌥⇧⌘), then the
-// key.
-func keyLabel(k flatte.KeyEvent) string {
-	var b strings.Builder
-	for _, m := range []struct {
-		mod   flatte.Mod
-		glyph string
-	}{{flatte.ModCtrl, "⌃"}, {flatte.ModAlt, "⌥"}, {flatte.ModShift, "⇧"}, {flatte.ModSuper, "⌘"}} {
-		if k.Mod.Contains(m.mod) {
-			b.WriteString(m.glyph)
-		}
-	}
-	names := map[flatte.Key]string{
-		flatte.KeyUp: "↑", flatte.KeyDown: "↓", flatte.KeyLeft: "←", flatte.KeyRight: "→",
-		flatte.KeyEnter: "↩", flatte.KeyTab: "⇥", flatte.KeyEscape: "⎋", flatte.KeyBackspace: "⌫", flatte.KeyDelete: "⌦",
-		flatte.KeyHome: "↖", flatte.KeyEnd: "↘", flatte.KeyPageUp: "⇞", flatte.KeyPageDown: "⇟",
-	}
-	switch {
-	case k.Key == flatte.KeyCharacter && k.Rune == ' ':
-		b.WriteString("Space")
-	case k.Key == flatte.KeyCharacter:
-		b.WriteRune(unicode.ToUpper(k.Rune))
-	case k.Key >= flatte.KeyF1 && k.Key <= flatte.KeyF12:
-		b.WriteString("F" + strconv.Itoa(int(k.Key-flatte.KeyF1)+1))
-	case names[k.Key] != "":
-		b.WriteString(names[k.Key])
-	default:
-		b.WriteString("?")
-	}
-	return b.String()
 }

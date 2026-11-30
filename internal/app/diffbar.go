@@ -156,8 +156,8 @@ func diffBarIconButton(id, glyph, tip string) layout.Node {
 
 func (s *State) diffOverflowItems(dv *diffView) []diffBarAction {
 	return append([]diffBarAction{
-		{idDiffPrev, "Previous change", "Previous change  ⇧F7", "↑"},
-		{idDiffNext, "Next change", "Next change  F7", "↓"},
+		{idDiffPrev, "Previous change", "Previous change  " + s.chord(mPrevChange), "↑"},
+		{idDiffNext, "Next change", "Next change  " + s.chord(mNextChange), "↓"},
 	}, s.diffBarActions(dv)...)
 }
 
