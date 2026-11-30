@@ -109,6 +109,7 @@ otherwise work around a gap.
 | Drawing code | `renderLine` / `renderRange` with a `codeStyle`; diff rows: `diffRows` |
 | Work off the loop | `flatte.Go` / `flatte.Latest`; a delay or debounce: `flatte.NewScope` + `ScopeEvery` (see `noteEditForAutoSave`, `reflowLater`) |
 | A dependency tests replace (a process, a path, a clock…) | `State.deps` (`internal/app/deps.go`); pass a test option through `testState`, `launch`, `editing` or `openWorkspace` before the first frame |
+| Markdown shown rendered | `internal/markdown`: `Parse` (text to a block model, fences highlighted) and `Render` (model to a layout tree, pure); the app side is `markdown.go` (`paneTab.rendered`, `syncMarkdown`, `followLink`) |
 | Context menu items | `action(act, arg, label)` and a case in `act` (`contextmenu.go`) |
 | IDs of panes and rows | `s.id`, `paneOf`, `rowOf` |
 | Tests | `internal/app/helpers_test.go`: a State only through `testState` (or `launch`, `editing`), which keeps it off your real files; tests that relaunch share `dir := withState(t)` via `stateAt(dir)`; `t.Parallel()` unless the test uses `t.Setenv`, a real PTY or timing (say why). Also `editing`, `launch`, `gitWorkspace`, `freshSettings`, `withTerminal`; input `key`, `cmdKey`, `typeText`, `clickXY`, `nth`, `clickText`; reading the frame `frameText`, `textPos`, `textAt`. A helper a second test file needs moves there |

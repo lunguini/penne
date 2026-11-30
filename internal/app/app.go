@@ -53,6 +53,8 @@ type State struct {
 	focus                 flatui.FocusRing
 	editorRows            int                 // visible code lines, from the last LayoutEvent
 	editorBody            layout.Rect         // the code view's rect, from the last LayoutEvent
+	mdDocs                map[string]*mdDoc   // rendered Markdown files' parses, by path (syncMarkdown)
+	mdImages              map[string]*mdImage // the pictures they show, by path on disk
 	folders               []*folder           // other projects' folders in the tree
 	checking              bool                // files on disk are being looked at
 	reloadCleanAfterCheck bool                // a branch was switched during that: look again
@@ -348,6 +350,7 @@ func Handle(s *State, ev flatte.Event, fx flatte.Effects[State]) {
 	defer s.followProject(fx)                                   // the window turns to the project chosen
 	defer s.revealTabs()                                        // the shown tabs stay in view
 	defer s.loadPanes(fx)                                       // every pane's file loads, however it came to show
+	defer s.syncMarkdown(fx)                                    // rendered Markdown follows its text (after the loads)
 	defer s.syncTermPalette()                                   // terminals take the theme however it changed
 	switch e := ev.(type) {
 	case flatte.AppearanceEvent:
@@ -357,6 +360,7 @@ func Handle(s *State, ev flatte.Event, fx flatte.Effects[State]) {
 	case flatte.LayoutEvent:
 		s.line, s.faces = e.Line, e.Faces
 		s.adoptLayout(e.Rects, e.PointRects)
+		s.clampMarkdownScroll()
 		if s.terms.reflowDue {
 			s.reflowLater(fx)
 		}
@@ -420,6 +424,20 @@ func (s *State) adoptLayout(rects map[string]layout.Rect, points map[string]layo
 			s.rects[id] = r
 		}
 		if r, ok := points[id]; ok {
+			if s.pointRects == nil {
+				s.pointRects = map[string]layout.PointRect{}
+			}
+			s.pointRects[id] = r
+		}
+	}
+	// Rendered Markdown scrolls, and finds its headings, in points.
+	for id := range s.pointRects {
+		if markdownID(id) {
+			delete(s.pointRects, id)
+		}
+	}
+	for id, r := range points {
+		if markdownID(id) {
 			if s.pointRects == nil {
 				s.pointRects = map[string]layout.PointRect{}
 			}

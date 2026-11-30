@@ -1,0 +1,268 @@
+package app
+
+import (
+	"context"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/lunguini/flatte"
+	"github.com/lunguini/flatte/flatest"
+
+	"github.com/lunguini/penne/internal/markdown"
+	"github.com/lunguini/penne/internal/restore"
+)
+
+// mdPreviewKey is Markdown Preview's chord (⇧⌘V).
+var mdPreviewKey = cmdKey('v', flatte.ModShift)
+
+const mdText = "# Read Me\n\nSome **bold** words and a [site](https://example.com/docs).\n\nSee [the notes](notes.md) too.\n\n## Usage\n\n- one\n- two\n"
+
+// openMarkdown starts the app on a workspace of files with path open in
+// the editor.
+func openMarkdown(t *testing.T, files map[string]string, path string, options ...testOption) *flatest.Driver[State] {
+	t.Helper()
+	d := launch(t, restoreRoot(t, files), options...)
+	selectPath(t, d, path)
+	d.Send(key(flatte.KeyEnter))
+	d.Settle()
+	if !d.State().currentFile().ready() {
+		t.Fatalf("%s did not open", path)
+	}
+	return d
+}
+
+func TestMarkdownOpensAsSourceAndTogglesRendered(t *testing.T) {
+	t.Parallel()
+	d := openMarkdown(t, map[string]string{"README.md": mdText}, "README.md")
+	s := d.State()
+	if s.previewShown() || !strings.Contains(frameText(d.Frame()), "# Read Me") {
+		t.Fatalf("a Markdown file should open as source:\n%s", frameText(d.Frame()))
+	}
+	d.Send(mdPreviewKey)
+	d.Settle()
+	frame := frameText(d.Frame())
+	if !s.previewShown() || strings.Contains(frame, "# Read Me") || !strings.Contains(frame, "Read Me") || !strings.Contains(frame, "• one") || strings.Contains(frame, "**bold**") {
+		t.Fatalf("⇧⌘V should show it rendered:\n%s", frame)
+	}
+	if item := s.markdownItem(); !item.Checked || item.Disabled {
+		t.Errorf("the menu item should be ticked: %+v", item)
+	}
+	d.Send(mdPreviewKey)
+	d.Settle()
+	if s.previewShown() || !strings.Contains(frameText(d.Frame()), "# Read Me") {
+		t.Fatalf("⇧⌘V again should show the source:\n%s", frameText(d.Frame()))
+	}
+}
+
+func TestMarkdownPreviewIsForMarkdownOnly(t *testing.T) {
+	t.Parallel()
+	d := openMarkdown(t, map[string]string{"main.go": "package main\n"}, "main.go")
+	s := d.State()
+	d.Send(mdPreviewKey)
+	d.Settle()
+	if s.previewShown() || !s.markdownItem().Disabled {
+		t.Fatal("a Go file has no rendered view")
+	}
+	if _, ok := frameLayout(d).Rects[idMarkdownToggle]; ok {
+		t.Error("a Go file's tab strip has no M↓ button")
+	}
+}
+
+func TestMarkdownPreviewIgnoresTypingAndScrollsByKeys(t *testing.T) {
+	t.Parallel()
+	long := "# Top\n\n" + strings.Repeat("A paragraph of text.\n\n", 80)
+	d := openMarkdown(t, map[string]string{"long.md": long}, "long.md")
+	s := d.State()
+	d.Send(mdPreviewKey)
+	d.Settle()
+	d.Frame()
+	version := s.currentFile().doc.Version()
+	typeText(d, "xyz")
+	d.Send(key(flatte.KeyBackspace))
+	d.Send(key(flatte.KeyEnter))
+	d.Settle()
+	if s.currentFile().doc.Version() != version || s.currentFile().doc.Dirty() {
+		t.Fatal("keys typed into the rendered view changed the text")
+	}
+	tab := func() paneTab { return s.activePane().shownTab() }
+	d.Send(key(flatte.KeyDown))
+	d.Send(key(flatte.KeyDown))
+	if tab().mdScroll.at != 2 {
+		t.Fatalf("↓↓ scrolled to %v, want 2", tab().mdScroll.at)
+	}
+	d.Send(key(flatte.KeyPageDown))
+	page := tab().mdScroll.at
+	if page <= 2 {
+		t.Fatalf("Page Down did not scroll: %v", page)
+	}
+	d.Send(key(flatte.KeyEnd))
+	d.Frame()
+	end := tab().mdScroll.at
+	view, content := s.rects[idMarkdownView], s.rects[idMarkdownContent]
+	if want := float64(content.H - view.H); end != want || end <= page {
+		t.Fatalf("End scrolled to %v, want the last page at %v", end, want)
+	}
+	if !strings.Contains(frameText(d.Frame()), "A paragraph of text.") || strings.Contains(frameText(d.Frame()), "Top") {
+		t.Errorf("the end is not shown:\n%s", frameText(d.Frame()))
+	}
+	d.Send(key(flatte.KeyHome))
+	if tab().mdScroll.at != 0 {
+		t.Errorf("Home scrolled to %v", tab().mdScroll.at)
+	}
+}
+
+func TestMarkdownPreviewScrollsByWheelAndKeepsItsPlaceAcrossEdits(t *testing.T) {
+	t.Parallel()
+	long := strings.Repeat("Line of text.\n\n", 60)
+	d := openMarkdown(t, map[string]string{"long.md": long}, "long.md")
+	s := d.State()
+	d.Send(mdPreviewKey)
+	d.Settle()
+	d.Frame()
+	r := s.rects[idMarkdownView]
+	d.Send(flatte.MouseEvent{X: r.X + 4, Y: r.Y + 2, Button: flatte.MouseWheelDown, Action: flatte.MousePress})
+	at := s.activePane().shownTab().mdScroll.at
+	if at != wheelLines {
+		t.Fatalf("a wheel notch scrolled to %v, want %d", at, wheelLines)
+	}
+	// Back to the source, an edit, and rendered again: the same place,
+	// the new text.
+	d.Send(mdPreviewKey)
+	d.Send(cmdKey('a'))
+	typeText(d, "Fresh words.\n\n")
+	d.Send(mdPreviewKey)
+	d.Settle()
+	frame := frameText(d.Frame())
+	if got := s.activePane().shownTab().mdScroll.at; got != 0 {
+		// The text is now short: the place is clamped to what there is.
+		t.Fatalf("scroll %v after the text shrank to one paragraph", got)
+	}
+	if !strings.Contains(frame, "Fresh words.") || strings.Contains(frame, "Line of text.") {
+		t.Fatalf("the rendered view did not follow the edit:\n%s", frame)
+	}
+	if doc := s.mdDocs["long.md"]; doc == nil || doc.version != s.currentFile().doc.Version() {
+		t.Error("the parse kept is not the text's current version")
+	}
+}
+
+func TestMarkdownPreviewKeepsPlaceWhileTextGrows(t *testing.T) {
+	t.Parallel()
+	long := strings.Repeat("Line of text.\n\n", 60)
+	d := openMarkdown(t, map[string]string{"long.md": long}, "long.md")
+	s := d.State()
+	d.Send(mdPreviewKey)
+	d.Settle()
+	d.Frame()
+	for range 5 {
+		d.Send(key(flatte.KeyDown))
+	}
+	d.Send(mdPreviewKey)
+	d.Send(cmdKey('a'))
+	d.Send(key(flatte.KeyEnd)) // after Select All, the end of the text
+	typeText(d, "\n\nMore.\n")
+	d.Send(mdPreviewKey)
+	d.Settle()
+	d.Frame()
+	if got := s.activePane().shownTab().mdScroll.at; got != 5 {
+		t.Fatalf("scroll %v after an edit, want 5", got)
+	}
+}
+
+func TestMarkdownLinksOpen(t *testing.T) {
+	t.Parallel()
+	var opened string
+	open := func(d *deps) { d.openURL = func(_ context.Context, u string) error { opened = u; return nil } }
+	d := openMarkdown(t, map[string]string{"README.md": mdText, "notes.md": "# Notes\n"}, "README.md", open)
+	s := d.State()
+	d.Send(mdPreviewKey)
+	d.Settle()
+	pressID(t, d, markdownPrefix+markdown.LinkPrefix+"0")
+	d.Settle()
+	if opened != "https://example.com/docs" {
+		t.Fatalf("a click on the link opened %q", opened)
+	}
+	pressID(t, d, markdownPrefix+markdown.LinkPrefix+"1")
+	d.Settle()
+	if s.currentFile().path != "notes.md" {
+		t.Fatalf("a link to a file should open it; current %q (%s)", s.currentFile().path, s.notice)
+	}
+}
+
+func TestMarkdownTextWithSeveralLinksListsThem(t *testing.T) {
+	t.Parallel()
+	d := openMarkdown(t, map[string]string{"a.md": "[one](https://one.example) and [two](https://two.example)\n"}, "a.md")
+	s := d.State()
+	d.Send(mdPreviewKey)
+	d.Settle()
+	target := markdownPrefix + markdown.LinkPrefix + "0"
+	pressID(t, d, target)
+	if !strings.Contains(s.notice, "2 links") {
+		t.Errorf("notice %q", s.notice)
+	}
+	var labels []string
+	for _, it := range ContextMenu(s, target) {
+		labels = append(labels, it.Label)
+	}
+	got := strings.Join(labels, "|")
+	if !strings.Contains(got, "Open https://one.example|Open https://two.example") || !strings.Contains(got, "Markdown Preview") {
+		t.Errorf("context menu: %s", got)
+	}
+}
+
+func TestMarkdownAnchorLinkScrollsToItsHeading(t *testing.T) {
+	t.Parallel()
+	text := "[Jump](#far-away)\n\n" + strings.Repeat("Filler.\n\n", 50) + "## Far away\n\nHere.\n"
+	d := openMarkdown(t, map[string]string{"a.md": text}, "a.md")
+	s := d.State()
+	d.Send(mdPreviewKey)
+	d.Settle()
+	pressID(t, d, markdownPrefix+markdown.LinkPrefix+"0")
+	d.Settle()
+	if at := s.activePane().shownTab().mdScroll.at; at < 50 {
+		t.Fatalf("scrolled to %v, want the heading near line 100", at)
+	}
+	if !strings.Contains(frameText(d.Frame()), "Far away") {
+		t.Errorf("heading not in view:\n%s", frameText(d.Frame()))
+	}
+}
+
+func TestMarkdownToggleButtonAndDefaultSetting(t *testing.T) {
+	t.Parallel()
+	d := openMarkdown(t, map[string]string{"README.md": mdText, "b.md": "# B\n"}, "README.md")
+	s := d.State()
+	pressID(t, d, idMarkdownToggle)
+	d.Settle()
+	if !s.previewShown() {
+		t.Fatal("the M↓ button should show the rendered view")
+	}
+	s.settings.cfg.Editor.MarkdownPreview = true
+	s.focus.Select(int(PaneTree))
+	selectPath(t, d, "b.md")
+	d.Send(key(flatte.KeyEnter))
+	d.Settle()
+	if s.currentFile().path != "b.md" || !s.previewShown() {
+		t.Fatalf("with Open Markdown rendered on, a Markdown file opens rendered: %+v", s.activePane().tabs)
+	}
+}
+
+func TestMarkdownRenderedIsRemembered(t *testing.T) {
+	t.Parallel()
+	d := openMarkdown(t, map[string]string{"README.md": mdText}, "README.md")
+	d.Send(mdPreviewKey)
+	d.Settle()
+	w := d.State().snapshot()
+	if len(w.Panes) != 1 || len(w.Panes[0].Tabs) != 1 || !w.Panes[0].Tabs[0].Rendered {
+		t.Fatalf("the kept state should say the tab is rendered: %+v", w.Panes)
+	}
+	dir := withState(t)
+	root := restoreRoot(t, map[string]string{"README.md": mdText})
+	abs, _ := filepath.Abs(root)
+	if err := restore.Save(dir, abs, restore.Workspace{Panes: []restore.Pane{{Tabs: []restore.Tab{{Path: "README.md", Rendered: true}}, Path: "README.md"}}}); err != nil {
+		t.Fatal(err)
+	}
+	again := launch(t, root, stateAt(dir))
+	if !again.State().previewShown() || !strings.Contains(frameText(again.Frame()), "• one") {
+		t.Fatalf("a tab kept rendered should come back rendered:\n%s", frameText(again.Frame()))
+	}
+}

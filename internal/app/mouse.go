@@ -28,7 +28,7 @@ func (s *State) mouse(m flatte.MouseEvent, fx flatte.Effects[State]) {
 	if s.mousePrelude(m, fx) {
 		return
 	}
-	if s.mouseSplitter(m, fx) {
+	if s.mouseSplitter(m, fx) || s.mouseMarkdown(m, fx) {
 		return
 	}
 	if s.mouseChrome(m, fx) || s.paneMouse(&m) {

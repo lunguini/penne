@@ -81,6 +81,7 @@ const (
 	keySpacesForTab      = "editor.spacesForTab"
 	keyStepScroll        = "editor.stepScroll"
 	keySoftWrap          = "editor.softWrap"
+	keyMarkdownPreview   = "editor.markdownPreview"
 	keyShell             = "terminal.shell"
 	keyScrollback        = "terminal.scrollback"
 	keyWorktree          = "agents.worktree"
@@ -474,6 +475,8 @@ func (s *State) settingsClick(m flatte.MouseEvent, fx flatte.Effects[State]) boo
 	case keySoftWrap:
 		c.Editor.SoftWrap = !c.Editor.SoftWrap
 		s.wrapChanged()
+	case keyMarkdownPreview:
+		c.Editor.MarkdownPreview = !c.Editor.MarkdownPreview
 	case keyWorktree:
 		c.Agents.Worktree = !c.Agents.Worktree
 	case keyDensity:
@@ -851,6 +854,8 @@ func (s *State) settingsLayout(g, compact bool) layout.Node {
 			control: func() layout.Node { return toggle(keySpacesForTab, e.SpacesForTab) }, changed: e.SpacesForTab, reset: func() { e.SpacesForTab = false }},
 		{key: keySoftWrap, group: "editor", section: "Editing", name: "Soft wrap", about: "Long lines wrap at the pane's width instead of scrolling sideways (" + s.chord(mSoftWrap) + ", or the editor's context menu).",
 			control: func() layout.Node { return toggle(keySoftWrap, e.SoftWrap) }, changed: e.SoftWrap, reset: func() { e.SoftWrap = false; s.wrapChanged() }},
+		{key: keyMarkdownPreview, group: "editor", section: "Editing", name: "Open Markdown rendered", about: "Markdown files open as they read, not as source; " + s.chord(mMarkdownPreview) + " or the tab's M↓ button switches a tab between the two.",
+			control: func() layout.Node { return toggle(keyMarkdownPreview, e.MarkdownPreview) }, changed: e.MarkdownPreview, reset: func() { e.MarkdownPreview = false }},
 		{key: keyStepScroll, group: "editor", section: "Scrolling", name: "Line-by-line scrolling", about: "A trackpad scrolls whole lines instead of smoothly.",
 			control: func() layout.Node { return toggle(keyStepScroll, e.StepScroll) }, changed: e.StepScroll, reset: func() { e.StepScroll = false }},
 		{key: keyTermFont, group: "terminal", section: "Font", name: "Terminal font", about: "A fixed-width font family for terminals. Empty: the code font.",

@@ -64,6 +64,9 @@ func ContextMenu(s *State, target string) []flatte.MenuItem {
 		}
 		v = s.paneView(i)
 	}
+	if _, mdBase, ok := s.overMarkdown(target); ok && !other {
+		return s.markdownMenu(mdBase)
+	}
 	if base == idEditorBody {
 		newTerm := s.newTerminalHereItem(i)
 		if other {
@@ -506,6 +509,8 @@ func (s *State) act(id string, fx flatte.Effects[State]) bool {
 		if cl := s.shownChanges(); cl != nil {
 			s.openChange(cl, slices.IndexFunc(cl.rows, func(r changeRow) bool { return r.path == arg }), fx)
 		}
+	case actFollowLink:
+		s.followLink(arg, fx)
 	case actCopy, actCopyRel:
 		fx.SetClipboard(arg)
 	case actReveal:

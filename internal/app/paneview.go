@@ -187,6 +187,8 @@ func (v paneView) editorPane(g bool, p *theme.Palette) layout.Node {
 		content = note("Loading…")
 	case f.err != nil:
 		content = note(fileError(f.err))
+	case v.rendered():
+		content = v.markdownBody(g, p)
 	default:
 		code := layout.Text{String: v.codeLines(p, !g)}
 		if g {
@@ -223,14 +225,15 @@ func (v paneView) editorPane(g bool, p *theme.Palette) layout.Node {
 		Children: []layout.Node{content},
 	}
 	dv := v.shownDiff()
+	code := f.ready() && !v.rendered()
 	switch {
-	case f.ready():
+	case code:
 		body = layout.Row{NodeBase: layout.NodeBase{W: layout.Grow(1), H: layout.Grow(1)}, Children: []layout.Node{body, v.editorBar()}}
 	case dv != nil && !dv.loading && dv.err == nil:
 		body = layout.Row{NodeBase: layout.NodeBase{W: layout.Grow(1), H: layout.Grow(1)}, Children: []layout.Node{body, v.diffScrollBar(dv)}}
 	}
 	kids = append(kids, body)
-	if g && (dv != nil && !dv.loading && dv.err == nil || dv == nil && f.ready()) {
+	if g && (dv != nil && !dv.loading && dv.err == nil || dv == nil && code) {
 		kids = append(kids, v.barX())
 	}
 	kids = []layout.Node{layout.Col{NodeBase: layout.NodeBase{W: layout.Grow(1), H: layout.Grow(1), Box: surface}, Children: kids}}

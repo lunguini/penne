@@ -180,6 +180,9 @@ func (s *State) editorKey(k flatte.KeyEvent, fx flatte.Effects[State]) bool {
 	if !f.ready() {
 		return false
 	}
+	if s.previewShown() {
+		return s.previewKey(k)
+	}
 	d := f.doc
 	page := max(s.editorRows-1, 1)
 	extend := k.Mod.Contains(flatte.ModShift)

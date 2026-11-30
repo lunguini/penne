@@ -70,6 +70,7 @@ type Workspace struct {
 type Tab struct {
 	Path     string `json:"path,omitempty"`
 	Preview  bool   `json:"preview,omitempty"`
+	Rendered bool   `json:"rendered,omitempty"` // a Markdown file shown rendered
 	Terminal int    `json:"terminal,omitempty"` // 1-based index in Workspace.Terms
 }
 

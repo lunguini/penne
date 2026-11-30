@@ -27,6 +27,7 @@ func main() {
 	snapshot := flag.String("snapshot", "", "render the first window frame to this PNG and exit")
 	open := flag.String("open", "", "with -snapshot: file to show, relative to the project")
 	dark := flag.Bool("dark", true, "with -snapshot: dark theme (false: light)")
+	rendered := flag.Bool("rendered", false, "with -snapshot and -open: show the Markdown file rendered")
 	flag.Usage = func() {
 		fmt.Fprintln(flag.CommandLine.Output(), "usage: penne [flags] [project-dir]")
 		flag.PrintDefaults()
@@ -36,13 +37,13 @@ func main() {
 		fmt.Println("penne", version)
 		return
 	}
-	if err := run(*tui, *snapshot, *open, *dark); err != nil {
+	if err := run(*tui, *snapshot, *open, *dark, *rendered); err != nil {
 		fmt.Fprintln(os.Stderr, "penne:", err)
 		os.Exit(1)
 	}
 }
 
-func run(tui bool, snapshot, open string, dark bool) error {
+func run(tui bool, snapshot, open string, dark, rendered bool) error {
 	root := "."
 	if flag.NArg() > 0 {
 		root = flag.Arg(0)
@@ -62,7 +63,11 @@ func run(tui bool, snapshot, open string, dark bool) error {
 			th = window.Light()
 		}
 		opts.Theme = &th
-		return writeSnapshot(snapshot, app.App(app.NewScanned(abs, open)), opts)
+		s := app.NewScanned(abs, open)
+		if rendered {
+			s.ShowRendered()
+		}
+		return writeSnapshot(snapshot, app.App(s), opts)
 	}
 	runOpts := []flatte.Option{flatte.WithoutDefaultQuit(), flatte.WithQuitRequests(), flatte.WithMouse(flatte.MouseModeAllMotion), flatte.WithPreciseScrolling(), flatte.WithReportFocus()}
 	if !tui {

@@ -40,6 +40,7 @@ func Menus(s *State) []flatte.Menu {
 	language := item(mLanguage)
 	language.Disabled = !f.ready()
 	softWrap := s.softWrapItem()
+	mdPreview := s.markdownItem()
 	closeTab := item(mCloseTab)
 	closeTab.Disabled = s.tabIndex(s.currentFile().path) < 0
 	if s.focused() == PaneTerminal {
@@ -103,7 +104,7 @@ func Menus(s *State) []flatte.Menu {
 			sep,
 			edit(mNextMatch),
 		}},
-		{Title: "View", Items: append([]flatte.MenuItem{files, agents, termItem, sep, language, softWrap, branches, sep, nextTab, prevTab, sep}, splits...)},
+		{Title: "View", Items: append([]flatte.MenuItem{files, agents, termItem, sep, language, softWrap, mdPreview, branches, sep, nextTab, prevTab, sep}, splits...)},
 		{Title: "Review", Items: []flatte.MenuItem{item(mChangedFiles), changes, sep, semanticDiff, sep, nextChange, prevChange}},
 		{Title: "Agents", Items: append([]flatte.MenuItem{item(mNewAgent), rename, sep}, agentItems...)},
 		{Title: "Terminal", Items: []flatte.MenuItem{
@@ -161,6 +162,9 @@ func (s *State) canEditMenu(id string) bool {
 		return tm != nil && (id == mCopy && !tm.sel.Empty() || id == mPaste && !tm.exited)
 	}
 	if s.focused() != PaneEditor || !s.currentFile().ready() {
+		return false
+	}
+	if s.previewShown() && id != mUndo && id != mRedo { // the source is not shown to edit
 		return false
 	}
 	switch id {
@@ -233,6 +237,8 @@ func (s *State) menu(id string, fx flatte.Effects[State]) {
 		s.openLanguage()
 	case mSoftWrap:
 		s.toggleSoftWrap(fx)
+	case mMarkdownPreview:
+		s.toggleMarkdownPreview()
 	case mOpen:
 		s.openDialog(false, fx)
 	case mOpenFolder:

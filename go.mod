@@ -14,6 +14,7 @@ require (
 	github.com/lunguini/flatte/window v0.2.1-0.20261130134622-98afacf483a0
 	github.com/odvcencio/gotreesitter v0.57.0
 	github.com/rivo/uniseg v0.4.7
+	github.com/yuin/goldmark v1.7.8
 	golang.org/x/sys v0.47.0
 )
 

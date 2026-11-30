@@ -24,6 +24,10 @@ type paneTab struct {
 	path     string
 	preview  bool
 	terminal *terminal
+	// rendered shows a Markdown file as it reads (isMarkdown), scrolled to
+	// mdScroll, instead of its source.
+	rendered bool
+	mdScroll glide
 }
 
 // tabIndex is path's tab, or -1.
@@ -47,7 +51,7 @@ func (s *State) openTab(path string, keep bool, fx flatte.Effects[State]) {
 		s.open(path, fx)
 		return
 	}
-	t := paneTab{path: path, preview: !keep}
+	t := paneTab{path: path, preview: !keep, rendered: isMarkdown(path) && s.settings.cfg.Editor.MarkdownPreview}
 	switch p := s.previewIndex(); {
 	case !keep && p >= 0:
 		old := s.activeTabs()[p].path
@@ -433,6 +437,9 @@ func (v paneView) tabStrip(g bool) layout.Node {
 	}
 	if v.pane.hasTerminal() {
 		strip.Trailing = []layout.Node{kit.Action{ID: v.id(idTermNew), Icon: layout.IconPlus, Glyph: "+", Tooltip: "New Terminal Here"}.Layout()}
+	}
+	if t := v.pane.shownTab(); t.terminal == nil && isMarkdown(t.path) && v.file.ready() {
+		strip.End = append(strip.End, v.markdownToggle())
 	}
 	if g && v.pane.terminal() == nil && v.file.path != "" && s.filePaneCount() < maxPanes && len(s.panes) < maxPanes+maxTermPanes {
 		strip.End = append(strip.End, kit.Action{ID: v.id(idEditorSplit), Icon: layout.IconSidebarRight, Glyph: "◫", Tooltip: "Split right  " + s.chord(mSplit) + "  (down: " + s.chord(mSplitDown) + ")"}.Layout())
