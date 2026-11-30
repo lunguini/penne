@@ -163,6 +163,9 @@ func (s *State) snapshot() restore.Workspace {
 			sels = selsOf(*v.restored)
 		}
 		p := restore.Pane{Tabs: tabsOut(s, v.tabs), Shown: shownTabOut(v.tabs, v.shown), View: viewOut(sels, primary, v.scroll)}
+		if i := slices.Index(s.terms.list, v.hidden); v.hidden != nil && i >= 0 {
+			p.Hidden = i + 1
+		}
 		w.Panes = append(w.Panes, p)
 	}
 	for path, f := range s.files {
@@ -205,7 +208,7 @@ func (s *State) snapshot() restore.Workspace {
 		}
 	}
 	for _, tm := range s.terms.list { // ended shells too: they come back fresh, history kept
-		w.Terms = append(w.Terms, restore.Term{Dir: tm.restoreDir(), Label: tm.label, History: tm.histName})
+		w.Terms = append(w.Terms, restore.Term{Dir: tm.restoreDir(), Label: tm.label, History: tm.histName, Session: tm.session})
 	}
 	if len(s.splits.refs()) > 1 {
 		sp := splitOut(s.splits)
@@ -345,7 +348,7 @@ func (s *State) applyState(w restore.Workspace, terms bool, fx flatte.Effects[St
 			if info, err := os.Stat(dir); err != nil || !info.IsDir() || !filepath.IsAbs(dir) {
 				dir = s.rootAbs()
 			}
-			tm := s.startTerminal(dir, saved.History, fx)
+			tm := s.startTerminal(dir, saved.History, saved.Session, fx)
 			tm.label = saved.Label
 		}
 	}
@@ -383,7 +386,11 @@ func (s *State) applyState(w restore.Workspace, terms bool, fx flatte.Effects[St
 				}
 				view := saved.View
 				paneMap[i] = len(s.panes)
-				s.panes = append(s.panes, paneState{viewID: len(s.panes) + 1, tabs: tabs, shown: shown, scroll: saved.View.Scroll, restored: &view})
+				pane := paneState{viewID: len(s.panes) + 1, tabs: tabs, shown: shown, scroll: saved.View.Scroll, restored: &view}
+				if h := saved.Hidden - 1; h >= 0 && h < len(terminalRefs) && slices.ContainsFunc(tabs, func(tab paneTab) bool { return tab.terminal == terminalRefs[h] }) {
+					pane.hidden = terminalRefs[h] // shown again with the terminals
+				}
+				s.panes = append(s.panes, pane)
 			}
 		} else {
 			tabs := tabsIn(w.Tabs, terminalRefs)

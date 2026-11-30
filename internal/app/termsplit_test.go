@@ -307,3 +307,43 @@ func TestTabStripScrolls(t *testing.T) {
 		t.Error("sideways scrolled the code")
 	}
 }
+
+// Terminals hidden with the button stay hidden across a relaunch, shells
+// and tabs kept, and a pane of files and terminals that showed one when
+// they were hidden shows it again when they are shown.
+func TestHiddenTerminalsSurviveARelaunch(t *testing.T) {
+	t.Parallel()
+	d, s := termDriver(t)
+	p := s.terminalPane(s.terms.current())
+	s.panes[p].tabs = append(s.panes[p].tabs, paneTab{path: "a.txt"})
+	s.pane = p
+	s.showTerminal(s.panes[p].terminal())
+	d.Settle()
+	shownTerm := slices.Index(s.terms.list, s.panes[p].terminal())
+	s.hideTerminal()
+	d.Settle()
+	w := s.snapshot()
+	if w.TermOpen || w.Panes[p].Hidden != shownTerm+1 {
+		t.Fatalf("hidden snapshot: open %v, pane %+v", w.TermOpen, w.Panes[p])
+	}
+	dir := withState(t)
+	if err := restore.Save(dir, s.rootAbs(), w); err != nil {
+		t.Fatal(err)
+	}
+	d.Close()
+	d2 := launch(t, s.root, stateAt(dir))
+	d2.Settle()
+	r := d2.State()
+	if r.terms.open || len(r.terms.list) != len(s.terms.list) {
+		t.Fatalf("relaunched: open %v, %d terminals", r.terms.open, len(r.terms.list))
+	}
+	mixed := slices.IndexFunc(r.panes, func(pane paneState) bool { return pane.hidden != nil })
+	if mixed < 0 || r.panes[mixed].terminal() != nil {
+		t.Fatalf("no pane remembers its terminal: %+v", r.panes)
+	}
+	d2.Send(flatte.MenuEvent{ID: mToggleTerm})
+	d2.Settle()
+	if !r.terms.open || r.panes[mixed].terminal() == nil || slices.Index(r.terms.list, r.panes[mixed].terminal()) != shownTerm {
+		t.Fatalf("shown again: open %v, pane shows %+v", r.terms.open, r.panes[mixed].shownTab())
+	}
+}

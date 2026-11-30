@@ -75,10 +75,14 @@ type Tab struct {
 
 // Pane is a workspace pane: its tabs, the one shown, and editor view state.
 type Pane struct {
-	Tabs  []Tab  `json:"tabs"`
-	Shown int    `json:"shown,omitempty"`
-	Path  string `json:"path,omitempty"` // legacy shown file
-	View  View   `json:"view"`
+	Tabs  []Tab `json:"tabs"`
+	Shown int   `json:"shown,omitempty"`
+	// Hidden is the terminal (1-based in Workspace.Terms) a pane of files
+	// and terminals showed when the terminals were hidden; it shows it
+	// again when they are shown.
+	Hidden int    `json:"hidden,omitempty"`
+	Path   string `json:"path,omitempty"` // legacy shown file
+	View   View   `json:"view"`
 }
 
 // Split is a pane of the layout, or Kids side by side or, Down, stacked,
@@ -142,6 +146,7 @@ type Term struct {
 	Dir     string `json:"dir"`
 	Label   string `json:"label,omitempty"`
 	History string `json:"history,omitempty"` // its shell history's name
+	Session string `json:"session,omitempty"` // its zmx session ("": a plain shell)
 	Pane    int    `json:"pane,omitempty"`    // legacy terminal pane index
 }
 
