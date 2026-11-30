@@ -49,7 +49,7 @@ func (s *State) widestShown() int {
 
 func (v paneView) widestShown() int {
 	f, w := v.file, 0
-	for i := f.scroll; i < min(f.scroll+max(v.rows, 1)+1, f.doc.Lines()); i++ {
+	for _, i := range v.visibleLines(f.scroll, max(v.rows, 1)+1) {
 		line := f.doc.Line(i)
 		w = max(w, f.doc.Tabs().DisplayCol(line, len(line))+1)
 	}

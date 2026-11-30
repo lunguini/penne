@@ -18,6 +18,7 @@ import (
 	"github.com/lunguini/penne/internal/buffer"
 	"github.com/lunguini/penne/internal/lsp"
 	"github.com/lunguini/penne/internal/lsp/lsptest"
+	"github.com/lunguini/penne/internal/symbols"
 	"github.com/lunguini/penne/internal/syntax"
 )
 
@@ -145,14 +146,24 @@ func TestLatencyGate(t *testing.T) {
 		name      string
 		graphical bool
 		find      bool
+		folds     bool // every range folded
 	}{
-		{"terminal", false, false},
-		{"window-tree", true, false},
-		{"terminal+find", false, true},
-		{"window-tree+find", true, true},
+		{"terminal", false, false, false},
+		{"window-tree", true, false, false},
+		{"terminal+find", false, true, false},
+		{"window-tree+find", true, true, false},
+		{"window-tree+folds", true, false, true},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			d := gateDriver(t, n, c.graphical)
+			if c.folds {
+				d.Send(flatte.MenuEvent{ID: mFoldAll})
+				f := d.State().currentFile()
+				parses := len(f.doc.Text().String()) <= symbols.MaxBytes // a larger file has no fold ranges
+				if parses && len(f.doc.Folds()) == 0 {
+					t.Fatal("Fold All folded nothing")
+				}
+			}
 			if c.find {
 				s := d.State()
 				d.Send(cmdKey('f'))

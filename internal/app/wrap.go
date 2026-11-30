@@ -114,29 +114,31 @@ func (v paneView) step(r vrow, n int) (to vrow, moved int) {
 	for n > 0 {
 		rows, _ := v.lineRows(r.line)
 		left := len(rows) - 1 - r.sub
-		switch {
-		case left >= n:
+		if left >= n {
 			r.sub += n
 			return r, moved + n
-		case r.line+1 >= v.file.doc.Lines():
+		}
+		next := v.nextLine(r.line + 1) // a fold's hidden lines are not rows
+		if next >= v.file.doc.Lines() {
 			r.sub = len(rows) - 1
 			return r, moved + left
 		}
 		moved, n = moved+left+1, n-left-1
-		r = vrow{r.line + 1, 0}
+		r = vrow{next, 0}
 	}
 	for n < 0 {
-		switch {
-		case r.sub >= -n:
+		if r.sub >= -n {
 			r.sub += n
 			return r, moved + n
-		case r.line == 0:
+		}
+		prev := v.prevLine(r.line - 1)
+		if prev < 0 {
 			moved -= r.sub
 			r.sub = 0
 			return r, moved
 		}
 		moved, n = moved-r.sub-1, n+r.sub+1
-		r.line--
+		r.line = prev
 		rows, _ := v.lineRows(r.line)
 		r.sub = len(rows) - 1
 	}
@@ -158,7 +160,11 @@ func (v paneView) rowsBetween(a, b vrow, limit int) int {
 		if n > limit {
 			return n
 		}
-		a = vrow{a.line + 1, 0}
+		next := v.nextLine(a.line + 1)
+		if next > b.line {
+			break
+		}
+		a = vrow{next, 0}
 	}
 	return n + b.sub - a.sub
 }
@@ -176,8 +182,16 @@ func (v paneView) rowOf(p buffer.Pos) vrow {
 
 func (s *State) rowOf(p buffer.Pos) vrow { return s.paneView(s.pane).rowOf(p) }
 
-// top is the code view's first row.
-func (v paneView) top() vrow { return v.rowOf(buffer.Pos{Line: v.pane.scroll, Col: v.pane.col}) }
+// top is the code view's first row: the top line, or the next visible one
+// when a fold hides it.
+func (v paneView) top() vrow {
+	line := v.snapLine(v.pane.scroll)
+	col := v.pane.col
+	if line != v.pane.scroll {
+		col = 0
+	}
+	return v.rowOf(buffer.Pos{Line: line, Col: col})
+}
 
 func (s *State) top() vrow { return s.paneView(s.pane).top() }
 
@@ -189,9 +203,9 @@ func (v paneView) setTop(r vrow) {
 
 func (s *State) setTop(r vrow) { s.paneView(s.pane).setTop(r) }
 
-// lastRow is the file's last row.
+// lastRow is the file's last visible row.
 func (v paneView) lastRow() vrow {
-	last := v.file.doc.Lines() - 1
+	last := v.prevLine(v.file.doc.Lines() - 1)
 	rows, _ := v.lineRows(last)
 	return vrow{last, len(rows) - 1}
 }
@@ -225,10 +239,11 @@ func (v paneView) atRowX(r vrow, x int) buffer.Pos {
 func (s *State) atRowX(r vrow, x int) buffer.Pos { return s.paneView(s.pane).atRowX(r, x) }
 
 // vertical moves the cursors n rows down (up when negative), keeping their
-// columns; past the first or last row, to the file's start or end.
+// columns; past the first or last row, to the file's start or end. Folded
+// lines are not rows: the cursors step over them.
 func (s *State) vertical(n int, extend bool) {
 	d := s.currentFile().doc
-	if !s.softWrap() {
+	if !s.softWrap() && !d.HasFolds() {
 		d.Vertical(n, extend)
 		return
 	}
@@ -249,7 +264,9 @@ func (s *State) vertical(n int, extend bool) {
 // within the file.
 func (s *State) scrollRows(n int) {
 	if !s.softWrap() {
-		s.activePane().scroll += n
+		v := s.paneView(s.pane)
+		s.activePane().scroll = v.advance(s.activePane().scroll, n)
+		s.clampScroll()
 		return
 	}
 	r, _ := s.step(s.top(), n)
@@ -299,6 +316,7 @@ func (s *State) end(extend bool) {
 // ensureWrapped is ensureVisible with soft wrap: the cursor's row in view.
 func (s *State) ensureWrapped() {
 	f := s.currentFile()
+	f.doc.Reveal(f.doc.Cursor().Line)
 	c, top, rows := s.rowOf(f.doc.Cursor()), s.top(), max(s.editorRows, 1)
 	switch {
 	case c.before(top) || c == top && f.frac > 0:
@@ -310,17 +328,6 @@ func (s *State) ensureWrapped() {
 		f.frac = 0
 	}
 	s.clampScroll()
-}
-
-// clampWrapped is clampScroll with soft wrap: the top on a row's start,
-// and the last row no higher than the view's bottom.
-func (s *State) clampWrapped() {
-	s.paneView(s.pane).clampWrapped()
-}
-
-// scrollWrapped is scrollBy with soft wrap: by rows, and fractions of one.
-func (s *State) scrollWrapped(lines float64) {
-	s.paneView(s.pane).scrollWrapped(lines)
 }
 
 // posWrapped is posAt with soft wrap.
@@ -341,7 +348,10 @@ func (s *State) posWrapped(x, y int) buffer.Pos {
 func (v paneView) cellOf(p buffer.Pos) (x, y int, ok bool) {
 	f := v.file
 	if !v.softWrap() {
-		y = p.Line - f.scroll
+		if v.folded(p.Line) {
+			return 0, 0, false
+		}
+		y = v.visibleIndex(v.snapLine(f.scroll), p.Line)
 		if y < 0 || y >= max(v.rows, 1) {
 			return 0, 0, false
 		}
@@ -416,6 +426,9 @@ func (v paneView) wrappedLines(p *theme.Palette, withCarets bool) string {
 			end = rows[r.sub+1].Start
 		}
 		text := renderRange(line, rows[r.sub].Start, end, rows[r.sub].Col, spans, sels[r.line], lst)
+		if _, folded := f.doc.FoldAt(r.line); folded && r.sub == len(rows)-1 {
+			text += lipgloss.NewStyle().Foreground(p.TextMuted).Render(" ⋯") // the fold's hidden lines
+		}
 		if r.sub > 0 && indent > 0 {
 			pad := strings.Repeat(" ", indent)
 			if lst.line != nil {

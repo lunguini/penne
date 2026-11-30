@@ -204,7 +204,6 @@ func (s *State) switchWorkspace(root, open string, fx flatte.Effects[State]) {
 	s.folders = nil
 	s.recent, s.jumps = nil, nil
 	s.projectSymbols = projectSymbolIndex{generation: s.projectSymbols.generation + 1}
-	s.currentSymbols = currentSymbolState{generation: s.currentSymbols.generation + 1}
 	quickGeneration := s.quick.generation + 1
 	s.find, s.quick = findState{}, quickOpen{generation: quickGeneration}
 	s.branches = branchesState{}

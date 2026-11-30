@@ -53,7 +53,7 @@ func TestKeymapPresetsResolve(t *testing.T) {
 		{"winlinux", mNextMatch, []string{"⌥J"}},
 		{"winlinux", mRedo, []string{"⌃⇧Z", "⌃Y"}},
 		{"winlinux", mTerminalFocus, []string{"⌃`"}},
-		{"intellij", mNextTerm, []string{"⌥⌘]"}},
+		{"intellij", mNextTerm, []string{"⌥⇧⌘]"}},
 		{"nonsense", mSave, []string{"⌘S", "⌃S"}},
 	} {
 		s.settings.cfg.Keymap.Preset = tc.preset

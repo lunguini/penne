@@ -134,9 +134,9 @@ func TestStepBetweenChanges(t *testing.T) {
 	if dv.pos != float64(stops[1]-diffContext) {
 		t.Fatalf("F7: row %v, want %d", dv.pos, stops[1]-diffContext)
 	}
-	d.Send(cmdKey(']', flatte.ModAlt))
+	d.Send(cmdKey(']', flatte.ModAlt, flatte.ModShift))
 	if dv.pos != float64(stops[2]-diffContext) {
-		t.Fatalf("⌥⌘]: row %v, want %d", dv.pos, stops[2]-diffContext)
+		t.Fatalf("⇧⌥⌘]: row %v, want %d", dv.pos, stops[2]-diffContext)
 	}
 	// Onward until the view can go no further.
 	for range 6 {

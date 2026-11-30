@@ -1,7 +1,6 @@
 package app
 
 import (
-	"math"
 	"slices"
 	"strconv"
 	"strings"
@@ -516,30 +515,11 @@ func (s *State) paneMouse(m *flatte.MouseEvent) bool {
 	return false
 }
 
-// paneRows is how many lines inactive pane i shows; the active pane's until
-// a layout has told.
-func (s *State) paneRows(i int) int {
-	if r, ok := s.paneBodies[i]; ok {
-		return r.H
-	}
-	return s.editorRows
-}
-
 // scrollView scrolls inactive pane i by lines.
 func (s *State) scrollView(i int, lines float64) {
-	v := &s.panes[i]
-	f, ok := s.files[v.shownPath()]
-	if !ok || !f.ready() {
-		return
+	if v := s.paneView(i); v.file.ready() {
+		v.scrollBy(lines)
 	}
-	if s.softWrapAt(i) {
-		s.scrollWrappedAt(i, lines)
-		return
-	}
-	pos := float64(v.scroll) + v.frac + lines
-	pos = min(max(pos, 0), float64(max(f.doc.Lines()-s.paneRows(i), 0)))
-	whole := math.Floor(pos)
-	v.scroll, v.frac = int(whole), pos-whole
 }
 
 // workspaceArea draws both pane kinds in their shared split tree. Hidden
@@ -697,4 +677,5 @@ func (s *State) loadPanes(fx flatte.Effects[State]) {
 			s.ensurePaneView(&s.panes[i], f)
 		}
 	}
+	s.syncStructure(fx) // after the loads: symbols and fold regions follow the file
 }

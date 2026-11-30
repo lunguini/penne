@@ -15,9 +15,13 @@ func (s *State) editorBar() layout.ScrollBar {
 
 func (s *State) editorBarAt(v paneView) layout.ScrollBar {
 	f := v.file
+	if !f.ready() {
+		return layout.ScrollBar{NodeBase: layout.NodeBase{ID: v.id(idEditorBar)}}
+	}
+	top := v.snapLine(f.scroll)
 	return layout.ScrollBar{
 		NodeBase: layout.NodeBase{ID: v.id(idEditorBar)},
-		Offset:   f.scroll, Visible: max(v.rows, 1), Total: f.doc.Lines(),
+		Offset:   top - f.doc.HiddenBefore(top), Visible: max(v.rows, 1), Total: f.doc.VisibleLines(),
 	}
 }
 
@@ -32,14 +36,15 @@ func (s *State) scrollToBar(m flatte.MouseEvent) {
 	if !ok || !f.ready() || r.H <= 0 {
 		return
 	}
+	v := s.paneView(s.pane)
 	if !m.HasPrecise {
-		f.scroll, f.frac, f.col = s.editorBar().OffsetAt(m.Y-r.Y, r.H), 0, 0
+		f.scroll, f.frac, f.col = v.lineAtVisible(s.editorBar().OffsetAt(m.Y-r.Y, r.H)), 0, 0
 		s.clampScroll()
 		return
 	}
 	_, py := m.Point()
 	at := (py - float64(r.Y)) / float64(r.H) // 0 at the top, 1 at the bottom
-	top := at*float64(f.doc.Lines()) - float64(max(s.editorRows, 1))/2
-	f.scroll, f.frac, f.col = int(math.Round(top)), 0, 0
+	top := at*float64(f.doc.VisibleLines()) - float64(max(s.editorRows, 1))/2
+	f.scroll, f.frac, f.col = v.lineAtVisible(int(math.Round(top))), 0, 0
 	s.clampScroll()
 }

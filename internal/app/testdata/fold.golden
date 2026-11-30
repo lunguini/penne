@@ -1,0 +1,26 @@
+ project                                           Go to file…     ^P                        Files   Terminal   Agents
+  FILES              +  │ main.go ✕                                             cmd › demo │  AGENTS
+  ▸ build               │   1   package main                                               │  No agent sessions
+  ▾ cmd                 │   2                                                              │
+    ▾ demo              │   3   import "fmt"                                               │  Connect Claude Code to
+        main.go         │   4                                                              │  see each claude session
+  ▸ docs                │   5 ▸ func main() { ⋯                                            │  in Penne's terminals
+    .gitignore          │                                                                  │  here, with its exact
+    logo.bin            │                                                                  │  state.
+    long.txt            │                                                                  │
+    README.md           │                                                                  │  [ Connect Claude Code… ]
+                        │                                                                  │
+                        │                                                                  │
+                        │                                                                  │
+                        │                                                                  │
+                        │                                                                  │
+                        │                                                                  │
+                        │                                                                  │
+                        │                                                                  │
+                        │                                                                  │
+                        │                                                                  │
+                        │                                                                  │
+                        │                                                                  │
+ Ln 5, Col 1   Go                                ^P go to file   ^S save   M-d changes   F6 language   Tab: switch pane
+[cursor 32,6]
+[title cmd/demo/main.go — project]

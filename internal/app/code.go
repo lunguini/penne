@@ -185,12 +185,16 @@ func (v paneView) codeLines(p *theme.Palette, withCarets bool) string {
 	}
 	pal := codePaletteOf(p)
 	st := codeStyle{kinds: pal.kinds, selection: bg(p.TextSelection), match: bg(p.Match), caret: lipgloss.NewStyle().Reverse(true), under: underlinesOf(p), tabs: s.tabStops()}
-	end := min(f.scroll+rows, f.doc.Lines())
-	sels := v.lineSelections(f.scroll, end, withCarets)
+	lines := v.visibleLines(f.scroll, rows)
+	if len(lines) == 0 {
+		return ""
+	}
+	sels := v.lineSelections(lines[0], lines[len(lines)-1]+1, withCarets)
 	cols := s.gutterCols(f.doc.Lines())
 	cursorLine := f.doc.Cursor().Line
-	out := make([]string, 0, max(end-f.scroll, 0))
-	for i := f.scroll; i < end; i++ {
+	muted := lipgloss.NewStyle().Foreground(p.TextMuted)
+	out := make([]string, 0, len(lines))
+	for _, i := range lines {
 		var spans []syntax.Span
 		if f.colors != nil {
 			spans = f.colors.Line(i)
@@ -203,8 +207,11 @@ func (v paneView) codeLines(p *theme.Palette, withCarets bool) string {
 				lst.line = s.currentLine(p)
 			}
 		}
-		out = append(out, v.gutter(gst, cols, i, p)+fillLine(
-			shiftCells(renderLine(f.doc.Line(i), spans, sels[i], lst), f.left), lst.line, v.body.W-cols))
+		text := shiftCells(renderLine(f.doc.Line(i), spans, sels[i], lst), f.left)
+		if _, folded := f.doc.FoldAt(i); folded {
+			text += muted.Render(" ⋯") // the fold's hidden lines
+		}
+		out = append(out, v.gutter(gst, cols, i, p)+fillLine(text, lst.line, v.body.W-cols))
 	}
 	return strings.Join(out, "\n")
 }
@@ -348,12 +355,13 @@ func underAt(under []underline, a, z int) (lsp.Severity, bool) {
 	return 0, false
 }
 
-// gutter is line i's gutter with its diagnostic mark, when it has one.
+// gutter is line i's gutter with its diagnostic mark and its fold
+// chevron, when it has them.
 func (v paneView) gutter(st lipgloss.Style, cols, i int, p *theme.Palette) string {
 	if severity, ok := v.file.diagnostics.mark(i); ok {
-		return v.state.gutterText(st, cols, i, diagnosticMark(severity), diagnosticStyle(p, severity))
+		return v.state.gutterText(st, cols, i, diagnosticMark(severity), diagnosticStyle(p, severity), v.chevron(i))
 	}
-	return v.state.gutterText(st, cols, i, "", lipgloss.Style{})
+	return v.state.gutterText(st, cols, i, "", lipgloss.Style{}, v.chevron(i))
 }
 
 // fillLine pads a rendered line with bg to width cells (the current line's

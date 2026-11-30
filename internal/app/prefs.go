@@ -91,19 +91,33 @@ func (s *State) gutterCols(n int) int {
 	return gutterWidth(n)
 }
 
-// gutterText is line i's gutter, cols wide: its number, or the margin; a
-// mark (a diagnostic's) takes the place of the space before the last.
-func (s *State) gutterText(st lipgloss.Style, cols, i int, mark string, markStyle lipgloss.Style) string {
+// gutterText is line i's gutter, cols wide: its number, or the margin. A
+// mark (a diagnostic's) takes the cell before the last; fold, when not 0,
+// is a fold's chevron in chevronCol's cell, which with line numbers is the
+// mark's own: the mark then steps one cell left, beside it.
+func (s *State) gutterText(st lipgloss.Style, cols, i int, mark string, markStyle lipgloss.Style, fold rune) string {
+	chevron := ""
+	if fold != 0 {
+		chevron = st.Render(string(fold))
+	}
 	if s.settings.cfg.Editor.HideLineNumbers {
-		if mark == "" {
-			return strings.Repeat(" ", cols)
+		switch {
+		case fold != 0:
+			return chevron + " "
+		case mark != "":
+			return " " + markStyle.Render(mark)
 		}
-		return " " + markStyle.Render(mark)
+		return strings.Repeat(" ", cols)
 	}
-	if mark == "" {
-		return st.Render(fmt.Sprintf(" %*d   ", cols-4, i+1))
+	switch {
+	case mark != "" && fold != 0:
+		return st.Render(fmt.Sprintf(" %*d", cols-4, i+1)) + markStyle.Render(mark) + chevron + st.Render(" ")
+	case mark != "":
+		return st.Render(fmt.Sprintf(" %*d ", cols-4, i+1)) + markStyle.Render(mark) + " "
+	case fold != 0:
+		return st.Render(fmt.Sprintf(" %*d ", cols-4, i+1)) + chevron + st.Render(" ")
 	}
-	return st.Render(fmt.Sprintf(" %*d ", cols-4, i+1)) + markStyle.Render(mark) + " "
+	return st.Render(fmt.Sprintf(" %*d   ", cols-4, i+1))
 }
 
 // tidyForSave trims f's line ends and gives it a final line break, as

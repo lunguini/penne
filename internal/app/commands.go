@@ -31,6 +31,10 @@ const (
 	mFindNext        = "edit.findNext"
 	mFindPrev        = "edit.findPrev"
 	mNextMatch       = "edit.addNext"
+	mFold            = "edit.fold"
+	mUnfold          = "edit.unfold"
+	mFoldAll         = "edit.foldAll"
+	mUnfoldAll       = "edit.unfoldAll"
 	mCopyPath        = "edit.copyPath"
 	mToggleFiles     = "view.files"
 	mToggleAgents    = "view.agents"
@@ -117,6 +121,10 @@ var commands = []command{
 	{id: mFindNext, label: "Find Next", keys: []string{"cmd+g", "ctrl+g", "f3"}},
 	{id: mFindPrev, label: "Find Previous", keys: []string{"cmd+shift+g", "ctrl+shift+g", "shift+f3"}},
 	{id: mNextMatch, label: "Add Next Occurrence", keys: []string{"alt+j"}},
+	{id: mFold, label: "Fold", keys: []string{"cmd+alt+[", "ctrl+alt+["}, scope: inEditor},
+	{id: mUnfold, label: "Unfold", keys: []string{"cmd+alt+]", "ctrl+alt+]"}, scope: inEditor},
+	{id: mFoldAll, label: "Fold All", scope: inEditor},
+	{id: mUnfoldAll, label: "Unfold All", scope: inEditor},
 	{id: mCopyPath, label: "Copy Path"},
 
 	{id: mToggleFiles, label: "Files", keys: []string{"cmd+b"}},
@@ -144,8 +152,8 @@ var commands = []command{
 	{id: mChangedFiles, label: "Changed Files", keys: []string{"cmd+alt+shift+d", "alt+c", "ctrl+alt+shift+d"}},
 	{id: mShowChanges, label: "Show Changes", keys: []string{"cmd+d", "alt+d", "ctrl+d"}},
 	{id: mSemanticDiff, label: "Semantic Diff"},
-	{id: mNextChange, label: "Next Change", keys: []string{"cmd+alt+]", "f7"}, scope: inEditor},
-	{id: mPrevChange, label: "Previous Change", keys: []string{"cmd+alt+[", "shift+f7"}, scope: inEditor},
+	{id: mNextChange, label: "Next Change", keys: []string{"cmd+alt+shift+]", "f7"}, scope: inEditor},
+	{id: mPrevChange, label: "Previous Change", keys: []string{"cmd+alt+shift+[", "shift+f7"}, scope: inEditor},
 
 	{id: mNewAgent, label: "New Agent Session", keys: []string{"cmd+alt+n"}},
 	{id: mRenameAgent, label: "Rename Session…"},
@@ -224,8 +232,8 @@ var presets = []preset{
 		mNextChange:   {"cmd+]", "f7"},
 		mPrevChange:   {"cmd+[", "shift+f7"},
 		mToggleTerm:   {"alt+f12"},
-		mNextTerm:     {"cmd+alt+]"}, // ⌘] steps between changes here
-		mPrevTerm:     {"cmd+alt+["},
+		mNextTerm:     {"cmd+alt+shift+]"}, // ⌘] steps between changes and ⌥⌘] folds
+		mPrevTerm:     {"cmd+alt+shift+["},
 		mShowChanges:  {"cmd+d", "alt+d", "ctrl+d"},
 		mNextMatch:    {"alt+j"},
 	}},

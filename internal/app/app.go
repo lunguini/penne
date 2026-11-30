@@ -142,12 +142,13 @@ type State struct {
 	find            findState
 	quick           quickOpen
 	projectSymbols  projectSymbolIndex
-	currentSymbols  currentSymbolState
 	language        languagePicker
 	terms           terminals
 	clipboardPaste  *pasteTarget
 
 	hideTree, hideSessions bool                // panes the user hid (View menu, toolbar)
+	keyed                  bool                // the event being handled is a key: a waiting parse waits on
+	foldHover              int                 // 1 + the pane whose gutter the pointer is over; 0: none
 	toolSides              map[string]toolSide // side panes the user moved, by tool ID
 	railDrag               railDrag            // a side bar button held
 	wide                   bool                // the frame is wide enough for the sessions pane
@@ -359,6 +360,7 @@ func (s *State) treeNodes(es []workspace.Entry) []flatui.TreeNode {
 // Handle applies one input event.
 func Handle(s *State, ev flatte.Event, fx flatte.Effects[State]) {
 	left, wasEditor := s.currentFile().openFile, s.focused() == PaneEditor
+	_, s.keyed = ev.(flatte.KeyEvent)
 	defer func() { s.autoSaveLeft(left, wasEditor, fx) }() // auto-save on focus change, once the event is done
 
 	defer s.requestFind(false, fx)                              // edits and file switches keep the matches current

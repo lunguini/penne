@@ -138,6 +138,8 @@ func Menus(s *State) []flatte.Menu {
 			edit(mFind), edit(mReplace), edit(mFindNext), edit(mFindPrev),
 			sep,
 			edit(mNextMatch),
+			sep,
+			edit(mFold), edit(mUnfold), edit(mFoldAll), edit(mUnfoldAll),
 		},
 		menuViewPrefix:   append([]flatte.MenuItem{files, agents, termItem, sep, item(mZoomIn), item(mZoomOut), item(mZoomReset), sep, language, softWrap, mdPreview, branches, sep, nextTab, prevTab, sep}, splits...),
 		menuReviewPrefix: {item(mChangedFiles), changes, sep, semanticDiff, sep, nextChange, prevChange},
@@ -250,6 +252,14 @@ func (s *State) editMenu(id string, fx flatte.Effects[State]) {
 	case mNextMatch:
 		s.currentFile().doc.SelectNextMatch()
 		s.ensureVisible()
+	case mFold:
+		s.fold()
+	case mUnfold:
+		s.unfold()
+	case mFoldAll:
+		s.foldAll()
+	case mUnfoldAll:
+		s.unfoldAll()
 	}
 }
 
@@ -274,7 +284,7 @@ func (s *State) menu(id string, fx flatte.Effects[State]) {
 			return
 		}
 		s.editMenu(id, fx)
-	case mUndo, mRedo, mCut, mCopy, mPaste, mSelectAll, mReplace, mFindNext, mFindPrev, mNextMatch:
+	case mUndo, mRedo, mCut, mCopy, mPaste, mSelectAll, mReplace, mFindNext, mFindPrev, mNextMatch, mFold, mUnfold, mFoldAll, mUnfoldAll:
 		s.editMenu(id, fx)
 	case mLanguage:
 		s.openLanguage()

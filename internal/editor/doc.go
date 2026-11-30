@@ -38,6 +38,9 @@ func caret(p buffer.Pos) Sel { return Sel{Anchor: p, Cursor: p, goal: -1} }
 type selections struct {
 	sels    []Sel
 	primary int
+
+	folds  []Fold   // sorted by start line, the widest at a line first
+	hidden [][2]int // the lines the folds hide, merged and sorted
 }
 
 type docCore struct {
@@ -135,7 +138,7 @@ func (d *Doc) AddView(id, from int) {
 	if base == nil {
 		base = d.views[UnshownView]
 	}
-	d.views[id] = &selections{sels: append([]Sel(nil), base.sels...), primary: base.primary}
+	d.views[id] = &selections{sels: append([]Sel(nil), base.sels...), primary: base.primary, folds: append([]Fold(nil), base.folds...)}
 }
 
 // CopyView replaces id's selections with a copy of from's.
@@ -154,6 +157,8 @@ func (d *Doc) CopyView(from, id int) {
 		d.views[id] = target
 	}
 	target.sels, target.primary = sels, primary
+	target.folds = append(target.folds[:0], base.folds...)
+	target.normalizeFolds()
 }
 
 // DropView removes a pane's selections from the document.
@@ -587,6 +592,7 @@ func (d *View) apply(cs []change, g group) Edit {
 	e.Lines = e.To - e.From + 1 + delta
 	d.version, d.nextID = d.nextID, d.nextID+1
 	d.adjustViews(edits, d.viewID)
+	d.adjustFolds(edits, false)
 	if len(cs) == len(d.sels) {
 		for i := range d.sels {
 			d.sels[i] = caret(ends[i])
@@ -857,6 +863,7 @@ func (d *View) Undo() bool {
 	h := d.undo[len(d.undo)-1]
 	d.text = h.before.text
 	d.restoreViews(h.beforeViews, h.afterViews, h.edits, true)
+	d.adjustFolds(h.edits, true)
 	d.restore(h.before)
 	d.redo = append(d.redo, h)
 	d.undo = d.undo[:len(d.undo)-1]
@@ -871,6 +878,7 @@ func (d *View) Redo() bool {
 	h := d.redo[len(d.redo)-1]
 	d.text = h.after.text
 	d.restoreViews(h.afterViews, h.beforeViews, h.edits, false)
+	d.adjustFolds(h.edits, false)
 	d.restore(h.after)
 	d.undo = append(d.undo, h)
 	d.redo = d.redo[:len(d.redo)-1]

@@ -9,6 +9,8 @@ import (
 	"image/png"
 	"os"
 	"path/filepath"
+	"strconv"
+	"strings"
 	"time"
 
 	"github.com/lunguini/flatte"
@@ -27,6 +29,7 @@ func main() {
 	open := flag.String("open", "", "with -snapshot: file to show, relative to the project")
 	launcherQuery := flag.String("launcher-query", "", "with -snapshot: open the project launcher with this query")
 	tabDrag := flag.String("tab-drag", "", "with -snapshot: pose a tab drag (ghost, strip, left, right, top, bottom, into)")
+	folds := flag.String("fold", "", "with -snapshot and -open: fold the ranges that start on these lines (comma-separated, from 1)")
 	dark := flag.Bool("dark", true, "with -snapshot: dark theme (false: light)")
 	rendered := flag.Bool("rendered", false, "with -snapshot and -open: show the Markdown file rendered")
 	width := flag.Int("width", 0, "with -snapshot: window width (default 140, minimum 80)")
@@ -40,13 +43,13 @@ func main() {
 		fmt.Println("penne", version)
 		return
 	}
-	if err := run(*tui, *snapshot, *open, *dark, *rendered, *lsp, *width, *launcherQuery, *tabDrag); err != nil {
+	if err := run(*tui, *snapshot, *open, *dark, *rendered, *lsp, *width, *launcherQuery, *tabDrag, *folds); err != nil {
 		fmt.Fprintln(os.Stderr, "penne:", err)
 		os.Exit(1)
 	}
 }
 
-func run(tui bool, snapshot, open string, dark, rendered, lsp bool, width int, launcherQuery, tabDrag string) error {
+func run(tui bool, snapshot, open string, dark, rendered, lsp bool, width int, launcherQuery, tabDrag, folds string) error {
 	root := "."
 	if flag.NArg() > 0 {
 		root = flag.Arg(0)
@@ -83,6 +86,13 @@ func run(tui bool, snapshot, open string, dark, rendered, lsp bool, width int, l
 				return fmt.Errorf("waiting for the language server: %w", err)
 			}
 		}
+		if folds != "" {
+			lines, err := foldLines(folds)
+			if err != nil {
+				return err
+			}
+			s.FoldForSnapshot(lines...)
+		}
 		return writeSnapshot(snapshot, app.App(s), opts)
 	}
 	runOpts := []flatte.Option{flatte.WithoutDefaultQuit(), flatte.WithQuitRequests(), flatte.WithMouse(flatte.MouseModeAllMotion), flatte.WithPreciseScrolling(), flatte.WithReportFocus()}
@@ -117,4 +127,18 @@ func writeSnapshot(path string, a flatte.App[app.State], opts window.Options) er
 		return err
 	}
 	return f.Close()
+}
+
+// foldLines reads -fold's comma-separated line numbers (from 1) as 0-based
+// lines.
+func foldLines(list string) ([]int, error) {
+	var lines []int
+	for _, f := range strings.Split(list, ",") {
+		n, err := strconv.Atoi(strings.TrimSpace(f))
+		if err != nil || n < 1 {
+			return nil, fmt.Errorf("-fold: %q is not a line number", f)
+		}
+		lines = append(lines, n-1)
+	}
+	return lines, nil
 }

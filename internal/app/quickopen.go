@@ -533,11 +533,11 @@ func (s *State) rerank(fx flatte.Effects[State]) {
 				q.acceptWhenReady = false
 				return
 			}
-			if !s.ensureCurrentSymbols(current.openFile, fx) {
+			if !s.structureNow(current.openFile, fx) {
 				q.hits, q.entries, q.message = nil, nil, "Reading current file symbols…"
 				return
 			}
-			sources = []quickSymbolSource{{path: current.path, openPath: current.path, symbols: s.currentSymbols.symbols}}
+			sources = []quickSymbolSource{{path: current.path, openPath: current.path, symbols: current.structure.symbols}}
 		case '#':
 			if !s.projectSymbols.ready || s.projectSymbols.root != s.root {
 				q.hits, q.entries, q.message = nil, nil, "Building project symbol index…"

@@ -20,16 +20,17 @@ import (
 // openFile is one file loaded into the editor. Open files stay in
 // State.files while the app runs, so switching files never loses edits.
 type openFile struct {
-	move     *pathOp // the barrier between its saves and a rename or delete
-	path     string  // "" for the empty placeholder (nothing open)
-	doc      editor.Doc
-	newFinal bool           // give a recovered buffer without a disk file a final newline
-	colors   *syntax.Colors // highlighting, per chunk; nil for plain text
-	coloring bool           // a highlighting pass is running for this file
-	lang     string
-	err      error // load error
-	loading  bool
-	origin   vcs.Origin // set for a file that is not the workspace's own
+	move      *pathOp // the barrier between its saves and a rename or delete
+	path      string  // "" for the empty placeholder (nothing open)
+	doc       editor.Doc
+	newFinal  bool           // give a recovered buffer without a disk file a final newline
+	colors    *syntax.Colors // highlighting, per chunk; nil for plain text
+	coloring  bool           // a highlighting pass is running for this file
+	lang      string
+	structure structureCache
+	err       error // load error
+	loading   bool
+	origin    vcs.Origin // set for a file that is not the workspace's own
 
 	ver    workspace.Version    // what the buffer was read from or saved as
 	target workspace.FileTarget // where the path resolved when opened
@@ -155,6 +156,7 @@ func (s *State) loadFile(path, name string, fx flatte.Effects[State]) {
 				s.files[path] = f
 				s.ensureViewsForFile(f)
 				s.applyKept(f)
+				s.syncStructure(fx)
 			}
 			if err == nil {
 				s.restoreView(f)
@@ -286,6 +288,7 @@ func (s *State) afterFileEdit(f *openFile, e editor.Edit, fx flatte.Effects[Stat
 	}
 	f.tokens.edit(e)      // what the server said moves with the lines
 	f.diagnostics.edit(e) // and stays on the edited lines until it says anew
+	f.editedStructure(e)
 	f.saveErr = nil
 	s.keepTab(f.path) // an edited preview stays
 	s.colorize(f, fx)
@@ -423,7 +426,8 @@ func (s *State) continueSaves(fx flatte.Effects[State]) {
 	s.continueBranchAfterSave(fx)
 }
 
-// ensureVisible scrolls so the cursor's line is on screen.
+// ensureVisible scrolls so the cursor's line is on screen, unfolding the
+// text it lands in.
 func (s *State) ensureVisible() {
 	f := s.currentFile()
 	if !f.ready() {
@@ -434,54 +438,73 @@ func (s *State) ensureVisible() {
 		return
 	}
 	line, rows := f.doc.Cursor().Line, max(s.editorRows, 1)
-	if line < f.scroll || line == f.scroll && f.frac > 0 {
+	f.doc.Reveal(line)
+	v := s.paneView(s.pane)
+	top := v.snapLine(f.scroll)
+	if y := v.visibleIndex(top, line); y < 0 {
 		f.scroll, f.frac = line, 0
+	} else if y >= rows {
+		f.scroll, f.frac = v.advance(line, -(rows-1)), 0
 	}
-	if line >= f.scroll+rows {
-		f.scroll, f.frac = line-rows+1, 0
+	if line == f.scroll && f.frac > 0 {
+		f.frac = 0
 	}
 	s.clampScroll()
 	s.followColumn()
 }
 
 func (s *State) clampScroll() {
-	f := s.currentFile()
-	if !f.ready() {
+	if f := s.currentFile(); f.ready() {
+		s.paneView(s.pane).clampScroll()
+	}
+}
+
+// clampScroll keeps the view's top on a line in view, and the last line
+// no higher than the view's bottom.
+func (v paneView) clampScroll() {
+	if v.softWrap() {
+		v.clampWrapped()
 		return
 	}
-	if s.softWrap() {
-		s.clampWrapped()
-		return
-	}
+	f := v.file
 	f.col = 0
-	maxScroll := max(f.doc.Lines()-s.editorRows, 0)
 	if f.frac < 0 || f.frac >= 1 || f.frac != f.frac {
 		f.frac = 0
 	}
-	switch {
-	case f.scroll < 0:
+	if f.scroll < 0 {
 		f.scroll, f.frac = 0, 0
-	case f.scroll >= maxScroll:
-		f.scroll, f.frac = maxScroll, 0
+	}
+	f.scroll = v.snapLine(f.scroll)
+	if top := v.lastTop(max(v.rows, 1)); f.scroll > top {
+		f.scroll, f.frac = top, 0
 	}
 }
 
 // scrollBy moves the view lines lines toward the end (back when negative),
 // by fractions of a line from a trackpad in a window.
 func (s *State) scrollBy(lines float64) {
-	f := s.currentFile()
-	if !f.ready() || lines != lines {
+	if f := s.currentFile(); f.ready() {
+		s.paneView(s.pane).scrollBy(lines)
+	}
+}
+
+// scrollBy is State.scrollBy for the pane's view; folded lines take no
+// room.
+func (v paneView) scrollBy(lines float64) {
+	if lines != lines {
 		return
 	}
-	if s.softWrap() {
-		s.scrollWrapped(lines)
+	if v.softWrap() {
+		v.scrollWrapped(lines)
 		return
 	}
-	pos := float64(f.scroll) + f.frac + lines
-	pos = min(max(pos, 0), float64(max(f.doc.Lines()-s.editorRows, 0)))
+	f := v.file
+	top := v.snapLine(f.scroll)
+	pos := float64(top-f.doc.HiddenBefore(top)) + f.frac + lines
+	pos = min(max(pos, 0), float64(max(f.doc.VisibleLines()-max(v.rows, 1), 0)))
 	whole := math.Floor(pos)
-	f.scroll, f.frac = int(whole), pos-whole
-	s.clampScroll()
+	f.scroll, f.frac = v.lineAtVisible(int(whole)), pos-whole
+	v.clampScroll()
 }
 
 // codeY is the code view's line under the pointer's line y (fractional,
@@ -500,9 +523,13 @@ func (s *State) posAt(x, y int) buffer.Pos {
 	if s.softWrap() {
 		return s.posWrapped(x, y)
 	}
-	line := f.scroll + y
+	v := s.paneView(s.pane)
+	line := v.snapLine(f.scroll)
+	for i := 0; i < y && line < f.doc.Lines(); i++ {
+		line = v.nextLine(line + 1)
+	}
 	switch {
-	case line < 0:
+	case y < 0 || line < 0:
 		return buffer.Pos{}
 	case line >= f.doc.Lines():
 		last := f.doc.Lines() - 1
@@ -516,6 +543,9 @@ func (s *State) posAt(x, y int) buffer.Pos {
 }
 
 func (s *State) clickCodeAt(m flatte.MouseEvent, x, y int) {
+	if s.clickFold(x, y, m.Clicks) {
+		return
+	}
 	if s.clickCode(x, y, m.Clicks, m.Mod) {
 		s.codeDrag.press(m, 0)
 	}

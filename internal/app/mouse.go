@@ -104,6 +104,7 @@ func (s *State) releaseMouseHolds(m flatte.MouseEvent, fx flatte.Effects[State])
 
 func (s *State) mouseMotion(m flatte.MouseEvent, fx flatte.Effects[State]) {
 	s.terminalHover(m)
+	s.hoverFoldGutter(m)
 	// An open overlay owns pointer motion; an existing drag remains held.
 	if s.activeOverlay() != overlayNone {
 		return

@@ -288,6 +288,8 @@ func (s *State) setFileLanguage(f *openFile, lang string, fx flatte.Effects[Stat
 	f.lang = lang
 	f.colors = colorsFor(f.path, f.doc.Text(), lang)
 	f.coloring = false
+	f.structure = structureCache{}
+	s.ensureStructure(f, fx)
 	near := 0
 	if s.showsFile(f) {
 		near = s.activePane().scroll

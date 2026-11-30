@@ -67,21 +67,6 @@ type symbolFileCandidate struct {
 	display string
 }
 
-type currentSymbolState struct {
-	path       string
-	version    uint64
-	symbols    []symbols.Symbol
-	ready      bool
-	pending    bool
-	generation uint64
-}
-
-type currentSymbolResult struct {
-	path    string
-	version uint64
-	symbols []symbols.Symbol
-}
-
 type quickSymbolSource struct {
 	path     string // display path
 	openPath string
@@ -405,39 +390,6 @@ func watchProjectSymbolFiles(ctx context.Context, paths []symbolFileCandidate, b
 	}
 	slices.Sort(changed)
 	return changed, current, nil
-}
-
-func (s *State) ensureCurrentSymbols(f *openFile, fx flatte.Effects[State]) bool {
-	if f == nil || !f.ready() {
-		return false
-	}
-	version := f.doc.Version()
-	cache := &s.currentSymbols
-	if cache.path == f.path && cache.version == version && cache.ready {
-		return true
-	}
-	if cache.path == f.path && cache.version == version && cache.pending {
-		return false
-	}
-	cache.generation++
-	cache.path, cache.version = f.path, version
-	cache.symbols, cache.ready, cache.pending = nil, false, true
-	generation, path, source := cache.generation, f.path, f.doc.Text()
-	flatte.Latest(fx, "quickopen.current-symbols",
-		func(context.Context) (currentSymbolResult, error) {
-			return currentSymbolResult{path: path, version: version, symbols: symbols.Extract(path, source.String())}, nil
-		},
-		func(s *State, result currentSymbolResult, err error) {
-			cache := &s.currentSymbols
-			if err != nil || cache.generation != generation || cache.path != path || cache.version != version || s.files[path] != f || f.doc.Version() != version {
-				return
-			}
-			cache.symbols, cache.ready, cache.pending = result.symbols, true, false
-			if s.quick.open && quickSymbolScope(s.quick.query.Value) == '@' && s.currentFile().path == path {
-				s.rerank(fx)
-			}
-		})
-	return false
 }
 
 func (s *State) projectQuickSymbolSources() []quickSymbolSource {

@@ -81,12 +81,7 @@ func (v paneView) diffBarWidth() int {
 	return 0
 }
 
-func (s *State) softWrapAt(i int) bool { return s.paneView(i).softWrap() }
-
-func (s *State) scrollWrappedAt(i int, lines float64) {
-	s.paneView(i).scrollWrapped(lines)
-}
-
+// scrollWrapped is scrollBy with soft wrap: by rows, and fractions of one.
 func (v paneView) scrollWrapped(lines float64) {
 	if lines != lines {
 		return
@@ -102,6 +97,8 @@ func (v paneView) scrollWrapped(lines float64) {
 	v.clampWrapped()
 }
 
+// clampWrapped is clampScroll with soft wrap: the top on a row's start,
+// and the last row no higher than the view's bottom.
 func (v paneView) clampWrapped() {
 	f := v.file
 	if f.frac < 0 || f.frac >= 1 || f.frac != f.frac {
