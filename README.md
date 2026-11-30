@@ -16,6 +16,20 @@ terminal (including over SSH), and later in the browser.
 
 > **Status:** early development. Expect rough edges.
 
+## Requirements
+
+- **macOS** for the window (the terminal UI, `penne -tui`, runs on macOS and
+  Linux).
+- **Go** to build it (Homebrew installs it for the build).
+- **[zmx](https://github.com/neurosnap/zmx)**: each terminal runs as a zmx
+  session, so its shell outlasts Penne, comes back on relaunch, and any other
+  terminal can attach to it (`zmx ls`, then `zmx attach <name>`). Homebrew
+  installs it with Penne. Without it Penne runs plain shells, which end when
+  it quits; turn it off in Settings ▸ Terminal ▸ Keep shells running with zmx.
+- **git** for the review, diff and branch features.
+- **[Claude Code](https://claude.com/claude-code)** (optional) for the agent
+  sessions pane.
+
 ## Install
 
 While the repository is private, it is its own Homebrew tap. Homebrew builds
@@ -42,7 +56,8 @@ brew uninstall penne && brew install --HEAD penne
 brew uninstall penne && brew untap lunguini/penne
 ```
 
-To build without Homebrew: `go run ./cmd/penne .` in a clone.
+To build without Homebrew: `go run ./cmd/penne .` in a clone, with zmx
+installed (`brew install neurosnap/tap/zmx`) for lasting terminals.
 
 ## Release
 

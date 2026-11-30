@@ -14,6 +14,7 @@ class Penne < Formula
   head "https://github.com/lunguini/penne.git", branch: "main"
 
   depends_on "go" => :build
+  depends_on "neurosnap/tap/zmx" # terminals as sessions that outlast Penne
 
   def install
     ENV["GOWORK"] = "off"
