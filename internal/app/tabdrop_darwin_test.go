@@ -27,6 +27,18 @@ func TestTabDropSnapshots(t *testing.T) {
 	if n := colorsIn(ghost, gbox, 2); n < 5 {
 		t.Fatalf("the ghost is a flat fill: %d colors in %v", n, gbox)
 	}
+	// It is slightly translucent: the page under it shows a little.
+	pal := darkPalette()
+	x, y := gbox.Min.X+6, gbox.Min.Y+gbox.Dy()/2
+	under, got := rgbaAt(none, x, y), rgbaAt(ghost, x, y)
+	if under == [3]int{int(pal.Raised.R), int(pal.Raised.G), int(pal.Raised.B)} {
+		t.Fatalf("the page under the ghost is its own color %v", under)
+	}
+	for i, c := range [3]uint8{pal.Raised.R, pal.Raised.G, pal.Raised.B} {
+		if want := (int(c)*ghostAlpha + under[i]*(255-ghostAlpha)) / 255; got[i] < want-1 || got[i] > want+1 {
+			t.Fatalf("the ghost at %d,%d is %v over %v, want Raised at alpha %d", x, y, got, under, ghostAlpha)
+		}
+	}
 	// It follows the pointer.
 	moved := tabDropSnapshotState(t, "ghost")
 	moved.tabDrag.x = 70
@@ -68,7 +80,6 @@ func TestTabDropSnapshots(t *testing.T) {
 					t.Fatalf("the insertion line is %v, want a thin bar", box)
 				}
 				// The line is the accent.
-				pal := darkPalette()
 				r, g, b, a := img.At(box.Min.X+box.Dx()/2, box.Min.Y+box.Dy()/2).RGBA()
 				wr, wg, wb, wa := pal.Accent.RGBA()
 				if r != wr || g != wg || b != wb || a != wa {
@@ -158,6 +169,11 @@ func changedOutside(a, b image.Image, r image.Rectangle) int {
 		}
 	}
 	return n
+}
+
+func rgbaAt(img image.Image, x, y int) [3]int {
+	r, g, b, _ := img.At(x, y).RGBA()
+	return [3]int{int(r >> 8), int(g >> 8), int(b >> 8)}
 }
 
 func differs(a, b image.Image, x, y int) bool {

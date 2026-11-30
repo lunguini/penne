@@ -282,9 +282,9 @@ func TestTabDropStripIsImmediate(t *testing.T) {
 	d.Settle()
 }
 
-// A drag asks for the pointing hand, the one pointer shape a window has
-// besides its default.
-func TestTabDragShowsTheHand(t *testing.T) {
+// A held tab asks for the pointing hand, and the closed hand once it moves:
+// a window shows what is being dragged, during the drag too.
+func TestTabDragShowsTheClosedHand(t *testing.T) {
 	t.Parallel()
 	d := launch(t, restoreRoot(t, map[string]string{"a.txt": "a\n", "b.txt": "b\n"}))
 	d.Resize(160, 50)
@@ -292,8 +292,15 @@ func TestTabDragShowsTheHand(t *testing.T) {
 	s := d.State()
 	d.Settle()
 	tab := s.tabRects[0]
-	dragTo(t, d, tab, tab.X+3, tab.Y)
+	d.Send(flatte.MouseEvent{X: tab.X + 1, Y: tab.Y, Button: flatte.MouseLeft, Action: flatte.MousePress})
+	d.Settle()
 	if got := View(s, flatte.RenderContext{Width: 160, Height: 50}).Pointer; got != flatte.PointerShapeHand {
+		t.Fatalf("pointer while held: %v", got)
+	}
+	d.Send(flatte.MouseEvent{X: tab.X + 1, Y: tab.Y, Action: flatte.MouseRelease})
+	d.Settle()
+	dragTo(t, d, tab, tab.X+3, tab.Y)
+	if got := View(s, flatte.RenderContext{Width: 160, Height: 50}).Pointer; got != flatte.PointerShapeGrabbing {
 		t.Fatalf("pointer while dragging: %v", got)
 	}
 	d.Send(flatte.MouseEvent{X: tab.X + 3, Y: tab.Y, Action: flatte.MouseRelease})

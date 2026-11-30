@@ -116,7 +116,10 @@ func View(s *State, ctx flatte.RenderContext) flatte.Frame {
 	if s.terms.hover != nil {
 		pointer = flatte.PointerShapeHand
 	}
-	if s.tabDrag.hold.held {
+	switch {
+	case s.tabDrag.hold.held && s.tabDrag.hold.moved:
+		pointer = flatte.PointerShapeGrabbing
+	case s.tabDrag.hold.held:
 		pointer = flatte.PointerShapeHand
 	}
 	return flatte.Frame{Root: root, Title: s.title(), Translucent: s.settings.cfg.Appearance.Translucent, Theme: s.settings.frameTheme(g),
