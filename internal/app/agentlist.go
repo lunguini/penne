@@ -330,25 +330,20 @@ func (s *State) agentRow(sess *agent.Session, g bool) layout.Node {
 		head = []layout.Node{s.termNumber(tm), name}
 	}
 	if s.agents.renaming != sess.ID {
-		if sess.Tool != "" {
-			head = append(head, layout.Label{Text: sess.Tool, Style: subtle})
-		}
 		if t := ago(s.agents.clock.Sub(sess.Changed)); t != "" && (ended || sess.State.Attention()) {
 			head = append(head, layout.Label{Text: t, Style: subtle})
 		}
+		head = append(head, kit.Badge{Text: sess.State.String(), Tone: tone}.Layout())
 		if ended {
 			head = append(head, kit.Action{ID: agentForgetPrefix + sess.ID, Icon: layout.IconClose, Glyph: "✕", Tooltip: "Remove from the list"}.Layout())
 		}
 	}
 	rows := []layout.Node{layout.Row{NodeBase: layout.NodeBase{Gap: 1}, Align: layout.AlignCenter, Children: head}}
-	switch {
-	case sess.Error != "":
-		rows = append(rows, layout.Label{Text: sess.Error, Style: layout.TextStyle{Color: layout.ColorDanger}, Truncate: true})
-	case sess.Prompt != "" && sess.Prompt != title:
-		rows = append(rows, layout.Label{Text: "› " + sess.Prompt, Style: subtle, Truncate: true})
+	if l := nowLine(sess, title); l != nil {
+		rows = append(rows, l)
 	}
 	rows = append(rows, subagentRows(sess)...)
-	rows = append(rows, s.agentPlaces(sess, kit.Badge{Text: sess.State.String(), Tone: tone}.Layout())...)
+	rows = append(rows, s.agentPlaces(sess)...)
 	tip := title
 	switch {
 	case sess.Terminal == "" && !ended:
@@ -366,6 +361,27 @@ func (s *State) agentRow(sess *agent.Session, g bool) layout.Node {
 		nb.PadLeft, nb.PadRight, nb.PadBottom = 1, 1, 1
 	}
 	return layout.Col{NodeBase: nb, Children: rows}
+}
+
+// nowLine says what the session is doing, or did last: an error, its to-do
+// item or last tool call, else its last prompt (nil: nothing to say).
+func nowLine(sess *agent.Session, title string) layout.Node {
+	text, style := sess.Now(), subtle
+	switch {
+	case sess.Error != "":
+		text, style = sess.Error, layout.TextStyle{Color: layout.ColorDanger}
+	case text != "":
+	case sess.Prompt != "" && sess.Prompt != title:
+		text = "› " + sess.Prompt
+	case sess.Tool != "":
+		text = sess.Tool
+	default:
+		return nil
+	}
+	if sess.State == agent.NeedsPermission && sess.Tool != "" && sess.Error == "" {
+		text, style = "Asks: "+text, layout.TextStyle{Color: layout.ColorWarning}
+	}
+	return layout.Label{NodeBase: layout.NodeBase{W: layout.Grow(1), Tooltip: text}, Text: text, Style: style, Truncate: true}
 }
 
 // maxSubagents is how many of a session's subagents are listed.
@@ -411,33 +427,39 @@ func subagentRows(sess *agent.Session) []layout.Node {
 }
 
 // agentPlaces is where the session works: a line per repo with its branch
-// and, at the right, a button for its changes (± and how many files). The
-// last line also has the session's state and, once ended, Resume.
-func (s *State) agentPlaces(sess *agent.Session, state layout.Node) []layout.Node {
+// and, at the right, a link to its changes. The last line also has Resume
+// once the session ended.
+func (s *State) agentPlaces(sess *agent.Session) []layout.Node {
 	places, ended := sess.Places, sess.State == agent.Done
 	if len(places) == 0 && sess.Cwd != "" { // not in a repository, or not looked at yet
 		rel, err := filepath.Rel(s.rootAbs(), sess.Cwd)
 		places = []agent.Place{{Top: sess.Cwd, Files: len(sess.Files), Outside: err == nil && !filepath.IsLocal(rel)}}
 	}
 	line := func(left layout.Node, right ...layout.Node) layout.Node {
-		return layout.Row{NodeBase: layout.NodeBase{Gap: 1}, Align: layout.AlignCenter, Children: append([]layout.Node{left}, right...)}
+		return layout.Row{NodeBase: layout.NodeBase{Gap: 2}, Align: layout.AlignCenter, Children: append([]layout.Node{left}, right...)}
 	}
-	var out []layout.Node
 	var resume []layout.Node
 	if ended && resumable(sess.ID) {
-		resume = append(resume, rowButton(agentResumePrefix+sess.ID, "▶", "Resume: continue this session in a new terminal"))
+		resume = append(resume, rowLink(agentResumePrefix+sess.ID, "Resume", "Continue this session in a new terminal"))
 	}
 	if len(places) == 0 {
-		return append(out, line(layout.NewSpacer(), append([]layout.Node{state}, resume...)...))
+		if len(resume) == 0 {
+			return nil
+		}
+		return []layout.Node{line(layout.NewSpacer(), resume...)}
 	}
+	var out []layout.Node
 	for i, p := range places {
 		where := filepath.Base(p.Top)
 		if p.Branch != "" {
 			where += " · " + p.Branch
 		}
-		label := "±"
-		if p.Files > 0 {
-			label += " " + strconv.Itoa(p.Files)
+		label := "Changes"
+		switch {
+		case p.Files == 1:
+			label = "1 file"
+		case p.Files > 1:
+			label = strconv.Itoa(p.Files) + " files"
 		}
 		// A session in the workspace that changed nothing has no changes of
 		// its own: the workspace's are someone else's. One running in a
@@ -456,14 +478,10 @@ func (s *State) agentPlaces(sess *agent.Session, state layout.Node) []layout.Nod
 			tip = "Review the changes in " + tildePath(p.Top)
 		}
 		var right []layout.Node
-		last := i == len(places)-1
-		if last {
-			right = append(right, state)
-		}
 		if tip != "" {
-			right = append(right, rowButton(agentChangesPrefix+sess.ID+"\x00"+p.Top, label, tip))
+			right = append(right, rowLink(agentChangesPrefix+sess.ID+"\x00"+p.Top, label, tip))
 		}
-		if last {
+		if i == len(places)-1 {
 			right = append(right, resume...)
 		}
 		out = append(out, line(layout.Label{NodeBase: layout.NodeBase{W: layout.Grow(1), Tooltip: where + "  (" + tildePath(p.Top) + ")"}, Text: where, Style: subtle, Truncate: true}, right...))
@@ -471,10 +489,10 @@ func (s *State) agentPlaces(sess *agent.Session, state layout.Node) []layout.Nod
 	return out
 }
 
-// rowButton is a button in an Agents row, as tall as the row's text: a
-// taller one would push its line away from the others.
-func rowButton(id, label, tip string) layout.Node {
-	return layout.Button{NodeBase: layout.NodeBase{ID: id, H: layout.Fixed(1), PadLeft: 1, PadRight: 1, Tooltip: tip}, Label: label}
+// rowLink is a text action in an Agents row, in the accent color and as
+// tall as the row's text.
+func rowLink(id, label, tip string) layout.Node {
+	return layout.Button{NodeBase: layout.NodeBase{ID: id, NoPadding: true, H: layout.Fixed(1), Tooltip: tip}, Label: label, Style: layout.TextStyle{Color: layout.ColorAccent}, Plain: true}
 }
 
 // linkRow is a text action on a line of its own.

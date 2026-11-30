@@ -40,15 +40,15 @@ func TestSessionShowsEveryRepoItWorksIn(t *testing.T) {
 	d.State().sizes.sessionsW = 60
 	text := frameText(d.Frame())
 	name := filepath.Base(api)
-	for _, want := range []string{"move billing to auth", "› yep", name + " · feat/auth", "± 1"} {
+	for _, want := range []string{"move billing to auth", "› yep", name + " · feat/auth", "1 file"} {
 		if !strings.Contains(text, want) {
 			t.Fatalf("frame lacks %q:\n%s", want, text)
 		}
 	}
-	if n := strings.Count(text, "±"); n != 1 {
+	if n := strings.Count(text, "1 file"); n != 1 {
 		t.Fatalf("%d reviews, want only the changed repo's:\n%s", n, text)
 	}
-	clickText(t, d, "± 1", 0, 200, flatte.MouseLeft, 1)
+	clickText(t, d, "1 file", 0, 200, flatte.MouseLeft, 1)
 	cl := d.State().shownChanges()
 	if cl == nil || len(cl.rows) != 1 || cl.rows[0].Path != "a.txt" {
 		t.Fatalf("the repo's list: %+v", cl)
@@ -113,13 +113,13 @@ func TestSessionsOutliveARelaunchAndResume(t *testing.T) {
 	d = launch(t, root, stateAt(dir), reports, start)
 	s := d.State()
 	text := frameText(d.Frame())
-	for _, want := range []string{"Ended", "Lexer", "▶"} {
+	for _, want := range []string{"Ended", "Lexer", "Resume"} {
 		if !strings.Contains(text, want) {
 			t.Fatalf("relaunch lacks %q:\n%s", want, text)
 		}
 	}
 	// A terminal that cannot start leaves the session ended.
-	clickText(t, d, "▶", 60, 160, flatte.MouseLeft, 1)
+	clickText(t, d, "Resume", 60, 160, flatte.MouseLeft, 1)
 	if in == nil || s.agents.sessions["s-1"].State != agent.Done {
 		t.Fatalf("state %v", s.agents.sessions["s-1"].State)
 	}
@@ -250,7 +250,7 @@ func TestListedSessionsShowWithoutHooks(t *testing.T) {
 			t.Fatalf("lacks %q:\n%s", want, text)
 		}
 	}
-	clickText(t, d, "±", 0, 200, flatte.MouseLeft, 1)
+	clickText(t, d, "Changes", 0, 200, flatte.MouseLeft, 1)
 	if cl := d.State().shownChanges(); cl == nil || cl.session != "" || len(cl.rows) != 1 {
 		t.Fatalf("the folder's changes: %+v", cl)
 	}
@@ -318,22 +318,22 @@ func TestAgentRowButtons(t *testing.T) {
 	t.Parallel()
 	s := testState(t, t.TempDir())
 	tips := func(sess *agent.Session) string {
-		return fmt.Sprintf("%+v", s.agentPlaces(sess, layout.Label{Text: "state"}))
+		return fmt.Sprintf("%+v", s.agentPlaces(sess))
 	}
 	sess := &agent.Session{ID: "a", State: agent.Working, Reported: true, Places: []agent.Place{{Top: "/x/lib", Files: 4}, {Top: "/x/app"}}}
 	if got := tips(sess); !strings.Contains(got, "Review the 4 files this session changed in /x/lib") || strings.Contains(got, "changed in /x/app") {
 		t.Errorf("several repos: %s", got)
 	}
 	sess = &agent.Session{ID: "a", State: agent.Done, Reported: true, Places: []agent.Place{{Top: "/x/lib", Files: 1}}}
-	if got := tips(sess); !strings.Contains(got, "Review the file this") || !strings.Contains(got, "continue this session") {
+	if got := tips(sess); !strings.Contains(got, "Review the file this") || !strings.Contains(got, "Continue this session") {
 		t.Errorf("ended: %s", got)
 	}
 	sess = &agent.Session{ID: "a", State: agent.Open, Listed: true, Places: []agent.Place{{Top: "/x/lib"}}}
 	if got := tips(sess); !strings.Contains(got, "is not known") {
 		t.Errorf("no reports: %s", got)
 	}
-	if got := s.agentPlaces(&agent.Session{ID: "a"}, layout.Label{Text: "state"}); len(got) != 1 {
-		t.Errorf("no place yet: %d lines, want the state's", len(got))
+	if got := s.agentPlaces(&agent.Session{ID: "a"}); len(got) != 0 {
+		t.Errorf("no place yet: %d lines, want none (the state is on the title line)", len(got))
 	}
 }
 

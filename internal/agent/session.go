@@ -38,15 +38,17 @@ func (s State) Attention() bool {
 type Session struct {
 	ID       string    `json:"id"`
 	Cwd      string    `json:"cwd,omitempty"`
-	Root     string    `json:"-"`                // the workspace it was first seen in, which keeps it
-	Terminal string    `json:"-"`                // the Penne terminal it runs in ("" unknown)
-	State    State     `json:"-"`                // a kept session comes back ended
-	Name     string    `json:"name,omitempty"`   // the user's name for it
-	Goal     string    `json:"goal,omitempty"`   // the prompt that says what it is for, first line
-	Prompt   string    `json:"prompt,omitempty"` // the last prompt, first line
-	Tool     string    `json:"-"`                // the tool in use or asked about
-	Files    []string  `json:"files,omitempty"`  // files its tools changed, in order first touched
-	Places   []Place   `json:"places,omitempty"` // the working trees it works in (its folder's first)
+	Root     string    `json:"-"`                  // the workspace it was first seen in, which keeps it
+	Terminal string    `json:"-"`                  // the Penne terminal it runs in ("" unknown)
+	State    State     `json:"-"`                  // a kept session comes back ended
+	Name     string    `json:"name,omitempty"`     // the user's name for it
+	Goal     string    `json:"goal,omitempty"`     // the prompt that says what it is for, first line
+	Prompt   string    `json:"prompt,omitempty"`   // the last prompt, first line
+	Tool     string    `json:"-"`                  // the tool in use or asked about
+	Doing    string    `json:"doing,omitempty"`    // its to-do list's item in progress
+	Activity string    `json:"activity,omitempty"` // what its last tool call did
+	Files    []string  `json:"files,omitempty"`    // files its tools changed, in order first touched
+	Places   []Place   `json:"places,omitempty"`   // the working trees it works in (its folder's first)
 	Resumed  bool      `json:"resumed,omitempty"`
 	Error    string    `json:"error,omitempty"`
 	Started  time.Time `json:"started"`
@@ -296,10 +298,11 @@ func (ss Sessions) Apply(e Event) bool {
 		for i := range s.Subagents { // nothing is asked while the user types
 			s.Subagents[i].Asking = false
 		}
-		s.Tool, s.Error = "", ""
+		s.Tool, s.Error, s.Doing, s.Activity = "", "", "", ""
 		set(Working)
 	case "PreToolUse":
 		s.Tool, s.turnOver = e.str("tool_name"), false
+		s.note(e)
 		s.launching(e)
 		set(Working)
 	case "PostToolUse", "PostToolUseFailure":
@@ -311,6 +314,7 @@ func (ss Sessions) Apply(e Event) bool {
 		set(Working)
 	case "PermissionRequest":
 		s.Tool = e.str("tool_name")
+		s.note(e)
 		set(NeedsPermission)
 	case "Notification":
 		switch e.str("notification_type") {
