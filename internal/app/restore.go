@@ -366,9 +366,10 @@ func (s *State) applyState(w restore.Workspace, terms bool, fx flatte.Effects[St
 			paneMap[i] = -1
 		}
 		s.panes = nil
+		placed := map[*terminal]bool{}
 		if len(w.Panes) > 0 {
 			for i, saved := range w.Panes[:min(len(w.Panes), maxPanes+maxTermPanes)] {
-				tabs := tabsIn(saved.Tabs, terminalRefs)
+				tabs := tabsIn(saved.Tabs, terminalRefs, placed)
 				if len(tabs) == 0 && saved.Path != "" {
 					tabs = []paneTab{{path: saved.Path}}
 				}
@@ -393,7 +394,7 @@ func (s *State) applyState(w restore.Workspace, terms bool, fx flatte.Effects[St
 				s.panes = append(s.panes, pane)
 			}
 		} else {
-			tabs := tabsIn(w.Tabs, terminalRefs)
+			tabs := tabsIn(w.Tabs, terminalRefs, placed)
 			shown := 0
 			if len(tabs) == 0 {
 				shown = -1
@@ -682,11 +683,15 @@ func validSplitShape(b splitBox) bool {
 	return true
 }
 
-func tabsIn(tabs []restore.Tab, terminals []*terminal) []paneTab {
+// tabsIn is a saved pane's tabs. A terminal is in one tab only, so one
+// that placed already holds (a layout saved while two tabs held it) is
+// dropped.
+func tabsIn(tabs []restore.Tab, terminals []*terminal, placed map[*terminal]bool) []paneTab {
 	var out []paneTab
 	for _, tab := range tabs {
 		if tab.Terminal > 0 {
-			if i := tab.Terminal - 1; i < len(terminals) {
+			if i := tab.Terminal - 1; i < len(terminals) && !placed[terminals[i]] {
+				placed[terminals[i]] = true
 				out = append(out, paneTab{terminal: terminals[i]})
 			}
 		} else if tab.Path != "" {

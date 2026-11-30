@@ -1,6 +1,7 @@
 package app
 
 import (
+	"github.com/lunguini/penne/internal/restore"
 	"slices"
 	"strconv"
 	"strings"
@@ -259,5 +260,21 @@ func TestMixedLayoutRestoresWithoutTerminals(t *testing.T) {
 	}
 	if refs := fresh.splits.refs(); len(refs) != 1 || refs[0].Pane != 0 {
 		t.Fatalf("restored layout %+v", fresh.splits)
+	}
+}
+
+// A layout saved while one terminal sat in two tabs restores it once: the
+// first tab that names it keeps it, later ones are dropped.
+func TestRestoredTerminalIsPlacedOnce(t *testing.T) {
+	t.Parallel()
+	tm := &terminal{}
+	placed := map[*terminal]bool{}
+	first := tabsIn([]restore.Tab{{Terminal: 1}}, []*terminal{tm}, placed)
+	second := tabsIn([]restore.Tab{{Terminal: 1}, {Path: "a.go"}}, []*terminal{tm}, placed)
+	if len(first) != 1 || first[0].terminal != tm {
+		t.Fatalf("first pane %+v", first)
+	}
+	if len(second) != 1 || second[0].path != "a.go" {
+		t.Fatalf("second pane kept the terminal again: %+v", second)
 	}
 }
