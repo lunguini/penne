@@ -463,3 +463,22 @@ func TestAgentOpenHasItsOwnStateColor(t *testing.T) {
 		t.Fatalf("Open and Ended need distinct legend groups: Open=%+v Ended=%+v", open, ended)
 	}
 }
+
+// A card's state dot sits at its top right, after the title.
+func TestAgentStateDotIsAtTheTopRight(t *testing.T) {
+	t.Parallel()
+	d := flatest.Start(App(testState(t, copyFixture(t))), 160)
+	t.Cleanup(d.Close)
+	d.Settle()
+	s := d.State()
+	s.agents.sessions["s"] = &agent.Session{ID: "s", Root: s.rootAbs(), Label: "tidy the parser", Listed: true, State: agent.Working}
+	for _, line := range strings.Split(frameText(d.Frame()), "\n") {
+		if at := strings.Index(line, "tidy the parser"); at >= 0 {
+			if dot := strings.LastIndex(line, "●"); dot < at {
+				t.Fatalf("dot not after the title: %q", line)
+			}
+			return
+		}
+	}
+	t.Fatal("card not shown")
+}

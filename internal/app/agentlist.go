@@ -322,9 +322,7 @@ func (s *State) agentRow(sess *agent.Session, g bool) layout.Node {
 		in.W = layout.Grow(1)
 		name = in
 	}
-	// The state is a dot in its status color, named in the pane's legend
-	// and the dot's tooltip.
-	head := []layout.Node{stateDot(sess.State)}
+	var head []layout.Node
 	tm := s.terminalOf(sess)
 	if tm != nil { // the number of the terminal tab it runs in
 		head = append(head, s.termNumber(tm))
@@ -341,6 +339,9 @@ func (s *State) agentRow(sess *agent.Session, g bool) layout.Node {
 			head = append(head, kit.Action{ID: agentForgetPrefix + sess.ID, Icon: layout.IconClose, Glyph: "✕", Tooltip: "Remove from the list"}.Layout())
 		}
 	}
+	// The state is a dot in its status color at the card's top right,
+	// named in the pane's legend and the dot's tooltip.
+	head = append(head, stateDot(sess.State))
 	rows := []layout.Node{layout.Row{NodeBase: layout.NodeBase{Gap: 1}, Align: layout.AlignCenter, Children: head}}
 	if l := nowLine(sess, title); l != nil {
 		rows = append(rows, l)
