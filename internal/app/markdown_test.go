@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -224,6 +225,90 @@ func TestMarkdownAnchorLinkScrollsToItsHeading(t *testing.T) {
 	}
 	if !strings.Contains(frameText(d.Frame()), "Far away") {
 		t.Errorf("heading not in view:\n%s", frameText(d.Frame()))
+	}
+}
+
+func TestMarkdownPreviewScrollBarTracksAndDrags(t *testing.T) {
+	t.Parallel()
+	text := strings.Repeat("A paragraph that takes a row.\n\n", 100)
+	d := openMarkdown(t, map[string]string{"long.md": text}, "long.md")
+	s := d.State()
+	d.Send(mdPreviewKey)
+	d.Settle()
+	d.Frame()
+	r, ok := s.rects[idMarkdownBar]
+	if !ok || r.H <= 0 {
+		t.Fatalf("rendered Markdown bar not laid out: %+v", s.rects)
+	}
+	bar := s.markdownBarAt(s.paneView(s.pane))
+	if _, _, ok := bar.Thumb(r.H); !ok {
+		t.Fatalf("bar should show content beyond the view: %+v over %d rows", bar, r.H)
+	}
+	d.Send(flatte.MouseEvent{X: r.X, Y: r.Y + r.H/2, Button: flatte.MouseLeft, Action: flatte.MousePress, Target: idMarkdownBar, TargetRect: r})
+	if at := s.activePane().shownTab().mdScroll.at; at <= 0 {
+		t.Fatalf("bar press did not scroll the preview: %v", at)
+	}
+	d.Send(flatte.MouseEvent{Button: flatte.MouseLeft, Action: flatte.MouseRelease})
+}
+
+func TestMarkdownWideBlocksScrollIndependently(t *testing.T) {
+	t.Parallel()
+	code := strings.Repeat("long_identifier_", 10)
+	tableCell := strings.Repeat("wide table cell ", 12)
+	text := "```text\n" + code + "\n```\n\n| left | right |\n|---|---|\n| one | " + tableCell + " |\n\n```text\n" + code + "\n```\n"
+	d := openMarkdown(t, map[string]string{"wide.md": text}, "wide.md")
+	s := d.State()
+	d.Send(mdPreviewKey)
+	d.Settle()
+	d.Frame()
+	parsed := s.markdownDoc(s.currentFile().openFile)
+	codeLine, tableLine, secondCodeLine := parsed.Blocks[0].Line, parsed.Blocks[1].Line, parsed.Blocks[2].Line
+	blockID := func(line int) string { return markdownPrefix + markdown.BlockPrefix + strconv.Itoa(line) }
+	for _, line := range []int{codeLine, tableLine} {
+		view, content := s.rects[blockID(line)], s.rects[markdownPrefix+markdown.BlockContentPrefix+strconv.Itoa(line)]
+		if view.W <= 0 || content.W <= view.W {
+			t.Fatalf("block %d should retain its wide content: view %+v, content %+v", line, view, content)
+		}
+	}
+	if i, base, ok := s.overMarkdown(blockID(codeLine)); !ok || i != s.pane || base != blockID(codeLine) {
+		t.Fatalf("block target not routed: pane=%d base=%q ok=%v active=%d", i, base, ok, s.pane)
+	}
+	send := func(line int, button flatte.MouseButton, mod flatte.Mod) {
+		r := s.rects[blockID(line)]
+		d.Send(flatte.MouseEvent{X: r.X + 1, Y: r.Y, Button: button, Action: flatte.MousePress, Mod: mod, Target: blockID(line), TargetRect: r})
+	}
+	send(codeLine, flatte.MouseWheelRight, 0)
+	codeAt := s.activePane().shownTab().mdAcross[codeLine].at
+	if codeAt <= 0 {
+		t.Fatalf("horizontal wheel did not move the first code block: %+v", s.activePane().shownTab().mdAcross)
+	}
+	send(tableLine, flatte.MouseWheelDown, flatte.ModShift)
+	tab := s.activePane().shownTab()
+	if tab.mdAcross[tableLine].at <= 0 || tab.mdAcross[codeLine].at != codeAt || tab.mdAcross[secondCodeLine].at != 0 {
+		t.Fatalf("block positions are not independent: %+v", tab.mdAcross)
+	}
+	send(codeLine, flatte.MouseWheelLeft, 0)
+	if got := s.activePane().shownTab().mdAcross[codeLine].at; got != 0 {
+		t.Errorf("left wheel returned first block to %d, want 0", got)
+	}
+}
+
+func TestMarkdownFootnoteLinksJumpBothWays(t *testing.T) {
+	t.Parallel()
+	text := "See source[^source].\n\n" + strings.Repeat("Filler paragraph.\n\n", 50) + "[^source]: The source note.\n"
+	d := openMarkdown(t, map[string]string{"notes.md": text}, "notes.md")
+	s := d.State()
+	d.Send(mdPreviewKey)
+	d.Settle()
+	pressID(t, d, markdownPrefix+markdown.LinkPrefix+"0")
+	d.Settle()
+	if at := s.activePane().shownTab().mdScroll.at; at < 40 || !strings.Contains(frameText(d.Frame()), "The source note.") {
+		t.Fatalf("reference did not jump to its note at %v:\n%s", at, frameText(d.Frame()))
+	}
+	pressID(t, d, markdownPrefix+markdown.LinkPrefix+"1")
+	d.Settle()
+	if at := s.activePane().shownTab().mdScroll.at; at != 0 {
+		t.Fatalf("back link returned to row %v, want the reference at the top", at)
 	}
 }
 

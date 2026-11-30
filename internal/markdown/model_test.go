@@ -2,6 +2,7 @@ package markdown
 
 import (
 	"reflect"
+	"strings"
 	"testing"
 )
 
@@ -140,5 +141,69 @@ func TestParseEmptyAndInlineImage(t *testing.T) {
 	d := Parse("before ![pic](a.png) after\n")
 	if d.Blocks[0].Kind != Paragraph || d.Blocks[0].Text.Plain() != "before [pic] after" {
 		t.Errorf("inline image: %+v", d.Blocks[0])
+	}
+}
+
+func TestParseFootnotes(t *testing.T) {
+	t.Parallel()
+	d := Parse("A reference[^source] in prose.\n\n[^source]: Note text.\n")
+	if got := d.Blocks[0].Text.Spans; len(got) < 2 || got[1] != (Span{Text: "1", Style: Small, Link: "#fn-1"}) {
+		t.Fatalf("reference: %+v", got)
+	}
+	if refs := d.Blocks[0].Text.Refs; !reflect.DeepEqual(refs, []string{"fnref-1-0"}) {
+		t.Fatalf("reference anchors: %v", refs)
+	}
+	if len(d.Footnotes) != 1 || d.Footnotes[0].Index != 1 || len(d.Footnotes[0].Blocks) != 1 || d.Footnotes[0].Blocks[0].Text.Plain() != "Note text.↩" {
+		t.Fatalf("footnotes: %+v", d.Footnotes)
+	}
+	back := d.Footnotes[0].Blocks[0].Text.Spans
+	if back[len(back)-1] != (Span{Text: "↩", Link: "#fnref-1-0"}) {
+		t.Errorf("back link: %+v", back)
+	}
+}
+
+func TestParseGitHubAlerts(t *testing.T) {
+	t.Parallel()
+	for _, kind := range []string{"NOTE", "TIP", "IMPORTANT", "WARNING", "CAUTION"} {
+		t.Run(kind, func(t *testing.T) {
+			d := Parse("> [!" + kind + "]\n> Keep this text.\n")
+			if len(d.Blocks) != 1 || d.Blocks[0].Kind != Alert || d.Blocks[0].Alert != kind || len(d.Blocks[0].Blocks) != 1 || d.Blocks[0].Blocks[0].Text.Plain() != "Keep this text." {
+				t.Fatalf("alert = %+v", d.Blocks)
+			}
+		})
+	}
+	if got := Parse("> [!BOGUS]\n> Text\n").Blocks[0].Kind; got != Quote {
+		t.Errorf("unknown alert should remain a quote, got %v", got)
+	}
+}
+
+func TestParseHarmlessInlineHTMLAndKeepsUnknownSource(t *testing.T) {
+	t.Parallel()
+	d := Parse("Keys: <kbd>Cmd</kbd><sub>2</sub><sup>x</sup><br> next <script>run()</script>\n")
+	in := d.Blocks[0].Text
+	if got, want := in.Plain(), "Keys: Cmd2x\n next <script>run()</script>"; got != want {
+		t.Fatalf("inline HTML text = %q, want %q", got, want)
+	}
+	foundSubtle := false
+	for _, sp := range in.Spans {
+		foundSubtle = foundSubtle || sp.Style&Subtle != 0
+	}
+	if !foundSubtle {
+		t.Errorf("unknown HTML source was not marked subtle: %+v", in.Spans)
+	}
+}
+
+func TestParseHTMLImageAndDetails(t *testing.T) {
+	t.Parallel()
+	d := Parse("<img src=photo.png alt=Portrait>\n\n<details>\n<summary>More</summary>\nBody with <kbd>key</kbd>.\n</details>\n")
+	if len(d.Blocks) != 2 || d.Blocks[0].Kind != Image || d.Blocks[0].Src != "photo.png" || d.Blocks[0].Alt != "Portrait" {
+		t.Fatalf("HTML image: %+v", d.Blocks)
+	}
+	if b := d.Blocks[1]; b.Kind != HTML || !b.HTMLDetails || b.Summary.Plain() != "More" || b.Text.Plain() != "Body with key." {
+		t.Errorf("expanded details: %+v", b)
+	}
+	unsafe := Parse("<script>alert(1)</script>\n").Blocks[0]
+	if unsafe.Kind != HTML || !strings.Contains(unsafe.Text.Plain(), "<script>") {
+		t.Errorf("unknown HTML must remain visible source: %+v", unsafe)
 	}
 }

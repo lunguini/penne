@@ -29,6 +29,12 @@ type paneTab struct {
 	// mdScroll, instead of its source.
 	rendered bool
 	mdScroll glide
+	mdAcross map[int]mdBlockScroll // code fences and tables, by source line
+}
+
+type mdBlockScroll struct {
+	at    int
+	wheel float64
 }
 
 // tabIndex is path's tab, or -1.
@@ -330,7 +336,9 @@ func (s *State) dragTab(m flatte.MouseEvent) {
 	t := s.activeTabs()[g.at]
 	s.setActiveTabs(slices.Delete(s.activeTabs(), g.at, g.at+1))
 	s.setActiveTabs(slices.Insert(s.activeTabs(), to, t))
-	pane.shown = slices.Index(pane.tabs, shown)
+	pane.shown = slices.IndexFunc(pane.tabs, func(tab paneTab) bool {
+		return tab.path == shown.path && tab.terminal == shown.terminal
+	})
 	g.at = to
 	s.tabRects = s.tabRects[:0] // stale until the next layout
 }

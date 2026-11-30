@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"image"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -21,29 +22,30 @@ import (
 
 // deps are the external services and paths this app instance uses.
 type deps struct {
-	stateDir       func() (string, error)
-	configPath     func() (string, error)
-	settingsPath   func() (string, error)
-	panicLogDir    func() (string, error)
-	startTerm      func([]string, string, []string, int, int, *term.Queue) (*term.Proc, error)
-	zmxPath        func() string // zmx on PATH ("": not installed)
-	listSessions   func(context.Context, string) (map[string]zmx.Session, error)
-	killSession    func(zmxPath, name string) (bool, error) // ends a session nobody else is attached to
-	listBranches   func(context.Context, string) (vcs.BranchState, error)
-	listenAgents   func() (receiver, error)
-	listAgents     func(context.Context, string) ([]agent.Listed, error)
-	processParents func(context.Context) map[int]int
-	placeOf        func(context.Context, string) (string, string, error)
-	homeDir        func() (string, error)
-	newWorktree    func(context.Context, string) (string, string, error)
-	installedFonts func() []window.FontFamily
-	openURL        func(context.Context, string) error
-	revealPath     func(context.Context, string) error
-	semCompare     func(context.Context, string, []string, []string, []diff.Op) semdiff.Result
-	readStatuses   func(context.Context, string) (string, map[string]vcs.FileState, error)
-	savePath       func(string, string, workspace.Version, workspace.FileTarget) (workspace.Saved, error)
-	moveToTrash    func(string, string) error
-	asyncFindLines int // the largest file searched synchronously
+	stateDir           func() (string, error)
+	configPath         func() (string, error)
+	settingsPath       func() (string, error)
+	panicLogDir        func() (string, error)
+	startTerm          func([]string, string, []string, int, int, *term.Queue) (*term.Proc, error)
+	zmxPath            func() string // zmx on PATH ("": not installed)
+	listSessions       func(context.Context, string) (map[string]zmx.Session, error)
+	killSession        func(zmxPath, name string) (bool, error) // ends a session nobody else is attached to
+	listBranches       func(context.Context, string) (vcs.BranchState, error)
+	listenAgents       func() (receiver, error)
+	listAgents         func(context.Context, string) ([]agent.Listed, error)
+	processParents     func(context.Context) map[int]int
+	placeOf            func(context.Context, string) (string, string, error)
+	homeDir            func() (string, error)
+	newWorktree        func(context.Context, string) (string, string, error)
+	installedFonts     func() []window.FontFamily
+	fetchMarkdownImage func(context.Context, string) (image.Image, error)
+	openURL            func(context.Context, string) error
+	revealPath         func(context.Context, string) error
+	semCompare         func(context.Context, string, []string, []string, []diff.Op) semdiff.Result
+	readStatuses       func(context.Context, string) (string, map[string]vcs.FileState, error)
+	savePath           func(string, string, workspace.Version, workspace.FileTarget) (workspace.Saved, error)
+	moveToTrash        func(string, string) error
+	asyncFindLines     int // the largest file searched synchronously
 }
 
 func defaultDeps() deps {
@@ -67,24 +69,25 @@ func defaultDeps() deps {
 		startTerm: func(argv []string, dir string, env []string, cols, rows int, in *term.Queue) (*term.Proc, error) {
 			return term.Start(term.Spec{Argv: argv, Dir: dir, Env: env, Cols: cols, Rows: rows}, in)
 		},
-		zmxPath:        zmx.Path,
-		listSessions:   zmx.List,
-		killSession:    zmx.KillUnshared,
-		listBranches:   vcs.ListBranches,
-		listenAgents:   func() (receiver, error) { return agent.Listen() },
-		listAgents:     agent.List,
-		processParents: agent.Parents,
-		placeOf:        vcs.Place,
-		homeDir:        os.UserHomeDir,
-		newWorktree:    agent.NewWorktree,
-		installedFonts: window.FontFamilies,
-		openURL:        defaultURLOpener(),
-		revealPath:     defaultRevealer(),
-		semCompare:     semdiff.Compare,
-		readStatuses:   vcs.Statuses,
-		savePath:       workspace.SavePath,
-		moveToTrash:    workspace.MoveToTrash,
-		asyncFindLines: 20_000,
+		zmxPath:            zmx.Path,
+		listSessions:       zmx.List,
+		killSession:        zmx.KillUnshared,
+		listBranches:       vcs.ListBranches,
+		listenAgents:       func() (receiver, error) { return agent.Listen() },
+		listAgents:         agent.List,
+		processParents:     agent.Parents,
+		placeOf:            vcs.Place,
+		homeDir:            os.UserHomeDir,
+		newWorktree:        agent.NewWorktree,
+		installedFonts:     window.FontFamilies,
+		fetchMarkdownImage: readRemoteMarkdownImage,
+		openURL:            defaultURLOpener(),
+		revealPath:         defaultRevealer(),
+		semCompare:         semdiff.Compare,
+		readStatuses:       vcs.Statuses,
+		savePath:           workspace.SavePath,
+		moveToTrash:        workspace.MoveToTrash,
+		asyncFindLines:     20_000,
 	}
 }
 

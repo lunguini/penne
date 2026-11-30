@@ -231,6 +231,8 @@ func (v paneView) editorPane(g bool, p *theme.Palette) layout.Node {
 		body = layout.Row{NodeBase: layout.NodeBase{W: layout.Grow(1), H: layout.Grow(1)}, Children: []layout.Node{body, v.editorBar()}}
 	case dv != nil && !dv.loading && dv.err == nil:
 		body = layout.Row{NodeBase: layout.NodeBase{W: layout.Grow(1), H: layout.Grow(1)}, Children: []layout.Node{body, v.diffScrollBar(dv)}}
+	case v.rendered():
+		body = layout.Row{NodeBase: layout.NodeBase{W: layout.Grow(1), H: layout.Grow(1)}, Children: []layout.Node{body, v.markdownBar()}}
 	}
 	kids = append(kids, body)
 	if g && (dv != nil && !dv.loading && dv.err == nil || dv == nil && code) {

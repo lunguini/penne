@@ -1,17 +1,22 @@
 package app
 
 import (
+	"bytes"
 	"context"
 	"image"
 	_ "image/gif" // pictures a README may show
 	_ "image/jpeg"
 	_ "image/png"
+	"io"
+	"math"
+	"net/http"
 	"net/url"
 	"os"
 	"path"
 	"path/filepath"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/lunguini/flatte"
 	"github.com/lunguini/flatte/flatui/kit"
@@ -29,6 +34,7 @@ import (
 const (
 	idMarkdownView    = "md.view"
 	idMarkdownContent = "md.content"
+	idMarkdownBar     = "md.bar"
 	idMarkdownToggle  = "md.toggle"
 	markdownPrefix    = "md:" // the rendered nodes' IDs: markdown.LinkPrefix, HeadingPrefix
 	actFollowLink     = "md.follow"
@@ -40,7 +46,7 @@ type mdDoc struct {
 	doc     markdown.Doc
 }
 
-// mdImage is a local picture a rendered file shows: loading, loaded (img),
+// mdImage is a picture a rendered file shows: loading, loaded (img),
 // or failed (nil once done).
 type mdImage struct {
 	img  image.Image
@@ -101,8 +107,8 @@ func (s *State) markdownItem() flatte.MenuItem {
 	return item
 }
 
-// ShowRendered shows the open Markdown file rendered, its pictures read
-// now (a snapshot draws one frame, before any would load).
+// ShowRendered shows the open Markdown file rendered and reads its local
+// pictures now. Remote pictures load from syncMarkdown's loop effect.
 func (s *State) ShowRendered() {
 	if !s.canPreview() {
 		return
@@ -111,22 +117,29 @@ func (s *State) ShowRendered() {
 	f := s.currentFile().openFile
 	d := markdown.Parse(f.doc.Text().String())
 	s.mdDocs = map[string]*mdDoc{f.path: {version: f.doc.Version(), doc: d}}
-	s.readMarkdownImages(f.path, d.Blocks)
+	s.readMarkdownImagesDoc(f.path, d)
 }
 
 func (s *State) readMarkdownImages(file string, bs []markdown.Block) {
 	for _, b := range bs {
-		if abs, ok := s.markdownImagePath(file, b.Src); b.Kind == markdown.Image && ok {
-			img, _ := readImage(abs)
+		if key, remote, ok := s.markdownImageKey(file, b.Src); b.Kind == markdown.Image && ok && !remote {
+			img, _ := readImage(key)
 			if s.mdImages == nil {
 				s.mdImages = map[string]*mdImage{}
 			}
-			s.mdImages[abs] = &mdImage{img: img, done: true}
+			s.mdImages[key] = &mdImage{img: img, done: true}
 		}
 		s.readMarkdownImages(file, b.Blocks)
 		for _, it := range b.Items {
 			s.readMarkdownImages(file, it.Blocks)
 		}
+	}
+}
+
+func (s *State) readMarkdownImagesDoc(file string, d markdown.Doc) {
+	s.readMarkdownImages(file, d.Blocks)
+	for _, note := range d.Footnotes {
+		s.readMarkdownImages(file, note.Blocks)
 	}
 }
 
@@ -140,7 +153,7 @@ func (s *State) markdownDoc(f *openFile) markdown.Doc {
 }
 
 // syncMarkdown keeps every rendered tab's parse current and starts
-// loading the local pictures it shows (Handle runs it after each event,
+// loading the pictures it shows (Handle runs it after each event,
 // so View only reads).
 func (s *State) syncMarkdown(fx flatte.Effects[State]) {
 	keep := map[string]bool{}
@@ -159,8 +172,11 @@ func (s *State) syncMarkdown(fx flatte.Effects[State]) {
 			d = &mdDoc{version: f.doc.Version(), doc: markdown.Parse(f.doc.Text().String())}
 			s.mdDocs[f.path] = d
 		}
-		if s.line > 0 { // a terminal shows pictures as their descriptions
+		if s.line > 0 { // a window can draw pictures; a terminal shows their descriptions
 			s.loadMarkdownImages(f.path, d.doc.Blocks, fx)
+			for _, note := range d.doc.Footnotes {
+				s.loadMarkdownImages(f.path, note.Blocks, fx)
+			}
 		}
 	}
 	for p := range s.mdDocs {
@@ -172,37 +188,78 @@ func (s *State) syncMarkdown(fx flatte.Effects[State]) {
 
 func (s *State) loadMarkdownImages(file string, bs []markdown.Block, fx flatte.Effects[State]) {
 	for _, b := range bs {
-		switch b.Kind {
-		case markdown.Image:
-			abs, ok := s.markdownImagePath(file, b.Src)
-			if !ok || s.mdImages[abs] != nil {
+		if b.Kind == markdown.Image {
+			key, remote, ok := s.markdownImageKey(file, b.Src)
+			if !ok || s.mdImages[key] != nil {
 				continue
 			}
 			if s.mdImages == nil {
 				s.mdImages = map[string]*mdImage{}
 			}
-			s.mdImages[abs] = &mdImage{}
-			flatte.Go(fx, "markdown.image", func(context.Context) (image.Image, error) { return readImage(abs) },
+			s.mdImages[key] = &mdImage{}
+			flatte.Go(fx, "markdown.image", func(ctx context.Context) (image.Image, error) {
+				if remote {
+					return s.deps.fetchMarkdownImage(ctx, key)
+				}
+				return readImage(key)
+			},
 				func(s *State, img image.Image, err error) {
-					if m := s.mdImages[abs]; m != nil {
+					if m := s.mdImages[key]; m != nil {
 						m.img, m.done = img, true
 						if err != nil {
 							m.img = nil
 						}
 					}
 				})
-		case markdown.Quote:
-			s.loadMarkdownImages(file, b.Blocks, fx)
-		case markdown.List:
-			for _, it := range b.Items {
-				s.loadMarkdownImages(file, it.Blocks, fx)
-			}
+		}
+		s.loadMarkdownImages(file, b.Blocks, fx)
+		for _, it := range b.Items {
+			s.loadMarkdownImages(file, it.Blocks, fx)
 		}
 	}
 }
 
-// maxImageBytes bounds a picture a preview reads.
-const maxImageBytes = 32 << 20
+// Image limits keep a rendered Markdown document from reading unbounded data.
+const (
+	maxImageBytes       = 32 << 20
+	maxRemoteImageBytes = 16 << 20
+	remoteImageTimeout  = 10 * time.Second
+)
+
+func readRemoteMarkdownImage(ctx context.Context, src string) (image.Image, error) {
+	u, err := url.Parse(src)
+	if err != nil || u.Host == "" || !strings.EqualFold(u.Scheme, "http") && !strings.EqualFold(u.Scheme, "https") {
+		return nil, os.ErrInvalid
+	}
+	u.Scheme = strings.ToLower(u.Scheme)
+	ctx, cancel := context.WithTimeout(ctx, remoteImageTimeout)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u.String(), http.NoBody)
+	if err != nil {
+		return nil, err
+	}
+	resp, err := (&http.Client{Timeout: remoteImageTimeout}).Do(req)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	return decodeRemoteMarkdownImage(resp)
+}
+
+func decodeRemoteMarkdownImage(resp *http.Response) (image.Image, error) {
+	if resp.StatusCode < http.StatusOK || resp.StatusCode >= http.StatusMultipleChoices || resp.ContentLength > maxRemoteImageBytes {
+		return nil, os.ErrInvalid
+	}
+	data, err := io.ReadAll(io.LimitReader(resp.Body, maxRemoteImageBytes+1))
+	if err != nil {
+		return nil, err
+	}
+	if len(data) > maxRemoteImageBytes {
+		return nil, os.ErrInvalid
+	}
+	img, _, err := image.Decode(bytes.NewReader(data))
+	return img, err
+}
 
 func readImage(abs string) (image.Image, error) {
 	fi, err := os.Stat(abs)
@@ -237,6 +294,28 @@ func (s *State) markdownImagePath(file, src string) (string, bool) {
 	return filepath.Join(filepath.Dir(s.copyPath(file)), filepath.FromSlash(src)), true
 }
 
+func (s *State) markdownImageKey(file, src string) (key string, remote, ok bool) {
+	if src == "" {
+		return "", false, false
+	}
+	u, err := url.Parse(src)
+	if err == nil && u.Scheme != "" {
+		switch strings.ToLower(u.Scheme) {
+		case "http", "https":
+			if u.Host == "" {
+				return "", false, false
+			}
+			u.Scheme = strings.ToLower(u.Scheme)
+			u.Fragment, u.RawFragment = "", ""
+			return u.String(), true, true
+		default:
+			return "", false, false
+		}
+	}
+	abs, ok := s.markdownImagePath(file, src)
+	return abs, false, ok
+}
+
 // markdownBody is the rendered view of v's file.
 func (v paneView) markdownBody(g bool, p *theme.Palette) layout.Node {
 	s, f := v.state, v.file
@@ -246,6 +325,9 @@ func (v paneView) markdownBody(g bool, p *theme.Palette) layout.Node {
 	o := markdown.Options{
 		Graphical: g, Palette: p, ID: v.id(markdownPrefix),
 		WidthPoints: s.pointRects[v.id(idMarkdownView)].W,
+		OffsetX: func(line int) int {
+			return t.mdAcross[line].at
+		},
 		Code: func(lines []string, spans [][]syntax.Span) string {
 			out := make([]string, len(lines))
 			for i, l := range lines {
@@ -258,8 +340,8 @@ func (v paneView) markdownBody(g bool, p *theme.Palette) layout.Node {
 			return strings.Join(out, "\n")
 		},
 		Image: func(src string) image.Image {
-			abs, ok := s.markdownImagePath(f.path, src)
-			if m := s.mdImages[abs]; ok && m != nil {
+			key, _, ok := s.markdownImageKey(f.path, src)
+			if m := s.mdImages[key]; ok && m != nil {
 				return m.img
 			}
 			return nil
@@ -275,6 +357,20 @@ func (v paneView) markdownBody(g bool, p *theme.Palette) layout.Node {
 			markdown.Render(s.markdownDoc(f.openFile), o),
 		}},
 	}, glide{at: v.markdownPlace(t.mdScroll.at)})
+}
+
+func (v paneView) markdownBar() layout.Node {
+	return v.state.markdownBarAt(v)
+}
+
+func (s *State) markdownBarAt(v paneView) layout.ScrollBar {
+	visible, total := s.glideLines(v.id(idMarkdownView), v.id(idMarkdownContent))
+	return layout.ScrollBar{
+		NodeBase: layout.NodeBase{ID: v.id(idMarkdownBar)},
+		Offset:   int(math.Floor(v.pane.shownTab().mdScroll.at)),
+		Visible:  max(int(math.Ceil(visible)), 1),
+		Total:    max(int(math.Ceil(total)), 1),
+	}
 }
 
 // markdownPlace is at within v's rendered text as last laid out; before
@@ -311,7 +407,7 @@ func (v paneView) markdownToggle() layout.Node {
 // markdownID reports an ID in a rendered view, any pane's.
 func markdownID(id string) bool {
 	_, base, _ := paneOf(id)
-	return base == idMarkdownView || base == idMarkdownContent || strings.HasPrefix(base, markdownPrefix)
+	return base == idMarkdownView || base == idMarkdownContent || base == idMarkdownBar || strings.HasPrefix(base, markdownPrefix)
 }
 
 // overMarkdown reports a target in a rendered view, and which pane's.
@@ -320,7 +416,7 @@ func (s *State) overMarkdown(target string) (int, string, bool) {
 	if !other {
 		i = s.pane
 	}
-	if base != idMarkdownView && base != idMarkdownContent && !strings.HasPrefix(base, markdownPrefix) {
+	if base != idMarkdownView && base != idMarkdownContent && base != idMarkdownBar && !strings.HasPrefix(base, markdownPrefix) {
 		return 0, "", false
 	}
 	if i < 0 || i >= len(s.panes) || !s.paneView(i).rendered() {
@@ -346,10 +442,30 @@ func (s *State) mouseMarkdown(m flatte.MouseEvent, fx flatte.Effects[State]) boo
 	}
 	switch m.Button {
 	case flatte.MouseWheelUp, flatte.MouseWheelDown:
+		if m.Mod.Contains(flatte.ModShift) {
+			if line, ok := s.markdownBlockAt(i, base, m); ok {
+				s.scrollMarkdownBlock(i, line, m)
+				return true
+			}
+		}
 		s.glideBy(&t.mdScroll, m, prefix+idMarkdownView, prefix+idMarkdownContent)
+		return true
+	case flatte.MouseWheelLeft, flatte.MouseWheelRight:
+		if line, ok := s.markdownBlockAt(i, base, m); ok {
+			s.scrollMarkdownBlock(i, line, m)
+		}
 		return true
 	case flatte.MouseLeft:
 		if m.Action != flatte.MousePress {
+			return true
+		}
+		if base == idMarkdownBar {
+			s.focus.Select(int(PaneEditor))
+			s.barDrag = true
+			s.scrollToMarkdownBar(i, m)
+			if i != s.pane {
+				s.activatePane(i)
+			}
 			return true
 		}
 		if i != s.pane {
@@ -362,6 +478,118 @@ func (s *State) mouseMarkdown(m flatte.MouseEvent, fx flatte.Effects[State]) boo
 		return true
 	}
 	return false
+}
+
+func markdownBlockLine(base string) (int, bool) {
+	suffix := strings.TrimPrefix(base, markdownPrefix+markdown.BlockPrefix)
+	if suffix == base || strings.Contains(suffix, ":") {
+		return 0, false
+	}
+	line, err := strconv.Atoi(suffix)
+	return line, err == nil
+}
+
+func (s *State) markdownBlockAt(i int, base string, m flatte.MouseEvent) (int, bool) {
+	if line, ok := markdownBlockLine(base); ok {
+		return line, true
+	}
+	v := s.paneView(i)
+	prefix := v.id(markdownPrefix + markdown.BlockPrefix)
+	x, y := float64(m.X), float64(m.Y)
+	if m.HasPrecise {
+		x, y = m.Point()
+	}
+	for id, r := range s.rects {
+		if !strings.HasPrefix(id, prefix) || strings.Contains(strings.TrimPrefix(id, prefix), ":") {
+			continue
+		}
+		if x < float64(r.X) || x >= float64(r.X+r.W) || y < float64(r.Y) || y >= float64(r.Y+r.H) {
+			continue
+		}
+		line, err := strconv.Atoi(strings.TrimPrefix(id, prefix))
+		if err == nil {
+			return line, true
+		}
+	}
+	return 0, false
+}
+
+func (s *State) scrollMarkdownBlock(i, line int, m flatte.MouseEvent) {
+	v := s.paneView(i)
+	blockID := v.id(markdownPrefix + markdown.BlockPrefix + strconv.Itoa(line))
+	contentID := v.id(markdownPrefix + markdown.BlockContentPrefix + strconv.Itoa(line))
+	view, content := s.rects[blockID], s.rects[contentID]
+	if view.W <= 0 {
+		return
+	}
+	t := s.panes[i].shownTabRef()
+	if t.mdAcross == nil {
+		t.mdAcross = map[int]mdBlockScroll{}
+	}
+	state := t.mdAcross[line]
+	n := m.ScrollLines()
+	switch m.Button {
+	case flatte.MouseWheelLeft, flatte.MouseWheelRight:
+		if !m.HasPrecise {
+			n *= wheelCols
+		}
+	case flatte.MouseWheelUp, flatte.MouseWheelDown:
+		if !m.HasPrecise {
+			n *= lineCols
+		}
+	}
+	state.wheel += n
+	step := int(state.wheel)
+	state.wheel -= float64(step)
+	state.at = across(state.at, step, view.W, max(content.W, view.W))
+	state.at = min(state.at, max(content.W-view.W, 0))
+	t.mdAcross[line] = state
+}
+
+func (s *State) scrollToMarkdownBar(i int, m flatte.MouseEvent) {
+	v := s.paneView(i)
+	id := s.markdownLayoutID(v, idMarkdownBar)
+	r, ok := s.rects[id]
+	if (!ok || r.H <= 0) && m.TargetRect.H > 0 {
+		r = m.TargetRect
+	}
+	if r.H <= 0 {
+		return
+	}
+	viewID := s.markdownLayoutID(v, idMarkdownView)
+	contentID := s.markdownLayoutID(v, idMarkdownContent)
+	visible, total := s.glideLines(viewID, contentID)
+	bar := layout.ScrollBar{
+		Offset:  int(math.Floor(v.pane.shownTab().mdScroll.at)),
+		Visible: max(int(math.Ceil(visible)), 1),
+		Total:   max(int(math.Ceil(total)), 1),
+	}
+	if !m.HasPrecise {
+		v.pane.shownTabRef().mdScroll.at = float64(bar.OffsetAt(m.Y-r.Y, r.H))
+	} else {
+		_, y := m.Point()
+		at := (y-float64(r.Y))/float64(r.H)*total - visible/2
+		v.pane.shownTabRef().mdScroll.at = min(max(at, 0), max(total-visible, 0))
+	}
+	v.pane.shownTabRef().mdScroll.at = s.clampGlide(v.pane.shownTabRef().mdScroll.at, viewID, contentID)
+}
+
+func (s *State) markdownLayoutID(v paneView, base string) string {
+	id := v.id(base)
+	if _, ok := s.rects[id]; ok {
+		return id
+	}
+	if _, ok := s.pointRects[id]; ok {
+		return id
+	}
+	other := paneID(v.index) + base
+	if _, ok := s.rects[other]; ok {
+		return other
+	}
+	if _, ok := s.pointRects[other]; ok {
+		return other
+	}
+	return id
 }
 
 // followMarkdownLinks opens a clicked text's link; a text with several

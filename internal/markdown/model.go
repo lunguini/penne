@@ -1,8 +1,8 @@
 // Package markdown reads Markdown (CommonMark with GitHub's tables, task
-// lists, strikethrough and bare links) into a small block model, and draws
-// that model as a layout tree. Both steps are pure: the app keeps the model
-// for the text it was parsed from and draws it again at any width or
-// appearance.
+// lists, strikethrough, bare links and footnotes) into a small block model,
+// and draws that model as a layout tree. Both steps are pure: the app keeps
+// the model for the text it was parsed from and draws it again at any width
+// or appearance.
 package markdown
 
 import (
@@ -28,11 +28,12 @@ const (
 	Heading
 	List
 	Quote
+	Alert
 	Code
 	Table
 	Rule
 	Image // a paragraph that is only an image
-	HTML  // raw HTML, shown as its source
+	HTML  // raw HTML, safely simplified or shown as its source
 )
 
 // Style is a span's emphasis, as bits.
@@ -42,7 +43,9 @@ const (
 	Bold Style = 1 << iota
 	Italic
 	Strike
-	Mono // inline code
+	Mono   // inline code
+	Small  // a footnote reference
+	Subtle // visible source the renderer does not interpret
 )
 
 // Span is a run of inline text in one style. Link is its destination
@@ -58,6 +61,7 @@ type Span struct {
 type Inline struct {
 	Spans []Span
 	Links int
+	Refs  []string // footnote reference anchors inside this text
 }
 
 // Plain is the text without its styles.
@@ -100,7 +104,10 @@ type Block struct {
 	Start   int // the first number of an ordered list
 	Tight   bool
 
-	Blocks []Block // Quote
+	Blocks      []Block // Quote, Alert, or HTML details
+	Alert       string  // Alert: NOTE, TIP, IMPORTANT, WARNING or CAUTION
+	Summary     Inline  // HTML details: its expanded summary
+	HTMLDetails bool
 
 	Lang  string          // Code: the fence's language ("": none)
 	Lines []string        // Code, HTML
@@ -116,24 +123,33 @@ type Block struct {
 // Doc is a parsed document. Links lists, per linked text, the
 // destinations it holds, in order.
 type Doc struct {
-	Blocks []Block
-	Links  [][]string
+	Blocks    []Block
+	Links     [][]string
+	Footnotes []Footnote
 }
 
-var md = goldmark.New(goldmark.WithExtensions(extension.GFM))
+// Footnote is a numbered note placed after the document's blocks.
+type Footnote struct {
+	Index  int
+	Blocks []Block
+}
+
+var md = goldmark.New(goldmark.WithExtensions(extension.GFM, extension.Footnote))
 
 // Parse reads src into a Doc, with fenced code highlighted.
 func Parse(src string) Doc {
 	b := []byte(src)
 	root := md.Parser().Parse(text.NewReader(b))
 	p := parser{src: b, slugs: map[string]int{}}
-	return Doc{Blocks: p.blocks(root), Links: p.links}
+	blocks := p.blocks(root)
+	return Doc{Blocks: blocks, Links: p.links, Footnotes: p.footnotes}
 }
 
 type parser struct {
-	src   []byte
-	links [][]string
-	slugs map[string]int
+	src       []byte
+	links     [][]string
+	slugs     map[string]int
+	footnotes []Footnote
 }
 
 func (p *parser) blocks(parent gast.Node) []Block {
@@ -165,6 +181,9 @@ func (p *parser) block(n gast.Node) (Block, bool) {
 		}
 	case *gast.Blockquote:
 		b.Kind, b.Blocks = Quote, p.blocks(n)
+		if kind, body, ok := p.alert(b.Blocks); ok {
+			b.Kind, b.Alert, b.Blocks = Alert, kind, body
+		}
 	case *gast.FencedCodeBlock:
 		b.Kind, b.Lines = Code, p.lines(n)
 		if n.Info != nil {
@@ -176,9 +195,19 @@ func (p *parser) block(n gast.Node) (Block, bool) {
 	case *gast.ThematicBreak:
 		b.Kind = Rule
 	case *gast.HTMLBlock:
-		b.Kind, b.Lines = HTML, p.lines(n)
+		lines := p.lines(n)
 		if n.HasClosure() {
-			b.Lines = append(b.Lines, strings.TrimRight(string(n.ClosureLine.Value(p.src)), "\r\n"))
+			lines = append(lines, strings.TrimRight(string(n.ClosureLine.Value(p.src)), "\r\n"))
+		}
+		if src, alt, ok := htmlImage(strings.Join(lines, "\n")); ok {
+			b.Kind, b.Src, b.Alt = Image, src, alt
+			return b, true
+		}
+		b.Kind, b.Lines = HTML, lines
+		if summary, body, ok := htmlDetails(strings.Join(lines, "\n")); ok {
+			b.HTMLDetails, b.Summary, b.Text = true, p.htmlInline(summary), p.htmlInline(body)
+		} else {
+			b.Text = p.htmlInline(strings.Join(lines, "\n"))
 		}
 	case *east.Table:
 		b.Kind = Table
@@ -196,6 +225,13 @@ func (p *parser) block(n gast.Node) (Block, bool) {
 				b.Rows = append(b.Rows, cells)
 			}
 		}
+	case *east.FootnoteList:
+		for fn := n.FirstChild(); fn != nil; fn = fn.NextSibling() {
+			if note, ok := fn.(*east.Footnote); ok {
+				p.footnotes = append(p.footnotes, Footnote{Index: note.Index, Blocks: p.blocks(note)})
+			}
+		}
+		return Block{}, false
 	default:
 		return Block{}, false
 	}
@@ -212,6 +248,223 @@ func alignOf(a east.Alignment) Align {
 		return AlignRight
 	}
 	return AlignNone
+}
+
+func (p *parser) alert(blocks []Block) (string, []Block, bool) {
+	if len(blocks) == 0 || blocks[0].Kind != Paragraph {
+		return "", blocks, false
+	}
+	plain := blocks[0].Text.Plain()
+	trimmed := strings.TrimLeft(plain, " \t")
+	fields := strings.Fields(trimmed)
+	if len(fields) == 0 {
+		return "", blocks, false
+	}
+	kind := strings.ToUpper(fields[0])
+	switch kind {
+	case "[!NOTE]", "[!TIP]", "[!IMPORTANT]", "[!WARNING]", "[!CAUTION]":
+	default:
+		return "", blocks, false
+	}
+	blocks[0].Text = dropInlinePrefix(blocks[0].Text, fields[0])
+	if blocks[0].Text.Plain() == "" {
+		blocks = blocks[1:]
+	}
+	return strings.Trim(kind, "[]!"), blocks, true
+}
+
+func dropInlinePrefix(in Inline, prefix string) Inline {
+	plain := in.Plain()
+	trimmed := strings.TrimLeft(plain, " \t")
+	if !strings.HasPrefix(trimmed, prefix) {
+		return in
+	}
+	left := len(plain) - len(trimmed) + len(prefix)
+	spans := make([]Span, 0, len(in.Spans))
+	for _, sp := range in.Spans {
+		if left >= len(sp.Text) {
+			left -= len(sp.Text)
+			continue
+		}
+		if left > 0 {
+			sp.Text = sp.Text[left:]
+			left = 0
+		}
+		spans = append(spans, sp)
+	}
+	for i := range spans {
+		spans[i].Text = strings.TrimLeft(spans[i].Text, " \t")
+		if spans[i].Text != "" {
+			spans = spans[i:]
+			break
+		}
+	}
+	in.Spans = spans
+	return in
+}
+
+func footnoteRef(index, ref int) string {
+	return "fnref-" + strconv.Itoa(index) + "-" + strconv.Itoa(ref)
+}
+
+func (p *parser) htmlInline(src string) Inline {
+	var w spanWriter
+	p.writeHTML(src, 0, "", &w)
+	return Inline{Spans: w.spans, Links: -1}
+}
+
+func (p *parser) writeHTML(src string, style Style, link string, w *spanWriter) {
+	for src != "" {
+		at := strings.IndexByte(src, '<')
+		if at < 0 {
+			w.add(src, style, link)
+			return
+		}
+		w.add(src[:at], style, link)
+		src = src[at:]
+		end := strings.IndexByte(src, '>')
+		if end < 0 {
+			w.add(src, style|Subtle|Mono, link)
+			return
+		}
+		raw := src[:end+1]
+		src = src[end+1:]
+		name, closing, attrs, ok := parseHTMLTag(raw)
+		if !ok {
+			w.add(raw, style|Subtle|Mono, link)
+			continue
+		}
+		switch name {
+		case "br":
+			if !closing {
+				w.add("\n", style, link)
+			}
+		case "img":
+			if alt := htmlImageAlt(attrs); !closing && alt != "" {
+				w.add(alt, style, link)
+			}
+		case "kbd", "sub", "sup", "details", "summary":
+			// These tags only mark the plain text between them.
+		default:
+			w.add(raw, style|Subtle|Mono, link)
+		}
+	}
+}
+
+func htmlImageAlt(attrs map[string]string) string {
+	if alt := strings.TrimSpace(attrs["alt"]); alt != "" {
+		return alt
+	}
+	if src := strings.TrimSpace(attrs["src"]); src != "" {
+		return src
+	}
+	return "image"
+}
+
+func htmlImage(src string) (string, string, bool) {
+	raw := strings.TrimSpace(src)
+	name, closing, attrs, ok := parseHTMLTag(raw)
+	if !ok || name != "img" || closing || attrs["src"] == "" {
+		return "", "", false
+	}
+	return attrs["src"], htmlImageAlt(attrs), true
+}
+
+func htmlDetails(src string) (string, string, bool) {
+	lower := strings.ToLower(src)
+	start := strings.Index(lower, "<details")
+	close := strings.LastIndex(lower, "</details>")
+	if start < 0 || close < 0 {
+		return "", "", false
+	}
+	open := strings.IndexByte(lower[start:], '>')
+	if open < 0 {
+		return "", "", false
+	}
+	innerStart := start + open + 1
+	inner := src[innerStart:close]
+	innerLower := lower[innerStart:close]
+	summaryTagStart := strings.Index(innerLower, "<summary")
+	if summaryTagStart < 0 {
+		return "", "", false
+	}
+	summaryOpen := strings.IndexByte(innerLower[summaryTagStart:], '>')
+	if summaryOpen < 0 {
+		return "", "", false
+	}
+	summaryTextStart := summaryTagStart + summaryOpen + 1
+	summaryClose := strings.Index(innerLower[summaryTextStart:], "</summary>")
+	if summaryClose < 0 {
+		return "", "", false
+	}
+	summary := strings.TrimSpace(inner[summaryTextStart : summaryTextStart+summaryClose])
+	bodyEnd := summaryTextStart + summaryClose + len("</summary>")
+	body := strings.TrimSpace(inner[:summaryTagStart] + inner[bodyEnd:])
+	return summary, body, true
+}
+
+func parseHTMLTag(raw string) (name string, closing bool, attrs map[string]string, ok bool) {
+	if len(raw) < 3 || raw[0] != '<' || raw[len(raw)-1] != '>' {
+		return "", false, nil, false
+	}
+	inner := strings.TrimSpace(raw[1 : len(raw)-1])
+	if strings.HasPrefix(inner, "!") || strings.HasPrefix(inner, "?") {
+		return "", false, nil, false
+	}
+	if strings.HasPrefix(inner, "/") {
+		closing, inner = true, strings.TrimSpace(inner[1:])
+	}
+	i := strings.IndexFunc(inner, func(r rune) bool { return r == '/' || r == ' ' || r == '\t' || r == '\r' || r == '\n' })
+	if i < 0 {
+		name = inner
+		inner = ""
+	} else {
+		name, inner = inner[:i], inner[i:]
+	}
+	if name == "" {
+		return "", false, nil, false
+	}
+	name = strings.ToLower(name)
+	attrs = map[string]string{}
+	for inner != "" {
+		inner = strings.TrimLeft(inner, " \t\r\n/")
+		if inner == "" {
+			break
+		}
+		end := strings.IndexFunc(inner, func(r rune) bool { return r == '=' || r == ' ' || r == '\t' || r == '\r' || r == '\n' || r == '/' })
+		var key string
+		if end < 0 {
+			key, inner = inner, ""
+		} else {
+			key, inner = inner[:end], inner[end:]
+		}
+		key = strings.ToLower(key)
+		inner = strings.TrimLeft(inner, " \t\r\n")
+		value := ""
+		if strings.HasPrefix(inner, "=") {
+			inner = strings.TrimLeft(inner[1:], " \t\r\n")
+			if inner != "" && (inner[0] == '\'' || inner[0] == '"') {
+				quote := inner[0]
+				inner = inner[1:]
+				if end := strings.IndexByte(inner, quote); end >= 0 {
+					value, inner = inner[:end], inner[end+1:]
+				} else {
+					value, inner = inner, ""
+				}
+			} else {
+				end := strings.IndexFunc(inner, func(r rune) bool { return r == ' ' || r == '\t' || r == '\r' || r == '\n' || r == '/' })
+				if end < 0 {
+					value, inner = inner, ""
+				} else {
+					value, inner = inner[:end], inner[end:]
+				}
+			}
+		}
+		if key != "" {
+			attrs[key] = value
+		}
+	}
+	return name, closing, attrs, true
 }
 
 func (p *parser) item(n gast.Node) Item {
@@ -265,7 +518,7 @@ func (p *parser) lineOf(n gast.Node) int {
 func (p *parser) inline(n gast.Node) Inline {
 	var w spanWriter
 	p.walk(n, 0, "", &w)
-	in := Inline{Spans: w.spans, Links: -1}
+	in := Inline{Spans: w.spans, Links: -1, Refs: w.refs}
 	if len(w.links) > 0 {
 		in.Links = len(p.links)
 		p.links = append(p.links, w.links)
@@ -276,6 +529,7 @@ func (p *parser) inline(n gast.Node) Inline {
 type spanWriter struct {
 	spans []Span
 	links []string
+	refs  []string
 }
 
 func (w *spanWriter) add(s string, st Style, link string) {
@@ -341,10 +595,21 @@ func (p *parser) walk(n gast.Node, st Style, link string, w *spanWriter) {
 			w.add("["+alt+"]", st|Italic, link)
 		case *gast.RawHTML:
 			segs := c.Segments
+			var raw strings.Builder
 			for i := range segs.Len() {
 				seg := segs.At(i)
-				w.add(string(seg.Value(p.src)), st|Mono, link)
+				raw.Write(seg.Value(p.src))
 			}
+			p.writeHTML(raw.String(), st, link, w)
+		case *east.FootnoteLink:
+			dest := "#fn-" + strconv.Itoa(c.Index)
+			w.link(dest)
+			w.refs = append(w.refs, footnoteRef(c.Index, c.RefIndex))
+			w.add(strconv.Itoa(c.Index), st|Small, dest)
+		case *east.FootnoteBacklink:
+			dest := "#" + footnoteRef(c.Index, c.RefIndex)
+			w.link(dest)
+			w.add("↩", st, dest)
 		case *east.TaskCheckBox:
 			// The item's marker (see item).
 		default:

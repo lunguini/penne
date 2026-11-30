@@ -3,6 +3,7 @@ package markdown
 import (
 	"image"
 	"os"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -114,5 +115,98 @@ func TestRenderEmptyDocument(t *testing.T) {
 	t.Parallel()
 	if got := terminal(t, "", 40); !strings.Contains(got, "This document is empty.") {
 		t.Errorf("empty: %q", got)
+	}
+}
+
+func TestRenderWideBlocksHaveIndependentHorizontalScroll(t *testing.T) {
+	t.Parallel()
+	d := Parse("```text\n" + strings.Repeat("x", 60) + "\n```\n\n| Left | Right |\n|---|---|\n| a | b |\n")
+	n := Render(d, Options{ID: "p:", OffsetX: func(line int) int {
+		if line == d.Blocks[0].Line {
+			return 7
+		}
+		return 3
+	}})
+	var scrolls []layout.Scroll
+	collectScrolls(n, &scrolls)
+	if len(scrolls) != 2 {
+		t.Fatalf("horizontal scroll blocks: %+v", scrolls)
+	}
+	if !scrolls[0].ScrollX || scrolls[0].OffsetX != 7 || scrolls[0].ID != "p:"+BlockPrefix+strconv.Itoa(d.Blocks[0].Line) {
+		t.Errorf("code scroll: %+v", scrolls[0])
+	}
+	if !scrolls[1].ScrollX || scrolls[1].OffsetX != 3 || scrolls[1].ID != "p:"+BlockPrefix+strconv.Itoa(d.Blocks[1].Line) {
+		t.Errorf("table scroll: %+v", scrolls[1])
+	}
+}
+
+func TestRenderFootnoteAnchorsAndBacklink(t *testing.T) {
+	t.Parallel()
+	d := Parse("Note[^a].\n\n[^a]: Details.\n")
+	n := Render(d, Options{Graphical: true, ID: "p:"})
+	_, rects := layout.SolveAndCompose(n, 40, 20)
+	for _, id := range []string{"p:" + HeadingPrefix + "fn-1", "p:" + HeadingPrefix + "fnref-1-0"} {
+		if r, ok := rects[id]; !ok || r.W == 0 {
+			t.Errorf("%s not laid out: %v", id, rects)
+		}
+	}
+	if got := terminal(t, "Note[^a].\n\n[^a]: Details.\n", 40); !strings.Contains(got, "1") || !strings.Contains(got, "Details.") || !strings.Contains(got, "↩") {
+		t.Errorf("footnote view: %s", got)
+	}
+	var labels []layout.Label
+	collectLabels(n, &labels)
+	smallLink := false
+	for _, label := range labels {
+		for _, run := range label.Runs {
+			if run.Text == "1" && run.Style.Size == 10 && run.Style.Color == layout.ColorAccent && run.Style.Underline {
+				smallLink = true
+			}
+		}
+	}
+	if !smallLink {
+		t.Error("footnote reference is not a small accent link")
+	}
+}
+
+func TestRenderAlertUsesSemanticThemeRoles(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct {
+		kind  string
+		title string
+		role  layout.TextColor
+	}{{"NOTE", "Note", layout.ColorInfo}, {"TIP", "Tip", layout.ColorSuccess}, {"IMPORTANT", "Important", layout.ColorAccent}, {"WARNING", "Warning", layout.ColorWarning}, {"CAUTION", "Caution", layout.ColorDanger}} {
+		t.Run(c.kind, func(t *testing.T) {
+			n := Render(Parse("> [!"+c.kind+"]\n> Careful.\n"), Options{Graphical: true})
+			var labels []layout.Label
+			collectLabels(n, &labels)
+			for _, l := range labels {
+				if l.Text == c.title && l.Style.Color == c.role && l.Style.Bold {
+					return
+				}
+			}
+			t.Fatalf("%s title has no semantic color role: %+v", c.title, labels)
+		})
+	}
+}
+
+func collectScrolls(n layout.Node, out *[]layout.Scroll) {
+	if s, ok := n.(layout.Scroll); ok {
+		*out = append(*out, s)
+	}
+	if c, ok := n.(interface{ GetChildren() []layout.Node }); ok {
+		for _, child := range c.GetChildren() {
+			collectScrolls(child, out)
+		}
+	}
+}
+
+func collectLabels(n layout.Node, out *[]layout.Label) {
+	if l, ok := n.(layout.Label); ok {
+		*out = append(*out, l)
+	}
+	if c, ok := n.(interface{ GetChildren() []layout.Node }); ok {
+		for _, child := range c.GetChildren() {
+			collectLabels(child, out)
+		}
 	}
 }

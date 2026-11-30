@@ -28,6 +28,7 @@ func main() {
 	open := flag.String("open", "", "with -snapshot: file to show, relative to the project")
 	dark := flag.Bool("dark", true, "with -snapshot: dark theme (false: light)")
 	rendered := flag.Bool("rendered", false, "with -snapshot and -open: show the Markdown file rendered")
+	width := flag.Int("width", 0, "with -snapshot: window width (default 140, minimum 80)")
 	flag.Usage = func() {
 		fmt.Fprintln(flag.CommandLine.Output(), "usage: penne [flags] [project-dir]")
 		flag.PrintDefaults()
@@ -37,13 +38,13 @@ func main() {
 		fmt.Println("penne", version)
 		return
 	}
-	if err := run(*tui, *snapshot, *open, *dark, *rendered); err != nil {
+	if err := run(*tui, *snapshot, *open, *dark, *rendered, *width); err != nil {
 		fmt.Fprintln(os.Stderr, "penne:", err)
 		os.Exit(1)
 	}
 }
 
-func run(tui bool, snapshot, open string, dark, rendered bool) error {
+func run(tui bool, snapshot, open string, dark, rendered bool, width int) error {
 	root := "."
 	if flag.NArg() > 0 {
 		root = flag.Arg(0)
@@ -56,6 +57,9 @@ func run(tui bool, snapshot, open string, dark, rendered bool) error {
 		Title: "Penne", Width: 140, Height: 44, MinWidth: 80, MinHeight: 20,
 		Autosave: "penne.main", HideTitleBar: true, TitleBarHeight: app.TitleBarPoints,
 		Fonts: fonts.Files(), // the default code and terminal font, shipped
+	}
+	if snapshot != "" && width > 0 {
+		opts.Width = max(width, opts.MinWidth)
 	}
 	if snapshot != "" {
 		th := window.Dark()

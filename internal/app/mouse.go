@@ -128,7 +128,9 @@ func (s *State) mouseMotion(m flatte.MouseEvent) {
 	case s.barXDrag:
 		s.scrollToBarX(m)
 	case s.barDrag:
-		if dv := s.shownDiff(); dv != nil {
+		if s.previewShown() {
+			s.scrollToMarkdownBar(s.pane, m)
+		} else if dv := s.shownDiff(); dv != nil {
 			s.diffToBar(dv, m)
 		} else {
 			s.scrollToBar(m)

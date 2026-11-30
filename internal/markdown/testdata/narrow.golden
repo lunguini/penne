@@ -21,18 +21,42 @@
 
       and a deeper one
 
+    Tip
+    Keep the useful bits
+    close.
+
+  This preview has a
+  [source note]1.
+
    func main() {
        println("hi")
    }
 
-  Name    Count
-  ─────────────
-  apples     12
-  pears       3
+  Name
+  ────────────────────────
+  apples
+  pears   A deliberately w
 
   ────────────────────────
 
   ▣ Logo
 
+    Keyboard
+    Use ⌘ with H2O.
+
+    This block is expanded
+    in the preview.
+
+  <div>Unknown HTML stays
+  visible as subtle
+  source.</div>
+
+  ▣ HTML logo
+
   Small heading
   Text right under it.
+
+  Footnotes
+  [1] Footnotes keep a
+      back link to this
+      reference.↩

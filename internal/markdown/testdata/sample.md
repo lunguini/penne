@@ -16,6 +16,11 @@ A **fast** editor with *soft* wrapping, ~~old~~ `inline code` and a
 > A quote with **bold**
 > > and a deeper one
 
+> [!TIP]
+> Keep the useful bits close.
+
+This preview has a [source note][^source].
+
 ```go
 func main() {
 	println("hi")
@@ -25,11 +30,23 @@ func main() {
 | Name | Count |
 |:-----|------:|
 | apples | 12 |
-| pears | 3 |
+| pears | A deliberately wide cell that stays on one row and scrolls sideways |
 
 ---
 
 ![Logo](logo.png)
 
+<details>
+<summary>Keyboard</summary>
+Use <kbd>⌘</kbd> with H<sub>2</sub>O.<br>
+This block is expanded in the preview.
+</details>
+
+<div>Unknown HTML stays visible as subtle source.</div>
+
+<img src="logo.png" alt="HTML logo">
+
 ### Small heading
 Text right under it.
+
+[^source]: Footnotes keep a back link to this reference.

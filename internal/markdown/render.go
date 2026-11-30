@@ -2,8 +2,11 @@ package markdown
 
 import (
 	"image"
+	"image/color"
 	"strconv"
 	"strings"
+
+	"github.com/charmbracelet/x/ansi"
 
 	"github.com/lunguini/flatte/flatui/layout"
 	"github.com/lunguini/flatte/theme"
@@ -15,8 +18,10 @@ import (
 // with links ("link:" and its Doc.Links index) and a heading ("h:" and its
 // anchor).
 const (
-	LinkPrefix    = "link:"
-	HeadingPrefix = "h:"
+	LinkPrefix         = "link:"
+	HeadingPrefix      = "h:"
+	BlockPrefix        = "block:"
+	BlockContentPrefix = "block-content:"
 )
 
 // Options say how to draw a Doc.
@@ -34,6 +39,9 @@ type Options struct {
 	// Code draws a fenced block's lines with their highlight spans (nil:
 	// plain text).
 	Code func(lines []string, spans [][]syntax.Span) string
+	// OffsetX is the horizontal position, in columns, of a wide code fence
+	// or table, keyed by its source line.
+	OffsetX func(line int) int
 	// MonoFont is the family inline code is set in, in a window ("": the
 	// body font).
 	MonoFont string
@@ -49,7 +57,12 @@ const maxImagePoints = 360
 // wrapped by words.
 func Render(d Doc, o Options) layout.Node {
 	r := renderer{o: o}
-	body := layout.Col{NodeBase: layout.NodeBase{W: layout.Grow(1)}, Children: r.blocks(d.Blocks, false)}
+	children := r.blocks(d.Blocks)
+	if len(d.Footnotes) > 0 {
+		children = append(children, space(28, 1))
+		children = append(children, r.footnotes(d.Footnotes)...)
+	}
+	body := layout.Col{NodeBase: layout.NodeBase{W: layout.Grow(1)}, Children: children}
 	if len(d.Blocks) == 0 {
 		body.Children = []layout.Node{layout.Label{Text: "This document is empty.", Style: layout.TextStyle{Role: layout.TextSubtle}}}
 	}
@@ -60,15 +73,24 @@ func Render(d Doc, o Options) layout.Node {
 	}
 	return layout.Col{NodeBase: layout.NodeBase{W: layout.Grow(1)}, Children: []layout.Node{
 		space(24, 0),
-		layout.Row{NodeBase: layout.NodeBase{W: layout.Grow(1)}, Children: []layout.Node{margin(), main, margin()}},
+		layout.Row{NodeBase: layout.NodeBase{W: layout.Grow(1)}, Children: []layout.Node{margin(o), main, margin(o)}},
 		space(48, 1),
 	}}
 }
 
 const marginPoints = 32
 
-func margin() layout.Node {
-	return &layout.Spacer{NodeBase: layout.NodeBase{W: layout.Points(marginPoints).Cells(2), H: layout.Fixed(0)}}
+func margin(o Options) layout.Node {
+	w := sideMargin(o)
+	return &layout.Spacer{NodeBase: layout.NodeBase{W: layout.Points(int(w)).Cells(2), H: layout.Fixed(0)}}
+}
+
+func sideMargin(o Options) float64 {
+	w := float64(marginPoints)
+	if o.Graphical && o.WidthPoints > 0 {
+		w = min(w, max((o.WidthPoints-24)/2, 0))
+	}
+	return w
 }
 
 func grow() layout.Node {
@@ -87,11 +109,11 @@ type renderer struct {
 
 // blocks draws bs with the space between them that their kinds want
 // (tight: a tight list's items, no space between paragraphs).
-func (r renderer) blocks(bs []Block, tight bool) []layout.Node {
+func (r renderer) blocks(bs []Block) []layout.Node {
 	var out []layout.Node
 	for i, b := range bs {
 		if i > 0 {
-			if g := gapBetween(bs[i-1], b, tight); g != nil {
+			if g := gapBetween(bs[i-1], b, false); g != nil {
 				out = append(out, g)
 			}
 		}
@@ -124,6 +146,8 @@ func (r renderer) block(b Block) []layout.Node {
 		return []layout.Node{r.list(b, 0)}
 	case Quote:
 		return []layout.Node{r.blockQuote(b)}
+	case Alert:
+		return []layout.Node{r.alert(b)}
 	case Code:
 		return []layout.Node{r.code(b)}
 	case Table:
@@ -133,7 +157,10 @@ func (r renderer) block(b Block) []layout.Node {
 	case Image:
 		return []layout.Node{r.image(b)}
 	case HTML:
-		return []layout.Node{layout.Label{Text: strings.Join(b.Lines, "\n"), Style: layout.TextStyle{Role: layout.TextSubtle, Font: r.o.MonoFont}, Selectable: true}}
+		if b.HTMLDetails {
+			return []layout.Node{r.htmlDetails(b)}
+		}
+		return []layout.Node{r.text(b.Text, layout.TextStyle{Role: layout.TextSubtle, Font: r.o.MonoFont})}
 	}
 	return nil
 }
@@ -190,7 +217,11 @@ func (r renderer) text(in Inline, base layout.TextStyle) layout.Node {
 	if len(l.Runs) == 0 {
 		l.Text = " "
 	}
-	return l
+	var node layout.Node = l
+	for _, ref := range in.Refs {
+		node = layout.Col{NodeBase: layout.NodeBase{ID: r.o.ID + HeadingPrefix + ref, W: layout.Grow(1)}, Children: []layout.Node{node}}
+	}
+	return node
 }
 
 func (r renderer) spanStyle(sp Span, base layout.TextStyle) layout.TextStyle {
@@ -198,10 +229,16 @@ func (r renderer) spanStyle(sp Span, base layout.TextStyle) layout.TextStyle {
 	st.Bold = st.Bold || sp.Style&Bold != 0
 	st.Italic = st.Italic || sp.Style&Italic != 0
 	st.Strikethrough = sp.Style&Strike != 0
+	if sp.Style&Subtle != 0 {
+		st.Role = layout.TextSubtle
+	}
+	if sp.Style&Small != 0 && r.o.Graphical {
+		st.Size = 10
+	}
 	p := r.o.Palette
 	if sp.Style&Mono != 0 {
 		st.Font = r.o.MonoFont
-		if p != nil {
+		if p != nil && sp.Style&Subtle == 0 {
 			st.Fg, st.Bg = p.Syntax.String, p.CurrentLine
 		}
 	}
@@ -267,17 +304,118 @@ func (r renderer) list(b Block, depth int) layout.Node {
 func (r renderer) blockQuote(b Block) layout.Node {
 	in := r
 	in.quote = true
+	var barColor color.Color
+	if p := r.o.Palette; p != nil {
+		barColor = p.ControlBorder
+	}
+	return r.sidePanel(in.blocks(b.Blocks), barColor)
+}
+
+func (r renderer) alert(b Block) layout.Node {
+	role := alertRole(b.Alert)
+	var barColor color.Color
+	if p := r.o.Palette; p != nil {
+		barColor = alertTint(p, b.Alert)
+	}
+	title := strings.ToLower(b.Alert)
+	if title != "" {
+		title = strings.ToUpper(title[:1]) + title[1:]
+	}
+	children := []layout.Node{
+		// The side bar already marks the alert; the title says which.
+		layout.Label{Text: title, Style: layout.TextStyle{Color: role, Bold: true}},
+	}
+	children = append(children, space(4, 0))
+	children = append(children, r.blocks(b.Blocks)...)
+	return r.sidePanel(children, barColor)
+}
+
+func (r renderer) sidePanel(children []layout.Node, barColor color.Color) layout.Node {
 	bar := &layout.Spacer{NodeBase: layout.NodeBase{W: layout.Fixed(1), H: layout.Grow(1)}}
 	if r.o.Graphical {
 		bar.W = layout.Points(3)
 	}
-	if p := r.o.Palette; p != nil {
-		bar = bar.WithBackground(p.ControlBorder)
+	if barColor != nil {
+		bar = bar.WithBackground(barColor)
 	}
-	return layout.Row{NodeBase: layout.NodeBase{W: layout.Grow(1), Gap: 1}, Children: []layout.Node{
-		bar,
-		layout.Col{NodeBase: layout.NodeBase{W: layout.Grow(1), PadLeft: pick(r.o.Graphical, 1, 0)}, Children: in.blocks(b.Blocks, false)},
-	}}
+	content := layout.Col{NodeBase: layout.NodeBase{W: layout.Grow(1), PadLeft: pick(r.o.Graphical, 1, 0)}, Children: children}
+	return layout.Row{NodeBase: layout.NodeBase{W: layout.Grow(1), Gap: 1}, Children: []layout.Node{bar, content}}
+}
+
+func alertRole(kind string) layout.TextColor {
+	switch kind {
+	case "TIP":
+		return layout.ColorSuccess
+	case "IMPORTANT":
+		return layout.ColorAccent
+	case "WARNING":
+		return layout.ColorWarning
+	case "CAUTION":
+		return layout.ColorDanger
+	default:
+		return layout.ColorInfo
+	}
+}
+
+func alertTint(p *theme.Palette, kind string) color.Color {
+	switch kind {
+	case "TIP":
+		return p.Success
+	case "IMPORTANT":
+		return p.Accent
+	case "WARNING":
+		return p.Warning
+	case "CAUTION":
+		return p.Danger
+	default:
+		return p.Info
+	}
+}
+
+func (r renderer) htmlDetails(b Block) layout.Node {
+	var barColor color.Color
+	if p := r.o.Palette; p != nil {
+		barColor = p.ControlBorder
+	}
+	body := r.text(b.Text, r.base())
+	return r.sidePanel([]layout.Node{
+		layout.Label{Wrap: true, Selectable: true, Runs: []layout.Run{{Text: b.Summary.Plain(), Style: layout.TextStyle{Bold: true}}}},
+		space(4, 0),
+		body,
+	}, barColor)
+}
+
+func (r renderer) footnotes(notes []Footnote) []layout.Node {
+	out := []layout.Node{layout.Label{Text: "Footnotes", Style: layout.TextStyle{Bold: true, Color: layout.ColorSecondary}}}
+	for i, note := range notes {
+		if i > 0 {
+			out = append(out, space(6, 0))
+		}
+		body := r.blocks(note.Blocks)
+		if len(body) == 0 {
+			body = []layout.Node{layout.Label{Text: " "}}
+		}
+		out = append(out, layout.Col{NodeBase: layout.NodeBase{ID: r.o.ID + HeadingPrefix + "fn-" + strconv.Itoa(note.Index), W: layout.Grow(1)}, Children: []layout.Node{
+			layout.Row{NodeBase: layout.NodeBase{W: layout.Grow(1), Gap: 1}, Children: []layout.Node{
+				layout.Label{Text: "[" + strconv.Itoa(note.Index) + "]", Style: layout.TextStyle{Color: layout.ColorSecondary, Bold: true}},
+				layout.Col{NodeBase: layout.NodeBase{W: layout.Grow(1)}, Children: body},
+			}},
+		}})
+	}
+	return out
+}
+
+func (r renderer) scrollBlock(b Block, child layout.Node, height int) layout.Node {
+	line := strconv.Itoa(b.Line)
+	offset := 0
+	if r.o.OffsetX != nil {
+		offset = max(r.o.OffsetX(b.Line), 0)
+	}
+	content := layout.Col{NodeBase: layout.NodeBase{ID: r.o.ID + BlockContentPrefix + line}, Children: []layout.Node{child}}
+	return layout.Scroll{
+		NodeBase: layout.NodeBase{ID: r.o.ID + BlockPrefix + line, W: layout.Grow(1), H: layout.Fixed(height)},
+		ScrollX:  true, OffsetX: offset, Child: content,
+	}
 }
 
 func pick(graphical bool, window, terminal int) int {
@@ -296,7 +434,7 @@ func (r renderer) code(b Block) layout.Node {
 		text = " "
 	}
 	box := layout.Col{
-		NodeBase: layout.NodeBase{W: layout.Grow(1), Box: layout.Box{Round: true}},
+		NodeBase: layout.NodeBase{Box: layout.Box{Round: true}},
 		Children: []layout.Node{layout.Text{String: text}},
 	}
 	if p := r.o.Palette; p != nil {
@@ -305,12 +443,15 @@ func (r renderer) code(b Block) layout.Node {
 	if !r.o.Graphical {
 		box.PadLeft, box.PadRight = 1, 1
 	}
-	return box
+	height := max(len(b.Lines), 1)
+	if r.o.Graphical {
+		height += 2 // the rounded code box reserves its top and bottom border rows
+	}
+	return r.scrollBlock(b, box, height)
 }
 
-// table draws columns that keep their place on every row: at their
-// longest cell's width (within bounds) when the table fits, else sharing
-// the width in those proportions, wrapping.
+// table draws columns at their longest cell's width and lets the block's
+// horizontal Scroll show one part of a wide table at a time.
 func (r renderer) table(b Block) layout.Node {
 	cols := len(b.Head)
 	for _, row := range b.Rows {
@@ -319,7 +460,7 @@ func (r renderer) table(b Block) layout.Node {
 	widths := make([]int, cols)
 	measure := func(row []Inline) {
 		for i, c := range row {
-			widths[i] = max(widths[i], min(max(len([]rune(c.Plain())), 3), 40))
+			widths[i] = max(widths[i], max(ansi.StringWidth(c.Plain()), 3))
 		}
 	}
 	measure(b.Head)
@@ -331,7 +472,7 @@ func (r renderer) table(b Block) layout.Node {
 	for _, w := range widths {
 		total += w
 	}
-	build := func(fixed bool) layout.Node {
+	build := func() layout.Node {
 		line := func(row []Inline, head bool) layout.Node {
 			cells := make([]layout.Node, cols)
 			for i := range cols {
@@ -345,10 +486,7 @@ func (r renderer) table(b Block) layout.Node {
 				if i < len(b.Align) {
 					a = b.Align[i]
 				}
-				w := layout.Grow(float64(widths[i]))
-				if fixed {
-					w = layout.Fixed(widths[i])
-				}
+				w := layout.Fixed(widths[i])
 				cells[i] = r.cell(in, st, a, w)
 			}
 			return layout.Row{NodeBase: layout.NodeBase{W: layout.Grow(1), Gap: gap}, Children: cells}
@@ -360,23 +498,30 @@ func (r renderer) table(b Block) layout.Node {
 			}
 			out = append(out, line(row, false))
 		}
-		w := layout.Grow(1)
-		if fixed {
-			w = layout.Fixed(total)
-		}
-		return layout.Col{NodeBase: layout.NodeBase{W: w}, Children: out}
+		return layout.Col{NodeBase: layout.NodeBase{W: layout.Fixed(total)}, Children: out}
 	}
-	return layout.Fit{Preferred: build(true), Fallback: build(false)}
+	rows := len(b.Rows)
+	height := rows + 2
+	if r.o.Graphical {
+		height += max(rows-1, 0)
+	}
+	return r.scrollBlock(b, build(), height)
 }
 
 func (r renderer) cell(in Inline, st layout.TextStyle, a Align, w layout.Size) layout.Node {
-	l := r.text(in, st).(layout.Label)
-	if a == AlignNone || a == AlignLeft {
-		l.W = w
-		return l
+	n := r.text(in, st)
+	if l, ok := n.(layout.Label); ok {
+		l.Wrap, l.Truncate = false, false
+		if a == AlignNone || a == AlignLeft {
+			l.W = w
+			return l
+		}
+		n = l
 	}
-	l.Wrap, l.Truncate = false, true
-	kids := []layout.Node{grow(), l}
+	if a == AlignNone || a == AlignLeft {
+		return layout.Col{NodeBase: layout.NodeBase{W: w}, Children: []layout.Node{n}}
+	}
+	kids := []layout.Node{grow(), n}
 	if a == AlignCenter {
 		kids = append(kids, grow())
 	}
@@ -403,7 +548,7 @@ func (r renderer) image(b Block) layout.Node {
 	w, h := float64(img.Bounds().Dx()), float64(img.Bounds().Dy())
 	room := float64(maxLinePoints)
 	if r.o.WidthPoints > 0 {
-		room = min(room, r.o.WidthPoints-2*marginPoints)
+		room = min(room, max(r.o.WidthPoints-2*sideMargin(r.o), 0))
 	}
 	if room > 0 && w > room {
 		w, h = room, h*room/w

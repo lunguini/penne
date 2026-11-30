@@ -1,6 +1,7 @@
 package app
 
 import (
+	"fmt"
 	"image"
 	"image/png"
 	"os"
@@ -39,6 +40,29 @@ func TestWindowSnapshotRenders(t *testing.T) {
 	}
 }
 
+// TestWindowSnapshotRenderedMarkdownWidths covers the rendered pane in a
+// normal window and at the minimum width. It stays serial because the
+// snapshot host shares the terminal cell palette.
+func TestWindowSnapshotRenderedMarkdownWidths(t *testing.T) {
+	for _, width := range []int{140, 80} {
+		for name, th := range map[string]window.Theme{"dark": window.Dark(), "light": window.Light()} {
+			t.Run(fmt.Sprintf("%d-%s", width, name), func(t *testing.T) {
+				s := testScannedState(t, copyFixture(t), "README.md")
+				s.ShowRendered()
+				a := App(s)
+				a.Init = func(*State, flatte.Effects[State]) {}
+				img, err := window.Snapshot(a, window.Options{Width: width, Height: 44, Theme: &th}, 2)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if s.rects[idMarkdownView].W <= 0 || distinctColors(img, 64) < 3 {
+					t.Fatalf("rendered view at width %d did not lay out: %+v", width, s.rects[idMarkdownView])
+				}
+			})
+		}
+	}
+}
+
 func distinctColors(img image.Image, step int) int {
 	seen := map[[4]uint32]bool{}
 	b := img.Bounds()
@@ -71,6 +95,16 @@ func TestDesignReviewSnapshots(t *testing.T) {
 		show func(t *testing.T) *State
 	}{
 		{"main", func(t *testing.T) *State { return testScannedState(t, copyFixture(t), "cmd/demo/main.go") }},
+		{"markdown-rendered", func(t *testing.T) *State {
+			s := testScannedState(t, copyFixture(t), "README.md")
+			s.ShowRendered()
+			return s
+		}},
+		{"markdown-rendered-narrow", func(t *testing.T) *State {
+			s := testScannedState(t, copyFixture(t), "README.md")
+			s.ShowRendered()
+			return s
+		}},
 		{"settings-shortcuts", func(t *testing.T) *State {
 			s := testScannedState(t, copyFixture(t), "README.md")
 			s.openTab(settingsTab, true, flatte.Effects[State]{})
@@ -187,7 +221,11 @@ func TestDesignReviewSnapshots(t *testing.T) {
 				s := surface.show(t)
 				a := App(s)
 				a.Init = func(*State, flatte.Effects[State]) {}
-				opts := window.Options{Width: 120, Height: 44, Theme: &th}
+				width := 120
+				if surface.name == "markdown-rendered-narrow" {
+					width = 80
+				}
+				opts := window.Options{Width: width, Height: 44, Theme: &th}
 				if s.settings.cfg.Appearance.Theme != "" { // the frame's theme, as the app runs: no window theme over it
 					opts.Theme, opts.Appearance = nil, flatte.AppearanceLight
 					if theme == "dark" {
