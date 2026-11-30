@@ -1,0 +1,113 @@
+package app
+
+import (
+	"strings"
+
+	"github.com/lunguini/flatte"
+	"github.com/lunguini/flatte/flatui"
+)
+
+// settingDropdown is a setting drawn as a flatui.Select: its key (the
+// select's ID after setPrefix) and what choosing option i does, reporting
+// whether it changed the settings (they are saved then).
+type settingDropdown struct {
+	key    string
+	sel    *flatui.Select
+	chosen func(i int) bool
+}
+
+// dropdowns are the page's selects: one place handles their clicks, keys
+// and dismissal.
+func (s *State) dropdowns() []settingDropdown {
+	st := &s.settings
+	return []settingDropdown{
+		{keyKeymap, &st.keymap, s.keymapChosen},
+		{keyTheme, &st.themeChoice, s.themeChosen},
+	}
+}
+
+// dropdownClick handles a press on a dropdown's button or option, and
+// closes an open one a press elsewhere misses; it reports whether the
+// press was a dropdown's.
+func (s *State) dropdownClick(target string, fx flatte.Effects[State]) bool {
+	for _, d := range s.dropdowns() {
+		wasOpen := d.sel.IsOpen()
+		if d.sel.Click(target, setPrefix+d.key) {
+			if wasOpen && !d.sel.IsOpen() && d.chosen(d.sel.Selected()) {
+				s.saveSettings(fx)
+			}
+			s.focus.Select(int(PaneEditor))
+			return true
+		}
+		if d.sel.IsOpen() && !strings.HasPrefix(target, setPrefix+d.key+":") { // its search field keeps it open
+			d.sel.Close()
+		}
+	}
+	return false
+}
+
+// dropdownKey handles a key while a dropdown is open: Escape and Tab close
+// it, ↑ ↓ move, Enter chooses, typing searches a searchable one.
+func (s *State) dropdownKey(k flatte.KeyEvent, fx flatte.Effects[State]) bool {
+	for _, d := range s.dropdowns() {
+		if !d.sel.IsOpen() {
+			continue
+		}
+		switch k.Key {
+		case flatte.KeyEscape, flatte.KeyTab:
+			d.sel.Close()
+		case flatte.KeyUp:
+			d.sel.MoveUp()
+		case flatte.KeyDown:
+			d.sel.MoveDown()
+		case flatte.KeyEnter:
+			d.sel.Confirm()
+			if !d.sel.IsOpen() && d.chosen(d.sel.Selected()) {
+				s.saveSettings(fx)
+			}
+		default:
+			return d.sel.Edit(k)
+		}
+		return true
+	}
+	return false
+}
+
+// dismissDropdowns closes the open dropdowns a press on target misses.
+func (s *State) dismissDropdowns(target string) {
+	for _, d := range s.dropdowns() {
+		if d.sel.IsOpen() && target != setPrefix+d.key && !strings.HasPrefix(target, setPrefix+d.key+":") {
+			d.sel.Close()
+		}
+	}
+}
+
+// syncThemeChoice keeps the theme's dropdown on the settings' theme.
+func (s *State) syncThemeChoice() {
+	st := &s.settings
+	var labels []string
+	at := 0
+	cur := strings.ToLower(strings.TrimSpace(st.cfg.Appearance.Theme))
+	for i, o := range themeOptions {
+		labels = append(labels, o.label)
+		if o.value == cur {
+			at = i
+		}
+	}
+	st.themeChoice.SetOptions(labels)
+	st.themeChoice.SetSearchable(true)
+	st.themeChoice.Select(at)
+}
+
+// themeChosen applies the theme dropdown's choice when it is a change.
+func (s *State) themeChosen(i int) bool {
+	if i < 0 || i >= len(themeOptions) {
+		return false
+	}
+	a := &s.settings.cfg.Appearance
+	if v := themeOptions[i].value; v != strings.ToLower(strings.TrimSpace(a.Theme)) {
+		a.Theme = v
+		return true
+	}
+	return false
+}

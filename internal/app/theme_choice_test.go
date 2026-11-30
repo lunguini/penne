@@ -1,6 +1,7 @@
 package app
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/lunguini/flatte"
@@ -24,8 +25,8 @@ func TestThemeSwitchesLive(t *testing.T) {
 		t.Fatal("a theme by default")
 	}
 	nth(t, d, "Flatte ▾", 0)
-	if s.settings.choiceOpen != keyTheme || s.settings.choiceIndex != 0 {
-		t.Fatalf("theme dropdown: open %q at %d", s.settings.choiceOpen, s.settings.choiceIndex)
+	if c := &s.settings.themeChoice; !c.IsOpen() || c.Highlighted() != 0 {
+		t.Fatalf("theme dropdown: open %v at %d", c.IsOpen(), c.Highlighted())
 	}
 	nth(t, d, "Gruvbox", 0)
 	want, _ := theme.ByName("gruvbox")
@@ -80,12 +81,14 @@ func TestThemeFromSettingsFile(t *testing.T) {
 	}
 	s := testState(t, t.TempDir())
 	s.settings.cfg.Appearance.Theme = "no-such-theme"
-	if _, selected, ok := s.choiceSelection(keyTheme); !ok || selected != 0 {
-		t.Fatalf("unknown theme shows option %d", selected)
+	s.syncThemeChoice()
+	if got := s.settings.themeChoice.Value(); got != "Flatte" {
+		t.Fatalf("unknown theme shows %q", got)
 	}
 	s.settings.cfg.Appearance.Theme = "Catppuccin"
-	if _, selected, _ := s.choiceSelection(keyTheme); themeOptions[selected].value != "catppuccin" {
-		t.Fatalf("Catppuccin shows %q", themeOptions[selected].label)
+	s.syncThemeChoice()
+	if got := s.settings.themeChoice.Value(); got != "Catppuccin" {
+		t.Fatalf("Catppuccin shows %q", got)
 	}
 }
 
@@ -121,5 +124,68 @@ func TestThemedPanesOnTheSchemesContent(t *testing.T) {
 	s.settings.cfg.Appearance.Translucent = true
 	if s.paneFill() != layout.FillShade {
 		t.Fatal("a translucent window lost the shade")
+	}
+}
+
+// The theme's dropdown searches: typing narrows it, Enter takes the one
+// highlighted, and it is saved. Kept serial: the terminal test host shares
+// one cell palette.
+func TestThemeDropdownSearches(t *testing.T) {
+	path := freshSettings(t)
+	d, _ := editing(t, "long.txt", settingsAt(path))
+	d.Send(cmdKey(','))
+	d.Resize(120, 60)
+	s := d.State()
+	nth(t, d, "Flatte ▾", 0)
+	typeText(d, "isl")
+	if got := s.settings.themeChoice.Shown(); len(got) != 1 || themeOptions[got[0]].value != "islands" {
+		t.Fatalf("searching isl shows %v:\n%s", got, frameText(d.Frame()))
+	}
+	if !strings.Contains(frameText(d.Frame()), "isl") {
+		t.Errorf("the query is not drawn:\n%s", frameText(d.Frame()))
+	}
+	d.Send(flatte.KeyEvent{Key: flatte.KeyEnter})
+	d.Settle()
+	if s.settings.themeChoice.IsOpen() || s.settings.cfg.Appearance.Theme != "islands" {
+		t.Fatalf("Enter chose %q", s.settings.cfg.Appearance.Theme)
+	}
+	if c, _ := config.Load(path); c.Appearance.Theme != "islands" {
+		t.Fatalf("saved %q", c.Appearance.Theme)
+	}
+	// Escape closes without choosing, and a press elsewhere does too.
+	nth(t, d, "Islands ▾", 0)
+	typeText(d, "gru")
+	d.Send(flatte.KeyEvent{Key: flatte.KeyEscape})
+	if s.settings.themeChoice.IsOpen() || s.settings.cfg.Appearance.Theme != "islands" {
+		t.Fatal("Escape chose or kept the dropdown open")
+	}
+	nth(t, d, "Islands ▾", 0)
+	nth(t, d, "Search settings", 0)
+	if s.settings.themeChoice.IsOpen() {
+		t.Fatal("a press elsewhere left the dropdown open")
+	}
+}
+
+// A keymap chosen from its dropdown is saved (it was applied but never
+// written to the settings file).
+func TestKeymapChoiceIsSaved(t *testing.T) {
+	t.Parallel()
+	path := freshSettings(t)
+	d, _ := editing(t, "long.txt", settingsAt(path))
+	s := d.State()
+	fx := flatte.Effects[State]{}
+	s.openTab(settingsTab, true, fx)
+	s.settings.group = "keyboard"
+	d.Frame()
+	s.dropdownClick(setPrefix+keyKeymap, fx)
+	s.settings.keymap.MoveDown()
+	d.Send(flatte.KeyEvent{Key: flatte.KeyEnter})
+	d.Settle()
+	want := s.settings.cfg.Keymap.Preset
+	if want == "" {
+		t.Fatal("no preset chosen")
+	}
+	if c, _ := config.Load(path); c.Keymap.Preset != want {
+		t.Fatalf("saved preset %q, chose %q", c.Keymap.Preset, want)
 	}
 }

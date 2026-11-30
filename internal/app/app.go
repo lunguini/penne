@@ -161,6 +161,7 @@ func New(root string) *State {
 	s.focus.SetCount(int(paneCount))
 	s.resolveKeys()
 	s.syncKeymapChoice()
+	s.syncThemeChoice()
 	return s
 }
 

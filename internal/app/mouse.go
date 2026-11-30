@@ -54,9 +54,7 @@ func (s *State) dismissSettingChoice(m flatte.MouseEvent) {
 	if !s.settingsShown() || m.Action != flatte.MousePress || m.Button != flatte.MouseLeft {
 		return
 	}
-	if s.settings.keymap.IsOpen() && m.Target != setPrefix+keyKeymap && !strings.HasPrefix(m.Target, setPrefix+keyKeymap+":") {
-		s.settings.keymap.Close()
-	}
+	s.dismissDropdowns(m.Target)
 	if s.settings.choiceOpen == "" {
 		return
 	}

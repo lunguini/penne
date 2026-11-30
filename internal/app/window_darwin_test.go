@@ -96,7 +96,23 @@ func TestDesignReviewSnapshots(t *testing.T) {
 			s.settings.cfg.Appearance.Theme = "catppuccin"
 			s.openTab(settingsTab, true, flatte.Effects[State]{})
 			s.focus.Select(int(PaneEditor))
-			s.settings.choiceOpen, s.settings.choiceIndex = keyTheme, 3
+			s.syncThemeChoice()
+			s.settings.themeChoice.Open()
+			return s
+		}},
+		{"main-islands", func(t *testing.T) *State {
+			s := testScannedState(t, copyFixture(t), "cmd/demo/main.go")
+			s.settings.cfg.Appearance.Theme = "islands"
+			return s
+		}},
+		{"settings-theme-search", func(t *testing.T) *State {
+			s := testScannedState(t, copyFixture(t), "README.md")
+			s.settings.cfg.Appearance.Theme = "islands"
+			s.syncThemeChoice()
+			s.openTab(settingsTab, true, flatte.Effects[State]{})
+			s.focus.Select(int(PaneEditor))
+			s.settings.themeChoice.Open()
+			s.settings.themeChoice.Edit(flatte.KeyEvent{Key: flatte.KeyCharacter, Rune: 'a'})
 			return s
 		}},
 		{"find", func(t *testing.T) *State {

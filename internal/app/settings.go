@@ -123,9 +123,11 @@ type settingsState struct {
 	conflict  *shortcutConflict
 	// keymap is the preset's dropdown; shortcuts the commands' tree, built
 	// (treeBuilt) when the Shortcuts group first shows.
-	keymap    flatui.Select
-	shortcuts flatui.Tree
-	treeBuilt bool
+	keymap flatui.Select
+	// themeChoice is the theme's dropdown, searchable (syncThemeChoice).
+	themeChoice flatui.Select
+	shortcuts   flatui.Tree
+	treeBuilt   bool
 }
 
 // shortcutConflict is a chord recorded for id that other has too, until
@@ -306,6 +308,7 @@ func (s *State) applySettings(c config.Settings) {
 	st.resetSize()
 	s.resolveKeys()
 	s.syncKeymapChoice()
+	s.syncThemeChoice()
 	if c.Editor.SoftWrap != wrap {
 		s.wrapChanged()
 	}
@@ -396,16 +399,9 @@ func (s *State) settingsClick(m flatte.MouseEvent, fx flatte.Effects[State]) boo
 				return true
 			}
 		}
-		// The keymap's dropdown: its button opens it, an option chooses.
-		if wasOpen := st.keymap.IsOpen(); st.keymap.Click(m.Target, setPrefix+keyKeymap) {
-			if wasOpen && !st.keymap.IsOpen() {
-				s.keymapChosen(st.keymap.Selected())
-			}
-			s.focus.Select(int(PaneEditor))
+		// A dropdown's button opens it, an option chooses.
+		if s.dropdownClick(m.Target, fx) {
 			return true
-		}
-		if st.keymap.IsOpen() {
-			st.keymap.Close()
 		}
 	}
 	if m.Target == idSettingsOpenFile || m.Target == idSettingsRevealFile {
@@ -486,12 +482,6 @@ func (s *State) settingsClick(m flatte.MouseEvent, fx flatte.Effects[State]) boo
 			return true
 		}
 		c.Appearance.Density = densityOptions[i].value
-	case keyTheme:
-		v, ok := optionValue(option, themeOptions)
-		if !ok {
-			return true
-		}
-		c.Appearance.Theme = v
 	case keyTextSize + smallerSuffix, keyTextSize + largerSuffix, keyCodeSize + smallerSuffix, keyCodeSize + largerSuffix:
 		if st.field != "" {
 			s.commitField(fx)
@@ -650,20 +640,7 @@ func (s *State) settingsKey(k flatte.KeyEvent, fx flatte.Effects[State]) bool {
 		s.recordShortcut(k, fx)
 		return true
 	}
-	if st.keymap.IsOpen() {
-		switch k.Key {
-		case flatte.KeyEscape, flatte.KeyTab:
-			st.keymap.Close()
-		case flatte.KeyUp:
-			st.keymap.MoveUp()
-		case flatte.KeyDown:
-			st.keymap.MoveDown()
-		case flatte.KeyEnter:
-			st.keymap.Confirm()
-			s.keymapChosen(st.keymap.Selected())
-		default:
-			return false
-		}
+	if s.dropdownKey(k, fx) {
 		return true
 	}
 	if st.choiceOpen != "" {
@@ -742,14 +719,6 @@ func (s *State) choiceSelection(key string) (count, selected int, ok bool) {
 				break
 			}
 		}
-	case keyTheme:
-		count, selected = len(themeOptions), 0
-		for i, option := range themeOptions {
-			if option.value == strings.ToLower(strings.TrimSpace(s.settings.cfg.Appearance.Theme)) { // unknown: Flatte's
-				selected = i
-				break
-			}
-		}
 	case keyTermSpacing:
 		count, selected = len(lineSpacingOptions), -1
 		for i, option := range lineSpacingOptions {
@@ -821,9 +790,8 @@ func (s *State) settingsLayout(g, compact bool) layout.Node {
 		}
 		return seg.Layout()
 	}
-	// pick is a choice's dropdown; an unknown value shows as opts[unknown].
-	pick := func(key, cur string, opts []appearanceOption, unknown int) layout.Node {
-		seg := kit.Segmented{ID: setPrefix + key, Selected: unknown, Open: st.choiceOpen == key, Highlighted: st.choiceIndex}
+	pick := func(key, cur string, opts []appearanceOption) layout.Node {
+		seg := kit.Segmented{ID: setPrefix + key, Selected: 1, Open: st.choiceOpen == key, Highlighted: st.choiceIndex} // unknown: regular
 		for i, o := range opts {
 			seg.Options = append(seg.Options, o.label)
 			if o.value == cur {
@@ -866,13 +834,12 @@ func (s *State) settingsLayout(g, compact bool) layout.Node {
 	lead, rest := s.moreSettings()
 	defs := append(slices.Clip(lead), []settingDef{ // never into lead's spare room
 		{key: keyTheme, group: "appearance", section: "Window", name: "Theme", about: "The colors of the whole window: Flatte's own, or a well-known scheme, each in light and dark.",
-			control: func() layout.Node {
-				return pick(keyTheme, strings.ToLower(strings.TrimSpace(a.Theme)), themeOptions, 0)
-			}, changed: a.Theme != "", reset: func() { a.Theme = "" }},
+			control: func() layout.Node { return st.themeChoice.Layout(setPrefix+keyTheme, st.themeChoice.IsOpen()) },
+			changed: a.Theme != "", reset: func() { a.Theme = ""; s.syncThemeChoice() }},
 		{key: keyTranslucent, group: "appearance", section: "Window", name: "Translucent sidebars", about: "The files and agents panes and the header show what is behind the window, blurred (macOS window).",
 			control: func() layout.Node { return toggle(keyTranslucent, a.Translucent) }, changed: a.Translucent, reset: func() { a.Translucent = false }},
 		{key: keyDensity, group: "appearance", section: "Window", name: "Density", about: "How much room the panes, rows and controls take (window).",
-			control: func() layout.Node { return pick(keyDensity, a.Density, densityOptions, 1) }, changed: a.Density != "", reset: func() { a.Density = "" }},
+			control: func() layout.Node { return pick(keyDensity, a.Density, densityOptions) }, changed: a.Density != "", reset: func() { a.Density = "" }},
 		{key: keyFont, group: "appearance", section: "Text", name: "Interface font", about: "A font family installed on this Mac. Empty: the system font.",
 			control: func() layout.Node { return fontField(keyFont, st.font) }, changed: a.Font != "", reset: func() { a.Font = "" }},
 		{key: keyTextSize, group: "appearance", section: "Text", name: "Interface text size", about: "Menus, panes, tabs and settings. " + sizes + formatPoints(defaultTextPoints()) + " by default, window).",
