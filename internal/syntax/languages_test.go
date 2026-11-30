@@ -141,6 +141,21 @@ func TestCommonLanguageKinds(t *testing.T) {
 				{14, "Box", 0, KindType}, {14, "init", 0, KindMethod},
 			},
 		},
+		{
+			name: "kotlin", lang: "kotlin", file: "kt",
+			cases: []kindExpectation{
+				{1, "/** Parser docs. */", 0, KindDocComment},
+				{2, "Item", 0, KindType}, {2, "name", 0, KindProperty}, {2, "String", 0, KindBuiltin},
+				{3, "MAX_ITEMS", 0, KindConstant}, {3, "42", 0, KindNumber},
+				{5, "parse", 0, KindMethod}, {5, "item", 0, KindParameter}, {5, "Item", 0, KindType}, {5, "enabled", 0, KindParameter}, {5, "Boolean", 0, KindBuiltin}, {5, "String", 0, KindBuiltin},
+				{6, "if", 0, KindControl}, {6, "return", 0, KindControl}, {6, `"none`, 0, KindString}, {6, `\n`, 0, KindEscape},
+				{7, "println", 0, KindBuiltin}, {7, "item", 0, KindVariable}, {7, "name", 0, KindProperty},
+				{8, "created", 0, KindVariable}, {8, "Item", 0, KindType}, {8, `"new"`, 0, KindString},
+				{9, "return", 0, KindControl}, {9, "created", 0, KindVariable}, {9, "name", 0, KindProperty}, {9, "trim", 0, KindMethod},
+				{12, "helper", 0, KindFunction}, {12, "value", 0, KindParameter}, {12, "Int", 0, KindBuiltin}, {12, "return", 0, KindControl},
+				{13, "f", 0, KindVariable}, {13, "x", 0, KindParameter}, {13, "Int", 0, KindBuiltin},
+			},
+		},
 	}
 
 	for _, tt := range tests {
