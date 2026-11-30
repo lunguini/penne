@@ -22,7 +22,8 @@ import (
 func TestWindowSnapshotRenders(t *testing.T) {
 	for name, th := range map[string]window.Theme{"dark": window.Dark(), "light": window.Light()} {
 		t.Run(name, func(t *testing.T) {
-			opts := window.Options{Width: 120, Height: 30, Theme: &th}
+			opts := WindowOptions()
+			opts.Width, opts.Height, opts.Theme = 120, 30, &th
 			a := App(testScannedState(t, copyFixture(t), "cmd/demo/main.go"))
 			a.Init = func(*State, flatte.Effects[State]) {}
 			img, err := window.Snapshot(a, opts, 1)
@@ -51,7 +52,9 @@ func TestWindowSnapshotRenderedMarkdownWidths(t *testing.T) {
 				s.ShowRendered()
 				a := App(s)
 				a.Init = func(*State, flatte.Effects[State]) {}
-				img, err := window.Snapshot(a, window.Options{Width: width, Height: 44, Theme: &th}, 2)
+				opts := WindowOptions()
+				opts.Width, opts.Theme = width, &th
+				img, err := window.Snapshot(a, opts, 2)
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -225,7 +228,8 @@ func TestDesignReviewSnapshots(t *testing.T) {
 				if surface.name == "markdown-rendered-narrow" {
 					width = 80
 				}
-				opts := window.Options{Width: width, Height: 44, Theme: &th}
+				opts := WindowOptions()
+				opts.Width, opts.Theme = width, &th
 				if s.settings.cfg.Appearance.Theme != "" { // the frame's theme, as the app runs: no window theme over it
 					opts.Theme, opts.Appearance = nil, flatte.AppearanceLight
 					if theme == "dark" {

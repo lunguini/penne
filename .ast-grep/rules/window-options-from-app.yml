@@ -1,0 +1,11 @@
+id: window-options-from-app
+language: go
+severity: error
+message: Start window options from WindowOptions() (internal/app/windowopts.go) so snapshots use the fonts and chrome the app ships.
+rule:
+  pattern: window.Options{$$$}
+files:
+  - internal/app/*.go
+  - cmd/penne/*.go
+ignores:
+  - internal/app/windowopts.go

@@ -10,8 +10,6 @@ import (
 	"os"
 	"path/filepath"
 
-	"github.com/lunguini/penne/internal/fonts"
-
 	"github.com/lunguini/flatte"
 	"github.com/lunguini/flatte/window"
 
@@ -54,11 +52,7 @@ func run(tui bool, snapshot, open string, dark, rendered bool, width int, launch
 	if err != nil {
 		return err
 	}
-	opts := window.Options{
-		Title: "Penne", Width: 140, Height: 44, MinWidth: 80, MinHeight: 20,
-		Autosave: "penne.main", HideTitleBar: true, TitleBarHeight: app.TitleBarPoints,
-		Fonts: fonts.Files(), // the default code and terminal font, shipped
-	}
+	opts := app.WindowOptions()
 	if snapshot != "" && width > 0 {
 		opts.Width = max(width, opts.MinWidth)
 	}

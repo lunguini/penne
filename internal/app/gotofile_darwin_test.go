@@ -31,7 +31,9 @@ func fieldPaintsText(t *testing.T, cols, rows int, scale float64) {
 	a := App(s)
 	a.Init = func(*State, flatte.Effects[State]) {}
 	th := window.Dark()
-	img, err := window.Snapshot(a, window.Options{Width: cols, Height: rows, Theme: &th}, scale)
+	opts := WindowOptions()
+	opts.Width, opts.Height, opts.Theme = cols, rows, &th
+	img, err := window.Snapshot(a, opts, scale)
 	if err != nil {
 		t.Fatal(err)
 	}

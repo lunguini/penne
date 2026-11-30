@@ -115,6 +115,7 @@ otherwise work around a gap.
 | Markdown shown rendered | `internal/markdown`: `Parse` (text to a block model, fences highlighted) and pure `Render`; linked runs use `Run.ID`, wrapped table cells use `Label.Align`, and thin separators use `Rule.Hairline`. The app side is `markdown.go` (`paneTab.rendered`, `syncMarkdown`, link target dispatch via `followLink`) |
 | Context menu items | `action(act, arg, label)` and a case in `act` (`contextmenu.go`) |
 | IDs of panes and rows | `s.id`, `paneOf`, `rowOf` |
+| Window options (app and snapshots) | `WindowOptions()` (`windowopts.go`): size limits, hidden title bar, the shipped fonts; tests set only Width/Height/Theme on it (ast-grep `window-options-from-app`) |
 | Tests | `internal/app/helpers_test.go`: a State only through `testState` (or `launch`, `editing`), which keeps it off your real files; tests that relaunch share `dir := withState(t)` via `stateAt(dir)`; `t.Parallel()` unless the test uses `t.Setenv`, a real PTY or timing (say why). Also `editing`, `launch`, `gitWorkspace`, `freshSettings`, `withTerminal`; input `key`, `cmdKey`, `typeText`, `clickXY`, `nth`, `clickText`; reading the frame `frameText`, `textPos`, `textAt`. A helper a second test file needs moves there |
 
 `golangci-lint run ./...` must report 0 issues. Copy-paste in new code is
