@@ -200,7 +200,7 @@ func TestRenderWindowSizesHeadingsAndImages(t *testing.T) {
 	t.Parallel()
 	pic := image.NewRGBA(image.Rect(0, 0, 2000, 1000))
 	d := Parse("![Logo](logo.png)\n")
-	img, ok := find[layout.Image](Render(d, Options{Graphical: true, WidthPoints: 600, Image: func(src string) image.Image {
+	img, ok := find[layout.Image](Render(d, Options{Graphical: true, Image: func(src string) image.Image {
 		if src == "logo.png" {
 			return pic
 		}
@@ -209,8 +209,8 @@ func TestRenderWindowSizesHeadingsAndImages(t *testing.T) {
 	if !ok || img.Source != pic || img.Text != "Logo" {
 		t.Fatalf("a loaded picture should draw as an Image: %+v", img)
 	}
-	if w, h := img.W, img.H; w != layout.Points(536) || h != layout.Points(268) {
-		t.Errorf("a wide picture narrows to the line, keeping its shape: %v × %v", w, h)
+	if w, h := img.W, img.H; w != layout.Points(720) || h != layout.Points(360) {
+		t.Errorf("a wide picture is capped by the column and height: %v × %v", w, h)
 	}
 	// A terminal, or a picture not loaded, shows its description.
 	if _, ok := find[layout.Image](Render(d, Options{Image: func(string) image.Image { return pic }})); ok {
@@ -219,6 +219,48 @@ func TestRenderWindowSizesHeadingsAndImages(t *testing.T) {
 	h, _ := find[layout.Label](Render(Parse("## Sub\n"), Options{Graphical: true}))
 	if h.Runs[0].Style.Size != headingPoints[1] || !h.Runs[0].Style.Bold {
 		t.Errorf("h2 in a window: %+v", h.Runs[0].Style)
+	}
+}
+
+func TestRenderImageUsesTheCurrentColumnWidth(t *testing.T) {
+	t.Parallel()
+	pic := image.NewRGBA(image.Rect(0, 0, 2000, 1000))
+	doc := Parse("![Logo](logo.png)\n")
+	scene := layout.LayoutScene(Render(doc, Options{
+		Graphical: true,
+		Image:     func(string) image.Image { return pic },
+	}), 600, 1000, layout.Metrics{Column: 8, Line: 16, Step: 8})
+	for _, op := range scene.Ops {
+		if img, ok := op.(layout.ImageOp); ok {
+			if img.Rect.W != 536 || img.Rect.H != 360 {
+				t.Fatalf("image box = %+v, want current column width 536 and height cap 360", img.Rect)
+			}
+			return
+		}
+	}
+	t.Fatal("rendered scene has no image operation")
+}
+
+func TestRenderCentersAtTheAssignedWidth(t *testing.T) {
+	t.Parallel()
+	doc := Parse("# Current width\n")
+	metrics := layout.Metrics{Column: 8, Line: 16, Step: 8}
+	column := func(width float64) layout.PointRect {
+		scene := layout.LayoutScene(Render(doc, Options{Graphical: true, ID: "md:"}), width, 1000, metrics)
+		r, ok := scene.Rects["md:column"]
+		if !ok {
+			t.Fatalf("render has no measured Markdown column at width %.0f: %+v", width, scene.Rects)
+		}
+		return r
+	}
+
+	wide := column(1400)
+	if wide.X != 320 || wide.W != 760 {
+		t.Errorf("wide column = %+v, want x=320 w=760", wide)
+	}
+	narrow := column(800)
+	if narrow.X != 32 || narrow.W != 736 {
+		t.Errorf("narrow column = %+v, want x=32 w=736", narrow)
 	}
 }
 

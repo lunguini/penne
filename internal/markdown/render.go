@@ -28,9 +28,6 @@ const (
 type Options struct {
 	Graphical bool           // a window: point sizes, images
 	Palette   *theme.Palette // the appearance's colors
-	// WidthPoints is the view's width in points in a window (0: unknown):
-	// it caps a line's length and an image's width.
-	WidthPoints float64
 	// LinePoints is the window's line height from LayoutEvent (0: unknown).
 	// It sizes a table's viewport to its text rows plus hairline separators.
 	LinePoints float64
@@ -65,35 +62,33 @@ func Render(d Doc, o Options) layout.Node {
 		children = append(children, space(28, 1))
 		children = append(children, r.footnotes(d.Footnotes)...)
 	}
-	body := layout.Col{NodeBase: layout.NodeBase{W: layout.Grow(1)}, Children: children}
 	if len(d.Blocks) == 0 {
-		body.Children = []layout.Node{layout.Label{Text: "This document is empty.", Style: layout.TextStyle{Role: layout.TextSubtle}}}
+		children = []layout.Node{layout.Label{Text: "This document is empty.", Style: layout.TextStyle{Role: layout.TextSubtle}}}
 	}
-	var main layout.Node = body
-	if o.Graphical && o.WidthPoints-2*marginPoints > maxLinePoints {
-		body.W = layout.Points(maxLinePoints)
-		main = layout.Row{NodeBase: layout.NodeBase{W: layout.Grow(1)}, Children: []layout.Node{grow(), body, grow()}}
+	column := func(width layout.Size) layout.Node {
+		return layout.Col{NodeBase: layout.NodeBase{ID: o.ID + "column", W: width}, Children: children}
+	}
+	var main layout.Node = column(layout.Grow(1))
+	if o.Graphical {
+		main = layout.Fit{
+			Preferred: layout.Row{NodeBase: layout.NodeBase{W: layout.Grow(1)}, Children: []layout.Node{
+				grow(), column(layout.Points(maxLinePoints)), grow(),
+			}},
+			Fallback: column(layout.Grow(1)),
+			MinWidth: layout.Points(maxLinePoints),
+		}
 	}
 	return layout.Col{NodeBase: layout.NodeBase{W: layout.Grow(1)}, Children: []layout.Node{
 		space(24, 0),
-		layout.Row{NodeBase: layout.NodeBase{W: layout.Grow(1)}, Children: []layout.Node{margin(o), main, margin(o)}},
+		layout.Row{NodeBase: layout.NodeBase{W: layout.Grow(1)}, Children: []layout.Node{margin(), main, margin()}},
 		space(48, 1),
 	}}
 }
 
 const marginPoints = 32
 
-func margin(o Options) layout.Node {
-	w := sideMargin(o)
-	return &layout.Spacer{NodeBase: layout.NodeBase{W: layout.Points(int(w)).Cells(2), H: layout.Fixed(0)}}
-}
-
-func sideMargin(o Options) float64 {
-	w := float64(marginPoints)
-	if o.Graphical && o.WidthPoints > 0 {
-		w = min(w, max((o.WidthPoints-24)/2, 0))
-	}
-	return w
+func margin() layout.Node {
+	return &layout.Spacer{NodeBase: layout.NodeBase{W: layout.Points(marginPoints).Cells(2), H: layout.Fixed(0)}}
 }
 
 func grow() layout.Node {
@@ -564,18 +559,22 @@ func (r renderer) image(b Block) layout.Node {
 		}}
 	}
 	w, h := float64(img.Bounds().Dx()), float64(img.Bounds().Dy())
-	room := float64(maxLinePoints)
-	if r.o.WidthPoints > 0 {
-		room = min(room, max(r.o.WidthPoints-2*sideMargin(r.o), 0))
-	}
-	if room > 0 && w > room {
-		w, h = room, h*room/w
+	if w > maxLinePoints {
+		h *= maxLinePoints / w
+		w = maxLinePoints
 	}
 	if h > maxImagePoints {
 		w, h = w*maxImagePoints/h, maxImagePoints
 	}
-	return layout.Row{NodeBase: layout.NodeBase{W: layout.Grow(1)}, Children: []layout.Node{
-		layout.Image{NodeBase: layout.NodeBase{W: layout.Points(int(w)), H: layout.Points(int(h)), Tooltip: b.Alt}, Source: img, Text: alt, Fit: layout.ImageContain},
-		grow(),
+	natural := layout.Image{
+		NodeBase: layout.NodeBase{W: layout.Points(int(w)), H: layout.Points(int(h)), Tooltip: b.Alt},
+		Source:   img, Text: alt, Fit: layout.ImageContain,
+	}
+	fitted := layout.Image{
+		NodeBase: layout.NodeBase{W: layout.Grow(1), H: layout.Points(int(h)), Tooltip: b.Alt},
+		Source:   img, Text: alt, Fit: layout.ImageContain,
+	}
+	return layout.Col{NodeBase: layout.NodeBase{W: layout.Grow(1)}, Children: []layout.Node{
+		layout.Fit{Preferred: natural, Fallback: fitted, MinWidth: layout.Points(int(w))},
 	}}
 }

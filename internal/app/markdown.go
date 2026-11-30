@@ -324,7 +324,6 @@ func (v paneView) markdownBody(g bool, p *theme.Palette) layout.Node {
 	st := codeStyle{kinds: pal.kinds, tabs: f.doc.Tabs()}
 	o := markdown.Options{
 		Graphical: g, Palette: p, ID: v.id(markdownPrefix), LinePoints: s.line,
-		WidthPoints: s.pointRects[v.id(idMarkdownView)].W,
 		OffsetX: func(line int) int {
 			return t.mdAcross[line].at
 		},
