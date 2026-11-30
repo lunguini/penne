@@ -26,7 +26,7 @@ func onSettings(t *testing.T, group string, options ...testOption) (*flatest.Dri
 	t.Helper()
 	d, root := editing(t, "long.txt", options...)
 	d.Send(cmdKey(','))
-	d.State().settings.group = group
+	d.State().showGroup(group, flatte.Effects[State]{})
 	d.Resize(settingsW, settingsH)
 	d.Settle()
 	return d, root

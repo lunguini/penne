@@ -80,6 +80,66 @@ func TestKeymapPresetsResolve(t *testing.T) {
 	}
 }
 
+func TestShortcutTreeIsInitializedOutsideView(t *testing.T) {
+	t.Parallel()
+	s := testState(t, t.TempDir())
+	if s.settings.treeBuilt {
+		t.Fatal("shortcut tree already built")
+	}
+	s.shortcutTree()
+	if s.settings.treeBuilt {
+		t.Fatal("View initialized the shortcut tree")
+	}
+	s.showGroup("keyboard", flatte.Effects[State]{})
+	if !s.settings.treeBuilt || len(s.settings.shortcuts.VisibleRows()) == 0 {
+		t.Fatal("entering Shortcuts did not initialize its tree")
+	}
+	cursor, rows := s.settings.shortcuts.CursorID(), len(s.settings.shortcuts.VisibleRows())
+	s.shortcutTree()
+	if s.settings.shortcuts.CursorID() != cursor || len(s.settings.shortcuts.VisibleRows()) != rows {
+		t.Fatal("View changed the shortcut tree")
+	}
+}
+
+func TestMenuCatalogDrivesTheMenuBarAndShortcutTree(t *testing.T) {
+	t.Parallel()
+	s := testState(t, t.TempDir())
+	menus := Menus(s)
+	if len(menus) != len(menuCatalog) {
+		t.Fatalf("menu bar has %d menus, catalog has %d", len(menus), len(menuCatalog))
+	}
+	for i, menu := range menuCatalog {
+		if menus[i].Title != menu.title {
+			t.Errorf("menu %d is %q, want %q", i, menus[i].Title, menu.title)
+		}
+	}
+
+	var got []string
+	for _, row := range shortcutTreeNodes().VisibleRows() {
+		if row.Expandable {
+			got = append(got, row.Label)
+		}
+	}
+	var want []string
+	for _, menu := range menuCatalog {
+		for _, c := range commands {
+			if menuOf(c.id) == menu.title {
+				want = append(want, menu.title)
+				break
+			}
+		}
+	}
+	for _, c := range commands {
+		if menuOf(c.id) == otherMenuTitle {
+			want = append(want, otherMenuTitle)
+			break
+		}
+	}
+	if !slices.Equal(got, want) {
+		t.Fatalf("shortcut tree groups %v, want %v", got, want)
+	}
+}
+
 func TestKeymapBindingsOverrideThePreset(t *testing.T) {
 	t.Parallel()
 	s := testState(t, t.TempDir())

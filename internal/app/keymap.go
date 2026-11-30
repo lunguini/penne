@@ -86,26 +86,14 @@ func (s *State) shortcutRow(id string) settingDef {
 // menuOf is the menu a command id's prefix names (file., edit., view…);
 // one outside the bar is Other's.
 func menuOf(id string) string {
-	menu, _, _ := strings.Cut(id, ".")
-	if title := map[string]string{"file": "File", "edit": "Edit", "view": "View", "review": "Review", "agents": "Agents", "term": "Terminal"}[menu]; title != "" {
-		return title
-	}
-	return "Other"
+	prefix, _, _ := strings.Cut(id, ".")
+	return menuTitle(prefix)
 }
 
 // syncKeymapChoice keeps the dropdown on the settings' preset.
 func (s *State) syncKeymapChoice() {
 	st := &s.settings
-	var labels []string
-	for _, o := range keymapOptions {
-		labels = append(labels, o.label)
-	}
-	st.keymap.SetOptions(labels)
-	for i, o := range keymapOptions {
-		if o.value == st.cfg.Keymap.Preset {
-			st.keymap.Select(i)
-		}
-	}
+	syncDropdown(&st.keymap, keymapOptions, st.cfg.Keymap.Preset, nil, 0, false)
 }
 
 // keymapChosen applies the dropdown's choice (a preset's index) when it
@@ -126,9 +114,6 @@ func (s *State) keymapChosen(i int) bool {
 // cursor row selected while the page has the keyboard.
 func (s *State) shortcutTree() layout.Node {
 	st := &s.settings
-	if !st.treeBuilt {
-		st.shortcuts, st.treeBuilt = shortcutTreeNodes(), true
-	}
 	rows := st.shortcuts.VisibleRows()
 	cursor := st.shortcuts.CursorID()
 	focused := s.focused() == PaneEditor && st.field == ""
@@ -161,6 +146,14 @@ func (s *State) shortcutTree() layout.Node {
 	return layout.Col{NodeBase: layout.NodeBase{ID: idShortcutTree, W: layout.Grow(1)}, Children: nodes}
 }
 
+// ensureShortcutTree prepares the settings tree before its first view.
+func (s *State) ensureShortcutTree() {
+	st := &s.settings
+	if !st.treeBuilt {
+		st.shortcuts, st.treeBuilt = shortcutTreeNodes(), true
+	}
+}
+
 // shortcutChords is command id's chords as its row shows them: the one
 // that works here first, "  " between them; "Not bound" with none.
 func (s *State) shortcutChords(id string) string {
@@ -187,23 +180,23 @@ func chordColor(s *State, id string) layout.TextColor {
 	return layout.ColorSecondary
 }
 
-// menuOrder is the tree's order of menus; menuOf names the rest Other.
-var menuOrder = []string{"File", "Edit", "View", "Review", "Agents", "Terminal", "Other"}
-
-// shortcutTreeNodes is every command under its menu, the menus in menuOrder
+// shortcutTreeNodes is every command under its menu, the catalog's menus
 // and their commands in the registry's order, the menus expanded.
 func shortcutTreeNodes() flatui.Tree {
 	var nodes []flatui.TreeNode
-	for _, menu := range menuOrder {
-		var children []flatui.TreeNode
-		for _, c := range commands {
-			if menuOf(c.id) == menu {
-				children = append(children, flatui.TreeNode{ID: keyShortcutPrefix + c.id, Label: strings.TrimSuffix(c.label, "…")})
-			}
+	byMenu := make(map[string][]flatui.TreeNode, len(menuCatalog)+1)
+	for _, c := range commands {
+		menu := menuOf(c.id)
+		byMenu[menu] = append(byMenu[menu], flatui.TreeNode{ID: keyShortcutPrefix + c.id, Label: strings.TrimSuffix(c.label, "…")})
+	}
+	for _, menu := range menuCatalog {
+		if children := byMenu[menu.title]; len(children) > 0 {
+			nodes = append(nodes, flatui.TreeNode{ID: keyShortcutGroup + menu.title, Label: menu.title, Children: children})
 		}
-		if len(children) > 0 {
-			nodes = append(nodes, flatui.TreeNode{ID: keyShortcutGroup + menu, Label: menu, Children: children})
-		}
+	}
+	other := byMenu[otherMenuTitle]
+	if len(other) > 0 {
+		nodes = append(nodes, flatui.TreeNode{ID: keyShortcutGroup + otherMenuTitle, Label: otherMenuTitle, Children: other})
 	}
 	t := flatui.NewTree(nodes)
 	for _, n := range nodes {

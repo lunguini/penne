@@ -108,7 +108,7 @@ func TestDesignReviewSnapshots(t *testing.T) {
 		{"settings-shortcuts", func(t *testing.T) *State {
 			s := testScannedState(t, copyFixture(t), "README.md")
 			s.openTab(settingsTab, true, flatte.Effects[State]{})
-			s.settings.group = "keyboard"
+			s.showGroup("keyboard", flatte.Effects[State]{})
 			s.focus.Select(int(PaneEditor))
 			return s
 		}},

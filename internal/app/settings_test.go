@@ -503,3 +503,21 @@ func TestSettingsGroupsFitTheFrameTheyAreDrawnIn(t *testing.T) {
 		}
 	}
 }
+
+func TestSettingsFormFitsTheCurrentWidth(t *testing.T) {
+	t.Parallel()
+	s := testState(t, t.TempDir())
+	s.setCurrentFile(&openFile{path: settingsTab})
+	// Simulate a wide previous frame followed by a narrow current one. The
+	// form must take its branch from the width it is composed into now.
+	s.rects = map[string]layout.Rect{idSettingsView: {W: 200}}
+	rowID := setPrefix + "row:" + keyTheme
+	wide := layout.Compose(s.settingsLayout(false, false), 160, 40).Rects[rowID]
+	narrow := layout.Compose(s.settingsLayout(false, false), 100, 40).Rects[rowID]
+	if wide.W > settingsMaxCols || wide.W == 0 {
+		t.Fatalf("wide form row is %d columns, want a capped nonzero width: %+v", wide.W, wide)
+	}
+	if narrow.W >= wide.W {
+		t.Fatalf("narrow form row %d kept the previous frame's width %d: narrow %+v wide %+v", narrow.W, wide.W, narrow, wide)
+	}
+}

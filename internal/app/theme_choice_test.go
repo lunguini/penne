@@ -175,7 +175,7 @@ func TestKeymapChoiceIsSaved(t *testing.T) {
 	s := d.State()
 	fx := flatte.Effects[State]{}
 	s.openTab(settingsTab, true, fx)
-	s.settings.group = "keyboard"
+	s.showGroup("keyboard", fx)
 	d.Frame()
 	s.dropdownClick(setPrefix+keyKeymap, fx)
 	s.settings.keymap.MoveDown()

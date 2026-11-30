@@ -16,6 +16,30 @@ type settingDropdown struct {
 	chosen func(i int) bool
 }
 
+// syncDropdown supplies one options list and selection policy for a setting
+// dropdown; callers own normalization, fallback and searchability.
+func syncDropdown(sel *flatui.Select, options []appearanceOption, value string, normalize func(string) string, fallback int, searchable bool) {
+	if normalize != nil {
+		value = normalize(value)
+	}
+	labels := make([]string, len(options))
+	at := fallback
+	if at < 0 || at >= len(options) {
+		at = 0
+	}
+	for i, option := range options {
+		labels[i] = option.label
+		if option.value == value {
+			at = i
+		}
+	}
+	sel.SetOptions(labels)
+	sel.SetSearchable(searchable)
+	if len(options) > 0 {
+		sel.Select(at)
+	}
+}
+
 // dropdowns are the page's selects: one place handles their clicks, keys
 // and dismissal.
 func (s *State) dropdowns() []settingDropdown {
@@ -85,18 +109,8 @@ func (s *State) dismissDropdowns(target string) {
 // syncThemeChoice keeps the theme's dropdown on the settings' theme.
 func (s *State) syncThemeChoice() {
 	st := &s.settings
-	var labels []string
-	at := 0
-	cur := strings.ToLower(strings.TrimSpace(st.cfg.Appearance.Theme))
-	for i, o := range themeOptions {
-		labels = append(labels, o.label)
-		if o.value == cur {
-			at = i
-		}
-	}
-	st.themeChoice.SetOptions(labels)
-	st.themeChoice.SetSearchable(true)
-	st.themeChoice.Select(at)
+	syncDropdown(&st.themeChoice, themeOptions, st.cfg.Appearance.Theme,
+		func(value string) string { return strings.ToLower(strings.TrimSpace(value)) }, 0, true)
 }
 
 // themeChosen applies the theme dropdown's choice when it is a change.

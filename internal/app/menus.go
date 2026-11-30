@@ -5,6 +5,41 @@ import (
 	"github.com/lunguini/flatte/flatui"
 )
 
+const otherMenuTitle = "Other"
+
+const (
+	menuFilePrefix   = "file"
+	menuEditPrefix   = "edit"
+	menuViewPrefix   = "view"
+	menuReviewPrefix = "review"
+	menuAgentsPrefix = "agents"
+	menuTermPrefix   = "term"
+)
+
+type commandMenu struct {
+	prefix, title string
+}
+
+// menuCatalog owns menu prefixes, titles and order for both the menu bar
+// and the shortcut tree.
+var menuCatalog = [...]commandMenu{
+	{menuFilePrefix, "File"},
+	{menuEditPrefix, "Edit"},
+	{menuViewPrefix, "View"},
+	{menuReviewPrefix, "Review"},
+	{menuAgentsPrefix, "Agents"},
+	{menuTermPrefix, "Terminal"},
+}
+
+func menuTitle(prefix string) string {
+	for _, menu := range menuCatalog {
+		if menu.prefix == prefix {
+			return menu.title
+		}
+	}
+	return otherMenuTitle
+}
+
 // softWrapItem is Soft Wrap, ticked while on, in the View menu and the
 // editor's context menu.
 func (s *State) softWrapItem() flatte.MenuItem {
@@ -87,31 +122,36 @@ func Menus(s *State) []flatte.Menu {
 	prev.Disabled = len(s.terms.list) < 2
 	branches := item(mBranches)
 	branches.Disabled = s.branches.info.Top == ""
-	return []flatte.Menu{
-		{Title: "File", Items: []flatte.MenuItem{
+	items := map[string][]flatte.MenuItem{
+		menuFilePrefix: {
 			item(mOpen), item(mOpenFolder), item(mAddFolder),
 			sep,
 			item(mGoToFile),
 			sep, save, saveAll,
 			sep, item(mSettings),
 			sep, closeTab,
-		}},
-		{Title: "Edit", Items: []flatte.MenuItem{
+		},
+		menuEditPrefix: {
 			edit(mUndo), edit(mRedo), sep,
 			edit(mCut), edit(mCopy), edit(mPaste), edit(mSelectAll),
 			sep,
 			edit(mFind), edit(mReplace), edit(mFindNext), edit(mFindPrev),
 			sep,
 			edit(mNextMatch),
-		}},
-		{Title: "View", Items: append([]flatte.MenuItem{files, agents, termItem, sep, language, softWrap, mdPreview, branches, sep, nextTab, prevTab, sep}, splits...)},
-		{Title: "Review", Items: []flatte.MenuItem{item(mChangedFiles), changes, sep, semanticDiff, sep, nextChange, prevChange}},
-		{Title: "Agents", Items: append([]flatte.MenuItem{item(mNewAgent), rename, sep}, agentItems...)},
-		{Title: "Terminal", Items: []flatte.MenuItem{
+		},
+		menuViewPrefix:   append([]flatte.MenuItem{files, agents, termItem, sep, language, softWrap, mdPreview, branches, sep, nextTab, prevTab, sep}, splits...),
+		menuReviewPrefix: {item(mChangedFiles), changes, sep, semanticDiff, sep, nextChange, prevChange},
+		menuAgentsPrefix: append([]flatte.MenuItem{item(mNewAgent), rename, sep}, agentItems...),
+		menuTermPrefix: {
 			item(mNewTerm),
 			closeTerm, sep, clear, sep, next, prev,
-		}},
+		},
 	}
+	menus := make([]flatte.Menu, 0, len(menuCatalog))
+	for _, menu := range menuCatalog {
+		menus = append(menus, flatte.Menu{Title: menu.title, Items: items[menu.prefix]})
+	}
+	return menus
 }
 
 // splitItems are the ways to split the terminal or the editor.

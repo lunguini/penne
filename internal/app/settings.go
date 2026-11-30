@@ -196,6 +196,9 @@ func (s *State) showGroup(id string, fx flatte.Effects[State]) {
 	}
 	s.cancelFieldPaste(&st.query)
 	st.query = flatui.TextField{} // a group chosen ends a search
+	if id == "keyboard" {
+		s.ensureShortcutTree()
+	}
 }
 
 // focusSettingsSearch puts the typing in the settings' search (⌘F).
@@ -671,9 +674,7 @@ func (s *State) settingsKey(k flatte.KeyEvent, fx flatte.Effects[State]) bool {
 		}
 	}
 	if st.field == "" && st.query.Value == "" && st.shownGroup() == "keyboard" && k.Mod == 0 && s.activeOverlay() == overlayNone {
-		if !st.treeBuilt {
-			st.shortcuts, st.treeBuilt = shortcutTreeNodes(), true
-		}
+		s.ensureShortcutTree()
 		if s.shortcutTreeKey(k) { // over the commands, ↑ ↓ ← → Enter are the tree's
 			return true
 		}
@@ -950,17 +951,23 @@ func (s *State) settingsLayout(g, compact bool) layout.Node {
 	pad, top := 2, 1
 	// The form's width is capped so descriptions stay close to their
 	// names on a wide window.
-	form := layout.Col{NodeBase: layout.NodeBase{W: layout.Grow(1), Gap: 1}, Children: kids}
-	page := []layout.Node{form}
-	if avail := s.rects[idSettingsView].W - 2*pad; avail > settingsMaxCols {
-		form.W = layout.Fixed(settingsMaxCols)
-		page = []layout.Node{form, layout.NewSpacer()}
+	form := func(width layout.Size) layout.Node {
+		return layout.Col{NodeBase: layout.NodeBase{W: width, Gap: 1}, Children: kids}
+	}
+	page := layout.Fit{
+		Preferred: layout.Row{NodeBase: layout.NodeBase{W: layout.Grow(1)}, Children: []layout.Node{
+			form(layout.Fixed(settingsMaxCols)), layout.NewSpacer(),
+		}},
+		Fallback: form(layout.Grow(1)),
+		// This Fit sits inside the content's two-column inset, so the fixed
+		// form is worthwhile only when one extra column remains beside it.
+		MinWidth: layout.Fixed(settingsMaxCols + 1),
 	}
 	// The content's ID is on the padded row, so the scroll's end counts the
 	// padding below the last setting.
 	body := s.scrolled(layout.Scroll{
 		NodeBase: layout.NodeBase{ID: idSettingsView, W: layout.Grow(1), H: layout.Grow(1)},
-		Child:    layout.Row{NodeBase: layout.NodeBase{ID: idSettingsContent, W: layout.Grow(1), PadLeft: pad, PadRight: pad, PadTop: top, PadBottom: top}, Children: page},
+		Child:    layout.Row{NodeBase: layout.NodeBase{ID: idSettingsContent, W: layout.Grow(1), PadLeft: pad, PadRight: pad, PadTop: top, PadBottom: top}, Children: []layout.Node{page}},
 	}, st.scroll)
 	return layout.Row{NodeBase: layout.NodeBase{W: layout.Grow(1), H: layout.Grow(1)}, Children: []layout.Node{
 		s.settingsGroupList(compact), s.settingsDivider(compact, g), body,
