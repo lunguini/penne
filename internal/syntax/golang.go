@@ -43,25 +43,6 @@ func goPass(rs []gotreesitter.HighlightRange, src []byte) []gotreesitter.Highlig
 	return out
 }
 
-// appendCut appends r cut at the byte ranges cuts (relative to r's start,
-// sorted, disjoint): the cuts as capture in, the rest as capture rest.
-func appendCut(out []gotreesitter.HighlightRange, r gotreesitter.HighlightRange, cuts [][2]int, in, rest string) []gotreesitter.HighlightRange {
-	at := r.StartByte
-	piece := func(start, end uint32, capture string) {
-		if start < end {
-			out = append(out, gotreesitter.HighlightRange{StartByte: start, EndByte: end, Capture: capture, PatternIndex: r.PatternIndex})
-		}
-	}
-	for _, c := range cuts {
-		s, e := r.StartByte+uint32(c[0]), r.StartByte+uint32(c[1])
-		piece(at, s, rest)
-		piece(s, e, in)
-		at = e
-	}
-	piece(at, r.EndByte, rest)
-	return out
-}
-
 // goImports is the set of names the file's imports bind: an import's
 // alias, else the name its path conventionally gives.
 func goImports(rs []gotreesitter.HighlightRange, src []byte) map[string]bool {
@@ -71,7 +52,7 @@ func goImports(rs []gotreesitter.HighlightRange, src []byte) map[string]bool {
 			continue
 		}
 		name := goImportName(src[r.StartByte:r.EndByte])
-		if i > 0 && rs[i-1].Capture == "module" && blankBetween(src, rs[i-1].EndByte, r.StartByte) {
+		if i > 0 && rs[i-1].Capture == "module" && lineBreaks(src, rs[i-1].EndByte, r.StartByte) == 0 {
 			name = string(src[rs[i-1].StartByte:rs[i-1].EndByte]) // an alias; "_" and "." bind nothing usable
 		}
 		if name == "" || name == "_" || name == "." {
@@ -83,16 +64,6 @@ func goImports(rs []gotreesitter.HighlightRange, src []byte) map[string]bool {
 		names[name] = true
 	}
 	return names
-}
-
-// blankBetween reports whether src[from:to] is spaces and tabs only.
-func blankBetween(src []byte, from, to uint32) bool {
-	for _, c := range src[from:to] {
-		if c != ' ' && c != '\t' {
-			return false
-		}
-	}
-	return true
 }
 
 // goImportName is the package name an import path (with its quotes)
@@ -138,8 +109,7 @@ func identifier(s string) bool {
 		return false
 	}
 	for i, c := range []byte(s) {
-		letter := c == '_' || c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z'
-		if !letter && (i == 0 || c < '0' || c > '9') {
+		if !wordByte(c) || i == 0 && c >= '0' && c <= '9' {
 			return false
 		}
 	}

@@ -357,6 +357,29 @@ var displayNames = map[string]string{
 	"vimdoc": "Vim Help", "diff": "Diff", "gitignore": "Ignore",
 }
 
+// appendCut appends r cut at the byte ranges cuts (relative to r's start,
+// sorted, disjoint): the cuts as capture in, the rest as capture rest.
+func appendCut(out []gotreesitter.HighlightRange, r gotreesitter.HighlightRange, cuts [][2]int, in, rest string) []gotreesitter.HighlightRange {
+	at := r.StartByte
+	piece := func(start, end uint32, capture string) {
+		if start < end {
+			out = append(out, gotreesitter.HighlightRange{StartByte: start, EndByte: end, Capture: capture, PatternIndex: r.PatternIndex})
+		}
+	}
+	for _, c := range cuts {
+		s, e := r.StartByte+uint32(c[0]), r.StartByte+uint32(c[1])
+		piece(at, s, rest)
+		piece(s, e, in)
+		at = e
+	}
+	piece(at, r.EndByte, rest)
+	return out
+}
+
+func wordByte(b byte) bool {
+	return b == '_' || b >= '0' && b <= '9' || b >= 'a' && b <= 'z' || b >= 'A' && b <= 'Z'
+}
+
 // todoPass marks a TODO or FIXME in a comment, from the marker to the end
 // of its line, as GoLand does (the word in any case, on its own).
 func todoPass(rs []gotreesitter.HighlightRange, src []byte) []gotreesitter.HighlightRange {
@@ -393,16 +416,13 @@ func todoPass(rs []gotreesitter.HighlightRange, src []byte) []gotreesitter.Highl
 // todoMarker is the offset of the first "todo" or "fixme" word in a
 // comment, in any case, or -1.
 func todoMarker(text []byte) int {
-	word := func(b byte) bool {
-		return b == '_' || b >= '0' && b <= '9' || b >= 'a' && b <= 'z' || b >= 'A' && b <= 'Z'
-	}
 	for i := range text {
-		if i > 0 && word(text[i-1]) {
+		if i > 0 && wordByte(text[i-1]) {
 			continue
 		}
 		for _, m := range [...]string{"todo", "fixme"} {
 			end := i + len(m)
-			if end <= len(text) && strings.EqualFold(string(text[i:end]), m) && (end == len(text) || !word(text[end])) {
+			if end <= len(text) && strings.EqualFold(string(text[i:end]), m) && (end == len(text) || !wordByte(text[end])) {
 				return i
 			}
 		}
