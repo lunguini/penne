@@ -382,6 +382,8 @@ func pickerAnchor(id string, frameW int, g bool) layout.Node {
 	}}
 }
 
+// quickRow is a hit as a kit row (the recipe's icon, inset and selection):
+// the name and its folder as rich text, the matched letters accented.
 func quickRow(i int, h quickHit, selected, g bool) layout.Node {
 	dir, name := parentPath(h.label), baseName(h.label)
 	nameStyle, dirStyle := body, subtle
@@ -398,19 +400,14 @@ func quickRow(i int, h quickHit, selected, g bool) layout.Node {
 		runs = append(runs, layout.Run{Text: "  ", Style: dirStyle})
 		runs = append(runs, highlightRuns(dir, 0, h.pos, dirStyle, hl)...)
 	}
-	kids := []layout.Node{}
-	gapSteps := 0
-	if g { // a 14pt icon a step before the name, as kit rows sit
-		kids = append(kids, layout.Icon{NodeBase: layout.NodeBase{W: layout.Points(14)}, Name: layout.IconFile, Style: dirStyle})
-		gapSteps = 1
+	r := kit.ListRow{ID: quickRowPrefix + strconv.Itoa(i), Runs: runs, Selected: selected, Active: true}
+	if h.ignored {
+		r.TitleColor = layout.ColorDisabled
 	}
-	kids = append(kids, layout.Label{NodeBase: layout.NodeBase{W: layout.Grow(1)}, Runs: runs, Truncate: true})
-	return layout.Row{
-		NodeBase: layout.NodeBase{ID: quickRowPrefix + strconv.Itoa(i), H: layout.RowSize(), PadLeft: 1, PadRight: 1, Gap: gapSteps,
-			Box: layout.Box{Selected: selected, Round: true, Interactive: true}},
-		Align:    layout.AlignCenter,
-		Children: kids,
+	if g { // the file's icon in a window, as the tree's rows
+		r.Icon = layout.IconFile
 	}
+	return r.Layout()
 }
 
 // highlightRuns splits text (which starts at rune offset off in the

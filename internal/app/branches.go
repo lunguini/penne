@@ -210,7 +210,7 @@ func (s *State) branchButton(g bool) layout.Node {
 			Box: layout.Box{Fill: layout.FillGlass, Round: true, Interactive: true}},
 		Align: layout.AlignCenter,
 		Children: []layout.Node{
-			layout.Icon{NodeBase: layout.NodeBase{W: layout.Points(14)}, Name: layout.IconBranch, Text: "⎇", Style: subtle},
+			layout.Icon{NodeBase: layout.NodeBase{W: layout.Points(16)}, Name: layout.IconBranch, Text: "⎇", Style: subtle},
 			layout.Label{NodeBase: layout.NodeBase{W: layout.Grow(1)}, Text: label, Style: subtle, Truncate: true},
 			layout.Icon{NodeBase: layout.NodeBase{W: layout.Points(10)}, Name: layout.IconChevronDown, Text: "▾", Style: subtle},
 		},

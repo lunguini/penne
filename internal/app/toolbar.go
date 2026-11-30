@@ -62,7 +62,7 @@ func (s *State) goToFileButton(g bool) layout.Node {
 	if g {
 		w, chord, gap = 34, s.chord(mGoToFile), 1
 		h = layout.ControlSize()
-		kids = append(kids, layout.Icon{NodeBase: layout.NodeBase{W: layout.Points(14)}, Name: layout.IconSearch, Text: "⌕ ", Style: subtle})
+		kids = append(kids, kit.Icon(layout.IconSearch, layout.ColorSecondary))
 	} else {
 		box = layout.Box{Interactive: true}
 	}

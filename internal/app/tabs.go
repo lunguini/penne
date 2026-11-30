@@ -435,7 +435,7 @@ func (v paneView) tabStrip(g bool) layout.Node {
 func stripFolder(dir, file string, g bool) layout.Node {
 	folder := []layout.Node{&layout.Spacer{NodeBase: layout.NodeBase{W: layout.Grow(1)}}}
 	if g {
-		folder = append(folder, layout.Icon{NodeBase: layout.NodeBase{W: layout.Points(14)}, Name: layout.IconFolder, Style: subtle})
+		folder = append(folder, kit.Icon(layout.IconFolder, layout.ColorSecondary))
 	}
 	folder = append(folder, layout.Label{Text: strings.ReplaceAll(dir, "/", " › "), Style: layout.TextStyle{Role: layout.TextMeta}, Truncate: true})
 	return layout.Fit{
