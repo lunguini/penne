@@ -343,7 +343,7 @@ func (s *State) tabIcon(t paneTab) layout.IconName {
 	case strings.HasPrefix(t.path, diffPrefix), strings.HasPrefix(t.path, changesPrefix):
 		return layout.IconSearch
 	}
-	return layout.IconFile
+	return fileIcon(t.path)
 }
 
 // tabsCrowded reports more tabs than fit at their names' width (as they

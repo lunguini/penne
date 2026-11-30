@@ -377,7 +377,7 @@ func (s *State) treeRowNode(row flatui.TreeRow, prefix, cursor string, g, focuse
 		case folder:
 			r.Icon = layout.IconFolder
 		default:
-			r.Icon = layout.IconFile
+			r.Icon = fileIcon(row.Label)
 		}
 	}
 	n := r.Layout()

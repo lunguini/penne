@@ -100,6 +100,7 @@ otherwise work around a gap.
 | Pane borders | `vsplit`, `hsplit`, `settingsSplit` (`splitters.go`), sizes in `paneSizes` (kept by `restore`) |
 | Workspace panes and tabs | `State.panes` is the one pane list; `splitBox.Pane` indexes it. `paneState` owns mixed `paneTab`s, the shown index, editor view state and shared tab scroll; `paneView.node` chooses the shown tab's body. `paneTab.terminal` refers to a terminal in exactly one pane. |
 | Side panes, rail buttons | `tools` and `sideColumn` (`tools.go`, `sides.go`); `railButton` |
+| A file's icon (tree, tabs, launcher) | `fileIcon(path)` (`internal/app/fileicon.go`): well-known names, then the extension, else `layout.IconFile`; add a file kind there, never a per-site switch |
 | Pane header, empty state, list rows, settings rows, segmented choices | `sectionTitle`, `emptyState`; `kit.ListRow`, `kit.Setting`, `kit.Section`, `kit.Segmented` |
 | A setting | a `settingDef` (`settings.go`): saved, searchable and resettable for free |
 | A command ID, label, default chord, preset override, or Shortcuts projection | `commands` and `presets` (`commands.go`) are the registry; `shortcutSettings` and `shortcutTreeNodes` (`keymap.go`) project it |

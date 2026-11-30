@@ -967,7 +967,7 @@ func quickRow(i int, h quickHit, selected, g bool) layout.Node {
 		r.TitleColor = layout.ColorDisabled
 	}
 	if g { // the file's icon in a window, as the tree's rows
-		r.Icon = layout.IconFile
+		r.Icon = fileIcon(h.label)
 	}
 	return r.Layout()
 }

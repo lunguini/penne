@@ -982,7 +982,7 @@ func (s *State) treeEditNode(depth int, g, focused bool) layout.Node {
 	row := kit.ListRow{ID: idTreeEditName + ".row", Indent: 2 * depth, Disclosure: kit.DisclosureLeaf}
 	at := 1 // after the chevron's room
 	if g {
-		row.Icon = layout.IconFile
+		row.Icon = fileIcon(s.treeEdit.name.Value) // follows the name as it is typed
 		if s.treeEdit.kind == treeCreateDir {
 			row.Icon = layout.IconFolder
 		}

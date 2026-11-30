@@ -198,6 +198,23 @@ func TestDesignReviewSnapshots(t *testing.T) {
 			s.terms.open = true
 			return s
 		}},
+		{"file-types", func(t *testing.T) *State {
+			root := copyFixture(t)
+			if err := os.Mkdir(filepath.Join(root, "kinds"), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			for _, name := range []string{"README.md", "CHANGES.md", "LICENSE", "Dockerfile", "Makefile", ".gitignore", "go.mod", "go.sum",
+				"main.go", "app.js", "index.ts", "tool.py", "lib.rs", "data.json", "config.yaml", "logo.png", "build.sh", "notes.txt", "archive.zip"} {
+				if err := os.WriteFile(filepath.Join(root, "kinds", name), []byte("// "+name+"\n"), 0o644); err != nil {
+					t.Fatal(err)
+				}
+			}
+			s := testScannedState(t, root, "kinds/main.go")
+			for _, tab := range []string{"kinds/README.md", "kinds/config.yaml", "kinds/lib.rs", "kinds/main.go"} {
+				s.openTab(tab, true, flatte.Effects[State]{})
+			}
+			return s
+		}},
 		{"find", func(t *testing.T) *State {
 			s := testScannedState(t, copyFixture(t), "cmd/demo/main.go")
 			s.openFind(false, flatte.Effects[State]{})
