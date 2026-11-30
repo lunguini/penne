@@ -156,6 +156,16 @@ func TestCommonLanguageKinds(t *testing.T) {
 				{13, "f", 0, KindVariable}, {13, "x", 0, KindParameter}, {13, "Int", 0, KindBuiltin},
 			},
 		},
+		{
+			name: "bash", lang: "bash", file: "sh",
+			cases: []kindExpectation{
+				{2, "## Print one item.", 0, KindDocComment}, {3, "MAX_ITEMS", 0, KindVariable}, {3, "42", 0, KindNumber},
+				{4, "show_item", 0, KindFunction}, {5, "item", 0, KindVariable},
+				{6, "if", 0, KindControl}, {6, "item", 0, KindVariable}, {7, "printf", 0, KindBuiltin}, {7, `"%s`, 0, KindString}, {7, `\n`, 0, KindEscape},
+				{8, "return", 0, KindControl}, {8, "0", 0, KindNumber}, {11, "show_item", 0, KindFunction},
+				{12, "greet", 0, KindFunction}, {12, "name", 0, KindVariable}, {12, "echo", 0, KindBuiltin}, {12, "hi", 0, KindString},
+			},
+		},
 	}
 
 	for _, tt := range tests {
