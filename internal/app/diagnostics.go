@@ -1,7 +1,13 @@
 package app
 
 import (
+	"fmt"
+	"image/color"
 	"sort"
+	"strings"
+
+	"github.com/lunguini/flatte/flatui/layout"
+	"github.com/lunguini/flatte/theme"
 
 	"github.com/lunguini/penne/internal/buffer"
 	"github.com/lunguini/penne/internal/editor"
@@ -117,6 +123,59 @@ func (d *diagnostics) at(i, col int) (diagnostic, bool) {
 		return items[0], true
 	}
 	return diagnostic{}, false
+}
+
+// severities is how each diagnostic severity looks and is counted: its
+// theme color (underline, gutter mark and status bar alike) and the noun
+// the status bar counts it by, strongest first. Every other place reads it.
+var severities = []struct {
+	severity lsp.Severity
+	color    layout.TextColor
+	noun     string
+}{
+	{lsp.SeverityError, layout.ColorDanger, "error"},
+	{lsp.SeverityWarning, layout.ColorWarning, "warning"},
+	{lsp.SeverityInformation, layout.ColorInfo, "note"},
+	{lsp.SeverityHint, layout.ColorSecondary, "hint"},
+}
+
+// severityAt is severity's row of the table (a hint's for one the protocol
+// does not name).
+func severityAt(severity lsp.Severity) int {
+	for i, row := range severities {
+		if row.severity == severity {
+			return i
+		}
+	}
+	return len(severities) - 1
+}
+
+// severityColor is the theme text color of a diagnostic severity.
+func severityColor(severity lsp.Severity) layout.TextColor {
+	return severities[severityAt(severity)].color
+}
+
+// severityInk is that color in palette p.
+func severityInk(p *theme.Palette, severity lsp.Severity) color.Color {
+	return layout.TextColorOf(p, layout.TextStyle{Color: severityColor(severity)})
+}
+
+// problemsCount is "no problems", "1 error", "2 errors, 1 warning"…
+func problemsCount(items []diagnostic) string {
+	counts := make([]int, len(severities))
+	for _, item := range items {
+		counts[severityAt(item.severity)]++
+	}
+	var parts []string
+	for i, n := range counts {
+		if n > 0 {
+			parts = append(parts, fmt.Sprintf("%d %s", n, severities[i].noun+plural(n)))
+		}
+	}
+	if len(parts) == 0 {
+		return "no problems"
+	}
+	return strings.Join(parts, ", ")
 }
 
 // strongest is the lowest severity among the items (0: none).

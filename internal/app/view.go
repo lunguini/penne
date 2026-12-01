@@ -6,7 +6,6 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/lunguini/penne/internal/lsp"
 	"github.com/lunguini/penne/internal/syntax"
 
 	"github.com/lunguini/flatte"
@@ -268,50 +267,11 @@ func (s *State) problemsRuns(f *paneFileView) []layout.Run {
 	return out
 }
 
-// problemsCount is "3 problems", "1 error", "2 errors, 1 warning"…
-func problemsCount(items []diagnostic) string {
-	var errors, warnings, others int
-	for _, item := range items {
-		switch item.severity {
-		case lsp.SeverityError:
-			errors++
-		case lsp.SeverityWarning:
-			warnings++
-		default:
-			others++
-		}
-	}
-	var parts []string
-	for _, c := range []struct {
-		n    int
-		name string
-	}{{errors, "error"}, {warnings, "warning"}, {others, "hint"}} {
-		if c.n > 0 {
-			parts = append(parts, fmt.Sprintf("%d %s", c.n, c.name+plural(c.n)))
-		}
-	}
-	if len(parts) == 0 {
-		return "no problems"
-	}
-	return strings.Join(parts, ", ")
-}
-
 func plural(n int) string {
 	if n == 1 {
 		return ""
 	}
 	return "s"
-}
-
-// severityColor is the theme text color of a diagnostic severity.
-func severityColor(severity lsp.Severity) layout.TextColor {
-	switch severity {
-	case lsp.SeverityError:
-		return layout.ColorDanger
-	case lsp.SeverityWarning:
-		return layout.ColorWarning
-	}
-	return layout.ColorAccent
 }
 
 func (s *State) treePane(frameW int, g bool) layout.Node {

@@ -4,6 +4,8 @@ import (
 	"reflect"
 	"testing"
 
+	"github.com/lunguini/flatte/flatui/layout"
+
 	"github.com/lunguini/penne/internal/buffer"
 	"github.com/lunguini/penne/internal/editor"
 	"github.com/lunguini/penne/internal/lsp"
@@ -109,5 +111,25 @@ func TestSemanticTokensYieldToMoreSpecificGrammarKinds(t *testing.T) {
 	}
 	if got := tok.over(base, 1); !reflect.DeepEqual(got, base) {
 		t.Fatalf("a line without tokens = %+v", got)
+	}
+}
+
+// One table colours a severity: the underline, the gutter mark and the
+// status bar's message agree, Information included.
+func TestSeverityColorsAgree(t *testing.T) {
+	t.Parallel()
+	p := darkPalette()
+	under := underlinesOf(p)
+	for _, sev := range []lsp.Severity{lsp.SeverityError, lsp.SeverityWarning, lsp.SeverityInformation, lsp.SeverityHint} {
+		status := layout.TextColorOf(p, layout.TextStyle{Color: severityColor(sev)})
+		if under[sev] != status {
+			t.Errorf("severity %d: underline %v, status bar %v", sev, under[sev], status)
+		}
+		if mark := diagnosticStyle(p, sev).GetForeground(); mark != status {
+			t.Errorf("severity %d: gutter %v, status bar %v", sev, mark, status)
+		}
+	}
+	if got := problemsCount([]diagnostic{{severity: lsp.SeverityInformation}, {severity: lsp.SeverityInformation}, {severity: lsp.SeverityError}}); got != "1 error, 2 notes" {
+		t.Errorf("problemsCount = %q", got)
 	}
 }

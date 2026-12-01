@@ -1,0 +1,17 @@
+id: one-severity-table
+language: go
+severity: error
+message: A diagnostic severity's color and noun come from the severities table (internal/app/diagnostics.go); read severityColor, severityInk or problemsCount instead of switching on it.
+note: The underline gave Hint the secondary text color and the status bar gave it the accent (2026-12-01).
+rule:
+  kind: expression_case
+  has:
+    kind: expression_list
+    has:
+      kind: selector_expression
+      regex: '^lsp\.Severity(Error|Warning|Information|Hint)$'
+files:
+  - internal/app/*.go
+ignores:
+  - internal/app/*_test.go
+  - internal/app/diagnostics.go

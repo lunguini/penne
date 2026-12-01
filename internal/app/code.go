@@ -149,14 +149,14 @@ type codeStyle struct {
 	tabs      editor.Tabs                  // the tab stops (zero: the default)
 }
 
-// underlinesOf is the underline colors of each diagnostic severity.
+// underlinesOf is the underline colors of each diagnostic severity, from
+// the one severity table.
 func underlinesOf(p *theme.Palette) map[lsp.Severity]color.Color {
-	return map[lsp.Severity]color.Color{
-		lsp.SeverityError:       p.Danger,
-		lsp.SeverityWarning:     p.Warning,
-		lsp.SeverityInformation: p.Info,
-		lsp.SeverityHint:        p.TextSecondary,
+	out := make(map[lsp.Severity]color.Color, len(severities))
+	for _, row := range severities {
+		out[row.severity] = severityInk(p, row.severity)
 	}
+	return out
 }
 
 // diagnosticMark is the gutter's mark: a dot in the severity's color, as
@@ -165,7 +165,7 @@ func diagnosticMark(lsp.Severity) string { return "●" }
 
 // diagnosticStyle is the lipgloss style of a gutter mark.
 func diagnosticStyle(p *theme.Palette, severity lsp.Severity) lipgloss.Style {
-	return fg(underlinesOf(p)[severity])
+	return fg(severityInk(p, severity))
 }
 
 // codeLines renders the visible slice: a right-aligned gutter, then each
