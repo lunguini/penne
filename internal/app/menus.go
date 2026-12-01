@@ -135,7 +135,7 @@ func Menus(s *State) []flatte.Menu {
 			sep,
 			item(mGoToFile),
 			sep, save, saveAll,
-			sep, item(mSettings),
+			sep, item(mSettings), item(mKeyboardShortcuts),
 			sep, closeTab,
 		},
 		menuEditPrefix: {
@@ -315,6 +315,9 @@ func (s *State) menu(id string, fx flatte.Effects[State]) {
 		}
 	case mSettings:
 		s.openSettings(fx)
+	case mKeyboardShortcuts:
+		s.openSettings(fx)
+		s.showGroup("keyboard", fx)
 	case mNewAgent:
 		s.newAgentSession(fx)
 	case mRenameAgent:

@@ -41,10 +41,10 @@ func TestKeymapPresetsResolve(t *testing.T) {
 		{"intellij", mGoToFile, []string{"⇧⌘O", "⌃⇧O"}},
 		{"intellij", mToggleFiles, []string{"⌘1"}},
 		{"intellij", mPane1, nil},
-		{"intellij", mNextChange, []string{"⌘]", "F7"}},
+		{"intellij", mNextChange, []string{"⌃⌥⇧↓", "F7"}},
 		{"intellij", mToggleTerm, []string{"⌥F12"}},
 		{"intellij", mSave, []string{"⌘S", "⌃S"}},
-		{"intellij", mNextMatch, []string{"⌥J"}},
+		{"intellij", mNextMatch, []string{"⌃G"}},
 		{"vscode", mShowChanges, []string{"⇧⌘D", "⌥D", "⌃⇧D"}},
 		{"vscode", mNextMatch, []string{"⌘D", "⌃D"}},
 		{"winlinux", mSave, []string{"⌃S"}},
@@ -53,7 +53,7 @@ func TestKeymapPresetsResolve(t *testing.T) {
 		{"winlinux", mNextMatch, []string{"⌥J"}},
 		{"winlinux", mRedo, []string{"⌃⇧Z", "⌃Y"}},
 		{"winlinux", mTerminalFocus, []string{"⌃`"}},
-		{"intellij", mNextTerm, []string{"⌥⇧⌘]"}},
+		{"intellij", mNextTerm, []string{"⌘]"}},
 		{"nonsense", mSave, []string{"⌘S", "⌃S"}},
 	} {
 		s.settings.cfg.Keymap.Preset = tc.preset

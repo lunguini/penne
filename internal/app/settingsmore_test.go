@@ -268,7 +268,7 @@ func TestKeymapDropdown(t *testing.T) {
 	if s.settings.keymap.IsOpen() || s.settings.cfg.Keymap.Preset != "intellij" || !s.is(cmdKey('d'), mShowChanges) || s.is(cmdKey('p'), mGoToFile) {
 		t.Fatalf("choice: open %v preset %q", s.settings.keymap.IsOpen(), s.settings.cfg.Keymap.Preset)
 	}
-	if !strings.Contains(frameText(d.Frame()), "IntelliJ IDEA ▾") || !strings.Contains(s.shortcutChords(mGoToFile), "⇧⌘O") {
+	if !strings.Contains(frameText(d.Frame()), "IntelliJ IDEA (macOS) ▾") || !strings.Contains(s.shortcutChords(mGoToFile), "⇧⌘O") {
 		t.Fatalf("the page did not follow:\n%s", frameText(d.Frame()))
 	}
 	press(setPrefix + keyKeymap)
