@@ -202,28 +202,8 @@ func (s *State) hiddenEntry(e workspace.Entry) bool {
 	return hiddenBy(fc.Hide, e.Path)
 }
 
-// hiddenBy reports a path a pattern hides: one matching its name, or the
-// end of its path ("build/out" hides every build/out).
-func hiddenBy(patterns []string, p string) bool {
-	if len(patterns) == 0 {
-		return false
-	}
-	parts := strings.Split(filepath.ToSlash(p), "/")
-	for _, pat := range patterns {
-		pat = strings.Trim(strings.TrimSpace(pat), "/")
-		if pat == "" {
-			continue
-		}
-		n := strings.Count(pat, "/") + 1
-		if n > len(parts) {
-			continue
-		}
-		if ok, err := path.Match(pat, strings.Join(parts[len(parts)-n:], "/")); err == nil && ok {
-			return true
-		}
-	}
-	return false
-}
+// hiddenBy reports a path a Hide pattern hides (workspace.MatchTail).
+func hiddenBy(patterns []string, p string) bool { return workspace.MatchTail(patterns, p) }
 
 // validPattern reports a Hide pattern path.Match can read.
 func validPattern(p string) bool {
