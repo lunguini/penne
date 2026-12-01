@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"runtime"
 
+	"github.com/lunguini/flatte"
 	"github.com/lunguini/flatte/window"
 
 	"github.com/lunguini/penne/internal/agent"
@@ -27,6 +28,7 @@ type deps struct {
 	settingsPath   func() (string, error)
 	agentHooksPath func(agent.Kind) (string, error) // where an agent other than Claude Code keeps its hooks
 	panicLogDir    func() (string, error)
+	panicked       func(flatte.Panic) // told of every caught panic (tests fail on one)
 	startTerm      func([]string, string, []string, int, int, *term.Queue) (term.Process, error)
 	zmxPath        func() string // zmx on PATH ("": not installed)
 	listSessions   func(context.Context, string) (map[string]zmx.Session, error)

@@ -337,3 +337,21 @@ func TestLanguageServerTokensComeDespiteOtherEvents(t *testing.T) {
 	fake.WaitFor(t, "textDocument/semanticTokens/range", 1)
 	waitFor(t, d, "the tokens", func(*State) bool { return len(f.tokens.line(1)) == 2 })
 }
+
+// A tab whose file has no entry yet (a restored tab still loading, one
+// whose file was dropped) is skipped by the language sync, not a panic on
+// the next event.
+func TestLanguageSyncSkipsATabWithoutAFile(t *testing.T) {
+	t.Parallel()
+	d := launch(t, languageFixture(t), withLanguageServer(lsptest.New()))
+	openMain(t, d)
+	s := d.State()
+	s.panes[s.pane].tabs = append(s.panes[s.pane].tabs, paneTab{path: "gone.go"})
+	if s.servers.frozen {
+		t.Fatal("language sync frozen in this test")
+	}
+	d.Send(key(flatte.KeyRight)) // any event: the sync runs after each
+	if _, ok := s.files["gone.go"]; ok {
+		t.Fatal("the sync made up a file")
+	}
+}

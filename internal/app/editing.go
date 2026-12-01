@@ -53,9 +53,10 @@ type openFile struct {
 	tokens        semanticTokens // as the server answered for the visible lines
 }
 
-// ready reports a file that loaded and can be edited.
+// ready reports a file that loaded and can be edited (false for no file:
+// a tab whose file has no entry yet).
 func (f *openFile) ready() bool {
-	return f.path != "" && !isPage(f.path) && !f.loading && f.err == nil && f.doc.Valid() // Settings and diffs are no file
+	return f != nil && f.path != "" && !isPage(f.path) && !f.loading && f.err == nil && f.doc.Valid() // Settings and diffs are no file
 }
 
 // loaded is a file read off the loop: its text, chunked for coloring,
@@ -453,8 +454,8 @@ func (s *State) ensureVisible() {
 }
 
 func (s *State) clampScroll() {
-	if f := s.currentFile(); f.ready() {
-		s.paneView(s.pane).clampScroll()
+	if v := s.paneView(s.pane); v.file != nil && v.file.ready() { // the pane's own file: a terminal pane has none
+		v.clampScroll()
 	}
 }
 
