@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -120,9 +121,9 @@ func TestWatchSnapshotChecksManyDirectoriesWithBoundedStatWork(t *testing.T) {
 		dirs[i] = filepath.Join(root, fmt.Sprintf("d%05d", i))
 	}
 	calls := 0
-	snapshot, err := watchSnapshot(context.Background(), root, dirs, DirSnapshot{}, func(path string) fileStamp {
+	snapshot, err := watchSnapshot(context.Background(), root, dirs, DirSnapshot{}, func(path string) FileStamp {
 		calls++
-		return fileStamp{exists: true, dir: !strings.HasSuffix(path, ".gitignore"), modTime: 1}
+		return FileStamp{Exists: true, Dir: !strings.HasSuffix(path, ".gitignore"), ModTime: 1}
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -139,12 +140,12 @@ func TestWatchSnapshotStopsDuringDirectoryChecks(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	t.Cleanup(cancel)
 	calls := 0
-	_, err := watchSnapshot(ctx, filepath.Join(t.TempDir(), "workspace"), []string{"a", "b"}, DirSnapshot{}, func(string) fileStamp {
+	_, err := watchSnapshot(ctx, filepath.Join(t.TempDir(), "workspace"), []string{"a", "b"}, DirSnapshot{}, func(string) FileStamp {
 		calls++
 		if calls == 3 {
 			cancel()
 		}
-		return fileStamp{}
+		return FileStamp{}
 	})
 	if !errors.Is(err, context.Canceled) || calls > 4 {
 		t.Fatalf("err=%v stat calls=%d", err, calls)
@@ -157,5 +158,38 @@ func TestScanContextCanBeCancelled(t *testing.T) {
 	_, err := ScanContext(ctx, t.TempDir(), 0)
 	if !errors.Is(err, context.Canceled) {
 		t.Fatalf("ScanContext error = %v, want context.Canceled", err)
+	}
+}
+
+func TestWatchFilesReportsChangedAddedAndGoneKeys(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	a, b := filepath.Join(dir, "a.go"), filepath.Join(dir, "b.go")
+	if err := os.WriteFile(a, []byte("a"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	files := map[string]string{"a.go": a, "b.go": b}
+	changed, first, err := WatchFiles(context.Background(), files, nil)
+	if err != nil || !slices.Equal(changed, []string{"a.go", "b.go"}) {
+		t.Fatalf("first look: %v %v", changed, err)
+	}
+	if !first["a.go"].File() || first["b.go"].Exists {
+		t.Fatalf("stamps %+v", first)
+	}
+	if changed, _, _ := WatchFiles(context.Background(), files, first); len(changed) != 0 {
+		t.Fatalf("nothing changed, yet %v", changed)
+	}
+	if err := os.WriteFile(b, []byte("bb"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	delete(files, "a.go")
+	changed, _, _ = WatchFiles(context.Background(), files, first)
+	if !slices.Equal(changed, []string{"a.go", "b.go"}) {
+		t.Fatalf("b added and a dropped: %v", changed)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if _, _, err := WatchFiles(ctx, files, nil); err == nil {
+		t.Fatal("a cancelled watch did not stop")
 	}
 }

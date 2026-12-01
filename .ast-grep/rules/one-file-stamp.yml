@@ -1,0 +1,19 @@
+id: one-file-stamp
+language: go
+severity: error
+message: A file's change stamp is workspace.FileStamp (StatFile, WatchFiles); do not keep a second one.
+rule:
+  kind: type_spec
+  has:
+    kind: struct_type
+    all:
+      - has:
+          stopBy: end
+          kind: field_identifier
+          regex: ^(?i)modtime$
+      - has:
+          stopBy: end
+          kind: field_identifier
+          regex: ^(?i)exists$
+ignores:
+  - internal/workspace/**

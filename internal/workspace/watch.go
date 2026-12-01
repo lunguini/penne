@@ -15,21 +15,51 @@ import (
 type DirSnapshot struct {
 	entries   []dirSnapshotEntry
 	root      string
-	rootStamp fileStamp
+	rootStamp FileStamp
 }
 
 type dirSnapshotEntry struct {
 	path   string
-	dir    fileStamp
-	ignore fileStamp
+	dir    FileStamp
+	ignore FileStamp
 }
 
-type fileStamp struct {
-	exists  bool
-	dir     bool
-	modTime int64
-	size    int64
-	err     string
+// FileStamp is what a stat says of a path: two stamps that differ mean it
+// changed. Err is a failed stat other than "not there".
+type FileStamp struct {
+	Exists  bool
+	Dir     bool
+	ModTime int64
+	Size    int64
+	Err     string
+}
+
+// File reports a stamp of something there that is not a directory.
+func (f FileStamp) File() bool { return f.Exists && !f.Dir && f.Err == "" }
+
+// WatchFiles stats files, by the caller's key for each (its absolute path
+// the value), and reports the keys whose stamp differs from prev's, or that
+// prev has and files lost, sorted, with the new stamps. It is cancellable
+// between files.
+func WatchFiles(ctx context.Context, files map[string]string, prev map[string]FileStamp) (changed []string, now map[string]FileStamp, err error) {
+	now = make(map[string]FileStamp, len(files))
+	for key, path := range files {
+		if err := ctx.Err(); err != nil {
+			return nil, nil, err
+		}
+		stamp := StatFile(path)
+		now[key] = stamp
+		if old, ok := prev[key]; !ok || old != stamp {
+			changed = append(changed, key)
+		}
+	}
+	for key := range prev {
+		if _, ok := now[key]; !ok {
+			changed = append(changed, key)
+		}
+	}
+	slices.Sort(changed)
+	return changed, now, nil
 }
 
 // WatchDirs lists the directories represented by tree, rooted at root.
@@ -65,10 +95,10 @@ func WatchDirs(root string, tree Entry) []string {
 // cancellable. A directory unchanged since prev that had no .gitignore then
 // has none now.
 func WatchSnapshot(ctx context.Context, root string, dirs []string, prev DirSnapshot) (DirSnapshot, error) {
-	return watchSnapshot(ctx, root, dirs, prev, statStamp)
+	return watchSnapshot(ctx, root, dirs, prev, StatFile)
 }
 
-func watchSnapshot(ctx context.Context, root string, dirs []string, prev DirSnapshot, stat func(string) fileStamp) (DirSnapshot, error) {
+func watchSnapshot(ctx context.Context, root string, dirs []string, prev DirSnapshot, stat func(string) FileStamp) (DirSnapshot, error) {
 	root = filepath.Clean(root)
 	snapshot := DirSnapshot{entries: make([]dirSnapshotEntry, 0, len(dirs)+1), root: root}
 	seen := make(map[string]bool, len(dirs)+1)
@@ -78,7 +108,7 @@ func watchSnapshot(ctx context.Context, root string, dirs []string, prev DirSnap
 		if i := len(snapshot.entries); i < len(prev.entries) && prev.entries[i].path == dir {
 			old = prev.entries[i]
 		}
-		if old.path != dir || old.dir != entry.dir || old.ignore != (fileStamp{}) {
+		if old.path != dir || old.dir != entry.dir || old.ignore != (FileStamp{}) {
 			entry.ignore = stat(filepath.Join(dir, ".gitignore"))
 		}
 		if dir == root {
@@ -126,8 +156,8 @@ func WatchAfterScan(before, after DirSnapshot, started time.Time) DirSnapshot {
 			if entry.path == after.root {
 				after.rootStamp = old.dir
 			}
-		case !ok && max(entry.dir.modTime, entry.ignore.modTime) >= started.UnixNano():
-			after.entries[i].dir.err = "changed during the scan"
+		case !ok && max(entry.dir.ModTime, entry.ignore.ModTime) >= started.UnixNano():
+			after.entries[i].dir.Err = "changed during the scan"
 		}
 	}
 	return after
@@ -135,23 +165,24 @@ func WatchAfterScan(before, after DirSnapshot, started time.Time) DirSnapshot {
 
 // WatchRootExists reports whether the root currently names a directory.
 func WatchRootExists(snapshot DirSnapshot) bool {
-	return snapshot.rootStamp.err == "" && snapshot.rootStamp.exists && snapshot.rootStamp.dir
+	return snapshot.rootStamp.Err == "" && snapshot.rootStamp.Exists && snapshot.rootStamp.Dir
 }
 
 // WatchRootMissing distinguishes a missing root from one stat could not read.
 func WatchRootMissing(snapshot DirSnapshot) bool {
-	return snapshot.rootStamp.err == "" && (!snapshot.rootStamp.exists || !snapshot.rootStamp.dir)
+	return snapshot.rootStamp.Err == "" && (!snapshot.rootStamp.Exists || !snapshot.rootStamp.Dir)
 }
 
-func statStamp(path string) fileStamp {
+// StatFile is path's stamp now.
+func StatFile(path string) FileStamp {
 	info, err := os.Stat(path)
 	if err != nil {
 		if !errors.Is(err, os.ErrNotExist) {
-			return fileStamp{err: err.Error()}
+			return FileStamp{Err: err.Error()}
 		}
-		return fileStamp{}
+		return FileStamp{}
 	}
-	return fileStamp{exists: true, dir: info.IsDir(), modTime: info.ModTime().UnixNano(), size: info.Size()}
+	return FileStamp{Exists: true, Dir: info.IsDir(), ModTime: info.ModTime().UnixNano(), Size: info.Size()}
 }
 
 func vcsDir(name string) bool { return name == ".git" || name == ".hg" || name == ".svn" }

@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"errors"
+	"maps"
 	"os"
 	"reflect"
 	"slices"
@@ -68,7 +69,7 @@ type treeWatchBatch struct {
 	rescanned     bool
 	scanTime      time.Duration
 	symbolChanges []string
-	symbolStamps  map[string]symbolDiskStamp
+	symbolStamps  map[string]workspace.FileStamp
 }
 
 func (s *State) watchTree(fx flatte.Effects[State]) {
@@ -148,11 +149,11 @@ func (s *State) treeWatchTick(fx flatte.Effects[State], _ time.Time) {
 		workspace: true, root: root, appRoot: s.root, generation: generation, revision: revision, loaded: loadedDirs(s.entries),
 		dirs: slices.Clone(workspaceDirs), base: s.treeWatch.base, ready: s.treeWatch.base.ready,
 	}}
-	var symbolPaths []symbolFileCandidate
-	var symbolStamps map[string]symbolDiskStamp
+	var symbolFiles map[string]string
+	var symbolStamps map[string]workspace.FileStamp
 	if s.projectSymbols.ready && s.projectSymbols.root == s.root {
-		symbolPaths = s.projectSymbolCandidates()
-		symbolStamps = cloneSymbolStamps(s.projectSymbols.stamps)
+		symbolFiles = symbolFilePaths(s.projectSymbolCandidates())
+		symbolStamps = maps.Clone(s.projectSymbols.stamps)
 	}
 	for _, f := range s.folders {
 		if !f.scanned {
@@ -177,10 +178,10 @@ func (s *State) treeWatchTick(fx flatte.Effects[State], _ time.Time) {
 		func(context.Context) (treeWatchBatch, error) {
 			defer cancel()
 			batch, err := checkTreeWatch(checkCtx, generation, revision, targets)
-			if err != nil || len(symbolPaths) == 0 {
+			if err != nil || len(symbolFiles) == 0 {
 				return batch, err
 			}
-			batch.symbolChanges, batch.symbolStamps, err = watchProjectSymbolFiles(checkCtx, symbolPaths, symbolStamps)
+			batch.symbolChanges, batch.symbolStamps, err = workspace.WatchFiles(checkCtx, symbolFiles, symbolStamps)
 			return batch, err
 		},
 		func(s *State, batch treeWatchBatch, err error) {
