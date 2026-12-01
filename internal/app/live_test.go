@@ -138,8 +138,8 @@ func TestMarkdownTypingEditsTheSource(t *testing.T) {
 	if got := s.currentFile().doc.Text().String(); got != want {
 		t.Fatalf("text = %q\nwant %q", got, want)
 	}
-	if frame := shown(d); !strings.Contains(frame, "[site](https://example.com/docs). More") {
-		t.Errorf("the caret's line shows its markers:\n%s", frame)
+	if frame := shown(d); !strings.Contains(frame, "site. More") || strings.Contains(frame, "[site]") {
+		t.Errorf("the caret's line, off the link, does not keep it rendered:\n%s", frame)
 	}
 	d.Send(cmdKey('z'))
 	d.Settle()
@@ -422,7 +422,7 @@ func TestMarkdownHeadingsScaleInAWindow(t *testing.T) {
 	v := s.paneView(s.pane)
 	p := darkPalette()
 	_, scales := v.codeLines(p, false)
-	if len(scales) != 7 || scales[0] != 1.6 || scales[1] != 1 || scales[6] != 1.4 {
+	if len(scales) < 7 || scales[0] != 1.6 || scales[1] != 1 || scales[6] != 1.4 {
 		t.Fatalf("scales = %v, want 1.6 at the heading row, 1 below it, and 1.4 at Usage (row 6)", scales)
 	}
 	if text, _ := v.codeLines(p, false); !strings.Contains(ansi.Strip(text), "Read Me") {
@@ -653,6 +653,9 @@ func TestMarkdownCodeBlockBandAndLanguage(t *testing.T) {
 	if got := strings.TrimSpace(ansi.Strip(rows[4])); got != "5" {
 		t.Errorf("closing fence shows %q, want nothing past its number", got)
 	}
+	if v.lineScale(2) >= 1 || v.lineScale(4) >= 1 || v.pictureRoom(2) <= 0 || v.pictureRoom(4) != 0 || v.lineScale(3) != 1 {
+		t.Errorf("fence scales %v/%v, rooms %v/%v: want small fences and room under the label only", v.lineScale(2), v.lineScale(4), v.pictureRoom(2), v.pictureRoom(4))
+	}
 	if strings.Contains(rows[3], "48;") {
 		t.Errorf("a code row is filled cell by cell in a window: %q", rows[3])
 	}
@@ -663,5 +666,27 @@ func TestMarkdownCodeBlockBandAndLanguage(t *testing.T) {
 	s.line = 0 // a terminal keeps the cell fill and has no bands
 	if v := s.paneView(s.pane); v.codeBands(p) != nil {
 		t.Error("a terminal has code bands")
+	}
+}
+
+// On the caret's line, a span stays rendered until the caret is in it; a
+// link shows as written while the pointer is over it.
+func TestMarkdownRevealsTheSpanUnderTheCaretOrPointer(t *testing.T) {
+	t.Parallel()
+	src := "some **bold** and [link](u) end\n\nnext\n"
+	d := openMarkdown(t, map[string]string{"a.md": src}, "a.md")
+	s := d.State()
+	v := s.paneView(s.pane)
+	if got := v.display(0).Text; got != "some bold and link end" {
+		t.Errorf("caret at the line's start: %q", got)
+	}
+	v.file.doc.SetCursor(buffer.Pos{Line: 0, Col: 8}, false)
+	if got := v.display(0).Text; got != "some **bold** and link end" {
+		t.Errorf("caret in the bold: %q", got)
+	}
+	v.file.doc.SetCursor(buffer.Pos{Line: 2, Col: 0}, false)
+	s.hoverCode = codeHover{file: v.file.openFile, pos: buffer.Pos{Line: 0, Col: 20}}
+	if got := v.display(0).Text; got != "some bold and [link](u) end" {
+		t.Errorf("pointer on the link: %q", got)
 	}
 }

@@ -7,16 +7,15 @@
 //
 // # Design
 //
-// Reveal granularity follows Obsidian's live preview: the primary caret's
-// line shows every marker as written (`# `, `**`, `[..](..)`, a fence
-// line, a bullet), and every other line hides them — except the markers of
-// a span an extra cursor touches (an emphasis's two delimiters, a link's
-// brackets), so each cursor sees what it edits. Typora's finer rule (only
-// the span under the caret) would leave a line's markers appearing and
-// disappearing as the caret crosses words; the line is the unit a person
-// reads and edits, and one frame of reveal per move is what Obsidian users
-// expect. Selections, find matches and carets map through the hidden
-// bytes, so every edit lands on the source.
+// Reveal granularity is Obsidian's for a line's own markers and
+// Typora's for spans: the primary caret's line shows its block markers as
+// written (`# `, a bullet, a quote bar, a fence line), while a span's
+// markers (`**`, a link's `[..](..)`, backticks) show only while a cursor
+// is in the span, or, for a link, while the pointer is over it. The rest
+// of the caret's line stays rendered, so moving onto a line does not
+// reflow it; the span the caret enters opens around it. Selections, find
+// matches and carets map through the hidden bytes, so every edit lands on
+// the source.
 //
 // A line's display (Display) is its source with each hidden marker removed
 // or replaced by a glyph (a bullet `•`, a task box, a quote bar `│`), with a

@@ -8,6 +8,7 @@ import (
 	_ "image/jpeg"
 	_ "image/png"
 	"io"
+	"math"
 	"net/http"
 	"net/url"
 	"os"
@@ -209,6 +210,11 @@ func (v paneView) pictures() map[int]layout.Node {
 				out = map[int]layout.Node{}
 			}
 			out[k] = markdown.Picture(img, v.line(line).Alt)
+		} else if room := v.fenceLabelRoom(line); room > 0 {
+			if out == nil {
+				out = map[int]layout.Node{}
+			}
+			out[k] = &layout.Spacer{NodeBase: layout.NodeBase{H: layout.Points(int(math.Round(room * v.state.line)))}}
 		}
 	}
 	return out
@@ -219,8 +225,11 @@ func (v paneView) pictures() map[int]layout.Node {
 // lays out), 0 without one or in a terminal.
 func (v paneView) pictureRoom(i int) float64 {
 	img := v.picture(i)
-	if img == nil || v.state.line <= 0 {
+	if v.state.line <= 0 {
 		return 0
+	}
+	if img == nil {
+		return v.fenceLabelRoom(i)
 	}
 	return markdown.PictureHeight(img, v.textPoints()) / v.state.line
 }

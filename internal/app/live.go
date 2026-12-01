@@ -289,7 +289,11 @@ func (v paneView) display(i int) livemd.Display {
 	if d == nil || i < 0 || i >= len(d.Lines) {
 		return livemd.Plain(src)
 	}
-	reveal := carets(v.file.doc).Revealer(d)
+	c := carets(v.file.doc)
+	if h := v.state.hoverCode; h.file == v.file.openFile && v.index == v.state.pane { // the pointer over a link shows it as written
+		c.Hovering, c.Hover = true, [2]int{h.pos.Line, h.pos.Col}
+	}
+	reveal := c.Revealer(d)
 	return d.Display(i, src, func(m livemd.Mark) bool { return reveal(i, m) }, glyph(d.Lines[i], src))
 }
 
@@ -389,10 +393,47 @@ var headingScales = [7]float64{1, 1.6, 1.4, 1.2, 1, 1, 1}
 // lineScale is line i's zoom in a window (layout.Text.Scale): a live
 // heading's by its level, else 1. A terminal ignores it.
 func (v paneView) lineScale(i int) float64 {
-	if l := v.line(i); l.Level > 0 && v.live() {
+	l := v.line(i)
+	if l.Level > 0 && v.live() {
 		return headingScales[l.Level]
 	}
+	if _, ok := v.hiddenFence(i); ok {
+		return fenceScale
+	}
 	return 1
+}
+
+// fenceScale is a hidden fence line's zoom: its language label in a
+// smaller face, and a closing fence a thinner end to its block;
+// fenceRoom is the room under a label, in lines, before the code.
+const (
+	fenceScale = 0.8
+	fenceRoom  = 0.3
+)
+
+// hiddenFence is the label line i shows when it is a fence the caret is
+// off (its language, "" for a closing fence), in a live view.
+func (v paneView) hiddenFence(i int) (string, bool) {
+	l := v.line(i)
+	if !l.Code || !v.live() || v.file.doc.Cursor().Line == i {
+		return "", false
+	}
+	for _, m := range l.Marks {
+		if m.Kind == markdown.MarkFence {
+			src := v.file.doc.Line(i)
+			return fenceLanguage(src[m.Start:min(m.End, len(src))]), true
+		}
+	}
+	return "", false
+}
+
+// fenceLabelRoom is the room under line i, in lines, when it is a fence's
+// language label (0 otherwise).
+func (v paneView) fenceLabelRoom(i int) float64 {
+	if lang, ok := v.hiddenFence(i); ok && lang != "" {
+		return fenceRoom
+	}
+	return 0
 }
 
 // rowLines is the line each row in view shows, top first (a wrapped line

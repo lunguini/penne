@@ -278,44 +278,62 @@ func blankOf(blank []bool, a, b int) []bool {
 	return blank[a:b]
 }
 
-// Carets is which lines show their markers as written: the primary
-// caret's line shows all; another line shows the markers of a span an
-// extra cursor touches (its bytes, ends included), so each cursor sees
-// what it edits. Extra is by line. A span that crosses lines (emphasis or
-// a link wrapped in its paragraph) shows all its markers while the primary
-// caret (Line, Col) is inside it.
+// Carets is which markers show as written. A line's own markers (a
+// heading's #, a bullet, a quote bar, a fence) show on the primary
+// caret's line. A span's (emphasis, a link's brackets and destination, a
+// code span's backticks) show while a cursor touches it (its bytes, ends
+// included) and, for a link, while the pointer is over it (Hover, when
+// Hovering), so each cursor sees what it edits and the
+// rest of the line stays rendered. Extra is the other cursors, by line. A
+// span that crosses lines (emphasis or a link wrapped in its paragraph)
+// shows all its markers while the primary caret (Line, Col) is inside it.
 type Carets struct {
 	Line, Col int
 	Extra     map[int][]int
+	Hovering  bool
+	Hover     [2]int // the pointer's line and column
 }
 
 // Revealer is the rule as a Display takes it.
 func (c Carets) Revealer(d *Doc) func(line int, m Mark) bool {
 	around := c.spansAround(d)
 	return func(line int, m Mark) bool {
-		if line == c.Line || m.Group != 0 && around[m.Group] {
-			return true
-		}
-		cols := c.Extra[line]
-		touched := false
-		for _, col := range cols {
-			if col >= m.Start && col <= m.End {
-				touched = true
+		if m.Group == 0 {
+			if line == c.Line {
+				return true
 			}
-		}
-		if touched {
-			return true
-		}
-		if m.Group == 0 || line < 0 || line >= len(d.Lines) {
+			for _, col := range c.Extra[line] {
+				if col >= m.Start && col <= m.End {
+					return true
+				}
+			}
 			return false
 		}
-		for _, other := range d.Lines[line].Marks { // the span's other delimiter
-			if other.Group == m.Group {
-				for _, col := range cols {
-					if col >= other.Start && col <= other.End {
-						return true
-					}
-				}
+		if around[m.Group] {
+			return true
+		}
+		if line < 0 || line >= len(d.Lines) {
+			return false
+		}
+		// The span's extent on this line: from its first marker to its last.
+		from, to := m.Start, m.End
+		link := false
+		for _, o := range d.Lines[line].Marks {
+			if o.Group == m.Group {
+				from, to = min(from, o.Start), max(to, o.End)
+				link = link || o.Kind == markdown.MarkLink
+			}
+		}
+		in := func(col int) bool { return col >= from && col <= to }
+		if line == c.Line && in(c.Col) {
+			return true
+		}
+		if link && c.Hovering && line == c.Hover[0] && c.Hover[1] >= from && c.Hover[1] < to {
+			return true
+		}
+		for _, col := range c.Extra[line] {
+			if in(col) {
+				return true
 			}
 		}
 		return false

@@ -68,6 +68,18 @@ func (p *parser) srcInline(n gast.Node) {
 	// Between two positioned leaves lie the closing markers of the
 	// containers the first is in and the second is not, then the opening
 	// markers of the reverse, then whatever a node without a segment takes.
+	// The block's first text opens its containers right before it.
+	for _, l := range leaves {
+		if l.start >= 0 {
+			at := l.start
+			for k := len(l.chain) - 1; k >= 0; k-- { // innermost first, from the end
+				n := p.openWidthBefore(l.chain[k], at)
+				at -= n
+				p.mark(at, at+n, l.chain[k])
+			}
+			break
+		}
+	}
 	var pending []srcLeaf // unpositioned leaves awaiting their gap
 	for i := 0; i < len(leaves); i++ {
 		l := leaves[i]

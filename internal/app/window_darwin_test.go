@@ -81,6 +81,11 @@ func TestWindowStatusFollowsTheColumns(t *testing.T) {
 	if caret.W == 0 || caret.X != side.X || caret.W != side.W {
 		t.Fatalf("status caret %+v, want the left side's columns %+v", caret, side)
 	}
+	file, right := s.rects[idStatusFile], s.rects[idSideRight]
+	// Within a cell: the bar's points round to cells apart from the panes'.
+	if d := file.X + file.W - (right.X + right.W); file.W == 0 || right.W == 0 || d < -1 || d > 1 {
+		t.Fatalf("status file info %+v, want it to end with the right side %+v", file, right)
+	}
 	if opts.TitleBarHeight != 40 {
 		t.Fatalf("title bar %d points, want the compact toolbar's 40", opts.TitleBarHeight)
 	}

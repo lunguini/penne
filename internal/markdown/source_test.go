@@ -284,3 +284,21 @@ func TestClosingFenceBeforeABlankLine(t *testing.T) {
 		t.Fatalf("fences %q, want the opening and the closing one", fences)
 	}
 }
+
+// A span that starts its block has its opening delimiter marked too: no
+// leaf comes before it, so no gap between leaves holds it.
+func TestSourceMarksASpanThatStartsTheBlock(t *testing.T) {
+	t.Parallel()
+	for _, src := range []string{"**text** after", "- **text**: after", "## *a* b", "> `c` d", "[l](u) e", "~~s~~ f", "***x*** y"} {
+		d := Parse(src)
+		var got []string
+		for _, m := range d.Marks {
+			if m.Group != 0 {
+				got = append(got, src[m.Start:m.End])
+			}
+		}
+		if len(got) < 2 || len(got)%2 != 0 {
+			t.Errorf("%q: inline marks %q, want each span's two delimiters", src, got)
+		}
+	}
+}

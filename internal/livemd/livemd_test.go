@@ -172,10 +172,37 @@ func TestCaretsReveal(t *testing.T) {
 	d := sampleDoc(t)
 	c := Carets{Line: 2, Extra: map[int][]int{4: {12}}} // an extra cursor on the y of *y*
 	reveal := c.Revealer(d)
+	// "Para **bold** and [link](url "t") `code`.": the caret's line keeps
+	// its spans rendered but the one the caret is in.
 	for _, m := range d.Lines[2].Marks {
-		if !reveal(2, m) {
-			t.Errorf("primary line hides %+v", m)
+		if reveal(2, m) {
+			t.Errorf("the caret at the line's start reveals %+v", m)
 		}
+	}
+	inBold := Carets{Line: 2, Col: 8}.Revealer(d)
+	for _, m := range d.Lines[2].Marks {
+		if inBold(2, m) != (m.Kind == markdown.MarkEmphasis) {
+			t.Errorf("caret in **bold**: %+v revealed %v", m, inBold(2, m))
+		}
+	}
+	// The pointer over a link reveals it; over other spans, nothing.
+	hover := func(col int) func(int, Mark) bool {
+		return Carets{Line: 0, Hovering: true, Hover: [2]int{2, col}}.Revealer(d)
+	}
+	for _, m := range d.Lines[2].Marks {
+		if got := hover(20)(2, m); got != (m.Kind == markdown.MarkLink) {
+			t.Errorf("pointer on the link: %+v revealed %v", m, got)
+		}
+		if hover(8)(2, m) || hover(36)(2, m) {
+			t.Errorf("pointer on bold or code reveals %+v", m)
+		}
+	}
+	if (Carets{Line: 0, Hover: [2]int{2, 20}}).Revealer(d)(2, d.Lines[2].Marks[2]) {
+		t.Error("a hover without Hovering reveals the link")
+	}
+	// A heading's # shows on the caret's line wherever the caret is.
+	if !(Carets{Line: 0, Col: 9}).Revealer(d)(0, d.Lines[0].Marks[0]) {
+		t.Error("the caret's heading hides its #")
 	}
 	task := d.Lines[4]
 	var shown, hidden []Mark

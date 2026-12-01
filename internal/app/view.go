@@ -238,6 +238,7 @@ func (s *State) status(g bool, frameW int) layout.Node {
 const (
 	idStatusCaret = "status.caret"
 	idStatusPath  = "status.path"
+	idStatusFile  = "status.file" // the file's language, line endings and encoding
 )
 
 // windowStatus is the window's bottom bar, laid out in the columns above
@@ -271,13 +272,21 @@ func (s *State) windowStatus(caret []layout.Run, news [][]layout.Run, frameW int
 		if f.doc.Text().CRLF() {
 			eol = "CRLF"
 		}
-		kids = append(kids,
+		kids = append(kids, layout.Row{NodeBase: layout.NodeBase{ID: idStatusFile, PadRight: 2}, Align: layout.AlignCenter, Children: []layout.Node{
 			layout.Button{NodeBase: layout.NodeBase{ID: idLanguageStatus, Tooltip: s.tip("Choose language", mLanguage)}, Label: syntax.DisplayName(f.lang) + " ▾", Plain: true, Style: subtle},
-			layout.Label{Text: "   " + eol + "   UTF-8", Style: subtle})
+			layout.Label{Text: "   " + eol + "   UTF-8", Style: subtle},
+		}})
 	}
-	// The bar height every other bar has; the right end in line with the
-	// panes' contents.
-	return layout.Row{NodeBase: layout.NodeBase{H: layout.BarSize(), PadRight: 2}, Align: layout.AlignCenter, Children: kids}
+	// The right end in line with the panes' contents, as the caret is on
+	// the left: past the right tool bar when it shows, else the gap the
+	// window leaves.
+	edge := layout.Points(paneGapPoints)
+	if s.railTools(false) {
+		edge = layout.Points(toolBarPoints)
+	}
+	kids = append(kids, layout.Col{NodeBase: layout.NodeBase{W: edge}})
+	// The bar height every other bar has.
+	return layout.Row{NodeBase: layout.NodeBase{H: layout.BarSize()}, Align: layout.AlignCenter, Children: kids}
 }
 
 // statusPath is the shown file's place, under the editor in the status
