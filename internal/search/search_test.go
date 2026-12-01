@@ -1,0 +1,199 @@
+package search
+
+import (
+	"context"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/lunguini/penne/internal/buffer"
+	"github.com/lunguini/penne/internal/editor"
+	"github.com/lunguini/penne/internal/testwait"
+)
+
+// tree writes files under a new folder and lists them as Run takes them.
+func tree(t *testing.T, root string, files map[string]string) []File {
+	t.Helper()
+	dir := t.TempDir()
+	var out []File
+	for rel, text := range files {
+		p := filepath.Join(dir, filepath.FromSlash(rel))
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		out = append(out, File{Root: root, Rel: rel, Path: p})
+	}
+	slices.SortFunc(out, func(a, b File) int { return strings.Compare(a.Rel, b.Rel) })
+	return out
+}
+
+// collect runs the search to its end and gathers what it streamed.
+func collect(t *testing.T, files []File, q Query, limit int) (results []Result, last Batch) {
+	t.Helper()
+	Run(context.Background(), files, q, limit, func(b Batch) {
+		results = append(results, b.Results...)
+		last = b
+	})
+	if !last.Done {
+		t.Fatal("the search never said it was done")
+	}
+	return results, last
+}
+
+func TestRunFindsMatchesWithPreviews(t *testing.T) {
+	t.Parallel()
+	files := tree(t, "a", map[string]string{
+		"main.go":       "package main\n\n\tfunc handler() {}\nvar Handler = handler\n",
+		"notes.txt":     "nothing here\n",
+		"bin/blob":      "handler\x00\x01",
+		"deep/x/y.go":   strings.Repeat("x", 300) + " handler tail\n",
+		"vendor/lib.go": "handler\n",
+	})
+	results, last := collect(t, files, Query{Text: "handler"}, 100)
+	var got []string
+	for _, r := range results {
+		for _, h := range r.Hits {
+			got = append(got, r.File.Rel+":"+string(rune('0'+h.Line))+":"+h.Preview[h.PFrom:h.PTo])
+		}
+	}
+	want := []string{"deep/x/y.go:0:handler", "main.go:2:handler", "main.go:3:Handler", "main.go:3:handler", "vendor/lib.go:0:handler"}
+	slices.Sort(got)
+	if !slices.Equal(got, want) {
+		t.Fatalf("hits %v, want %v", got, want)
+	}
+	if last.Skipped != 1 || last.Truncated {
+		t.Fatalf("skipped %d (the binary one), truncated %v", last.Skipped, last.Truncated)
+	}
+	for _, r := range results {
+		for _, h := range r.Hits {
+			if strings.HasPrefix(h.Preview, " ") || strings.HasPrefix(h.Preview, "\t") || len(h.Preview) > maxPreview+len("…") {
+				t.Errorf("%s: preview %q not trimmed", r.File.Rel, h.Preview)
+			}
+		}
+		if r.File.Rel == "main.go" && (r.Hits[0].From != 6 || r.Hits[0].To != 13) {
+			t.Errorf("main.go's first hit at %d..%d of its line", r.Hits[0].From, r.Hits[0].To)
+		}
+	}
+}
+
+func TestRunOptionsAndGlobs(t *testing.T) {
+	t.Parallel()
+	files := tree(t, "a", map[string]string{
+		"a.go":            "Handler handlers handler\n",
+		"b_test.go":       "handler\n",
+		"vendor/v.go":     "handler\n",
+		"docs/readme.md":  "handler\n",
+		"cmd/tool/x.go":   "handler\n",
+		"cmd/tool/x.json": "handler\n",
+	})
+	count := func(q Query) (n int) {
+		rs, _ := collect(t, files, q, 100)
+		for _, r := range rs {
+			n += len(r.Hits)
+		}
+		return n
+	}
+	for _, tc := range []struct {
+		name string
+		q    Query
+		want int
+	}{
+		{"plain ignores case", Query{Text: "handler"}, 8},
+		{"case", Query{Text: "Handler", Options: editor.SearchOptions{Case: true}}, 1},
+		{"word", Query{Text: "handler", Options: editor.SearchOptions{Word: true}}, 7},
+		{"regex", Query{Text: `handlers?\b`, Options: editor.SearchOptions{Regex: true}}, 8},
+		{"include by name", Query{Text: "handler", Include: []string{"*.go"}}, 6},
+		{"exclude a folder and a name", Query{Text: "handler", Exclude: []string{"vendor", "*_test.go"}}, 6},
+		{"include a folder", Query{Text: "handler", Include: []string{"cmd"}}, 2},
+		{"both", Query{Text: "handler", Include: []string{"*.go"}, Exclude: []string{"cmd/tool"}}, 5},
+	} {
+		if got := count(tc.q); got != tc.want {
+			t.Errorf("%s: %d hits, want %d", tc.name, got, tc.want)
+		}
+	}
+	if _, last := collect(t, files, Query{Text: "(", Options: editor.SearchOptions{Regex: true}}, 100); last.Err == nil {
+		t.Error("an invalid pattern is no error")
+	}
+}
+
+func TestRunCapsAndSkipsHugeFiles(t *testing.T) {
+	t.Parallel()
+	files := tree(t, "a", map[string]string{
+		"many.txt": strings.Repeat("hit\n", 50),
+		"more.txt": "hit\n",
+	})
+	results, last := collect(t, files, Query{Text: "hit"}, 20)
+	n := 0
+	for _, r := range results {
+		n += len(r.Hits)
+	}
+	if n != 20 || !last.Truncated {
+		t.Fatalf("%d hits, truncated %v", n, last.Truncated)
+	}
+	big := tree(t, "b", map[string]string{"big.txt": "hit\n" + strings.Repeat("x", MaxFileBytes)})
+	if rs, last := collect(t, big, Query{Text: "hit"}, 20); len(rs) != 0 || last.Skipped != 1 {
+		t.Fatalf("a huge file: %d results, %d skipped", len(rs), last.Skipped)
+	}
+}
+
+// An open file's unsaved text is what is searched, not the disk's.
+func TestRunSearchesUnsavedText(t *testing.T) {
+	t.Parallel()
+	files := tree(t, "a", map[string]string{"a.go": "old\n"})
+	text := buffer.New([]string{"new handler"})
+	files[0].Text = &text
+	rs, _ := collect(t, files, Query{Text: "handler"}, 10)
+	if len(rs) != 1 || rs[0].Hits[0].Line != 0 {
+		t.Fatalf("results %+v", rs)
+	}
+}
+
+// Cancelling stops the search: it streams nothing more and returns.
+func TestRunStopsWhenCancelled(t *testing.T) {
+	t.Parallel()
+	m := map[string]string{}
+	for i := range 400 {
+		m[filepath.Join("d", strings.Repeat("f", 1+i%7)+string(rune('a'+i%26))+string(rune('a'+i/26))+".txt")] = strings.Repeat("hit\n", 200)
+	}
+	files := tree(t, "a", m)
+	ctx, cancel := context.WithCancel(context.Background())
+	batches := 0
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		Run(ctx, files, Query{Text: "hit"}, 1_000_000, func(b Batch) {
+			batches++
+			if batches == 1 {
+				cancel()
+			}
+		})
+	}()
+	testwait.Recv(t, done, "Run to return once its context was cancelled")
+	if batches > 2 {
+		t.Fatalf("%d batches after cancelling at the first", batches)
+	}
+}
+
+func TestPreviewKeepsTheMatchInView(t *testing.T) {
+	t.Parallel()
+	line := "\t\t" + strings.Repeat("a", 200) + "needle" + strings.Repeat("b", 200)
+	from := strings.Index(line, "needle")
+	p, a, b := preview(line, from, from+6)
+	if p[a:b] != "needle" || !strings.HasPrefix(p, "…") || !strings.HasSuffix(p, "…") || len(p) > maxPreview+2*len("…") {
+		t.Fatalf("preview %q [%d:%d]", p, a, b)
+	}
+	if p, a, b := preview("  x := needle()", 7, 13); p != "x := needle()" || p[a:b] != "needle" {
+		t.Fatalf("short preview %q [%d:%d]", p, a, b)
+	}
+	// A match far into a short line still shows near the start.
+	short := "// tabStrip lays out a pane's tabs."
+	from = strings.LastIndex(short, "tabs")
+	if p, a, b := preview(short, from, from+4); p[a:b] != "tabs" || a > previewLead+len("…") || !strings.HasPrefix(p, "…") {
+		t.Fatalf("late match preview %q [%d:%d]", p, a, b)
+	}
+}
