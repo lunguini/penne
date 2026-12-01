@@ -110,7 +110,7 @@ var commands = []command{
 	{id: mOpenFolder, label: "Open Folder…", keys: []string{"cmd+shift+o", "ctrl+shift+o"}},
 	{id: mAddFolder, label: "Add Folder to Projects…"},
 	{id: mSave, label: "Save", keys: []string{"cmd+s", "ctrl+s"}},
-	{id: mSaveAll, label: "Save All", keys: []string{"cmd+alt+s"}},
+	{id: mSaveAll, label: "Save All", keys: []string{"cmd+alt+s", "ctrl+alt+s"}},
 	{id: mSettings, label: "Settings…", keys: []string{"cmd+,", "ctrl+,"}},
 	{id: mKeyboardShortcuts, label: "Keyboard Shortcuts…"},
 	{id: mCloseTab, label: "Close Tab", keys: []string{"cmd+w", "ctrl+w"}},
@@ -133,15 +133,15 @@ var commands = []command{
 	{id: mUnfoldAll, label: "Unfold All", scope: inEditor},
 	{id: mCopyPath, label: "Copy Path"},
 
-	{id: mToggleFiles, label: "Files", keys: []string{"cmd+b"}},
-	{id: mToggleAgents, label: "Agents", keys: []string{"cmd+alt+b"}},
+	{id: mToggleFiles, label: "Files", keys: []string{"cmd+b", "ctrl+alt+e"}},
+	{id: mToggleAgents, label: "Agents", keys: []string{"cmd+alt+b", "ctrl+alt+a"}},
 	{id: mToggleOutline, label: "Outline"},
-	{id: mToggleTerm, label: "Terminal", keys: []string{"cmd+j"}},
+	{id: mToggleTerm, label: "Terminal", keys: []string{"cmd+j", "alt+f12"}},
 	{id: mTerminalFocus, label: "Toggle Terminal Focus", keys: []string{"ctrl+`"}},
-	{id: mPane1, label: "Pane 1", keys: []string{"cmd+1"}},
-	{id: mPane2, label: "Pane 2", keys: []string{"cmd+2"}},
-	{id: mPane3, label: "Pane 3", keys: []string{"cmd+3"}},
-	{id: mPane4, label: "Pane 4", keys: []string{"cmd+4"}},
+	{id: mPane1, label: "Pane 1", keys: []string{"cmd+1", "alt+1"}},
+	{id: mPane2, label: "Pane 2", keys: []string{"cmd+2", "alt+2"}},
+	{id: mPane3, label: "Pane 3", keys: []string{"cmd+3", "alt+3"}},
+	{id: mPane4, label: "Pane 4", keys: []string{"cmd+4", "alt+4"}},
 	{id: mLanguage, label: "Language…", keys: []string{"cmd+shift+l", "f6", "ctrl+shift+l"}},
 	{id: mSoftWrap, label: "Soft Wrap", keys: []string{"alt+z"}, scope: inEditor},
 	{id: mMarkdownPreview, label: "Markdown Preview", keys: []string{"cmd+shift+v", "alt+v"}, scope: inEditor},
@@ -162,18 +162,18 @@ var commands = []command{
 	{id: mNextChange, label: "Next Change", keys: []string{"cmd+alt+shift+]", "f7"}, scope: inEditor},
 	{id: mPrevChange, label: "Previous Change", keys: []string{"cmd+alt+shift+[", "shift+f7"}, scope: inEditor},
 
-	{id: mNewAgent, label: "New Agent Session", keys: []string{"cmd+alt+n"}},
+	{id: mNewAgent, label: "New Agent Session", keys: []string{"cmd+alt+n", "ctrl+alt+n"}},
 	{id: mRenameAgent, label: "Rename Session…"},
 	{id: mConnectClaude, label: "Connect Claude Code…"},
 	{id: mDisconnect, label: "Disconnect Claude Code"},
 	{id: mConnectCodex, label: "Connect Codex…"},
 	{id: mConnectGemini, label: "Connect Gemini CLI…"},
 
-	{id: mNewTerm, label: "New Terminal", keys: []string{"cmd+t"}},
+	{id: mNewTerm, label: "New Terminal", keys: []string{"cmd+t", "alt+t"}},
 	{id: mCloseTerminal, label: "Close Terminal"},
 	{id: mClearTerm, label: "Clear", keys: []string{"cmd+k"}},
-	{id: mNextTerm, label: "Next Terminal", keys: []string{"cmd+]"}},
-	{id: mPrevTerm, label: "Previous Terminal", keys: []string{"cmd+["}},
+	{id: mNextTerm, label: "Next Terminal", keys: []string{"cmd+]", "alt+."}},
+	{id: mPrevTerm, label: "Previous Terminal", keys: []string{"cmd+[", "alt+,"}},
 }
 
 // keyTable is every default chord, parsed: a chord that does not parse is
@@ -248,10 +248,10 @@ var presets = []preset{
 		mOpenFolder:     {"cmd+alt+o", "ctrl+alt+o"},
 		mFindNext:       {"cmd+g", "f3"}, // ⌃G adds the next occurrence
 		mNextMatch:      {"ctrl+g"},
-		mCopyPath:       {"cmd+shift+c"},
-		mToggleFiles:    {"cmd+1"},
+		mCopyPath:       {"cmd+shift+c", "alt+shift+c"},
+		mToggleFiles:    {"cmd+1", "alt+1"}, // IntelliJ on Linux: Alt+1, Alt+9
 		mPane1:          {},
-		mChangedFiles:   {"cmd+9"},
+		mChangedFiles:   {"cmd+9", "alt+9"},
 		mNextChange:     {"ctrl+alt+shift+down", "f7"},
 		mPrevChange:     {"ctrl+alt+shift+up", "shift+f7"},
 		mToggleTerm:     {"alt+f12"},
@@ -260,11 +260,11 @@ var presets = []preset{
 		// no default, so the zoom keeps the Ctrl chords.
 		mFold:          {"cmd+-", "ctrl+alt+["},
 		mUnfold:        {"cmd+=", "ctrl+alt+]"},
-		mFoldAll:       {"cmd+shift+-"},
-		mUnfoldAll:     {"cmd+shift+="},
+		mFoldAll:       {"cmd+shift+-", "alt+shift+-"},
+		mUnfoldAll:     {"cmd+shift+=", "alt+shift+="},
 		mZoomIn:        {"ctrl+="},
 		mZoomOut:       {"ctrl+-"},
-		mToggleOutline: {"cmd+7"}, // the Structure tool window
+		mToggleOutline: {"cmd+7", "alt+7"}, // the Structure tool window (Alt+7 on Linux)
 	}},
 	// VS Code's macOS keymap: ⌘D adds the next occurrence, F1 is the
 	// palette too, ⌘K M picks the language, ⌘K ⌘S the shortcuts, ⌘K ⌘\
@@ -276,18 +276,18 @@ var presets = []preset{
 	{id: "vscode", label: "VS Code (macOS)", chords: map[string][]string{
 		mCommandPalette:    {"cmd+shift+p", "f1", "ctrl+shift+p"},
 		mLanguage:          {"cmd+k m", "f6"},
-		mKeyboardShortcuts: {"cmd+k cmd+s"},
+		mKeyboardShortcuts: {"cmd+k cmd+s", "ctrl+k ctrl+s"}, // VS Code on Linux
 		mSplitDown:         {`cmd+k cmd+\`, `ctrl+shift+\`},
-		mNewTerm:           {"ctrl+shift+`"},
+		mNewTerm:           {"ctrl+shift+`", "alt+t"},
 		mChangedFiles:      {"ctrl+shift+g", "alt+c"},
 		mFindPrev:          {"cmd+shift+g", "shift+f3"}, // ⌃⇧G is Source Control
 		mNextChange:        {"alt+f5", "f7"},
 		mPrevChange:        {"alt+shift+f5", "shift+f7"},
-		mCopyPath:          {"cmd+alt+c"},
+		mCopyPath:          {"cmd+alt+c", "alt+shift+c"},
 		mShowChanges:       {"cmd+shift+d", "alt+d", "ctrl+shift+d"},
 		mNextMatch:         {"cmd+d", "ctrl+d"},
-		mFoldAll:           {"cmd+k cmd+0"},
-		mUnfoldAll:         {"cmd+k cmd+j"},
+		mFoldAll:           {"cmd+k cmd+0", "ctrl+k ctrl+0"},
+		mUnfoldAll:         {"cmd+k cmd+j", "ctrl+k ctrl+j"},
 	}},
 	{id: "winlinux", label: "Windows / Linux", swap: true},
 }

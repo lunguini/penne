@@ -193,12 +193,12 @@ func TestKeyboardShortcutsListTheCommands(t *testing.T) {
 	}
 	terminal := false
 	for _, def := range s.settings.defs {
-		if def.key == keyShortcutPrefix+mNewTerm && def.section == "Terminal" && def.name == "New Terminal" && def.also == "⌘T keyboard" {
+		if def.key == keyShortcutPrefix+mNewTerm && def.section == "Terminal" && def.name == "New Terminal" && def.also == "⌥T  ⌘T keyboard" {
 			terminal = true
 		}
 	}
 	if !terminal {
-		t.Error("no Terminal ▸ New Terminal ⌘T")
+		t.Error("no Terminal ▸ New Terminal ⌥T  ⌘T (the terminal's first)")
 	}
 }
 

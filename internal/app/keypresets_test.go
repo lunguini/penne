@@ -31,24 +31,24 @@ func TestPresetsMatchTheirEditors(t *testing.T) {
 		{"intellij", mReplace, []string{"⌘R", "⌃R"}},
 		{"intellij", mNextMatch, []string{"⌃G"}},
 		{"intellij", mFindNext, []string{"⌘G", "F3"}},
-		{"intellij", mCopyPath, []string{"⇧⌘C"}},
+		{"intellij", mCopyPath, []string{"⇧⌘C", "⌥⇧C"}},
 		{"intellij", mNextChange, []string{"⌃⌥⇧↓", "F7"}},
 		{"intellij", mPrevChange, []string{"⌃⌥⇧↑", "⇧F7"}},
-		{"intellij", mNextTerm, []string{"⌘]"}},
-		{"intellij", mToggleFiles, []string{"⌘1"}},
+		{"intellij", mNextTerm, []string{"⌘]", "⌥."}},
+		{"intellij", mToggleFiles, []string{"⌘1", "⌥1"}},
 		{"intellij", mToggleTerm, []string{"⌥F12"}},
-		{"intellij", mChangedFiles, []string{"⌘9"}},
+		{"intellij", mChangedFiles, []string{"⌘9", "⌥9"}},
 		{"intellij", mShowChanges, []string{"⌘D", "⌥D", "⌃D"}},
 		{"vscode", mCommandPalette, []string{"⇧⌘P", "F1", "⌃⇧P"}},
 		{"vscode", mLanguage, []string{"⌘K M", "F6"}},
-		{"vscode", mKeyboardShortcuts, []string{"⌘K ⌘S"}},
+		{"vscode", mKeyboardShortcuts, []string{"⌘K ⌘S", "⌃K ⌃S"}},
 		{"vscode", mSplitDown, []string{"⌘K ⌘\\", "⌃⇧\\"}},
-		{"vscode", mNewTerm, []string{"⌃⇧`"}},
+		{"vscode", mNewTerm, []string{"⌃⇧`", "⌥T"}},
 		{"vscode", mChangedFiles, []string{"⌃⇧G", "⌥C"}},
 		{"vscode", mFindPrev, []string{"⇧⌘G", "⇧F3"}},
 		{"vscode", mNextChange, []string{"⌥F5", "F7"}},
 		{"vscode", mPrevChange, []string{"⌥⇧F5", "⇧F7"}},
-		{"vscode", mCopyPath, []string{"⌥⌘C"}},
+		{"vscode", mCopyPath, []string{"⌥⌘C", "⌥⇧C"}},
 		{"vscode", mNextMatch, []string{"⌘D", "⌃D"}},
 	} {
 		s.settings.cfg.Keymap.Preset = tc.preset
@@ -100,5 +100,46 @@ func TestKeyboardShortcutsOpensTheKeymap(t *testing.T) {
 	s := d.State()
 	if !s.settingsShown() || s.settings.shownGroup() != "keyboard" {
 		t.Fatalf("Settings %v, group %q", s.settingsShown(), s.settings.shownGroup())
+	}
+}
+
+// A terminal cannot send ⌘: in every keymap each command with a binding
+// has one without, but Paste (the terminal pastes itself) and Clear (the
+// shell clears with ⌃L there).
+func TestEveryBindingHasATerminalFallback(t *testing.T) {
+	t.Parallel()
+	s := testState(t, t.TempDir())
+	exempt := map[string]bool{mPaste: true, mClearTerm: true}
+	for _, p := range presets {
+		s.settings.cfg.Keymap.Preset = p.id
+		s.resolveKeys()
+		for _, c := range commands {
+			bs := s.bindings(c.id)
+			if len(bs) == 0 || exempt[c.id] || slices.ContainsFunc(bs, func(b keyBinding) bool { return !b.usesCmd() }) {
+				continue
+			}
+			t.Errorf("preset %q: %s has only %v", p.id, c.id, bindingLabels(s, c.id))
+		}
+	}
+	s.settings.cfg.Keymap.Preset = ""
+	s.resolveKeys()
+	if got := s.termChord(mToggleFiles); got != "C-M-e" {
+		t.Errorf("the files' hint in a terminal is %q", got)
+	}
+}
+
+// A terminal's fallback runs the command: ⌃⌥E shows and hides the files.
+func TestTerminalFallbackRunsTheCommand(t *testing.T) {
+	t.Parallel()
+	d := launch(t, t.TempDir())
+	s := d.State()
+	d.Send(flatte.KeyEvent{Key: flatte.KeyCharacter, Rune: 'e', Mod: flatte.ModCtrl | flatte.ModAlt})
+	if !s.hideTree {
+		t.Fatal("⌃⌥E did not hide the files")
+	}
+	before := s.hideSessions
+	d.Send(flatte.KeyEvent{Key: flatte.KeyCharacter, Rune: 'a', Mod: flatte.ModCtrl | flatte.ModAlt})
+	if s.hideSessions == before {
+		t.Fatal("⌃⌥A did not toggle the agents")
 	}
 }
