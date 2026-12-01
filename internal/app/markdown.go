@@ -499,9 +499,9 @@ func (s *State) clampMarkdownScroll() {
 
 // markdownToggle is the tab strip's button between source and rendered.
 func (v paneView) markdownToggle() layout.Node {
-	a := kit.Action{ID: v.id(idMarkdownToggle), Icon: layout.IconNone, Glyph: "M↓", Tooltip: "Show Preview  " + v.state.chord(mMarkdownPreview)}
+	a := kit.Action{ID: v.id(idMarkdownToggle), Icon: layout.IconNone, Glyph: "M↓", Tooltip: v.state.tip("Show Preview", mMarkdownPreview)}
 	if v.rendered() {
-		a.Color, a.Tooltip = layout.ColorAccent, "Show Source  "+v.state.chord(mMarkdownPreview)
+		a.Color, a.Tooltip = layout.ColorAccent, v.state.tip("Show Source", mMarkdownPreview)
 	}
 	return a.Layout()
 }

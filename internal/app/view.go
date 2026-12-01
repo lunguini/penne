@@ -222,7 +222,7 @@ func (s *State) status(g bool) layout.Node {
 				eol = "CRLF"
 			}
 			rightNodes = []layout.Node{
-				layout.Button{NodeBase: layout.NodeBase{ID: idLanguageStatus, Tooltip: "Choose language"}, Label: syntax.DisplayName(f.lang) + " ▾", Plain: true, Style: subtle},
+				layout.Button{NodeBase: layout.NodeBase{ID: idLanguageStatus, Tooltip: s.tip("Choose language", mLanguage)}, Label: syntax.DisplayName(f.lang) + " ▾", Plain: true, Style: subtle},
 				layout.Label{Text: "   " + eol + "   UTF-8", Style: subtle},
 			}
 		}

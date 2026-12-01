@@ -239,7 +239,7 @@ func (s *State) termHeader(v paneView, tm *terminal, g bool) layout.Node {
 		actions = append(actions, s.termSplitActionFor(ids(idTermSplit)))
 	}
 	if s.topRightTerminalPane() == pn {
-		actions = append(actions, kit.Action{ID: ids(idTermHide), Icon: layout.IconChevronDown, Glyph: "▾", Tooltip: "Hide the terminal  " + s.chord(mToggleTerm)}.Layout())
+		actions = append(actions, kit.Action{ID: ids(idTermHide), Icon: layout.IconChevronDown, Glyph: "▾", Tooltip: s.tip("Hide the terminal", mToggleTerm)}.Layout())
 	}
 	// No caption: the tabs start the bar, as an editor's do (each
 	// terminal's tab says it is one with its prompt chip).
@@ -257,7 +257,7 @@ func (s *State) termHeader(v paneView, tm *terminal, g bool) layout.Node {
 }
 
 func (s *State) termSplitActionFor(id string) layout.Node {
-	return kit.Action{ID: id, Icon: layout.IconSidebarRight, Glyph: "◫", Tooltip: "Split right  " + s.chord(mSplit) + "  (down: " + s.chord(mSplitDown) + ")"}.Layout()
+	return kit.Action{ID: id, Icon: layout.IconSidebarRight, Glyph: "◫", Tooltip: s.splitTip()}.Layout()
 }
 
 func (s *State) activateTermPane(p int) {

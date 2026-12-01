@@ -195,7 +195,7 @@ func (s *State) branchButton(g bool) layout.Node {
 	if s.branches.info.Operation != "" {
 		label += " · " + s.branches.info.Operation
 	}
-	tip := "Branch " + name + ": switch, create, merge, pull, push"
+	tip := s.tip("Branch "+name+": switch, create, merge, pull, push", mBranches)
 	if !g {
 		return layout.Button{
 			NodeBase: layout.NodeBase{ID: idBranchButton, H: layout.Fixed(1), PadLeft: 1, PadRight: 1, Tooltip: tip, Box: layout.Box{Round: true, Interactive: true}},

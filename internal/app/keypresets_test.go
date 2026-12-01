@@ -143,3 +143,27 @@ func TestTerminalFallbackRunsTheCommand(t *testing.T) {
 		t.Fatal("⌃⌥A did not toggle the agents")
 	}
 }
+
+// A tooltip names its command's chord when it has one, and nothing then.
+func TestTooltipsShowTheBoundChord(t *testing.T) {
+	t.Parallel()
+	s := testState(t, t.TempDir())
+	s.line = 16 // a window shows tooltips
+	if got := s.tip("New Terminal Here", mNewTerm); got != "New Terminal Here  ⌘T" {
+		t.Errorf("tip %q", got)
+	}
+	if got := s.tip("Branches", mBranches); got != "Branches" {
+		t.Errorf("an unbound command's tip %q", got)
+	}
+	if got := s.splitTip(); got != "Split right  ⌘\\  (down: ⇧⌘\\)" {
+		t.Errorf("split tip %q", got)
+	}
+	s.settings.cfg.Keymap.Bindings = map[string][]string{mSplitDown: {}, mLanguage: {"cmd+k m"}}
+	s.resolveKeys()
+	if got := s.splitTip(); got != "Split right  ⌘\\" {
+		t.Errorf("split tip, down unbound: %q", got)
+	}
+	if got := s.tip("Choose language", mLanguage); got != "Choose language  ⌘K M" {
+		t.Errorf("a sequence's tip %q", got)
+	}
+}

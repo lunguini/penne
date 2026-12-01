@@ -82,7 +82,7 @@ func (s *State) toolClick(m flatte.MouseEvent, fx flatte.Effects[State]) bool {
 // bar's foot, each highlighted while it shows.
 func (s *State) toolBar(left bool) layout.Node {
 	button := func(t tool) layout.Node {
-		return s.railButton(toolPrefix+t.id, t.icon, t.label+"  "+s.chord(t.cmd), t.open(s))
+		return s.railButton(toolPrefix+t.id, t.icon, s.tip(t.label, t.cmd), t.open(s))
 	}
 	var top, foot []layout.Node
 	for _, t := range tools {
@@ -94,7 +94,7 @@ func (s *State) toolBar(left bool) layout.Node {
 		}
 	}
 	if left { // the gear, as in IntelliJ and VS Code
-		foot = append(foot, s.railButton(idOpenSettings, layout.IconGear, "Settings  "+s.chord(mSettings), s.settingsShown()))
+		foot = append(foot, s.railButton(idOpenSettings, layout.IconGear, s.tip("Settings", mSettings), s.settingsShown()))
 	}
 	kids := slices.Concat(top, []layout.Node{layout.NewSpacer()}, foot)
 	id := idRailRight

@@ -431,13 +431,13 @@ func (v paneView) tabStripLayout(g bool, hold *tabHold) layout.Node {
 		}
 	}
 	if v.pane.hasTerminal() {
-		strip.Trailing = []layout.Node{kit.Action{ID: v.id(idTermNew), Icon: layout.IconPlus, Glyph: "+", Tooltip: "New Terminal Here"}.Layout()}
+		strip.Trailing = []layout.Node{kit.Action{ID: v.id(idTermNew), Icon: layout.IconPlus, Glyph: "+", Tooltip: s.tip("New Terminal Here", mNewTerm)}.Layout()}
 	}
 	if v.previewable() {
 		strip.End = append(strip.End, v.markdownToggle())
 	}
 	if g && v.pane.terminal() == nil && v.file.path != "" && s.filePaneCount() < maxPanes && len(s.panes) < maxPanes+maxTermPanes {
-		strip.End = append(strip.End, kit.Action{ID: v.id(idEditorSplit), Icon: layout.IconSidebarRight, Glyph: "◫", Tooltip: "Split right  " + s.chord(mSplit) + "  (down: " + s.chord(mSplitDown) + ")"}.Layout())
+		strip.End = append(strip.End, kit.Action{ID: v.id(idEditorSplit), Icon: layout.IconSidebarRight, Glyph: "◫", Tooltip: s.splitTip()}.Layout())
 	}
 	return strip.Layout()
 }

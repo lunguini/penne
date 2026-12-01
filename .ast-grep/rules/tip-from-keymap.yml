@@ -1,0 +1,17 @@
+id: tip-from-keymap
+language: go
+severity: error
+message: A control's tooltip with its command's chord is s.tip(label, id) (commands.go), which leaves the chord out when the command has none.
+note: Tooltips joined a label and s.chord by hand and ended in two spaces when unbound (2026-12-01).
+rule:
+  kind: binary_expression
+  all:
+    - has: {field: left, kind: interpreted_string_literal, regex: '  "$'}
+    - has:
+        field: right
+        kind: call_expression
+        has: {field: function, kind: selector_expression, has: {field: field, regex: '^chord$'}}
+files:
+  - internal/app/*.go
+ignores:
+  - internal/app/*_test.go

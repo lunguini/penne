@@ -459,6 +459,24 @@ func (s *State) chord(id string) string {
 	return ""
 }
 
+// tip is a tooltip for a control that runs command id: label, then the
+// chord that works here when the command has one.
+func (s *State) tip(label, id string) string {
+	if c := s.chord(id); c != "" {
+		return label + "  " + c
+	}
+	return label
+}
+
+// splitTip is the split buttons' tooltip: right, and down when bound.
+func (s *State) splitTip() string {
+	t := s.tip("Split right", mSplit)
+	if down := s.chord(mSplitDown); down != "" {
+		t += "  (down: " + down + ")"
+	}
+	return t
+}
+
 // termChord is chord as a terminal's hints write it (termLabel).
 func (s *State) termChord(id string) string {
 	if b, ok := s.surfaceKey(id); ok {

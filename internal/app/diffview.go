@@ -690,8 +690,8 @@ func (s *State) diffBarAt(v paneView, dv *diffView, g bool, p *theme.Palette) la
 	actions := s.diffBarActions(dv)
 	fit := diffBarFitFor(v.diffBarWidth(), g, actions)
 	kids := []layout.Node{s.diffBarLabel(dv, p)}
-	prev := diffBarAction{idDiffPrev, "Previous change", "Previous change  " + s.chord(mPrevChange), "↑"}
-	next := diffBarAction{idDiffNext, "Next change", "Next change  " + s.chord(mNextChange), "↓"}
+	prev := diffBarAction{idDiffPrev, "Previous change", s.tip("Previous change", mPrevChange), "↑"}
+	next := diffBarAction{idDiffNext, "Next change", s.tip("Next change", mNextChange), "↓"}
 	if fit != diffBarTiny {
 		kids = append(kids, diffBarIconButton(v.id(prev.id), prev.glyph, prev.tip), diffBarIconButton(v.id(next.id), next.glyph, next.tip))
 	}
