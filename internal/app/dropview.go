@@ -3,6 +3,7 @@ package app
 import (
 	"image/color"
 
+	"github.com/lunguini/flatte/flatui/kit"
 	"github.com/lunguini/flatte/flatui/layout"
 	"github.com/lunguini/flatte/theme"
 )
@@ -99,7 +100,7 @@ func (s *State) dragGhostFace() layout.Node {
 	tab := tabs[s.tabDrag.at]
 	label, italic := s.tabFace(tab, tabs)
 	return layout.Row{NodeBase: layout.NodeBase{W: layout.Grow(1), H: layout.Grow(1), Gap: 1}, Align: layout.AlignCenter, Children: []layout.Node{
-		layout.Icon{Name: s.tabIcon(tab), Style: layout.TextStyle{Color: layout.ColorSecondary}},
+		kit.Icon(s.tabIcon(tab), layout.ColorSecondary), // sized, as the strip's: a bare Icon gave way to the label
 		layout.Label{Text: label, Style: layout.TextStyle{Italic: italic}, Truncate: true},
 	}}
 }

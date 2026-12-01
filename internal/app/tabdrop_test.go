@@ -319,3 +319,21 @@ func TestTabDragShowsTheClosedHand(t *testing.T) {
 		t.Fatalf("pointer after the drag: %v", got)
 	}
 }
+
+// The ghost shows the tab's icon beside its name, as the strip does.
+func TestTabDragGhostShowsTheIcon(t *testing.T) {
+	t.Parallel()
+	s := testScannedState(t, copyFixture(t), "README.md")
+	s.ShowTabDragForSnapshot("ghost")
+	ghost := s.dragGhost(true, darkPalette())
+	if ghost == nil {
+		t.Fatal("no ghost")
+	}
+	scene := layout.LayoutScene(ghost, 800, 400, layout.Metrics{Column: 8, Line: 16, Step: 8, Border: 1, DefaultPadding: true})
+	for _, op := range scene.Ops {
+		if icon, ok := op.(layout.IconOp); ok && icon.Name == s.tabIcon(s.activeTabs()[s.tabDrag.at]) && icon.Rect.W > 0 {
+			return
+		}
+	}
+	t.Fatalf("no icon in the ghost: %+v", scene.Ops)
+}
