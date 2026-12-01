@@ -49,12 +49,13 @@ func (b keyBinding) format() string {
 }
 
 // label is b as macOS menus write a chord (keyLabel), the strokes
-// separated by a space: "⌘K M".
+// separated by a comma, as IntelliJ writes them ("⌘K, M"): a list of a
+// command's bindings separates them by spaces.
 func (b keyBinding) label() string {
 	if !b.two() {
 		return keyLabel(b.first)
 	}
-	return keyLabel(b.first) + " " + keyLabel(b.then)
+	return keyLabel(b.first) + ", " + keyLabel(b.then)
 }
 
 // termLabel is b as a terminal's hints write it (termLabel).
@@ -62,7 +63,7 @@ func (b keyBinding) termLabel() string {
 	if !b.two() {
 		return termLabel(b.first)
 	}
-	return termLabel(b.first) + " " + termLabel(b.then)
+	return termLabel(b.first) + ", " + termLabel(b.then)
 }
 
 // usesCmd reports a stroke with ⌘, which a terminal cannot send.

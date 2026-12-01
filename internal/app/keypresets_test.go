@@ -40,9 +40,9 @@ func TestPresetsMatchTheirEditors(t *testing.T) {
 		{"intellij", mChangedFiles, []string{"⌘9", "⌥9"}},
 		{"intellij", mShowChanges, []string{"⌘D", "⌥D", "⌃D"}},
 		{"vscode", mCommandPalette, []string{"⇧⌘P", "F1", "⌃⇧P"}},
-		{"vscode", mLanguage, []string{"⌘K M", "F6"}},
-		{"vscode", mKeyboardShortcuts, []string{"⌘K ⌘S", "⌃K ⌃S"}},
-		{"vscode", mSplitDown, []string{"⌘K ⌘\\", "⌃⇧\\"}},
+		{"vscode", mLanguage, []string{"⌘K, M", "F6"}},
+		{"vscode", mKeyboardShortcuts, []string{"⌘K, ⌘S", "⌃K, ⌃S"}},
+		{"vscode", mSplitDown, []string{"⌘K, ⌘\\", "⌃⇧\\"}},
 		{"vscode", mNewTerm, []string{"⌃⇧`", "⌥T"}},
 		{"vscode", mChangedFiles, []string{"⌃⇧G", "⌥C"}},
 		{"vscode", mFindPrev, []string{"⇧⌘G", "⇧F3"}},
@@ -66,7 +66,7 @@ func TestPresetsMatchTheirEditors(t *testing.T) {
 
 // No preset gives two commands bindings that overlap, but for the chord a
 // terminal keeps for itself while elsewhere it begins a sequence (VS Code's
-// ⌘K clears the terminal and begins ⌘K M).
+// ⌘K clears the terminal and begins ⌘K, M).
 func TestPresetsHaveNoClashes(t *testing.T) {
 	t.Parallel()
 	s := testState(t, t.TempDir())
@@ -163,7 +163,7 @@ func TestTooltipsShowTheBoundChord(t *testing.T) {
 	if got := s.splitTip(); got != "Split right  ⌘\\" {
 		t.Errorf("split tip, down unbound: %q", got)
 	}
-	if got := s.tip("Choose language", mLanguage); got != "Choose language  ⌘K M" {
+	if got := s.tip("Choose language", mLanguage); got != "Choose language  ⌘K, M" {
 		t.Errorf("a sequence's tip %q", got)
 	}
 }

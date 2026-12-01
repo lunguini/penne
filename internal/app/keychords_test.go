@@ -15,10 +15,10 @@ func TestParseBinding(t *testing.T) {
 		label string
 	}{
 		"cmd+s":          {keyBinding{first: cmdKey('s')}, "⌘S"},
-		"cmd+k m":        {keyBinding{first: cmdKey('k'), then: char('m')}, "⌘K M"},
-		"cmd+k cmd+s":    {keyBinding{first: cmdKey('k'), then: cmdKey('s')}, "⌘K ⌘S"},
-		" cmd+k  cmd+\\": {keyBinding{first: cmdKey('k'), then: cmdKey('\\')}, "⌘K ⌘\\"},
-		"ctrl+k f7":      {keyBinding{first: flatte.KeyEvent{Key: flatte.KeyCharacter, Rune: 'k', Mod: flatte.ModCtrl}, then: key(flatte.KeyF7)}, "⌃K F7"},
+		"cmd+k m":        {keyBinding{first: cmdKey('k'), then: char('m')}, "⌘K, M"},
+		"cmd+k cmd+s":    {keyBinding{first: cmdKey('k'), then: cmdKey('s')}, "⌘K, ⌘S"},
+		" cmd+k  cmd+\\": {keyBinding{first: cmdKey('k'), then: cmdKey('\\')}, "⌘K, ⌘\\"},
+		"ctrl+k f7":      {keyBinding{first: flatte.KeyEvent{Key: flatte.KeyCharacter, Rune: 'k', Mod: flatte.ModCtrl}, then: key(flatte.KeyF7)}, "⌃K, F7"},
 	} {
 		got, err := parseBinding(text)
 		if err != nil || got != want.b {
@@ -39,7 +39,7 @@ func TestParseBinding(t *testing.T) {
 	}
 }
 
-// keymapState is a State whose keymap binds the language picker to ⌘K M
+// keymapState is a State whose keymap binds the language picker to ⌘K, M
 // and keeps ⌘K for Clear: a chord that is also a sequence's first.
 func keymapState(t *testing.T) *State {
 	t.Helper()
@@ -67,7 +67,7 @@ func TestTwoStrokeChordRunsItsCommand(t *testing.T) {
 	}
 	d.Send(char('m'))
 	if s.chordWait.on || s.activeOverlay() != overlayQuick {
-		t.Fatalf("⌘K M: waiting %v, overlay %v", s.chordWait.on, s.activeOverlay())
+		t.Fatalf("⌘K, M: waiting %v, overlay %v", s.chordWait.on, s.activeOverlay())
 	}
 	if it := s.commandItem(mSave); len(it.Keys) == 0 {
 		t.Fatal("the menus did not get their chords back")
@@ -82,8 +82,8 @@ func TestTwoStrokeChordThatIsNoShortcut(t *testing.T) {
 	s.resolveKeys()
 	d.Send(cmdKey('k'))
 	d.Send(char('x'))
-	if s.chordWait.on || s.activeOverlay() != overlayNone || !strings.Contains(s.notice, "⌘K X is not a shortcut") {
-		t.Fatalf("⌘K X: waiting %v, overlay %v, notice %q", s.chordWait.on, s.activeOverlay(), s.notice)
+	if s.chordWait.on || s.activeOverlay() != overlayNone || !strings.Contains(s.notice, "⌘K, X is not a shortcut") {
+		t.Fatalf("⌘K, X: waiting %v, overlay %v, notice %q", s.chordWait.on, s.activeOverlay(), s.notice)
 	}
 	d.Send(cmdKey('k'))
 	d.Send(key(flatte.KeyEscape))
@@ -108,27 +108,27 @@ func TestChordThatStartsASequence(t *testing.T) {
 	t.Parallel()
 	s := keymapState(t)
 	if _, ok := s.menuKey(mClearTerm); ok {
-		t.Fatal("the menu took ⌘K, which starts ⌘K M")
+		t.Fatal("the menu took ⌘K, which starts ⌘K, M")
 	}
 	if k, ok := s.menuKey(mLanguage); ok {
 		t.Fatalf("the menu shows %v for a sequence", k)
 	}
 	s.focus.Select(int(PaneEditor))
 	if !s.startsSequence(cmdKey('k'), PaneEditor) {
-		t.Fatal("⌘K in the editor does not start ⌘K M")
+		t.Fatal("⌘K in the editor does not start ⌘K, M")
 	}
 	if s.startsSequence(cmdKey('k'), PaneTerminal) {
 		t.Fatal("⌘K in the terminal starts a sequence instead of clearing")
 	}
 	// A terminal cannot send ⌘: F6 is the chord that works there.
-	if got := s.shortcutChords(mLanguage); got != "F6  ⌘K M" {
+	if got := s.shortcutChords(mLanguage); got != "F6  ⌘K, M" {
 		t.Fatalf("Language's row in a terminal shows %q", got)
 	}
 	s.line = 18 // a window
-	if got := s.chord(mLanguage); got != "⌘K M" {
+	if got := s.chord(mLanguage); got != "⌘K, M" {
 		t.Fatalf("Language's chord shows %q", got)
 	}
-	if got := s.shortcutChords(mLanguage); got != "⌘K M  F6" {
+	if got := s.shortcutChords(mLanguage); got != "⌘K, M  F6" {
 		t.Fatalf("Language's row shows %q", got)
 	}
 }
@@ -139,7 +139,7 @@ func TestSequencesSwapOnWindowsLinux(t *testing.T) {
 	s := keymapState(t)
 	s.settings.cfg.Keymap.Preset = "winlinux"
 	s.resolveKeys()
-	if got := s.shortcutChords(mLanguage); got != "⌃K M  F6" {
+	if got := s.shortcutChords(mLanguage); got != "⌃K, M  F6" {
 		t.Fatalf("Language's row shows %q", got)
 	}
 }
@@ -167,7 +167,7 @@ func TestRecordingASequence(t *testing.T) {
 		t.Fatalf("conflict %+v", cf)
 	}
 	d.Settle()
-	if text := frameText(d.Frame()); !strings.Contains(text, "⌘K M starts with Clear's ⌘K") {
+	if text := frameText(d.Frame()); !strings.Contains(text, "⌘K, M starts with Clear's ⌘K") {
 		t.Fatalf("no conflict row:\n%s", text)
 	}
 	s.settingsClick(flatte.MouseEvent{Target: setPrefix + conflictPrefix + "remove", Button: flatte.MouseLeft, Action: flatte.MousePress}, fx)
@@ -191,8 +191,8 @@ func TestConflictNames(t *testing.T) {
 		want string
 	}{
 		{shortcutConflict{other: mSave, mine: chord, theirs: chord}, "⌘K is Save's too"},
-		{shortcutConflict{other: mClearTerm, mine: seq, theirs: chord}, "⌘K M starts with Clear's ⌘K"},
-		{shortcutConflict{other: mLanguage, mine: chord, theirs: seq}, "Language's ⌘K M starts with ⌘K"},
+		{shortcutConflict{other: mClearTerm, mine: seq, theirs: chord}, "⌘K, M starts with Clear's ⌘K"},
+		{shortcutConflict{other: mLanguage, mine: chord, theirs: seq}, "Language's ⌘K, M starts with ⌘K"},
 	} {
 		if got := tc.cf.name(); got != tc.want {
 			t.Errorf("%q, want %q", got, tc.want)

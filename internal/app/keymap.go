@@ -398,7 +398,7 @@ func (s *State) endRecordWait() {
 // recordingPrompt is what a row being recorded says.
 func (s *State) recordingPrompt() string {
 	if w := s.settings.recordWait; w.on && w.key == s.settings.recording {
-		return keyLabel(w.first) + ", then…  (a second key makes a sequence; Esc keeps " + keyLabel(w.first) + ")"
+		return keyLabel(w.first) + ", then…  (Esc keeps " + keyLabel(w.first) + ")" // a second key makes a sequence
 	}
 	return "Press keys…  (Esc cancels, ⌫ unbinds)"
 }

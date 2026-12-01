@@ -115,6 +115,27 @@ func TestDesignReviewSnapshots(t *testing.T) {
 			s.focus.Select(int(PaneEditor))
 			return s
 		}},
+		{"settings-keymap-recording", func(t *testing.T) *State {
+			s := testScannedState(t, copyFixture(t), "README.md")
+			s.settings.cfg.Keymap.Preset = "vscode"
+			s.resolveKeys()
+			s.syncKeymapChoice()
+			s.openTab(settingsTab, true, flatte.Effects[State]{})
+			s.showGroup("keyboard", flatte.Effects[State]{})
+			s.focus.Select(int(PaneEditor))
+			// ⌘K M was just recorded for Language (Clear has ⌘K), and Save
+			// All waits for a second key after ⌘E.
+			s.settings.conflict = &shortcutConflict{id: mLanguage, other: mClearTerm,
+				mine: keyBinding{first: cmdKey('k'), then: char('m')}, theirs: keyBinding{first: cmdKey('k')}}
+			s.settings.recording = keyShortcutPrefix + mSaveAll
+			s.settings.recordWait = recordWait{chordWait: chordWait{on: true, first: cmdKey('e')}, key: keyShortcutPrefix + mSaveAll}
+			return s
+		}},
+		{"main-chord-wait", func(t *testing.T) *State {
+			s := testScannedState(t, copyFixture(t), "cmd/demo/main.go")
+			s.chordWait = chordWait{on: true, first: cmdKey('k')}
+			return s
+		}},
 		{"settings-appearance", func(t *testing.T) *State {
 			s := testScannedState(t, copyFixture(t), "README.md")
 			s.openTab(settingsTab, true, flatte.Effects[State]{})
