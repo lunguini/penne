@@ -35,6 +35,10 @@ type outlineState struct {
 	collapses     int // counts changes to collapsed, for the memo
 	scroll        glide
 	memo          *outlineMemo
+	// viewLines and rowLines are the pane's height and a row's, in lines,
+	// as the last LayoutEvent laid them out (measureOutline): the view
+	// draws the rows in view by them, as the tree does by its height.
+	viewLines, rowLines float64
 }
 
 // outlineMemo is the rows built for one set of symbols, filter and
@@ -59,7 +63,8 @@ func outlineSymbolKey(sym symbols.Symbol) string {
 }
 
 // outlineRows are the current file's symbols as the pane's rows, built
-// once for each parse, filter and collapse.
+// once for each parse, filter and collapse (Handle's: it keeps the memo;
+// the view reads shownOutlineRows).
 func (s *State) outlineRows() []outlineRow {
 	f := s.currentFile()
 	if !f.ready() || !f.structure.loaded {
@@ -71,6 +76,32 @@ func (s *State) outlineRows() []outlineRow {
 	}
 	o.memo = &outlineMemo{symbols: syms, filter: o.filter.Value, collapses: o.collapses, rows: buildOutlineRows(syms, o.filter.Value, o.collapsed)}
 	return o.memo.rows
+}
+
+// shownOutlineRows is outlineRows for the view, which writes nothing: the
+// memo Handle built, or rows built for this frame alone when it is stale.
+func (s *State) shownOutlineRows() []outlineRow {
+	f := s.currentFile()
+	if !f.ready() || !f.structure.loaded {
+		return nil
+	}
+	o, syms := &s.outline, f.structure.symbols
+	if m := o.memo; m != nil && sameSymbols(m.symbols, syms) && m.filter == o.filter.Value && m.collapses == o.collapses {
+		return m.rows
+	}
+	return buildOutlineRows(syms, o.filter.Value, o.collapsed)
+}
+
+// measureOutline records the Outline's height and a row's, in lines, from
+// the layout just adopted.
+func (s *State) measureOutline() {
+	view, content := s.glideLines(idOutlineView, idOutlineContent)
+	s.outline.viewLines = view
+	if n := len(s.shownOutlineRows()); n > 0 && content > float64(n) {
+		s.outline.rowLines = content / float64(n)
+	} else {
+		s.outline.rowLines = 1
+	}
 }
 
 // sameSymbols reports whether a and b are the same parse's symbols.
@@ -110,6 +141,7 @@ func (s *State) syncOutline(fx flatte.Effects[State]) {
 		s.ensureStructure(f.openFile, fx)
 	}
 	if f.structure.loaded {
+		s.outlineRows() // the memo the view reads
 		s.revealOutlineCaret()
 	}
 }
@@ -204,7 +236,7 @@ func (s *State) outlinePane(frameW int, g bool) layout.Node {
 	case len(f.structure.symbols) == 0:
 		rows = []layout.Node{inset(emptyState("No symbols", "This file has no definitions to list.", true))}
 	default:
-		outline := s.outlineRows()
+		outline := s.shownOutlineRows()
 		if len(outline) == 0 {
 			rows = []layout.Node{inset(note("No matching symbols."))}
 		}
@@ -231,17 +263,13 @@ func (s *State) outlinePane(frameW int, g bool) layout.Node {
 }
 
 // outlineWindow is the rows worth drawing, first to end: those in view,
-// and per, a row's height in lines. Layout walks
-// and paints every node of a scrolled list, which a long file's thousand
-// rows make too slow for a keystroke, so the rows out of view are spacers
-// of their height. A row's height comes from the last layout, as
-// revealRow's does.
+// and per, a row's height in lines. Layout walks and paints every node of
+// a scrolled list, which a long file's thousand rows make too slow for a
+// keystroke, so the rows out of view are spacers of their height. The
+// heights are what Handle recorded from the last LayoutEvent
+// (measureOutline), as the tree's height is.
 func (s *State) outlineWindow(n int) (first, end int, per float64) {
-	view, content := s.glideLines(idOutlineView, idOutlineContent)
-	per = 1
-	if content > float64(n) {
-		per = content / float64(n)
-	}
+	view, per := s.outline.viewLines, max(s.outline.rowLines, 1)
 	if view <= 0 {
 		return 0, min(n, maxRenderedLines), per
 	}
@@ -313,7 +341,7 @@ func (s *State) outlineKey(k flatte.KeyEvent, fx flatte.Effects[State]) bool {
 	}
 	index := max(outlineRowIndex(rows, o.selected), 0)
 	row := rows[index]
-	page := max(s.rects[idOutlineView].H-1, 1)
+	page := max(int(s.outline.viewLines)-1, 1)
 	switch {
 	case k.Key == flatte.KeyUp || isRune(k, 'k'):
 		index--

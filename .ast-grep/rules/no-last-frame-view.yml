@@ -11,7 +11,7 @@ rule:
     - kind: call_expression
       has:
         field: function
-        regex: '^s\.(visibleTabRects|paneStripRect)$'
+        regex: '^s\.(visibleTabRects|paneStripRect|glideLines)$'
   inside:
     stopBy: end
     any:

@@ -517,6 +517,7 @@ func (s *State) adoptLayout(rects map[string]layout.Rect, points map[string]layo
 	}
 	s.adoptTerms(rects, points)
 	s.adoptTabs(rects, points)
+	s.measureOutline()
 }
 
 // treeRowsIn is how many whole tree rows fit the tree's body in a window,

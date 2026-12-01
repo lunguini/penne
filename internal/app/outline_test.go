@@ -232,3 +232,25 @@ func TestOutlineTerminalGolden(t *testing.T) {
 	d.Settle()
 	flatest.AssertGoldenFrame(t, "testdata/outline.golden", d.Frame())
 }
+
+// The Outline's view reads what Handle prepared: drawing it writes no
+// state (its rows' memo is built before View), and the rows it draws and
+// a page's size come from the pane's height Handle recorded.
+func TestOutlineViewWritesNoState(t *testing.T) {
+	t.Parallel()
+	d := outlineApp(t, "main.go", outlineFixture)
+	s := d.State()
+	memo := s.outline.memo
+	if memo == nil {
+		t.Fatal("no rows were prepared before the frame")
+	}
+	s.outline.memo = nil
+	_ = View(s, flatte.RenderContext{Width: 120})
+	if s.outline.memo != nil {
+		t.Fatal("View built the Outline's rows memo")
+	}
+	s.outline.memo = memo
+	if s.outline.viewLines <= 0 {
+		t.Fatalf("the pane's height was not recorded: %v", s.outline.viewLines)
+	}
+}
