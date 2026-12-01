@@ -51,6 +51,10 @@ penne ~/Projects/my-project   # or just penne, in the project
 penne -tui                    # in the terminal instead of a window
 ```
 
+The folder you launch in is the file tree. Penne reopens your editor tabs,
+unsaved edits and added projects wherever you start it; terminals belong to
+the folder they were opened in.
+
 Update, try the latest `main`, or remove it:
 
 ```bash

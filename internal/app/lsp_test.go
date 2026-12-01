@@ -280,9 +280,8 @@ func TestLanguageServerStopsWhenTheFolderChanges(t *testing.T) {
 	openVia(t, d, true, other)
 	fake.WaitFor(t, "shutdown", 1)
 	fake.WaitFor(t, "exit", 1)
-	if n := len(d.State().servers.services); n != 0 {
-		t.Fatalf("%d services kept for the old folder", n)
-	}
+	// The old folder's tab stays (the session's tabs are kept): any server
+	// running now was started for the new folder.
 
 	openMain(t, d)
 	init := fake.WaitFor(t, "initialize", 2)

@@ -35,15 +35,16 @@ func TestOpenFileInsideTheWorkspace(t *testing.T) {
 
 func TestOpenFolderSwitchesTheWorkspace(t *testing.T) {
 	t.Parallel()
-	d, _ := editing(t, "long.txt")
+	d, root := editing(t, "long.txt")
 	other := otherProject(t)
 	openVia(t, d, true, other)
 	s := d.State()
-	if s.root != other || s.scanning || len(s.files) != 0 || s.currentFile().path != "" {
+	// The tree is the new folder's; the tab stays, by its absolute path.
+	if s.root != other || s.scanning || len(s.files) != 1 || s.currentFile().path != realPath(filepath.Join(root, "long.txt")) || !s.currentFile().ready() {
 		t.Fatalf("root=%q scanning=%v files=%d file=%q", s.root, s.scanning, len(s.files), s.currentFile().path)
 	}
-	if f := frameText(d.Frame()); !strings.Contains(f, "other.go") || strings.Contains(f, "long.txt") {
-		t.Fatalf("tree not replaced:\n%s", f)
+	if findEntryPath(s.entries, "long.txt") != nil || !strings.Contains(frameText(d.Frame()), "other.go") {
+		t.Fatal("the new folder's tree did not replace the original")
 	}
 }
 
@@ -196,4 +197,21 @@ func TestProjectOfStopsAtHome(t *testing.T) {
 	if got := projectOf(filepath.Join(dir, "a.md")); got != dir {
 		t.Fatalf("a repository under home: %q", got)
 	}
+}
+
+// Penne started with a file in another repository opens that repository
+// as the workspace, with the session's tabs and the file beside them.
+func TestFileLaunchAddsToSharedEditor(t *testing.T) {
+	t.Parallel()
+	state := stateAt(withState(t))
+	a, b := otherProject(t), otherProject(t)
+	d := launch(t, a, state)
+	openAll(t, d, "other.go")
+	d.Send(flatte.QuitRequest{})
+	requested := filepath.Join(b, "other.go")
+	d = flatest.Start(App(testStateAt(t, requested, state)), 120)
+	t.Cleanup(d.Close)
+	d.Settle()
+	requireSessionTabs(t, d.State(), realPath(filepath.Join(a, "other.go")), realPath(requested))
+	requireSessionFile(t, d.State(), realPath(requested), "package other")
 }

@@ -31,24 +31,39 @@ const autosaveEvery = 5 * time.Second
 // restoring is the state restore: where it is kept, what was last written,
 // and the views of restored files still to load.
 type restoring struct {
-	started   bool
-	dir       string // "" when off
-	loaded    bool   // the root's state was read, so writing replaces nothing unread
-	last      []byte // the state as last written (unchanged state is not rewritten)
-	views     map[string]restore.View
-	unsaved   map[string]keptText // edits kept for files still to load
-	languages map[string]string
-	fit       fitting // restored split shares still to fit to the frame
+	started    bool
+	dir        string // "" when off
+	checkpoint *restore.Checkpoint
+	pending    bool   // the session is being read
+	loaded     bool   // the session was read, so writing replaces nothing unread
+	last       []byte // the state as last written (unchanged state is not rewritten)
+	views      map[string]restore.View
+	unsaved    map[string]keptText // edits kept for files still to load
+	languages  map[string]string
+	// hidden are added projects the workspace's folder holds or is in,
+	// kept in their place in the session's list.
+	hidden        []hiddenProject
+	rootCollapsed bool    // the workspace folder's section collapsed, while it has none
+	fit           fitting // restored split shares still to fit to the frame
+}
+
+// hiddenProject is an added project left out of the tree while the
+// workspace's folder covers it, kept at its index in the saved list.
+type hiddenProject struct {
+	path      string
+	index     int
+	collapsed bool
 }
 
 // keptText is a file's unsaved text, and the SHA-256 of the version it edits.
 type keptText struct{ text, base string }
 
-// startRestore reads the workspace's state, applies it (terminals too,
-// at launch), and keeps writing it as it changes.
+// startRestore reads the session (the workspace's terminals too, at
+// launch), applies it, and keeps writing it as it changes.
 func (s *State) startRestore(terms bool, fx flatte.Effects[State]) {
 	dir, err := s.deps.stateDir()
 	if err != nil || dir == "" {
+		s.openScanned(fx)
 		return
 	}
 	s.restore.dir = dir
@@ -56,45 +71,58 @@ func (s *State) startRestore(terms bool, fx flatte.Effects[State]) {
 	_ = flatte.Every(fx, "state.autosave", autosaveEvery, func(s *State, _ time.Time) { s.writeState(fx) })
 }
 
-// loadState reads the current root's state off the loop and applies it.
+// loadState reads the session joined with the current workspace's state
+// off the loop and applies it.
 func (s *State) loadState(terms bool, fx flatte.Effects[State]) {
 	dir, root := s.restore.dir, s.rootAbs()
-	flatte.Go(fx, "state.load",
-		func(context.Context) (restore.Workspace, error) {
-			w, ok, err := restore.Load(dir, root)
+	checkpoint := new(restore.Checkpoint)
+	s.restore.checkpoint, s.restore.pending = checkpoint, true
+	type result struct {
+		workspace restore.Workspace
+		found     bool
+		warning   error // a damaged file set aside
+	}
+	flatte.Latest(fx, "state.load",
+		func(context.Context) (result, error) {
+			w, ok, err := checkpoint.Load(dir, root)
+			var warning error
 			if errors.Is(err, restore.ErrDamaged) {
 				aside, aerr := restore.SetAside(dir, root)
 				if aerr != nil {
-					return w, errors.Join(errors.New("it is damaged"), aerr)
+					return result{}, errors.Join(err, aerr)
 				}
-				return w, setAsideError{aside, err}
-			}
-			if !ok && err == nil {
-				err = fs.ErrNotExist
-			}
-			if err == nil {
-				for path := range w.Languages {
-					if !restoreLanguagePathExists(root, path) {
-						delete(w.Languages, path)
-					}
-				}
-			}
-			return w, err
-		},
-		func(s *State, w restore.Workspace, err error) {
-			if s.rootAbs() != root {
-				return // another folder opened meanwhile
+				warning = setAsideError{aside, err}
+				w, ok, err = checkpoint.Load(dir, root)
 			}
 			if err != nil {
-				// Not read and still there: nothing is written over it.
-				s.restore.loaded = errors.Is(err, fs.ErrNotExist) || errors.As(err, new(setAsideError))
-				if !errors.Is(err, fs.ErrNotExist) {
-					s.notice = "Could not restore the workspace: " + err.Error()
+				return result{}, errors.Join(warning, err)
+			}
+			for path := range w.Languages {
+				if !restoreLanguagePathExists(root, path) {
+					delete(w.Languages, path)
 				}
+			}
+			return result{workspace: w, found: ok, warning: warning}, nil
+		},
+		func(s *State, r result, err error) {
+			if s.restore.checkpoint != checkpoint {
+				return // another folder opened meanwhile
+			}
+			s.restore.pending = false
+			defer s.openScanned(fx)
+			if err != nil {
+				// Not read and still there: nothing is written over it.
+				s.notice = "Could not restore the workspace: " + err.Error()
 				return
 			}
 			s.restore.loaded = true
-			s.applyState(w, terms, fx)
+			if r.found {
+				s.applyState(r.workspace, terms, fx)
+			}
+			checkpoint.Saw(root, s.snapshot()) // as this window holds it
+			if r.warning != nil {
+				s.notice = "Could not restore the workspace: " + r.warning.Error()
+			}
 		})
 }
 
@@ -118,7 +146,7 @@ func restoreLanguagePathExists(root, path string) bool {
 	return err == nil || !errors.Is(err, fs.ErrNotExist)
 }
 
-// snapshot is the workspace's state now.
+// snapshot is the workspace's state now, the shared session's included.
 func (s *State) snapshot() restore.Workspace {
 	w := restore.Workspace{
 		Views: map[string]restore.View{}, Unsaved: map[string]string{}, Bases: map[string]string{},
@@ -127,14 +155,7 @@ func (s *State) snapshot() restore.Workspace {
 		Recent: append([]string(nil), s.recent...), Sessions: s.agents.sessions.Keep(s.rootAbs()),
 		Languages: cloneStringMap(s.restore.languages),
 	}
-	for _, f := range s.folders {
-		w.Folders = append(w.Folders, f.path)
-	}
-	for _, row := range s.tree.VisibleRows() {
-		if row.Depth == 0 && s.isSection(row.ID) && !row.Expanded && !s.treeWatch.pendingExpanded[row.ID] {
-			w.CollapsedProjects = append(w.CollapsedProjects, row.ID)
-		}
-	}
+	s.snapshotProjects(&w)
 	for id, side := range s.toolSides {
 		if w.Sides == nil {
 			w.Sides = map[string]string{}
@@ -217,6 +238,30 @@ func (s *State) snapshot() restore.Workspace {
 	return w
 }
 
+// snapshotProjects puts the added projects, and which are collapsed, in w,
+// the ones the workspace's folder hides included.
+func (s *State) snapshotProjects(w *restore.Workspace) {
+	rootCollapsed := s.restore.rootCollapsed
+	if s.isSection(rootID) {
+		rootCollapsed = s.projectCollapsed(rootID)
+	}
+	if rootCollapsed {
+		w.CollapsedProjects = append(w.CollapsedProjects, rootID)
+	}
+	for _, f := range s.folders {
+		w.Folders = append(w.Folders, f.path)
+		if s.projectCollapsed(f.path) {
+			w.CollapsedProjects = append(w.CollapsedProjects, f.path)
+		}
+	}
+	for _, f := range s.restore.hidden {
+		w.Folders = slices.Insert(w.Folders, min(f.index, len(w.Folders)), f.path)
+		if f.collapsed {
+			w.CollapsedProjects = append(w.CollapsedProjects, f.path)
+		}
+	}
+}
+
 func tabsOut(s *State, tabs []paneTab) []restore.Tab {
 	var out []restore.Tab
 	for _, t := range tabs {
@@ -276,13 +321,13 @@ func (s *State) writeState(fx flatte.Effects[State]) {
 		return
 	}
 	s.restore.last = data
-	dir, root, ticket := s.restore.dir, s.rootAbs(), writes.ticket()
+	dir, root, ticket, checkpoint := s.restore.dir, s.rootAbs(), writes.ticket(), s.restore.checkpoint
 	flatte.Go(fx, "state.write",
 		func(context.Context) (struct{}, error) {
-			return struct{}{}, writes.write(restore.File(dir, root), ticket, func() error { return restore.Save(dir, root, w) })
+			return struct{}{}, writeSnapshot(dir, root, checkpoint, w, ticket)
 		},
 		func(s *State, _ struct{}, err error) {
-			if err != nil {
+			if err != nil && s.restore.checkpoint == checkpoint && bytes.Equal(s.restore.last, data) {
 				s.restore.last = nil // try again next time
 				s.notice = "Could not keep the workspace state: " + err.Error()
 			}
@@ -297,11 +342,15 @@ func (s *State) keepState() bool {
 		return false
 	}
 	dir, root, w := s.restore.dir, s.rootAbs(), s.snapshot()
-	if err := writes.write(restore.File(dir, root), writes.ticket(), func() error { return restore.Save(dir, root, w) }); err != nil {
+	if err := writeSnapshot(dir, root, s.restore.checkpoint, w, writes.ticket()); err != nil {
 		s.notice = "Could not keep the workspace state: " + err.Error()
 		return false
 	}
 	return true
+}
+
+func writeSnapshot(dir, root string, checkpoint *restore.Checkpoint, w restore.Workspace, ticket uint64) error {
+	return writes.write(restore.SessionFile(dir), ticket, func() error { return checkpoint.Save(dir, root, w) })
 }
 
 // shellHistory is the history a terminal running shell keeps, named name
@@ -428,8 +477,8 @@ func (s *State) applyState(w restore.Workspace, terms bool, fx flatte.Effects[St
 		}
 		s.pane = min(max(w.Pane, 0), max(editorPanes-1, 0))
 		if !terms {
-			w.Layout = remapSavedSplit(w.Layout, paneMap)
-			w.Splits = remapSavedSplit(w.Splits, paneMap)
+			w.Layout = restore.RemapSplit(w.Layout, paneMap)
+			w.Splits = restore.RemapSplit(w.Splits, paneMap)
 			w.TermSplits = nil
 			w.TermShown = nil
 		}
@@ -438,18 +487,13 @@ func (s *State) applyState(w restore.Workspace, terms bool, fx flatte.Effects[St
 		} else if terms && len(w.Panes) == 0 && len(s.terms.list) > 0 {
 			s.restoreLegacyTerminalTabs(w)
 		}
-	}
-	for _, p := range w.Folders {
-		s.addFolder(p, "", fx)
-	}
-	for _, id := range w.CollapsedProjects {
-		if s.isSection(id) {
-			delete(s.treeWatch.pendingExpanded, id)
-			if s.expanded(id) {
-				s.tree.Toggle(id)
-			}
+	} else {
+		for _, p := range w.Panes {
+			s.mergeRestoredTabs(p.Tabs)
 		}
+		s.mergeRestoredTabs(w.Tabs)
 	}
+	s.applyProjects(w, fx)
 	s.restore.unsaved = map[string]keptText{}
 	for p, text := range w.Unsaved {
 		s.restore.unsaved[p] = keptText{text, w.Bases[p]}
@@ -498,6 +542,40 @@ func (s *State) applyState(w restore.Workspace, terms bool, fx flatte.Effects[St
 		}
 	}
 	s.restoreWorkspaceLayout(w, terms)
+}
+
+// mergeRestoredTabs adds the saved file tabs to the active pane, after the
+// tabs opened while the session was being read.
+func (s *State) mergeRestoredTabs(tabs []restore.Tab) {
+	for _, t := range tabs {
+		if t.Terminal == 0 && t.Path != "" && !s.tabbed(t.Path) {
+			s.setActiveTabs(append(s.activeTabs(), paneTab{path: t.Path, preview: t.Preview && s.previewIndex() < 0, live: isMarkdown(t.Path) && !t.Source}))
+		}
+	}
+}
+
+// applyProjects adds the saved projects to the tree, collapsed as they
+// were. One the workspace's folder holds, or is in, is kept aside.
+func (s *State) applyProjects(w restore.Workspace, fx flatte.Effects[State]) {
+	s.restore.rootCollapsed = slices.Contains(w.CollapsedProjects, rootID)
+	root := realPath(s.rootAbs())
+	for i, path := range w.Folders {
+		if includesFolder(root, path) || includesFolder(path, root) {
+			s.restore.hidden = append(s.restore.hidden, hiddenProject{
+				path: path, index: i, collapsed: slices.Contains(w.CollapsedProjects, path),
+			})
+			continue
+		}
+		s.addFolder(path, "", fx)
+	}
+	for _, id := range w.CollapsedProjects {
+		if s.isSection(id) {
+			delete(s.treeWatch.pendingExpanded, id)
+			if s.expanded(id) {
+				s.tree.Toggle(id)
+			}
+		}
+	}
 }
 
 func hasTerminalRefs(panes []restore.Pane) bool {
@@ -897,38 +975,4 @@ func splitsIn(s *restore.Split, n int) splitBox {
 		row.Kids = append(row.Kids, leafBox(i))
 	}
 	return row
-}
-
-// remapSavedSplit renumbers a saved tree's leaves through m (saved pane ->
-// restored pane, -1: not restored), dropping terminal leaves and leaves
-// with no pane, and collapsing a box left with one child into it.
-func remapSavedSplit(b *restore.Split, m []int) *restore.Split {
-	if b == nil {
-		return nil
-	}
-	if len(b.Kids) == 0 {
-		if b.Term || b.Pane < 0 || b.Pane >= len(m) || m[b.Pane] < 0 {
-			return nil
-		}
-		leaf := *b
-		leaf.Pane = m[b.Pane]
-		return &leaf
-	}
-	var kids []restore.Split
-	for i := range b.Kids {
-		if k := remapSavedSplit(&b.Kids[i], m); k != nil {
-			kids = append(kids, *k)
-		}
-	}
-	switch len(kids) {
-	case 0:
-		return nil
-	case 1:
-		only := kids[0]
-		only.Weight = b.Weight
-		return &only
-	}
-	box := *b
-	box.Kids = kids
-	return &box
 }

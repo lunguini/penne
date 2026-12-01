@@ -53,6 +53,12 @@ func (s *State) isSection(id string) bool {
 	return f != nil && f.path == id
 }
 
+// projectCollapsed reports whether section id is collapsed (and not about
+// to expand once listed).
+func (s *State) projectCollapsed(id string) bool {
+	return !s.expanded(id) && !s.treeWatch.pendingExpanded[id]
+}
+
 func (s *State) mouseTreeArea(m flatte.MouseEvent, fx flatte.Effects[State]) bool {
 	treeTarget := overTreeBody(m.Target) || m.Target == idTreePane ||
 		strings.HasPrefix(m.Target, treeRowPrefix) || strings.HasPrefix(m.Target, treePinPrefix) ||
@@ -155,13 +161,19 @@ func (s *State) filesTitle() string {
 	return "Files"
 }
 
+// includesFolder reports whether path is root or a folder within it.
+func includesFolder(root, path string) bool {
+	_, in := within(root, path)
+	return in || filepath.Clean(root) == filepath.Clean(path)
+}
+
 // addFolder adds the folder at path, then shows the file reveal in it. One
 // already in the tree, as part of a folder there, is shown instead: a file
 // is in the tree once.
 func (s *State) addFolder(path, reveal string, fx flatte.Effects[State]) {
 	path = realPath(path)
 	root := realPath(s.rootAbs())
-	if path == root || strings.HasPrefix(path, root+"/") {
+	if includesFolder(root, path) {
 		if rel, ok := within(root, path); ok {
 			s.reveal(filepath.ToSlash(rel))
 		}
@@ -173,7 +185,7 @@ func (s *State) addFolder(path, reveal string, fx flatte.Effects[State]) {
 		s.notice = filepath.Base(path) + " is already in " + s.filesTitle()
 		return
 	}
-	if strings.HasPrefix(root, path+"/") {
+	if includesFolder(path, root) {
 		s.notice = filepath.Base(path) + " holds the open folder: use Open Folder to open it"
 		return
 	}
@@ -183,7 +195,7 @@ func (s *State) addFolder(path, reveal string, fx flatte.Effects[State]) {
 	s.folders = append(s.folders, f)
 	s.nameFolders()
 	s.rebuildTree()
-	if first {
+	if first && !s.restore.rootCollapsed {
 		s.expand(rootID)
 		if !s.expandable[rootID] {
 			// The workspace scan may still be in flight.
@@ -291,6 +303,9 @@ func (s *State) removeFolder(path string, fx flatte.Effects[State]) {
 	if s.fileOp != nil {
 		s.notice = "A file operation is in progress"
 		return
+	}
+	if len(s.folders) == 1 && s.folders[0].path == path {
+		s.restore.rootCollapsed = s.projectCollapsed(rootID) // the section goes
 	}
 	s.folders = slices.DeleteFunc(s.folders, func(f *folder) bool { return f.path == path })
 	s.nameFolders()

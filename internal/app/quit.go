@@ -76,11 +76,28 @@ func (s *State) dirtyFiles() []*openFile {
 	return out
 }
 
+// savingFiles reports whether a save is underway.
+func (s *State) savingFiles() bool {
+	for _, f := range s.files {
+		if f.saving {
+			return true
+		}
+	}
+	return false
+}
+
 // continueAfterSave finishes a "Save All" quit or folder switch once every
 // save has landed. A failed save cancels it and shows that file with its
 // error.
 func (s *State) continueAfterSave(fx flatte.Effects[State]) {
 	if !s.quitAfterSave && s.switchAfterSave == nil {
+		return
+	}
+	if t := s.switchAfterSave; !s.quitAfterSave && t.awaiting {
+		if !s.savingFiles() {
+			s.switchAfterSave = nil
+			s.requestSwitch(t.root, t.open, fx)
+		}
 		return
 	}
 	for _, f := range s.files {
@@ -95,12 +112,7 @@ func (s *State) continueAfterSave(fx flatte.Effects[State]) {
 			return
 		}
 	}
-	for _, f := range s.files {
-		if f.saving {
-			return
-		}
-	}
-	if len(s.dirtyFiles()) > 0 {
+	if s.savingFiles() || len(s.dirtyFiles()) > 0 {
 		return
 	}
 	if s.quitAfterSave {
@@ -109,5 +121,6 @@ func (s *State) continueAfterSave(fx flatte.Effects[State]) {
 	}
 	t := s.switchAfterSave
 	s.switchAfterSave = nil
+	s.keepState() // the saved files' tabs come back in the new workspace
 	s.switchWorkspace(t.root, t.open, fx)
 }

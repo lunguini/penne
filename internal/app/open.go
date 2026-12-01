@@ -87,12 +87,20 @@ func (s *State) scan(fx flatte.Effects[State]) {
 				s.treeWatch.base = base
 			}
 			s.reloadPendingDirs(fx)
-			if p := s.openOnScan; p != "" && err == nil {
-				s.openOnScan = ""
-				s.reveal(p)
-				s.openTab(p, true, fx)
-			}
+			s.openScanned(fx)
 		})
+}
+
+// openScanned opens openOnScan (the file Penne was started with) once the
+// tree and the restored tabs are in place, beside those tabs.
+func (s *State) openScanned(fx flatte.Effects[State]) {
+	p := s.openOnScan
+	if p == "" || s.scanning || s.scanRunning || s.scanErr != nil || !s.restore.started || s.restore.pending {
+		return
+	}
+	s.openOnScan = ""
+	s.reveal(p)
+	s.openTab(p, true, fx)
 }
 
 // openDialog is File ▸ Open… (files) and Open Folder… (folders).
@@ -152,13 +160,20 @@ func within(root, p string) (string, bool) {
 }
 
 // switchTarget is a workspace to switch to once unsaved files are saved.
-type switchTarget struct{ root, open string }
+type switchTarget struct {
+	root, open string
+	awaiting   bool // saves already underway: ask again once they land
+}
 
 // requestSwitch makes root the workspace (opening open in it, when set),
 // first asking about unsaved changes as quitting does.
 func (s *State) requestSwitch(root, open string, fx flatte.Effects[State]) {
 	if s.fileOp != nil {
 		s.notice = "A file operation is in progress"
+		return
+	}
+	if s.savingFiles() {
+		s.switchAfterSave = &switchTarget{root: root, open: open, awaiting: true}
 		return
 	}
 	dirty := s.dirtyFiles()
@@ -180,7 +195,7 @@ func (s *State) requestSwitch(root, open string, fx flatte.Effects[State]) {
 		case err != nil:
 			s.notice = "Unsaved changes — save them (" + s.chord(mSave) + ") before opening another folder."
 		case button == quitSaveAll:
-			s.switchAfterSave = &switchTarget{root, open}
+			s.switchAfterSave = &switchTarget{root: root, open: open}
 			for _, f := range s.dirtyFiles() {
 				s.saveFile(f, fx)
 			}
@@ -191,8 +206,9 @@ func (s *State) requestSwitch(root, open string, fx flatte.Effects[State]) {
 	})
 }
 
-// switchWorkspace replaces the workspace with root: the tree, open files,
-// find and quick open start over; terminals keep running.
+// switchWorkspace makes root the workspace: the tree, find and quick
+// open start over; the session's tabs and added projects come back (the
+// tabs of the folder left, with absolute paths); terminals keep running.
 func (s *State) switchWorkspace(root, open string, fx flatte.Effects[State]) {
 	for key := range s.diffs {
 		s.cancelDiffWork(key, fx)
@@ -205,7 +221,7 @@ func (s *State) switchWorkspace(root, open string, fx flatte.Effects[State]) {
 	s.entries = workspace.Entry{}
 	s.dirs, s.expandable, s.ignored, s.pending, s.loading = map[string]bool{}, nil, nil, nil, nil
 	s.fileCount, s.truncated = 0, false
-	s.files = map[string]*openFile{}
+	s.files, s.loadFailed = map[string]*openFile{}, nil
 	s.diffs = map[string]*diffView{}
 	s.changes = map[string]*changeList{}
 	s.treeEdit, s.fileOp, s.emptyDirs = nil, nil, nil
@@ -238,6 +254,7 @@ func (s *State) switchWorkspace(root, open string, fx flatte.Effects[State]) {
 	s.quitAfterSave, s.switchAfterSave = false, nil
 	s.restore.last, s.restore.views, s.restore.unsaved = nil, nil, nil
 	s.restore.languages, s.restore.loaded = nil, false
+	s.restore.hidden, s.restore.rootCollapsed = nil, false
 	s.clipboardPaste = nil
 	if s.restore.dir != "" {
 		s.loadState(false, fx)

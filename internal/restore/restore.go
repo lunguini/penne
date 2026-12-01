@@ -1,7 +1,9 @@
-// Package restore keeps what a workspace looked like — tabs, panes, where
-// each file was scrolled, unsaved edits, pane sizes, terminals — so Penne
-// reopens it as it was. Each workspace has one file, named by a hash of
-// its root, written whole and atomically.
+// Package restore keeps what Penne looked like so it reopens as it was.
+// One session file holds what every launch shares, wherever it starts —
+// the editor's panes and tabs, where each file was, unsaved edits, the
+// added projects — and, by root, what belongs to one workspace: its
+// terminals and where they sit, pane sizes, history, languages. Two
+// running Penne share it through a lock and a merge (Checkpoint).
 package restore
 
 import (
@@ -9,19 +11,19 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
-	"fmt"
-	"io/fs"
 	"math"
-	"os"
 	"path/filepath"
 
 	"github.com/lunguini/penne/internal/agent"
 )
 
-// version is the file format; a file of another version is not restored.
+// version is the format of a workspace's state (and of the per-root files
+// written before the session file); another version is not restored.
 const version = 1
 
-// Workspace is one workspace's state.
+// Workspace is one workspace's state as the app sees it: the shared
+// session joined with the workspace's own. Paths inside the workspace are
+// relative, with slash separators; others are absolute.
 type Workspace struct {
 	Version int    `json:"version"`
 	Root    string `json:"root"`
@@ -152,76 +154,24 @@ type Term struct {
 	Pane    int    `json:"pane,omitempty"`    // legacy terminal pane index
 }
 
-// File is where root's state lives in dir.
+// File is where root's state lived, in its own file, before the session
+// file. It is read to migrate and never written.
 func File(dir, root string) string {
 	sum := sha256.Sum256([]byte(root))
 	return filepath.Join(dir, hex.EncodeToString(sum[:8])+".json")
 }
 
-// Save writes root's state to dir, replacing the old file only once the
-// new one is whole.
+// Save writes w, root's state as the app sees it, into the session in
+// dir, replacing what another window wrote.
 func Save(dir, root string, w Workspace) error {
-	w.Version, w.Root = version, root
-	data, err := json.Marshal(w)
-	if err != nil {
-		return err
-	}
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return err
-	}
-	tmp, err := os.CreateTemp(dir, ".state-*")
-	if err != nil {
-		return err
-	}
-	_, werr := tmp.Write(data)
-	cerr := tmp.Close()
-	if err := errors.Join(werr, cerr); err != nil {
-		os.Remove(tmp.Name())
-		return err
-	}
-	if err := os.Rename(tmp.Name(), File(dir, root)); err != nil {
-		os.Remove(tmp.Name())
-		return err
-	}
-	return nil
+	return (*Checkpoint)(nil).Save(dir, root, w)
 }
 
-// Load reads root's state; ok is false when there is none (or it belongs
-// to another root). A damaged file, or another format's, is ErrDamaged.
-func Load(dir, root string) (w Workspace, ok bool, err error) {
-	data, err := os.ReadFile(File(dir, root))
-	if errors.Is(err, fs.ErrNotExist) {
-		return Workspace{}, false, nil
-	}
-	if err != nil {
-		return Workspace{}, false, err
-	}
-	if err := json.Unmarshal(data, &w); err != nil {
-		return Workspace{}, false, fmt.Errorf("%w: %w", ErrDamaged, err)
-	}
-	if w.Root != root {
-		return Workspace{}, false, nil
-	}
-	if w.Version != version {
-		return Workspace{}, false, fmt.Errorf("%w: version %d", ErrDamaged, w.Version)
-	}
-	return w, true, nil
+// Load reads the session joined with root's own state; ok is false when
+// there is none. A damaged file, or another format's, is ErrDamaged.
+func Load(dir, root string) (Workspace, bool, error) {
+	return (*Checkpoint)(nil).Load(dir, root)
 }
 
 // ErrDamaged is a state file that cannot be understood.
-var ErrDamaged = errors.New("the workspace state is damaged")
-
-// SetAside renames root's state file to a name of its own, returned, for a
-// person to recover what it holds.
-func SetAside(dir, root string) (string, error) {
-	f, err := os.CreateTemp(dir, filepath.Base(File(dir, root))+".damaged-*")
-	if err != nil {
-		return "", err
-	}
-	f.Close()
-	if err := os.Rename(File(dir, root), f.Name()); err != nil {
-		os.Remove(f.Name())
-		return "", err
-	}
-	return f.Name(), nil
-}
+var ErrDamaged = errors.New("the session state is damaged")
