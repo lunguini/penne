@@ -138,17 +138,19 @@ type State struct {
 	// switchAfterSave: "Save All" chosen before opening another folder,
 	// opened once every save lands.
 	switchAfterSave *switchTarget
-	openOnScan      string        // a file to open once the workspace scan lands
-	notice          string        // a one-line message for the status bar; cleared by the next key
-	servers         languageState // the language servers running for the shown files
-	hoverCode       codeHover     // the code under the pointer: its problem shows in the status bar
-	find            findState
-	quick           quickOpen
-	projectSymbols  projectSymbolIndex
-	outline         outlineState
-	language        languagePicker
-	terms           terminals
-	clipboardPaste  *pasteTarget
+	openOnScan      string // a file to open once the workspace scan lands
+	notice          string // a one-line message for the status bar; cleared by the next key
+	// chordWait is a sequence's first stroke waiting for its second (⌘K M).
+	chordWait      chordWait
+	servers        languageState // the language servers running for the shown files
+	hoverCode      codeHover     // the code under the pointer: its problem shows in the status bar
+	find           findState
+	quick          quickOpen
+	projectSymbols projectSymbolIndex
+	outline        outlineState
+	language       languagePicker
+	terms          terminals
+	clipboardPaste *pasteTarget
 
 	hideTree, hideSessions bool // panes the user hid (View menu, toolbar)
 	keyed                  bool // the event being handled is a key: a waiting parse waits on
@@ -628,6 +630,10 @@ func (s *State) key(k flatte.KeyEvent, fx flatte.Effects[State]) {
 	}
 	if s.settings.recording != "" && s.settingsShown() { // a chord being recorded is never run
 		s.recordShortcut(k, fx)
+		return
+	}
+	if s.chordWait.on { // a sequence's second stroke is the sequence's
+		s.secondStroke(k, fx)
 		return
 	}
 	if s.is(k, mQuit) {

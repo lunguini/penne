@@ -1,0 +1,186 @@
+package app
+
+import (
+	"errors"
+	"strings"
+	"time"
+
+	"github.com/lunguini/flatte"
+)
+
+// keyBinding is one way to run a command: a chord, or two pressed one
+// after the other (VS Code's ⌘K M). The settings file writes the two
+// strokes with a space between them: "cmd+k m".
+type keyBinding struct {
+	first flatte.KeyEvent
+	then  flatte.KeyEvent // zero: a chord of one stroke
+}
+
+// two reports a binding of two strokes.
+func (b keyBinding) two() bool { return b.then != (flatte.KeyEvent{}) }
+
+// parseBinding reads a binding as the settings file writes it: a chord
+// (parseChord), or two separated by a space. The second stroke may be a
+// key alone (the M of ⌘K M).
+func parseBinding(text string) (keyBinding, error) {
+	strokes := strings.Fields(text)
+	if len(strokes) == 0 || len(strokes) > 2 {
+		return keyBinding{}, errors.New("not one or two chords: " + text)
+	}
+	first, err := parseChord(strokes[0])
+	if err != nil {
+		return keyBinding{}, err
+	}
+	b := keyBinding{first: first}
+	if len(strokes) == 2 {
+		if b.then, err = parseChord(strokes[1]); err != nil {
+			return keyBinding{}, err
+		}
+	}
+	return b, nil
+}
+
+// format is b as the settings file writes it (parseBinding's inverse).
+func (b keyBinding) format() string {
+	if !b.two() {
+		return formatChord(b.first)
+	}
+	return formatChord(b.first) + " " + formatChord(b.then)
+}
+
+// label is b as macOS menus write a chord (keyLabel), the strokes
+// separated by a space: "⌘K M".
+func (b keyBinding) label() string {
+	if !b.two() {
+		return keyLabel(b.first)
+	}
+	return keyLabel(b.first) + " " + keyLabel(b.then)
+}
+
+// termLabel is b as a terminal's hints write it (termLabel).
+func (b keyBinding) termLabel() string {
+	if !b.two() {
+		return termLabel(b.first)
+	}
+	return termLabel(b.first) + " " + termLabel(b.then)
+}
+
+// usesCmd reports a stroke with ⌘, which a terminal cannot send.
+func (b keyBinding) usesCmd() bool {
+	return b.first.Mod.Contains(flatte.ModSuper) || b.then.Mod.Contains(flatte.ModSuper)
+}
+
+// eq reports the same binding (chordEq stroke by stroke).
+func (b keyBinding) eq(o keyBinding) bool {
+	if b.two() != o.two() || !chordEq(b.first, o.first) {
+		return false
+	}
+	return !b.two() || chordEq(b.then, o.then)
+}
+
+// overlaps reports bindings that cannot both work: the same, or a chord
+// that is the other's first stroke.
+func (b keyBinding) overlaps(o keyBinding) bool {
+	return b.eq(o) || b.two() != o.two() && chordEq(b.first, o.first)
+}
+
+// chordTimeout is how long a sequence's first stroke waits for its second.
+const chordTimeout = 3 * time.Second
+
+// chordWait is a sequence's first stroke, pressed, waiting for the second
+// (on), until timer ends the wait.
+type chordWait struct {
+	on    bool
+	first flatte.KeyEvent
+	timer *flatte.Scope
+}
+
+// startsSequence reports whether k, pressed with pane focused, begins a
+// sequence of a command that can run there. In the terminal a chord of
+// its own is the chord instead (VS Code's ⌘K clears there).
+func (s *State) startsSequence(k flatte.KeyEvent, pane Pane) bool {
+	if pane == PaneTerminal && s.lookup(k, anywhere) != "" {
+		return false
+	}
+	for _, c := range commands {
+		if c.scope == inEditor && pane != PaneEditor {
+			continue
+		}
+		for _, b := range s.bindings(c.id) {
+			if b.two() && chordEq(b.first, k) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// sequencePrefix reports a chord that begins any command's sequence: a
+// menu never takes it, or the sequence could not start.
+func (s *State) sequencePrefix(k flatte.KeyEvent) bool {
+	for _, c := range commands {
+		for _, b := range s.bindings(c.id) {
+			if b.two() && chordEq(b.first, k) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// startSequence begins waiting for k's second stroke when k begins a
+// sequence here; it reports whether it did.
+func (s *State) startSequence(k flatte.KeyEvent, fx flatte.Effects[State]) bool {
+	if s.chordWait.on || !s.startsSequence(k, s.focused()) {
+		return false
+	}
+	s.endChordWait()
+	scope := flatte.NewScope(fx, "keys.chord")
+	s.chordWait = chordWait{on: true, first: k, timer: scope}
+	_ = flatte.ScopeEvery(scope, fx, chordTimeout, func(s *State, _ time.Time) {
+		if s.chordWait.timer == scope {
+			s.endChordWait()
+		}
+	})
+	return true
+}
+
+// endChordWait stops waiting for a second stroke.
+func (s *State) endChordWait() {
+	if s.chordWait.timer != nil {
+		s.chordWait.timer.Cancel()
+	}
+	s.chordWait = chordWait{}
+}
+
+// secondStroke finishes the sequence the waiting first stroke began: it
+// runs the command bound to both strokes where it can run, Escape gives
+// up, and any other key says it is no shortcut.
+func (s *State) secondStroke(k flatte.KeyEvent, fx flatte.Effects[State]) {
+	first := s.chordWait.first
+	s.endChordWait()
+	if k.Key == flatte.KeyEscape && k.Mod == 0 {
+		return
+	}
+	pressed := keyBinding{first: first, then: k}
+	for _, c := range commands {
+		if c.scope == inEditor && s.focused() != PaneEditor {
+			continue
+		}
+		for _, b := range s.bindings(c.id) {
+			if b.two() && b.eq(pressed) {
+				s.menu(c.id, fx)
+				return
+			}
+		}
+	}
+	s.notice = pressed.label() + " is not a shortcut"
+}
+
+// chordHint is the status bar's while a first stroke waits ("" none).
+func (s *State) chordHint() string {
+	if !s.chordWait.on {
+		return ""
+	}
+	return keyLabel(s.chordWait.first) + " was pressed. Waiting for the second key…"
+}

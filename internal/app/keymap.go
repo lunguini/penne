@@ -159,10 +159,10 @@ func (s *State) ensureShortcutTree() {
 func (s *State) shortcutChords(id string) string {
 	var chords []string
 	if first, ok := s.surfaceKey(id); ok {
-		chords = append(chords, keyLabel(first))
-		for _, k := range s.keys(id) {
-			if !chordEq(k, first) {
-				chords = append(chords, keyLabel(k))
+		chords = append(chords, first.label())
+		for _, b := range s.bindings(id) {
+			if !b.eq(first) {
+				chords = append(chords, b.label())
 			}
 		}
 	}
@@ -174,7 +174,7 @@ func (s *State) shortcutChords(id string) string {
 
 // chordColor is a row's chords': dimmed when the command has none.
 func chordColor(s *State, id string) layout.TextColor {
-	if len(s.keys(id)) == 0 {
+	if len(s.bindings(id)) == 0 {
 		return layout.ColorDisabled
 	}
 	return layout.ColorSecondary

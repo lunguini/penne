@@ -189,6 +189,9 @@ func (s *State) header(g bool) layout.Node {
 // which has no menus, keeps the key hints instead).
 func (s *State) status(g bool) layout.Node {
 	var left []layout.Run
+	if hint := s.chordHint(); hint != "" {
+		left = append(left, layout.Run{Text: hint, Style: strong}, layout.Run{Text: "   ", Style: subtle})
+	}
 	if s.notice != "" {
 		left = append(left, layout.Run{Text: s.notice, Style: strong}, layout.Run{Text: "   ", Style: subtle})
 	}

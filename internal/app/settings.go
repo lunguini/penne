@@ -113,10 +113,12 @@ type settingsState struct {
 	termFont, termSize             flatui.TextField // the terminal's family and size
 	hideAdd                        flatui.TextField // a Files pattern to hide
 	defs                           []settingDef     // the settings as last drawn
-	// keys is every command's chords as the keymap has them (resolveKeys);
-	// keyErr the first chord the settings file wrote wrong ("" none).
-	keys   map[string][]flatte.KeyEvent
-	keyErr string
+	// keys is every command's chords of one stroke as the keymap has them,
+	// and bindings its chords and sequences, both made by resolveKeys
+	// alone; keyErr the first chord the settings file wrote wrong ("" none).
+	keys     map[string][]flatte.KeyEvent
+	bindings map[string][]keyBinding
+	keyErr   string
 	// recording is the shortcut being recorded: a command's id, or
 	// keyShortcutFind for the search; "" when none. conflict is the chord
 	// just recorded that another command has too, and that command.

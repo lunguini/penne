@@ -176,21 +176,21 @@ var commands = []command{
 // keyTable is every default chord, parsed: a chord that does not parse is
 // a typo in a table (the presets' too), and fails at once, where a test
 // sees it.
-var keyTable = func() map[string][]flatte.KeyEvent {
-	t := make(map[string][]flatte.KeyEvent, len(commands))
+var keyTable = func() map[string][]keyBinding {
+	t := make(map[string][]keyBinding, len(commands))
 	for _, c := range commands {
 		for _, k := range c.keys {
-			ev, err := parseChord(k)
+			b, err := parseBinding(k)
 			if err != nil {
 				panic("penne: command " + c.id + ": " + err.Error())
 			}
-			t[c.id] = append(t[c.id], ev)
+			t[c.id] = append(t[c.id], b)
 		}
 	}
 	for _, p := range presets {
 		for id, chords := range p.chords {
 			for _, k := range chords {
-				if _, err := parseChord(k); err != nil {
+				if _, err := parseBinding(k); err != nil {
 					panic("penne: preset " + p.id + ", command " + id + ": " + err.Error())
 				}
 			}
@@ -202,13 +202,23 @@ var keyTable = func() map[string][]flatte.KeyEvent {
 	return t
 }()
 
-// keys is command id's chords as the keymap has them, its menu's first:
-// the preset's over the defaults, the user's over those (resolveKeys).
+// keys is command id's chords of one stroke as the keymap has them, its
+// menu's first: the preset's over the defaults, the user's over those
+// (resolveKeys). bindings has its sequences too.
 func (s *State) keys(id string) []flatte.KeyEvent {
 	if s.settings.keys == nil {
 		s.resolveKeys()
 	}
 	return s.settings.keys[id]
+}
+
+// bindings is every way to run command id, chords and sequences, in the
+// keymap's order.
+func (s *State) bindings(id string) []keyBinding {
+	if s.settings.keys == nil {
+		s.resolveKeys()
+	}
+	return s.settings.bindings[id]
 }
 
 // preset is a keymap to choose from: the chords it changes, over Penne's
@@ -270,28 +280,39 @@ func (s *State) resolveKeys() {
 	st := &s.settings
 	p := presetOf(st.cfg.Keymap.Preset)
 	st.keys = make(map[string][]flatte.KeyEvent, len(commands))
+	st.bindings = make(map[string][]keyBinding, len(commands))
 	st.keyErr = ""
 	for _, c := range commands {
-		var parsed []flatte.KeyEvent
+		var parsed []keyBinding
+		var singles []flatte.KeyEvent
 		for _, ch := range st.chordStrings(c) {
-			k, err := parseChord(ch)
+			b, err := parseBinding(ch)
 			if err != nil {
 				if st.keyErr == "" {
 					st.keyErr = c.id + ": " + ch
 				}
 				continue
 			}
-			parsed = append(parsed, k)
+			parsed = append(parsed, b)
+			if !b.two() {
+				singles = append(singles, b.first)
+			}
 		}
-		for _, k := range parsed {
+		for _, b := range parsed {
 			if p.swap {
-				if twin, ok := swapTwin(k, parsed); !ok {
+				if b.two() {
+					b.first, _ = swapTwin(b.first, nil)
+					b.then, _ = swapTwin(b.then, nil)
+				} else if twin, ok := swapTwin(b.first, singles); !ok {
 					continue // a terminal's twin of a ⌘ chord, which the swap makes Ctrl itself
 				} else {
-					k = twin
+					b.first = twin
 				}
 			}
-			st.keys[c.id] = append(st.keys[c.id], k)
+			st.bindings[c.id] = append(st.bindings[c.id], b)
+			if !b.two() {
+				st.keys[c.id] = append(st.keys[c.id], b.first)
+			}
 		}
 	}
 }
@@ -375,10 +396,13 @@ func commandOf(id string) command {
 // chord, or ⌥ with a character in a window (a menu takes it there; a
 // terminal's Alt is its own). None: ok is false.
 func (s *State) menuKey(id string) (flatte.KeyEvent, bool) {
-	if s.settings.recording != "" {
-		return flatte.KeyEvent{}, false
+	if s.settings.recording != "" || s.chordWait.on {
+		return flatte.KeyEvent{}, false // the keys are the recording's, or a sequence's second
 	}
 	for _, k := range s.keys(id) {
+		if s.sequencePrefix(k) {
+			continue // a sequence's first stroke reaches the dispatcher
+		}
 		option := s.line > 0 && k.Key == flatte.KeyCharacter && k.Mod.Contains(flatte.ModAlt) && !k.Mod.Contains(flatte.ModCtrl)
 		if k.Mod.Contains(flatte.ModSuper) || option {
 			return k, true
@@ -399,40 +423,40 @@ func (s *State) commandItem(id string) flatte.MenuItem {
 // chord is how id's shortcut shows here (keyLabel): surfaceKey as macOS
 // writes it.
 func (s *State) chord(id string) string {
-	if k, ok := s.surfaceKey(id); ok {
-		return keyLabel(k)
+	if b, ok := s.surfaceKey(id); ok {
+		return b.label()
 	}
 	return ""
 }
 
 // termChord is chord as a terminal's hints write it (termLabel).
 func (s *State) termChord(id string) string {
-	if k, ok := s.surfaceKey(id); ok {
-		return termLabel(k)
+	if b, ok := s.surfaceKey(id); ok {
+		return b.termLabel()
 	}
 	return ""
 }
 
-// surfaceKey is the chord of id that works here: in a window the menu's
-// (the first); in a terminal, which cannot send ⌘, the first without one,
-// else the menu's.
-func (s *State) surfaceKey(id string) (flatte.KeyEvent, bool) {
-	ks := s.keys(id)
-	if len(ks) == 0 {
-		return flatte.KeyEvent{}, false
+// surfaceKey is the binding of id that works here: in a window the menu's,
+// else the first; in a terminal, which cannot send ⌘, the first without
+// one, else the first.
+func (s *State) surfaceKey(id string) (keyBinding, bool) {
+	bs := s.bindings(id)
+	if len(bs) == 0 {
+		return keyBinding{}, false
 	}
 	if s.line > 0 {
 		if k, ok := s.menuKey(id); ok {
-			return k, true
+			return keyBinding{first: k}, true
 		}
-		return ks[0], true
+		return bs[0], true
 	}
-	for _, k := range ks {
-		if !k.Mod.Contains(flatte.ModSuper) {
-			return k, true
+	for _, b := range bs {
+		if !b.usesCmd() {
+			return b, true
 		}
 	}
-	return ks[0], true
+	return bs[0], true
 }
 
 // is reports whether k is one of id's chords (a letter in either case; a
@@ -459,6 +483,9 @@ func (s *State) editorShortcut(k flatte.KeyEvent, fx flatte.Effects[State]) bool
 }
 
 func (s *State) shortcutIn(k flatte.KeyEvent, fx flatte.Effects[State], where scope) bool {
+	if s.startSequence(k, fx) {
+		return true
+	}
 	id := s.lookup(k, where)
 	if id == "" {
 		return false
