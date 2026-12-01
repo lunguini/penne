@@ -20,7 +20,7 @@ func TestModifiedKeysUseXtermEncoding(t *testing.T) {
 		{flatte.KeyEvent{Key: flatte.KeyF5, Mod: flatte.ModShift}, "\x1b[15;2~"},
 		{flatte.KeyEvent{Key: flatte.KeyF1, Mod: flatte.ModCtrl}, "\x1b[1;5P"},
 		{flatte.KeyEvent{Key: flatte.KeyTab, Mod: flatte.ModShift}, "\x1b[Z"},
-		// Unmodified, and Alt alone, stay the emulator's.
+		// Alt alone adds an ESC prefix to the plain cursor sequence.
 		{flatte.KeyEvent{Key: flatte.KeyUp}, "\x1b[A"},
 		{flatte.KeyEvent{Key: flatte.KeyUp, Mod: flatte.ModAlt}, "\x1b\x1b[A"},
 	}

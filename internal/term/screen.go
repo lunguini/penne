@@ -1,6 +1,6 @@
 // Package term is Penne's terminal: a process in a pseudo-terminal (Proc)
 // and the screen its output draws (Screen). The rest of Penne sees only
-// these types; the emulator (charmbracelet/x/vt) and the PTY library
+// these types; the emulator (lunguini/x/vt, a fork of charmbracelet/x/vt that encodes modified keys as xterm does) and the PTY library
 // (aymanbagabas/go-pty) stay behind them, so either can be replaced.
 //
 // A Screen belongs to the app's loop: output is fed to it there, keys are
@@ -10,7 +10,6 @@
 package term
 
 import (
-	"fmt"
 	"image/color"
 	"io"
 	"math"
@@ -21,10 +20,10 @@ import (
 
 	uv "github.com/charmbracelet/ultraviolet"
 	"github.com/charmbracelet/x/ansi"
-	"github.com/charmbracelet/x/vt"
 
 	"github.com/lunguini/flatte"
 	"github.com/lunguini/flatte/theme"
+	"github.com/lunguini/x/vt"
 )
 
 // Screen is a terminal screen: what a program's output has drawn, plus its
@@ -537,10 +536,6 @@ func (s *Screen) Key(k flatte.KeyEvent) (ok bool) {
 		s.emu.SendText(seq)
 		return true
 	}
-	if seq, ok := modifiedKey(k); ok {
-		s.emu.SendText(seq)
-		return true
-	}
 	ev, ok := keyEvent(k)
 	if ok {
 		s.emu.SendKey(ev)
@@ -590,46 +585,6 @@ func EditKey(k flatte.KeyEvent) (seq string, ok bool) {
 		return "\x01", true
 	case k.Key == flatte.KeyRight && mod == flatte.ModSuper:
 		return "\x05", true
-	}
-	return "", false
-}
-
-// modifiedKey is xterm's encoding of a cursor, editing or function key
-// held with Shift or Ctrl (CSI 1;m A, CSI n;m ~), which the emulator drops:
-// Shift+Up and Down, Ctrl+Left and Right reach the program as other
-// terminals send them. Alt alone keeps the emulator's ESC prefix.
-func modifiedKey(k flatte.KeyEvent) (string, bool) {
-	if !k.Mod.Contains(flatte.ModShift) && !k.Mod.Contains(flatte.ModCtrl) {
-		return "", false
-	}
-	m := 1
-	if k.Mod.Contains(flatte.ModShift) {
-		m++
-	}
-	if k.Mod.Contains(flatte.ModAlt) {
-		m += 2
-	}
-	if k.Mod.Contains(flatte.ModCtrl) {
-		m += 4
-	}
-	if k.Key == flatte.KeyTab && m == 2 {
-		return "\x1b[Z", true // Shift+Tab, a back tab
-	}
-	letters := map[flatte.Key]byte{
-		flatte.KeyUp: 'A', flatte.KeyDown: 'B', flatte.KeyRight: 'C', flatte.KeyLeft: 'D',
-		flatte.KeyHome: 'H', flatte.KeyEnd: 'F',
-		flatte.KeyF1: 'P', flatte.KeyF2: 'Q', flatte.KeyF3: 'R', flatte.KeyF4: 'S',
-	}
-	if c, ok := letters[k.Key]; ok {
-		return fmt.Sprintf("\x1b[1;%d%c", m, c), true
-	}
-	numbers := map[flatte.Key]int{
-		flatte.KeyDelete: 3, flatte.KeyPageUp: 5, flatte.KeyPageDown: 6,
-		flatte.KeyF5: 15, flatte.KeyF6: 17, flatte.KeyF7: 18, flatte.KeyF8: 19,
-		flatte.KeyF9: 20, flatte.KeyF10: 21, flatte.KeyF11: 23, flatte.KeyF12: 24,
-	}
-	if n, ok := numbers[k.Key]; ok {
-		return fmt.Sprintf("\x1b[%d;%d~", n, m), true
 	}
 	return "", false
 }
