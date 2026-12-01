@@ -461,3 +461,32 @@ func TestBackgroundDiffCatchesUpWhenShown(t *testing.T) {
 		t.Fatalf("shown %q, first line %q", s.currentFile().path, dv.work[0])
 	}
 }
+
+// A diff steps between changes with the keymap's chords only: rebound, the
+// old ⌥⌘] and F7 no longer step.
+func TestDiffStepsFollowTheKeymap(t *testing.T) {
+	t.Parallel()
+	root := gitWorkspace(t,
+		map[string]string{"a.txt": numbered(300, nil)},
+		map[string]string{"a.txt": numbered(300, map[int]string{5: "c1", 50: "c2", 100: "c3", 150: "c4"})})
+	d := openWorkspace(t, root, 140)
+	dv := openForDiff(t, d, "a.txt")
+	s := d.State()
+	s.settings.cfg.Keymap.Bindings = map[string][]string{mNextChange: {"f8"}, mPrevChange: {"shift+f8"}}
+	s.resolveKeys()
+	stops := diff.Changes(s.diffRows(dv))
+	start := dv.pos
+	d.Send(cmdKey(']', flatte.ModAlt))
+	d.Send(key(flatte.KeyF7))
+	if dv.pos != start {
+		t.Fatalf("an unbound chord stepped to row %v", dv.pos)
+	}
+	d.Send(key(flatte.KeyF8))
+	if dv.pos != float64(stops[1]-diffContext) {
+		t.Fatalf("F8: row %v, want %d", dv.pos, stops[1]-diffContext)
+	}
+	d.Send(flatte.KeyEvent{Key: flatte.KeyF8, Mod: flatte.ModShift})
+	if dv.pos != start {
+		t.Fatalf("⇧F8: row %v, want %v", dv.pos, start)
+	}
+}

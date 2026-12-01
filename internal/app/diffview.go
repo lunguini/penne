@@ -600,15 +600,8 @@ func (s *State) diffKey(k flatte.KeyEvent) bool {
 		default:
 			s.scrollDiff(dv, 1)
 		}
-	case flatte.KeyCharacter: // ⌥⌘] / ⌥⌘[, as the menu
-		if !k.Mod.Contains(flatte.ModSuper) || !k.Mod.Contains(flatte.ModAlt) || k.Rune != ']' && k.Rune != '[' {
-			return false
-		}
-		if k.Rune == ']' {
-			s.stepChange(1)
-		} else {
-			s.stepChange(-1)
-		}
+	// Next and Previous Change are the keymap's (editorShortcut), not keys
+	// of the diff's own.
 	case flatte.KeyPageUp:
 		s.scrollDiff(dv, -page)
 	case flatte.KeyPageDown:
@@ -617,12 +610,6 @@ func (s *State) diffKey(k flatte.KeyEvent) bool {
 		s.scrollDiff(dv, -dv.pos)
 	case flatte.KeyEnd:
 		s.scrollDiff(dv, math.Inf(1))
-	case flatte.KeyF7:
-		if k.Mod.Contains(flatte.ModShift) {
-			s.stepChange(-1)
-		} else {
-			s.stepChange(1)
-		}
 	default:
 		return false
 	}
