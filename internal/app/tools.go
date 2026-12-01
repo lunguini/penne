@@ -138,5 +138,7 @@ func (s *State) railButton(id string, icon layout.IconName, tip string, on bool)
 	}
 }
 
-// toolBarPoints is a side bar's width in a window.
-const toolBarPoints = 40
+// toolBarPoints is a side bar's width in a window: its buttons with a
+// few points to either side, so the panes start close to the window's
+// edges.
+const toolBarPoints = 34

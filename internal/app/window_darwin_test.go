@@ -66,6 +66,26 @@ func TestWindowSnapshotLiveMarkdownWidths(t *testing.T) {
 	}
 }
 
+// TestWindowStatusFollowsTheColumns keeps the caret's place under the
+// left side, starting where it does, and the window's header the height
+// of the strip AppKit centers the window buttons in.
+func TestWindowStatusFollowsTheColumns(t *testing.T) {
+	s := testScannedState(t, copyFixture(t), "cmd/demo/main.go")
+	a := App(s)
+	a.Init = func(*State, flatte.Effects[State]) {}
+	opts := WindowOptions()
+	if _, err := window.Snapshot(a, opts, 1); err != nil {
+		t.Fatal(err)
+	}
+	caret, side := s.rects[idStatusCaret], s.rects[idSideLeft]
+	if caret.W == 0 || caret.X != side.X || caret.W != side.W {
+		t.Fatalf("status caret %+v, want the left side's columns %+v", caret, side)
+	}
+	if opts.TitleBarHeight != 40 {
+		t.Fatalf("title bar %d points, want the compact toolbar's 40", opts.TitleBarHeight)
+	}
+}
+
 func distinctColors(img image.Image, step int) int {
 	seen := map[[4]uint32]bool{}
 	b := img.Bounds()

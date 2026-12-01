@@ -41,11 +41,12 @@ const (
 	sessionsHideBelow          = 100 // narrower frames hide the sessions pane
 )
 
-// TitleBarPoints is the header's height in a window: the design system's
-// header strip (the regular density's; AppKit lays the window buttons out
-// in its middle), which the window reserves as its title bar
-// (window.Options.TitleBarHeight), so all of it drags the window.
-var TitleBarPoints = int(theme.Default().Size.Header)
+// TitleBarPoints is the header's height in a window, which the window
+// reserves as its title bar (window.Options.TitleBarHeight), so all of it
+// drags the window. It is the height of the compact toolbar AppKit gives
+// a strip this tall (40 points on macOS 26), whose middle AppKit puts the
+// window buttons in: the project name and branch share that middle line.
+const TitleBarPoints = 40
 
 // Window chrome, in points. The title bar is hidden (cmd/penne sets
 // HideTitleBar), so the header row is the title bar and leaves the window
@@ -89,7 +90,7 @@ func View(s *State, ctx flatte.RenderContext) flatte.Frame {
 	kids := []layout.Node{
 		s.header(g),
 		layout.Row{NodeBase: layout.NodeBase{H: layout.Grow(1)}, Children: cols},
-		s.status(g),
+		s.status(g, ctx.Width),
 	}
 	switch s.activeOverlay() {
 	case overlayQuick:
@@ -183,76 +184,109 @@ func (s *State) header(g bool) layout.Node {
 	return layout.Row{NodeBase: base, Align: layout.AlignCenter, Children: children}
 }
 
-// status is the bottom bar: a notice and the cursor on the left; the
-// file's language, line endings and encoding on the right (a terminal,
-// which has no menus, keeps the key hints instead).
-func (s *State) status(g bool) layout.Node {
-	var left []layout.Run
+// status is the bottom bar. In a window the caret's place sits under the
+// Files pane, in line with its title, and the file's news (a pending
+// chord, a notice, saving, problems) follows under the editor; the file's
+// language, line endings and encoding are on the right. A terminal, which
+// has no menus, keeps one line with the key hints instead.
+func (s *State) status(g bool, frameW int) layout.Node {
+	var news [][]layout.Run // each item, joined with a gap
 	if hint := s.chordHint(); hint != "" {
-		left = append(left, layout.Run{Text: hint, Style: strong}, layout.Run{Text: "   ", Style: subtle})
+		news = append(news, []layout.Run{{Text: hint, Style: strong}})
 	}
 	if s.notice != "" {
-		left = append(left, layout.Run{Text: s.notice, Style: strong}, layout.Run{Text: "   ", Style: subtle})
+		news = append(news, []layout.Run{{Text: s.notice, Style: strong}})
 	}
+	var caret []layout.Run
 	if f := s.currentFile(); f.ready() {
 		c := f.doc.Cursor()
-		left = append(left, layout.Run{Text: fmt.Sprintf("Ln %d, Col %d", c.Line+1, f.doc.Tabs().DisplayCol(f.doc.Line(c.Line), c.Col)+1), Style: subtle})
+		caret = []layout.Run{{Text: fmt.Sprintf("Ln %d, Col %d", c.Line+1, f.doc.Tabs().DisplayCol(f.doc.Line(c.Line), c.Col)+1), Style: subtle}}
 		switch {
 		case f.saving:
-			left = append(left, layout.Run{Text: "   Saving…", Style: subtle})
+			news = append(news, []layout.Run{{Text: "Saving…", Style: subtle}})
 		case f.saveErr != nil:
-			left = append(left, layout.Run{Text: "   Save failed: " + f.saveErr.Error(), Style: strong})
+			news = append(news, []layout.Run{{Text: "Save failed: " + f.saveErr.Error(), Style: strong}})
 		}
-		left = append(left, s.problemsRuns(f)...)
+		news = append(news, s.problemsRuns(f)...)
 	}
+	if g {
+		return s.windowStatus(caret, news, frameW)
+	}
+	left := statusRuns(append([][]layout.Run{caret}, news...))
 	right := s.termChord(mGoToFile) + " go to file   " + s.termChord(mSave) + " save   " + s.termChord(mShowChanges) + " changes   Tab: switch pane"
-	if f := s.currentFile(); !g && f.ready() {
+	if f := s.currentFile(); f.ready() {
 		left = append(left, layout.Run{Text: "   " + syntax.DisplayName(f.lang), Style: subtle})
 		if s.focused() != PaneTerminal {
 			right = s.termChord(mGoToFile) + " go to file   " + s.termChord(mSave) + " save   " + s.termChord(mShowChanges) + " changes   " + s.termChord(mLanguage) + " language   Tab: switch pane"
 		}
 	}
-	var rightNodes []layout.Node
-	if g {
-		right = ""
-		if f := s.currentFile(); f.ready() {
-			eol := "LF"
-			if f.doc.Text().CRLF() {
-				eol = "CRLF"
-			}
-			rightNodes = []layout.Node{
-				layout.Button{NodeBase: layout.NodeBase{ID: idLanguageStatus, Tooltip: s.tip("Choose language", mLanguage)}, Label: syntax.DisplayName(f.lang) + " ▾", Plain: true, Style: subtle},
-				layout.Label{Text: "   " + eol + "   UTF-8", Style: subtle},
-			}
-		}
-	}
-	// One line in a terminal; in a window the bar height every other bar
-	// has, inset like the pane headers.
-	nb := layout.NodeBase{H: layout.Fixed(1), PadLeft: 1, PadRight: 1}
-	if g {
-		nb = layout.NodeBase{H: layout.BarSize(), PadLeft: 2, PadRight: 2}
-	}
-	children := []layout.Node{
+	return layout.Row{NodeBase: layout.NodeBase{H: layout.Fixed(1), PadLeft: 1, PadRight: 1}, Align: layout.AlignCenter, Children: []layout.Node{
 		layout.Label{Runs: left, Truncate: true},
 		layout.NewSpacer(),
-	}
-	if g {
-		children = append(children, layout.Row{Align: layout.AlignCenter, Children: rightNodes})
+		layout.Label{Text: right, Style: subtle, Truncate: true},
+	}}
+}
+
+// idStatusCaret is the window's status bar segment under the left side.
+const idStatusCaret = "status.caret"
+
+// windowStatus is the window's bottom bar, laid out in the columns above
+// it: past the left side bar, the caret's place at the Files pane's width
+// and inset (when that side shows), then the news across the rest.
+func (s *State) windowStatus(caret []layout.Run, news [][]layout.Run, frameW int) layout.Node {
+	pad := layout.NodeBase{H: layout.Grow(1), PadLeft: 2}
+	kids := []layout.Node{layout.Col{NodeBase: layout.NodeBase{W: layout.Points(toolBarPoints)}}}
+	if s.leftShown(frameW) {
+		at := pad
+		at.ID, at.W = idStatusCaret, layout.Fixed(s.treeWidth(frameW))
+		kids = append(kids,
+			layout.Row{NodeBase: at, Align: layout.AlignCenter, Children: []layout.Node{layout.Label{Runs: caret, Truncate: true}}},
+			layout.Col{NodeBase: layout.NodeBase{W: layout.Points(paneGapPoints)}})
 	} else {
-		children = append(children, layout.Label{Text: right, Style: subtle, Truncate: true})
+		news = append([][]layout.Run{caret}, news...)
 	}
-	return layout.Row{NodeBase: nb, Align: layout.AlignCenter, Children: children}
+	rest := pad
+	rest.W = layout.Grow(1)
+	kids = append(kids, layout.Row{NodeBase: rest, Align: layout.AlignCenter, Children: []layout.Node{layout.Label{Runs: statusRuns(news), Truncate: true}}})
+	if f := s.currentFile(); f.ready() {
+		eol := "LF"
+		if f.doc.Text().CRLF() {
+			eol = "CRLF"
+		}
+		kids = append(kids,
+			layout.Button{NodeBase: layout.NodeBase{ID: idLanguageStatus, Tooltip: s.tip("Choose language", mLanguage)}, Label: syntax.DisplayName(f.lang) + " ▾", Plain: true, Style: subtle},
+			layout.Label{Text: "   " + eol + "   UTF-8", Style: subtle})
+	}
+	// The bar height every other bar has; the right end in line with the
+	// panes' contents.
+	return layout.Row{NodeBase: layout.NodeBase{H: layout.BarSize(), PadRight: 2}, Align: layout.AlignCenter, Children: kids}
+}
+
+// statusRuns joins the status bar's items, the empty ones left out, with
+// a gap between them.
+func statusRuns(items [][]layout.Run) []layout.Run {
+	var out []layout.Run
+	for _, it := range items {
+		if len(it) == 0 {
+			continue
+		}
+		if len(out) > 0 {
+			out = append(out, layout.Run{Text: "   ", Style: subtle})
+		}
+		out = append(out, it...)
+	}
+	return out
 }
 
 // problemsRuns is the status bar's word on the file's problems: their count
 // in the strongest one's color, and the message of the one under the
 // pointer, else of the caret's line.
-func (s *State) problemsRuns(f *paneFileView) []layout.Run {
+func (s *State) problemsRuns(f *paneFileView) [][]layout.Run {
 	if len(f.diagnostics.items) == 0 {
 		return nil
 	}
 	color := severityColor(strongest(f.diagnostics.items))
-	out := []layout.Run{{Text: "   " + problemsCount(f.diagnostics.items), Style: layout.TextStyle{Color: color}}}
+	out := [][]layout.Run{{{Text: problemsCount(f.diagnostics.items), Style: layout.TextStyle{Color: color}}}}
 	item, ok := diagnostic{}, false
 	if h := s.hoverCode; h.file == f.openFile {
 		item, ok = f.diagnostics.covering(h.pos.Line, h.pos.Col)
@@ -262,7 +296,7 @@ func (s *State) problemsRuns(f *paneFileView) []layout.Run {
 		item, ok = f.diagnostics.at(c.Line, c.Col)
 	}
 	if ok && item.message != "" {
-		out = append(out, layout.Run{Text: "   " + item.message, Style: layout.TextStyle{Color: severityColor(item.severity)}})
+		out = append(out, []layout.Run{{Text: item.message, Style: layout.TextStyle{Color: severityColor(item.severity)}}})
 	}
 	return out
 }
