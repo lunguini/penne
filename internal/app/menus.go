@@ -277,7 +277,7 @@ func (s *State) menu(id string, fx flatte.Effects[State]) {
 	switch id {
 	case mGoToFile:
 		if s.activeOverlay() == overlayQuick {
-			s.quick.move(1)
+			s.moveQuick(1)
 		} else {
 			s.openQuick()
 		}

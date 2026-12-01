@@ -1,6 +1,7 @@
 package app
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -607,4 +608,37 @@ func TestSymbolsFollowTheChosenLanguage(t *testing.T) {
 	if !widget("@Widget") {
 		t.Fatal("the open file's symbols did not follow its language")
 	}
+}
+
+// Every key that moves the launcher's cursor previews the symbol it lands
+// on: PageDown and ⌘P as well as the arrows.
+func TestQuickOpenSymbolPreviewFollowsEveryMove(t *testing.T) {
+	t.Parallel()
+	source := "package demo\n"
+	for i := range 40 {
+		source += fmt.Sprintf("func F%02d() {}\n", i)
+	}
+	root := restoreRoot(t, map[string]string{"demo.go": source})
+	d := launch(t, root)
+	openAll(t, d, "demo.go")
+	s := d.State()
+	d.Send(cmdKey('p'))
+	typeText(d, "@")
+	d.Settle()
+	previewed := func(how string) {
+		t.Helper()
+		entry := s.quick.entries[s.quick.cursor]
+		if got := s.currentFile().doc.Cursor().Line; got != entry.symbol.Line {
+			t.Fatalf("%s: cursor on line %d, want %s's %d", how, got, entry.symbol.Name, entry.symbol.Line)
+		}
+	}
+	d.Send(key(flatte.KeyPageDown))
+	if s.quick.cursor == 0 {
+		t.Fatal("PageDown did not move")
+	}
+	previewed("PageDown")
+	d.Send(cmdKey('p'))
+	previewed("⌘P")
+	d.Send(key(flatte.KeyPageUp))
+	previewed("PageUp")
 }

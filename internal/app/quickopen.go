@@ -40,7 +40,8 @@ type quickMode uint8
 const (
 	quickGeneral quickMode = iota
 	quickCommands
-	quickSymbols
+	quickFileSymbols    // @: the current file's definitions
+	quickProjectSymbols // #: the project's
 )
 
 type quickEntryKind uint8
@@ -325,15 +326,28 @@ func rankQuick(candidates []quickCandidate, query string) []quickHit {
 	return hits
 }
 
+// parseQuickQuery is the launcher's mode, from the query's first
+// character, and what is left to search for.
 func parseQuickQuery(value string) (quickMode, string) {
 	switch {
 	case strings.HasPrefix(value, ">"):
 		return quickCommands, strings.TrimSpace(value[1:])
-	case strings.HasPrefix(value, "@"), strings.HasPrefix(value, "#"):
-		return quickSymbols, strings.TrimSpace(value[1:])
+	case strings.HasPrefix(value, "@"):
+		return quickFileSymbols, strings.TrimSpace(value[1:])
+	case strings.HasPrefix(value, "#"):
+		return quickProjectSymbols, strings.TrimSpace(value[1:])
 	default:
 		return quickGeneral, value
 	}
+}
+
+// symbolMode is the launcher's symbol mode, or quickGeneral when it is not
+// searching symbols (picking a place to open is never a symbol search).
+func (q *quickOpen) symbolMode() quickMode {
+	if mode, _ := parseQuickQuery(q.query.Value); q.places == nil && (mode == quickFileSymbols || mode == quickProjectSymbols) {
+		return mode
+	}
+	return quickGeneral
 }
 
 func quickPathQuery(query string) bool {
@@ -349,9 +363,6 @@ func rankQuickEntries(candidates []quickCandidate, catalog quickCatalog, input s
 		return result
 	}
 	mode, query := parseQuickQuery(input)
-	if mode == quickSymbols {
-		return quickRank{message: "Symbols are loading"}
-	}
 	var result quickRank
 	if mode != quickCommands {
 		result.hits = rankQuick(candidates, query)
@@ -520,63 +531,60 @@ func (s *State) rerank(fx flatte.Effects[State]) {
 	q := &s.quick
 	q.generation++
 	q.stale, q.pending = true, false
-	generation := q.generation
-	candidates, catalog, query, places := q.candidates, q.catalog, q.query.Value, q.places != nil
-	if scope := quickSymbolScope(query); scope != 0 && !places {
-		var sources []quickSymbolSource
-		switch scope {
-		case '@':
-			current := s.currentFile()
-			if !current.ready() {
-				q.hits, q.entries, q.message, q.rankedQ = nil, nil, "Open a source file to search its symbols", query
-				q.stale = false
-				q.acceptWhenReady = false
-				return
-			}
-			if !s.structureNow(current.openFile, fx) {
-				q.hits, q.entries, q.message = nil, nil, "Reading current file symbols…"
-				return
-			}
-			sources = []quickSymbolSource{{path: current.path, openPath: current.path, symbols: current.structure.symbols}}
-		case '#':
-			if !s.projectSymbols.ready || s.projectSymbols.root != s.root {
-				q.hits, q.entries, q.message = nil, nil, "Building project symbol index…"
-				return
-			}
-			sources = s.projectQuickSymbolSources()
+	generation, query := q.generation, q.query.Value
+	rank, message, final := s.quickRanker(fx)
+	if rank == nil { // nothing to rank yet, or ever
+		q.hits, q.entries, q.message = nil, nil, message
+		if final {
+			q.rankedQ, q.stale, q.acceptWhenReady = query, false, false
 		}
-		needle := strings.TrimSpace(query[1:])
-		flatte.Latest(fx, "quickopen.rank",
-			func(context.Context) (quickRank, error) {
-				return quickRank{entries: rankQuickSymbols(sources, needle, scope == '#')}, nil
-			},
-			func(s *State, result quickRank, _ error) {
-				if !s.quick.open || s.quick.query.Value != query || s.quick.generation != generation {
-					return
-				}
-				s.quick.hits, s.quick.entries, s.quick.message = nil, result.entries, result.message
-				s.quick.rankedQ = query
-				s.quick.cursor, s.quick.top = 0, 0
-				s.quick.stale, s.quick.pending = false, false
-				if s.quick.acceptWhenReady {
-					s.quick.acceptWhenReady = false
-					s.quickAccept(s.quick.cursor, fx, false)
-				}
-			})
 		return
 	}
 	flatte.Latest(fx, "quickopen.rank",
-		func(context.Context) (quickRank, error) {
-			return rankQuickEntries(candidates, catalog, query, places), nil
-		},
+		func(context.Context) (quickRank, error) { return rank(), nil },
 		func(s *State, result quickRank, _ error) {
-			if s.quick.open && s.quick.query.Value == query && s.quick.generation == generation {
-				s.quick.hits, s.quick.entries, s.quick.message = result.hits, result.entries, result.message
-				s.quick.rankedQ = query
-				s.quick.cursor, s.quick.top = 0, 0
-				s.quick.stale, s.quick.pending = false, false
+			q := &s.quick
+			if !q.open || q.query.Value != query || q.generation != generation {
+				return
+			}
+			q.hits, q.entries, q.message, q.rankedQ = result.hits, result.entries, result.message, query
+			q.cursor, q.top = 0, 0
+			q.stale, q.pending = false, false
+			if q.acceptWhenReady {
+				q.acceptWhenReady = false
+				s.quickAccept(q.cursor, fx, false)
 			}
 		})
+}
+
+// quickRanker is how the current query ranks, a function of what it reads
+// now that can run off the loop. With nothing to rank, rank is nil and
+// message says why: final when that will not change (no file is open),
+// else the symbols it needs are on their way.
+func (s *State) quickRanker(fx flatte.Effects[State]) (rank func() quickRank, message string, final bool) {
+	q := &s.quick
+	input, places := q.query.Value, q.places != nil
+	_, needle := parseQuickQuery(input)
+	switch q.symbolMode() {
+	case quickFileSymbols:
+		current := s.currentFile()
+		if !current.ready() {
+			return nil, "Open a source file to search its symbols", true
+		}
+		if !s.structureNow(current.openFile, fx) {
+			return nil, "Reading current file symbols…", false
+		}
+		sources := []quickSymbolSource{{path: current.path, openPath: current.path, symbols: current.structure.symbols}}
+		return func() quickRank { return quickRank{entries: rankQuickSymbols(sources, needle, false)} }, "", false
+	case quickProjectSymbols:
+		if !s.projectSymbols.ready || s.projectSymbols.root != s.root {
+			return nil, "Building project symbol index…", false
+		}
+		sources := s.projectQuickSymbolSources()
+		return func() quickRank { return quickRank{entries: rankQuickSymbols(sources, needle, true)} }, "", false
+	}
+	candidates, catalog := q.candidates, q.catalog
+	return func() quickRank { return rankQuickEntries(candidates, catalog, input, places) }, "", false
 }
 
 func (s *State) refreshQuickTree(fx flatte.Effects[State]) {
@@ -594,7 +602,7 @@ func (s *State) refreshQuickTree(fx flatte.Effects[State]) {
 		oldCursor, oldTop = q.pendingCursor, q.pendingTop
 	}
 	q.candidates = s.quickCandidates()
-	if quickSymbolScope(q.query.Value) != 0 && q.places == nil {
+	if q.symbolMode() != quickGeneral {
 		s.rerank(fx)
 		return
 	}
@@ -644,7 +652,7 @@ func (s *State) freshQuick(fx flatte.Effects[State]) bool {
 	if q.rankedQ == q.query.Value && !q.stale {
 		return true
 	}
-	if quickSymbolScope(q.query.Value) != 0 && q.places == nil {
+	if q.symbolMode() != quickGeneral {
 		q.acceptWhenReady = true
 		s.rerank(fx)
 		return false
@@ -678,20 +686,25 @@ func (s *State) quickKey(k flatte.KeyEvent, fx flatte.Effects[State]) {
 		}
 		s.quickAccept(q.cursor, fx, false)
 	case k.Key == flatte.KeyUp || (k.Key == flatte.KeyCharacter && k.Mod == flatte.ModCtrl && k.Rune == 'k'):
-		q.move(-1)
-		s.previewQuickSelection()
+		s.moveQuick(-1)
 	case k.Key == flatte.KeyDown || (k.Key == flatte.KeyCharacter && k.Mod == flatte.ModCtrl && k.Rune == 'j'):
-		q.move(1)
-		s.previewQuickSelection()
+		s.moveQuick(1)
 	case k.Key == flatte.KeyPageUp:
-		q.move(-quickRows)
+		s.moveQuick(-quickRows)
 	case k.Key == flatte.KeyPageDown:
-		q.move(quickRows)
+		s.moveQuick(quickRows)
 	case primaryLetter(k, 'p'):
-		q.move(1) // ⌘P again steps down, as in other editors
+		s.moveQuick(1) // ⌘P again steps down, as in other editors
 	default:
 		s.inputEvent(k, fx)
 	}
+}
+
+// moveQuick steps the launcher's cursor and previews a symbol it lands on:
+// every key that moves it goes through here.
+func (s *State) moveQuick(n int) {
+	s.quick.move(n)
+	s.previewQuickSelection()
 }
 
 // move steps the cursor, clamped, keeping it in the shown window.

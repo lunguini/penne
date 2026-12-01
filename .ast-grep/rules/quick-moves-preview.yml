@@ -1,0 +1,18 @@
+id: quick-moves-preview
+language: go
+severity: error
+message: Move the launcher's cursor with s.moveQuick, which previews the symbol it lands on.
+note: PageUp, PageDown and ⌘P moved it without a preview (2026-12-01).
+rule:
+  pattern: $S.quick.move($N)
+  not:
+    inside:
+      stopBy: end
+      kind: method_declaration
+      has:
+        field: name
+        regex: ^moveQuick$
+files:
+  - internal/app/*.go
+ignores:
+  - internal/app/*_test.go

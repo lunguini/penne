@@ -258,7 +258,7 @@ func (s *State) inputChanged(id string, fx flatte.Effects[State]) {
 		s.settings.fontPick.rank(s.settings.fonts.families)
 	case idQuickOpenQuery:
 		s.quick.acceptWhenReady = false
-		if s.quick.preview != nil && quickSymbolScope(s.quick.query.Value) != '@' {
+		if s.quick.preview != nil && s.quick.symbolMode() != quickFileSymbols {
 			s.restoreQuickPreview()
 			s.quick.preview = nil
 		}

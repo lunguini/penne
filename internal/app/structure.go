@@ -139,7 +139,7 @@ func (s *State) structureArrived(f *openFile, fx flatte.Effects[State]) {
 	if s.currentFile().openFile != f {
 		return
 	}
-	if s.quick.open && quickSymbolScope(s.quick.query.Value) == '@' {
+	if s.quick.open && s.quick.symbolMode() == quickFileSymbols {
 		s.rerank(fx)
 	}
 	if !s.hideOutline {

@@ -212,7 +212,7 @@ func (s *State) ShowLauncherForSnapshot(query string) {
 		return
 	}
 	s.quick.query.InsertText(query)
-	result := s.snapshotQuickRank(query)
+	result := s.snapshotQuickRank()
 	s.quick.hits, s.quick.entries, s.quick.message, s.quick.rankedQ = result.hits, result.entries, result.message, query
 	s.quick.cursor, s.quick.top = 0, 0
 }

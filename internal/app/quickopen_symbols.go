@@ -229,7 +229,7 @@ func (s *State) scheduleProjectSymbolChanges(paths []symbolFileCandidate, fx fla
 					delete(index.pending, path)
 				}
 			}
-			if s.quick.open && quickSymbolScope(s.quick.query.Value) == '#' {
+			if s.quick.open && s.quick.symbolMode() == quickProjectSymbols {
 				s.rerank(fx)
 			}
 			if len(index.pending) > 0 {
@@ -402,18 +402,8 @@ func quickSymbolKind(kind string) string {
 	}
 }
 
-func quickSymbolScope(input string) rune {
-	if input == "" {
-		return 0
-	}
-	if input[0] == '@' || input[0] == '#' {
-		return rune(input[0])
-	}
-	return 0
-}
-
 func (s *State) previewQuickSelection() {
-	if quickSymbolScope(s.quick.query.Value) != '@' || s.quick.cursor < 0 || s.quick.cursor >= len(s.quick.entries) {
+	if s.quick.symbolMode() != quickFileSymbols || s.quick.cursor < 0 || s.quick.cursor >= len(s.quick.entries) {
 		return
 	}
 	entry := s.quick.entries[s.quick.cursor]
@@ -490,20 +480,19 @@ func (s *State) buildProjectSymbolIndexForSnapshot() {
 	s.projectSymbols = projectSymbolIndex{ready: true, root: s.root, files: result.files, stamps: result.stamps, bytes: result.bytes, truncated: result.truncated}
 }
 
-func (s *State) snapshotQuickRank(input string) quickRank {
-	switch scope := quickSymbolScope(input); scope {
-	case '@':
-		current := s.currentFile()
-		if !current.ready() {
-			return quickRank{message: "Open a source file to search its symbols"}
-		}
-		source := current.openFile.doc.Text().String()
-		found := symbols.Extract(current.lang, source)
-		return quickRank{entries: rankQuickSymbols([]quickSymbolSource{{path: current.path, openPath: current.path, symbols: found}}, strings.TrimSpace(input[1:]), false)}
-	case '#':
+// snapshotQuickRank ranks the launcher's query on the calling goroutine,
+// as rerank would, for the snapshot's single frame: the symbols it needs
+// are read first.
+func (s *State) snapshotQuickRank() quickRank {
+	switch s.quick.symbolMode() {
+	case quickFileSymbols:
+		s.loadStructureSync()
+	case quickProjectSymbols:
 		s.buildProjectSymbolIndexForSnapshot()
-		return quickRank{entries: rankQuickSymbols(s.projectQuickSymbolSources(), strings.TrimSpace(input[1:]), true)}
-	default:
-		return rankQuickEntries(s.quick.candidates, s.quick.catalog, input, false)
 	}
+	rank, message, _ := s.quickRanker(flatte.Effects[State]{})
+	if rank == nil {
+		return quickRank{message: message}
+	}
+	return rank()
 }
