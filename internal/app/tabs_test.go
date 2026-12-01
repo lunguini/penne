@@ -252,7 +252,13 @@ func TestTheFolderTakesWhatTheTabsLeave(t *testing.T) {
 	dir := "some/long/folder"
 	s.setCurrentFile(&openFile{path: dir + "/a.go"})
 	s.setActiveTabs([]paneTab{{path: dir + "/a.go"}, {path: dir + "/b.go"}})
-	for _, g := range []bool{false, true} {
+	if c := layout.Compose(s.tabStrip(true), 80, 1); strings.Contains(c.Frame, "some") {
+		t.Errorf("a window's strip has the folder (the status bar has it): %q", c.Frame)
+	}
+	if path, ok := s.statusPath().(layout.Label); !ok || path.Text != "some/long/folder/a.go" || path.KeepEnd != len("a.go") {
+		t.Errorf("status bar path: %+v", s.statusPath())
+	}
+	for _, g := range []bool{false} {
 		wide := layout.Compose(s.tabStrip(g), 80, 1)
 		if !strings.Contains(wide.Frame, "some › long › folder") {
 			t.Errorf("window %v: no folder on a wide strip: %q", g, wide.Frame)

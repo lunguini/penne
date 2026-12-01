@@ -235,7 +235,10 @@ func (s *State) status(g bool, frameW int) layout.Node {
 }
 
 // idStatusCaret is the window's status bar segment under the left side.
-const idStatusCaret = "status.caret"
+const (
+	idStatusCaret = "status.caret"
+	idStatusPath  = "status.path"
+)
 
 // windowStatus is the window's bottom bar, laid out in the columns above
 // it: past the left side bar, the caret's place at the Files pane's width
@@ -249,12 +252,20 @@ func (s *State) windowStatus(caret []layout.Run, news [][]layout.Run, frameW int
 		kids = append(kids,
 			layout.Row{NodeBase: at, Align: layout.AlignCenter, Children: []layout.Node{layout.Label{Runs: caret, Truncate: true}}},
 			layout.Col{NodeBase: layout.NodeBase{W: layout.Points(paneGapPoints)}})
-	} else {
-		news = append([][]layout.Run{caret}, news...)
 	}
 	rest := pad
-	rest.W = layout.Grow(1)
-	kids = append(kids, layout.Row{NodeBase: rest, Align: layout.AlignCenter, Children: []layout.Node{layout.Label{Runs: statusRuns(news), Truncate: true}}})
+	rest.W, rest.Gap = layout.Grow(1), 3
+	var row []layout.Node
+	if !s.leftShown(frameW) {
+		row = append(row, layout.Label{Runs: caret})
+	}
+	if path := s.statusPath(); path != nil {
+		row = append(row, path)
+	}
+	if len(news) > 0 {
+		row = append(row, layout.Label{Runs: statusRuns(news), Truncate: true})
+	}
+	kids = append(kids, layout.Row{NodeBase: rest, Align: layout.AlignCenter, Children: row})
 	if f := s.currentFile(); f.ready() {
 		eol := "LF"
 		if f.doc.Text().CRLF() {
@@ -267,6 +278,26 @@ func (s *State) windowStatus(caret []layout.Run, news [][]layout.Run, frameW int
 	// The bar height every other bar has; the right end in line with the
 	// panes' contents.
 	return layout.Row{NodeBase: layout.NodeBase{H: layout.BarSize(), PadRight: 2}, Align: layout.AlignCenter, Children: kids}
+}
+
+// statusPath is the shown file's place, under the editor in the status
+// bar: its folder (from the project it is in) and name, the name kept when
+// the folder must shorten; nil without a file.
+func (s *State) statusPath() layout.Node {
+	path := s.currentFile().path
+	if path == "" || isPage(path) || path == settingsTab {
+		return nil
+	}
+	if _, diff := diffOf(path); diff {
+		return nil
+	}
+	name := baseName(path)
+	text := name
+	if dir := s.trail(path); dir != "" {
+		text = dir + "/" + name
+	}
+	return layout.Label{NodeBase: layout.NodeBase{ID: idStatusPath, Tooltip: tildePath(s.copyPath(path))}, Text: text,
+		Style: layout.TextStyle{Role: layout.TextMeta, Color: layout.ColorSecondary}, Truncate: true, KeepEnd: len(name)}
 }
 
 // selectionCountLines is the most lines selectionSize counts characters

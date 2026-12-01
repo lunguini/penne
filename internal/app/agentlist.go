@@ -508,7 +508,7 @@ var agentMarks = map[agent.Kind]struct {
 	icon  layout.IconName
 	glyph string
 }{
-	agent.Claude: {layout.IconSparkle, "✻"},
+	agent.Claude: {layout.IconAsterisk, "✻"},
 	agent.Codex:  {layout.IconTerminal, "›"},
 	agent.Gemini: {layout.IconBraces, "◇"},
 }

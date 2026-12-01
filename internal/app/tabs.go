@@ -415,12 +415,13 @@ func (v paneView) tabStripLayout(g bool, hold *tabHold) layout.Node {
 	if hold == nil && len(strip.Tabs) > 0 {
 		strip.Scroll = true // AutoFill uses it only for its equal-width branch.
 	}
-	// After the tabs, in what they leave: the shown file's folder; at the
-	// strip's far end, the split action. AutoFill measures the folder with
-	// the natural tabs and drops it when the filled branch is selected.
-	if t := v.pane.shownTab(); t.terminal == nil && t.path != "" && !crowded {
+	// After the tabs, in what they leave: in a terminal, the shown file's
+	// folder (a window has it in the status bar); at the strip's far end,
+	// the split action. AutoFill measures the folder with the natural tabs
+	// and drops it when the filled branch is selected.
+	if t := v.pane.shownTab(); !g && t.terminal == nil && t.path != "" && !crowded {
 		if dir := s.trail(t.path); dir != "" && !isPage(t.path) {
-			strip.Rest = stripFolder(dir, baseName(t.path), g)
+			strip.Rest = stripFolder(dir, baseName(t.path))
 		}
 	}
 	if v.pane.hasTerminal() {
@@ -438,11 +439,8 @@ func (v paneView) tabStripLayout(g bool, hold *tabHold) layout.Node {
 // stripFolder is a file's folder, at the end of the room its tab strip's
 // tabs leave: left out when that is too little to read, so it never takes
 // the tabs' room.
-func stripFolder(dir, file string, g bool) layout.Node {
+func stripFolder(dir, file string) layout.Node {
 	folder := []layout.Node{&layout.Spacer{NodeBase: layout.NodeBase{W: layout.Grow(1)}}}
-	if g {
-		folder = append(folder, kit.Icon(layout.IconFolder, layout.ColorSecondary))
-	}
 	folder = append(folder, layout.Label{Text: strings.ReplaceAll(dir, "/", " › "), Style: layout.TextStyle{Role: layout.TextMeta}, Truncate: true})
 	return layout.Fit{
 		Preferred: layout.Row{NodeBase: layout.NodeBase{W: layout.Grow(1), Gap: 1, Tooltip: "The folder of " + file}, Align: layout.AlignCenter, Children: folder},
