@@ -117,14 +117,7 @@ func (s *State) languageEmit(lang string, fx flatte.Effects[State]) func(lsp.Eve
 // stopLanguageServers ends every service and waits, bounded, for their
 // protocol shutdown; it is the app's OnExit.
 func (s *State) stopLanguageServers() {
-	s.stopLanguageTokens()
-	services := make([]*languageService, 0, len(s.servers.services))
-	for lang, svc := range s.servers.services {
-		svc.cancel()
-		services = append(services, svc)
-		delete(s.servers.services, lang)
-	}
-	clear(s.servers.docs)
+	services := s.cancelLanguageServers()
 	deadline := time.NewTimer(stopWait)
 	defer deadline.Stop()
 	for _, svc := range services {
@@ -134,6 +127,23 @@ func (s *State) stopLanguageServers() {
 			return // a server that will not go is not worth holding the quit for
 		}
 	}
+}
+
+// cancelLanguageServers tells every service to end, without waiting: each
+// shuts its server down by the protocol on its own goroutine. Their
+// documents are forgotten (what they said stays on the files), so a later
+// sync starts services for the workspace as it is then. It returns the
+// services told.
+func (s *State) cancelLanguageServers() []*languageService {
+	s.stopLanguageTokens()
+	services := make([]*languageService, 0, len(s.servers.services))
+	for lang, svc := range s.servers.services {
+		svc.cancel()
+		services = append(services, svc)
+		delete(s.servers.services, lang)
+	}
+	clear(s.servers.docs)
+	return services
 }
 
 // stopWait bounds how long quitting waits for the servers' shutdown.

@@ -1,6 +1,7 @@
 package app
 
 import (
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -262,5 +263,29 @@ func TestLanguageServerHoverNamesTheProblem(t *testing.T) {
 	sendMouse(s, flatte.MouseEvent{X: 0, Y: 0, Action: flatte.MouseMotion})
 	if frame := frameText(d.Frame()); strings.Contains(frame, "undefined: name") {
 		t.Fatal("the message stayed after the pointer left")
+	}
+}
+
+// Another folder is another workspace: its servers start for it, and the
+// old folder's are told to shut down, not left running for the new files.
+func TestLanguageServerStopsWhenTheFolderChanges(t *testing.T) {
+	t.Parallel()
+	fake := lsptest.New()
+	d := launch(t, languageFixture(t), withLanguageServer(fake))
+	openMain(t, d)
+	waitFor(t, d, "the document's diagnostics", func(s *State) bool { return s.currentFile().diagnostics.version == 1 })
+
+	other := languageFixture(t)
+	openVia(t, d, true, other)
+	fake.WaitFor(t, "shutdown", 1)
+	fake.WaitFor(t, "exit", 1)
+	if n := len(d.State().servers.services); n != 0 {
+		t.Fatalf("%d services kept for the old folder", n)
+	}
+
+	openMain(t, d)
+	init := fake.WaitFor(t, "initialize", 2)
+	if !strings.Contains(string(init.Params), filepath.ToSlash(filepath.Base(other))) {
+		t.Fatalf("the new server was not started for %s: %s", other, init.Params)
 	}
 }

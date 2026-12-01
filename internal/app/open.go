@@ -175,6 +175,7 @@ func (s *State) switchWorkspace(root, open string, fx flatte.Effects[State]) {
 	for key := range s.diffs {
 		s.cancelDiffWork(key, fx)
 	}
+	s.cancelLanguageServers() // they were started for the old root
 	s.root, s.scanning, s.scanErr = root, true, nil
 	s.treeEpoch++
 	s.resetTreeWatch()
