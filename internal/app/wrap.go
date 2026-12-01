@@ -1,6 +1,7 @@
 package app
 
 import (
+	"math"
 	"strings"
 
 	"charm.land/lipgloss/v2"
@@ -217,8 +218,9 @@ func (v paneView) lastRow() vrow {
 
 func (s *State) lastRow() vrow { return s.paneView(s.pane).lastRow() }
 
-// rowX is p's cell across the text of its row, the continuation rows'
-// indent included.
+// rowX is p's cell across the text of its row as shown (live Markdown's
+// hidden markers left out, a heading's wider columns counted), the
+// continuation rows' indent included.
 func (v paneView) rowX(p buffer.Pos) int {
 	line := v.lineText(p.Line)
 	rows, indent := v.lineRows(p.Line)
@@ -227,13 +229,16 @@ func (v paneView) rowX(p buffer.Pos) int {
 	if k > 0 {
 		x += indent
 	}
-	return x
+	return int(math.Round(float64(x) * v.lineScale(p.Line)))
 }
 
 func (s *State) rowX(p buffer.Pos) int { return s.paneView(s.pane).rowX(p) }
 
 // atRowX is the place on row r nearest cell x across the text.
 func (v paneView) atRowX(r vrow, x int) buffer.Pos {
+	if scale := v.lineScale(r.line); scale != 1 {
+		x = int(math.Round(float64(x) / scale))
+	}
 	rows, indent := v.lineRows(r.line)
 	if r.sub > 0 {
 		x -= indent
@@ -244,11 +249,11 @@ func (v paneView) atRowX(r vrow, x int) buffer.Pos {
 func (s *State) atRowX(r vrow, x int) buffer.Pos { return s.paneView(s.pane).atRowX(r, x) }
 
 // vertical moves the cursors n rows down (up when negative), keeping their
-// columns; past the first or last row, to the file's start or end. Folded
+// columns on screen; past the first or last row, to the file's start or end. Folded
 // lines are not rows: the cursors step over them.
 func (s *State) vertical(n int, extend bool) {
 	d := s.currentFile().doc
-	if !s.softWrap() && !d.HasFolds() {
+	if !s.softWrap() && !d.HasFolds() && !s.liveShown() { // live Markdown moves by the text as shown
 		d.Vertical(n, extend)
 		return
 	}

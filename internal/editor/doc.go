@@ -377,6 +377,15 @@ func (d *View) add(s Sel) {
 // AddCursorVertical adds a cursor n lines from the primary (⌥⌘↓ / ⌥⌘↑),
 // at its display column, as the new primary. ok is false past the text.
 func (d *View) AddCursorVertical(n int) bool {
+	return d.AddCursorVerticalBy(n,
+		func(p buffer.Pos) int { return d.tabs.DisplayCol(d.text.Line(p.Line), p.Col) },
+		func(line, x int) buffer.Pos { return buffer.Pos{Line: line, Col: d.tabs.ColAt(d.text.Line(line), x)} })
+}
+
+// AddCursorVerticalBy is AddCursorVertical in a view's columns, as
+// VerticalBy takes them: x is p's column in the view, and to is the place
+// on line nearest column x.
+func (d *View) AddCursorVerticalBy(n int, x func(p buffer.Pos) int, to func(line, x int) buffer.Pos) bool {
 	p := d.sels[d.primary]
 	line := p.Cursor.Line + n
 	if line < 0 || line >= d.text.Lines() {
@@ -384,9 +393,9 @@ func (d *View) AddCursorVertical(n int) bool {
 	}
 	goal := p.goal
 	if goal < 0 {
-		goal = d.tabs.DisplayCol(d.text.Line(p.Cursor.Line), p.Cursor.Col)
+		goal = x(p.Cursor)
 	}
-	s := caret(buffer.Pos{Line: line, Col: d.tabs.ColAt(d.text.Line(line), goal)})
+	s := caret(d.text.Clamp(to(line, goal)))
 	s.goal = goal
 	d.add(s)
 	return true

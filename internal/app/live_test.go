@@ -690,3 +690,33 @@ func TestMarkdownRevealsTheSpanUnderTheCaretOrPointer(t *testing.T) {
 		t.Errorf("pointer on the link: %q", got)
 	}
 }
+
+// Up and down keep the caret's column on screen: past a hidden link's
+// destination, not the source's column.
+func TestMarkdownVerticalMovesByTheShownText(t *testing.T) {
+	t.Parallel()
+	src := "see [site](https://example.com/long/path) now\nanother line of text here\n# Big\nplain\n"
+	d := openMarkdown(t, map[string]string{"a.md": src}, "a.md")
+	s := d.State()
+	doc := s.currentFile().doc
+	doc.SetCursor(buffer.Pos{Line: 1, Col: 9}, false) // "another l|ine": under the n of "now" on screen ("see site now")
+	s.vertical(-1, false)
+	if c := doc.Cursor(); c != (buffer.Pos{Line: 0, Col: 42}) {
+		t.Fatalf("up from 1:9 → %v, want 0:42 (the \"n\" of now, as shown)", c)
+	}
+	s.vertical(1, false)
+	if c := doc.Cursor(); c != (buffer.Pos{Line: 1, Col: 9}) {
+		t.Fatalf("back down → %v, want 1:9", c)
+	}
+	doc.SetCursor(buffer.Pos{Line: 1, Col: 9}, false)
+	if !doc.AddCursorVerticalBy(-1, s.rowX, func(line, x int) buffer.Pos { return s.atRowX(vrow{line, 0}, x) }) || doc.Cursor() != (buffer.Pos{Line: 0, Col: 42}) {
+		t.Fatalf("a cursor added above 1:9 → %v, want 0:42", doc.Cursor())
+	}
+	doc.SetCursor(buffer.Pos{Line: 1, Col: 9}, false)
+	s.line = 16 // a window: the heading's columns are wider
+	doc.SetCursor(buffer.Pos{Line: 3, Col: 3}, false)
+	s.vertical(-1, false)
+	if c := doc.Cursor(); c.Line != 2 || c.Col != 4 {
+		t.Fatalf("up from plain's 3rd column → %v, want 2:4 (after \"# B\", under it on screen)", c)
+	}
+}

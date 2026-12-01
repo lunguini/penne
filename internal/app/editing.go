@@ -207,7 +207,11 @@ func (s *State) editorKey(k flatte.KeyEvent, fx flatte.Effects[State]) bool {
 		if k.Key == flatte.KeyUp {
 			n = -1
 		}
-		d.AddCursorVertical(n)
+		if v := s.paneView(s.pane); v.live() { // by the text as shown
+			d.AddCursorVerticalBy(n, v.rowX, func(line, x int) buffer.Pos { return v.atRowX(vrow{line, 0}, x) })
+		} else {
+			d.AddCursorVertical(n)
+		}
 	case k.Key == flatte.KeyUp && primary(k):
 		d.SetCursor(buffer.Pos{}, extend)
 	case k.Key == flatte.KeyDown && primary(k):
