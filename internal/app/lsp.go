@@ -323,7 +323,7 @@ func (s *State) tokensWanted(v paneView) (lsp.Range, bool) {
 	if f.lspVersion == 0 || svc == nil || svc.noTokens || f.tokens.pending {
 		return lsp.Range{}, false
 	}
-	first, end := s.visibleLines(v)
+	first, end := s.tokenLines(v)
 	if _, ok := f.tokens.uncovered(first, end); !ok {
 		return lsp.Range{}, false
 	}
@@ -346,8 +346,10 @@ func linesOf(text buffer.Text, first, end int) []string {
 // frame (the offscreen snapshot asks for tokens before it lays out).
 const unlaidRows = 120
 
-// visibleLines is the range of lines [first, end) a pane shows.
-func (s *State) visibleLines(v paneView) (first, end int) {
+// tokenLines is the range of file lines [first, end) a pane shows, the
+// lines its folds hide included (paneView.visibleLines counts the pane's
+// rows in visible lines).
+func (s *State) tokenLines(v paneView) (first, end int) {
 	first = v.pane.scroll
 	if v.softWrap() {
 		first = v.top().line
@@ -356,7 +358,11 @@ func (s *State) visibleLines(v paneView) (first, end int) {
 	if rows <= 0 {
 		rows = unlaidRows
 	}
-	return first, min(first+rows, v.file.doc.Lines())
+	lines := v.visibleLines(first, rows)
+	if len(lines) == 0 {
+		return first, first
+	}
+	return lines[0], lines[len(lines)-1] + 1
 }
 
 // languageTokens asks the server for each shown file's uncovered range, as
@@ -373,7 +379,7 @@ func (s *State) languageTokens(fx flatte.Effects[State]) {
 			continue
 		}
 		svc := s.servers.services[f.lang]
-		first, end := s.visibleLines(v)
+		first, end := s.tokenLines(v)
 		f.tokens.pending = true
 		u, version := s.fileURI(f.path), f.lspVersion
 		flatte.Latest(fx, "lsp.tokens."+f.path,
@@ -417,7 +423,7 @@ func (s *State) languageTokensNow(ctx context.Context) {
 			continue
 		}
 		svc := s.servers.services[f.lang]
-		first, end := s.visibleLines(v)
+		first, end := s.tokenLines(v)
 		tokens, err := svc.service.SemanticTokens(ctx, s.fileURI(f.path), r, f.lspVersion)
 		if err != nil {
 			if errors.Is(err, lsp.ErrSemanticTokensUnsupported) {

@@ -2,6 +2,7 @@ package app
 
 import (
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -82,7 +83,7 @@ func TestLanguageServerDiagnosticsFollowTheText(t *testing.T) {
 }
 
 // visible is the lines [first, end) the current pane shows.
-func visible(s *State) (int, int) { return s.visibleLines(s.paneView(s.pane)) }
+func visible(s *State) (int, int) { return s.tokenLines(s.paneView(s.pane)) }
 
 func at(line, col int) buffer.Pos { return buffer.Pos{Line: line, Col: col} }
 
@@ -287,5 +288,33 @@ func TestLanguageServerStopsWhenTheFolderChanges(t *testing.T) {
 	init := fake.WaitFor(t, "initialize", 2)
 	if !strings.Contains(string(init.Params), filepath.ToSlash(filepath.Base(other))) {
 		t.Fatalf("the new server was not started for %s: %s", other, init.Params)
+	}
+}
+
+// With a fold in view, the pane shows lines past its height in file
+// lines: the token request covers them too, not just as many file lines
+// as the pane has rows.
+func TestLanguageServerTokensReachPastAFold(t *testing.T) {
+	t.Parallel()
+	var src strings.Builder
+	src.WriteString("package main\n\nfunc long() {\n")
+	for i := range 80 {
+		src.WriteString("\t_ = " + strconv.Itoa(i) + "\n")
+	}
+	src.WriteString("}\n\n")
+	for i := range 200 {
+		src.WriteString("var v" + strconv.Itoa(i) + " = " + strconv.Itoa(i) + "\n")
+	}
+	root := restoreRoot(t, map[string]string{"go.mod": "module example.com/fold\n\ngo 1.26.0\n", "main.go": src.String()})
+	d := launch(t, root, withLanguageServer(lsptest.New()))
+	openMain(t, d)
+	s := d.State()
+	s.FoldForSnapshot(2) // func long's body: 80 lines hidden
+	d.Settle()
+	v := s.paneView(s.pane)
+	first, end := s.tokenLines(v)
+	shown := v.visibleLines(v.pane.scroll, v.rows)
+	if first != shown[0] || end != shown[len(shown)-1]+1 || end <= first+v.rows {
+		t.Fatalf("token lines [%d, %d), the pane shows %d..%d in %d rows", first, end, shown[0], shown[len(shown)-1], v.rows)
 	}
 }
