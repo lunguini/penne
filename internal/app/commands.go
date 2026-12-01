@@ -61,6 +61,8 @@ const (
 	mSettings        = "file.settings"
 	mNewAgent        = "agents.new"
 	mDisconnect      = "agents.disconnect"
+	mConnectCodex    = "agents.connect.codex"
+	mConnectGemini   = "agents.connect.gemini"
 	mRenameAgent     = "agents.rename"
 	mNextTab         = "view.nextTab"
 	mPrevTab         = "view.prevTab"
@@ -161,6 +163,8 @@ var commands = []command{
 	{id: mRenameAgent, label: "Rename Session…"},
 	{id: mConnectClaude, label: "Connect Claude Code…"},
 	{id: mDisconnect, label: "Disconnect Claude Code"},
+	{id: mConnectCodex, label: "Connect Codex…"},
+	{id: mConnectGemini, label: "Connect Gemini CLI…"},
 
 	{id: mNewTerm, label: "New Terminal", keys: []string{"cmd+t"}},
 	{id: mCloseTerminal, label: "Close Terminal"},

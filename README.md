@@ -27,8 +27,11 @@ terminal (including over SSH), and later in the browser.
   installs it with Penne. Without it Penne runs plain shells, which end when
   it quits; turn it off in Settings ▸ Terminal ▸ Keep shells running with zmx.
 - **git** for the review, diff and branch features.
-- **[Claude Code](https://claude.com/claude-code)** (optional) for the agent
-  sessions pane.
+- **[Claude Code](https://claude.com/claude-code)**, **[Codex](https://github.com/openai/codex)**
+  or **[Gemini CLI](https://github.com/google-gemini/gemini-cli)** (optional)
+  for the agent sessions pane: Agents ▸ Connect adds Penne's hook to the
+  agent's settings once you confirm. Codex runs a new hook only after you
+  trust it in its `/hooks` view.
 
 ## Install
 

@@ -2,14 +2,14 @@
   FILES           ╭──────────────────────────────────────────────────────────────────────────────────╮
   ▸ build         │ #main                                                                            │ sessions
   ▸ cmd           │                                                                                  │
-  ▸ docs          │ Symbols                                                                          │Claude Code to
-    .gitignore    │ ƒ main  func · cmd/demo/main.go:5                                                │ claude session
-    logo.bin      ╰──────────────────────────────────────────────────────────────────────────────────╯'s terminals
-    long.txt            │                                                                  │  here, with its exact
-    README.md           │                                                                  │  state.
-                        │                                                                  │
-                        │                          No file open                            │  [ Connect Claude Code… ]
-                        │                                                                  │
+  ▸ docs          │ Symbols                                                                          │an agent to see
+    .gitignore    │ ƒ main  func · cmd/demo/main.go:5                                                │its sessions in
+    logo.bin      ╰──────────────────────────────────────────────────────────────────────────────────╯terminals here,
+    long.txt            │                                                                  │  with its exact state.
+    README.md           │                                                                  │
+                        │                                                                  │  [ Connect Claude Code… ]
+                        │                          No file open                            │
+                        │                                                                  │   Connect Another Agent… 
                         │   Open a file to start, or press Enter on one in the sidebar.    │
                         │                                                                  │
                         │             [ Go to file  ^P ] [ Open a file  ^O ]               │

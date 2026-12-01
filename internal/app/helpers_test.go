@@ -56,6 +56,7 @@ func applyTestDeps(t testing.TB, s *State, options ...testOption) {
 	s.deps.configPath = func() (string, error) { return filepath.Join(dir, "settings.json"), nil }
 	s.deps.stateDir = func() (string, error) { return filepath.Join(dir, "state"), nil }
 	s.deps.settingsPath = func() (string, error) { return filepath.Join(dir, "claude.json"), nil }
+	s.deps.agentHooksPath = func(k agent.Kind) (string, error) { return filepath.Join(dir, string(k)+"-hooks.json"), nil } // never the user's own
 	s.deps.panicLogDir = func() (string, error) { return filepath.Join(dir, "logs"), nil }
 	s.deps.startTerm = func([]string, string, []string, int, int, *term.Queue) (term.Process, error) {
 		return nil, errors.New("no process in tests")

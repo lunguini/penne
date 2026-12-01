@@ -20,15 +20,16 @@ const (
 	idAgentConnect = "agents.connect"
 )
 
-// agentState is the Agents pane: the sessions Claude Code's hooks report,
-// where they report to, and whether Penne's hook is installed.
+// agentState is the Agents pane: the sessions the agents' hooks report,
+// where they report to, and whether Penne's hook is installed in each.
 type agentState struct {
 	sessions  agent.Sessions
-	url       string // the receiver's URL ("" when it could not start)
-	err       error  // why it could not
-	installed bool   // Penne's hook is in Claude Code's settings
-	outdated  bool   // but not for every event Penne now listens to
-	checked   bool   // installed has been read
+	url       string                    // the receiver's URL ("" when it could not start)
+	err       error                     // why it could not
+	installed bool                      // Penne's hook is in Claude Code's settings
+	outdated  bool                      // but not for every event Penne now listens to
+	checked   bool                      // installed has been read
+	others    map[agent.Kind]hookStatus // the same for the other agents (agent.Adapters)
 
 	clock    time.Time // now, for how long sessions have waited (a tick old)
 	listing  bool      // a listing of sessions is being made
@@ -239,25 +240,6 @@ func findPlaces(ctx context.Context, root string, dirs, files []string, placeOf 
 	return out
 }
 
-// checkHooks reads whether Penne's hook is in Claude Code's settings.
-func (s *State) checkHooks(fx flatte.Effects[State]) {
-	settingsPath := s.deps.settingsPath
-	flatte.Go(fx, "agents.check",
-		func(context.Context) ([2]bool, error) {
-			p, err := settingsPath()
-			if err != nil {
-				return [2]bool{}, err
-			}
-			some, all, err := agent.Installed(p)
-			return [2]bool{some, all}, err
-		},
-		func(s *State, has [2]bool, err error) {
-			a := &s.agents
-			a.checked = true
-			a.installed, a.outdated = has[0] && err == nil, has[0] && !has[1] && err == nil
-		})
-}
-
 // termEnv is what terminal id's shell gets so Claude Code's hook (when
 // installed) reports to this Penne, naming the terminal.
 func (s *State) termEnv(id int) []string {
@@ -266,64 +248,6 @@ func (s *State) termEnv(id int) []string {
 		return env
 	}
 	return append(env, agent.EnvHookURL+"="+s.agents.url, agent.EnvTerminal+"="+strconv.Itoa(id))
-}
-
-// connectClaude asks before adding Penne's hook to Claude Code's settings
-// (Agents ▸ Connect Claude Code…), then adds it.
-func (s *State) connectClaude(fx flatte.Effects[State]) {
-	path, err := s.deps.settingsPath()
-	if err != nil {
-		s.notice = "Could not find Claude Code's settings: " + err.Error()
-		return
-	}
-	title, ok := "Show Claude Code sessions in Penne?", "Connect"
-	if s.agents.outdated {
-		title, ok = "Update Penne's connection to Claude Code?", "Update"
-	}
-	flatte.Alert(fx, "agents.connect", flatte.AlertDialog{
-		Title: title,
-		Message: "Penne will add a hook to " + tildePath(path) + " for " + strconv.Itoa(len(agent.HookEvents)) +
-			" Claude Code events. It reports a session's state to Penne only when claude runs in a Penne terminal, and does nothing elsewhere. The current file is kept as settings.json.penne-backup; Disconnect removes the hook.",
-		Buttons: []string{ok, "Cancel"},
-	}, func(s *State, button int, err error) {
-		if err != nil || button != 0 {
-			return
-		}
-		s.setHooks(true, path, fx)
-	})
-}
-
-// setHooks installs or removes the hook off the loop.
-func (s *State) setHooks(on bool, path string, fx flatte.Effects[State]) {
-	flatte.Go(fx, "agents.install",
-		func(context.Context) (struct{}, error) {
-			if on {
-				return struct{}{}, agent.Install(path)
-			}
-			return struct{}{}, agent.Uninstall(path)
-		},
-		func(s *State, _ struct{}, err error) {
-			switch {
-			case err != nil:
-				s.notice = "Claude Code settings not changed: " + err.Error()
-			case on:
-				s.agents.installed, s.agents.outdated = true, false
-				s.notice = "Connected: claude sessions in Penne's terminals show under Agents (new terminals)"
-			default:
-				s.agents.installed, s.agents.outdated = false, false
-				s.notice = "Disconnected Claude Code"
-			}
-		})
-}
-
-// disconnectClaude removes Penne's hook.
-func (s *State) disconnectClaude(fx flatte.Effects[State]) {
-	path, err := s.deps.settingsPath()
-	if err != nil {
-		s.notice = err.Error()
-		return
-	}
-	s.setHooks(false, path, fx)
 }
 
 // tildePath writes a path under the home directory as ~/….

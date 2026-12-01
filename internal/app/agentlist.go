@@ -23,9 +23,11 @@ const (
 	idAgentsContent   = "agents.content" // all of the list
 	idAgentName       = "agent.name"     // the name being edited
 	idAgentCopyHook   = "agents.copyhook"
+	idAgentPick       = "agents.pick"   // Connect Another Agent…
 	idAgentsRows      = "agents.rows"   // the sessions, without the legend
 	idAgentsBody      = "agents.body"   // the list and the legend
 	idAgentsLegend    = "agents.legend" // what the dots' colors mean
+	idAgentsKey       = "agents.key"    // which agent each mark stands for
 	agentResumePrefix = "agent.resume:"
 	agentForgetPrefix = "agent.forget:"
 )
@@ -49,7 +51,11 @@ func (s *State) shownSessions() []*agent.Session {
 func (s *State) agentClick(m flatte.MouseEvent, fx flatte.Effects[State]) bool {
 	a := &s.agents
 	if m.Target == idAgentConnect {
-		s.connectClaude(fx)
+		s.connectAgent(agent.Claude, fx)
+		return true
+	}
+	if m.Target == idAgentPick {
+		s.pickAgent(fx)
 		return true
 	}
 	if m.Target == idAgentCopyHook {
@@ -211,7 +217,7 @@ func (s *State) resumeSession(sess *agent.Session, fx flatte.Effects[State]) {
 		s.notice = "Cannot resume: " + tildePath(sess.Cwd) + " is gone"
 		return
 	}
-	tm := s.runAgentIn(sess.Cwd, sess.Title(), s.settings.cfg.Agents.AgentCommand()+" --resume "+sess.ID, fx)
+	tm := s.runAgentIn(sess.Cwd, sess.Title(), agent.AdapterOf(sess.Agent).ResumeCommand(s.settings.cfg.Agents.AgentCommand(), sess.ID), fx)
 	if !tm.exited {
 		sess.State, sess.Terminal, sess.Changed = agent.Starting, strconv.Itoa(tm.id), s.agents.clock
 	}
@@ -253,11 +259,14 @@ func (s *State) agentsBody(g bool) layout.Node {
 	switch {
 	case a.err != nil:
 		return note(emptyState("Agents unavailable", "Penne could not listen for agent reports: "+a.err.Error(), true))
-	case len(shown) == 0 && a.checked && !a.installed:
-		return note(emptyState("No agent sessions", "Connect Claude Code to see each claude session in Penne's terminals here, with its exact state.", true,
-			layout.Button{NodeBase: layout.NodeBase{ID: idAgentConnect}, Label: "Connect Claude Code…"}))
+	case len(shown) == 0 && a.checked && !a.anyConnected():
+		return note(emptyState("No agent sessions", "Connect an agent to see each of its sessions in Penne's terminals here, with its exact state.", true,
+			layout.Col{NodeBase: layout.NodeBase{Gap: 1}, Children: []layout.Node{
+				layout.Button{NodeBase: layout.NodeBase{ID: idAgentConnect}, Label: "Connect Claude Code…"},
+				linkRow(idAgentPick, "Connect Another Agent…", "Connect Codex or Gemini CLI"),
+			}}))
 	case len(shown) == 0:
-		return note(emptyState("No agent sessions", "Run claude in a terminal ("+s.chord(mToggleTerm)+"); its sessions show here with their state.", true))
+		return note(emptyState("No agent sessions", "Run "+s.connectedPrograms()+" in a terminal ("+s.chord(mToggleTerm)+"); its sessions show here with their state.", true))
 	}
 	var rows, elsewhere []layout.Node
 	advise := func(text, id, label, tip string) {
@@ -265,12 +274,13 @@ func (s *State) agentsBody(g bool) layout.Node {
 			layout.Label{Text: text, Style: subtle, Wrap: true}, linkRow(id, label, tip),
 		}})
 	}
-	silent := false
+	silent, claude := false, false
 	for _, sess := range shown {
 		silent = silent || sess.Silent && sess.Terminal != "" && sess.State != agent.Done
+		claude = claude || sess.Agent == agent.Claude
 	}
 	switch {
-	case !a.checked:
+	case !a.checked, !claude: // the advice is about Claude Code's sessions
 	case !a.installed:
 		advise("Connect Claude Code to also see prompts, tools, subagents and changed files.", idAgentConnect, "Connect Claude Code…", "Add Penne's hook to Claude Code's settings")
 	case a.outdated:
@@ -293,11 +303,13 @@ func (s *State) agentsBody(g bool) layout.Node {
 	// by width, so keeping one vertical composition avoids a stale-height
 	// decision and a jump when the pane resizes.
 	list := layout.Col{NodeBase: layout.NodeBase{ID: idAgentsRows, W: layout.Grow(1)}, Children: rows}
+	content := []layout.Node{list, legend()}
+	if key := agentKey(shown); key != nil {
+		content = append(content, key)
+	}
 	scroll := s.scrolled(layout.Scroll{
 		NodeBase: layout.NodeBase{ID: idAgentsView, W: layout.Grow(1), H: layout.Grow(1)},
-		Child: layout.Col{NodeBase: layout.NodeBase{ID: idAgentsContent, W: layout.Grow(1), PanePadding: true}, Children: []layout.Node{
-			list, legend(),
-		}},
+		Child:    layout.Col{NodeBase: layout.NodeBase{ID: idAgentsContent, W: layout.Grow(1), PanePadding: true}, Children: content},
 	}, glide{at: s.clampGlide(a.scroll.at, idAgentsView, idAgentsContent)})
 	return layout.Col{NodeBase: layout.NodeBase{ID: idAgentsBody, W: layout.Grow(1), H: layout.Grow(1)}, Children: []layout.Node{scroll}}
 }
@@ -337,9 +349,10 @@ func (s *State) agentRow(sess *agent.Session, g bool) layout.Node {
 			head = append(head, kit.Action{ID: agentForgetPrefix + sess.ID, Icon: layout.IconClose, Glyph: "✕", Tooltip: "Remove from the list"}.Layout())
 		}
 	}
-	// The state is a dot in its status color at the card's top right,
-	// named in the pane's legend and the dot's tooltip.
-	head = append(head, stateDot(sess.State))
+	// The agent's mark, then the state as a dot in its status color at
+	// the card's top right, named in the pane's legend and the dot's
+	// tooltip.
+	head = append(head, agentIcon(sess.Agent), stateDot(sess.State))
 	rows := []layout.Node{layout.Row{NodeBase: layout.NodeBase{Gap: 1}, Align: layout.AlignCenter, Children: head}}
 	if l := nowLine(sess, title); l != nil {
 		rows = append(rows, l)
@@ -479,6 +492,62 @@ func (s *State) agentPlaces(sess *agent.Session) []layout.Node {
 		out = append(out, line(layout.Label{NodeBase: layout.NodeBase{W: layout.Grow(1), Tooltip: where + "  (" + tildePath(p.Top) + ")"}, Text: where, Style: subtle, Truncate: true}, right...))
 	}
 	return out
+}
+
+// agentMarks are each agent's monochrome mark in a session's card: an icon
+// in the window, a glyph in a terminal.
+var agentMarks = map[agent.Kind]struct {
+	icon  layout.IconName
+	glyph string
+}{
+	agent.Claude: {layout.IconSparkle, "✻"},
+	agent.Codex:  {layout.IconTerminal, "›"},
+	agent.Gemini: {layout.IconBraces, "◇"},
+}
+
+// agentIcon is agent k's mark, named in its tooltip.
+func agentIcon(k agent.Kind) layout.Node {
+	m := agentMarks[k]
+	return layout.Icon{NodeBase: layout.NodeBase{W: layout.Points(16), Tooltip: agent.AdapterOf(k).Name}, Name: m.icon, Text: m.glyph, Style: subtle}
+}
+
+// agentKey names the agents' marks, under the state legend, when the
+// list holds sessions of more than Claude Code (nil otherwise).
+func agentKey(shown []*agent.Session) layout.Node {
+	seen := map[agent.Kind]bool{}
+	for _, sess := range shown {
+		seen[sess.Agent] = true
+	}
+	if len(seen) == 0 || len(seen) == 1 && seen[agent.Claude] {
+		return nil
+	}
+	var items []layout.Node
+	for _, ad := range agent.Adapters { // by program, which is short and what is typed to start it
+		if seen[ad.Kind] {
+			items = append(items, layout.Row{NodeBase: layout.NodeBase{Tooltip: ad.Name}, Align: layout.AlignCenter, Children: []layout.Node{
+				agentIcon(ad.Kind), layout.Label{Text: ad.Program, Style: layout.TextStyle{Role: layout.TextMeta, Color: layout.ColorSecondary}},
+			}})
+		}
+	}
+	return layout.Row{NodeBase: layout.NodeBase{ID: idAgentsKey, Gap: 2, PadLeft: 1, PadRight: 1, PadTop: 1}, Align: layout.AlignCenter, Children: items}
+}
+
+// connectedPrograms names the programs of the connected agents ("claude,
+// codex or gemini"); claude when none is.
+func (s *State) connectedPrograms() string {
+	var names []string
+	for _, ad := range agent.Adapters {
+		if s.agents.hookStatusOf(ad.Kind).installed {
+			names = append(names, ad.Program)
+		}
+	}
+	switch len(names) {
+	case 0:
+		return "claude"
+	case 1:
+		return names[0]
+	}
+	return strings.Join(names[:len(names)-1], ", ") + " or " + names[len(names)-1]
 }
 
 // changesLink is a quiet, inline text action: a row has one strong line

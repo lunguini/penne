@@ -3,6 +3,8 @@ package app
 import (
 	"github.com/lunguini/flatte"
 	"github.com/lunguini/flatte/flatui"
+
+	"github.com/lunguini/penne/internal/agent"
 )
 
 const otherMenuTitle = "Other"
@@ -110,6 +112,9 @@ func Menus(s *State) []flatte.Menu {
 		agentItems = append(agentItems, item(mDisconnect))
 	case s.agents.installed:
 		agentItems[0].Label = "Disconnect Claude Code"
+	}
+	for _, k := range []agent.Kind{agent.Codex, agent.Gemini} {
+		agentItems = append(agentItems, s.agentMenuItem(k, item(agentMenuIDs[k])))
 	}
 	rename := item(mRenameAgent)
 	rename.Disabled = s.currentSession() == nil
@@ -317,13 +322,13 @@ func (s *State) menu(id string, fx flatte.Effects[State]) {
 			s.renameSession(sess)
 		}
 	case mDisconnect:
-		s.disconnectClaude(fx)
+		s.disconnectAgent(agent.Claude, fx)
 	case mConnectClaude:
-		if s.agents.installed && !s.agents.outdated {
-			s.disconnectClaude(fx)
-		} else {
-			s.connectClaude(fx)
-		}
+		s.toggleAgent(agent.Claude, fx)
+	case mConnectCodex:
+		s.toggleAgent(agent.Codex, fx)
+	case mConnectGemini:
+		s.toggleAgent(agent.Gemini, fx)
 	case mCopyPath:
 		if p := s.copyPath(s.currentFile().path); p != "" {
 			fx.SetClipboard(p)

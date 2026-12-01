@@ -168,6 +168,26 @@ func TestDesignReviewSnapshots(t *testing.T) {
 				Places: []agent.Place{{Top: root, Branch: "fix/split", Files: 1, Outside: true}}}
 			return s
 		}},
+		{"agents-kinds", func(t *testing.T) *State {
+			s := testScannedState(t, copyFixture(t), "cmd/demo/main.go")
+			root := s.rootAbs()
+			s.agents.checked, s.agents.installed, s.agents.sessions = true, true, agent.Sessions{}
+			s.agents.setHookStatus(agent.Codex, hookStatus{installed: true, checked: true})
+			s.agents.setHookStatus(agent.Gemini, hookStatus{installed: true, checked: true})
+			place := func(branch string, files int) []agent.Place {
+				return []agent.Place{{Top: root, Branch: branch, Files: files, Outside: true}}
+			}
+			s.agents.sessions["c"] = &agent.Session{ID: "c", Root: root, Cwd: root, Goal: "port the terminal tabs", Doing: "Running the app tests", State: agent.Working, Reported: true, Places: place("main", 3)}
+			s.agents.sessions["x"] = &agent.Session{ID: "x", Agent: agent.Codex, Root: root, Cwd: root, Goal: "speed up the lexer", Activity: "Running go test ./...", Tool: "Bash", State: agent.NeedsPermission, Reported: true, Places: place("codex/lexer", 2)}
+			s.agents.sessions["g"] = &agent.Session{ID: "g", Agent: agent.Gemini, Root: root, Cwd: root, Goal: "explain the build", Activity: "Reading Makefile", State: agent.Idle, Reported: true, Places: place("main", 0)}
+			s.agents.sessions["e"] = &agent.Session{ID: "e", Agent: agent.Codex, Root: root, Cwd: root, Goal: "fix the split bug", State: agent.Done, Reported: true, Places: place("fix/split", 1)}
+			return s
+		}},
+		{"agents-connect", func(t *testing.T) *State {
+			s := testScannedState(t, copyFixture(t), "cmd/demo/main.go")
+			s.agents.checked, s.agents.sessions = true, agent.Sessions{}
+			return s
+		}},
 		{"main-islands", func(t *testing.T) *State {
 			s := testScannedState(t, copyFixture(t), "cmd/demo/main.go")
 			s.settings.cfg.Appearance.Theme = "islands"

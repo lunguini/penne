@@ -26,6 +26,7 @@ type deps struct {
 	stateDir           func() (string, error)
 	configPath         func() (string, error)
 	settingsPath       func() (string, error)
+	agentHooksPath     func(agent.Kind) (string, error) // where an agent other than Claude Code keeps its hooks
 	panicLogDir        func() (string, error)
 	startTerm          func([]string, string, []string, int, int, *term.Queue) (term.Process, error)
 	zmxPath            func() string // zmx on PATH ("": not installed)
@@ -61,8 +62,9 @@ func defaultDeps() deps {
 			}
 			return filepath.Join(filepath.Dir(p), "state"), nil
 		},
-		configPath:   config.Path,
-		settingsPath: agent.SettingsPath,
+		configPath:     config.Path,
+		settingsPath:   agent.SettingsPath,
+		agentHooksPath: func(k agent.Kind) (string, error) { return agent.AdapterOf(k).SettingsPath() },
 		panicLogDir: func() (string, error) {
 			p, err := config.Path()
 			if err != nil {
