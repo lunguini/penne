@@ -19,14 +19,36 @@ type workspaceListing struct {
 }
 
 // NewAt returns the state for a path given on the command line: a folder
-// is the workspace; a file opens in its folder.
+// is the workspace; a file opens in its project (projectOf).
 func NewAt(path string) *State {
 	if fi, err := os.Stat(path); err == nil && !fi.IsDir() {
-		s := New(filepath.Dir(path))
-		s.openOnScan = filepath.Base(path)
+		root := projectOf(path)
+		s := New(root)
+		s.openOnScan, _ = within(root, path)
 		return s
 	}
 	return New(path)
+}
+
+// projectOf is the project a file opened on its own belongs to: the
+// repository it is in (the nearest folder above it with a .git), else its
+// folder. A repository at the home folder (dotfiles) or above it does not
+// count for a file under home: the file's folder is the project then.
+func projectOf(file string) string {
+	file, _ = filepath.Abs(file)
+	dir := filepath.Dir(file)
+	home, _ := os.UserHomeDir()
+	for d := dir; ; d = filepath.Dir(d) {
+		if home != "" && d == filepath.Clean(home) {
+			return dir // reached home: no repository under it
+		}
+		if _, err := os.Stat(filepath.Join(d, ".git")); err == nil { // a folder, or a worktree's file
+			return d
+		}
+		if filepath.Dir(d) == d {
+			return dir
+		}
+	}
 }
 
 // scan reads the workspace off the loop, then opens openOnScan if set. A

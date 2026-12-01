@@ -148,3 +148,52 @@ func TestWithin(t *testing.T) {
 		}
 	}
 }
+
+// A file given on the command line opens in its repository, the tree
+// showing it, though it is folders deep.
+func TestNewAtAFileOpensItsRepository(t *testing.T) {
+	t.Parallel()
+	repo := realPath(t.TempDir())
+	deep := filepath.Join(repo, "docs", "notes")
+	for _, dir := range []string{filepath.Join(repo, ".git"), deep} {
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.WriteFile(filepath.Join(deep, "plan.md"), []byte("# Plan\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	d := flatest.Start(App(testStateAt(t, filepath.Join(deep, "plan.md"))), 120)
+	t.Cleanup(d.Close)
+	d.Settle()
+	s := d.State()
+	if s.root != repo || s.currentFile().path != "docs/notes/plan.md" || !s.currentFile().ready() {
+		t.Fatalf("root=%q file=%q ready=%v", s.root, s.currentFile().path, s.currentFile().ready())
+	}
+}
+
+// A repository at the home folder (dotfiles) is not a file's project: its
+// own folder is. Kept serial: it sets HOME.
+func TestProjectOfStopsAtHome(t *testing.T) {
+	home := realPath(t.TempDir())
+	t.Setenv("HOME", home)
+	dir := filepath.Join(home, "notes")
+	for _, d := range []string{filepath.Join(home, ".git"), dir} {
+		if err := os.MkdirAll(d, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	file := filepath.Join(dir, "a.md")
+	if err := os.WriteFile(file, nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if got := projectOf(file); got != dir {
+		t.Fatalf("projectOf = %q, want the file's folder %q", got, dir)
+	}
+	if err := os.Mkdir(filepath.Join(dir, ".git"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if got := projectOf(filepath.Join(dir, "a.md")); got != dir {
+		t.Fatalf("a repository under home: %q", got)
+	}
+}

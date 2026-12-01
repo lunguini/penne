@@ -38,7 +38,7 @@ func main() {
 	width := flag.Int("width", 0, "with -snapshot: window width (default 140, minimum 80)")
 	lsp := flag.Bool("lsp", false, "with -snapshot and -open: wait for the language server's diagnostics and semantic tokens first")
 	flag.Usage = func() {
-		fmt.Fprintln(flag.CommandLine.Output(), "usage: penne [flags] [project-dir]")
+		fmt.Fprintln(flag.CommandLine.Output(), "usage: penne [flags] [project-dir | file]\n\nA file opens in its repository (or its folder, outside one).")
 		flag.PrintDefaults()
 	}
 	flag.Parse()
