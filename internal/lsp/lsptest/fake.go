@@ -1,7 +1,8 @@
 // Package lsptest is a fake language server for client tests: it speaks
 // LSP over in-memory pipes (no process), records what it is told, answers
 // initialize like a Go server, publishes diagnostics for every document it
-// is opened or changed to, and serves semantic tokens for ranges. A test
+// is opened or changed to, serves semantic tokens for ranges, and answers
+// completion requests. A test
 // configures it before the client starts and reads its record after.
 package lsptest
 
@@ -42,6 +43,14 @@ type Server struct {
 	RangeTokens bool
 	// Legend is the semantic-token legend it advertises.
 	Legend protocol.SemanticTokensLegend
+	// Completes is whether it offers completion (default), starting one on
+	// CompletionTriggers (default ".").
+	Completes          bool
+	CompletionTriggers []string
+	// Completion answers a completion request (nil: a list of one item,
+	// "Greeting", with no edit of its own). ctx ends when the client
+	// cancels the request.
+	Completion func(ctx context.Context, params *protocol.CompletionParams) (protocol.CompletionResult, error)
 
 	mu       sync.Mutex
 	messages []Message
@@ -60,11 +69,14 @@ type session struct {
 }
 
 // New returns a server that takes incremental changes, serves range tokens
-// with gopls's legend, and reports one error per document.
+// with gopls's legend, offers completion on ".", and reports one error per
+// document.
 func New() *Server {
 	return &Server{
-		Incremental: true,
-		RangeTokens: true,
+		Incremental:        true,
+		RangeTokens:        true,
+		Completes:          true,
+		CompletionTriggers: []string{"."},
 		Legend: protocol.SemanticTokensLegend{
 			TokenTypes:     []string{"namespace", "type", "typeParameter", "parameter", "variable", "function", "method", "macro", "keyword", "comment", "string", "number", "operator", "label"},
 			TokenModifiers: []string{"definition", "readonly", "defaultLibrary", "array", "bool", "chan", "format", "interface", "map", "number", "pointer", "signature", "slice", "string", "struct"},
@@ -194,6 +206,10 @@ type handler struct {
 
 func (h *handler) Initialize(_ context.Context, params *protocol.InitializeParams) (*protocol.InitializeResult, error) {
 	h.s.record("initialize", mustMarshal(params))
+	var completion *protocol.CompletionOptions
+	if h.s.Completes {
+		completion = &protocol.CompletionOptions{TriggerCharacters: h.s.CompletionTriggers}
+	}
 	return &protocol.InitializeResult{
 		Capabilities: protocol.ServerCapabilities{
 			TextDocumentSync: &protocol.TextDocumentSyncOptions{
@@ -206,6 +222,7 @@ func (h *handler) Initialize(_ context.Context, params *protocol.InitializeParam
 				Range:  protocol.Boolean(h.s.RangeTokens),
 				Full:   protocol.Boolean(true),
 			},
+			CompletionProvider: completion,
 		},
 		ServerInfo: protocol.ServerInfo{Name: "lsptest"},
 	}, nil
@@ -255,6 +272,15 @@ func (h *handler) SemanticTokensRange(_ context.Context, params *protocol.Semant
 		data = h.s.Tokens(string(params.TextDocument.URI))
 	}
 	return &protocol.SemanticTokens{Data: data}, nil
+}
+
+func (h *handler) Completion(ctx context.Context, params *protocol.CompletionParams) (protocol.CompletionResult, error) {
+	h.s.record("textDocument/completion", mustMarshal(params))
+	if h.s.Completion != nil {
+		return h.s.Completion(ctx, params)
+	}
+	detail := protocol.NewOptional("untyped string")
+	return &protocol.CompletionList{Items: []protocol.CompletionItem{{Label: "Greeting", Kind: protocol.CompletionItemKindConstant, Detail: detail}}}, nil
 }
 
 func (h *handler) Shutdown(_ context.Context) error {

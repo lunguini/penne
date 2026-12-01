@@ -36,9 +36,11 @@ type client struct {
 	root                         string
 	folder                       protocol.WorkspaceFolder
 	legend                       protocol.SemanticTokensLegend
-	tokens                       bool   // the server answers semantic-token range requests
-	incremental                  bool   // it takes incremental didChange (else whole documents)
-	settings                     []byte // its configuration as JSON, when it asks (nil: nothing set)
+	tokens                       bool     // the server answers semantic-token range requests
+	incremental                  bool     // it takes incremental didChange (else whole documents)
+	completion                   bool     // the server offers completion
+	triggers                     []string // the characters it says start a completion
+	settings                     []byte   // its configuration as JSON, when it asks (nil: nothing set)
 
 	onDiagnostics func(Diagnostics)
 }
@@ -80,7 +82,8 @@ func (c *client) initialize(ctx context.Context) error {
 
 // capabilities is what Penne tells a server it can do: incremental text
 // sync with save notifications, diagnostics tagged with the document
-// version, semantic tokens for full documents and ranges, and UTF-16
+// version, semantic tokens for full documents and ranges, completion
+// (completionCapabilities), and UTF-16
 // positions (the only encoding it converts).
 func capabilities() protocol.ClientCapabilities {
 	return protocol.ClientCapabilities{
@@ -113,6 +116,7 @@ func capabilities() protocol.ClientCapabilities {
 				MultilineTokenSupport:   boolPointer(false),
 				AugmentsSyntaxTokens:    boolPointer(true),
 			},
+			Completion: completionCapabilities(),
 		},
 		General: &protocol.GeneralClientCapabilities{
 			PositionEncodings: []protocol.PositionEncodingKind{protocol.PositionEncodingKindUTF16},
@@ -123,13 +127,16 @@ func capabilities() protocol.ClientCapabilities {
 func boolPointer(value bool) *bool { return &value }
 
 // readCapabilities keeps what the rest of the client depends on: how
-// documents sync, and the semantic-token legend (and whether ranges are
-// served).
+// documents sync, the semantic-token legend (and whether ranges are
+// served), and whether it completes (and on which characters).
 func (c *client) readCapabilities(cs protocol.ServerCapabilities) {
 	if sync, ok := cs.TextDocumentSync.(*protocol.TextDocumentSyncOptions); ok && sync.Change != nil {
 		c.incremental = *sync.Change == protocol.TextDocumentSyncKindIncremental
 	} else if kind, ok := cs.TextDocumentSync.(protocol.TextDocumentSyncKind); ok {
 		c.incremental = kind == protocol.TextDocumentSyncKindIncremental
+	}
+	if p := cs.CompletionProvider; p != nil {
+		c.completion, c.triggers = true, append([]string(nil), p.TriggerCharacters...)
 	}
 	switch p := cs.SemanticTokensProvider.(type) {
 	case *protocol.SemanticTokensOptions:
@@ -162,13 +169,7 @@ func (c *client) didOpen(ctx context.Context, u, language, text string, version 
 // didChange sends one replacement (incremental servers), else the whole
 // document text.
 func (c *client) didChange(ctx context.Context, u string, version int32, change Change, text string) error {
-	event := protocol.TextDocumentContentChangeEvent(&protocol.TextDocumentContentChangePartial{
-		Range: protocol.Range{
-			Start: protocol.Position{Line: change.Range.Start.Line, Character: change.Range.Start.Character},
-			End:   protocol.Position{Line: change.Range.End.Line, Character: change.Range.End.Character},
-		},
-		Text: change.Text,
-	})
+	event := protocol.TextDocumentContentChangeEvent(&protocol.TextDocumentContentChangePartial{Range: protocolRange(change.Range), Text: change.Text})
 	if !c.incremental {
 		event = &protocol.TextDocumentContentChangeWholeDocument{Text: text}
 	}
@@ -195,10 +196,7 @@ func (c *client) semanticTokens(ctx context.Context, u string, r Range) ([]Token
 	defer cancel()
 	result, err := c.server.SemanticTokensRange(ctx, &protocol.SemanticTokensRangeParams{
 		TextDocument: c.identifier(u),
-		Range: protocol.Range{
-			Start: protocol.Position{Line: r.Start.Line, Character: r.Start.Character},
-			End:   protocol.Position{Line: r.End.Line, Character: r.End.Character},
-		},
+		Range:        protocolRange(r),
 	})
 	if err != nil {
 		return nil, err
@@ -231,10 +229,7 @@ func (c *client) PublishDiagnostics(_ context.Context, params *protocol.PublishD
 	}
 	for _, item := range params.Diagnostics {
 		d.Items = append(d.Items, Diagnostic{
-			Range: Range{
-				Start: Position{Line: item.Range.Start.Line, Character: item.Range.Start.Character},
-				End:   Position{Line: item.Range.End.Line, Character: item.Range.End.Character},
-			},
+			Range:    rangeFrom(item.Range),
 			Severity: Severity(item.Severity),
 			Message:  diagnosticMessage(item.Message),
 		})
@@ -245,8 +240,8 @@ func (c *client) PublishDiagnostics(_ context.Context, params *protocol.PublishD
 	return nil
 }
 
-// diagnosticMessage flattens a diagnostic's message: a string, or the text
-// of markup (the generated type names the string-or-markup union after a
+// diagnosticMessage flattens a diagnostic's message or a completion item's
+// documentation: a string, or the text of markup (the generated type names the string-or-markup union after a
 // feature that shares it).
 func diagnosticMessage(value protocol.InlayHintTooltip) string {
 	switch message := value.(type) {

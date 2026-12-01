@@ -3,6 +3,8 @@ package lsp
 import (
 	"unicode/utf16"
 	"unicode/utf8"
+
+	"github.com/lunguini/penne/internal/buffer"
 )
 
 // Position and Range use LSP's zero-based coordinates: a line, and a
@@ -64,6 +66,29 @@ func ByteColumnIn(lines []string, p Position) int {
 	}
 	line := min(int(p.Line), len(lines)-1)
 	return ByteColumn(lines[line], p.Character)
+}
+
+// TextPosition is the LSP position of a byte position in text (a line past
+// the text is its last).
+func TextPosition(text buffer.Text, p buffer.Pos) Position {
+	if text.Lines() == 0 {
+		return Position{}
+	}
+	line := min(max(p.Line, 0), text.Lines()-1)
+	return Position{Line: uint32(line), Character: UTF16Column(text.Line(line), p.Col)}
+}
+
+// TextPos is the byte position of p in text (a position past the text is
+// its end).
+func TextPos(text buffer.Text, p Position) buffer.Pos {
+	if text.Lines() == 0 {
+		return buffer.Pos{}
+	}
+	if int(p.Line) >= text.Lines() {
+		last := text.Lines() - 1
+		return buffer.Pos{Line: last, Col: len(text.Line(last))}
+	}
+	return buffer.Pos{Line: int(p.Line), Col: ByteColumn(text.Line(int(p.Line)), p.Character)}
 }
 
 // clampRuneBoundary moves at onto the first byte of the rune it is in.

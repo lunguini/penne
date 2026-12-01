@@ -1,7 +1,7 @@
 // Package lsp is Penne's Language Server Protocol client: it starts one
 // server process per (workspace root, language), keeps the server's copy of
 // the shown documents current (open, incremental change, save, close),
-// relays its diagnostics, and fetches semantic tokens. Everything here runs
+// relays its diagnostics, and fetches semantic tokens and completions. Everything here runs
 // off the app loop: callers hand over immutable document snapshots and
 // version numbers, and events come back through the callback Run is given.
 package lsp
@@ -392,6 +392,17 @@ func (s *Service) flush(ctx context.Context, c *client, opened map[string]*synce
 // has synced version of it (so the answer is about that text). It waits for
 // the sync, and for a server that is starting, until ctx is done.
 func (s *Service) SemanticTokens(ctx context.Context, uri string, r Range, version int32) ([]Token, error) {
+	c, err := s.whenSynced(ctx, uri, version)
+	if err != nil {
+		return nil, err
+	}
+	return c.semanticTokens(ctx, uri, r)
+}
+
+// whenSynced is the running server's client once it has synced version of
+// the document, so a request is about that text; it waits for the sync,
+// and for a server that is starting, until ctx is done.
+func (s *Service) whenSynced(ctx context.Context, uri string, version int32) (*client, error) {
 	for {
 		s.mu.Lock()
 		c, synced, stopped, changed := s.client, s.synced[uri], s.stopped, s.changed
@@ -400,7 +411,7 @@ func (s *Service) SemanticTokens(ctx context.Context, uri string, r Range, versi
 			return nil, ErrStopped
 		}
 		if c != nil && synced >= version {
-			return c.semanticTokens(ctx, uri, r)
+			return c, nil
 		}
 		select {
 		case <-ctx.Done():
@@ -410,8 +421,8 @@ func (s *Service) SemanticTokens(ctx context.Context, uri string, r Range, versi
 	}
 }
 
-// markSynced records the version the server has, so token requests for it
-// go through.
+// markSynced records the version the server has, so requests for it go
+// through.
 func (s *Service) markSynced(uri string, version int32) {
 	s.mu.Lock()
 	s.synced[uri] = version

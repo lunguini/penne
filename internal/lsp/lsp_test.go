@@ -144,10 +144,6 @@ func TestChangeBetweenAppliesToTheServersText(t *testing.T) {
 	}
 }
 
-func fromProtocol(r protocol.Range) Range {
-	return Range{Start: Position{Line: r.Start.Line, Character: r.Start.Character}, End: Position{Line: r.End.Line, Character: r.End.Character}}
-}
-
 // applyChange is what a server does with an incremental change.
 func applyChange(text string, c Change) string {
 	lines := strings.Split(text, "\n")
@@ -347,7 +343,7 @@ func TestServiceSyncsDocumentsOverPipes(t *testing.T) {
 		if !ok || change.TextDocument.Version < 3 {
 			t.Fatalf("didChange #%d = %+v (%T)", n, change.TextDocument, change.ContentChanges[0])
 		}
-		text = applyChange(text, Change{Range: fromProtocol(partial.Range), Text: partial.Text})
+		text = applyChange(text, Change{Range: rangeFrom(partial.Range), Text: partial.Text})
 		if change.TextDocument.Version == 4 {
 			break
 		}

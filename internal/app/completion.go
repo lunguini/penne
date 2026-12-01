@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 	"unicode"
 	"unicode/utf8"
 
@@ -66,17 +67,24 @@ type completion struct {
 
 // completionSources are the sources asked for f's suggestions, in order;
 // their answers are joined.
+// When f's language has a running server that completes, it alone
+// answers; the words fallback stands in for a missing one.
 func (s *State) completionSources(f *openFile) []completionSource {
-	// The language server's source goes here: when f's language has a
-	// running server, it alone answers (the words fallback only stands in
-	// for a missing one).
+	if src, ok := s.serverCompletion(f); ok {
+		return []completionSource{src}
+	}
 	return []completionSource{s.wordsSource(f)}
 }
 
+// completionTimeout bounds a request: a server that never answers (or
+// never gets the version asked about) closes no popup but stops waiting.
+const completionTimeout = 5 * time.Second
+
 // completionTriggers are the characters that ask f's sources as they are
-// typed (with Show suggestions as you type), besides word characters.
-func (s *State) completionTriggers(*openFile) string {
-	return "" // the language server's trigger characters go here
+// typed (with Show suggestions as you type), besides word characters: the
+// language server's.
+func (s *State) completionTriggers(f *openFile) string {
+	return string(s.serverTriggers(f))
 }
 
 // wordRune is a character of a word: a letter, a digit or '_'.
@@ -125,9 +133,11 @@ func (s *State) askCompletion(manual bool, trigger rune, fx flatte.Effects[State
 	c.prefix, c.pending = line[start.Col:cur.Col], true
 	c.seq++
 	seq := c.seq
+	sources := s.completionSources(f.openFile) // first: a server's source hands it the latest text and version
 	req := completionRequest{path: f.path, lang: f.lang, text: f.doc.Text(), version: f.lspVersion, pos: cur, manual: manual, trigger: trigger}
-	sources := s.completionSources(f.openFile)
 	flatte.Latest(fx, "completion", func(ctx context.Context) (completionList, error) {
+		ctx, cancel := context.WithTimeout(ctx, completionTimeout)
+		defer cancel()
 		return askSources(ctx, sources, req)
 	}, func(s *State, l completionList, err error) {
 		s.completionAnswered(seq, l, err)

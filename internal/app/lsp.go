@@ -191,13 +191,19 @@ func (s *State) syncLanguage(fx flatte.Effects[State]) {
 			forgetLanguage(f) // opened again: nothing from before applies
 			s.servers.docs[path] = languageDoc{file: f, lang: f.lang}
 		}
-		if f.lspVersion == 0 || f.lspDocVersion != f.doc.Version() {
-			f.lspVersion++
-			f.lspDocVersion = f.doc.Version()
-			svc.service.Sync(s.fileURI(path), f.lang, f.doc.Text(), f.lspVersion)
-		}
+		s.syncLanguageText(svc, f)
 	}
 	s.languageTokensLater(fx)
+}
+
+// syncLanguageText hands the server f's text when it changed since the
+// last version it was given.
+func (s *State) syncLanguageText(svc *languageService, f *openFile) {
+	if f.lspVersion == 0 || f.lspDocVersion != f.doc.Version() {
+		f.lspVersion++
+		f.lspDocVersion = f.doc.Version()
+		svc.service.Sync(s.fileURI(f.path), f.lang, f.doc.Text(), f.lspVersion)
+	}
 }
 
 // forgetLanguage drops what a server said about a file it no longer has.
