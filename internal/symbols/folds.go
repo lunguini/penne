@@ -5,12 +5,15 @@ import (
 	"strings"
 
 	"github.com/odvcencio/gotreesitter"
+
+	"github.com/lunguini/penne/internal/editor"
 )
 
-// Fold is a range of lines a fold can hide: Start is its first line, which
-// stays visible, and the lines after it through End are hidden. A fold
-// whose End is Start hides nothing and is never reported.
-type Fold struct{ Start, End int }
+// Fold is a range of lines a fold can hide, the editor's own type: Start is
+// its first line, which stays visible, and the lines after it through End
+// are hidden. A fold whose End is Start hides nothing and is never
+// reported.
+type Fold = editor.Fold
 
 // Structure is what one parse of a file gives: its definitions and the
 // ranges a fold can hide.
@@ -72,7 +75,7 @@ func foldables(root *gotreesitter.Node, lang *gotreesitter.Language, source []by
 	commentRuns(comments, add)
 	var folds []Fold
 	for start, end := range byStart {
-		folds = append(folds, Fold{start, end})
+		folds = append(folds, Fold{Start: start, End: end})
 	}
 	sort.Slice(folds, func(i, j int) bool {
 		if folds[i].Start != folds[j].Start {

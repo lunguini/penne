@@ -121,7 +121,7 @@ func (s *State) parseStructure(f *openFile, fx flatte.Effects[State]) {
 
 // setParsed takes a parse of version.
 func (c *structureCache) setParsed(st symbols.Structure, version uint64) {
-	c.symbols, c.folds = st.Symbols, toEditorFolds(st.Folds)
+	c.symbols, c.folds = st.Symbols, st.Folds
 	c.version, c.loaded, c.ready, c.pending = version, true, true, false
 }
 
@@ -177,12 +177,4 @@ func (s *State) loadStructureSync() {
 		return
 	}
 	f.structure.setParsed(symbols.Inspect(f.lang, f.doc.Text().String()), f.doc.Version())
-}
-
-func toEditorFolds(folds []symbols.Fold) []editor.Fold {
-	out := make([]editor.Fold, len(folds))
-	for i, f := range folds {
-		out[i] = editor.Fold{Start: f.Start, End: f.End}
-	}
-	return out
 }
