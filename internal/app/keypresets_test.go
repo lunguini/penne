@@ -39,12 +39,12 @@ func TestPresetsMatchTheirEditors(t *testing.T) {
 		{"intellij", mToggleTerm, []string{"⌥F12"}},
 		{"intellij", mChangedFiles, []string{"⌘9", "⌥9"}},
 		{"intellij", mShowChanges, []string{"⌘D", "⌥D", "⌃D"}},
-		{"intellij", mFold, []string{"⌘-", "⌃⌥["}},
-		{"intellij", mUnfold, []string{"⌘=", "⌃⌥]"}},
-		{"intellij", mFoldAll, []string{"⇧⌘-", "⌥⇧-"}},
-		{"intellij", mUnfoldAll, []string{"⇧⌘=", "⌥⇧="}},
+		{"intellij", mFold, []string{"⌥⌘[", "⌃⌥["}},
+		{"intellij", mUnfold, []string{"⌥⌘]", "⌃⌥]"}},
+		{"intellij", mFoldAll, []string{"⌥⇧⌘[", "⌥⇧-"}},
+		{"intellij", mUnfoldAll, []string{"⌥⇧⌘]", "⌥⇧="}},
 		{"intellij", mToggleOutline, []string{"⌘7", "⌥7"}},
-		{"intellij", mZoomIn, []string{"⌃="}},
+		{"intellij", mZoomIn, []string{"⌘=", "⇧⌘=", "⌃="}},
 		{"", mNextChange, []string{"⌥⇧⌘]", "F7"}},
 		{"", mFold, []string{"⌥⌘[", "⌃⌥["}},
 		{"vscode", mFold, []string{"⌥⌘[", "⌃⌥["}},
@@ -176,5 +176,34 @@ func TestTooltipsShowTheBoundChord(t *testing.T) {
 	}
 	if got := s.tip("Choose language", mLanguage); got != "Choose language  ⌘K, M" {
 		t.Errorf("a sequence's tip %q", got)
+	}
+}
+
+// The user zooms the code text with ⌘= (⌘+) and ⌘- in every keymap: a
+// preset may add chords but never takes these (IntelliJ's ⌘- and ⌘= fold
+// there; Penne keeps them for the zoom).
+func TestEveryKeymapZoomsWithCmdPlusAndMinus(t *testing.T) {
+	t.Parallel()
+	s := testState(t, t.TempDir())
+	for _, p := range presets {
+		s.settings.cfg.Keymap.Preset = p.id
+		s.resolveKeys()
+		zoomIn, zoomOut, reset := cmdKey('='), cmdKey('-'), cmdKey('0')
+		if p.swap { // a keyboard without ⌘ zooms with Ctrl
+			for _, k := range []*flatte.KeyEvent{&zoomIn, &zoomOut, &reset} {
+				k.Mod = flatte.ModCtrl
+			}
+		}
+		for id, k := range map[string]flatte.KeyEvent{mZoomIn: zoomIn, mZoomOut: zoomOut, mZoomReset: reset} {
+			if got := s.lookup(k, anywhere); got != id {
+				t.Errorf("preset %q: %s runs %q, want %s", p.id, keyLabel(k), got, id)
+			}
+		}
+		if p.swap {
+			continue
+		}
+		if got := s.lookup(cmdKey('+', flatte.ModShift), anywhere); got != mZoomIn {
+			t.Errorf("preset %q: ⇧⌘+ runs %q", p.id, got)
+		}
 	}
 }

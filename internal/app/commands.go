@@ -239,8 +239,8 @@ var presets = []preset{
 	// IntelliJ IDEA's macOS keymap: ⇧⌘A finds an action, ⇧⌘O a file, ⌘R
 	// replaces, ⌃G adds the next occurrence, ⇧⌘C copies the path, ⌘D shows
 	// the diff, ⌃⌥⇧↓ and ⌃⌥⇧↑ (F7 and ⇧F7 in a diff) step between
-	// changes, ⌘- and ⌘= fold, ⌘1, ⌘7, ⌘9 and ⌥F12 are the files, the
-	// structure, the changes and the terminal.
+	// changes, ⌘1, ⌘7, ⌘9 and ⌥F12 are the files, the structure, the
+	// changes and the terminal.
 	{id: "intellij", label: "IntelliJ IDEA (macOS)", chords: map[string][]string{
 		mCommandPalette: {"cmd+shift+a", "ctrl+shift+a"},
 		mReplace:        {"cmd+r", "ctrl+r"},
@@ -256,14 +256,12 @@ var presets = []preset{
 		mPrevChange:     {"ctrl+alt+shift+up", "shift+f7"},
 		mToggleTerm:     {"alt+f12"},
 		mShowChanges:    {"cmd+d", "alt+d", "ctrl+d"},
-		// Collapse and Expand are ⌘- and ⌘= (⇧ for all); the IDE's zoom has
-		// no default, so the zoom keeps the Ctrl chords.
-		mFold:          {"cmd+-", "ctrl+alt+["},
-		mUnfold:        {"cmd+=", "ctrl+alt+]"},
-		mFoldAll:       {"cmd+shift+-", "alt+shift+-"},
-		mUnfoldAll:     {"cmd+shift+=", "alt+shift+="},
-		mZoomIn:        {"ctrl+="},
-		mZoomOut:       {"ctrl+-"},
+		// IntelliJ collapses and expands with ⌘- and ⌘= (⇧ for all), but
+		// the user asked for ⌘+ and ⌘- to zoom the text in every keymap:
+		// folding keeps Penne's ⌥⌘[ and ⌥⌘], and all of it adds ⇧ (free
+		// here, as changes step with ⌃⌥⇧↓ and ⌃⌥⇧↑).
+		mFoldAll:       {"cmd+alt+shift+[", "alt+shift+-"},
+		mUnfoldAll:     {"cmd+alt+shift+]", "alt+shift+="},
 		mToggleOutline: {"cmd+7", "alt+7"}, // the Structure tool window (Alt+7 on Linux)
 	}},
 	// VS Code's macOS keymap: ⌘D adds the next occurrence, F1 is the
