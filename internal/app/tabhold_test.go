@@ -35,7 +35,7 @@ func TestClosingTabsWithoutMoving(t *testing.T) {
 		if s.tabsCrowded() != crowded {
 			t.Fatalf("crowded %v", s.tabsCrowded())
 		}
-		clickTab := s.tabRects[n-5]
+		clickTab := tabRects(s)[n-5]
 		x, y := clickTab.X+clickTab.W-3, clickTab.Y // the close action, a step in from the edge
 		for k := range 4 {                          // the one there, then the next ones
 			clickXY(d, x, y)
@@ -83,7 +83,7 @@ func TestHeldTabsLetGo(t *testing.T) {
 		"press":  func() { clickXY(d, s.editorBody.X+5, s.editorBody.Y+1) },
 	} {
 		openAll(t, d, "a.txt", "b.txt", "c.txt")
-		r := s.tabRects[0]
+		r := tabRects(s)[0]
 		clickXY(d, r.X+r.W-2, r.Y)
 		if s.activePane().tabScroll.hold == nil {
 			t.Fatalf("%s: not held", name)

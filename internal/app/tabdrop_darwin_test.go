@@ -58,7 +58,10 @@ func TestTabDropSnapshots(t *testing.T) {
 	for _, kind := range []string{"left", "right", "top", "bottom", "strip"} {
 		t.Run(kind, func(t *testing.T) {
 			img := tabDropSnapshot(t, tabDropSnapshotState(t, kind), cols, rows)
-			box := changeBox(t, ghost, img)
+			// Faint changes are not the preview: a glyph cut at a fractional
+			// clip edge rasterizes a little differently (up to ~22/255 seen)
+			// when the frame holds other ops, with the same layout.
+			box := changeBoxOver(t, ghost, img, 32)
 			if box.Empty() {
 				t.Fatalf("%s drew nothing", kind)
 			}
@@ -67,14 +70,14 @@ func TestTabDropSnapshots(t *testing.T) {
 			}
 			want := pane
 			switch kind {
-			case "left":
-				want.Max.X = pane.Min.X + pane.Dx()/2
+			case "left": // a pixel of slack: the half may end mid-pixel
+				want.Max.X = pane.Min.X + pane.Dx()/2 + 1
 			case "right":
-				want.Min.X = pane.Min.X + pane.Dx()/2
+				want.Min.X = pane.Min.X + pane.Dx()/2 - 1
 			case "top":
-				want.Max.Y = pane.Min.Y + pane.Dy()/2
+				want.Max.Y = pane.Min.Y + pane.Dy()/2 + 1
 			case "bottom":
-				want.Min.Y = pane.Min.Y + pane.Dy()/2
+				want.Min.Y = pane.Min.Y + pane.Dy()/2 - 1
 			case "strip":
 				if box.Dx() > 20 || box.Dy() > 100 {
 					t.Fatalf("the insertion line is %v, want a thin bar", box)
@@ -96,14 +99,14 @@ func TestTabDropSnapshots(t *testing.T) {
 			if kind != "strip" {
 				other := pane
 				switch kind {
-				case "left":
-					other.Min.X = pane.Min.X + pane.Dx()/2
+				case "left": // past the pixel the halves may share
+					other.Min.X = pane.Min.X + pane.Dx()/2 + 1
 				case "right":
-					other.Max.X = pane.Min.X + pane.Dx()/2
+					other.Max.X = pane.Min.X + pane.Dx()/2 - 1
 				case "top":
-					other.Min.Y = pane.Min.Y + pane.Dy()/2
+					other.Min.Y = pane.Min.Y + pane.Dy()/2 + 1
 				case "bottom":
-					other.Max.Y = pane.Min.Y + pane.Dy()/2
+					other.Max.Y = pane.Min.Y + pane.Dy()/2 - 1
 				}
 				if n := changedIn(ghost, img, other); n > 50 {
 					t.Fatalf("%s changed %d pixels in the other half %v", kind, n, other)
@@ -116,11 +119,18 @@ func TestTabDropSnapshots(t *testing.T) {
 // changeBox is the bounding box of the pixels that differ between a and b.
 func changeBox(t *testing.T, a, b image.Image) image.Rectangle {
 	t.Helper()
+	return changeBoxOver(t, a, b, 0)
+}
+
+// changeBoxOver is changeBox for pixels whose channels differ by more than
+// tol (of 255).
+func changeBoxOver(t *testing.T, a, b image.Image, tol int) image.Rectangle {
+	t.Helper()
 	ab := a.Bounds()
 	box := image.Rectangle{}
 	for y := ab.Min.Y; y < ab.Max.Y; y++ {
 		for x := ab.Min.X; x < ab.Max.X; x++ {
-			if !differs(a, b, x, y) {
+			if !differsBy(a, b, x, y, tol) {
 				continue
 			}
 			if box.Empty() {
@@ -176,10 +186,19 @@ func rgbaAt(img image.Image, x, y int) [3]int {
 	return [3]int{int(r >> 8), int(g >> 8), int(b >> 8)}
 }
 
-func differs(a, b image.Image, x, y int) bool {
+func differs(a, b image.Image, x, y int) bool { return differsBy(a, b, x, y, 0) }
+
+// differsBy reports a channel of the pixel at x, y differing by more than
+// tol (of 255).
+func differsBy(a, b image.Image, x, y, tol int) bool {
 	r1, g1, b1, a1 := a.At(x, y).RGBA()
 	r2, g2, b2, a2 := b.At(x, y).RGBA()
-	return r1 != r2 || g1 != g2 || b1 != b2 || a1 != a2
+	for _, d := range [4]int{int(r1>>8) - int(r2>>8), int(g1>>8) - int(g2>>8), int(b1>>8) - int(b2>>8), int(a1>>8) - int(a2>>8)} {
+		if d > tol || -d > tol {
+			return true
+		}
+	}
+	return false
 }
 
 // colorsIn is how many colors img shows inside r, sampling every step.

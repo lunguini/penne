@@ -70,7 +70,6 @@ type State struct {
 	// strip's ID: points (tabPoints) or cells.
 	stripTabs  map[string][]float64
 	tabPoints  bool
-	tabRects   []layout.Rect                   // the active pane's tabs, from the last layout
 	treeWheel  float64                         // trackpad scrolling over the tree not yet a whole row
 	treeFrac   float64                         // and how far past its top row the tree is, 0 ≤ treeFrac < 1 (a window)
 	treeRowPts float64                         // a tree row's height in points (a window)
@@ -473,7 +472,6 @@ func (s *State) adoptLayout(rects map[string]layout.Rect, points map[string]layo
 			s.splitRects[id] = r
 		}
 	}
-	s.tabRects = s.tabRects[:0]
 	for i, pane := range s.panes {
 		prefix := paneID(i)
 		if i == s.pane {
@@ -483,9 +481,6 @@ func (s *State) adoptLayout(rects map[string]layout.Rect, points map[string]layo
 			id := prefix + tabPrefix + strconv.Itoa(j)
 			if r, ok := rects[id]; ok {
 				s.rects[id] = r
-				if i == s.pane {
-					s.tabRects = append(s.tabRects, r)
-				}
 			}
 		}
 		for _, id := range []string{prefix + idTabs + ".view", prefix + idTabs + ".content"} {

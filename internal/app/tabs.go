@@ -275,8 +275,7 @@ func (s *State) tabClick(m flatte.MouseEvent, fx flatte.Effects[State]) bool {
 			s.reveal(tab.path)
 		}
 		x, y := m.Point()
-		label, _ := s.tabFace(tab, s.activeTabs())
-		s.tabDrag = tabDrag{at: i, rect: m.TargetRect, x: x, y: y, label: label}
+		s.tabDrag = tabDrag{at: i, rect: m.TargetRect, x: x, y: y}
 		s.tabDrag.hold.press(m, moveDragThreshold)
 	}
 	return true
@@ -298,9 +297,8 @@ func (s *State) mouseTab(m flatte.MouseEvent, fx flatte.Effects[State]) bool {
 type tabDrag struct {
 	hold   pointerHold
 	at     int
-	rect   layout.Rect // the tab at press: the ghost's size
-	x, y   float64     // the pointer, in cells
-	label  string
+	rect   layout.Rect   // the tab at press: the ghost's size
+	x, y   float64       // the pointer, in cells
 	settle *flatte.Scope // the wait for the split preview
 }
 
@@ -384,6 +382,10 @@ func (v paneView) tabStripLayout(g bool, hold *tabHold) layout.Node {
 	strip := kit.Tabs{ID: v.id(idTabs), Active: -1, AutoFill: hold == nil, Unfocused: !v.focused(), Scroll: hold != nil, Offset: v.pane.tabScroll.off, Ground: v.state.paneFill(), Plain: g}
 	if hold != nil {
 		strip.Held = hold.cols
+	}
+	if d := s.drop; s.tabDrag.hold.moved && d.zone == dropStrip && d.pane == v.index {
+		slot := d.slot
+		strip.InsertAt = &slot // the dragged tab's insertion line
 	}
 	for i, t := range v.pane.tabs {
 		if s.tabHidden(t) {

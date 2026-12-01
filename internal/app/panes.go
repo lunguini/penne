@@ -341,7 +341,6 @@ func (s *State) addPane(at int, v paneState, down, before bool) {
 		f.openFile.doc.Checkpoint()
 	}
 	s.clampScroll()
-	s.tabRects = nil
 	s.focus.Select(int(PaneEditor))
 	s.lastEditorView = s.activePane().viewID
 	s.lastEditorPath = s.activePane().shownPath()
@@ -378,7 +377,6 @@ func (s *State) activatePane(i int) {
 		f.openFile.doc.Checkpoint()
 	}
 	s.clampScroll()
-	s.tabRects = nil // the other pane's; this one's come with the next layout
 }
 
 // activateNth makes the nth pane in reading order active (⌘1 … ⌘4).
@@ -421,7 +419,6 @@ func (s *State) closeActivePane() {
 		f.openFile.doc.Checkpoint()
 	}
 	s.clampScroll()
-	s.tabRects = nil
 	if len(s.panes) == 1 {
 		s.pane = 0
 	}

@@ -279,12 +279,12 @@ func TestTabStripScrolls(t *testing.T) {
 	openAll(t, d, names...)
 	s := d.State()
 	inView := func(i int) bool {
-		v, r := s.rects[idTabs+".view"], s.tabRects[i]
+		v, r := s.rects[idTabs+".view"], tabRects(s)[i]
 		return r.X >= v.X && r.X+r.W <= v.X+v.W
 	}
 	d.Settle()
-	if !inView(11) || inView(0) || s.tabRects[3].W < 16 {
-		t.Fatalf("last in view %v, first %v, a tab is %d wide", inView(11), inView(0), s.tabRects[3].W)
+	if !inView(11) || inView(0) || tabRects(s)[3].W < 16 {
+		t.Fatalf("last in view %v, first %v, a tab is %d wide", inView(11), inView(0), tabRects(s)[3].W)
 	}
 	d.Send(flatte.MouseEvent{X: s.rects[idTabs+".view"].X + 2, Y: s.rects[idTabs+".view"].Y, Button: flatte.MouseWheelLeft, Action: flatte.MousePress})
 	d.Settle()

@@ -11,7 +11,7 @@ import (
 // tabRect is tab i's rect in the last frame.
 func tabRect(t *testing.T, d *flatest.Driver[State], i int) layout.Rect {
 	t.Helper()
-	rs := d.State().tabRects
+	rs := tabRects(d.State())
 	if i >= len(rs) {
 		t.Fatalf("no tab %d in the frame", i)
 	}

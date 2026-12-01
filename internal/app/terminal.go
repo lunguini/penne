@@ -175,7 +175,6 @@ func (s *State) toggleTerminalFocus(fx flatte.Effects[State]) {
 			s.lastEditorView = pane.viewID
 			s.lastEditorPath = pane.shownPath()
 			s.focus.Select(int(PaneEditor))
-			s.tabRects = nil
 			return
 		}
 		s.focus.Select(int(PaneTree))
@@ -523,7 +522,6 @@ func (s *State) closeTerminal(i int, forget bool) {
 		t.cur = 0
 		s.hideTerminal()
 	}
-	s.tabRects = nil
 }
 
 // pointFor is how long a pointed-at terminal stands out.

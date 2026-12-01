@@ -750,3 +750,6 @@ func termHeaderHandle(t *testing.T, d *flatest.Driver[State]) (int, int) {
 	t.Fatalf("no bare header to drag %+v", header)
 	return 0, 0
 }
+
+// tabRects is the active pane's shown tabs in the last layout.
+func tabRects(s *State) []layout.Rect { return s.visibleTabRects(s.pane) }

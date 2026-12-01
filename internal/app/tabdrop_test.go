@@ -32,7 +32,7 @@ func TestTabDropZoneDoesNotFlickerAtTheEdge(t *testing.T) {
 	d.Send(cmdChord('\\')) // pane 0: a b c; pane 1: a clone
 	d.Send(cmdChord('1'))
 	d.Settle()
-	tab := s.tabRects[1]
+	tab := tabRects(s)[1]
 	right := s.splitRects[splitBoxPrefix+"r.1"]
 	y := right.Y + right.H/2
 	dragTo(t, d, tab, right.X+right.W-4, y)
@@ -64,13 +64,20 @@ func TestTabDropStaysOnTheStripNearItsEdge(t *testing.T) {
 	s := d.State()
 	d.Settle()
 	strip := s.rects[idTabs]
-	tab := s.tabRects[0]
+	tab := tabRects(s)[0]
 	if strip.H <= 0 {
 		t.Fatalf("no strip: %+v", strip)
 	}
 	dragTo(t, d, tab, tab.X+3, tab.Y) // on the strip: an insertion slot
 	if s.drop.zone != dropStrip {
 		t.Fatalf("on the strip: %+v", s.drop)
+	}
+	insertLine := func() bool { // the strip's own, laid out in this frame
+		_, ok := layout.Compose(View(s, flatte.RenderContext{Width: 160, Height: 50}).Root, 160, 50).Rects[idTabs+".insert"]
+		return ok
+	}
+	if !insertLine() {
+		t.Fatal("no insertion line in the strip")
 	}
 	d.Send(flatte.MouseEvent{X: tab.X + 1, Y: strip.Y - 1, Button: flatte.MouseLeft, Action: flatte.MouseMotion})
 	d.Settle()
@@ -87,6 +94,9 @@ func TestTabDropStaysOnTheStripNearItsEdge(t *testing.T) {
 	if s.drop.zone == dropStrip {
 		t.Fatalf("four cells above the strip is still the strip: %+v", s.drop)
 	}
+	if insertLine() {
+		t.Fatal("the insertion line stayed after leaving the strip")
+	}
 	d.Send(flatte.MouseEvent{X: tab.X + 1, Y: strip.Y - 4, Action: flatte.MouseRelease})
 	d.Settle()
 }
@@ -100,7 +110,7 @@ func TestTabDropSlotFollowsWithoutAFrame(t *testing.T) {
 	openAll(t, d, "a.txt", "b.txt", "c.txt")
 	s := d.State()
 	d.Settle()
-	r := append([]layout.Rect(nil), s.tabRects...)
+	r := tabRects(s)
 	if len(r) != 3 {
 		t.Fatalf("tabs: %s", tabPaths(s))
 	}
@@ -126,7 +136,7 @@ func TestTabDropKeepsItsPaneAtTheBorder(t *testing.T) {
 	d.Send(cmdChord('\\'))
 	d.Send(cmdChord('1'))
 	d.Settle()
-	tab := s.tabRects[1]
+	tab := tabRects(s)[1]
 	right := s.splitRects[splitBoxPrefix+"r.1"]
 	y := right.Y + right.H/2
 	dragTo(t, d, tab, right.X+1, y)
@@ -152,7 +162,7 @@ func TestEscCancelsATabDrag(t *testing.T) {
 	openAll(t, d, "a.txt", "b.txt", "c.txt")
 	s := d.State()
 	area := s.splitRects[splitBoxPrefix+"r"]
-	tab := s.tabRects[1]
+	tab := tabRects(s)[1]
 	dragTo(t, d, tab, area.X+area.W-2, area.Y+area.H/2)
 	if s.drop.zone == dropNone {
 		t.Fatal("the drag did not reach a split zone")
@@ -191,7 +201,7 @@ func TestTabDroppedOnAnotherStripInsertsThere(t *testing.T) {
 	if len(s.panes) != 2 || len(s.panes[1].tabs) != 2 {
 		t.Fatalf("panes %d, pane 1 tabs %+v", len(s.panes), s.panes[1].tabs)
 	}
-	tab := s.tabRects[1] // b.txt
+	tab := tabRects(s)[1] // b.txt
 	c := s.rects[paneID(1)+tabPrefix+"0"]
 	dd := s.rects[paneID(1)+tabPrefix+"1"]
 	x, y := (c.X+c.W+dd.X)/2, c.Y // between c.txt and d.txt
@@ -237,7 +247,7 @@ func TestTabDropPreviewSettles(t *testing.T) {
 	d.Send(cmdChord('\\'))
 	d.Send(cmdChord('1'))
 	d.Settle()
-	tab := s.tabRects[1]
+	tab := tabRects(s)[1]
 	right := s.splitRects[splitBoxPrefix+"r.1"]
 	y := right.Y + right.H/2
 	dragTo(t, d, tab, right.X+right.W-4, y)
@@ -273,7 +283,7 @@ func TestTabDropStripIsImmediate(t *testing.T) {
 	openAll(t, d, "a.txt", "b.txt")
 	s := d.State()
 	d.Settle()
-	tab := s.tabRects[0]
+	tab := tabRects(s)[0]
 	dragTo(t, d, tab, tab.X+3, tab.Y)
 	if s.drop.zone != dropStrip || !s.drop.settled {
 		t.Fatalf("slot %+v", s.drop)
@@ -291,7 +301,7 @@ func TestTabDragShowsTheClosedHand(t *testing.T) {
 	openAll(t, d, "a.txt", "b.txt")
 	s := d.State()
 	d.Settle()
-	tab := s.tabRects[0]
+	tab := tabRects(s)[0]
 	d.Send(flatte.MouseEvent{X: tab.X + 1, Y: tab.Y, Button: flatte.MouseLeft, Action: flatte.MousePress})
 	d.Settle()
 	if got := View(s, flatte.RenderContext{Width: 160, Height: 50}).Pointer; got != flatte.PointerShapeHand {

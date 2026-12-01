@@ -92,7 +92,7 @@ func TestDraggingATabSplitsAndMoves(t *testing.T) {
 	openAll(t, d, "a.txt", "b.txt", "c.txt")
 	s := d.State()
 	area := s.splitRects[splitBoxPrefix+"r"]
-	tab := s.tabRects[1] // b.txt
+	tab := tabRects(s)[1] // b.txt
 	// Onto the right edge of the editor.
 	dragFrom(d, tab.X+1, tab.Y, area.X+area.W-2, area.Y+area.H/2)
 	if len(s.panes) != 2 || s.splits.Down || s.currentFile().path != "b.txt" || tabPaths(s) != "b.txt" {
@@ -103,7 +103,7 @@ func TestDraggingATabSplitsAndMoves(t *testing.T) {
 	}
 	// b.txt back into the left pane: the right one, empty, closes.
 	leftRect := s.splitRects[splitBoxPrefix+"r.0"]
-	tab = s.tabRects[0]
+	tab = tabRects(s)[0]
 	dragFrom(d, tab.X+1, tab.Y, leftRect.X+leftRect.W/2, leftRect.Y+leftRect.H/2)
 	if s.split() || tabPaths(s) != "a.txt c.txt b.txt" || s.currentFile().path != "b.txt" {
 		t.Fatalf("dropped into the other pane: split %v, tabs %q showing %q", s.split(), tabPaths(s), s.currentFile().path)
@@ -114,7 +114,7 @@ func TestDraggingATabSplitsAndMoves(t *testing.T) {
 	openAll(t, d2, "a.txt")
 	s2 := d2.State()
 	a2 := s2.splitRects[splitBoxPrefix+"r"]
-	t2 := s2.tabRects[0]
+	t2 := tabRects(s2)[0]
 	dragFrom(d2, t2.X+1, t2.Y, a2.X+a2.W-2, a2.Y+a2.H/2)
 	if s2.split() {
 		t.Error("a lone tab split from its own pane")
@@ -140,7 +140,7 @@ func TestDroppedTabsLeaveNoPaneOnTheWelcome(t *testing.T) {
 		t.Fatalf("restored showing %q, a.txt loaded %v", s.currentFile().path, s.files["a.txt"] != nil)
 	}
 	area := s.splitRects[splitBoxPrefix+"r"]
-	tab := s.tabRects[2] // c.txt, the shown one: b.txt shows in its place
+	tab := tabRects(s)[2] // c.txt, the shown one: b.txt shows in its place
 	dragFrom(d, tab.X+1, tab.Y, area.X+area.W-2, area.Y+area.H/2)
 	if !s.split() {
 		t.Fatal("no split")

@@ -1,0 +1,22 @@
+id: no-last-frame-view
+language: go
+severity: error
+message: A view builder reads the last frame's rects; size and place in the frame you draw (Grow on an anchored overlay, kit.Tabs.InsertAt, layout.Fit). Handle may hit-test with them.
+note: the tab drop previews sized the split highlight from splitRects and placed the insertion line from tab rects, a frame late (2026-12-01).
+rule:
+  any:
+    - pattern: s.rects[$K]
+    - pattern: s.splitRects[$K]
+    - pattern: s.pointRects[$K]
+    - kind: call_expression
+      has:
+        field: function
+        regex: '^s\.(visibleTabRects|paneStripRect)$'
+  inside:
+    stopBy: end
+    any:
+      - kind: method_declaration
+      - kind: function_declaration
+    has:
+      field: result
+      regex: '^(layout\.Node|flatte\.Frame)$'

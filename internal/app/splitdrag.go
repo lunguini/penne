@@ -508,7 +508,6 @@ func (s *State) dropTab() {
 	}
 	s.pane = to
 	s.activateShownTab(to)
-	s.tabRects = nil
 }
 
 func (s *State) selectionsForTab(path string, viewID int) ([]editor.Sel, int) {

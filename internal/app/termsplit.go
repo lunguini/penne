@@ -43,7 +43,6 @@ func (s *State) showTerminal(tm *terminal) {
 	s.pane = p
 	s.terms.cur = slices.Index(s.terms.list, tm)
 	s.focus.Select(int(PaneTerminal))
-	s.tabRects = nil
 }
 
 func (s *State) ensureTerminalLeaf() int {
