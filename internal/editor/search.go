@@ -111,14 +111,14 @@ func (s *Searcher) Update(ms []Match, truncated bool, t buffer.Text, e Edit, lim
 			out := ms[:sort.Search(len(ms), func(i int) bool { return ms[i].From.Line >= last })]
 			return s.fill(slices.Clone(out), t, last, limit)
 		case last > e.To:
-			resume = last + e.Lines - (e.To - e.From + 1) // that line may have been cut short
+			resume = last + e.Delta() // that line may have been cut short
 		default:
 			resume = e.From + e.Lines // the edited lines are searched in full
 		}
 	}
 	a := sort.Search(len(ms), func(i int) bool { return ms[i].From.Line >= e.From })
 	b := sort.Search(len(ms), func(i int) bool { return ms[i].From.Line > e.To })
-	delta := e.Lines - (e.To - e.From + 1)
+	delta := e.Delta()
 	out := make([]Match, 0, len(ms)-(b-a)+e.Lines)
 	out = append(out, ms[:a]...)
 	var low []byte

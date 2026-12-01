@@ -1,0 +1,9 @@
+id: edit-delta
+language: go
+severity: error
+message: How lines move after an edit is editor.Edit's Delta and Moved (internal/editor/doc.go); don't redo the arithmetic.
+note: The delta and the before/replaced/after split were written out five times (2026-12-01).
+rule:
+  pattern: $E.Lines - ($E.To - $E.From + 1)
+ignores:
+  - internal/editor/doc.go

@@ -115,6 +115,23 @@ type Edit struct {
 	From, To, Lines int
 }
 
+// Delta is how many lines the edit added (negative: removed); a line
+// after it moves by that many.
+func (e Edit) Delta() int { return e.Lines - (e.To - e.From + 1) }
+
+// Moved is where line of the old text is in the new one: the same before
+// the edit, Delta further after it; ok is false for a line it replaced
+// (each caller decides what of its data stays there).
+func (e Edit) Moved(line int) (at int, ok bool) {
+	switch {
+	case line < e.From:
+		return line, true
+	case line > e.To:
+		return line + e.Delta(), true
+	}
+	return 0, false
+}
+
 // UnshownView is the view ID kept for a document that no pane shows.
 const UnshownView = 0
 

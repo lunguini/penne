@@ -215,16 +215,12 @@ func ShiftFolds(folds []Fold, e Edit) []Fold {
 	if e.Lines == 0 {
 		return folds
 	}
-	delta := e.Lines - (e.To - e.From + 1)
 	last := e.From + e.Lines - 1
 	move := func(line int) int {
-		switch {
-		case line > e.To:
-			return line + delta
-		case line > last:
-			return last
+		if at, ok := e.Moved(line); ok {
+			return at
 		}
-		return line
+		return min(line, last) // a replaced line that went lands on the edit's last
 	}
 	out := make([]Fold, 0, len(folds))
 	for _, f := range folds {

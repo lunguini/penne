@@ -64,14 +64,12 @@ func (d *diagnostics) edit(e editor.Edit) {
 	if e.Lines == 0 || len(d.items) == 0 {
 		return
 	}
-	delta := e.Lines - (e.To - e.From + 1)
 	out := d.items[:0]
 	for _, item := range d.items {
-		switch {
-		case item.line > e.To:
-			item.line += delta
-		case item.line > e.From:
-			continue
+		if at, ok := e.Moved(item.line); ok {
+			item.line = at
+		} else if item.line != e.From {
+			continue // only the first replaced line keeps its problems
 		}
 		out = append(out, item)
 	}
@@ -262,14 +260,11 @@ func (t *semanticTokens) edit(e editor.Edit) {
 	if e.Lines == 0 {
 		return
 	}
-	delta := e.Lines - (e.To - e.From + 1)
+	delta := e.Delta()
 	lines := map[int][]syntax.Span{}
 	for line, spans := range t.lines {
-		switch {
-		case line > e.To:
-			lines[line+delta] = spans
-		case line < e.From:
-			lines[line] = spans
+		if at, ok := e.Moved(line); ok {
+			lines[at] = spans
 		}
 	}
 	t.lines = lines
