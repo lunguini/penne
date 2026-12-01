@@ -96,6 +96,28 @@ type chordWait struct {
 	timer *flatte.Scope
 }
 
+// commandSequence is one command's two-stroke binding, with where the
+// command can run.
+type commandSequence struct {
+	id    string
+	scope scope
+	b     keyBinding
+}
+
+// sequenceIn is the first sequence, of a command that can run with pane
+// focused, that match accepts.
+func (s *State) sequenceIn(pane Pane, match func(keyBinding) bool) (commandSequence, bool) {
+	if s.settings.keys == nil {
+		s.resolveKeys()
+	}
+	for _, q := range s.settings.sequences {
+		if (q.scope != inEditor || pane == PaneEditor) && match(q.b) {
+			return q, true
+		}
+	}
+	return commandSequence{}, false
+}
+
 // startsSequence reports whether k, pressed with pane focused, begins a
 // sequence of a command that can run there. In the terminal a chord of
 // its own is the chord instead (VS Code's ⌘K clears there).
@@ -103,30 +125,15 @@ func (s *State) startsSequence(k flatte.KeyEvent, pane Pane) bool {
 	if pane == PaneTerminal && s.lookup(k, anywhere) != "" {
 		return false
 	}
-	for _, c := range commands {
-		if c.scope == inEditor && pane != PaneEditor {
-			continue
-		}
-		for _, b := range s.bindings(c.id) {
-			if b.two() && chordEq(b.first, k) {
-				return true
-			}
-		}
-	}
-	return false
+	_, ok := s.sequenceIn(pane, func(b keyBinding) bool { return chordEq(b.first, k) })
+	return ok
 }
 
 // sequencePrefix reports a chord that begins any command's sequence: a
 // menu never takes it, or the sequence could not start.
 func (s *State) sequencePrefix(k flatte.KeyEvent) bool {
-	for _, c := range commands {
-		for _, b := range s.bindings(c.id) {
-			if b.two() && chordEq(b.first, k) {
-				return true
-			}
-		}
-	}
-	return false
+	_, ok := s.sequenceIn(PaneEditor, func(b keyBinding) bool { return chordEq(b.first, k) }) // the editor allows every scope
+	return ok
 }
 
 // startSequence begins waiting for k's second stroke when k begins a
@@ -174,16 +181,9 @@ func (s *State) secondStroke(k flatte.KeyEvent, fx flatte.Effects[State]) {
 		return
 	}
 	pressed := keyBinding{first: first, then: k}
-	for _, c := range commands {
-		if c.scope == inEditor && s.focused() != PaneEditor {
-			continue
-		}
-		for _, b := range s.bindings(c.id) {
-			if b.two() && b.eq(pressed) {
-				s.menu(c.id, fx)
-				return
-			}
-		}
+	if q, ok := s.sequenceIn(s.focused(), pressed.eq); ok {
+		s.menu(q.id, fx)
+		return
 	}
 	s.notice = pressed.label() + " is not a shortcut"
 }

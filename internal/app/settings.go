@@ -118,7 +118,10 @@ type settingsState struct {
 	// alone; keyErr the first chord the settings file wrote wrong ("" none).
 	keys     map[string][]flatte.KeyEvent
 	bindings map[string][]keyBinding
-	keyErr   string
+	// sequences is every command's two-stroke bindings, in the registry's
+	// order (resolveKeys too): what a first stroke may begin.
+	sequences []commandSequence
+	keyErr    string
 	// recording is the shortcut being recorded: a command's id, or
 	// keyShortcutFind for the search; "" when none. conflict is the chord
 	// just recorded that another command has too, and that command.

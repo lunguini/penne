@@ -309,6 +309,7 @@ func (s *State) resolveKeys() {
 	p := presetOf(st.cfg.Keymap.Preset)
 	st.keys = make(map[string][]flatte.KeyEvent, len(commands))
 	st.bindings = make(map[string][]keyBinding, len(commands))
+	st.sequences = st.sequences[:0]
 	st.keyErr = ""
 	for _, c := range commands {
 		var parsed []keyBinding
@@ -338,7 +339,9 @@ func (s *State) resolveKeys() {
 				}
 			}
 			st.bindings[c.id] = append(st.bindings[c.id], b)
-			if !b.two() {
+			if b.two() {
+				st.sequences = append(st.sequences, commandSequence{id: c.id, scope: c.scope, b: b})
+			} else {
 				st.keys[c.id] = append(st.keys[c.id], b.first)
 			}
 		}
