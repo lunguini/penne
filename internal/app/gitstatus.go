@@ -4,6 +4,7 @@ import (
 	"context"
 	"path"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 
@@ -43,11 +44,16 @@ func (s *State) statusDirs() []string {
 // loadGitStatus reads, off the loop, each working tree's changed files and
 // keeps their states by tree ID, folders taking the strongest inside.
 func (s *State) loadGitStatus(fx flatte.Effects[State]) {
-	root, dirs := s.root, s.statusDirs()
-	readStatuses := s.deps.readStatuses
+	root, dirs, sections := s.root, s.statusDirs(), s.sectionDirs()
+	readStatuses, readHead := s.deps.readStatuses, s.deps.readHead
+	type status struct {
+		files    map[string]vcs.FileState
+		branches map[string]string // by section ID: the branch of a section that is a repository
+	}
 	flatte.Latest(fx, "git.status",
-		func(ctx context.Context) (map[string]vcs.FileState, error) {
-			out, seen := map[string]vcs.FileState{}, map[string]bool{}
+		func(ctx context.Context) (status, error) {
+			out := status{files: map[string]vcs.FileState{}, branches: map[string]string{}}
+			seen := map[string]bool{}
 			for _, dir := range dirs {
 				top, files, err := readStatuses(ctx, dir)
 				if err != nil || seen[top] {
@@ -55,17 +61,104 @@ func (s *State) loadGitStatus(fx flatte.Effects[State]) {
 				}
 				seen[top] = true
 				for abs, st := range files {
-					out[abs] = st
+					out.files[abs] = st
+				}
+			}
+			for id, dir := range sections {
+				if head, err := readHead(ctx, dir); err == nil && realPath(head.Top) == realPath(dir) {
+					out.branches[id] = head.Branch // one per repository: a folder inside one names none
 				}
 			}
 			return out, ctx.Err()
 		},
-		func(s *State, files map[string]vcs.FileState, err error) {
+		func(s *State, st status, err error) {
 			if err != nil || s.root != root {
 				return
 			}
-			s.gitStates = s.treeStates(files)
+			s.gitStates = s.treeStates(st.files)
+			s.sections = s.sectionInfos(st.files, st.branches)
 		})
+}
+
+// sectionInfo is what a Files section's header says of it: its branch,
+// and how many of its files changed.
+type sectionInfo struct {
+	branch  string
+	changed int
+}
+
+// sectionDirs is each section's folder by its tree ID: the workspace's and
+// each added one (none while the workspace is alone).
+func (s *State) sectionDirs() map[string]string {
+	if len(s.folders) == 0 {
+		return nil
+	}
+	out := map[string]string{rootID: s.rootAbs()}
+	for _, f := range s.folders {
+		out[f.path] = f.path
+	}
+	return out
+}
+
+// sectionInfos counts each section's changed files.
+func (s *State) sectionInfos(files map[string]vcs.FileState, branches map[string]string) map[string]sectionInfo {
+	if len(s.folders) == 0 {
+		return nil
+	}
+	out := map[string]sectionInfo{}
+	for id, b := range branches {
+		out[id] = sectionInfo{branch: b}
+	}
+	for abs := range files {
+		id := nameIn(s.root, abs)
+		section := rootID
+		if filepath.IsAbs(id) {
+			f := s.folderOf(id)
+			if f == nil {
+				continue
+			}
+			section = f.path
+		}
+		info := out[section]
+		info.changed++
+		out[section] = info
+	}
+	return out
+}
+
+// maxBranchRunes is how much of a branch's name a section header shows:
+// the folder's own name goes first.
+const maxBranchRunes = 14
+
+// shortBranch is branch cut to maxBranchRunes, its end kept (where names
+// differ: feature/…-fill).
+func shortBranch(branch string) string {
+	r := []rune(branch)
+	if len(r) <= maxBranchRunes {
+		return branch
+	}
+	return "…" + string(r[len(r)-maxBranchRunes+1:])
+}
+
+// sectionTrailing is a section header's branch and count of changed files,
+// in the row's quiet text: the names' colors already say how they changed.
+func (s *State) sectionTrailing(id string) []layout.Node {
+	info, ok := s.sections[id]
+	if !ok || !s.isSection(id) {
+		return nil
+	}
+	var out []layout.Node
+	if info.branch != "" {
+		out = append(out, layout.Label{NodeBase: layout.NodeBase{Tooltip: "On branch " + info.branch}, Text: shortBranch(info.branch), Style: subtle})
+	}
+	if info.changed > 0 {
+		tip := strconv.Itoa(info.changed) + " changed files"
+		if info.changed == 1 {
+			tip = "1 changed file"
+		}
+		out = append(out, layout.Label{NodeBase: layout.NodeBase{Tooltip: tip}, Text: strconv.Itoa(info.changed), Style: subtle})
+	}
+	return out
 }
 
 // treeStates names files' states by tree ID and gives each folder above a

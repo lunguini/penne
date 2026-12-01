@@ -400,8 +400,17 @@ func TestClickingAnAgentPointsAtItsTerminal(t *testing.T) {
 		t.Fatal("still pointing")
 	}
 	s.agents.sessions["s2"].End(time.Unix(9, 0))
-	if s.terminalOf(s.agents.sessions["s2"]) != nil || fill("s2") != 0 {
+	if s.terminalOf(s.agents.sessions["s2"]) != nil {
 		t.Error("an ended session still has a terminal")
+	}
+	// The click also selected it, for Files to follow: it stays marked
+	// until another is selected or the selection is cleared.
+	if fill("s2") == 0 {
+		t.Error("the selected session lost its mark when it ended")
+	}
+	s.selectAgent("")
+	if fill("s2") != 0 {
+		t.Error("an ended, unselected session is marked")
 	}
 }
 

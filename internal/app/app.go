@@ -95,6 +95,7 @@ type State struct {
 	ignored     map[string]bool          // tree IDs gitignore rules exclude (shown dimmed)
 	repos       map[string]bool          // tree IDs that are the top of a git repository
 	gitStates   map[string]vcs.FileState // tree IDs changed in git, folders the strongest inside
+	sections    map[string]sectionInfo   // each Files section's branch and changed files, by its tree ID
 	pending     map[string]bool          // ignored folders whose children are not read yet
 	loading     map[string]bool          // pending folders being read now
 	fileCount   int
@@ -295,7 +296,7 @@ func (s *State) rebuildTree() {
 	s.dirs, s.expandable, s.ignored, s.pending = map[string]bool{}, map[string]bool{}, map[string]bool{}, map[string]bool{}
 	s.repos = map[string]bool{}
 	s.tree.SetSticky(true) // a scrolled file's folders stay at the top
-	s.tree.SetNodes(s.rootNodes())
+	s.tree.SetNodes(s.narrowNodes(s.rootNodes()))
 	if cursor != "" {
 		s.selectTreeID(cursor)
 	}
@@ -377,6 +378,7 @@ func Handle(s *State, ev flatte.Event, fx flatte.Effects[State]) {
 	defer s.followProject(fx)                                   // the window turns to the project chosen
 	defer s.revealTabs()                                        // the shown tabs stay in view
 	defer s.syncMarkdown(fx, false)                             // rendered Markdown follows its text after pane loads
+	defer s.followTouches()                                     // Files marks the selected agent's files as they change
 	defer s.syncLanguage(fx)                                    // the language servers' documents follow the tabs and their text
 	defer s.loadPanes(fx)                                       // every pane's file loads, however it came to show
 	defer s.syncOutline(fx)                                     // the outline uses the file's symbols
@@ -676,6 +678,10 @@ func (s *State) key(k flatte.KeyEvent, fx flatte.Effects[State]) {
 		return
 	}
 	if s.renameKey(k, fx) || s.shortcut(k, fx) {
+		return
+	}
+	if s.focused() == PaneSessions && k.Key == flatte.KeyEscape && s.agents.selected != "" {
+		s.selectAgent("") // Files stops following it
 		return
 	}
 	// The editor takes keys first: Tab types a tab there. Escape steps back:

@@ -348,7 +348,11 @@ func (s *State) menu(id string, fx flatte.Effects[State]) {
 	case mBranches:
 		s.openBranches(fx)
 	case mChangedFiles:
-		s.openChanges(s.project(), "", fx)
+		session := ""
+		if sel := s.selectedSession(); s.narrowed() && sel.Detailed() {
+			session = sel.ID // only the agent's, as Files shows
+		}
+		s.openChanges(s.project(), session, fx)
 	case mNextChange:
 		s.stepChange(1)
 	case mPrevChange:

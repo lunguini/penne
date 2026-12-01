@@ -91,6 +91,10 @@ func (s *State) chromeClick(target string, fx flatte.Effects[State]) bool {
 		s.menu(mToggleAgents, fx)
 	case idAddFolder:
 		s.menu(mAddFolder, fx)
+	case idTreeNarrow:
+		s.setNarrow(!s.agents.narrow)
+	case idTreeShowAll:
+		s.setNarrow(false)
 	case idTermNew:
 		s.newTerminalHereAt(p, fx)
 	case idTermSplit:

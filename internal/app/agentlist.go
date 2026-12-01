@@ -74,6 +74,7 @@ func (s *State) agentClick(m flatte.MouseEvent, fx flatte.Effects[State]) bool {
 	}
 	if id, ok := strings.CutPrefix(m.Target, agentForgetPrefix); ok {
 		delete(a.sessions, id)
+		s.followTouches()
 		return true
 	}
 	id, ok := strings.CutPrefix(m.Target, agentPrefix)
@@ -87,6 +88,7 @@ func (s *State) agentClick(m flatte.MouseEvent, fx flatte.Effects[State]) bool {
 	case m.Clicks == 2:
 		s.renameSession(sess)
 	default:
+		s.selectAgent(sess.ID) // Files follows it
 		s.showSession(sess, fx)
 	}
 	return true
@@ -367,7 +369,13 @@ func (s *State) agentRow(sess *agent.Session, g bool) layout.Node {
 		tip += "  (double-click to rename)"
 	}
 	nb := layout.NodeBase{ID: agentPrefix + sess.ID, Tooltip: tip, Box: layout.Box{Interactive: true, Round: true}}
-	if tm != nil && s.terms.open && tm == s.terms.current() {
+	switch {
+	case s.agents.selected == sess.ID: // the one Files follows
+		nb.Box.Fill = layout.FillSelectionInactive
+		if s.focused() == PaneSessions {
+			nb.Box.Fill = layout.FillSelection
+		}
+	case s.agents.selected == "" && tm != nil && s.terms.open && tm == s.terms.current():
 		nb.Box.Fill = layout.FillSelectionInactive
 	}
 	if g { // the same space above and below, inside the hover highlight
@@ -458,7 +466,7 @@ func (s *State) agentPlaces(sess *agent.Session) []layout.Node {
 	}
 	var out []layout.Node
 	for i, p := range places {
-		where := filepath.Base(p.Top)
+		where := s.placeName(p.Top) // as Files names its folder
 		if p.Branch != "" {
 			where += " · " + p.Branch
 		}

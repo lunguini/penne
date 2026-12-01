@@ -97,6 +97,12 @@ func applyTestDeps(t testing.TB, s *State, options ...testOption) {
 		}
 		return vcs.Statuses(ctx, path)
 	}
+	s.deps.readHead = func(ctx context.Context, path string) (vcs.BranchState, error) {
+		if !testPath(path) {
+			return vcs.BranchState{}, vcs.ErrNoRepo
+		}
+		return vcs.Head(ctx, path)
+	}
 	s.deps.moveToTrash = func(string, string) error { return errors.New("trash is disabled in tests") }
 	s.deps.lspServer = func(string) (lsp.Server, bool) { return lsp.Server{}, false } // no server unless a test brings one
 	s.deps.lspFind = func(string) (string, bool) { return "", false }

@@ -332,10 +332,15 @@ func (s *State) treePane(frameW int, g bool) layout.Node {
 	default:
 		rows = s.treeRowNodes(g, focused)
 	}
+	if s.narrowed() {
+		rows = append([]layout.Node{s.narrowNote()}, rows...)
+	}
+	actions := []layout.Node{kit.Action{ID: idAddFolder, Icon: layout.IconPlus, Glyph: "+", Tooltip: "Add a folder of another project"}.Layout()}
+	if narrow := s.narrowAction(); narrow != nil {
+		actions = append([]layout.Node{narrow}, actions...)
+	}
 	return layout.Col{NodeBase: layout.NodeBase{ID: idTreePane, W: w, Box: s.paneBox()}, Children: []layout.Node{
-		kit.PaneHeader{Title: s.filesTitle(), Bare: true, Active: focused, Actions: []layout.Node{
-			kit.Action{ID: idAddFolder, Icon: layout.IconPlus, Glyph: "+", Tooltip: "Add a folder of another project"}.Layout(),
-		}}.Layout(),
+		kit.PaneHeader{Title: s.filesTitle(), Bare: true, Active: focused, Actions: actions}.Layout(),
 		layout.Col{NodeBase: layout.NodeBase{ID: idTreeBody, W: layout.Grow(1), H: layout.Grow(1), PanePadding: true}, Children: rows},
 	}}
 }
@@ -434,6 +439,10 @@ func (s *State) treeRowNode(row flatui.TreeRow, prefix, cursor string, g, focuse
 		if letter := gitLetter(s.gitStates[row.ID]); !folder && letter != "" {
 			r.Trailing = append(r.Trailing, layout.Label{Text: letter, Style: layout.TextStyle{Color: c}})
 		}
+	}
+	if !placeholder {
+		r.Trailing = append(r.Trailing, s.touchTrailing(row, s.touchMarks())...)
+		r.Trailing = append(r.Trailing, s.sectionTrailing(row.ID)...)
 	}
 	if row.Expandable {
 		r.Disclosure = kit.DisclosureClosed

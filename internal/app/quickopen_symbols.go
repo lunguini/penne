@@ -86,12 +86,12 @@ func (s *State) projectSymbolCandidates() []symbolFileCandidate {
 	seen := make(map[string]bool)
 	var out []symbolFileCandidate
 	for _, file := range s.quickCandidates() {
-		path, root, rel, display := file.path, s.root, file.path, file.path
+		// Shown as Go to File names it: by its folder once there are several.
+		path, root, rel, display := file.path, s.root, file.path, file.label
 		if folder := s.folderOf(file.path); folder != nil {
 			root = folder.path
 			rel = strings.TrimPrefix(filepath.Clean(file.path), filepath.Clean(folder.path)+string(filepath.Separator))
 			rel = filepath.ToSlash(rel)
-			display = file.label
 		} else if filepath.IsAbs(path) {
 			if relative, ok := within(s.root, path); ok {
 				path, rel, display = relative, relative, relative

@@ -273,6 +273,8 @@ func (s *State) quickCandidates() (candidates []quickCandidate) {
 		if f := s.folderOf(p); f != nil {
 			label = f.name + ": " + strings.TrimPrefix(p, f.path+"/")
 			path = filepath.Clean(p)
+		} else if len(s.folders) > 0 && !filepath.IsAbs(p) {
+			label = baseName(s.rootAbs()) + ": " + p // every result names its folder once there are several
 		}
 		if !seen[path] {
 			seen[path] = true

@@ -45,6 +45,7 @@ type deps struct {
 	revealPath         func(context.Context, string) error
 	semCompare         func(context.Context, string, []string, []string, []diff.Op) semdiff.Result
 	readStatuses       func(context.Context, string) (string, map[string]vcs.FileState, error)
+	readHead           func(context.Context, string) (vcs.BranchState, error) // a folder's repository's checked-out branch
 	savePath           func(string, string, workspace.Version, workspace.FileTarget) (workspace.Saved, error)
 	moveToTrash        func(string, string) error
 	asyncFindLines     int                                      // the largest file searched synchronously
@@ -91,6 +92,7 @@ func defaultDeps() deps {
 		revealPath:         defaultRevealer(),
 		semCompare:         semdiff.Compare,
 		readStatuses:       vcs.Statuses,
+		readHead:           vcs.Head,
 		savePath:           workspace.SavePath,
 		moveToTrash:        workspace.MoveToTrash,
 		asyncFindLines:     20_000,

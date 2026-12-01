@@ -30,6 +30,9 @@ type agentState struct {
 	outdated  bool                      // but not for every event Penne now listens to
 	checked   bool                      // installed has been read
 	others    map[agent.Kind]hookStatus // the same for the other agents (agent.Adapters)
+	selected  string                    // the session Files follows ("": none)
+	narrow    bool                      // Files and Changed Files show only its files
+	touched   touches                   // what its files are to the tree (refreshTouches)
 
 	clock    time.Time // now, for how long sessions have waited (a tick old)
 	listing  bool      // a listing of sessions is being made
@@ -166,6 +169,7 @@ func (s *State) agentReport(e agent.Event, fx flatte.Effects[State]) {
 		was, files = sess.Cwd, len(sess.Files)
 	}
 	s.agents.sessions.Apply(e)
+	defer s.followTouches()
 	if e.At.After(s.agents.clock) {
 		s.agents.clock = e.At
 	}

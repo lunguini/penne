@@ -13,6 +13,8 @@ import (
 
 	"github.com/lunguini/penne/internal/agent"
 	"github.com/lunguini/penne/internal/term"
+	"github.com/lunguini/penne/internal/vcs"
+	"github.com/lunguini/penne/internal/workspace"
 )
 
 // TestWindowSnapshotRenders draws the first native frame offscreen in both
@@ -189,6 +191,12 @@ func TestDesignReviewSnapshots(t *testing.T) {
 				Places: []agent.Place{{Top: root, Branch: "fix/split", Files: 1, Outside: true}}}
 			return s
 		}},
+		{"files-agent", filesAgentSurface},
+		{"files-agent-narrow", func(t *testing.T) *State {
+			s := filesAgentSurface(t)
+			s.setNarrow(true)
+			return s
+		}},
 		{"agents-kinds", func(t *testing.T) *State {
 			s := testScannedState(t, copyFixture(t), "cmd/demo/main.go")
 			root := s.rootAbs()
@@ -309,4 +317,51 @@ func TestDesignReviewSnapshots(t *testing.T) {
 			})
 		}
 	}
+}
+
+// filesAgentSurface is Files with a second project added and an agent
+// selected that changed files in both, one of them with another agent too.
+func filesAgentSurface(t *testing.T) *State {
+	t.Helper()
+	base := realPath(t.TempDir())
+	write := func(dir string, files ...string) {
+		for _, f := range files {
+			p := filepath.Join(dir, filepath.FromSlash(f))
+			if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(p, []byte("x\n"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	root, lib := filepath.Join(base, "penne"), filepath.Join(base, "flatte")
+	write(root, "go.mod", "internal/app/tabs.go", "internal/app/view.go", "internal/agent/session.go", "README.md")
+	write(lib, "go.mod", "flatui/kit/tabs.go", "flatui/layout/fit.go", "window/draw.go")
+	s := testScannedState(t, root, "internal/app/tabs.go")
+	tree, err := workspace.ScanContext(t.Context(), lib, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	prefixPaths(tree.Root.Children, lib)
+	s.folders = append(s.folders, &folder{path: lib, name: "flatte", entries: tree.Root, scanned: true})
+	s.nameFolders()
+	s.rebuildTree()
+	for _, id := range []string{rootID, "internal", "internal/app", lib, lib + "/flatui", lib + "/flatui/kit"} {
+		s.expand(id)
+	}
+	s.sections = map[string]sectionInfo{rootID: {branch: "main", changed: 2}, lib: {branch: "tabs-fill", changed: 1}}
+	s.gitStates = map[string]vcs.FileState{"internal/app/tabs.go": vcs.FileModified, "internal/app": vcs.FileModified, "internal": vcs.FileModified,
+		"internal/app/view.go": vcs.FileModified, rootID: vcs.FileModified,
+		lib + "/flatui/kit/tabs.go": vcs.FileModified, lib + "/flatui/kit": vcs.FileModified, lib + "/flatui": vcs.FileModified, lib: vcs.FileModified}
+	s.agents.checked, s.agents.installed, s.agents.sessions = true, true, agent.Sessions{}
+	s.agents.sessions["cl"] = &agent.Session{ID: "cl", Root: root, Cwd: root, Goal: "fill the tab strip", Activity: "Editing tabs.go", State: agent.Working, Reported: true,
+		Files:  []string{filepath.Join(root, "internal/app/tabs.go"), filepath.Join(lib, "flatui/kit/tabs.go")},
+		Places: []agent.Place{{Top: root, Branch: "main", Files: 1}, {Top: lib, Branch: "tabs-fill", Files: 1}}}
+	s.agents.sessions["cx"] = &agent.Session{ID: "cx", Agent: agent.Codex, Root: root, Cwd: root, Goal: "tidy the view", State: agent.Idle, Reported: true,
+		Files:  []string{filepath.Join(root, "internal/app/view.go"), filepath.Join(root, "internal/app/tabs.go")},
+		Places: []agent.Place{{Top: root, Branch: "main", Files: 2}}}
+	s.selectAgent("cl")
+	s.refreshTouches()
+	return s
 }
