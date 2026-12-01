@@ -282,6 +282,8 @@ func (s *State) menu(id string, fx flatte.Effects[State]) {
 		s.openQuickMode(quickCommands)
 	case mSave:
 		s.save(fx)
+	case mFindInFiles:
+		s.openSearch(fx)
 	case mFind:
 		if s.settingsShown() { // the settings' search
 			s.focusSettingsSearch(fx)
@@ -405,6 +407,8 @@ func (s *State) visible(p Pane) bool {
 		return !s.hideSessions && s.wide
 	case PaneOutline:
 		return !s.hideOutline && s.wide
+	case PaneSearch:
+		return !s.hideSearch
 	case PaneTerminal:
 		return s.terms.open || s.pane >= 0 && s.pane < len(s.panes) && s.panes[s.pane].terminal() != nil && !s.panes[s.pane].terminalOnly()
 	}

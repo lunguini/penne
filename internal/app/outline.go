@@ -35,10 +35,10 @@ type outlineState struct {
 	collapses     int // counts changes to collapsed, for the memo
 	scroll        glide
 	memo          *outlineMemo
-	// viewLines and rowLines are the pane's height and a row's, in lines,
-	// as the last LayoutEvent laid them out (measureOutline): the view
-	// draws the rows in view by them, as the tree does by its height.
-	viewLines, rowLines float64
+	// lines is the pane's height and a row's, as the last LayoutEvent laid
+	// them out (measureOutline): the view draws the rows in view by them,
+	// as the tree does by its height.
+	lines listLines
 }
 
 // outlineMemo is the rows built for one set of symbols, filter and
@@ -95,16 +95,9 @@ func (s *State) shownOutlineRows() []outlineRow {
 // measureOutline records the Outline's height and a row's, in lines, from
 // the layout just adopted.
 func (s *State) measureOutline() {
-	view, content := s.glideLines(idOutlineView, idOutlineContent)
-	s.outline.viewLines = view
-	if n := len(s.shownOutlineRows()); n > 0 && content > float64(n) {
-		s.outline.rowLines = content / float64(n)
-	} else {
-		s.outline.rowLines = 1
-	}
+	s.outline.lines = s.measureList(len(s.shownOutlineRows()), idOutlineView, idOutlineContent)
 }
 
-// sameSymbols reports whether a and b are the same parse's symbols.
 func sameSymbols(a, b []symbols.Symbol) bool {
 	return len(a) == len(b) && (len(a) == 0 || &a[0] == &b[0])
 }
@@ -240,12 +233,12 @@ func (s *State) outlinePane(frameW int, g bool) layout.Node {
 		if len(outline) == 0 {
 			rows = []layout.Node{inset(note("No matching symbols."))}
 		}
-		first, end, per := s.outlineWindow(len(outline))
-		rows = append(rows, s.outlineSpacer(first, per))
+		first, end, per := s.outline.lines.window(len(outline), s.outline.scroll.at)
+		rows = append(rows, s.listSpacer(first, per))
 		for _, row := range outline[first:end] {
 			rows = append(rows, outlineRowNode(row, row.key == s.outline.selected, focused))
 		}
-		rows = append(rows, s.outlineSpacer(len(outline)-end, per))
+		rows = append(rows, s.listSpacer(len(outline)-end, per))
 	}
 	// The view holds the pane's inset, not the content: a long file's
 	// content is thousands of rows tall, and a padded node is painted whole.
@@ -262,24 +255,39 @@ func (s *State) outlinePane(frameW int, g bool) layout.Node {
 	}}
 }
 
-// outlineWindow is the rows worth drawing, first to end: those in view,
-// and per, a row's height in lines. Layout walks and paints every node of
-// a scrolled list, which a long file's thousand rows make too slow for a
-// keystroke, so the rows out of view are spacers of their height. The
-// heights are what Handle recorded from the last LayoutEvent
-// (measureOutline), as the tree's height is.
-func (s *State) outlineWindow(n int) (first, end int, per float64) {
-	view, per := s.outline.viewLines, max(s.outline.rowLines, 1)
-	if view <= 0 {
+// listLines is a long scrolled list's height and a row's, in lines, as
+// Handle recorded them from the last LayoutEvent (measureList): a view
+// draws the rows in view by them (window), never reading the last frame.
+type listLines struct{ view, row float64 }
+
+// measureList is the height of the list laid out as viewID, with n rows
+// in contentID, and a row's: called from adoptLayout.
+func (s *State) measureList(n int, viewID, contentID string) listLines {
+	view, content := s.glideLines(viewID, contentID)
+	l := listLines{view: view, row: 1}
+	if n > 0 && content > float64(n) {
+		l.row = content / float64(n)
+	}
+	return l
+}
+
+// window is the rows of n worth drawing at scroll, first to end: those
+// in view, and per, a row's height in lines. Layout walks and paints every
+// node of a scrolled list, which a thousand rows make too slow for a
+// keystroke, so the rows out of view are spacers of their height
+// (listSpacer).
+func (l listLines) window(n int, scroll float64) (first, end int, per float64) {
+	per = max(l.row, 1)
+	if l.view <= 0 {
 		return 0, min(n, maxRenderedLines), per
 	}
-	page := int(math.Ceil(view / per))
-	top := int(s.outline.scroll.at / per)
+	page := int(math.Ceil(l.view / per))
+	top := int(scroll / per)
 	return min(top, n), min(top+page+1, n), per
 }
 
-// outlineSpacer holds the room of n rows per lines tall, or nothing.
-func (s *State) outlineSpacer(n int, per float64) layout.Node {
+// listSpacer holds the room of n rows per lines tall, or nothing.
+func (s *State) listSpacer(n int, per float64) layout.Node {
 	h := layout.Fixed(n)
 	if s.line > 0 { // a window: rows are taller than a line
 		h = layout.Points(int(math.Round(float64(n) * per * s.line)))
@@ -341,7 +349,7 @@ func (s *State) outlineKey(k flatte.KeyEvent, fx flatte.Effects[State]) bool {
 	}
 	index := max(outlineRowIndex(rows, o.selected), 0)
 	row := rows[index]
-	page := max(int(s.outline.viewLines)-1, 1)
+	page := max(int(s.outline.lines.view)-1, 1)
 	switch {
 	case k.Key == flatte.KeyUp || isRune(k, 'k'):
 		index--

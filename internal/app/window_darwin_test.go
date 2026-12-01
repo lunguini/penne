@@ -190,6 +190,7 @@ func TestDesignReviewSnapshots(t *testing.T) {
 			return s
 		}},
 		{"files-agent", filesAgentSurface},
+		{"find-in-files", findSurface},
 		{"files-agent-narrow", func(t *testing.T) *State {
 			s := filesAgentSurface(t)
 			s.setNarrow(true)

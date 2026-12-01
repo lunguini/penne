@@ -18,6 +18,7 @@ import (
 	"github.com/lunguini/penne/internal/buffer"
 	"github.com/lunguini/penne/internal/lsp"
 	"github.com/lunguini/penne/internal/lsp/lsptest"
+	"github.com/lunguini/penne/internal/search"
 	"github.com/lunguini/penne/internal/symbols"
 	"github.com/lunguini/penne/internal/syntax"
 )
@@ -209,6 +210,52 @@ func TestLatencyGate(t *testing.T) {
 
 	// Typing while the background highlights the whole file (as right after
 	// opening it): its allocations and CPU compete with the loop.
+	// Typing while Find in Files searches a large tree over and over: its
+	// reads and matching compete with the loop, its results stream in.
+	t.Run("terminal+find-in-files", func(t *testing.T) {
+		d := gateDriver(t, n, false)
+		corpus := t.TempDir()
+		var files []search.File
+		for i := range 400 {
+			rel := fmt.Sprintf("pkg%d/file%d.go", i%20, i)
+			p := filepath.Join(corpus, filepath.FromSlash(rel))
+			if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(p, []byte(genLines(500)), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			files = append(files, search.File{Root: rootID, Rel: rel, Path: p})
+		}
+		stop, done := make(chan struct{}), make(chan struct{})
+		searches := 0
+		go func() {
+			defer close(done)
+			for {
+				ctx, cancel := context.WithCancel(context.Background())
+				go func() { <-stop; cancel() }()
+				search.Run(ctx, files, search.Query{Text: "no such text"}, searchLimit, func(search.Batch) {}) // every file read through
+				cancel()
+				select {
+				case <-stop:
+					return
+				default:
+					searches++
+				}
+			}
+		}()
+		// The pane is open with its own search running too.
+		d.Send(flatte.MenuEvent{ID: mFindInFiles})
+		typeText(d, "handler")
+		d.Send(key(flatte.KeyEscape))
+		measure(d, 1)
+		l := measure(d, 5)
+		close(stop)
+		<-done
+		t.Logf("%d background searches of %d files", searches, len(files))
+		report(t, n, l)
+	})
+
 	t.Run("terminal+background-highlight", func(t *testing.T) {
 		d := gateDriver(t, n, false)
 		text := d.State().currentFile().doc.Text()

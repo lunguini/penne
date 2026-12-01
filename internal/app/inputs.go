@@ -85,6 +85,8 @@ func (s *State) textInput() (string, *flatui.TextField) {
 		return idAgentName, &s.agents.name
 	case s.focused() == PaneOutline && s.outline.filterFocused:
 		return idOutlineFilter, &s.outline.filter
+	case s.focused() == PaneSearch && s.search.field != "":
+		return s.search.field, s.searchField(s.search.field)
 	case s.focused() == PaneEditor && s.settingsShown() && s.settings.field != "":
 		return setPrefix + s.settings.field, s.settings.fieldOf(s.settings.field)
 	case s.focused() == PaneEditor && s.findShown() && s.find.focused:
@@ -124,6 +126,10 @@ func (s *State) paneInputAt(id string) *flatui.TextField {
 		if s.focused() == PaneOutline && s.outline.filterFocused {
 			return &s.outline.filter
 		}
+	case idSearchQuery, idSearchInclude, idSearchExclude:
+		if !s.hideSearch {
+			return s.searchField(id)
+		}
 	case idFindQuery, idFindReplace:
 		if !s.findShown() {
 			return nil
@@ -152,6 +158,9 @@ func (s *State) focusInput(id string, fx flatte.Effects[State]) {
 	case idOutlineFilter:
 		s.focus.Select(int(PaneOutline))
 		s.outline.filterFocused = true
+	case idSearchQuery, idSearchInclude, idSearchExclude:
+		s.focus.Select(int(PaneSearch))
+		s.search.field = id
 	case idFindQuery, idFindReplace:
 		s.focus.Select(int(PaneEditor))
 		s.find.focused, s.find.at = true, id

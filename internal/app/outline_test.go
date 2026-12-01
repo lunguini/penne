@@ -250,7 +250,7 @@ func TestOutlineViewWritesNoState(t *testing.T) {
 		t.Fatal("View built the Outline's rows memo")
 	}
 	s.outline.memo = memo
-	if s.outline.viewLines <= 0 {
-		t.Fatalf("the pane's height was not recorded: %v", s.outline.viewLines)
+	if s.outline.lines.view <= 0 {
+		t.Fatalf("the pane's height was not recorded: %v", s.outline.lines.view)
 	}
 }

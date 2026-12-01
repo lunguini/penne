@@ -28,6 +28,7 @@ const (
 	PaneSessions
 	PaneTerminal // the terminal panel; skipped by Tab while it is hidden
 	PaneOutline
+	PaneSearch
 	paneCount
 )
 
@@ -41,6 +42,8 @@ func (p Pane) String() string {
 		return "sessions"
 	case PaneOutline:
 		return "outline"
+	case PaneSearch:
+		return "search"
 	case PaneTerminal:
 		return "terminal"
 	}
@@ -154,6 +157,8 @@ type State struct {
 	hideTree, hideSessions bool // panes the user hid (View menu, toolbar)
 	keyed                  bool // the event being handled is a key: a waiting parse waits on
 	hideOutline            bool
+	hideSearch             bool                // the Find in Files pane is closed
+	search                 searchState         // the Find in Files pane
 	foldHover              int                 // 1 + the pane whose gutter the pointer is over; 0: none
 	toolSides              map[string]toolSide // side panes the user moved, by tool ID
 	railDrag               railDrag            // a side bar button held
@@ -170,7 +175,7 @@ type State struct {
 
 // New returns the state for a workspace rooted at root.
 func New(root string) *State {
-	s := &State{root: root, deps: defaultDeps(), appearance: flatte.AppearanceDark, dirs: map[string]bool{}, scanning: true, files: map[string]*openFile{}, wraps: &wrapCache{}, diffs: map[string]*diffView{}, changes: map[string]*changeList{}, panes: []paneState{{viewID: 1, shown: -1}}, wide: true, hideOutline: true}
+	s := &State{root: root, deps: defaultDeps(), appearance: flatte.AppearanceDark, dirs: map[string]bool{}, scanning: true, files: map[string]*openFile{}, wraps: &wrapCache{}, diffs: map[string]*diffView{}, changes: map[string]*changeList{}, panes: []paneState{{viewID: 1, shown: -1}}, wide: true, hideOutline: true, hideSearch: true}
 	s.focus.SetCount(int(paneCount))
 	s.resolveKeys()
 	s.syncKeymapChoice()
@@ -447,7 +452,7 @@ func (s *State) adoptLayout(rects map[string]layout.Rect, points map[string]layo
 	for id, r := range rects {
 		s.rects[id] = r
 	}
-	for _, id := range []string{idTreePane, idSessionsPane, idOutlinePane, idEditorBar, idTabs + ".view", idTabs + ".content", idSettingsView, idSettingsContent, idSettingsGroups, idSideLeft, idSideRight, idRailLeft, idRailRight, idChangesView, idChangesContent, idAgentsView, idAgentsContent, idOutlineView, idOutlineContent} {
+	for _, id := range []string{idTreePane, idSessionsPane, idOutlinePane, idEditorBar, idTabs + ".view", idTabs + ".content", idSettingsView, idSettingsContent, idSettingsGroups, idSideLeft, idSideRight, idRailLeft, idRailRight, idChangesView, idChangesContent, idAgentsView, idAgentsContent, idOutlineView, idOutlineContent, idSearchView, idSearchContent} {
 		if r, ok := rects[id]; ok {
 			s.rects[id] = r
 		}
@@ -518,6 +523,7 @@ func (s *State) adoptLayout(rects map[string]layout.Rect, points map[string]layo
 	s.adoptTerms(rects, points)
 	s.adoptTabs(rects, points)
 	s.measureOutline()
+	s.search.lines = s.measureList(len(s.search.rows), idSearchView, idSearchContent)
 }
 
 // treeRowsIn is how many whole tree rows fit the tree's body in a window,
@@ -659,6 +665,9 @@ func (s *State) key(k flatte.KeyEvent, fx flatte.Effects[State]) {
 		return
 	}
 	if s.treeEditKey(k, fx) {
+		return
+	}
+	if s.focused() == PaneSearch && s.searchKey(k, fx) { // its fields type before shortcuts
 		return
 	}
 	if s.renameKey(k, fx) || s.shortcut(k, fx) {

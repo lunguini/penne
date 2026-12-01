@@ -126,6 +126,7 @@ func (s *State) trail(path string) string {
 type place struct {
 	path      string
 	line, col int
+	end       int // the column a selection from col runs to, on line (0: none)
 }
 
 // openAt shows p in a preview tab, at its position. A file already open is
@@ -165,6 +166,9 @@ func (s *State) jump(f *openFile) {
 	}
 	if view := s.viewForFile(f); view != nil {
 		view.SetCursor(at, false)
+		if text := f.doc.Line(at.Line); p.end > p.col {
+			view.SetCursor(buffer.Pos{Line: at.Line, Col: min(p.end-1, len(text))}, true) // a found match, selected
+		}
 	}
 	if s.showsFile(f) {
 		s.activePane().scroll, s.activePane().frac, s.activePane().col = max(at.Line-max(s.editorRows, 1)/2, 0), 0, 0

@@ -28,6 +28,7 @@ const (
 	mPaste             = "edit.paste"
 	mSelectAll         = "edit.selectAll"
 	mFind              = "edit.find"
+	mFindInFiles       = "edit.findInFiles"
 	mReplace           = "edit.replace"
 	mFindNext          = "edit.findNext"
 	mFindPrev          = "edit.findPrev"
@@ -124,6 +125,7 @@ var commands = []command{
 	{id: mSelectAll, label: "Select All", keys: []string{"cmd+a", "ctrl+a"}},
 	{id: mFind, label: "Find…", keys: []string{"cmd+f", "ctrl+f"}},
 	{id: mReplace, label: "Replace…", keys: []string{"cmd+alt+f", "ctrl+alt+f"}},
+	{id: mFindInFiles, label: "Find in Files…", keys: []string{"cmd+shift+f", "ctrl+shift+f"}},
 	{id: mFindNext, label: "Find Next", keys: []string{"cmd+g", "ctrl+g", "f3"}},
 	{id: mFindPrev, label: "Find Previous", keys: []string{"cmd+shift+g", "ctrl+shift+g", "shift+f3"}},
 	{id: mNextMatch, label: "Add Next Occurrence", keys: []string{"alt+j"}},

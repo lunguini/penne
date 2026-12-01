@@ -46,6 +46,7 @@ type deps struct {
 	readHead       func(context.Context, string) (vcs.BranchState, error) // a folder's repository's checked-out branch
 	savePath       func(string, string, workspace.Version, workspace.FileTarget) (workspace.Saved, error)
 	moveToTrash    func(string, string) error
+	searchLimit    int                                      // the most hits Find in Files lists
 	asyncFindLines int                                      // the largest file searched synchronously
 	lspServer      func(language string) (lsp.Server, bool) // the server table: the user's, then the built-in one
 	lspFind        func(command string) (string, bool)      // the server's program, on PATH or in the Go bin directories
@@ -92,6 +93,7 @@ func defaultDeps() deps {
 		readHead:       vcs.Head,
 		savePath:       workspace.SavePath,
 		moveToTrash:    workspace.MoveToTrash,
+		searchLimit:    searchLimit,
 		asyncFindLines: 20_000,
 		lspServer:      builtinLanguageServer,
 		lspFind:        lsp.FindExecutable,

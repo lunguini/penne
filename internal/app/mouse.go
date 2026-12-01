@@ -30,6 +30,9 @@ func (s *State) mouse(m flatte.MouseEvent, fx flatte.Effects[State]) {
 	if s.mousePrelude(m, fx) {
 		return
 	}
+	if s.searchClick(m, fx) {
+		return
+	}
 	if s.outlineClick(m, fx) {
 		return
 	}
@@ -42,7 +45,7 @@ func (s *State) mouse(m flatte.MouseEvent, fx flatte.Effects[State]) {
 	if s.mouseActions(m, fx) || s.mouseTab(m, fx) || s.mouseSettings(m, fx) || s.mousePanelClick(m, fx) {
 		return
 	}
-	if s.mouseChangesScroll(m) || s.mouseAgentsScroll(m) || s.mouseOutlineScroll(m) {
+	if s.mouseChangesScroll(m) || s.mouseAgentsScroll(m) || s.mouseOutlineScroll(m) || s.mouseSearchScroll(m) {
 		return
 	}
 	if m.Button == flatte.MouseLeft && s.findMouse(m, fx) {
