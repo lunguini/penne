@@ -207,10 +207,11 @@ func (s *State) treeParent(id string) string {
 	return ""
 }
 
-// touchTrailing is what a tree row shows of the selected agent: its mark
-// on the files it changed and on a folded folder holding some (an open
-// one's rows show them), or a warning on a file another agent changed too.
-func (s *State) touchTrailing(row flatui.TreeRow, marks touches) []layout.Node {
+// touchMark is what a tree row shows of the selected agent: its mark on
+// the files it changed and on a folded folder holding some (an open one's
+// rows show them), or a warning on a file another agent changed too. A
+// window draws it in the row's icon's place, a terminal after the name.
+func (s *State) touchMark(row flatui.TreeRow, marks touches) []layout.Node {
 	if !marks.mine[row.ID] || row.Expanded {
 		return nil
 	}
@@ -240,9 +241,11 @@ func (s *State) narrowAction() layout.Node {
 // narrowNote heads a narrowed tree: whose files it shows, and the way back.
 func (s *State) narrowNote() layout.Node {
 	sel := s.selectedSession()
-	return layout.Row{NodeBase: layout.NodeBase{Gap: 1, PadLeft: 1, PadBottom: 1}, Children: []layout.Node{
-		layout.Label{NodeBase: layout.NodeBase{W: layout.Grow(1)}, Text: "Changed by " + quoteTitle(sel), Style: subtle, Truncate: true},
-		textAction(idTreeShowAll, "Show All", "Show every file again", layout.TextStyle{Color: layout.ColorAccent}, false),
+	// The name in full, wrapping over the pane's width; the way back
+	// under it, where a long name cannot push it out.
+	return layout.Col{NodeBase: layout.NodeBase{W: layout.Grow(1), PadLeft: 1, PadRight: 1, PadBottom: 1}, Children: []layout.Node{
+		layout.Label{NodeBase: layout.NodeBase{W: layout.Grow(1)}, Text: "Changed by " + quoteTitle(sel), Style: subtle, Wrap: true},
+		linkRow(idTreeShowAll, "Show All", "Show every file again"),
 	}}
 }
 

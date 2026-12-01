@@ -1,6 +1,7 @@
 package app
 
 import (
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -11,6 +12,8 @@ import (
 	"github.com/lunguini/flatte/flatui/layout"
 
 	"github.com/lunguini/penne/internal/agent"
+	"github.com/lunguini/penne/internal/vcs"
+	"github.com/lunguini/penne/internal/workspace"
 )
 
 // twoProjects is a repository opened with another added to Files, each
@@ -217,5 +220,99 @@ func TestEveryRootIsNamedInGoToFile(t *testing.T) {
 	d.Send(key(flatte.KeyDown))
 	if got := s.termStartDir(); got != lib {
 		t.Fatalf("a new terminal starts in %q", got)
+	}
+}
+
+// filesAgentSurface is Files with a second project added and an agent
+// selected that changed files in both, one of them with another agent too.
+func filesAgentSurface(t *testing.T) *State {
+	t.Helper()
+	base := realPath(t.TempDir())
+	write := func(dir string, files ...string) {
+		for _, f := range files {
+			p := filepath.Join(dir, filepath.FromSlash(f))
+			if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(p, []byte("x\n"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	root, lib := filepath.Join(base, "penne"), filepath.Join(base, "flatte")
+	write(root, "go.mod", "internal/app/tabs.go", "internal/app/view.go", "internal/agent/session.go", "README.md")
+	write(lib, "go.mod", "flatui/kit/tabs.go", "flatui/layout/fit.go", "window/draw.go")
+	s := testScannedState(t, root, "internal/app/tabs.go")
+	tree, err := workspace.ScanContext(t.Context(), lib, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	prefixPaths(tree.Root.Children, lib)
+	s.folders = append(s.folders, &folder{path: lib, name: "flatte", entries: tree.Root, scanned: true})
+	s.nameFolders()
+	s.rebuildTree()
+	for _, id := range []string{rootID, "internal", "internal/app", lib, lib + "/flatui", lib + "/flatui/kit"} {
+		s.expand(id)
+	}
+	s.sections = map[string]sectionInfo{rootID: {branch: "main", changed: 2}, lib: {branch: "tabs-fill", changed: 1}}
+	s.gitStates = map[string]vcs.FileState{"internal/app/tabs.go": vcs.FileModified, "internal/app": vcs.FileModified, "internal": vcs.FileModified,
+		"internal/app/view.go": vcs.FileModified, rootID: vcs.FileModified,
+		lib + "/flatui/kit/tabs.go": vcs.FileModified, lib + "/flatui/kit": vcs.FileModified, lib + "/flatui": vcs.FileModified, lib: vcs.FileModified}
+	s.agents.checked, s.agents.installed, s.agents.sessions = true, true, agent.Sessions{}
+	s.agents.sessions["cl"] = &agent.Session{ID: "cl", Root: root, Cwd: root, Goal: "fill the tab strip", Activity: "Editing tabs.go", State: agent.Working, Reported: true,
+		Files:  []string{filepath.Join(root, "internal/app/tabs.go"), filepath.Join(lib, "flatui/kit/tabs.go")},
+		Places: []agent.Place{{Top: root, Branch: "main", Files: 1}, {Top: lib, Branch: "tabs-fill", Files: 1}}}
+	s.agents.sessions["cx"] = &agent.Session{ID: "cx", Agent: agent.Codex, Root: root, Cwd: root, Goal: "tidy the view", State: agent.Idle, Reported: true,
+		Files:  []string{filepath.Join(root, "internal/app/view.go"), filepath.Join(root, "internal/app/tabs.go")},
+		Places: []agent.Place{{Top: root, Branch: "main", Files: 2}}}
+	s.selectAgent("cl")
+	s.refreshTouches()
+	return s
+}
+
+// The agent's mark costs a file's name no width: at three levels deep with
+// a git letter, a marked name gets the room an unmarked one does (the
+// window's proportional "tabs.go" fits it at the snapshot's tree width;
+// these test metrics measure text as monospace). A narrowed tree's
+// note names the agent in full, wrapping, with Show All beside it.
+func TestAMarkedNameKeepsItsWidth(t *testing.T) {
+	t.Parallel()
+	s := filesAgentSurface(t)
+	m := windowMetrics
+	scene := func() layout.Scene {
+		return layout.LayoutScene(View(s, flatte.RenderContext{Width: 120, Height: 40, Graphical: true}).Root, 120*m.Column, 40*m.Line, m)
+	}
+	rows := map[string][]layout.PointRect{}
+	marks := map[float64]layout.IconName{}
+	for _, op := range scene().Ops {
+		switch op := op.(type) {
+		case layout.TextOp:
+			rows[op.Text] = append(rows[op.Text], op.Rect)
+		case layout.IconOp:
+			marks[op.Rect.Y] = op.Name
+		}
+	}
+	marked, plain := rows["tabs.go"][0], rows["view.go"][0] // both in internal/app, both modified
+	if marks[marked.Y] != layout.IconWarning || marks[plain.Y] == layout.IconWarning || marks[plain.Y] == agentMarks[agent.Claude].icon {
+		t.Fatalf("marks: tabs.go %d, view.go %d", marks[marked.Y], marks[plain.Y])
+	}
+	if marked.W != plain.W || marked.X != plain.X {
+		t.Fatalf("the marked name's room %+v, the unmarked one's %+v", marked, plain)
+	}
+	s.agents.sessions["cl"].Goal = "fill the tab strip of every pane in the window"
+	s.setNarrow(true)
+	sc := scene()
+	var note layout.TextOp
+	for _, op := range sc.Ops {
+		if op, ok := op.(layout.TextOp); ok && strings.HasPrefix(op.Text, "Changed by") {
+			note = op
+		}
+	}
+	all, pane := sc.Rects[idTreeShowAll], sc.Rects[idTreePane]
+	if !note.Wrap || note.Truncate || !strings.Contains(note.Text, "every pane in the window”") || note.Rect.H < 2*m.Line {
+		t.Fatalf("the note %+v", note)
+	}
+	if all.W == 0 || all.Y < note.Rect.Y+note.Rect.H || all.X+all.W > pane.X+pane.W {
+		t.Fatalf("Show All at %+v, the note at %+v, the pane %+v", all, note.Rect, pane)
 	}
 }

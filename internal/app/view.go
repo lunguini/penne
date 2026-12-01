@@ -441,7 +441,9 @@ func (s *State) treeRowNode(row flatui.TreeRow, prefix, cursor string, g, focuse
 		}
 	}
 	if !placeholder {
-		r.Trailing = append(r.Trailing, s.touchTrailing(row, s.touchMarks())...)
+		if !g { // a terminal row has no icon to stand in for: the mark follows
+			r.Trailing = append(r.Trailing, s.touchMark(row, s.touchMarks())...)
+		}
 		r.Trailing = append(r.Trailing, s.sectionTrailing(row.ID)...)
 	}
 	if row.Expandable {
@@ -467,6 +469,18 @@ func (s *State) treeRowNode(row flatui.TreeRow, prefix, cursor string, g, focuse
 		}
 	}
 	n := r.Layout()
+	if mark := s.touchMark(row, s.touchMarks()); g && len(mark) > 0 && r.Icon != layout.IconNone {
+		// In a window the agent's mark takes the place of the row's icon,
+		// so it costs the name no width.
+		if l, ok := n.(layout.Row); ok {
+			at := 0
+			if r.Disclosure != kit.DisclosureNone {
+				at++
+			}
+			l.Children[at] = mark[0]
+			n = l
+		}
+	}
 	if s.treeEdit != nil && s.treeEdit.kind == treeRename && s.treeEdit.target == row.ID {
 		if l, ok := n.(layout.Row); ok {
 			at := 0
