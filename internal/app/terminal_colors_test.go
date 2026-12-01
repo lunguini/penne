@@ -32,7 +32,7 @@ func terminalColorReply(t *testing.T, q *term.Queue, want string) string {
 				return reply.String()
 			}
 			reply.Write(item.b)
-		case <-time.After(time.Second):
+		case <-time.After(5 * time.Second): // generous: a loaded machine can be slow to schedule the reply
 			q.Close()
 			<-got
 			t.Fatal("terminal did not answer the color query")
@@ -42,7 +42,7 @@ func terminalColorReply(t *testing.T, q *term.Queue, want string) string {
 	return reply.String()
 }
 
-// Kept serial: it waits for an asynchronous terminal reply with a one-second deadline.
+// Kept serial: it waits for an asynchronous terminal reply.
 func TestTerminalAppearanceUpdatesColorReplies(t *testing.T) {
 	d, _ := editing(t, "README.md")
 	s := d.State()
