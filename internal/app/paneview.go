@@ -189,7 +189,7 @@ func (v paneView) editorPane(g bool, p *theme.Palette) layout.Node {
 		text, scales := v.codeLines(p, !g)
 		code := layout.Text{String: text, Scale: scales, ScaleFrom: v.state.gutterCols(v.file.doc.Lines())} // line numbers stay at size 1
 		if g {
-			code.Below = v.pictures()
+			code.Below, code.Bands = v.pictures(), v.codeBands(p)
 		}
 		if scales != nil || code.Below != nil {
 			code.H = layout.Grow(1) // taller headings and pictures take the body's room, not their line count's

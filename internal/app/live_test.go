@@ -628,3 +628,40 @@ func TestMarkdownScaledHeadingWraps(t *testing.T) {
 		t.Fatalf("caret not in view after ensureVisible: top %+v", v.top())
 	}
 }
+
+// In a window a code block is one rounded band behind its rows, its fence
+// lines included, inset from the gutter; the rows themselves carry no
+// fill. Its opening fence shows the language, a closing one nothing, and
+// headings keep the text's own color.
+func TestMarkdownCodeBlockBandAndLanguage(t *testing.T) {
+	t.Parallel()
+	src := "# Top\n\n```bash\ngo test\n```\n\nafter\n"
+	d := openMarkdown(t, map[string]string{"a.md": src}, "a.md")
+	s := d.State()
+	s.line = 16 // a window
+	v := s.paneView(s.pane)
+	p := darkPalette()
+	bands := v.codeBands(p)
+	if len(bands) != 1 || bands[0].From != 2 || bands[0].To != 5 || bands[0].Col != s.gutterCols(v.file.doc.Lines()) || bands[0].Pad <= 0 || bands[0].Fill == nil {
+		t.Fatalf("bands = %+v, want rows 2–4 from the gutter", bands)
+	}
+	text, _ := v.codeLines(p, false)
+	rows := strings.Split(text, "\n")
+	if got := strings.TrimSpace(ansi.Strip(rows[2])); !strings.HasSuffix(got, "bash") || strings.Contains(got, "`") {
+		t.Errorf("opening fence shows %q, want its language", got)
+	}
+	if got := strings.TrimSpace(ansi.Strip(rows[4])); got != "5" {
+		t.Errorf("closing fence shows %q, want nothing past its number", got)
+	}
+	if strings.Contains(rows[3], "48;") {
+		t.Errorf("a code row is filled cell by cell in a window: %q", rows[3])
+	}
+	lp := livePaletteOf(p)
+	if h := lp.run(0, false, 1); !h.GetBold() || strings.Contains(h.Render("x"), "38;") {
+		t.Errorf("a heading is colored: %q", h.Render("x"))
+	}
+	s.line = 0 // a terminal keeps the cell fill and has no bands
+	if v := s.paneView(s.pane); v.codeBands(p) != nil {
+		t.Error("a terminal has code bands")
+	}
+}

@@ -123,6 +123,18 @@ func TestDesignReviewSnapshots(t *testing.T) {
 			s.ShowLive(true)
 			return s
 		}},
+		{"markdown-live-rich", func(t *testing.T) *State {
+			root := copyFixture(t)
+			doc := "# Penne\n\nA Go IDE with **live** Markdown and `inline code`.\n\n## Install\n\n" +
+				"- Download the app\n- Open a folder\n\n```bash\ngo install ./cmd/penne\npenne .\n```\n\n" +
+				"### Notes\n\n> Quotes stay quiet.\n\n```\nno language here\n```\n"
+			if err := os.WriteFile(filepath.Join(root, "README.md"), []byte(doc), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			s := testScannedState(t, root, "README.md")
+			s.ShowLive(true)
+			return s
+		}},
 		{"markdown-live-narrow", func(t *testing.T) *State {
 			s := testScannedState(t, copyFixture(t), "README.md")
 			s.ShowLive(true)

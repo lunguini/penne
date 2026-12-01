@@ -262,6 +262,8 @@ func glyph(l livemd.Line, src string) func(livemd.Mark) string {
 				return taskDone
 			}
 			return taskOpen
+		case markdown.MarkFence:
+			return fenceLanguage(src[m.Start:m.End])
 		case markdown.MarkImage:
 			if l.Src == "" {
 				return src[m.Start:m.End] // a picture within text: as written
@@ -270,6 +272,13 @@ func glyph(l livemd.Line, src string) func(livemd.Mark) string {
 		}
 		return ""
 	}
+}
+
+// fenceLanguage is what a hidden fence line shows: an opening fence's
+// language (bash for ```bash), nothing for a closing one.
+func fenceLanguage(fence string) string {
+	lang, _, _ := strings.Cut(strings.TrimSpace(strings.TrimLeft(strings.TrimSpace(fence), "`~")), " ")
+	return lang
 }
 
 // display is line i of v's file as shown, with the current cursors' reveal;
@@ -318,11 +327,10 @@ func (v paneView) toSrc(i, disp int) int {
 
 // livePalette is how a live Markdown line is drawn for one appearance.
 type livePalette struct {
-	runs    map[runKey]lipgloss.Style
-	marks   map[markdown.MarkKind]lipgloss.Style
-	heading color.Color
-	done    lipgloss.Style // a ticked task's text
-	code    color.Color    // a code line's fill
+	runs  map[runKey]lipgloss.Style
+	marks map[markdown.MarkKind]lipgloss.Style
+	done  lipgloss.Style // a ticked task's text
+	code  color.Color    // a code line's fill
 }
 
 // runKey is a run's style bits and whether it is a link.
@@ -333,11 +341,10 @@ type runKey struct {
 
 func livePaletteOf(p *theme.Palette) livePalette {
 	return livePalette{
-		runs:    map[runKey]lipgloss.Style{},
-		marks:   map[markdown.MarkKind]lipgloss.Style{markdown.MarkBullet: fg(p.TextMuted), markdown.MarkTask: fg(p.Accent), markdown.MarkQuote: fg(p.Accent)},
-		heading: p.Syntax.Heading,
-		done:    fg(p.TextMuted).Strikethrough(true),
-		code:    theme.Mix(p.Field, p.Content, 0.5),
+		runs:  map[runKey]lipgloss.Style{},
+		marks: map[markdown.MarkKind]lipgloss.Style{markdown.MarkBullet: fg(p.TextMuted), markdown.MarkTask: fg(p.Accent), markdown.MarkQuote: fg(p.Accent), markdown.MarkFence: fg(p.TextMuted)},
+		done:  fg(p.TextMuted).Strikethrough(true),
+		code:  theme.Mix(p.Field, p.Content, 0.5),
 	}
 }
 
@@ -367,8 +374,8 @@ func (lp *livePalette) run(st markdown.Style, link bool, level int) lipgloss.Sty
 		}
 		lp.runs[k] = s
 	}
-	if level > 0 {
-		s = lipgloss.NewStyle().Foreground(lp.heading).Bold(true)
+	if level > 0 { // the text's own color: its size and weight set it apart
+		s = lipgloss.NewStyle().Bold(true)
 		if link {
 			s = s.Underline(true)
 		}
@@ -519,6 +526,43 @@ func (v paneView) content(i int, dl livemd.Display, from, to, col int, spans []s
 	return renderStyled(dl.Text, from, to, col, v.liveRuns(i, dl, lp, lst), mapSelection(sel, dl), lst)
 }
 
+// codeBandPad is how far a code block's band reaches left of its text, in
+// points: the text's inset in it.
+const codeBandPad = 10
+
+// codeBands are the rounded boxes behind the code blocks in view, in a
+// window: one per run of code rows, running out of the grid where the
+// block goes on past the view, so only its own ends are rounded.
+func (v paneView) codeBands(p *theme.Palette) []layout.Band {
+	if !v.tall() {
+		return nil
+	}
+	rows := v.rowLines()
+	code := func(line int) bool { return line >= 0 && line < v.file.doc.Lines() && v.line(line).Code }
+	fill := livePaletteOf(p).code
+	col := v.state.gutterCols(v.file.doc.Lines())
+	var out []layout.Band
+	for k := 0; k < len(rows); {
+		if !code(rows[k]) {
+			k++
+			continue
+		}
+		from := k
+		for k < len(rows) && code(rows[k]) {
+			k++
+		}
+		b := layout.Band{From: from, To: k, Col: col, Pad: codeBandPad, Fill: fill}
+		if from == 0 && code(v.prevLine(rows[0]-1)) {
+			b.From = -1
+		}
+		if k == len(rows) && code(v.nextLine(rows[k-1]+1)) {
+			b.To = k + 1
+		}
+		out = append(out, b)
+	}
+	return out
+}
+
 // liveStyle is st for line i of a live view: a code line filled (unless
 // st already fills it, as the caret's line), a ticked task's text struck
 // through. The caller fills the rest of the row with st.line.
@@ -527,7 +571,7 @@ func (v paneView) liveStyle(i int, st codeStyle, lp *livePalette) codeStyle {
 		return st
 	}
 	l := v.line(i)
-	if st.line == nil && l.Code {
+	if st.line == nil && l.Code && !v.tall() { // a window draws the block as one band (codeBands)
 		st.line = lp.code
 	}
 	if l.Task && l.Done {
