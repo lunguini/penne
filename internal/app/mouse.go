@@ -33,7 +33,7 @@ func (s *State) mouse(m flatte.MouseEvent, fx flatte.Effects[State]) {
 	if s.outlineClick(m, fx) {
 		return
 	}
-	if s.mouseSplitter(m, fx) || s.mouseMarkdown(m, fx) {
+	if s.mouseSplitter(m, fx) {
 		return
 	}
 	if s.mouseChrome(m, fx) || s.paneMouse(&m) {
@@ -49,7 +49,7 @@ func (s *State) mouse(m flatte.MouseEvent, fx flatte.Effects[State]) {
 		s.focus.Select(int(PaneEditor))
 		return
 	}
-	if s.mouseEditorArea(m) || s.mouseTreeArea(m, fx) || s.mouseSessionsArea(m) {
+	if s.mouseEditorArea(m, fx) || s.mouseTreeArea(m, fx) || s.mouseSessionsArea(m) {
 		return
 	}
 	s.mouseTerminalArea(m, fx)
@@ -134,17 +134,14 @@ func (s *State) mouseMotion(m flatte.MouseEvent, fx flatte.Effects[State]) {
 	case s.barXDrag:
 		s.scrollToBarX(m)
 	case s.barDrag:
-		if s.previewShown() {
-			s.scrollToMarkdownBar(s.pane, m)
-		} else if dv := s.shownDiff(); dv != nil {
+		if dv := s.shownDiff(); dv != nil {
 			s.diffToBar(dv, m)
 		} else {
 			s.scrollToBar(m)
 		}
 	case s.codeDrag.held:
-		_, py := m.Point()
 		s.codeDrag.move(m)
-		s.dragCode(m.X-s.editorBody.X, s.codeY(py-float64(s.editorBody.Y)))
+		s.dragCode(s.codeCell(m, s.editorBody))
 		s.hoverDiffNote(m)
 	default:
 		s.hoverDiffNote(m)
@@ -163,8 +160,7 @@ func (s *State) hoverDiagnosticAt(m flatte.MouseEvent) {
 	if !f.ready() {
 		return
 	}
-	_, py := m.Point()
-	p := s.posAt(m.X-m.TargetRect.X, s.codeY(py-float64(m.TargetRect.Y)))
+	p := s.posAt(s.codeCell(m, m.TargetRect))
 	s.hoverCode = codeHover{file: f.openFile, pos: p}
 }
 
@@ -231,7 +227,7 @@ func (s *State) mouseChrome(m flatte.MouseEvent, fx flatte.Effects[State]) bool 
 }
 
 func (s *State) mouseActions(m flatte.MouseEvent, fx flatte.Effects[State]) bool {
-	return m.Button == flatte.MouseLeft && (s.toolClick(m, fx) || s.agentChangesClick(m.Target, fx) || s.agentClick(m, fx) || s.welcomeClick(m.Target, fx))
+	return m.Button == flatte.MouseLeft && (s.liveToggle(m) || s.toolClick(m, fx) || s.agentChangesClick(m.Target, fx) || s.agentClick(m, fx) || s.welcomeClick(m.Target, fx))
 }
 
 func (s *State) mousePanelClick(m flatte.MouseEvent, fx flatte.Effects[State]) bool {

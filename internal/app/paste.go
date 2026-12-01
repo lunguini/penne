@@ -33,7 +33,7 @@ func (s *State) pasteTarget() pasteTarget {
 			return pasteTarget{term: tm}
 		}
 	case PaneEditor:
-		if s.currentFile().ready() && !s.previewShown() {
+		if s.currentFile().ready() {
 			return pasteTarget{file: s.currentFile().openFile, pane: s.pane}
 		}
 	}

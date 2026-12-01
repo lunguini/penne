@@ -32,7 +32,8 @@ func main() {
 	outline := flag.Bool("outline", false, "with -snapshot: open the Outline pane")
 	folds := flag.String("fold", "", "with -snapshot and -open: fold the ranges that start on these lines (comma-separated, from 1)")
 	dark := flag.Bool("dark", true, "with -snapshot: dark theme (false: light)")
-	rendered := flag.Bool("rendered", false, "with -snapshot and -open: show the Markdown file rendered")
+	source := flag.Bool("source", false, "with -snapshot and -open: show the Markdown file as plain source")
+	caretLine := flag.Int("line", 0, "with -snapshot and -open: put the caret on this line (from 1)")
 	width := flag.Int("width", 0, "with -snapshot: window width (default 140, minimum 80)")
 	lsp := flag.Bool("lsp", false, "with -snapshot and -open: wait for the language server's diagnostics and semantic tokens first")
 	flag.Usage = func() {
@@ -44,13 +45,13 @@ func main() {
 		fmt.Println("penne", version)
 		return
 	}
-	if err := run(*tui, *snapshot, *open, *dark, *rendered, *lsp, *outline, *width, *launcherQuery, *tabDrag, *folds); err != nil {
+	if err := run(*tui, *snapshot, *open, *dark, *source, *caretLine, *lsp, *outline, *width, *launcherQuery, *tabDrag, *folds); err != nil {
 		fmt.Fprintln(os.Stderr, "penne:", err)
 		os.Exit(1)
 	}
 }
 
-func run(tui bool, snapshot, open string, dark, rendered, lsp, outline bool, width int, launcherQuery, tabDrag, folds string) error {
+func run(tui bool, snapshot, open string, dark, source bool, caretLine int, lsp, outline bool, width int, launcherQuery, tabDrag, folds string) error {
 	root := "."
 	if flag.NArg() > 0 {
 		root = flag.Arg(0)
@@ -76,9 +77,10 @@ func run(tui bool, snapshot, open string, dark, rendered, lsp, outline bool, wid
 		if tabDrag != "" {
 			s.ShowTabDragForSnapshot(tabDrag)
 		}
-		if rendered {
-			s.ShowRendered()
+		if caretLine > 0 {
+			s.CaretForSnapshot(caretLine - 1)
 		}
+		s.ShowLive(!source)
 		if lsp {
 			ctx, cancel := context.WithTimeout(context.Background(), lspSnapshotWait)
 			err := s.LanguageSnapshot(ctx)

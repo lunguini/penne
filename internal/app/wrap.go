@@ -94,16 +94,17 @@ func (c *wrapCache) rows(key wrapKey, i int, line string) ([]editor.Row, int) {
 	return rows, indent
 }
 
-// lineRows is line i's rows in the code view, and its continuation rows'
-// indent: one row unless wrapping.
 func (v paneView) wrapCols() int { return max(v.textCols()-1, 1) }
 
+// lineRows is line i's rows in the code view, and its continuation rows'
+// indent: one row unless wrapping. A live Markdown line wraps as it is
+// shown, its markers hidden; rows are in display bytes (toSrc maps back).
 func (v paneView) lineRows(i int) ([]editor.Row, int) {
 	f := v.file
 	if !v.softWrap() || i < 0 || i >= f.doc.Lines() {
 		return oneRow, 0
 	}
-	return v.state.wraps.rows(wrapKey{f.path, v.wrapCols(), f.doc.Tabs()}, i, f.doc.Line(i))
+	return v.state.wraps.rows(wrapKey{f.path, v.wrapCols(), f.doc.Tabs()}, i, v.lineText(i))
 }
 
 func (s *State) lineRows(i int) ([]editor.Row, int) { return s.paneView(s.pane).lineRows(i) }
@@ -177,7 +178,7 @@ func (s *State) rowsBetween(a, b vrow, limit int) int {
 // break starts.
 func (v paneView) rowOf(p buffer.Pos) vrow {
 	rows, _ := v.lineRows(p.Line)
-	return vrow{p.Line, editor.RowOf(rows, p.Col)}
+	return vrow{p.Line, editor.RowOf(rows, v.toDisp(p.Line, p.Col))}
 }
 
 func (s *State) rowOf(p buffer.Pos) vrow { return s.paneView(s.pane).rowOf(p) }
@@ -198,7 +199,7 @@ func (s *State) top() vrow { return s.paneView(s.pane).top() }
 // setTop scrolls the code view so r is its first row.
 func (v paneView) setTop(r vrow) {
 	rows, _ := v.lineRows(r.line)
-	v.pane.scroll, v.pane.col = r.line, rows[min(r.sub, len(rows)-1)].Start
+	v.pane.scroll, v.pane.col = r.line, v.toSrc(r.line, rows[min(r.sub, len(rows)-1)].Start)
 }
 
 func (s *State) setTop(r vrow) { s.paneView(s.pane).setTop(r) }
@@ -215,10 +216,10 @@ func (s *State) lastRow() vrow { return s.paneView(s.pane).lastRow() }
 // rowX is p's cell across the text of its row, the continuation rows'
 // indent included.
 func (v paneView) rowX(p buffer.Pos) int {
-	line := v.file.doc.Line(p.Line)
+	line := v.lineText(p.Line)
 	rows, indent := v.lineRows(p.Line)
-	k := editor.RowOf(rows, p.Col)
-	x := v.state.tabStops().DisplayCol(line, p.Col) - rows[k].Col
+	k := editor.RowOf(rows, v.toDisp(p.Line, p.Col))
+	x := v.state.tabStops().DisplayCol(line, v.toDisp(p.Line, p.Col)) - rows[k].Col
 	if k > 0 {
 		x += indent
 	}
@@ -233,7 +234,7 @@ func (v paneView) atRowX(r vrow, x int) buffer.Pos {
 	if r.sub > 0 {
 		x -= indent
 	}
-	return buffer.Pos{Line: r.line, Col: v.state.tabStops().ColInRow(v.file.doc.Line(r.line), rows, r.sub, x)}
+	return buffer.Pos{Line: r.line, Col: v.toSrc(r.line, v.state.tabStops().ColInRow(v.lineText(r.line), rows, r.sub, x))}
 }
 
 func (s *State) atRowX(r vrow, x int) buffer.Pos { return s.paneView(s.pane).atRowX(r, x) }
@@ -280,10 +281,11 @@ func (s *State) home(extend bool) {
 		d.Home(extend)
 		return
 	}
+	v := s.paneView(s.pane)
 	d.Move(extend, func(p buffer.Pos) buffer.Pos {
 		rows, _ := s.lineRows(p.Line)
-		if k := editor.RowOf(rows, p.Col); k > 0 && p.Col != rows[k].Start {
-			return buffer.Pos{Line: p.Line, Col: rows[k].Start}
+		if k := editor.RowOf(rows, v.toDisp(p.Line, p.Col)); k > 0 && v.toDisp(p.Line, p.Col) != rows[k].Start {
+			return buffer.Pos{Line: p.Line, Col: v.toSrc(p.Line, rows[k].Start)}
 		}
 		line := d.Line(p.Line)
 		first := len(line) - len(strings.TrimLeft(line, " \t"))
@@ -301,15 +303,16 @@ func (s *State) end(extend bool) {
 		d.End(extend)
 		return
 	}
+	v := s.paneView(s.pane)
 	d.Move(extend, func(p buffer.Pos) buffer.Pos {
-		line := d.Line(p.Line)
+		line := v.lineText(p.Line)
 		rows, _ := s.lineRows(p.Line)
-		if k := editor.RowOf(rows, p.Col); k < len(rows)-1 {
-			if e := editor.RowEnd(line, rows, k); p.Col != e {
-				return buffer.Pos{Line: p.Line, Col: e}
+		if k := editor.RowOf(rows, v.toDisp(p.Line, p.Col)); k < len(rows)-1 {
+			if e := editor.RowEnd(line, rows, k); v.toDisp(p.Line, p.Col) != e {
+				return buffer.Pos{Line: p.Line, Col: v.toSrc(p.Line, e)}
 			}
 		}
-		return buffer.Pos{Line: p.Line, Col: len(line)}
+		return buffer.Pos{Line: p.Line, Col: len(d.Line(p.Line))}
 	})
 }
 
@@ -355,7 +358,7 @@ func (v paneView) cellOf(p buffer.Pos) (x, y int, ok bool) {
 		if y < 0 || y >= max(v.rows, 1) {
 			return 0, 0, false
 		}
-		x = v.state.gutterCols(f.doc.Lines()) + f.doc.Tabs().DisplayCol(f.doc.Line(p.Line), p.Col) - f.left
+		x = v.state.gutterCols(f.doc.Lines()) + f.doc.Tabs().DisplayCol(v.lineText(p.Line), v.toDisp(p.Line, p.Col)) - f.left
 		cols := v.textCols()
 		if x < v.state.gutterCols(f.doc.Lines()) || cols > 0 && x >= v.state.gutterCols(f.doc.Lines())+cols {
 			return 0, 0, false
@@ -376,7 +379,7 @@ func (s *State) cellOf(p buffer.Pos) (x, y int, ok bool) {
 
 // wrappedLines renders the rows in view, as codeLines does lines: a line
 // number on each line's first row, the rest indented as the line.
-func (v paneView) wrappedLines(p *theme.Palette, withCarets bool) string {
+func (v paneView) wrappedLines(p *theme.Palette, withCarets bool) (string, []float64) {
 	f := v.file
 	n := max(v.rows, 1)
 	if f.frac > 0 {
@@ -393,15 +396,18 @@ func (v paneView) wrappedLines(p *theme.Palette, withCarets bool) string {
 		r = next
 	}
 	pal := codePaletteOf(p)
+	lp := livePaletteOf(p)
 	st := codeStyle{kinds: pal.kinds, selection: bg(p.TextSelection), match: bg(p.Match), caret: lipgloss.NewStyle().Reverse(true), under: underlinesOf(p), tabs: v.state.tabStops()}
 	sels := v.lineSelections(top.line, shown[len(shown)-1].line+1, withCarets)
 	cols := v.state.gutterCols(f.doc.Lines())
 	blank := strings.Repeat(" ", cols)
 	cursorLine := f.doc.Cursor().Line
 	out := make([]string, 0, len(shown))
+	var scales []float64
 	var spans []syntax.Span
 	for k, r := range shown {
-		line := f.doc.Line(r.line)
+		dl := v.display(r.line) // shown as the source when not live
+		line := dl.Text
 		rows, indent := v.lineRows(r.line)
 		if k == 0 || r.sub == 0 {
 			spans = nil
@@ -417,6 +423,7 @@ func (v paneView) wrappedLines(p *theme.Palette, withCarets bool) string {
 				lst.line = v.state.currentLine(p)
 			}
 		}
+		lst = v.liveStyle(r.line, lst, &lp)
 		head := blank
 		if r.sub == 0 {
 			head = v.gutter(gst, cols, r.line, p)
@@ -425,7 +432,7 @@ func (v paneView) wrappedLines(p *theme.Palette, withCarets bool) string {
 		if r.sub+1 < len(rows) {
 			end = rows[r.sub+1].Start
 		}
-		text := renderRange(line, rows[r.sub].Start, end, rows[r.sub].Col, spans, sels[r.line], lst)
+		text := v.content(r.line, dl, rows[r.sub].Start, end, rows[r.sub].Col, spans, sels[r.line], lst, &lp)
 		if _, folded := f.doc.FoldAt(r.line); folded && r.sub == len(rows)-1 {
 			text += lipgloss.NewStyle().Foreground(p.TextMuted).Render(" ⋯") // the fold's hidden lines
 		}
@@ -437,6 +444,12 @@ func (v paneView) wrappedLines(p *theme.Palette, withCarets bool) string {
 			text = pad + text
 		}
 		out = append(out, head+fillLine(text, lst.line, v.textCols()))
+		if scale := v.lineScale(r.line); scale != 1 {
+			for len(scales) < k {
+				scales = append(scales, 1)
+			}
+			scales = append(scales, scale)
+		}
 	}
-	return strings.Join(out, "\n")
+	return strings.Join(out, "\n"), scales
 }

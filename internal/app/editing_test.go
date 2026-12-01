@@ -291,18 +291,19 @@ type layoutCaret struct{ X, Y int }
 
 func TestClickPlacesCursor(t *testing.T) {
 	t.Parallel()
+	fx := flatte.Effects[State]{}
 	d, _ := editing(t, "cmd/demo/main.go")
 	r := d.State()
 	g := gutterWidth(r.currentFile().doc.Lines())
-	r.clickCode(g+4+3, 5, 1, 0) // line 6 "\tfmt...": tab is 4 cells, then "fmt" → after "fmt"
+	r.clickCode(g+4+3, 5, 1, 0, flatte.Effects[State]{}) // line 6 "\tfmt...": tab is 4 cells, then "fmt" → after "fmt"
 	if c := r.currentFile().doc.Cursor(); c != (buffer.Pos{Line: 5, Col: 4}) {
 		t.Fatalf("click → %v, want 5:4", c)
 	}
-	r.clickCode(1, 2, 1, 0) // inside the gutter: line start
+	r.clickCode(1, 2, 1, 0, flatte.Effects[State]{}) // inside the gutter: line start
 	if c := r.currentFile().doc.Cursor(); c != (buffer.Pos{Line: 2, Col: 0}) {
 		t.Fatalf("gutter click → %v", c)
 	}
-	r.clickCode(g, 50, 1, 0) // below the last line: end of text
+	r.clickCode(g, 50, 1, 0, fx) // below the last line: end of text
 	if c := r.currentFile().doc.Cursor(); c.Line != r.currentFile().doc.Lines()-1 {
 		t.Fatalf("click below text → %v", c)
 	}

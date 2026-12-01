@@ -181,10 +181,12 @@ func (v paneView) editorPane(g bool, p *theme.Palette) layout.Node {
 		content = note("Loading…")
 	case f.err != nil:
 		content = note(fileError(f.err))
-	case v.rendered():
-		content = v.markdownBody(g, p)
 	default:
-		code := layout.Text{String: v.codeLines(p, !g)}
+		text, scales := v.codeLines(p, !g)
+		code := layout.Text{String: text, Scale: scales, ScaleFrom: v.state.gutterCols(v.file.doc.Lines())} // line numbers stay at size 1
+		if scales != nil {
+			code.H = layout.Grow(1) // taller headings take the body's room, not their line count's
+		}
 		if g {
 			code.OffsetY = v.pane.frac
 		}
@@ -219,14 +221,12 @@ func (v paneView) editorPane(g bool, p *theme.Palette) layout.Node {
 		Children: []layout.Node{content},
 	}
 	dv := v.shownDiff()
-	code := f.ready() && !v.rendered()
+	code := f.ready()
 	switch {
 	case code:
 		body = layout.Row{NodeBase: layout.NodeBase{W: layout.Grow(1), H: layout.Grow(1)}, Children: []layout.Node{body, v.editorBar()}}
 	case dv != nil && !dv.loading && dv.err == nil:
 		body = layout.Row{NodeBase: layout.NodeBase{W: layout.Grow(1), H: layout.Grow(1)}, Children: []layout.Node{body, v.diffScrollBar(dv)}}
-	case v.rendered():
-		body = layout.Row{NodeBase: layout.NodeBase{W: layout.Grow(1), H: layout.Grow(1)}, Children: []layout.Node{body, v.markdownBar()}}
 	}
 	kids = append(kids, body)
 	if g && (dv != nil && !dv.loading && dv.err == nil || dv == nil && code) {

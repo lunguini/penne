@@ -41,15 +41,15 @@ func TestWindowSnapshotRenders(t *testing.T) {
 	}
 }
 
-// TestWindowSnapshotRenderedMarkdownWidths covers the rendered pane in a
+// TestWindowSnapshotLiveMarkdownWidths covers a live Markdown tab in a
 // normal window and at the minimum width. It stays serial because the
 // snapshot host shares the terminal cell palette.
-func TestWindowSnapshotRenderedMarkdownWidths(t *testing.T) {
+func TestWindowSnapshotLiveMarkdownWidths(t *testing.T) {
 	for _, width := range []int{140, 80} {
 		for name, th := range map[string]window.Theme{"dark": window.Dark(), "light": window.Light()} {
 			t.Run(fmt.Sprintf("%d-%s", width, name), func(t *testing.T) {
 				s := testScannedState(t, copyFixture(t), "README.md")
-				s.ShowRendered()
+				s.ShowLive(true)
 				a := App(s)
 				a.Init = func(*State, flatte.Effects[State]) {}
 				opts := WindowOptions()
@@ -58,8 +58,8 @@ func TestWindowSnapshotRenderedMarkdownWidths(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				if s.rects[idMarkdownView].W <= 0 || distinctColors(img, 64) < 3 {
-					t.Fatalf("rendered view at width %d did not lay out: %+v", width, s.rects[idMarkdownView])
+				if s.rects[idEditorBody].W <= 0 || distinctColors(img, 64) < 3 || !s.liveShown() {
+					t.Fatalf("live view at width %d did not lay out: %+v", width, s.rects[idEditorBody])
 				}
 			})
 		}
@@ -98,14 +98,14 @@ func TestDesignReviewSnapshots(t *testing.T) {
 		show func(t *testing.T) *State
 	}{
 		{"main", func(t *testing.T) *State { return testScannedState(t, copyFixture(t), "cmd/demo/main.go") }},
-		{"markdown-rendered", func(t *testing.T) *State {
+		{"markdown-live", func(t *testing.T) *State {
 			s := testScannedState(t, copyFixture(t), "README.md")
-			s.ShowRendered()
+			s.ShowLive(true)
 			return s
 		}},
-		{"markdown-rendered-narrow", func(t *testing.T) *State {
+		{"markdown-live-narrow", func(t *testing.T) *State {
 			s := testScannedState(t, copyFixture(t), "README.md")
-			s.ShowRendered()
+			s.ShowLive(true)
 			return s
 		}},
 		{"settings-shortcuts", func(t *testing.T) *State {

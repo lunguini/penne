@@ -6,7 +6,7 @@
 package markdown
 
 import (
-	"bytes"
+	"sort"
 	"strconv"
 	"strings"
 	"unicode"
@@ -95,6 +95,13 @@ type Item struct {
 type Block struct {
 	Kind Kind
 	Line int // the source line it starts on (0-based)
+	End  int // the line after its last (the source map: see Doc)
+
+	// Fenced: a Code block inside fence lines (else indented). Offsets:
+	// where each of Lines starts in the source text, in bytes (Code and
+	// HTML). The preview ignores these.
+	Fenced  bool
+	Offsets []int
 
 	Text   Inline // Paragraph, Heading
 	Level  int    // Heading: 1–6
@@ -123,12 +130,58 @@ type Block struct {
 
 // Doc is a parsed document. Links lists unique destinations per Inline;
 // LinkTargets keeps each linked run occurrence, including repeated URLs.
+//
+// Lines, Runs and Marks map the document onto its source text for an
+// editor that shows the text as it renders (see internal/livemd): Runs are
+// the styled runs as bytes of the source, Marks the markers such an editor
+// hides off the caret's line, both sorted by position.
 type Doc struct {
 	Blocks      []Block
 	Links       [][]string
 	LinkTargets [][]string
 	Footnotes   []Footnote
+
+	Lines   int
+	Runs    []SrcRun
+	Marks   []SrcMark
+	Targets []string // the link destinations SrcRun.Link indexes
 }
+
+// SrcRun is a styled run of the source: bytes [Start, End) of the text a
+// Doc was parsed from, in Style, within Links[Link] (-1: no link). A run
+// may span lines (a soft line break is inside it).
+type SrcRun struct {
+	Start, End int
+	Style      Style
+	Link       int
+}
+
+// SrcMark is a marker in the source: bytes [Start, End) a live editor
+// hides or draws as a glyph off the caret's line. The markers of one span
+// (an emphasis's two delimiters, a link's brackets) share Group, so an
+// editor reveals them together; a block's own markers (a heading's #, a
+// bullet, a fence line, a quote's >) have Group 0.
+type SrcMark struct {
+	Start, End int
+	Kind       MarkKind
+	Group      int
+}
+
+// MarkKind is what a marker is.
+type MarkKind uint8
+
+const (
+	MarkEmphasis MarkKind = iota + 1 // * or _ around emphasis
+	MarkStrike                       // ~~ around strikethrough
+	MarkCode                         // ` around a code span
+	MarkLink                         // [ and ](...) around a link
+	MarkImage                        // ![ and ](...) around an image (shown as written)
+	MarkHeading                      // the #'s of an ATX heading, or a setext underline line
+	MarkBullet                       // a list item's -, * or + (or its number)
+	MarkTask                         // a task item's [ ] or [x]
+	MarkFence                        // a code block's opening or closing fence line
+	MarkQuote                        // a > of a blockquote
+)
 
 // Footnote is a numbered note placed after the document's blocks.
 type Footnote struct {
@@ -142,9 +195,24 @@ var md = goldmark.New(goldmark.WithExtensions(extension.GFM, extension.Footnote)
 func Parse(src string) Doc {
 	b := []byte(src)
 	root := md.Parser().Parse(text.NewReader(b))
-	p := parser{src: b, slugs: map[string]int{}}
+	starts := []int{0}
+	for i, c := range b {
+		if c == '\n' && i+1 < len(b) {
+			starts = append(starts, i+1)
+		}
+	}
+	p := parser{src: b, slugs: map[string]int{}, starts: starts, groups: map[gast.Node]int{}, targetIndex: map[string]int{}}
 	blocks := p.blocks(root)
-	return Doc{Blocks: blocks, Links: p.links, LinkTargets: p.linkTargets, Footnotes: p.footnotes}
+	p.ends(blocks, len(starts))
+	for i := range p.footnotes {
+		p.ends(p.footnotes[i].Blocks, len(starts))
+	}
+	p.lineMarks(blocks)
+	for i := range p.footnotes {
+		p.lineMarks(p.footnotes[i].Blocks)
+	}
+	return Doc{Blocks: blocks, Links: p.links, LinkTargets: p.linkTargets, Footnotes: p.footnotes,
+		Lines: len(starts), Runs: p.runs, Marks: p.finishMarks(), Targets: p.targets}
 }
 
 type parser struct {
@@ -153,30 +221,118 @@ type parser struct {
 	linkTargets [][]string
 	slugs       map[string]int
 	footnotes   []Footnote
+
+	starts      []int             // each source line's first byte
+	groups      map[gast.Node]int // an inline container's marker group
+	runs        []SrcRun          // the source map (Doc.Runs)
+	marks       []SrcMark         // unsorted until finishMarks
+	targets     []string          // link destinations (Doc.Targets)
+	targetIndex map[string]int
+}
+
+// link is dest's index among the targets.
+func (p *parser) link(dest string) int {
+	if i, ok := p.targetIndex[dest]; ok {
+		return i
+	}
+	i := len(p.targets)
+	p.targets = append(p.targets, dest)
+	p.targetIndex[dest] = i
+	return i
+}
+
+// lineAt is the line byte offset is on.
+func (p *parser) lineAt(off int) int {
+	return sort.Search(len(p.starts), func(i int) bool { return p.starts[i] > off }) - 1
+}
+
+// line is line i's bytes.
+func (p *parser) line(i int) []byte {
+	if i < 0 || i >= len(p.starts) {
+		return nil
+	}
+	end := len(p.src)
+	if i+1 < len(p.starts) {
+		end = p.starts[i+1] - 1
+	}
+	return p.src[p.starts[i]:end]
+}
+
+// finishMarks sorts the marks by position, dropping the empty ones.
+func (p *parser) finishMarks() []SrcMark {
+	sort.Slice(p.marks, func(i, j int) bool { return p.marks[i].Start < p.marks[j].Start })
+	out := p.marks[:0]
+	for _, m := range p.marks {
+		if m.End > m.Start {
+			out = append(out, m)
+		}
+	}
+	return out
+}
+
+// ends sets each block's End: the next block's first line, or end for the
+// last, through nested blocks and list items.
+func (p *parser) ends(bs []Block, end int) {
+	for i := len(bs) - 1; i >= 0; i-- {
+		bs[i].End = end
+		end = bs[i].Line
+	}
+	for i := range bs {
+		p.ends(bs[i].Blocks, bs[i].End)
+		for j := range bs[i].Items {
+			itemEnd := bs[i].End
+			if j+1 < len(bs[i].Items) {
+				itemEnd = p.itemLine(bs[i].Items[j+1], itemEnd)
+			}
+			p.ends(bs[i].Items[j].Blocks, itemEnd)
+		}
+	}
+}
+
+// itemLine is the line an item's marker is on: its first block's first
+// line, or a fence's line; last known when the item has nothing positioned.
+func (p *parser) itemLine(it Item, last int) int {
+	for _, b := range it.Blocks {
+		if b.Kind != Code || b.Fenced {
+			return b.Line
+		}
+	}
+	return last
 }
 
 func (p *parser) blocks(parent gast.Node) []Block {
 	var out []Block
+	prevEnd := 0 // the line after the previous sibling: where a node with nothing positioned starts (a rule)
 	for n := parent.FirstChild(); n != nil; n = n.NextSibling() {
-		if b, ok := p.block(n); ok {
+		if b, ok := p.block(n, prevEnd); ok {
+			if b.Line < prevEnd {
+				b.Line = prevEnd
+			}
+			prevEnd = b.Line + 1
 			out = append(out, b)
 		}
 	}
 	return out
 }
 
-func (p *parser) block(n gast.Node) (Block, bool) {
+func (p *parser) block(n gast.Node, after int) (Block, bool) {
 	b := Block{Line: p.lineOf(n)}
+	if _, ok := n.(*gast.ThematicBreak); ok {
+		b.Line = p.ruleLine(after) // nothing in the node says where it is
+	}
 	switch n := n.(type) {
 	case *gast.Heading:
 		b.Kind, b.Level, b.Text = Heading, n.Level, p.inline(n)
 		b.Anchor = p.slug(b.Text.Plain())
+		p.srcInline(n)
+		p.headingMarks(n, b.Line)
 	case *gast.Paragraph, *gast.TextBlock:
 		if img, ok := onlyImage(n); ok {
 			b.Kind, b.Src, b.Alt = Image, string(img.Destination), p.plain(img)
 			return b, true
 		}
 		b.Kind, b.Text = Paragraph, p.inline(n)
+		p.srcInline(n)
 	case *gast.List:
 		b.Kind, b.Ordered, b.Start, b.Tight = List, n.IsOrdered(), n.Start, n.IsTight
 		for it := n.FirstChild(); it != nil; it = it.NextSibling() {
@@ -188,13 +344,17 @@ func (p *parser) block(n gast.Node) (Block, bool) {
 			b.Kind, b.Alert, b.Blocks = Alert, kind, body
 		}
 	case *gast.FencedCodeBlock:
-		b.Kind, b.Lines = Code, p.lines(n)
+		b.Kind, b.Fenced, b.Lines, b.Offsets = Code, true, p.lines(n), p.offsets(n)
 		if n.Info != nil {
 			b.Lang, _, _ = strings.Cut(strings.TrimSpace(string(n.Info.Segment.Value(p.src))), " ")
+			b.Line = p.lineAt(n.Info.Segment.Start)
+		} else if ls := n.Lines(); ls.Len() > 0 {
+			b.Line = p.lineAt(ls.At(0).Start) - 1
 		}
 		b.Spans = highlight(b.Lang, b.Lines)
+		p.fenceMarks(b)
 	case *gast.CodeBlock:
-		b.Kind, b.Lines = Code, p.lines(n)
+		b.Kind, b.Lines, b.Offsets = Code, p.lines(n), p.offsets(n)
 	case *gast.ThematicBreak:
 		b.Kind = Rule
 	case *gast.HTMLBlock:
@@ -503,18 +663,38 @@ func (p *parser) lines(n gast.Node) []string {
 	return out
 }
 
+// ruleLine is the first thematic break on or after line after.
+func (p *parser) ruleLine(after int) int {
+	for i := after; i < len(p.starts); i++ {
+		if rule.Match(p.line(i)) {
+			return i
+		}
+	}
+	return after
+}
+
 // lineOf is the source line n starts on: its own first line, or its first
 // descendant's.
 func (p *parser) lineOf(n gast.Node) int {
 	for c := n; c != nil; c = c.FirstChild() {
 		if c.Type() != gast.TypeInline && c.Lines().Len() > 0 {
-			return bytes.Count(p.src[:c.Lines().At(0).Start], []byte("\n"))
+			return p.lineAt(c.Lines().At(0).Start)
 		}
 		if t, ok := c.(*gast.Text); ok {
-			return bytes.Count(p.src[:t.Segment.Start], []byte("\n"))
+			return p.lineAt(t.Segment.Start)
 		}
 	}
 	return 0
+}
+
+// offsets is where each of n's lines starts in the source, in bytes.
+func (p *parser) offsets(n gast.Node) []int {
+	ls := n.Lines()
+	out := make([]int, ls.Len())
+	for i := range ls.Len() {
+		out[i] = ls.At(i).Start
+	}
+	return out
 }
 
 // inline flattens n's inline children into spans, collecting its links.

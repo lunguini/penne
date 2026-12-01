@@ -144,7 +144,7 @@ var commands = []command{
 	{id: mPane4, label: "Pane 4", keys: []string{"cmd+4", "alt+4"}},
 	{id: mLanguage, label: "Language…", keys: []string{"cmd+shift+l", "f6", "ctrl+shift+l"}},
 	{id: mSoftWrap, label: "Soft Wrap", keys: []string{"alt+z"}, scope: inEditor},
-	{id: mMarkdownPreview, label: "Markdown Preview", keys: []string{"cmd+shift+v", "alt+v"}, scope: inEditor},
+	{id: mMarkdownPreview, label: "Markdown Live", keys: []string{"cmd+shift+v", "alt+v"}, scope: inEditor},
 	{id: mZoomIn, label: "Zoom In", keys: []string{"cmd+=", "cmd+shift+=", "ctrl+="}},
 	{id: mZoomOut, label: "Zoom Out", keys: []string{"cmd+-", "ctrl+-"}},
 	{id: mZoomReset, label: "Actual Size", keys: []string{"cmd+0", "ctrl+0"}},

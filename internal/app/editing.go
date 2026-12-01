@@ -25,6 +25,7 @@ type openFile struct {
 	doc       editor.Doc
 	newFinal  bool           // give a recovered buffer without a disk file a final newline
 	colors    *syntax.Colors // highlighting, per chunk; nil for plain text
+	live      *liveDoc       // Markdown shown live (livemd); nil for other files
 	coloring  bool           // a highlighting pass is running for this file
 	lang      string
 	structure structureCache
@@ -190,9 +191,6 @@ func (s *State) editorKey(k flatte.KeyEvent, fx flatte.Effects[State]) bool {
 	if !f.ready() {
 		return false
 	}
-	if s.previewShown() {
-		return s.previewKey(k)
-	}
 	d := f.doc
 	page := max(s.editorRows-1, 1)
 	extend := k.Mod.Contains(flatte.ModShift)
@@ -289,6 +287,7 @@ func (s *State) afterFileEdit(f *openFile, e editor.Edit, fx flatte.Effects[Stat
 	f.tokens.edit(e)      // what the server said moves with the lines
 	f.diagnostics.edit(e) // and stays on the edited lines until it says anew
 	f.editedStructure(e)
+	spliceLive(f, e)
 	f.saveErr = nil
 	s.keepTab(f.path) // an edited preview stays
 	s.colorize(f, fx)
@@ -539,25 +538,39 @@ func (s *State) posAt(x, y int) buffer.Pos {
 	if g := s.gutterCols(f.doc.Lines()); x >= g {
 		dc = x - g + f.left
 	}
-	return buffer.Pos{Line: line, Col: f.doc.Tabs().ColAt(f.doc.Line(line), dc)}
+	return buffer.Pos{Line: line, Col: v.toSrc(line, f.doc.Tabs().ColAt(v.lineText(line), dc))}
 }
 
-func (s *State) clickCodeAt(m flatte.MouseEvent, x, y int) {
+func (s *State) clickCodeAt(m flatte.MouseEvent, x, y int, fx flatte.Effects[State]) {
 	if s.clickFold(x, y, m.Clicks) {
 		return
 	}
-	if s.clickCode(x, y, m.Clicks, m.Mod) {
+	if s.clickCode(x, y, m.Clicks, m.Mod, fx) {
 		s.codeDrag.press(m, 0)
 	}
 }
 
-// clickCode places the cursor or selects a word or line; true starts a drag.
-func (s *State) clickCode(x, y, clicks int, mod flatte.Mod) bool {
+// clickCode places the cursor or selects a word or line; true starts a
+// drag. On a live Markdown tab a click on a task box ticks it, and one with
+// the primary modifier follows the link under it.
+func (s *State) clickCode(x, y, clicks int, mod flatte.Mod, fx flatte.Effects[State]) bool {
 	f := s.currentFile()
 	if !f.ready() {
 		return false
 	}
 	p := s.posAt(x, y)
+	if v := s.paneView(s.pane); v.live() && clicks <= 1 && !mod.Contains(flatte.ModShift) && !mod.Contains(flatte.ModAlt) {
+		switch {
+		case v.taskBox(p.Line, p):
+			s.toggleTask(s.currentFile().doc, p.Line, fx)
+			return false
+		case mod.Contains(flatte.ModSuper) || mod.Contains(flatte.ModCtrl):
+			if dest, ok := v.linkAt(p); ok {
+				s.followLink(dest, fx)
+				return false
+			}
+		}
+	}
 	extend := mod.Contains(flatte.ModShift)
 	if mod.Contains(flatte.ModAlt) && clicks <= 1 {
 		f.doc.AddCursor(p)
@@ -602,7 +615,7 @@ func (s *State) dragCode(x, y int) {
 	f.doc.SetCursor(s.posAt(x, min(max(y, -1), s.editorRows)), true)
 }
 
-func (s *State) mouseEditorArea(m flatte.MouseEvent) bool {
+func (s *State) mouseEditorArea(m flatte.MouseEvent, fx flatte.Effects[State]) bool {
 	switch {
 	case m.Target == idEditorBar && m.Button == flatte.MouseLeft:
 		s.focus.Select(int(PaneEditor))
@@ -644,8 +657,8 @@ func (s *State) mouseEditorArea(m flatte.MouseEvent) bool {
 			s.diffBodyClick(dv, py-float64(m.TargetRect.Y))
 		} else if m.Target == idEditorBody {
 			s.find.focused = false
-			_, py := m.Point()
-			s.clickCodeAt(m, m.X-m.TargetRect.X, s.codeY(py-float64(m.TargetRect.Y)))
+			x, y := s.codeCell(m, m.TargetRect)
+			s.clickCodeAt(m, x, y, fx)
 		}
 	}
 	return true

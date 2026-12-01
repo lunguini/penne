@@ -64,9 +64,6 @@ func ContextMenu(s *State, target string) []flatte.MenuItem {
 		}
 		v = s.paneView(i)
 	}
-	if _, mdBase, ok := s.overMarkdown(target); ok && !other {
-		return s.markdownMenu(mdBase)
-	}
 	if base == idEditorBody {
 		newTerm := s.newTerminalHereItem(i)
 		if other {
@@ -140,6 +137,10 @@ func (s *State) codeMenuAt(v paneView) []flatte.MenuItem {
 	sep := flatte.MenuItem{Separator: true}
 	changes := item(mShowChanges)
 	copyPath := flatte.MenuItem{ID: mCopyPath, Label: "Copy Path"}
+	var links []flatte.MenuItem // a live Markdown link under the caret
+	if v.live() {
+		links = s.linkItems(v, v.file.doc.Cursor())
+	}
 	if _, ok := diffOf(v.file.path); ok {
 		changes.Label = "Show File"
 		return append([]flatte.MenuItem{
@@ -151,13 +152,13 @@ func (s *State) codeMenuAt(v paneView) []flatte.MenuItem {
 	if !v.file.ready() || isPage(v.file.path) {
 		return nil
 	}
-	return append([]flatte.MenuItem{
+	return append(append([]flatte.MenuItem{
 		item(mCut), item(mCopy), item(mPaste), item(mSelectAll),
 		sep,
 		item(mFind), item(mReplace), item(mNextMatch),
 		sep, s.softWrapItem(),
 		sep, changes, copyPath, sep,
-	}, s.splitItemsAt(v.file.path, false)...)
+	}, links...), s.splitItemsAt(v.file.path, false)...)
 }
 
 // contextChoice makes the place a context menu was opened on the one its
@@ -189,8 +190,7 @@ func (s *State) contextChoice(e flatte.MenuEvent) {
 	if !s.currentFile().ready() {
 		return
 	}
-	_, py := e.Press.Point()
-	p := s.posAt(e.Press.X-e.Press.TargetRect.X, s.codeY(py-float64(e.Press.TargetRect.Y)))
+	p := s.posAt(s.codeCell(e.Press, e.Press.TargetRect))
 	sels, _ := s.currentFile().doc.Sels()
 	for _, sel := range sels {
 		from, to := sel.Range()

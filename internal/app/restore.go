@@ -225,7 +225,7 @@ func tabsOut(s *State, tabs []paneTab) []restore.Tab {
 				out = append(out, restore.Tab{Terminal: i + 1})
 			}
 		} else if !isPage(t.path) {
-			out = append(out, restore.Tab{Path: t.path, Preview: t.preview, Rendered: t.rendered})
+			out = append(out, restore.Tab{Path: t.path, Preview: t.preview, Source: isMarkdown(t.path) && !t.live})
 		}
 	}
 	return out
@@ -695,7 +695,7 @@ func tabsIn(tabs []restore.Tab, terminals []*terminal, placed map[*terminal]bool
 				out = append(out, paneTab{terminal: terminals[i]})
 			}
 		} else if tab.Path != "" {
-			out = append(out, paneTab{path: tab.Path, preview: tab.Preview, rendered: tab.Rendered})
+			out = append(out, paneTab{path: tab.Path, preview: tab.Preview, live: isMarkdown(tab.Path) && !tab.Source})
 		}
 	}
 	return out

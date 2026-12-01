@@ -25,16 +25,9 @@ type paneTab struct {
 	path     string
 	preview  bool
 	terminal *terminal
-	// rendered shows a Markdown file as it reads (isMarkdown), scrolled to
-	// mdScroll, instead of its source.
-	rendered bool
-	mdScroll glide
-	mdAcross map[int]mdBlockScroll // code fences and tables, by source line
-}
-
-type mdBlockScroll struct {
-	at    int
-	wheel float64
+	// live shows a Markdown file (isMarkdown) as it renders while it is
+	// edited, instead of as plain source.
+	live bool
 }
 
 // tabIndex is path's tab, or -1.
@@ -58,7 +51,7 @@ func (s *State) openTab(path string, keep bool, fx flatte.Effects[State]) {
 		s.open(path, fx)
 		return
 	}
-	t := paneTab{path: path, preview: !keep, rendered: isMarkdown(path) && s.settings.cfg.Editor.MarkdownPreview}
+	t := paneTab{path: path, preview: !keep, live: isMarkdown(path) && !s.settings.cfg.Editor.MarkdownSource}
 	switch p := s.previewIndex(); {
 	case !keep && p >= 0:
 		old := s.activeTabs()[p].path
@@ -433,7 +426,7 @@ func (v paneView) tabStripLayout(g bool, hold *tabHold) layout.Node {
 	if v.pane.hasTerminal() {
 		strip.Trailing = []layout.Node{kit.Action{ID: v.id(idTermNew), Icon: layout.IconPlus, Glyph: "+", Tooltip: s.tip("New Terminal Here", mNewTerm)}.Layout()}
 	}
-	if v.previewable() {
+	if v.liveable() {
 		strip.End = append(strip.End, v.markdownToggle())
 	}
 	if g && v.pane.terminal() == nil && v.file.path != "" && s.filePaneCount() < maxPanes && len(s.panes) < maxPanes+maxTermPanes {

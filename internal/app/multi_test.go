@@ -56,7 +56,7 @@ func TestAltClickAndVerticalAdd(t *testing.T) {
 	d, _ := editing(t, "long.txt")
 	s := d.State()
 	g := gutterWidth(s.currentFile().doc.Lines())
-	s.clickCode(g+2, 3, 1, flatte.ModAlt) // ⌥-click line 4 col 2
+	s.clickCode(g+2, 3, 1, flatte.ModAlt, flatte.Effects[State]{}) // ⌥-click line 4 col 2
 	sels, primary := s.currentFile().doc.Sels()
 	if len(sels) != 2 || sels[primary].Cursor != (buffer.Pos{Line: 3, Col: 2}) {
 		t.Fatalf("⌥-click: %v primary %d", sels, primary)

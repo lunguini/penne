@@ -123,8 +123,9 @@ type Editor struct {
 	StepScroll bool `json:"stepScroll,omitempty"`
 	// SoftWrap: long lines wrap at the pane's width.
 	SoftWrap bool `json:"softWrap,omitempty"`
-	// MarkdownPreview: Markdown files open rendered, not as source.
-	MarkdownPreview bool `json:"markdownPreview,omitempty"`
+	// MarkdownSource: Markdown files open as plain source, not rendered
+	// live as they are edited.
+	MarkdownSource bool `json:"markdownSource,omitempty"`
 	// TabWidth is the distance between tab stops (0: DefaultTabWidth; kept
 	// within 1..MaxTabWidth).
 	TabWidth int `json:"tabWidth,omitempty"`

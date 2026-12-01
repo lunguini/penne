@@ -64,9 +64,6 @@ func (s *State) scrollTabs(m flatte.MouseEvent) bool {
 func (s *State) mouseTabScroll(m flatte.MouseEvent) bool {
 	wheel := m.Button == flatte.MouseWheelUp || m.Button == flatte.MouseWheelDown
 	across := m.Button == flatte.MouseWheelLeft || m.Button == flatte.MouseWheelRight
-	if across && markdownID(m.Target) {
-		return false
-	}
 	if (wheel || across) && s.scrollTabs(m) {
 		return true
 	}

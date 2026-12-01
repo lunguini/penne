@@ -1,0 +1,534 @@
+package app
+
+import (
+	"context"
+	"image/color"
+	"math"
+	"slices"
+	"strings"
+
+	"charm.land/lipgloss/v2"
+
+	"github.com/lunguini/flatte"
+	"github.com/lunguini/flatte/flatui/kit"
+	"github.com/lunguini/flatte/flatui/layout"
+	"github.com/lunguini/flatte/theme"
+
+	"github.com/lunguini/penne/internal/buffer"
+	"github.com/lunguini/penne/internal/editor"
+	"github.com/lunguini/penne/internal/livemd"
+	"github.com/lunguini/penne/internal/markdown"
+	"github.com/lunguini/penne/internal/syntax"
+)
+
+// A Markdown tab edits live: the file shows as it renders, its markers
+// hidden off the caret's line (internal/livemd), and mMarkdownPreview (⇧⌘V)
+// or the tab strip's button shows the plain source. The file stays the
+// source of truth: every caret, selection and edit is on the source bytes.
+const (
+	idMarkdownToggle = "md.toggle"
+	actFollowLink    = "md.follow"
+	actToggleTask    = "md.task"
+	// markdownSyncLimit bounds parsing on the event loop; a larger file
+	// parses off it and shows its last decoration, spliced by its edits,
+	// meanwhile.
+	markdownSyncLimit = 8 << 10
+)
+
+// liveDoc is a file's Markdown as a live editor shows it: the decoration
+// parsed from the text at version parsed, kept aligned with the text at
+// version by Splice until the next parse lands. pending: a parse runs.
+type liveDoc struct {
+	version, parsed uint64
+	doc             *livemd.Doc
+	pending         bool
+}
+
+// liveable reports whether the pane's shown tab is a Markdown file ready to
+// show; live, whether it is shown live.
+func (v paneView) liveable() bool {
+	t := v.pane.shownTab()
+	return t.terminal == nil && isMarkdown(t.path) && v.file.ready()
+}
+
+func (v paneView) live() bool { return v.liveable() && v.pane.shownTab().live }
+
+func (s *State) liveShown() bool { return s.paneView(s.pane).live() }
+
+// canLive reports whether the current tab can be shown live.
+func (s *State) canLive() bool { return s.paneView(s.pane).liveable() }
+
+// decoration is f's live decoration aligned with its text (nil: none).
+func (f *openFile) decoration() *livemd.Doc {
+	if d := f.live; d != nil && d.doc != nil && d.version == f.doc.Version() {
+		return d.doc
+	}
+	return nil
+}
+
+// toggleMarkdown turns the current tab between live and its plain source.
+func (s *State) toggleMarkdown() {
+	if !s.canLive() {
+		return
+	}
+	t := s.activePane().shownTabRef()
+	t.live = !t.live
+	s.focus.Select(int(PaneEditor))
+}
+
+// ShowLive shows the current tab live or as source before a snapshot's
+// first frame, which has no loop to parse on.
+func (s *State) ShowLive(live bool) {
+	if !s.canLive() {
+		return
+	}
+	s.activePane().shownTabRef().live = live
+	s.syncMarkdown(flatte.Effects[State]{}, true)
+}
+
+// CaretForSnapshot puts the caret at the start of line (0-based) of the
+// open file, for the offscreen snapshot command: a live view reveals that
+// line's markers.
+func (s *State) CaretForSnapshot(line int) {
+	f := s.currentFile()
+	if !f.ready() {
+		return
+	}
+	f.doc.SetCursor(buffer.Pos{Line: min(max(line, 0), f.doc.Lines()-1)}, false)
+	s.ensureVisible()
+}
+
+// markdownItem is the View menu's live toggle, ticked while the tab is live.
+func (s *State) markdownItem() flatte.MenuItem {
+	item := s.commandItem(mMarkdownPreview)
+	item.Checked = s.liveShown()
+	item.Disabled = !s.canLive()
+	return item
+}
+
+// markdownToggle is the tab strip's button between live and source.
+func (v paneView) markdownToggle() layout.Node {
+	a := kit.Action{ID: v.id(idMarkdownToggle), Icon: layout.IconNone, Glyph: "M↓", Tooltip: v.state.tip("Show Live", mMarkdownPreview)}
+	if v.live() {
+		a.Color, a.Tooltip = layout.ColorAccent, v.state.tip("Show Source", mMarkdownPreview)
+	}
+	return a.Layout()
+}
+
+// liveToggle handles the tab strip's live/source button of any pane.
+func (s *State) liveToggle(m flatte.MouseEvent) bool {
+	if m.Action != flatte.MousePress {
+		return false
+	}
+	if _, base, _ := paneOf(m.Target); base != idMarkdownToggle {
+		return false
+	}
+	s.toggleMarkdown()
+	return true
+}
+
+// syncMarkdown keeps every live tab's decoration current. A file within
+// markdownSyncLimit parses on the loop before the frame; a larger one
+// parses off it (flatte.Latest) and shows its last decoration meanwhile.
+// Eager is the snapshot path, which has no loop to receive a result.
+func (s *State) syncMarkdown(fx flatte.Effects[State], eager bool) {
+	for i := range s.panes {
+		v := s.paneView(i)
+		if !v.live() {
+			continue
+		}
+		f := v.file.openFile
+		version := f.doc.Version()
+		d := f.live
+		if d != nil && d.parsed == version && (!eager || !d.pending) {
+			continue
+		}
+		text := f.doc.Text().String()
+		if eager || len(text) <= markdownSyncLimit {
+			flatte.Cancel(fx, "markdown.parse:"+f.path)
+			f.live = &liveDoc{version: version, parsed: version, doc: livemd.New(text, markdown.Parse(text))}
+			continue
+		}
+		if d == nil {
+			f.live = &liveDoc{pending: true}
+		}
+		f.live.pending = true
+		captured := text
+		flatte.Latest(fx, "markdown.parse:"+f.path,
+			func(ctx context.Context) (*livemd.Doc, error) {
+				if err := ctx.Err(); err != nil {
+					return nil, err
+				}
+				return livemd.New(captured, markdown.Parse(captured)), nil
+			},
+			func(s *State, doc *livemd.Doc, err error) { s.acceptMarkdownParse(f, version, doc, err) })
+	}
+}
+
+// acceptMarkdownParse takes a parse for the version it was made from; one
+// for text edited since waits for the next, the edited lines showing as
+// written meanwhile.
+func (s *State) acceptMarkdownParse(f *openFile, version uint64, doc *livemd.Doc, err error) {
+	if s.files[f.path] != f || f.live == nil {
+		return
+	}
+	f.live.pending = false
+	if err != nil || f.doc.Version() != version {
+		return
+	}
+	f.live.doc, f.live.version, f.live.parsed = doc, version, version
+}
+
+// spliceLive keeps f's decoration aligned with an edit until its parse.
+func spliceLive(f *openFile, e editor.Edit) {
+	if f.live == nil || f.live.doc == nil {
+		return
+	}
+	f.live.doc.Splice(e.From, e.To, e.Lines)
+	f.live.version = f.doc.Version()
+}
+
+// carets is a view's reveal rule: the primary caret's line shows every
+// marker, and another line the markers a span an extra cursor touches.
+func carets(doc *editor.View) livemd.Carets {
+	c := livemd.Carets{Extra: map[int][]int{}}
+	sels, primary := doc.Sels()
+	for i, sel := range sels {
+		if i == primary {
+			c.Line = sel.Cursor.Line
+			continue
+		}
+		c.Extra[sel.Cursor.Line] = append(c.Extra[sel.Cursor.Line], sel.Cursor.Col)
+	}
+	return c
+}
+
+// Task boxes and quote bars are drawn as glyphs; a bullet as •; a number
+// and an image stay as written.
+const (
+	taskOpen    = "☐"
+	taskDone    = "☑"
+	quoteBar    = "│"
+	bulletGlyph = "•"
+)
+
+// glyph is what a hidden marker of a line whose source is src shows as:
+// nothing for the syntax around text (emphasis, links, code spans, fences,
+// a heading's #), a bullet, a task box or a quote bar otherwise.
+func glyph(src string) func(livemd.Mark) string {
+	return func(m livemd.Mark) string {
+		switch m.Kind {
+		case markdown.MarkBullet:
+			if m.End-m.Start == 1 {
+				return bulletGlyph
+			}
+			return src[m.Start:m.End] // a number stays as written
+		case markdown.MarkQuote:
+			return quoteBar
+		case markdown.MarkTask:
+			if strings.EqualFold(src[m.Start:m.End], "[x]") {
+				return taskDone
+			}
+			return taskOpen
+		case markdown.MarkImage:
+			return src[m.Start:m.End]
+		}
+		return ""
+	}
+}
+
+// display is line i of v's file as shown, with the current cursors' reveal;
+// without a decoration, the source.
+func (v paneView) display(i int) livemd.Display {
+	src := v.file.doc.Line(i)
+	d := v.file.decoration()
+	if d == nil || i < 0 || i >= len(d.Lines) {
+		return livemd.Plain(src)
+	}
+	reveal := carets(v.file.doc).Revealer(d)
+	return d.Display(i, src, func(m livemd.Mark) bool { return reveal(i, m) }, glyph(src))
+}
+
+// line is line i's live description (zero when none).
+func (v paneView) line(i int) livemd.Line {
+	if d := v.file.decoration(); d != nil && i >= 0 && i < len(d.Lines) {
+		return d.Lines[i]
+	}
+	return livemd.Line{}
+}
+
+// lineText is line i as the view shows it: its source, or live with its
+// markers hidden. toDisp maps a source byte of the line to its display
+// byte; toSrc maps a display byte back.
+func (v paneView) lineText(i int) string {
+	if !v.live() {
+		return v.file.doc.Line(i)
+	}
+	return v.display(i).Text
+}
+
+func (v paneView) toDisp(i, src int) int {
+	if !v.live() {
+		return src
+	}
+	return v.display(i).Disp(src)
+}
+
+func (v paneView) toSrc(i, disp int) int {
+	if !v.live() {
+		return disp
+	}
+	return v.display(i).Src(disp)
+}
+
+// livePalette is how a live Markdown line is drawn for one appearance.
+type livePalette struct {
+	runs    map[runKey]lipgloss.Style
+	marks   map[markdown.MarkKind]lipgloss.Style
+	heading color.Color
+	done    lipgloss.Style // a ticked task's text
+	code    color.Color    // a code line's fill
+}
+
+// runKey is a run's style bits and whether it is a link.
+type runKey struct {
+	st   markdown.Style
+	link bool
+}
+
+func livePaletteOf(p *theme.Palette) livePalette {
+	return livePalette{
+		runs:    map[runKey]lipgloss.Style{},
+		marks:   map[markdown.MarkKind]lipgloss.Style{markdown.MarkBullet: fg(p.TextMuted), markdown.MarkTask: fg(p.Accent), markdown.MarkQuote: fg(p.Accent)},
+		heading: p.Syntax.Heading,
+		done:    fg(p.TextMuted).Strikethrough(true),
+		code:    theme.Mix(p.Field, p.Content, 0.5),
+	}
+}
+
+// run is how a styled run is drawn, in a heading of its level (0: none).
+func (lp *livePalette) run(st markdown.Style, link bool, level int) lipgloss.Style {
+	k := runKey{st, link}
+	s, ok := lp.runs[k]
+	if !ok {
+		s = lipgloss.NewStyle()
+		if st&markdown.Bold != 0 {
+			s = s.Bold(true)
+		}
+		if st&markdown.Italic != 0 {
+			s = s.Italic(true)
+		}
+		if st&markdown.Strike != 0 {
+			s = s.Strikethrough(true)
+		}
+		if st&markdown.Mono != 0 {
+			s = s.Background(lp.code)
+		}
+		if st&markdown.Subtle != 0 {
+			s = s.Faint(true)
+		}
+		if link {
+			s = s.Underline(true)
+		}
+		lp.runs[k] = s
+	}
+	if level > 0 {
+		s = lipgloss.NewStyle().Foreground(lp.heading).Bold(true)
+		if link {
+			s = s.Underline(true)
+		}
+	}
+	return s
+}
+
+// headingScales is a heading line's zoom in a window, by level.
+var headingScales = [7]float64{1, 1.6, 1.4, 1.2, 1, 1, 1}
+
+// lineScale is line i's zoom in a window (layout.Text.Scale): a live
+// heading's by its level, else 1. A terminal ignores it.
+func (v paneView) lineScale(i int) float64 {
+	if l := v.line(i); l.Level > 0 && v.live() {
+		return headingScales[l.Level]
+	}
+	return 1
+}
+
+// rowLines is the line each row in view shows, top first (a wrapped line
+// once per row), as codeLines and wrappedLines lay them out.
+func (v paneView) rowLines() []int {
+	f := v.file
+	n := max(v.rows, 1) + 1 // and the row the view may be part way into
+	if !v.softWrap() {
+		return v.visibleLines(f.scroll, n)
+	}
+	out := make([]int, 0, n)
+	for r, i := v.top(), 0; i < n; i++ {
+		out = append(out, r.line)
+		next, moved := v.step(r, 1)
+		if moved == 0 {
+			break
+		}
+		r = next
+	}
+	return out
+}
+
+// codeCell is the code view's cell under m, origin being the view's top
+// left in the frame. In a window a live view's headings are taller rows
+// whose columns past the gutter are as wide as their zoom (lineScale), so
+// the pointer maps through them.
+func (s *State) codeCell(m flatte.MouseEvent, origin layout.Rect) (x, y int) {
+	px, py := m.Point()
+	x, y = m.X-origin.X, s.codeY(py-float64(origin.Y))
+	v := s.paneView(s.pane)
+	if !m.HasPrecise || !v.live() || y < 0 {
+		return x, y
+	}
+	yf := py - float64(origin.Y) + v.pane.frac
+	lines := v.rowLines()
+	top := 0.0
+	for row, line := range lines {
+		h := v.lineScale(line)
+		if yf < top+h {
+			y = row
+			if g := float64(s.gutterCols(v.file.doc.Lines())); h != 1 && px-float64(origin.X) >= g {
+				x = int(math.Floor(g + (px-float64(origin.X)-g)/h))
+			}
+			return x, y
+		}
+		top += h
+	}
+	return x, len(lines) // below the rows
+}
+
+// liveRuns is line i's styled runs over its display dl: Markdown styles and
+// links, code highlighting, and the glyphs standing for markers.
+func (v paneView) liveRuns(i int, dl livemd.Display, lp *livePalette, st codeStyle) []styRun {
+	l := v.line(i)
+	var runs []styRun
+	for _, r := range l.Runs {
+		a, z := dl.Disp(r.Start), dl.Disp(r.End)
+		if a < z {
+			s := lp.run(r.Style, r.Link >= 0, l.Level)
+			runs = append(runs, styRun{a, z, done(s, l), true})
+		}
+	}
+	for _, sp := range l.Spans {
+		a, z := dl.Disp(sp.Start), dl.Disp(sp.End)
+		if a < z {
+			s, styled := st.kinds[sp.Kind]
+			runs = append(runs, styRun{a, z, s, styled})
+		}
+	}
+	for _, m := range dl.Marks { // a ticked task's bullet and box are not struck through
+		s, styled := lp.marks[m.Kind]
+		runs = append(runs, styRun{m.From, m.To, s, styled})
+	}
+	slices.SortStableFunc(runs, func(a, b styRun) int { return a.start - b.start })
+	return runs
+}
+
+// done strikes a ticked task's run through, faint.
+func done(s lipgloss.Style, l livemd.Line) lipgloss.Style {
+	if l.Task && l.Done {
+		return s.Faint(true).Strikethrough(true)
+	}
+	return s
+}
+
+// mapSelection puts a line's selection, find matches and extra carets in
+// display bytes: a range starting inside a hidden marker starts at the
+// marker's glyph, one ending inside it ends after the glyph.
+func mapSelection(sel lineSel, dl livemd.Display) lineSel {
+	for k, r := range sel.ranges {
+		sel.ranges[k] = [2]int{dl.Disp(r[0]), dl.DispEnd(r[1])}
+	}
+	for k, r := range sel.marks {
+		sel.marks[k] = [2]int{dl.Disp(r[0]), dl.DispEnd(r[1])}
+	}
+	for k, c := range sel.carets {
+		sel.carets[k] = dl.Disp(c)
+	}
+	return sel
+}
+
+// content renders bytes [from, to) of line i as the view shows them — the
+// source, or a live line's display dl (zero: found again) — the first at
+// display column col, with the line's selection. lst.line is the line's
+// fill; a code line's when none, and a ticked task's text is struck through.
+func (v paneView) content(i int, dl livemd.Display, from, to, col int, spans []syntax.Span, sel lineSel, lst codeStyle, lp *livePalette) string {
+	if !v.live() {
+		line := v.file.doc.Line(i)
+		if to < 0 {
+			to = len(line)
+		}
+		return renderRange(line, from, to, col, spans, sel, lst)
+	}
+	if dl.ToSrc == nil {
+		dl = v.display(i)
+	}
+	if to < 0 {
+		to = len(dl.Text)
+	}
+	lst = v.liveStyle(i, lst, lp)
+	return renderStyled(dl.Text, from, to, col, v.liveRuns(i, dl, lp, lst), mapSelection(sel, dl), lst)
+}
+
+// liveStyle is st for line i of a live view: a code line filled (unless
+// st already fills it, as the caret's line), a ticked task's text struck
+// through. The caller fills the rest of the row with st.line.
+func (v paneView) liveStyle(i int, st codeStyle, lp *livePalette) codeStyle {
+	if !v.live() {
+		return st
+	}
+	l := v.line(i)
+	if st.line == nil && l.Code {
+		st.line = lp.code
+	}
+	if l.Task && l.Done {
+		st.base = &lp.done
+	}
+	return st
+}
+
+// linkAt is the link destination under p, when p is in a linked run.
+func (v paneView) linkAt(p buffer.Pos) (string, bool) {
+	d := v.file.decoration()
+	if d == nil || p.Line < 0 || p.Line >= len(d.Lines) {
+		return "", false
+	}
+	for _, r := range d.Lines[p.Line].Runs {
+		if p.Col >= r.Start && p.Col < r.End && r.Link >= 0 && r.Link < len(d.Targets) {
+			return d.Targets[r.Link], true
+		}
+	}
+	return "", false
+}
+
+// taskBox reports whether p is on line i's task box: a click anywhere on
+// its glyph lands within the box's bytes.
+func (v paneView) taskBox(i int, p buffer.Pos) bool {
+	l := v.line(i)
+	return l.Task && p.Col >= l.Box[0] && p.Col <= l.Box[1]
+}
+
+// toggleTask flips the task box on line i of f: [ ] and [x] trade places
+// as one undoable edit, the cursor after it.
+func (s *State) toggleTask(view *editor.View, i int, fx flatte.Effects[State]) {
+	f := s.currentFile().openFile
+	l := s.paneView(s.pane).line(i)
+	if !l.Task || l.Box[1] <= l.Box[0] || l.Box[1] > len(view.Line(i)) {
+		return
+	}
+	box := strings.ToLower(view.Line(i)[l.Box[0]:l.Box[1]])
+	to := "[x]"
+	if box == "[x]" {
+		to = "[ ]"
+	}
+	view.Checkpoint()
+	view.SetCursor(buffer.Pos{Line: i, Col: l.Box[0]}, false)
+	view.SetCursor(buffer.Pos{Line: i, Col: l.Box[1]}, true)
+	e := view.Insert(to)
+	view.Checkpoint()
+	s.afterFileEdit(f, e, fx)
+}

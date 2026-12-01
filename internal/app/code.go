@@ -14,6 +14,7 @@ import (
 	"github.com/lunguini/flatte/theme"
 
 	"github.com/lunguini/penne/internal/editor"
+	"github.com/lunguini/penne/internal/livemd"
 	"github.com/lunguini/penne/internal/lsp"
 	"github.com/lunguini/penne/internal/syntax"
 )
@@ -144,6 +145,7 @@ type codeStyle struct {
 	caret     lipgloss.Style               // a secondary cursor's cell, where carets are cells
 	line      color.Color                  // the cursor's line's background (nil: not this line)
 	under     map[lsp.Severity]color.Color // a diagnostic's underline color, by severity
+	base      *lipgloss.Style              // under every plain segment (a struck-through done task)
 	tabs      editor.Tabs                  // the tab stops (zero: the default)
 }
 
@@ -167,11 +169,13 @@ func diagnosticStyle(p *theme.Palette, severity lsp.Severity) lipgloss.Style {
 }
 
 // codeLines renders the visible slice: a right-aligned gutter, then each
-// line colored by its spans, with the selections' background. Secondary
-// cursors are drawn as cells when withCarets (a terminal has one hardware
-// caret); a window draws them as bars instead (see codeCarets). Code is a
-// Text node — a monospace cell grid in every host (Labels use the UI font).
-func (v paneView) codeLines(p *theme.Palette, withCarets bool) string {
+// line as the view shows it (a live Markdown line with its markers hidden)
+// colored by its runs, with the selections' background. Secondary cursors
+// are drawn as cells when withCarets (a terminal has one hardware caret);
+// a window draws them as bars instead (see codeCarets). Code is a Text
+// node — a monospace cell grid in every host (Labels use the UI font).
+// The scales are each row's zoom in a window (nil when every row is one).
+func (v paneView) codeLines(p *theme.Palette, withCarets bool) (string, []float64) {
 	s, f := v.state, v.file
 	if v.softWrap() {
 		return v.wrappedLines(p, withCarets)
@@ -184,16 +188,18 @@ func (v paneView) codeLines(p *theme.Palette, withCarets bool) string {
 		rows++ // the line the view is part way into at the bottom
 	}
 	pal := codePaletteOf(p)
+	lp := livePaletteOf(p)
 	st := codeStyle{kinds: pal.kinds, selection: bg(p.TextSelection), match: bg(p.Match), caret: lipgloss.NewStyle().Reverse(true), under: underlinesOf(p), tabs: s.tabStops()}
 	lines := v.visibleLines(f.scroll, rows)
 	if len(lines) == 0 {
-		return ""
+		return "", nil
 	}
 	sels := v.lineSelections(lines[0], lines[len(lines)-1]+1, withCarets)
 	cols := s.gutterCols(f.doc.Lines())
 	cursorLine := f.doc.Cursor().Line
 	muted := lipgloss.NewStyle().Foreground(p.TextMuted)
 	out := make([]string, 0, len(lines))
+	var scales []float64
 	for _, i := range lines {
 		var spans []syntax.Span
 		if f.colors != nil {
@@ -207,17 +213,25 @@ func (v paneView) codeLines(p *theme.Palette, withCarets bool) string {
 				lst.line = s.currentLine(p)
 			}
 		}
-		text := shiftCells(renderLine(f.doc.Line(i), spans, sels[i], lst), f.left)
+		lst = v.liveStyle(i, lst, &lp)
+		text := shiftCells(v.content(i, livemd.Display{}, 0, -1, 0, spans, sels[i], lst, &lp), f.left)
 		if _, folded := f.doc.FoldAt(i); folded {
 			text += muted.Render(" ⋯") // the fold's hidden lines
 		}
+		if scale := v.lineScale(i); scale != 1 {
+			for len(scales) < len(out) {
+				scales = append(scales, 1)
+			}
+			scales = append(scales, scale)
+		}
 		out = append(out, v.gutter(gst, cols, i, p)+fillLine(text, lst.line, v.body.W-cols))
 	}
-	return strings.Join(out, "\n")
+	return strings.Join(out, "\n"), scales
 }
 
 func (s *State) codeLines(p *theme.Palette, withCarets bool) string {
-	return s.paneView(s.pane).codeLines(p, withCarets)
+	text, _ := s.paneView(s.pane).codeLines(p, withCarets)
+	return text
 }
 
 // renderLine expands tabs (by editor.Advance, so text and caret agree),
@@ -235,20 +249,42 @@ func renderLine(line string, spans []syntax.Span, sel lineSel, st codeStyle) str
 // first at display column col (a wrapped row). What follows the line (a
 // caret at its end, its selected break) is drawn only when to is its end.
 func renderRange(line string, from, to, col int, spans []syntax.Span, sel lineSel, st codeStyle) string {
-	cuts := []int{from, to}
-	valid := spans[:0:0]
+	runs := make([]styRun, 0, len(spans))
 	pos := 0
-	clamp := func(x int) int { return min(max(x, from), to) }
 	for _, sp := range spans {
 		if sp.Start < pos || sp.End > len(line) || sp.Start >= sp.End {
-			continue
+			continue // malformed: an unsorted or overlapping span renders plain
 		}
 		pos = sp.End
-		if sp.End <= from || sp.Start >= to {
+		style, styled := st.kinds[sp.Kind]
+		runs = append(runs, styRun{sp.Start, sp.End, style, styled})
+	}
+	return renderStyled(line, from, to, col, runs, sel, st)
+}
+
+// styRun is a byte range of a line with its style resolved: what
+// renderStyled draws. Syntax spans take theirs from the code palette; a
+// live Markdown line's runs (bold, a link) bring their own.
+type styRun struct {
+	start, end int
+	style      lipgloss.Style
+	styled     bool
+}
+
+// renderStyled is renderRange over styled runs: cuts at every run, selection,
+// find match and caret; a run's style on its bytes; the selection background
+// under selected bytes (over the run's colors), one cell after the line
+// when its break is selected; secondary carets as styled cells.
+func renderStyled(line string, from, to, col int, runs []styRun, sel lineSel, st codeStyle) string {
+	cuts := []int{from, to}
+	clamp := func(x int) int { return min(max(x, from), to) }
+	valid := runs[:0:0]
+	for _, r := range runs {
+		if r.end <= from || r.start >= to {
 			continue
 		}
-		valid = append(valid, sp)
-		cuts = append(cuts, clamp(sp.Start), clamp(sp.End))
+		valid = append(valid, r)
+		cuts = append(cuts, clamp(r.start), clamp(r.end))
 	}
 	for _, r := range sel.ranges {
 		cuts = append(cuts, clamp(r[0]), clamp(r[1]))
@@ -284,12 +320,15 @@ func renderRange(line string, from, to, col int, spans []syntax.Span, sel lineSe
 	si := 0
 	for i := 0; i+1 < len(cuts); i++ {
 		a, z := cuts[i], cuts[i+1]
-		for si < len(valid) && valid[si].End <= a {
+		for si < len(valid) && valid[si].end <= a {
 			si++
 		}
 		style, styled := lipgloss.Style{}, false
-		if si < len(valid) && valid[si].Start <= a {
-			style, styled = st.kinds[valid[si].Kind]
+		if st.base != nil {
+			style, styled = *st.base, true
+		}
+		if si < len(valid) && valid[si].start <= a {
+			style, styled = valid[si].style, valid[si].styled
 		}
 		switch {
 		case in(sel.ranges, a, z):

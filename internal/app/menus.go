@@ -213,9 +213,6 @@ func (s *State) canEditMenu(id string) bool {
 	if s.focused() != PaneEditor || !s.currentFile().ready() {
 		return false
 	}
-	if s.previewShown() && id != mUndo && id != mRedo { // the source is not shown to edit
-		return false
-	}
 	switch id {
 	case mUndo:
 		return s.currentFile().doc.CanUndo()
@@ -298,7 +295,7 @@ func (s *State) menu(id string, fx flatte.Effects[State]) {
 	case mSoftWrap:
 		s.toggleSoftWrap(fx)
 	case mMarkdownPreview:
-		s.toggleMarkdownPreview()
+		s.toggleMarkdown()
 	case mZoomIn, mZoomOut, mZoomReset:
 		s.zoom(id, fx)
 	case mOpen:

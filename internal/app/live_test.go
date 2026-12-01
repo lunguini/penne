@@ -1,0 +1,540 @@
+package app
+
+import (
+	"context"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/charmbracelet/x/ansi"
+
+	"github.com/lunguini/flatte"
+	"github.com/lunguini/flatte/flatest"
+
+	"github.com/lunguini/penne/internal/buffer"
+	"github.com/lunguini/penne/internal/editor"
+	"github.com/lunguini/penne/internal/livemd"
+	"github.com/lunguini/penne/internal/markdown"
+	"github.com/lunguini/penne/internal/restore"
+)
+
+// mdToggleKey is Markdown Live's chord (⇧⌘V).
+var mdToggleKey = cmdKey('v', flatte.ModShift)
+
+const mdText = "# Read Me\n\nSome **bold** words and a [site](https://example.com/docs).\n\nSee [the notes](notes.md) too.\n\n## Usage\n\n- one\n- [ ] task\n- [x] done\n\n> quote **q**\n\n```go\nx := 1\n```\n"
+
+// shown is the frame's text, styles stripped (a ticked task's strike
+// nests its own escapes, which the frame cleaner leaves).
+func shown(d *flatest.Driver[State]) string { return ansi.Strip(frameText(d.Frame())) }
+
+// openMarkdown starts the app on a workspace of files with path open in
+// the editor, live.
+func openMarkdown(t *testing.T, files map[string]string, path string, options ...testOption) *flatest.Driver[State] {
+	t.Helper()
+	d := launch(t, restoreRoot(t, files), options...)
+	selectPath(t, d, path)
+	d.Send(key(flatte.KeyEnter))
+	d.Settle()
+	if !d.State().currentFile().ready() {
+		t.Fatalf("%s did not open", path)
+	}
+	return d
+}
+
+// A Markdown tab opens live: the file reads as it renders, markers hidden
+// everywhere but the caret's line, and ⇧⌘V shows the plain source.
+func TestMarkdownOpensLiveAndTogglesSource(t *testing.T) {
+	t.Parallel()
+	d := openMarkdown(t, map[string]string{"README.md": mdText, "notes.md": "# Notes\n"}, "README.md")
+	s := d.State()
+	if !s.liveShown() {
+		t.Fatal("a Markdown file should open live")
+	}
+	frame := shown(d)
+	for _, want := range []string{"# Read Me", "Some bold words and a site.", "• one", "• ☐ task", "• ☑ done", "│ quote q", "x := 1", "M↓"} {
+		if !strings.Contains(frame, want) {
+			t.Errorf("live frame lacks %q:\n%s", want, frame)
+		}
+	}
+	for _, not := range []string{"**bold**", "[site]", "```go", "[ ] task"} {
+		if strings.Contains(frame, not) {
+			t.Errorf("live frame shows marker %q:\n%s", not, frame)
+		}
+	}
+	d.Send(key(flatte.KeyDown))
+	d.Settle()
+	if frame = shown(d); strings.Contains(frame, "# Read Me") || !strings.Contains(frame, "Read Me") {
+		t.Fatalf("the heading's # should hide once the caret leaves its line:\n%s", frame)
+	}
+	if item := s.markdownItem(); !item.Checked || item.Disabled {
+		t.Errorf("the menu item should be ticked: %+v", item)
+	}
+	d.Send(mdToggleKey)
+	d.Settle()
+	if frame = shown(d); s.liveShown() || !strings.Contains(frame, "# Read Me") || !strings.Contains(frame, "**bold**") || !strings.Contains(frame, "```go") {
+		t.Fatalf("⇧⌘V should show the source:\n%s", frame)
+	}
+	clickTarget(t, d, idMarkdownToggle)
+	d.Settle()
+	if !s.liveShown() {
+		t.Fatal("the tab's button should show the file live again")
+	}
+}
+
+func TestMarkdownSourceSettingAndRememberedMode(t *testing.T) {
+	t.Parallel()
+	d := launch(t, restoreRoot(t, map[string]string{"a.md": mdText, "b.md": mdText}))
+	s := d.State()
+	selectPath(t, d, "a.md")
+	d.Send(key(flatte.KeyEnter))
+	d.Settle()
+	d.Send(mdToggleKey)
+	d.Settle() // source
+	w := s.snapshot()
+	if len(w.Panes) != 1 || len(w.Panes[0].Tabs) != 1 || !w.Panes[0].Tabs[0].Source {
+		t.Fatalf("the kept state should say the tab is source: %+v", w.Panes)
+	}
+	dir := withState(t)
+	root := restoreRoot(t, map[string]string{"a.md": mdText})
+	abs, _ := filepath.Abs(root)
+	if err := restore.Save(dir, abs, restore.Workspace{Panes: []restore.Pane{{Path: "a.md", Tabs: []restore.Tab{{Path: "a.md"}}}}}); err != nil { // as kept before Markdown tabs were live
+		t.Fatal(err)
+	}
+	again := launch(t, root, stateAt(dir))
+	if !again.State().liveShown() || !strings.Contains(shown(again), "• one") {
+		t.Fatalf("a Markdown tab kept without source should come back live:\n%s", shown(again))
+	}
+	// The setting opens new Markdown tabs as source.
+	s.settings.cfg.Editor.MarkdownSource = true
+	s.focus.Select(int(PaneTree))
+	selectPath(t, d, "b.md")
+	d.Send(key(flatte.KeyEnter))
+	d.Settle()
+	if s.currentFile().path != "b.md" || s.liveShown() || !strings.Contains(shown(d), "**bold**") {
+		t.Fatalf("with Open Markdown as source on, a Markdown file opens as source: %+v", s.activePane().tabs)
+	}
+	if item := s.markdownItem(); item.Checked || item.Disabled {
+		t.Errorf("menu item for a source tab: %+v", item)
+	}
+}
+
+// Editing works on the source: typing into a hidden line lands on its
+// bytes, and the text round-trips byte for byte.
+func TestMarkdownTypingEditsTheSource(t *testing.T) {
+	t.Parallel()
+	d := openMarkdown(t, map[string]string{"README.md": mdText}, "README.md")
+	s := d.State()
+	for range 2 {
+		d.Send(key(flatte.KeyDown))
+	}
+	d.Send(key(flatte.KeyEnd))
+	d.Settle()
+	typeText(d, " More")
+	d.Settle()
+	loaded := strings.TrimSuffix(mdText, "\n") // the buffer's final line break is its own line
+	want := strings.Replace(loaded, "docs).", "docs). More", 1)
+	if got := s.currentFile().doc.Text().String(); got != want {
+		t.Fatalf("text = %q\nwant %q", got, want)
+	}
+	if frame := shown(d); !strings.Contains(frame, "[site](https://example.com/docs). More") {
+		t.Errorf("the caret's line shows its markers:\n%s", frame)
+	}
+	d.Send(cmdKey('z'))
+	d.Settle()
+	if s.currentFile().doc.Text().String() != loaded {
+		t.Fatal("undo did not restore the text byte for byte")
+	}
+	// A click just past a hidden marker puts the caret after its bytes: the
+	// space after the closing ** is where the caret lands, and ⌫ there
+	// removes a *.
+	d.Send(key(flatte.KeyUp))
+	d.Settle()
+	clickText(t, d, " words", 0, 0, flatte.MouseLeft, 1)
+	if c := s.currentFile().doc.Cursor(); c != (buffer.Pos{Line: 2, Col: 13}) {
+		t.Fatalf("click on the word after a marker → %v, want 2:13", c)
+	}
+	d.Send(key(flatte.KeyBackspace))
+	d.Settle()
+	if got := s.currentFile().doc.Line(2); got != "Some **bold* words and a [site](https://example.com/docs)." {
+		t.Fatalf("line 2 = %q", got)
+	}
+}
+
+// A click maps through the hidden markers: the start of a bold word puts
+// the caret inside its markers; the end of a linked word after the link.
+func TestMarkdownClickMapsThroughMarkers(t *testing.T) {
+	t.Parallel()
+	d := openMarkdown(t, map[string]string{"README.md": mdText}, "README.md")
+	s := d.State()
+	// "site" shows at column 22 of the line; in the source it is at 27,
+	// after the [.
+	clickText(t, d, "site", 0, 0, flatte.MouseLeft, 1)
+	if c := s.currentFile().doc.Cursor(); c != (buffer.Pos{Line: 2, Col: 27}) {
+		t.Fatalf("click on the link text → %v, want 2:27 (after [)", c)
+	}
+	typeText(d, "x")
+	d.Settle()
+	if got := s.currentFile().doc.Line(2); !strings.HasPrefix(got, "Some **bold** words and a [xsite]") {
+		t.Fatalf("typed inside the link: %q", got)
+	}
+	// A bullet: a click on the glyph lands after the marker.
+	d.Send(cmdKey('z'))
+	d.Settle()
+	clickText(t, d, "• one", 0, 0, flatte.MouseLeft, 1)
+	if c := s.currentFile().doc.Cursor(); c != (buffer.Pos{Line: 8, Col: 1}) {
+		t.Fatalf("click on a bullet → %v, want 8:1 (after -)", c)
+	}
+	// A click on a heading's text, with its # hidden, lands on the text.
+	d.Send(key(flatte.KeyUp))
+	for range 8 {
+		d.Send(key(flatte.KeyUp))
+	}
+	d.Send(key(flatte.KeyHome))
+	d.Settle()
+	clickText(t, d, "Read Me", 0, 0, flatte.MouseLeft, 1)
+	if c := s.currentFile().doc.Cursor(); c != (buffer.Pos{Line: 0, Col: 2}) {
+		t.Fatalf("click on a heading's text → %v, want 0:2", c)
+	}
+}
+
+func TestMarkdownTaskBoxTogglesAndUndoes(t *testing.T) {
+	t.Parallel()
+	d := openMarkdown(t, map[string]string{"README.md": mdText}, "README.md")
+	s := d.State()
+	clickText(t, d, "☐", 0, 0, flatte.MouseLeft, 1)
+	if got := s.currentFile().doc.Line(9); got != "- [x] task" {
+		t.Fatalf("task line = %q", got)
+	}
+	if frame := shown(d); !strings.Contains(frame, "- [x] task") {
+		t.Errorf("the edited line is the caret's: its source shows:\n%s", frame)
+	}
+	d.Send(key(flatte.KeyUp))
+	d.Settle()
+	if frame := shown(d); !strings.Contains(frame, "☑ task") {
+		t.Errorf("away from the line, the ticked box shows:\n%s", frame)
+	}
+	d.Send(cmdKey('z'))
+	d.Settle()
+	if got := s.currentFile().doc.Line(9); got != "- [ ] task" {
+		t.Fatalf("undo: task line = %q", got)
+	}
+	// A click on the text beside the box is a plain click.
+	d.Send(key(flatte.KeyUp))
+	d.Settle()
+	clickText(t, d, "task", 0, 0, flatte.MouseLeft, 1)
+	if got := s.currentFile().doc.Line(9); got != "- [ ] task" || s.currentFile().doc.Cursor().Col != 6 {
+		t.Fatalf("text click → %q at %v", got, s.currentFile().doc.Cursor())
+	}
+}
+
+func TestMarkdownLinksFollowOnClickAndMenu(t *testing.T) {
+	t.Parallel()
+	var opened string
+	open := func(d *deps) {
+		d.openURL = func(_ context.Context, u string) error {
+			opened = u
+			return nil
+		}
+	}
+	d := openMarkdown(t, map[string]string{"README.md": mdText, "notes.md": "# Notes\n"}, "README.md", open)
+	s := d.State()
+	x, y := textAt(t, d, "site")
+	d.Send(flatte.MouseEvent{X: x, Y: y, Button: flatte.MouseLeft, Action: flatte.MousePress, Mod: flatte.ModSuper})
+	d.Send(flatte.MouseEvent{X: x, Y: y, Button: flatte.MouseLeft, Action: flatte.MouseRelease, Mod: flatte.ModSuper})
+	d.Settle()
+	if opened != "https://example.com/docs" {
+		t.Fatalf("⌘-click on the link opened %q", opened)
+	}
+	clickText(t, d, "the notes", 0, 0, flatte.MouseLeft, 1)
+	if c := s.currentFile().doc.Cursor(); c != (buffer.Pos{Line: 4, Col: 5}) {
+		t.Fatalf("cursor after clicking the link text: %v", c)
+	}
+	var labels []string
+	for _, it := range ContextMenu(s, idEditorBody) {
+		labels = append(labels, it.Label)
+	}
+	if got := strings.Join(labels, "|"); !strings.Contains(got, "Open notes.md") {
+		t.Errorf("context menu over a link: %s", got)
+	}
+	d.Send(flatte.MouseEvent{X: x, Y: y, Button: flatte.MouseLeft, Action: flatte.MousePress, Mod: flatte.ModSuper})
+	d.Send(flatte.MouseEvent{X: x, Y: y, Button: flatte.MouseLeft, Action: flatte.MouseRelease, Mod: flatte.ModSuper})
+	d.Settle()
+	if s.currentFile().path != "README.md" {
+		t.Fatalf("⌘-click on the first link left the file: %q", s.currentFile().path)
+	}
+	// A ⌘-click on the file link opens the file.
+	x, y = textAt(t, d, "the notes")
+	d.Send(flatte.MouseEvent{X: x, Y: y, Button: flatte.MouseLeft, Action: flatte.MousePress, Mod: flatte.ModSuper})
+	d.Send(flatte.MouseEvent{X: x, Y: y, Button: flatte.MouseLeft, Action: flatte.MouseRelease, Mod: flatte.ModSuper})
+	d.Settle()
+	if s.currentFile().path != "notes.md" {
+		t.Fatalf("⌘-click on a file link should open it; current %q (%s)", s.currentFile().path, s.notice)
+	}
+}
+
+func TestMarkdownAnchorLinkMovesToItsHeading(t *testing.T) {
+	t.Parallel()
+	text := "[Jump](#far-away)\n\n" + strings.Repeat("Filler.\n\n", 50) + "## Far away\n\nHere.\n"
+	d := openMarkdown(t, map[string]string{"a.md": text}, "a.md")
+	s := d.State()
+	s.followLink("#far-away", flatte.Effects[State]{})
+	if c := s.currentFile().doc.Cursor(); c.Line != 102 || !strings.Contains(frameText(d.Frame()), "Far away") {
+		t.Fatalf("anchor link → %v; heading not in view:\n%s", c, frameText(d.Frame()))
+	}
+	s.followLink("#nowhere", flatte.Effects[State]{})
+	if s.notice != "No heading #nowhere" {
+		t.Fatalf("notice = %q", s.notice)
+	}
+}
+
+// Find matches on hidden lines are drawn over the shown bytes, and the
+// caret moves to the match through the markers.
+func TestMarkdownFindMatchesThroughMarkers(t *testing.T) {
+	t.Parallel()
+	d := openMarkdown(t, map[string]string{"README.md": mdText}, "README.md")
+	s := d.State()
+	d.Send(cmdKey('f'))
+	typeText(d, "bold")
+	d.Settle()
+	c := s.currentFile().doc.Cursor()
+	if c.Line != 2 || s.currentFile().doc.SelectedText() != "bold" {
+		t.Fatalf("find → %v %q", c, s.currentFile().doc.SelectedText())
+	}
+	// A match on a line the caret left is highlighted at its shown bytes.
+	s.currentFile().doc.SetCursor(buffer.Pos{Line: 6}, false)
+	d.Send(cmdKey('g'))
+	d.Settle()
+	v := s.paneView(s.pane)
+	if c := s.currentFile().doc.Cursor(); c.Line != 2 {
+		t.Fatalf("next match → %v", c)
+	}
+	s.currentFile().doc.SetCursor(buffer.Pos{Line: 6}, false)
+	sels := v.lineSelections(2, 3, false)
+	dl := v.display(2)
+	if len(sels[2].marks) != 1 || sels[2].marks[0] != [2]int{7, 11} {
+		t.Fatalf("source marks = %v", sels[2].marks)
+	}
+	if m := mapSelection(sels[2], dl).marks[0]; m != [2]int{5, 9} {
+		t.Fatalf("display mark = %v, want 5..9 over \"bold\"", m)
+	}
+}
+
+// Soft wrap wraps a live line as it is shown, and a click on a wrapped
+// row maps back to the source.
+func TestMarkdownSoftWrapWrapsTheShownText(t *testing.T) {
+	t.Parallel()
+	root := restoreRoot(t, map[string]string{"README.md": mdText})
+	d := openWorkspace(t, root, 44)
+	s := d.State()
+	s.settings.cfg.Editor.SoftWrap = true
+	s.wrapChanged()
+	selectPath(t, d, "README.md")
+	d.Send(key(flatte.KeyEnter))
+	d.Settle()
+	v := s.paneView(s.pane)
+	rows, _ := v.lineRows(2)
+	if len(rows) < 2 || !strings.HasPrefix(v.lineText(2), "Some bold") || rows[1].Start <= 0 {
+		t.Fatalf("rows = %v of %q", rows, v.lineText(2))
+	}
+	if src := v.toSrc(2, rows[1].Start); src <= rows[1].Start {
+		t.Fatalf("row 2's start maps to source byte %d of %q", src, s.currentFile().doc.Line(2))
+	}
+	// Clicking on the wrapped row's text lands on its source bytes.
+	x, y := textAt(t, d, "site")
+	clickXY(d, x, y)
+	if c := s.currentFile().doc.Cursor(); c.Line != 2 || c.Col != 27 {
+		t.Fatalf("click on the wrapped row → %v, want 2:27", c)
+	}
+	// Home goes to the start of the caret's row: the row the (now revealed)
+	// line wraps into at that column.
+	rows, _ = v.lineRows(2)
+	d.Send(key(flatte.KeyHome))
+	d.Settle()
+	c := s.currentFile().doc.Cursor()
+	if k := editor.RowOf(rows, v.toDisp(2, c.Col)); v.toDisp(2, c.Col) != rows[k].Start || c.Col == 0 {
+		t.Fatalf("home on a wrapped row → %v (display %d, row %d starts at %d)", c, v.toDisp(2, c.Col), k, rows[k].Start)
+	}
+}
+
+// A large file parses off the loop: until then its lines show as written;
+// an edit keeps the decoration aligned with the text, and a parse of text
+// edited since is discarded.
+func TestLargeMarkdownParsesOffLoopAndSplices(t *testing.T) {
+	t.Parallel()
+	text := strings.Repeat("A paragraph with **bold** words and `code`.\n\n", 6000)
+	d := openMarkdown(t, map[string]string{"big.md": text}, "big.md")
+	s := d.State()
+	f := s.currentFile().openFile
+	if f.live == nil || !f.live.pending && f.decoration() == nil && f.live.doc == nil {
+		t.Fatalf("large file: %+v", f.live)
+	}
+	d.Settle()
+	if f.decoration() == nil {
+		t.Fatal("the off-loop parse did not land")
+	}
+	if frame := frameText(d.Frame()); !strings.Contains(frame, "A paragraph with bold words and code.") {
+		t.Errorf("markers not hidden:\n%s", frame)
+	}
+	// Enter in the middle of a paragraph: the keystroke's frame still has a
+	// decoration (spliced: the lines after the split keep theirs, and the
+	// next parse decorates the halves), whether or not it has landed yet.
+	s.currentFile().doc.SetCursor(buffer.Pos{Line: 3000, Col: 10}, false)
+	d.Send(key(flatte.KeyEnter))
+	d.Settle()
+	if f.decoration() == nil {
+		t.Fatal("the decoration was dropped by the edit instead of spliced")
+	}
+	for i := 0; i < 2; i++ {
+		l := f.decoration().Lines[3003+i*2]
+		if len(l.Marks) != 4 || len(l.Runs) == 0 {
+			t.Fatalf("line %d lost its decoration: %+v", 3003+i*2, l)
+		}
+	}
+	if frame := shown(d); !strings.Contains(frame, "A para") && !strings.Contains(frame, "A paragraph with bold words and code.") {
+		t.Errorf("spliced lines:\n%s", frame)
+	}
+	// The parse of the edited text lands; one for the text before it is
+	// discarded.
+	for range 100 {
+		if f.live.parsed == f.doc.Version() {
+			break
+		}
+		d.Settle()
+		time.Sleep(5 * time.Millisecond)
+	}
+	version, before := f.doc.Version(), f.live.doc
+	if version < 1 || f.live.parsed != version || f.doc.Lines() != 12001 {
+		t.Fatalf("the current text was not parsed: version %d parsed %d lines %d dirty %v", version, f.live.parsed, f.doc.Lines(), f.doc.Dirty())
+	}
+	s.acceptMarkdownParse(f, version-1, livemd.New(text, markdown.Parse(text)), nil)
+	if f.live.parsed != version || f.live.doc != before {
+		t.Fatal("a stale parse was accepted")
+	}
+}
+
+// In a window, heading rows are scaled; in a terminal they are one cell.
+func TestMarkdownHeadingsScaleInAWindow(t *testing.T) {
+	t.Parallel()
+	d := openMarkdown(t, map[string]string{"README.md": mdText}, "README.md")
+	s := d.State()
+	v := s.paneView(s.pane)
+	p := darkPalette()
+	_, scales := v.codeLines(p, false)
+	if len(scales) != 7 || scales[0] != 1.6 || scales[1] != 1 || scales[6] != 1.4 {
+		t.Fatalf("scales = %v, want 1.6 at the heading row, 1 below it, and 1.4 at Usage (row 6)", scales)
+	}
+	if text, _ := v.codeLines(p, false); !strings.Contains(ansi.Strip(text), "Read Me") {
+		t.Fatalf("no heading text:\n%s", text)
+	}
+}
+
+func TestMarkdownFileReference(t *testing.T) {
+	t.Parallel()
+	root := t.TempDir()
+	s := testState(t, root)
+	name, target, abs, ok := s.markdownFileReference("docs/read me.md", "../assets/my%20image.png#crop")
+	wantAbs := filepath.Join(root, "assets", "my image.png")
+	if !ok || name != "../assets/my image.png" || target != filepath.Join("assets", "my image.png") || abs != wantAbs {
+		t.Fatalf("resolved local ref = (%q, %q, %q, %v), want (%q, %q, %q, true)", name, target, abs, ok,
+			"../assets/my image.png", filepath.Join("assets", "my image.png"), wantAbs)
+	}
+	absolute := filepath.Join(root, "assets", "my image.png")
+	if _, target, disk, ok := s.markdownFileReference("docs/read me.md", absolute); !ok || target != filepath.Join("assets", "my image.png") || disk != absolute {
+		t.Fatalf("absolute in-workspace ref = (%q, %q, %v)", target, disk, ok)
+	}
+}
+
+// Off the caret's line an ordered item keeps its number, a ticked task's
+// bullet and box are not struck through (only its text is), and a fenced
+// block hides both its fences.
+func TestMarkdownNumbersTasksAndFences(t *testing.T) {
+	t.Parallel()
+	src := "# Top\n\n1. first\n2) second\n- [x] done\n\n```go\nx := 1\n```\n\nafter\n"
+	d := openMarkdown(t, map[string]string{"a.md": src}, "a.md")
+	frame := shown(d)
+	for _, want := range []string{"1. first", "2) second"} {
+		if !strings.Contains(frame, want) {
+			t.Errorf("frame lacks %q:\n%s", want, frame)
+		}
+	}
+	if strings.Contains(frame, "```") {
+		t.Errorf("a fence shows off the caret's line:\n%s", frame)
+	}
+	v := d.State().paneView(d.State().pane)
+	text, _ := v.codeLines(darkPalette(), true)
+	rows := strings.Split(text, "\n")
+	done := rows[4]
+	if i := strings.Index(done, "☑"); i < 0 || strings.Contains(ansi.Strip(done), "☑") && strings.Contains(done[:i], "\x1b[9") {
+		t.Errorf("the done task's box is struck: %q", done)
+	}
+	if !strings.Contains(done, "\x1b[9") && !strings.Contains(done, ";9m") {
+		t.Errorf("the done task's text is not struck: %q", done)
+	}
+}
+
+// A code line's fill reaches the view's right edge, as the caret line's
+// does, not just the end of its text.
+func TestMarkdownCodeLineFillsTheRow(t *testing.T) {
+	t.Parallel()
+	d := openMarkdown(t, map[string]string{"a.md": "# Top\n\n```go\nx := 1\n```\n"}, "a.md")
+	v := d.State().paneView(d.State().pane)
+	text, _ := v.codeLines(darkPalette(), true)
+	code := strings.Split(text, "\n")[3]
+	plain := strings.TrimRight(ansi.Strip(code), " ")
+	if w := ansi.StringWidth(code); w < v.body.W-1 {
+		t.Fatalf("code row is %d wide of %d", w, v.body.W)
+	}
+	// The cells after the text are drawn with the code fill, not bare.
+	tail := code[strings.LastIndex(code, "1")+1:]
+	if !strings.Contains(tail, "\x1b[") || plain == "" {
+		t.Errorf("code row's tail is unstyled: %q", tail)
+	}
+}
+
+// In a window a click maps through a heading's taller row: below it rows
+// are shifted by its extra height, and along it its columns past the
+// gutter are as wide as its zoom.
+func TestMarkdownClickMapsThroughHeadingRows(t *testing.T) {
+	t.Parallel()
+	d := openMarkdown(t, map[string]string{"README.md": mdText}, "README.md")
+	s := d.State()
+	body := s.editorBody
+	g := float64(s.gutterCols(s.currentFile().doc.Lines()))
+	at := func(x, y float64) flatte.MouseEvent {
+		px, py := float64(body.X)+x, float64(body.Y)+y
+		return flatte.MouseEvent{X: int(px), Y: int(py), PreciseX: px, PreciseY: py, HasPrecise: true, Target: idEditorBody, TargetRect: body}
+	}
+	// The heading (row 0) is 1.6 lines tall: 2.1 lines down is row 1.
+	if x, y := s.codeCell(at(g+0.5, 2.1), body); y != 1 || x != int(g) {
+		t.Errorf("below the heading: cell %d,%d, want %d,1", x, y, int(g))
+	}
+	// On the heading, 3.3 columns past the gutter is its column 2.
+	if x, y := s.codeCell(at(g+3.3, 0.5), body); y != 0 || x != int(g)+2 {
+		t.Errorf("on the heading: cell %d,%d, want %d,0", x, y, int(g)+2)
+	}
+	// The gutter keeps its own columns.
+	if x, _ := s.codeCell(at(1.5, 0.5), body); x != 1 {
+		t.Errorf("gutter column %d, want 1", x)
+	}
+	// A terminal's event has whole cells only: no mapping.
+	m := at(g+3.3, 2.1)
+	m.HasPrecise = false
+	if x, y := s.codeCell(m, body); y != 2 || x != int(g)+3 {
+		t.Errorf("terminal cell %d,%d", x, y)
+	}
+}
+
+// An extra caret on a line whose markers are hidden sits where its byte
+// is drawn: past the hidden ** before it.
+func TestMarkdownExtraCaretMapsThroughMarkers(t *testing.T) {
+	t.Parallel()
+	d := openMarkdown(t, map[string]string{"a.md": "# Top\n\nSome **bold** word\n"}, "a.md")
+	s := d.State()
+	v := s.paneView(s.pane)
+	// "word" starts at byte 14 of the source, 10 of the display.
+	x, _, ok := v.cellOf(buffer.Pos{Line: 2, Col: 14})
+	if g := s.gutterCols(s.currentFile().doc.Lines()); !ok || x != g+10 {
+		t.Fatalf("cell of a byte after hidden markers: %d (ok %v), want %d", x, ok, g+10)
+	}
+}

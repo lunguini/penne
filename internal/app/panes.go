@@ -308,7 +308,7 @@ func (s *State) splitEditor(zone dropZone) {
 	v := *s.activePane()
 	v.viewID = s.nextPaneViewID()
 	clone := v
-	clone.tabs, clone.tabScroll, clone.shown = []paneTab{{path: v.shownPath(), rendered: v.shownTab().rendered, mdScroll: v.shownTab().mdScroll}}, tabScroll{}, 0
+	clone.tabs, clone.tabScroll, clone.shown = []paneTab{{path: v.shownPath(), live: v.shownTab().live}}, tabScroll{}, 0
 	if f := s.currentFile(); f.ready() {
 		f.openFile.doc.CopyView(s.activePane().viewID, clone.viewID)
 	}

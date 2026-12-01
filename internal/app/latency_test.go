@@ -332,3 +332,108 @@ func report(t *testing.T, n int, l latencies) {
 func realLanguageServer(d *deps) {
 	d.lspServer, d.lspFind, d.lspFactory = builtinLanguageServer, lsp.FindExecutable, lsp.StartProcess
 }
+
+// markdownGateLines is the live Markdown gate's file: 10k lines.
+const markdownGateLines = 10_000
+
+// genMarkdown is exactly n lines of plausible Markdown (headings,
+// paragraphs with emphasis and links, task lists, quotes, fenced code), so
+// a live parse and drawing have real work.
+func genMarkdown(n int) string {
+	var b strings.Builder
+	b.WriteString("# Big notes\n\n")
+	lines := 2
+	for i := 0; lines < n; i++ {
+		block := []string{
+			"## Section " + strconv.Itoa(i),
+			"",
+			"A paragraph with **bold** and *italic* words, `code`, a [link](https://example.com/" + strconv.Itoa(i) + ") and some ~~struck~~ text.",
+			"The second line of prose mentions _emphasis_ again and a bare https://example.com/x address.",
+			"",
+			"- item one with **bold**",
+			"- [ ] a task to do",
+			"- [x] a task done",
+			"",
+			"> A quote with *emphasis* and `code` in it.",
+			"",
+			"```go",
+			"x := " + strconv.Itoa(i) + " // a comment",
+			"```",
+			"",
+		}
+		for _, l := range block {
+			if lines == n {
+				break
+			}
+			b.WriteString(l)
+			b.WriteByte('\n')
+			lines++
+		}
+	}
+	return b.String()
+}
+
+// gateMarkdownDriver opens a generated Markdown file of n lines live, with
+// the cursor in the middle of a paragraph.
+func gateMarkdownDriver(tb testing.TB, n int, graphical bool) *flatest.Driver[State] {
+	tb.Helper()
+	root := tb.TempDir()
+	src := genMarkdown(n)
+	if err := os.WriteFile(filepath.Join(root, "big.md"), []byte(src), 0o644); err != nil {
+		tb.Fatal(err)
+	}
+	d := flatest.StartWith(App(testState(tb, root)), flatest.Options{Width: 160, Height: 50, Graphical: graphical})
+	tb.Cleanup(d.Close)
+	d.Settle()
+	d.Send(cmdKey('p'))
+	typeText(d, "big.md")
+	d.Send(key(flatte.KeyEnter))
+	d.Settle()
+	s := d.State()
+	for range 100 { // the off-loop parse of a large file
+		if s.currentFile().decoration() != nil {
+			break
+		}
+		d.Settle()
+		time.Sleep(5 * time.Millisecond)
+	}
+	if !s.currentFile().ready() || !s.liveShown() || s.currentFile().decoration() == nil {
+		tb.Fatalf("file not open live: ready=%v live=%v lines=%d err=%v", s.currentFile().ready(), s.liveShown(), s.currentFile().doc.Lines(), s.currentFile().err)
+	}
+	s.currentFile().doc.SetCursor(buffer.Pos{Line: n / 2, Col: 4}, false)
+	s.ensureVisible()
+	d.Settle()
+	d.Send(key(flatte.KeyEnd))
+	return d
+}
+
+// TestLatencyGateMarkdown is the gate on a 10k-line Markdown file shown
+// live: the decoration parses off the loop on every edit while the loop
+// draws decorated lines. Like TestLatencyGate, it runs when asked:
+// PENNE_LATENCY=1 go test ./internal/app -run LatencyGateMarkdown -v
+func TestLatencyGateMarkdown(t *testing.T) {
+	if os.Getenv("PENNE_LATENCY") == "" {
+		t.Skip("set PENNE_LATENCY=1 to run the latency gate")
+	}
+	n := markdownGateLines
+	if v, err := strconv.Atoi(os.Getenv("PENNE_LATENCY_LINES")); err == nil && v > 0 {
+		n = v
+	}
+	for _, c := range []struct {
+		name      string
+		graphical bool
+	}{
+		{"terminal", false},
+		{"window-tree", true},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			d := gateMarkdownDriver(t, n, c.graphical)
+			measure(d, 1) // warm up
+			l := measure(d, 5)
+			report(t, n, l)
+			if f := d.State().currentFile().openFile; f.decoration() == nil {
+				t.Error("the decoration did not keep up with the edits")
+			}
+		})
+	}
+}
