@@ -103,6 +103,9 @@ type Service struct {
 	settings []byte // the server's settings as JSON, for its configuration requests
 	root     string
 	factory  Factory
+	// healthyRun is how long a session must have served for its crash to
+	// start a fresh count of restarts.
+	healthyRun time.Duration
 
 	mu      sync.Mutex
 	docs    map[string]document
@@ -127,6 +130,7 @@ func NewService(server Server, root string, factory Factory) *Service {
 	return &Service{
 		command: normalizeCommand(server.Command), args: append([]string(nil), server.Args...), settings: settings, root: root, factory: factory,
 		docs: map[string]document{}, synced: map[string]int32{}, changed: make(chan struct{}), wake: make(chan struct{}, 1), done: make(chan struct{}),
+		healthyRun: healthyRun,
 	}
 }
 
@@ -198,9 +202,13 @@ func (s *Service) Run(ctx context.Context, emit func(Event)) {
 			}
 			continue
 		}
-		err = s.session(ctx, proc, emit)
+		started := time.Now()
+		ready, err := s.session(ctx, proc, emit)
 		if ctx.Err() != nil {
 			return
+		}
+		if ready && time.Since(started) >= s.healthyRun {
+			attempt = 0 // it served well: a crash after a good while is a fresh start
 		}
 		if attempt >= maxRestarts {
 			emit(Event{Kind: EventFailed, Err: err, Attempt: attempt})
@@ -214,17 +222,23 @@ func (s *Service) Run(ctx context.Context, emit func(Event)) {
 }
 
 // session runs one server until it exits or ctx is done, keeping its
-// documents current. It returns the error that ended it (nil on shutdown).
-func (s *Service) session(ctx context.Context, proc Process, emit func(Event)) error {
+// documents current. It returns whether the server got ready, and the
+// error that ended it (nil on shutdown).
+func (s *Service) session(ctx context.Context, proc Process, emit func(Event)) (ready bool, err error) {
 	wait := make(chan error, 1)
 	go func() { wait <- proc.Wait() }()
 	c := newClient(jsonrpc2.NewStream(proc), s.root, s.settings, func(d Diagnostics) { emit(Event{Kind: EventDiagnostics, Diagnostics: d}) })
-	if err := c.initialize(ctx); err != nil {
+	// stop ends the session's connection and process, however it ended.
+	stop := func() {
 		c.close()
 		_ = proc.Kill()
 		_ = proc.Close()
 		waitProcess(wait)
-		return err
+		s.clearClient(c)
+	}
+	if err := c.initialize(ctx); err != nil {
+		stop()
+		return false, err
 	}
 	s.mu.Lock()
 	s.client = c
@@ -255,12 +269,8 @@ func (s *Service) session(ctx context.Context, proc Process, emit func(Event)) e
 	}()
 	opened := map[string]*syncedDocument{}
 	if err := s.flush(work, c, opened); err != nil { // what the last session had, if it had anything
-		c.close()
-		_ = proc.Kill()
-		_ = proc.Close()
-		waitProcess(wait)
-		s.clearClient(c)
-		return err
+		stop()
+		return true, err
 	}
 	for {
 		select {
@@ -274,35 +284,40 @@ func (s *Service) session(ctx context.Context, proc Process, emit func(Event)) e
 				waitProcess(wait)
 			}
 			s.clearClient(c)
-			return nil
+			return true, nil
 		case err := <-wait:
 			if err == nil {
 				err = errExited
 			}
-			c.close()
-			s.clearClient(c)
-			return err
+			// The process is gone, but what it wrote last may still be on
+			// its way through the pipe: let the reader take it to EOF.
+			drain(c, drainGrace)
+			wait <- err // stop waits for the process again
+			stop()
+			return true, err
 		case <-c.conn.Done():
 			err := c.conn.Err()
 			if err == nil {
 				err = io.EOF
 			}
-			c.close()
-			_ = proc.Kill()
-			_ = proc.Close()
-			waitProcess(wait)
-			s.clearClient(c)
-			return err
+			stop()
+			return true, err
 		case <-s.wake:
 			if err := s.flush(work, c, opened); err != nil {
-				c.close()
-				_ = proc.Kill()
-				_ = proc.Close()
-				waitProcess(wait)
-				s.clearClient(c)
-				return err
+				stop()
+				return true, err
 			}
 		}
+	}
+}
+
+// drain waits, at most grace, for c's connection to read to its end.
+func drain(c *client, grace time.Duration) {
+	timer := time.NewTimer(grace)
+	defer timer.Stop()
+	select {
+	case <-c.conn.Done():
+	case <-timer.C:
 	}
 }
 
@@ -443,6 +458,13 @@ func waitBackoff(ctx context.Context, attempt int) bool {
 // quitGrace is how long a session may take to end once its context is
 // done: the shutdown handshake and the process's exit, with room to spare.
 const quitGrace = shutdownTimeout + 3*time.Second
+
+// drainGrace bounds how long an exited server's last messages are read.
+const drainGrace = time.Second
+
+// healthyRun is how long a session must serve before a crash of it starts
+// a fresh count of restarts.
+const healthyRun = time.Minute
 
 // restartDelay is the first wait before a crashed server is started again.
 const restartDelay = 250 * time.Millisecond

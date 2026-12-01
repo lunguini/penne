@@ -101,26 +101,30 @@ type Factory func(command string, args []string, root string) (Process, error)
 
 // StartProcess runs the server with its working directory at root and
 // JSON-RPC over its stdin and stdout (its stderr is dropped: servers log
-// there).
+// there). The pipes are Penne's own, not os/exec's StdoutPipe: Wait closes
+// those once the process exits, under a reader still taking the server's
+// last messages; these stay open until Close.
 func StartProcess(command string, args []string, root string) (Process, error) {
 	cmd := exec.Command(command, args...) //nolint:noctx // the service ends it by the protocol, then Kill: a context would kill it before its shutdown
 	cmd.Dir = root
 	cmd.Stderr = io.Discard
-	stdin, err := cmd.StdinPipe()
+	inR, inW, err := os.Pipe()
 	if err != nil {
 		return nil, err
 	}
-	stdout, err := cmd.StdoutPipe()
+	outR, outW, err := os.Pipe()
 	if err != nil {
-		_ = stdin.Close()
+		_, _ = inR.Close(), inW.Close()
 		return nil, err
 	}
-	if err := cmd.Start(); err != nil {
-		_ = stdin.Close()
-		_ = stdout.Close()
+	cmd.Stdin, cmd.Stdout = inR, outW
+	err = cmd.Start()
+	_, _ = inR.Close(), outW.Close() // the child's ends: it has its own copies now
+	if err != nil {
+		_, _ = inW.Close(), outR.Close()
 		return nil, err
 	}
-	return &execProcess{reader: stdout, writer: stdin, cmd: cmd}, nil
+	return &execProcess{reader: outR, writer: inW, cmd: cmd}, nil
 }
 
 type execProcess struct {
