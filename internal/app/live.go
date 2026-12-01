@@ -427,13 +427,24 @@ func (v paneView) hiddenFence(i int) (string, bool) {
 	return "", false
 }
 
-// fenceLabelRoom is the room under line i, in lines, when it is a fence's
-// language label (0 otherwise).
+// fenceLabel reports whether line i shows a fence's language label.
+func (v paneView) fenceLabel(i int) bool {
+	lang, ok := v.hiddenFence(i)
+	return ok && lang != ""
+}
+
+// fenceLabelRoom is the room under line i, in lines, around a fence's
+// language label: under the label, and under the line before it (which
+// its block's band rises into), so the label sits centred in its strip.
 func (v paneView) fenceLabelRoom(i int) float64 {
-	if lang, ok := v.hiddenFence(i); ok && lang != "" {
-		return fenceRoom
+	room := 0.0
+	if v.fenceLabel(i) {
+		room += fenceRoom
 	}
-	return 0
+	if next := v.nextLine(i + 1); next < v.file.doc.Lines() && v.fenceLabel(next) {
+		room += fenceRoom
+	}
+	return room
 }
 
 // rowLines is the line each row in view shows, top first (a wrapped line
@@ -593,6 +604,9 @@ func (v paneView) codeBands(p *theme.Palette) []layout.Band {
 			k++
 		}
 		b := layout.Band{From: from, To: k, Col: col, Pad: codeBandPad, Fill: fill}
+		if from > 0 && v.fenceLabel(rows[from]) && v.picture(rows[from-1]) == nil { // into the room left above its label
+			b.Rise = fenceRoom * v.state.line
+		}
 		if from == 0 && code(v.prevLine(rows[0]-1)) {
 			b.From = -1
 		}

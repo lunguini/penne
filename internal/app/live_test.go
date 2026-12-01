@@ -653,6 +653,9 @@ func TestMarkdownCodeBlockBandAndLanguage(t *testing.T) {
 	if got := strings.TrimSpace(ansi.Strip(rows[4])); got != "5" {
 		t.Errorf("closing fence shows %q, want nothing past its number", got)
 	}
+	if v.pictureRoom(1) != v.pictureRoom(2) || bands[0].Rise != v.pictureRoom(1)*s.line {
+		t.Errorf("room above the label %v, under it %v, band rise %v: want the label centred", v.pictureRoom(1), v.pictureRoom(2), bands[0].Rise)
+	}
 	if v.lineScale(2) >= 1 || v.lineScale(4) >= 1 || v.pictureRoom(2) <= 0 || v.pictureRoom(4) != 0 || v.lineScale(3) != 1 {
 		t.Errorf("fence scales %v/%v, rooms %v/%v: want small fences and room under the label only", v.lineScale(2), v.lineScale(4), v.pictureRoom(2), v.pictureRoom(4))
 	}

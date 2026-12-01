@@ -9,8 +9,8 @@ require (
 	github.com/charmbracelet/x/ansi v0.11.7
 	github.com/ebitengine/purego v0.11.2
 	github.com/go-git/go-git/v5 v5.19.3
-	github.com/lunguini/flatte v0.3.1-0.20261201203315-929fef1fb599
-	github.com/lunguini/flatte/window v0.2.1-0.20261201203315-929fef1fb599
+	github.com/lunguini/flatte v0.3.1-0.20261201230121-b62c96fec192
+	github.com/lunguini/flatte/window v0.2.1-0.20261201230121-b62c96fec192
 	github.com/lunguini/x/vt v0.1.1-0.20261129211108-a20462eea278
 	github.com/odvcencio/gotreesitter v0.57.0
 	github.com/rivo/uniseg v0.4.7
