@@ -9,11 +9,43 @@ import (
 
 	"github.com/odvcencio/gotreesitter"
 	"github.com/odvcencio/gotreesitter/grammars"
+
+	"github.com/lunguini/penne/internal/treeparse"
 )
 
 // MaxBytes bounds parsing to a source file size suitable for an interactive
 // outline. Larger files are left out of the project index.
 const MaxBytes = 2 << 20
+
+// Definition kinds, as Symbol.Kind names them: the outline queries'
+// kinds, with a function inside a type made a method and a method inside an
+// interface an interface method. Other grammars may add their own.
+const (
+	KindFunction        = "function"
+	KindMethod          = "method"
+	KindInterfaceMethod = "interface method"
+	KindConstructor     = "constructor"
+	KindStruct          = "struct"
+	KindInterface       = "interface"
+	KindType            = "type"
+	KindClass           = "class"
+	KindEnum            = "enum"
+	KindTrait           = "trait"
+	KindUnion           = "union"
+	KindField           = "field"
+	KindConstant        = "constant"
+	KindVariable        = "variable"
+)
+
+// TypeKind reports the kinds that declare a type: a struct, interface,
+// class, enum, trait, union or other named type.
+func TypeKind(kind string) bool {
+	switch kind {
+	case KindStruct, KindInterface, KindType, KindClass, KindEnum, KindTrait, KindUnion:
+		return true
+	}
+	return false
+}
 
 // Symbol is a definition in a source file. Line and Col are its name's
 // place, zero-based; Col counts bytes, as editor positions do. EndLine is
@@ -45,11 +77,11 @@ var taggedLanguages = map[string]bool{
 	"python": true, "rust": true, "java": true, "c": true, "cpp": true,
 }
 
-// Extract parses source according to path's registered grammar and returns
-// its tagged definitions in source order. Unsupported languages and files
-// larger than MaxBytes have no outline.
-func Extract(path, source string) []Symbol {
-	return inspect(path, "", source, false).Symbols
+// Extract parses source as lang (a grammar's name, as the editor's
+// language for the file) and returns its tagged definitions in source
+// order. Unsupported languages and files larger than MaxBytes have none.
+func Extract(lang, source string) []Symbol {
+	return inspect(lang, source, false).Symbols
 }
 
 // indexLimits bound a parse for the project index, which parses many files;
@@ -58,23 +90,17 @@ func Extract(path, source string) []Symbol {
 // harder (a 10,000-line Go file takes about five times as long with 16 MB
 // as with 96 MB, and allocates more), so the open file gets room.
 var (
-	indexLimits = parseLimits{timeout: 500 * time.Millisecond, memory: 16 << 20}
-	openLimits  = parseLimits{timeout: 3 * time.Second, memory: 128 << 20}
+	indexLimits = treeparse.Limits{Timeout: 500 * time.Millisecond, Memory: 16 << 20, Nodes: 1_000_000, Strict: true}
+	openLimits  = treeparse.Limits{Timeout: 3 * time.Second, Memory: 128 << 20, Nodes: 1_000_000, Strict: true}
 )
 
-type parseLimits struct {
-	timeout time.Duration
-	memory  int64
-}
-
 // inspect is Extract and Inspect: one parse, its definitions, and with
-// folds, the ranges a fold can hide. lang is the grammar to parse with;
-// empty detects it from path, and plain text has none.
-func inspect(path, lang, source string, folds bool) Structure {
+// folds, the ranges a fold can hide. Plain text has no grammar.
+func inspect(lang, source string, folds bool) Structure {
 	if len(source) > MaxBytes {
 		return Structure{}
 	}
-	entry := entryFor(path, lang)
+	entry := grammars.DetectLanguageByName(lang)
 	if entry == nil {
 		return Structure{}
 	}
@@ -86,7 +112,7 @@ func inspect(path, lang, source string, folds bool) Structure {
 	if folds {
 		limits = openLimits
 	}
-	tree, err := parse(entry, []byte(source), limits)
+	tree, err := treeparse.Parse(entry, []byte(source), limits)
 	if err != nil || tree == nil {
 		return Structure{}
 	}
@@ -100,27 +126,6 @@ func inspect(path, lang, source string, folds bool) Structure {
 		st.Folds = foldables(tree.RootNode(), entry.Language(), []byte(source))
 	}
 	return st
-}
-
-// entryFor is the grammar a file is parsed with: lang when it names one,
-// else the one detected from path. Plain text has none.
-func entryFor(path, lang string) *grammars.LangEntry {
-	if lang == "" {
-		return grammars.DetectLanguage(path)
-	}
-	return grammars.DetectLanguageByName(lang)
-}
-
-func parse(entry *grammars.LangEntry, source []byte, limits parseLimits) (*gotreesitter.Tree, error) {
-	lang := entry.Language()
-	parser := gotreesitter.NewParser(lang)
-	parser.SetTimeoutMicros(uint64(limits.timeout.Microseconds()))
-	parser.SetMemoryBudgetBytes(limits.memory)
-	parser.SetParseWorkLimits(gotreesitter.ParseWorkLimits{StackDepthLimit: 10_000, NodeLimit: 1_000_000})
-	if entry.TokenSourceFactory != nil {
-		return parser.ParseWithTokenSourceStrict(source, entry.TokenSourceFactory(source, lang))
-	}
-	return parser.ParseStrict(source)
 }
 
 func outlinerFor(entry *grammars.LangEntry) (*gotreesitter.Outliner, bool) {
@@ -155,10 +160,10 @@ func flatten(dst *[]Symbol, nodes []gotreesitter.OutlineSymbol, parent, parentKi
 			container = node.Owner
 		}
 		kind := node.Kind
-		if parentKind == "interface" && (kind == "method" || kind == "function") {
-			kind = "interface method"
-		} else if (parentKind == "class" || parentKind == "struct" || parentKind == "type") && kind == "function" {
-			kind = "method"
+		if parentKind == KindInterface && (kind == KindMethod || kind == KindFunction) {
+			kind = KindInterfaceMethod
+		} else if (parentKind == KindClass || parentKind == KindStruct || parentKind == KindType) && kind == KindFunction {
+			kind = KindMethod
 		}
 		at, end := node.NameRange.StartPoint, node.Range.EndPoint
 		*dst = append(*dst, Symbol{Name: node.Name, Kind: kind, Container: container, Line: int(at.Row), Col: int(at.Column), EndLine: max(int(end.Row), int(at.Row))})
@@ -166,19 +171,29 @@ func flatten(dst *[]Symbol, nodes []gotreesitter.OutlineSymbol, parent, parentKi
 	}
 }
 
-// HasTags reports whether path's language has a tags query. It does not parse
-// the file and is used to keep unsupported files out of the project index.
-func HasTags(path string) bool {
-	entry := grammars.DetectLanguage(path)
-	return entry != nil && taggedLanguages[entry.Name]
+// HasTags reports whether lang has a definitions query that compiles. It
+// does not parse anything: it keeps files of other languages out of the
+// project index. A language whose query failed to compile, once tried, has
+// none.
+func HasTags(lang string) bool {
+	entry := grammars.DetectLanguageByName(lang)
+	if entry == nil || !taggedLanguages[entry.Name] {
+		return false
+	}
+	outlinersMu.Lock()
+	defer outlinersMu.Unlock()
+	cached, tried := outliners[entry.Name]
+	return !tried || cached.ok
 }
 
-// SourceFiles excludes files that are conventionally generated or vendored.
-// The workspace scan already removes VCS metadata and does not descend into
-// ignored directories; this handles common dependency/output directories that
-// are sometimes checked in or not ignored.
-func SourceFiles(path string) bool {
-	if !HasTags(path) {
+// Indexable reports whether the file at path, in lang, belongs in the
+// project index: a language with definitions, and not a file that is
+// conventionally generated or vendored. The workspace scan already removes
+// VCS metadata and ignored directories; this handles dependency and output
+// directories that are checked in or not ignored. Generated tells a
+// generated file by its content.
+func Indexable(path, lang string) bool {
+	if !HasTags(lang) {
 		return false
 	}
 	for _, part := range strings.Split(strings.ReplaceAll(path, "\\", "/"), "/") {
@@ -189,4 +204,15 @@ func SourceFiles(path string) bool {
 	}
 	base := strings.ToLower(path)
 	return !strings.HasSuffix(base, ".generated.go") && !strings.HasSuffix(base, ".pb.go")
+}
+
+// Generated reports source that says it is generated, in its first 4 KB:
+// "Code generated … DO NOT EDIT", "@generated" or "auto-generated file".
+func Generated(source string) bool {
+	if len(source) > 4096 {
+		source = source[:4096]
+	}
+	lower := strings.ToLower(source)
+	return strings.Contains(lower, "code generated") && strings.Contains(lower, "do not edit") ||
+		strings.Contains(lower, "@generated") || strings.Contains(lower, "auto-generated file")
 }

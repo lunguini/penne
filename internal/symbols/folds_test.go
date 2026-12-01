@@ -54,7 +54,7 @@ func foldAt(folds []Fold, line int) (Fold, bool) {
 
 func TestInspectGoFolds(t *testing.T) {
 	t.Parallel()
-	got := Inspect("fixture.go", "go", foldFixture)
+	got := Inspect("go", foldFixture)
 	if len(got.Symbols) == 0 {
 		t.Fatal("Inspect returned no symbols")
 	}
@@ -96,14 +96,14 @@ func TestInspectGoFolds(t *testing.T) {
 
 func TestInspectFoldsOtherLanguages(t *testing.T) {
 	t.Parallel()
-	py := Inspect("fixture.py", "python", "def f(x):\n    if x:\n        return 1\n    return 2\n\nclass C:\n    pass\n")
+	py := Inspect("python", "def f(x):\n    if x:\n        return 1\n    return 2\n\nclass C:\n    pass\n")
 	if _, ok := foldAt(py.Folds, 0); !ok {
 		t.Fatalf("no fold for the Python function: %+v", py.Folds)
 	}
 	if _, ok := foldAt(py.Folds, 1); !ok {
 		t.Fatalf("no fold for the Python if body: %+v", py.Folds)
 	}
-	js := Inspect("fixture.js", "javascript", "function f() {\n  return 1;\n}\n")
+	js := Inspect("javascript", "function f() {\n  return 1;\n}\n")
 	if _, ok := foldAt(js.Folds, 0); !ok {
 		t.Fatalf("no fold for the JavaScript function: %+v", js.Folds)
 	}
@@ -111,18 +111,18 @@ func TestInspectFoldsOtherLanguages(t *testing.T) {
 
 func TestInspectHasNoFoldsForPlainTextAndHugeFiles(t *testing.T) {
 	t.Parallel()
-	if got := Inspect("notes.txt", "plain", "hello\nworld\n"); len(got.Folds) != 0 || len(got.Symbols) != 0 {
+	if got := Inspect("plain", "hello\nworld\n"); len(got.Folds) != 0 || len(got.Symbols) != 0 {
 		t.Fatalf("plain text folds %+v symbols %+v", got.Folds, got.Symbols)
 	}
 	big := "package x\n" + string(make([]byte, MaxBytes))
-	if got := Inspect("big.go", "go", big); len(got.Folds) != 0 {
+	if got := Inspect("go", big); len(got.Folds) != 0 {
 		t.Fatalf("huge file folds %+v", got.Folds)
 	}
 }
 
 func TestExtractStillReturnsSymbols(t *testing.T) {
 	t.Parallel()
-	got := Extract("fixture.go", foldFixture)
+	got := Extract("go", foldFixture)
 	if !slices.ContainsFunc(got, func(s Symbol) bool { return s.Name == "Store" && s.Kind == "struct" }) {
 		t.Fatalf("Extract lost the struct: %+v", got)
 	}

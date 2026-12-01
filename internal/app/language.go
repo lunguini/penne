@@ -267,6 +267,7 @@ func (s *State) refreshLanguages(fx flatte.Effects[State]) {
 		lang, _ := s.languageFor(path)
 		s.setFileLanguage(f, lang, fx)
 	}
+	s.syncProjectSymbolIndex(nil, fx) // indexed files read in another language now
 	for _, dv := range s.diffs {
 		if dv.loading || dv.err != nil {
 			continue

@@ -19,11 +19,11 @@ type Structure struct {
 	Folds   []Fold
 }
 
-// Inspect parses source with lang (empty: detected from path; plain text
-// has no grammar) and returns its definitions and foldable ranges. A file
-// with no grammar, or too large, has neither.
-func Inspect(path, lang, source string) Structure {
-	return inspect(path, lang, source, true)
+// Inspect parses source as lang (a grammar's name; plain text has none)
+// and returns its definitions and foldable ranges. A file with no grammar,
+// or too large, has neither.
+func Inspect(lang, source string) Structure {
+	return inspect(lang, source, true)
 }
 
 // foldables are the ranges of lines a fold can hide. In Go they are the

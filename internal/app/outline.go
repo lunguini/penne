@@ -406,17 +406,17 @@ func buildOutlineRows(all []symbols.Symbol, query string, collapsed map[string]b
 	groups := make(map[string]*outlineGroup)
 	var roots []outlineRow
 	for _, sym := range all {
-		if !outlineTypeKind(sym.Kind) {
+		if !symbols.TypeKind(sym.Kind) {
 			continue
 		}
 		key := outlineSymbolKey(sym)
 		groups[sym.Name] = &outlineGroup{symbol: sym, key: key}
 	}
 	for _, sym := range all {
-		if sym.Container != "" && groups[sym.Container] == nil && sym.Kind == "method" {
+		if sym.Container != "" && groups[sym.Container] == nil && sym.Kind == symbols.KindMethod {
 			// Methods of a type declared in another file gather under its
 			// name, at the first one.
-			recv := symbols.Symbol{Name: sym.Container, Kind: "type", Line: sym.Line, Col: sym.Col, EndLine: sym.EndLine}
+			recv := symbols.Symbol{Name: sym.Container, Kind: symbols.KindType, Line: sym.Line, Col: sym.Col, EndLine: sym.EndLine}
 			groups[sym.Container] = &outlineGroup{symbol: recv, key: "recv:" + sym.Container}
 		}
 		if sym.Container != "" {
@@ -426,7 +426,7 @@ func buildOutlineRows(all []symbols.Symbol, query string, collapsed map[string]b
 			}
 		}
 		if sym.Container == "" || outlineTopLevelKind(sym.Kind) {
-			if outlineTypeKind(sym.Kind) {
+			if symbols.TypeKind(sym.Kind) {
 				continue
 			}
 			roots = append(roots, outlineRow{key: outlineSymbolKey(sym), symbol: sym})
@@ -482,18 +482,10 @@ func symbolBefore(a, b symbols.Symbol) bool {
 	return a.Name < b.Name
 }
 
-func outlineTypeKind(kind string) bool {
-	switch kind {
-	case "struct", "interface", "type", "class", "enum", "trait", "union":
-		return true
-	}
-	return false
-}
-
 func outlineTopLevelKind(kind string) bool {
 	switch kind {
-	case "function", "constructor", "constant", "variable", "struct", "interface", "type", "class", "enum", "trait", "union":
+	case symbols.KindFunction, symbols.KindConstructor, symbols.KindConstant, symbols.KindVariable:
 		return true
 	}
-	return false
+	return symbols.TypeKind(kind)
 }

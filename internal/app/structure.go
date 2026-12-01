@@ -108,7 +108,7 @@ func (s *State) parseStructure(f *openFile, fx flatte.Effects[State]) {
 	generation, version, path, lang, source := c.generation, c.version, f.path, f.lang, f.doc.Text()
 	flatte.Latest(fx, "file.structure:"+path,
 		func(context.Context) (structureResult, error) {
-			return structureResult{version: version, structure: symbols.Inspect(path, lang, source.String())}, nil
+			return structureResult{version: version, structure: symbols.Inspect(lang, source.String())}, nil
 		},
 		func(s *State, res structureResult, err error) {
 			if err != nil || s.files[path] != f || f.structure.generation != generation || f.doc.Version() != res.version {
@@ -176,7 +176,7 @@ func (s *State) loadStructureSync() {
 	if !f.ready() || f.structure.ready && f.structure.version == f.doc.Version() {
 		return
 	}
-	f.structure.setParsed(symbols.Inspect(f.path, f.lang, f.doc.Text().String()), f.doc.Version())
+	f.structure.setParsed(symbols.Inspect(f.lang, f.doc.Text().String()), f.doc.Version())
 }
 
 func toEditorFolds(folds []symbols.Fold) []editor.Fold {

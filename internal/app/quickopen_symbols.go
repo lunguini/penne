@@ -28,6 +28,7 @@ const (
 type indexedSymbolFile struct {
 	symbols []symbols.Symbol
 	display string
+	lang    string // the language it was read as
 	bytes   int64
 }
 
@@ -59,6 +60,7 @@ type symbolFileCandidate struct {
 	root    string
 	rel     string
 	display string
+	lang    string // as the editor would show it (languageFor)
 }
 
 type quickSymbolSource struct {
@@ -99,11 +101,12 @@ func (s *State) projectSymbolCandidates() []symbolFileCandidate {
 		}
 		path = filepath.ToSlash(filepath.Clean(path))
 		rel = filepath.ToSlash(filepath.Clean(rel))
-		if !symbols.SourceFiles(rel) || seen[path] {
+		lang, _ := s.languageFor(path)
+		if !symbols.Indexable(rel, lang) || seen[path] {
 			continue
 		}
 		seen[path] = true
-		out = append(out, symbolFileCandidate{path: path, root: root, rel: rel, display: display})
+		out = append(out, symbolFileCandidate{path: path, root: root, rel: rel, display: display, lang: lang})
 	}
 	sort.Slice(out, func(i, j int) bool {
 		if out[i].display != out[j].display {
@@ -153,19 +156,10 @@ func readProjectSymbolFile(candidate symbolFileCandidate, stamp workspace.FileSt
 		return indexedSymbolFile{}, false
 	}
 	source := strings.Join(file.Lines, "\n")
-	if generatedSource(source) {
+	if symbols.Generated(source) {
 		return indexedSymbolFile{}, false
 	}
-	return indexedSymbolFile{symbols: symbols.Extract(candidate.rel, source), display: candidate.display, bytes: stamp.Size}, true
-}
-
-func generatedSource(source string) bool {
-	if len(source) > 4096 {
-		source = source[:4096]
-	}
-	lower := strings.ToLower(source)
-	return strings.Contains(lower, "code generated") && strings.Contains(lower, "do not edit") ||
-		strings.Contains(lower, "@generated") || strings.Contains(lower, "auto-generated file")
+	return indexedSymbolFile{symbols: symbols.Extract(candidate.lang, source), display: candidate.display, lang: candidate.lang, bytes: stamp.Size}, true
 }
 
 func (s *State) syncProjectSymbolIndex(changed []string, fx flatte.Effects[State]) {
@@ -187,9 +181,11 @@ func (s *State) syncProjectSymbolIndex(changed []string, fx flatte.Effects[State
 			index.pending[path]++
 		}
 	}
-	for path := range present {
+	for path, candidate := range present {
 		if _, ok := index.stamps[path]; !ok {
 			index.pending[path]++
+		} else if file, ok := index.files[path]; ok && file.lang != candidate.lang {
+			index.pending[path]++ // its language was chosen anew
 		}
 	}
 	for _, path := range changed {
@@ -320,7 +316,7 @@ func rankQuickSymbols(sources []quickSymbolSource, query string, project bool) [
 	var entries []quickEntry
 	for _, source := range sources {
 		for _, symbol := range source.symbols {
-			if project && (symbol.Kind == "field" || symbol.Kind == "interface method" || symbol.Container != "" && symbol.Kind != "method") {
+			if project && (symbol.Kind == symbols.KindField || symbol.Kind == symbols.KindInterfaceMethod || symbol.Container != "" && symbol.Kind != symbols.KindMethod) {
 				continue
 			}
 			indent := ""
@@ -372,35 +368,34 @@ func rankQuickSymbols(sources []quickSymbolSource, query string, project bool) [
 // symbolKindGlyph is a definition kind's mark in the launcher's symbol
 // results and the Outline (Flatte has no icons for definition kinds).
 func symbolKindGlyph(kind string) string {
-	switch kind {
-	case "function", "constructor":
+	switch {
+	case kind == symbols.KindFunction, kind == symbols.KindConstructor:
 		return "ƒ"
-	case "method", "interface method":
+	case kind == symbols.KindMethod, kind == symbols.KindInterfaceMethod:
 		return "m"
-	case "struct", "interface", "type", "class", "enum", "trait", "union":
+	case symbols.TypeKind(kind):
 		return "T"
-	case "field":
+	case kind == symbols.KindField:
 		return "f"
-	case "constant":
+	case kind == symbols.KindConstant:
 		return "C"
-	case "variable":
+	case kind == symbols.KindVariable:
 		return "v"
-	default:
-		return "·"
 	}
+	return "·"
 }
 
 func quickSymbolKind(kind string) string {
 	switch kind {
-	case "function":
+	case symbols.KindFunction:
 		return "func"
-	case "constant":
+	case symbols.KindConstant:
 		return "const"
-	case "variable":
+	case symbols.KindVariable:
 		return "var"
-	case "interface method":
-		return "method"
-	case "constructor":
+	case symbols.KindInterfaceMethod:
+		return symbols.KindMethod
+	case symbols.KindConstructor:
 		return "ctor"
 	default:
 		return kind
@@ -503,7 +498,7 @@ func (s *State) snapshotQuickRank(input string) quickRank {
 			return quickRank{message: "Open a source file to search its symbols"}
 		}
 		source := current.openFile.doc.Text().String()
-		found := symbols.Extract(current.path, source)
+		found := symbols.Extract(current.lang, source)
 		return quickRank{entries: rankQuickSymbols([]quickSymbolSource{{path: current.path, openPath: current.path, symbols: found}}, strings.TrimSpace(input[1:]), false)}
 	case '#':
 		s.buildProjectSymbolIndexForSnapshot()

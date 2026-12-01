@@ -3,6 +3,7 @@ package app
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -572,5 +573,38 @@ func TestHighlightRuns(t *testing.T) {
 	}
 	if got := b.String(); got != "[ma]in.[g]o" {
 		t.Fatalf("runs = %s", got)
+	}
+}
+
+// Symbols follow the language chosen for a file, not its name: a .h file
+// set to C++ outlines its class, in the index and in the open file.
+func TestSymbolsFollowTheChosenLanguage(t *testing.T) {
+	t.Parallel()
+	root := restoreRoot(t, map[string]string{"ui/widget.h": "class Widget {\npublic:\n  void draw();\n};\n"})
+	d := launch(t, root)
+	s := d.State()
+	widget := func(query string) bool {
+		d.Send(cmdKey('p'))
+		typeText(d, query)
+		d.Settle()
+		defer d.Send(key(flatte.KeyEscape))
+		return slices.ContainsFunc(s.quick.entries, func(e quickEntry) bool { return e.symbol.Name == "Widget" })
+	}
+	openAll(t, d, "ui/widget.h")
+	if lang, _ := s.languageFor("ui/widget.h"); lang == "cpp" || widget("#Widget") || widget("@Widget") {
+		t.Fatalf("a .h file reads as %q before any choice, and has the C++ class", lang)
+	}
+	d.Send(flatte.MenuEvent{ID: mLanguage})
+	typeText(d, "C++")
+	d.Send(key(flatte.KeyEnter))
+	d.Settle()
+	if s.currentFile().lang != "cpp" {
+		t.Fatalf("language %q, want cpp", s.currentFile().lang)
+	}
+	if !widget("#Widget") {
+		t.Fatalf("the index did not read widget.h as C++: %+v", s.projectSymbols.files)
+	}
+	if !widget("@Widget") {
+		t.Fatal("the open file's symbols did not follow its language")
 	}
 }

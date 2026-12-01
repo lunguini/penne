@@ -56,7 +56,7 @@ func outlineNames(rows []outlineRow) []string {
 
 func TestBuildOutlineRowsGroupsTypesAndFilters(t *testing.T) {
 	t.Parallel()
-	syms := symbols.Extract("main.go", outlineFixture)
+	syms := symbols.Extract("go", outlineFixture)
 	rows := buildOutlineRows(syms, "", nil)
 	if got, want := outlineNames(rows), []string{"Store", " Value", " Name", " Get", "Count", "Label", "main"}; !slices.Equal(got, want) {
 		t.Fatalf("rows %q, want %q", got, want)
@@ -73,7 +73,7 @@ func TestBuildOutlineRowsGroupsTypesAndFilters(t *testing.T) {
 		t.Fatalf("a matching type keeps its children: %q", got)
 	}
 	// Methods of a type declared in another file gather under its name.
-	other := symbols.Extract("view.go", "package demo\n\nfunc New() {}\n\nfunc (v *View) A() {}\n\nfunc (v *View) B() {}\n")
+	other := symbols.Extract("go", "package demo\n\nfunc New() {}\n\nfunc (v *View) A() {}\n\nfunc (v *View) B() {}\n")
 	if got, want := outlineNames(buildOutlineRows(other, "", nil)), []string{"New", "View", " A", " B"}; !slices.Equal(got, want) {
 		t.Fatalf("methods of another file's type: %q, want %q", got, want)
 	}

@@ -5,13 +5,13 @@ import (
 	"context"
 	"sort"
 	"strings"
-	"sync/atomic"
 	"time"
 
 	"github.com/odvcencio/gotreesitter"
 	"github.com/odvcencio/gotreesitter/grammars"
 
 	"github.com/lunguini/penne/internal/diff"
+	"github.com/lunguini/penne/internal/treeparse"
 )
 
 const (
@@ -202,21 +202,7 @@ func parseSide(budget *workBudget, entry *grammars.LangEntry, lines []string, pa
 	side.lineCount = len(lines)
 	side.starts = lineStarts(lines)
 	language := entry.Language()
-	parser := gotreesitter.NewParser(language)
-	parser.SetTimeoutMicros(uint64(parserTimeout / time.Microsecond))
-	parser.SetMemoryBudgetBytes(128 << 20)
-	parser.SetParseWorkLimits(gotreesitter.ParseWorkLimits{StackDepthLimit: 10_000, NodeLimit: maxNodes})
-	var cancelled uint32
-	parser.SetCancellationFlag(&cancelled)
-	stopCancel := context.AfterFunc(ctx, func() { atomic.StoreUint32(&cancelled, 1) })
-	defer stopCancel()
-
-	var tree *gotreesitter.Tree
-	if entry.TokenSourceFactory != nil {
-		tree, err = parser.ParseWithTokenSource(side.source, entry.TokenSourceFactory(side.source, language))
-	} else {
-		tree, err = parser.Parse(side.source)
-	}
+	tree, err := treeparse.Parse(entry, side.source, treeparse.Limits{Timeout: parserTimeout, Memory: 128 << 20, Nodes: maxNodes, Ctx: ctx})
 	if err != nil {
 		return side, false, err
 	}
