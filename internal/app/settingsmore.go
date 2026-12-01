@@ -16,6 +16,7 @@ import (
 const (
 	keyMode          = "appearance.mode"
 	keyZmx           = "terminal.zmx"
+	keyTermConfirm   = "terminal.closeConfirm"
 	keyTabWidth      = "editor.tabWidth"
 	keyLineNumbers   = "editor.lineNumbers"
 	keyLineHighlight = "editor.lineHighlight"
@@ -138,6 +139,9 @@ func (s *State) moreSettings() (lead, rest []settingDef) {
 		settingDef{key: keyZmx, group: "terminal", section: "Shell", name: "Keep shells running with zmx",
 			about:   "Each terminal is a zmx session: it outlasts Penne, comes back on relaunch, and any terminal can attach to it (zmx attach). New terminals only; needs zmx installed.",
 			control: func() layout.Node { return switchOf(keyZmx, !tm.NoZmx) }, changed: tm.NoZmx, reset: func() { tm.NoZmx = false }},
+		settingDef{key: keyTermConfirm, group: "terminal", section: "Shell", name: "Ask before closing a terminal",
+			about:   "Closing a terminal by hand deletes its shell history; ask first. Quitting Penne keeps terminals either way.",
+			control: func() layout.Node { return switchOf(keyTermConfirm, !tm.NoCloseConfirm) }, changed: tm.NoCloseConfirm, reset: func() { tm.NoCloseConfirm = false }},
 		settingDef{key: keyBell, group: "terminal", section: "Shell", name: "Bell", about: "What a program's bell does: nothing, flash its terminal, or play the alert sound.",
 			control: func() layout.Node { return choiceOf(keyBell, tm.Bell, bellOptions) }, changed: tm.Bell != "", reset: func() { tm.Bell = "" }},
 	)
@@ -173,6 +177,8 @@ func (s *State) moreSettingClick(key, option string, fx flatte.Effects[State]) b
 		c.Editor.HideLineNumbers = !c.Editor.HideLineNumbers
 	case keyZmx:
 		c.Terminal.NoZmx = !c.Terminal.NoZmx
+	case keyTermConfirm:
+		c.Terminal.NoCloseConfirm = !c.Terminal.NoCloseConfirm
 	case keyLineHighlight:
 		c.Editor.NoLineHighlight = !c.Editor.NoLineHighlight
 	case keyCursor:

@@ -168,6 +168,9 @@ type Terminal struct {
 	// StartIn is where a new terminal starts: StartFileFolder or StartHome,
 	// or "" for the project's folder.
 	StartIn string `json:"startIn,omitempty"`
+	// NoCloseConfirm closes a terminal without asking first, its shell
+	// history going with it.
+	NoCloseConfirm bool `json:"noCloseConfirm,omitempty"`
 }
 
 // MaxLineSpacing is the most a terminal's lines are spaced.

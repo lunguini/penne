@@ -393,23 +393,30 @@ func colorFGBGEnv(a flatte.Appearance, lookup func(string) (string, bool)) []str
 }
 
 // requestCloseTerminal closes terminal i, asking first when its shell
-// history would go with it (quitting Penne keeps terminals instead).
+// history would go with it (quitting Penne keeps terminals instead),
+// unless the settings say not to ask; ticking "Don't ask again" as it
+// closes turns that setting on.
 func (s *State) requestCloseTerminal(i int, fx flatte.Effects[State]) {
 	if i < 0 || i >= len(s.terms.list) {
 		return
 	}
 	tm := s.terms.list[i]
-	if fi, err := os.Stat(tm.hist.File); tm.histName == "" || err != nil || fi.Size() == 0 {
+	if fi, err := os.Stat(tm.hist.File); s.settings.cfg.Terminal.NoCloseConfirm || tm.histName == "" || err != nil || fi.Size() == 0 {
 		s.closeTerminal(i, true)
 		return
 	}
-	flatte.Alert(fx, "terminal.close", flatte.AlertDialog{
+	flatte.AlertChecked(fx, "terminal.close", flatte.AlertDialog{
 		Title:   "Close " + tm.name() + "?",
 		Message: "Its shell history is deleted with it. Quitting Penne keeps terminals, history included, for next time.",
 		Buttons: []string{"Close", "Cancel"},
-	}, func(s *State, button int, err error) {
+		Check:   "Don't ask again",
+	}, func(s *State, button int, dontAsk bool, err error) {
 		if err != nil || button != 0 {
 			return
+		}
+		if dontAsk { // Settings ▸ Terminal turns it back on
+			s.settings.cfg.Terminal.NoCloseConfirm = true
+			s.saveSettings(fx)
 		}
 		for j, t := range s.terms.list { // the list may have changed meanwhile
 			if t == tm {

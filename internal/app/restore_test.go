@@ -317,9 +317,31 @@ func TestClosingATerminalAsksBeforeDeletingItsHistory(t *testing.T) {
 		t.Fatal("Cancel closed the terminal")
 	}
 	d.Send(cmdChord('w'))
+	if dlg, _ := d.Dialog(); dlg.Alert == nil || dlg.Alert.Check != "Don't ask again" {
+		t.Fatalf("no Don't ask again box: %+v", dlg.Alert)
+	}
 	d.Answer(flatte.DialogResult{Button: 0}) // Close
 	if _, err := os.Stat(file); len(d.State().terms.list) != 0 || !os.IsNotExist(err) {
 		t.Fatalf("after Close: %d terminals, history %v", len(d.State().terms.list), err)
+	}
+	if d.State().settings.cfg.Terminal.NoCloseConfirm {
+		t.Fatal("closing without the box ticked stopped the question")
+	}
+	// Ticking Don't ask again as it closes turns the setting on: the next
+	// terminal closes without asking.
+	for _, dontAsk := range []bool{true, false} {
+		d.Send(cmdChord('t'))
+		d.Settle()
+		s.focus.Select(int(PaneTerminal))
+		d.Send(cmdChord('w'))
+		if dontAsk {
+			d.Answer(flatte.DialogResult{Button: 0, Checked: true})
+			if !d.State().settings.cfg.Terminal.NoCloseConfirm {
+				t.Fatal("Don't ask again did not change the setting")
+			}
+		} else if _, ok := d.Dialog(); ok || len(d.State().terms.list) != 0 {
+			t.Fatalf("asked again, or did not close: %d terminals", len(d.State().terms.list))
+		}
 	}
 }
 

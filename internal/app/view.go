@@ -5,7 +5,9 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"unicode/utf8"
 
+	"github.com/lunguini/penne/internal/editor"
 	"github.com/lunguini/penne/internal/syntax"
 
 	"github.com/lunguini/flatte"
@@ -191,6 +193,11 @@ func (s *State) header(g bool) layout.Node {
 // has no menus, keeps one line with the key hints instead.
 func (s *State) status(g bool, frameW int) layout.Node {
 	var news [][]layout.Run // each item, joined with a gap
+	if f := s.currentFile(); f.ready() {
+		if size := selectionSize(f.doc); size != "" {
+			news = append(news, []layout.Run{{Text: size, Style: subtle}})
+		}
+	}
 	if hint := s.chordHint(); hint != "" {
 		news = append(news, []layout.Run{{Text: hint, Style: strong}})
 	}
@@ -260,6 +267,62 @@ func (s *State) windowStatus(caret []layout.Run, news [][]layout.Run, frameW int
 	// The bar height every other bar has; the right end in line with the
 	// panes' contents.
 	return layout.Row{NodeBase: layout.NodeBase{H: layout.BarSize(), PadRight: 2}, Align: layout.AlignCenter, Children: kids}
+}
+
+// selectionCountLines is the most lines selectionSize counts characters
+// in, each frame; past it the status bar gives the lines alone.
+const selectionCountLines = 5000
+
+// selectionSize is the status bar's word on what is selected: its
+// characters, and lines when it spans several ("12 characters", "340
+// characters, 9 lines"), counting every selection, with how many there are
+// when more than one; "" when nothing is.
+func selectionSize(v *editor.View) string {
+	sels, _ := v.Sels()
+	n, chars, lines := 0, 0, 0
+	for _, sel := range sels {
+		if sel.Empty() {
+			continue
+		}
+		from, to := sel.Range()
+		n++
+		lines += to.Line - from.Line + 1
+		if lines > selectionCountLines {
+			chars = -1
+		}
+		if chars < 0 {
+			continue
+		}
+		for i := from.Line; i <= to.Line; i++ {
+			line := v.Line(i)
+			a, z := 0, len(line)
+			if i == from.Line {
+				a = min(from.Col, len(line))
+			}
+			if i == to.Line {
+				z = min(to.Col, len(line))
+			} else {
+				chars++ // its line break
+			}
+			chars += utf8.RuneCountInString(line[a:max(a, z)])
+		}
+	}
+	if n == 0 {
+		return ""
+	}
+	var out string
+	switch {
+	case chars < 0:
+		out = fmt.Sprintf("%d lines", lines)
+	case lines > n:
+		out = fmt.Sprintf("%d character%s, %d lines", chars, plural(chars), lines)
+	default:
+		out = fmt.Sprintf("%d character%s", chars, plural(chars))
+	}
+	if n > 1 {
+		out = fmt.Sprintf("%d selections: %s", n, out)
+	}
+	return out + " selected"
 }
 
 // statusRuns joins the status bar's items, the empty ones left out, with
