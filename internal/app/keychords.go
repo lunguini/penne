@@ -135,14 +135,24 @@ func (s *State) startSequence(k flatte.KeyEvent, fx flatte.Effects[State]) bool 
 		return false
 	}
 	s.endChordWait()
-	scope := flatte.NewScope(fx, "keys.chord")
-	s.chordWait = chordWait{on: true, first: k, timer: scope}
-	_ = flatte.ScopeEvery(scope, fx, chordTimeout, func(s *State, _ time.Time) {
+	s.chordWait = chordWait{on: true, first: k}
+	s.chordWait.timer = waitChord(fx, "keys.chord", func(s *State, scope *flatte.Scope) {
 		if s.chordWait.timer == scope {
 			s.endChordWait()
 		}
 	})
 	return true
+}
+
+// waitChord calls done once, chordTimeout from now, with the scope it
+// returns (to cancel it, or to tell it from a later wait).
+func waitChord(fx flatte.Effects[State], name string, done func(*State, *flatte.Scope)) *flatte.Scope {
+	scope := flatte.NewScope(fx, name)
+	_ = flatte.ScopeEvery(scope, fx, chordTimeout, func(s *State, _ time.Time) {
+		scope.Cancel()
+		done(s, scope)
+	})
+	return scope
 }
 
 // endChordWait stops waiting for a second stroke.

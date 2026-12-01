@@ -122,8 +122,9 @@ type settingsState struct {
 	// recording is the shortcut being recorded: a command's id, or
 	// keyShortcutFind for the search; "" when none. conflict is the chord
 	// just recorded that another command has too, and that command.
-	recording string
-	conflict  *shortcutConflict
+	recording  string
+	recordWait recordWait
+	conflict   *shortcutConflict
 	// keymap is the preset's dropdown; shortcuts the commands' tree, built
 	// (treeBuilt) when the Shortcuts group first shows.
 	keymap flatui.Select
@@ -136,8 +137,20 @@ type settingsState struct {
 // shortcutConflict is a chord recorded for id that other has too, until
 // the person chooses: remove it from other, or keep both.
 type shortcutConflict struct {
-	id, other string
-	chord     flatte.KeyEvent
+	id, other    string
+	mine, theirs keyBinding
+}
+
+// name is how the page says it: the same binding, or one that starts with the other.
+func (cf *shortcutConflict) name() string {
+	other := strings.TrimSuffix(commandOf(cf.other).label, "…")
+	if cf.mine.eq(cf.theirs) {
+		return cf.mine.label() + " is " + other + "'s too"
+	}
+	if cf.mine.two() {
+		return cf.mine.label() + " starts with " + other + "'s " + cf.theirs.label()
+	}
+	return other + "'s " + cf.theirs.label() + " starts with " + cf.mine.label()
 }
 
 // settingDef is one setting on the page: where it is, what it says, its

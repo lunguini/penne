@@ -193,8 +193,17 @@ func TestRecordingBindsAChord(t *testing.T) {
 		t.Fatal("the menu has Save's chord while one is recorded")
 	}
 	Handle(s, modKey('e', flatte.ModSuper), fx)
+	if !slices.Equal(s.settings.cfg.Keymap.Bindings[mSave], []string{"ctrl+s", "cmd+e"}) {
+		t.Fatalf("Save's chords %v", s.settings.cfg.Keymap.Bindings[mSave])
+	}
+	// The chord is bound at once; a second key could still make it a
+	// sequence's first, and Escape keeps it as it is.
+	if s.settings.recording != keyShortcutPrefix+mSave {
+		t.Fatalf("recording %q after the first chord", s.settings.recording)
+	}
+	Handle(s, key(flatte.KeyEscape), fx)
 	if s.settings.recording != "" || !slices.Equal(s.settings.cfg.Keymap.Bindings[mSave], []string{"ctrl+s", "cmd+e"}) {
-		t.Fatalf("Save's chords %v (recording %q)", s.settings.cfg.Keymap.Bindings[mSave], s.settings.recording)
+		t.Fatalf("Escape: Save's chords %v (recording %q)", s.settings.cfg.Keymap.Bindings[mSave], s.settings.recording)
 	}
 	if k, ok := s.menuKey(mSave); !ok || keyLabel(k) != "⌘E" {
 		t.Fatalf("the menu shows %v for Save", k)

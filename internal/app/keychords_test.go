@@ -1,6 +1,7 @@
 package app
 
 import (
+	"slices"
 	"strings"
 	"testing"
 
@@ -140,5 +141,61 @@ func TestSequencesSwapOnWindowsLinux(t *testing.T) {
 	s.resolveKeys()
 	if got := s.shortcutChords(mLanguage); got != "⌃K M  F6" {
 		t.Fatalf("Language's row shows %q", got)
+	}
+}
+
+// Recording takes a sequence: the first chord is bound at once, and a
+// second key within the wait makes the two a sequence instead. A sequence
+// whose first stroke is another command's chord is a conflict too.
+func TestRecordingASequence(t *testing.T) {
+	t.Parallel()
+	d, _ := onSettings(t, "keyboard")
+	s := d.State()
+	fx := flatte.Effects[State]{}
+	s.settingsClick(flatte.MouseEvent{Target: setPrefix + keyShortcutPrefix + mLanguage, Button: flatte.MouseLeft, Action: flatte.MousePress}, fx)
+	d.Send(cmdKey('k'))
+	if text := frameText(d.Frame()); !strings.Contains(text, "⌘K, then") {
+		t.Fatalf("the row does not wait for a second key:\n%s", text)
+	}
+	d.Send(char('m'))
+	got := s.settings.cfg.Keymap.Bindings[mLanguage]
+	if s.settings.recording != "" || !slices.Equal(got, []string{"f6", "ctrl+shift+l", "cmd+k m"}) {
+		t.Fatalf("Language %v (recording %q)", got, s.settings.recording)
+	}
+	cf := s.settings.conflict
+	if cf == nil || cf.other != mClearTerm {
+		t.Fatalf("conflict %+v", cf)
+	}
+	d.Settle()
+	if text := frameText(d.Frame()); !strings.Contains(text, "⌘K M starts with Clear's ⌘K") {
+		t.Fatalf("no conflict row:\n%s", text)
+	}
+	s.settingsClick(flatte.MouseEvent{Target: setPrefix + conflictPrefix + "remove", Button: flatte.MouseLeft, Action: flatte.MousePress}, fx)
+	if len(s.keys(mClearTerm)) != 0 || s.sequencePrefix(cmdKey('k')) != true {
+		t.Fatalf("Clear %v after removing ⌘K there", s.keys(mClearTerm))
+	}
+	// The wait ends by itself: the chord stays one stroke.
+	s.settingsClick(flatte.MouseEvent{Target: setPrefix + keyShortcutPrefix + mFind, Button: flatte.MouseLeft, Action: flatte.MousePress}, fx)
+	d.Send(cmdKey('e', flatte.ModShift))
+	d.Advance(chordTimeout + 1)
+	if s.settings.recording != "" || !slices.Equal(s.settings.cfg.Keymap.Bindings[mFind], []string{"ctrl+f", "cmd+shift+e"}) {
+		t.Fatalf("Find %v (recording %q)", s.settings.cfg.Keymap.Bindings[mFind], s.settings.recording)
+	}
+}
+
+func TestConflictNames(t *testing.T) {
+	t.Parallel()
+	seq, chord := keyBinding{first: cmdKey('k'), then: char('m')}, keyBinding{first: cmdKey('k')}
+	for _, tc := range []struct {
+		cf   shortcutConflict
+		want string
+	}{
+		{shortcutConflict{other: mSave, mine: chord, theirs: chord}, "⌘K is Save's too"},
+		{shortcutConflict{other: mClearTerm, mine: seq, theirs: chord}, "⌘K M starts with Clear's ⌘K"},
+		{shortcutConflict{other: mLanguage, mine: chord, theirs: seq}, "Language's ⌘K M starts with ⌘K"},
+	} {
+		if got := tc.cf.name(); got != tc.want {
+			t.Errorf("%q, want %q", got, tc.want)
+		}
 	}
 }

@@ -53,7 +53,7 @@ func (s *State) shortcutSettings() []settingDef {
 	if st.conflict != nil {
 		cf := st.conflict
 		defs = append(defs, settingDef{key: conflictPrefix + "row", group: "keyboard", section: "Keymap", inline: true,
-			name: keyLabel(cf.chord) + " is " + commandOf(cf.other).label + "'s too",
+			name: cf.name(),
 			control: func() layout.Node {
 				return layout.Row{NodeBase: layout.NodeBase{Gap: 1}, Children: []layout.Node{
 					layout.Button{NodeBase: layout.NodeBase{ID: setPrefix + conflictPrefix + "remove"}, Label: "Remove it there"},
@@ -135,7 +135,7 @@ func (s *State) shortcutTree() layout.Node {
 			r.Trailing = append(r.Trailing, kit.Action{ID: setPrefix + keyShortcutPrefix + id + resetSuffix, Icon: layout.IconRepeat, Glyph: "↺", Tooltip: "Reset to the keymap's"}.Layout())
 		}
 		if st.recording == keyShortcutPrefix+id {
-			r.Trailing = append([]layout.Node{layout.Label{Text: "Press keys…  (Esc cancels, ⌫ unbinds)", Style: layout.TextStyle{Color: layout.ColorSecondary}}}, r.Trailing...)
+			r.Trailing = append([]layout.Node{layout.Label{Text: s.recordingPrompt(), Style: layout.TextStyle{Color: layout.ColorSecondary}}}, r.Trailing...)
 		} else {
 			r.Trailing = append([]layout.Node{layout.Label{Text: s.shortcutChords(id), Style: layout.TextStyle{Color: chordColor(s, id)}}}, r.Trailing...)
 		}
@@ -261,7 +261,7 @@ func (s *State) shortcutTreeKey(k flatte.KeyEvent) bool {
 // being recorded for it. Clicking it starts (or, while recording, ends) it.
 func (s *State) recordButton(key, label string) layout.Node {
 	if s.settings.recording == key {
-		return layout.Label{Text: "Press keys…  (Esc cancels, ⌫ unbinds)", Style: layout.TextStyle{Color: layout.ColorSecondary}}
+		return layout.Label{Text: s.recordingPrompt(), Style: layout.TextStyle{Color: layout.ColorSecondary}}
 	}
 	if label == "" {
 		label = unboundLabel
@@ -290,7 +290,7 @@ func (s *State) keymapClick(key, option string, fx flatte.Effects[State]) bool {
 		}
 		var keep []string
 		for _, ch := range st.chordStrings(commandOf(cf.other)) {
-			if k, err := parseChord(ch); err != nil || !chordEq(k, cf.chord) {
+			if b, err := parseBinding(ch); err != nil || !b.eq(cf.theirs) {
 				keep = append(keep, ch)
 			}
 		}
@@ -314,16 +314,26 @@ func (s *State) startRecording(key string) {
 	}
 	if st.recording == "" {
 		st.recording = key
+		s.endRecordWait()
 		s.focus.Select(int(PaneEditor))
 	}
 }
 
 // recordShortcut takes the key pressed while a chord is recorded for
 // st.recording: Escape ends it, ⌫ unbinds, a chord is bound (or, for the
-// search, searched), a plain key keeps waiting.
+// search, searched), a plain key keeps waiting. A chord bound waits a
+// moment for a second key, which makes the two a sequence (⌘K M).
 func (s *State) recordShortcut(k flatte.KeyEvent, fx flatte.Effects[State]) {
 	st := &s.settings
 	key := st.recording
+	if w := st.recordWait; w.on && w.key == key {
+		s.endRecordWait()
+		st.recording = ""
+		if (k.Key != flatte.KeyEscape || k.Mod != 0) && keyName(k) != "?" {
+			s.bindChord(strings.TrimPrefix(key, keyShortcutPrefix), keyBinding{first: w.first, then: k}, w.before, fx)
+		}
+		return
+	}
 	st.recording = ""
 	if key == keyShortcutFind {
 		switch {
@@ -344,27 +354,71 @@ func (s *State) recordShortcut(k flatte.KeyEvent, fx flatte.Effects[State]) {
 	case (k.Key == flatte.KeyBackspace || k.Key == flatte.KeyDelete) && k.Mod == 0:
 		s.setChords(id, nil, fx)
 	case shortcutKey(k):
-		s.bindChord(id, k, fx)
+		before := st.chordStrings(commandOf(id))
+		s.bindChord(id, keyBinding{first: k}, before, fx)
+		st.recording = key
+		s.startRecordWait(key, k, before, fx)
 	default:
 		st.recording = key
 	}
 }
 
-// bindChord makes k a chord of id: it replaces the command's chords of its
-// kind (⌘, Ctrl, or other: a window's, a terminal's, and the rest), and
-// keeps its others. A chord another command has is the conflict to settle.
-func (s *State) bindChord(id string, k flatte.KeyEvent, fx flatte.Effects[State]) {
+// recordWait is a chord just recorded for key, waiting a moment for a
+// second key to make it a sequence; before is the command's chords from
+// before it.
+type recordWait struct {
+	chordWait
+	key    string
+	before []string
+}
+
+// startRecordWait waits chordTimeout for a second key after first.
+func (s *State) startRecordWait(key string, first flatte.KeyEvent, before []string, fx flatte.Effects[State]) {
+	s.endRecordWait()
+	w := &s.settings.recordWait
+	*w = recordWait{chordWait: chordWait{on: true, first: first}, key: key, before: before}
+	w.timer = waitChord(fx, "keys.record", func(s *State, scope *flatte.Scope) {
+		if s.settings.recordWait.timer == scope {
+			s.endRecordWait()
+			if s.settings.recording == key {
+				s.settings.recording = ""
+			}
+		}
+	})
+}
+
+// endRecordWait stops waiting for a recorded chord's second key.
+func (s *State) endRecordWait() {
+	if t := s.settings.recordWait.timer; t != nil {
+		t.Cancel()
+	}
+	s.settings.recordWait = recordWait{}
+}
+
+// recordingPrompt is what a row being recorded says.
+func (s *State) recordingPrompt() string {
+	if w := s.settings.recordWait; w.on && w.key == s.settings.recording {
+		return keyLabel(w.first) + ", then…  (a second key makes a sequence; Esc keeps " + keyLabel(w.first) + ")"
+	}
+	return "Press keys…  (Esc cancels, ⌫ unbinds)"
+}
+
+// bindChord makes b a binding of id, over from (the command's chords as
+// the file writes them): it replaces the ones of its kind (⌘, Ctrl, or
+// other: a window's, a terminal's, and the rest) and keeps the others. A
+// binding another command's overlaps is the conflict to settle.
+func (s *State) bindChord(id string, b keyBinding, from []string, fx flatte.Effects[State]) {
 	st := &s.settings
 	var chords []string
-	for _, ch := range st.chordStrings(commandOf(id)) {
-		if p, err := parseChord(ch); err != nil || chordKind(p) != chordKind(k) {
+	for _, ch := range from {
+		if p, err := parseBinding(ch); err != nil || chordKind(p.first) != chordKind(b.first) {
 			chords = append(chords, ch)
 		}
 	}
-	s.setChords(id, append(chords, formatChord(k)), fx)
+	s.setChords(id, append(chords, b.format()), fx)
 	st.conflict = nil
-	if other, ok := s.chordOwner(k, id); ok {
-		st.conflict = &shortcutConflict{id: id, other: other, chord: k}
+	if other, theirs, ok := s.bindingOwner(b, id); ok {
+		st.conflict = &shortcutConflict{id: id, other: other, mine: b, theirs: theirs}
 	}
 }
 
@@ -386,17 +440,21 @@ func (s *State) setChords(id string, chords []string, fx flatte.Effects[State]) 
 	s.saveSettings(fx)
 }
 
-// chordOwner is the first command other than except whose chord k is.
-func (s *State) chordOwner(k flatte.KeyEvent, except string) (string, bool) {
+// bindingOwner is the first command other than except with a binding
+// that overlaps b (the same, or one's first stroke the other's chord), and
+// that binding.
+func (s *State) bindingOwner(b keyBinding, except string) (string, keyBinding, bool) {
 	for _, c := range commands {
 		if c.id == except {
 			continue
 		}
-		if s.is(k, c.id) {
-			return c.id, true
+		for _, theirs := range s.bindings(c.id) {
+			if b.overlaps(theirs) {
+				return c.id, theirs, true
+			}
 		}
 	}
-	return "", false
+	return "", keyBinding{}, false
 }
 
 // shortcutKey reports whether k can be a chord: a modifier or an F key,
