@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"fmt"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -536,5 +537,94 @@ func TestMarkdownExtraCaretMapsThroughMarkers(t *testing.T) {
 	x, _, ok := v.cellOf(buffer.Pos{Line: 2, Col: 14})
 	if g := s.gutterCols(s.currentFile().doc.Lines()); !ok || x != g+10 {
 		t.Fatalf("cell of a byte after hidden markers: %d (ok %v), want %d", x, ok, g+10)
+	}
+}
+
+// In a window a live view's headings are taller rows, so the caret is kept
+// in view by real height: moving down past a run of headings scrolls
+// sooner than line counts would, a page moves by the lines that fit, and
+// the view scrolls far enough to show the file's end.
+func TestMarkdownTallRowsKeepTheCaretInView(t *testing.T) {
+	t.Parallel()
+	var b strings.Builder
+	for i := range 60 {
+		fmt.Fprintf(&b, "# Heading %d\n", i) // every line 1.6 lines tall
+	}
+	d := openMarkdown(t, map[string]string{"a.md": b.String()}, "a.md")
+	s := d.State()
+	v := s.paneView(s.pane)
+	s.line = 16 // a window
+	rows := max(s.editorRows, 1)
+	fit := int(float64(rows) / 1.6)
+	if got := v.linesFitting(0, rows); got != fit {
+		t.Fatalf("lines fitting %d rows = %d, want %d", rows, got, fit)
+	}
+	// The caret on the last line that fits stays without scrolling; one more
+	// line down scrolls.
+	s.currentFile().doc.SetCursor(buffer.Pos{Line: fit - 1}, false)
+	s.ensureVisible()
+	if f := s.currentFile(); f.scroll != 0 {
+		t.Fatalf("caret on the last fitting line scrolled to %d", f.scroll)
+	}
+	s.currentFile().doc.SetCursor(buffer.Pos{Line: fit}, false)
+	s.ensureVisible()
+	if f := s.currentFile(); f.scroll != 1 || !v.fitsFrom(f.scroll, fit, rows) {
+		t.Fatalf("caret one line past the fitting ones: scroll %d", f.scroll)
+	}
+	// The end of the file can be scrolled to.
+	s.clampScroll()
+	if top := v.lastTop(rows); top != 60-fit {
+		t.Errorf("last top = %d, want %d (the end in view)", top, 60-fit)
+	}
+	// In a terminal every row is one line.
+	s.line = 0
+	if got := v.linesFitting(0, rows); got != rows {
+		t.Errorf("terminal lines fitting = %d, want %d", got, rows)
+	}
+}
+
+// Under soft wrap in a window a heading wraps at its own zoom: its columns
+// are wider, so fewer fit a row; a terminal wraps it as any line. The
+// caret is kept in view by the rows' real heights.
+func TestMarkdownScaledHeadingWraps(t *testing.T) {
+	t.Parallel()
+	long := "# " + strings.Repeat("word ", 40)
+	var b strings.Builder
+	b.WriteString(long + "\n")
+	for range 40 {
+		b.WriteString("## " + strings.Repeat("more ", 30) + "\n")
+	}
+	root := restoreRoot(t, map[string]string{"a.md": b.String()})
+	d := openWorkspace(t, root, 100)
+	s := d.State()
+	s.settings.cfg.Editor.SoftWrap = true
+	s.wrapChanged()
+	selectPath(t, d, "a.md")
+	d.Send(key(flatte.KeyEnter))
+	d.Settle()
+	v := s.paneView(s.pane)
+	terminal, _ := v.lineRows(0)
+	s.line = 16
+	window, _ := v.lineRows(0)
+	cols := v.wrapCols()
+	text := v.lineText(0)
+	for k, r := range window {
+		end := len(text)
+		if k+1 < len(window) {
+			end = window[k+1].Start
+		}
+		if w := end - r.Start; w > int(float64(cols)/1.6)+1 {
+			t.Errorf("row %d is %d columns, past the scaled width %d", k, w, int(float64(cols)/1.6))
+		}
+	}
+	if len(window) <= len(terminal) {
+		t.Fatalf("scaled heading rows %d, terminal %d: want more rows at 1.6×", len(window), len(terminal))
+	}
+	// The caret far down is in view by height: the rows from the top to it
+	// fit the view's lines.
+	s.currentFile().doc.SetCursor(buffer.Pos{Line: 30}, false)
+	s.ensureVisible()
+	if !v.wrapFits(v.top(), v.rowOf(s.currentFile().doc.Cursor()), max(s.editorRows, 1)) {
+		t.Fatalf("caret not in view after ensureVisible: top %+v", v.top())
 	}
 }

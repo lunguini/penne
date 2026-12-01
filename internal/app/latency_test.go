@@ -1,6 +1,7 @@
 package app
 
 import (
+	"bytes"
 	"context"
 	"fmt"
 	"os"
@@ -14,6 +15,7 @@ import (
 
 	"github.com/lunguini/flatte"
 	"github.com/lunguini/flatte/flatest"
+	"github.com/lunguini/flatte/flatui/layout"
 
 	"github.com/lunguini/penne/internal/buffer"
 	"github.com/lunguini/penne/internal/lsp"
@@ -111,9 +113,17 @@ func (l latencies) pct(p float64) time.Duration {
 }
 
 func measure(d *flatest.Driver[State], rounds int) latencies {
+	return measureWith(d, rounds, nil)
+}
+
+// measureWith is measure with before run ahead of each key.
+func measureWith(d *flatest.Driver[State], rounds int, before func()) latencies {
 	var out latencies
 	for r := range rounds {
 		for i, k := range keystrokes() {
+			if before != nil {
+				before()
+			}
 			var m0, m1 runtime.MemStats
 			if os.Getenv("PENNE_LATENCY_SLOW") != "" {
 				runtime.ReadMemStats(&m0)
@@ -384,7 +394,8 @@ func realLanguageServer(d *deps) {
 const markdownGateLines = 10_000
 
 // genMarkdown is exactly n lines of plausible Markdown (headings,
-// paragraphs with emphasis and links, task lists, quotes, fenced code), so
+// paragraphs with emphasis and links, task lists, quotes, pictures, fenced
+// code), so
 // a live parse and drawing have real work.
 func genMarkdown(n int) string {
 	var b strings.Builder
@@ -402,6 +413,8 @@ func genMarkdown(n int) string {
 			"- [x] a task done",
 			"",
 			"> A quote with *emphasis* and `code` in it.",
+			"",
+			"![a picture](pic.png)",
 			"",
 			"```go",
 			"x := " + strconv.Itoa(i) + " // a comment",
@@ -427,6 +440,13 @@ func gateMarkdownDriver(tb testing.TB, n int, graphical bool) *flatest.Driver[St
 	root := tb.TempDir()
 	src := genMarkdown(n)
 	if err := os.WriteFile(filepath.Join(root, "big.md"), []byte(src), 0o644); err != nil {
+		tb.Fatal(err)
+	}
+	var pic bytes.Buffer
+	if err := pngEncode(&pic, 320, 160); err != nil { // every section shows it
+		tb.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "pic.png"), pic.Bytes(), 0o644); err != nil {
 		tb.Fatal(err)
 	}
 	d := flatest.StartWith(App(testState(tb, root)), flatest.Options{Width: 160, Height: 50, Graphical: graphical})
@@ -475,11 +495,31 @@ func TestLatencyGateMarkdown(t *testing.T) {
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			d := gateMarkdownDriver(t, n, c.graphical)
-			measure(d, 1) // warm up
-			l := measure(d, 5)
+			var window func()
+			if c.graphical {
+				// A cell driver has no points: give the app a window's line
+				// and body, as its layout would, so headings are tall and
+				// pictures load, lay out and count in scrolling.
+				s := d.State()
+				body := s.editorBody
+				window = func() {
+					s.line = 17
+					if s.pointRects == nil {
+						s.pointRects = map[string]layout.PointRect{}
+					}
+					s.pointRects[idEditorBody] = layout.PointRect{W: float64(body.W) * 7, H: float64(body.H) * 17}
+				}
+				window()
+				d.Settle()
+			}
+			measureWith(d, 1, window) // warm up
+			l := measureWith(d, 5, window)
 			report(t, n, l)
 			if f := d.State().currentFile().openFile; f.decoration() == nil {
 				t.Error("the decoration did not keep up with the edits")
+			}
+			if c.graphical && len(d.State().mdImages) == 0 {
+				t.Error("a window loaded no pictures")
 			}
 		})
 	}

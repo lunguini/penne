@@ -14,6 +14,7 @@ type Doc struct {
 	Lines   []Line
 	Targets []string
 	starts  []int  // each source line's first byte
+	size    int    // the source's length
 	blank   []bool // which source lines are blank: a blank line is never a heading
 }
 
@@ -28,7 +29,10 @@ type Line struct {
 	Task   bool   // a task item's marker line; Done: ticked; Box: its [ ] or [x]
 	Done   bool
 	Box    [2]int
-	Plain  bool // a table, HTML, or an image line: shown as written
+	Plain  bool // a table or HTML: shown as written
+	// Src and Alt are the picture a line that is only a picture shows
+	// (an image block's first line); the line is then one MarkImage.
+	Src, Alt string
 
 	Spans []syntax.Span // a code line's highlighting, in the line's bytes
 	Runs  []Run         // styled runs, sorted
@@ -66,7 +70,7 @@ func New(src string, d markdown.Doc) *Doc {
 		}
 		return len(src)
 	}
-	out := &Doc{Lines: make([]Line, len(starts)), Targets: d.Targets, starts: starts}
+	out := &Doc{Lines: make([]Line, len(starts)), Targets: d.Targets, starts: starts, size: len(src)}
 	for _, r := range d.Runs {
 		for line := lineAt(r.Start); line < len(out.Lines) && starts[line] < r.End; line++ {
 			a, z := max(r.Start, starts[line]), min(r.End, lineEnd(line))
@@ -107,6 +111,15 @@ func blankLines(src string, starts []int) []bool {
 		out[i] = strings.TrimSpace(src[start:end]) == ""
 	}
 	return out
+}
+
+// lineLen is line i's length in bytes, without its newline.
+func (d *Doc) lineLen(i int) int {
+	end := d.size
+	if i+1 < len(d.starts) {
+		end = d.starts[i+1] - 1
+	}
+	return end - d.starts[i]
 }
 
 // blank reports whether line i has nothing but whitespace.
@@ -153,7 +166,14 @@ func (d *Doc) context(bs []markdown.Block, quote int) {
 			for line := b.Line; line < end && line < len(d.Lines); line++ {
 				d.Lines[line].Code = true
 			}
-		case markdown.Table, markdown.HTML, markdown.Image:
+		case markdown.Image:
+			if b.Line < len(d.Lines) && b.Src != "" {
+				l := &d.Lines[b.Line]
+				l.Src, l.Alt = b.Src, b.Alt
+				l.Runs = nil
+				l.Marks = []Mark{{Start: 0, End: d.lineLen(b.Line), Kind: markdown.MarkImage}}
+			}
+		case markdown.Table, markdown.HTML:
 			for line := b.Line; line < b.End && line < len(d.Lines); line++ {
 				d.Lines[line].Plain = true
 			}
@@ -205,6 +225,53 @@ func (d *Doc) Splice(from, to, lines int) {
 	d.blank, d.Lines, d.starts = blank, out, starts
 }
 
+// spanReach is how many lines around the caret a span crossing lines is
+// looked for in: within its paragraph, which a blank line ends.
+const spanReach = 64
+
+// spansAround is the groups of the spans that cross lines and hold the
+// primary caret: their marks run from before it to after it.
+func (c Carets) spansAround(d *Doc) map[int]bool {
+	if c.Line < 0 || c.Line >= len(d.Lines) || d.blankLine(c.Line) {
+		return nil
+	}
+	type at struct{ line, col int }
+	less := func(a, b at) bool { return a.line < b.line || a.line == b.line && a.col < b.col }
+	first, last := map[int]at{}, map[int]at{}
+	from, to := c.Line, c.Line
+	for from > 0 && c.Line-from < spanReach && !d.blankLine(from-1) {
+		from--
+	}
+	for to+1 < len(d.Lines) && to-c.Line < spanReach && !d.blankLine(to+1) {
+		to++
+	}
+	for line := from; line <= to; line++ {
+		for _, m := range d.Lines[line].Marks {
+			if m.Group == 0 {
+				continue
+			}
+			if a, ok := first[m.Group]; !ok || less(at{line, m.Start}, a) {
+				first[m.Group] = at{line, m.Start}
+			}
+			if z, ok := last[m.Group]; !ok || less(z, at{line, m.End}) {
+				last[m.Group] = at{line, m.End}
+			}
+		}
+	}
+	caret := at{c.Line, c.Col}
+	var out map[int]bool
+	for g, a := range first {
+		z := last[g]
+		if a.line != z.line && !less(caret, a) && !less(z, caret) {
+			if out == nil {
+				out = map[int]bool{}
+			}
+			out[g] = true
+		}
+	}
+	return out
+}
+
 // blankOf is blank[a:b], safe at the edges.
 func blankOf(blank []bool, a, b int) []bool {
 	a, b = min(max(a, 0), len(blank)), min(max(b, 0), len(blank))
@@ -214,16 +281,19 @@ func blankOf(blank []bool, a, b int) []bool {
 // Carets is which lines show their markers as written: the primary
 // caret's line shows all; another line shows the markers of a span an
 // extra cursor touches (its bytes, ends included), so each cursor sees
-// what it edits. Extra is by line.
+// what it edits. Extra is by line. A span that crosses lines (emphasis or
+// a link wrapped in its paragraph) shows all its markers while the primary
+// caret (Line, Col) is inside it.
 type Carets struct {
-	Line  int
-	Extra map[int][]int
+	Line, Col int
+	Extra     map[int][]int
 }
 
 // Revealer is the rule as a Display takes it.
 func (c Carets) Revealer(d *Doc) func(line int, m Mark) bool {
+	around := c.spansAround(d)
 	return func(line int, m Mark) bool {
-		if line == c.Line {
+		if line == c.Line || m.Group != 0 && around[m.Group] {
 			return true
 		}
 		cols := c.Extra[line]

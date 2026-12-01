@@ -78,6 +78,7 @@ type State struct {
 	treeFrac   float64                         // and how far past its top row the tree is, 0 ≤ treeFrac < 1 (a window)
 	treeRowPts float64                         // a tree row's height in points (a window)
 	line       float64                         // a window's line height in points; 0 in a terminal
+	mdImages   map[string]*mdImage             // pictures live Markdown tabs show, by path or address (syncMarkdown)
 	faces      map[layout.Face]layout.CellSize // each grid face's cell in points (a window); nil in a terminal
 	pointRects map[string]layout.PointRect     // the rects of rects, in points (a window)
 	termMouse  flatte.MouseButton              // a button pressed over a terminal that asked for the mouse, until released
@@ -506,6 +507,12 @@ func (s *State) adoptLayout(rects map[string]layout.Rect, points map[string]layo
 		bodyID := prefix + idEditorBody
 		if s.panes[i].terminal() != nil {
 			bodyID = prefix + idTermBody
+		}
+		if r, ok := points[bodyID]; ok { // pictures under live Markdown lines are sized by it (pictureRoom)
+			if s.pointRects == nil {
+				s.pointRects = map[string]layout.PointRect{}
+			}
+			s.pointRects[bodyID] = r
 		}
 		if r, ok := rects[bodyID]; ok {
 			if s.paneBodies == nil {

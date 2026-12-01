@@ -34,6 +34,7 @@ func main() {
 	dark := flag.Bool("dark", true, "with -snapshot: dark theme (false: light)")
 	source := flag.Bool("source", false, "with -snapshot and -open: show the Markdown file as plain source")
 	caretLine := flag.Int("line", 0, "with -snapshot and -open: put the caret on this line (from 1)")
+	softWrap := flag.Bool("wrap", false, "with -snapshot: soft wrap the editor")
 	width := flag.Int("width", 0, "with -snapshot: window width (default 140, minimum 80)")
 	lsp := flag.Bool("lsp", false, "with -snapshot and -open: wait for the language server's diagnostics and semantic tokens first")
 	flag.Usage = func() {
@@ -45,13 +46,13 @@ func main() {
 		fmt.Println("penne", version)
 		return
 	}
-	if err := run(*tui, *snapshot, *open, *dark, *source, *caretLine, *lsp, *outline, *width, *launcherQuery, *tabDrag, *folds); err != nil {
+	if err := run(*tui, *snapshot, *open, *dark, *source, *softWrap, *caretLine, *lsp, *outline, *width, *launcherQuery, *tabDrag, *folds); err != nil {
 		fmt.Fprintln(os.Stderr, "penne:", err)
 		os.Exit(1)
 	}
 }
 
-func run(tui bool, snapshot, open string, dark, source bool, caretLine int, lsp, outline bool, width int, launcherQuery, tabDrag, folds string) error {
+func run(tui bool, snapshot, open string, dark, source, softWrap bool, caretLine int, lsp, outline bool, width int, launcherQuery, tabDrag, folds string) error {
 	root := "."
 	if flag.NArg() > 0 {
 		root = flag.Arg(0)
@@ -76,6 +77,9 @@ func run(tui bool, snapshot, open string, dark, source bool, caretLine int, lsp,
 		}
 		if tabDrag != "" {
 			s.ShowTabDragForSnapshot(tabDrag)
+		}
+		if softWrap {
+			s.SoftWrapForSnapshot()
 		}
 		if caretLine > 0 {
 			s.CaretForSnapshot(caretLine - 1)

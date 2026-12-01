@@ -251,3 +251,51 @@ func TestCodeLinesStopAtTheBlock(t *testing.T) {
 		}
 	}
 }
+
+// A line that is only a picture names it (Src, Alt) and is one image
+// marker, so off the caret's line the app shows a caption in its place;
+// an inline picture in a paragraph stays as written.
+func TestBlockImageLine(t *testing.T) {
+	t.Parallel()
+	src := "a\n\n![a cat](cat.png \"t\")\n\nb ![x](y.png) c\n"
+	d := New(src, markdown.Parse(src))
+	l := d.Lines[2]
+	if l.Src != "cat.png" || l.Alt != "a cat" || l.Plain || len(l.Marks) != 1 || l.Marks[0] != (Mark{Start: 0, End: len("![a cat](cat.png \"t\")"), Kind: markdown.MarkImage}) {
+		t.Fatalf("image line: %+v", l)
+	}
+	if d.Lines[3].Src != "" || d.Lines[4].Src != "" {
+		t.Errorf("only the picture's own line names it: %+v %+v", d.Lines[3], d.Lines[4])
+	}
+}
+
+// A span that crosses lines shows all its markers while the primary caret
+// is inside it, on whichever line; outside it they hide off the caret's
+// line as usual.
+func TestCaretsRevealSpansAcrossLines(t *testing.T) {
+	t.Parallel()
+	src := "a **bold\nacross** b and [a\nlink](u) c\n\nnext\n"
+	d := New(src, markdown.Parse(src))
+	opening := d.Lines[0].Marks[0]
+	if opening.Kind != markdown.MarkEmphasis || opening.Group == 0 {
+		t.Fatalf("line 0 marks: %+v", d.Lines[0].Marks)
+	}
+	if !(Carets{Line: 1, Col: 2}).Revealer(d)(0, opening) {
+		t.Error("a caret inside the bold span (on its second line) hides its opening **")
+	}
+	if (Carets{Line: 1, Col: 12}).Revealer(d)(0, opening) {
+		t.Error("a caret past the span reveals its opening **")
+	}
+	var bracket Mark
+	for _, m := range d.Lines[1].Marks {
+		if m.Kind == markdown.MarkLink {
+			bracket = m
+			break
+		}
+	}
+	if bracket.Group == 0 || !(Carets{Line: 2, Col: 1}).Revealer(d)(1, bracket) {
+		t.Errorf("a caret inside the link's text on its next line hides its [ (%+v)", bracket)
+	}
+	if (Carets{Line: 4, Col: 1}).Revealer(d)(1, bracket) {
+		t.Error("a caret in another paragraph reveals the link's [")
+	}
+}

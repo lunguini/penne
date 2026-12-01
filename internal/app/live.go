@@ -88,14 +88,18 @@ func (s *State) ShowLive(live bool) {
 
 // CaretForSnapshot puts the caret at the start of line (0-based) of the
 // open file, for the offscreen snapshot command: a live view reveals that
-// line's markers.
+// line's markers. The view stays at the top (the snapshot has no layout
+// yet to scroll by).
 func (s *State) CaretForSnapshot(line int) {
-	f := s.currentFile()
-	if !f.ready() {
-		return
+	if f := s.currentFile(); f.ready() {
+		f.doc.SetCursor(buffer.Pos{Line: min(max(line, 0), f.doc.Lines()-1)}, false)
 	}
-	f.doc.SetCursor(buffer.Pos{Line: min(max(line, 0), f.doc.Lines()-1)}, false)
-	s.ensureVisible()
+}
+
+// SoftWrapForSnapshot turns soft wrap on for the offscreen snapshot.
+func (s *State) SoftWrapForSnapshot() {
+	s.settings.cfg.Editor.SoftWrap = true
+	s.wrapChanged()
 }
 
 // markdownItem is the View menu's live toggle, ticked while the tab is live.
@@ -132,37 +136,63 @@ func (s *State) liveToggle(m flatte.MouseEvent) bool {
 // parses off it (flatte.Latest) and shows its last decoration meanwhile.
 // Eager is the snapshot path, which has no loop to receive a result.
 func (s *State) syncMarkdown(fx flatte.Effects[State], eager bool) {
+	keep := map[string]bool{}
 	for i := range s.panes {
 		v := s.paneView(i)
 		if !v.live() {
 			continue
 		}
 		f := v.file.openFile
-		version := f.doc.Version()
-		d := f.live
-		if d != nil && d.parsed == version && (!eager || !d.pending) {
+		s.parseLive(f, fx, eager)
+		// A window shows the pictures under their lines (a terminal, their
+		// captions): from the last decoration while a parse runs.
+		if f.live == nil || f.live.doc == nil {
 			continue
 		}
-		text := f.doc.Text().String()
-		if eager || len(text) <= markdownSyncLimit {
-			flatte.Cancel(fx, "markdown.parse:"+f.path)
-			f.live = &liveDoc{version: version, parsed: version, doc: livemd.New(text, markdown.Parse(text))}
-			continue
+		srcs := pictureSrcs(f.live.doc)
+		for _, src := range srcs {
+			if key, _, ok := s.markdownImageKey(f.path, src); ok {
+				keep[key] = true
+			}
 		}
-		if d == nil {
-			f.live = &liveDoc{pending: true}
+		if s.line > 0 || eager {
+			s.syncMarkdownImages(f.path, srcs, fx, eager)
 		}
-		f.live.pending = true
-		captured := text
-		flatte.Latest(fx, "markdown.parse:"+f.path,
-			func(ctx context.Context) (*livemd.Doc, error) {
-				if err := ctx.Err(); err != nil {
-					return nil, err
-				}
-				return livemd.New(captured, markdown.Parse(captured)), nil
-			},
-			func(s *State, doc *livemd.Doc, err error) { s.acceptMarkdownParse(f, version, doc, err) })
 	}
+	for key := range s.mdImages {
+		if !keep[key] {
+			delete(s.mdImages, key)
+		}
+	}
+}
+
+// parseLive keeps f's decoration current: a file within markdownSyncLimit
+// parses on the loop, a larger one off it (eager: on it, for a snapshot).
+func (s *State) parseLive(f *openFile, fx flatte.Effects[State], eager bool) {
+	version := f.doc.Version()
+	d := f.live
+	if d != nil && d.parsed == version && (!eager || !d.pending) {
+		return
+	}
+	text := f.doc.Text().String()
+	if eager || len(text) <= markdownSyncLimit {
+		flatte.Cancel(fx, "markdown.parse:"+f.path)
+		f.live = &liveDoc{version: version, parsed: version, doc: livemd.New(text, markdown.Parse(text))}
+		return
+	}
+	if d == nil {
+		f.live = &liveDoc{pending: true}
+	}
+	f.live.pending = true
+	captured := text
+	flatte.Latest(fx, "markdown.parse:"+f.path,
+		func(ctx context.Context) (*livemd.Doc, error) {
+			if err := ctx.Err(); err != nil {
+				return nil, err
+			}
+			return livemd.New(captured, markdown.Parse(captured)), nil
+		},
+		func(s *State, doc *livemd.Doc, err error) { s.acceptMarkdownParse(f, version, doc, err) })
 }
 
 // acceptMarkdownParse takes a parse for the version it was made from; one
@@ -195,7 +225,7 @@ func carets(doc *editor.View) livemd.Carets {
 	sels, primary := doc.Sels()
 	for i, sel := range sels {
 		if i == primary {
-			c.Line = sel.Cursor.Line
+			c.Line, c.Col = sel.Cursor.Line, sel.Cursor.Col
 			continue
 		}
 		c.Extra[sel.Cursor.Line] = append(c.Extra[sel.Cursor.Line], sel.Cursor.Col)
@@ -206,16 +236,18 @@ func carets(doc *editor.View) livemd.Carets {
 // Task boxes and quote bars are drawn as glyphs; a bullet as •; a number
 // and an image stay as written.
 const (
+	pictureMark = "▣ "
 	taskOpen    = "☐"
 	taskDone    = "☑"
 	quoteBar    = "│"
 	bulletGlyph = "•"
 )
 
-// glyph is what a hidden marker of a line whose source is src shows as:
+// glyph is what a hidden marker of line l, whose source is src, shows as:
 // nothing for the syntax around text (emphasis, links, code spans, fences,
-// a heading's #), a bullet, a task box or a quote bar otherwise.
-func glyph(src string) func(livemd.Mark) string {
+// a heading's #), a bullet, a task box or a quote bar otherwise, and a
+// line that is only a picture its caption.
+func glyph(l livemd.Line, src string) func(livemd.Mark) string {
 	return func(m livemd.Mark) string {
 		switch m.Kind {
 		case markdown.MarkBullet:
@@ -231,7 +263,10 @@ func glyph(src string) func(livemd.Mark) string {
 			}
 			return taskOpen
 		case markdown.MarkImage:
-			return src[m.Start:m.End]
+			if l.Src == "" {
+				return src[m.Start:m.End] // a picture within text: as written
+			}
+			return pictureCaption(l)
 		}
 		return ""
 	}
@@ -246,7 +281,7 @@ func (v paneView) display(i int) livemd.Display {
 		return livemd.Plain(src)
 	}
 	reveal := carets(v.file.doc).Revealer(d)
-	return d.Display(i, src, func(m livemd.Mark) bool { return reveal(i, m) }, glyph(src))
+	return d.Display(i, src, func(m livemd.Mark) bool { return reveal(i, m) }, glyph(d.Lines[i], src))
 }
 
 // line is line i's live description (zero when none).
@@ -388,17 +423,27 @@ func (s *State) codeCell(m flatte.MouseEvent, origin layout.Rect) (x, y int) {
 	lines := v.rowLines()
 	top := 0.0
 	for row, line := range lines {
-		h := v.lineScale(line)
+		scale := v.lineScale(line)
+		h := scale + v.roomUnder(lines, row)
 		if yf < top+h {
 			y = row
-			if g := float64(s.gutterCols(v.file.doc.Lines())); h != 1 && px-float64(origin.X) >= g {
-				x = int(math.Floor(g + (px-float64(origin.X)-g)/h))
+			if g := float64(s.gutterCols(v.file.doc.Lines())); scale != 1 && px-float64(origin.X) >= g {
+				x = int(math.Floor(g + (px-float64(origin.X)-g)/scale))
 			}
-			return x, y
+			return x, y // a click on a picture is on its line
 		}
 		top += h
 	}
 	return x, len(lines) // below the rows
+}
+
+// roomUnder is the room under row k of the rows in view (lines, as
+// rowLines), in lines: its line's picture under the line's last row.
+func (v paneView) roomUnder(lines []int, k int) float64 {
+	if k+1 < len(lines) && lines[k+1] == lines[k] {
+		return 0
+	}
+	return v.pictureRoom(lines[k])
 }
 
 // liveRuns is line i's styled runs over its display dl: Markdown styles and
@@ -531,4 +576,128 @@ func (s *State) toggleTask(view *editor.View, i int, fx flatte.Effects[State]) {
 	e := view.Insert(to)
 	view.Checkpoint()
 	s.afterFileEdit(f, e, fx)
+}
+
+// rowHeight is line's height in the code view, in lines: in a window a
+// live heading's zoom and the picture under it; one line otherwise.
+func (v paneView) rowHeight(line int) float64 {
+	if v.state.line <= 0 || !v.live() {
+		return 1
+	}
+	return v.lineScale(line) + v.pictureRoom(line)
+}
+
+// ownHeight is line's own row in the view, without the picture under it:
+// what must be in view for its caret to be.
+func (v paneView) ownHeight(line int) float64 {
+	if v.state.line <= 0 || !v.live() {
+		return 1
+	}
+	return v.lineScale(line)
+}
+
+// fitsFrom reports whether line's row is within rows lines of view from
+// top (the lines between take their real heights).
+func (v paneView) fitsFrom(top, line, rows int) bool {
+	if line < top {
+		return false
+	}
+	h := 0.0
+	for l := v.nextLine(top); l < line && l < v.file.doc.Lines(); l = v.nextLine(l + 1) {
+		h += v.rowHeight(l)
+		if h > float64(rows) {
+			return false
+		}
+	}
+	return h+v.ownHeight(line) <= float64(rows)+1e-9
+}
+
+// topShowing is the top from which line's row sits at the bottom of rows
+// lines of view, as many lines above it as fit; withRoom counts the picture
+// under it too (the view's end).
+func (v paneView) topShowing(line, rows int, withRoom bool) int {
+	h := v.ownHeight(line)
+	if withRoom {
+		h = v.rowHeight(line)
+	}
+	top := line
+	for {
+		prev := v.prevLine(top - 1)
+		if prev < 0 {
+			return top
+		}
+		h += v.rowHeight(prev)
+		if h > float64(rows)+1e-9 {
+			return top
+		}
+		top = prev
+	}
+}
+
+// linesFitting is how many lines from top fit in rows lines of view (one
+// at least): a page.
+func (v paneView) linesFitting(top, rows int) int {
+	n, h := 0, 0.0
+	for l := v.nextLine(top); l < v.file.doc.Lines(); l = v.nextLine(l + 1) {
+		h += v.rowHeight(l)
+		if h > float64(rows)+1e-9 {
+			break
+		}
+		n++
+	}
+	return max(n, 1)
+}
+
+// tall reports whether the view's rows can be taller than a line: a live
+// view in a window.
+func (v paneView) tall() bool { return v.state.line > 0 && v.live() }
+
+// wrapRowHeight is wrapped row r's height in lines: its line's zoom, and
+// with room the picture under the line's last row.
+func (v paneView) wrapRowHeight(r vrow, withRoom bool) float64 {
+	h := v.ownHeight(r.line)
+	if withRoom {
+		if rows, _ := v.lineRows(r.line); r.sub == len(rows)-1 {
+			h += v.pictureRoom(r.line)
+		}
+	}
+	return h
+}
+
+// wrapFits reports whether row r is within rows lines of view from row
+// top, the rows between at their real heights.
+func (v paneView) wrapFits(top, r vrow, rows int) bool {
+	if r.before(top) {
+		return false
+	}
+	h := 0.0
+	for at := top; at.before(r); {
+		h += v.wrapRowHeight(at, true)
+		if h > float64(rows) {
+			return false
+		}
+		next, moved := v.step(at, 1)
+		if moved == 0 {
+			break
+		}
+		at = next
+	}
+	return h+v.wrapRowHeight(r, false) <= float64(rows)+1e-9
+}
+
+// wrapTopShowing is the row from which r sits at the bottom of rows lines
+// of view; withRoom counts the picture under it too (the view's end).
+func (v paneView) wrapTopShowing(r vrow, rows int, withRoom bool) vrow {
+	h, top := v.wrapRowHeight(r, withRoom), r
+	for {
+		prev, moved := v.step(top, -1)
+		if moved == 0 {
+			return top
+		}
+		h += v.wrapRowHeight(prev, true)
+		if h > float64(rows)+1e-9 {
+			return top
+		}
+		top = prev
+	}
 }

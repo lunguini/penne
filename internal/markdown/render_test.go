@@ -2,6 +2,7 @@ package markdown
 
 import (
 	"image"
+	"math"
 	"os"
 	"strconv"
 	"strings"
@@ -409,4 +410,25 @@ func hasHit(comp layout.Composition, id string, width, height int) bool {
 		}
 	}
 	return false
+}
+
+// PictureHeight is the height Picture lays out at a width: the natural
+// size where it fits, else the picture at its ratio, 360pt at most.
+func TestPictureHeightMatchesItsLayout(t *testing.T) {
+	t.Parallel()
+	for _, size := range [][2]int{{200, 100}, {800, 400}, {300, 1200}, {1600, 200}} {
+		img := image.NewRGBA(image.Rect(0, 0, size[0], size[1]))
+		for _, width := range []float64{120, 300, 500, 900} {
+			scene := layout.LayoutScene(layout.Col{Children: []layout.Node{Picture(img, "alt")}}, width, 2000, layout.Metrics{Column: 8, Line: 16})
+			var got float64
+			for _, op := range scene.Ops {
+				if im, ok := op.(layout.ImageOp); ok {
+					got = im.Rect.H
+				}
+			}
+			if want := PictureHeight(img, width); math.Abs(got-want) > 0.5 {
+				t.Errorf("%v at %v wide: laid out %v tall, PictureHeight %v", size, width, got, want)
+			}
+		}
+	}
 }

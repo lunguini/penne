@@ -194,6 +194,9 @@ func (s *State) editorKey(k flatte.KeyEvent, fx flatte.Effects[State]) bool {
 	}
 	d := f.doc
 	page := max(s.editorRows-1, 1)
+	if v := s.paneView(s.pane); !s.softWrap() {
+		page = max(v.linesFitting(v.snapLine(f.scroll), max(s.editorRows, 1))-1, 1) // the lines that fit, by their real heights
+	}
 	extend := k.Mod.Contains(flatte.ModShift)
 	// The menu's chords (Find, Add Next Occurrence, Undo…) are the
 	// registry's, run before this (shortcut).
@@ -443,8 +446,8 @@ func (s *State) ensureVisible() {
 	top := v.snapLine(f.scroll)
 	if y := v.visibleIndex(top, line); y < 0 {
 		f.scroll, f.frac = line, 0
-	} else if y >= rows {
-		f.scroll, f.frac = v.advance(line, -(rows-1)), 0
+	} else if y >= rows || !v.fitsFrom(top, line, rows) { // rows of their real heights
+		f.scroll, f.frac = v.topShowing(line, rows, false), 0
 	}
 	if line == f.scroll && f.frac > 0 {
 		f.frac = 0

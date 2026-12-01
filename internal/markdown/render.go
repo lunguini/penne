@@ -560,7 +560,13 @@ func (r renderer) image(b Block) layout.Node {
 			{Text: alt, Style: layout.TextStyle{Color: layout.ColorSecondary, Italic: true}},
 		}}
 	}
-	w, h := float64(img.Bounds().Dx()), float64(img.Bounds().Dy())
+	return Picture(img, b.Alt)
+}
+
+// pictureSize is img's natural size in a window: a point a pixel, at most
+// the widest line, and 360pt tall at most.
+func pictureSize(img image.Image) (w, h float64) {
+	w, h = float64(img.Bounds().Dx()), float64(img.Bounds().Dy())
 	if w > maxLinePoints {
 		h *= maxLinePoints / w
 		w = maxLinePoints
@@ -568,15 +574,32 @@ func (r renderer) image(b Block) layout.Node {
 	if h > maxImagePoints {
 		w, h = w*maxImagePoints/h, maxImagePoints
 	}
+	return w, h
+}
+
+// Picture is a loaded picture in a window at its own size (pictureSize);
+// in a narrower column, at its ratio, the height following the width. alt
+// is its tooltip and fallback text.
+func Picture(img image.Image, alt string) layout.Node {
+	w, h := pictureSize(img)
 	natural := layout.Image{
-		NodeBase: layout.NodeBase{W: layout.Points(int(w)), H: layout.Points(int(h)), Tooltip: b.Alt},
+		NodeBase: layout.NodeBase{W: layout.Points(int(w)), H: layout.Points(int(h)), Tooltip: alt},
 		Source:   img, Text: alt, Fit: layout.ImageContain,
 	}
 	fitted := layout.Image{
-		NodeBase: layout.NodeBase{W: layout.Grow(1), H: layout.Auto().AtMost(int(maxImagePoints)), Tooltip: b.Alt},
+		NodeBase: layout.NodeBase{W: layout.Grow(1), H: layout.Auto().AtMost(int(maxImagePoints)), Tooltip: alt},
 		Source:   img, Text: alt, Fit: layout.ImageContain, Aspect: true,
 	}
 	return layout.Col{NodeBase: layout.NodeBase{W: layout.Grow(1)}, Children: []layout.Node{
 		layout.Fit{Preferred: natural, Fallback: fitted, MinWidth: layout.Points(int(w))},
 	}}
+}
+
+// PictureHeight is how tall Picture lays img out width points wide.
+func PictureHeight(img image.Image, width float64) float64 {
+	w, h := pictureSize(img)
+	if width >= float64(int(w)) {
+		return float64(int(h))
+	}
+	return min(width*float64(img.Bounds().Dy())/float64(img.Bounds().Dx()), maxImagePoints)
 }

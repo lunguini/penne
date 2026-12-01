@@ -106,7 +106,11 @@ func (v paneView) clampWrapped() {
 	}
 	f.scroll, f.left = min(max(f.scroll, 0), f.doc.Lines()-1), 0
 	top := v.top()
-	if bottom, _ := v.step(v.lastRow(), -(max(v.rows, 1) - 1)); !top.before(bottom) {
+	bottom, _ := v.step(v.lastRow(), -(max(v.rows, 1) - 1))
+	if v.tall() { // rows of their real heights: the end in view
+		bottom = v.wrapTopShowing(v.lastRow(), max(v.rows, 1), true)
+	}
+	if !top.before(bottom) {
 		top, f.frac = bottom, 0
 	}
 	v.setTop(top)
@@ -184,8 +188,11 @@ func (v paneView) editorPane(g bool, p *theme.Palette) layout.Node {
 	default:
 		text, scales := v.codeLines(p, !g)
 		code := layout.Text{String: text, Scale: scales, ScaleFrom: v.state.gutterCols(v.file.doc.Lines())} // line numbers stay at size 1
-		if scales != nil {
-			code.H = layout.Grow(1) // taller headings take the body's room, not their line count's
+		if g {
+			code.Below = v.pictures()
+		}
+		if scales != nil || code.Below != nil {
+			code.H = layout.Grow(1) // taller headings and pictures take the body's room, not their line count's
 		}
 		if g {
 			code.OffsetY = v.pane.frac

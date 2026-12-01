@@ -104,7 +104,11 @@ func (v paneView) lineRows(i int) ([]editor.Row, int) {
 	if !v.softWrap() || i < 0 || i >= f.doc.Lines() {
 		return oneRow, 0
 	}
-	return v.state.wraps.rows(wrapKey{f.path, v.wrapCols(), f.doc.Tabs()}, i, v.lineText(i))
+	cols := v.wrapCols()
+	if scale := v.ownHeight(i); scale > 1 { // a window's heading: wider columns, fewer to a row
+		cols = max(int(float64(cols)/scale), 1)
+	}
+	return v.state.wraps.rows(wrapKey{f.path, cols, f.doc.Tabs()}, i, v.lineText(i))
 }
 
 func (s *State) lineRows(i int) ([]editor.Row, int) { return s.paneView(s.pane).lineRows(i) }
@@ -328,6 +332,10 @@ func (s *State) ensureWrapped() {
 	case s.rowsBetween(top, c, rows) >= rows:
 		r, _ := s.step(c, -(rows - 1))
 		s.setTop(r)
+		f.frac = 0
+	}
+	if v := s.paneView(s.pane); v.tall() && !v.wrapFits(v.top(), c, rows) { // rows of their real heights
+		v.setTop(v.wrapTopShowing(c, rows, false))
 		f.frac = 0
 	}
 	s.clampScroll()
