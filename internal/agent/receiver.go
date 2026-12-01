@@ -71,6 +71,8 @@ func (r *Receiver) handle(w http.ResponseWriter, req *http.Request) {
 		http.Error(w, "bad JSON", http.StatusBadRequest)
 		return
 	}
+	e.Agent = kindOf(req.Header.Get(HeaderAgent))
+	e = e.Normalized()
 	select {
 	case r.events <- e:
 	default:

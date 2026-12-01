@@ -64,27 +64,33 @@ func activity(tool string, e Event) string {
 	switch tool {
 	case "":
 		return ""
-	case "Bash":
+	case "Bash", "run_shell_command": // Claude Code and Codex; Gemini CLI
 		if d := in("description"); d != "" {
 			return firstLine(d)
 		}
 		return with("Running", in("command"))
-	case "Edit", "MultiEdit", "NotebookEdit":
+	case "Edit", "MultiEdit", "NotebookEdit", "replace":
 		return with("Editing", base("file_path")+base("notebook_path"))
-	case "Write":
+	case "apply_patch": // Codex
+		var names []string
+		for _, f := range changedFiles(e) {
+			names = append(names, filepath.Base(f))
+		}
+		return with("Editing", strings.Join(names, ", "))
+	case "Write", "write_file":
 		return with("Writing", base("file_path"))
-	case "Read":
+	case "Read", "read_file":
 		return with("Reading", base("file_path"))
-	case "Grep":
+	case "Grep", "search_file_content":
 		return with("Searching for", in("pattern"))
-	case "Glob":
+	case "Glob", "glob":
 		return with("Finding", in("pattern"))
 	case "WebFetch":
 		if u, err := url.Parse(in("url")); err == nil && u.Host != "" {
 			return "Reading " + u.Host
 		}
 		return ""
-	case "WebSearch":
+	case "WebSearch", "google_web_search":
 		return with("Searching the web for", in("query"))
 	}
 	if agentTools[tool] {

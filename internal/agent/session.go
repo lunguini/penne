@@ -1,6 +1,7 @@
 // Package agent tracks coding-agent sessions from what the agents report
-// about themselves: Claude Code's hooks today (ACP later). State comes from
-// those reports, never from guessing at terminal output.
+// about themselves: the hooks of Claude Code, Codex and Gemini CLI (see
+// Adapters). State comes from those reports, never from guessing at
+// terminal output.
 package agent
 
 import (
@@ -37,6 +38,7 @@ func (s State) Attention() bool {
 // Session is one agent session as its reports describe it.
 type Session struct {
 	ID       string    `json:"id"`
+	Agent    Kind      `json:"agent,omitempty"` // which agent it is
 	Cwd      string    `json:"cwd,omitempty"`
 	Root     string    `json:"-"`                  // the workspace it was first seen in, which keeps it
 	Terminal string    `json:"-"`                  // the Penne terminal it runs in ("" unknown)
@@ -215,6 +217,7 @@ func (ss Sessions) Restore(root string, kept []Session) {
 // it came from.
 type Event struct {
 	Name     string
+	Agent    Kind // the agent that reports (see Normalized)
 	Terminal string
 	Payload  map[string]any
 	At       time.Time
@@ -242,8 +245,74 @@ func (e Event) toolInput(key string) string {
 	return v
 }
 
-// fileTools change the file named by their tool_input.file_path.
-var fileTools = map[string]bool{"Edit": true, "Write": true, "MultiEdit": true, "NotebookEdit": true}
+// fileTools change the file named by their tool_input.file_path: Claude
+// Code's, and Gemini CLI's replace and write_file.
+var fileTools = map[string]bool{"Edit": true, "Write": true, "MultiEdit": true, "NotebookEdit": true, "replace": true, "write_file": true}
+
+// changedFiles is the files a finished tool call changed: its file_path,
+// or each file a Codex apply_patch names (relative to the session's
+// folder).
+func changedFiles(e Event) []string {
+	tool := e.str("tool_name")
+	if fileTools[tool] {
+		return []string{e.toolInput("file_path")}
+	}
+	if tool != "apply_patch" {
+		return nil
+	}
+	in, _ := e.Payload["tool_input"].(map[string]any)
+	keys := make([]string, 0, len(in))
+	for k := range in {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	var out []string
+	for _, k := range keys {
+		text, _ := in[k].(string)
+		for _, line := range strings.Split(text, "\n") {
+			for _, head := range []string{"*** Update File: ", "*** Add File: ", "*** Delete File: ", "*** Move to: "} {
+				if p, ok := strings.CutPrefix(line, head); ok && strings.TrimSpace(p) != "" {
+					p = strings.TrimSpace(p)
+					if !filepath.IsAbs(p) && e.str("cwd") != "" {
+						p = filepath.Join(e.str("cwd"), p)
+					}
+					out = append(out, p)
+				}
+			}
+		}
+	}
+	return out
+}
+
+// geminiEvents are Gemini CLI's hook events in Claude Code's words.
+var geminiEvents = map[string]string{
+	"BeforeAgent": "UserPromptSubmit",
+	"BeforeTool":  "PreToolUse",
+	"AfterTool":   "PostToolUse",
+	"AfterAgent":  "Stop",
+}
+
+// Normalized is the event in Claude Code's vocabulary, which Apply speaks:
+// another agent's event names and notification types become Claude Code's
+// (Codex already uses them). It is idempotent, and leaves the payload the
+// event came with unchanged.
+func (e Event) Normalized() Event {
+	if e.Agent != Gemini {
+		return e
+	}
+	if name, ok := geminiEvents[e.Name]; ok {
+		e.Name = name
+	}
+	if e.Name == "Notification" && e.str("notification_type") == "ToolPermission" {
+		p := make(map[string]any, len(e.Payload))
+		for k, v := range e.Payload {
+			p[k] = v
+		}
+		p["notification_type"] = "permission_prompt"
+		e.Payload = p
+	}
+	return e
+}
 
 // Sessions is every session seen, by ID.
 type Sessions map[string]*Session
@@ -252,13 +321,14 @@ type Sessions map[string]*Session
 // created on first sight and moved to the state the event means. Unknown
 // events only mark activity. It reports whether anything changed.
 func (ss Sessions) Apply(e Event) bool {
+	e = e.Normalized()
 	id := e.str("session_id")
 	if id == "" {
 		return false
 	}
 	s, ok := ss[id]
 	if !ok {
-		s = &Session{ID: id, State: Starting, Started: e.At, Changed: e.At}
+		s = &Session{ID: id, Agent: e.Agent, State: Starting, Started: e.At, Changed: e.At}
 		ss[id] = s
 	}
 	sub := e.str("agent_id") // the subagent it comes from ("": the session itself)
@@ -306,8 +376,8 @@ func (ss Sessions) Apply(e Event) bool {
 		s.launching(e)
 		set(Working)
 	case "PostToolUse", "PostToolUseFailure":
-		if fileTools[e.str("tool_name")] {
-			s.touch(e.toolInput("file_path"))
+		for _, f := range changedFiles(e) {
+			s.touch(f)
 		}
 		s.Tool = ""
 		s.launched(e)
@@ -327,6 +397,10 @@ func (ss Sessions) Apply(e Event) bool {
 		}
 	case "Stop":
 		s.stopped(e, set)
+	case "Interrupt": // Codex: the user stopped the turn, and has the prompt
+		s.Tool, s.launches, s.turnOver = "", nil, true
+		s.noSubagents()
+		set(NeedsInput)
 	case "StopFailure":
 		s.Tool, s.Error = "", firstLine(e.str("error"))
 		s.noSubagents()

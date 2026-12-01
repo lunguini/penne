@@ -33,27 +33,24 @@ var HookEvents = []string{
 }
 
 // SettingsPath is the user's Claude Code settings file.
-func SettingsPath() (string, error) {
-	home, err := os.UserHomeDir()
-	if err != nil {
-		return "", err
-	}
-	return filepath.Join(home, ".claude", "settings.json"), nil
-}
+func SettingsPath() (string, error) { return AdapterOf(Claude).SettingsPath() }
 
 // ours reports a hook command Penne added.
 func ours(cmd string) bool { return strings.Contains(cmd, "$"+EnvHookURL) }
 
 // Installed reports whether the settings at path have Penne's hook, and
 // whether for every event (an older Penne's has fewer).
-func Installed(path string) (some, all bool, err error) {
+func Installed(path string) (some, all bool, err error) { return installed(path, HookEvents) }
+
+// installed is Installed for the given events.
+func installed(path string, events []string) (some, all bool, err error) {
 	s, err := readSettings(path)
 	if err != nil {
 		return false, false, err
 	}
 	hooks, _ := s["hooks"].(map[string]any)
 	all = true
-	for _, ev := range HookEvents {
+	for _, ev := range events {
 		if hasOurs(hooks[ev]) {
 			some = true
 		} else {
@@ -81,7 +78,10 @@ func hasOurs(groups any) bool {
 // Install adds Penne's hook to the settings at path for every event that
 // lacks it, keeping everything else. The file's previous version is kept
 // beside it (.penne-backup); a file that is not valid JSON is left alone.
-func Install(path string) error {
+func Install(path string) error { return install(path, HookEvents, hookGroup()) }
+
+// install is Install for the given events, adding group to each.
+func install(path string, events []string, group map[string]any) error {
 	s, err := readSettings(path)
 	if err != nil {
 		return err
@@ -94,7 +94,7 @@ func Install(path string) error {
 		hooks = map[string]any{}
 		s["hooks"] = hooks
 	}
-	for _, ev := range HookEvents {
+	for _, ev := range events {
 		if hasOurs(hooks[ev]) {
 			continue
 		}
@@ -102,7 +102,7 @@ func Install(path string) error {
 		if hooks[ev] != nil && gs == nil {
 			return fmt.Errorf("the settings' %s hooks are not a list", ev)
 		}
-		hooks[ev] = append(gs, hookGroup())
+		hooks[ev] = append(gs, group)
 	}
 	return writeSettings(path, s)
 }
@@ -155,6 +155,22 @@ func Uninstall(path string) error {
 	return writeSettings(path, s)
 }
 
+// hasAnyOurs reports whether the settings at path have Penne's hook for
+// any event.
+func hasAnyOurs(path string) (bool, error) {
+	s, err := readSettings(path)
+	if err != nil {
+		return false, err
+	}
+	hooks, _ := s["hooks"].(map[string]any)
+	for _, groups := range hooks {
+		if hasOurs(groups) {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
 // readSettings reads a settings file; a missing one is empty.
 func readSettings(path string) (map[string]any, error) {
 	b, err := os.ReadFile(path)
@@ -194,7 +210,7 @@ func writeSettings(path string, s map[string]any) error {
 		return err
 	}
 	b := out.Bytes()
-	hooked, _, err := Installed(path)
+	hooked, err := hasAnyOurs(path)
 	if err != nil {
 		return err
 	}
