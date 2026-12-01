@@ -1,0 +1,12 @@
+id: test-deadlines
+language: go
+severity: error
+message: "Tests wait with internal/testwait (Recv, RecvOK, Until): one generous deadline that only bounds a hang. A short time.After fails on a loaded machine."
+note: Two flakes came from one- and two-second waits on goroutines and processes (2026-12-01).
+rule:
+  kind: call_expression
+  has:
+    field: function
+    regex: '^time\.(After|NewTimer)$'
+files:
+  - "**/*_test.go"

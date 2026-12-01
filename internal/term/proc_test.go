@@ -8,7 +8,8 @@ import (
 	"io"
 	"strings"
 	"testing"
-	"time"
+
+	"github.com/lunguini/penne/internal/testwait"
 )
 
 // output reads p until want appears or the process ends.
@@ -27,9 +28,7 @@ func output(t *testing.T, p *Proc, want string) string {
 			}
 		}
 	}()
-	select {
-	case <-done:
-	case <-time.After(5 * time.Second):
+	if _, ok := testwait.RecvOK(done); !ok {
 		t.Fatalf("timed out waiting for %q; got %q", want, b.String())
 	}
 	return b.String()
@@ -48,11 +47,7 @@ func TestProcRunsInATerminal(t *testing.T) {
 	}
 	in.Push([]byte("hello\r"))
 	output(t, p, "got:hello")
-	select {
-	case <-p.Exited():
-	case <-time.After(5 * time.Second):
-		t.Fatal("did not exit")
-	}
+	testwait.Recv(t, p.Exited(), "the program to exit")
 	if p.ExitCode() != 3 {
 		t.Fatalf("exit code %d", p.ExitCode())
 	}
@@ -83,17 +78,13 @@ func TestProcResizeReachesTheProgram(t *testing.T) {
 
 // Close hangs up the whole job: a shell and the command it is running.
 func TestProcCloseHangsUp(t *testing.T) {
-	p, err := Start(Spec{Argv: []string{"/bin/sh", "-c", "sleep 30; echo late"}, Cols: 80, Rows: 24}, NewQueue())
+	p, err := Start(Spec{Argv: []string{"/bin/sh", "-c", "echo started; sleep 30; echo late"}, Cols: 80, Rows: 24}, NewQueue())
 	if err != nil {
 		t.Fatal(err)
 	}
-	time.Sleep(100 * time.Millisecond)
+	output(t, p, "started") // the job runs: the hangup must reach its sleep
 	p.Close()
-	select {
-	case <-p.Exited():
-	case <-time.After(5 * time.Second):
-		t.Fatal("still running after Close")
-	}
+	testwait.Recv(t, p.Exited(), "the job to end after Close")
 }
 
 // A program that never reads its input cannot stall whoever sends it.
@@ -112,9 +103,5 @@ func TestProcInputNeverBlocks(t *testing.T) {
 		}
 		close(done)
 	}()
-	select {
-	case <-done:
-	case <-time.After(3 * time.Second):
-		t.Fatal("pushing input blocked")
-	}
+	testwait.Recv(t, done, "input pushes to return (they must never block)")
 }

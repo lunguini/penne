@@ -3,6 +3,7 @@ package lsp
 import (
 	"context"
 	"errors"
+	"fmt"
 	"math/rand/v2"
 	"os"
 	"os/exec"
@@ -19,6 +20,7 @@ import (
 	"github.com/lunguini/penne/internal/buffer"
 	"github.com/lunguini/penne/internal/lsp/lsptest"
 	"github.com/lunguini/penne/internal/syntax"
+	"github.com/lunguini/penne/internal/testwait"
 )
 
 func TestUTF16Positions(t *testing.T) {
@@ -257,9 +259,7 @@ func startService(t *testing.T, fake *lsptest.Server) (*Service, context.CancelF
 	go service.Run(ctx, func(e Event) { events <- e })
 	t.Cleanup(func() {
 		cancel()
-		select {
-		case <-service.Done():
-		case <-time.After(5 * time.Second):
+		if _, ok := testwait.RecvOK(service.Done()); !ok {
 			t.Error("the service did not stop")
 		}
 	})
@@ -268,16 +268,9 @@ func startService(t *testing.T, fake *lsptest.Server) (*Service, context.CancelF
 
 func waitEvent(t *testing.T, events <-chan Event, kind EventKind) Event {
 	t.Helper()
-	deadline := time.NewTimer(5 * time.Second)
-	defer deadline.Stop()
 	for {
-		select {
-		case e := <-events:
-			if e.Kind == kind {
-				return e
-			}
-		case <-deadline.C:
-			t.Fatalf("no event of kind %d", kind)
+		if e := testwait.Recv(t, events, fmt.Sprintf("an event of kind %d", kind)); e.Kind == kind {
+			return e
 		}
 	}
 }
@@ -312,12 +305,7 @@ func TestServiceSyncsDocumentsOverPipes(t *testing.T) {
 	}
 	// The server asked for its configuration and got the table's settings.
 	fake.WaitFor(t, "initialized", 1)
-	for deadline := time.Now().Add(5 * time.Second); len(fake.Settings()) == 0; {
-		if time.Now().After(deadline) {
-			t.Fatal("the server's configuration request was never answered")
-		}
-		time.Sleep(5 * time.Millisecond)
-	}
+	testwait.Until(t, "the server's configuration request to be answered", func() bool { return len(fake.Settings()) > 0 })
 	if settings := fake.Settings(); len(settings) != 1 || string(settings[0]) != `{"semanticTokens":true}` {
 		t.Fatalf("configuration answered %q", settings)
 	}
@@ -445,12 +433,7 @@ func TestServiceBoundsRestartAttempts(t *testing.T) {
 	service.Run(context.Background(), func(event Event) { events <- event })
 	var failure Event
 	for failure.Kind != EventFailed {
-		select {
-		case event := <-events:
-			failure = event
-		case <-time.After(5 * time.Second):
-			t.Fatal("restart loop did not stop")
-		}
+		failure = testwait.Recv(t, events, "the restart loop to give up")
 	}
 	mu.Lock()
 	defer mu.Unlock()
@@ -484,11 +467,7 @@ func TestServiceShutsDownByTheProtocol(t *testing.T) {
 	service.Sync(fileURI, "go", buffer.New([]string{"a"}), 1)
 	waitEvent(t, events, EventReady)
 	cancel()
-	select {
-	case <-service.Done():
-	case <-time.After(5 * time.Second):
-		t.Fatal("the service did not stop")
-	}
+	testwait.Recv(t, service.Done(), "the service to stop")
 	fake.WaitFor(t, "shutdown", 1)
 	fake.WaitFor(t, "exit", 1)
 	if len(fake.Messages("textDocument/didClose")) != 0 {
@@ -554,11 +533,7 @@ func TestGoplsIntegration(t *testing.T) {
 		t.Errorf("the const Greeting did not come back as a constant: %+v", spans)
 	}
 	cancel()
-	select {
-	case <-service.Done():
-	case <-time.After(10 * time.Second):
-		t.Fatal("gopls did not shut down")
-	}
+	testwait.Recv(t, service.Done(), "gopls to shut down")
 }
 
 func TestFindServerUsesGoBinDirectories(t *testing.T) {

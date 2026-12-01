@@ -4,11 +4,11 @@ import (
 	"fmt"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/lunguini/flatte"
 
 	"github.com/lunguini/penne/internal/term"
+	"github.com/lunguini/penne/internal/testwait"
 )
 
 func termWheel(s *State, b flatte.MouseButton, mod flatte.Mod) flatte.MouseEvent {
@@ -160,13 +160,11 @@ func readQueue(q *term.Queue, want string) string {
 		}
 		done <- b.String()
 	}()
-	select {
-	case s := <-done:
+	if s, ok := testwait.RecvOK(done); ok {
 		return s
-	case <-time.After(time.Second):
-		q.Close()
-		return <-done
 	}
+	q.Close()
+	return <-done
 }
 
 // A drag in the terminal selects text (into the scrollback when it runs

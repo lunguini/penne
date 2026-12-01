@@ -5,9 +5,10 @@ import (
 	"image/color"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/lunguini/flatte"
+
+	"github.com/lunguini/penne/internal/testwait"
 )
 
 // drain collects what the screen sent to the program within d.
@@ -25,13 +26,11 @@ func drain(t *testing.T, q *Queue, want string) string {
 		}
 		got <- b.String()
 	}()
-	select {
-	case s := <-got:
+	if s, ok := testwait.RecvOK(got); ok {
 		return s
-	case <-time.After(2 * time.Second):
-		q.Close()
-		return <-got
 	}
+	q.Close()
+	return <-got
 }
 
 func TestScreenDrawsOutput(t *testing.T) {
@@ -140,11 +139,7 @@ func TestScreenRepliesWithoutBlocking(t *testing.T) {
 		}
 		close(done)
 	}()
-	select {
-	case <-done:
-	case <-time.After(3 * time.Second):
-		t.Fatal("feeding blocked on unread replies")
-	}
+	testwait.Recv(t, done, "feeding to return (it must not block on unread replies)")
 	if got := drain(t, q, "R"); !strings.HasPrefix(got, "\x1b[1;3R") {
 		t.Fatalf("cursor report = %q", got)
 	}

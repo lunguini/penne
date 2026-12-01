@@ -9,13 +9,13 @@ import (
 	"slices"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/lunguini/flatte"
 	"github.com/lunguini/flatte/flatest"
 
 	"github.com/lunguini/penne/internal/agent"
 	"github.com/lunguini/penne/internal/term"
+	"github.com/lunguini/penne/internal/testwait"
 )
 
 // settle runs Settle with a deadline, so a terminal that never exits fails
@@ -24,11 +24,7 @@ func settle(t *testing.T, d *flatest.Driver[State]) {
 	t.Helper()
 	done := make(chan struct{})
 	go func() { d.Settle(); close(done) }()
-	select {
-	case <-done:
-	case <-time.After(10 * time.Second):
-		t.Fatal("settle: a terminal did not finish")
-	}
+	testwait.Recv(t, done, "settle: a terminal to finish")
 }
 
 // Kept serial: it uses a real PTY.

@@ -15,6 +15,8 @@ import (
 	"go.lsp.dev/jsonrpc2"
 	"go.lsp.dev/protocol"
 	"go.lsp.dev/uri"
+
+	"github.com/lunguini/penne/internal/testwait"
 )
 
 // Message is one request or notification the server received.
@@ -137,7 +139,7 @@ func (s *Server) Messages(method string) []Message {
 // if it does not arrive in time.
 func (s *Server) WaitFor(t testing.TB, method string, n int) Message {
 	t.Helper()
-	deadline := time.NewTimer(5 * time.Second)
+	deadline := time.NewTimer(testwait.Deadline)
 	defer deadline.Stop()
 	for {
 		if msgs := s.Messages(method); len(msgs) >= n {

@@ -4,9 +4,10 @@ import (
 	"image/color"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/lunguini/flatte/theme"
+
+	"github.com/lunguini/penne/internal/testwait"
 )
 
 func popReply(t *testing.T, q *Queue, want string) string {
@@ -24,19 +25,18 @@ func popReply(t *testing.T, q *Queue, want string) string {
 				ok bool
 			}{b, ok}
 		}()
-		select {
-		case item := <-got:
-			if !item.ok {
-				t.Fatal("terminal queue closed before its color reply")
-				return reply.String()
-			}
-			reply.Write(item.b)
-		case <-time.After(time.Second):
+		item, ok := testwait.RecvOK(got)
+		if !ok {
 			q.Close()
 			<-got
 			t.Fatal("terminal did not answer the color query")
 			return reply.String()
 		}
+		if !item.ok {
+			t.Fatal("terminal queue closed before its color reply")
+			return reply.String()
+		}
+		reply.Write(item.b)
 	}
 	return reply.String()
 }

@@ -7,7 +7,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-	"time"
+
+	"github.com/lunguini/penne/internal/testwait"
 )
 
 // agentEv is ev from another agent, as the receiver delivers it.
@@ -210,13 +211,8 @@ func TestAdapterHookCommandNamesItsAgent(t *testing.T) {
 	if err := cmd.Run(); err != nil {
 		t.Fatal(err)
 	}
-	select {
-	case e := <-r.Events():
-		if e.Agent != Gemini || e.Name != "UserPromptSubmit" || e.Terminal != "3" {
-			t.Fatalf("event %+v", e)
-		}
-	case <-time.After(3 * time.Second):
-		t.Fatal("the hook command delivered nothing")
+	if e := testwait.Recv(t, r.Events(), "the hook command's event"); e.Agent != Gemini || e.Name != "UserPromptSubmit" || e.Terminal != "3" {
+		t.Fatalf("event %+v", e)
 	}
 	if AdapterOf(Claude).Command() != HookCommand {
 		t.Fatal("Claude Code's hook changed")

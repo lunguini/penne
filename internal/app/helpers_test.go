@@ -23,6 +23,7 @@ import (
 	"github.com/lunguini/penne/internal/lsp/lsptest"
 	"github.com/lunguini/penne/internal/semdiff"
 	"github.com/lunguini/penne/internal/term"
+	"github.com/lunguini/penne/internal/testwait"
 	"github.com/lunguini/penne/internal/vcs"
 	"github.com/lunguini/penne/internal/zmx"
 )
@@ -389,7 +390,7 @@ func withLanguageServer(fake *lsptest.Server, langs ...string) testOption {
 // between settles.
 func waitFor(t *testing.T, d *flatest.Driver[State], what string, cond func(*State) bool) {
 	t.Helper()
-	deadline := time.Now().Add(5 * time.Second)
+	deadline := time.Now().Add(testwait.Deadline)
 	for !cond(d.State()) {
 		if time.Now().After(deadline) {
 			t.Fatalf("timed out waiting for %s", what)

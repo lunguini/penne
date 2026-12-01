@@ -10,6 +10,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/lunguini/penne/internal/testwait"
 )
 
 var t0 = time.Date(2026, 11, 18, 12, 0, 0, 0, time.UTC)
@@ -104,13 +106,8 @@ func TestReceiverTakesReportsAtItsTokenOnly(t *testing.T) {
 	if res.StatusCode != http.StatusOK || len(answer) != 0 {
 		t.Fatalf("answer %d %v, want 200 {}", res.StatusCode, answer)
 	}
-	select {
-	case e := <-r.Events():
-		if e.Name != "Stop" || e.Terminal != "3" || e.str("session_id") != "abc" {
-			t.Fatalf("event %+v", e)
-		}
-	case <-time.After(time.Second):
-		t.Fatal("no event")
+	if e := testwait.Recv(t, r.Events(), "the posted event"); e.Name != "Stop" || e.Terminal != "3" || e.str("session_id") != "abc" {
+		t.Fatalf("event %+v", e)
 	}
 	wrong := strings.Replace(r.URL(), "/hook/", "/hook/x", 1)
 	if res, err := http.Post(wrong, "application/json", strings.NewReader(body)); err == nil {
@@ -148,13 +145,8 @@ func TestHookCommandDelivers(t *testing.T) {
 	if err := run(EnvHookURL+"="+r.URL(), EnvTerminal+"=7"); err != nil {
 		t.Fatal(err)
 	}
-	select {
-	case e := <-r.Events():
-		if e.Name != "UserPromptSubmit" || e.Terminal != "7" {
-			t.Fatalf("event %+v", e)
-		}
-	case <-time.After(3 * time.Second):
-		t.Fatal("the hook command delivered nothing")
+	if e := testwait.Recv(t, r.Events(), "the hook command's event"); e.Name != "UserPromptSubmit" || e.Terminal != "7" {
+		t.Fatalf("event %+v", e)
 	}
 	if err := run(EnvHookURL + "="); err != nil {
 		t.Fatalf("outside Penne the hook failed: %v", err)

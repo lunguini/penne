@@ -3,11 +3,11 @@ package app
 import (
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/lunguini/flatte"
 	"github.com/lunguini/flatte/theme"
 	"github.com/lunguini/penne/internal/term"
+	"github.com/lunguini/penne/internal/testwait"
 )
 
 func terminalColorReply(t *testing.T, q *term.Queue, want string) string {
@@ -25,19 +25,18 @@ func terminalColorReply(t *testing.T, q *term.Queue, want string) string {
 				ok bool
 			}{b, ok}
 		}()
-		select {
-		case item := <-got:
-			if !item.ok {
-				t.Fatal("terminal queue closed before its color reply")
-				return reply.String()
-			}
-			reply.Write(item.b)
-		case <-time.After(5 * time.Second): // generous: a loaded machine can be slow to schedule the reply
+		item, ok := testwait.RecvOK(got)
+		if !ok {
 			q.Close()
 			<-got
 			t.Fatal("terminal did not answer the color query")
 			return reply.String()
 		}
+		if !item.ok {
+			t.Fatal("terminal queue closed before its color reply")
+			return reply.String()
+		}
+		reply.Write(item.b)
 	}
 	return reply.String()
 }
