@@ -318,3 +318,22 @@ func TestLanguageServerTokensReachPastAFold(t *testing.T) {
 		t.Fatalf("token lines [%d, %d), the pane shows %d..%d in %d rows", first, end, shown[0], shown[len(shown)-1], v.rows)
 	}
 }
+
+// Events that change nothing the request is about (the pointer moving, a
+// frame laid out) do not start the wait for tokens again: under a steady
+// stream of them the tokens still come.
+func TestLanguageServerTokensComeDespiteOtherEvents(t *testing.T) {
+	t.Parallel()
+	fake := lsptest.New()
+	d := launch(t, languageFixture(t), withLanguageServer(fake))
+	f := openMain(t, d)
+	waitFor(t, d, "the document's diagnostics", func(s *State) bool { return s.currentFile().diagnostics.version == 1 })
+	step := tokensDelay / 4
+	for range 8 { // twice the delay, an event every quarter of it
+		d.Advance(step)
+		d.Send(flatte.MouseEvent{X: 40, Y: 5, Action: flatte.MouseMotion})
+	}
+	d.Settle()
+	fake.WaitFor(t, "textDocument/semanticTokens/range", 1)
+	waitFor(t, d, "the tokens", func(*State) bool { return len(f.tokens.line(1)) == 2 })
+}

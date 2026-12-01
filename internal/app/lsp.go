@@ -38,6 +38,7 @@ type languageState struct {
 	failed   map[string]bool        // crashed too often: one notice, no retries
 	docs     map[string]languageDoc // the documents the servers have open, by path
 	tokens   *flatte.Scope          // the debounce before the next token request
+	wanted   string                 // what that request is for: the debounce restarts only when this changes
 	events   chan languageReport    // set while a snapshot drains events itself
 	frozen   bool                   // a snapshot has what it waited for: nothing syncs again
 }
@@ -280,22 +281,29 @@ func (s *State) languageDiagnostics(d lsp.Diagnostics) {
 }
 
 // languageTokensLater (re)starts the wait for the visible ranges' semantic
-// tokens, when a shown file has lines in view the server has not answered for.
+// tokens, when a shown file has lines in view the server has not answered
+// for. Only a change in what is wanted (an edit, a scroll, another file)
+// starts the wait again: the pointer moving or a frame laid out does not,
+// or a steady stream of them would hold the tokens off.
 func (s *State) languageTokensLater(fx flatte.Effects[State]) {
-	wanted := false
+	var wanted strings.Builder
 	for i := range s.panes {
 		v := s.paneView(i)
 		if v.pane.terminal() != nil || !v.file.ready() {
 			continue
 		}
-		if _, ok := s.tokensWanted(v); ok {
-			wanted = true
+		if r, ok := s.tokensWanted(v); ok {
+			fmt.Fprintf(&wanted, "%s@%d:%v;", v.file.path, v.file.lspVersion, r)
 		}
 	}
-	if !wanted {
+	if wanted.Len() == 0 {
 		return
 	}
+	if s.servers.tokens != nil && s.servers.wanted == wanted.String() {
+		return // the wait under way is for this already
+	}
 	s.stopLanguageTokens()
+	s.servers.wanted = wanted.String()
 	scope := flatte.NewScope(fx, "lsp.tokens")
 	s.servers.tokens = scope
 	_ = flatte.ScopeEvery(scope, fx, tokensDelay, func(s *State, _ time.Time) {
@@ -312,6 +320,7 @@ func (s *State) stopLanguageTokens() {
 		s.servers.tokens.Cancel()
 		s.servers.tokens = nil
 	}
+	s.servers.wanted = ""
 }
 
 // tokensWanted is the range the pane shows that has no tokens for the file's
