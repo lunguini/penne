@@ -251,3 +251,29 @@ func TestTerminalOnlyChordsRunTheCommand(t *testing.T) {
 		t.Errorf("ctrl+shift+tab arrives as %q", got)
 	}
 }
+
+func TestTerminalStrokeHintsMatchSendability(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name     string
+		key      flatte.KeyEvent
+		sendable bool
+		label    string
+	}{
+		{"ctrl tab", flatte.KeyEvent{Key: flatte.KeyTab, Mod: flatte.ModCtrl}, false, "⇥"},
+		{"ctrl shift tab", flatte.KeyEvent{Key: flatte.KeyTab, Mod: flatte.ModCtrl | flatte.ModShift}, false, "⇧⇥"},
+		{"ctrl shift character", flatte.KeyEvent{Key: flatte.KeyCharacter, Rune: 'a', Mod: flatte.ModCtrl | flatte.ModShift}, false, "^A"},
+		{"ctrl grave", flatte.KeyEvent{Key: flatte.KeyCharacter, Rune: '`', Mod: flatte.ModCtrl}, false, "^Space"},
+		{"ctrl alt grave", flatte.KeyEvent{Key: flatte.KeyCharacter, Rune: '`', Mod: flatte.ModCtrl | flatte.ModAlt}, false, "C-M-`"},
+		{"ctrl character", flatte.KeyEvent{Key: flatte.KeyCharacter, Rune: 'a', Mod: flatte.ModCtrl}, true, "^A"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := terminalStrokeSendable(tc.key); got != tc.sendable {
+				t.Errorf("terminalStrokeSendable = %v, want %v", got, tc.sendable)
+			}
+			if got := termLabel(tc.key); got != tc.label {
+				t.Errorf("termLabel = %q, want %q", got, tc.label)
+			}
+		})
+	}
+}

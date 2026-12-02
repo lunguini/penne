@@ -1,0 +1,8 @@
+id: one-terminal-stroke-rules
+language: go
+severity: error
+message: Keep terminal sendability and hint aliases together in terminalStrokeRules.
+rule:
+  pattern: func terminalSends($KEY) bool { $$$ }
+files:
+  - internal/app/keychords.go

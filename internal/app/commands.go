@@ -685,13 +685,8 @@ func termLabel(k flatte.KeyEvent) string {
 	if k.Key >= flatte.KeyF1 && k.Key <= flatte.KeyF12 {
 		return keyLabel(flatte.KeyEvent{Key: k.Key})
 	}
-	// What a plain terminal sends for the chords it cannot tell apart.
-	switch {
-	case ctrl && k.Key == flatte.KeyTab:
-		k.Mod &^= flatte.ModCtrl
-		return keyLabel(k)
-	case ctrl && !alt && k.Key == flatte.KeyCharacter && k.Rune == '`':
-		return "^Space"
+	if label, ok := terminalStrokeLabel(k); ok {
+		return label
 	}
 	if k.Key != flatte.KeyCharacter || k.Rune == ' ' {
 		return keyLabel(k)

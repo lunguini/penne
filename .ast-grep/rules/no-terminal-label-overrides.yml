@@ -1,0 +1,11 @@
+id: no-terminal-label-overrides
+language: go
+severity: error
+message: Terminal label aliases belong in terminalStrokeRules, not a second termLabel special case.
+rule:
+  any:
+    - pattern: k.Mod &^= flatte.ModCtrl
+    - kind: interpreted_string_literal
+      regex: ^"\^Space"$
+files:
+  - internal/app/commands.go

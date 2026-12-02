@@ -76,21 +76,50 @@ func (b keyBinding) usesCmd() bool {
 // Ctrl+` (Ctrl+Space) or Ctrl+Tab (Tab) — only a terminal with the kitty
 // keyboard protocol can.
 func (b keyBinding) sendable() bool {
-	return !b.usesCmd() && terminalSends(b.first) && (!b.two() || terminalSends(b.then))
+	return !b.usesCmd() && terminalStrokeSendable(b.first) && (!b.two() || terminalStrokeSendable(b.then))
 }
 
-// terminalSends reports a stroke a plain terminal tells apart from others.
-func terminalSends(k flatte.KeyEvent) bool {
-	if !k.Mod.Contains(flatte.ModCtrl) {
-		return true
-	}
-	switch {
-	case k.Key == flatte.KeyTab:
-		return false
-	case k.Key == flatte.KeyCharacter && (k.Mod.Contains(flatte.ModShift) || k.Rune == '`'):
-		return false
+type terminalStrokeRule struct {
+	key       flatte.Key
+	char      rune
+	need, ban flatte.Mod
+	sendable  bool
+	label     func(flatte.KeyEvent) string
+}
+
+var terminalStrokeRules = []terminalStrokeRule{
+	{
+		key: flatte.KeyTab, need: flatte.ModCtrl,
+		label: func(k flatte.KeyEvent) string {
+			k.Mod &^= flatte.ModCtrl
+			return keyLabel(k)
+		},
+	},
+	{key: flatte.KeyCharacter, need: flatte.ModCtrl | flatte.ModShift},
+	{key: flatte.KeyCharacter, char: '`', need: flatte.ModCtrl},
+	{key: flatte.KeyCharacter, char: '`', need: flatte.ModCtrl, ban: flatte.ModAlt, label: func(flatte.KeyEvent) string { return "^Space" }},
+}
+
+func (r terminalStrokeRule) matches(k flatte.KeyEvent) bool {
+	return k.Key == r.key && (r.char == 0 || k.Rune == r.char) && k.Mod&r.need == r.need && k.Mod&r.ban == 0
+}
+
+func terminalStrokeSendable(k flatte.KeyEvent) bool {
+	for _, rule := range terminalStrokeRules {
+		if rule.matches(k) && !rule.sendable {
+			return false
+		}
 	}
 	return true
+}
+
+func terminalStrokeLabel(k flatte.KeyEvent) (string, bool) {
+	for _, rule := range terminalStrokeRules {
+		if rule.matches(k) && rule.label != nil {
+			return rule.label(k), true
+		}
+	}
+	return "", false
 }
 
 // eq reports the same binding (chordEq stroke by stroke).
