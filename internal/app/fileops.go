@@ -738,6 +738,7 @@ func (s *State) renameTreePaths(from, to, root, movedFrom, movedTo string, fx fl
 	}
 	s.files = files
 	for i := range s.panes {
+		s.panes[i].posOf = remapTabPath(s.panes[i].posOf, remap)
 		for j := range s.panes[i].tabs {
 			if s.panes[i].tabs[j].terminal == nil {
 				s.panes[i].tabs[j].path = remapTabPath(s.panes[i].tabs[j].path, remap)

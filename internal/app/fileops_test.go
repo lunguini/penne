@@ -200,6 +200,27 @@ func TestTreeRenameKeepsDirtyBufferTabsAndSavedPaths(t *testing.T) {
 	}
 }
 
+func TestTreeRenameKeepsEditorScroll(t *testing.T) {
+	t.Parallel()
+	root := restoreRoot(t, map[string]string{"a.txt": numbered(100, nil)})
+	d := launch(t, root)
+	d.Resize(120, 24)
+	openAll(t, d, "a.txt")
+
+	s := d.State()
+	s.activePane().scroll = 40
+	s.activePane().posOf = "a.txt"
+	s.focus.Select(int(PaneTree))
+	pick(t, d, treeRowPrefix+"a.txt", "Rename…")
+	typeText(d, "renamed")
+	d.Send(key(flatte.KeyEnter))
+	d.Settle()
+
+	if got := d.State().activePane().scroll; got != 40 {
+		t.Fatalf("scroll after rename = %d, want 40", got)
+	}
+}
+
 func TestTreeRenameFolderMovesOpenDescendantsAndKeepsExpansion(t *testing.T) {
 	t.Parallel()
 	root := t.TempDir()
