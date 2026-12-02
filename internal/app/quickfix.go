@@ -611,7 +611,7 @@ func (s *State) quickFixView(frameW int, g bool) []layout.Node {
 }
 
 // quickFixBulb reports whether the gutter shows its light bulb: the
-// editor is focused and the caret's line has a problem, which is what
+// editor is focused and the caret's line (not a folded one) has a problem, which is what
 // asking for quick fixes there would be about. It needs no request, so
 // moving the caret costs nothing.
 func (s *State) quickFixBulb() bool {
@@ -619,7 +619,11 @@ func (s *State) quickFixBulb() bool {
 	if !f.ready() || s.focused() != PaneEditor || s.activeOverlay() != overlayNone {
 		return false
 	}
-	return len(f.diagnostics.line(f.doc.Cursor().Line)) > 0
+	line := f.doc.Cursor().Line
+	if _, folded := f.doc.FoldAt(line); folded { // the fold's chevron keeps the cell
+		return false
+	}
+	return len(f.diagnostics.line(line)) > 0
 }
 
 // quickFixBulbView is the gutter's light bulb over the caret line's mark
