@@ -396,3 +396,26 @@ func TestAnOlderSessionFileMigratesThePerRootFiles(t *testing.T) {
 		t.Fatalf("older session: %+v, %v", w, err)
 	}
 }
+
+func TestLastRootIsTheWorkspaceSavedLast(t *testing.T) {
+	t.Parallel()
+	dir, a, b := t.TempDir(), realDir(t), realDir(t)
+	if got := LastRoot(dir); got != "" {
+		t.Fatalf("LastRoot with no session = %q, want empty", got)
+	}
+	var c Checkpoint
+	for _, root := range []string{a, b, a} {
+		if err := c.Save(dir, root, Workspace{}); err != nil {
+			t.Fatal(err)
+		}
+		if got := LastRoot(dir); got != root {
+			t.Fatalf("LastRoot = %q, want %q", got, root)
+		}
+	}
+	if err := os.WriteFile(SessionFile(dir), []byte("{"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if got := LastRoot(dir); got != "" {
+		t.Fatalf("LastRoot of a damaged session = %q, want empty", got)
+	}
+}

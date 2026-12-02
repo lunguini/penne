@@ -14,12 +14,15 @@ const sessionVersion = 2
 // session is the whole session file: what every launch shares (the
 // editor, unsaved drafts, the added projects) and, by root, what belongs
 // to one workspace (its terminals and where they sit, sizes, history).
+// Last is the root of the workspace saved most recently, which a launch
+// from the app (with no folder to open) opens.
 type session struct {
 	Version    int                  `json:"version"`
 	Editor     editorState          `json:"editor"`
 	Drafts     map[string]draft     `json:"drafts,omitempty"`
 	Projects   projectsState        `json:"projects"`
 	Workspaces map[string]Workspace `json:"workspaces,omitempty"`
+	Last       string               `json:"last,omitempty"`
 }
 
 // editorState is the editor panes with their file tabs only. Paths are

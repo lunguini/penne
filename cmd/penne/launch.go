@@ -1,0 +1,101 @@
+package main
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+
+	"github.com/charmbracelet/x/term"
+
+	"github.com/lunguini/penne/internal/app"
+	"github.com/lunguini/penne/internal/restore"
+	"github.com/lunguini/penne/internal/shellenv"
+)
+
+// withoutPSN drops the -psn_… process serial number older Launch
+// Services passes an app (the flag package would reject it), and reports
+// whether there was one.
+func withoutPSN(args []string) ([]string, bool) {
+	out := make([]string, 0, len(args))
+	psn := false
+	for _, a := range args {
+		if strings.HasPrefix(a, "-psn_") {
+			psn = true
+			continue
+		}
+		out = append(out, a)
+	}
+	return out, psn
+}
+
+// inAppBundle reports whether exe (symlinks resolved) is an app bundle's
+// executable: …/Name.app/Contents/MacOS/exe.
+func inAppBundle(exe string) bool {
+	macOS := filepath.Dir(exe)
+	contents := filepath.Dir(macOS)
+	return filepath.Base(macOS) == "MacOS" && filepath.Base(contents) == "Contents" &&
+		strings.HasSuffix(filepath.Base(filepath.Dir(contents)), ".app")
+}
+
+// launch is how penne was started, as appLaunch reads it.
+type launch struct {
+	exe      string // the executable, symlinks resolved
+	args     int    // project arguments
+	psn      bool   // Launch Services passed a -psn_ argument
+	stdinTTY bool
+	term     string // $TERM
+}
+
+// appLaunch reports whether Finder, the Dock, Spotlight or `open` started
+// Penne.app, rather than a terminal (through the Homebrew cask's `penne`
+// link to the same binary, say). It is: the executable is in an app
+// bundle, there is no project argument, and either Launch Services passed
+// a -psn_ argument or there is no terminal at all (stdin is not one and
+// TERM is unset, as launchd starts apps). A terminal launch behaves as
+// it always has, even with stdin redirected (TERM is still set).
+func appLaunch(l launch) bool {
+	if !inAppBundle(l.exe) || l.args > 0 {
+		return false
+	}
+	return l.psn || (!l.stdinTTY && l.term == "")
+}
+
+// currentLaunch reads this process's launch.
+func currentLaunch(args int, psn bool) launch {
+	exe, err := os.Executable()
+	if err == nil {
+		if real, err := filepath.EvalSymlinks(exe); err == nil {
+			exe = real
+		}
+	}
+	return launch{exe: exe, args: args, psn: psn, stdinTTY: term.IsTerminal(os.Stdin.Fd()), term: os.Getenv("TERM")}
+}
+
+// appRoot is the folder a launch from the app opens: the workspace saved
+// last if it is still a folder, else the home folder with the project
+// launcher shown (a scan stops at workspace.DefaultMaxEntries). Never "/",
+// the cwd an app starts in.
+func appRoot(last, home string) (root string, launcher bool) {
+	if filepath.IsAbs(last) && filepath.Clean(last) != "/" {
+		if fi, err := os.Stat(last); err == nil && fi.IsDir() {
+			return last, false
+		}
+	}
+	return home, true
+}
+
+// prepareAppLaunch imports the login shell's environment, before anything
+// starts a process (language servers, terminals, agents), and picks the
+// folder to open.
+func prepareAppLaunch() (root string, launcher bool) {
+	_ = shellenv.Import(shellenv.Shell()) // on failure PATH has the usual folders added
+	var last string
+	if dir, err := app.StateDir(); err == nil {
+		last = restore.LastRoot(dir)
+	}
+	home, err := os.UserHomeDir()
+	if err != nil || home == "" || home == "/" {
+		home = os.TempDir()
+	}
+	return appRoot(last, home)
+}

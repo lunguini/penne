@@ -75,6 +75,7 @@ func (c *Checkpoint) Save(dir, root string, w Workspace) error {
 		}
 		s.Editor, s.Projects, s.Drafts = toWrite.editor, toWrite.projects, toWrite.drafts
 		s.Workspaces[root] = toWrite.workspace
+		s.Last = root
 		if err := writeSession(dir, s); err != nil {
 			return err
 		}
@@ -83,6 +84,20 @@ func (c *Checkpoint) Save(dir, root string, w Workspace) error {
 		}
 		return nil
 	})
+}
+
+// LastRoot is the root of the workspace saved most recently in dir's
+// session, or "" when there is none (no session, or one it cannot read).
+func LastRoot(dir string) string {
+	data, err := os.ReadFile(SessionFile(dir))
+	if err != nil {
+		return ""
+	}
+	var s session
+	if json.Unmarshal(data, &s) != nil || s.Version != sessionVersion {
+		return ""
+	}
+	return s.Last
 }
 
 // Compare JSON values so omitted empty slices and maps survive a round trip.

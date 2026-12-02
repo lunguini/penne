@@ -41,22 +41,25 @@ func main() {
 		fmt.Fprintln(flag.CommandLine.Output(), "usage: penne [flags] [project-dir | file]\n\nA file opens in its repository (or its folder, outside one).")
 		flag.PrintDefaults()
 	}
-	flag.Parse()
+	args, psn := withoutPSN(os.Args[1:])
+	_ = flag.CommandLine.Parse(args) // ExitOnError: exits on a bad flag
 	if *showVersion {
 		fmt.Println("penne", version)
 		return
 	}
-	if err := run(*tui, *snapshot, *open, *dark, *source, *softWrap, *caretLine, *lsp, *outline, *width, *launcherQuery, *tabDrag, *folds); err != nil {
+	root, launcher := ".", false
+	if flag.NArg() > 0 {
+		root = flag.Arg(0)
+	} else if *snapshot == "" && appLaunch(currentLaunch(flag.NArg(), psn)) {
+		root, launcher = prepareAppLaunch()
+	}
+	if err := run(root, launcher, *tui, *snapshot, *open, *dark, *source, *softWrap, *caretLine, *lsp, *outline, *width, *launcherQuery, *tabDrag, *folds); err != nil {
 		fmt.Fprintln(os.Stderr, "penne:", err)
 		os.Exit(1)
 	}
 }
 
-func run(tui bool, snapshot, open string, dark, source, softWrap bool, caretLine int, lsp, outline bool, width int, launcherQuery, tabDrag, folds string) error {
-	root := "."
-	if flag.NArg() > 0 {
-		root = flag.Arg(0)
-	}
+func run(root string, launcher, tui bool, snapshot, open string, dark, source, softWrap bool, caretLine int, lsp, outline bool, width int, launcherQuery, tabDrag, folds string) error {
 	abs, err := filepath.Abs(root)
 	if err != nil {
 		return err
@@ -111,7 +114,11 @@ func run(tui bool, snapshot, open string, dark, source, softWrap bool, caretLine
 		// fall back to the terminal.
 		runOpts = append(runOpts, opts)
 	}
-	return flatte.Run(context.Background(), app.App(app.NewAt(abs)), runOpts...)
+	s := app.NewAt(abs)
+	if launcher {
+		s.ShowLauncher()
+	}
+	return flatte.Run(context.Background(), app.App(s), runOpts...)
 }
 
 // lspSnapshotWait bounds how long -lsp waits for the language server (a

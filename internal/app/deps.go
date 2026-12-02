@@ -57,15 +57,19 @@ type deps struct {
 	lspFactory         lsp.Factory                              // starts a server process (tests: a fake over pipes)
 }
 
+// StateDir is where Penne keeps its session (restore) and shell
+// histories: beside the settings.
+func StateDir() (string, error) {
+	p, err := config.Path()
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(filepath.Dir(p), "state"), nil
+}
+
 func defaultDeps() deps {
 	return deps{
-		stateDir: func() (string, error) {
-			p, err := config.Path()
-			if err != nil {
-				return "", err
-			}
-			return filepath.Join(filepath.Dir(p), "state"), nil
-		},
+		stateDir:       StateDir,
 		configPath:     config.Path,
 		settingsPath:   agent.SettingsPath,
 		agentHooksPath: func(k agent.Kind) (string, error) { return agent.AdapterOf(k).SettingsPath() },
