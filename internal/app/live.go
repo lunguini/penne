@@ -152,6 +152,7 @@ func (s *State) syncMarkdown(fx flatte.Effects[State], eager bool) {
 	for i := range s.panes {
 		v := s.paneView(i)
 		if !v.live() {
+			v.collapseDiagrams() // none
 			continue
 		}
 		f := v.file.openFile
@@ -186,6 +187,7 @@ func (s *State) syncMarkdown(fx flatte.Effects[State], eager bool) {
 			delete(s.diagrams, key)
 		}
 	}
+	s.syncCollapsed()
 }
 
 // parseLive keeps f's decoration current: a file within markdownSyncLimit
@@ -500,22 +502,51 @@ func (s *State) codeCell(m flatte.MouseEvent, origin layout.Rect) (x, y int) {
 	if !m.HasPrecise || !v.live() || y < 0 {
 		return x, y
 	}
-	yf := py - float64(origin.Y) + v.pane.frac
 	lines := v.rowLines()
+	y, _ = v.rowUnder(lines, py-float64(origin.Y)+v.pane.frac)
+	if y < len(lines) { // a click on a picture is on its line
+		if g, scale := float64(s.gutterCols(v.file.doc.Lines())), v.lineScale(lines[y]); scale != 1 && px-float64(origin.X) >= g {
+			x = int(math.Floor(g + (px-float64(origin.X)-g)/scale))
+		}
+	}
+	return x, y
+}
+
+// rowUnder is the row of the rows in view (lines, as rowLines) at yf
+// points-as-lines from the view's top, at their real heights, and whether
+// yf is in the room under it (a picture); len(lines) below the rows.
+func (v paneView) rowUnder(lines []int, yf float64) (row int, inRoom bool) {
 	top := 0.0
 	for row, line := range lines {
-		scale := v.lineScale(line)
-		h := scale + v.roomUnder(lines, row)
-		if yf < top+h {
-			y = row
-			if g := float64(s.gutterCols(v.file.doc.Lines())); scale != 1 && px-float64(origin.X) >= g {
-				x = int(math.Floor(g + (px-float64(origin.X)-g)/scale))
-			}
-			return x, y // a click on a picture is on its line
+		own := v.lineScale(line)
+		if h := own + v.roomUnder(lines, row); yf < top+h {
+			return row, yf >= top+own
 		}
-		top += h
+		top += own + v.roomUnder(lines, row)
 	}
-	return x, len(lines) // below the rows
+	return len(lines), false
+}
+
+// clickDiagram takes a press on a collapsed fence's diagram: the caret goes
+// into the fence, which shows its source again.
+func (s *State) clickDiagram(m flatte.MouseEvent) bool {
+	v := s.paneView(s.pane)
+	if !m.HasPrecise || !v.live() {
+		return false
+	}
+	_, py := m.Point()
+	lines := v.rowLines()
+	row, room := v.rowUnder(lines, py-float64(m.TargetRect.Y)+v.pane.frac)
+	if !room {
+		return false
+	}
+	c, ok := v.collapsedAfter(lines[row])
+	if !ok {
+		return false
+	}
+	v.file.doc.SetCursor(buffer.Pos{Line: c.Start}, false)
+	s.ensureVisible()
+	return true
 }
 
 // roomUnder is the room under row k of the rows in view (lines, as

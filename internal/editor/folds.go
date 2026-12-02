@@ -137,6 +137,30 @@ func (v *View) ToggleFold(f Fold) bool {
 	return true
 }
 
+// SetCollapsed hides each of ranges whole, Start through End: lines the
+// app shows otherwise (a diagram in place of its source), outside the
+// folds. They take no part in FoldAt, FoldAll, UnfoldAll or the folds'
+// reconciling; Reveal drops one that holds its line, and the app sets
+// them afresh as the caret moves.
+func (v *View) SetCollapsed(ranges []Fold) {
+	if v == nil || v.selections == nil {
+		return
+	}
+	if len(ranges) == 0 && len(v.collapsed) == 0 {
+		return
+	}
+	v.collapsed = append(v.collapsed[:0], ranges...)
+	v.normalizeFolds()
+}
+
+// Collapsed is the view's collapsed ranges, sorted by start line.
+func (v *View) Collapsed() []Fold {
+	if v == nil || v.selections == nil {
+		return nil
+	}
+	return append([]Fold(nil), v.collapsed...)
+}
+
 // FoldAll folds every one of regions (the foldable ranges of the text).
 func (v *View) FoldAll(regions []Fold) { v.SetFolds(regions) }
 
@@ -151,6 +175,10 @@ func (v *View) Reveal(line int) bool {
 		return false
 	}
 	changed := false
+	if n := len(v.collapsed); n > 0 {
+		v.collapsed = slices.DeleteFunc(v.collapsed, func(c Fold) bool { return c.Start <= line && line <= c.End })
+		changed = len(v.collapsed) != n
+	}
 	for v.Folded(line) {
 		inner := -1
 		for i, f := range v.folds {
@@ -256,9 +284,19 @@ func (vs *selections) normalizeFolds() {
 		kept = append(kept, f)
 	}
 	vs.folds = kept
-	vs.hidden = vs.hidden[:0]
+	vs.collapsed = slices.DeleteFunc(vs.collapsed, func(c Fold) bool { return c.Start < 0 || c.End < c.Start })
+	slices.SortFunc(vs.collapsed, func(a, b Fold) int { return a.Start - b.Start })
+	spans := make([][2]int, 0, len(vs.folds)+len(vs.collapsed))
 	for _, f := range vs.folds {
-		lo, hi := f.Start+1, f.End
+		spans = append(spans, [2]int{f.Start + 1, f.End})
+	}
+	for _, c := range vs.collapsed {
+		spans = append(spans, [2]int{c.Start, c.End})
+	}
+	slices.SortFunc(spans, func(a, b [2]int) int { return a[0] - b[0] })
+	vs.hidden = vs.hidden[:0]
+	for _, sp := range spans {
+		lo, hi := sp[0], sp[1]
 		if n := len(vs.hidden); n > 0 && lo <= vs.hidden[n-1][1]+1 {
 			vs.hidden[n-1][1] = max(vs.hidden[n-1][1], hi)
 			continue
@@ -274,6 +312,9 @@ func (d *docCore) adjustFolds(edits []editTransform, reverse bool) {
 	for _, vs := range d.views {
 		for i := range vs.folds {
 			vs.folds[i] = transformFold(vs.folds[i], edits, reverse)
+		}
+		for i := range vs.collapsed {
+			vs.collapsed[i] = transformFold(vs.collapsed[i], edits, reverse)
 		}
 		vs.normalizeFolds()
 	}

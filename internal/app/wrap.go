@@ -266,8 +266,27 @@ func (s *State) vertical(n int, extend bool) {
 			last := d.Lines() - 1
 			return buffer.Pos{Line: last, Col: len(d.Line(last))}
 		}
-		return s.atRowX(r, x)
+		to := s.atRowX(r, x)
+		if n != 1 && n != -1 { // a page goes past
+			return to
+		}
+		return enterCollapsed(d.Collapsed(), p, to)
 	})
+}
+
+// enterCollapsed is to, a move from from, stopped in the collapsed range it
+// steps over: on its first line going down, its last going up, so the
+// arrows walk into a diagram's source.
+func enterCollapsed(collapsed []editor.Fold, from, to buffer.Pos) buffer.Pos {
+	for _, c := range collapsed {
+		switch {
+		case from.Line < c.Start && to.Line > c.End:
+			return buffer.Pos{Line: c.Start}
+		case from.Line > c.End && to.Line < c.Start:
+			return buffer.Pos{Line: c.End}
+		}
+	}
+	return to
 }
 
 // scrollRows scrolls the code view n rows (a page); clampScroll keeps it

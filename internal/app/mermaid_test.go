@@ -2,9 +2,11 @@ package app
 
 import (
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 
+	"github.com/lunguini/flatte"
 	"github.com/lunguini/flatte/flatest"
 	"github.com/lunguini/flatte/flatui/layout"
 
@@ -41,55 +43,151 @@ func TestRenderDiagram(t *testing.T) {
 	}
 }
 
-// In a window a fence the caret is off renders its diagram off the loop,
-// once per source, and shows it under its closing line; with the caret in
-// it the source alone shows. One that does not parse shows an error line
-// naming the file's line.
-func TestMarkdownMermaidUnderItsFence(t *testing.T) {
-	t.Parallel()
+// mermaidWindow is mermaidDoc open live in a window, its diagrams drawn
+// and its fences collapsed as a frame finds them.
+func mermaidWindow(t *testing.T) (*flatest.Driver[State], *State) {
+	t.Helper()
 	d := openMarkdown(t, map[string]string{"a.md": mermaidDoc}, "a.md")
 	s := d.State()
 	s.line = 16
 	d.Resize(160, 50)
 	d.Settle()
 	s.line = 16 // the terminal driver's layout set it back
+	if s.pointRects == nil {
+		s.pointRects = map[string]layout.PointRect{}
+	}
+	s.pointRects[idEditorBody] = layout.PointRect{W: float64(s.editorBody.W) * 8, H: float64(s.editorBody.H) * 16}
+	s.syncCollapsed()
+	return d, s
+}
+
+// In a window a fence the caret is off renders its diagram off the loop,
+// once per source; drawn, the fence's lines collapse and the diagram
+// shows under the line before them. One that does not parse keeps its
+// source, an error line naming the file's line under it.
+func TestMarkdownMermaidInPlaceOfItsFence(t *testing.T) {
+	t.Parallel()
+	_, s := mermaidWindow(t)
 	if len(s.diagrams) != 2 {
 		t.Fatalf("diagrams = %d, want the two sources", len(s.diagrams))
 	}
 	v := s.paneView(s.pane)
-	if m := v.diagram(5); m == nil || m.img == nil {
-		t.Fatalf("no diagram under the first fence: %+v", m)
+	doc := s.currentFile().doc
+	if c := doc.Collapsed(); len(c) != 1 || c[0].Start != 2 || c[0].End != 5 {
+		t.Fatalf("collapsed = %+v, want the first fence alone", c)
+	}
+	if got := v.visibleLines(0, 6); !slices.Equal(got, []int{0, 1, 6, 7, 8, 9}) {
+		t.Fatalf("rows show lines %v", got)
+	}
+	if m := v.diagram(1); m == nil || m.img == nil {
+		t.Fatalf("no diagram under the line before the first fence: %+v", m)
+	}
+	if v.diagram(5) != nil {
+		t.Error("the collapsed fence's last line still has its diagram")
 	}
 	if m := v.diagram(12); m == nil || m.img != nil || m.errLine != 2 {
 		t.Fatalf("the broken fence: %+v", m)
 	}
 	below := v.pictures()
-	if _, ok := below[5].(layout.Col); !ok {
-		t.Errorf("under the first fence: %T, want its picture", below[5])
+	if _, ok := below[1].(layout.Col); !ok {
+		t.Errorf("under the line before the first fence: %T, want its picture", below[1])
 	}
-	label, ok := below[12].(layout.Label)
-	if !ok || len(label.Runs) != 1 || !strings.Contains(label.Runs[0].Text, "Mermaid, line 12: ") {
-		t.Errorf("under the broken fence: %#v", below[12])
+	m := v.diagram(1)
+	if room, want := v.pictureRoom(1), float64(m.img.Bounds().Dy())/diagramDensity/16; room != want || v.rowHeight(1) != 1+want || !v.hasBelow(1) || v.hasBelow(0) {
+		t.Errorf("room under the diagram = %v lines, want %v (its height at half its pixels)", room, want)
 	}
 	if room := v.pictureRoom(12); room != 1 {
 		t.Errorf("an error line takes %v lines, want 1", room)
 	}
-	body := s.editorBody
-	if s.pointRects == nil {
-		s.pointRects = map[string]layout.PointRect{}
-	}
-	s.pointRects[idEditorBody] = layout.PointRect{W: float64(body.W) * 8, H: float64(body.H) * 16}
-	m := v.diagram(5)
-	if room, want := v.pictureRoom(5), float64(m.img.Bounds().Dy())/diagramDensity/16; room != want || !v.hasBelow(5) || v.hasBelow(4) {
-		t.Errorf("room under the diagram = %v lines, want %v (its height at half its pixels)", room, want)
-	}
 	// The caret in the fence shows its source alone.
-	s.currentFile().doc.SetCursor(buffer.Pos{Line: 3}, false)
-	if v.diagram(5) != nil || v.pictures()[5] != nil {
+	doc.SetCursor(buffer.Pos{Line: 3}, false)
+	s.syncCollapsed()
+	if _, pic := v.pictures()[1].(layout.Col); len(doc.Collapsed()) != 0 || v.diagram(1) != nil || pic || v.rowHeight(1) != 1+v.fenceLabelRoom(1) {
 		t.Error("the diagram stayed while its source is edited")
 	}
 	if v.diagram(12) == nil {
-		t.Error("the other fence lost its diagram")
+		t.Error("the other fence lost its error line")
+	}
+}
+
+// The arrows walk into a collapsed fence: down from the line before it to
+// its first line, up from the line after it to its last, its source shown
+// again; out of it, it collapses.
+func TestMarkdownMermaidCaretWalk(t *testing.T) {
+	t.Parallel()
+	d, s := mermaidWindow(t)
+	doc := s.currentFile().doc
+	walk := func(k flatte.Key, want int, collapsed bool) {
+		t.Helper()
+		d.Send(key(k))
+		s.line = 16
+		s.syncCollapsed()
+		if got := doc.Cursor().Line; got != want {
+			t.Fatalf("caret on line %d, want %d", got, want)
+		}
+		if got := len(doc.Collapsed()) == 1; got != collapsed {
+			t.Fatalf("on line %d collapsed = %v, want %v", want, got, collapsed)
+		}
+	}
+	doc.SetCursor(buffer.Pos{Line: 1}, false)
+	walk(flatte.KeyDown, 2, false)
+	walk(flatte.KeyUp, 1, true)
+	doc.SetCursor(buffer.Pos{Line: 6}, false)
+	walk(flatte.KeyUp, 5, false)
+	walk(flatte.KeyDown, 6, true)
+	// A page goes past it.
+	doc.SetCursor(buffer.Pos{Line: 0}, false)
+	s.vertical(3, false)
+	if got := doc.Cursor().Line; got != 7 {
+		t.Errorf("three rows down from the top land on %d, want 7", got)
+	}
+}
+
+// A press on the diagram puts the caret into its fence; one on the line it
+// hangs under stays on that line.
+func TestMarkdownMermaidClickDiagram(t *testing.T) {
+	t.Parallel()
+	_, s := mermaidWindow(t)
+	v := s.paneView(s.pane)
+	doc := s.currentFile().doc
+	press := func(lines float64) flatte.MouseEvent {
+		return flatte.MouseEvent{Target: idEditorBody, TargetRect: s.editorBody, Button: flatte.MouseLeft, Action: flatte.MousePress,
+			X: s.editorBody.X + 10, Y: s.editorBody.Y + int(lines), PreciseX: float64(s.editorBody.X + 10), PreciseY: float64(s.editorBody.Y) + lines, HasPrecise: true}
+	}
+	heading := v.rowHeight(0)
+	if s.clickDiagram(press(heading + 0.5)) {
+		t.Fatal("a press on the line above the diagram entered it")
+	}
+	if !s.clickDiagram(press(heading + 1 + v.pictureRoom(1)/2)) {
+		t.Fatal("a press on the diagram was not taken")
+	}
+	s.syncCollapsed()
+	if got := doc.Cursor().Line; got != 2 || len(doc.Collapsed()) != 0 {
+		t.Fatalf("caret on %d, collapsed %+v: want the fence's first line, its source shown", got, doc.Collapsed())
+	}
+}
+
+// Whatever puts the caret inside a collapsed fence (a search hit, go to
+// line, a selection) shows it, and a selection over it copies its source.
+func TestMarkdownMermaidRevealAndCopy(t *testing.T) {
+	t.Parallel()
+	_, s := mermaidWindow(t)
+	doc := s.currentFile().doc
+	doc.SetCursor(buffer.Pos{Line: 4, Col: 2}, false)
+	s.ensureVisible()
+	if doc.Folded(4) {
+		t.Fatal("a caret placed in the fence left it collapsed")
+	}
+	s.syncCollapsed()
+	doc.SetCursor(buffer.Pos{Line: 1}, false)
+	s.syncCollapsed()
+	doc.SetCursor(buffer.Pos{Line: 6}, true)
+	s.syncCollapsed()
+	if len(doc.Collapsed()) != 1 {
+		t.Fatal("a selection over the fence revealed it")
+	}
+	if got := s.selectionOrLine(); got != "\n```mermaid\nflowchart LR\n  A --> B\n```\n" {
+		t.Errorf("copied %q, want the fence's source", got)
 	}
 }
 

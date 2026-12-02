@@ -188,3 +188,35 @@ func TestDocReconcileFoldsEveryView(t *testing.T) {
 		t.Fatalf("view 1 kept a fold with no range: %+v", got)
 	}
 }
+
+func TestCollapsedHideWholeOutsideTheFolds(t *testing.T) {
+	t.Parallel()
+	d := foldDoc(t)
+	d.SetFolds([]Fold{{Start: 5, End: 6}})
+	d.SetCollapsed([]Fold{{Start: 1, End: 2}})
+	for line, want := range []bool{false, true, true, false, false, false, true, false} {
+		if got := d.Folded(line); got != want {
+			t.Fatalf("Folded(%d) = %v, want %v", line, got, want)
+		}
+	}
+	if _, ok := d.FoldAt(1); ok || len(d.Folds()) != 1 || d.VisibleLines() != 6 {
+		t.Fatalf("folds %+v, visible %d", d.Folds(), d.VisibleLines())
+	}
+	d.UnfoldAll()
+	if !d.Folded(1) || d.Folded(6) {
+		t.Fatal("Unfold All touched the collapsed range, or kept the fold")
+	}
+	d.SetCursor(buffer.Pos{Line: 4}, false)
+	d.Insert("x\n") // a line above moves the range down
+	if c := d.Collapsed(); len(c) != 1 || c[0] != (Fold{1, 2}) {
+		t.Fatalf("collapsed after an edit below: %+v", c)
+	}
+	d.SetCursor(buffer.Pos{}, false)
+	d.Insert("y\n")
+	if c := d.Collapsed(); len(c) != 1 || c[0] != (Fold{2, 3}) {
+		t.Fatalf("collapsed after an edit above: %+v", c)
+	}
+	if !d.Reveal(3) || d.Folded(3) || len(d.Collapsed()) != 0 {
+		t.Fatal("Reveal kept the collapsed range")
+	}
+}

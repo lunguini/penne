@@ -40,7 +40,9 @@ type selections struct {
 	primary int
 
 	folds  []Fold   // sorted by start line, the widest at a line first
-	hidden [][2]int // the lines the folds hide, merged and sorted
+	hidden [][2]int // the lines the folds and collapsed ranges hide, merged and sorted
+	// collapsed are ranges the app hides whole (see SetCollapsed).
+	collapsed []Fold
 }
 
 type docCore struct {

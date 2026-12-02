@@ -665,8 +665,10 @@ func (s *State) mouseEditorArea(m flatte.MouseEvent, fx flatte.Effects[State]) b
 			s.diffBodyClick(dv, py-float64(m.TargetRect.Y))
 		} else if m.Target == idEditorBody {
 			s.find.focused = false
-			x, y := s.codeCell(m, m.TargetRect)
-			s.clickCodeAt(m, x, y, fx)
+			if !s.clickDiagram(m) {
+				x, y := s.codeCell(m, m.TargetRect)
+				s.clickCodeAt(m, x, y, fx)
+			}
 		}
 	}
 	return true
