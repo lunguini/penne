@@ -312,7 +312,8 @@ var presets = []preset{
 		mUnfoldAll:         {"cmd+k cmd+j", "ctrl+k ctrl+j"},
 	}},
 	{id: "winlinux", label: "Windows / Linux", swap: true, chords: map[string][]string{
-		mZoomOut: {"ctrl+shift+-"},
+		mZoomOut:        {"ctrl+shift+-"},
+		mGoToDefinition: {"f12"}, // ⌃⌥B is Agents once ⌘ becomes ⌃
 	}},
 }
 

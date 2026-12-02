@@ -692,6 +692,7 @@ func (s *State) key(k flatte.KeyEvent, fx flatte.Effects[State]) {
 		return
 	case overlayFindWin:
 		s.findWinKey(k, fx)
+		return
 	case overlayNavigation:
 		s.navigationKey(k, fx)
 		return

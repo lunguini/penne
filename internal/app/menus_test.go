@@ -106,9 +106,9 @@ func TestMenuChoicesActLikeTheirKeys(t *testing.T) {
 		t.Fatalf("clipboard paste: line 0 = %q", s.currentFile().doc.Line(0))
 	}
 	// A shortcut on a menu item arrives as the menu choice.
-	d.Send(cmdKey('b'))
+	d.Send(cmdKey('e', flatte.ModShift))
 	if !s.hideTree || strings.Contains(frameText(d.Frame()), "FILES") {
-		t.Fatal("⌘B did not hide the files pane")
+		t.Fatal("⇧⌘E did not hide the files pane")
 	}
 	d.Send(flatte.MenuEvent{ID: mToggleFiles})
 	if s.hideTree {
