@@ -233,6 +233,10 @@ func (s *State) editorKey(k flatte.KeyEvent, fx flatte.Effects[State]) bool {
 		d.WordLeft(extend)
 	case k.Key == flatte.KeyRight && wordMod(k), altRune(k, 'f'):
 		d.WordRight(extend)
+	case k.Key == flatte.KeyLeft && primary(k) && !wordMod(k):
+		s.home(extend)
+	case k.Key == flatte.KeyRight && primary(k) && !wordMod(k):
+		s.end(extend)
 	case k.Key == flatte.KeyBackspace && k.Mod.Contains(flatte.ModSuper):
 		if e, ok := d.DeleteToLineStart(); ok {
 			s.afterEdit(e, fx)
@@ -243,6 +247,10 @@ func (s *State) editorKey(k flatte.KeyEvent, fx flatte.Effects[State]) bool {
 		}
 	case k.Key == flatte.KeyDelete && wordMod(k):
 		if e, ok := d.DeleteWordForward(); ok {
+			s.afterEdit(e, fx)
+		}
+	case k.Key == flatte.KeyDelete && primary(k) && !wordMod(k):
+		if e, ok := d.DeleteToLineEnd(); ok {
 			s.afterEdit(e, fx)
 		}
 	case k.Key == flatte.KeyLeft:

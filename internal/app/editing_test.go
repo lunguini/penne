@@ -214,6 +214,32 @@ func TestEditingKeys(t *testing.T) {
 	}
 }
 
+func TestCommandArrowsAndDeleteToLineEnd(t *testing.T) {
+	t.Parallel()
+	d, _ := editing(t, "cmd/demo/main.go")
+	s := d.State()
+	f := s.currentFile().openFile
+	f.doc = editor.New(buffer.FromString("abcdef\nuvwxyz"))
+	f.doc.SetTabs(editor.Tabs(s.settings.cfg.Editor.Tabs()))
+	s.ensureViewsForFile(f)
+	v := s.currentFile().doc
+	v.SetCursor(buffer.Pos{Line: 0, Col: 3}, false)
+
+	d.Send(flatte.KeyEvent{Key: flatte.KeyLeft, Mod: flatte.ModSuper})
+	if got := v.Cursor(); got != (buffer.Pos{Line: 0}) {
+		t.Fatalf("⌘← cursor = %v, want line start", got)
+	}
+	d.Send(flatte.KeyEvent{Key: flatte.KeyRight, Mod: flatte.ModSuper})
+	if got := v.Cursor(); got != (buffer.Pos{Line: 0, Col: 6}) {
+		t.Fatalf("⌘→ cursor = %v, want line end", got)
+	}
+	v.SetCursor(buffer.Pos{Line: 1, Col: 2}, false)
+	d.Send(flatte.KeyEvent{Key: flatte.KeyDelete, Mod: flatte.ModSuper})
+	if got := v.Text().String(); got != "abcdef\nuv" || v.Cursor() != (buffer.Pos{Line: 1, Col: 2}) {
+		t.Fatalf("⌘⌦: text %q cursor %v", got, v.Cursor())
+	}
+}
+
 func TestTabIndentsAndOutdentsMultilineSelections(t *testing.T) {
 	for _, tc := range []struct {
 		name, indent string

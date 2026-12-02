@@ -918,6 +918,18 @@ func (d *View) DeleteToLineStart() (Edit, bool) {
 	})
 }
 
+// DeleteToLineEnd deletes each selection, or from the cursor to the line
+// end; at a line end it joins with the next line.
+func (d *View) DeleteToLineEnd() (Edit, bool) {
+	return d.deleteWith(groupNone, func(p buffer.Pos) buffer.Pos {
+		line := d.text.Line(p.Line)
+		if p.Col >= len(line) {
+			return d.next(p)
+		}
+		return buffer.Pos{Line: p.Line, Col: len(line)}
+	})
+}
+
 // Cut deletes the non-empty selections and returns their text joined with
 // "\n"; ok is false (and nothing changes) when nothing is selected.
 func (d *View) Cut() (text string, e Edit, ok bool) {

@@ -428,6 +428,20 @@ func TestWordAndLineDeletion(t *testing.T) {
 	if d.Text().String() != "ab" {
 		t.Fatalf("⌘⌫ at line start → %q", d.Text().String())
 	}
+	d = doc("alpha\nbeta\ngamma")
+	d.SetSels([]Sel{{Anchor: at(0, 2), Cursor: at(0, 2)}, {Anchor: at(1, 1), Cursor: at(1, 1)}}, 0)
+	if _, ok := d.DeleteToLineEnd(); !ok || d.Text().String() != "al\nb\ngamma" {
+		t.Fatalf("⌘⌦ at multiple cursors → %q", d.Text().String())
+	}
+	if !d.Undo() || d.Text().String() != "alpha\nbeta\ngamma" {
+		t.Fatalf("undo ⌘⌦ → %q", d.Text().String())
+	}
+	d = doc("one\ntwo")
+	d.SetCursor(at(0, 3), false)
+	d.DeleteToLineEnd() // at a line end: joins lines
+	if d.Text().String() != "onetwo" {
+		t.Fatalf("⌘⌦ at line end → %q", d.Text().String())
+	}
 	empty := doc("")
 	if _, ok := empty.DeleteWordBackward(); ok {
 		t.Fatal("⌥⌫ on empty text")
