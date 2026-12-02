@@ -93,6 +93,19 @@ func (s *State) structureNow(f *openFile, fx flatte.Effects[State]) bool {
 	return false
 }
 
+// unsavedStructureNow is structureNow for every indexed file open with
+// unsaved changes, whose definitions '#' takes from the buffer: whether
+// all are read.
+func (s *State) unsavedStructureNow(fx flatte.Effects[State]) bool {
+	all := true
+	for path, f := range s.files {
+		if _, indexed := s.projectSymbols.files[path]; indexed && f.ready() && f.doc.Dirty() && !s.structureNow(f, fx) {
+			all = false
+		}
+	}
+	return all
+}
+
 // stopWait drops a pending pause before a parse.
 func (c *structureCache) stopWait() {
 	if c.wait != nil {
@@ -136,6 +149,9 @@ func (f *openFile) editedStructure(e editor.Edit) {
 func (s *State) structureArrived(f *openFile, fx flatte.Effects[State]) {
 	f.doc.ReconcileFolds(f.structure.folds)
 	s.clampScroll()
+	if s.quick.open && s.quick.symbolMode() == quickProjectSymbols && f.doc.Dirty() {
+		s.rerank(fx) // '#' waits for unsaved files' definitions
+	}
 	if s.currentFile().openFile != f {
 		return
 	}

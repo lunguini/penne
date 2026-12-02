@@ -37,6 +37,7 @@ type indexedSymbolFile struct {
 // pending (new, changed on disk, or gone) are read again off the loop.
 type projectSymbolIndex struct {
 	ready      bool // a build has landed
+	running    bool // a pass is out: what changes meanwhile waits for the next
 	generation uint64
 	root       string
 	files      map[string]indexedSymbolFile
@@ -162,9 +163,12 @@ func readProjectSymbolFile(candidate symbolFileCandidate, stamp workspace.FileSt
 	return indexedSymbolFile{symbols: symbols.Extract(candidate.lang, source), display: candidate.display, lang: candidate.lang, bytes: stamp.Size}, true
 }
 
+// syncProjectSymbolIndex marks what changed since the index was read (and
+// changed, as the tree watch saw it) to be read again. A pass that is out
+// is not started over, its first one least: the next pass reads the rest.
 func (s *State) syncProjectSymbolIndex(changed []string, fx flatte.Effects[State]) {
 	index := &s.projectSymbols
-	if !index.ready || index.root != s.root {
+	if index.root != s.root || !index.ready && !index.running {
 		s.startProjectSymbolIndex(fx)
 		return
 	}
@@ -183,7 +187,9 @@ func (s *State) syncProjectSymbolIndex(changed []string, fx flatte.Effects[State
 	}
 	for path, candidate := range present {
 		if _, ok := index.stamps[path]; !ok {
-			index.pending[path]++
+			if _, asked := index.pending[path]; !asked { // a pass out may be reading it
+				index.pending[path] = 1
+			}
 		} else if file, ok := index.files[path]; ok && file.lang != candidate.lang {
 			index.pending[path]++ // its language was chosen anew
 		}
@@ -191,7 +197,7 @@ func (s *State) syncProjectSymbolIndex(changed []string, fx flatte.Effects[State
 	for _, path := range changed {
 		index.pending[path]++
 	}
-	if len(index.pending) == 0 {
+	if len(index.pending) == 0 || index.running {
 		return
 	}
 	s.scheduleProjectSymbolChanges(paths, fx)
@@ -204,6 +210,7 @@ func (s *State) scheduleProjectSymbolChanges(paths []symbolFileCandidate, fx fla
 	index := &s.projectSymbols
 	root := s.root
 	index.generation++
+	index.running = true
 	generation := index.generation
 	pending := maps.Clone(index.pending)
 	present := make(map[string]symbolFileCandidate, len(paths))
@@ -217,10 +224,14 @@ func (s *State) scheduleProjectSymbolChanges(paths []symbolFileCandidate, fx fla
 			return updateProjectSymbols(ctx, pending, present, files, stamps, usedBytes, truncated), nil
 		},
 		func(s *State, result projectSymbolBuild, err error) {
-			if s.root != root || s.projectSymbols.generation != generation || err != nil {
+			if s.root != root || s.projectSymbols.generation != generation {
 				return
 			}
 			index := &s.projectSymbols
+			index.running = false
+			if err != nil {
+				return
+			}
 			index.ready = true
 			index.files, index.stamps = result.files, result.stamps
 			index.bytes, index.truncated = result.bytes, result.truncated
@@ -298,10 +309,17 @@ func updateProjectSymbols(ctx context.Context, pending map[string]uint64, presen
 	return projectSymbolBuild{files: files, stamps: stamps, processed: processed, bytes: usedBytes, truncated: truncated}
 }
 
+// projectQuickSymbolSources are the index's files, an open file with
+// unsaved changes as its buffer has them (symbols the editor parsed):
+// the caret goes where the editor shows the definition, not the disk.
 func (s *State) projectQuickSymbolSources() []quickSymbolSource {
 	sources := make([]quickSymbolSource, 0, len(s.projectSymbols.files))
 	for path, file := range s.projectSymbols.files {
-		sources = append(sources, quickSymbolSource{path: file.display, openPath: path, symbols: file.symbols})
+		syms := file.symbols
+		if f := s.files[path]; f != nil && f.ready() && f.doc.Dirty() && f.structure.loaded {
+			syms = f.structure.symbols
+		}
+		sources = append(sources, quickSymbolSource{path: file.display, openPath: path, symbols: syms})
 	}
 	sort.Slice(sources, func(i, j int) bool {
 		if sources[i].path != sources[j].path {

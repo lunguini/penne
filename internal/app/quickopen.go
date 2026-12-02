@@ -581,6 +581,9 @@ func (s *State) quickRanker(fx flatte.Effects[State]) (rank func() quickRank, me
 		if !s.projectSymbols.ready || s.projectSymbols.root != s.root {
 			return nil, "Building project symbol index…", false
 		}
+		if !s.unsavedStructureNow(fx) {
+			return nil, "Reading unsaved files' symbols…", false
+		}
 		sources := s.projectQuickSymbolSources()
 		return func() quickRank { return quickRank{entries: rankQuickSymbols(sources, needle, true)} }, "", false
 	}

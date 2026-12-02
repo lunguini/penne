@@ -2,6 +2,7 @@ package app
 
 import (
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -11,6 +12,7 @@ import (
 	"github.com/lunguini/flatte"
 	"github.com/lunguini/flatte/flatest"
 	"github.com/lunguini/penne/internal/agent"
+	"github.com/lunguini/penne/internal/buffer"
 )
 
 func quickPaths(s *State) []string {
@@ -662,5 +664,58 @@ func TestLauncherShownAtLaunchListsTheScannedFiles(t *testing.T) {
 	d.Settle()
 	if f := d.State().currentFile(); f == nil || f.path != "notes.md" {
 		t.Fatalf("the launcher did not open notes.md: %+v", f)
+	}
+}
+
+// '#' finds an open file's definitions where its unsaved text has them, not
+// where the disk does: the caret lands on the symbol.
+func TestQuickOpenProjectSymbolsFollowUnsavedText(t *testing.T) {
+	t.Parallel()
+	root := restoreRoot(t, map[string]string{
+		"main.go": "package main\n\nfunc First() {}\n\nfunc Later() {}\n",
+	})
+	d := launch(t, root)
+	openAll(t, d, "main.go")
+	s := d.State()
+	f := s.currentFile()
+	f.doc.SetCursor(buffer.Pos{Line: 2}, false)
+	d.Send(key(flatte.KeyEnter))
+	typeText(d, strings.Repeat("// note\n", 30))
+	d.Settle()
+	d.Send(cmdKey('p'))
+	typeText(d, "#Later")
+	d.Settle()
+	if len(s.quick.entries) == 0 || s.quick.entries[0].symbol.Name != "Later" {
+		t.Fatalf("#Later: %+v", s.quick.entries)
+	}
+	if got := s.quick.entries[0].symbol.Line; got != 35 {
+		t.Fatalf("Later on line %d, want 35 (the buffer's, not the disk's 4)", got)
+	}
+	d.Send(key(flatte.KeyEnter))
+	d.Settle()
+	if c := s.currentFile().doc.Cursor(); c.Line != 35 || s.currentFile().doc.Text().Line(35) != "func Later() {}" {
+		t.Fatalf("caret at %+v on %q", c, s.currentFile().doc.Text().Line(c.Line))
+	}
+}
+
+// Until the first pass of the index lands, a change to the tree adds to
+// what it reads; it does not start it over (a big repository would never
+// get its index while folders are expanded).
+func TestProjectSymbolIndexFirstPassIsNotRestarted(t *testing.T) {
+	t.Parallel()
+	root := restoreRoot(t, map[string]string{"a.go": "package a\nfunc A() {}\n", "b.go": "package a\nfunc B() {}\n"})
+	d := launch(t, root)
+	s := d.State()
+	fx := flatte.Effects[State]{} // the passes started are not run
+	s.startProjectSymbolIndex(fx)
+	index := &s.projectSymbols
+	generation, pending := index.generation, maps.Clone(index.pending)
+	if index.ready || len(pending) != 2 {
+		t.Fatalf("the first pass: %+v", index)
+	}
+	s.syncProjectSymbolIndex(nil, fx)
+	s.syncProjectSymbolIndex([]string{"a.go"}, fx)
+	if index.generation != generation || index.pending["b.go"] != pending["b.go"] || index.pending["a.go"] == pending["a.go"] {
+		t.Fatalf("restarted: generation %d (was %d), pending %v (was %v)", index.generation, generation, index.pending, pending)
 	}
 }
