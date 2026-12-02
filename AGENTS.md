@@ -79,7 +79,8 @@ pinned to a fixed width — no wall clock or randomness in `View`.
   config. Services (LSP servers, agents, PTYs, git, watchers) run as
   goroutines/processes and report back through named `StateUpdate`s.
 - Everything starts `internal/`. A package becomes public, or moves upstream
-  into Flatte, only after the pattern repeats; record the evidence in the
+  into Flatte, only after the pattern repeats (design-system components are
+  the exception: see Building blocks); record the evidence in the
   evaluation log.
 - Frame composition uses `flatui/layout` node trees, as in Flatte samples.
 
@@ -89,8 +90,19 @@ Before adding a type, helper or pattern, look here and grep for one that does
 the job. When something close exists, extend it instead of writing a sibling;
 when nothing fits, say why in your report. Flatte's own building blocks are
 in its `quick-reference.md` (layout nodes, `kit` widgets, effects): use those
-before writing a Penne one, and propose a Flatte addition when Penne would
-otherwise work around a gap.
+before writing a Penne one.
+
+**General UI components go into Flatte first.** When Penne needs a component
+Flatte has no equivalent for (a list popup, a row with an aligned detail
+column, a footer section, a selection style), build it in Flatte's `kit` or
+`layout` with the design system in place, push it to Flatte's `penne`
+branch, pin it, then use it from Penne. Only something particular to Penne
+(tied to its domain, of no use to another app) stays in Penne. Flatte's
+components must look finished with no options set: Penne passes content and
+state, not padding, colors or font families. Penne code that sets those by
+hand to make a Flatte piece look right is a gap in Flatte: fix it there. The
+"only after the pattern repeats" rule in Architecture is for Go packages and helpers,
+not for design-system components.
 
 | Need | Use |
 |---|---|
