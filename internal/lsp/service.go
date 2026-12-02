@@ -83,6 +83,8 @@ var (
 // maxRestarts bounds how often a crashed server is started again.
 const maxRestarts = 3
 
+const flushTimeout = 30 * time.Second
+
 // document is the latest snapshot of a shown document the loop has handed
 // over: copied out under the lock, as text is immutable and copying it is
 // a pointer copy.
@@ -91,7 +93,8 @@ type document struct {
 	language string
 	text     buffer.Text
 	version  int32
-	save     bool // a save landed since the last sync
+	reopen   uint64 // the close since the server last opened this document
+	save     bool   // a save landed since the last sync
 }
 
 // syncedDocument is what the server has: the text it was last told.
@@ -99,6 +102,7 @@ type syncedDocument struct {
 	language string
 	text     buffer.Text
 	version  int32
+	reopen   uint64
 }
 
 // Service owns the lifecycle and serialized text sync for one workspace and
@@ -107,23 +111,26 @@ type syncedDocument struct {
 // documents current with the latest snapshots and restarts a crashed server
 // with a growing delay, at most maxRestarts times.
 type Service struct {
-	command  string
-	args     []string
-	settings []byte // the server's settings as JSON, for its configuration requests
-	root     string
-	factory  Factory
+	command    string
+	args       []string
+	settings   []byte // the server's settings as JSON, for its configuration requests
+	root       string
+	factory    Factory
+	flushLimit time.Duration // maximum time for one document sync flush
 	// healthyRun is how long a session must have served for its crash to
 	// start a fresh count of restarts.
 	healthyRun time.Duration
 
-	mu      sync.Mutex
-	docs    map[string]document
-	synced  map[string]int32 // the version the server has, by URI
-	client  *client
-	changed chan struct{} // closed and replaced whenever synced or client changes
-	wake    chan struct{} // a snapshot changed: the loop looks again
-	done    chan struct{}
-	stopped bool // Run returned
+	mu        sync.Mutex
+	docs      map[string]document
+	reopens   map[string]uint64 // close/reopen generations not yet sent to the server
+	reopenSeq uint64
+	synced    map[string]int32 // the version the server has, by URI
+	client    *client
+	changed   chan struct{} // closed and replaced whenever synced or client changes
+	wake      chan struct{} // a snapshot changed: the loop looks again
+	done      chan struct{}
+	stopped   bool // Run returned
 }
 
 // NewService returns a service for root that runs server (its settings are
@@ -138,18 +145,18 @@ func NewService(server Server, root string, factory Factory) *Service {
 	}
 	return &Service{
 		command: normalizeCommand(server.Command), args: append([]string(nil), server.Args...), settings: settings, root: root, factory: factory,
-		docs: map[string]document{}, synced: map[string]int32{}, changed: make(chan struct{}), wake: make(chan struct{}, 1), done: make(chan struct{}),
-		healthyRun: healthyRun,
+		docs: map[string]document{}, reopens: map[string]uint64{}, synced: map[string]int32{}, changed: make(chan struct{}), wake: make(chan struct{}, 1), done: make(chan struct{}),
+		healthyRun: healthyRun, flushLimit: flushTimeout,
 	}
 }
 
 // Sync hands over the document's text at version. The first Sync opens it;
-// a version no greater than the server's last one reopens it; bursts of
-// increasing versions coalesce to the latest snapshot and one change.
+// a close/reopen or a lower version reopens it; increasing versions coalesce
+// to the latest snapshot and one change. Repeating the same snapshot is a no-op.
 func (s *Service) Sync(uri, language string, text buffer.Text, version int32) {
 	s.mu.Lock()
 	d := s.docs[uri]
-	d.uri, d.language, d.text, d.version = uri, language, text, version
+	d.uri, d.language, d.text, d.version, d.reopen = uri, language, text, version, s.reopens[uri]
 	s.docs[uri] = d
 	s.mu.Unlock()
 	s.wakeWorker()
@@ -171,6 +178,8 @@ func (s *Service) Saved(uri string) {
 // unless it is stopped. A later Sync opens it again.
 func (s *Service) Close(uri string) {
 	s.mu.Lock()
+	s.reopenSeq++
+	s.reopens[uri] = s.reopenSeq
 	delete(s.docs, uri)
 	s.mu.Unlock()
 	s.wakeWorker()
@@ -277,7 +286,7 @@ func (s *Service) session(ctx context.Context, proc Process, emit func(Event)) (
 		}
 	}()
 	opened := map[string]*syncedDocument{}
-	if err := s.flush(work, c, opened); err != nil { // what the last session had, if it had anything
+	if err := s.flush(work, proc, c, opened); err != nil { // what the last session had, if it had anything
 		stop()
 		return true, err
 	}
@@ -312,7 +321,7 @@ func (s *Service) session(ctx context.Context, proc Process, emit func(Event)) (
 			stop()
 			return true, err
 		case <-s.wake:
-			if err := s.flush(work, c, opened); err != nil {
+			if err := s.flush(work, proc, c, opened); err != nil {
 				stop()
 				return true, err
 			}
@@ -330,16 +339,44 @@ func drain(c *client, grace time.Duration) {
 	}
 }
 
-// flush brings the server's documents in line with the latest snapshots:
+// flush brings the server's documents in line with the latest snapshots,
+// killing the server if one flush cannot finish before its deadline.
+func (s *Service) flush(ctx context.Context, proc Process, c *client, opened map[string]*syncedDocument) error {
+	limit := s.flushLimit
+	if limit <= 0 {
+		limit = flushTimeout
+	}
+	flushCtx, cancel := context.WithTimeout(ctx, limit)
+	defer cancel()
+	killed := make(chan struct{})
+	stopKill := context.AfterFunc(flushCtx, func() {
+		_ = proc.Kill()
+		close(killed)
+	})
+	err := s.flushDocuments(flushCtx, c, opened)
+	if !stopKill() {
+		<-killed // don't return while the deadline kill can still race with teardown
+	}
+	if err := flushCtx.Err(); err != nil {
+		return err
+	}
+	return err
+}
+
+// flushDocuments brings the server's documents in line with the latest snapshots:
 // opens new ones, sends each changed one the change from what the server
 // had (the whole text for a server without incremental sync), tells it of
 // saves, and closes the documents no longer shown. It returns at the first
 // failure, which ends the session.
-func (s *Service) flush(ctx context.Context, c *client, opened map[string]*syncedDocument) error {
+func (s *Service) flushDocuments(ctx context.Context, c *client, opened map[string]*syncedDocument) error {
 	s.mu.Lock()
 	docs := make([]document, 0, len(s.docs))
 	for _, d := range s.docs {
 		docs = append(docs, d)
+	}
+	reopens := make(map[string]uint64, len(s.reopens))
+	for uri, generation := range s.reopens {
+		reopens[uri] = generation
 	}
 	s.mu.Unlock()
 	sort.Slice(docs, func(i, j int) bool { return docs[i].uri < docs[j].uri })
@@ -352,15 +389,17 @@ func (s *Service) flush(ctx context.Context, c *client, opened map[string]*synce
 				return err
 			}
 			opened[d.uri] = &syncedDocument{language: d.language, text: d.text, version: d.version}
+			s.clearReopen(d.uri, d.reopen)
 			s.markSynced(d.uri, d.version)
-		} else if d.version <= old.version {
+		} else if d.reopen != old.reopen || d.version < old.version {
 			if err := c.didClose(ctx, d.uri); err != nil {
 				return err
 			}
 			if err := c.didOpen(ctx, d.uri, d.language, d.text.String(), d.version); err != nil {
 				return err
 			}
-			old.language, old.text, old.version = d.language, d.text, d.version
+			old.language, old.text, old.version, old.reopen = d.language, d.text, d.version, 0
+			s.clearReopen(d.uri, d.reopen)
 			s.markSynced(d.uri, d.version)
 		} else if old.version != d.version {
 			if c.incremental {
@@ -398,10 +437,16 @@ func (s *Service) flush(ctx context.Context, c *client, opened map[string]*synce
 			return err
 		}
 		delete(opened, uri)
+		s.clearReopen(uri, reopens[uri])
 		s.mu.Lock()
 		delete(s.synced, uri)
 		s.signalLocked()
 		s.mu.Unlock()
+	}
+	for uri, generation := range reopens {
+		if !shown[uri] {
+			s.clearReopen(uri, generation)
+		}
 	}
 	return nil
 }
@@ -469,6 +514,23 @@ func (s *Service) wakeWorker() {
 	case s.wake <- struct{}{}:
 	default:
 	}
+}
+
+// clearReopen forgets a close once the server's state covers it. If a newer
+// close raced with the flush, it stays pending for the next one.
+func (s *Service) clearReopen(uri string, generation uint64) {
+	if generation == 0 {
+		return
+	}
+	s.mu.Lock()
+	if s.reopens[uri] == generation {
+		delete(s.reopens, uri)
+		if d, ok := s.docs[uri]; ok && d.reopen == generation {
+			d.reopen = 0
+			s.docs[uri] = d
+		}
+	}
+	s.mu.Unlock()
 }
 
 // waitBackoff waits before restart attempt+1, growing with each; false when

@@ -1,9 +1,11 @@
 package lsp
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"math/rand/v2"
 	"os"
 	"os/exec"
@@ -263,6 +265,40 @@ func startService(t *testing.T, fake *lsptest.Server) (*Service, context.CancelF
 	return service, cancel, events
 }
 
+type blockedDidOpenProcess struct {
+	Process
+	blocked    chan struct{}
+	released   chan struct{}
+	killed     chan struct{}
+	blockOnce  sync.Once
+	releaseOne sync.Once
+	killOnce   sync.Once
+}
+
+func (p *blockedDidOpenProcess) Write(b []byte) (int, error) {
+	if bytes.Contains(b, []byte(`"method":"textDocument/didOpen"`)) {
+		p.blockOnce.Do(func() { close(p.blocked) })
+		<-p.released
+		return 0, io.ErrClosedPipe
+	}
+	return p.Process.Write(b)
+}
+
+func (p *blockedDidOpenProcess) release() {
+	p.releaseOne.Do(func() { close(p.released) })
+}
+
+func (p *blockedDidOpenProcess) Kill() error {
+	p.release()
+	p.killOnce.Do(func() { close(p.killed) })
+	return p.Process.Kill()
+}
+
+func (p *blockedDidOpenProcess) Close() error {
+	p.release()
+	return p.Process.Close()
+}
+
 func waitEvent(t *testing.T, events <-chan Event, kind EventKind) Event {
 	t.Helper()
 	for {
@@ -386,9 +422,10 @@ func TestServiceReopensWhenDocumentVersionDecreases(t *testing.T) {
 	service := NewService(Server{Command: "fake"}, root, nil)
 	service.Close(fileURI)
 	service.Sync(fileURI, "go", buffer.New([]string{"new"}), 1)
-	if err := service.flush(t.Context(), c, map[string]*syncedDocument{
+	openedDocs := map[string]*syncedDocument{
 		fileURI: {language: "go", text: oldText, version: 4},
-	}); err != nil {
+	}
+	if err := service.flush(t.Context(), proc, c, openedDocs); err != nil {
 		t.Fatal(err)
 	}
 	testwait.Until(t, "the reopened document notification", func() bool {
@@ -405,6 +442,74 @@ func TestServiceReopensWhenDocumentVersionDecreases(t *testing.T) {
 	}
 	if got := fake.Messages("textDocument/didChange"); len(got) != 0 {
 		t.Fatalf("a reopened document was sent a lower-version didChange: %s", got[0].Params)
+	}
+
+	// An equal version can follow a close too: the app restarts its version
+	// counter when it opens the document again.
+	service.Close(fileURI)
+	service.Sync(fileURI, "go", buffer.New([]string{"same version, new text"}), 1)
+	if err := service.flush(t.Context(), proc, c, openedDocs); err != nil {
+		t.Fatal(err)
+	}
+	testwait.Until(t, "the equal-version reopen", func() bool {
+		return len(fake.Messages("textDocument/didClose"))+len(fake.Messages("textDocument/didChange")) > 1
+	})
+	if got := fake.Messages("textDocument/didClose"); len(got) != 2 {
+		t.Fatalf("didClose notifications = %d, want two after both reopen cases", len(got))
+	}
+	opened = fake.WaitFor(t, "textDocument/didOpen", 3)
+	decode(t, opened, &params)
+	if params.TextDocument.Version != 1 || params.TextDocument.Text != "same version, new text" {
+		t.Fatalf("equal-version reopen = version %d text %q", params.TextDocument.Version, params.TextDocument.Text)
+	}
+	if got := fake.Messages("textDocument/didChange"); len(got) != 0 {
+		t.Fatalf("a reopened document was sent didChange: %s", got[0].Params)
+	}
+}
+
+func TestServiceKillsAndRestartsWhenSyncFlushStalls(t *testing.T) {
+	t.Parallel()
+	fake := lsptest.New()
+	root := t.TempDir()
+	var first *blockedDidOpenProcess
+	starts := 0
+	service := NewService(Server{Command: "fake"}, root, func(command string, args []string, root string) (Process, error) {
+		proc, err := fake.Start(command, args, root)
+		if err != nil {
+			return nil, err
+		}
+		starts++
+		if starts == 1 {
+			first = &blockedDidOpenProcess{
+				Process: proc, blocked: make(chan struct{}), released: make(chan struct{}), killed: make(chan struct{}),
+			}
+			return first, nil
+		}
+		return proc, nil
+	})
+	service.flushLimit = 100 * time.Millisecond
+	events := make(chan Event, 16)
+	ctx, cancel := context.WithCancel(context.Background())
+	go service.Run(ctx, func(e Event) { events <- e })
+	t.Cleanup(func() {
+		cancel()
+		if _, ok := testwait.RecvOK(service.Done()); !ok {
+			t.Error("the service did not stop")
+		}
+	})
+	waitEvent(t, events, EventReady)
+
+	fileURI := string(uri.File(filepath.Join(root, "large.go")))
+	service.Sync(fileURI, "go", buffer.FromString(strings.Repeat("x", 128<<10)), 1)
+	testwait.Recv(t, first.blocked, "the large didOpen write to block")
+	if restart := waitEvent(t, events, EventRestarting); !errors.Is(restart.Err, context.DeadlineExceeded) {
+		t.Fatalf("restart error = %v, want the flush deadline", restart.Err)
+	}
+	testwait.Recv(t, first.killed, "the blocked server process to be killed")
+	waitEvent(t, events, EventReady)
+	fake.WaitFor(t, "textDocument/didOpen", 1)
+	if got := fake.Starts(); got != 2 {
+		t.Fatalf("server sessions = %d, want the timed-out session and its restart", got)
 	}
 }
 
