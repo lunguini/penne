@@ -849,6 +849,24 @@ func TestMarkdownAnchorLinksMatchLikeGitHub(t *testing.T) {
 	}
 }
 
+// The context menu offers the link under the pointer, not the caret's.
+func TestMarkdownContextMenuTakesTheLinkUnderThePointer(t *testing.T) {
+	t.Parallel()
+	d := openMarkdown(t, map[string]string{"README.md": mdText, "notes.md": "# Notes\n"}, "README.md")
+	s := d.State()
+	clickText(t, d, "the notes", 0, 0, flatte.MouseLeft, 1) // the caret on the notes link
+	x, y := textAt(t, d, "site")
+	d.Send(flatte.MouseEvent{X: x, Y: y, Target: idEditorBody, TargetRect: s.editorBody, Button: flatte.MouseNone, Action: flatte.MouseMotion})
+	d.Settle()
+	var labels []string
+	for _, it := range ContextMenu(s, idEditorBody) {
+		labels = append(labels, it.Label)
+	}
+	if got := strings.Join(labels, "|"); !strings.Contains(got, "Open https://example.com/docs") || strings.Contains(got, "notes.md") {
+		t.Errorf("context menu with the pointer on site, the caret on the notes: %s", got)
+	}
+}
+
 func TestListEnter(t *testing.T) {
 	t.Parallel()
 	for _, c := range []struct {

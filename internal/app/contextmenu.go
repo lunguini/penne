@@ -137,9 +137,16 @@ func (s *State) codeMenuAt(v paneView) []flatte.MenuItem {
 	sep := flatte.MenuItem{Separator: true}
 	changes := item(mShowChanges)
 	copyPath := flatte.MenuItem{ID: mCopyPath, Label: "Copy Path"}
-	var links []flatte.MenuItem // a live Markdown link under the caret
+	var links []flatte.MenuItem // a live Markdown link under the pointer
 	if v.live() {
-		links = s.linkItems(v, v.file.doc.Cursor())
+		// The menu is built before the press reaches Handle, so the
+		// pointer is where it last moved over the code; the caret when
+		// it is not over this pane's.
+		at := v.file.doc.Cursor()
+		if h := s.hoverCode; h.file == v.file.openFile && v.index == s.pane {
+			at = h.pos
+		}
+		links = s.linkItems(v, at)
 	}
 	if _, ok := diffOf(v.file.path); ok {
 		changes.Label = "Show File"
