@@ -82,7 +82,7 @@ func TestSoftWrapMovesByRows(t *testing.T) {
 		k    flatte.Key
 		want int
 	}{
-		{flatte.KeyEnd, thirteen - 1}, // on the row's last character, the space
+		{flatte.KeyEnd, thirteen}, // after the row's last character, at next row start
 		{flatte.KeyEnd, len(wrapLong)},
 		{flatte.KeyHome, thirteen},
 		{flatte.KeyHome, 1}, // the line's first non-blank
@@ -96,7 +96,7 @@ func TestSoftWrapMovesByRows(t *testing.T) {
 	// ⌘→ (End) with Shift selects to the row's end.
 	f.doc.SetCursor(pos(1, seven), false)
 	d.Send(flatte.KeyEvent{Key: flatte.KeyEnd, Mod: flatte.ModShift})
-	if from, to, ok := f.doc.Selection(); !ok || from != pos(1, seven) || to != pos(1, thirteen-1) {
+	if from, to, ok := f.doc.Selection(); !ok || from != pos(1, seven) || to != pos(1, thirteen) {
 		t.Fatalf("selection %v %v %v", from, to, ok)
 	}
 }

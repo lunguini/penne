@@ -333,11 +333,11 @@ func (s *State) end(extend bool) {
 	}
 	v := s.paneView(s.pane)
 	d.Move(extend, func(p buffer.Pos) buffer.Pos {
-		line := v.lineText(p.Line)
 		rows, _ := s.lineRows(p.Line)
 		if k := editor.RowOf(rows, v.toDisp(p.Line, p.Col)); k < len(rows)-1 {
-			if e := editor.RowEnd(line, rows, k); v.toDisp(p.Line, p.Col) != e {
-				return buffer.Pos{Line: p.Line, Col: v.toSrc(p.Line, e)}
+			end := rows[k+1].Start
+			if v.toDisp(p.Line, p.Col) != end {
+				return buffer.Pos{Line: p.Line, Col: v.toSrc(p.Line, end)}
 			}
 		}
 		return buffer.Pos{Line: p.Line, Col: len(d.Line(p.Line))}
