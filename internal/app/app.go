@@ -508,7 +508,7 @@ func (s *State) adoptLayout(rects map[string]layout.Rect, points map[string]layo
 	for id, r := range rects {
 		s.rects[id] = r
 	}
-	for _, id := range []string{idTreePane, idSessionsPane, idOutlinePane, idEditorBar, idTabs + ".view", idTabs + ".content", idSettingsView, idSettingsContent, idSettingsGroups, idSideLeft, idSideRight, idRailLeft, idRailRight, idChangesView, idChangesContent, idAgentsView, idAgentsContent, idOutlineView, idOutlineContent, idSearchView, idSearchContent} {
+	for _, id := range []string{idTreePane, idSessionsPane, idOutlinePane, idEditorBar, idTabs + ".view", idTabs + ".content", idSettingsView, idSettingsContent, idSettingsGroups, idSideLeft, idSideRight, idRailLeft, idRailRight, idChangesView, idChangesContent, idAgentsView, idAgentsContent, idOutlineView, idOutlineContent, idSearchView, idSearchContent, idDiagnosticScroll, idDiagnosticContent} {
 		if r, ok := rects[id]; ok {
 			s.rects[id] = r
 		}

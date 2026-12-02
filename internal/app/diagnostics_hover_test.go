@@ -1,6 +1,7 @@
 package app
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -105,5 +106,49 @@ func TestDiagnosticPopoverHidesOnLeaveTypingAndScroll(t *testing.T) {
 	d.Send(flatte.MouseEvent{X: body.X + x, Y: body.Y + y, Target: idEditorBody, TargetRect: body, Button: flatte.MouseWheelDown, Action: flatte.MousePress})
 	if s.diagnosticHover.popup {
 		t.Fatal("popover stayed open while scrolling")
+	}
+}
+
+// Problems that do not fit the space beside their line scroll inside the
+// popover, which the wheel over it scrolls (the editor stays put).
+func TestDiagnosticPopoverScrollsWhatDoesNotFit(t *testing.T) {
+	t.Parallel()
+	fake := lsptest.New()
+	fake.Diagnostics = func(string, int32) []protocol.Diagnostic {
+		var out []protocol.Diagnostic
+		for i := range 12 {
+			out = append(out, protocol.Diagnostic{Range: appRange(2, 6, 2, 14), Severity: protocol.DiagnosticSeverityError,
+				Message: protocol.String(fmt.Sprintf("problem %d: ", i) + strings.Repeat("detail ", 20))})
+		}
+		return out
+	}
+	d := launch(t, navigationFixture(t), withLanguageServer(fake))
+	f := openMain(t, d)
+	waitFor(t, d, "the diagnostics", func(s *State) bool { return len(f.diagnostics.items) == 12 })
+	s := d.State()
+	body := s.editorBody
+	x, y, ok := s.paneView(s.pane).cellOf(buffer.Pos{Line: 2, Col: 6})
+	if !ok {
+		t.Fatal("diagnostic line is not visible")
+	}
+	d.Send(flatte.MouseEvent{X: body.X + x, Y: body.Y + y, Target: idEditorBody, TargetRect: body, Button: flatte.MouseNone, Action: flatte.MouseMotion})
+	d.Advance(diagnosticHoverDelay)
+	d.Settle()
+	if !s.diagnosticHover.popup {
+		t.Fatal("diagnostic popover did not open")
+	}
+	d.Frame()
+	d.Settle()
+	panel := s.rects[idDiagnosticPanel]
+	if panel.H == 0 || panel.Y < body.Y || panel.Y+panel.H > body.Y+body.H {
+		t.Fatalf("the popover %+v is not within the editor %+v:\n%s", panel, body, frameText(d.Frame()))
+	}
+	scroll := s.currentFile().scroll
+	wheelOver(t, d, idDiagnosticScroll, flatte.MouseWheelDown)
+	if !s.diagnosticHover.popup || s.diagnosticHover.scroll.at != wheelLines || s.currentFile().scroll != scroll {
+		t.Fatalf("after the wheel: open %v, at %v, editor scroll %d (was %d)", s.diagnosticHover.popup, s.diagnosticHover.scroll.at, s.currentFile().scroll, scroll)
+	}
+	if !strings.Contains(frameText(d.Frame()), "problem 1:") {
+		t.Fatalf("the scrolled popover:\n%s", frameText(d.Frame()))
 	}
 }

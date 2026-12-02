@@ -15,6 +15,8 @@ const (
 	diagnosticHoverDelay = 500 * time.Millisecond
 	idDiagnosticAnchor   = "diagnostic.anchor"
 	idDiagnosticPanel    = "diagnostic.panel"
+	idDiagnosticScroll   = idDiagnosticPanel + ".scroll"  // the problems, when they do not fit
+	idDiagnosticContent  = idDiagnosticPanel + ".content" // the scrolled column
 )
 
 type diagnosticHoverState struct {
@@ -27,6 +29,7 @@ type diagnosticHoverState struct {
 	anchor   buffer.Pos
 	items    []diagnostic
 	popup    bool
+	scroll   glide // the problems scrolled past, when they do not fit
 }
 
 func (s *State) stopDiagnosticHover() {
@@ -56,7 +59,7 @@ func (s *State) diagnosticPopover(frameW int, g bool) []layout.Node {
 		return nil
 	}
 	v := s.paneView(h.pane)
-	x, y, _, ok := v.positionPoint(h.anchor, g)
+	x, y, lineH, ok := v.positionPoint(h.anchor, g)
 	if !ok {
 		return nil
 	}
@@ -81,7 +84,36 @@ func (s *State) diagnosticPopover(frameW int, g bool) []layout.Node {
 			children = append(children, layout.Rule{})
 		}
 	}
-	return []layout.Node{mark, kit.Popover{ID: idDiagnosticPanel, Anchor: idDiagnosticAnchor, Width: pickerWidth(frameW, g), Children: children}.Layout()}
+	width := pickerWidth(frameW, g)
+	// Taller than the room beside the line (above or below it, inside the
+	// border; the editor's rows, as positionPoint has them), the problems
+	// scroll.
+	room := int(max(y, float64(v.rows)-y-lineH)) - 2
+	if room > 0 && s.diagnosticRows(h.items, width.Value-4) > room {
+		children = []layout.Node{s.scrolled(layout.Scroll{
+			NodeBase: layout.NodeBase{ID: idDiagnosticScroll, W: layout.Grow(1), H: layout.Fixed(room)},
+			Child:    layout.Col{NodeBase: layout.NodeBase{ID: idDiagnosticContent}, Children: children},
+		}, h.scroll)}
+	}
+	return []layout.Node{mark, kit.Popover{ID: idDiagnosticPanel, Anchor: idDiagnosticAnchor, Width: width, Children: children}.Layout()}
+}
+
+// diagnosticRows is how many rows items take in the popover, their
+// messages wrapped at width cells (a window's text is narrower, so at
+// most that).
+func (s *State) diagnosticRows(items []diagnostic, width int) int {
+	rows := 0
+	for i, item := range items {
+		rows += 2 // the heading, the space under the message
+		for _, para := range strings.Split(item.message, "\n") {
+			wrapped, _ := s.tabStops().Wrap(para, width)
+			rows += len(wrapped)
+		}
+		if i+1 < len(items) {
+			rows++ // the rule
+		}
+	}
+	return rows
 }
 
 func (s *State) hoverDiagnosticAt(m flatte.MouseEvent, fx flatte.Effects[State]) {
@@ -143,8 +175,16 @@ func (s *State) hideDiagnosticOnKey() {
 	}
 }
 
-func (s *State) hideDiagnosticOnScroll(m flatte.MouseEvent) {
-	if m.Button == flatte.MouseWheelUp || m.Button == flatte.MouseWheelDown {
-		s.hideDiagnosticOnKey()
+// diagnosticWheel scrolls the popover's problems by the wheel over them
+// and reports that it took the event; a wheel elsewhere closes it.
+func (s *State) diagnosticWheel(m flatte.MouseEvent) bool {
+	if m.Button != flatte.MouseWheelUp && m.Button != flatte.MouseWheelDown {
+		return false
 	}
+	if h := &s.diagnosticHover; h.popup && (m.Target == idDiagnosticPanel || strings.HasPrefix(m.Target, idDiagnosticPanel+".")) {
+		s.glideBy(&h.scroll, m, idDiagnosticScroll, idDiagnosticContent)
+		return true
+	}
+	s.hideDiagnosticOnKey()
+	return false
 }

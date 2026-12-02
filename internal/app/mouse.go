@@ -9,7 +9,9 @@ import (
 )
 
 func (s *State) mouse(m flatte.MouseEvent, fx flatte.Effects[State]) {
-	s.hideDiagnosticOnScroll(m)
+	if s.diagnosticWheel(m) {
+		return
+	}
 	if m.Action == flatte.MousePress && m.Target != idDiagnosticPanel {
 		s.hideDiagnosticOnKey()
 	}
