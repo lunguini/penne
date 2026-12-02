@@ -36,8 +36,7 @@ type languagePicker struct {
 	query       flatui.TextField
 	items       []languageItem
 	hits        []fuzzy.Hit
-	cursor      int
-	top         int
+	listScroll
 }
 
 type languageItem struct {
@@ -175,16 +174,8 @@ func (s *State) languageKey(k flatte.KeyEvent, fx flatte.Effects[State]) {
 }
 
 func (q *languagePicker) move(n int) {
-	if len(q.hits) == 0 {
-		return
-	}
-	q.cursor = min(max(q.cursor+n, 0), len(q.hits)-1)
-	switch {
-	case q.cursor < q.top:
-		q.top = q.cursor
-	case q.cursor >= q.top+languageRows:
-		q.top = q.cursor - languageRows + 1
-	}
+	q.listScroll.move(n, len(q.hits))
+	q.reveal(q.cursor, languageRows)
 }
 
 func (s *State) chooseLanguage(always bool, fx flatte.Effects[State]) {
@@ -302,10 +293,7 @@ func (s *State) setFileLanguage(f *openFile, lang string, fx flatte.Effects[Stat
 func (s *State) languageMouse(m flatte.MouseEvent, fx flatte.Effects[State]) {
 	q := &s.language
 	switch {
-	case m.Button == flatte.MouseWheelUp:
-		q.top = max(q.top-wheelLines, 0)
-	case m.Button == flatte.MouseWheelDown:
-		q.top = max(min(q.top+wheelLines, len(q.hits)-languageRows), 0)
+	case q.wheel(m, len(q.hits), languageRows):
 	case m.Target == idLanguageQuery:
 		s.inputEvent(m, fx)
 	case m.Action != flatte.MousePress || m.Button != flatte.MouseLeft:

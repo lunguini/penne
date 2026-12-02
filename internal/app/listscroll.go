@@ -1,0 +1,44 @@
+package app
+
+import "github.com/lunguini/flatte"
+
+// listScroll is a list popup's selection and its first shown row, and how
+// both move: completion, quick fixes and the definition and reference
+// picker share it. Rows may outnumber items (a picker's group captions);
+// the caller maps an item to its row.
+type listScroll struct {
+	cursor int // the selected item
+	top    int // the first row shown
+}
+
+// move selects the item n away from the selection, within count items.
+func (l *listScroll) move(n, count int) {
+	if count == 0 {
+		return
+	}
+	l.cursor = min(max(l.cursor+n, 0), count-1)
+}
+
+// reveal scrolls the least that shows row among visible rows.
+func (l *listScroll) reveal(row, visible int) {
+	switch {
+	case row < l.top:
+		l.top = row
+	case row >= l.top+visible:
+		l.top = row - visible + 1
+	}
+}
+
+// wheel scrolls rows rows shown visible at a time by a wheel event (the
+// selection stays) and reports whether m was one.
+func (l *listScroll) wheel(m flatte.MouseEvent, rows, visible int) bool {
+	switch m.Button {
+	case flatte.MouseWheelUp:
+		l.top = max(l.top-wheelLines, 0)
+	case flatte.MouseWheelDown:
+		l.top = max(min(l.top+wheelLines, rows-visible), 0)
+	default:
+		return false
+	}
+	return true
+}

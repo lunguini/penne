@@ -37,16 +37,15 @@ const (
 )
 
 type branchesState struct {
-	workspace  string
-	info       vcs.BranchState
-	open       bool
-	loading    bool
-	polling    bool
-	idle       int // polls let pass outside a repository
-	query      flatui.TextField
-	input      flatui.TextField
-	cursor     int
-	top        int
+	workspace string
+	info      vcs.BranchState
+	open      bool
+	loading   bool
+	polling   bool
+	idle      int // polls let pass outside a repository
+	query     flatui.TextField
+	input     flatui.TextField
+	listScroll
 	mode       string
 	start      string
 	target     string
@@ -249,12 +248,7 @@ func (s *State) branchClamp() {
 	}
 	s.branches.cursor = min(max(s.branches.cursor, 0), len(choices)-1)
 	rows := s.branchVisibleRows()
-	if s.branches.cursor < s.branches.top {
-		s.branches.top = s.branches.cursor
-	}
-	if s.branches.cursor >= s.branches.top+rows {
-		s.branches.top = s.branches.cursor - rows + 1
-	}
+	s.branches.reveal(s.branches.cursor, rows)
 	s.branches.top = max(min(s.branches.top, len(choices)-rows), 0)
 }
 
@@ -313,13 +307,8 @@ func (s *State) branchKey(k flatte.KeyEvent, fx flatte.Effects[State]) {
 }
 
 func (s *State) branchMouse(m flatte.MouseEvent, fx flatte.Effects[State]) {
-	if m.Button == flatte.MouseWheelUp || m.Button == flatte.MouseWheelDown {
-		if m.Button == flatte.MouseWheelUp {
-			s.branches.top = max(s.branches.top-3, 0)
-		} else {
-			choices := s.branchChoices()
-			s.branches.top = min(s.branches.top+3, max(len(choices)-s.branchVisibleRows(), 0))
-		}
+	if m.Button == flatte.MouseWheelUp || m.Button == flatte.MouseWheelDown { // only then rank the choices
+		s.branches.wheel(m, len(s.branchChoices()), s.branchVisibleRows())
 		return
 	}
 	if m.Button != flatte.MouseLeft || m.Action != flatte.MousePress {

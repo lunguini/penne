@@ -1,0 +1,16 @@
+id: one-list-scroll
+language: go
+severity: error
+message: A list popup's selection and first shown row move through listScroll (internal/app/listscroll.go; move, reveal, wheel); do not keep a row in view by hand.
+note: completion, quick fixes, the definition picker and the Find window each kept their own copy, and two let the wheel through to the editor (2026-12-02).
+rule:
+  kind: assignment_statement
+  any:
+    - regex: \.top = \w[\w.]* - \w+ \+ 1$ # keeping the selection shown
+    - regex: \.top = max\([\w.]+\.top ?- ?\w+, 0\)$ # the wheel
+files:
+  - internal/app/*.go
+ignores:
+  - internal/app/listscroll.go
+  # The Find window is moving onto new Flatte pieces; it adopts listScroll then.
+  - internal/app/findwindow.go

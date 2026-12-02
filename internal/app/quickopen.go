@@ -73,12 +73,11 @@ type quickOpen struct {
 	candidates      []quickCandidate
 	catalog         quickCatalog
 
-	hits    []quickHit // file results, kept separate to preserve Quick Open ranking
-	entries []quickEntry
-	message string
-	rankedQ string // the query entries were ranked for
-	cursor  int    // index into entries
-	top     int    // first entry shown
+	hits       []quickHit // file results, kept separate to preserve Quick Open ranking
+	entries    []quickEntry
+	message    string
+	rankedQ    string // the query entries were ranked for
+	listScroll        // cursor: an index into entries; top: the first shown
 }
 
 type quickCandidate struct {
@@ -640,11 +639,7 @@ func setQuickResults(q *quickOpen, result quickRank, query, selected string, cur
 		}
 	}
 	q.top = min(max(top, 0), max(len(result.entries)-quickRows, 0))
-	if q.cursor < q.top {
-		q.top = q.cursor
-	} else if q.cursor >= q.top+quickRows {
-		q.top = q.cursor - quickRows + 1
-	}
+	q.reveal(q.cursor, quickRows)
 }
 
 // freshQuick makes results match the query before an action when Enter
@@ -714,13 +709,8 @@ func (q *quickOpen) move(n int) {
 	if len(q.entries) == 0 {
 		return
 	}
-	q.cursor = min(max(q.cursor+n, 0), len(q.entries)-1)
-	switch {
-	case q.cursor < q.top:
-		q.top = q.cursor
-	case q.cursor >= q.top+quickRows:
-		q.top = q.cursor - quickRows + 1
-	}
+	q.listScroll.move(n, len(q.entries))
+	q.reveal(q.cursor, quickRows)
 	q.rememberPendingSelection()
 }
 
@@ -825,11 +815,7 @@ func (s *State) openAgentAction(id string, fx flatte.Effects[State]) {
 func (s *State) quickMouse(m flatte.MouseEvent, fx flatte.Effects[State]) {
 	q := &s.quick
 	switch {
-	case m.Button == flatte.MouseWheelUp:
-		q.top = max(q.top-wheelLines, 0)
-		q.rememberPendingSelection()
-	case m.Button == flatte.MouseWheelDown:
-		q.top = max(min(q.top+wheelLines, len(q.entries)-quickRows), 0)
+	case q.wheel(m, len(q.entries), quickRows):
 		q.rememberPendingSelection()
 	case m.Button != flatte.MouseLeft:
 	case strings.HasPrefix(m.Target, quickRowPrefix):

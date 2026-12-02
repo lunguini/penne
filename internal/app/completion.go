@@ -54,8 +54,7 @@ type completion struct {
 	answered   bool   // an answer landed for this word
 	filtered   string // the word hits were filtered by
 	hits       []fuzzy.Hit
-	cursor     int // the selected hit
-	top        int // the first hit shown
+	listScroll // the selected hit, the first shown
 
 	// dismissed is the word Esc closed the popup on: typing it on does
 	// not open it again.
@@ -315,16 +314,8 @@ func proseFile(path, lang string) bool {
 // the rows to keep it shown.
 func (s *State) moveCompletion(n int) {
 	c := &s.completion
-	if len(c.hits) == 0 {
-		return
-	}
-	c.cursor = min(max(c.cursor+n, 0), len(c.hits)-1)
-	switch {
-	case c.cursor < c.top:
-		c.top = c.cursor
-	case c.cursor >= c.top+completionRows:
-		c.top = c.cursor - completionRows + 1
-	}
+	c.move(n, len(c.hits))
+	c.reveal(c.cursor, completionRows)
 }
 
 // typedForCompletion opens the popup as k types a word's letter or a
@@ -422,12 +413,16 @@ func sameWordEdit(t buffer.Text, p buffer.Pos, line string, cur buffer.Pos, e te
 	return editor.Replacement{From: buffer.Pos{Line: p.Line, Col: from}, To: buffer.Pos{Line: p.Line, Col: to}, Text: e.text}
 }
 
-// completionMouse closes the popup on a press anywhere else, and accepts
-// a row pressed. It reports whether the popup took the event.
+// completionMouse closes the popup on a press anywhere else, accepts a
+// row pressed and scrolls the rows by the wheel over them. It reports
+// whether the popup took the event.
 func (s *State) completionMouse(m flatte.MouseEvent, fx flatte.Effects[State]) bool {
 	c := &s.completion
 	if !c.open || m.Action != flatte.MousePress {
 		return false
+	}
+	if over := m.Target == idCompletion || strings.HasPrefix(m.Target, completionRowPrefix); over && c.wheel(m, len(c.hits), completionRows) {
+		return true
 	}
 	if i, ok := strings.CutPrefix(m.Target, completionRowPrefix); ok {
 		if n, err := strconv.Atoi(i); err == nil {

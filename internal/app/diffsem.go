@@ -39,12 +39,11 @@ type diffRowsCacheKey struct {
 }
 
 type symbolPicker struct {
-	open   bool
-	query  flatui.TextField
-	items  []diffSymbolItem
-	hits   []fuzzy.Hit
-	cursor int
-	top    int
+	open  bool
+	query flatui.TextField
+	items []diffSymbolItem
+	hits  []fuzzy.Hit
+	listScroll
 }
 
 type diffSymbolItem struct {
@@ -547,16 +546,8 @@ func (q *symbolPicker) rank() {
 }
 
 func (q *symbolPicker) move(n int) {
-	if len(q.hits) == 0 {
-		return
-	}
-	q.cursor = min(max(q.cursor+n, 0), len(q.hits)-1)
-	switch {
-	case q.cursor < q.top:
-		q.top = q.cursor
-	case q.cursor >= q.top+diffSymbolRows:
-		q.top = q.cursor - diffSymbolRows + 1
-	}
+	q.listScroll.move(n, len(q.hits))
+	q.reveal(q.cursor, diffSymbolRows)
 }
 
 func (s *State) openDiffSymbols(dv *diffView) {
@@ -616,10 +607,7 @@ func (s *State) diffSymbolsOpen() bool {
 func (s *State) diffSymbolsMouse(dv *diffView, m flatte.MouseEvent, fx flatte.Effects[State]) {
 	q := &dv.symbols
 	switch {
-	case m.Button == flatte.MouseWheelUp:
-		q.top = max(q.top-wheelLines, 0)
-	case m.Button == flatte.MouseWheelDown:
-		q.top = max(min(q.top+wheelLines, len(q.hits)-diffSymbolRows), 0)
+	case q.wheel(m, len(q.hits), diffSymbolRows):
 	case m.Target == s.id(idDiffSymbolsQuery):
 		s.inputEvent(m, fx)
 	case m.Action != flatte.MousePress || m.Button != flatte.MouseLeft:

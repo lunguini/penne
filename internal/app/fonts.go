@@ -40,11 +40,10 @@ type fontPicker struct {
 	query flatui.TextField
 	// all lists every family for a fixed-width font (monoKey), monospaced
 	// ones first; off, only those.
-	all    bool
-	items  []fontItem
-	hits   []int // items shown, in order
-	cursor int
-	top    int
+	all   bool
+	items []fontItem
+	hits  []int // items shown, in order
+	listScroll
 }
 
 // fontItem is a row: a family, or the system's font ("").
@@ -240,16 +239,8 @@ func (p *fontPicker) find(family string) {
 }
 
 func (p *fontPicker) move(n int) {
-	if len(p.hits) == 0 {
-		return
-	}
-	p.cursor = min(max(p.cursor+n, 0), len(p.hits)-1)
-	switch {
-	case p.cursor < p.top:
-		p.top = p.cursor
-	case p.cursor >= p.top+fontRows:
-		p.top = p.cursor - fontRows + 1
-	}
+	p.listScroll.move(n, len(p.hits))
+	p.reveal(p.cursor, fontRows)
 }
 
 // chooseFont makes the family under the cursor the setting's, and closes
@@ -298,10 +289,7 @@ func (s *State) fontKey(k flatte.KeyEvent, fx flatte.Effects[State]) {
 func (s *State) fontMouse(m flatte.MouseEvent, fx flatte.Effects[State]) {
 	p := &s.settings.fontPick
 	switch {
-	case m.Button == flatte.MouseWheelUp:
-		p.top = max(p.top-wheelLines, 0)
-	case m.Button == flatte.MouseWheelDown:
-		p.top = max(min(p.top+wheelLines, len(p.hits)-fontRows), 0)
+	case p.wheel(m, len(p.hits), fontRows):
 	case m.Target == idFontQuery:
 		s.inputEvent(m, fx)
 	case m.Action != flatte.MousePress || m.Button != flatte.MouseLeft:

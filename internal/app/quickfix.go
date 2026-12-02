@@ -45,16 +45,15 @@ const quickFixTimeout = 5 * time.Second
 // quickFix is the list's state, its one write site this file: the file,
 // pane and text it was asked for, and the actions.
 type quickFix struct {
-	open    bool
-	pending bool // asked; the list shows once the answer lands
-	seq     uint64
-	path    string
-	pane    int
-	version uint64 // the document's version when asked: an edit closes the list
-	caret   buffer.Pos
-	actions []fixAction
-	cursor  int // the selected action
-	top     int // the first row shown
+	open       bool
+	pending    bool // asked; the list shows once the answer lands
+	seq        uint64
+	path       string
+	pane       int
+	version    uint64 // the document's version when asked: an edit closes the list
+	caret      buffer.Pos
+	actions    []fixAction
+	listScroll // the selected action, the first row shown
 
 	forSnapshot bool // the offscreen snapshot shows the list (QuickFixesForSnapshot)
 }
@@ -305,17 +304,13 @@ func (s *State) quickFixKey(k flatte.KeyEvent, fx flatte.Effects[State]) bool {
 
 func (s *State) moveQuickFix(n int) {
 	q := &s.quickFix
-	q.cursor = min(max(q.cursor+n, 0), len(q.actions)-1)
-	switch {
-	case q.cursor < q.top:
-		q.top = q.cursor
-	case q.cursor >= q.top+quickFixRows:
-		q.top = q.cursor - quickFixRows + 1
-	}
+	q.move(n, len(q.actions))
+	q.reveal(q.cursor, quickFixRows)
 }
 
-// quickFixMouse chooses a row pressed and closes the list on a press
-// anywhere else. It reports whether the list took the event.
+// quickFixMouse chooses a row pressed, scrolls the rows by the wheel over
+// them and closes the list on a press anywhere else. It reports whether
+// the list took the event.
 func (s *State) quickFixMouse(m flatte.MouseEvent, fx flatte.Effects[State]) bool {
 	q := &s.quickFix
 	if m.Action == flatte.MousePress && m.Target == idQuickFixBulb && s.quickFixBulb() {
@@ -328,6 +323,9 @@ func (s *State) quickFixMouse(m flatte.MouseEvent, fx flatte.Effects[State]) boo
 	}
 	if !q.open || q.pending || m.Action != flatte.MousePress {
 		return false
+	}
+	if over := m.Target == idQuickFix || strings.HasPrefix(m.Target, quickFixRowPrefix); over && q.wheel(m, len(q.actions), quickFixRows) {
+		return true
 	}
 	if i, ok := strings.CutPrefix(m.Target, quickFixRowPrefix); ok {
 		if n, err := strconv.Atoi(i); err == nil {

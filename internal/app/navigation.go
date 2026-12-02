@@ -55,15 +55,14 @@ type navigationRow struct {
 }
 
 type navigationPopup struct {
-	kind    navigationKind
-	pane    int
-	anchor  buffer.Pos
-	targets []navigationTarget
-	rows    []navigationRow
-	cursor  int
-	top     int
-	total   int
-	clipped bool
+	kind       navigationKind
+	pane       int
+	anchor     buffer.Pos
+	targets    []navigationTarget
+	rows       []navigationRow
+	listScroll // cursor: a target; top: a row
+	total      int
+	clipped    bool
 }
 
 type navigationResult struct {
@@ -507,14 +506,8 @@ func (s *State) moveNavigation(delta int) {
 	if n == nil || len(n.targets) == 0 {
 		return
 	}
-	n.cursor = min(max(n.cursor+delta, 0), len(n.targets)-1)
-	row := n.rowFor(n.cursor)
-	visible := min(navigationRows, len(n.rows))
-	if row < n.top {
-		n.top = row
-	} else if row >= n.top+visible {
-		n.top = row - visible + 1
-	}
+	n.move(delta, len(n.targets))
+	n.reveal(n.rowFor(n.cursor), min(navigationRows, len(n.rows)))
 }
 
 func (n *navigationPopup) rowFor(target int) int {
@@ -531,12 +524,7 @@ func (s *State) navigationMouse(m flatte.MouseEvent, fx flatte.Effects[State]) {
 	if n == nil {
 		return
 	}
-	switch m.Button {
-	case flatte.MouseWheelUp:
-		n.top = max(n.top-wheelLines, 0)
-		return
-	case flatte.MouseWheelDown:
-		n.top = min(n.top+wheelLines, max(len(n.rows)-navigationRows, 0))
+	if n.wheel(m, len(n.rows), navigationRows) {
 		return
 	}
 	if m.Action != flatte.MousePress || m.Button != flatte.MouseLeft {
