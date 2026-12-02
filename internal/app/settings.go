@@ -500,12 +500,6 @@ func (s *State) settingsClick(m flatte.MouseEvent, fx flatte.Effects[State]) boo
 		c.Editor.MarkdownSource = !c.Editor.MarkdownSource
 	case keyWorktree:
 		c.Agents.Worktree = !c.Agents.Worktree
-	case keyDensity:
-		i, err := strconv.Atoi(option)
-		if err != nil || i < 0 || i >= len(densityOptions) {
-			return true
-		}
-		c.Appearance.Density = densityOptions[i].value
 	case keyTextSize + smallerSuffix, keyTextSize + largerSuffix, keyCodeSize + smallerSuffix, keyCodeSize + largerSuffix:
 		if st.field != "" {
 			s.commitField(fx)
@@ -755,14 +749,6 @@ func (s *State) settingsKey(k flatte.KeyEvent, fx flatte.Effects[State]) bool {
 
 func (s *State) choiceSelection(key string) (count, selected int, ok bool) {
 	switch key {
-	case keyDensity:
-		count, selected = len(densityOptions), 1
-		for i, option := range densityOptions {
-			if option.value == s.settings.cfg.Appearance.Density {
-				selected = i
-				break
-			}
-		}
 	case keyTermSpacing:
 		count, selected = len(lineSpacingOptions), -1
 		for i, option := range lineSpacingOptions {
@@ -786,7 +772,7 @@ func (s *State) choiceSelection(key string) (count, selected int, ok bool) {
 		if cur == nil {
 			return 0, 0, false
 		}
-		count, selected = len(opts), slices.IndexFunc(opts, func(o appearanceOption) bool { return o.value == *cur })
+		count, selected = len(opts), optionIndex(key, *cur, opts)
 	}
 	if selected < 0 {
 		selected = 0
@@ -819,16 +805,6 @@ func (s *State) settingDefinitions() []settingDef {
 		for i, o := range opts {
 			seg.Options = append(seg.Options, groupDigits(o))
 			if o == cur {
-				seg.Selected = i
-			}
-		}
-		return seg.Layout()
-	}
-	pick := func(key, cur string, opts []appearanceOption) layout.Node {
-		seg := kit.Segmented{ID: setPrefix + key, Selected: 1, Open: st.choiceOpen == key, Highlighted: st.choiceIndex} // unknown: regular
-		for i, o := range opts {
-			seg.Options = append(seg.Options, o.label)
-			if o.value == cur {
 				seg.Selected = i
 			}
 		}
@@ -873,7 +849,7 @@ func (s *State) settingDefinitions() []settingDef {
 		{key: keyTranslucent, group: "appearance", section: "Window", name: "Translucent sidebars", about: "The files and agents panes and the header show what is behind the window, blurred (macOS window).",
 			control: func() layout.Node { return toggle(keyTranslucent, a.Translucent) }, changed: a.Translucent, reset: func() { a.Translucent = false }},
 		{key: keyDensity, group: "appearance", section: "Window", name: "Density", about: "How much room the panes, rows and controls take (window).",
-			control: func() layout.Node { return pick(keyDensity, a.Density, densityOptions) }, changed: a.Density != "", reset: func() { a.Density = "" }},
+			control: func() layout.Node { return s.choiceOf(keyDensity) }, changed: a.Density != "", reset: func() { a.Density = "" }},
 		{key: keyFont, group: "appearance", section: "Text", name: "Interface font", about: "A font family installed on this Mac. Empty: the system font.",
 			control: func() layout.Node { return fontField(keyFont, st.font) }, changed: a.Font != "", reset: func() { a.Font = "" }},
 		{key: keyTextSize, group: "appearance", section: "Text", name: "Interface text size", about: "Menus, panes, tabs and settings. " + sizes + formatPoints(defaultTextPoints()) + " by default, window).",

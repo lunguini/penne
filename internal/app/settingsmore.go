@@ -57,14 +57,20 @@ var (
 func (s *State) choiceOf(key string) layout.Node {
 	st := &s.settings
 	cur, opts := s.optionChoice(key)
-	seg := kit.Segmented{ID: setPrefix + key, Selected: -1, Open: st.choiceOpen == key, Highlighted: st.choiceIndex}
-	for i, o := range opts {
+	seg := kit.Segmented{ID: setPrefix + key, Selected: optionIndex(key, *cur, opts), Open: st.choiceOpen == key, Highlighted: st.choiceIndex}
+	for _, o := range opts {
 		seg.Options = append(seg.Options, o.label)
-		if o.value == *cur {
-			seg.Selected = i
-		}
 	}
 	return seg.Layout()
+}
+
+// optionIndex is cur's option of choice key: -1 for a value only the file
+// has, except Density's, which the window draws as Regular.
+func optionIndex(key, cur string, opts []appearanceOption) int {
+	if i := slices.IndexFunc(opts, func(o appearanceOption) bool { return o.value == cur }); i >= 0 || key != keyDensity {
+		return i
+	}
+	return slices.IndexFunc(opts, func(o appearanceOption) bool { return o.value == "" })
 }
 
 // optionChoice is where choice key of this file keeps its value, and its
@@ -75,6 +81,8 @@ func (s *State) optionChoice(key string) (*string, []appearanceOption) {
 	switch key {
 	case keyMode:
 		return &c.Appearance.Mode, modeOptions
+	case keyDensity:
+		return &c.Appearance.Density, densityOptions
 	case keyCursor:
 		return &c.Editor.Cursor, cursorOptions
 	case keyAutoSave:

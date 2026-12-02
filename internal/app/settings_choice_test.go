@@ -158,3 +158,12 @@ func TestEveryPopupButtonOpens(t *testing.T) {
 		t.Fatalf("only %d popup buttons on the page", tried)
 	}
 }
+
+func TestUnknownDensityShowsRegular(t *testing.T) {
+	if i := optionIndex(keyDensity, "roomy", densityOptions); densityOptions[i].label != "Regular" {
+		t.Fatalf("unknown density selects %d", i)
+	}
+	if i := optionIndex(keyMode, "sepia", modeOptions); i != -1 {
+		t.Fatalf("unknown mode selects %d, want none", i)
+	}
+}
