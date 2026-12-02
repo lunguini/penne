@@ -2,7 +2,7 @@
   FILES           ╭──────────────────────────────────────────────────────────────────────────────────╮
   ▸ build         │ #main                                                                            │ sessions
   ▸ cmd           │                                                                                  │
-  ▸ docs          │ Symbols                                                                          │an agent to see
+  ▸ docs          │ SYMBOLS                                                                          │an agent to see
     .gitignore    │ ƒ main  func · cmd/demo/main.go:5                                                │its sessions in
     logo.bin      ╰──────────────────────────────────────────────────────────────────────────────────╯terminals here,
     long.txt            │                                                                  │  with its exact state.

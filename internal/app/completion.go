@@ -589,11 +589,11 @@ func (s *State) completionView(frameW int, g bool) []layout.Node {
 		word = f.doc.Tabs().DisplayCol(v.lineText(cur.Line), v.toDisp(cur.Line, cur.Col)) -
 			f.doc.Tabs().DisplayCol(v.lineText(cur.Line), v.toDisp(cur.Line, c.start.Col))
 	}
-	// The list's labels line up with the word: its border, padding and
-	// the kind's mark go before it.
+	// The list's labels line up with the word: its border, the list's
+	// inset, a row's padding and the kind's mark go before it.
 	lead := 4.0
 	if g {
-		lead = 2
+		lead = 2.5
 	}
 	x = max(x-float64(word)*h-lead, 0)
 	mark := layout.Col{NodeBase: layout.NodeBase{
@@ -613,27 +613,18 @@ func (s *State) completionView(frameW int, g bool) []layout.Node {
 		width += 2 + min(detailW, 30)
 	}
 	width = min(max(width, 24), 64, max(frameW-2, 10))
-	// The details take what the longest name leaves, in one column: a long
-	// signature is cut, never the name.
-	detailCol := max(width-(2+2+labelW+1+2), 0)
-	var rows []layout.Node
+	rows := make([]kit.ListRow, 0, end-c.top)
 	for i := c.top; i < end; i++ {
-		rows = append(rows, s.completionRow(i, detailCol))
+		rows = append(rows, s.completionRow(i))
 	}
-	kids := []layout.Node{layout.Col{Children: rows}}
-	if doc := s.completionDoc(); doc != "" { // under a hairline, inset as the rows' text is
-		gap := &layout.Spacer{NodeBase: layout.NodeBase{H: layout.Points(4)}}
-		kids = append(kids, hrule(g), gap,
-			layout.Label{NodeBase: layout.NodeBase{PadLeft: 1, PadRight: 1}, Text: doc, Style: layout.TextStyle{Role: layout.TextMeta}, Wrap: true}, gap)
-	}
-	panel := kit.Popover{ID: idCompletion, Anchor: idCompletionCaret, Width: layout.Fixed(width), Children: kids}.Layout()
+	panel := kit.Popover{ID: idCompletion, Anchor: idCompletionCaret, Width: layout.Fixed(width), Rows: rows, Footer: s.completionDoc()}.Layout()
 	return []layout.Node{mark, panel}
 }
 
 // completionRow is hit i's row, as the launcher's symbol rows are: the
-// kind's mark, neutral (colour is kept for meaning), the name in the code
-// font with the letters typed emphasized, and its detail after it.
-func (s *State) completionRow(i, detailCol int) layout.Node {
+// kind's mark, neutral (colour is kept for meaning), the name in code
+// with the letters typed emphasized, and its detail in a column after it.
+func (s *State) completionRow(i int) kit.ListRow {
 	c := &s.completion
 	h := c.hits[i]
 	it := c.items[h.Index]
@@ -641,22 +632,14 @@ func (s *State) completionRow(i, detailCol int) layout.Node {
 	if it.filter != "" && it.filter != it.label {
 		pos = nil // matched against other text than shown
 	}
-	code := s.settings.codeFamily()
 	selected := i == c.cursor
-	mark := layout.TextStyle{Color: layout.ColorSecondary, Font: code}
+	mark := layout.TextStyle{Color: layout.ColorSecondary}
 	if selected {
-		mark.Color = layout.ColorDefault
+		mark = layout.TextStyle{} // the selected title's
 	}
 	runs := []layout.Run{{Text: completionGlyph(it.kind) + " ", Style: mark}}
-	for _, r := range highlightRuns(it.label, 0, pos, layout.TextStyle{}, matchStyle()) {
-		r.Style.Font = code
-		runs = append(runs, r)
-	}
-	row := kit.ListRow{ID: completionRowPrefix + strconv.Itoa(i), Runs: runs, Selected: selected, Active: true}
-	if it.detail != "" && detailCol > 0 {
-		row.Trailing = []layout.Node{layout.Label{NodeBase: layout.NodeBase{W: layout.Fixed(detailCol)}, Text: it.detail, Style: layout.TextStyle{Role: layout.TextMeta, Font: code}, Truncate: true}}
-	}
-	return row.Layout()
+	runs = append(runs, highlightRuns(it.label, 0, pos, layout.TextStyle{}, matchStyle())...)
+	return kit.ListRow{ID: completionRowPrefix + strconv.Itoa(i), Runs: runs, Detail: it.detail, Code: true, Selected: selected, Active: true}
 }
 
 // completionDoc is the selected item's documentation, shortened.

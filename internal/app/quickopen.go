@@ -855,54 +855,29 @@ func (s *State) quickPanel(frameW int, g bool) layout.Node {
 	}
 	in.W = layout.Grow(1)
 
-	var rows []layout.Node
 	end := min(q.top+quickRows, len(q.entries))
-	group := ""
+	rows := make([]kit.ListRow, 0, max(end-q.top, 0))
 	for i := q.top; i < end; i++ {
-		entry := q.entries[i]
-		if entry.group != group {
-			rows = append(rows, quickGroupHeader(entry.group))
-			group = entry.group
+		row := quickEntryRow(i, q.entries[i], i == q.cursor, g)
+		row.Group = q.entries[i].group
+		rows = append(rows, row)
+	}
+	empty := q.message
+	if empty == "" {
+		empty = "No matching results"
+		if q.places != nil {
+			empty = "No matching files"
 		}
-		rows = append(rows, quickEntryRow(i, entry, i == q.cursor, g))
 	}
-	if len(q.entries) == 0 {
-		message := q.message
-		if message == "" {
-			message = "No matching results"
-			if q.places != nil {
-				message = "No matching files"
-			}
-		}
-		rows = append(rows, layout.Label{NodeBase: layout.NodeBase{H: layout.RowSize(), PadLeft: 1}, Text: message, Style: subtle})
-	}
-	// kit.Popover: its border band is the inset in a window, so the field
-	// and rows add none there; a terminal keeps a cell inside the border.
-	field := layout.Row{NodeBase: layout.NodeBase{H: layout.Fixed(1), PadLeft: 1, PadRight: 1}, Align: layout.AlignCenter, Children: []layout.Node{in}}
-	if g {
-		field.NodeBase = layout.NodeBase{H: layout.ControlSize(), NoPadding: true}
-	}
-	return kit.Popover{
-		ID: idQuickOpen, Anchor: idQuickAnchor, Width: pickerWidth(frameW, g),
-		Children: []layout.Node{
-			field,
-			&layout.Spacer{NodeBase: layout.NodeBase{H: layout.Points(4)}}, // a line in a terminal
-			layout.Col{Children: rows},
-		},
-	}.Layout()
+	return kit.Popover{ID: idQuickOpen, Anchor: idQuickAnchor, Width: pickerWidth(frameW, g), Field: in, Rows: rows, Empty: empty}.Layout()
 }
 
-func quickGroupHeader(title string) layout.Node {
-	return layout.Label{NodeBase: layout.NodeBase{H: layout.RowSize(), PadLeft: 1}, Text: title,
-		Style: layout.TextStyle{Role: layout.TextSubtle, Bold: true}}
-}
-
-func quickEntryRow(i int, entry quickEntry, selected, g bool) layout.Node {
+func quickEntryRow(i int, entry quickEntry, selected, g bool) kit.ListRow {
 	if entry.kind == quickEntryFile {
 		return quickRow(i, entry.file, selected, g)
 	}
 	runs := quickResultRuns(entry.text, entry.labelRunes, entry.pos)
-	return kit.ListRow{ID: quickRowPrefix + strconv.Itoa(i), Runs: runs, Selected: selected, Active: true}.Layout()
+	return kit.ListRow{ID: quickRowPrefix + strconv.Itoa(i), Runs: runs, Selected: selected, Active: true}
 }
 
 func quickResultRuns(text string, labelRunes int, pos []int) []layout.Run {
@@ -962,7 +937,7 @@ func pickerAnchor(id string, w layout.Size) layout.Node {
 
 // quickRow is a hit as a kit row (the recipe's icon, inset and selection):
 // the name and its folder as rich text, the matched letters accented.
-func quickRow(i int, h quickHit, selected, g bool) layout.Node {
+func quickRow(i int, h quickHit, selected, g bool) kit.ListRow {
 	dir, name := parentPath(h.label), baseName(h.label)
 	nameStyle, dirStyle := body, subtle
 	if h.ignored {
@@ -985,7 +960,7 @@ func quickRow(i int, h quickHit, selected, g bool) layout.Node {
 	if g { // the file's icon in a window, as the tree's rows
 		r.Icon = fileIcon(h.label)
 	}
-	return r.Layout()
+	return r
 }
 
 // highlightRuns splits text (which starts at rune offset off in the

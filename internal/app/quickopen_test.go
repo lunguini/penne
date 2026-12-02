@@ -217,7 +217,7 @@ func TestQuickOpenFindsCommandsAndRunsThem(t *testing.T) {
 	typeText(d, "Files")
 	d.Settle()
 	frame := frameText(d.Frame())
-	if !strings.Contains(frame, "Commands") || !strings.Contains(frame, "Files") || !strings.Contains(frame, s.chord(mToggleFiles)) {
+	if !strings.Contains(frame, "COMMANDS") || !strings.Contains(frame, "Files") || !strings.Contains(frame, s.chord(mToggleFiles)) {
 		t.Fatalf("command result or active shortcut missing:\n%s", frame)
 	}
 	d.Send(key(flatte.KeyEnter))
@@ -233,7 +233,7 @@ func TestQuickOpenCommandModeAndReservedSymbolPrefixes(t *testing.T) {
 	s := d.State()
 	d.Send(cmdKey('p', flatte.ModShift))
 	d.Settle()
-	if !s.quick.open || !strings.Contains(frameText(d.Frame()), "Commands") {
+	if !s.quick.open || !strings.Contains(frameText(d.Frame()), "COMMANDS") {
 		t.Fatalf("⇧⌘P did not open command mode:\n%s", frameText(d.Frame()))
 	}
 	d.Send(key(flatte.KeyEscape))
@@ -374,7 +374,7 @@ func TestQuickOpenCommandPrefixShowsOnlyCommands(t *testing.T) {
 	typeText(d, ">New Terminal")
 	d.Settle()
 	frame := frameText(d.Frame())
-	if !strings.Contains(frame, "Commands") || !strings.Contains(frame, "New Terminal") || strings.Contains(frame, "Settings  ") {
+	if !strings.Contains(frame, "COMMANDS") || !strings.Contains(frame, "New Terminal") || strings.Contains(frame, "Settings  ") {
 		t.Fatalf("> prefix should narrow results to commands:\n%s", frame)
 	}
 }
@@ -461,7 +461,7 @@ func TestQuickOpenFindsAgentSessionsAsActions(t *testing.T) {
 	d.Send(cmdKey('p'))
 	typeText(d, "Fix syntax coloring")
 	d.Settle()
-	if !strings.Contains(frameText(d.Frame()), "Actions") || !strings.Contains(frameText(d.Frame()), "Fix syntax coloring") {
+	if !strings.Contains(frameText(d.Frame()), "ACTIONS") || !strings.Contains(frameText(d.Frame()), "Fix syntax coloring") {
 		t.Fatalf("agent session action not found:\n%s", frameText(d.Frame()))
 	}
 	d.Send(key(flatte.KeyEnter))
@@ -479,7 +479,7 @@ func TestQuickOpenShowsRecentCommandsWhenEmpty(t *testing.T) {
 	d.Send(cmdKey('p'))
 	d.Settle()
 	frame := frameText(d.Frame())
-	if !strings.Contains(frame, "Recent Commands") || !strings.Contains(frame, "Agents") {
+	if !strings.Contains(frame, "RECENT COMMANDS") || !strings.Contains(frame, "Agents") {
 		t.Fatalf("empty launcher should include recent commands:\n%s", frame)
 	}
 }
