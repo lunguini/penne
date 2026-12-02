@@ -1,6 +1,7 @@
 package markdown
 
 import (
+	"bytes"
 	"regexp"
 	"strings"
 
@@ -344,13 +345,66 @@ var (
 	atxClose  = regexp.MustCompile(`[ \t]+#+[ \t]*$`)
 	setext    = regexp.MustCompile(`^ {0,3}(?:=+|-+)[ \t]*$`)
 	fenceLine = regexp.MustCompile("^ {0,3}(?:`{3,}|~{3,})[ \t]*$")
-	openFence = regexp.MustCompile("^(?: {0,3}> ?)* {0,3}(?:`{3,}|~{3,})")
+	openFence = regexp.MustCompile("^(?: {0,3}> ?)* {0,3}(`{3,}|~{3,})")
 	// ListMarker matches the marker and optional task box on a Markdown list item.
 	ListMarker  = regexp.MustCompile(`^( {0,3})(?:([-*+])|(\d{1,9})([.)]))([ \t]+)(\[[ xX]\](?:[ \t]+|$))?`)
 	quoteMark   = regexp.MustCompile(`^ {0,3}>`)
 	quotePrefix = regexp.MustCompile(`^(?: {0,3}> ?)+`)
 	rule        = regexp.MustCompile(`^ {0,3}(?:(?:\*[ \t]*){3,}|(?:_[ \t]*){3,}|(?:-[ \t]*){3,})$`)
 )
+
+// FenceInfoStart returns where an unquoted opening fence's info string
+// starts. A false result means line does not start a bare fenced block.
+func FenceInfoStart(line string) (int, bool) {
+	if quotePrefix.MatchString(line) {
+		return 0, false
+	}
+	match := openFence.FindStringSubmatchIndex(line)
+	if match == nil {
+		return 0, false
+	}
+	return match[3], true
+}
+
+// FencedCodeAt reports whether line is inside a fenced block opened on an
+// earlier line, including its closing fence. It uses the parser's fence
+// rules for indentation and blockquote prefixes.
+func FencedCodeAt(src string, line int) bool {
+	lines := strings.Split(src, "\n")
+	if line <= 0 || line >= len(lines) {
+		return false
+	}
+	var open byte
+	openN, openQuotes := 0, 0
+	for i := 0; i < line; i++ {
+		line := []byte(lines[i])
+		prefixEnd, quotes := 0, 0
+		if prefix := quotePrefix.FindIndex(line); prefix != nil {
+			prefixEnd = prefix[1]
+			quotes = bytes.Count(line[:prefixEnd], []byte(">"))
+		}
+		rest := line[prefixEnd:]
+		if open != 0 {
+			if quotes == openQuotes && fenceLine.Match(rest) {
+				match := openFence.FindSubmatchIndex(rest)
+				if match != nil && rest[match[2]] == open && match[3]-match[2] >= openN {
+					open, openN = 0, 0
+				}
+			}
+			continue
+		}
+		match := openFence.FindSubmatchIndex(line)
+		if match == nil {
+			continue
+		}
+		marker := line[match[2]:match[3]]
+		if marker[0] == '`' && bytes.IndexByte(line[match[3]:], '`') >= 0 {
+			continue
+		}
+		open, openN, openQuotes = marker[0], len(marker), quotes
+	}
+	return open != 0
+}
 
 // headingMarks records a heading's # prefix, its closing #'s, or the line
 // underlining a setext heading.

@@ -127,7 +127,7 @@ func (s *State) askCompletion(manual bool, trigger rune, fx flatte.Effects[State
 	}
 	cur := f.doc.Cursor()
 	line := f.doc.Line(cur.Line)
-	start := buffer.Pos{Line: cur.Line, Col: completionStart(f.path, f.doc.Text(), cur)}
+	start := buffer.Pos{Line: cur.Line, Col: completionStart(f.path, f.doc.Text(), cur, f.decoration())}
 	c := &s.completion
 	if !c.open || c.path != f.path || c.pane != s.pane || c.start != start {
 		*c = completion{seq: c.seq, dismissed: c.dismissed} // a new word: nothing of the last
@@ -208,7 +208,7 @@ func (s *State) completionWord() (string, bool) {
 		return "", false
 	}
 	line := f.doc.Line(cur.Line)
-	if cur.Col > len(line) || completionStart(f.path, f.doc.Text(), cur) != c.start.Col {
+	if cur.Col > len(line) || completionStart(f.path, f.doc.Text(), cur, f.decoration()) != c.start.Col {
 		return "", false
 	}
 	return line[c.start.Col:cur.Col], true
@@ -305,7 +305,7 @@ func (s *State) completionTyped() bool {
 	it := c.items[c.hits[c.cursor].Index]
 	cur := f.doc.Cursor()
 	line := f.doc.Line(cur.Line)
-	return len(it.extra) == 0 && it.edit.text == line[completionStart(f.path, f.doc.Text(), cur):cur.Col]
+	return len(it.extra) == 0 && it.edit.text == line[completionStart(f.path, f.doc.Text(), cur, f.decoration()):cur.Col]
 }
 
 // proseFile reports a file written as prose (Markdown, plain text, or one

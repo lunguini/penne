@@ -10,6 +10,7 @@ import (
 
 	"github.com/lunguini/penne/internal/buffer"
 	"github.com/lunguini/penne/internal/fuzzy"
+	"github.com/lunguini/penne/internal/livemd"
 	"github.com/lunguini/penne/internal/markdown"
 	"github.com/lunguini/penne/internal/syntax"
 )
@@ -48,13 +49,13 @@ const markdownTriggers = "(#`"
 const mdCompletionMax = 4 << 20
 
 // markdownCompletionAt is where pos stands in Markdown text t.
-func markdownCompletionAt(t buffer.Text, pos buffer.Pos) mdCompletion {
+func markdownCompletionAt(t buffer.Text, pos buffer.Pos, live *livemd.Doc) mdCompletion {
 	if pos.Line < 0 || pos.Line >= t.Lines() {
 		return mdCompletion{}
 	}
 	line := t.Line(pos.Line)
 	before := line[:min(max(pos.Col, 0), len(line))]
-	if start, ok := fenceInfoStart(before); ok && !inFence(t, pos.Line) {
+	if start, ok := fenceInfoStart(before); ok && !insideFence(t, pos.Line, live) {
 		return mdCompletion{spot: mdFence, start: start}
 	}
 	i := strings.LastIndex(before, "](")
@@ -75,8 +76,8 @@ func markdownCompletionAt(t buffer.Text, pos buffer.Pos) mdCompletion {
 // (a line up to the cursor) is a fence with only a language so far: up to
 // three spaces, three or more backticks or tildes, then a word.
 func fenceInfoStart(before string) (int, bool) {
-	_, n, at := fenceRun(before)
-	if n < 3 {
+	at, ok := markdown.FenceInfoStart(before)
+	if !ok {
 		return 0, false
 	}
 	for _, r := range before[at:] {
@@ -87,49 +88,22 @@ func fenceInfoStart(before string) (int, bool) {
 	return at, true
 }
 
-// fenceRun is a fence's marker at the start of line: its character, how
-// many there are and where they end (n 0: none).
-func fenceRun(line string) (ch byte, n, end int) {
-	i := 0
-	for i < len(line) && i < 3 && line[i] == ' ' {
-		i++
+// insideFence checks live line context first. A candidate fence line's Code
+// flag can describe its opening or closing fence, so ambiguous boundaries
+// use the Markdown model's fenced-block ranges.
+func insideFence(t buffer.Text, line int, live *livemd.Doc) bool {
+	if live != nil && line > 0 && line <= len(live.Lines) && !live.Lines[line-1].Code {
+		return false
 	}
-	if i >= len(line) || line[i] != '`' && line[i] != '~' {
-		return 0, 0, 0
-	}
-	ch = line[i]
-	j := i
-	for j < len(line) && line[j] == ch {
-		j++
-	}
-	return ch, j - i, j
-}
-
-// inFence reports whether line i of t is inside a fenced block that a
-// line before it opened.
-func inFence(t buffer.Text, i int) bool {
-	var open byte
-	openN := 0
-	for l := range i {
-		line := t.Line(l)
-		ch, n, end := fenceRun(line)
-		switch {
-		case n < 3:
-		case open == 0 && (ch == '~' || !strings.ContainsRune(line[end:], '`')):
-			open, openN = ch, n
-		case open != 0 && ch == open && n >= openN && strings.TrimSpace(line[end:]) == "":
-			open = 0
-		}
-	}
-	return open != 0
+	return markdown.FencedCodeAt(t.String(), line)
 }
 
 // completionStart is where what is completed at pos of path's text t
 // starts: in Markdown a link's target, its anchor or a fence's language,
 // else the word before pos.
-func completionStart(path string, t buffer.Text, pos buffer.Pos) int {
+func completionStart(path string, t buffer.Text, pos buffer.Pos, live *livemd.Doc) int {
 	if isMarkdown(path) {
-		if at := markdownCompletionAt(t, pos); at.spot != mdNone {
+		if at := markdownCompletionAt(t, pos, live); at.spot != mdNone {
 			return at.start
 		}
 	}
@@ -141,7 +115,7 @@ func completionStart(path string, t buffer.Text, pos buffer.Pos) int {
 // the spot's own items there, else the words fallback when asked (a
 // trigger typed elsewhere gives nothing).
 func (s *State) markdownSource(f *openFile, pos buffer.Pos) completionSource {
-	at := markdownCompletionAt(f.doc.Text(), pos)
+	at := markdownCompletionAt(f.doc.Text(), pos, f.decoration())
 	switch at.spot {
 	case mdPath:
 		dir, self := filepath.Dir(s.copyPath(f.path)), s.copyPath(f.path)

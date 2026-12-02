@@ -287,6 +287,19 @@ func TestClosingFenceBeforeABlankLine(t *testing.T) {
 
 // A span that starts its block has its opening delimiter marked too: no
 // leaf comes before it, so no gap between leaves holds it.
+func TestFencedCodeAt(t *testing.T) {
+	t.Parallel()
+	src := "outside\n```go\nbody\n```\n\n> ~~~go\n> body\n> ~~~\n    indented\n"
+	for line, want := range map[int]bool{
+		0: false, 1: false, 2: true, 3: true, 4: false,
+		5: false, 6: true, 7: true, 8: false,
+	} {
+		if got := FencedCodeAt(src, line); got != want {
+			t.Errorf("line %d is in fenced code: %v, want %v", line, got, want)
+		}
+	}
+}
+
 func TestSourceMarksASpanThatStartsTheBlock(t *testing.T) {
 	t.Parallel()
 	for _, src := range []string{"**text** after", "- **text**: after", "## *a* b", "> `c` d", "[l](u) e", "~~s~~ f", "***x*** y"} {

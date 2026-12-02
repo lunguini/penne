@@ -1,0 +1,10 @@
+id: one-markdown-fence-state
+language: go
+severity: error
+message: Use a current live Line.Code or markdown.FencedCodeAt; do not scan fence state in the app.
+rule:
+  any:
+    - pattern: func fenceRun($$$) $$$ { $$$ }
+    - pattern: for l := range i { $$$ }
+files:
+  - internal/app/completion_md.go

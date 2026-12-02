@@ -9,6 +9,8 @@ import (
 
 	"github.com/lunguini/penne/internal/buffer"
 	"github.com/lunguini/penne/internal/config"
+	"github.com/lunguini/penne/internal/livemd"
+	"github.com/lunguini/penne/internal/markdown"
 )
 
 func TestMarkdownCompletionAt(t *testing.T) {
@@ -27,6 +29,7 @@ func TestMarkdownCompletionAt(t *testing.T) {
 		"```go run",               // 10
 	})
 	end := func(line int) buffer.Pos { return buffer.Pos{Line: line, Col: len(text.Line(line))} }
+	live := livemd.New(text.String(), markdown.Parse(text.String()))
 	for _, tc := range []struct {
 		at   buffer.Pos
 		want mdCompletion
@@ -43,14 +46,17 @@ func TestMarkdownCompletionAt(t *testing.T) {
 		{end(10), mdCompletion{}},
 		{buffer.Pos{Line: 0, Col: 4}, mdCompletion{}},
 	} {
-		if got := markdownCompletionAt(text, tc.at); got != tc.want {
+		if got := markdownCompletionAt(text, tc.at, nil); got != tc.want {
 			t.Errorf("at %v: %+v, want %+v", tc.at, got, tc.want)
 		}
+		if got := markdownCompletionAt(text, tc.at, live); got != tc.want {
+			t.Errorf("live at %v: %+v, want %+v", tc.at, got, tc.want)
+		}
 	}
-	if got := completionStart("x.md", text, end(0)); got != len("See [the guide](") {
+	if got := completionStart("x.md", text, end(0), nil); got != len("See [the guide](") {
 		t.Errorf("completionStart in a link = %d", got)
 	}
-	if got := completionStart("x.txt", text, end(0)); got != len("See [the guide](docs/") {
+	if got := completionStart("x.txt", text, end(0), nil); got != len("See [the guide](docs/") {
 		t.Errorf("completionStart outside Markdown = %d (the word)", got)
 	}
 }

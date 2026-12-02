@@ -429,7 +429,7 @@ func TestDesignReviewSnapshots(t *testing.T) {
 			f.doc.SetCursor(buffer.Pos{Line: 2, Col: len(f.doc.Line(2))}, false)
 			f.doc.Insert("se")
 			cur := f.doc.Cursor()
-			s.completion = completion{open: true, path: f.path, pane: s.pane, seq: 1, start: buffer.Pos{Line: cur.Line, Col: completionStart(f.path, f.doc.Text(), cur)}, asked: cur}
+			s.completion = completion{open: true, path: f.path, pane: s.pane, seq: 1, start: buffer.Pos{Line: cur.Line, Col: completionStart(f.path, f.doc.Text(), cur, f.decoration())}, asked: cur}
 			l, err := askSources(t.Context(), s.completionSources(f.openFile, cur), completionRequest{path: f.path, text: f.doc.Text(), pos: cur, manual: true})
 			if err != nil {
 				t.Fatal(err)
