@@ -1,0 +1,8 @@
+id: settings-path-once
+language: go
+severity: error
+message: Use the settings path resolved at startup instead of calling deps.configPath during each save.
+rule:
+  pattern: path := s.deps.configPath
+files:
+  - internal/app/settingsfile.go

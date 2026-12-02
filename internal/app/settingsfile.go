@@ -87,18 +87,18 @@ func (s *State) saveSettings(fx flatte.Effects[State]) {
 		return
 	}
 	base := st.disk
-	path := s.deps.configPath
+	path := st.path
+	if path == "" {
+		s.notice = "Settings not saved: settings file path is unavailable"
+		return
+	}
 	ticket := writes.ticket()
 	st.saves++
 	flatte.Go(fx, "settings.save",
 		func(context.Context) (settingsSaved, error) {
-			p, err := path()
-			if err != nil {
-				return settingsSaved{}, err
-			}
 			var out settingsSaved
-			return out, writes.write(p, ticket, func() error {
-				r, err := readSettingsFile(p)
+			return out, writes.write(path, ticket, func() error {
+				r, err := readSettingsFile(path)
 				if err != nil {
 					return err
 				}
@@ -117,10 +117,10 @@ func (s *State) saveSettings(fx flatte.Effects[State]) {
 				if r.raw != nil && bytes.Equal(edited, r.raw) {
 					return nil // the file has it already
 				}
-				if err := config.WriteFile(p, edited); err != nil {
+				if err := config.WriteFile(path, edited); err != nil {
 					return err
 				}
-				out.stamp = workspace.StatFile(p)
+				out.stamp = workspace.StatFile(path)
 				return nil
 			})
 		},

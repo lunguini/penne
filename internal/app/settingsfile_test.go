@@ -1,7 +1,9 @@
 package app
 
 import (
+	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/lunguini/flatte"
@@ -39,6 +41,42 @@ func TestSettingChangeKeepsTheFileEditedMeanwhile(t *testing.T) {
 	}
 	if got := d.State().settings.cfg; got.Agents.Command != "codex" || !got.Appearance.Translucent {
 		t.Fatalf("Penne's settings %+v", got)
+	}
+}
+
+func TestSettingsPathIsResolvedOnce(t *testing.T) {
+	t.Parallel()
+	root := restoreRoot(t, map[string]string{"a.txt": "a\n"})
+	dir := withState(t)
+	path := freshSettings(t)
+	otherDir := t.TempDir()
+	var calls atomic.Int32
+	pathOption := func(d *deps) {
+		d.configPath = func() (string, error) {
+			switch calls.Add(1) {
+			case 1:
+				return path, nil
+			case 2:
+				return filepath.Join(otherDir, "load.json"), nil
+			default:
+				return filepath.Join(otherDir, "save.json"), nil
+			}
+		}
+	}
+	writeSettings(t, path, `{"appearance":{"theme":"gruvbox"}}`)
+	d := launch(t, root, stateAt(dir), pathOption)
+	if got := calls.Load(); got != 1 {
+		t.Fatalf("settings path resolved %d times during launch, want 1", got)
+	}
+	if d.State().settings.cfg.Appearance.Theme != "gruvbox" {
+		t.Fatalf("loaded settings from the wrong path: %+v", d.State().settings.cfg.Appearance)
+	}
+	toggleTranslucent(t, d)
+	if got := calls.Load(); got != 1 {
+		t.Fatalf("settings path resolved %d times after save, want 1", got)
+	}
+	if c, err := loadSettingsForTest(path); err != nil || !c.Appearance.Translucent {
+		t.Fatalf("save missed the resolved path: %+v", c.Appearance)
 	}
 }
 

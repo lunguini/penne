@@ -294,15 +294,14 @@ func (s *State) scrollSettings(m flatte.MouseEvent) {
 
 // loadSettings reads the settings off the loop at startup.
 func (s *State) loadSettings(fx flatte.Effects[State]) {
-	path := s.deps.configPath
-	if p, err := path(); err == nil {
+	p, pathErr := s.deps.configPath()
+	if pathErr == nil {
 		s.settings.path = p
 	}
 	flatte.Go(fx, "settings.load",
 		func(context.Context) (settingsRead, error) {
-			p, err := path()
-			if err != nil {
-				return settingsRead{}, err
+			if pathErr != nil {
+				return settingsRead{}, pathErr
 			}
 			return readSettingsFile(p)
 		},
