@@ -484,7 +484,16 @@ func paneOf(id string) (i int, base string, ok bool) {
 // the active pane's (it reports false for that, with m retargeted).
 func (s *State) paneMouse(m *flatte.MouseEvent) bool {
 	i, base, ok := paneOf(m.Target)
-	if !ok || i < 0 || i >= len(s.panes) || i == s.pane {
+	if !ok {
+		// The Settings page keeps its own IDs in any pane: a press on it
+		// makes its pane active all the same (its wheel scrolls it where it
+		// is, mouseSettings).
+		if i, on := s.settingsPaneAt(*m); on && i != s.pane && m.Action == flatte.MousePress && m.Button != flatte.MouseWheelUp && m.Button != flatte.MouseWheelDown {
+			s.activatePane(i)
+		}
+		return false
+	}
+	if i < 0 || i >= len(s.panes) || i == s.pane {
 		return false
 	}
 	if m.Button == flatte.MouseWheelUp || m.Button == flatte.MouseWheelDown {

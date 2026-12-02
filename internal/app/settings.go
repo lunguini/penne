@@ -569,14 +569,36 @@ func (s *State) settingsClick(m flatte.MouseEvent, fx flatte.Effects[State]) boo
 }
 
 func (s *State) mouseSettings(m flatte.MouseEvent, fx flatte.Effects[State]) bool {
-	if m.Button == flatte.MouseLeft && s.settingsClick(m, fx) {
-		return true
+	if m.Button == flatte.MouseWheelUp || m.Button == flatte.MouseWheelDown {
+		// Anywhere over the page's window, whatever is under the pointer
+		// (the Shortcuts' rows too), and in whichever pane it is.
+		if s.rects[idSettingsView].Contains(m.X, m.Y) && s.settingsPaneOpen() || s.settingsShown() && s.overSettings(m.Target) {
+			s.scrollSettings(m)
+			return true
+		}
+		return false
 	}
-	if s.settingsShown() && (m.Button == flatte.MouseWheelUp || m.Button == flatte.MouseWheelDown) && s.overSettings(m.Target) {
-		s.scrollSettings(m)
-		return true
+	if m.Button == flatte.MouseLeft && m.Action == flatte.MousePress && s.settingsShown() {
+		if _, on := s.settingsPaneAt(m); on {
+			s.focus.Select(int(PaneEditor)) // as a press in a file's text gives it the keyboard
+		}
 	}
-	return false
+	return m.Button == flatte.MouseLeft && s.settingsClick(m, fx)
+}
+
+// settingsPaneAt is the pane whose Settings page is under the pointer.
+func (s *State) settingsPaneAt(m flatte.MouseEvent) (int, bool) {
+	for i := range s.panes {
+		if s.panes[i].shownPath() == settingsTab && s.rects[s.paneLayoutID(i, idEditorBody)].Contains(m.X, m.Y) {
+			return i, true
+		}
+	}
+	return 0, false
+}
+
+// settingsPaneOpen reports whether a pane shows the Settings page.
+func (s *State) settingsPaneOpen() bool {
+	return slices.ContainsFunc(s.panes, func(p paneState) bool { return p.shownPath() == settingsTab })
 }
 
 func (st *settingsState) fieldOf(key string) *flatui.TextField {
