@@ -29,6 +29,7 @@ const (
 	mSelectAll         = "edit.selectAll"
 	mFind              = "edit.find"
 	mFindInFiles       = "edit.findInFiles"
+	mReplaceInFiles    = "edit.replaceInFiles"
 	mReplace           = "edit.replace"
 	mFindNext          = "edit.findNext"
 	mFindPrev          = "edit.findPrev"
@@ -127,6 +128,7 @@ var commands = []command{
 	{id: mFind, label: "Find…", keys: []string{"cmd+f", "ctrl+f"}},
 	{id: mReplace, label: "Replace…", keys: []string{"cmd+alt+f", "ctrl+alt+f"}},
 	{id: mFindInFiles, label: "Find in Files…", keys: []string{"cmd+shift+f", "ctrl+shift+f"}},
+	{id: mReplaceInFiles, label: "Replace in Files…", keys: []string{"cmd+shift+h", "ctrl+shift+h"}},
 	{id: mFindNext, label: "Find Next", keys: []string{"cmd+g", "ctrl+g", "f3"}},
 	{id: mFindPrev, label: "Find Previous", keys: []string{"cmd+shift+g", "ctrl+shift+g", "shift+f3"}},
 	{id: mNextMatch, label: "Add Next Occurrence", keys: []string{"alt+j"}},
@@ -248,6 +250,7 @@ var presets = []preset{
 	{id: "intellij", label: "IntelliJ IDEA (macOS)", chords: map[string][]string{
 		mCommandPalette: {"cmd+shift+a", "ctrl+shift+a"},
 		mReplace:        {"cmd+r", "ctrl+r"},
+		mReplaceInFiles: {"cmd+shift+r", "ctrl+shift+r"},
 		mGoToFile:       {"cmd+shift+o", "ctrl+shift+o"},
 		mOpenFolder:     {"cmd+alt+o", "ctrl+alt+o"},
 		mFindNext:       {"cmd+g", "f3"}, // ⌃G adds the next occurrence

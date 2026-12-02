@@ -220,10 +220,16 @@ func isASCII(s string) bool {
 // Replacement is what replacing m with repl inserts: repl itself, or for a
 // regex search repl with $1, ${name} expanded from the match.
 func (s *Searcher) Replacement(t buffer.Text, m Match, repl string) string {
+	return s.ReplacementIn(t.Line(m.From.Line), m, repl)
+}
+
+// ReplacementIn is Replacement for m found in line (the text of its line):
+// a match kept apart from its text (a Find in Files hit) expands from it.
+func (s *Searcher) ReplacementIn(line string, m Match, repl string) string {
 	if s.re == nil || !s.regex || m.sub == nil {
 		return repl
 	}
-	return string(s.re.ExpandString(nil, repl, t.Line(m.From.Line), m.sub))
+	return string(s.re.ExpandString(nil, repl, line, m.sub))
 }
 
 // At is the index of the first match at or after p, wrapping to 0; -1 when

@@ -54,7 +54,7 @@ func hitTexts(s *State) []string {
 	var out []string
 	for _, r := range s.search.rows {
 		if r.kind == searchHit {
-			out = append(out, r.path+":"+strconv.Itoa(r.hit.Line+1))
+			out = append(out, r.path+":"+strconv.Itoa(r.hit.Match.From.Line+1))
 		}
 	}
 	return out
@@ -122,6 +122,7 @@ func TestFindInFilesSearchesEveryFolder(t *testing.T) {
 		t.Fatalf("matching case: %v", got)
 	}
 	// The globs narrow it: only lib's, then none of *.go.
+	d.Send(key(flatte.KeyTab)) // past the replace field
 	d.Send(key(flatte.KeyTab))
 	typeSearch(d, "serve.go")
 	if got := hitTexts(s); len(got) != 2 || !strings.HasPrefix(got[0], lib) {

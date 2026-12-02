@@ -3,6 +3,7 @@ package workspace
 import (
 	"context"
 	"errors"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
@@ -182,6 +183,11 @@ func StatFile(path string) FileStamp {
 		}
 		return FileStamp{}
 	}
+	return StampOf(info)
+}
+
+// StampOf is the stamp of what info describes (a stat of an open file).
+func StampOf(info fs.FileInfo) FileStamp {
 	return FileStamp{Exists: true, Dir: info.IsDir(), ModTime: info.ModTime().UnixNano(), Size: info.Size()}
 }
 

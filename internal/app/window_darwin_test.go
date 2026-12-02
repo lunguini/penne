@@ -13,6 +13,7 @@ import (
 
 	"github.com/lunguini/penne/internal/agent"
 	"github.com/lunguini/penne/internal/buffer"
+	"github.com/lunguini/penne/internal/editor"
 	"github.com/lunguini/penne/internal/term"
 )
 
@@ -229,6 +230,15 @@ func TestDesignReviewSnapshots(t *testing.T) {
 		}},
 		{"files-agent", filesAgentSurface},
 		{"find-in-files", findSurface},
+		{"find-in-files-replace", func(t *testing.T) *State {
+			s := findSurface(t)
+			sr := &s.search
+			sr.searcher, _ = editor.NewSearcher("tabs", sr.opts)
+			sr.repl.InsertText("panes")
+			sr.replacing, sr.field = true, idSearchReplace
+			s.toggleExcluded(len(sr.rows) - 1)
+			return s
+		}},
 		{"files-agent-narrow", func(t *testing.T) *State {
 			s := filesAgentSurface(t)
 			s.setNarrow(true)

@@ -11,6 +11,7 @@ import (
 	"github.com/lunguini/penne/internal/buffer"
 	"github.com/lunguini/penne/internal/editor"
 	"github.com/lunguini/penne/internal/testwait"
+	"github.com/lunguini/penne/internal/workspace"
 )
 
 // tree writes files under a new folder and lists them as Run takes them.
@@ -58,7 +59,7 @@ func TestRunFindsMatchesWithPreviews(t *testing.T) {
 	var got []string
 	for _, r := range results {
 		for _, h := range r.Hits {
-			got = append(got, r.File.Rel+":"+string(rune('0'+h.Line))+":"+h.Preview[h.PFrom:h.PTo])
+			got = append(got, r.File.Rel+":"+string(rune('0'+h.Match.From.Line))+":"+h.Preview[h.PFrom:h.PTo])
 		}
 	}
 	want := []string{"deep/x/y.go:0:handler", "main.go:2:handler", "main.go:3:Handler", "main.go:3:handler", "vendor/lib.go:0:handler"}
@@ -75,8 +76,8 @@ func TestRunFindsMatchesWithPreviews(t *testing.T) {
 				t.Errorf("%s: preview %q not trimmed", r.File.Rel, h.Preview)
 			}
 		}
-		if r.File.Rel == "main.go" && (r.Hits[0].From != 6 || r.Hits[0].To != 13) {
-			t.Errorf("main.go's first hit at %d..%d of its line", r.Hits[0].From, r.Hits[0].To)
+		if r.File.Rel == "main.go" && (r.Hits[0].Match.From.Col != 6 || r.Hits[0].Match.To.Col != 13) {
+			t.Errorf("main.go's first hit at %v..%v", r.Hits[0].Match.From, r.Hits[0].Match.To)
 		}
 	}
 }
@@ -148,7 +149,7 @@ func TestRunSearchesUnsavedText(t *testing.T) {
 	text := buffer.New([]string{"new handler"})
 	files[0].Text = &text
 	rs, _ := collect(t, files, Query{Text: "handler"}, 10)
-	if len(rs) != 1 || rs[0].Hits[0].Line != 0 {
+	if len(rs) != 1 || rs[0].Hits[0].Match.From.Line != 0 || rs[0].Stamp != (workspace.FileStamp{}) {
 		t.Fatalf("results %+v", rs)
 	}
 }
@@ -195,5 +196,52 @@ func TestPreviewKeepsTheMatchInView(t *testing.T) {
 	from = strings.LastIndex(short, "tabs")
 	if p, a, b := preview(short, from, from+4); p[a:b] != "tabs" || a > previewLead+len("…") || !strings.HasPrefix(p, "…") {
 		t.Fatalf("late match preview %q [%d:%d]", p, a, b)
+	}
+}
+
+// A hit keeps its match and its line, so a replacement expands its regex
+// groups later; a result read from disk carries the file's stamp as read.
+func TestRunKeepsMatchesForReplacing(t *testing.T) {
+	t.Parallel()
+	files := tree(t, "a", map[string]string{"a.go": "x := oldName(1)\n"})
+	q := Query{Text: `old(\w+)`, Options: editor.SearchOptions{Regex: true}}
+	rs, _ := collect(t, files, q, 10)
+	if len(rs) != 1 || len(rs[0].Hits) != 1 {
+		t.Fatalf("results %+v", rs)
+	}
+	h := rs[0].Hits[0]
+	searcher, err := editor.NewSearcher(q.Text, q.Options)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if h.Text != "x := oldName(1)" || h.Match.From.Col != 5 {
+		t.Fatalf("hit %+v", h)
+	}
+	if got := searcher.ReplacementIn(h.Text, h.Match, "new$1"); got != "newName" {
+		t.Fatalf("replacement %q", got)
+	}
+	if rs[0].Stamp != workspace.StatFile(files[0].Path) || !rs[0].Stamp.File() {
+		t.Fatalf("stamp %+v, now %+v", rs[0].Stamp, workspace.StatFile(files[0].Path))
+	}
+}
+
+// Locate finds hits where they still are in a text and expands their
+// replacements; a hit whose line changed since is left out. Replace puts
+// the replacements in, the line's later hits staying where Locate found
+// them.
+func TestLocateAndReplace(t *testing.T) {
+	t.Parallel()
+	files := tree(t, "a", map[string]string{"a.go": "oldA oldB\nkeep oldC\n"})
+	q := Query{Text: `old(\w)`, Options: editor.SearchOptions{Regex: true}}
+	rs, _ := collect(t, files, q, 10)
+	searcher, _ := editor.NewSearcher(q.Text, q.Options)
+	hits := rs[0].Hits
+	text := buffer.New([]string{"oldA oldB", "kept oldC"}) // line 2 changed: oldC moved
+	ms, reps := Locate(searcher, text, hits, "new$1")
+	if len(ms) != 2 || !slices.Equal(reps, []string{"newA", "newB"}) {
+		t.Fatalf("located %v, %v", ms, reps)
+	}
+	if got := Replace(text, ms, reps).String(); got != "newA newB\nkept oldC" {
+		t.Fatalf("replaced %q", got)
 	}
 }

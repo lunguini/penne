@@ -126,7 +126,7 @@ func (s *State) paneInputAt(id string) *flatui.TextField {
 		if s.focused() == PaneOutline && s.outline.filterFocused {
 			return &s.outline.filter
 		}
-	case idSearchQuery, idSearchInclude, idSearchExclude:
+	case idSearchQuery, idSearchReplace, idSearchInclude, idSearchExclude:
 		if !s.hideSearch {
 			return s.searchField(id)
 		}
@@ -158,9 +158,10 @@ func (s *State) focusInput(id string, fx flatte.Effects[State]) {
 	case idOutlineFilter:
 		s.focus.Select(int(PaneOutline))
 		s.outline.filterFocused = true
-	case idSearchQuery, idSearchInclude, idSearchExclude:
+	case idSearchQuery, idSearchReplace, idSearchInclude, idSearchExclude:
 		s.focus.Select(int(PaneSearch))
 		s.search.field = id
+		s.search.replacing = s.search.replacing || id == idSearchReplace
 	case idFindQuery, idFindReplace:
 		s.focus.Select(int(PaneEditor))
 		s.find.focused, s.find.at = true, id

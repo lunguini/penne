@@ -10,6 +10,7 @@ import (
 	"context"
 	"errors"
 	"io"
+	"math"
 	"os"
 	"strings"
 	"time"
@@ -55,18 +56,23 @@ type Query struct {
 	Include, Exclude []string
 }
 
-// Hit is one match: its line (0-based) and bytes in that line, and the
-// line's preview, trimmed, with the match's bytes in it.
+// Hit is one match (its line, 0-based, and bytes in that line), the
+// line's text (a replacement expands the match's groups from it:
+// editor.Searcher.ReplacementIn), and the line's preview, trimmed, with the
+// match's bytes in it.
 type Hit struct {
-	Line, From, To int
-	Preview        string
-	PFrom, PTo     int
+	Match      editor.Match
+	Text       string
+	Preview    string
+	PFrom, PTo int
 }
 
-// Result is a file's hits, in order.
+// Result is a file's hits, in order, and, for a file read from disk, its
+// stamp as it was read (a replacement checks it has not changed since).
 type Result struct {
-	File File
-	Hits []Hit
+	File  File
+	Hits  []Hit
+	Stamp workspace.FileStamp
 }
 
 // Batch is what a search found since its last batch. The last one has
@@ -100,7 +106,7 @@ func Run(ctx context.Context, files []File, q Query, limit int, emit func(Batch)
 		if len(q.Include) > 0 && !workspace.MatchUnder(q.Include, f.Rel) || workspace.MatchUnder(q.Exclude, f.Rel) {
 			continue
 		}
-		text, ok := read(f)
+		text, stamp, ok := read(f)
 		if !ok {
 			b.Skipped++
 			continue
@@ -108,11 +114,11 @@ func Run(ctx context.Context, files []File, q Query, limit int, emit func(Batch)
 		b.Searched++
 		ms, truncated := searcher.FindAll(text, limit-hits)
 		if len(ms) > 0 {
-			r := Result{File: f, Hits: make([]Hit, len(ms))}
+			r := Result{File: f, Hits: make([]Hit, len(ms)), Stamp: stamp}
 			for i, m := range ms {
 				line := text.Line(m.From.Line)
 				p, a, z := preview(line, m.From.Col, m.To.Col)
-				r.Hits[i] = Hit{Line: m.From.Line, From: m.From.Col, To: m.To.Col, Preview: p, PFrom: a, PTo: z}
+				r.Hits[i] = Hit{Match: m, Text: line, Preview: p, PFrom: a, PTo: z}
 			}
 			r.File.Text = nil // the snapshot stays with the caller
 			b.Results = append(b.Results, r)
@@ -135,28 +141,30 @@ func Run(ctx context.Context, files []File, q Query, limit int, emit func(Batch)
 }
 
 // read is f's text: its unsaved one, else the disk's when it is text
-// (workspace.Parse's rule) and not over MaxFileBytes.
-func read(f File) (buffer.Text, bool) {
+// (workspace.Parse's rule) and not over MaxFileBytes, with its stamp
+// before reading (a write meanwhile shows as a change).
+func read(f File) (buffer.Text, workspace.FileStamp, bool) {
 	if f.Text != nil {
-		return *f.Text, true
+		return *f.Text, workspace.FileStamp{}, true
 	}
 	fh, err := os.Open(f.Path)
 	if err != nil {
-		return buffer.Text{}, false
+		return buffer.Text{}, workspace.FileStamp{}, false
 	}
 	defer fh.Close()
-	if fi, err := fh.Stat(); err != nil || !fi.Mode().IsRegular() || fi.Size() > MaxFileBytes {
-		return buffer.Text{}, false
+	fi, err := fh.Stat()
+	if err != nil || !fi.Mode().IsRegular() || fi.Size() > MaxFileBytes {
+		return buffer.Text{}, workspace.FileStamp{}, false
 	}
 	data, err := io.ReadAll(io.LimitReader(fh, MaxFileBytes+1))
 	if err != nil || len(data) > MaxFileBytes {
-		return buffer.Text{}, false
+		return buffer.Text{}, workspace.FileStamp{}, false
 	}
 	parsed, err := workspace.Parse(f.Rel, data)
 	if errors.Is(err, workspace.ErrBinary) || err != nil {
-		return buffer.Text{}, false
+		return buffer.Text{}, workspace.FileStamp{}, false
 	}
-	return buffer.New(parsed.Lines), true
+	return buffer.New(parsed.Lines), workspace.StampOf(fi), true
 }
 
 // preview is line with its leading space trimmed and cut to at most
@@ -189,4 +197,44 @@ func runeStart(s string, i int) int {
 		i--
 	}
 	return i
+}
+
+// Locate is the matches of hits still where they were found in t (a hit
+// whose line changed since is left out, its match gone or moved), in
+// order, with what replacing each with repl inserts (regex groups
+// expanded: editor.Searcher.ReplacementIn). searcher is the query's.
+func Locate(searcher *editor.Searcher, t buffer.Text, hits []Hit, repl string) ([]editor.Match, []string) {
+	var ms []editor.Match
+	var reps []string
+	line, found := -1, []editor.Match(nil)
+	for _, h := range hits {
+		l := h.Match.From.Line
+		if l >= t.Lines() {
+			continue
+		}
+		if l != line { // a match never spans lines, so its line alone says
+			line, found = l, nil
+			if t.Line(l) == h.Text {
+				found, _ = searcher.FindAll(buffer.New([]string{h.Text}), math.MaxInt)
+			}
+		}
+		for _, m := range found {
+			if m.From.Col == h.Match.From.Col && m.To.Col == h.Match.To.Col {
+				m.From.Line, m.To.Line = l, l
+				ms = append(ms, m)
+				reps = append(reps, searcher.ReplacementIn(h.Text, m, repl))
+				break
+			}
+		}
+	}
+	return ms, reps
+}
+
+// Replace is t with each of ms (in order, not overlapping) replaced by
+// reps' text.
+func Replace(t buffer.Text, ms []editor.Match, reps []string) buffer.Text {
+	for i := len(ms) - 1; i >= 0; i-- { // from the end, so the earlier places hold
+		t, _ = t.Replace(ms[i].From, ms[i].To, reps[i])
+	}
+	return t
 }

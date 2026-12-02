@@ -290,6 +290,8 @@ func (s *State) menu(id string, fx flatte.Effects[State]) {
 		s.save(fx)
 	case mFindInFiles:
 		s.openSearch(fx)
+	case mReplaceInFiles:
+		s.openReplaceInFiles(fx)
 	case mFind:
 		if s.settingsShown() { // the settings' search
 			s.focusSettingsSearch(fx)
