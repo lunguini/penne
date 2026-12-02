@@ -125,6 +125,10 @@ func (s *State) requestCloseTab(i int, fx flatte.Effects[State]) {
 	}
 	path := s.activeTabs()[i].path
 	f, ok := s.files[path]
+	if _, kept := s.restore.unsaved[path]; kept && (!ok || !f.ready()) {
+		s.requestDropKept(path, fx)
+		return
+	}
 	if !ok || !f.ready() || !f.doc.Dirty() {
 		s.closeTab(path, fx)
 		return
@@ -152,6 +156,28 @@ func (s *State) requestCloseTab(i int, fx flatte.Effects[State]) {
 			delete(s.files, path)
 			s.closeTab(path, fx)
 		}
+	})
+}
+
+// requestDropKept closes the tab of edits kept from the last session that
+// are not in a buffer (their file does not load, or not yet), asking
+// first: closed, they are gone for good.
+func (s *State) requestDropKept(path string, fx flatte.Effects[State]) {
+	if s.confirmingQuit {
+		return
+	}
+	s.confirmingQuit = true
+	flatte.Alert(fx, "tab.dropKept", flatte.AlertDialog{
+		Title:   "Discard the unsaved changes to " + baseName(path) + "?",
+		Message: "They were kept from the last session but could not be restored. Closing the tab discards them.",
+		Buttons: []string{"Discard", "Cancel"},
+	}, func(s *State, button int, err error) {
+		s.confirmingQuit = false
+		if err != nil || button != 0 {
+			return
+		}
+		delete(s.restore.unsaved, path)
+		s.closeTab(path, fx)
 	})
 }
 

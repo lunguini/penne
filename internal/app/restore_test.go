@@ -523,3 +523,38 @@ func TestRestoredEditsKeepOtherLinesEndings(t *testing.T) {
 		t.Fatalf("saved %q", b)
 	}
 }
+
+// TestClosingAKeptDraftThatCannotLoadAsksAndDropsIt: closing the tab of
+// edits kept for a file that no longer loads asks first; discarded, they
+// do not come back at the next launch.
+func TestClosingAKeptDraftThatCannotLoadAsksAndDropsIt(t *testing.T) {
+	t.Parallel()
+	dir := withState(t)
+	root := restoreRoot(t, map[string]string{"a.txt": "a\x00\n"})
+	kept := keptState(t, dir, root)
+	d := launch(t, root, stateAt(dir))
+	if s := d.State(); s.tabIndex("a.txt") < 0 || !strings.Contains(s.notice, "a.txt are kept") {
+		t.Fatalf("tabs %q, notice %q", tabPaths(s), s.notice)
+	}
+	d.Send(flatte.MenuEvent{ID: mCloseTab})
+	dlg, ok := d.Dialog()
+	if !ok || dlg.Alert == nil || !strings.Contains(dlg.Alert.Title, "a.txt") {
+		t.Fatalf("closing the draft's tab did not ask: %+v", dlg.Alert)
+	}
+	d.Answer(flatte.DialogResult{Button: 1}) // Cancel
+	d.Settle()
+	if d.State().tabIndex("a.txt") < 0 {
+		t.Fatal("Cancel closed the tab")
+	}
+	d.Send(flatte.MenuEvent{ID: mCloseTab})
+	d.Answer(flatte.DialogResult{Button: 0}) // Discard
+	d.Settle()
+	d.Send(flatte.QuitRequest{})
+	if !d.Quit() || kept() != "" {
+		t.Fatalf("quit %v, kept %q after discarding", d.Quit(), kept())
+	}
+	d = launch(t, root, stateAt(dir))
+	if s := d.State(); s.tabIndex("a.txt") >= 0 || strings.Contains(s.notice, "a.txt") {
+		t.Fatalf("the discarded draft came back: tabs %q, notice %q", tabPaths(s), s.notice)
+	}
+}
