@@ -239,8 +239,9 @@ func Path() (string, error) {
 	return filepath.Join(dir, "Penne", "settings.json"), nil
 }
 
-// Load reads the settings at path; a missing file is the defaults. A file
-// that is not valid settings is an error, with the defaults.
+// Load reads the settings at path (Parse); a missing file is the
+// defaults. A file that is not valid settings is an error, with the
+// defaults.
 func Load(path string) (Settings, error) {
 	var s Settings
 	b, err := os.ReadFile(path)
@@ -250,10 +251,8 @@ func Load(path string) (Settings, error) {
 	if err != nil {
 		return s, err
 	}
-	if err := json.Unmarshal(b, &s); err != nil {
-		return Settings{}, err
-	}
-	return s, nil
+	s, _, err = Parse(b)
+	return s, err
 }
 
 // Save writes s to path, atomically (a rename), creating its directory.

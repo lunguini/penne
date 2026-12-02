@@ -297,6 +297,7 @@ func Init(s *State, fx flatte.Effects[State]) {
 	s.loadSettings(fx)
 	s.startAgents(fx)
 	s.watchDisk(fx)
+	s.watchSettings(fx)
 	s.watchBranches(fx)
 	s.watchTree(fx)
 	s.watchGitStatus(fx)

@@ -1,0 +1,143 @@
+package app
+
+import (
+	"os"
+	"strings"
+	"testing"
+
+	"github.com/lunguini/flatte"
+	"github.com/lunguini/flatte/flatest"
+
+	"github.com/lunguini/penne/internal/config"
+)
+
+// writeSettings writes the settings file as a person would, by hand.
+func writeSettings(t *testing.T, path, text string) {
+	t.Helper()
+	if err := os.WriteFile(path, []byte(text), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// toggleTranslucent opens Settings and flips Appearance's first switch.
+func toggleTranslucent(t *testing.T, d *flatest.Driver[State]) {
+	t.Helper()
+	if !d.State().settingsShown() {
+		d.Send(cmdKey(','))
+		d.Resize(120, 50)
+	}
+	nth(t, d, "[○ ]", 0)
+	d.Settle()
+}
+
+// A setting changed in Penne lands on the file as it is now: what was
+// written in it by hand since Penne read it stays, and Penne takes it too.
+func TestSettingChangeKeepsTheFileEditedMeanwhile(t *testing.T) {
+	t.Parallel()
+	path := freshSettings(t)
+	writeSettings(t, path, `{"editor": {"tabWidth": 8, "softWrap": true}}`)
+	d, _ := editing(t, "long.txt", settingsAt(path))
+	if s := d.State(); s.settings.cfg.Editor.TabWidth != 8 {
+		t.Fatalf("not loaded: %+v", s.settings.cfg.Editor)
+	}
+	writeSettings(t, path, `{"editor": {"tabWidth": 8, "softWrap": true}, "agents": {"command": "codex"}}`)
+	toggleTranslucent(t, d)
+	c, err := config.Load(path)
+	if err != nil || !c.Appearance.Translucent || c.Editor.TabWidth != 8 || !c.Editor.SoftWrap || c.Agents.Command != "codex" {
+		t.Fatalf("file %s (%v)", readFile(t, "", path), err)
+	}
+	if got := d.State().settings.cfg; got.Agents.Command != "codex" || !got.Appearance.Translucent {
+		t.Fatalf("Penne's settings %+v", got)
+	}
+}
+
+// Comments are read past; a file with comments is never rewritten (they
+// would be lost): the change holds until Penne quits, and the page and a
+// notice say so.
+func TestSettingsFileWithCommentsIsReadAndNotRewritten(t *testing.T) {
+	t.Parallel()
+	path := freshSettings(t)
+	src := "{\n  // wide tabs\n  \"editor\": {\"tabWidth\": 8},\n}\n"
+	writeSettings(t, path, src)
+	d, _ := editing(t, "long.txt", settingsAt(path))
+	s := d.State()
+	if s.settings.cfg.Editor.TabWidth != 8 || strings.Contains(s.notice, "not read") {
+		t.Fatalf("not loaded: %+v %q", s.settings.cfg.Editor, s.notice)
+	}
+	toggleTranslucent(t, d)
+	if got := readFile(t, "", path); got != src {
+		t.Fatalf("rewritten:\n%s", got)
+	}
+	if !s.settings.cfg.Appearance.Translucent || !strings.Contains(s.notice, "comments") {
+		t.Fatalf("translucent %v notice %q", s.settings.cfg.Appearance.Translucent, s.notice)
+	}
+	if !strings.Contains(frameText(d.Frame()), "Not saved") {
+		t.Fatalf("the page does not say so:\n%s", frameText(d.Frame()))
+	}
+}
+
+// A file that does not parse is never written over: the change is kept
+// in memory, and once the file is fixed it is read again, the change
+// still on top, and the next change saves both.
+func TestUnparsableSettingsFileIsNotWrittenOver(t *testing.T) {
+	t.Parallel()
+	path := freshSettings(t)
+	bad := "{\"editor\": {\"tabWidth\": 8\n"
+	writeSettings(t, path, bad)
+	d, _ := editing(t, "long.txt", settingsAt(path))
+	s := d.State()
+	if s.settings.fileErr == "" {
+		t.Fatal("the file's error is not kept")
+	}
+	toggleTranslucent(t, d)
+	if got := readFile(t, "", path); got != bad {
+		t.Fatalf("written over:\n%s", got)
+	}
+	if !s.settings.cfg.Appearance.Translucent || !strings.Contains(s.notice, "error") || !strings.Contains(s.notice, "settings.json") {
+		t.Fatalf("translucent %v notice %q", s.settings.cfg.Appearance.Translucent, s.notice)
+	}
+	writeSettings(t, path, `{"editor": {"tabWidth": 8}}`)
+	tick(d)
+	if c := s.settings.cfg; c.Editor.TabWidth != 8 || !c.Appearance.Translucent || s.settings.fileErr != "" {
+		t.Fatalf("fixed file: %+v (error %q)", c, s.settings.fileErr)
+	}
+	clickText(t, d, "Compact", treeCols, 0, flatte.MouseLeft, 1) // the next change saves both
+	d.Settle()
+	c, err := config.Load(path)
+	if err != nil || c.Editor.TabWidth != 8 || !c.Appearance.Translucent || c.Appearance.Density != config.DensityCompact {
+		t.Fatalf("file %s (%v)", readFile(t, "", path), err)
+	}
+}
+
+// The file changed on disk, or saved in Penne's own editor, applies at
+// once.
+func TestSettingsFileChangesApplyLive(t *testing.T) {
+	t.Parallel()
+	path := freshSettings(t)
+	writeSettings(t, path, `{"editor": {"tabWidth": 8}}`)
+	d, _ := editing(t, "long.txt", settingsAt(path))
+	s := d.State()
+	writeSettings(t, path, `{"editor": {"tabWidth": 8, "softWrap": true}}`)
+	tick(d)
+	if !s.settings.cfg.Editor.SoftWrap {
+		t.Fatal("an edit on disk did not apply")
+	}
+	// In Penne: open it from the Settings page, replace it, save.
+	d.Send(cmdKey(','))
+	d.Resize(120, 50)
+	clickText(t, d, "Open settings", treeCols, 0, flatte.MouseLeft, 1)
+	d.Settle()
+	if realPath(s.currentFile().path) != realPath(path) {
+		t.Fatalf("shown %q", s.currentFile().path)
+	}
+	d.Send(cmdKey('a'))
+	typeText(d, `{"editor": {"tabWidth": 3}}`)
+	d.Send(cmdKey('s'))
+	d.Settle()
+	if got := readFile(t, "", path); got != `{"editor": {"tabWidth": 3}}` {
+		t.Fatalf("file %q", got)
+	}
+	if c := s.settings.cfg.Editor; c.TabWidth != 3 || c.SoftWrap {
+		t.Fatalf("saved in the editor: %+v", c)
+	}
+}

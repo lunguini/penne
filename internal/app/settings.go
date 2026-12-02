@@ -16,6 +16,7 @@ import (
 
 	"github.com/lunguini/penne/internal/config"
 	"github.com/lunguini/penne/internal/syntax"
+	"github.com/lunguini/penne/internal/workspace"
 )
 
 // settingsTab is the Settings page's tab "path": no file can have it.
@@ -96,9 +97,20 @@ const (
 // settingsState is the settings and the page's own state: its text
 // fields, and which one has focus ("": none).
 type settingsState struct {
-	cfg        config.Settings
-	path       string // the settings file, for the page ("" unknown)
-	shell, cmd flatui.TextField
+	cfg  config.Settings
+	path string // the settings file, for the page ("" unknown)
+	// disk is the file's settings as Penne last read or wrote them, and
+	// stamp the file then: a change is merged onto the file as it is now
+	// (settingsfile.go). fileErr is why the file is not written ("": it
+	// is), and saves the writes on their way.
+	disk    config.Settings
+	stamp   workspace.FileStamp
+	fileErr string
+	saves   int
+	// loaded: the file was read at startup; checking: it is being read
+	// again.
+	loaded, checking bool
+	shell, cmd       flatui.TextField
 	// size and codeSize are the text sizes in points; font and codeFont
 	// the families.
 	size, codeSize, font, codeFont flatui.TextField
@@ -287,28 +299,29 @@ func (s *State) loadSettings(fx flatte.Effects[State]) {
 		s.settings.path = p
 	}
 	flatte.Go(fx, "settings.load",
-		func(context.Context) (config.Settings, error) {
+		func(context.Context) (settingsRead, error) {
 			p, err := path()
 			if err != nil {
-				return config.Settings{}, err
+				return settingsRead{}, err
 			}
-			return config.Load(p)
+			return readSettingsFile(p)
 		},
-		func(s *State, c config.Settings, err error) {
+		func(s *State, r settingsRead, err error) {
+			st := &s.settings
+			if err == nil {
+				err = r.bad
+			}
 			if err != nil {
 				s.notice = "Settings file not read (using defaults): " + err.Error()
 			}
-			s.applySettings(c)
+			st.disk, st.stamp, st.fileErr, st.loaded = r.cfg, r.stamp, r.unwritable(), true
+			s.useSettings(r.cfg, fx)
 			if st := s.settings.keyErr; err == nil && st != "" {
 				s.notice = "A shortcut in the settings file is not a chord (" + st + ")"
 			}
-			s.refreshLanguages(fx)
 			if !s.restore.started { // after the settings: restored terminals use the shell set
 				s.restore.started = true
 				s.startRestore(true, fx)
-			}
-			if c.Appearance.Font != "" || c.Appearance.CodeFont != "" || c.Terminal.Font != "" {
-				s.loadFonts(fx) // the window falls back for a missing family
 			}
 		})
 }
@@ -359,27 +372,6 @@ func sizeOf(key string) textSize {
 		return codeSize
 	}
 	return uiSize
-}
-
-// saveSettings writes the settings off the loop.
-func (s *State) saveSettings(fx flatte.Effects[State]) {
-	c := s.settings.cfg
-	c.LanguageExtensions = cloneStringMap(c.LanguageExtensions)
-	path := s.deps.configPath
-	ticket := writes.ticket()
-	flatte.Go(fx, "settings.save",
-		func(context.Context) (struct{}, error) {
-			p, err := path()
-			if err != nil {
-				return struct{}{}, err
-			}
-			return struct{}{}, writes.write(p, ticket, func() error { return config.Save(p, c) })
-		},
-		func(s *State, _ struct{}, err error) {
-			if err != nil {
-				s.notice = "Settings not saved: " + err.Error()
-			}
-		})
 }
 
 // openSettings shows the Settings page in a tab (⌘,).
@@ -1027,11 +1019,21 @@ func (s *State) settingsGroupList(compact bool) layout.Node {
 		return r
 	}
 	rows = append(rows, layout.NewSpacer(),
-		layout.Label{NodeBase: layout.NodeBase{PadLeft: 1, PadBottom: 1}, Text: "Saved as you change them", Style: layout.TextStyle{Role: layout.TextMeta}, Truncate: true},
+		s.settingsSavedLabel(),
 		file(idSettingsOpenFile, "Open settings.json", s.tildeConfig(), layout.IconFile),
 		file(idSettingsRevealFile, "Reveal in Finder", "Show the settings file in Finder", layout.IconFolder),
 	)
 	return layout.Col{NodeBase: layout.NodeBase{ID: idSettingsGroups, W: layout.Fixed(s.settingsGroupW()), H: layout.Grow(1), PanePadding: true, PadTop: 1, PadBottom: 1}, Children: rows}
+}
+
+// settingsSavedLabel says, over the file's rows, whether changes are
+// saved: not while the file has an error or comments (fileErr).
+func (s *State) settingsSavedLabel() layout.Node {
+	text, style := "Saved as you change them", layout.TextStyle{Role: layout.TextMeta}
+	if e := s.settings.fileErr; e != "" {
+		text, style.Color = e, layout.ColorWarning
+	}
+	return layout.Label{NodeBase: layout.NodeBase{PadLeft: 1, PadBottom: 1}, Text: text, Style: style, Truncate: true}
 }
 
 // settingsDivider is the line after the group list: a splitter that
