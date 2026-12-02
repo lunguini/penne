@@ -329,7 +329,7 @@ func TestToggleLineCommentAcrossSelectionsAndCarets(t *testing.T) {
 		{Anchor: buffer.Pos{Line: 2}, Cursor: buffer.Pos{Line: 2}},
 	}, 0)
 
-	d.Send(flatte.KeyEvent{Key: flatte.KeyCharacter, Rune: '/', Mod: flatte.ModCtrl})
+	d.Send(flatte.KeyEvent{Key: flatte.KeyCharacter, Rune: '_', Mod: flatte.ModCtrl})
 	commented := "  // alpha\n    // beta\n// x"
 	if got := v.Text().String(); got != commented || !hasSelection(v) {
 		t.Fatalf("comment: text %q, selection=%v; want %q and selection", got, hasSelection(v), commented)

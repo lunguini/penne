@@ -132,7 +132,8 @@ var commands = []command{
 	{id: mCopy, label: "Copy", keys: []string{"cmd+c", "ctrl+c"}},
 	{id: mPaste, label: "Paste", keys: []string{"cmd+v"}},
 	{id: mSelectAll, label: "Select All", keys: []string{"cmd+a", "ctrl+a"}},
-	{id: mLineComment, label: "Toggle Line Comment", keys: []string{"cmd+/", "ctrl+/"}, scope: inEditor},
+	// The TUI decodes Ctrl+/ (US, 0x1f) as Ctrl+_.
+	{id: mLineComment, label: "Toggle Line Comment", keys: []string{"cmd+/", "ctrl+_"}, scope: inEditor},
 	{id: mFind, label: "Find…", keys: []string{"cmd+f", "ctrl+f"}},
 	{id: mReplace, label: "Replace…", keys: []string{"cmd+alt+f", "ctrl+alt+f"}},
 	{id: mFindInFiles, label: "Find in Files…", keys: []string{"cmd+shift+f", "alt+shift+f", "ctrl+shift+f"}},
