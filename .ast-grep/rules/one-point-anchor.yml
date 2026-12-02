@@ -1,0 +1,17 @@
+id: one-point-anchor
+language: go
+severity: error
+message: A popover's invisible 1×1 anchor at a point of the code view is paneView.pointAnchor (internal/app/paneview.go); do not build it by hand.
+note: completion, quick fixes, navigation and the diagnostic hover each built the same mark (2026-12-02).
+rule:
+  kind: composite_literal
+  all:
+    - has:
+        field: type
+        regex: ^layout\.NodeBase$
+    - regex: W:\s*layout\.Fixed\(1\),\s*H:\s*layout\.Fixed\(1\)
+    - regex: color\.Transparent
+files:
+  - internal/app/*.go
+ignores:
+  - internal/app/paneview.go

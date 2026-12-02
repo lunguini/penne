@@ -593,11 +593,7 @@ func (s *State) quickFixView(g bool) []layout.Node {
 	if !ok {
 		return nil
 	}
-	mark := layout.Col{NodeBase: layout.NodeBase{
-		ID: idQuickFixCaret, Overlay: true, Anchor: v.id(idEditorBody), At: &layout.Point{X: x, Y: y},
-		W: layout.Fixed(1), H: layout.Fixed(1), NoPadding: true,
-		Box: layout.Box{Background: color.Transparent},
-	}}
+	mark := v.pointAnchor(idQuickFixCaret, x, y)
 	end := min(q.top+quickFixRows, len(q.actions))
 	rows := make([]kit.ListRow, 0, end-q.top)
 	for i := q.top; i < end; i++ {

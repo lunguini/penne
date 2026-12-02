@@ -3,7 +3,6 @@ package app
 import (
 	"cmp"
 	"context"
-	"image/color"
 	"slices"
 	"strconv"
 	"strings"
@@ -608,11 +607,7 @@ func (s *State) completionView(frameW int, g bool) []layout.Node {
 		lead = 2.5
 	}
 	x = max(x-float64(word)*h-lead, 0)
-	mark := layout.Col{NodeBase: layout.NodeBase{
-		ID: idCompletionCaret, Overlay: true, Anchor: v.id(idEditorBody), At: &layout.Point{X: x, Y: y},
-		W: layout.Fixed(1), H: layout.Fixed(1), NoPadding: true,
-		Box: layout.Box{Background: color.Transparent},
-	}}
+	mark := v.pointAnchor(idCompletionCaret, x, y)
 	end := min(c.top+completionRows, len(c.hits))
 	labelW, detailW := 0, 0
 	for _, h := range c.hits[c.top:end] {

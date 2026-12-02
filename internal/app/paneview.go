@@ -1,6 +1,7 @@
 package app
 
 import (
+	"image/color"
 	"math"
 	"slices"
 
@@ -34,6 +35,16 @@ func (s *State) paneView(i int) paneView {
 
 func (v paneView) id(base string) string {
 	return v.state.paneLayoutID(v.index, base)
+}
+
+// pointAnchor is an invisible 1×1 mark at point (x, y) of the code view
+// (from positionPoint or caretPoint) that a popover anchors to by id.
+func (v paneView) pointAnchor(id string, x, y float64) layout.Node {
+	return layout.Col{NodeBase: layout.NodeBase{
+		ID: id, Overlay: true, Anchor: v.id(idEditorBody), At: &layout.Point{X: x, Y: y},
+		W: layout.Fixed(1), H: layout.Fixed(1), NoPadding: true,
+		Box: layout.Box{Background: color.Transparent},
+	}}
 }
 
 func (v paneView) focused() bool {

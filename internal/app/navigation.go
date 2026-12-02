@@ -5,7 +5,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"image/color"
 	"io"
 	"os"
 	"path/filepath"
@@ -437,10 +436,7 @@ func (s *State) navigationView(frameW int, g bool) []layout.Node {
 	if !ok {
 		return nil
 	}
-	mark := layout.Col{NodeBase: layout.NodeBase{
-		ID: idNavigationAnchor, Overlay: true, Anchor: v.id(idEditorBody), At: &layout.Point{X: x, Y: y},
-		W: layout.Fixed(1), H: layout.Fixed(1), NoPadding: true, Box: layout.Box{Background: color.Transparent},
-	}}
+	mark := v.pointAnchor(idNavigationAnchor, x, y)
 	var rows []layout.Node
 	for _, row := range n.rows {
 		if row.target < 0 {

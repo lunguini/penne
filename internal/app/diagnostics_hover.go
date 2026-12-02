@@ -1,7 +1,6 @@
 package app
 
 import (
-	"image/color"
 	"strings"
 	"time"
 
@@ -61,10 +60,7 @@ func (s *State) diagnosticPopover(frameW int, g bool) []layout.Node {
 	if !ok {
 		return nil
 	}
-	mark := layout.Col{NodeBase: layout.NodeBase{
-		ID: idDiagnosticAnchor, Overlay: true, Anchor: v.id(idEditorBody), At: &layout.Point{X: x, Y: y},
-		W: layout.Fixed(1), H: layout.Fixed(1), NoPadding: true, Box: layout.Box{Background: color.Transparent},
-	}}
+	mark := v.pointAnchor(idDiagnosticAnchor, x, y)
 	var children []layout.Node
 	for i, item := range h.items {
 		severity := severities[severityAt(item.severity)]
