@@ -38,9 +38,13 @@ terminal (including over SSH), and later in the browser.
 ## Install
 
 Install Penne.app with Homebrew, which also adds the `penne` command and
-zmx:
+zmx. Both taps are third-party, so Homebrew loads their cask and formula
+only once you trust them:
 
 ```bash
+brew tap lunguini/tap && brew tap neurosnap/tap
+brew trust --cask lunguini/tap/penne
+brew trust --formula neurosnap/tap/zmx
 brew install --cask lunguini/tap/penne
 ```
 
@@ -74,11 +78,13 @@ Moving from the old formula (`lunguini/penne` tap):
 
 ```bash
 brew uninstall penne && brew untap lunguini/penne
-brew install --cask lunguini/tap/penne
 ```
 
+then install as above.
+
 To build from source: `go run ./cmd/penne .` in a clone (Go 1.26), with
-zmx installed (`brew install neurosnap/tap/zmx`) for lasting terminals.
+zmx installed for lasting terminals (`brew tap neurosnap/tap`, `brew trust
+--formula neurosnap/tap/zmx`, then `brew install neurosnap/tap/zmx`).
 `scripts/app.sh v0.0.0 dist` builds Penne.app (needs `brew install librsvg`
 for the icon).
 
