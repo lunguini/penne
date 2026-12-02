@@ -168,7 +168,11 @@ func askSources(ctx context.Context, sources []completionSource, req completionR
 // closed or asked again since (latest wins).
 func (s *State) completionAnswered(seq uint64, l completionList, err error) {
 	c := &s.completion
-	if !c.open || c.seq != seq || err != nil {
+	if !c.open || c.seq != seq {
+		return
+	}
+	if err != nil {
+		c.open, c.pending = false, false
 		return
 	}
 	slices.SortStableFunc(l.items, func(a, b completionItem) int { return cmp.Compare(orLabel(a.sort, a), orLabel(b.sort, b)) })

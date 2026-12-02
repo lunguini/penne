@@ -222,6 +222,24 @@ func TestSuggestDropsStaleAnswers(t *testing.T) {
 	}
 }
 
+func TestSuggestTimeoutLetsNextLetterAskAgain(t *testing.T) {
+	t.Parallel()
+	d := suggesting(t, "Pr", func(e *config.Editor) { e.Suggest = "" })
+	s := d.State()
+	c := &s.completion
+	c.pending, c.answered = true, false
+	c.items, c.hits = nil, nil
+	c.seq++
+	seq := c.seq
+	s.completionAnswered(seq, completionList{}, context.DeadlineExceeded)
+
+	typeText(d, "i")
+	d.Settle()
+	if c.seq <= seq || !c.open {
+		t.Fatalf("after timeout and next letter: seq=%d (was %d), open=%v", c.seq, seq, c.open)
+	}
+}
+
 // Accepting at several cursors puts the word in at each whose word
 // before it is the one typed, as one undo step; extra edits come along.
 func TestSuggestAtEveryCursor(t *testing.T) {
