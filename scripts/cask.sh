@@ -8,10 +8,10 @@ cask "penne" do
   version "$version"
   sha256 "$sha"
 
-  url "https://github.com/lunguini/penne-releases/releases/download/v#{version}/Penne-#{version}.zip"
+  url "https://github.com/lunguini/penne/releases/download/v#{version}/Penne-#{version}.zip"
   name "Penne"
   desc "Review-first IDE for working with coding agents"
-  homepage "https://github.com/lunguini/penne-releases"
+  homepage "https://github.com/lunguini/penne"
 
   livecheck do
     url :url

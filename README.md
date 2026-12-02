@@ -37,8 +37,8 @@ terminal (including over SSH), and later in the browser.
 
 ## Install
 
-Penne.app is published on [lunguini/penne-releases](https://github.com/lunguini/penne-releases)
-and installed with Homebrew, which also adds the `penne` command and zmx:
+Install Penne.app with Homebrew, which also adds the `penne` command and
+zmx:
 
 ```bash
 brew install --cask lunguini/tap/penne
@@ -65,7 +65,10 @@ brew uninstall --cask penne            # --zap also removes settings and state
 ```
 
 Penne.app is signed ad hoc, not notarized: the cask clears the quarantine
-flag so it opens without a Gatekeeper prompt.
+flag so it opens without a Gatekeeper prompt. A copy downloaded from the
+[releases](https://github.com/lunguini/penne/releases) needs
+`xattr -dr com.apple.quarantine Penne.app` (or right-click ▸ Open) the
+first time.
 
 Moving from the old formula (`lunguini/penne` tap):
 
@@ -82,20 +85,21 @@ for the icon).
 ## Release
 
 Push a tag. The release workflow tests it, builds Penne.app (universal,
-icon from `assets/logo.svg`), attaches it to the release here and on
-lunguini/penne-releases, and updates the cask in lunguini/homebrew-tap. A
+icon from `assets/logo.svg`), attaches it to the release, and updates the
+cask in lunguini/homebrew-tap. A
 tag with a `-` (`v0.2.0-rc.1`) is a pre-release and leaves the cask alone.
 
 ```bash
 git tag v0.1.0 && git push origin v0.1.0
 ```
 
-The workflow needs the `HOMEBREW_TAP_TOKEN` secret: a token that can write
-contents to lunguini/penne-releases and lunguini/homebrew-tap.
+The workflow needs the `HOMEBREW_TAP_TOKEN` organization secret: a token
+that can write contents to lunguini/homebrew-tap.
 
 ## Security
 
-Dependabot alerts and security updates are on for this repository, and
+Dependabot alerts and security updates, CodeQL code scanning and secret
+scanning (with push protection) are on for this repository, and
 `.github/dependabot.yml` proposes weekly dependency updates (Flatte stays
 pinned by hand). The `security` workflow runs govulncheck on every push and
 weekly, and fails when Penne's code reaches a known vulnerability.

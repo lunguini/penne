@@ -1,10 +1,9 @@
 name: Release
 
-# A tag builds Penne.app, attaches it to this repository's release and
-# publishes it on the public lunguini/penne-releases, where the Homebrew
-# cask in lunguini/homebrew-tap downloads it (this repository is private).
-# HOMEBREW_TAP_TOKEN: a token that can write contents to
-# lunguini/penne-releases and lunguini/homebrew-tap.
+# A tag builds Penne.app, attaches it to the release, and points the
+# Homebrew cask in lunguini/homebrew-tap at it. HOMEBREW_TAP_TOKEN (an
+# organization secret): a token that can write contents to
+# lunguini/homebrew-tap.
 
 on:
   push:
@@ -54,20 +53,6 @@ jobs:
           gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1 ||
             gh release create "$GITHUB_REF_NAME" --title "$GITHUB_REF_NAME" --generate-notes $pre
           gh release upload "$GITHUB_REF_NAME" dist/Penne-*.zip --clobber
-
-      - name: Publish the app
-        env:
-          GH_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
-        run: |
-          version=${GITHUB_REF_NAME#v}
-          pre=""
-          case "$GITHUB_REF_NAME" in *-*) pre="--prerelease" ;; esac
-          repo=lunguini/penne-releases
-          gh release view "$GITHUB_REF_NAME" -R $repo >/dev/null 2>&1 ||
-            gh release create "$GITHUB_REF_NAME" -R $repo --title "Penne $version" $pre --notes "Penne $version for macOS 12 or later, Apple silicon and Intel.
-
-          brew install --cask lunguini/tap/penne"
-          gh release upload "$GITHUB_REF_NAME" -R $repo "dist/Penne-$version.zip" --clobber
 
       - name: Update the Homebrew cask
         if: ${{ !contains(github.ref_name, '-') }}
