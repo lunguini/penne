@@ -3,84 +3,25 @@ package config
 import (
 	"bytes"
 	"encoding/json"
-	"errors"
+	"maps"
 	"reflect"
+	"slices"
+
+	"github.com/tailscale/hujson"
 )
 
 // Parse reads a settings file's content. Like VS Code's, it may have
-// comments (// and /* */) and trailing commas; comments reports whether
-// it has comments, which Save would not keep.
-func Parse(b []byte) (s Settings, comments bool, err error) {
-	plain, comments, err := stripJSONC(b)
+// comments (// and /* */) and trailing commas.
+func Parse(b []byte) (Settings, error) {
+	plain, err := hujson.Standardize(slices.Clone(b)) // it works in place
 	if err != nil {
-		return Settings{}, false, err
+		return Settings{}, err
 	}
+	var s Settings
 	if err := json.Unmarshal(plain, &s); err != nil {
-		return Settings{}, false, err
+		return Settings{}, err
 	}
-	return s, comments, nil
-}
-
-var errOpenComment = errors.New("a /* comment is not closed")
-
-// stripJSONC is b as plain JSON: its comments blanked (line breaks kept,
-// so a syntax error's place is still right) and its trailing commas
-// dropped; comments reports whether it had any.
-func stripJSONC(b []byte) (out []byte, comments bool, err error) {
-	out = make([]byte, 0, len(b))
-	comma := -1 // the index in out of a comma that may be trailing
-	for i := 0; i < len(b); i++ {
-		c := b[i]
-		switch {
-		case c == '"':
-			comma = -1
-			j := i + 1
-			for ; j < len(b) && b[j] != '"'; j++ {
-				if b[j] == '\\' {
-					j++
-				}
-			}
-			end := min(j+1, len(b))
-			out = append(out, b[i:end]...)
-			i = end - 1
-		case c == '/' && i+1 < len(b) && b[i+1] == '/':
-			comments = true
-			for i < len(b) && b[i] != '\n' {
-				out = append(out, ' ')
-				i++
-			}
-			i-- // the line break is the loop's
-		case c == '/' && i+1 < len(b) && b[i+1] == '*':
-			comments = true
-			end := bytes.Index(b[i+2:], []byte("*/"))
-			if end < 0 {
-				return nil, false, errOpenComment
-			}
-			for _, r := range b[i : i+2+end+2] {
-				if r == '\n' {
-					out = append(out, '\n')
-				} else {
-					out = append(out, ' ')
-				}
-			}
-			i += 2 + end + 1
-		case c == ',':
-			comma = len(out)
-			out = append(out, c)
-		case c == '}' || c == ']':
-			if comma >= 0 {
-				out[comma] = ' '
-			}
-			comma = -1
-			out = append(out, c)
-		case c == ' ' || c == '\t' || c == '\n' || c == '\r':
-			out = append(out, c)
-		default:
-			comma = -1
-			out = append(out, c)
-		}
-	}
-	return out, comments, nil
+	return s, nil
 }
 
 // Equal reports whether a and b are the same settings, as the file
@@ -119,7 +60,9 @@ func Merge(base, mine, theirs Settings) (Settings, error) {
 	if err != nil {
 		return Settings{}, err
 	}
-	applyChanges(b, m, out)
+	for _, c := range diff(b, m, nil) {
+		c.applyTo(out)
+	}
 	raw, err := json.Marshal(out)
 	if err != nil {
 		return Settings{}, err
@@ -138,46 +81,44 @@ func asObject(s Settings) (map[string]any, error) {
 	return obj, json.Unmarshal(raw, &obj)
 }
 
-// applyChanges sets in out every change from base to mine, key by key
-// (a missing object is an empty one), and reports whether there was one.
-func applyChanges(base, mine, out map[string]any) bool {
-	changed := false
-	keys := map[string]bool{}
-	for k := range base {
-		keys[k] = true
-	}
-	for k := range mine {
-		keys[k] = true
-	}
-	for k := range keys {
+// change is one key set to a value that is not an object, or removed.
+type change struct {
+	path   []string
+	value  any
+	remove bool
+}
+
+// diff is the changes from base to mine, key by key (a missing object is
+// an empty one), sorted by path.
+func diff(base, mine map[string]any, at []string) []change {
+	var out []change
+	for _, k := range sortedKeys(base, mine) {
+		path := append(slices.Clip(at), k)
 		bv, inBase := base[k]
 		mv, inMine := mine[k]
 		bObj, bIsObj := bv.(map[string]any)
 		mObj, mIsObj := mv.(map[string]any)
 		switch {
 		case (bIsObj || !inBase) && (mIsObj || !inMine):
-			sub, ok := out[k].(map[string]any)
-			if !ok {
-				sub = map[string]any{}
-			}
-			if !applyChanges(orEmpty(bObj), orEmpty(mObj), sub) {
-				continue // out's own, whatever it is
-			}
-			changed = true
-			if len(sub) == 0 {
-				delete(out, k)
-			} else {
-				out[k] = sub
-			}
+			out = append(out, diff(orEmpty(bObj), orEmpty(mObj), path)...)
 		case !inMine:
-			changed = true
-			delete(out, k)
+			out = append(out, change{path: path, remove: true})
 		case !inBase || !reflect.DeepEqual(bv, mv):
-			changed = true
-			out[k] = mv
+			out = append(out, change{path: path, value: mv})
 		}
 	}
-	return changed
+	return out
+}
+
+func sortedKeys(a, b map[string]any) []string {
+	keys := slices.Collect(maps.Keys(a))
+	for k := range b {
+		if _, ok := a[k]; !ok {
+			keys = append(keys, k)
+		}
+	}
+	slices.Sort(keys)
+	return keys
 }
 
 func orEmpty(m map[string]any) map[string]any {
@@ -185,4 +126,25 @@ func orEmpty(m map[string]any) map[string]any {
 		return map[string]any{}
 	}
 	return m
+}
+
+// applyTo makes the change in obj, creating the objects on its way.
+func (c change) applyTo(obj map[string]any) {
+	for _, k := range c.path[:len(c.path)-1] {
+		sub, ok := obj[k].(map[string]any)
+		if !ok {
+			if c.remove {
+				return
+			}
+			sub = map[string]any{}
+			obj[k] = sub
+		}
+		obj = sub
+	}
+	last := c.path[len(c.path)-1]
+	if c.remove {
+		delete(obj, last)
+	} else {
+		obj[last] = c.value
+	}
 }

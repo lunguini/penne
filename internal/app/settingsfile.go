@@ -1,6 +1,7 @@
 package app
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"io/fs"
@@ -15,22 +16,23 @@ import (
 
 // The settings file is the user's as much as Penne's: they edit it by
 // hand, or in Penne. So a change made on the Settings page is merged onto
-// the file as it is when it is written (config.Merge: the change wins for
-// its own keys, the file for every other), and the file is watched: an
-// edit to it applies at once. A file Penne could not write back without
-// a loss (it does not parse, or has comments) is never written; the
-// change holds until Penne quits, and the page says so.
+// the file as it is when it is written (config.Edit: the change wins for
+// its own keys, the file for every other, and only the keys changed are
+// touched, its comments, order and unknown keys kept), and the file is
+// watched: an edit to it applies at once. A file that does not parse is
+// never written; the change holds until Penne quits, and the page says
+// so.
 
-// settingsRead is the settings file as read: its settings (the defaults
-// when it is missing or bad), its stamp, and whether it does not parse
-// (bad) or has comments. same: its stamp had not changed, and it was not
-// read.
+// settingsRead is the settings file as read: its content (nil: missing),
+// its settings (the defaults when it is missing or bad), its stamp, and
+// why it does not parse (bad). same: its stamp had not changed, and it
+// was not read.
 type settingsRead struct {
-	cfg      config.Settings
-	stamp    workspace.FileStamp
-	bad      error
-	comments bool
-	same     bool
+	raw   []byte
+	cfg   config.Settings
+	stamp workspace.FileStamp
+	bad   error
+	same  bool
 }
 
 // readSettingsFile reads the settings file at p, off the loop.
@@ -43,23 +45,18 @@ func readSettingsFile(p string) (settingsRead, error) {
 	if err != nil {
 		return settingsRead{}, err
 	}
-	c, comments, perr := config.Parse(b)
-	return settingsRead{cfg: c, stamp: stamp, bad: perr, comments: comments}, nil
+	c, perr := config.Parse(b)
+	return settingsRead{raw: b, cfg: c, stamp: stamp, bad: perr}, nil
 }
 
-// Why the file is not written, as the page's foot says it.
-const (
-	settingsBadFile      = "Not saved: the file has an error"
-	settingsCommentsFile = "Not saved: the file has comments"
-)
+// settingsBadFile is why the file is not written, as the page's foot
+// says it.
+const settingsBadFile = "Not saved: the file has an error"
 
 // unwritable is why the file read cannot be written ("": it can).
 func (r settingsRead) unwritable() string {
-	switch {
-	case r.bad != nil:
+	if r.bad != nil {
 		return settingsBadFile
-	case r.comments:
-		return settingsCommentsFile
 	}
 	return ""
 }
@@ -71,10 +68,7 @@ func (e errSettingsUnwritable) Error() string { return e.r.unwritable() }
 
 // unsavedNotice says a change was not written, and what to do.
 func (r settingsRead) unsavedNotice() string {
-	if r.bad != nil {
-		return "settings.json has an error, so it is not written over: this change lasts until Penne quits (fix it with Open settings.json in Settings): " + r.bad.Error()
-	}
-	return "settings.json has comments, which Penne would not keep, so it is not rewritten: this change lasts until Penne quits (add it with Open settings.json in Settings)"
+	return "settings.json has an error, so it is not written over: this change lasts until Penne quits (fix it with Open settings.json in Settings): " + r.bad.Error()
 }
 
 // settingsSaved is a save's outcome: the settings the file now has, and
@@ -112,15 +106,19 @@ func (s *State) saveSettings(fx flatte.Effects[State]) {
 				if r.unwritable() != "" {
 					return errSettingsUnwritable{r}
 				}
-				merged, err := config.Merge(base, mine, r.cfg)
+				edited, err := config.Edit(r.raw, base, mine)
+				if err != nil {
+					return err
+				}
+				merged, err := config.Parse(edited)
 				if err != nil {
 					return err
 				}
 				out = settingsSaved{cfg: merged, stamp: r.stamp}
-				if r.stamp.Exists && config.Equal(merged, r.cfg) {
+				if r.raw != nil && bytes.Equal(edited, r.raw) {
 					return nil // the file has it already
 				}
-				if err := config.Save(p, merged); err != nil {
+				if err := config.WriteFile(p, edited); err != nil {
 					return err
 				}
 				out.stamp = workspace.StatFile(p)

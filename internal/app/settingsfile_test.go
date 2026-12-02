@@ -51,28 +51,34 @@ func TestSettingChangeKeepsTheFileEditedMeanwhile(t *testing.T) {
 	}
 }
 
-// Comments are read past; a file with comments is never rewritten (they
-// would be lost): the change holds until Penne quits, and the page and a
-// notice say so.
-func TestSettingsFileWithCommentsIsReadAndNotRewritten(t *testing.T) {
+// A file with comments, keys Penne does not know and a layout of its
+// own is edited in place: a change adds its key (and its object), a reset
+// removes it, and nothing else in the file moves.
+func TestSettingsFileWithCommentsKeepsThemWhenSaved(t *testing.T) {
 	t.Parallel()
 	path := freshSettings(t)
-	src := "{\n  // wide tabs\n  \"editor\": {\"tabWidth\": 8},\n}\n"
+	src := "{\n\t// wide tabs\n\t\"editor\": {\"tabWidth\": 8}, // mine\n\t\"future\": {\"key\": [1, 2]},\n}\n"
 	writeSettings(t, path, src)
 	d, _ := editing(t, "long.txt", settingsAt(path))
 	s := d.State()
-	if s.settings.cfg.Editor.TabWidth != 8 || strings.Contains(s.notice, "not read") {
-		t.Fatalf("not loaded: %+v %q", s.settings.cfg.Editor, s.notice)
+	if s.settings.cfg.Editor.TabWidth != 8 || s.settings.fileErr != "" {
+		t.Fatalf("not loaded: %+v %q", s.settings.cfg.Editor, s.settings.fileErr)
 	}
 	toggleTranslucent(t, d)
+	want := "{\n\t// wide tabs\n\t\"editor\": {\"tabWidth\": 8}, // mine\n\t\"future\": {\"key\": [1, 2]},\n\t\"appearance\": {\n\t\t\"translucent\": true\n\t},\n}\n"
+	if got := readFile(t, "", path); got != want {
+		t.Fatalf("file:\n%s\nwant:\n%s", got, want)
+	}
+	if strings.Contains(frameText(d.Frame()), "Not saved") {
+		t.Fatal("the page says Not saved")
+	}
+	clickText(t, d, "↺", treeCols, 0, flatte.MouseLeft, 1) // the switch's reset
+	d.Settle()
 	if got := readFile(t, "", path); got != src {
-		t.Fatalf("rewritten:\n%s", got)
+		t.Fatalf("after the reset:\n%s", got)
 	}
-	if !s.settings.cfg.Appearance.Translucent || !strings.Contains(s.notice, "comments") {
-		t.Fatalf("translucent %v notice %q", s.settings.cfg.Appearance.Translucent, s.notice)
-	}
-	if !strings.Contains(frameText(d.Frame()), "Not saved") {
-		t.Fatalf("the page does not say so:\n%s", frameText(d.Frame()))
+	if s.settings.cfg.Appearance.Translucent {
+		t.Fatal("still translucent")
 	}
 }
 

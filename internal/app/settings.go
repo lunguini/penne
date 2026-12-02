@@ -1027,7 +1027,7 @@ func (s *State) settingsGroupList(compact bool) layout.Node {
 }
 
 // settingsSavedLabel says, over the file's rows, whether changes are
-// saved: not while the file has an error or comments (fileErr).
+// saved: not while the file has an error (fileErr).
 func (s *State) settingsSavedLabel() layout.Node {
 	text, style := "Saved as you change them", layout.TextStyle{Role: layout.TextMeta}
 	if e := s.settings.fileErr; e != "" {

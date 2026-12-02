@@ -1,6 +1,7 @@
 package config
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -8,7 +9,7 @@ import (
 )
 
 // A settings file may have comments and trailing commas (as VS Code's
-// do); they are read past, and Parse says the file has comments.
+// do); they are read past.
 func TestCommentsAndTrailingCommasAreRead(t *testing.T) {
 	t.Parallel()
 	src := `{
@@ -21,9 +22,9 @@ func TestCommentsAndTrailingCommasAreRead(t *testing.T) {
   "files": {"hide": ["*.log",],},
 }
 `
-	s, comments, err := Parse([]byte(src))
-	if err != nil || !comments {
-		t.Fatalf("comments %v err %v", comments, err)
+	s, err := Parse([]byte(src))
+	if err != nil {
+		t.Fatal(err)
 	}
 	want := Settings{
 		Editor: Editor{TabWidth: 8, SoftWrap: true},
@@ -40,11 +41,7 @@ func TestCommentsAndTrailingCommasAreRead(t *testing.T) {
 	if got, err := Load(path); err != nil || !reflect.DeepEqual(got, want) {
 		t.Fatalf("Load %+v %v", got, err)
 	}
-	// Trailing commas alone are no comments: nothing is lost writing it.
-	if _, comments, err := Parse([]byte(`{"editor": {"tabWidth": 2,},}`)); err != nil || comments {
-		t.Fatalf("commas: comments %v err %v", comments, err)
-	}
-	if _, _, err := Parse([]byte(`{"editor": /* open`)); err == nil {
+	if _, err := Parse([]byte(`{"editor": /* open`)); err == nil {
 		t.Fatal("an unclosed comment read")
 	}
 }
@@ -77,5 +74,115 @@ func TestMergeTakesMineForItsKeysAndTheirsForTheRest(t *testing.T) {
 	mine.Editor.TabWidth = 2
 	if got, _ := Merge(base, mine, theirs); got.Editor.TabWidth != 2 || !got.Editor.SoftWrap {
 		t.Fatalf("both: %+v", got.Editor)
+	}
+}
+
+// Edit changes only the keys the settings changed, in place: comments,
+// trailing commas, the keys' order, keys Penne does not know and the
+// file's own layout stay.
+func TestEditKeepsTheFileAsWritten(t *testing.T) {
+	t.Parallel()
+	src := `{
+	// mine
+	"zzz": {"unknown": [1, 2]}, // keep me
+	"editor": {
+		"softWrap": true, /* wrap */
+		"tabWidth": 8,
+	},
+	"keymap": {"bindings": {"a": ["cmd+a"], "b": ["cmd+b"]}},
+}
+`
+	raw := []byte(src)
+	base, err := Parse(raw)
+	if err != nil || string(raw) != src {
+		t.Fatalf("%v; Parse changed its input:\n%s", err, raw)
+	}
+	mine, _ := Clone(base)
+	mine.Editor.TabWidth = 2                                // a value changed
+	mine.Editor.SoftWrap = false                            // reset to its default: the key goes
+	mine.Appearance.Translucent = true                      // a new object
+	mine.Editor.Cursor = CursorBlock                        // a new key in an object there
+	mine.Keymap.Bindings["b"] = []string{"cmd+b", "ctrl+b"} // a list
+	out, err := Edit([]byte(src), base, mine)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The removed key's comment is kept (hujson keeps a comment it cannot
+	// place).
+	want := `{
+	// mine
+	"zzz": {"unknown": [1, 2]}, // keep me
+	"editor": { /* wrap */
+		"tabWidth": 2,
+		"cursor": "block",
+	},
+	"keymap": {"bindings": {"a": ["cmd+a"], "b": ["cmd+b", "ctrl+b"]}},
+	"appearance": {
+		"translucent": true
+	},
+}
+`
+	if string(out) != want {
+		t.Fatalf("edited:\n%s\nwant:\n%s", out, want)
+	}
+	got, err := Parse(out)
+	if err != nil || !Equal(got, mine) {
+		t.Fatalf("reads back %+v %v", got, err)
+	}
+	// Nothing changed: the same bytes.
+	if out, _ := Edit([]byte(src), base, base); string(out) != src {
+		t.Fatalf("unchanged:\n%s", out)
+	}
+	// No file yet, or an empty one: written whole.
+	for _, empty := range []string{"", "{}", " \n"} {
+		out, err := Edit([]byte(empty), Settings{}, Settings{Editor: Editor{TabWidth: 3}})
+		if err != nil || string(out) != "{\n  \"editor\": {\n    \"tabWidth\": 3\n  }\n}\n" {
+			t.Fatalf("from %q: %q %v", empty, out, err)
+		}
+	}
+}
+
+// Edits of a file as Penne writes it read back as the settings changed,
+// and a value that is not an object on the way becomes one.
+func TestEditReadsBackAsTheChange(t *testing.T) {
+	t.Parallel()
+	base := Settings{Editor: Editor{TabWidth: 4}, Keymap: Keymap{Bindings: map[string][]string{"x/y~z": {"cmd+x"}}},
+		LanguageExtensions: map[string]string{".h": "c"}}
+	b, _ := json.MarshalIndent(base, "", "  ")
+	for name, change := range map[string]func(*Settings){
+		"unbind": func(s *Settings) { s.Keymap.Bindings["x/y~z"] = []string{} },
+		"reset":  func(s *Settings) { s.Keymap.Bindings = nil; s.Editor.TabWidth = 0 },
+		"add":    func(s *Settings) { s.LanguageExtensions[".hpp"] = "cpp"; s.Terminal.Font = "Iosevka <&>" },
+		"nested": func(s *Settings) {
+			s.LanguageServers = map[string]LanguageServer{"go": {Command: "gopls", Settings: map[string]any{"a": map[string]any{"b": true}}}}
+		},
+		"all gone": func(s *Settings) { *s = Settings{} },
+	} {
+		mine, _ := Clone(base)
+		change(&mine)
+		out, err := Edit(b, base, mine)
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		if got, err := Parse(out); err != nil || !Equal(got, mine) {
+			t.Errorf("%s: %s reads %+v %v", name, out, got, err)
+		}
+	}
+	out, err := Edit([]byte(`{"editor": null}`), Settings{}, Settings{Editor: Editor{TabWidth: 3}})
+	if got, _ := Parse(out); err != nil || got.Editor.TabWidth != 3 {
+		t.Fatalf("null: %s %v", out, err)
+	}
+}
+
+// A value replaced keeps the comments around it.
+func TestEditKeepsCommentsAroundAReplacedValue(t *testing.T) {
+	t.Parallel()
+	src := "{\n  // size\n  \"editor\": {\"tabWidth\": 8 /* eight */, \"softWrap\": true}, // mine\n}\n"
+	base, _ := Parse([]byte(src))
+	mine, _ := Clone(base)
+	mine.Editor.TabWidth = 4
+	out, err := Edit([]byte(src), base, mine)
+	if want := "{\n  // size\n  \"editor\": {\"tabWidth\": 4 /* eight */, \"softWrap\": true}, // mine\n}\n"; err != nil || string(out) != want {
+		t.Fatalf("%s (%v)", out, err)
 	}
 }

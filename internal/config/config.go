@@ -251,8 +251,7 @@ func Load(path string) (Settings, error) {
 	if err != nil {
 		return s, err
 	}
-	s, _, err = Parse(b)
-	return s, err
+	return Parse(b)
 }
 
 // Save writes s to path, atomically (a rename), creating its directory.
@@ -261,7 +260,12 @@ func Save(path string, s Settings) error {
 	if err != nil {
 		return err
 	}
-	b = append(b, '\n')
+	return WriteFile(path, append(b, '\n'))
+}
+
+// WriteFile writes a settings file's content b to path, atomically (a
+// rename), creating its directory.
+func WriteFile(path string, b []byte) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return err
 	}

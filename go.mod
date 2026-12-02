@@ -15,6 +15,7 @@ require (
 	github.com/lunguini/x/vt v0.1.1-0.20261129211108-a20462eea278
 	github.com/odvcencio/gotreesitter v0.57.0
 	github.com/rivo/uniseg v0.4.7
+	github.com/tailscale/hujson v0.0.0-20260727124030-b80ff77dac4f
 	github.com/yuin/goldmark v1.7.17
 	github.com/zkrebbekx/go-mermaid v0.1.6
 	go.lsp.dev/jsonrpc2 v1.0.1
