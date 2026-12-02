@@ -321,3 +321,37 @@ func TestTabKeepsItsScroll(t *testing.T) {
 		t.Fatalf("back on a.txt: %q from line %d, caret %d; want line %d, caret %d", f.path, f.scroll, f.doc.Cursor().Line, aTop, aLine)
 	}
 }
+
+// TestSaveAndCloseLandingInAnotherPaneDisarms: a tab's "Save" before
+// closing that lands while another pane is active leaves the tab open, and
+// the next save of the file does not close it.
+func TestSaveAndCloseLandingInAnotherPaneDisarms(t *testing.T) {
+	t.Parallel()
+	root := restoreRoot(t, map[string]string{"a.txt": "a\n", "b.txt": "b\n"})
+	d := launch(t, root)
+	s := d.State()
+	openAll(t, d, "a.txt")
+	d.Send(flatte.MenuEvent{ID: mSplit})
+	d.Settle()
+	openAll(t, d, "b.txt")
+	s.closeTab("a.txt", flatte.Effects[State]{}) // pane 1: b.txt; pane 0: a.txt
+	if len(s.panes) != 2 || tabPaths(s) != "b.txt" {
+		t.Fatalf("pane 1 has %q", tabPaths(s))
+	}
+	s.activatePane(0)
+	typeText(d, "!")
+	d.Send(flatte.MenuEvent{ID: mCloseTab})
+	d.Answer(flatte.DialogResult{Button: closeSave}) // the save starts, slowly
+	s.activatePane(1)                                // the user moves on before it lands
+	d.Settle()
+	if len(s.panes) != 2 || s.panes[0].shownPath() != "a.txt" || s.files["a.txt"].doc.Dirty() {
+		t.Fatalf("the save closed a tab in a pane not active, or did not land: %d panes", len(s.panes))
+	}
+	s.activatePane(0)
+	typeText(d, "?")
+	d.Send(cmdChord('s'))
+	d.Settle()
+	if len(s.panes) != 2 || s.panes[0].shownPath() != "a.txt" {
+		t.Fatalf("a later save closed a.txt's tab and its pane: %d panes", len(s.panes))
+	}
+}

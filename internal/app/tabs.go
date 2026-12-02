@@ -133,6 +133,7 @@ func (s *State) requestCloseTab(i int, fx flatte.Effects[State]) {
 		return
 	}
 	s.confirmingQuit = true
+	view := s.activePane().viewID
 	flatte.Alert(fx, "tab.close", flatte.AlertDialog{
 		Title:   "Save changes to " + baseName(path) + " before closing?",
 		Message: "Your changes will be lost if you don't save them.",
@@ -145,7 +146,7 @@ func (s *State) requestCloseTab(i int, fx flatte.Effects[State]) {
 			s.notice = "Unsaved changes — save them (" + s.chord(mSave) + ") before closing."
 		case !ok:
 		case button == closeSave:
-			f.closeAfterSave = true
+			f.closeAfterSave = view
 			s.saveFile(f, fx)
 		case button == closeDiscard:
 			delete(s.files, path)
@@ -189,19 +190,18 @@ func (s *State) closeTab(path string, fx flatte.Effects[State]) {
 	s.showPaneTab(s.pane, i, fx)
 }
 
-// closeSavedTabs closes the tabs whose "Save" before closing has landed.
+// closeSavedTabs closes the tabs whose "Save" before closing has landed,
+// in the active pane; one asked in a pane the user has left since stays
+// open.
 func (s *State) closeSavedTabs(fx flatte.Effects[State]) {
-	for _, t := range append([]paneTab(nil), s.activeTabs()...) {
-		if t.terminal != nil {
+	for _, f := range s.files {
+		if f.closeAfterSave == 0 || f.saving {
 			continue
 		}
-		f, ok := s.files[t.path]
-		if !ok || !f.closeAfterSave || f.saving {
-			continue
-		}
-		f.closeAfterSave = false
-		if f.saveErr == nil && !f.doc.Dirty() {
-			s.closeTab(t.path, fx)
+		view := f.closeAfterSave
+		f.closeAfterSave = 0
+		if f.saveErr == nil && f.ready() && !f.doc.Dirty() && view == s.activePane().viewID {
+			s.closeTab(f.path, fx)
 		}
 	}
 }

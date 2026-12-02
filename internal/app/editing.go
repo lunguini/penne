@@ -40,9 +40,10 @@ type openFile struct {
 
 	saving  bool
 	saveErr error
-	// closeAfterSave: "Save" was chosen when closing its tab; the tab
-	// closes once the save lands.
-	closeAfterSave bool
+	// closeAfterSave: "Save" was chosen when closing its tab in the pane
+	// of this view ID (0: none); the tab closes once the save lands, if
+	// that pane is still the active one.
+	closeAfterSave int
 
 	// The language server's view of the file (lsp.go): the version it was
 	// last told and what it said about the text: diagnostics and semantic
@@ -420,7 +421,7 @@ func (s *State) saveFileAs(f *openFile, typing bool, fx flatte.Effects[State]) {
 				}
 			case errors.Is(err, workspace.ErrChangedOnDisk), errors.Is(err, workspace.ErrMoved):
 				f.disk = &diskChange{ver: saved.Version, blocked: true, moved: errors.Is(err, workspace.ErrMoved)}
-				if f.closeAfterSave && s.tabIndex(f.path) >= 0 {
+				if f.closeAfterSave != 0 && s.tabIndex(f.path) >= 0 {
 					s.open(f.path, fx) // where it is asked
 				}
 			}
