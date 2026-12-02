@@ -302,3 +302,49 @@ func TestCloseTabClosesTheShownTerminalWhateverHasFocus(t *testing.T) {
 		t.Fatal("⌘W left the shown terminal open")
 	}
 }
+
+// TestClosingTheLastFileBesideHiddenTerminalsShowsNoTerminal: with the
+// terminals hidden, closing a mixed pane's last file leaves its terminal
+// hidden (it comes back with the terminals) instead of focusing it unseen.
+func TestClosingTheLastFileBesideHiddenTerminalsShowsNoTerminal(t *testing.T) {
+	t.Parallel()
+	d, tm := mixedPane(t) // README.md and a terminal in one pane
+	s := d.State()
+	d.Send(flatte.MenuEvent{ID: mToggleTerm}) // ⌘J: hide the terminals
+	d.Settle()
+	if s.terms.open || s.activePane().shownPath() != "README.md" {
+		t.Fatalf("hiding: open %v, shows %+v", s.terms.open, s.activePane().shownTab())
+	}
+	d.Send(flatte.MenuEvent{ID: mCloseTab})
+	d.Settle()
+	d.Frame()
+	if s.focused() == PaneTerminal || s.tabHidden(s.activePane().shownTab()) {
+		t.Fatalf("closing the file showed the hidden terminal: focus %v, shown %+v", s.focused(), s.activePane().shownTab())
+	}
+	d.Send(flatte.MenuEvent{ID: mToggleTerm}) // the terminals again
+	d.Settle()
+	if s.panes[s.terminalPane(tm)].terminal() != tm {
+		t.Fatal("the terminal did not come back")
+	}
+}
+
+// TestActivateNthSkipsHiddenTerminalPanes: ⌘1…⌘4 count the panes drawn.
+func TestActivateNthSkipsHiddenTerminalPanes(t *testing.T) {
+	t.Parallel()
+	d, _ := editing(t, "README.md")
+	s := d.State()
+	d.Send(flatte.MenuEvent{ID: mSplit})
+	d.Settle()
+	withTerminal(t, d) // a terminal-only pane
+	d.Send(flatte.MenuEvent{ID: mToggleTerm})
+	d.Settle()
+	if s.terms.open || len(s.workspaceTree().leaves()) != 2 {
+		t.Fatalf("want two file panes drawn: open %v, %d drawn", s.terms.open, len(s.workspaceTree().leaves()))
+	}
+	for n := range 4 {
+		s.activateNth(n)
+		if s.activePane().terminalOnly() || s.focused() == PaneTerminal {
+			t.Fatalf("⌘%d made the hidden terminal pane active (focus %v)", n+1, s.focused())
+		}
+	}
+}

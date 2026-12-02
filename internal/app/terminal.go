@@ -204,6 +204,12 @@ func (s *State) hideTerminal() {
 			}
 		}
 	}
+	s.leaveHiddenPane()
+}
+
+// leaveHiddenPane moves on from the active pane when it holds only
+// terminals and they are hidden.
+func (s *State) leaveHiddenPane() {
 	if s.pane < 0 || s.pane >= len(s.panes) || !s.panes[s.pane].terminalOnly() {
 		return
 	}

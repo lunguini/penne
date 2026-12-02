@@ -173,7 +173,20 @@ func (s *State) closeTab(path string, fx flatte.Effects[State]) {
 		s.closeActivePane() // a split pane goes with its last tab
 		return
 	}
-	s.showPaneTab(s.pane, min(i, len(s.activeTabs())-1), fx)
+	i = min(i, len(s.activeTabs())-1)
+	if p := s.activePane(); !s.terms.open && p.fileNear(i) < 0 {
+		// Only terminals are left, hidden: the pane keeps them for when
+		// they show again and leaves the view.
+		p.hidden = p.tabs[i].terminal
+		s.setCurrentFile(&openFile{})
+		s.closeFind()
+		s.leaveHiddenPane()
+		return
+	}
+	if !s.terms.open {
+		i = s.activePane().fileNear(i)
+	}
+	s.showPaneTab(s.pane, i, fx)
 }
 
 // closeSavedTabs closes the tabs whose "Save" before closing has landed.
@@ -209,8 +222,10 @@ func (s *State) stepTab(d int, fx flatte.Effects[State]) {
 	}
 }
 
+// showPaneTab shows pane p's tab i and makes the pane active; a tab
+// hidden with the terminals stays hidden.
 func (s *State) showPaneTab(p, i int, fx flatte.Effects[State]) {
-	if p < 0 || p >= len(s.panes) || i < 0 || i >= len(s.panes[p].tabs) {
+	if p < 0 || p >= len(s.panes) || i < 0 || i >= len(s.panes[p].tabs) || s.tabHidden(s.panes[p].tabs[i]) {
 		return
 	}
 	tab := s.panes[p].tabs[i]

@@ -429,12 +429,13 @@ func (s *State) activatePane(i int) {
 	s.clampScroll()
 }
 
-// activateNth makes the nth pane in reading order active (⌘1 … ⌘4).
+// activateNth makes the nth pane drawn, in reading order, active (⌘1 …
+// ⌘4).
 func (s *State) activateNth(n int) {
 	if !s.split() {
 		return
 	}
-	if order := s.splits.leaves(); n >= 0 && n < len(order) {
+	if order := s.workspaceTree().leaves(); n >= 0 && n < len(order) {
 		s.activatePane(order[n])
 	}
 }
