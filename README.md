@@ -48,6 +48,24 @@ brew trust --formula neurosnap/tap/zmx
 brew install --cask lunguini/tap/penne
 ```
 
+**Can't copy apps to /Applications** (a managed Mac, no admin rights)?
+Either install the app in your own Applications folder:
+
+```bash
+brew install --cask --appdir=~/Applications lunguini/tap/penne
+```
+
+or install `penne-cli`, which keeps Penne.app inside Homebrew's folder and
+adds the `penne` command, so nothing is copied to an Applications folder:
+
+```bash
+brew tap lunguini/tap && brew tap neurosnap/tap
+brew trust --formula lunguini/tap/penne-cli neurosnap/tap/zmx
+brew install lunguini/tap/penne-cli
+```
+
+Install one or the other: both provide `penne`.
+
 Open Penne from Applications (it reopens the last project), or a project
 or file from the terminal:
 
@@ -64,7 +82,7 @@ the folder they were opened in.
 Update or remove it:
 
 ```bash
-brew upgrade --cask penne
+brew upgrade --cask penne              # penne-cli: brew upgrade penne-cli
 brew uninstall --cask penne            # --zap also removes settings and state
 ```
 
@@ -92,7 +110,7 @@ for the icon).
 
 Push a tag. The release workflow tests it, builds Penne.app (universal,
 icon from `assets/logo.svg`), attaches it to the release, and updates the
-cask in lunguini/homebrew-tap. A
+`penne` cask and `penne-cli` formula in lunguini/homebrew-tap. A
 tag with a `-` (`v0.2.0-rc.1`) is a pre-release and leaves the cask alone.
 
 ```bash

@@ -54,15 +54,21 @@ jobs:
             gh release create "$GITHUB_REF_NAME" --title "$GITHUB_REF_NAME" --generate-notes $pre
           gh release upload "$GITHUB_REF_NAME" dist/Penne-*.zip --clobber
 
-      - name: Update the Homebrew cask
+      - name: Update the Homebrew cask and formula
         if: ${{ !contains(github.ref_name, '-') }}
         env:
           GH_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
         run: |
           version=${GITHUB_REF_NAME#v}
           sha=$(shasum -a 256 "dist/Penne-$version.zip" | cut -d' ' -f1)
+          # put <path in the tap> <file>: create or replace it.
+          put() {
+            path=repos/lunguini/homebrew-tap/contents/$1
+            old=$(gh api "$path" --jq .sha 2>/dev/null || true)
+            gh api -X PUT "$path" -f message="penne $version" \
+              -f content="$(base64 < "$2" | tr -d '\n')" ${old:+-f sha="$old"} >/dev/null
+          }
           scripts/cask.sh "$GITHUB_REF_NAME" "$sha" > penne.rb
-          path=repos/lunguini/homebrew-tap/contents/Casks/penne.rb
-          old=$(gh api "$path" --jq .sha 2>/dev/null || true)
-          gh api -X PUT "$path" -f message="penne $version" \
-            -f content="$(base64 < penne.rb | tr -d '\n')" ${old:+-f sha="$old"} >/dev/null
+          scripts/formula.sh "$GITHUB_REF_NAME" "$sha" > penne-cli.rb
+          put Casks/penne.rb penne.rb
+          put Formula/penne-cli.rb penne-cli.rb
