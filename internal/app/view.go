@@ -96,10 +96,10 @@ func View(s *State, ctx flatte.RenderContext) flatte.Frame {
 	}
 	switch s.activeOverlay() {
 	case overlayQuick:
-		kids = slices.Insert(kids, 1, pickerAnchor(idQuickAnchor, ctx.Width, g))
+		kids = slices.Insert(kids, 1, pickerAnchor(idQuickAnchor, pickerWidth(ctx.Width, g)))
 		kids = append(kids, s.quickPanel(ctx.Width, g))
 	case overlayLanguage:
-		kids = slices.Insert(kids, 1, pickerAnchor(idLanguageAnchor, ctx.Width, g))
+		kids = slices.Insert(kids, 1, pickerAnchor(idLanguageAnchor, pickerWidth(ctx.Width, g)))
 		kids = append(kids, s.languagePanel(ctx.Width, g, pal))
 	case overlayBranches:
 		kids = append(kids, s.branchPanel(ctx.Width, ctx.Height, g))
@@ -109,6 +109,9 @@ func View(s *State, ctx flatte.RenderContext) flatte.Frame {
 		kids = append(kids, s.diffOverflowPanel(ctx.Width, g, s.shownDiff()))
 	case overlayFont:
 		kids = append(kids, s.fontPanel(ctx.Width, g))
+	case overlayFindWin:
+		kids = slices.Insert(kids, 1, pickerAnchor(idFindWinAnchor, findWinSize(ctx.Width, g)))
+		kids = append(kids, s.findWinPanel(ctx.Width, g, pal))
 	}
 	kids = append(kids, s.completionView(ctx.Width, g)...)
 	kids = append(kids, s.quickFixView(ctx.Width, g)...)

@@ -111,7 +111,7 @@ func (s *State) openSearch(fx flatte.Effects[State]) {
 	s.focus.Select(int(PaneSearch))
 	sr.field, sr.replacing = idSearchQuery, sr.repl.Value != ""
 	sr.query.SelectAll()
-	s.searchNow(fx)
+	s.searchNow(sr, fx)
 }
 
 // searchFiles is every file Find in Files searches: the tree's, in Files'
@@ -147,9 +147,8 @@ func (s *State) searchFiles() []search.File {
 	return out
 }
 
-// askNow is what the pane asks for now.
-func (s *State) askNow() searchAsk {
-	sr := &s.search
+// askNow is what sr asks for now.
+func (s *State) askNow(sr *searchState) searchAsk {
 	roots := s.root
 	for _, f := range s.folders {
 		roots += "\x00" + f.path
@@ -157,11 +156,10 @@ func (s *State) askNow() searchAsk {
 	return searchAsk{text: sr.query.Value, opts: sr.opts, include: sr.include.Value, exclude: sr.exclude.Value, roots: roots}
 }
 
-// searchNow starts a search for what the pane asks, unless the results are
-// for it already; the one running is cancelled.
-func (s *State) searchNow(fx flatte.Effects[State]) {
-	sr := &s.search
-	ask := s.askNow()
+// searchNow starts a search for what sr (the pane's or the window's) asks,
+// unless the results are for it already; the one running is cancelled.
+func (s *State) searchNow(sr *searchState, fx flatte.Effects[State]) {
+	ask := s.askNow(sr)
 	if ask == sr.asked && (sr.running || sr.done.ended) {
 		return
 	}
@@ -177,10 +175,18 @@ func (s *State) searchNow(fx flatte.Effects[State]) {
 	sr.searcher, _ = editor.NewSearcher(ask.text, ask.opts)
 	files, limit := s.searchFiles(), s.deps.searchLimit
 	q := search.Query{Text: ask.text, Options: ask.opts, Include: globs(ask.include), Exclude: globs(ask.exclude)}
-	sr.scope = flatte.NewScope(fx, "search")
-	flatte.ScopeStream(sr.scope, fx,
+	if sr == &s.findWin.search {
+		q.Context = previewContext
+	}
+	scope := flatte.NewScope(fx, "search")
+	sr.scope = scope
+	flatte.ScopeStream(scope, fx,
 		func(ctx context.Context, emit func(search.Batch)) { search.Run(ctx, files, q, limit, emit) },
-		func(s *State, b search.Batch) { s.searchArrived(b) })
+		func(s *State, b search.Batch) {
+			if sr := s.searchOf(func(sr *searchState) bool { return sr.scope == scope }); sr != nil { // the window's results may have moved to the pane
+				s.searchArrived(sr, b)
+			}
+		})
 }
 
 // globs splits a comma-separated list of globs.
@@ -194,13 +200,12 @@ func globs(list string) []string {
 	return out
 }
 
-// searchArrived adds a batch's results as rows: a file's under its folder
-// (when Files has several), its hits under it.
-func (s *State) searchArrived(b search.Batch) {
-	sr := &s.search
+// searchArrived adds a batch's results to sr as rows: a file's under its
+// folder (when Files has several), its hits under it.
+func (s *State) searchArrived(sr *searchState, b search.Batch) {
 	for _, r := range b.Results {
 		section := r.File.Root
-		if len(s.folders) > 0 && (len(sr.rows) == 0 || s.searchSectionOf(len(sr.rows)-1) != section) {
+		if len(s.folders) > 0 && (len(sr.rows) == 0 || sr.rows[len(sr.rows)-1].section != section) {
 			sr.rows = append(sr.rows, searchRow{kind: searchSection, section: section, label: s.sectionName(section)})
 		}
 		path := r.File.Rel
@@ -219,12 +224,38 @@ func (s *State) searchArrived(b search.Batch) {
 		sr.done.ended, sr.done.truncated, sr.done.err, sr.done.skips = true, b.Truncated, b.Err, b.Skipped
 	}
 	if sr.sel < 0 {
-		sr.sel = s.nextHit(-1, 1)
+		sr.sel = sr.nextHit(-1, 1)
+	}
+	if sr == &s.findWin.search {
+		s.syncFindPreview()
 	}
 }
 
-// searchSectionOf is the folder row i's results are in.
-func (s *State) searchSectionOf(i int) string { return s.search.rows[i].section }
+// searchOf is the search, the pane's or the window's, that is.
+func (s *State) searchOf(is func(*searchState) bool) *searchState {
+	for _, sr := range []*searchState{&s.search, &s.findWin.search} {
+		if is(sr) {
+			return sr
+		}
+	}
+	return nil
+}
+
+// searchIs picks sr by which it is, the pane's or the window's, wherever
+// its results are by then (the window's move to the pane).
+func (s *State) searchIs(sr *searchState) func(*searchState) bool {
+	window := sr == &s.findWin.search
+	return func(x *searchState) bool { return (x == &s.findWin.search) == window }
+}
+
+// sid is the pane's layout ID id (idSearch…, searchRowPrefix) as sr's: the
+// window's begin "findwin" where the pane's begin "search".
+func (s *State) sid(sr *searchState, id string) string {
+	if sr == &s.findWin.search {
+		return idFindWin + strings.TrimPrefix(id, idSearchPane)
+	}
+	return id
+}
 
 // sectionName is a folder's name in Files.
 func (s *State) sectionName(id string) string {
@@ -239,8 +270,8 @@ func (s *State) sectionName(id string) string {
 
 // nextHit is the first file or hit row from i, d rows at a time; i when
 // there is none.
-func (s *State) nextHit(i, d int) int {
-	rows := s.search.rows
+func (sr *searchState) nextHit(i, d int) int {
+	rows := sr.rows
 	for j := i + d; j >= 0 && j < len(rows); j += d {
 		if rows[j].kind != searchSection {
 			return j
@@ -249,10 +280,9 @@ func (s *State) nextHit(i, d int) int {
 	return i
 }
 
-// searchStatus says how the search stands: how many hits in how many
-// files, that the list stops at the cap, or why there is none.
-func (s *State) searchStatus() string {
-	sr := &s.search
+// status says how the search stands: how many hits in how many files,
+// that the list stops at the cap, or why there is none.
+func (sr *searchState) status() string {
 	d := sr.done
 	switch {
 	case d.err != nil:
@@ -308,7 +338,7 @@ func (s *State) searchPane(frameW int, g bool) layout.Node {
 		line(field(idSearchExclude, &sr.exclude, "Files to exclude", "Globs, comma-separated: vendor, *_test.go")),
 	}}
 	var rows []layout.Node
-	if status := s.searchStatus(); status != "" { // the count, or why there is none, over the results
+	if status := sr.status(); status != "" { // the count, or why there is none, over the results
 		style := subtle
 		if sr.done.err != nil {
 			style = layout.TextStyle{Color: layout.ColorDanger}
@@ -318,7 +348,7 @@ func (s *State) searchPane(frameW int, g bool) layout.Node {
 	first, end, per := sr.lines.window(len(sr.rows), sr.scroll.at)
 	rows = append(rows, s.listSpacer(first, per))
 	for i := first; i < end; i++ {
-		rows = append(rows, s.searchRowNode(i, focused && sr.field == "", g))
+		rows = append(rows, s.searchRowNode(sr, i, focused && sr.field == "", g))
 	}
 	rows = append(rows, s.listSpacer(len(sr.rows)-end, per))
 	content := layout.Col{NodeBase: layout.NodeBase{ID: idSearchContent, W: layout.Grow(1)}, Children: rows}
@@ -335,10 +365,9 @@ func (s *State) searchPane(frameW int, g bool) layout.Node {
 // hit's line number and preview with the match accented. While replacing
 // a hit previews its replacement after the struck-out match, an excluded
 // hit or file is greyed, and the picked row offers Replace and Exclude.
-func (s *State) searchRowNode(i int, focused, g bool) layout.Node {
-	sr := &s.search
+func (s *State) searchRowNode(sr *searchState, i int, focused, g bool) layout.Node {
 	row := sr.rows[i]
-	r := kit.ListRow{ID: searchRowPrefix + strconv.Itoa(i), Selected: i == sr.sel, Active: focused, Plain: true}
+	r := kit.ListRow{ID: s.sid(sr, searchRowPrefix) + strconv.Itoa(i), Selected: i == sr.sel, Active: focused, Plain: true}
 	switch row.kind {
 	case searchSection:
 		r.Title, r.Strong, r.Disclosure = row.label, true, kit.DisclosureNone
@@ -346,7 +375,7 @@ func (s *State) searchRowNode(i int, focused, g bool) layout.Node {
 			r.Icon = layout.IconFolder
 		}
 	case searchFile:
-		excluded := sr.replacing && s.fileExcluded(i)
+		excluded := sr.replacing && sr.fileExcluded(i)
 		dir, name := parentPath(row.label), baseName(row.label)
 		r.Runs = []layout.Run{{Text: name, Style: body}}
 		if dir != "" {
@@ -355,7 +384,7 @@ func (s *State) searchRowNode(i int, focused, g bool) layout.Node {
 		if excluded {
 			r.Runs = greyRuns(r.Runs)
 		}
-		r.Trailing = append(s.searchRowActions(i, excluded), layout.Label{Text: strconv.Itoa(row.count), Style: subtle})
+		r.Trailing = append(s.searchRowActions(sr, i, excluded), layout.Label{Text: strconv.Itoa(row.count), Style: subtle})
 		r.KeepEnd = kit.NameEnd(name)
 		if g {
 			r.Icon = fileIcon(row.label)
@@ -368,7 +397,7 @@ func (s *State) searchRowNode(i int, focused, g bool) layout.Node {
 			{Text: strconv.Itoa(h.Match.From.Line+1) + "  ", Style: subtle},
 			{Text: h.Preview[:h.PFrom], Style: body},
 		}
-		if with, ok := s.replacementOf(i); ok {
+		if with, ok := sr.replacementOf(i); ok {
 			r.Runs = append(r.Runs, layout.Run{Text: h.Preview[h.PFrom:h.PTo], Style: layout.TextStyle{Color: layout.ColorSecondary, Strikethrough: true}})
 			if with != "" {
 				r.Runs = append(r.Runs, layout.Run{Text: with, Style: match})
@@ -380,18 +409,18 @@ func (s *State) searchRowNode(i int, focused, g bool) layout.Node {
 		if sr.replacing && row.excluded {
 			r.Runs = greyRuns(r.Runs)
 		}
-		r.Trailing = s.searchRowActions(i, row.excluded)
+		r.Trailing = s.searchRowActions(sr, i, row.excluded)
 	}
 	return r.Layout()
 }
 
 // searchRowActions is the picked row's Replace and Exclude (Include once
 // excluded) while replacing; none on the other rows.
-func (s *State) searchRowActions(i int, excluded bool) []layout.Node {
-	if !s.search.replacing || i != s.search.sel {
+func (s *State) searchRowActions(sr *searchState, i int, excluded bool) []layout.Node {
+	if !sr.replacing || i != sr.sel {
 		return nil
 	}
-	id := searchRowPrefix + strconv.Itoa(i)
+	id := s.sid(sr, searchRowPrefix) + strconv.Itoa(i)
 	exclude := kit.Action{ID: id + rowExcludeSuffix, Icon: layout.IconClose, Tooltip: "Exclude from replacing  ⌫"}
 	if excluded {
 		exclude = kit.Action{ID: id + rowExcludeSuffix, Icon: layout.IconPlus, Tooltip: "Include in replacing  ⌫"}
@@ -412,20 +441,33 @@ func greyRuns(runs []layout.Run) []layout.Run {
 // openSearchRow shows row i's file at its hit (a file row: its first), in a
 // preview tab; the keyboard stays in the pane unless focus says otherwise.
 func (s *State) openSearchRow(i int, focus bool, fx flatte.Effects[State]) {
-	rows := s.search.rows
-	if i < 0 || i >= len(rows) || rows[i].kind == searchSection {
+	sr := &s.search
+	if i = sr.hitAt(i); i < 0 {
 		return
+	}
+	sr.sel = i
+	s.openHit(sr.rows[i], fx)
+	if !focus {
+		s.focus.Select(int(PaneSearch))
+	}
+}
+
+// hitAt is the hit row i shows: its own, or a file's first; -1 for none.
+func (sr *searchState) hitAt(i int) int {
+	rows := sr.rows
+	if i < 0 || i >= len(rows) || rows[i].kind == searchSection {
+		return -1
 	}
 	if rows[i].kind == searchFile && i+1 < len(rows) {
 		i++
 	}
-	row := rows[i]
-	s.search.sel = i
+	return i
+}
+
+// openHit shows a hit row's file at its match, selected, in a preview tab.
+func (s *State) openHit(row searchRow, fx flatte.Effects[State]) {
 	m := row.hit.Match
 	s.openAt(place{path: row.path, line: m.From.Line + 1, col: m.From.Col + 1, end: m.To.Col + 1}, fx)
-	if !focus {
-		s.focus.Select(int(PaneSearch))
-	}
 }
 
 // searchKey handles a key while the pane has focus: in a field it types
@@ -445,9 +487,9 @@ func (s *State) searchKey(k flatte.KeyEvent, fx flatte.Effects[State]) bool {
 		s.focus.Select(int(PaneEditor))
 		return true
 	case k.Key == flatte.KeyTab:
-		return s.stepSearchField(k.Mod.Contains(flatte.ModShift))
+		return sr.stepField(searchFields, k.Mod.Contains(flatte.ModShift))
 	case sr.field == idSearchReplace && k.Key == flatte.KeyEnter && primary(k):
-		s.confirmReplaceAll(fx)
+		s.confirmReplaceAll(sr, fx)
 		return true
 	case sr.field != "":
 		if sr.field == idSearchReplace {
@@ -456,7 +498,7 @@ func (s *State) searchKey(k flatte.KeyEvent, fx flatte.Effects[State]) bool {
 		if k.Key == flatte.KeyEnter || k.Key == flatte.KeyDown && sr.field == idSearchExclude {
 			sr.field = ""
 			if sr.sel < 0 {
-				sr.sel = s.nextHit(-1, 1)
+				sr.sel = sr.nextHit(-1, 1)
 			}
 			return true
 		}
@@ -466,18 +508,21 @@ func (s *State) searchKey(k flatte.KeyEvent, fx flatte.Effects[State]) bool {
 	default:
 		return s.searchResultKey(k, fx)
 	}
-	s.searchNow(fx)
+	s.searchNow(sr, fx)
 	return true
 }
 
-// stepSearchField moves the keyboard to the next field (or the previous),
-// the results counting as one; past either end it reports false, and Tab
-// moves focus on as anywhere else.
-func (s *State) stepSearchField(back bool) bool {
-	order := []string{idSearchQuery, idSearchReplace, idSearchInclude, idSearchExclude, ""}
+// searchFields are the fields in Tab's order ("": the results, in the
+// pane).
+var searchFields = []string{idSearchQuery, idSearchReplace, idSearchInclude, idSearchExclude, ""}
+
+// stepField moves the keyboard to the next field in order (or the
+// previous); past either end it reports false, and Tab moves focus on as
+// anywhere else.
+func (sr *searchState) stepField(order []string, back bool) bool {
 	at := 0
 	for i, id := range order {
-		if id == s.search.field {
+		if id == sr.field {
 			at = i
 		}
 	}
@@ -488,24 +533,24 @@ func (s *State) stepSearchField(back bool) bool {
 	if at+d < 0 || at+d >= len(order) {
 		return false
 	}
-	s.search.field = order[at+d]
-	if f := s.searchField(s.search.field); f != nil {
+	sr.field = order[at+d]
+	if f := sr.fieldOf(sr.field); f != nil {
 		f.SelectAll()
 	}
 	return true
 }
 
-// searchField is the pane's field id.
-func (s *State) searchField(id string) *flatui.TextField {
+// fieldOf is the field id names (the pane's IDs).
+func (sr *searchState) fieldOf(id string) *flatui.TextField {
 	switch id {
 	case idSearchQuery:
-		return &s.search.query
+		return &sr.query
 	case idSearchReplace:
-		return &s.search.repl
+		return &sr.repl
 	case idSearchInclude:
-		return &s.search.include
+		return &sr.include
 	case idSearchExclude:
-		return &s.search.exclude
+		return &sr.exclude
 	}
 	return nil
 }
@@ -520,28 +565,28 @@ func (s *State) searchResultKey(k flatte.KeyEvent, fx flatte.Effects[State]) boo
 	at := sr.sel
 	switch {
 	case k.Key == flatte.KeyUp || isRune(k, 'k'):
-		if at = s.nextHit(at, -1); at == sr.sel {
+		if at = sr.nextHit(at, -1); at == sr.sel {
 			sr.field = idSearchQuery // above the first: back to the query
 			return true
 		}
 	case k.Key == flatte.KeyDown || isRune(k, 'j'):
-		at = s.nextHit(at, 1)
+		at = sr.nextHit(at, 1)
 	case k.Key == flatte.KeyPageUp:
-		at = s.nextHit(max(at-page, 0)+1, -1)
+		at = sr.nextHit(max(at-page, 0)+1, -1)
 	case k.Key == flatte.KeyPageDown:
-		at = s.nextHit(min(at+page, len(sr.rows)-1)-1, 1)
+		at = sr.nextHit(min(at+page, len(sr.rows)-1)-1, 1)
 	case k.Key == flatte.KeyHome:
-		at = s.nextHit(-1, 1)
+		at = sr.nextHit(-1, 1)
 	case k.Key == flatte.KeyEnd:
-		at = s.nextHit(len(sr.rows), -1)
+		at = sr.nextHit(len(sr.rows), -1)
 	case k.Key == flatte.KeyEnter && primary(k) && sr.replacing:
-		s.replaceAt(at, fx)
+		s.replaceAt(sr, at, fx)
 		return true
 	case k.Key == flatte.KeyEnter:
 		s.openSearchRow(at, true, fx)
 		return true
 	case (k.Key == flatte.KeyBackspace || k.Key == flatte.KeyDelete) && sr.replacing:
-		s.toggleExcluded(at)
+		sr.toggleExcluded(at)
 		return true
 	default:
 		return false
@@ -568,7 +613,7 @@ func (s *State) searchClick(m flatte.MouseEvent, fx flatte.Effects[State]) bool 
 		return true
 	case idSearchReplaceAll:
 		s.focus.Select(int(PaneSearch))
-		s.confirmReplaceAll(fx)
+		s.confirmReplaceAll(sr, fx)
 		return true
 	case idSearchCase:
 		sr.opts.Case = !sr.opts.Case
@@ -593,18 +638,18 @@ func (s *State) searchClick(m flatte.MouseEvent, fx flatte.Effects[State]) bool 
 		case replace:
 			s.focus.Select(int(PaneSearch))
 			sr.field, sr.sel = "", i
-			s.replaceAt(i, fx)
+			s.replaceAt(sr, i, fx)
 		case exclude:
 			s.focus.Select(int(PaneSearch))
 			sr.field, sr.sel = "", i
-			s.toggleExcluded(i)
+			sr.toggleExcluded(i)
 		default:
 			s.openSearchRow(i, true, fx)
 		}
 		return true
 	}
 	s.focus.Select(int(PaneSearch))
-	s.searchNow(fx)
+	s.searchNow(sr, fx)
 	return true
 }
 

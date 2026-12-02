@@ -189,6 +189,8 @@ func (s *State) mouseOverlay(m flatte.MouseEvent, fx flatte.Effects[State]) bool
 		s.diffSymbolsMouse(s.shownDiff(), m, fx)
 	case overlayQuick:
 		s.quickMouse(m, fx)
+	case overlayFindWin:
+		s.findWinMouse(m, fx)
 	case overlayBranches:
 		s.branchMouse(m, fx)
 	default:

@@ -29,7 +29,7 @@ func excludedHits(s *State) []string {
 // startReplace searches for query and moves to the replace field, typing
 // repl there.
 func startReplace(d *flatest.Driver[State], query, repl string) {
-	d.Send(flatte.MenuEvent{ID: mFindInFiles})
+	d.Send(flatte.MenuEvent{ID: mSearchPane})
 	typeSearch(d, query)
 	d.Send(key(flatte.KeyTab)) // the replace field, under the query
 	typeText(d, repl)
@@ -99,11 +99,7 @@ func TestReplaceInFilesReplacesAll(t *testing.T) {
 	d, root, lib := searchWorkspace(t)
 	s := d.State()
 	openAll(t, d, "main.go")
-	d.Send(flatte.MenuEvent{ID: mReplaceInFiles})
-	if s.search.field != idSearchReplace || !s.search.replacing {
-		t.Fatalf("Replace in Files: field %q", s.search.field)
-	}
-	d.Send(flatte.KeyEvent{Key: flatte.KeyTab, Mod: flatte.ModShift}) // back to the query
+	d.Send(flatte.MenuEvent{ID: mSearchPane})
 	d.Send(flatte.KeyEvent{Key: flatte.KeyCharacter, Rune: 'r', Mod: flatte.ModAlt | flatte.ModSuper})
 	typeSearch(d, `hand(ler)`)
 	d.Send(key(flatte.KeyTab))

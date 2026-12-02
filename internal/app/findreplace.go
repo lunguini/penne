@@ -42,19 +42,9 @@ type replaceJob struct {
 	searchedWith searchAsk
 }
 
-// openReplaceInFiles opens Find in Files with the keyboard in its replace
-// field and the previews on.
-func (s *State) openReplaceInFiles(fx flatte.Effects[State]) {
-	s.openSearch(fx)
-	sr := &s.search
-	sr.field, sr.replacing = idSearchReplace, true
-	sr.repl.SelectAll()
-}
-
 // replacementOf is the replacement hit row i previews; false when it
 // previews none (not replacing, excluded, or no valid pattern).
-func (s *State) replacementOf(i int) (string, bool) {
-	sr := &s.search
+func (sr *searchState) replacementOf(i int) (string, bool) {
 	row := sr.rows[i]
 	if !sr.replacing || row.kind != searchHit || row.excluded || sr.searcher == nil {
 		return "", false
@@ -64,8 +54,8 @@ func (s *State) replacementOf(i int) (string, bool) {
 
 // fileRowOf is the file row row i is (a file) or is under (a hit); -1 for
 // a folder.
-func (s *State) fileRowOf(i int) int {
-	rows := s.search.rows
+func (sr *searchState) fileRowOf(i int) int {
+	rows := sr.rows
 	for ; i >= 0; i-- {
 		switch rows[i].kind {
 		case searchFile:
@@ -78,18 +68,18 @@ func (s *State) fileRowOf(i int) int {
 }
 
 // fileHitRows is the hit rows under file row f: [f+1, end).
-func (s *State) fileHitRows(f int) int {
+func (sr *searchState) fileHitRows(f int) int {
 	end := f + 1
-	for end < len(s.search.rows) && s.search.rows[end].kind == searchHit {
+	for end < len(sr.rows) && sr.rows[end].kind == searchHit {
 		end++
 	}
 	return end
 }
 
 // fileExcluded reports file row f's hits all excluded.
-func (s *State) fileExcluded(f int) bool {
-	end := s.fileHitRows(f)
-	for _, r := range s.search.rows[f+1 : end] {
+func (sr *searchState) fileExcluded(f int) bool {
+	end := sr.fileHitRows(f)
+	for _, r := range sr.rows[f+1 : end] {
 		if !r.excluded {
 			return false
 		}
@@ -99,8 +89,7 @@ func (s *State) fileExcluded(f int) bool {
 
 // toggleExcluded excludes row i's hits from replacing (a file's all of
 // them), or includes them again.
-func (s *State) toggleExcluded(i int) {
-	sr := &s.search
+func (sr *searchState) toggleExcluded(i int) {
 	if i < 0 || i >= len(sr.rows) {
 		return
 	}
@@ -108,8 +97,8 @@ func (s *State) toggleExcluded(i int) {
 	case searchHit:
 		sr.rows[i].excluded = !sr.rows[i].excluded
 	case searchFile:
-		to := !s.fileExcluded(i)
-		for j := i + 1; j < s.fileHitRows(i); j++ {
+		to := !sr.fileExcluded(i)
+		for j := i + 1; j < sr.fileHitRows(i); j++ {
 			sr.rows[j].excluded = to
 		}
 	}
@@ -123,13 +112,13 @@ type replacePick struct {
 
 // replacePicks is what replacing rows [from, to) replaces: each file's
 // hits there, less the excluded.
-func (s *State) replacePicks(from, to int) (picks []replacePick, hits int) {
-	rows := s.search.rows
+func (sr *searchState) replacePicks(from, to int) (picks []replacePick, hits int) {
+	rows := sr.rows
 	for i := from; i < to; i++ {
 		if rows[i].kind != searchHit || rows[i].excluded {
 			continue
 		}
-		f := s.fileRowOf(i)
+		f := sr.fileRowOf(i)
 		if len(picks) == 0 || picks[len(picks)-1].file != f {
 			picks = append(picks, replacePick{file: f})
 		}
@@ -140,27 +129,25 @@ func (s *State) replacePicks(from, to int) (picks []replacePick, hits int) {
 }
 
 // replaceAt replaces row i's hits: a hit's own, or a file's not excluded.
-func (s *State) replaceAt(i int, fx flatte.Effects[State]) {
-	sr := &s.search
+func (s *State) replaceAt(sr *searchState, i int, fx flatte.Effects[State]) {
 	if !sr.replacing || i < 0 || i >= len(sr.rows) {
 		return
 	}
 	from, to := i, i+1
 	if sr.rows[i].kind == searchFile {
-		to = s.fileHitRows(i)
+		to = sr.fileHitRows(i)
 	}
-	picks, n := s.replacePicks(from, to)
+	picks, n := sr.replacePicks(from, to)
 	if n == 0 {
 		s.notice = "Excluded from replacing"
 		return
 	}
-	s.replacePicked(picks, fx)
+	s.replacePicked(sr, picks, fx)
 }
 
 // confirmReplaceAll asks before replacing every listed hit not excluded,
 // naming how many in how many files.
-func (s *State) confirmReplaceAll(fx flatte.Effects[State]) {
-	sr := &s.search
+func (s *State) confirmReplaceAll(sr *searchState, fx flatte.Effects[State]) {
 	sr.replacing = true
 	switch {
 	case sr.job != nil:
@@ -170,7 +157,7 @@ func (s *State) confirmReplaceAll(fx flatte.Effects[State]) {
 		s.notice = "Still searching"
 		return
 	}
-	picks, n := s.replacePicks(0, len(sr.rows))
+	picks, n := sr.replacePicks(0, len(sr.rows))
 	if n == 0 {
 		s.notice = "Nothing to replace"
 		return
@@ -186,16 +173,17 @@ func (s *State) confirmReplaceAll(fx flatte.Effects[State]) {
 	if sr.done.truncated {
 		msg += " Only the listed results are replaced."
 	}
-	ask := sr.asked
+	ask, which := sr.asked, s.searchIs(sr)
 	flatte.Alert(fx, "search.replaceAll", flatte.AlertDialog{
 		Title:   fmt.Sprintf("Replace %d match%s in %d file%s?", n, es, len(picks), plural(len(picks))),
 		Message: msg, Buttons: []string{"Replace All", "Cancel"},
 	}, func(s *State, button int, err error) {
-		if err != nil || button != 0 || s.search.asked != ask || s.search.job != nil {
+		sr := s.searchOf(which)
+		if err != nil || button != 0 || sr == nil || sr.asked != ask || sr.job != nil {
 			return
 		}
-		if picks, n := s.replacePicks(0, len(s.search.rows)); n > 0 { // as the list stands now
-			s.replacePicked(picks, fx)
+		if picks, n := sr.replacePicks(0, len(sr.rows)); n > 0 { // as the list stands now
+			s.replacePicked(sr, picks, fx)
 		}
 	})
 }
@@ -203,8 +191,7 @@ func (s *State) confirmReplaceAll(fx flatte.Effects[State]) {
 // replacePicked replaces picks: open files in their docs at once, the
 // others written off the loop; the status line says what changed when the
 // last is done.
-func (s *State) replacePicked(picks []replacePick, fx flatte.Effects[State]) {
-	sr := &s.search
+func (s *State) replacePicked(sr *searchState, picks []replacePick, fx flatte.Effects[State]) {
 	if sr.job != nil {
 		s.notice = "Still replacing"
 		return
@@ -224,7 +211,7 @@ func (s *State) replacePicked(picks []replacePick, fx flatte.Effects[State]) {
 	targets := make([]target, len(picks))
 	for k, p := range picks {
 		file := sr.rows[p.file]
-		t := target{path: file.path, disk: file.disk, stamp: file.stamp, excluded: s.excludedIn(p.file)}
+		t := target{path: file.path, disk: file.disk, stamp: file.stamp, excluded: sr.excludedIn(p.file)}
 		for _, i := range p.hits {
 			t.hits = append(t.hits, sr.rows[i].hit)
 		}
@@ -244,7 +231,7 @@ func (s *State) replacePicked(picks []replacePick, fx flatte.Effects[State]) {
 			}
 			s.afterFileEdit(f, s.viewForFile(f).ReplaceRanges(ms, reps), fx)
 			job.hits, job.files = job.hits+len(ms), job.files+1
-			s.researchFile(t.path, f.doc.Text(), t.stamp, shiftPast(t.excluded, ms, reps))
+			s.researchFile(sr, t.path, f.doc.Text(), t.stamp, shiftPast(t.excluded, ms, reps))
 			continue
 		}
 		job.pending++
@@ -264,8 +251,8 @@ func (s *State) replacePicked(picks []replacePick, fx flatte.Effects[State]) {
 					job.failed = append(job.failed, baseName(t.path)+": "+err.Error())
 				default:
 					job.hits, job.files = job.hits+done.n, job.files+1
-					if s.search.asked == job.searchedWith {
-						s.researchFile(t.path, done.text, done.stamp, shiftPast(t.excluded, done.ms, done.reps))
+					if sr := s.searchOf(withJob(job)); sr != nil && sr.asked == job.searchedWith {
+						s.researchFile(sr, t.path, done.text, done.stamp, shiftPast(t.excluded, done.ms, done.reps))
 					}
 				}
 				s.endReplace(job)
@@ -313,10 +300,11 @@ func writeReplaced(disk string, stamp workspace.FileStamp, hits []search.Hit, se
 
 // endReplace says what the job changed once its last file is done.
 func (s *State) endReplace(job *replaceJob) {
-	if job.pending > 0 || s.search.job != job {
+	sr := s.searchOf(withJob(job))
+	if job.pending > 0 || sr == nil {
 		return
 	}
-	s.search.job = nil
+	sr.job = nil
 	es := "es"
 	if job.hits == 1 {
 		es = ""
@@ -332,9 +320,9 @@ func (s *State) endReplace(job *replaceJob) {
 }
 
 // excludedIn is where file row f's excluded hits are.
-func (s *State) excludedIn(f int) []buffer.Pos {
+func (sr *searchState) excludedIn(f int) []buffer.Pos {
 	var out []buffer.Pos
-	for _, r := range s.search.rows[f+1 : s.fileHitRows(f)] {
+	for _, r := range sr.rows[f+1 : sr.fileHitRows(f)] {
 		if r.excluded {
 			out = append(out, r.hit.Match.From)
 		}
@@ -361,13 +349,12 @@ func shiftPast(places []buffer.Pos, ms []editor.Match, reps []string) []buffer.P
 // researchFile lists path's hits anew from its text after a replacement,
 // those at excluded places still excluded; a file with none left goes
 // from the list, its folder too when it was the last there.
-func (s *State) researchFile(path string, text buffer.Text, stamp workspace.FileStamp, excluded []buffer.Pos) {
-	sr := &s.search
+func (s *State) researchFile(sr *searchState, path string, text buffer.Text, stamp workspace.FileStamp, excluded []buffer.Pos) {
 	f := slices.IndexFunc(sr.rows, func(r searchRow) bool { return r.kind == searchFile && r.path == path })
 	if f < 0 {
 		return
 	}
-	end := s.fileHitRows(f)
+	end := sr.fileHitRows(f)
 	file := sr.rows[f]
 	file.stamp = stamp
 	var res search.Result
@@ -395,9 +382,14 @@ func (s *State) researchFile(path string, text buffer.Text, stamp workspace.File
 	}
 	sr.sel = min(sr.sel, len(sr.rows)-1)
 	if sr.sel >= 0 && sr.rows[sr.sel].kind == searchSection {
-		sr.sel = s.nextHit(sr.sel, 1)
+		sr.sel = sr.nextHit(sr.sel, 1)
 	}
 	if sr.sel >= 0 && sr.sel < len(sr.rows) && sr.rows[sr.sel].kind == searchSection {
 		sr.sel = -1
 	}
+}
+
+// withJob picks the search running job.
+func withJob(job *replaceJob) func(*searchState) bool {
+	return func(sr *searchState) bool { return sr.job == job }
 }

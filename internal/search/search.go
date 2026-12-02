@@ -54,6 +54,7 @@ type Query struct {
 	Text             string
 	Options          editor.SearchOptions
 	Include, Exclude []string
+	Context          int // lines kept before and after each hit's (Hit.Before, Hit.After), for a preview
 }
 
 // Hit is one match (its line, 0-based, and bytes in that line), the
@@ -61,10 +62,11 @@ type Query struct {
 // editor.Searcher.ReplacementIn), and the line's preview, trimmed, with the
 // match's bytes in it.
 type Hit struct {
-	Match      editor.Match
-	Text       string
-	Preview    string
-	PFrom, PTo int
+	Match         editor.Match
+	Text          string
+	Preview       string
+	PFrom, PTo    int
+	Before, After []string // up to Query.Context lines around Text
 }
 
 // Result is a file's hits, in order, and, for a file read from disk, its
@@ -119,6 +121,11 @@ func Run(ctx context.Context, files []File, q Query, limit int, emit func(Batch)
 				line := text.Line(m.From.Line)
 				p, a, z := preview(line, m.From.Col, m.To.Col)
 				r.Hits[i] = Hit{Match: m, Text: line, Preview: p, PFrom: a, PTo: z}
+				if q.Context > 0 {
+					l := m.From.Line
+					r.Hits[i].Before = text.LinesRange(nil, l-q.Context, l)
+					r.Hits[i].After = text.LinesRange(nil, l+1, l+1+q.Context)
+				}
 			}
 			r.File.Text = nil // the snapshot stays with the caller
 			b.Results = append(b.Results, r)

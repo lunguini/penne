@@ -949,12 +949,13 @@ func pickerWidth(frameW int, g bool) layout.Size {
 	return w
 }
 
-// pickerAnchor is an invisible line under the title bar, centered, that a
-// picker hangs from: the field stays put while the list grows and shrinks.
-func pickerAnchor(id string, frameW int, g bool) layout.Node {
+// pickerAnchor is an invisible line under the title bar, centered, w
+// wide, that a picker hangs from: the field stays put while the list
+// grows and shrinks.
+func pickerAnchor(id string, w layout.Size) layout.Node {
 	return layout.Row{NodeBase: layout.NodeBase{H: layout.Fixed(0)}, Children: []layout.Node{
 		layout.NewSpacer(),
-		layout.Col{NodeBase: layout.NodeBase{ID: id, W: pickerWidth(frameW, g), H: layout.Fixed(0)}},
+		layout.Col{NodeBase: layout.NodeBase{ID: id, W: w, H: layout.Fixed(0)}},
 		layout.NewSpacer(),
 	}}
 }

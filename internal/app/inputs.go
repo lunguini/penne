@@ -17,6 +17,7 @@ const (
 	overlaySymbols
 	overlayFont
 	overlayDiffOverflow
+	overlayFindWin
 )
 
 func (s *State) activeOverlay() overlay {
@@ -34,6 +35,8 @@ func (s *State) activeOverlay() overlay {
 		return overlayFont
 	case s.quick.open:
 		return overlayQuick
+	case s.findWin.open:
+		return overlayFindWin
 	}
 	return overlayNone
 }
@@ -42,6 +45,8 @@ func (s *State) closeOverlay() {
 	switch s.activeOverlay() {
 	case overlayQuick:
 		s.closeQuick()
+	case overlayFindWin:
+		s.closeFindWindow()
 	case overlayLanguage:
 		s.closeLanguage()
 	case overlayBranches:
@@ -65,6 +70,9 @@ func (s *State) textInput() (string, *flatui.TextField) {
 		return idLanguageQuery, &s.language.query
 	case overlayQuick:
 		return idQuickOpenQuery, &s.quick.query
+	case overlayFindWin:
+		sr := &s.findWin.search
+		return s.sid(sr, sr.field), sr.fieldOf(sr.field)
 	case overlayFont:
 		return idFontQuery, &s.settings.fontPick.query
 	case overlayBranches:
@@ -86,7 +94,7 @@ func (s *State) textInput() (string, *flatui.TextField) {
 	case s.focused() == PaneOutline && s.outline.filterFocused:
 		return idOutlineFilter, &s.outline.filter
 	case s.focused() == PaneSearch && s.search.field != "":
-		return s.search.field, s.searchField(s.search.field)
+		return s.search.field, s.search.fieldOf(s.search.field)
 	case s.focused() == PaneEditor && s.settingsShown() && s.settings.field != "":
 		return setPrefix + s.settings.field, s.settings.fieldOf(s.settings.field)
 	case s.focused() == PaneEditor && s.findShown() && s.find.focused:
@@ -128,7 +136,7 @@ func (s *State) paneInputAt(id string) *flatui.TextField {
 		}
 	case idSearchQuery, idSearchReplace, idSearchInclude, idSearchExclude:
 		if !s.hideSearch {
-			return s.searchField(id)
+			return s.search.fieldOf(id)
 		}
 	case idFindQuery, idFindReplace:
 		if !s.findShown() {

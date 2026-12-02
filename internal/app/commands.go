@@ -30,6 +30,8 @@ const (
 	mFind              = "edit.find"
 	mFindInFiles       = "edit.findInFiles"
 	mReplaceInFiles    = "edit.replaceInFiles"
+	mFindFiles         = "edit.findFiles"
+	mSearchPane        = "view.searchPane"
 	mReplace           = "edit.replace"
 	mFindNext          = "edit.findNext"
 	mFindPrev          = "edit.findPrev"
@@ -130,6 +132,8 @@ var commands = []command{
 	{id: mReplace, label: "Replace…", keys: []string{"cmd+alt+f", "ctrl+alt+f"}},
 	{id: mFindInFiles, label: "Find in Files…", keys: []string{"cmd+shift+f", "ctrl+shift+f"}},
 	{id: mReplaceInFiles, label: "Replace in Files…", keys: []string{"cmd+shift+h", "ctrl+shift+h"}},
+	{id: mFindFiles, label: "Find Files…", keys: []string{"cmd+alt+shift+f", "ctrl+alt+shift+f"}},
+	{id: mSearchPane, label: "Find in Files Pane"},
 	{id: mFindNext, label: "Find Next", keys: []string{"cmd+g", "ctrl+g", "f3"}},
 	{id: mFindPrev, label: "Find Previous", keys: []string{"cmd+shift+g", "ctrl+shift+g", "shift+f3"}},
 	{id: mNextMatch, label: "Add Next Occurrence", keys: []string{"alt+j"}},

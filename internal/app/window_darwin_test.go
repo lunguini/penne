@@ -14,6 +14,7 @@ import (
 	"github.com/lunguini/penne/internal/agent"
 	"github.com/lunguini/penne/internal/buffer"
 	"github.com/lunguini/penne/internal/editor"
+	"github.com/lunguini/penne/internal/search"
 	"github.com/lunguini/penne/internal/term"
 )
 
@@ -230,13 +231,27 @@ func TestDesignReviewSnapshots(t *testing.T) {
 		}},
 		{"files-agent", filesAgentSurface},
 		{"find-in-files", findSurface},
+		{"find-window", func(t *testing.T) *State {
+			s := findSurface(t)
+			s.search, s.hideSearch, s.hideTree = searchState{}, true, false
+			fw := &s.findWin
+			fw.open = true
+			fw.search.query.InsertText("tabs")
+			fw.search.include.InsertText("*.go")
+			fw.search.asked, fw.search.sel = s.askNow(&fw.search), -1
+			search.Run(t.Context(), s.searchFiles(), search.Query{Text: "tabs", Include: []string{"*.go"}, Context: previewContext}, searchLimit,
+				func(b search.Batch) { s.searchArrived(&fw.search, b) })
+			fw.search.field = idSearchQuery
+			s.moveFindPick(1, flatte.Effects[State]{})
+			return s
+		}},
 		{"find-in-files-replace", func(t *testing.T) *State {
 			s := findSurface(t)
 			sr := &s.search
 			sr.searcher, _ = editor.NewSearcher("tabs", sr.opts)
 			sr.repl.InsertText("panes")
 			sr.replacing, sr.field = true, idSearchReplace
-			s.toggleExcluded(len(sr.rows) - 1)
+			sr.toggleExcluded(len(sr.rows) - 1)
 			return s
 		}},
 		{"files-agent-narrow", func(t *testing.T) *State {

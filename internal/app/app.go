@@ -167,6 +167,7 @@ type State struct {
 	hideOutline            bool
 	hideSearch             bool                // the Find in Files pane is closed
 	search                 searchState         // the Find in Files pane
+	findWin                findWindow          // the Find window (findwindow.go)
 	foldHover              int                 // 1 + the pane whose gutter the pointer is over; 0: none
 	toolSides              map[string]toolSide // side panes the user moved, by tool ID
 	railDrag               railDrag            // a side bar button held
@@ -680,6 +681,9 @@ func (s *State) key(k flatte.KeyEvent, fx flatte.Effects[State]) {
 		return
 	case overlayQuick:
 		s.quickKey(k, fx)
+		return
+	case overlayFindWin:
+		s.findWinKey(k, fx)
 		return
 	case overlayBranches:
 		s.branchKey(k, fx)

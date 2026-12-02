@@ -291,7 +291,11 @@ func (s *State) menu(id string, fx flatte.Effects[State]) {
 	case mSave:
 		s.save(fx)
 	case mFindInFiles:
-		s.openSearch(fx)
+		s.openFindWindow(false, fx)
+	case mFindFiles:
+		s.openFindWindow(true, fx)
+	case mSearchPane:
+		toggleSearch(s, fx)
 	case mReplaceInFiles:
 		s.openReplaceInFiles(fx)
 	case mFind:

@@ -245,3 +245,17 @@ func TestLocateAndReplace(t *testing.T) {
 		t.Fatalf("replaced %q", got)
 	}
 }
+
+// With Context set, a hit keeps the lines around it for a preview.
+func TestRunKeepsContextLines(t *testing.T) {
+	t.Parallel()
+	files := tree(t, "a", map[string]string{"a.go": "one\ntwo\nthree hit\nfour\n"})
+	rs, _ := collect(t, files, Query{Text: "hit", Context: 2}, 10)
+	h := rs[0].Hits[0]
+	if !slices.Equal(h.Before, []string{"one", "two"}) || !slices.Equal(h.After, []string{"four"}) {
+		t.Fatalf("before %q, after %q", h.Before, h.After)
+	}
+	if rs, _ := collect(t, files, Query{Text: "hit"}, 10); rs[0].Hits[0].Before != nil {
+		t.Fatal("context kept unasked")
+	}
+}

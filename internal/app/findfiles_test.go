@@ -88,7 +88,7 @@ func TestFindInFilesSearchesEveryFolder(t *testing.T) {
 	}
 	s.settings.cfg.Keymap.Preset = ""
 	s.resolveKeys()
-	d.Send(cmdKey('f', flatte.ModShift))
+	d.Send(flatte.MenuEvent{ID: mSearchPane})
 	if s.hideSearch || s.focused() != PaneSearch || s.search.field != idSearchQuery {
 		t.Fatalf("not open: hidden %v, focus %v, field %q", s.hideSearch, s.focused(), s.search.field)
 	}
@@ -107,7 +107,7 @@ func TestFindInFilesSearchesEveryFolder(t *testing.T) {
 		t.Fatalf("sections %v", sections)
 	}
 	text := frameText(d.Frame())
-	if got := s.searchStatus(); got != "5 results in 3 files" {
+	if got := s.search.status(); got != "5 results in 3 files" {
 		t.Fatalf("status %q", got)
 	}
 	for _, want := range []string{"FIND IN FILES", "5 results in 3", "routes.go", "Handler routes."} {
@@ -130,7 +130,7 @@ func TestFindInFilesSearchesEveryFolder(t *testing.T) {
 	}
 	d.Send(key(flatte.KeyTab))
 	typeSearch(d, "*.go")
-	if len(hitTexts(s)) != 0 || s.searchStatus() != "No results" || !strings.Contains(frameText(d.Frame()), "No results") {
+	if len(hitTexts(s)) != 0 || s.search.status() != "No results" || !strings.Contains(frameText(d.Frame()), "No results") {
 		t.Fatalf("excluded *.go: %v", hitTexts(s))
 	}
 }
@@ -142,7 +142,7 @@ func TestFindInFilesOpensHits(t *testing.T) {
 	t.Parallel()
 	d, _, _ := searchWorkspace(t)
 	s := d.State()
-	d.Send(flatte.MenuEvent{ID: mFindInFiles})
+	d.Send(flatte.MenuEvent{ID: mSearchPane})
 	typeSearch(d, "handler")
 	d.Send(key(flatte.KeyEnter)) // from the query to the results
 	d.Send(key(flatte.KeyDown))
@@ -162,7 +162,7 @@ func TestFindInFilesOpensHits(t *testing.T) {
 		t.Fatalf("focus %v, shown %q at %v", s.focused(), s.currentFile().path, s.currentFile().doc.Cursor())
 	}
 	// Escape from the pane goes back to the editor; ⇧⌘F comes back to it.
-	d.Send(flatte.MenuEvent{ID: mFindInFiles})
+	d.Send(flatte.MenuEvent{ID: mSearchPane})
 	d.Send(key(flatte.KeyEscape))
 	if s.focused() != PaneEditor {
 		t.Fatalf("focus %v", s.focused())
@@ -178,7 +178,7 @@ func TestFindInFilesSelectsMatchesInLiveMarkdown(t *testing.T) {
 		t.Fatal(err)
 	}
 	s := d.State()
-	d.Send(flatte.MenuEvent{ID: mFindInFiles})
+	d.Send(flatte.MenuEvent{ID: mSearchPane})
 	typeSearch(d, "bold")
 	d.Send(key(flatte.KeyEnter))
 	d.Send(key(flatte.KeyDown))
@@ -207,9 +207,9 @@ func TestFindInFilesSaysWhenItStopsAtTheCap(t *testing.T) {
 	d, _, _ := searchWorkspace(t, func(dd *deps) { dd.searchLimit = 2 })
 	d.State().deps.searchLimit = 2
 	s := d.State()
-	d.Send(flatte.MenuEvent{ID: mFindInFiles})
+	d.Send(flatte.MenuEvent{ID: mSearchPane})
 	typeSearch(d, "handler")
-	if len(hitTexts(s)) != 2 || !s.search.done.truncated || s.searchStatus() != "Showing the first 2 results in 1 file" {
+	if len(hitTexts(s)) != 2 || !s.search.done.truncated || s.search.status() != "Showing the first 2 results in 1 file" {
 		t.Fatalf("hits %v, truncated %v", hitTexts(s), s.search.done.truncated)
 	}
 	// An unsaved edit is searched as it stands.
@@ -220,7 +220,7 @@ func TestFindInFilesSaysWhenItStopsAtTheCap(t *testing.T) {
 	if !s.currentFile().doc.Dirty() {
 		t.Fatal("the edit did not land")
 	}
-	d.Send(flatte.MenuEvent{ID: mFindInFiles})
+	clickTarget(t, d, idSearchQuery) // back to the pane's query
 	typeSearch(d, "handler ")
 	if got := hitTexts(s); !slices.Contains(got, "notes.md:1") {
 		t.Fatalf("the unsaved text was not searched: %v", got)
@@ -265,8 +265,8 @@ func findSurface(t *testing.T) *State {
 	s.focus.Select(int(PaneSearch))
 	s.search.query.InsertText("tabs")
 	s.search.include.InsertText("*.go")
-	s.search.asked = s.askNow()
-	search.Run(t.Context(), s.searchFiles(), search.Query{Text: "tabs", Include: []string{"*.go"}}, searchLimit, func(b search.Batch) { s.searchArrived(b) })
-	s.search.sel = s.nextHit(s.nextHit(-1, 1), 1)
+	s.search.asked = s.askNow(&s.search)
+	search.Run(t.Context(), s.searchFiles(), search.Query{Text: "tabs", Include: []string{"*.go"}}, searchLimit, func(b search.Batch) { s.searchArrived(&s.search, b) })
+	s.search.sel = s.search.nextHit(s.search.nextHit(-1, 1), 1)
 	return s
 }
