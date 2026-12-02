@@ -1,7 +1,6 @@
 package app
 
 import (
-	"fmt"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -268,10 +267,11 @@ func TestFilesTreeSearchIgnoresModifiers(t *testing.T) {
 	}
 }
 
-func ExampleformatTreeFindCount() {
-	fmt.Println(formatTreeFindCount(1))
-	fmt.Println(formatTreeFindCount(2))
-	// Output:
-	// 1 match
-	// 2 matches
+func TestTreeFindCountPlural(t *testing.T) {
+	t.Parallel()
+	for count, want := range map[int]string{0: "0 matches", 1: "1 match", 2: "2 matches"} {
+		if got := formatTreeFindCount(count); got != want {
+			t.Errorf("formatTreeFindCount(%d) = %q, want %q", count, got, want)
+		}
+	}
 }

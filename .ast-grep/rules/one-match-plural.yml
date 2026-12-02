@@ -1,0 +1,8 @@
+id: one-match-plural
+language: go
+severity: error
+message: Use pluralWord for the irregular singular and plural forms of match.
+rule:
+  pattern: es := "es"
+files:
+  - internal/app/findreplace.go

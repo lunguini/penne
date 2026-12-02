@@ -1,0 +1,8 @@
+id: one-treefind-plural
+language: go
+severity: error
+message: Use the shared plural helper for Files search counts.
+rule:
+  pattern: if count == 1 { $$$ }
+files:
+  - internal/app/treefind.go

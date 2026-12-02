@@ -429,6 +429,13 @@ func plural(n int) string {
 	return "s"
 }
 
+func pluralWord(n int, one, many string) string {
+	if n == 1 {
+		return one
+	}
+	return many
+}
+
 func (s *State) treePane(frameW int, g bool) layout.Node {
 	w := layout.Fixed(s.treeWidth(frameW))
 	focused := s.focused() == PaneTree

@@ -377,11 +377,7 @@ func (s *State) treeFindField(g bool) layout.Node {
 }
 
 func formatTreeFindCount(count int) string {
-	unit := "matches"
-	if count == 1 {
-		unit = "match"
-	}
-	return strconv.Itoa(count) + " " + unit
+	return strconv.Itoa(count) + " " + pluralWord(count, "match", "matches")
 }
 
 func (s *State) mouseTreeFind(m flatte.MouseEvent, fx flatte.Effects[State]) bool {

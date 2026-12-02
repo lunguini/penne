@@ -162,10 +162,6 @@ func (s *State) confirmReplaceAll(sr *searchState, fx flatte.Effects[State]) {
 		s.notice = "Nothing to replace"
 		return
 	}
-	es := "es"
-	if n == 1 {
-		es = ""
-	}
 	msg := "with “" + sr.repl.Value + "”. Open files change in their editors, where Undo takes it back; the others are saved now."
 	if sr.repl.Value == "" {
 		msg = "with nothing, deleting them. Open files change in their editors, where Undo takes it back; the others are saved now."
@@ -175,7 +171,7 @@ func (s *State) confirmReplaceAll(sr *searchState, fx flatte.Effects[State]) {
 	}
 	ask, which := sr.asked, s.searchIs(sr)
 	flatte.Alert(fx, "search.replaceAll", flatte.AlertDialog{
-		Title:   fmt.Sprintf("Replace %d match%s in %d file%s?", n, es, len(picks), plural(len(picks))),
+		Title:   fmt.Sprintf("Replace %d %s in %d file%s?", n, pluralWord(n, "match", "matches"), len(picks), plural(len(picks))),
 		Message: msg, Buttons: []string{"Replace All", "Cancel"},
 	}, func(s *State, button int, err error) {
 		sr := s.searchOf(which)
@@ -308,11 +304,7 @@ func (s *State) endReplace(job *replaceJob) {
 		return
 	}
 	sr.job = nil
-	es := "es"
-	if job.hits == 1 {
-		es = ""
-	}
-	msg := fmt.Sprintf("Replaced %d match%s in %d file%s", job.hits, es, job.files, plural(job.files))
+	msg := fmt.Sprintf("Replaced %d %s in %d file%s", job.hits, pluralWord(job.hits, "match", "matches"), job.files, plural(job.files))
 	if job.stale > 0 {
 		msg += fmt.Sprintf("; %d file%s changed since the search, left alone", job.stale, plural(job.stale))
 	}
