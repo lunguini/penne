@@ -80,7 +80,7 @@ func fenceInfoStart(before string) (int, bool) {
 		return 0, false
 	}
 	for _, r := range before[at:] {
-		if !wordRune(r) && !strings.ContainsRune("_+-.#", r) {
+		if !buffer.WordRune(r) && !strings.ContainsRune("_+-.#", r) {
 			return 0, false
 		}
 	}
