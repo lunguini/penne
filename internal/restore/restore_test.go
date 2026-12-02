@@ -359,7 +359,12 @@ func TestSimultaneousSavesKeepEveryDraft(t *testing.T) {
 			var c Checkpoint
 			w, _, err := c.Load(dir, root)
 			if err == nil {
-				w.Unsaved = map[string]string{"mine.txt": root}
+				// A window keeps the drafts it loaded (another window's,
+				// when that one saved first) and adds its own.
+				if w.Unsaved == nil {
+					w.Unsaved = map[string]string{}
+				}
+				w.Unsaved["mine.txt"] = root
 				err = c.Save(dir, root, w)
 			}
 			errs <- err
@@ -375,6 +380,46 @@ func TestSimultaneousSavesKeepEveryDraft(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, root := range roots {
+		if w.Unsaved[filepath.Join(root, "mine.txt")] != root {
+			t.Fatalf("a window's draft was lost: %v", w.Unsaved)
+		}
+	}
+}
+
+// Windows that load before and after others save each keep their own
+// draft and every other window's: the order the test above leaves to the
+// scheduler, fixed.
+func TestInterleavedSavesKeepEveryDraft(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	a, b, c := realDir(t), realDir(t), realDir(t)
+	var ca, cb, cc Checkpoint
+	load := func(c *Checkpoint, root string) Workspace {
+		w, _, err := c.Load(dir, root)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if w.Unsaved == nil {
+			w.Unsaved = map[string]string{}
+		}
+		w.Unsaved["mine.txt"] = root
+		return w
+	}
+	save := func(c *Checkpoint, root string, w Workspace) {
+		if err := c.Save(dir, root, w); err != nil {
+			t.Fatal(err)
+		}
+	}
+	wa, wb := load(&ca, a), load(&cb, b)
+	save(&ca, a, wa)
+	wc := load(&cc, c) // sees a's draft
+	save(&cb, b, wb)
+	save(&cc, c, wc)
+	w, _, err := Load(dir, t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, root := range []string{a, b, c} {
 		if w.Unsaved[filepath.Join(root, "mine.txt")] != root {
 			t.Fatalf("a window's draft was lost: %v", w.Unsaved)
 		}
