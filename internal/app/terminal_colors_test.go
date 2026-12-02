@@ -13,7 +13,7 @@ import (
 func terminalColorReply(t *testing.T, q *term.Queue, want string) string {
 	t.Helper()
 	var reply strings.Builder
-	for !strings.Contains(reply.String(), want) {
+	for reply.Len() < len(want) { // a misordered reply fails the compare, not the deadline
 		got := make(chan struct {
 			b  []byte
 			ok bool

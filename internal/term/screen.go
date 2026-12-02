@@ -186,7 +186,9 @@ func (s *Screen) paletteQuery(data []byte) bool {
 		out.WriteString((ansi.XRGBColor{Color: c}).String())
 		out.WriteString("\x1b\\")
 	}
-	s.pushOut([]byte(out.String()))
+	// Through the emulator's pipe, like its own replies, so the pump keeps
+	// them in the order the program asked.
+	_, _ = io.WriteString(s.emu.InputPipe(), out.String()) // the pump always reads it
 	return true
 }
 

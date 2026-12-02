@@ -13,7 +13,7 @@ import (
 func popReply(t *testing.T, q *Queue, want string) string {
 	t.Helper()
 	var reply strings.Builder
-	for !strings.Contains(reply.String(), want) {
+	for reply.Len() < len(want) { // a misordered reply fails the compare, not the deadline
 		got := make(chan struct {
 			b  []byte
 			ok bool
@@ -100,6 +100,32 @@ func TestPaletteQueriesReturnCurrentANSIColors(t *testing.T) {
 	if got := popReply(t, q, want); got != want {
 		t.Fatalf("palette replies = %q, want %q", got, want)
 	}
+}
+
+// The palette replies Penne writes and the default-color replies the
+// emulator writes reach the program in the order it asked for them.
+func TestColorRepliesKeepQueryOrder(t *testing.T) {
+	q := NewQueue()
+	s := NewScreen(40, 2, q)
+	defer s.Close()
+	s.SetPalette(testTerminalPalette())
+	const one = "\x1b]11;rgb:fefe/fdfd/fbfb\a\x1b]4;0;rgb:2424/2929/2f2f\x1b\\\x1b]10;rgb:1f1f/1d1d/1a1a\a"
+	for range 200 {
+		s.Feed([]byte("\x1b]11;?\a\x1b]4;0;?\a\x1b]10;?\a"))
+	}
+	want := strings.Repeat(one, 200)
+	if got := popReply(t, q, want); got != want {
+		t.Fatalf("color replies out of order: first difference at byte %d", firstDiff(got, want))
+	}
+}
+
+func firstDiff(a, b string) int {
+	for i := range min(len(a), len(b)) {
+		if a[i] != b[i] {
+			return i
+		}
+	}
+	return min(len(a), len(b))
 }
 
 func TestPaletteQueryRejectsInvalidRequests(t *testing.T) {
