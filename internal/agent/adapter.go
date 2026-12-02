@@ -117,13 +117,13 @@ func (a Adapter) Command() string {
 // Installed reports whether the settings at path have Penne's hook, and
 // whether for every event the adapter listens to.
 func (a Adapter) Installed(path string) (some, all bool, err error) {
-	return installed(path, a.Events)
+	return installed(path, a.Events, a.Command())
 }
 
 // Install adds Penne's hook to the settings at path for every event that
 // lacks it, keeping everything else (see Install).
 func (a Adapter) Install(path string) error {
-	return install(path, a.Events, a.group())
+	return install(path, a.Events, a.group(), a.Command())
 }
 
 // Uninstall removes Penne's hook from the settings at path.

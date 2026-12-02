@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -345,5 +346,59 @@ func TestInstallKeepsALinkedFileItsNumbersAndTheOriginalBackup(t *testing.T) {
 	os.Remove(real)
 	if err := Install(path); err == nil {
 		t.Fatal("installed through a link to nothing")
+	}
+}
+
+// A shell that outlives Penne (a zmx session) keeps the environment of the
+// Penne that started it: its hook reads where to report from the hook
+// file, which the running Penne rewrites, before the URL it was given.
+func TestHookCommandReadsTheHookFile(t *testing.T) {
+	if _, err := exec.LookPath("curl"); err != nil {
+		t.Skip("no curl")
+	}
+	r, err := Listen()
+	if err != nil {
+		t.Skip("no loopback here:", err)
+	}
+	defer r.Close()
+	file := filepath.Join(t.TempDir(), "hooks", "penne-x")
+	if err := WriteHookFile(file, r.URL(), 9); err != nil {
+		t.Fatal(err)
+	}
+	if fi, err := os.Stat(file); err != nil || fi.Mode().Perm() != 0o600 {
+		t.Fatalf("hook file: %v %v", fi, err)
+	}
+	cmd := exec.Command("sh", "-c", HookCommand)
+	cmd.Env = append(os.Environ(), EnvHookURL+"=http://127.0.0.1:1/hook/dead", EnvTerminal+"=1", EnvHookFile+"="+file)
+	cmd.Stdin = strings.NewReader(`{"hook_event_name":"UserPromptSubmit","session_id":"q","prompt":"hi"}`)
+	if err := cmd.Run(); err != nil {
+		t.Fatal(err)
+	}
+	if e := testwait.Recv(t, r.Events(), "the event sent through the hook file"); e.Terminal != "9" {
+		t.Fatalf("event %+v", e)
+	}
+}
+
+// A hook an older Penne installed is outdated: Install replaces it, once.
+func TestInstallReplacesAnOlderHook(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "settings.json")
+	old := `[ -n "$PENNE_HOOK_URL" ] && curl -s -m 2 -o /dev/null --data-binary @- "$PENNE_HOOK_URL"; exit 0`
+	var hooks []string
+	for _, ev := range HookEvents {
+		hooks = append(hooks, `"`+ev+`":[{"hooks":[{"type":"command","command":`+strconv.Quote(old)+`}]}]`)
+	}
+	os.WriteFile(path, []byte(`{"hooks":{`+strings.Join(hooks, ",")+`}}`), 0o600)
+	if some, all, err := Installed(path); err != nil || !some || all {
+		t.Fatalf("an older hook: some %v all %v %v", some, all, err)
+	}
+	if err := Install(path); err != nil {
+		t.Fatal(err)
+	}
+	if _, all, err := Installed(path); err != nil || !all {
+		t.Fatalf("after Install: all %v %v", all, err)
+	}
+	b, _ := os.ReadFile(path)
+	if strings.Contains(string(b), "hook/dead") || strings.Count(string(b), EnvHookFile) != 2*len(HookEvents) || strings.Contains(string(b), `--data-binary @- \"$PENNE_HOOK_URL\"`) {
+		t.Fatalf("not replaced once per event:\n%s", b)
 	}
 }

@@ -2,6 +2,9 @@ package app
 
 import (
 	"errors"
+	"io/fs"
+	"os"
+	"path/filepath"
 	"runtime"
 	"slices"
 	"strings"
@@ -11,6 +14,7 @@ import (
 
 	"github.com/lunguini/flatte"
 
+	"github.com/lunguini/penne/internal/agent"
 	"github.com/lunguini/penne/internal/restore"
 	"github.com/lunguini/penne/internal/term"
 )
@@ -122,3 +126,66 @@ func TestPlainShellsWithoutZmx(t *testing.T) {
 }
 
 func runtimeGosched() { runtime.Gosched(); time.Sleep(time.Millisecond) }
+
+// A zmx shell outlives Penne with the environment the first Penne gave it:
+// its hooks find this Penne's receiver, and the terminal showing the
+// session now, through the session's hook file, rewritten at every attach.
+func TestZmxTerminalsReportThroughTheHookFile(t *testing.T) {
+	t.Parallel()
+	s := testState(t, t.TempDir())
+	withFakeZmx(s)
+	var env []string
+	s.deps.startTerm = func(_ []string, _ string, e []string, _, _ int, _ *term.Queue) (term.Process, error) {
+		env = e
+		return nil, errors.New("no process in tests")
+	}
+	s.agents.url = "http://127.0.0.1:9/hook/first"
+	fx := flatte.Effects[State]{}
+	s.newTerminal(fx)
+	tm := s.terms.list[0]
+	dir, _ := s.deps.stateDir()
+	file := filepath.Join(dir, "hooks", tm.session)
+	if !slices.Contains(env, agent.EnvHookFile+"="+file) {
+		t.Fatalf("env %q lacks the hook file", env)
+	}
+	read := func() string {
+		t.Helper()
+		b, err := os.ReadFile(file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(b)
+	}
+	if got := read(); got != "http://127.0.0.1:9/hook/first\n0\n" {
+		t.Fatalf("hook file %q", got)
+	}
+
+	// Relaunch: another receiver, another terminal id; the shell's
+	// environment is the first Penne's, the file this one's.
+	r := testState(t, s.root)
+	withFakeZmx(r)
+	r.deps.stateDir = s.deps.stateDir
+	r.agents.url = "http://127.0.0.1:9/hook/second"
+	r.terms.nextID = 5
+	r.applyState(restore.Workspace{Terms: s.snapshot().Terms, TermOpen: true}, true, fx)
+	if got := read(); got != "http://127.0.0.1:9/hook/second\n5\n" {
+		t.Fatalf("hook file after relaunch %q", got)
+	}
+
+	// Quitting keeps it for the next Penne; closing the terminal by hand
+	// (its session ends) removes it.
+	r.closeAllTerminals()
+	read()
+	s.closeTerminal(0, true)
+	if _, err := os.Stat(file); !errors.Is(err, fs.ErrNotExist) {
+		t.Fatalf("the ended session's hook file: %v", err)
+	}
+	// Plain shells end with Penne: their environment is enough.
+	p := testState(t, t.TempDir())
+	p.agents.url = "http://127.0.0.1:9/hook/plain"
+	p.deps.startTerm = s.deps.startTerm
+	p.newTerminal(fx)
+	if strings.Contains(strings.Join(env, " "), agent.EnvHookFile) {
+		t.Fatalf("a plain shell got a hook file: %q", env)
+	}
+}

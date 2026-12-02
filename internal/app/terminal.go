@@ -297,7 +297,7 @@ func (s *State) startTermProcess(tm *terminal, fx flatte.Effects[State]) {
 		tm.in = term.NewQueue()
 		tm.screen.SetOutput(tm.in)
 	}
-	env := s.termEnv(tm.id)
+	env := s.zmxHookEnv(tm, s.termEnv(tm.id))
 	if tm.histName != "" {
 		env = append(env, tm.hist.Env...)
 	}
@@ -448,6 +448,9 @@ func (s *State) closeTerminal(i int, forget bool) {
 		tm.proc.Close()
 	}
 	if zmxPath := s.zmxProgram(); forget && tm.session != "" && zmxPath != "" {
+		if file := s.hookFile(tm.session); file != "" {
+			_ = os.Remove(file) // best effort: a leftover names a session that is gone
+		}
 		kill, name, proc := s.deps.killSession, tm.session, tm.proc
 		go func() { // closed by hand: its shell ends, unless a terminal elsewhere still shows it
 			if proc != nil {

@@ -254,6 +254,31 @@ func (s *State) termEnv(id int) []string {
 	return append(env, agent.EnvHookURL+"="+s.agents.url, agent.EnvTerminal+"="+strconv.Itoa(id))
 }
 
+// hookFile is where zmx session's hooks find the Penne showing it, which
+// may not be the one whose environment its shell has ("": nowhere).
+func (s *State) hookFile(session string) string {
+	dir, err := s.deps.stateDir()
+	if session == "" || err != nil {
+		return ""
+	}
+	return filepath.Join(dir, "hooks", session)
+}
+
+// zmxHookEnv points tm's hooks at its session's hook file, and writes this
+// Penne's receiver and tm's id in it: a shell that outlives Penne reports
+// to the next one that attaches.
+func (s *State) zmxHookEnv(tm *terminal, env []string) []string {
+	file := s.hookFile(tm.session)
+	if file == "" || s.agents.url == "" {
+		return env
+	}
+	if err := agent.WriteHookFile(file, s.agents.url, tm.id); err != nil {
+		s.notice = "Agents in this terminal may not report after a relaunch: " + err.Error()
+		return env
+	}
+	return append(env, agent.EnvHookFile+"="+file)
+}
+
 // tildePath writes a path under the home directory as ~/….
 func tildePath(p string) string {
 	if home, err := os.UserHomeDir(); err == nil && strings.HasPrefix(p, home+string(filepath.Separator)) {
