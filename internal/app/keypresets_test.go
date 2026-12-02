@@ -69,6 +69,7 @@ func TestPresetsMatchTheirEditors(t *testing.T) {
 		{"vscode", mNextMatch, []string{"⌘D", "⌃D"}},
 		{"vscode", mGoToDefinition, []string{"F12", "⌃⌥B"}},
 		{"vscode", mFindUsages, []string{"⇧F12", "⌃⌥F7"}},
+		{"winlinux", mGoToDefinition, []string{"F12"}}, // not ⌃⌥B: Agents once ⌘ becomes ⌃
 	} {
 		s.settings.cfg.Keymap.Preset = tc.preset
 		s.resolveKeys()
