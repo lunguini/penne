@@ -283,7 +283,7 @@ func expandTreePath(tree *flatui.Tree, id string) {
 
 // App wires the state into a Flatte application.
 func App(s *State) flatte.App[State] {
-	return flatte.App[State]{State: s, Init: Init, Handle: Handle, View: View, Menus: Menus, ContextMenu: ContextMenu,
+	return flatte.App[State]{State: s, Init: Init, Handle: Handle, View: View, Menus: Menus, ContextMenuAt: ContextMenuAt,
 		OnExit: func(s *State) { s.stopLanguageServers() },
 		Panic:  func(s *State, p flatte.Panic, fx flatte.Effects[State]) { s.onPanic(p, fx) }}
 }

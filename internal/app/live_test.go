@@ -849,24 +849,6 @@ func TestMarkdownAnchorLinksMatchLikeGitHub(t *testing.T) {
 	}
 }
 
-// The context menu offers the link under the pointer, not the caret's.
-func TestMarkdownContextMenuTakesTheLinkUnderThePointer(t *testing.T) {
-	t.Parallel()
-	d := openMarkdown(t, map[string]string{"README.md": mdText, "notes.md": "# Notes\n"}, "README.md")
-	s := d.State()
-	clickText(t, d, "the notes", 0, 0, flatte.MouseLeft, 1) // the caret on the notes link
-	x, y := textAt(t, d, "site")
-	d.Send(flatte.MouseEvent{X: x, Y: y, Target: idEditorBody, TargetRect: s.editorBody, Button: flatte.MouseNone, Action: flatte.MouseMotion})
-	d.Settle()
-	var labels []string
-	for _, it := range ContextMenu(s, idEditorBody) {
-		labels = append(labels, it.Label)
-	}
-	if got := strings.Join(labels, "|"); !strings.Contains(got, "Open https://example.com/docs") || strings.Contains(got, "notes.md") {
-		t.Errorf("context menu with the pointer on site, the caret on the notes: %s", got)
-	}
-}
-
 func TestListEnter(t *testing.T) {
 	t.Parallel()
 	for _, c := range []struct {
@@ -888,6 +870,34 @@ func TestListEnter(t *testing.T) {
 		next, end, ok := listEnter(c.line, c.col)
 		if next != c.next || end != c.end || ok != c.ok {
 			t.Errorf("listEnter(%q, %d) = %q, %v, %v; want %q, %v, %v", c.line, c.col, next, end, ok, c.next, c.end, c.ok)
+		}
+	}
+}
+
+// A right-click on a link offers it though the caret is elsewhere and the
+// pointer last hovered nothing there: the menu takes the press.
+func TestMarkdownContextMenuUsesThePress(t *testing.T) {
+	t.Parallel()
+	d := openMarkdown(t, map[string]string{"README.md": mdText, "notes.md": "# Notes\n"}, "README.md")
+	s := d.State()
+	s.currentFile().doc.SetCursor(buffer.Pos{}, false)
+	s.hoverCode = codeHover{}
+	x, y := textAt(t, d, "the notes")
+	press := flatte.MouseEvent{X: x, Y: y, Target: idEditorBody, TargetRect: s.editorBody, Button: flatte.MouseRight, Action: flatte.MousePress}
+	var labels []string
+	for _, it := range ContextMenuAt(s, idEditorBody, press) {
+		labels = append(labels, it.Label)
+	}
+	if got := strings.Join(labels, "|"); !strings.Contains(got, "Open notes.md") || strings.Contains(got, "example.com") {
+		t.Errorf("menu over the second link: %s", got)
+	}
+	// Away from any link, none is offered even with the caret on one.
+	s.currentFile().doc.SetCursor(buffer.Pos{Line: 4, Col: 5}, false)
+	hx, hy := textAt(t, d, "Usage")
+	press.X, press.Y = hx, hy
+	for _, it := range ContextMenuAt(s, idEditorBody, press) {
+		if strings.HasPrefix(it.Label, "Open ") {
+			t.Errorf("link offered away from it: %s", it.Label)
 		}
 	}
 }

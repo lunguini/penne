@@ -44,6 +44,13 @@ func sideArg(arg string) (dropZone, string, bool) {
 // clicked (act), by what identifies it rather than by its row, which may
 // move while the menu is open.
 func ContextMenu(s *State, target string) []flatte.MenuItem {
+	return ContextMenuAt(s, target, flatte.MouseEvent{})
+}
+
+// ContextMenuAt is ContextMenu for the right press that opens it: in the
+// code, the link offered is the one under the press (the caret's when the
+// press is the zero event or outside the pane).
+func ContextMenuAt(s *State, target string, press flatte.MouseEvent) []flatte.MenuItem {
 	if f := s.inputAt(target); f != nil {
 		return f.EditMenu()
 	}
@@ -67,9 +74,9 @@ func ContextMenu(s *State, target string) []flatte.MenuItem {
 	if base == idEditorBody {
 		newTerm := s.newTerminalHereItem(i)
 		if other {
-			return append(s.codeMenuAt(v), newTerm...)
+			return append(s.codeMenuAt(v, press), newTerm...)
 		}
-		return append(s.codeMenu(), newTerm...)
+		return append(s.codeMenuAt(s.paneView(s.pane), press), newTerm...)
 	}
 	if n, ok := rowOf(base, tabPrefix); ok {
 		return s.tabMenuAtPane(i, n)
@@ -127,24 +134,21 @@ func rowOf(target, prefix string) (int, bool) {
 	return n, err == nil && n >= 0
 }
 
-// codeMenu is the menu over a pane's code or diff.
-func (s *State) codeMenu() []flatte.MenuItem {
-	return s.codeMenuAt(s.paneView(s.pane))
-}
-
-func (s *State) codeMenuAt(v paneView) []flatte.MenuItem {
+// codeMenuAt is the menu over a pane's code or diff, for the press that
+// opens it.
+func (s *State) codeMenuAt(v paneView, press flatte.MouseEvent) []flatte.MenuItem {
 	item := s.commandItem
 	sep := flatte.MenuItem{Separator: true}
 	changes := item(mShowChanges)
 	copyPath := flatte.MenuItem{ID: mCopyPath, Label: "Copy Path"}
 	var links []flatte.MenuItem // a live Markdown link under the pointer
 	if v.live() {
-		// The menu is built before the press reaches Handle, so the
-		// pointer is where it last moved over the code; the caret when
-		// it is not over this pane's.
+		// The menu is built before the press reaches Handle: the link is
+		// the one under the press, in the active pane (the caret's
+		// otherwise, as a choice moves the caret there).
 		at := v.file.doc.Cursor()
-		if h := s.hoverCode; h.file == v.file.openFile && v.index == s.pane {
-			at = h.pos
+		if press.Target != "" && v.index == s.pane {
+			at = s.posAt(s.codeCell(press, press.TargetRect))
 		}
 		links = s.linkItems(v, at)
 	}
