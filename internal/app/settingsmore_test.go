@@ -38,15 +38,20 @@ const settingsW, settingsH = 140, 120
 
 // onScreen is where the frame's ID'd nodes are, at the driver's size.
 func onScreen(d *flatest.Driver[State]) map[string]layout.Rect {
-	d.Frame()
-	return layout.Compose(View(d.State(), flatte.RenderContext{Width: settingsW, Height: settingsH}).Root, settingsW, settingsH).Rects
+	return composed(d).Rects
 }
 
 // hitAt is the ID'd node a press at (x, y) lands on.
 func hitAt(d *flatest.Driver[State], x, y int) string {
-	d.Frame()
-	id, _ := layout.Compose(View(d.State(), flatte.RenderContext{Width: settingsW, Height: settingsH}).Root, settingsW, settingsH).HitTest(x, y)
+	id, _ := composed(d).HitTest(x, y)
 	return id
+}
+
+// composed is the frame's layout at the driver's size.
+func composed(d *flatest.Driver[State]) layout.Composition {
+	d.Frame()
+	s := d.State()
+	return layout.Compose(View(s, flatte.RenderContext{Width: s.frameW, Height: s.frameH}).Root, s.frameW, s.frameH)
 }
 
 // clickID presses the node with id through the frame, at its middle.

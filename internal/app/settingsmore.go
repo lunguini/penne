@@ -51,17 +51,46 @@ var (
 	tabWidthOptions = []int{2, 4, 8}
 )
 
-// choiceOf is a choice's control, cur selected (none for a value only the
-// file has).
-func choiceOf(key, cur string, opts []appearanceOption) layout.Node {
-	seg := kit.Segmented{ID: setPrefix + key, Selected: -1}
+// choiceOf is choice key's control (see optionChoice), its value selected
+// (none for a value only the file has); too narrow for its options side by
+// side, a popup the page opens and closes.
+func (s *State) choiceOf(key string) layout.Node {
+	st := &s.settings
+	cur, opts := s.optionChoice(key)
+	seg := kit.Segmented{ID: setPrefix + key, Selected: -1, Open: st.choiceOpen == key, Highlighted: st.choiceIndex}
 	for i, o := range opts {
 		seg.Options = append(seg.Options, o.label)
-		if o.value == cur {
+		if o.value == *cur {
 			seg.Selected = i
 		}
 	}
 	return seg.Layout()
+}
+
+// optionChoice is where choice key of this file keeps its value, and its
+// options (nil for another key): the one table its control, its popup's
+// keys and its clicks read.
+func (s *State) optionChoice(key string) (*string, []appearanceOption) {
+	c := &s.settings.cfg
+	switch key {
+	case keyMode:
+		return &c.Appearance.Mode, modeOptions
+	case keyCursor:
+		return &c.Editor.Cursor, cursorOptions
+	case keyAutoSave:
+		return &c.Editor.AutoSave, autoSaveOptions
+	case keySuggest:
+		return &c.Editor.Suggest, suggestOptions
+	case keySuggestAccept:
+		return &c.Editor.SuggestAccept, acceptOptions
+	case keyTermCursor:
+		return &c.Terminal.Cursor, cursorOptions
+	case keyBell:
+		return &c.Terminal.Bell, bellOptions
+	case keyStartIn:
+		return &c.Terminal.StartIn, startInOptions
+	}
+	return nil, nil
 }
 
 // optionValue is option (an index, as kit.Segmented IDs carry it) of
@@ -85,10 +114,10 @@ func (s *State) moreSettings() (lead, rest []settingDef) {
 	a, e, tm, fc := &st.cfg.Appearance, &st.cfg.Editor, &st.cfg.Terminal, &st.cfg.Files
 	lead = []settingDef{
 		{key: keyMode, group: "appearance", section: "Window", name: "Appearance", about: "Light or dark, or as the system is set (window).",
-			control: func() layout.Node { return choiceOf(keyMode, a.Mode, modeOptions) }, changed: a.Mode != "", reset: func() { a.Mode = "" }},
+			control: func() layout.Node { return s.choiceOf(keyMode) }, changed: a.Mode != "", reset: func() { a.Mode = "" }},
 	}
 	tabs := func() layout.Node {
-		seg := kit.Segmented{ID: setPrefix + keyTabWidth, Selected: -1}
+		seg := kit.Segmented{ID: setPrefix + keyTabWidth, Selected: -1, Open: st.choiceOpen == keyTabWidth, Highlighted: st.choiceIndex}
 		for i, n := range tabWidthOptions {
 			seg.Options = append(seg.Options, strconv.Itoa(n))
 			if n == e.Tabs() {
@@ -105,7 +134,7 @@ func (s *State) moreSettings() (lead, rest []settingDef) {
 		{key: keyLineHighlight, group: "editor", section: "Display", name: "Highlight current line", about: "Shade the line the cursor is on.",
 			control: func() layout.Node { return switchOf(keyLineHighlight, !e.NoLineHighlight) }, changed: e.NoLineHighlight, reset: func() { e.NoLineHighlight = false }},
 		{key: keyCursor, group: "editor", section: "Display", name: "Cursor style", about: "The text cursor's shape.",
-			control: func() layout.Node { return choiceOf(keyCursor, e.Cursor, cursorOptions) }, changed: e.Cursor != "", reset: func() { e.Cursor = "" }},
+			control: func() layout.Node { return s.choiceOf(keyCursor) }, changed: e.Cursor != "", reset: func() { e.Cursor = "" }},
 		{key: keyCursorBlink, group: "editor", section: "Display", name: "Blinking cursor", about: "The text cursor blinks (window).",
 			control: func() layout.Node { return switchOf(keyCursorBlink, !e.SteadyCursor) }, changed: e.SteadyCursor, reset: func() { e.SteadyCursor = false }},
 		{key: keyTrimSpace, group: "editor", section: "Saving", name: "Trim trailing whitespace", about: "Remove spaces and tabs at the ends of lines when a file is saved.",
@@ -113,11 +142,11 @@ func (s *State) moreSettings() (lead, rest []settingDef) {
 		{key: keyFinalNewline, group: "editor", section: "Saving", name: "Insert final newline", about: "End a file with a line break when it is saved.",
 			control: func() layout.Node { return switchOf(keyFinalNewline, e.FinalNewline) }, changed: e.FinalNewline, reset: func() { e.FinalNewline = false }},
 		{key: keyAutoSave, group: "editor", section: "Saving", name: "Auto save", about: "Save edited files a second after typing stops, or when the editor or window loses focus.",
-			control: func() layout.Node { return choiceOf(keyAutoSave, e.AutoSave, autoSaveOptions) }, changed: e.AutoSave != "", reset: func() { e.AutoSave = ""; s.stopAutoSave() }},
+			control: func() layout.Node { return s.choiceOf(keyAutoSave) }, changed: e.AutoSave != "", reset: func() { e.AutoSave = ""; s.stopAutoSave() }},
 		{key: keySuggest, group: "editor", section: "Suggestions", name: "Show suggestions", about: "Open the list of completions as you type a word, or only when asked (" + s.chord(mSuggest) + ").",
-			control: func() layout.Node { return choiceOf(keySuggest, e.Suggest, suggestOptions) }, changed: e.Suggest != "", reset: func() { e.Suggest = "" }},
+			control: func() layout.Node { return s.choiceOf(keySuggest) }, changed: e.Suggest != "", reset: func() { e.Suggest = "" }},
 		{key: keySuggestAccept, group: "editor", section: "Suggestions", name: "Accept a suggestion with", about: "Tab or Enter, or Tab alone (Enter then starts a new line).",
-			control: func() layout.Node { return choiceOf(keySuggestAccept, e.SuggestAccept, acceptOptions) }, changed: e.SuggestAccept != "", reset: func() { e.SuggestAccept = "" }},
+			control: func() layout.Node { return s.choiceOf(keySuggestAccept) }, changed: e.SuggestAccept != "", reset: func() { e.SuggestAccept = "" }},
 		{key: keyShowIgnored, group: "files", section: "Shown", name: "Show gitignored files", about: "Files and folders gitignore rules exclude, dimmed.",
 			control: func() layout.Node { return switchOf(keyShowIgnored, !fc.HideIgnored) }, changed: fc.HideIgnored, reset: func() { fc.HideIgnored = false; s.rebuildTree() }},
 	}
@@ -139,11 +168,11 @@ func (s *State) moreSettings() (lead, rest []settingDef) {
 		settingDef{key: keyGitColors, group: "files", section: "Git", name: "Git status colors", about: "Changed files' names in their change's color. Off: the letter after a name still says it.",
 			control: func() layout.Node { return switchOf(keyGitColors, !fc.NoGitColors) }, changed: fc.NoGitColors, reset: func() { fc.NoGitColors = false }},
 		settingDef{key: keyTermCursor, group: "terminal", section: "Cursor", name: "Cursor style", about: "The terminal cursor's shape.",
-			control: func() layout.Node { return choiceOf(keyTermCursor, tm.Cursor, cursorOptions) }, changed: tm.Cursor != "", reset: func() { tm.Cursor = "" }},
+			control: func() layout.Node { return s.choiceOf(keyTermCursor) }, changed: tm.Cursor != "", reset: func() { tm.Cursor = "" }},
 		settingDef{key: keyTermBlink, group: "terminal", section: "Cursor", name: "Blinking cursor", about: "The terminal cursor blinks (window).",
 			control: func() layout.Node { return switchOf(keyTermBlink, !tm.SteadyCursor) }, changed: tm.SteadyCursor, reset: func() { tm.SteadyCursor = false }},
 		settingDef{key: keyStartIn, group: "terminal", section: "Shell", name: "Start in", about: "The folder Terminal ▸ New Terminal starts in: the project's, the shown file's, or your home folder.",
-			control: func() layout.Node { return choiceOf(keyStartIn, tm.StartIn, startInOptions) }, changed: tm.StartIn != "", reset: func() { tm.StartIn = "" }},
+			control: func() layout.Node { return s.choiceOf(keyStartIn) }, changed: tm.StartIn != "", reset: func() { tm.StartIn = "" }},
 		settingDef{key: keyZmx, group: "terminal", section: "Shell", name: "Keep shells running with zmx",
 			about:   "Each terminal is a zmx session: it outlasts Penne, comes back on relaunch, and any terminal can attach to it (zmx attach). New terminals only; needs zmx installed.",
 			control: func() layout.Node { return switchOf(keyZmx, !tm.NoZmx) }, changed: tm.NoZmx, reset: func() { tm.NoZmx = false }},
@@ -151,7 +180,7 @@ func (s *State) moreSettings() (lead, rest []settingDef) {
 			about:   "Closing a terminal by hand deletes its shell history; ask first. Quitting Penne keeps terminals either way.",
 			control: func() layout.Node { return switchOf(keyTermConfirm, !tm.NoCloseConfirm) }, changed: tm.NoCloseConfirm, reset: func() { tm.NoCloseConfirm = false }},
 		settingDef{key: keyBell, group: "terminal", section: "Shell", name: "Bell", about: "What a program's bell does: nothing, flash its terminal, or play the alert sound.",
-			control: func() layout.Node { return choiceOf(keyBell, tm.Bell, bellOptions) }, changed: tm.Bell != "", reset: func() { tm.Bell = "" }},
+			control: func() layout.Node { return s.choiceOf(keyBell) }, changed: tm.Bell != "", reset: func() { tm.Bell = "" }},
 	)
 	return lead, append(rest, s.shortcutSettings()...)
 }
@@ -161,16 +190,18 @@ func (s *State) moreSettings() (lead, rest []settingDef) {
 func (s *State) moreSettingClick(key, option string, fx flatte.Effects[State]) bool {
 	st := &s.settings
 	c := &st.cfg
-	pick := func(dst *string, opts []appearanceOption) bool {
+	if dst, opts := s.optionChoice(key); dst != nil {
 		v, ok := optionValue(option, opts)
-		if ok {
-			*dst = v
+		if !ok {
+			return false
 		}
-		return ok
+		*dst = v
+		if key == keyAutoSave && v != config.AutoSaveDelay {
+			s.stopAutoSave()
+		}
+		return true
 	}
 	switch key {
-	case keyMode:
-		return pick(&c.Appearance.Mode, modeOptions)
 	case keyTabWidth:
 		i, err := strconv.Atoi(option)
 		if err != nil || i < 0 || i >= len(tabWidthOptions) {
@@ -189,25 +220,12 @@ func (s *State) moreSettingClick(key, option string, fx flatte.Effects[State]) b
 		c.Terminal.NoCloseConfirm = !c.Terminal.NoCloseConfirm
 	case keyLineHighlight:
 		c.Editor.NoLineHighlight = !c.Editor.NoLineHighlight
-	case keyCursor:
-		return pick(&c.Editor.Cursor, cursorOptions)
 	case keyCursorBlink:
 		c.Editor.SteadyCursor = !c.Editor.SteadyCursor
 	case keyTrimSpace:
 		c.Editor.TrimTrailingWhitespace = !c.Editor.TrimTrailingWhitespace
 	case keyFinalNewline:
 		c.Editor.FinalNewline = !c.Editor.FinalNewline
-	case keyAutoSave:
-		if !pick(&c.Editor.AutoSave, autoSaveOptions) {
-			return false
-		}
-		if c.Editor.AutoSave != config.AutoSaveDelay {
-			s.stopAutoSave()
-		}
-	case keySuggest:
-		return pick(&c.Editor.Suggest, suggestOptions)
-	case keySuggestAccept:
-		return pick(&c.Editor.SuggestAccept, acceptOptions)
 	case keyShowIgnored:
 		c.Files.HideIgnored = !c.Files.HideIgnored
 		s.rebuildTree()
@@ -227,14 +245,8 @@ func (s *State) moreSettingClick(key, option string, fx flatte.Effects[State]) b
 		st.field = keyHideAdd
 		s.commitField(fx) // adds it, and saves
 		return false
-	case keyTermCursor:
-		return pick(&c.Terminal.Cursor, cursorOptions)
 	case keyTermBlink:
 		c.Terminal.SteadyCursor = !c.Terminal.SteadyCursor
-	case keyBell:
-		return pick(&c.Terminal.Bell, bellOptions)
-	case keyStartIn:
-		return pick(&c.Terminal.StartIn, startInOptions)
 	default:
 		return s.keymapClick(key, option, fx)
 	}

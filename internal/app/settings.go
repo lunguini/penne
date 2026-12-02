@@ -757,8 +757,14 @@ func (s *State) choiceSelection(key string) (count, selected int, ok bool) {
 				break
 			}
 		}
+	case keyTabWidth:
+		count, selected = len(tabWidthOptions), slices.Index(tabWidthOptions, s.settings.cfg.Editor.Tabs())
 	default:
-		return 0, 0, false
+		cur, opts := s.optionChoice(key)
+		if cur == nil {
+			return 0, 0, false
+		}
+		count, selected = len(opts), slices.IndexFunc(opts, func(o appearanceOption) bool { return o.value == *cur })
 	}
 	if selected < 0 {
 		selected = 0

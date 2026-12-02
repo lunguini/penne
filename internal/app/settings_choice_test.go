@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/lunguini/flatte"
+	"github.com/lunguini/flatte/flatui/kit"
 	"github.com/lunguini/flatte/flatui/layout"
 
 	"github.com/lunguini/penne/internal/config"
@@ -72,5 +73,88 @@ func TestNarrowSettingsChoiceShowsPopupOptions(t *testing.T) {
 		if !strings.Contains(frame.Frame, option) {
 			t.Errorf("popup is missing %q:\n%s", option, frame.Frame)
 		}
+	}
+}
+
+// Auto save's choice where it is too narrow for its options side by side
+// is a popup: its button opens it, an option is chosen and saved, the
+// button then shows it, and auto save does what it says.
+func TestAutoSavePopupChooses(t *testing.T) {
+	t.Parallel()
+	path := freshSettings(t)
+	d, _ := onSettings(t, "editor", settingsAt(path))
+	d.Resize(100, settingsH)
+	d.Settle()
+	s := d.State()
+	button := setPrefix + keyAutoSave
+	if _, wide := onScreen(d)[kit.OptionID(button, 0)]; wide {
+		t.Fatal("auto save's options fit side by side: the test needs the popup")
+	}
+	for i, want := range []string{config.AutoSaveDelay, config.AutoSaveFocus, ""} {
+		clickID(t, d, button)
+		if s.settings.choiceOpen != keyAutoSave {
+			t.Fatalf("auto save's button did not open its popup (option %d)", i)
+		}
+		option := (i + 1) % len(autoSaveOptions)
+		clickID(t, d, kit.OptionID(button, option))
+		if s.settings.cfg.Editor.AutoSave != want || saved(t, path).Editor.AutoSave != want || s.settings.choiceOpen != "" {
+			t.Fatalf("option %d: set %q saved %q open %q", option, s.settings.cfg.Editor.AutoSave, saved(t, path).Editor.AutoSave, s.settings.choiceOpen)
+		}
+		label := autoSaveOptions[option].label + " ▾"
+		if !strings.Contains(frameText(d.Frame()), label) {
+			t.Fatalf("the button does not show %q:\n%s", label, frameText(d.Frame()))
+		}
+	}
+	// The keyboard chooses too.
+	clickID(t, d, button)
+	d.Send(key(flatte.KeyDown))
+	d.Send(key(flatte.KeyEnter))
+	d.Settle()
+	if s.settings.cfg.Editor.AutoSave != config.AutoSaveDelay {
+		t.Fatalf("↓ Enter chose %q", s.settings.cfg.Editor.AutoSave)
+	}
+}
+
+// Every popup button on the page opens something: a choice too narrow
+// for its options side by side, a dropdown, a font list.
+func TestEveryPopupButtonOpens(t *testing.T) {
+	t.Parallel()
+	d, _ := onSettings(t, "editor")
+	s := d.State()
+	opened := func() bool {
+		for _, dd := range s.dropdowns() {
+			if dd.sel.IsOpen() {
+				return true
+			}
+		}
+		return s.settings.choiceOpen != "" || s.settings.fontPick.key != ""
+	}
+	tried := 0
+	for _, group := range []string{"appearance", "editor", "files", "terminal", "agents", "keyboard"} {
+		s.showGroup(group, flatte.Effects[State]{})
+		d.Resize(70, settingsH)
+		d.Settle()
+		rects := onScreen(d)
+		lines := strings.Split(frameText(d.Frame()), "\n")
+		for _, def := range s.settings.defs {
+			id := setPrefix + def.key
+			r := rects[id]
+			if def.group != group || r.W == 0 || r.Y >= len(lines) || !strings.Contains(string([]rune(lines[r.Y])[r.X:min(r.X+r.W, len([]rune(lines[r.Y])))]), "▾") {
+				continue
+			}
+			tried++
+			clickID(t, d, id)
+			if !opened() {
+				t.Errorf("%s: its button opened nothing", def.key)
+			}
+			s.settings.choiceOpen = ""
+			s.closeFontPicker()
+			for _, dd := range s.dropdowns() {
+				dd.sel.Close()
+			}
+		}
+	}
+	if tried < 5 {
+		t.Fatalf("only %d popup buttons on the page", tried)
 	}
 }
