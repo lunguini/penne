@@ -20,6 +20,7 @@ import (
 	"github.com/lunguini/penne/internal/editor"
 	"github.com/lunguini/penne/internal/fuzzy"
 	"github.com/lunguini/penne/internal/symbols"
+	"github.com/lunguini/penne/internal/syntax"
 )
 
 // The completion popup: Edit ▸ Trigger Suggestion (⌃Space), or typing
@@ -276,7 +277,7 @@ func (s *State) completionKey(k flatte.KeyEvent, fx flatte.Effects[State]) bool 
 	case k.Key == flatte.KeyPageDown && k.Mod == 0:
 		s.moveCompletion(completionRows)
 	case k.Key == flatte.KeyTab && k.Mod == 0,
-		k.Key == flatte.KeyEnter && k.Mod == 0 && s.settings.cfg.Editor.SuggestAccept == config.SuggestAcceptEnter:
+		k.Key == flatte.KeyEnter && k.Mod == 0 && s.settings.cfg.Editor.SuggestAccept != config.SuggestAcceptTab && !s.completionTyped():
 		s.acceptCompletion(c.cursor, fx)
 	case k.Key == flatte.KeyEnter:
 		s.closeCompletion() // and the editor starts a new line
@@ -285,6 +286,26 @@ func (s *State) completionKey(k flatte.KeyEvent, fx flatte.Effects[State]) bool 
 		return false
 	}
 	return true
+}
+
+// completionTyped reports the selected suggestion as what is typed
+// already: Enter then starts a new line rather than accept nothing new.
+func (s *State) completionTyped() bool {
+	c := &s.completion
+	f := s.currentFile()
+	if c.cursor >= len(c.hits) || !f.ready() {
+		return false
+	}
+	it := c.items[c.hits[c.cursor].Index]
+	cur := f.doc.Cursor()
+	line := f.doc.Line(cur.Line)
+	return len(it.extra) == 0 && it.edit.text == line[wordStart(line, cur.Col):cur.Col]
+}
+
+// proseFile reports a file written as prose (Markdown, plain text, or one
+// of no known language), where suggestions open only when asked.
+func proseFile(path, lang string) bool {
+	return isMarkdown(path) || lang == "" || lang == syntax.PlainText
 }
 
 // moveCompletion moves the selection by n, within the hits, scrolling
@@ -306,7 +327,7 @@ func (s *State) moveCompletion(n int) {
 // typedForCompletion opens the popup as k types a word's letter or a
 // trigger character, when suggestions show as you type.
 func (s *State) typedForCompletion(k flatte.KeyEvent, fx flatte.Effects[State]) {
-	if k.Key != flatte.KeyCharacter || primary(k) || s.settings.cfg.Editor.Suggest != config.SuggestTyping {
+	if k.Key != flatte.KeyCharacter || primary(k) || s.settings.cfg.Editor.Suggest == config.SuggestAsked {
 		return
 	}
 	f := s.currentFile()
@@ -316,6 +337,9 @@ func (s *State) typedForCompletion(k flatte.KeyEvent, fx flatte.Effects[State]) 
 	if strings.ContainsRune(s.completionTriggers(f.openFile), k.Rune) {
 		s.askCompletion(false, k.Rune, fx)
 		return
+	}
+	if proseFile(f.path, f.lang) {
+		return // prose: every word would open it, and Enter take a word; ⌃Space still asks
 	}
 	c := &s.completion
 	cur := f.doc.Cursor()
@@ -603,26 +627,32 @@ func (s *State) completionView(frameW int, g bool) []layout.Node {
 		labelW = max(labelW, utf8.RuneCountInString(it.label))
 		detailW = max(detailW, utf8.RuneCountInString(it.detail))
 	}
-	var rows []layout.Node
-	for i := c.top; i < end; i++ {
-		rows = append(rows, s.completionRow(i))
-	}
-	kids := []layout.Node{layout.Col{Children: rows}}
-	if doc := s.completionDoc(); doc != "" {
-		kids = append(kids, hrule(g), layout.Label{NodeBase: layout.NodeBase{PadLeft: 1, PadRight: 1}, Text: doc, Style: subtle, Wrap: true})
-	}
 	width := 2 + 2 + labelW + 4 // a row's padding, the kind, the label
 	if detailW > 0 {
 		width += 2 + min(detailW, 30)
 	}
 	width = min(max(width, 24), 64, max(frameW-2, 10))
+	// The details take what the longest name leaves, in one column: a long
+	// signature is cut, never the name.
+	detailCol := max(width-(2+2+labelW+1+2), 0)
+	var rows []layout.Node
+	for i := c.top; i < end; i++ {
+		rows = append(rows, s.completionRow(i, detailCol))
+	}
+	kids := []layout.Node{layout.Col{Children: rows}}
+	if doc := s.completionDoc(); doc != "" { // under a hairline, inset as the rows' text is
+		gap := &layout.Spacer{NodeBase: layout.NodeBase{H: layout.Points(4)}}
+		kids = append(kids, hrule(g), gap,
+			layout.Label{NodeBase: layout.NodeBase{PadLeft: 1, PadRight: 1}, Text: doc, Style: layout.TextStyle{Role: layout.TextMeta}, Wrap: true}, gap)
+	}
 	panel := kit.Popover{ID: idCompletion, Anchor: idCompletionCaret, Width: layout.Fixed(width), Children: kids}.Layout()
 	return []layout.Node{mark, panel}
 }
 
-// completionRow is hit i's row: the kind's mark, the label with the
-// letters typed emphasized, and the detail, muted, at the end.
-func (s *State) completionRow(i int) layout.Node {
+// completionRow is hit i's row, as the launcher's symbol rows are: the
+// kind's mark, neutral (colour is kept for meaning), the name in the code
+// font with the letters typed emphasized, and its detail after it.
+func (s *State) completionRow(i, detailCol int) layout.Node {
 	c := &s.completion
 	h := c.hits[i]
 	it := c.items[h.Index]
@@ -630,11 +660,20 @@ func (s *State) completionRow(i int) layout.Node {
 	if it.filter != "" && it.filter != it.label {
 		pos = nil // matched against other text than shown
 	}
-	glyph, tint := completionGlyph(it.kind)
-	runs := append([]layout.Run{{Text: glyph + " ", Style: layout.TextStyle{Color: tint}}}, highlightRuns(it.label, 0, pos, body, matchStyle())...)
-	row := kit.ListRow{ID: completionRowPrefix + strconv.Itoa(i), Runs: runs, Selected: i == c.cursor, Active: true, Plain: true}
-	if it.detail != "" {
-		row.Trailing = []layout.Node{layout.Label{NodeBase: layout.NodeBase{W: layout.Auto()}, Text: it.detail, Style: subtle, Truncate: true}}
+	code := s.settings.codeFamily()
+	selected := i == c.cursor
+	mark := layout.TextStyle{Color: layout.ColorSecondary, Font: code}
+	if selected {
+		mark.Color = layout.ColorDefault
+	}
+	runs := []layout.Run{{Text: completionGlyph(it.kind) + " ", Style: mark}}
+	for _, r := range highlightRuns(it.label, 0, pos, layout.TextStyle{}, matchStyle()) {
+		r.Style.Font = code
+		runs = append(runs, r)
+	}
+	row := kit.ListRow{ID: completionRowPrefix + strconv.Itoa(i), Runs: runs, Selected: selected, Active: true}
+	if it.detail != "" && detailCol > 0 {
+		row.Trailing = []layout.Node{layout.Label{NodeBase: layout.NodeBase{W: layout.Fixed(detailCol)}, Text: it.detail, Style: layout.TextStyle{Role: layout.TextMeta, Font: code}, Truncate: true}}
 	}
 	return row.Layout()
 }
@@ -656,32 +695,32 @@ func (s *State) completionDoc() string {
 	return doc
 }
 
-// completionGlyph is a kind's mark and color in the list: the Outline's
-// marks for definitions (symbolKindGlyph), else a mark of its own.
-func completionGlyph(k completionKind) (string, layout.TextColor) {
+// completionGlyph is a kind's mark in the list: the Outline's marks for
+// definitions (symbolKindGlyph), else a mark of its own.
+func completionGlyph(k completionKind) string {
 	switch k {
 	case kindFunction:
-		return symbolKindGlyph(symbols.KindFunction), layout.ColorInfo
+		return symbolKindGlyph(symbols.KindFunction)
 	case kindMethod:
-		return symbolKindGlyph(symbols.KindMethod), layout.ColorInfo
+		return symbolKindGlyph(symbols.KindMethod)
 	case kindVariable:
-		return symbolKindGlyph(symbols.KindVariable), layout.ColorAccent
+		return symbolKindGlyph(symbols.KindVariable)
 	case kindField:
-		return symbolKindGlyph(symbols.KindField), layout.ColorAccent
+		return symbolKindGlyph(symbols.KindField)
 	case kindConstant:
-		return symbolKindGlyph(symbols.KindConstant), layout.ColorAccent
+		return symbolKindGlyph(symbols.KindConstant)
 	case kindType:
-		return symbolKindGlyph(symbols.KindType), layout.ColorWarning
+		return symbolKindGlyph(symbols.KindType)
 	case kindModule:
-		return "◫", layout.ColorWarning
+		return "◫"
 	case kindKeyword:
-		return "k", layout.ColorDanger
+		return "k"
 	case kindSnippet:
-		return "›", layout.ColorSuccess
+		return "›"
 	case kindFile:
-		return "▤", layout.ColorSecondary
+		return "▤"
 	case kindHeading:
-		return "#", layout.ColorSecondary
+		return "#"
 	}
-	return "·", layout.ColorMuted
+	return "·"
 }

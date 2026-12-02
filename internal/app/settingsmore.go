@@ -46,8 +46,8 @@ var (
 	autoSaveOptions = []appearanceOption{{"Off", ""}, {"After a Delay", config.AutoSaveDelay}, {"On Focus Change", config.AutoSaveFocus}}
 	bellOptions     = []appearanceOption{{"None", ""}, {"Flash", config.BellVisual}, {"Sound", config.BellSound}}
 	startInOptions  = []appearanceOption{{"Project", ""}, {"File's Folder", config.StartFileFolder}, {"Home", config.StartHome}}
-	suggestOptions  = []appearanceOption{{"When Asked", ""}, {"As You Type", config.SuggestTyping}}
-	acceptOptions   = []appearanceOption{{"Tab", ""}, {"Tab or Enter", config.SuggestAcceptEnter}}
+	suggestOptions  = []appearanceOption{{"As You Type", ""}, {"When Asked", config.SuggestAsked}}
+	acceptOptions   = []appearanceOption{{"Tab or Enter", ""}, {"Tab", config.SuggestAcceptTab}}
 	tabWidthOptions = []int{2, 4, 8}
 )
 
@@ -114,9 +114,9 @@ func (s *State) moreSettings() (lead, rest []settingDef) {
 			control: func() layout.Node { return switchOf(keyFinalNewline, e.FinalNewline) }, changed: e.FinalNewline, reset: func() { e.FinalNewline = false }},
 		{key: keyAutoSave, group: "editor", section: "Saving", name: "Auto save", about: "Save edited files a second after typing stops, or when the editor or window loses focus.",
 			control: func() layout.Node { return choiceOf(keyAutoSave, e.AutoSave, autoSaveOptions) }, changed: e.AutoSave != "", reset: func() { e.AutoSave = ""; s.stopAutoSave() }},
-		{key: keySuggest, group: "editor", section: "Suggestions", name: "Show suggestions", about: "Open the list of completions only when asked (" + s.chord(mSuggest) + "), or also as you type a word.",
+		{key: keySuggest, group: "editor", section: "Suggestions", name: "Show suggestions", about: "Open the list of completions as you type a word, or only when asked (" + s.chord(mSuggest) + ").",
 			control: func() layout.Node { return choiceOf(keySuggest, e.Suggest, suggestOptions) }, changed: e.Suggest != "", reset: func() { e.Suggest = "" }},
-		{key: keySuggestAccept, group: "editor", section: "Suggestions", name: "Accept a suggestion with", about: "Tab alone (Enter starts a new line), or Tab and Enter.",
+		{key: keySuggestAccept, group: "editor", section: "Suggestions", name: "Accept a suggestion with", about: "Tab or Enter, or Tab alone (Enter then starts a new line).",
 			control: func() layout.Node { return choiceOf(keySuggestAccept, e.SuggestAccept, acceptOptions) }, changed: e.SuggestAccept != "", reset: func() { e.SuggestAccept = "" }},
 		{key: keyShowIgnored, group: "files", section: "Shown", name: "Show gitignored files", about: "Files and folders gitignore rules exclude, dimmed.",
 			control: func() layout.Node { return switchOf(keyShowIgnored, !fc.HideIgnored) }, changed: fc.HideIgnored, reset: func() { fc.HideIgnored = false; s.rebuildTree() }},

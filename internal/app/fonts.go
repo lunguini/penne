@@ -131,6 +131,15 @@ func withShipped(fams []window.FontFamily) []window.FontFamily {
 // monoKey reports a font setting that lists fixed-width families first.
 func monoKey(key string) bool { return key == keyCodeFont || key == keyTermFont }
 
+// codeFamily is the family code is set in: the code font chosen, else the
+// one Penne ships.
+func (st *settingsState) codeFamily() string {
+	if f := st.shownAppearance().CodeFont; strings.TrimSpace(f) != "" {
+		return strings.TrimSpace(f)
+	}
+	return fonts.Mono
+}
+
 // fontOf is the family a font setting has ("": the system's, or for the
 // terminal the code font).
 func (st *settingsState) fontOf(key string) string {

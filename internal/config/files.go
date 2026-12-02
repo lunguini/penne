@@ -14,18 +14,18 @@ type Files struct {
 
 // Values of the settings that are a choice.
 const (
-	ModeLight          = "light"
-	ModeDark           = "dark"
-	CursorBlock        = "block"
-	CursorUnderline    = "underline"
-	AutoSaveDelay      = "delay"
-	AutoSaveFocus      = "focus"
-	BellVisual         = "visual"
-	BellSound          = "sound"
-	StartFileFolder    = "file"
-	StartHome          = "home"
-	SuggestTyping      = "typing"
-	SuggestAcceptEnter = "tab-enter"
+	ModeLight        = "light"
+	ModeDark         = "dark"
+	CursorBlock      = "block"
+	CursorUnderline  = "underline"
+	AutoSaveDelay    = "delay"
+	AutoSaveFocus    = "focus"
+	BellVisual       = "visual"
+	BellSound        = "sound"
+	StartFileFolder  = "file"
+	StartHome        = "home"
+	SuggestAsked     = "asked"
+	SuggestAcceptTab = "tab"
 )
 
 // Tab widths.

@@ -202,3 +202,31 @@ func TestSuggestFromTheLanguageServer(t *testing.T) {
 		t.Fatalf("one ⌘Z left:\n%s", got)
 	}
 }
+
+// Enter on a word typed in full (the server's suggestion would add
+// nothing) starts a new line instead of accepting.
+func TestSuggestEnterAfterAWholeWord(t *testing.T) {
+	t.Parallel()
+	root := restoreRoot(t, map[string]string{
+		"go.mod":  "module example.com/fixture\n\ngo 1.26.0\n",
+		"main.go": "package main\n\nfunc f() {\n\ts := Greeting\n}\n",
+	})
+	fake := lsptest.New()
+	fake.Completion = func(_ context.Context, params *protocol.CompletionParams) (protocol.CompletionResult, error) {
+		at := params.Position
+		return &protocol.CompletionList{Items: []protocol.CompletionItem{{Label: "Greeting",
+			TextEdit: &protocol.TextEdit{Range: protocol.Range{Start: protocol.Position{Line: at.Line, Character: at.Character - 8}, End: at}, NewText: "Greeting"}}}}, nil
+	}
+	d := launch(t, root, withLanguageServer(fake))
+	f := openMain(t, d)
+	waitFor(t, d, "a server that completes", func(s *State) bool { _, ok := s.serverCompletion(f); return ok })
+	d.State().currentFile().doc.SetCursor(buffer.Pos{Line: 3, Col: len(f.doc.Line(3))}, false)
+	d.Send(ctrlSpace)
+	waitFor(t, d, "the server's answer", func(s *State) bool { return s.completion.answered })
+	lines := f.doc.Lines()
+	d.Send(key(flatte.KeyEnter))
+	d.Settle()
+	if f.doc.Lines() != lines+1 || d.State().completion.open {
+		t.Fatalf("Enter after a whole word: %d lines (was %d), open %v", f.doc.Lines(), lines, d.State().completion.open)
+	}
+}

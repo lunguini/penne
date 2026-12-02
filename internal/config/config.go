@@ -142,13 +142,12 @@ type Editor struct {
 	FinalNewline           bool `json:"insertFinalNewline,omitempty"`
 	// AutoSave is AutoSaveDelay or AutoSaveFocus, or "" for off.
 	AutoSave string `json:"autoSave,omitempty"`
-	// Suggest is when suggestions open: SuggestTyping as a word (or a
-	// source's trigger character) is typed, or "" only when asked
+	// Suggest is when suggestions open: "" as a word (or a source's
+	// trigger character) is typed, or SuggestAsked only when asked
 	// (Trigger Suggestion).
 	Suggest string `json:"suggest,omitempty"`
-	// SuggestAccept is the keys that accept a suggestion:
-	// SuggestAcceptEnter for Tab or Enter, or "" for Tab alone (Enter
-	// starts a new line).
+	// SuggestAccept is the keys that accept a suggestion: "" for Tab or
+	// Enter, or SuggestAcceptTab for Tab alone (Enter starts a new line).
 	SuggestAccept string `json:"suggestAccept,omitempty"`
 }
 

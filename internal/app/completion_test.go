@@ -22,6 +22,7 @@ var ctrlSpace = flatte.KeyEvent{Key: flatte.KeyCharacter, Rune: ' ', Mod: flatte
 func suggesting(t *testing.T, typed string, cfg func(*config.Editor)) *flatest.Driver[State] {
 	t.Helper()
 	d, _ := editing(t, "cmd/demo/main.go")
+	d.State().settings.cfg.Editor.Suggest = config.SuggestAsked // the tests ask, unless cfg says otherwise
 	if cfg != nil {
 		cfg(&d.State().settings.cfg.Editor)
 	}
@@ -99,29 +100,29 @@ func TestSuggestFromTheMenu(t *testing.T) {
 	}
 }
 
-// Enter starts a new line and closes the list by default; with Tab or
-// Enter set, it accepts.
+// Enter accepts by default, as Tab does; with Tab alone set, Enter starts
+// a new line and closes the list.
 func TestSuggestEnter(t *testing.T) {
 	t.Parallel()
 	d := suggesting(t, "Pr", nil)
 	s := d.State()
 	d.Send(ctrlSpace)
 	d.Settle()
+	d.Send(key(flatte.KeyEnter))
+	d.Settle()
+	if s.completion.open || lastLine(s) != "Println" {
+		t.Fatalf("Enter: open %v, last line %q", s.completion.open, lastLine(s))
+	}
+
+	d = suggesting(t, "Pr", func(e *config.Editor) { e.SuggestAccept = config.SuggestAcceptTab })
+	s = d.State()
+	d.Send(ctrlSpace)
+	d.Settle()
 	lines := s.currentFile().doc.Lines()
 	d.Send(key(flatte.KeyEnter))
 	d.Settle()
 	if s.completion.open || s.currentFile().doc.Lines() != lines+1 || lastLine(s) != "" {
-		t.Fatalf("Enter: open %v, last line %q", s.completion.open, lastLine(s))
-	}
-
-	d = suggesting(t, "Pr", func(e *config.Editor) { e.SuggestAccept = config.SuggestAcceptEnter })
-	s = d.State()
-	d.Send(ctrlSpace)
-	d.Settle()
-	d.Send(key(flatte.KeyEnter))
-	d.Settle()
-	if s.completion.open || lastLine(s) != "Println" {
-		t.Fatalf("Enter with tab-enter: open %v, last line %q", s.completion.open, lastLine(s))
+		t.Fatalf("Enter with Tab alone: open %v, last line %q", s.completion.open, lastLine(s))
 	}
 }
 
@@ -167,7 +168,7 @@ func TestSuggestMoveAndClose(t *testing.T) {
 // closed for the rest of that word.
 func TestSuggestAsYouType(t *testing.T) {
 	t.Parallel()
-	d := suggesting(t, "", func(e *config.Editor) { e.Suggest = config.SuggestTyping })
+	d := suggesting(t, "", func(e *config.Editor) { e.Suggest = "" })
 	s := d.State()
 	typeText(d, "1")
 	d.Settle()
@@ -277,5 +278,25 @@ func TestWordsSourceKinds(t *testing.T) {
 	l, _ = completeWords(context.Background(), completionRequest{text: buffer.FromString(many.String() + "\nw"), pos: buffer.Pos{Line: 1, Col: 1}}, nil, nil)
 	if !l.incomplete || len(l.items) != completionCap {
 		t.Fatalf("incomplete %v with %d items", l.incomplete, len(l.items))
+	}
+}
+
+// In prose (Markdown here) typing does not open suggestions, so Enter
+// after a word starts a new line; ⌃Space still asks.
+func TestSuggestNotAsYouTypeInProse(t *testing.T) {
+	t.Parallel()
+	d, _ := editing(t, "README.md")
+	s := d.State()
+	d.Send(flatte.KeyEvent{Key: flatte.KeyDown, Mod: flatte.ModSuper})
+	d.Send(key(flatte.KeyEnter))
+	typeText(d, "Pe")
+	d.Settle()
+	if s.completion.open {
+		t.Fatal("typing in Markdown opened suggestions")
+	}
+	d.Send(ctrlSpace)
+	d.Settle()
+	if !s.completion.open {
+		t.Fatal("⌃Space did not ask in Markdown")
 	}
 }
