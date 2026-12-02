@@ -183,6 +183,18 @@ func TestLanguageServerSaysAMissingServerOnce(t *testing.T) {
 	}
 }
 
+func TestLanguageServerFailureCanRetryAfterWorkspaceSwitch(t *testing.T) {
+	t.Parallel()
+	s := testState(t, languageFixture(t))
+	s.servers.failed = map[string]bool{"go": true}
+
+	s.cancelLanguageServers() // switchWorkspace uses this to forget the old root
+
+	if s.servers.failed["go"] {
+		t.Fatal("a server failure from the previous workspace still prevents retry")
+	}
+}
+
 func TestLanguageServerRestartsAfterACrash(t *testing.T) {
 	t.Parallel()
 	fake := lsptest.New()

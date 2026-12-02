@@ -147,6 +147,7 @@ func (s *State) cancelLanguageServers() []*languageService {
 		services = append(services, svc)
 		delete(s.servers.services, lang)
 	}
+	clear(s.servers.failed)
 	clear(s.servers.docs)
 	return services
 }
