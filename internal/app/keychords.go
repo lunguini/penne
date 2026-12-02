@@ -71,6 +71,28 @@ func (b keyBinding) usesCmd() bool {
 	return b.first.Mod.Contains(flatte.ModSuper) || b.then.Mod.Contains(flatte.ModSuper)
 }
 
+// sendable reports a binding a plain terminal can send: no stroke with ⌘, with
+// Ctrl and Shift on a character (it emits the plain control character), or
+// Ctrl+` (Ctrl+Space) or Ctrl+Tab (Tab) — only a terminal with the kitty
+// keyboard protocol can.
+func (b keyBinding) sendable() bool {
+	return !b.usesCmd() && terminalSends(b.first) && (!b.two() || terminalSends(b.then))
+}
+
+// terminalSends reports a stroke a plain terminal tells apart from others.
+func terminalSends(k flatte.KeyEvent) bool {
+	if !k.Mod.Contains(flatte.ModCtrl) {
+		return true
+	}
+	switch {
+	case k.Key == flatte.KeyTab:
+		return false
+	case k.Key == flatte.KeyCharacter && (k.Mod.Contains(flatte.ModShift) || k.Rune == '`'):
+		return false
+	}
+	return true
+}
+
 // eq reports the same binding (chordEq stroke by stroke).
 func (b keyBinding) eq(o keyBinding) bool {
 	if b.two() != o.two() || !chordEq(b.first, o.first) {

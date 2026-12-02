@@ -114,9 +114,9 @@ type command struct {
 // the first that can act where it was pressed.
 var commands = []command{
 	{id: mGoToFile, label: "Go to File…", keys: []string{"cmd+p", "ctrl+p"}},
-	{id: mCommandPalette, label: "Command Palette", keys: []string{"cmd+shift+p", "ctrl+shift+p"}},
+	{id: mCommandPalette, label: "Command Palette", keys: []string{"cmd+shift+p", "alt+shift+p", "ctrl+shift+p"}},
 	{id: mOpen, label: "Open…", keys: []string{"cmd+o", "ctrl+o"}},
-	{id: mOpenFolder, label: "Open Folder…", keys: []string{"cmd+shift+o", "ctrl+shift+o"}},
+	{id: mOpenFolder, label: "Open Folder…", keys: []string{"cmd+shift+o", "alt+shift+o", "ctrl+shift+o"}},
 	{id: mAddFolder, label: "Add Folder to Projects…"},
 	{id: mSave, label: "Save", keys: []string{"cmd+s", "ctrl+s"}},
 	{id: mSaveAll, label: "Save All", keys: []string{"cmd+alt+s", "ctrl+alt+s"}},
@@ -133,9 +133,9 @@ var commands = []command{
 	{id: mSelectAll, label: "Select All", keys: []string{"cmd+a", "ctrl+a"}},
 	{id: mFind, label: "Find…", keys: []string{"cmd+f", "ctrl+f"}},
 	{id: mReplace, label: "Replace…", keys: []string{"cmd+alt+f", "ctrl+alt+f"}},
-	{id: mFindInFiles, label: "Find in Files…", keys: []string{"cmd+shift+f", "ctrl+shift+f"}},
-	{id: mReplaceInFiles, label: "Replace in Files…", keys: []string{"cmd+shift+h", "ctrl+shift+h"}},
-	{id: mFindFiles, label: "Find Files…", keys: []string{"cmd+alt+shift+f", "ctrl+alt+shift+f"}},
+	{id: mFindInFiles, label: "Find in Files…", keys: []string{"cmd+shift+f", "alt+shift+f", "ctrl+shift+f"}},
+	{id: mReplaceInFiles, label: "Replace in Files…", keys: []string{"cmd+shift+h", "alt+shift+h", "ctrl+shift+h"}},
+	{id: mFindFiles, label: "Find Files…", keys: []string{"cmd+alt+shift+f", "alt+shift+n", "ctrl+alt+shift+f"}},
 	{id: mSearchPane, label: "Find in Files Pane"},
 	{id: mFindNext, label: "Find Next", keys: []string{"cmd+g", "ctrl+g", "f3"}},
 	{id: mFindPrev, label: "Find Previous", keys: []string{"cmd+shift+g", "ctrl+shift+g", "shift+f3"}},
@@ -155,7 +155,7 @@ var commands = []command{
 	{id: mToggleAgents, label: "Agents", keys: []string{"cmd+alt+b", "ctrl+alt+a"}},
 	{id: mToggleOutline, label: "Outline"},
 	{id: mToggleTerm, label: "Terminal", keys: []string{"cmd+j", "alt+f12"}},
-	{id: mTerminalFocus, label: "Toggle Terminal Focus", keys: []string{"ctrl+`"}},
+	{id: mTerminalFocus, label: "Toggle Terminal Focus", keys: []string{"f4", "ctrl+`"}},
 	{id: mPane1, label: "Pane 1", keys: []string{"cmd+1", "alt+1"}},
 	{id: mPane2, label: "Pane 2", keys: []string{"cmd+2", "alt+2"}},
 	{id: mPane3, label: "Pane 3", keys: []string{"cmd+3", "alt+3"}},
@@ -164,13 +164,13 @@ var commands = []command{
 	{id: mSoftWrap, label: "Soft Wrap", keys: []string{"alt+z"}, scope: inEditor},
 	{id: mMarkdownPreview, label: "Markdown Live", keys: []string{"cmd+shift+v", "alt+v"}, scope: inEditor},
 	{id: mZoomIn, label: "Zoom In", keys: []string{"cmd+=", "cmd+shift+=", "ctrl+="}},
-	{id: mZoomOut, label: "Zoom Out", keys: []string{"cmd+-", "ctrl+shift+-"}},
+	{id: mZoomOut, label: "Zoom Out", keys: []string{"cmd+-", "alt+-", "ctrl+shift+-"}},
 	{id: mZoomReset, label: "Actual Size", keys: []string{"cmd+0", "ctrl+0"}},
 	{id: mBranches, label: "Branches…"},
-	{id: mNextTab, label: "Next Tab", keys: []string{"cmd+shift+]", "ctrl+tab"}},
-	{id: mPrevTab, label: "Previous Tab", keys: []string{"cmd+shift+[", "ctrl+shift+tab"}},
+	{id: mNextTab, label: "Next Tab", keys: []string{"cmd+shift+]", "ctrl+pagedown", "ctrl+tab"}},
+	{id: mPrevTab, label: "Previous Tab", keys: []string{"cmd+shift+[", "ctrl+pageup", "ctrl+shift+tab"}},
 	{id: mSplit, label: "Split Right", keys: []string{`cmd+\`, `ctrl+\`}},
-	{id: mSplitDown, label: "Split Down", keys: []string{`cmd+shift+\`, `ctrl+shift+\`}},
+	{id: mSplitDown, label: "Split Down", keys: []string{`cmd+shift+\`, `alt+\`, `ctrl+shift+\`}},
 	{id: mSplitLeft, label: "Split Left"},
 	{id: mSplitUp, label: "Split Up"},
 
@@ -260,10 +260,10 @@ var presets = []preset{
 	// changes, ⌘1, ⌘7, ⌘9 and ⌥F12 are the files, the structure, the
 	// changes and the terminal.
 	{id: "intellij", label: "IntelliJ IDEA (macOS)", chords: map[string][]string{
-		mCommandPalette: {"cmd+shift+a", "ctrl+shift+a"},
+		mCommandPalette: {"cmd+shift+a", "alt+shift+a", "ctrl+shift+a"},
 		mReplace:        {"cmd+r", "ctrl+r"},
-		mReplaceInFiles: {"cmd+shift+r", "ctrl+shift+r"},
-		mGoToFile:       {"cmd+shift+o", "ctrl+shift+o"},
+		mReplaceInFiles: {"cmd+shift+r", "alt+shift+r", "ctrl+shift+r"},
+		mGoToFile:       {"cmd+shift+o", "alt+shift+o", "ctrl+shift+o"},
 		mOpenFolder:     {"cmd+alt+o", "ctrl+alt+o"},
 		mFindNext:       {"cmd+g", "f3"}, // ⌃G adds the next occurrence
 		mNextMatch:      {"ctrl+g"},
@@ -293,10 +293,10 @@ var presets = []preset{
 	// changes (Run and Debug there, which Penne has not). ⌘K still clears
 	// the terminal from within it.
 	{id: "vscode", label: "VS Code (macOS)", chords: map[string][]string{
-		mCommandPalette:    {"cmd+shift+p", "f1", "ctrl+shift+p"},
+		mCommandPalette:    {"cmd+shift+p", "f1", "alt+shift+p", "ctrl+shift+p"},
 		mLanguage:          {"cmd+k m", "f6"},
 		mKeyboardShortcuts: {"cmd+k cmd+s", "ctrl+k ctrl+s"}, // VS Code on Linux
-		mSplitDown:         {`cmd+k cmd+\`, `ctrl+shift+\`},
+		mSplitDown:         {`cmd+k cmd+\`, `alt+\`, `ctrl+shift+\`},
 		mNewTerm:           {"ctrl+shift+`", "alt+t"},
 		mChangedFiles:      {"ctrl+shift+g", "alt+c"},
 		mFindPrev:          {"cmd+shift+g", "shift+f3"}, // ⌃⇧G is Source Control
@@ -312,7 +312,7 @@ var presets = []preset{
 		mUnfoldAll:         {"cmd+k cmd+j", "ctrl+k ctrl+j"},
 	}},
 	{id: "winlinux", label: "Windows / Linux", swap: true, chords: map[string][]string{
-		mZoomOut:        {"ctrl+shift+-"},
+		mZoomOut:        {"alt+-", "ctrl+shift+-"},
 		mGoToDefinition: {"f12"}, // ⌃⌥B is Agents once ⌘ becomes ⌃
 	}},
 }
@@ -528,6 +528,11 @@ func (s *State) surfaceKey(id string) (keyBinding, bool) {
 		return bs[0], true
 	}
 	for _, b := range bs {
+		if !b.usesCmd() && b.sendable() {
+			return b, true
+		}
+	}
+	for _, b := range bs {
 		if !b.usesCmd() {
 			return b, true
 		}
@@ -676,6 +681,14 @@ func termLabel(k flatte.KeyEvent) string {
 	shift := k.Mod.Contains(flatte.ModShift)
 	if k.Key >= flatte.KeyF1 && k.Key <= flatte.KeyF12 {
 		return keyLabel(flatte.KeyEvent{Key: k.Key})
+	}
+	// What a plain terminal sends for the chords it cannot tell apart.
+	switch {
+	case ctrl && k.Key == flatte.KeyTab:
+		k.Mod &^= flatte.ModCtrl
+		return keyLabel(k)
+	case ctrl && !alt && k.Key == flatte.KeyCharacter && k.Rune == '`':
+		return "^Space"
 	}
 	if k.Key != flatte.KeyCharacter || k.Rune == ' ' {
 		return keyLabel(k)

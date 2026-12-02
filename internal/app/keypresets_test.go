@@ -29,9 +29,9 @@ func TestPresetsMatchTheirEditors(t *testing.T) {
 		{"", mGoToDefinition, []string{"⌘B", "⌃⌥B"}},
 		{"", mFindUsages, []string{"⌥⌘F7", "⌥F7", "⌃⌥F7"}},
 		{"", mGoBack, []string{"⌘[", "⌃-"}},
-		{"", mZoomOut, []string{"⌘-", "⌃⇧-"}},
-		{"intellij", mCommandPalette, []string{"⇧⌘A", "⌃⇧A"}},
-		{"intellij", mGoToFile, []string{"⇧⌘O", "⌃⇧O"}},
+		{"", mZoomOut, []string{"⌘-", "⌥-", "⌃⇧-"}},
+		{"intellij", mCommandPalette, []string{"⇧⌘A", "⌥⇧A", "⌃⇧A"}},
+		{"intellij", mGoToFile, []string{"⇧⌘O", "⌥⇧O", "⌃⇧O"}},
 		{"intellij", mReplace, []string{"⌘R", "⌃R"}},
 		{"intellij", mNextMatch, []string{"⌃G"}},
 		{"intellij", mGoToDefinition, []string{"⌘B", "⌃⌥B"}},
@@ -56,10 +56,10 @@ func TestPresetsMatchTheirEditors(t *testing.T) {
 		{"vscode", mFold, []string{"⌥⌘[", "⌃⌥["}},
 		{"vscode", mFoldAll, []string{"⌘K, ⌘0", "⌃K, ⌃0"}},
 		{"vscode", mUnfoldAll, []string{"⌘K, ⌘J", "⌃K, ⌃J"}},
-		{"vscode", mCommandPalette, []string{"⇧⌘P", "F1", "⌃⇧P"}},
+		{"vscode", mCommandPalette, []string{"⇧⌘P", "F1", "⌥⇧P", "⌃⇧P"}},
 		{"vscode", mLanguage, []string{"⌘K, M", "F6"}},
 		{"vscode", mKeyboardShortcuts, []string{"⌘K, ⌘S", "⌃K, ⌃S"}},
-		{"vscode", mSplitDown, []string{"⌘K, ⌘\\", "⌃⇧\\"}},
+		{"vscode", mSplitDown, []string{"⌘K, ⌘\\", "⌥\\", "⌃⇧\\"}},
 		{"vscode", mNewTerm, []string{"⌃⇧`", "⌥T"}},
 		{"vscode", mChangedFiles, []string{"⌃⇧G", "⌥C"}},
 		{"vscode", mFindPrev, []string{"⇧⌘G", "⇧F3"}},
@@ -124,7 +124,7 @@ func TestKeyboardShortcutsOpensTheKeymap(t *testing.T) {
 }
 
 // A terminal cannot send ⌘: in every keymap each command with a binding
-// has one without, but Paste (the terminal pastes itself) and Clear (the
+// has one a plain terminal can send (no ⌘, no Ctrl+Shift+key, Ctrl+` or Ctrl+Tab: it emits the plain control character), but Paste (the terminal pastes itself) and Clear (the
 // shell clears with ⌃L there).
 func TestEveryBindingHasATerminalFallback(t *testing.T) {
 	t.Parallel()
@@ -135,7 +135,7 @@ func TestEveryBindingHasATerminalFallback(t *testing.T) {
 		s.resolveKeys()
 		for _, c := range commands {
 			bs := s.bindings(c.id)
-			if len(bs) == 0 || exempt[c.id] || slices.ContainsFunc(bs, func(b keyBinding) bool { return !b.usesCmd() }) {
+			if len(bs) == 0 || exempt[c.id] || slices.ContainsFunc(bs, func(b keyBinding) bool { return b.sendable() }) {
 				continue
 			}
 			t.Errorf("preset %q: %s has only %v", p.id, c.id, bindingLabels(s, c.id))
@@ -215,5 +215,39 @@ func TestEveryKeymapZoomsWithCmdPlusAndMinus(t *testing.T) {
 		if got := s.lookup(cmdKey('+', flatte.ModShift), anywhere); got != mZoomIn {
 			t.Errorf("preset %q: ⇧⌘+ runs %q", p.id, got)
 		}
+	}
+}
+
+// A terminal's fallbacks run their commands, and the hints show what arrives.
+func TestTerminalOnlyChordsRunTheCommand(t *testing.T) {
+	t.Parallel()
+	d := launch(t, t.TempDir())
+	s := d.State()
+	s.line = 0
+	for chord, id := range map[string]string{
+		"alt+shift+p": mCommandPalette, "alt+shift+o": mOpenFolder, "alt+shift+f": mFindInFiles,
+		"alt+shift+h": mReplaceInFiles, "f4": mTerminalFocus, "alt+-": mZoomOut,
+		"ctrl+pagedown": mNextTab, "ctrl+pageup": mPrevTab, `alt+\`: mSplitDown,
+	} {
+		k, err := parseChord(chord)
+		if err != nil {
+			t.Fatalf("%s: %v", chord, err)
+		}
+		if !s.is(k, id) {
+			t.Errorf("%s is not %s's chord", chord, id)
+		}
+	}
+	d.Send(flatte.KeyEvent{Key: flatte.KeyCharacter, Rune: 'p', Mod: flatte.ModAlt | flatte.ModShift})
+	if s.activeOverlay() != overlayQuick {
+		t.Errorf("⌥⇧P did not open the command palette (overlay %v)", s.activeOverlay())
+	}
+	if got := s.termChord(mCommandPalette); got != "M-P" {
+		t.Errorf("palette hint %q", got)
+	}
+	if got := termLabel(flatte.KeyEvent{Key: flatte.KeyCharacter, Rune: '`', Mod: flatte.ModCtrl}); got != "^Space" {
+		t.Errorf("^` arrives as %q", got)
+	}
+	if got := termLabel(flatte.KeyEvent{Key: flatte.KeyTab, Mod: flatte.ModCtrl | flatte.ModShift}); got != "⇧⇥" {
+		t.Errorf("ctrl+shift+tab arrives as %q", got)
 	}
 }

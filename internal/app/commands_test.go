@@ -164,7 +164,7 @@ func TestChordFollowsTheSurface(t *testing.T) {
 	t.Parallel()
 	s := testState(t, "testdata/project")
 	for id, window := range map[string]string{mGoToFile: "⌘P", mShowChanges: "⌘D", mNextChange: "⌥⇧⌘]", mSettings: "⌘,", mFindPrev: "⇧⌘G"} {
-		term := map[string]string{mGoToFile: "⌃P", mShowChanges: "⌥D", mNextChange: "F7", mSettings: "⌃,", mFindPrev: "⌃⇧G"}[id]
+		term := map[string]string{mGoToFile: "⌃P", mShowChanges: "⌥D", mNextChange: "F7", mSettings: "⌃,", mFindPrev: "⇧F3"}[id]
 		s.line = 16
 		if got := s.chord(id); got != window {
 			t.Errorf("window: %s shows %q, want %q", id, got, window)
