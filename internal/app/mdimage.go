@@ -209,7 +209,12 @@ func (v paneView) pictures() map[int]layout.Node {
 			if out == nil {
 				out = map[int]layout.Node{}
 			}
-			out[k] = markdown.Picture(img, v.line(line).Alt)
+			out[k] = markdown.Picture(img, v.line(line).Alt, 1)
+		} else if m := v.diagram(line); m != nil {
+			if out == nil {
+				out = map[int]layout.Node{}
+			}
+			out[k] = v.diagramNode(line, m)
 		} else if room := v.fenceLabelRoom(line); room > 0 {
 			if out == nil {
 				out = map[int]layout.Node{}
@@ -224,15 +229,20 @@ func (v paneView) pictures() map[int]layout.Node {
 // the code view's text width as last laid out (Handle's view of what View
 // lays out), 0 without one or in a terminal.
 func (v paneView) pictureRoom(i int) float64 {
-	img := v.picture(i)
 	if v.state.line <= 0 {
 		return 0
 	}
-	if img == nil {
-		return v.fenceLabelRoom(i)
+	if img := v.picture(i); img != nil {
+		return markdown.PictureHeight(img, v.textPoints(), 1) / v.state.line
 	}
-	return markdown.PictureHeight(img, v.textPoints()) / v.state.line
+	if m := v.diagram(i); m != nil {
+		return v.diagramRoom(m)
+	}
+	return v.fenceLabelRoom(i)
 }
+
+// hasBelow reports whether line i has a picture or a diagram under it.
+func (v paneView) hasBelow(i int) bool { return v.picture(i) != nil || v.diagram(i) != nil }
 
 // textPoints is the code view's text width in points, as last laid out:
 // its body without the gutter.

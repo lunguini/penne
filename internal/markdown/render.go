@@ -560,13 +560,17 @@ func (r renderer) image(b Block) layout.Node {
 			{Text: alt, Style: layout.TextStyle{Color: layout.ColorSecondary, Italic: true}},
 		}}
 	}
-	return Picture(img, b.Alt)
+	return Picture(img, b.Alt, 1)
 }
 
-// pictureSize is img's natural size in a window: a point a pixel, at most
-// the widest line, and 360pt tall at most.
-func pictureSize(img image.Image) (w, h float64) {
-	w, h = float64(img.Bounds().Dx()), float64(img.Bounds().Dy())
+// pictureSize is img's natural size in a window: a point for each
+// density pixels (1, or 2 for a picture drawn at twice its size for a
+// sharp Retina screen), at most the widest line, and 360pt tall at most.
+func pictureSize(img image.Image, density float64) (w, h float64) {
+	if density <= 0 {
+		density = 1
+	}
+	w, h = float64(img.Bounds().Dx())/density, float64(img.Bounds().Dy())/density
 	if w > maxLinePoints {
 		h *= maxLinePoints / w
 		w = maxLinePoints
@@ -577,11 +581,11 @@ func pictureSize(img image.Image) (w, h float64) {
 	return w, h
 }
 
-// Picture is a loaded picture in a window at its own size (pictureSize);
-// in a narrower column, at its ratio, the height following the width. alt
-// is its tooltip and fallback text.
-func Picture(img image.Image, alt string) layout.Node {
-	w, h := pictureSize(img)
+// Picture is a loaded picture in a window at its own size (pictureSize,
+// density pixels a point); in a narrower column, at its ratio, the height
+// following the width. alt is its tooltip and fallback text.
+func Picture(img image.Image, alt string, density float64) layout.Node {
+	w, h := pictureSize(img, density)
 	natural := layout.Image{
 		NodeBase: layout.NodeBase{W: layout.Points(int(w)), H: layout.Points(int(h)), Tooltip: alt},
 		Source:   img, Text: alt, Fit: layout.ImageContain,
@@ -596,8 +600,8 @@ func Picture(img image.Image, alt string) layout.Node {
 }
 
 // PictureHeight is how tall Picture lays img out width points wide.
-func PictureHeight(img image.Image, width float64) float64 {
-	w, h := pictureSize(img)
+func PictureHeight(img image.Image, width, density float64) float64 {
+	w, h := pictureSize(img, density)
 	if width >= float64(int(w)) {
 		return float64(int(h))
 	}

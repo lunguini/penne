@@ -96,6 +96,16 @@ func (s *State) CaretForSnapshot(line int) {
 	}
 }
 
+// AppearanceForSnapshot sets the appearance the offscreen snapshot draws
+// in, which no window reports to it (diagrams take their colours from it).
+func (s *State) AppearanceForSnapshot(dark bool) {
+	if dark {
+		s.setAppearance(flatte.AppearanceDark)
+	} else {
+		s.setAppearance(flatte.AppearanceLight)
+	}
+}
+
 // SoftWrapForSnapshot turns soft wrap on for the offscreen snapshot.
 func (s *State) SoftWrapForSnapshot() {
 	s.settings.cfg.Editor.SoftWrap = true
@@ -137,6 +147,8 @@ func (s *State) liveToggle(m flatte.MouseEvent) bool {
 // Eager is the snapshot path, which has no loop to receive a result.
 func (s *State) syncMarkdown(fx flatte.Effects[State], eager bool) {
 	keep := map[string]bool{}
+	diagrams := map[diagramKey]bool{}
+	var ink *diagramInk // the theme's, once a live tab needs it
 	for i := range s.panes {
 		v := s.paneView(i)
 		if !v.live() {
@@ -158,10 +170,20 @@ func (s *State) syncMarkdown(fx flatte.Effects[State], eager bool) {
 		if s.line > 0 || eager {
 			s.syncMarkdownImages(f.path, srcs, fx, eager)
 		}
+		if ink == nil {
+			c := s.diagramInk()
+			ink = &c
+		}
+		s.syncDiagrams(v, *ink, diagrams, fx, s.line > 0 || eager, eager)
 	}
 	for key := range s.mdImages {
 		if !keep[key] {
 			delete(s.mdImages, key)
+		}
+	}
+	for key := range s.diagrams {
+		if !diagrams[key] {
+			delete(s.diagrams, key)
 		}
 	}
 }
@@ -604,7 +626,7 @@ func (v paneView) codeBands(p *theme.Palette) []layout.Band {
 			k++
 		}
 		b := layout.Band{From: from, To: k, Col: col, Pad: codeBandPad, Fill: fill}
-		if from > 0 && v.fenceLabel(rows[from]) && v.picture(rows[from-1]) == nil { // into the room left above its label
+		if from > 0 && v.fenceLabel(rows[from]) && !v.hasBelow(rows[from-1]) { // into the room left above its label
 			b.Rise = fenceRoom * v.state.line
 		}
 		if from == 0 && code(v.prevLine(rows[0]-1)) {

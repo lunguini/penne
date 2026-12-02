@@ -326,3 +326,22 @@ func TestCaretsRevealSpansAcrossLines(t *testing.T) {
 		t.Error("a caret in another paragraph reveals the link's [")
 	}
 }
+
+// A mermaid fence's last line carries its diagram: the source between
+// the fences and the fence's first line; other fences carry none.
+func TestMermaidFenceDiagram(t *testing.T) {
+	t.Parallel()
+	src := "a\n\n```mermaid\ngraph TD\n  A --> B\n```\n\n```go\nx\n```\n\n``` Mermaid title\npie\n```\n"
+	d := New(src, markdown.Parse(src))
+	if got := d.Lines[5].Diagram; got != (Diagram{From: 2, Source: "graph TD\n  A --> B\n"}) {
+		t.Errorf("closing fence's diagram = %+v", got)
+	}
+	if got := d.Lines[13].Diagram; got != (Diagram{From: 11, Source: "pie\n"}) {
+		t.Errorf("a fence with a title and capitals: %+v", got)
+	}
+	for i, l := range d.Lines {
+		if i != 5 && i != 13 && l.Diagram != (Diagram{}) {
+			t.Errorf("line %d carries a diagram: %+v", i, l.Diagram)
+		}
+	}
+}

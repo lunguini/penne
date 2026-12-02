@@ -33,10 +33,19 @@ type Line struct {
 	// Src and Alt are the picture a line that is only a picture shows
 	// (an image block's first line); the line is then one MarkImage.
 	Src, Alt string
+	// Diagram is the diagram a mermaid fence's last line shows under it.
+	Diagram Diagram
 
 	Spans []syntax.Span // a code line's highlighting, in the line's bytes
 	Runs  []Run         // styled runs, sorted
 	Marks []Mark        // markers, sorted and not overlapping
+}
+
+// Diagram is a mermaid fence's diagram: Source, its text between the
+// fences ("": none), and From, the fence's first line.
+type Diagram struct {
+	From   int
+	Source string
 }
 
 // Run is styled source: bytes [Start, End) of the line in Style, within
@@ -165,6 +174,14 @@ func (d *Doc) context(bs []markdown.Block, quote int) {
 			}
 			for line := b.Line; line < end && line < len(d.Lines); line++ {
 				d.Lines[line].Code = true
+			}
+			if b.Fenced && strings.EqualFold(b.Lang, "mermaid") && end <= len(d.Lines) {
+				var src strings.Builder
+				for _, l := range b.Lines {
+					src.WriteString(l)
+					src.WriteByte('\n')
+				}
+				d.Lines[end-1].Diagram = Diagram{From: b.Line, Source: src.String()}
 			}
 		case markdown.Image:
 			if b.Line < len(d.Lines) && b.Src != "" {

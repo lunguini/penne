@@ -1,0 +1,26 @@
+ 001                                                                   Go to file…     ^P                                            Files   Terminal   Agents
+  FILES                      +  │ a.md ✕                                                                              M↓ │  AGENTS
+    a.md                        │   1   # Diagrams                                                                       │  No agent sessions
+                                │   2                                                                                    │
+                                │   3   mermaid                                                                          │  Connect an agent to see each of
+                                │   4   flowchart LR                                                                     │  its sessions in Penne's terminals
+                                │   5     A --> B                                                                        │  here, with its exact state.
+                                │   6                                                                                    │
+                                │   7                                                                                    │  [ Connect Claude Code… ]
+                                │   8   middle                                                                           │
+                                │   9                                                                                    │   Connect Another Agent… 
+                                │  10   mermaid                                                                          │
+                                │  11   flowchart TD                                                                     │
+                                │  12     A -->                                                                          │
+                                │  13                                                                                    │
+                                │  14                                                                                    │
+                                │  15   end                                                                              │
+                                │                                                                                        │
+                                │                                                                                        │
+                                │                                                                                        │
+                                │                                                                                        │
+                                │                                                                                        │
+                                │                                                                                        │
+ Ln 1, Col 1   Markdown                                                                  ^P go to file   ^S save   M-d changes   F6 language   Tab: switch pane
+[cursor 40,2]
+[title a.md — 001]

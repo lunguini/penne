@@ -75,6 +75,7 @@ func run(root string, noFolder, tui bool, snapshot, open string, dark, source, s
 		}
 		opts.Theme = &th
 		s := app.NewScanned(abs, open)
+		s.AppearanceForSnapshot(dark)
 		if launcherQuery != "" {
 			s.ShowLauncherForSnapshot(launcherQuery)
 		}
