@@ -101,7 +101,8 @@ func capabilities() protocol.ClientCapabilities {
 		TextDocument: &protocol.TextDocumentClientCapabilities{
 			Synchronization: &protocol.TextDocumentSyncClientCapabilities{DynamicRegistration: boolPointer(false), DidSave: boolPointer(true)},
 			PublishDiagnostics: &protocol.PublishDiagnosticsClientCapabilities{
-				VersionSupport: boolPointer(true),
+				VersionSupport:          boolPointer(true),
+				DiagnosticsCapabilities: protocol.DiagnosticsCapabilities{DataSupport: boolPointer(true)},
 			},
 			SemanticTokens: protocol.SemanticTokensClientCapabilities{
 				DynamicRegistration: boolPointer(false),

@@ -181,3 +181,36 @@ func TestWorkspaceEditRefusesFileOperations(t *testing.T) {
 		t.Fatalf("a rename: %v", err)
 	}
 }
+
+// The actions keep their text after later messages on the connection:
+// protocol v1.0.1 decodes a []CommandOrCodeAction result with strings
+// that alias the read buffer, which the next message overwrites.
+func TestCodeActionsOutliveTheNextMessage(t *testing.T) {
+	t.Parallel()
+	fake := lsptest.New()
+	n := 0
+	fake.CodeActions = func(context.Context, *protocol.CodeActionParams) ([]protocol.CommandOrCodeAction, error) {
+		n++
+		if n > 1 {
+			return []protocol.CommandOrCodeAction{&protocol.CodeAction{Title: "XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX", Kind: kindPointer("XXXXXXXX")}}, nil
+		}
+		return []protocol.CommandOrCodeAction{
+			&protocol.CodeAction{Title: "Remove import", Kind: kindPointer(protocol.CodeActionKindQuickFix)},
+			&protocol.Command{Title: "Run the fixer", Command: "lsptest.fix"},
+		}, nil
+	}
+	service, fileURI := completing(t, fake)
+	first, err := service.CodeActions(context.Background(), CodeActionQuery{URI: fileURI, Version: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for range 3 { // more messages through the same connection
+		if _, err := service.CodeActions(context.Background(), CodeActionQuery{URI: fileURI, Version: 1}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if len(first) != 2 || first[0].Title != "Remove import" || first[0].Kind != "quickfix" ||
+		first[1].Title != "Run the fixer" || first[1].Command.Command != "lsptest.fix" {
+		t.Fatalf("the first answer changed under later messages: %+v, %+v", first[0], first[1])
+	}
+}

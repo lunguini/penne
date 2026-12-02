@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"go.lsp.dev/jsonrpc2"
 	"go.lsp.dev/protocol"
 	"go.lsp.dev/uri"
 )
@@ -85,7 +86,7 @@ func (s *Service) CodeActions(ctx context.Context, q CodeActionQuery) ([]CodeAct
 	for _, d := range q.Diagnostics {
 		diags = append(diags, d.wire())
 	}
-	result, err := c.server.CodeAction(ctx, &protocol.CodeActionParams{
+	result, err := c.codeActionRequest(ctx, &protocol.CodeActionParams{
 		TextDocument: c.identifier(q.URI),
 		Range:        protocolRange(q.Range),
 		Context:      protocol.CodeActionContext{Diagnostics: diags, TriggerKind: protocol.CodeActionTriggerKindInvoked},
@@ -107,6 +108,27 @@ func (s *Service) CodeActions(ctx context.Context, q CodeActionQuery) ([]CodeAct
 		}
 	}
 	return out, nil
+}
+
+// codeActionRequest is the server's CodeAction without its aliasing:
+// protocol v1.0.1 decodes a []CommandOrCodeAction result straight from
+// the connection's read buffer with strings that point into it, and the
+// next message read overwrites them (titles became other messages'
+// bytes). The result is taken as raw bytes (the codec copies those) and
+// decoded from that copy, which nothing reuses.
+func (c *client) codeActionRequest(ctx context.Context, params *protocol.CodeActionParams) ([]protocol.CommandOrCodeAction, error) {
+	var raw jsonrpc2.RawMessage
+	if err := protocol.Call(ctx, c.conn, protocol.MethodTextDocumentCodeAction, params, &raw); err != nil {
+		return nil, err
+	}
+	var result []protocol.CommandOrCodeAction
+	if len(raw) == 0 || string(raw) == "null" {
+		return nil, nil
+	}
+	if err := protocol.Unmarshal(raw, &result); err != nil {
+		return nil, err
+	}
+	return result, nil
 }
 
 // ResolveCodeAction fills in an action's edit, when it has none and the
