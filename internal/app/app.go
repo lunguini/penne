@@ -160,8 +160,9 @@ type State struct {
 	hoverCode      codeHover     // the code under the pointer: its problem shows in the status bar
 	find           findState
 	quick          quickOpen
-	completion     completion // the suggestions popup (completion.go)
-	quickFix       quickFix   // the quick fixes list (quickfix.go)
+	completion     completion      // the suggestions popup (completion.go)
+	snippet        *snippetSession // the stops of a snippet being filled in (snippet.go)
+	quickFix       quickFix        // the quick fixes list (quickfix.go)
 	projectSymbols projectSymbolIndex
 	outline        outlineState
 	language       languagePicker
@@ -414,6 +415,7 @@ func Handle(s *State, ev flatte.Event, fx flatte.Effects[State]) {
 	defer s.loadPanes(fx)                                       // every pane's file loads, however it came to show
 	defer s.syncOutline(fx)                                     // the outline uses the file's symbols
 	defer s.followCompletion(fx)                                // the suggestions follow the word typed, or close
+	defer s.followSnippet()                                     // a snippet's stops end when the caret leaves them
 	defer s.followQuickFix()                                    // the quick fixes close when their text or caret moves
 	defer s.syncTermPalette()                                   // terminals take the theme however it changed
 	switch e := ev.(type) {
@@ -716,7 +718,7 @@ func (s *State) key(k flatte.KeyEvent, fx flatte.Effects[State]) {
 	if s.focused() == PaneSearch && s.searchKey(k, fx) { // its fields type before shortcuts
 		return
 	}
-	if s.focused() == PaneEditor && (s.completionKey(k, fx) || s.quickFixKey(k, fx)) { // the popups' keys before the commands' (⌃P, ⌃N)
+	if s.focused() == PaneEditor && (s.completionKey(k, fx) || s.snippetKey(k) || s.quickFixKey(k, fx)) { // the popups' keys before the commands' (⌃P, ⌃N)
 		return
 	}
 	if s.renameKey(k, fx) || s.shortcut(k, fx) {

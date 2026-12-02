@@ -71,7 +71,7 @@ type lineSel struct {
 	ranges [][2]int
 	eol    bool
 	carets []int
-	marks  [][2]int    // find matches, highlighted under the selection
+	marks  [][2]int    // find matches and a snippet's other stops, highlighted under the selection
 	under  []underline // a diagnostic's bytes, underlined in its severity's color
 }
 
@@ -93,6 +93,13 @@ func (v paneView) lineSelections(first, end int, withCarets bool) map[int]lineSe
 			if m.From.Line >= end {
 				break
 			}
+			ls := out[m.From.Line]
+			ls.marks = append(ls.marks, [2]int{m.From.Col, m.To.Col})
+			out[m.From.Line] = ls
+		}
+	}
+	for _, m := range s.snippetPlaces(v) {
+		if m.From.Line >= first && m.From.Line < end {
 			ls := out[m.From.Line]
 			ls.marks = append(ls.marks, [2]int{m.From.Col, m.To.Col})
 			out[m.From.Line] = ls

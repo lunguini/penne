@@ -66,8 +66,10 @@ func TestServerCompletionConvertsTheServersItems(t *testing.T) {
 			edit:  textEdit{from: word, to: cursor, text: "Greeting"},
 			extra: []textEdit{{from: buffer.Pos{Line: 0, Col: len("package main")}, to: buffer.Pos{Line: 0, Col: len("package main")}, text: "\n\nimport \"fmt\""}},
 		},
-		// No edit of its own: its snippet, reduced to text, replaces the word.
-		{label: "Grow", kind: kindMethod, filter: "Grow", edit: textEdit{from: word, to: cursor, text: "Grow(n int)"}},
+		// No edit of its own: its snippet, reduced to text, replaces the word;
+		// its stops are kept.
+		{label: "Grow", kind: kindMethod, filter: "Grow", edit: textEdit{from: word, to: cursor, text: "Grow(n int)"},
+			stops: []tabStop{{n: 1, from: 5, to: 10}, {n: 0, from: 11, to: 11}}},
 		{label: "Graph", kind: kindType, edit: textEdit{from: word, to: cursor, text: "Graph"}},
 	}}
 	if !reflect.DeepEqual(list, want) {
@@ -127,7 +129,7 @@ func TestSnippetText(t *testing.T) {
 		{"Println()", "Println()"},
 		{"Println($1)$0", "Println()"},
 		{"Printf(${1:format}, ${2:a ...any})", "Printf(format, a ...any)"},
-		{"for ${1:i} := 0; $1 < ${2:n}; $1++ {\n\t$0\n}", "for i := 0;  < n; ++ {\n\t\n}"},
+		{"for ${1:i} := 0; $1 < ${2:n}; $1++ {\n\t$0\n}", "for i := 0; i < n; i++ {\n\t\n}"},
 		{"${1:outer ${2:inner}}", "outer inner"},
 		{"${1|one,two|}", "one"},
 		{`${1|a\,b,c|}`, "a,b"},

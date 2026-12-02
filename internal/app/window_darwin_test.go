@@ -367,6 +367,50 @@ func TestDesignReviewSnapshots(t *testing.T) {
 			s.completionAnswered(1, completionList{items: items}, nil)
 			return s
 		}},
+		{"markdown-link-completion", func(t *testing.T) *State {
+			root := copyFixture(t)
+			for name, text := range map[string]string{
+				"docs/guide.md":    "# Guide\n\nStart with the [setup notes](",
+				"docs/setup.md":    "# Setup\n",
+				"docs/faq.md":      "# FAQ\n",
+				"docs/img/map.png": "png",
+			} {
+				if err := os.MkdirAll(filepath.Dir(filepath.Join(root, name)), 0o755); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(filepath.Join(root, name), []byte(text), 0o644); err != nil {
+					t.Fatal(err)
+				}
+			}
+			s := testScannedState(t, root, "docs/guide.md")
+			s.ShowLive(true)
+			s.focus.Select(int(PaneEditor))
+			f := s.currentFile()
+			f.doc.SetCursor(buffer.Pos{Line: 2, Col: len(f.doc.Line(2))}, false)
+			f.doc.Insert("se")
+			cur := f.doc.Cursor()
+			s.completion = completion{open: true, path: f.path, pane: s.pane, seq: 1, start: buffer.Pos{Line: cur.Line, Col: completionStart(f.path, f.doc.Text(), cur)}, asked: cur}
+			l, err := askSources(t.Context(), s.completionSources(f.openFile, cur), completionRequest{path: f.path, text: f.doc.Text(), pos: cur, manual: true})
+			if err != nil {
+				t.Fatal(err)
+			}
+			s.completionAnswered(1, l, nil)
+			return s
+		}},
+		{"snippet", func(t *testing.T) *State {
+			s := testScannedState(t, copyFixture(t), "cmd/demo/main.go")
+			s.focus.Select(int(PaneEditor))
+			f := s.currentFile()
+			f.doc.SetCursor(buffer.Pos{Line: 5, Col: len(f.doc.Line(5))}, false)
+			f.doc.Newline()
+			start := f.doc.Cursor()
+			text, stops := parseSnippet("fmt.Printf(${1:format}, ${2:a ...any})$0")
+			f.doc.Insert(text)
+			s.startSnippet(f, start, text, stops)
+			f.doc.Insert(`"%d items\n"`)
+			s.moveSnippet(1)
+			return s
+		}},
 		{"find", func(t *testing.T) *State {
 			s := testScannedState(t, copyFixture(t), "cmd/demo/main.go")
 			s.openFind(false, flatte.Effects[State]{})

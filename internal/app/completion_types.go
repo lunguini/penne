@@ -48,6 +48,7 @@ type completionItem struct {
 	sort   string // the source's order when matches tie ("": label)
 	edit   textEdit
 	extra  []textEdit
+	stops  []tabStop // a snippet's tab stops in edit.text (snippet.go)
 }
 
 // completionRequest is what a source is asked: the file as a snapshot,

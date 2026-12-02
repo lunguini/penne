@@ -69,10 +69,14 @@ type completion struct {
 // completionSources are the sources asked for f's suggestions, in order;
 // their answers are joined.
 // When f's language has a running server that completes, it alone
-// answers; the words fallback stands in for a missing one.
-func (s *State) completionSources(f *openFile) []completionSource {
+// answers; else Markdown's own (markdownSource, at pos) or the words
+// fallback stands in for a missing one.
+func (s *State) completionSources(f *openFile, pos buffer.Pos) []completionSource {
 	if src, ok := s.serverCompletion(f); ok {
 		return []completionSource{src}
+	}
+	if isMarkdown(f.path) {
+		return []completionSource{s.markdownSource(f, pos)}
 	}
 	return []completionSource{s.wordsSource(f)}
 }
@@ -83,9 +87,12 @@ const completionTimeout = 5 * time.Second
 
 // completionTriggers are the characters that ask f's sources as they are
 // typed (with Show suggestions as you type), besides word characters: the
-// language server's.
+// language server's, else Markdown's own.
 func (s *State) completionTriggers(f *openFile) string {
-	return string(s.serverTriggers(f))
+	if triggers := s.serverTriggers(f); len(triggers) > 0 || !isMarkdown(f.path) {
+		return string(triggers)
+	}
+	return markdownTriggers
 }
 
 // wordRune is a character of a word: a letter, a digit or '_'.
@@ -125,7 +132,7 @@ func (s *State) askCompletion(manual bool, trigger rune, fx flatte.Effects[State
 	}
 	cur := f.doc.Cursor()
 	line := f.doc.Line(cur.Line)
-	start := buffer.Pos{Line: cur.Line, Col: wordStart(line, cur.Col)}
+	start := buffer.Pos{Line: cur.Line, Col: completionStart(f.path, f.doc.Text(), cur)}
 	c := &s.completion
 	if !c.open || c.path != f.path || c.pane != s.pane || c.start != start {
 		*c = completion{seq: c.seq, dismissed: c.dismissed} // a new word: nothing of the last
@@ -134,7 +141,7 @@ func (s *State) askCompletion(manual bool, trigger rune, fx flatte.Effects[State
 	c.prefix, c.pending = line[start.Col:cur.Col], true
 	c.seq++
 	seq := c.seq
-	sources := s.completionSources(f.openFile) // first: a server's source hands it the latest text and version
+	sources := s.completionSources(f.openFile, cur) // first: a server's source hands it the latest text and version
 	req := completionRequest{path: f.path, lang: f.lang, text: f.doc.Text(), version: f.lspVersion, pos: cur, manual: manual, trigger: trigger}
 	flatte.Latest(fx, "completion", func(ctx context.Context) (completionList, error) {
 		ctx, cancel := context.WithTimeout(ctx, completionTimeout)
@@ -202,7 +209,7 @@ func (s *State) completionWord() (string, bool) {
 		return "", false
 	}
 	line := f.doc.Line(cur.Line)
-	if cur.Col > len(line) || wordStart(line, cur.Col) != c.start.Col {
+	if cur.Col > len(line) || completionStart(f.path, f.doc.Text(), cur) != c.start.Col {
 		return "", false
 	}
 	return line[c.start.Col:cur.Col], true
@@ -299,7 +306,7 @@ func (s *State) completionTyped() bool {
 	it := c.items[c.hits[c.cursor].Index]
 	cur := f.doc.Cursor()
 	line := f.doc.Line(cur.Line)
-	return len(it.extra) == 0 && it.edit.text == line[wordStart(line, cur.Col):cur.Col]
+	return len(it.extra) == 0 && it.edit.text == line[completionStart(f.path, f.doc.Text(), cur):cur.Col]
 }
 
 // proseFile reports a file written as prose (Markdown, plain text, or one
@@ -394,6 +401,14 @@ func (s *State) acceptCompletion(i int, fx flatte.Effects[State]) {
 	}
 	s.closeCompletion()
 	s.afterEdit(d.ReplaceEach(own, extra), fx)
+	if len(sels) == 1 { // a snippet's stops: at the one cursor
+		end := d.Cursor()
+		start := buffer.Pos{Line: end.Line - strings.Count(e.text, "\n"), Col: e.from.Col}
+		if !strings.Contains(e.text, "\n") {
+			start.Col = end.Col - len(e.text)
+		}
+		s.startSnippet(f, start, e.text, it.stops)
+	}
 	s.ensureVisible()
 }
 

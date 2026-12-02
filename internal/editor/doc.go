@@ -43,6 +43,7 @@ type selections struct {
 	hidden [][2]int // the lines the folds and collapsed ranges hide, merged and sorted
 	// collapsed are ranges the app hides whole (see SetCollapsed).
 	collapsed []Fold
+	marks     []Mark // ranges that move with edits (SetMarks)
 }
 
 type docCore struct {

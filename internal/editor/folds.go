@@ -305,7 +305,7 @@ func (vs *selections) normalizeFolds() {
 	}
 }
 
-// adjustFolds moves every view's folds with an edit's line changes. A fold
+// adjustFolds moves every view's folds (and marks) with an edit's changes. A fold
 // whose first line is replaced moves with the text that replaced it; one
 // whose whole range is replaced hides nothing and is dropped.
 func (d *docCore) adjustFolds(edits []editTransform, reverse bool) {
@@ -315,6 +315,9 @@ func (d *docCore) adjustFolds(edits []editTransform, reverse bool) {
 		}
 		for i := range vs.collapsed {
 			vs.collapsed[i] = transformFold(vs.collapsed[i], edits, reverse)
+		}
+		for i := range vs.marks {
+			vs.marks[i] = transformMark(vs.marks[i], edits, reverse)
 		}
 		vs.normalizeFolds()
 	}

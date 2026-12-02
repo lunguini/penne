@@ -2,7 +2,6 @@ package app
 
 import (
 	"context"
-	"strings"
 	"unicode/utf8"
 
 	"go.lsp.dev/protocol"
@@ -90,8 +89,9 @@ func serverCompletionList(list lsp.CompletionList, text buffer.Text) completionL
 	out := completionList{incomplete: list.Incomplete, items: make([]completionItem, 0, len(list.Items))}
 	for _, item := range list.Items {
 		edit := serverTextEdit(item.Edit, text)
+		var stops []tabStop
 		if item.Snippet {
-			edit.text = snippetText(edit.text)
+			edit.text, stops = parseSnippet(edit.text)
 		}
 		var extra []textEdit
 		for _, e := range item.Extra {
@@ -106,6 +106,7 @@ func serverCompletionList(list lsp.CompletionList, text buffer.Text) completionL
 			sort:   item.SortText,
 			edit:   edit,
 			extra:  extra,
+			stops:  stops,
 		})
 	}
 	return out
@@ -142,97 +143,3 @@ func serverCompletionKind(kind protocol.CompletionItemKind) completionKind {
 	}
 	return kindText
 }
-
-// snippetText is an LSP snippet as plain text: tab stops and variables
-// without a default drop out, a placeholder becomes its default text, a
-// choice its first option, and escapes their character.
-func snippetText(snippet string) string {
-	var b strings.Builder
-	snippetInto(&b, snippet, 0, false)
-	return b.String()
-}
-
-// snippetInto writes snippet from i to b, up to the "}" that ends a
-// placeholder when nested; it returns the index after what it consumed.
-func snippetInto(b *strings.Builder, snippet string, i int, nested bool) int {
-	for i < len(snippet) {
-		c := snippet[i]
-		switch {
-		case c == '\\' && i+1 < len(snippet) && strings.IndexByte(`$}\`, snippet[i+1]) >= 0:
-			b.WriteByte(snippet[i+1])
-			i += 2
-		case c == '}' && nested:
-			return i + 1
-		case c == '$' && i+1 < len(snippet) && snippet[i+1] == '{':
-			i = snippetPlaceholder(b, snippet, i+2)
-		case c == '$' && i+1 < len(snippet) && isSnippetName(snippet[i+1]):
-			i++ // $1 or $name: nothing to insert
-			digits := isDigit(snippet[i])
-			for i < len(snippet) && (isDigit(snippet[i]) || !digits && isSnippetName(snippet[i])) {
-				i++
-			}
-		default:
-			b.WriteByte(c)
-			i++
-		}
-	}
-	return i
-}
-
-// snippetPlaceholder writes what ${...} from i (after "${") reduces to:
-// ${1}, ${1:default}, ${1|one,two|}, ${name:default} or a transform
-// ${name/regex/format/}, which inserts nothing.
-func snippetPlaceholder(b *strings.Builder, snippet string, i int) int {
-	for i < len(snippet) && isSnippetName(snippet[i]) {
-		i++
-	}
-	if i >= len(snippet) {
-		return i
-	}
-	switch snippet[i] {
-	case ':':
-		return snippetInto(b, snippet, i+1, true)
-	case '|':
-		return snippetChoice(b, snippet, i+1)
-	}
-	// "}" or a transform: skip to the closing brace, escapes included.
-	for i < len(snippet) && snippet[i] != '}' {
-		if snippet[i] == '\\' {
-			i++
-		}
-		i++
-	}
-	return min(i+1, len(snippet))
-}
-
-// snippetChoice writes a choice's first option and skips past its "|}".
-func snippetChoice(b *strings.Builder, snippet string, i int) int {
-	first := true
-	for i < len(snippet) {
-		c := snippet[i]
-		switch {
-		case c == '\\' && i+1 < len(snippet):
-			if first {
-				b.WriteByte(snippet[i+1])
-			}
-			i += 2
-		case c == ',':
-			first = false
-			i++
-		case c == '|' && i+1 < len(snippet) && snippet[i+1] == '}':
-			return i + 2
-		default:
-			if first {
-				b.WriteByte(c)
-			}
-			i++
-		}
-	}
-	return i
-}
-
-func isSnippetName(c byte) bool {
-	return c == '_' || isDigit(c) || 'a' <= c && c <= 'z' || 'A' <= c && c <= 'Z'
-}
-
-func isDigit(c byte) bool { return '0' <= c && c <= '9' }
