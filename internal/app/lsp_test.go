@@ -69,7 +69,7 @@ func TestLanguageServerDiagnosticsFollowTheText(t *testing.T) {
 
 	// Diagnostics of a version since typed are dropped.
 	s := d.State()
-	s.languageDiagnostics(lsp.Diagnostics{URI: s.fileURI(f.path), Version: int32Pointer(1), Items: []lsp.Diagnostic{{Range: lsp.Range{}, Severity: lsp.SeverityError, Message: "stale"}}})
+	s.languageDiagnostics(s.servingService(f), lsp.Diagnostics{URI: s.fileURI(f.path), Version: int32Pointer(1), Items: []lsp.Diagnostic{{Range: lsp.Range{}, Severity: lsp.SeverityError, Message: "stale"}}})
 	if len(f.diagnostics.items) != 1 || f.diagnostics.items[0].message == "stale" {
 		t.Fatalf("a stale publish was applied: %+v", f.diagnostics.items)
 	}
@@ -178,7 +178,7 @@ func TestLanguageServerSaysAMissingServerOnce(t *testing.T) {
 	if s.notice != "" {
 		t.Fatalf("the missing server was said again: %q", s.notice)
 	}
-	if _, ok := d.State().servers.services["go"]; ok {
+	if len(d.State().servers.services) != 0 {
 		t.Fatal("a service was started without a program")
 	}
 }
@@ -186,11 +186,12 @@ func TestLanguageServerSaysAMissingServerOnce(t *testing.T) {
 func TestLanguageServerFailureCanRetryAfterWorkspaceSwitch(t *testing.T) {
 	t.Parallel()
 	s := testState(t, languageFixture(t))
-	s.servers.failed = map[string]bool{"go": true}
+	failed := serviceKey{root: s.rootAbs(), lang: "go"}
+	s.servers.failed = map[serviceKey]bool{failed: true}
 
 	s.cancelLanguageServers() // switchWorkspace uses this to forget the old root
 
-	if s.servers.failed["go"] {
+	if s.servers.failed[failed] {
 		t.Fatal("a server failure from the previous workspace still prevents retry")
 	}
 }

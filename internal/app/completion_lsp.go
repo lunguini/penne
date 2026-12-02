@@ -63,8 +63,8 @@ func (s *State) completingService(f *openFile) *languageService {
 	if f == nil || f.lang == "" {
 		return nil
 	}
-	svc := s.servers.services[f.lang]
-	if svc == nil || s.servers.docs[f.path].file != f {
+	svc := s.servingService(f)
+	if svc == nil {
 		return nil
 	}
 	if _, ok := svc.service.CompletionTriggers(); !ok {

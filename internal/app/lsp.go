@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -20,22 +21,29 @@ import (
 // semantic tokens are asked for (the server needs the synced text first).
 const tokensDelay = 250 * time.Millisecond
 
-// languageService is one running language server: a service per language
-// for the workspace, started when a file of that language is first shown.
+// languageService is one running language server: a service per workspace
+// folder and language, started when a file of that language in that folder
+// is first shown.
 type languageService struct {
-	lang     string
+	key      serviceKey
 	server   lsp.Server
 	service  *lsp.Service
 	cancel   context.CancelFunc
 	noTokens bool // it does not serve tokens for ranges: stop asking
 }
 
+// serviceKey names a language service: the folder it is rooted at (the
+// workspace's root or an added folder, as languageRoot gives it) and its
+// language. A server rooted elsewhere than a file's folder does not see the
+// file's module: gopls loads it ad hoc, its imports "not in GOROOT".
+type serviceKey struct{ root, lang string }
+
 // languageState is the session's language servers, the languages given up
 // on (said once), and the pending semantic-token request.
 type languageState struct {
-	services map[string]*languageService
-	missing  map[string]bool        // no server installed: one notice, no retries
-	failed   map[string]bool        // crashed too often: one notice, no retries
+	services map[serviceKey]*languageService
+	missing  map[string]bool        // no server installed (by language): one notice, no retries
+	failed   map[serviceKey]bool    // crashed too often: one notice, no retries
 	docs     map[string]languageDoc // the documents the servers have open, by path
 	tokens   *flatte.Scope          // the debounce before the next token request
 	wanted   string                 // what that request is for: the debounce restarts only when this changes
@@ -43,11 +51,25 @@ type languageState struct {
 	frozen   bool                   // a snapshot has what it waited for: nothing syncs again
 }
 
-// languageDoc is a document a server has open: the file shown, as the
-// language it was opened as.
+// languageDoc is a document a server has open: the file shown, and the
+// service it was opened with (its folder and language then).
 type languageDoc struct {
 	file *openFile
-	lang string
+	key  serviceKey
+}
+
+// languageRoot is the folder whose server serves path: the added folder
+// holding it, else the workspace's root (a file in no folder included).
+func (s *State) languageRoot(path string) string {
+	if f := s.folderOf(path); f != nil {
+		return f.path
+	}
+	return s.rootAbs()
+}
+
+// serviceKeyOf is the service that serves f as it is now.
+func (s *State) serviceKeyOf(f *openFile) serviceKey {
+	return serviceKey{root: s.languageRoot(f.path), lang: f.lang}
 }
 
 // languageServerFor is the server for a language: the user's table first,
@@ -59,16 +81,17 @@ func (s *State) languageServerFor(lang string) (lsp.Server, bool) {
 	return s.deps.lspServer(lang)
 }
 
-// languageServiceFor is the running service for a language, starting it the
-// first time; nil when there is none to run.
-func (s *State) languageServiceFor(lang string, fx flatte.Effects[State]) *languageService {
+// languageServiceFor is the running service for a folder and language,
+// starting it the first time; nil when there is none to run.
+func (s *State) languageServiceFor(key serviceKey, fx flatte.Effects[State]) *languageService {
+	lang := key.lang
 	if s.servers.services == nil {
-		s.servers.services = map[string]*languageService{}
+		s.servers.services = map[serviceKey]*languageService{}
 	}
-	if svc := s.servers.services[lang]; svc != nil {
+	if svc := s.servers.services[key]; svc != nil {
 		return svc
 	}
-	if s.servers.missing[lang] || s.servers.failed[lang] {
+	if s.servers.missing[lang] || s.servers.failed[key] {
 		return nil
 	}
 	server, ok := s.languageServerFor(lang)
@@ -86,10 +109,10 @@ func (s *State) languageServiceFor(lang string, fx flatte.Effects[State]) *langu
 		return nil
 	}
 	ctx, cancel := context.WithCancel(fx.Ctx())
-	svc := &languageService{lang: lang, server: server, cancel: cancel}
-	svc.service = lsp.NewService(server, s.rootAbs(), s.deps.lspFactory)
-	s.servers.services[lang] = svc
-	go svc.service.Run(ctx, s.languageEmit(lang, fx))
+	svc := &languageService{key: key, server: server, cancel: cancel}
+	svc.service = lsp.NewService(server, key.root, s.deps.lspFactory)
+	s.servers.services[key] = svc
+	go svc.service.Run(ctx, s.languageEmit(svc, fx))
 	return svc
 }
 
@@ -97,23 +120,23 @@ func (s *State) languageServiceFor(lang string, fx flatte.Effects[State]) *langu
 // (the loop's own Stream would do, but its source runs to shutdown, which
 // the test harness's Settle would wait on), or, while a snapshot drains
 // events itself, the channel it reads.
-func (s *State) languageEmit(lang string, fx flatte.Effects[State]) func(lsp.Event) {
+func (s *State) languageEmit(svc *languageService, fx flatte.Effects[State]) func(lsp.Event) {
 	if s.servers.events != nil {
 		ch := s.servers.events
 		return func(e lsp.Event) {
 			select {
-			case ch <- languageReport{lang: lang, event: e}:
+			case ch <- languageReport{svc: svc, event: e}:
 			default: // the snapshot stopped reading
 			}
 		}
 	}
 	return func(e lsp.Event) {
-		fx.Send(flatte.Named("lsp."+lang, func(s *State) {
+		fx.Send(flatte.Named("lsp."+svc.key.lang, func(s *State) {
 			if e.Kind == lsp.EventApplyEdit {
 				s.applyEditRequest(e, fx) // a command's edit (quickfix.go)
 				return
 			}
-			s.languageEvent(lang, e)
+			s.languageEvent(svc, e)
 			s.languageTokensLater(fx)
 		}))
 	}
@@ -142,10 +165,10 @@ func (s *State) stopLanguageServers() {
 func (s *State) cancelLanguageServers() []*languageService {
 	s.stopLanguageTokens()
 	services := make([]*languageService, 0, len(s.servers.services))
-	for lang, svc := range s.servers.services {
+	for key, svc := range s.servers.services {
 		svc.cancel()
 		services = append(services, svc)
-		delete(s.servers.services, lang)
+		delete(s.servers.services, key)
 	}
 	clear(s.servers.failed)
 	clear(s.servers.docs)
@@ -157,9 +180,10 @@ const stopWait = 5 * time.Second
 
 // syncLanguage keeps the servers' documents current with the tabs: a file
 // a tab shows is opened or changed at its latest text, one no tab shows (or
-// whose file is gone, or whose language changed) is closed; a changed text
-// is handed over as a snapshot and the server is told the change off the
-// loop. Nothing here waits on a server.
+// whose file is gone, or whose language or folder changed) is closed; a
+// changed text is handed over as a snapshot and the server is told the
+// change off the loop. A folder's servers stop once it is no longer in
+// Files. Nothing here waits on a server.
 func (s *State) syncLanguage(fx flatte.Effects[State]) {
 	if s.servers.frozen {
 		return
@@ -174,18 +198,20 @@ func (s *State) syncLanguage(fx flatte.Effects[State]) {
 			}
 		}
 	}
+	s.stopGoneFolderServers()
 	for path, doc := range s.servers.docs {
-		if f := shown[path]; f == doc.file && f.lang == doc.lang {
+		if f := shown[path]; f == doc.file && s.serviceKeyOf(f) == doc.key {
 			continue
 		}
-		if svc := s.servers.services[doc.lang]; svc != nil {
+		if svc := s.servers.services[doc.key]; svc != nil {
 			svc.service.Close(s.fileURI(path))
 		}
 		forgetLanguage(doc.file)
 		delete(s.servers.docs, path)
 	}
 	for path, f := range shown {
-		svc := s.languageServiceFor(f.lang, fx)
+		key := s.serviceKeyOf(f)
+		svc := s.languageServiceFor(key, fx)
 		if svc == nil {
 			continue
 		}
@@ -194,11 +220,25 @@ func (s *State) syncLanguage(fx flatte.Effects[State]) {
 		}
 		if _, open := s.servers.docs[path]; !open {
 			forgetLanguage(f) // opened again: nothing from before applies
-			s.servers.docs[path] = languageDoc{file: f, lang: f.lang}
+			s.servers.docs[path] = languageDoc{file: f, key: key}
 		}
 		s.syncLanguageText(svc, f)
 	}
 	s.languageTokensLater(fx)
+}
+
+// stopGoneFolderServers ends the services of folders no longer in Files
+// (removed, or taken in by a folder added around them); the documents they
+// had open are forgotten, so the sync after opens them where they belong.
+func (s *State) stopGoneFolderServers() {
+	for key, svc := range s.servers.services {
+		if key.root == s.rootAbs() || slices.ContainsFunc(s.folders, func(f *folder) bool { return f.path == key.root }) {
+			continue
+		}
+		svc.cancel()
+		s.languageDropped(svc)
+		delete(s.servers.failed, key)
+	}
 }
 
 // syncLanguageText hands the server f's text when it changed since the
@@ -222,15 +262,16 @@ func (s *State) fileURI(path string) string { return uri.File(onDisk(s.root, pat
 
 // languageSaved tells the server the file's latest text was written.
 func (s *State) languageSaved(f *openFile) {
-	if svc := s.servers.services[f.lang]; s.servers.docs[f.path].file == f && svc != nil {
+	if svc := s.servingService(f); svc != nil {
 		svc.service.Saved(s.fileURI(f.path))
 	}
 }
 
-// languageFile is the open file a server's URI names.
-func (s *State) languageFile(u string) *openFile {
+// languageFile is the open file a server's URI names, when that server
+// (svc; nil: any) has it open.
+func (s *State) languageFile(svc *languageService, u string) *openFile {
 	for path, doc := range s.servers.docs {
-		if s.fileURI(path) == u {
+		if s.fileURI(path) == u && (svc == nil || s.servers.services[doc.key] == svc) {
 			return doc.file
 		}
 	}
@@ -240,10 +281,14 @@ func (s *State) languageFile(u string) *openFile {
 // languageEvent applies what a service reported. A missing server or one
 // that gave up is said once, quietly; a restart is not worth a word until
 // it fails.
-func (s *State) languageEvent(lang string, e lsp.Event) {
+func (s *State) languageEvent(svc *languageService, e lsp.Event) {
+	if s.servers.services[svc.key] != svc {
+		return // stopped since: what it says is about documents it no longer has
+	}
+	lang := svc.key.lang
 	switch e.Kind {
 	case lsp.EventUnavailable:
-		s.languageDropped(lang)
+		s.languageDropped(svc)
 		if s.servers.missing == nil {
 			s.servers.missing = map[string]bool{}
 		}
@@ -252,25 +297,24 @@ func (s *State) languageEvent(lang string, e lsp.Event) {
 			s.notice = fmt.Sprintf("%s language server not found (%v): diagnostics and semantic colors are off", syntax.DisplayName(lang), e.Err)
 		}
 	case lsp.EventFailed:
-		s.languageDropped(lang)
+		s.languageDropped(svc)
 		if s.servers.failed == nil {
-			s.servers.failed = map[string]bool{}
+			s.servers.failed = map[serviceKey]bool{}
 		}
-		if !s.servers.failed[lang] {
-			s.servers.failed[lang] = true
+		if !s.servers.failed[svc.key] {
+			s.servers.failed[svc.key] = true
 			s.notice = fmt.Sprintf("%s language server stopped: %v", syntax.DisplayName(lang), e.Err)
 		}
 	case lsp.EventDiagnostics:
-		s.languageDiagnostics(e.Diagnostics)
+		s.languageDiagnostics(svc, e.Diagnostics)
 	}
 }
 
-// languageDropped forgets a language's server and what it said; nothing
-// restarts it this session.
-func (s *State) languageDropped(lang string) {
-	delete(s.servers.services, lang)
+// languageDropped forgets a server and what it said about its documents.
+func (s *State) languageDropped(svc *languageService) {
+	delete(s.servers.services, svc.key)
 	for path, doc := range s.servers.docs {
-		if doc.lang == lang {
+		if doc.key == svc.key {
 			forgetLanguage(doc.file)
 			delete(s.servers.docs, path)
 		}
@@ -280,8 +324,8 @@ func (s *State) languageDropped(lang string) {
 // languageDiagnostics shows what the server published, only for the text it
 // was computed for: diagnostics of an older version are dropped, as the
 // next publish covers the newer text.
-func (s *State) languageDiagnostics(d lsp.Diagnostics) {
-	f := s.languageFile(d.URI)
+func (s *State) languageDiagnostics(svc *languageService, d lsp.Diagnostics) {
+	f := s.languageFile(svc, d.URI)
 	if f == nil {
 		return
 	}
@@ -342,7 +386,7 @@ func (s *State) stopLanguageTokens() {
 // covered, a request is out, or the server gives none).
 func (s *State) tokensWanted(v paneView) (lsp.Range, bool) {
 	f := v.file.openFile
-	svc := s.servers.services[f.lang]
+	svc := s.servingService(f)
 	if f.lspVersion == 0 || svc == nil || svc.noTokens || f.tokens.pending {
 		return lsp.Range{}, false
 	}
@@ -401,7 +445,7 @@ func (s *State) languageTokens(fx flatte.Effects[State]) {
 		if !ok {
 			continue
 		}
-		svc := s.servers.services[f.lang]
+		svc := s.servingService(f)
 		first, end := s.tokenLines(v)
 		f.tokens.pending = true
 		u, version := s.fileURI(f.path), f.lspVersion
@@ -445,7 +489,7 @@ func (s *State) languageTokensNow(ctx context.Context) {
 		if !ok {
 			continue
 		}
-		svc := s.servers.services[f.lang]
+		svc := s.servingService(f)
 		first, end := s.tokenLines(v)
 		tokens, err := svc.service.SemanticTokens(ctx, s.fileURI(f.path), r, f.lspVersion)
 		if err != nil {
@@ -484,7 +528,7 @@ func (s *State) LanguageSnapshot(ctx context.Context) error {
 		case <-ctx.Done():
 			return ctx.Err()
 		case r := <-s.servers.events:
-			s.languageEvent(r.lang, r.event) // a server that is missing or failed drops its documents
+			s.languageEvent(r.svc, r.event) // a server that is missing or failed drops its documents
 			if r.event.Kind == lsp.EventDiagnostics {
 				published[r.event.Diagnostics.URI] = true
 			}
@@ -498,6 +542,6 @@ func (s *State) LanguageSnapshot(ctx context.Context) error {
 
 // languageReport is a service's event, as a snapshot reads it.
 type languageReport struct {
-	lang  string
+	svc   *languageService
 	event lsp.Event
 }

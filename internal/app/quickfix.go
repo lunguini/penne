@@ -143,8 +143,8 @@ func (s *State) servingService(f *openFile) *languageService {
 	if f == nil || f.lang == "" {
 		return nil
 	}
-	if svc := s.servers.services[f.lang]; svc != nil && s.servers.docs[f.path].file == f {
-		return svc
+	if doc, open := s.servers.docs[f.path]; open && doc.file == f {
+		return s.servers.services[doc.key]
 	}
 	return nil
 }

@@ -92,8 +92,8 @@ func (s *State) goToDefinition(fx flatte.Effects[State]) {
 	s.syncLanguage(fx)
 	s.closeNavigation()
 	seq := s.navigationSeq
-	svc := s.servers.services[f.lang]
-	if svc == nil || s.servers.missing[f.lang] || s.servers.failed[f.lang] {
+	svc := s.servingService(f)
+	if svc == nil || s.servers.missing[f.lang] {
 		s.projectFallbackDefinition(at, word, fx)
 		return
 	}
@@ -164,8 +164,8 @@ func (s *State) findUsages(fx flatte.Effects[State]) {
 	s.syncLanguage(fx)
 	s.closeNavigation()
 	seq := s.navigationSeq
-	svc := s.servers.services[f.lang]
-	if svc == nil || s.servers.missing[f.lang] || s.servers.failed[f.lang] || f.lspVersion == 0 {
+	svc := s.servingService(f)
+	if svc == nil || s.servers.missing[f.lang] || f.lspVersion == 0 {
 		s.notice = "Find Usages needs an active language server"
 		return
 	}
