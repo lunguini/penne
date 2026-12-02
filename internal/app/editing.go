@@ -105,7 +105,7 @@ func (l loaded) openFile(path string, err error, tabs editor.Tabs) *openFile {
 }
 
 // open shows path in the editor: at once when it is already open, else
-// after loading it (a newer open supersedes a pending one).
+// after loading it.
 func (s *State) open(path string, fx flatte.Effects[State]) {
 	if path != s.currentFile().path {
 		s.closeDiffSymbols(s.shownDiff())
@@ -123,15 +123,15 @@ func (s *State) open(path string, fx flatte.Effects[State]) {
 	f := &openFile{path: path, loading: true}
 	s.setCurrentFile(f)
 	delete(s.loadFailed, path)
-	s.loadFile(path, "file.open", fx)
+	s.loadFile(path, fx)
 }
 
-// loadFile reads path off the loop (the latest under name wins) into
-// s.files, showing it if it is the shown file.
-func (s *State) loadFile(path, name string, fx flatte.Effects[State]) {
+// loadFile reads path off the loop into s.files, showing it if it is the
+// shown file. The latest load of a path wins; loads of other paths go on.
+func (s *State) loadFile(path string, fx flatte.Effects[State]) {
 	root := s.root
 	lang, _ := s.languageFor(path)
-	flatte.Latest(fx, name,
+	flatte.Latest(fx, "file.load:"+path,
 		func(ctx context.Context) (loaded, error) { return loadFile(ctx, root, path, lang) },
 		func(s *State, l loaded, err error) {
 			if s.root != root || !s.tabbed(path) {

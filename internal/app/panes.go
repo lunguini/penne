@@ -734,7 +734,7 @@ func (s *State) loadPanes(fx flatte.Effects[State]) {
 		}
 		f := &openFile{path: p, loading: true}
 		s.files[p] = f
-		s.loadFile(p, "file.load:"+p, fx)
+		s.loadFile(p, fx)
 	}
 	for i := range s.panes {
 		if f := s.files[s.panes[i].shownPath()]; f != nil && s.panes[i].terminal() == nil {

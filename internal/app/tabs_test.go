@@ -355,3 +355,29 @@ func TestSaveAndCloseLandingInAnotherPaneDisarms(t *testing.T) {
 		t.Fatalf("a later save closed a.txt's tab and its pane: %d panes", len(s.panes))
 	}
 }
+
+// TestOpeningAnotherFileWhileOneLoadsLoadsBoth: opening b.txt while a.txt
+// still loads (a slow volume, a large file) does not leave a.txt's tab
+// loading for ever.
+func TestOpeningAnotherFileWhileOneLoadsLoadsBoth(t *testing.T) {
+	t.Parallel()
+	root := restoreRoot(t, map[string]string{"a.txt": "a\n", "b.txt": "b\n"})
+	d := launch(t, root)
+	s := d.State()
+	for _, p := range []string{"a.txt", "b.txt"} { // no settling between: a.txt is still loading
+		s.focus.Select(int(PaneTree))
+		selectPath(t, d, p)
+		d.Send(key(flatte.KeyEnter))
+	}
+	d.Settle()
+	if tabPaths(s) != "a.txt b.txt" {
+		t.Fatalf("tabs %q", tabPaths(s))
+	}
+	if f := s.files["a.txt"]; f == nil || !f.ready() {
+		t.Fatalf("a.txt is still loading: %+v", f)
+	}
+	clickText(t, d, "a.txt", treeCols, 200, flatte.MouseLeft, 1)
+	if strings.Contains(frameText(d.Frame()), "Loading") {
+		t.Fatalf("a.txt's tab shows Loading:\n%s", frameText(d.Frame()))
+	}
+}

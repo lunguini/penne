@@ -627,7 +627,7 @@ func (s *State) runTreeOperation(op *treeOperation, fx flatte.Effects[State]) {
 func (s *State) reloadMovingFiles(op *treeOperation, fx flatte.Effects[State]) {
 	for _, f := range op.files {
 		if f.loading && s.files[f.path] == f && s.tabbed(f.path) {
-			s.loadFile(f.path, "file.open", fx)
+			s.loadFile(f.path, fx)
 		}
 	}
 }
@@ -811,7 +811,7 @@ func (s *State) renameTreePaths(from, to, root, movedFrom, movedTo string, fx fl
 		s.expand(path)
 	}
 	for _, path := range reload {
-		s.loadFile(path, "file.open", fx)
+		s.loadFile(path, fx)
 	}
 	s.loadPanes(fx)
 	s.requestFind(false, fx)
