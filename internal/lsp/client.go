@@ -178,7 +178,7 @@ func (c *client) identifier(u string) protocol.TextDocumentIdentifier {
 
 func (c *client) didOpen(ctx context.Context, u, language, text string, version int32) error {
 	return c.server.DidOpen(ctx, &protocol.DidOpenTextDocumentParams{TextDocument: protocol.TextDocumentItem{
-		URI: uri.URI(u), LanguageID: protocol.LanguageKind(language), Version: version, Text: text,
+		URI: uri.URI(u), LanguageID: protocol.LanguageKind(LanguageID(language)), Version: version, Text: text,
 	}})
 }
 

@@ -25,7 +25,7 @@ type Settings struct {
 	// LanguageServers is the user's language-server table, by language
 	// name ("go", "rust", …): the command to run and its arguments, and
 	// the settings the server is configured with when it asks for them.
-	// An entry replaces the built-in one for that language (Go: gopls);
+	// An entry replaces the built-in one for that language (lsp.Servers);
 	// a language with no entry and no built-in server has none.
 	LanguageServers map[string]LanguageServer `json:"languageServers,omitempty"`
 }

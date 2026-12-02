@@ -16,6 +16,7 @@ import (
 	"github.com/lunguini/flatte/flatui/layout"
 
 	"github.com/lunguini/penne/internal/buffer"
+	"github.com/lunguini/penne/internal/config"
 	"github.com/lunguini/penne/internal/lsp"
 	"github.com/lunguini/penne/internal/lsp/lsptest"
 	"github.com/lunguini/penne/internal/testwait"
@@ -328,5 +329,47 @@ func TestQuickFixesPutSourceActionsBelow(t *testing.T) {
 	d.Send(key(flatte.KeyEnter))
 	if got := f.doc.Line(1); got != `const Greeting = "hi"` {
 		t.Fatalf("the source action: %q", got)
+	}
+}
+
+// A TypeScript file with no server installed offers the built-in table's
+// install command.
+func TestQuickFixInstallsAMissingTypeScriptServer(t *testing.T) {
+	t.Parallel()
+	runs, start := fakeStart(t)
+	root := restoreRoot(t, map[string]string{"main.ts": "const n: number = 1;\n"})
+	d := launch(t, root, start, func(d *deps) {
+		d.lspServer = builtinLanguageServer
+		d.lspFind = func(string) (string, bool) { return "", false }
+	})
+	openAll(t, d, "main.ts")
+	s := d.State()
+	if !s.servers.missing["typescript"] {
+		t.Fatalf("the TypeScript server is not missing: %v", s.servers.missing)
+	}
+	askFixes(t, d)
+	want := "Install typescript-language-server: npm i -g typescript-language-server typescript"
+	if frame := frameText(d.Frame()); !strings.Contains(frame, want) {
+		t.Fatalf("no install offered:\n%s", frame)
+	}
+	d.Send(key(flatte.KeyEnter))
+	if len(*runs) != 1 || s.terms.current() == nil || s.terms.current().label != "install typescript-language-server" {
+		t.Fatalf("no install terminal: runs %v", *runs)
+	}
+}
+
+// A user's languageServers entry replaces the built-in server.
+func TestUserLanguageServerWins(t *testing.T) {
+	t.Parallel()
+	_, start := fakeStart(t)
+	d := launch(t, languageFixture(t), start, func(d *deps) { d.lspServer = builtinLanguageServer })
+	s := d.State()
+	s.settings.cfg.LanguageServers = map[string]config.LanguageServer{"typescript": {Command: " deno ", Args: []string{"lsp"}}}
+	got, ok := s.languageServerFor("typescript")
+	if !ok || got.Command != "deno" || len(got.Args) != 1 || got.Args[0] != "lsp" {
+		t.Fatalf("languageServerFor = %+v, %v", got, ok)
+	}
+	if got, _ := s.languageServerFor("python"); got.Command != "pyright-langserver" {
+		t.Fatalf("built-in python server = %+v", got)
 	}
 }

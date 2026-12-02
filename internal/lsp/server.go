@@ -25,8 +25,44 @@ type Server struct {
 
 // Servers is the built-in language-to-server table, by Penne's canonical
 // language names (syntax.ResolveLanguage).
+// Each is a plain stdio command that works with the workspace root and its
+// defaults. Python is pyright (npm, like the TypeScript, JSON, YAML and
+// shell servers, so one Node install covers them) rather than basedpyright
+// (pip or pipx).
 var Servers = map[string]Server{
-	"go": {Command: "gopls", Args: []string{"serve"}, Settings: map[string]any{"semanticTokens": true}, Install: "go install golang.org/x/tools/gopls@latest"},
+	"go":         {Command: "gopls", Args: []string{"serve"}, Settings: map[string]any{"semanticTokens": true}, Install: "go install golang.org/x/tools/gopls@latest"},
+	"typescript": typescriptServer,
+	"tsx":        typescriptServer,
+	"javascript": typescriptServer,
+	"python":     {Command: "pyright-langserver", Args: []string{"--stdio"}, Install: "npm i -g pyright"},
+	"rust":       {Command: "rust-analyzer", Install: "rustup component add rust-analyzer"},
+	"c":          clangdServer,
+	"cpp":        clangdServer,
+	"markdown":   {Command: "marksman", Args: []string{"server"}, Install: "brew install marksman"},
+	"json":       {Command: "vscode-json-language-server", Args: []string{"--stdio"}, Install: "npm i -g vscode-langservers-extracted"},
+	"yaml":       {Command: "yaml-language-server", Args: []string{"--stdio"}, Install: "npm i -g yaml-language-server"},
+	"bash":       {Command: "bash-language-server", Args: []string{"start"}, Install: "npm i -g bash-language-server"},
+	"lua":        {Command: "lua-language-server", Install: "brew install lua-language-server"},
+	"zig":        {Command: "zls", Install: "brew install zls"},
+}
+
+var (
+	typescriptServer = Server{Command: "typescript-language-server", Args: []string{"--stdio"}, Install: "npm i -g typescript-language-server typescript"}
+	clangdServer     = Server{Command: "clangd", Install: "xcode-select --install"}
+)
+
+// languageIDs are the LSP language identifiers that differ from Penne's
+// canonical names (a server picks how to parse a document by it).
+var languageIDs = map[string]string{
+	"tsx": "typescriptreact", "bash": "shellscript",
+}
+
+// LanguageID is the LSP language identifier for a canonical language name.
+func LanguageID(language string) string {
+	if id, ok := languageIDs[language]; ok {
+		return id
+	}
+	return language
 }
 
 // ConfigFor is the built-in server for language; its arguments are a copy.
@@ -36,9 +72,11 @@ func ConfigFor(language string) (Server, bool) {
 	return config, ok
 }
 
-// FindExecutable looks for command on PATH, then in the directories Go
-// tools install to: $GOBIN, each $GOPATH's bin, and ~/go/bin. The result
-// is a path exec can run.
+// FindExecutable looks for command on PATH, then in the directories
+// installers put servers in, which an app started from the Dock may not
+// have on its PATH: Go's ($GOBIN, each $GOPATH's bin, ~/go/bin), npm's
+// global prefix (~/.npm-global/bin), Homebrew's, cargo's and pipx's. It
+// only stats files (no subprocess). The result is a path exec can run.
 func FindExecutable(command string) (string, bool) {
 	if path, err := exec.LookPath(command); err == nil {
 		return path, true
@@ -54,7 +92,13 @@ func FindExecutable(command string) (string, bool) {
 		dirs = append(dirs, filepath.Join(root, "bin"))
 	}
 	if home, err := os.UserHomeDir(); err == nil {
-		dirs = append(dirs, filepath.Join(home, "go", "bin"))
+		dirs = append(dirs, filepath.Join(home, "go", "bin"), filepath.Join(home, ".npm-global", "bin"))
+	}
+	if runtime.GOOS != "windows" {
+		dirs = append(dirs, "/opt/homebrew/bin", "/usr/local/bin")
+	}
+	if home, err := os.UserHomeDir(); err == nil {
+		dirs = append(dirs, filepath.Join(home, ".cargo", "bin"), filepath.Join(home, ".local", "bin"))
 	}
 	for _, dir := range dirs {
 		path := filepath.Join(dir, command)
