@@ -1,0 +1,22 @@
+id: one-markdown-heading-walk
+language: go
+severity: error
+message: Use markdown.Doc.Headings for completion and heading navigation; do not keep another block or line walker.
+rule:
+  any:
+    - pattern: var walk func([]markdown.Block)
+    - kind: for_statement
+      has:
+        kind: range_clause
+        has:
+          kind: selector_expression
+          all:
+            - has:
+                kind: identifier
+                regex: ^d$
+            - has:
+                kind: field_identifier
+                regex: ^Lines$
+files:
+  - internal/app/completion_md.go
+  - internal/livemd/livemd.go

@@ -220,21 +220,14 @@ func linkPathItems(ctx context.Context, req completionRequest, at mdCompletion, 
 func headingItems(req completionRequest, at mdCompletion, doc markdown.Doc) completionList {
 	var out completionList
 	edit := textEdit{from: buffer.Pos{Line: req.pos.Line, Col: at.start}, to: req.pos}
-	var walk func([]markdown.Block)
-	walk = func(blocks []markdown.Block) {
-		for _, b := range blocks {
-			if b.Kind == markdown.Heading && b.Anchor != "" {
-				it := completionItem{label: b.Anchor, detail: b.Text.Plain(), kind: kindHeading, sort: rankKey(len(out.items)), edit: edit}
-				it.edit.text = b.Anchor
-				out.items = append(out.items, it)
-			}
-			walk(b.Blocks)
-			for _, item := range b.Items {
-				walk(item.Blocks)
-			}
+	for _, b := range doc.Headings() {
+		if b.Anchor == "" {
+			continue
 		}
+		it := completionItem{label: b.Anchor, detail: b.Text.Plain(), kind: kindHeading, sort: rankKey(len(out.items)), edit: edit}
+		it.edit.text = b.Anchor
+		out.items = append(out.items, it)
 	}
-	walk(doc.Blocks)
 	return out
 }
 

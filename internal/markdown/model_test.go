@@ -28,6 +28,24 @@ func TestParseHeadingsAndAnchors(t *testing.T) {
 	}
 }
 
+func TestHeadingsInDocumentOrder(t *testing.T) {
+	t.Parallel()
+	d := Parse("# Top\n\n> ## Quote\n\n- item\n\n  ### List\n")
+	headings := d.Headings()
+	want := []struct {
+		line   int
+		anchor string
+	}{{0, "top"}, {2, "quote"}, {6, "list"}}
+	if len(headings) != len(want) {
+		t.Fatalf("headings = %+v, want %d", headings, len(want))
+	}
+	for i, h := range headings {
+		if h.Line != want[i].line || h.Anchor != want[i].anchor {
+			t.Errorf("heading %d = line %d #%s, want line %d #%s", i, h.Line, h.Anchor, want[i].line, want[i].anchor)
+		}
+	}
+}
+
 func TestParseInlineStyles(t *testing.T) {
 	t.Parallel()
 	d := Parse("Plain **bold** _it_ ~~gone~~ `code` ***both***\nnext line  \nhard\n")

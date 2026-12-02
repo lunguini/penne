@@ -13,7 +13,6 @@ import (
 
 	"github.com/lunguini/penne/internal/buffer"
 	"github.com/lunguini/penne/internal/editor"
-	"github.com/lunguini/penne/internal/livemd"
 	"github.com/lunguini/penne/internal/markdown"
 )
 
@@ -98,12 +97,17 @@ func unescapeAnchor(anchor string) string {
 
 // headingLine is the line of f's heading anchor (unescaped) names.
 func headingLine(f *openFile, anchor string) (int, bool) {
-	d := f.decoration()
-	if d == nil { // not shown live: parsed for the look-up
-		text := f.doc.Text().String()
-		d = livemd.New(text, markdown.Parse(text))
+	if d := f.decoration(); d != nil {
+		return d.Heading(anchor)
 	}
-	return d.Heading(anchor)
+	doc := markdown.Parse(f.doc.Text().String())
+	slug := markdown.Slug(anchor)
+	for _, heading := range doc.Headings() {
+		if heading.Anchor != "" && (heading.Anchor == anchor || heading.Anchor == slug) {
+			return heading.Line, true
+		}
+	}
+	return 0, false
 }
 
 // scrollToHeading puts the caret at the heading an "#anchor" link names.

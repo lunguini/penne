@@ -147,6 +147,26 @@ type Doc struct {
 	Targets []string // the link destinations SrcRun.Link indexes
 }
 
+// Headings returns every heading in document order, including headings in
+// block quotes and list items.
+func (d Doc) Headings() []Block {
+	var out []Block
+	var walk func([]Block)
+	walk = func(blocks []Block) {
+		for _, b := range blocks {
+			if b.Kind == Heading {
+				out = append(out, b)
+			}
+			walk(b.Blocks)
+			for _, item := range b.Items {
+				walk(item.Blocks)
+			}
+		}
+	}
+	walk(d.Blocks)
+	return out
+}
+
 // SrcRun is a styled run of the source: bytes [Start, End) of the text a
 // Doc was parsed from, in Style, within Links[Link] (-1: no link). A run
 // may span lines (a soft line break is inside it).
