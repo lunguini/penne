@@ -642,3 +642,25 @@ func TestQuickOpenSymbolPreviewFollowsEveryMove(t *testing.T) {
 	d.Send(key(flatte.KeyPageUp))
 	previewed("PageUp")
 }
+
+// A launch from the app with no workspace to reopen shows the launcher
+// before the first frame; it finds the files once the scan is in.
+func TestLauncherShownAtLaunchListsTheScannedFiles(t *testing.T) {
+	t.Parallel()
+	root := restoreRoot(t, map[string]string{"main.go": "package main\n", "notes.md": "# Notes\n"})
+	s := testState(t, root, stateOff())
+	s.ShowLauncher()
+	d := flatest.Start(App(s), 120)
+	t.Cleanup(d.Close)
+	d.Settle()
+	if !d.State().quick.open {
+		t.Fatal("the launcher is not open")
+	}
+	typeText(d, "notes")
+	d.Settle()
+	d.Send(key(flatte.KeyEnter))
+	d.Settle()
+	if f := d.State().currentFile(); f == nil || f.path != "notes.md" {
+		t.Fatalf("the launcher did not open notes.md: %+v", f)
+	}
+}

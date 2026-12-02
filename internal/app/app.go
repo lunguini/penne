@@ -210,10 +210,14 @@ func NewScanned(root, open string) *State {
 	return s
 }
 
+// ShowLauncher opens the project launcher, as at a launch from the app
+// with no project to reopen.
+func (s *State) ShowLauncher() { s.openQuick() }
+
 // ShowLauncherForSnapshot opens the launcher with query as its search text.
 // It is used by the offscreen snapshot command, which has no input loop.
 func (s *State) ShowLauncherForSnapshot(query string) {
-	s.openQuick()
+	s.ShowLauncher()
 	if query == "" {
 		return
 	}

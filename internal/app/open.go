@@ -79,6 +79,7 @@ func (s *State) scan(fx flatte.Effects[State]) {
 			if err == nil {
 				s.startProjectSymbolIndex(fx)
 			}
+			s.refreshQuickTree(fx) // a launcher opened before the scan landed
 			if s.treeWatch.root == rootAbs {
 				base := treeWatchBase{dirs: []string{rootAbs}, ready: s.treeWatch.base.ready}
 				if err == nil {
