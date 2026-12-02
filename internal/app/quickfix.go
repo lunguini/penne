@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"go.lsp.dev/protocol"
 	"go.lsp.dev/uri"
 
 	"github.com/lunguini/flatte"
@@ -72,8 +73,13 @@ type fixAction struct {
 
 // penneFixes are Penne's own actions for a file, asked each time the list
 // opens; their entries follow the server's. Add a source here.
-var penneFixes = []func(*State, *openFile) []fixAction{
-	(*State).serverInstallFixes,
+// (A function, not a variable: a fix's run reaches back here through
+// the commands, an initialization cycle for a variable.)
+func penneFixes() []func(*State, *openFile) []fixAction {
+	return []func(*State, *openFile) []fixAction{
+		(*State).serverInstallFixes,
+		(*State).unusedImportFixes,
+	}
 }
 
 // askQuickFixes asks for the actions at the current file's caret or
@@ -108,7 +114,7 @@ func (s *State) openQuickFix(f *paneFileView) (uint64, []fixAction) {
 	q := &s.quickFix
 	*q = quickFix{seq: q.seq + 1, open: true, pending: true, path: f.path, pane: s.pane, version: f.doc.Version(), caret: f.doc.Cursor(), forSnapshot: q.forSnapshot}
 	var own []fixAction
-	for _, source := range penneFixes {
+	for _, source := range penneFixes() {
 		own = append(own, source(s, f.openFile)...)
 	}
 	return q.seq, own
@@ -179,48 +185,37 @@ func (d *diagnostics) covers(i, col int) bool {
 	return ok
 }
 
-// quickFixesAnswered folds request seq's answer: the server's actions,
-// preferred and quick fixes first and disabled ones last, then Penne's.
-// Nothing to offer closes the list with a word.
+// quickFixesAnswered folds request seq's answer: Penne's own fixes, then
+// the server's by fixTier (fixes, then refactors), then the rest under
+// More Actions; disabled ones last in each. Nothing to offer closes the
+// list with a word.
 func (s *State) quickFixesAnswered(seq uint64, actions []lsp.CodeAction, own []fixAction, err error) {
 	q := &s.quickFix
 	if !q.open || q.seq != seq {
 		return
 	}
-	// Fixes and refactors first, then Penne's own, then the source
-	// actions under their caption; disabled ones last in each.
+	problem := false
+	if f := s.files[q.path]; f != nil {
+		problem = len(f.diagnostics.line(q.caret.Line)) > 0
+	}
 	rank := func(a lsp.CodeAction) int {
-		r := 2
-		switch {
-		case a.Disabled != "":
-			r = 3
-		case a.Preferred:
-			r = 0
-		case a.QuickFix():
-			r = 1
-		}
-		if a.Source() {
-			r += 10
+		r := 2 * int(fixTier(a, problem))
+		if a.Disabled != "" {
+			r++
 		}
 		return r
 	}
 	slices.SortStableFunc(actions, func(a, b lsp.CodeAction) int { return cmp.Compare(rank(a), rank(b)) })
-	list := make([]fixAction, 0, len(actions)+len(own))
-	more := make([]fixAction, 0, len(actions))
+	list := append(make([]fixAction, 0, len(actions)+len(own)), own...)
 	for i := range actions {
 		a := &actions[i]
+		tier := fixTier(*a, problem)
 		icon := layout.IconHammer
-		if a.QuickFix() || a.Preferred {
+		if tier <= tierFix {
 			icon = layout.IconLightBulb
 		}
-		fix := fixAction{title: a.Title, icon: icon, disabled: a.Disabled, server: a, more: a.Source()}
-		if fix.more {
-			more = append(more, fix)
-		} else {
-			list = append(list, fix)
-		}
+		list = append(list, fixAction{title: a.Title, icon: icon, disabled: a.Disabled, server: a, more: tier == tierMore})
 	}
-	list = append(append(list, own...), more...)
 	if len(list) == 0 {
 		s.closeQuickFix()
 		s.notice = "No quick fixes here"
@@ -230,6 +225,32 @@ func (s *State) quickFixesAnswered(seq uint64, actions []lsp.CodeAction, own []f
 		return
 	}
 	q.actions, q.pending = list, false
+}
+
+// actionTier is where a server's action is listed.
+type actionTier int
+
+const (
+	tierPreferred actionTier = iota // the server's own pick
+	tierFix                         // a quick fix, or a whole-file fix of a problem on the caret's line
+	tierRefactor                    // a refactor of the code at hand
+	tierMore                        // the rest, under More Actions: other source actions, documentation, unknown kinds
+)
+
+// fixTier ranks a: organizing imports and fixing all count as fixes when
+// the caret's line has a problem (problem), which they likely fix.
+func fixTier(a lsp.CodeAction, problem bool) actionTier {
+	switch {
+	case a.Preferred:
+		return tierPreferred
+	case a.QuickFix():
+		return tierFix
+	case problem && (a.Kind == string(protocol.CodeActionKindSourceOrganizeImports) || a.Kind == string(protocol.CodeActionKindSourceFixAll)):
+		return tierFix
+	case a.Kind == string(protocol.CodeActionKindRefactor) || strings.HasPrefix(a.Kind, string(protocol.CodeActionKindRefactor)+"."):
+		return tierRefactor
+	}
+	return tierMore
 }
 
 func (s *State) closeQuickFix() {
@@ -444,13 +465,7 @@ func (s *State) applyWorkspaceEdit(e lsp.WorkspaceEdit, base editBase, fx flatte
 		open = append(open, planned{f, reps})
 	}
 	for _, p := range open {
-		v := s.viewForFile(p.f)
-		sels, _ := v.Sels()
-		own := make([]editor.Replacement, len(sels))
-		for i, sel := range sels {
-			own[i] = editor.Replacement{From: sel.Cursor, To: sel.Cursor} // the carets stay, moved with the text
-		}
-		s.afterFileEdit(p.f, v.ReplaceEach(own, p.reps), fx)
+		s.replaceInFile(p.f, p.reps, fx)
 	}
 	if len(open) > 0 {
 		s.ensureVisible()
@@ -468,6 +483,18 @@ func (s *State) applyWorkspaceEdit(e lsp.WorkspaceEdit, base editBase, fx flatte
 			s.notice = fmt.Sprintf("Changed %d file%s on disk", n, plural(n))
 			done(s, true, "")
 		})
+}
+
+// replaceInFile makes reps in f as one undo step; its carets stay where
+// they are, moved with the text.
+func (s *State) replaceInFile(f *openFile, reps []editor.Replacement, fx flatte.Effects[State]) {
+	v := s.viewForFile(f)
+	sels, _ := v.Sels()
+	own := make([]editor.Replacement, len(sels))
+	for i, sel := range sels {
+		own[i] = editor.Replacement{From: sel.Cursor, To: sel.Cursor}
+	}
+	s.afterFileEdit(f, v.ReplaceEach(own, reps), fx)
 }
 
 // editStale says why f's text is not what an edit was made for ("": it
