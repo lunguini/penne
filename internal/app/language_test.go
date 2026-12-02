@@ -9,7 +9,6 @@ import (
 	"github.com/lunguini/flatte"
 	"github.com/lunguini/flatte/flatui/layout"
 
-	"github.com/lunguini/penne/internal/config"
 	"github.com/lunguini/penne/internal/editor"
 	"github.com/lunguini/penne/internal/restore"
 	"github.com/lunguini/penne/internal/syntax"
@@ -128,7 +127,7 @@ func TestAlwaysLanguageForExtensionAndSettingsRemoval(t *testing.T) {
 	if s.currentFile().lang != "python" || s.restore.languages["first.zz"] != "" {
 		t.Fatalf("extension choice: lang=%q files=%v", s.currentFile().lang, s.restore.languages)
 	}
-	c, err := config.Load(mustConfigPath(t, s))
+	c, err := loadSettingsForTest(mustConfigPath(t, s))
 	if err != nil || c.LanguageExtensions[".zz"] != "python" {
 		t.Fatalf("saved extension setting = %v, %v", c.LanguageExtensions, err)
 	}
@@ -146,7 +145,7 @@ func TestAlwaysLanguageForExtensionAndSettingsRemoval(t *testing.T) {
 	x, y = textAt(t, d, "Remove")
 	d.Send(flatte.MouseEvent{X: x + 1, Y: y, Button: flatte.MouseLeft, Action: flatte.MousePress})
 	d.Settle()
-	c, err = config.Load(mustConfigPath(t, s))
+	c, err = loadSettingsForTest(mustConfigPath(t, s))
 	if err != nil || len(c.LanguageExtensions) != 0 {
 		t.Fatalf("removed extension setting = %v, %v", c.LanguageExtensions, err)
 	}

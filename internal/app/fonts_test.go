@@ -10,8 +10,6 @@ import (
 	"github.com/lunguini/flatte"
 	"github.com/lunguini/flatte/flatest"
 	"github.com/lunguini/flatte/window"
-
-	"github.com/lunguini/penne/internal/config"
 )
 
 // testFonts is the system's font families as the font tests see them.
@@ -99,7 +97,7 @@ func TestCodeFontPickerListsMonospacedFamilies(t *testing.T) {
 	if th := d.Frame().Theme; th == nil || th.MonoFont != "Helvetica" {
 		t.Fatalf("code font not applied: %+v", th)
 	}
-	if c, err := config.Load(path); err != nil || c.Appearance.CodeFont != "Helvetica" || c.Appearance.Font != "" {
+	if c, err := loadSettingsForTest(path); err != nil || c.Appearance.CodeFont != "Helvetica" || c.Appearance.Font != "" {
 		t.Fatalf("saved %+v %v", c.Appearance, err)
 	}
 	if !strings.Contains(frameText(d.Frame()), "Helvetica ▾") {
@@ -160,7 +158,7 @@ func TestInterfaceFontPickerKeyboardAndMouse(t *testing.T) {
 	if s.activeOverlay() != overlayNone || s.settings.cfg.Appearance.Font != "Fira Code" {
 		t.Fatalf("click: overlay %v font %q", s.activeOverlay(), s.settings.cfg.Appearance.Font)
 	}
-	if c, _ := config.Load(path); c.Appearance.Font != "Fira Code" {
+	if c, _ := loadSettingsForTest(path); c.Appearance.Font != "Fira Code" {
 		t.Fatalf("saved %+v", c.Appearance)
 	}
 	if th := d.Frame().Theme; th == nil || th.Font != "Fira Code" || th.MonoFont != fonts.Mono {
@@ -169,7 +167,7 @@ func TestInterfaceFontPickerKeyboardAndMouse(t *testing.T) {
 	// And the system's row goes back to the default.
 	nth(t, d, "Fira Code ▾", 0)
 	nth(t, d, "  System", 0)
-	if c, _ := config.Load(path); c.Appearance.Font != "" || d.Frame().Theme != nil {
+	if c, _ := loadSettingsForTest(path); c.Appearance.Font != "" || d.Frame().Theme != nil {
 		t.Fatalf("back to the system font: saved %+v", c.Appearance)
 	}
 }
@@ -212,9 +210,7 @@ func TestFontPickerScrollsAndFiltersToNothing(t *testing.T) {
 // Kept serial: the terminal test host shares one cell palette.
 func TestMissingFontWarnsAndStaysSaved(t *testing.T) {
 	path := freshSettings(t)
-	if err := config.Save(path, config.Settings{Appearance: config.Appearance{Font: "Gone Sans", CodeFont: "menlo"}}); err != nil {
-		t.Fatal(err)
-	}
+	writeSettings(t, path, `{"appearance":{"font":"Gone Sans","codeFont":"menlo"}}`)
 	reads, fontOption, setFonts := fakeFonts(t, testFonts)
 	d, _ := editing(t, "long.txt", settingsAt(path), fontOption)
 	// A font is set, so the list is read at startup: the window falls back
@@ -248,7 +244,7 @@ func TestMissingFontWarnsAndStaysSaved(t *testing.T) {
 	d.State().settings.group = "appearance"
 	d.Settle()
 	nth(t, d, "[○ ]", 0)
-	if c, _ := config.Load(path); c.Appearance.Font != "Gone Sans" || c.Appearance.CodeFont != "menlo" {
+	if c, _ := loadSettingsForTest(path); c.Appearance.Font != "Gone Sans" || c.Appearance.CodeFont != "menlo" {
 		t.Fatalf("saved %+v", c.Appearance)
 	}
 	// Installed later: the next read clears the warning.
@@ -284,7 +280,7 @@ func TestFontFieldsWithoutAFontList(t *testing.T) {
 		t.Fatalf("a picker without fonts:\n%s", frameText(d.Frame()))
 	}
 	typeInto(d, keyCodeFont, "Iosevka")
-	if c, _ := config.Load(path); c.Appearance.CodeFont != "Iosevka" || s.activeOverlay() != overlayNone {
+	if c, _ := loadSettingsForTest(path); c.Appearance.CodeFont != "Iosevka" || s.activeOverlay() != overlayNone {
 		t.Fatalf("saved %+v", c.Appearance)
 	}
 	if strings.Contains(frameText(d.Frame()), "Not installed") {
@@ -310,7 +306,7 @@ func TestFontsArriveWhileTyping(t *testing.T) {
 	if s.settings.field != "" || s.settings.cfg.Appearance.Font != "Arial" {
 		t.Fatalf("field %q font %q", s.settings.field, s.settings.cfg.Appearance.Font)
 	}
-	if c, _ := config.Load(path); c.Appearance.Font != "Arial" {
+	if c, _ := loadSettingsForTest(path); c.Appearance.Font != "Arial" {
 		t.Fatalf("saved %+v", c.Appearance)
 	}
 }

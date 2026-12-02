@@ -1,7 +1,6 @@
 package app
 
 import (
-	"os"
 	"strings"
 	"testing"
 
@@ -10,14 +9,6 @@ import (
 
 	"github.com/lunguini/penne/internal/config"
 )
-
-// writeSettings writes the settings file as a person would, by hand.
-func writeSettings(t *testing.T, path, text string) {
-	t.Helper()
-	if err := os.WriteFile(path, []byte(text), 0o644); err != nil {
-		t.Fatal(err)
-	}
-}
 
 // toggleTranslucent opens Settings and flips Appearance's first switch.
 func toggleTranslucent(t *testing.T, d *flatest.Driver[State]) {
@@ -42,7 +33,7 @@ func TestSettingChangeKeepsTheFileEditedMeanwhile(t *testing.T) {
 	}
 	writeSettings(t, path, `{"editor": {"tabWidth": 8, "softWrap": true}, "agents": {"command": "codex"}}`)
 	toggleTranslucent(t, d)
-	c, err := config.Load(path)
+	c, err := loadSettingsForTest(path)
 	if err != nil || !c.Appearance.Translucent || c.Editor.TabWidth != 8 || !c.Editor.SoftWrap || c.Agents.Command != "codex" {
 		t.Fatalf("file %s (%v)", readFile(t, "", path), err)
 	}
@@ -109,7 +100,7 @@ func TestUnparsableSettingsFileIsNotWrittenOver(t *testing.T) {
 	}
 	clickText(t, d, "Compact", treeCols, 0, flatte.MouseLeft, 1) // the next change saves both
 	d.Settle()
-	c, err := config.Load(path)
+	c, err := loadSettingsForTest(path)
 	if err != nil || c.Editor.TabWidth != 8 || !c.Appearance.Translucent || c.Appearance.Density != config.DensityCompact {
 		t.Fatalf("file %s (%v)", readFile(t, "", path), err)
 	}

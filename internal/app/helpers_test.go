@@ -19,6 +19,7 @@ import (
 	"github.com/lunguini/flatte/flatui/layout"
 	"github.com/lunguini/flatte/window"
 	"github.com/lunguini/penne/internal/agent"
+	"github.com/lunguini/penne/internal/config"
 	"github.com/lunguini/penne/internal/lsp"
 	"github.com/lunguini/penne/internal/lsp/lsptest"
 	"github.com/lunguini/penne/internal/semdiff"
@@ -277,6 +278,30 @@ func freshSettings(t *testing.T) string {
 	dir := t.TempDir()
 	p := filepath.Join(dir, "settings.json")
 	return p
+}
+
+func readFile(t *testing.T, root, path string) string {
+	t.Helper()
+	b, err := os.ReadFile(filepath.Join(root, path))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(b)
+}
+
+func writeSettings(t *testing.T, path, text string) {
+	t.Helper()
+	if err := os.WriteFile(path, []byte(text), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func loadSettingsForTest(path string) (config.Settings, error) {
+	r, err := readSettingsFile(path)
+	if err != nil {
+		return config.Settings{}, err
+	}
+	return r.cfg, r.bad
 }
 
 func openAll(t *testing.T, d *flatest.Driver[State], paths ...string) {

@@ -12,8 +12,6 @@ import (
 	"github.com/lunguini/flatte"
 	"github.com/lunguini/flatte/flatest"
 	"github.com/lunguini/flatte/flatui/layout"
-
-	"github.com/lunguini/penne/internal/config"
 )
 
 func TestSettingsPageOpensAndSaves(t *testing.T) {
@@ -38,7 +36,7 @@ func TestSettingsPageOpensAndSaves(t *testing.T) {
 	nth(t, d, "1,000", 0)
 	s.settings.group = "agents"
 	d.Settle()
-	c, err := config.Load(path)
+	c, err := loadSettingsForTest(path)
 	if err != nil || !c.Agents.Worktree || c.Terminal.Scrollback != 1000 {
 		t.Fatalf("saved %+v %v", c, err)
 	}
@@ -47,7 +45,7 @@ func TestSettingsPageOpensAndSaves(t *testing.T) {
 	typeText(d, "codex")
 	d.Send(key(flatte.KeyEnter))
 	d.Settle()
-	if c, _ := config.Load(path); c.Agents.Command != "codex" || s.settings.field != "" {
+	if c, _ := loadSettingsForTest(path); c.Agents.Command != "codex" || s.settings.field != "" {
 		t.Fatalf("command %q field %q", c.Agents.Command, s.settings.field)
 	}
 	// Loaded at startup.
@@ -179,7 +177,7 @@ func TestTranslucentSidebarsSwitchLive(t *testing.T) {
 	d.Send(cmdKey(','))
 	d.Resize(120, 50)
 	nth(t, d, "[○ ]", 0) // Appearance comes first
-	if c, err := config.Load(path); err != nil || !c.Appearance.Translucent {
+	if c, err := loadSettingsForTest(path); err != nil || !c.Appearance.Translucent {
 		t.Fatalf("saved %+v %v", c, err)
 	}
 	if !d.Frame().Translucent {
@@ -313,7 +311,7 @@ func TestAChangedSettingResets(t *testing.T) {
 	if s.settings.cfg.Agents.Worktree {
 		t.Fatal("reset did not turn it off")
 	}
-	if c, _ := config.Load(path); c.Agents.Worktree {
+	if c, _ := loadSettingsForTest(path); c.Agents.Worktree {
 		t.Fatal("the reset was not saved")
 	}
 	s.settings.cfg.Agents.Command = "codex"
@@ -348,7 +346,7 @@ func TestLanguagesAddsAnExtension(t *testing.T) {
 		t.Fatalf("not added: %v", s.settings.cfg.LanguageExtensions)
 	}
 	d.Settle()
-	if c, _ := config.Load(path); c.LanguageExtensions[".zz"] != "python" {
+	if c, _ := loadSettingsForTest(path); c.LanguageExtensions[".zz"] != "python" {
 		t.Fatalf("not saved: %v", c.LanguageExtensions)
 	}
 	if f := frameText(d.Frame()); !strings.Contains(f, "Always use Python for") || !strings.Contains(f, ".zz") || s.settings.addExt.Value != "" {

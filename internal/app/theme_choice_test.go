@@ -37,7 +37,7 @@ func TestThemeSwitchesLive(t *testing.T) {
 	if th.MonoFont != defaultTheme.MonoFont {
 		t.Error("a theme dropped Penne's shipped code font")
 	}
-	if c, err := config.Load(path); err != nil || c.Appearance.Theme != "gruvbox" {
+	if c, err := loadSettingsForTest(path); err != nil || c.Appearance.Theme != "gruvbox" {
 		t.Fatalf("saved %+v %v", c.Appearance, err)
 	}
 	if got := d.State().terms.palette; got != *want.Palette(d.State().appearance.Dark()) {
@@ -59,7 +59,7 @@ func TestThemeSwitchesLive(t *testing.T) {
 	if th := d.Frame().Theme; th != nil {
 		t.Fatal("Flatte's own left a theme on the frame")
 	}
-	if c, _ := config.Load(path); c.Appearance.Theme != "" {
+	if c, _ := loadSettingsForTest(path); c.Appearance.Theme != "" {
 		t.Fatalf("Flatte's own saved %q", c.Appearance.Theme)
 	}
 	if got := d.State().terms.palette; got != *defaultTheme.Palette(d.State().appearance.Dark()) {
@@ -149,7 +149,7 @@ func TestThemeDropdownSearches(t *testing.T) {
 	if s.settings.themeChoice.IsOpen() || s.settings.cfg.Appearance.Theme != "islands" {
 		t.Fatalf("Enter chose %q", s.settings.cfg.Appearance.Theme)
 	}
-	if c, _ := config.Load(path); c.Appearance.Theme != "islands" {
+	if c, _ := loadSettingsForTest(path); c.Appearance.Theme != "islands" {
 		t.Fatalf("saved %q", c.Appearance.Theme)
 	}
 	// Escape closes without choosing, and a press elsewhere does too.
@@ -185,7 +185,7 @@ func TestKeymapChoiceIsSaved(t *testing.T) {
 	if want == "" {
 		t.Fatal("no preset chosen")
 	}
-	if c, _ := config.Load(path); c.Keymap.Preset != want {
+	if c, _ := loadSettingsForTest(path); c.Keymap.Preset != want {
 		t.Fatalf("saved preset %q, chose %q", c.Keymap.Preset, want)
 	}
 }

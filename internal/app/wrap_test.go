@@ -12,7 +12,6 @@ import (
 	"github.com/lunguini/flatte/flatest"
 
 	"github.com/lunguini/penne/internal/buffer"
-	"github.com/lunguini/penne/internal/config"
 	"github.com/lunguini/penne/internal/syntax"
 )
 
@@ -281,7 +280,7 @@ func TestSoftWrapSetting(t *testing.T) {
 	if !item().Checked || !s.softWrap() || s.currentFile().doc.Text().String() != longLines(3)[:len(longLines(3))-1] {
 		t.Fatalf("⌥Z did not turn it on, or typed: %q", s.currentFile().doc.Line(0))
 	}
-	c, err := config.Load(path)
+	c, err := loadSettingsForTest(path)
 	if err != nil || !c.Editor.SoftWrap {
 		t.Fatalf("not saved: %+v %v", c.Editor, err)
 	}
@@ -294,7 +293,7 @@ func TestSoftWrapSetting(t *testing.T) {
 	if s.settings.cfg.Editor.SoftWrap {
 		t.Fatal("the page did not turn it off")
 	}
-	if c, err = config.Load(path); err != nil || c.Editor.SoftWrap {
+	if c, err = loadSettingsForTest(path); err != nil || c.Editor.SoftWrap {
 		t.Fatalf("not saved: %+v %v", c.Editor, err)
 	}
 	// Settings read at startup turn it on, and every view follows.

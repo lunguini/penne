@@ -1,8 +1,6 @@
 package app
 
 import (
-	"os"
-	"path/filepath"
 	"strconv"
 	"strings"
 	"testing"
@@ -158,15 +156,6 @@ func TestSameNameTabsShowTheirFolder(t *testing.T) {
 	if got := s.tabName("x.go"); got != "x.go" {
 		t.Fatalf("tabName = %q", got)
 	}
-}
-
-func readFile(t *testing.T, root, path string) string {
-	t.Helper()
-	b, err := os.ReadFile(filepath.Join(root, path))
-	if err != nil {
-		t.Fatal(err)
-	}
-	return string(b)
 }
 
 func menuEvent(id string) flatte.MenuEvent { return flatte.MenuEvent{ID: id} }

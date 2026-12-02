@@ -2,8 +2,6 @@ package config
 
 import (
 	"encoding/json"
-	"os"
-	"path/filepath"
 	"reflect"
 	"testing"
 )
@@ -33,13 +31,6 @@ func TestCommentsAndTrailingCommasAreRead(t *testing.T) {
 	}
 	if !reflect.DeepEqual(s, want) {
 		t.Fatalf("read %+v", s)
-	}
-	path := filepath.Join(t.TempDir(), "settings.json")
-	if err := os.WriteFile(path, []byte(src), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	if got, err := Load(path); err != nil || !reflect.DeepEqual(got, want) {
-		t.Fatalf("Load %+v %v", got, err)
 	}
 	if _, err := Parse([]byte(`{"editor": /* open`)); err == nil {
 		t.Fatal("an unclosed comment read")
@@ -150,9 +141,10 @@ func TestEditReadsBackAsTheChange(t *testing.T) {
 		LanguageExtensions: map[string]string{".h": "c"}}
 	b, _ := json.MarshalIndent(base, "", "  ")
 	for name, change := range map[string]func(*Settings){
-		"unbind": func(s *Settings) { s.Keymap.Bindings["x/y~z"] = []string{} },
-		"reset":  func(s *Settings) { s.Keymap.Bindings = nil; s.Editor.TabWidth = 0 },
-		"add":    func(s *Settings) { s.LanguageExtensions[".hpp"] = "cpp"; s.Terminal.Font = "Iosevka <&>" },
+		"unbind":         func(s *Settings) { s.Keymap.Bindings["x/y~z"] = []string{} },
+		"reset":          func(s *Settings) { s.Keymap.Bindings = nil; s.Editor.TabWidth = 0 },
+		"drop extension": func(s *Settings) { s.LanguageExtensions = nil },
+		"add":            func(s *Settings) { s.LanguageExtensions[".hpp"] = "cpp"; s.Terminal.Font = "Iosevka <&>" },
 		"nested": func(s *Settings) {
 			s.LanguageServers = map[string]LanguageServer{"go": {Command: "gopls", Settings: map[string]any{"a": map[string]any{"b": true}}}}
 		},

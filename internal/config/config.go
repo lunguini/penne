@@ -4,9 +4,6 @@
 package config
 
 import (
-	"encoding/json"
-	"errors"
-	"io/fs"
 	"os"
 	"path/filepath"
 )
@@ -237,30 +234,6 @@ func Path() (string, error) {
 		return "", err
 	}
 	return filepath.Join(dir, "Penne", "settings.json"), nil
-}
-
-// Load reads the settings at path (Parse); a missing file is the
-// defaults. A file that is not valid settings is an error, with the
-// defaults.
-func Load(path string) (Settings, error) {
-	var s Settings
-	b, err := os.ReadFile(path)
-	if errors.Is(err, fs.ErrNotExist) {
-		return s, nil
-	}
-	if err != nil {
-		return s, err
-	}
-	return Parse(b)
-}
-
-// Save writes s to path, atomically (a rename), creating its directory.
-func Save(path string, s Settings) error {
-	b, err := json.MarshalIndent(s, "", "  ")
-	if err != nil {
-		return err
-	}
-	return WriteFile(path, append(b, '\n'))
 }
 
 // WriteFile writes a settings file's content b to path, atomically (a

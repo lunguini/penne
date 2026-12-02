@@ -1,0 +1,19 @@
+id: no-config-file-wrappers
+language: go
+severity: error
+message: Keep config.Parse and config.WriteFile as the file boundary; JSON marshaling drops hand-written comments.
+rule:
+  any:
+    - kind: selector_expression
+      all:
+        - has:
+            kind: identifier
+            regex: ^config$
+        - has:
+            kind: field_identifier
+            regex: ^(Load|Save)$
+    - pattern: func Load($$$) $$$ { $$$ }
+    - pattern: func Save($$$) $$$ { $$$ }
+files:
+  - internal/config/config.go
+  - internal/app/*.go

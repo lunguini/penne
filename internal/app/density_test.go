@@ -27,7 +27,7 @@ func TestDensityAndTextSizeSwitchLive(t *testing.T) {
 	if th == nil || th.Size != compact.Size || th.Space != compact.Space {
 		t.Fatalf("after Compact: %+v", th)
 	}
-	if c, err := config.Load(path); err != nil || c.Appearance.Density != config.DensityCompact {
+	if c, err := loadSettingsForTest(path); err != nil || c.Appearance.Density != config.DensityCompact {
 		t.Fatalf("saved %+v %v", c.Appearance, err)
 	}
 
@@ -44,7 +44,7 @@ func TestDensityAndTextSizeSwitchLive(t *testing.T) {
 	if th == nil || th.Type.Code.Size != 10.5 || th.Type.Body.Size != def.Type.Body.Size+1 {
 		t.Fatalf("code 10.5: body %+v code %+v", th.Type.Body, th.Type.Code)
 	}
-	if c, _ := config.Load(path); c.Appearance.CodeFontSize != 10.5 || c.Appearance.FontSize != def.Type.Body.Size+1 {
+	if c, _ := loadSettingsForTest(path); c.Appearance.CodeFontSize != 10.5 || c.Appearance.FontSize != def.Type.Body.Size+1 {
 		t.Fatalf("saved %+v", c.Appearance)
 	}
 	if s.settings.codeSize.Value != "10.5" {
@@ -64,7 +64,7 @@ func TestDensityAndTextSizeSwitchLive(t *testing.T) {
 	if th := d.Frame().Theme; th != nil {
 		t.Fatalf("back to the defaults: %+v", th.Type.Body)
 	}
-	if c, _ := config.Load(path); c.Appearance != (config.Appearance{}) {
+	if c, _ := loadSettingsForTest(path); c.Appearance != (config.Appearance{}) {
 		t.Fatalf("defaults saved as %+v, want them left out", c.Appearance)
 	}
 }

@@ -75,7 +75,7 @@ func clickID(t *testing.T, d *flatest.Driver[State], id string) {
 // saved is the settings file's settings.
 func saved(t *testing.T, path string) config.Settings {
 	t.Helper()
-	c, err := config.Load(path)
+	c, err := loadSettingsForTest(path)
 	if err != nil {
 		t.Fatal(err)
 	}

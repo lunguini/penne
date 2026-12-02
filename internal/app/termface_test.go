@@ -110,7 +110,7 @@ func TestTerminalFontSettings(t *testing.T) {
 		t.Fatalf("not a size: %v", s.settings.cfg.Terminal.FontSize)
 	}
 	nth(t, d, "1.2", 0)
-	if c, err := config.Load(path); err != nil || c.Terminal != (config.Terminal{Font: "Menlo", FontSize: 16.5, LineSpacing: 1.2}) {
+	if c, err := loadSettingsForTest(path); err != nil || c.Terminal != (config.Terminal{Font: "Menlo", FontSize: 16.5, LineSpacing: 1.2}) {
 		t.Fatalf("saved %+v %v", c.Terminal, err)
 	}
 	if th := d.Frame().Theme; th == nil || th.Type.Terminal.Line == 0 {
@@ -126,7 +126,7 @@ func TestTerminalFontSettings(t *testing.T) {
 	d.Send(key(flatte.KeyPageUp))
 	d.Send(key(flatte.KeyEnter))
 	d.Settle()
-	if c, _ := config.Load(path); c.Terminal != (config.Terminal{}) {
+	if c, _ := loadSettingsForTest(path); c.Terminal != (config.Terminal{}) {
 		t.Fatalf("defaults saved as %+v", c.Terminal)
 	}
 	if th := d.Frame().Theme; th != nil {
@@ -150,9 +150,7 @@ func TestTerminalFontSettings(t *testing.T) {
 // Kept serial: the terminal test host shares one cell palette.
 func TestTerminalSpacingFromTheFile(t *testing.T) {
 	path := freshSettings(t)
-	if err := config.Save(path, config.Settings{Terminal: config.Terminal{LineSpacing: 1.25}}); err != nil {
-		t.Fatal(err)
-	}
+	writeSettings(t, path, `{"terminal":{"lineSpacing":1.25}}`)
 	d := terminalSettings(t, settingsAt(path))
 	s := d.State()
 	// A spacing only the file has selects no option, and still applies.
@@ -171,9 +169,7 @@ func TestTerminalSpacingFromTheFile(t *testing.T) {
 func TestMissingTerminalFontWarns(t *testing.T) {
 	t.Parallel()
 	path := freshSettings(t)
-	if err := config.Save(path, config.Settings{Terminal: config.Terminal{Font: "Hack"}}); err != nil {
-		t.Fatal(err)
-	}
+	writeSettings(t, path, `{"terminal":{"font":"Hack"}}`)
 	reads, fontOption, _ := fakeFonts(t, testFonts)
 	d := terminalSettings(t, settingsAt(path), fontOption)
 	if reads.Load() < 1 {
@@ -186,7 +182,7 @@ func TestMissingTerminalFontWarns(t *testing.T) {
 	if th := d.Frame().Theme; th != nil {
 		t.Fatalf("the missing family reached the window: %+v", th.TerminalFont)
 	}
-	if c, _ := config.Load(path); c.Terminal.Font != "Hack" {
+	if c, _ := loadSettingsForTest(path); c.Terminal.Font != "Hack" {
 		t.Fatalf("saved %+v", c.Terminal)
 	}
 }
