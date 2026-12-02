@@ -106,7 +106,9 @@ func TestImportSetsTheShellsEnvironment(t *testing.T) {
 	t.Setenv("PATH", "/usr/bin:/bin")
 	t.Setenv("PWD", "/")
 	t.Setenv("MULTI", "")
-	if err := Import(shell); err != nil {
+	// Generous: a loaded machine (the whole suite at once) can take seconds
+	// to start a new script; Timeout is for a real login shell.
+	if err := importWithin(shell, time.Minute); err != nil {
 		t.Fatal(err)
 	}
 	if got := os.Getenv("PATH"); got != "/opt/tools/bin:/usr/bin" {

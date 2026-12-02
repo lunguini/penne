@@ -147,8 +147,10 @@ func FallbackPath(path, home string) string {
 // by Timeout. When the shell fails or takes too long the environment
 // stays, with FallbackPath's folders added to PATH, and the error says
 // why.
-func Import(shell string) error {
-	ctx, cancel := context.WithTimeout(context.Background(), Timeout)
+func Import(shell string) error { return importWithin(shell, Timeout) }
+
+func importWithin(shell string, limit time.Duration) error {
+	ctx, cancel := context.WithTimeout(context.Background(), limit)
 	defer cancel()
 	env, err := Read(ctx, shell)
 	if err != nil {
