@@ -16,6 +16,7 @@ import (
 	"github.com/lunguini/penne/internal/editor"
 	"github.com/lunguini/penne/internal/search"
 	"github.com/lunguini/penne/internal/term"
+	"github.com/lunguini/penne/internal/workspace"
 )
 
 // TestWindowSnapshotRenders draws the first native frame offscreen in both
@@ -243,6 +244,25 @@ func TestDesignReviewSnapshots(t *testing.T) {
 				func(b search.Batch) { s.searchArrived(&fw.search, b) })
 			fw.search.field = idSearchQuery
 			s.moveFindPick(1, flatte.Effects[State]{})
+			return s
+		}},
+		{"find-window-files", func(t *testing.T) *State {
+			s := findSurface(t)
+			s.search, s.hideSearch, s.hideTree = searchState{}, true, false
+			fw := &s.findWin
+			fw.open, fw.files = true, true
+			fw.search.query.InsertText("tabs")
+			fw.search.field = idSearchQuery
+			s.findNames()
+			if len(fw.names) == 0 {
+				t.Fatal("no names match")
+			}
+			f := fw.names[0]
+			file, err := workspace.ReadPath(f.Path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			fw.preview = previewOf(treePath(f), file.Lines[:min(len(file.Lines), namePreviewMax)], 0, -1, 0, 0)
 			return s
 		}},
 		{"find-in-files-replace", func(t *testing.T) *State {

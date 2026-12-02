@@ -348,7 +348,7 @@ func (s *State) searchPane(frameW int, g bool) layout.Node {
 	first, end, per := sr.lines.window(len(sr.rows), sr.scroll.at)
 	rows = append(rows, s.listSpacer(first, per))
 	for i := first; i < end; i++ {
-		rows = append(rows, s.searchRowNode(sr, i, focused && sr.field == "", g))
+		rows = append(rows, s.searchRow(sr, i, focused && sr.field == "", g).Layout())
 	}
 	rows = append(rows, s.listSpacer(len(sr.rows)-end, per))
 	content := layout.Col{NodeBase: layout.NodeBase{ID: idSearchContent, W: layout.Grow(1)}, Children: rows}
@@ -361,11 +361,11 @@ func (s *State) searchPane(frameW int, g bool) layout.Node {
 	}}
 }
 
-// searchRowNode is result row i: a folder, a file with its count, or a
+// searchRow is result row i: a folder, a file with its count, or a
 // hit's line number and preview with the match accented. While replacing
 // a hit previews its replacement after the struck-out match, an excluded
 // hit or file is greyed, and the picked row offers Replace and Exclude.
-func (s *State) searchRowNode(sr *searchState, i int, focused, g bool) layout.Node {
+func (s *State) searchRow(sr *searchState, i int, focused, g bool) kit.ListRow {
 	row := sr.rows[i]
 	r := kit.ListRow{ID: s.sid(sr, searchRowPrefix) + strconv.Itoa(i), Selected: i == sr.sel, Active: focused, Plain: true}
 	switch row.kind {
@@ -411,7 +411,7 @@ func (s *State) searchRowNode(sr *searchState, i int, focused, g bool) layout.No
 		}
 		r.Trailing = s.searchRowActions(sr, i, row.excluded)
 	}
-	return r.Layout()
+	return r
 }
 
 // searchRowActions is the picked row's Replace and Exclude (Include once

@@ -480,7 +480,7 @@ func (s *State) findWinMouse(m flatte.MouseEvent, fx flatte.Effects[State]) {
 }
 
 // findWinPanel is the window: the mode and status over the query and its
-// options, the results, and the preview.
+// options, the results, and the preview, a kit.Popover dialog.
 func (s *State) findWinPanel(frameW int, g bool, p *theme.Palette) layout.Node {
 	fw := &s.findWin
 	sr := &fw.search
@@ -519,11 +519,11 @@ func (s *State) findWinPanel(frameW int, g bool, p *theme.Palette) layout.Node {
 		}
 	}
 	head = slices.Insert(head, 2, layout.Node(layout.Label{Text: status, Style: subtle}))
-	kids := []layout.Node{line(head...)}
+	var fields []layout.Node
 	if fw.files {
-		kids = append(kids, line(field(idSearchQuery, "File name", "")))
+		fields = append(fields, line(field(idSearchQuery, "File name", "")))
 	} else {
-		kids = append(kids,
+		fields = append(fields,
 			line(field(idSearchQuery, "Find in files", ""),
 				toggle(idSearchCase, "Aa", "Match case  ⌥⌘C", sr.opts.Case),
 				toggle(idSearchRegex, ".*", "Regular expression  ⌥⌘R", sr.opts.Regex),
@@ -533,8 +533,9 @@ func (s *State) findWinPanel(frameW int, g bool, p *theme.Palette) layout.Node {
 			line(field(idSearchInclude, "Files to include", "Globs, comma-separated: *.go, cmd"),
 				field(idSearchExclude, "Files to exclude", "Globs, comma-separated: vendor, *_test.go")))
 	}
-	kids = append(kids, hrule(g), s.findWinResults(g), hrule(g), s.findWinPreview(p))
-	return kit.Popover{ID: idFindWin, Anchor: idFindWinAnchor, Width: findWinSize(frameW, g), Children: kids}.Layout()
+	rows, empty := s.findWinResults(g)
+	return kit.Popover{ID: idFindWin, Anchor: idFindWinAnchor, Width: findWinSize(frameW, g), Header: head, Children: fields,
+		Rows: rows, ListRows: findWinRows, Empty: empty, Preview: s.findWinPreview(p)}.Layout()
 }
 
 // findWinSize is the window's width: findWinWidth columns, less in a
@@ -547,35 +548,32 @@ func findWinSize(frameW int, g bool) layout.Size {
 	return w
 }
 
-// findWinResults is the rows shown, findWinRows tall whatever their
-// number, so the preview stays put.
-func (s *State) findWinResults(g bool) layout.Node {
+// findWinResults is the rows shown (the Popover holds the list
+// findWinRows tall, so the preview stays put) and what an empty list says.
+func (s *State) findWinResults(g bool) ([]kit.ListRow, string) {
 	fw := &s.findWin
 	sr := &fw.search
-	var rows []layout.Node
 	count := len(sr.rows)
 	if fw.files {
 		count = len(fw.names)
 	}
+	var rows []kit.ListRow
 	for i := fw.top; i < min(fw.top+findWinRows, count); i++ {
 		if fw.files {
 			rows = append(rows, s.findNameRow(i, g))
 		} else {
-			rows = append(rows, s.searchRowNode(sr, i, true, g))
+			rows = append(rows, s.searchRow(sr, i, true, g))
 		}
 	}
 	if count == 0 && sr.query.Value != "" && (fw.files || sr.done.ended) {
-		rows = append(rows, layout.Label{NodeBase: layout.NodeBase{H: layout.RowSize(), PadLeft: 1}, Text: "No results", Style: subtle})
+		return rows, "No results"
 	}
-	for len(rows) < findWinRows {
-		rows = append(rows, &layout.Spacer{NodeBase: layout.NodeBase{H: layout.RowSize()}})
-	}
-	return layout.Col{NodeBase: layout.NodeBase{ID: idFindWin + ".results", W: layout.Grow(1)}, Children: rows}
+	return rows, ""
 }
 
 // findNameRow is Find Files' row i: the name, the query accented, and its
 // folder.
-func (s *State) findNameRow(i int, g bool) layout.Node {
+func (s *State) findNameRow(i int, g bool) kit.ListRow {
 	fw := &s.findWin
 	f := fw.names[i]
 	name, dir := baseName(f.Rel), parentPath(f.Rel)
@@ -594,7 +592,7 @@ func (s *State) findNameRow(i int, g bool) layout.Node {
 	if g {
 		r.Icon = fileIcon(f.Rel)
 	}
-	return r.Layout()
+	return r
 }
 
 // findWinPreview is the preview: the lines with their numbers, highlighted,
