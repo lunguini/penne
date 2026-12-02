@@ -209,6 +209,38 @@ func TestSplitPaneViewsRestoreIndependently(t *testing.T) {
 	}
 }
 
+func TestTabScrollsRestoreIndependently(t *testing.T) {
+	t.Parallel()
+	dir := withState(t)
+	root := restoreRoot(t, map[string]string{"a.txt": numbered(100, nil), "b.txt": numbered(100, nil)})
+	d := launch(t, root, stateAt(dir))
+	d.Resize(120, 24)
+	openAll(t, d, "a.txt")
+	d.State().activePane().scroll = 20
+	openAll(t, d, "b.txt")
+	d.State().activePane().scroll = 60
+
+	w := d.State().snapshot()
+	delete(w.Views, "a.txt") // the tab's own view must be enough to restore it
+	rootAbs, _ := filepath.Abs(root)
+	if err := restore.Save(dir, rootAbs, w); err != nil {
+		t.Fatal(err)
+	}
+
+	d = launch(t, root, stateAt(dir))
+	if pos := d.State().panes[0].tabs[0].pos; pos == nil || pos.scroll != 20 {
+		t.Fatalf("restored tab position = %+v, want scroll 20", pos)
+	}
+	openAll(t, d, "a.txt")
+	if got := d.State().activePane().scroll; got != 20 {
+		t.Fatalf("a.txt scroll after restore = %d, want 20", got)
+	}
+	openAll(t, d, "b.txt")
+	if got := d.State().activePane().scroll; got != 60 {
+		t.Fatalf("b.txt scroll after restore = %d, want 60", got)
+	}
+}
+
 // Kept serial: it changes process-wide environment variables.
 func TestTerminalsComeBackAsFreshShells(t *testing.T) {
 	dir := withState(t)

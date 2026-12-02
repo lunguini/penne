@@ -272,7 +272,11 @@ func tabsOut(s *State, tabs []paneTab) []restore.Tab {
 				out = append(out, restore.Tab{Terminal: i + 1})
 			}
 		} else if !isPage(t.path) {
-			out = append(out, restore.Tab{Path: t.path, Preview: t.preview, Source: isMarkdown(t.path) && !t.live})
+			var view restore.View
+			if t.pos != nil {
+				view.Scroll = t.pos.scroll
+			}
+			out = append(out, restore.Tab{Path: t.path, Preview: t.preview, Source: isMarkdown(t.path) && !t.live, View: view})
 		}
 	}
 	return out
@@ -551,7 +555,9 @@ func (s *State) applyState(w restore.Workspace, terms bool, fx flatte.Effects[St
 func (s *State) mergeRestoredTabs(tabs []restore.Tab) {
 	for _, t := range tabs {
 		if t.Terminal == 0 && t.Path != "" && !s.tabbed(t.Path) {
-			s.setActiveTabs(append(s.activeTabs(), paneTab{path: t.Path, preview: t.Preview && s.previewIndex() < 0, live: isMarkdown(t.Path) && !t.Source}))
+			tab := restoredPaneTab(t)
+			tab.preview = tab.preview && s.previewIndex() < 0
+			s.setActiveTabs(append(s.activeTabs(), tab))
 		}
 	}
 }
@@ -775,8 +781,16 @@ func tabsIn(tabs []restore.Tab, terminals []*terminal, placed map[*terminal]bool
 				out = append(out, paneTab{terminal: terminals[i]})
 			}
 		} else if tab.Path != "" {
-			out = append(out, paneTab{path: tab.Path, preview: tab.Preview, live: isMarkdown(tab.Path) && !tab.Source})
+			out = append(out, restoredPaneTab(tab))
 		}
+	}
+	return out
+}
+
+func restoredPaneTab(tab restore.Tab) paneTab {
+	out := paneTab{path: tab.Path, preview: tab.Preview, live: isMarkdown(tab.Path) && !tab.Source, restoredPos: tab.View.Scroll != 0}
+	if tab.View.Scroll != 0 {
+		out.pos = &viewPos{scroll: tab.View.Scroll}
 	}
 	return out
 }
@@ -883,11 +897,13 @@ func (s *State) appliedKept(f *openFile, kept keptText) {
 }
 
 // restoreView puts a restored file's cursor and scroll back, once.
-func (s *State) restoreView(f *openFile) {
+func (s *State) restoreView(f *openFile) bool {
 	if !f.ready() {
-		return
+		return false
 	}
+	var restored bool
 	if v, ok := s.restore.views[f.path]; ok {
+		restored = true
 		f.doc.SetSelsForView(editor.UnshownView, selsOf(v), 0)
 		for i := range s.panes {
 			p := &s.panes[i]
@@ -896,9 +912,24 @@ func (s *State) restoreView(f *openFile) {
 			}
 			s.ensurePaneView(p, f)
 			f.doc.SetSelsForView(p.viewID, selsOf(v), 0)
-			p.scroll = min(max(v.Scroll, 0), max(f.doc.Lines()-1, 0))
+			if p.shownPath() == f.path {
+				if tab := p.shownTabRef(); tab == nil || !tab.restoredPos || tab.pos == nil {
+					p.scroll = min(max(v.Scroll, 0), max(f.doc.Lines()-1, 0))
+				}
+			}
 		}
 		delete(s.restore.views, f.path)
+	}
+	for i := range s.panes {
+		p := &s.panes[i]
+		if p.terminal() != nil || p.shownPath() != f.path {
+			continue
+		}
+		if tab := p.shownTabRef(); tab != nil && tab.restoredPos && tab.pos != nil {
+			p.viewPos, tab.pos = *tab.pos, nil
+			tab.restoredPos = false
+			restored = true
+		}
 	}
 	for i := range s.panes {
 		p := &s.panes[i]
@@ -909,7 +940,9 @@ func (s *State) restoreView(f *openFile) {
 		f.doc.SetSelsForView(p.viewID, selsOf(*p.restored), 0)
 		p.scroll = min(max(p.restored.Scroll, 0), max(f.doc.Lines()-1, 0))
 		p.restored = nil
+		restored = true
 	}
+	return restored
 }
 
 func sizesOut(z paneSizes) restore.Sizes {

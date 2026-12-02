@@ -161,12 +161,15 @@ func (s *State) loadFile(path string, fx flatte.Effects[State]) {
 				s.applyKept(f)
 				s.syncStructure(fx)
 			}
+			restoredView := false
 			if err == nil {
-				s.restoreView(f)
+				restoredView = s.restoreView(f)
 			}
 			if s.currentFile().path == path {
 				s.setCurrentFile(f)
-				s.ensureVisible()
+				if !restoredView {
+					s.ensureVisible()
+				}
 			}
 			s.jump(f)
 			if err == nil {

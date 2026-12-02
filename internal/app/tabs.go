@@ -31,6 +31,8 @@ type paneTab struct {
 	// pos is where the pane's view stood in the file when another tab
 	// was shown (placeShown).
 	pos *viewPos
+	// restoredPos marks a saved position until its file load applies it.
+	restoredPos bool
 }
 
 // tabIndex is path's tab, or -1.

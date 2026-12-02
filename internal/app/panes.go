@@ -299,8 +299,10 @@ func (s *State) placeShown(i int) {
 	p.posOf = path
 	p.acrossWheel, p.stepWheel = 0, 0
 	if t := p.shownTabRef(); t != nil && t.pos != nil {
-		p.viewPos, t.pos = *t.pos, nil
+		p.viewPos = *t.pos
 		if v := s.paneView(i); v.file.ready() {
+			t.pos = nil
+			t.restoredPos = false
 			v.clampScroll()
 		}
 		return
