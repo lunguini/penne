@@ -723,3 +723,39 @@ func TestMarkdownVerticalMovesByTheShownText(t *testing.T) {
 		t.Fatalf("up from plain's 3rd column → %v, want 2:4 (after \"# B\", under it on screen)", c)
 	}
 }
+
+// Typing after a long link keeps the caret in view: the view follows the
+// caret by the columns shown, not the hidden destination's.
+func TestMarkdownTypingAfterALongLinkKeepsTheCaretInView(t *testing.T) {
+	t.Parallel()
+	line := "see [site](https://example.com/" + strings.Repeat("a", 200) + ") end"
+	d := openMarkdown(t, map[string]string{"a.md": line + "\n"}, "a.md")
+	s := d.State()
+	d.Send(key(flatte.KeyDown))
+	d.Send(key(flatte.KeyUp))
+	d.Send(key(flatte.KeyEnd))
+	d.Settle()
+	typeText(d, "x")
+	d.Settle()
+	if f := s.currentFile(); f.left != 0 {
+		t.Errorf("left = %d after typing at the end of a short shown line", f.left)
+	}
+	if _, _, ok := s.caretCell(); !ok {
+		t.Errorf("the caret left the view:\n%s", shown(d))
+	}
+	if frame := shown(d); !strings.Contains(frame, "see site endx") {
+		t.Errorf("the line is not in view:\n%s", frame)
+	}
+}
+
+// A diagnostic's underline on a live line is drawn under the shown bytes.
+func TestMarkdownDiagnosticUnderlineMapsThroughMarkers(t *testing.T) {
+	t.Parallel()
+	d := openMarkdown(t, map[string]string{"README.md": mdText}, "README.md")
+	v := d.State().paneView(d.State().pane)
+	dl := v.display(8) // "- one", shown "• one"
+	got := mapSelection(lineSel{under: []underline{{from: 2, to: 5}}}, dl)
+	if a := strings.Index(dl.Text, "one"); len(got.under) != 1 || got.under[0].from != a || got.under[0].to != a+3 {
+		t.Fatalf("under = %+v in %q, want [%d, %d)", got.under, dl.Text, a, a+3)
+	}
+}

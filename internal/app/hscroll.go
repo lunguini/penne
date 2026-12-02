@@ -67,8 +67,10 @@ func (s *State) followColumn() {
 		f.left = 0
 		return
 	}
-	c := f.doc.Cursor()
-	x := f.doc.Tabs().DisplayCol(f.doc.Line(c.Line), c.Col)
+	if s.liveShown() {
+		s.parseSmall(f.openFile)
+	}
+	x := s.rowX(f.doc.Cursor()) // as shown: live Markdown's hidden markers left out
 	margin := min(caretMargin, (cols-1)/2)
 	switch {
 	case x < f.left+margin && f.left > 0:

@@ -231,6 +231,26 @@ func (s *State) acceptMarkdownParse(f *openFile, version uint64, doc *livemd.Doc
 		return
 	}
 	f.live.doc, f.live.version, f.live.parsed = doc, version, version
+	s.followParsed(f)
+}
+
+// followParsed scrolls the current pane sideways to its caret again when
+// f's parse lands off the loop: an edited line shows as written until
+// then, its hidden markers counted.
+func (s *State) followParsed(f *openFile) {
+	if s.currentFile().openFile == f && s.liveShown() {
+		s.followColumn()
+	}
+}
+
+// parseSmall brings the decoration of a file within markdownSyncLimit up
+// to its text now, before the frame's sync, so what is measured for the
+// caret is what will show.
+func (s *State) parseSmall(f *openFile) {
+	if f.live != nil && f.live.parsed == f.doc.Version() || f.doc.Text().Len() > markdownSyncLimit {
+		return
+	}
+	s.parseLive(f, flatte.Effects[State]{}, false)
 }
 
 // spliceLive keeps f's decoration aligned with an edit until its parse.
@@ -593,8 +613,8 @@ func done(s lipgloss.Style, l livemd.Line) lipgloss.Style {
 	return s
 }
 
-// mapSelection puts a line's selection, find matches and extra carets in
-// display bytes: a range starting inside a hidden marker starts at the
+// mapSelection puts a line's selection, find matches, extra carets and
+// diagnostics in display bytes: a range starting inside a hidden marker starts at the
 // marker's glyph, one ending inside it ends after the glyph.
 func mapSelection(sel lineSel, dl livemd.Display) lineSel {
 	for k, r := range sel.ranges {
@@ -605,6 +625,9 @@ func mapSelection(sel lineSel, dl livemd.Display) lineSel {
 	}
 	for k, c := range sel.carets {
 		sel.carets[k] = dl.Disp(c)
+	}
+	for k, u := range sel.under {
+		sel.under[k].from, sel.under[k].to = dl.Disp(u.from), dl.DispEnd(u.to)
 	}
 	return sel
 }
