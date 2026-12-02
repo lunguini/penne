@@ -338,3 +338,37 @@ func TestFormatChord(t *testing.T) {
 		}
 	}
 }
+
+// A recording ends with the Settings page: closed mid-recording, the menu
+// bar has its chords back, the next ⌘ chord runs its command instead of
+// being bound, and the page shows no recording when it opens again.
+func TestClosingSettingsEndsTheRecording(t *testing.T) {
+	t.Parallel()
+	path := freshSettings(t)
+	d, _ := editing(t, "long.txt", settingsAt(path))
+	s := d.State()
+	d.Send(cmdKey(','))
+	d.Resize(160, 60)
+	clickText(t, d, "Shortcuts", treeCols, 0, flatte.MouseLeft, 1)
+	clickText(t, d, "⌃S  ⌘S", treeCols, 0, flatte.MouseLeft, 1) // Save's chords
+	if s.settings.recording != keyShortcutPrefix+mSave {
+		t.Fatalf("recording %q", s.settings.recording)
+	}
+	x, y := textPos(t, d, "Settings ✕", 0, treeCols, 0)
+	clickXY(d, x+len("Settings "), y) // its tab's ✕ (⌘W would be recorded)
+	if s.settingsShown() || s.tabIndex(settingsTab) >= 0 {
+		t.Fatal("Settings still shown")
+	}
+	if k, ok := s.menuKey(mSave); !ok || keyLabel(k) != "⌘S" {
+		t.Fatalf("the menu has %v for Save", k)
+	}
+	d.Send(cmdKey('e'))
+	d.Settle()
+	if _, own := s.settings.cfg.Keymap.Bindings[mSave]; own {
+		t.Fatalf("⌘E was bound to Save: %v", s.settings.cfg.Keymap.Bindings[mSave])
+	}
+	d.Send(cmdKey(','))
+	if s.settings.recording != "" {
+		t.Fatalf("still recording %q", s.settings.recording)
+	}
+}

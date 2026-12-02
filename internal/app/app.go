@@ -439,6 +439,7 @@ func Handle(s *State, ev flatte.Event, fx flatte.Effects[State]) {
 	defer s.followSnippet()                                     // a snippet's stops end when the caret leaves them
 	defer s.followQuickFix()                                    // the quick fixes close when their text or caret moves
 	defer s.syncTermPalette()                                   // terminals take the theme however it changed
+	defer s.endRecordingAway()                                  // a shortcut's recording ends with the Settings page
 	switch e := ev.(type) {
 	case flatte.AppearanceEvent:
 		s.setAppearance(e.Appearance)

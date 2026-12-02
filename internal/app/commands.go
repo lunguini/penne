@@ -454,7 +454,7 @@ func commandOf(id string) command {
 // chord, or ⌥ with a character in a window (a menu takes it there; a
 // terminal's Alt is its own). None: ok is false.
 func (s *State) menuKey(id string) (flatte.KeyEvent, bool) {
-	if s.settings.recording != "" || s.chordWait.on {
+	if (s.settings.recording != "" && s.settingsShown()) || s.chordWait.on {
 		return flatte.KeyEvent{}, false // the keys are the recording's, or a sequence's second
 	}
 	for _, k := range s.keys(id) {

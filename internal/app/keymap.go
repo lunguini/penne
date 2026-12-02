@@ -319,6 +319,16 @@ func (s *State) startRecording(key string) {
 	}
 }
 
+// endRecordingAway ends a recording once the Settings page is no longer
+// shown (its tab closed, or another shown): its keys would otherwise
+// take every chord, the menu bar's too.
+func (s *State) endRecordingAway() {
+	if s.settings.recording != "" && !s.settingsShown() {
+		s.endRecordWait()
+		s.settings.recording = ""
+	}
+}
+
 // recordShortcut takes the key pressed while a chord is recorded for
 // st.recording: Escape ends it, ⌫ unbinds, a chord is bound (or, for the
 // search, searched), a plain key keeps waiting. A chord bound waits a
