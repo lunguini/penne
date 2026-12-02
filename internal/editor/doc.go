@@ -843,14 +843,16 @@ func (d *View) InsertSpacesToTab() Edit {
 func (d *View) Newline() Edit {
 	cs, _ := d.each(func(sel Sel) change {
 		from, to := sel.Range()
-		line := d.text.Line(from.Line)
-		indent := line[:len(line)-len(strings.TrimLeft(line, " \t"))]
-		if len(indent) > from.Col {
-			indent = indent[:from.Col]
-		}
-		return change{from: from, to: to, s: "\n" + indent}
+		return change{from: from, to: to, s: "\n" + Indent(d.text.Line(from.Line), from.Col)}
 	})
 	return d.apply(cs, groupNone)
+}
+
+// Indent is the indentation a line break at col of line carries to the
+// new line: line's leading spaces and tabs, up to col.
+func Indent(line string, col int) string {
+	indent := line[:len(line)-len(strings.TrimLeft(line, " \t"))]
+	return indent[:min(len(indent), col)]
 }
 
 // deleteWith deletes every non-empty selection, and for each empty one the

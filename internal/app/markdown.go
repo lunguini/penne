@@ -5,12 +5,15 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/lunguini/flatte"
 
 	"github.com/lunguini/penne/internal/buffer"
+	"github.com/lunguini/penne/internal/editor"
 )
 
 // Markdown links of a live tab (internal/app/live.go): following one, and
@@ -119,4 +122,70 @@ func (s *State) markdownTabPath(abs string) string {
 		return rel
 	}
 	return abs
+}
+
+// listMarker is a list item's marker as typed: its indent, a bullet or a
+// number and its delimiter, the space after it, and a task's box.
+var listMarker = regexp.MustCompile(`^([ \t]*)(?:([-*+])|(\d{1,9})([.)]))([ \t]+)(\[[ xX]\][ \t]+)?`)
+
+// listEnter is Enter at col of a list item's line: after its marker, the
+// next item's marker on the new line (a number counted on, a task's box
+// unticked); on an item with nothing after its marker, the line emptied,
+// ending the list (end true). ok is false before the marker, where Enter
+// is a plain line break.
+func listEnter(line string, col int) (next string, end, ok bool) {
+	m := listMarker.FindStringSubmatch(line)
+	if m == nil || col < len(m[0]) {
+		return "", false, false
+	}
+	if strings.TrimSpace(line[len(m[0]):]) == "" {
+		return "", true, true
+	}
+	bullet := m[2]
+	if bullet == "" {
+		n, _ := strconv.Atoi(m[3])
+		bullet = strconv.Itoa(n+1) + m[4]
+	}
+	next = m[1] + bullet + m[5]
+	if box := m[6]; box != "" {
+		next += "[ ]" + box[3:]
+	}
+	return next, false, true
+}
+
+// newline is Enter at each selection of d, the current pane's: in a live
+// Markdown list item it continues or ends the list (listEnter), elsewhere
+// it breaks the line, indented like it. All of it is one undo step.
+func (s *State) newline(d *editor.View) editor.Edit {
+	v := s.paneView(s.pane)
+	if !v.live() {
+		return d.Newline()
+	}
+	s.parseSmall(v.file.openFile) // the item lines as typed so far
+	sels, _ := d.Sels()
+	own := make([]editor.Replacement, len(sels))
+	list := false
+	for k, sel := range sels {
+		from, to := sel.Range()
+		line := d.Line(from.Line)
+		own[k] = editor.Replacement{From: from, To: to, Text: "\n" + editor.Indent(line, from.Col)}
+		// An empty item that follows a paragraph line does not parse as
+		// one (it cannot interrupt the paragraph), so only its marker
+		// outside code tells it.
+		l := v.line(from.Line)
+		next, end, ok := listEnter(line, from.Col)
+		switch {
+		case !ok || l.Code || l.Plain || !end && !l.Bullet:
+			continue
+		case end && sel.Empty():
+			own[k] = editor.Replacement{From: buffer.Pos{Line: from.Line}, To: buffer.Pos{Line: from.Line, Col: len(line)}}
+		case !end:
+			own[k].Text = "\n" + next
+		}
+		list = true
+	}
+	if !list {
+		return d.Newline()
+	}
+	return d.ReplaceEach(own, nil)
 }

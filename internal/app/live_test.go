@@ -759,3 +759,93 @@ func TestMarkdownDiagnosticUnderlineMapsThroughMarkers(t *testing.T) {
 		t.Fatalf("under = %+v in %q, want [%d, %d)", got.under, dl.Text, a, a+3)
 	}
 }
+
+// Enter in a list item starts the next item; on an empty item it ends the
+// list. Each is one undo step.
+func TestMarkdownEnterContinuesAList(t *testing.T) {
+	t.Parallel()
+	text := "- one\n3. three\n* [x] done\n  - sub\n"
+	d := openMarkdown(t, map[string]string{"a.md": text}, "a.md")
+	s := d.State()
+	doc := func() string { return s.currentFile().doc.Text().String() }
+	d.Send(key(flatte.KeyEnd))
+	d.Send(key(flatte.KeyEnter))
+	typeText(d, "two")
+	d.Settle()
+	if got := s.currentFile().doc.Line(1); got != "- two" {
+		t.Fatalf("after Enter in a bullet item: %q", got)
+	}
+	d.Send(key(flatte.KeyDown))
+	d.Send(key(flatte.KeyEnd))
+	d.Send(key(flatte.KeyEnter))
+	d.Settle()
+	if got := s.currentFile().doc.Line(3); got != "4. " {
+		t.Fatalf("after Enter in a numbered item: %q", got)
+	}
+	// Enter on the empty item ends the list: its marker goes, no new line.
+	before := doc()
+	d.Send(key(flatte.KeyEnter))
+	d.Settle()
+	if got, c := s.currentFile().doc.Line(3), s.currentFile().doc.Cursor(); got != "" || c != (buffer.Pos{Line: 3}) || s.currentFile().doc.Line(4) != "* [x] done" {
+		t.Fatalf("Enter on an empty item: line %q, caret %v\n%s", got, c, doc())
+	}
+	d.Send(cmdKey('z'))
+	d.Settle()
+	if doc() != before {
+		t.Fatalf("one undo did not restore the empty item:\n%s", doc())
+	}
+	d.Send(key(flatte.KeyDown))
+	d.Send(key(flatte.KeyEnd))
+	d.Send(key(flatte.KeyEnter))
+	d.Settle()
+	if got := s.currentFile().doc.Line(5); got != "* [ ] " {
+		t.Fatalf("after Enter in a task item: %q", got)
+	}
+	d.Send(cmdKey('z'))
+	d.Send(key(flatte.KeyDown))
+	d.Send(key(flatte.KeyEnd))
+	d.Send(key(flatte.KeyEnter))
+	d.Settle()
+	if got := s.currentFile().doc.Line(6); got != "  - " {
+		t.Fatalf("after Enter in a nested item: %q\n%s", got, doc())
+	}
+	d.Send(cmdKey('z'))
+	d.Settle()
+	// Before the marker, Enter is a plain line break.
+	d.Send(key(flatte.KeyHome))
+	d.Send(key(flatte.KeyHome))
+	d.Settle()
+	if c := s.currentFile().doc.Cursor(); c.Col != 0 {
+		t.Fatalf("Home twice: %v", c)
+	}
+	d.Send(key(flatte.KeyEnter))
+	d.Settle()
+	if got := s.currentFile().doc.Line(5); got != "" || s.currentFile().doc.Line(6) != "  - sub" {
+		t.Fatalf("Enter before the marker: %q / %q", got, s.currentFile().doc.Line(6))
+	}
+}
+
+func TestListEnter(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct {
+		line    string
+		col     int
+		next    string
+		end, ok bool
+	}{
+		{"+ a", 3, "+ ", false, true},
+		{"9) a", 4, "10) ", false, true},
+		{"\t-\ta", 4, "\t-\t", false, true},
+		{"- [X]  a", 8, "- [ ]  ", false, true},
+		{"- [ ] ", 6, "", true, true},
+		{"12. ", 4, "", true, true},
+		{"- a", 1, "", false, false},
+		{"-a", 2, "", false, false},
+		{"text", 4, "", false, false},
+	} {
+		next, end, ok := listEnter(c.line, c.col)
+		if next != c.next || end != c.end || ok != c.ok {
+			t.Errorf("listEnter(%q, %d) = %q, %v, %v; want %q, %v, %v", c.line, c.col, next, end, ok, c.next, c.end, c.ok)
+		}
+	}
+}
