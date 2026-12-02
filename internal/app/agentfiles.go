@@ -75,7 +75,7 @@ func (s *State) narrowTree() {
 	}
 	slices.SortFunc(dirs, func(a, b string) int { return len(a) - len(b) }) // outer folders first
 	for _, id := range dirs {
-		s.expand(id)
+		expandTreePath(&s.tree, id)
 	}
 }
 
@@ -101,19 +101,7 @@ func (s *State) narrowNodes(nodes []flatui.TreeNode) []flatui.TreeNode {
 	if !s.narrowed() {
 		return nodes
 	}
-	mine := s.touchMarks().mine
-	var prune func([]flatui.TreeNode) []flatui.TreeNode
-	prune = func(ns []flatui.TreeNode) []flatui.TreeNode {
-		var out []flatui.TreeNode
-		for _, n := range ns {
-			if mine[n.ID] {
-				n.Children = prune(n.Children)
-				out = append(out, n)
-			}
-		}
-		return out
-	}
-	return prune(nodes)
+	return pruneTreeNodes(nodes, s.touchMarks().mine, nil)
 }
 
 // touches is what the agents' changed files are to the tree, by tree ID:

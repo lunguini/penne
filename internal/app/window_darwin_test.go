@@ -45,6 +45,46 @@ func TestWindowSnapshotRenders(t *testing.T) {
 	}
 }
 
+// TestFilesTreeSearchVisualSnapshot writes the search pane in both themes
+// when PENNE_TREE_FIND_SNAPSHOTS names an output directory.
+func TestFilesTreeSearchVisualSnapshot(t *testing.T) {
+	dir := os.Getenv("PENNE_TREE_FIND_SNAPSHOTS")
+	if dir == "" {
+		t.Skip("set PENNE_TREE_FIND_SNAPSHOTS to a directory to write the snapshots")
+	}
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	d, _ := treeFindWorkspace(t)
+	s := d.State()
+	s.focus.Select(int(PaneTree))
+	d.Send(char('i'))
+	d.Send(char('m'))
+	d.Settle()
+	for name, theme := range map[string]window.Theme{"dark": window.Dark(), "light": window.Light()} {
+		a := App(s)
+		a.Init = func(*State, flatte.Effects[State]) {}
+		opts := WindowOptions()
+		opts.Width, opts.Height, opts.Theme = 120, 30, &theme
+		img, err := window.Snapshot(a, opts, 2)
+		if err != nil {
+			t.Fatal(err)
+		}
+		path := filepath.Join(dir, "tree-find-"+name+".png")
+		file, err := os.Create(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := png.Encode(file, img); err != nil {
+			file.Close()
+			t.Fatal(err)
+		}
+		if err := file.Close(); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
 // TestWindowSnapshotLiveMarkdownWidths covers a live Markdown tab in a
 // normal window and at the minimum width. It stays serial because the
 // snapshot host shares the terminal cell palette.

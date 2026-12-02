@@ -40,6 +40,9 @@ func (s *State) mouse(m flatte.MouseEvent, fx flatte.Effects[State]) {
 	if s.searchClick(m, fx) {
 		return
 	}
+	if s.mouseTreeFind(m, fx) {
+		return
+	}
 	if s.outlineClick(m, fx) {
 		return
 	}

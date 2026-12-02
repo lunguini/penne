@@ -432,6 +432,7 @@ func plural(n int) string {
 func (s *State) treePane(frameW int, g bool) layout.Node {
 	w := layout.Fixed(s.treeWidth(frameW))
 	focused := s.focused() == PaneTree
+	tree := s.filesTree()
 	var rows []layout.Node
 	switch {
 	case s.noFolder:
@@ -441,7 +442,11 @@ func (s *State) treePane(frameW int, g bool) layout.Node {
 		rows = []layout.Node{note("Scanning…")}
 	case s.scanErr != nil:
 		rows = []layout.Node{note("Cannot read folder: " + s.scanErr.Error())}
-	case len(s.tree.VisibleRows()) == 0:
+	case s.treeFind.active && s.treeFind.pending:
+		rows = []layout.Node{note("Searching…")}
+	case s.treeFind.active && len(tree.VisibleRows()) == 0:
+		rows = []layout.Node{note("No matching files")}
+	case len(tree.VisibleRows()) == 0:
 		if s.treeEdit != nil && s.treeEdit.kind != treeRename {
 			rows = []layout.Node{s.treeEditNode(0, g, focused)}
 		} else {
@@ -460,25 +465,28 @@ func (s *State) treePane(frameW int, g bool) layout.Node {
 	if narrow := s.narrowAction(); narrow != nil {
 		actions = append([]layout.Node{narrow}, actions...)
 	}
-	return layout.Col{NodeBase: layout.NodeBase{ID: idTreePane, W: w, Box: s.paneBox()}, Children: []layout.Node{
-		kit.PaneHeader{Title: s.filesTitle(), Bare: true, Active: focused, Actions: actions}.Layout(),
-		layout.Col{NodeBase: layout.NodeBase{ID: idTreeBody, W: layout.Grow(1), H: layout.Grow(1), PanePadding: true}, Children: rows},
-	}}
+	children := []layout.Node{kit.PaneHeader{Title: s.filesTitle(), Bare: true, Active: focused, Actions: actions}.Layout()}
+	if s.treeFind.active {
+		children = append(children, s.treeFindField(g))
+	}
+	children = append(children, layout.Col{NodeBase: layout.NodeBase{ID: idTreeBody, W: layout.Grow(1), H: layout.Grow(1), PanePadding: true}, Children: rows})
+	return layout.Col{NodeBase: layout.NodeBase{ID: idTreePane, W: w, Box: s.paneBox()}, Children: children}
 }
 
 func (s *State) treeRowNodes(g, focused bool) []layout.Node {
-	visible := s.tree.VisibleRows()
-	start := min(s.tree.Offset(), len(visible))
+	tree := s.filesTree()
+	visible := tree.VisibleRows()
+	start := min(tree.Offset(), len(visible))
 	limit := s.treeRows
 	if limit <= 0 {
 		limit = maxRenderedLines
 	}
 	end := min(start+limit, len(visible))
-	cursor := s.tree.CursorID()
+	cursor := tree.CursorID()
 	rows := make([]layout.Node, 0, end-start)
 	// The folders of the rows at the top that scrolled above them stay
 	// pinned there, over the rows they replace.
-	pinned := s.tree.Pinned()
+	pinned := tree.Pinned()
 	for _, row := range pinned {
 		rows = append(rows, s.treeRowNode(row, treePinPrefix, cursor, g, focused))
 		if s.treeEdit != nil && s.treeEdit.kind != treeRename && s.treeEdit.parent == row.ID {
@@ -524,7 +532,8 @@ func (s *State) treeShift() float64 {
 
 // treeAtEnd reports the tree scrolled as far as it goes.
 func (s *State) treeAtEnd() bool {
-	return s.tree.Offset() >= len(s.tree.VisibleRows())-max(s.treeRows, 1)
+	tree := s.filesTree()
+	return tree.Offset() >= len(tree.VisibleRows())-max(s.treeRows, 1)
 }
 
 // overTreeBody reports a target in the tree's body off its rows.
@@ -541,6 +550,11 @@ func (s *State) treeRowNode(row flatui.TreeRow, prefix, cursor string, g, focuse
 		Selected: row.ID == cursor, Active: focused,
 		Disclosure: kit.DisclosureLeaf, Italic: placeholder,
 		Plain: true, // the selection is its fill, not bold text
+	}
+	if s.treeFind.active {
+		if from, to, ok := treeFindRange(row.Label, s.treeFind.query.Value); ok {
+			r.Runs = treeFindRuns(row.Label, from, to)
+		}
 	}
 	folder := row.Expandable || s.dirs[row.ID] // an empty one has no chevron
 	if !folder {

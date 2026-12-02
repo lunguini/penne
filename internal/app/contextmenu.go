@@ -338,7 +338,7 @@ func (s *State) treeMenu(id string) []flatte.MenuItem {
 	}
 	if s.dirs[id] {
 		label := "Expand"
-		for _, r := range s.tree.VisibleRows() {
+		for _, r := range s.filesTree().VisibleRows() {
 			if r.ID == id && r.Expanded {
 				label = "Collapse"
 			}

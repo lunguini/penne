@@ -94,6 +94,8 @@ func (s *State) textInput() (string, *flatui.TextField) {
 	switch {
 	case s.focused() == PaneTree && s.treeEdit != nil && !s.treeEdit.committing:
 		return idTreeEditName, &s.treeEdit.name
+	case s.focused() == PaneTree && s.treeFind.active:
+		return idTreeFindQuery, &s.treeFind.query
 	case s.focused() == PaneSessions && s.agents.renaming != "":
 		return idAgentName, &s.agents.name
 	case s.focused() == PaneOutline && s.outline.filterFocused:
@@ -127,6 +129,10 @@ func (s *State) inputAt(id string) *flatui.TextField {
 
 func (s *State) paneInputAt(id string) *flatui.TextField {
 	switch id {
+	case idTreeFindQuery:
+		if s.treeFind.active {
+			return &s.treeFind.query
+		}
 	case idTreeEditName:
 		if s.treeEdit != nil && !s.treeEdit.committing {
 			return &s.treeEdit.name
@@ -164,6 +170,8 @@ func (s *State) paneInputAt(id string) *flatui.TextField {
 // focusInput gives the field id the keyboard.
 func (s *State) focusInput(id string, fx flatte.Effects[State]) {
 	switch id {
+	case idTreeFindQuery:
+		s.focus.Select(int(PaneTree))
 	case idTreeEditName:
 		s.focus.Select(int(PaneTree))
 	case idAgentName:
@@ -296,5 +304,11 @@ func (s *State) inputChanged(id string, fx flatte.Effects[State]) {
 	case idOutlineFilter:
 		s.outline.scroll = glide{}
 		s.outline.selected, s.outline.caret = "", ""
+	case idTreeFindQuery:
+		if s.treeFind.query.Value == "" {
+			s.endTreeFind()
+		} else {
+			s.refreshTreeFind(fx)
+		}
 	}
 }

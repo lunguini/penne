@@ -152,9 +152,10 @@ func (s *State) beginTreeEdit(kind treeOpKind, id string) {
 		if edit.parent != "" {
 			s.expand(edit.parent)
 			s.selectTreeID(edit.parent)
-			for i, row := range s.tree.VisibleRows() { // the name's row is below it
-				if row.ID == edit.parent && s.treeRows > 0 && i-s.tree.Offset() >= s.treeRows-1 {
-					s.tree.Scroll(2)
+			tree := s.filesTree()
+			for i, row := range tree.VisibleRows() { // the name's row is below it
+				if row.ID == edit.parent && s.treeRows > 0 && i-tree.Offset() >= s.treeRows-1 {
+					tree.Scroll(2)
 				}
 			}
 		}

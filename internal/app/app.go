@@ -96,6 +96,8 @@ type State struct {
 	scanRunning bool // a workspace tree scan is in flight, including manual refresh
 	scanErr     error
 	tree        flatui.Tree
+	treeSource  []flatui.TreeNode // canonical Files data before agent narrowing
+	treeFind    treeFindState
 	entries     workspace.Entry          // scanned tree: the source the tree widget is built from
 	dirs        map[string]bool          // tree IDs that are directories
 	expandable  map[string]bool          // tree directories with children
@@ -248,6 +250,9 @@ func (s *State) ShowLauncherForSnapshot(query string) {
 
 // reveal expands path's folders and puts the tree cursor on it.
 func (s *State) reveal(path string) {
+	if s.treeFind.active && findTreeMatch(s.treeFind.matches, path) < 0 {
+		s.endTreeFind()
+	}
 	// Expand ancestors top-down: a folder is only visible (and
 	// expandable) once its parent is open.
 	var ancestors []string
@@ -264,9 +269,13 @@ func (s *State) reveal(path string) {
 }
 
 func (s *State) expand(id string) {
-	for _, r := range s.tree.VisibleRows() {
+	expandTreePath(s.filesTree(), id)
+}
+
+func expandTreePath(tree *flatui.Tree, id string) {
+	for _, r := range tree.VisibleRows() {
 		if r.ID == id && r.Expandable && !r.Expanded {
-			s.tree.Toggle(id)
+			tree.Toggle(id)
 		}
 	}
 }
@@ -328,9 +337,15 @@ func (s *State) rebuildTree() {
 	s.dirs, s.expandable, s.ignored, s.pending = map[string]bool{}, map[string]bool{}, map[string]bool{}, map[string]bool{}
 	s.repos = map[string]bool{}
 	s.tree.SetSticky(true) // a scrolled file's folders stay at the top
-	s.tree.SetNodes(s.narrowNodes(s.rootNodes()))
+	s.treeSource = s.rootNodes()
+	s.tree.SetNodes(s.narrowNodes(s.treeSource))
 	if cursor != "" {
-		s.selectTreeID(cursor)
+		for i, row := range s.tree.VisibleRows() {
+			if row.ID == cursor {
+				s.tree.SelectVisible(i)
+				break
+			}
+		}
 	}
 	pending := map[string]bool{}
 	currentExpanded := map[string]bool{}
@@ -359,6 +374,10 @@ func (s *State) rebuildTree() {
 		}
 	}
 	s.treeWatch.pendingExpanded = pending
+	if s.treeFind.active {
+		s.treeFind.dirty = true
+		s.treeFind.generation++
+	}
 }
 
 func (s *State) treeNodes(es []workspace.Entry) []flatui.TreeNode {
@@ -401,6 +420,7 @@ func (s *State) treeNodes(es []workspace.Entry) []flatui.TreeNode {
 func Handle(s *State, ev flatte.Event, fx flatte.Effects[State]) {
 	left, wasEditor := s.currentFile().openFile, s.focused() == PaneEditor
 	_, s.keyed = ev.(flatte.KeyEvent)
+	defer s.refreshTreeFindIfDue(fx)
 	defer func() { s.autoSaveLeft(left, wasEditor, fx) }() // auto-save on focus change, once the event is done
 
 	defer s.requestFind(false, fx)                              // edits and file switches keep the matches current
@@ -530,7 +550,10 @@ func (s *State) adoptLayout(rects map[string]layout.Rect, points map[string]layo
 		if rows, ok := s.treeRowsIn(points); ok {
 			n = rows
 		}
-		s.tree.SetHeight(n)
+		if !s.treeFind.active {
+			s.tree.SetHeight(n)
+		}
+		s.filesTree().SetHeight(n)
 		s.treeRows = n
 	}
 	clear(s.paneBodies)
@@ -584,12 +607,12 @@ func (s *State) treeRowsIn(points map[string]layout.PointRect) (int, bool) {
 	if r, ok := points[idTreeRows]; ok {
 		top = r.Y
 	}
-	for _, row := range s.tree.Pinned() {
+	for _, row := range s.filesTree().Pinned() {
 		if r, ok := points[treePinPrefix+row.ID]; ok {
 			top, rowH = min(top, r.Y), r.H
 		}
 	}
-	for _, row := range s.tree.VisibleRows() {
+	for _, row := range s.filesTree().VisibleRows() {
 		if rowH > 0 && !math.IsInf(top, 1) {
 			break
 		}
@@ -616,13 +639,22 @@ const wheelLines = 3
 // fractions add up to whole rows.
 func (s *State) scrollTree(m flatte.MouseEvent) {
 	lines := wheelBy(m)
+	tree := s.filesTree()
 	if s.smooth(m) && s.treeRowPts > 0 {
-		pos := float64(s.tree.Offset()) + s.treeFrac + lines
+		pos := float64(tree.Offset()) + s.treeFrac + lines
 		whole := math.Floor(pos)
-		s.tree.Scroll(int(whole) - s.tree.Offset())
+		before := tree.Offset()
+		tree.Scroll(int(whole) - tree.Offset())
 		s.treeFrac = pos - whole
-		if float64(s.tree.Offset()) != whole || s.treeAtEnd() {
+		if float64(tree.Offset()) != whole || s.treeAtEnd() {
 			s.treeFrac = 0 // stopped at the top or the end
+		}
+		if s.treeFind.active && tree.Offset() == before && ((lines > 0 && s.treeAtEnd()) || (lines < 0 && before == 0)) {
+			dir := 1
+			if lines < 0 {
+				dir = -1
+			}
+			s.advanceTreeFindPage(dir)
 		}
 		return
 	}
@@ -631,7 +663,15 @@ func (s *State) scrollTree(m flatte.MouseEvent) {
 	rows := int(s.treeWheel) // toward zero, keeping the remainder's sign
 	s.treeWheel -= float64(rows)
 	if rows != 0 {
-		s.tree.Scroll(rows)
+		before := tree.Offset()
+		tree.Scroll(rows)
+		if s.treeFind.active && tree.Offset() == before && ((rows > 0 && s.treeAtEnd()) || (rows < 0 && before == 0)) {
+			dir := 1
+			if rows < 0 {
+				dir = -1
+			}
+			s.advanceTreeFindPage(dir)
+		}
 	}
 }
 
@@ -715,6 +755,13 @@ func (s *State) key(k flatte.KeyEvent, fx flatte.Effects[State]) {
 	if s.treeEditKey(k, fx) {
 		return
 	}
+	if s.focused() == PaneTree && s.treeFind.active && s.treeFindKey(k, fx) {
+		return
+	}
+	if s.focused() == PaneTree && printableTreeQuery(k) && !s.noFolder && !s.scanning && s.scanErr == nil {
+		s.beginTreeFind(k, fx)
+		return
+	}
 	if s.focused() == PaneSearch && s.searchKey(k, fx) { // its fields type before shortcuts
 		return
 	}
@@ -775,7 +822,8 @@ func (s *State) key(k flatte.KeyEvent, fx flatte.Effects[State]) {
 }
 
 func (s *State) treeKey(k flatte.KeyEvent, fx flatte.Effects[State]) {
-	id := s.tree.CursorID()
+	tree := s.filesTree()
+	id := tree.CursorID()
 	switch {
 	case k.Key == flatte.KeyF2:
 		s.beginTreeRename(id)
@@ -784,12 +832,12 @@ func (s *State) treeKey(k flatte.KeyEvent, fx flatte.Effects[State]) {
 			s.confirmTreeTrash(id, fx)
 		}
 	case k.Key == flatte.KeyUp || isRune(k, 'k'):
-		s.tree.MoveUp()
+		tree.MoveUp()
 	case k.Key == flatte.KeyDown || isRune(k, 'j'):
-		s.tree.MoveDown()
+		tree.MoveDown()
 	case k.Key == flatte.KeyLeft || isRune(k, 'h'):
 		if row, ok := s.cursorRow(); ok && row.Expanded {
-			s.tree.Toggle(id)
+			tree.Toggle(id)
 		} else if parent := parentPath(id); parent != "" {
 			s.selectTreeID(parent)
 		}
@@ -803,8 +851,9 @@ func (s *State) treeKey(k flatte.KeyEvent, fx flatte.Effects[State]) {
 }
 
 func (s *State) cursorRow() (flatui.TreeRow, bool) {
-	id := s.tree.CursorID()
-	for _, r := range s.tree.VisibleRows() {
+	tree := s.filesTree()
+	id := tree.CursorID()
+	for _, r := range tree.VisibleRows() {
 		if r.ID == id {
 			return r, true
 		}
@@ -813,9 +862,20 @@ func (s *State) cursorRow() (flatui.TreeRow, bool) {
 }
 
 func (s *State) selectTreeID(id string) {
-	for i, r := range s.tree.VisibleRows() {
+	if s.treeFind.active {
+		if match := findTreeMatch(s.treeFind.matches, id); match >= 0 {
+			page := s.treeFind.cursor / treeFindPageSize
+			s.treeFind.cursor = match
+			if match/treeFindPageSize != page {
+				s.buildTreeFindPage()
+				return
+			}
+		}
+	}
+	tree := s.filesTree()
+	for i, r := range tree.VisibleRows() {
 		if r.ID == id {
-			s.tree.SelectVisible(i)
+			tree.SelectVisible(i)
 			return
 		}
 	}
@@ -850,15 +910,16 @@ const placeholderSuffix = "/\x00loading"
 // toggle expands or collapses folder id. Expanding a Pending (ignored,
 // unread) folder loads its children off the loop the first time.
 func (s *State) toggle(id string, fx flatte.Effects[State]) {
-	s.tree.Toggle(id)
-	if !s.pending[id] || s.loading[id] || !s.expanded(id) {
+	tree := s.filesTree()
+	tree.Toggle(id)
+	if !s.pending[id] || s.loading[id] || !treeExpanded(tree, id) {
 		return
 	}
 	s.loadPending(id, fx)
 }
 
 func (s *State) loadPending(id string, fx flatte.Effects[State]) {
-	if !s.pending[id] || s.loading[id] || !s.expanded(id) {
+	if !s.pending[id] || s.loading[id] || !treeExpanded(s.filesTree(), id) {
 		return
 	}
 	if s.loading == nil {
@@ -905,7 +966,11 @@ func (s *State) reloadPendingDirs(fx flatte.Effects[State]) {
 }
 
 func (s *State) expanded(id string) bool {
-	for _, r := range s.tree.VisibleRows() {
+	return treeExpanded(&s.tree, id)
+}
+
+func treeExpanded(tree *flatui.Tree, id string) bool {
+	for _, r := range tree.VisibleRows() {
 		if r.ID == id {
 			return r.Expanded
 		}
