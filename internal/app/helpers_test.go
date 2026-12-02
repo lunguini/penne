@@ -762,3 +762,10 @@ func termHeaderHandle(t *testing.T, d *flatest.Driver[State]) (int, int) {
 
 // tabRects is the active pane's shown tabs in the last layout.
 func tabRects(s *State) []layout.Rect { return s.visibleTabRects(s.pane) }
+
+// capturesFx has app's Init leave its Effects in fx, for a test that
+// calls a tick's fold as the timer would.
+func capturesFx(app *flatte.App[State], fx *flatte.Effects[State]) {
+	init := app.Init
+	app.Init = func(s *State, e flatte.Effects[State]) { *fx = e; init(s, e) }
+}

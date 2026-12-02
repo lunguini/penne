@@ -82,7 +82,14 @@ func fileSymbols(ctx context.Context, root, rev string, job changeSymbolJob, com
 }
 
 // loadChangeSymbols reads, off the loop, the paths each listed file changes.
+// A read that is out finishes: a listing that lands meanwhile (every
+// agent tool use starts one) does not restart it, or a list whose files
+// take long to read would never show them. One that lands after the list
+// changed is dropped, and the new rows read then.
 func (s *State) loadChangeSymbols(cl *changeList, fx flatte.Effects[State]) {
+	if cl.symbolsReading {
+		return
+	}
 	jobs := s.changeSymbolJobs(cl)
 	root, key, rev, rows := s.root, changesKey(cl.dir, cl.session), cl.set.Base, cl.rows
 	semCompare := s.deps.semCompare
@@ -90,6 +97,7 @@ func (s *State) loadChangeSymbols(cl *changeList, fx flatte.Effects[State]) {
 		symbols map[string][]semdiff.Symbol
 		config  map[string][]configChange
 	}
+	cl.symbolsReading = true
 	flatte.Latest(fx, "changes.symbols:"+key,
 		func(ctx context.Context) (loadedSymbols, error) {
 			out := loadedSymbols{symbols: map[string][]semdiff.Symbol{}, config: map[string][]configChange{}}
@@ -107,8 +115,16 @@ func (s *State) loadChangeSymbols(cl *changeList, fx flatte.Effects[State]) {
 			return out, ctx.Err()
 		},
 		func(s *State, loaded loadedSymbols, err error) {
-			if err != nil || s.root != root || s.changes[key] != cl || !sameRows(cl.rows, rows) {
-				return // stale: the list changed while its files were read
+			if s.root != root || s.changes[key] != cl {
+				return // the workspace changed, or the tab closed
+			}
+			cl.symbolsReading = false
+			if err != nil {
+				return
+			}
+			if !sameRows(cl.rows, rows) || cl.set.Base != rev {
+				s.loadChangeSymbols(cl, fx) // stale: the list changed while its files were read
+				return
 			}
 			cl.symbols, cl.configSymbols = loaded.symbols, loaded.config
 		})

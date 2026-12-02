@@ -61,6 +61,7 @@ type State struct {
 	editorBody            layout.Rect         // the code view's rect, from the last LayoutEvent
 	folders               []*folder           // other projects' folders in the tree
 	checking              bool                // files on disk are being looked at
+	statusReading         bool                // a git status read is out (the tick lets it land)
 	reloadCleanAfterCheck bool                // a branch was switched during that: look again
 	treeEpoch             uint64              // folder reads made before a file operation are stale
 	jumps                 map[string]place    // where files being opened are to show, by path

@@ -1,11 +1,14 @@
 package app
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
+	"github.com/lunguini/flatte"
+	"github.com/lunguini/flatte/flatest"
 	"github.com/lunguini/flatte/flatui/layout"
 	"github.com/lunguini/penne/internal/vcs"
 )
@@ -65,5 +68,49 @@ func TestParentIDs(t *testing.T) {
 		if got := parentID(id); got != want {
 			t.Errorf("parentID(%q) = %q, want %q", id, got, want)
 		}
+	}
+}
+
+// A git status read that takes longer than the tick's interval must land:
+// the next tick waits for it instead of cancelling it, as a user's refresh
+// does not.
+func TestGitStatusTickLetsAReadInFlightLand(t *testing.T) {
+	t.Parallel()
+	root := gitWorkspace(t, map[string]string{"a.txt": "a\n"}, map[string]string{"a.txt": "b\n"})
+	var fx flatte.Effects[State]
+	var s *State
+	reads := 0
+	slower := func(d *deps) {
+		d.readStatuses = func(ctx context.Context, path string) (string, map[string]vcs.FileState, error) {
+			reads++
+			if reads == 2 { // the next tick fires while this read is out
+				s.pollGitStatus(fx)
+			}
+			if reads >= 3 { // a read begun after this one sees a clean tree
+				return "", map[string]vcs.FileState{}, nil
+			}
+			return vcs.Statuses(ctx, path)
+		}
+	}
+	app := App(testState(t, root, slower))
+	s = app.State
+	capturesFx(&app, &fx)
+	d := flatest.Start(app, 120)
+	t.Cleanup(d.Close)
+	d.Settle()
+	if reads != 1 || s.gitStates["a.txt"] != vcs.FileModified {
+		t.Fatalf("first read: reads %d states %v", reads, s.gitStates)
+	}
+	s.pollGitStatus(fx)
+	d.Settle()
+	if reads != 2 || s.gitStates["a.txt"] != vcs.FileModified {
+		t.Fatalf("after a tick during a read: reads %d states %v, want the read's result kept", reads, s.gitStates)
+	}
+	// A user's refresh supersedes a read that is out, as before.
+	s.pollGitStatus(fx)
+	s.loadGitStatus(fx)
+	d.Settle()
+	if reads != 4 || s.gitStates["a.txt"] != 0 {
+		t.Fatalf("after a refresh during a read: reads %d states %v, want the refresh's result", reads, s.gitStates)
 	}
 }

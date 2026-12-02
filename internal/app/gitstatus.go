@@ -20,7 +20,18 @@ const gitStatusEvery = 3 * time.Second
 // watchGitStatus colors the tree by git status now and every few seconds.
 func (s *State) watchGitStatus(fx flatte.Effects[State]) {
 	s.loadGitStatus(fx)
-	_ = flatte.Every(fx, "git.status.watch", gitStatusEvery, func(s *State, _ time.Time) { s.loadGitStatus(fx) })
+	_ = flatte.Every(fx, "git.status.watch", gitStatusEvery, func(s *State, _ time.Time) { s.pollGitStatus(fx) })
+}
+
+// pollGitStatus is the periodic read: one lands before the next starts, so
+// a status that takes longer than the interval is not cancelled by its
+// own next tick and never lands. loadGitStatus is a user's refresh, which
+// supersedes a read that is out.
+func (s *State) pollGitStatus(fx flatte.Effects[State]) {
+	if s.statusReading {
+		return
+	}
+	s.loadGitStatus(fx)
 }
 
 // statusDirs are the folders whose working trees the tree shows: the
@@ -47,6 +58,7 @@ func (s *State) loadGitStatus(fx flatte.Effects[State]) {
 	if s.noFolder {
 		return
 	}
+	s.statusReading = true
 	root, dirs, sections := s.root, s.statusDirs(), s.sectionDirs()
 	readStatuses, readHead := s.deps.readStatuses, s.deps.readHead
 	type status struct {
@@ -75,6 +87,7 @@ func (s *State) loadGitStatus(fx flatte.Effects[State]) {
 			return out, ctx.Err()
 		},
 		func(s *State, st status, err error) {
+			s.statusReading = false
 			if err != nil || s.root != root {
 				return
 			}

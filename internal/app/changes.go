@@ -62,8 +62,9 @@ type changeList struct {
 	scroll  glide
 	// symbols are the paths each file's change touches, by row path.
 	// configSymbols adds values for config files.
-	symbols       map[string][]semdiff.Symbol
-	configSymbols map[string][]configChange
+	symbols        map[string][]semdiff.Symbol
+	configSymbols  map[string][]configChange
+	symbolsReading bool // their read is out (a listing meanwhile lets it land)
 }
 
 // changeRow is a changed file and the path its diff opens: relative to
