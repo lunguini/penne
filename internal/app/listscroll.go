@@ -4,7 +4,7 @@ import "github.com/lunguini/flatte"
 
 // listScroll is a list popup's selection and its first shown row, and how
 // both move: completion, quick fixes and the definition and reference
-// picker share it. Rows may outnumber items (a picker's group captions);
+// picker and the Find window share it. Rows may outnumber items (a picker's group captions);
 // the caller maps an item to its row.
 type listScroll struct {
 	cursor int // the selected item

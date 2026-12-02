@@ -142,6 +142,7 @@ type State struct {
 	navigationSeq   uint64
 	navigationBack  []place
 	diagnosticHover diagnosticHoverState
+	problemsShot    bool // the snapshot shows the caret line's problems
 	// splitDrag is a border between split panes held; splitRects are the
 	// split boxes' rects from the last layout, by ID.
 	splitDrag  splitDrag

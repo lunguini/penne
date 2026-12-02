@@ -12,5 +12,3 @@ files:
   - internal/app/*.go
 ignores:
   - internal/app/listscroll.go
-  # The Find window is moving onto new Flatte pieces; it adopts listScroll then.
-  - internal/app/findwindow.go

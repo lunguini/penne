@@ -1,12 +1,16 @@
 package app
 
 import (
+	"fmt"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
 	"github.com/lunguini/flatte"
 	"github.com/lunguini/flatte/flatui/kit"
+
+	"github.com/lunguini/penne/internal/search"
 )
 
 // nameList is Find Files' matches, as Files names them.
@@ -157,5 +161,32 @@ func TestFindWindowFindsFiles(t *testing.T) {
 	d.Settle()
 	if s.findWin.open || s.currentFile().path != "api/routes.go" {
 		t.Fatalf("open %v, shown %q", s.findWin.open, s.currentFile().path)
+	}
+}
+
+// The wheel over the Find window's list scrolls it (the pick stays, and
+// moving it brings it back into view); it stops at the last page.
+func TestFindWindowWheelScrollsItsList(t *testing.T) {
+	t.Parallel()
+	d, _, _ := searchWorkspace(t)
+	s := d.State()
+	d.Send(flatte.MenuEvent{ID: mFindFiles})
+	fw := &s.findWin
+	for i := range 3 * findWinRows {
+		fw.names = append(fw.names, search.File{Rel: fmt.Sprintf("file%02d.go", i)})
+	}
+	wheelOver(t, d, idFindWinNames+"0", flatte.MouseWheelDown)
+	if fw.top != wheelLines || fw.cursor != 0 {
+		t.Fatalf("after the wheel: top %d, pick %d", fw.top, fw.cursor)
+	}
+	for range 3 * findWinRows {
+		wheelOver(t, d, idFindWinNames+strconv.Itoa(fw.top), flatte.MouseWheelDown)
+	}
+	if fw.top != 2*findWinRows {
+		t.Fatalf("top %d past the last page", fw.top)
+	}
+	d.Send(key(flatte.KeyDown))
+	if fw.cursor != 1 || fw.top != 1 {
+		t.Fatalf("after ↓: pick %d, top %d", fw.cursor, fw.top)
 	}
 }

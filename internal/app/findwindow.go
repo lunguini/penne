@@ -48,14 +48,14 @@ const (
 var findWinModes = []string{"Text", "Files"}
 
 // findWindow is the window: open, its mode, its search (Text), its name
-// matches (Files), the first result row shown, and the preview.
+// matches (Files), the picked name and the first result row shown (a
+// Text search picks through its own sel), and the preview.
 type findWindow struct {
+	listScroll
 	open    bool
 	files   bool // Find Files: names, not text
 	search  searchState
 	names   []search.File
-	nameSel int
-	top     int
 	preview findPreview
 }
 
@@ -138,7 +138,7 @@ func (s *State) findWinChanged(fx flatte.Effects[State]) {
 // whose name starts with it first, then in Files' order.
 func (s *State) findNames() {
 	fw := &s.findWin
-	fw.names, fw.nameSel, fw.top = nil, 0, 0
+	fw.names, fw.cursor, fw.top = nil, 0, 0
 	q := strings.ToLower(fw.search.query.Value)
 	if q == "" {
 		return
@@ -181,11 +181,11 @@ func (s *State) followFindPreview(fx flatte.Effects[State]) {
 		s.syncFindPreview()
 		return
 	}
-	if fw.nameSel < 0 || fw.nameSel >= len(fw.names) {
+	if fw.cursor < 0 || fw.cursor >= len(fw.names) {
 		fw.preview = findPreview{}
 		return
 	}
-	f := fw.names[fw.nameSel]
+	f := fw.names[fw.cursor]
 	path := treePath(f)
 	if fw.preview.key == path {
 		return
@@ -308,10 +308,10 @@ func (s *State) findWinKey(k flatte.KeyEvent, fx flatte.Effects[State]) {
 // in Files), keeping it in the rows shown, and previews it.
 func (s *State) moveFindPick(n int, fx flatte.Effects[State]) {
 	fw := &s.findWin
-	at, count := fw.nameSel, len(fw.names)
+	var at int
 	if !fw.files {
 		sr := &fw.search
-		at, count = sr.sel, len(sr.rows)
+		at = sr.sel
 		d := 1
 		if n < 0 {
 			d, n = -1, -n
@@ -320,17 +320,11 @@ func (s *State) moveFindPick(n int, fx flatte.Effects[State]) {
 			at = sr.nextHit(at, d)
 		}
 		sr.sel = at
-	} else if count > 0 {
-		at = min(max(at+n, 0), count-1)
-		fw.nameSel = at
+	} else {
+		fw.move(n, len(fw.names))
+		at = fw.cursor
 	}
-	switch {
-	case at < fw.top:
-		fw.top = at
-	case at >= fw.top+findWinRows:
-		fw.top = at - findWinRows + 1
-	}
-	fw.top = min(max(fw.top, 0), max(count-findWinRows, 0))
+	fw.reveal(at, findWinRows)
 	s.followFindPreview(fx)
 }
 
@@ -339,10 +333,10 @@ func (s *State) moveFindPick(n int, fx flatte.Effects[State]) {
 func (s *State) openFindPick(fx flatte.Effects[State]) {
 	fw := &s.findWin
 	if fw.files {
-		if fw.nameSel < 0 || fw.nameSel >= len(fw.names) {
+		if fw.cursor < 0 || fw.cursor >= len(fw.names) {
 			return
 		}
-		path := treePath(fw.names[fw.nameSel])
+		path := treePath(fw.names[fw.cursor])
 		s.closeFindWindow()
 		s.openQuickFile(path, false, fx)
 		return
@@ -404,11 +398,7 @@ func (s *State) findWinMouse(m flatte.MouseEvent, fx flatte.Effects[State]) {
 		if fw.files {
 			count = len(fw.names)
 		}
-		d := wheelLines
-		if m.Button == flatte.MouseWheelUp {
-			d = -d
-		}
-		fw.top = min(max(fw.top+d, 0), max(count-findWinRows, 0))
+		fw.wheel(m, count, findWinRows)
 		return
 	case flatte.MouseLeft:
 	default:
@@ -440,7 +430,7 @@ func (s *State) findWinMouse(m flatte.MouseEvent, fx flatte.Effects[State]) {
 		return
 	case strings.HasPrefix(m.Target, idFindWinNames):
 		if i, err := strconv.Atoi(strings.TrimPrefix(m.Target, idFindWinNames)); err == nil && i < len(fw.names) {
-			fw.nameSel = i
+			fw.cursor = i
 			if m.Clicks >= 2 {
 				s.openFindPick(fx)
 				return
@@ -588,7 +578,7 @@ func (s *State) findNameRow(i int, g bool) kit.ListRow {
 	if dir != "" {
 		runs = append(runs, layout.Run{Text: "  " + dir, Style: subtle})
 	}
-	r := kit.ListRow{ID: idFindWinNames + strconv.Itoa(i), Runs: runs, Selected: i == fw.nameSel, Active: true, Plain: true, KeepEnd: kit.NameEnd(name)}
+	r := kit.ListRow{ID: idFindWinNames + strconv.Itoa(i), Runs: runs, Selected: i == fw.cursor, Active: true, Plain: true, KeepEnd: kit.NameEnd(name)}
 	if g {
 		r.Icon = fileIcon(f.Rel)
 	}

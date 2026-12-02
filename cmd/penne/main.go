@@ -38,6 +38,7 @@ func main() {
 	width := flag.Int("width", 0, "with -snapshot: window width (default 140, minimum 80)")
 	lsp := flag.Bool("lsp", false, "with -snapshot and -open: wait for the language server's diagnostics and semantic tokens first")
 	quickFixes := flag.Bool("quick-fixes", false, "with -snapshot, -open and -lsp: show the quick fixes at the caret")
+	problems := flag.Bool("problems", false, "with -snapshot, -open and -lsp: show the caret line's problems")
 	flag.Usage = func() {
 		fmt.Fprintln(flag.CommandLine.Output(), "usage: penne [flags] [project-dir | file]\n\nA file opens in its repository (or its folder, outside one).")
 		flag.PrintDefaults()
@@ -54,13 +55,13 @@ func main() {
 	} else if *snapshot == "" && appLaunch(currentLaunch(flag.NArg(), psn)) {
 		root, noFolder = prepareAppLaunch()
 	}
-	if err := run(root, noFolder, *tui, *snapshot, *open, *dark, *source, *softWrap, *caretLine, *lsp, *quickFixes, *outline, *width, *launcherQuery, *tabDrag, *folds); err != nil {
+	if err := run(root, noFolder, *tui, *snapshot, *open, *dark, *source, *softWrap, *caretLine, *lsp, *quickFixes, *problems, *outline, *width, *launcherQuery, *tabDrag, *folds); err != nil {
 		fmt.Fprintln(os.Stderr, "penne:", err)
 		os.Exit(1)
 	}
 }
 
-func run(root string, noFolder, tui bool, snapshot, open string, dark, source, softWrap bool, caretLine int, lsp, quickFixes, outline bool, width int, launcherQuery, tabDrag, folds string) error {
+func run(root string, noFolder, tui bool, snapshot, open string, dark, source, softWrap bool, caretLine int, lsp, quickFixes, problems, outline bool, width int, launcherQuery, tabDrag, folds string) error {
 	abs, err := filepath.Abs(root)
 	if err != nil {
 		return err
@@ -92,6 +93,9 @@ func run(root string, noFolder, tui bool, snapshot, open string, dark, source, s
 		s.ShowLive(!source)
 		if quickFixes {
 			s.QuickFixesForSnapshot()
+		}
+		if problems {
+			s.ProblemsForSnapshot()
 		}
 		if lsp {
 			ctx, cancel := context.WithTimeout(context.Background(), lspSnapshotWait)

@@ -152,3 +152,34 @@ func TestDiagnosticPopoverScrollsWhatDoesNotFit(t *testing.T) {
 		t.Fatalf("the scrolled popover:\n%s", frameText(d.Frame()))
 	}
 }
+
+// Problems that fit are shown whole: the popover's scroll is as tall as
+// they are, with no blank rows under them.
+func TestDiagnosticPopoverFitsItsProblems(t *testing.T) {
+	t.Parallel()
+	fake := lsptest.New()
+	fake.Diagnostics = func(string, int32) []protocol.Diagnostic {
+		return []protocol.Diagnostic{
+			{Range: appRange(2, 6, 2, 14), Severity: protocol.DiagnosticSeverityError, Message: protocol.String("first problem")},
+			{Range: appRange(2, 6, 2, 14), Severity: protocol.DiagnosticSeverityWarning, Message: protocol.String("second problem")},
+		}
+	}
+	d := launch(t, navigationFixture(t), withLanguageServer(fake))
+	f := openMain(t, d)
+	waitFor(t, d, "the diagnostics", func(s *State) bool { return len(f.diagnostics.items) == 2 })
+	s := d.State()
+	body := s.editorBody
+	x, y, ok := s.paneView(s.pane).cellOf(buffer.Pos{Line: 2, Col: 6})
+	if !ok {
+		t.Fatal("diagnostic line is not visible")
+	}
+	d.Send(flatte.MouseEvent{X: body.X + x, Y: body.Y + y, Target: idEditorBody, TargetRect: body, Button: flatte.MouseNone, Action: flatte.MouseMotion})
+	d.Advance(diagnosticHoverDelay)
+	d.Settle()
+	d.Frame()
+	d.Settle()
+	scroll, content := s.rects[idDiagnosticScroll], s.rects[idDiagnosticContent]
+	if scroll.H == 0 || scroll.H != content.H {
+		t.Fatalf("scroll %+v, content %+v:\n%s", scroll, content, frameText(d.Frame()))
+	}
+}

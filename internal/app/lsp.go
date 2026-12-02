@@ -491,6 +491,7 @@ func (s *State) LanguageSnapshot(ctx context.Context) error {
 	}
 	s.languageTokensNow(ctx)
 	s.quickFixesNow(ctx) // when the snapshot shows them
+	s.problemsNow()
 	return nil
 }
 

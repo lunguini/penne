@@ -87,33 +87,14 @@ func (s *State) diagnosticPopover(frameW int, g bool) []layout.Node {
 	width := pickerWidth(frameW, g)
 	// Taller than the room beside the line (above or below it, inside the
 	// border; the editor's rows, as positionPoint has them), the problems
-	// scroll.
-	room := int(max(y, float64(v.rows)-y-lineH)) - 2
-	if room > 0 && s.diagnosticRows(h.items, width.Value-4) > room {
-		children = []layout.Node{s.scrolled(layout.Scroll{
-			NodeBase: layout.NodeBase{ID: idDiagnosticScroll, W: layout.Grow(1), H: layout.Fixed(room)},
-			Child:    layout.Col{NodeBase: layout.NodeBase{ID: idDiagnosticContent}, Children: children},
-		}, h.scroll)}
-	}
+	// scroll; shorter, the Scroll is as tall as they are, as the host
+	// measures them.
+	room := max(int(max(y, float64(v.rows)-y-lineH))-2, 1)
+	children = []layout.Node{s.scrolled(layout.Scroll{
+		NodeBase: layout.NodeBase{ID: idDiagnosticScroll, W: layout.Grow(1)}, MaxH: layout.Fixed(room),
+		Child: layout.Col{NodeBase: layout.NodeBase{ID: idDiagnosticContent}, Children: children},
+	}, h.scroll)}
 	return []layout.Node{mark, kit.Popover{ID: idDiagnosticPanel, Anchor: idDiagnosticAnchor, Width: width, Children: children}.Layout()}
-}
-
-// diagnosticRows is how many rows items take in the popover, their
-// messages wrapped at width cells (a window's text is narrower, so at
-// most that).
-func (s *State) diagnosticRows(items []diagnostic, width int) int {
-	rows := 0
-	for i, item := range items {
-		rows += 2 // the heading, the space under the message
-		for _, para := range strings.Split(item.message, "\n") {
-			wrapped, _ := s.tabStops().Wrap(para, width)
-			rows += len(wrapped)
-		}
-		if i+1 < len(items) {
-			rows++ // the rule
-		}
-	}
-	return rows
 }
 
 func (s *State) hoverDiagnosticAt(m flatte.MouseEvent, fx flatte.Effects[State]) {
@@ -187,4 +168,21 @@ func (s *State) diagnosticWheel(m flatte.MouseEvent) bool {
 	}
 	s.hideDiagnosticOnKey()
 	return false
+}
+
+// ProblemsForSnapshot shows the caret line's problems in the hover, as
+// a rested pointer would (with the language server's diagnostics).
+func (s *State) ProblemsForSnapshot() { s.problemsShot = true }
+
+// problemsNow opens the hover on the caret line's problems for the
+// snapshot.
+func (s *State) problemsNow() {
+	f := s.currentFile()
+	if !s.problemsShot || !f.ready() {
+		return
+	}
+	caret := f.doc.Cursor()
+	if items := f.diagnostics.line(caret.Line); len(items) > 0 {
+		s.diagnosticHover = diagnosticHoverState{file: f.openFile, pane: s.pane, line: caret.Line, anchor: caret, items: items, popup: true}
+	}
 }
