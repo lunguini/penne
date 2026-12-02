@@ -76,6 +76,9 @@ func (s *State) watchBranches(fx flatte.Effects[State]) {
 }
 
 func (s *State) loadBranches(fx flatte.Effects[State]) {
+	if s.noFolder {
+		return
+	}
 	root := s.project()
 	if s.branchesHeld() && s.branches.workspace != "" {
 		root = s.branches.workspace

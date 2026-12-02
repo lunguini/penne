@@ -67,7 +67,9 @@ func (s *State) startRestore(terms bool, fx flatte.Effects[State]) {
 		return
 	}
 	s.restore.dir = dir
-	s.loadState(terms, fx)
+	if !s.noFolder { // nothing to read or keep until a folder opens (switchWorkspace)
+		s.loadState(terms, fx)
+	}
 	_ = flatte.Every(fx, "state.autosave", autosaveEvery, func(s *State, _ time.Time) { s.writeState(fx) })
 }
 

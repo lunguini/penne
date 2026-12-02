@@ -46,25 +46,17 @@ func TestAppLaunch(t *testing.T) {
 
 func TestAppRoot(t *testing.T) {
 	t.Parallel()
-	home, last := t.TempDir(), t.TempDir()
+	last := t.TempDir()
 	file := filepath.Join(last, "f")
 	if err := os.WriteFile(file, nil, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	for _, c := range []struct {
-		name, last, want string
-		launcher         bool
-	}{
-		{"the last workspace", last, last, false},
-		{"first launch", "", home, true},
-		{"gone", filepath.Join(last, "gone"), home, true},
-		{"a file", file, home, true},
-		{"the root folder", "/", home, true},
-		{"relative", "src", home, true},
-	} {
-		root, launcher := appRoot(c.last, home)
-		if root != c.want || launcher != c.launcher {
-			t.Errorf("%s: appRoot = %q, %v; want %q, %v", c.name, root, launcher, c.want, c.launcher)
+	if root, ok := appRoot(last); !ok || root != last {
+		t.Errorf("appRoot(the last workspace) = %q, %v", root, ok)
+	}
+	for name, last := range map[string]string{"first launch": "", "gone": filepath.Join(last, "gone"), "a file": file, "the root folder": "/", "relative": "src"} {
+		if root, ok := appRoot(last); ok {
+			t.Errorf("%s: appRoot = %q, want none", name, root)
 		}
 	}
 }

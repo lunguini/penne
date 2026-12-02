@@ -649,7 +649,7 @@ func TestLauncherShownAtLaunchListsTheScannedFiles(t *testing.T) {
 	t.Parallel()
 	root := restoreRoot(t, map[string]string{"main.go": "package main\n", "notes.md": "# Notes\n"})
 	s := testState(t, root, stateOff())
-	s.ShowLauncher()
+	s.openQuick()
 	d := flatest.Start(App(s), 120)
 	t.Cleanup(d.Close)
 	d.Settle()

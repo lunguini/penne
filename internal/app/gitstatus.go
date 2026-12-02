@@ -44,6 +44,9 @@ func (s *State) statusDirs() []string {
 // loadGitStatus reads, off the loop, each working tree's changed files and
 // keeps their states by tree ID, folders taking the strongest inside.
 func (s *State) loadGitStatus(fx flatte.Effects[State]) {
+	if s.noFolder {
+		return
+	}
 	root, dirs, sections := s.root, s.statusDirs(), s.sectionDirs()
 	readStatuses, readHead := s.deps.readStatuses, s.deps.readHead
 	type status struct {

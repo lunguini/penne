@@ -87,7 +87,11 @@ type State struct {
 	termSelecting, termBarDrag bool
 	treeRows                   int // visible tree rows, from the last LayoutEvent
 
-	scanning    bool
+	scanning bool
+	// noFolder: no folder is open yet (a launch from the app with none to
+	// reopen). Nothing is scanned, watched or kept until one opens; root is
+	// only where dialogs and terminals start.
+	noFolder    bool
 	scanRunning bool // a workspace tree scan is in flight, including manual refresh
 	scanErr     error
 	tree        flatui.Tree
@@ -185,6 +189,15 @@ func New(root string) *State {
 	return s
 }
 
+// NewWithoutFolder returns the state for a launch with no folder to open:
+// it asks for one (Open Folder) and scans nothing until then. Dialogs and
+// terminals start in dir.
+func NewWithoutFolder(dir string) *State {
+	s := New(dir)
+	s.noFolder = true
+	return s
+}
+
 // NewScanned returns the state for root with the scan and current branch
 // already applied and, when open is not empty, that file loaded — synchronously,
 // for snapshots and screenshots that render a single first frame.
@@ -210,14 +223,10 @@ func NewScanned(root, open string) *State {
 	return s
 }
 
-// ShowLauncher opens the project launcher, as at a launch from the app
-// with no project to reopen.
-func (s *State) ShowLauncher() { s.openQuick() }
-
 // ShowLauncherForSnapshot opens the launcher with query as its search text.
 // It is used by the offscreen snapshot command, which has no input loop.
 func (s *State) ShowLauncherForSnapshot(query string) {
-	s.ShowLauncher()
+	s.openQuick()
 	if query == "" {
 		return
 	}
@@ -259,9 +268,13 @@ func App(s *State) flatte.App[State] {
 		Panic:  func(s *State, p flatte.Panic, fx flatte.Effects[State]) { s.onPanic(p, fx) }}
 }
 
-// Init starts the workspace scan.
+// Init starts the workspace scan, or with no folder open asks for one.
 func Init(s *State, fx flatte.Effects[State]) {
-	s.scan(fx)
+	if s.noFolder {
+		s.openDialog(true, fx)
+	} else {
+		s.scan(fx)
+	}
 	s.loadSettings(fx)
 	s.startAgents(fx)
 	s.watchDisk(fx)

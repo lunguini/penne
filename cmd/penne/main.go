@@ -47,19 +47,19 @@ func main() {
 		fmt.Println("penne", version)
 		return
 	}
-	root, launcher := ".", false
+	root, noFolder := ".", false
 	if flag.NArg() > 0 {
 		root = flag.Arg(0)
 	} else if *snapshot == "" && appLaunch(currentLaunch(flag.NArg(), psn)) {
-		root, launcher = prepareAppLaunch()
+		root, noFolder = prepareAppLaunch()
 	}
-	if err := run(root, launcher, *tui, *snapshot, *open, *dark, *source, *softWrap, *caretLine, *lsp, *outline, *width, *launcherQuery, *tabDrag, *folds); err != nil {
+	if err := run(root, noFolder, *tui, *snapshot, *open, *dark, *source, *softWrap, *caretLine, *lsp, *outline, *width, *launcherQuery, *tabDrag, *folds); err != nil {
 		fmt.Fprintln(os.Stderr, "penne:", err)
 		os.Exit(1)
 	}
 }
 
-func run(root string, launcher, tui bool, snapshot, open string, dark, source, softWrap bool, caretLine int, lsp, outline bool, width int, launcherQuery, tabDrag, folds string) error {
+func run(root string, noFolder, tui bool, snapshot, open string, dark, source, softWrap bool, caretLine int, lsp, outline bool, width int, launcherQuery, tabDrag, folds string) error {
 	abs, err := filepath.Abs(root)
 	if err != nil {
 		return err
@@ -115,8 +115,8 @@ func run(root string, launcher, tui bool, snapshot, open string, dark, source, s
 		runOpts = append(runOpts, opts)
 	}
 	s := app.NewAt(abs)
-	if launcher {
-		s.ShowLauncher()
+	if noFolder {
+		s = app.NewWithoutFolder(abs)
 	}
 	return flatte.Run(context.Background(), app.App(s), runOpts...)
 }

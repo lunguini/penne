@@ -148,6 +148,9 @@ func (s *State) title() string {
 		}
 		return dot + tildePath(s.currentFile().path) + " — " + name
 	}
+	if s.noFolder {
+		return "Penne"
+	}
 	return name + " — Penne"
 }
 
@@ -156,6 +159,7 @@ func (s *State) title() string {
 func (s *State) header(g bool) layout.Node {
 	var info string
 	switch {
+	case s.noFolder: // nothing to report
 	case s.scanning:
 		info = "Scanning…"
 	case s.scanErr != nil:
@@ -172,7 +176,10 @@ func (s *State) header(g bool) layout.Node {
 		lead = append(lead, sp)
 	}
 	// The branch is beside the project it is of.
-	left := []layout.Node{layout.Label{NodeBase: layout.NodeBase{Tooltip: tildePath(s.project())}, Text: filepath.Base(s.project()), Style: strong, Truncate: true}}
+	var left []layout.Node
+	if !s.noFolder {
+		left = append(left, layout.Label{NodeBase: layout.NodeBase{Tooltip: tildePath(s.project())}, Text: filepath.Base(s.project()), Style: strong, Truncate: true})
+	}
 	if s.branches.info.Top != "" {
 		left = append(left, s.branchButton(g))
 	}
@@ -417,6 +424,9 @@ func (s *State) treePane(frameW int, g bool) layout.Node {
 	focused := s.focused() == PaneTree
 	var rows []layout.Node
 	switch {
+	case s.noFolder:
+		open := layout.Button{NodeBase: layout.NodeBase{ID: welcomePrefix + mOpenFolder}, Label: "Open a folder", Default: true}
+		rows = []layout.Node{emptyState("No folder open", "Open a folder to see its files.", true, open)}
 	case s.scanning:
 		rows = []layout.Node{note("Scanning…")}
 	case s.scanErr != nil:
@@ -433,7 +443,10 @@ func (s *State) treePane(frameW int, g bool) layout.Node {
 	if s.narrowed() {
 		rows = append([]layout.Node{s.narrowNote()}, rows...)
 	}
-	actions := []layout.Node{kit.Action{ID: idAddFolder, Icon: layout.IconPlus, Glyph: "+", Tooltip: "Add a folder of another project"}.Layout()}
+	var actions []layout.Node
+	if !s.noFolder {
+		actions = append(actions, kit.Action{ID: idAddFolder, Icon: layout.IconPlus, Glyph: "+", Tooltip: "Add a folder of another project"}.Layout())
+	}
 	if narrow := s.narrowAction(); narrow != nil {
 		actions = append([]layout.Node{narrow}, actions...)
 	}

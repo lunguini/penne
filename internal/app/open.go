@@ -215,6 +215,10 @@ func (s *State) switchWorkspace(root, open string, fx flatte.Effects[State]) {
 		s.cancelDiffWork(key, fx)
 	}
 	s.cancelLanguageServers() // they were started for the old root
+	// The first folder of a launch without one restores its terminals as
+	// a launch would, unless terminals were opened meanwhile.
+	terms := s.noFolder && len(s.terms.list) == 0
+	s.noFolder = false
 	s.root, s.scanning, s.scanErr = root, true, nil
 	s.treeEpoch++
 	s.resetTreeWatch()
@@ -258,7 +262,7 @@ func (s *State) switchWorkspace(root, open string, fx flatte.Effects[State]) {
 	s.restore.hidden, s.restore.rootCollapsed = nil, false
 	s.clipboardPaste = nil
 	if s.restore.dir != "" {
-		s.loadState(false, fx)
+		s.loadState(terms, fx)
 	}
 	s.focus.Select(int(PaneTree))
 	if open != "" {

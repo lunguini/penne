@@ -72,30 +72,34 @@ func currentLaunch(args int, psn bool) launch {
 }
 
 // appRoot is the folder a launch from the app opens: the workspace saved
-// last if it is still a folder, else the home folder with the project
-// launcher shown (a scan stops at workspace.DefaultMaxEntries). Never "/",
-// the cwd an app starts in.
-func appRoot(last, home string) (root string, launcher bool) {
+// last, if it is still a folder other than "/" (the cwd an app starts
+// in); ok is false otherwise.
+func appRoot(last string) (root string, ok bool) {
 	if filepath.IsAbs(last) && filepath.Clean(last) != "/" {
 		if fi, err := os.Stat(last); err == nil && fi.IsDir() {
-			return last, false
+			return last, true
 		}
 	}
-	return home, true
+	return "", false
 }
 
 // prepareAppLaunch imports the login shell's environment, before anything
 // starts a process (language servers, terminals, agents), and picks the
-// folder to open.
-func prepareAppLaunch() (root string, launcher bool) {
+// folder to open. With none (noFolder), Penne asks for one and scans
+// nothing meanwhile (no home folder walk, no privacy prompts); root is
+// then only where the dialog and terminals start.
+func prepareAppLaunch() (root string, noFolder bool) {
 	_ = shellenv.Import(shellenv.Shell()) // on failure PATH has the usual folders added
 	var last string
 	if dir, err := app.StateDir(); err == nil {
 		last = restore.LastRoot(dir)
 	}
+	if root, ok := appRoot(last); ok {
+		return root, false
+	}
 	home, err := os.UserHomeDir()
-	if err != nil || home == "" || home == "/" {
+	if err != nil || home == "" {
 		home = os.TempDir()
 	}
-	return appRoot(last, home)
+	return home, true
 }
