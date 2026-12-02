@@ -106,6 +106,19 @@ func TestFilesTreeSearchNarrowsAllFilesAndRestoresTree(t *testing.T) {
 	}
 }
 
+func TestFilesTreeSearchUsesRebuildSnapshot(t *testing.T) {
+	t.Parallel()
+	d, _ := treeFindWorkspace(t)
+	s := d.State()
+	s.ignored["docs/implement.md"] = true // only the next rebuild may change the search scope
+	s.focus.Select(int(PaneTree))
+	typeText(d, "im")
+	d.Settle()
+	if !slices.ContainsFunc(s.treeFind.matches, func(m treeFindMatch) bool { return m.id == "docs/implement.md" }) {
+		t.Fatalf("search read the mutable tree maps: %+v", s.treeFind.matches)
+	}
+}
+
 func TestFilesTreeSearchBackspaceClearsAndMouseStillOpens(t *testing.T) {
 	t.Parallel()
 	d, _ := treeFindWorkspace(t)
@@ -159,6 +172,7 @@ func TestFilesTreeSearchScansLargeTree(t *testing.T) {
 	}
 	s.treeSource[files-1] = flatui.TreeNode{ID: "needle.go", Label: "needle.go"}
 	s.dirs, s.ignored = map[string]bool{}, map[string]bool{}
+	s.treeFindData = treeFindSnapshot{source: s.treeSource, dirs: s.dirs, ignored: s.ignored}
 	s.tree.SetNodes(s.treeSource)
 	s.focus.Select(int(PaneTree))
 

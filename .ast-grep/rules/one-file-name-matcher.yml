@@ -1,0 +1,10 @@
+id: one-file-name-matcher
+language: go
+severity: error
+message: Use the shared nameMatcher for tree search and Find Files.
+rule:
+  any:
+    - pattern: strings.Contains(strings.ToLower(baseName($PATH)), $QUERY)
+    - pattern: strings.HasPrefix(strings.ToLower(baseName($PATH)), $QUERY)
+files:
+  - internal/app/findwindow.go

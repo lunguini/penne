@@ -5,6 +5,7 @@ package app
 import (
 	"context"
 	"errors"
+	"maps"
 	"math"
 	"path/filepath"
 	"strconv"
@@ -93,24 +94,25 @@ type State struct {
 	// noFolder: no folder is open yet (a launch from the app with none to
 	// reopen). Nothing is scanned, watched or kept until one opens; root is
 	// only where dialogs and terminals start.
-	noFolder    bool
-	scanRunning bool // a workspace tree scan is in flight, including manual refresh
-	scanErr     error
-	tree        flatui.Tree
-	treeSource  []flatui.TreeNode // canonical Files data before agent narrowing
-	treeFind    treeFindState
-	entries     workspace.Entry          // scanned tree: the source the tree widget is built from
-	dirs        map[string]bool          // tree IDs that are directories
-	expandable  map[string]bool          // tree directories with children
-	ignored     map[string]bool          // tree IDs gitignore rules exclude (shown dimmed)
-	repos       map[string]bool          // tree IDs that are the top of a git repository
-	gitStates   map[string]vcs.FileState // tree IDs changed in git, folders the strongest inside
-	sections    map[string]sectionInfo   // each Files section's branch and changed files, by its tree ID
-	pending     map[string]bool          // ignored folders whose children are not read yet
-	loading     map[string]bool          // pending folders being read now
-	fileCount   int
-	truncated   bool
-	treeWatch   treeWatchState
+	noFolder     bool
+	scanRunning  bool // a workspace tree scan is in flight, including manual refresh
+	scanErr      error
+	tree         flatui.Tree
+	treeSource   []flatui.TreeNode // canonical Files data before agent narrowing
+	treeFindData treeFindSnapshot
+	treeFind     treeFindState
+	entries      workspace.Entry          // scanned tree: the source the tree widget is built from
+	dirs         map[string]bool          // tree IDs that are directories
+	expandable   map[string]bool          // tree directories with children
+	ignored      map[string]bool          // tree IDs gitignore rules exclude (shown dimmed)
+	repos        map[string]bool          // tree IDs that are the top of a git repository
+	gitStates    map[string]vcs.FileState // tree IDs changed in git, folders the strongest inside
+	sections     map[string]sectionInfo   // each Files section's branch and changed files, by its tree ID
+	pending      map[string]bool          // ignored folders whose children are not read yet
+	loading      map[string]bool          // pending folders being read now
+	fileCount    int
+	truncated    bool
+	treeWatch    treeWatchState
 
 	files             map[string]*openFile   // every open file by path, so edits survive switching
 	wraps             *wrapCache             // wrapped lines' rows (soft wrap), shared by every pane
@@ -340,6 +342,19 @@ func (s *State) rebuildTree() {
 	s.repos = map[string]bool{}
 	s.tree.SetSticky(true) // a scrolled file's folders stay at the top
 	s.treeSource = s.rootNodes()
+	var allowed map[string]bool
+	if s.narrowed() {
+		allowed = maps.Clone(s.touchMarks().mine)
+		if allowed == nil {
+			allowed = map[string]bool{}
+		}
+	}
+	s.treeFindData = treeFindSnapshot{
+		source:  s.treeSource,
+		dirs:    maps.Clone(s.dirs),
+		ignored: maps.Clone(s.ignored),
+		allowed: allowed,
+	}
 	s.tree.SetNodes(s.narrowNodes(s.treeSource))
 	if cursor != "" {
 		for i, row := range s.tree.VisibleRows() {

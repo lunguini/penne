@@ -139,12 +139,12 @@ func (s *State) findWinChanged(fx flatte.Effects[State]) {
 func (s *State) findNames() {
 	fw := &s.findWin
 	fw.names, fw.cursor, fw.top = nil, 0, 0
-	q := strings.ToLower(fw.search.query.Value)
-	if q == "" {
+	matcher := newNameMatcher(fw.search.query.Value)
+	if len(matcher) == 0 {
 		return
 	}
 	for _, f := range s.searchFiles() {
-		if strings.Contains(strings.ToLower(baseName(f.Rel)), q) {
+		if _, _, ok := matcher.find(baseName(f.Rel)); ok {
 			f.Text = nil
 			fw.names = append(fw.names, f)
 			if len(fw.names) == s.deps.searchLimit {
@@ -153,7 +153,7 @@ func (s *State) findNames() {
 		}
 	}
 	slices.SortStableFunc(fw.names, func(a, b search.File) int {
-		pa, pb := strings.HasPrefix(strings.ToLower(baseName(a.Rel)), q), strings.HasPrefix(strings.ToLower(baseName(b.Rel)), q)
+		pa, pb := matcher.prefix(baseName(a.Rel)), matcher.prefix(baseName(b.Rel))
 		switch {
 		case pa == pb:
 			return 0

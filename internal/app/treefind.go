@@ -2,7 +2,6 @@ package app
 
 import (
 	"context"
-	"maps"
 	"slices"
 	"strconv"
 	"strings"
@@ -39,6 +38,12 @@ type treeFindState struct {
 type treeFindMatch struct {
 	id, label string
 	parents   []flatui.TreeNode // folder IDs and labels from the tree root
+}
+
+type treeFindSnapshot struct {
+	source        []flatui.TreeNode
+	dirs, ignored map[string]bool
+	allowed       map[string]bool
 }
 
 type treeFindBranch struct {
@@ -114,15 +119,7 @@ func (s *State) refreshTreeFind(fx flatte.Effects[State]) {
 	generation := t.generation
 	t.pending, t.dirty = true, false
 	query := t.query.Value
-	source := s.treeSource // immutable until rebuildTree replaces the slice
-	dirs, ignored := maps.Clone(s.dirs), maps.Clone(s.ignored)
-	var allowed map[string]bool
-	if s.narrowed() {
-		allowed = maps.Clone(s.touchMarks().mine)
-		if allowed == nil {
-			allowed = map[string]bool{}
-		}
-	}
+	snapshot := s.treeFindData // immutable until rebuildTree replaces it
 	selected := ""
 	if t.cursor >= 0 && t.cursor < len(t.matches) {
 		selected = t.matches[t.cursor].id
@@ -132,7 +129,7 @@ func (s *State) refreshTreeFind(fx flatte.Effects[State]) {
 	}
 	flatte.Latest(fx, "tree.find",
 		func(ctx context.Context) ([]treeFindMatch, error) {
-			return findTreeMatches(ctx, source, dirs, ignored, allowed, query)
+			return findTreeMatches(ctx, snapshot.source, snapshot.dirs, snapshot.ignored, snapshot.allowed, query)
 		},
 		func(s *State, result []treeFindMatch, err error) {
 			t := &s.treeFind
@@ -184,7 +181,7 @@ func (s *State) buildTreeFindPage() {
 }
 
 func findTreeMatches(ctx context.Context, nodes []flatui.TreeNode, dirs, ignored, allowed map[string]bool, query string) ([]treeFindMatch, error) {
-	needle := foldTreeFindRunes(query)
+	matcher := newNameMatcher(query)
 	var matches []treeFindMatch
 	var parents []flatui.TreeNode
 	visited := 0
@@ -211,7 +208,7 @@ func findTreeMatches(ctx context.Context, nodes []flatui.TreeNode, dirs, ignored
 			if strings.HasSuffix(n.ID, placeholderSuffix) {
 				continue
 			}
-			if _, _, ok := treeFindRangeRunes(n.Label, needle); ok {
+			if _, _, ok := matcher.find(n.Label); ok {
 				matches = append(matches, treeFindMatch{id: n.ID, label: n.Label, parents: slices.Clone(parents)})
 			}
 		}
@@ -308,24 +305,26 @@ func pruneTreeNodes(nodes []flatui.TreeNode, keep, allowed map[string]bool) []fl
 }
 
 func treeFindRange(name, query string) (from, to int, ok bool) {
-	return treeFindRangeRunes(name, foldTreeFindRunes(query))
+	return newNameMatcher(query).find(name)
 }
 
-func foldTreeFindRunes(query string) []rune {
-	runes := []rune(query)
-	for i := range runes {
-		runes[i] = unicode.ToLower(runes[i])
+type nameMatcher []rune
+
+func newNameMatcher(query string) nameMatcher {
+	folded := []rune(query)
+	for i := range folded {
+		folded[i] = unicode.ToLower(folded[i])
 	}
-	return runes
+	return nameMatcher(folded)
 }
 
-func treeFindRangeRunes(name string, query []rune) (from, to int, ok bool) {
-	if len(query) == 0 || len(query) > len(name) {
+func (m nameMatcher) find(name string) (from, to int, ok bool) {
+	if len(m) == 0 || len(m) > len(name) {
 		return 0, 0, false
 	}
 	for byteAt, runeAt := 0, 0; byteAt < len(name); runeAt++ {
 		matched, next := true, byteAt
-		for _, want := range query {
+		for _, want := range m {
 			if next >= len(name) {
 				matched = false
 				break
@@ -338,12 +337,17 @@ func treeFindRangeRunes(name string, query []rune) (from, to int, ok bool) {
 			next += size
 		}
 		if matched {
-			return runeAt, runeAt + len(query), true
+			return runeAt, runeAt + len(m), true
 		}
 		_, size := utf8.DecodeRuneInString(name[byteAt:])
 		byteAt += size
 	}
 	return 0, 0, false
+}
+
+func (m nameMatcher) prefix(name string) bool {
+	from, _, ok := m.find(name)
+	return ok && from == 0
 }
 
 func treeFindRuns(name string, from, to int) []layout.Run {

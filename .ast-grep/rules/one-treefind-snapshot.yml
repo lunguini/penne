@@ -1,0 +1,17 @@
+id: one-treefind-snapshot
+language: go
+severity: error
+message: Snapshot Files tree filters in rebuildTree instead of cloning maps on each query.
+rule:
+  kind: call_expression
+  has:
+    kind: selector_expression
+    all:
+      - has:
+          kind: identifier
+          regex: ^maps$
+      - has:
+          kind: field_identifier
+          regex: ^Clone$
+files:
+  - internal/app/treefind.go
