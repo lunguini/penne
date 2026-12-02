@@ -979,10 +979,10 @@ func (s *State) settingsLayout(g, compact bool) layout.Node {
 		bySection[head] = append(bySection[head], row(d))
 	}
 	for _, head := range order {
-		sections = append(sections, kit.Section{Title: head, Children: bySection[head], Card: true}.Layout())
+		sections = append(sections, kit.Section{Title: head, Children: bySection[head], Card: true, Gutter: true}.Layout())
 	}
 	if tree {
-		sections = append(sections, kit.Section{Title: shortcutsSectionName, Children: []layout.Node{s.shortcutTree()}, Card: true}.Layout())
+		sections = append(sections, kit.Section{Title: shortcutsSectionName, Children: []layout.Node{kit.WithGutter(s.shortcutTree())}, Card: true, Gutter: true}.Layout())
 	}
 	if len(sections) == 0 {
 		sections = append(sections, layout.Label{NodeBase: layout.NodeBase{PadLeft: 1}, Text: "No settings match “" + strings.TrimSpace(st.query.Value) + "”", Style: subtle})
