@@ -214,6 +214,39 @@ func TestEditingKeys(t *testing.T) {
 	}
 }
 
+func TestEscapeFromEditorWhenFilesAreHidden(t *testing.T) {
+	t.Parallel()
+	d, _ := editing(t, "README.md")
+	s := d.State()
+	d.Send(cmdKey('e', flatte.ModShift))
+	if !s.hideTree {
+		t.Fatal("⌘⇧E did not hide Files")
+	}
+	d.Send(key(flatte.KeyEscape))
+	if s.focused() != PaneEditor {
+		t.Fatalf("Escape focused %v while Files were hidden", s.focused())
+	}
+	typeText(d, "x")
+	if got := s.currentFile().doc.Line(0); got != "x# Demo" {
+		t.Fatalf("typing after Escape = %q", got)
+	}
+}
+
+func TestEscapeFromPageWhenFilesAreHidden(t *testing.T) {
+	t.Parallel()
+	d, _ := editing(t, "README.md")
+	s := d.State()
+	d.Send(cmdKey('e', flatte.ModShift))
+	d.Send(cmdKey(','))
+	if !s.hideTree || s.currentFile().ready() {
+		t.Fatalf("setup: hidden Files %v, ready file %v", s.hideTree, s.currentFile().ready())
+	}
+	d.Send(key(flatte.KeyEscape))
+	if s.focused() != PaneEditor {
+		t.Fatalf("Escape from page focused %v while Files were hidden", s.focused())
+	}
+}
+
 func TestCommandArrowsAndDeleteToLineEnd(t *testing.T) {
 	t.Parallel()
 	d, _ := editing(t, "cmd/demo/main.go")

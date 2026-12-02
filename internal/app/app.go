@@ -802,6 +802,9 @@ func (s *State) key(k flatte.KeyEvent, fx flatte.Effects[State]) {
 			default:
 				s.focus.Select(int(PaneTree))
 			}
+			if s.focused() == PaneTree {
+				s.leaveHidden()
+			}
 			return
 		}
 		if s.editorKey(k, fx) {
