@@ -143,10 +143,9 @@ func NewService(server Server, root string, factory Factory) *Service {
 	}
 }
 
-// Sync hands over the document's text at version (versions only grow).
-// The first Sync of a document opens it; a later one with the same version
-// does nothing; bursts of edits coalesce to the latest snapshot, and the
-// server is told the one change from what it last had.
+// Sync hands over the document's text at version. The first Sync opens it;
+// a version no greater than the server's last one reopens it; bursts of
+// increasing versions coalesce to the latest snapshot and one change.
 func (s *Service) Sync(uri, language string, text buffer.Text, version int32) {
 	s.mu.Lock()
 	d := s.docs[uri]
@@ -353,6 +352,15 @@ func (s *Service) flush(ctx context.Context, c *client, opened map[string]*synce
 				return err
 			}
 			opened[d.uri] = &syncedDocument{language: d.language, text: d.text, version: d.version}
+			s.markSynced(d.uri, d.version)
+		} else if d.version <= old.version {
+			if err := c.didClose(ctx, d.uri); err != nil {
+				return err
+			}
+			if err := c.didOpen(ctx, d.uri, d.language, d.text.String(), d.version); err != nil {
+				return err
+			}
+			old.language, old.text, old.version = d.language, d.text, d.version
 			s.markSynced(d.uri, d.version)
 		} else if old.version != d.version {
 			if c.incremental {

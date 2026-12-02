@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"go.lsp.dev/jsonrpc2"
 	"go.lsp.dev/protocol"
 	"go.lsp.dev/uri"
 
@@ -356,6 +357,55 @@ func TestServiceSyncsDocumentsOverPipes(t *testing.T) {
 	fake.WaitFor(t, "textDocument/didSave", 1)
 	service.Close(fileURI)
 	fake.WaitFor(t, "textDocument/didClose", 1)
+}
+
+func TestServiceReopensWhenDocumentVersionDecreases(t *testing.T) {
+	t.Parallel()
+	fake := lsptest.New()
+	root := t.TempDir()
+	proc, err := fake.Start("fake", nil, root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := newClient(jsonrpc2.NewStream(proc), root, nil, nil)
+	t.Cleanup(func() {
+		c.close()
+		_ = proc.Kill()
+	})
+	if err := c.initialize(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+
+	fileURI := string(uri.File(filepath.Join(root, "main.go")))
+	oldText := buffer.New([]string{"old"})
+	if err := c.didOpen(t.Context(), fileURI, "go", oldText.String(), 4); err != nil {
+		t.Fatal(err)
+	}
+	fake.WaitFor(t, "textDocument/didOpen", 1)
+
+	service := NewService(Server{Command: "fake"}, root, nil)
+	service.Close(fileURI)
+	service.Sync(fileURI, "go", buffer.New([]string{"new"}), 1)
+	if err := service.flush(t.Context(), c, map[string]*syncedDocument{
+		fileURI: {language: "go", text: oldText, version: 4},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	testwait.Until(t, "the reopened document notification", func() bool {
+		return len(fake.Messages("textDocument/didClose"))+len(fake.Messages("textDocument/didChange")) > 0
+	})
+	if got := fake.Messages("textDocument/didClose"); len(got) != 1 {
+		t.Fatalf("didClose notifications = %d, want one before reopening; didChange=%d", len(got), len(fake.Messages("textDocument/didChange")))
+	}
+	opened := fake.WaitFor(t, "textDocument/didOpen", 2)
+	var params protocol.DidOpenTextDocumentParams
+	decode(t, opened, &params)
+	if params.TextDocument.Version != 1 || params.TextDocument.Text != "new" {
+		t.Fatalf("reopened document = version %d text %q, want version 1 with new text", params.TextDocument.Version, params.TextDocument.Text)
+	}
+	if got := fake.Messages("textDocument/didChange"); len(got) != 0 {
+		t.Fatalf("a reopened document was sent a lower-version didChange: %s", got[0].Params)
+	}
 }
 
 func TestServiceFullTextSyncForServerWithoutIncrementalSync(t *testing.T) {
