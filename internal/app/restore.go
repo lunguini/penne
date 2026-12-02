@@ -438,7 +438,7 @@ func (s *State) applyState(w restore.Workspace, terms bool, fx flatte.Effects[St
 				}
 				view := saved.View
 				paneMap[i] = len(s.panes)
-				pane := paneState{viewID: len(s.panes) + 1, tabs: tabs, shown: shown, scroll: saved.View.Scroll, restored: &view}
+				pane := paneState{viewID: len(s.panes) + 1, tabs: tabs, shown: shown, viewPos: viewPos{scroll: saved.View.Scroll}, restored: &view}
 				if h := saved.Hidden - 1; h >= 0 && h < len(terminalRefs) && slices.ContainsFunc(tabs, func(tab paneTab) bool { return tab.terminal == terminalRefs[h] }) {
 					pane.hidden = terminalRefs[h] // shown again with the terminals
 				}

@@ -286,3 +286,38 @@ func TestTheFolderTakesWhatTheTabsLeave(t *testing.T) {
 		}
 	}
 }
+
+// TestTabKeepsItsScroll: each tab shows its file where it was left, and
+// a tab shown for the first time in a pane shows its caret.
+func TestTabKeepsItsScroll(t *testing.T) {
+	t.Parallel()
+	root := restoreRoot(t, map[string]string{"a.txt": numbered(60, nil), "b.txt": numbered(60, nil)})
+	d := launch(t, root)
+	s := d.State()
+	openAll(t, d, "a.txt", "b.txt")
+	showTab := func(i int) {
+		t.Helper()
+		r, ok := tabRectAt(s, s.pane, i)
+		if !ok {
+			t.Fatalf("no tab %d", i)
+		}
+		clickXY(d, r.X+1, r.Y)
+	}
+	showTab(0)
+	for range 3 {
+		d.Send(key(flatte.KeyPageDown))
+		d.Settle()
+	}
+	aTop, aLine := s.currentFile().scroll, s.currentFile().doc.Cursor().Line
+	if aTop == 0 {
+		t.Fatal("PageDown did not scroll")
+	}
+	showTab(1)
+	if f := s.currentFile(); f.path != "b.txt" || f.scroll != 0 {
+		t.Fatalf("b.txt (%q) shown from line %d: its caret on line %d is off screen", f.path, f.scroll, f.doc.Cursor().Line)
+	}
+	showTab(0)
+	if f := s.currentFile(); f.path != "a.txt" || f.scroll != aTop || f.doc.Cursor().Line != aLine {
+		t.Fatalf("back on a.txt: %q from line %d, caret %d; want line %d, caret %d", f.path, f.scroll, f.doc.Cursor().Line, aTop, aLine)
+	}
+}

@@ -22,13 +22,13 @@ const panePrefix = "pane"
 
 // paneState owns one pane's tabs and editor view state.
 type paneState struct {
-	viewID      int
-	tabs        []paneTab
-	shown       int
-	scroll      int
-	frac        float64
-	left        int
-	col         int // the top row's byte in the top line (soft wrap)
+	viewID int
+	tabs   []paneTab
+	shown  int
+	viewPos
+	// posOf is the file tab viewPos stands in ("" for none yet): the
+	// tab's own until another one shows (placeShown).
+	posOf       string
 	acrossWheel float64
 	stepWheel   float64
 
@@ -38,6 +38,15 @@ type paneState struct {
 	// (a pane of files and terminals turns to a file then); showing
 	// terminals again brings it back.
 	hidden *terminal
+}
+
+// viewPos is where a pane's code view stands in a file. A file tab keeps
+// its own while another tab of the pane shows.
+type viewPos struct {
+	scroll int
+	frac   float64
+	left   int
+	col    int // the top row's byte in the top line (soft wrap)
 }
 
 type paneFileView struct {
@@ -238,6 +247,7 @@ func (s *State) setCurrentFile(f *openFile) {
 	oldPath := p.shownPath()
 	if f.path == "" {
 		p.shown = -1
+		s.placeShown(s.pane)
 		s.lastEditorView = p.viewID
 		s.lastEditorPath = ""
 		return
@@ -258,8 +268,49 @@ func (s *State) setCurrentFile(f *openFile) {
 		}
 		s.ensurePaneView(p, f)
 	}
+	s.placeShown(s.pane)
 	if f.ready() && oldPath != f.path {
 		f.doc.Checkpoint()
+	}
+}
+
+// placeShown keeps pane i's view position with its tabs: when the file tab
+// it shows is not the one the position stands in, that tab keeps it and
+// the shown one gets its own back, or (shown for the first time) the top,
+// scrolled to its caret in the active pane. Every switch of tab goes
+// through here, at once or at the end of the event.
+func (s *State) placeShown(i int) {
+	if i < 0 || i >= len(s.panes) {
+		return
+	}
+	p := &s.panes[i]
+	if p.terminal() != nil {
+		return // the file behind it keeps the position
+	}
+	path := p.shownPath()
+	if path == p.posOf {
+		return
+	}
+	if j := slices.IndexFunc(p.tabs, func(tab paneTab) bool { return tab.terminal == nil && tab.path == p.posOf }); j >= 0 && p.posOf != "" {
+		pos := p.viewPos
+		p.tabs[j].pos = &pos
+	}
+	fresh := p.posOf != "" || path == ""
+	p.posOf = path
+	p.acrossWheel, p.stepWheel = 0, 0
+	if t := p.shownTabRef(); t != nil && t.pos != nil {
+		p.viewPos, t.pos = *t.pos, nil
+		if v := s.paneView(i); v.file.ready() {
+			v.clampScroll()
+		}
+		return
+	}
+	if !fresh {
+		return // the pane's first file: the position is its own (a restored one, say)
+	}
+	p.viewPos = viewPos{}
+	if i == s.pane {
+		s.ensureVisible()
 	}
 }
 
@@ -664,6 +715,9 @@ func paneFile(path string) *openFile {
 // loading: one that came back from a session, or became a pane's through
 // a dropped tab or a closed one.
 func (s *State) loadPanes(fx flatte.Effects[State]) {
+	for i := range s.panes {
+		s.placeShown(i) // a tab shown without setCurrentFile (a terminal hidden, a tab dropped)
+	}
 	paths := make([]string, 0, len(s.panes))
 	for _, v := range s.panes {
 		if v.terminal() == nil {

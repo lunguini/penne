@@ -28,6 +28,9 @@ type paneTab struct {
 	// live shows a Markdown file (isMarkdown) as it renders while it is
 	// edited, instead of as plain source.
 	live bool
+	// pos is where the pane's view stood in the file when another tab
+	// was shown (placeShown).
+	pos *viewPos
 }
 
 // tabIndex is path's tab, or -1.
