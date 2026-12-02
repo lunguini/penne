@@ -1,6 +1,8 @@
 package app
 
 import (
+	"slices"
+
 	"github.com/lunguini/flatte"
 	"github.com/lunguini/flatte/flatui"
 
@@ -342,8 +344,10 @@ func (s *State) menu(id string, fx flatte.Effects[State]) {
 		s.openDialog(true, fx)
 	case mAddFolder:
 		s.addFolderDialog(fx)
-	case mCloseTab: // ⌘W: the terminal when it has focus, else the tab
-		if s.focused() == PaneTerminal {
+	case mCloseTab: // ⌘W: the active pane's shown tab, whatever has focus
+		if tm := s.activePane().terminal(); tm != nil {
+			s.requestCloseTerminal(slices.Index(s.terms.list, tm), fx)
+		} else if s.focused() == PaneTerminal {
 			s.requestCloseTerminal(s.terms.cur, fx)
 		} else {
 			s.requestCloseTab(s.tabIndex(s.currentFile().path), fx)

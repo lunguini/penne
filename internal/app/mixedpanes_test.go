@@ -279,3 +279,26 @@ func TestRestoredTerminalIsPlacedOnce(t *testing.T) {
 		t.Fatalf("second pane kept the terminal again: %+v", second)
 	}
 }
+
+// TestCloseTabClosesTheShownTerminalWhateverHasFocus: ⌘W closes what the
+// active pane shows, not the file tab behind its terminal.
+func TestCloseTabClosesTheShownTerminalWhateverHasFocus(t *testing.T) {
+	t.Parallel()
+	d, tm := mixedPane(t) // README.md and a terminal in one pane
+	s := d.State()
+	tab, _ := terminalTabRect(s, tm)
+	d.Send(flatte.MouseEvent{X: tab.X + tab.W/2, Y: tab.Y, Button: flatte.MouseLeft, Action: flatte.MousePress})
+	d.Settle()
+	if s.activePane().terminal() != tm {
+		t.Fatal("the terminal tab did not show")
+	}
+	s.focus.Select(int(PaneTree)) // the user went to Files
+	d.Send(flatte.MenuEvent{ID: mCloseTab})
+	d.Settle()
+	if s.tabIndex("README.md") < 0 {
+		t.Fatal("⌘W closed README.md, hidden behind the terminal")
+	}
+	if slices.Contains(s.terms.list, tm) {
+		t.Fatal("⌘W left the shown terminal open")
+	}
+}
