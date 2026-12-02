@@ -433,3 +433,31 @@ func TestSelectNextMatchFromALinesEnd(t *testing.T) {
 		t.Fatal("found a second line break where there is none")
 	}
 }
+
+// ReplaceEach replaces at each cursor and adds the extra edits, one undo
+// step, each cursor after its own text.
+func TestReplaceEachIsOneStep(t *testing.T) {
+	d := multi("x\nfo a\nfo b\nzz fo", buffer.Pos{Line: 1, Col: 2}, buffer.Pos{Line: 2, Col: 2}, buffer.Pos{Line: 3, Col: 5})
+	d.Insert("o") // a typing run the completion does not join
+	own := []Replacement{
+		{From: buffer.Pos{Line: 1, Col: 0}, To: buffer.Pos{Line: 1, Col: 3}, Text: "foobar"},
+		{From: buffer.Pos{Line: 2, Col: 0}, To: buffer.Pos{Line: 2, Col: 3}, Text: "foobar"},
+		{From: buffer.Pos{Line: 3, Col: 6}, To: buffer.Pos{Line: 3, Col: 6}}, // left as it is
+	}
+	extra := []Replacement{{From: buffer.Pos{}, To: buffer.Pos{}, Text: "import\n"}}
+	e := d.ReplaceEach(own, extra)
+	if got := d.Text().String(); got != "import\nx\nfoobar a\nfoobar b\nzz foo" {
+		t.Fatalf("text %q", got)
+	}
+	if e.From != 0 || e.To != 2 || e.Lines != 4 {
+		t.Fatalf("edit %+v", e)
+	}
+	want := []buffer.Pos{{Line: 2, Col: 6}, {Line: 3, Col: 6}, {Line: 4, Col: 6}}
+	if got := cursors(d); !slices.Equal(got, want) {
+		t.Fatalf("cursors %v, want %v", got, want)
+	}
+	d.Undo()
+	if got := d.Text().String(); got != "x\nfoo a\nfoo b\nzz foo" {
+		t.Fatalf("one undo: %q", got)
+	}
+}

@@ -33,6 +33,7 @@ const (
 	mFindNext          = "edit.findNext"
 	mFindPrev          = "edit.findPrev"
 	mNextMatch         = "edit.addNext"
+	mSuggest           = "edit.suggest"
 	mFold              = "edit.fold"
 	mUnfold            = "edit.unfold"
 	mFoldAll           = "edit.foldAll"
@@ -129,6 +130,7 @@ var commands = []command{
 	{id: mFindNext, label: "Find Next", keys: []string{"cmd+g", "ctrl+g", "f3"}},
 	{id: mFindPrev, label: "Find Previous", keys: []string{"cmd+shift+g", "ctrl+shift+g", "shift+f3"}},
 	{id: mNextMatch, label: "Add Next Occurrence", keys: []string{"alt+j"}},
+	{id: mSuggest, label: "Trigger Suggestion", keys: []string{"ctrl+space"}, scope: inEditor},
 	{id: mFold, label: "Fold", keys: []string{"cmd+alt+[", "ctrl+alt+["}, scope: inEditor},
 	{id: mUnfold, label: "Unfold", keys: []string{"cmd+alt+]", "ctrl+alt+]"}, scope: inEditor},
 	{id: mFoldAll, label: "Fold All", scope: inEditor},

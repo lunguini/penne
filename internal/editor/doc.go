@@ -553,6 +553,7 @@ type change struct {
 	from, to buffer.Pos
 	s        string
 	noop     bool // keep the selection's place, change nothing
+	extra    bool // owns no selection (ReplaceEach's extra)
 }
 
 // apply performs one change per selection as a single undo step (g
@@ -619,7 +620,13 @@ func (d *View) apply(cs []change, g group) Edit {
 	d.version, d.nextID = d.nextID, d.nextID+1
 	d.adjustViews(edits, d.viewID)
 	d.adjustFolds(edits, false)
-	if len(cs) == len(d.sels) {
+	own := len(cs)
+	for _, c := range cs {
+		if c.extra {
+			own--
+		}
+	}
+	if own == len(d.sels) { // the extra changes come after the selections' own
 		for i := range d.sels {
 			d.sels[i] = caret(ends[i])
 		}
@@ -784,6 +791,35 @@ func (d *View) Insert(s string) Edit {
 		return change{from: from, to: to, s: text}
 	})
 	return d.apply(cs, g)
+}
+
+// Replacement replaces [From, To) with Text.
+type Replacement struct {
+	From, To buffer.Pos
+	Text     string
+}
+
+// ReplaceEach applies own, one replacement per selection in Sels order
+// (an empty one, From == To and no Text, leaves its selection a caret
+// where it is), then extra, which belong to no selection, as one undo
+// step. Each selection becomes a caret after its own replacement's text.
+// A completion accepted at every cursor, with an import added, is one.
+func (d *View) ReplaceEach(own, extra []Replacement) Edit {
+	if len(own) != len(d.sels) {
+		panic("editor: ReplaceEach needs one replacement per selection")
+	}
+	i := 0
+	cs, _ := d.each(func(Sel) change {
+		r := own[i]
+		i++
+		return change{from: r.From, to: r.To, s: r.Text}
+	})
+	for _, r := range extra {
+		if r.From != r.To || r.Text != "" {
+			cs = append(cs, change{from: r.From, to: r.To, s: r.Text, extra: true})
+		}
+	}
+	return d.apply(cs, groupNone)
 }
 
 // InsertSpacesToTab replaces each selection with spaces up to the next

@@ -149,6 +149,7 @@ type State struct {
 	hoverCode      codeHover     // the code under the pointer: its problem shows in the status bar
 	find           findState
 	quick          quickOpen
+	completion     completion // the suggestions popup (completion.go)
 	projectSymbols projectSymbolIndex
 	outline        outlineState
 	language       languagePicker
@@ -386,6 +387,7 @@ func Handle(s *State, ev flatte.Event, fx flatte.Effects[State]) {
 	defer s.syncLanguage(fx)                                    // the language servers' documents follow the tabs and their text
 	defer s.loadPanes(fx)                                       // every pane's file loads, however it came to show
 	defer s.syncOutline(fx)                                     // the outline uses the file's symbols
+	defer s.followCompletion(fx)                                // the suggestions follow the word typed, or close
 	defer s.syncTermPalette()                                   // terminals take the theme however it changed
 	switch e := ev.(type) {
 	case flatte.AppearanceEvent:
@@ -677,6 +679,9 @@ func (s *State) key(k flatte.KeyEvent, fx flatte.Effects[State]) {
 	if s.focused() == PaneSearch && s.searchKey(k, fx) { // its fields type before shortcuts
 		return
 	}
+	if s.focused() == PaneEditor && s.completionKey(k, fx) { // the popup's keys before the commands' (⌃P, ⌃N)
+		return
+	}
 	if s.renameKey(k, fx) || s.shortcut(k, fx) {
 		return
 	}
@@ -710,6 +715,7 @@ func (s *State) key(k flatte.KeyEvent, fx flatte.Effects[State]) {
 			return
 		}
 		if s.editorKey(k, fx) {
+			s.typedForCompletion(k, fx)
 			return
 		}
 	}

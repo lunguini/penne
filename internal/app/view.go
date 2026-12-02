@@ -110,6 +110,7 @@ func View(s *State, ctx flatte.RenderContext) flatte.Frame {
 	case overlayFont:
 		kids = append(kids, s.fontPanel(ctx.Width, g))
 	}
+	kids = append(kids, s.completionView(ctx.Width, g)...)
 	if ghost := s.dragGhost(g, pal); ghost != nil {
 		kids = append(kids, ghost)
 	}

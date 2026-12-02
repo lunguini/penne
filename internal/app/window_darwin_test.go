@@ -12,6 +12,7 @@ import (
 	"github.com/lunguini/flatte/window"
 
 	"github.com/lunguini/penne/internal/agent"
+	"github.com/lunguini/penne/internal/buffer"
 	"github.com/lunguini/penne/internal/term"
 )
 
@@ -298,6 +299,27 @@ func TestDesignReviewSnapshots(t *testing.T) {
 			for _, tab := range []string{"kinds/README.md", "kinds/config.yaml", "kinds/lib.rs", "kinds/main.go"} {
 				s.openTab(tab, true, flatte.Effects[State]{})
 			}
+			return s
+		}},
+		{"completion", func(t *testing.T) *State {
+			s := testScannedState(t, copyFixture(t), "cmd/demo/main.go")
+			s.focus.Select(int(PaneEditor))
+			f := s.currentFile()
+			f.doc.SetCursor(buffer.Pos{Line: 5, Col: len(f.doc.Line(5))}, false)
+			f.doc.Newline()
+			f.doc.Insert("fmt.Pr")
+			cur := f.doc.Cursor()
+			s.completion = completion{open: true, path: f.path, pane: s.pane, seq: 1, start: buffer.Pos{Line: cur.Line, Col: cur.Col - 2}, asked: cur, prefix: "Pr"}
+			items := []completionItem{
+				{label: "Println", detail: "func(a ...any) (n int, err error)", kind: kindFunction},
+				{label: "Printf", detail: "func(format string, a ...any) (n int, err error)", kind: kindFunction},
+				{label: "Print", detail: "func(a ...any) (n int, err error)", kind: kindFunction,
+					doc: "Print formats using the default formats for its operands and writes to standard output. Spaces are added between operands when neither is a string."},
+				{label: "Sprint", detail: "func(a ...any) string", kind: kindFunction},
+				{label: "Stringer", detail: "interface", kind: kindType},
+				{label: "printer", kind: kindText},
+			}
+			s.completionAnswered(1, completionList{items: items}, nil)
 			return s
 		}},
 		{"find", func(t *testing.T) *State {
