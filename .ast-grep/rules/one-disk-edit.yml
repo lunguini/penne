@@ -1,0 +1,28 @@
+id: one-disk-edit
+language: go
+severity: error
+message: Edit a file no tab has through editOnDisk (internal/app/diskedit.go), which reads, changes and saves it under the file system lock; do not read and save it by hand.
+note: quick fixes and Replace in Files each read, changed and saved files on disk, the quick fixes without the lock (2026-12-02).
+rule:
+  any:
+    - kind: function_declaration
+    - kind: method_declaration
+    - kind: func_literal
+  all:
+    - has:
+        stopBy: end
+        kind: call_expression
+        has:
+          field: function
+          regex: ^workspace\.ReadPath$
+    - has:
+        stopBy: end
+        kind: call_expression
+        has:
+          field: function
+          regex: (?i)savePath$
+files:
+  - internal/app/*.go
+ignores:
+  - internal/app/diskedit.go
+  - internal/app/*_test.go

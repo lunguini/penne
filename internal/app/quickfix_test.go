@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -20,6 +21,7 @@ import (
 	"github.com/lunguini/penne/internal/lsp"
 	"github.com/lunguini/penne/internal/lsp/lsptest"
 	"github.com/lunguini/penne/internal/testwait"
+	"github.com/lunguini/penne/internal/workspace"
 )
 
 var altEnter = flatte.KeyEvent{Key: flatte.KeyEnter, Mod: flatte.ModAlt}
@@ -371,5 +373,70 @@ func TestUserLanguageServerWins(t *testing.T) {
 	}
 	if got, _ := s.languageServerFor("python"); got.Command != "pyright-langserver" {
 		t.Fatalf("built-in python server = %+v", got)
+	}
+}
+
+// A workspace edit's files on disk are written before its open files
+// change: when one on disk cannot be read or saved, nothing on disk is
+// written and the open files are left as they were.
+func TestQuickFixDiskEditsCommitBeforeOpenFiles(t *testing.T) {
+	t.Parallel()
+	fake := lsptest.New()
+	answered := make(chan *protocol.ApplyWorkspaceEditResult, 1)
+	fake.CodeActions = func(context.Context, *protocol.CodeActionParams) ([]protocol.CommandOrCodeAction, error) {
+		return []protocol.CommandOrCodeAction{
+			&protocol.Command{Title: "Edit a missing file", Command: "lsptest.missing"},
+			&protocol.Command{Title: "Edit an unsavable file", Command: "lsptest.unsavable"},
+		}, nil
+	}
+	var mainURI, notesURI, goneURI uri.URI
+	fake.ExecuteCommand = func(ctx context.Context, p *protocol.ExecuteCommandParams, client protocol.Client) (protocol.LSPAny, error) {
+		changes := map[uri.URI][]protocol.TextEdit{
+			mainURI:  {protoEdit(0, 8, 0, 12, "fixed")},
+			notesURI: {protoEdit(0, 0, 0, 5, "fixed")},
+		}
+		if p.Command == "lsptest.missing" {
+			changes[goneURI] = []protocol.TextEdit{protoEdit(0, 0, 0, 0, "x")}
+		}
+		r, err := client.ApplyEdit(ctx, &protocol.ApplyWorkspaceEditParams{Edit: protocol.WorkspaceEdit{Changes: changes}})
+		answered <- r
+		return nil, err
+	}
+	var saves atomic.Int32
+	refuseNotes := func(d *deps) {
+		d.savePath = func(path, content string, was workspace.Version, target workspace.FileTarget) (workspace.Saved, error) {
+			saves.Add(1)
+			if strings.HasSuffix(path, "notes.txt") {
+				return workspace.Saved{}, errors.New("disk full")
+			}
+			return workspace.SavePath(path, content, was, target)
+		}
+	}
+	d, f := quickFixes(t, fake, refuseNotes)
+	s := d.State()
+	mainURI, notesURI, goneURI = uri.URI(s.fileURI(f.path)), uri.URI(s.fileURI("notes.txt")), uri.URI(s.fileURI("gone.txt"))
+	notes := filepath.Join(s.rootAbs(), "notes.txt")
+
+	for i, want := range []string{"gone.txt", "disk full"} {
+		askFixes(t, d)
+		d.Send(char(rune('1' + i)))
+		waitFor(t, d, "the server's answer", func(*State) bool { return len(answered) > 0 })
+		r := <-answered
+		if r.Applied || r.FailureReason == nil || !strings.Contains(*r.FailureReason, want) {
+			reason := ""
+			if r.FailureReason != nil {
+				reason = *r.FailureReason
+			}
+			t.Fatalf("%s: the server was told applied=%v, %q", want, r.Applied, reason)
+		}
+		if f.doc.Line(0) != "package main" {
+			t.Fatalf("%s: the open file changed: %q", want, f.doc.Line(0))
+		}
+		if b, _ := os.ReadFile(notes); string(b) != "plain text\n" {
+			t.Fatalf("%s: notes.txt was written: %q", want, b)
+		}
+	}
+	if n := saves.Load(); n != 1 { // the missing file stopped it before any save
+		t.Fatalf("%d saves, want the one refused", n)
 	}
 }

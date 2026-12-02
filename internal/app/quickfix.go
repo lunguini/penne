@@ -23,7 +23,6 @@ import (
 	"github.com/lunguini/penne/internal/editor"
 	"github.com/lunguini/penne/internal/lsp"
 	"github.com/lunguini/penne/internal/syntax"
-	"github.com/lunguini/penne/internal/workspace"
 )
 
 // Quick fixes: Edit ▸ Show Quick Fixes (⌥↩) asks the file's language
@@ -425,20 +424,16 @@ type editBase struct {
 	version uint64
 }
 
-// diskEdit is the edits to a file no tab has, by its path on disk.
-type diskEdit struct {
-	path  string
-	edits []lsp.TextEdit
-}
-
-// applyWorkspaceEdit applies a server's edit: each open file's edits as
-// one undo step (none at all when one of them changed since the edit was
-// made), and a file no tab has is written on disk; done hears the outcome
-// once it is all done.
+// applyWorkspaceEdit applies a server's edit: files no tab has are
+// written on disk first (editOnDisk: none of them when one cannot be),
+// then each open file's edits are made as one undo step (none at all when
+// one of them changed since the edit was made, or while the disk was
+// written); done hears the outcome once it is all done.
 func (s *State) applyWorkspaceEdit(e lsp.WorkspaceEdit, base editBase, fx flatte.Effects[State], done func(*State, bool, string)) {
 	type planned struct {
-		f    *openFile
-		reps []editor.Replacement
+		f       *openFile
+		version uint64
+		reps    []editor.Replacement
 	}
 	var open []planned
 	var disk []diskEdit
@@ -446,7 +441,7 @@ func (s *State) applyWorkspaceEdit(e lsp.WorkspaceEdit, base editBase, fx flatte
 		path := s.uriPath(fe.URI)
 		f := s.files[path]
 		if f == nil {
-			disk = append(disk, diskEdit{path: onDisk(s.root, path), edits: fe.Edits})
+			disk = append(disk, lspDiskEdit(onDisk(s.root, path), fe.Edits))
 			continue
 		}
 		if !f.ready() {
@@ -462,26 +457,50 @@ func (s *State) applyWorkspaceEdit(e lsp.WorkspaceEdit, base editBase, fx flatte
 		for _, te := range fe.Edits {
 			reps = append(reps, editor.Replacement{From: lsp.TextPos(text, te.Range.Start), To: lsp.TextPos(text, te.Range.End), Text: te.NewText})
 		}
-		open = append(open, planned{f, reps})
+		open = append(open, planned{f, f.doc.Version(), reps})
 	}
-	for _, p := range open {
-		s.replaceInFile(p.f, p.reps, fx)
-	}
-	if len(open) > 0 {
-		s.ensureVisible()
-	}
-	if len(disk) == 0 {
-		done(s, true, "")
-		return
-	}
-	flatte.Go(fx, "quickfix.disk", func(context.Context) (int, error) { return writeDiskEdits(disk) },
-		func(s *State, n int, err error) {
-			if err != nil {
-				done(s, false, err.Error())
+	applyOpen := func(s *State, written int) {
+		for _, p := range open {
+			if s.files[p.f.path] != p.f || p.f.doc.Version() != p.version {
+				reason := s.tabName(p.f.path) + " changed while the edit was written"
+				if written > 0 {
+					reason += fmt.Sprintf(" (%d file%s on disk already changed)", written, plural(written))
+				}
+				done(s, false, reason)
 				return
 			}
-			s.notice = fmt.Sprintf("Changed %d file%s on disk", n, plural(n))
-			done(s, true, "")
+		}
+		for _, p := range open {
+			s.replaceInFile(p.f, p.reps, fx)
+		}
+		if len(open) > 0 {
+			s.ensureVisible()
+		}
+		if written > 0 {
+			s.notice = fmt.Sprintf("Changed %d file%s on disk", written, plural(written))
+		}
+		done(s, true, "")
+	}
+	if len(disk) == 0 {
+		applyOpen(s, 0)
+		return
+	}
+	savePath := s.deps.savePath
+	flatte.Go(fx, "quickfix.disk", func(context.Context) ([]diskWritten, error) { return editOnDisk(disk, savePath) },
+		func(s *State, written []diskWritten, err error) {
+			if err != nil {
+				reason := err.Error()
+				if len(written) > 0 {
+					names := make([]string, len(written))
+					for i, w := range written {
+						names[i] = filepath.Base(w.disk)
+					}
+					reason += " (already changed on disk: " + strings.Join(names, ", ") + ")"
+				}
+				done(s, false, reason)
+				return
+			}
+			applyOpen(s, len(written))
 		})
 }
 
@@ -510,61 +529,6 @@ func editStale(f *openFile, version *int32, base editBase) string {
 		return "changed since the fix was asked for"
 	}
 	return ""
-}
-
-// writeDiskEdits applies each file's edits to it on disk, refusing any
-// that changed while it was edited; it returns how many it wrote.
-func writeDiskEdits(files []diskEdit) (int, error) {
-	n := 0
-	for _, de := range files {
-		file, err := workspace.ReadPath(de.path)
-		if err != nil {
-			return n, err
-		}
-		if len(file.AlternateEndings) > 0 {
-			return n, fmt.Errorf("%s has mixed line endings: open it to apply the fix", filepath.Base(de.path))
-		}
-		text := applyTextEdits(buffer.New(file.Lines), de.edits)
-		eol := "\n"
-		if file.CRLF {
-			eol = "\r\n"
-		}
-		content := strings.ReplaceAll(text.String(), "\n", eol)
-		if file.FinalNewline {
-			content += eol
-		}
-		if _, err := workspace.SavePath(de.path, content, file.Version, file.Target); err != nil {
-			return n, err
-		}
-		n++
-	}
-	return n, nil
-}
-
-// applyTextEdits is text with LSP edits made, last first so the earlier
-// positions hold (edits at one point go in their order).
-func applyTextEdits(text buffer.Text, edits []lsp.TextEdit) buffer.Text {
-	type rep struct {
-		from, to buffer.Pos
-		s        string
-	}
-	reps := make([]rep, len(edits))
-	for i, e := range edits {
-		reps[i] = rep{lsp.TextPos(text, e.Range.Start), lsp.TextPos(text, e.Range.End), e.NewText}
-	}
-	slices.SortStableFunc(reps, func(a, b rep) int {
-		switch {
-		case a.from.Less(b.from):
-			return -1
-		case b.from.Less(a.from):
-			return 1
-		}
-		return 0
-	})
-	for i := len(reps) - 1; i >= 0; i-- {
-		text, _ = text.Replace(reps[i].from, reps[i].to, reps[i].s)
-	}
-	return text
 }
 
 // uriPath is the path s.files knows a server's URI by: relative to the

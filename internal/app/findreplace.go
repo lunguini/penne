@@ -237,9 +237,7 @@ func (s *State) replacePicked(sr *searchState, picks []replacePick, fx flatte.Ef
 		job.pending++
 		flatte.Go(fx, "search.replace",
 			func(context.Context) (replaceWritten, error) {
-				return withFileSystemLock(func() (replaceWritten, error) {
-					return writeReplaced(t.disk, t.stamp, t.hits, searcher, repl, savePath)
-				})
+				return writeReplaced(t.disk, t.stamp, t.hits, searcher, repl, savePath)
 			},
 			func(s *State, done replaceWritten, err error) {
 				job.pending--
@@ -274,28 +272,33 @@ type replaceWritten struct {
 	reps  []string
 }
 
-// writeReplaced replaces hits in the file at disk, unless it changed since
-// the search stamped it, and saves it atomically (refused if it changes
-// while being written).
+// writeReplaced replaces hits in the file at disk through editOnDisk,
+// unless it changed since the search stamped it, and saves it atomically
+// (refused if it changes while being written).
 func writeReplaced(disk string, stamp workspace.FileStamp, hits []search.Hit, searcher *editor.Searcher, repl string,
 	savePath func(string, string, workspace.Version, workspace.FileTarget) (workspace.Saved, error)) (replaceWritten, error) {
-	if !stamp.File() || workspace.StatFile(disk) != stamp {
-		return replaceWritten{}, errReplaceStale
-	}
-	file, err := workspace.ReadPath(disk)
+	var done replaceWritten
+	written, err := editOnDisk([]diskEdit{{
+		disk: disk,
+		check: func() error {
+			if !stamp.File() || workspace.StatFile(disk) != stamp {
+				return errReplaceStale
+			}
+			return nil
+		},
+		change: func(text buffer.Text) (buffer.Text, error) {
+			done.ms, done.reps = search.Locate(searcher, text, hits, repl)
+			if len(done.ms) == 0 {
+				return text, errReplaceStale
+			}
+			return search.Replace(text, done.ms, done.reps), nil
+		},
+	}}, savePath)
 	if err != nil {
 		return replaceWritten{}, err
 	}
-	text := buffer.NewFile(file.Lines, file.CRLF, file.FinalNewline, file.AlternateEndings)
-	ms, reps := search.Locate(searcher, text, hits, repl)
-	if len(ms) == 0 {
-		return replaceWritten{}, errReplaceStale
-	}
-	text = search.Replace(text, ms, reps)
-	if _, err := savePath(disk, text.FileString(), file.Version, file.Target); err != nil {
-		return replaceWritten{}, err
-	}
-	return replaceWritten{n: len(ms), text: text, stamp: workspace.StatFile(disk), ms: ms, reps: reps}, nil
+	done.n, done.text, done.stamp = len(done.ms), written[0].text, written[0].stamp
+	return done, nil
 }
 
 // endReplace says what the job changed once its last file is done.
