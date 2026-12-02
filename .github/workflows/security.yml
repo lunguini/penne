@@ -1,0 +1,34 @@
+name: security
+
+# Known vulnerabilities in the code Penne calls (its Go dependencies and the
+# standard library), on every push and weekly, so a new advisory shows up
+# without a push.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  schedule:
+    - cron: "17 6 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  govulncheck:
+    runs-on: ubuntu-latest
+    env:
+      GOWORK: "off"
+      GOOS: darwin
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7
+        with:
+          go-version-file: go.mod
+          check-latest: true # a standard library fix arrives as a Go patch release
+      - name: govulncheck (darwin and linux)
+        run: |
+          GOOS=linux go install golang.org/x/vuln/cmd/govulncheck@v1.10.0
+          "$(go env GOPATH)/bin/govulncheck" ./...
+          GOOS=linux "$(go env GOPATH)/bin/govulncheck" ./...

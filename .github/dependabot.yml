@@ -1,0 +1,22 @@
+# Dependency updates, weekly, one pull request per ecosystem. Security
+# updates come as soon as an advisory lands (repository settings).
+version: 2
+updates:
+  - package-ecosystem: gomod
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      go:
+        patterns: ["*"]
+    ignore:
+      # Flatte is pinned to commits of its penne branch by hand
+      # (AGENTS.md, Flatte dependency): a release would go backwards.
+      - dependency-name: github.com/lunguini/*
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      actions:
+        patterns: ["*"]

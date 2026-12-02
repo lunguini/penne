@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1254" height="1254" viewBox="0 0 1254 1254">
+<defs>
+<linearGradient id="bg" x2="0.85" y2="1"><stop stop-color="#08133F"/><stop offset="1" stop-color="#030B35"/></linearGradient>
+<linearGradient id="body" gradientUnits="userSpaceOnUse" x1="475" y1="510" x2="785" y2="715"><stop stop-color="#36F4F7"/><stop offset=".38" stop-color="#00C9EF"/><stop offset="1" stop-color="#0047F6"/></linearGradient>
+<linearGradient id="rim" x2="1" y2=".6"><stop stop-color="#3BFAF8"/><stop offset="1" stop-color="#00D5F9"/></linearGradient>
+<linearGradient id="inside" x1=".2" y1="1" x2=".8" y2="0"><stop stop-color="#020B33"/><stop offset=".48" stop-color="#05164D"/><stop offset="1" stop-color="#0640BD"/></linearGradient>
+<linearGradient id="fold" gradientUnits="userSpaceOnUse" x1="337" y1="817" x2="570" y2="773"><stop stop-color="#44F5FA"/><stop offset=".48" stop-color="#00BDEB"/><stop offset="1" stop-color="#04133C"/></linearGradient>
+<linearGradient id="dash"><stop stop-color="#00F1F6"/><stop offset="1" stop-color="#0075F5"/></linearGradient>
+<mask id="nib"><rect width="1254" height="1254" fill="white"/><circle cx="412" cy="835" r="24" fill="black"/><path d="M405 848 L300 970 L310 973 L423 853Z" fill="black"/></mask>
+</defs>
+<rect x="77" y="87" width="1090" height="1077" rx="247" fill="url(#bg)"/>
+<g>
+<path d="M 579,400 C 632,327 768,271 882,279 C 955,279 1003,315 983,365 C 979,384 963,411 944,436 L 708,763 C 685,796 656,815 617,830 L 300,970 C 315,918 340,838 360,792 C 371,768 388,755 416,755 L 567,756 C 582,756 591,747 583,737 C 580,732 573,728 566,724 L 442,655 C 423,645 419,630 430,613 Z" fill="url(#body)"/>
+<path d="M300 970 C315 918 340 838 360 792 C371 768 388 755 416 755 L567 756 C580 756 588 750 588 744 C591 767 570 780 546 793 C458 839 383 893 300 970Z" fill="url(#fold)"/>
+</g>
+<circle cx="412" cy="835" r="24" fill="url(#bg)"/><path d="M405 848 L300 970 L310 973 L423 853Z" fill="url(#bg)"/>
+<path d="M 579,400 C 632,327 768,271 882,279 C 955,279 1003,315 983,365 C 958,434 824,502 715,523 C 620,541 553,513 561,459 C 563,436 569,415 579,400 Z" fill="url(#rim)"/>
+<path d="M607 411 C654 354 779 306 872 308 C932 306 965 330 951 369 C929 422 813 479 720 495 C642 509 588 490 594 450 C596 435 600 421 607 411Z" fill="url(#inside)"/>
+<rect x="620" y="853" width="299" height="55" rx="27.5" fill="url(#dash)"/>
+</svg>

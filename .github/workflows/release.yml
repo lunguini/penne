@@ -1,5 +1,11 @@
 name: Release
 
+# A tag builds Penne.app, attaches it to this repository's release and
+# publishes it on the public lunguini/penne-releases, where the Homebrew
+# cask in lunguini/homebrew-tap downloads it (this repository is private).
+# HOMEBREW_TAP_TOKEN: a token that can write contents to
+# lunguini/penne-releases and lunguini/homebrew-tap.
+
 on:
   push:
     tags: ["v*"]
@@ -13,9 +19,9 @@ jobs:
     env:
       GOWORK: "off"
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
-      - uses: actions/setup-go@v6
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7
         with:
           go-version-file: go.mod
 
@@ -26,6 +32,11 @@ jobs:
           GOOS=windows go vet ./...
           go test -timeout 10m ./...
 
+      - name: Penne.app
+        run: |
+          brew install librsvg
+          scripts/app.sh "$GITHUB_REF_NAME" dist
+
       - name: Release
         env:
           GH_TOKEN: ${{ github.token }}
@@ -34,18 +45,31 @@ jobs:
           case "$GITHUB_REF_NAME" in *-*) pre="--prerelease" ;; esac
           gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1 ||
             gh release create "$GITHUB_REF_NAME" --title "$GITHUB_REF_NAME" --generate-notes $pre
+          gh release upload "$GITHUB_REF_NAME" dist/Penne-*.zip --clobber
 
-      - name: Update the Homebrew formula
-        if: ${{ !contains(github.ref_name, '-') }}
+      - name: Publish the app
+        env:
+          GH_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
         run: |
-          rev=$(git rev-parse HEAD)
-          git fetch -q origin main
-          git checkout -q -B main origin/main
-          mkdir -p Formula
-          scripts/formula.sh "$GITHUB_REF_NAME" "$rev" > Formula/penne.rb
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add Formula/penne.rb
-          git diff --cached --quiet && exit 0
-          git commit -qm "build(brew): penne $GITHUB_REF_NAME"
-          git push origin main
+          version=${GITHUB_REF_NAME#v}
+          pre=""
+          case "$GITHUB_REF_NAME" in *-*) pre="--prerelease" ;; esac
+          repo=lunguini/penne-releases
+          gh release view "$GITHUB_REF_NAME" -R $repo >/dev/null 2>&1 ||
+            gh release create "$GITHUB_REF_NAME" -R $repo --title "Penne $version" $pre --notes "Penne $version for macOS 12 or later, Apple silicon and Intel.
+
+          brew install --cask lunguini/tap/penne"
+          gh release upload "$GITHUB_REF_NAME" -R $repo "dist/Penne-$version.zip" --clobber
+
+      - name: Update the Homebrew cask
+        if: ${{ !contains(github.ref_name, '-') }}
+        env:
+          GH_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
+        run: |
+          version=${GITHUB_REF_NAME#v}
+          sha=$(shasum -a 256 "dist/Penne-$version.zip" | cut -d' ' -f1)
+          scripts/cask.sh "$GITHUB_REF_NAME" "$sha" > penne.rb
+          path=repos/lunguini/homebrew-tap/contents/Casks/penne.rb
+          old=$(gh api "$path" --jq .sha 2>/dev/null || true)
+          gh api -X PUT "$path" -f message="penne $version" \
+            -f content="$(base64 < penne.rb | tr -d '\n')" ${old:+-f sha="$old"} >/dev/null

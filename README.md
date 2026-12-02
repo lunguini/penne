@@ -1,3 +1,5 @@
+<p align="center"><img src="assets/logo.svg" alt="Penne" width="128" height="128"></p>
+
 # Penne
 
 A review-first IDE for the age of coding agents.
@@ -20,7 +22,7 @@ terminal (including over SSH), and later in the browser.
 
 - **macOS** for the window (the terminal UI, `penne -tui`, runs on macOS and
   Linux).
-- **Go** to build it (Homebrew installs it for the build).
+- **macOS 12** or later, on Apple silicon or Intel.
 - **[zmx](https://github.com/neurosnap/zmx)**: each terminal runs as a zmx
   session, so its shell outlasts Penne, comes back on relaunch, and any other
   terminal can attach to it (`zmx ls`, then `zmx attach <name>`). Homebrew
@@ -35,19 +37,19 @@ terminal (including over SSH), and later in the browser.
 
 ## Install
 
-While the repository is private, it is its own Homebrew tap. Homebrew builds
-Penne from source, so you need git access to this repository:
+Penne.app is published on [lunguini/penne-releases](https://github.com/lunguini/penne-releases)
+and installed with Homebrew, which also adds the `penne` command and zmx:
 
 ```bash
-brew tap lunguini/penne https://github.com/lunguini/penne
-brew trust --formula lunguini/penne/penne
-brew install penne
+brew install --cask lunguini/tap/penne
 ```
 
-Then open a project from the terminal:
+Open Penne from Applications (it reopens the last project), or a project
+or file from the terminal:
 
 ```bash
 penne ~/Projects/my-project   # or just penne, in the project
+penne README.md               # a file opens in its repository
 penne -tui                    # in the terminal instead of a window
 ```
 
@@ -55,25 +57,48 @@ The folder you launch in is the file tree. Penne reopens your editor tabs,
 unsaved edits and added projects wherever you start it; terminals belong to
 the folder they were opened in.
 
-Update, try the latest `main`, or remove it:
+Update or remove it:
 
 ```bash
-brew update && brew upgrade penne
-brew uninstall penne && brew install --HEAD penne
-brew uninstall penne && brew untap lunguini/penne
+brew upgrade --cask penne
+brew uninstall --cask penne            # --zap also removes settings and state
 ```
 
-To build without Homebrew: `go run ./cmd/penne .` in a clone, with zmx
-installed (`brew install neurosnap/tap/zmx`) for lasting terminals.
+Penne.app is signed ad hoc, not notarized: the cask clears the quarantine
+flag so it opens without a Gatekeeper prompt.
+
+Moving from the old formula (`lunguini/penne` tap):
+
+```bash
+brew uninstall penne && brew untap lunguini/penne
+brew install --cask lunguini/tap/penne
+```
+
+To build from source: `go run ./cmd/penne .` in a clone (Go 1.26), with
+zmx installed (`brew install neurosnap/tap/zmx`) for lasting terminals.
+`scripts/app.sh v0.0.0 dist` builds Penne.app (needs `brew install librsvg`
+for the icon).
 
 ## Release
 
-Push a tag. The release workflow tests it, creates the GitHub release and
-updates the formula:
+Push a tag. The release workflow tests it, builds Penne.app (universal,
+icon from `assets/logo.svg`), attaches it to the release here and on
+lunguini/penne-releases, and updates the cask in lunguini/homebrew-tap. A
+tag with a `-` (`v0.2.0-rc.1`) is a pre-release and leaves the cask alone.
 
 ```bash
 git tag v0.1.0 && git push origin v0.1.0
 ```
+
+The workflow needs the `HOMEBREW_TAP_TOKEN` secret: a token that can write
+contents to lunguini/penne-releases and lunguini/homebrew-tap.
+
+## Security
+
+Dependabot alerts and security updates are on for this repository, and
+`.github/dependabot.yml` proposes weekly dependency updates (Flatte stays
+pinned by hand). The `security` workflow runs govulncheck on every push and
+weekly, and fails when Penne's code reaches a known vulnerability.
 
 ## License
 
