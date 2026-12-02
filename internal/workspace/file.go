@@ -32,15 +32,23 @@ var (
 	ErrMoved = errors.New("its link leads to another file now")
 )
 
+// Endings are how a text's lines end: the first line's ending (the one
+// the others are read against, and the one a new line takes), whether the
+// last line ends with a line break, and the lines whose ending differs
+// from the first's, if they are mixed.
+type Endings struct {
+	CRLF             bool   // the first line ending is "\r\n"
+	FinalNewline     bool   // the text ends with a line ending
+	AlternateEndings []bool // lines with an ending different from the first, if mixed
+}
+
 // File is a text file read for editing.
 type File struct {
-	Path             string // relative to the workspace root, slash-separated
-	Lines            []string
-	CRLF             bool   // the first line ending is "\r\n"
-	FinalNewline     bool   // the file ends with a line ending
-	AlternateEndings []bool // lines with an ending different from the first, if mixed
-	Version          Version
-	Target           FileTarget
+	Path  string // relative to the workspace root, slash-separated
+	Lines []string
+	Endings
+	Version Version
+	Target  FileTarget
 }
 
 // FileTarget is where an open file's path led, its links followed; zero when
@@ -180,7 +188,7 @@ func Parse(rel string, data []byte) (File, error) {
 	}
 	s := string(data)
 	nl := strings.IndexByte(s, '\n')
-	f := File{Path: rel, CRLF: nl > 0 && s[nl-1] == '\r', FinalNewline: strings.HasSuffix(s, "\n")}
+	f := File{Path: rel, Endings: Endings{CRLF: nl > 0 && s[nl-1] == '\r', FinalNewline: strings.HasSuffix(s, "\n")}}
 	f.Lines = strings.Split(strings.TrimSuffix(s, "\n"), "\n")
 	n := len(f.Lines)
 	if !f.FinalNewline {

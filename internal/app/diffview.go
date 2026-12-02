@@ -7,6 +7,7 @@ import (
 	"io/fs"
 	"math"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -23,6 +24,7 @@ import (
 	"github.com/lunguini/penne/internal/semdiff"
 	"github.com/lunguini/penne/internal/syntax"
 	"github.com/lunguini/penne/internal/vcs"
+	"github.com/lunguini/penne/internal/workspace"
 )
 
 // A diff tab shows a file's changes since a revision — its last commit
@@ -79,15 +81,18 @@ func isPage(path string) bool { return strings.HasPrefix(path, "\x00") }
 
 // diffView is one file's diff tab.
 type diffView struct {
-	left    int    // first visible column of its lines
-	path    string // the file, relative to the root (absolute outside it)
-	rev     string // the revision compared against
-	loading bool
-	err     error
-	base    vcs.Base
-	disk    []string // the last read of the file on disk (nil: deleted)
-	gone    bool     // the file is not on disk
-	origin  vcs.Origin
+	left        int    // first visible column of its lines
+	path        string // the file, relative to the root (absolute outside it)
+	rev         string // the revision compared against
+	loading     bool
+	err         error
+	base        vcs.Base
+	disk        []string          // the last read of the file on disk (nil: deleted)
+	diskEndings workspace.Endings // and how its lines end
+	diskVer     workspace.Version // and its version, for the disk watch
+	diskLook    bool              // a look at the disk is under way
+	gone        bool              // the file is not on disk
+	origin      vcs.Origin
 	// colors are HEAD's (0) and the disk side's (1, used while no buffer
 	// has the file), chunked and colored near the view as the editor does.
 	colors   [2]*syntax.Colors
@@ -96,6 +101,7 @@ type diffView struct {
 	// The comparison, recomputed when its source changes.
 	work     []string // the right side's lines
 	ops      []diff.Op
+	endings  string    // how the working side's line endings differ from the base's ("" when they do not)
 	from     *openFile // the buffer work came from; nil: disk
 	ver      uint64    // and its version then
 	computed bool
@@ -187,18 +193,20 @@ type diffLoad struct {
 }
 
 type diffDisk struct {
-	lines  []string
-	gone   bool
-	colors *syntax.Colors
+	lines   []string
+	gone    bool
+	colors  *syntax.Colors
+	endings workspace.Endings
+	ver     workspace.Version
 }
 
 func readDiffDisk(root, path, lang string) (diffDisk, error) {
 	f, err := readIn(root, path)
 	switch {
 	case err == nil:
-		return diffDisk{lines: f.Lines, colors: firstColors(path, f.Lines, lang)}, nil
+		return diffDisk{lines: f.Lines, colors: firstColors(path, f.Lines, lang), endings: f.Endings, ver: f.Version}, nil
 	case errors.Is(err, fs.ErrNotExist):
-		return diffDisk{gone: true}, nil
+		return diffDisk{gone: true, ver: workspace.Version{Gone: true}}, nil
 	default:
 		return diffDisk{}, err
 	}
@@ -246,6 +254,7 @@ func (s *State) loadDiff(path, rev string, fx flatte.Effects[State]) {
 			}
 			dv.loading, dv.err = false, err
 			dv.base, dv.disk, dv.gone, dv.origin = l.base, l.disk.lines, l.disk.gone, l.origin
+			dv.diskEndings, dv.diskVer = l.disk.endings, l.disk.ver
 			dv.colors = [2]*syntax.Colors{l.baseColor, l.disk.colors}
 			s.refreshDiffs(fx)
 			s.colorizeDiff(fx)
@@ -268,9 +277,81 @@ func (s *State) reloadDiffDisk(key string, dv *diffView, lang string, fx flatte.
 			}
 			dv.disk, dv.gone, dv.err = disk.lines, disk.gone, err
 			dv.colors[1], dv.coloring[1], dv.computed = disk.colors, false, false
+			dv.diskEndings, dv.diskVer = disk.endings, disk.ver
 			s.refreshDiffs(fx)
 			s.colorizeDiff(fx)
 		})
+}
+
+// checkDiffDisks looks again at the disk side of the diffs whose file no
+// buffer holds (a buffer's file is watched with it), and reads it again
+// when it changed: an agent may still be writing it.
+func (s *State) checkDiffDisks(fx flatte.Effects[State]) {
+	root := s.root
+	for key, dv := range s.diffs {
+		if dv.loading || dv.diskLook || !dv.diskVer.Known() {
+			continue
+		}
+		if f := s.files[dv.path]; f != nil && f.ready() {
+			continue
+		}
+		dv.diskLook = true
+		file, was := onDisk(root, dv.path), dv.diskVer
+		flatte.Go(fx, "diff.look:"+key,
+			func(context.Context) (workspace.Version, error) { return workspace.Current(file, was) },
+			func(s *State, now workspace.Version, err error) {
+				dv.diskLook = false
+				if err != nil || s.root != root || s.diffs[key] != dv || dv.loading || dv.diskVer != was || now.Same(was) {
+					return
+				}
+				lang, _ := s.languageFor(dv.path)
+				s.reloadDiffDisk(key, dv, lang, fx)
+			})
+	}
+}
+
+// reloadDiffBases reads afresh the base of the diffs against HEAD in the
+// repository at top, which moved (a commit, a checkout made outside
+// Penne). A diff keeps its place.
+func (s *State) reloadDiffBases(top string, fx flatte.Effects[State]) {
+	root := s.root
+	for key, dv := range s.diffs {
+		if dv.rev != "HEAD" || dv.loading || !inTree(onDisk(root, dv.path), top) {
+			continue
+		}
+		path := dv.path
+		lang, _ := s.languageFor(path)
+		type read struct {
+			base   vcs.Base
+			colors *syntax.Colors
+		}
+		flatte.Latest(fx, "diff.base:"+key,
+			func(ctx context.Context) (read, error) {
+				base, err := vcs.Show(ctx, onDisk(root, path), "HEAD")
+				if err != nil {
+					return read{}, err
+				}
+				return read{base, firstColors(path, base.Lines, lang)}, nil
+			},
+			func(s *State, r read, err error) {
+				if err != nil || s.root != root || s.diffs[key] != dv || dv.loading {
+					return
+				}
+				if r.base.New == dv.base.New && slices.Equal(r.base.Lines, dv.base.Lines) && sameEndings(r.base.Endings, dv.base.Endings) {
+					return
+				}
+				if current, _ := s.languageFor(path); current != lang {
+					r.colors = colorsFor(path, buffer.New(r.base.Lines), current)
+				}
+				dv.base, dv.colors[0], dv.coloring[0], dv.computed = r.base, r.colors, false, false
+				s.refreshDiffs(fx)
+				s.colorizeDiff(fx)
+			})
+	}
+}
+
+func sameEndings(a, b workspace.Endings) bool {
+	return a.CRLF == b.CRLF && a.FinalNewline == b.FinalNewline && slices.Equal(a.AlternateEndings, b.AlternateEndings)
 }
 
 type diffRequest struct {
@@ -283,10 +364,46 @@ type diffRequest struct {
 type lineComparison struct {
 	work           []string
 	ops            []diff.Op
+	endings        string
 	pairs, rpairs  map[int]int
 	removed, added int
 	configChanges  []configChange
 	configOK       bool
+}
+
+// textEndings is how text's lines end, as a file read's Endings.
+func textEndings(text buffer.Text) workspace.Endings {
+	return workspace.Endings{CRLF: text.CRLF(), FinalNewline: text.Final(), AlternateEndings: text.AlternateEndings()}
+}
+
+// endingStyle names how a text's lines end.
+func endingStyle(e workspace.Endings) string {
+	switch {
+	case len(e.AlternateEndings) > 0:
+		return "mixed line endings"
+	case e.CRLF:
+		return "CRLF"
+	}
+	return "LF"
+}
+
+// endingChange says how right's line endings differ from left's ("" when
+// they do not). The lines are compared with their endings stripped, so a
+// file rewritten with other endings alone shows nothing else.
+func endingChange(left, right workspace.Endings) string {
+	var changes []string
+	if ls, rs := endingStyle(left), endingStyle(right); ls != rs {
+		changes = append(changes, ls+" → "+rs)
+	} else if !slices.Equal(left.AlternateEndings, right.AlternateEndings) {
+		changes = append(changes, "mixed line endings changed")
+	}
+	switch {
+	case left.FinalNewline && !right.FinalNewline:
+		changes = append(changes, "final newline removed")
+	case !left.FinalNewline && right.FinalNewline:
+		changes = append(changes, "final newline added")
+	}
+	return strings.Join(changes, "; ")
 }
 
 func (s *State) diffSource(path string) (*openFile, uint64) {
@@ -336,10 +453,18 @@ func (s *State) compareLines(dv *diffView, from *openFile, ver uint64, lang stri
 
 	path, base, disk := dv.path, dv.base.Lines, dv.disk
 	var text buffer.Text
+	var workEndings workspace.Endings
 	if from != nil {
 		text = from.doc.Text()
+		workEndings = textEndings(text)
+	} else if !dv.gone {
+		workEndings = dv.diskEndings
 	}
 	detached := from == nil && closed != nil
+	var ending string
+	if !dv.base.New && (from != nil || !dv.gone) {
+		ending = endingChange(dv.base.Endings, workEndings)
+	}
 
 	flatte.Go(fx, "diff.lines:"+key, func(context.Context) (lineComparison, error) {
 		defer cancel()
@@ -359,6 +484,7 @@ func (s *State) compareLines(dv *diffView, from *openFile, ver uint64, lang stri
 			return result, err
 		}
 		result.work, result.ops = work, diff.Tidy(base, ops)
+		result.endings = ending
 		result.removed, result.added = diffStats(result.ops)
 		result.pairs, result.rpairs = diff.Pairs(result.ops), map[int]int{}
 		if isConfigPath(path) {
@@ -385,6 +511,7 @@ func (s *State) compareLines(dv *diffView, from *openFile, ver uint64, lang stri
 		first := !dv.computed
 		dv.pending, dv.from, dv.ver, dv.computed = nil, from, ver, true
 		dv.work, dv.ops = result.work, result.ops
+		dv.endings = result.endings
 		dv.removed, dv.added = result.removed, result.added
 		dv.pairs, dv.rpairs = result.pairs, result.rpairs
 		dv.configChanges, dv.configOK = result.configChanges, result.configOK
@@ -744,6 +871,9 @@ func (s *State) diffBodyAt(v paneView, dv *diffView, p *theme.Palette) layout.No
 	}
 	rows := s.viewDiffRows(dv)
 	if len(rows) == 0 {
+		if dv.endings != "" {
+			return note("Only line endings changed: " + dv.endings)
+		}
 		return note("No changes")
 	}
 	n := v.rows

@@ -227,7 +227,7 @@ func openWorkspace(t *testing.T, root string, width int, options ...testOption) 
 }
 
 // gitWorkspace is a repository with files committed, then rewritten on
-// disk as changed says (a nil value deletes the file).
+// disk as changed says.
 func gitWorkspace(t *testing.T, committed, changed map[string]string) string {
 	t.Helper()
 	if _, err := exec.LookPath("git"); err != nil {
@@ -253,6 +253,7 @@ func gitWorkspace(t *testing.T, committed, changed map[string]string) string {
 		}
 	}
 	run("init", "-q", "-b", "main")
+	run("config", "core.autocrlf", "false") // commits keep the files' line endings, whatever the machine's git does
 	write(committed)
 	run("add", ".")
 	run("commit", "-q", "-m", "init")

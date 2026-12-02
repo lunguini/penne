@@ -177,3 +177,47 @@ func realPath(t *testing.T, p string) string {
 	}
 	return r
 }
+
+// A file deleted together with its folder is still in the commit: Show
+// reads it from the nearest folder that exists.
+func TestShowReadsADeletedFileWhoseFolderIsGone(t *testing.T) {
+	repo, run := gitRepo(t)
+	run("config", "core.autocrlf", "false") // the commit keeps the file's line endings
+	write(t, filepath.Join(repo, "pkg", "old", "util.go"), "package old\n\nfunc Gone() {}\n")
+	write(t, filepath.Join(repo, "pkg", "old", "deeper", "x.txt"), "x\r\n")
+	run("add", ".")
+	run("commit", "-q", "-m", "init")
+	os.RemoveAll(filepath.Join(repo, "pkg"))
+	ctx := context.Background()
+	b, err := Show(ctx, filepath.Join(repo, "pkg", "old", "util.go"), "HEAD")
+	if err != nil || b.New || !slices.Equal(b.Lines, []string{"package old", "", "func Gone() {}"}) {
+		t.Fatalf("deleted with its folder: %+v %v", b, err)
+	}
+	if b, err := Show(ctx, filepath.Join(repo, "pkg", "old", "deeper", "x.txt"), "HEAD"); err != nil || b.New || len(b.Lines) != 1 || !b.CRLF || !b.FinalNewline {
+		t.Fatalf("deleted two folders deep: %+v %v", b, err)
+	}
+	// A file beside it that still exists reads as before.
+	write(t, filepath.Join(repo, "keep.txt"), "k\n")
+	if b, err := Show(ctx, filepath.Join(repo, "keep.txt"), "HEAD"); err != nil || !b.New {
+		t.Fatalf("untracked beside the gone folder: %+v %v", b, err)
+	}
+}
+
+// Base keeps how the committed lines end, which the diff compares.
+func TestShowKeepsLineEndings(t *testing.T) {
+	repo, run := gitRepo(t)
+	run("config", "core.autocrlf", "false") // the commit keeps the file's line endings
+	write(t, filepath.Join(repo, "a.txt"), "one\r\ntwo")
+	write(t, filepath.Join(repo, "b.txt"), "one\ntwo\r\nthree\n")
+	run("add", ".")
+	run("commit", "-q", "-m", "init")
+	ctx := context.Background()
+	a, err := Show(ctx, filepath.Join(repo, "a.txt"), "HEAD")
+	if err != nil || !a.CRLF || a.FinalNewline || len(a.AlternateEndings) != 0 {
+		t.Fatalf("a.txt endings: %+v %v", a.Endings, err)
+	}
+	b, err := Show(ctx, filepath.Join(repo, "b.txt"), "HEAD")
+	if err != nil || b.CRLF || !b.FinalNewline || !slices.Equal(b.AlternateEndings, []bool{false, true, false}) {
+		t.Fatalf("b.txt endings: %+v %v", b.Endings, err)
+	}
+}

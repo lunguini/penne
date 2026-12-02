@@ -7,7 +7,10 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io/fs"
+	"os"
 	"os/exec"
+	"path"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -23,18 +26,20 @@ type Base struct {
 	Lines []string
 	New   bool   // the commit has no such file (Lines is empty)
 	Rev   string // the revision read, as given
+	workspace.Endings
 }
 
 // Show reads file (an absolute path) as it is at rev in the repository
 // that holds it. A file the revision lacks — new, or in a repository
-// with no commits yet — is New with no lines.
+// with no commits yet — is New with no lines. The file and its folder
+// may be gone from the working tree (a deletion is a change to review).
 func Show(ctx context.Context, file, rev string) (Base, error) {
 	dir, name := filepath.Split(file)
-	prefix, err := git(ctx, dir, "rev-parse", "--show-prefix")
+	dir, prefix, err := showPrefix(ctx, dir)
 	if err != nil {
 		return Base{}, ErrNoRepo
 	}
-	spec := rev + ":" + prefix + name
+	spec := rev + ":" + path.Join(prefix, name)
 	if _, err := git(ctx, dir, "rev-parse", "--verify", "--quiet", spec); err != nil {
 		return Base{New: true, Rev: rev}, nil //nolint:nilerr // not at rev: the file is new there
 	}
@@ -46,7 +51,26 @@ func Show(ctx context.Context, file, rev string) (Base, error) {
 	if err != nil {
 		return Base{}, err
 	}
-	return Base{Lines: f.Lines, Rev: rev}, nil
+	return Base{Lines: f.Lines, Rev: rev, Endings: f.Endings}, nil
+}
+
+// showPrefix is the nearest folder above dir (file's) that exists, for git
+// to run in, and the path from the repository's top to dir: the folder's
+// own prefix, plus what lies below it, which may be gone from the working
+// tree.
+func showPrefix(ctx context.Context, dir string) (string, string, error) {
+	dir, rest := filepath.Clean(dir), ""
+	for {
+		prefix, err := git(ctx, dir, "rev-parse", "--show-prefix")
+		if err == nil {
+			return dir, path.Join(prefix, rest), nil
+		}
+		if _, statErr := os.Stat(dir); statErr == nil || !errors.Is(statErr, fs.ErrNotExist) || dir == filepath.Dir(dir) {
+			return "", "", err
+		}
+		rest = path.Join(filepath.Base(dir), rest)
+		dir = filepath.Dir(dir)
+	}
 }
 
 func git(ctx context.Context, dir string, args ...string) (string, error) {

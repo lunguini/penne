@@ -338,3 +338,16 @@ func (t Text) WithFinal(final bool) Text {
 	t.final = final
 	return t
 }
+
+// AlternateEndings lists the lines whose ending differs from the first's
+// (nil when they are uniform), as a file read has them.
+func (t Text) AlternateEndings() []bool {
+	if t.ends == nil {
+		return nil
+	}
+	var out []bool
+	for _, c := range t.ends {
+		out = append(out, c...)
+	}
+	return out
+}

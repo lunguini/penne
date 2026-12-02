@@ -115,14 +115,19 @@ func (s *State) diffBarLabel(dv *diffView, p *theme.Palette) layout.Node {
 		switch {
 		case dv.pending != nil:
 			runs = append(runs, layout.Run{Text: "  ·  Comparing…", Style: subtle})
-		case del+ins == 0:
+		case del+ins == 0 && dv.endings == "":
 			runs = append(runs, layout.Run{Text: "  ·  No changes", Style: subtle})
+		case del+ins == 0:
+			runs = append(runs, layout.Run{Text: "  ·  " + dv.endings, Style: subtle})
 		default:
 			dc := diffColorsOf(p)
 			runs = append(runs,
 				layout.Run{Text: "  ·  −" + fmt.Sprint(del), Style: layout.TextStyle{Fg: dc.delSign.GetForeground()}},
 				layout.Run{Text: "  +" + fmt.Sprint(ins), Style: layout.TextStyle{Fg: dc.addSign.GetForeground()}},
 			)
+			if dv.endings != "" {
+				runs = append(runs, layout.Run{Text: "  ·  " + dv.endings, Style: subtle})
+			}
 		}
 		if s.semanticActive(dv) && dv.semanticSummary != "" {
 			runs = append(runs, layout.Run{Text: "  ·  " + dv.semanticSummary, Style: subtle})

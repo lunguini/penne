@@ -103,6 +103,10 @@ func (s *State) loadBranches(fx flatte.Effects[State]) {
 				s.branches.err = err.Error()
 				return
 			}
+			if was := s.branches.info; was.Top == state.Top && was.Commit != "" && was.Commit != state.Commit && !s.branchWriteActive {
+				s.reloadDiffBases(state.Top, fx) // moved outside Penne since the last look
+				s.refreshChanges(state.Top, fx)
+			}
 			s.branches.info = state
 			if s.branchesSeen == nil {
 				s.branchesSeen = map[string]vcs.BranchState{}
@@ -148,11 +152,16 @@ func (s *State) branchTick(fx flatte.Effects[State]) {
 			}
 			old := s.branches.info
 			changed := old.Branch != state.Branch || old.Head != state.Head || old.Operation != state.Operation
-			s.branches.info.Branch, s.branches.info.Head = state.Branch, state.Head
+			moved := old.Commit != state.Commit
+			s.branches.info.Branch, s.branches.info.Head, s.branches.info.Commit = state.Branch, state.Head, state.Commit
 			s.branches.info.Operation = state.Operation
 			s.branches.info.Detached = state.Detached
 			if changed {
 				s.loadBranches(fx)
+			}
+			if moved { // committed, reset or checked out outside Penne
+				s.reloadDiffBases(dir, fx)
+				s.refreshChanges(dir, fx)
 			}
 		})
 }

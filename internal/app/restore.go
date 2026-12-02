@@ -809,7 +809,7 @@ func (s *State) loadRestored(path string, fx flatte.Effects[State]) {
 			case err == nil && !dirty:
 				return result{l: l}, nil
 			case errors.Is(err, fs.ErrNotExist) && dirty:
-				l = loaded{file: workspace.File{FinalNewline: true}, text: buffer.New([]string{""}), lang: lang, origin: originIn(ctx, root, path)}
+				l = loaded{file: workspace.File{Endings: workspace.Endings{FinalNewline: true}}, text: buffer.New([]string{""}), lang: lang, origin: originIn(ctx, root, path)}
 			case err != nil:
 				return result{}, err
 			}

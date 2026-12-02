@@ -448,3 +448,48 @@ func readBranchFile(t *testing.T, path string) string {
 	}
 	return string(data)
 }
+
+// PollHead tells a commit on the checked-out branch apart, loose or packed,
+// and from a linked worktree, without running git.
+func TestPollHeadSeesANewCommit(t *testing.T) {
+	repo, run := gitRepo(t)
+	ctx := context.Background()
+	state, err := Head(ctx, repo)
+	if err != nil || state.Commit != "" {
+		t.Fatalf("unborn branch: %+v %v", state, err)
+	}
+	write(t, filepath.Join(repo, "a.txt"), "a\n")
+	run("add", ".")
+	run("commit", "-q", "-m", "one")
+	poll := func(top, gitDir string) string {
+		t.Helper()
+		s, err := PollHead(ctx, top, gitDir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return s.Commit
+	}
+	first := poll(state.Top, state.GitDir)
+	if len(first) != 40 {
+		t.Fatalf("after a commit: %q", first)
+	}
+	run("commit", "-q", "--allow-empty", "-m", "two")
+	second := poll(state.Top, state.GitDir)
+	if second == first || len(second) != 40 {
+		t.Fatalf("a second commit: %q, was %q", second, first)
+	}
+	run("pack-refs", "--all")
+	if got := poll(state.Top, state.GitDir); got != second {
+		t.Fatalf("packed refs: %q, want %q", got, second)
+	}
+	wt := filepath.Join(t.TempDir(), "wt")
+	run("worktree", "add", "-q", "-b", "side", wt)
+	linked, err := Head(ctx, wt)
+	if err != nil || linked.Commit != second {
+		t.Fatalf("linked worktree: %+v %v", linked, err)
+	}
+	run("checkout", "-q", "--detach")
+	if got := poll(state.Top, state.GitDir); got != second {
+		t.Fatalf("detached: %q, want %q", got, second)
+	}
+}

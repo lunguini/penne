@@ -57,6 +57,7 @@ func (s *State) watchDisk(fx flatte.Effects[State]) {
 			fs = append(fs, f)
 		}
 		s.checkDisk(fs, fx)
+		s.checkDiffDisks(fx)
 	})
 }
 
@@ -279,5 +280,5 @@ func diskBase(root, path string) (vcs.Base, error) {
 	if errors.Is(err, fs.ErrNotExist) {
 		return vcs.Base{New: true, Rev: diskRev}, nil
 	}
-	return vcs.Base{Lines: f.Lines, Rev: diskRev}, err
+	return vcs.Base{Lines: f.Lines, Rev: diskRev, Endings: f.Endings}, err
 }

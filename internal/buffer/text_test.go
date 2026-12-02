@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"math/rand/v2"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -192,5 +193,17 @@ func TestWithLines(t *testing.T) {
 		if got.String() != want {
 			t.Errorf("%q with %q: %q", c[0], c[1], got.String())
 		}
+	}
+}
+
+// AlternateEndings gives back the lines NewFile was given, and nothing
+// for a text whose endings are uniform.
+func TestAlternateEndings(t *testing.T) {
+	if got := New([]string{"a", "b"}).AlternateEndings(); got != nil {
+		t.Fatalf("uniform text: %v", got)
+	}
+	want := []bool{false, true, false}
+	if got := NewFile([]string{"a", "b", "c"}, true, true, want).AlternateEndings(); !slices.Equal(got, want) {
+		t.Fatalf("mixed text: %v, want %v", got, want)
 	}
 }

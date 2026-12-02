@@ -3,9 +3,11 @@ package app
 import (
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/lunguini/flatte"
 	"github.com/lunguini/flatte/flatest"
@@ -488,5 +490,130 @@ func TestDiffStepsFollowTheKeymap(t *testing.T) {
 	d.Send(flatte.KeyEvent{Key: flatte.KeyF8, Mod: flatte.ModShift})
 	if dv.pos != start {
 		t.Fatalf("⇧F8: row %v, want %v", dv.pos, start)
+	}
+}
+
+// Lines that differ only in their endings are a change: both sides are
+// read with the endings stripped, so the diff says what changed instead of
+// "No changes".
+func TestDiffSaysWhenOnlyLineEndingsChanged(t *testing.T) {
+	t.Parallel()
+	root := gitWorkspace(t,
+		map[string]string{"a.txt": "one\r\ntwo\r\n", "b.txt": "one\ntwo", "c.txt": "c\r\n"},
+		map[string]string{"a.txt": "one\ntwo\n", "b.txt": "one\ntwo\n"})
+	os.Remove(filepath.Join(root, "c.txt"))
+	d := openWorkspace(t, root, 140)
+	dv := openForDiff(t, d, "a.txt")
+	text := frameText(d.Frame())
+	if strings.Contains(text, "No changes") || !strings.Contains(text, "CRLF → LF") {
+		t.Fatalf("CRLF → LF reads as no change:\n%s", text)
+	}
+	if del, ins := diffStats(dv.ops); dv.endings != "CRLF → LF" || del != 0 || ins != 0 {
+		t.Fatalf("endings %q ops %v", dv.endings, dv.ops)
+	}
+	// The other way round: a final newline added, with the file open.
+	openAll(t, d, "b.txt")
+	d.Send(showChangesKey)
+	d.Settle()
+	if dv := d.State().shownDiff(); dv == nil || dv.path != "b.txt" || dv.endings != "final newline added" || strings.Contains(frameText(d.Frame()), "No changes") {
+		t.Fatalf("a final newline added: %+v\n%s", dv, frameText(d.Frame()))
+	}
+	// A deleted file has no endings to compare.
+	d.Send(changedFilesKey)
+	d.Settle()
+	clickText(t, d, "c.txt", 20, 140, flatte.MouseLeft, 1)
+	d.Settle()
+	if dv := d.State().shownDiff(); dv == nil || dv.path != "c.txt" || !dv.gone || dv.endings != "" {
+		t.Fatalf("a deleted file's endings: %+v", dv)
+	}
+}
+
+// A diff whose file is not open follows the disk: an agent still writing
+// the file shows in it at the next look.
+func TestDiffOfAFileNotOpenFollowsTheDisk(t *testing.T) {
+	t.Parallel()
+	root := gitWorkspace(t,
+		map[string]string{"a.txt": numbered(10, nil)},
+		map[string]string{"a.txt": numbered(10, map[int]string{3: "three"})})
+	d := openWorkspace(t, root, 160)
+	d.Send(changedFilesKey)
+	d.Settle()
+	clickText(t, d, "a.txt", 20, 160, flatte.MouseLeft, 1)
+	d.Settle()
+	dv := d.State().shownDiff()
+	if dv == nil || dv.from != nil || dv.added != 1 {
+		t.Fatalf("the diff from Changes: %+v", dv)
+	}
+	if err := os.WriteFile(filepath.Join(root, "a.txt"), []byte(numbered(10, map[int]string{3: "three", 7: "seven"})), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	tick(d)
+	d.Settle()
+	if dv := d.State().shownDiff(); dv.added != 2 || !strings.Contains(frameText(d.Frame()), "seven") {
+		t.Fatalf("after the agent wrote again: +%d\n%s", dv.added, frameText(d.Frame()))
+	}
+	// Deleted under it: the diff says so.
+	os.Remove(filepath.Join(root, "a.txt"))
+	tick(d)
+	d.Settle()
+	if dv := d.State().shownDiff(); !dv.gone || !strings.Contains(frameText(d.Frame()), "HEAD ↔ Deleted") {
+		t.Fatalf("after the file was deleted: %+v\n%s", dv, frameText(d.Frame()))
+	}
+}
+
+// A commit made outside Penne moves HEAD: a HEAD ↔ Working copy diff
+// compares with the new commit, and the Changes list drops what it holds.
+func TestDiffFollowsAnOutsideCommit(t *testing.T) {
+	t.Parallel()
+	root := gitWorkspace(t,
+		map[string]string{"a.txt": numbered(10, nil), "b.txt": "b\n"},
+		map[string]string{"a.txt": numbered(10, map[int]string{3: "three"}), "b.txt": "B\n"})
+	d := openWorkspace(t, root, 160)
+	d.Advance(2 * time.Second) // the branch watch knows HEAD
+	d.Settle()
+	dv := openForDiff(t, d, "a.txt")
+	if dv.added != 1 {
+		t.Fatalf("before the commit: %+v", dv)
+	}
+	pos := dv.pos
+	d.Send(changedFilesKey)
+	d.Settle()
+	git := func(args ...string) {
+		t.Helper()
+		cmd := exec.Command("git", args...)
+		cmd.Dir = root
+		cmd.Env = append(os.Environ(), "GIT_AUTHOR_NAME=t", "GIT_AUTHOR_EMAIL=t@t", "GIT_COMMITTER_NAME=t", "GIT_COMMITTER_EMAIL=t@t")
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v %s", args, err, out)
+		}
+	}
+	git("commit", "-q", "-am", "agent")
+	d.Advance(2 * time.Second)
+	d.Settle()
+	if cl := d.State().shownChanges(); cl == nil || cl.loading || len(cl.rows) != 0 {
+		t.Fatalf("the Changes list after the commit: %+v\n%s", cl, frameText(d.Frame()))
+	}
+	clickText(t, d, "a.txt (changes)", 0, 160, flatte.MouseLeft, 1)
+	d.Settle()
+	if dv := d.State().shownDiff(); dv == nil || dv.added != 0 || dv.removed != 0 || dv.pos != pos || !strings.Contains(frameText(d.Frame()), "No changes") {
+		t.Fatalf("after an outside commit: %+v\n%s", dv, frameText(d.Frame()))
+	}
+}
+
+// A file deleted with its folder is a change to review like any other.
+func TestDiffOfAFileDeletedWithItsFolder(t *testing.T) {
+	t.Parallel()
+	root := gitWorkspace(t, map[string]string{"pkg/old/util.go": "package old\n\nfunc Gone() {}\n", "keep.txt": "k\n"}, nil)
+	if err := os.RemoveAll(filepath.Join(root, "pkg")); err != nil {
+		t.Fatal(err)
+	}
+	d := openWorkspace(t, root, 160)
+	d.Send(changedFilesKey)
+	d.Settle()
+	clickText(t, d, "util.go", 20, 160, flatte.MouseLeft, 1)
+	d.Settle()
+	dv := d.State().shownDiff()
+	if dv == nil || dv.err != nil || !dv.gone || dv.removed != 3 || !strings.Contains(frameText(d.Frame()), "HEAD ↔ Deleted") {
+		t.Fatalf("the deleted file's diff: %+v\n%s", dv, frameText(d.Frame()))
 	}
 }

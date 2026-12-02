@@ -39,7 +39,8 @@ type BranchState struct {
 	Top       string
 	GitDir    string
 	Branch    string
-	Head      string
+	Head      string // a detached HEAD's short commit
+	Commit    string // the commit checked out ("" before the first)
 	Operation string
 	Detached  bool
 	Local     []Branch
@@ -197,15 +198,48 @@ func pollBranchHead(ctx context.Context, top, gitDir string) (BranchState, error
 		} else {
 			return BranchState{}, err
 		}
+		if out, err := branchGit(ctx, top, "rev-parse", "--verify", "--quiet", "HEAD"); err == nil {
+			state.Commit = strings.TrimSpace(string(out))
+		}
 	case state.Detached && len(ref) < 7:
 		return BranchState{}, errors.New("unreadable HEAD")
 	}
-	if state.Detached {
-		state.Head = ref[:7]
+	switch {
+	case state.Detached:
+		state.Head, state.Commit = ref[:7], ref
 		state.Branch = "detached " + state.Head
+	case state.Commit == "":
+		state.Commit = branchCommit(gitDir, state.Branch)
 	}
 	state.Operation = branchOperationAt(gitDir)
 	return state, nil
+}
+
+// branchCommit is the commit branch points at, read from the repository's
+// files ("" when it has none yet): its loose ref, else packed-refs. A linked
+// worktree's refs are in the common Git directory.
+func branchCommit(gitDir, branch string) string {
+	common := gitDir
+	if b, err := os.ReadFile(filepath.Join(gitDir, "commondir")); err == nil {
+		common = strings.TrimSpace(string(b))
+		if !filepath.IsAbs(common) {
+			common = filepath.Join(gitDir, common)
+		}
+	}
+	ref := "refs/heads/" + branch
+	if b, err := os.ReadFile(filepath.Join(common, filepath.FromSlash(ref))); err == nil {
+		return strings.TrimSpace(string(b))
+	}
+	packed, err := os.ReadFile(filepath.Join(common, "packed-refs"))
+	if err != nil {
+		return ""
+	}
+	for line := range strings.Lines(string(packed)) {
+		if sum, name, ok := strings.Cut(strings.TrimSpace(line), " "); ok && name == ref {
+			return sum
+		}
+	}
+	return ""
 }
 
 // Checkout switches to an existing local branch.

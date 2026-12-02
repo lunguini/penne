@@ -856,7 +856,7 @@ func (s *State) remapDiffs(remap func(string) string, fx flatte.Effects[State]) 
 			dv.path = newPath
 			dv.origin.Top = remap(dv.origin.Top)
 			dv.loading, dv.err, dv.computed = false, nil, false
-			dv.base, dv.disk, dv.work, dv.ops = vcs.Base{}, nil, nil, nil
+			dv.base, dv.disk, dv.work, dv.ops, dv.endings = vcs.Base{}, nil, nil, nil, ""
 			dv.from, dv.ver, dv.colors, dv.coloring = nil, 0, [2]*syntax.Colors{}, [2]bool{}
 			dv.open, dv.all = nil, false
 			dv.semantic, dv.semanticLang = nil, ""
