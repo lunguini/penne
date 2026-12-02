@@ -229,7 +229,7 @@ func (s *State) replacePicked(sr *searchState, picks []replacePick, fx flatte.Ef
 				job.stale++
 				continue
 			}
-			s.afterFileEdit(f, s.viewForFile(f).ReplaceRanges(ms, reps), fx)
+			s.afterFileEdit(f, s.viewForFile(f).ReplaceRanges(ms, reps, false), fx)
 			job.hits, job.files = job.hits+len(ms), job.files+1
 			s.researchFile(sr, t.path, f.doc.Text(), t.stamp, shiftPast(t.excluded, ms, reps))
 			continue

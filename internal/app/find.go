@@ -298,7 +298,7 @@ func (s *State) replaceAll(fx flatte.Effects[State]) {
 		reps[i] = searcher.Replacement(s.currentFile().doc.Text(), m, f.repl.Value)
 	}
 	n := len(f.matches)
-	s.afterEdit(s.currentFile().doc.ReplaceRanges(f.matches, reps), fx)
+	s.afterEdit(s.currentFile().doc.ReplaceRanges(f.matches, reps, false), fx)
 	s.notice = fmt.Sprintf("Replaced %d", n)
 	s.syncFind(false)
 }

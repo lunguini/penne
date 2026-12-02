@@ -247,17 +247,21 @@ func At(ms []Match, p buffer.Pos) int {
 }
 
 // ReplaceRanges replaces each range [ms[i].From, ms[i].To) with texts[i]
-// as one undo step, leaving one cursor after the first replacement. Ranges
-// must be in text order and not overlap.
-func (d *View) ReplaceRanges(ms []Match, texts []string) Edit {
+// as one undo step. Ranges must be in text order and not overlap. By
+// default it leaves one cursor after the first replacement; keepSelections
+// instead moves every selection endpoint with the edits.
+func (d *View) ReplaceRanges(ms []Match, texts []string, keepSelections bool) Edit {
 	if len(ms) == 0 {
 		return Edit{}
+	}
+	if len(ms) != len(texts) {
+		panic("editor: ReplaceRanges needs one text per range")
 	}
 	cs := make([]change, len(ms))
 	for i, m := range ms {
 		cs[i] = change{from: m.From, to: m.To, s: texts[i]}
 	}
-	return d.apply(cs, groupNone)
+	return d.applyChanges(cs, groupNone, keepSelections)
 }
 
 // isSingleLine reports text a find field can seed from (no line break).

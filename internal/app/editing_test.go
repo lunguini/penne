@@ -214,6 +214,81 @@ func TestEditingKeys(t *testing.T) {
 	}
 }
 
+func TestTabIndentsAndOutdentsMultilineSelections(t *testing.T) {
+	for _, tc := range []struct {
+		name, indent string
+		spaces       bool
+		width        int
+	}{
+		{name: "spaces", indent: "  ", spaces: true, width: 2},
+		{name: "tabs", indent: "\t", width: 4},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			d, _ := editing(t, "cmd/demo/main.go")
+			s := d.State()
+			s.settings.cfg.Editor.SpacesForTab = tc.spaces
+			s.settings.cfg.Editor.TabWidth = tc.width
+			f := s.currentFile().openFile
+			f.doc = editor.New(buffer.FromString("alpha\nbeta\ngamma"))
+			f.doc.SetTabs(editor.Tabs(tc.width))
+			s.ensureViewsForFile(f)
+			v := s.currentFile().doc
+			v.Select(buffer.Pos{Line: 0}, buffer.Pos{Line: 1, Col: 4})
+
+			d.Send(key(flatte.KeyTab))
+			wantIndented := tc.indent + "alpha\n" + tc.indent + "beta\ngamma"
+			if got := v.Text().String(); got != wantIndented || !hasSelection(v) {
+				t.Fatalf("Tab: text %q, selection=%v; want %q and selection", got, hasSelection(v), wantIndented)
+			}
+			d.Send(flatte.KeyEvent{Key: flatte.KeyTab, Mod: flatte.ModShift})
+			if got := v.Text().String(); got != "alpha\nbeta\ngamma" || !hasSelection(v) || s.focused() != PaneEditor {
+				t.Fatalf("Shift+Tab: text %q, selection=%v focus=%v", got, hasSelection(v), s.focused())
+			}
+			d.Send(cmdKey('z'))
+			if got := v.Text().String(); got != wantIndented {
+				t.Fatalf("one undo after outdent = %q, want %q", got, wantIndented)
+			}
+			d.Send(cmdKey('z'))
+			if got := v.Text().String(); got != "alpha\nbeta\ngamma" {
+				t.Fatalf("second undo = %q", got)
+			}
+		})
+	}
+}
+
+func TestToggleLineCommentAcrossSelectionsAndCarets(t *testing.T) {
+	t.Parallel()
+	d, _ := editing(t, "cmd/demo/main.go")
+	s := d.State()
+	f := s.currentFile().openFile
+	f.doc = editor.New(buffer.FromString("  alpha\n    beta\nx"))
+	f.doc.SetTabs(editor.Tabs(s.settings.cfg.Editor.Tabs()))
+	s.ensureViewsForFile(f)
+	v := s.currentFile().doc
+	v.SetSels([]editor.Sel{
+		{Anchor: buffer.Pos{Line: 0, Col: 2}, Cursor: buffer.Pos{Line: 1, Col: 8}},
+		{Anchor: buffer.Pos{Line: 2}, Cursor: buffer.Pos{Line: 2}},
+	}, 0)
+
+	d.Send(flatte.KeyEvent{Key: flatte.KeyCharacter, Rune: '/', Mod: flatte.ModCtrl})
+	commented := "  // alpha\n    // beta\n// x"
+	if got := v.Text().String(); got != commented || !hasSelection(v) {
+		t.Fatalf("comment: text %q, selection=%v; want %q and selection", got, hasSelection(v), commented)
+	}
+	d.Send(cmdKey('/'))
+	if got := v.Text().String(); got != "  alpha\n    beta\nx" || !hasSelection(v) {
+		t.Fatalf("uncomment: text %q, selection=%v", got, hasSelection(v))
+	}
+	d.Send(cmdKey('z'))
+	if got := v.Text().String(); got != commented {
+		t.Fatalf("one undo after uncomment = %q, want %q", got, commented)
+	}
+	d.Send(cmdKey('z'))
+	if got := v.Text().String(); got != "  alpha\n    beta\nx" {
+		t.Fatalf("second undo = %q", got)
+	}
+}
+
 func TestPasteInsertsAtCursor(t *testing.T) {
 	t.Parallel()
 	d, _ := editing(t, "README.md")

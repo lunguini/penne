@@ -564,6 +564,10 @@ type change struct {
 // text. Changes are applied bottom-up, so each one's positions are valid
 // when it runs, and the cursors already placed below shift with it.
 func (d *View) apply(cs []change, g group) Edit {
+	return d.applyChanges(cs, g, false)
+}
+
+func (d *View) applyChanges(cs []change, g group, keepSelections bool) Edit {
 	pushed := g == groupNone || g != d.group
 	before := d.snapshot(d.viewID)
 	beforeViews := d.viewSnapshot()
@@ -623,18 +627,28 @@ func (d *View) apply(cs []change, g group) Edit {
 	d.version, d.nextID = d.nextID, d.nextID+1
 	d.adjustViews(edits, d.viewID)
 	d.adjustFolds(edits, false)
-	own := len(cs)
-	for _, c := range cs {
-		if c.extra {
-			own--
-		}
-	}
-	if own == len(d.sels) { // the extra changes come after the selections' own
+	if keepSelections {
 		for i := range d.sels {
-			d.sels[i] = caret(ends[i])
+			for _, e := range edits {
+				d.sels[i].Anchor = transform(d.sels[i].Anchor, e)
+				d.sels[i].Cursor = transform(d.sels[i].Cursor, e)
+				d.sels[i].goal = -1
+			}
 		}
-	} else { // not one change per selection (replace all): one cursor
-		d.sels, d.primary = []Sel{caret(ends[order[0]])}, 0
+	} else {
+		own := len(cs)
+		for _, c := range cs {
+			if c.extra {
+				own--
+			}
+		}
+		if own == len(d.sels) { // the extra changes come after the selections' own
+			for i := range d.sels {
+				d.sels[i] = caret(ends[i])
+			}
+		} else { // not one change per selection (replace all): one cursor
+			d.sels, d.primary = []Sel{caret(ends[order[0]])}, 0
+		}
 	}
 	d.normalize()
 	after := d.snapshot(d.viewID)

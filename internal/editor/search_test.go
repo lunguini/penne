@@ -75,7 +75,7 @@ func TestReplaceAllWithRegexGroups(t *testing.T) {
 	for _, m := range ms {
 		reps = append(reps, s.Replacement(d.Text(), m, "$2.$1()"))
 	}
-	d.ReplaceRanges(ms, reps)
+	d.ReplaceRanges(ms, reps, false)
 	if got := d.Text().String(); got != "a.get()\nb.set() c.get()" {
 		t.Fatalf("replace all: %q", got)
 	}
@@ -149,7 +149,7 @@ func TestSearchUpdateMatchesFullSearch(t *testing.T) {
 					for i := range reps {
 						reps[i] = inserts[r.Intn(len(inserts))]
 					}
-					e = d.ReplaceRanges(all, reps)
+					e = d.ReplaceRanges(all, reps, false)
 				case 0:
 					var ok bool
 					if e, ok = d.Backspace(); !ok {

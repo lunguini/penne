@@ -255,6 +255,10 @@ func (s *State) editorKey(k flatte.KeyEvent, fx flatte.Effects[State]) bool {
 		s.end(extend)
 	case k.Key == flatte.KeyEnter:
 		s.afterEdit(s.newline(d), fx)
+	case k.Key == flatte.KeyTab && k.Mod == flatte.ModShift && multilineSelection(d):
+		s.afterEdit(s.indentLines(d, true), fx)
+	case k.Key == flatte.KeyTab && k.Mod == 0 && multilineSelection(d):
+		s.afterEdit(s.indentLines(d, false), fx)
 	case k.Key == flatte.KeyTab && k.Mod == 0 && s.settings.cfg.Editor.SpacesForTab:
 		s.afterEdit(d.InsertSpacesToTab(), fx)
 	case k.Key == flatte.KeyTab && k.Mod == 0:

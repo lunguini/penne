@@ -98,6 +98,15 @@ func TestMenusListCommandsWithState(t *testing.T) {
 	}
 }
 
+func TestLineCommentIsInTheEditMenu(t *testing.T) {
+	t.Parallel()
+	d, _ := editing(t, "cmd/demo/main.go")
+	it := menuItem(t, d.State(), mLineComment)
+	if it.Label != "Toggle Line Comment" || it.Disabled || len(it.Keys) != 1 || !chordEq(it.Keys[0], cmdKey('/')) {
+		t.Fatalf("line comment menu item = %+v", it)
+	}
+}
+
 func TestMenuChoicesActLikeTheirKeys(t *testing.T) {
 	t.Parallel()
 	d, _ := editing(t, "long.txt")

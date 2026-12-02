@@ -27,6 +27,7 @@ const (
 	mCopy              = "edit.copy"
 	mPaste             = "edit.paste"
 	mSelectAll         = "edit.selectAll"
+	mLineComment       = "edit.lineComment"
 	mFind              = "edit.find"
 	mFindInFiles       = "edit.findInFiles"
 	mReplaceInFiles    = "edit.replaceInFiles"
@@ -131,6 +132,7 @@ var commands = []command{
 	{id: mCopy, label: "Copy", keys: []string{"cmd+c", "ctrl+c"}},
 	{id: mPaste, label: "Paste", keys: []string{"cmd+v"}},
 	{id: mSelectAll, label: "Select All", keys: []string{"cmd+a", "ctrl+a"}},
+	{id: mLineComment, label: "Toggle Line Comment", keys: []string{"cmd+/", "ctrl+/"}, scope: inEditor},
 	{id: mFind, label: "Find…", keys: []string{"cmd+f", "ctrl+f"}},
 	{id: mReplace, label: "Replace…", keys: []string{"cmd+alt+f", "ctrl+alt+f"}},
 	{id: mFindInFiles, label: "Find in Files…", keys: []string{"cmd+shift+f", "alt+shift+f", "ctrl+shift+f"}},

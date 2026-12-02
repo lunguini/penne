@@ -12,6 +12,24 @@ type kindExpectation struct {
 	want Kind
 }
 
+func TestLineCommentPrefixes(t *testing.T) {
+	for language, want := range map[string]string{
+		"bash": "#", "c": "//", "cpp": "//", "go": "//", "java": "//",
+		"javascript": "//", "kotlin": "//", "python": "#", "ruby": "#",
+		"rust": "//", "sql": "--", "swift": "//", "toml": "#", "tsx": "//",
+		"typescript": "//", "yaml": "#",
+	} {
+		if got, ok := LineComment(language); !ok || got != want {
+			t.Errorf("LineComment(%q) = %q, %v; want %q", language, got, ok, want)
+		}
+	}
+	for _, language := range []string{"css", "html", "json", "markdown", "plain"} {
+		if got, ok := LineComment(language); ok {
+			t.Errorf("LineComment(%q) = %q, want no line-comment prefix", language, got)
+		}
+	}
+}
+
 func TestCommonLanguageKinds(t *testing.T) {
 	tests := []struct {
 		name, lang, file string

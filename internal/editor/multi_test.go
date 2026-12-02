@@ -98,6 +98,40 @@ func TestViewHandlesKeepIndependentCarets(t *testing.T) {
 	}
 }
 
+func TestReplaceRangesKeepsSelectionsThroughUndoAndRedo(t *testing.T) {
+	doc := New(buffer.FromString("alpha\nbeta\ngamma"))
+	v := doc.View(UnshownView)
+	v.SetSels([]Sel{
+		{Anchor: at(0, 1), Cursor: at(1, 2)},
+		{Anchor: at(2, 2), Cursor: at(2, 2)},
+	}, 1)
+	original, primary := v.Sels()
+	edit := v.ReplaceRanges(
+		[]Match{{From: at(0, 0), To: at(0, 0)}, {From: at(2, 0), To: at(2, 0)}},
+		[]string{"x", "y"}, true,
+	)
+	if got := v.Text().String(); got != "xalpha\nbeta\nygamma" || edit.Lines == 0 {
+		t.Fatalf("replace ranges: text %q, edit %+v", got, edit)
+	}
+	shifted, gotPrimary := v.Sels()
+	if gotPrimary != primary || shifted[0].Anchor != at(0, 2) || shifted[0].Cursor != at(1, 2) || shifted[1].Cursor != at(2, 3) {
+		t.Fatalf("selections after replace: %v primary %d", shifted, gotPrimary)
+	}
+	if !v.Undo() || v.Text().String() != "alpha\nbeta\ngamma" {
+		t.Fatal("undo did not restore the text")
+	}
+	if got, p := v.Sels(); p != primary || got[0].Anchor != original[0].Anchor || got[0].Cursor != original[0].Cursor || got[1].Anchor != original[1].Anchor || got[1].Cursor != original[1].Cursor {
+		t.Fatalf("selections after undo: %v primary %d, want %v primary %d", got, p, original, primary)
+	}
+	if !v.Redo() || v.Text().String() != "xalpha\nbeta\nygamma" {
+		t.Fatal("redo did not restore the edits")
+	}
+	shifted, gotPrimary = v.Sels()
+	if gotPrimary != primary || shifted[0].Anchor != at(0, 2) || shifted[0].Cursor != at(1, 2) || shifted[1].Cursor != at(2, 3) {
+		t.Fatalf("selections after redo: %v primary %d", shifted, gotPrimary)
+	}
+}
+
 func TestCopyViewUpdatesAnExistingHandle(t *testing.T) {
 	d := New(buffer.FromString("abcdef"))
 	d.AddView(1, UnshownView)

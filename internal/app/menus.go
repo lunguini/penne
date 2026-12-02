@@ -7,6 +7,7 @@ import (
 	"github.com/lunguini/flatte/flatui"
 
 	"github.com/lunguini/penne/internal/agent"
+	"github.com/lunguini/penne/internal/syntax"
 )
 
 const otherMenuTitle = "Other"
@@ -147,7 +148,7 @@ func Menus(s *State) []flatte.Menu {
 		menuEditPrefix: {
 			edit(mUndo), edit(mRedo), sep,
 			edit(mCut), edit(mCopy), edit(mPaste), edit(mSelectAll),
-			sep,
+			sep, edit(mLineComment), sep,
 			edit(mFind), edit(mReplace), edit(mFindNext), edit(mFindPrev),
 			item(mFindInFiles), item(mReplaceInFiles), item(mFindFiles),
 			sep,
@@ -227,6 +228,9 @@ func (s *State) canEditMenu(id string) bool {
 		return s.currentFile().doc.CanUndo()
 	case mRedo:
 		return s.currentFile().doc.CanRedo()
+	case mLineComment:
+		_, ok := syntax.LineComment(s.currentFile().lang)
+		return ok
 	case mGoToDefinition, mFindUsages:
 		return true
 	case mGoBack:
@@ -260,6 +264,8 @@ func (s *State) editMenu(id string, fx flatte.Effects[State]) {
 	case mSelectAll:
 		s.currentFile().doc.SelectAll()
 		s.ensureVisible()
+	case mLineComment:
+		s.toggleLineComment(fx)
 	case mFind, mReplace:
 		s.openFind(id == mReplace, fx)
 	case mFindNext:
@@ -328,7 +334,7 @@ func (s *State) menu(id string, fx flatte.Effects[State]) {
 			return
 		}
 		s.editMenu(id, fx)
-	case mUndo, mRedo, mCut, mCopy, mPaste, mSelectAll, mReplace, mFindNext, mFindPrev, mNextMatch, mSuggest, mQuickFix, mFold, mUnfold, mFoldAll, mUnfoldAll:
+	case mUndo, mRedo, mCut, mCopy, mPaste, mSelectAll, mLineComment, mReplace, mFindNext, mFindPrev, mNextMatch, mSuggest, mQuickFix, mFold, mUnfold, mFoldAll, mUnfoldAll:
 		s.editMenu(id, fx)
 	case mLanguage:
 		s.openLanguage()
