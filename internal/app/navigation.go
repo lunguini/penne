@@ -217,7 +217,7 @@ func wordRange(line string, col int) (start, end int, ok bool) {
 	col = min(max(col, 0), len(line))
 	if col < len(line) {
 		r, _ := utf8.DecodeRuneInString(line[col:])
-		if !wordRune(r) {
+		if !buffer.WordRune(r) {
 			start = wordStart(line, col)
 			return start, col, start < col
 		}
@@ -233,7 +233,7 @@ func wordAt(line string, col int) bool {
 		return false
 	}
 	r, _ := utf8.DecodeRuneInString(line[col:])
-	return wordRune(r)
+	return buffer.WordRune(r)
 }
 
 func (s *State) projectDefinitionTargets(word string) []navigationTarget {

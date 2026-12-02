@@ -1170,7 +1170,7 @@ const (
 func classOf(g string) int {
 	r, _ := utf8.DecodeRuneInString(g)
 	switch {
-	case r == '_' || unicode.IsLetter(r) || unicode.IsDigit(r):
+	case buffer.WordRune(r):
 		return classWord
 	case unicode.IsSpace(r):
 		return classSpace

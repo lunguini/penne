@@ -1,0 +1,11 @@
+id: one-word-rune
+language: go
+severity: error
+message: A word's characters (letters, digits, '_') are buffer.WordRune; word bounds in a line are wordStart/wordEnd (internal/app/completion.go). Do not write the class again.
+note: the editor's word moves, the diff's word tokens and completion each spelled it out (2026-12-02).
+rule:
+  # (a pattern with these calls parses as type conversions in Go)
+  kind: binary_expression
+  regex: ^\w+ == '_' \|\| unicode\.IsLetter\(\w+\) \|\| unicode\.IsDigit\(\w+\)$
+ignores:
+  - internal/buffer/word.go

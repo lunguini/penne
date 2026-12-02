@@ -95,14 +95,11 @@ func (s *State) completionTriggers(f *openFile) string {
 	return markdownTriggers
 }
 
-// wordRune is a character of a word: a letter, a digit or '_'.
-func wordRune(r rune) bool { return r == '_' || unicode.IsLetter(r) || unicode.IsDigit(r) }
-
 // wordStart is where the word ending at col of line starts (col: none).
 func wordStart(line string, col int) int {
 	for col > 0 {
 		r, n := utf8.DecodeLastRuneInString(line[:col])
-		if !wordRune(r) {
+		if !buffer.WordRune(r) {
 			break
 		}
 		col -= n
@@ -114,7 +111,7 @@ func wordStart(line string, col int) int {
 func wordEnd(line string, col int) int {
 	for col < len(line) {
 		r, n := utf8.DecodeRuneInString(line[col:])
-		if !wordRune(r) {
+		if !buffer.WordRune(r) {
 			break
 		}
 		col += n
@@ -352,7 +349,7 @@ func (s *State) typedForCompletion(k flatte.KeyEvent, fx flatte.Effects[State]) 
 	cur := f.doc.Cursor()
 	line := f.doc.Line(cur.Line)
 	start := wordStart(line, cur.Col)
-	if c.open || !wordRune(k.Rune) || start == cur.Col {
+	if c.open || !buffer.WordRune(k.Rune) || start == cur.Col {
 		return
 	}
 	if first, _ := utf8.DecodeRuneInString(line[start:]); unicode.IsDigit(first) {
@@ -504,7 +501,7 @@ func completeWords(ctx context.Context, req completionRequest, others []buffer.T
 			l := t.Line(i)
 			for col := 0; col < len(l); {
 				r, n := utf8.DecodeRuneInString(l[col:])
-				if !wordRune(r) {
+				if !buffer.WordRune(r) {
 					col += n
 					continue
 				}

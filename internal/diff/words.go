@@ -4,6 +4,8 @@ import (
 	"context"
 	"unicode"
 	"unicode/utf8"
+
+	"github.com/lunguini/penne/internal/buffer"
 )
 
 // Words compares two versions of one line token by token (words, runs of
@@ -61,7 +63,7 @@ func tokens(s string) [][2]int {
 	var out [][2]int
 	class := func(r rune) int {
 		switch {
-		case r == '_' || unicode.IsLetter(r) || unicode.IsDigit(r):
+		case buffer.WordRune(r):
 			return 1
 		case unicode.IsSpace(r):
 			return 2
