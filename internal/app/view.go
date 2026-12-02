@@ -119,7 +119,7 @@ func View(s *State, ctx flatte.RenderContext) flatte.Frame {
 		kids = append(kids, s.diagnosticPopover(ctx.Width, g)...)
 	}
 	kids = append(kids, s.completionView(ctx.Width, g)...)
-	kids = append(kids, s.quickFixView(ctx.Width, g)...)
+	kids = append(kids, s.quickFixView(g)...)
 	kids = append(kids, s.quickFixBulbView(g)...)
 	if ghost := s.dragGhost(g, pal); ghost != nil {
 		kids = append(kids, ghost)

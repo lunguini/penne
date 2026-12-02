@@ -11,7 +11,6 @@ import (
 	"strconv"
 	"strings"
 	"time"
-	"unicode/utf8"
 
 	"go.lsp.dev/uri"
 
@@ -66,6 +65,7 @@ type fixAction struct {
 	title    string
 	icon     layout.IconName
 	disabled string // why it cannot be applied now ("": it can)
+	more     bool   // a source action, listed under moreActions after the fixes
 	server   *lsp.CodeAction
 	run      func(*State, flatte.Effects[State])
 }
@@ -187,28 +187,40 @@ func (s *State) quickFixesAnswered(seq uint64, actions []lsp.CodeAction, own []f
 	if !q.open || q.seq != seq {
 		return
 	}
+	// Fixes and refactors first, then Penne's own, then the source
+	// actions under their caption; disabled ones last in each.
 	rank := func(a lsp.CodeAction) int {
+		r := 2
 		switch {
 		case a.Disabled != "":
-			return 3
+			r = 3
 		case a.Preferred:
-			return 0
+			r = 0
 		case a.QuickFix():
-			return 1
+			r = 1
 		}
-		return 2
+		if a.Source() {
+			r += 10
+		}
+		return r
 	}
 	slices.SortStableFunc(actions, func(a, b lsp.CodeAction) int { return cmp.Compare(rank(a), rank(b)) })
 	list := make([]fixAction, 0, len(actions)+len(own))
+	more := make([]fixAction, 0, len(actions))
 	for i := range actions {
 		a := &actions[i]
 		icon := layout.IconHammer
 		if a.QuickFix() || a.Preferred {
 			icon = layout.IconLightBulb
 		}
-		list = append(list, fixAction{title: a.Title, icon: icon, disabled: a.Disabled, server: a})
+		fix := fixAction{title: a.Title, icon: icon, disabled: a.Disabled, server: a, more: a.Source()}
+		if fix.more {
+			more = append(more, fix)
+		} else {
+			list = append(list, fix)
+		}
 	}
-	list = append(list, own...)
+	list = append(append(list, own...), more...)
 	if len(list) == 0 {
 		s.closeQuickFix()
 		s.notice = "No quick fixes here"
@@ -575,9 +587,12 @@ func (s *State) serverInstallFixes(f *openFile) []fixAction {
 	}}}
 }
 
+// moreActions captions the source actions, under the fixes.
+const moreActions = "More Actions"
+
 // quickFixView is the open list: a mark over the caret's cell (its anchor)
 // and the actions under it; nil while there is nothing to show.
-func (s *State) quickFixView(frameW int, g bool) []layout.Node {
+func (s *State) quickFixView(g bool) []layout.Node {
 	q := &s.quickFix
 	if !q.open || q.pending || len(q.actions) == 0 || s.activeOverlay() != overlayNone {
 		return nil
@@ -593,20 +608,20 @@ func (s *State) quickFixView(frameW int, g bool) []layout.Node {
 		Box: layout.Box{Background: color.Transparent},
 	}}
 	end := min(q.top+quickFixRows, len(q.actions))
-	widest := 0
-	for _, a := range q.actions[q.top:end] {
-		widest = max(widest, utf8.RuneCountInString(a.title)+utf8.RuneCountInString(a.disabled))
-	}
-	width := min(max(widest+10, 28), 80, max(frameW-2, 10))
-	rows := make([]layout.Node, 0, end-q.top)
+	rows := make([]kit.ListRow, 0, end-q.top)
 	for i := q.top; i < end; i++ {
 		a := q.actions[i]
-		rows = append(rows, kit.ListRow{
+		row := kit.ListRow{
 			ID: quickFixRowPrefix + strconv.Itoa(i), Icon: a.icon, Title: a.title, Meta: a.disabled,
 			Selected: i == q.cursor, Active: true, Disabled: a.disabled != "",
-		}.Layout())
+		}
+		if a.more {
+			row.Group = moreActions
+		}
+		rows = append(rows, row)
 	}
-	panel := kit.Popover{ID: idQuickFix, Anchor: idQuickFixCaret, Width: layout.Fixed(width), Children: rows}.Layout()
+	// As wide as the titles in the window's font (no Width).
+	panel := kit.Popover{ID: idQuickFix, Anchor: idQuickFixCaret, Rows: rows}.Layout()
 	return []layout.Node{mark, panel}
 }
 

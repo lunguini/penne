@@ -288,3 +288,45 @@ func TestQuickFixBulbInTheGutter(t *testing.T) {
 		t.Fatal("a second click on the bulb left the list open")
 	}
 }
+
+// Fixes and refactors come first; the server's source actions (browse
+// the documentation, split the package) follow under their own caption.
+func TestQuickFixesPutSourceActionsBelow(t *testing.T) {
+	t.Parallel()
+	fake := lsptest.New()
+	fake.CodeActions = func(_ context.Context, params *protocol.CodeActionParams) ([]protocol.CommandOrCodeAction, error) {
+		u := params.TextDocument.URI
+		edit := &protocol.WorkspaceEdit{Changes: map[uri.URI][]protocol.TextEdit{u: {protoEdit(1, 18, 1, 23, "hi")}}}
+		return []protocol.CommandOrCodeAction{
+			&protocol.CodeAction{Title: "Browse documentation for package main", Kind: protoKind("source.doc"), Edit: edit},
+			&protocol.CodeAction{Title: "Extract constant", Kind: protoKind(protocol.CodeActionKindRefactorExtract), Edit: edit},
+			&protocol.CodeAction{Title: "Split package main", Kind: protoKind("source.splitPackage"), Edit: edit},
+			&protocol.CodeAction{Title: "Rename to Hello", Kind: protoKind(protocol.CodeActionKindQuickFix), Edit: edit},
+		}, nil
+	}
+	d, f := quickFixes(t, fake)
+	s := d.State()
+	s.currentFile().doc.SetCursor(buffer.Pos{Line: 1, Col: 10}, false)
+	askFixes(t, d)
+	frame := frameText(d.Frame())
+	order := []string{"Rename to Hello", "Extract constant", "MORE ACTIONS", "Browse documentation", "Split package main"}
+	at := -1
+	for _, want := range order {
+		i := strings.Index(frame, want)
+		if i <= at {
+			t.Fatalf("%q out of order %v:\n%s", want, order, frame)
+		}
+		at = i
+	}
+	// The caption is not a row: the keys step from the refactor to the
+	// first source action, and Enter applies it.
+	d.Send(key(flatte.KeyDown))
+	d.Send(key(flatte.KeyDown))
+	if got := s.quickFix.actions[s.quickFix.cursor].title; got != "Browse documentation for package main" {
+		t.Fatalf("two downs selected %q", got)
+	}
+	d.Send(key(flatte.KeyEnter))
+	if got := f.doc.Line(1); got != `const Greeting = "hi"` {
+		t.Fatalf("the source action: %q", got)
+	}
+}

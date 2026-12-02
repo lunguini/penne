@@ -69,6 +69,13 @@ func (a CodeAction) QuickFix() bool {
 	return a.Kind == string(protocol.CodeActionKindQuickFix) || strings.HasPrefix(a.Kind, string(protocol.CodeActionKindQuickFix)+".")
 }
 
+// Source reports a source action (its kind, or one under it): about the
+// whole file or package, not the code at hand (organize imports, browse
+// the documentation, split the package).
+func (a CodeAction) Source() bool {
+	return a.Kind == string(protocol.CodeActionKindSource) || strings.HasPrefix(a.Kind, string(protocol.CodeActionKindSource)+".")
+}
+
 // CodeActions asks the server for the actions at q.Range, after it has
 // synced q.Version of the document. It waits for the sync, and for a
 // server that is starting, until ctx is done.
