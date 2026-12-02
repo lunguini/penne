@@ -152,8 +152,8 @@ type State struct {
 	// switchAfterSave: "Save All" chosen before opening another folder,
 	// opened once every save lands.
 	switchAfterSave *switchTarget
-	openOnScan      string // a file to open once the workspace scan lands
-	notice          string // a one-line message for the status bar; cleared by the next key
+	openOnScan      []string // files to open once the workspace scan lands
+	notice          string   // a one-line message for the status bar; cleared by the next key
 	// chordWait is a sequence's first stroke waiting for its second (⌘K M).
 	chordWait      chordWait
 	servers        languageState // the language servers running for the shown files
@@ -280,7 +280,7 @@ func App(s *State) flatte.App[State] {
 // Init starts the workspace scan, or with no folder open asks for one.
 func Init(s *State, fx flatte.Effects[State]) {
 	if s.noFolder {
-		s.openDialog(true, fx)
+		s.askForFolder(fx)
 	} else {
 		s.scan(fx)
 	}
@@ -443,6 +443,8 @@ func Handle(s *State, ev flatte.Event, fx flatte.Effects[State]) {
 		s.key(e, fx)
 	case flatte.QuitRequest:
 		s.requestQuit(fx)
+	case flatte.OpenFilesEvent:
+		s.openFiles(e.Paths, fx)
 	case flatte.ResizeEvent:
 		s.releaseTabs("")
 		s.settings.choiceOpen = ""

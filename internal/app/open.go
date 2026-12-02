@@ -24,7 +24,9 @@ func NewAt(path string) *State {
 	if fi, err := os.Stat(path); err == nil && !fi.IsDir() {
 		root := projectOf(path)
 		s := New(root)
-		s.openOnScan, _ = within(root, path)
+		if rel, ok := within(root, path); ok {
+			s.openOnScan = []string{rel}
+		}
 		return s
 	}
 	return New(path)
@@ -92,16 +94,25 @@ func (s *State) scan(fx flatte.Effects[State]) {
 		})
 }
 
-// openScanned opens openOnScan (the file Penne was started with) once the
-// tree and the restored tabs are in place, beside those tabs.
+// openScanned opens openOnScan (the files Penne was started with or asked
+// to open meanwhile) once the tree and the restored tabs are in place,
+// beside those tabs.
 func (s *State) openScanned(fx flatte.Effects[State]) {
-	p := s.openOnScan
-	if p == "" || s.scanning || s.scanRunning || s.scanErr != nil || !s.restore.started || s.restore.pending {
+	if len(s.openOnScan) == 0 || !s.scanned() {
 		return
 	}
-	s.openOnScan = ""
-	s.reveal(p)
-	s.openTab(p, true, fx)
+	paths := s.openOnScan
+	s.openOnScan = nil
+	for _, p := range paths {
+		s.reveal(p)
+		s.openTab(p, true, fx)
+	}
+}
+
+// scanned reports that the workspace tree and the restored tabs are in
+// place, so a file opened now stays open.
+func (s *State) scanned() bool {
+	return !s.scanning && !s.scanRunning && s.scanErr == nil && s.restore.started && !s.restore.pending
 }
 
 // openDialog is File ▸ Open… (files) and Open Folder… (folders).
@@ -254,7 +265,10 @@ func (s *State) switchWorkspace(root, open string, fx flatte.Effects[State]) {
 	s.closeLanguage()
 	s.active, s.seenCursor, s.seenFile = "", "", ""
 	s.reloadCleanAfterCheck = false
-	s.openOnScan = open
+	s.openOnScan = nil
+	if open != "" {
+		s.openOnScan = []string{open}
+	}
 	s.notice = ""
 	s.quitAfterSave, s.switchAfterSave = false, nil
 	s.restore.last, s.restore.views, s.restore.unsaved = nil, nil, nil

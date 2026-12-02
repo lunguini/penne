@@ -87,7 +87,9 @@ func appRoot(last string) (root string, ok bool) {
 // starts a process (language servers, terminals, agents), and picks the
 // folder to open. With none (noFolder), Penne asks for one and scans
 // nothing meanwhile (no home folder walk, no privacy prompts); root is
-// then only where the dialog and terminals start.
+// then only where the dialog and terminals start. Files Finder launched
+// Penne to open are not arguments: they arrive with the window's first
+// events (flatte.OpenFilesEvent) and win over this folder.
 func prepareAppLaunch() (root string, noFolder bool) {
 	_ = shellenv.Import(shellenv.Shell()) // on failure PATH has the usual folders added
 	var last string
