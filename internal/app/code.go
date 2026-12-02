@@ -397,10 +397,16 @@ func underAt(under []underline, a, z int) (lsp.Severity, bool) {
 // gutter is line i's gutter with its diagnostic mark and its fold
 // chevron, when it has them.
 func (v paneView) gutter(st lipgloss.Style, cols, i int, p *theme.Palette) string {
-	if severity, ok := v.file.diagnostics.mark(i); ok {
+	if severity, ok := v.file.diagnostics.mark(i); ok && !v.bulbOn(i) {
 		return v.state.gutterText(st, cols, i, diagnosticMark(severity), diagnosticStyle(p, severity), v.chevron(i))
 	}
 	return v.state.gutterText(st, cols, i, "", lipgloss.Style{}, v.chevron(i))
+}
+
+// bulbOn reports the gutter's light bulb on line i, which takes the place
+// of the line's problem mark.
+func (v paneView) bulbOn(i int) bool {
+	return v.index == v.state.pane && i == v.file.doc.Cursor().Line && v.state.quickFixBulb()
 }
 
 // fillLine pads a rendered line with bg to width cells (the current line's

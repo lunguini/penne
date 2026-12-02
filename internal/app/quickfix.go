@@ -35,6 +35,7 @@ import (
 const (
 	idQuickFix        = "quickfix"
 	idQuickFixCaret   = "quickfix.caret" // the caret's cell, the list's anchor
+	idQuickFixBulb    = "quickfix.bulb"  // the gutter's light bulb on the caret's line
 	quickFixRowPrefix = "quickfix.row:"
 	quickFixRows      = 10 // the most rows shown; more scroll
 )
@@ -203,7 +204,7 @@ func (s *State) quickFixesAnswered(seq uint64, actions []lsp.CodeAction, own []f
 		a := &actions[i]
 		icon := layout.IconHammer
 		if a.QuickFix() || a.Preferred {
-			icon = layout.IconSparkle
+			icon = layout.IconLightBulb
 		}
 		list = append(list, fixAction{title: a.Title, icon: icon, disabled: a.Disabled, server: a})
 	}
@@ -285,6 +286,14 @@ func (s *State) moveQuickFix(n int) {
 // anywhere else. It reports whether the list took the event.
 func (s *State) quickFixMouse(m flatte.MouseEvent, fx flatte.Effects[State]) bool {
 	q := &s.quickFix
+	if m.Action == flatte.MousePress && m.Target == idQuickFixBulb && s.quickFixBulb() {
+		if q.open { // a second press closes the list
+			s.closeQuickFix()
+		} else {
+			s.askQuickFixes(fx)
+		}
+		return true
+	}
 	if !q.open || q.pending || m.Action != flatte.MousePress {
 		return false
 	}
@@ -599,4 +608,42 @@ func (s *State) quickFixView(frameW int, g bool) []layout.Node {
 	}
 	panel := kit.Popover{ID: idQuickFix, Anchor: idQuickFixCaret, Width: layout.Fixed(width), Children: rows}.Layout()
 	return []layout.Node{mark, panel}
+}
+
+// quickFixBulb reports whether the gutter shows its light bulb: the
+// editor is focused and the caret's line has a problem, which is what
+// asking for quick fixes there would be about. It needs no request, so
+// moving the caret costs nothing.
+func (s *State) quickFixBulb() bool {
+	f := s.currentFile()
+	if !f.ready() || s.focused() != PaneEditor || s.activeOverlay() != overlayNone {
+		return false
+	}
+	return len(f.diagnostics.line(f.doc.Cursor().Line)) > 0
+}
+
+// quickFixBulbView is the gutter's light bulb over the caret line's mark
+// cell (two cells wide, so a terminal's emoji fits); nil when there is
+// none to show.
+func (s *State) quickFixBulbView(g bool) []layout.Node {
+	if !s.quickFixBulb() {
+		return nil
+	}
+	v := s.paneView(s.pane)
+	_, y, _, ok := v.caretPoint(g)
+	if !ok {
+		return nil
+	}
+	x := 0.0
+	if !s.settings.cfg.Editor.HideLineNumbers {
+		x = float64(s.gutterCols(v.file.doc.Lines()) - 3)
+	}
+	return []layout.Node{layout.Col{
+		NodeBase: layout.NodeBase{
+			ID: idQuickFixBulb, Overlay: true, Anchor: v.id(idEditorBody), At: &layout.Point{X: x, Y: y},
+			W: layout.Fixed(2), H: layout.Fixed(1), NoPadding: true, Tooltip: "Quick fixes",
+			Box: layout.Box{Background: color.Transparent, Interactive: true},
+		},
+		Children: []layout.Node{kit.Icon(layout.IconLightBulb, layout.ColorWarning)},
+	}}
 }

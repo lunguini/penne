@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"go.lsp.dev/protocol"
@@ -12,6 +13,7 @@ import (
 
 	"github.com/lunguini/flatte"
 	"github.com/lunguini/flatte/flatest"
+	"github.com/lunguini/flatte/flatui/layout"
 
 	"github.com/lunguini/penne/internal/buffer"
 	"github.com/lunguini/penne/internal/lsp"
@@ -246,5 +248,43 @@ func TestQuickFixInstallsAMissingServer(t *testing.T) {
 	d.Send(key(flatte.KeyEnter))
 	if s.servers.missing["go"] {
 		t.Fatal("starting it left it missing")
+	}
+}
+
+// A light bulb shows in the gutter on the caret's line when it has a
+// problem, with no request to the server; a click on it lists the fixes,
+// preferred ones under the bulb icon.
+func TestQuickFixBulbInTheGutter(t *testing.T) {
+	t.Parallel()
+	fake := lsptest.New()
+	var asked atomic.Int32
+	fake.CodeActions = func(_ context.Context, params *protocol.CodeActionParams) ([]protocol.CommandOrCodeAction, error) {
+		asked.Add(1)
+		return []protocol.CommandOrCodeAction{&protocol.CodeAction{Title: "Rename to Hello", Kind: protoKind(protocol.CodeActionKindQuickFix), IsPreferred: boolPtr(true),
+			Edit: &protocol.WorkspaceEdit{Changes: map[uri.URI][]protocol.TextEdit{params.TextDocument.URI: {protoEdit(1, 6, 1, 14, "Hello")}}}}}, nil
+	}
+	d, _ := quickFixes(t, fake)
+	s := d.State()
+	s.currentFile().doc.SetCursor(buffer.Pos{Line: 0, Col: 0}, false)
+	d.Settle()
+	if _, ok := onScreen(d)[idQuickFixBulb]; ok {
+		t.Fatal("a bulb on a line without a problem")
+	}
+	s.currentFile().doc.SetCursor(buffer.Pos{Line: 1, Col: 10}, false)
+	d.Settle()
+	if _, ok := onScreen(d)[idQuickFixBulb]; !ok {
+		t.Fatalf("no bulb on the problem's line:\n%s", frameText(d.Frame()))
+	}
+	if n := asked.Load(); n != 0 {
+		t.Fatalf("%d code action requests before the bulb was clicked", n)
+	}
+	clickID(t, d, idQuickFixBulb)
+	waitFor(t, d, "the quick fixes", func(s *State) bool { return s.quickFix.open && !s.quickFix.pending })
+	if !strings.Contains(frameText(d.Frame()), "Rename to Hello") || s.quickFix.actions[0].icon != layout.IconLightBulb {
+		t.Fatalf("the list after the click:\n%s", frameText(d.Frame()))
+	}
+	clickID(t, d, idQuickFixBulb)
+	if s.quickFix.open {
+		t.Fatal("a second click on the bulb left the list open")
 	}
 }
