@@ -157,8 +157,13 @@ func (p *parser) place(pending []srcLeaf, pos, end int) {
 	for _, l := range pending {
 		switch l.unpositioned.(type) {
 		case *ast.TaskCheckBox:
-			if m := taskBox.FindIndex(p.src[pos:end]); m != nil {
-				p.mark(pos+m[0], pos+m[1], l.unpositioned)
+			line := p.lineAt(pos)
+			loc := ListMarker.FindSubmatchIndex(p.line(line))
+			if loc != nil && loc[12] >= 0 {
+				box := p.starts[line] + loc[12]
+				if box >= pos && box+3 <= end {
+					p.mark(box, box+3, l.unpositioned)
+				}
 			}
 		case *gast.AutoLink:
 			if end > pos {
@@ -335,13 +340,13 @@ func (p *parser) linkCloseLen(at int) int {
 }
 
 var (
-	atxPrefix   = regexp.MustCompile(`^ {0,3}#{1,6}(?:[ \t]+|$)`)
-	atxClose    = regexp.MustCompile(`[ \t]+#+[ \t]*$`)
-	setext      = regexp.MustCompile(`^ {0,3}(?:=+|-+)[ \t]*$`)
-	fenceLine   = regexp.MustCompile("^ {0,3}(?:`{3,}|~{3,})[ \t]*$")
-	openFence   = regexp.MustCompile("^(?: {0,3}> ?)* {0,3}(?:`{3,}|~{3,})")
-	bullet      = regexp.MustCompile(`^ {0,3}(?P<tok>[-*+]|\d{1,9}[.)])(?:[ \t]+|$)`)
-	taskBox     = regexp.MustCompile(`\[[ xX]\]`)
+	atxPrefix = regexp.MustCompile(`^ {0,3}#{1,6}(?:[ \t]+|$)`)
+	atxClose  = regexp.MustCompile(`[ \t]+#+[ \t]*$`)
+	setext    = regexp.MustCompile(`^ {0,3}(?:=+|-+)[ \t]*$`)
+	fenceLine = regexp.MustCompile("^ {0,3}(?:`{3,}|~{3,})[ \t]*$")
+	openFence = regexp.MustCompile("^(?: {0,3}> ?)* {0,3}(?:`{3,}|~{3,})")
+	// ListMarker matches the marker and optional task box on a Markdown list item.
+	ListMarker  = regexp.MustCompile(`^( {0,3})(?:([-*+])|(\d{1,9})([.)]))([ \t]+)(\[[ xX]\](?:[ \t]+|$))?`)
 	quoteMark   = regexp.MustCompile(`^ {0,3}>`)
 	quotePrefix = regexp.MustCompile(`^(?: {0,3}> ?)+`)
 	rule        = regexp.MustCompile(`^ {0,3}(?:(?:\*[ \t]*){3,}|(?:_[ \t]*){3,}|(?:-[ \t]*){3,})$`)
@@ -422,17 +427,22 @@ func (p *parser) lineMarks(bs []Block) {
 			it := &b.Items[j]
 			line := p.itemLine(*it, b.End)
 			l := p.line(line)
-			loc := bullet.FindSubmatchIndex(l)
+			loc := ListMarker.FindSubmatchIndex(l)
 			if loc == nil {
 				continue
 			}
-			a, z := p.starts[line]+loc[2], p.starts[line]+loc[3]
+			tokenStart, tokenEnd := loc[4], loc[5]
+			if tokenStart < 0 {
+				tokenStart, tokenEnd = loc[6], loc[9]
+			}
+			a, z := p.starts[line]+tokenStart, p.starts[line]+tokenEnd
 			p.marks = append(p.marks, SrcMark{Start: a, End: z, Kind: MarkBullet})
 			if !it.Task {
 				continue
 			}
-			if box := taskBox.FindIndex(l[loc[1]:]); box != nil && !p.markedAt(p.starts[line]+loc[1]+box[0]) {
-				p.marks = append(p.marks, SrcMark{Start: p.starts[line] + loc[1] + box[0], End: p.starts[line] + loc[1] + box[1], Kind: MarkTask})
+			box := loc[12]
+			if box >= 0 && !p.markedAt(p.starts[line]+box) {
+				p.marks = append(p.marks, SrcMark{Start: p.starts[line] + box, End: p.starts[line] + box + 3, Kind: MarkTask})
 			}
 		}
 		p.lineMarks(b.Blocks)

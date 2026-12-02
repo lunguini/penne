@@ -859,7 +859,8 @@ func TestListEnter(t *testing.T) {
 	}{
 		{"+ a", 3, "+ ", false, true},
 		{"9) a", 4, "10) ", false, true},
-		{"\t-\ta", 4, "\t-\t", false, true},
+		{"\t-\ta", 4, "", false, false},
+		{"    - a", 8, "", false, false},
 		{"- [X]  a", 8, "- [ ]  ", false, true},
 		{"- [ ] ", 6, "", true, true},
 		{"12. ", 4, "", true, true},

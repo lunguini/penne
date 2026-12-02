@@ -5,7 +5,6 @@ import (
 	"os"
 	"path"
 	"path/filepath"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -148,17 +147,13 @@ func (s *State) markdownTabPath(abs string) string {
 	return abs
 }
 
-// listMarker is a list item's marker as typed: its indent, a bullet or a
-// number and its delimiter, the space after it, and a task's box.
-var listMarker = regexp.MustCompile(`^([ \t]*)(?:([-*+])|(\d{1,9})([.)]))([ \t]+)(\[[ xX]\][ \t]+)?`)
-
 // listEnter is Enter at col of a list item's line: after its marker, the
 // next item's marker on the new line (a number counted on, a task's box
 // unticked); on an item with nothing after its marker, the line emptied,
 // ending the list (end true). ok is false before the marker, where Enter
 // is a plain line break.
 func listEnter(line string, col int) (next string, end, ok bool) {
-	m := listMarker.FindStringSubmatch(line)
+	m := markdown.ListMarker.FindStringSubmatch(line)
 	if m == nil || col < len(m[0]) {
 		return "", false, false
 	}
