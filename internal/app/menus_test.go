@@ -64,6 +64,27 @@ func TestMenusListCommandsWithState(t *testing.T) {
 	if !menuItem(t, s, mToggleFiles).Checked || menuItem(t, s, mToggleTerm).Checked {
 		t.Fatal("View checks do not follow the panes")
 	}
+	// Settings… is the app's settings command (a Mac moves it to the
+	// application menu), and the only one.
+	if it := menuItem(t, s, mSettings); it.Role != flatte.MenuRoleSettings {
+		t.Errorf("Settings… role %v", it.Role)
+	}
+	roles := 0
+	var count func([]flatte.MenuItem)
+	count = func(items []flatte.MenuItem) {
+		for _, it := range items {
+			if it.Role == flatte.MenuRoleSettings || it.ID == mSettings {
+				roles++
+			}
+			count(it.Items)
+		}
+	}
+	for _, m := range Menus(s) {
+		count(m.Items)
+	}
+	if roles != 1 {
+		t.Errorf("%d Settings items", roles)
+	}
 }
 
 func TestMenuChoicesActLikeTheirKeys(t *testing.T) {

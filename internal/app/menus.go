@@ -127,6 +127,10 @@ func Menus(s *State) []flatte.Menu {
 	next.Disabled = len(s.terms.list) < 2
 	prev := item(mPrevTerm)
 	prev.Disabled = len(s.terms.list) < 2
+	// Settings… is the app's settings command: a Mac shows it in the
+	// application menu (with About), a terminal in File.
+	settings := item(mSettings)
+	settings.Role = flatte.MenuRoleSettings
 	branches := item(mBranches)
 	branches.Disabled = s.branches.info.Top == ""
 	items := map[string][]flatte.MenuItem{
@@ -135,7 +139,7 @@ func Menus(s *State) []flatte.Menu {
 			sep,
 			item(mGoToFile),
 			sep, save, saveAll,
-			sep, item(mSettings), item(mKeyboardShortcuts),
+			sep, settings, item(mKeyboardShortcuts),
 			sep, closeTab,
 		},
 		menuEditPrefix: {
