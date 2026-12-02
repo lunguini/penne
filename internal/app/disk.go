@@ -56,14 +56,14 @@ func (s *State) watchDisk(fx flatte.Effects[State]) {
 		for _, f := range s.files {
 			fs = append(fs, f)
 		}
-		s.checkDisk(fs, fx)
+		s.checkDiskMode(fs, fx, false, true)
 		s.checkDiffDisks(fx)
 	})
 }
 
 // checkDisk compares files with the disk, off the loop.
 func (s *State) checkDisk(files []*openFile, fx flatte.Effects[State]) {
-	s.checkDiskMode(files, fx, false)
+	s.checkDiskMode(files, fx, false, false)
 }
 
 // checkDiskAfterBranch reloads clean open files that changed with the branch.
@@ -72,15 +72,20 @@ func (s *State) checkDiskAfterBranch(files []*openFile, fx flatte.Effects[State]
 		s.reloadCleanAfterCheck = true
 		return
 	}
-	s.checkDiskMode(files, fx, true)
+	s.checkDiskMode(files, fx, true, false)
 }
 
-func (s *State) checkDiskMode(files []*openFile, fx flatte.Effects[State], reloadClean bool) {
+func (s *State) checkDiskMode(files []*openFile, fx flatte.Effects[State], reloadClean, checkSettings bool) {
 	type look struct {
 		f        *openFile
 		path     string
 		was, now workspace.Version
 		err      error
+	}
+	type checkResult struct {
+		looks       []look
+		settings    settingsRead
+		settingsErr error
 	}
 	var looks []look
 	for _, f := range files {
@@ -88,7 +93,13 @@ func (s *State) checkDiskMode(files []*openFile, fx flatte.Effects[State], reloa
 			looks = append(looks, look{f: f, path: f.path, was: f.ver})
 		}
 	}
-	if len(looks) == 0 {
+	st := &s.settings
+	settingsPath, settingsPrev := "", workspace.FileStamp{}
+	if checkSettings && st.path != "" && st.loaded && !st.checking && st.saves == 0 {
+		settingsPath, settingsPrev = st.path, st.stamp
+		st.checking = true
+	}
+	if len(looks) == 0 && settingsPath == "" {
 		return
 	}
 	root := s.root
@@ -98,17 +109,32 @@ func (s *State) checkDiskMode(files []*openFile, fx flatte.Effects[State], reloa
 	}
 	s.checking = true
 	flatte.Go(fx, "files.compare",
-		func(ctx context.Context) ([]look, error) {
+		func(ctx context.Context) (checkResult, error) {
 			for i := range looks {
 				if ctx.Err() != nil {
-					return nil, ctx.Err()
+					return checkResult{}, ctx.Err()
 				}
 				looks[i].now, looks[i].err = workspace.Current(paths[i], looks[i].was)
 			}
-			return looks, nil
+			out := checkResult{looks: looks}
+			if settingsPath != "" {
+				if workspace.StatFile(settingsPath) == settingsPrev {
+					out.settings.same = true
+				} else {
+					out.settings, out.settingsErr = readSettingsFile(settingsPath)
+				}
+			}
+			return out, nil
 		},
-		func(s *State, looks []look, err error) {
+		func(s *State, out checkResult, err error) {
 			s.checking = false
+			if settingsPath != "" {
+				st := &s.settings
+				st.checking = false
+				if err == nil && out.settingsErr == nil && !out.settings.same && st.path == settingsPath && st.saves == 0 && st.stamp == settingsPrev {
+					s.settingsFileChanged(out.settings, fx)
+				}
+			}
 			if s.reloadCleanAfterCheck { // this look may be from before the switch: look again
 				s.reloadCleanAfterCheck = false
 				if s.root == root {
@@ -116,14 +142,14 @@ func (s *State) checkDiskMode(files []*openFile, fx flatte.Effects[State], reloa
 					for _, f := range s.files {
 						all = append(all, f)
 					}
-					s.checkDiskMode(all, fx, true)
+					s.checkDiskMode(all, fx, true, false)
 				}
 				return
 			}
 			if err != nil || s.root != root {
 				return
 			}
-			for _, l := range looks {
+			for _, l := range out.looks {
 				f := l.f
 				if l.err != nil || f.path != l.path || s.files[l.path] != f || f.saving || f.ver != l.was {
 					continue // closed, saved or chosen meanwhile

@@ -1,0 +1,8 @@
+id: one-settings-watch
+language: go
+severity: error
+message: Settings polling shares the files.check pass; do not register a second ticker.
+rule:
+  pattern: flatte.Every($FX, "settings.watch", $$$)
+files:
+  - internal/app/settingsfile.go

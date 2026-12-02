@@ -6,7 +6,6 @@ import (
 	"errors"
 	"io/fs"
 	"os"
-	"time"
 
 	"github.com/lunguini/flatte"
 
@@ -144,12 +143,6 @@ func (s *State) saveSettings(fx flatte.Effects[State]) {
 				s.useSettings(out.cfg, fx)
 			}
 		})
-}
-
-// watchSettings applies the settings file's changes, made by hand or in
-// Penne's editor, as they are made.
-func (s *State) watchSettings(fx flatte.Effects[State]) {
-	_ = flatte.Every(fx, "settings.watch", checkEvery, func(s *State, _ time.Time) { s.checkSettingsFile(fx) })
 }
 
 // checkSettingsFile reads the settings file again if it changed since it
