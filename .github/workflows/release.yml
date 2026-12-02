@@ -23,7 +23,10 @@ jobs:
 
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7
         with:
-          go-version-file: go.mod
+          # Ship with the newest Go and its standard library fixes (go.mod's
+          # go line is only the oldest Go that builds Penne).
+          go-version: stable
+          check-latest: true
 
       - name: Check
         run: |
@@ -31,6 +34,11 @@ jobs:
           go vet ./...
           GOOS=windows go vet ./...
           go test -timeout 10m ./...
+
+      - name: Known vulnerabilities
+        run: |
+          go install golang.org/x/vuln/cmd/govulncheck@v1.10.0
+          "$(go env GOPATH)/bin/govulncheck" ./...
 
       - name: Penne.app
         run: |
