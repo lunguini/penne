@@ -41,8 +41,11 @@ type client struct {
 	completion                   bool     // the server offers completion
 	triggers                     []string // the characters it says start a completion
 	settings                     []byte   // its configuration as JSON, when it asks (nil: nothing set)
+	codeActions                  bool     // the server offers code actions
+	resolvesActions              bool     // and fills in their edits on codeAction/resolve
 
 	onDiagnostics func(Diagnostics)
+	onApplyEdit   func(context.Context, WorkspaceEdit) (applied bool, reason string)
 }
 
 // newClient starts serving Penne's client side over stream, answering the
@@ -83,10 +86,11 @@ func (c *client) initialize(ctx context.Context) error {
 // capabilities is what Penne tells a server it can do: incremental text
 // sync with save notifications, diagnostics tagged with the document
 // version, semantic tokens for full documents and ranges, completion
-// (completionCapabilities), and UTF-16
+// (completionCapabilities), code actions and the edits and commands they
+// make (codeActionCapabilities, workspaceEditCapabilities), and UTF-16
 // positions (the only encoding it converts).
 func capabilities() protocol.ClientCapabilities {
-	return protocol.ClientCapabilities{
+	cs := protocol.ClientCapabilities{
 		Workspace: &protocol.WorkspaceClientCapabilities{
 			WorkspaceFolders: boolPointer(true),
 			Configuration:    boolPointer(true),
@@ -117,11 +121,14 @@ func capabilities() protocol.ClientCapabilities {
 				AugmentsSyntaxTokens:    boolPointer(true),
 			},
 			Completion: completionCapabilities(),
+			CodeAction: codeActionCapabilities(),
 		},
 		General: &protocol.GeneralClientCapabilities{
 			PositionEncodings: []protocol.PositionEncodingKind{protocol.PositionEncodingKindUTF16},
 		},
 	}
+	workspaceEditCapabilities(cs.Workspace)
+	return cs
 }
 
 func boolPointer(value bool) *bool { return &value }
@@ -135,6 +142,7 @@ func (c *client) readCapabilities(cs protocol.ServerCapabilities) {
 	} else if kind, ok := cs.TextDocumentSync.(protocol.TextDocumentSyncKind); ok {
 		c.incremental = kind == protocol.TextDocumentSyncKindIncremental
 	}
+	c.readCodeActionCapabilities(cs)
 	if p := cs.CompletionProvider; p != nil {
 		c.completion, c.triggers = true, append([]string(nil), p.TriggerCharacters...)
 	}
@@ -232,6 +240,7 @@ func (c *client) PublishDiagnostics(_ context.Context, params *protocol.PublishD
 			Range:    rangeFrom(item.Range),
 			Severity: Severity(item.Severity),
 			Message:  diagnosticMessage(item.Message),
+			proto:    &item,
 		})
 	}
 	if c.onDiagnostics != nil {

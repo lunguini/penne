@@ -1,0 +1,250 @@
+package app
+
+import (
+	"context"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"go.lsp.dev/protocol"
+	"go.lsp.dev/uri"
+
+	"github.com/lunguini/flatte"
+	"github.com/lunguini/flatte/flatest"
+
+	"github.com/lunguini/penne/internal/buffer"
+	"github.com/lunguini/penne/internal/lsp"
+	"github.com/lunguini/penne/internal/lsp/lsptest"
+	"github.com/lunguini/penne/internal/testwait"
+)
+
+var altEnter = flatte.KeyEvent{Key: flatte.KeyEnter, Mod: flatte.ModAlt}
+
+func protoKind(k protocol.CodeActionKind) *protocol.CodeActionKind { return &k }
+
+func protoEdit(sl, sc, el, ec uint32, text string) protocol.TextEdit {
+	return protocol.TextEdit{Range: protocol.Range{Start: protocol.Position{Line: sl, Character: sc}, End: protocol.Position{Line: el, Character: ec}}, NewText: text}
+}
+
+// quickFixes starts main.go under fake with its problem published, the
+// caret at col of line 1.
+func quickFixes(t *testing.T, fake *lsptest.Server, options ...testOption) (*flatest.Driver[State], *openFile) {
+	t.Helper()
+	d := launch(t, languageFixture(t), append([]testOption{withLanguageServer(fake)}, options...)...)
+	f := openMain(t, d)
+	waitFor(t, d, "the server's problem", func(s *State) bool { return len(s.currentFile().diagnostics.items) == 1 })
+	return d, f
+}
+
+// askFixes presses ⌥↩ and waits for the list.
+func askFixes(t *testing.T, d *flatest.Driver[State]) {
+	t.Helper()
+	d.Send(altEnter)
+	waitFor(t, d, "the quick fixes", func(s *State) bool { return s.quickFix.open && !s.quickFix.pending })
+}
+
+// ⌥↩ on a line with a problem asks about the problem (anywhere on the
+// line), lists the preferred fix first, applies it with Enter as one undo
+// step, and a click on a row applies that one.
+func TestQuickFixesListAndApply(t *testing.T) {
+	t.Parallel()
+	fake := lsptest.New()
+	var asked []*protocol.CodeActionParams
+	fake.CodeActions = func(_ context.Context, params *protocol.CodeActionParams) ([]protocol.CommandOrCodeAction, error) {
+		asked = append(asked, params)
+		u := params.TextDocument.URI
+		return []protocol.CommandOrCodeAction{
+			&protocol.CodeAction{Title: "Say hi instead", Kind: protoKind(protocol.CodeActionKindRefactorRewrite),
+				Edit: &protocol.WorkspaceEdit{Changes: map[uri.URI][]protocol.TextEdit{u: {protoEdit(1, 18, 1, 23, "hi")}}}},
+			&protocol.CodeAction{Title: "Rename to Hello", Kind: protoKind(protocol.CodeActionKindQuickFix), IsPreferred: boolPtr(true),
+				Edit: &protocol.WorkspaceEdit{Changes: map[uri.URI][]protocol.TextEdit{u: {protoEdit(1, 6, 1, 14, "Hello"), protoEdit(4, 8, 4, 16, "Hello")}}}},
+			&protocol.CodeAction{Title: "Inline everything", Disabled: protocol.CodeActionDisabled{Reason: "nothing to inline"}},
+		}, nil
+	}
+	d, f := quickFixes(t, fake)
+	s := d.State()
+	s.currentFile().doc.SetCursor(buffer.Pos{Line: 1, Col: 10}, false) // after the problem at 0-3
+
+	askFixes(t, d)
+	p := asked[0]
+	if p.Range != (protocol.Range{Start: protocol.Position{Line: 1}, End: protocol.Position{Line: 1, Character: 3}}) ||
+		len(p.Context.Diagnostics) != 1 || protocolMessage(p.Context.Diagnostics[0]) != "undefined: name" {
+		t.Fatalf("asked about %+v with %+v", p.Range, p.Context.Diagnostics)
+	}
+	frame := frameText(d.Frame())
+	first, second, disabled := strings.Index(frame, "Rename to Hello"), strings.Index(frame, "Say hi instead"), strings.Index(frame, "Inline everything")
+	if first < 0 || second < first || disabled < second || !strings.Contains(frame, "nothing to inline") {
+		t.Fatalf("the list is not preferred, other, disabled:\n%s", frame)
+	}
+
+	d.Send(key(flatte.KeyDown))
+	d.Send(key(flatte.KeyUp))
+	d.Send(key(flatte.KeyEnter))
+	if got := f.doc.Line(1); got != `const Hello = "hello"` || !strings.Contains(f.doc.Line(4), "return Hello +") {
+		t.Fatalf("after the fix: %q / %q", got, f.doc.Line(4))
+	}
+	if s.quickFix.open || s.currentFile().doc.Cursor().Line != 1 {
+		t.Fatalf("the list stayed open (%v) or the caret did not move with the text: %v", s.quickFix.open, s.currentFile().doc.Cursor())
+	}
+	d.Send(cmdKey('z'))
+	if got := f.doc.Line(1); got != `const Greeting = "hello"` || !strings.Contains(f.doc.Line(4), "return Greeting +") {
+		t.Fatalf("one undo left %q / %q", got, f.doc.Line(4))
+	}
+
+	// By mouse: a click on the second row applies it.
+	s.currentFile().doc.SetCursor(buffer.Pos{Line: 1, Col: 10}, false)
+	askFixes(t, d)
+	clickText(t, d, "Say hi instead", 0, 1000, flatte.MouseLeft, 1)
+	if got := f.doc.Line(1); got != `const Greeting = "hi"` {
+		t.Fatalf("the clicked fix: %q", got)
+	}
+
+	// A disabled one says why and changes nothing; Esc closes; a press
+	// elsewhere closes.
+	askFixes(t, d)
+	d.Send(key(flatte.KeyEnd))
+	d.Send(key(flatte.KeyEnter))
+	if !strings.Contains(s.notice, "nothing to inline") || f.doc.Line(1) != `const Greeting = "hi"` {
+		t.Fatalf("a disabled fix: notice %q, line %q", s.notice, f.doc.Line(1))
+	}
+	askFixes(t, d)
+	d.Send(key(flatte.KeyEscape))
+	if s.quickFix.open {
+		t.Fatal("Esc left the list open")
+	}
+}
+
+func protocolMessage(d protocol.Diagnostic) string {
+	if m, ok := d.Message.(protocol.String); ok {
+		return string(m)
+	}
+	return ""
+}
+
+func boolPtr(v bool) *bool { return &v }
+
+// The list closes when the text or the caret moves; an answer for text
+// edited since is not applied.
+func TestQuickFixesFollowTheText(t *testing.T) {
+	t.Parallel()
+	fake := lsptest.New()
+	fake.CodeActions = func(_ context.Context, params *protocol.CodeActionParams) ([]protocol.CommandOrCodeAction, error) {
+		return []protocol.CommandOrCodeAction{&protocol.CodeAction{Title: "Fix", Edit: &protocol.WorkspaceEdit{Changes: map[uri.URI][]protocol.TextEdit{params.TextDocument.URI: {protoEdit(0, 0, 0, 0, "// x\n")}}}}}, nil
+	}
+	d, f := quickFixes(t, fake)
+	s := d.State()
+	askFixes(t, d)
+	d.Send(key(flatte.KeyRight))
+	if s.quickFix.open {
+		t.Fatal("moving the caret left the list open")
+	}
+	askFixes(t, d)
+	typeText(d, "z")
+	if s.quickFix.open {
+		t.Fatal("typing left the list open")
+	}
+
+	// The fix's text is older than the file's now: refused.
+	action := lsp.CodeAction{Title: "Fix", Edit: &lsp.WorkspaceEdit{Files: []lsp.FileEdit{{URI: s.fileURI(f.path), Edits: []lsp.TextEdit{{NewText: "// x\n"}}}}}}
+	s.applyCodeAction(s.servingService(f), action, f, f.doc.Version()-1, flatte.Effects[State]{})
+	if !strings.Contains(s.notice, "changed since") || strings.HasPrefix(f.doc.Line(0), "// x") {
+		t.Fatalf("a stale fix: notice %q, line 0 %q", s.notice, f.doc.Line(0))
+	}
+}
+
+// An action with only a command runs it; the server's edit request comes
+// back and is applied: to the open file as an undo step, and to a file no
+// tab has on disk. An action without its edit is resolved first.
+func TestQuickFixCommandsAndResolve(t *testing.T) {
+	t.Parallel()
+	fake := lsptest.New()
+	answered := make(chan *protocol.ApplyWorkspaceEditResult, 1)
+	fake.CodeActions = func(context.Context, *protocol.CodeActionParams) ([]protocol.CommandOrCodeAction, error) {
+		return []protocol.CommandOrCodeAction{
+			&protocol.Command{Title: "Run the fixer", Command: "lsptest.fix"},
+			&protocol.CodeAction{Title: "Resolve me", Data: protocol.LSPAny(`1`)},
+		}, nil
+	}
+	var mainURI, notesURI uri.URI
+	fake.ExecuteCommand = func(ctx context.Context, _ *protocol.ExecuteCommandParams, client protocol.Client) (protocol.LSPAny, error) {
+		r, err := client.ApplyEdit(ctx, &protocol.ApplyWorkspaceEditParams{Edit: protocol.WorkspaceEdit{Changes: map[uri.URI][]protocol.TextEdit{
+			mainURI:  {protoEdit(0, 8, 0, 12, "fixed")},
+			notesURI: {protoEdit(0, 0, 0, 5, "fixed")},
+		}}})
+		answered <- r
+		return nil, err
+	}
+	fake.Resolve = func(_ context.Context, a *protocol.CodeAction) (*protocol.CodeAction, error) {
+		a.Edit = &protocol.WorkspaceEdit{Changes: map[uri.URI][]protocol.TextEdit{mainURI: {protoEdit(2, 0, 2, 0, "// resolved\n")}}}
+		return a, nil
+	}
+	d, f := quickFixes(t, fake)
+	s := d.State()
+	mainURI, notesURI = uri.URI(s.fileURI(f.path)), uri.URI(s.fileURI("notes.txt"))
+
+	askFixes(t, d)
+	d.Send(char('1')) // a row's number chooses it
+	waitFor(t, d, "the command's edit", func(s *State) bool { return f.doc.Line(0) == "package fixed" })
+	waitFor(t, d, "the edit on disk", func(*State) bool {
+		b, _ := os.ReadFile(filepath.Join(s.rootAbs(), "notes.txt"))
+		return string(b) == "fixed text\n"
+	})
+	if r := testwait.Recv(t, answered, "the server's answer"); !r.Applied { // once the disk has it
+		t.Fatalf("the server was told %+v: %s", r, *r.FailureReason)
+	}
+
+	askFixes(t, d)
+	d.Send(key(flatte.KeyDown))
+	d.Send(key(flatte.KeyEnter))
+	waitFor(t, d, "the resolved edit", func(s *State) bool { return f.doc.Line(2) == "// resolved" })
+	if len(fake.Messages("codeAction/resolve")) != 1 {
+		t.Fatal("the action was not resolved")
+	}
+	d.Send(cmdKey('z'))
+	if f.doc.Line(2) == "// resolved" || f.doc.Line(0) != "package fixed" {
+		t.Fatalf("undo took more or less than the resolved edit: %q, %q", f.doc.Line(0), f.doc.Line(2))
+	}
+}
+
+// With the language's server missing, the list offers to install it in a
+// terminal; once it is found, to start it.
+func TestQuickFixInstallsAMissingServer(t *testing.T) {
+	t.Parallel()
+	found := false
+	runs, start := fakeStart(t)
+	d := launch(t, languageFixture(t), start, func(d *deps) {
+		d.lspServer = func(lang string) (lsp.Server, bool) {
+			return lsp.Server{Command: "gopls", Install: "go install golang.org/x/tools/gopls@latest"}, lang == "go"
+		}
+		d.lspFind = func(string) (string, bool) { return "gopls", found }
+		d.lspFactory = func(command string, args []string, root string) (lsp.Process, error) {
+			return lsptest.New().Start(command, args, root)
+		}
+	})
+	openMain(t, d)
+	s := d.State()
+	if !s.servers.missing["go"] {
+		t.Fatal("the server is not missing")
+	}
+	askFixes(t, d)
+	if frame := frameText(d.Frame()); !strings.Contains(frame, "Install gopls: go install golang.org/x/tools/gopls@latest") {
+		t.Fatalf("no install offered:\n%s", frame)
+	}
+	d.Send(key(flatte.KeyEnter))
+	if len(*runs) != 1 || s.terms.current() == nil || s.terms.current().label != "install gopls" {
+		t.Fatalf("no install terminal: runs %v", *runs)
+	}
+
+	found = true
+	s.focus.Select(int(PaneEditor))
+	s.pane = s.editorPaneIndex()
+	askFixes(t, d)
+	if frame := frameText(d.Frame()); !strings.Contains(frame, "Start the Go language server") {
+		t.Fatalf("no start offered:\n%s", frame)
+	}
+	d.Send(key(flatte.KeyEnter))
+	if s.servers.missing["go"] {
+		t.Fatal("starting it left it missing")
+	}
+}

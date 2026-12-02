@@ -2,7 +2,7 @@
 // LSP over in-memory pipes (no process), records what it is told, answers
 // initialize like a Go server, publishes diagnostics for every document it
 // is opened or changed to, serves semantic tokens for ranges, and answers
-// completion requests. A test
+// completion and code-action requests (and runs commands). A test
 // configures it before the client starts and reads its record after.
 package lsptest
 
@@ -51,6 +51,13 @@ type Server struct {
 	// "Greeting", with no edit of its own). ctx ends when the client
 	// cancels the request.
 	Completion func(ctx context.Context, params *protocol.CompletionParams) (protocol.CompletionResult, error)
+	// CodeActions answers a code-action request; set, the server offers
+	// code actions (nil: it offers none). Resolve, set, makes it resolve
+	// them; ExecuteCommand runs a command, with the session's client to
+	// ask for edits (workspace/applyEdit) as it does.
+	CodeActions    func(ctx context.Context, params *protocol.CodeActionParams) ([]protocol.CommandOrCodeAction, error)
+	Resolve        func(ctx context.Context, action *protocol.CodeAction) (*protocol.CodeAction, error)
+	ExecuteCommand func(ctx context.Context, params *protocol.ExecuteCommandParams, client protocol.Client) (protocol.LSPAny, error)
 
 	mu       sync.Mutex
 	messages []Message
@@ -210,6 +217,10 @@ func (h *handler) Initialize(_ context.Context, params *protocol.InitializeParam
 	if h.s.Completes {
 		completion = &protocol.CompletionOptions{TriggerCharacters: h.s.CompletionTriggers}
 	}
+	var actions protocol.CodeActionProvider
+	if h.s.CodeActions != nil {
+		actions = &protocol.CodeActionOptions{ResolveProvider: boolPointer(h.s.Resolve != nil)}
+	}
 	return &protocol.InitializeResult{
 		Capabilities: protocol.ServerCapabilities{
 			TextDocumentSync: &protocol.TextDocumentSyncOptions{
@@ -222,7 +233,9 @@ func (h *handler) Initialize(_ context.Context, params *protocol.InitializeParam
 				Range:  protocol.Boolean(h.s.RangeTokens),
 				Full:   protocol.Boolean(true),
 			},
-			CompletionProvider: completion,
+			CompletionProvider:     completion,
+			CodeActionProvider:     actions,
+			ExecuteCommandProvider: protocol.ExecuteCommandOptions{Commands: []string{"lsptest.fix"}},
 		},
 		ServerInfo: protocol.ServerInfo{Name: "lsptest"},
 	}, nil
@@ -281,6 +294,30 @@ func (h *handler) Completion(ctx context.Context, params *protocol.CompletionPar
 	}
 	detail := protocol.NewOptional("untyped string")
 	return &protocol.CompletionList{Items: []protocol.CompletionItem{{Label: "Greeting", Kind: protocol.CompletionItemKindConstant, Detail: detail}}}, nil
+}
+
+func (h *handler) CodeAction(ctx context.Context, params *protocol.CodeActionParams) ([]protocol.CommandOrCodeAction, error) {
+	h.s.record("textDocument/codeAction", mustMarshal(params))
+	if h.s.CodeActions == nil {
+		return nil, jsonrpc2.ErrMethodNotFound
+	}
+	return h.s.CodeActions(ctx, params)
+}
+
+func (h *handler) CodeActionResolve(ctx context.Context, params *protocol.CodeAction) (*protocol.CodeAction, error) {
+	h.s.record("codeAction/resolve", mustMarshal(params))
+	if h.s.Resolve == nil {
+		return nil, jsonrpc2.ErrMethodNotFound
+	}
+	return h.s.Resolve(ctx, params)
+}
+
+func (h *handler) ExecuteCommand(ctx context.Context, params *protocol.ExecuteCommandParams) (protocol.LSPAny, error) {
+	h.s.record("workspace/executeCommand", mustMarshal(params))
+	if h.s.ExecuteCommand == nil {
+		return nil, jsonrpc2.ErrMethodNotFound
+	}
+	return h.s.ExecuteCommand(ctx, params, h.sess.client)
 }
 
 func (h *handler) Shutdown(_ context.Context) error {

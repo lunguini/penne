@@ -35,6 +35,8 @@ type Diagnostic struct {
 	Range    Range
 	Severity Severity
 	Message  string
+
+	proto *protocol.Diagnostic // as published (code, source, data), for code actions
 }
 
 // Diagnostics is what one publish carried: the document's URI, the version
@@ -54,6 +56,7 @@ const (
 	EventFailed                           // it crashed once too often: given up
 	EventUnavailable                      // there is no such program: never started
 	EventDiagnostics                      // the server published diagnostics
+	EventApplyEdit                        // the server asks for Edit to be applied: answer by Reply
 )
 
 // Event is one report from a running service.
@@ -62,6 +65,8 @@ type Event struct {
 	Diagnostics Diagnostics
 	Err         error
 	Attempt     int // the restart that follows (1: the first)
+	Edit        WorkspaceEdit
+	Reply       func(applied bool, reason string) // once; an unanswered request fails after a while
 }
 
 // ErrStopped is what requests get once the service gave up or was stopped;
@@ -228,6 +233,7 @@ func (s *Service) session(ctx context.Context, proc Process, emit func(Event)) (
 	wait := make(chan error, 1)
 	go func() { wait <- proc.Wait() }()
 	c := newClient(jsonrpc2.NewStream(proc), s.root, s.settings, func(d Diagnostics) { emit(Event{Kind: EventDiagnostics, Diagnostics: d}) })
+	c.onApplyEdit = applyEditHandler(emit)
 	// stop ends the session's connection and process, however it ended.
 	stop := func() {
 		c.close()

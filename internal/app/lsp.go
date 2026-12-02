@@ -109,6 +109,10 @@ func (s *State) languageEmit(lang string, fx flatte.Effects[State]) func(lsp.Eve
 	}
 	return func(e lsp.Event) {
 		fx.Send(flatte.Named("lsp."+lang, func(s *State) {
+			if e.Kind == lsp.EventApplyEdit {
+				s.applyEditRequest(e, fx) // a command's edit (quickfix.go)
+				return
+			}
 			s.languageEvent(lang, e)
 			s.languageTokensLater(fx)
 		}))
@@ -483,6 +487,7 @@ func (s *State) LanguageSnapshot(ctx context.Context) error {
 		}
 	}
 	s.languageTokensNow(ctx)
+	s.quickFixesNow(ctx) // when the snapshot shows them
 	return nil
 }
 

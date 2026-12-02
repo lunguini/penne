@@ -20,12 +20,13 @@ type Server struct {
 	Command  string
 	Args     []string
 	Settings map[string]any
+	Install  string // a shell command that installs it ("": none known), offered when it is missing
 }
 
 // Servers is the built-in language-to-server table, by Penne's canonical
 // language names (syntax.ResolveLanguage).
 var Servers = map[string]Server{
-	"go": {Command: "gopls", Args: []string{"serve"}, Settings: map[string]any{"semanticTokens": true}},
+	"go": {Command: "gopls", Args: []string{"serve"}, Settings: map[string]any{"semanticTokens": true}, Install: "go install golang.org/x/tools/gopls@latest"},
 }
 
 // ConfigFor is the built-in server for language; its arguments are a copy.

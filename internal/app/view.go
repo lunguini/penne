@@ -111,6 +111,7 @@ func View(s *State, ctx flatte.RenderContext) flatte.Frame {
 		kids = append(kids, s.fontPanel(ctx.Width, g))
 	}
 	kids = append(kids, s.completionView(ctx.Width, g)...)
+	kids = append(kids, s.quickFixView(ctx.Width, g)...)
 	if ghost := s.dragGhost(g, pal); ghost != nil {
 		kids = append(kids, ghost)
 	}

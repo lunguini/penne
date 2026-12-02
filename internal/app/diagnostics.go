@@ -23,6 +23,7 @@ type diagnostic struct {
 	from, to int
 	severity lsp.Severity
 	message  string
+	src      lsp.Diagnostic // as the server published it, for code actions
 }
 
 // diagnostics is a file's problems for one version of its text, in line
@@ -50,7 +51,7 @@ func (d *diagnostics) set(items []lsp.Diagnostic, text buffer.Text, version int3
 		} else {
 			to = len(l) // a multi-line problem: its first line, to the end
 		}
-		d.items = append(d.items, diagnostic{line: line, from: from, to: to, severity: item.Severity, message: item.Message})
+		d.items = append(d.items, diagnostic{line: line, from: from, to: to, severity: item.Severity, message: item.Message, src: item})
 	}
 	sort.SliceStable(d.items, func(i, j int) bool {
 		a, b := d.items[i], d.items[j]

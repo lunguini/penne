@@ -35,6 +35,7 @@ const (
 	mFindPrev          = "edit.findPrev"
 	mNextMatch         = "edit.addNext"
 	mSuggest           = "edit.suggest"
+	mQuickFix          = "edit.quickFix"
 	mFold              = "edit.fold"
 	mUnfold            = "edit.unfold"
 	mFoldAll           = "edit.foldAll"
@@ -133,6 +134,7 @@ var commands = []command{
 	{id: mFindPrev, label: "Find Previous", keys: []string{"cmd+shift+g", "ctrl+shift+g", "shift+f3"}},
 	{id: mNextMatch, label: "Add Next Occurrence", keys: []string{"alt+j"}},
 	{id: mSuggest, label: "Trigger Suggestion", keys: []string{"ctrl+space"}, scope: inEditor},
+	{id: mQuickFix, label: "Show Quick Fixes", keys: []string{"alt+enter"}, scope: inEditor},
 	{id: mFold, label: "Fold", keys: []string{"cmd+alt+[", "ctrl+alt+["}, scope: inEditor},
 	{id: mUnfold, label: "Unfold", keys: []string{"cmd+alt+]", "ctrl+alt+]"}, scope: inEditor},
 	{id: mFoldAll, label: "Fold All", scope: inEditor},
@@ -291,6 +293,7 @@ var presets = []preset{
 		mCopyPath:          {"cmd+alt+c", "alt+shift+c"},
 		mShowChanges:       {"cmd+shift+d", "alt+d", "ctrl+shift+d"},
 		mNextMatch:         {"cmd+d", "ctrl+d"},
+		mQuickFix:          {"cmd+.", "alt+enter"},
 		mFoldAll:           {"cmd+k cmd+0", "ctrl+k ctrl+0"},
 		mUnfoldAll:         {"cmd+k cmd+j", "ctrl+k ctrl+j"},
 	}},

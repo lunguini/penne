@@ -1,0 +1,602 @@
+package app
+
+import (
+	"cmp"
+	"context"
+	"errors"
+	"fmt"
+	"image/color"
+	"path/filepath"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+	"unicode/utf8"
+
+	"go.lsp.dev/uri"
+
+	"github.com/lunguini/flatte"
+	"github.com/lunguini/flatte/flatui/kit"
+	"github.com/lunguini/flatte/flatui/layout"
+
+	"github.com/lunguini/penne/internal/buffer"
+	"github.com/lunguini/penne/internal/editor"
+	"github.com/lunguini/penne/internal/lsp"
+	"github.com/lunguini/penne/internal/syntax"
+	"github.com/lunguini/penne/internal/workspace"
+)
+
+// Quick fixes: Edit ▸ Show Quick Fixes (⌥↩) asks the file's language
+// server for its code actions at the caret or selection, with the
+// problems there, and lists them at the caret with Penne's own
+// (penneFixes) after them; choosing one applies its edit (each open file
+// one undo step, files no tab has written on disk) and runs its command.
+
+const (
+	idQuickFix        = "quickfix"
+	idQuickFixCaret   = "quickfix.caret" // the caret's cell, the list's anchor
+	quickFixRowPrefix = "quickfix.row:"
+	quickFixRows      = 10 // the most rows shown; more scroll
+)
+
+// quickFixTimeout bounds asking for the actions and resolving one.
+const quickFixTimeout = 5 * time.Second
+
+// quickFix is the list's state, its one write site this file: the file,
+// pane and text it was asked for, and the actions.
+type quickFix struct {
+	open    bool
+	pending bool // asked; the list shows once the answer lands
+	seq     uint64
+	path    string
+	pane    int
+	version uint64 // the document's version when asked: an edit closes the list
+	caret   buffer.Pos
+	actions []fixAction
+	cursor  int // the selected action
+	top     int // the first row shown
+
+	forSnapshot bool // the offscreen snapshot shows the list (QuickFixesForSnapshot)
+}
+
+// fixAction is one entry of the list: a server's action, or one of
+// Penne's own, which runs on the loop.
+type fixAction struct {
+	title    string
+	icon     layout.IconName
+	disabled string // why it cannot be applied now ("": it can)
+	server   *lsp.CodeAction
+	run      func(*State, flatte.Effects[State])
+}
+
+// penneFixes are Penne's own actions for a file, asked each time the list
+// opens; their entries follow the server's. Add a source here.
+var penneFixes = []func(*State, *openFile) []fixAction{
+	(*State).serverInstallFixes,
+}
+
+// askQuickFixes asks for the actions at the current file's caret or
+// selection: the server's off the loop, Penne's at once.
+func (s *State) askQuickFixes(fx flatte.Effects[State]) {
+	f := s.currentFile()
+	if !f.ready() || s.focused() != PaneEditor {
+		return
+	}
+	s.closeCompletion()
+	seq, own := s.openQuickFix(f)
+	svc := s.servingService(f.openFile)
+	if svc == nil {
+		s.quickFixesAnswered(seq, nil, own, nil)
+		return
+	}
+	s.syncLanguageText(svc, f.openFile)
+	query := s.codeActionQuery(f.openFile, f.doc)
+	service := svc.service
+	flatte.Latest(fx, "quickfix", func(ctx context.Context) ([]lsp.CodeAction, error) {
+		ctx, cancel := context.WithTimeout(ctx, quickFixTimeout)
+		defer cancel()
+		return service.CodeActions(ctx, query)
+	}, func(s *State, actions []lsp.CodeAction, err error) {
+		s.quickFixesAnswered(seq, actions, own, err)
+	})
+}
+
+// openQuickFix opens the list, waiting, for f's caret, and asks Penne's
+// own sources; it returns the request's number and their actions.
+func (s *State) openQuickFix(f *paneFileView) (uint64, []fixAction) {
+	q := &s.quickFix
+	*q = quickFix{seq: q.seq + 1, open: true, pending: true, path: f.path, pane: s.pane, version: f.doc.Version(), caret: f.doc.Cursor(), forSnapshot: q.forSnapshot}
+	var own []fixAction
+	for _, source := range penneFixes {
+		own = append(own, source(s, f.openFile)...)
+	}
+	return q.seq, own
+}
+
+// QuickFixesForSnapshot makes the offscreen snapshot show the quick fixes
+// at the caret: LanguageSnapshot asks for them before it stops the server.
+func (s *State) QuickFixesForSnapshot() { s.quickFix.forSnapshot = true }
+
+// quickFixesNow is askQuickFixes without the loop's async, for the
+// snapshot.
+func (s *State) quickFixesNow(ctx context.Context) {
+	f := s.currentFile()
+	if !s.quickFix.forSnapshot || !f.ready() {
+		return
+	}
+	seq, own := s.openQuickFix(f)
+	var actions []lsp.CodeAction
+	var err error
+	if svc := s.servingService(f.openFile); svc != nil {
+		actions, err = svc.service.CodeActions(ctx, s.codeActionQuery(f.openFile, f.doc))
+	}
+	s.quickFixesAnswered(seq, actions, own, err)
+}
+
+// servingService is f's language service when it has f open.
+func (s *State) servingService(f *openFile) *languageService {
+	if f == nil || f.lang == "" {
+		return nil
+	}
+	if svc := s.servers.services[f.lang]; svc != nil && s.servers.docs[f.path].file == f {
+		return svc
+	}
+	return nil
+}
+
+// codeActionQuery asks about the selection, else the problem at the caret
+// (or the first on its line, as Alt+Enter finds it anywhere on the line),
+// else the caret; with the problems the range meets, where they are now.
+func (s *State) codeActionQuery(f *openFile, v *editor.View) lsp.CodeActionQuery {
+	text := v.Text()
+	from, to, sel := v.Selection()
+	cur := v.Cursor()
+	if !sel {
+		from, to = cur, cur
+		if d, ok := f.diagnostics.at(cur.Line, cur.Col); ok && !f.diagnostics.covers(cur.Line, cur.Col) {
+			from, to = buffer.Pos{Line: d.line, Col: d.from}, buffer.Pos{Line: d.line, Col: d.to}
+		}
+	}
+	q := lsp.CodeActionQuery{URI: s.fileURI(f.path), Version: f.lspVersion, Range: lsp.Range{Start: lsp.TextPosition(text, from), End: lsp.TextPosition(text, to)}}
+	for line := from.Line; line <= to.Line; line++ {
+		for _, d := range f.diagnostics.line(line) {
+			start, end := buffer.Pos{Line: d.line, Col: d.from}, buffer.Pos{Line: d.line, Col: d.to}
+			if end.Less(from) || to.Less(start) {
+				continue
+			}
+			item := d.src
+			item.Range = lsp.Range{Start: lsp.TextPosition(text, start), End: lsp.TextPosition(text, end)}
+			q.Diagnostics = append(q.Diagnostics, item)
+		}
+	}
+	return q
+}
+
+// covers reports a problem covering byte column col of line i.
+func (d *diagnostics) covers(i, col int) bool {
+	_, ok := d.covering(i, col)
+	return ok
+}
+
+// quickFixesAnswered folds request seq's answer: the server's actions,
+// preferred and quick fixes first and disabled ones last, then Penne's.
+// Nothing to offer closes the list with a word.
+func (s *State) quickFixesAnswered(seq uint64, actions []lsp.CodeAction, own []fixAction, err error) {
+	q := &s.quickFix
+	if !q.open || q.seq != seq {
+		return
+	}
+	rank := func(a lsp.CodeAction) int {
+		switch {
+		case a.Disabled != "":
+			return 3
+		case a.Preferred:
+			return 0
+		case a.QuickFix():
+			return 1
+		}
+		return 2
+	}
+	slices.SortStableFunc(actions, func(a, b lsp.CodeAction) int { return cmp.Compare(rank(a), rank(b)) })
+	list := make([]fixAction, 0, len(actions)+len(own))
+	for i := range actions {
+		a := &actions[i]
+		icon := layout.IconHammer
+		if a.QuickFix() || a.Preferred {
+			icon = layout.IconSparkle
+		}
+		list = append(list, fixAction{title: a.Title, icon: icon, disabled: a.Disabled, server: a})
+	}
+	list = append(list, own...)
+	if len(list) == 0 {
+		s.closeQuickFix()
+		s.notice = "No quick fixes here"
+		if err != nil && !errors.Is(err, lsp.ErrCodeActionsUnsupported) && !errors.Is(err, context.Canceled) {
+			s.notice += " (" + err.Error() + ")"
+		}
+		return
+	}
+	q.actions, q.pending = list, false
+}
+
+func (s *State) closeQuickFix() {
+	s.quickFix = quickFix{seq: s.quickFix.seq, forSnapshot: s.quickFix.forSnapshot}
+}
+
+// followQuickFix closes the list once what it was asked for is gone: the
+// text edited, the caret moved, another file, pane or focus.
+func (s *State) followQuickFix() {
+	q := &s.quickFix
+	if !q.open {
+		return
+	}
+	f := s.currentFile()
+	if !f.ready() || f.path != q.path || s.pane != q.pane || s.focused() != PaneEditor || s.activeOverlay() != overlayNone ||
+		f.doc.Version() != q.version || f.doc.Cursor() != q.caret {
+		s.closeQuickFix()
+	}
+}
+
+// quickFixKey is a key the open list takes: moving, choosing, closing.
+// Others close it and go on to the editor.
+func (s *State) quickFixKey(k flatte.KeyEvent, fx flatte.Effects[State]) bool {
+	q := &s.quickFix
+	if !q.open {
+		return false
+	}
+	switch {
+	case k.Key == flatte.KeyEscape && k.Mod == 0:
+		s.closeQuickFix()
+	case q.pending:
+		return false // nothing shown yet: the keys are the editor's (and moving closes it)
+	case k.Key == flatte.KeyUp && k.Mod == 0:
+		s.moveQuickFix(-1)
+	case k.Key == flatte.KeyDown && k.Mod == 0:
+		s.moveQuickFix(1)
+	case k.Key == flatte.KeyPageUp && k.Mod == 0, k.Key == flatte.KeyHome && k.Mod == 0:
+		s.moveQuickFix(-len(q.actions))
+	case k.Key == flatte.KeyPageDown && k.Mod == 0, k.Key == flatte.KeyEnd && k.Mod == 0:
+		s.moveQuickFix(len(q.actions))
+	case k.Key == flatte.KeyEnter && k.Mod == 0, k.Key == flatte.KeyTab && k.Mod == 0:
+		s.chooseQuickFix(q.cursor, fx)
+	default:
+		if n := int(k.Rune - '1'); k.Key == flatte.KeyCharacter && k.Mod == 0 && n >= 0 && n < min(9, len(q.actions)) {
+			s.chooseQuickFix(n, fx) // a row's number chooses it, as IntelliJ's list does
+			return true
+		}
+		s.closeQuickFix()
+		return false
+	}
+	return true
+}
+
+func (s *State) moveQuickFix(n int) {
+	q := &s.quickFix
+	q.cursor = min(max(q.cursor+n, 0), len(q.actions)-1)
+	switch {
+	case q.cursor < q.top:
+		q.top = q.cursor
+	case q.cursor >= q.top+quickFixRows:
+		q.top = q.cursor - quickFixRows + 1
+	}
+}
+
+// quickFixMouse chooses a row pressed and closes the list on a press
+// anywhere else. It reports whether the list took the event.
+func (s *State) quickFixMouse(m flatte.MouseEvent, fx flatte.Effects[State]) bool {
+	q := &s.quickFix
+	if !q.open || q.pending || m.Action != flatte.MousePress {
+		return false
+	}
+	if i, ok := strings.CutPrefix(m.Target, quickFixRowPrefix); ok {
+		if n, err := strconv.Atoi(i); err == nil {
+			s.chooseQuickFix(n, fx)
+		}
+		return true
+	}
+	if m.Target == idQuickFix {
+		return true
+	}
+	s.closeQuickFix()
+	return false
+}
+
+// chooseQuickFix applies action i: Penne's runs; a server's is resolved
+// when it needs to be, then its edit is applied and its command run.
+func (s *State) chooseQuickFix(i int, fx flatte.Effects[State]) {
+	q := &s.quickFix
+	if i < 0 || i >= len(q.actions) {
+		return
+	}
+	a, version := q.actions[i], q.version
+	f := s.files[q.path]
+	if a.disabled != "" {
+		s.notice = a.title + ": " + a.disabled
+		s.closeQuickFix()
+		return
+	}
+	s.closeQuickFix()
+	if a.run != nil {
+		a.run(s, fx)
+		return
+	}
+	svc := s.servingService(f)
+	if svc == nil || a.server == nil {
+		s.notice = "The language server stopped: " + a.title + " was not applied"
+		return
+	}
+	action := *a.server
+	if action.Edit != nil || action.Command != nil {
+		s.applyCodeAction(svc, action, f, version, fx)
+		return
+	}
+	service := svc.service
+	flatte.Go(fx, "quickfix.resolve", func(ctx context.Context) (lsp.CodeAction, error) {
+		ctx, cancel := context.WithTimeout(ctx, quickFixTimeout)
+		defer cancel()
+		return service.ResolveCodeAction(ctx, action)
+	}, func(s *State, resolved lsp.CodeAction, err error) {
+		if err != nil {
+			s.notice = action.Title + ": " + err.Error()
+			return
+		}
+		s.applyCodeAction(svc, resolved, f, version, fx)
+	})
+}
+
+// applyCodeAction applies a server's action to the text it was asked
+// about (origin at version): its edit, then its command.
+func (s *State) applyCodeAction(svc *languageService, a lsp.CodeAction, origin *openFile, version uint64, fx flatte.Effects[State]) {
+	if a.Edit == nil && a.Command == nil {
+		s.notice = a.Title + ": the server gave nothing to do"
+		return
+	}
+	command := func(s *State, applied bool, reason string) {
+		if !applied {
+			s.notice = a.Title + " was not applied: " + reason
+			return
+		}
+		if a.Command == nil {
+			return
+		}
+		// A plain goroutine, not flatte.Go: the server asks for its edit
+		// while the command runs, and that request needs the loop (a test
+		// driver's Settle would wait on Go work first).
+		cmd, service, ctx := *a.Command, svc.service, fx.Ctx()
+		go func() {
+			if err := service.ExecuteCommand(ctx, cmd); err != nil {
+				fx.Send(flatte.Named("quickfix.command", func(s *State) { s.notice = a.Title + ": " + err.Error() }))
+			}
+		}()
+	}
+	if a.Edit == nil {
+		command(s, true, "")
+		return
+	}
+	s.applyWorkspaceEdit(*a.Edit, editBase{file: origin, version: version}, fx, command)
+}
+
+// editBase is the text an edit was computed for: a file's document at a
+// version (zero: any file's text as the server last had it).
+type editBase struct {
+	file    *openFile
+	version uint64
+}
+
+// diskEdit is the edits to a file no tab has, by its path on disk.
+type diskEdit struct {
+	path  string
+	edits []lsp.TextEdit
+}
+
+// applyWorkspaceEdit applies a server's edit: each open file's edits as
+// one undo step (none at all when one of them changed since the edit was
+// made), and a file no tab has is written on disk; done hears the outcome
+// once it is all done.
+func (s *State) applyWorkspaceEdit(e lsp.WorkspaceEdit, base editBase, fx flatte.Effects[State], done func(*State, bool, string)) {
+	type planned struct {
+		f    *openFile
+		reps []editor.Replacement
+	}
+	var open []planned
+	var disk []diskEdit
+	for _, fe := range e.Files {
+		path := s.uriPath(fe.URI)
+		f := s.files[path]
+		if f == nil {
+			disk = append(disk, diskEdit{path: onDisk(s.root, path), edits: fe.Edits})
+			continue
+		}
+		if !f.ready() {
+			done(s, false, s.tabName(path)+" is not loaded")
+			return
+		}
+		if reason := editStale(f, fe.Version, base); reason != "" {
+			done(s, false, s.tabName(path)+" "+reason)
+			return
+		}
+		text := f.doc.Text()
+		reps := make([]editor.Replacement, 0, len(fe.Edits))
+		for _, te := range fe.Edits {
+			reps = append(reps, editor.Replacement{From: lsp.TextPos(text, te.Range.Start), To: lsp.TextPos(text, te.Range.End), Text: te.NewText})
+		}
+		open = append(open, planned{f, reps})
+	}
+	for _, p := range open {
+		v := s.viewForFile(p.f)
+		sels, _ := v.Sels()
+		own := make([]editor.Replacement, len(sels))
+		for i, sel := range sels {
+			own[i] = editor.Replacement{From: sel.Cursor, To: sel.Cursor} // the carets stay, moved with the text
+		}
+		s.afterFileEdit(p.f, v.ReplaceEach(own, p.reps), fx)
+	}
+	if len(open) > 0 {
+		s.ensureVisible()
+	}
+	if len(disk) == 0 {
+		done(s, true, "")
+		return
+	}
+	flatte.Go(fx, "quickfix.disk", func(context.Context) (int, error) { return writeDiskEdits(disk) },
+		func(s *State, n int, err error) {
+			if err != nil {
+				done(s, false, err.Error())
+				return
+			}
+			s.notice = fmt.Sprintf("Changed %d file%s on disk", n, plural(n))
+			done(s, true, "")
+		})
+}
+
+// editStale says why f's text is not what an edit was made for ("": it
+// is): another version than the edit names, edits the server has not
+// been told of, or the origin's edits since it asked.
+func editStale(f *openFile, version *int32, base editBase) string {
+	switch {
+	case version != nil && *version != f.lspVersion:
+		return "changed since the server looked"
+	case f.lspVersion != 0 && f.lspDocVersion != f.doc.Version():
+		return "changed since the server looked"
+	case base.file == f && base.version != f.doc.Version():
+		return "changed since the fix was asked for"
+	}
+	return ""
+}
+
+// writeDiskEdits applies each file's edits to it on disk, refusing any
+// that changed while it was edited; it returns how many it wrote.
+func writeDiskEdits(files []diskEdit) (int, error) {
+	n := 0
+	for _, de := range files {
+		file, err := workspace.ReadPath(de.path)
+		if err != nil {
+			return n, err
+		}
+		if len(file.AlternateEndings) > 0 {
+			return n, fmt.Errorf("%s has mixed line endings: open it to apply the fix", filepath.Base(de.path))
+		}
+		text := applyTextEdits(buffer.New(file.Lines), de.edits)
+		eol := "\n"
+		if file.CRLF {
+			eol = "\r\n"
+		}
+		content := strings.ReplaceAll(text.String(), "\n", eol)
+		if file.FinalNewline {
+			content += eol
+		}
+		if _, err := workspace.SavePath(de.path, content, file.Version, file.Target); err != nil {
+			return n, err
+		}
+		n++
+	}
+	return n, nil
+}
+
+// applyTextEdits is text with LSP edits made, last first so the earlier
+// positions hold (edits at one point go in their order).
+func applyTextEdits(text buffer.Text, edits []lsp.TextEdit) buffer.Text {
+	type rep struct {
+		from, to buffer.Pos
+		s        string
+	}
+	reps := make([]rep, len(edits))
+	for i, e := range edits {
+		reps[i] = rep{lsp.TextPos(text, e.Range.Start), lsp.TextPos(text, e.Range.End), e.NewText}
+	}
+	slices.SortStableFunc(reps, func(a, b rep) int {
+		switch {
+		case a.from.Less(b.from):
+			return -1
+		case b.from.Less(a.from):
+			return 1
+		}
+		return 0
+	})
+	for i := len(reps) - 1; i >= 0; i-- {
+		text, _ = text.Replace(reps[i].from, reps[i].to, reps[i].s)
+	}
+	return text
+}
+
+// uriPath is the path s.files knows a server's URI by: relative to the
+// workspace inside it, absolute outside.
+func (s *State) uriPath(u string) string {
+	abs := uri.URI(u).FsPath()
+	if rel, ok := within(s.rootAbs(), abs); ok {
+		return rel
+	}
+	return abs
+}
+
+// applyEditRequest answers a server asking for an edit (as a command
+// runs): applied against the text it last had.
+func (s *State) applyEditRequest(e lsp.Event, fx flatte.Effects[State]) {
+	s.applyWorkspaceEdit(e.Edit, editBase{}, fx, func(s *State, applied bool, reason string) {
+		if !applied {
+			s.notice = "The language server's edit was not applied: " + reason
+		}
+		e.Reply(applied, reason)
+	})
+}
+
+// serverInstallFixes offers what a missing language server needs: its
+// install command run in a terminal, or, once it is there, starting it.
+func (s *State) serverInstallFixes(f *openFile) []fixAction {
+	lang := f.lang
+	if !s.servers.missing[lang] {
+		return nil
+	}
+	server, ok := s.languageServerFor(lang)
+	if !ok {
+		return nil
+	}
+	name := syntax.DisplayName(lang)
+	if _, found := s.deps.lspFind(server.Command); found {
+		return []fixAction{{title: "Start the " + name + " language server", icon: layout.IconPlay, run: func(s *State, _ flatte.Effects[State]) {
+			delete(s.servers.missing, lang) // the sync after this event starts it
+		}}}
+	}
+	if server.Install == "" {
+		return nil
+	}
+	return []fixAction{{title: "Install " + server.Command + ": " + server.Install, icon: layout.IconTerminal, run: func(s *State, fx flatte.Effects[State]) {
+		s.runAgentIn(s.rootAbs(), "install "+server.Command, server.Install, fx)
+		s.notice = "Once it is installed, " + s.chord(mQuickFix) + " starts the " + name + " language server"
+	}}}
+}
+
+// quickFixView is the open list: a mark over the caret's cell (its anchor)
+// and the actions under it; nil while there is nothing to show.
+func (s *State) quickFixView(frameW int, g bool) []layout.Node {
+	q := &s.quickFix
+	if !q.open || q.pending || len(q.actions) == 0 || s.activeOverlay() != overlayNone {
+		return nil
+	}
+	v := s.paneView(s.pane)
+	x, y, _, ok := v.caretPoint(g)
+	if !ok {
+		return nil
+	}
+	mark := layout.Col{NodeBase: layout.NodeBase{
+		ID: idQuickFixCaret, Overlay: true, Anchor: v.id(idEditorBody), At: &layout.Point{X: x, Y: y},
+		W: layout.Fixed(1), H: layout.Fixed(1), NoPadding: true,
+		Box: layout.Box{Background: color.Transparent},
+	}}
+	end := min(q.top+quickFixRows, len(q.actions))
+	widest := 0
+	for _, a := range q.actions[q.top:end] {
+		widest = max(widest, utf8.RuneCountInString(a.title)+utf8.RuneCountInString(a.disabled))
+	}
+	width := min(max(widest+10, 28), 80, max(frameW-2, 10))
+	rows := make([]layout.Node, 0, end-q.top)
+	for i := q.top; i < end; i++ {
+		a := q.actions[i]
+		rows = append(rows, kit.ListRow{
+			ID: quickFixRowPrefix + strconv.Itoa(i), Icon: a.icon, Title: a.title, Meta: a.disabled,
+			Selected: i == q.cursor, Active: true, Disabled: a.disabled != "",
+		}.Layout())
+	}
+	panel := kit.Popover{ID: idQuickFix, Anchor: idQuickFixCaret, Width: layout.Fixed(width), Children: rows}.Layout()
+	return []layout.Node{mark, panel}
+}

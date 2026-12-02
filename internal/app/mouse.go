@@ -14,7 +14,7 @@ func (s *State) mouse(m flatte.MouseEvent, fx flatte.Effects[State]) {
 		return
 	}
 	s.dismissSettingChoice(m)
-	if s.completionMouse(m, fx) {
+	if s.completionMouse(m, fx) || s.quickFixMouse(m, fx) {
 		return
 	}
 	if s.mouseHold(m, fx) {
