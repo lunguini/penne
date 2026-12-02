@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strconv"
 	"time"
 
 	"go.lsp.dev/jsonrpc2"
@@ -40,6 +41,8 @@ type client struct {
 	incremental                  bool     // it takes incremental didChange (else whole documents)
 	completion                   bool     // the server offers completion
 	triggers                     []string // the characters it says start a completion
+	definition                   bool     // the server offers textDocument/definition
+	references                   bool     // the server offers textDocument/references
 	settings                     []byte   // its configuration as JSON, when it asks (nil: nothing set)
 	codeActions                  bool     // the server offers code actions
 	resolvesActions              bool     // and fills in their edits on codeAction/resolve
@@ -87,8 +90,8 @@ func (c *client) initialize(ctx context.Context) error {
 // sync with save notifications, diagnostics tagged with the document
 // version, semantic tokens for full documents and ranges, completion
 // (completionCapabilities), code actions and the edits and commands they
-// make (codeActionCapabilities, workspaceEditCapabilities), and UTF-16
-// positions (the only encoding it converts).
+// make (codeActionCapabilities, workspaceEditCapabilities), definitions,
+// references, and UTF-16 positions (the only encoding it converts).
 func capabilities() protocol.ClientCapabilities {
 	cs := protocol.ClientCapabilities{
 		Workspace: &protocol.WorkspaceClientCapabilities{
@@ -122,6 +125,8 @@ func capabilities() protocol.ClientCapabilities {
 			},
 			Completion: completionCapabilities(),
 			CodeAction: codeActionCapabilities(),
+			Definition: &protocol.DefinitionClientCapabilities{DynamicRegistration: boolPointer(false), LinkSupport: boolPointer(true)},
+			References: &protocol.ReferenceClientCapabilities{DynamicRegistration: boolPointer(false)},
 		},
 		General: &protocol.GeneralClientCapabilities{
 			PositionEncodings: []protocol.PositionEncodingKind{protocol.PositionEncodingKindUTF16},
@@ -135,7 +140,7 @@ func boolPointer(value bool) *bool { return &value }
 
 // readCapabilities keeps what the rest of the client depends on: how
 // documents sync, the semantic-token legend (and whether ranges are
-// served), and whether it completes (and on which characters).
+// served), and whether it offers completion, definitions and references.
 func (c *client) readCapabilities(cs protocol.ServerCapabilities) {
 	if sync, ok := cs.TextDocumentSync.(*protocol.TextDocumentSyncOptions); ok && sync.Change != nil {
 		c.incremental = *sync.Change == protocol.TextDocumentSyncKindIncremental
@@ -146,6 +151,8 @@ func (c *client) readCapabilities(cs protocol.ServerCapabilities) {
 	if p := cs.CompletionProvider; p != nil {
 		c.completion, c.triggers = true, append([]string(nil), p.TriggerCharacters...)
 	}
+	c.definition = definitionServed(cs.DefinitionProvider)
+	c.references = referencesServed(cs.ReferencesProvider)
 	switch p := cs.SemanticTokensProvider.(type) {
 	case *protocol.SemanticTokensOptions:
 		c.legend, c.tokens = p.Legend, rangeServed(p.Range)
@@ -236,17 +243,30 @@ func (c *client) PublishDiagnostics(_ context.Context, params *protocol.PublishD
 		d.Version = &v
 	}
 	for _, item := range params.Diagnostics {
+		source, _ := item.Source.Get()
 		d.Items = append(d.Items, Diagnostic{
 			Range:    rangeFrom(item.Range),
 			Severity: Severity(item.Severity),
 			Message:  diagnosticMessage(item.Message),
 			proto:    &item,
+			Source:   source,
+			Code:     diagnosticCode(item.Code),
 		})
 	}
 	if c.onDiagnostics != nil {
 		c.onDiagnostics(d)
 	}
 	return nil
+}
+
+func diagnosticCode(code protocol.ProgressToken) string {
+	switch value := code.(type) {
+	case protocol.String:
+		return string(value)
+	case protocol.Integer:
+		return strconv.FormatInt(int64(value), 10)
+	}
+	return ""
 }
 
 // diagnosticMessage flattens a diagnostic's message or a completion item's

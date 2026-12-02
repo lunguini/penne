@@ -563,29 +563,10 @@ func kindOfSymbol(kind string) completionKind {
 // its part-scrolled top included), with the caret line's height; ok is
 // false when the caret is out of view.
 func (v paneView) caretPoint(g bool) (x, y, h float64, ok bool) {
-	cx, cy, ok := v.caretCell()
-	if !ok {
+	if !v.file.ready() {
 		return 0, 0, 0, false
 	}
-	x, y, h = float64(cx), float64(cy), 1
-	if !g || !v.tall() {
-		if g {
-			y -= v.pane.frac
-		}
-		return x, y, h, true
-	}
-	lines := v.rowLines()
-	top := -v.pane.frac
-	for row := 0; row < cy && row < len(lines); row++ {
-		top += v.lineScale(lines[row]) + v.roomUnder(lines, row)
-	}
-	if cy < len(lines) {
-		h = v.lineScale(lines[cy])
-		if gut := float64(v.state.gutterCols(v.file.doc.Lines())); x > gut {
-			x = gut + (x-gut)*h
-		}
-	}
-	return x, top, h, true
+	return v.positionPoint(v.file.doc.Cursor(), g)
 }
 
 // completionView is the open popup: a mark over the caret's cell (its

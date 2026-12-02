@@ -148,6 +148,8 @@ func Menus(s *State) []flatte.Menu {
 			sep,
 			edit(mFind), edit(mReplace), edit(mFindNext), edit(mFindPrev),
 			sep,
+			edit(mGoToDefinition), edit(mFindUsages), edit(mGoBack),
+			sep,
 			edit(mNextMatch), edit(mSuggest), edit(mQuickFix),
 			sep,
 			edit(mFold), edit(mUnfold), edit(mFoldAll), edit(mUnfoldAll),
@@ -222,6 +224,10 @@ func (s *State) canEditMenu(id string) bool {
 		return s.currentFile().doc.CanUndo()
 	case mRedo:
 		return s.currentFile().doc.CanRedo()
+	case mGoToDefinition, mFindUsages:
+		return true
+	case mGoBack:
+		return len(s.navigationBack) > 0
 	}
 	return true
 }
@@ -257,6 +263,12 @@ func (s *State) editMenu(id string, fx flatte.Effects[State]) {
 		s.stepMatch(1)
 	case mFindPrev:
 		s.stepMatch(-1)
+	case mGoToDefinition:
+		s.goToDefinition(fx)
+	case mFindUsages:
+		s.findUsages(fx)
+	case mGoBack:
+		s.navigateBack(fx)
 	case mNextMatch:
 		s.currentFile().doc.SelectNextMatch()
 		s.ensureVisible()
@@ -277,6 +289,9 @@ func (s *State) editMenu(id string, fx flatte.Effects[State]) {
 
 // menu runs a menu choice (from the bar, a toolbar button, or a shortcut).
 func (s *State) menu(id string, fx flatte.Effects[State]) {
+	if s.navigation != nil {
+		s.closeNavigation()
+	}
 	s.notice = ""
 	s.rememberQuickCommand(id)
 	switch id {
@@ -298,6 +313,12 @@ func (s *State) menu(id string, fx flatte.Effects[State]) {
 		toggleSearch(s, fx)
 	case mReplaceInFiles:
 		s.openReplaceInFiles(fx)
+	case mGoToDefinition:
+		s.goToDefinition(fx)
+	case mFindUsages:
+		s.findUsages(fx)
+	case mGoBack:
+		s.navigateBack(fx)
 	case mFind:
 		if s.settingsShown() { // the settings' search
 			s.focusSettingsSearch(fx)

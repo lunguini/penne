@@ -1,9 +1,10 @@
 // Package lsp is Penne's Language Server Protocol client: it starts one
 // server process per (workspace root, language), keeps the server's copy of
 // the shown documents current (open, incremental change, save, close),
-// relays its diagnostics, and fetches semantic tokens and completions. Everything here runs
-// off the app loop: callers hand over immutable document snapshots and
-// version numbers, and events come back through the callback Run is given.
+// relays its diagnostics, and fetches semantic tokens, completions,
+// definitions and references. Everything here runs off the app loop:
+// callers hand over immutable document snapshots and version numbers, and
+// events come back through the callback Run is given.
 package lsp
 
 import (
@@ -30,13 +31,16 @@ const (
 	SeverityHint        Severity = 4
 )
 
-// Diagnostic is one problem in a document, in LSP coordinates.
+// Diagnostic is one problem in a document, in LSP coordinates, with the
+// optional source and code used in the editor's hover details.
 type Diagnostic struct {
 	Range    Range
 	Severity Severity
 	Message  string
 
-	proto *protocol.Diagnostic // as published (code, source, data), for code actions
+	proto  *protocol.Diagnostic // as published (code, source, data), for code actions
+	Source string
+	Code   string
 }
 
 // Diagnostics is what one publish carried: the document's URI, the version

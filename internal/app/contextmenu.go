@@ -156,6 +156,7 @@ func (s *State) codeMenuAt(v paneView) []flatte.MenuItem {
 		item(mCut), item(mCopy), item(mPaste), item(mSelectAll),
 		sep,
 		item(mFind), item(mReplace), item(mNextMatch),
+		sep, item(mGoToDefinition), item(mFindUsages),
 		sep, s.softWrapItem(),
 		sep, changes, copyPath, sep,
 	}, links...), s.splitItemsAt(v.file.path, false)...)
@@ -183,7 +184,7 @@ func (s *State) contextChoice(e flatte.MenuEvent) {
 	s.focus.Select(int(PaneEditor))
 	s.find.focused = false
 	switch e.ID {
-	case mCut, mCopy, mPaste, mNextMatch:
+	case mCut, mCopy, mPaste, mNextMatch, mGoToDefinition, mFindUsages:
 	default:
 		return
 	}

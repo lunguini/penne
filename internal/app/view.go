@@ -107,11 +107,16 @@ func View(s *State, ctx flatte.RenderContext) flatte.Frame {
 		kids = append(kids, s.diffSymbolsPanel(ctx.Width, g, pal, s.shownDiff()))
 	case overlayDiffOverflow:
 		kids = append(kids, s.diffOverflowPanel(ctx.Width, g, s.shownDiff()))
+	case overlayNavigation:
+		kids = append(kids, s.navigationView(ctx.Width, g)...)
 	case overlayFont:
 		kids = append(kids, s.fontPanel(ctx.Width, g))
 	case overlayFindWin:
 		kids = slices.Insert(kids, 1, pickerAnchor(idFindWinAnchor, findWinSize(ctx.Width, g)))
 		kids = append(kids, s.findWinPanel(ctx.Width, g, pal))
+	}
+	if s.activeOverlay() == overlayNone {
+		kids = append(kids, s.diagnosticPopover(ctx.Width, g)...)
 	}
 	kids = append(kids, s.completionView(ctx.Width, g)...)
 	kids = append(kids, s.quickFixView(ctx.Width, g)...)

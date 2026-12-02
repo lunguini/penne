@@ -287,6 +287,9 @@ func (s *State) languageDiagnostics(d lsp.Diagnostics) {
 	if d.Version != nil && *d.Version != f.lspVersion {
 		return
 	}
+	if s.diagnosticHover.file == f {
+		s.stopDiagnosticHover()
+	}
 	f.diagnostics.set(d.Items, f.doc.Text(), f.lspVersion)
 }
 

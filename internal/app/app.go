@@ -134,6 +134,12 @@ type State struct {
 	lastEditorView int
 	lastEditorPath string
 	splits         splitBox
+	// navigation is the definition/reference picker, with a small back
+	// stack of source positions for Go to Definition.
+	navigation      *navigationPopup
+	navigationSeq   uint64
+	navigationBack  []place
+	diagnosticHover diagnosticHoverState
 	// splitDrag is a border between split panes held; splitRects are the
 	// split boxes' rects from the last layout, by ID.
 	splitDrag  splitDrag
@@ -427,10 +433,12 @@ func Handle(s *State, ev flatte.Event, fx flatte.Effects[State]) {
 		s.fitRestored()
 	case flatte.LeaveEvent:
 		s.releaseTabs(e.ID)
+		s.hideDiagnosticOnKey()
 		if dv := s.shownDiff(); dv != nil {
 			dv.noteHovered = false
 		}
 	case flatte.KeyEvent:
+		s.hideDiagnosticOnKey()
 		s.releaseTabs("")
 		s.key(e, fx)
 	case flatte.QuitRequest:
@@ -684,6 +692,8 @@ func (s *State) key(k flatte.KeyEvent, fx flatte.Effects[State]) {
 		return
 	case overlayFindWin:
 		s.findWinKey(k, fx)
+	case overlayNavigation:
+		s.navigationKey(k, fx)
 		return
 	case overlayBranches:
 		s.branchKey(k, fx)

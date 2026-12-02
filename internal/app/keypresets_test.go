@@ -26,10 +26,16 @@ func TestPresetsMatchTheirEditors(t *testing.T) {
 		preset, id string
 		want       []string
 	}{
+		{"", mGoToDefinition, []string{"⌘B", "⌃⌥B"}},
+		{"", mFindUsages, []string{"⌥⌘F7", "⌥F7", "⌃⌥F7"}},
+		{"", mGoBack, []string{"⌘[", "⌃-"}},
+		{"", mZoomOut, []string{"⌘-", "⌃⇧-"}},
 		{"intellij", mCommandPalette, []string{"⇧⌘A", "⌃⇧A"}},
 		{"intellij", mGoToFile, []string{"⇧⌘O", "⌃⇧O"}},
 		{"intellij", mReplace, []string{"⌘R", "⌃R"}},
 		{"intellij", mNextMatch, []string{"⌃G"}},
+		{"intellij", mGoToDefinition, []string{"⌘B", "⌃⌥B"}},
+		{"intellij", mFindUsages, []string{"⌥F7", "⌃⌥F7"}},
 		{"intellij", mFindNext, []string{"⌘G", "F3"}},
 		{"intellij", mCopyPath, []string{"⇧⌘C", "⌥⇧C"}},
 		{"intellij", mNextChange, []string{"⌃⌥⇧↓", "F7"}},
@@ -61,6 +67,8 @@ func TestPresetsMatchTheirEditors(t *testing.T) {
 		{"vscode", mPrevChange, []string{"⌥⇧F5", "⇧F7"}},
 		{"vscode", mCopyPath, []string{"⌥⌘C", "⌥⇧C"}},
 		{"vscode", mNextMatch, []string{"⌘D", "⌃D"}},
+		{"vscode", mGoToDefinition, []string{"F12", "⌃⌥B"}},
+		{"vscode", mFindUsages, []string{"⇧F12", "⌃⌥F7"}},
 	} {
 		s.settings.cfg.Keymap.Preset = tc.preset
 		s.resolveKeys()
@@ -193,6 +201,7 @@ func TestEveryKeymapZoomsWithCmdPlusAndMinus(t *testing.T) {
 			for _, k := range []*flatte.KeyEvent{&zoomIn, &zoomOut, &reset} {
 				k.Mod = flatte.ModCtrl
 			}
+			zoomOut.Mod |= flatte.ModShift
 		}
 		for id, k := range map[string]flatte.KeyEvent{mZoomIn: zoomIn, mZoomOut: zoomOut, mZoomReset: reset} {
 			if got := s.lookup(k, anywhere); got != id {

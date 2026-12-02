@@ -35,6 +35,9 @@ const (
 	mReplace           = "edit.replace"
 	mFindNext          = "edit.findNext"
 	mFindPrev          = "edit.findPrev"
+	mGoToDefinition    = "edit.goToDefinition"
+	mFindUsages        = "edit.findUsages"
+	mGoBack            = "edit.goBack"
 	mNextMatch         = "edit.addNext"
 	mSuggest           = "edit.suggest"
 	mQuickFix          = "edit.quickFix"
@@ -136,6 +139,9 @@ var commands = []command{
 	{id: mSearchPane, label: "Find in Files Pane"},
 	{id: mFindNext, label: "Find Next", keys: []string{"cmd+g", "ctrl+g", "f3"}},
 	{id: mFindPrev, label: "Find Previous", keys: []string{"cmd+shift+g", "ctrl+shift+g", "shift+f3"}},
+	{id: mGoToDefinition, label: "Go to Definition", keys: []string{"cmd+b", "ctrl+alt+b"}, scope: inEditor},
+	{id: mFindUsages, label: "Find Usages", keys: []string{"cmd+alt+f7", "alt+f7", "ctrl+alt+f7"}, scope: inEditor},
+	{id: mGoBack, label: "Go Back", keys: []string{"cmd+[", "ctrl+-"}, scope: inEditor},
 	{id: mNextMatch, label: "Add Next Occurrence", keys: []string{"alt+j"}},
 	{id: mSuggest, label: "Trigger Suggestion", keys: []string{"ctrl+space"}, scope: inEditor},
 	{id: mQuickFix, label: "Show Quick Fixes", keys: []string{"alt+enter"}, scope: inEditor},
@@ -145,7 +151,7 @@ var commands = []command{
 	{id: mUnfoldAll, label: "Unfold All", scope: inEditor},
 	{id: mCopyPath, label: "Copy Path"},
 
-	{id: mToggleFiles, label: "Files", keys: []string{"cmd+b", "ctrl+alt+e"}},
+	{id: mToggleFiles, label: "Files", keys: []string{"cmd+shift+e", "ctrl+alt+e"}},
 	{id: mToggleAgents, label: "Agents", keys: []string{"cmd+alt+b", "ctrl+alt+a"}},
 	{id: mToggleOutline, label: "Outline"},
 	{id: mToggleTerm, label: "Terminal", keys: []string{"cmd+j", "alt+f12"}},
@@ -158,7 +164,7 @@ var commands = []command{
 	{id: mSoftWrap, label: "Soft Wrap", keys: []string{"alt+z"}, scope: inEditor},
 	{id: mMarkdownPreview, label: "Markdown Live", keys: []string{"cmd+shift+v", "alt+v"}, scope: inEditor},
 	{id: mZoomIn, label: "Zoom In", keys: []string{"cmd+=", "cmd+shift+=", "ctrl+="}},
-	{id: mZoomOut, label: "Zoom Out", keys: []string{"cmd+-", "ctrl+-"}},
+	{id: mZoomOut, label: "Zoom Out", keys: []string{"cmd+-", "ctrl+shift+-"}},
 	{id: mZoomReset, label: "Actual Size", keys: []string{"cmd+0", "ctrl+0"}},
 	{id: mBranches, label: "Branches…"},
 	{id: mNextTab, label: "Next Tab", keys: []string{"cmd+shift+]", "ctrl+tab"}},
@@ -185,7 +191,7 @@ var commands = []command{
 	{id: mCloseTerminal, label: "Close Terminal"},
 	{id: mClearTerm, label: "Clear", keys: []string{"cmd+k"}},
 	{id: mNextTerm, label: "Next Terminal", keys: []string{"cmd+]", "alt+."}},
-	{id: mPrevTerm, label: "Previous Terminal", keys: []string{"cmd+[", "alt+,"}},
+	{id: mPrevTerm, label: "Previous Terminal", keys: []string{"cmd+alt+,", "alt+,"}},
 }
 
 // keyTable is every default chord, parsed: a chord that does not parse is
@@ -262,6 +268,8 @@ var presets = []preset{
 		mFindNext:       {"cmd+g", "f3"}, // ⌃G adds the next occurrence
 		mNextMatch:      {"ctrl+g"},
 		mCopyPath:       {"cmd+shift+c", "alt+shift+c"},
+		mGoToDefinition: {"cmd+b", "ctrl+alt+b"},
+		mFindUsages:     {"alt+f7", "ctrl+alt+f7"},
 		mToggleFiles:    {"cmd+1", "alt+1"}, // IntelliJ on Linux: Alt+1, Alt+9
 		mPane1:          {},
 		mChangedFiles:   {"cmd+9", "alt+9"},
@@ -295,13 +303,17 @@ var presets = []preset{
 		mNextChange:        {"alt+f5", "f7"},
 		mPrevChange:        {"alt+shift+f5", "shift+f7"},
 		mCopyPath:          {"cmd+alt+c", "alt+shift+c"},
+		mGoToDefinition:    {"f12", "ctrl+alt+b"},
+		mFindUsages:        {"shift+f12", "ctrl+alt+f7"},
 		mShowChanges:       {"cmd+shift+d", "alt+d", "ctrl+shift+d"},
 		mNextMatch:         {"cmd+d", "ctrl+d"},
 		mQuickFix:          {"cmd+.", "alt+enter"},
 		mFoldAll:           {"cmd+k cmd+0", "ctrl+k ctrl+0"},
 		mUnfoldAll:         {"cmd+k cmd+j", "ctrl+k ctrl+j"},
 	}},
-	{id: "winlinux", label: "Windows / Linux", swap: true},
+	{id: "winlinux", label: "Windows / Linux", swap: true, chords: map[string][]string{
+		mZoomOut: {"ctrl+shift+-"},
+	}},
 }
 
 // presetOf is the preset id names ("" : Penne's own; an unknown one too).

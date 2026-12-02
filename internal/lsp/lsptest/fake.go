@@ -2,8 +2,8 @@
 // LSP over in-memory pipes (no process), records what it is told, answers
 // initialize like a Go server, publishes diagnostics for every document it
 // is opened or changed to, serves semantic tokens for ranges, and answers
-// completion and code-action requests (and runs commands). A test
-// configures it before the client starts and reads its record after.
+// completion, code-action, definition and references requests (and runs
+// commands). A test configures it before the client starts and reads its record after.
 package lsptest
 
 import (
@@ -58,6 +58,12 @@ type Server struct {
 	CodeActions    func(ctx context.Context, params *protocol.CodeActionParams) ([]protocol.CommandOrCodeAction, error)
 	Resolve        func(ctx context.Context, action *protocol.CodeAction) (*protocol.CodeAction, error)
 	ExecuteCommand func(ctx context.Context, params *protocol.ExecuteCommandParams, client protocol.Client) (protocol.LSPAny, error)
+	// Defines and ReferencesEnabled are whether the server advertises those
+	// requests (default true). The callbacks answer them when set.
+	Defines           bool
+	ReferencesEnabled bool
+	Definition        func(ctx context.Context, params *protocol.DefinitionParams) (protocol.DefinitionResult, error)
+	References        func(ctx context.Context, params *protocol.ReferenceParams) ([]protocol.Location, error)
 
 	mu       sync.Mutex
 	messages []Message
@@ -76,13 +82,15 @@ type session struct {
 }
 
 // New returns a server that takes incremental changes, serves range tokens
-// with gopls's legend, offers completion on ".", and reports one error per
-// document.
+// with gopls's legend, offers completion, definitions and references, and
+// reports one error per document.
 func New() *Server {
 	return &Server{
 		Incremental:        true,
 		RangeTokens:        true,
 		Completes:          true,
+		Defines:            true,
+		ReferencesEnabled:  true,
 		CompletionTriggers: []string{"."},
 		Legend: protocol.SemanticTokensLegend{
 			TokenTypes:     []string{"namespace", "type", "typeParameter", "parameter", "variable", "function", "method", "macro", "keyword", "comment", "string", "number", "operator", "label"},
@@ -236,6 +244,8 @@ func (h *handler) Initialize(_ context.Context, params *protocol.InitializeParam
 			CompletionProvider:     completion,
 			CodeActionProvider:     actions,
 			ExecuteCommandProvider: protocol.ExecuteCommandOptions{Commands: []string{"lsptest.fix"}},
+			DefinitionProvider:     protocol.Boolean(h.s.Defines),
+			ReferencesProvider:     protocol.Boolean(h.s.ReferencesEnabled),
 		},
 		ServerInfo: protocol.ServerInfo{Name: "lsptest"},
 	}, nil
@@ -318,6 +328,22 @@ func (h *handler) ExecuteCommand(ctx context.Context, params *protocol.ExecuteCo
 		return nil, jsonrpc2.ErrMethodNotFound
 	}
 	return h.s.ExecuteCommand(ctx, params, h.sess.client)
+}
+
+func (h *handler) Definition(ctx context.Context, params *protocol.DefinitionParams) (protocol.DefinitionResult, error) {
+	h.s.record("textDocument/definition", mustMarshal(params))
+	if h.s.Definition != nil {
+		return h.s.Definition(ctx, params)
+	}
+	return protocol.LocationSlice{}, nil
+}
+
+func (h *handler) References(ctx context.Context, params *protocol.ReferenceParams) ([]protocol.Location, error) {
+	h.s.record("textDocument/references", mustMarshal(params))
+	if h.s.References != nil {
+		return h.s.References(ctx, params)
+	}
+	return []protocol.Location{}, nil
 }
 
 func (h *handler) Shutdown(_ context.Context) error {

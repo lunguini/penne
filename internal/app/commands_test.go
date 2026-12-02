@@ -46,7 +46,7 @@ func TestCommandsAreDistinct(t *testing.T) {
 	if len(keyTable) != withChords {
 		t.Errorf("%d commands with chords parsed of %d", len(keyTable), withChords)
 	}
-	for _, id := range []string{mGoToFile, mShowChanges, mNextMatch, mSettings, mCloseTab, mFindNext} {
+	for _, id := range []string{mGoToFile, mGoToDefinition, mFindUsages, mGoBack, mShowChanges, mNextMatch, mSettings, mCloseTab, mFindNext} {
 		if !ids[id] {
 			t.Errorf("no command %s", id)
 		}

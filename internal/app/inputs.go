@@ -18,6 +18,7 @@ const (
 	overlayFont
 	overlayDiffOverflow
 	overlayFindWin
+	overlayNavigation
 )
 
 func (s *State) activeOverlay() overlay {
@@ -37,6 +38,8 @@ func (s *State) activeOverlay() overlay {
 		return overlayQuick
 	case s.findWin.open:
 		return overlayFindWin
+	case s.navigation != nil:
+		return overlayNavigation
 	}
 	return overlayNone
 }
@@ -59,6 +62,8 @@ func (s *State) closeOverlay() {
 		if dv := s.shownDiff(); dv != nil {
 			dv.diffOverflow = false
 		}
+	case overlayNavigation:
+		s.closeNavigation()
 	}
 }
 

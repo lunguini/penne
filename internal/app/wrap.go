@@ -409,6 +409,35 @@ func (s *State) cellOf(p buffer.Pos) (x, y int, ok bool) {
 	return s.paneView(s.pane).cellOf(p)
 }
 
+// positionPoint is p's cell in the code view, from its top-left, in
+// columns and lines (a window's taller live rows and its part-scrolled top
+// included), with the line's height.
+func (v paneView) positionPoint(p buffer.Pos, g bool) (x, y, h float64, ok bool) {
+	cx, cy, ok := v.cellOf(p)
+	if !ok {
+		return 0, 0, 0, false
+	}
+	x, y, h = float64(cx), float64(cy), 1
+	if !g || !v.tall() {
+		if g {
+			y -= v.pane.frac
+		}
+		return x, y, h, true
+	}
+	lines := v.rowLines()
+	top := -v.pane.frac
+	for row := 0; row < cy && row < len(lines); row++ {
+		top += v.lineScale(lines[row]) + v.roomUnder(lines, row)
+	}
+	if cy < len(lines) {
+		h = v.lineScale(lines[cy])
+		if gut := float64(v.state.gutterCols(v.file.doc.Lines())); x > gut {
+			x = gut + (x-gut)*h
+		}
+	}
+	return x, top, h, true
+}
+
 // wrappedLines renders the rows in view, as codeLines does lines: a line
 // number on each line's first row, the rest indented as the line.
 func (v paneView) wrappedLines(p *theme.Palette, withCarets bool) (string, []float64) {

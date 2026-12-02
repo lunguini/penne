@@ -9,6 +9,10 @@ import (
 )
 
 func (s *State) mouse(m flatte.MouseEvent, fx flatte.Effects[State]) {
+	s.hideDiagnosticOnScroll(m)
+	if m.Action == flatte.MousePress && m.Target != idDiagnosticPanel {
+		s.hideDiagnosticOnKey()
+	}
 	// A field owns its drag through release, even outside its bounds.
 	if s.dragField(m, fx) {
 		return
@@ -152,22 +156,7 @@ func (s *State) mouseMotion(m flatte.MouseEvent, fx flatte.Effects[State]) {
 	default:
 		s.hoverDiffNote(m)
 	}
-	s.hoverDiagnosticAt(m)
-}
-
-// hoverDiagnosticAt keeps where the pointer is over the code, for the
-// status bar to name the problem there; leaving the code clears it.
-func (s *State) hoverDiagnosticAt(m flatte.MouseEvent) {
-	s.hoverCode = codeHover{}
-	if m.Target != idEditorBody || m.Action == flatte.MouseRelease {
-		return
-	}
-	f := s.currentFile()
-	if !f.ready() {
-		return
-	}
-	p := s.posAt(s.codeCell(m, m.TargetRect))
-	s.hoverCode = codeHover{file: f.openFile, pos: p}
+	s.hoverDiagnosticAt(m, fx)
 }
 
 // codeHover is the text position under the pointer in the current file
@@ -181,6 +170,8 @@ func (s *State) mouseOverlay(m flatte.MouseEvent, fx flatte.Effects[State]) bool
 	switch s.activeOverlay() {
 	case overlayDiffOverflow:
 		s.diffOverflowMouse(m)
+	case overlayNavigation:
+		s.navigationMouse(m, fx)
 	case overlayLanguage:
 		s.languageMouse(m, fx)
 	case overlayFont:

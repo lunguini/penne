@@ -579,6 +579,13 @@ func (s *State) clickCode(x, y, clicks int, mod flatte.Mod, fx flatte.Effects[St
 			}
 		}
 	}
+	if clicks <= 1 && (mod.Contains(flatte.ModSuper) || mod.Contains(flatte.ModCtrl)) && !mod.Contains(flatte.ModAlt|flatte.ModShift) && x >= s.gutterCols(f.doc.Lines()) {
+		if wordAt(f.doc.Line(p.Line), p.Col) {
+			f.doc.SetCursor(p, false)
+			s.goToDefinition(fx)
+			return false
+		}
+	}
 	extend := mod.Contains(flatte.ModShift)
 	if mod.Contains(flatte.ModAlt) && clicks <= 1 {
 		f.doc.AddCursor(p)

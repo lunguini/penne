@@ -1,0 +1,109 @@
+package app
+
+import (
+	"strings"
+	"testing"
+	"time"
+
+	"go.lsp.dev/protocol"
+
+	"github.com/lunguini/flatte"
+	"github.com/lunguini/penne/internal/buffer"
+	"github.com/lunguini/penne/internal/lsp/lsptest"
+)
+
+func TestDiagnosticPopoverWaitsAndShowsLineProblems(t *testing.T) {
+	t.Parallel()
+	fake := lsptest.New()
+	fake.Diagnostics = func(string, int32) []protocol.Diagnostic {
+		return []protocol.Diagnostic{
+			{Range: appRange(2, 6, 2, 14), Severity: protocol.DiagnosticSeverityError, Message: protocol.String("undefined: Greeting; " + strings.Repeat("diagnostic detail ", 12)), Source: protocol.NewOptional("gopls"), Code: protocol.String("E1101")},
+			{Range: appRange(2, 6, 2, 6), Severity: protocol.DiagnosticSeverityWarning, Message: protocol.String("possible typo"), Source: protocol.NewOptional("lint"), Code: protocol.Integer(17)},
+		}
+	}
+	d := launch(t, navigationFixture(t), withLanguageServer(fake))
+	f := openMain(t, d)
+	waitFor(t, d, "both diagnostics", func(s *State) bool { return len(f.diagnostics.items) == 2 })
+	if got := f.diagnostics.items[0]; got.source != "gopls" || got.code != "E1101" {
+		t.Fatalf("diagnostic metadata = %+v", got)
+	}
+	s := d.State()
+	body := s.editorBody
+	_, y, ok := s.paneView(s.pane).cellOf(buffer.Pos{Line: 2, Col: 6})
+	if !ok {
+		t.Fatal("diagnostic line is not visible")
+	}
+	markX := body.X + s.gutterCols(f.doc.Lines()) - 2
+	d.Send(flatte.MouseEvent{X: markX, Y: body.Y + y, Target: idEditorBody, TargetRect: body, Button: flatte.MouseNone, Action: flatte.MouseMotion})
+	if s.diagnosticHover.popup {
+		t.Fatal("popover appeared before the hover delay")
+	}
+	d.Advance(diagnosticHoverDelay - time.Millisecond)
+	d.Settle()
+	if s.diagnosticHover.popup {
+		t.Fatal("popover appeared before 500 ms")
+	}
+	d.Advance(time.Millisecond)
+	d.Settle()
+	if !s.diagnosticHover.popup {
+		t.Fatal("popover did not appear after a rested gutter hover")
+	}
+	frame := frameText(d.Frame())
+	for _, want := range []string{"error", "warning", "gopls", "E1101", "lint", "17", "undefined: Greeting", "possible typo"} {
+		if !strings.Contains(frame, want) {
+			t.Errorf("popover missing %q:\n%s", want, frame)
+		}
+	}
+	if got := strings.Count(frame, "diagnostic detail"); got < 2 {
+		t.Fatalf("long diagnostic was not wrapped across rows (%d occurrences):\n%s", got, frame)
+	}
+}
+
+func TestDiagnosticPopoverHidesOnLeaveTypingAndScroll(t *testing.T) {
+	t.Parallel()
+	fake := lsptest.New()
+	fake.Diagnostics = func(string, int32) []protocol.Diagnostic {
+		return []protocol.Diagnostic{{Range: appRange(2, 6, 2, 14), Severity: protocol.DiagnosticSeverityError, Message: protocol.String("problem")}}
+	}
+	d := launch(t, navigationFixture(t), withLanguageServer(fake))
+	f := openMain(t, d)
+	waitFor(t, d, "the diagnostic", func(s *State) bool { return len(f.diagnostics.items) == 1 })
+	s := d.State()
+	body := s.editorBody
+	x, y, ok := s.paneView(s.pane).cellOf(buffer.Pos{Line: 2, Col: 6})
+	if !ok {
+		t.Fatal("diagnostic line is not visible")
+	}
+	move := func(px, py int) {
+		d.Send(flatte.MouseEvent{X: px, Y: py, Target: idEditorBody, TargetRect: body, Button: flatte.MouseNone, Action: flatte.MouseMotion})
+	}
+	hover := func() {
+		move(body.X+x, body.Y+y)
+		d.Advance(diagnosticHoverDelay)
+		d.Settle()
+		if !s.diagnosticHover.popup {
+			t.Fatal("diagnostic popover did not open")
+		}
+	}
+	hover()
+	move(body.X+body.W-1, body.Y+body.H-1)
+	if s.diagnosticHover.popup {
+		t.Fatal("popover stayed open after the pointer left the diagnostic")
+	}
+	hover()
+	typeText(d, "x")
+	if s.diagnosticHover.popup {
+		t.Fatal("popover stayed open while typing")
+	}
+	// The edit invalidates this exact range, so refresh the view and hover
+	// the remaining server diagnostic before checking the scroll path.
+	waitFor(t, d, "the changed diagnostic", func(s *State) bool { return len(f.diagnostics.items) == 1 && f.diagnostics.version == f.lspVersion })
+	if x, y, ok = s.paneView(s.pane).cellOf(buffer.Pos{Line: 2, Col: 6}); !ok {
+		t.Fatal("diagnostic line moved out of view")
+	}
+	hover()
+	d.Send(flatte.MouseEvent{X: body.X + x, Y: body.Y + y, Target: idEditorBody, TargetRect: body, Button: flatte.MouseWheelDown, Action: flatte.MousePress})
+	if s.diagnosticHover.popup {
+		t.Fatal("popover stayed open while scrolling")
+	}
+}
