@@ -5,6 +5,7 @@ package app
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -53,6 +54,16 @@ func TestMenusListCommandsWithState(t *testing.T) {
 	}
 	if strings.Join(titles, " ") != "File Edit View Review Agents Terminal" {
 		t.Fatalf("menus = %v", titles)
+	}
+	// Searching many files sits in Edit beside Find and Replace.
+	var edit []string
+	for _, it := range Menus(s)[1].Items {
+		edit = append(edit, it.ID)
+	}
+	for _, id := range []string{mFindInFiles, mReplaceInFiles, mFindFiles} {
+		if !slices.Contains(edit, id) || menuItem(t, s, id).Disabled {
+			t.Errorf("%s is not an enabled Edit item: %v", id, edit)
+		}
 	}
 	if !menuItem(t, s, mSave).Disabled || !menuItem(t, s, mUndo).Disabled {
 		t.Fatal("Save/Undo enabled on a clean, unedited file")

@@ -147,6 +147,7 @@ func Menus(s *State) []flatte.Menu {
 			edit(mCut), edit(mCopy), edit(mPaste), edit(mSelectAll),
 			sep,
 			edit(mFind), edit(mReplace), edit(mFindNext), edit(mFindPrev),
+			item(mFindInFiles), item(mReplaceInFiles), item(mFindFiles),
 			sep,
 			edit(mGoToDefinition), edit(mFindUsages), edit(mGoBack),
 			sep,
