@@ -103,6 +103,20 @@ func TestTerminalTogglesFocusAndKeepsPenneShortcuts(t *testing.T) {
 	}
 }
 
+func TestCtrlQGoesToFocusedTerminal(t *testing.T) {
+	t.Parallel()
+	d, _ := editing(t, "README.md")
+	_, input := withTerminal(t, d)
+	d.Send(flatte.KeyEvent{Key: flatte.KeyCharacter, Rune: 'q', Mod: flatte.ModCtrl})
+	if d.Quit() {
+		t.Fatal("Ctrl+Q quit Penne while the terminal had focus")
+	}
+	got, ok := input.Pop()
+	if !ok || string(got) != "\x11" {
+		t.Fatalf("terminal input = %q, want Ctrl+Q", got)
+	}
+}
+
 func TestTabSkipsAHiddenTerminal(t *testing.T) {
 	t.Parallel()
 	d, _ := editing(t, "README.md")

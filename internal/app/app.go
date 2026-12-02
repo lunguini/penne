@@ -714,7 +714,7 @@ func (s *State) key(k flatte.KeyEvent, fx flatte.Effects[State]) {
 		s.secondStroke(k, fx)
 		return
 	}
-	if s.is(k, mQuit) {
+	if s.focused() != PaneTerminal && s.is(k, mQuit) {
 		s.requestQuit(fx)
 		return
 	}
