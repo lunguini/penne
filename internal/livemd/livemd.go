@@ -18,6 +18,19 @@ type Doc struct {
 	blank   []bool // which source lines are blank: a blank line is never a heading
 }
 
+// Heading is the line of the heading an "#anchor" link names (anchor
+// without its #, unescaped), matched as GitHub does: by its slug, so in
+// any case and with spaces for hyphens.
+func (d *Doc) Heading(anchor string) (int, bool) {
+	slug := markdown.Slug(anchor)
+	for i, l := range d.Lines {
+		if l.Anchor != "" && (l.Anchor == anchor || l.Anchor == slug) {
+			return i, true
+		}
+	}
+	return 0, false
+}
+
 // Line is one source line: what it is, and where its styled runs and
 // markers are, as bytes into the line.
 type Line struct {

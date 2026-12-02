@@ -14,6 +14,8 @@ import (
 
 	"github.com/lunguini/penne/internal/buffer"
 	"github.com/lunguini/penne/internal/editor"
+	"github.com/lunguini/penne/internal/livemd"
+	"github.com/lunguini/penne/internal/markdown"
 )
 
 // Markdown links of a live tab (internal/app/live.go): following one, and
@@ -58,7 +60,7 @@ func (s *State) followLink(dest string, fx flatte.Effects[State]) {
 	f := s.currentFile()
 	switch {
 	case strings.HasPrefix(dest, "#"):
-		s.scrollToHeading(strings.TrimPrefix(dest, "#"))
+		s.scrollToHeading(dest[1:])
 	case strings.HasPrefix(dest, "http://"), strings.HasPrefix(dest, "https://"), strings.HasPrefix(dest, "mailto:"):
 		s.openURL(dest, fx)
 	case strings.Contains(dest, "://"):
@@ -72,25 +74,47 @@ func (s *State) followLink(dest string, fx flatte.Effects[State]) {
 			s.notice = "No file " + file
 			return
 		}
+		if _, anchor, ok := strings.Cut(dest, "#"); ok && anchor != "" {
+			if s.jumps == nil {
+				s.jumps = map[string]place{}
+			}
+			s.jumps[target] = place{path: target, anchor: unescapeAnchor(anchor)} // its heading, once loaded
+		}
 		s.reveal(target)
 		s.openTab(target, true, fx)
+		if f, ok := s.files[target]; ok && f.ready() {
+			s.jump(f)
+		}
 	}
+}
+
+// unescapeAnchor is a link's #anchor as written in the heading: "%20" a
+// space.
+func unescapeAnchor(anchor string) string {
+	if a, err := url.PathUnescape(anchor); err == nil {
+		return a
+	}
+	return anchor
+}
+
+// headingLine is the line of f's heading anchor (unescaped) names.
+func headingLine(f *openFile, anchor string) (int, bool) {
+	d := f.decoration()
+	if d == nil { // not shown live: parsed for the look-up
+		text := f.doc.Text().String()
+		d = livemd.New(text, markdown.Parse(text))
+	}
+	return d.Heading(anchor)
 }
 
 // scrollToHeading puts the caret at the heading an "#anchor" link names.
 func (s *State) scrollToHeading(anchor string) {
-	v := s.paneView(s.pane)
-	d := v.file.decoration()
-	if d == nil {
-		s.notice = "No heading #" + anchor
+	f := s.currentFile()
+	anchor = unescapeAnchor(anchor)
+	if i, ok := headingLine(f.openFile, anchor); ok {
+		f.doc.SetCursor(buffer.Pos{Line: i}, false)
+		s.ensureVisible()
 		return
-	}
-	for i := range d.Lines {
-		if d.Lines[i].Anchor == anchor {
-			v.file.doc.SetCursor(buffer.Pos{Line: i}, false)
-			s.ensureVisible()
-			return
-		}
 	}
 	s.notice = "No heading #" + anchor
 }

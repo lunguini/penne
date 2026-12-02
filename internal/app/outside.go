@@ -126,7 +126,8 @@ func (s *State) trail(path string) string {
 type place struct {
 	path      string
 	line, col int
-	end       int // the column a selection from col runs to, on line (0: none)
+	end       int    // the column a selection from col runs to, on line (0: none)
+	anchor    string // a Markdown heading to go to instead, as a "#anchor" link names it
 }
 
 // openAt shows p in a preview tab, at its position. A file already open is
@@ -154,6 +155,14 @@ func (s *State) jump(f *openFile) {
 		return
 	}
 	delete(s.jumps, f.path)
+	if p.anchor != "" {
+		i, ok := headingLine(f, p.anchor)
+		if !ok {
+			s.notice = "No heading #" + p.anchor
+			return
+		}
+		p.line, p.col = i+1, 1
+	}
 	if p.line <= 0 {
 		return
 	}

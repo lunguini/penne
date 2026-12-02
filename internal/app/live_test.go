@@ -825,6 +825,30 @@ func TestMarkdownEnterContinuesAList(t *testing.T) {
 	}
 }
 
+// An anchor link finds its heading as GitHub does: escaped, in any case,
+// and in another file.
+func TestMarkdownAnchorLinksMatchLikeGitHub(t *testing.T) {
+	t.Parallel()
+	text := "# Read Me\n\n[go](other.md#Two)\n\n## Usage Notes\n"
+	d := openMarkdown(t, map[string]string{"a.md": text, "other.md": "# One\n\ntext\n\n## Two\n"}, "a.md")
+	s := d.State()
+	for _, dest := range []string{"#Usage-Notes", "#usage%20notes"} {
+		s.currentFile().doc.SetCursor(buffer.Pos{}, false)
+		s.followLink(dest, flatte.Effects[State]{})
+		if c := s.currentFile().doc.Cursor(); c.Line != 4 {
+			t.Errorf("%s → %v (%s), want line 4", dest, c, s.notice)
+		}
+	}
+	s.notice = ""
+	x, y := textAt(t, d, "go")
+	d.Send(flatte.MouseEvent{X: x, Y: y, Button: flatte.MouseLeft, Action: flatte.MousePress, Mod: flatte.ModSuper})
+	d.Send(flatte.MouseEvent{X: x, Y: y, Button: flatte.MouseLeft, Action: flatte.MouseRelease, Mod: flatte.ModSuper})
+	d.Settle()
+	if f := s.currentFile(); f.path != "other.md" || f.doc.Cursor().Line != 4 {
+		t.Fatalf("other.md#Two → %s at %v (%s)", f.path, f.doc.Cursor(), s.notice)
+	}
+}
+
 func TestListEnter(t *testing.T) {
 	t.Parallel()
 	for _, c := range []struct {

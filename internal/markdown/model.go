@@ -829,9 +829,10 @@ func (p *parser) plain(n gast.Node) string {
 	return Inline{Spans: w.spans}.Plain()
 }
 
-// slug is a heading's anchor as GitHub makes it: lower case, spaces to
-// hyphens, punctuation dropped; a repeated one gets "-1", "-2"….
-func (p *parser) slug(title string) string {
+// Slug is a heading's anchor as GitHub makes it from its title: lower
+// case, spaces to hyphens, punctuation dropped. An anchor a link names
+// finds its heading by it too: "#Read-Me" and "#read me" are "read-me".
+func Slug(title string) string {
 	var b strings.Builder
 	for _, r := range strings.ToLower(title) {
 		switch {
@@ -841,7 +842,12 @@ func (p *parser) slug(title string) string {
 			b.WriteByte('-')
 		}
 	}
-	s := b.String()
+	return b.String()
+}
+
+// slug is title's Slug, a repeated one with "-1", "-2"… after it.
+func (p *parser) slug(title string) string {
+	s := Slug(title)
 	n := p.slugs[s]
 	p.slugs[s] = n + 1
 	if n > 0 {
