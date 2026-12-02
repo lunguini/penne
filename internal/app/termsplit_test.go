@@ -4,6 +4,7 @@ package app
 
 import (
 	"fmt"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -12,7 +13,78 @@ import (
 	"github.com/lunguini/flatte/flatest"
 
 	"github.com/lunguini/penne/internal/restore"
+	"github.com/lunguini/penne/internal/term"
 )
+
+func terminalCwdFixture(t *testing.T) (*State, *terminal, string, flatte.Effects[State], *[]func()) {
+	t.Helper()
+	root := restoreRoot(t, map[string]string{"sub/dir/x.go": "package p\n"})
+	s := testScannedState(t, root, "")
+	p := s.ensureTerminalLeaf()
+	queue := term.NewQueue()
+	tm := &terminal{id: 0, screen: term.NewScreen(80, 10, queue), in: queue, dir: s.rootAbs()}
+	shellDir := filepath.Join(s.rootAbs(), "sub", "dir")
+	proc := newFakeProc(queue)
+	proc.directory = shellDir
+	tm.proc = proc
+	tm.screen.Feed([]byte(fmt.Sprintf("\x1b]7;file://host%s\a", filepath.ToSlash(s.rootAbs()))))
+	s.terms.list = append(s.terms.list, tm)
+	s.terms.cur, s.terms.nextID, s.terms.open = 0, 1, true
+	s.panes[p].tabs = append(s.panes[p].tabs, paneTab{terminal: tm})
+	s.panes[p].shown = len(s.panes[p].tabs) - 1
+	s.showTerminal(tm)
+	s.deps.zmxPath = func() string { return "" }
+	fx, bodies := queuedEffects(t, s)
+	t.Cleanup(s.closeAllTerminals)
+	return s, tm, shellDir, fx, bodies
+}
+
+func TestTerminalSplitStartsInShellDirectory(t *testing.T) {
+	t.Parallel()
+	s, tm, shellDir, fx, _ := terminalCwdFixture(t)
+	started := ""
+	s.deps.startTerm = func(_ []string, dir string, _ []string, _ int, _ int, in *term.Queue) (term.Process, error) {
+		started = dir
+		proc := newFakeProc(in)
+		proc.directory = dir
+		return proc, nil
+	}
+
+	items := s.terminalTabMenu(slices.Index(s.terms.list, tm))
+	split := slices.IndexFunc(items, func(item flatte.MenuItem) bool { return item.Label == "Split" })
+	if split < 0 || len(items[split].Items) == 0 {
+		t.Fatalf("terminal split menu: %+v", items)
+	}
+	s.act(items[split].Items[0].ID, fx)
+	if started != shellDir {
+		t.Fatalf("split started in %q, want the shell directory %q", started, shellDir)
+	}
+}
+
+func TestTerminalCopyFolderPathUsesShellDirectory(t *testing.T) {
+	t.Parallel()
+	s, tm, shellDir, _, _ := terminalCwdFixture(t)
+	items := s.terminalTabMenu(slices.Index(s.terms.list, tm))
+	item := slices.IndexFunc(items, func(item flatte.MenuItem) bool { return item.Label == "Copy Folder Path" })
+	if item < 0 {
+		t.Fatalf("no Copy Folder Path menu item: %+v", items)
+	}
+	_, got, ok := strings.Cut(items[item].ID, actSep)
+	if !ok || got != shellDir {
+		t.Fatalf("Copy Folder Path carries %q, want %q", got, shellDir)
+	}
+}
+
+func TestTerminalLinkLookupUsesShellDirectory(t *testing.T) {
+	t.Parallel()
+	s, tm, _, fx, bodies := terminalCwdFixture(t)
+	tm.screen.Feed([]byte("x.go:1"))
+	s.openLink(tm, flatte.MouseEvent{X: 1, Y: 0}, fx)
+	runQueued(bodies)
+	if _, ok := s.files["sub/dir/x.go"]; !ok {
+		t.Fatalf("link lookup did not open the shell-relative file: notice %q", s.notice)
+	}
+}
 
 func panesOf(s *State) string {
 	var out []string

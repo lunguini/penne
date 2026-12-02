@@ -25,6 +25,7 @@ type fakeProc struct {
 	endOnce   sync.Once
 	closeOnce sync.Once
 	code      int
+	directory string
 
 	mu      sync.Mutex
 	resizes [][2]int
@@ -57,7 +58,7 @@ func (p *fakeProc) ExitCode() int {
 	}
 }
 
-func (p *fakeProc) Directory() string { return "" }
+func (p *fakeProc) Directory() string { return p.directory }
 func (p *fakeProc) Pid() int          { return 4242 }
 
 func (p *fakeProc) Close() {

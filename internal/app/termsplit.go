@@ -118,7 +118,7 @@ func (s *State) splitTerminal(tm *terminal, zone dropZone, fx flatte.Effects[Sta
 	if from < 0 || len(s.terminalOnlyPanes()) >= maxTermPanes || len(s.panes) >= maxTermPanes+maxPanes {
 		return
 	}
-	fresh := s.startTerminal(tm.place(), "", "", fx)
+	fresh := s.startTerminal(tm.restoreDir(), "", "", fx)
 	n := len(s.panes)
 	p := paneState{viewID: s.nextPaneViewID(), tabs: []paneTab{{terminal: fresh}}, shown: 0}
 	s.panes = append(s.panes, p)

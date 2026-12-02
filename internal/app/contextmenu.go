@@ -431,7 +431,7 @@ func (s *State) terminalTabMenu(i int) []flatte.MenuItem {
 		items = append(items, flatte.MenuItem{ID: "terminal.moveMenu", Label: "Move to New Split", Items: sideItems(actTermMove, id, full)})
 	}
 	return append(items, menuSep,
-		action(actCopy, tm.place(), "Copy Folder Path"),
+		action(actCopy, tm.restoreDir(), "Copy Folder Path"),
 		menuSep, action(actTermClose, id, "Close Terminal"))
 }
 

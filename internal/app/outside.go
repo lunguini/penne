@@ -204,7 +204,7 @@ func (s *State) openLink(tm *terminal, m flatte.MouseEvent, fx flatte.Effects[St
 	if len(links) == 0 {
 		return
 	}
-	look := linkSearch{root: s.rootAbs(), bases: []string{tm.place(), tm.dir}}
+	look := linkSearch{root: s.rootAbs(), bases: []string{tm.restoreDir(), tm.dir}}
 	for _, sess := range s.agents.sessions.Ordered() { // ended ones too: their output is still there
 		if sess.Terminal != strconv.Itoa(tm.id) {
 			continue
