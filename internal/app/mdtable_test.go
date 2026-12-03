@@ -55,8 +55,8 @@ func TestMarkdownTableInPlaceOfItsSource(t *testing.T) {
 	if want := float64(markdown.TablePoints(*b, 16)) / 16; v.pictureRoom(1) != want || v.rowHeight(1) != 1+want || !v.hasBelow(1) || v.hasBelow(0) {
 		t.Errorf("room under the table = %v lines, want %v", v.pictureRoom(1), want)
 	}
-	if sc, ok := v.pictures()[1].(layout.Scroll); !ok || !sc.ScrollX {
-		t.Errorf("under line 1: %T, want the table's sideways scroll", v.pictures()[1])
+	if sc, ok := tableScroll(v.pictures()[1]); !ok || !sc.ScrollX {
+		t.Errorf("under line 1: %T, want the table, its sideways scroll when wide", v.pictures()[1])
 	}
 	if got := v.display(7).Text; got != "para" {
 		t.Errorf("the paragraph a table hangs under shows %q", got)
@@ -83,10 +83,17 @@ func TestMarkdownTableClick(t *testing.T) {
 			X: s.editorBody.X + 10, Y: s.editorBody.Y + int(lines), PreciseX: float64(s.editorBody.X + 10), PreciseY: float64(s.editorBody.Y) + lines, HasPrecise: true}
 	}
 	top := v.rowHeight(0) + 1 // the table's top, under line 1
+	b := v.table(1)
+	// A row's middle, in lines: the margin and frame, then rows of the
+	// padded line and a hairline.
+	middle := func(row int) float64 {
+		y := markdown.TablePoints(*b, 16) - (len(b.Rows)+1)*(16+10+1) - 6 // to the first row's top
+		return (float64(y) + float64(row*(16+10+1)) + 13) / 16
+	}
 	for _, c := range []struct {
 		into float64 // lines into the table
 		line int
-	}{{0.5, 2}, {1.5, 4}, {2.5, 5}} {
+	}{{0.1, 2}, {middle(0), 2}, {middle(1), 4}, {middle(2), 5}, {float64(markdown.TablePoints(*b, 16))/16 - 0.05, 5}} {
 		doc.SetCursor(buffer.Pos{Line: 0}, false)
 		s.syncCollapsed()
 		if !s.clickDiagram(press(top + c.into)) {
@@ -118,7 +125,7 @@ func TestMarkdownTableAtStartAndWide(t *testing.T) {
 	if b == nil || v.pictureRoom(0) != float64(markdown.TablePoints(*b, 16))/16 {
 		t.Fatalf("wide table %+v, room %v", b, v.pictureRoom(0))
 	}
-	sc, ok := v.pictures()[0].(layout.Scroll)
+	sc, ok := tableScroll(v.pictures()[0])
 	if !ok || sc.W.Kind != layout.Grow(1).Kind || sc.OffsetX != 0 {
 		t.Fatalf("the wide table is %T %+v, want a clipping scroll as wide as the view", v.pictures()[0], sc)
 	}
@@ -127,4 +134,32 @@ func TestMarkdownTableAtStartAndWide(t *testing.T) {
 	if len(doc.Collapsed()) != 0 || !strings.HasPrefix(v.display(0).Text, "| a long") {
 		t.Error("the caret on the anchor line keeps the table drawn")
 	}
+}
+
+// tableScroll is the sideways scroll a drawn table clips in when it is
+// wider than the view (the Fit's fallback).
+func tableScroll(n layout.Node) (layout.Scroll, bool) {
+	var walk func(n layout.Node) (layout.Scroll, bool)
+	walk = func(n layout.Node) (layout.Scroll, bool) {
+		switch n := n.(type) {
+		case layout.Scroll:
+			return n, true
+		case layout.Fit:
+			return walk(n.Fallback)
+		case layout.Col:
+			for _, c := range n.Children {
+				if sc, ok := walk(c); ok {
+					return sc, true
+				}
+			}
+		case layout.Row:
+			for _, c := range n.Children {
+				if sc, ok := walk(c); ok {
+					return sc, true
+				}
+			}
+		}
+		return layout.Scroll{}, false
+	}
+	return walk(n)
 }

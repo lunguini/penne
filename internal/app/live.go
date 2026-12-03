@@ -395,7 +395,7 @@ func livePaletteOf(p *theme.Palette) livePalette {
 		runs:  map[runKey]lipgloss.Style{},
 		marks: map[markdown.MarkKind]lipgloss.Style{markdown.MarkBullet: fg(p.TextMuted), markdown.MarkTask: fg(p.Accent), markdown.MarkQuote: fg(p.Accent), markdown.MarkFence: fg(p.TextMuted)},
 		done:  fg(p.TextMuted).Strikethrough(true),
-		code:  theme.Mix(p.Field, p.Content, 0.5),
+		code:  markdown.CodeFill(p),
 	}
 }
 
