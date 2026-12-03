@@ -14,6 +14,7 @@ import (
 const (
 	panicOK = iota
 	panicCopy
+	panicReport
 )
 
 // The repeating-error alert's buttons.
@@ -78,11 +79,20 @@ func (s *State) onPanic(p flatte.Panic, fx flatte.Effects[State]) {
 	flatte.Alert(fx, "panic.alert", flatte.AlertDialog{
 		Title:   "Something went wrong",
 		Message: panicMessage(p, logged),
-		Buttons: []string{"OK", "Copy Details"},
+		Buttons: []string{"OK", "Copy Details", "Report on GitHub"},
 	}, func(s *State, button int, err error) {
 		s.panics.showing = false
-		if err == nil && button == panicCopy {
+		if err != nil {
+			return
+		}
+		switch button {
+		case panicCopy:
 			fx.SetClipboard(details)
+		case panicReport:
+			home, _ := s.deps.homeDir()
+			s.openCrashReport(reportPanic{
+				Where: p.Where(), Value: fmt.Sprint(p.Value), Stack: string(p.Stack), Home: home,
+			}, logged, fx)
 		}
 	})
 }

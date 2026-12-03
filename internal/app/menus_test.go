@@ -52,8 +52,11 @@ func TestMenusListCommandsWithState(t *testing.T) {
 			}
 		}
 	}
-	if strings.Join(titles, " ") != "File Edit View Review Agents Terminal" {
+	if strings.Join(titles, " ") != "File Edit View Review Agents Terminal Help" {
 		t.Fatalf("menus = %v", titles)
+	}
+	if it := menuItem(t, s, mReportIssue); it.Label != "Report an Issue…" || it.Role != flatte.MenuRoleNone {
+		t.Errorf("Help issue item = %+v", it)
 	}
 	// Searching many files sits in Edit beside Find and Replace.
 	var edit []string

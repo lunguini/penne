@@ -85,6 +85,7 @@ const (
 	mPrevChange        = "review.prev"
 	mBranches          = "view.branches"
 	mQuit              = "app.quit"
+	mReportIssue       = "help.reportIssue"
 	mPane1             = "view.pane1"
 	mPane2             = "view.pane2"
 	mPane3             = "view.pane3"
@@ -195,6 +196,7 @@ var commands = []command{
 	{id: mClearTerm, label: "Clear", keys: []string{"cmd+k"}},
 	{id: mNextTerm, label: "Next Terminal", keys: []string{"cmd+]", "alt+."}},
 	{id: mPrevTerm, label: "Previous Terminal", keys: []string{"cmd+alt+,", "alt+,"}},
+	{id: mReportIssue, label: "Report an Issue…"},
 }
 
 // keyTable is every default chord, parsed: a chord that does not parse is

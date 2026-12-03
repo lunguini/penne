@@ -49,6 +49,9 @@ func main() {
 		fmt.Println("penne", version)
 		return
 	}
+	if err := app.ConfigureCrashOutput(); err != nil {
+		fmt.Fprintln(os.Stderr, "penne: crash logging unavailable:", err)
+	}
 	root, noFolder := ".", false
 	if flag.NArg() > 0 {
 		root = flag.Arg(0)
@@ -77,6 +80,7 @@ func run(root string, noFolder, tui bool, snapshot, open string, dark, source, s
 		}
 		opts.Theme = &th
 		s := app.NewScanned(abs, open)
+		s.SetVersion(version)
 		s.AppearanceForSnapshot(dark)
 		if launcherQuery != "" {
 			s.ShowLauncherForSnapshot(launcherQuery)
@@ -127,6 +131,7 @@ func run(root string, noFolder, tui bool, snapshot, open string, dark, source, s
 	if noFolder {
 		s = app.NewWithoutFolder(abs)
 	}
+	s.SetVersion(version)
 	return flatte.Run(context.Background(), app.App(s), runOpts...)
 }
 

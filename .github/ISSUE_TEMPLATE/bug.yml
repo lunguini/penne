@@ -1,0 +1,30 @@
+name: Bug report
+description: Tell us what went wrong
+title: "Bug report"
+labels: [bug]
+body:
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened?
+      description: A short description is great.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: How can we reproduce it?
+    validations:
+      required: false
+  - type: input
+    id: version
+    attributes:
+      label: Penne version
+    validations:
+      required: false
+  - type: input
+    id: os
+    attributes:
+      label: macOS version and architecture
+    validations:
+      required: false

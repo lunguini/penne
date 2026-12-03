@@ -45,6 +45,7 @@ type deps struct {
 	fetchMarkdownImage func(context.Context, string) (image.Image, error)
 	openURL            func(context.Context, string) error
 	revealPath         func(context.Context, string) error
+	reportOSInfo       func() string
 	semCompare         func(context.Context, string, []string, []string, []diff.Op) semdiff.Result
 	readStatuses       func(context.Context, string) (string, map[string]vcs.FileState, error)
 	readHead           func(context.Context, string) (vcs.BranchState, error) // a folder's repository's checked-out branch
@@ -97,6 +98,7 @@ func defaultDeps() deps {
 		fetchMarkdownImage: readRemoteMarkdownImage,
 		openURL:            defaultURLOpener(),
 		revealPath:         defaultRevealer(),
+		reportOSInfo:       operatingSystemInfo,
 		semCompare:         semdiff.Compare,
 		readStatuses:       vcs.Statuses,
 		readHead:           vcs.Head,

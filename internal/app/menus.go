@@ -19,6 +19,7 @@ const (
 	menuReviewPrefix = "review"
 	menuAgentsPrefix = "agents"
 	menuTermPrefix   = "term"
+	menuHelpPrefix   = "help"
 )
 
 type commandMenu struct {
@@ -34,6 +35,7 @@ var menuCatalog = [...]commandMenu{
 	{menuReviewPrefix, "Review"},
 	{menuAgentsPrefix, "Agents"},
 	{menuTermPrefix, "Terminal"},
+	{menuHelpPrefix, "Help"},
 }
 
 func menuTitle(prefix string) string {
@@ -165,6 +167,7 @@ func Menus(s *State) []flatte.Menu {
 			item(mNewTerm),
 			closeTerm, sep, clear, sep, next, prev,
 		},
+		menuHelpPrefix: {item(mReportIssue)},
 	}
 	menus := make([]flatte.Menu, 0, len(menuCatalog))
 	for _, menu := range menuCatalog {
@@ -310,6 +313,8 @@ func (s *State) menu(id string, fx flatte.Effects[State]) {
 		} else {
 			s.openQuick()
 		}
+	case mReportIssue:
+		s.reportIssue(fx)
 	case mCommandPalette:
 		s.openQuickMode(quickCommands)
 	case mSave:

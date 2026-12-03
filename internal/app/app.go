@@ -54,6 +54,7 @@ func (p Pane) String() string {
 // State is the whole application state.
 type State struct {
 	root                  string
+	version               string // supplied by cmd/penne for issue reports
 	deps                  deps
 	autoSaving            autoSave // the pending auto-save after a delay
 	appearance            flatte.Appearance
@@ -199,13 +200,16 @@ type State struct {
 
 // New returns the state for a workspace rooted at root.
 func New(root string) *State {
-	s := &State{root: root, deps: defaultDeps(), appearance: flatte.AppearanceDark, dirs: map[string]bool{}, scanning: true, files: map[string]*openFile{}, wraps: &wrapCache{}, diffs: map[string]*diffView{}, changes: map[string]*changeList{}, panes: []paneState{{viewID: 1, shown: -1}}, wide: true, hideOutline: true, hideSearch: true}
+	s := &State{root: root, version: "dev", deps: defaultDeps(), appearance: flatte.AppearanceDark, dirs: map[string]bool{}, scanning: true, files: map[string]*openFile{}, wraps: &wrapCache{}, diffs: map[string]*diffView{}, changes: map[string]*changeList{}, panes: []paneState{{viewID: 1, shown: -1}}, wide: true, hideOutline: true, hideSearch: true}
 	s.focus.SetCount(int(paneCount))
 	s.resolveKeys()
 	s.syncKeymapChoice()
 	s.syncThemeChoice()
 	return s
 }
+
+// SetVersion sets the version shown in GitHub issue reports.
+func (s *State) SetVersion(version string) { s.version = version }
 
 // NewWithoutFolder returns the state for a launch with no folder to open:
 // it asks for one (Open Folder) and scans nothing until then. Dialogs and
@@ -295,6 +299,7 @@ func App(s *State) flatte.App[State] {
 
 // Init starts the workspace scan, or with no folder open asks for one.
 func Init(s *State, fx flatte.Effects[State]) {
+	s.offerPreviousCrash(fx)
 	if s.noFolder {
 		s.askForFolder(fx)
 	} else {

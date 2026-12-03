@@ -1,0 +1,37 @@
+name: Crash report
+description: Report a crash in Penne
+title: "Penne crash"
+labels: [crash]
+body:
+  - type: input
+    id: version
+    attributes:
+      label: Penne version
+    validations:
+      required: false
+  - type: input
+    id: os
+    attributes:
+      label: macOS version and architecture
+    validations:
+      required: false
+  - type: input
+    id: where
+    attributes:
+      label: Where it happened
+    validations:
+      required: false
+  - type: textarea
+    id: panic
+    attributes:
+      label: What happened
+      description: Add a few words if you can.
+    validations:
+      required: false
+  - type: textarea
+    id: stack
+    attributes:
+      label: Go stack
+      description: Attach the full log from Finder if it helps.
+    validations:
+      required: false

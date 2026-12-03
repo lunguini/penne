@@ -1,8 +1,11 @@
 package app
 
 import (
+	"context"
+	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -13,9 +16,14 @@ import (
 func TestAPanicShowsAnAlertAndPenneKeepsRunning(t *testing.T) {
 	t.Parallel()
 	logs := t.TempDir()
+	opened := make(chan string, 1)
+	revealed := make(chan string, 1)
 	logPath := func(d *deps) {
 		d.panicLogDir = func() (string, error) { return logs, nil }
 		d.panicked = nil // this test panics on purpose
+		d.openURL = func(_ context.Context, address string) error { opened <- address; return nil }
+		d.revealPath = func(_ context.Context, path string) error { revealed <- path; return nil }
+		d.reportOSInfo = func() string { return "macOS 15.4 (arm64)" }
 	}
 	app := App(testState(t, copyFixture(t), logPath))
 	handle := app.Handle
@@ -36,6 +44,9 @@ func TestAPanicShowsAnAlertAndPenneKeepsRunning(t *testing.T) {
 	if !ok || dlg.Alert == nil || dlg.Alert.Title != "Something went wrong" {
 		t.Fatalf("no alert: %+v", dlg)
 	}
+	if !slices.Contains(dlg.Alert.Buttons, "Report on GitHub") {
+		t.Fatalf("panic alert has no report button: %v", dlg.Alert.Buttons)
+	}
 	msg := dlg.Alert.Message
 	for _, want := range []string{"kept running", "assignment to entry in nil map", "panics_test.go:", "Details: "} {
 		if !strings.Contains(msg, want) {
@@ -50,8 +61,31 @@ func TestAPanicShowsAnAlertAndPenneKeepsRunning(t *testing.T) {
 		t.Fatalf("the log has no stack:\n%s", b)
 	}
 
+	d.Answer(flatte.DialogResult{Button: panicReport})
+	d.Settle()
+	var address string
+	select {
+	case address = <-opened:
+	default:
+		t.Fatal("Report on GitHub did not emit an open-URL effect")
+	}
+	parsed, err := url.Parse(address)
+	if err != nil {
+		t.Fatal(err)
+	}
+	query := parsed.Query()
+	if query.Get("template") != "crash.yml" || query.Get("version") != "dev" || query.Get("os") != "macOS 15.4 (arm64)" || !strings.Contains(query.Get("where"), "panics_test.go:") || query.Get("panic") == "" {
+		t.Fatalf("panic report query: %v", query)
+	}
+	select {
+	case path := <-revealed:
+		if path != files[0] {
+			t.Fatalf("revealed %q, want %q", path, files[0])
+		}
+	default:
+		t.Fatal("Report on GitHub did not reveal the full log for attachment")
+	}
 	// The same error again: counted, not logged or alerted again.
-	d.Answer(flatte.DialogResult{Button: panicOK})
 	d.Send(key(flatte.KeyF12))
 	d.Settle()
 	if s := d.State(); !strings.Contains(s.notice, "again (2 times)") {
