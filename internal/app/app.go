@@ -83,6 +83,8 @@ type State struct {
 	mdImages   map[string]*mdImage             // pictures live Markdown tabs show, by path or address (syncMarkdown)
 	diagrams   map[diagramKey]*mdDiagram       // diagrams live Markdown tabs show under mermaid fences (syncMarkdown)
 	faces      map[layout.Face]layout.CellSize // each grid face's cell in points (a window); nil in a terminal
+	measure    layout.ProseMeasure             // how a window sets prose (layout.Text.Prose); nil in a terminal
+	proseSig   float64                         // a sample measured by it, naming its rows in the wrap cache
 	pointRects map[string]layout.PointRect     // the rects of rects, in points (a window)
 	termMouse  flatte.MouseButton              // a button pressed over a terminal that asked for the mouse, until released
 	// termSelecting: a text selection drag in the terminal; termBarDrag: its
@@ -463,6 +465,7 @@ func Handle(s *State, ev flatte.Event, fx flatte.Effects[State]) {
 		s.windowFocus(e, fx)
 	case flatte.LayoutEvent:
 		s.line, s.faces = e.Line, e.Faces
+		s.setMeasure(e.MeasureProse)
 		s.adoptLayout(e.Rects, e.PointRects)
 		if s.terms.reflowDue {
 			s.reflowLater(fx)

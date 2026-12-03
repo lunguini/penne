@@ -7,6 +7,7 @@ import (
 	"charm.land/lipgloss/v2"
 
 	"github.com/lunguini/flatte"
+	"github.com/lunguini/flatte/flatui/layout"
 	"github.com/lunguini/flatte/theme"
 
 	"github.com/lunguini/penne/internal/buffer"
@@ -49,11 +50,14 @@ func (s *State) wrapChanged() {
 	s.ensureVisible()
 }
 
-// wrapKey is a file at a width: panes of one file can differ.
+// wrapKey is a file at a width: panes of one file can differ. A prose
+// line (proseLine) is wrapped by its measure, named by prose (0: a line of
+// cells).
 type wrapKey struct {
 	path  string
 	width int
 	tabs  editor.Tabs // rows wrapped at other stops are not these
+	prose float64
 }
 
 // wrapped is a line's rows, with the text they were made from.
@@ -76,8 +80,13 @@ const (
 )
 
 func (c *wrapCache) rows(key wrapKey, i int, line string) ([]editor.Row, int) {
+	return c.rowsBy(key, i, line, func() ([]editor.Row, int) { return key.tabs.Wrap(line, key.width) })
+}
+
+// rowsBy is rows with line wrapped by wrap.
+func (c *wrapCache) rowsBy(key wrapKey, i int, line string, wrap func() ([]editor.Row, int)) ([]editor.Row, int) {
 	if c == nil {
-		return key.tabs.Wrap(line, key.width)
+		return wrap()
 	}
 	m := c.by[key]
 	if w, ok := m[i]; ok && w.text == line {
@@ -90,7 +99,7 @@ func (c *wrapCache) rows(key wrapKey, i int, line string) ([]editor.Row, int) {
 		m = map[int]wrapped{}
 		c.by[key] = m
 	}
-	rows, indent := key.tabs.Wrap(line, key.width)
+	rows, indent := wrap()
 	m[i] = wrapped{text: line, rows: rows, indent: indent}
 	return rows, indent
 }
@@ -106,10 +115,18 @@ func (v paneView) lineRows(i int) ([]editor.Row, int) {
 		return oneRow, 0
 	}
 	cols := v.wrapCols()
+	if v.proseLine(i) { // by points, as the window sets it
+		dl, tabs := v.display(i), f.doc.Tabs()
+		return v.state.wraps.rowsBy(wrapKey{f.path, cols, tabs, v.state.proseSig}, i, dl.Text, func() ([]editor.Row, int) {
+			m := v.measureLine(i, dl)
+			indent := tabs.WrapIndent(dl.Text, cols)
+			return tabs.WrapX(dl.Text, float64(cols)*v.state.codeColumn(), float64(indent)*m.space, m.xs), indent
+		})
+	}
 	if scale := v.ownHeight(i); scale > 1 { // a window's heading: wider columns, fewer to a row
 		cols = max(int(float64(cols)/scale), 1)
 	}
-	return v.state.wraps.rows(wrapKey{f.path, cols, f.doc.Tabs()}, i, v.lineText(i))
+	return v.state.wraps.rows(wrapKey{f.path, cols, f.doc.Tabs(), 0}, i, v.lineText(i))
 }
 
 func (s *State) lineRows(i int) ([]editor.Row, int) { return s.paneView(s.pane).lineRows(i) }
@@ -218,35 +235,70 @@ func (v paneView) lastRow() vrow {
 
 func (s *State) lastRow() vrow { return s.paneView(s.pane).lastRow() }
 
-// rowX is p's cell across the text of its row as shown (live Markdown's
-// hidden markers left out, a heading's wider columns counted), the
-// continuation rows' indent included.
+// rowX is how far across its row p is drawn, in 1/goalUnit of a code
+// column (live Markdown's hidden markers left out, a heading's wider
+// columns and a prose line's points counted), the continuation rows'
+// indent included: the caret's goal moving up and down.
 func (v paneView) rowX(p buffer.Pos) int {
 	line := v.lineText(p.Line)
 	rows, indent := v.lineRows(p.Line)
-	k := editor.RowOf(rows, v.toDisp(p.Line, p.Col))
-	x := v.state.tabStops().DisplayCol(line, v.toDisp(p.Line, p.Col)) - rows[k].Col
+	b := v.toDisp(p.Line, p.Col)
+	k := editor.RowOf(rows, b)
+	if v.proseLine(p.Line) {
+		pts := v.rowPoints(b, rows[k].Start, v.measureLine(p.Line, v.display(p.Line)), k, indent)
+		return int(math.Round(pts / v.state.codeColumn() * goalUnit))
+	}
+	x := v.state.tabStops().DisplayCol(line, b) - rows[k].Col
 	if k > 0 {
 		x += indent
 	}
-	return int(math.Round(float64(x) * v.lineScale(p.Line)))
+	return int(math.Round(float64(x) * v.lineScale(p.Line) * goalUnit))
 }
 
 func (s *State) rowX(p buffer.Pos) int { return s.paneView(s.pane).rowX(p) }
 
-// atRowX is the place on row r nearest cell x across the text.
+// atRowX is the place on row r nearest goal x (as rowX measures it).
 func (v paneView) atRowX(r vrow, x int) buffer.Pos {
-	if scale := v.lineScale(r.line); scale != 1 {
-		x = int(math.Round(float64(x) / scale))
-	}
 	rows, indent := v.lineRows(r.line)
-	if r.sub > 0 {
-		x -= indent
+	k := min(r.sub, len(rows)-1)
+	if v.proseLine(r.line) {
+		dl := v.display(r.line)
+		m := v.measureLine(r.line, dl)
+		at := float64(x) / goalUnit * v.state.codeColumn()
+		if k > 0 {
+			at -= float64(indent) * m.space
+		}
+		return buffer.Pos{Line: r.line, Col: v.toSrc(r.line, nearestByte(dl.Text, m.xs, rows[k].Start, editor.RowEnd(dl.Text, rows, k), at))}
 	}
-	return buffer.Pos{Line: r.line, Col: v.toSrc(r.line, v.state.tabStops().ColInRow(v.lineText(r.line), rows, r.sub, x))}
+	return v.atRowCell(r, int(math.Round(float64(x)/goalUnit/v.lineScale(r.line))))
 }
 
 func (s *State) atRowX(r vrow, x int) buffer.Pos { return s.paneView(s.pane).atRowX(r, x) }
+
+// rowCell is p's column in its row of the grid, past the gutter: its
+// display column from the row's start, the continuation rows' indent
+// included. Flatte places it (a heading's zoom, a prose line's points).
+func (v paneView) rowCell(p buffer.Pos) int {
+	rows, indent := v.lineRows(p.Line)
+	b := v.toDisp(p.Line, p.Col)
+	k := editor.RowOf(rows, b)
+	x := v.state.tabStops().DisplayCol(v.lineText(p.Line), b) - rows[k].Col
+	if k > 0 {
+		x += indent
+	}
+	return x
+}
+
+// atRowCell is the place on row r at its column c past the gutter (a
+// click's), as rowCell counts them.
+func (v paneView) atRowCell(r vrow, c int) buffer.Pos {
+	rows, indent := v.lineRows(r.line)
+	k := min(r.sub, len(rows)-1)
+	if k > 0 {
+		c -= indent
+	}
+	return buffer.Pos{Line: r.line, Col: v.toSrc(r.line, v.state.tabStops().ColInRow(v.lineText(r.line), rows, k, c))}
+}
 
 // vertical moves the cursors n rows down (up when negative), keeping their
 // columns on screen; past the first or last row, to the file's start or end. Folded
@@ -376,7 +428,7 @@ func (s *State) posWrapped(x, y int) buffer.Pos {
 		last := d.Lines() - 1
 		return buffer.Pos{Line: last, Col: len(d.Line(last))}
 	}
-	return s.atRowX(r, max(x-s.gutterCols(d.Lines()), 0))
+	return s.paneView(s.pane).atRowCell(r, max(x-s.gutterCols(d.Lines()), 0))
 }
 
 // cellOf is p's cell in the code view, and whether it is in view.
@@ -402,7 +454,7 @@ func (v paneView) cellOf(p buffer.Pos) (x, y int, ok bool) {
 	if y = v.rowsBetween(v.top(), v.rowOf(p), rows); y < 0 || y >= rows {
 		return 0, 0, false
 	}
-	return v.state.gutterCols(f.doc.Lines()) + v.rowX(p), y, true
+	return v.state.gutterCols(f.doc.Lines()) + v.rowCell(p), y, true
 }
 
 func (s *State) cellOf(p buffer.Pos) (x, y int, ok bool) {
@@ -431,24 +483,28 @@ func (v paneView) positionPoint(p buffer.Pos, g bool) (x, y, h float64, ok bool)
 	}
 	if cy < len(lines) {
 		h = v.lineScale(lines[cy])
-		if gut := float64(v.state.gutterCols(v.file.doc.Lines())); x > gut {
+		gut := float64(v.state.gutterCols(v.file.doc.Lines()))
+		switch {
+		case v.proseLine(p.Line): // at its points
+			rows, indent := v.lineRows(p.Line)
+			b := v.toDisp(p.Line, p.Col)
+			k := editor.RowOf(rows, b)
+			x = gut + v.rowPoints(b, rows[k].Start, v.measureLine(p.Line, v.display(p.Line)), k, indent)/v.state.codeColumn()
+		case x > gut:
 			x = gut + (x-gut)*h
 		}
 	}
 	return x, top, h, true
 }
 
-// wrappedLines renders the rows in view, as codeLines does lines: a line
-// number on each line's first row, the rest indented as the line.
-func (v paneView) wrappedLines(p *theme.Palette, withCarets bool) (string, []float64) {
-	f := v.file
+// shownRows are the rows wrappedLines draws, top first.
+func (v paneView) shownRows() []vrow {
 	n := max(v.rows, 1)
-	if f.frac > 0 {
+	if v.file.frac > 0 {
 		n++ // the row the view is part way into at the bottom
 	}
-	top := v.top()
 	shown := make([]vrow, 0, n)
-	for r, i := top, 0; i < n; i++ {
+	for r, i := v.top(), 0; i < n; i++ {
 		shown = append(shown, r)
 		next, moved := v.step(r, 1)
 		if moved == 0 {
@@ -456,6 +512,14 @@ func (v paneView) wrappedLines(p *theme.Palette, withCarets bool) (string, []flo
 		}
 		r = next
 	}
+	return shown
+}
+
+// wrappedLines renders the rows in view, as codeLines does lines: a line
+// number on each line's first row, the rest indented as the line.
+func (v paneView) wrappedLines(p *theme.Palette, withCarets bool) (string, []float64, []layout.ProseLine) {
+	f := v.file
+	top, shown := v.top(), v.shownRows()
 	pal := codePaletteOf(p)
 	lp := livePaletteOf(p)
 	st := codeStyle{kinds: pal.kinds, selection: bg(p.TextSelection), match: bg(p.Match), caret: lipgloss.NewStyle().Reverse(true), under: underlinesOf(p), tabs: v.state.tabStops()}
@@ -465,6 +529,7 @@ func (v paneView) wrappedLines(p *theme.Palette, withCarets bool) (string, []flo
 	cursorLine := f.doc.Cursor().Line
 	out := make([]string, 0, len(shown))
 	var scales []float64
+	var prose []layout.ProseLine
 	var spans []syntax.Span
 	for k, r := range shown {
 		dl := v.display(r.line) // shown as the source when not live
@@ -504,7 +569,15 @@ func (v paneView) wrappedLines(p *theme.Palette, withCarets bool) (string, []flo
 			}
 			text = pad + text
 		}
-		out = append(out, head+fillLine(text, lst.line, v.textCols()))
+		width := v.textCols()
+		if pl, ok := v.proseRow(r, dl); ok { // set in the UI font: its columns at their points
+			width = v.proseFill(pl, r.line)
+			for len(prose) < k {
+				prose = append(prose, layout.ProseLine{})
+			}
+			prose = append(prose, pl)
+		}
+		out = append(out, head+fillLine(text, lst.line, width))
 		if scale := v.lineScale(r.line); scale != 1 {
 			for len(scales) < k {
 				scales = append(scales, 1)
@@ -512,5 +585,5 @@ func (v paneView) wrappedLines(p *theme.Palette, withCarets bool) (string, []flo
 			scales = append(scales, scale)
 		}
 	}
-	return strings.Join(out, "\n"), scales
+	return strings.Join(out, "\n"), scales, prose
 }

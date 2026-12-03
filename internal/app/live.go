@@ -517,7 +517,8 @@ func (v paneView) rowLines() []int {
 // codeCell is the code view's cell under m, origin being the view's top
 // left in the frame. In a window a live view's headings are taller rows
 // whose columns past the gutter are as wide as their zoom (lineScale), so
-// the pointer maps through them.
+// the pointer maps through them; on a prose row (proseLine) it is the
+// column boundary nearest the pointer.
 func (s *State) codeCell(m flatte.MouseEvent, origin layout.Rect) (x, y int) {
 	px, py := m.Point()
 	x, y = m.X-origin.X, s.codeY(py-float64(origin.Y))
@@ -528,8 +529,16 @@ func (s *State) codeCell(m flatte.MouseEvent, origin layout.Rect) (x, y int) {
 	lines := v.rowLines()
 	y, _, _ = v.rowUnder(lines, py-float64(origin.Y)+v.pane.frac)
 	if y < len(lines) { // a click on a picture is on its line
-		if g, scale := float64(s.gutterCols(v.file.doc.Lines())), v.lineScale(lines[y]); scale != 1 && px-float64(origin.X) >= g {
-			x = int(math.Floor(g + (px-float64(origin.X)-g)/scale))
+		g, scale := float64(s.gutterCols(v.file.doc.Lines())), v.lineScale(lines[y])
+		switch at := px - float64(origin.X); {
+		case at < g:
+		case v.proseLine(lines[y]) && v.softWrap(): // the nearest of its measured columns
+			r, _ := v.step(v.top(), y)
+			if c, ok := v.proseCell(r, at-g); ok {
+				x = int(g) + c
+			}
+		case scale != 1:
+			x = int(math.Floor(g + (at-g)/scale))
 		}
 	}
 	return x, y

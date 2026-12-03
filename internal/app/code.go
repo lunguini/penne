@@ -11,6 +11,7 @@ import (
 	"charm.land/lipgloss/v2"
 	"github.com/rivo/uniseg"
 
+	"github.com/lunguini/flatte/flatui/layout"
 	"github.com/lunguini/flatte/theme"
 
 	"github.com/lunguini/penne/internal/editor"
@@ -182,7 +183,7 @@ func diagnosticStyle(p *theme.Palette, severity lsp.Severity) lipgloss.Style {
 // a window draws them as bars instead (see codeCarets). Code is a Text
 // node — a monospace cell grid in every host (Labels use the UI font).
 // The scales are each row's zoom in a window (nil when every row is one).
-func (v paneView) codeLines(p *theme.Palette, withCarets bool) (string, []float64) {
+func (v paneView) codeLines(p *theme.Palette, withCarets bool) (string, []float64, []layout.ProseLine) {
 	s, f := v.state, v.file
 	if v.softWrap() {
 		return v.wrappedLines(p, withCarets)
@@ -199,7 +200,7 @@ func (v paneView) codeLines(p *theme.Palette, withCarets bool) (string, []float6
 	st := codeStyle{kinds: pal.kinds, selection: bg(p.TextSelection), match: bg(p.Match), caret: lipgloss.NewStyle().Reverse(true), under: underlinesOf(p), tabs: s.tabStops()}
 	lines := v.visibleLines(f.scroll, rows)
 	if len(lines) == 0 {
-		return "", nil
+		return "", nil, nil
 	}
 	sels := v.lineSelections(lines[0], lines[len(lines)-1]+1, withCarets)
 	cols := s.gutterCols(f.doc.Lines())
@@ -233,11 +234,11 @@ func (v paneView) codeLines(p *theme.Palette, withCarets bool) (string, []float6
 		}
 		out = append(out, v.gutter(gst, cols, i, p)+fillLine(text, lst.line, v.body.W-cols))
 	}
-	return strings.Join(out, "\n"), scales
+	return strings.Join(out, "\n"), scales, nil
 }
 
 func (s *State) codeLines(p *theme.Palette, withCarets bool) string {
-	text, _ := s.paneView(s.pane).codeLines(p, withCarets)
+	text, _, _ := s.paneView(s.pane).codeLines(p, withCarets)
 	return text
 }
 

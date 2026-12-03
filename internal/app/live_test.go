@@ -421,11 +421,11 @@ func TestMarkdownHeadingsScaleInAWindow(t *testing.T) {
 	s := d.State()
 	v := s.paneView(s.pane)
 	p := darkPalette()
-	_, scales := v.codeLines(p, false)
+	_, scales, _ := v.codeLines(p, false)
 	if len(scales) < 7 || scales[0] != 1.6 || scales[1] != 1 || scales[6] != 1.4 {
 		t.Fatalf("scales = %v, want 1.6 at the heading row, 1 below it, and 1.4 at Usage (row 6)", scales)
 	}
-	if text, _ := v.codeLines(p, false); !strings.Contains(ansi.Strip(text), "Read Me") {
+	if text, _, _ := v.codeLines(p, false); !strings.Contains(ansi.Strip(text), "Read Me") {
 		t.Fatalf("no heading text:\n%s", text)
 	}
 }
@@ -463,7 +463,7 @@ func TestMarkdownNumbersTasksAndFences(t *testing.T) {
 		t.Errorf("a fence shows off the caret's line:\n%s", frame)
 	}
 	v := d.State().paneView(d.State().pane)
-	text, _ := v.codeLines(darkPalette(), true)
+	text, _, _ := v.codeLines(darkPalette(), true)
 	rows := strings.Split(text, "\n")
 	done := rows[4]
 	if i := strings.Index(done, "☑"); i < 0 || strings.Contains(ansi.Strip(done), "☑") && strings.Contains(done[:i], "\x1b[9") {
@@ -480,7 +480,7 @@ func TestMarkdownCodeLineFillsTheRow(t *testing.T) {
 	t.Parallel()
 	d := openMarkdown(t, map[string]string{"a.md": "# Top\n\n```go\nx := 1\n```\n"}, "a.md")
 	v := d.State().paneView(d.State().pane)
-	text, _ := v.codeLines(darkPalette(), true)
+	text, _, _ := v.codeLines(darkPalette(), true)
 	code := strings.Split(text, "\n")[3]
 	plain := strings.TrimRight(ansi.Strip(code), " ")
 	if w := ansi.StringWidth(code); w < v.body.W-1 {
@@ -645,7 +645,7 @@ func TestMarkdownCodeBlockBandAndLanguage(t *testing.T) {
 	if len(bands) != 1 || bands[0].From != 2 || bands[0].To != 5 || bands[0].Col != s.gutterCols(v.file.doc.Lines()) || bands[0].Pad <= 0 || bands[0].Fill == nil {
 		t.Fatalf("bands = %+v, want rows 2–4 from the gutter", bands)
 	}
-	text, _ := v.codeLines(p, false)
+	text, _, _ := v.codeLines(p, false)
 	rows := strings.Split(text, "\n")
 	if got := strings.TrimSpace(ansi.Strip(rows[2])); !strings.HasSuffix(got, "bash") || strings.Contains(got, "`") {
 		t.Errorf("opening fence shows %q, want its language", got)

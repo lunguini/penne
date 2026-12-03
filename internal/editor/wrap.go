@@ -21,46 +21,77 @@ type Row struct{ Start, Col int }
 // line's leading whitespace, less where fewer than MinWrapCols columns
 // would stay. A width of 0 or less is no wrapping.
 func (t Tabs) Wrap(line string, width int) (rows []Row, indent int) {
-	rows = []Row{{}}
 	if width <= 0 {
-		return rows, 0
+		return []Row{{}}, 0
 	}
-	indent = min(t.DisplayCol(line, len(line)-len(trimIndent(line))), max(width-MinWrapCols, 0))
+	indent = t.WrapIndent(line, width)
+	next := func(i int, g string, x float64) float64 {
+		if len(g) > 1 || g[0] < ' ' || g[0] >= 0x7f {
+			return float64(t.Advance(int(x), g))
+		}
+		return x + 1
+	}
+	return wrapBy(line, float64(width), float64(indent), next, func(_ int, x float64) int { return int(x) }), indent
+}
+
+// WrapIndent is how many cells in Wrap draws a line's rows after its
+// first, at width cells: its leading whitespace, less where fewer than
+// MinWrapCols columns would stay.
+func (t Tabs) WrapIndent(line string, width int) int {
+	return min(t.DisplayCol(line, len(line)-len(trimIndent(line))), max(width-MinWrapCols, 0))
+}
+
+// WrapX is Wrap for text set at measured advances (proportional type): xs
+// is the x of each byte boundary of line (len(line)+1 values, as
+// layout.ProseMeasure gives them), width the room in the same unit, and
+// indentW the width of the rows after the first's indent. Rows break as
+// Wrap's do; their Col is the display column of their start, as Wrap's.
+func (t Tabs) WrapX(line string, width, indentW float64, xs []float64) []Row {
+	if width <= 0 || len(xs) != len(line)+1 {
+		return []Row{{}}
+	}
+	next := func(i int, g string, _ float64) float64 { return xs[i+len(g)] }
+	return wrapBy(line, width, indentW, next, func(at int, _ float64) int { return t.DisplayCol(line, at) })
+}
+
+// wrapBy breaks line into rows no wider than width, next(i, g, x) being
+// the x after grapheme g at byte i, which starts at x (x runs from 0 at
+// the line's start), and indent the width rows after the first lose; col
+// gives a row's Col from its start byte and x.
+func wrapBy(line string, width, indent float64, next func(i int, g string, x float64) float64, col func(at int, x float64) int) []Row {
+	rows := []Row{{}}
 	avail := width
-	rs, rc := 0, 0  // the row's start: byte, column
-	brk, bc := 0, 0 // the row's last break, after its start (brk > rs)
-	after := false  // a break may follow the last grapheme
-	for i, col := 0, 0; ; {
+	rs, rx := 0, 0.0  // the row's start: byte, x
+	brk, bx := 0, 0.0 // the row's last break, after its start (brk > rs)
+	after := false    // a break may follow the last grapheme
+	for i, x := 0, 0.0; ; {
 		if i == len(line) {
-			return rows, indent
+			return rows
 		}
 		g := graphemeAt(line, i)
-		next := col + 1
-		if len(g) > 1 || g[0] < ' ' || g[0] >= 0x7f {
-			next = t.Advance(col, g)
-		}
+		nx := next(i, g, x)
 		space := g == " " || g == "\t"
 		if i > rs && (after || space) {
-			brk, bc = i, col
+			brk, bx = i, x
 		}
-		if next-rc > avail && i > rs {
-			at, atCol := i, col
+		if nx-rx > avail+1e-9 && i > rs {
+			at, atX := i, x
 			switch {
 			case space: // a space at the edge hangs there: no row starts with one
-				at, atCol = i+len(g), next
+				at, atX = i+len(g), nx
 			case brk > rs:
-				at, atCol = brk, bc
+				at, atX = brk, bx
 			}
 			if at == len(line) {
-				return rows, indent // only hanging space was left
+				return rows // only hanging space was left
 			}
-			rows = append(rows, Row{at, atCol})
-			rs, rc, brk, avail = at, atCol, 0, width-indent
-			i, col, after = at, atCol, false // measure the moved text again
+			rows = append(rows, Row{at, col(at, atX)})
+			rs, rx, brk, avail = at, atX, 0, width-indent
+			i, x, after = at, atX, false // measure the moved text again
 			continue
 		}
 		after = space || breaksAfter(g)
-		i, col = i+len(g), next
+		i, x = i+len(g), nx
 	}
 }
 

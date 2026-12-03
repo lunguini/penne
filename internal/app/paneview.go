@@ -78,8 +78,10 @@ func (v paneView) textCols() int {
 	return max(v.body.W-v.state.gutterCols(v.file.doc.Lines()), 1)
 }
 
+// softWrap reports whether the view wraps its lines: the setting, or a
+// tab set in the UI font (prose), which has no columns to scroll across.
 func (v paneView) softWrap() bool {
-	return v.state.settings.cfg.Editor.SoftWrap && v.textCols() > 0
+	return (v.state.settings.cfg.Editor.SoftWrap || v.prose()) && v.textCols() > 0
 }
 
 func (v paneView) diffBarWidth() int {
@@ -197,10 +199,10 @@ func (v paneView) editorPane(g bool, p *theme.Palette) layout.Node {
 	case f.err != nil:
 		content = note(fileError(f.err))
 	default:
-		text, scales := v.codeLines(p, !g)
+		text, scales, prose := v.codeLines(p, !g)
 		code := layout.Text{String: text, Scale: scales, ScaleFrom: v.state.gutterCols(v.file.doc.Lines())} // line numbers stay at size 1
 		if g {
-			code.Below, code.Bands = v.pictures(), v.codeBands(p)
+			code.Below, code.Bands, code.Prose = v.pictures(), v.codeBands(p), prose
 		}
 		if scales != nil || code.Below != nil {
 			code.H = layout.Grow(1) // taller headings and pictures take the body's room, not their line count's

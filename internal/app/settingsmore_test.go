@@ -34,7 +34,7 @@ func onSettings(t *testing.T, group string, options ...testOption) (*flatest.Dri
 
 // settingsW and settingsH are the driver's size on the page (onSettings):
 // read from the frame's text, a wide glyph would miscount it.
-const settingsW, settingsH = 140, 120
+const settingsW, settingsH = 140, 130
 
 // onScreen is where the frame's ID'd nodes are, at the driver's size.
 func onScreen(d *flatest.Driver[State]) map[string]layout.Rect {

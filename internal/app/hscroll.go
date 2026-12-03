@@ -70,7 +70,7 @@ func (s *State) followColumn() {
 	if s.liveShown() {
 		s.parseSmall(f.openFile)
 	}
-	x := s.rowX(f.doc.Cursor()) // as shown: live Markdown's hidden markers left out
+	x := int(math.Round(float64(s.rowX(f.doc.Cursor())) / goalUnit)) // as shown: live Markdown's hidden markers left out
 	margin := min(caretMargin, (cols-1)/2)
 	switch {
 	case x < f.left+margin && f.left > 0:

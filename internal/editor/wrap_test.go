@@ -216,3 +216,37 @@ func TestASpaceAtTheEdgeHangsThere(t *testing.T) {
 		t.Fatalf("rows = %+v", rows)
 	}
 }
+
+// WrapX breaks as Wrap does, by measured x: narrow letters fit more to a
+// row; a row's Col is its start's display column.
+func TestWrapXBreaksByMeasuredAdvances(t *testing.T) {
+	var tabs Tabs
+	line := "iiii iiii WWWW"
+	xs := make([]float64, len(line)+1)
+	for i := range len(line) { // i and space: 1 wide; W: 3
+		w := 1.0
+		if line[i] == 'W' {
+			w = 3
+		}
+		xs[i+1] = xs[i] + w
+	}
+	rows := tabs.WrapX(line, 13, 0, xs)
+	if len(rows) != 2 || rows[1] != (Row{Start: 10, Col: 10}) {
+		t.Fatalf("rows %v, want a break before WWWW", rows)
+	}
+	// Narrow letters: the whole line fits 14 units, though WWWW alone is 12.
+	if rows := tabs.WrapX("iiWWWW", 14, 0, []float64{0, 1, 2, 5, 8, 11, 14}); len(rows) != 1 {
+		t.Fatalf("a fitting line broke: %v", rows)
+	}
+	// A word wider than a row breaks where the row is full; the indent
+	// narrows the rows after the first.
+	if rows := tabs.WrapX("WWWWWW", 7, 1, []float64{0, 3, 6, 9, 12, 15, 18}); len(rows) != 3 || rows[1].Start != 2 || rows[2].Start != 4 {
+		t.Fatalf("broken word rows %v", rows)
+	}
+	if rows := tabs.WrapX("ab", 0, 0, []float64{0, 1, 2}); len(rows) != 1 {
+		t.Fatalf("no width: %v", rows)
+	}
+	if rows := tabs.WrapX("ab", 5, 0, []float64{0, 1}); len(rows) != 1 {
+		t.Fatalf("mismatched offsets: %v", rows)
+	}
+}

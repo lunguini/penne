@@ -123,6 +123,9 @@ type Editor struct {
 	// MarkdownSource: Markdown files open as plain source, not rendered
 	// live as they are edited.
 	MarkdownSource bool `json:"markdownSource,omitempty"`
+	// MarkdownFont is MarkdownFontCode to set live Markdown's prose in the
+	// code font, or "" for the UI font (a window).
+	MarkdownFont string `json:"markdownFont,omitempty"`
 	// TabWidth is the distance between tab stops (0: DefaultTabWidth; kept
 	// within 1..MaxTabWidth).
 	TabWidth int `json:"tabWidth,omitempty"`

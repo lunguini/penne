@@ -49,6 +49,10 @@ type Options struct {
 	// (layout.TextCode), as an editor's grid is: a live editor's table,
 	// whose columns are its cells.
 	CodeFace bool
+	// TextPoints sets body text at this size in a window (0: the role's),
+	// as a live editor sets its prose: a drawn table's rows then are
+	// LinePoints tall.
+	TextPoints float64
 }
 
 // maxLinePoints is the widest a window sets text: wider panes center it.
@@ -173,6 +177,9 @@ func (r renderer) base() layout.TextStyle {
 	var st layout.TextStyle
 	if r.o.CodeFace {
 		st.Role = layout.TextCode
+	}
+	if r.o.Graphical && r.o.TextPoints > 0 {
+		st.Size = r.o.TextPoints
 	}
 	if r.quote {
 		st.Color = layout.ColorSecondary
@@ -461,10 +468,7 @@ func (r renderer) code(b Block) layout.Node {
 // table draws columns at their longest cell's width and lets the block's
 // horizontal Scroll show one part of a wide table at a time.
 func (r renderer) table(b Block) layout.Node {
-	cols := len(b.Head)
-	for _, row := range b.Rows {
-		cols = max(cols, len(row))
-	}
+	cols := tableCols(b)
 	widths := make([]int, cols)
 	measure := func(row []Inline) {
 		for i, c := range row {
@@ -508,24 +512,119 @@ func (r renderer) table(b Block) layout.Node {
 		}
 		return layout.Col{NodeBase: layout.NodeBase{W: layout.Fixed(total)}, Children: out}
 	}
-	rows := len(b.Rows)
-	height := layout.Fixed(rows + 2)
-	if r.o.Graphical {
-		if r.o.LinePoints > 0 {
-			height = layout.Points(TablePoints(b, r.o.LinePoints)).Cells(rows + 2)
-		} else {
-			height = layout.Fixed(rows + 2 + max(rows-1, 0))
-		}
+	return r.scrollBlock(b, build(), r.tableHeight(b))
+}
+
+// tableCols is how many columns table b has: its widest row's.
+func tableCols(b Block) int {
+	cols := len(b.Head)
+	for _, row := range b.Rows {
+		cols = max(cols, len(row))
 	}
-	return r.scrollBlock(b, build(), height)
+	return cols
+}
+
+// tableHeight is how tall table b is drawn: its header, rule and rows (a
+// window: TablePoints, its rows a line and a hairline each).
+func (r renderer) tableHeight(b Block) layout.Size {
+	rows := len(b.Rows)
+	switch {
+	case !r.o.Graphical:
+		return layout.Fixed(rows + 2)
+	case r.o.LinePoints > 0:
+		return layout.Points(TablePoints(b, r.o.LinePoints)).Cells(rows + 2)
+	}
+	return layout.Fixed(rows + 2 + max(rows-1, 0))
+}
+
+// measuredTable is a window's table in the body font: each column as wide
+// as its widest cell as the window measures it (so a bold header never
+// wraps), cells on one line, aligned as the delimiter row says, the rules
+// running on under the gaps between columns.
+func (r renderer) measuredTable(b Block, cols int) layout.Node {
+	const gap = 2
+	columns := make([]layout.Node, cols)
+	for i := range cols {
+		align := layout.AlignStart
+		if i < len(b.Align) {
+			switch b.Align[i] {
+			case AlignCenter:
+				align = layout.AlignCenter
+			case AlignRight:
+				align = layout.AlignEnd
+			}
+		}
+		cell := func(row []Inline, head bool) layout.Node {
+			in := Inline{Links: -1}
+			if i < len(row) {
+				in = row[i]
+			}
+			st := r.base()
+			st.Bold = head
+			n := oneLine(r.text(in, st))
+			if i < cols-1 {
+				n = padRight(n, gap)
+			}
+			// Its own width, placed in the column's: a column is as wide as
+			// its widest cell, not as the room the table gets.
+			return layout.Col{Align: align, Children: []layout.Node{n}}
+		}
+		// A hairline as wide as the column: it adds no width of its own.
+		rule := layout.Col{NodeBase: layout.NodeBase{H: layout.Points(1).Cells(1), Box: layout.Box{Fill: layout.FillSeparator}}}
+		kids := []layout.Node{cell(b.Head, true), rule}
+		for k, row := range b.Rows {
+			if k > 0 {
+				kids = append(kids, rule)
+			}
+			kids = append(kids, cell(row, false))
+		}
+		columns[i] = layout.Col{Children: kids}
+	}
+	return layout.Row{Children: columns}
+}
+
+// oneLine is a cell's text unwrapped: its column takes its width.
+func oneLine(n layout.Node) layout.Node {
+	switch n := n.(type) {
+	case layout.Label:
+		n.Wrap = false
+		return n
+	case layout.Col:
+		for i, c := range n.Children {
+			n.Children[i] = oneLine(c)
+		}
+		return n
+	}
+	return n
+}
+
+// padRight is n with room after it (a gap between columns).
+func padRight(n layout.Node, pad int) layout.Node {
+	switch n := n.(type) {
+	case layout.Label:
+		n.PadRight = pad
+		return n
+	case layout.Col:
+		n.PadRight = pad
+		return n
+	}
+	return n
 }
 
 // DrawTable draws table block b alone, as Render does (a live editor draws
 // it in place of its source): its columns at their longest cell's width,
 // the header bold, each column aligned as its delimiter row says, cells'
 // inline formatting, hairline rules, and a wide table clipped to the
-// width it gets, scrolled by o.OffsetX. o.ID starts its node IDs.
-func DrawTable(b Block, o Options) layout.Node { return renderer{o: o}.table(b) }
+// width it gets, scrolled by o.OffsetX. o.ID starts its node IDs. In a
+// window, unless CodeFace, each column is as wide as the window measures
+// its widest cell (cells on one line, a bold header never wrapped).
+func DrawTable(b Block, o Options) layout.Node {
+	r := renderer{o: o}
+	if !o.Graphical || o.CodeFace {
+		return r.table(b)
+	}
+	return r.scrollBlock(b, r.measuredTable(b, tableCols(b)), r.tableHeight(b))
+}
 
 // TablePoints is how tall DrawTable draws b in a window whose lines are
 // linePoints tall: its header and rows, and a hairline under each but

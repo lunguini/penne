@@ -35,13 +35,18 @@ func (v paneView) tableFirstLine(i int) bool {
 }
 
 // tableNode is table b as drawn under its anchor: the shared Markdown
-// table in the editor's palette and face (so its columns are the grid's
-// cells), a wide one clipped at the view's edge.
+// table in the editor's palette and its prose's face — the UI font, each
+// column as wide as its widest cell measures (prose), or the code face,
+// whose columns are the grid's cells — a wide one clipped at the view's
+// edge.
 func (v paneView) tableNode(b *markdown.Block) layout.Node {
 	p := v.state.termPalette()
-	o := markdown.Options{Graphical: true, Palette: &p, LinePoints: v.state.line, ID: v.id(idMarkdownTable), CodeFace: true}
+	o := markdown.Options{Graphical: true, Palette: &p, LinePoints: v.state.line, ID: v.id(idMarkdownTable), CodeFace: !v.prose()}
 	if th := v.state.settings.frameTheme(true); th != nil {
 		o.MonoFont = th.MonoFont
+		if !o.CodeFace { // at the code size, as the prose around it: rows a line tall
+			o.TextPoints = th.Type.Code.Size
+		}
 	}
 	return markdown.DrawTable(*b, o)
 }

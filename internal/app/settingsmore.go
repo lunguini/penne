@@ -36,6 +36,7 @@ const (
 	keyTermBlink     = "terminal.cursorBlink"
 	keyBell          = "terminal.bell"
 	keyStartIn       = "terminal.startIn"
+	keyMarkdownFont  = "editor.markdownFont"
 )
 
 // The choices of the settings in this file, in order; the first of each
@@ -48,6 +49,7 @@ var (
 	startInOptions  = []appearanceOption{{"Project", ""}, {"File's Folder", config.StartFileFolder}, {"Home", config.StartHome}}
 	suggestOptions  = []appearanceOption{{"As You Type", ""}, {"When Asked", config.SuggestAsked}}
 	acceptOptions   = []appearanceOption{{"Tab or Enter", ""}, {"Tab", config.SuggestAcceptTab}}
+	mdFontOptions   = []appearanceOption{{"UI Font", ""}, {"Code Font", config.MarkdownFontCode}}
 	tabWidthOptions = []int{2, 4, 8}
 )
 
@@ -97,6 +99,8 @@ func (s *State) optionChoice(key string) (*string, []appearanceOption) {
 		return &c.Terminal.Bell, bellOptions
 	case keyStartIn:
 		return &c.Terminal.StartIn, startInOptions
+	case keyMarkdownFont:
+		return &c.Editor.MarkdownFont, mdFontOptions
 	}
 	return nil, nil
 }
@@ -137,6 +141,8 @@ func (s *State) moreSettings() (lead, rest []settingDef) {
 	rest = []settingDef{
 		{key: keyTabWidth, group: "editor", section: "Editing", name: "Tab width", about: "How many columns a tab takes, and Insert spaces for Tab inserts.",
 			control: tabs, changed: e.Tabs() != config.DefaultTabWidth, reset: func() { e.TabWidth = 0; s.tabsChanged() }},
+		{key: keyMarkdownFont, group: "editor", section: "Font", name: "Markdown font", about: "The type live Markdown's text is set in: the interface's proportional font, or the code font (window). Code stays in the code font.",
+			control: func() layout.Node { return s.choiceOf(keyMarkdownFont) }, changed: e.MarkdownFont != "", reset: func() { e.MarkdownFont = ""; s.wrapChanged() }},
 		{key: keyLineNumbers, group: "editor", section: "Display", name: "Line numbers", about: "Each line's number in the gutter beside the code.",
 			control: func() layout.Node { return switchOf(keyLineNumbers, !e.HideLineNumbers) }, changed: e.HideLineNumbers, reset: func() { e.HideLineNumbers = false }},
 		{key: keyLineHighlight, group: "editor", section: "Display", name: "Highlight current line", about: "Shade the line the cursor is on.",
@@ -206,6 +212,9 @@ func (s *State) moreSettingClick(key, option string, fx flatte.Effects[State]) b
 		*dst = v
 		if key == keyAutoSave && v != config.AutoSaveDelay {
 			s.stopAutoSave()
+		}
+		if key == keyMarkdownFont { // a live tab wraps, or not, by it
+			s.wrapChanged()
 		}
 		return true
 	}

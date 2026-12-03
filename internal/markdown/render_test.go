@@ -469,3 +469,60 @@ func TestDrawTableAlone(t *testing.T) {
 		t.Errorf("link cell runs = %+v, want underlined", r)
 	}
 }
+
+// Without CodeFace a window's drawn table measures its columns: each is as
+// wide as its widest cell as the window sets it (the bold header too, on
+// one line), the next starting past it and the gap, aligned as its
+// delimiter row says, the rows TablePoints tall at TextPoints.
+func TestDrawTableMeasuresItsColumns(t *testing.T) {
+	t.Parallel()
+	b := Parse("| Name | Role |\n|---|:-:|\n| Ada | Engineer |\n| Linus | M |\n").Blocks[0]
+	n := DrawTable(b, Options{Graphical: true, LinePoints: 16, ID: "t:", TextPoints: 15})
+	m := layout.Metrics{Column: 8, Line: 16, Step: 8,
+		MeasureText: func(s string, st layout.TextStyle, _ float64) (float64, float64) {
+			w := 7.0
+			if st.Bold {
+				w = 9
+			}
+			return float64(len(s)) * w, 16
+		},
+		MeasureRuns: func(runs []layout.Run, _ float64) (float64, float64) {
+			total := 0.0
+			for _, r := range runs {
+				w := 7.0
+				if r.Style.Bold {
+					w = 9
+				}
+				total += float64(len(r.Text)) * w
+			}
+			return total, 16
+		}}
+	scene := layout.LayoutScene(layout.Col{Children: []layout.Node{n}}, 600, 200, m)
+	at := map[string]layout.PointRect{}
+	for _, op := range scene.Ops {
+		if o, ok := op.(layout.TextOp); ok {
+			text := o.Text
+			for _, r := range o.Runs {
+				text = r.Text
+				if r.Style.Size != 15 {
+					t.Errorf("%q at %v points, want TextPoints", r.Text, r.Style.Size)
+				}
+			}
+			at[text] = o.Rect
+			if o.Wrap {
+				t.Errorf("%q wraps", text)
+			}
+		}
+	}
+	// Name: 4 bold letters (36) and Linus (35): the column is 36 and the gap (16).
+	if at["Name"].W != 36 || at["Linus"].X != 0 || at["Engineer"].X != 52 {
+		t.Fatalf("columns: %v", at)
+	}
+	// Role is centred over Engineer (56 wide): bold Role is 36.
+	if at["Role"].X != 52+10 || at["M"].X != 52+(56-7)/2.0 {
+		t.Fatalf("centred column: Role %v, M %v", at["Role"], at["M"])
+	}
+	if scroll, ok := find[layout.Scroll](n); !ok || scroll.H.Value != TablePoints(b, 16) {
+		t.Fatalf("viewport %+v", scroll.H)
+	}
+}

@@ -26,6 +26,7 @@ const (
 	StartHome        = "home"
 	SuggestAsked     = "asked"
 	SuggestAcceptTab = "tab"
+	MarkdownFontCode = "code"
 )
 
 // Tab widths.
