@@ -215,6 +215,11 @@ func (v paneView) pictures() map[int]layout.Node {
 				out = map[int]layout.Node{}
 			}
 			out[k] = v.diagramNode(line, m)
+		} else if b := v.table(line); b != nil {
+			if out == nil {
+				out = map[int]layout.Node{}
+			}
+			out[k] = v.tableNode(b)
 		} else if room := v.fenceLabelRoom(line); room > 0 {
 			if out == nil {
 				out = map[int]layout.Node{}
@@ -238,11 +243,17 @@ func (v paneView) pictureRoom(i int) float64 {
 	if m := v.diagram(i); m != nil {
 		return v.diagramRoom(m)
 	}
+	if b := v.table(i); b != nil {
+		return v.tableRoom(b)
+	}
 	return v.fenceLabelRoom(i)
 }
 
-// hasBelow reports whether line i has a picture or a diagram under it.
-func (v paneView) hasBelow(i int) bool { return v.picture(i) != nil || v.diagram(i) != nil }
+// hasBelow reports whether line i has a picture, a diagram or a table
+// under it.
+func (v paneView) hasBelow(i int) bool {
+	return v.picture(i) != nil || v.diagram(i) != nil || v.table(i) != nil
+}
 
 // textPoints is the code view's text width in points, as last laid out:
 // its body without the gutter.

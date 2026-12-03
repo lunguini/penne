@@ -152,7 +152,7 @@ func (s *State) syncMarkdown(fx flatte.Effects[State], eager bool) {
 	for i := range s.panes {
 		v := s.paneView(i)
 		if !v.live() {
-			v.collapseDiagrams() // none
+			v.collapseDrawn() // none
 			continue
 		}
 		f := v.file.openFile
@@ -336,6 +336,9 @@ func (v paneView) display(i int) livemd.Display {
 	c := carets(v.file.doc)
 	if h := v.state.hoverCode; h.file == v.file.openFile && v.index == v.state.pane { // the pointer over a link shows it as written
 		c.Hovering, c.Hover = true, [2]int{h.pos.Line, h.pos.Col}
+	}
+	if v.tableFirstLine(i) { // its table is drawn under it
+		return livemd.Plain("")
 	}
 	reveal := c.Revealer(d)
 	return d.Display(i, src, func(m livemd.Mark) bool { return reveal(i, m) }, glyph(d.Lines[i], src))
@@ -523,7 +526,7 @@ func (s *State) codeCell(m flatte.MouseEvent, origin layout.Rect) (x, y int) {
 		return x, y
 	}
 	lines := v.rowLines()
-	y, _ = v.rowUnder(lines, py-float64(origin.Y)+v.pane.frac)
+	y, _, _ = v.rowUnder(lines, py-float64(origin.Y)+v.pane.frac)
 	if y < len(lines) { // a click on a picture is on its line
 		if g, scale := float64(s.gutterCols(v.file.doc.Lines())), v.lineScale(lines[y]); scale != 1 && px-float64(origin.X) >= g {
 			x = int(math.Floor(g + (px-float64(origin.X)-g)/scale))
@@ -533,22 +536,24 @@ func (s *State) codeCell(m flatte.MouseEvent, origin layout.Rect) (x, y int) {
 }
 
 // rowUnder is the row of the rows in view (lines, as rowLines) at yf
-// points-as-lines from the view's top, at their real heights, and whether
-// yf is in the room under it (a picture); len(lines) below the rows.
-func (v paneView) rowUnder(lines []int, yf float64) (row int, inRoom bool) {
+// points-as-lines from the view's top, at their real heights, whether yf
+// is in the room under it (a picture), and if so how far into it, in
+// lines; len(lines) below the rows.
+func (v paneView) rowUnder(lines []int, yf float64) (row int, inRoom bool, into float64) {
 	top := 0.0
 	for row, line := range lines {
 		own := v.lineScale(line)
 		if h := own + v.roomUnder(lines, row); yf < top+h {
-			return row, yf >= top+own
+			return row, yf >= top+own, yf - top - own
 		}
 		top += own + v.roomUnder(lines, row)
 	}
-	return len(lines), false
+	return len(lines), false, 0
 }
 
-// clickDiagram takes a press on a collapsed fence's diagram: the caret goes
-// into the fence, which shows its source again.
+// clickDiagram takes a press on a block drawn in place of its collapsed
+// source: the caret goes into it (a table's, onto the row pressed), and
+// its source shows again.
 func (s *State) clickDiagram(m flatte.MouseEvent) bool {
 	v := s.paneView(s.pane)
 	if !m.HasPrecise || !v.live() {
@@ -556,7 +561,7 @@ func (s *State) clickDiagram(m flatte.MouseEvent) bool {
 	}
 	_, py := m.Point()
 	lines := v.rowLines()
-	row, room := v.rowUnder(lines, py-float64(m.TargetRect.Y)+v.pane.frac)
+	row, room, into := v.rowUnder(lines, py-float64(m.TargetRect.Y)+v.pane.frac)
 	if !room {
 		return false
 	}
@@ -564,7 +569,11 @@ func (s *State) clickDiagram(m flatte.MouseEvent) bool {
 	if !ok {
 		return false
 	}
-	v.file.doc.SetCursor(buffer.Pos{Line: c.Start}, false)
+	at := buffer.Pos{Line: c.Start}
+	if b := v.line(c.End).Table; b != nil {
+		at.Line = v.tableLineAt(b, into)
+	}
+	v.file.doc.SetCursor(at, false)
 	s.ensureVisible()
 	return true
 }

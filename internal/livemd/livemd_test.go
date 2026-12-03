@@ -345,3 +345,26 @@ func TestMermaidFenceDiagram(t *testing.T) {
 		}
 	}
 }
+
+// A table's last line carries its block (without the blank lines after
+// it); its lines show as written; other lines carry none.
+func TestTableLastLine(t *testing.T) {
+	t.Parallel()
+	src := "para\n| a | b |\n|:-:|--:|\n| 1 | 2 |\n\n\nafter\n\n| x |\n|---|\n"
+	d := New(src, markdown.Parse(src))
+	tb := d.Lines[3].Table
+	if tb == nil || tb.Line != 1 || len(tb.Rows) != 1 || len(tb.Align) != 2 || tb.Align[0] != markdown.AlignCenter {
+		t.Fatalf("line 3's table = %+v", tb)
+	}
+	if tb := d.Lines[9].Table; tb == nil || tb.Line != 8 || len(tb.Rows) != 0 {
+		t.Fatalf("a table at the end without rows: %+v", tb)
+	}
+	for i, l := range d.Lines {
+		if i != 3 && i != 9 && l.Table != nil {
+			t.Errorf("line %d carries a table", i)
+		}
+		if want := i >= 1 && i <= 3 || i == 8 || i == 9; l.Plain != want {
+			t.Errorf("line %d plain = %v, want %v", i, l.Plain, want)
+		}
+	}
+}

@@ -19,7 +19,6 @@ import (
 	"github.com/lunguini/flatte/theme"
 
 	"github.com/lunguini/penne/internal/editor"
-	"github.com/lunguini/penne/internal/livemd"
 	"github.com/lunguini/penne/internal/markdown"
 )
 
@@ -147,7 +146,7 @@ func (s *State) syncDiagrams(v paneView, ink diagramInk, keep map[diagramKey]boo
 		}
 		key := diagramKey{src: l.Source, ink: ink}
 		keep[key] = true
-		if !start || s.diagrams[key] != nil || v.editingDiagram(i, l) {
+		if !start || s.diagrams[key] != nil || v.editingDrawn(l.From, i) {
 			continue
 		}
 		if s.diagrams == nil {
@@ -173,18 +172,19 @@ func (s *State) foldDiagram(key diagramKey, img image.Image, err error) {
 	}
 }
 
-// syncCollapsed collapses, in every pane, the mermaid fences that show
-// their diagram in place of their source (collapseDiagrams).
+// syncCollapsed collapses, in every pane, the blocks drawn in place of
+// their source (collapseDrawn).
 func (s *State) syncCollapsed() {
 	for i := range s.panes {
-		s.paneView(i).collapseDiagrams()
+		s.paneView(i).collapseDrawn()
 	}
 }
 
-// collapseDiagrams hides the lines of each mermaid fence of v whose
-// diagram has drawn while the caret is off it, from the line after its
-// anchor (diagramAnchor) to its last; none outside a live view in a window.
-func (v paneView) collapseDiagrams() {
+// collapseDrawn hides the lines of each block of v drawn in place of its
+// source while the caret is off it — a mermaid fence whose diagram has
+// drawn, a table (mdtable.go) — from the line after its anchor
+// (drawnAnchor) to its last; none outside a live view in a window.
+func (v paneView) collapseDrawn() {
 	f := v.file
 	if f == nil || !f.ready() {
 		return
@@ -196,11 +196,13 @@ func (v paneView) collapseDiagrams() {
 	}
 	var out []editor.Fold
 	for i := range d.Lines {
-		l := d.Lines[i].Diagram
-		if l.Source == "" || v.editingDiagram(i, l) || v.drawn(l.Source) == nil {
-			continue
+		l := &d.Lines[i]
+		switch {
+		case l.Diagram.Source != "" && !v.editingDrawn(l.Diagram.From, i) && v.drawn(l.Diagram.Source) != nil:
+			out = append(out, editor.Fold{Start: v.drawnAnchor(l.Diagram.From) + 1, End: i})
+		case l.Table != nil && l.Table.Line < i && !v.editingDrawn(l.Table.Line, i):
+			out = append(out, editor.Fold{Start: v.drawnAnchor(l.Table.Line) + 1, End: i})
 		}
-		out = append(out, editor.Fold{Start: v.diagramAnchor(l.From) + 1, End: i})
 	}
 	f.doc.SetCollapsed(out)
 }
@@ -215,18 +217,21 @@ func (v paneView) drawn(src string) *mdDiagram {
 	return m
 }
 
-// diagramAnchor is the line a fence opening at from hangs its diagram
-// under once collapsed: the line before it, or (at the file's start, or
-// after a line with a picture or a diagram of its own) its opening line.
-func (v paneView) diagramAnchor(from int) int {
-	if from > 0 && v.line(from-1).Diagram.Source == "" && v.picture(from-1) == nil {
-		return from - 1
+// drawnAnchor is the line a block drawn in place of its source, opening
+// at from, hangs under once collapsed: the line before it, or (at the
+// file's start, or after a line with a picture, a diagram or a table of
+// its own) its opening line.
+func (v paneView) drawnAnchor(from int) int {
+	if from > 0 {
+		if l := v.line(from - 1); l.Diagram.Source == "" && l.Table == nil && v.picture(from-1) == nil {
+			return from - 1
+		}
 	}
 	return from
 }
 
-// collapsedAfter is the collapsed fence right after line i (the one whose
-// diagram hangs under it), and whether there is one.
+// collapsedAfter is the collapsed block right after line i (the one drawn
+// under it), and whether there is one.
 func (v paneView) collapsedAfter(i int) (editor.Fold, bool) {
 	for _, c := range v.file.doc.Collapsed() {
 		if c.Start == i+1 {
@@ -244,11 +249,11 @@ func diagramOf(img image.Image, err error) *mdDiagram {
 	return &mdDiagram{img: img, done: true}
 }
 
-// editingDiagram reports whether the caret is in the fence that line
-// (its last) closes.
-func (v paneView) editingDiagram(line int, l livemd.Diagram) bool {
+// editingDrawn reports whether the caret is in the block on lines [from,
+// last] drawn in place of its source.
+func (v paneView) editingDrawn(from, last int) bool {
 	c := v.file.doc.Cursor().Line
-	return c >= l.From && c <= line
+	return c >= from && c <= last
 }
 
 // diagram is what line i shows under it in a window: the diagram of the
@@ -262,7 +267,7 @@ func (v paneView) diagram(i int) *mdDiagram {
 		return v.drawn(v.line(c.End).Diagram.Source)
 	}
 	l := v.line(i).Diagram
-	if l.Source == "" || v.editingDiagram(i, l) {
+	if l.Source == "" || v.editingDrawn(l.From, i) {
 		return nil
 	}
 	if m := v.state.diagrams[diagramKey{src: l.Source, ink: v.state.diagramInk()}]; m != nil && m.done && m.err != "" {

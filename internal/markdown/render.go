@@ -45,6 +45,10 @@ type Options struct {
 	// MonoFont is the family inline code is set in, in a window ("": the
 	// body font).
 	MonoFont string
+	// CodeFace sets body text in the code font at the code size
+	// (layout.TextCode), as an editor's grid is: a live editor's table,
+	// whose columns are its cells.
+	CodeFace bool
 }
 
 // maxLinePoints is the widest a window sets text: wider panes center it.
@@ -166,10 +170,14 @@ func (r renderer) block(b Block) []layout.Node {
 
 // base is body text's style here.
 func (r renderer) base() layout.TextStyle {
-	if r.quote {
-		return layout.TextStyle{Color: layout.ColorSecondary}
+	var st layout.TextStyle
+	if r.o.CodeFace {
+		st.Role = layout.TextCode
 	}
-	return layout.TextStyle{}
+	if r.quote {
+		st.Color = layout.ColorSecondary
+	}
+	return st
 }
 
 // headingPoints are h1–h6's sizes in a window.
@@ -504,14 +512,27 @@ func (r renderer) table(b Block) layout.Node {
 	height := layout.Fixed(rows + 2)
 	if r.o.Graphical {
 		if r.o.LinePoints > 0 {
-			rules := max(rows, 1)
-			points := int(math.Ceil(float64(rows+1)*r.o.LinePoints + float64(rules)))
-			height = layout.Points(points).Cells(rows + 2)
+			height = layout.Points(TablePoints(b, r.o.LinePoints)).Cells(rows + 2)
 		} else {
 			height = layout.Fixed(rows + 2 + max(rows-1, 0))
 		}
 	}
 	return r.scrollBlock(b, build(), height)
+}
+
+// DrawTable draws table block b alone, as Render does (a live editor draws
+// it in place of its source): its columns at their longest cell's width,
+// the header bold, each column aligned as its delimiter row says, cells'
+// inline formatting, hairline rules, and a wide table clipped to the
+// width it gets, scrolled by o.OffsetX. o.ID starts its node IDs.
+func DrawTable(b Block, o Options) layout.Node { return renderer{o: o}.table(b) }
+
+// TablePoints is how tall DrawTable draws b in a window whose lines are
+// linePoints tall: its header and rows, and a hairline under each but
+// the last.
+func TablePoints(b Block, linePoints float64) int {
+	rows := len(b.Rows)
+	return int(math.Ceil(float64(rows+1)*linePoints + float64(max(rows, 1))))
 }
 
 func (r renderer) cell(in Inline, st layout.TextStyle, a Align, w layout.Size) layout.Node {

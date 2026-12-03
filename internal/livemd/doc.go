@@ -32,6 +32,8 @@
 // lines of a cell grid, so a heading line is taller and set in a bigger
 // font within the same editable grid, carets included. Terminals ignore
 // Scale and show headings bold instead. Links are ⌘-clickable runs; a task
-// box toggles its `[ ]`/`[x]` in the source as an undoable edit. Images,
-// tables and HTML stay as written in this increment.
+// box toggles its `[ ]`/`[x]` in the source as an undoable edit. A line
+// that is only an image, a mermaid fence and a table carry what the app
+// draws in their place (Src, Diagram, Table) off the caret; HTML stays as
+// written.
 package livemd

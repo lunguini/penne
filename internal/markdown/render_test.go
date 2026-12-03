@@ -433,3 +433,39 @@ func TestPictureHeightMatchesItsLayout(t *testing.T) {
 		}
 	}
 }
+
+// DrawTable draws a table block alone as Render does, TablePoints tall;
+// CodeFace sets its text in the code face, the header bold, each column
+// aligned by its delimiter row.
+func TestDrawTableAlone(t *testing.T) {
+	t.Parallel()
+	d := Parse("| L | C | R |\n|:--|:-:|--:|\n| a | `b` | [c](x) |\n")
+	b := d.Blocks[0]
+	n := DrawTable(b, Options{Graphical: true, LinePoints: 16, ID: "t:", CodeFace: true, MonoFont: "M"})
+	scroll, ok := find[layout.Scroll](n)
+	if !ok || !scroll.ScrollX || scroll.ID != "t:"+BlockPrefix+"0" {
+		t.Fatalf("table scroll = %+v, %v", scroll, ok)
+	}
+	if got := TablePoints(b, 16); got != 33 || scroll.H.Value != got {
+		t.Fatalf("TablePoints = %d, viewport %+v; want 33 (two lines and a hairline)", got, scroll.H)
+	}
+	var labels []layout.Label
+	collectLabels(n, &labels)
+	if len(labels) != 6 {
+		t.Fatalf("labels = %d, want 6", len(labels))
+	}
+	for i, l := range labels {
+		if l.Style.Role != layout.TextCode || l.Style.Bold != (i < 3) {
+			t.Errorf("cell %d style %+v: want the code face, bold in the header", i, l.Style)
+		}
+	}
+	if labels[1].Align != layout.AlignCenter || labels[2].Align != layout.AlignEnd || labels[0].Align != labels[3].Align {
+		t.Errorf("aligns = %v %v %v", labels[0].Align, labels[1].Align, labels[2].Align)
+	}
+	if r := labels[4].Runs; len(r) != 1 || r[0].Style.Font != "M" {
+		t.Errorf("code cell runs = %+v", r)
+	}
+	if r := labels[5].Runs; len(r) != 1 || !r[0].Style.Underline {
+		t.Errorf("link cell runs = %+v, want underlined", r)
+	}
+}

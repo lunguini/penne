@@ -48,6 +48,9 @@ type Line struct {
 	Src, Alt string
 	// Diagram is the diagram a mermaid fence's last line shows under it.
 	Diagram Diagram
+	// Table is the table a table's last line closes (nil: none); its
+	// first line is Table.Line.
+	Table *markdown.Block
 
 	Spans []syntax.Span // a code line's highlighting, in the line's bytes
 	Runs  []Run         // styled runs, sorted
@@ -166,10 +169,7 @@ func (d *Doc) context(bs []markdown.Block, quote int) {
 			d.context(b.Blocks, quote+1)
 			continue
 		case markdown.Code:
-			end := b.End // without the blank lines the block runs through after it
-			for end > b.Line+1 && d.blankLine(end-1) {
-				end--
-			}
+			end := d.lastLine(b.Line, b.End)
 			for k, off := range b.Offsets {
 				line := b.Line + k
 				if b.Fenced {
@@ -204,8 +204,12 @@ func (d *Doc) context(bs []markdown.Block, quote int) {
 				l.Marks = []Mark{{Start: 0, End: d.lineLen(b.Line), Kind: markdown.MarkImage}}
 			}
 		case markdown.Table, markdown.HTML:
-			for line := b.Line; line < b.End && line < len(d.Lines); line++ {
+			end := d.lastLine(b.Line, b.End)
+			for line := b.Line; line < end && line < len(d.Lines); line++ {
 				d.Lines[line].Plain = true
+			}
+			if b.Kind == markdown.Table && end <= len(d.Lines) {
+				d.Lines[end-1].Table = b
 			}
 		case markdown.List:
 			for j := range b.Items {
@@ -236,6 +240,15 @@ func (d *Doc) context(bs []markdown.Block, quote int) {
 		}
 		d.context(b.Blocks, quote)
 	}
+}
+
+// lastLine is the end of a block on lines [from, end): without the blank
+// lines it runs through after it.
+func (d *Doc) lastLine(from, end int) int {
+	for end > from+1 && d.blankLine(end-1) {
+		end--
+	}
+	return end
 }
 
 // Splice keeps the lines aligned with an edit until the next parse: lines
