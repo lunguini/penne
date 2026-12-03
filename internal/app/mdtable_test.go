@@ -8,6 +8,7 @@ import (
 	"github.com/lunguini/flatte/flatui/layout"
 
 	"github.com/lunguini/penne/internal/buffer"
+	"github.com/lunguini/penne/internal/config"
 	"github.com/lunguini/penne/internal/markdown"
 )
 
@@ -162,4 +163,68 @@ func tableScroll(n layout.Node) (layout.Scroll, bool) {
 		return layout.Scroll{}, false
 	}
 	return walk(n)
+}
+
+// Turning live Markdown off and on, switching its font, soft wrap, and
+// editing a table while it shows its source, with the caret off and in a
+// table: every frame lays out in a window, no table stays collapsed with
+// live off, and the tables come back drawn when it is on again.
+func TestMarkdownTableSurvivesTogglingLiveFontAndWrap(t *testing.T) {
+	t.Parallel()
+	src := "| a | b |\n|---|---|\n| 1 | 2 |\n\n# T\n\ntext before\n| Command | Key |\n|:--|--:|\n| open `x` | **y** |\n| r | [l](u) |\n\nend\n"
+	metrics := layout.Metrics{Column: 8, Line: 16, MeasureProse: fakeProse,
+		MeasureText: func(text string, _ layout.TextStyle, _ float64) (float64, float64) { return float64(len(text)) * 7, 16 },
+		MeasureRuns: func(runs []layout.Run, _ float64) (float64, float64) {
+			n := 0
+			for _, r := range runs {
+				n += len(r.Text)
+			}
+			return float64(n) * 7, 16
+		}}
+	for _, caret := range []int{12, 0, 9} {
+		s := proseWindow(t, map[string]string{"a.md": src}, "a.md")
+		s.pointRects = map[string]layout.PointRect{idEditorBody: {W: 1000, H: 700}}
+		doc := s.currentFile().doc
+		doc.SetCursor(buffer.Pos{Line: caret}, false)
+		font := func(f string) func() {
+			return func() {
+				c := s.settings.cfg
+				c.Editor.MarkdownFont = f
+				s.applySettings(c)
+			}
+		}
+		wrap := func() { s.settings.cfg.Editor.SoftWrap = !s.settings.cfg.Editor.SoftWrap; s.wrapChanged() }
+		for _, step := range []struct {
+			name string
+			do   func()
+		}{
+			{"off", s.toggleMarkdown},
+			{"edit off", func() {
+				doc.SetCursor(buffer.Pos{Line: 9, Col: 2}, false)
+				s.afterEdit(doc.Insert("zz | "), flatte.Effects[State]{})
+				doc.SetCursor(buffer.Pos{Line: caret}, false)
+			}},
+			{"on", s.toggleMarkdown},
+			{"code font", font(config.MarkdownFontCode)},
+			{"off in code font", s.toggleMarkdown},
+			{"on in code font", s.toggleMarkdown},
+			{"ui font", font("")},
+			{"wrap", wrap},
+			{"off wrapped", s.toggleMarkdown},
+			{"unwrap", wrap},
+			{"on", s.toggleMarkdown},
+		} {
+			step.do()
+			s.syncMarkdown(flatte.Effects[State]{}, false)
+			root := View(s, flatte.RenderContext{Width: 160, Height: 50, Graphical: true}).Root
+			layout.LayoutScene(root, 1280, 800, metrics)
+			v := s.paneView(s.pane)
+			if !v.live() && len(doc.Collapsed()) != 0 {
+				t.Errorf("caret %d, %s: collapsed %+v with live off", caret, step.name, doc.Collapsed())
+			}
+		}
+		if caret != 0 && caret != 9 && len(doc.Collapsed()) != 2 {
+			t.Errorf("caret %d: collapsed %+v after turning live on again, want both tables", caret, doc.Collapsed())
+		}
+	}
 }
