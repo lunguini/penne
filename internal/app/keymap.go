@@ -52,7 +52,7 @@ func (s *State) shortcutSettings() []settingDef {
 	}
 	if st.conflict != nil {
 		cf := st.conflict
-		defs = append(defs, settingDef{key: conflictPrefix + "row", group: "keyboard", section: "Keymap", inline: true,
+		defs = append(defs, settingDef{key: conflictPrefix + "row", group: "keyboard", section: "Keymap", inline: true, stacked: true, // its two buttons are wider than the column
 			name: cf.name(),
 			control: func() layout.Node {
 				return layout.Row{NodeBase: layout.NodeBase{Gap: 1}, Children: []layout.Node{
@@ -72,10 +72,7 @@ func (s *State) shortcutSettings() []settingDef {
 func (s *State) shortcutRow(id string) settingDef {
 	st := &s.settings
 	_, own := st.cfg.Keymap.Bindings[id]
-	var chords []string
-	if text := s.shortcutChords(id); text != unboundLabel {
-		chords = strings.Split(text, "  ")
-	}
+	chords := s.shortcutChordList(id)
 	d := settingDef{key: keyShortcutPrefix + id, group: "keyboard", section: menuOf(id), name: strings.TrimSuffix(commandOf(id).label, "…"),
 		also: strings.Join(chords, "  ") + " keyboard", inline: true, chords: chords, changed: own,
 		reset: func() { delete(st.cfg.Keymap.Bindings, id); s.resolveKeys() }}
@@ -135,9 +132,9 @@ func (s *State) shortcutTree() layout.Node {
 			r.Trailing = append(r.Trailing, kit.Action{ID: setPrefix + keyShortcutPrefix + id + resetSuffix, Icon: layout.IconRepeat, Glyph: "↺", Tooltip: "Reset to the keymap's"}.Layout())
 		}
 		if st.recording == keyShortcutPrefix+id {
-			r.Trailing = append([]layout.Node{layout.Label{Text: s.recordingPrompt(), Style: layout.TextStyle{Color: layout.ColorSecondary}}}, r.Trailing...)
+			r.Trailing = append([]layout.Node{s.recordingNode()}, r.Trailing...)
 		} else {
-			r.Trailing = append([]layout.Node{layout.Label{Text: s.shortcutChords(id), Style: layout.TextStyle{Color: chordColor(s, id)}}}, r.Trailing...)
+			r.Trailing = append([]layout.Node{s.shortcutKeys(id)}, r.Trailing...)
 		}
 		nodes = append(nodes, r.Layout())
 	}
@@ -154,9 +151,9 @@ func (s *State) ensureShortcutTree() {
 	}
 }
 
-// shortcutChords is command id's chords as its row shows them: the one
-// that works here first, "  " between them; "Not bound" with none.
-func (s *State) shortcutChords(id string) string {
+// shortcutChordList is command id's chords as its row shows them, the
+// one that works here first; none when it has none.
+func (s *State) shortcutChordList(id string) []string {
 	var chords []string
 	if first, ok := s.surfaceKey(id); ok {
 		chords = append(chords, first.label())
@@ -166,18 +163,25 @@ func (s *State) shortcutChords(id string) string {
 			}
 		}
 	}
-	if len(chords) == 0 {
-		return unboundLabel
-	}
-	return strings.Join(chords, "  ")
+	return chords
 }
 
-// chordColor is a row's chords': dimmed when the command has none.
-func chordColor(s *State, id string) layout.TextColor {
-	if len(s.bindings(id)) == 0 {
-		return layout.ColorDisabled
+// shortcutChords is command id's chords as text, "  " between them;
+// "Not bound" with none.
+func (s *State) shortcutChords(id string) string {
+	if chords := s.shortcutChordList(id); len(chords) > 0 {
+		return strings.Join(chords, "  ")
 	}
-	return layout.ColorSecondary
+	return unboundLabel
+}
+
+// shortcutKeys is command id's chords on their keycaps, or "Not bound"
+// dimmed.
+func (s *State) shortcutKeys(id string) layout.Node {
+	if chords := s.shortcutChordList(id); len(chords) > 0 {
+		return kit.Keys{Chords: chords}.Layout()
+	}
+	return layout.Label{Text: unboundLabel, Style: layout.TextStyle{Role: layout.TextMeta, Color: layout.ColorDisabled}}
 }
 
 // shortcutTreeNodes is every command under its menu, the catalog's menus
@@ -261,7 +265,7 @@ func (s *State) shortcutTreeKey(k flatte.KeyEvent) bool {
 // being recorded for it. Clicking it starts (or, while recording, ends) it.
 func (s *State) recordButton(key, label string) layout.Node {
 	if s.settings.recording == key {
-		return layout.Label{Text: s.recordingPrompt(), Style: layout.TextStyle{Color: layout.ColorSecondary}}
+		return s.recordingNode()
 	}
 	if label == "" {
 		label = unboundLabel
@@ -406,6 +410,20 @@ func (s *State) endRecordWait() {
 }
 
 // recordingPrompt is what a row being recorded says.
+// recordingNode is the recording row's chords: the first key of a
+// sequence on its keycap with what comes next, or the prompt.
+func (s *State) recordingNode() layout.Node {
+	meta := layout.TextStyle{Role: layout.TextMeta, Color: layout.ColorSecondary}
+	if w := s.settings.recordWait; w.on && w.key == s.settings.recording {
+		first := keyLabel(w.first)
+		return layout.Row{NodeBase: layout.NodeBase{Gap: 1, NoPadding: true, Tooltip: s.recordingPrompt()}, Align: layout.AlignCenter, Children: []layout.Node{
+			kit.Keys{Chords: []string{first}}.Layout(),
+			layout.Label{Text: "then…", Style: meta},
+		}}
+	}
+	return layout.Label{Text: s.recordingPrompt(), Style: meta}
+}
+
 func (s *State) recordingPrompt() string {
 	if w := s.settings.recordWait; w.on && w.key == s.settings.recording {
 		return keyLabel(w.first) + ", then…  (Esc keeps " + keyLabel(w.first) + ")" // a second key makes a sequence

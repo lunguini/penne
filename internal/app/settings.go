@@ -180,6 +180,7 @@ type settingDef struct {
 	reset                            func()
 	also                             string
 	inline                           bool     // one line at any width: a name and a short value (a shortcut)
+	stacked                          bool     // the control under the name at any width: one wider than a column (two buttons)
 	chords                           []string // a shortcut row's chords, as they show: found as whole chords
 }
 
@@ -974,7 +975,7 @@ func (s *State) settingsLayout(g, compact bool) layout.Node {
 		// to its default; the reset's slot is kept either way, so nothing
 		// moves when it shows (and a release never lands on the control).
 		return kit.Setting{ID: setPrefix + "row:" + d.key, Name: d.name, Description: d.about, Control: control,
-			Modified: d.changed, ResetID: setPrefix + d.key + resetSuffix, ControlW: w}.Layout()
+			Modified: d.changed, ResetID: setPrefix + d.key + resetSuffix, ControlW: w, Stacked: d.stacked}.Layout()
 	}
 	defs := s.settingDefinitions()
 	st.defs = defs

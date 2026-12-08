@@ -63,3 +63,21 @@ func runsText(runs []layout.Run) string {
 	}
 	return b.String()
 }
+
+// A command's shortcut in the launcher sits on a keycap in a window, as
+// the Shortcuts page shows it; a terminal keeps it as the row's meta.
+func TestLauncherShortcutOnAKeycap(t *testing.T) {
+	t.Parallel()
+	entry := quickEntry{kind: quickEntryCommand, label: "New Terminal", labelRunes: 12, shortcut: "⌥T"}
+	window := quickEntryRow(0, entry, false, true)
+	if window.Meta != "" || len(window.Trailing) != 1 {
+		t.Fatalf("window: meta %q, trailing %d", window.Meta, len(window.Trailing))
+	}
+	caps := window.Trailing[0].(layout.Row).Children
+	if l := caps[0].(layout.Label); len(caps) != 1 || l.Text != "⌥T" || l.Box.Fill != layout.FillPressed {
+		t.Fatalf("keycap %#v", caps)
+	}
+	if term := quickEntryRow(0, entry, false, false); term.Meta != "⌥T" || len(term.Trailing) != 0 {
+		t.Fatalf("terminal: meta %q, trailing %d", term.Meta, len(term.Trailing))
+	}
+}

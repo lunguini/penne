@@ -372,3 +372,77 @@ func TestClosingSettingsEndsTheRecording(t *testing.T) {
 		t.Fatalf("still recording %q", s.settings.recording)
 	}
 }
+
+// The Shortcuts page sets each of a command's chords on its own keycap;
+// a command with none says so, dimmed.
+func TestShortcutRowsShowKeycaps(t *testing.T) {
+	t.Parallel()
+	s := testState(t, t.TempDir())
+	chords := s.shortcutChordList(mOpenFolder)
+	if len(chords) < 2 {
+		t.Fatalf("Open Folder's chords %v: want a window's and a terminal's", chords)
+	}
+	row, ok := s.shortcutKeys(mOpenFolder).(layout.Row)
+	if !ok || len(row.Children) != len(chords) {
+		t.Fatalf("keycaps %#v for %v", s.shortcutKeys(mOpenFolder), chords)
+	}
+	for i, c := range row.Children {
+		if l := c.(layout.Label); l.Text != chords[i] || l.Box.Fill != layout.FillPressed {
+			t.Errorf("cap %d: %q on %v", i, l.Text, l.Box.Fill)
+		}
+	}
+	var unbound string
+	for _, c := range commands {
+		if len(s.shortcutChordList(c.id)) == 0 {
+			unbound = c.id
+			break
+		}
+	}
+	if unbound == "" {
+		t.Skip("every command is bound")
+	}
+	if l, ok := s.shortcutKeys(unbound).(layout.Label); !ok || l.Text != unboundLabel || l.Style.Color != layout.ColorDisabled {
+		t.Fatalf("unbound %s: %#v", unbound, s.shortcutKeys(unbound))
+	}
+}
+
+// A chord conflict's two buttons sit under its sentence, side by side and
+// apart, never over the sentence or each other.
+func TestShortcutConflictButtonsStack(t *testing.T) {
+	t.Parallel()
+	s := testState(t, t.TempDir())
+	s.settings.group = "keyboard"
+	s.settings.conflict = &shortcutConflict{id: mLanguage, other: mClearTerm,
+		mine: keyBinding{first: cmdKey('k'), then: char('m')}, theirs: keyBinding{first: cmdKey('k')}}
+	m := layout.Metrics{Column: 8, Line: 16, Step: 8, DefaultPadding: true, ControlHeight: 28,
+		MeasureText: func(text string, _ layout.TextStyle, _ float64) (float64, float64) {
+			return 7 * float64(len([]rune(text))), 16
+		}}
+	rects := layout.LayoutScene(s.settingsLayout(true, false), 900, 1400, m).Rects
+	remove, keep := rects[setPrefix+conflictPrefix+"remove"], rects[setPrefix+conflictPrefix+"keep"]
+	row := rects[setPrefix+"row:"+conflictPrefix+"row"]
+	if remove.W == 0 || keep.X < remove.X+remove.W || remove.Y < row.Y+m.Line {
+		t.Fatalf("remove %+v, keep %+v in row %+v", remove, keep, row)
+	}
+}
+
+// While a sequence waits for its second key, the row shows the first on
+// its keycap and what comes next.
+func TestRecordingShowsTheFirstKeyOnACap(t *testing.T) {
+	t.Parallel()
+	s := testState(t, t.TempDir())
+	s.settings.recording = keyShortcutPrefix + mSaveAll
+	s.settings.recordWait = recordWait{chordWait: chordWait{on: true, first: cmdKey('e')}, key: keyShortcutPrefix + mSaveAll}
+	row, ok := s.recordingNode().(layout.Row)
+	if !ok || len(row.Children) != 2 {
+		t.Fatalf("recording %#v", s.recordingNode())
+	}
+	caps := row.Children[0].(layout.Row).Children
+	if l := caps[0].(layout.Label); l.Text != "⌘E" || row.Children[1].(layout.Label).Text != "then…" || !strings.Contains(row.Tooltip, "Esc keeps ⌘E") {
+		t.Fatalf("cap %q, next %#v, tip %q", l.Text, row.Children[1], row.Tooltip)
+	}
+	s.settings.recordWait = recordWait{}
+	if l, ok := s.recordingNode().(layout.Label); !ok || !strings.HasPrefix(l.Text, "Press keys") {
+		t.Fatalf("prompt %#v", s.recordingNode())
+	}
+}

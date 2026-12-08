@@ -1229,6 +1229,9 @@ func quickEntryRow(i int, entry quickEntry, selected, g bool) kit.ListRow {
 	}
 	if g {
 		r.Icon, r.Glyph = entry.icon, entry.glyph
+		if entry.shortcut != "" && !entry.flips { // on a keycap, as the Shortcuts page shows it
+			r.Meta, r.Trailing = "", append(r.Trailing, kit.Keys{Chords: []string{entry.shortcut}}.Layout())
+		}
 	}
 	return r
 }
