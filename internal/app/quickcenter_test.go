@@ -258,3 +258,49 @@ func TestLauncherHistoryIsKeptWithTheWorkspace(t *testing.T) {
 		t.Fatalf("history grew to %d", len(s.launched))
 	}
 }
+
+// The selection starts on the first row shown, and sections stand in the
+// order of their best match, so the highlight and ↑/↓ agree with the rank.
+func TestLauncherBlendedQueryPicksTheFirstShownRow(t *testing.T) {
+	t.Parallel()
+	d := started(t)
+	s := d.State()
+	d.Send(cmdKey('p'))
+	typeText(d, "ter")
+	d.Settle()
+	if len(quickGroups(s)) < 2 || s.quick.cursor != 0 || s.quick.top != 0 {
+		t.Fatalf("sections %v, cursor %d, top %d", quickGroups(s), s.quick.cursor, s.quick.top)
+	}
+	best := map[string]int{}
+	var order []string
+	for _, e := range s.quick.entries {
+		if _, ok := best[e.group]; !ok {
+			best[e.group] = e.score
+			order = append(order, e.group)
+		}
+		if e.score > best[e.group] {
+			t.Fatalf("%q: a row outranks its section's first", e.group)
+		}
+	}
+	for i := 1; i < len(order); i++ {
+		if best[order[i]] > best[order[i-1]] {
+			t.Fatalf("section %q (best %d) after %q (best %d)", order[i], best[order[i]], order[i-1], best[order[i-1]])
+		}
+	}
+	// The first row under the first caption is the selected one.
+	lines := strings.Split(frameText(d.Frame()), "\n")
+	caption := strings.ToUpper(s.quick.entries[0].group)
+	for i, l := range lines {
+		if strings.Contains(l, caption) {
+			if !strings.Contains(lines[i+1], s.quick.entries[0].label) {
+				t.Fatalf("first row under %s is %q, want %q", caption, lines[i+1], s.quick.entries[0].label)
+			}
+			d.Send(key(flatte.KeyDown))
+			if s.quick.cursor != 1 || !strings.Contains(strings.Split(frameText(d.Frame()), "\n")[i+2], s.quick.entries[1].label) {
+				t.Fatalf("↓ did not move to the second shown row")
+			}
+			return
+		}
+	}
+	t.Fatalf("no %s caption:\n%s", caption, frameText(d.Frame()))
+}

@@ -277,7 +277,7 @@ func (s *State) quickCatalog() quickCatalog {
 			}
 			catalog.actions = append(catalog.actions, quickAction{
 				kind: quickEntryBranch, group: "Branches", id: b.Name, label: b.Name, detail: detail,
-				text: quickDisplayText(b.Name, detail, ""), icon: layout.IconGit,
+				text: quickDisplayText(b.Name, detail, ""), icon: layout.IconBranch,
 			})
 		}
 	}

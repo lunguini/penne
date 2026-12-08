@@ -515,7 +515,6 @@ func TestDesignReviewSnapshots(t *testing.T) {
 			s.hideTab(tm)
 			s.launched = []string{quickCommandKey(mNewTerm)}
 			s.ShowLauncherForSnapshot("ter")
-			s.moveQuick(s.quick.sectionStep(false))
 			return s
 		}},
 		{"diff", func(t *testing.T) *State {
