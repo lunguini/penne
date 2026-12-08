@@ -251,7 +251,7 @@ func TestListedSessionsShowWithoutHooks(t *testing.T) {
 			t.Fatalf("lacks %q:\n%s", want, text)
 		}
 	}
-	clickText(t, d, "Changes", 0, 200, flatte.MouseLeft, 1)
+	clickText(t, d, "All changes", 0, 200, flatte.MouseLeft, 1)
 	if cl := d.State().shownChanges(); cl == nil || cl.session != "" || len(cl.rows) != 1 {
 		t.Fatalf("the folder's changes: %+v", cl)
 	}

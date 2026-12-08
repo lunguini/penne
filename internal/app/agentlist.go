@@ -563,7 +563,7 @@ func (s *State) agentPlaces(sess *agent.Session) []layout.Node {
 		if p.Branch != "" {
 			where += " · " + p.Branch
 		}
-		label := "Changes"
+		label := "All changes" // the folder's: which are this session's is not known
 		switch {
 		case p.Files == 1:
 			label = "1 file"
