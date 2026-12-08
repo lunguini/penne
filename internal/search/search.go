@@ -174,14 +174,14 @@ func read(f File) (buffer.Text, workspace.FileStamp, bool) {
 	return buffer.New(parsed.Lines), workspace.StampOf(fi), true
 }
 
-// preview is line with its leading space trimmed and cut to at most
-// previewLead bytes before [from, to) and maxPreview in all ("…" where it
-// was cut), and where the match is in it.
+// preview is line with its leading space trimmed and cut to about
+// previewLead bytes before [from, to) (at a word's start: cutStart) and
+// maxPreview in all ("…" where it was cut), and where the match is in it.
 func preview(line string, from, to int) (string, int, int) {
 	start := len(line) - len(strings.TrimLeft(line, " \t"))
 	start = min(start, from)
 	if from-start > previewLead {
-		start = runeStart(line, from-previewLead)
+		start = max(cutStart(line, runeStart(line, from-previewLead), from), start)
 	}
 	end := len(line)
 	if end-start > maxPreview {
@@ -196,6 +196,33 @@ func preview(line string, from, to int) (string, int, int) {
 		p += "…"
 	}
 	return p, min(from-shift, len(p)), min(to-shift, len(p))
+}
+
+// cutStart is where a preview cut near cut begins, never past from: the
+// start of the word cut falls in when that is near, else the next word's,
+// so a preview never begins with part of a word or with spaces.
+func cutStart(line string, cut, from int) int {
+	back := cut
+	for back > 0 && wordByte(line[back-1]) && wordByte(line[back]) {
+		back--
+	}
+	if back < cut && cut-back <= previewLead {
+		return back
+	}
+	at := cut
+	for at < from && wordByte(line[at]) && back < cut { // inside a long word: past it
+		at++
+	}
+	for at < from && !wordByte(line[at]) {
+		at++
+	}
+	return at
+}
+
+// wordByte reports a byte of a word: a letter, digit or _, or part of a
+// character past ASCII (so a cut never splits one).
+func wordByte(b byte) bool {
+	return b == '_' || b >= 0x80 || b >= '0' && b <= '9' || b >= 'a' && b <= 'z' || b >= 'A' && b <= 'Z'
 }
 
 // runeStart moves i back onto the first byte of the character it is in.

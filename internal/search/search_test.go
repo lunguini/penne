@@ -194,8 +194,23 @@ func TestPreviewKeepsTheMatchInView(t *testing.T) {
 	// A match far into a short line still shows near the start.
 	short := "// tabStrip lays out a pane's tabs."
 	from = strings.LastIndex(short, "tabs")
-	if p, a, b := preview(short, from, from+4); p[a:b] != "tabs" || a > previewLead+len("…") || !strings.HasPrefix(p, "…") {
+	p, a, b = preview(short, from, from+4)
+	if p[a:b] != "tabs" || a > previewLead+len("…") || !strings.HasPrefix(p, "…") {
 		t.Fatalf("late match preview %q [%d:%d]", p, a, b)
+	}
+	if p != "…pane's tabs." {
+		t.Fatalf("cut inside a word or before a space: %q", p)
+	}
+	// A cut that would fall in a short word takes the whole word.
+	code := "\treturn kit.Tabs{Items: s.tabItems(p)}.Layout()"
+	from = strings.Index(code, "Tabs")
+	if p, a, b := preview(code, from, from+4); p != "return kit.Tabs{Items: s.tabItems(p)}.Layout()" || p[a:b] != "Tabs" {
+		t.Fatalf("short word preview %q [%d:%d]", p, a, b)
+	}
+	code = "x := aVeryMuchLongerIdentifierName.Tabs()"
+	from = strings.Index(code, "Tabs")
+	if p, a, b := preview(code, from, from+4); p != "…Tabs()" || p[a:b] != "Tabs" {
+		t.Fatalf("long word preview %q [%d:%d]", p, a, b)
 	}
 }
 

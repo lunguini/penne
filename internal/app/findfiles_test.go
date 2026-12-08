@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -373,4 +374,40 @@ func TestListPageIsRowsInView(t *testing.T) {
 			t.Errorf("%+v: page %d, want %d", c.l, got, c.want)
 		}
 	}
+}
+
+// A hit's row starts with its line's text, under its file's name, and
+// ends with the line's number; a file's row ends with its count.
+func TestFindInFilesRowsReadLineThenNumber(t *testing.T) {
+	t.Parallel()
+	d, _, _ := searchWorkspace(t)
+	d.Send(flatte.MenuEvent{ID: mSearchPane})
+	typeSearch(d, "handler")
+	var hit, file string
+	for _, l := range strings.Split(frameText(d.Frame()), "\n") {
+		switch {
+		case strings.Contains(l, "Handler routes."):
+			hit = l
+		case strings.Contains(l, "routes.go") && file == "":
+			file = l
+		}
+	}
+	if !regexp.MustCompile(`^\s*// Handler routes\.\s+3\s*$`).MatchString(cut(hit)) {
+		t.Fatalf("hit row %q", hit)
+	}
+	if !regexp.MustCompile(`^\s*routes\.go\s+api\s+2\s*$`).MatchString(cut(file)) {
+		t.Fatalf("file row %q", file)
+	}
+	if strings.Index(hit, "//") != strings.Index(file, "routes.go")+2 {
+		t.Fatalf("the hit's text is not under its file's name:\n%s\n%s", file, hit)
+	}
+}
+
+// cut is a frame line's text in the Find in Files pane: up to the pane's
+// border.
+func cut(line string) string {
+	if i := strings.IndexAny(line, "│┃|"); i >= 0 {
+		return line[:i]
+	}
+	return line
 }

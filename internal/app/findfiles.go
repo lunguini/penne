@@ -346,7 +346,7 @@ func (s *State) searchPane(frameW int, g bool) layout.Node {
 		if sr.done.err != nil {
 			style = layout.TextStyle{Color: layout.ColorDanger}
 		}
-		status = inset(layout.Label{NodeBase: layout.NodeBase{PadTop: 1}, Text: text, Style: style, Wrap: true})
+		status = inset(layout.Label{NodeBase: layout.NodeBase{PadBottom: 1}, Text: text, Style: style, Wrap: true})
 	}
 	first, end, per := sr.lines.window(len(sr.rows), sr.scroll.at)
 	rows := []layout.Node{s.listSpacer(first, per)}
@@ -355,20 +355,20 @@ func (s *State) searchPane(frameW int, g bool) layout.Node {
 	}
 	rows = append(rows, s.listSpacer(len(sr.rows)-end, per))
 	content := layout.Col{NodeBase: layout.NodeBase{ID: idSearchContent, W: layout.Grow(1)}, Children: rows}
-	view := s.scrolled(layout.Scroll{NodeBase: layout.NodeBase{ID: idSearchView, W: layout.Grow(1), H: layout.Grow(1), PanePadding: true}, Child: content}, sr.scroll)
+	view := s.scrolled(layout.Scroll{NodeBase: layout.NodeBase{ID: idSearchView, W: layout.Grow(1), H: layout.Grow(1)}, Child: content}, sr.scroll)
 	return layout.Col{NodeBase: layout.NodeBase{ID: idSearchPane, W: layout.Fixed(s.treeWidth(frameW)), H: layout.Grow(1), Box: s.paneBox()}, Children: []layout.Node{
 		sectionTitle("Find in Files", focused),
 		controls,
 		hrule(g),
-		status,
-		view,
+		layout.Col{NodeBase: layout.NodeBase{W: layout.Grow(1), H: layout.Grow(1), PanePadding: true}, Children: []layout.Node{status, view}},
 	}}
 }
 
 // searchRow is result row i: a folder, a file with its count, or a
-// hit's line number and preview with the match accented. While replacing
-// a hit previews its replacement after the struck-out match, an excluded
-// hit or file is greyed, and the picked row offers Replace and Exclude.
+// hit's line with the match accented and its number at the end. While
+// replacing a hit previews its replacement after the struck-out match, an
+// excluded hit or file is greyed, and the picked row offers Replace and
+// Exclude.
 func (s *State) searchRow(sr *searchState, i int, focused, g bool) kit.ListRow {
 	row := sr.rows[i]
 	r := kit.ListRow{ID: s.sid(sr, searchRowPrefix) + strconv.Itoa(i), Selected: i == sr.sel, Active: focused, Plain: true}
@@ -388,19 +388,21 @@ func (s *State) searchRow(sr *searchState, i int, focused, g bool) kit.ListRow {
 		if excluded {
 			r.Runs = greyRuns(r.Runs)
 		}
-		r.Trailing = append(s.searchRowActions(sr, i, excluded), layout.Label{Text: strconv.Itoa(row.count), Style: subtle})
+		r.Trailing = append(s.searchRowActions(sr, i, excluded), kit.Badge{Text: strconv.Itoa(row.count)}.Layout())
 		r.KeepEnd = kit.NameEnd(name)
 		if g {
 			r.Icon = fileIcon(row.label)
 		}
 	case searchHit:
+		// The line's text starts under the file's name; its number is
+		// quiet at the end, where numbers of any width line up.
 		h := row.hit
 		r.Indent = 2
-		match := matchStyle()
-		r.Runs = []layout.Run{
-			{Text: strconv.Itoa(h.Match.From.Line+1) + "  ", Style: subtle},
-			{Text: h.Preview[:h.PFrom], Style: body},
+		if g { // past the file's icon
+			r.Indent = 3
 		}
+		match := matchStyle()
+		r.Runs = []layout.Run{{Text: h.Preview[:h.PFrom], Style: body}}
 		if with, ok := sr.replacementOf(i); ok {
 			r.Runs = append(r.Runs, layout.Run{Text: h.Preview[h.PFrom:h.PTo], Style: layout.TextStyle{Color: layout.ColorSecondary, Strikethrough: true}})
 			if with != "" {
@@ -410,10 +412,12 @@ func (s *State) searchRow(sr *searchState, i int, focused, g bool) kit.ListRow {
 			r.Runs = append(r.Runs, layout.Run{Text: h.Preview[h.PFrom:h.PTo], Style: match})
 		}
 		r.Runs = append(r.Runs, layout.Run{Text: h.Preview[h.PTo:], Style: body})
+		line := layout.Label{Text: strconv.Itoa(h.Match.From.Line + 1), Style: layout.TextStyle{Role: layout.TextMeta}}
 		if sr.replacing && row.excluded {
 			r.Runs = greyRuns(r.Runs)
+			line.Style.Color = layout.ColorDisabled
 		}
-		r.Trailing = s.searchRowActions(sr, i, row.excluded)
+		r.Trailing = append(s.searchRowActions(sr, i, row.excluded), line)
 	}
 	return r
 }
