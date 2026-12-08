@@ -210,9 +210,9 @@ func TestToolbarButtonsTogglePanes(t *testing.T) {
 	if !s.hideSessions || strings.Contains(frameText(d.Frame()), "AGENTS") {
 		t.Fatal("toolbar Agents did not hide the agents pane")
 	}
-	click("Go to file")
+	click("Search anything")
 	if !s.quick.open {
-		t.Fatal("Go to file did not open quick open")
+		t.Fatal("the title bar's search did not open the launcher")
 	}
 	d.Send(key(flatte.KeyEscape))
 	click("Files")

@@ -1,4 +1,4 @@
- 002                           Go to file…     ^P             Files   Terminal
+ 002                           Search anything…^P             Files   Terminal
   FILES              +  │ w.txt ✕
     w.txt               │   1   func main() {                                  
                         │   2       fmt.Println("one two three four five six

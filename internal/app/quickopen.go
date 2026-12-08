@@ -14,6 +14,7 @@ import (
 	"github.com/lunguini/flatte/flatui/layout"
 
 	"github.com/lunguini/penne/internal/agent"
+	"github.com/lunguini/penne/internal/config"
 	"github.com/lunguini/penne/internal/fuzzy"
 	"github.com/lunguini/penne/internal/symbols"
 	"github.com/lunguini/penne/internal/workspace"
@@ -32,7 +33,10 @@ const (
 	quickPoints             = 520 // panel width in a window, at most
 	recentFiles             = 20  // opened files remembered for the empty query
 	quickRecentFiles        = 6
-	quickRecentCommandLimit = 3
+	quickOpenTabs           = 8
+	quickRecentCommandLimit = 4
+	quickGroupLimit         = 8  // rows a section other than Files shows for a query
+	launchedLimit           = 60 // launcher picks remembered, repeats kept
 )
 
 type quickMode uint8
@@ -42,6 +46,7 @@ const (
 	quickCommands
 	quickFileSymbols    // @: the current file's definitions
 	quickProjectSymbols // #: the project's
+	quickLine           // :: a line (and column) in the current file
 )
 
 type quickEntryKind uint8
@@ -50,8 +55,12 @@ const (
 	quickEntryFile quickEntryKind = iota
 	quickEntryCommand
 	quickEntrySetting
-	quickEntryAction
+	quickEntryAction // an agent session
 	quickEntrySymbol
+	quickEntryTerminal
+	quickEntryBranch
+	quickEntryLine // go to a line in the current file
+	quickEntryCalc // an arithmetic result, copied on Enter
 )
 
 // quickOpen is the finder's state. candidates is a snapshot of the workspace's
@@ -85,6 +94,7 @@ type quickCandidate struct {
 	label   string
 	ignored bool
 	recent  bool
+	open    bool // a file tab shows it
 }
 
 // quickHit is a ranked file.
@@ -113,6 +123,10 @@ type quickEntry struct {
 	labelRunes    int
 	pos           []int
 	score         int
+	icon          layout.IconName
+	flips, on     bool   // a switch setting, which Enter turns on or off, and its state
+	line, col     int    // quickEntryLine's place, from 1
+	result        string // quickEntryCalc's value
 }
 
 type quickCommand struct {
@@ -120,19 +134,27 @@ type quickCommand struct {
 }
 
 type quickSetting struct {
-	def  settingDef
-	text string
+	def       settingDef
+	text      string
+	flips, on bool // a switch, and whether it is on
 }
 
+// quickAction is a place to go: an agent session, a terminal, a branch.
 type quickAction struct {
-	id, label, detail, text string
+	kind                           quickEntryKind
+	group, id, label, detail, text string
+	icon                           layout.IconName
 }
 
+// quickCatalog is what the launcher searches besides files, read on the
+// loop when it opens so ranking can run off it.
 type quickCatalog struct {
-	commands       []quickCommand
-	settings       []quickSetting
-	actions        []quickAction
-	recentCommands []string
+	commands []quickCommand
+	settings []quickSetting
+	actions  []quickAction
+	symbols  []quickSymbolSource // the project's definitions (nil: not indexed yet)
+	launched []string            // State.launched
+	current  string              // the current file, for ":" ("": none)
 }
 
 type quickRank struct {
@@ -182,7 +204,13 @@ func (s *State) closeQuick() {
 }
 
 func (s *State) quickCatalog() quickCatalog {
-	catalog := quickCatalog{recentCommands: slices.Clone(s.recentCommands)}
+	catalog := quickCatalog{launched: slices.Clone(s.launched)}
+	if f := s.currentFile(); f.ready() && !isPage(f.path) {
+		catalog.current = f.path
+	}
+	if s.projectSymbols.ready && s.projectSymbols.root == s.root {
+		catalog.symbols = s.projectQuickSymbolSources()
+	}
 	for _, c := range commands {
 		label := strings.TrimSuffix(c.label, "…")
 		shortcut := s.chord(c.id)
@@ -197,10 +225,13 @@ func (s *State) quickCatalog() quickCatalog {
 			continue
 		}
 		section := groupTitle(def.group) + " · " + def.section
-		catalog.settings = append(catalog.settings, quickSetting{
-			def:  def,
-			text: quickDisplayText(def.name, section, def.also),
-		})
+		setting := quickSetting{def: def, text: quickDisplayText(def.name, section, def.also)}
+		if settingSwitch(def.key) {
+			if t, ok := def.control().(layout.Toggle); ok {
+				setting.flips, setting.on = true, t.Checked
+			}
+		}
+		catalog.settings = append(catalog.settings, setting)
 	}
 	for _, sess := range s.shownSessions() {
 		label := sess.Title()
@@ -221,12 +252,40 @@ func (s *State) quickCatalog() quickCatalog {
 		}
 		detail += " · " + sess.State.String()
 		catalog.actions = append(catalog.actions, quickAction{
-			id: sess.ID, label: label, detail: detail,
-			text: quickDisplayText(label, detail, ""),
+			kind: quickEntryAction, group: "Agent Sessions", id: sess.ID, label: label, detail: detail,
+			text: quickDisplayText(label, detail, ""), icon: layout.IconSparkle,
 		})
+	}
+	for _, tm := range s.terms.list {
+		detail := "Terminal"
+		if tm.dir != "" {
+			detail += " · " + tildePath(tm.dir)
+		}
+		if s.terminalHidden(tm) {
+			detail += " · hidden"
+		}
+		catalog.actions = append(catalog.actions, quickAction{
+			kind: quickEntryTerminal, group: "Terminals", id: strconv.Itoa(tm.id), label: tm.name(), detail: detail,
+			text: quickDisplayText(tm.name(), detail, ""), icon: layout.IconTerminal,
+		})
+	}
+	if s.branchAvailable() {
+		for _, b := range s.branches.info.Local {
+			detail := "Switch branch"
+			if b.Current {
+				detail = "Current branch"
+			}
+			catalog.actions = append(catalog.actions, quickAction{
+				kind: quickEntryBranch, group: "Branches", id: b.Name, label: b.Name, detail: detail,
+				text: quickDisplayText(b.Name, detail, ""), icon: layout.IconGit,
+			})
+		}
 	}
 	return catalog
 }
+
+// settingSwitch reports a setting the launcher turns on or off in place.
+func settingSwitch(key string) bool { return switchField(&config.Settings{}, key) != nil }
 
 // launchable reports a setting the launcher lists: not a command's
 // shortcut, which the launcher lists as the command itself, nor a
@@ -251,14 +310,33 @@ func (s *State) rememberQuickCommand(id string) {
 		return
 	}
 	for _, c := range commands {
-		if c.id != id {
-			continue
+		if c.id == id {
+			s.rememberLaunched(quickCommandKey(id))
+			return
 		}
-		s.recentCommands = slices.DeleteFunc(s.recentCommands, func(old string) bool { return old == id })
-		s.recentCommands = slices.Insert(s.recentCommands, 0, id)
-		s.recentCommands = s.recentCommands[:min(len(s.recentCommands), 20)]
-		return
 	}
+}
+
+// rememberLaunched puts a launcher entry's key at the front of what was
+// used, kept with the workspace: the empty launcher lists the recent ones,
+// and the more often and lately one was used, the higher it ranks.
+func (s *State) rememberLaunched(key string) {
+	s.launched = slices.Insert(s.launched, 0, key)
+	s.launched = s.launched[:min(len(s.launched), launchedLimit)]
+}
+
+func quickCommandKey(id string) string { return "command:" + id }
+
+// launchBonus is what having used key adds to its rank: more for each
+// time, more for the recent times.
+func launchBonus(launched []string, key string) int {
+	bonus := 0
+	for i, k := range launched {
+		if k == key {
+			bonus += max(2, 10-i/3)
+		}
+	}
+	return min(bonus, 40)
 }
 
 // quickCandidates lists every file in the scanned tree: recently opened
@@ -267,6 +345,14 @@ func (s *State) rememberQuickCommand(id string) {
 // not listed.
 func (s *State) quickCandidates() (candidates []quickCandidate) {
 	seen := map[string]bool{}
+	open := map[string]bool{}
+	for _, pane := range s.panes {
+		for _, tab := range pane.tabs {
+			if tab.terminal == nil && tab.path != "" && !isPage(tab.path) {
+				open[tab.path] = true
+			}
+		}
+	}
 	add := func(p string, ignored, recent bool) {
 		path, label := p, p
 		if f := s.folderOf(p); f != nil {
@@ -277,7 +363,7 @@ func (s *State) quickCandidates() (candidates []quickCandidate) {
 		}
 		if !seen[path] {
 			seen[path] = true
-			candidates = append(candidates, quickCandidate{path: path, label: label, ignored: ignored, recent: recent})
+			candidates = append(candidates, quickCandidate{path: path, label: label, ignored: ignored, recent: recent, open: open[p]})
 		}
 	}
 	for _, p := range s.recent {
@@ -317,8 +403,16 @@ func rankQuick(candidates []quickCandidate, query string) []quickHit {
 				idx, sub = append(idx, i), append(sub, file.label)
 			}
 		}
+		first := len(hits)
 		for _, h := range fuzzy.Rank(query, sub, quickLimit-len(hits)) {
-			hits = append(hits, quickHit{quickCandidate: candidates[idx[h.Index]], pos: h.Pos, score: h.Score})
+			hit := quickHit{quickCandidate: candidates[idx[h.Index]], pos: h.Pos, score: h.Score}
+			if query != "" && hit.recent {
+				hit.score += recentFileBonus
+			}
+			hits = append(hits, hit)
+		}
+		if query != "" {
+			sort.SliceStable(hits[first:], func(i, j int) bool { return hits[first+i].score > hits[first+j].score })
 		}
 		if len(hits) >= quickLimit {
 			break
@@ -326,6 +420,10 @@ func rankQuick(candidates []quickCandidate, query string) []quickHit {
 	}
 	return hits
 }
+
+// recentFileBonus lifts a recently opened file over others that match a
+// query about as well.
+const recentFileBonus = 12
 
 // parseQuickQuery is the launcher's mode, from the query's first
 // character, and what is left to search for.
@@ -337,6 +435,8 @@ func parseQuickQuery(value string) (quickMode, string) {
 		return quickFileSymbols, strings.TrimSpace(value[1:])
 	case strings.HasPrefix(value, "#"):
 		return quickProjectSymbols, strings.TrimSpace(value[1:])
+	case strings.HasPrefix(value, ":"):
+		return quickLine, strings.TrimSpace(value[1:])
 	default:
 		return quickGeneral, value
 	}
@@ -364,70 +464,110 @@ func rankQuickEntries(candidates []quickCandidate, catalog quickCatalog, input s
 		return result
 	}
 	mode, query := parseQuickQuery(input)
-	var result quickRank
-	if mode != quickCommands {
-		result.hits = rankQuick(candidates, query)
+	switch mode {
+	case quickCommands:
+		return quickRank{entries: rankQuickCommands(catalog.commands, query, "Commands", catalog.launched)}
+	case quickLine:
+		return quickLineRank(catalog.current, query)
 	}
-	if mode == quickCommands {
-		result.entries = rankQuickCommands(catalog.commands, query, "Commands")
-		return result
-	}
+	result := quickRank{hits: rankQuick(candidates, query)}
 	if query == "" {
-		first := min(quickRecentFiles, len(result.hits))
-		firstGroup := ""
-		if first > 0 {
-			firstGroup = "Files"
-			for _, hit := range result.hits[:first] {
-				if hit.recent {
-					firstGroup = "Recent Files"
-					break
-				}
-			}
-			for _, hit := range result.hits[:first] {
-				result.entries = append(result.entries, quickFileEntry(hit, firstGroup))
-			}
-		}
-		recent, usedHistory := quickRecentCommands(catalog)
-		group := "Suggested Commands"
-		if usedHistory {
-			group = "Recent Commands"
-		}
-		for _, c := range recent {
-			result.entries = append(result.entries, quickCommandEntry(c, group, nil, 0))
-		}
-		restGroup := "Files"
-		if firstGroup == "Files" {
-			restGroup = "More Files"
-		}
-		for _, hit := range result.hits[first:] {
-			result.entries = append(result.entries, quickFileEntry(hit, restGroup))
-		}
+		result.entries = quickEmptyEntries(result.hits, catalog)
 		return result
 	}
-
-	commands := rankQuickCommands(catalog.commands, query, "Commands")
-	settings := rankQuickSettings(catalog.settings, query)
-	actions := rankQuickActions(catalog.actions, query)
 	files := make([]quickEntry, 0, len(result.hits))
 	for _, hit := range result.hits {
 		files = append(files, quickFileEntry(hit, "Files"))
 	}
+	if value, ok := calculate(query); ok {
+		result.entries = append(result.entries, quickEntry{
+			kind: quickEntryCalc, group: "Calculator", key: "calc", label: "= " + value, detail: strings.TrimSpace(strings.TrimPrefix(query, "=")),
+			labelRunes: len([]rune("= " + value)), result: value, icon: layout.IconBlank,
+		})
+	}
+	groups := [][]quickEntry{
+		firstOf(rankQuickCommands(catalog.commands, query, "Commands", catalog.launched), quickGroupLimit),
+		firstOf(rankQuickSettings(catalog.settings, query, catalog.launched), quickGroupLimit),
+	}
+	groups = append(groups, rankQuickActions(catalog.actions, query, catalog.launched)...)
+	if len([]rune(query)) >= 2 && catalog.symbols != nil {
+		groups = append(groups, firstOf(rankQuickSymbols(catalog.symbols, query, true), quickGroupLimit))
+	}
 	if quickPathQuery(query) {
-		result.entries = append(result.entries, files...)
-		result.entries = append(result.entries, commands...)
-		result.entries = append(result.entries, settings...)
-		result.entries = append(result.entries, actions...)
+		groups = append([][]quickEntry{files}, groups...)
 	} else {
-		groups := [][]quickEntry{commands, settings, actions, files}
+		groups = append(groups, files)
 		sort.SliceStable(groups, func(i, j int) bool {
 			return quickGroupScore(groups[i]) > quickGroupScore(groups[j])
 		})
-		for _, group := range groups {
-			result.entries = append(result.entries, group...)
-		}
+	}
+	for _, group := range groups {
+		result.entries = append(result.entries, group...)
 	}
 	return result
 }
+
+// quickEmptyEntries is the launcher before anything is typed: open tabs,
+// recently opened files, what was used lately (else a few suggestions),
+// then every other file.
+func quickEmptyEntries(hits []quickHit, catalog quickCatalog) []quickEntry {
+	var entries []quickEntry
+	shown := make([]bool, len(hits))
+	take := func(group string, limit int, want func(quickHit) bool) {
+		for i, hit := range hits {
+			if !shown[i] && want(hit) {
+				entries = append(entries, quickFileEntry(hit, group))
+				shown[i] = true
+				limit--
+				if limit == 0 {
+					return
+				}
+			}
+		}
+	}
+	take("Open Tabs", quickOpenTabs, func(h quickHit) bool { return h.open })
+	take("Recent Files", quickRecentFiles, func(h quickHit) bool { return h.recent })
+	restGroup := "More Files"
+	if len(entries) == 0 {
+		take("Files", quickRecentFiles, func(quickHit) bool { return true })
+	}
+	if len(entries) == 0 {
+		restGroup = "Files"
+	}
+	entries = append(entries, quickRecentEntries(catalog)...)
+	for i, hit := range hits {
+		if !shown[i] {
+			entries = append(entries, quickFileEntry(hit, restGroup))
+		}
+	}
+	return entries
+}
+
+// quickLineRank is ":line" or ":line:column" in the current file.
+func quickLineRank(current, query string) quickRank {
+	if current == "" {
+		return quickRank{message: "Open a file to go to a line"}
+	}
+	lineText, colText, hasCol := strings.Cut(query, ":")
+	line, err := strconv.Atoi(strings.TrimSpace(lineText))
+	col := 1
+	if err == nil && hasCol {
+		col, err = strconv.Atoi(strings.TrimSpace(colText))
+	}
+	if err != nil || line < 1 || col < 1 {
+		return quickRank{message: "Type a line number, like :42 or :42:7"}
+	}
+	label := "Go to line " + strconv.Itoa(line)
+	if hasCol {
+		label += ", column " + strconv.Itoa(col)
+	}
+	return quickRank{entries: []quickEntry{{
+		kind: quickEntryLine, group: "Go to Line", key: "line", label: label, detail: baseName(current),
+		labelRunes: len([]rune(label)), line: line, col: col, icon: layout.IconArrowRight,
+	}}}
+}
+
+func firstOf(entries []quickEntry, n int) []quickEntry { return entries[:min(len(entries), n)] }
 
 func quickGroupScore(entries []quickEntry) int {
 	if len(entries) == 0 {
@@ -436,81 +576,140 @@ func quickGroupScore(entries []quickEntry) int {
 	return entries[0].score
 }
 
-func quickRecentCommands(catalog quickCatalog) ([]quickCommand, bool) {
-	byID := make(map[string]quickCommand, len(catalog.commands))
+// quickRecentEntries is what was used lately from the launcher or the
+// menus, most recent first, each once; with nothing used yet, a few
+// suggested commands.
+func quickRecentEntries(catalog quickCatalog) []quickEntry {
+	byKey := map[string]quickEntry{}
 	for _, c := range catalog.commands {
-		byID[c.id] = c
+		byKey[quickCommandKey(c.id)] = quickCommandEntry(c, "Recently Used", nil, 0)
 	}
-	var out []quickCommand
+	for _, setting := range catalog.settings {
+		e := quickSettingEntry(setting, nil, 0)
+		e.group = "Recently Used"
+		byKey[e.key] = e
+	}
+	for _, action := range catalog.actions {
+		e := quickActionEntry(action, nil, 0)
+		e.group = "Recently Used"
+		byKey[e.key] = e
+	}
+	var out []quickEntry
 	seen := make(map[string]bool)
-	for _, id := range catalog.recentCommands {
-		if id == mGoToFile || id == mCommandPalette || id == mQuit || seen[id] {
+	for _, key := range catalog.launched {
+		e, ok := byKey[key]
+		if !ok || seen[key] || key == quickCommandKey(mGoToFile) || key == quickCommandKey(mCommandPalette) || key == quickCommandKey(mQuit) {
 			continue
 		}
-		if c, ok := byID[id]; ok {
-			out = append(out, c)
-			seen[id] = true
-			if len(out) == quickRecentCommandLimit {
-				break
-			}
+		seen[key] = true
+		out = append(out, e)
+		if len(out) == quickRecentCommandLimit {
+			break
 		}
 	}
 	if len(out) > 0 {
-		return out, true
+		return out
 	}
 	for _, id := range []string{mNewTerm, mNewAgent, mSettings} {
-		if c, ok := byID[id]; ok {
-			out = append(out, c)
+		if e, ok := byKey[quickCommandKey(id)]; ok {
+			e.group = "Suggested Commands"
+			out = append(out, e)
 		}
 	}
-	return out, false
+	return out
 }
 
-func rankQuickCommands(commands []quickCommand, query, group string) []quickEntry {
-	texts := make([]string, len(commands))
+// rankFuzzy ranks texts for query, each hit's score lifted by how often
+// and lately its key was used, best first.
+func rankFuzzy(texts, keys []string, query string, launched []string) []fuzzy.Hit {
+	hits := fuzzy.Rank(query, texts, quickLimit)
+	if len(launched) == 0 {
+		return hits
+	}
+	for i := range hits {
+		hits[i].Score += launchBonus(launched, keys[hits[i].Index])
+	}
+	sort.SliceStable(hits, func(i, j int) bool { return hits[i].Score > hits[j].Score })
+	return hits
+}
+
+func rankQuickCommands(commands []quickCommand, query, group string, launched []string) []quickEntry {
+	texts, keys := make([]string, len(commands)), make([]string, len(commands))
 	for i, c := range commands {
-		texts[i] = c.text
+		texts[i], keys[i] = c.text, quickCommandKey(c.id)
 	}
 	var entries []quickEntry
-	for _, hit := range fuzzy.Rank(query, texts, quickLimit) {
+	for _, hit := range rankFuzzy(texts, keys, query, launched) {
 		entries = append(entries, quickCommandEntry(commands[hit.Index], group, hit.Pos, hit.Score))
 	}
 	return entries
 }
 
-func rankQuickSettings(settings []quickSetting, query string) []quickEntry {
-	texts := make([]string, len(settings))
+func rankQuickSettings(settings []quickSetting, query string, launched []string) []quickEntry {
+	texts, keys := make([]string, len(settings)), make([]string, len(settings))
 	for i, setting := range settings {
-		texts[i] = setting.text
+		texts[i], keys[i] = setting.text, quickSettingKey(setting.def)
 	}
 	var entries []quickEntry
-	for _, hit := range fuzzy.Rank(query, texts, quickLimit) {
-		setting := settings[hit.Index].def
-		entries = append(entries, quickEntry{
-			kind: quickEntrySetting, group: "Settings", key: "setting:" + setting.key,
-			settingKey: setting.key, settingGroup: setting.group, label: setting.name,
-			detail: groupTitle(setting.group) + " · " + setting.section, // also is search words, not shown
-			text:   settings[hit.Index].text, labelRunes: len([]rune(setting.name)), pos: hit.Pos, score: hit.Score,
-		})
+	for _, hit := range rankFuzzy(texts, keys, query, launched) {
+		entries = append(entries, quickSettingEntry(settings[hit.Index], hit.Pos, hit.Score))
 	}
 	return entries
 }
 
-func rankQuickActions(actions []quickAction, query string) []quickEntry {
-	texts := make([]string, len(actions))
+// rankQuickActions ranks the places to go, a group for each kind in the
+// order the catalog lists them.
+func rankQuickActions(actions []quickAction, query string, launched []string) [][]quickEntry {
+	texts, keys := make([]string, len(actions)), make([]string, len(actions))
 	for i, action := range actions {
-		texts[i] = action.text
+		texts[i], keys[i] = action.text, quickActionKey(action)
 	}
-	var entries []quickEntry
-	for _, hit := range fuzzy.Rank(query, texts, quickLimit) {
+	var groups [][]quickEntry
+	at := map[string]int{}
+	for _, hit := range rankFuzzy(texts, keys, query, launched) {
 		action := actions[hit.Index]
-		entries = append(entries, quickEntry{
-			kind: quickEntryAction, group: "Actions", key: "action:" + action.id,
-			actionID: action.id, label: action.label, detail: action.detail,
-			text: action.text, labelRunes: len([]rune(action.label)), pos: hit.Pos, score: hit.Score,
-		})
+		i, ok := at[action.group]
+		if !ok {
+			i = len(groups)
+			at[action.group] = i
+			groups = append(groups, nil)
+		}
+		if len(groups[i]) < quickGroupLimit {
+			groups[i] = append(groups[i], quickActionEntry(action, hit.Pos, hit.Score))
+		}
 	}
-	return entries
+	return groups
+}
+
+func quickSettingKey(def settingDef) string { return "setting:" + def.group + "/" + def.key }
+
+func quickActionKey(action quickAction) string {
+	switch action.kind {
+	case quickEntryTerminal:
+		return "terminal:" + action.id
+	case quickEntryBranch:
+		return "branch:" + action.id
+	}
+	return "action:" + action.id
+}
+
+func quickSettingEntry(setting quickSetting, pos []int, score int) quickEntry {
+	def := setting.def
+	return quickEntry{
+		kind: quickEntrySetting, group: "Settings", key: quickSettingKey(def),
+		settingKey: def.key, settingGroup: def.group, label: def.name,
+		detail: groupTitle(def.group) + " · " + def.section, // also is search words, not shown
+		text:   setting.text, labelRunes: len([]rune(def.name)), pos: pos, score: score,
+		icon: layout.IconGear, flips: setting.flips, on: setting.on,
+	}
+}
+
+func quickActionEntry(action quickAction, pos []int, score int) quickEntry {
+	return quickEntry{
+		kind: action.kind, group: action.group, key: quickActionKey(action),
+		actionID: action.id, label: action.label, detail: action.detail,
+		text: action.text, labelRunes: len([]rune(action.label)), pos: pos, score: score, icon: action.icon,
+	}
 }
 
 func quickFileEntry(hit quickHit, group string) quickEntry {
@@ -519,10 +718,10 @@ func quickFileEntry(hit quickHit, group string) quickEntry {
 
 func quickCommandEntry(command quickCommand, group string, pos []int, score int) quickEntry {
 	return quickEntry{
-		kind: quickEntryCommand, group: group, key: "command:" + command.id,
+		kind: quickEntryCommand, group: group, key: quickCommandKey(command.id),
 		commandID: command.id, label: command.label, detail: command.section,
 		shortcut: command.shortcut, text: command.text,
-		labelRunes: len([]rune(command.label)), pos: pos, score: score,
+		labelRunes: len([]rune(command.label)), pos: pos, score: score, icon: layout.IconChevronRight,
 	}
 }
 
@@ -652,7 +851,8 @@ func (s *State) freshQuick(fx flatte.Effects[State]) bool {
 	if q.rankedQ == q.query.Value && !q.stale {
 		return true
 	}
-	if q.symbolMode() != quickGeneral {
+	// Symbols can be many: they rank off the loop, and Enter waits for them.
+	if q.symbolMode() != quickGeneral || q.places == nil && q.catalog.symbols != nil && q.query.Value != "" {
 		q.acceptWhenReady = true
 		s.rerank(fx)
 		return false
@@ -693,6 +893,8 @@ func (s *State) quickKey(k flatte.KeyEvent, fx flatte.Effects[State]) {
 		s.moveQuick(-quickRows)
 	case k.Key == flatte.KeyPageDown:
 		s.moveQuick(quickRows)
+	case k.Key == flatte.KeyTab && (k.Mod == 0 || k.Mod == flatte.ModShift):
+		s.moveQuick(q.sectionStep(k.Mod == flatte.ModShift))
 	case primaryLetter(k, 'p'):
 		s.moveQuick(1) // ⌘P again steps down, as in other editors
 	default:
@@ -705,6 +907,30 @@ func (s *State) quickKey(k flatte.KeyEvent, fx flatte.Effects[State]) {
 func (s *State) moveQuick(n int) {
 	s.quick.move(n)
 	s.previewQuickSelection()
+}
+
+// sectionStep is how far the cursor moves to the first row of the next
+// section (back: of the one before), round the end of the list.
+func (q *quickOpen) sectionStep(back bool) int {
+	if q.cursor < 0 || q.cursor >= len(q.entries) {
+		return 0
+	}
+	var starts []int
+	in := 0 // the cursor's section, an index into starts
+	for i := range q.entries {
+		if i == 0 || q.entries[i].group != q.entries[i-1].group {
+			starts = append(starts, i)
+		}
+		if i == q.cursor {
+			in = len(starts) - 1
+		}
+	}
+	next := in + 1
+	if back {
+		next = in - 1
+	}
+	next = (next + len(starts)) % len(starts)
+	return starts[next] - q.cursor
 }
 
 // move steps the cursor, clamped, keeping it in the shown window.
@@ -751,6 +977,11 @@ func (s *State) quickAccept(i int, fx flatte.Effects[State], alternate bool) {
 		s.closeQuick()
 		s.menu(entry.commandID, fx)
 	case quickEntrySetting:
+		s.rememberLaunched(entry.key)
+		if entry.flips && !alternate {
+			s.flipQuickSetting(i, fx)
+			return
+		}
 		var def settingDef
 		for _, setting := range q.catalog.settings {
 			if setting.def.key == entry.settingKey && setting.def.group == entry.settingGroup {
@@ -763,10 +994,67 @@ func (s *State) quickAccept(i int, fx flatte.Effects[State], alternate bool) {
 			s.openSetting(def, fx)
 		}
 	case quickEntryAction:
+		s.rememberLaunched(entry.key)
 		s.closeQuick()
 		s.openAgentAction(entry.actionID, fx)
+	case quickEntryTerminal:
+		s.rememberLaunched(entry.key)
+		s.closeQuick()
+		s.goToTerminal(entry.actionID)
+	case quickEntryBranch:
+		s.rememberLaunched(entry.key)
+		s.closeQuick()
+		s.requestBranchCheckout(branchAction{kind: actBranchCheckout, name: entry.actionID}, fx)
+	case quickEntryLine:
+		path := q.catalog.current
+		s.closeQuick()
+		if f := s.files[path]; f != nil && f.ready() {
+			if s.jumps == nil {
+				s.jumps = map[string]place{}
+			}
+			s.jumps[path] = place{path: path, line: entry.line, col: entry.col}
+			s.jump(f)
+			s.focus.Select(int(PaneEditor))
+		}
+	case quickEntryCalc:
+		s.closeQuick()
+		fx.SetClipboard(entry.result)
+		s.notice = "Copied " + entry.result
 	case quickEntrySymbol:
 		s.acceptQuickSymbol(entry, fx, alternate)
+	}
+}
+
+// flipQuickSetting turns entry i's switch setting on or off and saves
+// it; the launcher stays open on the row, which shows the new state.
+func (s *State) flipQuickSetting(i int, fx flatte.Effects[State]) {
+	q := &s.quick
+	entry := &q.entries[i]
+	if !s.flipSetting(entry.settingKey) {
+		return
+	}
+	s.saveSettings(fx)
+	entry.on = !entry.on
+	for j := range q.catalog.settings {
+		if setting := &q.catalog.settings[j]; setting.def.key == entry.settingKey && setting.def.group == entry.settingGroup {
+			setting.on = entry.on
+		}
+	}
+}
+
+// goToTerminal shows terminal id, giving it a tab first when hidden.
+func (s *State) goToTerminal(id string) {
+	for _, tm := range s.terms.list {
+		if strconv.Itoa(tm.id) != id {
+			continue
+		}
+		if !s.placeTerminal(tm, true) {
+			s.notice = "No room for another terminal pane"
+			return
+		}
+		s.terms.open = true
+		s.showTerminal(tm)
+		return
 	}
 }
 
@@ -838,7 +1126,7 @@ func (s *State) quickMouse(m flatte.MouseEvent, fx flatte.Effects[State]) {
 func (s *State) quickPanel(frameW int, g bool) layout.Node {
 	q := &s.quick
 	in := q.query.Layout(idQuickOpenQuery, true)
-	in.Placeholder = "Search project"
+	in.Placeholder = "Search files, commands, symbols, settings…"
 	if q.places != nil {
 		in.Placeholder = "Which file?"
 	}
@@ -858,15 +1146,77 @@ func (s *State) quickPanel(frameW int, g bool) layout.Node {
 			empty = "No matching files"
 		}
 	}
-	return kit.Popover{ID: idQuickOpen, Anchor: idQuickAnchor, Width: pickerWidth(frameW, g), Field: in, Rows: rows, Empty: empty}.Layout()
+	return kit.Popover{ID: idQuickOpen, Anchor: idQuickAnchor, Width: pickerWidth(frameW, g), Field: in, Rows: rows, Empty: empty, Footer: q.footer()}.Layout()
+}
+
+// footer is the launcher's hint: the prefixes before anything is typed,
+// then what Enter (and ⌘Enter, Tab) do on the selected row.
+func (q *quickOpen) footer() string {
+	if q.places != nil {
+		return ""
+	}
+	if q.query.Value == "" {
+		return ">  commands     @  symbols in file     #  all symbols     :42  go to line     2*21  calculate"
+	}
+	if q.cursor < 0 || q.cursor >= len(q.entries) {
+		return ""
+	}
+	entry := q.entries[q.cursor]
+	hint := ""
+	switch entry.kind {
+	case quickEntryFile:
+		hint = "↩ open     ⌘↩ open to the side"
+	case quickEntrySymbol:
+		hint = "↩ go to definition"
+		if entry.projectSymbol {
+			hint += "     ⌘↩ open to the side"
+		}
+	case quickEntryCommand:
+		hint = "↩ run"
+	case quickEntrySetting:
+		hint = "↩ show in Settings"
+		if entry.flips {
+			hint = "↩ turn " + map[bool]string{true: "off", false: "on"}[entry.on] + "     ⌘↩ show in Settings"
+		}
+	case quickEntryAction:
+		hint = "↩ " + strings.ToLower(strings.Fields(entry.label)[0]) + " session"
+	case quickEntryTerminal:
+		hint = "↩ show terminal"
+	case quickEntryBranch:
+		hint = "↩ switch to branch"
+	case quickEntryLine:
+		hint = "↩ go to line"
+	case quickEntryCalc:
+		hint = "↩ copy result"
+	}
+	if q.entries[0].group != q.entries[len(q.entries)-1].group {
+		hint += "     ⇥ next section"
+	}
+	return hint
 }
 
 func quickEntryRow(i int, entry quickEntry, selected, g bool) kit.ListRow {
 	if entry.kind == quickEntryFile {
 		return quickRow(i, entry.file, selected, g)
 	}
-	runs := quickResultRuns(entry.text, entry.labelRunes, entry.pos)
-	return kit.ListRow{ID: quickRowPrefix + strconv.Itoa(i), Runs: runs, Selected: selected, Active: true}
+	shown := entry.label
+	if entry.detail != "" {
+		shown += "  " + entry.detail
+	}
+	var pos []int
+	for _, p := range entry.pos { // a match in the shortcut is not shown as one
+		if p < len([]rune(shown)) {
+			pos = append(pos, p)
+		}
+	}
+	r := kit.ListRow{ID: quickRowPrefix + strconv.Itoa(i), Runs: quickResultRuns(shown, entry.labelRunes, pos), Meta: entry.shortcut, Selected: selected, Active: true}
+	if entry.flips {
+		r.Meta = map[bool]string{true: "On", false: "Off"}[entry.on]
+	}
+	if g {
+		r.Icon = entry.icon
+	}
+	return r
 }
 
 func quickResultRuns(text string, labelRunes int, pos []int) []layout.Run {

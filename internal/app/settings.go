@@ -477,23 +477,21 @@ func (s *State) settingsClick(m flatte.MouseEvent, fx flatte.Effects[State]) boo
 	} else if st.choiceOpen == key {
 		st.choiceOpen = ""
 	}
+	if (option != "" || !s.flipSetting(key)) && !s.valueSettingClick(key, option, m, fx) {
+		return true
+	}
+	s.commitField(fx)
+	s.saveSettings(fx)
+	return true
+}
+
+// valueSettingClick handles a press on a setting's control that is not a
+// switch (flipSetting has those); it reports whether the settings changed
+// and are to be saved.
+func (s *State) valueSettingClick(key, option string, m flatte.MouseEvent, fx flatte.Effects[State]) bool {
+	st := &s.settings
 	c := &st.cfg
 	switch key {
-	case keyTranslucent:
-		c.Appearance.Translucent = !c.Appearance.Translucent
-	case keySpacesForTab:
-		c.Editor.SpacesForTab = !c.Editor.SpacesForTab
-	case keyStepScroll:
-		c.Editor.StepScroll = !c.Editor.StepScroll
-	case keySoftWrap:
-		c.Editor.SoftWrap = !c.Editor.SoftWrap
-		s.wrapChanged()
-	case keyMarkdownSource:
-		c.Editor.MarkdownSource = !c.Editor.MarkdownSource
-	case keyWorktree:
-		c.Agents.Worktree = !c.Agents.Worktree
-	case keyTermsOnDemand:
-		c.Agents.TerminalsOnDemand = !c.Agents.TerminalsOnDemand
 	case keyTextSize + smallerSuffix, keyTextSize + largerSuffix, keyCodeSize + smallerSuffix, keyCodeSize + largerSuffix:
 		if st.field != "" {
 			s.commitField(fx)
@@ -519,12 +517,12 @@ func (s *State) settingsClick(m flatte.MouseEvent, fx flatte.Effects[State]) boo
 		st.resetSize()
 	case keyTermSpacing:
 		if !st.setSpacing(option) {
-			return true
+			return false
 		}
 	case keyScrollback:
 		i, err := strconv.Atoi(option)
 		if err != nil || i < 0 || i >= len(scrollbackOptions) {
-			return true
+			return false
 		}
 		c.Terminal.Scrollback = scrollbackOptions[i]
 	case keyLanguageExtension:
@@ -535,7 +533,7 @@ func (s *State) settingsClick(m flatte.MouseEvent, fx flatte.Effects[State]) boo
 		if st.fontPicking() {
 			s.commitField(fx)
 			s.openFontPicker(key, fx)
-			return true
+			return false
 		}
 		fallthrough
 	case keyShell, keyAgentCommand, keyTextSize, keyCodeSize, keyTermSize, keyLanguageAdd, keyHideAdd:
@@ -545,15 +543,71 @@ func (s *State) settingsClick(m flatte.MouseEvent, fx flatte.Effects[State]) boo
 		st.field = key
 		s.focus.Select(int(PaneEditor))
 		s.inputEvent(m, fx)
-		return true
+		return false
 	default:
-		if !s.moreSettingClick(key, option, fx) {
-			return true
-		}
+		return s.moreSettingClick(key, option, fx)
 	}
-	s.commitField(fx)
-	s.saveSettings(fx)
 	return true
+}
+
+// flipSetting turns switch setting key on or off, and what follows from
+// it; it reports false for a key that is not a switch. The Settings page
+// and the launcher flip a switch through here.
+func (s *State) flipSetting(key string) bool {
+	on := switchField(&s.settings.cfg, key)
+	if on == nil {
+		return false
+	}
+	*on = !*on
+	switch key {
+	case keySoftWrap:
+		s.wrapChanged()
+	case keyShowIgnored:
+		s.rebuildTree()
+	}
+	return true
+}
+
+// switchField is the setting a switch turns on or off (nil: key is no
+// switch).
+func switchField(c *config.Settings, key string) *bool {
+	switch key {
+	case keyTranslucent:
+		return &c.Appearance.Translucent
+	case keySpacesForTab:
+		return &c.Editor.SpacesForTab
+	case keyStepScroll:
+		return &c.Editor.StepScroll
+	case keySoftWrap:
+		return &c.Editor.SoftWrap
+	case keyMarkdownSource:
+		return &c.Editor.MarkdownSource
+	case keyWorktree:
+		return &c.Agents.Worktree
+	case keyTermsOnDemand:
+		return &c.Agents.TerminalsOnDemand
+	case keyLineNumbers:
+		return &c.Editor.HideLineNumbers
+	case keyZmx:
+		return &c.Terminal.NoZmx
+	case keyTermConfirm:
+		return &c.Terminal.NoCloseConfirm
+	case keyLineHighlight:
+		return &c.Editor.NoLineHighlight
+	case keyCursorBlink:
+		return &c.Editor.SteadyCursor
+	case keyTrimSpace:
+		return &c.Editor.TrimTrailingWhitespace
+	case keyFinalNewline:
+		return &c.Editor.FinalNewline
+	case keyShowIgnored:
+		return &c.Files.HideIgnored
+	case keyGitColors:
+		return &c.Files.NoGitColors
+	case keyTermBlink:
+		return &c.Terminal.SteadyCursor
+	}
+	return nil
 }
 
 func (s *State) mouseSettings(m flatte.MouseEvent, fx flatte.Effects[State]) bool {

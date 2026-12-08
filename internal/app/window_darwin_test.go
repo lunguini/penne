@@ -507,6 +507,17 @@ func TestDesignReviewSnapshots(t *testing.T) {
 			s.quick.query.InsertText("main")
 			return s
 		}},
+		{"launcher-blend", func(t *testing.T) *State {
+			s := testScannedState(t, copyFixture(t), "README.md")
+			tm := fakeTerminal(t)
+			tm.id, tm.label = 1, "dev server"
+			addFakeTerminal(s, tm)
+			s.hideTab(tm)
+			s.launched = []string{quickCommandKey(mNewTerm)}
+			s.ShowLauncherForSnapshot("ter")
+			s.moveQuick(s.quick.sectionStep(false))
+			return s
+		}},
 		{"diff", func(t *testing.T) *State {
 			root := gitWorkspace(t, map[string]string{"a.txt": numbered(300, nil)},
 				map[string]string{"a.txt": numbered(300, map[int]string{5: "c1", 50: "c2", 100: "c3"})})

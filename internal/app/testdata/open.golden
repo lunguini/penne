@@ -1,4 +1,4 @@
- project                                           Go to file…     ^P                        Files   Terminal   Agents
+ project                                           Search anything…^P                        Files   Terminal   Agents
   FILES              +  │ main.go ✕                                             cmd › demo │  AGENTS
   ▸ build               │   1   package main                                               │  No agent sessions
   ▾ cmd                 │   2                                                              │

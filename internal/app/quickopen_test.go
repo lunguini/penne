@@ -44,7 +44,7 @@ func TestQuickOpenFindsAndOpensAFile(t *testing.T) {
 	if len(got) != 6 || got[len(got)-1] != "logo.bin" || !s.quick.hits[len(got)-1].ignored {
 		t.Fatalf("empty query lists %v", got)
 	}
-	if !strings.Contains(frameText(d.Frame()), "Search project") {
+	if !strings.Contains(frameText(d.Frame()), "Search files, commands") {
 		t.Fatalf("panel not drawn:\n%s", frameText(d.Frame()))
 	}
 	typeText(d, "mgo")
@@ -381,17 +381,30 @@ func TestQuickOpenCommandPrefixShowsOnlyCommands(t *testing.T) {
 	}
 }
 
-func TestQuickOpenFindsASettingAndOpensItInSettings(t *testing.T) {
+func TestQuickOpenFlipsASwitchInPlaceAndCmdEnterShowsIt(t *testing.T) {
 	t.Parallel()
 	d := started(t)
 	s := d.State()
 	d.Send(cmdKey('p'))
 	typeText(d, "Line numbers")
 	d.Settle()
-	if !strings.Contains(frameText(d.Frame()), "Line numbers") {
-		t.Fatalf("setting not found:\n%s", frameText(d.Frame()))
+	frame := frameText(d.Frame())
+	if !strings.Contains(frame, "Line numbers  Editor · Display") || !strings.Contains(frame, "On │") || !strings.Contains(frame, "↩ turn off") {
+		t.Fatalf("switch setting not listed with its state:\n%s", frame)
+	}
+	// Enter turns it off and on again, the launcher staying open on it.
+	d.Send(key(flatte.KeyEnter))
+	d.Settle()
+	frame = frameText(d.Frame())
+	if !s.quick.open || !s.settings.cfg.Editor.HideLineNumbers || !strings.Contains(frame, "Off │") || !strings.Contains(frame, "↩ turn on") {
+		t.Fatalf("Enter did not turn line numbers off in place: open=%v hidden=%v\n%s", s.quick.open, s.settings.cfg.Editor.HideLineNumbers, frame)
 	}
 	d.Send(key(flatte.KeyEnter))
+	d.Settle()
+	if !s.quick.open || s.settings.cfg.Editor.HideLineNumbers {
+		t.Fatal("a second Enter did not turn line numbers back on")
+	}
+	d.Send(flatte.KeyEvent{Key: flatte.KeyEnter, Mod: flatte.ModSuper})
 	d.Settle()
 	if s.quick.open || !s.settingsShown() || s.settings.shownGroup() != "editor" || !strings.Contains(frameText(d.Frame()), "Line numbers") {
 		t.Fatalf("setting did not open in its Settings group: open=%v page=%v group=%q\n%s", s.quick.open, s.settingsShown(), s.settings.shownGroup(), frameText(d.Frame()))
@@ -463,7 +476,7 @@ func TestQuickOpenFindsAgentSessionsAsActions(t *testing.T) {
 	d.Send(cmdKey('p'))
 	typeText(d, "Fix syntax coloring")
 	d.Settle()
-	if !strings.Contains(frameText(d.Frame()), "ACTIONS") || !strings.Contains(frameText(d.Frame()), "Fix syntax coloring") {
+	if !strings.Contains(frameText(d.Frame()), "AGENT SESSIONS") || !strings.Contains(frameText(d.Frame()), "Fix syntax coloring") {
 		t.Fatalf("agent session action not found:\n%s", frameText(d.Frame()))
 	}
 	d.Send(key(flatte.KeyEnter))
@@ -481,7 +494,7 @@ func TestQuickOpenShowsRecentCommandsWhenEmpty(t *testing.T) {
 	d.Send(cmdKey('p'))
 	d.Settle()
 	frame := frameText(d.Frame())
-	if !strings.Contains(frame, "RECENT COMMANDS") || !strings.Contains(frame, "Agents") {
+	if !strings.Contains(frame, "RECENTLY USED") || !strings.Contains(frame, "Agents") {
 		t.Fatalf("empty launcher should include recent commands:\n%s", frame)
 	}
 }

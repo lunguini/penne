@@ -12,6 +12,7 @@ import (
 	"github.com/odvcencio/gotreesitter"
 
 	"github.com/lunguini/flatte"
+	"github.com/lunguini/flatte/flatui/layout"
 
 	"github.com/lunguini/penne/internal/buffer"
 	"github.com/lunguini/penne/internal/editor"
@@ -356,7 +357,7 @@ func rankQuickSymbols(sources []quickSymbolSource, query string, project bool) [
 			entries = append(entries, quickEntry{
 				kind: quickEntrySymbol, group: "Symbols", key: fmt.Sprintf("symbol:%s:%d:%d:%s", source.openPath, symbol.Line, symbol.Col, symbol.Name),
 				symbolPath: source.openPath, symbol: symbol, projectSymbol: project,
-				label: label, detail: detail, text: text, labelRunes: len([]rune(label)),
+				label: label, detail: detail, text: text, labelRunes: len([]rune(label)), icon: layout.IconBlank,
 			})
 		}
 	}

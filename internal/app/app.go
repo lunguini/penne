@@ -195,7 +195,7 @@ type State struct {
 	panics                 panicState             // the caught-error alert
 	rects                  map[string]layout.Rect // laid-out panes the splitters measure
 	recent                 []string               // opened files, most recent first (quick open)
-	recentCommands         []string               // commands run in this session, most recent first
+	launched               []string               // launcher entries used and commands run (keys), most recent first, repeats kept
 }
 
 // New returns the state for a workspace rooted at root.

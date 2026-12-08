@@ -67,7 +67,7 @@ func (s *State) goToFileButton(g bool) layout.Node {
 		box = layout.Box{Interactive: true}
 	}
 	kids = append(kids,
-		layout.Label{NodeBase: layout.NodeBase{W: layout.Grow(1)}, Text: "Go to file…", Style: subtle, Truncate: true},
+		layout.Label{NodeBase: layout.NodeBase{W: layout.Grow(1)}, Text: "Search anything…", Style: subtle, Truncate: true},
 		layout.Label{Text: chord, Style: subtle},
 	)
 	return layout.Row{NodeBase: layout.NodeBase{ID: idGoToFile, W: layout.Fixed(w), H: h, PadLeft: 1, PadRight: 1, Gap: gap, Box: box}, Align: layout.AlignCenter, Children: kids}

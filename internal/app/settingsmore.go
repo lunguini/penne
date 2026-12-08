@@ -229,25 +229,6 @@ func (s *State) moreSettingClick(key, option string, fx flatte.Effects[State]) b
 			c.Editor.TabWidth = 0
 		}
 		s.tabsChanged()
-	case keyLineNumbers:
-		c.Editor.HideLineNumbers = !c.Editor.HideLineNumbers
-	case keyZmx:
-		c.Terminal.NoZmx = !c.Terminal.NoZmx
-	case keyTermConfirm:
-		c.Terminal.NoCloseConfirm = !c.Terminal.NoCloseConfirm
-	case keyLineHighlight:
-		c.Editor.NoLineHighlight = !c.Editor.NoLineHighlight
-	case keyCursorBlink:
-		c.Editor.SteadyCursor = !c.Editor.SteadyCursor
-	case keyTrimSpace:
-		c.Editor.TrimTrailingWhitespace = !c.Editor.TrimTrailingWhitespace
-	case keyFinalNewline:
-		c.Editor.FinalNewline = !c.Editor.FinalNewline
-	case keyShowIgnored:
-		c.Files.HideIgnored = !c.Files.HideIgnored
-		s.rebuildTree()
-	case keyGitColors:
-		c.Files.NoGitColors = !c.Files.NoGitColors
 	case keyHidePattern:
 		i, err := strconv.Atoi(option)
 		if err != nil || i < 0 || i >= len(c.Files.Hide) {
@@ -262,8 +243,6 @@ func (s *State) moreSettingClick(key, option string, fx flatte.Effects[State]) b
 		st.field = keyHideAdd
 		s.commitField(fx) // adds it, and saves
 		return false
-	case keyTermBlink:
-		c.Terminal.SteadyCursor = !c.Terminal.SteadyCursor
 	default:
 		return s.keymapClick(key, option, fx)
 	}

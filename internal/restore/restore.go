@@ -63,6 +63,9 @@ type Workspace struct {
 	TermShown  []int  `json:"termShown,omitempty"`
 
 	Recent []string `json:"recent,omitempty"`
+	// Launched is what the launcher ran or opened besides files (its
+	// entries' keys), most recent first, repeats kept: how often counts.
+	Launched []string `json:"launched,omitempty"`
 
 	Languages map[string]string `json:"languages,omitempty"` // explicit language choices by file path
 
