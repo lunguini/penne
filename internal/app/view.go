@@ -112,8 +112,8 @@ func View(s *State, ctx flatte.RenderContext) flatte.Frame {
 	case overlayFont:
 		kids = append(kids, s.fontPanel(ctx.Width, g))
 	case overlayPrompt:
-		kids = slices.Insert(kids, 1, pickerAnchor(idGoToLineAnchor, promptWidth(ctx.Width, g)))
-		kids = append(kids, s.goToLinePanel(ctx.Width, g))
+		kids = slices.Insert(kids, 1, pickerAnchor(idPromptAnchor, panelWidth(ctx.Width, g, promptColumns, promptPoints)))
+		kids = append(kids, s.promptPanel(ctx.Width, g))
 	case overlayFindWin:
 		kids = slices.Insert(kids, 1, pickerAnchor(idFindWinAnchor, findWinSize(ctx.Width, g)))
 		kids = append(kids, s.findWinPanel(ctx.Width, g, pal))
@@ -123,6 +123,7 @@ func View(s *State, ctx flatte.RenderContext) flatte.Frame {
 	}
 	kids = append(kids, s.completionView(ctx.Width, g)...)
 	kids = append(kids, s.quickFixView(g)...)
+	kids = append(kids, s.docInfoView(ctx.Width, g)...)
 	kids = append(kids, s.quickFixBulbView(g)...)
 	if ghost := s.dragGhost(g, pal); ghost != nil {
 		kids = append(kids, ghost)

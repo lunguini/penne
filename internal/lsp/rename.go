@@ -1,0 +1,54 @@
+package lsp
+
+import (
+	"context"
+	"errors"
+
+	"go.lsp.dev/protocol"
+)
+
+// ErrRenameUnsupported is what a rename request returns from a server
+// that offers none.
+var ErrRenameUnsupported = errors.New("language server does not offer rename")
+
+// RenameQuery asks to rename the symbol at q.At to NewName, in a document
+// version the server has already synced.
+type RenameQuery struct {
+	PositionQuery
+	NewName string
+}
+
+// Rename asks the server for the edits that rename the symbol at q.At, and
+// what refers to it in any file, to q.NewName, after q.Version of q.URI
+// has synced.
+func (s *Service) Rename(ctx context.Context, q RenameQuery) (WorkspaceEdit, error) {
+	c, err := s.whenSynced(ctx, q.URI, q.Version)
+	if err != nil {
+		return WorkspaceEdit{}, err
+	}
+	if !c.rename {
+		return WorkspaceEdit{}, ErrRenameUnsupported
+	}
+	ctx, cancel := context.WithTimeout(ctx, requestTimeout)
+	defer cancel()
+	result, err := c.server.Rename(ctx, &protocol.RenameParams{
+		TextDocumentPositionParams: protocol.TextDocumentPositionParams{
+			TextDocument: c.identifier(q.URI), Position: protocolPosition(q.At),
+		},
+		NewName: q.NewName,
+	})
+	if err != nil || result == nil {
+		return WorkspaceEdit{}, err
+	}
+	return workspaceEdit(*result)
+}
+
+func renameServed(value protocol.RenameProvider) bool {
+	switch provider := value.(type) {
+	case protocol.Boolean:
+		return bool(provider)
+	case *protocol.RenameOptions:
+		return provider != nil
+	}
+	return false
+}

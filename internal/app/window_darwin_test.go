@@ -14,6 +14,7 @@ import (
 	"github.com/lunguini/penne/internal/agent"
 	"github.com/lunguini/penne/internal/buffer"
 	"github.com/lunguini/penne/internal/editor"
+	"github.com/lunguini/penne/internal/lsp"
 	"github.com/lunguini/penne/internal/search"
 	"github.com/lunguini/penne/internal/term"
 	"github.com/lunguini/penne/internal/workspace"
@@ -215,6 +216,54 @@ func TestDesignReviewSnapshots(t *testing.T) {
 		{"main-chord-wait", func(t *testing.T) *State {
 			s := testScannedState(t, copyFixture(t), "cmd/demo/main.go")
 			s.chordWait = chordWait{on: true, first: cmdKey('k')}
+			return s
+		}},
+		{"go-to-line", func(t *testing.T) *State {
+			s := testScannedState(t, copyFixture(t), "cmd/demo/main.go")
+			s.openGoToLine(flatte.Effects[State]{})
+			s.prompt.query.InsertText("6")
+			return s
+		}},
+		{"recent-files", func(t *testing.T) *State {
+			s := testScannedState(t, copyFixture(t), "README.md")
+			for _, path := range []string{"long.txt", "docs/notes.md", "cmd/demo/main.go"} {
+				s.openTab(path, true, flatte.Effects[State]{})
+			}
+			s.showRecentFiles()
+			return s
+		}},
+		{"parameter-info", func(t *testing.T) *State { // the signature of the call the caret is in, its active parameter set off
+			s := testScannedState(t, copyFixture(t), "cmd/demo/main.go")
+			f := s.currentFile()
+			f.doc.SetCursor(buffer.Pos{Line: 5, Col: len("\tfmt.Println(")}, false)
+			s.docInfo = docInfo{kind: docSignature, open: true, pane: s.pane, path: f.path, caret: f.doc.Cursor(), help: &lsp.SignatureHelp{
+				Signatures: []lsp.Signature{
+					{Label: "func Println(a ...any) (n int, err error)", Documentation: "Println formats using the default formats for its operands and writes to standard output.",
+						Parameters: []lsp.Parameter{{Label: "a ...any"}}},
+					{Label: "func Println(w io.Writer, a ...any) (n int, err error)", Parameters: []lsp.Parameter{{Label: "a ...any"}}},
+				},
+				ActiveSignature: 0, ActiveParameter: 0,
+			}}
+			return s
+		}},
+		{"quick-doc", func(t *testing.T) *State {
+			s := testScannedState(t, copyFixture(t), "cmd/demo/main.go")
+			f := s.currentFile()
+			f.doc.SetCursor(buffer.Pos{Line: 5, Col: len("\tfmt.Pr")}, false)
+			s.docInfo = docInfo{kind: docDocumentation, open: true, pane: s.pane, path: f.path, caret: f.doc.Cursor(), text: docLines(
+				"Println formats using the default formats for its operands and writes to standard output.\n\n\nSpaces are always added between operands and a newline is appended.\nIt returns the number of bytes written and any write error encountered.")}
+			return s
+		}},
+		{"rename", func(t *testing.T) *State {
+			s := testScannedState(t, copyFixture(t), "cmd/demo/main.go")
+			f := s.currentFile()
+			f.doc.SetCursor(buffer.Pos{Line: 5, Col: len("\tfmt.Pr")}, false)
+			_, at, _ := wordUnderCaret(f.doc)
+			p := prompt{kind: promptRename, open: true, path: f.path, name: at}
+			p.query.InsertText("Println")
+			p.query.SelectAll()
+			s.prompt = p
+			s.focus.Select(int(PaneEditor))
 			return s
 		}},
 		{"settings-appearance", func(t *testing.T) *State {

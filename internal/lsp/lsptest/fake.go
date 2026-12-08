@@ -65,6 +65,10 @@ type Server struct {
 	ReferencesEnabled bool
 	Definition        func(ctx context.Context, params *protocol.DefinitionParams) (protocol.DefinitionResult, error)
 	References        func(ctx context.Context, params *protocol.ReferenceParams) ([]protocol.Location, error)
+	// Renames is whether the server offers rename (default false); Rename
+	// answers a rename request with the workspace edit it makes.
+	Renames bool
+	Rename  func(ctx context.Context, params *protocol.RenameParams) (*protocol.WorkspaceEdit, error)
 	// Implements, Formats, Hovers and SignatureHelps are whether the server
 	// advertises those requests (default false). The callbacks answer them
 	// when set.
@@ -262,6 +266,7 @@ func (h *handler) Initialize(_ context.Context, params *protocol.InitializeParam
 			CodeActionProvider:         actions,
 			ExecuteCommandProvider:     protocol.ExecuteCommandOptions{Commands: []string{"lsptest.fix"}},
 			DefinitionProvider:         protocol.Boolean(h.s.Defines),
+			RenameProvider:             protocol.Boolean(h.s.Renames),
 			ImplementationProvider:     protocol.Boolean(h.s.Implements),
 			ReferencesProvider:         protocol.Boolean(h.s.ReferencesEnabled),
 			HoverProvider:              protocol.Boolean(h.s.Hovers),
@@ -409,6 +414,14 @@ func (h *handler) SignatureHelp(ctx context.Context, params *protocol.SignatureH
 		return h.s.SignatureHelp(ctx, params)
 	}
 	return &protocol.SignatureHelp{Signatures: []protocol.SignatureInformation{{Label: "f()"}}}, nil
+}
+
+func (h *handler) Rename(ctx context.Context, params *protocol.RenameParams) (*protocol.WorkspaceEdit, error) {
+	h.s.record("textDocument/rename", mustMarshal(params))
+	if h.s.Rename == nil {
+		return nil, jsonrpc2.ErrMethodNotFound
+	}
+	return h.s.Rename(ctx, params)
 }
 
 func (h *handler) Shutdown(_ context.Context) error {

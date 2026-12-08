@@ -51,12 +51,18 @@ const (
 	mFindNext             = "edit.findNext"
 	mFindPrev             = "edit.findPrev"
 	mGoToDefinition       = "edit.goToDefinition"
+	mGoToImplementation   = "edit.goToImplementation"
+	mReformat             = "edit.reformat"
+	mOptimizeImports      = "edit.optimizeImports"
 	mFindUsages           = "edit.findUsages"
 	mGoBack               = "edit.goBack"
 	mGoForward            = "edit.goForward"
 	mNextMatch            = "edit.addNext"
 	mSuggest              = "edit.suggest"
 	mQuickFix             = "edit.quickFix"
+	mParameterInfo        = "edit.parameterInfo"
+	mQuickDoc             = "edit.quickDoc"
+	mRename               = "edit.rename"
 	mFold                 = "edit.fold"
 	mUnfold               = "edit.unfold"
 	mFoldAll              = "edit.foldAll"
@@ -157,6 +163,8 @@ var commands = []command{
 	// The TUI decodes Ctrl+/ (US, 0x1f) as Ctrl+_.
 	{id: mLineComment, label: "Toggle Line Comment", keys: []string{"cmd+/", "ctrl+_"}, scope: inEditor},
 	{id: mBlockComment, label: "Toggle Block Comment", keys: []string{"alt+cmd+/", "ctrl+alt+_"}, scope: inEditor},
+	{id: mReformat, label: "Reformat Code", scope: inEditor},
+	{id: mOptimizeImports, label: "Optimize Imports", scope: inEditor},
 	{id: mDuplicate, label: "Duplicate Line or Selection", keys: []string{"alt+shift+down"}, scope: inEditor},
 	{id: mDeleteLine, label: "Delete Line", keys: []string{"cmd+shift+k", "alt+shift+k"}, scope: inEditor},
 	{id: mMoveLineUp, label: "Move Line Up", keys: []string{"alt+up"}, scope: inEditor},
@@ -175,12 +183,16 @@ var commands = []command{
 	{id: mFindNext, label: "Find Next", keys: []string{"cmd+g", "ctrl+g", "f3"}},
 	{id: mFindPrev, label: "Find Previous", keys: []string{"cmd+shift+g", "ctrl+shift+g", "shift+f3"}},
 	{id: mGoToDefinition, label: "Go to Definition", keys: []string{"cmd+b", "ctrl+alt+b"}, scope: inEditor},
+	{id: mGoToImplementation, label: "Go to Implementation", keys: []string{"cmd+f12", "ctrl+alt+f12"}, scope: inEditor},
 	{id: mFindUsages, label: "Find Usages", keys: []string{"cmd+alt+f7", "alt+f7", "ctrl+alt+f7"}, scope: inEditor},
 	{id: mGoBack, label: "Go Back", keys: []string{"cmd+[", "ctrl+-"}, scope: inEditor},
 	{id: mGoForward, label: "Go Forward", scope: inEditor},
 	{id: mNextMatch, label: "Add Next Occurrence", keys: []string{"alt+j"}},
 	{id: mSuggest, label: "Trigger Suggestion", keys: []string{"ctrl+space"}, scope: inEditor},
 	{id: mQuickFix, label: "Show Quick Fixes", keys: []string{"alt+enter"}, scope: inEditor},
+	{id: mParameterInfo, label: "Parameter Info", scope: inEditor},
+	{id: mQuickDoc, label: "Quick Documentation", keys: []string{"f1"}, scope: inEditor},
+	{id: mRename, label: "Rename…", scope: inEditor},
 	{id: mFold, label: "Fold", keys: []string{"cmd+alt+[", "ctrl+alt+["}, scope: inEditor},
 	{id: mUnfold, label: "Unfold", keys: []string{"cmd+alt+]", "ctrl+alt+]"}, scope: inEditor},
 	{id: mFoldAll, label: "Fold All", scope: inEditor},
@@ -327,6 +339,12 @@ var presets = []preset{
 		mNextMatch:            {"ctrl+g"},
 		mCopyPath:             {"cmd+shift+c", "alt+shift+c"},
 		mGoToDefinition:       {"cmd+b", "ctrl+alt+b"},
+		mGoToImplementation:   {"alt+cmd+b", "alt+shift+b"},
+		mReformat:             {"alt+cmd+l", "alt+shift+l"},
+		mOptimizeImports:      {"ctrl+alt+o"},
+		mParameterInfo:        {"cmd+p", "alt+p"},
+		mRename:               {"shift+f6"},
+		mToggleAgents:         {"cmd+alt+shift+b", "ctrl+alt+a"}, // ⌥⌘B goes to the implementation
 		mFindUsages:           {"alt+f7", "ctrl+alt+f7"},
 		mToggleFiles:          {"cmd+1", "alt+1"}, // IntelliJ on Linux: Alt+1, Alt+9
 		mPane1:                {},
@@ -356,6 +374,7 @@ var presets = []preset{
 		mCommandPalette:    {"cmd+shift+p", "f1", "alt+shift+p", "ctrl+shift+p"},
 		mLanguage:          {"cmd+k m", "f6"},
 		mKeyboardShortcuts: {"cmd+k cmd+s", "ctrl+k ctrl+s"}, // VS Code on Linux
+		mQuickDoc:          {"cmd+k cmd+i", "ctrl+k ctrl+i"}, // Show Hover (F1 is the palette there)
 		mSplitDown:         {`cmd+k cmd+\`, `alt+\`, `ctrl+shift+\`},
 		mNewTerm:           {"ctrl+shift+`", "alt+t"},
 		mChangedFiles:      {"ctrl+shift+g", "alt+c"},

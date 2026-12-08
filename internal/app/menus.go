@@ -160,18 +160,19 @@ func Menus(s *State) []flatte.Menu {
 		menuEditPrefix: {
 			edit(mUndo), edit(mRedo), sep,
 			edit(mCut), edit(mCopy), edit(mPaste), edit(mSelectAll),
-			sep, edit(mLineComment), edit(mBlockComment), sep,
+			sep, edit(mLineComment), edit(mBlockComment), edit(mReformat), edit(mOptimizeImports), sep,
 			edit(mDuplicate), edit(mDeleteLine), edit(mMoveLineUp), edit(mMoveLineDown),
 			edit(mMoveStatementUp), edit(mMoveStatementDown),
 			sep,
 			edit(mFind), edit(mReplace), edit(mFindNext), edit(mFindPrev),
 			item(mFindInFiles), item(mReplaceInFiles), item(mFindFiles),
 			sep,
-			edit(mGoToDefinition), edit(mFindUsages), edit(mGoBack), edit(mGoForward),
+			edit(mGoToDefinition), edit(mGoToImplementation), edit(mFindUsages), edit(mGoBack), edit(mGoForward),
 			sep,
 			edit(mNextMatch), edit(mSelectAllOccurrences), edit(mExtendSelection), edit(mShrinkSelection),
 			sep,
-			edit(mSuggest), edit(mQuickFix),
+			edit(mSuggest), edit(mQuickFix), edit(mParameterInfo), edit(mQuickDoc),
+			sep, edit(mRename),
 			sep,
 			edit(mFold), edit(mUnfold), edit(mFoldAll), edit(mUnfoldAll),
 		},
@@ -254,6 +255,8 @@ func (s *State) canEditMenu(id string) bool {
 		return ok
 	case mGoToDefinition, mFindUsages:
 		return true
+	case mGoToImplementation, mReformat, mOptimizeImports, mParameterInfo, mQuickDoc, mRename:
+		return s.hasServer()
 	case mGoBack:
 		return len(s.navigationBack) > 0
 	case mGoForward:
@@ -317,6 +320,12 @@ func (s *State) editMenu(id string, fx flatte.Effects[State]) {
 		s.stepMatch(-1)
 	case mGoToDefinition:
 		s.goToDefinition(fx)
+	case mGoToImplementation:
+		s.goToImplementation(fx)
+	case mReformat:
+		s.reformat(fx)
+	case mOptimizeImports:
+		s.optimizeImports(fx)
 	case mFindUsages:
 		s.findUsages(fx)
 	case mGoBack:
@@ -328,6 +337,12 @@ func (s *State) editMenu(id string, fx flatte.Effects[State]) {
 		s.ensureVisible()
 	case mSuggest:
 		s.askCompletion(true, 0, fx)
+	case mParameterInfo:
+		s.askDocInfo(docSignature, fx)
+	case mQuickDoc:
+		s.askDocInfo(docDocumentation, fx)
+	case mRename:
+		s.openRename(fx)
 	case mQuickFix:
 		s.askQuickFixes(fx)
 	case mFold:
@@ -382,7 +397,8 @@ func (s *State) menu(id string, fx flatte.Effects[State]) {
 		}
 		s.editMenu(id, fx)
 	case mUndo, mRedo, mCut, mCopy, mPaste, mSelectAll, mLineComment, mBlockComment, mReplace, mFindNext, mFindPrev, mNextMatch, mSuggest, mQuickFix, mFold, mUnfold, mFoldAll, mUnfoldAll, mGoForward,
-		mDuplicate, mDeleteLine, mMoveLineUp, mMoveLineDown, mSelectAllOccurrences, mExtendSelection, mShrinkSelection, mMoveStatementUp, mMoveStatementDown:
+		mDuplicate, mDeleteLine, mMoveLineUp, mMoveLineDown, mSelectAllOccurrences, mExtendSelection, mShrinkSelection, mMoveStatementUp, mMoveStatementDown,
+		mGoToImplementation, mReformat, mOptimizeImports, mParameterInfo, mQuickDoc, mRename:
 		s.editMenu(id, fx)
 	case mGoToSymbol:
 		s.openGoToSymbol(fx)

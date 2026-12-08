@@ -41,7 +41,7 @@ func (s *State) activeOverlay() overlay {
 		return overlayFindWin
 	case s.navigation != nil:
 		return overlayNavigation
-	case s.goToLine.open:
+	case s.prompt.open:
 		return overlayPrompt
 	}
 	return overlayNone
@@ -68,7 +68,7 @@ func (s *State) closeOverlay() {
 	case overlayNavigation:
 		s.closeNavigation()
 	case overlayPrompt:
-		s.closeGoToLine()
+		s.closePrompt()
 	}
 }
 
@@ -96,7 +96,7 @@ func (s *State) textInput() (string, *flatui.TextField) {
 	case overlaySymbols:
 		return s.id(idDiffSymbolsQuery), &s.shownDiff().symbols.query
 	case overlayPrompt:
-		return idGoToLineField, &s.goToLine.query
+		return idPromptField, &s.prompt.query
 	}
 	switch {
 	case s.focused() == PaneTree && s.treeEdit != nil && !s.treeEdit.committing:

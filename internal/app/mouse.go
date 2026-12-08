@@ -15,6 +15,9 @@ func (s *State) mouse(m flatte.MouseEvent, fx flatte.Effects[State]) {
 	if m.Action == flatte.MousePress && m.Target != idDiagnosticPanel {
 		s.hideDiagnosticOnKey()
 	}
+	if m.Action == flatte.MousePress && m.Target != idInfo {
+		s.closeDocInfo()
+	}
 	// A field owns its drag through release, even outside its bounds.
 	if s.dragField(m, fx) {
 		return
@@ -191,7 +194,7 @@ func (s *State) mouseOverlay(m flatte.MouseEvent, fx flatte.Effects[State]) bool
 	case overlayBranches:
 		s.branchMouse(m, fx)
 	case overlayPrompt:
-		s.goToLineMouse(m, fx)
+		s.promptMouse(m, fx)
 	default:
 		return false
 	}

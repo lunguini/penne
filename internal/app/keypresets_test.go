@@ -61,6 +61,14 @@ func TestPresetsMatchTheirEditors(t *testing.T) {
 		{"intellij", mShrinkSelection, []string{"⌥↓"}},
 		{"intellij", mMoveStatementUp, []string{"⇧⌘↑", "⌃⇧↑"}},
 		{"intellij", mMoveStatementDown, []string{"⇧⌘↓", "⌃⇧↓"}},
+		{"intellij", mGoToImplementation, []string{"⌥⌘B", "⌥⇧B"}},
+		{"intellij", mReformat, []string{"⌥⌘L", "⌥⇧L"}},
+		{"intellij", mOptimizeImports, []string{"⌃⌥O"}},
+		{"intellij", mParameterInfo, []string{"⌘P", "⌥P"}},
+		{"intellij", mQuickDoc, []string{"F1"}},
+		{"intellij", mRename, []string{"⇧F6"}},
+		{"intellij", mToggleAgents, []string{"⌥⇧⌘B", "⌃⌥A"}},
+		{"", mGoToImplementation, []string{"⌘F12", "⌃⌥F12"}},
 		{"", mDuplicate, []string{"⌥⇧↓"}},
 		{"", mDeleteLine, []string{"⇧⌘K", "⌥⇧K"}},
 		{"", mMoveLineUp, []string{"⌥↑"}},
@@ -88,6 +96,7 @@ func TestPresetsMatchTheirEditors(t *testing.T) {
 		{"vscode", mPrevChange, []string{"⌥⇧F5", "⇧F7"}},
 		{"vscode", mCopyPath, []string{"⌥⌘C", "⌥⇧C"}},
 		{"vscode", mNextMatch, []string{"⌘D", "⌃D"}},
+		{"vscode", mQuickDoc, []string{"⌘K, ⌘I", "⌃K, ⌃I"}},
 		{"vscode", mGoToDefinition, []string{"F12", "⌃⌥B"}},
 		{"vscode", mFindUsages, []string{"⇧F12", "⌃⌥F7"}},
 		{"winlinux", mGoToDefinition, []string{"F12"}}, // not ⌃⌥B: Agents once ⌘ becomes ⌃
@@ -296,5 +305,73 @@ func TestTerminalStrokeHintsMatchSendability(t *testing.T) {
 				t.Errorf("termLabel = %q, want %q", got, tc.label)
 			}
 		})
+	}
+}
+
+// Every chord of IntelliJ IDEA's macOS keymap for the common tools runs
+// that tool in the IntelliJ preset, and reaches it in a window: the menu
+// takes the chord, or it arrives as a key (anything with ⌘ or ⌃, a key
+// that is no character). The rows are the audit of the preset against the
+// keymap; a tool Penne has not is left out here and listed in the tracker.
+func TestIntelliJChordsRunTheirTools(t *testing.T) {
+	t.Parallel()
+	s := testState(t, t.TempDir())
+	s.settings.cfg.Keymap.Preset = "intellij"
+	s.line = 16 // a window: its menus take ⌘ chords and ⌥ with a character
+	s.resolveKeys()
+	for _, tc := range []struct{ action, chord, want string }{
+		{"Go to File", "cmd+shift+o", mGoToFile},
+		{"Go to Class", "cmd+o", mGoToSymbol},
+		{"Go to Symbol", "alt+cmd+o", mGoToSymbol},
+		{"Find Action", "cmd+shift+a", mCommandPalette},
+		{"Recent Files", "cmd+e", mRecentFiles},
+		{"Recent Locations", "cmd+shift+e", mRecentLocations},
+		{"Find", "cmd+f", mFind},
+		{"Replace", "cmd+r", mReplace},
+		{"Find in Files", "cmd+shift+f", mFindInFiles},
+		{"Replace in Files", "cmd+shift+r", mReplaceInFiles},
+		{"Find Next", "cmd+g", mFindNext},
+		{"Find Previous", "cmd+shift+g", mFindPrev},
+		{"Go to Line", "cmd+l", mGoToLine},
+		{"Go to Declaration", "cmd+b", mGoToDefinition},
+		{"Go to Implementation", "alt+cmd+b", mGoToImplementation},
+		{"Find Usages", "alt+f7", mFindUsages},
+		{"Rename", "shift+f6", mRename},
+		{"Reformat Code", "alt+cmd+l", mReformat},
+		{"Optimize Imports", "ctrl+alt+o", mOptimizeImports},
+		{"Comment with Line Comment", "cmd+/", mLineComment},
+		{"Comment with Block Comment", "alt+cmd+/", mBlockComment},
+		{"Duplicate Lines", "cmd+d", mDuplicate},
+		{"Delete Line", "cmd+backspace", mDeleteLine},
+		{"Move Line Up", "alt+shift+up", mMoveLineUp},
+		{"Move Line Down", "alt+shift+down", mMoveLineDown},
+		{"Move Statement Up", "cmd+shift+up", mMoveStatementUp},
+		{"Move Statement Down", "cmd+shift+down", mMoveStatementDown},
+		{"Extend Selection", "alt+up", mExtendSelection},
+		{"Shrink Selection", "alt+down", mShrinkSelection},
+		{"Add Selection for Next Occurrence", "ctrl+g", mNextMatch},
+		{"Select All Occurrences", "ctrl+cmd+g", mSelectAllOccurrences},
+		{"Back", "cmd+[", mGoBack},
+		{"Forward", "cmd+]", mGoForward},
+		{"Terminal", "alt+f12", mToggleTerm},
+		{"Project", "cmd+1", mToggleFiles},
+		{"Settings", "cmd+,", mSettings},
+		{"Close Tab", "cmd+w", mCloseTab},
+		{"Show Context Actions", "alt+enter", mQuickFix},
+		{"Parameter Info", "cmd+p", mParameterInfo},
+		{"Quick Documentation", "f1", mQuickDoc},
+	} {
+		k, err := parseChord(tc.chord)
+		if err != nil {
+			t.Errorf("%s: %v", tc.action, err)
+			continue
+		}
+		if got := s.lookup(k, commandOf(tc.want).scope); got != tc.want {
+			t.Errorf("%s (%s) runs %q, want %s", tc.action, tc.chord, got, tc.want)
+		}
+		menu, inMenu := s.menuKey(tc.want)
+		if taken := inMenu && chordEq(menu, k); !taken && k.Key == flatte.KeyCharacter && !k.Mod.Contains(flatte.ModSuper) && !k.Mod.Contains(flatte.ModCtrl) {
+			t.Errorf("%s (%s) types a character in a window: the menu shows %v", tc.action, tc.chord, menu)
+		}
 	}
 }

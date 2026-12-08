@@ -48,7 +48,7 @@ func TestGoToLineJumpsAndGoesBack(t *testing.T) {
 	if s.activeOverlay() != overlayPrompt {
 		t.Fatalf("⌘L opened overlay %v", s.activeOverlay())
 	}
-	if hint := s.goToLineHint(); hint != "Line 1 of 7" {
+	if hint := s.promptHint(); hint != "Line 1 of 7" {
 		t.Errorf("the hint before typing = %q", hint)
 	}
 	typeText(d, "5:6")
@@ -97,8 +97,8 @@ func TestGoToLineRefusesWhatIsNoLine(t *testing.T) {
 	d.Settle()
 	typeText(d, "main")
 	d.Settle()
-	if hint := s.goToLineHint(); hint != "A line number, or line:column" {
-		t.Errorf("hint for %q = %q", s.goToLine.query.Value, hint)
+	if hint := s.promptHint(); hint != "A line number, or line:column" {
+		t.Errorf("hint for %q = %q", s.prompt.query.Value, hint)
 	}
 	d.Send(key(flatte.KeyEnter))
 	d.Settle()
@@ -132,7 +132,7 @@ func TestRecentFilesSwitchesToTheFileBefore(t *testing.T) {
 		t.Fatalf("recent files popup = %+v", n)
 	}
 	frame := frameText(d.Frame())
-	if !strings.Contains(frame, "main.go") || !strings.Contains(frame, "README.md") {
+	if !strings.Contains(frame, "RECENT FILES · 2") || !strings.Contains(frame, "main.go") || !strings.Contains(frame, "README.md") {
 		t.Errorf("the popup does not list the files:\n%s", frame)
 	}
 	d.Send(key(flatte.KeyEnter))

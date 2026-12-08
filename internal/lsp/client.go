@@ -44,6 +44,7 @@ type client struct {
 	definition                   bool     // the server offers textDocument/definition
 	implementation               bool     // the server offers textDocument/implementation
 	references                   bool     // the server offers textDocument/references
+	rename                       bool     // the server offers textDocument/rename
 	hover                        bool     // the server offers textDocument/hover
 	signatureHelp                bool     // the server offers textDocument/signatureHelp
 	formatting                   bool     // the server offers textDocument/formatting
@@ -134,6 +135,7 @@ func capabilities() protocol.ClientCapabilities {
 			CodeAction:     codeActionCapabilities(),
 			Definition:     &protocol.DefinitionClientCapabilities{DynamicRegistration: boolPointer(false), LinkSupport: boolPointer(true)},
 			Implementation: &protocol.ImplementationClientCapabilities{DynamicRegistration: boolPointer(false), LinkSupport: boolPointer(true)},
+			Rename:         &protocol.RenameClientCapabilities{DynamicRegistration: boolPointer(false), PrepareSupport: boolPointer(false)},
 			References:     &protocol.ReferenceClientCapabilities{DynamicRegistration: boolPointer(false)},
 			Hover: &protocol.HoverClientCapabilities{
 				DynamicRegistration: boolPointer(false),
@@ -175,6 +177,7 @@ func (c *client) readCapabilities(cs protocol.ServerCapabilities) {
 	}
 	c.definition = definitionServed(cs.DefinitionProvider)
 	c.implementation = implementationServed(cs.ImplementationProvider)
+	c.rename = renameServed(cs.RenameProvider)
 	c.references = referencesServed(cs.ReferencesProvider)
 	c.hover = hoverServed(cs.HoverProvider)
 	c.signatureHelp = cs.SignatureHelpProvider != nil

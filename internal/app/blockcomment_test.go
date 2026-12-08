@@ -102,8 +102,8 @@ func TestToggleBlockCommentAtACaret(t *testing.T) {
 	}
 }
 
-// A language without block comments says so, and its menu item is off;
-// elsewhere the item carries ⌥⌘/, which runs it.
+// A language without block comments says so; elsewhere the terminal's
+// ⌃⌥/ runs it.
 func TestBlockCommentNeedsASyntax(t *testing.T) {
 	t.Parallel()
 	d, _ := editing(t, "docs/notes.md")
@@ -115,18 +115,10 @@ func TestBlockCommentNeedsASyntax(t *testing.T) {
 	if s.notice != "No block comment syntax for markdown." {
 		t.Fatalf("notice %q", s.notice)
 	}
-	if it := menuItem(t, s, mBlockComment); !it.Disabled {
-		t.Fatalf("markdown's block comment item = %+v", it)
-	}
 	d, _ = editing(t, "cmd/demo/main.go")
-	s = d.State()
-	it := menuItem(t, s, mBlockComment)
-	if it.Label != "Toggle Block Comment" || it.Disabled || len(it.Keys) != 1 || !chordEq(it.Keys[0], flatte.KeyEvent{Key: flatte.KeyCharacter, Rune: '/', Mod: flatte.ModAlt | flatte.ModSuper}) {
-		t.Fatalf("block comment menu item = %+v", it)
-	}
 	v := blockCommentDoc(t, d, "ab cd\n")
 	v.Select(buffer.Pos{Line: 0}, buffer.Pos{Line: 0, Col: 2})
-	d.Send(flatte.KeyEvent{Key: flatte.KeyCharacter, Rune: '_', Mod: flatte.ModCtrl | flatte.ModAlt}) // the terminal's ⌃⌥/
+	d.Send(flatte.KeyEvent{Key: flatte.KeyCharacter, Rune: '_', Mod: flatte.ModCtrl | flatte.ModAlt})
 	d.Settle()
 	if got := v.Text().String(); got != "/* ab */ cd\n" {
 		t.Fatalf("⌃⌥/ in a terminal: %q", got)

@@ -42,6 +42,7 @@ type navigationKind uint8
 const (
 	navigationDefinitions navigationKind = iota + 1
 	navigationReferences
+	navigationImplementations
 	navigationFiles     // the recent files
 	navigationLocations // the recent locations: where the caret was, newest first
 )
@@ -82,9 +83,38 @@ type rawNavigationTarget struct {
 	character uint32
 }
 
+// placeDefinition names Go to Definition's places in a placeRequest.
+const placeDefinition = "definition"
+
+// placeRequest is a request for the places a name has: Go to
+// Definition's or Go to Implementation's.
+type placeRequest struct {
+	name, title string // "definition" and "Definition": what the notices say
+	unsupported error  // what a server that offers none answers
+	fallback    bool   // the project's symbols answer when no server can
+	ask         func(ctx context.Context, svc *languageService, q lsp.PositionQuery) ([]lsp.Location, error)
+}
+
 // Go to Definition asks the current language server, or uses the project
 // symbol index if no server is configured or available.
 func (s *State) goToDefinition(fx flatte.Effects[State]) {
+	s.goToPlaces(placeRequest{name: placeDefinition, title: "Definition", unsupported: lsp.ErrDefinitionUnsupported, fallback: true,
+		ask: func(ctx context.Context, svc *languageService, q lsp.PositionQuery) ([]lsp.Location, error) {
+			return svc.service.Definition(ctx, q)
+		}}, fx)
+}
+
+// Go to Implementation asks the current language server for the
+// implementations of the name at the caret (IntelliJ's ⌥⌘B); the
+// project's symbols have none to fall back on.
+func (s *State) goToImplementation(fx flatte.Effects[State]) {
+	s.goToPlaces(placeRequest{name: "implementation", title: "Implementation", unsupported: lsp.ErrImplementationUnsupported,
+		ask: func(ctx context.Context, svc *languageService, q lsp.PositionQuery) ([]lsp.Location, error) {
+			return svc.service.Implementation(ctx, q)
+		}}, fx)
+}
+
+func (s *State) goToPlaces(r placeRequest, fx flatte.Effects[State]) {
 	f := s.currentFile().openFile
 	if f == nil || !f.ready() || isPage(f.path) {
 		return
@@ -99,13 +129,13 @@ func (s *State) goToDefinition(fx flatte.Effects[State]) {
 	seq := s.navigationSeq
 	svc := s.servingService(f)
 	if svc == nil || s.servers.missing[f.lang] {
-		s.projectFallbackDefinition(at, word, fx)
+		s.noServerFor(r, at, word, fx)
 		return
 	}
 	version, root, rootAbs, path, pane := f.lspVersion, s.root, s.rootAbs(), f.path, s.pane
 	docVersion := f.doc.Version()
 	if version == 0 {
-		s.projectFallbackDefinition(at, word, fx)
+		s.noServerFor(r, at, word, fx)
 		return
 	}
 	uri := s.fileURI(path)
@@ -114,7 +144,7 @@ func (s *State) goToDefinition(fx flatte.Effects[State]) {
 	flatte.Latest(fx, "navigation.request", func(ctx context.Context) (navigationResult, error) {
 		ctx, cancel := context.WithTimeout(ctx, navigationTimeout)
 		defer cancel()
-		locations, err := svc.service.Definition(ctx, lsp.PositionQuery{URI: uri, Version: version, At: position})
+		locations, err := r.ask(ctx, svc, lsp.PositionQuery{URI: uri, Version: version, At: position})
 		if err != nil {
 			return navigationResult{}, err
 		}
@@ -124,33 +154,47 @@ func (s *State) goToDefinition(fx flatte.Effects[State]) {
 		if s.navigationSeq != seq || s.root != root || s.pane != pane || s.currentFile().openFile != f || s.files[path] != f || f.doc.Version() != docVersion {
 			return
 		}
-		if errors.Is(err, lsp.ErrDefinitionUnsupported) || errors.Is(err, lsp.ErrStopped) {
-			s.projectFallbackDefinition(at, word, fx)
+		if errors.Is(err, r.unsupported) || errors.Is(err, lsp.ErrStopped) {
+			s.noServerFor(r, at, word, fx)
 			return
 		}
 		if err != nil {
-			s.notice = "Go to Definition failed: " + err.Error()
+			s.notice = "Go to " + r.title + " failed: " + err.Error()
 			return
 		}
-		s.showDefinitionTargets(at, result.targets, fx)
+		s.showPlaceTargets(r.name, at, result.targets, fx)
 	})
 }
 
-func (s *State) showDefinitionTargets(at buffer.Pos, targets []navigationTarget, fx flatte.Effects[State]) {
+// noServerFor is a place request no language server can answer: the
+// project's symbols, when they can stand in.
+func (s *State) noServerFor(r placeRequest, at buffer.Pos, word string, fx flatte.Effects[State]) {
+	if r.fallback {
+		s.projectFallbackDefinition(at, word, fx)
+		return
+	}
+	s.notice = "Go to " + r.title + " needs an active language server"
+}
+
+func (s *State) showPlaceTargets(name string, at buffer.Pos, targets []navigationTarget, fx flatte.Effects[State]) {
+	kind := navigationDefinitions
+	if name != placeDefinition {
+		kind = navigationImplementations
+	}
 	switch len(targets) {
 	case 0:
-		s.notice = "No definition found"
+		s.notice = "No " + name + " found"
 	case 1:
 		s.openNavigationTarget(targets[0], fx)
 	default:
-		s.openNavigationPopup(navigationDefinitions, at, targets, len(targets), false)
+		s.openNavigationPopup(kind, at, targets, len(targets), false)
 	}
 }
 
 func (s *State) projectFallbackDefinition(at buffer.Pos, word string, fx flatte.Effects[State]) {
 	targets := s.projectDefinitionTargets(word)
 	if s.projectSymbols.ready {
-		s.showDefinitionTargets(at, targets, fx)
+		s.showPlaceTargets(placeDefinition, at, targets, fx)
 	}
 }
 
@@ -461,6 +505,10 @@ func (s *State) navigationView(frameW int, g bool) []layout.Node {
 	switch n.kind {
 	case navigationReferences:
 		name = "References"
+	case navigationImplementations:
+		name = "Implementations"
+	case navigationFiles:
+		name = "Recent files"
 	case navigationLocations:
 		name = "Recent locations"
 	}
@@ -760,4 +808,13 @@ func (s *State) navigateSteps(n int, fx flatte.Effects[State]) {
 func (s *State) closeNavigation() {
 	s.navigation = nil
 	s.navigationSeq++
+}
+
+// openGoToSymbol opens the launcher on the project's symbols, as typing
+// "#" there does: IntelliJ's ⌘O and ⌥⌘O go to a class and a symbol, and
+// Penne's symbols are both.
+func (s *State) openGoToSymbol(fx flatte.Effects[State]) {
+	s.openQuickMode(quickProjectSymbols)
+	s.quick.query.InsertText("#")
+	s.rerank(fx)
 }

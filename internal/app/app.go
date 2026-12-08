@@ -148,7 +148,8 @@ type State struct {
 	navigationSeq     uint64
 	navigationBack    []place
 	navigationForward []place
-	goToLine          goToLinePrompt
+	prompt            prompt
+	docInfo           docInfo
 	columnDrag        columnDrag
 	steps             stepQueue // selection steps and statement moves waiting on their parse
 	diagnosticHover   diagnosticHoverState
@@ -737,6 +738,9 @@ func (s *State) key(k flatte.KeyEvent, fx flatte.Effects[State]) {
 		s.recordShortcut(k, fx)
 		return
 	}
+	if s.docInfo.open && !s.is(k, mParameterInfo) && !s.is(k, mQuickDoc) {
+		s.closeDocInfo() // any other key ends the answer at the caret
+	}
 	if s.chordWait.on { // a sequence's second stroke is the sequence's
 		s.secondStroke(k, fx)
 		return
@@ -772,7 +776,7 @@ func (s *State) key(k flatte.KeyEvent, fx flatte.Effects[State]) {
 		s.navigationKey(k, fx)
 		return
 	case overlayPrompt:
-		s.goToLineKey(k, fx)
+		s.promptKey(k, fx)
 		return
 	case overlayBranches:
 		s.branchKey(k, fx)
