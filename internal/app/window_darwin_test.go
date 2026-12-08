@@ -311,7 +311,11 @@ func TestDesignReviewSnapshots(t *testing.T) {
 			return s
 		}},
 		{"files-agent", filesAgentSurface},
-		{"find-in-files", findSurface},
+		{"find-in-files", func(t *testing.T) *State {
+			s := findSurface(t)
+			s.search.opts.Case = true // an option on, as it shows in the field
+			return s
+		}},
 		{"find-window", func(t *testing.T) *State {
 			s := findSurface(t)
 			s.search, s.hideSearch, s.hideTree = searchState{}, true, false

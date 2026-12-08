@@ -335,7 +335,7 @@ func (s *State) searchPane(frameW int, g bool) layout.Node {
 			toggle(idSearchRegex, ".*", "Regular expression  ⌥⌘R", sr.opts.Regex),
 			toggle(idSearchWord, "W", "Whole words  ⌥⌘W", sr.opts.Word))),
 		line(field(idSearchReplace, &sr.repl, "Replace", "Regular expressions: $1 or ${name} for a group",
-			kit.Action{ID: idSearchReplaceAll, Icon: layout.IconCheck, Glyph: "✓", Tooltip: "Replace all  ⌘↩"}.Layout())),
+			kit.Action{ID: idSearchReplaceAll, Icon: layout.IconReplaceAll, Tooltip: "Replace all  ⌘↩"}.Layout())),
 		line(field(idSearchInclude, &sr.include, "Files to include", "Globs, comma-separated: *.go, cmd")),
 		line(field(idSearchExclude, &sr.exclude, "Files to exclude", "Globs, comma-separated: vendor, *_test.go")),
 	}}
