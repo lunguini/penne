@@ -91,3 +91,52 @@ func TestDefinitionAndReferencesUnsupported(t *testing.T) {
 		t.Fatalf("unsupported requests sent %d protocol messages", n)
 	}
 }
+
+func TestImplementationRequestAndAnswer(t *testing.T) {
+	t.Parallel()
+	fake := lsptest.New()
+	fake.Implements = true
+	otherURI := uri.File(filepath.Join(t.TempDir(), "other.go"))
+	at := protocol.Position{Line: 1, Character: 11}
+	var asked *protocol.ImplementationParams
+	fake.Implementation = func(_ context.Context, params *protocol.ImplementationParams) (protocol.DefinitionResult, error) {
+		asked = params
+		return protocol.DefinitionLinkSlice{{
+			TargetURI:            otherURI,
+			TargetRange:          protoRange(4, 0, 4, 4),
+			TargetSelectionRange: protoRange(4, 0, 4, 3),
+		}}, nil
+	}
+	service, fileURI := navigating(t, fake)
+
+	var init protocol.InitializeParams
+	decode(t, fake.WaitFor(t, "initialize", 1), &init)
+	if caps := init.Capabilities.TextDocument.Implementation; caps == nil || caps.DynamicRegistration == nil || *caps.DynamicRegistration || caps.LinkSupport == nil || !*caps.LinkSupport {
+		t.Fatalf("implementation capabilities = %+v", caps)
+	}
+
+	got, err := service.Implementation(context.Background(), PositionQuery{URI: fileURI, Version: 2, At: Position{Line: 1, Character: 11}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	fake.WaitFor(t, "textDocument/implementation", 1)
+	want := []Location{{URI: otherURI.String(), Range: Range{Start: Position{Line: 4, Character: 0}, End: Position{Line: 4, Character: 3}}}}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("Implementation = %+v, want %+v", got, want)
+	}
+	if asked == nil || asked.Position != at || string(asked.TextDocument.URI) != fileURI {
+		t.Fatalf("implementation params = %+v", asked)
+	}
+}
+
+func TestImplementationUnsupported(t *testing.T) {
+	t.Parallel()
+	fake := lsptest.New() // no implementations offered
+	service, fileURI := navigating(t, fake)
+	if _, err := service.Implementation(context.Background(), PositionQuery{URI: fileURI, Version: 2}); !errors.Is(err, ErrImplementationUnsupported) {
+		t.Fatalf("Implementation error = %v", err)
+	}
+	if n := len(fake.Messages("textDocument/implementation")); n != 0 {
+		t.Fatalf("unsupported request sent %d protocol messages", n)
+	}
+}

@@ -214,3 +214,29 @@ func TestCodeActionsOutliveTheNextMessage(t *testing.T) {
 		t.Fatalf("the first answer changed under later messages: %+v, %+v", first[0], first[1])
 	}
 }
+
+// The action kinds a query asks for go in the request's context, and are
+// left out when it asks for none.
+func TestCodeActionsOnlyKinds(t *testing.T) {
+	t.Parallel()
+	fake := lsptest.New()
+	var asked *protocol.CodeActionParams
+	fake.CodeActions = func(_ context.Context, params *protocol.CodeActionParams) ([]protocol.CommandOrCodeAction, error) {
+		asked = params
+		return nil, nil
+	}
+	service, fileURI := completing(t, fake)
+	if _, err := service.CodeActions(context.Background(), CodeActionQuery{URI: fileURI, Version: 1, Only: []string{"quickfix", "refactor.extract"}}); err != nil {
+		t.Fatal(err)
+	}
+	if asked == nil || !reflect.DeepEqual(asked.Context.Only, []protocol.CodeActionKind{"quickfix", "refactor.extract"}) {
+		t.Fatalf("only kinds = %+v", asked)
+	}
+	asked = nil
+	if _, err := service.CodeActions(context.Background(), CodeActionQuery{URI: fileURI, Version: 1}); err != nil {
+		t.Fatal(err)
+	}
+	if asked == nil || len(asked.Context.Only) != 0 {
+		t.Fatalf("kinds asked for none: %+v", asked)
+	}
+}

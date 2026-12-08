@@ -42,7 +42,11 @@ type client struct {
 	completion                   bool     // the server offers completion
 	triggers                     []string // the characters it says start a completion
 	definition                   bool     // the server offers textDocument/definition
+	implementation               bool     // the server offers textDocument/implementation
 	references                   bool     // the server offers textDocument/references
+	hover                        bool     // the server offers textDocument/hover
+	signatureHelp                bool     // the server offers textDocument/signatureHelp
+	formatting                   bool     // the server offers textDocument/formatting
 	settings                     []byte   // its configuration as JSON, when it asks (nil: nothing set)
 	codeActions                  bool     // the server offers code actions
 	resolvesActions              bool     // and fills in their edits on codeAction/resolve
@@ -91,7 +95,9 @@ func (c *client) initialize(ctx context.Context) error {
 // version, semantic tokens for full documents and ranges, completion
 // (completionCapabilities), code actions and the edits and commands they
 // make (codeActionCapabilities, workspaceEditCapabilities), definitions,
-// references, and UTF-16 positions (the only encoding it converts).
+// implementations, references, hover (markdown or plain text), signature
+// help (with label offsets and a request context), formatting, and UTF-16
+// positions (the only encoding it converts).
 func capabilities() protocol.ClientCapabilities {
 	cs := protocol.ClientCapabilities{
 		Workspace: &protocol.WorkspaceClientCapabilities{
@@ -124,10 +130,24 @@ func capabilities() protocol.ClientCapabilities {
 				MultilineTokenSupport:   boolPointer(false),
 				AugmentsSyntaxTokens:    boolPointer(true),
 			},
-			Completion: completionCapabilities(),
-			CodeAction: codeActionCapabilities(),
-			Definition: &protocol.DefinitionClientCapabilities{DynamicRegistration: boolPointer(false), LinkSupport: boolPointer(true)},
-			References: &protocol.ReferenceClientCapabilities{DynamicRegistration: boolPointer(false)},
+			Completion:     completionCapabilities(),
+			CodeAction:     codeActionCapabilities(),
+			Definition:     &protocol.DefinitionClientCapabilities{DynamicRegistration: boolPointer(false), LinkSupport: boolPointer(true)},
+			Implementation: &protocol.ImplementationClientCapabilities{DynamicRegistration: boolPointer(false), LinkSupport: boolPointer(true)},
+			References:     &protocol.ReferenceClientCapabilities{DynamicRegistration: boolPointer(false)},
+			Hover: &protocol.HoverClientCapabilities{
+				DynamicRegistration: boolPointer(false),
+				ContentFormat:       []protocol.MarkupKind{protocol.MarkupKindMarkdown, protocol.MarkupKindPlainText},
+			},
+			SignatureHelp: &protocol.SignatureHelpClientCapabilities{
+				DynamicRegistration: boolPointer(false),
+				SignatureInformation: &protocol.ClientSignatureInformationOptions{
+					DocumentationFormat:  []protocol.MarkupKind{protocol.MarkupKindMarkdown, protocol.MarkupKindPlainText},
+					ParameterInformation: &protocol.ClientSignatureParameterInformationOptions{LabelOffsetSupport: boolPointer(true)},
+				},
+				ContextSupport: boolPointer(true),
+			},
+			Formatting: &protocol.DocumentFormattingClientCapabilities{DynamicRegistration: boolPointer(false)},
 		},
 		General: &protocol.GeneralClientCapabilities{
 			PositionEncodings: []protocol.PositionEncodingKind{protocol.PositionEncodingKindUTF16},
@@ -141,7 +161,8 @@ func boolPointer(value bool) *bool { return &value }
 
 // readCapabilities keeps what the rest of the client depends on: how
 // documents sync, the semantic-token legend (and whether ranges are
-// served), and whether it offers completion, definitions and references.
+// served), and whether it offers completion, definitions, implementations,
+// references, hover, signature help and formatting.
 func (c *client) readCapabilities(cs protocol.ServerCapabilities) {
 	if sync, ok := cs.TextDocumentSync.(*protocol.TextDocumentSyncOptions); ok && sync.Change != nil {
 		c.incremental = *sync.Change == protocol.TextDocumentSyncKindIncremental
@@ -153,7 +174,11 @@ func (c *client) readCapabilities(cs protocol.ServerCapabilities) {
 		c.completion, c.triggers = true, append([]string(nil), p.TriggerCharacters...)
 	}
 	c.definition = definitionServed(cs.DefinitionProvider)
+	c.implementation = implementationServed(cs.ImplementationProvider)
 	c.references = referencesServed(cs.ReferencesProvider)
+	c.hover = hoverServed(cs.HoverProvider)
+	c.signatureHelp = cs.SignatureHelpProvider != nil
+	c.formatting = formattingServed(cs.DocumentFormattingProvider)
 	switch p := cs.SemanticTokensProvider.(type) {
 	case *protocol.SemanticTokensOptions:
 		c.legend, c.tokens = p.Legend, rangeServed(p.Range)

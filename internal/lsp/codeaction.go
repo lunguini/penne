@@ -26,6 +26,7 @@ type CodeActionQuery struct {
 	Version     int32
 	Range       Range
 	Diagnostics []Diagnostic
+	Only        []string // the action kinds the server should return (LSP CodeActionContext.Only)
 }
 
 // FileEdit is the edits a workspace edit makes to one document, in that
@@ -93,10 +94,17 @@ func (s *Service) CodeActions(ctx context.Context, q CodeActionQuery) ([]CodeAct
 	for _, d := range q.Diagnostics {
 		diags = append(diags, d.wire())
 	}
+	var only []protocol.CodeActionKind
+	if len(q.Only) > 0 {
+		only = make([]protocol.CodeActionKind, len(q.Only))
+		for i, kind := range q.Only {
+			only[i] = protocol.CodeActionKind(kind)
+		}
+	}
 	result, err := c.codeActionRequest(ctx, &protocol.CodeActionParams{
 		TextDocument: c.identifier(q.URI),
 		Range:        protocolRange(q.Range),
-		Context:      protocol.CodeActionContext{Diagnostics: diags, TriggerKind: protocol.CodeActionTriggerKindInvoked},
+		Context:      protocol.CodeActionContext{Diagnostics: diags, Only: only, TriggerKind: protocol.CodeActionTriggerKindInvoked},
 	})
 	if err != nil {
 		return nil, err

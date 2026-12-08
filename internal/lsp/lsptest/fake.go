@@ -2,8 +2,9 @@
 // LSP over in-memory pipes (no process), records what it is told, answers
 // initialize like a Go server, publishes diagnostics for every document it
 // is opened or changed to, serves semantic tokens for ranges, and answers
-// completion, code-action, definition and references requests (and runs
-// commands). A test configures it before the client starts and reads its record after.
+// completion, code-action, definition, implementation, references, hover,
+// signature-help and formatting requests (and runs commands). A test
+// configures it before the client starts and reads its record after.
 package lsptest
 
 import (
@@ -64,6 +65,17 @@ type Server struct {
 	ReferencesEnabled bool
 	Definition        func(ctx context.Context, params *protocol.DefinitionParams) (protocol.DefinitionResult, error)
 	References        func(ctx context.Context, params *protocol.ReferenceParams) ([]protocol.Location, error)
+	// Implements, Formats, Hovers and SignatureHelps are whether the server
+	// advertises those requests (default false). The callbacks answer them
+	// when set.
+	Implements     bool
+	Formats        bool
+	Hovers         bool
+	SignatureHelps bool
+	Implementation func(ctx context.Context, params *protocol.ImplementationParams) (protocol.DefinitionResult, error)
+	Formatting     func(ctx context.Context, params *protocol.DocumentFormattingParams) ([]protocol.TextEdit, error)
+	Hover          func(ctx context.Context, params *protocol.HoverParams) (*protocol.Hover, error)
+	SignatureHelp  func(ctx context.Context, params *protocol.SignatureHelpParams) (*protocol.SignatureHelp, error)
 
 	mu       sync.Mutex
 	messages []Message
@@ -82,8 +94,9 @@ type session struct {
 }
 
 // New returns a server that takes incremental changes, serves range tokens
-// with gopls's legend, offers completion, definitions and references, and
-// reports one error per document.
+// with gopls's legend, offers completion, definitions and references (but no
+// implementations, hover, signature help or formatting: set their fields to
+// offer them), and reports one error per document.
 func New() *Server {
 	return &Server{
 		Incremental:        true,
@@ -229,6 +242,10 @@ func (h *handler) Initialize(_ context.Context, params *protocol.InitializeParam
 	if h.s.CodeActions != nil {
 		actions = &protocol.CodeActionOptions{ResolveProvider: boolPointer(h.s.Resolve != nil)}
 	}
+	var signatureHelp *protocol.SignatureHelpOptions
+	if h.s.SignatureHelps {
+		signatureHelp = &protocol.SignatureHelpOptions{}
+	}
 	return &protocol.InitializeResult{
 		Capabilities: protocol.ServerCapabilities{
 			TextDocumentSync: &protocol.TextDocumentSyncOptions{
@@ -241,11 +258,15 @@ func (h *handler) Initialize(_ context.Context, params *protocol.InitializeParam
 				Range:  protocol.Boolean(h.s.RangeTokens),
 				Full:   protocol.Boolean(true),
 			},
-			CompletionProvider:     completion,
-			CodeActionProvider:     actions,
-			ExecuteCommandProvider: protocol.ExecuteCommandOptions{Commands: []string{"lsptest.fix"}},
-			DefinitionProvider:     protocol.Boolean(h.s.Defines),
-			ReferencesProvider:     protocol.Boolean(h.s.ReferencesEnabled),
+			CompletionProvider:         completion,
+			CodeActionProvider:         actions,
+			ExecuteCommandProvider:     protocol.ExecuteCommandOptions{Commands: []string{"lsptest.fix"}},
+			DefinitionProvider:         protocol.Boolean(h.s.Defines),
+			ImplementationProvider:     protocol.Boolean(h.s.Implements),
+			ReferencesProvider:         protocol.Boolean(h.s.ReferencesEnabled),
+			HoverProvider:              protocol.Boolean(h.s.Hovers),
+			SignatureHelpProvider:      signatureHelp,
+			DocumentFormattingProvider: protocol.Boolean(h.s.Formats),
 		},
 		ServerInfo: protocol.ServerInfo{Name: "lsptest"},
 	}, nil
@@ -344,6 +365,50 @@ func (h *handler) References(ctx context.Context, params *protocol.ReferencePara
 		return h.s.References(ctx, params)
 	}
 	return []protocol.Location{}, nil
+}
+
+func (h *handler) Implementation(ctx context.Context, params *protocol.ImplementationParams) (protocol.DefinitionResult, error) {
+	h.s.record("textDocument/implementation", mustMarshal(params))
+	if !h.s.Implements {
+		return nil, jsonrpc2.ErrMethodNotFound
+	}
+	if h.s.Implementation != nil {
+		return h.s.Implementation(ctx, params)
+	}
+	return protocol.LocationSlice{}, nil
+}
+
+func (h *handler) Formatting(ctx context.Context, params *protocol.DocumentFormattingParams) ([]protocol.TextEdit, error) {
+	h.s.record("textDocument/formatting", mustMarshal(params))
+	if !h.s.Formats {
+		return nil, jsonrpc2.ErrMethodNotFound
+	}
+	if h.s.Formatting != nil {
+		return h.s.Formatting(ctx, params)
+	}
+	return []protocol.TextEdit{}, nil
+}
+
+func (h *handler) Hover(ctx context.Context, params *protocol.HoverParams) (*protocol.Hover, error) {
+	h.s.record("textDocument/hover", mustMarshal(params))
+	if !h.s.Hovers {
+		return nil, jsonrpc2.ErrMethodNotFound
+	}
+	if h.s.Hover != nil {
+		return h.s.Hover(ctx, params)
+	}
+	return &protocol.Hover{Contents: protocol.String("lsptest")}, nil
+}
+
+func (h *handler) SignatureHelp(ctx context.Context, params *protocol.SignatureHelpParams) (*protocol.SignatureHelp, error) {
+	h.s.record("textDocument/signatureHelp", mustMarshal(params))
+	if !h.s.SignatureHelps {
+		return nil, jsonrpc2.ErrMethodNotFound
+	}
+	if h.s.SignatureHelp != nil {
+		return h.s.SignatureHelp(ctx, params)
+	}
+	return &protocol.SignatureHelp{Signatures: []protocol.SignatureInformation{{Label: "f()"}}}, nil
 }
 
 func (h *handler) Shutdown(_ context.Context) error {

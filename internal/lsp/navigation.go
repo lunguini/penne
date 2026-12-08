@@ -8,8 +8,9 @@ import (
 )
 
 var (
-	ErrDefinitionUnsupported = errors.New("language server does not offer definition")
-	ErrReferencesUnsupported = errors.New("language server does not offer references")
+	ErrDefinitionUnsupported     = errors.New("language server does not offer definition")
+	ErrImplementationUnsupported = errors.New("language server does not offer implementation")
+	ErrReferencesUnsupported     = errors.New("language server does not offer references")
 )
 
 // PositionQuery asks about a symbol in a document version the server has
@@ -43,6 +44,17 @@ func (s *Service) Definition(ctx context.Context, q PositionQuery) ([]Location, 
 	return c.definitionRequest(ctx, q)
 }
 
+// Implementation asks the server for the implementations of the symbol at
+// q.At after q.Version of q.URI has synced. It accepts both Locations and
+// DefinitionLinks, like Definition.
+func (s *Service) Implementation(ctx context.Context, q PositionQuery) ([]Location, error) {
+	c, err := s.whenSynced(ctx, q.URI, q.Version)
+	if err != nil {
+		return nil, err
+	}
+	return c.implementationRequest(ctx, q)
+}
+
 // References asks the server for the references at q.At after q.Version of
 // q.URI has synced.
 func (s *Service) References(ctx context.Context, q ReferenceQuery) ([]Location, error) {
@@ -60,6 +72,23 @@ func (c *client) definitionRequest(ctx context.Context, q PositionQuery) ([]Loca
 	ctx, cancel := context.WithTimeout(ctx, requestTimeout)
 	defer cancel()
 	result, err := c.server.Definition(ctx, &protocol.DefinitionParams{
+		TextDocumentPositionParams: protocol.TextDocumentPositionParams{
+			TextDocument: c.identifier(q.URI), Position: protocolPosition(q.At),
+		},
+	})
+	if err != nil {
+		return nil, err
+	}
+	return definitionLocations(result), nil
+}
+
+func (c *client) implementationRequest(ctx context.Context, q PositionQuery) ([]Location, error) {
+	if !c.implementation {
+		return nil, ErrImplementationUnsupported
+	}
+	ctx, cancel := context.WithTimeout(ctx, requestTimeout)
+	defer cancel()
+	result, err := c.server.Implementation(ctx, &protocol.ImplementationParams{
 		TextDocumentPositionParams: protocol.TextDocumentPositionParams{
 			TextDocument: c.identifier(q.URI), Position: protocolPosition(q.At),
 		},
@@ -127,6 +156,18 @@ func definitionServed(value protocol.DefinitionProvider) bool {
 	case protocol.Boolean:
 		return bool(provider)
 	case *protocol.DefinitionOptions:
+		return provider != nil
+	}
+	return false
+}
+
+func implementationServed(value protocol.ImplementationProvider) bool {
+	switch provider := value.(type) {
+	case protocol.Boolean:
+		return bool(provider)
+	case *protocol.ImplementationOptions:
+		return provider != nil
+	case *protocol.ImplementationRegistrationOptions:
 		return provider != nil
 	}
 	return false
