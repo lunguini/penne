@@ -414,7 +414,7 @@ func (s *State) agentRow(sess *agent.Session, g bool) layout.Node {
 		head = append(head, chip)
 	case sess.Zmx != "" && !ended && s.zmxProgram() != "":
 		markID.W, markID.Tooltip = layout.Points(16), "Attach the zmx session "+sess.Zmx+" in a terminal"
-		head = append(head, layout.Icon{NodeBase: markID, Name: layout.IconTerminal, Text: ">_", Style: subtle}) // not codex's "›"
+		head = append(head, layout.Icon{NodeBase: markID, Name: layout.IconTerminal, Text: ">_", Style: subtle}) // a terminal, as kit spells IconTerminal
 	}
 	head = append(head, name)
 	if s.agents.renaming != sess.ID {
@@ -606,7 +606,7 @@ var agentMarks = map[agent.Kind]struct {
 	glyph string
 }{
 	agent.Claude: {layout.IconAsterisk, "✻"},
-	agent.Codex:  {layout.IconChevronRight, "›"}, // its prompt; IconTerminal is a row's "attach the zmx session"
+	agent.Codex:  {layout.IconHexagon, "⬡"}, // no arrow (it read as a disclosure), and not IconTerminal: a row's "attach the zmx session"
 	agent.Gemini: {layout.IconBraces, "◇"},
 }
 

@@ -113,7 +113,7 @@ func TestOtherAgentsSessionsShow(t *testing.T) {
 		t.Fatalf("states %v %v", s.agents.sessions["x1"].State, s.agents.sessions["g1"].State)
 	}
 	text := frameText(d.Frame())
-	for _, want := range []string{"tidy the claude docs", "port the lexer to codex", "explain the gemini build", "✻ claude  › codex  ◇ gemini"} {
+	for _, want := range []string{"tidy the claude docs", "port the lexer to codex", "explain the gemini build", "✻ claude  ⬡ codex  ◇ gemini"} {
 		if !strings.Contains(text, want) {
 			t.Fatalf("lacks %q:\n%s", want, text)
 		}
@@ -159,6 +159,14 @@ func TestAgentMarksMeanOneThing(t *testing.T) {
 			t.Errorf("%s's glyph %q is %q's too", k, m.glyph, other)
 		}
 		icons[m.icon], glyphs[m.glyph] = k, k
+		switch m.icon { // a mark, not a direction: an arrow reads as a disclosure beside a row's actions
+		case layout.IconChevronRight, layout.IconChevronLeft, layout.IconChevronUp, layout.IconChevronDown,
+			layout.IconArrowRight, layout.IconArrowLeft, layout.IconArrowUp, layout.IconArrowDown, layout.IconPlay:
+			t.Errorf("%s's mark is an arrow", k)
+		}
+		if strings.ContainsAny(m.glyph, "›>▶→") {
+			t.Errorf("%s's glyph %q is an arrow", k, m.glyph)
+		}
 	}
 }
 
