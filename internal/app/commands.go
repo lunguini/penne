@@ -14,84 +14,99 @@ import (
 // Command IDs: a menu item's, which a context menu, a toolbar button or a
 // shortcut may share.
 const (
-	mGoToFile          = "file.goto"
-	mCommandPalette    = "app.commandPalette"
-	mOpen              = "file.open"
-	mOpenFolder        = "file.openFolder"
-	mAddFolder         = "file.addFolder"
-	mSave              = "file.save"
-	mSaveAll           = "file.saveAll"
-	mUndo              = "edit.undo"
-	mRedo              = "edit.redo"
-	mCut               = "edit.cut"
-	mCopy              = "edit.copy"
-	mPaste             = "edit.paste"
-	mSelectAll         = "edit.selectAll"
-	mLineComment       = "edit.lineComment"
-	mFind              = "edit.find"
-	mFindInFiles       = "edit.findInFiles"
-	mReplaceInFiles    = "edit.replaceInFiles"
-	mFindFiles         = "edit.findFiles"
-	mSearchPane        = "view.searchPane"
-	mReplace           = "edit.replace"
-	mFindNext          = "edit.findNext"
-	mFindPrev          = "edit.findPrev"
-	mGoToDefinition    = "edit.goToDefinition"
-	mFindUsages        = "edit.findUsages"
-	mGoBack            = "edit.goBack"
-	mNextMatch         = "edit.addNext"
-	mSuggest           = "edit.suggest"
-	mQuickFix          = "edit.quickFix"
-	mFold              = "edit.fold"
-	mUnfold            = "edit.unfold"
-	mFoldAll           = "edit.foldAll"
-	mUnfoldAll         = "edit.unfoldAll"
-	mCopyPath          = "edit.copyPath"
-	mToggleFiles       = "view.files"
-	mToggleAgents      = "view.agents"
-	mToggleOutline     = "view.outline"
-	mToggleTerm        = "view.terminal"
-	mTerminalFocus     = "view.terminalFocus"
-	mLanguage          = "view.language"
-	mSoftWrap          = "view.softWrap"
-	mMarkdownPreview   = "view.markdownPreview"
-	mZoomIn            = "view.zoomIn"
-	mZoomOut           = "view.zoomOut"
-	mZoomReset         = "view.zoomReset"
-	mNewTerm           = "term.new"
-	mClearTerm         = "term.clear"
-	mNextTerm          = "term.next"
-	mPrevTerm          = "term.prev"
-	mCloseTerminal     = "term.close"
-	mHideTerm          = "term.hide"
-	mShowHiddenTerms   = "term.showHidden"
-	mCloseTab          = "file.closeTab"
-	mSplit             = "view.split"
-	mSplitDown         = "view.splitDown"
-	mSplitLeft         = "view.splitLeft"
-	mSplitUp           = "view.splitUp"
-	mConnectClaude     = "agents.connect"
-	mSettings          = "file.settings"
-	mKeyboardShortcuts = "file.keyboardShortcuts"
-	mNewAgent          = "agents.new"
-	mDisconnect        = "agents.disconnect"
-	mConnectCodex      = "agents.connect.codex"
-	mConnectGemini     = "agents.connect.gemini"
-	mRenameAgent       = "agents.rename"
-	mNextTab           = "view.nextTab"
-	mPrevTab           = "view.prevTab"
-	mShowChanges       = "review.changes"
-	mChangedFiles      = "review.files"
-	mSemanticDiff      = "review.semantic"
-	mNextChange        = "review.next"
-	mPrevChange        = "review.prev"
-	mBranches          = "view.branches"
-	mQuit              = "app.quit"
-	mReportIssue       = "help.reportIssue"
-	mPane1             = "view.pane1"
-	mPane2             = "view.pane2"
-	mPane3             = "view.pane3"
-	mPane4             = "view.pane4"
+	mGoToFile             = "file.goto"
+	mGoToSymbol           = "file.gotoSymbol"
+	mGoToLine             = "file.gotoLine"
+	mRecentFiles          = "file.recent"
+	mRecentLocations      = "file.recentLocations"
+	mCommandPalette       = "app.commandPalette"
+	mOpen                 = "file.open"
+	mOpenFolder           = "file.openFolder"
+	mAddFolder            = "file.addFolder"
+	mSave                 = "file.save"
+	mSaveAll              = "file.saveAll"
+	mUndo                 = "edit.undo"
+	mRedo                 = "edit.redo"
+	mCut                  = "edit.cut"
+	mCopy                 = "edit.copy"
+	mPaste                = "edit.paste"
+	mSelectAll            = "edit.selectAll"
+	mLineComment          = "edit.lineComment"
+	mBlockComment         = "edit.blockComment"
+	mDuplicate            = "edit.duplicate"
+	mDeleteLine           = "edit.deleteLine"
+	mMoveLineUp           = "edit.moveLineUp"
+	mMoveLineDown         = "edit.moveLineDown"
+	mSelectAllOccurrences = "edit.selectAllOccurrences"
+	mExtendSelection      = "edit.selectExtend"
+	mShrinkSelection      = "edit.selectShrink"
+	mMoveStatementUp      = "edit.moveStatementUp"
+	mMoveStatementDown    = "edit.moveStatementDown"
+	mFind                 = "edit.find"
+	mFindInFiles          = "edit.findInFiles"
+	mReplaceInFiles       = "edit.replaceInFiles"
+	mFindFiles            = "edit.findFiles"
+	mSearchPane           = "view.searchPane"
+	mReplace              = "edit.replace"
+	mFindNext             = "edit.findNext"
+	mFindPrev             = "edit.findPrev"
+	mGoToDefinition       = "edit.goToDefinition"
+	mFindUsages           = "edit.findUsages"
+	mGoBack               = "edit.goBack"
+	mGoForward            = "edit.goForward"
+	mNextMatch            = "edit.addNext"
+	mSuggest              = "edit.suggest"
+	mQuickFix             = "edit.quickFix"
+	mFold                 = "edit.fold"
+	mUnfold               = "edit.unfold"
+	mFoldAll              = "edit.foldAll"
+	mUnfoldAll            = "edit.unfoldAll"
+	mCopyPath             = "edit.copyPath"
+	mToggleFiles          = "view.files"
+	mToggleAgents         = "view.agents"
+	mToggleOutline        = "view.outline"
+	mToggleTerm           = "view.terminal"
+	mTerminalFocus        = "view.terminalFocus"
+	mLanguage             = "view.language"
+	mSoftWrap             = "view.softWrap"
+	mMarkdownPreview      = "view.markdownPreview"
+	mZoomIn               = "view.zoomIn"
+	mZoomOut              = "view.zoomOut"
+	mZoomReset            = "view.zoomReset"
+	mNewTerm              = "term.new"
+	mClearTerm            = "term.clear"
+	mNextTerm             = "term.next"
+	mPrevTerm             = "term.prev"
+	mCloseTerminal        = "term.close"
+	mHideTerm             = "term.hide"
+	mShowHiddenTerms      = "term.showHidden"
+	mCloseTab             = "file.closeTab"
+	mSplit                = "view.split"
+	mSplitDown            = "view.splitDown"
+	mSplitLeft            = "view.splitLeft"
+	mSplitUp              = "view.splitUp"
+	mConnectClaude        = "agents.connect"
+	mSettings             = "file.settings"
+	mKeyboardShortcuts    = "file.keyboardShortcuts"
+	mNewAgent             = "agents.new"
+	mDisconnect           = "agents.disconnect"
+	mConnectCodex         = "agents.connect.codex"
+	mConnectGemini        = "agents.connect.gemini"
+	mRenameAgent          = "agents.rename"
+	mNextTab              = "view.nextTab"
+	mPrevTab              = "view.prevTab"
+	mShowChanges          = "review.changes"
+	mChangedFiles         = "review.files"
+	mSemanticDiff         = "review.semantic"
+	mNextChange           = "review.next"
+	mPrevChange           = "review.prev"
+	mBranches             = "view.branches"
+	mQuit                 = "app.quit"
+	mReportIssue          = "help.reportIssue"
+	mPane1                = "view.pane1"
+	mPane2                = "view.pane2"
+	mPane3                = "view.pane3"
+	mPane4                = "view.pane4"
 )
 
 // scope is where a command's chords are keys the dispatcher takes (a menu
@@ -118,6 +133,10 @@ type command struct {
 // the first that can act where it was pressed.
 var commands = []command{
 	{id: mGoToFile, label: "Go to File…", keys: []string{"cmd+p", "ctrl+p"}},
+	{id: mGoToSymbol, label: "Go to Symbol…"},
+	{id: mGoToLine, label: "Go to Line…", keys: []string{"cmd+l", "alt+l"}},
+	{id: mRecentFiles, label: "Recent Files…"},
+	{id: mRecentLocations, label: "Recent Locations…"},
 	{id: mCommandPalette, label: "Command Palette", keys: []string{"cmd+shift+p", "alt+shift+p", "ctrl+shift+p"}},
 	{id: mOpen, label: "Open…", keys: []string{"cmd+o", "ctrl+o"}},
 	{id: mOpenFolder, label: "Open Folder…", keys: []string{"cmd+shift+o", "alt+shift+o", "ctrl+shift+o"}},
@@ -137,6 +156,16 @@ var commands = []command{
 	{id: mSelectAll, label: "Select All", keys: []string{"cmd+a", "ctrl+a"}},
 	// The TUI decodes Ctrl+/ (US, 0x1f) as Ctrl+_.
 	{id: mLineComment, label: "Toggle Line Comment", keys: []string{"cmd+/", "ctrl+_"}, scope: inEditor},
+	{id: mBlockComment, label: "Toggle Block Comment", keys: []string{"alt+cmd+/", "ctrl+alt+_"}, scope: inEditor},
+	{id: mDuplicate, label: "Duplicate Line or Selection", keys: []string{"alt+shift+down"}, scope: inEditor},
+	{id: mDeleteLine, label: "Delete Line", keys: []string{"cmd+shift+k", "alt+shift+k"}, scope: inEditor},
+	{id: mMoveLineUp, label: "Move Line Up", keys: []string{"alt+up"}, scope: inEditor},
+	{id: mMoveLineDown, label: "Move Line Down", keys: []string{"alt+down"}, scope: inEditor},
+	{id: mSelectAllOccurrences, label: "Select All Occurrences", scope: inEditor},
+	{id: mExtendSelection, label: "Extend Selection", scope: inEditor},
+	{id: mShrinkSelection, label: "Shrink Selection", scope: inEditor},
+	{id: mMoveStatementUp, label: "Move Statement Up", scope: inEditor},
+	{id: mMoveStatementDown, label: "Move Statement Down", scope: inEditor},
 	{id: mFind, label: "Find…", keys: []string{"cmd+f", "ctrl+f"}},
 	{id: mReplace, label: "Replace…", keys: []string{"cmd+alt+f", "ctrl+alt+f"}},
 	{id: mFindInFiles, label: "Find in Files…", keys: []string{"cmd+shift+f", "alt+shift+f", "ctrl+shift+f"}},
@@ -148,6 +177,7 @@ var commands = []command{
 	{id: mGoToDefinition, label: "Go to Definition", keys: []string{"cmd+b", "ctrl+alt+b"}, scope: inEditor},
 	{id: mFindUsages, label: "Find Usages", keys: []string{"cmd+alt+f7", "alt+f7", "ctrl+alt+f7"}, scope: inEditor},
 	{id: mGoBack, label: "Go Back", keys: []string{"cmd+[", "ctrl+-"}, scope: inEditor},
+	{id: mGoForward, label: "Go Forward", scope: inEditor},
 	{id: mNextMatch, label: "Add Next Occurrence", keys: []string{"alt+j"}},
 	{id: mSuggest, label: "Trigger Suggestion", keys: []string{"ctrl+space"}, scope: inEditor},
 	{id: mQuickFix, label: "Show Quick Fixes", keys: []string{"alt+enter"}, scope: inEditor},
@@ -263,29 +293,50 @@ type preset struct {
 // presets are the keymaps to choose from, in the Settings page's order.
 var presets = []preset{
 	{id: "", label: "Penne"},
-	// IntelliJ IDEA's macOS keymap: ⇧⌘A finds an action, ⇧⌘O a file, ⌘R
-	// replaces, ⌃G adds the next occurrence, ⇧⌘C copies the path, ⌘D shows
-	// the diff, ⌃⌥⇧↓ and ⌃⌥⇧↑ (F7 and ⇧F7 in a diff) step between
-	// changes, ⌘1, ⌘7, ⌘9 and ⌥F12 are the files, the structure, the
-	// changes and the terminal.
+	// IntelliJ IDEA's macOS keymap: ⇧⌘A finds an action, ⇧⌘O a file, ⌘O
+	// a class, ⌥⌘O a symbol, ⌘L a line, ⌘E the recent files and ⇧⌘E the
+	// recent locations, ⌘R replaces, ⌃G adds the next occurrence, ⇧⌘C
+	// copies the path, ⌘D duplicates the line and ⌥D shows the diff,
+	// ⌘⌫ deletes the line, ⌥⇧↑ and ⌥⇧↓ move it, ⌃⌘G selects every
+	// occurrence, ⌃⌥⇧↓ and ⌃⌥⇧↑ (F7 and ⇧F7 in a diff) step between
+	// changes, ⌘[ and ⌘] go back and forward, ⌘1, ⌘7, ⌘9 and ⌥F12 are the
+	// files, the structure, the changes and the terminal.
 	{id: "intellij", label: "IntelliJ IDEA (macOS)", chords: map[string][]string{
 		mCommandPalette: {"cmd+shift+a", "alt+shift+a", "ctrl+shift+a"},
 		mReplace:        {"cmd+r", "ctrl+r"},
 		mReplaceInFiles: {"cmd+shift+r", "alt+shift+r", "ctrl+shift+r"},
 		mGoToFile:       {"cmd+shift+o", "alt+shift+o", "ctrl+shift+o"},
-		mOpenFolder:     {"cmd+alt+o", "ctrl+alt+o"},
-		mFindNext:       {"cmd+g", "f3"}, // ⌃G adds the next occurrence
-		mNextMatch:      {"ctrl+g"},
-		mCopyPath:       {"cmd+shift+c", "alt+shift+c"},
-		mGoToDefinition: {"cmd+b", "ctrl+alt+b"},
-		mFindUsages:     {"alt+f7", "ctrl+alt+f7"},
-		mToggleFiles:    {"cmd+1", "alt+1"}, // IntelliJ on Linux: Alt+1, Alt+9
-		mPane1:          {},
-		mChangedFiles:   {"cmd+9", "alt+9"},
-		mNextChange:     {"ctrl+alt+shift+down", "f7"},
-		mPrevChange:     {"ctrl+alt+shift+up", "shift+f7"},
-		mToggleTerm:     {"alt+f12"},
-		mShowChanges:    {"cmd+d", "alt+d", "ctrl+d"},
+		// ⌘O goes to a class and ⌥⌘O to a symbol there; Penne's Open… and
+		// Open Folder… have no IntelliJ chord, so they keep a chord of
+		// their own.
+		mGoToSymbol:           {"cmd+o", "alt+cmd+o", "alt+shift+s"},
+		mOpen:                 {"ctrl+o"},
+		mOpenFolder:           {"cmd+alt+shift+o", "alt+o"},
+		mRecentFiles:          {"cmd+e", "alt+e"},
+		mRecentLocations:      {"cmd+shift+e", "alt+shift+e"},
+		mFindNext:             {"cmd+g", "f3"}, // ⌃G adds the next occurrence
+		mDuplicate:            {"cmd+d", "ctrl+d"},
+		mDeleteLine:           {"cmd+backspace", "alt+shift+k"},
+		mMoveLineUp:           {"alt+shift+up"},
+		mMoveLineDown:         {"alt+shift+down"},
+		mSelectAllOccurrences: {"ctrl+cmd+g", "alt+shift+g"},
+		mExtendSelection:      {"alt+up"},
+		mShrinkSelection:      {"alt+down"},
+		mMoveStatementUp:      {"cmd+shift+up", "ctrl+shift+up"},
+		mMoveStatementDown:    {"cmd+shift+down", "ctrl+shift+down"},
+		mNextMatch:            {"ctrl+g"},
+		mCopyPath:             {"cmd+shift+c", "alt+shift+c"},
+		mGoToDefinition:       {"cmd+b", "ctrl+alt+b"},
+		mFindUsages:           {"alt+f7", "ctrl+alt+f7"},
+		mToggleFiles:          {"cmd+1", "alt+1"}, // IntelliJ on Linux: Alt+1, Alt+9
+		mPane1:                {},
+		mChangedFiles:         {"cmd+9", "alt+9"},
+		mNextChange:           {"ctrl+alt+shift+down", "f7"},
+		mPrevChange:           {"ctrl+alt+shift+up", "shift+f7"},
+		mToggleTerm:           {"alt+f12"},
+		mGoForward:            {"cmd+]", "alt+]"}, // ⌘[ and ⌘] go back and forward; the next terminal keeps ⌥.
+		mNextTerm:             {"alt+."},
+		mShowChanges:          {"alt+d"}, // ⌘D duplicates the line, as it does in IntelliJ's editor
 		// IntelliJ collapses and expands with ⌘- and ⌘= (⇧ for all), but
 		// the user asked for ⌘+ and ⌘- to zoom the text in every keymap:
 		// folding keeps Penne's ⌥⌘[ and ⌥⌘], and all of it adds ⇧ (free

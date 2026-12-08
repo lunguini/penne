@@ -111,6 +111,9 @@ func View(s *State, ctx flatte.RenderContext) flatte.Frame {
 		kids = append(kids, s.navigationView(ctx.Width, g)...)
 	case overlayFont:
 		kids = append(kids, s.fontPanel(ctx.Width, g))
+	case overlayPrompt:
+		kids = slices.Insert(kids, 1, pickerAnchor(idGoToLineAnchor, promptWidth(ctx.Width, g)))
+		kids = append(kids, s.goToLinePanel(ctx.Width, g))
 	case overlayFindWin:
 		kids = slices.Insert(kids, 1, pickerAnchor(idFindWinAnchor, findWinSize(ctx.Width, g)))
 		kids = append(kids, s.findWinPanel(ctx.Width, g, pal))

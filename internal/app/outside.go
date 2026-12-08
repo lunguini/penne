@@ -130,9 +130,21 @@ type place struct {
 	anchor    string // a Markdown heading to go to instead, as a "#anchor" link names it
 }
 
-// openAt shows p in a preview tab, at its position. A file already open is
-// checked against the disk at once: an agent may have changed it since.
+// openAt shows p in a preview tab, at its position, as a jump: Go Back
+// returns to where the caret was.
 func (s *State) openAt(p place, fx flatte.Effects[State]) {
+	if here := s.caretPlace(); here.path != "" && here.path == p.path && here.line == p.line && here.col == p.col {
+		s.openPlace(p, fx) // already there
+		return
+	}
+	s.rememberNavigation()
+	s.openPlace(p, fx)
+}
+
+// openPlace shows p in a preview tab, at its position. A file already
+// open is checked against the disk at once: an agent may have changed it
+// since.
+func (s *State) openPlace(p place, fx flatte.Effects[State]) {
 	if !filepath.IsAbs(p.path) {
 		s.reveal(p.path)
 	}

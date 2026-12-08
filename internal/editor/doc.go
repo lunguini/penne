@@ -568,6 +568,16 @@ func (d *View) apply(cs []change, g group) Edit {
 }
 
 func (d *View) applyChanges(cs []change, g group, keepSelections bool) Edit {
+	return d.applyPlaced(cs, g, keepSelections, nil)
+}
+
+// applyPlaced is applyChanges with place deciding, after the text changed
+// and before the history's after-snapshot is taken, what the selections
+// become: it gets the selections as they were before the edit, in Sels
+// order, and returns one per selection (the primary keeps its index). Undo
+// then restores the selections the user had, Redo the ones the operation
+// chose. place nil uses the rules above.
+func (d *View) applyPlaced(cs []change, g group, keepSelections bool, place func(before []Sel) []Sel) Edit {
 	pushed := g == groupNone || g != d.group
 	before := d.snapshot(d.viewID)
 	beforeViews := d.viewSnapshot()
@@ -627,7 +637,11 @@ func (d *View) applyChanges(cs []change, g group, keepSelections bool) Edit {
 	d.version, d.nextID = d.nextID, d.nextID+1
 	d.adjustViews(edits, d.viewID)
 	d.adjustFolds(edits, false)
-	if keepSelections {
+	if place != nil {
+		if sels := place(beforeViews[d.viewID].sels); len(sels) > 0 {
+			d.sels = sels
+		}
+	} else if keepSelections {
 		for i := range d.sels {
 			for _, e := range edits {
 				d.sels[i].Anchor = transform(d.sels[i].Anchor, e)
@@ -718,7 +732,9 @@ func sameSelections(a, b selectionSnapshot) bool {
 		return false
 	}
 	for i := range a.sels {
-		if a.sels[i] != b.sels[i] {
+		// Goals are movement state that restore resets, not selection
+		// identity: they must not keep a view from its snapshot.
+		if a.sels[i].Anchor != b.sels[i].Anchor || a.sels[i].Cursor != b.sels[i].Cursor {
 			return false
 		}
 	}

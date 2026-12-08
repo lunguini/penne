@@ -8,6 +8,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -31,6 +32,7 @@ const (
 	idNavigationRow    = "navigation.row:"
 	navigationRows     = 9
 	navigationLimit    = 2000
+	navigationHistory  = 100 // the places Go Back keeps
 )
 
 const navigationTimeout = 5 * time.Second
@@ -40,6 +42,8 @@ type navigationKind uint8
 const (
 	navigationDefinitions navigationKind = iota + 1
 	navigationReferences
+	navigationFiles     // the recent files
+	navigationLocations // the recent locations: where the caret was, newest first
 )
 
 type navigationTarget struct {
@@ -60,7 +64,8 @@ type navigationPopup struct {
 	anchor     buffer.Pos
 	targets    []navigationTarget
 	rows       []navigationRow
-	listScroll // cursor: a target; top: a row
+	places     []place // navigationLocations: where each row goes (row i: places[i])
+	listScroll         // cursor: a target; top: a row
 	total      int
 	clipped    bool
 }
@@ -393,6 +398,9 @@ func (s *State) openNavigationPopup(kind navigationKind, anchor buffer.Pos, targ
 		return
 	}
 	n := &navigationPopup{kind: kind, pane: s.pane, anchor: anchor, targets: targets, total: total, clipped: clipped}
+	if kind == navigationFiles && len(targets) > 1 {
+		n.cursor = 1 // the file before this one, as Enter there switches back
+	}
 	if kind == navigationReferences {
 		last := ""
 		for i, target := range targets {
@@ -431,32 +439,30 @@ func (s *State) navigationView(frameW int, g bool) []layout.Node {
 		return nil
 	}
 	v := s.paneView(n.pane)
-	x, y, _, ok := v.positionPoint(n.anchor, g)
-	if !ok {
-		return nil
+	// The list hangs from the anchor the picker was asked for; with no
+	// file to anchor in (no file is open) it sits centered.
+	x, y, _, anchored := v.positionPoint(n.anchor, g)
+	anchor := ""
+	var nodes []layout.Node
+	if anchored {
+		nodes = append(nodes, v.pointAnchor(idNavigationAnchor, x, y))
+		anchor = idNavigationAnchor
 	}
-	mark := v.pointAnchor(idNavigationAnchor, x, y)
 	var rows []layout.Node
 	for _, row := range n.rows {
 		if row.target < 0 {
 			rows = append(rows, layout.Label{NodeBase: layout.NodeBase{H: layout.RowSize(), PadLeft: 1}, Text: row.group, Style: layout.TextStyle{Role: layout.TextSubtle, Bold: true}, Truncate: true})
 			continue
 		}
-		target := n.targets[row.target]
-		id := navigationRowID(row.target)
-		selected := row.target == n.cursor
-		if n.kind == navigationReferences {
-			runs := []layout.Run{{Text: strconv.Itoa(target.line+1) + "  ", Style: subtle}, {Text: target.text, Style: body}}
-			rows = append(rows, kit.ListRow{ID: id, Runs: runs, Selected: selected, Active: true, Plain: true}.Layout())
-		} else {
-			title := fmt.Sprintf("%s:%d", s.navigationLabel(target.path), target.line+1)
-			rows = append(rows, kit.ListRow{ID: id, Title: title, Meta: target.text, Selected: selected, Active: true, Plain: true, KeepEnd: kit.NameEnd(target.path)}.Layout())
-		}
+		rows = append(rows, s.navigationRow(n.targets[row.target], navigationRowID(row.target), row.target == n.cursor, g).Layout())
 	}
 	visible := min(navigationRows, len(n.rows))
 	name, total := "Definitions", len(n.targets)
-	if n.kind == navigationReferences {
+	switch n.kind {
+	case navigationReferences:
 		name = "References"
+	case navigationLocations:
+		name = "Recent locations"
 	}
 	count := fmt.Sprintf("%s · %d", name, total)
 	if n.clipped {
@@ -466,7 +472,37 @@ func (s *State) navigationView(frameW int, g bool) []layout.Node {
 		layout.Label{NodeBase: layout.NodeBase{H: layout.RowSize(), PadLeft: 1, PadRight: 1}, Text: count, Style: layout.TextStyle{Role: layout.TextCaption}, Truncate: true},
 		layout.Scroll{NodeBase: layout.NodeBase{ID: idNavigationList, W: layout.Grow(1), H: layout.Fixed(visible)}, OffsetY: n.top, Child: layout.Col{Children: rows}},
 	}
-	return []layout.Node{mark, kit.Popover{ID: idNavigationPanel, Anchor: idNavigationAnchor, Width: pickerWidth(frameW, g), Children: children}.Layout()}
+	return append(nodes, kit.Popover{ID: idNavigationPanel, Anchor: anchor, Width: pickerWidth(frameW, g), Children: children}.Layout())
+}
+
+// navigationRow is a target's row, as the list's kind shows it: a
+// reference with its line number, a recent file as the launcher shows
+// one, else a place (its path and line) with the line's text.
+func (s *State) navigationRow(target navigationTarget, id string, selected, g bool) kit.ListRow {
+	switch s.navigation.kind {
+	case navigationReferences:
+		runs := []layout.Run{{Text: strconv.Itoa(target.line+1) + "  ", Style: subtle}, {Text: target.text, Style: body}}
+		return kit.ListRow{ID: id, Runs: runs, Selected: selected, Active: true, Plain: true}
+	case navigationFiles:
+		return s.recentFileRow(target.path, id, selected, g)
+	}
+	return kit.ListRow{ID: id, Title: fmt.Sprintf("%s:%d", s.navigationLabel(target.path), target.line+1), Meta: target.text,
+		Selected: selected, Active: true, Plain: true, KeepEnd: kit.NameEnd(target.path)}
+}
+
+// recentFileRow is a recent file as the launcher shows one: its name, then
+// its folder, with the file's icon in a window.
+func (s *State) recentFileRow(path, id string, selected, g bool) kit.ListRow {
+	dir, name := parentPath(path), baseName(path)
+	runs := []layout.Run{{Text: name, Style: body}}
+	if dir != "" {
+		runs = append(runs, layout.Run{Text: "  " + dir, Style: subtle})
+	}
+	row := kit.ListRow{ID: id, Runs: runs, Selected: selected, Active: true, KeepEnd: kit.NameEnd(name)}
+	if g {
+		row.Icon = fileIcon(path)
+	}
+	return row
 }
 
 func navigationRowID(index int) string { return idNavigationRow + strconv.Itoa(index) }
@@ -547,33 +583,128 @@ func (s *State) openNavigationIndex(index int, fx flatte.Effects[State]) {
 	if n == nil || index < 0 || index >= len(n.targets) {
 		return
 	}
-	s.openNavigationTarget(n.targets[index], fx)
+	switch n.kind {
+	case navigationFiles:
+		s.closeNavigation()
+		if path := n.targets[index].path; path != s.currentFile().path {
+			s.open(path, fx)
+		} else {
+			s.focus.Select(int(PaneEditor))
+		}
+	case navigationLocations:
+		s.goToLocation(index, fx)
+	default:
+		s.openNavigationTarget(n.targets[index], fx)
+	}
 }
 
 func (s *State) openNavigationTarget(target navigationTarget, fx flatte.Effects[State]) {
 	s.closeNavigation()
-	s.pushNavigationBack(target)
 	s.openAt(place{path: target.path, line: target.line + 1, col: target.col + 1}, fx)
 }
 
-func (s *State) pushNavigationBack(target navigationTarget) {
+// showRecentFiles lists the files opened lately, the current one first:
+// Enter on the next switches back to the file before it (IntelliJ's ⌘E).
+func (s *State) showRecentFiles() {
+	if len(s.recent) == 0 {
+		s.notice = "No recent files"
+		return
+	}
+	s.closeOverlay()
+	targets := make([]navigationTarget, len(s.recent))
+	for i, path := range s.recent {
+		targets[i] = navigationTarget{path: path}
+	}
+	s.openNavigationPopup(navigationFiles, s.navigationAnchor(), targets, len(targets), false)
+}
+
+// showRecentLocations lists where the caret was, the newest first: where
+// it is, then the places Go Back and Go Forward step through (IntelliJ's
+// ⇧⌘E). Picking one is that many steps back or forward.
+func (s *State) showRecentLocations() {
+	places := []place{s.caretPlace()}
+	for i := len(s.navigationBack) - 1; i >= 0; i-- {
+		places = append(places, s.navigationBack[i])
+	}
+	places = append(places, s.navigationForward...)
+	if places[0].path == "" {
+		places = places[1:]
+	}
+	if len(places) == 0 {
+		s.notice = "No locations yet"
+		return
+	}
+	s.closeOverlay()
+	targets := make([]navigationTarget, len(places))
+	for i, p := range places {
+		targets[i] = navigationTarget{path: p.path, line: max(p.line, 1) - 1, col: max(p.col, 1) - 1, text: s.placeLine(p)}
+	}
+	anchor := buffer.Pos{}
+	if cur := s.caretPlace(); cur.path != "" {
+		anchor = s.currentFile().doc.Cursor()
+	}
+	s.openNavigationPopup(navigationLocations, anchor, targets, len(places), false)
+	s.navigation.places = places
+}
+
+// placeLine is the line a place is on, as its open file shows it ("" when
+// the file is not open).
+func (s *State) placeLine(p place) string {
+	f := s.files[p.path]
+	if f == nil || !f.ready() || p.line < 1 || p.line > f.doc.Lines() {
+		return ""
+	}
+	return f.doc.Line(p.line - 1)
+}
+
+// navigationAnchor is where the caret is, for a list that hangs from it.
+func (s *State) navigationAnchor() buffer.Pos {
+	if f := s.currentFile(); f.ready() {
+		return f.doc.Cursor()
+	}
+	return buffer.Pos{}
+}
+
+// goToLocation goes to row i of the recent locations (0 is where the
+// caret is): i steps back, or past the history's end, forward.
+func (s *State) goToLocation(i int, fx flatte.Effects[State]) {
+	s.closeNavigation()
+	if i <= len(s.navigationBack) {
+		s.navigateSteps(-i, fx)
+		return
+	}
+	s.navigateSteps(i-len(s.navigationBack), fx)
+}
+
+// caretPlace is where the caret is, as a place to return to (no path:
+// no file is shown that can hold one).
+func (s *State) caretPlace() place {
 	f := s.currentFile().openFile
 	if f == nil || !f.ready() {
-		return
+		return place{}
 	}
 	cur := s.currentFile().doc.Cursor()
-	if f.path == target.path && cur.Line == target.line && cur.Col == target.col {
+	return place{path: f.path, line: cur.Line + 1, col: cur.Col + 1}
+}
+
+// rememberNavigation puts where the caret is at the top of the history
+// before a jump: Go Back returns there, and nothing is left to go
+// forward to.
+func (s *State) rememberNavigation() {
+	p := s.caretPlace()
+	if p.path == "" {
 		return
 	}
-	p := place{path: f.path, line: cur.Line + 1, col: cur.Col + 1}
-	if len(s.navigationBack) > 0 && s.navigationBack[len(s.navigationBack)-1] == p {
+	if back := s.navigationBack; len(back) > 0 && back[len(back)-1] == p {
+		s.navigationForward = nil
 		return
 	}
 	s.navigationBack = append(s.navigationBack, p)
-	if len(s.navigationBack) > 100 {
-		copy(s.navigationBack, s.navigationBack[len(s.navigationBack)-100:])
-		s.navigationBack = s.navigationBack[:100]
+	if len(s.navigationBack) > navigationHistory {
+		copy(s.navigationBack, s.navigationBack[len(s.navigationBack)-navigationHistory:])
+		s.navigationBack = s.navigationBack[:navigationHistory]
 	}
+	s.navigationForward = nil
 }
 
 func (s *State) navigateBack(fx flatte.Effects[State]) {
@@ -581,11 +712,49 @@ func (s *State) navigateBack(fx flatte.Effects[State]) {
 		s.notice = "No navigation history"
 		return
 	}
-	i := len(s.navigationBack) - 1
-	p := s.navigationBack[i]
-	s.navigationBack = s.navigationBack[:i]
-	s.closeNavigation()
-	s.openAt(p, fx)
+	s.navigateSteps(-1, fx)
+}
+
+func (s *State) navigateForward(fx flatte.Effects[State]) {
+	if len(s.navigationForward) == 0 {
+		s.notice = "No location to go forward to"
+		return
+	}
+	s.navigateSteps(1, fx)
+}
+
+// navigateSteps moves through the history by n places, as Go Back n
+// times (n negative) or Go Forward n times, and shows where it lands
+// without adding to the history.
+func (s *State) navigateSteps(n int, fx flatte.Effects[State]) {
+	cur := s.caretPlace()
+	back, forward := s.navigationBack, s.navigationForward
+	var target place
+	switch {
+	case n < 0:
+		n = min(-n, len(back))
+		target = back[len(back)-n]
+		// Forward then steps back through the places passed on the way,
+		// the nearest first, from where the caret was.
+		popped := append([]place(nil), back[len(back)-n+1:]...)
+		back = back[:len(back)-n]
+		if cur.path != "" {
+			popped = append(popped, cur)
+		}
+		forward = slices.Concat(popped, forward)
+	case n > 0:
+		n = min(n, len(forward))
+		target = forward[n-1]
+		if cur.path != "" {
+			back = append(back, cur)
+		}
+		back = append(back, forward[:n-1]...)
+		forward = forward[n:]
+	default:
+		return
+	}
+	s.navigationBack, s.navigationForward = back, forward
+	s.openPlace(target, fx)
 }
 
 func (s *State) closeNavigation() {

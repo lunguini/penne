@@ -19,6 +19,7 @@ const (
 	overlayDiffOverflow
 	overlayFindWin
 	overlayNavigation
+	overlayPrompt // a one-line prompt: Go to Line
 )
 
 func (s *State) activeOverlay() overlay {
@@ -40,6 +41,8 @@ func (s *State) activeOverlay() overlay {
 		return overlayFindWin
 	case s.navigation != nil:
 		return overlayNavigation
+	case s.goToLine.open:
+		return overlayPrompt
 	}
 	return overlayNone
 }
@@ -64,6 +67,8 @@ func (s *State) closeOverlay() {
 		}
 	case overlayNavigation:
 		s.closeNavigation()
+	case overlayPrompt:
+		s.closeGoToLine()
 	}
 }
 
@@ -90,6 +95,8 @@ func (s *State) textInput() (string, *flatui.TextField) {
 		return idBranchQuery, &s.branches.query
 	case overlaySymbols:
 		return s.id(idDiffSymbolsQuery), &s.shownDiff().symbols.query
+	case overlayPrompt:
+		return idGoToLineField, &s.goToLine.query
 	}
 	switch {
 	case s.focused() == PaneTree && s.treeEdit != nil && !s.treeEdit.committing:

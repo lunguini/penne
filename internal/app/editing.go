@@ -572,6 +572,10 @@ func (s *State) clickCodeAt(m flatte.MouseEvent, x, y int, fx flatte.Effects[Sta
 	}
 	if s.clickCode(x, y, m.Clicks, m.Mod, fx) {
 		s.codeDrag.press(m, 0)
+		s.codeDrag.threshold = 0
+		if s.columnDrag.from != nil {
+			s.codeDrag.threshold = moveDragThreshold // a press with ⌥ adds a caret; a drag selects a column
+		}
 	}
 }
 
@@ -606,7 +610,8 @@ func (s *State) clickCode(x, y, clicks int, mod flatte.Mod, fx flatte.Effects[St
 	extend := mod.Contains(flatte.ModShift)
 	if mod.Contains(flatte.ModAlt) && clicks <= 1 {
 		f.doc.AddCursor(p)
-		return false
+		s.columnDrag.from = &p // an ⌥-drag on from here selects a column
+		return true
 	}
 	switch clicks {
 	case 2:
@@ -644,6 +649,10 @@ func (s *State) dragCode(x, y int) {
 		x = s.editorBody.W - 1
 	}
 	s.clampScroll()
+	if s.columnDrag.from != nil {
+		s.columnSelect(x, min(max(y, -1), s.editorRows))
+		return
+	}
 	f.doc.SetCursor(s.posAt(x, min(max(y, -1), s.editorRows)), true)
 }
 

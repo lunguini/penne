@@ -244,9 +244,10 @@ func TestShortcutTreeKeys(t *testing.T) {
 	}
 	d.Send(key(flatte.KeyRight))
 	d.Send(key(flatte.KeyDown))
+	row := tree.CursorID() // a command's row (Go to Symbol follows Go to File)
 	d.Send(key(flatte.KeyEnter))
-	if s.settings.recording != keyShortcutPrefix+mOpen {
-		t.Fatalf("Enter: recording %q", s.settings.recording)
+	if row != keyShortcutPrefix+mGoToSymbol || s.settings.recording != row {
+		t.Fatalf("Enter on %q: recording %q", row, s.settings.recording)
 	}
 	d.Send(key(flatte.KeyEscape))
 	for range 3 {
@@ -274,7 +275,7 @@ func TestKeymapDropdown(t *testing.T) {
 	}
 	d.Send(key(flatte.KeyDown))
 	d.Send(key(flatte.KeyEnter))
-	if s.settings.keymap.IsOpen() || s.settings.cfg.Keymap.Preset != "intellij" || !s.is(cmdKey('d'), mShowChanges) || s.is(cmdKey('p'), mGoToFile) {
+	if s.settings.keymap.IsOpen() || s.settings.cfg.Keymap.Preset != "intellij" || !s.is(cmdKey('d'), mDuplicate) || s.is(cmdKey('p'), mGoToFile) {
 		t.Fatalf("choice: open %v preset %q", s.settings.keymap.IsOpen(), s.settings.cfg.Keymap.Preset)
 	}
 	if !strings.Contains(frameText(d.Frame()), "IntelliJ IDEA (macOS) ▾") || !strings.Contains(s.shortcutChords(mGoToFile), "⇧⌘O") {

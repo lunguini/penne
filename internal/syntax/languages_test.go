@@ -484,3 +484,26 @@ func TestDeclarationAndCallKinds(t *testing.T) {
 		})
 	}
 }
+
+func TestBlockCommentDelimiters(t *testing.T) {
+	cLike := "/*"
+	for _, language := range []string{"c", "cpp", "css", "go", "hcl", "java", "javascript", "json5", "kotlin", "rust", "sql", "swift", "tsx", "typescript"} {
+		if open, close, ok := BlockComment(language); !ok || open != cLike || close != "*/" {
+			t.Errorf("BlockComment(%q) = %q, %q, %v", language, open, close, ok)
+		}
+	}
+	for _, language := range []string{"html", "xml"} {
+		if open, close, ok := BlockComment(language); !ok || open != "<!--" || close != "-->" {
+			t.Errorf("BlockComment(%q) = %q, %q, %v", language, open, close, ok)
+		}
+	}
+	// What has a line comment only.
+	for _, language := range []string{"bash", "python", "ruby", "yaml", "toml", "ini", "make", "properties", "desktop", "dockerfile", "editorconfig", "git_config", "gitattributes", "gitignore", "nginx", "json", "markdown", "plain"} {
+		if open, close, ok := BlockComment(language); ok {
+			t.Errorf("BlockComment(%q) = %q, %q, want none", language, open, close)
+		}
+	}
+	if open, close, ok := BlockComment("Go"); !ok || open != "/*" || close != "*/" {
+		t.Errorf("BlockComment is not case-blind: %q, %q, %v", open, close, ok)
+	}
+}

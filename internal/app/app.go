@@ -142,13 +142,17 @@ type State struct {
 	lastEditorView int
 	lastEditorPath string
 	splits         splitBox
-	// navigation is the definition/reference picker, with a small back
-	// stack of source positions for Go to Definition.
-	navigation      *navigationPopup
-	navigationSeq   uint64
-	navigationBack  []place
-	diagnosticHover diagnosticHoverState
-	problemsShot    bool // the snapshot shows the caret line's problems
+	// navigation is the definition/reference picker, with a small history
+	// of source positions for Go to Definition's Go Back and Go Forward.
+	navigation        *navigationPopup
+	navigationSeq     uint64
+	navigationBack    []place
+	navigationForward []place
+	goToLine          goToLinePrompt
+	columnDrag        columnDrag
+	steps             stepQueue // selection steps and statement moves waiting on their parse
+	diagnosticHover   diagnosticHoverState
+	problemsShot      bool // the snapshot shows the caret line's problems
 	// splitDrag is a border between split panes held; splitRects are the
 	// split boxes' rects from the last layout, by ID.
 	splitDrag  splitDrag
@@ -766,6 +770,9 @@ func (s *State) key(k flatte.KeyEvent, fx flatte.Effects[State]) {
 		return
 	case overlayNavigation:
 		s.navigationKey(k, fx)
+		return
+	case overlayPrompt:
+		s.goToLineKey(k, fx)
 		return
 	case overlayBranches:
 		s.branchKey(k, fx)

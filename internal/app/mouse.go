@@ -104,6 +104,7 @@ func (s *State) releaseMouseHolds(m flatte.MouseEvent, fx flatte.Effects[State])
 		s.terminalMouse(m, s.termMouse)
 	}
 	s.codeDrag.release()
+	s.endColumnDrag()
 	s.barDrag, s.barXDrag, s.termBarDrag, s.termMouse = false, false, false, flatte.MouseNone
 	if s.tabDrag.hold.release() {
 		s.dropTab()
@@ -189,6 +190,8 @@ func (s *State) mouseOverlay(m flatte.MouseEvent, fx flatte.Effects[State]) bool
 		s.findWinMouse(m, fx)
 	case overlayBranches:
 		s.branchMouse(m, fx)
+	case overlayPrompt:
+		s.goToLineMouse(m, fx)
 	default:
 		return false
 	}
