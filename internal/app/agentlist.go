@@ -357,7 +357,7 @@ func (s *State) agentsBody(g bool) layout.Node {
 		switch {
 		case len(sessions) == 0:
 		case g:
-			sec := kit.Section{Title: title, Card: true, Children: sessions}.Layout().(layout.Col)
+			sec := kit.Section{Title: title, Card: true, Flush: true, Children: sessions}.Layout().(layout.Col)
 			sec.Tooltip = tip
 			rows = append(rows, sec)
 		default:
@@ -449,24 +449,18 @@ func (s *State) agentRow(sess *agent.Session, g bool) layout.Node {
 	case s.agents.renaming == "":
 		tip += "  (double-click to rename)"
 	}
-	nb := layout.NodeBase{ID: agentPrefix + sess.ID, Tooltip: tip, Box: layout.Box{Interactive: true, Round: true}}
-	quiet := layout.FillSelectionInactive
-	if g { // on the pane's card, where the list's quiet selection all but vanishes
-		quiet = layout.FillSelectionRaised
+	// Picked: the one Files follows, else the shown terminal's.
+	picked := s.agents.selected == sess.ID || s.agents.selected == "" && tm != nil && s.terms.open && tm == s.terms.current()
+	active := s.agents.selected == sess.ID && s.focused() == PaneSessions
+	if g { // a row of the pane's card (agentsBody), its selection spanning the card
+		return kit.CardRow{ID: agentPrefix + sess.ID, Tooltip: tip, Selected: picked, Active: active, Children: rows}.Layout()
 	}
+	nb := layout.NodeBase{ID: agentPrefix + sess.ID, Tooltip: tip, PadLeft: 1, PadRight: 1, PadBottom: 1, Box: layout.Box{Interactive: true, Round: true}} // one blank line between sessions
 	switch {
-	case s.agents.selected == sess.ID: // the one Files follows
-		nb.Box.Fill = quiet
-		if s.focused() == PaneSessions {
-			nb.Box.Fill = layout.FillSelection
-		}
-	case s.agents.selected == "" && tm != nil && s.terms.open && tm == s.terms.current():
-		nb.Box.Fill = quiet
-	}
-	if g { // on the pane's card (agentsBody), whose inset spaces the sessions
-		nb.NoPadding = true
-	} else { // one blank line between sessions
-		nb.PadLeft, nb.PadRight, nb.PadBottom = 1, 1, 1
+	case active:
+		nb.Box.Fill = layout.FillSelection
+	case picked:
+		nb.Box.Fill = layout.FillSelectionInactive
 	}
 	return layout.Col{NodeBase: nb, Children: rows}
 }
