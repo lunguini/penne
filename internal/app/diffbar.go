@@ -122,7 +122,8 @@ func (s *State) diffBarLabel(dv *diffView, p *theme.Palette) layout.Node {
 		default:
 			dc := diffColorsOf(p)
 			runs = append(runs,
-				layout.Run{Text: "  ·  −" + fmt.Sprint(del), Style: layout.TextStyle{Fg: dc.delSign.GetForeground()}},
+				layout.Run{Text: "  ·  ", Style: subtle},
+				layout.Run{Text: "−" + fmt.Sprint(del), Style: layout.TextStyle{Fg: dc.delSign.GetForeground()}},
 				layout.Run{Text: "  +" + fmt.Sprint(ins), Style: layout.TextStyle{Fg: dc.addSign.GetForeground()}},
 			)
 			if dv.endings != "" {
@@ -136,12 +137,15 @@ func (s *State) diffBarLabel(dv *diffView, p *theme.Palette) layout.Node {
 	return layout.Label{NodeBase: layout.NodeBase{W: layout.Grow(1)}, Runs: runs, Style: subtle, Truncate: true}
 }
 
+// diffBarButtonWidth is a text button's width: its label's in a window
+// (a column's points per character left a wide gap after short labels and
+// cut the summary before them), and fixed cells in a terminal, as
+// diffBarFitFor counts them.
 func diffBarButtonWidth(label string, graphical bool) layout.Size {
-	width := utf8.RuneCountInString(label) + 4
 	if graphical {
-		return layout.Points(width * layout.PointsPerColumn)
+		return layout.Auto()
 	}
-	return layout.Fixed(width)
+	return layout.Fixed(utf8.RuneCountInString(label) + 4)
 }
 
 func diffBarTextButton(id string, action diffBarAction, graphical bool) layout.Node {

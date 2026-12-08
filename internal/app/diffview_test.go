@@ -11,6 +11,7 @@ import (
 
 	"github.com/lunguini/flatte"
 	"github.com/lunguini/flatte/flatest"
+	"github.com/lunguini/flatte/flatui/layout"
 
 	"github.com/lunguini/penne/internal/buffer"
 	"github.com/lunguini/penne/internal/diff"
@@ -615,5 +616,24 @@ func TestDiffOfAFileDeletedWithItsFolder(t *testing.T) {
 	dv := d.State().shownDiff()
 	if dv == nil || dv.err != nil || !dv.gone || dv.removed != 3 || !strings.Contains(frameText(d.Frame()), "HEAD ↔ Deleted") {
 		t.Fatalf("the deleted file's diff: %+v\n%s", dv, frameText(d.Frame()))
+	}
+}
+
+// A diff's tab does not wear Find in Files' magnifier, and in a window its
+// bar's text buttons are as wide as their labels, leaving the summary room.
+func TestDiffTabAndBarReadAsChanges(t *testing.T) {
+	t.Parallel()
+	s := testState(t, t.TempDir())
+	for _, path := range []string{diffPrefix + "a.txt", changesPrefix + "x"} {
+		if got := s.tabIcon(paneTab{path: path}); got == layout.IconSearch {
+			t.Errorf("%s wears the search icon", path)
+		}
+	}
+	b := diffBarTextButton("x", diffBarAction{label: "Expand all"}, true).(layout.Button)
+	if b.W != layout.Auto() {
+		t.Fatalf("a window's text button is %v wide", b.W)
+	}
+	if b := diffBarTextButton("x", diffBarAction{label: "Expand all"}, false).(layout.Button); b.W != layout.Fixed(14) {
+		t.Fatalf("a terminal's text button is %v wide", b.W)
 	}
 }

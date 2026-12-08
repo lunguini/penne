@@ -378,7 +378,7 @@ func (s *State) tabIcon(t paneTab) layout.IconName {
 	case t.path == settingsTab:
 		return layout.IconGear
 	case strings.HasPrefix(t.path, diffPrefix), strings.HasPrefix(t.path, changesPrefix):
-		return layout.IconSearch
+		return layout.IconBranch // its changes in version control; a magnifier is Find in Files
 	}
 	return fileIcon(t.path)
 }
