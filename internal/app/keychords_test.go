@@ -1,6 +1,7 @@
 package app
 
 import (
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -154,7 +155,7 @@ func TestRecordingASequence(t *testing.T) {
 	fx := flatte.Effects[State]{}
 	s.settingsClick(flatte.MouseEvent{Target: setPrefix + keyShortcutPrefix + mLanguage, Button: flatte.MouseLeft, Action: flatte.MousePress}, fx)
 	d.Send(cmdKey('k'))
-	if text := frameText(d.Frame()); !strings.Contains(text, "⌘K, then") {
+	if text := frameText(d.Frame()); !regexp.MustCompile(`⌘K\s+then…`).MatchString(text) { // the first key on its cap, then what comes next
 		t.Fatalf("the row does not wait for a second key:\n%s", text)
 	}
 	d.Send(char('m'))

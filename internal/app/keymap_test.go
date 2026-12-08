@@ -350,7 +350,7 @@ func TestClosingSettingsEndsTheRecording(t *testing.T) {
 	d.Send(cmdKey(','))
 	d.Resize(160, 60)
 	clickText(t, d, "Shortcuts", treeCols, 0, flatte.MouseLeft, 1)
-	clickText(t, d, "⌃S  ⌘S", treeCols, 0, flatte.MouseLeft, 1) // Save's chords
+	clickText(t, d, "⌃S   ⌘S", treeCols, 0, flatte.MouseLeft, 1) // Save's chords, each on its cap
 	if s.settings.recording != keyShortcutPrefix+mSave {
 		t.Fatalf("recording %q", s.settings.recording)
 	}
