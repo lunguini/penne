@@ -220,8 +220,7 @@ func TestDesignReviewSnapshots(t *testing.T) {
 		}},
 		{"go-to-line", func(t *testing.T) *State {
 			s := testScannedState(t, copyFixture(t), "cmd/demo/main.go")
-			s.openGoToLine(flatte.Effects[State]{})
-			s.prompt.query.InsertText("6")
+			s.ShowLauncherForSnapshot(":6:2")
 			return s
 		}},
 		{"recent-files", func(t *testing.T) *State {
@@ -229,20 +228,22 @@ func TestDesignReviewSnapshots(t *testing.T) {
 			for _, path := range []string{"long.txt", "docs/notes.md", "cmd/demo/main.go"} {
 				s.openTab(path, true, flatte.Effects[State]{})
 			}
-			s.showRecentFiles()
+			s.openQuick()
 			return s
 		}},
 		{"parameter-info", func(t *testing.T) *State { // the signature of the call the caret is in, its active parameter set off
 			s := testScannedState(t, copyFixture(t), "cmd/demo/main.go")
 			f := s.currentFile()
 			f.doc.SetCursor(buffer.Pos{Line: 5, Col: len("\tfmt.Println(")}, false)
-			s.docInfo = docInfo{kind: docSignature, open: true, pane: s.pane, path: f.path, caret: f.doc.Cursor(), help: &lsp.SignatureHelp{
-				Signatures: []lsp.Signature{
-					{Label: "func Println(a ...any) (n int, err error)", Documentation: "Println formats using the default formats for its operands and writes to standard output.",
-						Parameters: []lsp.Parameter{{Label: "a ...any"}}},
-					{Label: "func Println(w io.Writer, a ...any) (n int, err error)", Parameters: []lsp.Parameter{{Label: "a ...any"}}},
+			label := "func Println(a ...any) (n int, err error)"
+			s.docInfo = docInfo{kind: docSignature, open: true, pane: s.pane, path: f.path, caret: f.doc.Cursor(), docAnswer: docAnswer{
+				help: &lsp.SignatureHelp{
+					Signatures: []lsp.Signature{
+						{Label: label, Parameters: []lsp.Parameter{{Label: "a ...any", Start: 13, End: 21}}},
+						{Label: "func Fprintln(w io.Writer, a ...any) (n int, err error)", Parameters: []lsp.Parameter{{Label: "w io.Writer", Start: 14, End: 25}}},
+					},
 				},
-				ActiveSignature: 0, ActiveParameter: 0,
+				docs: []docText{docTextOf("Println formats using the default formats for its operands and writes to standard output.", true), {}},
 			}}
 			return s
 		}},
@@ -250,8 +251,10 @@ func TestDesignReviewSnapshots(t *testing.T) {
 			s := testScannedState(t, copyFixture(t), "cmd/demo/main.go")
 			f := s.currentFile()
 			f.doc.SetCursor(buffer.Pos{Line: 5, Col: len("\tfmt.Pr")}, false)
-			s.docInfo = docInfo{kind: docDocumentation, open: true, pane: s.pane, path: f.path, caret: f.doc.Cursor(), text: docLines(
-				"Println formats using the default formats for its operands and writes to standard output.\n\n\nSpaces are always added between operands and a newline is appended.\nIt returns the number of bytes written and any write error encountered.")}
+			s.docInfo = docInfo{kind: docDocumentation, open: true, pane: s.pane, path: f.path, caret: f.doc.Cursor(), docAnswer: docAnswer{docs: []docText{docTextOf(
+				"```go\nfunc fmt.Println(a ...any) (n int, err error)\n```\n\n---\n\nPrintln formats using the default formats for its operands and writes to standard output. "+
+					"Spaces are always added between operands and a newline is appended.\n\nIt returns the number of bytes written and any **write error** encountered.\n\n"+
+					"[`fmt.Println` on pkg.go.dev](https://pkg.go.dev/fmt#Println)", true)}}}
 			return s
 		}},
 		{"rename", func(t *testing.T) *State {
@@ -259,7 +262,7 @@ func TestDesignReviewSnapshots(t *testing.T) {
 			f := s.currentFile()
 			f.doc.SetCursor(buffer.Pos{Line: 5, Col: len("\tfmt.Pr")}, false)
 			_, at, _ := wordUnderCaret(f.doc)
-			p := prompt{kind: promptRename, open: true, path: f.path, name: at}
+			p := prompt{open: true, path: f.path, name: at}
 			p.query.InsertText("Println")
 			p.query.SelectAll()
 			s.prompt = p

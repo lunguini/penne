@@ -10,34 +10,9 @@ import (
 	"github.com/lunguini/penne/internal/buffer"
 )
 
-func TestParseLineQuery(t *testing.T) {
-	t.Parallel()
-	for _, tc := range []struct {
-		text      string
-		line, col int
-		ok        bool
-	}{
-		{"12", 12, 0, true},
-		{" 7 ", 7, 0, true},
-		{"12:34", 12, 34, true},
-		{"12.34", 12, 34, true},
-		{"0", 1, 0, true},
-		{"99", 30, 0, true}, // past the end: the last line
-		{"", 0, 0, false},
-		{"abc", 0, 0, false},
-		{"1:x", 0, 0, false},
-		{"12:", 0, 0, false},
-		{"1:2:3", 0, 0, false},
-		{"-3", 0, 0, false},
-		{"99999999999999999999", 0, 0, false},
-	} {
-		if line, col, ok := parseLineQuery(tc.text, 30); line != tc.line || col != tc.col || ok != tc.ok {
-			t.Errorf("parseLineQuery(%q) = %d, %d, %v, want %d, %d, %v", tc.text, line, col, ok, tc.line, tc.col, tc.ok)
-		}
-	}
-}
-
-// ⌘L asks for a line, shows the one it names, and goes there as a jump.
+// ⌘L opens the launcher on ":", which says the lines there are; the
+// line it goes to is a jump, and its column a character's as the line
+// shows it (a tab is a tab stop).
 func TestGoToLineJumpsAndGoesBack(t *testing.T) {
 	t.Parallel()
 	d, _ := editing(t, "cmd/demo/main.go")
@@ -45,37 +20,38 @@ func TestGoToLineJumpsAndGoesBack(t *testing.T) {
 	origin := s.currentFile().doc.Cursor()
 	d.Send(flatte.MenuEvent{ID: mGoToLine})
 	d.Settle()
-	if s.activeOverlay() != overlayPrompt {
-		t.Fatalf("⌘L opened overlay %v", s.activeOverlay())
+	if s.activeOverlay() != overlayQuick || s.quick.query.Value != ":" {
+		t.Fatalf("⌘L opened overlay %v with %q", s.activeOverlay(), s.quick.query.Value)
 	}
-	if hint := s.promptHint(); hint != "Line 1 of 7" {
-		t.Errorf("the hint before typing = %q", hint)
+	if frame := frameText(d.Frame()); !strings.Contains(frame, "Type a line of main.go (1–7), or line:column") {
+		t.Errorf("the launcher does not say the lines there are:\n%s", frame)
 	}
-	typeText(d, "5:6")
+	typeText(d, "6:6")
 	d.Settle()
-	if !strings.Contains(frameText(d.Frame()), "func main() {") {
-		t.Errorf("the prompt does not show the line it names:\n%s", frameText(d.Frame()))
+	if frame := frameText(d.Frame()); !strings.Contains(frame, "Go to line 6, column 6") {
+		t.Errorf("the launcher does not show the line it names:\n%s", frame)
 	}
 	d.Send(key(flatte.KeyEnter))
 	d.Settle()
-	if s.activeOverlay() != overlayNone {
-		t.Fatalf("Enter left overlay %v open", s.activeOverlay())
+	if s.activeOverlay() != overlayNone || s.focused() != PaneEditor {
+		t.Fatalf("Enter left overlay %v open, focus %v", s.activeOverlay(), s.focused())
 	}
-	if got := s.currentFile().doc.Cursor(); got != (buffer.Pos{Line: 4, Col: 5}) {
-		t.Fatalf("5:6 put the caret at %+v", got)
+	// Line 6 is "\tfmt.Println(...)": with a tab 4 wide, column 6 is the "m".
+	if got := s.currentFile().doc.Cursor(); got != (buffer.Pos{Line: 5, Col: len("\tf")}) {
+		t.Fatalf("6:6 put the caret at %+v", got)
 	}
-	// A column past the line's end is its last character.
+	// A line past the end is the last; a column past a line's end, its end.
 	d.Send(flatte.MenuEvent{ID: mGoToLine})
 	d.Settle()
-	typeText(d, "6:99")
+	typeText(d, "99:99")
 	d.Send(key(flatte.KeyEnter))
 	d.Settle()
-	if got := s.currentFile().doc.Cursor(); got != (buffer.Pos{Line: 5, Col: len("\tfmt.Println(\"hello, penne\")")}) {
-		t.Fatalf("6:99 put the caret at %+v", got)
+	if got := s.currentFile().doc.Cursor(); got != (buffer.Pos{Line: 6, Col: 1}) {
+		t.Fatalf("99:99 put the caret at %+v", got)
 	}
 	d.Send(cmdKey('['))
 	d.Settle()
-	if got := s.currentFile().doc.Cursor(); got != (buffer.Pos{Line: 4, Col: 5}) {
+	if got := s.currentFile().doc.Cursor(); got != (buffer.Pos{Line: 5, Col: len("\tf")}) {
 		t.Fatalf("back put the caret at %+v, want the place before the last jump", got)
 	}
 	d.Send(cmdKey('['))
@@ -88,70 +64,25 @@ func TestGoToLineJumpsAndGoesBack(t *testing.T) {
 	}
 }
 
-// An entry that names no line keeps the caret and says so.
-func TestGoToLineRefusesWhatIsNoLine(t *testing.T) {
-	t.Parallel()
-	d, _ := editing(t, "cmd/demo/main.go")
-	s := d.State()
-	d.Send(flatte.MenuEvent{ID: mGoToLine})
-	d.Settle()
-	typeText(d, "main")
-	d.Settle()
-	if hint := s.promptHint(); hint != "A line number, or line:column" {
-		t.Errorf("hint for %q = %q", s.prompt.query.Value, hint)
-	}
-	d.Send(key(flatte.KeyEnter))
-	d.Settle()
-	if s.activeOverlay() != overlayNone || s.notice == "" || s.currentFile().doc.Cursor() != (buffer.Pos{}) {
-		t.Fatalf("overlay %v, notice %q, caret %+v", s.activeOverlay(), s.notice, s.currentFile().doc.Cursor())
-	}
-	// Escape closes the prompt and keeps the key from the editor.
-	d.Send(flatte.MenuEvent{ID: mGoToLine})
-	d.Settle()
-	d.Send(key(flatte.KeyEscape))
-	d.Settle()
-	if s.activeOverlay() != overlayNone || s.focused() != PaneEditor {
-		t.Fatalf("escape left overlay %v, focus %v", s.activeOverlay(), s.focused())
-	}
-}
-
-// ⌘E lists the recent files with the one before this one chosen, and
-// opens the one chosen for keeps.
+// ⌘E is the launcher before a query: the open tabs and recent files, the
+// file before this one picked, so Enter switches back to it.
 func TestRecentFilesSwitchesToTheFileBefore(t *testing.T) {
 	t.Parallel()
 	d, _ := editing(t, "README.md")
 	s := d.State()
 	openAll(t, d, "cmd/demo/main.go")
-	if !slices.Equal(s.recent, []string{"cmd/demo/main.go", "README.md"}) {
-		t.Fatalf("recent files = %v", s.recent)
-	}
 	d.Send(flatte.MenuEvent{ID: mRecentFiles})
 	d.Settle()
-	n := s.navigation
-	if n == nil || n.kind != navigationFiles || n.cursor != 1 || len(n.targets) != 2 {
-		t.Fatalf("recent files popup = %+v", n)
+	if s.activeOverlay() != overlayQuick || s.quick.query.Value != "" {
+		t.Fatalf("⌘E opened overlay %v with %q", s.activeOverlay(), s.quick.query.Value)
 	}
-	frame := frameText(d.Frame())
-	if !strings.Contains(frame, "RECENT FILES · 2") || !strings.Contains(frame, "main.go") || !strings.Contains(frame, "README.md") {
-		t.Errorf("the popup does not list the files:\n%s", frame)
+	if e := s.quick.entries[s.quick.cursor]; e.kind != quickEntryFile || e.file.path != "README.md" {
+		t.Fatalf("⌘E picked %+v, want README.md", e)
 	}
 	d.Send(key(flatte.KeyEnter))
 	d.Settle()
-	if s.navigation != nil || s.currentFile().path != "README.md" {
-		t.Fatalf("Enter left %v and shows %q", s.navigation, s.currentFile().path)
-	}
-	if i := s.tabIndex("README.md"); i < 0 || s.activeTabs()[i].preview {
-		t.Fatalf("README.md is not a kept tab: %+v", s.activeTabs())
-	}
-	// A press elsewhere closes the list.
-	d.Send(flatte.MenuEvent{ID: mRecentFiles})
-	d.Settle()
-	if s.navigation == nil {
-		t.Fatal("the list did not open again")
-	}
-	s.closeNavigation()
-	if s.navigation != nil {
-		t.Fatal("the list did not close")
+	if s.activeOverlay() != overlayNone || s.currentFile().path != "README.md" {
+		t.Fatalf("Enter left %v and shows %q", s.activeOverlay(), s.currentFile().path)
 	}
 }
 
@@ -183,7 +114,7 @@ func TestRecentLocationsStepThroughTheHistory(t *testing.T) {
 	d.Send(flatte.MenuEvent{ID: mRecentLocations})
 	d.Settle()
 	n := s.navigation
-	if n == nil || n.kind != navigationLocations || len(n.places) != 3 {
+	if n == nil || n.kind != navigationLocations || len(n.targets) != 3 {
 		t.Fatalf("recent locations = %+v", n)
 	}
 	// The newest first: where the caret is, the other file's use, the first use.
@@ -191,7 +122,7 @@ func TestRecentLocationsStepThroughTheHistory(t *testing.T) {
 	otherPlace := place{path: "other.go", line: other.Line + 1, col: other.Col + 1}
 	usePlace := place{path: "main.go", line: use.Line + 1, col: use.Col + 1}
 	for i, want := range []place{declPlace, otherPlace, usePlace} {
-		if got := n.places[i]; got.path != want.path || got.line != want.line || got.col != want.col {
+		if got := n.targets[i]; got.path != want.path || got.line+1 != want.line || got.col+1 != want.col {
 			t.Errorf("place %d = %+v, want %+v", i, got, want)
 		}
 	}

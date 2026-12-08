@@ -40,13 +40,21 @@ type copyAt struct {
 func (d *View) Duplicate() Edit {
 	copies := make([]copyAt, len(d.sels))
 	cs := make([]change, len(d.sels))
+	copied := map[int]bool{} // lines a caret copies: two carets on one copy it once
 	for i, sel := range d.sels {
 		from, to := sel.Range()
-		if sel.Empty() {
+		switch {
+		case sel.Empty() && copied[from.Line]:
+			line := d.text.Line(from.Line)
+			copies[i] = copyAt{at: buffer.Pos{Line: from.Line, Col: len(line)}}
+			cs[i] = change{from: copies[i].at, to: copies[i].at, noop: true}
+			continue
+		case sel.Empty():
+			copied[from.Line] = true
 			line := d.text.Line(from.Line)
 			// After the whole line, so the copy is a line of its own below.
 			copies[i] = copyAt{at: buffer.Pos{Line: from.Line, Col: len(line)}, text: "\n" + line}
-		} else {
+		default:
 			copies[i] = copyAt{at: to, text: d.text.Slice(from, to)}
 		}
 		cs[i] = change{from: copies[i].at, to: copies[i].at, s: copies[i].text}

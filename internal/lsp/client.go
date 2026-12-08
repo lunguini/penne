@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strconv"
 	"time"
 
@@ -175,29 +176,29 @@ func (c *client) readCapabilities(cs protocol.ServerCapabilities) {
 	if p := cs.CompletionProvider; p != nil {
 		c.completion, c.triggers = true, append([]string(nil), p.TriggerCharacters...)
 	}
-	c.definition = definitionServed(cs.DefinitionProvider)
-	c.implementation = implementationServed(cs.ImplementationProvider)
-	c.rename = renameServed(cs.RenameProvider)
-	c.references = referencesServed(cs.ReferencesProvider)
-	c.hover = hoverServed(cs.HoverProvider)
+	c.definition = served(cs.DefinitionProvider)
+	c.implementation = served(cs.ImplementationProvider)
+	c.rename = served(cs.RenameProvider)
+	c.references = served(cs.ReferencesProvider)
+	c.hover = served(cs.HoverProvider)
 	c.signatureHelp = cs.SignatureHelpProvider != nil
-	c.formatting = formattingServed(cs.DocumentFormattingProvider)
+	c.formatting = served(cs.DocumentFormattingProvider)
 	switch p := cs.SemanticTokensProvider.(type) {
 	case *protocol.SemanticTokensOptions:
-		c.legend, c.tokens = p.Legend, rangeServed(p.Range)
+		c.legend, c.tokens = p.Legend, served(p.Range)
 	case *protocol.SemanticTokensRegistrationOptions:
-		c.legend, c.tokens = p.Legend, rangeServed(p.Range)
+		c.legend, c.tokens = p.Legend, served(p.Range)
 	}
 }
 
-func rangeServed(value protocol.ClientSemanticTokensRequestOptionsRange) bool {
-	switch r := value.(type) {
-	case protocol.Boolean:
-		return bool(r)
-	case *protocol.SemanticTokensOptionsRange:
-		return r != nil
+// served reads a capability a server gives as a Boolean or as its
+// options: offered when true, or when the options are there.
+func served(value any) bool {
+	if b, ok := value.(protocol.Boolean); ok {
+		return bool(b)
 	}
-	return false
+	v := reflect.ValueOf(value)
+	return v.IsValid() && (v.Kind() != reflect.Pointer || !v.IsNil())
 }
 
 func (c *client) identifier(u string) protocol.TextDocumentIdentifier {

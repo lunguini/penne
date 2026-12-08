@@ -733,3 +733,21 @@ func TestConfigForReturnsIndependentArguments(t *testing.T) {
 		t.Fatal("plain text has a server")
 	}
 }
+
+// A capability is offered as true or as its options; false, nil or a nil
+// options pointer is none.
+func TestServed(t *testing.T) {
+	t.Parallel()
+	var none *protocol.HoverOptions
+	for _, tc := range []struct {
+		value any
+		want  bool
+	}{
+		{protocol.Boolean(true), true}, {protocol.Boolean(false), false}, {nil, false},
+		{&protocol.HoverOptions{}, true}, {none, false}, {&protocol.SemanticTokensOptionsRange{}, true},
+	} {
+		if got := served(tc.value); got != tc.want {
+			t.Errorf("served(%#v) = %v, want %v", tc.value, got, tc.want)
+		}
+	}
+}

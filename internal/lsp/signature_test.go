@@ -59,7 +59,7 @@ func TestSignatureHelpRequestAndAnswer(t *testing.T) {
 	fake.WaitFor(t, "textDocument/signatureHelp", 1)
 	want := &SignatureHelp{
 		Signatures: []Signature{
-			{Label: "func f(a int, b string) error", Parameters: []Parameter{{Label: "a"}, {Label: "b string"}}, Documentation: "does f"},
+			{Label: "func f(a int, b string) error", Parameters: []Parameter{{Label: "a", Start: 7, End: 8}, {Label: "b string", Start: 14, End: 22}}, Documentation: "does f"},
 			{Label: "func f()"},
 		},
 		ActiveSignature: 0,
@@ -129,29 +129,33 @@ func TestSignatureHelpActiveSignatureOutOfRange(t *testing.T) {
 	}
 }
 
-// Parameter labels are the text a server sends, or the UTF-16 [start, end)
-// offsets it gives into the signature's label; offsets that name no whole
-// characters of it give "".
-func TestParameterLabel(t *testing.T) {
+// Parameter labels are the text a server sends, found after the
+// signature's parenthesis, or the UTF-16 [start, end) offsets it gives
+// into the signature's label; offsets that name no whole characters of it
+// give none.
+func TestParameterOf(t *testing.T) {
 	t.Parallel()
 	tests := []struct {
 		name      string
 		signature string
 		label     protocol.ParameterInformationLabel
-		want      string
+		want      Parameter
 	}{
-		{"text", "func f(a int)", protocol.String("a"), "a"},
-		{"offsets", "func f(a int)", protocol.ParameterInformationLabelTuple{7, 8}, "a"},
-		{"past the end", "func f(a int)", protocol.ParameterInformationLabelTuple{7, 100}, ""},
-		{"empty range", "func f(a int)", protocol.ParameterInformationLabelTuple{8, 8}, ""},
-		{"reversed", "func f(a int)", protocol.ParameterInformationLabelTuple{8, 7}, ""},
-		{"wide character", "f(😀 int)", protocol.ParameterInformationLabelTuple{2, 4}, "😀"},
-		{"split surrogate", "f(😀 int)", protocol.ParameterInformationLabelTuple{2, 3}, ""},
+		{"text", "func f(a int)", protocol.String("a"), Parameter{Label: "a", Start: 7, End: 8}},
+		{"text named as the function", "func a(a int)", protocol.String("a"), Parameter{Label: "a", Start: 7, End: 8}},
+		{"text not in the label", "func f(a int)", protocol.String("z"), Parameter{Label: "z"}},
+		{"offsets", "func f(a int)", protocol.ParameterInformationLabelTuple{7, 8}, Parameter{Label: "a", Start: 7, End: 8}},
+		{"offsets to the end", "f(a)", protocol.ParameterInformationLabelTuple{2, 4}, Parameter{Label: "a)", Start: 2, End: 4}},
+		{"past the end", "func f(a int)", protocol.ParameterInformationLabelTuple{7, 100}, Parameter{}},
+		{"empty range", "func f(a int)", protocol.ParameterInformationLabelTuple{8, 8}, Parameter{}},
+		{"reversed", "func f(a int)", protocol.ParameterInformationLabelTuple{8, 7}, Parameter{}},
+		{"wide character", "f(😀 int)", protocol.ParameterInformationLabelTuple{2, 4}, Parameter{Label: "😀", Start: 2, End: 6}},
+		{"split surrogate", "f(😀 int)", protocol.ParameterInformationLabelTuple{2, 3}, Parameter{}},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
-			if got := parameterLabel(test.signature, test.label); got != test.want {
-				t.Fatalf("parameterLabel = %q, want %q", got, test.want)
+			if got := parameterOf(test.signature, test.label); got != test.want {
+				t.Fatalf("parameterOf = %+v, want %+v", got, test.want)
 			}
 		})
 	}

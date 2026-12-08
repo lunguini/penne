@@ -403,9 +403,9 @@ func (s *State) menu(id string, fx flatte.Effects[State]) {
 	case mGoToSymbol:
 		s.openGoToSymbol(fx)
 	case mGoToLine:
-		s.openGoToLine(fx)
+		s.openQuickMode(quickLine)
 	case mRecentFiles:
-		s.showRecentFiles()
+		s.openQuick() // the launcher before a query: open tabs, then recent files, the one before this one picked
 	case mRecentLocations:
 		s.showRecentLocations()
 	case mLanguage:

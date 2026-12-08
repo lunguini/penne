@@ -34,7 +34,7 @@ func TestParameterInfoAndQuickDocumentation(t *testing.T) {
 		return help, nil
 	}
 	fake.Hover = func(context.Context, *protocol.HoverParams) (*protocol.Hover, error) {
-		return &protocol.Hover{Contents: &protocol.MarkupContent{Kind: protocol.MarkupKindMarkdown, Value: "Greeting says hello.\n\n\nUse it anywhere.\n"}}, nil
+		return &protocol.Hover{Contents: &protocol.MarkupContent{Kind: protocol.MarkupKindMarkdown, Value: "**Greeting** says hello.\n\n\nUse it `anywhere`.\n"}}, nil
 	}
 	d := launch(t, languageFixture(t), withLanguageServer(fake))
 	f := openMain(t, d)
@@ -45,12 +45,17 @@ func TestParameterInfoAndQuickDocumentation(t *testing.T) {
 	s.currentFile().doc.SetCursor(buffer.Pos{Line: 4, Col: len("\treturn Greeting")}, false)
 	d.Send(cmdKey('p'))
 	waitFor(t, d, "the signature", func(s *State) bool { return s.docInfo.open && !s.docInfo.pending })
-	if len(s.docInfoView(120, false)) == 0 || s.docInfo.path != "main.go" {
+	if len(s.docInfoView(false)) == 0 || s.docInfo.path != "main.go" {
 		t.Fatalf("no panel: %+v", s.docInfo)
 	}
-	panel := frameLayout(d).Rects[idInfo]
+	rects := frameLayout(d).Rects
+	panel, body := rects[idInfo], rects[s.paneLayoutID(s.pane, idEditorBody)]
 	if panel.W == 0 || panel.H == 0 {
 		t.Fatalf("the panel has no area:\n%s", frameText(d.Frame()))
+	}
+	// As wide as the signature, inside the code view.
+	if panel.X < body.X || panel.X+panel.W > body.X+body.W || panel.W > len("func greet(name string) string")+6 {
+		t.Fatalf("the panel %+v is not fitted to its signature inside the code view %+v", panel, body)
 	}
 	// The signature is drawn; its parameter is a run of its own, in the accent.
 	label, ok := signatureLine(s.docInfo.help.Signatures[0], 0).(layout.Label)
@@ -83,11 +88,19 @@ func TestParameterInfoAndQuickDocumentation(t *testing.T) {
 	if s.docInfo.open {
 		t.Fatal("the signature landed after the caret moved")
 	}
-	// F1: the documentation, its blank runs one, until a key.
+	// F1: the documentation, its Markdown drawn (no markers shown), until a key.
 	d.Send(key(flatte.KeyF1))
 	waitFor(t, d, "the documentation", func(s *State) bool { return s.docInfo.open && !s.docInfo.pending && s.docInfo.kind == docDocumentation })
-	if strings.Join(s.docInfo.text, "\n") != "Greeting says hello.\n\nUse it anywhere." {
-		t.Fatalf("documentation lines: %q", s.docInfo.text)
+	if blocks := s.docInfo.docs[0].doc.Blocks; len(blocks) != 2 {
+		t.Fatalf("documentation blocks: %+v", blocks)
+	}
+	if frame := frameText(d.Frame()); !strings.Contains(frame, "Greeting says hello.") || !strings.Contains(frame, "Use it anywhere.") || strings.Contains(frame, "**") || !strings.Contains(frame, "QUICK DOCUMENTATION") {
+		t.Fatalf("the documentation is not drawn as Markdown under its caption:\n%s", frame)
+	}
+	// The wheel over it is its own; a press elsewhere closes it.
+	pressID(t, d, idInfo)
+	if !s.docInfo.open {
+		t.Fatal("a press on the documentation closed it")
 	}
 	if !s.is(key(flatte.KeyF1), mQuickDoc) || !s.canEditMenu(mQuickDoc) {
 		t.Fatal("F1 is not Quick Documentation, or the item is off with a server")
@@ -96,5 +109,35 @@ func TestParameterInfoAndQuickDocumentation(t *testing.T) {
 	d.Settle()
 	if s.docInfo.open {
 		t.Fatal("Escape left the documentation shown")
+	}
+}
+
+// Documentation taller than the room beside the caret scrolls under the
+// wheel over it, and stays open; a wheel or press elsewhere closes it.
+func TestQuickDocumentationScrolls(t *testing.T) {
+	t.Parallel()
+	d, _ := editing(t, "cmd/demo/main.go")
+	s := d.State()
+	f := s.currentFile()
+	long := strings.Repeat("A paragraph of documentation.\n\n", 60)
+	s.docInfo = docInfo{kind: docDocumentation, open: true, pane: s.pane, path: f.path, caret: f.doc.Cursor(),
+		docAnswer: docAnswer{docs: []docText{docTextOf(long, true)}}}
+	d.Settle()
+	rects := frameLayout(d).Rects
+	if rects[idInfoScroll].H == 0 || rects[idInfoScroll].H >= rects[idInfoContent].H {
+		t.Fatalf("the documentation does not scroll: view %+v, content %+v", rects[idInfoScroll], rects[idInfoContent])
+	}
+	over := trackpad(s, idInfoScroll, 3)
+	r := rects[idInfoScroll]
+	over.X, over.Y, over.PreciseX, over.PreciseY, over.TargetRect = r.X+2, r.Y+2, float64(r.X+2), float64(r.Y+2), r
+	d.Send(over)
+	d.Settle()
+	if !s.docInfo.open || s.docInfo.scroll.at <= 0 {
+		t.Fatalf("the wheel over it: open %v, scrolled %v", s.docInfo.open, s.docInfo.scroll.at)
+	}
+	d.Send(trackpad(s, idEditorBody, 3))
+	d.Settle()
+	if s.docInfo.open {
+		t.Fatal("a wheel over the code left the documentation open")
 	}
 }

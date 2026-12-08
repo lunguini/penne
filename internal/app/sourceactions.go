@@ -2,7 +2,6 @@ package app
 
 import (
 	"context"
-	"time"
 
 	"go.lsp.dev/protocol"
 
@@ -16,9 +15,6 @@ import (
 // The code actions a chord runs at once (IntelliJ's ⌥⌘L and ⌃⌥O): the
 // server's answer to a request is applied as choosing it in the quick
 // fixes would be, one undo step per file.
-
-// sourceTimeout bounds asking the server and resolving its action.
-const sourceTimeout = 5 * time.Second
 
 // organizeImports is the code-action kind of Optimize Imports.
 const organizeImports = string(protocol.CodeActionKindSourceOrganizeImports)
@@ -41,7 +37,7 @@ func (s *State) reformat(fx flatte.Effects[State]) {
 	query := lsp.DocumentQuery{URI: s.fileURI(f.path), Version: f.lspVersion, TabSize: uint32(s.tabStops().Width()), InsertSpaces: s.settings.cfg.Editor.SpacesForTab}
 	service := svc.service
 	flatte.Latest(fx, "edit.format", func(ctx context.Context) ([]lsp.TextEdit, error) {
-		ctx, cancel := context.WithTimeout(ctx, sourceTimeout)
+		ctx, cancel := context.WithTimeout(ctx, quickFixTimeout)
 		defer cancel()
 		return service.Formatting(ctx, query)
 	}, func(s *State, edits []lsp.TextEdit, err error) {
@@ -85,7 +81,7 @@ func (s *State) optimizeImports(fx flatte.Effects[State]) {
 	query.Only = []string{organizeImports}
 	service := svc.service
 	flatte.Latest(fx, "edit.organizeImports", func(ctx context.Context) ([]lsp.CodeAction, error) {
-		ctx, cancel := context.WithTimeout(ctx, sourceTimeout)
+		ctx, cancel := context.WithTimeout(ctx, quickFixTimeout)
 		defer cancel()
 		return service.CodeActions(ctx, query)
 	}, func(s *State, actions []lsp.CodeAction, err error) {
@@ -97,33 +93,11 @@ func (s *State) optimizeImports(fx flatte.Effects[State]) {
 		}
 		for _, a := range actions {
 			if a.Disabled == "" && (a.Kind == organizeImports || a.Kind == string(protocol.CodeActionKindSource)) {
-				s.applySourceAction(svc, a, f, version, fx)
+				s.resolveAndApply(svc, a, f, version, fx)
 				return
 			}
 		}
 		s.notice = "Nothing to organize"
-	})
-}
-
-// applySourceAction applies a server's action to the text it was asked
-// about (f at version): its edit, then its command; one without either is
-// resolved first, as choosing it in the quick fixes does.
-func (s *State) applySourceAction(svc *languageService, a lsp.CodeAction, f *openFile, version uint64, fx flatte.Effects[State]) {
-	if a.Edit != nil || a.Command != nil {
-		s.applyCodeAction(svc, a, f, version, fx)
-		return
-	}
-	service := svc.service
-	flatte.Go(fx, "sourceaction.resolve", func(ctx context.Context) (lsp.CodeAction, error) {
-		ctx, cancel := context.WithTimeout(ctx, sourceTimeout)
-		defer cancel()
-		return service.ResolveCodeAction(ctx, a)
-	}, func(s *State, resolved lsp.CodeAction, err error) {
-		if err != nil {
-			s.notice = a.Title + ": " + err.Error()
-			return
-		}
-		s.applyCodeAction(svc, resolved, f, version, fx)
 	})
 }
 

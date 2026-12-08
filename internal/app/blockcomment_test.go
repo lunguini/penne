@@ -66,6 +66,36 @@ func TestToggleBlockCommentAroundASelection(t *testing.T) {
 	}
 }
 
+// Two selections on one line each get a comment and keep what they held.
+func TestBlockCommentTwoSelectionsOnALine(t *testing.T) {
+	t.Parallel()
+	d, _ := editing(t, "cmd/demo/main.go")
+	v := blockCommentDoc(t, d, "ab cd ef\n")
+	v.SetSels([]editor.Sel{
+		{Anchor: buffer.Pos{Col: 0}, Cursor: buffer.Pos{Col: 2}},
+		{Anchor: buffer.Pos{Col: 5}, Cursor: buffer.Pos{Col: 3}}, // backwards
+		{Anchor: buffer.Pos{Col: 8}, Cursor: buffer.Pos{Col: 8}},
+	}, 1)
+	blockComment(d)
+	if got := v.Text().String(); got != "/* ab */ /* cd */ ef/**/\n" {
+		t.Fatalf("wrapped: %q", got)
+	}
+	sels, primary := v.Sels()
+	want := []editor.Sel{
+		{Anchor: buffer.Pos{Col: 3}, Cursor: buffer.Pos{Col: 5}},
+		{Anchor: buffer.Pos{Col: 14}, Cursor: buffer.Pos{Col: 12}},
+		{Anchor: buffer.Pos{Col: 22}, Cursor: buffer.Pos{Col: 22}},
+	}
+	if primary != 1 || len(sels) != 3 {
+		t.Fatalf("selections %+v primary %d", sels, primary)
+	}
+	for i := range want {
+		if sels[i].Anchor != want[i].Anchor || sels[i].Cursor != want[i].Cursor {
+			t.Fatalf("selection %d = %+v, want %+v", i, sels[i], want[i])
+		}
+	}
+}
+
 // A caret inside a comment loses its delimiters; a bare one opens an
 // empty comment around itself.
 func TestToggleBlockCommentAtACaret(t *testing.T) {

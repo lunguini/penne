@@ -88,13 +88,3 @@ func hoverContent(contents protocol.HoverContents) *Hover {
 	}
 	return nil
 }
-
-func hoverServed(value protocol.HoverProvider) bool {
-	switch provider := value.(type) {
-	case protocol.Boolean:
-		return bool(provider)
-	case *protocol.HoverOptions:
-		return provider != nil
-	}
-	return false
-}

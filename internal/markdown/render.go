@@ -69,7 +69,7 @@ const maxImagePoints = 360
 // wrapped by words.
 func Render(d Doc, o Options) layout.Node {
 	r := renderer{o: o, linkTargets: d.LinkTargets}
-	children := r.blocks(d.Blocks)
+	children := Blocks(d, o)
 	if len(d.Footnotes) > 0 {
 		children = append(children, space(28, 1))
 		children = append(children, r.footnotes(d.Footnotes)...)
@@ -95,6 +95,13 @@ func Render(d Doc, o Options) layout.Node {
 		layout.Row{NodeBase: layout.NodeBase{W: layout.Grow(1)}, Children: []layout.Node{margin(), main, margin()}},
 		space(48, 1),
 	}}
+}
+
+// Blocks draws d's blocks top to bottom, the space between them as Render
+// sets it, without a page's margins and centred column: documentation in
+// a popover.
+func Blocks(d Doc, o Options) []layout.Node {
+	return renderer{o: o, linkTargets: d.LinkTargets}.blocks(d.Blocks)
 }
 
 const marginPoints = 32
@@ -424,7 +431,7 @@ func (r renderer) footnotes(notes []Footnote) []layout.Node {
 	return out
 }
 
-func (r renderer) scrollBlock(b Block, child layout.Node, height layout.Size) layout.Node {
+func (r renderer) scrollBlock(b Block, child layout.Node, height layout.Size) layout.Scroll {
 	line := strconv.Itoa(b.Line)
 	offset := 0
 	if r.o.OffsetX != nil {
@@ -466,7 +473,10 @@ func (r renderer) code(b Block) layout.Node {
 	if r.o.Graphical {
 		height += 2 // the rounded code box reserves its top and bottom border rows
 	}
-	return r.scrollBlock(b, box, layout.Fixed(height))
+	// As tall as the box, as the host measures it, the rows at most.
+	sc := r.scrollBlock(b, box, layout.Size{})
+	sc.MaxH = layout.Fixed(height)
+	return sc
 }
 
 // table draws columns at their longest cell's width and lets the block's

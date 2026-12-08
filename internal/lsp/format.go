@@ -45,13 +45,3 @@ func (s *Service) Formatting(ctx context.Context, q DocumentQuery) ([]TextEdit, 
 	}
 	return textEdits(result), nil
 }
-
-func formattingServed(value protocol.DocumentFormattingProvider) bool {
-	switch provider := value.(type) {
-	case protocol.Boolean:
-		return bool(provider)
-	case *protocol.DocumentFormattingOptions:
-		return provider != nil
-	}
-	return false
-}

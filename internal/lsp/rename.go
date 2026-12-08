@@ -42,13 +42,3 @@ func (s *Service) Rename(ctx context.Context, q RenameQuery) (WorkspaceEdit, err
 	}
 	return workspaceEdit(*result)
 }
-
-func renameServed(value protocol.RenameProvider) bool {
-	switch provider := value.(type) {
-	case protocol.Boolean:
-		return bool(provider)
-	case *protocol.RenameOptions:
-		return provider != nil
-	}
-	return false
-}

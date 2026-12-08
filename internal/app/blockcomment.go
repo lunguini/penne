@@ -49,25 +49,40 @@ func commentSelections(d *editor.View, open, close string) editor.Edit {
 	sels, primary := d.Sels()
 	matches := make([]editor.Match, 0, 2*len(sels))
 	texts := make([]string, 0, 2*len(sels))
-	after := make([]editor.Sel, len(sels))
-	for i, sel := range sels {
+	for _, sel := range sels {
 		from, to := sel.Range()
 		if sel.Empty() {
-			matches = append(matches, editor.Match{From: from, To: to})
-			texts = append(texts, open+close)
-			inside := buffer.Pos{Line: from.Line, Col: from.Col + len(open)}
-			after[i] = editor.Sel{Anchor: inside, Cursor: inside}
+			matches, texts = append(matches, editor.Match{From: from, To: to}), append(texts, open+close)
 			continue
 		}
 		matches = append(matches, editor.Match{From: from, To: from}, editor.Match{From: to, To: to})
 		texts = append(texts, open+" ", " "+close)
-		// The delimiters go in beside the selection: what it holds moves
-		// right by the opening ones when it is on their line.
-		after[i] = sel
-		for _, end := range []*buffer.Pos{&after[i].Anchor, &after[i].Cursor} {
-			if end.Line == from.Line {
-				end.Col += len(open) + 1
+	}
+	// Where a position lands once the delimiters are in: past those before
+	// it on its line, and past those at it when it starts a selection (a
+	// selection's own opening one; another's closing one, ending there).
+	shifted := func(p buffer.Pos, start bool) buffer.Pos {
+		col := p.Col
+		for i, m := range matches {
+			if m.From.Line == p.Line && (m.From.Col < p.Col || m.From.Col == p.Col && start) {
+				col += len(texts[i])
 			}
+		}
+		return buffer.Pos{Line: p.Line, Col: col}
+	}
+	after := make([]editor.Sel, len(sels))
+	for i, sel := range sels {
+		from, to := sel.Range()
+		if sel.Empty() {
+			inside := shifted(from, false)
+			inside.Col += len(open)
+			after[i] = editor.Sel{Anchor: inside, Cursor: inside}
+			continue
+		}
+		from, to = shifted(from, true), shifted(to, false)
+		after[i] = editor.Sel{Anchor: from, Cursor: to}
+		if sel.Cursor.Less(sel.Anchor) {
+			after[i] = editor.Sel{Anchor: to, Cursor: from}
 		}
 	}
 	e := d.ReplaceRanges(matches, texts, false)

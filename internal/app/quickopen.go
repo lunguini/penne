@@ -156,6 +156,7 @@ type quickCatalog struct {
 	symbols  []quickSymbolSource // the project's definitions (nil: not indexed yet)
 	launched []string            // State.launched
 	current  string              // the current file, for ":" ("": none)
+	lines    int                 // its lines
 }
 
 type quickRank struct {
@@ -169,6 +170,12 @@ func (s *State) openQuick() {
 	s.openQuickMode(quickGeneral)
 }
 
+// quickPrefixes is what the query starts with to search in a mode.
+var quickPrefixes = [...]string{quickCommands: ">", quickFileSymbols: "@", quickProjectSymbols: "#", quickLine: ":"}
+
+// openQuickMode opens the launcher searching in mode, its prefix typed:
+// "#" for symbols, ":" for a line. A symbol mode ranks off the loop, so
+// its caller reranks (rerank) as typing would.
 func (s *State) openQuickMode(mode quickMode) {
 	s.closeOverlay()
 	q := &s.quick
@@ -176,9 +183,7 @@ func (s *State) openQuickMode(mode quickMode) {
 	q.open = true
 	q.stale, q.pending = false, false
 	q.query = flatui.TextField{}
-	if mode == quickCommands {
-		q.query.InsertText(">")
-	}
+	q.query.InsertText(quickPrefixes[mode])
 	q.candidates = s.quickCandidates()
 	q.catalog = s.quickCatalog()
 	q.cursor, q.top = 0, 0
@@ -207,7 +212,7 @@ func (s *State) closeQuick() {
 func (s *State) quickCatalog() quickCatalog {
 	catalog := quickCatalog{launched: slices.Clone(s.launched)}
 	if f := s.currentFile(); f.ready() && !isPage(f.path) {
-		catalog.current = f.path
+		catalog.current, catalog.lines = f.path, f.doc.Lines()
 	}
 	if s.projectSymbols.ready && s.projectSymbols.root == s.root {
 		catalog.symbols = s.projectQuickSymbolSources()
@@ -469,7 +474,7 @@ func rankQuickEntries(candidates []quickCandidate, catalog quickCatalog, input s
 	case quickCommands:
 		return quickRank{entries: rankQuickCommands(catalog.commands, query, "Commands", catalog.launched)}
 	case quickLine:
-		return quickLineRank(catalog.current, query)
+		return quickLineRank(catalog.current, catalog.lines, query)
 	}
 	result := quickRank{hits: rankQuick(candidates, query)}
 	if query == "" {
@@ -544,10 +549,14 @@ func quickEmptyEntries(hits []quickHit, catalog quickCatalog) []quickEntry {
 	return entries
 }
 
-// quickLineRank is ":line" or ":line:column" in the current file.
-func quickLineRank(current, query string) quickRank {
+// quickLineRank is ":line" or ":line:column" in the current file, of
+// lines lines.
+func quickLineRank(current string, lines int, query string) quickRank {
 	if current == "" {
 		return quickRank{message: "Open a file to go to a line"}
+	}
+	if strings.TrimSpace(query) == "" {
+		return quickRank{message: "Type a line of " + baseName(current) + " (1–" + strconv.Itoa(lines) + "), or line:column"}
 	}
 	lineText, colText, hasCol := strings.Cut(query, ":")
 	line, err := strconv.Atoi(strings.TrimSpace(lineText))
@@ -1010,11 +1019,11 @@ func (s *State) quickAccept(i int, fx flatte.Effects[State], alternate bool) {
 		path := q.catalog.current
 		s.closeQuick()
 		if f := s.files[path]; f != nil && f.ready() {
-			if s.jumps == nil {
-				s.jumps = map[string]place{}
-			}
-			s.jumps[path] = place{path: path, line: entry.line, col: entry.col}
-			s.jump(f)
+			// The column is a character's, as the line shows it; Go Back
+			// returns to where the caret was.
+			line := min(entry.line, f.doc.Lines())
+			col := f.doc.Tabs().ColAt(f.doc.Line(line-1), entry.col-1) + 1
+			s.openAt(place{path: path, line: line, col: col}, fx)
 			s.focus.Select(int(PaneEditor))
 		}
 	case quickEntryCalc:

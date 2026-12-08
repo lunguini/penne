@@ -19,7 +19,7 @@ const (
 	overlayDiffOverflow
 	overlayFindWin
 	overlayNavigation
-	overlayPrompt // a one-line prompt: Go to Line
+	overlayPrompt // a one-line prompt: Rename
 )
 
 func (s *State) activeOverlay() overlay {

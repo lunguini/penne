@@ -3,6 +3,7 @@ package lsp
 import (
 	"context"
 	"errors"
+	"strings"
 	"unicode/utf16"
 
 	"go.lsp.dev/protocol"
@@ -27,12 +28,13 @@ type Signature struct {
 	Documentation string // markdown or plain text ("" none)
 }
 
-// Parameter is one parameter of a signature: Label is its text in the
-// signature (the [start, end) offsets a server gives into the label, which
-// are UTF-16 code units, are resolved to a Go substring; a label given as
-// text is kept).
+// Parameter is one parameter of a signature: Label is its text, and
+// Start and End its bytes in the signature's label (the [start, end)
+// UTF-16 offsets a server gives, or where a label given as text first
+// stands after the opening parenthesis; End 0: not in the label).
 type Parameter struct {
-	Label string
+	Label      string
+	Start, End int
 }
 
 // SignatureHelp asks the server for the signature at q.At after q.Version
@@ -67,7 +69,7 @@ func signatureHelpResult(result *protocol.SignatureHelp) *SignatureHelp {
 	for _, signature := range result.Signatures {
 		s := Signature{Label: signature.Label, Documentation: diagnosticMessage(signature.Documentation)}
 		for _, parameter := range signature.Parameters {
-			s.Parameters = append(s.Parameters, Parameter{Label: parameterLabel(signature.Label, parameter.Label)})
+			s.Parameters = append(s.Parameters, parameterOf(signature.Label, parameter.Label))
 		}
 		out.Signatures = append(out.Signatures, s)
 	}
@@ -93,32 +95,46 @@ func signatureHelpResult(result *protocol.SignatureHelp) *SignatureHelp {
 	return out
 }
 
-// parameterLabel reads a parameter's label: text as it is, or the UTF-16
-// [start, end) offsets into the signature's label as the text they name.
-func parameterLabel(signature string, label protocol.ParameterInformationLabel) string {
+// parameterOf reads a parameter's label: the UTF-16 [start, end) offsets
+// into the signature's label, or text, found in the label after its
+// opening parenthesis (a parameter named as its function is not taken for
+// the function's name).
+func parameterOf(signature string, label protocol.ParameterInformationLabel) Parameter {
 	switch label := label.(type) {
 	case protocol.String:
-		return string(label)
+		p := Parameter{Label: string(label)}
+		from := max(strings.IndexByte(signature, '('), 0)
+		if i := strings.Index(signature[from:], p.Label); p.Label != "" && i >= 0 {
+			p.Start, p.End = from+i, from+i+len(p.Label)
+		}
+		return p
 	case protocol.ParameterInformationLabelTuple:
-		return utf16Substring(signature, label[0], label[1])
+		if start, end, ok := utf16Bytes(signature, label[0], label[1]); ok {
+			return Parameter{Label: signature[start:end], Start: start, End: end}
+		}
 	}
-	return ""
+	return Parameter{}
 }
 
-// utf16Substring is label[start:end) in UTF-16 code units, or "" when the
-// offsets do not name whole characters of it.
-func utf16Substring(label string, start, end uint32) string {
+// utf16Bytes are the bytes of label that UTF-16 offsets [start, end)
+// name, or false when they do not name whole characters of it.
+func utf16Bytes(label string, start, end uint32) (from, to int, ok bool) {
 	if start >= end {
-		return ""
+		return 0, 0, false
 	}
-	units := utf16.Encode([]rune(label))
-	if end > uint32(len(units)) {
-		return ""
+	from, to = -1, -1
+	var units uint32
+	for i, r := range label {
+		if units == start {
+			from = i
+		}
+		if units == end {
+			to = i
+		}
+		units += uint32(utf16.RuneLen(r))
 	}
-	if isLowSurrogate(units[start]) || end < uint32(len(units)) && isLowSurrogate(units[end]) {
-		return ""
+	if units == end {
+		to = len(label)
 	}
-	return string(utf16.Decode(units[start:end]))
+	return from, to, from >= 0 && to >= 0
 }
-
-func isLowSurrogate(unit uint16) bool { return unit >= 0xdc00 && unit <= 0xdfff }

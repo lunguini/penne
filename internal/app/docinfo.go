@@ -5,6 +5,7 @@ import (
 	"errors"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/lunguini/flatte"
 	"github.com/lunguini/flatte/flatui/kit"
@@ -12,16 +13,20 @@ import (
 
 	"github.com/lunguini/penne/internal/buffer"
 	"github.com/lunguini/penne/internal/lsp"
+	"github.com/lunguini/penne/internal/markdown"
 )
 
 // Parameter info (⌘P in IntelliJ's keymap) and Quick Documentation (F1)
 // ask the language server what is at the caret and show the answer there,
 // until the next key, click or caret move; the chord again closes it.
 const (
-	idInfo      = "info"
-	idInfoCaret = "info.caret"
-	infoColumns = 72 // the panel's width, at most
-	infoPoints  = 520
+	idInfo        = "info"
+	idInfoCaret   = "info.caret"
+	idInfoScroll  = "info.scroll"
+	idInfoContent = "info.content"
+	idInfoDoc     = "info.doc:"
+	infoColumns   = 72 // the panel's width, at most
+	infoMin       = 28 // and at least
 )
 
 type docInfoKind uint8
@@ -49,14 +54,22 @@ type docInfo struct {
 	pane    int
 	path    string
 	caret   buffer.Pos
-	help    *lsp.SignatureHelp // a signature: the call's signatures
-	text    []string           // documentation: its lines
+	docAnswer
+	scroll glide // the answer scrolled past, when it does not fit
 }
 
-// docAnswer is what the server answered.
+// docAnswer is what the server answered: the call's signatures, each
+// with its documentation, or the documentation at the caret.
 type docAnswer struct {
 	help *lsp.SignatureHelp
-	text []string
+	docs []docText // a signature's: docs[i] is Signatures[i]'s
+}
+
+// docText is documentation parsed to draw (plain text as paragraphs),
+// with its longest source line, which the panel's width follows.
+type docText struct {
+	doc   markdown.Doc
+	width int
 }
 
 // askDocInfo shows the signature of the call the caret is in, or the
@@ -76,27 +89,32 @@ func (s *State) askDocInfo(kind docInfoKind, fx flatte.Effects[State]) {
 		return
 	}
 	s.syncLanguageText(svc, f.openFile)
-	s.docInfo.seq++
-	seq := s.docInfo.seq
-	s.docInfo = docInfo{kind: kind, open: true, pending: true, seq: seq, path: f.path, pane: s.pane, caret: f.doc.Cursor()}
-	query := lsp.PositionQuery{URI: s.fileURI(f.path), Version: f.lspVersion, At: lsp.TextPosition(f.doc.Text(), f.doc.Cursor())}
+	seq := s.docInfo.seq + 1
 	pane, path, caret := s.pane, f.path, f.doc.Cursor()
+	s.docInfo = docInfo{kind: kind, open: true, pending: true, seq: seq, path: path, pane: pane, caret: caret}
+	query := lsp.PositionQuery{URI: s.fileURI(path), Version: f.lspVersion, At: lsp.TextPosition(f.doc.Text(), caret)}
 	service, unsupported := svc.service, lsp.ErrSignatureHelpUnsupported
 	if kind == docDocumentation {
 		unsupported = lsp.ErrHoverUnsupported
 	}
 	flatte.Latest(fx, "edit.docinfo", func(ctx context.Context) (docAnswer, error) {
-		ctx, cancel := context.WithTimeout(ctx, sourceTimeout)
+		ctx, cancel := context.WithTimeout(ctx, quickFixTimeout)
 		defer cancel()
 		if kind == docSignature {
 			help, err := service.SignatureHelp(ctx, query)
-			return docAnswer{help: help}, err
+			var docs []docText
+			if help != nil {
+				for _, signature := range help.Signatures {
+					docs = append(docs, docTextOf(signature.Documentation, true))
+				}
+			}
+			return docAnswer{help: help, docs: docs}, err
 		}
 		hover, err := service.Hover(ctx, query)
-		if hover != nil {
-			return docAnswer{text: docLines(hover.Value)}, err
+		if hover == nil {
+			return docAnswer{}, err
 		}
-		return docAnswer{}, err
+		return docAnswer{docs: []docText{docTextOf(hover.Value, hover.Kind != "plaintext")}}, err
 	}, func(s *State, res docAnswer, err error) {
 		d := &s.docInfo
 		if !d.open || d.seq != seq || s.pane != pane || s.currentFile().path != path || s.currentFile().doc.Cursor() != caret {
@@ -112,34 +130,63 @@ func (s *State) askDocInfo(kind docInfoKind, fx flatte.Effects[State]) {
 			}
 			return
 		}
-		d.pending, d.help, d.text = false, res.help, res.text
-		if kind == docSignature && (d.help == nil || len(d.help.Signatures) == 0) || kind == docDocumentation && len(d.text) == 0 {
+		d.pending, d.docAnswer = false, res
+		if kind == docSignature && (d.help == nil || len(d.help.Signatures) == 0) || kind == docDocumentation && len(d.docs[0].doc.Blocks) == 0 {
 			d.open = false
 			s.notice = "No " + strings.ToLower(kind.name()) + " here"
 		}
 	})
 }
 
-func (s *State) closeDocInfo() { s.docInfo = docInfo{} }
+func (s *State) closeDocInfo() { s.docInfo = docInfo{seq: s.docInfo.seq} }
 
-// docLines is a server's documentation as lines: its Markdown as it came,
-// trailing blanks off, a run of blank lines one.
-func docLines(text string) []string {
-	var out []string
-	for _, line := range strings.Split(strings.TrimSpace(text), "\n") {
-		line = strings.TrimRight(line, " \t\r")
-		if line == "" && (len(out) == 0 || out[len(out)-1] == "") {
-			continue
-		}
-		out = append(out, line)
+// docInfoMouse scrolls the answer by the wheel over it and reports that
+// it took the event; any other press closes it.
+func (s *State) docInfoMouse(m flatte.MouseEvent) bool {
+	d := &s.docInfo
+	if !d.open || m.Action != flatte.MousePress {
+		return false
 	}
-	return out
+	over := m.Target == idInfo || strings.HasPrefix(m.Target, idInfo+".")
+	if over && (m.Button == flatte.MouseWheelUp || m.Button == flatte.MouseWheelDown) {
+		s.glideBy(&d.scroll, m, idInfoScroll, idInfoContent)
+		return true
+	}
+	if !over {
+		s.closeDocInfo()
+	}
+	return false
+}
+
+// docTextOf is a server's documentation ready to draw: Markdown parsed,
+// plain text as its paragraphs.
+func docTextOf(text string, isMarkdown bool) docText {
+	text = strings.TrimSpace(strings.ReplaceAll(text, "\r\n", "\n"))
+	if text == "" {
+		return docText{}
+	}
+	width := 0
+	for line := range strings.SplitSeq(text, "\n") {
+		width = max(width, utf8.RuneCountInString(line))
+	}
+	if isMarkdown {
+		return docText{doc: markdown.Parse(text), width: width}
+	}
+	var d markdown.Doc
+	for para := range strings.SplitSeq(text, "\n\n") {
+		if para = strings.TrimSpace(para); para != "" {
+			d.Blocks = append(d.Blocks, markdown.Block{Kind: markdown.Paragraph, Text: markdown.Inline{Spans: []markdown.Span{{Text: strings.Join(strings.Fields(para), " ")}}}})
+		}
+	}
+	return docText{doc: d, width: width}
 }
 
 // docInfoView is the answer at the caret: the call's signature with its
-// active parameter set off, the documentation under the caret, or
-// nothing once the caret has moved.
-func (s *State) docInfoView(frameW int, g bool) []layout.Node {
+// active parameter set off and its documentation, or the documentation
+// under the caret; nothing once the caret has moved. It is as wide as
+// what it says, within the code view, and taller than the room beside
+// the caret it scrolls.
+func (s *State) docInfoView(g bool) []layout.Node {
 	d := &s.docInfo
 	if !d.open {
 		return nil
@@ -149,48 +196,67 @@ func (s *State) docInfoView(frameW int, g bool) []layout.Node {
 		return nil
 	}
 	v := s.paneView(d.pane)
-	x, y, _, ok := v.caretPoint(g)
+	x, y, lineH, ok := v.caretPoint(g)
 	if !ok {
 		return nil
 	}
-	mark := v.pointAnchor(idInfoCaret, x, y)
-	panel := kit.Popover{ID: idInfo, Anchor: idInfoCaret, Width: panelWidth(frameW, g, infoColumns, infoPoints)}
-	if d.pending {
-		panel.Children = []layout.Node{infoLine(d.kind.name()+"…", subtle)}
-		return []layout.Node{mark, panel.Layout()}
-	}
-	if d.kind == docSignature {
+	var header, body []layout.Node
+	var content int // the widest line, in columns
+	switch {
+	case d.pending:
+		body = []layout.Node{infoLine(d.kind.name() + "…")}
+		content = len(d.kind.name()) + 1
+	case d.kind == docSignature:
 		active := max(d.help.ActiveSignature, 0)
 		signature := d.help.Signatures[active]
-		panel.Children = []layout.Node{signatureLine(signature, d.help.ActiveParameter)}
-		if doc := docLines(signature.Documentation); len(doc) > 0 {
-			panel.Children = append(panel.Children, layout.Rule{Hairline: true})
-			panel.Children = append(panel.Children, docRows(doc)...)
+		body = []layout.Node{signatureLine(signature, d.help.ActiveParameter)}
+		content = utf8.RuneCountInString(signature.Label)
+		if doc := d.docs[active]; len(doc.doc.Blocks) > 0 {
+			body = append(body, layout.Rule{Hairline: true}, s.docBlocks(doc.doc, g))
+			content = max(content, doc.width)
 		}
 		if len(d.help.Signatures) > 1 {
-			panel.Header = []layout.Node{
-				layout.Label{NodeBase: layout.NodeBase{W: layout.Grow(1)}, Text: d.kind.name(), Style: layout.TextStyle{Role: layout.TextCaption}},
-				layout.Label{Text: strconv.Itoa(active+1) + " of " + strconv.Itoa(len(d.help.Signatures)), Style: layout.TextStyle{Role: layout.TextMeta}},
-			}
+			header = infoHeader(d.kind, strconv.Itoa(active+1)+" of "+strconv.Itoa(len(d.help.Signatures)))
 		}
-		return []layout.Node{mark, panel.Layout()}
+	default:
+		header = infoHeader(d.kind, "")
+		body = []layout.Node{s.docBlocks(d.docs[0].doc, g)}
+		content = d.docs[0].width
 	}
-	panel.Children = docRows(d.text)
-	return []layout.Node{mark, panel.Layout()}
+	// Its border and inset, within the code view: the panel's left edge
+	// moves left of the caret rather than past the view's right edge.
+	width := min(max(content+4, infoMin), infoColumns, max(v.body.W-1, infoMin))
+	x = max(min(x, float64(v.body.W-width)), 0)
+	room := max(int(max(y, float64(v.rows)-y-lineH))-2, 3)
+	if len(header) > 0 {
+		room--
+	}
+	scroll := s.scrolled(layout.Scroll{
+		NodeBase: layout.NodeBase{ID: idInfoScroll, W: layout.Grow(1)}, MaxH: layout.Fixed(room),
+		Child: layout.Col{NodeBase: layout.NodeBase{ID: idInfoContent}, Children: body},
+	}, d.scroll)
+	panel := kit.Popover{ID: idInfo, Anchor: idInfoCaret, Width: layout.Fixed(width), Header: header, Children: []layout.Node{scroll}}
+	return []layout.Node{v.pointAnchor(idInfoCaret, x, y), panel.Layout()}
 }
 
-// docRows is documentation as wrapping lines, each inset from the panel's
-// edge (a blank line between paragraphs is one row).
-func docRows(lines []string) []layout.Node {
-	out := make([]layout.Node, len(lines))
-	for i, line := range lines {
-		if line == "" {
-			out[i] = layout.Col{NodeBase: layout.NodeBase{H: layout.Points(0).Cells(1), NoPadding: true}}
-			continue
-		}
-		out[i] = infoLine(line, body)
+// infoHeader is the panel's quiet caption: what it shows, and a count.
+func infoHeader(kind docInfoKind, count string) []layout.Node {
+	out := []layout.Node{layout.Label{NodeBase: layout.NodeBase{W: layout.Grow(1)}, Text: kind.name(), Style: layout.TextStyle{Role: layout.TextCaption}, Truncate: true}}
+	if count != "" {
+		out = append(out, layout.Label{Text: count, Style: layout.TextStyle{Role: layout.TextMeta}})
 	}
 	return out
+}
+
+// docBlocks is documentation drawn as the Markdown pages draw it, in the
+// panel's inset.
+func (s *State) docBlocks(doc markdown.Doc, g bool) layout.Node {
+	p := s.termPalette()
+	o := markdown.Options{Graphical: g, Palette: &p, LinePoints: s.line, ID: idInfoDoc}
+	if th := s.settings.frameTheme(g); th != nil {
+		o.MonoFont = th.MonoFont
+	}
+	return layout.Col{NodeBase: layout.NodeBase{W: layout.Grow(1), PadLeft: 1, PadRight: 1, PadTop: 1, PadBottom: 1}, Children: markdown.Blocks(doc, o)}
 }
 
 // signatureLine is the signature as the server shows it, in the code
@@ -199,17 +265,15 @@ func signatureLine(signature lsp.Signature, active int) layout.Node {
 	style := layout.TextStyle{Role: layout.TextCode}
 	runs := []layout.Run{{Text: signature.Label, Style: style}}
 	if active >= 0 && active < len(signature.Parameters) {
-		if label := signature.Parameters[active].Label; label != "" {
-			if i := strings.Index(signature.Label, label); i >= 0 {
-				hl := style
-				hl.Bold, hl.Color = true, layout.ColorAccent
-				runs = []layout.Run{{Text: signature.Label[:i], Style: style}, {Text: label, Style: hl}, {Text: signature.Label[i+len(label):], Style: style}}
-			}
+		if p := signature.Parameters[active]; p.End > p.Start && p.End <= len(signature.Label) {
+			hl := style
+			hl.Color = layout.ColorAccent
+			runs = []layout.Run{{Text: signature.Label[:p.Start], Style: style}, {Text: signature.Label[p.Start:p.End], Style: hl}, {Text: signature.Label[p.End:], Style: style}}
 		}
 	}
-	return layout.Label{NodeBase: layout.NodeBase{PadLeft: 1, PadRight: 1, PadTop: 1}, Runs: runs, Wrap: true}
+	return layout.Label{NodeBase: layout.NodeBase{PadLeft: 1, PadRight: 1, PadTop: 1, PadBottom: 1}, Runs: runs, Wrap: true}
 }
 
-func infoLine(text string, style layout.TextStyle) layout.Node {
-	return layout.Label{NodeBase: layout.NodeBase{PadLeft: 1, PadRight: 1}, Text: text, Style: style, Wrap: true}
+func infoLine(text string) layout.Node {
+	return layout.Label{NodeBase: layout.NodeBase{PadLeft: 1, PadRight: 1, PadTop: 1, PadBottom: 1}, Text: text, Style: subtle, Wrap: true}
 }

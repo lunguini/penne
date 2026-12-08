@@ -15,8 +15,8 @@ func (s *State) mouse(m flatte.MouseEvent, fx flatte.Effects[State]) {
 	if m.Action == flatte.MousePress && m.Target != idDiagnosticPanel {
 		s.hideDiagnosticOnKey()
 	}
-	if m.Action == flatte.MousePress && m.Target != idInfo {
-		s.closeDocInfo()
+	if s.docInfoMouse(m) {
+		return
 	}
 	// A field owns its drag through release, even outside its bounds.
 	if s.dragField(m, fx) {

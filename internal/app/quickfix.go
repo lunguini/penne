@@ -39,7 +39,8 @@ const (
 	quickFixRows      = 10 // the most rows shown; more scroll
 )
 
-// quickFixTimeout bounds asking for the actions and resolving one.
+// quickFixTimeout bounds asking the server for actions, resolving one,
+// and the chords' requests (Reformat, Rename, Parameter Info).
 const quickFixTimeout = 5 * time.Second
 
 // quickFix is the list's state, its one write site this file: the file,
@@ -364,19 +365,25 @@ func (s *State) chooseQuickFix(i int, fx flatte.Effects[State]) {
 		s.notice = "The language server stopped: " + a.title + " was not applied"
 		return
 	}
-	action := *a.server
-	if action.Edit != nil || action.Command != nil {
-		s.applyCodeAction(svc, action, f, version, fx)
+	s.resolveAndApply(svc, *a.server, f, version, fx)
+}
+
+// resolveAndApply applies a server's action to the text it was asked
+// about (f at version): its edit, then its command; one without either
+// is resolved first.
+func (s *State) resolveAndApply(svc *languageService, a lsp.CodeAction, f *openFile, version uint64, fx flatte.Effects[State]) {
+	if a.Edit != nil || a.Command != nil {
+		s.applyCodeAction(svc, a, f, version, fx)
 		return
 	}
 	service := svc.service
 	flatte.Go(fx, "quickfix.resolve", func(ctx context.Context) (lsp.CodeAction, error) {
 		ctx, cancel := context.WithTimeout(ctx, quickFixTimeout)
 		defer cancel()
-		return service.ResolveCodeAction(ctx, action)
+		return service.ResolveCodeAction(ctx, a)
 	}, func(s *State, resolved lsp.CodeAction, err error) {
 		if err != nil {
-			s.notice = action.Title + ": " + err.Error()
+			s.notice = a.Title + ": " + err.Error()
 			return
 		}
 		s.applyCodeAction(svc, resolved, f, version, fx)

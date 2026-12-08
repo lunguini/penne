@@ -150,35 +150,3 @@ func referenceLocations(locations []protocol.Location) []Location {
 func location(loc protocol.Location) Location {
 	return Location{URI: string(loc.URI), Range: rangeFrom(loc.Range)}
 }
-
-func definitionServed(value protocol.DefinitionProvider) bool {
-	switch provider := value.(type) {
-	case protocol.Boolean:
-		return bool(provider)
-	case *protocol.DefinitionOptions:
-		return provider != nil
-	}
-	return false
-}
-
-func implementationServed(value protocol.ImplementationProvider) bool {
-	switch provider := value.(type) {
-	case protocol.Boolean:
-		return bool(provider)
-	case *protocol.ImplementationOptions:
-		return provider != nil
-	case *protocol.ImplementationRegistrationOptions:
-		return provider != nil
-	}
-	return false
-}
-
-func referencesServed(value protocol.ReferencesProvider) bool {
-	switch provider := value.(type) {
-	case protocol.Boolean:
-		return bool(provider)
-	case *protocol.ReferenceOptions:
-		return provider != nil
-	}
-	return false
-}

@@ -38,10 +38,10 @@ func TestRenameAsksTheServer(t *testing.T) {
 	s.currentFile().doc.SetCursor(buffer.Pos{Line: 4, Col: 10}, false)
 	d.Send(shift(flatte.KeyF6))
 	d.Settle()
-	if !s.prompt.open || s.prompt.kind != promptRename || s.prompt.query.Value != "Greeting" || s.prompt.query.SelectedText() != "Greeting" {
+	if !s.prompt.open || s.prompt.query.Value != "Greeting" || s.prompt.query.SelectedText() != "Greeting" {
 		t.Fatalf("the prompt: %+v, query %q", s.prompt, s.prompt.query.Value)
 	}
-	if hint := s.promptHint(); !strings.HasPrefix(hint, "Rename Greeting everywhere") {
+	if hint := s.promptHint(); !strings.HasPrefix(hint, "Renames Greeting everywhere") {
 		t.Fatalf("hint %q", hint)
 	}
 	typeText(d, "Welcome")

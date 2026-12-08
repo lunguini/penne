@@ -43,7 +43,6 @@ const (
 	navigationDefinitions navigationKind = iota + 1
 	navigationReferences
 	navigationImplementations
-	navigationFiles     // the recent files
 	navigationLocations // the recent locations: where the caret was, newest first
 )
 
@@ -65,8 +64,7 @@ type navigationPopup struct {
 	anchor     buffer.Pos
 	targets    []navigationTarget
 	rows       []navigationRow
-	places     []place // navigationLocations: where each row goes (row i: places[i])
-	listScroll         // cursor: a target; top: a row
+	listScroll // cursor: a target; top: a row
 	total      int
 	clipped    bool
 }
@@ -442,9 +440,6 @@ func (s *State) openNavigationPopup(kind navigationKind, anchor buffer.Pos, targ
 		return
 	}
 	n := &navigationPopup{kind: kind, pane: s.pane, anchor: anchor, targets: targets, total: total, clipped: clipped}
-	if kind == navigationFiles && len(targets) > 1 {
-		n.cursor = 1 // the file before this one, as Enter there switches back
-	}
 	if kind == navigationReferences {
 		last := ""
 		for i, target := range targets {
@@ -498,7 +493,7 @@ func (s *State) navigationView(frameW int, g bool) []layout.Node {
 			rows = append(rows, layout.Label{NodeBase: layout.NodeBase{H: layout.RowSize(), PadLeft: 1}, Text: row.group, Style: layout.TextStyle{Role: layout.TextSubtle, Bold: true}, Truncate: true})
 			continue
 		}
-		rows = append(rows, s.navigationRow(n.targets[row.target], navigationRowID(row.target), row.target == n.cursor, g).Layout())
+		rows = append(rows, s.navigationRow(n.targets[row.target], navigationRowID(row.target), row.target == n.cursor).Layout())
 	}
 	visible := min(navigationRows, len(n.rows))
 	name, total := "Definitions", len(n.targets)
@@ -507,8 +502,6 @@ func (s *State) navigationView(frameW int, g bool) []layout.Node {
 		name = "References"
 	case navigationImplementations:
 		name = "Implementations"
-	case navigationFiles:
-		name = "Recent files"
 	case navigationLocations:
 		name = "Recent locations"
 	}
@@ -524,33 +517,15 @@ func (s *State) navigationView(frameW int, g bool) []layout.Node {
 }
 
 // navigationRow is a target's row, as the list's kind shows it: a
-// reference with its line number, a recent file as the launcher shows
-// one, else a place (its path and line) with the line's text.
-func (s *State) navigationRow(target navigationTarget, id string, selected, g bool) kit.ListRow {
-	switch s.navigation.kind {
-	case navigationReferences:
+// reference with its line number, else a place (its path and line) with
+// the line's text.
+func (s *State) navigationRow(target navigationTarget, id string, selected bool) kit.ListRow {
+	if s.navigation.kind == navigationReferences {
 		runs := []layout.Run{{Text: strconv.Itoa(target.line+1) + "  ", Style: subtle}, {Text: target.text, Style: body}}
 		return kit.ListRow{ID: id, Runs: runs, Selected: selected, Active: true, Plain: true}
-	case navigationFiles:
-		return s.recentFileRow(target.path, id, selected, g)
 	}
 	return kit.ListRow{ID: id, Title: fmt.Sprintf("%s:%d", s.navigationLabel(target.path), target.line+1), Meta: target.text,
 		Selected: selected, Active: true, Plain: true, KeepEnd: kit.NameEnd(target.path)}
-}
-
-// recentFileRow is a recent file as the launcher shows one: its name, then
-// its folder, with the file's icon in a window.
-func (s *State) recentFileRow(path, id string, selected, g bool) kit.ListRow {
-	dir, name := parentPath(path), baseName(path)
-	runs := []layout.Run{{Text: name, Style: body}}
-	if dir != "" {
-		runs = append(runs, layout.Run{Text: "  " + dir, Style: subtle})
-	}
-	row := kit.ListRow{ID: id, Runs: runs, Selected: selected, Active: true, KeepEnd: kit.NameEnd(name)}
-	if g {
-		row.Icon = fileIcon(path)
-	}
-	return row
 }
 
 func navigationRowID(index int) string { return idNavigationRow + strconv.Itoa(index) }
@@ -632,13 +607,6 @@ func (s *State) openNavigationIndex(index int, fx flatte.Effects[State]) {
 		return
 	}
 	switch n.kind {
-	case navigationFiles:
-		s.closeNavigation()
-		if path := n.targets[index].path; path != s.currentFile().path {
-			s.open(path, fx)
-		} else {
-			s.focus.Select(int(PaneEditor))
-		}
 	case navigationLocations:
 		s.goToLocation(index, fx)
 	default:
@@ -649,21 +617,6 @@ func (s *State) openNavigationIndex(index int, fx flatte.Effects[State]) {
 func (s *State) openNavigationTarget(target navigationTarget, fx flatte.Effects[State]) {
 	s.closeNavigation()
 	s.openAt(place{path: target.path, line: target.line + 1, col: target.col + 1}, fx)
-}
-
-// showRecentFiles lists the files opened lately, the current one first:
-// Enter on the next switches back to the file before it (IntelliJ's ⌘E).
-func (s *State) showRecentFiles() {
-	if len(s.recent) == 0 {
-		s.notice = "No recent files"
-		return
-	}
-	s.closeOverlay()
-	targets := make([]navigationTarget, len(s.recent))
-	for i, path := range s.recent {
-		targets[i] = navigationTarget{path: path}
-	}
-	s.openNavigationPopup(navigationFiles, s.navigationAnchor(), targets, len(targets), false)
 }
 
 // showRecentLocations lists where the caret was, the newest first: where
@@ -687,12 +640,7 @@ func (s *State) showRecentLocations() {
 	for i, p := range places {
 		targets[i] = navigationTarget{path: p.path, line: max(p.line, 1) - 1, col: max(p.col, 1) - 1, text: s.placeLine(p)}
 	}
-	anchor := buffer.Pos{}
-	if cur := s.caretPlace(); cur.path != "" {
-		anchor = s.currentFile().doc.Cursor()
-	}
-	s.openNavigationPopup(navigationLocations, anchor, targets, len(places), false)
-	s.navigation.places = places
+	s.openNavigationPopup(navigationLocations, s.navigationAnchor(), targets, len(places), false)
 }
 
 // placeLine is the line a place is on, as its open file shows it ("" when
@@ -717,6 +665,9 @@ func (s *State) navigationAnchor() buffer.Pos {
 // caret is): i steps back, or past the history's end, forward.
 func (s *State) goToLocation(i int, fx flatte.Effects[State]) {
 	s.closeNavigation()
+	if s.caretPlace().path == "" {
+		i++ // no file shows a caret: the list starts at the last place left
+	}
 	if i <= len(s.navigationBack) {
 		s.navigateSteps(-i, fx)
 		return
@@ -815,6 +766,5 @@ func (s *State) closeNavigation() {
 // Penne's symbols are both.
 func (s *State) openGoToSymbol(fx flatte.Effects[State]) {
 	s.openQuickMode(quickProjectSymbols)
-	s.quick.query.InsertText("#")
 	s.rerank(fx)
 }

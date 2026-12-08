@@ -165,6 +165,16 @@ func TestDuplicateMultipleCarets(t *testing.T) {
 	checkSels(t, d, after, 1)
 }
 
+// Two carets on one line copy it once, each staying where it was.
+func TestDuplicateTwoCaretsOnALine(t *testing.T) {
+	checkLineOp(t, lineCase{
+		name: "two carets", text: "ab\nc",
+		sels: []Sel{sl(at(0, 0), at(0, 0)), sl(at(0, 1), at(0, 1))}, primary: 1,
+		want:   "ab\nab\nc",
+		carets: []Sel{sl(at(0, 0), at(0, 0)), sl(at(0, 1), at(0, 1))}, wantPrimary: 1,
+	}, (*View).Duplicate)
+}
+
 func TestDuplicateEmptyAndLastLine(t *testing.T) {
 	d := doc("a\n\nb")
 	d.SetCursor(at(1, 0), false)

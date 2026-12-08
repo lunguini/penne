@@ -14,10 +14,10 @@ import (
 	"github.com/lunguini/penne/internal/lsp"
 )
 
-// A one-line prompt under the title bar, with what it names shown under
-// it: Go to Line (⌘L) for "12" or "12:34", and Rename (⇧F6 in IntelliJ's
-// keymap) for the name the caret is on. Enter is the jump or the rename;
-// Escape closes.
+// A one-line prompt under the title bar, where the launcher's field is,
+// with what it does said under it: Rename (⇧F6 in IntelliJ's keymap) for
+// the name the caret is on. Enter renames; Escape closes. (Go to Line is
+// the launcher's ":".)
 const (
 	idPromptAnchor = "prompt.anchor"
 	idPromptPanel  = "prompt.panel"
@@ -26,30 +26,11 @@ const (
 	promptPoints   = 420
 )
 
-type promptKind uint8
-
-const (
-	promptLine promptKind = iota + 1
-	promptRename
-)
-
 type prompt struct {
-	kind  promptKind
 	open  bool
 	path  string
 	name  buffer.Pos // Rename: where the name to rename starts
 	query flatui.TextField
-}
-
-// openGoToLine asks for a line of the current file.
-func (s *State) openGoToLine(_ flatte.Effects[State]) {
-	f := s.currentFile()
-	if !f.ready() {
-		return
-	}
-	s.closeOverlay()
-	s.focus.Select(int(PaneEditor))
-	s.prompt = prompt{kind: promptLine, open: true, path: f.path}
 }
 
 // openRename asks for a new name for the name at the caret, which the
@@ -70,7 +51,7 @@ func (s *State) openRename(_ flatte.Effects[State]) {
 	}
 	s.closeOverlay()
 	s.focus.Select(int(PaneEditor))
-	p := prompt{kind: promptRename, open: true, path: f.path, name: at}
+	p := prompt{open: true, path: f.path, name: at}
 	p.query.InsertText(word)
 	p.query.SelectAll()
 	s.prompt = p
@@ -104,28 +85,11 @@ func (s *State) promptMouse(m flatte.MouseEvent, fx flatte.Effects[State]) {
 	}
 }
 
-// promptAccept goes where the prompt says: to the line, or through the
-// rename.
+// promptAccept renames as the prompt says.
 func (s *State) promptAccept(fx flatte.Effects[State]) {
 	p := s.prompt
 	s.closePrompt()
-	if p.kind == promptRename {
-		s.renameTo(p, fx)
-		return
-	}
-	f := s.currentFile()
-	if !f.ready() || strings.TrimSpace(p.query.Value) == "" {
-		return
-	}
-	line, col, ok := parseLineQuery(p.query.Value, f.doc.Lines())
-	if !ok {
-		s.notice = "Go to Line takes a line number, or line:column"
-		return
-	}
-	if col > 0 {
-		col = f.doc.Tabs().ColAt(f.doc.Line(line-1), col-1) + 1 // a display column, as the line shows it
-	}
-	s.openAt(place{path: p.path, line: line, col: col}, fx)
+	s.renameTo(p, fx)
 }
 
 // renameTo renames the name at p.name to what the prompt says; the
@@ -148,7 +112,7 @@ func (s *State) renameTo(p prompt, fx flatte.Effects[State]) {
 	query := lsp.RenameQuery{PositionQuery: lsp.PositionQuery{URI: s.fileURI(f.path), Version: f.lspVersion, At: lsp.TextPosition(f.doc.Text(), p.name)}, NewName: name}
 	service := svc.service
 	flatte.Latest(fx, "edit.rename", func(ctx context.Context) (lsp.WorkspaceEdit, error) {
-		ctx, cancel := context.WithTimeout(ctx, sourceTimeout)
+		ctx, cancel := context.WithTimeout(ctx, quickFixTimeout)
 		defer cancel()
 		return service.Rename(ctx, query)
 	}, func(s *State, edit lsp.WorkspaceEdit, err error) {
@@ -182,62 +146,20 @@ func isName(s string) bool {
 	return true
 }
 
-// parseLineQuery reads "12" or "12:34" (a dot for the colon too) as the
-// line and the display column, both from 1, the line kept to the lines
-// there are (col 0: none).
-func parseLineQuery(text string, lines int) (line, col int, ok bool) {
-	text = strings.TrimSpace(text)
-	if i := strings.IndexAny(text, ":."); i >= 0 {
-		var err error
-		if col, err = strconv.Atoi(text[i+1:]); err != nil || col < 0 {
-			return 0, 0, false
-		}
-		text = text[:i]
-	}
-	line, err := strconv.Atoi(text)
-	if err != nil || line < 0 {
-		return 0, 0, false
-	}
-	return min(max(line, 1), lines), col, true
-}
-
-// promptHint is what the prompt says under its field: the line the query
-// names and its text, or why it names none; for a rename, what is renamed.
+// promptHint is what the prompt says under its field: what is renamed.
 func (s *State) promptHint() string {
-	p := &s.prompt
-	f := s.currentFile()
-	if !f.ready() {
+	f := s.files[s.prompt.path]
+	if f == nil || !f.ready() || s.prompt.name.Line >= f.doc.Lines() {
 		return ""
 	}
-	if p.kind == promptRename {
-		line := f.doc.Line(p.name.Line)
-		return "Rename " + line[p.name.Col:wordEnd(line, p.name.Col)] + " everywhere it is used"
-	}
-	text := strings.TrimSpace(p.query.Value)
-	if text == "" {
-		return "Line " + strconv.Itoa(f.doc.Cursor().Line+1) + " of " + strconv.Itoa(f.doc.Lines())
-	}
-	line, col, ok := parseLineQuery(text, f.doc.Lines())
-	if !ok {
-		return "A line number, or line:column"
-	}
-	hint := "Line " + strconv.Itoa(line) + " of " + strconv.Itoa(f.doc.Lines())
-	if col > 0 {
-		hint += ", column " + strconv.Itoa(col)
-	}
-	if source := strings.TrimSpace(f.doc.Line(line - 1)); source != "" {
-		hint += "  ·  " + source
-	}
-	return hint
+	line := f.doc.Line(s.prompt.name.Line)
+	return "Renames " + line[s.prompt.name.Col:wordEnd(line, s.prompt.name.Col)] + " everywhere it is used"
 }
 
 // promptPanel is the prompt: its field, and the hint under it.
 func (s *State) promptPanel(frameW int, g bool) layout.Node {
 	in := s.prompt.query.Layout(idPromptField, true)
-	in.Placeholder = "Line, or line:column"
-	if s.prompt.kind == promptRename {
-		in.Placeholder = "New name"
-	}
+	in.Placeholder = "New name"
 	return kit.Popover{ID: idPromptPanel, Anchor: idPromptAnchor, Width: panelWidth(frameW, g, promptColumns, promptPoints), Field: in, Footer: s.promptHint()}.Layout()
 }
 
