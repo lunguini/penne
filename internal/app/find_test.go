@@ -314,3 +314,20 @@ func TestFindBarWaitsOutPages(t *testing.T) {
 		t.Fatalf("back on %q, find shown %v", s.currentFile().path, s.findShown())
 	}
 }
+
+// Off its matches the bar counts them, in the singular for one; the count
+// is as wide as it needs, so the field keeps the bar's room.
+func TestFindCountsOneResult(t *testing.T) {
+	t.Parallel()
+	d, _ := editing(t, "cmd/demo/main.go")
+	s := d.State()
+	d.Send(cmdKey('f'))
+	typeText(d, "func")
+	if got := s.findStatus(); got != "1 of 1" {
+		t.Fatalf("status = %q", got)
+	}
+	s.currentFile().doc.SetCursor(buffer.Pos{}, false) // off the match, the bar still open
+	if got := s.findStatus(); got != "1 result" {
+		t.Fatalf("off the match: %q", got)
+	}
+}

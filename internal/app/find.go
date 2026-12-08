@@ -467,7 +467,7 @@ func (s *State) findStatus() string {
 		}
 	}
 	if cur == 0 {
-		return fmt.Sprintf("%d%s results", len(f.matches), more)
+		return fmt.Sprintf("%d%s %s", len(f.matches), more, pluralWord(len(f.matches), "result", "results"))
 	}
 	return fmt.Sprintf("%d of %d%s", cur, len(f.matches), more)
 }
@@ -514,7 +514,7 @@ func (s *State) findBar(g bool) layout.Node {
 		toggle(idFindCase, "Aa", "Match case", f.opts.Case),
 		toggle(idFindRegex, ".*", "Regular expression", f.opts.Regex),
 		toggle(idFindWord, "W", "Whole words", f.opts.Word),
-		layout.Label{NodeBase: layout.NodeBase{W: layout.Fixed(findStatusW)}, Text: s.findStatus(), Style: subtle, Truncate: true},
+		layout.Label{Text: s.findStatus(), Style: subtle, Reserve: findStatusRoom},
 		button(idFindPrev, "↑", s.tip("Previous match", mFindPrev), layout.IconArrowUp, square),
 		button(idFindNext, "↓", s.tip("Next match", mFindNext), layout.IconArrowDown, square),
 		button(idFindClose, "✕", "Close  Esc", layout.IconClose, square),
@@ -532,5 +532,8 @@ func (s *State) findBar(g bool) layout.Node {
 	}}
 }
 
-// findStatusW is the count's width (cells): room for "Invalid pattern".
-const findStatusW = 16
+// findStatusRoom is the count's least width: room for "Invalid pattern"
+// and a long count, so the field does not jump as the count changes, but
+// takes the room the count does not need (a fixed width in cells is far
+// wider than the text in a window).
+var findStatusRoom = []layout.Run{{Text: "Invalid pattern", Style: subtle}, {Text: "8888 of 8888+", Style: subtle}}
