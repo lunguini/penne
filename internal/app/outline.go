@@ -286,6 +286,12 @@ func (l listLines) window(n int, scroll float64) (first, end int, per float64) {
 	return min(top, n), min(top+page+1, n), per
 }
 
+// page is how many rows a page key moves: the rows in view less one, so
+// the row picked stays on screen. A window's rows are taller than a line.
+func (l listLines) page() int {
+	return max(int(l.view/max(l.row, 1))-1, 1)
+}
+
 // listSpacer holds the room of n rows per lines tall, or nothing.
 func (s *State) listSpacer(n int, per float64) layout.Node {
 	h := layout.Fixed(n)
@@ -349,7 +355,7 @@ func (s *State) outlineKey(k flatte.KeyEvent, fx flatte.Effects[State]) bool {
 	}
 	index := max(outlineRowIndex(rows, o.selected), 0)
 	row := rows[index]
-	page := max(int(s.outline.lines.view)-1, 1)
+	page := s.outline.lines.page()
 	switch {
 	case k.Key == flatte.KeyUp || isRune(k, 'k'):
 		index--

@@ -337,16 +337,19 @@ func (s *State) searchPane(frameW int, g bool) layout.Node {
 		line(field(idSearchInclude, &sr.include, "Files to include", "Globs, comma-separated: *.go, cmd")),
 		line(field(idSearchExclude, &sr.exclude, "Files to exclude", "Globs, comma-separated: vendor, *_test.go")),
 	}}
-	var rows []layout.Node
-	if status := sr.status(); status != "" { // the count, or why there is none, over the results
+	// The count, or why there is none, stays over the results as they
+	// scroll: the scrolled content is the rows alone, so a row's place in
+	// it is its index times a row's height (window, revealRow).
+	var status layout.Node = layout.Col{}
+	if text := sr.status(); text != "" {
 		style := subtle
 		if sr.done.err != nil {
 			style = layout.TextStyle{Color: layout.ColorDanger}
 		}
-		rows = append(rows, inset(layout.Label{NodeBase: layout.NodeBase{PadBottom: 1}, Text: status, Style: style, Wrap: true}))
+		status = inset(layout.Label{NodeBase: layout.NodeBase{PadTop: 1}, Text: text, Style: style, Wrap: true})
 	}
 	first, end, per := sr.lines.window(len(sr.rows), sr.scroll.at)
-	rows = append(rows, s.listSpacer(first, per))
+	rows := []layout.Node{s.listSpacer(first, per)}
 	for i := first; i < end; i++ {
 		rows = append(rows, s.searchRow(sr, i, focused && sr.field == "", g).Layout())
 	}
@@ -357,6 +360,7 @@ func (s *State) searchPane(frameW int, g bool) layout.Node {
 		sectionTitle("Find in Files", focused),
 		controls,
 		hrule(g),
+		status,
 		view,
 	}}
 }
@@ -561,7 +565,7 @@ func (s *State) searchResultKey(k flatte.KeyEvent, fx flatte.Effects[State]) boo
 	if len(sr.rows) == 0 {
 		return false
 	}
-	page := max(int(sr.lines.view)-1, 1)
+	page := sr.lines.page()
 	at := sr.sel
 	switch {
 	case k.Key == flatte.KeyUp || isRune(k, 'k'):

@@ -1,6 +1,7 @@
 package app
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -269,4 +270,107 @@ func findSurface(t *testing.T) *State {
 	search.Run(t.Context(), s.searchFiles(), search.Query{Text: "tabs", Include: []string{"*.go"}}, searchLimit, func(b search.Batch) { s.searchArrived(&s.search, b) })
 	s.search.sel = s.search.nextHit(s.search.nextHit(-1, 1), 1)
 	return s
+}
+
+// manyHits is a workspace with one file that has n hits for "needle", and
+// the pane open on them in a short frame, the keyboard in the results.
+func manyHits(t *testing.T, n int) *flatest.Driver[State] {
+	t.Helper()
+	root := realPath(t.TempDir())
+	var b strings.Builder
+	for i := range n {
+		fmt.Fprintf(&b, "line %d needle\n", i+1)
+	}
+	if err := os.WriteFile(filepath.Join(root, "hay.txt"), []byte(b.String()), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	d := launch(t, root, stateAt(withState(t)))
+	d.Resize(160, 40)
+	d.Send(flatte.MenuEvent{ID: mSearchPane})
+	typeSearch(d, "needle")
+	d.Send(key(flatte.KeyEnter)) // from the query to the results
+	d.Settle()
+	return d
+}
+
+// rowShown reports whether result row i is drawn whole inside the
+// results' view.
+func rowShown(s *State, i int) bool {
+	view, ok := s.rects[idSearchView]
+	r, drawn := s.rects[searchRowPrefix+strconv.Itoa(i)]
+	return ok && drawn && r.H > 0 && r.Y >= view.Y && r.Y+r.H <= view.Y+view.H
+}
+
+// Moving through many hits keeps the picked one in view, a line, a page
+// and the ends at a time, and the count stays over the list, not
+// scrolling away with it.
+func TestFindInFilesKeepsThePickInView(t *testing.T) {
+	t.Parallel()
+	d := manyHits(t, 120)
+	s := d.State()
+	sr := &s.search
+	if len(sr.rows) != 121 {
+		t.Fatalf("%d rows", len(sr.rows))
+	}
+	for range 60 {
+		d.Send(key(flatte.KeyDown))
+		d.Settle()
+		if !rowShown(s, sr.sel) {
+			t.Fatalf("row %d out of view at scroll %v: %v in %v", sr.sel, sr.scroll.at, s.rects[searchRowPrefix+strconv.Itoa(sr.sel)], s.rects[idSearchView])
+		}
+	}
+	for _, k := range []flatte.Key{flatte.KeyPageDown, flatte.KeyPageDown, flatte.KeyEnd, flatte.KeyPageUp, flatte.KeyHome, flatte.KeyPageDown} {
+		d.Send(key(k))
+		d.Settle()
+		if !rowShown(s, sr.sel) {
+			t.Fatalf("after %v: row %d out of view at scroll %v", k, sr.sel, sr.scroll.at)
+		}
+	}
+	d.Send(key(flatte.KeyEnd))
+	d.Settle()
+	if sr.sel != 120 || !strings.Contains(frameText(d.Frame()), "120 results in 1 file") {
+		t.Fatalf("at the end: pick %d, the count scrolled away:\n%s", sr.sel, frameText(d.Frame()))
+	}
+}
+
+// The wheel scrolls the results alone (the fields stay), and every row in
+// view is drawn: none left blank at the top.
+func TestFindInFilesWheelDrawsEveryRowInView(t *testing.T) {
+	t.Parallel()
+	d := manyHits(t, 120)
+	s := d.State()
+	for range 10 {
+		wheelOver(t, d, idSearchView, flatte.MouseWheelDown)
+	}
+	d.Settle()
+	if s.search.scroll.at == 0 {
+		t.Fatal("the wheel did not scroll")
+	}
+	if _, ok := s.rects[idSearchQuery]; !ok {
+		t.Fatal("the query scrolled away")
+	}
+	view := s.rects[idSearchView]
+	top := -1
+	for i := range s.search.rows {
+		if r, ok := s.rects[searchRowPrefix+strconv.Itoa(i)]; ok && r.Y <= view.Y && r.Y+r.H > view.Y {
+			top = i
+		}
+	}
+	if top < 0 {
+		t.Fatalf("no row drawn at the top of the view (scroll %v)", s.search.scroll.at)
+	}
+}
+
+// A page key moves a page of rows: in a window a row is taller than a
+// line, so a page is fewer rows than lines.
+func TestListPageIsRowsInView(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct {
+		l    listLines
+		want int
+	}{{listLines{view: 20, row: 1}, 19}, {listLines{view: 20, row: 1.5}, 12}, {listLines{view: 1, row: 1.5}, 1}, {listLines{}, 1}} {
+		if got := c.l.page(); got != c.want {
+			t.Errorf("%+v: page %d, want %d", c.l, got, c.want)
+		}
+	}
 }
