@@ -16,6 +16,10 @@ import (
 // Prefix starts every session name Penne makes.
 const Prefix = "penne-"
 
+// Owned reports a session Penne made (named with Prefix): one Penne may
+// end. Any other was made elsewhere and is only attached to.
+func Owned(name string) bool { return strings.HasPrefix(name, Prefix) }
+
 // Path is the zmx program on PATH, or "" when it is not installed.
 func Path() string {
 	p, err := exec.LookPath("zmx")

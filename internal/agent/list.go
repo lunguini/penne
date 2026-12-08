@@ -28,6 +28,7 @@ type Listed struct {
 	StartedAt  int64  `json:"startedAt"`
 
 	Terminal string `json:"-"` // the Penne terminal it runs in
+	Zmx      string `json:"-"` // else the zmx session it runs in ("": none)
 	Inside   bool   `json:"-"` // it runs in the workspace
 }
 
@@ -159,6 +160,7 @@ func (ss Sessions) Observe(ls []Listed, root string, at time.Time) []*Session {
 		if l.Terminal != "" {
 			s.Terminal = l.Terminal
 		}
+		s.Zmx = l.Zmx
 		if s.Root == "" && (l.Inside || s.Terminal != "") {
 			s.Root = root
 		}

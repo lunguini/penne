@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"slices"
+	"strconv"
 	"time"
 
 	"github.com/lunguini/flatte"
@@ -41,6 +42,7 @@ func (s *State) clientExited(tm *terminal, e termExit, fx flatte.Effects[State])
 	if !e.live || !s.reattachTerminal(tm, fx) {
 		tm.exited, tm.code = true, e.code
 		s.endSessions(tm.id)
+		s.returnTerminal(strconv.Itoa(tm.id)) // a hidden one says it ended
 	}
 }
 

@@ -236,7 +236,10 @@ func TestAgentContextMenu(t *testing.T) {
 		"live": {ID: "live", Cwd: s.rootAbs(), Root: s.rootAbs(), State: agent.Working, Goal: "Fix it", Terminal: "7"},
 		"done": {ID: "done", Cwd: s.rootAbs(), Root: s.rootAbs(), State: agent.Done, Goal: "Old"},
 	}
-	if got := labels(s, agentPrefix+"live"); !slices.Contains(got, "Go to Terminal") || slices.Contains(got, "Remove from List") || slices.Contains(got, "Resume") {
+	tm := fakeTerminal(t)
+	tm.id = 7
+	addFakeTerminal(s, tm)
+	if got := labels(s, agentPrefix+"live"); !slices.Contains(got, "Go to Terminal") || !slices.Contains(got, "Hide Terminal") || slices.Contains(got, "Remove from List") || slices.Contains(got, "Resume") {
 		t.Errorf("live: %v", got)
 	}
 	pick(t, d, agentPrefix+"live", "Rename…")

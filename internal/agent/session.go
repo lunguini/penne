@@ -42,6 +42,7 @@ type Session struct {
 	Cwd      string    `json:"cwd,omitempty"`
 	Root     string    `json:"-"`                  // the workspace it was first seen in, which keeps it
 	Terminal string    `json:"-"`                  // the Penne terminal it runs in ("" unknown)
+	Zmx      string    `json:"-"`                  // a zmx session it runs in that no Penne terminal shows ("": none)
 	State    State     `json:"-"`                  // a kept session comes back ended
 	Name     string    `json:"name,omitempty"`     // the user's name for it
 	Goal     string    `json:"goal,omitempty"`     // the prompt that says what it is for, first line

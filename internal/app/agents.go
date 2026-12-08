@@ -124,21 +124,29 @@ func (s *State) listSessions(fx flatte.Effects[State]) {
 			if err != nil {
 				return nil, err
 			}
-			if len(sessions) > 0 && len(ls) > 0 && zmxPath != "" {
+			others := map[int]string{} // zmx sessions no terminal here shows, by pid
+			if len(ls) > 0 && zmxPath != "" {
 				if live, err := listSessions(ctx, zmxPath); err == nil {
-					for name, id := range sessions {
-						if z, ok := live[name]; ok && z.Pid > 0 {
+					for name, z := range live {
+						switch id, ok := sessions[name]; {
+						case z.Pid <= 0:
+						case ok:
 							shells[z.Pid] = id
+						default:
+							others[z.Pid] = name
 						}
 					}
 				}
 			}
 			var parents map[int]int
-			if len(shells) > 0 && len(ls) > 0 {
+			if (len(shells) > 0 || len(others) > 0) && len(ls) > 0 {
 				parents = processParents(ctx)
 			}
 			for i := range ls {
 				ls[i].Terminal = agent.Under(ls[i].Pid, parents, shells)
+				if ls[i].Terminal == "" {
+					ls[i].Zmx = agent.Under(ls[i].Pid, parents, others)
+				}
 				ls[i].Inside = inTree(ls[i].Cwd, root)
 			}
 			return ls, nil
@@ -154,9 +162,11 @@ func (s *State) listSessions(fx flatte.Effects[State]) {
 			if at.After(a.clock) {
 				a.clock = at
 			}
+			live := s.liveTerminals()
 			for _, sess := range a.sessions.Observe(ls, root, at) {
 				s.locate(sess, fx)
 			}
+			s.returnEnded(live)
 		})
 }
 
@@ -168,8 +178,10 @@ func (s *State) agentReport(e agent.Event, fx flatte.Effects[State]) {
 	if sess := s.agents.sessions[id]; sess != nil {
 		was, files = sess.Cwd, len(sess.Files)
 	}
+	live := s.liveTerminals()
 	s.agents.sessions.Apply(e)
 	defer s.followTouches()
+	defer s.returnEnded(live)
 	if e.At.After(s.agents.clock) {
 		s.agents.clock = e.At
 	}

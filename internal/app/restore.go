@@ -231,7 +231,7 @@ func (s *State) snapshot() restore.Workspace {
 		}
 	}
 	for _, tm := range s.terms.list { // ended shells too: they come back fresh, history kept
-		w.Terms = append(w.Terms, restore.Term{Dir: tm.restoreDir(), Label: tm.label, History: tm.histName, Session: tm.session})
+		w.Terms = append(w.Terms, restore.Term{Dir: tm.restoreDir(), Label: tm.label, History: tm.histName, Session: tm.session, Hidden: s.terminalHidden(tm)})
 	}
 	if len(s.splits.refs()) > 1 {
 		sp := splitOut(s.splits)
@@ -397,6 +397,7 @@ func (s *State) applyState(w restore.Workspace, terms bool, fx flatte.Effects[St
 	for p, v := range w.Views {
 		s.restore.views[p] = v
 	}
+	var fresh []*terminal // hidden terminals whose shell starts afresh: nothing of what was hidden runs in them
 	if terms && len(s.terms.list) == 0 {
 		for _, saved := range w.Terms {
 			dir := saved.Dir
@@ -405,6 +406,9 @@ func (s *State) applyState(w restore.Workspace, terms bool, fx flatte.Effects[St
 			}
 			tm := s.startTerminal(dir, saved.History, saved.Session, fx)
 			tm.label = saved.Label
+			if saved.Hidden && (saved.Session == "" || tm.session != saved.Session) {
+				fresh = append(fresh, tm)
+			}
 		}
 	}
 	hasFiles := false
@@ -488,7 +492,7 @@ func (s *State) applyState(w restore.Workspace, terms bool, fx flatte.Effects[St
 			w.TermSplits = nil
 			w.TermShown = nil
 		}
-		if terms && len(w.Panes) > 0 && !hasTerminalRefs(w.Panes) {
+		if terms && len(w.Panes) > 0 && !hasTerminalRefs(w.Panes) && !slices.ContainsFunc(w.Terms, func(t restore.Term) bool { return t.Hidden }) {
 			s.restoreLegacyTerminalTabs(w)
 		} else if terms && len(w.Panes) == 0 && len(s.terms.list) > 0 {
 			s.restoreLegacyTerminalTabs(w)
@@ -548,6 +552,9 @@ func (s *State) applyState(w restore.Workspace, terms bool, fx flatte.Effects[St
 		}
 	}
 	s.restoreWorkspaceLayout(w, terms)
+	for _, tm := range fresh {
+		s.placeTerminal(tm, false)
+	}
 }
 
 // mergeRestoredTabs adds the saved file tabs to the active pane, after the

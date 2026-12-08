@@ -185,3 +185,17 @@ func TestManagedHooksMatchInstalled(t *testing.T) {
 		t.Fatal("more than the hook")
 	}
 }
+
+// A session in a zmx session no Penne terminal shows says which, until a
+// terminal shows it.
+func TestListedZmxSession(t *testing.T) {
+	ss := Sessions{}
+	ss.Observe([]Listed{{SessionID: "s", Status: "busy", Zmx: "work"}}, "/w", sec(0))
+	if s := ss["s"]; s.Zmx != "work" || s.Terminal != "" {
+		t.Fatalf("%+v", s)
+	}
+	ss.Observe([]Listed{{SessionID: "s", Status: "busy", Terminal: "3"}}, "/w", sec(5))
+	if s := ss["s"]; s.Zmx != "" || s.Terminal != "3" {
+		t.Fatalf("attached: %+v", s)
+	}
+}

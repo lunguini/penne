@@ -205,6 +205,10 @@ type Agents struct {
 	Worktree bool `json:"worktree,omitempty"`
 	// Command is what a new agent session runs ("": DefaultAgentCommand).
 	Command string `json:"command,omitempty"`
+	// TerminalsOnDemand: an agent's terminal leaves the tabs when another
+	// tab shows in front of it, and comes back when its session is opened
+	// from the Agents pane. Its shell runs on.
+	TerminalsOnDemand bool `json:"terminalsOnDemand,omitempty"`
 }
 
 // Defaults for fields left zero.

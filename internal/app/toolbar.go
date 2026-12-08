@@ -119,7 +119,11 @@ func (s *State) termNumber(tm *terminal) layout.Node {
 	if s.terms.open && tm == s.terms.current() {
 		tone = kit.ToneInfo
 	}
-	chip := kit.Badge{Text: strconv.Itoa(slices.Index(s.terms.list, tm) + 1), Tone: tone}.Layout().(layout.Label)
+	n := strconv.Itoa(slices.Index(s.terms.list, tm) + 1)
+	chip := kit.Badge{Text: n, Tone: tone}.Layout().(layout.Label)
+	if s.terminalHidden(tm) { // an agent row's: the number without its chip
+		chip.Box.Fill, chip.Style.Color, chip.Tooltip = layout.FillNone, layout.ColorDisabled, "Terminal "+n+" is hidden"
+	}
 	if tm == s.terms.pointed {
 		chip.Box.Fill, chip.Style.Color = layout.FillAccent, layout.ColorOnAccent
 	}

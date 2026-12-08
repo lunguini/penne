@@ -246,6 +246,7 @@ const (
 	actTermRename    = "terminal.rename"
 	actTermSplit     = "terminal.split"
 	actTermMove      = "terminal.move"
+	actTermHide      = "terminal.hide"
 	actSplitTab      = "tab.split"
 	actGoTo          = "agent.terminal"
 	actResume        = "agent.resume"
@@ -432,7 +433,7 @@ func (s *State) terminalTabMenu(i int) []flatte.MenuItem {
 	}
 	return append(items, menuSep,
 		action(actCopy, tm.restoreDir(), "Copy Folder Path"),
-		menuSep, action(actTermClose, id, "Close Terminal"))
+		menuSep, action(actTermHide, id, "Hide Terminal"), action(actTermClose, id, "Close Terminal"))
 }
 
 // place is the folder the terminal is in: where its shell says, else where
@@ -451,8 +452,13 @@ func (s *State) agentMenu(id string) []flatte.MenuItem {
 	}
 	ended := sess.State == agent.Done
 	var items []flatte.MenuItem
-	if sess.Terminal != "" && !ended {
-		items = append(items, action(actGoTo, id, "Go to Terminal"))
+	switch tm := s.terminalOf(sess); {
+	case tm != nil && s.terminalHidden(tm):
+		items = append(items, action(actGoTo, id, "Show Terminal"))
+	case tm != nil:
+		items = append(items, action(actGoTo, id, "Go to Terminal"), action(actTermHide, strconv.Itoa(tm.id), "Hide Terminal"))
+	case sess.Zmx != "" && !ended && s.zmxProgram() != "":
+		items = append(items, action(actGoTo, id, "Open in Terminal"))
 	}
 	if ended && resumable(id) {
 		items = append(items, action(actResume, id, "Resume"))
@@ -568,6 +574,13 @@ func (s *State) act(id string, fx flatte.Effects[State]) bool {
 		for i, tm := range s.terms.list {
 			if strconv.Itoa(tm.id) == arg {
 				s.requestCloseTerminal(i, fx)
+				break
+			}
+		}
+	case actTermHide:
+		for _, tm := range s.terms.list {
+			if strconv.Itoa(tm.id) == arg {
+				s.hideTab(tm)
 				break
 			}
 		}

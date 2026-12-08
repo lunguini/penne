@@ -86,6 +86,7 @@ const (
 	keyShell             = "terminal.shell"
 	keyScrollback        = "terminal.scrollback"
 	keyWorktree          = "agents.worktree"
+	keyTermsOnDemand     = "agents.terminalsOnDemand"
 	keyAgentCommand      = "agents.command"
 	keyLanguageExtension = "languageExtension"
 	keyLanguageAdd       = "languageAdd"     // the extension to add an override for
@@ -491,6 +492,8 @@ func (s *State) settingsClick(m flatte.MouseEvent, fx flatte.Effects[State]) boo
 		c.Editor.MarkdownSource = !c.Editor.MarkdownSource
 	case keyWorktree:
 		c.Agents.Worktree = !c.Agents.Worktree
+	case keyTermsOnDemand:
+		c.Agents.TerminalsOnDemand = !c.Agents.TerminalsOnDemand
 	case keyTextSize + smallerSuffix, keyTextSize + largerSuffix, keyCodeSize + smallerSuffix, keyCodeSize + largerSuffix:
 		if st.field != "" {
 			s.commitField(fx)
@@ -874,6 +877,8 @@ func (s *State) settingDefinitions() []settingDef {
 			control: func() layout.Node { return field(keyAgentCommand, st.cmd, config.DefaultAgentCommand) }, changed: ag.Command != "", reset: func() { ag.Command = "" }},
 		{key: keyWorktree, group: "agents", section: "Sessions", name: "Worktree per session", about: "Give each new agent session its own git worktree and branch, so sessions never edit the same files. Leave off when one agent orchestrates the others in a single checkout.",
 			control: func() layout.Node { return toggle(keyWorktree, ag.Worktree) }, changed: ag.Worktree, reset: func() { ag.Worktree = false }},
+		{key: keyTermsOnDemand, group: "agents", section: "Sessions", name: "Agent terminals on demand", about: "An agent's terminal leaves the terminal tabs when another tab shows in front of it, and comes back when you click its session in Agents. Its shell keeps running.",
+			control: func() layout.Node { return toggle(keyTermsOnDemand, ag.TerminalsOnDemand) }, changed: ag.TerminalsOnDemand, reset: func() { ag.TerminalsOnDemand = false }},
 	}...)
 	defs = append(defs, rest...)
 	for _, ext := range extensions {

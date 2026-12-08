@@ -30,6 +30,7 @@ const (
 	idAgentsKey       = "agents.key"    // which agent each mark stands for
 	agentResumePrefix = "agent.resume:"
 	agentForgetPrefix = "agent.forget:"
+	agentHidePrefix   = "agent.hide:" // hides a session's terminal
 )
 
 // shownSessions is the sessions to list: this workspace's, and live ones
@@ -72,6 +73,12 @@ func (s *State) agentClick(m flatte.MouseEvent, fx flatte.Effects[State]) bool {
 		s.resumeSession(a.sessions[id], fx)
 		return true
 	}
+	if id, ok := strings.CutPrefix(m.Target, agentHidePrefix); ok {
+		if sess := a.sessions[id]; sess != nil {
+			s.hideTab(s.terminalOf(sess))
+		}
+		return true
+	}
 	if id, ok := strings.CutPrefix(m.Target, agentForgetPrefix); ok {
 		delete(a.sessions, id)
 		s.followTouches()
@@ -107,15 +114,57 @@ func (s *State) terminalOf(sess *agent.Session) *terminal {
 	return nil
 }
 
-// showSession shows the terminal sess runs in and points at it.
+// showSession shows the terminal sess runs in and points at it: its tab
+// comes back when it was hidden, and a zmx session no terminal here shows
+// is attached in a new one. A session Penne cannot show says why.
 func (s *State) showSession(sess *agent.Session, fx flatte.Effects[State]) {
 	tm := s.terminalOf(sess)
-	if tm == nil {
+	switch {
+	case tm != nil:
+		if !s.placeTerminal(tm, true) {
+			s.notice = "No room for another terminal pane: close one to show this session"
+			return
+		}
+	case sess.State == agent.Done:
+		s.notice = "“" + sessionTitle(sess) + "” has ended"
+		if resumable(sess.ID) {
+			s.notice += ": Resume (▶) continues it in a new terminal"
+		}
+		return
+	case sess.Zmx != "" && s.zmxProgram() != "":
+		if tm = s.attachSession(sess, fx); tm == nil {
+			return
+		}
+	default:
+		s.notice = "“" + sessionTitle(sess) + "” runs in a terminal outside Penne; Penne shows its state here"
 		return
 	}
 	s.terms.open = true
 	s.showTerminal(tm)
 	s.pointAt(tm, fx)
+}
+
+// attachSession opens a terminal on the zmx session sess runs in (nil when
+// no pane can take one). The session goes on as it was: closing the
+// terminal ends it only if Penne made it and no other terminal shows it.
+func (s *State) attachSession(sess *agent.Session, fx flatte.Effects[State]) *terminal {
+	p := s.ensureTerminalLeaf()
+	if p < 0 {
+		s.notice = "No room for another terminal pane: close one to show this session"
+		return nil
+	}
+	dir := sess.Cwd
+	if fi, err := os.Stat(dir); err != nil || !fi.IsDir() {
+		dir = s.rootAbs()
+	}
+	tm := s.startTerminal(dir, "", sess.Zmx, fx)
+	tm.label = sessionTitle(sess)
+	s.panes[p].tabs = append(s.panes[p].tabs, paneTab{terminal: tm})
+	s.panes[p].shown = len(s.panes[p].tabs) - 1
+	if !tm.exited {
+		sess.Terminal, sess.Zmx = strconv.Itoa(tm.id), ""
+	}
+	return tm
 }
 
 // renameSession edits sess's name in place, its title selected.
@@ -321,13 +370,7 @@ func (s *State) agentsBody(g bool) layout.Node {
 // waiting, and at the bottom its state and what can be done with it.
 func (s *State) agentRow(sess *agent.Session, g bool) layout.Node {
 	ended := sess.State == agent.Done
-	title := sess.Title()
-	if title == "" {
-		title = "No prompt yet"
-		if sess.Cwd != "" {
-			title = filepath.Base(sess.Cwd)
-		}
-	}
+	title := sessionTitle(sess)
 	var name layout.Node = layout.Label{NodeBase: layout.NodeBase{W: layout.Grow(1)}, Text: title, Style: strong, Truncate: true}
 	if s.agents.renaming == sess.ID {
 		in := s.agents.name.Layout(idAgentName, s.focused() == PaneSessions)
@@ -336,8 +379,12 @@ func (s *State) agentRow(sess *agent.Session, g bool) layout.Node {
 	}
 	var head []layout.Node
 	tm := s.terminalOf(sess)
-	if tm != nil { // the number of the terminal tab it runs in
+	hidden := tm != nil && s.terminalHidden(tm)
+	switch {
+	case tm != nil: // the number of the terminal tab it runs in, quiet while hidden
 		head = append(head, s.termNumber(tm))
+	case sess.Zmx != "" && !ended && s.zmxProgram() != "": // a shell server session no terminal here shows
+		head = append(head, layout.Icon{NodeBase: layout.NodeBase{W: layout.Points(16), Tooltip: "In zmx session " + sess.Zmx + ": click to open it in a terminal"}, Name: layout.IconTerminal, Text: "›", Style: subtle})
 	}
 	head = append(head, name)
 	if s.agents.renaming != sess.ID {
@@ -349,6 +396,9 @@ func (s *State) agentRow(sess *agent.Session, g bool) layout.Node {
 		}
 		if ended {
 			head = append(head, kit.Action{ID: agentForgetPrefix + sess.ID, Icon: layout.IconClose, Glyph: "✕", Tooltip: "Remove from the list"}.Layout())
+		}
+		if tm != nil && !hidden && !ended && (s.agents.selected == sess.ID || s.terms.open && tm == s.terms.current()) { // where the user is: other rows keep their titles' room
+			head = append(head, kit.Action{ID: agentHidePrefix + sess.ID, Icon: layout.IconMinus, Glyph: "−", Tooltip: "Hide its terminal: it keeps running, and comes back when you click the session"}.Layout())
 		}
 	}
 	// The agent's mark, then the state as a dot in its status color at
@@ -363,6 +413,10 @@ func (s *State) agentRow(sess *agent.Session, g bool) layout.Node {
 	rows = append(rows, s.agentPlaces(sess)...)
 	tip := title
 	switch {
+	case hidden:
+		tip += "  (its terminal is hidden: click to show it)"
+	case tm == nil && sess.Zmx != "" && !ended:
+		tip += "  (in zmx session " + sess.Zmx + ": click to open it)"
 	case sess.Terminal == "" && !ended:
 		tip += "  (runs outside Penne)"
 	case s.agents.renaming == "":
@@ -384,6 +438,18 @@ func (s *State) agentRow(sess *agent.Session, g bool) layout.Node {
 		nb.PadLeft, nb.PadRight, nb.PadBottom = 1, 1, 1
 	}
 	return layout.Col{NodeBase: nb, Children: rows}
+}
+
+// sessionTitle is what sess is called in its row: its title, else its
+// folder's name.
+func sessionTitle(sess *agent.Session) string {
+	switch {
+	case sess.Title() != "":
+		return sess.Title()
+	case sess.Cwd != "":
+		return filepath.Base(sess.Cwd)
+	}
+	return "No prompt yet"
 }
 
 // nowLine says what the session is doing, or did last: an error, its to-do

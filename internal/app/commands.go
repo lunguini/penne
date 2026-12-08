@@ -63,6 +63,8 @@ const (
 	mNextTerm          = "term.next"
 	mPrevTerm          = "term.prev"
 	mCloseTerminal     = "term.close"
+	mHideTerm          = "term.hide"
+	mShowHiddenTerms   = "term.showHidden"
 	mCloseTab          = "file.closeTab"
 	mSplit             = "view.split"
 	mSplitDown         = "view.splitDown"
@@ -193,6 +195,8 @@ var commands = []command{
 
 	{id: mNewTerm, label: "New Terminal", keys: []string{"cmd+t", "alt+t"}},
 	{id: mCloseTerminal, label: "Close Terminal"},
+	{id: mHideTerm, label: "Hide Terminal"},
+	{id: mShowHiddenTerms, label: "Show Hidden Terminals"},
 	{id: mClearTerm, label: "Clear", keys: []string{"cmd+k"}},
 	{id: mNextTerm, label: "Next Terminal", keys: []string{"cmd+]", "alt+."}},
 	{id: mPrevTerm, label: "Previous Terminal", keys: []string{"cmd+alt+,", "alt+,"}},

@@ -270,6 +270,32 @@ func TestDesignReviewSnapshots(t *testing.T) {
 				Places: []agent.Place{{Top: root, Branch: "fix/split", Files: 1, Outside: true}}}
 			return s
 		}},
+		{"agents-terminals", func(t *testing.T) *State { // shown, hidden, in a zmx session no terminal shows, outside Penne
+			s := testScannedState(t, copyFixture(t), "cmd/demo/main.go")
+			s.deps.zmxPath = func() string { return "/opt/zmx" }
+			root := s.rootAbs()
+			s.agents.checked, s.agents.installed, s.agents.sessions = true, true, agent.Sessions{}
+			p := s.ensureTerminalLeaf()
+			for i := range 2 {
+				tm := &terminal{id: i, screen: term.NewScreen(80, 10, term.NewQueue())}
+				t.Cleanup(tm.screen.Close)
+				s.terms.list = append(s.terms.list, tm)
+				s.panes[p].tabs = append(s.panes[p].tabs, paneTab{terminal: tm})
+			}
+			s.panes[p].shown = 0
+			s.showTerminal(s.terms.list[0])
+			s.terms.open = true
+			s.hideTab(s.terms.list[1])
+			at := func(branch string) []agent.Place {
+				return []agent.Place{{Top: root, Branch: branch, Files: 2, Outside: true}}
+			}
+			s.agents.sessions["a"] = &agent.Session{ID: "a", Root: root, Cwd: root, Goal: "port the terminal tabs", Doing: "Running the app tests", State: agent.Working, Reported: true, Terminal: "0", Places: at("main")}
+			s.agents.sessions["b"] = &agent.Session{ID: "b", Root: root, Cwd: root, Goal: "fix the split bug", Activity: "Editing splitdrag.go", State: agent.Idle, Reported: true, Terminal: "1", Places: at("fix/split")}
+			s.agents.sessions["c"] = &agent.Session{ID: "c", Root: root, Cwd: root, Label: "lexer-speedup", State: agent.Working, Listed: true, Zmx: "work", Places: at("lexer")}
+			s.agents.sessions["d"] = &agent.Session{ID: "d", Root: root, Cwd: root, Label: "docs-pass", State: agent.NeedsInput, Listed: true, Places: at("docs")}
+			s.focus.Select(int(PaneSessions))
+			return s
+		}},
 		{"files-agent", filesAgentSurface},
 		{"find-in-files", findSurface},
 		{"find-window", func(t *testing.T) *State {

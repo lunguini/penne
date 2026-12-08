@@ -266,7 +266,7 @@ func (s *State) startTerminal(dir, hist, session string, fx flatte.Effects[State
 	tm.screen.SetScrollback(s.settings.cfg.Terminal.ScrollbackLines())
 	t.nextID++
 	t.list = append(t.list, tm)
-	if h, name, ok := s.shellHistory(tm.argv[0], hist); ok {
+	if h, name, ok := s.shellHistory(tm.argv[0], hist); ok && (session == "" || zmx.Owned(session)) { // a shell made elsewhere keeps its own
 		if err := h.Seed(); err != nil {
 			s.notice = "Terminal history not seeded: " + err.Error()
 		}
@@ -447,7 +447,7 @@ func (s *State) closeTerminal(i int, forget bool) {
 	if tm.proc != nil {
 		tm.proc.Close()
 	}
-	if zmxPath := s.zmxProgram(); forget && tm.session != "" && zmxPath != "" {
+	if zmxPath := s.zmxProgram(); forget && zmx.Owned(tm.session) && zmxPath != "" { // one made elsewhere is only let go
 		if file := s.hookFile(tm.session); file != "" {
 			_ = os.Remove(file) // best effort: a leftover names a session that is gone
 		}
@@ -473,40 +473,7 @@ func (s *State) closeTerminal(i int, forget bool) {
 	}
 	tm.screen.Close()
 	s.endSessions(tm.id)
-	p := s.terminalPane(tm)
-	wasActive := p == s.pane
-	if p >= 0 {
-		pane := &s.panes[p]
-		at := slices.IndexFunc(pane.tabs, func(tab paneTab) bool { return tab.terminal == tm })
-		if at >= 0 {
-			pane.tabs = slices.Delete(pane.tabs, at, at+1)
-		}
-		if len(pane.tabs) == 0 {
-			if len(s.panes) > 1 {
-				order := s.splits.leaves()
-				pos := slices.Index(order, p)
-				next := order[max(pos-1, 0)]
-				if next == p && len(order) > 1 {
-					next = order[1]
-				}
-				s.removePane(p)
-				if next > p {
-					next--
-				}
-				if wasActive {
-					s.pane = next
-				}
-			} else {
-				pane.shown = -1
-			}
-		} else {
-			if pane.shown == at {
-				pane.shown = min(at, len(pane.tabs)-1)
-			} else if pane.shown > at {
-				pane.shown--
-			}
-		}
-	}
+	p, wasActive := s.untab(tm)
 	cur := t.current()
 	t.list = append(t.list[:i], t.list[i+1:]...)
 	if cur == tm {
@@ -525,14 +492,8 @@ func (s *State) closeTerminal(i int, forget bool) {
 	} else {
 		t.cur = 0
 	}
-	if wasActive && s.pane >= 0 && s.pane < len(s.panes) {
-		if active := s.panes[s.pane].terminal(); active != nil {
-			s.showTerminal(active)
-		} else {
-			s.lastEditorView = s.panes[s.pane].viewID
-			s.lastEditorPath = s.panes[s.pane].shownPath()
-			s.focus.Select(int(PaneEditor))
-		}
+	if wasActive {
+		s.activateAfterUntab()
 	}
 	if len(t.list) == 0 {
 		t.cur = 0
@@ -636,10 +597,16 @@ func (s *State) clearTerminal() {
 	}
 }
 
-// stepTerminal shows the next (1) or previous (-1) terminal.
+// stepTerminal shows the next (1) or previous (-1) terminal, past hidden
+// ones.
 func (s *State) stepTerminal(d int) {
-	if n := len(s.terms.list); n > 0 {
-		s.showTerminal(s.terms.list[(s.terms.cur+d+n)%n])
+	n := len(s.terms.list)
+	for i, step := s.terms.cur, 0; step < n; step++ {
+		i = ((i+d)%n + n) % n
+		if tm := s.terms.list[i]; !s.terminalHidden(tm) {
+			s.showTerminal(tm)
+			return
+		}
 	}
 }
 

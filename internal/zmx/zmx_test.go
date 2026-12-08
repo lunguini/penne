@@ -32,3 +32,9 @@ func TestNamesAndArgv(t *testing.T) {
 		t.Fatalf("argv %q", argv)
 	}
 }
+
+func TestOwned(t *testing.T) {
+	if !Owned(NewName("api")) || Owned("work") || Owned("penne") {
+		t.Fatal("Owned")
+	}
+}

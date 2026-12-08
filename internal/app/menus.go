@@ -2,6 +2,7 @@ package app
 
 import (
 	"slices"
+	"strconv"
 
 	"github.com/lunguini/flatte"
 	"github.com/lunguini/flatte/flatui"
@@ -126,6 +127,14 @@ func Menus(s *State) []flatte.Menu {
 	noTerm := len(s.terms.list) == 0
 	closeTerm := item(mCloseTerminal)
 	closeTerm.Disabled = noTerm
+	hideTerm := item(mHideTerm)
+	hideTerm.Disabled = noTerm || s.terminalHidden(s.terms.current())
+	showHidden := item(mShowHiddenTerms)
+	if n := s.hiddenTerminals(); n > 0 {
+		showHidden.Label = "Show Hidden Terminals (" + strconv.Itoa(n) + ")"
+	} else {
+		showHidden.Disabled = true
+	}
 	clear := item(mClearTerm)
 	clear.Disabled = noTerm
 	next := item(mNextTerm)
@@ -165,7 +174,7 @@ func Menus(s *State) []flatte.Menu {
 		menuAgentsPrefix: append([]flatte.MenuItem{item(mNewAgent), rename, sep}, agentItems...),
 		menuTermPrefix: {
 			item(mNewTerm),
-			closeTerm, sep, clear, sep, next, prev,
+			closeTerm, sep, hideTerm, showHidden, sep, clear, sep, next, prev,
 		},
 		menuHelpPrefix: {item(mReportIssue)},
 	}
@@ -434,6 +443,10 @@ func (s *State) menu(id string, fx flatte.Effects[State]) {
 		s.focus.Select(int(PaneTerminal))
 	case mCloseTerminal:
 		s.requestCloseTerminal(s.terms.cur, fx)
+	case mHideTerm:
+		s.hideTab(s.terms.current())
+	case mShowHiddenTerms:
+		s.showHiddenTerminals()
 	case mClearTerm:
 		s.clearTerminal()
 	case mNextTerm:

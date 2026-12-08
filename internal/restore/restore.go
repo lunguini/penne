@@ -152,6 +152,7 @@ type Term struct {
 	Label   string `json:"label,omitempty"`
 	History string `json:"history,omitempty"` // its shell history's name
 	Session string `json:"session,omitempty"` // its zmx session ("": a plain shell)
+	Hidden  bool   `json:"hidden,omitempty"`  // it has no tab (no pane lists it)
 	Pane    int    `json:"pane,omitempty"`    // legacy terminal pane index
 }
 

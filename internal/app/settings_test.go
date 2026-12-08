@@ -152,12 +152,12 @@ func TestSettingsPageScrolls(t *testing.T) {
 	for range 20 {
 		d.Send(flatte.MouseEvent{X: r.X + 5, Y: r.Y + 3, Button: flatte.MouseWheelDown, Action: flatte.MousePress})
 	}
-	if s.settings.scroll.at == 0 || !strings.Contains(frameText(d.Frame()), "Worktree per session") {
+	if s.settings.scroll.at == 0 || !strings.Contains(frameText(d.Frame()), "Agent terminals on demand") {
 		t.Fatalf("scroll %v:\n%s", s.settings.scroll.at, frameText(d.Frame()))
 	}
 	// The page's end is its padding below the last setting, so the last
 	// line of that setting's description shows.
-	if !strings.Contains(frameText(d.Frame()), "checkout.") {
+	if !strings.Contains(frameText(d.Frame()), "keeps") || !strings.Contains(frameText(d.Frame()), "running.") {
 		t.Fatalf("the last setting is cut off:\n%s", frameText(d.Frame()))
 	}
 	end := s.settings.scroll
