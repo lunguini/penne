@@ -64,6 +64,17 @@ func apply(t *testing.T, a, b []string, ops []Op) []string {
 	return out
 }
 
+// checkLineDiff checks the expected script and its reconstruction invariants.
+func checkLineDiff(t *testing.T, before, after string, want []Op) {
+	t.Helper()
+	a, b := lines(before), lines(after)
+	got := Lines(a, b)
+	apply(t, a, b, got)
+	if !slices.Equal(got, want) {
+		t.Fatalf("Lines = %+v, want %+v", got, want)
+	}
+}
+
 func changed(ops []Op) (del, ins int) {
 	for _, op := range ops {
 		switch op.Kind {
@@ -92,12 +103,7 @@ func TestLinesBasics(t *testing.T) {
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			a, b := lines(c.a), lines(c.b)
-			got := Lines(a, b)
-			apply(t, a, b, got)
-			if !slices.Equal(got, c.want) {
-				t.Fatalf("Lines = %+v, want %+v", got, c.want)
-			}
+			checkLineDiff(t, c.a, c.b, c.want)
 		})
 	}
 }
@@ -105,14 +111,11 @@ func TestLinesBasics(t *testing.T) {
 // The histogram anchors on rare lines, so a new function inserted between
 // two others reads as one insertion, not as braces matched across them.
 func TestLinesAnchorsOnRareLines(t *testing.T) {
-	a := lines("func one() {\n\treturn 1\n}\n\nfunc three() {\n\treturn 3\n}")
-	b := lines("func one() {\n\treturn 1\n}\n\nfunc two() {\n\treturn 2\n}\n\nfunc three() {\n\treturn 3\n}")
-	ops := Lines(a, b)
-	apply(t, a, b, ops)
-	want := []Op{{Equal, 0, 4, 0, 4}, {Insert, 4, 4, 4, 8}, {Equal, 4, 7, 8, 11}}
-	if !slices.Equal(ops, want) {
-		t.Fatalf("Lines = %+v, want %+v", ops, want)
-	}
+	checkLineDiff(t,
+		"func one() {\n\treturn 1\n}\n\nfunc three() {\n\treturn 3\n}",
+		"func one() {\n\treturn 1\n}\n\nfunc two() {\n\treturn 2\n}\n\nfunc three() {\n\treturn 3\n}",
+		[]Op{{Equal, 0, 4, 0, 4}, {Insert, 4, 4, 4, 8}, {Equal, 4, 7, 8, 11}},
+	)
 }
 
 // Lines that occur only as noise (blank lines, braces) everywhere still
@@ -348,12 +351,5 @@ func TestMyersGivesUpPastTheCap(t *testing.T) {
 
 // Of equally short scripts, a pure insertion sits as low as it can.
 func TestLinesSlidesInsertionsDown(t *testing.T) {
-	a := lines("x\n}\ny")
-	b := lines("x\n}\n}\ny")
-	ops := Lines(a, b)
-	apply(t, a, b, ops)
-	want := []Op{{Equal, 0, 2, 0, 2}, {Insert, 2, 2, 2, 3}, {Equal, 2, 3, 3, 4}}
-	if !slices.Equal(ops, want) {
-		t.Fatalf("Lines = %+v, want %+v", ops, want)
-	}
+	checkLineDiff(t, "x\n}\ny", "x\n}\n}\ny", []Op{{Equal, 0, 2, 0, 2}, {Insert, 2, 2, 2, 3}, {Equal, 2, 3, 3, 4}})
 }

@@ -10,17 +10,12 @@ import (
 	"go.lsp.dev/protocol"
 	"go.lsp.dev/uri"
 
-	"github.com/lunguini/penne/internal/buffer"
 	"github.com/lunguini/penne/internal/lsp/lsptest"
 )
 
 func navigating(t *testing.T, fake *lsptest.Server) (*Service, string) {
 	t.Helper()
-	service, _, events := startService(t, fake)
-	fileURI := string(uri.File(filepath.Join(service.root, "main.go")))
-	service.Sync(fileURI, "go", buffer.New([]string{"package p", "var name = name"}), 2)
-	waitEvent(t, events, EventReady)
-	return service, fileURI
+	return readyDocument(t, fake, []string{"package p", "var name = name"}, 2)
 }
 
 func TestDefinitionAndReferencesRequests(t *testing.T) {

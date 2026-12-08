@@ -1,8 +1,6 @@
 package app
 
 import (
-	"math"
-
 	"github.com/lunguini/flatte"
 	"github.com/lunguini/flatte/flatui/layout"
 
@@ -61,11 +59,5 @@ func (s *State) refreshTerminalHover() {
 }
 
 func (s *State) termHoverPoint(m flatte.MouseEvent, r layout.Rect) (x, y int) {
-	x, y = m.X-r.X, m.Y-r.Y
-	if termFace, code, ok := s.termCells(); ok && m.HasPrecise {
-		px, py := m.Point()
-		x = int(math.Floor((px-float64(r.X))*code.Column/termFace.Column + 1e-9))
-		y = int(math.Floor((py-float64(r.Y))*code.Line/termFace.Line + 1e-9))
-	}
-	return x - 1, y
+	return s.termPointAt(m, r)
 }

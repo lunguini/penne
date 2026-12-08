@@ -265,6 +265,16 @@ func startService(t *testing.T, fake *lsptest.Server) (*Service, context.CancelF
 	return service, cancel, events
 }
 
+// readyDocument starts a fake server with a synced main.go document.
+func readyDocument(t *testing.T, fake *lsptest.Server, source []string, version int32) (*Service, string) {
+	t.Helper()
+	service, _, events := startService(t, fake)
+	fileURI := string(uri.File(filepath.Join(service.root, "main.go")))
+	service.Sync(fileURI, "go", buffer.New(source), version)
+	waitEvent(t, events, EventReady)
+	return service, fileURI
+}
+
 type blockedDidOpenProcess struct {
 	Process
 	blocked    chan struct{}

@@ -648,11 +648,8 @@ func (s *State) closeTabs(path string, right bool, fx flatte.Effects[State]) {
 		}
 		s.closeTab(t.path, fx)
 	}
-	switch {
-	case kept == 1:
-		s.notice = "1 tab with unsaved changes was left open"
-	case kept > 1:
-		s.notice = strconv.Itoa(kept) + " tabs with unsaved changes were left open"
+	if kept > 0 {
+		s.notice = strconv.Itoa(kept) + " tab" + plural(kept) + " with unsaved changes " + pluralWord(kept, "was", "were") + " left open"
 	}
 }
 

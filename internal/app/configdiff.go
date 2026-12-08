@@ -56,14 +56,21 @@ func configChangeText(change configChange) string {
 	}
 }
 
-func isConfigPath(path string) bool {
+// configDiffFormat returns the parser used for a supported path, or empty.
+func configDiffFormat(path string) string {
 	switch strings.ToLower(filepath.Ext(path)) {
-	case ".json", ".yaml", ".yml", ".toml":
-		return true
+	case ".json":
+		return "json"
+	case ".yaml", ".yml":
+		return "yaml"
+	case ".toml":
+		return "toml"
 	default:
-		return false
+		return ""
 	}
 }
+
+func isConfigPath(path string) bool { return configDiffFormat(path) != "" }
 
 // configDiff returns changed leaf paths when both versions fit the scanner.
 func configDiff(path string, before, after []string) ([]configChange, bool) {
@@ -159,12 +166,12 @@ func capConfigValue(value string) string {
 }
 
 func parseConfig(path string, lines []string) (map[string]configValue, bool) {
-	switch strings.ToLower(filepath.Ext(path)) {
-	case ".json":
+	switch configDiffFormat(path) {
+	case "json":
 		return parseJSONConfig(lines)
-	case ".yaml", ".yml":
+	case "yaml":
 		return parseYAMLConfig(lines)
-	case ".toml":
+	case "toml":
 		return parseTOMLConfig(lines)
 	default:
 		return nil, false

@@ -303,10 +303,7 @@ func (s *State) changesFooter(cl *changeList, g bool, dc diffColors) layout.Node
 			files++
 		}
 	}
-	where := " across " + strconv.Itoa(files) + " files"
-	if files == 1 {
-		where = " in 1 file"
-	}
+	where := pluralWord(files, " in 1 file", " across "+strconv.Itoa(files)+" files")
 	h := layout.Fixed(1)
 	if g {
 		h = layout.BarSize()

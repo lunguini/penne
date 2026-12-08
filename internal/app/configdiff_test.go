@@ -19,6 +19,34 @@ func configByPath(changes []configChange) map[string]configChange {
 	return out
 }
 
+func TestConfigDiffFileFormats(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		path, format string
+	}{
+		{"settings.json", "json"},
+		{"SETTINGS.JSON", "json"},
+		{"settings.yaml", "yaml"},
+		{"settings.yml", "yaml"},
+		{"settings.toml", "toml"},
+		{"README.md", ""},
+	} {
+		if got := configDiffFormat(tc.path); got != tc.format {
+			t.Errorf("configDiffFormat(%q) = %q, want %q", tc.path, got, tc.format)
+		}
+		if got := isConfigPath(tc.path); got != (tc.format != "") {
+			t.Errorf("isConfigPath(%q) = %v, want %v", tc.path, got, tc.format != "")
+		}
+	}
+}
+
+func TestConfigDiffYMLExtension(t *testing.T) {
+	t.Parallel()
+	if _, ok := configDiff("settings.yml", configLines("enabled: false"), configLines("enabled: true")); !ok {
+		t.Fatal("valid YAML with a .yml extension was not parsed")
+	}
+}
+
 func TestConfigDiffJSONPathsValuesAndLines(t *testing.T) {
 	t.Parallel()
 	old := configLines(`{

@@ -135,6 +135,11 @@ func (s *State) termGridSize(r layout.Rect, pr layout.PointRect, hasPoints bool)
 // terminal face's cells in a window, from the pointer's points.
 func (s *State) termPoint(m flatte.MouseEvent) (x, y int) {
 	r, _ := s.termRect(idTermBody)
+	return s.termPointAt(m, r)
+}
+
+// termPointAt maps a pointer in this terminal body to its screen cell.
+func (s *State) termPointAt(m flatte.MouseEvent, r layout.Rect) (x, y int) {
 	x, y = m.X-r.X, m.Y-r.Y
 	if term, code, ok := s.termCells(); ok && m.HasPrecise {
 		px, py := m.Point() // code cells

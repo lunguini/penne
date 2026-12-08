@@ -450,7 +450,7 @@ func (s *State) navigationView(frameW int, g bool) []layout.Node {
 			rows = append(rows, kit.ListRow{ID: id, Runs: runs, Selected: selected, Active: true, Plain: true}.Layout())
 		} else {
 			title := fmt.Sprintf("%s:%d", s.navigationLabel(target.path), target.line+1)
-			rows = append(rows, kit.ListRow{ID: id, Title: title, Meta: target.text, Selected: selected, Active: true, Plain: true, KeepEnd: len(filepath.Ext(target.path))}.Layout())
+			rows = append(rows, kit.ListRow{ID: id, Title: title, Meta: target.text, Selected: selected, Active: true, Plain: true, KeepEnd: kit.NameEnd(target.path)}.Layout())
 		}
 	}
 	visible := min(navigationRows, len(n.rows))

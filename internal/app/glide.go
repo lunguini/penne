@@ -44,14 +44,22 @@ func (s *State) glideBy(g *glide, m flatte.MouseEvent, view, content string) {
 // clampGlide keeps at within view's content: in points in a window, where
 // whole lines would stop short of the end, in rows in a terminal.
 func (s *State) clampGlide(at float64, view, content string) float64 {
-	if at != at {
-		at = 0
-	}
 	if v, ok := s.pointRects[view]; ok && s.line > 0 {
 		end := max((s.pointRects[content].H-v.H)/s.line, 0)
-		return min(max(at, 0), end)
+		return clampScrollOffset(at, end)
+	}
+	if math.IsNaN(at) {
+		at = 0
 	}
 	return float64(layout.ClampScroll(int(at), s.rects[view].H, s.rects[content].H))
+}
+
+// clampScrollOffset bounds a point or row offset, sending NaN to the top.
+func clampScrollOffset(offset, end float64) float64 {
+	if math.IsNaN(offset) {
+		return 0
+	}
+	return min(max(offset, 0), max(end, 0))
 }
 
 // glideLines is view and content's heights in lines, fractional in a

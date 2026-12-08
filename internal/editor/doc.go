@@ -950,31 +950,38 @@ func (d *View) Cut() (text string, e Edit, ok bool) {
 // Undo restores the state before the last undo step, selections included;
 // ok is false when there is none.
 func (d *View) Undo() bool {
-	if len(d.undo) == 0 {
-		return false
-	}
-	h := d.undo[len(d.undo)-1]
-	d.text = h.before.text
-	d.restoreViews(h.beforeViews, h.afterViews, h.edits, true)
-	d.adjustFolds(h.edits, true)
-	d.restore(h.before)
-	d.redo = append(d.redo, h)
-	d.undo = d.undo[:len(d.undo)-1]
-	return true
+	return d.applyHistory(true)
 }
 
 // Redo re-applies the last undone step; ok is false when there is none.
 func (d *View) Redo() bool {
-	if len(d.redo) == 0 {
+	return d.applyHistory(false)
+}
+
+// applyHistory moves one step between the undo and redo stacks.
+func (d *View) applyHistory(undo bool) bool {
+	from, to := &d.undo, &d.redo
+	if !undo {
+		from, to = &d.redo, &d.undo
+	}
+	if len(*from) == 0 {
 		return false
 	}
-	h := d.redo[len(d.redo)-1]
-	d.text = h.after.text
-	d.restoreViews(h.afterViews, h.beforeViews, h.edits, false)
-	d.adjustFolds(h.edits, false)
-	d.restore(h.after)
-	d.undo = append(d.undo, h)
-	d.redo = d.redo[:len(d.redo)-1]
+
+	i := len(*from) - 1
+	h := (*from)[i]
+	before := h.before
+	beforeViews, afterViews := h.beforeViews, h.afterViews
+	if !undo {
+		before = h.after
+		beforeViews, afterViews = afterViews, beforeViews
+	}
+	d.text = before.text
+	d.restoreViews(beforeViews, afterViews, h.edits, undo)
+	d.adjustFolds(h.edits, undo)
+	d.restore(before)
+	*to = append(*to, h)
+	*from = (*from)[:i]
 	return true
 }
 

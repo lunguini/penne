@@ -1,6 +1,7 @@
 package app
 
 import (
+	"math"
 	"testing"
 
 	"github.com/lunguini/flatte"
@@ -22,6 +23,27 @@ func glideState(t *testing.T, line, view, content float64) *State {
 
 func pad(lines float64) flatte.MouseEvent {
 	return flatte.MouseEvent{Button: flatte.MouseWheelDown, HasPrecise: true, Scroll: lines}
+}
+
+func TestClampScrollOffset(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name        string
+		offset, end float64
+		want        float64
+	}{
+		{"NaN", math.NaN(), 5, 0},
+		{"before start", -1, 5, 0},
+		{"within range", 2.5, 5, 2.5},
+		{"past end", 8, 5, 5},
+		{"empty range", 3, -1, 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := clampScrollOffset(tc.offset, tc.end); got != tc.want {
+				t.Fatalf("clampScrollOffset(%v, %v) = %v, want %v", tc.offset, tc.end, got, tc.want)
+			}
+		})
+	}
 }
 
 func TestListsGlideToTheirEndInAWindow(t *testing.T) {

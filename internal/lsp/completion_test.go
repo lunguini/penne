@@ -3,27 +3,19 @@ package lsp
 import (
 	"context"
 	"errors"
-	"path/filepath"
 	"reflect"
 	"testing"
 
 	"go.lsp.dev/protocol"
-	"go.lsp.dev/uri"
 
 	"github.com/lunguini/penne/internal/buffer"
 	"github.com/lunguini/penne/internal/lsp/lsptest"
 	"github.com/lunguini/penne/internal/testwait"
 )
 
-// completing starts fake with one synced document and returns the service
-// and the document's URI once the server is ready.
 func completing(t *testing.T, fake *lsptest.Server) (*Service, string) {
 	t.Helper()
-	service, _, events := startService(t, fake)
-	fileURI := string(uri.File(filepath.Join(service.root, "main.go")))
-	service.Sync(fileURI, "go", buffer.New([]string{"package p", "var x = fmt.Pr"}), 1)
-	waitEvent(t, events, EventReady)
-	return service, fileURI
+	return readyDocument(t, fake, []string{"package p", "var x = fmt.Pr"}, 1)
 }
 
 func protoRange(sl, sc, el, ec uint32) protocol.Range {

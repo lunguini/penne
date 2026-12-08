@@ -1,6 +1,7 @@
 package app
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/lunguini/flatte"
@@ -8,13 +9,12 @@ import (
 	"github.com/lunguini/flatte/flatui"
 )
 
-func menuLabels(items []flatte.MenuItem) (out string) {
-	for _, it := range items {
-		if !it.Separator && !it.Disabled {
-			out += it.Label + ","
-		}
+func menuLabels(items []flatte.MenuItem) string {
+	labels := menuActionLabels(items)
+	if len(labels) == 0 {
+		return ""
 	}
-	return out
+	return strings.Join(labels, ",") + ","
 }
 
 // checkInput runs the basic operations in the focused field id, which holds

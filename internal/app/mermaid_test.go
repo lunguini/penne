@@ -150,15 +150,11 @@ func TestMarkdownMermaidClickDiagram(t *testing.T) {
 	_, s := mermaidWindow(t)
 	v := s.paneView(s.pane)
 	doc := s.currentFile().doc
-	press := func(lines float64) flatte.MouseEvent {
-		return flatte.MouseEvent{Target: idEditorBody, TargetRect: s.editorBody, Button: flatte.MouseLeft, Action: flatte.MousePress,
-			X: s.editorBody.X + 10, Y: s.editorBody.Y + int(lines), PreciseX: float64(s.editorBody.X + 10), PreciseY: float64(s.editorBody.Y) + lines, HasPrecise: true}
-	}
 	heading := v.rowHeight(0)
-	if s.clickDiagram(press(heading + 0.5)) {
+	if s.clickDiagram(editorPressAt(s, 10, heading+0.5)) {
 		t.Fatal("a press on the line above the diagram entered it")
 	}
-	if !s.clickDiagram(press(heading + 1 + v.pictureRoom(1)/2)) {
+	if !s.clickDiagram(editorPressAt(s, 10, heading+1+v.pictureRoom(1)/2)) {
 		t.Fatal("a press on the diagram was not taken")
 	}
 	s.syncCollapsed()

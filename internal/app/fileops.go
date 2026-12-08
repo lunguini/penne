@@ -192,11 +192,7 @@ func renameField(name string, dir bool) flatui.TextField {
 }
 
 func pathParent(path string) string {
-	path = filepath.ToSlash(path)
-	if i := strings.LastIndexByte(path, '/'); i >= 0 {
-		return path[:i]
-	}
-	return ""
+	return parentPath(filepath.ToSlash(path))
 }
 
 func pathBase(path string) string {
@@ -386,12 +382,11 @@ func (s *State) occupiedPaths(root, source string) []string {
 			if !filepath.IsAbs(path) {
 				return
 			}
-			var err error
-			rel, err = filepath.Rel(root, path)
-			if err != nil || !filepath.IsLocal(rel) {
+			var ok bool
+			rel, ok = within(root, path)
+			if !ok {
 				return
 			}
-			rel = filepath.ToSlash(rel)
 		}
 		if pathParent(rel) == parent {
 			seen[rel] = true

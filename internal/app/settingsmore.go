@@ -173,12 +173,8 @@ func (s *State) moreSettings() (lead, rest []settingDef) {
 	add.Placeholder, add.W = "*.log", layout.Fixed(16)
 	rest = append(rest,
 		settingDef{key: keyHideAdd, group: "files", section: "Hidden", name: "Hide files and folders",
-			about: "A name pattern, like *.log or .DS_Store, or a path's end, like build/out.",
-			control: func() layout.Node {
-				return layout.Row{NodeBase: layout.NodeBase{Gap: 1}, Align: layout.AlignCenter, Children: []layout.Node{
-					add, layout.Button{NodeBase: layout.NodeBase{ID: setPrefix + keyHideAdd + addSuffix}, Label: "Add"},
-				}}
-			}},
+			about:   "A name pattern, like *.log or .DS_Store, or a path's end, like build/out.",
+			control: func() layout.Node { return settingInputAction(add, keyHideAdd, addSuffix, "Add") }},
 		settingDef{key: keyGitColors, group: "files", section: "Git", name: "Git status colors", about: "Changed files' names in their change's color. Off: the letter after a name still says it.",
 			control: func() layout.Node { return switchOf(keyGitColors, !fc.NoGitColors) }, changed: fc.NoGitColors, reset: func() { fc.NoGitColors = false }},
 		settingDef{key: keyTermCursor, group: "terminal", section: "Cursor", name: "Cursor style", about: "The terminal cursor's shape.",

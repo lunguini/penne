@@ -654,10 +654,7 @@ func (s *State) clampDiffAt(dv *diffView, sideBySide bool, visibleRows ...int) {
 		visible = visibleRows[0]
 	}
 	limit := float64(max(len(s.diffRowsAt(dv, sideBySide))-max(visible, 1), 0))
-	dv.pos = min(max(dv.pos, 0), limit)
-	if dv.pos != dv.pos {
-		dv.pos = 0
-	}
+	dv.pos = clampScrollOffset(dv.pos, limit)
 }
 
 func (s *State) scrollDiff(dv *diffView, rows float64) {

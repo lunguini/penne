@@ -740,13 +740,10 @@ const maxRenderedLines = 400
 
 func baseName(p string) string {
 	p = strings.TrimRight(strings.ReplaceAll(p, "\\", "/"), "/")
-	if i := strings.LastIndexByte(p, '/'); i >= 0 && i < len(p)-1 {
-		return p[i+1:]
-	}
 	if p == "" {
 		return "/"
 	}
-	return p
+	return pathBase(p)
 }
 
 // ignoredStyle dims gitignored entries below the theme's secondary text:

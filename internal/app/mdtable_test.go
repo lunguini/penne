@@ -79,10 +79,6 @@ func TestMarkdownTableClick(t *testing.T) {
 	s := tableWindow(t, tableDoc)
 	v := s.paneView(s.pane)
 	doc := s.currentFile().doc
-	press := func(lines float64) flatte.MouseEvent {
-		return flatte.MouseEvent{Target: idEditorBody, TargetRect: s.editorBody, Button: flatte.MouseLeft, Action: flatte.MousePress,
-			X: s.editorBody.X + 10, Y: s.editorBody.Y + int(lines), PreciseX: float64(s.editorBody.X + 10), PreciseY: float64(s.editorBody.Y) + lines, HasPrecise: true}
-	}
 	top := v.rowHeight(0) + 1 // the table's top, under line 1
 	b := v.table(1)
 	// A row's middle, in lines: the margin and frame, then rows of the
@@ -97,7 +93,7 @@ func TestMarkdownTableClick(t *testing.T) {
 	}{{0.1, 2}, {middle(0), 2}, {middle(1), 4}, {middle(2), 5}, {float64(markdown.TablePoints(*b, 16))/16 - 0.05, 5}} {
 		doc.SetCursor(buffer.Pos{Line: 0}, false)
 		s.syncCollapsed()
-		if !s.clickDiagram(press(top + c.into)) {
+		if !s.clickDiagram(editorPressAt(s, 10, top+c.into)) {
 			t.Fatalf("a press %v lines into the table was not taken", c.into)
 		}
 		s.syncCollapsed()

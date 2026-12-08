@@ -168,10 +168,7 @@ func (s *State) sectionTrailing(id string) []layout.Node {
 		out = append(out, layout.Label{NodeBase: layout.NodeBase{Tooltip: "On branch " + info.branch}, Text: shortBranch(info.branch), Style: subtle})
 	}
 	if info.changed > 0 {
-		tip := strconv.Itoa(info.changed) + " changed files"
-		if info.changed == 1 {
-			tip = "1 changed file"
-		}
+		tip := strconv.Itoa(info.changed) + " " + pluralWord(info.changed, "changed file", "changed files")
 		out = append(out, layout.Label{NodeBase: layout.NodeBase{Tooltip: tip}, Text: strconv.Itoa(info.changed), Style: subtle})
 	}
 	return out

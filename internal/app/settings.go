@@ -183,6 +183,13 @@ type settingDef struct {
 	chords                           []string // a shortcut row's chords, as they show: found as whole chords
 }
 
+// settingInputAction lays a setting's add field beside its action button.
+func settingInputAction(input layout.Node, key, suffix, label string) layout.Node {
+	return layout.Row{NodeBase: layout.NodeBase{Gap: 1}, Align: layout.AlignCenter, Children: []layout.Node{
+		input, layout.Button{NodeBase: layout.NodeBase{ID: setPrefix + key + suffix}, Label: label},
+	}}
+}
+
 // matches reports whether a search for q (lower case) finds d.
 func (d settingDef) matches(q string) bool {
 	if label := chordQuery(q); label != "" && len(d.chords) > 0 {
@@ -945,12 +952,8 @@ func (s *State) settingDefinitions() []settingDef {
 	addExt := st.addExt.Layout(setPrefix+keyLanguageAdd, st.field == keyLanguageAdd && s.focused() == PaneEditor)
 	addExt.Placeholder, addExt.W = ".ext", layout.Fixed(8)
 	defs = append(defs, settingDef{key: keyLanguageAdd, group: "languages", section: "File extensions", name: "Add an extension",
-		about: "Files ending in it open in the language you choose, unless a file has its own choice.",
-		control: func() layout.Node {
-			return layout.Row{NodeBase: layout.NodeBase{Gap: 1}, Align: layout.AlignCenter, Children: []layout.Node{
-				addExt, layout.Button{NodeBase: layout.NodeBase{ID: setPrefix + keyLanguageAdd + addPickSuffix}, Label: "Language…"},
-			}}
-		}})
+		about:   "Files ending in it open in the language you choose, unless a file has its own choice.",
+		control: func() layout.Node { return settingInputAction(addExt, keyLanguageAdd, addPickSuffix, "Language…") }})
 	return defs
 }
 

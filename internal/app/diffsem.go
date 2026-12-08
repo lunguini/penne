@@ -398,11 +398,7 @@ func semanticChangeLabels(result semdiff.Result) []semanticLabel {
 	}
 	for _, rename := range result.Renames {
 		i := firstRenameChange(result.Changes, rename)
-		places := "places"
-		if rename.Count == 1 {
-			places = "place"
-		}
-		add(i, fmt.Sprintf("Renamed %s → %s (%d %s)", rename.From, rename.To, rename.Count, places))
+		add(i, fmt.Sprintf("Renamed %s → %s (%d %s)", rename.From, rename.To, rename.Count, pluralWord(rename.Count, "place", "places")))
 	}
 	for i, text := range parts {
 		labels[i].text = strings.Join(text, " · ")
@@ -428,11 +424,7 @@ func firstRenameChange(changes []semdiff.Change, rename semdiff.Rename) int {
 }
 
 func formattingFoldLabel(n int) string {
-	unit := "lines"
-	if n == 1 {
-		unit = "line"
-	}
-	return fmt.Sprintf("⋯ %d %s differ in formatting only", n, unit)
+	return fmt.Sprintf("⋯ %d %s differ in formatting only", n, pluralWord(n, "line", "lines"))
 }
 
 func semanticSummary(result *semdiff.Result) string {

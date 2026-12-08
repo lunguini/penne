@@ -42,10 +42,7 @@ func (d diffRows) note(r diff.Row, at int) string {
 func (d diffRows) fold(r diff.Row) string {
 	label := r.Text
 	if r.Kind == diff.Fold {
-		label = fmt.Sprintf("  ⋯  %d unchanged lines", r.N)
-		if r.N == 1 {
-			label = "  ⋯  1 unchanged line"
-		}
+		label = fmt.Sprintf("  ⋯  %d unchanged %s", r.N, pluralWord(r.N, "line", "lines"))
 	}
 	return fillLine(lipgloss.NewStyle().Background(d.dc.fold).Foreground(d.dc.foldText).Render(label), d.dc.fold, d.w)
 }

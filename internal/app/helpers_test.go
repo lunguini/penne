@@ -631,6 +631,15 @@ func click(x, y int) flatte.MouseEvent {
 	return flatte.MouseEvent{X: x, Y: y, Button: flatte.MouseLeft, Action: flatte.MousePress}
 }
 
+// editorPressAt makes a precise primary-button press at editor-local cells.
+func editorPressAt(s *State, x, y float64) flatte.MouseEvent {
+	r := s.editorBody
+	return flatte.MouseEvent{
+		X: r.X + int(x), Y: r.Y + int(y), PreciseX: float64(r.X) + x, PreciseY: float64(r.Y) + y, HasPrecise: true,
+		Target: idEditorBody, TargetRect: r, Button: flatte.MouseLeft, Action: flatte.MousePress,
+	}
+}
+
 // press clicks the control whose ID is target, through the frame.
 func press(t *testing.T, d *flatest.Driver[State], target string) {
 	t.Helper()
@@ -683,7 +692,12 @@ func pick(t *testing.T, d *flatest.Driver[State], target, label string) {
 }
 
 func labels(s *State, target string) (out []string) {
-	for _, it := range ContextMenu(s, target) {
+	return menuActionLabels(ContextMenu(s, target))
+}
+
+// menuActionLabels returns enabled menu labels, omitting separator rows.
+func menuActionLabels(items []flatte.MenuItem) (out []string) {
+	for _, it := range items {
 		if !it.Separator && !it.Disabled {
 			out = append(out, it.Label)
 		}

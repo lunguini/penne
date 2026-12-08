@@ -81,8 +81,8 @@ func changeRows(set vcs.ChangeSet, root string) []changeRow {
 	for i, c := range set.Files {
 		abs := filepath.Join(set.Top, filepath.FromSlash(c.Path))
 		rows[i] = changeRow{Change: c, path: abs}
-		if rel, err := filepath.Rel(root, abs); err == nil && filepath.IsLocal(rel) {
-			rows[i].path = filepath.ToSlash(rel)
+		if rel, ok := within(root, abs); ok {
+			rows[i].path = rel
 		}
 	}
 	return rows
@@ -362,12 +362,9 @@ func shortRev(rev string) string {
 // changesSummary is the page's heading: how many files, where, since when.
 func changesSummary(cl *changeList) string {
 	n := len(cl.rows)
-	what := strconv.Itoa(n) + " files changed"
-	switch n {
-	case 0:
+	what := strconv.Itoa(n) + " " + pluralWord(n, "file changed", "files changed")
+	if n == 0 {
 		what = "No changes"
-	case 1:
-		what = "1 file changed"
 	}
 	if cl.session != "" && !cl.set.Linked {
 		return what + " by this session (uncommitted)"
