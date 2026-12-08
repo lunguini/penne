@@ -97,8 +97,11 @@ func TestSelectedAgentMarksItsFilesAcrossFolders(t *testing.T) {
 	if s.agents.selected != "cl" {
 		t.Fatalf("selected %q", s.agents.selected)
 	}
-	if fill := s.agentRow(s.agents.sessions["cl"], true).(layout.Col).Box.Fill; fill != layout.FillSelectionInactive && fill != layout.FillSelection {
-		t.Fatalf("the selected card's fill %v", fill)
+	if fill := s.agentRow(s.agents.sessions["cl"], true).(layout.Col).Box.Fill; fill != layout.FillSelectionRaised && fill != layout.FillSelection {
+		t.Fatalf("the selected card's fill %v: on the pane's card a window uses the raised selection", fill)
+	}
+	if fill := s.agentRow(s.agents.sessions["cl"], false).(layout.Col).Box.Fill; fill != layout.FillSelectionInactive && fill != layout.FillSelection {
+		t.Fatalf("a terminal's selected card fill %v", fill)
 	}
 	mark := agentMarks[agent.Claude].icon
 	if got := icons(rowNode(t, s, "a.txt")); !slices.Contains(got, mark) || slices.Contains(got, layout.IconWarning) {

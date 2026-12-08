@@ -450,14 +450,18 @@ func (s *State) agentRow(sess *agent.Session, g bool) layout.Node {
 		tip += "  (double-click to rename)"
 	}
 	nb := layout.NodeBase{ID: agentPrefix + sess.ID, Tooltip: tip, Box: layout.Box{Interactive: true, Round: true}}
+	quiet := layout.FillSelectionInactive
+	if g { // on the pane's card, where the list's quiet selection all but vanishes
+		quiet = layout.FillSelectionRaised
+	}
 	switch {
 	case s.agents.selected == sess.ID: // the one Files follows
-		nb.Box.Fill = layout.FillSelectionInactive
+		nb.Box.Fill = quiet
 		if s.focused() == PaneSessions {
 			nb.Box.Fill = layout.FillSelection
 		}
 	case s.agents.selected == "" && tm != nil && s.terms.open && tm == s.terms.current():
-		nb.Box.Fill = layout.FillSelectionInactive
+		nb.Box.Fill = quiet
 	}
 	if g { // on the pane's card (agentsBody), whose inset spaces the sessions
 		nb.NoPadding = true
