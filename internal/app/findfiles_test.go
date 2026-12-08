@@ -411,3 +411,18 @@ func cut(line string) string {
 	}
 	return line
 }
+
+// Before a query the pane says what it searches; the hint goes once one
+// is typed.
+func TestFindInFilesSaysWhatItSearches(t *testing.T) {
+	t.Parallel()
+	d, _, _ := searchWorkspace(t)
+	d.Send(flatte.MenuEvent{ID: mSearchPane})
+	if text := frameText(d.Frame()); !strings.Contains(text, "Search every file") {
+		t.Fatalf("no hint:\n%s", text)
+	}
+	typeSearch(d, "handler")
+	if text := frameText(d.Frame()); strings.Contains(text, "Search every file") {
+		t.Fatalf("the hint stayed:\n%s", text)
+	}
+}

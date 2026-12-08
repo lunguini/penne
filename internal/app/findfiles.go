@@ -341,6 +341,9 @@ func (s *State) searchPane(frameW int, g bool) layout.Node {
 	// scroll: the scrolled content is the rows alone, so a row's place in
 	// it is its index times a row's height (window, revealRow).
 	var status layout.Node = layout.Col{}
+	if sr.query.Value == "" { // what the pane is for, until asked
+		status = inset(emptyState("Search every file", "Matches in every folder of Files show here, by file. Files git ignores or Files hides are left out.", true))
+	}
 	if text := sr.status(); text != "" {
 		style := subtle
 		if sr.done.err != nil {
