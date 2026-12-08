@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -47,15 +48,16 @@ type searchState struct {
 	replacing                     bool   // the replace field was used: rows preview replacements and offer replacing (findreplace.go)
 	job                           *replaceJob
 
-	scope    *flatte.Scope    // the running search's: cancelled when another starts
-	asked    searchAsk        // what the results are for
-	searcher *editor.Searcher // asked's query compiled; nil when it has none or is invalid
-	rows     []searchRow
-	running  bool
-	done     searchDone
-	sel      int // the row picked; -1 none
-	scroll   glide
-	lines    listLines // the results' height and a row's, from the last layout
+	scope     *flatte.Scope    // the running search's: cancelled when another starts
+	asked     searchAsk        // what the results are for
+	searcher  *editor.Searcher // asked's query compiled; nil when it has none or is invalid
+	rows      []searchRow
+	running   bool
+	done      searchDone
+	sel       int             // the row picked; -1 none
+	collapsed map[string]bool // groups folded, by groupKey (findgroups.go)
+	scroll    glide
+	lines     listLines // the results' height and a row's, from the last layout
 }
 
 // searchAsk is what a search is for: a change starts another.
@@ -167,6 +169,7 @@ func (s *State) searchNow(sr *searchState, fx flatte.Effects[State]) {
 		sr.scope.Cancel()
 	}
 	sr.asked, sr.rows, sr.sel, sr.done, sr.running, sr.scroll = ask, nil, -1, searchDone{}, ask.text != "", glide{}
+	sr.collapsed = nil
 	sr.searcher = nil
 	if ask.text == "" {
 		sr.scope = nil
@@ -313,9 +316,9 @@ func (s *State) searchPane(frameW int, g bool) layout.Node {
 	if g {
 		h = layout.ControlSize()
 	}
-	field := func(id string, f *flatui.TextField, placeholder, tip string) layout.Node {
+	field := func(id string, f *flatui.TextField, placeholder, tip string, trailing ...layout.Node) layout.Node {
 		in := f.Layout(id, focused && sr.field == id)
-		in.Placeholder, in.W, in.H, in.Tooltip = placeholder, layout.Grow(1), h, tip
+		in.Placeholder, in.W, in.H, in.Tooltip, in.Trailing = placeholder, layout.Grow(1), h, tip, trailing
 		return in
 	}
 	toggle := func(id, text, tip string, on bool) layout.Node {
@@ -324,16 +327,15 @@ func (s *State) searchPane(frameW int, g bool) layout.Node {
 	line := func(kids ...layout.Node) layout.Node {
 		return layout.Row{NodeBase: layout.NodeBase{W: layout.Grow(1), H: h, Gap: 1, PadLeft: 1, PadRight: 1}, Align: layout.AlignCenter, Children: kids}
 	}
-	// The query has the pane's width, the toggles under it.
+	// The query's options sit inside its field and Replace All inside the
+	// replace field, at their ends, as in VS Code.
 	controls := layout.Col{NodeBase: layout.NodeBase{W: layout.Grow(1), PanePadding: true, Gap: 1}, Children: []layout.Node{
-		line(field(idSearchQuery, &sr.query, "Find in files", "")),
-		line(field(idSearchReplace, &sr.repl, "Replace", "Regular expressions: $1 or ${name} for a group"),
-			layout.Button{NodeBase: layout.NodeBase{ID: idSearchReplaceAll, H: h, Tooltip: "Replace all  ⌘↩", Box: layout.Box{Round: true, Interactive: true}},
-				Label: "All", Style: subtle, Plain: true}),
-		line(toggle(idSearchCase, "Aa", "Match case  ⌥⌘C", sr.opts.Case),
+		line(field(idSearchQuery, &sr.query, "Find in files", "",
+			toggle(idSearchCase, "Aa", "Match case  ⌥⌘C", sr.opts.Case),
 			toggle(idSearchRegex, ".*", "Regular expression  ⌥⌘R", sr.opts.Regex),
-			toggle(idSearchWord, "W", "Whole words  ⌥⌘W", sr.opts.Word),
-			layout.NewSpacer()),
+			toggle(idSearchWord, "W", "Whole words  ⌥⌘W", sr.opts.Word))),
+		line(field(idSearchReplace, &sr.repl, "Replace", "Regular expressions: $1 or ${name} for a group",
+			kit.Action{ID: idSearchReplaceAll, Icon: layout.IconCheck, Glyph: "✓", Tooltip: "Replace all  ⌘↩"}.Layout())),
 		line(field(idSearchInclude, &sr.include, "Files to include", "Globs, comma-separated: *.go, cmd")),
 		line(field(idSearchExclude, &sr.exclude, "Files to exclude", "Globs, comma-separated: vendor, *_test.go")),
 	}}
@@ -351,12 +353,13 @@ func (s *State) searchPane(frameW int, g bool) layout.Node {
 		}
 		status = inset(layout.Label{NodeBase: layout.NodeBase{PadBottom: 1}, Text: text, Style: style, Wrap: true})
 	}
-	first, end, per := sr.lines.window(len(sr.rows), sr.scroll.at)
+	shown := sr.shown()
+	first, end, per := sr.lines.window(len(shown), sr.scroll.at)
 	rows := []layout.Node{s.listSpacer(first, per)}
-	for i := first; i < end; i++ {
-		rows = append(rows, s.searchRow(sr, i, focused && sr.field == "", g).Layout())
+	for _, i := range shown[first:end] {
+		rows = append(rows, s.searchPaneRow(sr, i, focused && sr.field == "", g))
 	}
-	rows = append(rows, s.listSpacer(len(sr.rows)-end, per))
+	rows = append(rows, s.listSpacer(len(shown)-end, per))
 	content := layout.Col{NodeBase: layout.NodeBase{ID: idSearchContent, W: layout.Grow(1)}, Children: rows}
 	view := s.scrolled(layout.Scroll{NodeBase: layout.NodeBase{ID: idSearchView, W: layout.Grow(1), H: layout.Grow(1)}, Child: content}, sr.scroll)
 	return layout.Col{NodeBase: layout.NodeBase{ID: idSearchPane, W: layout.Fixed(s.treeWidth(frameW)), H: layout.Grow(1), Box: s.paneBox()}, Children: []layout.Node{
@@ -375,6 +378,10 @@ func (s *State) searchPane(frameW int, g bool) layout.Node {
 func (s *State) searchRow(sr *searchState, i int, focused, g bool) kit.ListRow {
 	row := sr.rows[i]
 	r := kit.ListRow{ID: s.sid(sr, searchRowPrefix) + strconv.Itoa(i), Selected: i == sr.sel, Active: focused, Plain: true}
+	inFolder := 0 // a file steps in under its folder's row, when there are folders
+	if sr.rows[0].kind == searchSection {
+		inFolder = 2
+	}
 	switch row.kind {
 	case searchSection:
 		r.Title, r.Strong, r.Disclosure = row.label, true, kit.DisclosureNone
@@ -382,29 +389,25 @@ func (s *State) searchRow(sr *searchState, i int, focused, g bool) kit.ListRow {
 			r.Icon = layout.IconFolder
 		}
 	case searchFile:
-		excluded := sr.replacing && sr.fileExcluded(i)
-		dir, name := parentPath(row.label), baseName(row.label)
-		r.Runs = []layout.Run{{Text: name, Style: body}}
-		if dir != "" {
-			r.Runs = append(r.Runs, layout.Run{Text: "  " + dir, Style: subtle})
-		}
-		if excluded {
-			r.Runs = greyRuns(r.Runs)
-		}
-		r.Trailing = append(s.searchRowActions(sr, i, excluded), kit.Badge{Text: strconv.Itoa(row.count)}.Layout())
-		r.KeepEnd = kit.NameEnd(name)
+		name := baseName(row.label)
+		r.Runs = sr.fileRuns(i, parentPath(row.label))
+		r.Trailing = append(s.searchRowActions(sr, i, sr.replacing && sr.fileExcluded(i)), kit.Badge{Text: strconv.Itoa(row.count)}.Layout())
+		r.KeepEnd, r.Tooltip, r.Indent = kit.NameEnd(name), row.label, inFolder
 		if g {
 			r.Icon = fileIcon(row.label)
 		}
 	case searchHit:
-		// The line's text starts under the file's name; its number is
-		// quiet at the end, where numbers of any width line up.
+		// The line's number in a gutter as wide as its file's widest,
+		// right-aligned, then the line's text.
 		h := row.hit
-		r.Indent = 2
-		if g { // past the file's icon
-			r.Indent = 3
-		}
+		r.Indent = inFolder + 2
 		match := matchStyle()
+		line := layout.Label{NodeBase: layout.NodeBase{W: layout.Fixed(sr.lastLineDigits(sr.fileRowOf(i)))}, Align: layout.AlignEnd,
+			Text: strconv.Itoa(h.Match.From.Line + 1), Style: layout.TextStyle{Role: layout.TextMeta}}
+		if sr.replacing && row.excluded {
+			line.Style.Color = layout.ColorDisabled
+		}
+		r.Leading = []layout.Node{line}
 		r.Runs = []layout.Run{{Text: h.Preview[:h.PFrom], Style: body}}
 		if with, ok := sr.replacementOf(i); ok {
 			r.Runs = append(r.Runs, layout.Run{Text: h.Preview[h.PFrom:h.PTo], Style: layout.TextStyle{Color: layout.ColorSecondary, Strikethrough: true}})
@@ -415,14 +418,63 @@ func (s *State) searchRow(sr *searchState, i int, focused, g bool) kit.ListRow {
 			r.Runs = append(r.Runs, layout.Run{Text: h.Preview[h.PFrom:h.PTo], Style: match})
 		}
 		r.Runs = append(r.Runs, layout.Run{Text: h.Preview[h.PTo:], Style: body})
-		line := layout.Label{Text: strconv.Itoa(h.Match.From.Line + 1), Style: layout.TextStyle{Role: layout.TextMeta}}
 		if sr.replacing && row.excluded {
 			r.Runs = greyRuns(r.Runs)
-			line.Style.Color = layout.ColorDisabled
 		}
-		r.Trailing = append(s.searchRowActions(sr, i, row.excluded), line)
+		r.Trailing = s.searchRowActions(sr, i, row.excluded)
 	}
 	return r
+}
+
+// fileRuns is file row i's title: its name, then dir (if any) quieter,
+// greyed while all its hits are left out of replacing.
+func (sr *searchState) fileRuns(i int, dir string) []layout.Run {
+	runs := []layout.Run{{Text: baseName(sr.rows[i].label), Style: body}}
+	if dir != "" {
+		runs = append(runs, layout.Run{Text: "  " + dir, Style: subtle})
+	}
+	if sr.replacing && sr.fileExcluded(i) {
+		runs = greyRuns(runs)
+	}
+	return runs
+}
+
+// searchPaneRow is result row i in the pane: searchRow with its group's
+// chevron, a folder's hit count, and a file's folder shown as room allows
+// (the whole path, then "…/" and its last folder, then that folder alone,
+// then none; the tooltip has it all).
+func (s *State) searchPaneRow(sr *searchState, i int, focused, g bool) layout.Node {
+	r := s.searchRow(sr, i, focused, g)
+	row := sr.rows[i]
+	if row.kind == searchHit {
+		return r.Layout()
+	}
+	r.Disclosure = kit.DisclosureOpen
+	if sr.folded(i) {
+		r.Disclosure = kit.DisclosureClosed
+	}
+	if row.kind == searchSection {
+		r.Trailing = []layout.Node{kit.Badge{Text: strconv.Itoa(sr.sectionHits(i))}.Layout()}
+		return r.Layout()
+	}
+	dir := parentPath(row.label)
+	if dir == "" {
+		return r.Layout()
+	}
+	// Each shorter form, from the name alone up, falls back to the last.
+	short := r
+	short.Runs = sr.fileRuns(i, "")
+	fallback := short.Layout()
+	forms := []string{dir}
+	if tail := baseName(dir); tail != dir {
+		forms = []string{dir, "…/" + tail, tail}
+	}
+	for _, form := range slices.Backward(forms) {
+		with := r
+		with.Runs = sr.fileRuns(i, form)
+		fallback = layout.Fit{Preferred: with.Layout(), Measure: with.Natural(), Fallback: fallback}
+	}
+	return fallback
 }
 
 // searchRowActions is the picked row's Replace and Exclude (Include once
@@ -455,6 +507,11 @@ func (s *State) openSearchRow(i int, focus bool, fx flatte.Effects[State]) {
 	sr := &s.search
 	if i = sr.hitAt(i); i < 0 {
 		return
+	}
+	for _, up := range []int{sr.parentRow(i), sr.parentRow(sr.parentRow(i))} { // a folded group opens to show it
+		if up >= 0 {
+			sr.fold(up, false)
+		}
 	}
 	sr.sel = i
 	s.openHit(sr.rows[i], fx)
@@ -572,40 +629,83 @@ func (s *State) searchResultKey(k flatte.KeyEvent, fx flatte.Effects[State]) boo
 	if len(sr.rows) == 0 {
 		return false
 	}
-	page := sr.lines.page()
-	at := sr.sel
+	shown := sr.shown()
+	p := slices.Index(shown, sr.sel)
+	var at int
 	switch {
 	case k.Key == flatte.KeyUp || isRune(k, 'k'):
-		if at = sr.nextHit(at, -1); at == sr.sel {
+		if at = sr.nextStop(shown, p, -1); at == p {
 			sr.field = idSearchQuery // above the first: back to the query
 			return true
 		}
 	case k.Key == flatte.KeyDown || isRune(k, 'j'):
-		at = sr.nextHit(at, 1)
+		at = sr.nextStop(shown, p, 1)
 	case k.Key == flatte.KeyPageUp:
-		at = sr.nextHit(max(at-page, 0)+1, -1)
+		at = sr.stopNear(shown, p-sr.lines.page())
 	case k.Key == flatte.KeyPageDown:
-		at = sr.nextHit(min(at+page, len(sr.rows)-1)-1, 1)
+		at = sr.stopNear(shown, p+sr.lines.page())
 	case k.Key == flatte.KeyHome:
-		at = sr.nextHit(-1, 1)
+		at = sr.nextStop(shown, -1, 1)
 	case k.Key == flatte.KeyEnd:
-		at = sr.nextHit(len(sr.rows), -1)
+		at = sr.nextStop(shown, len(shown), -1)
+	case k.Key == flatte.KeyLeft && p >= 0:
+		at = s.searchLeft(sr, shown, p)
+	case k.Key == flatte.KeyRight && p >= 0:
+		at = s.searchRight(sr, shown, p)
 	case k.Key == flatte.KeyEnter && primary(k) && sr.replacing:
-		s.replaceAt(sr, at, fx)
+		s.replaceAt(sr, sr.sel, fx)
+		return true
+	case k.Key == flatte.KeyEnter && sr.sel >= 0 && sr.rows[sr.sel].kind == searchSection:
+		sr.fold(sr.sel, !sr.folded(sr.sel))
 		return true
 	case k.Key == flatte.KeyEnter:
-		s.openSearchRow(at, true, fx)
+		s.openSearchRow(sr.sel, true, fx)
 		return true
 	case (k.Key == flatte.KeyBackspace || k.Key == flatte.KeyDelete) && sr.replacing:
-		sr.toggleExcluded(at)
+		sr.toggleExcluded(sr.sel)
 		return true
 	default:
 		return false
 	}
-	s.openSearchRow(at, false, fx) // each hit shows as it is reached
+	shown = sr.shown() // ← and → may fold
+	if at < 0 || at >= len(shown) {
+		return true
+	}
+	sr.sel = shown[at]
+	if sr.rows[sr.sel].kind == searchHit {
+		s.openSearchRow(sr.sel, false, fx) // each hit shows as it is reached
+	}
 	view, content := s.glideLines(idSearchView, idSearchContent)
-	sr.scroll.at = revealRow(sr.scroll.at, sr.sel, len(sr.rows), view, content, s.line <= 0)
+	sr.scroll.at = revealRow(sr.scroll.at, slices.Index(shown, sr.sel), len(shown), view, content, s.line <= 0)
 	return true
+}
+
+// searchLeft is ← at place p of shown: an open group folds; a hit, or a
+// folded file, goes to the row it is in. It returns the place picked.
+func (s *State) searchLeft(sr *searchState, shown []int, p int) int {
+	i := shown[p]
+	if sr.rows[i].kind != searchHit && !sr.folded(i) {
+		sr.fold(i, true)
+		return slices.Index(sr.shown(), i)
+	}
+	if up := sr.parentRow(i); up >= 0 {
+		return slices.Index(shown, up)
+	}
+	return p
+}
+
+// searchRight is → at place p of shown: a folded group opens; an open one
+// goes to its first stop inside.
+func (s *State) searchRight(sr *searchState, shown []int, p int) int {
+	i := shown[p]
+	switch {
+	case sr.rows[i].kind == searchHit:
+		return p
+	case sr.folded(i):
+		sr.fold(i, false)
+		return slices.Index(sr.shown(), i)
+	}
+	return sr.nextStop(shown, p, 1)
 }
 
 // searchClick handles a press in the pane: a field takes the keyboard, a
@@ -654,6 +754,10 @@ func (s *State) searchClick(m flatte.MouseEvent, fx flatte.Effects[State]) bool 
 			s.focus.Select(int(PaneSearch))
 			sr.field, sr.sel = "", i
 			sr.toggleExcluded(i)
+		case i >= 0 && i < len(sr.rows) && sr.rows[i].kind != searchHit: // a folder or file folds and opens
+			s.focus.Select(int(PaneSearch))
+			sr.field, sr.sel = "", i
+			sr.fold(i, !sr.folded(i))
 		default:
 			s.openSearchRow(i, true, fx)
 		}

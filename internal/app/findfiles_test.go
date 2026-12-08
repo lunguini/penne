@@ -376,9 +376,10 @@ func TestListPageIsRowsInView(t *testing.T) {
 	}
 }
 
-// A hit's row starts with its line's text, under its file's name, and
-// ends with the line's number; a file's row ends with its count.
-func TestFindInFilesRowsReadLineThenNumber(t *testing.T) {
+// A hit's row reads its line's number in a narrow gutter, then the line;
+// a file's row has its chevron, name, folder and count, and the hits sit
+// inside it.
+func TestFindInFilesRowsReadNumberThenLine(t *testing.T) {
 	t.Parallel()
 	d, _, _ := searchWorkspace(t)
 	d.Send(flatte.MenuEvent{ID: mSearchPane})
@@ -392,14 +393,14 @@ func TestFindInFilesRowsReadLineThenNumber(t *testing.T) {
 			file = l
 		}
 	}
-	if !regexp.MustCompile(`^\s*// Handler routes\.\s+3\s*$`).MatchString(cut(hit)) {
+	if !regexp.MustCompile(`^\s*3 // Handler routes\.\s*$`).MatchString(cut(hit)) {
 		t.Fatalf("hit row %q", hit)
 	}
-	if !regexp.MustCompile(`^\s*routes\.go\s+api\s+2\s*$`).MatchString(cut(file)) {
+	if !regexp.MustCompile(`^\s*▾ routes\.go\s+api\s+2\s*$`).MatchString(cut(file)) {
 		t.Fatalf("file row %q", file)
 	}
-	if strings.Index(hit, "//") != strings.Index(file, "routes.go")+2 {
-		t.Fatalf("the hit's text is not under its file's name:\n%s\n%s", file, hit)
+	if strings.Index(hit, "3") <= strings.Index(file, "▾") {
+		t.Fatalf("the hit is not inside its file:\n%s\n%s", file, hit)
 	}
 }
 
@@ -424,5 +425,140 @@ func TestFindInFilesSaysWhatItSearches(t *testing.T) {
 	typeSearch(d, "handler")
 	if text := frameText(d.Frame()); strings.Contains(text, "Search every file") {
 		t.Fatalf("the hint stayed:\n%s", text)
+	}
+}
+
+// rowOfSearch is the index of the result row of kind whose label or path
+// is name.
+func rowOfSearch(t *testing.T, s *State, kind searchRowKind, name string) int {
+	t.Helper()
+	for i, r := range s.search.rows {
+		if r.kind == kind && (r.label == name || r.path == name) {
+			return i
+		}
+	}
+	t.Fatalf("no row %q", name)
+	return -1
+}
+
+// A click on a file's row folds its hits away and keeps its count; ← and
+// → fold, open and move as in a tree; arrows skip over an open group's
+// row but stop at a folded one; a new search shows every group again.
+func TestFindInFilesFoldsGroups(t *testing.T) {
+	t.Parallel()
+	d, _, _ := searchWorkspace(t)
+	s := d.State()
+	sr := &s.search
+	d.Send(flatte.MenuEvent{ID: mSearchPane})
+	typeSearch(d, "handler")
+	routes := rowOfSearch(t, s, searchFile, "api/routes.go")
+	clickTarget(t, d, searchRowPrefix+strconv.Itoa(routes))
+	text := frameText(d.Frame())
+	if !sr.folded(routes) || strings.Contains(text, "Handler routes.") || !regexp.MustCompile(`▸ routes\.go\s+api\s+2`).MatchString(text) {
+		t.Fatalf("folded %v:\n%s", sr.folded(routes), text)
+	}
+	// ↓ from the folded file goes to main.go's hit, past main.go's row;
+	// ↑ comes back to the folded file, which → opens and → enters.
+	d.Send(key(flatte.KeyDown))
+	main := rowOfSearch(t, s, searchFile, "main.go")
+	if sr.sel != main+1 || s.currentFile().path != "main.go" {
+		t.Fatalf("↓: pick %d (want %d), shown %q", sr.sel, main+1, s.currentFile().path)
+	}
+	d.Send(key(flatte.KeyUp))
+	if sr.sel != routes {
+		t.Fatalf("↑: pick %d, want the folded file %d", sr.sel, routes)
+	}
+	d.Send(key(flatte.KeyRight))
+	if sr.folded(routes) || sr.sel != routes {
+		t.Fatalf("→ did not open it: folded %v, pick %d", sr.folded(routes), sr.sel)
+	}
+	d.Send(key(flatte.KeyRight))
+	if sr.sel != routes+1 {
+		t.Fatalf("→ on an open file: pick %d", sr.sel)
+	}
+	// ← on a hit picks its file, ← again folds it; ← on the folded file
+	// picks its folder, and ← folds the folder, its count still shown.
+	d.Send(key(flatte.KeyLeft))
+	d.Send(key(flatte.KeyLeft))
+	if sr.sel != routes || !sr.folded(routes) {
+		t.Fatalf("←←: pick %d, folded %v", sr.sel, sr.folded(routes))
+	}
+	d.Send(key(flatte.KeyLeft))
+	d.Send(key(flatte.KeyLeft))
+	app := rowOfSearch(t, s, searchSection, "app")
+	text = frameText(d.Frame())
+	if sr.sel != app || !sr.folded(app) || slices.Contains(sr.shown(), main) || !regexp.MustCompile(`▸ app\s+3`).MatchString(text) {
+		t.Fatalf("folder: pick %d, folded %v:\n%s", sr.sel, sr.folded(app), text)
+	}
+	// Enter opens a folded folder again.
+	d.Send(key(flatte.KeyEnter))
+	if sr.folded(app) {
+		t.Fatal("Enter did not open the folder")
+	}
+	// A new search shows every group.
+	clickTarget(t, d, idSearchQuery)
+	typeSearch(d, "Handler")
+	if len(sr.collapsed) != 0 {
+		t.Fatalf("folds kept across searches: %v", sr.collapsed)
+	}
+}
+
+// A file deep in folders shows its last folder, or none, rather than a
+// path cut in the middle; its tooltip has the whole path.
+func TestFindInFilesShortensAFilesFolder(t *testing.T) {
+	t.Parallel()
+	root := realPath(t.TempDir())
+	deep := "internal/some/rather/deeply/nested/folder/of/things/routes.go"
+	if err := os.MkdirAll(filepath.Join(root, filepath.Dir(deep)), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, deep), []byte("needle\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	d := launch(t, root, stateAt(withState(t)))
+	d.Resize(160, 50)
+	d.Send(flatte.MenuEvent{ID: mSearchPane})
+	typeSearch(d, "needle")
+	var line string
+	for _, l := range strings.Split(frameText(d.Frame()), "\n") {
+		if strings.Contains(l, "▾ routes.go") {
+			line = cut(l)
+		}
+	}
+	if !regexp.MustCompile(`▾ routes\.go(\s+…/things)?\s+1\s*$`).MatchString(line) {
+		t.Fatalf("file row %q in:\n%s", line, frameText(d.Frame()))
+	}
+	r := s0(d).searchRow(&s0(d).search, 0, false, false)
+	if r.Tooltip != deep {
+		t.Fatalf("tooltip %q", r.Tooltip)
+	}
+}
+
+func s0(d *flatest.Driver[State]) *State { return d.State() }
+
+// The options sit inside the query field and Replace All inside the
+// replace field: a click on one is the control's, a click on the text the
+// field's.
+func TestFindInFilesControlsInsideTheFields(t *testing.T) {
+	t.Parallel()
+	d, _, _ := searchWorkspace(t)
+	s := d.State()
+	d.Send(flatte.MenuEvent{ID: mSearchPane})
+	typeSearch(d, "handler")
+	q, c := s.rects[idSearchQuery], s.rects[idSearchCase]
+	if c.Y != q.Y || c.X <= q.X || c.X+c.W > q.X+q.W {
+		t.Fatalf("Aa at %+v, not inside the query %+v", c, q)
+	}
+	if r, a := s.rects[idSearchReplace], s.rects[idSearchReplaceAll]; a.Y != r.Y || a.X+a.W > r.X+r.W || a.X <= r.X {
+		t.Fatalf("Replace All at %+v, not inside the replace field %+v", a, r)
+	}
+	clickTarget(t, d, idSearchCase)
+	d.Settle()
+	if !s.search.opts.Case || s.search.query.Value != "handler" {
+		t.Fatalf("Aa: case %v, query %q", s.search.opts.Case, s.search.query.Value)
+	}
+	clickTarget(t, d, idSearchReplace)
+	if s.search.field != idSearchReplace {
+		t.Fatalf("a click on the replace text: field %q", s.search.field)
 	}
 }
