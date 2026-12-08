@@ -343,17 +343,32 @@ func (s *State) agentsBody(g bool) layout.Node {
 	case silent:
 		advise("Claude Code is not running Penne's hook. Your organization may allow only managed hooks, so prompts, tools, subagents and changed files are not shown.", idAgentCopyHook, "Copy hook for your administrator", "Managed settings that run Penne's hook")
 	}
+	var here []layout.Node
 	for _, sess := range shown {
 		if sess.Root == "" {
 			elsewhere = append(elsewhere, s.agentRow(sess, g))
 		} else {
-			rows = append(rows, s.agentRow(sess, g))
+			here = append(here, s.agentRow(sess, g))
 		}
 	}
-	if len(elsewhere) > 0 {
-		rows = append(rows, kit.Divider{Title: "Elsewhere", Tooltip: "Sessions running outside this workspace and Penne's terminals"}.Layout())
-		rows = append(rows, elsewhere...)
+	// In a window the sessions sit on a card, a hairline between each two,
+	// so each reads as one; a terminal keeps a blank line between them.
+	group := func(title, tip string, sessions []layout.Node) {
+		switch {
+		case len(sessions) == 0:
+		case g:
+			sec := kit.Section{Title: title, Card: true, Children: sessions}.Layout().(layout.Col)
+			sec.Tooltip = tip
+			rows = append(rows, sec)
+		default:
+			if title != "" {
+				rows = append(rows, kit.Divider{Title: title, Tooltip: tip}.Layout())
+			}
+			rows = append(rows, sessions...)
+		}
 	}
+	group("", "", here)
+	group("Elsewhere", "Sessions running outside this workspace and Penne's terminals", elsewhere)
 	// The legend follows the sessions in the same scroll. layout.Fit chooses
 	// by width, so keeping one vertical composition avoids a stale-height
 	// decision and a jump when the pane resizes.
@@ -444,8 +459,8 @@ func (s *State) agentRow(sess *agent.Session, g bool) layout.Node {
 	case s.agents.selected == "" && tm != nil && s.terms.open && tm == s.terms.current():
 		nb.Box.Fill = layout.FillSelectionInactive
 	}
-	if g { // the same space above and below, inside the hover highlight
-		nb.ItemPadding = true
+	if g { // on the pane's card (agentsBody), whose inset spaces the sessions
+		nb.NoPadding = true
 	} else { // one blank line between sessions
 		nb.PadLeft, nb.PadRight, nb.PadBottom = 1, 1, 1
 	}
@@ -686,7 +701,7 @@ func legend() layout.Node {
 		meta := layout.TextStyle{Role: layout.TextMeta, Color: layout.ColorSecondary}
 		runs = append(runs, layout.Run{Text: "●", Style: layout.TextStyle{Role: layout.TextMeta, Color: l.color}}, layout.Run{Text: "\u00a0" + l.label, Style: meta})
 	}
-	return layout.Label{NodeBase: layout.NodeBase{ID: idAgentsLegend, W: layout.Grow(1), PadLeft: 1, PadRight: 1}, Runs: runs, Wrap: true}
+	return layout.Label{NodeBase: layout.NodeBase{ID: idAgentsLegend, W: layout.Grow(1), PadLeft: 1, PadRight: 1, PadTop: 1}, Runs: runs, Wrap: true}
 }
 
 // textAction builds the quiet inline or accent row text action.

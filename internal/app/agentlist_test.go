@@ -12,6 +12,7 @@ import (
 
 	"github.com/lunguini/flatte"
 	"github.com/lunguini/flatte/flatest"
+	"github.com/lunguini/flatte/flatui/kit"
 	"github.com/lunguini/flatte/flatui/layout"
 
 	"github.com/lunguini/penne/internal/agent"
@@ -337,21 +338,23 @@ func TestAgentRowButtons(t *testing.T) {
 	}
 }
 
-// In a window a session's lines are evenly spaced and centered in its row:
-// as much room above the first as below the last, whatever buttons it has.
+// In a window a session's lines are evenly spaced and centered on the
+// pane's card: as much room above the first as below the last, whatever
+// buttons it has.
 func TestAgentRowIsCenteredVertically(t *testing.T) {
 	t.Parallel()
 	s := testState(t, t.TempDir())
 	sess := &agent.Session{ID: "a", Goal: "fix it", Prompt: "and this", State: agent.Done, Reported: true, Places: []agent.Place{{Top: "/x/lib", Files: 1}}}
 	m := layout.Metrics{Column: 8, Line: 19, Step: 8, ControlHeight: 26, DefaultPadding: true}
-	rects := layout.LayoutScene(layout.Col{Children: []layout.Node{s.agentRow(sess, true), layout.NewSpacer()}}, 400, 300, m).Rects
-	row, first, last := rects[agentPrefix+"a"], rects[agentForgetPrefix+"a"], rects[agentChangesPrefix+"a\x00/x/lib"]
-	above, below := first.Y-row.Y, row.Y+row.H-last.Y-last.H
+	card := kit.Section{ID: "card", Card: true, Children: []layout.Node{s.agentRow(sess, true)}}.Layout()
+	rects := layout.LayoutScene(layout.Col{Children: []layout.Node{card, layout.NewSpacer()}}, 400, 300, m).Rects
+	box, row, first, last := rects["card"], rects[agentPrefix+"a"], rects[agentForgetPrefix+"a"], rects[agentChangesPrefix+"a\x00/x/lib"]
+	above, below := first.Y-box.Y, box.Y+box.H-last.Y-last.H
 	if above <= 0 || above != below {
 		t.Errorf("%v above, %v below", above, below)
 	}
-	if want := 3*m.Line + above + below; row.H != want {
-		t.Errorf("row is %v tall, want its three lines and the padding: %v", row.H, want)
+	if want := 3 * m.Line; row.H != want {
+		t.Errorf("row is %v tall, want its three lines: %v", row.H, want)
 	}
 }
 
