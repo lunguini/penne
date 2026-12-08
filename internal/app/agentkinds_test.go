@@ -144,3 +144,45 @@ func TestResumeRunsTheSessionsAgent(t *testing.T) {
 		t.Fatalf("typed:\n%s", out)
 	}
 }
+
+// An agent's mark means that agent alone: no two agents share one, and
+// none is the row's "attach the zmx session" terminal mark, in either
+// host's spelling.
+func TestAgentMarksMeanOneThing(t *testing.T) {
+	t.Parallel()
+	icons, glyphs := map[layout.IconName]agent.Kind{layout.IconTerminal: ""}, map[string]agent.Kind{">_": ""}
+	for k, m := range agentMarks {
+		if other, ok := icons[m.icon]; ok {
+			t.Errorf("%s's icon is %q's too", k, other)
+		}
+		if other, ok := glyphs[m.glyph]; ok {
+			t.Errorf("%s's glyph %q is %q's too", k, m.glyph, other)
+		}
+		icons[m.icon], glyphs[m.glyph] = k, k
+	}
+}
+
+// In a window the agents' key leaves the state legend's gap between each
+// mark and its name.
+func TestAgentKeyGapsMarkAndName(t *testing.T) {
+	t.Parallel()
+	shown := []*agent.Session{{ID: "a", Agent: agent.Claude}, {ID: "b", Agent: agent.Codex}}
+	m := layout.Metrics{Column: 8, Line: 16, Step: 6, DefaultPadding: true}
+	var icon, text []layout.PointRect
+	for _, op := range layout.LayoutScene(agentKey(shown), 400, 40, m).Ops {
+		switch op := op.(type) {
+		case layout.IconOp:
+			icon = append(icon, op.Rect)
+		case layout.TextOp:
+			text = append(text, op.Rect)
+		}
+	}
+	if len(icon) != 2 || len(text) != 2 {
+		t.Fatalf("%d marks, %d names", len(icon), len(text))
+	}
+	for i := range icon {
+		if gap := text[i].X - (icon[i].X + icon[i].W); gap < 4 {
+			t.Errorf("mark %d: %v between it and its name", i, gap)
+		}
+	}
+}

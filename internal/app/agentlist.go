@@ -414,7 +414,7 @@ func (s *State) agentRow(sess *agent.Session, g bool) layout.Node {
 		head = append(head, chip)
 	case sess.Zmx != "" && !ended && s.zmxProgram() != "":
 		markID.W, markID.Tooltip = layout.Points(16), "Attach the zmx session "+sess.Zmx+" in a terminal"
-		head = append(head, layout.Icon{NodeBase: markID, Name: layout.IconTerminal, Text: "›", Style: subtle})
+		head = append(head, layout.Icon{NodeBase: markID, Name: layout.IconTerminal, Text: ">_", Style: subtle}) // not codex's "›"
 	}
 	head = append(head, name)
 	if s.agents.renaming != sess.ID {
@@ -602,7 +602,7 @@ var agentMarks = map[agent.Kind]struct {
 	glyph string
 }{
 	agent.Claude: {layout.IconAsterisk, "✻"},
-	agent.Codex:  {layout.IconTerminal, "›"},
+	agent.Codex:  {layout.IconChevronRight, "›"}, // its prompt; IconTerminal is a row's "attach the zmx session"
 	agent.Gemini: {layout.IconBraces, "◇"},
 }
 
@@ -626,7 +626,10 @@ func agentKey(shown []*agent.Session) layout.Node {
 	for _, ad := range agent.Adapters { // by program, which is short and what is typed to start it
 		if seen[ad.Kind] {
 			items = append(items, layout.Row{NodeBase: layout.NodeBase{Tooltip: ad.Name}, Align: layout.AlignCenter, Children: []layout.Node{
-				agentIcon(ad.Kind), layout.Label{Text: ad.Program, Style: layout.TextStyle{Role: layout.TextMeta, Color: layout.ColorSecondary}},
+				// The state legend's gap between a mark and its name, in a
+				// window (a terminal's mark is two cells, its glyph and a space).
+				agentIcon(ad.Kind), &layout.Spacer{NodeBase: layout.NodeBase{W: layout.Points(4).Cells(0)}},
+				layout.Label{Text: ad.Program, Style: layout.TextStyle{Role: layout.TextMeta, Color: layout.ColorSecondary}},
 			}})
 		}
 	}
