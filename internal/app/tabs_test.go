@@ -370,3 +370,34 @@ func TestOpeningAnotherFileWhileOneLoadsLoadsBoth(t *testing.T) {
 		t.Fatalf("a.txt's tab shows Loading:\n%s", frameText(d.Frame()))
 	}
 }
+
+// A terminal's tab shows its number: with a prompt before it in a
+// terminal, where no icon says it is a terminal; alone in a window, whose
+// terminal icon says so already.
+func TestTerminalTabNumberPromptOnlyWithoutIcon(t *testing.T) {
+	t.Parallel()
+	s := testState(t, t.TempDir())
+	p := addFakeTerminal(s, fakeTerminal(t))
+	s.terms.open = true // its tab shows
+	labels := func(g bool) string {
+		strip := s.paneView(p).tabStripLayout(g, nil)
+		if !g {
+			frame, _ := layout.SolveAndCompose(strip, 60, 1)
+			return frame
+		}
+		m := layout.Metrics{Column: 8, Line: 16, Step: 6, DefaultPadding: true}
+		var b strings.Builder
+		for _, op := range layout.LayoutScene(strip, 600, 40, m).Ops {
+			if t, ok := op.(layout.TextOp); ok {
+				b.WriteString(t.Text + "|")
+			}
+		}
+		return b.String()
+	}
+	if got := labels(false); !strings.Contains(got, "›1") {
+		t.Fatalf("terminal: %q", got)
+	}
+	if got := labels(true); strings.Contains(got, "›1") || !strings.Contains(got, "1|") {
+		t.Fatalf("window: %q", got)
+	}
+}

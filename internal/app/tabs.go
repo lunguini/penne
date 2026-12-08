@@ -435,8 +435,10 @@ func (v paneView) tabStripLayout(g bool, hold *tabHold) layout.Node {
 		}
 		tab := kit.Tab{ID: v.id(tabPrefix) + strconv.Itoa(i), Close: v.id(tabClosPrefix) + strconv.Itoa(i)}
 		if t.terminal != nil {
-			chip := s.termNumber(t.terminal).(layout.Label) // a prompt before its number: a terminal, not a file
-			chip.Text = "›" + chip.Text
+			chip := s.termNumber(t.terminal).(layout.Label)
+			if !g || crowded { // no terminal icon: a prompt before its number says it is a terminal, not a file
+				chip.Text = "›" + chip.Text
+			}
 			tab.Leading = []layout.Node{chip}
 			if t.terminal.exited && t.terminal.err == nil {
 				tab.Leading = append(tab.Leading, kit.Badge{Text: "!", Tone: kit.ToneWarning}.Layout())
