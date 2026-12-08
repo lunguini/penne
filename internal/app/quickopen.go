@@ -124,6 +124,7 @@ type quickEntry struct {
 	pos           []int
 	score         int
 	icon          layout.IconName
+	glyph         string // drawn in the icon's place in a window, before the label in a terminal (the calculator's "=")
 	flips, on     bool   // a switch setting, which Enter turns on or off, and its state
 	line, col     int    // quickEntryLine's place, from 1
 	result        string // quickEntryCalc's value
@@ -481,8 +482,8 @@ func rankQuickEntries(candidates []quickCandidate, catalog quickCatalog, input s
 	}
 	if value, ok := calculate(query); ok {
 		result.entries = append(result.entries, quickEntry{
-			kind: quickEntryCalc, group: "Calculator", key: "calc", label: "= " + value, detail: strings.TrimSpace(strings.TrimPrefix(query, "=")),
-			labelRunes: len([]rune("= " + value)), result: value, icon: layout.IconBlank,
+			kind: quickEntryCalc, group: "Calculator", key: "calc", label: value, detail: strings.TrimSpace(strings.TrimPrefix(query, "=")),
+			labelRunes: len([]rune(value)), result: value, glyph: "=",
 		})
 	}
 	groups := [][]quickEntry{
@@ -1199,22 +1200,26 @@ func quickEntryRow(i int, entry quickEntry, selected, g bool) kit.ListRow {
 	if entry.kind == quickEntryFile {
 		return quickRow(i, entry.file, selected, g)
 	}
-	shown := entry.label
+	shown, labelRunes, lead := entry.label, entry.labelRunes, 0
+	if entry.glyph != "" && !g { // no icon column: the glyph leads the label
+		lead = len([]rune(entry.glyph)) + 1
+		shown, labelRunes = entry.glyph+" "+shown, labelRunes+lead
+	}
 	if entry.detail != "" {
 		shown += "  " + entry.detail
 	}
 	var pos []int
 	for _, p := range entry.pos { // a match in the shortcut is not shown as one
-		if p < len([]rune(shown)) {
+		if p += lead; p < len([]rune(shown)) {
 			pos = append(pos, p)
 		}
 	}
-	r := kit.ListRow{ID: quickRowPrefix + strconv.Itoa(i), Runs: quickResultRuns(shown, entry.labelRunes, pos), Meta: entry.shortcut, Selected: selected, Active: true}
+	r := kit.ListRow{ID: quickRowPrefix + strconv.Itoa(i), Runs: quickResultRuns(shown, labelRunes, pos), Meta: entry.shortcut, Selected: selected, Active: true}
 	if entry.flips {
 		r.Meta = map[bool]string{true: "On", false: "Off"}[entry.on]
 	}
 	if g {
-		r.Icon = entry.icon
+		r.Icon, r.Glyph = entry.icon, entry.glyph
 	}
 	return r
 }
