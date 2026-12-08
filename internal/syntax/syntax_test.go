@@ -93,6 +93,42 @@ func TestHighlightUnknownAndOversize(t *testing.T) {
 	}
 }
 
+// TestFileLanguages pins Penne's own file naming over the grammars' detection.
+func TestFileLanguages(t *testing.T) {
+	t.Parallel()
+	for path, want := range map[string]string{
+		".env": "properties", ".env.local": "properties", ".ENV": "properties", "app.env": "properties",
+		".envrc": "bash", ".environment": "",
+		".npmrc": "ini", "x.conf": "ini", "x.CONF": "ini", "php.ini": "ini", "x.cfg": "ini", "nginx.conf": "nginx", "hyprland.conf": "ini",
+		"dockerfile": "dockerfile", "Dockerfile": "dockerfile", "Dockerfile.dev": "dockerfile", "Containerfile.build": "dockerfile", "web.Dockerfile": "dockerfile",
+		".gitignore": "gitignore", ".dockerignore": "gitignore", ".gitattributes": "gitattributes", ".gitmodules": "git_config", ".gitconfig": "git_config",
+		".babelrc": "json", ".prettierrc": "json", ".eslintrc.json": "json", "x.jsonc": "json", "x.ndjson": "json", "x.json5": "json5", "tsconfig.json": "json",
+		"x.plist": "xml", "Info.plist": "xml", "x.svg": "xml", "x.xsl": "xml", "x.xsd": "xml", "x.xml": "xml",
+		"x.tf": "hcl", "x.tfvars": "hcl", "x.hcl": "hcl", "x.nomad": "hcl",
+		"Makefile": "make", "x.mk": "make", "go.mod": "gomod", "go.work": "gomod", "go.sum": "", "go.work.sum": "",
+		".editorconfig": "editorconfig", "x.properties": "properties", ".flake8": "ini", "x.desktop": "desktop",
+		"notes.txt": "", "x.log": "", "x.unknown": "", "a.go": "go",
+	} {
+		if got, ok := Language(path); got != want || ok != (want != "") {
+			t.Errorf("Language(%q) = %q, %v; want %q", path, got, ok, want)
+		}
+	}
+}
+
+// TestHighlightLastLine pins the line break after the last line: a grammar
+// that ends a node at the break (INI's setting, nginx's block) reads the
+// last line only with it.
+func TestHighlightLastLine(t *testing.T) {
+	t.Parallel()
+	r, ok := Highlight("x.ini", []string{"[a]", "key=value"})
+	if !ok || kindAt(r, 1, 0, 3) != KindProperty || kindAt(r, 1, 4, 9) != KindString {
+		t.Errorf("ini last line: ok=%v spans %v", ok, r.Lines[1])
+	}
+	if r, ok := Highlight("nginx.conf", []string{"server {", "    listen 80;", "}"}); !ok || kindAt(r, 0, 0, 6) != KindKeyword {
+		t.Errorf("nginx first line: ok=%v spans %v", ok, r.Lines[0])
+	}
+}
+
 func TestHighlightEmptyAndConcurrent(t *testing.T) {
 	if r, ok := Highlight("e.go", []string{""}); !ok || len(r.Lines) != 1 || len(r.Lines[0]) != 0 {
 		t.Fatalf("empty: ok=%v %+v", ok, r)

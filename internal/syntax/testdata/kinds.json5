@@ -1,0 +1,8 @@
+// Compiler options
+{
+  unquoted: 'single',
+  "quoted": [1.5e3, 0xC8],
+  trailing: [1, 2,],
+  multi: '''line
+  line''',
+}

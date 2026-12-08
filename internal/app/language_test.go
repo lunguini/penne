@@ -109,6 +109,25 @@ func TestLanguageResolutionPriorityAndStaleNames(t *testing.T) {
 	}
 }
 
+// Configuration files are detected by Penne's own naming (a dotfile has no
+// suffix to the grammars, Dockerfile.dev no name), and the status bar names
+// them as the picker's language.
+func TestConfigFilesDetectTheirLanguage(t *testing.T) {
+	t.Parallel()
+	s := testState(t, t.TempDir())
+	for path, want := range map[string]string{
+		".env": "Properties", ".env.local": "Properties", "nginx.conf": "Nginx", "x.conf": "INI", ".npmrc": "INI",
+		"Dockerfile.dev": "Dockerfile", "Containerfile": "Dockerfile", "Info.plist": "XML", "x.svg": "XML", "x.xsl": "XML",
+		"x.tf": "HCL", "x.jsonc": "JSON", "x.json5": "JSON5", "Makefile": "Makefile", "go.work": "Go Module",
+		".gitconfig": "Git Config", ".editorconfig": "EditorConfig", ".gitignore": "Ignore", ".gitattributes": "Git Attributes",
+	} {
+		lang, source := s.languageFor(path)
+		if source != "detect" || syntax.DisplayName(lang) != want {
+			t.Errorf("languageFor(%q) = %q (%s) from %q, want %q from detect", path, lang, syntax.DisplayName(lang), source, want)
+		}
+	}
+}
+
 func TestAlwaysLanguageForExtensionAndSettingsRemoval(t *testing.T) {
 	t.Parallel()
 	settings := freshSettings(t)

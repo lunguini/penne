@@ -46,8 +46,9 @@ var fileKinds = []struct {
 		prefixes: "dockerfile containerfile", exts: "dockerfile"},
 	{icon: layout.IconHammer, names: "gnumakefile justfile cmakelists.txt build.gradle build.gradle.kts pom.xml",
 		prefixes: "makefile", exts: "mk mak"},
-	{icon: layout.IconSliders, names: ".editorconfig .env .npmrc", prefixes: ".env.",
-		exts: "yaml yml toml ini cfg conf properties env"},
+	// .env.* by its beginning, the rc files by name (the JSON ones too, as syntax names them).
+	{icon: layout.IconSliders, names: ".editorconfig .env .npmrc .babelrc .eslintrc .jsfmtrc .jshintrc .prettierrc .swcrc .yarnrc", prefixes: ".env.",
+		exts: "yaml yml toml ini cfg conf properties env tf tfvars hcl nomad"},
 	{icon: layout.IconGit, names: ".gitignore .gitattributes .gitmodules .gitkeep .mailmap .git-blame-ignore-revs"},
 	{icon: layout.IconMarkdown, exts: strings.Join(markdownExts, " ")}, // isMarkdown's rule
 	{icon: layout.IconGo, names: "go.mod go.work", exts: "go"},
@@ -55,9 +56,9 @@ var fileKinds = []struct {
 	{icon: layout.IconTypeScript, names: "tsconfig.json", exts: "ts tsx mts cts"},
 	{icon: layout.IconPython, names: "pyproject.toml requirements.txt pipfile", exts: "py pyi pyw"},
 	{icon: layout.IconRust, names: "cargo.toml", exts: "rs"},
-	{icon: layout.IconBraces, exts: "json jsonc json5 ndjson xml csv tsv proto"},
+	{icon: layout.IconBraces, exts: "json jsonc json5 ndjson tmlanguage sublime-settings sublime-commands code-workspace code-snippets xml plist xsl xslt rng qrc tld csv tsv proto"},
 	{icon: layout.IconImage, exts: "png jpg jpeg gif svg webp ico bmp tif tiff heic avif"},
-	{icon: layout.IconTerminal, exts: "sh bash zsh fish ps1 bat cmd"},
+	{icon: layout.IconTerminal, names: ".envrc", exts: "sh bash zsh fish ps1 bat cmd"},
 	{icon: layout.IconText, exts: "txt text log rst"},
 }
 

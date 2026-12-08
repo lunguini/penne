@@ -4,11 +4,11 @@
 package syntax
 
 import (
+	"bytes"
 	"embed"
 	"errors"
 	"fmt"
 	"io/fs"
-	"path/filepath"
 	"slices"
 	"sort"
 	"strings"
@@ -99,11 +99,13 @@ func HighlightLanguage(path, lang string, lines []string) (r Result, ok bool) {
 	if len(src) > MaxBytes {
 		return Result{}, false
 	}
+	// A file ends with a line break, and a grammar that ends a node at the
+	// break (INI's setting, nginx's block) reads the last line only with it.
+	b := append([]byte(src), '\n')
 	hl, name, ok := highlighterForName(lang)
 	if !ok {
 		return Result{}, false
 	}
-	b := []byte(src)
 	var tree *gotreesitter.Tree
 	var ranges []gotreesitter.HighlightRange
 	hl.mu.Lock()
@@ -121,6 +123,9 @@ func HighlightLanguage(path, lang string, lines []string) (r Result, ok bool) {
 	}
 	if name == "kotlin" || name == "bash" {
 		ranges = stringEscapePass(ranges, b, name)
+	}
+	if name == "properties" {
+		ranges = dotenvExportPass(ranges, b)
 	}
 	if name == "markdown" {
 		ranges = markdownInline(ranges, tree, hl.lang, b)
@@ -181,6 +186,46 @@ func stringEscapePass(rs []gotreesitter.HighlightRange, src []byte, lang string)
 			out = append(make([]gotreesitter.HighlightRange, 0, len(rs)+len(cuts)*2), rs[:i]...)
 		}
 		out = appendCut(out, r, cuts, "string.escape", r.Capture)
+	}
+	if out == nil {
+		return rs
+	}
+	return out
+}
+
+// dotenvExportPass reads a .env file's `export KEY=value` in the properties
+// grammar, which takes "export" for the key and "KEY=value" for its value:
+// the prefix becomes a keyword, and the value splits at its first "=" into
+// the key, the operator and the value. Lines without the prefix stay as
+// they are.
+func dotenvExportPass(rs []gotreesitter.HighlightRange, src []byte) []gotreesitter.HighlightRange {
+	var out []gotreesitter.HighlightRange
+	for i := 0; i < len(rs); i++ {
+		r := rs[i]
+		if i+1 >= len(rs) || KindOf(r.Capture) != KindProperty || string(src[r.StartByte:r.EndByte]) != "export" || KindOf(rs[i+1].Capture) != KindString {
+			if out != nil {
+				out = append(out, r)
+			}
+			continue
+		}
+		value := rs[i+1]
+		eq := bytes.IndexByte(src[value.StartByte:value.EndByte], '=')
+		if eq <= 0 {
+			if out != nil {
+				out = append(out, r)
+			}
+			continue
+		}
+		if out == nil {
+			out = append(make([]gotreesitter.HighlightRange, 0, len(rs)+3), rs[:i]...)
+		}
+		eqAt := value.StartByte + uint32(eq)
+		out = append(out,
+			gotreesitter.HighlightRange{StartByte: r.StartByte, EndByte: r.EndByte, Capture: "keyword", PatternIndex: r.PatternIndex},
+			gotreesitter.HighlightRange{StartByte: value.StartByte, EndByte: eqAt, Capture: "property", PatternIndex: value.PatternIndex},
+			gotreesitter.HighlightRange{StartByte: eqAt, EndByte: eqAt + 1, Capture: "operator", PatternIndex: value.PatternIndex},
+			gotreesitter.HighlightRange{StartByte: eqAt + 1, EndByte: value.EndByte, Capture: "string", PatternIndex: value.PatternIndex})
+		i++
 	}
 	if out == nil {
 		return rs
@@ -287,7 +332,13 @@ func highlighterFor(path string) (*highlighter, string, bool) {
 	if plainText(path) {
 		return nil, "", false
 	}
+	if lang := namedLanguage(path); lang != "" {
+		return highlighterForName(lang)
+	}
 	e := grammars.DetectLanguage(path)
+	if lang := suffixedLanguage(path, e); lang != "" {
+		return highlighterForName(lang)
+	}
 	if e == nil || e.HighlightQuery == "" {
 		return nil, "", false
 	}
@@ -524,13 +575,6 @@ func isCallCapture(capture string) bool {
 	return false
 }
 
-// plainText reports files that are prose, whatever a grammar claims:
-// .txt is vim's help format to tree-sitter, but a notes file anywhere else.
-func plainText(path string) bool {
-	ext := strings.ToLower(filepath.Ext(path))
-	return ext == ".txt" || ext == ".log"
-}
-
 // DisplayName is how a language is named to people (the status bar): the
 // grammar's name as editors spell it, "Plain Text" for none.
 func DisplayName(lang string) string {
@@ -552,6 +596,8 @@ var displayNames = map[string]string{
 	"vue": "Vue", "svelte": "Svelte", "zig": "Zig", "elixir": "Elixir", "haskell": "Haskell", "ocaml": "OCaml",
 	"proto": "Protocol Buffers", "graphql": "GraphQL", "hcl": "HCL", "terraform": "Terraform", "nix": "Nix",
 	"vimdoc": "Vim Help", "diff": "Diff", "gitignore": "Ignore",
+	"json5": "JSON5", "ini": "INI", "properties": "Properties", "editorconfig": "EditorConfig", "git_config": "Git Config",
+	"gitattributes": "Git Attributes", "nginx": "Nginx", "desktop": "Desktop Entry",
 }
 
 // appendCut appends r cut at the byte ranges cuts (relative to r's start,

@@ -1,0 +1,12 @@
+module github.com/lunguini/penne
+
+go 1.26.0
+
+tool github.com/lunguini/penne/cmd/penne
+
+require (
+	github.com/lunguini/flatte v0.3.1
+	gopkg.in/yaml.v3 v3.0.1 // indirect
+)
+
+replace github.com/lunguini/flatte => ../flat/flat

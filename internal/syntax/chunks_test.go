@@ -154,7 +154,10 @@ func TestPlainTextAndDisplayNames(t *testing.T) {
 	if lang, ok := Language("main.go"); !ok || DisplayName(lang) != "Go" {
 		t.Fatalf("main.go: %q %v", lang, ok)
 	}
-	for in, want := range map[string]string{"": "Plain Text", "markdown": "Markdown", "cpp": "C++", "elm": "Elm"} {
+	for in, want := range map[string]string{
+		"": "Plain Text", "markdown": "Markdown", "cpp": "C++", "elm": "Elm",
+		"json5": "JSON5", "git_config": "Git Config", "ini": "INI", "desktop": "Desktop Entry",
+	} {
 		if got := DisplayName(in); got != want {
 			t.Errorf("DisplayName(%q) = %q, want %q", in, got, want)
 		}

@@ -18,6 +18,9 @@ func TestLineCommentPrefixes(t *testing.T) {
 		"javascript": "//", "kotlin": "//", "python": "#", "ruby": "#",
 		"rust": "//", "sql": "--", "swift": "//", "toml": "#", "tsx": "//",
 		"typescript": "//", "yaml": "#",
+		// The configuration formats.
+		"desktop": "#", "dockerfile": "#", "editorconfig": "#", "git_config": "#", "gitattributes": "#", "gitignore": "#",
+		"hcl": "#", "ini": "#", "json5": "//", "make": "#", "nginx": "#", "properties": "#",
 	} {
 		if got, ok := LineComment(language); !ok || got != want {
 			t.Errorf("LineComment(%q) = %q, %v; want %q", language, got, ok, want)
@@ -192,6 +195,139 @@ func TestCommonLanguageKinds(t *testing.T) {
 			cases: []kindExpectation{
 				{2, `"name"`, 0, KindProperty}, {2, `"item`, 0, KindString}, {2, `\n`, 0, KindEscape},
 				{3, "enabled", 0, KindProperty}, {3, "true", 0, KindBuiltin}, {4, "count", 0, KindProperty}, {4, "42", 0, KindNumber},
+			},
+		},
+		{
+			// .jsonc and the rc files Penne name as JSON: the grammar reads comments and trailing commas.
+			name: "jsonc", lang: "json", file: "jsonc",
+			cases: []kindExpectation{
+				{1, "// Compiler options", 0, KindComment}, {3, "/* block */", 0, KindComment},
+				{4, `"compilerOptions"`, 0, KindProperty}, {5, `"target"`, 0, KindProperty}, {5, "// trailing", 0, KindComment},
+				{6, "true", 0, KindBuiltin}, {7, `"node"`, 0, KindString}, {9, "null", 0, KindBuiltin},
+			},
+		},
+		{
+			name: "json5", lang: "json5", file: "json5",
+			cases: []kindExpectation{
+				{1, "// Compiler options", 0, KindComment}, {3, "unquoted", 0, KindProperty}, {3, "'single'", 0, KindString},
+				{4, `"quoted"`, 0, KindProperty}, {4, "1.5e3", 0, KindNumber}, {4, "0xC8", 0, KindNumber},
+				{5, "trailing", 0, KindProperty}, {6, "multi", 0, KindProperty}, {6, "'''line", 0, KindString},
+			},
+		},
+		{
+			name: "ini", lang: "ini", file: "ini",
+			cases: []kindExpectation{
+				{1, "; Session settings", 0, KindComment}, {2, "[", 0, KindPunctuation}, {2, "session", 0, KindType},
+				{3, "timeout", 0, KindProperty}, {3, "30", 0, KindString},
+				{4, "name", 0, KindProperty}, {4, `"quoted name"`, 0, KindString},
+				{5, "flag", 0, KindProperty}, {6, "; another comment", 0, KindComment}, {7, "# hash comment", 0, KindComment}, // the last line, which the grammar reads only before a line break
+			},
+		},
+		{
+			// A .env file is a properties file; dotenv's export prefix is a keyword before the key.
+			name: "dotenv", lang: "properties", file: "env",
+			cases: []kindExpectation{
+				{1, "# Database", 0, KindComment}, {2, "DATABASE_URL", 0, KindProperty}, {2, "postgres://user", 0, KindString},
+				{3, "export", 0, KindKeyword}, {3, "DEBUG", 0, KindProperty}, {3, "true", 0, KindString},
+				{4, `"hello world"`, 0, KindString}, {5, "EMPTY", 0, KindProperty}, {6, `"hi`, 0, KindString}, {6, `\n`, 0, KindEscape},
+			},
+		},
+		{
+			name: "properties", lang: "properties", file: "properties",
+			cases: []kindExpectation{
+				{1, "# Database settings", 0, KindComment}, {2, "host", 0, KindProperty}, {2, "localhost", 0, KindString},
+				{3, ":", 0, KindOperator}, {3, "5432", 0, KindString}, {4, "Hello", 0, KindString}, {4, "${", 0, KindPunctuation}, {4, "host", 0, KindProperty},
+				{5, `\\`, 0, KindEscape},
+			},
+		},
+		{
+			name: "editorconfig", lang: "editorconfig", file: "editorconfig",
+			cases: []kindExpectation{
+				{1, "# EditorConfig is awesome: https://EditorConfig.org", 0, KindComment}, {2, "root", 0, KindProperty}, {2, "true", 0, KindConstant},
+				{4, "[", 0, KindPunctuation}, {4, "*", 0, KindEscape}, {5, "charset", 0, KindProperty}, {5, "utf-8", 0, KindEscape},
+				{7, "indent_size", 0, KindProperty}, {7, "4", 0, KindNumber}, {8, "true", 0, KindConstant},
+				{10, "yml", 0, KindString}, {10, "yaml", 0, KindString}, {13, "Makefile", 0, KindString}, {14, "tab", 0, KindEscape},
+			},
+		},
+		{
+			name: "git_config", lang: "git_config", file: "gitconfig",
+			cases: []kindExpectation{
+				{1, "core", 0, KindType}, {2, "autocrlf", 0, KindProperty}, {2, "input", 0, KindString},
+				{4, "# Rebase by default", 0, KindComment}, {5, "pull", 0, KindType}, {5, "rebase", 0, KindString},
+				{6, "rebase", 0, KindProperty}, {6, "true", 0, KindBuiltin}, {7, "alias", 0, KindType}, {8, "st", 0, KindProperty}, {8, "status", 0, KindString},
+			},
+		},
+		{
+			name: "desktop", lang: "desktop", file: "desktop",
+			cases: []kindExpectation{
+				{1, "Desktop Entry", 0, KindType}, {2, "Type", 0, KindProperty}, {2, "Application", 0, KindType},
+				{3, "Penne", 0, KindString}, {4, " %F", 0, KindEscape}, {5, "false", 0, KindConstant}, {6, "Development", 0, KindEscape},
+				{8, "Desktop Action Gallery", 0, KindType},
+			},
+		},
+		{
+			name: "dockerfile", lang: "dockerfile", file: "dockerfile",
+			cases: []kindExpectation{
+				{1, "# syntax=docker/dockerfile:1", 0, KindComment}, {2, "FROM", 0, KindKeyword}, {2, "AS", 0, KindKeyword}, {2, "build", 0, KindVariable},
+				{4, "ENV", 0, KindKeyword}, {4, "CGO_ENABLED", 0, KindProperty}, {4, "GOOS", 0, KindProperty}, {5, "--chmod=644", 0, KindAttribute},
+				{9, "LABEL", 0, KindKeyword}, {9, "org.opencontainers.image.source", 0, KindProperty}, {9, `"https://example.com/repo"`, 0, KindString},
+				{10, "ARG", 0, KindKeyword}, {10, "VERSION", 0, KindProperty}, {11, "--from=build", 0, KindAttribute},
+				{14, `"/usr/local/bin/app"`, 0, KindString}, {15, `"--help"`, 0, KindString},
+			},
+		},
+		{
+			name: "make", lang: "make", file: "makefile",
+			cases: []kindExpectation{
+				{1, "VERSION", 0, KindVariable}, {1, "?=", 0, KindOperator}, {3, "CFLAGS", 0, KindVariable},
+				{5, ".PHONY", 0, KindBuiltin}, {5, "all", 0, KindFunction}, {5, "clean", 0, KindFunction}, {8, "build/app", 0, KindFunction},
+				{9, "@", 0, KindPunctuation}, {10, "CC", 0, KindVariable}, {10, "$(", 0, KindOperator}, {10, "@", 0, KindBuiltin}, {10, "^", 0, KindBuiltin},
+				{15, "ifeq", 0, KindControl}, {15, "OS", 0, KindVariable}, {16, "BIN", 0, KindVariable}, {17, "else", 0, KindControl}, {19, "endif", 0, KindControl},
+				{21, "include", 0, KindKeyword}, {21, "extra.mk", 0, KindString}, {22, "export", 0, KindKeyword},
+			},
+		},
+		{
+			name: "xml", lang: "xml", file: "xml",
+			cases: []kindExpectation{
+				{1, "xml", 0, KindKeyword}, {1, "version", 0, KindProperty}, {1, "1.0", 0, KindNumber}, {1, "UTF-8", 0, KindEscape},
+				{2, "project", 0, KindTag}, {2, "xmlns", 0, KindProperty}, {2, "http://maven.apache.org/POM/4.0.0", 0, KindString},
+				{3, "<!-- A comment -->", 0, KindComment}, {4, "modelVersion", 0, KindTag}, {6, "maven.compiler.source", 0, KindTag}, {6, "&amp;", 0, KindEscape},
+			},
+		},
+		{
+			// A .plist is XML by another suffix.
+			name: "plist", lang: "xml", file: "plist",
+			cases: []kindExpectation{
+				{2, "DOCTYPE", 0, KindKeyword}, {2, "plist", 0, KindType}, {2, "http://www.apple.com/DTDs/PropertyList-1.0.dtd", 0, KindLink},
+				{3, "plist", 0, KindTag}, {5, "key", 0, KindTag}, {6, "string", 0, KindTag},
+			},
+		},
+		{
+			name: "hcl", lang: "hcl", file: "tf",
+			cases: []kindExpectation{
+				{1, "# Main configuration", 0, KindComment}, {2, "terraform", 0, KindKeyword},
+				{3, "required_version", 0, KindProperty}, {3, `">= 1.5"`, 0, KindString},
+				{6, "variable", 0, KindKeyword}, {6, `"environment"`, 0, KindString}, {7, "type", 0, KindProperty}, {7, "string", 0, KindBuiltin},
+				{11, "resource", 0, KindKeyword}, {11, `"aws_instance"`, 0, KindString}, {11, `"web"`, 0, KindString},
+				{12, "ami", 0, KindProperty}, {12, "data", 0, KindBuiltin}, {12, "aws_ami", 0, KindProperty},
+				{13, `"t3.micro"`, 0, KindString}, {14, "2", 0, KindNumber}, {16, "var", 0, KindBuiltin}, {16, "environment", 0, KindProperty},
+				{20, "output", 0, KindKeyword}, {21, "value", 0, KindProperty}, {21, "aws_instance", 0, KindBuiltin}, {21, "public_ip", 0, KindProperty},
+			},
+		},
+		{
+			name: "gomod", lang: "gomod", file: "gomod",
+			cases: []kindExpectation{
+				{1, "module", 0, KindKeyword}, {3, "go", 0, KindKeyword}, {3, "1.26.0", 0, KindString}, {5, "tool", 0, KindKeyword},
+				{7, "require", 0, KindKeyword}, {8, "v0.3.1", 0, KindString}, {9, "// indirect", 0, KindComment},
+				{12, "replace", 0, KindKeyword}, {12, "=>", 0, KindOperator},
+			},
+		},
+		{
+			name: "nginx", lang: "nginx", file: "nginx",
+			cases: []kindExpectation{
+				{1, "# Default server", 0, KindComment}, {2, "server", 0, KindKeyword},
+				{3, "listen", 0, KindKeyword}, {3, "80", 0, KindNumber}, {4, "server_name", 0, KindKeyword}, {4, "example.com", 0, KindVariable},
+				{7, "location", 0, KindKeyword}, {7, "/api/ ", 0, KindEscape}, {8, "proxy_pass", 0, KindKeyword}, {8, "http://127.0.0.1:8080", 0, KindVariable},
+				{12, "~*", 0, KindOperator}, {13, "7d", 0, KindNumber},
 			},
 		},
 		{

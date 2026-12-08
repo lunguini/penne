@@ -22,6 +22,13 @@ func TestQueryCaptureGoldens(t *testing.T) {
 		{"bash", "bash", "kinds.sh"}, {"json", "json", "kinds.json"}, {"yaml", "yaml", "kinds.yaml"},
 		{"toml", "toml", "kinds.toml"}, {"html", "html", "kinds.html"}, {"css", "css", "kinds.css"},
 		{"sql", "sql", "kinds.sql"}, {"markdown", "markdown", "kinds.md"},
+		// Configuration formats.
+		{"json-c", "json", "kinds.jsonc"}, {"json5", "json5", "kinds.json5"},
+		{"ini", "ini", "kinds.ini"}, {"properties", "properties", "kinds.properties"}, {"editorconfig", "editorconfig", "kinds.editorconfig"},
+		{"git-config", "git_config", "kinds.gitconfig"}, {"desktop", "desktop", "kinds.desktop"},
+		{"dockerfile", "dockerfile", "kinds.dockerfile"}, {"make", "make", "kinds.makefile"},
+		{"xml", "xml", "kinds.xml"}, {"xml-plist", "xml", "kinds.plist"}, {"hcl", "hcl", "kinds.tf"}, {"gomod", "gomod", "kinds.gomod"},
+		{"nginx", "nginx", "kinds.nginx"},
 		// Wider samples for the languages that share query bases.
 		{"ecma-ts", "typescript", "captures/ecma.ts"}, {"ecma-tsx", "tsx", "captures/ecma.tsx"},
 		{"ecma-js", "javascript", "captures/ecma.js"},
@@ -51,7 +58,7 @@ func captureDump(t *testing.T, lang, path string, lines []string) string {
 	if !ok {
 		t.Fatalf("no highlighter for %s", lang)
 	}
-	src := []byte(strings.Join(lines, "\n"))
+	src := append([]byte(strings.Join(lines, "\n")), '\n') // as HighlightLanguage parses it
 	hl.mu.Lock()
 	ranges := hl.h.Highlight(src)
 	hl.mu.Unlock()

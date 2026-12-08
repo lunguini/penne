@@ -1,0 +1,10 @@
+// Compiler options
+{
+  /* block */
+  "compilerOptions": {
+    "target": "es2020",   // trailing
+    "strict": true,
+    "types": ["node"],
+  },
+  "none": null,
+}

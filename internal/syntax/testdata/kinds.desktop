@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Penne
+Exec=penne %F
+Terminal=false
+Categories=Development;IDE;
+
+[Desktop Action Gallery]
+Name=Gallery
+Exec=penne --gallery

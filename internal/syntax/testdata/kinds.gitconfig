@@ -1,0 +1,8 @@
+[core]
+	autocrlf = input
+	editor = vim
+# Rebase by default
+[pull "rebase"]
+	rebase = true
+[alias]
+	st = status

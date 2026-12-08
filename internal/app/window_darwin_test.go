@@ -233,6 +233,20 @@ func TestDesignReviewSnapshots(t *testing.T) {
 			s.settings.cfg.Appearance.Theme = "solarized"
 			return s
 		}},
+		{"config-files", func(t *testing.T) *State {
+			// The configuration formats, with the Dockerfile open: its colors, and the tree's icons for the others.
+			root := copyFixture(t)
+			for _, f := range []struct{ sample, file string }{{"kinds.dockerfile", "Dockerfile"}, {"kinds.env", ".env"}, {"kinds.tf", "main.tf"}, {"kinds.nginx", "nginx.conf"}} {
+				b, err := os.ReadFile(filepath.Join("..", "syntax", "testdata", f.sample))
+				if err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(filepath.Join(root, f.file), b, 0o644); err != nil {
+					t.Fatal(err)
+				}
+			}
+			return testScannedState(t, root, "Dockerfile")
+		}},
 		{"settings-theme-catppuccin", func(t *testing.T) *State {
 			s := testScannedState(t, copyFixture(t), "README.md")
 			s.settings.cfg.Appearance.Theme = "catppuccin"
