@@ -625,6 +625,9 @@ func agentKey(shown []*agent.Session) layout.Node {
 	var items []layout.Node
 	for _, ad := range agent.Adapters { // by program, which is short and what is typed to start it
 		if seen[ad.Kind] {
+			if len(items) > 0 { // a step between agents in a window, two cells in a terminal
+				items = append(items, &layout.Spacer{NodeBase: layout.NodeBase{W: layout.Points(8).Cells(2)}})
+			}
 			items = append(items, layout.Row{NodeBase: layout.NodeBase{Tooltip: ad.Name}, Align: layout.AlignCenter, Children: []layout.Node{
 				// The state legend's gap between a mark and its name, in a
 				// window (a terminal's mark is two cells, its glyph and a space).
@@ -633,7 +636,7 @@ func agentKey(shown []*agent.Session) layout.Node {
 			}})
 		}
 	}
-	return layout.Row{NodeBase: layout.NodeBase{ID: idAgentsKey, Gap: 2, PadLeft: 1, PadRight: 1, PadTop: 1}, Align: layout.AlignCenter, Children: items}
+	return layout.Row{NodeBase: layout.NodeBase{ID: idAgentsKey, PadLeft: 1, PadRight: 1, PadTop: 1}, Align: layout.AlignCenter, Children: items}
 }
 
 // connectedPrograms names the programs of the connected agents ("claude,
