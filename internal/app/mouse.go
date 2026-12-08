@@ -9,6 +9,9 @@ import (
 )
 
 func (s *State) mouse(m flatte.MouseEvent, fx flatte.Effects[State]) {
+	if s.historyMouse(m, fx) {
+		return
+	}
 	if s.diagnosticWheel(m) {
 		return
 	}

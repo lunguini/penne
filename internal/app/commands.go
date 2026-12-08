@@ -185,8 +185,9 @@ var commands = []command{
 	{id: mGoToDefinition, label: "Go to Definition", keys: []string{"cmd+b", "ctrl+alt+b"}, scope: inEditor},
 	{id: mGoToImplementation, label: "Go to Implementation", keys: []string{"cmd+f12", "ctrl+alt+f12"}, scope: inEditor},
 	{id: mFindUsages, label: "Find Usages", keys: []string{"cmd+alt+f7", "alt+f7", "ctrl+alt+f7"}, scope: inEditor},
-	{id: mGoBack, label: "Go Back", keys: []string{"cmd+[", "ctrl+-"}, scope: inEditor},
-	{id: mGoForward, label: "Go Forward", scope: inEditor},
+	// Back and Forward as in Xcode, Safari and IntelliJ on the Mac.
+	{id: mGoBack, label: "Go Back", keys: []string{"cmd+[", "cmd+alt+left", "ctrl+-"}, scope: inEditor},
+	{id: mGoForward, label: "Go Forward", keys: []string{"cmd+]", "cmd+alt+right", "alt+]"}, scope: inEditor},
 	{id: mNextMatch, label: "Add Next Occurrence", keys: []string{"alt+j"}},
 	{id: mSuggest, label: "Trigger Suggestion", keys: []string{"ctrl+space"}, scope: inEditor},
 	{id: mQuickFix, label: "Show Quick Fixes", keys: []string{"alt+enter"}, scope: inEditor},
@@ -240,7 +241,7 @@ var commands = []command{
 	{id: mHideTerm, label: "Hide Terminal"},
 	{id: mShowHiddenTerms, label: "Show Hidden Terminals"},
 	{id: mClearTerm, label: "Clear", keys: []string{"cmd+k"}},
-	{id: mNextTerm, label: "Next Terminal", keys: []string{"cmd+]", "alt+."}},
+	{id: mNextTerm, label: "Next Terminal", keys: []string{"alt+."}}, // ⌘] goes forward
 	{id: mPrevTerm, label: "Previous Terminal", keys: []string{"cmd+alt+,", "alt+,"}},
 	{id: mReportIssue, label: "Report an Issue…"},
 }
@@ -352,8 +353,6 @@ var presets = []preset{
 		mNextChange:           {"ctrl+alt+shift+down", "f7"},
 		mPrevChange:           {"ctrl+alt+shift+up", "shift+f7"},
 		mToggleTerm:           {"alt+f12"},
-		mGoForward:            {"cmd+]", "alt+]"}, // ⌘[ and ⌘] go back and forward; the next terminal keeps ⌥.
-		mNextTerm:             {"alt+."},
 		mShowChanges:          {"alt+d"}, // ⌘D duplicates the line, as it does in IntelliJ's editor
 		// IntelliJ collapses and expands with ⌘- and ⌘= (⇧ for all), but
 		// the user asked for ⌘+ and ⌘- to zoom the text in every keymap:

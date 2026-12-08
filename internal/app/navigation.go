@@ -33,6 +33,8 @@ const (
 	navigationRows     = 9
 	navigationLimit    = 2000
 	navigationHistory  = 100 // the places Go Back keeps
+	navigationFar      = 10  // lines a caret moves within a file for a navigation
+	navigationNear     = 3   // lines within which two places in a row are one
 )
 
 const navigationTimeout = 5 * time.Second
@@ -686,24 +688,89 @@ func (s *State) caretPlace() place {
 	return place{path: f.path, line: cur.Line + 1, col: cur.Col + 1}
 }
 
-// rememberNavigation puts where the caret is at the top of the history
-// before a jump: Go Back returns there, and nothing is left to go
-// forward to.
-func (s *State) rememberNavigation() {
-	p := s.caretPlace()
-	if p.path == "" {
+// navigationWatch is where the caret last settled in the editor: a
+// navigation away from it goes into the history (followNavigation).
+type navigationWatch struct {
+	at      place
+	version uint64 // at's file's text then: a change since is an edit, not a navigation
+	asked   bool   // a jump was asked for (openAt): any move is a navigation
+	jump    bool   // a command or a press ran since: a far move is one
+	away    bool   // the caret moved unwatched (an overlay, another pane): a far move is one
+}
+
+// followNavigation records where the caret was when it has gone
+// somewhere else since it last settled: to another file, to the place a
+// jump asked for, or far within the file by a command, a press or while
+// an overlay or another pane had the keys (its previews are not recorded
+// one by one). Typing, undo and other edits never are: the text changed.
+// It runs after each event and as a pending jump lands (jump), so the
+// place recorded is the one before the jump.
+func (s *State) followNavigation() {
+	w := &s.navigationWatch
+	if s.focused() != PaneEditor || s.activeOverlay() != overlayNone {
+		w.away = true
 		return
 	}
-	if back := s.navigationBack; len(back) > 0 && back[len(back)-1] == p {
-		s.navigationForward = nil
-		return
+	p := s.caretPlace()
+	if p.path == "" {
+		return // a page, or a file still loading: wait for it
+	}
+	version := s.currentFile().openFile.doc.Version()
+	switch moved := p.line - w.at.line; {
+	case w.at.path == "" || w.at == p:
+	case w.at.path != p.path:
+		s.rememberPlace(w.at)
+	case w.version != version:
+	case w.asked, (w.jump || w.away) && max(moved, -moved) > navigationFar:
+		s.rememberPlace(w.at)
+	}
+	*w = navigationWatch{at: p, version: version}
+}
+
+// rememberPlace puts p at the top of the history: Go Back returns there,
+// and nothing is left to go forward to. A place a few lines from the
+// last one takes its place.
+func (s *State) rememberPlace(p place) {
+	if back := s.navigationBack; len(back) > 0 {
+		if top := back[len(back)-1]; top.path == p.path && max(top.line-p.line, p.line-top.line) <= navigationNear {
+			s.navigationBack = back[:len(back)-1]
+		}
 	}
 	s.navigationBack = append(s.navigationBack, p)
 	if len(s.navigationBack) > navigationHistory {
-		copy(s.navigationBack, s.navigationBack[len(s.navigationBack)-navigationHistory:])
-		s.navigationBack = s.navigationBack[:navigationHistory]
+		s.navigationBack = slices.Delete(s.navigationBack, 0, len(s.navigationBack)-navigationHistory)
 	}
 	s.navigationForward = nil
+}
+
+// shiftNavigation keeps the history's places in f on their lines as e
+// changes it (a place on a replaced line goes to the edit's start).
+func (s *State) shiftNavigation(path string, e editor.Edit) {
+	for _, places := range [][]place{s.navigationBack, s.navigationForward} {
+		for i := range places {
+			if p := &places[i]; p.path == path && p.line > 0 {
+				line, ok := e.Moved(p.line - 1)
+				if !ok {
+					line = e.From
+				}
+				p.line = line + 1
+			}
+		}
+	}
+}
+
+// historyMouse is a mouse's back and forward buttons: Go Back and Go
+// Forward, wherever the pointer is.
+func (s *State) historyMouse(m flatte.MouseEvent, fx flatte.Effects[State]) bool {
+	if m.Action != flatte.MousePress || (m.Button != flatte.MouseBack && m.Button != flatte.MouseForward) {
+		return false
+	}
+	if m.Button == flatte.MouseBack {
+		s.navigateBack(fx)
+	} else {
+		s.navigateForward(fx)
+	}
+	return true
 }
 
 func (s *State) navigateBack(fx flatte.Effects[State]) {
@@ -724,13 +791,19 @@ func (s *State) navigateForward(fx flatte.Effects[State]) {
 
 // navigateSteps moves through the history by n places, as Go Back n
 // times (n negative) or Go Forward n times, and shows where it lands
-// without adding to the history.
+// without adding to the history. A place in a file since deleted is
+// dropped on the way, with a notice.
 func (s *State) navigateSteps(n int, fx flatte.Effects[State]) {
+	if n == 0 {
+		return
+	}
+	for s.goneAt(n) { // a deleted file's place is dropped; the next one is the target
+	}
 	cur := s.caretPlace()
 	back, forward := s.navigationBack, s.navigationForward
 	var target place
 	switch {
-	case n < 0:
+	case n < 0 && len(back) > 0:
 		n = min(-n, len(back))
 		target = back[len(back)-n]
 		// Forward then steps back through the places passed on the way,
@@ -741,7 +814,7 @@ func (s *State) navigateSteps(n int, fx flatte.Effects[State]) {
 			popped = append(popped, cur)
 		}
 		forward = slices.Concat(popped, forward)
-	case n > 0:
+	case n > 0 && len(forward) > 0:
 		n = min(n, len(forward))
 		target = forward[n-1]
 		if cur.path != "" {
@@ -753,7 +826,34 @@ func (s *State) navigateSteps(n int, fx flatte.Effects[State]) {
 		return
 	}
 	s.navigationBack, s.navigationForward = back, forward
+	// The caret settles at the target: going there is no new navigation.
+	s.navigationWatch = navigationWatch{at: place{path: target.path, line: target.line, col: target.col}}
+	if f := s.files[target.path]; f.ready() {
+		s.navigationWatch.version = f.doc.Version()
+	}
 	s.openPlace(target, fx)
+}
+
+// goneAt drops the place n steps back (n negative) or forward when its
+// file is no longer there, saying so; it reports whether it dropped one.
+func (s *State) goneAt(n int) bool {
+	stack, i := &s.navigationForward, n-1
+	if n < 0 {
+		stack, i = &s.navigationBack, len(s.navigationBack)+max(n, -len(s.navigationBack))
+	}
+	if i < 0 || i >= len(*stack) {
+		return false
+	}
+	p := (*stack)[i]
+	if _, open := s.files[p.path]; open {
+		return false
+	}
+	if _, err := os.Stat(onDisk(s.root, p.path)); err == nil {
+		return false
+	}
+	*stack = slices.Delete(*stack, i, i+1)
+	s.notice = filepath.Base(p.path) + " no longer exists"
+	return true
 }
 
 func (s *State) closeNavigation() {

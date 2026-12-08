@@ -363,6 +363,7 @@ func (s *State) menu(id string, fx flatte.Effects[State]) {
 	}
 	s.notice = ""
 	s.rememberQuickCommand(id)
+	s.navigationWatch.jump = true // a command may go far in the file: followNavigation decides
 	switch id {
 	case mGoToFile:
 		if s.activeOverlay() == overlayQuick {

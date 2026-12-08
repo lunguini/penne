@@ -137,7 +137,7 @@ func (s *State) openAt(p place, fx flatte.Effects[State]) {
 		s.openPlace(p, fx) // already there
 		return
 	}
-	s.rememberNavigation()
+	s.navigationWatch.asked = true // followNavigation records where the caret was
 	s.openPlace(p, fx)
 }
 
@@ -202,6 +202,7 @@ func (s *State) jump(f *openFile) {
 		s.clampScroll()
 		s.followColumn()
 	}
+	s.followNavigation() // a jump that landed after its file loaded is one too
 }
 
 // openLink opens the file the terminal's text at m names: the one match,

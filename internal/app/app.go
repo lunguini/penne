@@ -148,6 +148,7 @@ type State struct {
 	navigationSeq     uint64
 	navigationBack    []place
 	navigationForward []place
+	navigationWatch   navigationWatch // where the caret last settled, for the history
 	prompt            prompt
 	docInfo           docInfo
 	columnDrag        columnDrag
@@ -448,6 +449,7 @@ func (s *State) treeNodes(es []workspace.Entry) []flatui.TreeNode {
 // Handle applies one input event.
 func Handle(s *State, ev flatte.Event, fx flatte.Effects[State]) {
 	left, wasEditor := s.currentFile().openFile, s.focused() == PaneEditor
+	s.followNavigation() // where the caret is before the event: work that landed since may have moved it
 	_, s.keyed = ev.(flatte.KeyEvent)
 	defer s.refreshTreeFindIfDue(fx)
 	defer func() { s.autoSaveLeft(left, wasEditor, fx) }() // auto-save on focus change, once the event is done
@@ -469,6 +471,7 @@ func Handle(s *State, ev flatte.Event, fx flatte.Effects[State]) {
 	defer s.syncTermPalette()                                   // terminals take the theme however it changed
 	defer s.endRecordingAway()                                  // a shortcut's recording ends with the Settings page
 	defer s.followAgentTerminals()                              // agents' terminals behind another tab hide, when set to
+	defer s.followNavigation()                                  // a jump the event made goes into Go Back's history
 	switch e := ev.(type) {
 	case flatte.AppearanceEvent:
 		s.setAppearance(e.Appearance)
@@ -524,6 +527,7 @@ func Handle(s *State, ev flatte.Event, fx flatte.Effects[State]) {
 	case flatte.ModifiersEvent:
 		s.terminalModifiers(e)
 	case flatte.MouseEvent:
+		s.navigationWatch.jump = s.navigationWatch.jump || e.Action == flatte.MousePress
 		s.mouse(e, fx)
 	}
 }

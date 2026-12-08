@@ -1,6 +1,9 @@
 package app
 
 import (
+	"fmt"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -117,11 +120,12 @@ func TestRecentLocationsStepThroughTheHistory(t *testing.T) {
 	if n == nil || n.kind != navigationLocations || len(n.targets) != 3 {
 		t.Fatalf("recent locations = %+v", n)
 	}
-	// The newest first: where the caret is, the other file's use, the first use.
+	// The newest first: where the caret is, the other file's use, and the
+	// definition the tree left from (the first use, three lines from it,
+	// is the same place to the history).
 	declPlace := place{path: "main.go", line: decl.Line + 1, col: decl.Col + 1}
 	otherPlace := place{path: "other.go", line: other.Line + 1, col: other.Col + 1}
-	usePlace := place{path: "main.go", line: use.Line + 1, col: use.Col + 1}
-	for i, want := range []place{declPlace, otherPlace, usePlace} {
+	for i, want := range []place{declPlace, otherPlace, declPlace} {
 		if got := n.targets[i]; got.path != want.path || got.line+1 != want.line || got.col+1 != want.col {
 			t.Errorf("place %d = %+v, want %+v", i, got, want)
 		}
@@ -133,7 +137,7 @@ func TestRecentLocationsStepThroughTheHistory(t *testing.T) {
 	d.Send(key(flatte.KeyDown))
 	d.Send(key(flatte.KeyEnter))
 	d.Settle()
-	if s.currentFile().path != "main.go" || s.currentFile().doc.Cursor() != use {
+	if s.currentFile().path != "main.go" || s.currentFile().doc.Cursor() != decl {
 		t.Fatalf("the third location went to %q %+v", s.currentFile().path, s.currentFile().doc.Cursor())
 	}
 	if len(s.navigationBack) != 0 || !slices.Equal(s.navigationForward, []place{otherPlace, declPlace}) {
@@ -202,4 +206,210 @@ func TestGoToSymbolOpensTheLauncherOnSymbols(t *testing.T) {
 	waitFor(t, d, "the symbols", func(s *State) bool {
 		return slices.ContainsFunc(s.quick.entries, func(e quickEntry) bool { return e.kind == quickEntrySymbol && strings.HasSuffix(e.label, " greet") })
 	})
+}
+
+// historyRoot is a project of two files long enough for far jumps: a
+// "needle" on line 30 of b.go.
+func historyRoot(t *testing.T) string {
+	t.Helper()
+	var a, b strings.Builder
+	for i := 1; i <= 40; i++ {
+		fmt.Fprintf(&a, "// a line %d\n", i)
+		if i == 30 {
+			b.WriteString("// the needle\n")
+			continue
+		}
+		fmt.Fprintf(&b, "// b line %d\n", i)
+	}
+	return restoreRoot(t, map[string]string{"a.go": a.String(), "b.go": b.String()})
+}
+
+func caretAt(t *testing.T, s *State, path string, at buffer.Pos) {
+	t.Helper()
+	if got := s.currentFile(); got.path != path || got.doc.Cursor() != at {
+		t.Fatalf("caret in %q at %+v, want %q at %+v", got.path, got.doc.Cursor(), path, at)
+	}
+}
+
+var (
+	altCmdLeft  = flatte.KeyEvent{Key: flatte.KeyLeft, Mod: flatte.ModSuper | flatte.ModAlt}
+	altCmdRight = flatte.KeyEvent{Key: flatte.KeyRight, Mod: flatte.ModSuper | flatte.ModAlt}
+)
+
+// A Find in Files jump from one file to another is a place to come back
+// to: ⌥⌘← returns to the caret's exact place, ⌥⌘→ to the hit, and the
+// hits previewed on the way are not places of their own.
+func TestFindInFilesJumpGoesBackAndForward(t *testing.T) {
+	t.Parallel()
+	d := launch(t, historyRoot(t))
+	openAll(t, d, "a.go")
+	s := d.State()
+	for range 11 {
+		d.Send(key(flatte.KeyDown))
+	}
+	d.Send(key(flatte.KeyRight))
+	d.Send(key(flatte.KeyRight))
+	here := buffer.Pos{Line: 11, Col: 2}
+	caretAt(t, s, "a.go", here)
+	if len(s.navigationBack) != 0 {
+		t.Fatalf("moving the caret with the arrows went into the history: %v", s.navigationBack)
+	}
+	d.Send(flatte.MenuEvent{ID: mSearchPane})
+	typeSearch(d, "needle")
+	d.Send(key(flatte.KeyEnter)) // from the query to the results
+	d.Send(key(flatte.KeyDown))  // the hit, previewed
+	d.Send(key(flatte.KeyEnter))
+	d.Settle()
+	hit := buffer.Pos{Line: 29, Col: len("// the ")}
+	if s.focused() != PaneEditor || s.currentFile().path != "b.go" || s.currentFile().doc.Cursor().Line != hit.Line {
+		t.Fatalf("the hit: focus %v, %q at %+v", s.focused(), s.currentFile().path, s.currentFile().doc.Cursor())
+	}
+	if want := []place{{path: "a.go", line: 12, col: 3}}; !slices.Equal(s.navigationBack, want) {
+		t.Fatalf("history after the jump: %v, want %v", s.navigationBack, want)
+	}
+	d.Send(altCmdLeft)
+	d.Settle()
+	caretAt(t, s, "a.go", here)
+	if top := s.panes[s.pane].scroll; here.Line < top || here.Line >= top+s.editorRows {
+		t.Errorf("back left line %d out of view (top %d, %d rows)", here.Line, top, s.editorRows)
+	}
+	d.Send(altCmdRight)
+	d.Settle()
+	if s.currentFile().path != "b.go" || s.currentFile().doc.Cursor().Line != hit.Line {
+		t.Fatalf("forward went to %q %+v", s.currentFile().path, s.currentFile().doc.Cursor())
+	}
+	d.Send(cmdKey('['))
+	d.Settle()
+	caretAt(t, s, "a.go", here)
+	d.Send(cmdKey(']'))
+	d.Settle()
+	if s.currentFile().path != "b.go" {
+		t.Fatalf("⌘] went to %q", s.currentFile().path)
+	}
+}
+
+// Opening a file from the tree and switching tabs are navigations; so is
+// a far jump within a file by a command or a click. Typing, however far
+// it takes the caret, is not, and neither is undoing it.
+func TestNavigationsAreRecordedAndTypingIsNot(t *testing.T) {
+	t.Parallel()
+	d := launch(t, historyRoot(t))
+	openAll(t, d, "a.go")
+	s := d.State()
+	s.keepTab("a.go")
+	openAll(t, d, "b.go")
+	s.keepTab("b.go")
+	if want := []place{{path: "a.go", line: 1, col: 1}}; !slices.Equal(s.navigationBack, want) {
+		t.Fatalf("after opening b.go from the tree: %v, want %v", s.navigationBack, want)
+	}
+	d.Send(flatte.MenuEvent{ID: mPrevTab})
+	d.Settle()
+	if s.currentFile().path != "a.go" || len(s.navigationBack) != 2 || s.navigationBack[1].path != "b.go" {
+		t.Fatalf("after switching tabs: %q, history %v", s.currentFile().path, s.navigationBack)
+	}
+	before := len(s.navigationBack)
+	typeText(d, strings.Repeat("x\n", 15))
+	d.Send(cmdKey('z'))
+	d.Settle()
+	if len(s.navigationBack) != before {
+		t.Fatalf("typing and undo went into the history: %v", s.navigationBack)
+	}
+	// ⌘L within the file is a navigation.
+	d.Send(flatte.MenuEvent{ID: mGoToLine})
+	d.Settle()
+	typeText(d, "35")
+	d.Send(key(flatte.KeyEnter))
+	d.Settle()
+	if got := s.navigationBack[len(s.navigationBack)-1]; got.path != "a.go" || len(s.navigationBack) != before+1 {
+		t.Fatalf("⌘L to line 35 left history %v", s.navigationBack)
+	}
+	// A click far from the caret is one too; a click near it is not.
+	d.Send(flatte.MenuEvent{ID: mGoToLine})
+	d.Settle()
+	typeText(d, "1")
+	d.Send(key(flatte.KeyEnter))
+	d.Settle()
+	body := s.editorBody
+	x, y, ok := s.paneView(s.pane).cellOf(buffer.Pos{Line: 15})
+	if !ok {
+		t.Fatal("line 16 is not in view")
+	}
+	clickXY(d, body.X+x, body.Y+y)
+	if len(s.navigationBack) != before+3 || s.currentFile().doc.Cursor().Line != 15 {
+		t.Fatalf("a far click: caret %+v, history %v", s.currentFile().doc.Cursor(), s.navigationBack)
+	}
+	clickXY(d, body.X+x, body.Y+y+1)
+	if len(s.navigationBack) != before+3 || s.currentFile().doc.Cursor().Line != 16 {
+		t.Fatalf("a near click: caret %+v, history %v", s.currentFile().doc.Cursor(), s.navigationBack)
+	}
+}
+
+// Going back to a file whose tab was closed opens it again at the place;
+// one deleted since is skipped with a notice. The mouse's back and
+// forward buttons step as ⌘[ and ⌘] do.
+func TestBackReopensClosedAndSkipsDeletedFiles(t *testing.T) {
+	t.Parallel()
+	root := historyRoot(t)
+	if err := os.WriteFile(filepath.Join(root, "c.go"), []byte("// c\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	d := launch(t, root)
+	s := d.State()
+	for _, path := range []string{"c.go", "a.go"} {
+		openAll(t, d, path)
+		s.keepTab(path)
+	}
+	for range 20 {
+		d.Send(key(flatte.KeyDown))
+	}
+	openAll(t, d, "b.go")
+	s.keepTab("b.go")
+	if len(s.navigationBack) != 2 {
+		t.Fatalf("history %v", s.navigationBack)
+	}
+	s.closeTab("a.go", flatte.Effects[State]{})
+	s.closeTab("c.go", flatte.Effects[State]{})
+	if err := os.Remove(filepath.Join(root, "c.go")); err != nil {
+		t.Fatal(err)
+	}
+	back := flatte.MouseEvent{Button: flatte.MouseBack, Action: flatte.MousePress}
+	d.Send(back)
+	waitFor(t, d, "a.go to open again", func(s *State) bool { return s.currentFile().path == "a.go" && s.currentFile().ready() })
+	caretAt(t, s, "a.go", buffer.Pos{Line: 20})
+	if s.tabIndex("a.go") < 0 {
+		t.Fatal("a.go has no tab")
+	}
+	d.Send(back)
+	d.Settle()
+	if s.notice != "c.go no longer exists" || s.currentFile().path != "a.go" || len(s.navigationBack) != 0 {
+		t.Fatalf("back to a deleted file: notice %q, %q, history %v", s.notice, s.currentFile().path, s.navigationBack)
+	}
+	d.Send(flatte.MouseEvent{Button: flatte.MouseForward, Action: flatte.MousePress})
+	d.Settle()
+	caretAt(t, s, "b.go", buffer.Pos{})
+}
+
+// A place in the history keeps its line as lines are added above it.
+func TestHistoryPlacesMoveWithEdits(t *testing.T) {
+	t.Parallel()
+	d := launch(t, historyRoot(t))
+	openAll(t, d, "a.go")
+	s := d.State()
+	for _, line := range []string{"35", "1"} {
+		d.Send(flatte.MenuEvent{ID: mGoToLine})
+		d.Settle()
+		typeText(d, line)
+		d.Send(key(flatte.KeyEnter))
+		d.Settle()
+	}
+	if want := []place{{path: "a.go", line: 1, col: 1}, {path: "a.go", line: 35, col: 1}}; !slices.Equal(s.navigationBack, want) {
+		t.Fatalf("history %v, want %v", s.navigationBack, want)
+	}
+	typeText(d, "\n\n\n")
+	if want := []place{{path: "a.go", line: 1, col: 1}, {path: "a.go", line: 38, col: 1}}; !slices.Equal(s.navigationBack, want) {
+		t.Fatalf("after three lines above: history %v, want %v", s.navigationBack, want)
+	}
+	d.Send(cmdKey('['))
+	d.Settle()
+	caretAt(t, s, "a.go", buffer.Pos{Line: 37})
 }

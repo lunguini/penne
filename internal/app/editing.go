@@ -310,6 +310,7 @@ func (s *State) afterFileEdit(f *openFile, e editor.Edit, fx flatte.Effects[Stat
 	}
 	f.tokens.edit(e)      // what the server said moves with the lines
 	f.diagnostics.edit(e) // and stays on the edited lines until it says anew
+	s.shiftNavigation(f.path, e)
 	f.editedStructure(e)
 	spliceLive(f, e)
 	f.saveErr = nil
