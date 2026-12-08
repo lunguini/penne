@@ -30,7 +30,7 @@ const (
 	idAgentsKey       = "agents.key"    // which agent each mark stands for
 	agentResumePrefix = "agent.resume:"
 	agentForgetPrefix = "agent.forget:"
-	agentHidePrefix   = "agent.hide:" // hides a session's terminal
+	agentTermPrefix   = "agent.term:" // the terminal marker: hides a shown terminal, shows a hidden one, attaches a zmx session
 )
 
 // shownSessions is the sessions to list: this workspace's, and live ones
@@ -73,9 +73,13 @@ func (s *State) agentClick(m flatte.MouseEvent, fx flatte.Effects[State]) bool {
 		s.resumeSession(a.sessions[id], fx)
 		return true
 	}
-	if id, ok := strings.CutPrefix(m.Target, agentHidePrefix); ok {
+	if id, ok := strings.CutPrefix(m.Target, agentTermPrefix); ok {
 		if sess := a.sessions[id]; sess != nil {
-			s.hideTab(s.terminalOf(sess))
+			if tm := s.terminalOf(sess); tm != nil && !s.terminalHidden(tm) {
+				s.hideTab(tm)
+			} else {
+				s.showSession(sess, fx)
+			}
 		}
 		return true
 	}
@@ -380,11 +384,22 @@ func (s *State) agentRow(sess *agent.Session, g bool) layout.Node {
 	var head []layout.Node
 	tm := s.terminalOf(sess)
 	hidden := tm != nil && s.terminalHidden(tm)
+	// The terminal's marker is its toggle: the number's chip while shown
+	// (a click hides it), the bare number while hidden (shows it), a
+	// terminal icon for a zmx session no terminal here shows (attaches it).
+	markID := layout.NodeBase{ID: agentTermPrefix + sess.ID, Box: layout.Box{Interactive: true, Round: true}}
 	switch {
-	case tm != nil: // the number of the terminal tab it runs in, quiet while hidden
-		head = append(head, s.termNumber(tm))
-	case sess.Zmx != "" && !ended && s.zmxProgram() != "": // a shell server session no terminal here shows
-		head = append(head, layout.Icon{NodeBase: layout.NodeBase{W: layout.Points(16), Tooltip: "In zmx session " + sess.Zmx + ": click to open it in a terminal"}, Name: layout.IconTerminal, Text: "›", Style: subtle})
+	case tm != nil:
+		chip := s.termNumber(tm).(layout.Label)
+		n := chip.Text
+		chip.ID, chip.Box.Interactive, chip.Tooltip = markID.ID, true, "Hide terminal "+n+" (it keeps running)"
+		if hidden {
+			chip.Tooltip = "Show terminal " + n
+		}
+		head = append(head, chip)
+	case sess.Zmx != "" && !ended && s.zmxProgram() != "":
+		markID.W, markID.Tooltip = layout.Points(16), "Attach the zmx session "+sess.Zmx+" in a terminal"
+		head = append(head, layout.Icon{NodeBase: markID, Name: layout.IconTerminal, Text: "›", Style: subtle})
 	}
 	head = append(head, name)
 	if s.agents.renaming != sess.ID {
@@ -396,9 +411,6 @@ func (s *State) agentRow(sess *agent.Session, g bool) layout.Node {
 		}
 		if ended {
 			head = append(head, kit.Action{ID: agentForgetPrefix + sess.ID, Icon: layout.IconClose, Glyph: "✕", Tooltip: "Remove from the list"}.Layout())
-		}
-		if tm != nil && !hidden && !ended && (s.agents.selected == sess.ID || s.terms.open && tm == s.terms.current()) { // where the user is: other rows keep their titles' room
-			head = append(head, kit.Action{ID: agentHidePrefix + sess.ID, Icon: layout.IconMinus, Glyph: "−", Tooltip: "Hide its terminal: it keeps running, and comes back when you click the session"}.Layout())
 		}
 	}
 	// The agent's mark, then the state as a dot in its status color at

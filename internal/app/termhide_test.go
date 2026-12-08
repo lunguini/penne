@@ -59,15 +59,18 @@ func TestHiddenAgentTerminalComesBackOnClick(t *testing.T) {
 	if s.terms.current() != two {
 		t.Fatal("the click did not show its terminal")
 	}
-	clickTarget(t, d, agentHidePrefix+"s2")
+	if strings.Contains(frameText(d.Frame()), "−") {
+		t.Fatal("a hide action crowds the title line")
+	}
+	clickTarget(t, d, agentTermPrefix+"s2") // the shown terminal's chip hides it
 	if !s.terminalHidden(two) || terminalTabs(s) != 1 || !slices.Contains(s.terms.list, two) || two.exited {
 		t.Fatalf("hidden %v, %d tabs, kept %v", s.terminalHidden(two), terminalTabs(s), slices.Contains(s.terms.list, two))
 	}
 	if s.terms.current() != one || !s.terms.open {
 		t.Fatalf("current %v, open %v", s.terms.current() == one, s.terms.open)
 	}
-	if _, ok := frameLayout(d).Rects[agentHidePrefix+"s2"]; ok {
-		t.Fatal("a hidden terminal's session still offers Hide")
+	if s.focused() == PaneTerminal && s.terms.current() == two {
+		t.Fatal("focus stayed on the hidden terminal")
 	}
 	if chip := s.termNumber(two).(layout.Label); chip.Box.Fill != layout.FillNone || chip.Text != "2" {
 		t.Fatalf("the hidden terminal's number: %+v", chip)
@@ -75,7 +78,12 @@ func TestHiddenAgentTerminalComesBackOnClick(t *testing.T) {
 	if got := labels(s, agentPrefix+"s2"); !slices.Contains(got, "Show Terminal") || slices.Contains(got, "Hide Terminal") {
 		t.Fatalf("menu %q", got)
 	}
-	clickText(t, d, "second job", 60, 160, flatte.MouseLeft, 1)
+	clickTarget(t, d, agentTermPrefix+"s2") // the bare number shows it again
+	if s.terminalHidden(two) || s.terms.current() != two || s.terms.pointed != two {
+		t.Fatal("the hidden number's click did not show it")
+	}
+	s.hideTab(two)
+	clickText(t, d, "second job", 60, 160, flatte.MouseLeft, 1) // and so does the row
 	if s.terminalHidden(two) || s.terms.current() != two || s.focused() != PaneTerminal || s.terms.pointed != two {
 		t.Fatalf("after the click: hidden %v, focus %v", s.terminalHidden(two), s.focused())
 	}
@@ -187,7 +195,7 @@ func TestZmxSessionAttachesOnClick(t *testing.T) {
 	if !strings.Contains(s.agentRow(sess, false).(layout.Col).Tooltip, "zmx session work") {
 		t.Fatal("the row does not say where it runs")
 	}
-	clickText(t, d, "elsewhere-job", 60, 160, flatte.MouseLeft, 1)
+	clickTarget(t, d, agentTermPrefix+"z") // the terminal icon attaches it
 	if len(s.terms.list) != 1 {
 		t.Fatalf("%d terminals", len(s.terms.list))
 	}
