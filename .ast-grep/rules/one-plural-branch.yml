@@ -1,0 +1,14 @@
+id: one-plural-branch
+language: go
+severity: error
+message: Delegate suffix pluralization to pluralWord so the singular check stays shared.
+rule:
+  pattern: |
+    func plural($N int) string {
+      if $N == 1 {
+        return ""
+      }
+      return "s"
+    }
+files:
+  - internal/app/view.go

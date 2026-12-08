@@ -423,10 +423,7 @@ func (s *State) problemsRuns(f *paneFileView) [][]layout.Run {
 }
 
 func plural(n int) string {
-	if n == 1 {
-		return ""
-	}
-	return "s"
+	return pluralWord(n, "", "s")
 }
 
 func pluralWord(n int, one, many string) string {
