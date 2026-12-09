@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -321,8 +322,32 @@ func (s *State) navigationSources() map[string]buffer.Text {
 }
 
 func navigationTargets(ctx context.Context, root string, locations []lsp.Location, sources map[string]buffer.Text) ([]navigationTarget, int, bool) {
-	byFile := map[string][]rawNavigationTarget{}
-	for _, loc := range locations {
+	located := locateTargets(ctx, root, locations, sources)
+	targets := located[:0]
+	for _, t := range located {
+		if t.path != "" {
+			targets = append(targets, t)
+		}
+	}
+	targets = sortNavigationTargets(targets)
+	if len(targets) == 0 {
+		return nil, 0, false
+	}
+	total := len(targets)
+	clipped := total > navigationLimit
+	targets = targets[:min(total, navigationLimit)]
+	return targets, total, clipped
+}
+
+// locateTargets is each location as a target, in the same order: its
+// path (relative to root inside it), line, byte column and the line's
+// text, read from sources (open files' text) or the disk once per file.
+// A location that is not a file, or a cancelled read, has no path.
+func locateTargets(ctx context.Context, root string, locations []lsp.Location, sources map[string]buffer.Text) []navigationTarget {
+	out := make([]navigationTarget, len(locations))
+	byFile := map[string][]int{} // indexes into locations
+	raw := make([]rawNavigationTarget, len(locations))
+	for i, loc := range locations {
 		parsed, err := uri.Parse(loc.URI)
 		if err != nil || !parsed.IsFile() || parsed.Path() == "" {
 			continue
@@ -335,28 +360,25 @@ func navigationTargets(ctx context.Context, root string, locations []lsp.Locatio
 		if rel, ok := within(root, absolute); ok {
 			openPath = filepath.ToSlash(rel)
 		}
-		line := int(loc.Range.Start.Line)
-		byFile[absolute] = append(byFile[absolute], rawNavigationTarget{path: openPath, line: line, character: loc.Range.Start.Character})
+		raw[i] = rawNavigationTarget{path: openPath, line: int(loc.Range.Start.Line), character: loc.Range.Start.Character}
+		byFile[absolute] = append(byFile[absolute], i)
 	}
-
-	paths := make([]string, 0, len(byFile))
-	for path := range byFile {
-		paths = append(paths, path)
-	}
-	sort.Strings(paths)
-	var targets []navigationTarget
-	for _, absolute := range paths {
-		if err := ctx.Err(); err != nil {
-			return nil, 0, false
+	for _, absolute := range slices.Sorted(maps.Keys(byFile)) {
+		if ctx.Err() != nil {
+			return make([]navigationTarget, len(locations))
 		}
-		raw := byFile[absolute]
-		sort.SliceStable(raw, func(i, j int) bool { return raw[i].line < raw[j].line })
+		indexes := byFile[absolute]
 		text, open := sources[absolute]
 		var lines map[int]string
 		if !open {
-			lines = readNavigationLines(ctx, absolute, raw)
+			wanted := make([]rawNavigationTarget, len(indexes))
+			for k, i := range indexes {
+				wanted[k] = raw[i]
+			}
+			lines = readNavigationLines(ctx, absolute, wanted)
 		}
-		for _, loc := range raw {
+		for _, i := range indexes {
+			loc := raw[i]
 			line := ""
 			if open && loc.line >= 0 && loc.line < text.Lines() {
 				line = text.Line(loc.line)
@@ -367,17 +389,10 @@ func navigationTargets(ctx context.Context, root string, locations []lsp.Locatio
 			if line != "" {
 				col = lsp.ByteColumn(line, loc.character)
 			}
-			targets = append(targets, navigationTarget{path: loc.path, line: loc.line, col: col, text: line})
+			out[i] = navigationTarget{path: loc.path, line: loc.line, col: col, text: line}
 		}
 	}
-	targets = sortNavigationTargets(targets)
-	if len(targets) == 0 {
-		return nil, 0, false
-	}
-	total := len(targets)
-	clipped := total > navigationLimit
-	targets = targets[:min(total, navigationLimit)]
-	return targets, total, clipped
+	return out
 }
 
 func readNavigationLines(ctx context.Context, path string, locations []rawNavigationTarget) map[int]string {

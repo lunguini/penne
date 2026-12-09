@@ -85,8 +85,9 @@ type quickOpen struct {
 	hits       []quickHit // file results, kept separate to preserve Quick Open ranking
 	entries    []quickEntry
 	message    string
-	rankedQ    string // the query entries were ranked for
-	listScroll        // cursor: an index into entries; top: the first shown
+	rankedQ    string        // the query entries were ranked for
+	server     serverSymbols // the language servers' answer to '#' (quickopen_wsymbols.go)
+	listScroll               // cursor: an index into entries; top: the first shown
 }
 
 type quickCandidate struct {
@@ -793,7 +794,7 @@ func (s *State) quickRanker(fx flatte.Effects[State]) (rank func() quickRank, me
 		if !s.unsavedStructureNow(fx) {
 			return nil, "Reading unsaved files' symbols…", false
 		}
-		sources := s.projectQuickSymbolSources()
+		sources := mergeServerSymbols(s.projectQuickSymbolSources(), s.serverSymbolSources(needle, fx))
 		return func() quickRank { return quickRank{entries: rankQuickSymbols(sources, needle, true)} }, "", false
 	}
 	candidates, catalog := q.candidates, q.catalog
