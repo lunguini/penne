@@ -49,6 +49,7 @@ type Diagnostics struct {
 	URI     string
 	Version *int32
 	Items   []Diagnostic
+	Pulled  bool // asked for (textDocument/diagnostic), not published
 }
 
 // EventKind is what a service reports.
@@ -355,12 +356,17 @@ func (s *Service) flush(ctx context.Context, proc Process, c *client, opened map
 		_ = proc.Kill()
 		close(killed)
 	})
-	err := s.flushDocuments(flushCtx, c, opened)
+	asks, err := s.flushDocuments(flushCtx, c, opened)
 	if !stopKill() {
 		<-killed // don't return while the deadline kill can still race with teardown
 	}
 	if err := flushCtx.Err(); err != nil {
 		return err
+	}
+	if err == nil && c.documentPull {
+		for _, ask := range asks { // what each changed document's text has now
+			go c.pullDocument(ctx, ask)
+		}
 	}
 	return err
 }
@@ -370,7 +376,8 @@ func (s *Service) flush(ctx context.Context, proc Process, c *client, opened map
 // had (the whole text for a server without incremental sync), tells it of
 // saves, and closes the documents no longer shown. It returns at the first
 // failure, which ends the session.
-func (s *Service) flushDocuments(ctx context.Context, c *client, opened map[string]*syncedDocument) error {
+func (s *Service) flushDocuments(ctx context.Context, c *client, opened map[string]*syncedDocument) ([]pullAsk, error) {
+	var asks []pullAsk
 	s.mu.Lock()
 	docs := make([]document, 0, len(s.docs))
 	for _, d := range s.docs {
@@ -388,36 +395,39 @@ func (s *Service) flushDocuments(ctx context.Context, c *client, opened map[stri
 		old := opened[d.uri]
 		if old == nil {
 			if err := c.didOpen(ctx, d.uri, d.language, d.text.String(), d.version); err != nil {
-				return err
+				return asks, err
 			}
 			opened[d.uri] = &syncedDocument{language: d.language, text: d.text, version: d.version}
 			s.clearReopen(d.uri, d.reopen)
 			s.markSynced(d.uri, d.version)
+			asks = append(asks, pullAsk{uri: d.uri, version: d.version})
 		} else if d.reopen != old.reopen || d.version < old.version {
 			if err := c.didClose(ctx, d.uri); err != nil {
-				return err
+				return asks, err
 			}
 			if err := c.didOpen(ctx, d.uri, d.language, d.text.String(), d.version); err != nil {
-				return err
+				return asks, err
 			}
 			old.language, old.text, old.version, old.reopen = d.language, d.text, d.version, 0
 			s.clearReopen(d.uri, d.reopen)
 			s.markSynced(d.uri, d.version)
+			asks = append(asks, pullAsk{uri: d.uri, version: d.version})
 		} else if old.version != d.version {
 			if c.incremental {
 				change, _ := ChangeBetween(old.text, d.text)
 				if err := c.didChange(ctx, d.uri, d.version, change, d.text.String()); err != nil {
-					return err
+					return asks, err
 				}
 			} else if err := c.didChange(ctx, d.uri, d.version, Change{}, d.text.String()); err != nil {
-				return err
+				return asks, err
 			}
 			old.text, old.version = d.text, d.version
 			s.markSynced(d.uri, d.version)
+			asks = append(asks, pullAsk{uri: d.uri, version: d.version})
 		}
 		if d.save {
 			if err := c.didSave(ctx, d.uri); err != nil {
-				return err
+				return asks, err
 			}
 			s.mu.Lock()
 			if cur, ok := s.docs[d.uri]; ok {
@@ -436,7 +446,7 @@ func (s *Service) flushDocuments(ctx context.Context, c *client, opened map[stri
 	sort.Strings(closed)
 	for _, uri := range closed {
 		if err := c.didClose(ctx, uri); err != nil {
-			return err
+			return asks, err
 		}
 		delete(opened, uri)
 		s.clearReopen(uri, reopens[uri])
@@ -450,7 +460,7 @@ func (s *Service) flushDocuments(ctx context.Context, c *client, opened map[stri
 			s.clearReopen(uri, generation)
 		}
 	}
-	return nil
+	return asks, nil
 }
 
 // SemanticTokens returns the server's tokens for r in the document, after it

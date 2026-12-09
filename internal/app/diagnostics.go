@@ -3,6 +3,7 @@ package app
 import (
 	"fmt"
 	"image/color"
+	"slices"
 	"sort"
 	"strings"
 
@@ -27,6 +28,7 @@ type diagnostic struct {
 	src      lsp.Diagnostic // as the server published it, for code actions
 	source   string
 	code     string
+	origin   string // who found it: "" a server's publish, else pulls or a linter (setFrom)
 }
 
 // diagnostics is a file's problems for one version of its text, in line
@@ -38,9 +40,16 @@ type diagnostics struct {
 	answered bool // the server has published for the file at least once
 }
 
-// set shows items as computed for text at version, in the text's columns.
+// set shows items as computed for text at version, in the text's columns,
+// in place of the server's last publish.
 func (d *diagnostics) set(items []lsp.Diagnostic, text buffer.Text, version int32) {
-	d.items = d.items[:0]
+	d.setFrom("", items, text, version)
+}
+
+// setFrom shows items origin found in text at version in place of what it
+// found before; what others found stays.
+func (d *diagnostics) setFrom(origin string, items []lsp.Diagnostic, text buffer.Text, version int32) {
+	d.items = slices.DeleteFunc(d.items, func(item diagnostic) bool { return item.origin == origin })
 	d.version, d.answered = version, true
 	for _, item := range items {
 		line := int(item.Range.Start.Line)
@@ -55,7 +64,7 @@ func (d *diagnostics) set(items []lsp.Diagnostic, text buffer.Text, version int3
 		} else {
 			to = len(l) // a multi-line problem: its first line, to the end
 		}
-		d.items = append(d.items, diagnostic{line: line, from: from, to: to, severity: item.Severity, message: item.Message, src: item, source: item.Source, code: item.Code})
+		d.items = append(d.items, diagnostic{line: line, from: from, to: to, severity: item.Severity, message: item.Message, src: item, source: item.Source, code: item.Code, origin: origin})
 	}
 	sort.SliceStable(d.items, func(i, j int) bool {
 		a, b := d.items[i], d.items[j]

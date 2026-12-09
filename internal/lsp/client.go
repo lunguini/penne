@@ -54,6 +54,7 @@ type client struct {
 	codeActions                  bool     // the server offers code actions
 	resolvesActions              bool     // and fills in their edits on codeAction/resolve
 	features                              // workspace symbols, hierarchies, inlay hints (features.go)
+	pulls                                 // diagnostics given when asked (pull.go)
 
 	onDiagnostics func(Diagnostics)
 	onApplyEdit   func(context.Context, WorkspaceEdit) (applied bool, reason string)
@@ -160,6 +161,7 @@ func capabilities() protocol.ClientCapabilities {
 	}
 	workspaceEditCapabilities(cs.Workspace)
 	featureCapabilities(&cs)
+	pullCapabilities(&cs)
 	return cs
 }
 
@@ -177,6 +179,7 @@ func (c *client) readCapabilities(cs protocol.ServerCapabilities) {
 	}
 	c.readCodeActionCapabilities(cs)
 	c.readFeatures(cs)
+	c.readPulls(cs)
 	if p := cs.CompletionProvider; p != nil {
 		c.completion, c.triggers = true, append([]string(nil), p.TriggerCharacters...)
 		c.resolvesCompletion = p.ResolveProvider != nil && *p.ResolveProvider
@@ -277,9 +280,20 @@ func (c *client) PublishDiagnostics(_ context.Context, params *protocol.PublishD
 	if v, ok := params.Version.Get(); ok {
 		d.Version = &v
 	}
-	for _, item := range params.Diagnostics {
+	d.Items = diagnosticsFrom(params.Diagnostics)
+	if c.onDiagnostics != nil {
+		c.onDiagnostics(d)
+	}
+	return nil
+}
+
+// diagnosticsFrom is what a server said, published or pulled, as Penne
+// keeps it.
+func diagnosticsFrom(items []protocol.Diagnostic) []Diagnostic {
+	var out []Diagnostic
+	for _, item := range items {
 		source, _ := item.Source.Get()
-		d.Items = append(d.Items, Diagnostic{
+		out = append(out, Diagnostic{
 			Range:    rangeFrom(item.Range),
 			Severity: Severity(item.Severity),
 			Message:  diagnosticMessage(item.Message),
@@ -288,10 +302,7 @@ func (c *client) PublishDiagnostics(_ context.Context, params *protocol.PublishD
 			Code:     diagnosticCode(item.Code),
 		})
 	}
-	if c.onDiagnostics != nil {
-		c.onDiagnostics(d)
-	}
-	return nil
+	return out
 }
 
 func diagnosticCode(code protocol.ProgressToken) string {

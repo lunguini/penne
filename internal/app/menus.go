@@ -515,7 +515,7 @@ func (s *State) menu(id string, fx flatte.Effects[State]) {
 		s.hideOutline = !s.hideOutline
 		s.leaveHidden()
 	case mToggleProblems:
-		s.toggleProblems()
+		s.toggleProblems(fx)
 	case mToggleTerm:
 		s.toggleTerminal(fx)
 	case mNewTerm:

@@ -49,7 +49,8 @@ type problemsState struct {
 	folded      map[string]bool // files folded shut, by path
 	scroll      glide
 	lines       listLines
-	fixes       problemFixes // the selected problem's quick fixes, when asked
+	fixes       problemFixes        // the selected problem's quick fixes, when asked
+	pulling     map[serviceKey]bool // servers asked for their workspace report, until it lands
 }
 
 // problem is a diagnostic of a file the list shows; its columns are bytes
@@ -622,27 +623,32 @@ func (s *State) problemFile(key string) *openFile {
 	return nil
 }
 
-// origin is what the Problems window keeps a server's findings under.
+// origin is what the Problems window keeps a server's findings under
+// (its pulled ones under origin + "/pull").
 func (svc *languageService) origin() string { return "lsp:" + svc.key.root + ":" + svc.key.lang }
 
-// forget drops everything origin found.
+// forget drops everything origin found, and what was found under it
+// (origin + "/…").
 func (p *problemsState) forget(origin string) {
 	for path, byOrigin := range p.elsewhere {
-		if _, ok := byOrigin[origin]; ok {
-			p.found(path, origin, nil)
+		for o := range byOrigin {
+			if o == origin || strings.HasPrefix(o, origin+"/") {
+				p.found(path, o, nil)
+			}
 		}
 	}
 }
 
 // toggleProblems shows the Problems window with the keyboard in it, or
 // closes it.
-func (s *State) toggleProblems() {
+func (s *State) toggleProblems(fx flatte.Effects[State]) {
 	s.hideProblems = !s.hideProblems
 	if s.hideProblems {
 		s.leaveHidden()
 		return
 	}
 	s.focus.Select(int(PaneProblems))
+	s.pullWorkspaceProblems(fx)
 }
 
 // problemsBadge is the Problems button's count: every problem, in the

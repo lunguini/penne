@@ -432,6 +432,7 @@ func (s *State) saveFileAs(f *openFile, typing bool, fx flatte.Effects[State]) {
 				f.doc.MarkSaved(version)
 				f.ver, f.disk = saved.Version, nil
 				s.languageSaved(f)
+				s.problemsSaved(f, fx)
 				s.loadGitStatus(fx)                         // its color in the tree, now rather than at the next look
 				s.settingsFileSaved(onDisk(root, path), fx) // the settings file applies at once
 				if f.path == path {                         // else renamed since, its target too

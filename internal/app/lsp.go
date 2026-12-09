@@ -352,8 +352,12 @@ func (s *State) languageDropped(svc *languageService) {
 // was computed for: diagnostics of an older version are dropped, as the
 // next publish covers the newer text.
 func (s *State) languageDiagnostics(svc *languageService, d lsp.Diagnostics) {
+	origin := ""
+	if d.Pulled {
+		origin = "/pull"
+	}
 	if path, ok := s.problemPath(d.URI, svc.key.root); ok {
-		s.problems.found(path, svc.origin(), d.Items) // the Problems window's, open or not
+		s.problems.found(path, svc.origin()+origin, d.Items) // the Problems window's, open or not
 	}
 	f := s.languageFile(svc, d.URI)
 	if f == nil {
@@ -365,7 +369,7 @@ func (s *State) languageDiagnostics(svc *languageService, d lsp.Diagnostics) {
 	if s.diagnosticHover.file == f {
 		s.stopDiagnosticHover()
 	}
-	f.diagnostics.set(d.Items, f.doc.Text(), f.lspVersion)
+	f.diagnostics.setFrom(origin, d.Items, f.doc.Text(), f.lspVersion)
 }
 
 // languageTokensLater (re)starts the wait for the visible ranges' semantic

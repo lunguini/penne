@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -16,6 +17,7 @@ import (
 	"github.com/lunguini/penne/internal/buffer"
 	"github.com/lunguini/penne/internal/lsp"
 	"github.com/lunguini/penne/internal/lsp/lsptest"
+	"github.com/lunguini/penne/internal/testwait"
 )
 
 // problemsFake publishes two errors and a warning for main.go, none for
@@ -326,4 +328,55 @@ func TestProblemsContextMenuRunsQuickFixes(t *testing.T) {
 		t.Fatalf("after the fix: %q", got)
 	}
 	pick(t, d, row("undefined: Gree"), "Copy Message")
+}
+
+// A server that reports every file's diagnostics when asked is asked as
+// the window opens and after a save: files never opened are listed.
+func TestProblemsPullWorkspaceDiagnostics(t *testing.T) {
+	t.Parallel()
+	fake := problemsFake()
+	asked := make(chan struct{}, 8)
+	var otherURI string
+	fake.WorkspaceDiagnostics = func(context.Context) (map[string][]protocol.Diagnostic, error) {
+		asked <- struct{}{}
+		return map[string][]protocol.Diagnostic{otherURI: {{Range: appRange(2, 0, 2, 4), Severity: protocol.DiagnosticSeverityWarning, Message: protocol.String("pulled for other.go")}}}, nil
+	}
+	root := navigationFixture(t)
+	otherURI = string(uri.File(filepath.Join(root, "other.go")))
+	d := launch(t, root, withLanguageServer(fake))
+	f := openMain(t, d)
+	waitFor(t, d, "the diagnostics", func(*State) bool { return len(f.diagnostics.items) == 3 })
+	d.Send(cmdKey('m', flatte.ModShift))
+	waitFor(t, d, "other.go's pulled problems", func(s *State) bool { return len(s.problems.elsewhere["other.go"]) == 1 })
+	if frame := frameText(d.Frame()); !strings.Contains(frame, "other.go") || !strings.Contains(frame, "pulled for") {
+		t.Fatalf("the window does not list the pulled file:\n%s", frame)
+	}
+	testwait.Recv(t, asked, "the first ask")
+	d.State().focus.Select(int(PaneEditor))
+	typeText(d, " ")
+	d.Send(cmdKey('s'))
+	waitFor(t, d, "the save", func(*State) bool { return !f.doc.Dirty() })
+	waitFor(t, d, "an ask after the save", func(*State) bool { return len(asked) > 0 })
+}
+
+// Who found a problem keeps their own: a server's publish, its pulled
+// report and a linter replace only theirs.
+func TestDiagnosticsKeepEachOrigin(t *testing.T) {
+	t.Parallel()
+	text := buffer.New([]string{"a", "b", "c"})
+	at := func(line uint32, msg string) lsp.Diagnostic {
+		return lsp.Diagnostic{Range: lsp.Range{Start: lsp.Position{Line: line}, End: lsp.Position{Line: line, Character: 1}}, Severity: lsp.SeverityWarning, Message: msg}
+	}
+	var d diagnostics
+	d.set([]lsp.Diagnostic{at(1, "pushed")}, text, 1)
+	d.setFrom("/pull", []lsp.Diagnostic{at(0, "pulled")}, text, 1)
+	d.setFrom("golangci-lint", []lsp.Diagnostic{at(2, "linted")}, text, 1)
+	d.set(nil, text, 2)
+	if len(d.items) != 2 || d.items[0].message != "pulled" || d.items[1].message != "linted" || d.items[1].origin != "golangci-lint" {
+		t.Fatalf("after an empty publish: %+v", d.items)
+	}
+	d.setFrom("/pull", []lsp.Diagnostic{at(1, "pulled again")}, text, 2)
+	if len(d.items) != 2 || d.items[0].message != "pulled again" || d.items[1].message != "linted" {
+		t.Fatalf("after a pull: %+v", d.items)
+	}
 }

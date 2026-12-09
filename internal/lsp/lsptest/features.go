@@ -23,6 +23,13 @@ type Features struct {
 	Subtypes             func(ctx context.Context, params *protocol.TypeHierarchySubtypesParams) ([]protocol.TypeHierarchyItem, error)
 
 	InlayHints func(ctx context.Context, params *protocol.InlayHintParams) ([]protocol.InlayHint, error)
+
+	// DocumentDiagnostics answers textDocument/diagnostic with a document's
+	// problems; WorkspaceDiagnostics answers workspace/diagnostic with
+	// every file's, by URI. Either set makes the server offer pulls (the
+	// second, workspace pulls too).
+	DocumentDiagnostics  func(ctx context.Context, params *protocol.DocumentDiagnosticParams) ([]protocol.Diagnostic, error)
+	WorkspaceDiagnostics func(ctx context.Context) (map[string][]protocol.Diagnostic, error)
 }
 
 // advertise puts what f offers in caps.
@@ -39,6 +46,48 @@ func (f *Features) advertise(caps *protocol.ServerCapabilities) {
 	if f.InlayHints != nil {
 		caps.InlayHintProvider = protocol.Boolean(true)
 	}
+	if f.DocumentDiagnostics != nil || f.WorkspaceDiagnostics != nil {
+		caps.DiagnosticProvider = &protocol.DiagnosticOptions{InterFileDependencies: true, WorkspaceDiagnostics: f.WorkspaceDiagnostics != nil}
+	}
+}
+
+func (h *handler) Diagnostic(ctx context.Context, params *protocol.DocumentDiagnosticParams) (protocol.DocumentDiagnosticReport, error) {
+	h.s.record(protocol.MethodTextDocumentDiagnostic, mustMarshal(params))
+	var items []protocol.Diagnostic
+	if h.s.DocumentDiagnostics != nil {
+		var err error
+		if items, err = h.s.DocumentDiagnostics(ctx, params); err != nil {
+			return nil, err
+		}
+	}
+	return &protocol.RelatedFullDocumentDiagnosticReport{FullDocumentDiagnosticReport: protocol.FullDocumentDiagnosticReport{Kind: string(protocol.DocumentDiagnosticReportKindFull), Items: nonNil(items)}}, nil
+}
+
+func (h *handler) DiagnosticWorkspace(ctx context.Context, params *protocol.WorkspaceDiagnosticParams) (*protocol.WorkspaceDiagnosticReport, error) {
+	h.s.record(protocol.MethodWorkspaceDiagnostic, mustMarshal(params))
+	report := &protocol.WorkspaceDiagnosticReport{Items: []protocol.WorkspaceDocumentDiagnosticReport{}}
+	if h.s.WorkspaceDiagnostics == nil {
+		return report, nil
+	}
+	byURI, err := h.s.WorkspaceDiagnostics(ctx)
+	if err != nil {
+		return nil, err
+	}
+	for u, items := range byURI {
+		report.Items = append(report.Items, &protocol.WorkspaceFullDocumentDiagnosticReport{
+			FullDocumentDiagnosticReport: protocol.FullDocumentDiagnosticReport{Kind: string(protocol.DocumentDiagnosticReportKindFull), Items: nonNil(items)},
+			URI:                          uri.URI(u),
+		})
+	}
+	return report, nil
+}
+
+// nonNil is items, an empty list for none (the wire wants an array).
+func nonNil(items []protocol.Diagnostic) []protocol.Diagnostic {
+	if items == nil {
+		return []protocol.Diagnostic{}
+	}
+	return items
 }
 
 // RefreshInlayHints asks every session's client to ask for its inlay hints
