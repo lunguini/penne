@@ -52,7 +52,7 @@ func TestMenusListCommandsWithState(t *testing.T) {
 			}
 		}
 	}
-	if strings.Join(titles, " ") != "File Edit Refactor View Review Agents Terminal Help" {
+	if strings.Join(titles, " ") != "File Edit Navigate Refactor View Review Agents Terminal Help" {
 		t.Fatalf("menus = %v", titles)
 	}
 	if it := menuItem(t, s, mReportIssue); it.Label != "Report an Issue…" || it.Role != flatte.MenuRoleNone {

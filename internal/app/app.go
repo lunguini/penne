@@ -145,6 +145,7 @@ type State struct {
 	// navigation is the definition/reference picker, with a small history
 	// of source positions for Go to Definition's Go Back and Go Forward.
 	navigation        *navigationPopup
+	hierarchy         *hierarchyPopup // an open call or type hierarchy
 	navigationSeq     uint64
 	navigationBack    []place
 	navigationForward []place
@@ -780,6 +781,9 @@ func (s *State) key(k flatte.KeyEvent, fx flatte.Effects[State]) {
 		return
 	case overlayNavigation:
 		s.navigationKey(k, fx)
+		return
+	case overlayHierarchy:
+		s.hierarchyKey(k, fx)
 		return
 	case overlayPrompt:
 		s.promptKey(k, fx)

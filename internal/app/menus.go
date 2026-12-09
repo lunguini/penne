@@ -16,6 +16,7 @@ const otherMenuTitle = "Other"
 const (
 	menuFilePrefix     = "file"
 	menuEditPrefix     = "edit"
+	menuNavigatePrefix = "navigate"
 	menuRefactorPrefix = "refactor"
 	menuViewPrefix     = "view"
 	menuReviewPrefix   = "review"
@@ -33,6 +34,7 @@ type commandMenu struct {
 var menuCatalog = [...]commandMenu{
 	{menuFilePrefix, "File"},
 	{menuEditPrefix, "Edit"},
+	{menuNavigatePrefix, "Navigate"},
 	{menuRefactorPrefix, "Refactor"},
 	{menuViewPrefix, "View"},
 	{menuReviewPrefix, "Review"},
@@ -177,6 +179,7 @@ func Menus(s *State) []flatte.Menu {
 			sep,
 			edit(mFold), edit(mUnfold), edit(mFoldAll), edit(mUnfoldAll),
 		},
+		menuNavigatePrefix: {edit(mCallHierarchy), edit(mTypeHierarchy)},
 		menuRefactorPrefix: s.refactorItems(),
 		menuViewPrefix:     append([]flatte.MenuItem{files, agents, outline, termItem, sep, item(mZoomIn), item(mZoomOut), item(mZoomReset), sep, language, softWrap, mdPreview, branches, sep, nextTab, prevTab, sep}, splits...),
 		menuReviewPrefix:   {item(mChangedFiles), changes, sep, semanticDiff, sep, nextChange, prevChange},
@@ -258,7 +261,7 @@ func (s *State) canEditMenu(id string) bool {
 	case mGoToDefinition, mFindUsages:
 		return true
 	case mGoToImplementation, mReformat, mOptimizeImports, mParameterInfo, mQuickDoc, mRename,
-		mRefactorThis, mExtractFunction, mExtractVariable, mInline, mMoveRefactor:
+		mRefactorThis, mExtractFunction, mExtractVariable, mInline, mMoveRefactor, mCallHierarchy, mTypeHierarchy:
 		return s.hasServer()
 	case mGoBack:
 		return len(s.navigationBack) > 0
@@ -350,6 +353,10 @@ func (s *State) editMenu(id string, fx flatte.Effects[State]) {
 		s.askQuickFixes(fx)
 	case mRefactorThis, mExtractFunction, mExtractVariable, mInline, mMoveRefactor:
 		s.refactor(id, fx)
+	case mCallHierarchy:
+		s.showHierarchy(hierarchyCalls, fx)
+	case mTypeHierarchy:
+		s.showHierarchy(hierarchyTypes, fx)
 	case mFold:
 		s.fold()
 	case mUnfold:
@@ -405,7 +412,7 @@ func (s *State) menu(id string, fx flatte.Effects[State]) {
 	case mUndo, mRedo, mCut, mCopy, mPaste, mSelectAll, mLineComment, mBlockComment, mReplace, mFindNext, mFindPrev, mNextMatch, mSuggest, mQuickFix, mFold, mUnfold, mFoldAll, mUnfoldAll, mGoForward,
 		mDuplicate, mDeleteLine, mMoveLineUp, mMoveLineDown, mSelectAllOccurrences, mExtendSelection, mShrinkSelection, mMoveStatementUp, mMoveStatementDown,
 		mGoToImplementation, mReformat, mOptimizeImports, mParameterInfo, mQuickDoc, mRename,
-		mRefactorThis, mExtractFunction, mExtractVariable, mInline, mMoveRefactor:
+		mRefactorThis, mExtractFunction, mExtractVariable, mInline, mMoveRefactor, mCallHierarchy, mTypeHierarchy:
 		s.editMenu(id, fx)
 	case mGoToSymbol:
 		s.openGoToSymbol(fx)

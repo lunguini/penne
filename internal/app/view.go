@@ -109,6 +109,8 @@ func View(s *State, ctx flatte.RenderContext) flatte.Frame {
 		kids = append(kids, s.diffOverflowPanel(ctx.Width, g, s.shownDiff()))
 	case overlayNavigation:
 		kids = append(kids, s.navigationView(ctx.Width, g)...)
+	case overlayHierarchy:
+		kids = append(kids, s.hierarchyView(ctx.Width, g)...)
 	case overlayFont:
 		kids = append(kids, s.fontPanel(ctx.Width, g))
 	case overlayPrompt:

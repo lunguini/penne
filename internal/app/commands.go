@@ -194,6 +194,8 @@ var commands = []command{
 	{id: mParameterInfo, label: "Parameter Info", scope: inEditor},
 	{id: mQuickDoc, label: "Quick Documentation", keys: []string{"f1"}, scope: inEditor},
 	{id: mRename, label: "Rename…", scope: inEditor},
+	{id: mCallHierarchy, label: "Call Hierarchy", keys: []string{"ctrl+alt+h"}, scope: inEditor},
+	{id: mTypeHierarchy, label: "Type Hierarchy", keys: []string{"ctrl+h"}, scope: inEditor},
 	{id: mRefactorThis, label: "Refactor This…", scope: inEditor},
 	{id: mExtractFunction, label: "Extract Function", scope: inEditor},
 	{id: mExtractVariable, label: "Extract Variable", scope: inEditor},

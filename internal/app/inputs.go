@@ -19,7 +19,8 @@ const (
 	overlayDiffOverflow
 	overlayFindWin
 	overlayNavigation
-	overlayPrompt // a one-line prompt: Rename
+	overlayPrompt    // a one-line prompt: Rename
+	overlayHierarchy // a call or type hierarchy (hierarchy.go)
 )
 
 func (s *State) activeOverlay() overlay {
@@ -43,6 +44,8 @@ func (s *State) activeOverlay() overlay {
 		return overlayNavigation
 	case s.prompt.open:
 		return overlayPrompt
+	case s.hierarchy != nil:
+		return overlayHierarchy
 	}
 	return overlayNone
 }
@@ -69,6 +72,8 @@ func (s *State) closeOverlay() {
 		s.closeNavigation()
 	case overlayPrompt:
 		s.closePrompt()
+	case overlayHierarchy:
+		s.closeHierarchy()
 	}
 }
 
