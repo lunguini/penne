@@ -83,6 +83,9 @@ type Server struct {
 	Formatting     func(ctx context.Context, params *protocol.DocumentFormattingParams) ([]protocol.TextEdit, error)
 	Hover          func(ctx context.Context, params *protocol.HoverParams) (*protocol.Hover, error)
 	SignatureHelp  func(ctx context.Context, params *protocol.SignatureHelpParams) (*protocol.SignatureHelp, error)
+	// Features answers workspace symbols, hierarchies and inlay hints
+	// (features.go).
+	Features
 
 	mu       sync.Mutex
 	messages []Message
@@ -256,7 +259,7 @@ func (h *handler) Initialize(_ context.Context, params *protocol.InitializeParam
 	if h.s.SignatureHelps {
 		signatureHelp = &protocol.SignatureHelpOptions{}
 	}
-	return &protocol.InitializeResult{
+	result := &protocol.InitializeResult{
 		Capabilities: protocol.ServerCapabilities{
 			TextDocumentSync: &protocol.TextDocumentSyncOptions{
 				OpenClose: boolPointer(true),
@@ -280,7 +283,9 @@ func (h *handler) Initialize(_ context.Context, params *protocol.InitializeParam
 			DocumentFormattingProvider: protocol.Boolean(h.s.Formats),
 		},
 		ServerInfo: protocol.ServerInfo{Name: "lsptest"},
-	}, nil
+	}
+	h.s.advertise(&result.Capabilities)
+	return result, nil
 }
 
 func (h *handler) Initialized(ctx context.Context, _ *protocol.InitializedParams) error {

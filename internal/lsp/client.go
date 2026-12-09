@@ -53,6 +53,7 @@ type client struct {
 	settings                     []byte   // its configuration as JSON, when it asks (nil: nothing set)
 	codeActions                  bool     // the server offers code actions
 	resolvesActions              bool     // and fills in their edits on codeAction/resolve
+	features                              // workspace symbols, hierarchies, inlay hints (features.go)
 
 	onDiagnostics func(Diagnostics)
 	onApplyEdit   func(context.Context, WorkspaceEdit) (applied bool, reason string)
@@ -158,6 +159,7 @@ func capabilities() protocol.ClientCapabilities {
 		},
 	}
 	workspaceEditCapabilities(cs.Workspace)
+	featureCapabilities(&cs)
 	return cs
 }
 
@@ -174,6 +176,7 @@ func (c *client) readCapabilities(cs protocol.ServerCapabilities) {
 		c.incremental = kind == protocol.TextDocumentSyncKindIncremental
 	}
 	c.readCodeActionCapabilities(cs)
+	c.readFeatures(cs)
 	if p := cs.CompletionProvider; p != nil {
 		c.completion, c.triggers = true, append([]string(nil), p.TriggerCharacters...)
 		c.resolvesCompletion = p.ResolveProvider != nil && *p.ResolveProvider

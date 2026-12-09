@@ -125,25 +125,28 @@ func (s *Service) CodeActions(ctx context.Context, q CodeActionQuery) ([]CodeAct
 	return out, nil
 }
 
-// codeActionRequest is the server's CodeAction without its aliasing:
-// protocol v1.0.1 decodes a []CommandOrCodeAction result straight from
-// the connection's read buffer with strings that point into it, and the
-// next message read overwrites them (titles became other messages'
-// bytes). The result is taken as raw bytes (the codec copies those) and
-// decoded from that copy, which nothing reuses.
+// codeActionRequest is the server's CodeAction through callCopied.
 func (c *client) codeActionRequest(ctx context.Context, params *protocol.CodeActionParams) ([]protocol.CommandOrCodeAction, error) {
+	return callCopied[[]protocol.CommandOrCodeAction](ctx, c, protocol.MethodTextDocumentCodeAction, params)
+}
+
+// callCopied calls method without the protocol's aliasing: protocol
+// v1.0.1 decodes some results straight from the connection's read buffer
+// with strings that point into it, and the next message read overwrites
+// them (code-action titles became other messages' bytes). The result is
+// taken as raw bytes (the codec copies those) and decoded from that copy,
+// which nothing reuses. A null result is T's zero value.
+func callCopied[T any](ctx context.Context, c *client, method string, params any) (T, error) {
+	var out T
 	var raw jsonrpc2.RawMessage
-	if err := protocol.Call(ctx, c.conn, protocol.MethodTextDocumentCodeAction, params, &raw); err != nil {
-		return nil, err
+	if err := protocol.Call(ctx, c.conn, method, params, &raw); err != nil {
+		return out, err
 	}
-	var result []protocol.CommandOrCodeAction
 	if len(raw) == 0 || string(raw) == "null" {
-		return nil, nil
+		return out, nil
 	}
-	if err := protocol.Unmarshal(raw, &result); err != nil {
-		return nil, err
-	}
-	return result, nil
+	err := protocol.Unmarshal(raw, &out)
+	return out, err
 }
 
 // ResolveCodeAction fills in an action's edit, when it has none and the

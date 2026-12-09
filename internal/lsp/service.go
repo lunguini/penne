@@ -55,12 +55,13 @@ type Diagnostics struct {
 type EventKind uint8
 
 const (
-	EventReady       EventKind = iota + 1 // the server is initialized
-	EventRestarting                       // it crashed: a new one starts after a delay
-	EventFailed                           // it crashed once too often: given up
-	EventUnavailable                      // there is no such program: never started
-	EventDiagnostics                      // the server published diagnostics
-	EventApplyEdit                        // the server asks for Edit to be applied: answer by Reply
+	EventReady             EventKind = iota + 1 // the server is initialized
+	EventRestarting                             // it crashed: a new one starts after a delay
+	EventFailed                                 // it crashed once too often: given up
+	EventUnavailable                            // there is no such program: never started
+	EventDiagnostics                            // the server published diagnostics
+	EventApplyEdit                              // the server asks for Edit to be applied: answer by Reply
+	EventInlayHintsRefresh                      // the server's inlay hints changed: ask again
 )
 
 // Event is one report from a running service.
@@ -246,6 +247,7 @@ func (s *Service) session(ctx context.Context, proc Process, emit func(Event)) (
 	go func() { wait <- proc.Wait() }()
 	c := newClient(jsonrpc2.NewStream(proc), s.root, s.settings, func(d Diagnostics) { emit(Event{Kind: EventDiagnostics, Diagnostics: d}) })
 	c.onApplyEdit = applyEditHandler(emit)
+	c.onInlayRefresh = func() { emit(Event{Kind: EventInlayHintsRefresh}) }
 	// stop ends the session's connection and process, however it ended.
 	stop := func() {
 		c.close()
