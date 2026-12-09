@@ -186,6 +186,7 @@ func problemsWithElsewhere(t *testing.T, fake *lsptest.Server) (*flatest.Driver[
 	t.Helper()
 	root := navigationFixture(t)
 	d := launch(t, root, withLanguageServer(fake))
+	d.Resize(160, 70) // room for the wrapped rows under Files
 	f := openMain(t, d)
 	waitFor(t, d, "the diagnostics", func(*State) bool { return len(f.diagnostics.items) == 3 })
 	if err := fake.Publish(context.Background(), d.State().fileURI("unicode.go"), unicodeProblems()); err != nil {
@@ -216,7 +217,7 @@ func TestProblemsViewListsFiltersAndJumps(t *testing.T) {
 		t.Fatalf("⇧⌘M: hidden %v, focus %v", s.hideProblems, s.focused())
 	}
 	frame := frameText(d.Frame())
-	for _, want := range []string{"PROBLEMS", "main.go", "unicode.go", "undefined: Gree", "undefined in un", "package comment", "6:9", "3:43"} {
+	for _, want := range []string{"PROBLEMS", "main.go", "unicode.go", "greet declared", "undefined in", "package comment", "6:9", "3:43"} {
 		if !strings.Contains(frame, want) {
 			t.Fatalf("the window lacks %q:\n%s", want, frame)
 		}
@@ -228,20 +229,20 @@ func TestProblemsViewListsFiltersAndJumps(t *testing.T) {
 
 	// The errors' chip hides them, and shows them again.
 	pressAt(t, d, problemsSevPrefix+"0", 0)
-	if frame := frameText(d.Frame()); strings.Contains(frame, "undefined: Gree") || !strings.Contains(frame, "exported const") {
+	if frame := frameText(d.Frame()); strings.Contains(frame, "greet declared") || !strings.Contains(frame, "exported const") {
 		t.Fatalf("errors filtered out:\n%s", frame)
 	}
 	pressAt(t, d, problemsSevPrefix+"0", 0)
 	// Current file only: unicode.go goes.
 	pressAt(t, d, idProblemsCurrent, 0)
-	if frame := frameText(d.Frame()); strings.Contains(frame, "undefined in un") || !strings.Contains(frame, "undefined: Gree") {
+	if frame := frameText(d.Frame()); strings.Contains(frame, "undefined in") || !strings.Contains(frame, "greet declared") {
 		t.Fatalf("current file only:\n%s", frame)
 	}
 	pressAt(t, d, idProblemsCurrent, 0)
 
 	// A click on unicode.go's problem opens it there, the server's UTF-16
 	// column read as the line's bytes; the keyboard stays in the list.
-	clickText(t, d, "undefined in un", 0, 60, flatte.MouseLeft, 1)
+	clickText(t, d, "undefined in", 0, 60, flatte.MouseLeft, 1)
 	waitFor(t, d, "unicode.go to open", func(s *State) bool { return s.currentFile().path == "unicode.go" && s.currentFile().ready() })
 	line := s.currentFile().doc.Line(2)
 	if got := s.currentFile().doc.Cursor(); got != (buffer.Pos{Line: 2, Col: strings.Index(line, "Greeting")}) {
@@ -316,7 +317,7 @@ func TestProblemsContextMenuRunsQuickFixes(t *testing.T) {
 		t.Fatalf("menu = %v", got)
 	}
 	// A file no tab has: no fixes to ask about.
-	if got := labels(s, row("undefined in un")); slices.Contains(got, "Show Quick Fixes…") {
+	if got := labels(s, row("undefined in")); slices.Contains(got, "Show Quick Fixes…") {
 		t.Fatalf("a closed file's problem offers fixes: %v", got)
 	}
 
@@ -331,7 +332,7 @@ func TestProblemsContextMenuRunsQuickFixes(t *testing.T) {
 	if got := f.doc.Line(4); got != "func _() string {" {
 		t.Fatalf("after the fix: %q", got)
 	}
-	pick(t, d, row("undefined: Gree"), "Copy Message")
+	pick(t, d, row("greet declared"), "Copy Message")
 }
 
 // A server that reports every file's diagnostics when asked is asked as
@@ -348,6 +349,7 @@ func TestProblemsPullWorkspaceDiagnostics(t *testing.T) {
 	root := navigationFixture(t)
 	otherURI = string(uri.File(filepath.Join(root, "other.go")))
 	d := launch(t, root, withLanguageServer(fake))
+	d.Resize(160, 70)
 	f := openMain(t, d)
 	waitFor(t, d, "the diagnostics", func(*State) bool { return len(f.diagnostics.items) == 3 })
 	d.Send(cmdKey('m', flatte.ModShift))
@@ -406,6 +408,7 @@ func TestLintersJoinTheProblems(t *testing.T) {
 		return []byte(report.Load().(string)), nil
 	}
 	d := launch(t, navigationFixture(t), withLanguageServer(problemsFake()), withLint(run))
+	d.Resize(160, 70)
 	s := d.State()
 	s.settings.cfg.Linters.GolangciLint = config.LintOnSave
 	f := openMain(t, d)
@@ -509,4 +512,69 @@ func TestLinterSettings(t *testing.T) {
 	if found != len(lint.Linters) {
 		t.Fatalf("%d linter rows, want %d", found, len(lint.Linters))
 	}
+}
+
+// A problem's message wraps, up to three lines, rather than being cut,
+// at the side's default width and narrower; its place stays on its first
+// line, who said it under it.
+func TestProblemRowsWrapTheMessage(t *testing.T) {
+	t.Parallel()
+	for _, width := range []int{160, 110} {
+		d, _ := problemsWithElsewhere(t, problemsFake())
+		d.Resize(width, 70)
+		d.Send(cmdKey('m', flatte.ModShift))
+		frame := frameText(d.Frame())
+		lines := strings.Split(frame, "\n")
+		at := slices.IndexFunc(lines, func(l string) bool { return strings.Contains(l, "exported") })
+		if at < 0 {
+			t.Fatalf("width %d: no row:\n%s", width, frame)
+		}
+		if !strings.Contains(lines[at], "3:7") || strings.Contains(lines[at], "…") {
+			t.Errorf("width %d: first line %q", width, lines[at])
+		}
+		rest := strings.Join(lines[at:at+4], " ")
+		for _, w := range []string{"const", "should", "lint"} {
+			if !strings.Contains(rest, w) {
+				t.Errorf("width %d: the row lacks %q: %q", width, w, rest)
+			}
+		}
+	}
+}
+
+// The rail's count is worked out once per change, not per frame.
+func TestProblemsMemo(t *testing.T) {
+	t.Parallel()
+	d, _ := problemsWithElsewhere(t, problemsFake())
+	s := d.State()
+	d.Send(flatte.MouseEvent{X: 1, Y: 1, Action: flatte.MouseMotion}) // a Handle after the publishes' folds
+	m := s.problems.memo
+	if m == nil || m.sig != s.problemsSignature() || m.counts[0] != 3 {
+		t.Fatalf("memo = %+v", m)
+	}
+	d.Send(flatte.MouseEvent{X: 1, Y: 1, Action: flatte.MouseMotion})
+	if s.problems.memo != m {
+		t.Fatal("an event that changed nothing rebuilt the memo")
+	}
+	s.problems.found("x.go", "test", []lsp.Diagnostic{{Severity: lsp.SeverityError, Message: "new"}})
+	if got := s.problemsTotal(); got[0] != 4 {
+		t.Fatalf("a stale memo was read: %v", got)
+	}
+	d.Send(flatte.MouseEvent{X: 1, Y: 1, Action: flatte.MouseMotion})
+	if s.problems.memo == m || s.problems.memo.counts[0] != 4 {
+		t.Fatal("the memo did not follow the change")
+	}
+}
+
+// Shown when a server becomes ready, the window asks it for every file's
+// diagnostics then.
+func TestProblemsPullWhenServerReady(t *testing.T) {
+	t.Parallel()
+	fake := problemsFake()
+	fake.WorkspaceDiagnostics = func(context.Context) (map[string][]protocol.Diagnostic, error) {
+		return map[string][]protocol.Diagnostic{}, nil
+	}
+	d := launch(t, navigationFixture(t), withLanguageServer(fake))
+	d.State().hideProblems = false
+	openMain(t, d)
+	waitFor(t, d, "the ask", func(*State) bool { return len(fake.Messages(protocol.MethodWorkspaceDiagnostic)) == 1 })
 }

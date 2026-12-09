@@ -159,6 +159,9 @@ func (s *State) languageEmit(svc *languageService, fx flatte.Effects[State]) fun
 				return // an update that did not start: the version before it starts instead
 			}
 			s.languageEvent(svc, e)
+			if e.Kind == lsp.EventReady && !s.hideProblems && s.servers.services[svc.key] == svc {
+				s.pullWorkspaceProblems(fx) // the window shows: what it has found
+			}
 			s.languageTokensLater(fx)
 			s.inlayHintsLater(fx)
 		}))
@@ -280,7 +283,7 @@ func (s *State) syncLanguageText(svc *languageService, f *openFile) {
 func forgetLanguage(f *openFile) {
 	f.lspVersion, f.lspDocVersion = 0, 0
 	linted := slices.DeleteFunc(f.diagnostics.items, func(d diagnostic) bool { return !strings.HasPrefix(d.origin, lintOrigin("")) })
-	f.diagnostics, f.tokens, f.inlays = diagnostics{items: linted}, semanticTokens{}, inlayHints{}
+	f.diagnostics, f.tokens, f.inlays = diagnostics{items: linted, changes: f.diagnostics.changes + 1}, semanticTokens{}, inlayHints{}
 }
 
 // fileURI is the document URI the servers know a file by.

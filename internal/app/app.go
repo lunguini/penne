@@ -460,6 +460,7 @@ func Handle(s *State, ev flatte.Event, fx flatte.Effects[State]) {
 	left, wasEditor := s.currentFile().openFile, s.focused() == PaneEditor
 	s.followNavigation() // where the caret is before the event: work that landed since may have moved it
 	_, s.keyed = ev.(flatte.KeyEvent)
+	defer s.memoProblems() // last: after every change the event and the follow-ups made
 	defer s.refreshTreeFindIfDue(fx)
 	defer func() { s.autoSaveLeft(left, wasEditor, fx) }() // auto-save on focus change, once the event is done
 

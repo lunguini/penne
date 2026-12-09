@@ -54,6 +54,60 @@ type problemsState struct {
 	pulling     map[serviceKey]bool // servers asked for their workspace report, until it lands
 	linting     map[string]bool     // linters running, by name
 	lintAgain   map[string]bool     // and asked to run again once they land
+	gen         uint64              // counts changes to elsewhere
+	memo        *problemsMemo       // projectProblems as of the last Handle
+}
+
+// problemsMemo is every problem by file and their counts, for one
+// problemsSignature: the rail's badge and the window read it on every
+// frame.
+type problemsMemo struct {
+	sig    problemsSignature
+	all    map[string][]problem
+	counts []int
+}
+
+// problemsSignature changes whenever what projectProblems reads does:
+// what was found elsewhere, and each open file's diagnostics.
+type problemsSignature struct {
+	gen, files, changes, items, own uint64
+}
+
+// problemsSignature is the signature of what projectProblems would read
+// now.
+func (s *State) problemsSignature() problemsSignature {
+	sig := problemsSignature{gen: s.problems.gen, files: uint64(len(s.files))}
+	for _, f := range s.files {
+		sig.changes += f.diagnostics.changes
+		sig.items += uint64(len(f.diagnostics.items))
+		if ownsProblems(f) {
+			sig.own++
+		}
+	}
+	return sig
+}
+
+// memoProblems keeps projectProblems for the frames to come (Handle's,
+// after the event's changes): the view reads it, or works it out for
+// itself when it is stale.
+func (s *State) memoProblems() {
+	sig := s.problemsSignature()
+	if m := s.problems.memo; m != nil && m.sig == sig {
+		return
+	}
+	all := s.buildProblems()
+	s.problems.memo = &problemsMemo{sig: sig, all: all, counts: countProblems(all)}
+}
+
+// countProblems counts all by severity.
+func countProblems(all map[string][]problem) []int {
+	counts := make([]int, len(severities))
+	for _, items := range all {
+		for _, p := range items {
+			counts[severityAt(p.severity)]++
+		}
+	}
+	return counts
 }
 
 // problem is a diagnostic of a file the list shows; its columns are bytes
@@ -86,6 +140,7 @@ type problemRow struct {
 func (p *problemsState) found(path, origin string, items []lsp.Diagnostic) {
 	byOrigin := p.elsewhere[path]
 	if len(items) == 0 {
+		p.gen++
 		if byOrigin != nil {
 			delete(byOrigin, origin)
 			if len(byOrigin) == 0 {
@@ -105,6 +160,7 @@ func (p *problemsState) found(path, origin string, items []lsp.Diagnostic) {
 		p.elsewhere[path] = byOrigin
 	}
 	byOrigin[origin] = items
+	p.gen++
 }
 
 // problemPath is the tab path (uriPath) of a document a server rooted at
@@ -123,8 +179,22 @@ func (s *State) problemPath(u, root string) (string, bool) {
 // has them (once its server has answered for it), any other's as last
 // found, each once by its place, message and source.
 func (s *State) projectProblems() map[string][]problem {
+	if m := s.problems.memo; m != nil && m.sig == s.problemsSignature() {
+		return m.all
+	}
+	return s.buildProblems()
+}
+
+// ownsProblems reports an open file that lists its own diagnostics: its
+// server has answered for it, or something found a problem in it.
+func ownsProblems(f *openFile) bool {
+	return f.ready() && (f.diagnostics.answered || len(f.diagnostics.items) > 0)
+}
+
+// buildProblems is projectProblems worked out anew.
+func (s *State) buildProblems() map[string][]problem {
 	out := map[string][]problem{}
-	own := func(f *openFile) bool { return f.ready() && (f.diagnostics.answered || len(f.diagnostics.items) > 0) }
+	own := ownsProblems
 	for path, f := range s.files {
 		if own(f) {
 			for _, d := range f.diagnostics.items {
@@ -166,13 +236,10 @@ func wireDiagnostic(item lsp.Diagnostic) diagnostic {
 // problemsTotal counts every problem, unfiltered, by severity: the rail's
 // badge.
 func (s *State) problemsTotal() []int {
-	counts := make([]int, len(severities))
-	for _, items := range s.projectProblems() {
-		for _, p := range items {
-			counts[severityAt(p.severity)]++
-		}
+	if m := s.problems.memo; m != nil && m.sig == s.problemsSignature() {
+		return m.counts
 	}
-	return counts
+	return countProblems(s.buildProblems())
 }
 
 // problemRows is the list as the filters leave it: each file with a
@@ -309,18 +376,60 @@ func (s *State) problemRowNode(row problemRow, index int, focused, g bool) layou
 			return runs
 		})
 	}
+	return s.problemLine(row, r)
+}
+
+// problemMessageLines is how many lines a problem's message wraps to at
+// most in the list; the tooltip has the rest.
+const problemMessageLines = 3
+
+// problemLine is a problem's row: its severity's mark, the message wrapped
+// to problemMessageLines with its line:column at the first line's end, and
+// who said it (source and code) quietly under it. kit.ListRow is one line
+// tall, so the row is laid out here as a ListRow lays out (its inset,
+// selection and hover), each text line at a row's height.
+func (s *State) problemLine(row problemRow, r kit.ListRow) layout.Node {
 	p := row.problem
 	sev := severities[severityAt(p.severity)]
-	message, _, _ := strings.Cut(p.message, "\n")
-	r.Indent, r.Disclosure = 2, kit.DisclosureLeaf
-	r.Leading = []layout.Node{kit.Icon(sev.icon, sev.color)}
-	r.Title, r.Tooltip = message, p.message
-	if by := strings.TrimSpace(p.source + " " + p.code); by != "" {
-		r.Tooltip += "\n" + by
+	message := strings.Join(strings.Fields(p.message), " ")
+	by := strings.TrimSpace(p.source + " " + p.code)
+	tip := p.message
+	if by != "" {
+		tip += "\n" + by
 	}
-	r.Trailing = []layout.Node{layout.Label{Text: s.problemPlace(p), Style: layout.TextStyle{Role: layout.TextMeta}}}
-	return r.Layout()
+	// Half a row's room above and below the text, as a one-line row's
+	// centring gives it; none in a terminal, where a line is a row.
+	half := func() layout.Node { return layout.Col{NodeBase: layout.NodeBase{H: layout.Points(4).Cells(0)}} }
+	first := layout.Row{NodeBase: layout.NodeBase{W: layout.Grow(1), Gap: 1}, Children: []layout.Node{
+		layout.Scroll{NodeBase: layout.NodeBase{W: layout.Grow(1)}, MaxH: layout.Fixed(problemMessageLines),
+			Child: layout.Label{NodeBase: layout.NodeBase{W: layout.Grow(1)}, Text: message, Wrap: true}},
+		layout.Label{Text: s.problemPlace(p), Style: layout.TextStyle{Role: layout.TextMeta}},
+	}}
+	text := []layout.Node{half(), first}
+	if by != "" {
+		text = append(text, layout.Label{NodeBase: layout.NodeBase{W: layout.Grow(1)}, Text: by, Style: layout.TextStyle{Role: layout.TextMeta}, Truncate: true})
+	}
+	text = append(text, half())
+	box := layout.Box{Round: true, Interactive: true}
+	switch {
+	case r.Selected && r.Active:
+		box.Selected = true
+	case r.Selected:
+		box.Fill = layout.FillSelectionInactive
+	}
+	return layout.Row{
+		NodeBase: layout.NodeBase{ID: r.ID, W: layout.Grow(1), Gap: 1, PadLeft: 1 + problemIndent, PadRight: 1, Box: box, Tooltip: tip},
+		Children: []layout.Node{
+			layout.Col{Children: []layout.Node{half(), kit.Icon(sev.icon, sev.color)}}, // the mark on the first line
+			layout.Col{NodeBase: layout.NodeBase{W: layout.Grow(1)}, Children: text},
+		},
+	}
 }
+
+// problemIndent is a problem row's step in from its file's row (in a
+// kit.ListRow's Indent steps): its mark under the file's chevron, so the
+// message has the room.
+const problemIndent = 1
 
 // problemPlace is where p is, as line:column from 1 (characters of an open
 // file's line; UTF-16 units of one on disk).

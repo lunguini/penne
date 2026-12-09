@@ -37,7 +37,8 @@ type diagnostic struct {
 type diagnostics struct {
 	items    []diagnostic
 	version  int32
-	answered bool // the server has published for the file at least once
+	answered bool   // the server has published for the file at least once
+	changes  uint64 // counts changes to items, for the Problems window's memo
 }
 
 // set shows items as computed for text at version, in the text's columns,
@@ -57,6 +58,7 @@ func (d *diagnostics) setFrom(origin string, items []lsp.Diagnostic, text buffer
 // version and whether the server answered as they are (a linter's).
 func (d *diagnostics) replace(origin string, items []lsp.Diagnostic, text buffer.Text) {
 	d.items = slices.DeleteFunc(d.items, func(item diagnostic) bool { return item.origin == origin })
+	d.changes++
 	for _, item := range items {
 		line := int(item.Range.Start.Line)
 		if line >= text.Lines() {
@@ -84,16 +86,21 @@ func (d *diagnostics) edit(e editor.Edit) {
 	if e.Lines == 0 || len(d.items) == 0 {
 		return
 	}
-	out := d.items[:0]
+	out, moved := d.items[:0], false
 	for _, item := range d.items {
 		if at, ok := e.Moved(item.line); ok {
+			moved = moved || at != item.line
 			item.line = at
 		} else if item.line != e.From {
+			moved = true
 			continue // only the first replaced line keeps its problems
 		}
 		out = append(out, item)
 	}
 	d.items = out
+	if moved {
+		d.changes++
+	}
 }
 
 // line is the problems on line i.
