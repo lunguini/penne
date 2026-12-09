@@ -226,6 +226,8 @@ func (s *State) status(g bool, frameW int) layout.Node {
 	if s.notice != "" {
 		news = append(news, []layout.Run{{Text: s.notice, Style: strong}})
 	}
+	installs, failed := s.installNews()
+	news = append(news, installs...)
 	var caret []layout.Run
 	if f := s.currentFile(); f.ready() {
 		c := f.doc.Cursor()
@@ -239,7 +241,7 @@ func (s *State) status(g bool, frameW int) layout.Node {
 		news = append(news, s.problemsRuns(f)...)
 	}
 	if g {
-		return s.windowStatus(caret, news, frameW)
+		return s.windowStatus(caret, news, s.installActions(failed), frameW)
 	}
 	left := statusRuns(append([][]layout.Run{caret}, news...))
 	right := s.termChord(mGoToFile) + " go to file   " + s.termChord(mSave) + " save   " + s.termChord(mShowChanges) + " changes   Tab: switch pane"
@@ -249,11 +251,9 @@ func (s *State) status(g bool, frameW int) layout.Node {
 			right = s.termChord(mGoToFile) + " go to file   " + s.termChord(mSave) + " save   " + s.termChord(mShowChanges) + " changes   " + s.termChord(mLanguage) + " language   Tab: switch pane"
 		}
 	}
-	return layout.Row{NodeBase: layout.NodeBase{H: layout.Fixed(1), PadLeft: 1, PadRight: 1}, Align: layout.AlignCenter, Children: []layout.Node{
-		layout.Label{Runs: left, Truncate: true},
-		layout.NewSpacer(),
-		layout.Label{Text: right, Style: subtle, Truncate: true},
-	}}
+	kids := append([]layout.Node{layout.Label{Runs: left, Truncate: true}}, s.installActions(failed)...)
+	kids = append(kids, layout.NewSpacer(), layout.Label{Text: right, Style: subtle, Truncate: true})
+	return layout.Row{NodeBase: layout.NodeBase{H: layout.Fixed(1), PadLeft: 1, PadRight: 1}, Align: layout.AlignCenter, Children: kids}
 }
 
 // idStatusCaret is the window's status bar segment under the left side.
@@ -266,7 +266,7 @@ const (
 // windowStatus is the window's bottom bar, laid out in the columns above
 // it: past the left side bar, the caret's place at the Files pane's width
 // and inset (when that side shows), then the news across the rest.
-func (s *State) windowStatus(caret []layout.Run, news [][]layout.Run, frameW int) layout.Node {
+func (s *State) windowStatus(caret []layout.Run, news [][]layout.Run, actions []layout.Node, frameW int) layout.Node {
 	pad := layout.NodeBase{H: layout.Grow(1), PadLeft: 2}
 	kids := []layout.Node{layout.Col{NodeBase: layout.NodeBase{W: layout.Points(toolBarPoints)}}}
 	if s.leftShown(frameW) {
@@ -288,6 +288,7 @@ func (s *State) windowStatus(caret []layout.Run, news [][]layout.Run, frameW int
 	if len(news) > 0 {
 		row = append(row, layout.Label{Runs: statusRuns(news), Truncate: true})
 	}
+	row = append(row, actions...)
 	kids = append(kids, layout.Row{NodeBase: rest, Align: layout.AlignCenter, Children: row})
 	if f := s.currentFile(); f.ready() {
 		eol := "LF"

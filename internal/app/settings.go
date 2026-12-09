@@ -238,6 +238,9 @@ func (s *State) showGroup(id string, fx flatte.Effects[State]) {
 	if id == "keyboard" {
 		s.ensureShortcutTree()
 	}
+	if id == "languages" {
+		s.refreshServerList(fx)
+	}
 }
 
 // focusSettingsSearch puts the typing in the settings' search (⌘F).
@@ -386,6 +389,7 @@ func sizeOf(key string) textSize {
 func (s *State) openSettings(fx flatte.Effects[State]) {
 	s.openTab(settingsTab, true, fx)
 	s.loadFonts(fx)
+	s.refreshServerList(fx)
 }
 
 // settingsShown reports whether the Settings page is the editor's.
@@ -596,6 +600,8 @@ func switchField(c *config.Settings, key string) *bool {
 		return &c.Agents.TerminalsOnDemand
 	case keyLineNumbers:
 		return &c.Editor.HideLineNumbers
+	case keyDownloads:
+		return &c.NoServerDownloads
 	case keyZmx:
 		return &c.Terminal.NoZmx
 	case keyTermConfirm:
@@ -955,7 +961,7 @@ func (s *State) settingDefinitions() []settingDef {
 	defs = append(defs, settingDef{key: keyLanguageAdd, group: "languages", section: "File extensions", name: "Add an extension",
 		about:   "Files ending in it open in the language you choose, unless a file has its own choice.",
 		control: func() layout.Node { return settingInputAction(addExt, keyLanguageAdd, addPickSuffix, "Language…") }})
-	return defs
+	return append(defs, s.serverSettings()...)
 }
 
 // settingsLayout is the settings page, with the group list as icons alone

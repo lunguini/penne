@@ -171,8 +171,9 @@ type State struct {
 	notice          string   // a one-line message for the status bar; cleared by the next key
 	// chordWait is a sequence's first stroke waiting for its second (⌘K M).
 	chordWait      chordWait
-	servers        languageState // the language servers running for the shown files
-	hoverCode      codeHover     // the code under the pointer: its problem shows in the status bar
+	servers        languageState  // the language servers running for the shown files
+	installs       serverInstalls // Penne's own installs of language servers (serverinstall.go)
+	hoverCode      codeHover      // the code under the pointer: its problem shows in the status bar
 	find           findState
 	quick          quickOpen
 	completion     completion      // the suggestions popup (completion.go)

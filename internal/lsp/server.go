@@ -7,6 +7,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 )
 
@@ -44,6 +45,27 @@ var Servers = map[string]Server{
 	"bash":       {Command: "bash-language-server", Args: []string{"start"}, Install: "npm i -g bash-language-server"},
 	"lua":        {Command: "lua-language-server", Install: "brew install lua-language-server"},
 	"zig":        {Command: "zls", Install: "brew install zls"},
+	"java":       {Command: "jdtls", Args: []string{"-data", WorkspaceData}, Install: "brew install jdtls"},
+	"kotlin":     {Command: "kotlin-lsp", Args: []string{"--stdio"}, Install: "brew install JetBrains/utils/kotlin-lsp"},
+}
+
+// WorkspaceData in a server's arguments is a folder of its own for the
+// workspace it serves (jdtls keeps its index there): ForWorkspace fills it in.
+const WorkspaceData = "${workspaceData}"
+
+// ForWorkspace is s with WorkspaceData in its arguments replaced by data.
+func (s Server) ForWorkspace(data string) Server {
+	args := make([]string, len(s.Args))
+	for i, a := range s.Args {
+		args[i] = strings.ReplaceAll(a, WorkspaceData, data)
+	}
+	s.Args = args
+	return s
+}
+
+// UsesWorkspaceData reports whether s wants a folder per workspace.
+func (s Server) UsesWorkspaceData() bool {
+	return slices.ContainsFunc(s.Args, func(a string) bool { return strings.Contains(a, WorkspaceData) })
 }
 
 var (

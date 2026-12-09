@@ -239,6 +239,9 @@ func (s *State) moreSettingClick(key, option string, fx flatte.Effects[State]) b
 		st.field = keyHideAdd
 		s.commitField(fx) // adds it, and saves
 		return false
+	case keyServer:
+		s.serverAction(option, fx)
+		return false
 	default:
 		return s.keymapClick(key, option, fx)
 	}

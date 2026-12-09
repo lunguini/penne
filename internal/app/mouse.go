@@ -236,7 +236,7 @@ func (s *State) mouseChrome(m flatte.MouseEvent, fx flatte.Effects[State]) bool 
 	if m.Button != flatte.MouseLeft {
 		return false
 	}
-	return s.chromeClick(m.Target, fx) || s.languageStatusClick(m.Target)
+	return s.chromeClick(m.Target, fx) || s.languageStatusClick(m.Target) || m.Action == flatte.MousePress && s.serverStatusClick(m.Target, fx)
 }
 
 func (s *State) mouseActions(m flatte.MouseEvent, fx flatte.Effects[State]) bool {

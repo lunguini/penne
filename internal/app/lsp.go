@@ -14,6 +14,7 @@ import (
 
 	"github.com/lunguini/penne/internal/buffer"
 	"github.com/lunguini/penne/internal/lsp"
+	"github.com/lunguini/penne/internal/lspinstall"
 	"github.com/lunguini/penne/internal/syntax"
 )
 
@@ -29,7 +30,9 @@ type languageService struct {
 	server   lsp.Server
 	service  *lsp.Service
 	cancel   context.CancelFunc
-	noTokens bool // it does not serve tokens for ranges: stop asking
+	noTokens bool                // it does not serve tokens for ranges: stop asking
+	managed  *lspinstall.Install // Penne's own install it runs (nil: the user's or one on PATH)
+	pending  bool                // that install is an update trying its first start
 }
 
 // serviceKey names a language service: the folder it is rooted at (the
@@ -98,8 +101,20 @@ func (s *State) languageServiceFor(key serviceKey, fx flatte.Effects[State]) *la
 	if !ok {
 		return nil // nothing to run for the language, nothing to say
 	}
+	name, own := server.Command, !s.userLanguageServer(lang)
+	if own && s.installs.waiting(name) {
+		return nil // being installed, or its install failed: the status bar says which
+	}
+	var managed *lspinstall.Install
+	pending := false
 	if path, found := s.deps.lspFind(server.Command); found {
 		server.Command = path
+	} else if in, next, ok := s.managedServer(name, own); ok {
+		managed, pending = &in, next
+		server.Command, server.Args = in.Command, append(slices.Clone(in.Args), server.Args...)
+	} else if own && s.autoInstall(name) {
+		s.installServer(name, fx)
+		return nil
 	} else {
 		if s.servers.missing == nil {
 			s.servers.missing = map[string]bool{}
@@ -108,8 +123,12 @@ func (s *State) languageServiceFor(key serviceKey, fx flatte.Effects[State]) *la
 		s.notice = fmt.Sprintf("%s language server (%s) not found: diagnostics and semantic colors are off", syntax.DisplayName(lang), server.Command)
 		return nil
 	}
+	if server.UsesWorkspaceData() {
+		server = server.ForWorkspace(s.serverDataDir(key))
+	}
+	s.checkServerUpdates(fx)
 	ctx, cancel := context.WithCancel(fx.Ctx())
-	svc := &languageService{key: key, server: server, cancel: cancel}
+	svc := &languageService{key: key, server: server, cancel: cancel, managed: managed, pending: pending}
 	svc.service = lsp.NewService(server, key.root, s.deps.lspFactory)
 	s.servers.services[key] = svc
 	go svc.service.Run(ctx, s.languageEmit(svc, fx))
@@ -135,6 +154,9 @@ func (s *State) languageEmit(svc *languageService, fx flatte.Effects[State]) fun
 			if e.Kind == lsp.EventApplyEdit {
 				s.applyEditRequest(e, fx) // a command's edit (quickfix.go)
 				return
+			}
+			if s.managedEvent(svc, e, fx) {
+				return // an update that did not start: the version before it starts instead
 			}
 			s.languageEvent(svc, e)
 			s.languageTokensLater(fx)

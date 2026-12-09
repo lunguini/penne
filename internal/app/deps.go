@@ -15,6 +15,7 @@ import (
 	"github.com/lunguini/penne/internal/config"
 	"github.com/lunguini/penne/internal/diff"
 	"github.com/lunguini/penne/internal/lsp"
+	"github.com/lunguini/penne/internal/lspinstall"
 	"github.com/lunguini/penne/internal/semdiff"
 	"github.com/lunguini/penne/internal/term"
 	"github.com/lunguini/penne/internal/vcs"
@@ -56,6 +57,7 @@ type deps struct {
 	lspServer          func(language string) (lsp.Server, bool) // the server table: the user's, then the built-in one
 	lspFind            func(command string) (string, bool)      // the server's program, on PATH or in the Go bin directories
 	lspFactory         lsp.Factory                              // starts a server process (tests: a fake over pipes)
+	lspInstalls        *lspinstall.Manager                      // Penne's own server installs (nil: none, as in tests)
 }
 
 // StateDir is where Penne keeps its session (restore) and shell
@@ -109,7 +111,17 @@ func defaultDeps() deps {
 		lspServer:          builtinLanguageServer,
 		lspFind:            lsp.FindExecutable,
 		lspFactory:         lsp.StartProcess,
+		lspInstalls:        serverManager(),
 	}
+}
+
+// serverManager installs servers into Penne's folder (nil when it has none).
+func serverManager() *lspinstall.Manager {
+	dir, err := lspinstall.DefaultDir()
+	if err != nil {
+		return nil
+	}
+	return lspinstall.NewManager(dir, lsp.FindExecutable)
 }
 
 // builtinLanguageServer is the built-in server for a language.

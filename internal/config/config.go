@@ -25,6 +25,10 @@ type Settings struct {
 	// An entry replaces the built-in one for that language (lsp.Servers);
 	// a language with no entry and no built-in server has none.
 	LanguageServers map[string]LanguageServer `json:"languageServers,omitempty"`
+	// NoServerDownloads turns Penne's own installs of language servers off:
+	// a server must then be on PATH (or set in LanguageServers), and a
+	// missing one's install command is offered instead.
+	NoServerDownloads bool `json:"noServerDownloads,omitempty"`
 }
 
 // LanguageServer is how a language's server is launched and configured.

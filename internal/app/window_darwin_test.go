@@ -15,6 +15,7 @@ import (
 	"github.com/lunguini/penne/internal/buffer"
 	"github.com/lunguini/penne/internal/editor"
 	"github.com/lunguini/penne/internal/lsp"
+	"github.com/lunguini/penne/internal/lspinstall"
 	"github.com/lunguini/penne/internal/search"
 	"github.com/lunguini/penne/internal/term"
 	"github.com/lunguini/penne/internal/workspace"
@@ -306,6 +307,22 @@ func TestDesignReviewSnapshots(t *testing.T) {
 			s.focus.Select(int(PaneEditor))
 			s.syncThemeChoice()
 			s.settings.themeChoice.Open()
+			return s
+		}},
+		{"settings-languages-servers", func(t *testing.T) *State {
+			// Settings ▸ Languages' servers in each state, one install under way in the status bar.
+			s := testScannedState(t, copyFixture(t), "README.md")
+			s.deps.lspInstalls = lspinstall.NewManager(t.TempDir(), func(string) (string, bool) { return "", false })
+			s.openTab(settingsTab, true, flatte.Effects[State]{})
+			s.settings.group = "languages"
+			s.installs.list = map[string]serverInfo{
+				"gopls":    {managed: "0.24.0"},
+				"clangd":   {managed: "22.1.0", outdated: true},
+				"marksman": {path: "/opt/homebrew/bin/marksman"},
+			}
+			s.installs.running = map[string]*serverJob{"rust-analyzer": {done: 40, total: 100}}
+			s.installs.failed = map[string]error{"jdtls": lspinstall.ErrNeedsJava}
+			s.focus.Select(int(PaneEditor))
 			return s
 		}},
 		{"settings-editor", func(t *testing.T) *State {

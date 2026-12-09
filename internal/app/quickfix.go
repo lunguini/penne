@@ -561,6 +561,11 @@ func (s *State) applyEditRequest(e lsp.Event, fx flatte.Effects[State]) {
 // install command run in a terminal, or, once it is there, starting it.
 func (s *State) serverInstallFixes(f *openFile) []fixAction {
 	lang := f.lang
+	if name := builtinCommand(lang); name != "" && !s.userLanguageServer(lang) && s.installs.failed[name] != nil {
+		return []fixAction{{title: "Retry installing " + name, icon: layout.IconRepeat, run: func(s *State, fx flatte.Effects[State]) {
+			s.retryServer(name, fx)
+		}}}
+	}
 	if !s.servers.missing[lang] {
 		return nil
 	}
@@ -574,13 +579,20 @@ func (s *State) serverInstallFixes(f *openFile) []fixAction {
 			delete(s.servers.missing, lang) // the sync after this event starts it
 		}}}
 	}
-	if server.Install == "" {
-		return nil
+	var fixes []fixAction
+	if r, ok := s.serverRecipe(server.Command); ok && !s.userLanguageServer(lang) {
+		name := server.Command
+		fixes = append(fixes, fixAction{title: "Download " + name + " " + r.Version + " into Penne", icon: layout.IconArrowDown, run: func(s *State, fx flatte.Effects[State]) {
+			s.retryServer(name, fx)
+		}})
 	}
-	return []fixAction{{title: "Install " + server.Command + ": " + server.Install, icon: layout.IconTerminal, run: func(s *State, fx flatte.Effects[State]) {
+	if server.Install == "" {
+		return fixes
+	}
+	return append(fixes, fixAction{title: "Install " + server.Command + ": " + server.Install, icon: layout.IconTerminal, run: func(s *State, fx flatte.Effects[State]) {
 		s.runAgentIn(s.rootAbs(), "install "+server.Command, server.Install, fx)
 		s.notice = "Once it is installed, " + s.chord(mQuickFix) + " starts the " + name + " language server"
-	}}}
+	}})
 }
 
 // moreActions captions the source actions, under the fixes.
