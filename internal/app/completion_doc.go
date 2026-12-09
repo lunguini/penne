@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"math"
+	"slices"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -10,6 +11,8 @@ import (
 	"github.com/lunguini/flatte"
 	"github.com/lunguini/flatte/flatui/kit"
 	"github.com/lunguini/flatte/flatui/layout"
+
+	"github.com/lunguini/penne/internal/markdown"
 )
 
 // The completion popup's side panel: the selected item's detail and
@@ -132,37 +135,131 @@ func (s *State) completionPanelView(left float64, listW, frameW int, g bool) lay
 	if !p.ready || p.detail == "" && len(p.text.doc.Blocks) == 0 {
 		return nil
 	}
+	tab := s.tabStops().Width()
+	doc := expandCodeTabs(p.text.doc, tab)
+	content := max(p.text.width, codeWidth(doc)+2) // the widest line, in columns (a code box's inset)
+	for line := range strings.SplitSeq(p.detail, "\n") {
+		content = max(content, utf8.RuneCountInString(line))
+	}
+	// The side whose room fits it, the right first; else the side with
+	// more room, the panel as wide as that, its code wrapped.
+	natural := min(max(content+4, completionDocMin), completionDocColumns)
+	right, leftRoom := frameW-int(math.Ceil(left))-listW-1, int(left)-1
+	width := natural
+	switch {
+	case right >= natural, leftRoom >= natural:
+	case max(right, leftRoom) >= completionDocRight:
+		width = max(right, leftRoom)
+	default:
+		return nil // no room beside the list
+	}
 	var body []layout.Node
-	content := 0 // the widest line, in columns
 	if p.detail != "" {
 		body = append(body, layout.Label{NodeBase: layout.NodeBase{PadLeft: 1, PadRight: 1, PadTop: 1, PadBottom: 1},
 			Text: p.detail, Style: layout.TextStyle{Role: layout.TextCode}, Wrap: true})
-		for line := range strings.SplitSeq(p.detail, "\n") {
-			content = max(content, utf8.RuneCountInString(line))
-		}
 	}
-	if len(p.text.doc.Blocks) > 0 {
+	if len(doc.Blocks) > 0 {
 		if len(body) > 0 {
 			body = append(body, layout.Rule{Hairline: true})
 		}
-		body = append(body, s.docBlocks(p.text.doc, g, idCompletionDocBlocks))
-		content = max(content, p.text.width)
+		body = append(body, s.docBlocks(wrapCode(doc, width-6, tab), g, idCompletionDocBlocks))
 	}
 	scroll := s.scrolled(layout.Scroll{
 		NodeBase: layout.NodeBase{ID: idCompletionDocScroll, W: layout.Grow(1)}, MaxH: layout.Fixed(completionDocRows),
 		Child: layout.Col{NodeBase: layout.NodeBase{ID: idCompletionDocContent}, Children: body},
 	}, p.scroll)
-	width := min(max(content+4, completionDocMin), completionDocColumns)
-	right, leftRoom := frameW-int(math.Ceil(left))-listW-1, int(left)-1
-	switch {
-	case right >= completionDocRight:
-		width = min(width, right)
-	case leftRoom >= completionDocMin:
-		width = min(width, leftRoom)
-	default:
-		return nil
-	}
 	return kit.Popover{ID: idCompletionDoc, Anchor: idCompletion, Beside: true, Width: layout.Fixed(width), Children: []layout.Node{scroll}}.Layout()
+}
+
+// expandCodeTabs is doc with its code blocks' tabs as spaces to the next
+// stop (tab wide), so their width is what is drawn; doc is not changed.
+func expandCodeTabs(doc markdown.Doc, tab int) markdown.Doc {
+	return mapCode(doc, func(lines []string) []string {
+		out := make([]string, len(lines))
+		for i, line := range lines {
+			var b strings.Builder
+			col := 0
+			for _, r := range line {
+				if r == '\t' {
+					n := tab - col%max(tab, 1)
+					b.WriteString(strings.Repeat(" ", n))
+					col += n
+					continue
+				}
+				b.WriteRune(r)
+				col++
+			}
+			out[i] = b.String()
+		}
+		return out
+	})
+}
+
+// codeWidth is the widest line of doc's code blocks, in columns.
+func codeWidth(doc markdown.Doc) int {
+	w := 0
+	mapCode(doc, func(lines []string) []string {
+		for _, line := range lines {
+			w = max(w, utf8.RuneCountInString(line))
+		}
+		return lines
+	})
+	return w
+}
+
+// wrapCode is doc with its code blocks' lines longer than columns broken
+// (at a space where there is one), each part after the first indented a
+// tab (tab wide) past its line's own indentation: a preview shows all of
+// its code, never cut at the panel's edge. doc is not changed.
+func wrapCode(doc markdown.Doc, columns, tab int) markdown.Doc {
+	return mapCode(doc, func(lines []string) []string {
+		var out []string
+		for _, line := range lines {
+			indent := line[:len(line)-len(strings.TrimLeft(line, " "))]
+			cont := indent + strings.Repeat(" ", tab)
+			first := true
+			for {
+				lead := ""
+				if !first {
+					lead = cont
+				}
+				room := columns - utf8.RuneCountInString(lead)
+				rs := []rune(line)
+				if len(rs) <= room || room < 8 {
+					out = append(out, lead+line)
+					break
+				}
+				cut := room
+				if sp := strings.LastIndex(string(rs[:room]), " "); sp > len(indent) {
+					cut = utf8.RuneCountInString(string(rs[:room])[:sp+1])
+				}
+				out = append(out, lead+strings.TrimRight(string(rs[:cut]), " "))
+				line, first = strings.TrimLeft(string(rs[cut:]), " "), false
+			}
+		}
+		return out
+	})
+}
+
+// mapCode is doc with each code block's lines (its own, nested ones
+// included) replaced by f's; f's lines are drawn plain (no highlight
+// spans). doc is not changed.
+func mapCode(doc markdown.Doc, f func([]string) []string) markdown.Doc {
+	var walk func([]markdown.Block) []markdown.Block
+	walk = func(blocks []markdown.Block) []markdown.Block {
+		out := slices.Clone(blocks)
+		for i := range out {
+			if out[i].Kind == markdown.Code {
+				out[i].Lines, out[i].Spans = f(out[i].Lines), nil
+			}
+			if len(out[i].Blocks) > 0 {
+				out[i].Blocks = walk(out[i].Blocks)
+			}
+		}
+		return out
+	}
+	doc.Blocks = walk(doc.Blocks)
+	return doc
 }
 
 // completionDocMouse scrolls the side panel by the wheel over it; a

@@ -103,3 +103,28 @@ func completionPanelShown(d *flatest.Driver[State]) bool {
 	_, ok := d.State().rects[idCompletionDoc]
 	return ok
 }
+
+// A preview's code is never cut: lines too long for the panel break at a
+// space, the rest indented past the line's own indentation; tabs count
+// as the columns they take.
+func TestCompletionPanelWrapsCode(t *testing.T) {
+	t.Parallel()
+	doc := docTextOf("```go\nif err := os.Remove(p); err != nil {\n\treturn err\n}\n```", true).doc
+	doc = expandCodeTabs(doc, 4)
+	if w := codeWidth(doc); w != len("if err := os.Remove(p); err != nil {") {
+		t.Fatalf("code width %d", w)
+	}
+	got := wrapCode(doc, 24, 4).Blocks[0].Lines
+	want := []string{"if err := os.Remove(p);", "    err != nil {", "    return err", "}"}
+	if strings.Join(got, "|") != strings.Join(want, "|") {
+		t.Fatalf("wrapped %q, want %q", got, want)
+	}
+	if doc.Blocks[0].Lines[0] != "if err := os.Remove(p); err != nil {" {
+		t.Fatal("wrapping changed the panel's own text")
+	}
+	// A word longer than the room is cut where the room ends.
+	got = wrapCode(docTextOf("```\naaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\n```", true).doc, 12, 2).Blocks[0].Lines
+	if strings.Join(got, "|") != "aaaaaaaaaaaa|  aaaaaaaaaa|  aaaaaaaa" {
+		t.Fatalf("long word: %q", got)
+	}
+}
