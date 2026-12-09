@@ -184,7 +184,7 @@ func Menus(s *State) []flatte.Menu {
 		},
 		menuNavigatePrefix: {edit(mCallHierarchy), edit(mTypeHierarchy)},
 		menuRefactorPrefix: s.refactorItems(),
-		menuViewPrefix:     append([]flatte.MenuItem{files, agents, outline, problems, termItem, sep, item(mZoomIn), item(mZoomOut), item(mZoomReset), sep, language, softWrap, mdPreview, branches, sep, nextTab, prevTab, sep}, splits...),
+		menuViewPrefix:     append([]flatte.MenuItem{files, agents, outline, problems, item(mRunLinters), termItem, sep, item(mZoomIn), item(mZoomOut), item(mZoomReset), sep, language, softWrap, mdPreview, branches, sep, nextTab, prevTab, sep}, splits...),
 		menuReviewPrefix:   {item(mChangedFiles), changes, sep, semanticDiff, sep, nextChange, prevChange},
 		menuAgentsPrefix:   append([]flatte.MenuItem{item(mNewAgent), rename, sep}, agentItems...),
 		menuTermPrefix: {
@@ -516,6 +516,8 @@ func (s *State) menu(id string, fx flatte.Effects[State]) {
 		s.leaveHidden()
 	case mToggleProblems:
 		s.toggleProblems(fx)
+	case mRunLinters:
+		s.runLinters(fx)
 	case mToggleTerm:
 		s.toggleTerminal(fx)
 	case mNewTerm:

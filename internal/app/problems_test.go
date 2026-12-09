@@ -2,9 +2,11 @@ package app
 
 import (
 	"context"
+	"fmt"
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"go.lsp.dev/protocol"
@@ -15,6 +17,8 @@ import (
 	"github.com/lunguini/flatte/flatui/layout"
 
 	"github.com/lunguini/penne/internal/buffer"
+	"github.com/lunguini/penne/internal/config"
+	"github.com/lunguini/penne/internal/lint"
 	"github.com/lunguini/penne/internal/lsp"
 	"github.com/lunguini/penne/internal/lsp/lsptest"
 	"github.com/lunguini/penne/internal/testwait"
@@ -378,5 +382,131 @@ func TestDiagnosticsKeepEachOrigin(t *testing.T) {
 	d.setFrom("/pull", []lsp.Diagnostic{at(1, "pulled again")}, text, 2)
 	if len(d.items) != 2 || d.items[0].message != "pulled again" || d.items[1].message != "linted" {
 		t.Fatalf("after a pull: %+v", d.items)
+	}
+}
+
+// withLint runs linters through run (a recorded report).
+func withLint(run lint.Runner) testOption {
+	return func(d *deps) { d.lint = run }
+}
+
+// A linter on save runs after a Go file is saved; what it finds joins the
+// server's in the open file and the window, a file opened later gets its
+// own, and Run Linters runs one set to run when asked.
+func TestLintersJoinTheProblems(t *testing.T) {
+	t.Parallel()
+	var runs atomic.Int32
+	var report atomic.Value
+	report.Store(`{"Issues":[]}`)
+	run := func(_ context.Context, dir, program string, args ...string) ([]byte, error) {
+		if program != "golangci-lint" {
+			return nil, fmt.Errorf("ran %s", program)
+		}
+		runs.Add(1)
+		return []byte(report.Load().(string)), nil
+	}
+	d := launch(t, navigationFixture(t), withLanguageServer(problemsFake()), withLint(run))
+	s := d.State()
+	s.settings.cfg.Linters.GolangciLint = config.LintOnSave
+	f := openMain(t, d)
+	waitFor(t, d, "the diagnostics", func(*State) bool { return len(f.diagnostics.items) == 3 })
+
+	report.Store(`{"Issues":[
+		{"FromLinter":"revive","Text":"exported const Greeting should have comment","Pos":{"Filename":"main.go","Line":3,"Column":7}},
+		{"FromLinter":"unused","Text":"func other is unused","Severity":"error","Pos":{"Filename":"other.go","Line":3,"Column":6}}]}`)
+	typeText(d, " ")
+	d.Send(cmdKey('s'))
+	waitFor(t, d, "the linter's findings", func(*State) bool { return len(f.diagnostics.items) == 4 })
+	if runs.Load() != 1 {
+		t.Fatalf("ran %d times", runs.Load())
+	}
+	i := slices.IndexFunc(f.diagnostics.line(2), func(d diagnostic) bool { return d.origin != "" })
+	if i < 0 {
+		t.Fatalf("no lint item on line 3: %+v", f.diagnostics.items)
+	}
+	if lintItem := f.diagnostics.line(2)[i]; lintItem.source != "revive" || lintItem.origin != lintOrigin("golangci-lint") || lintItem.from != 6 {
+		t.Fatalf("the lint item = %+v", lintItem)
+	}
+	if strip := tabStripLine(t, d); !strings.Contains(strip, "! 2") {
+		t.Fatalf("the indicator does not count the lint warning: %q", strip)
+	}
+	d.Send(cmdKey('m', flatte.ModShift))
+	if frame := frameText(d.Frame()); !strings.Contains(frame, "other.go") || !strings.Contains(frame, "func other is") {
+		t.Fatalf("the window lacks other.go's finding:\n%s", frame)
+	}
+	// Opened, other.go shows it in the code before any server answers.
+	openAll(t, d, "other.go")
+	other := s.files["other.go"]
+	if item, ok := other.diagnostics.at(2, 0); !ok || item.message != "func other is unused" || item.severity != lsp.SeverityError {
+		t.Fatalf("other.go's seeded problems = %+v", other.diagnostics.items)
+	}
+
+	// A server's publish replaces its own, not the linter's.
+	s.openTab("main.go", true, flatte.Effects[State]{})
+	s.focus.Select(int(PaneEditor))
+	before := f.lspVersion
+	typeText(d, "x")
+	waitFor(t, d, "the next publish", func(*State) bool { return f.lspVersion > before && f.diagnostics.version == f.lspVersion })
+	if got := len(f.diagnostics.items); got != 4 {
+		t.Fatalf("main.go after another publish: %+v", f.diagnostics.items)
+	}
+
+	// When asked: the header's action runs it; a missing one says how to
+	// install it.
+	s.settings.cfg.Linters.GolangciLint = config.LintAsked
+	report.Store(`{"Issues":[]}`)
+	pressAt(t, d, idProblemsLint, 0)
+	waitFor(t, d, "the second run", func(*State) bool { return runs.Load() == 2 && len(f.diagnostics.items) == 3 })
+	if _, ok := s.problems.elsewhere["other.go"][lintOrigin("golangci-lint")]; ok {
+		t.Fatal("a clean run keeps the last one's findings")
+	}
+}
+
+func TestLinterNotInstalled(t *testing.T) {
+	t.Parallel()
+	d := launch(t, navigationFixture(t), withLint(func(context.Context, string, string, ...string) ([]byte, error) {
+		return nil, fmt.Errorf("golangci-lint: %w", lint.ErrNotInstalled)
+	}))
+	s := d.State()
+	s.settings.cfg.Linters.GolangciLint = config.LintAsked
+	d.Send(flatte.MenuEvent{ID: mRunLinters})
+	waitFor(t, d, "the notice", func(s *State) bool { return strings.Contains(s.notice, "not installed") })
+	if !strings.Contains(s.notice, "brew install golangci-lint") {
+		t.Fatalf("notice = %q", s.notice)
+	}
+	s.settings.cfg.Linters.GolangciLint = ""
+	d.Send(flatte.MenuEvent{ID: mRunLinters})
+	if !strings.Contains(s.notice, "No linter is on") {
+		t.Fatalf("notice = %q", s.notice)
+	}
+}
+
+// Settings ▸ Languages has a choice per linter: off, on save, when asked.
+func TestLinterSettings(t *testing.T) {
+	t.Parallel()
+	s := testState(t, t.TempDir())
+	s.setCurrentFile(&openFile{path: settingsTab})
+	fx := flatte.Effects[State]{}
+	key := keyLinterPrefix + "ruff"
+	s.settingsClick(flatte.MouseEvent{Target: setPrefix + key, Button: flatte.MouseLeft, Action: flatte.MousePress}, fx)
+	s.settingsClick(flatte.MouseEvent{Target: setPrefix + key + ":1", Button: flatte.MouseLeft, Action: flatte.MousePress}, fx)
+	if s.settings.cfg.Linters.Ruff != config.LintOnSave {
+		t.Fatalf("ruff = %q", s.settings.cfg.Linters.Ruff)
+	}
+	_, rest := s.moreSettings()
+	found := 0
+	for _, d := range rest {
+		if strings.HasPrefix(d.key, keyLinterPrefix) {
+			found++
+			if d.group != "languages" || d.section != "Linters" {
+				t.Errorf("%s is in %s ▸ %s", d.key, d.group, d.section)
+			}
+			if d.key == key && (!d.changed || !d.matches("lint python")) {
+				t.Errorf("ruff's row: changed %v, found by its words %v", d.changed, d.matches("lint python"))
+			}
+		}
+	}
+	if found != len(lint.Linters) {
+		t.Fatalf("%d linter rows, want %d", found, len(lint.Linters))
 	}
 }

@@ -275,10 +275,12 @@ func (s *State) syncLanguageText(svc *languageService, f *openFile) {
 	}
 }
 
-// forgetLanguage drops what a server said about a file it no longer has.
+// forgetLanguage drops what a server said about a file it no longer has
+// (what the linters found stays).
 func forgetLanguage(f *openFile) {
 	f.lspVersion, f.lspDocVersion = 0, 0
-	f.diagnostics, f.tokens, f.inlays = diagnostics{}, semanticTokens{}, inlayHints{}
+	linted := slices.DeleteFunc(f.diagnostics.items, func(d diagnostic) bool { return !strings.HasPrefix(d.origin, lintOrigin("")) })
+	f.diagnostics, f.tokens, f.inlays = diagnostics{items: linted}, semanticTokens{}, inlayHints{}
 }
 
 // fileURI is the document URI the servers know a file by.

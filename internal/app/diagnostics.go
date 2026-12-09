@@ -49,8 +49,14 @@ func (d *diagnostics) set(items []lsp.Diagnostic, text buffer.Text, version int3
 // setFrom shows items origin found in text at version in place of what it
 // found before; what others found stays.
 func (d *diagnostics) setFrom(origin string, items []lsp.Diagnostic, text buffer.Text, version int32) {
-	d.items = slices.DeleteFunc(d.items, func(item diagnostic) bool { return item.origin == origin })
 	d.version, d.answered = version, true
+	d.replace(origin, items, text)
+}
+
+// replace shows items in place of what origin found before, leaving the
+// version and whether the server answered as they are (a linter's).
+func (d *diagnostics) replace(origin string, items []lsp.Diagnostic, text buffer.Text) {
+	d.items = slices.DeleteFunc(d.items, func(item diagnostic) bool { return item.origin == origin })
 	for _, item := range items {
 		line := int(item.Range.Start.Line)
 		if line >= text.Lines() {

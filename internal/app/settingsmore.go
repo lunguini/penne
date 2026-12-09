@@ -10,6 +10,7 @@ import (
 	"github.com/lunguini/flatte/flatui/layout"
 
 	"github.com/lunguini/penne/internal/config"
+	"github.com/lunguini/penne/internal/lint"
 )
 
 // Keys of the settings in this file.
@@ -38,6 +39,7 @@ const (
 	keyBell          = "terminal.bell"
 	keyStartIn       = "terminal.startIn"
 	keyMarkdownFont  = "editor.markdownFont"
+	keyLinterPrefix  = "linters." // + a linter's name
 )
 
 // The choices of the settings in this file, in order; the first of each
@@ -52,6 +54,7 @@ var (
 	acceptOptions   = []appearanceOption{{"Tab or Enter", ""}, {"Tab", config.SuggestAcceptTab}}
 	inlayOptions    = []appearanceOption{{"All", ""}, {"Types", config.InlayTypes}, {"Parameter Names", config.InlayParameters}, {"Off", config.InlayOff}}
 	mdFontOptions   = []appearanceOption{{"UI Font", ""}, {"Code Font", config.MarkdownFontCode}}
+	lintOptions     = []appearanceOption{{"Off", ""}, {"On Save", config.LintOnSave}, {"When Asked", config.LintAsked}}
 	tabWidthOptions = []int{2, 4, 8}
 )
 
@@ -105,6 +108,9 @@ func (s *State) optionChoice(key string) (*string, []appearanceOption) {
 		return &c.Terminal.StartIn, startInOptions
 	case keyMarkdownFont:
 		return &c.Editor.MarkdownFont, mdFontOptions
+	}
+	if name, ok := strings.CutPrefix(key, keyLinterPrefix); ok && s.lintMode(name) != nil {
+		return s.lintMode(name), lintOptions
 	}
 	return nil, nil
 }
@@ -169,6 +175,13 @@ func (s *State) moreSettings() (lead, rest []settingDef) {
 			control: func() layout.Node { return s.choiceOf(keySuggestAccept) }, changed: e.SuggestAccept != "", reset: func() { e.SuggestAccept = "" }},
 		{key: keyShowIgnored, group: "files", section: "Shown", name: "Show gitignored files", about: "Files and folders gitignore rules exclude, dimmed.",
 			control: func() layout.Node { return switchOf(keyShowIgnored, !fc.HideIgnored) }, changed: fc.HideIgnored, reset: func() { fc.HideIgnored = false; s.rebuildTree() }},
+	}
+	for _, l := range lint.Linters {
+		key, mode := keyLinterPrefix+l.Name, s.lintMode(l.Name)
+		rest = append(rest, settingDef{key: key, group: "languages", section: "Linters", name: l.Name,
+			about:   "Run " + l.Name + " over the project and list what it finds in Problems and the code: after a " + strings.Join(l.Languages, ", ") + " file is saved, or when asked. Install it with " + l.Install + ".",
+			also:    "lint problems " + strings.Join(l.Languages, " "),
+			control: func() layout.Node { return s.choiceOf(key) }, changed: *mode != "", reset: func() { *mode = "" }})
 	}
 	for i, p := range fc.Hide {
 		remove := layout.Button{NodeBase: layout.NodeBase{ID: setPrefix + keyHidePattern + ":" + strconv.Itoa(i)}, Label: "Remove"}

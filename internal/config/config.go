@@ -38,7 +38,25 @@ type Settings struct {
 	// the caret at the end; a tab in it is one indent level). One replaces
 	// the built-in template of its abbreviation.
 	Templates map[string]map[string]string `json:"templates,omitempty"`
+	// Linters is when each project linter runs.
+	Linters Linters `json:"linters,omitzero"`
 }
+
+// Linters is when each project linter runs over the project: LintOnSave
+// after a file of its languages is saved, LintAsked only when asked (the
+// Problems window's Run Linters), "" never. They are off unless set: a
+// whole-project run can take a while.
+type Linters struct {
+	GolangciLint string `json:"golangci-lint,omitempty"`
+	ESLint       string `json:"eslint,omitempty"`
+	Ruff         string `json:"ruff,omitempty"`
+}
+
+// When a linter runs (Linters).
+const (
+	LintOnSave = "save"
+	LintAsked  = "asked"
+)
 
 // LanguageServer is how a language's server is launched and configured.
 type LanguageServer struct {

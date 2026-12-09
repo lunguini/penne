@@ -14,6 +14,7 @@ import (
 	"github.com/lunguini/penne/internal/agent"
 	"github.com/lunguini/penne/internal/config"
 	"github.com/lunguini/penne/internal/diff"
+	"github.com/lunguini/penne/internal/lint"
 	"github.com/lunguini/penne/internal/lsp"
 	"github.com/lunguini/penne/internal/lspinstall"
 	"github.com/lunguini/penne/internal/semdiff"
@@ -58,6 +59,7 @@ type deps struct {
 	lspFind            func(command string) (string, bool)      // the server's program, on PATH or in the Go bin directories
 	lspFactory         lsp.Factory                              // starts a server process (tests: a fake over pipes)
 	lspInstalls        *lspinstall.Manager                      // Penne's own server installs (nil: none, as in tests)
+	lint               lint.Runner                              // runs a project linter (tests: a recorded report)
 }
 
 // StateDir is where Penne keeps its session (restore) and shell
@@ -99,6 +101,7 @@ func defaultDeps() deps {
 		installedFonts:     window.FontFamilies,
 		fetchMarkdownImage: readRemoteMarkdownImage,
 		openURL:            defaultURLOpener(),
+		lint:               lint.Exec,
 		revealPath:         defaultRevealer(),
 		reportOSInfo:       operatingSystemInfo,
 		semCompare:         semdiff.Compare,

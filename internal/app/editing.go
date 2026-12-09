@@ -158,6 +158,7 @@ func (s *State) loadFile(path string, fx flatte.Effects[State]) {
 					l.lang, l.colors = current, colorsFor(path, l.text, current)
 				}
 				s.files[path] = f
+				s.seedProblems(f)
 				s.ensureViewsForFile(f)
 				s.applyKept(f)
 				s.syncStructure(fx)

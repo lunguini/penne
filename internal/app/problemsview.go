@@ -28,6 +28,7 @@ const (
 	idProblemsView    = "problems.view"
 	idProblemsContent = "problems.content"
 	idProblemsCurrent = "problems.current"
+	idProblemsLint    = "problems.lint"
 	problemsRowPrefix = "problems.row:"
 	problemsSevPrefix = "problems.severity:"
 	// maxProblemFiles bounds the files kept from elsewhere: a server that
@@ -51,6 +52,8 @@ type problemsState struct {
 	lines       listLines
 	fixes       problemFixes        // the selected problem's quick fixes, when asked
 	pulling     map[serviceKey]bool // servers asked for their workspace report, until it lands
+	linting     map[string]bool     // linters running, by name
+	lintAgain   map[string]bool     // and asked to run again once they land
 }
 
 // problem is a diagnostic of a file the list shows; its columns are bytes
@@ -226,7 +229,14 @@ func (s *State) problemsPane(frameW int, g bool) layout.Node {
 	if n > 0 {
 		meta = strconv.Itoa(n)
 	}
-	header := kit.PaneHeader{Title: "Problems", Meta: meta, Actions: []layout.Node{current.Layout()}, Bare: true, Active: focused}.Layout()
+	actions := []layout.Node{current.Layout()}
+	switch {
+	case len(s.problems.linting) > 0:
+		actions = slices.Insert(actions, 0, kit.Action{Icon: layout.IconEllipsis, Tooltip: "Running linters…"}.Layout())
+	case s.lintersOn():
+		actions = slices.Insert(actions, 0, kit.Action{ID: idProblemsLint, Icon: layout.IconPlay, Tooltip: s.tip("Run Linters", mRunLinters)}.Layout())
+	}
+	header := kit.PaneHeader{Title: "Problems", Meta: meta, Actions: actions, Bare: true, Active: focused}.Layout()
 	// A chip per severity there is, its count on its tint; one filtered
 	// out is its mark greyed.
 	var chips []layout.Node
@@ -251,7 +261,7 @@ func (s *State) problemsPane(frameW int, g bool) layout.Node {
 	var kids []layout.Node
 	switch {
 	case n == 0:
-		kids = []layout.Node{inset(emptyState("No problems", "What language servers and linters find in the project shows here, by file.", true))}
+		kids = []layout.Node{inset(emptyState("No problems", "What language servers find in the project shows here, by file; linters too, once on in Settings ▸ Languages.", true))}
 	case len(rows) == 0:
 		kids = []layout.Node{inset(note("No problems match the filters."))}
 	}
@@ -452,6 +462,12 @@ func (s *State) problemsClick(m flatte.MouseEvent, fx flatte.Effects[State]) boo
 				s.problems.hide = map[int]bool{}
 			}
 			s.problems.hide[n] = !s.problems.hide[n]
+		}
+		return true
+	}
+	if target == idProblemsLint {
+		if m.Button == flatte.MouseLeft {
+			s.runLinters(fx)
 		}
 		return true
 	}
