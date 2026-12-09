@@ -51,3 +51,7 @@ require (
 	golang.org/x/text v0.44.0 // indirect
 	gopkg.in/warnings.v0 v0.1.2 // indirect
 )
+
+replace github.com/lunguini/flatte => /Users/adrian/Projects/lunguini/flat/.claude/worktrees/penne
+
+replace github.com/lunguini/flatte/window => /Users/adrian/Projects/lunguini/flat/.claude/worktrees/penne/window

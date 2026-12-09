@@ -715,9 +715,10 @@ func (s *State) underTabs() layout.Box {
 }
 
 // paneFill is the panes' surface: Penne's own look, the window's ground
-// shaded, in Flatte's theme and whenever the window is translucent (the
-// shade darkens the blur); a chosen theme's own content surface otherwise,
-// so the editor sits on the ground its scheme was made for.
+// lifted into an island (FillShade), in Flatte's theme and whenever the
+// window is translucent (the lift covers the blur too); a chosen theme's
+// own content surface otherwise, so the editor sits on the ground its
+// scheme was made for.
 func (s *State) paneFill() layout.Fill {
 	a := s.settings.shownAppearance()
 	if _, themed := baseTheme(a); themed && !a.Translucent {
