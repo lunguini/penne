@@ -3,20 +3,20 @@ module github.com/lunguini/penne
 go 1.26.0
 
 require (
-	charm.land/lipgloss/v2 v2.0.5
+	charm.land/lipgloss/v2 v2.1.1
 	github.com/aymanbagabas/go-pty v0.2.3
-	github.com/charmbracelet/ultraviolet v0.0.0-20260703014108-f5a850f9c2b7
-	github.com/charmbracelet/x/ansi v0.11.7
+	github.com/charmbracelet/ultraviolet v0.0.0-20260811164956-006e29f97886
+	github.com/charmbracelet/x/ansi v0.11.8
 	github.com/charmbracelet/x/term v0.2.2
-	github.com/ebitengine/purego v0.11.2
-	github.com/go-git/go-git/v5 v5.19.3
+	github.com/ebitengine/purego v0.11.3
+	github.com/go-git/go-git/v5 v5.19.4
 	github.com/lunguini/flatte v0.3.1-0.20261209095112-10492a18a261
 	github.com/lunguini/flatte/window v0.2.1-0.20261209095112-10492a18a261
 	github.com/lunguini/x/vt v0.1.1-0.20261129211108-a20462eea278
-	github.com/odvcencio/gotreesitter v0.57.0
+	github.com/odvcencio/gotreesitter v0.59.0
 	github.com/rivo/uniseg v0.4.7
 	github.com/tailscale/hujson v0.0.0-20260727124030-b80ff77dac4f
-	github.com/yuin/goldmark v1.7.17
+	github.com/yuin/goldmark v1.8.7
 	github.com/zkrebbekx/go-mermaid v0.1.6
 	go.lsp.dev/jsonrpc2 v1.0.1
 	go.lsp.dev/protocol v1.0.1
@@ -36,8 +36,8 @@ require (
 	github.com/go-git/go-billy/v5 v5.9.2 // indirect
 	github.com/go-json-experiment/json v0.0.0-20260623181947-01eb4420fa68 // indirect
 	github.com/jbenet/go-context v0.0.0-20150711004518-d14ea06fba99 // indirect
-	github.com/lucasb-eyer/go-colorful v1.4.0 // indirect
-	github.com/mattn/go-runewidth v0.0.23 // indirect
+	github.com/lucasb-eyer/go-colorful v1.4.1 // indirect
+	github.com/mattn/go-runewidth v0.0.24 // indirect
 	github.com/muesli/cancelreader v0.2.2 // indirect
 	github.com/srwiley/oksvg v0.0.0-20221011165216-be6e8873101c // indirect
 	github.com/srwiley/rasterx v0.0.0-20220730225603-2ab79fcdd4ef // indirect
