@@ -29,6 +29,8 @@ type tool struct {
 	side   toolSide
 	open   func(s *State) bool                      // whether it shows now
 	toggle func(s *State, fx flatte.Effects[State]) // shows or hides it
+	// badge is a count on its button ("" none) and the count's color.
+	badge func(s *State) (string, layout.TextColor)
 }
 
 // byMenu is a tool toggled by its menu command.
@@ -40,6 +42,7 @@ var tools = []tool{
 	{id: "files", label: "Files", cmd: mToggleFiles, icon: layout.IconFolder, side: sideLeft, toggle: byMenu(mToggleFiles), open: func(s *State) bool { return !s.hideTree }},
 	{id: "agents", label: "Agents", cmd: mToggleAgents, icon: layout.IconSparkle, side: sideRight, toggle: byMenu(mToggleAgents), open: func(s *State) bool { return !s.hideSessions }},
 	{id: "search", label: "Find in Files", cmd: mSearchPane, icon: layout.IconSearch, side: sideLeft, toggle: toggleSearch, open: func(s *State) bool { return !s.hideSearch }},
+	{id: "problems", label: "Problems", cmd: mToggleProblems, icon: layout.IconWarning, side: sideLeft, toggle: byMenu(mToggleProblems), open: func(s *State) bool { return !s.hideProblems }, badge: (*State).problemsBadge},
 	{id: "outline", label: "Outline", cmd: mToggleOutline, icon: layout.IconOutline, side: sideRight, toggle: byMenu(mToggleOutline), open: func(s *State) bool { return !s.hideOutline }},
 	{id: "terminal", label: "Terminal", cmd: mToggleTerm, icon: layout.IconTerminal, side: sideBottom, toggle: byMenu(mToggleTerm), open: func(s *State) bool { return s.terms.open }},
 }
@@ -94,7 +97,17 @@ func (s *State) toolClick(m flatte.MouseEvent, fx flatte.Effects[State]) bool {
 // bar's foot, each highlighted while it shows.
 func (s *State) toolBar(left bool) layout.Node {
 	button := func(t tool) layout.Node {
-		return s.railButton(toolPrefix+t.id, t.icon, s.tip(t.label, t.cmd), t.open(s))
+		b := s.railButton(toolPrefix+t.id, t.icon, s.tip(t.label, t.cmd), t.open(s)).(layout.Row)
+		if t.badge != nil {
+			if text, color := t.badge(s); text != "" {
+				b.Children = []layout.Node{
+					layout.Icon{NodeBase: layout.NodeBase{W: layout.Grow(1)}, Name: t.icon, Style: layout.TextStyle{Color: color}},
+					layout.Label{NodeBase: layout.NodeBase{NoPadding: true}, Text: text, Style: layout.TextStyle{Role: layout.TextMeta, Color: color}},
+				}
+				b.Tooltip += " (" + text + ")"
+			}
+		}
+		return b
 	}
 	var top, foot []layout.Node
 	for _, t := range tools {

@@ -475,6 +475,7 @@ func (v paneView) tabStripLayout(g bool, hold *tabHold) layout.Node {
 	if v.pane.hasTerminal() {
 		strip.Trailing = []layout.Node{kit.Action{ID: v.id(idTermNew), Icon: layout.IconPlus, Glyph: "+", Tooltip: s.tip("New Terminal Here", mNewTerm)}.Layout()}
 	}
+	strip.End = append(strip.End, v.problemsWidget()...)
 	if v.liveable() {
 		strip.End = append(strip.End, v.markdownToggle())
 	}

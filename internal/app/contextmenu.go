@@ -115,6 +115,8 @@ func ContextMenuAt(s *State, target string, press flatte.MouseEvent) []flatte.Me
 		return s.agentMenu(strings.TrimPrefix(target, agentPrefix))
 	case target == idAgentsView || target == idAgentsContent || target == idSessionsPane:
 		return []flatte.MenuItem{s.commandItem(mNewAgent), menuSep, s.moveSideItem("agents")}
+	case target == idProblemsPane || target == idProblemsView || target == idProblemsContent || strings.HasPrefix(target, problemsRowPrefix):
+		return s.problemsMenu(target)
 	case target == idOutlinePane || target == idOutlineView || target == idOutlineContent || strings.HasPrefix(target, outlineRowPrefix):
 		return []flatte.MenuItem{s.moveSideItem("outline")}
 	case strings.HasPrefix(target, toolPrefix):
@@ -540,6 +542,8 @@ func (s *State) act(id string, fx flatte.Effects[State]) bool {
 		}
 	case actFollowLink:
 		s.followLink(arg, fx)
+	case actProblemOpen, actProblemFixes, actProblemFix, actProblemCopy:
+		s.problemAction(act, arg, fx)
 	case actCopy, actCopyRel:
 		fx.SetClipboard(arg)
 	case actReveal:

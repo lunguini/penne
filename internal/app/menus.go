@@ -84,6 +84,8 @@ func Menus(s *State) []flatte.Menu {
 	agents.Checked = !s.hideSessions
 	outline := item(mToggleOutline)
 	outline.Checked = !s.hideOutline
+	problems := item(mToggleProblems)
+	problems.Checked = !s.hideProblems
 	termItem := item(mToggleTerm)
 	termItem.Checked = s.terms.open
 	language := item(mLanguage)
@@ -176,12 +178,13 @@ func Menus(s *State) []flatte.Menu {
 			edit(mNextMatch), edit(mSelectAllOccurrences), edit(mExtendSelection), edit(mShrinkSelection),
 			sep,
 			edit(mSuggest), edit(mQuickFix), edit(mParameterInfo), edit(mQuickDoc),
+			edit(mNextProblem), edit(mPrevProblem),
 			sep,
 			edit(mFold), edit(mUnfold), edit(mFoldAll), edit(mUnfoldAll),
 		},
 		menuNavigatePrefix: {edit(mCallHierarchy), edit(mTypeHierarchy)},
 		menuRefactorPrefix: s.refactorItems(),
-		menuViewPrefix:     append([]flatte.MenuItem{files, agents, outline, termItem, sep, item(mZoomIn), item(mZoomOut), item(mZoomReset), sep, language, softWrap, mdPreview, branches, sep, nextTab, prevTab, sep}, splits...),
+		menuViewPrefix:     append([]flatte.MenuItem{files, agents, outline, problems, termItem, sep, item(mZoomIn), item(mZoomOut), item(mZoomReset), sep, language, softWrap, mdPreview, branches, sep, nextTab, prevTab, sep}, splits...),
 		menuReviewPrefix:   {item(mChangedFiles), changes, sep, semanticDiff, sep, nextChange, prevChange},
 		menuAgentsPrefix:   append([]flatte.MenuItem{item(mNewAgent), rename, sep}, agentItems...),
 		menuTermPrefix: {
@@ -351,6 +354,10 @@ func (s *State) editMenu(id string, fx flatte.Effects[State]) {
 		s.openRename(fx)
 	case mQuickFix:
 		s.askQuickFixes(fx)
+	case mNextProblem:
+		s.stepProblem(1)
+	case mPrevProblem:
+		s.stepProblem(-1)
 	case mRefactorThis, mExtractFunction, mExtractVariable, mInline, mMoveRefactor:
 		s.refactor(id, fx)
 	case mCallHierarchy:
@@ -409,7 +416,7 @@ func (s *State) menu(id string, fx flatte.Effects[State]) {
 			return
 		}
 		s.editMenu(id, fx)
-	case mUndo, mRedo, mCut, mCopy, mPaste, mSelectAll, mLineComment, mBlockComment, mReplace, mFindNext, mFindPrev, mNextMatch, mSuggest, mQuickFix, mFold, mUnfold, mFoldAll, mUnfoldAll, mGoForward,
+	case mUndo, mRedo, mCut, mCopy, mPaste, mSelectAll, mLineComment, mBlockComment, mReplace, mFindNext, mFindPrev, mNextMatch, mSuggest, mQuickFix, mNextProblem, mPrevProblem, mFold, mUnfold, mFoldAll, mUnfoldAll, mGoForward,
 		mDuplicate, mDeleteLine, mMoveLineUp, mMoveLineDown, mSelectAllOccurrences, mExtendSelection, mShrinkSelection, mMoveStatementUp, mMoveStatementDown,
 		mGoToImplementation, mReformat, mOptimizeImports, mParameterInfo, mQuickDoc, mRename,
 		mRefactorThis, mExtractFunction, mExtractVariable, mInline, mMoveRefactor, mCallHierarchy, mTypeHierarchy:
@@ -507,6 +514,8 @@ func (s *State) menu(id string, fx flatte.Effects[State]) {
 	case mToggleOutline:
 		s.hideOutline = !s.hideOutline
 		s.leaveHidden()
+	case mToggleProblems:
+		s.toggleProblems()
 	case mToggleTerm:
 		s.toggleTerminal(fx)
 	case mNewTerm:
@@ -545,6 +554,8 @@ func (s *State) visible(p Pane) bool {
 		return !s.hideOutline && s.wide
 	case PaneSearch:
 		return !s.hideSearch
+	case PaneProblems:
+		return !s.hideProblems
 	case PaneTerminal:
 		return s.terms.open || s.pane >= 0 && s.pane < len(s.panes) && s.panes[s.pane].terminal() != nil && !s.panes[s.pane].terminalOnly()
 	}

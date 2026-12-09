@@ -457,13 +457,22 @@ func (s *State) searchPaneRow(sr *searchState, i int, focused, g bool) layout.No
 		r.Trailing = []layout.Node{kit.Badge{Text: strconv.Itoa(sr.sectionHits(i))}.Layout()}
 		return r.Layout()
 	}
-	dir := parentPath(row.label)
+	return fileRowFit(r, row.label, func(dir string) []layout.Run { return sr.fileRuns(i, dir) })
+}
+
+// fileRowFit is r, a file's row, with the file's folder as room allows:
+// the whole folder, then "…/" and its last folder, then that folder
+// alone, then none (the tooltip has it all). runs is the row's text with
+// a form of the folder ("": none).
+func fileRowFit(r kit.ListRow, path string, runs func(dir string) []layout.Run) layout.Node {
+	dir := parentPath(path)
 	if dir == "" {
+		r.Runs = runs("")
 		return r.Layout()
 	}
 	// Each shorter form, from the name alone up, falls back to the last.
 	short := r
-	short.Runs = sr.fileRuns(i, "")
+	short.Runs = runs("")
 	fallback := short.Layout()
 	forms := []string{dir}
 	if tail := baseName(dir); tail != dir {
@@ -471,7 +480,7 @@ func (s *State) searchPaneRow(sr *searchState, i int, focused, g bool) layout.No
 	}
 	for _, form := range slices.Backward(forms) {
 		with := r
-		with.Runs = sr.fileRuns(i, form)
+		with.Runs = runs(form)
 		fallback = layout.Fit{Preferred: with.Layout(), Measure: with.Natural(), Fallback: fallback}
 	}
 	return fallback

@@ -339,6 +339,7 @@ func (s *State) languageEvent(svc *languageService, e lsp.Event) {
 // languageDropped forgets a server and what it said about its documents.
 func (s *State) languageDropped(svc *languageService) {
 	delete(s.servers.services, svc.key)
+	s.problems.forget(svc.origin())
 	for path, doc := range s.servers.docs {
 		if doc.key == svc.key {
 			forgetLanguage(doc.file)
@@ -351,6 +352,9 @@ func (s *State) languageDropped(svc *languageService) {
 // was computed for: diagnostics of an older version are dropped, as the
 // next publish covers the newer text.
 func (s *State) languageDiagnostics(svc *languageService, d lsp.Diagnostics) {
+	if path, ok := s.problemPath(d.URI, svc.key.root); ok {
+		s.problems.found(path, svc.origin(), d.Items) // the Problems window's, open or not
+	}
 	f := s.languageFile(svc, d.URI)
 	if f == nil {
 		return

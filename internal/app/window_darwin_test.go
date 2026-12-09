@@ -386,6 +386,36 @@ func TestDesignReviewSnapshots(t *testing.T) {
 			s.focus.Select(int(PaneEditor))
 			return s
 		}},
+		{"problems", func(t *testing.T) *State { // the indicator over a file with problems, the Problems window beside it
+			root := copyFixture(t)
+			src := "package main\n\nimport (\n\t\"fmt\"\n\t\"os\"\n)\n\nfunc main() {\n\tname := greeting()\n\tfmt.Println(\"hello, penne\")\n\tif err != nil {\n\t\tos.Exit(1)\n\t}\n}\n"
+			if err := os.WriteFile(filepath.Join(root, "cmd/demo/main.go"), []byte(src), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			s := testScannedState(t, root, "cmd/demo/main.go")
+			at := func(line, from, to uint32) lsp.Range {
+				return lsp.Range{Start: lsp.Position{Line: line, Character: from}, End: lsp.Position{Line: line, Character: to}}
+			}
+			f := s.currentFile()
+			f.diagnostics.set([]lsp.Diagnostic{
+				{Range: at(8, 1, 5), Severity: lsp.SeverityError, Message: "declared and not used: name", Source: "compiler", Code: "UnusedVar"},
+				{Range: at(8, 9, 17), Severity: lsp.SeverityError, Message: "undefined: greeting", Source: "compiler", Code: "UndeclaredName"},
+				{Range: at(10, 4, 7), Severity: lsp.SeverityError, Message: "undefined: err", Source: "compiler", Code: "UndeclaredName"},
+				{Range: at(4, 1, 5), Severity: lsp.SeverityWarning, Message: "\"os\" imported and not used", Source: "unusedimports"},
+			}, f.doc.Text(), 1)
+			s.problems.found("internal/store/store.go", "golangci-lint", []lsp.Diagnostic{
+				{Range: at(41, 2, 9), Severity: lsp.SeverityWarning, Message: "Error return value of `rows.Close` is not checked", Source: "errcheck"},
+				{Range: at(87, 0, 4), Severity: lsp.SeverityInformation, Message: "exported function Open should have comment or be unexported", Source: "revive", Code: "exported"},
+				{Range: at(120, 6, 12), Severity: lsp.SeverityHint, Message: "should use strings.EqualFold instead", Source: "gosimple", Code: "S1029"},
+			})
+			s.problems.found("web/app.ts", "eslint", []lsp.Diagnostic{
+				{Range: at(12, 4, 20), Severity: lsp.SeverityError, Message: "'handler' is assigned a value but never used.", Source: "eslint", Code: "no-unused-vars"},
+			})
+			s.hideProblems = false
+			s.problems.sel = s.problemRows()[2].key
+			s.focus.Select(int(PaneProblems))
+			return s
+		}},
 		{"agents", func(t *testing.T) *State {
 			s := testScannedState(t, copyFixture(t), "cmd/demo/main.go")
 			root := s.rootAbs()

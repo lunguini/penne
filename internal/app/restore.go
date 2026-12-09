@@ -153,7 +153,7 @@ func (s *State) snapshot() restore.Workspace {
 	w := restore.Workspace{
 		Views: map[string]restore.View{}, Unsaved: map[string]string{}, Bases: map[string]string{},
 		Sizes: sizesOut(s.sizes.terminal()), Window: new(sizesOut(s.sizes.windowed())),
-		HideTree: s.hideTree, HideSessions: s.hideSessions, OutlineOpen: !s.hideOutline, TermOpen: s.terms.open, Term: s.terms.cur,
+		HideTree: s.hideTree, HideSessions: s.hideSessions, OutlineOpen: !s.hideOutline, ProblemsOpen: !s.hideProblems, TermOpen: s.terms.open, Term: s.terms.cur,
 		Recent: append([]string(nil), s.recent...), Launched: slices.Clone(s.launched), Sessions: s.agents.sessions.Keep(s.rootAbs()),
 		Languages: cloneStringMap(s.restore.languages), Accepted: cloneHistory(s.accepted),
 	}
@@ -389,7 +389,7 @@ func (s *State) applyState(w restore.Workspace, terms bool, fx flatte.Effects[St
 			s.moveTool(id, sideRight)
 		}
 	}
-	s.hideTree, s.hideSessions, s.hideOutline = w.HideTree, w.HideSessions, !w.OutlineOpen
+	s.hideTree, s.hideSessions, s.hideOutline, s.hideProblems = w.HideTree, w.HideSessions, !w.OutlineOpen, !w.ProblemsOpen
 	s.recent = append([]string(nil), w.Recent...)
 	s.launched = slices.Clone(w.Launched)
 	s.accepted = cloneHistory(w.Accepted)

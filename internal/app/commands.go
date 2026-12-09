@@ -60,6 +60,8 @@ const (
 	mNextMatch            = "edit.addNext"
 	mSuggest              = "edit.suggest"
 	mQuickFix             = "edit.quickFix"
+	mNextProblem          = "edit.nextProblem"
+	mPrevProblem          = "edit.prevProblem"
 	mParameterInfo        = "edit.parameterInfo"
 	mQuickDoc             = "edit.quickDoc"
 	mRename               = "edit.rename"
@@ -71,6 +73,7 @@ const (
 	mToggleFiles          = "view.files"
 	mToggleAgents         = "view.agents"
 	mToggleOutline        = "view.outline"
+	mToggleProblems       = "view.problems"
 	mToggleTerm           = "view.terminal"
 	mTerminalFocus        = "view.terminalFocus"
 	mLanguage             = "view.language"
@@ -191,6 +194,9 @@ var commands = []command{
 	{id: mNextMatch, label: "Add Next Occurrence", keys: []string{"alt+j"}},
 	{id: mSuggest, label: "Trigger Suggestion", keys: []string{"ctrl+space"}, scope: inEditor},
 	{id: mQuickFix, label: "Show Quick Fixes", keys: []string{"alt+enter"}, scope: inEditor},
+	// Xcode's ⌘' and ⇧⌘' step through the issues; F2 and ⇧F2 as in IntelliJ.
+	{id: mNextProblem, label: "Next Problem", keys: []string{"cmd+'", "f2"}, scope: inEditor},
+	{id: mPrevProblem, label: "Previous Problem", keys: []string{"cmd+shift+'", "shift+f2"}, scope: inEditor},
 	{id: mParameterInfo, label: "Parameter Info", scope: inEditor},
 	{id: mQuickDoc, label: "Quick Documentation", keys: []string{"f1"}, scope: inEditor},
 	{id: mRename, label: "Rename…", scope: inEditor},
@@ -210,6 +216,7 @@ var commands = []command{
 	{id: mToggleFiles, label: "Files", keys: []string{"cmd+shift+e", "ctrl+alt+e"}},
 	{id: mToggleAgents, label: "Agents", keys: []string{"cmd+alt+b", "ctrl+alt+a"}},
 	{id: mToggleOutline, label: "Outline"},
+	{id: mToggleProblems, label: "Problems", keys: []string{"cmd+shift+m", "alt+shift+m"}},
 	{id: mToggleTerm, label: "Terminal", keys: []string{"cmd+j", "alt+f12"}},
 	{id: mTerminalFocus, label: "Toggle Terminal Focus", keys: []string{"f4", "ctrl+`"}},
 	{id: mPane1, label: "Pane 1", keys: []string{"cmd+1", "alt+1"}},
@@ -366,9 +373,12 @@ var presets = []preset{
 		// the user asked for ⌘+ and ⌘- to zoom the text in every keymap:
 		// folding keeps Penne's ⌥⌘[ and ⌥⌘], and all of it adds ⇧ (free
 		// here, as changes step with ⌃⌥⇧↓ and ⌃⌥⇧↑).
-		mFoldAll:       {"cmd+alt+shift+[", "alt+shift+-"},
-		mUnfoldAll:     {"cmd+alt+shift+]", "alt+shift+="},
-		mToggleOutline: {"cmd+7", "alt+7"}, // the Structure tool window (Alt+7 on Linux)
+		mFoldAll:        {"cmd+alt+shift+[", "alt+shift+-"},
+		mUnfoldAll:      {"cmd+alt+shift+]", "alt+shift+="},
+		mToggleOutline:  {"cmd+7", "alt+7"}, // the Structure tool window (Alt+7 on Linux)
+		mToggleProblems: {"cmd+6", "alt+6"},
+		mNextProblem:    {"f2"},
+		mPrevProblem:    {"shift+f2"},
 	}},
 	// VS Code's macOS keymap: ⌘D adds the next occurrence, F1 is the
 	// palette too, ⌘K M picks the language, ⌘K ⌘S the shortcuts, ⌘K ⌘\
@@ -394,6 +404,8 @@ var presets = []preset{
 		mShowChanges:       {"cmd+shift+d", "alt+d", "ctrl+shift+d"},
 		mNextMatch:         {"cmd+d", "ctrl+d"},
 		mQuickFix:          {"cmd+.", "alt+enter"},
+		mNextProblem:       {"f8"},
+		mPrevProblem:       {"shift+f8"},
 		mFoldAll:           {"cmd+k cmd+0", "ctrl+k ctrl+0"},
 		mUnfoldAll:         {"cmd+k cmd+j", "ctrl+k ctrl+j"},
 	}},

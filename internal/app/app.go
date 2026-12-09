@@ -30,6 +30,7 @@ const (
 	PaneTerminal // the terminal panel; skipped by Tab while it is hidden
 	PaneOutline
 	PaneSearch
+	PaneProblems
 	paneCount
 )
 
@@ -45,6 +46,8 @@ func (p Pane) String() string {
 		return "outline"
 	case PaneSearch:
 		return "search"
+	case PaneProblems:
+		return "problems"
 	case PaneTerminal:
 		return "terminal"
 	}
@@ -191,6 +194,8 @@ type State struct {
 	keyed                  bool // the event being handled is a key: a waiting parse waits on
 	hideOutline            bool
 	hideSearch             bool                // the Find in Files pane is closed
+	hideProblems           bool                // the Problems window is closed
+	problems               problemsState       // the Problems window (problemsview.go)
 	search                 searchState         // the Find in Files pane
 	findWin                findWindow          // the Find window (findwindow.go)
 	foldHover              int                 // 1 + the pane whose gutter the pointer is over; 0: none
@@ -210,7 +215,7 @@ type State struct {
 
 // New returns the state for a workspace rooted at root.
 func New(root string) *State {
-	s := &State{root: root, version: "dev", deps: defaultDeps(), appearance: flatte.AppearanceDark, dirs: map[string]bool{}, scanning: true, files: map[string]*openFile{}, wraps: &wrapCache{}, diffs: map[string]*diffView{}, changes: map[string]*changeList{}, panes: []paneState{{viewID: 1, shown: -1}}, wide: true, hideOutline: true, hideSearch: true}
+	s := &State{root: root, version: "dev", deps: defaultDeps(), appearance: flatte.AppearanceDark, dirs: map[string]bool{}, scanning: true, files: map[string]*openFile{}, wraps: &wrapCache{}, diffs: map[string]*diffView{}, changes: map[string]*changeList{}, panes: []paneState{{viewID: 1, shown: -1}}, wide: true, hideOutline: true, hideSearch: true, hideProblems: true}
 	s.focus.SetCount(int(paneCount))
 	s.resolveKeys()
 	s.syncKeymapChoice()
@@ -628,6 +633,7 @@ func (s *State) adoptLayout(rects map[string]layout.Rect, points map[string]layo
 	s.adoptTerms(rects, points)
 	s.adoptTabs(rects, points)
 	s.measureOutline()
+	s.measureProblems()
 	s.search.lines = s.measureList(len(s.search.shown()), idSearchView, idSearchContent)
 }
 
@@ -858,6 +864,9 @@ func (s *State) key(k flatte.KeyEvent, fx flatte.Effects[State]) {
 		}
 	}
 	if s.focused() == PaneOutline && s.outlineKey(k, fx) {
+		return
+	}
+	if s.focused() == PaneProblems && s.problemsKey(k, fx) {
 		return
 	}
 	switch {

@@ -51,6 +51,7 @@ type Workspace struct {
 	Window                 *Sizes `json:"window,omitempty"`
 	HideTree, HideSessions bool   `json:",omitempty"`
 	OutlineOpen            bool   `json:",omitempty"`
+	ProblemsOpen           bool   `json:",omitempty"`
 	// Sides are the side panes moved to the other side: "left" or
 	// "right", by tool ID ("files", "agents").
 	Sides    map[string]string `json:"sides,omitempty"`

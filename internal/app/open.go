@@ -262,6 +262,7 @@ func (s *State) switchWorkspace(root, open string, fx flatte.Effects[State]) {
 	quickGeneration := s.quick.generation + 1
 	s.find, s.quick = findState{}, quickOpen{generation: quickGeneration}
 	s.branches = branchesState{}
+	s.problems = problemsState{hide: s.problems.hide, currentOnly: s.problems.currentOnly} // the filters stay
 	s.closeLanguage()
 	s.active, s.seenCursor, s.seenFile = "", "", ""
 	s.reloadCleanAfterCheck = false

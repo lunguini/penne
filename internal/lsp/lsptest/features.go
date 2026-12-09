@@ -5,6 +5,7 @@ import (
 
 	"go.lsp.dev/jsonrpc2"
 	"go.lsp.dev/protocol"
+	"go.lsp.dev/uri"
 )
 
 // Features are the fake's answers to workspace symbols, call and type
@@ -117,4 +118,18 @@ func (h *handler) InlayHint(ctx context.Context, params *protocol.InlayHintParam
 		return nil, jsonrpc2.ErrMethodNotFound
 	}
 	return h.s.InlayHints(ctx, params)
+}
+
+// Publish publishes diagnostics for document u to every session's client,
+// as a server does for a file the client never opened.
+func (s *Server) Publish(ctx context.Context, u string, items []protocol.Diagnostic) error {
+	s.mu.Lock()
+	sessions := append([]*session(nil), s.sessions...)
+	s.mu.Unlock()
+	for _, sess := range sessions {
+		if err := sess.client.PublishDiagnostics(ctx, &protocol.PublishDiagnosticsParams{URI: uri.URI(u), Diagnostics: items}); err != nil {
+			return err
+		}
+	}
+	return nil
 }

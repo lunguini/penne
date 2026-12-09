@@ -10,6 +10,7 @@ import (
 	"github.com/lunguini/flatte"
 
 	"github.com/lunguini/penne/internal/buffer"
+	"github.com/lunguini/penne/internal/lsp"
 	"github.com/lunguini/penne/internal/term"
 	"github.com/lunguini/penne/internal/vcs"
 	"github.com/lunguini/penne/internal/workspace"
@@ -128,6 +129,7 @@ type place struct {
 	line, col int
 	end       int    // the column a selection from col runs to, on line (0: none)
 	anchor    string // a Markdown heading to go to instead, as a "#anchor" link names it
+	utf16     bool   // col counts UTF-16 units, as a server does, not bytes
 }
 
 // openAt shows p in a preview tab, at its position, as a jump: Go Back
@@ -181,6 +183,9 @@ func (s *State) jump(f *openFile) {
 	at := buffer.Pos{Line: min(p.line, f.doc.Lines()) - 1}
 	if text := f.doc.Line(at.Line); p.col > 1 {
 		at.Col = min(p.col-1, len(text))
+		if p.utf16 {
+			at.Col = lsp.ByteColumn(text, uint32(p.col-1))
+		}
 		for at.Col > 0 && at.Col < len(text) && text[at.Col]&0xC0 == 0x80 {
 			at.Col-- // within a character
 		}

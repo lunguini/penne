@@ -6,6 +6,7 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/lunguini/flatte/flatui/kit"
 	"github.com/lunguini/flatte/flatui/layout"
 	"github.com/lunguini/flatte/theme"
 
@@ -32,14 +33,15 @@ type diagnostic struct {
 // order. They move with edits to the lines after them and stay on the lines
 // edited until the server publishes again, so typing does not blink them.
 type diagnostics struct {
-	items   []diagnostic
-	version int32
+	items    []diagnostic
+	version  int32
+	answered bool // the server has published for the file at least once
 }
 
 // set shows items as computed for text at version, in the text's columns.
 func (d *diagnostics) set(items []lsp.Diagnostic, text buffer.Text, version int32) {
 	d.items = d.items[:0]
-	d.version = version
+	d.version, d.answered = version, true
 	for _, item := range items {
 		line := int(item.Range.Start.Line)
 		if line >= text.Lines() {
@@ -133,11 +135,13 @@ var severities = []struct {
 	severity lsp.Severity
 	color    layout.TextColor
 	noun     string
+	icon     layout.IconName // its mark beside a count or a row
+	tone     kit.Tone        // a count's badge
 }{
-	{lsp.SeverityError, layout.ColorDanger, "error"},
-	{lsp.SeverityWarning, layout.ColorWarning, "warning"},
-	{lsp.SeverityInformation, layout.ColorInfo, "note"},
-	{lsp.SeverityHint, layout.ColorSecondary, "hint"},
+	{lsp.SeverityError, layout.ColorDanger, "error", layout.IconError, kit.ToneDanger},
+	{lsp.SeverityWarning, layout.ColorWarning, "warning", layout.IconWarning, kit.ToneWarning},
+	{lsp.SeverityInformation, layout.ColorInfo, "note", layout.IconInfo, kit.ToneInfo},
+	{lsp.SeverityHint, layout.ColorSecondary, "hint", layout.IconCircle, kit.ToneNeutral},
 }
 
 // severityAt is severity's row of the table (a hint's for one the protocol
@@ -161,12 +165,23 @@ func severityInk(p *theme.Palette, severity lsp.Severity) color.Color {
 	return layout.TextColorOf(p, layout.TextStyle{Color: severityColor(severity)})
 }
 
-// problemsCount is "no problems", "1 error", "2 errors, 1 warning"…
-func problemsCount(items []diagnostic) string {
+// severityCounts is how many items there are of each severity, in the
+// severities table's order.
+func severityCounts(items []diagnostic) []int {
 	counts := make([]int, len(severities))
 	for _, item := range items {
 		counts[severityAt(item.severity)]++
 	}
+	return counts
+}
+
+// problemsCount is "no problems", "1 error", "2 errors, 1 warning"…
+func problemsCount(items []diagnostic) string {
+	return countsText(severityCounts(items))
+}
+
+// countsText says counts (severityCounts) in words.
+func countsText(counts []int) string {
 	var parts []string
 	for i, n := range counts {
 		if n > 0 {

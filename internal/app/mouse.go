@@ -51,7 +51,7 @@ func (s *State) mouse(m flatte.MouseEvent, fx flatte.Effects[State]) {
 	if s.mouseTreeFind(m, fx) {
 		return
 	}
-	if s.outlineClick(m, fx) {
+	if s.outlineClick(m, fx) || s.problemsClick(m, fx) {
 		return
 	}
 	if s.mouseSplitter(m, fx) {
@@ -63,7 +63,7 @@ func (s *State) mouse(m flatte.MouseEvent, fx flatte.Effects[State]) {
 	if s.mouseActions(m, fx) || s.mouseTab(m, fx) || s.mouseSettings(m, fx) || s.mousePanelClick(m, fx) {
 		return
 	}
-	if s.mouseChangesScroll(m) || s.mouseAgentsScroll(m) || s.mouseOutlineScroll(m) || s.mouseSearchScroll(m) {
+	if s.mouseChangesScroll(m) || s.mouseAgentsScroll(m) || s.mouseOutlineScroll(m) || s.mouseProblemsScroll(m) || s.mouseSearchScroll(m) {
 		return
 	}
 	if m.Button == flatte.MouseLeft && s.findMouse(m, fx) {
@@ -242,7 +242,7 @@ func (s *State) mouseChrome(m flatte.MouseEvent, fx flatte.Effects[State]) bool 
 }
 
 func (s *State) mouseActions(m flatte.MouseEvent, fx flatte.Effects[State]) bool {
-	return m.Button == flatte.MouseLeft && (s.liveToggle(m) || s.toolClick(m, fx) || s.agentChangesClick(m.Target, fx) || s.agentClick(m, fx) || s.welcomeClick(m.Target, fx))
+	return m.Button == flatte.MouseLeft && (s.liveToggle(m) || s.problemsWidgetClick(m) || s.toolClick(m, fx) || s.agentChangesClick(m.Target, fx) || s.agentClick(m, fx) || s.welcomeClick(m.Target, fx))
 }
 
 func (s *State) mousePanelClick(m flatte.MouseEvent, fx flatte.Effects[State]) bool {
