@@ -45,7 +45,7 @@ func (s *State) mouse(m flatte.MouseEvent, fx flatte.Effects[State]) {
 	if s.mousePrelude(m, fx) {
 		return
 	}
-	if s.searchClick(m, fx) || s.commitMouse(m, fx) {
+	if s.searchClick(m, fx) || s.commitMouse(m, fx) || s.blameMouse(m, fx) {
 		return
 	}
 	if m.Button == flatte.MouseLeft && m.Action == flatte.MousePress && s.statusGitClick(m.Target, fx) {
@@ -66,7 +66,7 @@ func (s *State) mouse(m flatte.MouseEvent, fx flatte.Effects[State]) {
 	if s.mouseActions(m, fx) || s.mouseTab(m, fx) || s.mouseSettings(m, fx) || s.mousePanelClick(m, fx) {
 		return
 	}
-	if s.mouseChangesScroll(m) || s.mouseAgentsScroll(m) || s.mouseOutlineScroll(m) || s.mouseProblemsScroll(m) || s.mouseSearchScroll(m) {
+	if s.mouseChangesScroll(m) || s.mouseHistoryScroll(m) || s.mouseAgentsScroll(m) || s.mouseOutlineScroll(m) || s.mouseProblemsScroll(m) || s.mouseSearchScroll(m) {
 		return
 	}
 	if m.Button == flatte.MouseLeft && s.findMouse(m, fx) {
@@ -131,6 +131,7 @@ func (s *State) releaseMouseHolds(m flatte.MouseEvent, fx flatte.Effects[State])
 }
 
 func (s *State) mouseMotion(m flatte.MouseEvent, fx flatte.Effects[State]) {
+	s.blameMouse(m, fx)
 	s.terminalHover(m)
 	s.hoverFoldGutter(m)
 	// An open overlay owns pointer motion; an existing drag remains held.
@@ -251,5 +252,5 @@ func (s *State) mouseActions(m flatte.MouseEvent, fx flatte.Effects[State]) bool
 }
 
 func (s *State) mousePanelClick(m flatte.MouseEvent, fx flatte.Effects[State]) bool {
-	return m.Button == flatte.MouseLeft && (s.diskClick(m.Target, fx) || s.stageBarClick(m.Target, fx) || s.diffClick(m.Target) || s.changesClick(m.Target, fx))
+	return m.Button == flatte.MouseLeft && (s.diskClick(m.Target, fx) || s.stageBarClick(m.Target, fx) || s.historyClick(m.Target, fx) || s.diffClick(m.Target) || s.changesClick(m.Target, fx))
 }

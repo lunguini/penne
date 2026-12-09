@@ -233,11 +233,12 @@ func (s *State) loadDiff(path, rev string, fx flatte.Effects[State]) {
 			var base vcs.Base
 			var err error
 			file := filepath.Join(dir, filepath.FromSlash(rel))
-			switch rev {
-			case diskRev:
+			from, to, pair := revPair(rev)
+			switch {
+			case rev == diskRev:
 				base, err = diskBase(root, path)
-			case stagedRev:
-				base, err = vcs.Show(ctx, file, "HEAD")
+			case pair:
+				base, err = vcs.Show(ctx, file, from)
 			default:
 				base, err = vcs.Show(ctx, file, rev)
 			}
@@ -245,8 +246,8 @@ func (s *State) loadDiff(path, rev string, fx flatte.Effects[State]) {
 				return l, err
 			}
 			l.base, l.origin = base, originIn(ctx, root, path)
-			if rev == stagedRev { // the right side is what is staged
-				l.disk, err = indexSide(ctx, file, path, lang)
+			if pair { // the right side is a revision too: what is staged, a commit
+				l.disk, err = revSide(ctx, file, path, lang, to)
 			} else {
 				l.disk, err = readDiffDisk(root, path, lang)
 			}
@@ -301,7 +302,7 @@ func (s *State) reloadDiffDisk(key string, dv *diffView, lang string, fx flatte.
 func (s *State) checkDiffDisks(fx flatte.Effects[State]) {
 	root := s.root
 	for key, dv := range s.diffs {
-		if dv.loading || dv.diskLook || !dv.diskVer.Known() || dv.rev == stagedRev {
+		if _, _, pair := revPair(dv.rev); pair || dv.loading || dv.diskLook || !dv.diskVer.Known() {
 			continue
 		}
 		if f := s.files[dv.path]; f != nil && f.ready() {
@@ -418,23 +419,23 @@ func endingChange(left, right workspace.Endings) string {
 	return strings.Join(changes, "; ")
 }
 
-// indexSide is a file as staged, as a diff's right side: gone when the
-// index has no such file (its deletion is staged).
-func indexSide(ctx context.Context, file, path, lang string) (diffDisk, error) {
-	staged, err := vcs.Show(ctx, file, indexRev)
+// revSide is a file at rev, as a diff's right side: gone when rev has no
+// such file (deleted there, or a deletion staged).
+func revSide(ctx context.Context, file, path, lang, rev string) (diffDisk, error) {
+	at, err := vcs.Show(ctx, file, rev)
 	if err != nil {
 		return diffDisk{}, err
 	}
-	if staged.New {
+	if at.New {
 		return diffDisk{gone: true}, nil
 	}
-	return diffDisk{lines: staged.Lines, colors: firstColors(path, staged.Lines, lang), endings: staged.Endings}, nil
+	return diffDisk{lines: at.Lines, colors: firstColors(path, at.Lines, lang), endings: at.Endings}, nil
 }
 
 // diffSourceOf is the buffer dv's right side comes from, and its version;
-// nil when it is the disk or what is staged.
+// nil when it is the disk or a revision.
 func (s *State) diffSourceOf(dv *diffView) (*openFile, uint64) {
-	if dv.rev == stagedRev {
+	if _, _, pair := revPair(dv.rev); pair {
 		return nil, 0
 	}
 	return s.diffSource(dv.path)

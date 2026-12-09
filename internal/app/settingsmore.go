@@ -31,6 +31,7 @@ const (
 	keyInlayHints    = "editor.inlayHints"
 	keyShowIgnored   = "files.showIgnored"
 	keyGitColors     = "files.gitColors"
+	keyLineBlame     = "files.lineBlame"
 	keyHidePattern   = "files.hide"    // a pattern's Remove: key:index
 	keyHideAdd       = "files.hideAdd" // the pattern to add
 	addSuffix        = ".add"          // a field's Add button: key + suffix
@@ -196,6 +197,8 @@ func (s *State) moreSettings() (lead, rest []settingDef) {
 			control: func() layout.Node { return settingInputAction(add, keyHideAdd, addSuffix, "Add") }},
 		settingDef{key: keyGitColors, group: "files", section: "Git", name: "Git status colors", about: "Changed files' names in their change's color. Off: the letter after a name still says it.",
 			control: func() layout.Node { return switchOf(keyGitColors, !fc.NoGitColors) }, changed: fc.NoGitColors, reset: func() { fc.NoGitColors = false }},
+		settingDef{key: keyLineBlame, group: "files", section: "Git", name: "Current line blame", about: "The caret's line ends with who changed it last, when, and the commit's subject.",
+			control: func() layout.Node { return switchOf(keyLineBlame, fc.LineBlame) }, changed: fc.LineBlame, reset: func() { fc.LineBlame = false }},
 		settingDef{key: keyTermCursor, group: "terminal", section: "Cursor", name: "Cursor style", about: "The terminal cursor's shape.",
 			control: func() layout.Node { return s.choiceOf(keyTermCursor) }, changed: tm.Cursor != "", reset: func() { tm.Cursor = "" }},
 		settingDef{key: keyTermBlink, group: "terminal", section: "Cursor", name: "Blinking cursor", about: "The terminal cursor blinks (window).",

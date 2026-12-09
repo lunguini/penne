@@ -227,6 +227,7 @@ func (v paneView) codeLines(p *theme.Palette, withCarets bool) (string, []float6
 		if _, folded := f.doc.FoldAt(i); folded {
 			text += muted.Render(" ⋯") // the fold's hidden lines
 		}
+		text += v.lineBlameHint(i, p)
 		if scale := v.lineScale(i); scale != 1 {
 			for len(scales) < len(out) {
 				scales = append(scales, 1)

@@ -201,13 +201,16 @@ type State struct {
 	problems               problemsState // the Problems window (problemsview.go)
 	hideCommit             bool          // the Commit pane is closed
 	commit                 commitState
-	search                 searchState         // the Find in Files pane
-	findWin                findWindow          // the Find window (findwindow.go)
-	foldHover              int                 // 1 + the pane whose gutter the pointer is over; 0: none
-	toolSides              map[string]toolSide // side panes the user moved, by tool ID
-	railDrag               railDrag            // a side bar button held
-	wide                   bool                // the frame is wide enough for the sessions pane
-	frameW, frameH         int                 // the frame, in cells (columns and lines)
+	blameHover             blameHover              // the commit under the pointer in an annotate gutter
+	commitMessages         map[string]string       // whole commit messages read for blame's hover, by hash
+	histories              map[string]*historyList // history tabs, by key
+	search                 searchState             // the Find in Files pane
+	findWin                findWindow              // the Find window (findwindow.go)
+	foldHover              int                     // 1 + the pane whose gutter the pointer is over; 0: none
+	toolSides              map[string]toolSide     // side panes the user moved, by tool ID
+	railDrag               railDrag                // a side bar button held
+	wide                   bool                    // the frame is wide enough for the sessions pane
+	frameW, frameH         int                     // the frame, in cells (columns and lines)
 	sizes                  sizes
 	sizeDrag               sizeDrag
 	restore                restoring              // the workspace's state, kept and put back
@@ -478,6 +481,7 @@ func Handle(s *State, ev flatte.Event, fx flatte.Effects[State]) {
 	defer s.syncMarkdown(fx, false)                             // rendered Markdown follows its text after pane loads
 	defer s.followTouches()                                     // Files marks the selected agent's files as they change
 	defer s.syncLanguage(fx)                                    // the language servers' documents follow the tabs and their text
+	defer s.syncBlame(fx)                                       // blame is asked for the files that show it
 	defer s.loadPanes(fx)                                       // every pane's file loads, however it came to show
 	defer s.syncOutline(fx)                                     // the outline uses the file's symbols
 	defer s.followCompletion(fx)                                // the suggestions follow the word typed, or close
@@ -848,7 +852,7 @@ func (s *State) key(k flatte.KeyEvent, fx flatte.Effects[State]) {
 	// The editor takes keys first: Tab types a tab there. Escape steps back:
 	// extra cursors, then the selection, then focus to the files.
 	if s.focused() == PaneEditor {
-		if s.settingsKey(k, fx) || s.editorShortcut(k, fx) || s.diffKey(k) || s.changesKey(k, fx) {
+		if s.settingsKey(k, fx) || s.editorShortcut(k, fx) || s.diffKey(k) || s.changesKey(k, fx) || s.historyKeyEvent(k, fx) {
 			return
 		}
 		if s.findShown() && s.find.focused && s.findKeyEvent(k, fx) {

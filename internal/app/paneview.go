@@ -194,6 +194,8 @@ func (v paneView) editorPane(g bool, p *theme.Palette) layout.Node {
 		content = v.diffBody(v.shownDiff(), p)
 	case v.shownChanges() != nil:
 		content = v.changesPage(v.shownChanges(), g, p)
+	case v.shownHistory() != nil:
+		content = s.historyPageAt(v, v.shownHistory(), g)
 	case f.loading:
 		content = note("Loading…")
 	case f.err != nil:
@@ -242,6 +244,9 @@ func (v paneView) editorPane(g bool, p *theme.Palette) layout.Node {
 	var body layout.Node = layout.Col{
 		NodeBase: layout.NodeBase{ID: v.id(idEditorBody), W: layout.Grow(1), H: layout.Grow(1)},
 		Children: []layout.Node{content},
+	}
+	if blame := v.blameColumn(p, g); blame != nil && v.shownDiff() == nil {
+		body = layout.Row{NodeBase: layout.NodeBase{W: layout.Grow(1), H: layout.Grow(1)}, Children: []layout.Node{blame, body}}
 	}
 	dv := v.shownDiff()
 	code := f.ready()

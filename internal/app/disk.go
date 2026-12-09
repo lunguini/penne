@@ -5,6 +5,7 @@ import (
 	"errors"
 	"io/fs"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/lunguini/flatte"
@@ -31,10 +32,30 @@ const (
 	diskRev = ":disk"
 	// indexRev compares the working copy with what is staged (git's
 	// ":0:path"): the changes a commit would leave out. stagedRev compares
-	// what is staged with HEAD: the changes it would take.
+	// what is staged with HEAD: the changes it would take. A revision
+	// "a..b" (revPair) compares a with b, neither the working copy.
 	indexRev  = ":0"
-	stagedRev = ":staged"
+	stagedRev = "HEAD.." + indexRev
 )
+
+// revPair is a diff's two revisions when its right side is one too
+// ("a..b"), not the working copy.
+func revPair(rev string) (base, right string, ok bool) {
+	base, right, ok = strings.Cut(rev, "..")
+	return base, right, ok && base != "" && right != ""
+}
+
+// commitRev compares a commit with its first parent.
+func commitRev(hash string) string { return hash + "^.." + hash }
+
+// commitOf is the commit a commitRev compares, "" for another revision.
+func commitOf(rev string) string {
+	from, to, ok := revPair(rev)
+	if !ok || from != to+"^" {
+		return ""
+	}
+	return to
+}
 
 // diskChange is a file's other version on disk. blocked: a save found it,
 // and did not write.

@@ -687,6 +687,7 @@ func TestDesignReviewSnapshots(t *testing.T) {
 			return d.State()
 		}},
 		{"commit", commitSnapshot},
+		{"blame", blameSnapshot},
 	}
 	for _, surface := range surfaces {
 		for theme, th := range map[string]window.Theme{"dark": window.Dark(), "light": window.Light()} {

@@ -112,6 +112,12 @@ func (s *State) diffBarLabel(dv *diffView, p *theme.Palette) layout.Node {
 		what = "HEAD ↔ Deleted (staged)"
 	case dv.rev == stagedRev:
 		what = "HEAD ↔ Staged"
+	case commitOf(dv.rev) != "" && dv.base.New:
+		what = "Added in " + shortRev(commitOf(dv.rev))
+	case commitOf(dv.rev) != "" && dv.gone:
+		what = "Deleted in " + shortRev(commitOf(dv.rev))
+	case commitOf(dv.rev) != "":
+		what = "Changes in " + shortRev(commitOf(dv.rev))
 	case dv.rev == diskRev:
 		what = "On disk ↔ This version"
 	case dv.base.New && dv.rev == "HEAD":

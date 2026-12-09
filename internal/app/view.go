@@ -124,6 +124,7 @@ func View(s *State, ctx flatte.RenderContext) flatte.Frame {
 	}
 	if s.activeOverlay() == overlayNone {
 		kids = append(kids, s.diagnosticPopover(ctx.Width, g)...)
+		kids = append(kids, s.blamePopover(ctx.Width, g)...)
 	}
 	kids = append(kids, s.completionView(ctx.Width, g)...)
 	kids = append(kids, s.quickFixView(g)...)

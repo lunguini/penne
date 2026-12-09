@@ -115,6 +115,9 @@ const (
 	mPush                 = "git.push"
 	mPull                 = "git.pull"
 	mFetch                = "git.fetch"
+	mAnnotate             = "view.annotate"
+	mFileHistory          = "git.history"
+	mSelectionHistory     = "git.historySelection"
 	mQuit                 = "app.quit"
 	mReportIssue          = "help.reportIssue"
 	mPane1                = "view.pane1"
@@ -236,6 +239,7 @@ var commands = []command{
 	{id: mZoomOut, label: "Zoom Out", keys: []string{"cmd+-", "alt+-", "ctrl+shift+-"}},
 	{id: mZoomReset, label: "Actual Size", keys: []string{"cmd+0", "ctrl+0"}},
 	{id: mBranches, label: "Branches…"},
+	{id: mAnnotate, label: "Annotate with Git Blame", scope: inEditor},
 	{id: mNextTab, label: "Next Tab", keys: []string{"cmd+shift+]", "ctrl+pagedown", "ctrl+tab"}},
 	{id: mPrevTab, label: "Previous Tab", keys: []string{"cmd+shift+[", "ctrl+pageup", "ctrl+shift+tab"}},
 	{id: mSplit, label: "Split Right", keys: []string{`cmd+\`, `ctrl+\`}},
@@ -253,6 +257,8 @@ var commands = []command{
 	{id: mPush, label: "Push…", keys: []string{"cmd+alt+shift+k", "alt+shift+u"}},
 	{id: mPull, label: "Pull"},
 	{id: mFetch, label: "Fetch"},
+	{id: mFileHistory, label: "Show History"},
+	{id: mSelectionHistory, label: "Show History for Selection"},
 
 	{id: mNewAgent, label: "New Agent Session", keys: []string{"cmd+alt+n", "ctrl+alt+n"}},
 	{id: mRenameAgent, label: "Rename Session…"},

@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"errors"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -182,7 +183,7 @@ func (s *State) loadWork(fx flatte.Effects[State]) {
 			if s.root != root {
 				return
 			}
-			c.noRepo = err == vcs.ErrNoRepo //nolint:errorlint // vcs returns it as is
+			c.noRepo = errors.Is(err, vcs.ErrNoRepo)
 			if err != nil && !c.noRepo {
 				c.err = err.Error()
 				return
@@ -359,6 +360,7 @@ func (s *State) commitNow(push bool, fx flatte.Effects[State]) {
 			s.loadCommitHistory(fx)
 			s.loadBranches(fx)
 			s.reloadDiffBases(c.work.Top, fx)
+			s.reblame(c.work.Top, fx)
 			s.refreshChanges(c.work.Top, fx)
 			if push {
 				s.branchPush(fx)
@@ -795,7 +797,9 @@ func (s *State) gitItems() []flatte.MenuItem {
 	commit := item(mCommit)
 	commit.Checked = s.commitShown()
 	branches := item(mBranches)
-	return []flatte.MenuItem{commit, {Separator: true}, item(mPush), item(mPull), item(mFetch), {Separator: true}, branches}
+	items := []flatte.MenuItem{commit, {Separator: true}, item(mPush), item(mPull), item(mFetch), {Separator: true}}
+	items = append(items, s.gitFileItems()...)
+	return append(items, flatte.MenuItem{Separator: true}, branches)
 }
 
 // Layout IDs of the status bar's git parts.

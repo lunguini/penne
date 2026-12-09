@@ -10,6 +10,9 @@ type Files struct {
 	HideIgnored bool `json:"hideIgnored,omitempty"`
 	// NoGitColors keeps changed files' names in their usual color.
 	NoGitColors bool `json:"noGitColors,omitempty"`
+	// LineBlame ends the caret's line with who last changed it, when and
+	// why (git blame).
+	LineBlame bool `json:"lineBlame,omitempty"`
 }
 
 // Values of the settings that are a choice.

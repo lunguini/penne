@@ -627,6 +627,8 @@ func switchField(c *config.Settings, key string) *bool {
 		return &c.Files.HideIgnored
 	case keyGitColors:
 		return &c.Files.NoGitColors
+	case keyLineBlame:
+		return &c.Files.LineBlame
 	case keyTermBlink:
 		return &c.Terminal.SteadyCursor
 	}

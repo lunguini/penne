@@ -181,7 +181,7 @@ func (s *State) codeMenuAt(v paneView, press flatte.MouseEvent) []flatte.MenuIte
 		sep, item(mGoToDefinition), item(mFindUsages),
 		{Label: "Refactor", Items: s.refactorItems(), Disabled: !s.hasServer()},
 		sep, s.softWrapItem(),
-		sep, changes, copyPath, sep,
+		sep, changes, {Label: "Git", Items: s.gitFileItems()}, copyPath, sep,
 	}, links...), s.splitItemsAt(v.file.path, false)...)
 }
 

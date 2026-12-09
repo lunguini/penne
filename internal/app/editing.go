@@ -53,6 +53,7 @@ type openFile struct {
 	diagnostics   diagnostics    // for lspVersion's text
 	tokens        semanticTokens // as the server answered for the visible lines
 	inlays        inlayHints     // the server's inlay hints for the lines it was asked about (inlay.go)
+	blame         fileBlame      // who last changed each line (blame.go)
 }
 
 // ready reports a file that loaded and can be edited (false for no file:
@@ -313,6 +314,7 @@ func (s *State) afterFileEdit(f *openFile, e editor.Edit, fx flatte.Effects[Stat
 	f.tokens.edit(e)      // what the server said moves with the lines
 	f.diagnostics.edit(e) // and stays on the edited lines until it says anew
 	f.inlays.edit(e, f.doc.Text())
+	f.blame.edit(e, f.doc.Text())
 	s.shiftNavigation(f.path, e)
 	f.editedStructure(e)
 	spliceLive(f, e)
@@ -434,6 +436,7 @@ func (s *State) saveFileAs(f *openFile, typing bool, fx flatte.Effects[State]) {
 				f.ver, f.disk = saved.Version, nil
 				s.languageSaved(f)
 				s.problemsSaved(f, fx)
+				s.reblameFile(f, fx)                        // its blame is asked again, now that git can name its lines
 				s.loadGitStatus(fx)                         // its color in the tree, now rather than at the next look
 				s.settingsFileSaved(onDisk(root, path), fx) // the settings file applies at once
 				if f.path == path {                         // else renamed since, its target too

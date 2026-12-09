@@ -99,6 +99,7 @@ func (s *State) dropFile(path string, fx flatte.Effects[State]) {
 	if isPage(path) {
 		s.dropDiff(path, fx)
 		s.dropChanges(path)
+		s.dropHistory(path)
 		return
 	}
 	if f, ok := s.files[path]; ok && f.ready() && f.doc.Dirty() || s.tabbed(path) {
@@ -377,7 +378,7 @@ func (s *State) tabIcon(t paneTab) layout.IconName {
 	switch {
 	case t.path == settingsTab:
 		return layout.IconGear
-	case strings.HasPrefix(t.path, diffPrefix), strings.HasPrefix(t.path, changesPrefix):
+	case strings.HasPrefix(t.path, diffPrefix), strings.HasPrefix(t.path, changesPrefix), strings.HasPrefix(t.path, historyPrefix):
 		return layout.IconBranch // its changes in version control; a magnifier is Find in Files
 	}
 	return fileIcon(t.path)
@@ -516,10 +517,16 @@ func (s *State) tabNameAt(path string, tabs []paneTab) string {
 		case stagedRev:
 			return baseName(p) + " (staged)"
 		}
+		if c := commitOf(rev); c != "" {
+			return baseName(p) + " @ " + shortRev(c)
+		}
 		if from := s.originName(p); from != "" {
 			return baseName(p) + " (changes) · " + from
 		}
 		return baseName(p) + " (changes)"
+	}
+	if key, ok := historyOf(path); ok {
+		return historyName(key)
 	}
 	if key, ok := changesOf(path); ok {
 		dir, session, _ := strings.Cut(key, "\x00")

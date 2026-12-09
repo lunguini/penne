@@ -1,0 +1,81 @@
+package vcs
+
+import (
+	"context"
+	"errors"
+	"path/filepath"
+	"testing"
+)
+
+func TestBlameText(t *testing.T) {
+	t.Parallel()
+	dir, run := branchRepo(t) // a.txt "base\n", committed as "base"
+	branchWrite(t, dir, "a.txt", "base\nsecond\n")
+	run("commit", "-qam", "Add a second line\n\nWith a body.")
+	b, err := BlameText(context.Background(), filepath.Join(dir, "a.txt"), []byte("base\nsecond\nunsaved\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(b.Lines) != 3 {
+		t.Fatalf("lines %v", b.Lines)
+	}
+	first, second, third := b.Commits[b.Lines[0]], b.Commits[b.Lines[1]], b.Commits[b.Lines[2]]
+	if first.Summary != "base" || second.Summary != "Add a second line" || first.Author != "Penne Test" || first.Email != "penne@example.test" {
+		t.Fatalf("commits %+v %+v", first, second)
+	}
+	if !third.Uncommitted() || first.Uncommitted() || second.When.IsZero() {
+		t.Fatalf("third %+v", third)
+	}
+	msg, err := Message(context.Background(), dir, second.Hash)
+	if err != nil || msg != "Add a second line\n\nWith a body." {
+		t.Fatalf("Message = %q, %v", msg, err)
+	}
+
+	// A file git does not track is all the working copy's.
+	branchWrite(t, dir, "new.txt", "x\ny\n")
+	b, err = BlameText(context.Background(), filepath.Join(dir, "new.txt"), []byte("x\ny\n"))
+	if err != nil || len(b.Lines) != 2 || !b.Commits[b.Lines[1]].Uncommitted() {
+		t.Fatalf("untracked blame %+v, %v", b, err)
+	}
+	if _, err := BlameText(context.Background(), filepath.Join(t.TempDir(), "x.txt"), nil); !errors.Is(err, ErrNoRepo) {
+		t.Fatalf("outside a repository: %v", err)
+	}
+}
+
+func TestHistory(t *testing.T) {
+	t.Parallel()
+	dir, run := branchRepo(t)
+	branchWrite(t, dir, "a.txt", "base\nsecond\n")
+	run("commit", "-qam", "second")
+	branchWrite(t, dir, "b.txt", "other\n")
+	run("add", "b.txt")
+	run("commit", "-qm", "other file")
+	branchWrite(t, dir, "a.txt", "BASE\nsecond\n")
+	run("commit", "-qam", "first line")
+	file := filepath.Join(dir, "a.txt")
+	all, err := History(context.Background(), file, 0, 0, 50)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := summaries(all); got != "first line, second, base" {
+		t.Fatalf("history %s", got)
+	}
+	lines, err := History(context.Background(), file, 2, 2, 50)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := summaries(lines); got != "second" {
+		t.Fatalf("line 2's history %s", got)
+	}
+}
+
+func summaries(cs []CommitInfo) string {
+	out := ""
+	for i, c := range cs {
+		if i > 0 {
+			out += ", "
+		}
+		out += c.Summary
+	}
+	return out
+}

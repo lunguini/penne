@@ -156,6 +156,7 @@ func Menus(s *State) []flatte.Menu {
 	settings.Role = flatte.MenuRoleSettings
 	branches := item(mBranches)
 	branches.Disabled = s.branches.info.Top == ""
+	annotate := s.annotateItem()
 	items := map[string][]flatte.MenuItem{
 		menuFilePrefix: {
 			item(mOpen), item(mOpenFolder), item(mAddFolder),
@@ -187,7 +188,7 @@ func Menus(s *State) []flatte.Menu {
 		},
 		menuNavigatePrefix: {edit(mCallHierarchy), edit(mTypeHierarchy)},
 		menuRefactorPrefix: s.refactorItems(),
-		menuViewPrefix:     append([]flatte.MenuItem{files, agents, outline, problems, item(mRunLinters), termItem, sep, item(mZoomIn), item(mZoomOut), item(mZoomReset), sep, language, softWrap, mdPreview, branches, sep, nextTab, prevTab, sep}, splits...),
+		menuViewPrefix:     append([]flatte.MenuItem{files, agents, outline, problems, item(mRunLinters), termItem, sep, item(mZoomIn), item(mZoomOut), item(mZoomReset), sep, language, softWrap, mdPreview, annotate, branches, sep, nextTab, prevTab, sep}, splits...),
 		menuReviewPrefix:   {item(mChangedFiles), changes, sep, semanticDiff, sep, nextChange, prevChange},
 		menuGitPrefix:      s.gitItems(),
 		menuAgentsPrefix:   append([]flatte.MenuItem{item(mNewAgent), rename, sep}, agentItems...),
@@ -504,6 +505,10 @@ func (s *State) menu(id string, fx flatte.Effects[State]) {
 		s.openBranches(fx)
 	case mCommit:
 		toggleCommit(s, fx)
+	case mAnnotate:
+		s.toggleAnnotate()
+	case mFileHistory, mSelectionHistory:
+		s.showHistory(id == mSelectionHistory, fx)
 	case mPush:
 		s.branchPush(fx)
 	case mPull:

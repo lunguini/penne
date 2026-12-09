@@ -160,6 +160,7 @@ func (s *State) branchTick(fx flatte.Effects[State]) {
 				s.loadBranches(fx)
 			}
 			if moved { // committed, reset or checked out outside Penne
+				s.reblame(dir, fx)
 				s.reloadDiffBases(dir, fx)
 				s.refreshChanges(dir, fx)
 			}
