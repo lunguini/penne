@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -577,4 +578,121 @@ func TestProblemsPullWhenServerReady(t *testing.T) {
 	d.State().hideProblems = false
 	openMain(t, d)
 	waitFor(t, d, "the ask", func(*State) bool { return len(fake.Messages(protocol.MethodWorkspaceDiagnostic)) == 1 })
+}
+
+// A long list of rows of one to three lines (and a source line or not)
+// scrolls exactly: the selection always whole in view, pages by the view's
+// height, the wheel moves by lines, and the content is the rows' height.
+func TestProblemsListScrollsRowsOfManyHeights(t *testing.T) {
+	t.Parallel()
+	d := launch(t, navigationFixture(t))
+	d.Resize(160, 40)
+	s := d.State()
+	messages := []string{"short", "a message that takes two lines here", strings.Repeat("a long message that wraps ", 6)}
+	for f := range 8 {
+		var items []lsp.Diagnostic
+		for i := range 7 {
+			item := lsp.Diagnostic{Range: lsp.Range{Start: lsp.Position{Line: uint32(i)}}, Severity: lsp.SeverityWarning, Message: fmt.Sprintf("%d %s", i, messages[(f+i)%3])}
+			if i%2 == 0 {
+				item.Source = "vet"
+			}
+			items = append(items, item)
+		}
+		s.problems.found(fmt.Sprintf("pkg%d/file.go", f), "test", items)
+	}
+	s.hideProblems = false
+	s.focus.Select(int(PaneProblems))
+	d.Settle()
+	frameText(d.Frame())
+	rows := s.problemRows()
+	if len(rows) != 64 {
+		t.Fatalf("%d rows", len(rows))
+	}
+
+	// exact checks what was drawn against the heights the list keeps: each
+	// row's, the content's, and that the selection is whole in view.
+	exact := func(what string) {
+		t.Helper()
+		frameText(d.Frame()) // a frame and its layout
+		frame := frameLayout(d)
+		view, content := frame.Rects[idProblemsView], frame.Rects[idProblemsContent]
+		lines := s.problemLines(rows)
+		if got, want := float64(content.H), lines.total(len(rows)); got != want {
+			t.Fatalf("%s: content %v lines, rows %v", what, got, want)
+		}
+		drawn := 0
+		for i := range rows {
+			r, ok := frame.Rects[problemsRowPrefix+strconv.Itoa(i)]
+			if !ok {
+				continue
+			}
+			drawn++
+			if _, h := lines.rowSpan(i); float64(r.H) != h {
+				t.Fatalf("%s: row %d drawn %d lines, kept %v", what, i, r.H, h)
+			}
+		}
+		if drawn == 0 {
+			t.Fatalf("%s: no row drawn", what)
+		}
+		i := problemRowIndex(rows, s.problems.sel)
+		r, ok := frame.Rects[problemsRowPrefix+strconv.Itoa(i)]
+		if !ok || r.Y < view.Y || r.Y+r.H > view.Y+view.H {
+			t.Fatalf("%s: row %d at %+v, view %+v:\n%s", what, i, r, view, frameText(d.Frame()))
+		}
+	}
+	s.problems.sel = rows[0].key
+	exact("the start")
+	for step := range len(rows) - 1 {
+		d.Send(key(flatte.KeyDown))
+		exact(fmt.Sprintf("down %d", step+1))
+	}
+	d.Send(key(flatte.KeyHome))
+	exact("Home")
+	if s.problems.scroll.at != 0 {
+		t.Fatalf("Home left the list at %v", s.problems.scroll.at)
+	}
+	for range 3 {
+		before := problemRowIndex(rows, s.problems.sel)
+		d.Send(key(flatte.KeyPageDown))
+		exact("PageDown")
+		after := problemRowIndex(rows, s.problems.sel)
+		lines := s.problemLines(rows)
+		from, h := lines.rowSpan(before)
+		to, _ := lines.rowSpan(after)
+		if to-from > lines.view || to-from < lines.view-h-4 {
+			t.Fatalf("PageDown moved %v lines (row %d to %d), the view is %v", to-from, before, after, lines.view)
+		}
+	}
+	d.Send(key(flatte.KeyEnd))
+	exact("End")
+	kinds := map[float64]bool{}
+	for _, h := range s.problems.heights {
+		kinds[h] = true
+	}
+	if len(kinds) < 4 { // a file's row, and problems of 1 to 3 lines with or without a source
+		t.Fatalf("the rows are not of many heights: %v", kinds)
+	}
+	d.Send(key(flatte.KeyPageUp))
+	exact("PageUp")
+
+	// The wheel moves the list by lines, never past its end.
+	d.Send(key(flatte.KeyHome))
+	exact("Home again")
+	view := frameLayout(d).Rects[idProblemsView]
+	for range 5 {
+		at := s.problems.scroll.at
+		d.Send(flatte.MouseEvent{X: view.X + 2, Y: view.Y + 2, Button: flatte.MouseWheelDown, Action: flatte.MousePress})
+		d.Settle()
+		if s.problems.scroll.at <= at {
+			t.Fatalf("the wheel did not move the list: %v", s.problems.scroll.at)
+		}
+	}
+	for range 200 {
+		d.Send(flatte.MouseEvent{X: view.X + 2, Y: view.Y + 2, Button: flatte.MouseWheelDown, Action: flatte.MousePress})
+	}
+	d.Settle()
+	frameText(d.Frame())
+	if end := s.problemLines(rows).total(len(rows)) - float64(view.H); s.problems.scroll.at != end {
+		t.Fatalf("the wheel stopped at %v, the end is %v", s.problems.scroll.at, end)
+	}
 }

@@ -258,7 +258,12 @@ func (s *State) outlinePane(frameW int, g bool) layout.Node {
 // listLines is a long scrolled list's height and a row's, in lines, as
 // Handle recorded them from the last LayoutEvent (measureList): a view
 // draws the rows in view by them (window), never reading the last frame.
-type listLines struct{ view, row float64 }
+// A list whose rows differ in height also has each row's (sized; see
+// listheights.go), and its methods there place, page and reveal by them.
+type listLines struct {
+	view, row float64
+	sized     rowHeights
+}
 
 // measureList is the height of the list laid out as viewID, with n rows
 // in contentID, and a row's: called from adoptLayout.

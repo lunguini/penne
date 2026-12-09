@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"fmt"
+	"maps"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -55,6 +56,10 @@ type problemsState struct {
 	linting     map[string]bool     // linters running, by name
 	lintAgain   map[string]bool     // and asked to run again once they land
 	gen         uint64              // counts changes to elsewhere
+	keys        []string            // the rows lines sizes, as last measured
+	heights     map[string]float64  // each row's height in lines, as drawn at heightsAt's width
+	heightsAt   int                 // the list's width in columns when they were drawn
+	reveal      bool                // the selection is to be shown whole once it is measured
 	memo        *problemsMemo       // projectProblems as of the last Handle
 }
 
@@ -332,12 +337,12 @@ func (s *State) problemsPane(frameW int, g bool) layout.Node {
 	case len(rows) == 0:
 		kids = []layout.Node{inset(note("No problems match the filters."))}
 	}
-	first, end, per := s.problems.lines.window(len(rows), s.problems.scroll.at)
-	kids = append(kids, s.listSpacer(first, per))
+	first, end, above, below := s.problemLines(rows).spans(len(rows), s.problems.scroll.at)
+	kids = append(kids, s.spacerLines(above))
 	for i, row := range rows[first:end] {
 		kids = append(kids, s.problemRowNode(row, first+i, focused, g))
 	}
-	kids = append(kids, s.listSpacer(len(rows)-end, per))
+	kids = append(kids, s.spacerLines(below))
 	content := layout.Col{NodeBase: layout.NodeBase{ID: idProblemsContent, W: layout.Grow(1)}, Children: kids}
 	view := s.scrolled(layout.Scroll{NodeBase: layout.NodeBase{ID: idProblemsView, W: layout.Grow(1), H: layout.Grow(1), PanePadding: true}, Child: content}, s.problems.scroll)
 	return layout.Col{NodeBase: layout.NodeBase{ID: idProblemsPane, W: layout.Fixed(s.treeWidth(frameW)), H: layout.Grow(1), Box: s.paneBox()}, Children: []layout.Node{
@@ -470,8 +475,8 @@ func (s *State) selectProblemRow(rows []problemRow, i int, fx flatte.Effects[Sta
 		return
 	}
 	s.problems.sel = rows[i].key
-	view, content := s.glideLines(idProblemsView, idProblemsContent)
-	s.problems.scroll.at = revealRow(s.problems.scroll.at, i, len(rows), view, content, s.line <= 0)
+	s.problems.reveal = true // again once the row is drawn and measured
+	s.problems.scroll.at = s.problemLines(rows).reveal(s.problems.scroll.at, i, s.line <= 0)
 	s.askProblemFixes(rows[i], fx)
 }
 
@@ -515,9 +520,9 @@ func (s *State) problemsKey(k flatte.KeyEvent, fx flatte.Effects[State]) bool {
 	case k.Key == flatte.KeyDown || isRune(k, 'j'):
 		i++
 	case k.Key == flatte.KeyPageUp:
-		i -= s.problems.lines.page()
+		i = s.problemLines(rows).pageFrom(i, len(rows), -1)
 	case k.Key == flatte.KeyPageDown:
-		i += s.problems.lines.page()
+		i = s.problemLines(rows).pageFrom(i, len(rows), 1)
 	case k.Key == flatte.KeyHome:
 		i = 0
 	case k.Key == flatte.KeyEnd:
@@ -625,9 +630,103 @@ func (s *State) mouseProblemsScroll(m flatte.MouseEvent) bool {
 // measureProblems records the list's height and a row's from the last
 // layout, for the rows in view (adoptLayout).
 func (s *State) measureProblems() {
-	if !s.hideProblems {
-		s.problems.lines = s.measureList(len(s.problemRows()), idProblemsView, idProblemsContent)
+	if s.hideProblems {
+		return
 	}
+	p := &s.problems
+	rows := s.problemRows()
+	old, oldKeys := p.lines, p.keys
+	view, _ := s.glideLines(idProblemsView, idProblemsContent)
+	width := s.rects[idProblemsView].W
+	if p.heightsAt != width {
+		p.heights, p.heightsAt = map[string]float64{}, width // rewrapped: measure again
+	}
+	// The rows drawn give their own heights; the others are estimated
+	// until they are.
+	shown := make(map[string]bool, len(rows))
+	for i, row := range rows {
+		shown[row.key] = true
+		if h, ok := s.rowLines(problemsRowPrefix + strconv.Itoa(i)); ok && i < len(oldKeys) && oldKeys[i] == row.key {
+			p.heights[row.key] = h
+		}
+	}
+	maps.DeleteFunc(p.heights, func(key string, _ float64) bool { return !shown[key] }) // rows gone or filtered out
+	keys := make([]string, len(rows))
+	for i, row := range rows {
+		keys[i] = row.key
+	}
+	p.lines.view = view
+	lines := s.problemLines(rows)
+	// What showed at the view's top stays there as estimates turn into
+	// measures above it.
+	at := p.scroll.at
+	if len(oldKeys) > 0 && old.varied() {
+		top := old.rowAt(len(oldKeys), at)
+		rowTop, _ := old.rowSpan(top)
+		if j := slices.Index(keys, oldKeys[top]); j >= 0 {
+			newTop, _ := lines.rowSpan(j)
+			at = newTop + at - rowTop
+		}
+	}
+	p.lines, p.keys = lines, keys
+	p.scroll.at = clampScrollOffset(at, p.lines.total(len(rows))-view)
+	if p.reveal {
+		if i := problemRowIndex(rows, p.sel); i >= 0 {
+			p.scroll.at = p.lines.reveal(p.scroll.at, i, s.line <= 0)
+			_, measured := p.heights[p.sel]
+			p.reveal = !measured // until its own height is known
+		} else {
+			p.reveal = false
+		}
+	}
+}
+
+// problemLines is the list's rows placed by their heights: as drawn at
+// the list's width, else estimated (estimateProblemRow).
+func (s *State) problemLines(rows []problemRow) listLines {
+	p := &s.problems
+	heights := make([]float64, len(rows))
+	for i, row := range rows {
+		if h, ok := p.heights[row.key]; ok {
+			heights[i] = h
+		} else {
+			heights[i] = s.estimateProblemRow(row, p.heightsAt)
+		}
+	}
+	return listLines{view: p.lines.view, row: 1, sized: sizeRows(heights)}
+}
+
+// rowLines is the height in lines of the row laid out as id, when it was.
+func (s *State) rowLines(id string) (float64, bool) {
+	if r, ok := s.pointRects[id]; ok && s.line > 0 {
+		return r.H / s.line, true
+	}
+	r, ok := s.rects[id]
+	return float64(r.H), ok && r.H > 0
+}
+
+// estimateProblemRow is a row's height in lines before it is drawn: a
+// file's one row; a problem's message wrapped to the view's width (cols
+// columns, about a column a character), at most problemMessageLines, and
+// its source's line.
+func (s *State) estimateProblemRow(row problemRow, cols int) float64 {
+	pad := 0.0
+	if s.line > 0 {
+		pad = 8 / s.line // the half row above and below the text
+	}
+	if row.file {
+		if s.line > 0 {
+			return 24 / s.line // a row's height
+		}
+		return 1
+	}
+	room := max(cols-14, 8) // less the inset, the mark and the place
+	n := (utf8.RuneCountInString(row.problem.message) + room - 1) / room
+	lines := float64(min(max(n, 1), problemMessageLines))
+	if strings.TrimSpace(row.problem.source+row.problem.code) != "" {
+		lines++
+	}
+	return lines + pad
 }
 
 // problemFixes is the quick fixes the server offers for the selected

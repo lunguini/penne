@@ -322,7 +322,14 @@ func revealRow(scroll float64, i, n int, viewH, contentH float64, whole bool) fl
 	if contentH > float64(n) {
 		per = contentH / float64(n)
 	}
-	top, bottom := float64(i)*per, float64(i+1)*per
+	return revealSpan(scroll, float64(i)*per, float64(i+1)*per, viewH, whole)
+}
+
+// revealSpan is the scroll offset that shows lines top to bottom in a
+// view viewH tall, moving as little as it can (its bottom, when it is
+// taller than the view). In whole lines the top rounds down and the bottom
+// up.
+func revealSpan(scroll, top, bottom, viewH float64, whole bool) float64 {
 	if whole {
 		top, bottom = math.Floor(top), math.Ceil(bottom)
 	}
