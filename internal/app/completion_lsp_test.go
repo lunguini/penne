@@ -72,6 +72,12 @@ func TestServerCompletionConvertsTheServersItems(t *testing.T) {
 			stops: []tabStop{{n: 1, from: 5, to: 10}, {n: 0, from: 11, to: 11}}},
 		{label: "Graph", kind: kindType, edit: textEdit{from: word, to: cursor, text: "Graph"}},
 	}}
+	for i := range list.items {
+		if list.items[i].resolve == nil {
+			t.Fatalf("item %d does not resolve", i)
+		}
+		list.items[i].resolve = nil // compared apart: TestCompletionSidePanelResolves
+	}
 	if !reflect.DeepEqual(list, want) {
 		t.Fatalf("list =\n%+v\nwant\n%+v", list, want)
 	}

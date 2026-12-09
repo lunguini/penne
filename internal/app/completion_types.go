@@ -42,13 +42,26 @@ type textEdit struct {
 type completionItem struct {
 	label  string // shown in the list
 	detail string // a short signature or type, after the label
-	doc    string // documentation, plain text, for the side panel
+	doc    string // documentation, for the side panel
+	md     bool   // doc is Markdown (else plain text)
 	kind   completionKind
 	filter string // the text typed letters are matched against ("": label)
 	sort   string // the source's order when matches tie ("": label)
 	edit   textEdit
 	extra  []textEdit
 	stops  []tabStop // a snippet's tab stops in edit.text (snippet.go)
+
+	preselect bool // the source says to select it (ranked first of its kind of match)
+	local     int  // where a word was seen: localScope, localFile, localElsewhere (completion_rank.go)
+	// resolve fills in the detail and documentation the source left out
+	// (a server's completionItem/resolve), off the loop; nil: nothing to.
+	resolve func(context.Context) (completionInfo, error)
+}
+
+// completionInfo is what resolving an item gives its side panel.
+type completionInfo struct {
+	detail, doc string
+	md          bool
 }
 
 // completionRequest is what a source is asked: the file as a snapshot,

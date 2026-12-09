@@ -56,10 +56,7 @@ func replaceLineRanges(d *editor.View, replacements []editor.Replacement) editor
 func (s *State) indentLines(d *editor.View, outdent bool) editor.Edit {
 	lines := selectedLines(d)
 	width := s.tabStops().Width()
-	unit := "\t"
-	if s.settings.cfg.Editor.SpacesForTab {
-		unit = strings.Repeat(" ", width)
-	}
+	unit := s.indentUnits().setting
 	replacements := make([]editor.Replacement, 0, len(lines))
 	for _, lineNo := range lines {
 		line := d.Line(lineNo)

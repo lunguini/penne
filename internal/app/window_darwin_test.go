@@ -509,7 +509,8 @@ func TestDesignReviewSnapshots(t *testing.T) {
 			cur := f.doc.Cursor()
 			s.completion = completion{open: true, path: f.path, pane: s.pane, seq: 1, start: buffer.Pos{Line: cur.Line, Col: cur.Col - 2}, asked: cur, prefix: "Pr"}
 			items := []completionItem{
-				{label: "Println", detail: "func(a ...any) (n int, err error)", kind: kindFunction},
+				{label: "Println", detail: "func fmt.Println(a ...any) (n int, err error)", kind: kindFunction, md: true,
+					doc: "Println formats using the default formats for its operands and writes to standard output. Spaces are always added between operands and a newline is appended.\n\nIt returns the number of bytes written and any write error encountered.\n\n```go\nfmt.Println(\"hello\", 42)\n```"},
 				{label: "Printf", detail: "func(format string, a ...any) (n int, err error)", kind: kindFunction},
 				{label: "Print", detail: "func(a ...any) (n int, err error)", kind: kindFunction,
 					doc: "Print formats using the default formats for its operands and writes to standard output. Spaces are added between operands when neither is a string."},
@@ -517,7 +518,26 @@ func TestDesignReviewSnapshots(t *testing.T) {
 				{label: "Stringer", detail: "interface", kind: kindType},
 				{label: "printer", kind: kindText},
 			}
-			s.completionAnswered(1, completionList{items: items}, nil)
+			snapshotCompletion(t, s, completionList{items: items})
+			return s
+		}},
+		{"postfix-completion", func(t *testing.T) *State {
+			root := copyFixture(t)
+			src := "package main\n\nimport \"os\"\n\nfunc clean(p string) error {\n\tos.Remove(p).e\n\treturn nil\n}\n"
+			if err := os.WriteFile(filepath.Join(root, "cmd/demo/main.go"), []byte(src), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			s := testScannedState(t, root, "cmd/demo/main.go")
+			s.focus.Select(int(PaneEditor))
+			f := s.currentFile()
+			f.doc.SetCursor(buffer.Pos{Line: 5, Col: len(f.doc.Line(5))}, false)
+			cur := f.doc.Cursor()
+			s.completion = completion{open: true, path: f.path, pane: s.pane, seq: 1, start: buffer.Pos{Line: cur.Line, Col: cur.Col - 1}, asked: cur, prefix: "e"}
+			l, err := askSources(t.Context(), []completionSource{s.postfixSource(f.openFile)}, completionRequest{path: f.path, lang: f.lang, text: f.doc.Text(), pos: cur})
+			if err != nil || len(l.items) == 0 {
+				t.Fatalf("no postfix items: %v", err)
+			}
+			snapshotCompletion(t, s, l)
 			return s
 		}},
 		{"markdown-link-completion", func(t *testing.T) *State {
@@ -547,7 +567,7 @@ func TestDesignReviewSnapshots(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			s.completionAnswered(1, l, nil)
+			snapshotCompletion(t, s, l)
 			return s
 		}},
 		{"snippet", func(t *testing.T) *State {
@@ -626,5 +646,18 @@ func TestDesignReviewSnapshots(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+// snapshotCompletion lands l as the popup's answer, ranked by the word
+// asked for, with the selected item's side panel ready.
+func snapshotCompletion(t *testing.T, s *State, l completionList) {
+	c := &s.completion
+	c.ranking = noRanking
+	s.completionAnswered(c.seq, completionAnswer{list: l, word: c.prefix, hits: rankCompletion(l.items, c.prefix, nil)}, nil, flatte.Effects[State]{})
+	if c.cursor < len(c.hits) {
+		item := c.hits[c.cursor].Index
+		c.panel = completionPanelOf(t.Context(), c.items[item])
+		c.panel.item, c.panel.ready = item, true
 	}
 }

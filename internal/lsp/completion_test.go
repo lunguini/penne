@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"reflect"
+	"slices"
 	"testing"
 
 	"go.lsp.dev/protocol"
@@ -52,7 +53,7 @@ func TestCompletionRequestAndCapabilities(t *testing.T) {
 	}
 	// The fake's default item has no edit: its label replaces the word.
 	want := CompletionItem{Label: "Greeting", Kind: protocol.CompletionItemKindConstant, Detail: "untyped string", Edit: TextEdit{Range: Range{Start: at, End: at}, NewText: "Greeting"}}
-	if list.Incomplete || len(list.Items) != 1 || !reflect.DeepEqual(list.Items[0], want) {
+	if list.Incomplete || len(list.Items) != 1 || !reflect.DeepEqual(plain(list).Items[0], want) {
 		t.Fatalf("list = %+v", list)
 	}
 
@@ -94,14 +95,14 @@ func TestCompletionListDecoding(t *testing.T) {
 	want := CompletionList{Incomplete: true, Items: []CompletionItem{
 		{
 			Label: "Println", Kind: protocol.CompletionItemKindFunction, Detail: "func(a ...any) (n int, err error)",
-			Documentation: "Println formats *using* defaults.", FilterText: "Println", SortText: "00000",
+			Documentation: "Println formats *using* defaults.", DocMarkdown: true, FilterText: "Println", SortText: "00000",
 			Edit:  TextEdit{Range: Range{Start: word, End: at}, NewText: "Println"},
 			Extra: []TextEdit{{Range: Range{Start: Position{Character: 9}, End: Position{Character: 9}}, NewText: "\n\nimport \"fmt\""}},
 		},
 		{Label: "Printf", Kind: protocol.CompletionItemKindFunction, Documentation: "Printf formats.", Edit: TextEdit{Range: Range{Start: word, End: at}, NewText: "Printf(${1:format})"}, Snippet: true},
 		{Label: "Sprint", Edit: TextEdit{Range: Range{Start: word, End: at}, NewText: "Sprint"}},
 	}}
-	if !reflect.DeepEqual(list, want) {
+	if !reflect.DeepEqual(plain(list), want) {
 		t.Fatalf("list =\n%+v\nwant\n%+v", list, want)
 	}
 }
@@ -135,7 +136,7 @@ func TestCompletionItemArrayAndListDefaults(t *testing.T) {
 	}
 	wordRange := Range{Start: word, End: at}
 	want := CompletionList{Items: []CompletionItem{{Label: "alpha", Edit: TextEdit{Range: wordRange, NewText: "alpha"}}, {Label: "beta", Edit: TextEdit{Range: wordRange, NewText: "beta()"}}}}
-	if !reflect.DeepEqual(list, want) {
+	if !reflect.DeepEqual(plain(list), want) {
 		t.Fatalf("array list = %+v", list)
 	}
 
@@ -149,7 +150,7 @@ func TestCompletionItemArrayAndListDefaults(t *testing.T) {
 		{Label: "gamma", Edit: TextEdit{Range: defaultRange, NewText: "gamma($0)"}, Snippet: true},
 		{Label: "delta", Edit: TextEdit{Range: defaultRange, NewText: "delta"}},
 	}}
-	if !reflect.DeepEqual(list, want) {
+	if !reflect.DeepEqual(plain(list), want) {
 		t.Fatalf("defaults list = %+v", list)
 	}
 }
@@ -215,5 +216,73 @@ func TestTextPositions(t *testing.T) {
 	}
 	if got := TextPos(text, Position{Line: 5}); got != (buffer.Pos{Line: 1, Col: len("名")}) {
 		t.Fatalf("TextPos past the text = %+v", got)
+	}
+}
+
+// plain is l without the items as the server sent them, which only
+// resolving reads.
+func plain(l CompletionList) CompletionList {
+	l.Items = slices.Clone(l.Items)
+	for i := range l.Items {
+		l.Items[i].raw = nil
+	}
+	return l
+}
+
+func TestResolveCompletionFillsInDetailAndDocumentation(t *testing.T) {
+	t.Parallel()
+	fake := lsptest.New()
+	fake.Completion = func(context.Context, *protocol.CompletionParams) (protocol.CompletionResult, error) {
+		return &protocol.CompletionList{Items: []protocol.CompletionItem{{Label: "Println", Preselect: protocol.NewOptional(true), Data: protocol.LSPAny(`"p1"`)}}}, nil
+	}
+	fake.ResolveCompletion = func(_ context.Context, item *protocol.CompletionItem) (*protocol.CompletionItem, error) {
+		if string(item.Data) != `"p1"` {
+			return nil, errors.New("resolved without its data")
+		}
+		out := *item
+		out.Detail = protocol.NewOptional("func(a ...any)")
+		out.Documentation = &protocol.MarkupContent{Kind: protocol.MarkupKindMarkdown, Value: "Println *prints*."}
+		out.TextEdit = &protocol.TextEdit{NewText: "ignored"}
+		return &out, nil
+	}
+	service, fileURI := completing(t, fake)
+	at := Position{Line: 1, Character: 14}
+	list, err := service.Completion(context.Background(), CompletionQuery{URI: fileURI, Version: 1, At: at, WordStart: at})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(list.Items) != 1 || !list.Items[0].Preselect {
+		t.Fatalf("items = %+v", list.Items)
+	}
+	got, err := service.ResolveCompletion(context.Background(), list.Items[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Detail != "func(a ...any)" || got.Documentation != "Println *prints*." || !got.DocMarkdown || got.Edit != list.Items[0].Edit {
+		t.Fatalf("resolved = %+v", got)
+	}
+
+	// An item Penne made, not the server: as it is, nothing asked.
+	mine := CompletionItem{Label: "mine"}
+	if got, err := service.ResolveCompletion(context.Background(), mine); err != nil || !reflect.DeepEqual(got, mine) {
+		t.Fatalf("own item resolved = %+v, %v", got, err)
+	}
+}
+
+func TestResolveCompletionWithoutTheCapability(t *testing.T) {
+	t.Parallel()
+	fake := lsptest.New()
+	service, fileURI := completing(t, fake)
+	at := Position{Line: 1, Character: 14}
+	list, err := service.Completion(context.Background(), CompletionQuery{URI: fileURI, Version: 1, At: at, WordStart: at})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := service.ResolveCompletion(context.Background(), list.Items[0])
+	if err != nil || !reflect.DeepEqual(plain(CompletionList{Items: []CompletionItem{got}}), plain(list)) {
+		t.Fatalf("resolved without the capability = %+v, %v", got, err)
+	}
+	if n := len(fake.Messages("completionItem/resolve")); n != 0 {
+		t.Fatalf("asked to resolve %d times", n)
 	}
 }

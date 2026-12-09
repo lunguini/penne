@@ -42,6 +42,7 @@ type client struct {
 	incremental                  bool     // it takes incremental didChange (else whole documents)
 	completion                   bool     // the server offers completion
 	triggers                     []string // the characters it says start a completion
+	resolvesCompletion           bool     // it fills in items' details on completionItem/resolve
 	definition                   bool     // the server offers textDocument/definition
 	implementation               bool     // the server offers textDocument/implementation
 	references                   bool     // the server offers textDocument/references
@@ -175,6 +176,7 @@ func (c *client) readCapabilities(cs protocol.ServerCapabilities) {
 	c.readCodeActionCapabilities(cs)
 	if p := cs.CompletionProvider; p != nil {
 		c.completion, c.triggers = true, append([]string(nil), p.TriggerCharacters...)
+		c.resolvesCompletion = p.ResolveProvider != nil && *p.ResolveProvider
 	}
 	c.definition = served(cs.DefinitionProvider)
 	c.implementation = served(cs.ImplementationProvider)

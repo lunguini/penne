@@ -52,6 +52,9 @@ type Server struct {
 	// "Greeting", with no edit of its own). ctx ends when the client
 	// cancels the request.
 	Completion func(ctx context.Context, params *protocol.CompletionParams) (protocol.CompletionResult, error)
+	// ResolveCompletion, set, makes it resolve completion items
+	// (completionItem/resolve) with what it answers.
+	ResolveCompletion func(ctx context.Context, item *protocol.CompletionItem) (*protocol.CompletionItem, error)
 	// CodeActions answers a code-action request; set, the server offers
 	// code actions (nil: it offers none). Resolve, set, makes it resolve
 	// them; ExecuteCommand runs a command, with the session's client to
@@ -241,6 +244,9 @@ func (h *handler) Initialize(_ context.Context, params *protocol.InitializeParam
 	var completion *protocol.CompletionOptions
 	if h.s.Completes {
 		completion = &protocol.CompletionOptions{TriggerCharacters: h.s.CompletionTriggers}
+		if h.s.ResolveCompletion != nil {
+			completion.ResolveProvider = boolPointer(true)
+		}
 	}
 	var actions protocol.CodeActionProvider
 	if h.s.CodeActions != nil {
@@ -330,6 +336,14 @@ func (h *handler) Completion(ctx context.Context, params *protocol.CompletionPar
 	}
 	detail := protocol.NewOptional("untyped string")
 	return &protocol.CompletionList{Items: []protocol.CompletionItem{{Label: "Greeting", Kind: protocol.CompletionItemKindConstant, Detail: detail}}}, nil
+}
+
+func (h *handler) CompletionResolve(ctx context.Context, item *protocol.CompletionItem) (*protocol.CompletionItem, error) {
+	h.s.record("completionItem/resolve", mustMarshal(item))
+	if h.s.ResolveCompletion == nil {
+		return nil, jsonrpc2.ErrMethodNotFound
+	}
+	return h.s.ResolveCompletion(ctx, item)
 }
 
 func (h *handler) CodeAction(ctx context.Context, params *protocol.CodeActionParams) ([]protocol.CommandOrCodeAction, error) {

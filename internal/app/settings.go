@@ -135,6 +135,11 @@ type settingsState struct {
 	// order (resolveKeys too): what a first stroke may begin.
 	sequences []commandSequence
 	keyErr    string
+	// templates is every language's live templates, the built-in ones
+	// with the settings' over them, and templateErr the first the file
+	// wrote wrong ("" none); both made by resolveTemplates alone.
+	templates   map[string][]codeTemplate
+	templateErr string
 	// recording is the shortcut being recorded: a command's id, or
 	// keyShortcutFind for the search; "" when none. conflict is the chord
 	// just recorded that another command has too, and that command.
@@ -330,6 +335,9 @@ func (s *State) loadSettings(fx flatte.Effects[State]) {
 			if st := s.settings.keyErr; err == nil && st != "" {
 				s.notice = "A shortcut in the settings file is not a chord (" + st + ")"
 			}
+			if st := s.settings.templateErr; err == nil && st != "" {
+				s.notice = "A template in the settings file is left out (" + st + ")"
+			}
 			if !s.restore.started { // after the settings: restored terminals use the shell set
 				s.restore.started = true
 				s.startRestore(true, fx)
@@ -353,6 +361,7 @@ func (s *State) applySettings(c config.Settings) {
 	st.cmd.InsertText(c.Agents.Command)
 	st.resetSize()
 	s.resolveKeys()
+	st.resolveTemplates()
 	s.syncKeymapChoice()
 	s.syncThemeChoice()
 	if c.Editor.SoftWrap != wrap {

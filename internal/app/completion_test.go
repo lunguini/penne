@@ -216,7 +216,7 @@ func TestSuggestDropsStaleAnswers(t *testing.T) {
 		t.Fatalf("suggested %v", got)
 	}
 	// And the fold itself drops an older request's answer.
-	s.completionAnswered(seq, completionList{items: []completionItem{{label: "stale"}}}, nil)
+	s.completionAnswered(seq, completionAnswer{list: completionList{items: []completionItem{{label: "stale"}}}}, nil, flatte.Effects[State]{})
 	if slices.Contains(suggested(s), "stale") {
 		t.Fatal("an older answer was taken")
 	}
@@ -231,7 +231,7 @@ func TestSuggestTimeoutLetsNextLetterAskAgain(t *testing.T) {
 	c.items, c.hits = nil, nil
 	c.seq++
 	seq := c.seq
-	s.completionAnswered(seq, completionList{}, context.DeadlineExceeded)
+	s.completionAnswered(seq, completionAnswer{}, context.DeadlineExceeded, flatte.Effects[State]{})
 
 	typeText(d, "i")
 	d.Settle()
@@ -272,14 +272,14 @@ func TestWordsSourceKinds(t *testing.T) {
 	t.Parallel()
 	text := buffer.FromString("alpha beta\nalp")
 	req := completionRequest{text: text, pos: buffer.Pos{Line: 1, Col: 3}, manual: true}
-	l, err := completeWords(context.Background(), req, nil, nil)
+	l, err := completeWords(context.Background(), req, nil, nil, nil)
 	if err != nil || len(l.items) != 1 || l.items[0].label != "alpha" || l.items[0].kind != kindText ||
 		l.items[0].edit != (textEdit{from: buffer.Pos{Line: 1}, to: req.pos, text: "alpha"}) {
 		t.Fatalf("%+v %v", l, err)
 	}
 	other := buffer.FromString("alpine")
 	defs := []indexedSymbolFile{{symbols: []symbols.Symbol{{Name: "alphaFunc", Kind: symbols.KindFunction}, {Name: "alpha", Kind: symbols.KindStruct}}}}
-	l, _ = completeWords(context.Background(), req, []buffer.Text{other}, defs)
+	l, _ = completeWords(context.Background(), req, []buffer.Text{other}, defs, nil)
 	var got []string
 	for _, it := range l.items {
 		got = append(got, it.label+":"+strconv.Itoa(int(it.kind)))
@@ -293,7 +293,7 @@ func TestWordsSourceKinds(t *testing.T) {
 	for i := range completionCap + 5 {
 		many.WriteString("w" + strconv.Itoa(i) + "x ")
 	}
-	l, _ = completeWords(context.Background(), completionRequest{text: buffer.FromString(many.String() + "\nw"), pos: buffer.Pos{Line: 1, Col: 1}}, nil, nil)
+	l, _ = completeWords(context.Background(), completionRequest{text: buffer.FromString(many.String() + "\nw"), pos: buffer.Pos{Line: 1, Col: 1}}, nil, nil, nil)
 	if !l.incomplete || len(l.items) != completionCap {
 		t.Fatalf("incomplete %v with %d items", l.incomplete, len(l.items))
 	}

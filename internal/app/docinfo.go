@@ -212,7 +212,7 @@ func (s *State) docInfoView(g bool) []layout.Node {
 		body = []layout.Node{signatureLine(signature, d.help.ActiveParameter)}
 		content = utf8.RuneCountInString(signature.Label)
 		if doc := d.docs[active]; len(doc.doc.Blocks) > 0 {
-			body = append(body, layout.Rule{Hairline: true}, s.docBlocks(doc.doc, g))
+			body = append(body, layout.Rule{Hairline: true}, s.docBlocks(doc.doc, g, idInfoDoc))
 			content = max(content, doc.width)
 		}
 		if len(d.help.Signatures) > 1 {
@@ -220,7 +220,7 @@ func (s *State) docInfoView(g bool) []layout.Node {
 		}
 	default:
 		header = infoHeader(d.kind, "")
-		body = []layout.Node{s.docBlocks(d.docs[0].doc, g)}
+		body = []layout.Node{s.docBlocks(d.docs[0].doc, g, idInfoDoc)}
 		content = d.docs[0].width
 	}
 	// Its border and inset, within the code view: the panel's left edge
@@ -249,10 +249,10 @@ func infoHeader(kind docInfoKind, count string) []layout.Node {
 }
 
 // docBlocks is documentation drawn as the Markdown pages draw it, in the
-// panel's inset.
-func (s *State) docBlocks(doc markdown.Doc, g bool) layout.Node {
+// panel's inset; id prefixes its blocks' IDs.
+func (s *State) docBlocks(doc markdown.Doc, g bool, id string) layout.Node {
 	p := s.termPalette()
-	o := markdown.Options{Graphical: g, Palette: &p, LinePoints: s.line, ID: idInfoDoc}
+	o := markdown.Options{Graphical: g, Palette: &p, LinePoints: s.line, ID: id}
 	if th := s.settings.frameTheme(g); th != nil {
 		o.MonoFont = th.MonoFont
 	}

@@ -36,7 +36,7 @@ func (s *State) serverCompletion(f *openFile) (completionSource, bool) {
 		if err != nil {
 			return completionList{}, err
 		}
-		return serverCompletionList(list, req.text), nil
+		return serverCompletionList(service, list, req.text), nil
 	}, true
 }
 
@@ -84,8 +84,9 @@ func completionWordStart(text buffer.Text, pos buffer.Pos) buffer.Pos {
 }
 
 // serverCompletionList converts a server's answer to the contract's items,
-// its UTF-16 positions to byte columns of text (the request's snapshot).
-func serverCompletionList(list lsp.CompletionList, text buffer.Text) completionList {
+// its UTF-16 positions to byte columns of text (the request's snapshot);
+// an item's details resolve through service.
+func serverCompletionList(service *lsp.Service, list lsp.CompletionList, text buffer.Text) completionList {
 	out := completionList{incomplete: list.Incomplete, items: make([]completionItem, 0, len(list.Items))}
 	for _, item := range list.Items {
 		edit := serverTextEdit(item.Edit, text)
@@ -98,15 +99,21 @@ func serverCompletionList(list lsp.CompletionList, text buffer.Text) completionL
 			extra = append(extra, serverTextEdit(e, text))
 		}
 		out.items = append(out.items, completionItem{
-			label:  item.Label,
-			detail: item.Detail,
-			doc:    item.Documentation,
-			kind:   serverCompletionKind(item.Kind),
-			filter: item.FilterText,
-			sort:   item.SortText,
-			edit:   edit,
-			extra:  extra,
-			stops:  stops,
+			label:     item.Label,
+			detail:    item.Detail,
+			doc:       item.Documentation,
+			md:        item.DocMarkdown,
+			kind:      serverCompletionKind(item.Kind),
+			filter:    item.FilterText,
+			sort:      item.SortText,
+			edit:      edit,
+			extra:     extra,
+			stops:     stops,
+			preselect: item.Preselect,
+			resolve: func(ctx context.Context) (completionInfo, error) {
+				r, err := service.ResolveCompletion(ctx, item)
+				return completionInfo{detail: r.Detail, doc: r.Documentation, md: r.DocMarkdown}, err
+			},
 		})
 	}
 	return out

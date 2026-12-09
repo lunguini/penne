@@ -66,6 +66,9 @@ type Workspace struct {
 	// Launched is what the launcher ran or opened besides files (its
 	// entries' keys), most recent first, repeats kept: how often counts.
 	Launched []string `json:"launched,omitempty"`
+	// Accepted is the completion suggestions chosen (their labels), by
+	// language, most recent first, repeats kept: how often counts.
+	Accepted map[string][]string `json:"accepted,omitempty"`
 
 	Languages map[string]string `json:"languages,omitempty"` // explicit language choices by file path
 

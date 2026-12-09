@@ -38,11 +38,15 @@ type CompletionItem struct {
 	Kind          protocol.CompletionItemKind
 	Detail        string
 	Documentation string // plain text or Markdown, as the server sent it
+	DocMarkdown   bool   // Documentation is Markdown
+	Preselect     bool   // the server says to select it when shown
 	FilterText    string
 	SortText      string
 	Edit          TextEdit
 	Snippet       bool
 	Extra         []TextEdit
+
+	raw *protocol.CompletionItem // as sent, for completionItem/resolve
 }
 
 // CompletionList is a server's answer; Incomplete: typing on may give
@@ -138,7 +142,8 @@ func defaultEditRange(value protocol.CompletionItemDefaultsEditRange, word Range
 
 func completionItems(items []protocol.CompletionItem, word Range, format protocol.InsertTextFormat) []CompletionItem {
 	out := make([]CompletionItem, 0, len(items))
-	for _, item := range items {
+	for i := range items {
+		item := &items[i]
 		detail, _ := item.Detail.Get()
 		filter, _ := item.FilterText.Get()
 		sortText, _ := item.SortText.Get()
@@ -146,16 +151,20 @@ func completionItems(items []protocol.CompletionItem, word Range, format protoco
 		if item.InsertTextFormat != 0 {
 			itemFormat = item.InsertTextFormat
 		}
+		preselect, _ := item.Preselect.Get()
 		out = append(out, CompletionItem{
 			Label:         item.Label,
 			Kind:          item.Kind,
 			Detail:        detail,
 			Documentation: diagnosticMessage(item.Documentation),
+			DocMarkdown:   markdownDoc(item.Documentation),
+			Preselect:     preselect,
 			FilterText:    filter,
 			SortText:      sortText,
-			Edit:          itemEdit(item, word),
+			Edit:          itemEdit(*item, word),
 			Snippet:       itemFormat == protocol.InsertTextFormatSnippet,
 			Extra:         textEdits(item.AdditionalTextEdits),
+			raw:           item,
 		})
 	}
 	return out

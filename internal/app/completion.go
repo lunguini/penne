@@ -34,7 +34,6 @@ const (
 	completionRowPrefix = "completion.row:"
 	completionRows      = 10  // the most rows shown; more scroll
 	completionCap       = 200 // the most items the words source answers
-	completionDocMax    = 280 // the most of an item's doc shown, in bytes
 )
 
 // completion is the popup's state, its one write site this file: the
@@ -52,9 +51,11 @@ type completion struct {
 	items      []completionItem
 	incomplete bool
 	answered   bool   // an answer landed for this word
-	filtered   string // the word hits were filtered by
+	ranked     string // the word hits are ranked by
+	ranking    string // the word a ranking off the loop is for ("\x00": none)
 	hits       []fuzzy.Hit
 	listScroll // the selected hit, the first shown
+	panel      completionPanel
 
 	// dismissed is the word Esc closed the popup on: typing it on does
 	// not open it again.
@@ -66,17 +67,25 @@ type completion struct {
 
 // completionSources are the sources asked for f's suggestions, in order;
 // their answers are joined.
-// When f's language has a running server that completes, it alone
-// answers; else Markdown's own (markdownSource, at pos) or the words
-// fallback stands in for a missing one.
+// When f's language has a running server that completes, it answers;
+// else Markdown's own (markdownSource, at pos, alone) or the words
+// fallback stands in for a missing one. The language's live and postfix
+// templates (completion_templates.go) join either.
 func (s *State) completionSources(f *openFile, pos buffer.Pos) []completionSource {
-	if src, ok := s.serverCompletion(f); ok {
-		return []completionSource{src}
-	}
-	if isMarkdown(f.path) {
+	main, ok := s.serverCompletion(f)
+	switch {
+	case !ok && isMarkdown(f.path):
 		return []completionSource{s.markdownSource(f, pos)}
+	case !ok:
+		main = s.wordsSource(f)
 	}
-	return []completionSource{s.wordsSource(f)}
+	out := []completionSource{main}
+	for _, src := range []completionSource{s.templateSource(f), s.postfixSource(f)} {
+		if src != nil {
+			out = append(out, src)
+		}
+	}
+	return out
 }
 
 // completionTimeout bounds a request: a server that never answers (or
@@ -130,7 +139,7 @@ func (s *State) askCompletion(manual bool, trigger rune, fx flatte.Effects[State
 	start := buffer.Pos{Line: cur.Line, Col: completionStart(f.path, f.doc.Text(), cur, f.decoration())}
 	c := &s.completion
 	if !c.open || c.path != f.path || c.pane != s.pane || c.start != start {
-		*c = completion{seq: c.seq, dismissed: c.dismissed} // a new word: nothing of the last
+		c.reset() // a new word: nothing of the last
 	}
 	c.open, c.path, c.pane, c.start, c.asked = true, f.path, s.pane, start, cur
 	c.prefix, c.pending = line[start.Col:cur.Col], true
@@ -138,13 +147,27 @@ func (s *State) askCompletion(manual bool, trigger rune, fx flatte.Effects[State
 	seq := c.seq
 	sources := s.completionSources(f.openFile, cur) // first: a server's source hands it the latest text and version
 	req := completionRequest{path: f.path, lang: f.lang, text: f.doc.Text(), version: f.lspVersion, pos: cur, manual: manual, trigger: trigger}
-	flatte.Latest(fx, "completion", func(ctx context.Context) (completionList, error) {
+	prefix, accepted := c.prefix, slices.Clone(s.accepted[f.lang])
+	flatte.Latest(fx, "completion", func(ctx context.Context) (completionAnswer, error) {
 		ctx, cancel := context.WithTimeout(ctx, completionTimeout)
 		defer cancel()
-		return askSources(ctx, sources, req)
-	}, func(s *State, l completionList, err error) {
-		s.completionAnswered(seq, l, err)
+		l, err := askSources(ctx, sources, req)
+		if err != nil {
+			return completionAnswer{}, err
+		}
+		slices.SortStableFunc(l.items, func(a, b completionItem) int { return cmp.Compare(orLabel(a.sort, a), orLabel(b.sort, b)) })
+		return completionAnswer{list: l, word: prefix, hits: rankCompletion(l.items, prefix, accepted)}, nil
+	}, func(s *State, a completionAnswer, err error) {
+		s.completionAnswered(seq, a, err, fx)
 	})
+}
+
+// completionAnswer is a request's answer in the source's order, ranked
+// by the word typed when it was asked.
+type completionAnswer struct {
+	list completionList
+	word string
+	hits []fuzzy.Hit
 }
 
 // askSources joins the sources' answers; a source that fails adds none.
@@ -166,7 +189,7 @@ func askSources(ctx context.Context, sources []completionSource, req completionR
 
 // completionAnswered folds request seq's answer: dropped when the popup
 // closed or asked again since (latest wins).
-func (s *State) completionAnswered(seq uint64, l completionList, err error) {
+func (s *State) completionAnswered(seq uint64, a completionAnswer, err error, fx flatte.Effects[State]) {
 	c := &s.completion
 	if !c.open || c.seq != seq {
 		return
@@ -175,10 +198,24 @@ func (s *State) completionAnswered(seq uint64, l completionList, err error) {
 		c.open, c.pending = false, false
 		return
 	}
-	slices.SortStableFunc(l.items, func(a, b completionItem) int { return cmp.Compare(orLabel(a.sort, a), orLabel(b.sort, b)) })
-	c.items, c.incomplete, c.pending, c.answered = l.items, l.incomplete, false, true
-	c.filtered = "\x00" // filter anew
-	s.filterCompletion()
+	c.items, c.incomplete, c.pending, c.answered = a.list.items, a.list.incomplete, false, true
+	c.ranking = noRanking
+	c.panel.stop()
+	c.panel = completionPanel{item: -1} // for the last answer's items
+	s.rankedCompletion(a.word, a.hits, fx)
+	s.filterCompletion(fx)
+}
+
+// noRanking is completion.ranking with no ranking out.
+const noRanking = "\x00"
+
+// rankedCompletion shows hits, the items ranked by word: the first
+// selected, its details asked for.
+func (s *State) rankedCompletion(word string, hits []fuzzy.Hit, fx flatte.Effects[State]) {
+	c := &s.completion
+	c.hits, c.ranked = hits, word
+	c.cursor, c.top = 0, 0
+	s.completionSelected(fx)
 }
 
 func orLabel(v string, it completionItem) string {
@@ -189,8 +226,13 @@ func orLabel(v string, it completionItem) string {
 }
 
 // closeCompletion closes the popup; its answer in flight is dropped.
-func (s *State) closeCompletion() {
-	s.completion = completion{seq: s.completion.seq, dismissed: s.completion.dismissed}
+func (s *State) closeCompletion() { s.completion.reset() }
+
+// reset closes the popup, keeping only its request count and the word
+// Esc dismissed; the side panel's pause stops.
+func (c *completion) reset() {
+	c.panel.stop()
+	*c = completion{seq: c.seq, dismissed: c.dismissed, ranking: noRanking, panel: completionPanel{item: -1}}
 }
 
 // completionWord is the word being completed as the editor has it now:
@@ -231,30 +273,55 @@ func (s *State) followCompletion(fx flatte.Effects[State]) {
 	if c.incomplete && c.answered && word != c.prefix {
 		s.askCompletion(false, 0, fx) // typing on may give other items
 	}
-	s.filterCompletion()
+	s.filterCompletion(fx)
 }
 
-// filterCompletion ranks the answer by the word before the cursor, and
-// closes the popup when nothing matches (or the cursor left the word).
-func (s *State) filterCompletion() {
+// filterCompletion ranks the answer by the word before the cursor, off
+// the loop (the rows shown stay until it lands), and closes the popup
+// when nothing matches (or the cursor left the word).
+func (s *State) filterCompletion(fx flatte.Effects[State]) {
 	c := &s.completion
 	word, ok := s.completionWord()
 	if !ok {
 		s.closeCompletion()
 		return
 	}
-	if word != c.filtered && c.answered {
-		c.filtered = word
-		targets := make([]string, len(c.items))
-		for i, it := range c.items {
-			targets[i] = orLabel(it.filter, it)
-		}
-		c.hits = fuzzy.Rank(word, targets, 0)
-		c.cursor, c.top = 0, 0
+	if c.answered && word != c.ranked && word != c.ranking {
+		c.ranking = word
+		seq, items, accepted := c.seq, c.items, slices.Clone(s.accepted[s.completionLang()])
+		flatte.Latest(fx, "completion.rank", func(context.Context) ([]fuzzy.Hit, error) {
+			return rankCompletion(items, word, accepted), nil
+		}, func(s *State, hits []fuzzy.Hit, _ error) {
+			c := &s.completion
+			if !c.open || c.seq != seq || c.ranking != word {
+				return
+			}
+			c.ranking = noRanking
+			s.rankedCompletion(word, hits, fx)
+			s.filterCompletion(fx)
+		})
 	}
-	if c.answered && !c.pending && len(c.hits) == 0 {
+	if c.answered && !c.pending && c.ranked == word && len(c.hits) == 0 {
 		s.closeCompletion()
 	}
+}
+
+// rankCompletionNow ranks by the word typed at once, when the ranking for
+// it has not landed: what is accepted is what the word chooses.
+func (s *State) rankCompletionNow(fx flatte.Effects[State]) {
+	c := &s.completion
+	if word, ok := s.completionWord(); ok && c.answered && word != c.ranked {
+		c.ranking = noRanking
+		s.rankedCompletion(word, rankCompletion(c.items, word, s.accepted[s.completionLang()]), fx)
+	}
+}
+
+// completionLang is the language of the file the popup is for.
+func (s *State) completionLang() string {
+	if f := s.files[s.completion.path]; f != nil {
+		return f.lang
+	}
+	return ""
 }
 
 // completionKey is a key the open popup takes: moving, accepting,
@@ -275,15 +342,16 @@ func (s *State) completionKey(k flatte.KeyEvent, fx flatte.Effects[State]) bool 
 	case len(c.hits) == 0: // nothing shown yet: the keys are the editor's
 		return false
 	case k.Key == flatte.KeyUp && k.Mod == 0, ctrl('p'):
-		s.moveCompletion(-1)
+		s.moveCompletion(-1, fx)
 	case k.Key == flatte.KeyDown && k.Mod == 0, ctrl('n'):
-		s.moveCompletion(1)
+		s.moveCompletion(1, fx)
 	case k.Key == flatte.KeyPageUp && k.Mod == 0:
-		s.moveCompletion(-completionRows)
+		s.moveCompletion(-completionRows, fx)
 	case k.Key == flatte.KeyPageDown && k.Mod == 0:
-		s.moveCompletion(completionRows)
+		s.moveCompletion(completionRows, fx)
 	case k.Key == flatte.KeyTab && k.Mod == 0,
 		k.Key == flatte.KeyEnter && k.Mod == 0 && s.settings.cfg.Editor.SuggestAccept != config.SuggestAcceptTab && !s.completionTyped():
+		s.rankCompletionNow(fx)
 		s.acceptCompletion(c.cursor, fx)
 	case k.Key == flatte.KeyEnter:
 		s.closeCompletion() // and the editor starts a new line
@@ -316,10 +384,11 @@ func proseFile(path, lang string) bool {
 
 // moveCompletion moves the selection by n, within the hits, scrolling
 // the rows to keep it shown.
-func (s *State) moveCompletion(n int) {
+func (s *State) moveCompletion(n int, fx flatte.Effects[State]) {
 	c := &s.completion
 	c.move(n, len(c.hits))
 	c.reveal(c.cursor, completionRows)
+	s.completionSelected(fx)
 }
 
 // typedForCompletion opens the popup as k types a word's letter or a
@@ -369,9 +438,14 @@ func (s *State) acceptCompletion(i int, fx flatte.Effects[State]) {
 	d := f.doc
 	cur := d.Cursor()
 	e := it.edit
-	if e.from.Line == c.asked.Line && e.to.Line == c.asked.Line && cur.Line == c.asked.Line {
-		// Typed since the request: the edit's end moves with the cursor.
-		e.to.Col = max(e.to.Col+cur.Col-c.asked.Col, e.from.Col)
+	if e.to.Line == c.asked.Line && cur.Line == c.asked.Line {
+		// Typed since the request: the edit's end moves with the cursor (a
+		// postfix template's starts lines before, at its expression).
+		floor := 0
+		if e.from.Line == e.to.Line {
+			floor = e.from.Col
+		}
+		e.to.Col = max(e.to.Col+cur.Col-c.asked.Col, floor)
 	}
 	line := d.Line(cur.Line)
 	single := e.from.Line == cur.Line && e.to.Line == cur.Line && e.from.Col <= cur.Col && cur.Col <= e.to.Col && e.to.Col <= len(line)
@@ -390,6 +464,7 @@ func (s *State) acceptCompletion(i int, fx flatte.Effects[State]) {
 	for _, x := range it.extra {
 		extra = append(extra, editor.Replacement{From: x.from, To: x.to, Text: x.text})
 	}
+	s.rememberAccepted(f.lang, it.label)
 	s.closeCompletion()
 	s.afterEdit(d.ReplaceEach(own, extra), fx)
 	if len(sels) == 1 { // a snippet's stops: at the one cursor
@@ -425,6 +500,9 @@ func (s *State) completionMouse(m flatte.MouseEvent, fx flatte.Effects[State]) b
 	if !c.open || m.Action != flatte.MousePress {
 		return false
 	}
+	if s.completionDocMouse(m) {
+		return true
+	}
 	if over := m.Target == idCompletion || strings.HasPrefix(m.Target, completionRowPrefix); over && c.wheel(m, len(c.hits), completionRows) {
 		return true
 	}
@@ -442,10 +520,12 @@ func (s *State) completionMouse(m flatte.MouseEvent, fx flatte.Effects[State]) b
 }
 
 // wordsSource is the fallback source: the words of the open files (f's
-// first; identifiers of two or more characters, not the word at the
-// cursor) and the project's definitions when they are indexed, matched
-// against the word before the cursor and capped. It reads snapshots taken
-// here, on the loop.
+// first, nearest the caret first; identifiers of two or more characters,
+// not the word at the cursor) and the project's definitions when they are
+// indexed, matched against the word before the cursor and capped. A word
+// of f's is local to it, more so inside the definition the caret is in
+// (by f's outline, when it is read). It reads snapshots taken here, on
+// the loop.
 func (s *State) wordsSource(f *openFile) completionSource {
 	others := make([]buffer.Text, 0, len(s.files))
 	seen := map[string]bool{f.path: true}
@@ -472,29 +552,65 @@ func (s *State) wordsSource(f *openFile) completionSource {
 			defs = append(defs, file)
 		}
 	}
+	var outline []symbols.Symbol
+	if f.structure.loaded {
+		outline = f.structure.symbols
+	}
 	return func(ctx context.Context, req completionRequest) (completionList, error) {
-		return completeWords(ctx, req, others, defs)
+		return completeWords(ctx, req, others, defs, outline)
 	}
 }
 
-// completeWords is the words source's answer for req.
-func completeWords(ctx context.Context, req completionRequest, others []buffer.Text, defs []indexedSymbolFile) (completionList, error) {
+// enclosingLines is the lines of the innermost definition of outline
+// holding line (ok false: none does).
+func enclosingLines(outline []symbols.Symbol, line int) (from, to int, ok bool) {
+	for _, sym := range outline {
+		if sym.Line <= line && line <= sym.EndLine && (!ok || sym.EndLine-sym.Line < to-from) {
+			from, to, ok = sym.Line, sym.EndLine, true
+		}
+	}
+	return from, to, ok
+}
+
+// completeWords is the words source's answer for req: the words nearest
+// the caret first (in the definition it is in, then in its file by
+// distance, then the other files', then the definitions'), the best of
+// them by rankCompletion when there are too many.
+func completeWords(ctx context.Context, req completionRequest, others []buffer.Text, defs []indexedSymbolFile, outline []symbols.Symbol) (completionList, error) {
 	line := req.text.Line(req.pos.Line)
 	start := wordStart(line, req.pos.Col)
 	prefix := line[start:req.pos.Col]
-	var names []string
-	index := map[string]int{} // name: its index in names
-	note := func(w string) {
-		if _, ok := index[w]; !ok && w != prefix { // the word typed is no suggestion
-			index[w] = len(names)
-			names = append(names, w)
+	scopeFrom, scopeTo, scoped := enclosingLines(outline, req.pos.Line)
+	type word struct {
+		name        string
+		local, dist int
+		kind        completionKind
+	}
+	var words []word
+	index := map[string]int{} // name: its index in words
+	note := func(w string, local, dist int) {
+		i, ok := index[w]
+		switch {
+		case w == prefix: // the word typed is no suggestion
+		case !ok:
+			index[w] = len(words)
+			words = append(words, word{name: w, local: local, dist: dist})
+		case local > words[i].local || local == words[i].local && dist < words[i].dist:
+			words[i].local, words[i].dist = local, dist
 		}
 	}
 	at := buffer.Pos{Line: req.pos.Line, Col: start}
-	scan := func(t buffer.Text, skip bool) error {
+	scan := func(t buffer.Text, own bool) error {
 		for i := range t.Lines() {
 			if i%4096 == 0 && ctx.Err() != nil {
 				return ctx.Err()
+			}
+			local, dist := localElsewhere, 0
+			if own {
+				local, dist = localFile, max(i-req.pos.Line, req.pos.Line-i)
+				if scoped && scopeFrom <= i && i <= scopeTo {
+					local = localScope
+				}
 			}
 			l := t.Line(i)
 			for col := 0; col < len(l); {
@@ -504,8 +620,8 @@ func completeWords(ctx context.Context, req completionRequest, others []buffer.T
 					continue
 				}
 				e := wordEnd(l, col)
-				if w := l[col:e]; utf8.RuneCountInString(w) >= 2 && !unicode.IsDigit(r) && (!skip || at != buffer.Pos{Line: i, Col: col}) {
-					note(w)
+				if w := l[col:e]; utf8.RuneCountInString(w) >= 2 && !unicode.IsDigit(r) && (!own || at != buffer.Pos{Line: i, Col: col}) {
+					note(w, local, dist)
 				}
 				col = e
 			}
@@ -520,28 +636,41 @@ func completeWords(ctx context.Context, req completionRequest, others []buffer.T
 			return completionList{}, err
 		}
 	}
-	defKind := map[string]completionKind{}
 	for _, file := range defs {
 		for _, sym := range file.symbols {
 			if utf8.RuneCountInString(sym.Name) < 2 {
 				continue
 			}
-			note(sym.Name)
-			if _, ok := defKind[sym.Name]; !ok {
-				defKind[sym.Name] = kindOfSymbol(sym.Kind)
+			note(sym.Name, localElsewhere, 0)
+			if i, ok := index[sym.Name]; ok && words[i].kind == kindText {
+				words[i].kind = kindOfSymbol(sym.Kind)
 			}
 		}
 	}
-	hits := fuzzy.Rank(prefix, names, completionCap+1)
-	out := completionList{incomplete: len(hits) > completionCap}
-	hits = hits[:min(len(hits), completionCap)]
+	// Nearest first; the file's words before the others' (stable: first
+	// seen first).
+	slices.SortStableFunc(words, func(a, b word) int {
+		if a.local != b.local {
+			return b.local - a.local
+		}
+		return a.dist - b.dist
+	})
 	edit := textEdit{from: at, to: req.pos}
-	for i, h := range hits {
-		w := names[h.Index]
-		it := completionItem{label: w, kind: defKind[w], sort: rankKey(i)}
-		it.edit = edit
-		it.edit.text = w
-		out.items = append(out.items, it)
+	items := make([]completionItem, len(words))
+	for i, w := range words {
+		items[i] = completionItem{label: w.name, kind: w.kind, local: w.local, sort: rankKey(i), edit: edit}
+		items[i].edit.text = w.name
+	}
+	hits := rankCompletion(items, prefix, nil)
+	out := completionList{incomplete: len(hits) > completionCap}
+	keep := make([]bool, len(items))
+	for _, h := range hits[:min(len(hits), completionCap)] {
+		keep[h.Index] = true
+	}
+	for i, it := range items {
+		if keep[i] {
+			out.items = append(out.items, it)
+		}
 	}
 	return out, nil
 }
@@ -623,8 +752,12 @@ func (s *State) completionView(frameW int, g bool) []layout.Node {
 	for i := c.top; i < end; i++ {
 		rows = append(rows, s.completionRow(i))
 	}
-	panel := kit.Popover{ID: idCompletion, Anchor: idCompletionCaret, Width: layout.Fixed(width), Rows: rows, Footer: s.completionDoc()}.Layout()
-	return []layout.Node{mark, panel}
+	panel := kit.Popover{ID: idCompletion, Anchor: idCompletionCaret, Width: layout.Fixed(width), Rows: rows}.Layout()
+	out := []layout.Node{mark, panel}
+	if doc := s.completionPanelView(float64(v.body.X)+x, width, frameW, g); doc != nil {
+		out = append(out, doc)
+	}
+	return out
 }
 
 // completionRow is hit i's row, as the launcher's symbol rows are: the
@@ -646,23 +779,6 @@ func (s *State) completionRow(i int) kit.ListRow {
 	runs := []layout.Run{{Text: completionGlyph(it.kind) + " ", Style: mark}}
 	runs = append(runs, highlightRuns(it.label, 0, pos, layout.TextStyle{}, matchStyle())...)
 	return kit.ListRow{ID: completionRowPrefix + strconv.Itoa(i), Runs: runs, Detail: it.detail, Code: true, Selected: selected, Active: true}
-}
-
-// completionDoc is the selected item's documentation, shortened.
-func (s *State) completionDoc() string {
-	c := &s.completion
-	if c.cursor >= len(c.hits) {
-		return ""
-	}
-	doc := strings.TrimSpace(c.items[c.hits[c.cursor].Index].doc)
-	if para, _, ok := strings.Cut(doc, "\n\n"); ok {
-		doc = para
-	}
-	if len(doc) > completionDocMax {
-		cut := strings.LastIndexByte(doc[:completionDocMax], ' ')
-		doc = doc[:max(cut, completionDocMax/2)] + "…"
-	}
-	return doc
 }
 
 // completionGlyph is a kind's mark in the list: the Outline's marks for

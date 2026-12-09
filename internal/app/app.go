@@ -203,6 +203,7 @@ type State struct {
 	rects                  map[string]layout.Rect // laid-out panes the splitters measure
 	recent                 []string               // opened files, most recent first (quick open)
 	launched               []string               // launcher entries used and commands run (keys), most recent first, repeats kept
+	accepted               map[string][]string    // suggestions chosen (labels) by language, most recent first, repeats kept (rememberAccepted)
 }
 
 // New returns the state for a workspace rooted at root.
