@@ -9,6 +9,7 @@ import (
 	"go.lsp.dev/protocol"
 
 	"github.com/lunguini/flatte"
+	"github.com/lunguini/flatte/flatui/kit"
 
 	"github.com/lunguini/penne/internal/buffer"
 	"github.com/lunguini/penne/internal/lsp/lsptest"
@@ -236,5 +237,30 @@ func TestSuggestEnterAfterAWholeWord(t *testing.T) {
 	d.Settle()
 	if f.doc.Lines() != lines+1 || d.State().completion.open {
 		t.Fatalf("Enter after a whole word: %d lines (was %d), open %v", f.doc.Lines(), lines, d.State().completion.open)
+	}
+}
+
+// A press on a suggestion's detail column (its type) accepts it, as a
+// press on its name does.
+func TestSuggestionDetailPressAccepts(t *testing.T) {
+	t.Parallel()
+	root := restoreRoot(t, map[string]string{
+		"go.mod":  "module example.com/fixture\n\ngo 1.26.0\n",
+		"main.go": "package main\n\nfunc f() {\n\ts := Gr\n}\n",
+	})
+	fake := lsptest.New() // its default item: Greeting, "untyped string"
+	d := launch(t, root, withLanguageServer(fake))
+	f := openMain(t, d)
+	waitFor(t, d, "a server that completes", func(s *State) bool { _, ok := s.serverCompletion(f); return ok })
+	d.State().currentFile().doc.SetCursor(buffer.Pos{Line: 3, Col: len(f.doc.Line(3))}, false)
+	d.Send(ctrlSpace)
+	waitFor(t, d, "the server's answer", func(s *State) bool { return s.completion.answered })
+	r, ok := frameLayout(d).Rects[kit.DetailID(completionRowPrefix+"0")]
+	if !ok {
+		t.Fatal("the suggestion has no detail column")
+	}
+	clickXY(d, r.X+1, r.Y)
+	if got := f.doc.Line(3); got != "\ts := Greeting" || d.State().completion.open {
+		t.Fatalf("a press on the detail left %q (open %v)", got, d.State().completion.open)
 	}
 }

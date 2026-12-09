@@ -727,3 +727,18 @@ func TestTerminalBell(t *testing.T) {
 		t.Fatal("no frame while flashing")
 	}
 }
+
+// scrollToShow wheels the settings page down, as a user would, until the
+// node id lies inside the window, with room for a few rows under it (a
+// choice's popup).
+func scrollToShow(t *testing.T, d *flatest.Driver[State], id string) {
+	t.Helper()
+	for range 40 {
+		if r, ok := onScreen(d)[id]; ok && r.Y >= 0 && r.Y+r.H+4 <= d.State().frameH {
+			return
+		}
+		wheelOver(t, d, idSettingsView, flatte.MouseWheelDown)
+		d.Settle()
+	}
+	t.Fatalf("%s did not scroll into view:\n%s", id, frameText(d.Frame()))
+}

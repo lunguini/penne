@@ -90,6 +90,7 @@ func TestAutoSavePopupChooses(t *testing.T) {
 	if _, wide := onScreen(d)[kit.OptionID(button, 0)]; wide {
 		t.Fatal("auto save's options fit side by side: the test needs the popup")
 	}
+	scrollToShow(t, d, button) // the page is taller than the window at this width
 	for i, want := range []string{config.AutoSaveDelay, config.AutoSaveFocus, ""} {
 		clickID(t, d, button)
 		if s.settings.choiceOpen != keyAutoSave {

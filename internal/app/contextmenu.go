@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/lunguini/flatte"
+	"github.com/lunguini/flatte/flatui/kit"
 
 	"github.com/lunguini/penne/internal/agent"
 	"github.com/lunguini/penne/internal/vcs"
@@ -132,6 +133,12 @@ func rowOf(target, prefix string) (int, bool) {
 	}
 	n, err := strconv.Atoi(rest)
 	return n, err == nil && n >= 0
+}
+
+// listRowOf is rowOf for a kit.ListRow's ID: a press on the row's detail
+// column (kit.DetailID) is the row's.
+func listRowOf(target, prefix string) (int, bool) {
+	return rowOf(strings.TrimSuffix(target, strings.TrimPrefix(kit.DetailID(prefix), prefix)), prefix)
 }
 
 // codeMenuAt is the menu over a pane's code or diff, for the press that

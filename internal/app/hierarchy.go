@@ -293,7 +293,7 @@ func (s *State) hierarchyMouse(m flatte.MouseEvent, fx flatte.Effects[State]) {
 			return
 		}
 	}
-	if i, ok := rowOf(strings.TrimSuffix(m.Target, strings.TrimPrefix(kit.DetailID(idHierarchyRow), idHierarchyRow)), idHierarchyRow); ok { // the row, or its detail column
+	if i, ok := listRowOf(m.Target, idHierarchyRow); ok {
 		n := hierarchyAt(rows, i)
 		if n == nil {
 			return

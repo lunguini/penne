@@ -507,10 +507,11 @@ func (s *State) completionMouse(m flatte.MouseEvent, fx flatte.Effects[State]) b
 	if over := m.Target == idCompletion || strings.HasPrefix(m.Target, completionRowPrefix); over && c.wheel(m, len(c.hits), completionRows) {
 		return true
 	}
-	if i, ok := strings.CutPrefix(m.Target, completionRowPrefix); ok {
-		if n, err := strconv.Atoi(i); err == nil {
-			s.acceptCompletion(n, fx)
-		}
+	if n, ok := listRowOf(m.Target, completionRowPrefix); ok { // the row, or its detail column
+		s.acceptCompletion(n, fx)
+		return true
+	}
+	if strings.HasPrefix(m.Target, completionRowPrefix) {
 		return true
 	}
 	if m.Target == idCompletion {
