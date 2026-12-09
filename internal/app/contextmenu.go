@@ -94,6 +94,8 @@ func ContextMenuAt(s *State, target string, press flatte.MouseEvent) []flatte.Me
 	switch {
 	case other:
 		return nil
+	case strings.HasPrefix(target, commitRowPrefix):
+		return s.commitRowMenu(strings.TrimSuffix(strings.TrimPrefix(target, commitRowPrefix), commitActSuffix))
 	case strings.HasPrefix(target, treeRowPrefix):
 		return s.treeMenu(strings.TrimPrefix(target, treeRowPrefix))
 	case strings.HasPrefix(target, treeChevronPrefix):
@@ -521,6 +523,8 @@ func (s *State) act(id string, fx flatte.Effects[State]) bool {
 	switch act {
 	case actBranchCheckout, actBranchNew, actBranchMerge, actBranchRebase, actBranchRename, actBranchDelete:
 		s.branchContextAction(act, arg, fx)
+	case actCommitToggle, actCommitDiff, actCommitOpen, actCommitDiscard:
+		s.commitAction(act, arg, fx)
 	case actCloseTab:
 		s.requestCloseTab(s.tabIndex(arg), fx)
 	case actCloseOthers, actCloseRight:

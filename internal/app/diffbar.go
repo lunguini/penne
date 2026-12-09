@@ -100,6 +100,18 @@ func (s *State) diffBarLabel(dv *diffView, p *theme.Palette) layout.Node {
 	}
 	what := base + " ↔ Working copy"
 	switch {
+	case dv.rev == indexRev && dv.base.New:
+		what = "New file (not staged)"
+	case dv.rev == indexRev && dv.gone:
+		what = "Staged ↔ Deleted"
+	case dv.rev == indexRev:
+		what = "Staged ↔ Working copy"
+	case dv.rev == stagedRev && dv.base.New:
+		what = "New file (staged)"
+	case dv.rev == stagedRev && dv.gone:
+		what = "HEAD ↔ Deleted (staged)"
+	case dv.rev == stagedRev:
+		what = "HEAD ↔ Staged"
 	case dv.rev == diskRev:
 		what = "On disk ↔ This version"
 	case dv.base.New && dv.rev == "HEAD":

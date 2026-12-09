@@ -509,7 +509,13 @@ func (s *State) tabNameAt(path string, tabs []paneTab) string {
 		return "Settings"
 	}
 	if key, ok := diffOf(path); ok {
-		p, _ := splitDiffKey(key)
+		p, rev := splitDiffKey(key)
+		switch rev {
+		case indexRev:
+			return baseName(p) + " (unstaged)"
+		case stagedRev:
+			return baseName(p) + " (staged)"
+		}
 		if from := s.originName(p); from != "" {
 			return baseName(p) + " (changes) · " + from
 		}

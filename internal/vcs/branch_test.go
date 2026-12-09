@@ -357,6 +357,7 @@ func TestPullFastForwardAndPushTarget(t *testing.T) {
 	branchWrite(t, clone, "a.txt", "remote again\n")
 	runExternal("commit", "-qam", "remote change again")
 	runExternal("push", "origin", "main")
+	run("config", "pull.ff", "only") // the repository's own rule is followed
 	if err := Pull(context.Background(), dir); err == nil || !strings.Contains(strings.ToLower(err.Error()), "fast-forward") {
 		t.Fatalf("divergent Pull error = %v, want fast-forward refusal", err)
 	}

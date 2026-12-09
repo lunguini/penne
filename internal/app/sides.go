@@ -44,7 +44,7 @@ func (s *State) moveTool(id string, side toolSide) {
 
 // sidePaneHome is each movable side pane's own side (as in tools, which
 // cannot be read here: tools' toggles reach this through the menus).
-var sidePaneHome = map[string]toolSide{"files": sideLeft, "agents": sideRight, "outline": sideRight, "search": sideLeft, "problems": sideLeft}
+var sidePaneHome = map[string]toolSide{"files": sideLeft, "agents": sideRight, "outline": sideRight, "search": sideLeft, "problems": sideLeft, "commit": sideLeft}
 
 // paneShown reports whether side pane id shows in a frame frameW wide.
 func (s *State) paneShown(id string, frameW int) bool {
@@ -59,6 +59,8 @@ func (s *State) paneShown(id string, frameW int) bool {
 		return !s.hideSearch
 	case "problems":
 		return !s.hideProblems
+	case "commit":
+		return s.commitShown()
 	}
 	return false
 }
@@ -107,6 +109,8 @@ func (s *State) sideColumn(left bool, frameW, frameH int, g bool) layout.Node {
 			n = s.searchPane(frameW, g).(layout.Col)
 		case "problems":
 			n = s.problemsPane(frameW, g).(layout.Col)
+		case "commit":
+			n = s.commitPane(frameW, g).(layout.Col)
 		}
 		n.W, n.H = layout.Grow(1), layout.Grow(1)
 		switch {

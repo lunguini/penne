@@ -402,14 +402,29 @@ func Fetch(ctx context.Context, dir string) error {
 	return err
 }
 
-// Pull fast-forwards the current branch from its upstream.
+// Pull brings the current branch up to its upstream as the repository's
+// git config says (pull.rebase, pull.ff); with neither set it merges, as
+// git did before it asked. Conflicts stop it as a ConflictError.
 func Pull(ctx context.Context, dir string) error {
 	top, err := branchTop(ctx, dir)
 	if err != nil {
 		return err
 	}
-	_, err = branchGitNetwork(ctx, top, "pull", "--ff-only")
-	return err
+	args := []string{"pull", "--no-edit"}
+	rebase, _ := branchGit(ctx, top, "config", "--get", "pull.rebase")
+	ff, _ := branchGit(ctx, top, "config", "--get", "pull.ff")
+	if len(bytes.TrimSpace(rebase)) == 0 && len(bytes.TrimSpace(ff)) == 0 {
+		args = append(args, "--no-rebase")
+	}
+	_, err = branchGitNetwork(ctx, top, args...)
+	if err == nil {
+		return nil
+	}
+	gitDir, _ := branchGit(ctx, top, "rev-parse", "--absolute-git-dir")
+	if branchOperationAt(strings.TrimSpace(string(gitDir))) == "rebasing" {
+		return operationError(ctx, top, "rebase", err)
+	}
+	return operationError(ctx, top, "merge", err)
 }
 
 // PushTarget returns the remote and branch for a push. setUpstream is true
@@ -632,6 +647,11 @@ func branchGitNetwork(parent context.Context, dir string, args ...string) ([]byt
 }
 
 func runBranchGit(ctx context.Context, limit time.Duration, dir string, args ...string) ([]byte, error) {
+	return runBranchGitIn(ctx, limit, dir, nil, args...)
+}
+
+// runBranchGitIn is runBranchGit with in on git's standard input.
+func runBranchGitIn(ctx context.Context, limit time.Duration, dir string, in []byte, args ...string) ([]byte, error) {
 	if limit > 0 {
 		var cancel context.CancelFunc
 		ctx, cancel = context.WithTimeout(ctx, limit)
@@ -640,6 +660,9 @@ func runBranchGit(ctx context.Context, limit time.Duration, dir string, args ...
 	all := slices.Concat(Quiet, []string{"--no-optional-locks", "-C", dir}, args)
 	cmd := exec.CommandContext(ctx, "git", all...)
 	cmd.Env = branchEnv()
+	if in != nil {
+		cmd.Stdin = bytes.NewReader(in)
+	}
 	// Interrupted, git removes its lock files; killed, it cannot.
 	cmd.Cancel = func() error {
 		if err := cmd.Process.Signal(os.Interrupt); err != nil {

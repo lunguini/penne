@@ -103,6 +103,8 @@ func View(s *State, ctx flatte.RenderContext) flatte.Frame {
 		kids = append(kids, s.languagePanel(ctx.Width, g, pal))
 	case overlayBranches:
 		kids = append(kids, s.branchPanel(ctx.Width, ctx.Height, g))
+	case overlayCommitHistory:
+		kids = append(kids, s.commitHistoryPanel(ctx.Width))
 	case overlaySymbols:
 		kids = append(kids, s.diffSymbolsPanel(ctx.Width, g, pal, s.shownDiff()))
 	case overlayDiffOverflow:
@@ -230,6 +232,7 @@ func (s *State) status(g bool, frameW int) layout.Node {
 	}
 	installs, failed := s.installNews()
 	news = append(news, installs...)
+	news = append(news, s.gitNews()...)
 	var caret []layout.Run
 	if f := s.currentFile(); f.ready() {
 		c := f.doc.Cursor()
@@ -292,6 +295,9 @@ func (s *State) windowStatus(caret []layout.Run, news [][]layout.Run, actions []
 	}
 	row = append(row, actions...)
 	kids = append(kids, layout.Row{NodeBase: rest, Align: layout.AlignCenter, Children: row})
+	if b := s.statusBranch(); b != nil {
+		kids = append(kids, b)
+	}
 	if f := s.currentFile(); f.ready() {
 		eol := "LF"
 		if f.doc.Text().CRLF() {

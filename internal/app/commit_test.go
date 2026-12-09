@@ -1,0 +1,327 @@
+package app
+
+import (
+	"os/exec"
+	"slices"
+	"strconv"
+	"strings"
+	"testing"
+
+	"github.com/lunguini/flatte"
+	"github.com/lunguini/flatte/flatest"
+
+	"github.com/lunguini/penne/internal/vcs"
+)
+
+// commitRepo is gitWorkspace with an identity to commit as.
+func commitRepo(t *testing.T, committed, changed map[string]string) string {
+	t.Helper()
+	root := gitWorkspace(t, committed, changed)
+	gitIn(t, root, "config", "user.name", "Penne Test")
+	gitIn(t, root, "config", "user.email", "penne@example.test")
+	return root
+}
+
+// gitOut runs git in dir and gives its output, trimmed.
+func gitOut(t *testing.T, dir string, args ...string) string {
+	t.Helper()
+	out, err := exec.Command("git", append([]string{"-C", dir}, args...)...).CombinedOutput()
+	if err != nil {
+		t.Fatalf("git %v: %v %s", args, err, out)
+	}
+	return strings.TrimSpace(string(out))
+}
+
+// openCommitPane opens the Commit pane and waits for its listing.
+func openCommitPane(t *testing.T, d *flatest.Driver[State]) {
+	t.Helper()
+	d.Send(flatte.MenuEvent{ID: mCommit})
+	waitFor(t, d, "the work tree", func(s *State) bool { return s.commit.loaded })
+}
+
+// commitRowIndex is the pane's row of path in area, -1 when none.
+func commitRowIndex(s *State, area vcs.Area, path string) int {
+	return slices.IndexFunc(s.commit.rows, func(r commitRow) bool { return !r.header && r.area == area && r.entry.Path == path })
+}
+
+// inArea reports path listed in area.
+func inArea(area vcs.Area, path string) func(*State) bool {
+	return func(s *State) bool {
+		return slices.ContainsFunc(s.commit.work.Entries, func(e vcs.Entry) bool { return e.Area == area && e.Path == path })
+	}
+}
+
+func TestCommitPaneStagesAndCommits(t *testing.T) {
+	t.Parallel()
+	root := commitRepo(t, map[string]string{"a.txt": "one\n", "keep.txt": "k\n"}, map[string]string{"a.txt": "one\ntwo\n", "new.txt": "n\n"})
+	d := launch(t, root)
+	d.Resize(160, 60)
+	openCommitPane(t, d)
+	s := d.State()
+	text := frameText(d.Frame())
+	for _, want := range []string{"Commit", "Changes", "Untracked", "a.txt", "new.txt"} {
+		if !strings.Contains(text, want) {
+			t.Fatalf("pane lacks %q:\n%s", want, text)
+		}
+	}
+	if s.focused() != PaneCommit || !s.commit.typing {
+		t.Fatalf("focus %v typing %v: the message should have the keyboard", s.focused(), s.commit.typing)
+	}
+
+	// Nothing staged yet: Commit says so and commits nothing.
+	typeText(d, "Add two")
+	clickTarget(t, d, idCommitButton)
+	if !strings.Contains(s.commit.err, "Nothing is staged") {
+		t.Fatalf("err = %q", s.commit.err)
+	}
+
+	// a.txt's + stages it.
+	clickTarget(t, d, commitRowPrefix+strconv.Itoa(commitRowIndex(s, vcs.Unstaged, "a.txt"))+commitActSuffix)
+	waitFor(t, d, "a.txt staged", inArea(vcs.Staged, "a.txt"))
+	if !strings.Contains(frameText(d.Frame()), "Staged") {
+		t.Fatalf("no Staged group:\n%s", frameText(d.Frame()))
+	}
+
+	clickTarget(t, d, idCommitButton)
+	waitFor(t, d, "the commit", func(s *State) bool { return s.commit.busy == "" && !s.commit.staged() && s.commit.loaded })
+	if got := gitOut(t, root, "log", "-1", "--format=%s"); got != "Add two" {
+		t.Fatalf("last commit %q", got)
+	}
+	if s.commit.msg.Value() != "" || !strings.Contains(s.notice, "Committed: Add two") {
+		t.Fatalf("after commit: message %q, notice %q", s.commit.msg.Value(), s.notice)
+	}
+	if !inArea(vcs.Untracked, "new.txt")(s) {
+		t.Fatal("the untracked file was committed")
+	}
+}
+
+func TestCommitPaneKeyboard(t *testing.T) {
+	t.Parallel()
+	root := commitRepo(t, map[string]string{"a.txt": "one\n"}, map[string]string{"a.txt": "two\n"})
+	d := launch(t, root)
+	d.Resize(160, 60)
+	openCommitPane(t, d)
+	s := d.State()
+	d.Send(key(flatte.KeyEscape)) // the message gives the keyboard to the list
+	if s.commit.typing {
+		t.Fatal("Esc kept the message typing")
+	}
+	d.Send(key(flatte.KeyDown)) // the header, then a.txt
+	if s.commit.sel != commitRowIndex(s, vcs.Unstaged, "a.txt") {
+		t.Fatalf("selection %d, rows %+v", s.commit.sel, s.commit.rows)
+	}
+	d.Send(char(' '))
+	waitFor(t, d, "a.txt staged by Space", inArea(vcs.Staged, "a.txt"))
+	// The selection follows the file into Staged; Space again unstages.
+	if r := s.commit.rows[s.commit.sel]; r.area != vcs.Staged || r.entry.Path != "a.txt" {
+		t.Fatalf("selection on %+v", r)
+	}
+	d.Send(char(' '))
+	waitFor(t, d, "a.txt unstaged by Space", inArea(vcs.Unstaged, "a.txt"))
+	// ⌘↩ commits from the list as from the message.
+	d.Send(char(' '))
+	waitFor(t, d, "staged again", inArea(vcs.Staged, "a.txt"))
+	d.Send(key(flatte.KeyEscape))
+	typeText(d, "Two")
+	d.Send(flatte.KeyEvent{Key: flatte.KeyEnter, Mod: flatte.ModSuper})
+	waitFor(t, d, "the commit", func(s *State) bool { return s.commit.busy == "" && len(s.commit.work.Entries) == 0 })
+	if got := gitOut(t, root, "log", "-1", "--format=%s"); got != "Two" {
+		t.Fatalf("last commit %q", got)
+	}
+}
+
+func TestCommitAmendAndHistory(t *testing.T) {
+	t.Parallel()
+	root := commitRepo(t, map[string]string{"a.txt": "one\n"}, map[string]string{"a.txt": "two\n"})
+	d := launch(t, root)
+	d.Resize(160, 60)
+	openCommitPane(t, d)
+	s := d.State()
+	waitFor(t, d, "history", func(s *State) bool { return len(s.commit.history) == 1 })
+	clickTarget(t, d, idCommitAmend)
+	if !s.commit.amend || s.commit.msg.Value() != "init" {
+		t.Fatalf("Amend: on %v, message %q", s.commit.amend, s.commit.msg.Value())
+	}
+	if !strings.Contains(frameText(d.Frame()), "[ Amend ]") {
+		t.Fatal("the buttons do not say Amend")
+	}
+	clickTarget(t, d, idCommitAmend) // unticked, the message it filled goes
+	if s.commit.amend || s.commit.msg.Value() != "" {
+		t.Fatalf("Amend off: on %v, message %q", s.commit.amend, s.commit.msg.Value())
+	}
+	clickTarget(t, d, idCommitHistory)
+	if s.activeOverlay() != overlayCommitHistory {
+		t.Fatal("the history did not open")
+	}
+	clickTarget(t, d, commitHistoryPrefix+"0")
+	if s.commit.histOpen || s.commit.msg.Value() != "init" {
+		t.Fatalf("picked: open %v, message %q", s.commit.histOpen, s.commit.msg.Value())
+	}
+	// Amend with a new message replaces the commit.
+	clickTarget(t, d, commitRowPrefix+strconv.Itoa(commitRowIndex(s, vcs.Unstaged, "a.txt"))+commitActSuffix)
+	waitFor(t, d, "staged", inArea(vcs.Staged, "a.txt"))
+	s.commit.msg.SetValue("init, amended")
+	clickTarget(t, d, idCommitAmend)
+	clickTarget(t, d, idCommitButton)
+	waitFor(t, d, "the amend", func(s *State) bool { return s.commit.busy == "" && len(s.commit.work.Entries) == 0 })
+	if got := gitOut(t, root, "log", "--format=%s"); got != "init, amended" {
+		t.Fatalf("log after amend %q", got)
+	}
+}
+
+func TestStagePickedLines(t *testing.T) {
+	t.Parallel()
+	base := "1\n2\n3\n4\n5\n6\n7\n8\n9\n10\n"
+	root := commitRepo(t, map[string]string{"a.txt": base}, map[string]string{"a.txt": "1\ntwo\n3\n4\n5\n6\n7\n8\nnine\n10\n"})
+	d := launch(t, root)
+	d.Resize(160, 60)
+	openCommitPane(t, d)
+	s := d.State()
+	clickTarget(t, d, commitRowPrefix+strconv.Itoa(commitRowIndex(s, vcs.Unstaged, "a.txt")))
+	waitFor(t, d, "the staging diff", func(s *State) bool { dv := s.shownDiff(); return dv != nil && dv.rev == indexRev && dv.computed })
+	if !strings.Contains(frameText(d.Frame()), "Click changed lines") {
+		t.Fatalf("no staging bar:\n%s", frameText(d.Frame()))
+	}
+	x, y := textPos(t, d, "two", 0, 0, 160)
+	clickXY(d, x, y) // the added line alone
+	dv := s.shownDiff()
+	if !dv.pickB[1] || len(dv.pickA) != 0 {
+		t.Fatalf("one click picks %v %v", dv.pickA, dv.pickB)
+	}
+	d.Send(flatte.MouseEvent{X: x, Y: y, Button: flatte.MouseLeft, Action: flatte.MousePress, Clicks: 2}) // its whole change
+	d.Settle()
+	if !dv.pickB[1] || !dv.pickA[1] {
+		t.Fatalf("a double click picks %v %v", dv.pickA, dv.pickB)
+	}
+	if !strings.Contains(frameText(d.Frame()), "▌") || !strings.Contains(frameText(d.Frame()), "2 lines picked") {
+		t.Fatalf("the pick does not show:\n%s", frameText(d.Frame()))
+	}
+	clickTarget(t, d, idStageLines)
+	waitFor(t, d, "a.txt partly staged", inArea(vcs.Staged, "a.txt"))
+	if got := gitOut(t, root, "show", ":a.txt"); got != "1\ntwo\n3\n4\n5\n6\n7\n8\n9\n10" {
+		t.Fatalf("index:\n%s", got)
+	}
+	if !inArea(vcs.Unstaged, "a.txt")(s) {
+		t.Fatal("line 9's change was staged too")
+	}
+
+	// From the staged diff, the line goes back out.
+	clickTarget(t, d, commitRowPrefix+strconv.Itoa(commitRowIndex(s, vcs.Staged, "a.txt")))
+	waitFor(t, d, "the staged diff", func(s *State) bool { dv := s.shownDiff(); return dv != nil && dv.rev == stagedRev && dv.computed })
+	if !strings.Contains(frameText(d.Frame()), "HEAD ↔ Staged") {
+		t.Fatalf("staged diff label:\n%s", frameText(d.Frame()))
+	}
+	x, y = textPos(t, d, "two", 0, 0, 160)
+	d.Send(flatte.MouseEvent{X: x, Y: y, Button: flatte.MouseLeft, Action: flatte.MousePress, Clicks: 2}) // the whole change
+	d.Settle()
+	clickTarget(t, d, idStageLines)
+	waitFor(t, d, "nothing staged", func(s *State) bool { return !s.commit.staged() && s.commit.busy == "" })
+	if got := gitOut(t, root, "show", ":a.txt"); got+"\n" != base {
+		t.Fatalf("index after unstaging:\n%s", got)
+	}
+}
+
+func TestStageWholeFileFromDiff(t *testing.T) {
+	t.Parallel()
+	root := commitRepo(t, map[string]string{"a.txt": "one\n"}, map[string]string{"n.txt": "new\n"})
+	d := launch(t, root)
+	d.Resize(160, 60)
+	openCommitPane(t, d)
+	s := d.State()
+	clickTarget(t, d, commitRowPrefix+strconv.Itoa(commitRowIndex(s, vcs.Untracked, "n.txt")))
+	waitFor(t, d, "its diff", func(s *State) bool { dv := s.shownDiff(); return dv != nil && dv.computed })
+	if !strings.Contains(frameText(d.Frame()), "New file (not staged)") {
+		t.Fatalf("label:\n%s", frameText(d.Frame()))
+	}
+	clickTarget(t, d, idStageFile)
+	waitFor(t, d, "n.txt staged", inArea(vcs.Staged, "n.txt"))
+}
+
+func TestStatusBarShowsBranch(t *testing.T) {
+	t.Parallel()
+	root := commitRepo(t, map[string]string{"a.txt": "one\n"}, nil)
+	d := launchWindow(t, root)
+	waitFor(t, d, "the branch", func(s *State) bool { return s.branches.info.Branch == "main" })
+	d.Settle()
+	if _, ok := frameLayout(d).Rects[idStatusBranch]; !ok {
+		t.Fatal("no branch in the status bar")
+	}
+	clickTarget(t, d, idStatusBranch)
+	if !d.State().branches.open {
+		t.Fatal("the branch did not open the branches")
+	}
+	d.State().branches.err = "fatal: no upstream"
+	d.State().closeBranches()
+	d.Settle()
+	clickTarget(t, d, idStatusGitClose)
+	if d.State().branches.err != "" {
+		t.Fatal("the error stayed")
+	}
+}
+
+// launchWindow is launch as a window draws it.
+func launchWindow(t *testing.T, root string) *flatest.Driver[State] {
+	t.Helper()
+	d := flatest.StartWith(App(testState(t, root)), flatest.Options{Width: 160, Height: 40, Graphical: true})
+	t.Cleanup(d.Close)
+	d.Settle()
+	return d
+}
+
+// commitSnapshot is the Commit pane with a file staged, others changed
+// and new, a message typed, and an unstaged diff with a change picked.
+func commitSnapshot(t *testing.T) *State {
+	t.Helper()
+	src := "package parse\n\nimport \"errors\"\n\n// Parse reads a value.\nfunc Parse(in string) (int, error) {\n\tif in == \"\" {\n\t\treturn 0, errors.New(\"empty\")\n\t}\n\treturn len(in), nil\n}\n"
+	root := commitRepo(t,
+		map[string]string{"parse/parse.go": src, "README.md": "# Demo\n", "cmd/demo/main.go": "package main\n\nfunc main() {}\n"},
+		map[string]string{
+			"parse/parse.go":   strings.Replace(strings.Replace(src, `errors.New("empty")`, `errors.New("parse: empty input")`, 1), "return len(in), nil", "n := len(in)\n\treturn n, nil", 1),
+			"README.md":        "# Demo\n\nParses values.\n",
+			"cmd/demo/main.go": "package main\n\nimport \"fmt\"\n\nfunc main() { fmt.Println(\"demo\") }\n",
+			"parse/errors.go":  "package parse\n",
+		})
+	d := openWorkspace(t, root, 120)
+	d.Resize(120, 40)
+	openCommitPane(t, d)
+	s := d.State()
+	clickTarget(t, d, commitRowPrefix+strconv.Itoa(commitRowIndex(s, vcs.Unstaged, "README.md"))+commitActSuffix)
+	waitFor(t, d, "README staged", inArea(vcs.Staged, "README.md"))
+	clickTarget(t, d, commitRowPrefix+strconv.Itoa(commitRowIndex(s, vcs.Unstaged, "parse/parse.go")))
+	waitFor(t, d, "the staging diff", func(s *State) bool { dv := s.shownDiff(); return dv != nil && dv.computed })
+	x, y := textPos(t, d, "parse: empty input", 0, 0, 120)
+	d.Send(flatte.MouseEvent{X: x, Y: y, Button: flatte.MouseLeft, Action: flatte.MousePress, Clicks: 2})
+	d.Settle()
+	s.commit.msg.SetValue("Say what input the parser could not read\n\nAn empty value now names the parser.")
+	s.focus.Select(int(PaneCommit))
+	s.commit.typing = true
+	return s
+}
+
+func TestCommitRowMenuDiscards(t *testing.T) {
+	t.Parallel()
+	root := commitRepo(t, map[string]string{"a.txt": "one\n"}, map[string]string{"a.txt": "two\n", "n.txt": "n\n"})
+	d := launch(t, root)
+	d.Resize(160, 60)
+	openCommitPane(t, d)
+	s := d.State()
+	rowAt := func(area vcs.Area, path string) (string, int, int) {
+		id := commitRowPrefix + strconv.Itoa(commitRowIndex(s, area, path))
+		r := frameLayout(d).Rects[id]
+		return id, r.X + 2, r.Y
+	}
+	id, x, y := rowAt(vcs.Unstaged, "a.txt")
+	choose(t, d, id, x, y, actCommitDiscard+actSep+"1:a.txt")
+	d.Answer(flatte.DialogResult{Button: 0})
+	waitFor(t, d, "a.txt discarded", func(s *State) bool { return !inArea(vcs.Unstaged, "a.txt")(s) && s.commit.busy == "" })
+	if got := readFile(t, root, "a.txt"); got != "one\n" {
+		t.Fatalf("a.txt = %q", got)
+	}
+	id, x, y = rowAt(vcs.Untracked, "n.txt")
+	choose(t, d, id, x, y, actCommitDiscard+actSep+"2:n.txt")
+	d.Answer(flatte.DialogResult{Button: 1}) // Cancel keeps it
+	d.Settle()
+	if !inArea(vcs.Untracked, "n.txt")(s) {
+		t.Fatal("Cancel deleted the file")
+	}
+}

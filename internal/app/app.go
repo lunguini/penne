@@ -31,6 +31,7 @@ const (
 	PaneOutline
 	PaneSearch
 	PaneProblems
+	PaneCommit
 	paneCount
 )
 
@@ -48,6 +49,8 @@ func (p Pane) String() string {
 		return "search"
 	case PaneProblems:
 		return "problems"
+	case PaneCommit:
+		return "commit"
 	case PaneTerminal:
 		return "terminal"
 	}
@@ -193,9 +196,11 @@ type State struct {
 	hideTree, hideSessions bool // panes the user hid (View menu, toolbar)
 	keyed                  bool // the event being handled is a key: a waiting parse waits on
 	hideOutline            bool
-	hideSearch             bool                // the Find in Files pane is closed
-	hideProblems           bool                // the Problems window is closed
-	problems               problemsState       // the Problems window (problemsview.go)
+	hideSearch             bool          // the Find in Files pane is closed
+	hideProblems           bool          // the Problems window is closed
+	problems               problemsState // the Problems window (problemsview.go)
+	hideCommit             bool          // the Commit pane is closed
+	commit                 commitState
 	search                 searchState         // the Find in Files pane
 	findWin                findWindow          // the Find window (findwindow.go)
 	foldHover              int                 // 1 + the pane whose gutter the pointer is over; 0: none
@@ -215,7 +220,7 @@ type State struct {
 
 // New returns the state for a workspace rooted at root.
 func New(root string) *State {
-	s := &State{root: root, version: "dev", deps: defaultDeps(), appearance: flatte.AppearanceDark, dirs: map[string]bool{}, scanning: true, files: map[string]*openFile{}, wraps: &wrapCache{}, diffs: map[string]*diffView{}, changes: map[string]*changeList{}, panes: []paneState{{viewID: 1, shown: -1}}, wide: true, hideOutline: true, hideSearch: true, hideProblems: true}
+	s := &State{root: root, version: "dev", deps: defaultDeps(), appearance: flatte.AppearanceDark, dirs: map[string]bool{}, scanning: true, files: map[string]*openFile{}, wraps: &wrapCache{}, diffs: map[string]*diffView{}, changes: map[string]*changeList{}, panes: []paneState{{viewID: 1, shown: -1}}, wide: true, hideOutline: true, hideSearch: true, hideProblems: true, hideCommit: true}
 	s.focus.SetCount(int(paneCount))
 	s.resolveKeys()
 	s.syncKeymapChoice()
@@ -565,6 +570,9 @@ func (s *State) adoptLayout(rects map[string]layout.Rect, points map[string]layo
 			s.pointRects[id] = r
 		}
 	}
+	if r, ok := rects[idCommitMessage]; ok {
+		s.commit.msg.SetSize(r.W, r.H)
+	}
 	clear(s.splitRects)
 	for id, r := range rects {
 		if strings.HasPrefix(id, splitBoxPrefix) {
@@ -799,6 +807,9 @@ func (s *State) key(k flatte.KeyEvent, fx flatte.Effects[State]) {
 	case overlayBranches:
 		s.branchKey(k, fx)
 		return
+	case overlayCommitHistory:
+		s.commitHistoryKey(k)
+		return
 	}
 	if s.is(k, mTerminalFocus) { // ⌃`: the terminal's own toggle, from any pane
 		s.toggleTerminalFocus(fx)
@@ -819,6 +830,9 @@ func (s *State) key(k flatte.KeyEvent, fx flatte.Effects[State]) {
 		return
 	}
 	if s.focused() == PaneSearch && s.searchKey(k, fx) { // its fields type before shortcuts
+		return
+	}
+	if s.focused() == PaneCommit && s.commitKey(k, fx) { // the message types before shortcuts
 		return
 	}
 	if s.focused() == PaneEditor && (s.completionKey(k, fx) || s.snippetKey(k) || s.quickFixKey(k, fx)) { // the popups' keys before the commands' (⌃P, ⌃N)

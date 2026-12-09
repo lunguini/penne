@@ -43,6 +43,7 @@ var tools = []tool{
 	{id: "agents", label: "Agents", cmd: mToggleAgents, icon: layout.IconSparkle, side: sideRight, toggle: byMenu(mToggleAgents), open: func(s *State) bool { return !s.hideSessions }},
 	{id: "search", label: "Find in Files", cmd: mSearchPane, icon: layout.IconSearch, side: sideLeft, toggle: toggleSearch, open: func(s *State) bool { return !s.hideSearch }},
 	{id: "problems", label: "Problems", cmd: mToggleProblems, icon: layout.IconWarning, side: sideLeft, toggle: byMenu(mToggleProblems), open: func(s *State) bool { return !s.hideProblems }, badge: (*State).problemsBadge},
+	{id: "commit", label: "Commit", cmd: mCommit, icon: layout.IconGit, side: sideLeft, toggle: toggleCommit, open: (*State).commitShown},
 	{id: "outline", label: "Outline", cmd: mToggleOutline, icon: layout.IconOutline, side: sideRight, toggle: byMenu(mToggleOutline), open: func(s *State) bool { return !s.hideOutline }},
 	{id: "terminal", label: "Terminal", cmd: mToggleTerm, icon: layout.IconTerminal, side: sideBottom, toggle: byMenu(mToggleTerm), open: func(s *State) bool { return s.terms.open }},
 }

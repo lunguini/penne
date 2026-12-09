@@ -111,6 +111,10 @@ const (
 	mNextChange           = "review.next"
 	mPrevChange           = "review.prev"
 	mBranches             = "view.branches"
+	mCommit               = "git.commit"
+	mPush                 = "git.push"
+	mPull                 = "git.pull"
+	mFetch                = "git.fetch"
 	mQuit                 = "app.quit"
 	mReportIssue          = "help.reportIssue"
 	mPane1                = "view.pane1"
@@ -244,6 +248,11 @@ var commands = []command{
 	{id: mSemanticDiff, label: "Semantic Diff"},
 	{id: mNextChange, label: "Next Change", keys: []string{"cmd+alt+shift+]", "f7"}, scope: inEditor},
 	{id: mPrevChange, label: "Previous Change", keys: []string{"cmd+alt+shift+[", "shift+f7"}, scope: inEditor},
+
+	{id: mCommit, label: "Commit…", keys: []string{"cmd+alt+k", "ctrl+alt+k"}},
+	{id: mPush, label: "Push…", keys: []string{"cmd+alt+shift+k", "alt+shift+u"}},
+	{id: mPull, label: "Pull"},
+	{id: mFetch, label: "Fetch"},
 
 	{id: mNewAgent, label: "New Agent Session", keys: []string{"cmd+alt+n", "ctrl+alt+n"}},
 	{id: mRenameAgent, label: "Rename Session…"},
@@ -381,6 +390,9 @@ var presets = []preset{
 		mToggleProblems: {"cmd+6", "alt+6"},
 		mNextProblem:    {"f2"},
 		mPrevProblem:    {"shift+f2"},
+		mCommit:         {"cmd+k", "ctrl+alt+k"},
+		mPush:           {"cmd+shift+k", "alt+shift+u"},
+		mClearTerm:      {},
 	}},
 	// VS Code's macOS keymap: ⌘D adds the next occurrence, F1 is the
 	// palette too, ⌘K M picks the language, ⌘K ⌘S the shortcuts, ⌘K ⌘\

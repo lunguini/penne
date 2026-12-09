@@ -133,6 +133,10 @@ type diffView struct {
 	hoverNote            int
 	noteHovered          bool
 
+	// pickA and pickB are a staging diff's lines picked to stage or
+	// unstage, by line on each side (stagediff.go).
+	pickA, pickB map[int]bool
+
 	open map[int]bool // folds opened, by their first line on the HEAD side
 	all  bool         // every line shows (no folds)
 
@@ -228,16 +232,24 @@ func (s *State) loadDiff(path, rev string, fx flatte.Effects[State]) {
 			}
 			var base vcs.Base
 			var err error
-			if rev == diskRev {
+			file := filepath.Join(dir, filepath.FromSlash(rel))
+			switch rev {
+			case diskRev:
 				base, err = diskBase(root, path)
-			} else {
-				base, err = vcs.Show(ctx, filepath.Join(dir, filepath.FromSlash(rel)), rev)
+			case stagedRev:
+				base, err = vcs.Show(ctx, file, "HEAD")
+			default:
+				base, err = vcs.Show(ctx, file, rev)
 			}
 			if err != nil {
 				return l, err
 			}
 			l.base, l.origin = base, originIn(ctx, root, path)
-			l.disk, err = readDiffDisk(root, path, lang)
+			if rev == stagedRev { // the right side is what is staged
+				l.disk, err = indexSide(ctx, file, path, lang)
+			} else {
+				l.disk, err = readDiffDisk(root, path, lang)
+			}
 			if err != nil {
 				return l, err
 			}
@@ -289,7 +301,7 @@ func (s *State) reloadDiffDisk(key string, dv *diffView, lang string, fx flatte.
 func (s *State) checkDiffDisks(fx flatte.Effects[State]) {
 	root := s.root
 	for key, dv := range s.diffs {
-		if dv.loading || dv.diskLook || !dv.diskVer.Known() {
+		if dv.loading || dv.diskLook || !dv.diskVer.Known() || dv.rev == stagedRev {
 			continue
 		}
 		if f := s.files[dv.path]; f != nil && f.ready() {
@@ -406,6 +418,28 @@ func endingChange(left, right workspace.Endings) string {
 	return strings.Join(changes, "; ")
 }
 
+// indexSide is a file as staged, as a diff's right side: gone when the
+// index has no such file (its deletion is staged).
+func indexSide(ctx context.Context, file, path, lang string) (diffDisk, error) {
+	staged, err := vcs.Show(ctx, file, indexRev)
+	if err != nil {
+		return diffDisk{}, err
+	}
+	if staged.New {
+		return diffDisk{gone: true}, nil
+	}
+	return diffDisk{lines: staged.Lines, colors: firstColors(path, staged.Lines, lang), endings: staged.Endings}, nil
+}
+
+// diffSourceOf is the buffer dv's right side comes from, and its version;
+// nil when it is the disk or what is staged.
+func (s *State) diffSourceOf(dv *diffView) (*openFile, uint64) {
+	if dv.rev == stagedRev {
+		return nil, 0
+	}
+	return s.diffSource(dv.path)
+}
+
 func (s *State) diffSource(path string) (*openFile, uint64) {
 	if f := s.files[path]; f != nil && f.ready() {
 		return f, f.doc.Version()
@@ -422,7 +456,7 @@ func (s *State) refreshDiffs(fx flatte.Effects[State]) {
 		if !ok || dv == nil || dv.loading || dv.err != nil {
 			continue
 		}
-		from, ver := s.diffSource(dv.path)
+		from, ver := s.diffSourceOf(dv)
 		lang, _ := s.languageFor(dv.path)
 		if pending := dv.pending; pending != nil {
 			if from != pending.from || ver != pending.ver || lang != pending.lang {
@@ -498,7 +532,7 @@ func (s *State) compareLines(dv *diffView, from *openFile, ver uint64, lang stri
 		if s.root != root || s.diffs[key] != dv || dv.pending != req {
 			return
 		}
-		current, version := s.diffSource(path)
+		current, version := s.diffSourceOf(dv)
 		currentLang, _ := s.languageFor(path)
 		if err != nil {
 			dv.pending = nil
@@ -511,6 +545,7 @@ func (s *State) compareLines(dv *diffView, from *openFile, ver uint64, lang stri
 		first := !dv.computed
 		dv.pending, dv.from, dv.ver, dv.computed = nil, from, ver, true
 		dv.work, dv.ops = result.work, result.ops
+		dv.clearPicks()
 		dv.endings = result.endings
 		dv.removed, dv.added = result.removed, result.added
 		dv.pairs, dv.rpairs = result.pairs, result.rpairs

@@ -45,7 +45,10 @@ func (s *State) mouse(m flatte.MouseEvent, fx flatte.Effects[State]) {
 	if s.mousePrelude(m, fx) {
 		return
 	}
-	if s.searchClick(m, fx) {
+	if s.searchClick(m, fx) || s.commitMouse(m, fx) {
+		return
+	}
+	if m.Button == flatte.MouseLeft && m.Action == flatte.MousePress && s.statusGitClick(m.Target, fx) {
 		return
 	}
 	if s.mouseTreeFind(m, fx) {
@@ -200,6 +203,8 @@ func (s *State) mouseOverlay(m flatte.MouseEvent, fx flatte.Effects[State]) bool
 		s.branchMouse(m, fx)
 	case overlayPrompt:
 		s.promptMouse(m, fx)
+	case overlayCommitHistory:
+		s.commitHistoryMouse(m)
 	default:
 		return false
 	}
@@ -246,5 +251,5 @@ func (s *State) mouseActions(m flatte.MouseEvent, fx flatte.Effects[State]) bool
 }
 
 func (s *State) mousePanelClick(m flatte.MouseEvent, fx flatte.Effects[State]) bool {
-	return m.Button == flatte.MouseLeft && (s.diskClick(m.Target, fx) || s.diffClick(m.Target) || s.changesClick(m.Target, fx))
+	return m.Button == flatte.MouseLeft && (s.diskClick(m.Target, fx) || s.stageBarClick(m.Target, fx) || s.diffClick(m.Target) || s.changesClick(m.Target, fx))
 }

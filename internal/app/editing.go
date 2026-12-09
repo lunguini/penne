@@ -700,7 +700,9 @@ func (s *State) mouseEditorArea(m flatte.MouseEvent, fx flatte.Effects[State]) b
 		s.focus.Select(int(PaneEditor))
 		if dv := s.shownDiff(); dv != nil && m.Target == idEditorBody {
 			_, py := m.Point()
-			s.diffBodyClick(dv, py-float64(m.TargetRect.Y))
+			if y := py - float64(m.TargetRect.Y); !s.stageClick(dv, y, m.Clicks) {
+				s.diffBodyClick(dv, y)
+			}
 		} else if m.Target == idEditorBody {
 			s.find.focused = false
 			if !s.clickDiagram(m) {

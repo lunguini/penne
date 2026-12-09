@@ -686,6 +686,7 @@ func TestDesignReviewSnapshots(t *testing.T) {
 			openForDiff(t, d, "a.txt")
 			return d.State()
 		}},
+		{"commit", commitSnapshot},
 	}
 	for _, surface := range surfaces {
 		for theme, th := range map[string]window.Theme{"dark": window.Dark(), "light": window.Light()} {

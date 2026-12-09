@@ -29,6 +29,11 @@ const (
 	// diskRev is the revision of a diff against the file on disk (no git
 	// revision contains a colon first).
 	diskRev = ":disk"
+	// indexRev compares the working copy with what is staged (git's
+	// ":0:path"): the changes a commit would leave out. stagedRev compares
+	// what is staged with HEAD: the changes it would take.
+	indexRev  = ":0"
+	stagedRev = ":staged"
 )
 
 // diskChange is a file's other version on disk. blocked: a save found it,

@@ -9,6 +9,7 @@ import (
 
 	"github.com/lunguini/penne/internal/agent"
 	"github.com/lunguini/penne/internal/syntax"
+	"github.com/lunguini/penne/internal/vcs"
 )
 
 const otherMenuTitle = "Other"
@@ -20,6 +21,7 @@ const (
 	menuRefactorPrefix = "refactor"
 	menuViewPrefix     = "view"
 	menuReviewPrefix   = "review"
+	menuGitPrefix      = "git"
 	menuAgentsPrefix   = "agents"
 	menuTermPrefix     = "term"
 	menuHelpPrefix     = "help"
@@ -38,6 +40,7 @@ var menuCatalog = [...]commandMenu{
 	{menuRefactorPrefix, "Refactor"},
 	{menuViewPrefix, "View"},
 	{menuReviewPrefix, "Review"},
+	{menuGitPrefix, "Git"},
 	{menuAgentsPrefix, "Agents"},
 	{menuTermPrefix, "Terminal"},
 	{menuHelpPrefix, "Help"},
@@ -186,6 +189,7 @@ func Menus(s *State) []flatte.Menu {
 		menuRefactorPrefix: s.refactorItems(),
 		menuViewPrefix:     append([]flatte.MenuItem{files, agents, outline, problems, item(mRunLinters), termItem, sep, item(mZoomIn), item(mZoomOut), item(mZoomReset), sep, language, softWrap, mdPreview, branches, sep, nextTab, prevTab, sep}, splits...),
 		menuReviewPrefix:   {item(mChangedFiles), changes, sep, semanticDiff, sep, nextChange, prevChange},
+		menuGitPrefix:      s.gitItems(),
 		menuAgentsPrefix:   append([]flatte.MenuItem{item(mNewAgent), rename, sep}, agentItems...),
 		menuTermPrefix: {
 			item(mNewTerm),
@@ -226,6 +230,15 @@ var fieldMenuCommands = map[string]string{
 
 // canEditMenu reports whether the command has a target that can use it.
 func (s *State) canEditMenu(id string) bool {
+	if s.commitTyping() {
+		switch id {
+		case mCut, mCopy:
+			return s.commit.msg.SelectedText() != ""
+		case mPaste, mSelectAll:
+			return true
+		}
+		return false
+	}
 	if _, f := s.textInput(); f != nil && fieldMenuCommands[id] != "" {
 		switch id {
 		case mUndo:
@@ -276,6 +289,10 @@ func (s *State) canEditMenu(id string) bool {
 
 func (s *State) editMenu(id string, fx flatte.Effects[State]) {
 	if !s.canEditMenu(id) {
+		return
+	}
+	if s.commitTyping() {
+		s.commitEditMenu(id, fx)
 		return
 	}
 	if target, f := s.textInput(); f != nil && fieldMenuCommands[id] != "" {
@@ -485,6 +502,14 @@ func (s *State) menu(id string, fx flatte.Effects[State]) {
 		s.showChanges(fx)
 	case mBranches:
 		s.openBranches(fx)
+	case mCommit:
+		toggleCommit(s, fx)
+	case mPush:
+		s.branchPush(fx)
+	case mPull:
+		s.branchWrite("Pulling…", vcs.Pull, nil, true, fx)
+	case mFetch:
+		s.branchWrite("Fetching…", vcs.Fetch, nil, false, fx)
 	case mChangedFiles:
 		session := ""
 		if sel := s.selectedSession(); s.narrowed() && sel.Detailed() {
@@ -558,6 +583,8 @@ func (s *State) visible(p Pane) bool {
 		return !s.hideSearch
 	case PaneProblems:
 		return !s.hideProblems
+	case PaneCommit:
+		return s.commitShown()
 	case PaneTerminal:
 		return s.terms.open || s.pane >= 0 && s.pane < len(s.panes) && s.panes[s.pane].terminal() != nil && !s.panes[s.pane].terminalOnly()
 	}

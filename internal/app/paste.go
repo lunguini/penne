@@ -12,6 +12,7 @@ import (
 type pasteTarget struct {
 	id      string
 	field   *flatui.TextField
+	area    *flatui.Textarea // the commit message
 	file    *openFile
 	term    *terminal
 	pane    int
@@ -26,6 +27,9 @@ func (s *State) pasteTarget() pasteTarget {
 	}
 	if s.activeOverlay() != overlayNone {
 		return pasteTarget{}
+	}
+	if s.commitTyping() {
+		return pasteTarget{area: &s.commit.msg}
 	}
 	switch s.focused() {
 	case PaneTerminal:
@@ -44,7 +48,7 @@ func (s *State) requestPaste(fx flatte.Effects[State]) {
 	// Replies name no request: one belongs to the newest (a terminal may
 	// never have answered the one before).
 	p := s.pasteTarget()
-	if p.field == nil && p.file == nil && p.term == nil {
+	if p.field == nil && p.file == nil && p.term == nil && p.area == nil {
 		return
 	}
 	if p.file != nil {
@@ -72,6 +76,10 @@ func (s *State) pasteClipboard(text string, fx flatte.Effects[State]) {
 		if s.pasteFieldAt(p.id) == p.field {
 			s.pasteField(p.id, p.field, text, fx)
 		}
+	case p.area != nil:
+		if s.commitTyping() && p.area == &s.commit.msg {
+			p.area.InsertText(text)
+		}
 	case p.file != nil:
 		s.pasteInTab(*p, text, fx)
 	case p.term != nil && !p.term.exited && slices.Contains(s.terms.list, p.term):
@@ -97,6 +105,8 @@ func (s *State) pasteText(text string, fx flatte.Effects[State]) {
 	switch {
 	case p.field != nil:
 		s.pasteField(p.id, p.field, text, fx)
+	case p.area != nil:
+		p.area.InsertText(text)
 	case p.file != nil:
 		s.pasteFile(p.file, text, fx)
 	case p.term != nil:

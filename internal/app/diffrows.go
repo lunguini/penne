@@ -88,8 +88,8 @@ func (d diffRows) cell(right bool, i, cw int, bg color.Color) string {
 	if i < 0 {
 		return lipgloss.NewStyle().Background(d.dc.empty).Render(strings.Repeat(" ", cw))
 	}
-	num := fmt.Sprintf(" %*d  ", d.gw, i+1)
-	return fitCells(d.gutter(bg).Render(num)+d.text(right, i, bg), bg, cw)
+	num := d.pickMark(right, i, bg) + d.gutter(bg).Render(fmt.Sprintf("%*d  ", d.gw, i+1))
+	return fitCells(num+d.text(right, i, bg), bg, cw)
 }
 
 // unified is a row in one column: both line numbers, the sign, the line.
@@ -102,7 +102,11 @@ func (d diffRows) unified(r diff.Row) string {
 		}
 		return fmt.Sprintf("%*d", d.gw, k+1)
 	}
-	lead := gst.Render(" "+num(r.A)+" "+num(r.B)+" ") + sign + gst.Render(" ")
+	mark := gst.Render(" ")
+	if r.Kind == diff.Removed || r.Kind == diff.Added {
+		mark = d.pickMark(right, i, bg)
+	}
+	lead := mark + gst.Render(num(r.A)+" "+num(r.B)+" ") + sign + gst.Render(" ")
 	return fitCells(lead+d.text(right, i, bg), bg, d.w)
 }
 
@@ -131,6 +135,19 @@ func (dc diffColors) unified(r diff.Row) (bg color.Color, sign string, i int, ri
 		sign = signStyle.Background(bg).Render(sign)
 	}
 	return bg, sign, i, right
+}
+
+// pickMark is the cell before a line's number: a bar on a changed line
+// picked to stage or unstage (stagediff.go), else a space.
+func (d diffRows) pickMark(right bool, i int, bg color.Color) string {
+	if !d.dv.picked(right, i) {
+		return d.gutter(bg).Render(" ")
+	}
+	st := lipgloss.NewStyle().Foreground(d.p.Info).Bold(true)
+	if bg != nil {
+		st = st.Background(bg)
+	}
+	return st.Render("▌")
 }
 
 // gutter is the line numbers' style on bg.

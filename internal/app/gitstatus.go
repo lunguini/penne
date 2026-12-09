@@ -93,6 +93,7 @@ func (s *State) loadGitStatus(fx flatte.Effects[State]) {
 			}
 			s.gitStates = s.treeStates(st.files)
 			s.sections = s.sectionInfos(st.files, st.branches)
+			s.pollWork(fx)
 		})
 }
 
