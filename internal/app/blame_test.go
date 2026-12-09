@@ -6,11 +6,13 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/lunguini/flatte"
 	"github.com/lunguini/flatte/flatest"
 
 	"github.com/lunguini/penne/internal/buffer"
+	"github.com/lunguini/penne/internal/vcs"
 )
 
 // blameRepo is a repository whose a.txt has its first line from "init"
@@ -201,4 +203,41 @@ func blameSnapshot(t *testing.T) *State {
 	c, _ := f.blame.commitAt(8)
 	s.commitMessages[c.Hash] = "Say what input the parser could not read\n\nAn empty value now names the parser, so a log line says where it failed."
 	return s
+}
+
+func TestBlameLabels(t *testing.T) {
+	t.Parallel()
+	now := time.Date(2026, 12, 9, 12, 0, 0, 0, time.UTC)
+	commits := []vcs.CommitInfo{
+		{Hash: "a1", Author: "Ada Lovelace", When: time.Date(2026, 12, 9, 10, 0, 0, 0, time.UTC)},
+		{Hash: "b2", Author: "Grace", When: time.Date(2024, 3, 2, 10, 0, 0, 0, time.UTC)},
+		{Hash: strings.Repeat("0", 40)},
+	}
+	labels, ages := blameLabels(commits, now)
+	if labels[0] != "9 Dec Ada" || labels[1] != "2024-03-02 Grace" || labels[2] != "Not committed" {
+		t.Fatalf("labels %q", labels)
+	}
+	if ages[0] != 1 || ages[1] != 0 {
+		t.Fatalf("ages %v", ages)
+	}
+	if len([]rune(labels[0])) > blameCols-2 { // this year's fits whole; an older one may be cut at its name's end
+		t.Fatalf("%q is wider than the gutter", labels[0])
+	}
+}
+
+func TestWheelOverBlameScrollsCode(t *testing.T) {
+	t.Parallel()
+	root := commitRepo(t, map[string]string{"a.txt": numbered(200, nil)}, nil)
+	d := launch(t, root)
+	d.Resize(160, 30)
+	openAll(t, d, "a.txt")
+	d.Send(flatte.MenuEvent{ID: mAnnotate})
+	f := d.State().currentFile().openFile
+	waitFor(t, d, "the blame", func(*State) bool { return len(f.blame.lines) >= 200 })
+	r := frameLayout(d).Rects[idBlameGutter]
+	d.Send(flatte.MouseEvent{X: r.X + 2, Y: r.Y + 2, Button: flatte.MouseWheelDown, Action: flatte.MousePress})
+	d.Settle()
+	if d.State().currentFile().scroll == 0 {
+		t.Fatal("the wheel over the annotations did not scroll the code")
+	}
 }

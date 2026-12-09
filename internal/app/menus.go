@@ -231,10 +231,10 @@ var fieldMenuCommands = map[string]string{
 
 // canEditMenu reports whether the command has a target that can use it.
 func (s *State) canEditMenu(id string) bool {
-	if s.commitTyping() {
+	if a := s.typingArea(); a != nil {
 		switch id {
 		case mCut, mCopy:
-			return s.commit.msg.SelectedText() != ""
+			return a.SelectedText() != ""
 		case mPaste, mSelectAll:
 			return true
 		}
@@ -292,8 +292,8 @@ func (s *State) editMenu(id string, fx flatte.Effects[State]) {
 	if !s.canEditMenu(id) {
 		return
 	}
-	if s.commitTyping() {
-		s.commitEditMenu(id, fx)
+	if a := s.typingArea(); a != nil {
+		s.areaEditMenu(a, id, fx)
 		return
 	}
 	if target, f := s.textInput(); f != nil && fieldMenuCommands[id] != "" {
@@ -509,6 +509,10 @@ func (s *State) menu(id string, fx flatte.Effects[State]) {
 		s.toggleAnnotate()
 	case mFileHistory, mSelectionHistory:
 		s.showHistory(id == mSelectionHistory, fx)
+	case mResolve:
+		s.resolveConflicts(fx)
+	case mStash:
+		s.stashChanges(fx)
 	case mPush:
 		s.branchPush(fx)
 	case mPull:

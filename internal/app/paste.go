@@ -28,8 +28,8 @@ func (s *State) pasteTarget() pasteTarget {
 	if s.activeOverlay() != overlayNone {
 		return pasteTarget{}
 	}
-	if s.commitTyping() {
-		return pasteTarget{area: &s.commit.msg}
+	if a := s.typingArea(); a != nil {
+		return pasteTarget{area: a}
 	}
 	switch s.focused() {
 	case PaneTerminal:
@@ -77,7 +77,7 @@ func (s *State) pasteClipboard(text string, fx flatte.Effects[State]) {
 			s.pasteField(p.id, p.field, text, fx)
 		}
 	case p.area != nil:
-		if s.commitTyping() && p.area == &s.commit.msg {
+		if s.typingArea() == p.area {
 			p.area.InsertText(text)
 		}
 	case p.file != nil:

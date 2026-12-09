@@ -118,6 +118,8 @@ const (
 	mAnnotate             = "view.annotate"
 	mFileHistory          = "git.history"
 	mSelectionHistory     = "git.historySelection"
+	mResolve              = "git.resolve"
+	mStash                = "git.stash"
 	mQuit                 = "app.quit"
 	mReportIssue          = "help.reportIssue"
 	mPane1                = "view.pane1"
@@ -259,6 +261,8 @@ var commands = []command{
 	{id: mFetch, label: "Fetch"},
 	{id: mFileHistory, label: "Show History"},
 	{id: mSelectionHistory, label: "Show History for Selection"},
+	{id: mResolve, label: "Resolve Conflicts…"},
+	{id: mStash, label: "Stash Changes"},
 
 	{id: mNewAgent, label: "New Agent Session", keys: []string{"cmd+alt+n", "ctrl+alt+n"}},
 	{id: mRenameAgent, label: "Rename Session…"},

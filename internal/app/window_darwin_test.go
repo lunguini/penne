@@ -688,6 +688,7 @@ func TestDesignReviewSnapshots(t *testing.T) {
 		}},
 		{"commit", commitSnapshot},
 		{"blame", blameSnapshot},
+		{"merge", mergeSnapshot},
 	}
 	for _, surface := range surfaces {
 		for theme, th := range map[string]window.Theme{"dark": window.Dark(), "light": window.Light()} {

@@ -1,0 +1,252 @@
+package app
+
+import (
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"testing"
+
+	"github.com/lunguini/flatte"
+	"github.com/lunguini/flatte/flatest"
+
+	"github.com/lunguini/penne/internal/vcs"
+)
+
+// conflictRepo is a repository on main whose a.txt conflicts in two
+// places with branch topic, merged (or rebased) and stopped.
+func conflictRepo(t *testing.T, op string) string {
+	t.Helper()
+	base := "head\none\nm1\nm2\nm3\nm4\ntwo\ntail\n"
+	root := commitRepo(t, map[string]string{"a.txt": base, "b.txt": "b\n"}, nil)
+	write := func(text string) {
+		t.Helper()
+		if err := os.WriteFile(filepath.Join(root, "a.txt"), []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	gitIn(t, root, "switch", "-q", "-c", "topic")
+	write("head\nONE theirs\nm1\nm2\nm3\nm4\nTWO theirs\ntail\n")
+	gitIn(t, root, "commit", "-qam", "topic")
+	gitIn(t, root, "switch", "-q", "main")
+	write("head\none ours\nm1\nm2\nm3\nm4\ntwo ours\ntail\n")
+	gitIn(t, root, "commit", "-qam", "main")
+	cmd := []string{"merge", "topic"}
+	if op == "rebase" {
+		cmd = []string{"rebase", "topic"}
+	}
+	gitTry(root, cmd...) // stops for the conflicts
+	return root
+}
+
+// gitTry runs git in dir, failure or not (a merge that stops).
+func gitTry(dir string, args ...string) {
+	cmd := exec.Command("git", args...)
+	cmd.Dir = dir
+	cmd.Env = append(os.Environ(), "GIT_AUTHOR_NAME=t", "GIT_AUTHOR_EMAIL=t@t", "GIT_COMMITTER_NAME=t", "GIT_COMMITTER_EMAIL=t@t", "GIT_EDITOR=true")
+	_, _ = cmd.CombinedOutput()
+}
+
+// openConflict waits for the Commit pane to list a.txt's conflict and
+// opens its merge view from there.
+func openConflict(t *testing.T, d *flatest.Driver[State]) *mergeView {
+	t.Helper()
+	openCommitPane(t, d)
+	s := d.State()
+	waitFor(t, d, "the conflict", inArea(vcs.Conflicted, "a.txt"))
+	clickTarget(t, d, commitRowPrefix+strconv.Itoa(commitRowIndex(s, vcs.Conflicted, "a.txt")))
+	mv := s.shownMerge()
+	if mv == nil {
+		t.Fatal("no merge view")
+	}
+	waitFor(t, d, "the merge", func(*State) bool { return !mv.loading })
+	return mv
+}
+
+func TestMergeViewResolvesAndStages(t *testing.T) {
+	t.Parallel()
+	root := conflictRepo(t, "merge")
+	d := launch(t, root)
+	d.Resize(170, 50)
+	mv := openConflict(t, d)
+	s := d.State()
+	text := frameText(d.Frame())
+	for _, want := range []string{"Merge · a.txt", "2 conflicts left", "Ours · HEAD", "Theirs · topic", "one ours", "ONE theirs", "<<<<<<< HEAD"} {
+		if !strings.Contains(text, want) {
+			t.Fatalf("merge view lacks %q:\n%s", want, text)
+		}
+	}
+	if mv.sel != mv.conflicts()[0] {
+		t.Fatalf("selected %d", mv.sel)
+	}
+	// The banner says what is under way.
+	if !strings.Contains(text, "Merging: resolve the conflicts") || !strings.Contains(text, "Commit Merge") {
+		t.Fatalf("no merge banner:\n%s", text)
+	}
+
+	clickTarget(t, d, idMergeOurs) // the first conflict: ours; the selection moves on
+	if mv.choices[mv.conflicts()[0]] != choiceOurs || mv.sel != mv.conflicts()[1] {
+		t.Fatalf("after Accept Ours: %v, selected %d", mv.choices, mv.sel)
+	}
+	// The second, edited by hand.
+	clickTarget(t, d, idMergeEdit)
+	if s.mergeEditing() == nil || mv.edit.Value() == "" || !strings.Contains(frameText(d.Frame()), "The conflict's result") {
+		t.Fatal("the edit box did not open")
+	}
+	mv.edit.SelectAll()
+	typeText(d, "two, both")
+	d.Send(flatte.KeyEvent{Key: flatte.KeyEnter, Mod: flatte.ModSuper})
+	if mv.editing || mv.choices[mv.conflicts()[1]] != choiceEdited {
+		t.Fatalf("after editing: editing %v, %v", mv.editing, mv.choices)
+	}
+	if !strings.Contains(frameText(d.Frame()), "All resolved") {
+		t.Fatalf("bar:\n%s", frameText(d.Frame()))
+	}
+	clickTarget(t, d, idMergeResolved)
+	waitFor(t, d, "a.txt resolved", func(s *State) bool { return mv.resolved && s.commit.busy == "" })
+	if got := readFile(t, root, "a.txt"); got != "head\none ours\nm1\nm2\nm3\nm4\ntwo, both\ntail\n" {
+		t.Fatalf("a.txt = %q", got)
+	}
+	waitFor(t, d, "staged", inArea(vcs.Staged, "a.txt"))
+	// The merge commits with the message git prepared.
+	if !strings.HasPrefix(s.commit.msg.Value(), "Merge branch 'topic'") {
+		t.Fatalf("message %q", s.commit.msg.Value())
+	}
+	clickTarget(t, d, idCommitButton)
+	waitFor(t, d, "the merge commit", func(s *State) bool { return s.commit.busy == "" && len(s.commit.work.Entries) == 0 })
+	if got := gitOut(t, root, "log", "-1", "--format=%P"); len(strings.Fields(got)) != 2 {
+		t.Fatalf("not a merge commit: parents %q", got)
+	}
+}
+
+func TestMergeViewKeysAndOpenConflicts(t *testing.T) {
+	t.Parallel()
+	root := conflictRepo(t, "merge")
+	d := launch(t, root)
+	d.Resize(170, 50)
+	mv := openConflict(t, d)
+	d.Send(key(flatte.KeyRight)) // theirs
+	if mv.choices[mv.conflicts()[0]] != choiceTheirs {
+		t.Fatalf("→: %v", mv.choices)
+	}
+	d.Send(key(flatte.KeyUp)) // back to the first? only open ones first: the second stays
+	d.Send(char('b'))
+	if mv.choices[mv.conflicts()[1]] != choiceBoth {
+		t.Fatalf("B: %v", mv.choices)
+	}
+	if got := strings.Join(mv.result(), "\n"); got != "head\nONE theirs\nm1\nm2\nm3\nm4\ntwo ours\nTWO theirs\ntail" {
+		t.Fatalf("result %q", got)
+	}
+	// Marking resolved with a conflict open asks first.
+	mv.choices[mv.conflicts()[1]] = choiceOpen
+	clickTarget(t, d, idMergeResolved)
+	dialog, ok := d.Dialog()
+	if !ok || dialog.Alert == nil || !strings.Contains(dialog.Alert.Title, "1 conflict is not resolved") {
+		t.Fatalf("no question: %+v", dialog)
+	}
+	d.Answer(flatte.DialogResult{Button: 1})
+	d.Settle()
+	if mv.resolved {
+		t.Fatal("Cancel resolved it")
+	}
+}
+
+func TestRebaseContinuesFromCommitPane(t *testing.T) {
+	t.Parallel()
+	root := conflictRepo(t, "rebase")
+	d := launch(t, root)
+	d.Resize(170, 50)
+	mv := openConflict(t, d)
+	waitFor(t, d, "the rebase", func(s *State) bool { return s.branches.info.Operation == "rebasing" })
+	// Rebasing, theirs is the commit being replayed (main's).
+	clickTarget(t, d, idMergeTheirs)
+	clickTarget(t, d, idMergeTheirs)
+	clickTarget(t, d, idMergeResolved)
+	waitFor(t, d, "resolved", func(s *State) bool { return mv.resolved && s.commit.busy == "" && inArea(vcs.Staged, "a.txt")(s) })
+	d.Settle()
+	if !strings.Contains(frameText(d.Frame()), "Rebasing: every") || !strings.Contains(frameText(d.Frame()), "[ Continue ]") {
+		t.Fatalf("banner:\n%s", frameText(d.Frame()))
+	}
+	clickTarget(t, d, idCommitContinue)
+	waitFor(t, d, "the rebase's end", func(s *State) bool { return s.commit.busy == "" && s.branches.info.Operation == "" })
+	if got := gitOut(t, root, "log", "--format=%s"); got != "main\ntopic\ninit" {
+		t.Fatalf("log after the rebase %q", got)
+	}
+}
+
+func TestStashFromCommitPane(t *testing.T) {
+	t.Parallel()
+	root := commitRepo(t, map[string]string{"a.txt": "one\n"}, map[string]string{"a.txt": "two\n", "n.txt": "n\n"})
+	d := launch(t, root)
+	d.Resize(160, 60)
+	openCommitPane(t, d)
+	s := d.State()
+	typeText(d, "Half way")
+	clickTarget(t, d, idCommitStash)
+	waitFor(t, d, "the stash", func(s *State) bool {
+		return s.commit.busy == "" && len(s.commit.stashes) == 1 && len(s.commit.work.Entries) == 0
+	})
+	if got := readFile(t, root, "a.txt"); got != "one\n" {
+		t.Fatalf("a.txt after stashing %q", got)
+	}
+	text := frameText(d.Frame())
+	if !strings.Contains(text, "Stashes") || !strings.Contains(text, "Half way") {
+		t.Fatalf("no stash row:\n%s", text)
+	}
+	i := -1
+	for k, r := range s.commit.rows {
+		if r.area == areaStash && !r.header {
+			i = k
+		}
+	}
+	clickTarget(t, d, commitRowPrefix+strconv.Itoa(i)+commitActSuffix) // pop
+	waitFor(t, d, "the pop", func(s *State) bool {
+		return s.commit.busy == "" && len(s.commit.stashes) == 0 && len(s.commit.work.Entries) == 2
+	})
+	if got := readFile(t, root, "a.txt"); got != "two\n" {
+		t.Fatalf("a.txt after the pop %q", got)
+	}
+}
+
+func TestBranchMergeConflictOpensMergeView(t *testing.T) {
+	t.Parallel()
+	root := branchWorkspace(t)
+	appBranchGit(t, root, "switch", "-c", "topic")
+	if err := os.WriteFile(filepath.Join(root, "a.txt"), []byte("topic\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	appBranchGit(t, root, "commit", "-qam", "topic change")
+	appBranchGit(t, root, "switch", "main")
+	if err := os.WriteFile(filepath.Join(root, "a.txt"), []byte("main\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	appBranchGit(t, root, "commit", "-qam", "main change")
+	d := openWorkspace(t, root, 160)
+	s := d.State()
+	d.Send(flatte.MenuEvent{ID: mBranches})
+	d.Settle()
+	pick(t, d, branchRowID(t, s, "topic"), "Merge into Current")
+	if dialog, ok := d.Dialog(); !ok || dialog.Alert == nil || dialog.Alert.Buttons[1] != "Resolve Conflicts" {
+		t.Fatalf("dialog %+v", dialog)
+	}
+	d.Answer(flatte.DialogResult{Button: 1})
+	waitFor(t, d, "the merge view", func(s *State) bool { mv := s.shownMerge(); return mv != nil && !mv.loading })
+	if mv := s.shownMerge(); mv.path != "a.txt" || len(mv.conflicts()) != 1 || !s.commitShown() {
+		t.Fatalf("merge view %+v, pane %v", mv, s.commitShown())
+	}
+}
+
+// mergeSnapshot is a merge view with one conflict taken from ours and one
+// still open, selected.
+func mergeSnapshot(t *testing.T) *State {
+	t.Helper()
+	root := conflictRepo(t, "merge")
+	d := openWorkspace(t, root, 120)
+	d.Resize(120, 40)
+	d.Send(flatte.MenuEvent{ID: mResolve})
+	waitFor(t, d, "the merge view", func(s *State) bool { mv := s.shownMerge(); return mv != nil && !mv.loading })
+	s := d.State()
+	s.resolve(s.shownMerge(), choiceOurs)
+	return s
+}

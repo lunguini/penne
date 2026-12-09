@@ -204,6 +204,7 @@ type State struct {
 	blameHover             blameHover              // the commit under the pointer in an annotate gutter
 	commitMessages         map[string]string       // whole commit messages read for blame's hover, by hash
 	histories              map[string]*historyList // history tabs, by key
+	merges                 map[string]*mergeView   // merge views, by file
 	search                 searchState             // the Find in Files pane
 	findWin                findWindow              // the Find window (findwindow.go)
 	foldHover              int                     // 1 + the pane whose gutter the pointer is over; 0: none
@@ -577,6 +578,11 @@ func (s *State) adoptLayout(rects map[string]layout.Rect, points map[string]layo
 	if r, ok := rects[idCommitMessage]; ok {
 		s.commit.msg.SetSize(r.W, r.H)
 	}
+	if mv := s.shownMerge(); mv != nil && mv.editing {
+		if r, ok := rects[idMergeEditText]; ok {
+			mv.edit.SetSize(r.W, r.H)
+		}
+	}
 	clear(s.splitRects)
 	for id, r := range rects {
 		if strings.HasPrefix(id, splitBoxPrefix) {
@@ -839,6 +845,9 @@ func (s *State) key(k flatte.KeyEvent, fx flatte.Effects[State]) {
 	if s.focused() == PaneCommit && s.commitKey(k, fx) { // the message types before shortcuts
 		return
 	}
+	if s.mergeEditing() != nil && s.mergeKey(k, fx) { // and so does a merge's hand-written result
+		return
+	}
 	if s.focused() == PaneEditor && (s.completionKey(k, fx) || s.snippetKey(k) || s.quickFixKey(k, fx)) { // the popups' keys before the commands' (⌃P, ⌃N)
 		return
 	}
@@ -852,7 +861,7 @@ func (s *State) key(k flatte.KeyEvent, fx flatte.Effects[State]) {
 	// The editor takes keys first: Tab types a tab there. Escape steps back:
 	// extra cursors, then the selection, then focus to the files.
 	if s.focused() == PaneEditor {
-		if s.settingsKey(k, fx) || s.editorShortcut(k, fx) || s.diffKey(k) || s.changesKey(k, fx) || s.historyKeyEvent(k, fx) {
+		if s.settingsKey(k, fx) || s.editorShortcut(k, fx) || s.diffKey(k) || s.changesKey(k, fx) || s.historyKeyEvent(k, fx) || s.mergeKey(k, fx) {
 			return
 		}
 		if s.findShown() && s.find.focused && s.findKeyEvent(k, fx) {

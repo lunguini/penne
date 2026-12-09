@@ -680,7 +680,9 @@ func (s *State) mouseEditorArea(m flatte.MouseEvent, fx flatte.Effects[State]) b
 		s.barXDrag = true
 		s.scrollToBarX(m)
 		return true
-	case m.Target != idEditorBody && m.Target != idEditorPane && m.Target != idEditorBar && m.Target != idEditorBarX:
+	case m.Target == idBlameGutter && m.Button != flatte.MouseWheelUp && m.Button != flatte.MouseWheelDown:
+		return false // a press on the annotations is blame's
+	case m.Target != idEditorBody && m.Target != idEditorPane && m.Target != idEditorBar && m.Target != idEditorBarX && m.Target != idBlameGutter:
 		return false
 	}
 	switch m.Button {
@@ -694,14 +696,20 @@ func (s *State) mouseEditorArea(m flatte.MouseEvent, fx flatte.Effects[State]) b
 			lines = float64(int(s.activePane().stepWheel))
 			s.activePane().stepWheel -= lines
 		}
-		if dv := s.shownDiff(); dv != nil {
+		if mv := s.shownMerge(); mv != nil {
+			mv.pos += lines
+			s.clampMerge(mv)
+		} else if dv := s.shownDiff(); dv != nil {
 			s.scrollDiff(dv, lines)
 		} else {
 			s.scrollBy(lines)
 		}
 	case flatte.MouseLeft:
 		s.focus.Select(int(PaneEditor))
-		if dv := s.shownDiff(); dv != nil && m.Target == idEditorBody {
+		if mv := s.shownMerge(); mv != nil && m.Target == idEditorBody {
+			px, py := m.Point()
+			s.mergeBodyClick(mv, px-float64(m.TargetRect.X), py-float64(m.TargetRect.Y), m.TargetRect.W, m.Clicks)
+		} else if dv := s.shownDiff(); dv != nil && m.Target == idEditorBody {
 			_, py := m.Point()
 			if y := py - float64(m.TargetRect.Y); !s.stageClick(dv, y, m.Clicks) {
 				s.diffBodyClick(dv, y)

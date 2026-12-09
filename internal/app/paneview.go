@@ -196,6 +196,8 @@ func (v paneView) editorPane(g bool, p *theme.Palette) layout.Node {
 		content = v.changesPage(v.shownChanges(), g, p)
 	case v.shownHistory() != nil:
 		content = s.historyPageAt(v, v.shownHistory(), g)
+	case v.shownMerge() != nil:
+		content = s.mergeBodyAt(v, v.shownMerge(), p)
 	case f.loading:
 		content = note("Loading…")
 	case f.err != nil:
@@ -230,6 +232,9 @@ func (v paneView) editorPane(g bool, p *theme.Palette) layout.Node {
 		}
 		if disk := v.diskFile(); disk != nil {
 			kids = append(kids, v.diskBar(disk, g), hrule(g))
+		}
+		if mv := v.shownMerge(); mv != nil && !mv.loading && mv.err == nil {
+			kids = append(kids, s.mergeBarAt(v, mv, g), hrule(g))
 		}
 		if dv := v.shownDiff(); dv != nil {
 			kids = append(kids, v.diffBar(dv, g, p), hrule(g))

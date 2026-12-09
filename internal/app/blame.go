@@ -6,7 +6,7 @@ import (
 	"math"
 	"path/filepath"
 	"strings"
-	"unicode/utf8"
+	"time"
 
 	"charm.land/lipgloss/v2"
 
@@ -34,7 +34,7 @@ const (
 	idBlameGutter  = "blame.gutter"
 	idBlameAnchor  = "blame.anchor"
 	idBlamePopover = "blame.popover"
-	blameCols      = 24 // the gutter's width: a date, an author, a margin
+	blameCols      = 15 // the gutter's width: a short date, a short name, a margin
 )
 
 // fileBlame is an open file's blame.
@@ -42,7 +42,9 @@ type fileBlame struct {
 	annotate bool // its gutter shows
 	asked    bool // a blame of the current text was asked for (or landed)
 	commits  []vcs.CommitInfo
-	lines    []int // the commit of each line (-1: not committed); nil: none yet
+	labels   []string  // each commit's gutter words, made when the blame lands
+	ages     []float64 // each commit's age among the file's: 1 the newest, 0 the oldest
+	lines    []int     // the commit of each line (-1: not committed); nil: none yet
 	err      string
 }
 
@@ -123,6 +125,7 @@ func (s *State) askBlame(f *openFile, fx flatte.Effects[State]) {
 				f.blame.err = err.Error()
 			default:
 				f.blame.commits, f.blame.lines = b.Commits, b.Lines
+				f.blame.labels, f.blame.ages = blameLabels(b.Commits, time.Now())
 				for len(f.blame.lines) < f.doc.Lines() {
 					f.blame.lines = append(f.blame.lines, -1)
 				}
@@ -159,16 +162,42 @@ func (s *State) toggleAnnotate() {
 	s.blameHover = blameHover{}
 }
 
-// blameLabel is the gutter's words for a commit: its date and author.
-func blameLabel(c vcs.CommitInfo) string {
-	if c.Uncommitted() {
-		return "Not committed"
+// blameLabels are the gutter's words for each commit, as of now: a short
+// date ("9 Dec" this year, "2024-03-02" before) and the author's first
+// name; and each commit's age among them by time (1 the newest).
+func blameLabels(commits []vcs.CommitInfo, now time.Time) ([]string, []float64) {
+	labels, ages := make([]string, len(commits)), make([]float64, len(commits))
+	var oldest, newest time.Time
+	for _, c := range commits {
+		if c.Uncommitted() {
+			continue
+		}
+		if oldest.IsZero() || c.When.Before(oldest) {
+			oldest = c.When
+		}
+		if c.When.After(newest) {
+			newest = c.When
+		}
 	}
-	author := c.Author
-	if first, _, ok := strings.Cut(author, " "); ok && utf8.RuneCountInString(author) > blameCols-13 {
-		author = first
+	span := newest.Sub(oldest).Seconds()
+	for i, c := range commits {
+		if c.Uncommitted() {
+			labels[i], ages[i] = "Not committed", 1
+			continue
+		}
+		date := c.When.Format("2006-01-02")
+		if c.When.Year() == now.Year() {
+			date = c.When.Format("2 Jan")
+		}
+		author, _, _ := strings.Cut(strings.TrimSpace(c.Author), " ")
+		labels[i] = date + " " + author
+		if span > 0 {
+			ages[i] = c.When.Sub(oldest).Seconds() / span
+		} else {
+			ages[i] = 1
+		}
 	}
-	return c.When.Format("2006-01-02") + " " + author
+	return labels, ages
 }
 
 // blameColumn is the annotate gutter of pane v's file: the rows the code
@@ -181,8 +210,6 @@ func (v paneView) blameColumn(p *theme.Palette, g bool) layout.Node {
 		return nil
 	}
 	b := &f.blame
-	muted := lipgloss.NewStyle().Foreground(p.TextMuted)
-	strong := lipgloss.NewStyle().Foreground(p.TextSecondary)
 	caret := -1
 	if _, ok := b.commitAt(f.doc.Cursor().Line); ok {
 		caret = b.lines[f.doc.Cursor().Line]
@@ -193,48 +220,42 @@ func (v paneView) blameColumn(p *theme.Palette, g bool) layout.Node {
 			hovered = b.lines[h.line]
 		}
 	}
-	var out []string
+	var rows []layout.Node
 	prev := -2
 	for _, r := range v.blameRows() {
 		label := ""
-		c, ok := b.commitAt(r.line)
 		id := -1
-		if ok {
+		if _, ok := b.commitAt(r.line); ok {
 			id = b.lines[r.line]
 		}
 		switch {
-		case b.lines == nil && r.sub == 0 && len(out) == 0 && b.err != "":
+		case b.lines == nil && r.sub == 0 && len(rows) == 0 && b.err != "":
 			label = b.err
-		case b.lines == nil && r.sub == 0 && len(out) == 0:
+		case b.lines == nil && r.sub == 0 && len(rows) == 0:
 			label = "Reading blame…"
-		case ok && r.sub == 0 && id != prev:
-			label = blameLabel(c)
+		case id >= 0 && r.sub == 0 && id != prev && id < len(b.labels):
+			label = b.labels[id]
 		}
 		if r.sub == 0 {
 			prev = id
 		}
-		st := muted
-		if id >= 0 && (id == caret || id == hovered) {
-			st = strong
+		// Quiet, newer commits a little stronger; the caret's and the
+		// hovered commit's runs stronger still.
+		style := layout.TextStyle{Role: layout.TextMeta, Fg: p.TextMuted}
+		switch {
+		case id >= 0 && (id == caret || id == hovered):
+			style.Fg = p.TextSecondary
+		case id >= 0 && id < len(b.ages):
+			style.Fg = theme.Mix(p.TextMuted, p.TextSecondary, 0.6*b.ages[id])
 		}
-		out = append(out, " "+st.Render(fitText(label, blameCols-2))+" ")
+		rows = append(rows, layout.Label{NodeBase: layout.NodeBase{H: layout.Fixed(1), W: layout.Grow(1), PadLeft: 1, PadRight: 1}, Text: label, Style: style, Truncate: true})
 	}
-	var frac float64
+	col := layout.Col{NodeBase: layout.NodeBase{W: layout.Grow(1)}, Children: rows}
+	sc := layout.Scroll{NodeBase: layout.NodeBase{ID: v.id(idBlameGutter), W: layout.Fixed(blameCols), H: layout.Grow(1)}, Child: col}
 	if g {
-		frac = f.frac
+		sc.OffsetPoints = f.frac * v.state.line // the code's fraction of a line, scrolled smoothly
 	}
-	return layout.Text{NodeBase: layout.NodeBase{ID: v.id(idBlameGutter), W: layout.Fixed(blameCols), H: layout.Grow(1)}, String: strings.Join(out, "\n"), OffsetY: frac}
-}
-
-// fitText is s cut or padded to w cells.
-func fitText(s string, w int) string {
-	if n := utf8.RuneCountInString(s); n > w {
-		r := []rune(s)
-		return string(r[:max(w-1, 0)]) + "…"
-	} else if n < w {
-		return s + strings.Repeat(" ", w-n)
-	}
-	return s
+	return sc
 }
 
 // blameRows are the code view's rows, top first, as lines and the row
@@ -279,6 +300,9 @@ func (s *State) blameMouse(m flatte.MouseEvent, fx flatte.Effects[State]) bool {
 	i, base, other := paneOf(m.Target)
 	if !other {
 		i = s.pane
+	}
+	if base == idBlameGutter && (m.Button == flatte.MouseWheelUp || m.Button == flatte.MouseWheelDown) {
+		return false // the wheel scrolls the code beside it
 	}
 	if base != idBlameGutter {
 		if m.Action == flatte.MouseMotion && s.blameHover.file != nil && m.Target != idBlamePopover {

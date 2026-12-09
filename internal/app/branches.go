@@ -516,6 +516,12 @@ func (s *State) finishBranchBusy(label *string, dir string) bool {
 }
 
 func (s *State) branchConfirm(fx flatte.Effects[State], name string, dialog flatte.AlertDialog, confirm func(*State)) {
+	s.branchChoose(fx, name, dialog, confirm)
+}
+
+// branchChoose asks dialog and runs the action of the button chosen (by
+// its place; a button with no action, or past them, does nothing).
+func (s *State) branchChoose(fx flatte.Effects[State], name string, dialog flatte.AlertDialog, actions ...func(*State)) {
 	dir := s.branches.info.Top
 	s.branches.confirming = &dialog
 	flatte.Alert(fx, name, dialog, func(s *State, button int, err error) {
@@ -528,8 +534,8 @@ func (s *State) branchConfirm(fx flatte.Effects[State], name string, dialog flat
 		}
 		if err != nil {
 			s.branches.err = err.Error()
-		} else if button == 0 {
-			confirm(s)
+		} else if button >= 0 && button < len(actions) && actions[button] != nil {
+			actions[button](s)
 		}
 	})
 }
@@ -748,9 +754,9 @@ func (s *State) branchConflict(conflict *vcs.ConflictError, fx flatte.Effects[St
 	if conflict.Operation == "rebase" {
 		name, op = "Rebase", "rebasing"
 	}
-	s.branchConfirm(fx, "branches.conflict", flatte.AlertDialog{
-		Title: conflict.Error(), Message: abortWarning, Buttons: []string{"Abort " + name, "Keep Resolving"},
-	}, func(s *State) { s.branchAbort(op, fx) })
+	s.branchChoose(fx, "branches.conflict", flatte.AlertDialog{
+		Title: conflict.Error(), Message: abortWarning, Buttons: []string{"Abort " + name, "Resolve Conflicts"},
+	}, func(s *State) { s.branchAbort(op, fx) }, func(s *State) { s.resolveConflicts(fx) })
 }
 
 const abortWarning = "Aborting discards staged and unstaged conflict resolutions."

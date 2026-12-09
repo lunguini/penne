@@ -1,0 +1,673 @@
+package app
+
+import (
+	"context"
+	"errors"
+	"image/color"
+	"math"
+	"slices"
+	"strconv"
+	"strings"
+
+	"charm.land/lipgloss/v2"
+
+	"github.com/lunguini/flatte"
+	"github.com/lunguini/flatte/flatui"
+	"github.com/lunguini/flatte/flatui/kit"
+	"github.com/lunguini/flatte/flatui/layout"
+	"github.com/lunguini/flatte/theme"
+
+	"github.com/lunguini/penne/internal/buffer"
+	"github.com/lunguini/penne/internal/merge"
+	"github.com/lunguini/penne/internal/vcs"
+	"github.com/lunguini/penne/internal/workspace"
+)
+
+// The merge view resolves a conflicted file in three columns: ours (what
+// the branch had), the result, theirs (what came in). Each conflict is
+// accepted from one side, both, neither (the base's lines, or none), or
+// edited by hand; Mark Resolved writes the result and stages it. The
+// conflicts are read from the file's markers (internal/merge), so a file
+// edited in the editor meanwhile shows as it is when the view opens.
+const mergePrefix = "\x00merge:"
+
+// Layout IDs of the merge view.
+const (
+	idMergeBar      = "merge.bar"
+	idMergePrev     = "merge.prev"
+	idMergeNext     = "merge.next"
+	idMergeOurs     = "merge.ours"
+	idMergeTheirs   = "merge.theirs"
+	idMergeBoth     = "merge.both"
+	idMergeIgnore   = "merge.ignore"
+	idMergeEdit     = "merge.edit"
+	idMergeResolved = "merge.resolved"
+	idMergeEditBox  = "merge.editbox"
+	idMergeEditText = "merge.edittext"
+	idMergeApply    = "merge.apply"
+	idMergeCancel   = "merge.cancel"
+)
+
+// mergeChoice is how a conflict is resolved.
+type mergeChoice uint8
+
+const (
+	choiceOpen   mergeChoice = iota // not yet: its markers stay
+	choiceOurs                      // ours
+	choiceTheirs                    // theirs
+	choiceBoth                      // ours, then theirs
+	choiceIgnore                    // neither: the base's lines (none without a base)
+	choiceEdited                    // typed by hand
+)
+
+// mergeView is one file's merge.
+type mergeView struct {
+	path     string
+	loading  bool
+	err      error
+	segs     []merge.Segment
+	whole    bool // the markers parsed (false: a half-edited conflict; nothing to choose)
+	choices  map[int]mergeChoice
+	edited   map[int][]string
+	sel      int // the selected conflict's segment
+	pos      float64
+	editing  bool
+	edit     flatui.Textarea
+	resolved bool
+}
+
+func (s *State) shownMerge() *mergeView {
+	if p, ok := strings.CutPrefix(s.currentFile().path, mergePrefix); ok {
+		return s.merges[p]
+	}
+	return nil
+}
+
+func (v paneView) shownMerge() *mergeView {
+	if p, ok := strings.CutPrefix(v.file.path, mergePrefix); ok {
+		return v.state.merges[p]
+	}
+	return nil
+}
+
+// conflicts are the segments that are conflicts, by index.
+func (mv *mergeView) conflicts() []int {
+	var out []int
+	for i, sg := range mv.segs {
+		if sg.Conflict {
+			out = append(out, i)
+		}
+	}
+	return out
+}
+
+// open is how many conflicts are not resolved yet.
+func (mv *mergeView) open() int {
+	n := 0
+	for _, i := range mv.conflicts() {
+		if mv.choices[i] == choiceOpen {
+			n++
+		}
+	}
+	return n
+}
+
+// lines is segment i's lines in the result.
+func (mv *mergeView) lines(i int) []string {
+	sg := mv.segs[i]
+	if !sg.Conflict {
+		return sg.Common
+	}
+	switch mv.choices[i] {
+	case choiceOurs:
+		return sg.Ours
+	case choiceTheirs:
+		return sg.Theirs
+	case choiceBoth:
+		return slices.Concat(sg.Ours, sg.Theirs)
+	case choiceIgnore:
+		return sg.Base
+	case choiceEdited:
+		return mv.edited[i]
+	}
+	return sg.Markers()
+}
+
+// result is the file as resolved so far.
+func (mv *mergeView) result() []string {
+	var out []string
+	for i := range mv.segs {
+		out = append(out, mv.lines(i)...)
+	}
+	return out
+}
+
+// openMerge shows path's merge view, reading its conflicts afresh unless
+// they are being resolved there already.
+func (s *State) openMerge(path string, fx flatte.Effects[State]) {
+	if s.merges == nil {
+		s.merges = map[string]*mergeView{}
+	}
+	if mv, ok := s.merges[path]; !ok || mv.err != nil || mv.resolved {
+		s.loadMerge(path, fx)
+	}
+	s.openTab(mergePrefix+path, true, fx)
+	s.focus.Select(int(PaneEditor))
+}
+
+// loadMerge reads path's conflicts: from its buffer when one has it, else
+// from the disk off the loop.
+func (s *State) loadMerge(path string, fx flatte.Effects[State]) {
+	mv := &mergeView{path: path, loading: true, choices: map[int]mergeChoice{}, edited: map[int][]string{}}
+	s.merges[path] = mv
+	land := func(mv *mergeView, lines []string) {
+		mv.loading = false
+		mv.segs, mv.whole = merge.Parse(lines)
+		if c := mv.conflicts(); len(c) > 0 {
+			mv.sel = c[0]
+		}
+	}
+	if f := s.files[path]; f.ready() {
+		land(mv, f.doc.Text().LinesRange(nil, 0, f.doc.Lines()))
+		return
+	}
+	root := s.root
+	flatte.Latest(fx, "merge.load:"+path,
+		func(context.Context) (workspace.File, error) { return readIn(root, path) },
+		func(s *State, f workspace.File, err error) {
+			if s.root != root || s.merges[path] != mv {
+				return
+			}
+			if err != nil {
+				mv.loading, mv.err = false, err
+				return
+			}
+			land(mv, f.Lines)
+		})
+}
+
+// dropMerge forgets a merge view whose tab closed.
+func (s *State) dropMerge(tab string) {
+	if p, ok := strings.CutPrefix(tab, mergePrefix); ok && !s.tabbed(tab) {
+		delete(s.merges, p)
+	}
+}
+
+// stepConflict selects the next (d 1) or previous (-1) conflict, open ones
+// first, and scrolls to it.
+func (s *State) stepConflict(mv *mergeView, d int) {
+	cs := mv.conflicts()
+	if len(cs) == 0 {
+		return
+	}
+	at := slices.Index(cs, mv.sel)
+	for k := 1; k <= len(cs); k++ {
+		i := cs[((at+d*k)%len(cs)+len(cs))%len(cs)]
+		if mv.choices[i] == choiceOpen || k == len(cs) {
+			mv.sel = i
+			break
+		}
+	}
+	s.revealConflict(mv)
+}
+
+// resolve resolves the selected conflict as choice, then goes on to the
+// next open one.
+func (s *State) resolve(mv *mergeView, choice mergeChoice) {
+	if mv.sel < 0 || mv.sel >= len(mv.segs) || !mv.segs[mv.sel].Conflict || mv.resolved {
+		return
+	}
+	mv.choices[mv.sel] = choice
+	if mv.open() > 0 {
+		s.stepConflict(mv, 1)
+	}
+}
+
+// startMergeEdit opens the selected conflict's result in a text area.
+func (s *State) startMergeEdit(mv *mergeView) {
+	if mv.sel < 0 || mv.sel >= len(mv.segs) || !mv.segs[mv.sel].Conflict || mv.resolved {
+		return
+	}
+	mv.editing = true
+	mv.edit = flatui.Textarea{}
+	mv.edit.SetSoftWrap(false)
+	mv.edit.SetValue(strings.Join(mv.lines(mv.sel), "\n"))
+}
+
+func (s *State) applyMergeEdit(mv *mergeView) {
+	mv.editing = false
+	text := mv.edit.Value()
+	lines := strings.Split(text, "\n")
+	if text == "" {
+		lines = nil
+	}
+	mv.edited[mv.sel] = lines
+	mv.choices[mv.sel] = choiceEdited
+}
+
+// mergeEditing reports the shown merge's text area open.
+func (s *State) mergeEditing() *mergeView {
+	if mv := s.shownMerge(); mv != nil && mv.editing && s.focused() == PaneEditor {
+		return mv
+	}
+	return nil
+}
+
+// markResolved writes the result and stages it; with conflicts still open
+// it asks first (their markers stay in the file).
+func (s *State) markResolved(mv *mergeView, fx flatte.Effects[State]) {
+	if s.commit.busy != "" || mv.resolved || mv.loading || mv.err != nil {
+		return
+	}
+	if f := s.files[mv.path]; f.ready() && f.doc.Dirty() {
+		s.notice = "Save or revert " + baseName(mv.path) + " in its tab first: its unsaved edits would be lost"
+		return
+	}
+	if n := mv.open(); n > 0 {
+		flatte.Alert(fx, "merge.resolve-open", flatte.AlertDialog{
+			Title:   strconv.Itoa(n) + " " + pluralWord(n, "conflict is", "conflicts are") + " not resolved",
+			Message: "Their conflict markers stay in the file. Mark it resolved anyway?",
+			Buttons: []string{"Mark Resolved", "Cancel"},
+		}, func(s *State, button int, err error) {
+			if err == nil && button == 0 && s.merges[mv.path] == mv {
+				s.writeResolved(mv, fx)
+			}
+		})
+		return
+	}
+	s.writeResolved(mv, fx)
+}
+
+// writeResolved writes the result to the file (a clean tab takes it from
+// the disk) and stages it.
+func (s *State) writeResolved(mv *mergeView, fx flatte.Effects[State]) {
+	lines := mv.result()
+	disk := onDisk(s.root, mv.path)
+	savePath := s.deps.savePath
+	s.commitRunAt(s.repoTopOf(disk), "Resolving "+baseName(mv.path)+"…", func(ctx context.Context, top string) error {
+		_, err := editOnDisk([]diskEdit{{disk: disk, change: func(was buffer.Text) (buffer.Text, error) {
+			return buffer.NewFile(lines, was.CRLF(), was.Final(), nil), nil
+		}}}, savePath)
+		if err != nil {
+			return err
+		}
+		rel, ok := within(realPath(top), realPath(disk))
+		if !ok {
+			return errors.New("the file is not in the repository")
+		}
+		return vcs.Stage(ctx, top, rel)
+	}, func(s *State, fx flatte.Effects[State]) {
+		mv.resolved = true
+		if f := s.files[mv.path]; f != nil {
+			s.checkDisk([]*openFile{f}, fx)
+		}
+		s.notice = "Resolved " + baseName(mv.path)
+	}, fx)
+}
+
+// repoTopOf is the repository top the Commit pane knows for a file, else
+// the workspace's.
+func (s *State) repoTopOf(string) string {
+	if s.commit.work.Top != "" {
+		return s.commit.work.Top
+	}
+	return s.branches.info.Top
+}
+
+// mergeRow is one row of the three columns: a line of segment seg (k-th
+// of its rows), each side's line or none (-1).
+type mergeRow struct {
+	seg, k int
+}
+
+// mergeRows lays the segments out: common lines once, a conflict as tall
+// as its tallest column.
+func (mv *mergeView) mergeRows() []mergeRow {
+	var rows []mergeRow
+	for i, sg := range mv.segs {
+		h := len(sg.Common)
+		if sg.Conflict {
+			h = max(len(sg.Ours), len(sg.Theirs), len(mv.lines(i)), 1)
+		}
+		for k := range h {
+			rows = append(rows, mergeRow{seg: i, k: k})
+		}
+	}
+	return rows
+}
+
+// revealConflict scrolls the selected conflict into view, with a little
+// context above it.
+func (s *State) revealConflict(mv *mergeView) {
+	rows := mv.mergeRows()
+	i := slices.IndexFunc(rows, func(r mergeRow) bool { return r.seg == mv.sel })
+	if i < 0 {
+		return
+	}
+	view := max(s.editorRows-1, 1)
+	if float64(i) < mv.pos || float64(i) >= mv.pos+float64(view)-2 {
+		mv.pos = float64(max(i-diffContext, 0))
+	}
+	s.clampMerge(mv)
+}
+
+func (s *State) clampMerge(mv *mergeView) {
+	end := float64(max(len(mv.mergeRows())-max(s.editorRows-1, 1), 0))
+	mv.pos = math.Max(0, math.Min(mv.pos, end))
+}
+
+// mergeBodyClick selects the conflict under a press at y (rows from the
+// body's top), at x (cells from its left) of a body w wide; a double
+// click on its ours or theirs column accepts that side.
+func (s *State) mergeBodyClick(mv *mergeView, x, y float64, w, clicks int) {
+	rows := mv.mergeRows()
+	i := int(math.Floor(mv.pos+y)) - 1 // the column titles are the first row
+	if i < 0 || i >= len(rows) || !mv.segs[rows[i].seg].Conflict {
+		return
+	}
+	mv.sel = rows[i].seg
+	if clicks != 2 {
+		return
+	}
+	switch third := int(x) * 3 / max(w, 1); third {
+	case 0:
+		s.resolve(mv, choiceOurs)
+	case 2:
+		s.resolve(mv, choiceTheirs)
+	}
+}
+
+// mergeKey: ↑↓ move between conflicts, ← takes ours, → theirs, B both,
+// I neither, E or Enter edits; in the text area, Esc cancels and ⌘↩
+// applies.
+func (s *State) mergeKey(k flatte.KeyEvent, fx flatte.Effects[State]) bool {
+	mv := s.shownMerge()
+	if mv == nil {
+		return false
+	}
+	if mv.editing {
+		return s.mergeEditKey(mv, k, fx)
+	}
+	switch {
+	case k.Key == flatte.KeyUp:
+		s.stepConflict(mv, -1)
+	case k.Key == flatte.KeyDown:
+		s.stepConflict(mv, 1)
+	case k.Key == flatte.KeyLeft && k.Mod == 0:
+		s.resolve(mv, choiceOurs)
+	case k.Key == flatte.KeyRight && k.Mod == 0:
+		s.resolve(mv, choiceTheirs)
+	case k.Key == flatte.KeyEnter && k.Mod == 0:
+		s.startMergeEdit(mv)
+	case k.Key == flatte.KeyCharacter && k.Mod == 0:
+		switch k.Rune {
+		case 'b':
+			s.resolve(mv, choiceBoth)
+		case 'i':
+			s.resolve(mv, choiceIgnore)
+		case 'e':
+			s.startMergeEdit(mv)
+		default:
+			return false
+		}
+	default:
+		return false
+	}
+	return true
+}
+
+func (s *State) mergeEditKey(mv *mergeView, k flatte.KeyEvent, fx flatte.Effects[State]) bool {
+	shift := k.Mod.Contains(flatte.ModShift)
+	switch flatui.EditCommand(k) {
+	case flatui.EditPaste:
+		s.requestPaste(fx)
+		return true
+	case flatui.EditCopy, flatui.EditCut:
+		areaClipboard(&mv.edit, flatui.EditCommand(k) == flatui.EditCut, fx)
+		return true
+	}
+	switch {
+	case k.Key == flatte.KeyEscape:
+		mv.editing = false
+	case k.Key == flatte.KeyEnter && (k.Mod.Contains(flatte.ModSuper) || k.Mod.Contains(flatte.ModCtrl)):
+		s.applyMergeEdit(mv)
+	case k.Key == flatte.KeyEnter:
+		mv.edit.InsertNewline()
+	case k.Key == flatte.KeyUp && shift:
+		mv.edit.MoveUpSelecting()
+	case k.Key == flatte.KeyUp:
+		mv.edit.MoveUp()
+	case k.Key == flatte.KeyDown && shift:
+		mv.edit.MoveDownSelecting()
+	case k.Key == flatte.KeyDown:
+		mv.edit.MoveDown()
+	case k.Key == flatte.KeyTab:
+		mv.edit.Insert('\t')
+	default:
+		mv.edit.Edit(k)
+	}
+	return true // the text area keeps every key while it is open
+}
+
+// mergeClick runs the merge view's buttons.
+func (s *State) mergeClick(m flatte.MouseEvent, fx flatte.Effects[State]) bool {
+	mv := s.shownMerge()
+	if mv == nil || !strings.HasPrefix(m.Target, "merge.") {
+		return false
+	}
+	if m.Button != flatte.MouseLeft || m.Action != flatte.MousePress {
+		return true
+	}
+	s.focus.Select(int(PaneEditor))
+	switch m.Target {
+	case idMergePrev:
+		s.stepConflict(mv, -1)
+	case idMergeNext:
+		s.stepConflict(mv, 1)
+	case idMergeOurs:
+		s.resolve(mv, choiceOurs)
+	case idMergeTheirs:
+		s.resolve(mv, choiceTheirs)
+	case idMergeBoth:
+		s.resolve(mv, choiceBoth)
+	case idMergeIgnore:
+		s.resolve(mv, choiceIgnore)
+	case idMergeEdit:
+		s.startMergeEdit(mv)
+	case idMergeResolved:
+		s.markResolved(mv, fx)
+	case idMergeApply:
+		s.applyMergeEdit(mv)
+	case idMergeCancel:
+		mv.editing = false
+	case idMergeEditText:
+		if m.HasCaret {
+			mv.edit.MoveTo(m.Caret)
+		}
+	}
+	return true
+}
+
+// mergeBarAt is the strip over the merge: how many conflicts are left,
+// stepping between them, resolving the selected one, Mark Resolved.
+func (s *State) mergeBarAt(v paneView, mv *mergeView, g bool) layout.Node {
+	h := layout.Fixed(1)
+	if g {
+		h = layout.BarSize()
+	}
+	n, open := len(mv.conflicts()), mv.open()
+	tip := strconv.Itoa(n-open) + " of " + strconv.Itoa(n) + " " + pluralWord(n, "conflict", "conflicts") + " resolved"
+	what := strconv.Itoa(open) + " " + pluralWord(open, "conflict", "conflicts") + " left"
+	switch {
+	case mv.resolved:
+		what = "Resolved and staged"
+	case open == 0:
+		what = "All resolved: mark the file resolved"
+	}
+	button := func(id, label, tip string) layout.Node {
+		return diffBarTextButton(v.id(id), diffBarAction{id: id, label: label, tip: tip}, g)
+	}
+	kids := []layout.Node{layout.Label{NodeBase: layout.NodeBase{W: layout.Grow(1), Tooltip: tip}, Text: what, Style: subtle, Truncate: true}}
+	if !mv.resolved && n > 0 {
+		kids = append(kids,
+			diffBarIconButton(v.id(idMergePrev), "↑", "Previous conflict  ↑"),
+			diffBarIconButton(v.id(idMergeNext), "↓", "Next conflict  ↓"),
+		)
+	}
+	if !mv.resolved {
+		resolved := layout.Button{NodeBase: layout.NodeBase{ID: v.id(idMergeResolved), PadLeft: 1, PadRight: 1, H: layout.Fixed(1), Tooltip: "Write the result and stage the file"}, Label: "Mark Resolved", Default: open == 0, Disabled: s.commit.busy != ""}
+		if g {
+			resolved.H = layout.ControlSize()
+		}
+		kids = append(kids, resolved)
+	}
+	bar := layout.Row{NodeBase: layout.NodeBase{ID: v.id(idMergeBar), H: h, PadLeft: 1, PadRight: 1, Gap: 1}, Align: layout.AlignCenter, Children: kids}
+	if mv.resolved || n == 0 {
+		return bar
+	}
+	// The selected conflict's choices, on a strip of their own.
+	choices := layout.Row{NodeBase: layout.NodeBase{H: h, PadLeft: 1, PadRight: 1, Gap: 1}, Align: layout.AlignCenter, Children: []layout.Node{
+		layout.Label{NodeBase: layout.NodeBase{W: layout.Grow(1)}, Text: "This conflict:", Style: subtle, Truncate: true},
+		button(idMergeOurs, "Ours", "Accept ours for this conflict  ←"),
+		button(idMergeTheirs, "Theirs", "Accept theirs for this conflict  →"),
+		button(idMergeBoth, "Both", "Ours, then theirs  B"),
+		button(idMergeIgnore, "Ignore", "Neither side: the lines both started from  I"),
+		button(idMergeEdit, "Edit…", "Write this conflict's result by hand  E"),
+	}}
+	return layout.Col{NodeBase: layout.NodeBase{W: layout.Grow(1)}, Children: []layout.Node{bar, hrule(g), choices}}
+}
+
+// mergeBodyAt is the three columns' visible rows.
+func (s *State) mergeBodyAt(v paneView, mv *mergeView, p *theme.Palette) layout.Node {
+	switch {
+	case mv.loading:
+		return note("Reading conflicts…")
+	case mv.err != nil:
+		return note(mv.err.Error())
+	case len(mv.conflicts()) == 0 && !mv.whole:
+		return emptyState("Conflict markers do not match", "A conflict in "+baseName(mv.path)+" was edited part way. Finish it in the file, then mark it resolved from the Commit pane.", false)
+	case len(mv.conflicts()) == 0:
+		return emptyState("No conflicts", baseName(mv.path)+" has no conflict markers. Mark it resolved from the Commit pane when it is right.", false)
+	}
+	w := max(v.body.W, 30)
+	col := (w - 2) / 3
+	dc := diffColorsOf(p)
+	muted := lipgloss.NewStyle().Foreground(p.TextMuted)
+	head := lipgloss.NewStyle().Foreground(p.TextSecondary).Bold(true)
+	first := mv.segs[mv.conflicts()[0]]
+	title := func(text string, cw int) string { return fitCells(head.Render(" "+text), nil, cw) }
+	out := []string{title("Ours · "+labelOr(first.OursLabel, "HEAD"), col) + " " + title("Result", col) + " " + title("Theirs · "+labelOr(first.TheirsLabel, "incoming"), w-2*col-2)}
+	rows := mv.mergeRows()
+	n := v.rows
+	if n <= 0 {
+		n = maxRenderedLines
+	}
+	top := int(mv.pos)
+	frac := mv.pos - float64(top)
+	if frac > 0 {
+		n++
+	}
+	var open color.Color = p.WarningTint
+	for _, r := range rows[top:min(top+n-1, len(rows))] {
+		sg := mv.segs[r.seg]
+		if !sg.Conflict {
+			line := sg.Common[r.k]
+			cell := func(cw int) string { return fitCells(" "+renderPlain(line), nil, cw) }
+			out = append(out, cell(col)+" "+cell(col)+" "+cell(w-2*col-2))
+			continue
+		}
+		choice := mv.choices[r.seg]
+		side := func(lines []string, taken bool, cw int) string {
+			bg := open
+			switch {
+			case choice == choiceOpen:
+			case taken:
+				bg = dc.add
+			default:
+				bg = nil
+			}
+			text := ""
+			if r.k < len(lines) {
+				text = lines[r.k]
+			}
+			if bg != nil && r.k >= len(lines) {
+				bg = dc.empty
+			}
+			body := renderPlain(text)
+			if bg == nil {
+				body = muted.Render(text)
+			}
+			return fitCells(s.mergeMark(mv, r, bg, p)+body, bg, cw)
+		}
+		resultBG := open
+		if choice != choiceOpen {
+			resultBG = dc.add
+		}
+		result := mv.lines(r.seg)
+		mid := ""
+		if r.k < len(result) {
+			mid = result[r.k]
+		}
+		center := fitCells(s.mergeMark(mv, r, resultBG, p)+renderPlain(mid), resultBG, col)
+		if r.k >= len(result) {
+			center = fitCells(s.mergeMark(mv, r, dc.empty, p), dc.empty, col)
+		}
+		out = append(out,
+			side(sg.Ours, choice == choiceOurs || choice == choiceBoth, col)+" "+
+				center+" "+
+				side(sg.Theirs, choice == choiceTheirs || choice == choiceBoth, w-2*col-2))
+	}
+	return layout.Text{String: strings.Join(out, "\n"), OffsetY: frac}
+}
+
+// mergeMark is a conflict row's first cell: a bar on the selected one.
+func (s *State) mergeMark(mv *mergeView, r mergeRow, bg color.Color, p *theme.Palette) string {
+	st := lipgloss.NewStyle()
+	if bg != nil {
+		st = st.Background(bg)
+	}
+	if r.seg != mv.sel {
+		return st.Render(" ")
+	}
+	return st.Foreground(p.Info).Render("▌")
+}
+
+// renderPlain is a line as text, its tabs expanded.
+func renderPlain(line string) string { return strings.ReplaceAll(line, "\t", "    ") }
+
+// labelOr is a conflict marker's label, or def without one.
+func labelOr(label, def string) string {
+	if label == "" {
+		return def
+	}
+	return label
+}
+
+// mergeEditPanel is the text area over the merge view for the selected
+// conflict's result.
+func (s *State) mergeEditPanel(frameW int, g bool) layout.Node {
+	mv := s.mergeEditing()
+	if mv == nil {
+		return nil
+	}
+	in := mv.edit.Layout(idMergeEditText, true)
+	in.W, in.H = layout.Grow(1), layout.Fixed(10)
+	h := layout.Fixed(1)
+	if g {
+		h = layout.ControlSize()
+	}
+	return kit.Popover{
+		ID: idMergeEditBox, Anchor: s.id(idMergeBar), Width: layout.Fixed(min(90, max(frameW-6, 30))),
+		Header: []layout.Node{layout.Label{Text: "The conflict's result", Style: layout.TextStyle{Role: layout.TextStrong}}, &layout.Spacer{NodeBase: layout.NodeBase{W: layout.Grow(1)}}, layout.Label{Text: "⌘↩ applies, Esc cancels", Style: subtle}},
+		Children: []layout.Node{
+			layout.Col{NodeBase: layout.NodeBase{W: layout.Grow(1), PadLeft: 1, PadRight: 1, Gap: 1, PadBottom: 1}, Children: []layout.Node{
+				in,
+				layout.Row{NodeBase: layout.NodeBase{H: h, Gap: 1}, Align: layout.AlignCenter, Children: []layout.Node{
+					&layout.Spacer{NodeBase: layout.NodeBase{W: layout.Grow(1)}},
+					layout.Button{NodeBase: layout.NodeBase{ID: idMergeCancel, PadLeft: 1, PadRight: 1}, Label: "Cancel"},
+					layout.Button{NodeBase: layout.NodeBase{ID: idMergeApply, PadLeft: 1, PadRight: 1}, Label: "Apply", Default: true},
+				}},
+			}},
+		},
+	}.Layout()
+}
