@@ -168,6 +168,7 @@ func (s *State) codeMenuAt(v paneView, press flatte.MouseEvent) []flatte.MenuIte
 		sep,
 		item(mFind), item(mReplace), item(mNextMatch),
 		sep, item(mGoToDefinition), item(mFindUsages),
+		{Label: "Refactor", Items: s.refactorItems(), Disabled: !s.hasServer()},
 		sep, s.softWrapItem(),
 		sep, changes, copyPath, sep,
 	}, links...), s.splitItemsAt(v.file.path, false)...)
@@ -195,7 +196,8 @@ func (s *State) contextChoice(e flatte.MenuEvent) {
 	s.focus.Select(int(PaneEditor))
 	s.find.focused = false
 	switch e.ID {
-	case mCut, mCopy, mPaste, mNextMatch, mGoToDefinition, mFindUsages:
+	case mCut, mCopy, mPaste, mNextMatch, mGoToDefinition, mFindUsages,
+		mRename, mRefactorThis, mExtractFunction, mExtractVariable, mInline, mMoveRefactor:
 	default:
 		return
 	}

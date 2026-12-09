@@ -54,7 +54,8 @@ type quickFix struct {
 	version    uint64 // the document's version when asked: an edit closes the list
 	caret      buffer.Pos
 	actions    []fixAction
-	listScroll // the selected action, the first row shown
+	ask        actionAsk // what was asked for: quick fixes, or refactors (refactor.go)
+	listScroll           // the selected action, the first row shown
 
 	forSnapshot bool // the offscreen snapshot shows the list (QuickFixesForSnapshot)
 }
@@ -84,37 +85,48 @@ func penneFixes() []func(*State, *openFile) []fixAction {
 // askQuickFixes asks for the actions at the current file's caret or
 // selection: the server's off the loop, Penne's at once.
 func (s *State) askQuickFixes(fx flatte.Effects[State]) {
+	s.askActions(quickFixAsk, fx)
+}
+
+// askActions asks for the actions ask wants at the current file's caret
+// or selection: the server's off the loop, Penne's (when it wants them)
+// at once.
+func (s *State) askActions(ask actionAsk, fx flatte.Effects[State]) {
 	f := s.currentFile()
 	if !f.ready() || s.focused() != PaneEditor {
 		return
 	}
 	s.closeCompletion()
-	seq, own := s.openQuickFix(f)
+	seq, own := s.openQuickFix(f, ask)
 	svc := s.servingService(f.openFile)
 	if svc == nil {
-		s.quickFixesAnswered(seq, nil, own, nil)
+		s.quickFixesAnswered(seq, nil, own, nil, fx)
 		return
 	}
 	s.syncLanguageText(svc, f.openFile)
 	query := s.codeActionQuery(f.openFile, f.doc)
+	query.Only = ask.only
 	service := svc.service
 	flatte.Latest(fx, "quickfix", func(ctx context.Context) ([]lsp.CodeAction, error) {
 		ctx, cancel := context.WithTimeout(ctx, quickFixTimeout)
 		defer cancel()
 		return service.CodeActions(ctx, query)
 	}, func(s *State, actions []lsp.CodeAction, err error) {
-		s.quickFixesAnswered(seq, actions, own, err)
+		s.quickFixesAnswered(seq, actions, own, err, fx)
 	})
 }
 
 // openQuickFix opens the list, waiting, for f's caret, and asks Penne's
-// own sources; it returns the request's number and their actions.
-func (s *State) openQuickFix(f *paneFileView) (uint64, []fixAction) {
+// own sources when ask wants them; it returns the request's number and
+// their actions.
+func (s *State) openQuickFix(f *paneFileView, ask actionAsk) (uint64, []fixAction) {
 	q := &s.quickFix
-	*q = quickFix{seq: q.seq + 1, open: true, pending: true, path: f.path, pane: s.pane, version: f.doc.Version(), caret: f.doc.Cursor(), forSnapshot: q.forSnapshot}
+	*q = quickFix{seq: q.seq + 1, open: true, pending: true, path: f.path, pane: s.pane, version: f.doc.Version(), caret: f.doc.Cursor(), ask: ask, forSnapshot: q.forSnapshot}
 	var own []fixAction
-	for _, source := range penneFixes() {
-		own = append(own, source(s, f.openFile)...)
+	if ask.penne {
+		for _, source := range penneFixes() {
+			own = append(own, source(s, f.openFile)...)
+		}
 	}
 	return q.seq, own
 }
@@ -130,13 +142,13 @@ func (s *State) quickFixesNow(ctx context.Context) {
 	if !s.quickFix.forSnapshot || !f.ready() {
 		return
 	}
-	seq, own := s.openQuickFix(f)
+	seq, own := s.openQuickFix(f, quickFixAsk)
 	var actions []lsp.CodeAction
 	var err error
 	if svc := s.servingService(f.openFile); svc != nil {
 		actions, err = svc.service.CodeActions(ctx, s.codeActionQuery(f.openFile, f.doc))
 	}
-	s.quickFixesAnswered(seq, actions, own, err)
+	s.quickFixesAnswered(seq, actions, own, err, flatte.Effects[State]{})
 }
 
 // servingService is f's language service when it has f open.
@@ -185,14 +197,17 @@ func (d *diagnostics) covers(i, col int) bool {
 }
 
 // quickFixesAnswered folds request seq's answer: Penne's own fixes, then
-// the server's by fixTier (fixes, then refactors), then the rest under
-// More Actions; disabled ones last in each. Nothing to offer closes the
-// list with a word.
-func (s *State) quickFixesAnswered(seq uint64, actions []lsp.CodeAction, own []fixAction, err error) {
+// the server's of the kinds asked by fixTier (fixes, then refactors), then
+// the rest under More Actions; disabled ones last in each. Nothing to
+// offer closes the list with a word; the one action of a request that
+// applies at once (ask.apply) is chosen.
+func (s *State) quickFixesAnswered(seq uint64, actions []lsp.CodeAction, own []fixAction, err error, fx flatte.Effects[State]) {
 	q := &s.quickFix
 	if !q.open || q.seq != seq {
 		return
 	}
+	ask := q.ask
+	actions = ask.kinds(actions)
 	problem := false
 	if f := s.files[q.path]; f != nil {
 		problem = len(f.diagnostics.line(q.caret.Line)) > 0
@@ -217,13 +232,16 @@ func (s *State) quickFixesAnswered(seq uint64, actions []lsp.CodeAction, own []f
 	}
 	if len(list) == 0 {
 		s.closeQuickFix()
-		s.notice = "No quick fixes here"
+		s.notice = cmp.Or(ask.none, "No quick fixes here")
 		if err != nil && !errors.Is(err, lsp.ErrCodeActionsUnsupported) && !errors.Is(err, context.Canceled) {
 			s.notice += " (" + err.Error() + ")"
 		}
 		return
 	}
 	q.actions, q.pending = list, false
+	if q.ask.apply && len(list) == 1 && list[0].disabled == "" {
+		s.chooseQuickFix(0, fx)
+	}
 }
 
 // actionTier is where a server's action is listed.
@@ -621,6 +639,9 @@ func (s *State) quickFixView(g bool) []layout.Node {
 		}
 		if a.more {
 			row.Group = moreActions
+		}
+		if i == 0 && row.Group == "" {
+			row.Group = q.ask.caption // the list's title, as IntelliJ's Refactor This has
 		}
 		rows = append(rows, row)
 	}

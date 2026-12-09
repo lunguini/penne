@@ -14,13 +14,14 @@ import (
 const otherMenuTitle = "Other"
 
 const (
-	menuFilePrefix   = "file"
-	menuEditPrefix   = "edit"
-	menuViewPrefix   = "view"
-	menuReviewPrefix = "review"
-	menuAgentsPrefix = "agents"
-	menuTermPrefix   = "term"
-	menuHelpPrefix   = "help"
+	menuFilePrefix     = "file"
+	menuEditPrefix     = "edit"
+	menuRefactorPrefix = "refactor"
+	menuViewPrefix     = "view"
+	menuReviewPrefix   = "review"
+	menuAgentsPrefix   = "agents"
+	menuTermPrefix     = "term"
+	menuHelpPrefix     = "help"
 )
 
 type commandMenu struct {
@@ -32,6 +33,7 @@ type commandMenu struct {
 var menuCatalog = [...]commandMenu{
 	{menuFilePrefix, "File"},
 	{menuEditPrefix, "Edit"},
+	{menuRefactorPrefix, "Refactor"},
 	{menuViewPrefix, "View"},
 	{menuReviewPrefix, "Review"},
 	{menuAgentsPrefix, "Agents"},
@@ -172,13 +174,13 @@ func Menus(s *State) []flatte.Menu {
 			edit(mNextMatch), edit(mSelectAllOccurrences), edit(mExtendSelection), edit(mShrinkSelection),
 			sep,
 			edit(mSuggest), edit(mQuickFix), edit(mParameterInfo), edit(mQuickDoc),
-			sep, edit(mRename),
 			sep,
 			edit(mFold), edit(mUnfold), edit(mFoldAll), edit(mUnfoldAll),
 		},
-		menuViewPrefix:   append([]flatte.MenuItem{files, agents, outline, termItem, sep, item(mZoomIn), item(mZoomOut), item(mZoomReset), sep, language, softWrap, mdPreview, branches, sep, nextTab, prevTab, sep}, splits...),
-		menuReviewPrefix: {item(mChangedFiles), changes, sep, semanticDiff, sep, nextChange, prevChange},
-		menuAgentsPrefix: append([]flatte.MenuItem{item(mNewAgent), rename, sep}, agentItems...),
+		menuRefactorPrefix: s.refactorItems(),
+		menuViewPrefix:     append([]flatte.MenuItem{files, agents, outline, termItem, sep, item(mZoomIn), item(mZoomOut), item(mZoomReset), sep, language, softWrap, mdPreview, branches, sep, nextTab, prevTab, sep}, splits...),
+		menuReviewPrefix:   {item(mChangedFiles), changes, sep, semanticDiff, sep, nextChange, prevChange},
+		menuAgentsPrefix:   append([]flatte.MenuItem{item(mNewAgent), rename, sep}, agentItems...),
 		menuTermPrefix: {
 			item(mNewTerm),
 			closeTerm, sep, hideTerm, showHidden, sep, clear, sep, next, prev,
@@ -255,7 +257,8 @@ func (s *State) canEditMenu(id string) bool {
 		return ok
 	case mGoToDefinition, mFindUsages:
 		return true
-	case mGoToImplementation, mReformat, mOptimizeImports, mParameterInfo, mQuickDoc, mRename:
+	case mGoToImplementation, mReformat, mOptimizeImports, mParameterInfo, mQuickDoc, mRename,
+		mRefactorThis, mExtractFunction, mExtractVariable, mInline, mMoveRefactor:
 		return s.hasServer()
 	case mGoBack:
 		return len(s.navigationBack) > 0
@@ -345,6 +348,8 @@ func (s *State) editMenu(id string, fx flatte.Effects[State]) {
 		s.openRename(fx)
 	case mQuickFix:
 		s.askQuickFixes(fx)
+	case mRefactorThis, mExtractFunction, mExtractVariable, mInline, mMoveRefactor:
+		s.refactor(id, fx)
 	case mFold:
 		s.fold()
 	case mUnfold:
@@ -399,7 +404,8 @@ func (s *State) menu(id string, fx flatte.Effects[State]) {
 		s.editMenu(id, fx)
 	case mUndo, mRedo, mCut, mCopy, mPaste, mSelectAll, mLineComment, mBlockComment, mReplace, mFindNext, mFindPrev, mNextMatch, mSuggest, mQuickFix, mFold, mUnfold, mFoldAll, mUnfoldAll, mGoForward,
 		mDuplicate, mDeleteLine, mMoveLineUp, mMoveLineDown, mSelectAllOccurrences, mExtendSelection, mShrinkSelection, mMoveStatementUp, mMoveStatementDown,
-		mGoToImplementation, mReformat, mOptimizeImports, mParameterInfo, mQuickDoc, mRename:
+		mGoToImplementation, mReformat, mOptimizeImports, mParameterInfo, mQuickDoc, mRename,
+		mRefactorThis, mExtractFunction, mExtractVariable, mInline, mMoveRefactor:
 		s.editMenu(id, fx)
 	case mGoToSymbol:
 		s.openGoToSymbol(fx)

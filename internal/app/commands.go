@@ -194,6 +194,11 @@ var commands = []command{
 	{id: mParameterInfo, label: "Parameter Info", scope: inEditor},
 	{id: mQuickDoc, label: "Quick Documentation", keys: []string{"f1"}, scope: inEditor},
 	{id: mRename, label: "Rename…", scope: inEditor},
+	{id: mRefactorThis, label: "Refactor This…", scope: inEditor},
+	{id: mExtractFunction, label: "Extract Function", scope: inEditor},
+	{id: mExtractVariable, label: "Extract Variable", scope: inEditor},
+	{id: mInline, label: "Inline", scope: inEditor},
+	{id: mMoveRefactor, label: "Move", scope: inEditor},
 	{id: mFold, label: "Fold", keys: []string{"cmd+alt+[", "ctrl+alt+["}, scope: inEditor},
 	{id: mUnfold, label: "Unfold", keys: []string{"cmd+alt+]", "ctrl+alt+]"}, scope: inEditor},
 	{id: mFoldAll, label: "Fold All", scope: inEditor},
@@ -345,6 +350,7 @@ var presets = []preset{
 		mOptimizeImports:      {"ctrl+alt+o"},
 		mParameterInfo:        {"cmd+p", "alt+p"},
 		mRename:               {"shift+f6"},
+		mRefactorThis:         {"ctrl+t"},
 		mToggleAgents:         {"cmd+alt+shift+b", "ctrl+alt+a"}, // ⌥⌘B goes to the implementation
 		mFindUsages:           {"alt+f7", "ctrl+alt+f7"},
 		mToggleFiles:          {"cmd+1", "alt+1"}, // IntelliJ on Linux: Alt+1, Alt+9
