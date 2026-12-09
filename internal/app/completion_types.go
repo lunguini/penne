@@ -52,6 +52,7 @@ type completionItem struct {
 	stops  []tabStop // a snippet's tab stops in edit.text (snippet.go)
 
 	preselect bool // the source says to select it (ranked first of its kind of match)
+	template  bool // a live or postfix template: below the source's items unless its key is typed whole
 	local     int  // where a word was seen: localScope, localFile, localElsewhere (completion_rank.go)
 	// resolve fills in the detail and documentation the source left out
 	// (a server's completionItem/resolve), off the loop; nil: nothing to.

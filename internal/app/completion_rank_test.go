@@ -122,3 +122,21 @@ func TestCompletionAcceptRanksTheWordTyped(t *testing.T) {
 		t.Fatalf("ranked %q: %v", c.ranked, suggested(s))
 	}
 }
+
+// Templates stay under the source's own items, a fuzzy match of those
+// included, unless the word typed is a template's key whole.
+func TestRankCompletionTemplatesBelowTheSource(t *testing.T) {
+	t.Parallel()
+	items := []completionItem{
+		{label: "fori", template: true},
+		{label: "format"},
+		{label: "xfxoxr"},
+		{label: "for", template: true},
+	}
+	if got, want := rankedLabels(items, "fo", []string{"fori"}), []string{"format", "xfxoxr", "fori", "for"}; !slices.Equal(got, want) {
+		t.Fatalf("by a prefix: %v, want %v", got, want)
+	}
+	if got, want := rankedLabels(items, "for", nil), []string{"for", "format", "xfxoxr", "fori"}; !slices.Equal(got, want) {
+		t.Fatalf("by a key typed whole: %v, want %v", got, want)
+	}
+}

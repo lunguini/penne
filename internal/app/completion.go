@@ -34,6 +34,7 @@ const (
 	completionRowPrefix = "completion.row:"
 	completionRows      = 10  // the most rows shown; more scroll
 	completionCap       = 200 // the most items the words source answers
+	completionDetailMax = 22  // the most of a detail the list makes room for; the side panel shows it whole
 )
 
 // completion is the popup's state, its one write site this file: the
@@ -745,7 +746,7 @@ func (s *State) completionView(frameW int, g bool) []layout.Node {
 	}
 	width := 2 + 2 + labelW + 4 // a row's padding, the kind, the label
 	if detailW > 0 {
-		width += 2 + min(detailW, 30)
+		width += 2 + min(detailW, completionDetailMax)
 	}
 	width = min(max(width, 24), 64, max(frameW-2, 10))
 	rows := make([]kit.ListRow, 0, end-c.top)

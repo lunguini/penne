@@ -229,3 +229,36 @@ func TestExpandTemplate(t *testing.T) {
 		t.Fatal("javascript has no postfix templates")
 	}
 }
+
+// Neither kind of template is offered in a comment or a string.
+func TestTemplatesNotInCommentsOrStrings(t *testing.T) {
+	t.Parallel()
+	for _, typed := range []string{"// fori", "s := \"fori", "// err.nn", "s := \"err.nn"} {
+		d := templating(t, "main.go", "package main\n\nfunc f(err error) {\n\t\n}\n", 3)
+		s := d.State()
+		typeText(d, typed)
+		d.Send(ctrlSpace)
+		d.Settle()
+		for _, it := range s.completion.items {
+			if it.template {
+				t.Fatalf("after %q: template %q offered", typed, it.label)
+			}
+		}
+	}
+}
+
+// A template's row names it once: its key, then what it expands to past
+// the key.
+func TestTemplateRowNamesItOnce(t *testing.T) {
+	t.Parallel()
+	it := templateItem(codeTemplate{key: "return", body: "return $EXPR$0"}, "go", buffer.Pos{}, buffer.Pos{}, "", "\t", "os.Remove(p)")
+	if it.detail != "os.Remove(p)" {
+		t.Fatalf("return's detail %q", it.detail)
+	}
+	if p := completionPanelOf(t.Context(), it); p.detail != "" || len(p.text.doc.Blocks) == 0 {
+		t.Fatalf("the panel repeats the detail: %+v", p)
+	}
+	if it := templateItem(codeTemplate{key: "nn", body: "if $EXPR != nil {\n\t$0\n}"}, "go", buffer.Pos{}, buffer.Pos{}, "", "\t", "x"); it.detail != "if x != nil {" {
+		t.Fatalf("nn's detail %q", it.detail)
+	}
+}

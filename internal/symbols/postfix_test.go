@@ -48,13 +48,38 @@ func TestPostfixExpressionNone(t *testing.T) {
 		lang, source string
 		at           buffer.Pos
 	}{
-		{"go", "package p\n", buffer.Pos{Line: 0, Col: 0}},      // the line's start
-		{"plain", "x", buffer.Pos{Line: 0, Col: 1}},             // no grammar
-		{"go", "package p\n", buffer.Pos{Line: 5, Col: 1}},      // past the text
-		{"go", "package p\n\n{\n", buffer.Pos{Line: 2, Col: 1}}, // a brace alone
+		{"go", "package p\n", buffer.Pos{Line: 0, Col: 0}},                       // the line's start
+		{"plain", "x", buffer.Pos{Line: 0, Col: 1}},                              // no grammar
+		{"go", "package p\n", buffer.Pos{Line: 5, Col: 1}},                       // past the text
+		{"go", "package p\n\n{\n", buffer.Pos{Line: 2, Col: 1}},                  // a brace alone
+		{"go", "package p\n\n// see err\n", buffer.Pos{Line: 2, Col: 10}},        // a comment
+		{"go", "package p\n\nvar s = \"a err\"\n", buffer.Pos{Line: 2, Col: 14}}, // a string
+		{"python", "x = 'a b'\n", buffer.Pos{Line: 0, Col: 7}},
 	} {
 		if span, ok := PostfixExpression(c.lang, c.source, c.at); ok {
 			t.Errorf("%s %q at %v: %v", c.lang, c.source, c.at, span)
+		}
+	}
+}
+
+func TestInCode(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct {
+		lang, source string
+		at           buffer.Pos
+		want         bool
+	}{
+		{"go", "package p\n\nfunc f() {\n\tfori\n}\n", buffer.Pos{Line: 3, Col: 5}, true},
+		{"go", "package p\n\n// fori\n", buffer.Pos{Line: 2, Col: 7}, false},
+		{"go", "package p\n\nvar s = \"fori\"\n", buffer.Pos{Line: 2, Col: 13}, false},
+		{"go", "package p\n\nvar s = `a\nfori`\n", buffer.Pos{Line: 3, Col: 4}, false},
+		{"python", "# main\n", buffer.Pos{Line: 0, Col: 6}, false},
+		{"python", "def f():\n    main\n", buffer.Pos{Line: 1, Col: 8}, true},
+		{"typescript", "const a = `log ${x}`;\n", buffer.Pos{Line: 0, Col: 14}, false},
+		{"plain", "anything", buffer.Pos{Line: 0, Col: 3}, true},
+	} {
+		if got := InCode(c.lang, c.source, c.at); got != c.want {
+			t.Errorf("%s %q at %v: InCode = %v", c.lang, c.source, c.at, got)
 		}
 	}
 }

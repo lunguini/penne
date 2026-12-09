@@ -11,6 +11,7 @@ import (
 
 	"github.com/lunguini/penne/internal/buffer"
 	"github.com/lunguini/penne/internal/editor"
+	"github.com/lunguini/penne/internal/fuzzy"
 	"github.com/lunguini/penne/internal/symbols"
 )
 
@@ -212,14 +213,17 @@ func (u indentUnits) of(indent string) string {
 
 // templateItem is template t as a suggestion replacing [from, to) on a
 // line indented by indent (unit a level), expr its $EXPR: its key, its
-// expansion's first line as the detail and the whole in the side panel,
+// expansion's first line as the detail (less the key when it starts so) and the whole in the side panel,
 // in lang's code.
 func templateItem(t codeTemplate, lang string, from, to buffer.Pos, indent, unit, expr string) completionItem {
 	text, stops := expandTemplate(t.body, indent, unit, expr)
 	preview, _ := expandTemplate(t.body, "", unit, expr)
 	first, _, _ := strings.Cut(preview, "\n")
+	if rest, ok := strings.CutPrefix(first, t.key+" "); ok {
+		first = rest // the label says it: "return" and "os.Remove(p)"
+	}
 	return completionItem{
-		label: t.key, detail: first, kind: kindSnippet,
+		label: t.key, detail: first, kind: kindSnippet, template: true,
 		doc: "```" + lang + "\n" + preview + "\n```", md: true,
 		sort: "~" + t.key, // after the source's own when they tie
 		edit: textEdit{from: from, to: to, text: text}, stops: stops,
@@ -227,7 +231,8 @@ func templateItem(t codeTemplate, lang string, from, to buffer.Pos, indent, unit
 }
 
 // templateSource offers f's live templates by abbreviation: for the word
-// typed (any word when asked by hand), not after a dot.
+// typed (any word when asked by hand), not after a dot, nor in a comment
+// or a string.
 func (s *State) templateSource(f *openFile) completionSource {
 	set := s.liveTemplatesFor(f.lang)
 	if len(set) == 0 {
@@ -239,6 +244,11 @@ func (s *State) templateSource(f *openFile) completionSource {
 		start := wordStart(line, req.pos.Col)
 		if start > 0 && line[start-1] == '.' || start == req.pos.Col && !req.manual {
 			return completionList{}, nil
+		}
+		word := line[start:req.pos.Col]
+		if !slices.ContainsFunc(set, func(t codeTemplate) bool { _, _, ok := fuzzy.Match(word, t.key); return ok }) ||
+			!symbols.InCode(lang, req.text.String(), req.pos) {
+			return completionList{}, nil // nothing to offer, or in a comment or a string
 		}
 		indent := editor.Indent(line, start)
 		from := buffer.Pos{Line: req.pos.Line, Col: start}

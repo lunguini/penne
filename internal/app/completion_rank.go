@@ -8,7 +8,9 @@ import (
 	"github.com/lunguini/penne/internal/fuzzy"
 )
 
-// How suggestions rank, as IntelliJ ranks them: the word typed must match
+// How suggestions rank, as IntelliJ ranks them: templates (live and
+// postfix) go below the source's own items unless the word typed is a
+// template's key whole. Then the word typed must match
 // an item's filter text in order (fuzzy, case-folded). Of the matches,
 // the whole text typed beats a prefix that matches case and all, which
 // beats a prefix that matches only folded, which beats any other match; within that, items chosen before in
@@ -62,9 +64,9 @@ func casedLetters(word, target string, pos []int) int {
 // It reads only its arguments, so it runs off the loop.
 func rankCompletion(items []completionItem, word string, accepted []string) []fuzzy.Hit {
 	type ranked struct {
-		hit                        fuzzy.Hit
-		class, usage, local, cased int
-		preselect                  bool
+		hit                              fuzzy.Hit
+		tier, class, usage, local, cased int
+		preselect                        bool
 	}
 	out := make([]ranked, 0, len(items))
 	for i, it := range items {
@@ -77,14 +79,20 @@ func rankCompletion(items []completionItem, word string, accepted []string) []fu
 		if class != 1 {
 			score = 0 // a prefix: the source's order decides, not the letters' spread
 		}
+		tier := 1
+		if it.template && class != 4 {
+			tier = 0
+		}
 		out = append(out, ranked{
-			hit:   fuzzy.Hit{Index: i, Score: score, Pos: pos},
-			class: class, usage: launchBonus(accepted, it.label), local: it.local,
+			hit:  fuzzy.Hit{Index: i, Score: score, Pos: pos},
+			tier: tier, class: class, usage: launchBonus(accepted, it.label), local: it.local,
 			cased: casedLetters(word, target, pos), preselect: it.preselect,
 		})
 	}
 	slices.SortStableFunc(out, func(a, b ranked) int {
 		switch {
+		case a.tier != b.tier:
+			return b.tier - a.tier
 		case a.class != b.class:
 			return b.class - a.class
 		case a.usage != b.usage:

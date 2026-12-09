@@ -22,6 +22,9 @@ func PostfixExpression(lang, source string, end buffer.Pos) (Span, bool) {
 	}
 	last := s.point(buffer.Pos{Line: end.Line, Col: end.Col - 1})
 	n := s.root.NamedDescendantForPointRange(last, s.point(end))
+	if s.inLiteral(n) {
+		return Span{}, false // a dot in a comment or a string
+	}
 	var best *gotreesitter.Node
 	for ; n != nil && n.Parent() != nil && s.nodeSpan(n).To == end && !s.postfixStop(n); n = n.Parent() {
 		if n.IsNamed() && !s.postfixPart(n) {
@@ -46,4 +49,31 @@ func (s *steps) postfixStop(n *gotreesitter.Node) bool {
 func (s *steps) postfixPart(n *gotreesitter.Node) bool {
 	kind := n.Type(s.lang)
 	return strings.HasSuffix(kind, "_list") || kind == "arguments"
+}
+
+// InCode reports whether pos (a caret) is in code rather than in a
+// comment or a string, by lang's syntax tree; true where the language
+// does not parse here.
+func InCode(lang, source string, pos buffer.Pos) bool {
+	s := newSteps(lang, source)
+	defer s.release()
+	if s.root == nil || pos.Line >= len(s.lines) {
+		return true
+	}
+	from := pos
+	if from.Col > 0 {
+		from.Col-- // the character before the caret: a comment's last letter
+	}
+	return !s.inLiteral(s.root.NamedDescendantForPointRange(s.point(from), s.point(pos)))
+}
+
+// inLiteral reports whether n is, or is in, a comment or a string.
+func (s *steps) inLiteral(n *gotreesitter.Node) bool {
+	for ; n != nil; n = n.Parent() {
+		kind := n.Type(s.lang)
+		if strings.Contains(kind, "comment") || strings.Contains(kind, "string") || kind == "char_literal" || kind == "rune_literal" {
+			return true
+		}
+	}
+	return false
 }
