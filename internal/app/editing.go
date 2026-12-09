@@ -52,6 +52,7 @@ type openFile struct {
 	lspDocVersion uint64         // the doc version that was
 	diagnostics   diagnostics    // for lspVersion's text
 	tokens        semanticTokens // as the server answered for the visible lines
+	inlays        inlayHints     // the server's inlay hints for the lines it was asked about (inlay.go)
 }
 
 // ready reports a file that loaded and can be edited (false for no file:
@@ -310,6 +311,7 @@ func (s *State) afterFileEdit(f *openFile, e editor.Edit, fx flatte.Effects[Stat
 	}
 	f.tokens.edit(e)      // what the server said moves with the lines
 	f.diagnostics.edit(e) // and stays on the edited lines until it says anew
+	f.inlays.edit(e, f.doc.Text())
 	s.shiftNavigation(f.path, e)
 	f.editedStructure(e)
 	spliceLive(f, e)

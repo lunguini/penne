@@ -397,6 +397,9 @@ type Display struct {
 	Text  string
 	ToSrc []int
 	Marks []Shown
+	// Inserts are the display bytes of text shown that is not in the
+	// source at all (Inserted: inlay hints).
+	Inserts [][2]int
 
 	hidden []span // every marker not shown as written, in source and display bytes
 }
@@ -448,6 +451,9 @@ func (d *Doc) Display(i int, src string, reveal func(Mark) bool, glyph func(Mark
 func (dl Display) Disp(src int) int {
 	shift := 0
 	for _, h := range dl.hidden {
+		if h.srcStart == h.srcEnd && src == h.srcStart {
+			break // an insertion here: the position shows before it
+		}
 		if src >= h.srcEnd {
 			shift += (h.srcEnd - h.srcStart) - (h.dispEnd - h.dispStart)
 			continue
@@ -469,6 +475,45 @@ func (dl Display) DispEnd(src int) int {
 		}
 	}
 	return dl.Disp(src)
+}
+
+// Insert is text shown before source byte At that is not part of the
+// source (an inlay hint).
+type Insert struct {
+	At   int
+	Text string
+}
+
+// Inserted is src shown with ins (sorted by At, each within src) put in:
+// an insertion's bytes map to its byte, so a click on it lands there, and
+// a position at its byte shows before it, so a caret there sits before it
+// and typing pushes it on.
+func Inserted(src string, ins []Insert) Display {
+	out := Display{ToSrc: make([]int, 0, len(src)+1)}
+	var text []byte
+	pos := 0
+	for _, in := range ins {
+		if in.At < pos || in.At > len(src) || in.Text == "" {
+			continue
+		}
+		for k := pos; k < in.At; k++ {
+			out.ToSrc = append(out.ToSrc, k)
+		}
+		text = append(text, src[pos:in.At]...)
+		start := len(text)
+		text = append(text, in.Text...)
+		for range len(in.Text) {
+			out.ToSrc = append(out.ToSrc, in.At)
+		}
+		out.hidden = append(out.hidden, span{in.At, in.At, start, len(text)})
+		out.Inserts = append(out.Inserts, [2]int{start, len(text)})
+		pos = in.At
+	}
+	for k := pos; k <= len(src); k++ {
+		out.ToSrc = append(out.ToSrc, k)
+	}
+	out.Text = string(append(text, src[pos:]...))
+	return out
 }
 
 // Plain is src shown as written.

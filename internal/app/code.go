@@ -155,6 +155,7 @@ type codeStyle struct {
 	under     map[lsp.Severity]color.Color // a diagnostic's underline color, by severity
 	base      *lipgloss.Style              // under every plain segment (a struck-through done task)
 	tabs      editor.Tabs                  // the tab stops (zero: the default)
+	inlay     lipgloss.Style               // an inlay hint's pill (inlay.go)
 }
 
 // underlinesOf is the underline colors of each diagnostic severity, from
@@ -197,7 +198,7 @@ func (v paneView) codeLines(p *theme.Palette, withCarets bool) (string, []float6
 	}
 	pal := codePaletteOf(p)
 	lp := livePaletteOf(p)
-	st := codeStyle{kinds: pal.kinds, selection: bg(p.TextSelection), match: bg(p.Match), caret: lipgloss.NewStyle().Reverse(true), under: underlinesOf(p), tabs: s.tabStops()}
+	st := codeStyle{kinds: pal.kinds, selection: bg(p.TextSelection), match: bg(p.Match), caret: lipgloss.NewStyle().Reverse(true), under: underlinesOf(p), tabs: s.tabStops(), inlay: s.inlayPill(p)}
 	lines := v.visibleLines(f.scroll, rows)
 	if len(lines) == 0 {
 		return "", nil, nil
@@ -343,7 +344,7 @@ func renderStyled(line string, from, to, col int, runs []styRun, sel lineSel, st
 			style, styled = style.Background(st.selection.GetBackground()), true
 		case in(sel.marks, a, z):
 			style, styled = style.Background(st.match.GetBackground()), true
-		case st.line != nil:
+		case st.line != nil && !filled(style): // a run's own fill (an inlay hint's pill) shows on the caret's line too
 			style, styled = style.Background(st.line), true
 		}
 		if severity, ok := underAt(sel.under, a, z); ok {
@@ -388,6 +389,12 @@ func renderStyled(line string, from, to, col int, runs []styRun, sel lineSel, st
 		b.WriteString(st.selection.Render(" "))
 	}
 	return b.String()
+}
+
+// filled reports a style with a background of its own.
+func filled(s lipgloss.Style) bool {
+	_, none := s.GetBackground().(lipgloss.NoColor)
+	return !none
 }
 
 // underAt is the diagnostic whose bytes [a, z) lie in, when the line has

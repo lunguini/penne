@@ -254,9 +254,11 @@ func TestSoftWrapSetting(t *testing.T) {
 	d := openText(t, longLines(3), settingsAt(path))
 	s := d.State()
 	item := func() flatte.MenuItem {
-		for _, it := range Menus(s)[2].Items { // View
-			if it.ID == mSoftWrap {
-				return it
+		for _, m := range Menus(s) {
+			for _, it := range m.Items {
+				if m.Title == "View" && it.ID == mSoftWrap {
+					return it
+				}
 			}
 		}
 		t.Fatal("no Soft Wrap in View")

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"path/filepath"
 	"strconv"
 	"strings"
 
@@ -292,7 +293,7 @@ func (s *State) hierarchyMouse(m flatte.MouseEvent, fx flatte.Effects[State]) {
 			return
 		}
 	}
-	if i, ok := rowOf(m.Target, idHierarchyRow); ok {
+	if i, ok := rowOf(strings.TrimSuffix(m.Target, strings.TrimPrefix(kit.DetailID(idHierarchyRow), idHierarchyRow)), idHierarchyRow); ok { // the row, or its detail column
 		n := hierarchyAt(rows, i)
 		if n == nil {
 			return
@@ -339,7 +340,7 @@ func (s *State) openHierarchyRow(i int, fx flatte.Effects[State]) {
 
 // hierarchyView is the popup at the caret it was asked at: the header's
 // directions over the tree's rows shown.
-func (s *State) hierarchyView(frameW int, g bool) []layout.Node {
+func (s *State) hierarchyView(g bool) []layout.Node {
 	h := s.hierarchy
 	if h == nil {
 		return nil
@@ -363,7 +364,7 @@ func (s *State) hierarchyView(frameW int, g bool) []layout.Node {
 		shown = append(shown, s.hierarchyRow(rows[i], i, i == h.cursor))
 	}
 	return append(nodes, kit.Popover{
-		ID: idHierarchyPanel, Anchor: anchor, Width: pickerWidth(frameW, g), Header: header,
+		ID: idHierarchyPanel, Anchor: anchor, Header: header, // as wide as its rows
 		Rows: shown, ListRows: min(hierarchyRows, max(len(rows), 1)),
 	}.Layout())
 }
@@ -377,7 +378,7 @@ func (s *State) hierarchyRow(n *hierarchyNode, i int, selected bool) kit.ListRow
 	case n.open:
 		disclosure = kit.DisclosureOpen
 	}
-	meta := fmt.Sprintf("%s:%d", s.navigationLabel(s.uriPath(n.item.URI)), n.item.Selection.Start.Line+1)
+	meta := fmt.Sprintf("%s:%d", filepath.Base(s.uriPath(n.item.URI)), n.item.Selection.Start.Line+1) // the file's name: the signature needs the room
 	if n.loading {
 		meta = "…  " + meta
 	}

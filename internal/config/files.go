@@ -26,6 +26,9 @@ const (
 	StartHome        = "home"
 	SuggestAsked     = "asked"
 	SuggestAcceptTab = "tab"
+	InlayTypes       = "types"
+	InlayParameters  = "parameters"
+	InlayOff         = "off"
 	MarkdownFontCode = "code"
 )
 

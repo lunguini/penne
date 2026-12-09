@@ -27,6 +27,7 @@ const (
 	keyAutoSave      = "editor.autoSave"
 	keySuggest       = "editor.suggest"
 	keySuggestAccept = "editor.suggestAccept"
+	keyInlayHints    = "editor.inlayHints"
 	keyShowIgnored   = "files.showIgnored"
 	keyGitColors     = "files.gitColors"
 	keyHidePattern   = "files.hide"    // a pattern's Remove: key:index
@@ -49,6 +50,7 @@ var (
 	startInOptions  = []appearanceOption{{"Project", ""}, {"File's Folder", config.StartFileFolder}, {"Home", config.StartHome}}
 	suggestOptions  = []appearanceOption{{"As You Type", ""}, {"When Asked", config.SuggestAsked}}
 	acceptOptions   = []appearanceOption{{"Tab or Enter", ""}, {"Tab", config.SuggestAcceptTab}}
+	inlayOptions    = []appearanceOption{{"All", ""}, {"Types", config.InlayTypes}, {"Parameter Names", config.InlayParameters}, {"Off", config.InlayOff}}
 	mdFontOptions   = []appearanceOption{{"UI Font", ""}, {"Code Font", config.MarkdownFontCode}}
 	tabWidthOptions = []int{2, 4, 8}
 )
@@ -93,6 +95,8 @@ func (s *State) optionChoice(key string) (*string, []appearanceOption) {
 		return &c.Editor.Suggest, suggestOptions
 	case keySuggestAccept:
 		return &c.Editor.SuggestAccept, acceptOptions
+	case keyInlayHints:
+		return &c.Editor.InlayHints, inlayOptions
 	case keyTermCursor:
 		return &c.Terminal.Cursor, cursorOptions
 	case keyBell:
@@ -151,6 +155,8 @@ func (s *State) moreSettings() (lead, rest []settingDef) {
 			control: func() layout.Node { return s.choiceOf(keyCursor) }, changed: e.Cursor != "", reset: func() { e.Cursor = "" }},
 		{key: keyCursorBlink, group: "editor", section: "Display", name: "Blinking cursor", about: "The text cursor blinks (window).",
 			control: func() layout.Node { return switchOf(keyCursorBlink, !e.SteadyCursor) }, changed: e.SteadyCursor, reset: func() { e.SteadyCursor = false }},
+		{key: keyInlayHints, group: "editor", section: "Display", name: "Inlay hints", about: "What the language server notes in the code without it being part of it: variables' types, arguments' parameter names.",
+			control: func() layout.Node { return s.choiceOf(keyInlayHints) }, changed: e.InlayHints != "", reset: func() { e.InlayHints = "" }},
 		{key: keyTrimSpace, group: "editor", section: "Saving", name: "Trim trailing whitespace", about: "Remove spaces and tabs at the ends of lines when a file is saved.",
 			control: func() layout.Node { return switchOf(keyTrimSpace, e.TrimTrailingWhitespace) }, changed: e.TrimTrailingWhitespace, reset: func() { e.TrimTrailingWhitespace = false }},
 		{key: keyFinalNewline, group: "editor", section: "Saving", name: "Insert final newline", about: "End a file with a line break when it is saved.",

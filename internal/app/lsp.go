@@ -160,6 +160,7 @@ func (s *State) languageEmit(svc *languageService, fx flatte.Effects[State]) fun
 			}
 			s.languageEvent(svc, e)
 			s.languageTokensLater(fx)
+			s.inlayHintsLater(fx)
 		}))
 	}
 }
@@ -247,6 +248,7 @@ func (s *State) syncLanguage(fx flatte.Effects[State]) {
 		s.syncLanguageText(svc, f)
 	}
 	s.languageTokensLater(fx)
+	s.inlayHintsLater(fx)
 }
 
 // stopGoneFolderServers ends the services of folders no longer in Files
@@ -276,7 +278,7 @@ func (s *State) syncLanguageText(svc *languageService, f *openFile) {
 // forgetLanguage drops what a server said about a file it no longer has.
 func forgetLanguage(f *openFile) {
 	f.lspVersion, f.lspDocVersion = 0, 0
-	f.diagnostics, f.tokens = diagnostics{}, semanticTokens{}
+	f.diagnostics, f.tokens, f.inlays = diagnostics{}, semanticTokens{}, inlayHints{}
 }
 
 // fileURI is the document URI the servers know a file by.
@@ -329,6 +331,8 @@ func (s *State) languageEvent(svc *languageService, e lsp.Event) {
 		}
 	case lsp.EventDiagnostics:
 		s.languageDiagnostics(svc, e.Diagnostics)
+	case lsp.EventInlayHintsRefresh:
+		s.refreshInlayHints(svc)
 	}
 }
 
@@ -557,6 +561,7 @@ func (s *State) LanguageSnapshot(ctx context.Context) error {
 		}
 	}
 	s.languageTokensNow(ctx)
+	s.inlayHintsNow(ctx)
 	s.quickFixesNow(ctx) // when the snapshot shows them
 	s.problemsNow()
 	return nil

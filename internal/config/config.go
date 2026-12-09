@@ -162,6 +162,9 @@ type Editor struct {
 	// SuggestAccept is the keys that accept a suggestion: "" for Tab or
 	// Enter, or SuggestAcceptTab for Tab alone (Enter starts a new line).
 	SuggestAccept string `json:"suggestAccept,omitempty"`
+	// InlayHints is which of a language server's inlay hints the code
+	// shows: "" all, InlayTypes or InlayParameters only, or InlayOff.
+	InlayHints string `json:"inlayHints,omitempty"`
 }
 
 // Terminal is how new terminals start.

@@ -113,12 +113,13 @@ func TestCallHierarchyMouseAndUnsupported(t *testing.T) {
 	s.currentFile().doc.SetCursor(buffer.Pos{Line: 2, Col: 6}, false)
 	d.Send(flatte.MenuEvent{ID: mCallHierarchy})
 	waitFor(t, d, "the callers", func(s *State) bool { return s.hierarchy != nil && len(s.hierarchy.rows()) == 2 })
-	row := frameLayout(d).Rects[idHierarchyRow+"0"]
-	clickXY(d, row.X+row.W/2, row.Y)
+	row := frameLayout(d).Rects[kit.DetailID(idHierarchyRow+"0")] // a press on its signature is the row's
+	clickXY(d, row.X+1, row.Y)
 	if n := len(s.hierarchy.rows()); n != 1 {
 		t.Fatalf("a press on the open root left %d rows", n)
 	}
-	clickXY(d, row.X+row.W/2, row.Y)
+	row = frameLayout(d).Rects[idHierarchyRow+"0"]
+	clickXY(d, row.X+1, row.Y)
 	if n := len(s.hierarchy.rows()); n != 2 {
 		t.Fatalf("a second press left %d rows", n)
 	}

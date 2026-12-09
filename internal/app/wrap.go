@@ -305,7 +305,7 @@ func (v paneView) atRowCell(r vrow, c int) buffer.Pos {
 // lines are not rows: the cursors step over them.
 func (s *State) vertical(n int, extend bool) {
 	d := s.currentFile().doc
-	if !s.softWrap() && !d.HasFolds() && !s.liveShown() { // live Markdown moves by the text as shown
+	if !s.softWrap() && !d.HasFolds() && !s.liveShown() && !s.paneView(s.pane).anyHinted() { // live Markdown and inlay hints move by the text as shown
 		d.Vertical(n, extend)
 		return
 	}
@@ -522,7 +522,7 @@ func (v paneView) wrappedLines(p *theme.Palette, withCarets bool) (string, []flo
 	top, shown := v.top(), v.shownRows()
 	pal := codePaletteOf(p)
 	lp := livePaletteOf(p)
-	st := codeStyle{kinds: pal.kinds, selection: bg(p.TextSelection), match: bg(p.Match), caret: lipgloss.NewStyle().Reverse(true), under: underlinesOf(p), tabs: v.state.tabStops()}
+	st := codeStyle{kinds: pal.kinds, selection: bg(p.TextSelection), match: bg(p.Match), caret: lipgloss.NewStyle().Reverse(true), under: underlinesOf(p), tabs: v.state.tabStops(), inlay: v.state.inlayPill(p)}
 	sels := v.lineSelections(top.line, shown[len(shown)-1].line+1, withCarets)
 	cols := v.state.gutterCols(f.doc.Lines())
 	blank := strings.Repeat(" ", cols)

@@ -331,6 +331,9 @@ func (v paneView) display(i int) livemd.Display {
 	src := v.file.doc.Line(i)
 	d := v.file.decoration()
 	if d == nil || i < 0 || i >= len(d.Lines) {
+		if ins := v.inserts(i); len(ins) > 0 { // inlay hints (inlay.go)
+			return livemd.Inserted(src, ins)
+		}
 		return livemd.Plain(src)
 	}
 	c := carets(v.file.doc)
@@ -353,28 +356,32 @@ func (v paneView) line(i int) livemd.Line {
 }
 
 // lineText is line i as the view shows it: its source, or live with its
-// markers hidden. toDisp maps a source byte of the line to its display
-// byte; toSrc maps a display byte back.
+// markers hidden, or with its inlay hints. toDisp maps a source byte of
+// the line to its display byte; toSrc maps a display byte back.
 func (v paneView) lineText(i int) string {
-	if !v.live() {
-		return v.file.doc.Line(i)
+	if !v.shownAsSource(i) {
+		return v.display(i).Text
 	}
-	return v.display(i).Text
+	return v.file.doc.Line(i)
 }
 
 func (v paneView) toDisp(i, src int) int {
-	if !v.live() {
-		return src
+	if !v.shownAsSource(i) {
+		return v.display(i).Disp(src)
 	}
-	return v.display(i).Disp(src)
+	return src
 }
 
 func (v paneView) toSrc(i, disp int) int {
-	if !v.live() {
-		return disp
+	if !v.shownAsSource(i) {
+		return v.display(i).Src(disp)
 	}
-	return v.display(i).Src(disp)
+	return disp
 }
+
+// shownAsSource reports line i shown byte for byte as its source: not
+// live, and without inlay hints.
+func (v paneView) shownAsSource(i int) bool { return !v.live() && !v.hinted(i) }
 
 // livePalette is how a live Markdown line is drawn for one appearance.
 type livePalette struct {
@@ -655,12 +662,21 @@ func mapSelection(sel lineSel, dl livemd.Display) lineSel {
 // display column col, with the line's selection. lst.line is the line's
 // fill; a code line's when none, and a ticked task's text is struck through.
 func (v paneView) content(i int, dl livemd.Display, from, to, col int, spans []syntax.Span, sel lineSel, lst codeStyle, lp *livePalette) string {
-	if !v.live() {
+	if v.shownAsSource(i) {
 		line := v.file.doc.Line(i)
 		if to < 0 {
 			to = len(line)
 		}
 		return renderRange(line, from, to, col, spans, sel, lst)
+	}
+	if !v.live() { // inlay hints in the code
+		if dl.ToSrc == nil {
+			dl = v.display(i)
+		}
+		if to < 0 {
+			to = len(dl.Text)
+		}
+		return renderStyled(dl.Text, from, to, col, v.hintedRuns(dl, hintSpans(spans, lst), lst.inlay), mapSelection(sel, dl), lst)
 	}
 	if dl.ToSrc == nil {
 		dl = v.display(i)

@@ -146,6 +146,7 @@ type State struct {
 	// of source positions for Go to Definition's Go Back and Go Forward.
 	navigation        *navigationPopup
 	hierarchy         *hierarchyPopup // an open call or type hierarchy
+	inlay             inlayState      // the pending inlay-hint request (inlay.go)
 	navigationSeq     uint64
 	navigationBack    []place
 	navigationForward []place

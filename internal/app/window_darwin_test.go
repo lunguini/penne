@@ -8,7 +8,10 @@ import (
 	"path/filepath"
 	"testing"
 
+	"go.lsp.dev/protocol"
+
 	"github.com/lunguini/flatte"
+	"github.com/lunguini/flatte/flatui/layout"
 	"github.com/lunguini/flatte/window"
 
 	"github.com/lunguini/penne/internal/agent"
@@ -245,6 +248,46 @@ func TestDesignReviewSnapshots(t *testing.T) {
 					},
 				},
 				docs: []docText{docTextOf("Println formats using the default formats for its operands and writes to standard output.", true), {}},
+			}}
+			return s
+		}},
+		{"inlay-hints", func(t *testing.T) *State { // types after names, parameter names before arguments
+			s := hintedSurface(t)
+			f := s.currentFile()
+			f.inlays.set([]lsp.InlayHint{
+				{At: lsp.Position{Line: 12, Character: 6}, Label: "[]string", Kind: lsp.InlayType, PaddingLeft: true},
+				{At: lsp.Position{Line: 13, Character: 6}, Label: "int", Kind: lsp.InlayType, PaddingLeft: true},
+				{At: lsp.Position{Line: 14, Character: 4}, Label: "string", Kind: lsp.InlayType, PaddingLeft: true},
+				{At: lsp.Position{Line: 14, Character: 14}, Label: "name:", Kind: lsp.InlayParameter, PaddingRight: true},
+				{At: lsp.Position{Line: 14, Character: 24}, Label: "times:", Kind: lsp.InlayParameter, PaddingRight: true},
+				{At: lsp.Position{Line: 15, Character: 13}, Label: "a...:", Kind: lsp.InlayParameter, PaddingRight: true},
+			}, f.doc.Text(), 0, f.doc.Lines())
+			f.doc.SetCursor(buffer.Pos{Line: 14, Col: 4}, false)
+			return s
+		}},
+		{"call-hierarchy", func(t *testing.T) *State {
+			s := hintedSurface(t)
+			f := s.currentFile()
+			f.doc.SetCursor(buffer.Pos{Line: 7, Col: 6}, false)
+			u := s.fileURI(f.path)
+			item := func(name, detail string, line uint32) lsp.HierarchyItem {
+				return lsp.HierarchyItem{Name: name, Kind: protocol.SymbolKindFunction, Detail: detail, URI: u, Selection: lsp.Range{Start: lsp.Position{Line: line, Character: 5}}}
+			}
+			mainNode := &hierarchyNode{item: item("main", "func()", 11), depth: 1, open: true, loaded: true}
+			testNode := &hierarchyNode{item: item("TestGreet", "func(t *testing.T)", 3), depth: 1}
+			testNode.item.URI = s.fileURI("cmd/demo/main_test.go")
+			root := &hierarchyNode{item: item("greet", "func(name string, times int) string", 7), open: true, loaded: true, children: []*hierarchyNode{mainNode, testNode}}
+			s.hierarchy = &hierarchyPopup{kind: hierarchyCalls, pane: s.pane, anchor: f.doc.Cursor(), nodes: []*hierarchyNode{root}}
+			return s
+		}},
+		{"refactor-this", func(t *testing.T) *State {
+			s := hintedSurface(t)
+			f := s.currentFile()
+			f.doc.SetCursor(buffer.Pos{Line: 14, Col: 8}, false)
+			f.doc.SetCursor(buffer.Pos{Line: 14, Col: 30}, true)
+			s.quickFix = quickFix{open: true, path: f.path, pane: s.pane, version: f.doc.Version(), caret: f.doc.Cursor(), ask: refactorAsks[mRefactorThis], actions: []fixAction{
+				{title: "Extract function", icon: layout.IconHammer}, {title: "Extract variable", icon: layout.IconHammer},
+				{title: "Inline call to greet", icon: layout.IconHammer}, {title: "Move to a new file", icon: layout.IconHammer, disabled: "select a declaration"},
 			}}
 			return s
 		}},
@@ -660,4 +703,17 @@ func snapshotCompletion(t *testing.T, s *State, l completionList) {
 		c.panel = completionPanelOf(t.Context(), c.items[item])
 		c.panel.item, c.panel.ready = item, true
 	}
+}
+
+// hintedSurface is the fixture with a Go file worth hints and a
+// hierarchy, open.
+func hintedSurface(t *testing.T) *State {
+	t.Helper()
+	root := copyFixture(t)
+	src := "package main\n\nimport (\n\t\"fmt\"\n\t\"strings\"\n)\n\nfunc greet(name string, times int) string {\n\treturn strings.Repeat(\"hi \"+name+\" \", times)\n}\n\n" +
+		"func main() {\n\twords := strings.Fields(\"hello penne\")\n\tcount := len(words)\n\tmsg := greet(words[0], count)\n\tfmt.Println(msg, count)\n}\n"
+	if err := os.WriteFile(filepath.Join(root, "cmd/demo/main.go"), []byte(src), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	return testScannedState(t, root, "cmd/demo/main.go")
 }
