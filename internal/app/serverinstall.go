@@ -27,7 +27,6 @@ import (
 type serverInstalls struct {
 	running map[string]*serverJob // installs under way ("jdk": the Java runtime)
 	failed  map[string]error      // the last install's error: said, not retried unasked
-	removed map[string]bool       // removed in Settings: not downloaded again unasked this session
 	list    map[string]serverInfo // what Settings ▸ Languages shows, read off the loop
 	checked bool                  // this session compared the installs with their pins
 }
@@ -80,7 +79,7 @@ func (s *State) userLanguageServer(lang string) bool {
 // next is true), unless the user set the language's server.
 func (s *State) managedServer(name string, own bool) (in lspinstall.Install, next, ok bool) {
 	m := s.deps.lspInstalls
-	if !own || m == nil || s.installs.removed[name] {
+	if !own || m == nil || s.serverRemoved(name) {
 		return lspinstall.Install{}, false, false
 	}
 	in, ok = m.Installed(name)
@@ -95,7 +94,7 @@ func (s *State) managedServer(name string, own bool) (in lspinstall.Install, nex
 // asking: downloads are on, Penne has a recipe that runs here, and it was
 // not removed by hand.
 func (s *State) autoInstall(name string) bool {
-	if !s.downloads() || s.installs.removed[name] || s.servers.events != nil { // a snapshot installs nothing
+	if !s.downloads() || s.serverRemoved(name) || s.servers.events != nil { // a snapshot installs nothing
 		return false
 	}
 	_, ok := s.serverRecipe(name)
@@ -118,7 +117,6 @@ func (s *State) installServer(name string, fx flatte.Effects[State]) {
 		return
 	}
 	job := s.startJob(name)
-	delete(s.installs.removed, name)
 	flatte.Go(fx, "lsp.install."+name,
 		func(ctx context.Context) (lspinstall.Install, error) {
 			return m.Install(ctx, name, jobProgress(job, fx))
@@ -288,10 +286,7 @@ func (s *State) removeServer(name string, fx flatte.Effects[State]) {
 	if m == nil {
 		return
 	}
-	if s.installs.removed == nil {
-		s.installs.removed = map[string]bool{}
-	}
-	s.installs.removed[name] = true
+	s.setServerRemoved(name, true, fx)
 	s.restartServers(name)
 	flatte.Go(fx, "lsp.install.remove."+name,
 		func(context.Context) (struct{}, error) { return struct{}{}, m.Remove(name) },
@@ -304,10 +299,33 @@ func (s *State) removeServer(name string, fx flatte.Effects[State]) {
 		})
 }
 
+// serverRemoved reports a server the user removed (settings: removedServers).
+func (s *State) serverRemoved(name string) bool {
+	return slices.Contains(s.settings.cfg.RemovedServers, name)
+}
+
+// setServerRemoved records, in the settings file, whether name was removed.
+func (s *State) setServerRemoved(name string, removed bool, fx flatte.Effects[State]) {
+	c := &s.settings.cfg
+	if s.serverRemoved(name) == removed {
+		return
+	}
+	if removed {
+		c.RemovedServers = append(slices.Clone(c.RemovedServers), name)
+		sort.Strings(c.RemovedServers)
+	} else {
+		c.RemovedServers = slices.DeleteFunc(slices.Clone(c.RemovedServers), func(n string) bool { return n == name })
+		if len(c.RemovedServers) == 0 {
+			c.RemovedServers = nil
+		}
+	}
+	s.saveSettings(fx)
+}
+
 // retryServer forgets name's failed install and tries again.
 func (s *State) retryServer(name string, fx flatte.Effects[State]) {
 	delete(s.installs.failed, name)
-	delete(s.installs.removed, name)
+	s.setServerRemoved(name, false, fx)
 	s.installServer(name, fx)
 }
 
@@ -378,7 +396,7 @@ func (s *State) serverDataDir(key serviceKey) string {
 func failureText(name string, err error) string {
 	switch {
 	case errors.Is(err, lspinstall.ErrNeedsJava):
-		return name + " needs Java 21 or newer, which this Mac does not have"
+		return name + " needs Java " + strconv.Itoa(lspinstall.JavaFeature) + " or newer, which this computer does not have"
 	case errors.Is(err, lspinstall.ErrNeedsGo):
 		return name + " is built with Go, which is not installed (go.dev/dl)"
 	}
@@ -419,7 +437,7 @@ func (s *State) installActions(name string) []layout.Node {
 		return nil
 	}
 	if errors.Is(s.installs.failed[name], lspinstall.ErrNeedsJava) {
-		return []layout.Node{layout.Button{NodeBase: layout.NodeBase{ID: idServerJava, Tooltip: "Download a Temurin JDK 21 into Penne's folder"}, Label: "Download Java", Plain: true}}
+		return []layout.Node{layout.Button{NodeBase: layout.NodeBase{ID: idServerJava, Tooltip: "Download a Temurin JDK " + strconv.Itoa(lspinstall.JavaFeature) + " into Penne's folder"}, Label: "Download Java", Plain: true}}
 	}
 	return []layout.Node{layout.Button{NodeBase: layout.NodeBase{ID: idServerRetry + name}, Label: "Retry", Plain: true}}
 }
@@ -499,7 +517,9 @@ func (s *State) serverRow(name string) (about string, actions []string) {
 		return "Not installed. " + installHint(name), nil
 	case !recipe:
 		return "Not installed; Penne has no download of it for this computer. " + installHint(name), nil
-	case s.downloads() && !s.installs.removed[name]:
+	case s.serverRemoved(name):
+		return "Removed; Penne will not download it again until you install it.", []string{"Install"}
+	case s.downloads():
 		return "Not installed; Penne downloads " + r.Version + " (" + r.Kind() + ") when a file needs it.", []string{"Install"}
 	}
 	return "Not installed (" + r.Version + ", " + r.Kind() + ").", []string{"Install"}

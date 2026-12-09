@@ -43,7 +43,7 @@ type Recipe struct {
 	Bin     string           // the program to run: a glob in the unpacked folder; NPM: the name in node_modules/.bin
 	NPM     []string         // npm packages, name@version
 	Go      string           // a Go module, path@version
-	Java    bool             // the archive is Eclipse jdtls: run on a Java 21+ runtime
+	Java    bool             // the archive is Eclipse jdtls: run on a Java JavaFeature+ runtime
 }
 
 // Kind is a recipe's source, as Settings names it.
@@ -162,7 +162,7 @@ func npm(bin, version string, packages ...string) Recipe {
 }
 
 // Runtimes Penne downloads when the machine has none: Node for the npm
-// servers, a Temurin JDK for jdtls. They install like servers, under their
+// servers, a Temurin JDK 25 for jdtls. They install like servers, under their
 // own names.
 var (
 	nodeRuntime = Recipe{Name: "node", Version: "26.15.0", Bin: "node-v*/bin/node", Assets: map[string]Asset{
@@ -171,16 +171,20 @@ var (
 		"linux/arm64":  {URL: "https://nodejs.org/dist/v26.15.0/node-v26.15.0-linux-arm64.tar.gz", SHA256: "7fee839b2ac4e5f1ed4cf56c2e484b317e9ca8e06b7829fa10ba465a98251e67", Format: TarGz},
 		"linux/amd64":  {URL: "https://nodejs.org/dist/v26.15.0/node-v26.15.0-linux-x64.tar.gz", SHA256: "a531f5c08156828506cb0db029ef0ed4c4411482a2961763bcb1408ff2dbc0c0", Format: TarGz},
 	}}
-	javaRuntime = Recipe{Name: "jdk", Version: "21.0.13.1+2", Assets: map[string]Asset{
-		"darwin/arm64": temurin("aarch64_mac", "48067f2b7c958ed104a9d8a5749be7d25220b0a356b4d2d1bcfaab3e16ad0b14"),
-		"darwin/amd64": temurin("x64_mac", "1b5eff1741bb83d32e2e19aade71452bb42e40f047c01d3e178d438304c9a26d"),
-		"linux/arm64":  temurin("aarch64_linux", "8c72816a6b308842d5ed1f13e5826b69c567da4784f7238d7e800efa71fe54b1"),
-		"linux/amd64":  temurin("x64_linux", "bb8a93f9ae6e7a693b2b721e85dbeff26ae1a77447985a8d7afcdd9c7cf6222e"),
+	javaRuntime = Recipe{Name: "jdk", Version: "25.0.5.1+2", Assets: map[string]Asset{
+		"darwin/arm64": temurin("aarch64_mac", "248353ea41be39d5d2c1c67c7ce0ae4d1668966aacd0c5308464bc1be42f677b"),
+		"darwin/amd64": temurin("x64_mac", "b4b96fb7b9babd1b4faab1238e1835d0d7dd77b0690d220643c749a9ac00db36"),
+		"linux/arm64":  temurin("aarch64_linux", "c37879e0d08eeb1baa69fcbb7758cd455b7b1c0ceab1e2a136ccb1713c530984"),
+		"linux/amd64":  temurin("x64_linux", "760f91b22c3efc9bd1b64ff950598231be82928cc807e30691a0e7a2995a62c0"),
 	}}
 )
 
+// JavaFeature is the Java jdtls needs at least: its bundles require
+// JavaSE 25 (1.64.0).
+const JavaFeature = 25
+
 func temurin(platform, sum string) Asset {
-	return gh("adoptium/temurin21-binaries", "jdk-21.0.13.1%2B2", "OpenJDK21U-jdk_"+platform+"_hotspot_21.0.13.1_2.tar.gz", sum, TarGz)
+	return gh("adoptium/temurin25-binaries", "jdk-25.0.5.1%2B2", "OpenJDK25U-jdk_"+platform+"_hotspot_25.0.5.1_2.tar.gz", sum, TarGz)
 }
 
 // javaBins is where a JDK's java is in its folder, macOS's bundle first.

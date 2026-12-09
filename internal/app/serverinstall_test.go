@@ -10,6 +10,7 @@ import (
 	"errors"
 	"io"
 	"os"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -271,8 +272,11 @@ func TestLanguageSettingsInstallAndRemove(t *testing.T) {
 	}
 	clickTarget(t, d, setPrefix+keyServer+":gopls:remove")
 	waitFor(t, d, "the removal", func(s *State) bool { return s.installs.list["gopls"].managed == "" })
-	if _, ok := f.m.Installed("gopls"); ok || !s.installs.removed["gopls"] {
-		t.Fatal("the install is still there")
+	if _, ok := f.m.Installed("gopls"); ok || !slices.Equal(s.settings.cfg.RemovedServers, []string{"gopls"}) {
+		t.Fatalf("the install is still there, or its removal not kept: %v", s.settings.cfg.RemovedServers)
+	}
+	if frame := frameText(d.Frame()); !strings.Contains(frame, "Removed; Penne will") {
+		t.Fatalf("the row does not say it was removed:\n%s", frame)
 	}
 	// Downloads off: the switch saves the setting.
 	clickText(t, d, "gopls", 0, 0, flatte.MouseLeft, 1) // the search field
@@ -284,5 +288,25 @@ func TestLanguageSettingsInstallAndRemove(t *testing.T) {
 	clickTarget(t, d, setPrefix+keyDownloads)
 	if !s.settings.cfg.NoServerDownloads {
 		t.Fatal("the switch did not turn downloads off")
+	}
+}
+
+// A server removed in Settings (kept in the settings file) is not
+// downloaded again when a file needs it; it is missing, as without
+// downloads, until installed by hand.
+func TestARemovedServerStaysRemoved(t *testing.T) {
+	t.Parallel()
+	f := newFakeDownloads(t)
+	d := launch(t, languageFixture(t), withDownloads(f, lsptest.New()))
+	s := d.State()
+	s.settings.cfg.RemovedServers = []string{"gopls"}
+	openAll(t, d, "main.go")
+	d.Settle()
+	if len(s.installs.running) != 0 || f.fetched != 0 || !s.servers.missing["go"] {
+		t.Fatalf("running=%v fetched=%d missing=%v", s.installs.running, f.fetched, s.servers.missing)
+	}
+	s.retryServer("gopls", flatte.Effects[State]{}) // Install, as the row's button does
+	if len(s.settings.cfg.RemovedServers) != 0 {
+		t.Fatalf("installing kept it removed: %v", s.settings.cfg.RemovedServers)
 	}
 }

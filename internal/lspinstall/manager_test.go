@@ -416,16 +416,16 @@ func TestGoServerNeedsGo(t *testing.T) {
 	}
 }
 
-// jdtls runs on Java 21+: without one it says so; once Penne has
+// jdtls runs on Java 25+: without one it says so; once Penne has
 // downloaded a JDK it runs on that.
 func TestJavaServerNeedsJava(t *testing.T) {
 	t.Parallel()
 	server := tarGz(t, entry{name: "plugins/org.eclipse.equinox.launcher_1.7.0.jar", body: "jar"}, entry{name: "config_mac_arm/config.ini", body: "x"})
-	jdk := tarGz(t, entry{name: "jdk-21/Contents/Home/bin/java", body: "java", mode: 0o755})
+	jdk := tarGz(t, entry{name: "jdk-25/Contents/Home/bin/java", body: "java", mode: 0o755})
 	table := map[string]Recipe{
 		"jdtls": {Name: "jdtls", Version: "1", Java: true, Bin: "plugins/org.eclipse.equinox.launcher_*.jar", Assets: map[string]Asset{
 			"": {URL: "https://example.test/jdtls.tar.gz", SHA256: sum(server), Format: TarGz}}},
-		"jdk": {Name: "jdk", Version: "21", Bin: "jdk-*/Contents/Home/bin/java", Assets: map[string]Asset{
+		"jdk": {Name: "jdk", Version: "25.0.1", Bin: "jdk-*/Contents/Home/bin/java", Assets: map[string]Asset{
 			"darwin/arm64": {URL: "https://example.test/jdk.tar.gz", SHA256: sum(jdk), Format: TarGz}}},
 	}
 	n := &fakeNet{bodies: map[string][]byte{"https://example.test/jdtls.tar.gz": server, "https://example.test/jdk.tar.gz": jdk}}

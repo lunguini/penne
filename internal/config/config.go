@@ -29,6 +29,9 @@ type Settings struct {
 	// a server must then be on PATH (or set in LanguageServers), and a
 	// missing one's install command is offered instead.
 	NoServerDownloads bool `json:"noServerDownloads,omitempty"`
+	// RemovedServers are servers (by program, "gopls") the user removed
+	// from Penne's installs: never downloaded again until installed by hand.
+	RemovedServers []string `json:"removedServers,omitempty"`
 }
 
 // LanguageServer is how a language's server is launched and configured.

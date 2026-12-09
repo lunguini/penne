@@ -14,6 +14,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -48,7 +49,7 @@ type Command struct {
 var (
 	ErrChecksum    = errors.New("the download's checksum does not match")
 	ErrNeedsGo     = errors.New("needs Go installed (go.dev/dl)")
-	ErrNeedsJava   = errors.New("needs Java 21 or newer")
+	ErrNeedsJava   = fmt.Errorf("needs Java %d or newer", JavaFeature)
 	ErrUnsupported = errors.New("no build for this platform")
 	ErrUnknown     = errors.New("no such server")
 )
@@ -63,7 +64,7 @@ type Manager struct {
 	Fetch    func(ctx context.Context, url string) (io.ReadCloser, error) // GET
 	Run      func(ctx context.Context, c Command) error                   // runs a program to its end
 	Find     func(name string) (string, bool)                             // a program on PATH (node, go)
-	JavaHome func(ctx context.Context) string                             // a Java 21+ home on the machine ("": none)
+	JavaHome func(ctx context.Context) string                             // a Java JavaFeature+ home on the machine ("": none)
 	Now      func() time.Time
 	Table    map[string]Recipe // the recipes, runtimes ("node", "jdk") included (nil: Recipes and Penne's runtimes)
 
@@ -601,7 +602,7 @@ func (m *Manager) goInstall(ctx context.Context, dir, module string) error {
 	return m.Run(ctx, Command{Path: gobin, Args: []string{"install", module}, Dir: dir, Env: []string{"GOBIN=" + dir, "GOFLAGS=-mod=mod"}})
 }
 
-// java is a Java 21+ to run jdtls with: the machine's, else Penne's own
+// java is a Java JavaFeature+ to run jdtls with: the machine's, else Penne's own
 // when InstallJava has downloaded it.
 func (m *Manager) java(ctx context.Context) string {
 	if home := m.JavaHome(ctx); home != "" {
@@ -609,36 +610,42 @@ func (m *Manager) java(ctx context.Context) string {
 			return bin
 		}
 	}
-	if in, ok := m.Current(javaRuntime.Name); ok {
-		return in.Command
+	if in, ok := m.Current(javaRuntime.Name); ok && javaFeatureOf(in.Version) >= JavaFeature {
+		return in.Command // not a JDK an older pin downloaded
 	}
 	return ""
 }
 
-// HasJava reports whether jdtls has a Java 21+ to run on.
+// HasJava reports whether jdtls has a Java JavaFeature+ to run on.
 func (m *Manager) HasJava(ctx context.Context) bool { return m.java(ctx) != "" }
 
-// InstallJava downloads a Temurin JDK 21 into the folder, for jdtls.
+// InstallJava downloads a Temurin JDK 25 into the folder, for jdtls.
 func (m *Manager) InstallJava(ctx context.Context, progress func(done, total int64)) error {
 	r, _ := m.recipe(javaRuntime.Name)
 	_, err := m.install(ctx, r, progress)
 	return err
 }
 
-// systemJavaHome asks macOS for a JDK 21 or newer, else reads JAVA_HOME.
+// systemJavaHome asks macOS for a JDK JavaFeature or newer, else reads JAVA_HOME.
 func systemJavaHome(ctx context.Context) string {
 	if runtime.GOOS == "darwin" {
 		ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 		defer cancel()
-		out, err := exec.CommandContext(ctx, "/usr/libexec/java_home", "-v", "21+").Output()
+		out, err := exec.CommandContext(ctx, "/usr/libexec/java_home", "-v", strconv.Itoa(JavaFeature)+"+").Output()
 		if err == nil {
 			return strings.TrimSpace(string(out))
 		}
 	}
-	if home := os.Getenv("JAVA_HOME"); home != "" && javaVersion(home) >= 21 {
+	if home := os.Getenv("JAVA_HOME"); home != "" && javaVersion(home) >= JavaFeature {
 		return home
 	}
 	return ""
+}
+
+// javaFeatureOf is a version's leading number ("25.0.5.1+2": 25).
+func javaFeatureOf(v string) int {
+	n, _ := strconv.Atoi(strings.SplitN(v, ".", 2)[0])
+	return n
 }
 
 // javaVersion is a JDK's feature version, from its release file (0: none).
