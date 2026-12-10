@@ -58,7 +58,7 @@ func TestTerminalAppearanceUpdatesColorReplies(t *testing.T) {
 	d.Send(flatte.AppearanceEvent{Appearance: flatte.AppearanceLight})
 	tm.screen.Feed([]byte("\x1b]10;?\a\x1b]11;?\a\x1b]4;0;?;15;?\a"))
 
-	const want = "\x1b]10;rgb:1f1f/1d1d/1a1a\a\x1b]11;rgb:fefe/fdfd/fbfb\a\x1b]4;0;rgb:2424/2929/2f2f\x1b\\\x1b]4;15;rgb:8585/8e8e/9898\x1b\\"
+	const want = "\x1b]10;rgb:0f0f/0d0d/0a0a\a\x1b]11;rgb:fefe/fdfd/fbfb\a\x1b]4;0;rgb:2424/2929/2f2f\x1b\\\x1b]4;15;rgb:8585/8e8e/9898\x1b\\"
 	if got := terminalColorReply(t, q, want); got != want {
 		t.Fatalf("light color replies = %q, want %q", got, want)
 	}

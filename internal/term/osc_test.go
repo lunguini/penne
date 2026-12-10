@@ -83,7 +83,7 @@ func TestDefaultColorResetsFollowPalette(t *testing.T) {
 	s.Feed([]byte("\x1b]110\a\x1b]111\a"))
 	s.SetPalette(dark)
 	s.Feed([]byte("\x1b]10;?\a\x1b]11;?\a"))
-	const reset = "\x1b]10;rgb:ecec/e9e9/e3e3\a\x1b]11;rgb:2121/2020/1d1d\a"
+	const reset = "\x1b]10;rgb:f5f5/f2f2/ecec\a\x1b]11;rgb:2121/2020/1d1d\a"
 	if got := popReply(t, q, reset); got != reset {
 		t.Fatalf("reset colors = %q, want %q", got, reset)
 	}
