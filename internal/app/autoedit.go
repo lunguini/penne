@@ -101,7 +101,7 @@ func typingAt(pairs syntax.Pairs, r rune, before, after string, in func() string
 // of its own back to its opener's indentation.
 func (s *State) typeRune(f *openFile, d *editor.View, r rune) editor.Edit {
 	text := string(r)
-	pairs, doc := syntax.PairsFor(f.lang), d.Text()
+	pairs, doc := s.pairsFor(f.lang), d.Text()
 	sels, _ := d.Sels()
 	reps := make([]editor.Replacement, len(sels))
 	special, over := false, len(sels) > 0
@@ -170,7 +170,7 @@ func (s *State) backspace(f *openFile, d *editor.View) (editor.Edit, bool) {
 	if !s.autoClose() {
 		return d.Backspace()
 	}
-	pairs, doc := syntax.PairsFor(f.lang), d.Text()
+	pairs, doc := s.pairsFor(f.lang), d.Text()
 	return d.BackspaceSpans(func(p buffer.Pos) (from, to buffer.Pos, ok bool) {
 		line := doc.Line(p.Line)
 		for _, pair := range pairs.Auto {
@@ -203,6 +203,9 @@ func (s *State) opensBlock(f *openFile, doc buffer.Text, from buffer.Pos, rules 
 	}
 	code := strings.TrimRight(before, " \t")
 	last, _ := utf8.DecodeLastRuneInString(code)
+	if opens, ok := s.packOpens(f.lang, code); ok && s.smartIndent() { // the pack's own rule
+		return opens, last
+	}
 	opens := rules.Opening(last)
 	if !opens && rules.Labels && last == ':' {
 		head := strings.TrimSpace(code)

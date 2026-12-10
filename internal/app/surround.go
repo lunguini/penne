@@ -9,6 +9,7 @@ import (
 
 	"github.com/lunguini/penne/internal/buffer"
 	"github.com/lunguini/penne/internal/editor"
+	"github.com/lunguini/penne/internal/syntax"
 )
 
 type surroundTemplate struct {

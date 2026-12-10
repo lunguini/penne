@@ -18,6 +18,7 @@ import (
 	"github.com/lunguini/flatte/theme"
 
 	"github.com/lunguini/penne/internal/buffer"
+	"github.com/lunguini/penne/internal/config"
 	"github.com/lunguini/penne/internal/extension"
 )
 
@@ -331,4 +332,64 @@ func TestOpenVSXSearchInstalls(t *testing.T) {
 	if !strings.Contains(frameText(d.Frame()), "Nothing on Open VSX matches") {
 		t.Errorf("no word about the empty search:\n%s", frameText(d.Frame()))
 	}
+}
+
+// A pack's language configuration drives typing: its auto-closing pairs
+// (angle brackets here, no quotes), its surrounding pairs for a selection,
+// and its increase-indent pattern for Enter; with it off the built-in
+// rules are back.
+func TestAPackLanguageConfigurationDrivesTyping(t *testing.T) {
+	t.Parallel()
+	pack := extension.Built{Manifest: extension.Manifest{ID: "test.angle", Name: "Angle", Source: extension.SourceVSCode,
+		Contributes: extension.Contributes{Languages: []extension.Language{{
+			ID: "sql", AutoClosingPairs: [][2]string{{"<", ">"}, {"(", ")"}}, SurroundingPairs: [][2]string{{"<", ">"}},
+			IncreaseIndent: `(?i)\bbegin\s*$`,
+		}}}}}
+	root := restoreRoot(t, map[string]string{"q.sql": "select \nbegin\nx"})
+	d := launch(t, root, withPacks(t, pack))
+	packsLoaded(t, d)
+	openAll(t, d, "q.sql")
+	s := d.State()
+	s.settings.cfg.Editor.Suggest = config.SuggestAsked
+	f := s.currentFile()
+	f.doc.SetCursor(buffer.Pos{Col: len("select ")}, false)
+	typeText(d, "<")
+	if got := f.doc.Line(0); got != "select <>" {
+		t.Fatalf("a pack's pair: %q", got)
+	}
+	typeText(d, `"`) // the pack has no quote pair
+	if got := f.doc.Line(0); got != `select <">` {
+		t.Fatalf("a quote the pack does not close: %q", got)
+	}
+	f.doc.Select(buffer.Pos{Col: 0}, buffer.Pos{Col: 6})
+	typeText(d, "<")
+	if got := f.doc.Line(0); got != `<select> <">` {
+		t.Fatalf("a pack's surrounding pair: %q", got)
+	}
+	f.doc.SetCursor(buffer.Pos{Line: 1, Col: len("begin")}, false)
+	d.Send(key(flatte.KeyEnter))
+	if got := f.doc.Line(2); got != "\t" {
+		t.Fatalf("the pack's increase-indent pattern: %q", got)
+	}
+	clickPackOff(t, d, "test.angle")
+	f = s.currentFile()
+	f.doc.SetCursor(buffer.Pos{Line: 3, Col: 1}, false)
+	typeText(d, "(")
+	if got := f.doc.Line(3); got != "x()" {
+		t.Fatalf("the built-in pair with the pack off: %q", got)
+	}
+}
+
+func clickPackOff(t *testing.T, d *flatest.Driver[State], id string) {
+	t.Helper()
+	s := d.State()
+	s.openSettings(flatte.Effects[State]{})
+	s.settings.group = "extensions"
+	d.Resize(160, 60)
+	clickTarget(t, d, setPrefix+keyExtEnable+":"+id)
+	if s.settings.packEnabled(id) {
+		t.Fatal("the switch did not turn the pack off")
+	}
+	d.Send(cmdKey('w'))
+	openAll(t, d, "q.sql")
 }

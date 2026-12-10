@@ -6,6 +6,7 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -264,6 +265,57 @@ func (st *settingsState) packPairs(lang string) [][2]string {
 		}
 	}
 	return out
+}
+
+// pairsFor is lang's brackets and quotes for typing: an enabled pack's
+// auto-closing pairs and its surrounding pairs (with its brackets), each
+// as the pack has them, else the built-in ones (syntax.PairsFor). A pack's
+// quote keeps the built-in "not in" of the same opener, else is not closed
+// in a string or a comment.
+func (s *State) pairsFor(lang string) syntax.Pairs {
+	pairs := syntax.PairsFor(lang)
+	l, ok := s.settings.packLanguage(lang)
+	if !ok {
+		return pairs
+	}
+	if len(l.AutoClosingPairs) > 0 {
+		builtin := pairs.Auto
+		pairs.Auto = nil
+		for _, p := range l.AutoClosingPairs {
+			if p[0] == "" || p[1] == "" {
+				continue
+			}
+			pair := syntax.Pair{Open: p[0], Close: p[1]}
+			if i := slices.IndexFunc(builtin, func(b syntax.Pair) bool { return b.Open == p[0] }); i >= 0 {
+				pair.NotIn = builtin[i].NotIn
+			} else if pair.IsQuote() {
+				pair.NotIn = []string{syntax.InString, syntax.InComment}
+			}
+			pairs.Auto = append(pairs.Auto, pair)
+		}
+	}
+	if wrap := s.settings.packPairs(lang); len(wrap) > 0 {
+		pairs.Surround = nil
+		for _, p := range wrap {
+			pairs.Surround = append(pairs.Surround, syntax.Pair{Open: p[0], Close: p[1]})
+		}
+	}
+	return pairs
+}
+
+// packOpens is whether an enabled pack's increase-indent pattern for lang
+// matches code, a line's text before the caret (comment taken off); ok is
+// false without such a pattern, or one Go's regexps cannot read.
+func (s *State) packOpens(lang, code string) (opens, ok bool) {
+	l, found := s.settings.packLanguage(lang)
+	if !found || l.IncreaseIndent == "" {
+		return false, false
+	}
+	re, err := regexp.Compile(l.IncreaseIndent)
+	if err != nil {
+		return false, false
+	}
+	return re.MatchString(code), true
 }
 
 // installExtensionDialog is File ▸ Install Extension from File…: a VS
