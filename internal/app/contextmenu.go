@@ -183,6 +183,7 @@ func (s *State) codeMenuAt(v paneView, press flatte.MouseEvent) []flatte.MenuIte
 		sep, item(mGoToDefinition), item(mFindUsages),
 		{Label: "Refactor", Items: s.refactorItems(), Disabled: !s.hasServer()},
 		sep, s.softWrapItem(),
+		sep, s.sendMenu(sendFromCode),
 		sep, changes, {Label: "Git", Items: s.gitFileItems()}, copyPath, sep,
 	}, links...), s.splitItemsAt(v.file.path, false)...)
 }
@@ -216,7 +217,9 @@ func (s *State) contextChoice(e flatte.MenuEvent) {
 	case mCut, mCopy, mPaste, mNextMatch, mGoToDefinition, mFindUsages,
 		mRename, mRefactorThis, mExtractFunction, mExtractVariable, mInline, mMoveRefactor:
 	default:
-		return
+		if !strings.HasPrefix(e.ID, actSendAgent+actSep) || e.Press.Target == "" { // Send to Agent: the line under the pointer
+			return
+		}
 	}
 	if !s.currentFile().ready() {
 		return
@@ -384,13 +387,13 @@ func (s *State) treeMenu(id string) []flatte.MenuItem {
 			}
 			return append(append(items, menuSep), s.placeMenu("", abs)...)
 		}
-		items = append(items, action(actRenamePath, id, "Rename…"), menuSep, action(actTrashPath, id, treeTrashLabel()), menuSep)
+		items = append(items, action(actRenamePath, id, "Rename…"), menuSep, action(actTrashPath, id, treeTrashLabel()), menuSep, s.sendMenu(sendFromTree+id), menuSep)
 		return append(items, s.fileMenu(id)...)
 	}
 	side := action(actOpenSide, id, "Open to the Side")
 	side.Disabled = s.filePaneCount() >= maxPanes
 	items := append(treeCreateItems(id), action(actRenamePath, id, "Rename…"), action(actDuplicatePath, id, "Duplicate"), action(actTrashPath, id, treeTrashLabel()), menuSep)
-	return append(append(items, action(actOpen, id, "Open"), side, action(actChanges, id, "Show Changes"), menuSep), s.fileMenu(id)...)
+	return append(append(items, action(actOpen, id, "Open"), side, action(actChanges, id, "Show Changes"), menuSep, s.sendMenu(sendFromTree+id), menuSep), s.fileMenu(id)...)
 }
 
 func treeCreateItems(id string) []flatte.MenuItem {
@@ -635,6 +638,8 @@ func (s *State) act(id string, fx flatte.Effects[State]) bool {
 		}
 	case actReviewAgent:
 		s.agentChangesClick(agentChangesPrefix+arg, fx)
+	case actSendAgent:
+		s.sendAction(arg, fx)
 	case actGoTo, actResume, actForget, actRename, actTermRename:
 		sess := s.agents.sessions[arg]
 		if sess == nil {

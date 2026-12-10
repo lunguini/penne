@@ -583,6 +583,10 @@ func (s *Screen) Focus(on bool) {
 	}
 }
 
+// BracketedPaste reports a program that asked for pastes bracketed: a
+// line break pasted then is text, not Enter.
+func (s *Screen) BracketedPaste() bool { return s.modes[ansi.ModeBracketedPaste] }
+
 // MouseMode reports whether the program asked for mouse events (then
 // clicks and wheel go to it; otherwise the wheel scrolls back).
 func (s *Screen) MouseMode() bool {

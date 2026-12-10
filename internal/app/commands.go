@@ -120,6 +120,7 @@ const (
 	mSettings             = "file.settings"
 	mKeyboardShortcuts    = "file.keyboardShortcuts"
 	mNewAgent             = "agents.new"
+	mSendToAgent          = "agents.send"
 	mDisconnect           = "agents.disconnect"
 	mConnectCodex         = "agents.connect.codex"
 	mConnectGemini        = "agents.connect.gemini"
@@ -315,6 +316,7 @@ var commands = []command{
 	{id: mStash, label: "Stash Changes"},
 
 	{id: mNewAgent, label: "New Agent Session", keys: []string{"cmd+alt+n", "ctrl+alt+n"}},
+	{id: mSendToAgent, label: "Send to Agent", keys: []string{"cmd+alt+j", "ctrl+alt+j"}},
 	{id: mRenameAgent, label: "Rename Session…"},
 	{id: mConnectClaude, label: "Connect Claude Code…"},
 	{id: mDisconnect, label: "Disconnect Claude Code"},
@@ -487,7 +489,10 @@ var presets = []preset{
 		mPrevProblem:    {"shift+f2"},
 		mCommit:         {"cmd+k", "ctrl+alt+k"},
 		mPush:           {"cmd+shift+k", "alt+shift+u"},
-		mClearTerm:      {},
+		// ⌥⌘K, as Claude Code's JetBrains plugin pushes a selection into
+		// the prompt (Commit is ⌘K here, so it is free).
+		mSendToAgent: {"cmd+alt+k", "ctrl+alt+j"},
+		mClearTerm:   {},
 	}, terminal: map[string][]string{
 		mFindNext:      {"ctrl+alt+g"}, // ⌃G adds an occurrence in the editor
 		mShowBookmarks: {"ctrl+alt+q"},

@@ -778,9 +778,9 @@ func (s *State) problemsMenu(target string) []flatte.MenuItem {
 	}
 	row := rows[i]
 	if row.file {
-		return append(s.fileMenu(row.path), menuSep, s.moveSideItem("problems"))
+		return append(s.fileMenu(row.path), menuSep, s.sendMenu(sendFromProblem+row.key), menuSep, s.moveSideItem("problems"))
 	}
-	items := []flatte.MenuItem{action(actProblemOpen, row.key, "Go to Problem")}
+	items := []flatte.MenuItem{action(actProblemOpen, row.key, "Go to Problem"), s.sendMenu(sendFromProblem + row.key)}
 	fixes := s.problems.fixes
 	if f := s.files[row.path]; fixes.key == row.key && f.ready() && fixes.version == f.doc.Version() && len(fixes.actions) > 0 {
 		items = append(items, menuSep)

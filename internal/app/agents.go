@@ -31,6 +31,7 @@ type agentState struct {
 	checked   bool                      // installed has been read
 	others    map[agent.Kind]hookStatus // the same for the other agents (agent.Adapters)
 	selected  string                    // the session Files follows ("": none)
+	sentTo    string                    // the session Send to Agent last typed into
 	narrow    bool                      // Files and Changed Files show only its files
 	touched   touches                   // what its files are to the tree (refreshTouches)
 
