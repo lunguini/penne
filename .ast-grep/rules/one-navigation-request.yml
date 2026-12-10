@@ -1,0 +1,18 @@
+id: one-navigation-request
+language: go
+severity: error
+message: A request for a name's places goes through goToPlaces with a placeRequest (internal/app/navigation.go); its stale guard is there once.
+note: findUsages copied goToPlaces' request and its six-term stale guard (2026-12-10).
+rule:
+  pattern: flatte.Latest($FX, "navigation.request", $$$)
+  not:
+    inside:
+      stopBy: end
+      kind: method_declaration
+      has:
+        field: name
+        regex: ^goToPlaces$
+files:
+  - internal/app/*.go
+ignores:
+  - internal/app/*_test.go

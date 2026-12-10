@@ -92,18 +92,20 @@ type rawNavigationTarget struct {
 const placeDefinition = "definition"
 
 // placeRequest is a request for the places a name has: Go to
-// Definition's or Go to Implementation's.
+// Definition's, Go to Implementation's or Find Usages'.
 type placeRequest struct {
-	name, title string // "definition" and "Definition": what the notices say
-	unsupported error  // what a server that offers none answers
-	fallback    bool   // the project's symbols answer when no server can
-	ask         func(ctx context.Context, svc *languageService, q lsp.PositionQuery) ([]lsp.Location, error)
+	name, action string // "definition" and "Go to Definition": what the notices say
+	unsupported  error  // what a server that offers none answers
+	fallback     bool   // the project's symbols answer when no server can
+	ask          func(ctx context.Context, svc *languageService, q lsp.PositionQuery) ([]lsp.Location, error)
+	// show shows the places found (nil: showPlaceTargets).
+	show func(s *State, at buffer.Pos, r navigationResult, fx flatte.Effects[State])
 }
 
 // Go to Definition asks the current language server, or uses the project
 // symbol index if no server is configured or available.
 func (s *State) goToDefinition(fx flatte.Effects[State]) {
-	s.goToPlaces(placeRequest{name: placeDefinition, title: "Definition", unsupported: lsp.ErrDefinitionUnsupported, fallback: true,
+	s.goToPlaces(placeRequest{name: placeDefinition, action: "Go to Definition", unsupported: lsp.ErrDefinitionUnsupported, fallback: true,
 		ask: func(ctx context.Context, svc *languageService, q lsp.PositionQuery) ([]lsp.Location, error) {
 			return svc.service.Definition(ctx, q)
 		}}, fx)
@@ -113,7 +115,7 @@ func (s *State) goToDefinition(fx flatte.Effects[State]) {
 // implementations of the name at the caret (IntelliJ's ⌥⌘B); the
 // project's symbols have none to fall back on.
 func (s *State) goToImplementation(fx flatte.Effects[State]) {
-	s.goToPlaces(placeRequest{name: "implementation", title: "Implementation", unsupported: lsp.ErrImplementationUnsupported,
+	s.goToPlaces(placeRequest{name: "implementation", action: "Go to Implementation", unsupported: lsp.ErrImplementationUnsupported,
 		ask: func(ctx context.Context, svc *languageService, q lsp.PositionQuery) ([]lsp.Location, error) {
 			return svc.service.Implementation(ctx, q)
 		}}, fx)
@@ -159,12 +161,16 @@ func (s *State) goToPlaces(r placeRequest, fx flatte.Effects[State]) {
 		if s.navigationSeq != seq || s.root != root || s.pane != pane || s.currentFile().openFile != f || s.files[path] != f || f.doc.Version() != docVersion {
 			return
 		}
-		if errors.Is(err, r.unsupported) || errors.Is(err, lsp.ErrStopped) {
+		if err != nil && (errors.Is(err, r.unsupported) || errors.Is(err, lsp.ErrStopped)) {
 			s.noServerFor(r, at, word, fx)
 			return
 		}
 		if err != nil {
-			s.notice = "Go to " + r.title + " failed: " + err.Error()
+			s.notice = r.action + " failed: " + err.Error()
+			return
+		}
+		if r.show != nil {
+			r.show(s, at, result, fx)
 			return
 		}
 		s.showPlaceTargets(r.name, at, result.targets, fx)
@@ -178,7 +184,7 @@ func (s *State) noServerFor(r placeRequest, at buffer.Pos, word string, fx flatt
 		s.projectFallbackDefinition(at, word, fx)
 		return
 	}
-	s.notice = "Go to " + r.title + " needs an active language server"
+	s.notice = r.action + " needs an active language server"
 }
 
 func (s *State) showPlaceTargets(name string, at buffer.Pos, targets []navigationTarget, fx flatte.Effects[State]) {
@@ -206,53 +212,17 @@ func (s *State) projectFallbackDefinition(at buffer.Pos, word string, fx flatte.
 // Find Usages lists the server's references, with a declaration included,
 // grouped by file and previewing the line text.
 func (s *State) findUsages(fx flatte.Effects[State]) {
-	f := s.currentFile().openFile
-	if f == nil || !f.ready() || isPage(f.path) {
-		return
-	}
-	_, at, ok := wordUnderCaret(s.currentFile().doc)
-	if !ok {
-		s.notice = "Place the caret on a name"
-		return
-	}
-	s.syncLanguage(fx)
-	s.closeNavigation()
-	seq := s.navigationSeq
-	svc := s.servingService(f)
-	if svc == nil || s.servers.missing[f.lang] || f.lspVersion == 0 {
-		s.notice = "Find Usages needs an active language server"
-		return
-	}
-	version, root, rootAbs, path, pane := f.lspVersion, s.root, s.rootAbs(), f.path, s.pane
-	docVersion := f.doc.Version()
-	uri := s.fileURI(path)
-	position := lsp.TextPosition(f.doc.Text(), at)
-	sources := s.navigationSources()
-	flatte.Latest(fx, "navigation.request", func(ctx context.Context) (navigationResult, error) {
-		ctx, cancel := context.WithTimeout(ctx, navigationTimeout)
-		defer cancel()
-		locations, err := svc.service.References(ctx, lsp.ReferenceQuery{
-			PositionQuery: lsp.PositionQuery{URI: uri, Version: version, At: position}, IncludeDeclaration: true,
-		})
-		if err != nil {
-			return navigationResult{}, err
-		}
-		targets, total, clipped := navigationTargets(ctx, rootAbs, locations, sources)
-		return navigationResult{targets: targets, total: total, clipped: clipped}, nil
-	}, func(s *State, result navigationResult, err error) {
-		if s.navigationSeq != seq || s.root != root || s.pane != pane || s.currentFile().openFile != f || s.files[path] != f || f.doc.Version() != docVersion {
-			return
-		}
-		if err != nil {
-			s.notice = "Find Usages failed: " + err.Error()
-			return
-		}
-		if len(result.targets) == 0 {
-			s.notice = "No usages found"
-			return
-		}
-		s.openNavigationPopup(navigationReferences, at, result.targets, result.total, result.clipped)
-	})
+	s.goToPlaces(placeRequest{name: "usage", action: "Find Usages",
+		ask: func(ctx context.Context, svc *languageService, q lsp.PositionQuery) ([]lsp.Location, error) {
+			return svc.service.References(ctx, lsp.ReferenceQuery{PositionQuery: q, IncludeDeclaration: true})
+		},
+		show: func(s *State, at buffer.Pos, r navigationResult, _ flatte.Effects[State]) {
+			if len(r.targets) == 0 {
+				s.notice = "No usages found"
+				return
+			}
+			s.openNavigationPopup(navigationReferences, at, r.targets, r.total, r.clipped)
+		}}, fx)
 }
 
 func wordUnderCaret(doc *editor.View) (string, buffer.Pos, bool) {
