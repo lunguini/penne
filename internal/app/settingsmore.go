@@ -1,7 +1,9 @@
 package app
 
 import (
+	"maps"
 	"slices"
+	"sort"
 	"strconv"
 	"strings"
 
@@ -11,6 +13,8 @@ import (
 
 	"github.com/lunguini/penne/internal/config"
 	"github.com/lunguini/penne/internal/lint"
+	"github.com/lunguini/penne/internal/lsp"
+	"github.com/lunguini/penne/internal/syntax"
 )
 
 // Keys of the settings in this file.
@@ -30,6 +34,10 @@ const (
 	keySuggest       = "editor.suggest"
 	keySuggestAccept = "editor.suggestAccept"
 	keyInlayHints    = "editor.inlayHints"
+	keyAutoClose     = "editor.autoClose"
+	keySmartIndent   = "editor.smartIndent"
+	keyIndentGuides  = "editor.indentGuides"
+	keyFormatOnSave  = "editor.formatOnSave" // and + ":" + a language: its own choice
 	keyShowIgnored   = "files.showIgnored"
 	keyGitColors     = "files.gitColors"
 	keyLineBlame     = "files.lineBlame"
@@ -175,6 +183,12 @@ func (s *State) moreSettings() (lead, rest []settingDef) {
 			control: func() layout.Node { return s.choiceOf(keyCursor) }, changed: e.Cursor != "", reset: func() { e.Cursor = "" }},
 		{key: keyCursorBlink, group: "editor", section: "Display", name: "Blinking cursor", about: "The text cursor blinks (window).",
 			control: func() layout.Node { return switchOf(keyCursorBlink, !e.SteadyCursor) }, changed: e.SteadyCursor, reset: func() { e.SteadyCursor = false }},
+		{key: keyIndentGuides, group: "editor", section: "Display", name: "Indent guides", about: "Thin vertical lines at each indent level of code; the block the caret is in has the stronger one. Off for large files.",
+			control: func() layout.Node { return switchOf(keyIndentGuides, !e.NoIndentGuides) }, changed: e.NoIndentGuides, reset: func() { e.NoIndentGuides = false }},
+		{key: keyAutoClose, group: "editor", section: "Editing", name: "Close brackets and quotes", about: "Typing ( [ { or a quote adds its closer after the caret; typing the closer goes over it, and Backspace between an empty pair takes both.",
+			control: func() layout.Node { return switchOf(keyAutoClose, !e.NoAutoClose) }, changed: e.NoAutoClose, reset: func() { e.NoAutoClose = false }},
+		{key: keySmartIndent, group: "editor", section: "Editing", name: "Indent by the code", about: "Enter indents after an opening bracket (or a colon, in Python), a closing bracket goes back to its opener's indent, and pasted code takes the indent of where it lands.",
+			control: func() layout.Node { return switchOf(keySmartIndent, !e.NoSmartIndent) }, changed: e.NoSmartIndent, reset: func() { e.NoSmartIndent = false }},
 		{key: keyInlayHints, group: "editor", section: "Display", name: "Inlay hints", about: "What the language server notes in the code without it being part of it: variables' types, arguments' parameter names.",
 			control: func() layout.Node { return s.choiceOf(keyInlayHints) }, changed: e.InlayHints != "", reset: func() { e.InlayHints = "" }},
 		{key: keyPreviewRename, group: "editor", section: "Refactoring", name: "Preview rename changes", about: "Review edits before applying: automatically for changes in other files, always, or never.",
@@ -183,6 +197,8 @@ func (s *State) moreSettings() (lead, rest []settingDef) {
 			control: func() layout.Node { return switchOf(keyTrimSpace, e.TrimTrailingWhitespace) }, changed: e.TrimTrailingWhitespace, reset: func() { e.TrimTrailingWhitespace = false }},
 		{key: keyFinalNewline, group: "editor", section: "Saving", name: "Insert final newline", about: "End a file with a line break when it is saved.",
 			control: func() layout.Node { return switchOf(keyFinalNewline, e.FinalNewline) }, changed: e.FinalNewline, reset: func() { e.FinalNewline = false }},
+		{key: keyFormatOnSave, group: "editor", section: "Saving", name: "Format on save", about: "Format a file with its language server just before it is written (and organize a Go file's imports). Saved as it is when the server is slow or cannot. Each language can differ (Languages).",
+			control: func() layout.Node { return switchOf(keyFormatOnSave, e.FormatOnSave) }, changed: e.FormatOnSave, reset: func() { e.FormatOnSave = false }},
 		{key: keyAutoSave, group: "editor", section: "Saving", name: "Auto save", about: "Save edited files a second after typing stops, or when the editor or window loses focus.",
 			control: func() layout.Node { return s.choiceOf(keyAutoSave) }, changed: e.AutoSave != "", reset: func() { e.AutoSave = ""; s.stopAutoSave() }},
 		{key: keySuggest, group: "editor", section: "Suggestions", name: "Show suggestions", about: "Open the list of completions as you type a word, or only when asked (" + s.chord(mSuggest) + ").",
@@ -255,6 +271,8 @@ func (s *State) moreSettingClick(key, option string, fx flatte.Effects[State]) b
 		return true
 	}
 	switch key {
+	case keyFormatOnSave: // a language's own choice (the key's option)
+		s.flipFormatLanguage(option)
 	case keyTabWidth:
 		i, err := strconv.Atoi(option)
 		if err != nil || i < 0 || i >= len(tabWidthOptions) {
@@ -288,6 +306,48 @@ func (s *State) moreSettingClick(key, option string, fx flatte.Effects[State]) b
 		return s.keymapClick(key, option, fx)
 	}
 	return true
+}
+
+// formatSettings are the Languages group's Format on save rows, one switch
+// for each language a built-in server serves.
+func (s *State) formatSettings() (rows []settingDef) {
+	e := &s.settings.cfg.Editor
+	for _, lang := range formatLanguages() {
+		key := keyFormatOnSave + ":" + lang
+		_, own := e.FormatOnSaveLanguages[lang]
+		rows = append(rows, settingDef{key: key, group: "languages", section: "Format on save", name: syntax.DisplayName(lang),
+			about:   "Format " + syntax.DisplayName(lang) + " files with their language server when they are saved: on or off whatever Editor ▸ Format on save says.",
+			also:    "format save " + lang,
+			control: func() layout.Node { return switchOf(key, e.FormatsOnSave(lang)) },
+			changed: own, reset: func() { delete(e.FormatOnSaveLanguages, lang) }})
+	}
+	return rows
+}
+
+// formatLanguages are the languages Format on save lists: the ones the
+// built-in servers serve, by name.
+func formatLanguages() []string {
+	langs := slices.Collect(maps.Keys(lsp.Servers))
+	sort.Strings(langs)
+	return langs
+}
+
+// flipFormatLanguage turns Format on save on or off for language alone; a
+// choice that is the setting's own is no choice, so it is dropped.
+func (s *State) flipFormatLanguage(language string) {
+	e := &s.settings.cfg.Editor
+	if _, known := lsp.Servers[language]; !known {
+		return
+	}
+	want := !e.FormatsOnSave(language)
+	if want == e.FormatOnSave {
+		delete(e.FormatOnSaveLanguages, language)
+		return
+	}
+	if e.FormatOnSaveLanguages == nil {
+		e.FormatOnSaveLanguages = map[string]bool{}
+	}
+	e.FormatOnSaveLanguages[language] = want
 }
 
 // addHidePattern hides what pattern p matches in the files pane; it

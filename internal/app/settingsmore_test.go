@@ -34,7 +34,7 @@ func onSettings(t *testing.T, group string, options ...testOption) (*flatest.Dri
 
 // settingsW and settingsH are the driver's size on the page (onSettings):
 // read from the frame's text, a wide glyph would miscount it.
-const settingsW, settingsH = 140, 140
+const settingsW, settingsH = 140, 190
 
 // onScreen is where the frame's ID'd nodes are, at the driver's size.
 func onScreen(d *flatest.Driver[State]) map[string]layout.Rect {
@@ -98,6 +98,10 @@ func TestMoreSettingsChangeSaveAndReset(t *testing.T) {
 		{"editor", keyCursorBlink, setPrefix + keyCursorBlink, func(c config.Settings) bool { return c.Editor.SteadyCursor }},
 		{"editor", keyTrimSpace, setPrefix + keyTrimSpace, func(c config.Settings) bool { return c.Editor.TrimTrailingWhitespace }},
 		{"editor", keyFinalNewline, setPrefix + keyFinalNewline, func(c config.Settings) bool { return c.Editor.FinalNewline }},
+		{"editor", keyAutoClose, setPrefix + keyAutoClose, func(c config.Settings) bool { return c.Editor.NoAutoClose }},
+		{"editor", keySmartIndent, setPrefix + keySmartIndent, func(c config.Settings) bool { return c.Editor.NoSmartIndent }},
+		{"editor", keyIndentGuides, setPrefix + keyIndentGuides, func(c config.Settings) bool { return c.Editor.NoIndentGuides }},
+		{"editor", keyFormatOnSave, setPrefix + keyFormatOnSave, func(c config.Settings) bool { return c.Editor.FormatOnSave }},
 		{"editor", keyAutoSave, kit.OptionID(setPrefix+keyAutoSave, 2), func(c config.Settings) bool { return c.Editor.AutoSave == config.AutoSaveFocus }},
 		{"editor", keySuggest, kit.OptionID(setPrefix+keySuggest, 1), func(c config.Settings) bool { return c.Editor.Suggest == config.SuggestAsked }},
 		{"editor", keySuggestAccept, kit.OptionID(setPrefix+keySuggestAccept, 1), func(c config.Settings) bool { return c.Editor.SuggestAccept == config.SuggestAcceptTab }},
@@ -762,4 +766,44 @@ func scrollToShow(t *testing.T, d *flatest.Driver[State], id string) {
 		d.Settle()
 	}
 	t.Fatalf("%s did not scroll into view:\n%s", id, frameText(d.Frame()))
+}
+
+// Each language has its own Format on save switch under Languages: it
+// shows what the setting makes of it, a press overrides it (saved), and a
+// press that agrees with the setting again drops the override.
+func TestFormatOnSaveSwitchPerLanguage(t *testing.T) {
+	t.Parallel()
+	path := freshSettings(t)
+	d, _ := onSettings(t, "languages", settingsAt(path))
+	s := d.State()
+	goSwitch := setPrefix + keyFormatOnSave + ":go"
+	d.Send(flatte.MenuEvent{ID: mFind})
+	typeText(d, "format")
+	d.Settle()
+	if frame := frameText(d.Frame()); !strings.Contains(frame, "Go") || !strings.Contains(frame, "Format on save") {
+		t.Fatalf("the search for format lacks the rows:\n%s", frame)
+	}
+	d.Send(key(flatte.KeyEscape))
+	s.settings.query.Value = ""
+	d.Settle()
+	scrollToShow(t, d, goSwitch)
+	clickID(t, d, goSwitch)
+	if got := s.settings.cfg.Editor.FormatOnSaveLanguages; !got["go"] || len(got) != 1 {
+		t.Fatalf("overrides = %v, want Go on", got)
+	}
+	if got := saved(t, path).Editor.FormatOnSaveLanguages; !got["go"] {
+		t.Fatalf("saved overrides = %v", got)
+	}
+	if !s.settings.cfg.Editor.FormatsOnSave("go") || s.settings.cfg.Editor.FormatsOnSave("python") {
+		t.Fatal("Go alone is formatted")
+	}
+	clickID(t, d, goSwitch) // off again: the setting's own choice, no override
+	if got := s.settings.cfg.Editor.FormatOnSaveLanguages; len(got) != 0 {
+		t.Fatalf("overrides = %v, want none", got)
+	}
+	clickID(t, d, goSwitch)
+	clickID(t, d, setPrefix+keyFormatOnSave+":go"+resetSuffix)
+	if len(s.settings.cfg.Editor.FormatOnSaveLanguages) != 0 {
+		t.Fatalf("reset left %v", s.settings.cfg.Editor.FormatOnSaveLanguages)
+	}
 }

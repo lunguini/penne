@@ -74,6 +74,7 @@ type lineSel struct {
 	carets []int
 	marks  [][2]int    // find matches and a snippet's other stops, highlighted under the selection
 	under  []underline // a diagnostic's bytes, underlined in its severity's color
+	guides []guide     // indent guides in the leading whitespace (indentguides.go)
 }
 
 // underline is a diagnostic's bytes on one line.
@@ -156,6 +157,8 @@ type codeStyle struct {
 	base      *lipgloss.Style              // under every plain segment (a struck-through done task)
 	tabs      editor.Tabs                  // the tab stops (zero: the default)
 	inlay     lipgloss.Style               // an inlay hint's pill (inlay.go)
+	guide     color.Color                  // an indent guide, and the caret's block's
+	guideOn   color.Color
 }
 
 // underlinesOf is the underline colors of each diagnostic severity, from
@@ -203,7 +206,9 @@ func (v paneView) codeLines(p *theme.Palette, withCarets bool) (string, []float6
 	if len(lines) == 0 {
 		return "", nil, nil
 	}
+	st.guide, st.guideOn = guideStylesOf(p)
 	sels := v.lineSelections(lines[0], lines[len(lines)-1]+1, withCarets)
+	guides := v.indentGuides(lines)
 	cols := s.gutterCols(f.doc.Lines())
 	cursorLine := f.doc.Cursor().Line
 	muted := lipgloss.NewStyle().Foreground(p.TextMuted)
@@ -223,7 +228,14 @@ func (v paneView) codeLines(p *theme.Palette, withCarets bool) (string, []float6
 			}
 		}
 		lst = v.liveStyle(i, lst, &lp)
-		text := shiftCells(v.content(i, livemd.Display{}, 0, -1, 0, spans, sels[i], lst, &lp), f.left)
+		sel := sels[i]
+		sel.guides = guides[i]
+		var text string
+		if blank := len(sel.guides) > 0 && strings.TrimSpace(f.doc.Line(i)) == "" && len(sel.ranges) == 0 && len(sel.carets) == 0 && !sel.eol; blank {
+			text = shiftCells(blankGuides(sel.guides, lst), f.left)
+		} else {
+			text = shiftCells(v.content(i, livemd.Display{}, 0, -1, 0, spans, sel, lst, &lp), f.left)
+		}
 		if _, folded := f.doc.FoldAt(i); folded {
 			text += muted.Render(" ⋯") // the fold's hidden lines
 		}
@@ -326,6 +338,10 @@ func renderStyled(line string, from, to, col int, runs []styRun, sel lineSel, st
 		return false
 	}
 
+	indent := 0 // the bytes of leading whitespace that may hold a guide
+	if len(sel.guides) > 0 {
+		indent = editor.IndentEnd(line)
+	}
 	var b strings.Builder
 	si := 0
 	for i := 0; i+1 < len(cuts); i++ {
@@ -357,12 +373,28 @@ func renderStyled(line string, from, to, col int, runs []styRun, sel lineSel, st
 		// A secondary caret sits on the segment's first grapheme (carets are
 		// cuts); the rest of the segment is one styled run.
 		var head, run strings.Builder
-		for state, rest := -1, line[a:z]; rest != ""; {
+		flush := func() {
+			if run.Len() > 0 {
+				if styled {
+					b.WriteString(style.Render(run.String()))
+				} else {
+					b.WriteString(run.String())
+				}
+				run.Reset()
+			}
+		}
+		for state, rest, at := -1, line[a:z], a; rest != ""; {
 			var g string
 			g, rest, _, state = uniseg.FirstGraphemeClusterInString(rest, state)
 			next := st.tabs.Advance(col, g)
+			at += len(g)
 			if g == "\t" {
 				g = strings.Repeat(" ", next-col)
+			}
+			if gd, ok := guideOf(sel.guides, col); ok && at <= indent && (g[0] == ' ') && !(carets[a] && head.Len() == 0 && run.Len() == 0) {
+				flush() // a space of the indentation that holds a guide
+				b.WriteString(st.guideStyle(gd, style).Render(guideGlyph))
+				g = g[1:]
 			}
 			if carets[a] && head.Len() == 0 && run.Len() == 0 {
 				head.WriteString(g)
@@ -374,13 +406,7 @@ func renderStyled(line string, from, to, col int, runs []styRun, sel lineSel, st
 		if head.Len() > 0 {
 			b.WriteString(st.caret.Render(head.String()))
 		}
-		if run.Len() > 0 {
-			if styled {
-				b.WriteString(style.Render(run.String()))
-			} else {
-				b.WriteString(run.String())
-			}
-		}
+		flush()
 	}
 	switch {
 	case !last:

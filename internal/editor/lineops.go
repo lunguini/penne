@@ -21,12 +21,6 @@ func lineSpan(s Sel) (from, to int) {
 	return from, to
 }
 
-// firstBlank is the byte column of the first non-blank character of line
-// (its end when it is all blank).
-func firstBlank(line string) int {
-	return len(line) - len(strings.TrimLeft(line, " \t"))
-}
-
 // copyAt is text inserted at a position of the text before an edit.
 type copyAt struct {
 	at   buffer.Pos
@@ -194,7 +188,7 @@ func (d *View) DeleteLines() Edit {
 				line++
 			}
 			line = min(line-deletedBefore(deleted, line), newLast)
-			out[i] = caret(buffer.Pos{Line: line, Col: firstBlank(d.text.Line(line))})
+			out[i] = caret(buffer.Pos{Line: line, Col: IndentEnd(d.text.Line(line))})
 		}
 		return out
 	})

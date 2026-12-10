@@ -4,6 +4,8 @@ import (
 	"github.com/lunguini/flatte"
 
 	"github.com/lunguini/penne/internal/buffer"
+	"github.com/lunguini/penne/internal/editor"
+	"github.com/lunguini/penne/internal/syntax"
 )
 
 // The line operations on the editor's own primitives, as IntelliJ's keymap
@@ -21,6 +23,26 @@ func (s *State) deleteLine(fx flatte.Effects[State]) {
 	s.afterEdit(f.doc.DeleteLines(), fx)
 	s.ensureVisible()
 }
+
+// joinLines is Join Lines (IntelliJ's ⌃⇧J): the next line, or the selected
+// lines, onto one, in the language's comment and string syntax.
+func (s *State) joinLines(fx flatte.Effects[State]) {
+	f := s.currentFile()
+	rules := editor.JoinRules{BlockStar: true}
+	if c, ok := syntax.LineComment(f.lang); ok {
+		rules.LineComment = c
+	}
+	rules.Quotes = "\"`"
+	if joinsSingleQuotes[f.lang] {
+		rules.Quotes += "'"
+	}
+	s.afterEdit(f.doc.JoinLines(rules), fx)
+	s.ensureVisible()
+}
+
+// joinsSingleQuotes are the languages whose apostrophe quotes a string
+// (not a character, as C's and Rust's does).
+var joinsSingleQuotes = map[string]bool{"javascript": true, "typescript": true, "tsx": true, "python": true, "ruby": true, "bash": true, "php": true}
 
 func (s *State) moveLine(up bool, fx flatte.Effects[State]) {
 	f := s.currentFile()

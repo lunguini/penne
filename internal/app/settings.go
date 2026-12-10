@@ -633,6 +633,14 @@ func switchField(c *config.Settings, key string) *bool {
 		return &c.Editor.NoLineHighlight
 	case keyCursorBlink:
 		return &c.Editor.SteadyCursor
+	case keyAutoClose:
+		return &c.Editor.NoAutoClose
+	case keySmartIndent:
+		return &c.Editor.NoSmartIndent
+	case keyIndentGuides:
+		return &c.Editor.NoIndentGuides
+	case keyFormatOnSave:
+		return &c.Editor.FormatOnSave
 	case keyTrimSpace:
 		return &c.Editor.TrimTrailingWhitespace
 	case keyFinalNewline:
@@ -993,7 +1001,7 @@ func (s *State) settingDefinitions() []settingDef {
 		about:   "Files ending in it open in the language you choose, unless a file has its own choice.",
 		control: func() layout.Node { return settingInputAction(addExt, keyLanguageAdd, addPickSuffix, "Language…") }})
 	defs = append(defs, s.extensionSettings()...)
-	return append(defs, s.serverSettings()...)
+	return append(append(defs, s.serverSettings()...), s.formatSettings()...)
 }
 
 // settingsLayout is the settings page, with the group list as icons alone

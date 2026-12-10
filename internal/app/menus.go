@@ -192,7 +192,7 @@ func Menus(s *State) []flatte.Menu {
 			edit(mCut), edit(mCopy), edit(mPaste), edit(mSelectAll),
 			sep, bookmarkToggle,
 			sep, edit(mLineComment), edit(mBlockComment), edit(mReformat), edit(mOptimizeImports), sep,
-			edit(mDuplicate), edit(mDeleteLine), edit(mMoveLineUp), edit(mMoveLineDown),
+			edit(mDuplicate), edit(mDeleteLine), edit(mJoinLines), edit(mMoveLineUp), edit(mMoveLineDown),
 			edit(mMoveStatementUp), edit(mMoveStatementDown),
 			sep,
 			edit(mFind), edit(mReplace), edit(mFindNext), edit(mFindPrev),
@@ -357,6 +357,8 @@ func (s *State) editMenu(id string, fx flatte.Effects[State]) {
 		s.duplicateLine(fx)
 	case mDeleteLine:
 		s.deleteLine(fx)
+	case mJoinLines:
+		s.joinLines(fx)
 	case mMoveLineUp:
 		s.moveLine(true, fx)
 	case mMoveLineDown:
@@ -492,7 +494,7 @@ func (s *State) menu(id string, fx flatte.Effects[State]) {
 		}
 		s.editMenu(id, fx)
 	case mUndo, mRedo, mCut, mCopy, mPaste, mSelectAll, mLineComment, mBlockComment, mReplace, mFindNext, mFindPrev, mNextMatch, mSuggest, mQuickFix, mNextProblem, mPrevProblem, mFold, mUnfold, mFoldAll, mUnfoldAll, mGoForward,
-		mDuplicate, mDeleteLine, mMoveLineUp, mMoveLineDown, mSelectAllOccurrences, mExtendSelection, mShrinkSelection, mMoveStatementUp, mMoveStatementDown,
+		mDuplicate, mDeleteLine, mJoinLines, mMoveLineUp, mMoveLineDown, mSelectAllOccurrences, mExtendSelection, mShrinkSelection, mMoveStatementUp, mMoveStatementDown,
 		mGoToImplementation, mReformat, mOptimizeImports, mParameterInfo, mQuickDoc, mRename,
 		mBookmarkToggle, mBookmarkMnemonic, mSurround,
 		mRefactorThis, mExtractFunction, mExtractVariable, mInline, mMoveRefactor, mCallHierarchy, mTypeHierarchy:

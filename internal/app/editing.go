@@ -38,8 +38,9 @@ type openFile struct {
 	disk   *diskChange          // the file on disk is another version now
 	asked  place                // the position it was last opened at
 
-	saving  bool
-	saveErr error
+	saving     bool
+	formatting bool // being formatted for a save (formatsave.go)
+	saveErr    error
 	// closeAfterSave: "Save" was chosen when closing its tab in the pane
 	// of this view ID (0: none); the tab closes once the save lands, if
 	// that pane is still the active one.
@@ -425,6 +426,18 @@ func (s *State) saveFile(f *openFile, fx flatte.Effects[State]) { s.saveFileAs(f
 // saveFileAs is saveFile; typing is an auto-save while typing, which
 // leaves the text untidied.
 func (s *State) saveFileAs(f *openFile, typing bool, fx flatte.Effects[State]) {
+	if !f.ready() || f.saving || f.formatting {
+		return
+	}
+	if !typing && s.formatsOnSave(f) {
+		s.formatThenSave(f, fx) // writeFile follows
+		return
+	}
+	s.writeFile(f, typing, fx)
+}
+
+// writeFile is the save itself, after any formatting.
+func (s *State) writeFile(f *openFile, typing bool, fx flatte.Effects[State]) {
 	if !f.ready() || f.saving {
 		return
 	}

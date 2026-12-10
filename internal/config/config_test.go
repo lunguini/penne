@@ -88,3 +88,23 @@ func TestTabs(t *testing.T) {
 		}
 	}
 }
+
+func TestFormatsOnSaveByLanguageThenSetting(t *testing.T) {
+	t.Parallel()
+	e := Editor{}
+	if e.FormatsOnSave("go") {
+		t.Fatal("formats by default")
+	}
+	e.FormatOnSave = true
+	if !e.FormatsOnSave("go") || !e.FormatsOnSave("python") {
+		t.Fatal("the setting formats every language")
+	}
+	e.FormatOnSaveLanguages = map[string]bool{"python": false}
+	if !e.FormatsOnSave("go") || e.FormatsOnSave("python") {
+		t.Fatal("a language's own choice wins over the setting")
+	}
+	e = Editor{FormatOnSaveLanguages: map[string]bool{"go": true}}
+	if !e.FormatsOnSave("go") || e.FormatsOnSave("rust") {
+		t.Fatal("a language can be on alone")
+	}
+}

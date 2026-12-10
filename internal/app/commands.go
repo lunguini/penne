@@ -50,6 +50,7 @@ const (
 	mGoToBookmark9        = "navigate.bookmark9"
 	mDuplicate            = "edit.duplicate"
 	mDeleteLine           = "edit.deleteLine"
+	mJoinLines            = "edit.joinLines"
 	mMoveLineUp           = "edit.moveLineUp"
 	mMoveLineDown         = "edit.moveLineDown"
 	mSelectAllOccurrences = "edit.selectAllOccurrences"
@@ -229,6 +230,7 @@ var commands = []command{
 	{id: mOptimizeImports, label: "Optimize Imports", scope: inEditor},
 	{id: mDuplicate, label: "Duplicate Line or Selection", keys: []string{"alt+shift+down"}, scope: inEditor},
 	{id: mDeleteLine, label: "Delete Line", keys: []string{"cmd+shift+k", "alt+shift+k"}, scope: inEditor},
+	{id: mJoinLines, label: "Join Lines", keys: []string{"ctrl+shift+j", "alt+shift+j"}, scope: inEditor},
 	{id: mMoveLineUp, label: "Move Line Up", keys: []string{"alt+up"}, scope: inEditor},
 	{id: mMoveLineDown, label: "Move Line Down", keys: []string{"alt+down"}, scope: inEditor},
 	{id: mSelectAllOccurrences, label: "Select All Occurrences", scope: inEditor},

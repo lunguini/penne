@@ -932,6 +932,10 @@ func (d *View) Newline() Edit {
 	return d.apply(cs, groupNone)
 }
 
+// IndentEnd is the byte column where line's indentation ends: of its first
+// character that is not a space or tab (its end when it is all blank).
+func IndentEnd(line string) int { return len(line) - len(strings.TrimLeft(line, " \t")) }
+
 // Indent is the indentation a line break at col of line carries to the
 // new line: line's leading spaces and tabs, up to col.
 func Indent(line string, col int) string {
