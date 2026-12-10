@@ -849,6 +849,26 @@ func TestDesignReviewSnapshots(t *testing.T) {
 			s.renamePreview = p
 			return s
 		}},
+		{"editing-guides", func(t *testing.T) *State { // indent guides, the caret's block stronger, and a pair just closed by typing its opener
+			root := copyFixture(t)
+			src := "package main\n\nimport \"fmt\"\n\nfunc main() {\n\tfor i := range 3 {\n\t\tif i%2 == 0 {\n\t\t\tfmt.Println(\"even\", i)\n\n\t\t\tfmt.Println\n\t\t}\n\t}\n}\n"
+			if err := os.WriteFile(filepath.Join(root, "cmd/demo/main.go"), []byte(src), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			s := testScannedState(t, root, "cmd/demo/main.go")
+			f := s.currentFile()
+			f.doc.SetCursor(buffer.Pos{Line: 9, Col: len("\t\t\tfmt.Println")}, false)
+			s.afterEdit(s.typeRune(f.openFile, f.doc, '('), flatte.Effects[State]{})
+			return s
+		}},
+		{"large-file", func(t *testing.T) *State { // large-file mode: the bar over the code, no colors, guides or wrapping
+			root := copyFixture(t)
+			src := "package main\n\nvar table = []int{" + strings.Repeat("1, 2, 3, 4, ", largeLineChars/12+20) + "}\n\nfunc main() {\n\tfor range table {\n\t\tprintln(\"x\")\n\t}\n}\n"
+			if err := os.WriteFile(filepath.Join(root, "cmd/demo/main.go"), []byte(src), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			return testScannedState(t, root, "cmd/demo/main.go")
+		}},
 	}
 	surfaceThemes := map[string][]string{"surround-popover": {"dark"}, "rename-preview": {"light"}, "settings-extensions": {"dark"}, "main-imported-theme": {"light"}}
 	if selected := os.Getenv("PENNE_DESIGN_SURFACES"); selected != "" {

@@ -5,7 +5,7 @@
     ▾ demo              │   3   import "fmt"                                               │  Connect an agent to see
         main.go         │   4                                                              │  each of its sessions in
   ▸ docs                │   5   func main() {                                              │  Penne's terminals here,
-    .gitignore          │   6       fmt.Println("hello, penne")                            │  with its exact state.
+    .gitignore          │   6   ▏   fmt.Println("hello, penne")                            │  with its exact state.
     logo.bin            │   7   }                                                          │
     long.txt            │                                                                  │  [ Connect Claude Code… ]
     README.md           │                                                                  │

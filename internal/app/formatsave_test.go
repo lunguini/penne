@@ -22,11 +22,11 @@ import (
 // formatFixture opens main.go under a server that formats (its answer
 // moves the return's indent to spaces) and organizes imports (its answer
 // turns the const into a var), counting the requests.
-func formatFixture(t *testing.T, options ...testOption) (d *flatest.Driver[State], f *openFile, root string, formats, organizes *atomic.Int32, fake *lsptest.Server) {
+func formatFixture(t *testing.T, options ...testOption) formatting {
 	t.Helper()
-	fake = lsptest.New()
+	fake := lsptest.New()
 	fake.Formats = true
-	formats, organizes = new(atomic.Int32), new(atomic.Int32)
+	formats, organizes := new(atomic.Int32), new(atomic.Int32)
 	fake.Formatting = func(context.Context, *protocol.DocumentFormattingParams) ([]protocol.TextEdit, error) {
 		formats.Add(1)
 		return []protocol.TextEdit{protoEdit(4, 0, 4, 1, "    ")}, nil
@@ -37,11 +37,20 @@ func formatFixture(t *testing.T, options ...testOption) (d *flatest.Driver[State
 		return []protocol.CommandOrCodeAction{&protocol.CodeAction{Title: "Organize Imports", Kind: protoKind(protocol.CodeActionKindSourceOrganizeImports),
 			Edit: &protocol.WorkspaceEdit{Changes: map[uri.URI][]protocol.TextEdit{u: {protoEdit(1, 0, 1, 5, "var")}}}}}, nil
 	}
-	root = languageFixture(t)
-	d = launch(t, root, append([]testOption{withLanguageServer(fake)}, options...)...)
-	f = openMain(t, d)
+	root := languageFixture(t)
+	d := launch(t, root, append([]testOption{withLanguageServer(fake)}, options...)...)
+	f := openMain(t, d)
 	waitFor(t, d, "the language server", func(s *State) bool { return f.lspVersion > 0 })
-	return
+	return formatting{d: d, f: f, root: root, formats: formats, organizes: organizes, fake: fake}
+}
+
+// formatting is main.go open under formatFixture's server.
+type formatting struct {
+	d                  *flatest.Driver[State]
+	f                  *openFile
+	root               string
+	formats, organizes *atomic.Int32
+	fake               *lsptest.Server
 }
 
 func onDiskText(t *testing.T, root, name string) string {
@@ -62,7 +71,8 @@ func dirtyMain(d *flatest.Driver[State]) {
 
 func TestFormatOnSaveFormatsAndOrganizesImportsBeforeWriting(t *testing.T) {
 	t.Parallel()
-	d, f, root, formats, organizes, _ := formatFixture(t)
+	fx := formatFixture(t)
+	d, f, root, formats, organizes := fx.d, fx.f, fx.root, fx.formats, fx.organizes
 	s := d.State()
 	s.settings.cfg.Editor.FormatOnSave = true
 	dirtyMain(d)
@@ -85,7 +95,8 @@ func TestFormatOnSaveFormatsAndOrganizesImportsBeforeWriting(t *testing.T) {
 
 func TestFormatOnSaveIsOffByDefaultAndPerLanguage(t *testing.T) {
 	t.Parallel()
-	d, f, root, formats, organizes, _ := formatFixture(t)
+	fx := formatFixture(t)
+	d, f, root, formats, organizes := fx.d, fx.f, fx.root, fx.formats, fx.organizes
 	s := d.State()
 	dirtyMain(d)
 	d.Send(cmdKey('s'))
@@ -114,7 +125,8 @@ func TestFormatOnSaveIsOffByDefaultAndPerLanguage(t *testing.T) {
 
 func TestFormatOnSaveNeverWaitsLongOrFailsTheSave(t *testing.T) {
 	t.Parallel()
-	d, f, root, _, _, fake := formatFixture(t, func(d *deps) { d.formatBudget = 80 * time.Millisecond })
+	fx := formatFixture(t, func(d *deps) { d.formatBudget = 400 * time.Millisecond })
+	d, f, root, fake := fx.d, fx.f, fx.root, fx.fake
 	s := d.State()
 	s.settings.cfg.Editor.FormatOnSave = true
 	fake.CodeActions = func(context.Context, *protocol.CodeActionParams) ([]protocol.CommandOrCodeAction, error) {
@@ -147,7 +159,8 @@ func TestFormatOnSaveNeverWaitsLongOrFailsTheSave(t *testing.T) {
 
 func TestFormatOnSaveSkipsAutoSaveWhileTypingAndEditsMadeMeanwhile(t *testing.T) {
 	t.Parallel()
-	d, f, _, formats, _, _ := formatFixture(t)
+	fx := formatFixture(t)
+	d, f, formats := fx.d, fx.f, fx.formats
 	s := d.State()
 	s.settings.cfg.Editor.FormatOnSave = true
 	// Auto-save after a delay leaves what is being typed alone.

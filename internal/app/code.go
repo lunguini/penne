@@ -391,12 +391,13 @@ func renderStyled(line string, from, to, col int, runs []styRun, sel lineSel, st
 			if g == "\t" {
 				g = strings.Repeat(" ", next-col)
 			}
-			if gd, ok := guideOf(sel.guides, col); ok && at <= indent && (g[0] == ' ') && !(carets[a] && head.Len() == 0 && run.Len() == 0) {
+			atCaret := carets[a] && head.Len() == 0 && run.Len() == 0
+			if gd, ok := guideOf(sel.guides, col); ok && at <= indent && g[0] == ' ' && !atCaret {
 				flush() // a space of the indentation that holds a guide
 				b.WriteString(st.guideStyle(gd, style).Render(guideGlyph))
 				g = g[1:]
 			}
-			if carets[a] && head.Len() == 0 && run.Len() == 0 {
+			if atCaret {
 				head.WriteString(g)
 			} else {
 				run.WriteString(g)

@@ -9,6 +9,7 @@ import (
 
 	"github.com/lunguini/penne/internal/buffer"
 	"github.com/lunguini/penne/internal/config"
+	"github.com/lunguini/penne/internal/syntax"
 )
 
 // codeAt opens name holding text with the caret at line, col; suggestions
@@ -244,7 +245,85 @@ func TestPasteInProseKeepsItsIndentation(t *testing.T) {
 	t.Parallel()
 	d := codeAt(t, "notes.txt", "a\n  b\n", 0, 1)
 	d.Send(flatte.PasteEvent{Text: "\t\tx\n\t\ty\n"})
-	if got, want := bufferText(d), "a\t\tx\n\t\ty\n\n  b\n"; strings.TrimSuffix(got, "\n") != strings.TrimSuffix(want, "\n") && got != "a\t\tx\n\t\ty\n\n  b" {
-		t.Fatalf("plain text is pasted as it is: %q", got)
+	if got, want := bufferText(d), "a\t\tx\n\t\ty\n\n  b"; got != want {
+		t.Fatalf("plain text is pasted as it is: %q, want %q", got, want)
+	}
+}
+
+func TestTypingAtDecisions(t *testing.T) {
+	t.Parallel()
+	goPairs := syntax.PairsFor("go")
+	code := func() string { return "" }
+	for _, c := range []struct {
+		name          string
+		r             rune
+		before, after string
+		in            string
+		want          typed
+	}{
+		{"a bracket at the line's end", '(', "f", "", "", typedPair},
+		{"a bracket before a blank", '(', "f", " x", "", typedPair},
+		{"a bracket before a closer", '[', "f(", ")", "", typedPair},
+		{"a bracket before a word", '(', "f", "x", "", typedPlain},
+		{"a quote after a word", '\'', "don", "", "", typedPlain},
+		{"a quote after a backslash", '"', `a \`, "", "", typedPlain},
+		{"a quote after itself", '"', `x = "`, "", "", typedPlain},
+		{"a quote in a string", '\'', `x = "a `, `"`, syntax.InString, typedPlain},
+		{"a quote in a comment", '\'', "// ", "", syntax.InComment, typedPlain},
+		{"a quote in code", '"', "x = ", "", "", typedPair},
+		{"a bracket closes in a string", '(', `"a `, ` b"`, syntax.InString, typedPair},
+		{"a closer over its own", ')', "f(a", ")", "", typedOver},
+		{"a closer with its opener closed already", ')', "f(a)", ")", "", typedPlain},
+		{"a closer over a nested one", ')', "f(g(a)", ")", "", typedOver},
+		{"a quote closing its string", '"', `x = "a`, `"`, "", typedOver},
+		{"a quote opening where one follows", '"', `x = "a" + `, `"`, "", typedPlain},
+		{"a letter", 'a', "f", "", "", typedPlain},
+	} {
+		in := code
+		if c.in != "" {
+			in = func() string { return c.in }
+		}
+		if got, _ := typingAt(goPairs, c.r, c.before, c.after, in); got != c.want {
+			t.Errorf("%s: typingAt(%q after %q before %q) = %v, want %v", c.name, c.r, c.before, c.after, got, c.want)
+		}
+	}
+}
+
+func TestReindentPaste(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct {
+		name, text, target string
+		first              bool
+		want               string
+	}{
+		{"a block from its own depth to another", "\t\ta()\n\t\t\tb()\n\t\tc()", "\t", false, "a()\n\t\tb()\n\tc()"},
+		{"a block copied mid-line keeps its first line", "f(\n\t\tx,\n\t)", "\t", false, "f(\n\t\tx,\n\t)"},
+		{"a block copied mid-line takes the landing depth", "f(\n\t\t\tx,\n\t\t)", "\t", false, "f(\n\t\tx,\n\t)"},
+		{"at a line's start the first line takes the depth too", "a()\nb()", "\t\t", true, "\t\ta()\n\t\tb()"},
+		{"blank lines stay empty", "\ta()\n\n\tb()", "", false, "a()\n\nb()"},
+		{"a trailing line break leaves the depth for what follows", "\ta()\n\tb()\n", "\t", false, "a()\n\tb()\n\t"},
+		{"one line is left alone", "  x", "\t", false, "  x"},
+		{"mixed tabs and spaces keep what differs", "\t\ta\n\t  b", "", false, "\ta\n  b"},
+	} {
+		if got := reindentPaste(c.text, c.target, c.first); got != c.want {
+			t.Errorf("%s:\n got %q\nwant %q", c.name, got, c.want)
+		}
+	}
+}
+
+func TestFileIndentUnit(t *testing.T) {
+	t.Parallel()
+	units := indentUnits{spaces: "    ", setting: "\t"}
+	for _, c := range []struct{ name, text, want string }{
+		{"tabs", "a\n\tb\n\t\tc", "\t"},
+		{"two spaces", "a\n  b\n    c", "  "},
+		{"four spaces", "a\n    b\n        c", "    "},
+		{"nothing indented: the setting", "a\nb", "\t"},
+		{"a deeper first indent is the step", "a\n      b", "      "},
+		{"blank lines do not count", "a\n\n  \n  b", "  "},
+	} {
+		if got := fileIndentUnit(buffer.FromString(c.text), units); got != c.want {
+			t.Errorf("%s: unit %q, want %q", c.name, got, c.want)
+		}
 	}
 }
