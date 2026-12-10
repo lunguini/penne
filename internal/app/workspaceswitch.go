@@ -246,7 +246,7 @@ func (s *State) switcherPanel(frameW int) layout.Node {
 	}
 	return kit.Popover{ID: idSpacePanel, Anchor: idSpaceButton, Width: popoverWidth(frameW, spaceWidth, 36).AtMost(spacePoints),
 		Field: field, FieldIcon: layout.IconSearch, Inset: true, Children: children, Rows: rows, Empty: empty,
-		Footer: "↩ open · the one left keeps its tabs and terminals"}.Layout()
+		Footer: s.switcherHint()}.Layout()
 }
 
 // workspaceTooltip lists a workspace's folders in full, and its file.
@@ -311,4 +311,12 @@ func (s *State) switcherAction(act, id string, fx flatte.Effects[State]) {
 		}
 		s.refreshSwitcher(fx)
 	}
+}
+
+// switcherHint is the switcher's footer: where Enter opens a workspace.
+func (s *State) switcherHint() string {
+	if s.shell != nil && !s.noFolder {
+		return "↩ open in a new tab"
+	}
+	return "↩ open · the one left keeps its tabs and terminals"
 }

@@ -822,6 +822,7 @@ func TestDesignReviewSnapshots(t *testing.T) {
 			s.switcher = switcher{open: true, list: []restore.Info{
 				{ID: "ws-1", Name: "Lunguini", Root: "/Users/me/Projects/penne", Folders: []string{"/Users/me/Projects/flatte", "/Users/me/Projects/smolify"}},
 				{ID: "/Users/me/Projects/flatte", Root: "/Users/me/Projects/flatte"},
+				{ID: "/Users/me/Projects/clients/acme/services/internal-tools/billing", Root: "/Users/me/Projects/clients/acme/services/internal-tools/billing"},
 				{ID: "/Users/me/Projects/notes/team.penne-workspace", Name: "Team notes", Root: "/Users/me/Projects/notes", File: "/Users/me/Projects/notes/team.penne-workspace"},
 			}}
 			s.switcher.cursor = 1

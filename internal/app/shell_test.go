@@ -88,6 +88,9 @@ func TestShellOpenFolderOpensANewTab(t *testing.T) {
 	if ws := shellWindows(sh); ws[1].File != filepath.Join(b, "README.md") || ws[0].File != "" {
 		t.Fatalf("proxy files %q %q", ws[0].File, ws[1].File)
 	}
+	if hint := first.s.switcherHint(); !strings.Contains(hint, "new tab") {
+		t.Fatalf("the switcher says %q", hint)
+	}
 	// Opening the same folder again goes to its tab.
 	d.Send(flatte.WindowEvent{Window: "", Kind: flatte.WindowFocused})
 	openFolderIn(t, d, b)
