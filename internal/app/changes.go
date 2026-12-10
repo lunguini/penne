@@ -452,36 +452,7 @@ func (s *State) changesPageAt(v paneView, cl *changeList, g bool, p *theme.Palet
 	focused := v.focused()
 	var rows []layout.Node
 	for i, r := range cl.rows {
-		mark := layout.TextStyle{Bold: true, Color: layout.ColorWarning}
-		switch r.Status {
-		case vcs.Added:
-			mark.Fg = dc.addSign.GetForeground()
-		case vcs.Deleted:
-			mark.Fg = dc.delSign.GetForeground()
-		}
-		var counts []layout.Run
-		switch {
-		case r.Added < 0:
-			counts = []layout.Run{{Text: "binary", Style: subtle}}
-		default:
-			if r.Added > 0 {
-				counts = append(counts, layout.Run{Text: fmt.Sprintf("+%d", r.Added), Style: layout.TextStyle{Fg: dc.addSign.GetForeground()}})
-			}
-			if r.Deleted > 0 {
-				if len(counts) > 0 {
-					counts = append(counts, layout.Run{Text: " "})
-				}
-				counts = append(counts, layout.Run{Text: fmt.Sprintf("−%d", r.Deleted), Style: layout.TextStyle{Fg: dc.delSign.GetForeground()}})
-			}
-		}
-		// kit.ListRow: the status letter where a row's icon goes (fixed
-		// width: M is wider than A), the path, the line counts trailing.
-		row := kit.ListRow{
-			ID: v.id(changeRowPrefix) + strconv.Itoa(i), Title: r.Path, KeepEnd: kit.NameEnd(r.Path), Selected: i == cl.sel, Active: focused,
-			Trailing: []layout.Node{layout.Label{Runs: counts}},
-		}.Layout().(layout.Row)
-		row.Children = append([]layout.Node{layout.Label{NodeBase: layout.NodeBase{W: layout.Fixed(2)}, Text: string(rune(r.Status)), Style: mark}}, row.Children...)
-		rows = append(rows, row)
+		rows = append(rows, changeFileRow(v.id(changeRowPrefix)+strconv.Itoa(i), r.Change, i == cl.sel, focused, dc))
 		rows = append(rows, s.changeSymbolRowsAt(v, cl, i, dc)...)
 	}
 	if len(rows) == 0 {
@@ -498,4 +469,38 @@ func (s *State) changesPageAt(v paneView, cl *changeList, g bool, p *theme.Palet
 		kids = append(kids, hrule(g), foot)
 	}
 	return layout.Col{NodeBase: layout.NodeBase{W: layout.Grow(1), H: layout.Grow(1)}, Children: kids}
+}
+
+// changeFileRow is a changed file's row (kit.ListRow): its status letter
+// where a row's icon goes (fixed width: M is wider than A), the path, the
+// line counts trailing.
+func changeFileRow(id string, r vcs.Change, selected, focused bool, dc diffColors) layout.Node {
+	mark := layout.TextStyle{Bold: true, Color: layout.ColorWarning}
+	switch r.Status {
+	case vcs.Added:
+		mark.Fg = dc.addSign.GetForeground()
+	case vcs.Deleted:
+		mark.Fg = dc.delSign.GetForeground()
+	}
+	var counts []layout.Run
+	switch {
+	case r.Added < 0:
+		counts = []layout.Run{{Text: "binary", Style: subtle}}
+	default:
+		if r.Added > 0 {
+			counts = append(counts, layout.Run{Text: fmt.Sprintf("+%d", r.Added), Style: layout.TextStyle{Fg: dc.addSign.GetForeground()}})
+		}
+		if r.Deleted > 0 {
+			if len(counts) > 0 {
+				counts = append(counts, layout.Run{Text: " "})
+			}
+			counts = append(counts, layout.Run{Text: fmt.Sprintf("−%d", r.Deleted), Style: layout.TextStyle{Fg: dc.delSign.GetForeground()}})
+		}
+	}
+	row := kit.ListRow{
+		ID: id, Title: r.Path, KeepEnd: kit.NameEnd(r.Path), Selected: selected, Active: focused,
+		Trailing: []layout.Node{layout.Label{Runs: counts}},
+	}.Layout().(layout.Row)
+	row.Children = append([]layout.Node{layout.Label{NodeBase: layout.NodeBase{W: layout.Fixed(2)}, Text: string(rune(r.Status)), Style: mark}}, row.Children...)
+	return row
 }

@@ -621,6 +621,8 @@ func (s *State) menu(id string, fx flatte.Effects[State]) {
 		s.leaveHidden()
 	case mToggleProblems:
 		s.toggleProblems(fx)
+	case mGitLog:
+		toggleGitLog(s, fx)
 	case mRunLinters:
 		s.runLinters(fx)
 	case mToggleTerm:
@@ -677,6 +679,8 @@ func (s *State) visible(p Pane) bool {
 		return !s.hideProblems
 	case PaneCommit:
 		return s.commitShown()
+	case PaneGitLog:
+		return s.gitLog.open
 	case PaneTerminal:
 		return s.terms.open || s.pane >= 0 && s.pane < len(s.panes) && s.panes[s.pane].terminal() != nil && !s.panes[s.pane].terminalOnly()
 	}

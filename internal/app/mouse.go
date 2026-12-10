@@ -25,6 +25,9 @@ func (s *State) mouse(m flatte.MouseEvent, fx flatte.Effects[State]) {
 	if s.dragField(m, fx) {
 		return
 	}
+	if m.Action == flatte.MousePress && m.Button == flatte.MouseLeft {
+		s.dismissDropdowns(m.Target) // a press elsewhere closes an open one
+	}
 	s.dismissSettingChoice(m)
 	if s.completionMouse(m, fx) || s.quickFixMouse(m, fx) {
 		return
@@ -54,7 +57,7 @@ func (s *State) mouse(m flatte.MouseEvent, fx flatte.Effects[State]) {
 	if s.mouseTreeFind(m, fx) {
 		return
 	}
-	if s.outlineClick(m, fx) || s.problemsClick(m, fx) {
+	if s.outlineClick(m, fx) || s.problemsClick(m, fx) || s.logClick(m, fx) {
 		return
 	}
 	if s.mouseSplitter(m, fx) {
@@ -66,7 +69,7 @@ func (s *State) mouse(m flatte.MouseEvent, fx flatte.Effects[State]) {
 	if s.onboardClick(m, fx) || s.mouseActions(m, fx) || s.mouseTab(m, fx) || s.mouseSettings(m, fx) || s.mousePanelClick(m, fx) {
 		return
 	}
-	if s.mouseChangesScroll(m) || s.mouseHistoryScroll(m) || s.mouseAgentsScroll(m) || s.mouseOutlineScroll(m) || s.mouseProblemsScroll(m) || s.mouseSearchScroll(m) {
+	if s.mouseChangesScroll(m) || s.mouseHistoryScroll(m) || s.mouseAgentsScroll(m) || s.mouseOutlineScroll(m) || s.mouseProblemsScroll(m) || s.mouseSearchScroll(m) || s.logWheel(m) {
 		return
 	}
 	if m.Action == flatte.MousePress && s.termFindMouse(m, fx) {
@@ -86,7 +89,6 @@ func (s *State) dismissSettingChoice(m flatte.MouseEvent) {
 	if !s.settingsShown() || m.Action != flatte.MousePress || m.Button != flatte.MouseLeft {
 		return
 	}
-	s.dismissDropdowns(m.Target)
 	if s.settings.choiceOpen == "" {
 		return
 	}

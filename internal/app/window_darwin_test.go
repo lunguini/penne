@@ -826,6 +826,7 @@ func TestDesignReviewSnapshots(t *testing.T) {
 		}},
 		{"commit", commitSnapshot},
 		{"agent-review", agentReviewSnapshot},
+		{"git-log", gitLogSnapshot},
 		{"blame", blameSnapshot},
 		{"merge", mergeSnapshot},
 		{"welcome", func(t *testing.T) *State {
@@ -896,8 +897,11 @@ func TestDesignReviewSnapshots(t *testing.T) {
 				a := App(s)
 				a.Init = func(*State, flatte.Effects[State]) {}
 				width := 120
-				if surface.name == "markdown-rendered-narrow" {
+				switch surface.name {
+				case "markdown-rendered-narrow":
 					width = 80
+				case "git-log": // a log beside its details wants a wide window
+					width = 160
 				}
 				opts := WindowOptions()
 				opts.Width, opts.Theme = width, &th

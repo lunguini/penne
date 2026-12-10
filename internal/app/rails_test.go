@@ -105,7 +105,7 @@ func TestToolsOpenInTheBottomArea(t *testing.T) {
 	if g := s.groupOf("problems"); g != groupLeftBottom || s.hideProblems {
 		t.Fatalf("problems: group %v, hidden %v", g, s.hideProblems)
 	}
-	if got := s.railOrder()[groupLeftBottom]; !slices.Equal(got, []string{"problems", "terminal"}) {
+	if got := s.railOrder()[groupLeftBottom]; !slices.Equal(got, []string{"problems", "terminal", "log"}) {
 		t.Fatalf("left bottom group: %v", got)
 	}
 	area, problems := laidOut(t, d, idBottomArea), laidOut(t, d, idProblemsPane)
@@ -256,7 +256,7 @@ func TestOldAndBadRailSaves(t *testing.T) {
 	d, _ := editing(t, "long.txt")
 	s := d.State()
 	l := s.railsIn(nil, map[string]string{"agents": "left", "files": "right", "terminal": "right", "outline": "up"})
-	if !slices.Equal(l[groupLeftTop], []string{"agents", "search", "problems", "commit"}) || !slices.Equal(l[groupRightTop], []string{"files", "outline"}) || !slices.Equal(l[groupLeftBottom], []string{"terminal"}) {
+	if !slices.Equal(l[groupLeftTop], []string{"agents", "search", "problems", "commit"}) || !slices.Equal(l[groupRightTop], []string{"files", "outline"}) || !slices.Equal(l[groupLeftBottom], []string{"terminal", "log"}) {
 		t.Fatalf("migrated: %v", l)
 	}
 	l = s.railsIn(map[string][]string{"right.bottom": {"terminal", "nope", "terminal"}, "middle": {"files"}}, nil)

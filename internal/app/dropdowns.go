@@ -8,13 +8,15 @@ import (
 	"github.com/lunguini/flatte/flatui"
 )
 
-// settingDropdown is a setting drawn as a flatui.Select: its key (the
-// select's ID after setPrefix) and what choosing option i does, reporting
-// whether it changed the settings (they are saved then).
+// settingDropdown is a flatui.Select drawn in a pane: a setting's (its
+// ID setPrefix and its key) or the Git log's filters. chosen is what
+// choosing option i does, reporting whether it changed the settings (they
+// are saved then); a click on it focuses pane.
 type settingDropdown struct {
-	key    string
+	id     string
 	sel    *flatui.Select
-	chosen func(i int) bool
+	chosen func(i int, fx flatte.Effects[State]) bool
+	pane   Pane
 }
 
 // syncDropdown supplies one options list and selection policy for a setting
@@ -41,14 +43,17 @@ func syncDropdown(sel *flatui.Select, options []appearanceOption, value string, 
 	}
 }
 
-// dropdowns are the page's selects: one place handles their clicks, keys
-// and dismissal.
+// dropdowns are the selects of the settings page and the Git log: one
+// place handles their clicks, keys and dismissal.
 func (s *State) dropdowns() []settingDropdown {
 	st := &s.settings
-	return []settingDropdown{
-		{keyKeymap, &st.keymap, s.keymapChosen},
-		{keyTheme, &st.themeChoice, s.themeChosen},
+	setting := func(key string, sel *flatui.Select, chosen func(int) bool) settingDropdown {
+		return settingDropdown{setPrefix + key, sel, func(i int, _ flatte.Effects[State]) bool { return chosen(i) }, PaneEditor}
 	}
+	return append([]settingDropdown{
+		setting(keyKeymap, &st.keymap, s.keymapChosen),
+		setting(keyTheme, &st.themeChoice, s.themeChosen),
+	}, s.logDropdowns()...)
 }
 
 // dropdownClick handles a press on a dropdown's button or option, and
@@ -57,14 +62,14 @@ func (s *State) dropdowns() []settingDropdown {
 func (s *State) dropdownClick(target string, fx flatte.Effects[State]) bool {
 	for _, d := range s.dropdowns() {
 		wasOpen := d.sel.IsOpen()
-		if d.sel.Click(target, setPrefix+d.key) {
-			if wasOpen && !d.sel.IsOpen() && d.chosen(d.sel.Selected()) {
+		if d.sel.Click(target, d.id) {
+			if wasOpen && !d.sel.IsOpen() && d.chosen(d.sel.Selected(), fx) {
 				s.saveSettings(fx)
 			}
-			s.focus.Select(int(PaneEditor))
+			s.focus.Select(int(d.pane))
 			return true
 		}
-		if d.sel.IsOpen() && !strings.HasPrefix(target, setPrefix+d.key+":") { // its search field keeps it open
+		if d.sel.IsOpen() && !strings.HasPrefix(target, d.id+":") { // its search field keeps it open
 			d.sel.Close()
 		}
 	}
@@ -87,7 +92,7 @@ func (s *State) dropdownKey(k flatte.KeyEvent, fx flatte.Effects[State]) bool {
 			d.sel.MoveDown()
 		case flatte.KeyEnter:
 			d.sel.Confirm()
-			if !d.sel.IsOpen() && d.chosen(d.sel.Selected()) {
+			if !d.sel.IsOpen() && d.chosen(d.sel.Selected(), fx) {
 				s.saveSettings(fx)
 			}
 		default:
@@ -101,7 +106,7 @@ func (s *State) dropdownKey(k flatte.KeyEvent, fx flatte.Effects[State]) bool {
 // dismissDropdowns closes the open dropdowns a press on target misses.
 func (s *State) dismissDropdowns(target string) {
 	for _, d := range s.dropdowns() {
-		if d.sel.IsOpen() && target != setPrefix+d.key && !strings.HasPrefix(target, setPrefix+d.key+":") {
+		if d.sel.IsOpen() && target != d.id && !strings.HasPrefix(target, d.id+":") {
 			d.sel.Close()
 		}
 	}

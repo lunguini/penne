@@ -141,6 +141,7 @@ const (
 	mFetch                = "git.fetch"
 	mAnnotate             = "view.annotate"
 	mFileHistory          = "git.history"
+	mGitLog               = "git.log"
 	mSelectionHistory     = "git.historySelection"
 	mResolve              = "git.resolve"
 	mStash                = "git.stash"
@@ -314,6 +315,7 @@ var commands = []command{
 	{id: mPush, label: "Push…", keys: []string{"cmd+alt+shift+k", "alt+shift+u"}},
 	{id: mPull, label: "Pull"},
 	{id: mFetch, label: "Fetch"},
+	{id: mGitLog, label: "Git Log"},
 	{id: mFileHistory, label: "Show History"},
 	{id: mSelectionHistory, label: "Show History for Selection"},
 	{id: mLocalHistory, label: "Show Local History"},

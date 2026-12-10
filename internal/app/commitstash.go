@@ -98,15 +98,17 @@ func (s *State) operationBanner(g bool) layout.Node {
 		return nil
 	}
 	conflicts := slices.ContainsFunc(s.commit.work.Entries, func(e vcs.Entry) bool { return e.Area == vcs.Conflicted })
-	text, abort := "Merging: resolve the conflicts, then commit the merge.", "Abort Merge"
-	if op == "rebasing" {
-		text, abort = "Rebasing: resolve and stage the conflicts, then continue.", "Abort Rebase"
-	}
-	if !conflicts {
-		text = "Merging: every conflict is resolved; commit to finish."
-		if op == "rebasing" {
-			text = "Rebasing: every conflict is resolved; continue."
-		}
+	doing := strings.ToUpper(op[:1]) + op[1:]
+	text, abort := doing+": resolve the conflicts, then commit.", "Abort "+operationName(op)
+	switch {
+	case op == "rebasing" && conflicts:
+		text = "Rebasing: resolve and stage the conflicts, then continue."
+	case op == "rebasing":
+		text = "Rebasing: every conflict is resolved; continue."
+	case op == "merging" && conflicts:
+		text = "Merging: resolve the conflicts, then commit the merge."
+	case !conflicts:
+		text = doing + ": every conflict is resolved; commit to finish."
 	}
 	h := layout.Fixed(1)
 	if g {

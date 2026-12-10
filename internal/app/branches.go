@@ -112,11 +112,19 @@ func (s *State) loadBranches(fx flatte.Effects[State]) {
 				s.branches.err = err.Error()
 				return
 			}
+			moved := false
 			if was := s.branches.info; was.Top == state.Top && was.Commit != "" && was.Commit != state.Commit && !s.branchWriteActive {
 				s.reloadDiffBases(state.Top, fx) // moved outside Penne since the last look
 				s.refreshChanges(state.Top, fx)
+				moved = true
 			}
 			s.branches.info = state
+			if s.gitLog.open {
+				s.syncLogBranches()
+			}
+			if moved {
+				s.reloadGitLog(fx)
+			}
 			if s.branchesSeen == nil {
 				s.branchesSeen = map[string]vcs.BranchState{}
 			}
@@ -418,10 +426,7 @@ func (s *State) branchPanel(frameW, frameH int) layout.Node {
 		children = append(children, layout.Label{NodeBase: layout.NodeBase{H: layout.RowSize()}, Text: b.err, Style: layout.TextStyle{Role: layout.TextMeta, Color: layout.ColorWarning}, Truncate: true})
 	}
 	if b.info.Operation != "" {
-		op := "Abort Merge"
-		if b.info.Operation == "rebasing" {
-			op = "Abort Rebase"
-		}
+		op := "Abort " + operationName(b.info.Operation)
 		children = append(children, layout.Row{NodeBase: layout.NodeBase{H: layout.ControlSize(), Gap: 1}, Align: layout.AlignCenter, Children: []layout.Node{
 			layout.Label{NodeBase: layout.NodeBase{W: layout.Grow(1)}, Text: b.info.Operation, Style: layout.TextStyle{Role: layout.TextMeta, Color: layout.ColorWarning}},
 			kit.Chip{ID: "branch.abort", Text: op, Tone: kit.ToneWarning}.Layout(),
@@ -820,6 +825,9 @@ func (s *State) checkBranchDisk(a branchAction, fx flatte.Effects[State]) {
 
 func (s *State) branchWriteAction(a branchAction, fx flatte.Effects[State]) {
 	s.branchWrite("Checking out…", func(ctx context.Context, dir string) error {
+		if a.kind == actLogCheckout { // a commit, from the log
+			return vcs.CheckoutRevision(ctx, dir, a.start)
+		}
 		if a.kind == actBranchNew {
 			return vcs.CreateBranch(ctx, dir, a.name, a.start)
 		}
@@ -908,6 +916,7 @@ func (s *State) branchWrite(label string, work func(context.Context, string) err
 			if !s.finishBranchBusy(busy, dir) {
 				return
 			}
+			s.reloadGitLog(fx) // its refs and commits may have moved
 			if err != nil {
 				s.branches.err = err.Error()
 				s.loadBranches(fx)
@@ -931,10 +940,8 @@ func (s *State) branchWrite(label string, work func(context.Context, string) err
 }
 
 func (s *State) branchConflict(conflict *vcs.ConflictError, fx flatte.Effects[State]) {
-	name, op := "Merge", "merging"
-	if conflict.Operation == "rebase" {
-		name, op = "Rebase", "rebasing"
-	}
+	op := vcs.OperationState(conflict.Operation)
+	name := operationName(op)
 	s.branchChoose(fx, "branches.conflict", flatte.AlertDialog{
 		Title: conflict.Error(), Message: abortWarning, Buttons: []string{"Abort " + name, "Resolve Conflicts"},
 	}, func(s *State) { s.branchAbort(op, fx) }, func(s *State) { s.resolveConflicts(fx) })
@@ -947,10 +954,7 @@ func (s *State) confirmBranchAbort(fx flatte.Effects[State]) {
 	if !s.branchAvailable() || op == "" || !s.branchAbortReady() {
 		return
 	}
-	label := "Abort Merge"
-	if op == "rebasing" {
-		label = "Abort Rebase"
-	}
+	label := "Abort " + operationName(op)
 	busy := s.startBranchBusy("Checking changes…")
 	flatte.Go(fx, "branches.abort-check",
 		func(ctx context.Context) ([]string, error) { return vcs.TrackedChanges(ctx, dir) },
@@ -981,12 +985,26 @@ func (s *State) confirmBranchAbort(fx flatte.Effects[State]) {
 		})
 }
 
-func (s *State) branchAbortReady() bool {
+func (s *State) branchAbortReady() bool { return s.branchBuffersSaved("aborting") }
+
+// branchBuffersSaved reports no open file in the repository with unsaved
+// changes; otherwise it says to save them before doing what it names.
+func (s *State) branchBuffersSaved(before string) bool {
 	if len(s.branchDirtyBuffers()) > 0 {
-		s.branches.err = "Save open changes in this repository before aborting."
+		s.branches.err = "Save open changes in this repository before " + before + "."
 		return false
 	}
 	return true
+}
+
+// operationName is an operation under way (BranchState.Operation) as a
+// button names it: "Merge" for "merging".
+func operationName(state string) string {
+	verb := vcs.OperationVerb(state)
+	if verb == "" {
+		return ""
+	}
+	return strings.ToUpper(verb[:1]) + verb[1:]
 }
 
 func (s *State) branchAbort(op string, fx flatte.Effects[State]) {

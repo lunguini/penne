@@ -1,0 +1,528 @@
+package app
+
+import (
+	"context"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/lunguini/flatte"
+	"github.com/lunguini/flatte/flatest"
+
+	"github.com/lunguini/penne/internal/vcs"
+)
+
+// logWorkspace is a repository whose main has a feature branch merged
+// into it, tagged v1:
+//
+//	merge feature (main, v1) ← main work ← init, and ← feature work ← init
+func logWorkspace(t *testing.T) string {
+	t.Helper()
+	root := gitWorkspace(t, map[string]string{"a.txt": "base\n"}, nil)
+	appBranchGit(t, root, "switch", "-q", "-c", "feature")
+	writeTestFile(t, root, "docs/f.txt", "feature\n")
+	appBranchGit(t, root, "add", "-A")
+	appBranchGit(t, root, "commit", "-q", "-m", "feature work")
+	appBranchGit(t, root, "switch", "-q", "main")
+	writeTestFile(t, root, "a.txt", "main\n")
+	appBranchGit(t, root, "commit", "-qam", "main work")
+	appBranchGit(t, root, "merge", "-q", "--no-ff", "-m", "merge feature", "feature")
+	appBranchGit(t, root, "tag", "v1")
+	return root
+}
+
+func writeTestFile(t *testing.T, root, name, text string) {
+	t.Helper()
+	p := filepath.Join(root, filepath.FromSlash(name))
+	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(p, []byte(text), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// openLog opens the Git Log and waits for it to be read whole, with its
+// selected commit's details.
+func openLog(t *testing.T, root string, width, height int) *flatest.Driver[State] {
+	t.Helper()
+	d := openWorkspace(t, root, width)
+	if height > 0 {
+		d.Resize(width, height)
+	}
+	waitFor(t, d, "the branches", func(s *State) bool { return s.branches.info.Top != "" })
+	d.Send(flatte.MenuEvent{ID: mGitLog})
+	waitLog(t, d)
+	return d
+}
+
+func waitLog(t *testing.T, d *flatest.Driver[State]) {
+	t.Helper()
+	waitFor(t, d, "the log", func(s *State) bool {
+		return !s.gitLog.loading && (len(s.gitLog.commits) == 0 || !s.gitLog.detail.loading)
+	})
+}
+
+func logSubjects(s *State) string {
+	var out []string
+	for _, c := range s.gitLog.commits {
+		out = append(out, c.Summary)
+	}
+	return strings.Join(out, ",")
+}
+
+func TestGitLogShowsGraphRefsAndDetails(t *testing.T) {
+	t.Parallel()
+	root := logWorkspace(t)
+	d := openLog(t, root, 220, 40)
+	s := d.State()
+	if !s.gitLog.open || s.focused() != PaneGitLog {
+		t.Fatal("the log opens with the keyboard")
+	}
+	if got := logSubjects(s); got != "merge feature,main work,feature work,init" {
+		t.Fatalf("commits %s", got)
+	}
+	frame := frameText(d.Frame())
+	for _, want := range [][]string{{"GIT LOG", "4"}, {"●─╮", "main", "v1", "merge feature", "Penne Test"}, {"● │", "main work"}, {"│ ●", "feature", "feature work"}, {"●─╯", "init", "t "}, {"All branches", "Any author", "Any time"}} {
+		if !lineWith(frame, want...) {
+			t.Errorf("no line with %q:\n%s", want, frame)
+		}
+	}
+	// The selected commit's files; one opens what the commit changed in it.
+	if d := s.gitLog.detail; len(d.files) != 1 || d.files[0].Path != "docs/f.txt" {
+		t.Fatalf("merge files %+v", d.files)
+	}
+	clickText(t, d, "main work", 0, 200, flatte.MouseLeft, 1)
+	waitLog(t, d)
+	if s.gitLog.sel != 1 || s.gitLog.detail.files[0].Path != "a.txt" || !lineWith(frameText(d.Frame()), "M", "a.txt", "+1 −1") {
+		t.Fatalf("selecting main work: %+v\n%s", s.gitLog.detail, frameText(d.Frame()))
+	}
+	clickTarget(t, d, logFilePrefix+"0")
+	d.Settle()
+	want := diffTab(diffKey("a.txt", commitRev(s.gitLog.commits[1].Hash)))
+	if s.currentFile().path != want {
+		t.Fatalf("the file's diff: %q, want %q", s.currentFile().path, want)
+	}
+	// The keyboard walks the list and opens the first file.
+	s.focus.Select(int(PaneGitLog))
+	d.Send(key(flatte.KeyDown))
+	waitLog(t, d)
+	if s.gitLog.sel != 2 || s.gitLog.detail.files[0].Path != "docs/f.txt" {
+		t.Fatalf("↓: %d %+v", s.gitLog.sel, s.gitLog.detail)
+	}
+	d.Send(key(flatte.KeyEnd))
+	waitLog(t, d)
+	if s.gitLog.sel != 3 {
+		t.Fatalf("End: %d", s.gitLog.sel)
+	}
+	d.Send(key(flatte.KeyEnter))
+	d.Settle()
+	if !strings.HasPrefix(s.currentFile().path, diffTab(diffKey("a.txt", ""))[:len(diffTab(""))]) || !strings.Contains(s.currentFile().path, "a.txt") {
+		t.Fatalf("Enter opens the root commit's file: %q", s.currentFile().path)
+	}
+	// Toggling hides it.
+	d.Send(flatte.MenuEvent{ID: mGitLog})
+	if s.gitLog.open || strings.Contains(frameText(d.Frame()), "Git Log") {
+		t.Fatal("the log stays open")
+	}
+}
+
+// fastHistory makes n commits on main quickly (git fast-import), every
+// tenth with a side branch merged in.
+func fastHistory(t *testing.T, root string, n int) {
+	t.Helper()
+	var b strings.Builder
+	mark := 0
+	main := 0
+	for i := range n {
+		mark++
+		fmt.Fprintf(&b, "commit refs/heads/main\nmark :%d\ncommitter T <t@t> %d +0000\ndata %d\n%s\n", mark, 1700000000+i*2, len(fmt.Sprint("c", i)), fmt.Sprint("c", i))
+		if main > 0 {
+			fmt.Fprintf(&b, "from :%d\n", main)
+		}
+		fmt.Fprintf(&b, "M 644 inline n.txt\ndata %d\n%d\n\n", len(fmt.Sprint(i))+1, i)
+		main = mark
+		if i%10 == 9 {
+			mark++
+			fmt.Fprintf(&b, "commit refs/heads/side\nmark :%d\ncommitter T <t@t> %d +0000\ndata 4\nside\nfrom :%d\nM 644 inline s.txt\ndata %d\n%d\n\n", mark, 1700000000+i*2+1, main, len(fmt.Sprint(i))+1, i)
+			side := mark
+			mark++
+			fmt.Fprintf(&b, "commit refs/heads/main\nmark :%d\ncommitter T <t@t> %d +0000\ndata 5\nmerge\nfrom :%d\nmerge :%d\n\n", mark, 1700000000+i*2+1, main, side)
+			main = mark
+		}
+	}
+	cmd := exec.Command("git", "-C", root, "fast-import", "--quiet", "--force")
+	cmd.Stdin = strings.NewReader(b.String())
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("fast-import: %v %s", err, out)
+	}
+	appBranchGit(t, root, "reset", "-q", "--hard", "main")
+}
+
+func TestGitLogStreamsALongHistoryAndDrawsOnlyWhatShows(t *testing.T) {
+	t.Parallel()
+	root := gitWorkspace(t, map[string]string{"a.txt": "base\n"}, nil)
+	fastHistory(t, root, 2500)
+	d := openLog(t, root, 160, 40)
+	s := d.State()
+	l := &s.gitLog
+	if len(l.commits) != 2500+2*250 || len(l.rows) != len(l.commits) {
+		t.Fatalf("%d commits, %d rows", len(l.commits), len(l.rows))
+	}
+	if l.commits[0].Summary != "merge" || l.rows[0].Text() != "●─╮" {
+		t.Errorf("first %q %q", l.commits[0].Summary, l.rows[0].Text())
+	}
+	widest := 0
+	for _, r := range l.rows {
+		widest = max(widest, len(r.Cells))
+	}
+	if widest > 2 {
+		t.Errorf("the graph grew to %d lanes", widest)
+	}
+	drawn := strings.Count(frameText(d.Frame()), " T ")
+	if drawn == 0 || drawn > 40 {
+		t.Errorf("%d rows drawn", drawn)
+	}
+	// End reveals the last commit, the wheel scrolls back.
+	d.Send(key(flatte.KeyEnd))
+	waitLog(t, d)
+	if l.sel != len(l.commits)-1 || !strings.Contains(frameText(d.Frame()), "c0") {
+		t.Fatalf("End: sel %d\n%s", l.sel, frameText(d.Frame()))
+	}
+	at := l.scroll.at
+	r := frameLayout(d).Rects[idLogView]
+	d.Send(flatte.MouseEvent{X: r.X + 2, Y: r.Y + 2, Target: idLogView, Button: flatte.MouseWheelUp, Action: flatte.MousePress})
+	if l.scroll.at >= at {
+		t.Errorf("the wheel did not scroll: %v → %v", at, l.scroll.at)
+	}
+	// Reading again keeps the selection on its commit.
+	hash := l.commits[l.sel].Hash
+	d.Send(flatte.MenuEvent{ID: mGitLog})
+	d.Send(flatte.MenuEvent{ID: mGitLog})
+	waitLog(t, d)
+	if l.commits[l.sel].Hash != hash {
+		t.Errorf("the selection moved to %d", l.sel)
+	}
+}
+
+func TestGitLogFilters(t *testing.T) {
+	t.Parallel()
+	root := logWorkspace(t)
+	d := openLog(t, root, 220, 40)
+	s := d.State()
+	// The text filter, after a pause in typing.
+	clickTarget(t, d, idLogQuery)
+	if s.gitLog.field != idLogQuery {
+		t.Fatal("a click on the filter gives it the keyboard")
+	}
+	typeText(d, "WORK")
+	if logSubjects(s) != "merge feature,main work,feature work,init" {
+		t.Fatal("read before the pause")
+	}
+	d.Advance(logFilterPause)
+	waitLog(t, d)
+	if got := logSubjects(s); got != "main work,feature work" {
+		t.Fatalf("text: %s", got)
+	}
+	if s.gitLog.rows[0].Text() != "●" || s.gitLog.rows[1].Text() != "●" {
+		t.Error("a text filter draws dots, not lines git did not keep")
+	}
+	// A hash's start finds its commit.
+	for range 4 {
+		d.Send(key(flatte.KeyBackspace))
+	}
+	hash := strings.TrimSpace(appBranchGit(t, root, "rev-parse", "feature"))
+	typeText(d, hash[:7])
+	d.Send(key(flatte.KeyEnter))
+	waitLog(t, d)
+	if got := logSubjects(s); got != "feature work" {
+		t.Fatalf("hash: %s", got)
+	}
+	if s.gitLog.field != "" {
+		t.Error("Enter leaves the field")
+	}
+	for range 7 {
+		s.gitLog.query.Backspace()
+	}
+	// The branch dropdown: the current branch's history.
+	clickTarget(t, d, idLogBranch)
+	if !s.gitLog.branch.IsOpen() {
+		t.Fatal("the branch dropdown opens")
+	}
+	clickTarget(t, d, idLogBranch+":option:"+fmt.Sprint(slices.Index(s.gitLog.branch.Options(), "feature")))
+	waitLog(t, d)
+	if got := logSubjects(s); got != "feature work,init" || s.gitLog.branch.IsOpen() {
+		t.Fatalf("branch: %s", got)
+	}
+	// Show History on a folder sets the path.
+	s.gitLog.branch.Select(0)
+	pick(t, d, treeRowPrefix+"docs", "Show History")
+	waitLog(t, d)
+	if got := logSubjects(s); got != "feature work" || s.gitLog.path.Value != "docs" {
+		t.Fatalf("folder history: %s (%q)", got, s.gitLog.path.Value)
+	}
+	// Dates: the last 24 hours, from the fake now.
+	s.gitLog.path = s.gitLog.query
+	s.gitLog.date.Select(1)
+	s.readGitLog(flatte.Effects[State]{})
+	if f := s.logFilter(); f.Since.IsZero() || f.Path != "" {
+		t.Errorf("date filter %+v", f)
+	}
+	// Nothing matching says so.
+	s.gitLog.author.SetOptions([]string{"Any author", "nobody"})
+	s.gitLog.authorList = []string{"nobody"}
+	s.gitLog.author.Select(1)
+	d.Send(flatte.MenuEvent{ID: mGitLog})
+	d.Send(flatte.MenuEvent{ID: mGitLog})
+	waitLog(t, d)
+	if len(s.gitLog.commits) != 0 || !strings.Contains(frameText(d.Frame()), "No commits match the filters.") {
+		t.Fatalf("no match:\n%s", frameText(d.Frame()))
+	}
+}
+
+// lineWith reports a line of frame holding parts in order.
+func lineWith(frame string, parts ...string) bool {
+	for _, line := range strings.Split(frame, "\n") {
+		rest, ok := line, true
+		for _, p := range parts {
+			i := strings.Index(rest, p)
+			if i < 0 {
+				ok = false
+				break
+			}
+			rest = rest[i+len(p):]
+		}
+		if ok {
+			return true
+		}
+	}
+	return false
+}
+
+func logRowOf(t *testing.T, s *State, subject string) string {
+	t.Helper()
+	for i, c := range s.gitLog.commits {
+		if c.Summary == subject {
+			return logRowPrefix + fmt.Sprint(i)
+		}
+	}
+	t.Fatalf("no %q in %s", subject, logSubjects(s))
+	return ""
+}
+
+func TestGitLogCommitActions(t *testing.T) {
+	t.Parallel()
+	root := logWorkspace(t)
+	d := openLog(t, root, 220, 40)
+	s := d.State()
+	head := func() vcs.BranchState {
+		st, err := vcs.Head(context.Background(), root)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return st
+	}
+	if got := labels(s, logRowOf(t, s, "main work")); strings.Join(got, "|") != "Copy Hash|Checkout Revision|New Branch…|New Tag…|Cherry-Pick|Revert Commit|Reset Current Branch to Here|Compare with Local" {
+		t.Fatalf("menu %v", got)
+	}
+	// New Tag, through the prompt.
+	pick(t, d, logRowOf(t, s, "main work"), "New Tag…")
+	if !s.prompt.open || !strings.Contains(frameText(d.Frame()), "Tags ") {
+		t.Fatalf("the tag prompt:\n%s", frameText(d.Frame()))
+	}
+	typeText(d, "v0")
+	d.Send(key(flatte.KeyEnter))
+	waitLog(t, d)
+	waitFor(t, d, "the tag", func(s *State) bool {
+		c, _ := s.logCommit(s.gitLog.commits[1].Hash)
+		return s.branches.busy == nil && !s.gitLog.loading && len(c.Refs) > 0 && c.Refs[0].Name == "v0"
+	})
+	if got := appBranchGit(t, root, "tag", "--points-at", "main~1"); got != "v0" {
+		t.Fatalf("tags at main work: %q", got)
+	}
+	// New Branch checks it out at the commit.
+	pick(t, d, logRowOf(t, s, "feature work"), "New Branch…")
+	typeText(d, "topic")
+	d.Send(key(flatte.KeyEnter))
+	waitFor(t, d, "the new branch", func(s *State) bool { return s.branches.info.Branch == "topic" && s.branches.busy == nil })
+	// Cherry-pick main work onto topic, then revert it.
+	pick(t, d, logRowOf(t, s, "main work"), "Cherry-Pick")
+	waitFor(t, d, "the cherry-pick", func(s *State) bool { return s.branches.busy == nil && !s.branchWriteActive })
+	if got := appBranchGit(t, root, "log", "-1", "--format=%s"); got != "main work" {
+		t.Fatalf("cherry-picked %q", got)
+	}
+	waitLog(t, d)
+	pick(t, d, logRowPrefix+"0", "Revert Commit")
+	waitFor(t, d, "the revert", func(s *State) bool { return s.branches.busy == nil && !s.branchWriteActive })
+	if got := appBranchGit(t, root, "log", "-1", "--format=%s"); got != `Revert "main work"` {
+		t.Fatalf("reverted %q", got)
+	}
+	// Checkout Revision detaches HEAD.
+	waitLog(t, d)
+	pick(t, d, logRowOf(t, s, "init"), "Checkout Revision")
+	waitFor(t, d, "the checkout", func(s *State) bool { return s.branches.busy == nil && !s.branchWriteActive })
+	if !head().Detached {
+		t.Fatalf("not detached: %+v", head())
+	}
+	// Compare with Local lists the working tree against the commit.
+	waitLog(t, d)
+	pick(t, d, logRowOf(t, s, "merge feature"), "Compare with Local")
+	if cl := s.shownChanges(); cl == nil || cl.against == "" {
+		t.Fatalf("compare: %q", s.currentFile().path)
+	}
+}
+
+func TestGitLogCherryPickConflictOffersAbortAndResolve(t *testing.T) {
+	t.Parallel()
+	root := logWorkspace(t)
+	appBranchGit(t, root, "switch", "-q", "-c", "clash", "main~1")
+	writeTestFile(t, root, "a.txt", "clash\n")
+	appBranchGit(t, root, "commit", "-qam", "clash")
+	appBranchGit(t, root, "switch", "-q", "main")
+	appBranchGit(t, root, "switch", "-q", "-c", "work", "main~2") // init
+	d := openLog(t, root, 220, 40)
+	s := d.State()
+	writeTestFile(t, root, "a.txt", "work\n")
+	appBranchGit(t, root, "commit", "-qam", "work")
+	d.Send(flatte.MenuEvent{ID: mGitLog})
+	d.Send(flatte.MenuEvent{ID: mGitLog})
+	waitLog(t, d)
+	pick(t, d, logRowOf(t, s, "main work"), "Cherry-Pick")
+	waitFor(t, d, "the cherry-pick", func(s *State) bool { _, ok := d.Dialog(); return ok })
+	dialog, _ := d.Dialog()
+	if dialog.Alert == nil || !strings.Contains(dialog.Alert.Title, "Cherry-pick stopped: 1 conflicts") || dialog.Alert.Buttons[0] != "Abort Cherry-pick" || dialog.Alert.Buttons[1] != "Resolve Conflicts" {
+		t.Fatalf("conflict dialog %+v", dialog.Alert)
+	}
+	waitFor(t, d, "the operation", func(s *State) bool { return s.branches.info.Operation == "cherry-picking" })
+	if !strings.Contains(frameText(d.Frame()), "cherry-picking") || s.operationBanner(false) == nil {
+		t.Errorf("not shown:\n%s", frameText(d.Frame()))
+	}
+	d.Answer(flatte.DialogResult{Button: 0})
+	waitFor(t, d, "the abort", func(s *State) bool { return s.branches.busy == nil && !s.branchWriteActive })
+	if st, _ := vcs.Head(context.Background(), root); st.Operation != "" {
+		t.Fatalf("after abort %+v", st)
+	}
+	if got := readFile(t, root, "a.txt"); got != "work\n" {
+		t.Fatalf("a.txt %q", got)
+	}
+}
+
+func TestGitLogResetConfirmsWhatIsLost(t *testing.T) {
+	t.Parallel()
+	root := logWorkspace(t)
+	d := openLog(t, root, 220, 40)
+	s := d.State()
+	writeTestFile(t, root, "a.txt", "uncommitted\n")
+	pick(t, d, logRowOf(t, s, "init"), "Reset Current Branch to Here")
+	if _, ok := d.Dialog(); ok {
+		t.Fatal("a submenu item, not the parent, resets")
+	}
+	var hard string
+	for _, it := range ContextMenu(s, logRowOf(t, s, "init")) {
+		for _, sub := range it.Items {
+			if sub.Label == "Hard…" {
+				hard = sub.ID
+			}
+		}
+	}
+	d.Send(flatte.MenuEvent{ID: hard, Target: logRowOf(t, s, "init")})
+	waitFor(t, d, "the confirmation", func(s *State) bool { _, ok := d.Dialog(); return ok })
+	dialog, _ := d.Dialog()
+	if a := dialog.Alert; a == nil || !strings.HasPrefix(a.Title, "Reset main to ") || !strings.Contains(a.Title, "“init”") ||
+		!strings.Contains(a.Message, "main leaves 3 commits behind") || !strings.Contains(a.Message, "every uncommitted change") || !strings.Contains(a.Message, `"a.txt"`) {
+		t.Fatalf("confirmation %+v", dialog.Alert)
+	}
+	d.Answer(flatte.DialogResult{Button: 1}) // Cancel
+	d.Settle()
+	if got := readFile(t, root, "a.txt"); got != "uncommitted\n" {
+		t.Fatal("cancel reset anyway")
+	}
+	d.Send(flatte.MenuEvent{ID: hard, Target: logRowOf(t, s, "init")})
+	waitFor(t, d, "the confirmation", func(s *State) bool { _, ok := d.Dialog(); return ok })
+	d.Answer(flatte.DialogResult{Button: 0})
+	waitFor(t, d, "the reset", func(s *State) bool { return s.branches.busy == nil && !s.branchWriteActive })
+	waitLog(t, d)
+	if got := readFile(t, root, "a.txt"); got != "base\n" || logSubjects(s) != "merge feature,main work,feature work,init" && !strings.HasPrefix(logSubjects(s), "init") && !strings.Contains(logSubjects(s), "init") {
+		t.Fatalf("after reset: %q, %s", got, logSubjects(s))
+	}
+	if st, _ := vcs.Head(context.Background(), root); st.Commit != s.gitLog.commits[len(s.gitLog.commits)-1].Hash {
+		t.Errorf("HEAD at %s", st.Commit)
+	}
+}
+
+func TestResetWording(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct {
+		mode vcs.ResetMode
+		n    int
+		want []string
+	}{
+		{vcs.ResetSoft, 2, []string{"main leaves 2 commits behind", "staged", "Nothing is lost"}},
+		{vcs.ResetMixed, 1, []string{"leaves 1 commit behind", "unstaged", "Nothing is lost"}},
+		{vcs.ResetHard, 2, []string{"are lost", "every uncommitted change", `"x.go"`, "reflog"}},
+		{vcs.ResetKeep, 0, []string{"leaves no commit behind", "uncommitted changes are kept", "refuses"}},
+	} {
+		title, msg := resetWording("main", "abc1234 “init”", c.mode, c.n, []string{"x.go"})
+		if title != "Reset main to abc1234 “init”?" {
+			t.Errorf("%s title %q", c.mode, title)
+		}
+		for _, w := range c.want {
+			if !strings.Contains(msg, w) {
+				t.Errorf("%s: no %q in %q", c.mode, w, msg)
+			}
+		}
+		if c.mode != vcs.ResetHard && strings.Contains(msg, "x.go") {
+			t.Errorf("%s lists files: %q", c.mode, msg)
+		}
+	}
+	if title, _ := resetWording("detached at abc", "x", vcs.ResetSoft, 0, nil); title != "Reset HEAD to x?" {
+		t.Errorf("detached %q", title)
+	}
+}
+
+// While git is busy the log's writes wait: the menu greys them, and a
+// choice that arrives anyway does nothing.
+func TestGitLogRespectsGitBusy(t *testing.T) {
+	t.Parallel()
+	root := logWorkspace(t)
+	d := openLog(t, root, 220, 40)
+	s := d.State()
+	s.commit.busy = "Committing…"
+	row := logRowOf(t, s, "feature work")
+	for _, it := range ContextMenu(s, row) {
+		if it.Label != "Copy Hash" && it.Label != "Compare with Local" && !it.Separator && !it.Disabled {
+			t.Errorf("%q enabled while git is busy", it.Label)
+		}
+	}
+	hash := s.gitLog.commits[2].Hash
+	s.act(actLogCherryPick+actSep+hash, flatte.Effects[State]{})
+	s.act(actLogCheckout+actSep+hash, flatte.Effects[State]{})
+	if s.branchWriteActive || s.branches.busy != nil {
+		t.Fatal("a write started while git was busy")
+	}
+	if got := appBranchGit(t, root, "log", "-1", "--format=%s"); got != "merge feature" {
+		t.Fatalf("HEAD moved: %q", got)
+	}
+}
+
+// gitLogSnapshot is the log at the bottom, a branch merged in its graph,
+// the merge selected with its files.
+func gitLogSnapshot(t *testing.T) *State {
+	t.Helper()
+	root := logWorkspace(t)
+	appBranchGit(t, root, "switch", "-q", "-c", "fix", "main~1")
+	writeTestFile(t, root, "b.txt", "fix\n")
+	appBranchGit(t, root, "add", "-A")
+	appBranchGit(t, root, "commit", "-q", "-m", "Fix the parser's empty input")
+	appBranchGit(t, root, "switch", "-q", "main")
+	d := openLog(t, root, 160, 40)
+	s := d.State()
+	s.hideSessions = true
+	clickTarget(t, d, logRowOf(t, s, "merge feature"))
+	waitLog(t, d)
+	return s
+}

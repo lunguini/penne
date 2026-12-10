@@ -41,6 +41,8 @@ func (s *State) paneShown(id string, frameW int) bool {
 		return !s.hideProblems
 	case "commit":
 		return s.commitShown()
+	case "log":
+		return s.gitLog.open
 	case "terminal": // its panes, when they show away from the editors
 		return s.terminalAway()
 	}
@@ -116,6 +118,8 @@ func (s *State) toolPane(id string, frameW int, g bool, pal *theme.Palette) layo
 		n = s.problemsPane(frameW, g).(layout.Col)
 	case "commit":
 		n = s.commitPane(frameW, g).(layout.Col)
+	case "log":
+		n = s.gitLogPane(frameW, g, pal).(layout.Col)
 	case "terminal":
 		n = s.terminalDock(g, pal)
 	}

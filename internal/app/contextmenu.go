@@ -119,6 +119,14 @@ func ContextMenuAt(s *State, target string, press flatte.MouseEvent) []flatte.Me
 		return []flatte.MenuItem{s.commandItem(mNewAgent), menuSep, s.moveSideItem("agents")}
 	case target == idProblemsPane || target == idProblemsView || target == idProblemsContent || strings.HasPrefix(target, problemsRowPrefix):
 		return s.problemsMenu(target)
+	case strings.HasPrefix(target, logRowPrefix):
+		if n, ok := listRowOf(target, logRowPrefix); ok {
+			return s.logRowMenu(n)
+		}
+	case strings.HasPrefix(target, logFilePrefix):
+		if n, ok := listRowOf(target, logFilePrefix); ok {
+			return s.logFileMenu(n)
+		}
 	case target == idOutlinePane || target == idOutlineView || target == idOutlineContent || strings.HasPrefix(target, outlineRowPrefix):
 		return []flatte.MenuItem{s.moveSideItem("outline")}
 	case strings.HasPrefix(target, toolPrefix):
@@ -381,13 +389,13 @@ func (s *State) treeMenu(id string) []flatte.MenuItem {
 		items := append(treeCreateItems(id), action(actFold, id, label), menuSep)
 		if s.isSection(id) {
 			abs := s.copyPath(id)
-			items = append(items, action(actFolderChanges, abs, "Show Folder's Changes"), localHistoryPathItem(id), action(actAgentHere, abs, "New Agent Session Here"), action(actRefresh, id, "Refresh"))
+			items = append(items, action(actFolderChanges, abs, "Show Folder's Changes"), action(actLogHistory, abs, "Show History"), localHistoryPathItem(id), action(actAgentHere, abs, "New Agent Session Here"), action(actRefresh, id, "Refresh"))
 			if id != rootID {
 				items = append(items, action(actRemoveFolder, id, "Remove from Files"))
 			}
 			return append(append(items, menuSep), s.placeMenu("", abs)...)
 		}
-		items = append(items, action(actRenamePath, id, "Rename…"), menuSep, action(actTrashPath, id, treeTrashLabel()), menuSep, localHistoryPathItem(id), s.sendMenu(sendFromTree+id), menuSep)
+		items = append(items, action(actRenamePath, id, "Rename…"), action(actLogHistory, s.copyPath(id), "Show History"), menuSep, action(actTrashPath, id, treeTrashLabel()), menuSep, localHistoryPathItem(id), s.sendMenu(sendFromTree+id), menuSep)
 		return append(items, s.fileMenu(id)...)
 	}
 	side := action(actOpenSide, id, "Open to the Side")
@@ -538,6 +546,8 @@ func (s *State) act(id string, fx flatte.Effects[State]) bool {
 	switch act {
 	case actBranchCheckout, actBranchNew, actBranchMerge, actBranchRebase, actBranchCompare, actBranchRename, actBranchDelete:
 		s.branchContextAction(act, arg, fx)
+	case actLogCopy, actLogCheckout, actLogBranch, actLogTag, actLogCherryPick, actLogRevert, actLogReset, actLogCompare, actLogFileDiff, actLogFileLocal, actLogHistory:
+		s.logAction(act, arg, fx)
 	case actCommitToggle, actCommitDiff, actCommitOpen, actCommitDiscard, actCommitPop, actCommitApply, actCommitDrop:
 		s.commitAction(act, arg, fx)
 	case actCloseTab:

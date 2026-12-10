@@ -27,11 +27,15 @@ const (
 )
 
 type prompt struct {
-	open  bool
-	path  string
-	name  buffer.Pos // Rename: where the name to rename starts
-	old   string
-	query flatui.TextField
+	open bool
+	// ask is what the prompt names for a commit (the log's New Branch and
+	// New Tag): askRename otherwise.
+	ask    promptAsk
+	commit string // the commit it names a branch or tag at
+	path   string
+	name   buffer.Pos // Rename: where the name to rename starts
+	old    string
+	query  flatui.TextField
 	// comment is, for a comment on an agent's changes, where they are
 	// (nil: Rename); session is the agent session it is typed to.
 	comment *agentRef
@@ -90,12 +94,26 @@ func (s *State) promptMouse(m flatte.MouseEvent, fx flatte.Effects[State]) {
 	}
 }
 
-// promptAccept renames as the prompt says.
+// promptAsk is what a prompt asks for.
+type promptAsk uint8
+
+const (
+	askRename promptAsk = iota
+	askBranch           // a branch's name, at prompt.commit
+	askTag              // a tag's
+)
+
+// promptAccept does what the prompt asks: renames, or names a branch or
+// a tag.
 func (s *State) promptAccept(fx flatte.Effects[State]) {
 	p := s.prompt
 	s.closePrompt()
 	if p.comment != nil {
 		s.sendComment(p, fx)
+		return
+	}
+	if p.ask != askRename {
+		s.nameAtCommit(p.ask, p.commit, strings.TrimSpace(p.query.Value), fx)
 		return
 	}
 	s.renameTo(p, fx)
@@ -169,13 +187,17 @@ func isName(s string) bool {
 	return true
 }
 
-// promptHint is what the prompt says under its field: what is renamed.
+// promptHint is what the prompt says under its field: what is renamed,
+// or where a branch or tag goes.
 func (s *State) promptHint() string {
 	if s.prompt.comment != nil {
 		if sess := s.agents.sessions[s.prompt.session]; sess != nil {
 			return "Enter types it into “" + sessionTitle(sess) + "”'s terminal, without sending it"
 		}
 		return ""
+	}
+	if s.prompt.ask != askRename {
+		return s.commitPromptHint()
 	}
 	f := s.files[s.prompt.path]
 	if f == nil || !f.ready() || s.prompt.name.Line >= f.doc.Lines() {
@@ -188,7 +210,7 @@ func (s *State) promptHint() string {
 // promptPanel is the prompt: its field, and the hint under it.
 func (s *State) promptPanel(frameW int, g bool) layout.Node {
 	in := s.prompt.query.Layout(idPromptField, true)
-	in.Placeholder = "New name"
+	in.Placeholder = map[promptAsk]string{askRename: "New name", askBranch: "Branch name", askTag: "Tag name"}[s.prompt.ask]
 	if s.prompt.comment != nil {
 		in.Placeholder = "Comment on the picked changes"
 	}

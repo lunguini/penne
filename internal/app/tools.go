@@ -38,6 +38,7 @@ var tools = []tool{
 	{id: "commit", label: "Commit", cmd: mCommit, icon: layout.IconGit, home: groupLeftTop, toggle: toggleCommit, open: (*State).commitShown},
 	{id: "outline", label: "Outline", cmd: mToggleOutline, icon: layout.IconOutline, home: groupRightTop, toggle: byMenu(mToggleOutline), open: func(s *State) bool { return !s.hideOutline }},
 	{id: "terminal", label: "Terminal", cmd: mToggleTerm, icon: layout.IconTerminal, home: groupLeftBottom, toggle: byMenu(mToggleTerm), open: func(s *State) bool { return s.terms.open }},
+	{id: "log", label: "Git Log", cmd: mGitLog, icon: layout.IconBranch, home: groupLeftBottom, toggle: toggleGitLog, open: func(s *State) bool { return s.gitLog.open }},
 }
 
 // toolTable is tools, read through a function set at initialisation: the

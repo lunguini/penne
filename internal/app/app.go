@@ -33,6 +33,7 @@ const (
 	PaneSearch
 	PaneProblems
 	PaneCommit
+	PaneGitLog
 	paneCount
 )
 
@@ -52,6 +53,8 @@ func (p Pane) String() string {
 		return "problems"
 	case PaneCommit:
 		return "commit"
+	case PaneGitLog:
+		return "log"
 	case PaneTerminal:
 		return "terminal"
 	}
@@ -210,6 +213,7 @@ type State struct {
 	problems               problemsState // the Problems window (problemsview.go)
 	hideCommit             bool          // the Commit pane is closed
 	commit                 commitState
+	gitLog                 gitLog                  // the Git Log tool window (gitlog.go)
 	blameHover             blameHover              // the commit under the pointer in an annotate gutter
 	commitMessages         map[string]string       // whole commit messages read for blame's hover, by hash
 	histories              map[string]*historyList // history tabs, by key
@@ -693,6 +697,7 @@ func (s *State) adoptLayout(rects map[string]layout.Rect, points map[string]layo
 	s.adoptTabs(rects, points)
 	s.measureOutline()
 	s.measureProblems()
+	s.measureGitLog()
 	s.search.lines = s.measureList(len(s.search.shown()), idSearchView, idSearchContent)
 }
 
@@ -893,6 +898,9 @@ func (s *State) key(k flatte.KeyEvent, fx flatte.Effects[State]) {
 		return
 	}
 	if s.focused() == PaneCommit && s.commitKey(k, fx) { // the message types before shortcuts
+		return
+	}
+	if s.focused() == PaneGitLog && s.gitLog.open && s.logKey(k, fx) { // its filters type before shortcuts
 		return
 	}
 	if s.mergeEditing() != nil && s.mergeKey(k, fx) { // and so does a merge's hand-written result

@@ -122,6 +122,8 @@ func (s *State) textInput() (string, *flatui.TextField) {
 		return idAgentName, &s.agents.name
 	case s.focused() == PaneOutline && s.outline.filterFocused:
 		return idOutlineFilter, &s.outline.filter
+	case s.focused() == PaneGitLog && s.gitLog.field != "":
+		return s.gitLog.field, s.logField(s.gitLog.field)
 	case s.focused() == PaneSearch && s.search.field != "":
 		return s.search.field, s.search.fieldOf(s.search.field)
 	case s.focused() == PaneEditor && s.settingsShown() && s.settings.field != "":
@@ -171,6 +173,8 @@ func (s *State) paneInputAt(id string) *flatui.TextField {
 		if s.focused() == PaneOutline && s.outline.filterFocused {
 			return &s.outline.filter
 		}
+	case idLogQuery, idLogPath:
+		return s.logField(id)
 	case idSearchQuery, idSearchReplace, idSearchInclude, idSearchExclude:
 		if !s.hideSearch {
 			return s.search.fieldOf(id)
@@ -217,6 +221,9 @@ func (s *State) focusInput(id string, fx flatte.Effects[State]) {
 	case idFindQuery, idFindReplace:
 		s.focus.Select(int(PaneEditor))
 		s.find.focused, s.find.at = true, id
+	case idLogQuery, idLogPath:
+		s.focus.Select(int(PaneGitLog))
+		s.gitLog.field = id
 	}
 	if isTermFindQuery(id) {
 		if tm := s.terms.current(); tm != nil {
@@ -342,6 +349,8 @@ func (s *State) inputChanged(id string, fx flatte.Effects[State]) {
 		s.shownDiff().symbols.rank()
 	case idFindQuery:
 		s.requestFind(true, fx) // incremental search
+	case idLogQuery, idLogPath:
+		s.logTyped(fx)
 	case idOutlineFilter:
 		s.outline.scroll = glide{}
 		s.outline.selected, s.outline.caret = "", ""
