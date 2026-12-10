@@ -150,8 +150,13 @@ type diffView struct {
 	noteHovered          bool
 
 	// pickA and pickB are a staging diff's lines picked to stage or
-	// unstage, by line on each side (stagediff.go).
+	// unstage, or an agent review's changes picked (stagediff.go), by line
+	// on each side.
 	pickA, pickB map[int]bool
+
+	// review is the agent session whose changes the diff reviews ("":
+	// none), opened from its changes list (agentreview.go).
+	review string
 
 	open map[int]bool // folds opened, by their first line on the HEAD side
 	all  bool         // every line shows (no folds)
@@ -233,6 +238,9 @@ func (s *State) loadDiff(path, rev string, fx flatte.Effects[State]) {
 	key := diffKey(path, rev)
 	s.cancelDiffWork(key, fx)
 	dv := &diffView{path: path, rev: rev, loading: true}
+	if old := s.diffs[key]; old != nil {
+		dv.review = old.review // read again, still the session's review
+	}
 	s.diffs[key] = dv
 	root := s.root
 	lang, _ := s.languageFor(path)
@@ -933,7 +941,7 @@ func (s *State) diffBodyAt(v paneView, dv *diffView, p *theme.Palette) layout.No
 	}
 	end := min(top+n, len(rows))
 	gw := max(len(strconv.Itoa(max(len(dv.base.Lines), len(dv.work)))), 3)
-	d := diffRows{s: s, dv: dv, p: p, pal: codePaletteOf(p), dc: diffColorsOf(p), w: max(v.body.W, 20), gw: gw}
+	d := diffRows{s: s, dv: dv, p: p, pal: codePaletteOf(p), dc: diffColorsOf(p), w: max(v.body.W, 20), gw: gw, accepted: s.acceptedLines(dv)}
 	side := s.sideBySideAt(v.body.W)
 	out := make([]string, 0, end-top)
 	for i, r := range rows[top:end] {

@@ -32,8 +32,11 @@ type agentState struct {
 	others    map[agent.Kind]hookStatus // the same for the other agents (agent.Adapters)
 	selected  string                    // the session Files follows ("": none)
 	sentTo    string                    // the session Send to Agent last typed into
-	narrow    bool                      // Files and Changed Files show only its files
-	touched   touches                   // what its files are to the tree (refreshTouches)
+	// accepted is the changes marked reviewed in each session's review of
+	// a file (session, NUL, diff path), by hunkKey (agentreview.go).
+	accepted map[string]map[string]bool
+	narrow   bool    // Files and Changed Files show only its files
+	touched  touches // what its files are to the tree (refreshTouches)
 
 	clock    time.Time // now, for how long sessions have waited (a tick old)
 	listing  bool      // a listing of sessions is being made

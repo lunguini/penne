@@ -815,6 +815,7 @@ func TestDesignReviewSnapshots(t *testing.T) {
 			return d.State()
 		}},
 		{"commit", commitSnapshot},
+		{"agent-review", agentReviewSnapshot},
 		{"blame", blameSnapshot},
 		{"merge", mergeSnapshot},
 		{"welcome", func(t *testing.T) *State {

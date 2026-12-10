@@ -63,12 +63,15 @@ type changeList struct {
 	// against is the revision listed against instead of HEAD ("": the
 	// workspace's own changes): a branch compared with the current one.
 	against string
-	loaded  bool // set holds a listing (kept while a refresh runs)
-	err     error
-	set     vcs.ChangeSet
-	rows    []changeRow
-	sel     int
-	scroll  glide
+	// agent is the session an Agents row opened the list for ("": none),
+	// whatever session filters: its diffs review its changes.
+	agent  string
+	loaded bool // set holds a listing (kept while a refresh runs)
+	err    error
+	set    vcs.ChangeSet
+	rows   []changeRow
+	sel    int
+	scroll glide
 	// symbols are the paths each file's change touches, by row path.
 	// configSymbols adds values for config files.
 	symbols        map[string][]semdiff.Symbol
@@ -112,19 +115,19 @@ func (s *State) rootAbs() string {
 
 // openChanges shows the changes in dir's working tree (session's, when
 // given), listing them afresh.
-func (s *State) openChanges(dir, session string, fx flatte.Effects[State]) {
+func (s *State) openChanges(dir, session string, fx flatte.Effects[State]) *changeList {
 	if abs, err := filepath.Abs(dir); err == nil {
 		dir = abs
 	}
 	if dir == "." || dir == s.root {
 		dir = s.rootAbs()
 	}
-	s.showChangeList(changeList{dir: dir, session: session}, fx)
+	return s.showChangeList(changeList{dir: dir, session: session}, fx)
 }
 
 // showChangeList opens the changes tab of a list like want (its own, if
 // open), listing it afresh.
-func (s *State) showChangeList(want changeList, fx flatte.Effects[State]) {
+func (s *State) showChangeList(want changeList, fx flatte.Effects[State]) *changeList {
 	key := want.key()
 	cl, ok := s.changes[key]
 	if !ok {
@@ -133,6 +136,7 @@ func (s *State) showChangeList(want changeList, fx flatte.Effects[State]) {
 	}
 	s.loadChanges(cl, fx)
 	s.openTab(changesTab(key), true, fx)
+	return cl
 }
 
 // key is cl's key in State.changes (and its tab's).
@@ -261,6 +265,9 @@ func (s *State) openChange(cl *changeList, i int, fx flatte.Effects[State]) {
 	}
 	cl.sel = i
 	s.openDiff(cl.rows[i].path, cl.set.Base, true, fx)
+	if dv := s.diffs[diffKey(cl.rows[i].path, cl.set.Base)]; dv != nil && cl.agent != "" {
+		dv.review = cl.agent
+	}
 }
 
 // changesClick handles a press on the page: Refresh, or a file.
@@ -272,6 +279,12 @@ func (s *State) changesClick(target string, fx flatte.Effects[State]) bool {
 	if target == idChangesRefresh {
 		s.loadChanges(cl, fx)
 		s.focus.Select(int(PaneEditor))
+		return true
+	}
+	if target == idChangesCleanup {
+		if s.cleanupOffer(cl) {
+			s.confirmCleanup(cl, fx)
+		}
 		return true
 	}
 	if s.changeSymbolMoreClick(cl, target, fx) {
@@ -300,10 +313,11 @@ func (s *State) agentChangesClick(target string, fx flatte.Effects[State]) bool 
 	}
 	id, top, _ := strings.Cut(id, "\x00")
 	if sess, ok := s.agents.sessions[id]; ok && top != "" {
+		filter := id
 		if !sess.Detailed() {
-			id = "" // all of the folder's
+			filter = "" // all of the folder's
 		}
-		s.openChanges(top, id, fx)
+		s.openChanges(top, filter, fx).agent = id
 	}
 	return true
 }
@@ -427,10 +441,13 @@ func (s *State) changesPageAt(v paneView, cl *changeList, g bool, p *theme.Palet
 	if g {
 		refresh.H = layout.ControlSize()
 	}
-	head := layout.Row{NodeBase: layout.NodeBase{H: h, PadLeft: 2, PadRight: 1, Gap: 1}, Align: layout.AlignCenter, Children: []layout.Node{
-		layout.Label{NodeBase: layout.NodeBase{W: layout.Grow(1)}, Text: changesSummary(cl), Style: subtle, Truncate: true},
-		refresh,
-	}}
+	headKids := []layout.Node{layout.Label{NodeBase: layout.NodeBase{W: layout.Grow(1)}, Text: changesSummary(cl), Style: subtle, Truncate: true}}
+	if s.cleanupOffer(cl) {
+		cleanup := refresh
+		cleanup.ID, cleanup.Label, cleanup.Tooltip = v.id(idChangesCleanup), "Clean Up Worktree…", "The session has finished: remove its worktree (its branch stays)"
+		headKids = append(headKids, cleanup)
+	}
+	head := layout.Row{NodeBase: layout.NodeBase{H: h, PadLeft: 2, PadRight: 1, Gap: 1}, Align: layout.AlignCenter, Children: append(headKids, refresh)}
 	dc := diffColorsOf(p)
 	focused := v.focused()
 	var rows []layout.Node

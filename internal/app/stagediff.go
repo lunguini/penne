@@ -97,7 +97,12 @@ func (dv *diffView) hunkLines(r diff.Row) (as, bs []int) {
 		return false
 	})
 	from, to := diff.Hunk(dv.ops, at)
-	for _, op := range dv.ops[from:to] {
+	return opLines(dv.ops[from:to])
+}
+
+// opLines are the lines ops delete (left) and insert (right).
+func opLines(ops []diff.Op) (as, bs []int) {
+	for _, op := range ops {
 		for i := op.A0; i < op.A1 && op.Kind == diff.Delete; i++ {
 			as = append(as, i)
 		}
@@ -109,10 +114,11 @@ func (dv *diffView) hunkLines(r diff.Row) (as, bs []int) {
 }
 
 // stageClick picks the line under a press at y (from the body's top) in a
-// staging diff; clicks is 2 for its whole change. False when dv stages
-// nothing, so the press goes to the diff's own handling.
+// staging diff, clicks 2 for its whole change; in an agent's review, its
+// whole change. False when dv picks nothing, so the press goes to the
+// diff's own handling.
 func (s *State) stageClick(dv *diffView, y float64, clicks int) bool {
-	if !dv.staging() || !dv.computed {
+	if !dv.staging() && !dv.reviewing() || !dv.computed {
 		return false
 	}
 	rows := s.diffRows(dv)
@@ -122,7 +128,7 @@ func (s *State) stageClick(dv *diffView, y float64, clicks int) bool {
 	}
 	switch rows[i].Kind {
 	case diff.Removed, diff.Added, diff.Changed:
-		dv.pickRow(rows[i], clicks == 2)
+		dv.pickRow(rows[i], clicks == 2 || dv.reviewing()) // a review picks whole changes
 		return true
 	}
 	return false
@@ -138,32 +144,42 @@ func (s *State) stageBarAt(v paneView, dv *diffView, g bool) layout.Node {
 	if dv.rev == stagedRev {
 		verb = "Unstage"
 	}
+	n := dv.pickCount()
+	text := "Click changed lines to pick them, double-click a whole change"
+	var buttons []pickButton
+	if n > 0 {
+		text = strconv.Itoa(n) + " " + pluralWord(n, "line", "lines") + " picked"
+		buttons = append(buttons, pickButton{id: idStageClear, label: "Clear", tip: "Unpick every line"})
+	}
+	buttons = append(buttons,
+		pickButton{id: idStageLines, label: verb + " Lines", tip: verb + " the picked lines", disabled: n == 0},
+		pickButton{id: idStageFile, label: verb + " File", tip: verb + " every change to this file"},
+	)
+	return pickBar(v, idStageBar, text, buttons, g)
+}
+
+// pickButton is a button of a pick bar.
+type pickButton struct {
+	id, label, tip string
+	disabled       bool
+}
+
+// pickBar is a strip under a diff's bar for its picked lines (staging,
+// an agent's review): what is picked or what a click does, then buttons.
+func pickBar(v paneView, id, text string, buttons []pickButton, g bool) layout.Node {
 	h := layout.Fixed(1)
 	if g {
 		h = layout.BarSize()
 	}
-	n := dv.pickCount()
-	text := "Click changed lines to pick them, double-click a whole change"
-	if n > 0 {
-		text = strconv.Itoa(n) + " " + pluralWord(n, "line", "lines") + " picked"
-	}
-	button := func(id, label, tip string, disabled bool) layout.Node {
-		b := diffBarTextButton(v.id(id), diffBarAction{id: id, label: label, tip: tip}, g)
-		bt := b.(layout.Button)
-		bt.Disabled = disabled
-		return bt
-	}
 	kids := []layout.Node{
 		layout.Label{NodeBase: layout.NodeBase{W: layout.Grow(1)}, Text: text, Style: subtle, Truncate: true},
 	}
-	if n > 0 {
-		kids = append(kids, button(idStageClear, "Clear", "Unpick every line", false))
+	for _, b := range buttons {
+		bt := diffBarTextButton(v.id(b.id), diffBarAction{id: b.id, label: b.label, tip: b.tip}, g).(layout.Button)
+		bt.Disabled = b.disabled
+		kids = append(kids, bt)
 	}
-	kids = append(kids,
-		button(idStageLines, verb+" Lines", verb+" the picked lines", n == 0),
-		button(idStageFile, verb+" File", verb+" every change to this file", false),
-	)
-	return layout.Row{NodeBase: layout.NodeBase{ID: v.id(idStageBar), H: h, PadLeft: 1, PadRight: 1, Gap: 1}, Align: layout.AlignCenter, Children: kids}
+	return layout.Row{NodeBase: layout.NodeBase{ID: v.id(id), H: h, PadLeft: 1, PadRight: 1, Gap: 1}, Align: layout.AlignCenter, Children: kids}
 }
 
 // stageBarClick runs a staging bar button.

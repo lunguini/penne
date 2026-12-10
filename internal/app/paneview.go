@@ -240,6 +240,9 @@ func (v paneView) editorPane(g bool, p *theme.Palette) layout.Node {
 			if bar := s.stageBarAt(v, dv, g); bar != nil {
 				kids = append(kids, bar, hrule(g))
 			}
+			if bar := s.reviewBarAt(v, dv, g); bar != nil {
+				kids = append(kids, bar, hrule(g))
+			}
 			if overview := v.diffOverview(dv, g, p); overview != nil {
 				kids = append(kids, overview, hrule(g))
 			}

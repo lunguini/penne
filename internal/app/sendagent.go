@@ -231,16 +231,16 @@ func (s *State) codeRef() (agentRef, bool) {
 }
 
 // sendToAgent types ref into sess's terminal, showing it (a hidden one
-// comes back, a zmx session is attached). It reports whether it typed.
-func (s *State) sendToAgent(sess *agent.Session, ref agentRef, fx flatte.Effects[State]) bool {
+// comes back, a zmx session is attached).
+func (s *State) sendToAgent(sess *agent.Session, ref agentRef, fx flatte.Effects[State]) {
 	if sess.State == agent.NeedsPermission {
 		s.notice = "“" + sessionTitle(sess) + "” is asking for permission: answer it first (a key there answers it)"
-		return false
+		return
 	}
 	s.showSession(sess, fx)
 	tm := s.terminalOf(sess)
 	if tm == nil || tm.exited || s.terminalHidden(tm) {
-		return false // showSession said why
+		return // showSession said why
 	}
 	cwd := sess.Cwd
 	if cwd == "" {
@@ -249,5 +249,4 @@ func (s *State) sendToAgent(sess *agent.Session, ref agentRef, fx flatte.Effects
 	tm.back, tm.sel = 0, term.Span{}
 	tm.screen.Paste(ref.text(sess.Agent, cwd, tm.screen.BracketedPaste()))
 	s.agents.sentTo = sess.ID
-	return true
 }

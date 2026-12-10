@@ -2,6 +2,7 @@ package agent
 
 import (
 	"context"
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -47,4 +48,24 @@ func TestNewWorktreeBesideTheRepo(t *testing.T) {
 	if _, _, err := NewWorktree(ctx, t.TempDir()); err == nil {
 		t.Fatal("a worktree outside a repository")
 	}
+
+	// Removing: refused with uncommitted work (an untracked file too) and
+	// for the main working tree; once committed, the folder goes and the
+	// branch stays.
+	os.WriteFile(filepath.Join(path, "new.txt"), []byte("work"), 0o644)
+	if err := RemoveWorktree(ctx, path); !errors.Is(err, ErrUncommitted) {
+		t.Fatalf("remove with an untracked file: %v", err)
+	}
+	if err := RemoveWorktree(ctx, repo); err == nil || errors.Is(err, ErrUncommitted) {
+		t.Fatalf("removed the main working tree: %v", err)
+	}
+	run(path, "add", ".")
+	run(path, "commit", "-q", "-m", "work")
+	if err := RemoveWorktree(ctx, path); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(path); !os.IsNotExist(err) {
+		t.Fatalf("worktree folder still there: %v", err)
+	}
+	run(repo, "rev-parse", "--verify", "--quiet", "refs/heads/penne/session-1")
 }

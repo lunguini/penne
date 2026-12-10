@@ -32,6 +32,10 @@ type prompt struct {
 	name  buffer.Pos // Rename: where the name to rename starts
 	old   string
 	query flatui.TextField
+	// comment is, for a comment on an agent's changes, where they are
+	// (nil: Rename); session is the agent session it is typed to.
+	comment *agentRef
+	session string
 }
 
 // openRename asks for a new name for the name at the caret, which the
@@ -90,6 +94,10 @@ func (s *State) promptMouse(m flatte.MouseEvent, fx flatte.Effects[State]) {
 func (s *State) promptAccept(fx flatte.Effects[State]) {
 	p := s.prompt
 	s.closePrompt()
+	if p.comment != nil {
+		s.sendComment(p, fx)
+		return
+	}
 	s.renameTo(p, fx)
 }
 
@@ -163,6 +171,12 @@ func isName(s string) bool {
 
 // promptHint is what the prompt says under its field: what is renamed.
 func (s *State) promptHint() string {
+	if s.prompt.comment != nil {
+		if sess := s.agents.sessions[s.prompt.session]; sess != nil {
+			return "Enter types it into “" + sessionTitle(sess) + "”'s terminal, without sending it"
+		}
+		return ""
+	}
 	f := s.files[s.prompt.path]
 	if f == nil || !f.ready() || s.prompt.name.Line >= f.doc.Lines() {
 		return ""
@@ -175,6 +189,9 @@ func (s *State) promptHint() string {
 func (s *State) promptPanel(frameW int, g bool) layout.Node {
 	in := s.prompt.query.Layout(idPromptField, true)
 	in.Placeholder = "New name"
+	if s.prompt.comment != nil {
+		in.Placeholder = "Comment on the picked changes"
+	}
 	return kit.Popover{ID: idPromptPanel, Anchor: idPromptAnchor, Width: panelWidth(frameW, g, promptColumns, promptPoints), Field: in, Footer: s.promptHint()}.Layout()
 }
 

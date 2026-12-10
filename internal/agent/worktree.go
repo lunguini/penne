@@ -2,6 +2,7 @@ package agent
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -38,6 +39,41 @@ func NewWorktree(ctx context.Context, dir string) (path, branch string, err erro
 		return path, branch, nil
 	}
 	return "", "", fmt.Errorf("no free session name in %s", base)
+}
+
+// ErrUncommitted is a worktree holding changes no commit has (untracked
+// files too): removing it would lose them.
+var ErrUncommitted = errors.New("it has uncommitted changes")
+
+// RemoveWorktree removes the linked worktree that holds dir: its folder
+// goes, its branch and commits stay. It refuses the main working tree,
+// and a worktree with uncommitted changes (ErrUncommitted); git's own
+// remove, without --force, refuses those again.
+func RemoveWorktree(ctx context.Context, dir string) error {
+	top, err := git(ctx, dir, "rev-parse", "--show-toplevel")
+	if err != nil {
+		return fmt.Errorf("not in a git repository: %w", err)
+	}
+	own, err := git(ctx, top, "rev-parse", "--path-format=absolute", "--git-dir")
+	if err != nil {
+		return err
+	}
+	common, err := git(ctx, top, "rev-parse", "--path-format=absolute", "--git-common-dir")
+	if err != nil {
+		return err
+	}
+	if filepath.Clean(own) == filepath.Clean(common) {
+		return errors.New("it is the repository's main working tree, not an agent's worktree")
+	}
+	dirty, err := git(ctx, top, "status", "--porcelain", "--untracked-files=all")
+	if err != nil {
+		return err
+	}
+	if dirty != "" {
+		return ErrUncommitted
+	}
+	_, err = git(ctx, filepath.Dir(common), "worktree", "remove", top)
+	return err
 }
 
 // git runs git in dir and returns its trimmed output; a failure carries

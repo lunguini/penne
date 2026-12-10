@@ -16,12 +16,13 @@ import (
 // diffRows draws a diff view's rows, one line of text each: w cells wide,
 // line numbers gw digits.
 type diffRows struct {
-	s     *State
-	dv    *diffView
-	p     *theme.Palette
-	pal   codePalette
-	dc    diffColors
-	w, gw int
+	s        *State
+	dv       *diffView
+	p        *theme.Palette
+	pal      codePalette
+	dc       diffColors
+	w, gw    int
+	accepted [2]map[int]bool // an agent review's accepted lines, left and right (agentreview.go)
 }
 
 // note is a note row (at index at of the rows), underlined while hovered
@@ -138,8 +139,16 @@ func (dc diffColors) unified(r diff.Row) (bg color.Color, sign string, i int, ri
 }
 
 // pickMark is the cell before a line's number: a bar on a changed line
-// picked to stage or unstage (stagediff.go), else a space.
+// picked to stage, unstage or review (stagediff.go), a check on one an
+// agent review accepted, else a space.
 func (d diffRows) pickMark(right bool, i int, bg color.Color) string {
+	side := 0
+	if right {
+		side = 1
+	}
+	if !d.dv.picked(right, i) && d.accepted[side][i] {
+		return d.gutter(bg).Foreground(d.p.Success).Render("✓")
+	}
 	if !d.dv.picked(right, i) {
 		return d.gutter(bg).Render(" ")
 	}

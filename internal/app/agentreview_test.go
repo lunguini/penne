@@ -1,0 +1,191 @@
+package app
+
+import (
+	"context"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/lunguini/flatte"
+	"github.com/lunguini/flatte/flatest"
+
+	"github.com/lunguini/penne/internal/agent"
+)
+
+const reviewBefore = "one\ntwo\nthree\nfour\nfive\nsix\nseven\neight\nnine\nten\n"
+
+// reviewing opens, as an Agents row's Review Changes does, session a's
+// review of a.txt, where the session changed lines 2 and 8.
+func reviewing(t *testing.T, open ...string) (*flatest.Driver[State], string, *diffView) {
+	t.Helper()
+	after := strings.Replace(strings.Replace(reviewBefore, "two", "TWO", 1), "eight", "EIGHT", 1)
+	root := gitWorkspace(t, map[string]string{"a.txt": reviewBefore}, map[string]string{"a.txt": after})
+	d := launch(t, root)
+	d.Resize(160, 50)
+	s := d.State()
+	s.agents.sessions["a"] = &agent.Session{ID: "a", State: agent.Working, Reported: true, Files: []string{filepath.Join(root, "a.txt")}, Cwd: root, Goal: "Shout"}
+	for _, p := range open {
+		selectPath(t, d, p)
+		d.Send(key(flatte.KeyEnter))
+		d.Settle()
+	}
+	d.Send(flatte.MenuEvent{ID: actReviewAgent + actSep + "a\x00" + root})
+	waitFor(t, d, "the session's changes", func(s *State) bool { cl := s.shownChanges(); return cl != nil && cl.loaded && len(cl.rows) == 1 })
+	d.Send(key(flatte.KeyEnter))
+	waitFor(t, d, "the review diff", func(s *State) bool { dv := s.shownDiff(); return dv != nil && dv.computed && dv.reviewing() })
+	d.Frame()
+	return d, root, s.shownDiff()
+}
+
+// A click picks a whole change; Reject takes only that one back out of the
+// file on disk, and the diff follows.
+func TestReviewRejectHunk(t *testing.T) {
+	t.Parallel()
+	d, root, dv := reviewing(t)
+	if !strings.Contains(frameText(d.Frame()), "0 of 2 accepted") {
+		t.Fatalf("no review strip:\n%s", frameText(d.Frame()))
+	}
+	clickText(t, d, "TWO", 0, 0, flatte.MouseLeft, 1)
+	if dv.pickCount() != 2 || !strings.Contains(frameText(d.Frame()), "1 change picked") {
+		t.Fatalf("picked %d lines:\n%s", dv.pickCount(), frameText(d.Frame()))
+	}
+	clickText(t, d, "Reject", 0, 0, flatte.MouseLeft, 1)
+	want := strings.Replace(reviewBefore, "eight", "EIGHT", 1)
+	waitFor(t, d, "the change rejected on disk", func(*State) bool { b, _ := os.ReadFile(filepath.Join(root, "a.txt")); return string(b) == want })
+	waitFor(t, d, "the diff to follow", func(s *State) bool {
+		dv := s.shownDiff()
+		return dv != nil && dv.computed && dv.reviewing() && len(dv.hunks()) == 1
+	})
+}
+
+// With the file open, Reject edits its buffer (one undo step) and saves
+// it, as it had no unsaved edits.
+func TestReviewRejectInOpenBuffer(t *testing.T) {
+	t.Parallel()
+	d, root, _ := reviewing(t, "a.txt")
+	f := d.State().files["a.txt"]
+	if f == nil || !f.ready() {
+		t.Fatal("a.txt is not open")
+	}
+	clickText(t, d, "EIGHT", 0, 0, flatte.MouseLeft, 1)
+	clickText(t, d, "Reject", 0, 0, flatte.MouseLeft, 1)
+	want := strings.Replace(reviewBefore, "two", "TWO", 1)
+	if got := f.doc.Text().String() + "\n"; got != want {
+		t.Fatalf("buffer %q", got)
+	}
+	waitFor(t, d, "the buffer saved", func(*State) bool { b, _ := os.ReadFile(filepath.Join(root, "a.txt")); return string(b) == want })
+	d.State().viewForFile(f).Undo()
+	if !strings.Contains(f.doc.Text().String(), "EIGHT") {
+		t.Fatal("the rejection is not one undo step")
+	}
+}
+
+// Accept marks the picked change reviewed (a check in the gutter, the
+// count); Accept All takes the rest; nothing on disk changes.
+func TestReviewAccept(t *testing.T) {
+	t.Parallel()
+	d, root, dv := reviewing(t)
+	clickText(t, d, "EIGHT", 0, 0, flatte.MouseLeft, 1)
+	clickText(t, d, "Accept", 0, 0, flatte.MouseLeft, 1)
+	frame := frameText(d.Frame())
+	if dv.pickCount() != 0 || !strings.Contains(frame, "1 of 2 accepted") || !strings.Contains(frame, "✓") {
+		t.Fatalf("after Accept:\n%s", frame)
+	}
+	clickText(t, d, "Accept All", 0, 0, flatte.MouseLeft, 1)
+	if !strings.Contains(frameText(d.Frame()), "2 of 2 accepted") {
+		t.Fatalf("after Accept All:\n%s", frameText(d.Frame()))
+	}
+	if got := readFile(t, root, "a.txt"); !strings.Contains(got, "TWO") || !strings.Contains(got, "EIGHT") {
+		t.Fatalf("accepting changed the file: %q", got)
+	}
+}
+
+// Reject All asks first, then puts the file back as it was.
+func TestReviewRejectAll(t *testing.T) {
+	t.Parallel()
+	d, root, _ := reviewing(t)
+	clickText(t, d, "Reject All", 0, 0, flatte.MouseLeft, 1)
+	d.Answer(flatte.DialogResult{Button: 0})
+	waitFor(t, d, "the file put back", func(*State) bool { b, _ := os.ReadFile(filepath.Join(root, "a.txt")); return string(b) == reviewBefore })
+}
+
+// Comment types the picked change's place and the comment into the
+// session's terminal, without Enter.
+func TestReviewComment(t *testing.T) {
+	t.Parallel()
+	d, _, _ := reviewing(t)
+	s := d.State()
+	tm, q := withTerminal(t, d)
+	tm.id = 7
+	s.agents.sessions["a"].Terminal = "7"
+	s.activatePane(0)
+	s.focus.Select(int(PaneEditor))
+	d.Frame()
+	clickText(t, d, "EIGHT", 0, 0, flatte.MouseLeft, 1)
+	clickText(t, d, "Comment…", 0, 0, flatte.MouseLeft, 1)
+	if !s.prompt.open || s.prompt.comment == nil {
+		t.Fatal("no comment prompt")
+	}
+	typeText(d, "use a constant")
+	d.Send(key(flatte.KeyEnter))
+	if got := readQueue(q, "constant "); got != "@a.txt#L8 — use a constant " {
+		t.Fatalf("typed %q", got)
+	}
+}
+
+// A finished session's worktree is offered for removal; git's refusal
+// keeps uncommitted work, and once committed the folder goes, its branch
+// staying.
+func TestCleanUpWorktree(t *testing.T) {
+	t.Parallel()
+	root := gitWorkspace(t, map[string]string{"a.txt": "a\n"}, nil)
+	tree, branch, err := agent.NewWorktree(context.Background(), root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(tree, "b.txt"), []byte("b\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	d := launch(t, root)
+	d.Resize(160, 50)
+	s := d.State()
+	s.agents.sessions["w"] = &agent.Session{ID: "w", State: agent.Done, Cwd: tree}
+	d.Send(flatte.MenuEvent{ID: actReviewAgent + actSep + "w\x00" + tree})
+	waitFor(t, d, "the worktree's changes", func(s *State) bool { cl := s.shownChanges(); return cl != nil && cl.loaded })
+	clickText(t, d, "Clean Up Worktree", 0, 0, flatte.MouseLeft, 1)
+	d.Answer(flatte.DialogResult{Button: 0})
+	waitFor(t, d, "the refusal", func(s *State) bool { return strings.Contains(s.notice, "uncommitted changes") })
+	if _, err := os.Stat(filepath.Join(tree, "b.txt")); err != nil {
+		t.Fatal("uncommitted work lost")
+	}
+	git := exec.Command("git", "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-am", "x")
+	git.Dir = tree
+	if out, err := exec.Command("git", "-C", tree, "add", ".").CombinedOutput(); err != nil {
+		t.Fatalf("%v %s", err, out)
+	}
+	if out, err := git.CombinedOutput(); err != nil {
+		t.Fatalf("%v %s", err, out)
+	}
+	clickText(t, d, "Clean Up Worktree", 0, 0, flatte.MouseLeft, 1)
+	d.Answer(flatte.DialogResult{Button: 0})
+	waitFor(t, d, "the worktree removed", func(s *State) bool { return strings.Contains(s.notice, "Removed the worktree") })
+	if _, err := os.Stat(tree); !os.IsNotExist(err) {
+		t.Fatalf("worktree still there: %v", err)
+	}
+	if !strings.Contains(s.notice, branch+" kept") || s.shownChanges() != nil {
+		t.Fatalf("notice %q, list still shown: %v", s.notice, s.shownChanges() != nil)
+	}
+}
+
+// agentReviewSnapshot is the design snapshot's review: one change
+// accepted, the other picked.
+func agentReviewSnapshot(t *testing.T) *State {
+	t.Helper()
+	d, _, _ := reviewing(t)
+	clickText(t, d, "EIGHT", 0, 0, flatte.MouseLeft, 1)
+	clickText(t, d, "Accept", 0, 0, flatte.MouseLeft, 1)
+	clickText(t, d, "TWO", 0, 0, flatte.MouseLeft, 1)
+	return d.State()
+}
