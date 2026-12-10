@@ -248,7 +248,7 @@ func (s *State) recentRows() []layout.Node {
 			break
 		}
 		rows = append(rows, kit.ListRow{ID: onboardRecent + strconv.Itoa(i), Icon: workspaceIcon(info), Glyph: "▸", Title: info.Title(),
-			Detail: workspaceDetail(info), Tooltip: "Open " + workspaceDetail(info)}.Layout())
+			Detail: workspaceDetail(info), DetailKeepEnd: workspaceDetailEnd(info), Tooltip: "Open " + workspaceDetail(info)}.Layout())
 	}
 	return rows
 }

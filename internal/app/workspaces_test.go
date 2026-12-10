@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/lunguini/flatte"
+	"github.com/lunguini/flatte/flatui/layout"
 	"github.com/lunguini/flatte/flatest"
 
 	"github.com/lunguini/penne/internal/config"
@@ -428,5 +429,30 @@ func TestSwitchingAsksBeforeStoppingBusyShells(t *testing.T) {
 	d.Settle()
 	if s.rootAbs() != b || len(s.terms.list) != 0 {
 		t.Fatalf("Switch: root %q terminals %d", s.rootAbs(), len(s.terms.list))
+	}
+}
+
+// A workspace's folder cut short in the switcher keeps its own name at
+// the end; a named workspace has the folders mark.
+func TestWorkspaceSwitcherKeepsAPathsEnd(t *testing.T) {
+	t.Parallel()
+	dir := withState(t)
+	deep := filepath.Join(t.TempDir(), "a-rather-long-folder-name", "another-long-folder-in-the-way", "and-one-more-level-of-it", "proj")
+	if err := os.MkdirAll(deep, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	deep = realPath(deep)
+	if err := restore.Save(dir, deep, restore.Workspace{}); err != nil {
+		t.Fatal(err)
+	}
+	d := launch(t, restoreRoot(t, map[string]string{"a.txt": "a\n"}), stateAt(dir))
+	d.Send(flatte.MenuEvent{ID: mSwitchWorkspace})
+	d.Settle()
+	frame := frameText(d.Frame())
+	if !strings.Contains(frame, "…/proj") {
+		t.Fatalf("the cut path lost its folder's name:\n%s", frame)
+	}
+	if workspaceIcon(restore.Info{Name: "Both", Root: deep}) != layout.IconFolders {
+		t.Fatal("a named workspace is not marked with folders")
 	}
 }

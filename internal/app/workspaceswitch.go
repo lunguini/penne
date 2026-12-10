@@ -234,7 +234,7 @@ func (s *State) switcherPanel(frameW int) layout.Node {
 	for i := start; i < end; i++ {
 		info := choices[i]
 		row := kit.ListRow{ID: spaceRowPrefix + strconv.Itoa(i), Icon: workspaceIcon(info), Title: info.Title(), Detail: workspaceDetail(info),
-			Selected: i == sw.cursor, Active: true, Tooltip: workspaceTooltip(info)}
+			DetailKeepEnd: workspaceDetailEnd(info), Selected: i == sw.cursor, Active: true, Tooltip: workspaceTooltip(info)}
 		if !s.noFolder && info.ID == current {
 			row.Icon, row.Glyph = layout.IconCheck, "✓"
 		}

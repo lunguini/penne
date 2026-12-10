@@ -124,12 +124,12 @@ func keptWorkspaces(dir string) []restore.Info {
 }
 
 // workspaceIcon is a workspace's mark in lists: a folder's own is a
-// folder, a named one (or one of several folders) a shelf.
+// folder, a named one (or one of several folders) folders.
 func workspaceIcon(info restore.Info) layout.IconName {
 	if info.Name == "" && len(info.Folders) == 0 {
 		return layout.IconFolder
 	}
-	return layout.IconLibrary
+	return layout.IconFolders
 }
 
 // workspaceDetail is what a list says of a workspace beside its title:
@@ -147,6 +147,20 @@ func workspaceDetail(info restore.Info) string {
 		detail += " · " + filepath.Base(info.File)
 	}
 	return detail
+}
+
+// workspaceDetailEnd is how much of workspaceDetail a cut keeps at its
+// end: a path's last folder (and the file after it), so "~/Projects/…/penne"
+// still says which folder it is; a list of names is cut at its end.
+func workspaceDetailEnd(info restore.Info) int {
+	if len(info.Folders) > 0 {
+		return 0
+	}
+	end := len(filepath.Base(info.Root)) + 1 // with its separator
+	if info.File != "" {
+		end += len(" · " + filepath.Base(info.File))
+	}
+	return end
 }
 
 // openWorkspace opens a kept workspace (keeping the one open), from a
