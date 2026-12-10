@@ -15,7 +15,8 @@ const sessionVersion = 2
 // editor, unsaved drafts, the added projects) and, by root, what belongs
 // to one workspace (its terminals and where they sit, sizes, history).
 // Last is the root of the workspace saved most recently, which a launch
-// from the app (with no folder to open) opens.
+// from the app (with no folder to open) opens; Recent the roots saved, most
+// recent first (RecentRoots).
 type session struct {
 	Version    int                  `json:"version"`
 	Editor     editorState          `json:"editor"`
@@ -23,6 +24,16 @@ type session struct {
 	Projects   projectsState        `json:"projects"`
 	Workspaces map[string]Workspace `json:"workspaces,omitempty"`
 	Last       string               `json:"last,omitempty"`
+	Recent     []string             `json:"recent,omitempty"`
+}
+
+// recentKept is how many roots a session's Recent keeps.
+const recentKept = 10
+
+// touched is roots with root moved to the front, at most recentKept.
+func touched(roots []string, root string) []string {
+	out := append([]string{root}, slices.DeleteFunc(slices.Clone(roots), func(r string) bool { return r == root })...)
+	return out[:min(len(out), recentKept)]
 }
 
 // editorState is the editor panes with their file tabs only. Paths are

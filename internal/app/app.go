@@ -104,7 +104,8 @@ type State struct {
 	// reopen). Nothing is scanned, watched or kept until one opens; root is
 	// only where dialogs and terminals start.
 	noFolder     bool
-	scanRunning  bool // a workspace tree scan is in flight, including manual refresh
+	onboard      onboarding // the welcome screen, and the recent projects
+	scanRunning  bool       // a workspace tree scan is in flight, including manual refresh
 	scanErr      error
 	tree         flatui.Tree
 	treeSource   []flatui.TreeNode // canonical Files data before agent narrowing
@@ -325,11 +326,10 @@ func App(s *State) flatte.App[State] {
 // Init starts the workspace scan, or with no folder open asks for one.
 func Init(s *State, fx flatte.Effects[State]) {
 	s.offerPreviousCrash(fx)
-	if s.noFolder {
-		s.askForFolder(fx)
-	} else {
+	if !s.noFolder {
 		s.scan(fx)
 	}
+	s.readWelcome(false, s.noFolder, fx) // with no folder, asks for one unless it welcomes
 	s.loadSettings(fx)
 	s.startAgents(fx)
 	s.watchDisk(fx)
@@ -829,6 +829,9 @@ func (s *State) key(k flatte.KeyEvent, fx flatte.Effects[State]) {
 		return
 	case overlayCommitHistory:
 		s.commitHistoryKey(k)
+		return
+	}
+	if s.onboardKey(k, fx) {
 		return
 	}
 	if s.is(k, mTerminalFocus) { // ⌃`: the terminal's own toggle, from any pane

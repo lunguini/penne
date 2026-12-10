@@ -40,6 +40,9 @@ type Settings struct {
 	Templates map[string]map[string]string `json:"templates,omitempty"`
 	// Linters is when each project linter runs.
 	Linters Linters `json:"linters,omitzero"`
+	// Welcomed is set once the first-launch welcome was dismissed: it
+	// shows again only from View ▸ Show Welcome.
+	Welcomed bool `json:"welcomed,omitempty"`
 }
 
 // Linters is when each project linter runs over the project: LintOnSave

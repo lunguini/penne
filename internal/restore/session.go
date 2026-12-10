@@ -76,6 +76,7 @@ func (c *Checkpoint) Save(dir, root string, w Workspace) error {
 		s.Editor, s.Projects, s.Drafts = toWrite.editor, toWrite.projects, toWrite.drafts
 		s.Workspaces[root] = toWrite.workspace
 		s.Last = root
+		s.Recent = touched(s.Recent, root)
 		if err := writeSession(dir, s); err != nil {
 			return err
 		}
@@ -98,6 +99,34 @@ func LastRoot(dir string) string {
 		return ""
 	}
 	return s.Last
+}
+
+// RecentRoots are the roots of the workspaces saved in dir's session, most
+// recent first; none when there is no session (or one it cannot read). A
+// session written before it kept them lists its last root, then the
+// others by name.
+func RecentRoots(dir string) []string {
+	data, err := os.ReadFile(SessionFile(dir))
+	if err != nil {
+		return nil
+	}
+	var s session
+	if json.Unmarshal(data, &s) != nil || s.Version != sessionVersion {
+		return nil
+	}
+	if len(s.Recent) > 0 {
+		return s.Recent
+	}
+	var out []string
+	if s.Last != "" {
+		out = append(out, s.Last)
+	}
+	for _, root := range slices.Sorted(maps.Keys(s.Workspaces)) {
+		if root != s.Last {
+			out = append(out, root)
+		}
+	}
+	return out[:min(len(out), recentKept)]
 }
 
 // Compare JSON values so omitted empty slices and maps survive a round trip.

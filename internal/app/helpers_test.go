@@ -109,7 +109,9 @@ func applyTestDeps(t testing.TB, s *State, options ...testOption) {
 	s.deps.moveToTrash = func(string, string) error { return errors.New("trash is disabled in tests") }
 	s.deps.lspServer = func(string) (lsp.Server, bool) { return lsp.Server{}, false } // no server unless a test brings one
 	s.deps.lspFind = func(string) (string, bool) { return "", false }
-	s.deps.lspInstalls = nil // no downloads unless a test brings a manager
+	s.deps.lspInstalls = nil                                // no downloads unless a test brings a manager
+	s.deps.findProgram = func(string) bool { return false } // no agent on PATH unless a test says so
+	s.deps.welcome = false                                  // no first-launch welcome unless a test asks (withWelcome)
 	for _, option := range options {
 		option(&s.deps)
 	}

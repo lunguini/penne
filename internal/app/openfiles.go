@@ -1,7 +1,6 @@
 package app
 
 import (
-	"context"
 	"os"
 	"path/filepath"
 
@@ -77,17 +76,4 @@ func (s *State) canLeave() bool {
 		return false
 	}
 	return len(s.dirtyFiles()) == 0 || s.keepState()
-}
-
-// askForFolder shows Open Folder for a launch with none to reopen, after
-// the launch's first events: a file the system asked Penne to open with
-// the launch (openFiles) opens its project instead.
-func (s *State) askForFolder(fx flatte.Effects[State]) {
-	flatte.Go(fx, "launch.askFolder",
-		func(context.Context) (struct{}, error) { return struct{}{}, nil },
-		func(s *State, _ struct{}, _ error) {
-			if s.noFolder {
-				s.openDialog(true, fx)
-			}
-		})
 }

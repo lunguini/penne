@@ -646,13 +646,19 @@ func (s *State) connectedPrograms() string {
 			names = append(names, ad.Program)
 		}
 	}
-	switch len(names) {
-	case 0:
+	if len(names) == 0 {
 		return "claude"
-	case 1:
-		return names[0]
 	}
-	return strings.Join(names[:len(names)-1], ", ") + " or " + names[len(names)-1]
+	return joinWords(names, "or")
+}
+
+// joinWords lists words as a sentence does, the last after conj: "a",
+// "a or b", "a, b and c".
+func joinWords(words []string, conj string) string {
+	if len(words) < 2 {
+		return strings.Join(words, "")
+	}
+	return strings.Join(words[:len(words)-1], ", ") + " " + conj + " " + words[len(words)-1]
 }
 
 // changesLink is a quiet, inline text action: a row has one strong line

@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"testing"
 )
 
@@ -462,5 +463,42 @@ func TestLastRootIsTheWorkspaceSavedLast(t *testing.T) {
 	}
 	if got := LastRoot(dir); got != "" {
 		t.Fatalf("LastRoot of a damaged session = %q, want empty", got)
+	}
+}
+
+func TestRecentRootsMostRecentFirst(t *testing.T) {
+	t.Parallel()
+	dir, a, b := t.TempDir(), realDir(t), realDir(t)
+	if got := RecentRoots(dir); got != nil {
+		t.Fatalf("no session: %q", got)
+	}
+	var c Checkpoint
+	for _, root := range []string{a, b, a} {
+		if err := c.Save(dir, root, Workspace{}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got := RecentRoots(dir); !slices.Equal(got, []string{a, b}) {
+		t.Fatalf("RecentRoots = %q, want %q", got, []string{a, b})
+	}
+	roots := []string{}
+	for range recentKept + 2 {
+		roots = touched(roots, realDir(t))
+	}
+	if len(roots) != recentKept {
+		t.Fatalf("kept %d roots, want %d", len(roots), recentKept)
+	}
+}
+
+// A session from before Recent lists its last root first, then the others.
+func TestRecentRootsOfAnOlderSession(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	s := session{Version: sessionVersion, Last: "/b", Workspaces: map[string]Workspace{"/c": {}, "/a": {}, "/b": {}}}
+	if err := writeSession(dir, s); err != nil {
+		t.Fatal(err)
+	}
+	if got := RecentRoots(dir); !slices.Equal(got, []string{"/b", "/a", "/c"}) {
+		t.Fatalf("RecentRoots = %q", got)
 	}
 }

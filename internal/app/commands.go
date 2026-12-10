@@ -77,6 +77,7 @@ const (
 	mRunLinters           = "view.runLinters"
 	mToggleTerm           = "view.terminal"
 	mResetToolLayout      = "view.resetToolLayout"
+	mShowWelcome          = "view.welcome"
 	mTerminalFocus        = "view.terminalFocus"
 	mLanguage             = "view.language"
 	mSoftWrap             = "view.softWrap"
@@ -250,6 +251,7 @@ var commands = []command{
 	{id: mSplitDown, label: "Split Down", keys: []string{`cmd+shift+\`, `alt+\`, `ctrl+shift+\`}},
 	{id: mSplitLeft, label: "Split Left"},
 	{id: mSplitUp, label: "Split Up"},
+	{id: mShowWelcome, label: "Show Welcome"},
 
 	{id: mChangedFiles, label: "Changed Files", keys: []string{"cmd+alt+shift+d", "alt+c", "ctrl+alt+shift+d"}},
 	{id: mShowChanges, label: "Show Changes", keys: []string{"cmd+d", "alt+d", "ctrl+d"}},

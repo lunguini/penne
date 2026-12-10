@@ -730,6 +730,13 @@ func TestDesignReviewSnapshots(t *testing.T) {
 		{"commit", commitSnapshot},
 		{"blame", blameSnapshot},
 		{"merge", mergeSnapshot},
+		{"welcome", func(t *testing.T) *State {
+			s := testScannedState(t, copyFixture(t), "README.md")
+			s.onboard.recent = []string{"/Users/me/Projects/penne", "/Users/me/Projects/flatte"}
+			s.onboard.agents = []agent.Kind{agent.Claude, agent.Codex}
+			s.showWelcome()
+			return s
+		}},
 	}
 	for _, surface := range surfaces {
 		for theme, th := range map[string]window.Theme{"dark": window.Dark(), "light": window.Light()} {

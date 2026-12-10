@@ -186,6 +186,8 @@ func (v paneView) editorPane(g bool, p *theme.Palette) layout.Node {
 	s, f := v.state, v.file
 	var content layout.Node
 	switch {
+	case s.welcomeShownIn(v.index):
+		content = s.onboardingPage(g, v.body.W)
 	case f.path == "":
 		content = s.welcomeAt(g, v.body.W)
 	case v.settingsShown():

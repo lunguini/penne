@@ -469,7 +469,7 @@ func (s *State) treePane(frameW int, g bool) layout.Node {
 	switch {
 	case s.noFolder:
 		open := layout.Button{NodeBase: layout.NodeBase{ID: welcomePrefix + mOpenFolder}, Label: "Open a folder", Default: true}
-		rows = []layout.Node{emptyState("No folder open", "Open a folder to see its files.", true, open)}
+		rows = append([]layout.Node{emptyState("No folder open", "Open a folder to see its files.", true, open)}, s.recentRows()...)
 	case s.scanning:
 		rows = []layout.Node{note("Scanning…")}
 	case s.scanErr != nil:
