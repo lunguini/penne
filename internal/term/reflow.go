@@ -136,7 +136,7 @@ func (s *Screen) Resize(cols, rows int, track ...Pos) Reflow {
 				putPosition(oldLine, x, line, col)
 			}
 		}
-		if oldHard[oldFirst+last] {
+		if oldHard.has(oldFirst + last) {
 			outHard[line] = true
 		}
 		first = last + 1
@@ -188,10 +188,10 @@ func (s *Screen) Resize(cols, rows int, track ...Pos) Reflow {
 	s.emu.Resize(cols, rows)
 	s.firstLine = firstLine
 	s.reflowCommands(result)
-	s.hardBreaks = make(map[int]bool, len(outHard))
+	s.hardBreaks.reset()
 	for line := range outHard {
 		if line >= firstLine {
-			s.hardBreaks[line] = true
+			s.hardBreaks.add(line)
 		}
 	}
 	for y := range rows {

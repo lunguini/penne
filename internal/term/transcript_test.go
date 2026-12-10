@@ -2,6 +2,7 @@ package term
 
 import (
 	"context"
+	"fmt"
 	"image/color"
 	"regexp"
 	"slices"
@@ -133,5 +134,21 @@ func TestRenderPaintedDrawsLaterPaintsOver(t *testing.T) {
 	}
 	if s.RenderPainted(0, []Paint{{Span: Span{From: Pos{9, 0}, To: Pos{9, 1}}, Bg: red}}) != s.Render() {
 		t.Fatal("a paint out of the history changed the render")
+	}
+}
+
+// BenchmarkTranscript is taking a full scrollback's transcript, as the
+// find bar does every 250 ms while output flows.
+func BenchmarkTranscript(b *testing.B) {
+	s := NewScreen(80, 24, NewQueue())
+	defer s.Close()
+	var out strings.Builder
+	for i := range 12_000 {
+		fmt.Fprintf(&out, "line %d\r\n", i)
+	}
+	s.Feed([]byte(out.String()))
+	b.ReportAllocs()
+	for b.Loop() {
+		_ = s.Transcript()
 	}
 }

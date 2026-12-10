@@ -62,7 +62,7 @@ func (s *Screen) wrapped(p Pos) (first, last int) {
 }
 
 func (s *Screen) softWrappedLine(line int) bool {
-	if s.hardBreaks[line] || !s.HasLine(Pos{Line: line}) || !s.HasLine(Pos{Line: line + 1}) {
+	if s.hardBreaks.has(line) || !s.HasLine(Pos{Line: line}) || !s.HasLine(Pos{Line: line + 1}) {
 		return false
 	}
 	return runsOn(s.lineAt(line), s.lineAt(line+1), s.emu.Width())

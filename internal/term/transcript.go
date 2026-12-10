@@ -16,18 +16,15 @@ type Transcript struct {
 	first int // the history line of rows[0]
 	width int
 	rows  []uv.Line
-	hard  map[int]bool // rows ended by a newline
+	hard  lineSet // rows ended by a newline
 }
 
 // Transcript takes the history's rows now.
 func (s *Screen) Transcript() Transcript {
 	n, h := s.Scrollback(), s.emu.Height()
-	t := Transcript{first: s.firstLine, width: s.emu.Width(), rows: make([]uv.Line, 0, n+h), hard: make(map[int]bool, len(s.hardBreaks))}
+	t := Transcript{first: s.firstLine, width: s.emu.Width(), rows: make([]uv.Line, 0, n+h), hard: s.hardBreaks.clone()}
 	for i := range n + h {
 		t.rows = append(t.rows, s.lineAt(s.firstLine+i))
-	}
-	for line := range s.hardBreaks {
-		t.hard[line] = true
 	}
 	return t
 }
@@ -51,7 +48,7 @@ func (t Transcript) Lines(ctx context.Context) (TranscriptText, error) {
 		}
 		first := t.first + i
 		last := first
-		for last+1 < t.first+len(t.rows) && !t.hard[last] && runsOn(t.row(last), t.row(last+1), t.width) {
+		for last+1 < t.first+len(t.rows) && !t.hard.has(last) && runsOn(t.row(last), t.row(last+1), t.width) {
 			last++
 		}
 		text, _, _ := cellText(t.row, first, last, Pos{Line: -1})

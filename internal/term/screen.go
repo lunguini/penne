@@ -43,16 +43,16 @@ type Screen struct {
 
 	firstLine    int // position of the oldest retained line
 	historyReset bool
-	rang         bool         // a bell since Rang last asked
-	hardBreaks   map[int]bool // rows ended by a newline, keyed by history line
-	commands     []Command    // shell-integration marks (marks.go), oldest first
+	rang         bool      // a bell since Rang last asked
+	hardBreaks   lineSet   // rows ended by a newline, by history line
+	commands     []Command // shell-integration marks (marks.go), oldest first
 }
 
 const maxPaletteQueries = 256
 
 // NewScreen returns a cols×rows screen whose input bytes go to out.
 func NewScreen(cols, rows int, out *Queue) *Screen {
-	s := &Screen{emu: vt.NewEmulator(max(cols, 1), max(rows, 1)), out: out, modes: map[ansi.Mode]bool{}, hardBreaks: map[int]bool{}, done: make(chan struct{})}
+	s := &Screen{emu: vt.NewEmulator(max(cols, 1), max(rows, 1)), out: out, modes: map[ansi.Mode]bool{}, done: make(chan struct{})}
 	s.emu.SetScrollbackSize(10_000)
 	s.emu.SetCallbacks(vt.Callbacks{
 		AltScreen: func(on bool) {
@@ -253,7 +253,7 @@ func (s *Screen) write(p []byte) {
 		}
 		cursor := s.emu.CursorPosition()
 		line := s.firstLine + s.emu.ScrollbackLen() + cursor.Y
-		s.hardBreaks[line] = true
+		s.hardBreaks.add(line)
 		_, _ = s.emu.Write(p[i : i+n])
 		start = i + n
 	}
@@ -279,16 +279,12 @@ func hardBreakLength(p []byte, i int) int {
 }
 
 func (s *Screen) pruneHardBreaks() {
-	for line := range s.hardBreaks {
-		if line < s.firstLine {
-			delete(s.hardBreaks, line)
-		}
-	}
+	s.hardBreaks.dropBelow(s.firstLine)
 }
 
 func (s *Screen) resetHistory() {
 	s.firstLine += s.Scrollback() + s.emu.Height()
-	clear(s.hardBreaks)
+	s.hardBreaks.reset()
 	s.historyReset = true
 }
 
