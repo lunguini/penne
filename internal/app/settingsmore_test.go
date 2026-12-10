@@ -676,6 +676,25 @@ func TestTerminalStartsWhereSet(t *testing.T) {
 	}
 }
 
+// A folder gone from disk (the shown file's, deleted meanwhile) starts
+// the shell in the project instead: a program cannot start in a missing
+// folder, and the error would name the shell, not the folder.
+func TestTerminalStartsInTheProjectWhenTheFolderIsGone(t *testing.T) {
+	t.Parallel()
+	runs, start := fakeStart(t)
+	d, root := editing(t, "docs/notes.md", start)
+	s := d.State()
+	s.settings.cfg.Terminal.StartIn = config.StartFileFolder
+	if err := os.RemoveAll(filepath.Join(root, "docs")); err != nil {
+		t.Fatal(err)
+	}
+	d.Send(flatte.MenuEvent{ID: mNewTerm})
+	d.Settle()
+	if got := (*runs)[len(*runs)-1][0]; got != s.rootAbs() {
+		t.Fatalf("started in %s, want %s", got, s.rootAbs())
+	}
+}
+
 func TestTerminalBell(t *testing.T) {
 	t.Parallel()
 	root := t.TempDir()

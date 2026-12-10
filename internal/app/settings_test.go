@@ -118,12 +118,16 @@ func TestNewAgentSession(t *testing.T) {
 	}
 	// Worktrees on: the session's own.
 	s.settings.cfg.Agents.Worktree = true
+	wt := filepath.Join(t.TempDir(), "proj-agents", "session-1") // made, as git worktree add does
+	if err := os.MkdirAll(wt, 0o755); err != nil {
+		t.Fatal(err)
+	}
 	makeWorktree = func(context.Context, string) (string, string, error) {
-		return "/wt/proj-agents/session-1", "penne/session-1", nil
+		return wt, "penne/session-1", nil
 	}
 	d.Send(flatte.MenuEvent{ID: mNewAgent})
 	d.Settle()
-	if got := (*runs)[1][0]; got != "/wt/proj-agents/session-1" {
+	if got := (*runs)[1][0]; got != wt {
 		t.Fatalf("ran in %q", got)
 	}
 	if s.terms.current().label != "session-1" || !strings.Contains(s.notice, "penne/session-1") {

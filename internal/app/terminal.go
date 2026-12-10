@@ -251,8 +251,12 @@ func (s *State) newTerminalIn(dir string, fx flatte.Effects[State]) *terminal {
 
 // startTerminal starts a terminal in dir whose shell keeps its history
 // under hist (a new name when ""), so a restored terminal's ↑ finds its
-// commands.
+// commands. A dir gone from disk (a deleted folder the shell or file was
+// in) is the project's: no program starts in a missing folder.
 func (s *State) startTerminal(dir, hist, session string, fx flatte.Effects[State]) *terminal {
+	if fi, err := os.Stat(dir); err != nil || !fi.IsDir() {
+		dir = s.rootAbs()
+	}
 	t := &s.terms
 	cols, rows := t.cols, t.rows
 	if cols <= 0 || rows <= 0 { // not laid out yet: the editor's width
