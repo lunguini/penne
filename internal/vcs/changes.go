@@ -87,30 +87,11 @@ func ChangesAgainst(ctx context.Context, dir, base string) (ChangeSet, error) {
 // listChanges fills cs.Files: the working tree's files that differ from
 // cs.Base, and the untracked ones.
 func listChanges(ctx context.Context, top string, cs ChangeSet) (ChangeSet, error) {
-	nums, err := gitRaw(ctx, top, "diff", "--no-ext-diff", "--no-textconv", "--numstat", "-z", "--no-renames", cs.Base, "--")
+	files, err := diffFiles(ctx, top, cs.Base)
 	if err != nil {
 		return ChangeSet{}, err
 	}
-	names, err := gitRaw(ctx, top, "diff", "--no-ext-diff", "--no-textconv", "--name-status", "-z", "--no-renames", cs.Base, "--")
-	if err != nil {
-		return ChangeSet{}, err
-	}
-	status := map[string]Status{}
-	for f := fields(names); len(f) >= 2; f = f[2:] {
-		status[f[1]] = Status(f[0][0])
-	}
-	for _, rec := range fields(nums) {
-		// "added\tdeleted\tpath", "-\t-\tpath" for binary.
-		parts := strings.SplitN(rec, "\t", 3)
-		if len(parts) != 3 {
-			continue
-		}
-		st, ok := status[parts[2]]
-		if !ok {
-			st = Modified
-		}
-		cs.Files = append(cs.Files, Change{Path: parts[2], Status: st, Added: count(parts[0]), Deleted: count(parts[1])})
-	}
+	cs.Files = files
 	others, err := gitRaw(ctx, top, "ls-files", "--others", "--exclude-standard", "-z")
 	if err != nil {
 		return ChangeSet{}, err
@@ -124,6 +105,41 @@ func listChanges(ctx context.Context, top string, cs ChangeSet) (ChangeSet, erro
 	}
 	slices.SortFunc(cs.Files, func(a, b Change) int { return strings.Compare(a.Path, b.Path) })
 	return cs, nil
+}
+
+// diffFiles are the files that differ between revs (one: it and the
+// working tree; two: the first and the second), with their line counts.
+func diffFiles(ctx context.Context, top string, revs ...string) ([]Change, error) {
+	diff := func(what string) ([]byte, error) {
+		return gitRaw(ctx, top, slices.Concat([]string{"diff", "--no-ext-diff", "--no-textconv", what, "-z", "--no-renames"}, revs, []string{"--"})...)
+	}
+	nums, err := diff("--numstat")
+	if err != nil {
+		return nil, err
+	}
+	names, err := diff("--name-status")
+	if err != nil {
+		return nil, err
+	}
+	status := map[string]Status{}
+	for f := fields(names); len(f) >= 2; f = f[2:] {
+		status[f[1]] = Status(f[0][0])
+	}
+	var files []Change
+	for _, rec := range fields(nums) {
+		// "added\tdeleted\tpath", "-\t-\tpath" for binary.
+		parts := strings.SplitN(rec, "\t", 3)
+		if len(parts) != 3 {
+			continue
+		}
+		st, ok := status[parts[2]]
+		if !ok {
+			st = Modified
+		}
+		files = append(files, Change{Path: parts[2], Status: st, Added: count(parts[0]), Deleted: count(parts[1])})
+	}
+	slices.SortFunc(files, func(a, b Change) int { return strings.Compare(a.Path, b.Path) })
+	return files, nil
 }
 
 // mainHead is the commit the main working tree (the first `git worktree

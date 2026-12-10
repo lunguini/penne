@@ -281,7 +281,8 @@ func CheckoutRemote(ctx context.Context, dir, remoteName string) error {
 	return err
 }
 
-// CreateBranch creates and checks out name at start. start is HEAD or a full ref.
+// CreateBranch creates and checks out name at start. start is HEAD, a
+// full ref, a local branch's name or a commit's full hash.
 func CreateBranch(ctx context.Context, dir, name, start string) error {
 	if err := validateBranch(ctx, dir, name); err != nil {
 		return err
@@ -292,7 +293,7 @@ func CreateBranch(ctx context.Context, dir, name, start string) error {
 	}
 	if start == "" || start == "HEAD" {
 		start = "HEAD"
-	} else if !strings.HasPrefix(start, "refs/") {
+	} else if !strings.HasPrefix(start, "refs/") && !fullHash(start) {
 		start = "refs/heads/" + start
 	}
 	if strings.HasPrefix(start, "refs/heads/") || strings.HasPrefix(start, "refs/remotes/") {
@@ -303,6 +304,9 @@ func CreateBranch(ctx context.Context, dir, name, start string) error {
 	_, err = branchGitWrite(ctx, top, "switch", "--no-guess", "--create="+name, start)
 	return err
 }
+
+// fullHash reports a commit's whole hash (SHA-1 or SHA-256).
+func fullHash(s string) bool { return (len(s) == 40 || len(s) == 64) && isHex(s) }
 
 // RenameBranch renames a local branch.
 func RenameBranch(ctx context.Context, dir, old, name string) error {
@@ -372,18 +376,16 @@ func Rebase(ctx context.Context, dir, name string) error {
 	return operationError(ctx, top, "rebase", err)
 }
 
-// Abort stops an in-progress merge or rebase.
+// Abort stops an operation under way: a merge, rebase, cherry-pick or
+// revert (operation as BranchState.Operation names it).
 func Abort(ctx context.Context, dir, operation string) error {
-	if operation != "merging" && operation != "rebasing" {
-		return errors.New("no merge or rebase to abort")
+	verb := OperationVerb(operation)
+	if verb == "" {
+		return errors.New("no merge, rebase, cherry-pick or revert to abort")
 	}
 	top, err := branchTop(ctx, dir)
 	if err != nil {
 		return err
-	}
-	verb := "merge"
-	if operation == "rebasing" {
-		verb = "rebase"
 	}
 	// Git refuses over a file merely rewritten with what is staged, going by
 	// its time, unless the index looks again first.
@@ -517,7 +519,7 @@ func operationError(ctx context.Context, top, operation string, err error) error
 	}
 	gitDir, _ := branchGit(ctx, top, "rev-parse", "--absolute-git-dir")
 	opNow := branchOperationAt(strings.TrimSpace(string(gitDir)))
-	if operation == "merge" && opNow == "merging" || operation == "rebase" && opNow == "rebasing" {
+	if opNow != "" && OperationVerb(opNow) == operation {
 		count := conflictCount(ctx, top)
 		if count > 0 {
 			return &ConflictError{Operation: operation, Count: count, Err: err}
@@ -544,9 +546,46 @@ func conflictCount(ctx context.Context, top string) int {
 }
 
 func branchOperationAt(gitDir string) string {
-	for _, candidate := range []struct{ name, label string }{{"MERGE_HEAD", "merging"}, {"rebase-merge", "rebasing"}, {"rebase-apply", "rebasing"}} {
-		if _, err := os.Stat(filepath.Join(gitDir, candidate.name)); err == nil {
-			return candidate.label
+	for _, op := range operations {
+		for _, name := range op.marks {
+			if _, err := os.Stat(filepath.Join(gitDir, name)); err == nil {
+				return op.state
+			}
+		}
+	}
+	return ""
+}
+
+// operations are the operations git can stop in the middle of: the state
+// BranchState.Operation names, the git command, and the files in the git
+// directory that mark one under way.
+var operations = []struct {
+	state, verb string
+	marks       []string
+}{
+	{"merging", "merge", []string{"MERGE_HEAD"}},
+	{"rebasing", "rebase", []string{"rebase-merge", "rebase-apply"}},
+	{"cherry-picking", "cherry-pick", []string{"CHERRY_PICK_HEAD"}},
+	{"reverting", "revert", []string{"REVERT_HEAD"}},
+}
+
+// OperationState is how BranchState.Operation names an operation under
+// way by its git command: "merging" for "merge"; "" for none.
+func OperationState(verb string) string {
+	for _, op := range operations {
+		if op.verb == verb {
+			return op.state
+		}
+	}
+	return ""
+}
+
+// OperationVerb is the git command of an operation under way (its
+// BranchState.Operation): "merge" for "merging"; "" for none.
+func OperationVerb(state string) string {
+	for _, op := range operations {
+		if op.state == state {
+			return op.verb
 		}
 	}
 	return ""
