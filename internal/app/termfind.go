@@ -45,8 +45,18 @@ type termFind struct {
 	// reflows counts the screen's reflows while the bar is open; matches
 	// are for the count at shown, and a search runs for searched.
 	reflows, shown, searched int
-	key                      termFindKey // what matches are for
-	refresh                  pause       // matches follow output
+	key                      termFindKey   // what matches are for
+	refresh                  pause         // matches follow output
+	search                   *flatte.Scope // the search under way; a newer one replaces it
+}
+
+// stop ends the search under way and the wait to search again.
+func (f *termFind) stop() {
+	if f.search != nil {
+		f.search.Cancel()
+	}
+	f.search, f.searching = nil, false
+	f.refresh.stop()
 }
 
 type termFindKey struct {
@@ -97,11 +107,10 @@ func (s *State) openTermFind(fx flatte.Effects[State]) {
 }
 
 // closeTermFind hides tm's bar and returns to the live output.
-func (s *State) closeTermFind(tm *terminal, fx flatte.Effects[State]) {
+func (s *State) closeTermFind(tm *terminal) {
 	s.cancelFieldPaste(&tm.find.query)
-	flatte.Cancel(fx, termFindJob(tm))
-	tm.find.refresh.stop()
-	tm.find.open, tm.find.focused, tm.find.searching = false, false, false
+	tm.find.stop()
+	tm.find.open, tm.find.focused = false, false
 	tm.find.matches, tm.find.current = nil, -1
 	tm.back = 0
 }
@@ -117,7 +126,7 @@ func (s *State) termSearch(tm *terminal, jump bool, fx flatte.Effects[State]) {
 	searcher, err := editor.NewSearcher(k.query, k.opts)
 	f.err = err
 	if err != nil || k.query == "" {
-		flatte.Cancel(fx, termFindJob(tm))
+		f.stop()
 		f.matches, f.truncated, f.current, f.searching, f.key = nil, false, -1, false, k
 		f.searched, f.shown = f.reflows, f.reflows
 		return
@@ -125,10 +134,19 @@ func (s *State) termSearch(tm *terminal, jump bool, fx flatte.Effects[State]) {
 	f.searching, f.searched = true, f.reflows
 	reflows := f.reflows
 	tr := tm.screen.Transcript()
-	flatte.Latest(fx, termFindJob(tm),
+	if f.search != nil {
+		f.search.Cancel()
+	}
+	scope := flatte.NewScope(fx, termFindJob(tm))
+	f.search = scope
+	flatte.ScopeGo(scope, fx,
 		func(ctx context.Context) (termFound, error) { return searchTranscript(ctx, tr, searcher) },
 		func(s *State, r termFound, err error) {
 			f := &tm.find
+			if f.search != scope {
+				return
+			}
+			f.search = nil
 			if err != nil || !f.open || f.keyNow() != k || f.reflows != reflows || !slices.Contains(s.terms.list, tm) {
 				return
 			}
@@ -290,7 +308,7 @@ func (s *State) termFindKey(tm *terminal, k flatte.KeyEvent, fx flatte.Effects[S
 	onButton := at != idFindQuery
 	switch {
 	case k.Key == flatte.KeyEscape:
-		s.closeTermFind(tm, fx)
+		s.closeTermFind(tm)
 	case k.Key == flatte.KeyTab && k.Mod.Contains(flatte.ModShift):
 		f.stepControl(-1)
 	case k.Key == flatte.KeyTab:
@@ -334,7 +352,7 @@ func (s *State) pressTermFind(tm *terminal, base string, fx flatte.Effects[State
 	case idFindNext:
 		s.stepTermMatch(1, fx)
 	case idFindClose:
-		s.closeTermFind(tm, fx)
+		s.closeTermFind(tm)
 	}
 }
 

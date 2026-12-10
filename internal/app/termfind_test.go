@@ -2,6 +2,7 @@ package app
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 
@@ -185,6 +186,29 @@ func TestTerminalFindFollowsOutput(t *testing.T) {
 	if len(tm.find.matches) != 4 || tm.find.current != 1 {
 		t.Fatalf("after output: %d matches, current %d (the shown one stays)", len(tm.find.matches), tm.find.current)
 	}
+}
+
+// Closing a terminal ends its bar's search under way and its wait to
+// search again after output.
+func TestTerminalFindStopsWhenTheTerminalCloses(t *testing.T) {
+	t.Parallel()
+	d, tm, _ := findTerminal(t)
+	d.Send(cmdKey('f'))
+	typeText(d, "needle")
+	d.Settle()
+	s := d.State()
+	tm.feed([]byte("another needle\r\n"))
+	fx, bodies := queuedEffects(t, s)
+	s.termSearch(tm, false, fx)
+	s.termFindOutput(tm, fx)
+	if !tm.find.searching || !tm.find.refresh.waiting() {
+		t.Fatal("no search under way")
+	}
+	s.closeTerminal(slices.Index(s.terms.list, tm), true)
+	if tm.find.searching || tm.find.refresh.waiting() {
+		t.Fatalf("after closing: searching %v, waiting %v", tm.find.searching, tm.find.refresh.waiting())
+	}
+	runQueued(bodies)
 }
 
 func TestTerminalFindBarClicks(t *testing.T) {

@@ -456,6 +456,7 @@ func (s *State) closeTerminal(i int, forget bool) {
 	if tm.scope != nil {
 		tm.scope.Cancel()
 	}
+	tm.find.stop()
 	if tm.proc != nil {
 		tm.proc.Close()
 	}
