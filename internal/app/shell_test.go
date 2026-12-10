@@ -311,3 +311,14 @@ func TestShellSecondaryWindowsTakeTheirSizeFromTheLayout(t *testing.T) {
 		t.Fatalf("sizes %dx%d, main %d", w.s.frameW, w.s.frameH, sh.windows[""].s.frameW)
 	}
 }
+
+func TestShellWindowsOpenedLaterTakeTheAppearance(t *testing.T) {
+	t.Parallel()
+	d, sh := launchShell(t, copyFixture(t))
+	d.Send(flatte.AppearanceEvent{Appearance: flatte.AppearanceLight})
+	d.Send(flatte.WindowEvent{Window: "", Kind: flatte.WindowNewTab})
+	d.Settle()
+	if s := sh.windows[sh.order[1]].s; s.appearance != flatte.AppearanceLight {
+		t.Fatalf("a new tab is %v, the host light", s.appearance)
+	}
+}

@@ -33,6 +33,8 @@ type Shell struct {
 	// openAtQuit: the workspaces open as the quit began, kept for the next
 	// launch.
 	openAtQuit []string
+	// appearance is the host's light or dark, for windows that open later.
+	appearance flatte.Appearance
 	deps       deps   // a new window's (the first window's, so tests stay off real files)
 	version    string // for issue reports
 }
@@ -107,6 +109,9 @@ func (sh *Shell) start(w *shellWindow) {
 		return nil // closed: its work's results are dropped
 	})
 	Init(s, w.fx)
+	if sh.appearance != flatte.AppearanceUnknown { // the host told the windows open then
+		Handle(s, flatte.AppearanceEvent{Appearance: sh.appearance}, w.fx)
+	}
 }
 
 func shellInit(sh *Shell, fx flatte.Effects[Shell]) {
@@ -212,6 +217,9 @@ func shellHandle(sh *Shell, ev flatte.Event, fx flatte.Effects[Shell]) {
 		sh.openPaths(e.Paths)
 		return
 	case flatte.AppearanceEvent, flatte.FocusEvent:
+		if a, ok := ev.(flatte.AppearanceEvent); ok {
+			sh.appearance = a.Appearance
+		}
 		for _, id := range slices.Clone(sh.order) {
 			if w := sh.windows[id]; w != nil {
 				Handle(w.s, ev, w.fx)
@@ -238,6 +246,9 @@ func shellHandle(sh *Shell, ev flatte.Event, fx flatte.Effects[Shell]) {
 		sh.to(e.Window, ev)
 		return
 	case flatte.ModifiersEvent:
+		sh.to(e.Window, ev)
+		return
+	case flatte.DropEvent:
 		sh.to(e.Window, ev)
 		return
 	}
