@@ -1,12 +1,12 @@
 id: within-root
 language: go
 severity: error
-message: Use within(root, path) (internal/app/open.go) to make a path relative to a root it lies in.
+message: Use workspace.Within(root, path) (in app, within) to make a path relative to a root it lies in.
 note: markdownTabPath repeated within's Rel-and-".." check (2026-12-01).
 rule:
   pattern: strings.HasPrefix($REL, ".."+string(filepath.Separator))
 files:
-  - internal/app/*.go
+  - internal/**/*.go
 ignores:
-  - internal/app/open.go
-  - internal/app/*_test.go
+  - internal/workspace/within.go
+  - internal/**/*_test.go

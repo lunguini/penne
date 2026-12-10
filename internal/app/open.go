@@ -185,8 +185,8 @@ func pathWithin(parent, child string) bool {
 	if parent == "" || child == "" {
 		return false
 	}
-	rel, err := filepath.Rel(filepath.Clean(parent), filepath.Clean(child))
-	return err == nil && filepath.IsLocal(rel) && rel != "."
+	rel, ok := workspace.Within(parent, child)
+	return ok && rel != "."
 }
 
 // switchTarget is a workspace to switch to (once unsaved files are

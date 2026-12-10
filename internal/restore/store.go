@@ -442,7 +442,7 @@ func fromSession(dir string, st store) (store, error) {
 }
 
 func inside(root, name string) bool {
-	_, ok := withinOrSame(root, name)
+	_, ok := workspace.Within(root, name)
 	return root != "" && ok
 }
 

@@ -107,7 +107,7 @@ func MarshalShared(path string, sh Shared) ([]byte, error) {
 	}
 	f := sharedFile{Version: 1, Name: sh.Name, Folders: []string{}, Settings: sh.Settings}
 	for _, folder := range sh.Folders {
-		if rel, ok := withinOrSame(base, folder); ok {
+		if rel, ok := workspace.Within(base, folder); ok {
 			folder = filepath.ToSlash(rel)
 		}
 		f.Folders = append(f.Folders, folder)

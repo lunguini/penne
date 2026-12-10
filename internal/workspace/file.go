@@ -62,7 +62,7 @@ func (t FileTarget) Renamed(from, to string) FileTarget {
 	if from == "" || t.path == "" {
 		return t
 	}
-	if rel, err := filepath.Rel(from, t.path); err == nil && filepath.IsLocal(rel) {
+	if rel, ok := Within(from, t.path); ok {
 		t.path = filepath.Join(to, rel)
 	}
 	return t

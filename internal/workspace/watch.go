@@ -194,8 +194,8 @@ func StampOf(info fs.FileInfo) FileStamp {
 func vcsDir(name string) bool { return name == ".git" || name == ".hg" || name == ".svn" }
 
 func withinRoot(root, path string) bool {
-	rel, err := filepath.Rel(root, path)
-	if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+	rel, ok := Within(root, path)
+	if !ok {
 		return false
 	}
 	if rel == "." {

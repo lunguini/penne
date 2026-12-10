@@ -429,7 +429,7 @@ func launch(in *Install, r Recipe, node, java string) error {
 			return fmt.Errorf("%s is not in the installed packages", r.Bin)
 		}
 		if real, err := filepath.EvalSymlinks(in.Dir); err == nil {
-			if rel, err := filepath.Rel(real, script); err == nil && !strings.HasPrefix(rel, "..") {
+			if rel, ok := workspace.Within(real, script); ok {
 				script = filepath.Join(in.Dir, rel) // under in.Dir as written (/var, not /private/var)
 			}
 		}

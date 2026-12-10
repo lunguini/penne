@@ -4,6 +4,8 @@ import (
 	"maps"
 	"path/filepath"
 	"slices"
+
+	"github.com/lunguini/penne/internal/workspace"
 )
 
 // sessionVersion is the session file's format. Version 1 was written only
@@ -325,7 +327,7 @@ func pathConversions(root string) (absolute, relative func(string) string) {
 			}
 			path = filepath.FromSlash(path)
 			if filepath.IsAbs(path) {
-				if rel, ok := withinOrSame(root, path); ok {
+				if rel, ok := workspace.Within(root, path); ok {
 					return filepath.Join(realRoot, rel)
 				}
 				return filepath.Clean(path)
@@ -338,19 +340,14 @@ func pathConversions(root string) (absolute, relative func(string) string) {
 			if path == "" {
 				return ""
 			}
-			if rel, ok := withinOrSame(realRoot, path); ok && rel != "." {
+			if rel, ok := workspace.Within(realRoot, path); ok && rel != "." {
 				return filepath.ToSlash(rel)
 			}
-			if rel, ok := withinOrSame(root, path); ok && rel != "." {
+			if rel, ok := workspace.Within(root, path); ok && rel != "." {
 				return filepath.ToSlash(rel)
 			}
 			return path
 		}
-}
-
-func withinOrSame(root, path string) (string, bool) {
-	rel, err := filepath.Rel(root, path)
-	return rel, err == nil && filepath.IsLocal(rel)
 }
 
 // RemapSplit renumbers a saved tree's leaves through m (saved pane ->

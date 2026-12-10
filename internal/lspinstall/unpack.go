@@ -10,7 +10,8 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
-	"strings"
+
+	"github.com/lunguini/penne/internal/workspace"
 )
 
 // unpackSingle writes the one program a download is (gunzipped when gz)
@@ -50,16 +51,10 @@ func openGzip(file string) (io.ReadCloser, error) {
 	return gzipFile{z, in}, nil
 }
 
-// under reports whether path is dest or inside it (both cleaned, as
-// filepath.Join leaves them).
-func under(dest, path string) bool {
-	return path == dest || strings.HasPrefix(path, dest+string(filepath.Separator))
-}
-
 // inside is name joined under dest, refused when it would land outside it.
 func inside(dest, name string) (string, error) {
 	path := filepath.Join(dest, filepath.FromSlash(name))
-	if !under(dest, path) {
+	if _, ok := workspace.Within(dest, path); !ok {
 		return "", fmt.Errorf("archive entry %q is outside the folder", name)
 	}
 	return path, nil
@@ -70,7 +65,7 @@ func linkInside(dest, path, target string) error {
 	if filepath.IsAbs(target) {
 		return fmt.Errorf("archive link %q is absolute", target)
 	}
-	if !under(dest, filepath.Join(filepath.Dir(path), target)) {
+	if _, ok := workspace.Within(dest, filepath.Join(filepath.Dir(path), target)); !ok {
 		return fmt.Errorf("archive link %q leads outside the folder", target)
 	}
 	return nil
