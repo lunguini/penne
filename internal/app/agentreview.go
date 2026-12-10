@@ -378,10 +378,10 @@ func (s *State) confirmCleanup(cl *changeList, fx flatte.Effects[State]) {
 func (s *State) cleanupWorktree(cl *changeList, fx flatte.Effects[State]) {
 	top, branch, tab := cl.set.Top, cl.set.Branch, changesTab(cl.key())
 	flatte.Go(fx, "changes.cleanup",
-		func(ctx context.Context) (struct{}, error) { return struct{}{}, agent.RemoveWorktree(ctx, top) },
+		func(ctx context.Context) (struct{}, error) { return struct{}{}, vcs.RemoveWorktree(ctx, top) },
 		func(s *State, _ struct{}, err error) {
 			switch {
-			case errors.Is(err, agent.ErrUncommitted):
+			case errors.Is(err, vcs.ErrUncommitted):
 				s.notice = tildePath(top) + " has uncommitted changes: commit or discard them first (nothing was removed)"
 			case err != nil:
 				s.notice = "Could not remove the worktree: " + err.Error()

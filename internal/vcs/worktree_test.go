@@ -1,4 +1,4 @@
-package agent
+package vcs
 
 import (
 	"context"
@@ -14,7 +14,7 @@ func TestNewWorktreeBesideTheRepo(t *testing.T) {
 	if _, err := exec.LookPath("git"); err != nil {
 		t.Skip("no git")
 	}
-	repo, run := testRepo(t)
+	repo, run := worktreeRepo(t)
 	ctx := context.Background()
 	path, branch, err := NewWorktree(ctx, filepath.Join(repo, "sub"))
 	if err != nil {
@@ -57,8 +57,8 @@ func TestNewWorktreeBesideTheRepo(t *testing.T) {
 	run(repo, "rev-parse", "--verify", "--quiet", "refs/heads/penne/session-1")
 }
 
-// testRepo is a repository proj with one commit, and a git runner.
-func testRepo(t *testing.T) (string, func(dir string, args ...string)) {
+// worktreeRepo is a repository proj with one commit, and a git runner.
+func worktreeRepo(t *testing.T) (string, func(dir string, args ...string)) {
 	t.Helper()
 	repo := filepath.Join(t.TempDir(), "proj")
 	os.MkdirAll(filepath.Join(repo, "sub"), 0o755)
@@ -85,7 +85,7 @@ func TestNewWorktreesAtOnce(t *testing.T) {
 	if _, err := exec.LookPath("git"); err != nil {
 		t.Skip("no git")
 	}
-	repo, _ := testRepo(t)
+	repo, _ := worktreeRepo(t)
 	const n = 4
 	paths := make([]string, n)
 	errs := make([]error, n)

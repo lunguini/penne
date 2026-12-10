@@ -105,7 +105,7 @@ func defaultDeps() deps {
 		processParents:     agent.Parents,
 		placeOf:            vcs.Place,
 		homeDir:            os.UserHomeDir,
-		newWorktree:        agent.NewWorktree,
+		newWorktree:        vcs.NewWorktree,
 		installedFonts:     window.FontFamilies,
 		fetchMarkdownImage: readRemoteMarkdownImage,
 		openURL:            defaultURLOpener(),

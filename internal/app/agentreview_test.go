@@ -12,6 +12,7 @@ import (
 	"github.com/lunguini/flatte/flatest"
 
 	"github.com/lunguini/penne/internal/agent"
+	"github.com/lunguini/penne/internal/vcs"
 )
 
 const reviewBefore = "one\ntwo\nthree\nfour\nfive\nsix\nseven\neight\nnine\nten\n"
@@ -183,7 +184,7 @@ func TestReviewComment(t *testing.T) {
 func TestCleanUpWorktree(t *testing.T) {
 	t.Parallel()
 	root := gitWorkspace(t, map[string]string{"a.txt": "a\n"}, nil)
-	tree, branch, err := agent.NewWorktree(context.Background(), root)
+	tree, branch, err := vcs.NewWorktree(context.Background(), root)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -1,0 +1,16 @@
+id: git-in-vcs
+language: go
+severity: error
+message: Run git through internal/vcs (its runners pass vcs.Quiet and carry git's message); add the operation there, as NewWorktree and RemoveWorktree are.
+note: agent/worktree.go had a git runner of its own (2026-12-11).
+rule:
+  any:
+    - pattern: exec.CommandContext($C, "git", $$$)
+    - pattern: exec.Command("git", $$$)
+files:
+  - internal/**/*.go
+  - cmd/**/*.go
+ignores:
+  - internal/vcs/**
+  - internal/**/*_test.go
+  - cmd/**/*_test.go
