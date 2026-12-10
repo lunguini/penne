@@ -29,6 +29,9 @@ const (
 func (s *State) startSplitBorder(m flatte.MouseEvent) bool {
 	target := m.Target
 	if p, base, other := paneOf(target); base == idTermHeader {
+		if s.terminalAway() { // no border of the editors' split above it
+			return false
+		}
 		if !other {
 			p = s.pane
 		}
@@ -48,7 +51,7 @@ func (s *State) startSplitBorder(m flatte.MouseEvent) bool {
 		return true
 	}
 	actualPath := path
-	if !s.terms.open {
+	if !s.termsInWorkspace() {
 		var ok bool
 		actualPath, ok = s.splits.pathOfVisible(path, func(p int) bool { return p >= len(s.panes) || s.panes[p].terminalOnly() })
 		if !ok {
@@ -60,7 +63,7 @@ func (s *State) startSplitBorder(m flatte.MouseEvent) bool {
 		return true
 	}
 	left, right := i-1, i
-	if !s.terms.open {
+	if !s.termsInWorkspace() {
 		children := box.visibleChildren(func(p int) bool { return p >= len(s.panes) || s.panes[p].terminalOnly() })
 		if i >= len(children) {
 			return true

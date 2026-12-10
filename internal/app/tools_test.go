@@ -24,7 +24,7 @@ func TestToolBarTogglesPanes(t *testing.T) {
 	if !s.hideSessions {
 		t.Fatal("Agents button did not hide the agents")
 	}
-	if s.toolClick(flatte.MouseEvent{Target: "tree:x"}, flatte.Effects[State]{}) {
+	if s.toolClick(flatte.MouseEvent{Target: "tree:x"}) {
 		t.Fatal("a non-tool press was taken")
 	}
 	// The bars list their side's tools, each selected while it shows.
@@ -45,7 +45,7 @@ func TestToolBarTogglesPanes(t *testing.T) {
 
 // railClick presses and releases side bar button id where it is.
 func railClick(s *State, id string) bool {
-	took := s.toolClick(flatte.MouseEvent{Target: toolPrefix + id}, flatte.Effects[State]{})
+	took := s.toolClick(flatte.MouseEvent{Target: toolPrefix + id})
 	if s.railDrag.id != "" {
 		s.dropRailButton(flatte.MouseEvent{}, flatte.Effects[State]{})
 	}
@@ -58,7 +58,7 @@ func TestToolsStackOnASide(t *testing.T) {
 	t.Parallel()
 	d, _ := editing(t, "long.txt")
 	s := d.State()
-	s.moveTool("agents", sideLeft)
+	s.moveToolTo("agents", groupLeftTop, -1)
 	if got := s.sidePanes(true, 160); len(got) != 2 || got[0] != "files" || got[1] != "agents" {
 		t.Fatalf("left side shows %v, want files over agents", got)
 	}

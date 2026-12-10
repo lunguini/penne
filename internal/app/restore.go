@@ -158,12 +158,7 @@ func (s *State) snapshot() restore.Workspace {
 		Languages: cloneStringMap(s.restore.languages), Accepted: cloneHistory(s.accepted),
 	}
 	s.snapshotProjects(&w)
-	for id, side := range s.toolSides {
-		if w.Sides == nil {
-			w.Sides = map[string]string{}
-		}
-		w.Sides[id] = map[toolSide]string{sideLeft: "left", sideRight: "right"}[side]
-	}
+	w.Rails = s.railsOut()
 	if s.currentFile().path != "" && !isPage(s.currentFile().path) {
 		w.Path = s.currentFile().path
 	}
@@ -380,15 +375,7 @@ func (s *State) shellHistory(shell, name string) (term.Hist, string, bool) {
 // load, unsaved edits on top), and at launch the terminals.
 func (s *State) applyState(w restore.Workspace, terms bool, fx flatte.Effects[State]) {
 	s.applySizes(w)
-	s.toolSides = nil
-	for id, side := range w.Sides {
-		switch side {
-		case "left":
-			s.moveTool(id, sideLeft)
-		case "right":
-			s.moveTool(id, sideRight)
-		}
-	}
+	s.toolRails = s.railsIn(w.Rails, w.Sides)
 	s.hideTree, s.hideSessions, s.hideOutline, s.hideProblems = w.HideTree, w.HideSessions, !w.OutlineOpen, !w.ProblemsOpen
 	s.recent = append([]string(nil), w.Recent...)
 	s.launched = slices.Clone(w.Launched)

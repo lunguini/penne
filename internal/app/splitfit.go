@@ -16,7 +16,7 @@ func (s *State) fitRestored() {
 	if s.restore.fit&fitWorkspace == 0 {
 		return
 	}
-	if s.hasTerminalOnlyPane() && !s.terms.open {
+	if s.hasTerminalOnlyPane() && !s.termsInWorkspace() {
 		visible := s.workspaceTree()
 		if fitSplits("", &visible, s.splitRects) {
 			syncVisibleWeights(s, &s.splits, visible)

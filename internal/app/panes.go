@@ -592,7 +592,12 @@ func (s *State) workspaceArea(g bool, p *theme.Palette) layout.Node {
 	if tree.empty() {
 		tree = leafBox(0)
 	}
-	return splitLayout(tree, nil, g, func(ref splitRef, base layout.NodeBase) layout.Node {
+	return splitLayout(tree, "", nil, g, s.paneLeaf(g, p))
+}
+
+// paneLeaf draws a split's pane, with a dragged tab's drop preview.
+func (s *State) paneLeaf(g bool, p *theme.Palette) func(splitRef, layout.NodeBase) layout.Node {
+	return func(ref splitRef, base layout.NodeBase) layout.Node {
 		hint := tabDrop{}
 		if d := s.drop; s.tabDrag.hold.moved && d.pane == ref.Pane {
 			hint = d
@@ -600,11 +605,11 @@ func (s *State) workspaceArea(g bool, p *theme.Palette) layout.Node {
 		pane := s.paneView(ref.Pane).node(g, p)
 		box := layout.Col{NodeBase: base, Children: []layout.Node{pane}}
 		return s.dropView(hint, box, g, p)
-	})
+	}
 }
 
 func (s *State) workspaceTree() splitBox {
-	if s.terms.open {
+	if s.termsInWorkspace() {
 		return s.splits
 	}
 	return s.withoutTerminalOnly(s.splits)
@@ -662,8 +667,8 @@ func (s *State) borderBeforeTerminal(p int) ([]int, int, bool) {
 }
 
 // splitLayout draws one workspace box at path, with draggable borders.
-func splitLayout(b splitBox, path []int, g bool, leaf func(splitRef, layout.NodeBase) layout.Node) layout.Node {
-	base := layout.NodeBase{ID: splitBoxPrefix + pathString(path), W: layout.Grow(1), H: layout.Grow(1)}
+func splitLayout(b splitBox, ids string, path []int, g bool, leaf func(splitRef, layout.NodeBase) layout.Node) layout.Node {
+	base := layout.NodeBase{ID: ids + splitBoxPrefix + pathString(path), W: layout.Grow(1), H: layout.Grow(1)}
 	if b.leaf() {
 		return leaf(refOf(b), base)
 	}
@@ -671,14 +676,14 @@ func splitLayout(b splitBox, path []int, g bool, leaf func(splitRef, layout.Node
 	for i, k := range b.Kids {
 		kp := append(slices.Clip(path), i)
 		if i > 0 {
-			id := splitBorderPrefix + pathString(path) + ":" + strconv.Itoa(i)
+			id := ids + splitBorderPrefix + pathString(path) + ":" + strconv.Itoa(i)
 			if b.Down {
 				kids = append(kids, hsplit(id, g))
 			} else {
 				kids = append(kids, vsplit(id, g))
 			}
 		}
-		n := splitLayout(k, kp, g, leaf)
+		n := splitLayout(k, ids, kp, g, leaf)
 		w := k.weight()
 		// The box's share along the split; it fills across it.
 		switch c := n.(type) {

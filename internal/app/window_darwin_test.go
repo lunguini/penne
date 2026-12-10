@@ -555,6 +555,16 @@ func TestDesignReviewSnapshots(t *testing.T) {
 			s.terms.open = true
 			return s
 		}},
+		{"rails", func(t *testing.T) *State { // the terminal docked on the right; Commit held over the left bar, its drop line under Files
+			s := testScannedState(t, copyFixture(t), "cmd/demo/main.go")
+			tm := fakeTerminal(t)
+			addFakeTerminal(s, tm)
+			s.showTerminal(tm)
+			s.terms.open = true
+			s.moveToolTo("terminal", groupRightTop, 0)
+			s.railDrag = railDrag{id: "commit", hold: pointerHold{held: true, moved: true}, over: true, to: groupLeftTop, slot: 1, x: 2, y: 6}
+			return s
+		}},
 		{"file-types", func(t *testing.T) *State {
 			root := copyFixture(t)
 			if err := os.Mkdir(filepath.Join(root, "kinds"), 0o755); err != nil {

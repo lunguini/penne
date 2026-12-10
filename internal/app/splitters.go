@@ -24,6 +24,7 @@ const (
 	splitStackL
 	splitStackR
 	splitSettings
+	splitBottom
 )
 
 // sizes are pane sizes the user dragged to, and the drag in progress. A
@@ -95,6 +96,8 @@ func splitFor(target string) split {
 		return splitStackR
 	case idSplitSettings:
 		return splitSettings
+	case idSplitBottom:
+		return splitBottom
 	}
 	return splitNone
 }
@@ -120,6 +123,8 @@ func (s *State) startSplit(m flatte.MouseEvent) bool {
 			z.stackR = 0
 		case splitSettings:
 			z.settingsW = 0
+		case splitBottom:
+			z.termRows = 0
 		}
 		return true
 	}
@@ -133,6 +138,8 @@ func (s *State) startSplit(m flatte.MouseEvent) bool {
 		d.start = s.stackRows(sp == splitStackL, s.frameH)
 	case splitSettings:
 		d.start = s.rects[idSettingsGroups].W
+	case splitBottom:
+		d.start = s.termRows(s.frameH)
 	}
 	d.hold.press(m, moveDragThreshold)
 	return true
@@ -170,6 +177,9 @@ func (s *State) dragSplit(m flatte.MouseEvent) {
 		z.stackR = s.stackRows(false, h)
 	case splitSettings:
 		z.settingsW = clamp(d.start+dx, minSettingsGroupW, maxSettingsGroupW)
+	case splitBottom:
+		z.termRows = max(d.start-dy, minTermRows)
+		z.termRows = s.termRows(h)
 	}
 }
 
@@ -225,8 +235,8 @@ func (s *State) sessionsShown(frameW int) bool {
 	return frameW >= sessionsHideBelow && !s.hideSessions
 }
 
-// termRows is the former panel size used for its first-open weight and
-// legacy workspace migration.
+// termRows is the bottom area's height, and the terminal's first-open
+// weight in the editors' split (and legacy workspace migration).
 func (s *State) termRows(frameH int) int {
 	if s.sizes.termRows > 0 {
 		return clamp(s.sizes.termRows, minTermRows, max(frameH-minEditorRows-8, minTermRows))

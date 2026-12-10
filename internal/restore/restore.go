@@ -52,8 +52,12 @@ type Workspace struct {
 	HideTree, HideSessions bool   `json:",omitempty"`
 	OutlineOpen            bool   `json:",omitempty"`
 	ProblemsOpen           bool   `json:",omitempty"`
-	// Sides are the side panes moved to the other side: "left" or
-	// "right", by tool ID ("files", "agents").
+	// Rails are the tool buttons' groups ("left", "left.bottom", "right",
+	// "right.bottom"), each its tool IDs in order; none: the tools' own.
+	Rails map[string][]string `json:"rails,omitempty"`
+	// Sides, from saves before Rails, are the side panes moved to the
+	// other side: "left" or "right", by tool ID ("files", "agents"). Read
+	// only when Rails is absent.
 	Sides    map[string]string `json:"sides,omitempty"`
 	TermOpen bool              `json:",omitempty"`
 	Terms    []Term            `json:"terms,omitempty"`

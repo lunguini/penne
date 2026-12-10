@@ -71,15 +71,18 @@ var (
 func View(s *State, ctx flatte.RenderContext) flatte.Frame {
 	g, pal := ctx.Graphical, palette(ctx)
 	var editorCol = s.workspaceArea(g, pal)
+	if bottom := s.bottomArea(ctx.Width, ctx.Height, g, pal); bottom != nil {
+		editorCol = layout.Col{NodeBase: layout.NodeBase{W: layout.Grow(1), H: layout.Grow(1)}, Children: []layout.Node{editorCol, hsplit(idSplitBottom, g), bottom}}
+	}
 	var cols []layout.Node
 	if g {
 		cols = append(cols, s.toolBar(true))
 	}
-	if side := s.sideColumn(true, ctx.Width, ctx.Height, g); side != nil {
+	if side := s.sideColumn(true, ctx.Width, ctx.Height, g, pal); side != nil {
 		cols = append(cols, side, vsplit(idSplitTree, g))
 	}
 	cols = append(cols, editorCol)
-	if side := s.sideColumn(false, ctx.Width, ctx.Height, g); side != nil {
+	if side := s.sideColumn(false, ctx.Width, ctx.Height, g, pal); side != nil {
 		cols = append(cols, vsplit(idSplitSessions, g), side)
 	}
 	if g {
@@ -136,6 +139,9 @@ func View(s *State, ctx flatte.RenderContext) flatte.Frame {
 	if ghost := s.dragGhost(g, pal); ghost != nil {
 		kids = append(kids, ghost)
 	}
+	if ghost := s.railGhost(g, pal); ghost != nil {
+		kids = append(kids, ghost)
+	}
 	root := layout.Col{Children: kids}
 	pointer := flatte.PointerShapeDefault
 	if s.terms.hover != nil {
@@ -146,6 +152,8 @@ func View(s *State, ctx flatte.RenderContext) flatte.Frame {
 		pointer = flatte.PointerShapeGrabbing
 	case s.tabDrag.hold.held:
 		pointer = flatte.PointerShapeHand
+	case s.railDrag.hold.moved:
+		pointer = flatte.PointerShapeGrabbing
 	}
 	return flatte.Frame{Root: root, Title: s.title(), Translucent: s.settings.cfg.Appearance.Translucent, Theme: s.settings.frameTheme(g),
 		Appearance: s.settings.frameAppearance(), CursorStyle: s.frameCursorStyle(), Pointer: pointer}

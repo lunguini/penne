@@ -1,8 +1,11 @@
 package app
 
 import (
+	"slices"
+
 	"github.com/lunguini/flatte"
 	"github.com/lunguini/flatte/flatui/layout"
+	"github.com/lunguini/flatte/theme"
 )
 
 // Layout IDs of the side columns, the border between two panes stacked in
@@ -14,37 +17,11 @@ const (
 	idSplitStackR  = "split.stack.right" // the right side's
 	idRailLeft     = "rail.left"
 	idRailRight    = "rail.right"
-	minStackedRows = 4 // the least a stacked pane keeps
+	idBottomArea   = "bottom.area"   // the bottom groups' panes
+	idSplitBottom  = "split.bottom"  // the border above them
+	idTermDock     = "terminal.dock" // the terminal panes away from the editors
+	minStackedRows = 4               // the least a stacked pane keeps
 )
-
-// sideOf is the side tool t shows on: where the user moved it, else its
-// own.
-func (s *State) sideOf(t tool) toolSide {
-	if side, ok := s.toolSides[t.id]; ok && t.side != sideBottom {
-		return side
-	}
-	return t.side
-}
-
-// moveTool puts side pane id on side (left or right), with its button.
-func (s *State) moveTool(id string, side toolSide) {
-	own, ok := sidePaneHome[id]
-	if !ok || side == sideBottom {
-		return
-	}
-	if s.toolSides == nil {
-		s.toolSides = map[string]toolSide{}
-	}
-	if side == own {
-		delete(s.toolSides, id)
-	} else {
-		s.toolSides[id] = side
-	}
-}
-
-// sidePaneHome is each movable side pane's own side (as in tools, which
-// cannot be read here: tools' toggles reach this through the menus).
-var sidePaneHome = map[string]toolSide{"files": sideLeft, "agents": sideRight, "outline": sideRight, "search": sideLeft, "problems": sideLeft, "commit": sideLeft}
 
 // paneShown reports whether side pane id shows in a frame frameW wide.
 func (s *State) paneShown(id string, frameW int) bool {
@@ -61,20 +38,30 @@ func (s *State) paneShown(id string, frameW int) bool {
 		return !s.hideProblems
 	case "commit":
 		return s.commitShown()
+	case "terminal": // its panes, when they show away from the editors
+		return s.terminalAway()
 	}
 	return false
 }
 
-// sidePanes are the panes showing on a side, top to bottom.
+// sidePanes are the panes showing on a side, top to bottom: its top
+// group's tools, in the group's order.
 func (s *State) sidePanes(left bool, frameW int) []string {
-	want := sideRight
+	g := groupRightTop
 	if left {
-		want = sideLeft
+		g = groupLeftTop
 	}
+	return s.shownIn(frameW, g)
+}
+
+// shownIn are the tools of groups that show, in order.
+func (s *State) shownIn(frameW int, groups ...railGroup) []string {
 	var ids []string
-	for _, t := range tools {
-		if s.sideOf(t) == want && s.paneShown(t.id, frameW) {
-			ids = append(ids, t.id)
+	for _, g := range groups {
+		for _, id := range s.railOrder()[g] {
+			if s.paneShown(id, frameW) {
+				ids = append(ids, id)
+			}
 		}
 	}
 	return ids
@@ -86,7 +73,7 @@ func (s *State) rightShown(frameW int) bool { return len(s.sidePanes(false, fram
 
 // sideColumn is a side's panes, stacked with a border between them, at
 // the side's width; nil when none shows.
-func (s *State) sideColumn(left bool, frameW, frameH int, g bool) layout.Node {
+func (s *State) sideColumn(left bool, frameW, frameH int, g bool, pal *theme.Palette) layout.Node {
 	ids := s.sidePanes(left, frameW)
 	if len(ids) == 0 {
 		return nil
@@ -97,22 +84,7 @@ func (s *State) sideColumn(left bool, frameW, frameH int, g bool) layout.Node {
 	}
 	var kids []layout.Node
 	for i, p := range ids {
-		var n layout.Col
-		switch p {
-		case "files":
-			n = s.treePane(frameW, g).(layout.Col)
-		case "agents":
-			n = s.sessionsPane(frameW, g).(layout.Col)
-		case "outline":
-			n = s.outlinePane(frameW, g).(layout.Col)
-		case "search":
-			n = s.searchPane(frameW, g).(layout.Col)
-		case "problems":
-			n = s.problemsPane(frameW, g).(layout.Col)
-		case "commit":
-			n = s.commitPane(frameW, g).(layout.Col)
-		}
-		n.W, n.H = layout.Grow(1), layout.Grow(1)
+		n := s.toolPane(p, frameW, g, pal)
 		switch {
 		case i > 0 && i == len(ids)-1: // the last pane takes the dragged size
 			n.H = layout.Fixed(s.stackRows(left, frameH))
@@ -123,6 +95,82 @@ func (s *State) sideColumn(left bool, frameW, frameH int, g bool) layout.Node {
 		kids = append(kids, n)
 	}
 	return layout.Col{NodeBase: layout.NodeBase{ID: id, W: layout.Fixed(w), H: layout.Grow(1)}, Children: kids}
+}
+
+// toolPane is tool id's pane, filling the room it is given.
+func (s *State) toolPane(id string, frameW int, g bool, pal *theme.Palette) layout.Col {
+	var n layout.Col
+	switch id {
+	case "files":
+		n = s.treePane(frameW, g).(layout.Col)
+	case "agents":
+		n = s.sessionsPane(frameW, g).(layout.Col)
+	case "outline":
+		n = s.outlinePane(frameW, g).(layout.Col)
+	case "search":
+		n = s.searchPane(frameW, g).(layout.Col)
+	case "problems":
+		n = s.problemsPane(frameW, g).(layout.Col)
+	case "commit":
+		n = s.commitPane(frameW, g).(layout.Col)
+	case "terminal":
+		n = s.terminalDock(g, pal)
+	}
+	n.W, n.H = layout.Grow(1), layout.Grow(1)
+	return n
+}
+
+// bottomArea is the bottom groups' panes side by side under the editors,
+// the left group's first, at the bottom's height; nil when no tool but the
+// terminal is there (the terminal alone stays in the editors' split, where
+// it can be split and dragged).
+func (s *State) bottomArea(frameW, frameH int, g bool, pal *theme.Palette) layout.Node {
+	if !s.bottomToolsOpen() {
+		return nil
+	}
+	ids := s.shownIn(frameW, groupLeftBottom, groupRightBottom)
+	if len(ids) == 0 {
+		return nil
+	}
+	var kids []layout.Node
+	for i, id := range ids {
+		if i > 0 {
+			kids = append(kids, vsplit("", g))
+		}
+		kids = append(kids, s.toolPane(id, frameW, g, pal))
+	}
+	return layout.Row{NodeBase: layout.NodeBase{ID: idBottomArea, W: layout.Grow(1), H: layout.Fixed(s.termRows(frameH))}, Children: kids}
+}
+
+// bottomToolsOpen reports a tool other than the terminal open in a bottom
+// group: the bottom area shows.
+func (s *State) bottomToolsOpen() bool {
+	order := s.railOrder()
+	for _, id := range slices.Concat(order[groupLeftBottom], order[groupRightBottom]) {
+		if t, ok := s.toolFor(id); ok && id != "terminal" && t.open(s) {
+			return true
+		}
+	}
+	return false
+}
+
+// terminalAway reports the terminal panes showing away from the editors'
+// split: on a side, or in the bottom area beside other tools.
+func (s *State) terminalAway() bool {
+	if !s.terms.open || !s.hasTerminalOnlyPane() {
+		return false
+	}
+	return !s.groupOf("terminal").bottom() || s.bottomToolsOpen()
+}
+
+// termsInWorkspace reports the terminal panes drawn in the editors' split.
+func (s *State) termsInWorkspace() bool { return s.terms.open && !s.terminalAway() }
+
+// terminalDock is the terminal panes, as the editors' split has them,
+// drawn where the terminal's button put them.
+func (s *State) terminalDock(g bool, pal *theme.Palette) layout.Col {
+	tree := withoutPanes(s.splits, func(i int) bool { return i < 0 || i >= len(s.panes) || !s.panes[i].terminalOnly() })
+	return layout.Col{NodeBase: layout.NodeBase{ID: idTermDock}, Children: []layout.Node{splitLayout(tree, idTermDock+":", nil, g, s.paneLeaf(g, pal))}}
 }
 
 // stackRows is the lower pane's height on a side showing two: the
@@ -142,33 +190,21 @@ func (s *State) stackRows(left bool, frameH int) int {
 // moveSideItem is the menu item that moves side pane id to the other side.
 func (s *State) moveSideItem(id string) flatte.MenuItem {
 	label := "Move to Right Side"
-	if t, ok := s.toolFor(id); ok && s.sideOf(t) == sideRight {
+	if !s.groupOf(id).left() {
 		label = "Move to Left Side"
 	}
 	return action(actMoveSide, id, label)
 }
 
-// moveToOtherSide moves side pane id to the other side, showing it there,
-// and keeps the layout.
+// moveToOtherSide moves tool id to the other side's group at its level,
+// showing it there, and keeps the layout.
 func (s *State) moveToOtherSide(id string, fx flatte.Effects[State]) {
-	t, ok := s.toolFor(id)
-	if !ok {
-		return
-	}
-	to := sideLeft
-	if s.sideOf(t) == sideLeft {
-		to = sideRight
-	}
-	s.moveTool(id, to)
-	if !t.open(s) {
-		t.toggle(s, fx)
-	}
-	s.writeState(fx)
+	s.placeTool(id, s.groupOf(id).across(), -1, fx)
 }
 
 // toolFor is tool id (read at run time, not in package initialisation).
 func (s *State) toolFor(id string) (tool, bool) {
-	for _, t := range tools {
+	for _, t := range toolTable() {
 		if t.id == id {
 			return t, true
 		}
@@ -176,77 +212,20 @@ func (s *State) toolFor(id string) (tool, bool) {
 	return tool{}, false
 }
 
-// isSidePane reports a tool that can move between the sides.
-func isSidePane(id string) bool { _, ok := sidePaneHome[id]; return ok }
-
-// railDrag is a side bar button held: a click shows or hides its pane on
-// release; dragged onto the other side bar, the pane moves there.
-type railDrag struct {
-	hold pointerHold
-	id   string
-	over bool // the pointer is over the other side bar
-}
-
-// dragRailButton follows the pointer while a side bar button is held.
-func (s *State) dragRailButton(m flatte.MouseEvent) {
-	d := &s.railDrag
-	d.hold.move(m)
-	d.over = d.hold.moved && s.overOtherRail(d.id, m.X, m.Y)
-}
-
-// dropRailButton ends a side bar button's hold: a click toggles its pane,
-// a drop on the other side bar moves the pane there.
-func (s *State) dropRailButton(m flatte.MouseEvent, fx flatte.Effects[State]) {
-	d := s.railDrag
-	moved := s.railDrag.hold.release()
-	s.railDrag = railDrag{}
-	switch {
-	case !moved:
-		s.toggleTool(d.id, fx)
-	case s.overOtherRail(d.id, m.X, m.Y):
-		s.moveToOtherSide(d.id, fx)
-	}
-}
-
-// overOtherRail reports (x, y) on the side bar, or the side, other than
-// the one tool id is on.
-func (s *State) overOtherRail(id string, x, y int) bool {
-	t, ok := s.toolFor(id)
-	if !ok {
-		return false
-	}
-	rail, side := idRailRight, idSideRight
-	if s.sideOf(t) == sideRight {
-		rail, side = idRailLeft, idSideLeft
-	}
-	return s.rects[rail].Contains(x, y) || s.rects[side].Contains(x, y)
-}
-
-// dragTarget reports the side bar (left or right) a held button would move
-// its pane to: the other one than its own.
-func (s *State) dragTarget(left bool) bool {
-	t, ok := s.toolFor(s.railDrag.id)
-	return ok && (s.sideOf(t) == sideRight) == left
-}
-
 // sideIcon is a side pane's toggle icon: the sidebar on its side.
 func (s *State) sideIcon(id string) layout.IconName {
-	if t, ok := s.toolFor(id); ok && s.sideOf(t) == sideRight {
+	if !s.groupOf(id).left() {
 		return layout.IconSidebarRight
 	}
 	return layout.IconSidebarLeft
 }
 
 // railTools reports a side bar with a tool button (the left one always
-// has the terminal's and the gear).
+// has the gear).
 func (s *State) railTools(left bool) bool {
 	if left {
 		return true
 	}
-	for _, t := range tools {
-		if s.sideOf(t) == sideRight {
-			return true
-		}
-	}
-	return false
+	order := s.railOrder()
+	return len(order[groupRightTop])+len(order[groupRightBottom]) > 0
 }

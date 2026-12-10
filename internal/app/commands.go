@@ -76,6 +76,7 @@ const (
 	mToggleProblems       = "view.problems"
 	mRunLinters           = "view.runLinters"
 	mToggleTerm           = "view.terminal"
+	mResetToolLayout      = "view.resetToolLayout"
 	mTerminalFocus        = "view.terminalFocus"
 	mLanguage             = "view.language"
 	mSoftWrap             = "view.softWrap"
@@ -229,6 +230,7 @@ var commands = []command{
 	{id: mToggleProblems, label: "Problems", keys: []string{"cmd+shift+m", "alt+shift+m"}},
 	{id: mRunLinters, label: "Run Linters"},
 	{id: mToggleTerm, label: "Terminal", keys: []string{"cmd+j", "alt+f12"}},
+	{id: mResetToolLayout, label: "Reset Tool Window Layout"},
 	{id: mTerminalFocus, label: "Toggle Terminal Focus", keys: []string{"f4", "ctrl+`"}},
 	{id: mPane1, label: "Pane 1", keys: []string{"cmd+1", "alt+1"}},
 	{id: mPane2, label: "Pane 2", keys: []string{"cmd+2", "alt+2"}},

@@ -208,7 +208,7 @@ type State struct {
 	search                 searchState             // the Find in Files pane
 	findWin                findWindow              // the Find window (findwindow.go)
 	foldHover              int                     // 1 + the pane whose gutter the pointer is over; 0: none
-	toolSides              map[string]toolSide     // side panes the user moved, by tool ID
+	toolRails              railLayout              // the tool buttons the user moved (zero: their home groups)
 	railDrag               railDrag                // a side bar button held
 	wide                   bool                    // the frame is wide enough for the sessions pane
 	frameW, frameH         int                     // the frame, in cells (columns and lines)
@@ -765,6 +765,10 @@ func (s *State) key(k flatte.KeyEvent, fx flatte.Effects[State]) {
 	// A held tab is cancelled by Esc before any binding sees the key.
 	if s.tabDrag.hold.held && k.Key == flatte.KeyEscape && k.Mod == 0 {
 		s.cancelTabDrag()
+		return
+	}
+	if s.railDrag.hold.held && k.Key == flatte.KeyEscape && k.Mod == 0 {
+		s.cancelRailDrag()
 		return
 	}
 	if s.settings.recording != "" && s.settingsShown() { // a chord being recorded is never run

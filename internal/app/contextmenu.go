@@ -122,8 +122,10 @@ func ContextMenuAt(s *State, target string, press flatte.MouseEvent) []flatte.Me
 	case target == idOutlinePane || target == idOutlineView || target == idOutlineContent || strings.HasPrefix(target, outlineRowPrefix):
 		return []flatte.MenuItem{s.moveSideItem("outline")}
 	case strings.HasPrefix(target, toolPrefix):
-		if id := strings.TrimPrefix(target, toolPrefix); isSidePane(id) {
-			return []flatte.MenuItem{s.moveSideItem(id)}
+		if id := strings.TrimPrefix(target, toolPrefix); id != "" {
+			if _, ok := s.toolFor(id); ok {
+				return []flatte.MenuItem{s.moveToolMenu(id)}
+			}
 		}
 	}
 	return nil
@@ -245,6 +247,7 @@ const (
 	actCloseRight    = "tab.closeRight"
 	actKeepTab       = "tab.keep"
 	actMoveSide      = "side.move" // arg: a side pane's tool ID
+	actMoveTool      = "tool.move" // arg: a tool ID, "|", a rail group's name
 	actOpen          = "path.open"
 	actOpenSide      = "path.openSide"
 	actChanges       = "path.changes"
@@ -533,6 +536,8 @@ func (s *State) act(id string, fx flatte.Effects[State]) bool {
 		s.keepTab(arg)
 	case actMoveSide:
 		s.moveToOtherSide(arg, fx)
+	case actMoveTool:
+		s.moveToolAction(arg, fx)
 	case actOpen:
 		s.reveal(arg)
 		s.openTab(arg, true, fx)
