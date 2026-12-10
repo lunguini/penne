@@ -178,13 +178,11 @@ func Create(dir, id, root string, w Workspace) error {
 	})
 }
 
-// Touch makes workspace id (at root) the last one opened and the first of
-// the recent ones; one not kept yet is kept, empty.
-func Touch(dir, id, root string) error {
+// Touch makes workspace id the last one opened and the first of the
+// recent ones. It keeps no state for it: one not kept yet is kept by its
+// first save, and Last finds it by its ID meanwhile.
+func Touch(dir, id string) error {
 	return change(dir, func(st *store) (bool, error) {
-		if _, ok := st.Workspaces[id]; !ok {
-			st.Workspaces[id] = stored{State: localWorkspace(Workspace{}, root)}
-		}
 		if st.Last == id && len(st.Recent) > 0 && st.Recent[0] == id {
 			return false, nil
 		}
@@ -288,11 +286,26 @@ func Last(dir string) (Info, bool) {
 	if err != nil || st.Last == "" {
 		return Info{}, false
 	}
-	e, ok := st.Workspaces[st.Last]
-	if !ok {
-		return Info{}, false
+	if e, ok := st.Workspaces[st.Last]; ok {
+		return e.info(st.Last), true
 	}
-	return e.info(st.Last), true
+	return unkept(st.Last)
+}
+
+// unkept is the workspace id names when none is kept under it yet (opened,
+// not saved): a folder's own, or a workspace file's.
+func unkept(id string) (Info, bool) {
+	if IsWorkspaceFile(id) {
+		sh, err := ReadShared(id)
+		if err != nil {
+			return Info{}, false
+		}
+		return Info{ID: id, Name: sh.Name, Root: sh.Folders[0], Folders: sh.Folders[1:], File: id}, true
+	}
+	if filepath.IsAbs(id) {
+		return Info{ID: id, Root: id}, true
+	}
+	return Info{}, false
 }
 
 // readStore reads the workspaces file, or migrates the session file when

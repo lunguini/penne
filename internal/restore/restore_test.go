@@ -565,16 +565,24 @@ func TestCreateThenTouch(t *testing.T) {
 	if last, _ := Last(dir); last.ID != a {
 		t.Fatalf("Create made %+v the last", last)
 	}
-	if err := Touch(dir, id, b); err != nil {
+	if err := Touch(dir, id); err != nil {
 		t.Fatal(err)
 	}
 	if last, _ := Last(dir); last.ID != id || last.Name != "New" || !slices.Equal(last.Folders, []string{c}) {
 		t.Fatalf("Last after Touch %+v", last)
 	}
-	if err := Touch(dir, FolderID(c), c); err != nil {
+	// One opened and not saved yet is the last, found by its ID; nothing
+	// is kept for it.
+	if err := Touch(dir, FolderID(c)); err != nil {
 		t.Fatal(err)
 	}
-	if got := List(dir); len(got) != 3 || got[0].ID != c || got[1].ID != id || got[2].ID != a {
+	if last, ok := Last(dir); !ok || last.ID != c || last.Root != c {
+		t.Fatalf("Last of an unkept folder %+v", last)
+	}
+	if _, ok, _ := Load(dir, c); ok {
+		t.Fatal("Touch kept state")
+	}
+	if got := List(dir); len(got) != 2 || got[0].ID != id || got[1].ID != a {
 		t.Fatalf("List %+v", got)
 	}
 }
