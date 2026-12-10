@@ -60,6 +60,13 @@ type terminal struct {
 	// began; positions stay on their rows while the history keeps them.
 	sel    term.Span
 	anchor term.Pos
+
+	// pick is the prompt of the command stepped to or pointed at, while
+	// picked (termmarks.go).
+	pick   term.Pos
+	picked bool
+
+	find termFind // its find bar (termfind.go)
 }
 
 // restoreDir follows the local shell even when its prompt does not emit OSC 7.
@@ -306,7 +313,7 @@ func (s *State) startTermProcess(tm *terminal, fx flatte.Effects[State]) {
 		env = append(env, tm.hist.Env...)
 	}
 	cols, rows := tm.screen.Size()
-	argv := tm.argv
+	argv, env := s.shellIntegration(tm.argv, env)
 	zmxPath := s.zmxProgram()
 	if tm.session != "" {
 		argv = zmx.Argv(zmxPath, tm.session, filepath.Base(s.rootAbs()), tm.argv) // reattaches when it still runs
@@ -338,6 +345,7 @@ func (s *State) startTermProcess(tm *terminal, fx flatte.Effects[State]) {
 			if tm.feed(b) {
 				s.ring(tm, fx)
 			}
+			s.termFindOutput(tm, fx)
 		})
 	flatte.ScopeGo(tm.scope, fx,
 		func(ctx context.Context) (termExit, error) {
@@ -566,9 +574,18 @@ func (s *State) adoptTermSize(p int, r layout.Rect) {
 // (a window's menu takes most of them before the view does).
 func (s *State) terminalKey(k flatte.KeyEvent, fx flatte.Effects[State]) {
 	tm := s.terms.current()
+	if tm != nil && tm.find.open && !s.is(k, mTerminalFocus) {
+		// The bar has the keys; a chord it has no use for is the app's,
+		// never the program's.
+		if !s.termFindKey(tm, k, fx) && !s.terminalShortcut(k, fx) {
+			s.shortcut(k, fx)
+		}
+		return
+	}
 	switch {
 	case s.is(k, mTerminalFocus):
 		s.toggleTerminalFocus(fx)
+	case k.Mod.Contains(flatte.ModSuper) && s.terminalShortcut(k, fx):
 	case k.Mod.Contains(flatte.ModSuper) && tm != nil && !tm.exited && isEditKey(k):
 		tm.back, tm.sel = 0, term.Span{}
 		tm.screen.Key(k) // ⌘+Delete and ⌘-arrows edit the program's line
@@ -586,7 +603,7 @@ func (s *State) terminalKey(k flatte.KeyEvent, fx flatte.Effects[State]) {
 			s.requestCloseTerminal(s.terms.cur, fx) // "Press Enter to close"
 		}
 	default:
-		tm.back, tm.sel = 0, term.Span{} // typing returns to the output
+		tm.back, tm.sel, tm.picked = 0, term.Span{}, false // typing returns to the output
 		tm.screen.Key(k)
 	}
 }
@@ -660,6 +677,9 @@ func (s *State) terminalPress(m flatte.MouseEvent, fx flatte.Effects[State]) {
 	if m.Button == flatte.MouseLeft && m.Mod.Contains(flatte.ModSuper) && m.Target == idTermBody {
 		s.openLink(tm, m, fx) // ⌘ is never the program's
 		return
+	}
+	if x, y := s.termPoint(m); m.Target == idTermBody && x < 0 && m.Button == flatte.MouseLeft && s.pressGutter(tm, y) {
+		return // the gutter is Penne's: a command's mark selects its output
 	}
 	if tm.screen.MouseMode() && !m.Mod.Contains(flatte.ModShift) && m.Target == idTermBody && !tm.exited {
 		if !wheel {
@@ -800,6 +820,26 @@ func (s *State) restoreHiddenTerminals() {
 			p.hidden = nil
 		}
 	}
+}
+
+// shellIntegration is argv and env changed to start the shell with
+// Penne's prompt marks (term.Integrate, its scripts in the state folder),
+// unless the settings say not to; through zmx too, which runs the shell
+// with the client's environment when it makes the session.
+func (s *State) shellIntegration(argv, env []string) ([]string, []string) {
+	if s.settings.cfg.Terminal.NoShellIntegration {
+		return argv, env
+	}
+	dir, err := s.deps.stateDir()
+	if err != nil || dir == "" { // no state folder: nowhere for the scripts
+		return argv, env
+	}
+	a, e, _, err := term.Integrate(filepath.Join(dir, "shell"), argv, env, os.LookupEnv)
+	if err != nil {
+		s.notice = "Shell integration is off for this terminal: " + err.Error()
+		return argv, env
+	}
+	return a, e
 }
 
 // zmxProgram is the zmx to run terminals in, or "" for plain shells: off in the

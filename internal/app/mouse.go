@@ -69,6 +69,9 @@ func (s *State) mouse(m flatte.MouseEvent, fx flatte.Effects[State]) {
 	if s.mouseChangesScroll(m) || s.mouseHistoryScroll(m) || s.mouseAgentsScroll(m) || s.mouseOutlineScroll(m) || s.mouseProblemsScroll(m) || s.mouseSearchScroll(m) {
 		return
 	}
+	if m.Action == flatte.MousePress && s.termFindMouse(m, fx) {
+		return
+	}
 	if m.Button == flatte.MouseLeft && s.findMouse(m, fx) {
 		s.focus.Select(int(PaneEditor))
 		return

@@ -506,6 +506,7 @@ func Handle(s *State, ev flatte.Event, fx flatte.Effects[State]) {
 		s.line, s.faces = e.Line, e.Faces
 		s.setMeasure(e.MeasureProse)
 		s.adoptLayout(e.Rects, e.PointRects)
+		s.refindResized(fx)
 		if s.terms.reflowDue {
 			s.reflowLater(fx)
 		}

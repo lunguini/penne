@@ -30,14 +30,20 @@ const (
 	idFindClose   = "find.close"
 )
 
-// findState is the find bar: its fields, toggles, and the matches for the
-// current file's text, recomputed when any of them change.
-type findState struct {
+// findBar is a find bar's own state, the editor's and a terminal's: its
+// fields, toggles and which control has focus.
+type findBar struct {
 	open, replacing bool   // shown; replace row shown
 	focused         bool   // keys go to the bar rather than the code
 	at              string // the focused control's ID (idFindQuery when "")
 	query, repl     flatui.TextField
 	opts            editor.SearchOptions
+}
+
+// findState is the editor's find bar and the matches for the current
+// file's text, recomputed when any of them change.
+type findState struct {
+	findBar
 
 	matches   []editor.Match
 	truncated bool
@@ -349,7 +355,7 @@ func (s *State) findKeyEvent(k flatte.KeyEvent, fx flatte.Effects[State]) bool {
 }
 
 // findControls is the bar's focus order: Tab walks it, wrapping around.
-func (f *findState) findControls() []string {
+func (f *findBar) findControls() []string {
 	c := []string{idFindQuery, idFindCase, idFindRegex, idFindWord, idFindPrev, idFindNext, idFindClose}
 	if f.replacing {
 		c = append(c, idFindReplace, idReplaceOne, idReplaceAll)
@@ -359,7 +365,7 @@ func (f *findState) findControls() []string {
 
 // focusedControl is the control keys go to (the query when none is set or
 // the set one is gone, as the replace row hidden).
-func (f *findState) focusedControl() string {
+func (f *findBar) focusedControl() string {
 	for _, id := range f.findControls() {
 		if id == f.at {
 			return id
@@ -369,7 +375,7 @@ func (f *findState) focusedControl() string {
 }
 
 // stepControl moves the bar's focus d controls along, wrapping.
-func (f *findState) stepControl(d int) {
+func (f *findBar) stepControl(d int) {
 	c := f.findControls()
 	i := 0
 	for j, id := range c {
@@ -445,37 +451,49 @@ func (s *State) pressFindControl(id string, fx flatte.Effects[State]) {
 // error.
 func (s *State) findStatus() string {
 	f := &s.find
+	cur := -1
+	if f.current >= 0 && f.current < len(f.matches) {
+		from, to, _ := s.currentFile().doc.Selection()
+		if m := f.matches[f.current]; m.From == from && m.To == to {
+			cur = f.current
+		}
+	}
+	return findCount(f.query.Value, f.err, f.searching, len(f.matches), f.truncated, cur)
+}
+
+// findCount is a find bar's count of n matches (truncated: more not
+// counted) with current one shown (-1: none): "3 of 12", "12 results",
+// "No results", or what stands in for a count.
+func findCount(query string, err error, searching bool, n int, truncated bool, current int) string {
 	switch {
-	case f.err != nil:
+	case err != nil:
 		return "Invalid pattern"
-	case f.searching:
+	case searching:
 		return "Searching…"
-	case f.query.Value == "":
+	case query == "":
 		return ""
-	case len(f.matches) == 0:
+	case n == 0:
 		return "No results"
 	}
 	more := ""
-	if f.truncated {
+	if truncated {
 		more = "+"
 	}
-	cur := 0
-	if f.current >= 0 {
-		from, to, _ := s.currentFile().doc.Selection()
-		if m := f.matches[f.current]; m.From == from && m.To == to {
-			cur = f.current + 1
-		}
+	if current < 0 {
+		return fmt.Sprintf("%d%s %s", n, more, pluralWord(n, "result", "results"))
 	}
-	if cur == 0 {
-		return fmt.Sprintf("%d%s %s", len(f.matches), more, pluralWord(len(f.matches), "result", "results"))
-	}
-	return fmt.Sprintf("%d of %d%s", cur, len(f.matches), more)
+	return fmt.Sprintf("%d of %d%s", current+1, n, more)
 }
 
-// findBar is the bar's layout: the query row, and the replace row when
-// replacing.
-func (s *State) findBar(g bool) layout.Node {
-	f := &s.find
+// findBarNode is the editor's bar's layout.
+func (s *State) findBarNode(g bool) layout.Node {
+	return s.findBarOf(&s.find.findBar, s.findStatus(), func(id string) string { return id }, g)
+}
+
+// findBarOf is a bar's layout: the query row, and the replace row when
+// replacing; status is its count, and id gives each part's layout ID
+// (from the editor bar's).
+func (s *State) findBarOf(f *findBar, status string, id func(string) string, g bool) layout.Node {
 	at := f.focusedControl()
 	// Every control in a row is as tall as the field beside it (in a
 	// window; a terminal's are one line anyway), and the one-glyph buttons
@@ -486,22 +504,22 @@ func (s *State) findBar(g bool) layout.Node {
 	}
 	// Buttons draw the focus look (a ring in a window, the label reversed
 	// in a terminal) while Tab has put the bar's focus on them.
-	toggle := func(id, text, tip string, on bool) layout.Node {
-		return kit.ToggleButton{ID: id, Label: text, Tooltip: tip, On: on, Focused: f.focused && at == id}.Layout()
+	toggle := func(base, text, tip string, on bool) layout.Node {
+		return kit.ToggleButton{ID: id(base), Label: text, Tooltip: tip, On: on, Focused: f.focused && at == base}.Layout()
 	}
 	// A quiet button; with an icon, the icon in a window and the text in a
 	// terminal (the recipe's icon button).
-	button := func(id, text, tip string, icon layout.IconName, w layout.Size) layout.Node {
+	button := func(base, text, tip string, icon layout.IconName, w layout.Size) layout.Node {
 		return layout.Button{
-			NodeBase: layout.NodeBase{ID: id, W: w, H: ctlH, Tooltip: tip, Box: layout.Box{Round: true, Interactive: true}},
-			Icon:     icon, Label: text, Style: subtle, Plain: true, Focused: f.focused && at == id,
+			NodeBase: layout.NodeBase{ID: id(base), W: w, H: ctlH, Tooltip: tip, Box: layout.Box{Round: true, Interactive: true}},
+			Icon:     icon, Label: text, Style: subtle, Plain: true, Focused: f.focused && at == base,
 		}
 	}
 	h := layout.Fixed(1)
 	if g {
 		h = layout.BarSize()
 	}
-	query := f.query.Layout(idFindQuery, f.focused && at == idFindQuery)
+	query := f.query.Layout(id(idFindQuery), f.focused && at == idFindQuery)
 	query.Placeholder = "Find"
 	query.W, query.H = layout.Grow(1), ctlH
 	// The fields stack in one column and the buttons in another, so the
@@ -514,13 +532,13 @@ func (s *State) findBar(g bool) layout.Node {
 		toggle(idFindCase, "Aa", "Match case", f.opts.Case),
 		toggle(idFindRegex, ".*", "Regular expression", f.opts.Regex),
 		toggle(idFindWord, "W", "Whole words", f.opts.Word),
-		layout.Label{Text: s.findStatus(), Style: subtle, Reserve: findStatusRoom},
+		layout.Label{Text: status, Style: subtle, Reserve: findStatusRoom},
 		button(idFindPrev, "↑", s.tip("Previous match", mFindPrev), layout.IconArrowUp, square),
 		button(idFindNext, "↓", s.tip("Next match", mFindNext), layout.IconArrowDown, square),
 		button(idFindClose, "✕", "Close  Esc", layout.IconClose, square),
 	)}
 	if f.replacing {
-		repl := f.repl.Layout(idFindReplace, f.focused && at == idFindReplace)
+		repl := f.repl.Layout(id(idFindReplace), f.focused && at == idFindReplace)
 		repl.Placeholder = "Replace"
 		repl.W, repl.H = layout.Grow(1), ctlH
 		fields = append(fields, line(repl))

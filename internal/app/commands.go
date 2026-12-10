@@ -107,6 +107,10 @@ const (
 	mCloseTerminal        = "term.close"
 	mHideTerm             = "term.hide"
 	mShowHiddenTerms      = "term.showHidden"
+	mPrevCommand          = "term.prevCommand"
+	mNextCommand          = "term.nextCommand"
+	mSelectOutput         = "term.selectOutput"
+	mCopyOutput           = "term.copyOutput"
 	mCloseTab             = "file.closeTab"
 	mSplit                = "view.split"
 	mSplitDown            = "view.splitDown"
@@ -150,9 +154,21 @@ const (
 type scope uint8
 
 const (
-	anywhere scope = iota // in the panes Penne owns, whatever has focus
-	inEditor              // only with the editor focused
+	anywhere   scope = iota // in the panes Penne owns, whatever has focus
+	inEditor                // only with the editor focused
+	inTerminal              // only with a terminal focused
 )
+
+// allows reports whether a command of scope sc can run with pane focused.
+func (sc scope) allows(pane Pane) bool {
+	switch sc {
+	case inEditor:
+		return pane == PaneEditor
+	case inTerminal:
+		return pane == PaneTerminal
+	}
+	return true
+}
 
 // command is one thing Penne can do. keys are its chords as the settings
 // file writes them (parseChord), the menu's first: the first ⌘ chord (⌥
@@ -312,6 +328,12 @@ var commands = []command{
 	{id: mClearTerm, label: "Clear", keys: []string{"cmd+k"}},
 	{id: mNextTerm, label: "Next Terminal", keys: []string{"alt+."}}, // ⌘] goes forward
 	{id: mPrevTerm, label: "Previous Terminal", keys: []string{"cmd+alt+,", "alt+,"}},
+	// ⌘↑ and ⌘↓ step between commands as in Terminal.app, VS Code and
+	// Ghostty (the shell's prompt marks, OSC 133).
+	{id: mPrevCommand, label: "Previous Command", keys: []string{"cmd+up"}, scope: inTerminal},
+	{id: mNextCommand, label: "Next Command", keys: []string{"cmd+down"}, scope: inTerminal},
+	{id: mSelectOutput, label: "Select Command Output", scope: inTerminal},
+	{id: mCopyOutput, label: "Copy Command Output", scope: inTerminal},
 	{id: mReportIssue, label: "Report an Issue…"},
 }
 
@@ -775,6 +797,12 @@ func (s *State) is(k flatte.KeyEvent, id string) bool {
 // makes them the item's MenuEvent). It reports whether k was one.
 func (s *State) shortcut(k flatte.KeyEvent, fx flatte.Effects[State]) bool {
 	return s.shortcutIn(k, fx, anywhere)
+}
+
+// terminalShortcut is shortcut for the chords that need a terminal
+// focused.
+func (s *State) terminalShortcut(k flatte.KeyEvent, fx flatte.Effects[State]) bool {
+	return s.shortcutIn(k, fx, inTerminal)
 }
 
 // editorShortcut is shortcut for the chords that need the editor focused.

@@ -627,6 +627,8 @@ func switchField(c *config.Settings, key string) *bool {
 		return &c.Terminal.NoZmx
 	case keyTermConfirm:
 		return &c.Terminal.NoCloseConfirm
+	case keyShellMarks:
+		return &c.Terminal.NoShellIntegration
 	case keyLineHighlight:
 		return &c.Editor.NoLineHighlight
 	case keyCursorBlink:

@@ -198,6 +198,10 @@ func (s *State) contextChoice(e flatte.MenuEvent) {
 			i = s.pane
 		}
 		s.activateTermPane(i)
+		if tm := s.terms.current(); tm != nil && e.Press.Target != "" && (e.ID == mSelectOutput || e.ID == mCopyOutput) {
+			_, y := s.termPoint(e.Press)
+			tm.pickAt(y) // the command right-clicked
+		}
 		return
 	}
 	if other {
@@ -427,7 +431,12 @@ func (s *State) terminalMenu(tm *terminal) []flatte.MenuItem {
 	cp.Disabled = tm.sel.Empty()
 	paste := item(mPaste)
 	paste.Disabled = tm.exited
-	return append([]flatte.MenuItem{cp, paste, menuSep, item(mClearTerm), menuSep}, s.terminalTabMenu(slices.Index(s.terms.list, tm))...)
+	items := []flatte.MenuItem{cp, paste, menuSep}
+	if tm.screen.HasMarks() { // a right click picked the command under it
+		items = append(items, item(mSelectOutput), item(mCopyOutput), menuSep)
+	}
+	items = append(items, item(mClearTerm), menuSep)
+	return append(items, s.terminalTabMenu(slices.Index(s.terms.list, tm))...)
 }
 
 func (s *State) terminalTabMenu(i int) []flatte.MenuItem {

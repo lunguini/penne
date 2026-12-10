@@ -65,6 +65,9 @@ func (v paneView) node(g bool, p *theme.Palette) layout.Node {
 		} else {
 			kids = append(kids, v.tabStrip(g))
 		}
+		if tm.find.open {
+			kids = append(kids, v.state.termFindBar(tm, g), hrule(g))
+		}
 		kids = append(kids, v.state.terminalBody(v.index, tm, p))
 		return layout.Col{NodeBase: layout.NodeBase{ID: v.id(idEditorPane), W: layout.Grow(1), H: layout.Grow(1)}, Children: kids}
 	}
@@ -224,7 +227,7 @@ func (v paneView) editorPane(g bool, p *theme.Palette) layout.Node {
 	if f.path != "" || len(v.pane.tabs) > 0 {
 		strip, surface = v.tabStrip(g), v.state.underTabs()
 		if v.findShown() {
-			kids = append(kids, s.findBar(g), hrule(g))
+			kids = append(kids, s.findBarNode(g), hrule(g))
 		}
 		if disk := v.diskFile(); disk != nil {
 			kids = append(kids, v.diskBar(disk, g), hrule(g))

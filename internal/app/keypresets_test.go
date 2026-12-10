@@ -192,7 +192,9 @@ func TestKeyboardShortcutsOpensTheKeymap(t *testing.T) {
 
 // A terminal cannot send ⌘: every bound command has a chord a plain
 // terminal can send (no ⌘, Ctrl+Shift+character, Ctrl+` or Ctrl+Tab). Paste
-// belongs to the terminal, and Clear uses the shell's ⌃L.
+// belongs to the terminal, and Clear uses the shell's ⌃L. A terminal's own
+// commands (inTerminal) are ⌘ chords: there every other key is the
+// program's, and the palette and the Terminal menu reach them.
 func TestEveryBindingHasATerminalFallback(t *testing.T) {
 	t.Parallel()
 	s := testState(t, t.TempDir())
@@ -207,7 +209,7 @@ func TestEveryBindingHasATerminalFallback(t *testing.T) {
 			hasTerminalFallback := slices.ContainsFunc(fallback, func(k flatte.KeyEvent) bool {
 				return keyBinding{first: k}.sendable()
 			})
-			if len(bs) == 0 || exempt[c.id] || hasSendable || hasTerminalFallback {
+			if len(bs) == 0 || exempt[c.id] || c.scope == inTerminal || hasSendable || hasTerminalFallback {
 				continue
 			}
 			t.Errorf("preset %q: %s has only %v (terminal fallback %v)", p.id, c.id, bindingLabels(s, c.id), fallback)

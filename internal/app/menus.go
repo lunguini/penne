@@ -216,10 +216,10 @@ func Menus(s *State) []flatte.Menu {
 		menuReviewPrefix:   {item(mChangedFiles), changes, sep, semanticDiff, sep, nextChange, prevChange},
 		menuGitPrefix:      s.gitItems(),
 		menuAgentsPrefix:   append([]flatte.MenuItem{item(mNewAgent), rename, sep}, agentItems...),
-		menuTermPrefix: {
+		menuTermPrefix: append([]flatte.MenuItem{
 			item(mNewTerm),
-			closeTerm, sep, hideTerm, showHidden, sep, clear, sep, next, prev,
-		},
+			closeTerm, sep, hideTerm, showHidden, sep, clear, sep, next, prev, sep,
+		}, s.commandItems()...),
 		menuHelpPrefix: {item(mReportIssue)},
 	}
 	menus := make([]flatte.Menu, 0, len(menuCatalog))
@@ -283,7 +283,7 @@ func (s *State) canEditMenu(id string) bool {
 	}
 	if s.focused() == PaneTerminal {
 		tm := s.terms.current()
-		return tm != nil && (id == mCopy && !tm.sel.Empty() || id == mPaste && !tm.exited)
+		return tm != nil && (id == mCopy && !tm.sel.Empty() || id == mPaste && !tm.exited || id == mFind || id == mFindNext || id == mFindPrev)
 	}
 	if s.focused() != PaneEditor || !s.currentFile().ready() {
 		return false
@@ -433,6 +433,9 @@ func (s *State) menu(id string, fx flatte.Effects[State]) {
 	s.notice = ""
 	s.rememberQuickCommand(id)
 	s.navigationWatch.jump = true // a command may go far in the file: followNavigation decides
+	if s.terminalFindMenu(id, fx) {
+		return
+	}
 	switch id {
 	case mGoToFile:
 		if s.activeOverlay() == overlayQuick {
@@ -627,6 +630,14 @@ func (s *State) menu(id string, fx flatte.Effects[State]) {
 		s.showHiddenTerminals()
 	case mClearTerm:
 		s.clearTerminal()
+	case mPrevCommand:
+		s.stepCommand(-1)
+	case mNextCommand:
+		s.stepCommand(1)
+	case mSelectOutput:
+		s.selectOutput()
+	case mCopyOutput:
+		s.copyOutput(fx)
 	case mNextTerm:
 		s.stepTerminal(1)
 	case mPrevTerm:

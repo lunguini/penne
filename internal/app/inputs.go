@@ -126,6 +126,10 @@ func (s *State) textInput() (string, *flatui.TextField) {
 		return s.search.field, s.search.fieldOf(s.search.field)
 	case s.focused() == PaneEditor && s.settingsShown() && s.settings.field != "":
 		return setPrefix + s.settings.field, s.settings.fieldOf(s.settings.field)
+	case s.focused() == PaneTerminal && s.terms.current() != nil && s.terms.current().find.open:
+		if tm := s.terms.current(); tm.find.focusedControl() == idFindQuery {
+			return s.termFindID(tm, idFindQuery), &tm.find.query
+		}
 	case s.focused() == PaneEditor && s.findShown() && s.find.focused:
 		switch at := s.find.focusedControl(); at {
 		case idFindQuery:
@@ -180,6 +184,11 @@ func (s *State) paneInputAt(id string) *flatui.TextField {
 		}
 		return &s.find.query
 	}
+	if isTermFindQuery(id) {
+		if tm := s.terms.current(); tm != nil && tm.find.open {
+			return &tm.find.query
+		}
+	}
 	if key, ok := strings.CutPrefix(id, setPrefix); ok && s.settingsShown() {
 		switch key {
 		case keyShell, keyAgentCommand, keyTextSize, keyCodeSize, keyFont, keyCodeFont, keyTermFont, keyTermSize:
@@ -208,6 +217,12 @@ func (s *State) focusInput(id string, fx flatte.Effects[State]) {
 	case idFindQuery, idFindReplace:
 		s.focus.Select(int(PaneEditor))
 		s.find.focused, s.find.at = true, id
+	}
+	if isTermFindQuery(id) {
+		if tm := s.terms.current(); tm != nil {
+			s.focus.Select(int(PaneTerminal))
+			tm.find.focused, tm.find.at = true, idFindQuery
+		}
 	}
 	if key, ok := strings.CutPrefix(id, setPrefix); ok {
 		s.focus.Select(int(PaneEditor))
@@ -293,10 +308,10 @@ func (s *State) inputCommand(k flatte.KeyEvent, fx flatte.Effects[State]) bool {
 }
 
 func (s *State) pasteField(id string, f *flatui.TextField, text string, fx flatte.Effects[State]) {
-	switch id {
-	case idFindQuery, idFindReplace: // the first line
+	switch {
+	case id == idFindQuery || id == idFindReplace || isTermFindQuery(id): // the first line
 		text, _, _ = strings.Cut(strings.ReplaceAll(text, "\r", "\n"), "\n")
-	case idAgentName:
+	case id == idAgentName:
 		text = strings.Join(strings.Fields(text), " ")
 	}
 	s.fieldEvent(id, f, flatte.PasteEvent{Text: text}, fx)
@@ -304,6 +319,10 @@ func (s *State) pasteField(id string, f *flatui.TextField, text string, fx flatt
 
 // inputChanged follows a change of field id's text.
 func (s *State) inputChanged(id string, fx flatte.Effects[State]) {
+	if tm := s.terms.current(); tm != nil && isTermFindQuery(id) {
+		s.termSearch(tm, true, fx) // incremental search
+		return
+	}
 	switch id {
 	case idLanguageQuery:
 		s.language.rank()

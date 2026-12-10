@@ -39,13 +39,21 @@ func (s *State) reflowLater(fx flatte.Effects[State]) {
 			}
 		}
 		s.refreshTerminalHover()
+		s.refindResized(fx)
 	})
 }
 
 func (tm *terminal) resizeScreen(cols, rows int) {
 	top := tm.screen.At(tm.back, 0, 0)
 	sel, anchor := tm.sel, tm.anchor
-	positions := tm.screen.Resize(cols, rows, top, sel.From, sel.To, anchor)
+	track := []term.Pos{top, sel.From, sel.To, anchor, tm.pick}
+	follow := tm.find.open && !tm.find.searching && len(tm.find.matches) <= maxFollowedMatches
+	if follow {
+		for _, m := range tm.find.matches {
+			track = append(track, m.From, m.To)
+		}
+	}
+	positions := tm.screen.Resize(cols, rows, track...)
 
 	mapPos := positions.Map
 	if !sel.Empty() {
@@ -59,6 +67,15 @@ func (tm *terminal) resizeScreen(cols, rows int) {
 	}
 	if mapped, ok := mapPos(anchor); ok {
 		tm.anchor = mapped
+	}
+	if mapped, ok := mapPos(tm.pick); ok && tm.picked {
+		tm.pick = mapped
+	}
+	if follow && tm.find.follow(mapPos) {
+		return
+	}
+	if tm.find.open {
+		tm.find.reflows++ // its matches are searched again (refindResized)
 	}
 	if tm.back > 0 {
 		if mapped, ok := mapPos(top); ok {

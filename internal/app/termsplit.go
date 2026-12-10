@@ -214,9 +214,17 @@ func (s *State) terminalBody(pn int, tm *terminal, p *theme.Palette) layout.Node
 		if s.terms.hover == tm {
 			hover = s.terms.hoverSpan
 		}
-		text := layout.Text{NodeBase: layout.NodeBase{W: layout.Grow(1), H: layout.Grow(1), PadLeft: 1}, String: tm.screen.RenderBack(tm.back, sel, p.TextSelection, hover), Face: layout.FaceTerminal}
-		if x, y, ok := tm.screen.Cursor(); ok && pn == s.pane && s.focused() == PaneTerminal && !tm.exited && tm.back == 0 {
-			text.Caret = &layout.Caret{X: x, Y: y}
+		paints := append(termFindPaints(tm, p), term.Paint{Span: sel, Bg: p.TextSelection})
+		screen := tm.screen.RenderPainted(tm.back, paints, hover)
+		// The left column is padding, or the gutter of the shell's
+		// prompt marks: one terminal cell either way.
+		text := layout.Text{NodeBase: layout.NodeBase{W: layout.Grow(1), H: layout.Grow(1), PadLeft: 1}, String: screen, Face: layout.FaceTerminal}
+		caretX := 0
+		if gutter := commandGutter(tm, p); gutter != nil {
+			text.PadLeft, text.String, caretX = 0, withGutter(gutter, screen), 1
+		}
+		if x, y, ok := tm.screen.Cursor(); ok && pn == s.pane && s.focused() == PaneTerminal && !tm.exited && tm.back == 0 && !tm.find.open {
+			text.Caret = &layout.Caret{X: x + caretX, Y: y}
 		}
 		body = text
 		sb := tm.screen.Scrollback()

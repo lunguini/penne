@@ -608,6 +608,35 @@ func TestDesignReviewSnapshots(t *testing.T) {
 			s.terms.open = true
 			return s
 		}},
+		{"terminal-find", func(t *testing.T) *State { // prompt marks in the gutter (ok, failed, waiting) and the find bar's matches
+			s := testScannedState(t, copyFixture(t), "cmd/demo/main.go")
+			tm := fakeTerminal(t)
+			p := addFakeTerminal(s, tm)
+			s.panes[p].shown = len(s.panes[p].tabs) - 1
+			s.showTerminal(tm)
+			s.terms.open = true
+			s.focus.Select(int(PaneTerminal))
+			mark := "\x1b]133;%s\x07"
+			out := fmt.Sprintf(mark, "A") + "~/penne $ " + fmt.Sprintf(mark, "B") + "go test ./internal/term\r\n" + fmt.Sprintf(mark, "C") +
+				"ok  \tgithub.com/lunguini/penne/internal/term\t0.512s\r\n" + fmt.Sprintf(mark, "D;0") +
+				fmt.Sprintf(mark, "A") + "~/penne $ " + fmt.Sprintf(mark, "B") + "go vet ./internal/term\r\n" + fmt.Sprintf(mark, "C") +
+				"internal/term/screen.go:42:2: unreachable code\r\n" + fmt.Sprintf(mark, "D;1") +
+				fmt.Sprintf(mark, "A") + "~/penne $ "
+			tm.feed([]byte(out))
+			f := &tm.find
+			f.open, f.focused, f.at = true, true, idFindQuery
+			f.query.InsertText("term")
+			searcher, err := editor.NewSearcher("term", f.opts)
+			if err != nil {
+				t.Fatal(err)
+			}
+			found, err := searchTranscript(t.Context(), tm.screen.Transcript(), searcher)
+			if err != nil {
+				t.Fatal(err)
+			}
+			f.matches, f.current = found.spans, len(found.spans)-1
+			return s
+		}},
 		{"rails", func(t *testing.T) *State { // the terminal docked on the right; Commit held over the left bar, its drop line under Files
 			s := testScannedState(t, copyFixture(t), "cmd/demo/main.go")
 			tm := fakeTerminal(t)

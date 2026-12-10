@@ -199,7 +199,7 @@ func (s *State) sequenceIn(pane Pane, match func(keyBinding) bool) (commandSeque
 // focused, that match accepts.
 func bindingIn(list []commandSequence, pane Pane, match func(keyBinding) bool) (commandSequence, bool) {
 	for _, q := range list {
-		if (q.scope != inEditor || pane == PaneEditor) && match(q.b) {
+		if q.scope.allows(pane) && match(q.b) {
 			return q, true
 		}
 	}

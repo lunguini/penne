@@ -18,6 +18,7 @@ const (
 	keyMode          = "appearance.mode"
 	keyZmx           = "terminal.zmx"
 	keyTermConfirm   = "terminal.closeConfirm"
+	keyShellMarks    = "terminal.shellIntegration"
 	keyTabWidth      = "editor.tabWidth"
 	keyLineNumbers   = "editor.lineNumbers"
 	keyLineHighlight = "editor.lineHighlight"
@@ -225,6 +226,9 @@ func (s *State) moreSettings() (lead, rest []settingDef) {
 		settingDef{key: keyTermConfirm, group: "terminal", section: "Shell", name: "Ask before closing a terminal",
 			about:   "Closing a terminal by hand deletes its shell history; ask first. Quitting Penne keeps terminals either way.",
 			control: func() layout.Node { return switchOf(keyTermConfirm, !tm.NoCloseConfirm) }, changed: tm.NoCloseConfirm, reset: func() { tm.NoCloseConfirm = false }},
+		settingDef{key: keyShellMarks, group: "terminal", section: "Shell", name: "Shell integration",
+			about:   "zsh, bash and fish mark each prompt and command's status, for ⌘↑ and ⌘↓ between commands and selecting a command's output. Your own startup files still run, unchanged. New terminals only.",
+			control: func() layout.Node { return switchOf(keyShellMarks, !tm.NoShellIntegration) }, changed: tm.NoShellIntegration, reset: func() { tm.NoShellIntegration = false }},
 		settingDef{key: keyBell, group: "terminal", section: "Shell", name: "Bell", about: "What a program's bell does: nothing, flash its terminal, or play the alert sound.",
 			control: func() layout.Node { return s.choiceOf(keyBell) }, changed: tm.Bell != "", reset: func() { tm.Bell = "" }},
 	)

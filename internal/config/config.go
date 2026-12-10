@@ -226,6 +226,8 @@ type Terminal struct {
 	// NoCloseConfirm closes a terminal without asking first, its shell
 	// history going with it.
 	NoCloseConfirm bool `json:"noCloseConfirm,omitempty"`
+	// NoShellIntegration starts shells without Penne's prompt marks.
+	NoShellIntegration bool `json:"noShellIntegration,omitempty"`
 }
 
 // MaxLineSpacing is the most a terminal's lines are spaced.
