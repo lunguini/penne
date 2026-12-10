@@ -148,7 +148,7 @@ func Message(ctx context.Context, dir, hash string) (string, error) {
 
 // History is the commits that changed file (an absolute path), newest
 // first, following it across renames; with to > 0, only those that
-// changed its lines from..to (1-based, inclusive).
+// changed its lines from..to (1-based, inclusive) that HEAD has.
 func History(ctx context.Context, file string, from, to, limit int) ([]CommitInfo, error) {
 	dir, name := filepath.Split(file)
 	dir, prefix, err := showPrefix(ctx, dir)
@@ -162,6 +162,20 @@ func History(ctx context.Context, file string, from, to, limit int) ([]CommitInf
 	}
 	if _, err := branchGit(ctx, top, "rev-parse", "--verify", "--quiet", "HEAD"); err != nil {
 		return nil, nil //nolint:nilerr // no commits yet: no history
+	}
+	if to > 0 {
+		// Lines HEAD's file lacks (a file never committed, lines added
+		// past its end) have no history; git would refuse the range.
+		if base, err := Show(ctx, file, "HEAD"); err == nil {
+			n := len(base.Lines)
+			if n == 1 && base.Lines[0] == "" && !base.Endings.FinalNewline {
+				n = 0
+			}
+			if base.New || from > n {
+				return nil, nil
+			}
+			to = min(to, n)
+		}
 	}
 	args := []string{"log", "-z", "--format=%H%x1f%an%x1f%ae%x1f%at%x1f%s", fmt.Sprintf("-n%d", limit)}
 	if to > 0 {

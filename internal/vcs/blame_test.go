@@ -83,6 +83,29 @@ func TestHistory(t *testing.T) {
 	}
 }
 
+// Lines no commit has yet have no history: a file never committed, or
+// lines past the end of the committed one.
+func TestHistoryOfUncommittedLines(t *testing.T) {
+	t.Parallel()
+	dir, run := branchRepo(t) // a.txt "base\n", committed
+	branchWrite(t, dir, "new.txt", "x\n")
+	run("add", "new.txt")
+	for _, c := range []struct {
+		file     string
+		from, to int
+	}{{"new.txt", 1, 1}, {"new.txt", 0, 0}, {"a.txt", 3, 5}} {
+		got, err := History(context.Background(), filepath.Join(dir, c.file), c.from, c.to, 50)
+		if err != nil || len(got) != 0 {
+			t.Fatalf("%s %d-%d: %v, %v", c.file, c.from, c.to, summaries(got), err)
+		}
+	}
+	// A range reaching past the end keeps the lines the commit has.
+	got, err := History(context.Background(), filepath.Join(dir, "a.txt"), 1, 4, 50)
+	if err != nil || summaries(got) != "base" {
+		t.Fatalf("a.txt 1-4: %v, %v", summaries(got), err)
+	}
+}
+
 func summaries(cs []CommitInfo) string {
 	out := ""
 	for i, c := range cs {
