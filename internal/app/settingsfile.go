@@ -143,6 +143,7 @@ func (s *State) saveSettings(fx flatte.Effects[State]) {
 			if config.Equal(st.cfg, inUse) && !config.Equal(mine, out.cfg) { // not changed again meanwhile: take the file's
 				s.useSettings(s.layered(out.cfg), fx)
 			}
+			s.settingsElsewhere(settingsRead{cfg: out.cfg, stamp: out.stamp}) // the other windows take it now
 		})
 }
 
@@ -169,6 +170,7 @@ func (s *State) checkSettingsFile(fx flatte.Effects[State]) {
 				return // a save's own write, or one on its way, is not a change
 			}
 			s.settingsFileChanged(r, fx)
+			s.settingsElsewhere(r)
 		})
 }
 

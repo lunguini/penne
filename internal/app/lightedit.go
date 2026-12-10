@@ -59,7 +59,7 @@ func NewLightLoaded(paths ...string) *State {
 // started with open at once. No scan, agents, git or tree watches.
 func (s *State) initLight(fx flatte.Effects[State]) {
 	s.loadSettings(fx)
-	s.loadExtensions(fx)
+	s.startExtensions(fx)
 	s.watchDisk(fx)
 	names := s.openOnScan
 	s.openOnScan = nil

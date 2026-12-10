@@ -121,7 +121,7 @@ func (s *State) checkDiskMode(files []*openFile, fx flatte.Effects[State], reloa
 	}
 	st := &s.settings
 	settingsPath, settingsPrev := "", workspace.FileStamp{}
-	if checkSettings && st.path != "" && st.loaded && !st.checking && st.saves == 0 {
+	if checkSettings && st.path != "" && st.loaded && !st.checking && st.saves == 0 && s.watchesSettings() {
 		settingsPath, settingsPrev = st.path, st.stamp
 		st.checking = true
 	}
@@ -159,6 +159,7 @@ func (s *State) checkDiskMode(files []*openFile, fx flatte.Effects[State], reloa
 				st.checking = false
 				if err == nil && out.settingsErr == nil && !out.settings.same && st.path == settingsPath && st.saves == 0 && st.stamp == settingsPrev {
 					s.settingsFileChanged(out.settings, fx)
+					s.settingsElsewhere(out.settings)
 				}
 			}
 			if s.reloadCleanAfterCheck { // this look may be from before the switch: look again

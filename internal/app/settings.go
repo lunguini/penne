@@ -330,6 +330,11 @@ func (s *State) loadSettings(fx flatte.Effects[State]) {
 	p, pathErr := s.deps.configPath()
 	if pathErr == nil {
 		s.settings.path = p
+		if peer := s.settingsPeer(); peer != nil { // another window read it: one load (sharedsettings.go)
+			s.settingsLoaded(settingsRead{cfg: peer.disk, stamp: peer.stamp}, nil, fx)
+			s.settings.fileErr = peer.fileErr
+			return
+		}
 	}
 	flatte.Go(fx, "settings.load",
 		func(context.Context) (settingsRead, error) {
@@ -338,27 +343,30 @@ func (s *State) loadSettings(fx flatte.Effects[State]) {
 			}
 			return readSettingsFile(p)
 		},
-		func(s *State, r settingsRead, err error) {
-			st := &s.settings
-			if err == nil {
-				err = r.bad
-			}
-			if err != nil {
-				s.notice = "Settings file not read (using defaults): " + err.Error()
-			}
-			st.disk, st.stamp, st.fileErr, st.loaded = r.cfg, r.stamp, r.unwritable(), true
-			s.useSettings(s.layered(r.cfg), fx)
-			if st := s.settings.keyErr; err == nil && st != "" {
-				s.notice = "A shortcut in the settings file is not a chord (" + st + ")"
-			}
-			if st := s.settings.templateErr; err == nil && st != "" {
-				s.notice = "A template in the settings file is left out (" + st + ")"
-			}
-			if !s.restore.started { // after the settings: restored terminals use the shell set
-				s.restore.started = true
-				s.startRestore(true, fx)
-			}
-		})
+		func(s *State, r settingsRead, err error) { s.settingsLoaded(r, err, fx) })
+}
+
+// settingsLoaded applies the settings file as first read.
+func (s *State) settingsLoaded(r settingsRead, err error, fx flatte.Effects[State]) {
+	st := &s.settings
+	if err == nil {
+		err = r.bad
+	}
+	if err != nil {
+		s.notice = "Settings file not read (using defaults): " + err.Error()
+	}
+	st.disk, st.stamp, st.fileErr, st.loaded = r.cfg, r.stamp, r.unwritable(), true
+	s.useSettings(s.layered(r.cfg), fx)
+	if st := s.settings.keyErr; err == nil && st != "" {
+		s.notice = "A shortcut in the settings file is not a chord (" + st + ")"
+	}
+	if st := s.settings.templateErr; err == nil && st != "" {
+		s.notice = "A template in the settings file is left out (" + st + ")"
+	}
+	if !s.restore.started { // after the settings: restored terminals use the shell set
+		s.restore.started = true
+		s.startRestore(true, fx)
+	}
 }
 
 // applySettings makes c the settings, the page's fields included.

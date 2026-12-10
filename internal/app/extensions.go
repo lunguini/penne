@@ -100,6 +100,16 @@ func readPacks(dir string) ([]installedPack, error) {
 	return out, err
 }
 
+// startExtensions is a window's packs as it opens: another window's, when
+// one has read them (one load, sharedsettings.go), else read.
+func (s *State) startExtensions(fx flatte.Effects[State]) {
+	if peer := s.packsPeer(); peer != nil {
+		s.packsRead(peer.packs, peer.loadErr)
+		return
+	}
+	s.loadExtensions(fx)
+}
+
 // loadExtensions reads the installed packs off the loop, then applies
 // the enabled ones.
 func (s *State) loadExtensions(fx flatte.Effects[State]) {
@@ -113,13 +123,22 @@ func (s *State) loadExtensions(fx flatte.Effects[State]) {
 			return readPacks(dir)
 		},
 		func(s *State, packs []installedPack, err error) {
-			e := &s.settings.exts
-			e.packs, e.loaded, e.loadErr = packs, true, ""
+			msg := ""
 			if err != nil {
-				e.loadErr = err.Error()
+				msg = err.Error()
 			}
-			s.packsChanged()
+			for _, w := range s.windowsNow() { // installed or removed: every window at once
+				w.s.packsRead(packs, msg)
+			}
 		})
+}
+
+// packsRead makes packs the installed packs (loadErr: why not all were
+// read) and applies them.
+func (s *State) packsRead(packs []installedPack, loadErr string) {
+	e := &s.settings.exts
+	e.packs, e.loaded, e.loadErr = packs, true, loadErr
+	s.packsChanged()
 }
 
 // packsChanged applies the enabled packs: their templates and themes (the

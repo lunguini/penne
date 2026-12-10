@@ -222,3 +222,35 @@ func TestSharedDocHasOneLanguageServer(t *testing.T) {
 		t.Fatalf("%d servers after the first window closed", n)
 	}
 }
+
+func TestSharedSettingsReachEveryWindowAtOnce(t *testing.T) {
+	t.Parallel()
+	path := freshSettings(t)
+	writeSettings(t, path, `{"editor": {"tabWidth": 8}}`)
+	d, sh := launchShell(t, copyFixture(t), stateOff(), settingsAt(path))
+	openFolderIn(t, d, copyFixture(t))
+	first, second := sh.windows[""], sh.windows[sh.order[1]]
+	if first.s.settings.cfg.Editor.TabWidth != 8 || second.s.settings.cfg.Editor.TabWidth != 8 || !second.s.settings.exts.loaded {
+		t.Fatalf("tab width %d and %d", first.s.settings.cfg.Editor.TabWidth, second.s.settings.cfg.Editor.TabWidth)
+	}
+	if !first.s.watchesSettings() || second.s.watchesSettings() {
+		t.Fatal("the settings file is watched by both windows, or neither")
+	}
+
+	// Changed on disk: one look, both windows.
+	writeSettings(t, path, `{"editor": {"tabWidth": 3}}`)
+	d.Advance(checkEvery)
+	d.Settle()
+	if first.s.settings.cfg.Editor.TabWidth != 3 || second.s.settings.cfg.Editor.TabWidth != 3 {
+		t.Fatalf("after the file changed: %d and %d", first.s.settings.cfg.Editor.TabWidth, second.s.settings.cfg.Editor.TabWidth)
+	}
+
+	// Changed in one window: the other takes it as the write lands, not on
+	// the next look.
+	second.s.settings.cfg.Appearance.Translucent = true
+	second.s.saveSettings(second.fx)
+	d.Settle()
+	if !first.s.settings.cfg.Appearance.Translucent || first.s.settings.cfg.Editor.TabWidth != 3 {
+		t.Fatalf("the first window has %+v", first.s.settings.cfg.Appearance)
+	}
+}
