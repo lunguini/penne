@@ -24,22 +24,34 @@ func NewWorktree(ctx context.Context, dir string) (path, branch string, err erro
 		return "", "", fmt.Errorf("not in a git repository: %w", err)
 	}
 	base := filepath.Join(filepath.Dir(top), filepath.Base(top)+"-agents")
+	taken := func(path, branch string) bool {
+		if _, err := os.Stat(path); err == nil {
+			return true
+		}
+		_, err := git(ctx, top, "rev-parse", "--verify", "--quiet", "refs/heads/"+branch)
+		return err == nil // the branch is left from an earlier session
+	}
+	lost := 0 // names another session took between the look and the add
 	for n := 1; n < 10_000; n++ {
 		name := fmt.Sprintf("session-%d", n)
 		path, branch = filepath.Join(base, name), "penne/"+name
-		if _, err := os.Stat(path); err == nil {
+		if taken(path, branch) {
 			continue
 		}
-		if _, err := git(ctx, top, "rev-parse", "--verify", "--quiet", "refs/heads/"+branch); err == nil {
-			continue // the branch is left from an earlier session
-		}
 		if _, err := git(ctx, top, "worktree", "add", "-b", branch, path, "HEAD"); err != nil {
+			if lost++; lost <= maxLostNames && taken(path, branch) {
+				continue
+			}
 			return "", "", err
 		}
 		return path, branch, nil
 	}
 	return "", "", fmt.Errorf("no free session name in %s", base)
 }
+
+// maxLostNames is how many session names NewWorktree lets other sessions
+// starting at the same time take before it gives up.
+const maxLostNames = 16
 
 // ErrUncommitted is a worktree holding changes no commit has (untracked
 // files too): removing it would lose them.
