@@ -553,6 +553,15 @@ func (s *State) mergeBodyAt(v paneView, mv *mergeView, p *theme.Palette) layout.
 	col := (w - 2) / 3
 	dc := diffColorsOf(p)
 	muted := lipgloss.NewStyle().Foreground(p.TextMuted)
+	// code is a line as the editor draws it (tabs to the editor's stops) on
+	// bg; a side not taken muted.
+	code := func(line string, bg color.Color, quiet bool) string {
+		st := codeStyle{line: bg, tabs: s.tabStops()}
+		if quiet {
+			st.base = &muted
+		}
+		return renderLine(line, nil, lineSel{}, st)
+	}
 	head := lipgloss.NewStyle().Foreground(p.TextSecondary).Bold(true)
 	first := mv.segs[mv.conflicts()[0]]
 	title := func(text string, cw int) string { return fitCells(head.Render(" "+text), nil, cw) }
@@ -572,7 +581,7 @@ func (s *State) mergeBodyAt(v paneView, mv *mergeView, p *theme.Palette) layout.
 		sg := mv.segs[r.seg]
 		if !sg.Conflict {
 			line := sg.Common[r.k]
-			cell := func(cw int) string { return fitCells(" "+renderPlain(line), nil, cw) }
+			cell := func(cw int) string { return fitCells(" "+code(line, nil, false), nil, cw) }
 			out = append(out, cell(col)+" "+cell(col)+" "+cell(w-2*col-2))
 			continue
 		}
@@ -593,11 +602,7 @@ func (s *State) mergeBodyAt(v paneView, mv *mergeView, p *theme.Palette) layout.
 			if bg != nil && r.k >= len(lines) {
 				bg = dc.empty
 			}
-			body := renderPlain(text)
-			if bg == nil {
-				body = muted.Render(text)
-			}
-			return fitCells(s.mergeMark(mv, r, bg, p)+body, bg, cw)
+			return fitCells(s.mergeMark(mv, r, bg, p)+code(text, bg, bg == nil), bg, cw)
 		}
 		resultBG := open
 		if choice != choiceOpen {
@@ -608,7 +613,7 @@ func (s *State) mergeBodyAt(v paneView, mv *mergeView, p *theme.Palette) layout.
 		if r.k < len(result) {
 			mid = result[r.k]
 		}
-		center := fitCells(s.mergeMark(mv, r, resultBG, p)+renderPlain(mid), resultBG, col)
+		center := fitCells(s.mergeMark(mv, r, resultBG, p)+code(mid, resultBG, false), resultBG, col)
 		if r.k >= len(result) {
 			center = fitCells(s.mergeMark(mv, r, dc.empty, p), dc.empty, col)
 		}
@@ -631,9 +636,6 @@ func (s *State) mergeMark(mv *mergeView, r mergeRow, bg color.Color, p *theme.Pa
 	}
 	return st.Foreground(p.Info).Render("▌")
 }
-
-// renderPlain is a line as text, its tabs expanded.
-func renderPlain(line string) string { return strings.ReplaceAll(line, "\t", "    ") }
 
 // labelOr is a conflict marker's label, or def without one.
 func labelOr(label, def string) string {

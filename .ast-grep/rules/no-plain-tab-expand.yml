@@ -1,0 +1,11 @@
+id: no-plain-tab-expand
+language: go
+severity: error
+message: "Draw code with renderLine and a codeStyle whose tabs are s.tabStops() (internal/app/code.go), which puts tabs at the editor's stops; never replace them by a fixed run of spaces."
+note: The merge view drew tabs as four spaces, and a side not taken as raw tabs (2026-12-10).
+rule:
+  pattern: strings.ReplaceAll($X, "\t", $_)
+files:
+  - internal/app/*.go
+ignores:
+  - internal/app/*_test.go

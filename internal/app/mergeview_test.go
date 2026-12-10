@@ -11,6 +11,9 @@ import (
 	"github.com/lunguini/flatte"
 	"github.com/lunguini/flatte/flatest"
 
+	"github.com/lunguini/flatte/flatui/layout"
+
+	"github.com/lunguini/penne/internal/merge"
 	"github.com/lunguini/penne/internal/vcs"
 )
 
@@ -249,4 +252,24 @@ func mergeSnapshot(t *testing.T) *State {
 	s := d.State()
 	s.resolve(s.shownMerge(), choiceOurs)
 	return s
+}
+
+// TestMergeViewExpandsTabsToTheirStops: every column, the result and a side
+// not taken included, draws a tab to the editor's tab stops.
+func TestMergeViewExpandsTabsToTheirStops(t *testing.T) {
+	t.Parallel()
+	s := testState(t, t.TempDir())
+	s.settings.cfg.Editor.TabWidth = 2
+	segs, ok := merge.Parse([]string{"<<<<<<< HEAD", "\tours", "=======", "\ttheirs", ">>>>>>> topic", "\tcommon"})
+	if !ok {
+		t.Fatal("conflict did not parse")
+	}
+	mv := &mergeView{path: "a.txt", segs: segs, whole: true, choices: map[int]mergeChoice{0: choiceOurs}}
+	body := s.mergeBodyAt(paneView{state: s, body: layout.Rect{W: 90}, rows: 10}, mv, darkPalette())
+	text := frameText(flatte.Frame{Content: body.(layout.Text).String})
+	// The selected conflict's bar, then its lines; a common line's margin.
+	lines := strings.Split(text, "\n")
+	if len(lines) < 3 || !strings.HasPrefix(lines[1], "▌  ours ") || !strings.Contains(lines[1], "▌  theirs ") || !strings.HasPrefix(lines[2], "   common ") {
+		t.Fatalf("a tab is not at its two-cell stop:\n%s", text)
+	}
 }
