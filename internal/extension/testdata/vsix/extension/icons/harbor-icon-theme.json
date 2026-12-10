@@ -1,0 +1,9 @@
+{
+  "iconDefinitions": {
+    "_file": { "iconPath": "./files/file.svg" },
+    "_hbr": { "iconPath": "./files/harbor.png" },
+    "_glyph": { "fontCharacter": "\\E001", "fontColor": "#88c0d0" }
+  },
+  "file": "_file",
+  "fileExtensions": { "hbr": "_hbr" }
+}

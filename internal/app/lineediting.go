@@ -8,7 +8,6 @@ import (
 
 	"github.com/lunguini/penne/internal/buffer"
 	"github.com/lunguini/penne/internal/editor"
-	"github.com/lunguini/penne/internal/syntax"
 )
 
 func multilineSelection(d *editor.View) bool {
@@ -89,7 +88,7 @@ func (s *State) indentLines(d *editor.View, outdent bool) editor.Edit {
 
 func (s *State) toggleLineComment(fx flatte.Effects[State]) {
 	f := s.currentFile()
-	prefix, ok := syntax.LineComment(f.lang)
+	prefix, ok := s.lineComment(f.lang)
 	if !ok {
 		s.notice = "No line comment syntax for " + f.lang + "."
 		return

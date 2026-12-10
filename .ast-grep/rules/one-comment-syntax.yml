@@ -1,0 +1,14 @@
+id: one-comment-syntax
+language: go
+severity: error
+message: A language's comment delimiters are s.lineComment / s.blockComment (internal/app/extensions.go), which put an enabled extension pack's over the built-in ones.
+note: Line and block comment toggles, Surround With and the Edit menu each read syntax.LineComment/BlockComment directly, so a pack's language settings did not reach them (2026-12-10).
+rule:
+  any:
+    - pattern: syntax.LineComment($$$)
+    - pattern: syntax.BlockComment($$$)
+files:
+  - internal/app/*.go
+ignores:
+  - internal/app/extensions.go
+  - internal/app/*_test.go

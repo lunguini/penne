@@ -20,8 +20,9 @@ var densityOptions = []appearanceOption{
 	{"Compact", config.DensityCompact}, {"Regular", ""}, {"Comfortable", config.DensityComfortable},
 }
 
-// themeOptions are the Theme choices, Flatte's built-ins in their order;
-// Flatte's own saves nothing.
+// themeOptions are Flatte's built-in themes as Theme choices, in their
+// order; Flatte's own saves nothing. settingsState.themeChoices adds the
+// packs' themes.
 var themeOptions = func() []appearanceOption {
 	var out []appearanceOption
 	for _, n := range theme.Builtin() {
@@ -56,8 +57,16 @@ func baseTheme(a config.Appearance) (theme.Theme, bool) {
 // themeFor is the design for a: the chosen theme with the density's
 // spacing and sizes, the interface type scaled so body text is the chosen
 // size, code at its own size, and the chosen fonts; nil when all are the
-// defaults (the frame keeps the default design).
+// defaults (the frame keeps the default design). Built-in themes only:
+// settingsState.themeFor knows the packs' too.
 func themeFor(a config.Appearance) *theme.Theme {
+	base, themed := baseTheme(a)
+	return designFor(a, base, themed)
+}
+
+// designFor is themeFor's design over base, the theme a names (themed:
+// one other than the default).
+func designFor(a config.Appearance, base theme.Theme, themed bool) *theme.Theme {
 	var d theme.Density
 	switch a.Density {
 	case config.DensityCompact:
@@ -73,7 +82,6 @@ func themeFor(a config.Appearance) *theme.Theme {
 		code = pt / defaultCodePoints()
 	}
 	font, mono := strings.TrimSpace(a.Font), strings.TrimSpace(a.CodeFont)
-	base, themed := baseTheme(a)
 	if d == theme.Regular && ui == 1 && code == 1 && font == "" && mono == "" && !themed {
 		return nil
 	}

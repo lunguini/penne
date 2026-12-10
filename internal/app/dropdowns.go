@@ -110,7 +110,7 @@ func (s *State) dismissDropdowns(target string) {
 // syncThemeChoice keeps the theme's dropdown on the settings' theme.
 func (s *State) syncThemeChoice() {
 	st := &s.settings
-	syncDropdown(&st.themeChoice, themeOptions, st.cfg.Appearance.Theme, themeKey, 0, true)
+	syncDropdown(&st.themeChoice, st.themeChoices(), st.cfg.Appearance.Theme, themeKey, 0, true)
 }
 
 // settingChoice is choice key's value as set and its options: the
@@ -123,7 +123,7 @@ func (s *State) settingChoice(key string) (string, []appearanceOption) {
 	case keyKeymap:
 		return c.Keymap.Preset, keymapOptions
 	case keyTheme:
-		return themeKey(c.Appearance.Theme), themeOptions
+		return themeKey(c.Appearance.Theme), s.settings.themeChoices()
 	}
 	if cur, opts := s.optionChoice(key); cur != nil {
 		return *cur, opts
@@ -162,11 +162,12 @@ func (s *State) chooseSetting(key string, i int) bool {
 
 // themeChosen applies the theme dropdown's choice when it is a change.
 func (s *State) themeChosen(i int) bool {
-	if i < 0 || i >= len(themeOptions) {
+	options := s.settings.themeChoices()
+	if i < 0 || i >= len(options) {
 		return false
 	}
 	a := &s.settings.cfg.Appearance
-	if v := themeOptions[i].value; v != themeKey(a.Theme) {
+	if v := options[i].value; v != themeKey(a.Theme) {
 		a.Theme = v
 		return true
 	}

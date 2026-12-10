@@ -3,6 +3,7 @@ package app
 import (
 	"github.com/lunguini/penne/internal/vcs"
 
+	"encoding/json"
 	"fmt"
 	"image"
 	"image/png"
@@ -21,6 +22,7 @@ import (
 	"github.com/lunguini/penne/internal/agent"
 	"github.com/lunguini/penne/internal/buffer"
 	"github.com/lunguini/penne/internal/editor"
+	"github.com/lunguini/penne/internal/extension"
 	"github.com/lunguini/penne/internal/lsp"
 	"github.com/lunguini/penne/internal/lspinstall"
 	"github.com/lunguini/penne/internal/search"
@@ -381,6 +383,41 @@ func TestDesignReviewSnapshots(t *testing.T) {
 			s.installs.running = map[string]*serverJob{"rust-analyzer": {done: 40, total: 100}}
 			s.installs.failed = map[string]error{"jdtls": lspinstall.ErrNeedsJava}
 			s.focus.Select(int(PaneEditor))
+			return s
+		}},
+		{"settings-extensions", func(t *testing.T) *State {
+			// Settings ▸ Extensions: an installed VS Code pack, a Zed theme
+			// turned off, and an Open VSX search's results.
+			s := testScannedState(t, copyFixture(t), "README.md")
+			zed, err := extension.Import(filepath.Join("..", "extension", "testdata", "zed", "harbor.json"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			snapshotPacks(t, s, importedHarbor(t), zed)
+			s.settings.cfg.DisabledExtensions = []string{zed.ID}
+			var found struct{ Extensions []extension.Listing }
+			b, err := os.ReadFile(filepath.Join("..", "extension", "testdata", "openvsx", "search.json"))
+			if err == nil {
+				err = json.Unmarshal(b, &found)
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			s.settings.exts.query.InsertText("harbor")
+			s.settings.exts.searched, s.settings.exts.results = "harbor", found.Extensions
+			s.openTab(settingsTab, true, flatte.Effects[State]{})
+			s.settings.group = "extensions"
+			s.focus.Select(int(PaneEditor))
+			return s
+		}},
+		{"main-imported-theme", func(t *testing.T) *State { // a TextMate theme, imported and chosen
+			s := testScannedState(t, copyFixture(t), "cmd/demo/main.go")
+			tm, err := extension.Import(filepath.Join("..", "extension", "testdata", "textmate", "Harbor.tmTheme"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			snapshotPacks(t, s, tm)
+			s.settings.cfg.Appearance.Theme = "textmate.harbor-paper/harbor-paper"
 			return s
 		}},
 		{"settings-editor", func(t *testing.T) *State {
@@ -771,7 +808,7 @@ func TestDesignReviewSnapshots(t *testing.T) {
 			return s
 		}},
 	}
-	surfaceThemes := map[string][]string{"surround-popover": {"dark"}, "rename-preview": {"light"}}
+	surfaceThemes := map[string][]string{"surround-popover": {"dark"}, "rename-preview": {"light"}, "settings-extensions": {"dark"}, "main-imported-theme": {"light"}}
 	if selected := os.Getenv("PENNE_DESIGN_SURFACES"); selected != "" {
 		names := strings.Split(selected, ",")
 		surfaces = slices.DeleteFunc(surfaces, func(surface struct {
@@ -817,6 +854,27 @@ func TestDesignReviewSnapshots(t *testing.T) {
 			})
 		}
 	}
+}
+
+// snapshotPacks installs packs and applies them, as the startup read
+// would (snapshots run no Init).
+func snapshotPacks(t *testing.T, s *State, packs ...extension.Built) {
+	t.Helper()
+	dir, err := s.deps.extensionsDir()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, b := range packs {
+		if _, err := extension.Install(dir, b); err != nil {
+			t.Fatal(err)
+		}
+	}
+	read, err := readPacks(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.settings.exts.packs, s.settings.exts.loaded = read, true
+	s.packsChanged()
 }
 
 // snapshotCompletion lands l as the popup's answer, ranked by the word

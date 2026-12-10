@@ -255,7 +255,7 @@ func TestShortcutTreeKeys(t *testing.T) {
 	for range 3 {
 		d.Send(key(flatte.KeyUp))
 	}
-	if s.settings.shownGroup() != "agents" {
+	if s.settings.shownGroup() != "extensions" {
 		t.Fatalf("↑ off the top: group %q", s.settings.shownGroup())
 	}
 }

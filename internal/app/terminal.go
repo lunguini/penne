@@ -369,7 +369,7 @@ func (s *State) setAppearance(a flatte.Appearance) {
 // termPalette is the palette terminals draw their colors in: the chosen
 // theme's, in the window's appearance.
 func (s *State) termPalette() theme.Palette {
-	th, _ := baseTheme(s.settings.shownAppearance())
+	th, _ := s.settings.baseTheme(s.settings.shownAppearance())
 	return *th.Palette(s.appearance.Dark())
 }
 

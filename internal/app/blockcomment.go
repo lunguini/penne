@@ -7,7 +7,6 @@ import (
 
 	"github.com/lunguini/penne/internal/buffer"
 	"github.com/lunguini/penne/internal/editor"
-	"github.com/lunguini/penne/internal/syntax"
 )
 
 // Block comment (⌥⌘/): the selection is wrapped in the language's
@@ -17,7 +16,7 @@ import (
 // comments is not told apart.
 func (s *State) toggleBlockComment(fx flatte.Effects[State]) {
 	f := s.currentFile()
-	open, close, ok := syntax.BlockComment(f.lang)
+	open, close, ok := s.blockComment(f.lang)
 	if !ok {
 		s.notice = "No block comment syntax for " + f.lang + "."
 		return

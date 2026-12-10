@@ -1,0 +1,19 @@
+{
+  // VS Code snippet files are JSON with comments
+  "Table test": {
+    "prefix": ["tt", "tabletest"],
+    "body": [
+      "for _, ${1:tc} := range ${2:cases} {",
+      "\tt.Run($1.name, func(t *testing.T) {",
+      "\t\t$0",
+      "\t})",
+      "}"
+    ],
+    "description": "A table-driven test loop"
+  },
+  "Print": {
+    "prefix": "pf",
+    "body": "fmt.Printf(\"${1:%v}\\n\", ${2:x})$0"
+  },
+  "Empty": { "prefix": "nothing", "body": [] }
+}

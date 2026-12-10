@@ -50,6 +50,7 @@ var settingsGroups = []settingsGroup{
 	{"languages", "Languages", layout.IconLibrary},
 	{"terminal", "Terminal", layout.IconTerminal},
 	{"agents", "Agents", layout.IconSparkle},
+	{"extensions", "Extensions", layout.IconContainers},
 	{"keyboard", "Shortcuts", layout.IconGear},
 }
 
@@ -157,7 +158,10 @@ type settingsState struct {
 	// themeChoice is the theme's dropdown, searchable (syncThemeChoice).
 	themeChoice flatui.Select
 	shortcuts   flatui.Tree
-	treeBuilt   bool
+	// exts is the installed extension packs and the Extensions group's
+	// search (extensions.go).
+	exts      extensionsState
+	treeBuilt bool
 }
 
 // shortcutConflict is a chord recorded for id that other has too, until
@@ -250,6 +254,9 @@ func (s *State) showGroup(id string, fx flatte.Effects[State]) {
 	}
 	if id == "languages" {
 		s.refreshServerList(fx)
+	}
+	if id == "extensions" {
+		s.loadExtensions(fx) // what another Penne installed meanwhile
 	}
 }
 
@@ -562,7 +569,7 @@ func (s *State) valueSettingClick(key, option string, m flatte.MouseEvent, fx fl
 			return false
 		}
 		fallthrough
-	case keyShell, keyAgentCommand, keyTextSize, keyCodeSize, keyTermSize, keyLanguageAdd, keyHideAdd:
+	case keyShell, keyAgentCommand, keyTextSize, keyCodeSize, keyTermSize, keyLanguageAdd, keyHideAdd, keyExtQuery:
 		if st.field != key {
 			s.commitField(fx)
 		}
@@ -681,6 +688,8 @@ func (st *settingsState) fieldOf(key string) *flatui.TextField {
 		return &st.addExt
 	case keyHideAdd:
 		return &st.hideAdd
+	case keyExtQuery:
+		return &st.exts.query
 	case keyShell:
 		return &st.shell
 	case keyTextSize:
@@ -710,6 +719,10 @@ func (s *State) commitField(fx flatte.Effects[State]) {
 	switch st.field {
 	case keySettingsSearch, keyLanguageAdd:
 		st.field = "" // they keep their text; nothing to save
+		return
+	case keyExtQuery:
+		st.field = "" // it keeps its text and searches
+		s.searchExtensions(fx)
 		return
 	case keyShell:
 		st.cfg.Terminal.Shell = v
@@ -977,6 +990,7 @@ func (s *State) settingDefinitions() []settingDef {
 	defs = append(defs, settingDef{key: keyLanguageAdd, group: "languages", section: "File extensions", name: "Add an extension",
 		about:   "Files ending in it open in the language you choose, unless a file has its own choice.",
 		control: func() layout.Node { return settingInputAction(addExt, keyLanguageAdd, addPickSuffix, "Language…") }})
+	defs = append(defs, s.extensionSettings()...)
 	return append(defs, s.serverSettings()...)
 }
 

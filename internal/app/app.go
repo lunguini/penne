@@ -333,6 +333,7 @@ func Init(s *State, fx flatte.Effects[State]) {
 		s.scan(fx)
 	}
 	s.loadSettings(fx)
+	s.loadExtensions(fx)
 	s.readWelcome(false, s.noFolder, fx) // with no folder, asks for one unless it welcomes
 	s.startAgents(fx)
 	s.watchDisk(fx)

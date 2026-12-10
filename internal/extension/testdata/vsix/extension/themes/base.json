@@ -1,0 +1,19 @@
+{
+  // the shared base: workbench colors only
+  "type": "dark",
+  "colors": {
+    "editor.background": "#1b2230",
+    "editor.foreground": "#d8dee9",
+    "sideBar.background": "#161c27",
+    "focusBorder": "#5e81ac",
+    "editorLineNumber.foreground": "#4c566a",
+    "editorError.foreground": "#bf616a",
+    "editorWarning.foreground": "#ebcb8b",
+    "terminal.ansiGreen": "#a3be8c",
+    "some.unknown.key": "not a color",
+  },
+  "tokenColors": [
+    { "scope": "comment", "settings": { "foreground": "#616e88", "fontStyle": "italic" } },
+    { "scope": "keyword", "settings": { "foreground": "#81a1c1" } }
+  ]
+}

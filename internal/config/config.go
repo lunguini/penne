@@ -32,6 +32,9 @@ type Settings struct {
 	// RemovedServers are servers (by program, "gopls") the user removed
 	// from Penne's installs: never downloaded again until installed by hand.
 	RemovedServers []string `json:"removedServers,omitempty"`
+	// DisabledExtensions are installed extension packs (by id) turned off:
+	// kept, but their themes, snippets and language settings unused.
+	DisabledExtensions []string `json:"disabledExtensions,omitempty"`
 	// Templates are the user's live templates, by language name ("go",
 	// "typescript", …), then abbreviation: the body completion inserts when
 	// the abbreviation is chosen, in snippet syntax ($1, ${2:default}, $0

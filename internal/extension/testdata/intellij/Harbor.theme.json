@@ -1,0 +1,13 @@
+{
+  "name": "Harbor IJ",
+  "dark": true,
+  "author": "Lunguini fixtures",
+  "editorScheme": "/themes/Harbor.xml",
+  "colors": { "primary": "#1b2230", "accent": "#88c0d0" },
+  "ui": {
+    "*": { "background": "primary", "foreground": "#d8dee9", "infoForeground": "#a0a8b7", "accentColor": "accent" },
+    "Panel": { "background": "#161c27" },
+    "Popup.background": "#232a38",
+    "Link": { "activeForeground": "accent" }
+  }
+}

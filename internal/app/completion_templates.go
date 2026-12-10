@@ -97,12 +97,18 @@ func templateLanguage(lang string) string {
 }
 
 // resolveTemplates reads the settings' templates: each language's valid
-// ones over the built-in ones, and templateErr the first one that is not
-// valid ("" none), for a notice.
+// ones over the enabled extension packs' snippets, over the built-in
+// ones, and templateErr the first one that is not valid ("" none), for a
+// notice.
 func (st *settingsState) resolveTemplates() {
 	st.templates, st.templateErr = map[string][]codeTemplate{}, ""
 	for lang, set := range liveTemplates {
 		st.templates[lang] = slices.Clone(set)
+	}
+	for lang, set := range st.packTemplates() {
+		for _, t := range set {
+			st.templates[lang] = putTemplate(st.templates[lang], t)
+		}
 	}
 	for _, lang := range slices.Sorted(maps.Keys(st.cfg.Templates)) {
 		set := st.cfg.Templates[lang]
@@ -113,13 +119,14 @@ func (st *settingsState) resolveTemplates() {
 				}
 				continue
 			}
-			own := st.templates[lang]
-			if i := slices.IndexFunc(own, func(t codeTemplate) bool { return t.key == key }); i >= 0 {
-				own = slices.Delete(own, i, i+1)
-			}
-			st.templates[lang] = append(own, codeTemplate{key: key, body: set[key]})
+			st.templates[lang] = putTemplate(st.templates[lang], codeTemplate{key: key, body: set[key]})
 		}
 	}
+}
+
+// putTemplate is set with t in it, replacing one of t's abbreviation.
+func putTemplate(set []codeTemplate, t codeTemplate) []codeTemplate {
+	return append(slices.DeleteFunc(set, func(o codeTemplate) bool { return o.key == t.key }), t)
 }
 
 // liveTemplatesFor is lang's live templates (built-in under a dialect's
@@ -132,8 +139,7 @@ func (s *State) liveTemplatesFor(lang string) []codeTemplate {
 	set := slices.Clone(all[templateLanguage(lang)])
 	if base := templateLanguage(lang); base != lang {
 		for _, t := range all[lang] {
-			set = slices.DeleteFunc(set, func(o codeTemplate) bool { return o.key == t.key })
-			set = append(set, t)
+			set = putTemplate(set, t)
 		}
 	}
 	return set

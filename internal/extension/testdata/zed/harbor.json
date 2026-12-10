@@ -1,0 +1,43 @@
+{
+  "$schema": "https://zed.dev/schema/themes/v0.2.0.json",
+  "name": "Harbor Zed",
+  "author": "Lunguini fixtures",
+  "themes": [
+    {
+      "name": "Harbor Zed Dark",
+      "appearance": "dark",
+      "style": {
+        "background": "#11151cff",
+        "editor.background": "#1b2230ff",
+        "text": "#d8dee9ff",
+        "text.muted": "#a0a8b7ff",
+        "text.accent": "#88c0d0ff",
+        "panel.background": "#161c27ff",
+        "elevated_surface.background": "#232a38ff",
+        "editor.line_number": "#4c566aff",
+        "error": "#bf616aff",
+        "warning": "#ebcb8bff",
+        "success": "#a3be8cff",
+        "players": [{ "cursor": "#88c0d0ff" }],
+        "syntax": {
+          "keyword": { "color": "#b48eadff", "font_weight": 700 },
+          "string": { "color": "#a3be8cff" },
+          "comment": { "color": "#616e88ff", "font_style": "italic" },
+          "function": { "color": "#88c0d0ff" },
+          "type": { "color": "#8fbcbbff" },
+          "number": { "color": "#d08770ff" },
+          "boolean": { "color": "#d08770ff" }
+        }
+      }
+    },
+    {
+      "name": "Harbor Zed Light",
+      "appearance": "light",
+      "style": {
+        "editor.background": "#fafbfcff",
+        "text": "#2e3440ff",
+        "syntax": { "keyword": { "color": "#5e3a8cff" }, "string": { "color": "#4f7a28ff" } }
+      }
+    }
+  ]
+}

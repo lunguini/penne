@@ -1,0 +1,1 @@
+{ "scopeName": "source.harbor", "patterns": [{ "match": "--.*$", "name": "comment.line.double-dash.harbor" }] }

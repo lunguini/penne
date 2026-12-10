@@ -9,7 +9,6 @@ import (
 
 	"github.com/lunguini/penne/internal/buffer"
 	"github.com/lunguini/penne/internal/editor"
-	"github.com/lunguini/penne/internal/syntax"
 )
 
 type surroundTemplate struct {
@@ -18,7 +17,10 @@ type surroundTemplate struct {
 	indentExpr bool
 }
 
-func surroundTemplates(lang string) []surroundTemplate {
+// surroundTemplates are Surround With's choices for lang: the language's
+// own, the usual pairs and those an enabled pack adds, a region comment
+// in the language's comment, and a tag in markup.
+func (s *State) surroundTemplates(lang string) []surroundTemplate {
 	var language []surroundTemplate
 	switch templateLanguage(lang) {
 	case "go":
@@ -58,13 +60,20 @@ func surroundTemplates(lang string) []surroundTemplate {
 		surroundTemplate{"square brackets []", "[${1:$EXPR}]$0", false},
 		surroundTemplate{"braces {}", "{${1:$EXPR}}$0", false},
 	)
-	if comment, ok := syntax.LineComment(lang); ok {
+	for _, p := range s.settings.packPairs(lang) {
+		pair := p[0] + p[1]
+		if slices.ContainsFunc(templates, func(t surroundTemplate) bool { return strings.HasSuffix(t.label, " "+pair) }) {
+			continue
+		}
+		templates = append(templates, surroundTemplate{"pair " + pair, snippetEscaper.Replace(p[0]) + "${1:$EXPR}" + snippetEscaper.Replace(p[1]) + "$0", false})
+	}
+	if comment, ok := s.lineComment(lang); ok {
 		templates = append(templates, surroundTemplate{
 			label:      "region comment",
 			body:       comment + " region\n\t$EXPR\n" + comment + " endregion$0",
 			indentExpr: true,
 		})
-	} else if open, close, ok := syntax.BlockComment(lang); ok {
+	} else if open, close, ok := s.blockComment(lang); ok {
 		templates = append(templates, surroundTemplate{
 			label:      "region comment",
 			body:       open + " region " + close + "\n\t$EXPR\n" + open + " endregion " + close + "$0",
@@ -96,7 +105,7 @@ func (s *State) openSurroundWith(fx flatte.Effects[State]) {
 	capturedFile, capturedPane, capturedVersion := f.openFile, s.pane, f.doc.Version()
 	capturedSels := slices.Clone(sels)
 	var actions []fixAction
-	for _, template := range surroundTemplates(f.lang) {
+	for _, template := range s.surroundTemplates(f.lang) {
 		actions = append(actions, fixAction{title: template.label, icon: layout.IconBraces, run: func(s *State, fx flatte.Effects[State]) {
 			current := s.currentFile()
 			if !current.ready() {

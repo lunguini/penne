@@ -10,7 +10,6 @@ import (
 	"github.com/lunguini/flatte/flatui/layout"
 
 	"github.com/lunguini/penne/internal/agent"
-	"github.com/lunguini/penne/internal/syntax"
 	"github.com/lunguini/penne/internal/vcs"
 )
 
@@ -185,7 +184,7 @@ func Menus(s *State) []flatte.Menu {
 			sep,
 			item(mGoToFile), item(mGoToSymbol), item(mGoToLine),
 			sep, save, saveAll,
-			sep, settings, item(mKeyboardShortcuts),
+			sep, settings, item(mKeyboardShortcuts), item(mInstallExtension),
 			sep, closeTab,
 		},
 		menuEditPrefix: {
@@ -295,10 +294,10 @@ func (s *State) canEditMenu(id string) bool {
 	case mRedo:
 		return s.currentFile().doc.CanRedo()
 	case mLineComment:
-		_, ok := syntax.LineComment(s.currentFile().lang)
+		_, ok := s.lineComment(s.currentFile().lang)
 		return ok
 	case mBlockComment:
-		_, _, ok := syntax.BlockComment(s.currentFile().lang)
+		_, _, ok := s.blockComment(s.currentFile().lang)
 		return ok
 	case mBookmarkToggle, mBookmarkMnemonic, mSurround:
 		return true
@@ -517,6 +516,8 @@ func (s *State) menu(id string, fx flatte.Effects[State]) {
 		s.openDialog(true, fx)
 	case mAddFolder:
 		s.addFolderDialog(fx)
+	case mInstallExtension:
+		s.installExtensionDialog(fx)
 	case mCloseTab: // ⌘W: the active pane's shown tab, whatever has focus
 		if tm := s.activePane().terminal(); tm != nil {
 			s.requestCloseTerminal(slices.Index(s.terms.list, tm), fx)

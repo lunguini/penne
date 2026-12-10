@@ -1,0 +1,23 @@
+{
+  "name": "Harbor Night",
+  "include": "./base.json",
+  "semanticHighlighting": true,
+  "colors": {
+    "editor.background": "#1e2533",
+    "button.background": "#3b4252",
+    "textLink.foreground": "#88c0d0",
+    "editorWidget.background": "#252d3d80",
+  },
+  "tokenColors": [
+    { "name": "Strings", "scope": ["string", "string.quoted"], "settings": { "foreground": "#a3be8c" } },
+    { "scope": "keyword.control, storage.type", "settings": { "foreground": "#b48ead" } },
+    { "scope": "keyword.operator", "settings": { "foreground": "#81a1c1" } },
+    { "scope": "constant.numeric", "settings": { "foreground": "#d08770" } },
+    { "scope": "entity.name.function, support.function", "settings": { "foreground": "#88c0d0" } },
+    { "scope": "entity.name.type", "settings": { "foreground": "#8fbcbb" } },
+    { "scope": "source.go keyword.control", "settings": { "foreground": "#ff0000" } },
+    { "scope": "entity.other.attribute-name", "settings": { "foreground": "#8fbcbb" } },
+    { "scope": "entity.name.tag", "settings": { "foreground": "#81a1c1" } },
+    { "settings": { "foreground": "#ffffff" } }
+  ]
+}

@@ -725,7 +725,7 @@ func (s *State) underTabs() layout.Box {
 // scheme was made for.
 func (s *State) paneFill() layout.Fill {
 	a := s.settings.shownAppearance()
-	if _, themed := baseTheme(a); themed && !a.Translucent {
+	if _, themed := s.settings.baseTheme(a); themed && !a.Translucent {
 		return layout.FillContent
 	}
 	return layout.FillShade

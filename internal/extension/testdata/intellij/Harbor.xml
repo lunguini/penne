@@ -1,0 +1,24 @@
+<scheme name="Harbor IJ" version="142" parent_scheme="Darcula">
+  <colors>
+    <option name="CARET_ROW_COLOR" value="222a3a" />
+    <option name="LINE_NUMBERS_COLOR" value="4c566a" />
+  </colors>
+  <attributes>
+    <option name="TEXT">
+      <value>
+        <option name="FOREGROUND" value="d8dee9" />
+        <option name="BACKGROUND" value="1b2230" />
+      </value>
+    </option>
+    <option name="DEFAULT_KEYWORD">
+      <value><option name="FOREGROUND" value="b48ead" /><option name="FONT_TYPE" value="1" /></value>
+    </option>
+    <option name="DEFAULT_STRING"><value><option name="FOREGROUND" value="a3be8c" /></value></option>
+    <option name="DEFAULT_LINE_COMMENT"><value><option name="FOREGROUND" value="616e88" /></value></option>
+    <option name="DEFAULT_NUMBER"><value><option name="FOREGROUND" value="d08770" /></value></option>
+    <option name="DEFAULT_FUNCTION_DECLARATION"><value><option name="FOREGROUND" value="88c0d0" /></value></option>
+    <option name="DEFAULT_CLASS_NAME"><value><option name="FOREGROUND" value="8fbcbb" /></value></option>
+    <option name="ERRORS_ATTRIBUTES"><value><option name="EFFECT_COLOR" value="bf616a" /><option name="EFFECT_TYPE" value="2" /></value></option>
+    <option name="DEFAULT_CONSTANT" baseAttributes="DEFAULT_NUMBER" />
+  </attributes>
+</scheme>

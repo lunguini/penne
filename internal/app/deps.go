@@ -15,6 +15,7 @@ import (
 	"github.com/lunguini/penne/internal/agent"
 	"github.com/lunguini/penne/internal/config"
 	"github.com/lunguini/penne/internal/diff"
+	"github.com/lunguini/penne/internal/extension"
 	"github.com/lunguini/penne/internal/lint"
 	"github.com/lunguini/penne/internal/lsp"
 	"github.com/lunguini/penne/internal/lspinstall"
@@ -60,6 +61,8 @@ type deps struct {
 	lspFind            func(command string) (string, bool)      // the server's program, on PATH or in the Go bin directories
 	lspFactory         lsp.Factory                              // starts a server process (tests: a fake over pipes)
 	lspInstalls        *lspinstall.Manager                      // Penne's own server installs (nil: none, as in tests)
+	extensionsDir      func() (string, error)                   // where extension packs are installed
+	openVSX            *extension.OpenVSX                       // the extension registry (nil: none, as in tests)
 	lint               lint.Runner                              // runs a project linter (tests: a recorded report)
 	now                func() time.Time                         // the time a modifier was tapped (tests: a fake clock)
 	findProgram        func(string) bool                        // a program is on PATH (the welcome's agents)
@@ -119,6 +122,8 @@ func defaultDeps() deps {
 		lspFind:            lsp.FindExecutable,
 		lspFactory:         lsp.StartProcess,
 		lspInstalls:        serverManager(),
+		extensionsDir:      extensionsDir,
+		openVSX:            &extension.OpenVSX{},
 		now:                time.Now,
 		findProgram:        func(name string) bool { _, err := exec.LookPath(name); return err == nil },
 		welcome:            true,

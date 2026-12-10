@@ -75,7 +75,7 @@ func TestSurroundWithCurrentLineAndLanguageTemplates(t *testing.T) {
 		"html":       {"HTML/XML tag"},
 	} {
 		var got []string
-		for _, template := range surroundTemplates(lang) {
+		for _, template := range s.surroundTemplates(lang) {
 			got = append(got, template.label)
 		}
 		for _, label := range want {

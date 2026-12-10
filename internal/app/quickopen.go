@@ -11,7 +11,6 @@ import (
 	"github.com/lunguini/flatte/flatui"
 	"github.com/lunguini/flatte/flatui/kit"
 	"github.com/lunguini/flatte/flatui/layout"
-	"github.com/lunguini/flatte/theme"
 
 	"github.com/lunguini/penne/internal/agent"
 	"github.com/lunguini/penne/internal/config"
@@ -280,10 +279,10 @@ func (s *State) quickCatalog() quickCatalog {
 		})
 	}
 	current, _ := s.settingChoice(keyTheme)
-	if _, ok := theme.ByName(current); !ok {
+	if !s.settings.knownTheme(current) {
 		current = "" // an unknown name is Flatte's own
 	}
-	for i, o := range themeOptions {
+	for i, o := range s.settings.themeChoices() {
 		detail := "Switch theme"
 		if o.value == current {
 			detail = "Current theme"

@@ -1,0 +1,29 @@
+{
+  "name": "harbor",
+  "displayName": "Harbor Theme & Tools",
+  "description": "A dark harbor theme, Go snippets and a toy language.",
+  "version": "1.4.2",
+  "publisher": "lunguini-fixtures",
+  "engines": { "vscode": "^1.80.0" },
+  "categories": ["Themes", "Snippets", "Programming Languages"],
+  "main": "./out/extension.js",
+  "contributes": {
+    "themes": [
+      { "label": "Harbor Night", "uiTheme": "vs-dark", "path": "./themes/harbor-night.json" },
+      { "label": "Harbor Missing", "uiTheme": "vs", "path": "./themes/nope.json" }
+    ],
+    "snippets": [
+      { "language": "go", "path": "./snippets/go.json" }
+    ],
+    "languages": [
+      { "id": "harbor", "aliases": ["Harbor"], "extensions": [".hbr"], "configuration": "./language-configuration.json" }
+    ],
+    "grammars": [
+      { "language": "harbor", "scopeName": "source.harbor", "path": "./syntaxes/harbor.tmLanguage.json" }
+    ],
+    "iconThemes": [
+      { "id": "harbor-icons", "label": "Harbor Icons", "path": "./icons/harbor-icon-theme.json" }
+    ],
+    "commands": [{ "command": "harbor.hello", "title": "Hello" }]
+  }
+}

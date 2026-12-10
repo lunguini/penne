@@ -1,0 +1,573 @@
+package app
+
+import (
+	"context"
+	"fmt"
+	"maps"
+	"os"
+	"path/filepath"
+	"slices"
+	"strconv"
+	"strings"
+
+	"github.com/lunguini/flatte"
+	"github.com/lunguini/flatte/flatui"
+	"github.com/lunguini/flatte/flatui/layout"
+	"github.com/lunguini/flatte/theme"
+
+	"github.com/lunguini/penne/internal/config"
+	"github.com/lunguini/penne/internal/extension"
+	"github.com/lunguini/penne/internal/syntax"
+)
+
+// Extension packs (internal/extension): other editors' themes, snippets
+// and language settings, converted when installed into Penne's
+// extensions folder, read at startup and after every change, and listed
+// in Settings ▸ Extensions. An enabled pack's themes join the theme
+// choices, its snippets the live templates (under the user's own), its
+// language settings the comment and surround commands. Nothing in a pack
+// runs.
+
+// Setting keys of the Extensions group.
+const (
+	keyExtEnable = "extensions.enable" // a pack's switch: key:id
+	keyExtRemove = "extensions.remove" // a pack's Remove: key:id
+	keyExtFile   = "extensions.file"   // Install from File…
+	keyExtQuery  = "extensions.query"  // the Open VSX search field; + addSuffix its Search
+	keyExtGet    = "extensions.get"    // a search result's Install: key:index
+)
+
+// openVSXResults is how many extensions a search lists.
+const openVSXResults = 20
+
+// extensionsState is the installed packs and what the enabled ones give,
+// and the Open VSX search on the Extensions page.
+type extensionsState struct {
+	packs   []installedPack
+	loaded  bool
+	loadErr string // a pack folder that did not read ("" none)
+	// The search: the field, the query the results are for, and why it
+	// failed ("" it did not).
+	query               flatui.TextField
+	searched, searchErr string
+	searching           bool
+	results             []extension.Listing
+	// busy is what is happening to a pack, by id: "Installing…",
+	// "Removing…".
+	busy map[string]string
+}
+
+// installedPack is a pack and its themes, made Flatte themes (conformed)
+// once, off the loop, when the pack is read.
+type installedPack struct {
+	extension.Pack
+	themes []packTheme
+}
+
+// packTheme is a pack's theme as the theme choices list it.
+type packTheme struct {
+	key, label string
+	theme      theme.Theme
+}
+
+// extensionsDir is Penne's extensions folder: beside the settings.
+func extensionsDir() (string, error) {
+	dir, err := config.Dir()
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(dir, "extensions"), nil
+}
+
+// readPacks reads the packs in dir and makes their themes.
+func readPacks(dir string) ([]installedPack, error) {
+	packs, err := extension.Load(dir)
+	out := make([]installedPack, 0, len(packs))
+	for _, p := range packs {
+		ip := installedPack{Pack: p}
+		for _, t := range p.Contributes.Themes {
+			ip.themes = append(ip.themes, packTheme{key: p.ThemeKey(t), label: t.Label, theme: withShippedFonts(t.Flatte())})
+		}
+		out = append(out, ip)
+	}
+	return out, err
+}
+
+// loadExtensions reads the installed packs off the loop, then applies
+// the enabled ones.
+func (s *State) loadExtensions(fx flatte.Effects[State]) {
+	dirOf := s.deps.extensionsDir
+	flatte.Latest(fx, "extensions.load",
+		func(context.Context) ([]installedPack, error) {
+			dir, err := dirOf()
+			if err != nil {
+				return nil, err
+			}
+			return readPacks(dir)
+		},
+		func(s *State, packs []installedPack, err error) {
+			e := &s.settings.exts
+			e.packs, e.loaded, e.loadErr = packs, true, ""
+			if err != nil {
+				e.loadErr = err.Error()
+			}
+			s.packsChanged()
+		})
+}
+
+// packsChanged applies the enabled packs: their templates and themes (the
+// chosen theme may be one of theirs).
+func (s *State) packsChanged() {
+	s.settings.resolveTemplates()
+	s.syncThemeChoice()
+	s.syncTermPalette()
+}
+
+// packEnabled reports whether pack id is on (packs are, unless turned off).
+func (st *settingsState) packEnabled(id string) bool {
+	return !slices.Contains(st.cfg.DisabledExtensions, id)
+}
+
+// enabledPacks are the packs that are on, in their order.
+func (st *settingsState) enabledPacks() []installedPack {
+	var out []installedPack
+	for _, p := range st.exts.packs {
+		if st.packEnabled(p.ID) {
+			out = append(out, p)
+		}
+	}
+	return out
+}
+
+// packTheme is the enabled packs' theme of key (as themeKey spells it).
+func (st *settingsState) packTheme(key string) (packTheme, bool) {
+	for _, p := range st.enabledPacks() {
+		for _, t := range p.themes {
+			if t.key == key {
+				return t, true
+			}
+		}
+	}
+	return packTheme{}, false
+}
+
+// themeChoices are the Theme choices: Flatte's built-ins, then the
+// enabled packs' themes (a label a built-in has too says its pack).
+func (st *settingsState) themeChoices() []appearanceOption {
+	out := slices.Clone(themeOptions)
+	for _, p := range st.enabledPacks() {
+		for _, t := range p.themes {
+			label := t.label
+			if slices.ContainsFunc(out, func(o appearanceOption) bool { return o.label == label }) {
+				label += " (" + p.Name + ")"
+			}
+			out = append(out, appearanceOption{label, t.key})
+		}
+	}
+	return out
+}
+
+// baseTheme is the theme a names: an enabled pack's, else a built-in
+// (baseTheme).
+func (st *settingsState) baseTheme(a config.Appearance) (theme.Theme, bool) {
+	if t, ok := st.packTheme(themeKey(a.Theme)); ok {
+		return t.theme, true
+	}
+	return baseTheme(a)
+}
+
+// themeFor is the design for a (themeFor), packs' themes included.
+func (st *settingsState) themeFor(a config.Appearance) *theme.Theme {
+	base, themed := st.baseTheme(a)
+	return designFor(a, base, themed)
+}
+
+// knownTheme reports whether name is a theme Penne can show: a built-in
+// or an enabled pack's.
+func (st *settingsState) knownTheme(name string) bool {
+	if _, ok := theme.ByName(name); ok {
+		return true
+	}
+	_, ok := st.packTheme(themeKey(name))
+	return ok
+}
+
+// packTemplates are the enabled packs' snippets for lang as live
+// templates (a later pack's replaces an earlier one's of the same
+// abbreviation); ones Penne cannot read as templates are left out.
+func (st *settingsState) packTemplates() map[string][]codeTemplate {
+	out := map[string][]codeTemplate{}
+	for _, p := range st.enabledPacks() {
+		for lang, set := range p.Contributes.Snippets {
+			for _, key := range slices.Sorted(maps.Keys(set)) {
+				body := set[key].Body
+				if validTemplate(key, body) != nil {
+					continue
+				}
+				out[lang] = putTemplate(out[lang], codeTemplate{key: key, body: body})
+			}
+		}
+	}
+	return out
+}
+
+// packLanguage is the enabled packs' settings for lang (the last pack's
+// when several have them).
+func (st *settingsState) packLanguage(lang string) (extension.Language, bool) {
+	var found extension.Language
+	ok := false
+	for _, p := range st.enabledPacks() {
+		for _, l := range p.Contributes.Languages {
+			if l.ID == lang {
+				found, ok = l, true
+			}
+		}
+	}
+	return found, ok
+}
+
+// lineComment is lang's line comment: an enabled pack's, else the
+// built-in one (syntax.LineComment).
+func (s *State) lineComment(lang string) (string, bool) {
+	if l, ok := s.settings.packLanguage(lang); ok && l.LineComment != "" {
+		return l.LineComment, true
+	}
+	return syntax.LineComment(lang)
+}
+
+// blockComment is lang's block comment: an enabled pack's, else the
+// built-in one (syntax.BlockComment).
+func (s *State) blockComment(lang string) (open, close string, ok bool) {
+	if l, ok := s.settings.packLanguage(lang); ok && l.BlockComment[0] != "" {
+		return l.BlockComment[0], l.BlockComment[1], true
+	}
+	return syntax.BlockComment(lang)
+}
+
+// packPairs are the pairs an enabled pack lets Surround With wrap a
+// selection in for lang: its surrounding pairs, then its brackets.
+func (st *settingsState) packPairs(lang string) [][2]string {
+	l, ok := st.packLanguage(lang)
+	if !ok {
+		return nil
+	}
+	var out [][2]string
+	for _, p := range append(slices.Clone(l.SurroundingPairs), l.Brackets...) {
+		if p[0] != "" && p[1] != "" && !slices.Contains(out, p) {
+			out = append(out, p)
+		}
+	}
+	return out
+}
+
+// installExtensionDialog is File ▸ Install Extension from File…: a VS
+// Code extension, or a Zed, IntelliJ or TextMate theme.
+func (s *State) installExtensionDialog(fx flatte.Effects[State]) {
+	flatte.OpenFile(fx, "extensions.file", flatte.OpenDialog{Title: "Install Extension from File",
+		Types: []string{"vsix", "tmTheme", "json", "icls", "xml", "jar", "zip"}},
+		func(s *State, paths []string, err error) {
+			switch {
+			case err != nil:
+				s.notice = "Could not show the open dialog: " + err.Error()
+			case len(paths) > 0:
+				s.installExtension(paths[0], fx)
+			}
+		})
+}
+
+// installExtension imports the file at path into a pack and installs
+// it, off the loop.
+func (s *State) installExtension(path string, fx flatte.Effects[State]) {
+	s.installPack(filepath.Base(path), func(context.Context) (extension.Built, error) { return extension.Import(path) }, fx)
+}
+
+// installPack runs build and installs what it makes, off the loop, saying
+// how it went; busy names it on the page meanwhile.
+func (s *State) installPack(busy string, build func(context.Context) (extension.Built, error), fx flatte.Effects[State]) {
+	dirOf := s.deps.extensionsDir
+	s.setPackBusy(busy, "Installing…")
+	flatte.Go(fx, "extensions.install:"+busy,
+		func(ctx context.Context) (installedPack, error) {
+			dir, err := dirOf()
+			if err != nil {
+				return installedPack{}, err
+			}
+			b, err := build(ctx)
+			if err != nil {
+				return installedPack{}, err
+			}
+			p, err := extension.Install(dir, b)
+			if err != nil {
+				return installedPack{}, err
+			}
+			packs, _ := readPacks(dir)
+			i := slices.IndexFunc(packs, func(ip installedPack) bool { return ip.ID == p.ID })
+			if i < 0 {
+				return installedPack{}, fmt.Errorf("%s did not read back", p.ID)
+			}
+			return packs[i], nil
+		},
+		func(s *State, p installedPack, err error) {
+			s.setPackBusy(busy, "")
+			if err != nil {
+				s.notice = "Could not install " + busy + ": " + err.Error()
+				return
+			}
+			s.notice = "Installed " + p.Name + ": " + packSummary(p.Pack)
+			s.loadExtensions(fx)
+		})
+}
+
+// installListing downloads result i of the Open VSX search and installs
+// it.
+func (s *State) installListing(i int, fx flatte.Effects[State]) {
+	e := &s.settings.exts
+	reg := s.deps.openVSX
+	if i < 0 || i >= len(e.results) || reg == nil {
+		return
+	}
+	l := e.results[i]
+	if e.busy[l.ID()] != "" {
+		return
+	}
+	s.installPack(l.ID(), func(ctx context.Context) (extension.Built, error) {
+		file, err := reg.Download(ctx, l, os.TempDir())
+		if err != nil {
+			return extension.Built{}, err
+		}
+		defer os.Remove(file)
+		return extension.ImportVSIX(file, extension.SourceOpenVSX)
+	}, fx)
+}
+
+// removePack deletes pack id, off the loop.
+func (s *State) removePack(id string, fx flatte.Effects[State]) {
+	dirOf := s.deps.extensionsDir
+	i := slices.IndexFunc(s.settings.exts.packs, func(p installedPack) bool { return p.ID == id })
+	if i < 0 || s.settings.exts.busy[id] != "" {
+		return
+	}
+	name := s.settings.exts.packs[i].Name
+	s.setPackBusy(id, "Removing…")
+	flatte.Go(fx, "extensions.remove:"+id,
+		func(context.Context) (struct{}, error) {
+			dir, err := dirOf()
+			if err != nil {
+				return struct{}{}, err
+			}
+			return struct{}{}, extension.Remove(dir, id)
+		},
+		func(s *State, _ struct{}, err error) {
+			s.setPackBusy(id, "")
+			if err != nil {
+				s.notice = "Could not remove " + name + ": " + err.Error()
+				return
+			}
+			s.notice = "Removed " + name
+			s.loadExtensions(fx)
+		})
+}
+
+func (s *State) setPackBusy(id, what string) {
+	e := &s.settings.exts
+	if what == "" {
+		delete(e.busy, id)
+		return
+	}
+	if e.busy == nil {
+		e.busy = map[string]string{}
+	}
+	e.busy[id] = what
+}
+
+// searchExtensions searches Open VSX for the field's text, off the loop
+// (a newer search replaces one under way).
+func (s *State) searchExtensions(fx flatte.Effects[State]) {
+	e := &s.settings.exts
+	q := strings.TrimSpace(e.query.Value)
+	reg := s.deps.openVSX
+	if q == "" || q == e.searched && !e.searching && e.searchErr == "" {
+		return
+	}
+	if reg == nil {
+		e.searchErr = "Open VSX cannot be reached from here"
+		return
+	}
+	e.searched, e.searching, e.searchErr = q, true, ""
+	flatte.Latest(fx, "extensions.search",
+		func(ctx context.Context) ([]extension.Listing, error) { return reg.Search(ctx, q, openVSXResults) },
+		func(s *State, found []extension.Listing, err error) {
+			e := &s.settings.exts
+			e.searching, e.results = false, found
+			if err != nil {
+				e.results, e.searchErr = nil, "Open VSX: "+err.Error()
+			}
+		})
+}
+
+// extensionClick handles a press on the Extensions group's controls; it
+// reports whether the settings changed (a pack turned on or off).
+func (s *State) extensionClick(key, option string, fx flatte.Effects[State]) bool {
+	st := &s.settings
+	switch key {
+	case keyExtEnable:
+		c := &st.cfg
+		if st.packEnabled(option) {
+			c.DisabledExtensions = append(slices.Clone(c.DisabledExtensions), option)
+			slices.Sort(c.DisabledExtensions)
+		} else {
+			c.DisabledExtensions = slices.DeleteFunc(slices.Clone(c.DisabledExtensions), func(id string) bool { return id == option })
+			if len(c.DisabledExtensions) == 0 {
+				c.DisabledExtensions = nil
+			}
+		}
+		s.packsChanged()
+		return true
+	case keyExtRemove:
+		s.removePack(option, fx)
+	case keyExtFile:
+		s.commitField(fx)
+		s.installExtensionDialog(fx)
+	case keyExtQuery + addSuffix:
+		st.field = keyExtQuery
+		s.commitField(fx) // searches
+	case keyExtGet:
+		if i, err := strconv.Atoi(option); err == nil {
+			s.installListing(i, fx)
+		}
+	}
+	return false
+}
+
+// extensionSettings are the Extensions group's rows: the installed
+// packs, then installing from a file or Open VSX and the search's results.
+func (s *State) extensionSettings() []settingDef {
+	st := &s.settings
+	e := &st.exts
+	button := func(id, label string, disabled bool) layout.Node {
+		return layout.Button{NodeBase: layout.NodeBase{ID: setPrefix + id}, Label: label, Disabled: disabled}
+	}
+	row := func(nodes ...layout.Node) func() layout.Node {
+		return func() layout.Node {
+			return layout.Row{NodeBase: layout.NodeBase{Gap: 1}, Align: layout.AlignCenter, Children: nodes}
+		}
+	}
+	var defs []settingDef
+	for _, p := range e.packs {
+		about := packAbout(p.Pack)
+		var control func() layout.Node
+		if busy := e.busy[p.ID]; busy != "" {
+			control = row(layout.Label{Text: busy, Style: subtle})
+		} else {
+			control = row(switchOf(keyExtEnable+":"+p.ID, st.packEnabled(p.ID)), button(keyExtRemove+":"+p.ID, "Remove", false))
+		}
+		defs = append(defs, settingDef{key: keyExtEnable + ":" + p.ID, group: "extensions", section: "Installed",
+			name: p.Name, about: about, control: control, also: "extension pack theme snippets " + p.Publisher})
+	}
+	if len(e.packs) == 0 {
+		about := "None yet. Themes, snippets and language settings come from VS Code extensions (Open VSX or a .vsix file), and Zed, IntelliJ and TextMate themes. Nothing in them runs."
+		if !e.loaded {
+			about = "Reading the extensions folder…"
+		}
+		defs = append(defs, settingDef{key: keyExtEnable, group: "extensions", section: "Installed", name: "Extensions", about: about,
+			control: func() layout.Node { return layout.Row{} }})
+	}
+	if e.loadErr != "" {
+		defs = append(defs, settingDef{key: keyExtEnable + ".error", group: "extensions", section: "Installed", name: "Could not read",
+			about: e.loadErr, control: func() layout.Node { return layout.Row{} }})
+	}
+	defs = append(defs, settingDef{key: keyExtFile, group: "extensions", section: "Install", name: "Install from a file",
+		about:   "A VS Code extension (.vsix), a Zed theme (.json), an IntelliJ theme (.theme.json, .icls, plugin .jar) or a TextMate theme (.tmTheme). File ▸ Install Extension from File… does the same.",
+		control: row(button(keyExtFile, "Choose File…", false)), also: "vsix zed intellij textmate sublime tmtheme"})
+	query := e.query.Layout(setPrefix+keyExtQuery, st.field == keyExtQuery && s.focused() == PaneEditor)
+	query.Placeholder, query.W = "Theme, language…", layout.Fixed(22)
+	searchAbout := "Search the Open VSX registry of VS Code extensions; each download is checked against the registry's SHA-256."
+	switch {
+	case e.searching:
+		searchAbout = "Searching Open VSX for “" + e.searched + "”…"
+	case e.searchErr != "":
+		searchAbout = e.searchErr
+	case e.searched != "" && len(e.results) == 0:
+		searchAbout = "Nothing on Open VSX matches “" + e.searched + "”."
+	}
+	defs = append(defs, settingDef{key: keyExtQuery, group: "extensions", section: "Install", name: "Search Open VSX", about: searchAbout,
+		control: func() layout.Node { return settingInputAction(query, keyExtQuery, addSuffix, "Search") }, stacked: true, also: "open vsx marketplace"})
+	for i, l := range e.results {
+		label, disabled := "Install", false
+		if busy := e.busy[l.ID()]; busy != "" {
+			label, disabled = busy, true
+		} else if j := slices.IndexFunc(e.packs, func(p installedPack) bool { return p.ID == l.ID() }); j >= 0 {
+			label = "Reinstall"
+			if e.packs[j].Version != l.Version {
+				label = "Update"
+			}
+		}
+		about := l.Namespace + " · " + l.Version
+		if d := strings.TrimSpace(l.Description); d != "" {
+			about += ". " + d
+		}
+		defs = append(defs, settingDef{key: keyExtGet + ":" + strconv.Itoa(i), group: "extensions", section: "Open VSX",
+			name: l.Title(), about: about, control: row(button(keyExtGet+":"+strconv.Itoa(i), label, disabled))})
+	}
+	return defs
+}
+
+// packAbout is what a pack's row says: who made it, what it gives, and
+// what was left out.
+func packAbout(p extension.Pack) string {
+	var head []string
+	if p.Publisher != "" {
+		head = append(head, p.Publisher)
+	}
+	if p.Version != "" {
+		head = append(head, "v"+p.Version)
+	}
+	head = append(head, packSources[p.Source])
+	out := strings.Join(head, " · ") + ". " + packSummary(p) + "."
+	for _, t := range p.Contributes.Themes {
+		if n := len(t.Problems); n > 0 {
+			out += fmt.Sprintf(" %s: %d %s below the contrast floors after lifting.", t.Label, n, pluralWord(n, "color pair is", "color pairs are"))
+		}
+	}
+	for _, n := range p.Notes {
+		out += " " + strings.TrimSuffix(n, ".") + "."
+	}
+	return out
+}
+
+// packSources say where a pack came from.
+var packSources = map[string]string{
+	extension.SourceVSCode: "VS Code extension", extension.SourceOpenVSX: "from Open VSX", extension.SourceZed: "Zed theme",
+	extension.SourceIntelliJ: "IntelliJ theme", extension.SourceTextMate: "TextMate theme",
+}
+
+// packSummary counts what a pack gives: "2 themes, 4 snippets for Go,
+// settings for Harbor".
+func packSummary(p extension.Pack) string {
+	c := p.Contributes
+	var parts []string
+	if n := len(c.Themes); n > 0 {
+		names := make([]string, 0, n)
+		for _, t := range c.Themes {
+			names = append(names, t.Label)
+		}
+		parts = append(parts, fmt.Sprintf("%d %s (%s)", n, pluralWord(n, "theme", "themes"), strings.Join(names, ", ")))
+	}
+	for _, lang := range slices.Sorted(maps.Keys(c.Snippets)) {
+		n := len(c.Snippets[lang])
+		parts = append(parts, fmt.Sprintf("%d %s for %s", n, pluralWord(n, "snippet", "snippets"), syntax.DisplayName(lang)))
+	}
+	for _, l := range c.Languages {
+		parts = append(parts, "settings for "+syntax.DisplayName(l.ID))
+	}
+	if n := len(c.Grammars); n > 0 {
+		parts = append(parts, fmt.Sprintf("%d %s", n, pluralWord(n, "grammar", "grammars")))
+	}
+	if n := len(c.IconThemes); n > 0 {
+		parts = append(parts, fmt.Sprintf("%d %s", n, pluralWord(n, "icon theme", "icon themes")))
+	}
+	if len(parts) == 0 {
+		return "nothing"
+	}
+	return strings.Join(parts, ", ")
+}

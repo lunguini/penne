@@ -23,6 +23,7 @@ const (
 	mOpen                 = "file.open"
 	mOpenFolder           = "file.openFolder"
 	mAddFolder            = "file.addFolder"
+	mInstallExtension     = "file.installExtension"
 	mSave                 = "file.save"
 	mSaveAll              = "file.saveAll"
 	mUndo                 = "edit.undo"
@@ -180,6 +181,7 @@ var commands = []command{
 	{id: mSaveAll, label: "Save All", keys: []string{"cmd+alt+s", "ctrl+alt+s"}},
 	{id: mSettings, label: "Settings…", keys: []string{"cmd+,", "ctrl+,"}},
 	{id: mKeyboardShortcuts, label: "Keyboard Shortcuts…"},
+	{id: mInstallExtension, label: "Install Extension from File…"},
 	{id: mCloseTab, label: "Close Tab", keys: []string{"cmd+w", "ctrl+w"}},
 	{id: mQuit, label: "Quit", keys: []string{"ctrl+q"}},
 

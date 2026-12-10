@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>name</key>
+	<string>Harbor Paper</string>
+	<key>author</key>
+	<string>Lunguini fixtures</string>
+	<key>settings</key>
+	<array>
+		<dict>
+			<key>settings</key>
+			<dict>
+				<key>background</key><string>#FBF8F1</string>
+				<key>foreground</key><string>#3B3A36</string>
+				<key>caret</key><string>#3B3A36</string>
+				<key>lineHighlight</key><string>#F2EEE4</string>
+			</dict>
+		</dict>
+		<dict>
+			<key>name</key><string>Comment</string>
+			<key>scope</key><string>comment</string>
+			<key>settings</key><dict><key>foreground</key><string>#E8E4DA</string></dict>
+		</dict>
+		<dict>
+			<key>scope</key><string>keyword, storage</string>
+			<key>settings</key><dict><key>foreground</key><string>#8C3B87</string><key>fontStyle</key><string>bold</string></dict>
+		</dict>
+		<dict>
+			<key>scope</key><string>string</string>
+			<key>settings</key><dict><key>foreground</key><string>#4F7A28</string></dict>
+		</dict>
+		<dict>
+			<key>scope</key><string>entity.name.function</string>
+			<key>settings</key><dict><key>foreground</key><string>#2A5DB0</string></dict>
+		</dict>
+		<dict>
+			<key>scope</key><string>constant.numeric</string>
+			<key>settings</key><dict><key>foreground</key><string>#B35C1E</string></dict>
+		</dict>
+	</array>
+	<key>uuid</key><string>00000000-0000-0000-0000-000000000000</string>
+</dict>
+</plist>
