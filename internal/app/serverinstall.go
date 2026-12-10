@@ -13,11 +13,13 @@ import (
 	"strings"
 
 	"github.com/lunguini/flatte"
+	"github.com/lunguini/flatte/flatui/kit"
 	"github.com/lunguini/flatte/flatui/layout"
 
 	"github.com/lunguini/penne/internal/lsp"
 	"github.com/lunguini/penne/internal/lspinstall"
 	"github.com/lunguini/penne/internal/syntax"
+	"github.com/lunguini/penne/internal/workspace"
 )
 
 // serverInstalls are Penne's own installs of language servers (Zed's way:
@@ -25,10 +27,11 @@ import (
 // done by deps.lspInstalls off the loop. Keyed by the server's program
 // name (lsp.Server.Command, lspinstall.Recipes).
 type serverInstalls struct {
-	running map[string]*serverJob // installs under way ("jdk": the Java runtime)
-	failed  map[string]error      // the last install's error: said, not retried unasked
-	list    map[string]serverInfo // what Settings ▸ Languages shows, read off the loop
-	checked bool                  // this session compared the installs with their pins
+	running       map[string]*serverJob // installs under way ("jdk": the Java runtime)
+	failed        map[string]error      // the last install's error: said, not retried unasked
+	list          map[string]serverInfo // what Settings ▸ Languages shows, read off the loop
+	checked       bool                  // this session compared every eligible install with its pin
+	checkedNative bool                  // native updates were checked before Node became eligible
 }
 
 // serverJob is one install's progress.
@@ -48,15 +51,19 @@ type serverInfo struct {
 	pending  string // an update waiting for its first start
 	outdated bool   // the pin moved past the version installed
 	path     string // the program on PATH or in the usual folders
+	node     string // Node on PATH or in Penne's managed installs
 }
 
 // The status bar's install controls.
 const (
-	idServerRetry = "server.retry:" // + name
-	idServerJava  = "server.java"
-	keyServer     = "server" // a server row's buttons: key:name:action
-	keyDownloads  = "languages.serverDownloads"
+	idServerRetry   = "server.retry:" // + name
+	idServerJava    = "server.java"
+	keyServer       = "server"                  // a server row's buttons: key:name:action
+	keyServerChoice = "languages.serverChoice." // + language
+	keyDownloads    = "languages.serverDownloads"
 )
+
+func serverChoiceKey(lang string) string { return keyServerChoice + lang }
 
 // waiting reports an install of name under way or failed: no server
 // starts for it until it lands or is retried.
@@ -107,6 +114,129 @@ func (s *State) serverRecipe(name string) (lspinstall.Recipe, bool) {
 		return lspinstall.Recipe{}, false
 	}
 	return s.deps.lspInstalls.Recipe(name)
+}
+
+// serverChoice is the built-in option shown in Settings. It reads only
+// state populated by refreshServerList, so View does no filesystem work.
+func (s *State) serverChoice(lang string) string {
+	if choice := s.settings.cfg.LanguageServerChoices[lang]; choice != "" {
+		return choice
+	}
+	if option, ok := s.cachedLegacyServerOption(lang); ok {
+		return option.ID
+	}
+	return lsp.DefaultServerOption(lang)
+}
+
+// cachedLegacyServerOption preserves an old default after its installed
+// server appears in the background server list.
+func (s *State) cachedLegacyServerOption(lang string) (lsp.ServerOption, bool) {
+	if s.settings.cfg.LanguageServerChoices[lang] != "" {
+		return lsp.ServerOption{}, false
+	}
+	for _, option := range lsp.ServerOptions(lang) {
+		if !option.Legacy {
+			continue
+		}
+		info := s.installs.list[option.Server.Command]
+		if info.path != "" || info.managed != "" {
+			return option, true
+		}
+	}
+	return lsp.ServerOption{}, false
+}
+
+// installedLegacyServerOption checks PATH and Penne's manifest while a file
+// is being served, before Settings has necessarily loaded its status list.
+func (s *State) installedLegacyServerOption(lang string) (lsp.ServerOption, bool) {
+	if option, ok := s.cachedLegacyServerOption(lang); ok {
+		return option, true
+	}
+	if s.settings.cfg.LanguageServerChoices[lang] != "" || s.userLanguageServer(lang) {
+		return lsp.ServerOption{}, false
+	}
+	for _, option := range lsp.ServerOptions(lang) {
+		if !option.Legacy {
+			continue
+		}
+		if _, ok := s.deps.lspFind(option.Server.Command); ok {
+			return option, true
+		}
+		if _, _, ok := s.managedServer(option.Server.Command, true); ok {
+			return option, true
+		}
+	}
+	return lsp.ServerOption{}, false
+}
+
+// projectUsesNode means this project has package.json or an open
+// JavaScript/TypeScript-family file. It uses the already scanned tree.
+func (s *State) projectUsesNode(root string) bool {
+	var entries []workspace.Entry
+	if root == s.rootAbs() {
+		entries = s.entries.Children
+	} else {
+		for _, folder := range s.folders {
+			if folder.path == root && folder.scanned {
+				entries = folder.entries.Children
+				break
+			}
+		}
+	}
+	var hasPackageJSON func([]workspace.Entry) bool
+	hasPackageJSON = func(entries []workspace.Entry) bool {
+		for _, entry := range entries {
+			if entry.Name == "package.json" && !entry.Dir {
+				return true
+			}
+			if hasPackageJSON(entry.Children) {
+				return true
+			}
+		}
+		return false
+	}
+	if root != s.rootAbs() && hasPackageJSON(s.entries.Children) {
+		return true
+	}
+	if hasPackageJSON(entries) {
+		return true
+	}
+	for i := range s.panes {
+		for _, tab := range s.panes[i].tabs {
+			f := s.files[tab.path]
+			if f != nil && f.ready() && s.languageRoot(f.path) == root && nodeLanguage(f.lang) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func nodeLanguage(lang string) bool {
+	switch lang {
+	case "javascript", "typescript", "tsx", "vue", "svelte":
+		return true
+	default:
+		return false
+	}
+}
+
+// restartLanguage drops the current service so the next sync picks up a
+// changed built-in server choice.
+func (s *State) restartLanguage(lang string) {
+	for key, svc := range s.servers.services {
+		if key.lang != lang {
+			continue
+		}
+		svc.cancel()
+		s.languageDropped(svc)
+	}
+	delete(s.servers.missing, lang)
+	for key := range s.servers.failed {
+		if key.lang == lang {
+			delete(s.servers.failed, key)
+		}
+	}
 }
 
 // installServer downloads name's pinned version off the loop; the status
@@ -173,21 +303,17 @@ func (s *State) serverInstalled(name string, in lspinstall.Install, err error, f
 // restartServers ends the services that run name (and forgets that it was
 // missing), so the next sync starts them on what is installed now.
 func (s *State) restartServers(name string) {
-	for lang, server := range lsp.Servers {
-		if server.Command == name {
-			delete(s.servers.missing, lang)
-		}
+	for _, lang := range lsp.ServerLanguages(name) {
+		delete(s.servers.missing, lang)
 	}
 	for key, svc := range s.servers.services {
-		if svc.managed != nil && svc.managed.Name == name || !s.userLanguageServer(key.lang) && builtinCommand(key.lang) == name {
+		if svc.server == name || svc.managed != nil && svc.managed.Name == name {
 			svc.cancel()
 			s.languageDropped(svc)
 		}
 		delete(s.servers.failed, key)
 	}
 }
-
-func builtinCommand(lang string) string { return lsp.Servers[lang].Command }
 
 // managedEvent follows an update's first start: started, it replaces the
 // version before it; failed, it is dropped and that version starts again.
@@ -225,12 +351,19 @@ func (s *State) managedEvent(svc *languageService, e lsp.Event, fx flatte.Effect
 // pinned versions of servers installed at older ones, beside them: each
 // starts the next time its server does, and replaces the old one once it
 // has started cleanly.
-func (s *State) checkServerUpdates(fx flatte.Effects[State]) {
+func (s *State) checkServerUpdates(fx flatte.Effects[State], nodeAllowed bool) {
 	m := s.deps.lspInstalls
 	if m == nil || !s.downloads() || s.installs.checked || s.servers.events != nil {
 		return
 	}
-	s.installs.checked = true
+	if !nodeAllowed && s.installs.checkedNative {
+		return
+	}
+	if nodeAllowed {
+		s.installs.checked = true
+	} else {
+		s.installs.checkedNative = true
+	}
 	flatte.Go(fx, "lsp.install.updates",
 		func(ctx context.Context) ([]string, error) {
 			if !m.UpdateDue() {
@@ -238,6 +371,10 @@ func (s *State) checkServerUpdates(fx flatte.Effects[State]) {
 			}
 			var updated []string
 			for _, name := range m.Installable() {
+				r, ok := m.Recipe(name)
+				if !ok || len(r.NPM) > 0 && !nodeAllowed {
+					continue
+				}
 				if !m.Outdated(name) {
 					continue
 				}
@@ -245,7 +382,10 @@ func (s *State) checkServerUpdates(fx flatte.Effects[State]) {
 					updated = append(updated, name)
 				}
 			}
-			return updated, m.MarkChecked()
+			if nodeAllowed {
+				return updated, m.MarkChecked()
+			}
+			return updated, nil
 		},
 		func(s *State, updated []string, _ error) {
 			if len(updated) > 0 {
@@ -335,9 +475,15 @@ func (s *State) refreshServerList(fx flatte.Effects[State]) {
 	names := builtinServerNames()
 	flatte.Latest(fx, "lsp.install.list",
 		func(context.Context) (map[string]serverInfo, error) {
+			node, _ := find("node")
+			if node == "" && m != nil {
+				if in, ok := m.Current("node"); ok {
+					node = in.Command
+				}
+			}
 			out := make(map[string]serverInfo, len(names))
 			for _, n := range names {
-				var info serverInfo
+				info := serverInfo{node: node}
 				if path, ok := find(n); ok {
 					info.path = path
 				}
@@ -359,23 +505,14 @@ func (s *State) refreshServerList(fx flatte.Effects[State]) {
 
 // builtinServerNames are the built-in servers' programs, sorted, each once.
 func builtinServerNames() []string {
-	var names []string
-	for _, server := range lsp.Servers {
-		if !slices.Contains(names, server.Command) {
-			names = append(names, server.Command)
-		}
-	}
-	sort.Strings(names)
-	return names
+	return lsp.ServerNames()
 }
 
 // serverLanguages names the languages name serves, as Settings lists them.
 func serverLanguages(name string) string {
 	var langs []string
-	for lang, server := range lsp.Servers {
-		if server.Command == name && !slices.Contains(langs, syntax.DisplayName(lang)) {
-			langs = append(langs, syntax.DisplayName(lang))
-		}
+	for _, lang := range lsp.ServerLanguages(name) {
+		langs = append(langs, syntax.DisplayName(lang))
 	}
 	sort.Strings(langs)
 	return strings.Join(langs, ", ")
@@ -422,7 +559,12 @@ func (s *State) installNews() (runs [][]layout.Run, failed string) {
 		runs = append(runs, []layout.Run{{Text: text, Style: subtle}})
 	}
 	if f := s.currentFile(); f.ready() && !s.userLanguageServer(f.lang) {
-		name := builtinCommand(f.lang)
+		name := ""
+		if svc := s.servers.services[s.serviceKeyOf(f.openFile)]; svc != nil {
+			name = svc.server
+		} else if server, ok := s.languageServerFor(f.lang); ok {
+			name = server.Command
+		}
 		if err := s.installs.failed[name]; err != nil && s.installs.running[name] == nil {
 			runs = append(runs, []layout.Run{{Text: failureText(name, err), Style: strong}})
 			failed = name
@@ -463,6 +605,50 @@ func (s *State) serverSettings() []settingDef {
 	defs := []settingDef{{key: keyDownloads, group: "languages", section: "Language servers", name: "Download language servers",
 		about:   "A missing server is downloaded into Penne's own folder, nothing global, and kept up to date. Off: servers come from your PATH.",
 		control: func() layout.Node { return switchOf(keyDownloads, !c.NoServerDownloads) }, changed: c.NoServerDownloads, reset: func() { c.NoServerDownloads = false }}}
+	choiceLangs := lsp.ServerChoiceLanguages()
+	customLangs := make([]string, 0, len(c.LanguageServers))
+	for lang := range c.LanguageServers {
+		if !slices.Contains(choiceLangs, lang) && s.userLanguageServer(lang) {
+			customLangs = append(customLangs, lang)
+		}
+	}
+	sort.Strings(customLangs)
+	for _, lang := range customLangs {
+		command := strings.TrimSpace(c.LanguageServers[lang].Command)
+		defs = append(defs, settingDef{key: "languages.serverCustom." + lang, group: "languages", section: "Language servers",
+			name: syntax.DisplayName(lang) + " server", about: "Your custom setting runs " + command + ". Node use depends on that command.",
+			also: "lsp language server " + lang})
+	}
+	for _, lang := range choiceLangs {
+		if s.userLanguageServer(lang) {
+			command := strings.TrimSpace(c.LanguageServers[lang].Command)
+			defs = append(defs, settingDef{key: serverChoiceKey(lang) + ":custom", group: "languages", section: "Language servers",
+				name: syntax.DisplayName(lang) + " server", about: "Your custom setting runs " + command + ". Node use depends on that command.",
+				also: "lsp language server " + lang})
+			continue
+		}
+		options := lsp.ServerOptions(lang)
+		selected := slices.IndexFunc(options, func(option lsp.ServerOption) bool { return option.ID == s.serverChoice(lang) })
+		seg := kit.Segmented{ID: setPrefix + serverChoiceKey(lang), Selected: selected}
+		for _, option := range options {
+			seg.Options = append(seg.Options, option.Label)
+		}
+		description := "Select the server Penne uses for " + syntax.DisplayName(lang) + "."
+		switch lang {
+		case "python":
+			description = "ty is a native Rust type checker with a full language server. Pyright is the previous Node-based server."
+		case "bash":
+			description = "ShellCheck supplies shell diagnostics without Node. The optional Bash Language Server needs Node.js."
+		}
+		defs = append(defs, settingDef{key: serverChoiceKey(lang), group: "languages", section: "Language servers",
+			name: syntax.DisplayName(lang) + " server", about: description,
+			control: seg.Layout, changed: c.LanguageServerChoices[lang] != "",
+			reset: func() {
+				c.LanguageServerChoices = cloneStringMap(c.LanguageServerChoices)
+				delete(c.LanguageServerChoices, lang)
+			},
+			also: "lsp language server node native " + lang})
+	}
 	for _, name := range builtinServerNames() {
 		about, actions := s.serverRow(name)
 		var buttons []layout.Node
@@ -480,8 +666,22 @@ func (s *State) serverSettings() []settingDef {
 
 // serverRow is what a server's row says and the buttons it has.
 func (s *State) serverRow(name string) (about string, actions []string) {
-	for lang, server := range lsp.Servers {
-		if server.Command == name && s.userLanguageServer(lang) {
+	defer func() {
+		if lsp.ServerRequiresNode(name) {
+			if s.installs.list[name].node != "" {
+				about += " Requires Node.js (available)."
+			} else {
+				about += " Requires Node.js (missing)."
+				if name == "yaml-language-server" {
+					about += " YAML has no schema completion without this server."
+				}
+			}
+		} else {
+			about += " No Node.js required."
+		}
+	}()
+	for _, lang := range lsp.ServerLanguages(name) {
+		if s.userLanguageServer(lang) && strings.TrimSpace(s.settings.cfg.LanguageServers[lang].Command) == name {
 			return "Your setting runs " + strings.TrimSpace(s.settings.cfg.LanguageServers[lang].Command) + ".", nil
 		}
 	}
@@ -501,7 +701,12 @@ func (s *State) serverRow(name string) (about string, actions []string) {
 	r, recipe := s.serverRecipe(name)
 	switch {
 	case info.path != "":
-		return "On your PATH: " + tildePath(info.path) + ".", nil
+		about = "On your PATH: " + tildePath(info.path) + "."
+		if lsp.ServerRequiresNode(name) && info.node == "" && recipe {
+			about += " Node.js is missing; install a managed copy to run it."
+			actions = []string{"Install"}
+		}
+		return about, actions
 	case info.managed != "":
 		about = "Installed by Penne: " + info.managed
 		if info.pending != "" {
@@ -520,16 +725,33 @@ func (s *State) serverRow(name string) (about string, actions []string) {
 	case s.serverRemoved(name):
 		return "Removed; Penne will not download it again until you install it.", []string{"Install"}
 	case s.downloads():
+		if lsp.ServerRequiresNode(name) && !s.projectUsesNode(s.rootAbs()) {
+			if s.serverExplicitlySelected(name) {
+				return "Not installed; needs Node.js. Penne downloads it when this selected server first runs.", []string{"Install"}
+			}
+			return "Not installed; Node.js servers run after a JavaScript/TypeScript file is opened or package.json is present.", []string{"Install"}
+		}
 		return "Not installed; Penne downloads " + r.Version + " (" + r.Kind() + ") when a file needs it.", []string{"Install"}
 	}
 	return "Not installed (" + r.Version + ", " + r.Kind() + ").", []string{"Install"}
 }
 
+func (s *State) serverExplicitlySelected(name string) bool {
+	for _, lang := range lsp.ServerLanguages(name) {
+		if s.settings.cfg.LanguageServerChoices[lang] == name {
+			return true
+		}
+	}
+	return false
+}
+
 // installHint is the built-in table's install command for name.
 func installHint(name string) string {
-	for _, server := range lsp.Servers {
-		if server.Command == name && server.Install != "" {
-			return "Install it with: " + server.Install
+	for _, lang := range lsp.ServerLanguages(name) {
+		for _, option := range lsp.ServerOptions(lang) {
+			if option.Server.Command == name && option.Server.Install != "" {
+				return "Install it with: " + option.Server.Install
+			}
 		}
 	}
 	return ""

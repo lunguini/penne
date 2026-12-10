@@ -107,6 +107,7 @@ func TestFileLanguages(t *testing.T) {
 		"x.tf": "hcl", "x.tfvars": "hcl", "x.hcl": "hcl", "x.nomad": "hcl",
 		"Makefile": "make", "x.mk": "make", "go.mod": "gomod", "go.work": "gomod", "go.sum": "", "go.work.sum": "",
 		".editorconfig": "editorconfig", "x.properties": "properties", ".flake8": "ini", "x.desktop": "desktop",
+		"x.jsx": "javascript", "x.mjs": "javascript", "x.cjs": "javascript", "x.vue": "vue", "x.svelte": "svelte",
 		"notes.txt": "", "x.log": "", "x.unknown": "", "a.go": "go",
 	} {
 		if got, ok := Language(path); got != want || ok != (want != "") {

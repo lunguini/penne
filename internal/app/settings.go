@@ -15,6 +15,7 @@ import (
 	"github.com/lunguini/flatte/flatui/layout"
 
 	"github.com/lunguini/penne/internal/config"
+	"github.com/lunguini/penne/internal/lsp"
 	"github.com/lunguini/penne/internal/syntax"
 	"github.com/lunguini/penne/internal/workspace"
 )
@@ -277,6 +278,9 @@ func (s *State) resetSetting(key string, fx flatte.Effects[State]) {
 		if d.key == key && d.reset != nil {
 			s.commitField(fx)
 			d.reset()
+			if lang, ok := strings.CutPrefix(d.key, keyServerChoice); ok {
+				s.restartLanguage(lang)
+			}
 			st.resetSize()
 			st.shell, st.cmd = flatui.TextField{}, flatui.TextField{}
 			st.shell.InsertText(st.cfg.Terminal.Shell)
@@ -524,6 +528,24 @@ func (s *State) settingsClick(m flatte.MouseEvent, fx flatte.Effects[State]) boo
 func (s *State) valueSettingClick(key, option string, m flatte.MouseEvent, fx flatte.Effects[State]) bool {
 	st := &s.settings
 	c := &st.cfg
+	if lang, ok := strings.CutPrefix(key, keyServerChoice); ok {
+		options := lsp.ServerOptions(lang)
+		i, err := strconv.Atoi(option)
+		if err != nil || i < 0 || i >= len(options) {
+			return false
+		}
+		choice := options[i].ID
+		if choice == s.serverChoice(lang) {
+			return true
+		}
+		c.LanguageServerChoices = cloneStringMap(c.LanguageServerChoices)
+		if c.LanguageServerChoices == nil {
+			c.LanguageServerChoices = map[string]string{}
+		}
+		c.LanguageServerChoices[lang] = choice
+		s.restartLanguage(lang)
+		return true
+	}
 	switch key {
 	case keyTextSize + smallerSuffix, keyTextSize + largerSuffix, keyCodeSize + smallerSuffix, keyCodeSize + largerSuffix:
 		if st.field != "" {
@@ -849,6 +871,17 @@ func (s *State) settingsKey(k flatte.KeyEvent, fx flatte.Effects[State]) bool {
 }
 
 func (s *State) choiceSelection(key string) (count, selected int, ok bool) {
+	if lang, ok := strings.CutPrefix(key, keyServerChoice); ok {
+		options := lsp.ServerOptions(lang)
+		if len(options) == 0 {
+			return 0, 0, false
+		}
+		selected = slices.IndexFunc(options, func(option lsp.ServerOption) bool { return option.ID == s.serverChoice(lang) })
+		if selected < 0 {
+			selected = 0
+		}
+		return len(options), selected, true
+	}
 	switch key {
 	case keyTermSpacing:
 		count, selected = len(lineSpacingOptions), -1

@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -30,10 +31,40 @@ func TestServersTable(t *testing.T) {
 			t.Errorf("%s: no install command", lang)
 		}
 	}
-	for _, lang := range []string{"typescript", "tsx", "javascript", "python", "rust", "c", "cpp", "markdown", "json", "yaml", "bash", "lua", "zig"} {
+	for _, lang := range []string{"typescript", "tsx", "javascript", "python", "rust", "c", "cpp", "markdown", "toml", "json", "yaml", "lua", "zig"} {
 		if _, ok := Servers[lang]; !ok {
 			t.Errorf("no server for %s", lang)
 		}
+	}
+	if options := ServerOptions("bash"); len(options) != 2 || options[0].ID != "none" || options[0].Server.Command != "" || options[1].Server.Command != "bash-language-server" {
+		t.Fatalf("Bash server options = %+v", options)
+	}
+}
+
+func TestServerNodeRequirementsAndPythonDefault(t *testing.T) {
+	t.Parallel()
+	for _, lang := range []string{"javascript", "typescript", "tsx", "json", "yaml"} {
+		server, ok := ConfigFor(lang)
+		if !ok || !server.RequiresNode {
+			t.Errorf("%s server = %+v, %v; want Node", lang, server, ok)
+		}
+	}
+	for _, lang := range []string{"go", "rust", "python", "toml", "markdown"} {
+		server, ok := ConfigFor(lang)
+		if !ok || server.RequiresNode {
+			t.Errorf("%s server = %+v, %v; want native", lang, server, ok)
+		}
+	}
+	options := ServerOptions("python")
+	if len(options) != 2 || options[0].ID != "ty" || options[0].Server.Command != "ty" || options[0].Server.RequiresNode || options[1].ID != "pyright-langserver" || !options[1].Server.RequiresNode || !options[1].Legacy {
+		t.Fatalf("Python server options = %+v", options)
+	}
+	if !ServerRequiresNode("bash-language-server") || !ServerRequiresNode("pyright-langserver") || ServerRequiresNode("ty") || ServerRequiresNode("tombi") {
+		t.Fatal("Node server inventory does not match the options")
+	}
+	tombi, ok := ConfigFor("toml")
+	if !ok || tombi.Command != "tombi" || !slices.Equal(tombi.Args, []string{"lsp", "--quiet"}) {
+		t.Fatalf("TOML server config = %+v, %v", tombi, ok)
 	}
 }
 

@@ -16,6 +16,7 @@ func TestDefaultsAndRoundTrip(t *testing.T) {
 	}
 	s.Agents.Worktree, s.Agents.Command, s.Terminal.Scrollback, s.Editor.SpacesForTab = true, "codex", 500, true
 	s.LanguageExtensions = map[string]string{".foo": "python", ".txt": "plain"}
+	s.LanguageServerChoices = map[string]string{"python": "pyright-langserver"}
 	s.Keymap = Keymap{Preset: "intellij", Bindings: map[string][]string{"review.changes": {"cmd+d"}, "edit.addNext": {}}}
 	b, err := json.Marshal(s)
 	if err != nil {

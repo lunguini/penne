@@ -626,16 +626,16 @@ func (s *State) applyEditRequest(e lsp.Event, fx flatte.Effects[State]) {
 // install command run in a terminal, or, once it is there, starting it.
 func (s *State) serverInstallFixes(f *openFile) []fixAction {
 	lang := f.lang
-	if name := builtinCommand(lang); name != "" && !s.userLanguageServer(lang) && s.installs.failed[name] != nil {
+	server, ok := s.languageServerFor(lang)
+	if !ok {
+		return nil
+	}
+	if name := server.Command; name != "" && !s.userLanguageServer(lang) && s.installs.failed[name] != nil {
 		return []fixAction{{title: "Retry installing " + name, icon: layout.IconRepeat, run: func(s *State, fx flatte.Effects[State]) {
 			s.retryServer(name, fx)
 		}}}
 	}
 	if !s.servers.missing[lang] {
-		return nil
-	}
-	server, ok := s.languageServerFor(lang)
-	if !ok {
 		return nil
 	}
 	name := syntax.DisplayName(lang)

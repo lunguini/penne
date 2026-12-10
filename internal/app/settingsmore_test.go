@@ -5,7 +5,9 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -17,6 +19,8 @@ import (
 
 	"github.com/lunguini/penne/internal/buffer"
 	"github.com/lunguini/penne/internal/config"
+	"github.com/lunguini/penne/internal/lsp"
+	"github.com/lunguini/penne/internal/lsp/lsptest"
 	"github.com/lunguini/penne/internal/term"
 	"github.com/lunguini/penne/internal/vcs"
 )
@@ -130,6 +134,72 @@ func TestMoreSettingsChangeSaveAndReset(t *testing.T) {
 				t.Fatalf("not reset: %+v / %+v", s.settings.cfg, saved(t, path))
 			}
 		})
+	}
+}
+
+func TestPythonDefaultsToTyAndSettingsSelectsPyright(t *testing.T) {
+	t.Parallel()
+	root := restoreRoot(t, map[string]string{"main.py": "def answer() -> int:\n    return 42\n"})
+	settingsPath := filepath.Join(root, "settings.json")
+	fake := lsptest.New()
+	var mu sync.Mutex
+	allowPyright := false
+	var started []string
+	start := func(d *deps) {
+		d.lspServer = builtinLanguageServer
+		d.lspFind = func(name string) (string, bool) {
+			if name == "ty" || name == "node" {
+				return "/fake/" + name, true
+			}
+			if name == "pyright-langserver" {
+				mu.Lock()
+				defer mu.Unlock()
+				return "/fake/" + name, allowPyright
+			}
+			return "", false
+		}
+		d.lspFactory = func(command string, args []string, root string) (lsp.Process, error) {
+			mu.Lock()
+			started = append(started, filepath.Base(command))
+			mu.Unlock()
+			return fake.Start(command, args, root)
+		}
+	}
+	d := launch(t, root, settingsAt(settingsPath), start)
+	openAll(t, d, "main.py")
+	s := d.State()
+	pythonFile := s.currentFile().openFile
+	waitFor(t, d, "the native Python server", func(*State) bool { return s.servingService(pythonFile) != nil })
+	if got := s.servingService(pythonFile).server; got != "ty" {
+		t.Fatalf("fresh Python server = %q, want ty", got)
+	}
+
+	d.Send(cmdKey(','))
+	d.Resize(settingsW, settingsH)
+	d.Settle()
+	clickID(t, d, setGroupPrefix+"languages")
+	mu.Lock()
+	allowPyright = true
+	mu.Unlock()
+	clickID(t, d, kit.OptionID(setPrefix+serverChoiceKey("python"), 1))
+	waitFor(t, d, "Pyright after choosing it in Settings", func(*State) bool {
+		svc := s.servingService(pythonFile)
+		return svc != nil && svc.server == "pyright-langserver"
+	})
+	if got := s.settings.cfg.LanguageServerChoices["python"]; got != "pyright-langserver" {
+		t.Fatalf("saved Python server choice = %q", got)
+	}
+	if cfg, err := loadSettingsForTest(settingsPath); err != nil || cfg.LanguageServerChoices["python"] != "pyright-langserver" {
+		t.Fatalf("Python choice was not persisted: %+v, %v", cfg.LanguageServerChoices, err)
+	}
+	frame := frameText(d.Frame())
+	if !strings.Contains(frame, "Pyright (Node)") || !strings.Contains(frame, "ty (Rust)") {
+		t.Fatalf("Python server choices are not shown:\n%s", frame)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if !slices.Contains(started, "ty") || !slices.Contains(started, "pyright-langserver") {
+		t.Fatalf("server starts = %v", started)
 	}
 }
 

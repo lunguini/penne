@@ -25,6 +25,10 @@ type Settings struct {
 	// An entry replaces the built-in one for that language (lsp.Servers);
 	// a language with no entry and no built-in server has none.
 	LanguageServers map[string]LanguageServer `json:"languageServers,omitempty"`
+	// LanguageServerChoices selects a built-in server option, by language
+	// and stable option ID ("python": "pyright-langserver"). An absent choice
+	// uses the fresh-setup default, with installed legacy servers kept.
+	LanguageServerChoices map[string]string `json:"languageServerChoices,omitempty"`
 	// NoServerDownloads turns Penne's own installs of language servers off:
 	// a server must then be on PATH (or set in LanguageServers), and a
 	// missing one's install command is offered instead.
@@ -56,6 +60,7 @@ type Linters struct {
 	GolangciLint string `json:"golangci-lint,omitempty"`
 	ESLint       string `json:"eslint,omitempty"`
 	Ruff         string `json:"ruff,omitempty"`
+	ShellCheck   string `json:"shellcheck,omitempty"`
 }
 
 // When a linter runs (Linters).

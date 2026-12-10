@@ -2,6 +2,7 @@ package lint
 
 import (
 	"encoding/json"
+	"fmt"
 	"regexp"
 	"strconv"
 
@@ -128,4 +129,47 @@ func parseRuff(out []byte, root string) ([]finding, error) {
 			endLine: it.End.Row - 1, endCol: max(it.End.Column-1, 0), units: unitRunes, severity: sev, message: it.Message, rule: code})
 	}
 	return found, nil
+}
+
+// parseShellCheck reads ShellCheck's JSON report: line/column positions are
+// one-based and columns count Unicode code points.
+func parseShellCheck(out []byte, root string) ([]finding, error) {
+	var items []struct {
+		File      string `json:"file"`
+		Line      int    `json:"line"`
+		Column    int    `json:"column"`
+		EndLine   int    `json:"endLine"`
+		EndColumn int    `json:"endColumn"`
+		Level     string `json:"level"`
+		Code      int    `json:"code"`
+		Message   string `json:"message"`
+	}
+	if err := json.Unmarshal(out, &items); err != nil {
+		return nil, err
+	}
+	var found []finding
+	for _, item := range items {
+		endLine, endCol := -1, 0
+		if item.EndLine > 0 {
+			endLine, endCol = item.EndLine-1, max(item.EndColumn-1, 0)
+		}
+		found = append(found, finding{
+			path: abs(root, item.File), line: item.Line - 1, col: max(item.Column-1, 0), endLine: endLine, endCol: endCol,
+			units: unitRunes, severity: shellCheckSeverity(item.Level), message: item.Message, rule: fmt.Sprintf("SC%04d", item.Code),
+		})
+	}
+	return found, nil
+}
+
+func shellCheckSeverity(level string) lsp.Severity {
+	switch level {
+	case "error":
+		return lsp.SeverityError
+	case "warning":
+		return lsp.SeverityWarning
+	case "info":
+		return lsp.SeverityInformation
+	default:
+		return lsp.SeverityHint
+	}
 }

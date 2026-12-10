@@ -508,9 +508,14 @@ func TestUpdatesAreCheckedAtMostDaily(t *testing.T) {
 // Every built-in server has a recipe, and every pinned download a checksum.
 func TestEveryServerHasAPinnedRecipe(t *testing.T) {
 	t.Parallel()
-	for lang, s := range lsp.Servers {
-		if _, ok := Recipes[s.Command]; !ok {
-			t.Errorf("%s: no recipe for %s", lang, s.Command)
+	for _, name := range lsp.ServerNames() {
+		if _, ok := Recipes[name]; !ok {
+			t.Errorf("no recipe for %s", name)
+		}
+	}
+	for name, recipe := range Recipes {
+		if got, want := lsp.ServerRequiresNode(name), len(recipe.NPM) > 0; got != want {
+			t.Errorf("%s Node requirement = %v, npm recipe = %v", name, got, want)
 		}
 	}
 	hexSum := regexp.MustCompile(`^[0-9a-f]{64}$`)
@@ -525,6 +530,13 @@ func TestEveryServerHasAPinnedRecipe(t *testing.T) {
 		}
 		if !r.Supported("darwin/arm64") {
 			t.Errorf("%s: nothing for Apple silicon", r.Name)
+		}
+	}
+	for _, platform := range []string{"darwin/arm64", "darwin/amd64", "linux/arm64", "linux/amd64", "windows/arm64", "windows/amd64"} {
+		for _, name := range []string{"ty", "tombi"} {
+			if !Recipes[name].Supported(platform) {
+				t.Errorf("%s: no recipe for %s", name, platform)
+			}
 		}
 	}
 }

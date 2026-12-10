@@ -7,9 +7,11 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"io"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
@@ -33,6 +35,8 @@ type fakeDownloads struct {
 	bodies  map[string][]byte
 	gate    chan struct{} // set: each download waits for it to close
 	fetched int
+	got     []string
+	ran     []lspinstall.Command
 }
 
 func goplsArchive(t *testing.T, version string) []byte {
@@ -76,6 +80,7 @@ func (f *fakeDownloads) fetch(ctx context.Context, url string) (io.ReadCloser, e
 	f.mu.Lock()
 	gate, body, ok := f.gate, f.bodies[url], f.bodies[url] != nil
 	f.fetched++
+	f.got = append(f.got, url)
 	f.mu.Unlock()
 	if gate != nil {
 		select {
@@ -95,13 +100,48 @@ func newFakeDownloads(t *testing.T) *fakeDownloads {
 	f := &fakeDownloads{bodies: map[string][]byte{}}
 	f.m = &lspinstall.Manager{
 		Dir: t.TempDir(), Fetch: f.fetch, Table: map[string]lspinstall.Recipe{},
-		Run:      func(context.Context, lspinstall.Command) error { return errors.New("no programs in tests") },
+		Run: func(_ context.Context, command lspinstall.Command) error {
+			f.mu.Lock()
+			f.ran = append(f.ran, command)
+			f.mu.Unlock()
+			return errors.New("no programs in tests")
+		},
 		Find:     func(string) (string, bool) { return "", false },
 		JavaHome: func(context.Context) string { return "" },
 		Now:      time.Now,
 	}
 	f.pin(t, "1", false)
 	return f
+}
+
+func addFakeNodeRecipe(f *fakeDownloads) string {
+	url := "https://example.test/node-runtime.tar.gz"
+	f.m.Table["node"] = lspinstall.Recipe{Name: "node", Version: "26.15.0", Bin: "node", Assets: map[string]lspinstall.Asset{
+		"": {URL: url, SHA256: strings.Repeat("0", 64), Format: lspinstall.TarGz},
+	}}
+	return url
+}
+
+func oldManagedInstall(t *testing.T, m *lspinstall.Manager, name, version string) {
+	t.Helper()
+	dir := filepath.Join(m.Dir, name, version)
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	in := lspinstall.Install{Name: name, Version: version, Command: filepath.Join(dir, "node"), Dir: dir}
+	data, err := json.Marshal(map[string]any{"current": in})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(m.Dir, name, "manifest.json"), data, 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func (f *fakeDownloads) calls() ([]string, []lspinstall.Command) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return slices.Clone(f.got), slices.Clone(f.ran)
 }
 
 // withDownloads runs the built-in Go server (gopls, not on PATH) from
@@ -114,6 +154,80 @@ func withDownloads(f *fakeDownloads, fake *lsptest.Server) testOption {
 		d.lspFactory = func(command string, args []string, root string) (lsp.Process, error) {
 			return fake.Start(command, args, root)
 		}
+	}
+}
+
+func TestGoOnlyProjectDoesNotUpdateOrDownloadNode(t *testing.T) {
+	t.Parallel()
+	f := newFakeDownloads(t)
+	nodeURL := addFakeNodeRecipe(f)
+	f.m.Table["pyright-langserver"] = lspinstall.Recipe{Name: "pyright-langserver", Version: "2", Bin: "pyright-langserver", NPM: []string{"pyright@2"}}
+	oldManagedInstall(t, f.m, "pyright-langserver", "1")
+	fake := lsptest.New()
+	root := restoreRoot(t, map[string]string{"main.go": "package main\nfunc main() {}\n"})
+	d := launch(t, root, withDownloads(f, fake))
+	openAll(t, d, "main.go")
+	waitFor(t, d, "gopls for the Go file", func(s *State) bool { return len(s.servers.services) == 1 })
+	d.Settle()
+	got, ran := f.calls()
+	for _, url := range got {
+		if url == nodeURL {
+			t.Fatal("Go-only project fetched the managed Node runtime")
+		}
+	}
+	for _, command := range ran {
+		if strings.Contains(strings.ToLower(command.Path), "npm") {
+			t.Fatalf("Go-only project ran npm: %+v", command)
+		}
+	}
+	for _, svc := range d.State().servers.services {
+		if svc.server != "gopls" {
+			t.Fatalf("Go-only project started %q", svc.server)
+		}
+	}
+}
+
+func TestOpeningTypeScriptFileFetchesNodeForItsServer(t *testing.T) {
+	t.Parallel()
+	f := newFakeDownloads(t)
+	nodeURL := addFakeNodeRecipe(f)
+	f.m.Table["typescript-language-server"] = lspinstall.Recipe{Name: "typescript-language-server", Version: "6.2.0", Bin: "typescript-language-server", NPM: []string{"typescript-language-server@6.2.0", "typescript@6.0.3"}}
+	root := restoreRoot(t, map[string]string{"main.ts": "export const value: number = 1;\n"})
+	d := launch(t, root, withDownloads(f, lsptest.New()))
+	openAll(t, d, "main.ts")
+	waitFor(t, d, "the TypeScript server install failure", func(s *State) bool { return s.installs.failed["typescript-language-server"] != nil })
+	got, _ := f.calls()
+	if !slices.Contains(got, nodeURL) {
+		t.Fatalf("opening .ts did not fetch Node: %v", got)
+	}
+}
+
+func TestPackageJSONEnablesJSONNodeServerInstall(t *testing.T) {
+	t.Parallel()
+	f := newFakeDownloads(t)
+	nodeURL := addFakeNodeRecipe(f)
+	f.m.Table["vscode-json-language-server"] = lspinstall.Recipe{Name: "vscode-json-language-server", Version: "4.11.0", Bin: "vscode-json-language-server", NPM: []string{"vscode-langservers-extracted@4.11.0"}}
+	root := restoreRoot(t, map[string]string{
+		"package.json": `{"name":"sample"}`,
+		"config.json":  `{"value":1}`,
+	})
+	d := launch(t, root, withDownloads(f, lsptest.New()))
+	openAll(t, d, "config.json")
+	waitFor(t, d, "the JSON server install failure", func(s *State) bool { return s.installs.failed["vscode-json-language-server"] != nil })
+	got, _ := f.calls()
+	if !slices.Contains(got, nodeURL) {
+		t.Fatalf("package.json did not enable the Node server: %v", got)
+	}
+}
+
+func TestYAMLServerSettingsExplainMissingNode(t *testing.T) {
+	t.Parallel()
+	s := testState(t, t.TempDir())
+	s.deps.lspInstalls = lspinstall.NewManager(t.TempDir(), func(string) (string, bool) { return "", false })
+	s.installs.list = map[string]serverInfo{"yaml-language-server": {}}
+	about, actions := s.serverRow("yaml-language-server")
+	if !strings.Contains(about, "Requires Node.js (missing)") || !strings.Contains(about, "YAML has no schema completion without this server") || !slices.Contains(actions, "Install") {
+		t.Fatalf("YAML server status = %q, actions %v", about, actions)
 	}
 }
 

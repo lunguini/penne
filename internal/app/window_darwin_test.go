@@ -176,6 +176,29 @@ func TestDesignReviewSnapshots(t *testing.T) {
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		t.Fatal(err)
 	}
+	languageServers := func(t *testing.T, query string) *State {
+		s := testScannedState(t, copyFixture(t), "README.md")
+		s.deps.lspInstalls = lspinstall.NewManager(t.TempDir(), func(string) (string, bool) { return "", false })
+		s.openTab(settingsTab, true, flatte.Effects[State]{})
+		s.settings.group = "languages"
+		s.settings.query.InsertText(query)
+		s.installs.list = map[string]serverInfo{
+			"gopls":                       {managed: "0.24.0"},
+			"clangd":                      {managed: "22.1.0", outdated: true},
+			"marksman":                    {path: "/opt/homebrew/bin/marksman"},
+			"ty":                          {managed: "1.3.0"},
+			"tombi":                       {path: "/opt/homebrew/bin/tombi"},
+			"vscode-json-language-server": {},
+			"yaml-language-server":        {},
+			"pyright-langserver":          {},
+			"typescript-language-server":  {},
+			"bash-language-server":        {},
+		}
+		s.installs.running = map[string]*serverJob{"rust-analyzer": {done: 40, total: 100}}
+		s.installs.failed = map[string]error{"jdtls": lspinstall.ErrNeedsJava}
+		s.focus.Select(int(PaneEditor))
+		return s
+	}
 	surfaces := []struct {
 		name string
 		show func(t *testing.T) *State
@@ -438,6 +461,8 @@ func TestDesignReviewSnapshots(t *testing.T) {
 			s.settings.cfg.Appearance.Theme = "textmate.harbor-paper/harbor-paper"
 			return s
 		}},
+		{"settings-languages-python", func(t *testing.T) *State { return languageServers(t, "python server") }},
+		{"settings-languages-yaml", func(t *testing.T) *State { return languageServers(t, "yaml schema") }},
 		{"settings-editor", func(t *testing.T) *State {
 			s := testScannedState(t, copyFixture(t), "README.md")
 			s.openTab(settingsTab, true, flatte.Effects[State]{})

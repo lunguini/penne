@@ -28,6 +28,7 @@ const tokensDelay = 250 * time.Millisecond
 // is first shown.
 type languageService struct {
 	key      serviceKey
+	server   string // built-in program name, before PATH/managed resolution
 	service  *lsp.Service
 	cancel   context.CancelFunc
 	noTokens bool                // it does not serve tokens for ranges: stop asking
@@ -85,6 +86,13 @@ func (s *State) languageServerFor(lang string) (lsp.Server, bool) {
 	if c, ok := s.settings.cfg.LanguageServers[lang]; ok && strings.TrimSpace(c.Command) != "" {
 		return lsp.Server{Command: strings.TrimSpace(c.Command), Args: c.Args, Settings: c.Settings}, true
 	}
+	if choice := s.settings.cfg.LanguageServerChoices[lang]; choice != "" {
+		option, ok := lsp.ServerOptionFor(lang, choice)
+		return option.Server, ok && option.Server.Command != ""
+	}
+	if option, ok := s.cachedLegacyServerOption(lang); ok {
+		return option.Server, true
+	}
 	server, ok := s.deps.lspServer(lang)
 	if s.light && server.NeedsProject {
 		return lsp.Server{}, false
@@ -106,20 +114,37 @@ func (s *State) languageServiceFor(key serviceKey, fx flatte.Effects[State]) *la
 		return nil
 	}
 	server, ok := s.languageServerFor(lang)
+	if !s.userLanguageServer(lang) && s.settings.cfg.LanguageServerChoices[lang] == "" {
+		builtin, hasBuiltin := lsp.Servers[lang]
+		if !ok && !hasBuiltin || ok && hasBuiltin && server.Command == builtin.Command {
+			if legacy, exists := s.installedLegacyServerOption(lang); exists {
+				server, ok = legacy.Server, true
+			}
+		}
+	}
 	if !ok {
 		return nil // nothing to run for the language, nothing to say
 	}
 	name, own := server.Command, !s.userLanguageServer(lang)
+	path, found := s.deps.lspFind(server.Command)
+	var managed lspinstall.Install
+	var pending, installed bool
+	if in, next, ok := s.managedServer(name, own); ok {
+		managed, pending, installed = in, next, true
+	}
+	choiceIsExplicit := s.settings.cfg.LanguageServerChoices[lang] != ""
+	nodeProject := s.projectUsesNode(key.root)
+	nodeAllowed := nodeProject || choiceIsExplicit || s.userLanguageServer(lang) || found || installed
+	if server.RequiresNode && !nodeAllowed {
+		return nil // a fresh Node server does not wake for a non-Node project
+	}
 	if own && s.installs.waiting(name) {
 		return nil // being installed, or its install failed: the status bar says which
 	}
-	var managed *lspinstall.Install
-	pending := false
-	if path, found := s.deps.lspFind(server.Command); found {
+	if found {
 		server.Command = path
-	} else if in, next, ok := s.managedServer(name, own); ok {
-		managed, pending = &in, next
-		server.Command, server.Args = in.Command, append(slices.Clone(in.Args), server.Args...)
+	} else if installed {
+		server.Command, server.Args = managed.Command, append(slices.Clone(managed.Args), server.Args...)
 	} else if own && s.autoInstall(name) {
 		s.installServer(name, fx)
 		return nil
@@ -134,9 +159,13 @@ func (s *State) languageServiceFor(key serviceKey, fx flatte.Effects[State]) *la
 	if server.UsesWorkspaceData() {
 		server = server.ForWorkspace(s.serverDataDir(key))
 	}
-	s.checkServerUpdates(fx)
+	s.checkServerUpdates(fx, nodeProject || server.RequiresNode && (choiceIsExplicit || s.userLanguageServer(lang)))
 	ctx, cancel := context.WithCancel(fx.Ctx())
-	svc := &languageService{key: key, cancel: cancel, managed: managed, pending: pending}
+	var managedPtr *lspinstall.Install
+	if installed {
+		managedPtr = &managed
+	}
+	svc := &languageService{key: key, server: name, cancel: cancel, managed: managedPtr, pending: pending}
 	svc.service = lsp.NewService(server, key.root, s.deps.lspFactory)
 	s.servers.services[key] = svc
 	go svc.service.Run(ctx, s.languageEmit(svc, fx))

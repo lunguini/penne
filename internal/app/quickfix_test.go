@@ -371,7 +371,7 @@ func TestUserLanguageServerWins(t *testing.T) {
 	if !ok || got.Command != "deno" || len(got.Args) != 1 || got.Args[0] != "lsp" {
 		t.Fatalf("languageServerFor = %+v, %v", got, ok)
 	}
-	if got, _ := s.languageServerFor("python"); got.Command != "pyright-langserver" {
+	if got, _ := s.languageServerFor("python"); got.Command != "ty" {
 		t.Fatalf("built-in python server = %+v", got)
 	}
 }

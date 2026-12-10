@@ -14,6 +14,8 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
+	"sort"
 	"strings"
 
 	"github.com/lunguini/penne/internal/lsp"
@@ -26,7 +28,8 @@ type Linter struct {
 	Name      string
 	Languages []string
 	Args      []string
-	Install   string // the command that installs it, for a notice when missing
+	Install   string                              // the command that installs it, for a notice when missing
+	Files     func(root string) ([]string, error) // explicit inputs for file-only tools
 	parse     func(out []byte, root string) ([]finding, error)
 }
 
@@ -38,6 +41,48 @@ var Linters = []Linter{
 		Install: "npm i -D eslint", parse: parseESLint},
 	{Name: "ruff", Languages: []string{"python"}, Args: []string{"check", "--output-format", "json", "--exit-zero", "."},
 		Install: "pipx install ruff", parse: parseRuff},
+	{Name: "shellcheck", Languages: []string{"bash"}, Args: []string{"--format=json", "--external-sources"},
+		Install: "brew install shellcheck", Files: shellFiles, parse: parseShellCheck},
+}
+
+// shellFiles lists ShellCheck's common source extensions without walking
+// generated dependency trees.
+func shellFiles(root string) ([]string, error) {
+	var files []string
+	err := filepath.WalkDir(root, func(path string, entry os.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if entry.IsDir() {
+			if path != root {
+				switch entry.Name() {
+				case ".git", ".hg", ".svn", "node_modules", "vendor", ".venv", "venv", "target", "dist", "build":
+					return filepath.SkipDir
+				}
+			}
+			return nil
+		}
+		if ext := strings.ToLower(filepath.Ext(entry.Name())); ext != ".sh" && ext != ".bash" && ext != ".bats" && ext != ".dash" && ext != ".ksh" {
+			return nil
+		}
+		info, err := entry.Info()
+		if err != nil {
+			return err
+		}
+		if !info.Mode().IsRegular() {
+			return nil
+		}
+		files = append(files, path)
+		if len(files) > maxFindings {
+			return fmt.Errorf("ShellCheck found more than %d candidate scripts", maxFindings)
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	sort.Strings(files)
+	return files, nil
 }
 
 // Checks reports whether l checks files of language lang.
@@ -125,7 +170,18 @@ func firstLine(s string) string {
 // Run runs l over the project at root and returns what it found by file
 // (absolute paths), as diagnostics with UTF-16 columns.
 func Run(ctx context.Context, l Linter, root string, run Runner) (map[string][]lsp.Diagnostic, error) {
-	out, err := run(ctx, root, l.Name, l.Args...)
+	args := slices.Clone(l.Args)
+	if l.Files != nil {
+		files, err := l.Files(root)
+		if err != nil {
+			return nil, err
+		}
+		if len(files) == 0 {
+			return map[string][]lsp.Diagnostic{}, nil
+		}
+		args = append(args, files...)
+	}
+	out, err := run(ctx, root, l.Name, args...)
 	if err != nil {
 		return nil, err
 	}

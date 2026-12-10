@@ -131,6 +131,35 @@ func TestRuffReport(t *testing.T) {
 	}
 }
 
+func TestShellCheckReportAndFileInputs(t *testing.T) {
+	t.Parallel()
+	root := project(t, map[string]string{
+		"scripts/main.sh":            "echo 😀 $name\n",
+		"node_modules/deps.sh":       "echo $dep\n",
+		"docs/readme.md":             "not a shell script\n",
+		"vendor/generated/script.sh": "echo $generated\n",
+	})
+	var gotArgs []string
+	got, err := Run(context.Background(), linter(t, "shellcheck"), root, func(_ context.Context, dir, program string, args ...string) ([]byte, error) {
+		if dir != root || program != "shellcheck" {
+			t.Errorf("ran %s in %q", program, dir)
+		}
+		gotArgs = append([]string(nil), args...)
+		return []byte(strings.ReplaceAll(`[{"file":"ROOT/scripts/main.sh","line":1,"column":8,"endLine":1,"endColumn":13,"level":"warning","code":2086,"message":"Double quote to prevent word splitting."}]`, "ROOT", filepath.ToSlash(root))), nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantFile := filepath.Join(root, "scripts", "main.sh")
+	if len(gotArgs) != 3 || gotArgs[0] != "--format=json" || gotArgs[1] != "--external-sources" || gotArgs[2] != wantFile {
+		t.Fatalf("ShellCheck args = %v", gotArgs)
+	}
+	items := got[wantFile]
+	if len(items) != 1 || items[0].Range != at(0, 8, 0, 13) || items[0].Severity != lsp.SeverityWarning || items[0].Code != "SC2086" || items[0].Source != "shellcheck" {
+		t.Fatalf("ShellCheck diagnostics = %+v", items)
+	}
+}
+
 func TestRunFailures(t *testing.T) {
 	t.Parallel()
 	root := t.TempDir()

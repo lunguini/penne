@@ -76,6 +76,8 @@ func (s *State) lintMode(name string) *string {
 		return &c.ESLint
 	case "ruff":
 		return &c.Ruff
+	case "shellcheck":
+		return &c.ShellCheck
 	}
 	return nil
 }
