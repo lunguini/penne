@@ -30,6 +30,10 @@ const (
 // staging reports a diff whose lines stage or unstage.
 func (dv *diffView) staging() bool { return dv.rev == indexRev || dv.rev == stagedRev }
 
+// picking reports a diff whose lines are picked: to stage or unstage, or
+// to revert to a kept version (localhistory.go).
+func (dv *diffView) picking() bool { return dv.staging() || dv.local() }
+
 // picked reports line i of a side (right: the work's) picked.
 func (dv *diffView) picked(right bool, i int) bool {
 	if right {
@@ -118,7 +122,7 @@ func opLines(ops []diff.Op) (as, bs []int) {
 // whole change. False when dv picks nothing, so the press goes to the
 // diff's own handling.
 func (s *State) stageClick(dv *diffView, y float64, clicks int) bool {
-	if !dv.staging() && !dv.reviewing() || !dv.computed {
+	if !dv.picking() && !dv.reviewing() || !dv.computed {
 		return false
 	}
 	rows := s.diffRows(dv)
@@ -137,12 +141,15 @@ func (s *State) stageClick(dv *diffView, y float64, clicks int) bool {
 // stageBarAt is the strip under a staging diff's bar: what a click does,
 // how many lines are picked, and the buttons. nil on other diffs.
 func (s *State) stageBarAt(v paneView, dv *diffView, g bool) layout.Node {
-	if !dv.staging() || dv.loading || dv.err != nil {
+	if !dv.picking() || dv.loading || dv.err != nil {
 		return nil
 	}
-	verb := "Stage"
-	if dv.rev == stagedRev {
+	verb, of := "Stage", "every change to this file"
+	switch {
+	case dv.rev == stagedRev:
 		verb = "Unstage"
+	case dv.local():
+		verb, of = "Revert", "the file to this version"
 	}
 	n := dv.pickCount()
 	text := "Click changed lines to pick them, double-click a whole change"
@@ -153,7 +160,7 @@ func (s *State) stageBarAt(v paneView, dv *diffView, g bool) layout.Node {
 	}
 	buttons = append(buttons,
 		pickButton{id: idStageLines, label: verb + " Lines", tip: verb + " the picked lines", disabled: n == 0},
-		pickButton{id: idStageFile, label: verb + " File", tip: verb + " every change to this file"},
+		pickButton{id: idStageFile, label: verb + " File", tip: verb + " " + of},
 	)
 	return pickBar(v, idStageBar, text, buttons, g)
 }
@@ -185,16 +192,24 @@ func pickBar(v paneView, id, text string, buttons []pickButton, g bool) layout.N
 // stageBarClick runs a staging bar button.
 func (s *State) stageBarClick(target string, fx flatte.Effects[State]) bool {
 	dv := s.shownDiff()
-	if dv == nil || !dv.staging() {
+	if dv == nil || !dv.picking() {
 		return false
 	}
 	switch target {
 	case idStageClear:
 		dv.clearPicks()
 	case idStageLines:
-		s.stagePicked(dv, fx)
+		if dv.local() {
+			s.revertLocal(dv, false, fx)
+		} else {
+			s.stagePicked(dv, fx)
+		}
 	case idStageFile:
-		s.stageWholeFile(dv, fx)
+		if dv.local() {
+			s.revertLocal(dv, true, fx)
+		} else {
+			s.stageWholeFile(dv, fx)
+		}
 	case idStageBar:
 	default:
 		return false

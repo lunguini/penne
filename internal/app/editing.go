@@ -179,6 +179,7 @@ func (s *State) fileLoaded(f *openFile, fx flatte.Effects[State]) bool {
 	}
 	s.seedProblems(f)
 	s.ensureViewsForFile(f)
+	s.keepText(f.path, f.doc.Text(), f.newFinal, keptOpened, fx) // as read: the version an outside change is compared with
 	s.applyKept(f)
 	restored := s.restoreView(f)
 	s.syncStructure(fx)
@@ -432,19 +433,20 @@ func (s *State) saveFileAs(f *openFile, typing bool, fx flatte.Effects[State]) {
 	f.doc.Checkpoint()
 	path, version, root := f.path, f.doc.Version(), s.root
 	text, newFinal, was, target := f.doc.Text(), f.newFinal, f.ver, f.target
-	savePath := s.deps.savePath
+	savePath, store := s.deps.savePath, s.localStore()
 	flatte.Go(fx, "file.save",
 		func(context.Context) (workspace.Saved, error) {
-			return withFileSystemLock(func() (workspace.Saved, error) {
+			content := fileContent(text, newFinal)
+			saved, err := withFileSystemLock(func() (workspace.Saved, error) {
 				if pathOp.moving.Load() || pathOp.generation.Load() != generation {
 					return workspace.Saved{}, errPathMoved
 				}
-				content := text.FileString()
-				if newFinal {
-					content += "\n"
-				}
 				return savePath(onDisk(root, path), content, was, target)
 			})
+			if err == nil && store != nil {
+				_, _ = store.Record(path, []byte(content), keptSaved)
+			}
+			return saved, err
 		},
 		func(s *State, saved workspace.Saved, err error) {
 			if s.root != root {

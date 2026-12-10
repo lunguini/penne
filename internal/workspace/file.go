@@ -183,7 +183,7 @@ func Parse(rel string, data []byte) (File, error) {
 	if len(data) > MaxViewBytes {
 		return File{}, ErrTooLarge
 	}
-	if bytes.IndexByte(data, 0) >= 0 || !utf8.Valid(data) {
+	if !Text(data) {
 		return File{}, ErrBinary
 	}
 	s := string(data)
@@ -206,6 +206,10 @@ func Parse(rel string, data []byte) (File, error) {
 	}
 	return f, nil
 }
+
+// Text reports data the editor reads as text: valid UTF-8 with no NUL
+// bytes.
+func Text(data []byte) bool { return bytes.IndexByte(data, 0) < 0 && utf8.Valid(data) }
 
 // WriteFile saves lines to rel (slash-separated, relative to root) joined
 // with "\r\n" when crlf is set and "\n" otherwise, plus a final line ending

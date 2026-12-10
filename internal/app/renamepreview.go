@@ -406,7 +406,7 @@ func (s *State) applyRenamePreview(fx flatte.Effects[State]) {
 		return
 	}
 	edit := lsp.WorkspaceEdit{}
-	base := editBase{file: p.origin, version: p.originVersion, targets: make(map[string]editExpectation, len(p.files))}
+	base := editBase{file: p.origin, version: p.originVersion, targets: make(map[string]editExpectation, len(p.files)), label: "Rename " + p.oldName + " → " + p.newName}
 	for _, file := range p.files {
 		if file.open != nil {
 			if s.files[file.path] != file.open || file.open.doc.Version() != file.version {

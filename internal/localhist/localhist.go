@@ -1,0 +1,399 @@
+// Package localhist keeps the versions of a project's files that Penne
+// saw: each save, each change made outside it (an agent, a checkout, a
+// formatter) and the text before a multi-file edit, independent of git.
+//
+// A store is a folder: objects/ holds each content once, gzipped and
+// named by its SHA-256; index.jsonl lists the versions, oldest first, one
+// JSON line each. It is bounded by age and by size (the oldest versions
+// go first) and skips binary and large files. A Store is safe for use by
+// several goroutines; every method reads or writes the disk, so call it
+// off the UI loop.
+package localhist
+
+import (
+	"bufio"
+	"bytes"
+	"compress/gzip"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"io"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/lunguini/penne/internal/workspace"
+)
+
+// Limits bound a store.
+type Limits struct {
+	MaxAge   time.Duration // versions older than this are pruned
+	MaxBytes int64         // and the oldest, while the objects take more than this
+	MaxFile  int64         // larger contents are not kept
+}
+
+// DefaultLimits keep two weeks, at most 200 MB a project, of files up to
+// 5 MB.
+var DefaultLimits = Limits{MaxAge: 14 * 24 * time.Hour, MaxBytes: 200 << 20, MaxFile: 5 << 20}
+
+// pruneEvery is how many versions are recorded between prunes (a store
+// is also pruned when first read).
+const pruneEvery = 200
+
+// Entry is one version of a file.
+type Entry struct {
+	Time   time.Time `json:"t"`
+	Path   string    `json:"p"`           // the file, as the app names it
+	Hash   string    `json:"h"`           // its content's SHA-256, hex
+	Label  string    `json:"l"`           // why it was kept ("Saved", "Changed outside Penne"…)
+	Size   int64     `json:"s"`           // the content's bytes
+	Stored int64     `json:"z,omitempty"` // the object's bytes on disk
+}
+
+// Store is one project's history.
+type Store struct {
+	dir    string
+	limits Limits
+	now    func() time.Time
+
+	mu        sync.Mutex
+	loaded    bool
+	indexSize int64   // the index's size when last read or written
+	entries   []Entry // oldest first
+	recorded  int     // versions recorded since the last prune
+}
+
+// Dir is the folder of root's history under stateDir.
+func Dir(stateDir, root string) string {
+	if abs, err := filepath.Abs(root); err == nil {
+		root = abs
+	}
+	sum := sha256.Sum256([]byte(root))
+	return filepath.Join(stateDir, "history", hex.EncodeToString(sum[:8]))
+}
+
+// Open is the store in dir; nothing is read until it is used. now is the
+// clock (nil: time.Now).
+func Open(dir string, limits Limits, now func() time.Time) *Store {
+	if now == nil {
+		now = time.Now
+	}
+	return &Store{dir: dir, limits: limits, now: now}
+}
+
+// ErrSkipped reports content the store does not keep: binary, or larger
+// than Limits.MaxFile.
+var ErrSkipped = errors.New("not kept: binary or too large")
+
+// Record keeps content as path's newest version. It reports false when
+// that is already path's newest version (nothing is written).
+func (s *Store) Record(path string, content []byte, label string) (bool, error) {
+	return s.record(path, content, label, false)
+}
+
+// Mark keeps content as path's newest version even when it is already
+// (an event worth seeing in the history, such as the text before a
+// rename); the content itself is still stored once.
+func (s *Store) Mark(path string, content []byte, label string) error {
+	_, err := s.record(path, content, label, true)
+	return err
+}
+
+func (s *Store) record(path string, content []byte, label string, mark bool) (bool, error) {
+	if int64(len(content)) > s.limits.MaxFile || !workspace.Text(content) {
+		return false, ErrSkipped
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if err := s.load(); err != nil {
+		return false, err
+	}
+	sum := sha256.Sum256(content)
+	hash := hex.EncodeToString(sum[:])
+	if i := s.latest(path); !mark && i >= 0 && s.entries[i].Hash == hash {
+		return false, nil
+	}
+	stored, err := s.writeObject(hash, content)
+	if err != nil {
+		return false, err
+	}
+	e := Entry{Time: s.now(), Path: path, Hash: hash, Label: label, Size: int64(len(content)), Stored: stored}
+	if err := s.append(e); err != nil {
+		return false, err
+	}
+	s.entries = append(s.entries, e)
+	if s.recorded++; s.recorded >= pruneEvery {
+		return true, s.prune()
+	}
+	return true, nil
+}
+
+// History is path's versions, newest first.
+func (s *Store) History(path string) ([]Entry, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if err := s.load(); err != nil {
+		return nil, err
+	}
+	var out []Entry
+	for i := len(s.entries) - 1; i >= 0; i-- {
+		if s.entries[i].Path == path {
+			out = append(out, s.entries[i])
+		}
+	}
+	return out, nil
+}
+
+// Latest is the newest version of each file in, newest first.
+func (s *Store) Latest(in func(path string) bool) ([]Entry, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if err := s.load(); err != nil {
+		return nil, err
+	}
+	seen := map[string]bool{}
+	var out []Entry
+	for i := len(s.entries) - 1; i >= 0; i-- {
+		e := s.entries[i]
+		if !seen[e.Path] && in(e.Path) {
+			seen[e.Path] = true
+			out = append(out, e)
+		}
+	}
+	return out, nil
+}
+
+// Content is a version's text.
+func (s *Store) Content(e Entry) ([]byte, error) {
+	f, err := os.Open(s.objectPath(e.Hash))
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	z, err := gzip.NewReader(f)
+	if err != nil {
+		return nil, err
+	}
+	data, err := io.ReadAll(io.LimitReader(z, s.limits.MaxFile+1))
+	if err != nil {
+		return nil, err
+	}
+	if sum := sha256.Sum256(data); hex.EncodeToString(sum[:]) != e.Hash {
+		return nil, errors.New("local history: a version is damaged")
+	}
+	return data, nil
+}
+
+// Prune drops versions past the limits, and objects no version names.
+func (s *Store) Prune() error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if err := s.load(); err != nil {
+		return err
+	}
+	return s.prune()
+}
+
+// latest is the index of path's newest entry, or -1.
+func (s *Store) latest(path string) int {
+	for i := len(s.entries) - 1; i >= 0; i-- {
+		if s.entries[i].Path == path {
+			return i
+		}
+	}
+	return -1
+}
+
+func (s *Store) indexPath() string { return filepath.Join(s.dir, "index.jsonl") }
+
+func (s *Store) objectPath(hash string) string {
+	return filepath.Join(s.dir, "objects", hash[:2], hash[2:]+".gz")
+}
+
+// load reads the index when it has not been, or when another process
+// wrote to it since; a store read for the first time is pruned.
+func (s *Store) load() error {
+	fi, err := os.Stat(s.indexPath())
+	switch {
+	case errors.Is(err, fs.ErrNotExist):
+		s.entries, s.indexSize, s.loaded = nil, 0, true
+		return nil
+	case err != nil:
+		return err
+	case s.loaded && fi.Size() == s.indexSize:
+		return nil
+	}
+	data, err := os.ReadFile(s.indexPath())
+	if err != nil {
+		return err
+	}
+	s.entries = s.entries[:0]
+	sc := bufio.NewScanner(bytes.NewReader(data))
+	sc.Buffer(make([]byte, 0, 64<<10), 1<<20)
+	for sc.Scan() {
+		var e Entry
+		if json.Unmarshal(sc.Bytes(), &e) == nil && len(e.Hash) == sha256.Size*2 && e.Path != "" {
+			s.entries = append(s.entries, e) // a line cut short by a crash is skipped
+		}
+	}
+	first := !s.loaded
+	s.loaded, s.indexSize = true, int64(len(data))
+	if first {
+		return s.prune()
+	}
+	return nil
+}
+
+// writeObject stores content under its hash, unless it is there; it
+// returns the object's size.
+func (s *Store) writeObject(hash string, content []byte) (int64, error) {
+	path := s.objectPath(hash)
+	if fi, err := os.Stat(path); err == nil {
+		return fi.Size(), nil
+	}
+	var buf bytes.Buffer
+	z := gzip.NewWriter(&buf)
+	if _, err := z.Write(content); err != nil {
+		return 0, err
+	}
+	if err := z.Close(); err != nil {
+		return 0, err
+	}
+	if err := writeAtomic(path, buf.Bytes()); err != nil {
+		return 0, err
+	}
+	return int64(buf.Len()), nil
+}
+
+// append adds e to the index file.
+func (s *Store) append(e Entry) error {
+	line, err := json.Marshal(e)
+	if err != nil {
+		return err
+	}
+	line = append(line, '\n')
+	if err := os.MkdirAll(s.dir, 0o700); err != nil {
+		return err
+	}
+	f, err := os.OpenFile(s.indexPath(), os.O_WRONLY|os.O_APPEND|os.O_CREATE, 0o600)
+	if err != nil {
+		return err
+	}
+	if _, err := f.Write(line); err != nil {
+		f.Close()
+		return err
+	}
+	if err := f.Close(); err != nil {
+		return err
+	}
+	s.indexSize += int64(len(line))
+	return nil
+}
+
+// prune drops entries older than MaxAge, then the oldest while the
+// objects they name take more than MaxBytes; it rewrites the index and
+// removes objects no entry names.
+func (s *Store) prune() error {
+	s.recorded = 0
+	cut := s.now().Add(-s.limits.MaxAge)
+	keep := slices.DeleteFunc(slices.Clone(s.entries), func(e Entry) bool { return e.Time.Before(cut) })
+	refs, total := map[string]int{}, int64(0)
+	for _, e := range keep {
+		if refs[e.Hash]++; refs[e.Hash] == 1 {
+			total += e.Stored
+		}
+	}
+	drop := 0
+	for ; drop < len(keep) && total > s.limits.MaxBytes; drop++ {
+		e := keep[drop]
+		if refs[e.Hash]--; refs[e.Hash] == 0 {
+			total -= e.Stored
+		}
+	}
+	keep = keep[drop:]
+	if len(keep) != len(s.entries) {
+		if err := s.rewrite(keep); err != nil {
+			return err
+		}
+		s.entries = keep
+	}
+	return s.removeUnnamed()
+}
+
+// rewrite replaces the index with entries.
+func (s *Store) rewrite(entries []Entry) error {
+	var buf bytes.Buffer
+	for _, e := range entries {
+		line, err := json.Marshal(e)
+		if err != nil {
+			return err
+		}
+		buf.Write(line)
+		buf.WriteByte('\n')
+	}
+	if err := writeAtomic(s.indexPath(), buf.Bytes()); err != nil {
+		return err
+	}
+	s.indexSize = int64(buf.Len())
+	return nil
+}
+
+// removeUnnamed deletes the objects no entry names: pruned versions, and
+// any a crash left behind.
+func (s *Store) removeUnnamed() error {
+	named := map[string]bool{}
+	for _, e := range s.entries {
+		named[e.Hash] = true
+	}
+	objects := filepath.Join(s.dir, "objects")
+	dirs, err := os.ReadDir(objects)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	} else if err != nil {
+		return err
+	}
+	for _, d := range dirs {
+		files, err := os.ReadDir(filepath.Join(objects, d.Name()))
+		if err != nil {
+			continue
+		}
+		for _, f := range files {
+			name, ok := strings.CutSuffix(f.Name(), ".gz")
+			if ok && !named[d.Name()+name] { // a temporary file may be another process's write
+				_ = os.Remove(filepath.Join(objects, d.Name(), f.Name()))
+			}
+		}
+	}
+	return nil
+}
+
+// writeAtomic writes data to path through a temporary file renamed over
+// it, so a crash leaves the old file or the new one.
+func writeAtomic(path string, data []byte) error {
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		return err
+	}
+	tmp, err := os.CreateTemp(filepath.Dir(path), ".tmp-*")
+	if err != nil {
+		return err
+	}
+	if _, err := tmp.Write(data); err != nil {
+		tmp.Close()
+		os.Remove(tmp.Name())
+		return err
+	}
+	if err := tmp.Close(); err != nil {
+		os.Remove(tmp.Name())
+		return err
+	}
+	if err := os.Rename(tmp.Name(), path); err != nil {
+		os.Remove(tmp.Name())
+		return err
+	}
+	return nil
+}

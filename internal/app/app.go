@@ -209,6 +209,7 @@ type State struct {
 	blameHover             blameHover              // the commit under the pointer in an annotate gutter
 	commitMessages         map[string]string       // whole commit messages read for blame's hover, by hash
 	histories              map[string]*historyList // history tabs, by key
+	lochist                localHistory            // the workspace's kept versions (localhistory.go)
 	merges                 map[string]*mergeView   // merge views, by file
 	search                 searchState             // the Find in Files pane
 	findWin                findWindow              // the Find window (findwindow.go)

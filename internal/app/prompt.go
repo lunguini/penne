@@ -137,17 +137,17 @@ func (s *State) renameTo(p prompt, fx flatte.Effects[State]) {
 			s.notice = "Nothing to rename"
 			return
 		}
+		old := p.old
+		if old == "" {
+			line := f.doc.Line(p.name.Line)
+			start, end, _ := wordRange(line, p.name.Col)
+			old = line[start:end]
+		}
 		if s.previewRename(edit, p.path) {
-			old := p.old
-			if old == "" {
-				line := f.doc.Line(p.name.Line)
-				start, end, _ := wordRange(line, p.name.Col)
-				old = line[start:end]
-			}
 			s.prepareRenamePreview(edit, f, version, old, name, fx)
 			return
 		}
-		s.applyWorkspaceEdit(edit, editBase{file: f, version: version}, fx, func(s *State, applied bool, reason string) {
+		s.applyWorkspaceEdit(edit, editBase{file: f, version: version, label: "Rename " + old + " → " + name}, fx, func(s *State, applied bool, reason string) {
 			if !applied {
 				s.notice = "Rename was not applied: " + reason
 			}

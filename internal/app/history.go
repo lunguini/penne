@@ -37,6 +37,18 @@ type historyList struct {
 	commits  []vcs.CommitInfo
 	sel      int
 	scroll   glide
+
+	local    bool          // Local History: Penne's kept versions, not commits (localhistory.go)
+	folder   bool          // a folder's local history: its files deleted since
+	versions []keptVersion // the kept versions, newest first
+}
+
+// count is how many rows the list has.
+func (hl *historyList) count() int {
+	if hl.local {
+		return len(hl.versions)
+	}
+	return len(hl.commits)
 }
 
 func historyKey(path string, from, to int) string {
@@ -75,14 +87,7 @@ func (s *State) showHistory(lines bool, fx flatte.Effects[State]) {
 	}
 	from, to := 0, 0
 	if lines && f.ready() {
-		a, b, ok := f.doc.Selection()
-		if !ok {
-			a, b = f.doc.Cursor(), f.doc.Cursor()
-		}
-		from, to = a.Line+1, b.Line+1
-		if b.Col == 0 && b.Line > a.Line {
-			to-- // a selection ending at a line's start leaves that line out
-		}
+		from, to = selectedLineSpan(f.doc)
 	}
 	s.openHistory(path, from, to, fx)
 }
@@ -118,15 +123,23 @@ func (s *State) dropHistory(tab string) {
 
 // historyName is a history tab's label.
 func historyName(key string) string {
-	path, lines, ok := strings.Cut(key, "\x00")
-	if !ok {
-		return "History · " + baseName(path)
+	title := "History · "
+	if rest, ok := strings.CutPrefix(key, "\x01"); ok {
+		title, key = "Local History · ", rest
 	}
-	return "History · " + baseName(path) + ":" + strings.Replace(lines, "-", "–", 1)
+	path, lines, ok := strings.Cut(key, "\x00")
+	if !ok || lines == "/" {
+		return title + baseName(path)
+	}
+	return title + baseName(path) + ":" + strings.Replace(lines, "-", "–", 1)
 }
 
 // openHistoryRow opens what row i's commit changed in the file.
 func (s *State) openHistoryRow(hl *historyList, i int, fx flatte.Effects[State]) {
+	if hl.local {
+		s.openLocalRow(hl, i, fx)
+		return
+	}
 	if i < 0 || i >= len(hl.commits) {
 		return
 	}
@@ -157,13 +170,13 @@ func (s *State) historyKeyEvent(k flatte.KeyEvent, fx flatte.Effects[State]) boo
 		s.openHistoryRow(hl, hl.sel, fx)
 		return true
 	}
-	sel, ok := listKeyMove(k.Key, hl.sel, len(hl.commits), max(s.rects[idHistoryView].H-1, 1))
+	sel, ok := listKeyMove(k.Key, hl.sel, hl.count(), max(s.rects[idHistoryView].H-1, 1))
 	if !ok {
 		return false
 	}
 	hl.sel = sel
 	view, content := s.glideLines(idHistoryView, idHistoryContent)
-	hl.scroll.at = revealRow(hl.scroll.at, hl.sel, len(hl.commits), view, content, s.line <= 0)
+	hl.scroll.at = revealRow(hl.scroll.at, hl.sel, hl.count(), view, content, s.line <= 0)
 	return true
 }
 
@@ -181,8 +194,14 @@ func (s *State) mouseHistoryScroll(m flatte.MouseEvent) bool {
 }
 
 // historyPageAt is the list: a heading, then a commit a row (subject,
-// short hash, author and date).
+// short hash, author and date), or a kept version a row.
 func (s *State) historyPageAt(v paneView, hl *historyList, g bool) layout.Node {
+	if hl.local {
+		if n := localHistoryState(hl); n != nil {
+			return n
+		}
+		return s.historyListAt(v, hl, g, localHistoryWhat(hl), s.localHistoryRows(v, hl))
+	}
 	switch {
 	case hl.loading:
 		return note("Reading history…")
@@ -193,17 +212,10 @@ func (s *State) historyPageAt(v paneView, hl *historyList, g bool) layout.Node {
 	case len(hl.commits) == 0:
 		return emptyState("No history", "No commit has changed "+baseName(hl.path)+" yet.", false)
 	}
-	h := layout.Fixed(1)
-	if g {
-		h = layout.BarSize()
-	}
 	what := strconv.Itoa(len(hl.commits)) + " " + pluralWord(len(hl.commits), "commit", "commits") + " changed " + hl.path
 	if hl.to > 0 {
 		what += ", lines " + strconv.Itoa(hl.from) + "–" + strconv.Itoa(hl.to)
 	}
-	head := layout.Row{NodeBase: layout.NodeBase{H: h, PadLeft: 2, PadRight: 1}, Align: layout.AlignCenter, Children: []layout.Node{
-		layout.Label{NodeBase: layout.NodeBase{W: layout.Grow(1)}, Text: what, Style: subtle, Truncate: true},
-	}}
 	focused := v.focused()
 	rows := make([]layout.Node, 0, len(hl.commits))
 	for i, c := range hl.commits {
@@ -213,6 +225,18 @@ func (s *State) historyPageAt(v paneView, hl *historyList, g bool) layout.Node {
 			Trailing: []layout.Node{layout.Label{Text: c.Author + "  " + c.When.Format(time.DateOnly), Style: subtle}},
 		}.Layout())
 	}
+	return s.historyListAt(v, hl, g, what, rows)
+}
+
+// historyListAt is a history tab's heading (what) over its rows.
+func (s *State) historyListAt(v paneView, hl *historyList, g bool, what string, rows []layout.Node) layout.Node {
+	h := layout.Fixed(1)
+	if g {
+		h = layout.BarSize()
+	}
+	head := layout.Row{NodeBase: layout.NodeBase{H: h, PadLeft: 2, PadRight: 1}, Align: layout.AlignCenter, Children: []layout.Node{
+		layout.Label{NodeBase: layout.NodeBase{W: layout.Grow(1)}, Text: what, Style: subtle, Truncate: true},
+	}}
 	return layout.Col{NodeBase: layout.NodeBase{W: layout.Grow(1), H: layout.Grow(1)}, Children: []layout.Node{
 		head, hrule(g),
 		s.scrolled(layout.Scroll{

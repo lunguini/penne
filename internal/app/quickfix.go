@@ -454,6 +454,16 @@ type editBase struct {
 	file    *openFile
 	version uint64
 	targets map[string]editExpectation
+	label   string // what the edit is, for the versions the local history keeps ("": a quick fix)
+}
+
+// keptLabel is why the local history keeps the files' text before the
+// edit.
+func (b editBase) keptLabel() string {
+	if b.label == "" {
+		return "Before Quick Fix"
+	}
+	return "Before " + b.label
 }
 
 type editExpectation struct {
@@ -530,6 +540,7 @@ func (s *State) applyWorkspaceEdit(e lsp.WorkspaceEdit, base editBase, fx flatte
 			}
 		}
 		for _, p := range open {
+			s.keepText(p.f.path, p.f.doc.Text(), p.f.newFinal, base.keptLabel(), fx)
 			s.replaceInFile(p.f, p.reps, fx)
 		}
 		if len(open) > 0 {
@@ -544,8 +555,8 @@ func (s *State) applyWorkspaceEdit(e lsp.WorkspaceEdit, base editBase, fx flatte
 		applyOpen(s, 0)
 		return
 	}
-	savePath := s.deps.savePath
-	flatte.Go(fx, "quickfix.disk", func(context.Context) ([]diskWritten, error) { return editOnDisk(disk, savePath) },
+	savePath, keep := s.deps.savePath, s.keepBefore(base.keptLabel())
+	flatte.Go(fx, "quickfix.disk", func(context.Context) ([]diskWritten, error) { return editOnDisk(disk, savePath, keep) },
 		func(s *State, written []diskWritten, err error) {
 			if err != nil {
 				reason := err.Error()
@@ -603,7 +614,7 @@ func (s *State) uriPath(u string) string {
 // applyEditRequest answers a server asking for an edit (as a command
 // runs): applied against the text it last had.
 func (s *State) applyEditRequest(e lsp.Event, fx flatte.Effects[State]) {
-	s.applyWorkspaceEdit(e.Edit, editBase{}, fx, func(s *State, applied bool, reason string) {
+	s.applyWorkspaceEdit(e.Edit, editBase{label: "Language Server Edit"}, fx, func(s *State, applied bool, reason string) {
 		if !applied {
 			s.notice = "The language server's edit was not applied: " + reason
 		}

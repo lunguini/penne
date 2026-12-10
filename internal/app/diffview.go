@@ -244,6 +244,7 @@ func (s *State) loadDiff(path, rev string, fx flatte.Effects[State]) {
 	s.diffs[key] = dv
 	root := s.root
 	lang, _ := s.languageFor(path)
+	store := s.localStore()
 	flatte.Latest(fx, "diff.load:"+key,
 		func(ctx context.Context) (diffLoad, error) {
 			var l diffLoad
@@ -258,6 +259,8 @@ func (s *State) loadDiff(path, rev string, fx flatte.Effects[State]) {
 			switch {
 			case rev == diskRev:
 				base, err = diskBase(root, path)
+			case strings.HasPrefix(rev, localRevPrefix):
+				base, err = localBase(store, path, rev)
 			case pair:
 				base, err = vcs.Show(ctx, file, from)
 			default:

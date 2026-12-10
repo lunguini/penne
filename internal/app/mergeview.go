@@ -277,11 +277,11 @@ func (s *State) markResolved(mv *mergeView, fx flatte.Effects[State]) {
 func (s *State) writeResolved(mv *mergeView, fx flatte.Effects[State]) {
 	lines := mv.result()
 	disk := onDisk(s.root, mv.path)
-	savePath := s.deps.savePath
+	savePath, keep := s.deps.savePath, s.keepBefore("Before Resolve Conflicts")
 	s.commitRunAt(s.commitTop(), "Resolving "+baseName(mv.path)+"…", func(ctx context.Context, top string) error {
 		_, err := editOnDisk([]diskEdit{{disk: disk, change: func(was buffer.Text) (buffer.Text, error) {
 			return buffer.NewFile(lines, was.CRLF(), was.Final(), nil), nil
-		}}}, savePath)
+		}}}, savePath, keep)
 		if err != nil {
 			return err
 		}

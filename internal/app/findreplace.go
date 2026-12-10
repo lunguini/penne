@@ -214,6 +214,7 @@ func (s *State) replacePicked(sr *searchState, picks []replacePick, fx flatte.Ef
 		targets[k] = t
 	}
 	searcher, repl, savePath, root := sr.searcher, sr.repl.Value, s.deps.savePath, s.root
+	keep := s.keepBefore(keptReplace)
 	for _, t := range targets {
 		if f, ok := s.files[t.path]; ok { // open: its editor changes, one undo step
 			if !f.ready() {
@@ -225,6 +226,7 @@ func (s *State) replacePicked(sr *searchState, picks []replacePick, fx flatte.Ef
 				job.stale++
 				continue
 			}
+			s.keepText(f.path, f.doc.Text(), f.newFinal, keptReplace, fx)
 			s.afterFileEdit(f, s.viewForFile(f).ReplaceRanges(ms, reps, false), fx)
 			job.hits, job.files = job.hits+len(ms), job.files+1
 			s.researchFile(sr, t.path, f.doc.Text(), t.stamp, shiftPast(t.excluded, ms, reps))
@@ -233,7 +235,7 @@ func (s *State) replacePicked(sr *searchState, picks []replacePick, fx flatte.Ef
 		job.pending++
 		flatte.Go(fx, "search.replace",
 			func(context.Context) (replaceWritten, error) {
-				return writeReplaced(t.disk, t.stamp, t.hits, searcher, repl, savePath)
+				return writeReplaced(t.disk, t.stamp, t.hits, searcher, repl, savePath, keep)
 			},
 			func(s *State, done replaceWritten, err error) {
 				job.pending--
@@ -272,7 +274,7 @@ type replaceWritten struct {
 // unless it changed since the search stamped it, and saves it atomically
 // (refused if it changes while being written).
 func writeReplaced(disk string, stamp workspace.FileStamp, hits []search.Hit, searcher *editor.Searcher, repl string,
-	savePath func(string, string, workspace.Version, workspace.FileTarget) (workspace.Saved, error)) (replaceWritten, error) {
+	savePath func(string, string, workspace.Version, workspace.FileTarget) (workspace.Saved, error), keep func(string, buffer.Text)) (replaceWritten, error) {
 	var done replaceWritten
 	written, err := editOnDisk([]diskEdit{{
 		disk: disk,
@@ -289,7 +291,7 @@ func writeReplaced(disk string, stamp workspace.FileStamp, hits []search.Hit, se
 			}
 			return search.Replace(text, done.ms, done.reps), nil
 		},
-	}}, savePath)
+	}}, savePath, keep)
 	if err != nil {
 		return replaceWritten{}, err
 	}

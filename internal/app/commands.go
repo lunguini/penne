@@ -312,6 +312,8 @@ var commands = []command{
 	{id: mFetch, label: "Fetch"},
 	{id: mFileHistory, label: "Show History"},
 	{id: mSelectionHistory, label: "Show History for Selection"},
+	{id: mLocalHistory, label: "Show Local History"},
+	{id: mLocalSelectionHistory, label: "Show Local History for Selection"},
 	{id: mResolve, label: "Resolve Conflicts…"},
 	{id: mStash, label: "Stash Changes"},
 

@@ -571,6 +571,8 @@ func (s *State) menu(id string, fx flatte.Effects[State]) {
 		s.toggleAnnotate()
 	case mFileHistory, mSelectionHistory:
 		s.showHistory(id == mSelectionHistory, fx)
+	case mLocalHistory, mLocalSelectionHistory:
+		s.showLocalHistory(id == mLocalSelectionHistory, fx)
 	case mResolve:
 		s.resolveConflicts(fx)
 	case mStash:

@@ -180,6 +180,9 @@ func (s *State) checkDiskMode(files []*openFile, fx flatte.Effects[State], reloa
 				if l.err != nil || f.path != l.path || s.files[l.path] != f || f.saving || f.ver != l.was {
 					continue // closed, saved or chosen meanwhile
 				}
+				if !l.now.Same(f.ver) && !l.now.Gone && (f.disk == nil || !f.disk.ver.Same(l.now)) {
+					s.keepDisk(f.path, s.outsideLabel(f.path), fx) // an agent, a checkout or a formatter changed it
+				}
 				switch {
 				case l.now.Same(f.ver) && (f.disk == nil || !f.disk.moved):
 					f.ver, f.disk = l.now, nil
@@ -301,6 +304,7 @@ func (s *State) useDisk(f *openFile, fx flatte.Effects[State]) {
 				s.notice = baseName(path) + " was edited meanwhile: choose again"
 				return
 			}
+			s.keepText(path, l.text, false, s.outsideLabel(path), fx)
 			view := s.viewForFile(f)
 			back := f.asked.line > 0 && view.Cursor().Line == min(f.asked.line, f.doc.Lines())-1 // still where it was opened
 			before := f.doc.Text()

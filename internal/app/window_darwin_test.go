@@ -12,6 +12,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"go.lsp.dev/protocol"
 
@@ -21,8 +22,10 @@ import (
 
 	"github.com/lunguini/penne/internal/agent"
 	"github.com/lunguini/penne/internal/buffer"
+	"github.com/lunguini/penne/internal/diff"
 	"github.com/lunguini/penne/internal/editor"
 	"github.com/lunguini/penne/internal/extension"
+	"github.com/lunguini/penne/internal/localhist"
 	"github.com/lunguini/penne/internal/lsp"
 	"github.com/lunguini/penne/internal/lspinstall"
 	"github.com/lunguini/penne/internal/search"
@@ -230,6 +233,7 @@ func TestDesignReviewSnapshots(t *testing.T) {
 			s.settings.recordWait = recordWait{chordWait: chordWait{on: true, first: cmdKey('e')}, key: keyShortcutPrefix + mSaveAll}
 			return s
 		}},
+		{"local-history", localHistorySnapshot},
 		{"main-chord-wait", func(t *testing.T) *State {
 			s := testScannedState(t, copyFixture(t), "cmd/demo/main.go")
 			s.chordWait = chordWait{on: true, first: cmdKey('k')}
@@ -892,6 +896,48 @@ func TestDesignReviewSnapshots(t *testing.T) {
 			})
 		}
 	}
+}
+
+// localHistorySnapshot is a file's local history over the diff of a
+// version against it, a change picked to revert.
+func localHistorySnapshot(t *testing.T) *State {
+	root := copyFixture(t)
+	path := "cmd/demo/main.go"
+	now := "package main\n\nimport (\n\t\"fmt\"\n\t\"os\"\n)\n\nfunc main() {\n\tname := \"penne\"\n\tif len(os.Args) > 1 {\n\t\tname = os.Args[1]\n\t}\n\tfmt.Println(greet(name))\n}\n\nfunc greet(name string) string {\n\treturn \"hello, \" + name\n}\n"
+	if err := os.WriteFile(filepath.Join(root, filepath.FromSlash(path)), []byte(now), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	s := testScannedState(t, root, path)
+	at := time.Date(2026, 12, 10, 14, 32, 5, 0, time.Local)
+	entry := func(label string, ago time.Duration) localhist.Entry {
+		return localhist.Entry{Time: at.Add(-ago), Path: path, Label: label, Hash: strings.Repeat("a", 64)}
+	}
+	versions := []keptVersion{
+		{entry: entry("Agent: add a name argument", 0), added: 6, removed: 1},
+		{entry: entry("Saved", 4*time.Minute), added: 1, removed: 1},
+		{entry: entry("Before Rename hello → greet", 9*time.Minute)},
+		{entry: entry("Changed outside Penne", 26*time.Minute), added: 2, removed: 2},
+		{entry: entry("Opened", 3*time.Hour), first: true},
+	}
+	key := localKey(path, 0, 0, false)
+	s.histories = map[string]*historyList{key: {path: path, local: true, versions: versions, sel: 3}}
+	s.openTab(historyPrefix+key, true, flatte.Effects[State]{})
+	f := s.files[path]
+	work := f.doc.Text().LinesRange(nil, 0, f.doc.Lines())
+	base := []string{"package main", "", "import \"fmt\"", "", "func main() {", "\tfmt.Println(hello(\"penne\"))", "}", "", "func hello(name string) string {", "\treturn \"hello, \" + name", "}"}
+	rev := localRev(versions[3].entry)
+	dv := &diffView{path: path, rev: rev, base: vcs.Base{Lines: base, Rev: rev}, work: work, computed: true, from: f, ver: f.doc.Version()}
+	dv.ops = diff.Tidy(base, diff.Lines(base, work))
+	dv.removed, dv.added = diffStats(dv.ops)
+	dv.pairs, dv.rpairs = diff.Pairs(dv.ops), map[int]int{}
+	for a, b := range dv.pairs {
+		dv.rpairs[b] = a
+	}
+	dv.pickA, dv.pickB = map[int]bool{8: true}, map[int]bool{15: true} // hello → greet, picked
+	s.diffs[diffKey(path, rev)] = dv
+	s.splitEditor(dropBottom)
+	s.openTab(diffTab(diffKey(path, rev)), false, flatte.Effects[State]{})
+	return s
 }
 
 // snapshotPacks installs packs and applies them, as the startup read

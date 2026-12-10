@@ -135,6 +135,12 @@ func TestReplaceInFilesReplacesAll(t *testing.T) {
 	if got := readFile(t, root, "api/routes.go"); got != "package api\n\n// Handler routes.\nvar Hler = 1\n" {
 		t.Fatalf("routes.go %q", got)
 	}
+	// The local history kept both files' text before (on disk, and open).
+	for _, p := range []string{"api/routes.go", "main.go"} {
+		if got := kept(t, s, p); len(got) == 0 || got[0] != keptReplace || strings.Contains(versionText(t, s, p, 0), "Hler") {
+			t.Fatalf("%s's local history: %v", p, got)
+		}
+	}
 	if got := s.files["main.go"].doc.Text().String(); got != "package main\n\nfunc Hler() {}" || !s.files["main.go"].doc.Dirty() {
 		t.Fatalf("main.go %q", got)
 	}

@@ -184,7 +184,7 @@ func (s *State) codeMenuAt(v paneView, press flatte.MouseEvent) []flatte.MenuIte
 		{Label: "Refactor", Items: s.refactorItems(), Disabled: !s.hasServer()},
 		sep, s.softWrapItem(),
 		sep, s.sendMenu(sendFromCode),
-		sep, changes, {Label: "Git", Items: s.gitFileItems()}, copyPath, sep,
+		sep, changes, {Label: "Git", Items: s.gitFileItems()}, s.localHistoryItems(), copyPath, sep,
 	}, links...), s.splitItemsAt(v.file.path, false)...)
 }
 
@@ -381,19 +381,19 @@ func (s *State) treeMenu(id string) []flatte.MenuItem {
 		items := append(treeCreateItems(id), action(actFold, id, label), menuSep)
 		if s.isSection(id) {
 			abs := s.copyPath(id)
-			items = append(items, action(actFolderChanges, abs, "Show Folder's Changes"), action(actAgentHere, abs, "New Agent Session Here"), action(actRefresh, id, "Refresh"))
+			items = append(items, action(actFolderChanges, abs, "Show Folder's Changes"), localHistoryPathItem(id), action(actAgentHere, abs, "New Agent Session Here"), action(actRefresh, id, "Refresh"))
 			if id != rootID {
 				items = append(items, action(actRemoveFolder, id, "Remove from Files"))
 			}
 			return append(append(items, menuSep), s.placeMenu("", abs)...)
 		}
-		items = append(items, action(actRenamePath, id, "Rename…"), menuSep, action(actTrashPath, id, treeTrashLabel()), menuSep, s.sendMenu(sendFromTree+id), menuSep)
+		items = append(items, action(actRenamePath, id, "Rename…"), menuSep, action(actTrashPath, id, treeTrashLabel()), menuSep, localHistoryPathItem(id), s.sendMenu(sendFromTree+id), menuSep)
 		return append(items, s.fileMenu(id)...)
 	}
 	side := action(actOpenSide, id, "Open to the Side")
 	side.Disabled = s.filePaneCount() >= maxPanes
 	items := append(treeCreateItems(id), action(actRenamePath, id, "Rename…"), action(actDuplicatePath, id, "Duplicate"), action(actTrashPath, id, treeTrashLabel()), menuSep)
-	return append(append(items, action(actOpen, id, "Open"), side, action(actChanges, id, "Show Changes"), menuSep, s.sendMenu(sendFromTree+id), menuSep), s.fileMenu(id)...)
+	return append(append(items, action(actOpen, id, "Open"), side, action(actChanges, id, "Show Changes"), localHistoryPathItem(id), menuSep, s.sendMenu(sendFromTree+id), menuSep), s.fileMenu(id)...)
 }
 
 func treeCreateItems(id string) []flatte.MenuItem {
@@ -578,6 +578,8 @@ func (s *State) act(id string, fx flatte.Effects[State]) bool {
 		s.removeFolder(arg, fx)
 	case actRefresh:
 		s.refreshFolder(arg, fx)
+	case actLocalHistory:
+		s.localHistoryOfPath(arg, fx)
 	case actFolderChanges:
 		s.openChanges(arg, "", fx)
 	case actAgentHere:

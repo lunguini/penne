@@ -42,8 +42,10 @@ type stagedEdit struct {
 // editOnDisk makes edits under the file system lock: each file is read
 // and changed first, so one that cannot be leaves every file as it was;
 // then they are saved in order. A save that fails stops there; written
-// says which were saved before it (all of them without an error).
-func editOnDisk(edits []diskEdit, savePath func(string, string, workspace.Version, workspace.FileTarget) (workspace.Saved, error)) ([]diskWritten, error) {
+// says which were saved before it (all of them without an error). keep
+// (when set) hears each file's text before it is saved, for the local
+// history (s.keepBefore).
+func editOnDisk(edits []diskEdit, savePath func(string, string, workspace.Version, workspace.FileTarget) (workspace.Saved, error), keep func(string, buffer.Text)) ([]diskWritten, error) {
 	return withFileSystemLock(func() ([]diskWritten, error) {
 		staged := make([]stagedEdit, 0, len(edits))
 		for _, c := range edits {
@@ -72,6 +74,9 @@ func editOnDisk(edits []diskEdit, savePath func(string, string, workspace.Versio
 		}
 		written := make([]diskWritten, 0, len(staged))
 		for _, st := range staged {
+			if keep != nil {
+				keep(st.disk, buffer.NewFile(st.file.Lines, st.file.CRLF, st.file.FinalNewline, st.file.AlternateEndings))
+			}
 			if _, err := savePath(st.disk, st.text.FileString(), st.file.Version, st.file.Target); err != nil {
 				return written, err
 			}

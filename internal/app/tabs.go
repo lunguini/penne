@@ -379,6 +379,8 @@ func (s *State) tabIcon(t paneTab) layout.IconName {
 	switch {
 	case t.path == settingsTab:
 		return layout.IconGear
+	case strings.HasPrefix(t.path, historyPrefix+"\x01"), localDiffTab(t.path):
+		return layout.IconClock // Penne's kept versions, not version control's
 	case strings.HasPrefix(t.path, diffPrefix), strings.HasPrefix(t.path, changesPrefix), strings.HasPrefix(t.path, historyPrefix), strings.HasPrefix(t.path, mergePrefix):
 		return layout.IconBranch // its changes in version control; a magnifier is Find in Files
 	}
@@ -520,6 +522,9 @@ func (s *State) tabNameAt(path string, tabs []paneTab) string {
 		}
 		if c := commitOf(rev); c != "" {
 			return baseName(p) + " @ " + shortRev(c)
+		}
+		if t, _, ok := localOf(rev); ok {
+			return baseName(p) + " · Local " + t.Local().Format("15:04")
 		}
 		if from := s.originName(p); from != "" {
 			return baseName(p) + " (changes) · " + from

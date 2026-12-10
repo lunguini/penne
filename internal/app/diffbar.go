@@ -120,6 +120,12 @@ func (s *State) diffBarLabel(dv *diffView, p *theme.Palette) layout.Node {
 		what = "Changes in " + shortRev(commitOf(dv.rev))
 	case dv.rev == diskRev:
 		what = "On disk ↔ This version"
+	case dv.local():
+		t, _, _ := localOf(dv.rev)
+		what = "Local " + keptWhen(t) + " ↔ Working copy"
+		if dv.gone {
+			what = "Local " + keptWhen(t) + " ↔ Deleted"
+		}
 	case dv.base.New && dv.rev == "HEAD":
 		what = "New file (not in HEAD)"
 	case dv.base.New:

@@ -57,6 +57,9 @@ func TestRenameAsksTheServer(t *testing.T) {
 	if got := f.doc.Line(4); got != "\treturn Welcome + \", \" + name" || s.prompt.open {
 		t.Fatalf("after the rename: %q, prompt %v", got, s.prompt.open)
 	}
+	if got := kept(t, s, f.path); len(got) == 0 || got[0] != "Before Rename Greeting → Welcome" {
+		t.Fatalf("the local history before the rename: %v", got)
+	}
 	d.Send(cmdKey('z'))
 	d.Settle()
 	if got := f.doc.Line(1); got != `const Greeting = "hello"` || f.doc.Line(4) != "\treturn Greeting + \", \" + name" {

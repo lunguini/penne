@@ -495,7 +495,7 @@ func (s *State) runTreeOperation(op *treeOperation, fx flatte.Effects[State]) {
 	if !sameTreeRoot(op.root, workspaceRoot) {
 		flatte.Cancel(fx, "folder.scan:"+op.root)
 	}
-	moveToTrash := s.deps.moveToTrash
+	moveToTrash, store, storeRoot := s.deps.moveToTrash, s.localStore(), s.root
 	flatte.Go(fx, "tree.fileop", func(ctx context.Context) (treeOpResult, error) {
 		result, err := withFileSystemLock(func() (treeOpResult, error) {
 			var result treeOpResult
@@ -517,6 +517,7 @@ func (s *State) runTreeOperation(op *treeOperation, fx flatte.Effects[State]) {
 			case treeDuplicate:
 				result.created, err = workspace.DuplicateAvoiding(op.root, op.from, op.occupied)
 			case treeTrash:
+				keepTrashed(store, storeRoot, filepath.Join(op.root, filepath.FromSlash(op.from)))
 				err = moveToTrash(op.root, op.from)
 			}
 			return result, err

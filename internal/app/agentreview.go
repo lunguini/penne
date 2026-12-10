@@ -18,6 +18,7 @@ import (
 	"github.com/lunguini/penne/internal/editor"
 	"github.com/lunguini/penne/internal/lsp"
 	"github.com/lunguini/penne/internal/vcs"
+	"github.com/lunguini/penne/internal/workspace"
 )
 
 // Reviewing an agent's changes: a diff opened from a session's changes
@@ -251,11 +252,14 @@ func (s *State) writeReviewed(dv *diffView, lines []string, remove bool, fx flat
 		return
 	}
 	disk, work, gone, endings := onDisk(s.root, dv.path), dv.work, dv.gone, dv.base.Endings
-	savePath, key := s.deps.savePath, diffKey(dv.path, dv.rev)
+	savePath, key, keep := s.deps.savePath, diffKey(dv.path, dv.rev), s.keepBefore("Before Reject")
 	flatte.Go(fx, "review.write:"+key,
 		func(context.Context) (struct{}, error) {
 			switch {
 			case remove:
+				if f, err := workspace.ReadPath(disk); err == nil && keep != nil {
+					keep(disk, buffer.NewFile(f.Lines, f.CRLF, f.FinalNewline, f.AlternateEndings))
+				}
 				return struct{}{}, os.Remove(disk)
 			case gone:
 				if err := os.MkdirAll(filepath.Dir(disk), 0o755); err != nil {
@@ -268,7 +272,7 @@ func (s *State) writeReviewed(dv *diffView, lines []string, remove bool, fx flat
 					return was, errChangedSinceDiff
 				}
 				return was.WithLines(lines), nil
-			}}}, savePath)
+			}}}, savePath, keep)
 			return struct{}{}, err
 		},
 		func(s *State, _ struct{}, err error) {
