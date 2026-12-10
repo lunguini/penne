@@ -137,14 +137,10 @@ type setAsideError struct {
 func (e setAsideError) Error() string { return e.err.Error() + " (kept as " + e.path + ")" }
 
 func restoreLanguagePathExists(root, path string) bool {
-	name := path
-	if !filepath.IsAbs(name) {
-		if !filepath.IsLocal(filepath.FromSlash(name)) {
-			return false
-		}
-		name = filepath.Join(root, filepath.FromSlash(name))
+	if !filepath.IsAbs(path) && !filepath.IsLocal(filepath.FromSlash(path)) {
+		return false
 	}
-	_, err := os.Stat(name)
+	_, err := os.Stat(onDisk(root, path))
 	return err == nil || !errors.Is(err, fs.ErrNotExist)
 }
 

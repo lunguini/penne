@@ -508,7 +508,7 @@ func (s *State) serverRow(name string) (about string, actions []string) {
 			about += "; " + info.pending + " starts next"
 		}
 		actions = []string{"Remove"}
-		if r, ok := s.serverRecipe(name); ok && info.outdated {
+		if recipe && info.outdated {
 			about += "; " + r.Version + " is out"
 			actions = []string{"Update", "Remove"}
 		}
