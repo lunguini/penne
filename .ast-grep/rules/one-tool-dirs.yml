@@ -1,0 +1,21 @@
+id: one-tool-dirs
+language: go
+severity: error
+message: The folders installers put programs in are shellenv.ToolDirs (internal/shellenv/shellenv.go); add one there.
+note: lsp.FindExecutable and shellenv.FallbackPath each listed them and disagreed (2026-12-11).
+rule:
+  kind: interpreted_string_literal
+  regex: '^"(/opt/homebrew/bin|\.cargo|\.npm-global)"$'
+  not:
+    inside:
+      stopBy: end
+      kind: function_declaration
+      has:
+        field: name
+        regex: ^ToolDirs$
+files:
+  - internal/**/*.go
+  - cmd/**/*.go
+ignores:
+  - internal/**/*_test.go
+  - cmd/**/*_test.go

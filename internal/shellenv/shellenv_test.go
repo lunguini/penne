@@ -91,12 +91,18 @@ func TestChangesSkipsTheShellsOwnAndUnchangedVariables(t *testing.T) {
 func TestFallbackPathAppendsMissingToolFolders(t *testing.T) {
 	t.Parallel()
 	sep := string(filepath.ListSeparator)
-	got := FallbackPath("/usr/bin"+sep+"/usr/local/bin", "/Users/me")
-	want := strings.Join([]string{"/usr/bin", "/usr/local/bin", "/opt/homebrew/bin", filepath.Join("/Users/me", "go", "bin"), filepath.Join("/Users/me", ".local", "bin")}, sep)
-	if got != want {
-		t.Fatalf("FallbackPath = %q, want %q", got, want)
+	env := func(name string) string { return map[string]string{"GOPATH": "/gp"}[name] }
+	got := FallbackPath("/usr/bin"+sep+"/usr/local/bin", "/Users/me", env)
+	home := func(dir string) string { return filepath.Join("/Users/me", dir, "bin") }
+	want := []string{"/usr/bin", "/usr/local/bin", filepath.Join("/gp", "bin"), home("go"), home(".npm-global")}
+	if runtime.GOOS != "windows" {
+		want = append(want, "/opt/homebrew/bin")
 	}
-	if again := FallbackPath(got, "/Users/me"); again != got {
+	want = append(want, home(".cargo"), home(".local"))
+	if got != strings.Join(want, sep) {
+		t.Fatalf("FallbackPath = %q, want %q", got, strings.Join(want, sep))
+	}
+	if again := FallbackPath(got, "/Users/me", env); again != got {
 		t.Fatalf("FallbackPath twice = %q", again)
 	}
 }
@@ -129,7 +135,7 @@ func TestImportFallsBackToTheUsualPath(t *testing.T) {
 	if err := Import(fakeShell(t, "exit 1")); err == nil {
 		t.Fatal("Import of a failing shell reported no error")
 	}
-	if got, want := os.Getenv("PATH"), FallbackPath("/usr/bin:/bin", home); got != want {
+	if got, want := os.Getenv("PATH"), FallbackPath("/usr/bin:/bin", home, os.Getenv); got != want {
 		t.Fatalf("PATH = %q, want %q", got, want)
 	}
 }

@@ -127,15 +127,35 @@ func Changes(env map[string]string, lookup func(string) (string, bool)) map[stri
 	return out
 }
 
-// FallbackPath is path with the usual tool folders (Homebrew's, Go's,
-// ~/.local/bin) appended where missing.
-func FallbackPath(path, home string) string {
-	dirs := filepath.SplitList(path)
-	extra := []string{"/opt/homebrew/bin", "/usr/local/bin"}
-	if home != "" {
-		extra = append(extra, filepath.Join(home, "go", "bin"), filepath.Join(home, ".local", "bin"))
+// ToolDirs are the folders installers put programs in, which an app
+// started from the Dock may not have on its PATH, in the order they are
+// searched: Go's ($GOBIN, each $GOPATH's bin, ~/go/bin), npm's global
+// prefix (~/.npm-global/bin), Homebrew's, cargo's and pipx's
+// (~/.local/bin). getenv reads GOBIN and GOPATH; home may be "".
+func ToolDirs(home string, getenv func(string) string) []string {
+	var dirs []string
+	if gobin := getenv("GOBIN"); gobin != "" {
+		dirs = append(dirs, gobin)
 	}
-	for _, d := range extra {
+	for _, root := range filepath.SplitList(getenv("GOPATH")) {
+		dirs = append(dirs, filepath.Join(root, "bin"))
+	}
+	if home != "" {
+		dirs = append(dirs, filepath.Join(home, "go", "bin"), filepath.Join(home, ".npm-global", "bin"))
+	}
+	if runtime.GOOS != "windows" {
+		dirs = append(dirs, "/opt/homebrew/bin", "/usr/local/bin")
+	}
+	if home != "" {
+		dirs = append(dirs, filepath.Join(home, ".cargo", "bin"), filepath.Join(home, ".local", "bin"))
+	}
+	return dirs
+}
+
+// FallbackPath is path with ToolDirs appended where missing.
+func FallbackPath(path, home string, getenv func(string) string) string {
+	dirs := filepath.SplitList(path)
+	for _, d := range ToolDirs(home, getenv) {
 		if !slices.Contains(dirs, d) {
 			dirs = append(dirs, d)
 		}
@@ -155,7 +175,7 @@ func importWithin(shell string, limit time.Duration) error {
 	env, err := Read(ctx, shell)
 	if err != nil {
 		home, _ := os.UserHomeDir()
-		return errors.Join(err, os.Setenv("PATH", FallbackPath(os.Getenv("PATH"), home)))
+		return errors.Join(err, os.Setenv("PATH", FallbackPath(os.Getenv("PATH"), home, os.Getenv)))
 	}
 	var errs []error
 	for name, value := range Changes(env, os.LookupEnv) {

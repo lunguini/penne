@@ -9,6 +9,8 @@ import (
 	"runtime"
 	"slices"
 	"strings"
+
+	"github.com/lunguini/penne/internal/shellenv"
 )
 
 // Server is how a language's server is launched and configured: the
@@ -246,11 +248,9 @@ func ConfigFor(language string) (Server, bool) {
 	return config, ok
 }
 
-// FindExecutable looks for command on PATH, then in the directories
-// installers put servers in, which an app started from the Dock may not
-// have on its PATH: Go's ($GOBIN, each $GOPATH's bin, ~/go/bin), npm's
-// global prefix (~/.npm-global/bin), Homebrew's, cargo's and pipx's. It
-// only stats files (no subprocess). The result is a path exec can run.
+// FindExecutable looks for command on PATH, then in shellenv.ToolDirs,
+// which an app started from the Dock may not have on its PATH. It only
+// stats files (no subprocess). The result is a path exec can run.
 func FindExecutable(command string) (string, bool) {
 	if path, err := exec.LookPath(command); err == nil {
 		return path, true
@@ -258,23 +258,8 @@ func FindExecutable(command string) (string, bool) {
 	if filepath.Base(command) != command || command == "" {
 		return "", false // a path, not a name: LookPath's verdict stands
 	}
-	var dirs []string
-	if path := os.Getenv("GOBIN"); path != "" {
-		dirs = append(dirs, path)
-	}
-	for _, root := range filepath.SplitList(os.Getenv("GOPATH")) {
-		dirs = append(dirs, filepath.Join(root, "bin"))
-	}
-	if home, err := os.UserHomeDir(); err == nil {
-		dirs = append(dirs, filepath.Join(home, "go", "bin"), filepath.Join(home, ".npm-global", "bin"))
-	}
-	if runtime.GOOS != "windows" {
-		dirs = append(dirs, "/opt/homebrew/bin", "/usr/local/bin")
-	}
-	if home, err := os.UserHomeDir(); err == nil {
-		dirs = append(dirs, filepath.Join(home, ".cargo", "bin"), filepath.Join(home, ".local", "bin"))
-	}
-	for _, dir := range dirs {
+	home, _ := os.UserHomeDir()
+	for _, dir := range shellenv.ToolDirs(home, os.Getenv) {
 		path := filepath.Join(dir, command)
 		if runtime.GOOS == "windows" && filepath.Ext(path) == "" {
 			path += ".exe"
