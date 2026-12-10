@@ -282,7 +282,7 @@ func (s *State) quickCatalog() quickCatalog {
 			text: quickDisplayText(tm.name(), detail, ""), icon: layout.IconTerminal,
 		})
 	}
-	current := strings.ToLower(strings.TrimSpace(s.settings.cfg.Appearance.Theme))
+	current, _ := s.settingChoice(keyTheme)
 	if _, ok := theme.ByName(current); !ok {
 		current = "" // an unknown name is Flatte's own
 	}
@@ -1036,8 +1036,7 @@ func (s *State) quickAccept(i int, fx flatte.Effects[State], alternate bool) {
 	case quickEntryTheme:
 		s.rememberLaunched(entry.key)
 		s.closeQuick()
-		if i, err := strconv.Atoi(entry.actionID); err == nil && s.themeChosen(i) {
-			s.syncThemeChoice()
+		if i, err := strconv.Atoi(entry.actionID); err == nil && s.chooseSetting(keyTheme, i) {
 			s.saveSettings(fx)
 		}
 	case quickEntryLine:

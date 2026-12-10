@@ -168,12 +168,12 @@ func (s *State) onboardClick(m flatte.MouseEvent, fx flatte.Effects[State]) bool
 			if o.open == key {
 				o.open = ""
 			} else {
-				o.open, o.index = key, max(s.onboardSelected(key), 0)
+				o.open, o.index = key, max(s.choiceSelected(key), 0)
 			}
 			return true
 		}
 		o.open = ""
-		if i, err := strconv.Atoi(option); err == nil && s.onboardChoose(key, i) {
+		if i, err := strconv.Atoi(option); err == nil && s.chooseSetting(key, i) {
 			s.saveSettings(fx)
 		}
 	default:
@@ -189,46 +189,6 @@ var onboardChoices = []struct{ key, name, about string }{
 	{keyMode, "Appearance", "Light, dark, or as the system is."},
 }
 
-// onboardOptions are choice key's options.
-func onboardOptions(key string) []appearanceOption {
-	switch key {
-	case keyKeymap:
-		return keymapOptions
-	case keyTheme:
-		return themeOptions
-	case keyMode:
-		return modeOptions
-	}
-	return nil
-}
-
-// onboardSelected is choice key's option as set (-1: one the welcome
-// does not offer).
-func (s *State) onboardSelected(key string) int {
-	a := s.settings.cfg.Appearance
-	cur := map[string]string{keyKeymap: s.settings.cfg.Keymap.Preset, keyTheme: strings.ToLower(strings.TrimSpace(a.Theme)), keyMode: a.Mode}[key]
-	return optionIndex(key, cur, onboardOptions(key))
-}
-
-// onboardChoose sets choice key to option i, as the settings page would;
-// it reports whether a setting changed.
-func (s *State) onboardChoose(key string, i int) bool {
-	changed := false
-	switch key {
-	case keyKeymap:
-		changed = s.keymapChosen(i)
-		s.syncKeymapChoice()
-	case keyTheme:
-		changed = s.themeChosen(i)
-		s.syncThemeChoice()
-	case keyMode:
-		if v, ok := optionValue(strconv.Itoa(i), modeOptions); ok && v != s.settings.cfg.Appearance.Mode {
-			s.settings.cfg.Appearance.Mode, changed = v, true
-		}
-	}
-	return changed
-}
-
 // onboardingPage is the welcome, width cells wide.
 func (s *State) onboardingPage(g bool, width int) layout.Node {
 	o := &s.onboard
@@ -240,11 +200,9 @@ func (s *State) onboardingPage(g bool, width int) layout.Node {
 	}
 	var setup []layout.Node
 	for _, c := range onboardChoices {
-		id := onboardChoice + c.key
-		seg := kit.Segmented{ID: id, Selected: s.onboardSelected(c.key), Open: o.open == c.key, Highlighted: o.index}
-		for _, opt := range onboardOptions(c.key) {
-			seg.Options = append(seg.Options, opt.label)
-		}
+		_, opts := s.settingChoice(c.key)
+		seg := segmentedOf(onboardChoice+c.key, s.choiceSelected(c.key), opts)
+		seg.Open, seg.Highlighted = o.open == c.key, o.index
 		setup = append(setup, kit.Setting{Name: c.name, Description: c.about, Control: seg.Layout(), ControlW: 420}.Layout())
 	}
 	setup = append(setup, kit.Setting{Name: "Coding agents", Description: s.agentsFound(),

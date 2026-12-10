@@ -67,11 +67,19 @@ var (
 func (s *State) choiceOf(key string) layout.Node {
 	st := &s.settings
 	cur, opts := s.optionChoice(key)
-	seg := kit.Segmented{ID: setPrefix + key, Selected: optionIndex(key, *cur, opts), Open: st.choiceOpen == key, Highlighted: st.choiceIndex}
+	seg := segmentedOf(setPrefix+key, optionIndex(key, *cur, opts), opts)
+	seg.Open, seg.Highlighted = st.choiceOpen == key, st.choiceIndex
+	return seg.Layout()
+}
+
+// segmentedOf is a choice's control: its options' labels, selected the
+// one at selected (-1: none).
+func segmentedOf(id string, selected int, opts []appearanceOption) kit.Segmented {
+	seg := kit.Segmented{ID: id, Selected: selected}
 	for _, o := range opts {
 		seg.Options = append(seg.Options, o.label)
 	}
-	return seg.Layout()
+	return seg
 }
 
 // optionIndex is cur's option of choice key: -1 for a value only the file

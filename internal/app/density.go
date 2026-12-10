@@ -34,6 +34,15 @@ var themeOptions = func() []appearanceOption {
 	return out
 }()
 
+// themeKey is a theme name as the settings may hold it ("Nord ", "flatte")
+// as themeOptions has it ("nord", "").
+func themeKey(name string) string {
+	if k := strings.ToLower(strings.TrimSpace(name)); k != "flatte" {
+		return k
+	}
+	return ""
+}
+
 // baseTheme is the built-in theme a names, with Penne's shipped fonts;
 // the default for "" and a name Flatte does not know.
 func baseTheme(a config.Appearance) (theme.Theme, bool) {

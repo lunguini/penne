@@ -1,0 +1,13 @@
+id: one-theme-key
+language: go
+severity: error
+message: A theme name as the options have it is themeKey (internal/app/density.go); a choice's value is settingChoice and a change chooseSetting (dropdowns.go).
+note: The welcome, the launcher and the settings page each normalized the theme name and applied the choice their own way (2026-12-10).
+rule:
+  pattern:
+    context: "func _() { _ = strings.ToLower(strings.TrimSpace($A.Theme)) }"
+    selector: call_expression
+files:
+  - internal/app/*.go
+ignores:
+  - internal/app/*_test.go

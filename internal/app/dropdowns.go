@@ -1,6 +1,7 @@
 package app
 
 import (
+	"strconv"
 	"strings"
 
 	"github.com/lunguini/flatte"
@@ -109,8 +110,54 @@ func (s *State) dismissDropdowns(target string) {
 // syncThemeChoice keeps the theme's dropdown on the settings' theme.
 func (s *State) syncThemeChoice() {
 	st := &s.settings
-	syncDropdown(&st.themeChoice, themeOptions, st.cfg.Appearance.Theme,
-		func(value string) string { return strings.ToLower(strings.TrimSpace(value)) }, 0, true)
+	syncDropdown(&st.themeChoice, themeOptions, st.cfg.Appearance.Theme, themeKey, 0, true)
+}
+
+// settingChoice is choice key's value as set and its options: the
+// keymap's and theme's dropdowns, or a choice of optionChoice's (nil
+// options for another key). The welcome and the launcher choose through
+// it, as the settings page does.
+func (s *State) settingChoice(key string) (string, []appearanceOption) {
+	c := &s.settings.cfg
+	switch key {
+	case keyKeymap:
+		return c.Keymap.Preset, keymapOptions
+	case keyTheme:
+		return themeKey(c.Appearance.Theme), themeOptions
+	}
+	if cur, opts := s.optionChoice(key); cur != nil {
+		return *cur, opts
+	}
+	return "", nil
+}
+
+// choiceSelected is choice key's option as set (-1: one it does not
+// offer).
+func (s *State) choiceSelected(key string) int {
+	cur, opts := s.settingChoice(key)
+	return optionIndex(key, cur, opts)
+}
+
+// chooseSetting sets choice key to option i, its dropdown following, as
+// the settings page does; it reports whether a setting changed (the
+// caller saves).
+func (s *State) chooseSetting(key string, i int) bool {
+	switch key {
+	case keyKeymap:
+		changed := s.keymapChosen(i)
+		s.syncKeymapChoice()
+		return changed
+	case keyTheme:
+		changed := s.themeChosen(i)
+		s.syncThemeChoice()
+		return changed
+	}
+	dst, opts := s.optionChoice(key)
+	if v, ok := optionValue(strconv.Itoa(i), opts); ok && dst != nil && v != *dst {
+		*dst = v
+		return true
+	}
+	return false
 }
 
 // themeChosen applies the theme dropdown's choice when it is a change.
@@ -119,7 +166,7 @@ func (s *State) themeChosen(i int) bool {
 		return false
 	}
 	a := &s.settings.cfg.Appearance
-	if v := themeOptions[i].value; v != strings.ToLower(strings.TrimSpace(a.Theme)) {
+	if v := themeOptions[i].value; v != themeKey(a.Theme) {
 		a.Theme = v
 		return true
 	}
