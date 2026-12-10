@@ -120,10 +120,16 @@ func (s *State) openChanges(dir, session string, fx flatte.Effects[State]) {
 	if dir == "." || dir == s.root {
 		dir = s.rootAbs()
 	}
-	key := changesKey(dir, session)
+	s.showChangeList(changeList{dir: dir, session: session}, fx)
+}
+
+// showChangeList opens the changes tab of a list like want (its own, if
+// open), listing it afresh.
+func (s *State) showChangeList(want changeList, fx flatte.Effects[State]) {
+	key := want.key()
 	cl, ok := s.changes[key]
 	if !ok {
-		cl = &changeList{dir: dir, session: session}
+		cl = &want
 		s.changes[key] = cl
 	}
 	s.loadChanges(cl, fx)
@@ -141,15 +147,7 @@ func (cl *changeList) key() string {
 // openCompare shows how the workspace's working tree differs from ref (a
 // branch), in a changes tab of its own; its rows open diffs against ref.
 func (s *State) openCompare(ref string, fx flatte.Effects[State]) {
-	dir := s.rootAbs()
-	key := compareKey(dir, ref)
-	cl, ok := s.changes[key]
-	if !ok {
-		cl = &changeList{dir: dir, against: ref}
-		s.changes[key] = cl
-	}
-	s.loadChanges(cl, fx)
-	s.openTab(changesTab(key), true, fx)
+	s.showChangeList(changeList{dir: s.rootAbs(), against: ref}, fx)
 }
 
 // loadChanges lists cl's files off the loop, keeping the old listing on
