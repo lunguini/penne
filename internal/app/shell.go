@@ -96,6 +96,7 @@ func ShellApp(sh *Shell) flatte.App[Shell] {
 // add makes s window id; Init starts it once the shell runs.
 func (sh *Shell) add(id string, s *State, tabWith string, w, h int) *shellWindow {
 	s.shell, s.hub = sh, sh.hub
+	s.joinLanguages()
 	if len(sh.windows) > 0 || sh.spaces > 0 {
 		sh.spaces++
 		s.moveViews(sh.spaces * viewSpan)
@@ -375,7 +376,7 @@ func (sh *Shell) stayed() {
 func (sh *Shell) close(w *shellWindow) {
 	w.s.leaveShared()
 	w.s.closeAllTerminals()
-	w.s.cancelLanguageServers()
+	w.s.leaveLanguageServers()
 	w.fx.Stop()
 	delete(sh.windows, w.id)
 	sh.order = slices.DeleteFunc(sh.order, func(id string) bool { return id == w.id })

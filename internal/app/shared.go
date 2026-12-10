@@ -24,6 +24,7 @@ type hub struct {
 	windows func() []hubWindow
 
 	stores map[string]*localhist.Store // local history, by its folder
+	langs  *sharedLanguages            // the language services (sharedlsp.go)
 }
 
 // hubWindow is one open window and its Effects.

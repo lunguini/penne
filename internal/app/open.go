@@ -279,7 +279,7 @@ func (s *State) switchTo(t switchTarget, fx flatte.Effects[State]) {
 	for key := range s.diffs {
 		s.cancelDiffWork(key, fx)
 	}
-	s.cancelLanguageServers() // they were started for the old root
+	s.leaveLanguageServers() // they were started for the old root (another window's stay)
 	terms := true
 	if s.noFolder {
 		terms = len(s.terms.list) == 0

@@ -160,7 +160,7 @@ func (s *State) languageServiceFor(key serviceKey, fx flatte.Effects[State]) *la
 		server = server.ForWorkspace(s.serverDataDir(key))
 	}
 	s.checkServerUpdates(fx, nodeProject || server.RequiresNode && (choiceIsExplicit || s.userLanguageServer(lang)))
-	ctx, cancel := context.WithCancel(fx.Ctx())
+	ctx, cancel := context.WithCancel(s.serviceContext(fx))
 	var managedPtr *lspinstall.Install
 	if installed {
 		managedPtr = &managed
@@ -186,22 +186,13 @@ func (s *State) languageEmit(svc *languageService, fx flatte.Effects[State]) fun
 			}
 		}
 	}
+	h := s.shared()
 	return func(e lsp.Event) {
-		fx.Send(flatte.Named("lsp."+svc.key.lang, func(s *State) {
-			if e.Kind == lsp.EventApplyEdit {
-				s.applyEditRequest(e, fx) // a command's edit (quickfix.go)
-				return
-			}
-			if s.managedEvent(svc, e, fx) {
-				return // an update that did not start: the version before it starts instead
-			}
-			s.languageEvent(svc, e)
-			if e.Kind == lsp.EventReady && !s.hideProblems && s.servers.services[svc.key] == svc {
-				s.pullWorkspaceProblems(fx) // the window shows: what it has found
-			}
-			s.languageTokensLater(fx)
-			s.inlayHintsLater(fx)
-		}))
+		if h.post == nil { // a State never run by a loop of its own
+			fx.Send(flatte.Named("lsp."+svc.key.lang, func(*State) { s.reportLanguage(svc, e) }))
+			return
+		}
+		h.post("lsp."+svc.key.lang, func() { s.reportLanguage(svc, e) }) // sharedlsp.go
 	}
 }
 
@@ -263,17 +254,13 @@ func (s *State) syncLanguage(fx flatte.Effects[State]) {
 	}
 	s.stopGoneFolderServers()
 	for path, doc := range s.servers.docs {
-		if f := shown[path]; f == doc.file && s.serviceKeyOf(f) == doc.key {
+		if f := shown[path]; f == doc.file && s.docServiceKey(f) == doc.key {
 			continue
 		}
-		if svc := s.servers.services[doc.key]; svc != nil {
-			svc.service.Close(s.fileURI(path))
-		}
-		forgetLanguage(doc.file)
-		delete(s.servers.docs, path)
+		s.closeLanguageDoc(path, doc)
 	}
 	for path, f := range shown {
-		key := s.serviceKeyOf(f)
+		key := s.docServiceKey(f)
 		svc := s.languageServiceFor(key, fx)
 		if svc == nil {
 			continue
@@ -282,7 +269,9 @@ func (s *State) syncLanguage(fx flatte.Effects[State]) {
 			s.servers.docs = map[string]languageDoc{}
 		}
 		if _, open := s.servers.docs[path]; !open {
-			forgetLanguage(f) // opened again: nothing from before applies
+			if !s.docOpenElsewhere(f.fileDoc, key) {
+				forgetLanguage(f) // opened again: nothing from before applies
+			}
 			s.servers.docs[path] = languageDoc{file: f, key: key}
 		}
 		s.syncLanguageText(svc, f)
@@ -299,8 +288,8 @@ func (s *State) stopGoneFolderServers() {
 		return // served from the files' own folders, which stay
 	}
 	for key, svc := range s.servers.services {
-		if key.root == s.rootAbs() || slices.ContainsFunc(s.folders, func(f *folder) bool { return f.path == key.root }) {
-			continue
+		if s.ownsFolder(key.root) || s.enclosingService(key) || len(s.serviceUsers(key, s)) > 0 {
+			continue // its folder is this window's, or another window uses it (sharedlsp.go)
 		}
 		svc.cancel()
 		s.languageDropped(svc)
@@ -381,9 +370,9 @@ func (s *State) languageEvent(svc *languageService, e lsp.Event) {
 	}
 }
 
-// languageDropped forgets a server and what it said about its documents.
-func (s *State) languageDropped(svc *languageService) {
-	delete(s.servers.services, svc.key)
+// forgetService forgets what a server said about this window's documents
+// (languageDropped tells every window).
+func (s *State) forgetService(svc *languageService) {
 	s.problems.forget(svc.origin())
 	for path, doc := range s.servers.docs {
 		if doc.key == svc.key {

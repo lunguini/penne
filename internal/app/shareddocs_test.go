@@ -8,6 +8,8 @@ import (
 
 	"github.com/lunguini/flatte"
 	"github.com/lunguini/flatte/flatest"
+
+	"github.com/lunguini/penne/internal/lsp/lsptest"
 )
 
 // sharedWindows is a shell with two workspace windows that both have one
@@ -168,5 +170,55 @@ func TestSharedDocsAreAWindowsOwnAlone(t *testing.T) {
 	}
 	if first.s.viewBase == second.s.viewBase {
 		t.Fatalf("both windows' views start at %d", first.s.viewBase)
+	}
+}
+
+func TestSharedDocHasOneLanguageServer(t *testing.T) {
+	t.Parallel()
+	fake := lsptest.New()
+	root := restoreRoot(t, map[string]string{
+		"go.mod":       "module example.com/fixture\n\ngo 1.26.0\n",
+		"sub/main.go":  "package main\nconst Greeting = \"hello\"\n\nfunc greet(name string) string {\n\treturn Greeting + \", \" + name\n}\n",
+		"sub/other.go": "package main\n",
+	})
+	d, sh := launchShell(t, root, stateOff(), withLanguageServer(fake))
+	openFolderIn(t, d, filepath.Join(root, "sub"))
+	first, second := sh.windows[""], sh.windows[sh.order[1]]
+	openIn(t, d, first, "sub/main.go")
+	openIn(t, d, second, "main.go")
+	d.Send(flatte.ModifiersEvent{Window: second.id}) // an event there: its tabs' documents go to the server
+	a, b := first.s.currentFile(), second.s.currentFile()
+	waitForShell(t, d, "diagnostics in both windows", func(*Shell) bool {
+		return len(a.diagnostics.items) == 1 && len(b.diagnostics.items) == 1
+	})
+	if n := fake.Starts(); n != 1 {
+		t.Fatalf("%d servers for one document in two windows", n)
+	}
+	if n := len(fake.Messages("textDocument/didOpen")); n != 1 {
+		t.Fatalf("the document was opened %d times", n)
+	}
+	if first.s.servers.docs["sub/main.go"].key != second.s.servers.docs["main.go"].key {
+		t.Fatalf("the windows have the document on two services: %+v, %+v", first.s.servers.docs, second.s.servers.docs)
+	}
+
+	// The window that opened it closes: the server stays for the other,
+	// which edits on.
+	d.Send(flatte.WindowEvent{Window: first.id, Kind: flatte.WindowCloseRequest})
+	d.Settle()
+	if sh.windows[first.id] != nil {
+		t.Fatal("the first window did not close")
+	}
+	if n := len(fake.Messages("textDocument/didClose")); n != 0 {
+		t.Fatalf("closing one window closed the document on the server (%d)", n)
+	}
+	focusWindow(d, second)
+	b.doc.SetCursor(at(4, 1), false)
+	typeIn(d, "x")
+	change := fake.WaitFor(t, "textDocument/didChange", 1)
+	if !strings.Contains(string(change.Params), `"version":2`) {
+		t.Fatalf("didChange = %s", change.Params)
+	}
+	if n := fake.Starts(); n != 1 {
+		t.Fatalf("%d servers after the first window closed", n)
 	}
 }

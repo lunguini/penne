@@ -136,6 +136,7 @@ func (s *State) leaveShared() {
 			}
 		}
 		f.saving, f.formatting = false, false
+		f.tokens.pending = false // a request out from here: the window keeping it asks again
 	}
 }
 
