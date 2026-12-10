@@ -49,9 +49,6 @@ func (s *State) modifierTap(ev flatte.ModifiersEvent, fx flatte.Effects[State]) 
 	}
 }
 
-// single reports exactly one modifier.
-func single(m flatte.Mod) bool { return m != 0 && m&(m-1) == 0 }
-
 // tapped runs the command bound to a double tap of mod where focus is.
 // As in IntelliJ with the terminal overriding the IDE's shortcuts, a
 // focused terminal keeps it (its program owns the keyboard there; ⌘P

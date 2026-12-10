@@ -22,8 +22,11 @@ func (b keyBinding) two() bool { return b.then != (flatte.KeyEvent{}) }
 // tap reports a double tap of a modifier alone (IntelliJ's ⇧⇧): both
 // strokes the same modifier and no key. Only a window reports it.
 func (b keyBinding) tap() bool {
-	return b.first.Key == flatte.KeyUnknown && b.first.Mod != 0 && b.first.Mod&(b.first.Mod-1) == 0 && b.then == b.first
+	return b.first.Key == flatte.KeyUnknown && single(b.first.Mod) && b.then == b.first
 }
+
+// single reports exactly one modifier.
+func single(m flatte.Mod) bool { return m != 0 && m&(m-1) == 0 }
 
 // tapBinding is a double tap of mod.
 func tapBinding(mod flatte.Mod) keyBinding {

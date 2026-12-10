@@ -616,26 +616,12 @@ func swapTwin(k flatte.KeyEvent, of []flatte.KeyEvent) (flatte.KeyEvent, bool) {
 // cmd, ctrl, alt and shift, then the key, a letter in lower case.
 func formatChord(k flatte.KeyEvent) string {
 	var parts []string
-	for _, m := range []struct {
-		mod, name string
-	}{{"cmd", "cmd"}, {"ctrl", "ctrl"}, {"alt", "alt"}, {"shift", "shift"}} {
-		if k.Mod.Contains(modOf(m.mod)) {
-			parts = append(parts, m.name)
+	for _, name := range []string{"cmd", "ctrl", "alt", "shift"} {
+		if mod, _ := modifierNamed(name); k.Mod.Contains(mod) {
+			parts = append(parts, name)
 		}
 	}
 	return strings.Join(append(parts, keyName(k)), "+")
-}
-
-func modOf(name string) flatte.Mod {
-	switch name {
-	case "cmd":
-		return flatte.ModSuper
-	case "ctrl":
-		return flatte.ModCtrl
-	case "alt":
-		return flatte.ModAlt
-	}
-	return flatte.ModShift
 }
 
 // keyName is k's key as a chord writes it: a character in lower case, f1,
