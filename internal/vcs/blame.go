@@ -40,7 +40,8 @@ type Blame struct {
 
 // BlameText blames text as the content of file (an absolute path): lines
 // the repository has are its commits', the rest are Uncommitted. A file
-// git does not track is all uncommitted.
+// git does not track, or one on a branch with no commit yet, is all
+// uncommitted.
 func BlameText(ctx context.Context, file string, text []byte) (Blame, error) {
 	dir, name := filepath.Split(file)
 	dir, prefix, err := showPrefix(ctx, dir)
@@ -56,6 +57,9 @@ func BlameText(ctx context.Context, file string, text []byte) (Blame, error) {
 	if err != nil {
 		if strings.Contains(err.Error(), "no such path") || strings.Contains(err.Error(), "does not have any commits") {
 			return uncommitted(text), nil
+		}
+		if _, headErr := branchGit(ctx, top, "rev-parse", "--verify", "--quiet", "HEAD"); headErr != nil {
+			return uncommitted(text), nil //nolint:nilerr // no commit yet: every line is the working copy's
 		}
 		return Blame{}, err
 	}

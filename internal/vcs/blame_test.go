@@ -42,6 +42,20 @@ func TestBlameText(t *testing.T) {
 	}
 }
 
+// Before the first commit (a new repository, an orphan branch) every line
+// is the working copy's, as for a file git does not track.
+func TestBlameTextBeforeTheFirstCommit(t *testing.T) {
+	t.Parallel()
+	dir, run := gitRepo(t)
+	file := filepath.Join(dir, "a.txt")
+	write(t, file, "x\ny\n")
+	run("add", "a.txt")
+	b, err := BlameText(context.Background(), file, []byte("x\ny\n"))
+	if err != nil || len(b.Lines) != 2 || !b.Commits[b.Lines[0]].Uncommitted() {
+		t.Fatalf("blame %+v, %v", b, err)
+	}
+}
+
 func TestHistory(t *testing.T) {
 	t.Parallel()
 	dir, run := branchRepo(t)
