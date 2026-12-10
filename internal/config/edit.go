@@ -78,6 +78,15 @@ func (c change) edit(root *hujson.Value, unit string) error {
 			if err != nil {
 				return err
 			}
+			if i == 0 { // the whole file (null): a patch cannot replace the root
+				v, err := hujson.Parse(value)
+				if err != nil {
+					return err
+				}
+				v.BeforeExtra, v.AfterExtra = root.BeforeExtra, root.AfterExtra
+				*root = v
+				return nil
+			}
 			return root.Patch(patchOp("replace", pointer(c.path[:i]), value))
 		}
 		inner, inline := memberIndent(obj, indent, unit)
