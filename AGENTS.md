@@ -42,6 +42,7 @@ go vet ./... && GOOS=windows go vet ./...
 go run ./cmd/penne [path]          # native macOS window (primary surface)
 go run ./cmd/penne -tui [path]     # terminal (secondary; needs a real TTY)
 go run ./cmd/penne -snapshot out.png [-open file] [-dark=false] [path]
+make perf                          # the performance budgets (see below)
 ```
 
 The native macOS window is the primary surface. The terminal is secondary
@@ -70,6 +71,31 @@ changes.
 Golden snapshots have no auto-update flag: edit the golden under `testdata/`
 by hand when a view change is intentional. Goldens are ANSI-stripped and
 pinned to a fixed width — no wall clock or randomness in `View`.
+
+## Performance budgets
+
+`go test ./...` skips them; they time real work, so run them alone, without
+`-race`: `make perf` (`scripts/perf.sh`; first run writes the generated
+projects, 100k files, under the temp folder or `PENNE_PERF_DIR`).
+`PENNE_PERF_SCALE=2` stretches the budgets for a slower machine and
+`.github/workflows/perf.yml` runs them by hand or weekly on macOS. Each case
+logs a `PERF` line with its median of five, its budget and the samples, and
+fails over the budget. Budgets are about twice the median on the reference
+Mac (an Apple-silicon laptop, other work running):
+
+| Case | Median | Budget |
+|---|---|---|
+| Cold start, project (2k files): first frame / settled | 8 ms / 0.6-0.75 s | 20 ms / 1.2 s |
+| Cold start, one file: first frame / shown | 3 ms / 10-20 ms | 10 ms / 40 ms |
+| Idle heap, 10k-file project, 3 files open | 14 MiB | 32 MiB |
+| 100k-file repo: scan landed and tree drawn / a tree frame / all background work | 136 ms / 11 ms / 3.7 s | 300 ms / 30 ms / 7 s |
+| 200k-line file (large-file mode): open / first frame / slowest scroll | 8 ms / 9 ms / 6 ms | 40 ms / 30 ms / 20 ms |
+| 99,999-line file (every feature): open / first frame / slowest scroll | 27 ms / 18 ms / 7 ms | 80 ms / 50 ms / 20 ms |
+| Typing, 20k-line Go file, language server and a printing terminal: p99 (not Enter) / slowest Enter | 6-8 ms / 26-36 ms | 14 ms / 60 ms |
+| Find in Files, 100k-file repo: first results | 63 ms | 150 ms |
+
+When work honestly makes a case slower or faster, move its budget in the
+same commit and say why in the status tracker.
 
 ## Architecture
 
@@ -195,6 +221,7 @@ not for design-system components.
 | A block comment | `s.blockComment(lang)` for the delimiters (a pack's, else `syntax.BlockComment`); `toggleBlockComment` (`blockcomment.go`) wraps the selection, or takes them off |
 | Extension packs (other editors' themes, snippets, language settings) | `internal/extension`: importers convert once at install into a pack folder (`Import` by file kind: `ImportVSIX`, Zed, `ImportIntelliJ`, `.tmTheme`), `Install`/`Load`/`Remove`, `OpenVSX` (search, download checked by SHA-256); a theme is `extension.Theme` (colors by `theme.SchemeColors` field, `Flatte()` conforms it); archives are read through `archive` (limits, zip-slip refused; written via `lspinstall.Inside`). App side `extensions.go`: `settingsState.exts` (packs read off the loop with their themes made once), `themeChoices`/`st.baseTheme`/`st.themeFor` (built-ins plus enabled packs; the package `themeFor`/`baseTheme` know built-ins only), `packTemplates` (under the user's templates in `resolveTemplates`, through `putTemplate`), `packLanguage`/`packPairs`, Settings ▸ Extensions (`extensionSettings`, `extensionClick`); a pack off is `config.Settings.DisabledExtensions`. Tests: `withPacks`, `withOpenVSX` |
 | Tests | `internal/app/helpers_test.go`: a State only through `testState` (or `launch`, `editing`), which keeps it off your real files; tests that relaunch share `dir := withState(t)` via `stateAt(dir)`; `t.Parallel()` unless the test uses `t.Setenv`, a real PTY or timing (say why). Also `editing`, `launch`, `gitWorkspace`, `freshSettings`, `withTerminal`; input `key`, `cmdKey`, `typeText`, `clickXY`, `nth`, `clickText`; reading the frame `frameText`, `textPos`, `textAt`. Settings file fixtures use `readFile`, `writeSettings`, and `loadSettingsForTest` (the latter parses through `readSettingsFile`). A helper a second test file needs moves there. Waiting for another goroutine, a process or a socket: `internal/testwait` (`Recv`, `RecvOK`, `Until`; one 10 s deadline that only bounds a hang), never a short `time.After` (ast-grep `test-deadlines`); the app's `waitFor` settles the driver as it waits |
+| A performance budget (start-up, memory, big projects and files, typing, Find in Files) | `internal/app/perf_test.go` times a case through the same driver; `internal/perf` is the gate (`perf.Require`), the generated projects (`perf.Project`, cached), the median of five and the check (`perf.Within`, `WithinBytes`). A new case is a test there and a budget constant, never a timing assert in another test |
 
 `golangci-lint run ./...` must report 0 issues. Copy-paste in new code is
 caught by `golangci-lint run --new-from-rev=origin/main --enable-only dupl ./...`,

@@ -1,0 +1,335 @@
+package app
+
+import (
+	"context"
+	"fmt"
+	"os"
+	"path/filepath"
+	"runtime"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/lunguini/flatte"
+	"github.com/lunguini/flatte/flatest"
+
+	"github.com/lunguini/penne/internal/lsp/lsptest"
+	"github.com/lunguini/penne/internal/perf"
+	"github.com/lunguini/penne/internal/search"
+	"github.com/lunguini/penne/internal/workspace"
+)
+
+// The performance budgets: what Penne takes to start, to open a large
+// project or file, to type in a busy window, and to find in files, held to
+// numbers measured on the reference Mac (the median of five runs) with
+// room above them. They run when asked (make perf, or PENNE_PERF=1 go test
+// ./internal/app -run Perf -v), never under -short or -race, one at a time:
+// they time real work. Every case logs a PERF line with its median, its
+// budget and its samples; when the code gets honestly slower or faster,
+// move the budget with it and the table in the status tracker.
+//
+// Everything runs in process, through the same flatest driver the other
+// tests use: Init and the first frame as a host runs them, async work
+// landing in Settle. Terminals, language servers, git and settings are the
+// test doubles of testState; the files and folders are real.
+const (
+	// A project of everyday size: cold start.
+	midFiles = 2_000
+	// A large one for its size: idle memory.
+	memFiles = 10_000
+	// The large repository of the open, scan and find budgets.
+	bigFiles = 100_000
+	// The file the typing budget edits, and the one the open budget reads.
+	typingLines = 20_000
+	hugeLines   = 200_000
+)
+
+// budgets, per case: the number to stay under, about twice the median
+// measured on the reference Mac (an M-series, with other work running), more
+// where a case is quick enough for noise to matter. Measured medians sit in
+// the status tracker beside them; PENNE_PERF_SCALE stretches them for a
+// slower machine (the CI job).
+const (
+	budgetColdProjectFrame = 20 * time.Millisecond
+	budgetColdProjectReady = 1200 * time.Millisecond
+	budgetColdFileFrame    = 10 * time.Millisecond
+	budgetColdFileShown    = 40 * time.Millisecond
+	budgetBigTree          = 300 * time.Millisecond
+	budgetBigFrame         = 30 * time.Millisecond
+	budgetBigSettled       = 7 * time.Second
+	budgetHugeShown        = 100 * time.Millisecond
+	budgetHugeOpen         = 40 * time.Millisecond
+	budgetHugeFrame        = 30 * time.Millisecond
+	budgetHugeScroll       = 20 * time.Millisecond
+	budgetFullShown        = 6 * time.Second
+	budgetFullOpen         = 80 * time.Millisecond
+	budgetFullFrame        = 50 * time.Millisecond
+	budgetFullScroll       = 20 * time.Millisecond
+	budgetTypingP99        = 14 * time.Millisecond
+	budgetTypingEnter      = 60 * time.Millisecond
+	budgetFindFirst        = 150 * time.Millisecond
+	budgetIdleHeap         = 32 << 20
+)
+
+// perfDriver starts the app on a path (as Penne's launch does: a folder is
+// a project, a file the light editor) and returns the time the first frame
+// took.
+func perfDriver(t *testing.T, path string, options ...testOption) (*flatest.Driver[State], time.Duration) {
+	t.Helper()
+	s := testStateAt(t, path, options...)
+	t0 := time.Now()
+	d := flatest.StartWith(App(s), flatest.Options{Width: 160, Height: 50, Graphical: true})
+	first := time.Since(t0)
+	t.Cleanup(d.Close)
+	return d, first
+}
+
+// TestPerfColdStart is the time to the first frame and to a settled window,
+// for a project and for a single file opened on its own.
+func TestPerfColdStart(t *testing.T) {
+	perf.Require(t)
+	root := perf.Project(t, midFiles)
+	file := filepath.Join(root, "pkg000", "sub0", "file00000.go")
+
+	var frames, readies []time.Duration
+	for range perf.Rounds() {
+		d, first := perfDriver(t, root)
+		frames = append(frames, first)
+		t0 := time.Now()
+		d.Settle()
+		readies = append(readies, first+time.Since(t0))
+		if !d.State().scanned() {
+			t.Fatal("the project did not scan")
+		}
+		d.Close()
+	}
+	perf.Within(t, "cold start, project: first frame", perf.Median(frames), budgetColdProjectFrame, frames)
+	perf.Within(t, "cold start, project: settled", perf.Median(readies), budgetColdProjectReady, readies)
+
+	frames, readies = nil, nil
+	for range perf.Rounds() {
+		d, first := perfDriver(t, file)
+		frames = append(frames, first)
+		t0 := time.Now()
+		d.Settle()
+		readies = append(readies, first+time.Since(t0))
+		if f := d.State().currentFile(); f == nil || !f.ready() {
+			t.Fatal("the file did not open")
+		}
+		d.Close()
+	}
+	perf.Within(t, "cold start, file: first frame", perf.Median(frames), budgetColdFileFrame, frames)
+	perf.Within(t, "cold start, file: shown", perf.Median(readies), budgetColdFileShown, readies)
+}
+
+// TestPerfIdleMemory is the heap a window holds once a mid-size project is
+// open and quiet: the live heap after a collection, less what the process
+// held before the window existed.
+func TestPerfIdleMemory(t *testing.T) {
+	perf.Require(t)
+	root := perf.Project(t, memFiles)
+	var held []uint64
+	for range perf.Rounds() {
+		before := heapInUse()
+		d, _ := perfDriver(t, root)
+		d.Settle()
+		for _, name := range []string{"file00000.go", "file00001.go", "file00100.go"} {
+			d.Send(cmdKey('p'))
+			typeText(d, name)
+			d.Send(key(flatte.KeyEnter))
+			d.Settle()
+		}
+		if len(d.State().files) < 3 {
+			t.Fatalf("only %d files open", len(d.State().files))
+		}
+		after := heapInUse()
+		runtime.KeepAlive(d)
+		d.Close()
+		held = append(held, after-min(after, before))
+	}
+	perf.WithinBytes(t, fmt.Sprintf("idle heap, %d-file project", memFiles), perf.MedianBytes(held), budgetIdleHeap, held)
+}
+
+// heapInUse is the heap in use after the collector has run twice (the
+// second frees what the first's finalizers released).
+func heapInUse() uint64 {
+	runtime.GC()
+	runtime.GC()
+	var m runtime.MemStats
+	runtime.ReadMemStats(&m)
+	return m.HeapInuse
+}
+
+// TestPerfBigRepo is opening a 100k-file repository: the scan and the frame
+// the tree is first drawn in, then everything the open starts in the
+// background (the symbol index reads each file) to the end. The scan stops
+// at workspace.DefaultMaxEntries and says so; that cap is what bounds all of
+// it.
+func TestPerfBigRepo(t *testing.T) {
+	perf.Require(t)
+	root := perf.Project(t, bigFiles)
+	var trees, frames, settled []time.Duration
+	for range perf.Rounds() {
+		d, first := perfDriver(t, root)
+		t0 := time.Now()
+		tree, err := workspace.Scan(root, 0)
+		if err != nil || !tree.Truncated {
+			t.Fatalf("scan: truncated %v, %v", tree.Truncated, err)
+		}
+		d.State().applyScan(tree, nil) // the update the scan sends, as the loop applies it
+		if !strings.Contains(frameText(d.Frame()), "pkg000") {
+			t.Fatal("the tree is not drawn")
+		}
+		trees = append(trees, first+time.Since(t0))
+		t0 = time.Now()
+		d.Resize(161, 50) // a frame the tree is laid out and drawn again in
+		frames = append(frames, time.Since(t0))
+		d.Close()
+
+		d, first = perfDriver(t, root)
+		t0 = time.Now()
+		d.Settle()
+		settled = append(settled, first+time.Since(t0))
+		if !d.State().scanned() {
+			t.Fatal("the repository did not scan")
+		}
+		d.Close()
+	}
+	perf.Within(t, "100k-file repo: scan to tree frame", perf.Median(trees), budgetBigTree, trees)
+	perf.Within(t, "100k-file repo: a tree frame", perf.Median(frames), budgetBigFrame, frames)
+	perf.Within(t, "100k-file repo: background work done", perf.Median(settled), budgetBigSettled, settled)
+}
+
+// TestPerfHugeFile is a 200k-line file (past the limit of large-file mode,
+// so it opens plain) and the largest file below that limit (every feature
+// on): launching on it, opening it, its first frame, and the frames of
+// scrolls.
+func TestPerfHugeFile(t *testing.T) {
+	perf.Require(t)
+	for _, c := range []struct {
+		name    string
+		lines   int
+		budgets [4]time.Duration // launch to settled, open, first frame, a scroll
+	}{
+		{"200k-line file", hugeLines, [4]time.Duration{budgetHugeShown, budgetHugeOpen, budgetHugeFrame, budgetHugeScroll}},
+		{"largest full-featured file", largeLines - 1, [4]time.Duration{budgetFullShown, budgetFullOpen, budgetFullFrame, budgetFullScroll}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "huge.go")
+			if err := os.WriteFile(path, []byte(genLines(c.lines)), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			var opens, firsts, scrolls, shown []time.Duration
+			for range perf.Rounds() {
+				d, launched := perfDriver(t, path) // as Penne starts on it: the load off the loop, the coloring after it
+				t0 := time.Now()
+				d.Settle()
+				shown = append(shown, launched+time.Since(t0))
+				d.Close()
+
+				t0 = time.Now()
+				s := NewLightLoaded(path) // the file read and its first screen colored
+				opens = append(opens, time.Since(t0))
+				applyTestDeps(t, s)
+				t0 = time.Now()
+				d = flatest.StartWith(App(s), flatest.Options{Width: 160, Height: 50, Graphical: true})
+				firsts = append(firsts, time.Since(t0))
+				if f := d.State().currentFile(); f == nil || f.doc.Lines() < c.lines {
+					t.Fatal("the file is not open")
+				}
+				var worst time.Duration
+				for range 10 {
+					t0 = time.Now()
+					d.Send(key(flatte.KeyPageDown))
+					worst = max(worst, time.Since(t0))
+				}
+				scrolls = append(scrolls, worst)
+				d.Close()
+			}
+			perf.Within(t, c.name+": launch to settled", perf.Median(shown), c.budgets[0], shown)
+			perf.Within(t, c.name+": open", perf.Median(opens), c.budgets[1], opens)
+			perf.Within(t, c.name+": first frame", perf.Median(firsts), c.budgets[2], firsts)
+			perf.Within(t, c.name+": slowest of 10 scrolls", perf.Median(scrolls), c.budgets[3], scrolls)
+		})
+	}
+}
+
+// TestPerfTypingUnderLoad is a keystroke's Handle and View in a 20k-line Go
+// file with a language server (the fake, over pipes) and a terminal in the
+// panel printing a screenful of output ahead of every key, as a build does:
+// the key is timed together with the chunk of output it queues behind. The
+// number held to the budget is the p99 of the session, as the latency gate's.
+func TestPerfTypingUnderLoad(t *testing.T) {
+	perf.Require(t)
+	d := gateDriver(t, typingLines, true, withLanguageServer(lsptest.New()))
+	waitFor(t, d, "the server's diagnostics", func(s *State) bool {
+		return s.currentFile().lspVersion > 0 && s.currentFile().diagnostics.version > 0
+	})
+	tm, _ := withTerminal(t, d)
+	d.State().activatePane(0)
+	d.State().focus.Select(int(PaneEditor)) // typing, with the terminal showing
+	d.Settle()
+	var chunk strings.Builder
+	for i := range 24 {
+		fmt.Fprintf(&chunk, "\x1b[32mok\x1b[0m   example.test/pkg%03d  %d.%03ds\r\n", i, i, i*7%1000)
+	}
+	out := []byte(chunk.String())
+	before := d.State().currentFile().doc.Text().String()
+	var plain, enters []time.Duration // per round: the p99 of the keys but Enter, the slowest Enter
+	var all latencies
+	measureWith(d, 1, func() { tm.feed(out) }) // warm up
+	for range perf.Rounds() {
+		var round, newlines latencies
+		for _, k := range keystrokes() {
+			t0 := time.Now()
+			tm.feed(out)
+			d.Send(k)
+			el := time.Since(t0)
+			if k.Key == flatte.KeyEnter {
+				newlines = append(newlines, el)
+			} else {
+				round = append(round, el)
+			}
+		}
+		d.Advance(tokensDelay + 1)
+		plain = append(plain, round.pct(0.99))
+		enters = append(enters, newlines.pct(1))
+		all = append(all, round...)
+	}
+	if d.State().currentFile().doc.Text().String() == before {
+		t.Fatal("the keys did not reach the editor")
+	}
+	t.Logf("%d keys but Enter: p50 %v  p99 %v  max %v", len(all), all.pct(0.5), all.pct(0.99), all.pct(1))
+	perf.Within(t, "typing under load: p99, all but Enter", perf.Median(plain), budgetTypingP99, plain)
+	perf.Within(t, "typing under load: slowest Enter", perf.Median(enters), budgetTypingEnter, enters)
+}
+
+// TestPerfFindInFiles is Find in Files over the 100k-file repository: from
+// the query to the first batch of results (the search's file list, then the
+// reads until the first batch is sent).
+func TestPerfFindInFiles(t *testing.T) {
+	perf.Require(t)
+	root := perf.Project(t, bigFiles)
+	d, _ := perfDriver(t, root)
+	d.Settle()
+	s := d.State()
+	var firsts []time.Duration
+	for range perf.Rounds() {
+		ctx, stop := context.WithCancel(t.Context())
+		t0 := time.Now()
+		files := s.searchFiles()
+		var first time.Duration
+		search.Run(ctx, files, search.Query{Text: "perfneedle"}, s.deps.searchLimit, func(b search.Batch) {
+			if first == 0 && len(b.Results) > 0 {
+				first = time.Since(t0)
+				stop() // the rest would only add time
+			}
+		})
+		stop()
+		if first == 0 {
+			t.Fatalf("no results among %d files", len(files))
+		}
+		firsts = append(firsts, first)
+	}
+	perf.Within(t, "find in files, 100k-file repo: first results", perf.Median(firsts), budgetFindFirst, firsts)
+}

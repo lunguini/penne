@@ -1,0 +1,28 @@
+name: perf
+
+# The performance budgets (internal/app/perf_test.go) time real work, so they
+# stay off the push and pull request checks: run them by hand, or weekly.
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "17 5 * * 1"
+
+permissions:
+  contents: read
+
+jobs:
+  budgets:
+    # Penne's window is macOS; the budgets were measured on a Mac.
+    runs-on: macos-latest
+    timeout-minutes: 45
+    env:
+      GOWORK: "off"
+      # A hosted runner is slower than the reference Mac.
+      PENNE_PERF_SCALE: "2.5"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7
+        with:
+          go-version-file: go.mod
+      - name: Performance budgets
+        run: make perf
