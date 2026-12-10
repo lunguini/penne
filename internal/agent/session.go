@@ -6,6 +6,8 @@ package agent
 
 import (
 	"encoding/json"
+	"errors"
+	"io"
 	"os"
 	"path/filepath"
 	"sort"
@@ -240,30 +242,63 @@ const maxPriorFiles = 50
 // Code's and Gemini CLI's file tools, and Codex's apply_patch.
 func (e Event) Files() []string { return changedFiles(e) }
 
-// readPrior reads the files a PreToolUse's tool is about to change.
-func readPrior(e Event) map[string][]byte {
+// maxPriorBytes is the most bytes of files one event keeps in Prior, with
+// the receiver's queue empty (priorBudget).
+const maxPriorBytes = 16 << 20
+
+// priorBudget is the bytes an event may keep in Prior with queued events
+// waiting: less the fuller the queue, so a burst of edits to big files
+// while Penne is busy holds a bounded total.
+func priorBudget(queued int) int64 { return maxPriorBytes / int64(1+queued) }
+
+// readPrior reads the files a PreToolUse's tool is about to change,
+// within budget bytes.
+func readPrior(e Event, budget int64) map[string][]byte {
 	if e.Name != "PreToolUse" {
 		return nil
 	}
+	return readPriorOf(e.Files(), budget)
+}
+
+// readPriorOf reads paths (absolute, regular, at most MaxPrior each) while
+// they fit in budget bytes; one that does not fit is left out, and a
+// smaller one after it may still fit.
+func readPriorOf(paths []string, budget int64) map[string][]byte {
 	var out map[string][]byte
-	for _, path := range e.Files() {
+	for _, path := range paths {
 		if len(out) >= maxPriorFiles || !filepath.IsAbs(path) {
 			continue
 		}
 		fi, err := os.Stat(path)
-		if err != nil || !fi.Mode().IsRegular() || fi.Size() > MaxPrior {
+		if err != nil || !fi.Mode().IsRegular() || fi.Size() > min(MaxPrior, budget) {
 			continue
 		}
-		data, err := os.ReadFile(path)
-		if err != nil || int64(len(data)) > MaxPrior {
+		data, err := readAtMost(path, min(MaxPrior, budget))
+		if err != nil {
 			continue
 		}
+		budget -= int64(len(data))
 		if out == nil {
 			out = map[string][]byte{}
 		}
 		out[path] = data
 	}
 	return out
+}
+
+// readAtMost reads the file at path, failing when it holds more than
+// limit bytes (it may have grown since it was looked at).
+func readAtMost(path string, limit int64) ([]byte, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	data, err := io.ReadAll(io.LimitReader(f, limit+1))
+	if err == nil && int64(len(data)) > limit {
+		err = errors.New("too large")
+	}
+	return data, err
 }
 
 // ParseEvent reads a hook's JSON body; terminal is the Penne terminal that

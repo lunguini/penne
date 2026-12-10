@@ -74,7 +74,7 @@ func (r *Receiver) handle(w http.ResponseWriter, req *http.Request) {
 	}
 	e.Agent = kindOf(req.Header.Get(HeaderAgent))
 	e = e.Normalized()
-	e.Prior = readPrior(e) // before answering: the tool waits for the hook
+	e.Prior = readPrior(e, priorBudget(len(r.events))) // before answering: the tool waits for the hook
 	select {
 	case r.events <- e:
 	default:

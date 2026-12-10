@@ -440,3 +440,26 @@ func TestReceiverReadsFilesBeforeATool(t *testing.T) {
 		t.Fatalf("a PostToolUse read %q", e.Prior)
 	}
 }
+
+// One event keeps at most budget bytes of files: those past it are left
+// out (a smaller one later may still fit), so a burst of edits to big
+// files cannot hold the queue's memory.
+func TestReadPriorKeepsToABudget(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	var paths []string
+	for i, size := range []int{60, 50, 30} {
+		p := filepath.Join(dir, strconv.Itoa(i)+".txt")
+		if err := os.WriteFile(p, []byte(strings.Repeat("x", size)), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		paths = append(paths, p)
+	}
+	got := readPriorOf(paths, 100)
+	if len(got) != 2 || got[paths[0]] == nil || got[paths[2]] == nil {
+		t.Fatalf("kept %d files", len(got))
+	}
+	if priorBudget(0) != maxPriorBytes || priorBudget(3) >= priorBudget(0) {
+		t.Fatal("a fuller queue does not lower the budget")
+	}
+}
