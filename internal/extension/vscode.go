@@ -82,52 +82,50 @@ func importVSIX(a *archive, source string) (Built, error) {
 		Version: pkg.Version, Publisher: pkg.Publisher, Description: pkg.Description, Source: source,
 	}, Files: map[string][]byte{}}
 	note := func(format string, args ...any) { b.Notes = append(b.Notes, fmt.Sprintf(format, args...)) }
-	if pkg.Main != "" || pkg.Browser != "" {
-		note("Its code does not run.")
-	}
+	skip := func(format string, args ...any) { b.Skipped = append(b.Skipped, fmt.Sprintf(format, args...)) }
 	c := pkg.Contributes
 	for _, t := range c.Themes {
 		th, err := vscodeTheme(a, t.Path, cmpOr(t.Label, t.ID), t.UITheme)
 		if err != nil {
-			note("Theme %s skipped: %v", cmpOr(t.Label, t.ID, t.Path), err)
+			skip("The theme %s was skipped: %v.", cmpOr(t.Label, t.ID, t.Path), err)
 			continue
 		}
 		b.Contributes.Themes = append(b.Contributes.Themes, th)
 	}
 	for _, sn := range c.Snippets {
 		if err := vscodeSnippets(a, sn.Language, sn.Path, &b.Contributes); err != nil {
-			note("Snippets %s skipped: %v", sn.Path, err)
+			skip("The snippets in %s were skipped: %v.", sn.Path, err)
 		}
 	}
 	for _, l := range c.Languages {
 		lang, err := vscodeLanguage(a, l.ID, l.Extensions, l.Configuration)
 		if err != nil {
-			note("Language settings for %s skipped: %v", l.ID, err)
+			skip("The language settings for %s were skipped: %v.", l.ID, err)
 			continue
 		}
 		b.Contributes.Languages = append(b.Contributes.Languages, lang)
 	}
 	for _, g := range c.Grammars {
 		if err := keepAsset(a, &b, g.Path); err != nil {
-			note("Grammar %s skipped: %v", cmpOr(g.ScopeName, g.Path), err)
+			skip("The grammar %s was skipped: %v.", cmpOr(g.ScopeName, g.Path), err)
 			continue
 		}
 		p, _ := resolve(vsixRoot, g.Path)
 		b.Contributes.Grammars = append(b.Contributes.Grammars, Grammar{Language: penneLanguage(g.Language), ScopeName: g.ScopeName, Path: assetPath(p)})
 	}
 	if len(b.Contributes.Grammars) > 0 {
-		note("Grammars kept, not used yet.")
+		note("Its grammars are kept but not used yet: Penne highlights with its own.")
 	}
 	for _, it := range c.IconThemes {
 		if err := vscodeIconTheme(a, &b, it.Path); err != nil {
-			note("Icon theme %s skipped: %v", cmpOr(it.Label, it.ID), err)
+			skip("The icon theme %s was skipped: %v.", cmpOr(it.Label, it.ID), err)
 			continue
 		}
 		p, _ := resolve(vsixRoot, it.Path)
 		b.Contributes.IconThemes = append(b.Contributes.IconThemes, IconTheme{ID: it.ID, Label: cmpOr(it.Label, it.ID), Path: assetPath(p)})
 	}
 	if len(b.Contributes.IconThemes) > 0 {
-		note("Icon themes kept, not drawn yet.")
+		note("Its icon themes are kept but not drawn yet.")
 	}
 	if b.empty() {
 		return Built{}, ErrNothing
@@ -509,7 +507,7 @@ func vscodeIconTheme(a *archive, b *Built, rel string) error {
 		b.Files[assetPath(icon)] = data
 	}
 	if fonts {
-		b.Notes = append(b.Notes, "Icon font glyphs left out.")
+		b.Notes = append(b.Notes, "Icons drawn from a font are left out.")
 	}
 	return nil
 }

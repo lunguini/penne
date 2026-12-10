@@ -84,7 +84,7 @@ func importZed(name string, b []byte) (Built, error) {
 		}
 		t, err := f.finish(cmpOr(zt.Name, fam.Name), dark)
 		if err != nil {
-			notes = append(notes, "Theme "+zt.Name+" skipped: "+err.Error())
+			notes = append(notes, "The theme "+zt.Name+" was skipped: "+err.Error()+".")
 			continue
 		}
 		themes = append(themes, t)

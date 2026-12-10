@@ -94,13 +94,13 @@ func resolve(base, rel string) (string, bool) {
 	return entryName(path.Join(base, rel))
 }
 
-var errMissing = errors.New("not in the archive")
+var errMissing = errors.New("is missing")
 
 // file is the content of the entry name, within the limits.
 func (a *archive) file(name string) ([]byte, error) {
 	f, ok := a.files[name]
 	if !ok {
-		return nil, fmt.Errorf("%s: %w", name, errMissing)
+		return nil, fmt.Errorf("%s %w", name, errMissing)
 	}
 	if f.UncompressedSize64 > maxFile {
 		return nil, fmt.Errorf("%s is larger than %d MB", name, maxFile>>20)

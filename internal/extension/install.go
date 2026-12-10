@@ -102,8 +102,8 @@ func importFile(path string, convert func(name string, b []byte) (Built, error))
 }
 
 // themePack is a pack of themes alone, from a single file of source
-// src: its id is src and the name's slug.
-func themePack(src, name, author string, themes []Theme, notes []string) (Built, error) {
+// src: its id is src and the name's slug; skipped is what failed.
+func themePack(src, name, author string, themes []Theme, skipped []string) (Built, error) {
 	if len(themes) == 0 {
 		return Built{}, ErrNothing
 	}
@@ -113,6 +113,6 @@ func themePack(src, name, author string, themes []Theme, notes []string) (Built,
 	}
 	return Built{Manifest: Manifest{
 		ID: id, Name: name, Publisher: author, Source: src,
-		Contributes: Contributes{Themes: themes}, Notes: notes,
+		Contributes: Contributes{Themes: themes}, Skipped: skipped,
 	}}, nil
 }

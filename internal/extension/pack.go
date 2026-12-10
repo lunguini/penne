@@ -39,8 +39,10 @@ type Manifest struct {
 	Description string      `json:"description,omitempty"`
 	Source      string      `json:"source"`
 	Contributes Contributes `json:"contributes"`
-	// Notes say what the import left out and why, for the person.
-	Notes []string `json:"notes,omitempty"`
+	// Skipped say what the import failed to read and why; Notes what it
+	// kept but Penne does not use yet. Plain sentences, for the person.
+	Skipped []string `json:"skipped,omitempty"`
+	Notes   []string `json:"notes,omitempty"`
 }
 
 // Contributes is what a pack gives Penne.

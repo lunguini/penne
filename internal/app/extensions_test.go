@@ -106,7 +106,7 @@ func TestAnInstalledThemeShowsInThePickerAndApplies(t *testing.T) {
 	}
 	d.Answer(flatte.DialogResult{Paths: []string{harborVSIX(t)}})
 	waitFor(t, d, "the install", func(s *State) bool { return len(s.settings.exts.packs) == 1 })
-	if !strings.Contains(s.notice, "Installed Harbor Theme & Tools: 1 theme (Harbor Night)") {
+	if !strings.Contains(s.notice, "Installed Harbor Theme & Tools: 1 theme · 3 snippets · language settings") {
 		t.Fatalf("notice %q", s.notice)
 	}
 	// The launcher lists it with the built-ins; choosing it applies it.
@@ -235,6 +235,14 @@ func TestExtensionsPageTurnsOffAndRemoves(t *testing.T) {
 		if !strings.Contains(frame, want) {
 			t.Fatalf("the page does not say %q:\n%s", want, frame)
 		}
+	}
+	// The notes open under the pack's lines, the skipped theme said plainly.
+	if strings.Contains(frame, "was skipped") || !strings.Contains(frame, "4 notes") {
+		t.Fatalf("notes shown before asked, or no toggle:\n%s", frame)
+	}
+	clickTarget(t, d, setPrefix+keyExtNotes+":lunguini-fixtures.harbor")
+	if frame := frameText(d.Frame()); !strings.Contains(frame, "was skipped:") || !strings.Contains(frame, "are left out.") {
+		t.Fatalf("the notes did not open:\n%s", frame)
 	}
 	if !s.chooseSetting(keyTheme, len(themeOptions)) {
 		t.Fatal("the pack's theme is not a choice")

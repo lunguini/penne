@@ -278,7 +278,7 @@ func (s *State) moreSettingClick(key, option string, fx flatte.Effects[State]) b
 	case keyServer:
 		s.serverAction(option, fx)
 		return false
-	case keyExtEnable, keyExtRemove, keyExtFile, keyExtQuery + addSuffix, keyExtGet:
+	case keyExtEnable, keyExtRemove, keyExtFile, keyExtQuery + addSuffix, keyExtGet, keyExtNotes:
 		return s.extensionClick(key, option, fx)
 	default:
 		return s.keymapClick(key, option, fx)

@@ -35,7 +35,12 @@ const (
 	keyExtFile   = "extensions.file"   // Install from File…
 	keyExtQuery  = "extensions.query"  // the Open VSX search field; + addSuffix its Search
 	keyExtGet    = "extensions.get"    // a search result's Install: key:index
+	keyExtNotes  = "extensions.notes"  // a pack's notes toggle: key:id
 )
+
+// extInstalledSection is the installed packs' section: its title says,
+// once, that packs are data.
+const extInstalledSection = "Installed · their code never runs"
 
 // openVSXResults is how many extensions a search lists.
 const openVSXResults = 20
@@ -53,8 +58,9 @@ type extensionsState struct {
 	searching           bool
 	results             []extension.Listing
 	// busy is what is happening to a pack, by id: "Installing…",
-	// "Removing…".
-	busy map[string]string
+	// "Removing…". notesOpen: the packs whose notes show.
+	busy      map[string]string
+	notesOpen map[string]bool
 }
 
 // installedPack is a pack and its themes, made Flatte themes (conformed)
@@ -425,6 +431,12 @@ func (s *State) extensionClick(key, option string, fx flatte.Effects[State]) boo
 		return true
 	case keyExtRemove:
 		s.removePack(option, fx)
+	case keyExtNotes:
+		e := &st.exts
+		if e.notesOpen == nil {
+			e.notesOpen = map[string]bool{}
+		}
+		e.notesOpen[option] = !e.notesOpen[option]
 	case keyExtFile:
 		s.commitField(fx)
 		s.installExtensionDialog(fx)
@@ -454,26 +466,38 @@ func (s *State) extensionSettings() []settingDef {
 	}
 	var defs []settingDef
 	for _, p := range e.packs {
-		about := packAbout(p.Pack)
-		var control func() layout.Node
+		about := packMeta(p.Publisher, "v"+p.Version, packSources[p.Source]) + "\n" + packSummary(p.Pack)
+		notes, failed := packNotes(p.Pack)
+		controls := []layout.Node{switchOf(keyExtEnable+":"+p.ID, st.packEnabled(p.ID)), button(keyExtRemove+":"+p.ID, "Remove", false)}
 		if busy := e.busy[p.ID]; busy != "" {
-			control = row(layout.Label{Text: busy, Style: subtle})
-		} else {
-			control = row(switchOf(keyExtEnable+":"+p.ID, st.packEnabled(p.ID)), button(keyExtRemove+":"+p.ID, "Remove", false))
+			controls = []layout.Node{layout.Label{Text: busy, Style: subtle}}
 		}
-		defs = append(defs, settingDef{key: keyExtEnable + ":" + p.ID, group: "extensions", section: "Installed",
-			name: p.Name, about: about, control: control, also: "extension pack theme snippets " + p.Publisher})
+		if len(notes) > 0 {
+			// A quiet toggle, in the warning's color when something failed,
+			// that opens the notes under the pack's lines.
+			label, tone := fmt.Sprintf("%d %s", len(notes), pluralWord(len(notes), "note", "notes")), layout.TextStyle{Role: layout.TextMeta, Color: layout.ColorSecondary}
+			if e.notesOpen[p.ID] {
+				label = "Hide notes"
+				about += "\n\n" + strings.Join(notes, "\n")
+			}
+			if failed {
+				tone.Color = layout.ColorWarning
+			}
+			controls = append(controls, layout.Button{NodeBase: layout.NodeBase{ID: setPrefix + keyExtNotes + ":" + p.ID}, Plain: true, Style: tone, Label: label})
+		}
+		defs = append(defs, settingDef{key: keyExtEnable + ":" + p.ID, group: "extensions", section: extInstalledSection,
+			name: p.Name, about: about, control: row(controls...), also: "extension pack theme snippets " + p.Publisher})
 	}
 	if len(e.packs) == 0 {
-		about := "None yet. Themes, snippets and language settings come from VS Code extensions (Open VSX or a .vsix file), and Zed, IntelliJ and TextMate themes. Nothing in them runs."
+		about := "None yet. Themes, snippets and language settings come from VS Code extensions (Open VSX or a .vsix file), and Zed, IntelliJ and TextMate themes."
 		if !e.loaded {
 			about = "Reading the extensions folder…"
 		}
-		defs = append(defs, settingDef{key: keyExtEnable, group: "extensions", section: "Installed", name: "Extensions", about: about,
+		defs = append(defs, settingDef{key: keyExtEnable, group: "extensions", section: extInstalledSection, name: "Extensions", about: about,
 			control: func() layout.Node { return layout.Row{} }})
 	}
 	if e.loadErr != "" {
-		defs = append(defs, settingDef{key: keyExtEnable + ".error", group: "extensions", section: "Installed", name: "Could not read",
+		defs = append(defs, settingDef{key: keyExtEnable + ".error", group: "extensions", section: extInstalledSection, name: "Could not read",
 			about: e.loadErr, control: func() layout.Node { return layout.Row{} }})
 	}
 	defs = append(defs, settingDef{key: keyExtFile, group: "extensions", section: "Install", name: "Install from a file",
@@ -502,72 +526,70 @@ func (s *State) extensionSettings() []settingDef {
 				label = "Update"
 			}
 		}
-		about := l.Namespace + " · " + l.Version
+		about := packMeta(l.Namespace, "v"+l.Version)
 		if d := strings.TrimSpace(l.Description); d != "" {
-			about += ". " + d
+			about += "\n" + d
 		}
+		// The button keeps to the right edge when the row stacks too.
+		install := layout.Row{NodeBase: layout.NodeBase{W: layout.Grow(1)}, Children: []layout.Node{layout.NewSpacer(), button(keyExtGet+":"+strconv.Itoa(i), label, disabled)}}
 		defs = append(defs, settingDef{key: keyExtGet + ":" + strconv.Itoa(i), group: "extensions", section: "Open VSX",
-			name: l.Title(), about: about, control: row(button(keyExtGet+":"+strconv.Itoa(i), label, disabled))})
+			name: l.Title(), about: about, control: func() layout.Node { return install }})
 	}
 	return defs
 }
 
-// packAbout is what a pack's row says: who made it, what it gives, and
-// what was left out.
-func packAbout(p extension.Pack) string {
-	var head []string
-	if p.Publisher != "" {
-		head = append(head, p.Publisher)
-	}
-	if p.Version != "" {
-		head = append(head, "v"+p.Version)
-	}
-	head = append(head, packSources[p.Source])
-	out := strings.Join(head, " · ") + ". " + packSummary(p) + "."
-	for _, t := range p.Contributes.Themes {
-		if n := len(t.Problems); n > 0 {
-			out += fmt.Sprintf(" %s: %d %s below the contrast floors after lifting.", t.Label, n, pluralWord(n, "color pair is", "color pairs are"))
-		}
-	}
-	for _, n := range p.Notes {
-		out += " " + strings.TrimSuffix(n, ".") + "."
-	}
-	return out
+// packMeta is a pack's (or a listing's) quiet line: who made it, its
+// version, where it came from.
+func packMeta(parts ...string) string {
+	return strings.Join(slices.DeleteFunc(parts, func(p string) bool { return p == "" || p == "v" }), " · ")
 }
 
-// packSources say where a pack came from.
+// packSources say where a pack came from, briefly.
 var packSources = map[string]string{
-	extension.SourceVSCode: "VS Code extension", extension.SourceOpenVSX: "from Open VSX", extension.SourceZed: "Zed theme",
-	extension.SourceIntelliJ: "IntelliJ theme", extension.SourceTextMate: "TextMate theme",
+	extension.SourceVSCode: "VS Code", extension.SourceOpenVSX: "Open VSX", extension.SourceZed: "Zed",
+	extension.SourceIntelliJ: "IntelliJ", extension.SourceTextMate: "TextMate",
 }
 
-// packSummary counts what a pack gives: "2 themes, 4 snippets for Go,
-// settings for Harbor".
+// packSummary counts what a pack gives: "1 theme · 3 snippets · language
+// settings".
 func packSummary(p extension.Pack) string {
 	c := p.Contributes
+	count := func(n int, one, many string) string { return fmt.Sprintf("%d %s", n, pluralWord(n, one, many)) }
 	var parts []string
 	if n := len(c.Themes); n > 0 {
-		names := make([]string, 0, n)
-		for _, t := range c.Themes {
-			names = append(names, t.Label)
-		}
-		parts = append(parts, fmt.Sprintf("%d %s (%s)", n, pluralWord(n, "theme", "themes"), strings.Join(names, ", ")))
+		parts = append(parts, count(n, "theme", "themes"))
 	}
-	for _, lang := range slices.Sorted(maps.Keys(c.Snippets)) {
-		n := len(c.Snippets[lang])
-		parts = append(parts, fmt.Sprintf("%d %s for %s", n, pluralWord(n, "snippet", "snippets"), syntax.DisplayName(lang)))
+	snippets := 0
+	for _, set := range c.Snippets {
+		snippets += len(set)
 	}
-	for _, l := range c.Languages {
-		parts = append(parts, "settings for "+syntax.DisplayName(l.ID))
+	if snippets > 0 {
+		parts = append(parts, count(snippets, "snippet", "snippets"))
+	}
+	if len(c.Languages) > 0 {
+		parts = append(parts, "language settings")
 	}
 	if n := len(c.Grammars); n > 0 {
-		parts = append(parts, fmt.Sprintf("%d %s", n, pluralWord(n, "grammar", "grammars")))
+		parts = append(parts, count(n, "grammar", "grammars"))
 	}
 	if n := len(c.IconThemes); n > 0 {
-		parts = append(parts, fmt.Sprintf("%d %s", n, pluralWord(n, "icon theme", "icon themes")))
+		parts = append(parts, count(n, "icon theme", "icon themes"))
 	}
 	if len(parts) == 0 {
 		return "nothing"
 	}
-	return strings.Join(parts, ", ")
+	return strings.Join(parts, " · ")
+}
+
+// packNotes are what a pack's notes row opens to, as sentences: what its
+// import skipped, themes still below the contrast floors, and what it
+// keeps unused; failed reports whether anything was skipped.
+func packNotes(p extension.Pack) (notes []string, failed bool) {
+	notes = append(notes, p.Skipped...)
+	for _, t := range p.Contributes.Themes {
+		if n := len(t.Problems); n > 0 {
+			notes = append(notes, fmt.Sprintf("%s has %d %s below the contrast floors even after lifting.", t.Label, n, pluralWord(n, "color pair", "color pairs")))
+		}
+	}
+	return append(notes, p.Notes...), len(p.Skipped) > 0
 }

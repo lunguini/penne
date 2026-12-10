@@ -104,11 +104,8 @@ func TestImportVSIXThemeSnippetsLanguage(t *testing.T) {
 	if raised := th.Colors["Raised"]; len(raised) != 7 || raised == "#252d3d" {
 		t.Errorf("Raised = %q, want the wash over the ground", raised)
 	}
-	if !slices.ContainsFunc(b.Notes, func(n string) bool { return strings.Contains(n, "Harbor Missing") }) {
-		t.Errorf("notes %q do not name the skipped theme", b.Notes)
-	}
-	if !slices.ContainsFunc(b.Notes, func(n string) bool { return strings.Contains(n, "code does not run") }) {
-		t.Errorf("notes %q do not say the code is not run", b.Notes)
+	if !slices.Equal(b.Skipped, []string{"The theme Harbor Missing was skipped: extension/themes/nope.json is missing."}) {
+		t.Errorf("skipped = %q", b.Skipped)
 	}
 
 	// Snippets: each prefix of each, under Penne's language, bodies joined.
@@ -147,7 +144,7 @@ func TestImportVSIXThemeSnippetsLanguage(t *testing.T) {
 			t.Errorf("%s not kept (files %v)", p, slices.Sorted(maps.Keys(b.Files)))
 		}
 	}
-	if !slices.ContainsFunc(b.Notes, func(n string) bool { return strings.Contains(n, "font glyphs") }) {
+	if !slices.ContainsFunc(b.Notes, func(n string) bool { return strings.Contains(n, "drawn from a font") }) {
 		t.Errorf("notes %q do not say font glyphs are left out", b.Notes)
 	}
 }

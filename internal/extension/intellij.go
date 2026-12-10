@@ -136,7 +136,7 @@ func intellijPlugin(a *archive, label string) (Built, error) {
 		t, by, n, err := intellijThemeFile(b, scheme)
 		notes = append(notes, n...)
 		if err != nil {
-			notes = append(notes, path.Base(name)+" skipped: "+err.Error())
+			notes = append(notes, path.Base(name)+" was skipped: "+err.Error()+".")
 			continue
 		}
 		themes, author = append(themes, t), cmpOr(author, by)
@@ -182,7 +182,7 @@ func intellijThemeFile(b []byte, scheme func(string) ([]byte, error)) (Theme, st
 	if th.EditorScheme != "" {
 		var err error
 		if schemeXML, err = scheme(th.EditorScheme); err != nil {
-			notes = append(notes, "Its editor scheme was not found ("+path.Base(th.EditorScheme)+"): code is colored from the interface's colors.")
+			notes = append(notes, "Its editor scheme "+path.Base(th.EditorScheme)+" was not found, so code takes the interface's colors.")
 			schemeXML = nil
 		}
 	}

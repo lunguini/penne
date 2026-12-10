@@ -50,7 +50,7 @@ var settingsGroups = []settingsGroup{
 	{"languages", "Languages", layout.IconLibrary},
 	{"terminal", "Terminal", layout.IconTerminal},
 	{"agents", "Agents", layout.IconSparkle},
-	{"extensions", "Extensions", layout.IconContainers},
+	{"extensions", "Extensions", layout.IconHexagon}, // until Flatte has a puzzle piece
 	{"keyboard", "Shortcuts", layout.IconGear},
 }
 

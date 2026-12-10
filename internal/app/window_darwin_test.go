@@ -395,6 +395,7 @@ func TestDesignReviewSnapshots(t *testing.T) {
 			}
 			snapshotPacks(t, s, importedHarbor(t), zed)
 			s.settings.cfg.DisabledExtensions = []string{zed.ID}
+			s.hideSessions = true // room for the cards
 			var found struct{ Extensions []extension.Listing }
 			b, err := os.ReadFile(filepath.Join("..", "extension", "testdata", "openvsx", "search.json"))
 			if err == nil {
