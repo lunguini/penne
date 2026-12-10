@@ -192,10 +192,13 @@ func (s *Server) WaitFor(t testing.TB, method string, n int) Message {
 	deadline := time.NewTimer(testwait.Deadline)
 	defer deadline.Stop()
 	for {
-		if msgs := s.Messages(method); len(msgs) >= n {
-			return msgs[n-1]
-		}
+		// Looking and registering to be woken are one step under the lock:
+		// a message recorded between them would wake nobody.
 		s.mu.Lock()
+		if msg, ok := s.nth(method, n); ok {
+			s.mu.Unlock()
+			return msg
+		}
 		ch := make(chan struct{})
 		s.waiters[method] = append(s.waiters[method], ch)
 		s.mu.Unlock()
@@ -205,6 +208,20 @@ func (s *Server) WaitFor(t testing.TB, method string, n int) Message {
 			t.Fatalf("the server never received %s #%d (had %d)", method, n, len(s.Messages(method)))
 		}
 	}
+}
+
+// nth is the n-th (1-based) message for method, if it has arrived. The
+// caller holds s.mu.
+func (s *Server) nth(method string, n int) (Message, bool) {
+	seen := 0
+	for _, m := range s.messages {
+		if m.Method == method {
+			if seen++; seen == n {
+				return m, true
+			}
+		}
+	}
+	return Message{}, false
 }
 
 // Crash ends every session at once, as a server that dies: the client sees
