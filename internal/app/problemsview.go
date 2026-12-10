@@ -106,13 +106,7 @@ func (s *State) memoProblems() {
 
 // countProblems counts all by severity.
 func countProblems(all map[string][]problem) []int {
-	counts := make([]int, len(severities))
-	for _, items := range all {
-		for _, p := range items {
-			counts[severityAt(p.severity)]++
-		}
-	}
-	return counts
+	return severityCounts(slices.Collect(maps.Values(all))...)
 }
 
 // problem is a diagnostic of a file the list shows; its columns are bytes
@@ -270,11 +264,7 @@ func (s *State) problemRows() []problemRow {
 		if len(shown) == 0 {
 			continue
 		}
-		counts := make([]int, len(severities))
-		for _, p := range shown {
-			counts[severityAt(p.severity)]++
-		}
-		rows = append(rows, problemRow{key: path, path: path, file: true, counts: counts})
+		rows = append(rows, problemRow{key: path, path: path, file: true, counts: severityCounts(shown)})
 		if s.problems.folded[path] {
 			continue
 		}

@@ -187,12 +187,18 @@ func severityInk(p *theme.Palette, severity lsp.Severity) color.Color {
 	return layout.TextColorOf(p, layout.TextStyle{Color: severityColor(severity)})
 }
 
-// severityCounts is how many items there are of each severity, in the
-// severities table's order.
-func severityCounts(items []diagnostic) []int {
+// level is the item's severity (a problem's too, which embeds it).
+func (d diagnostic) level() lsp.Severity { return d.severity }
+
+// severityCounts is how many items of all groups there are of each
+// severity, in the severities table's order: a file's diagnostics, the
+// Problems window's.
+func severityCounts[T interface{ level() lsp.Severity }](groups ...[]T) []int {
 	counts := make([]int, len(severities))
-	for _, item := range items {
-		counts[severityAt(item.severity)]++
+	for _, items := range groups {
+		for _, item := range items {
+			counts[severityAt(item.level())]++
+		}
 	}
 	return counts
 }

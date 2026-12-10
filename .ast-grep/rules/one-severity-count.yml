@@ -1,0 +1,12 @@
+id: one-severity-count
+language: go
+severity: error
+message: Count items by severity with severityCounts (internal/app/diagnostics.go).
+note: The Problems window counted its problems twice more by hand (2026-12-10).
+rule:
+  pattern: $C[severityAt($X)]++
+files:
+  - internal/app/*.go
+ignores:
+  - internal/app/diagnostics.go
+  - internal/app/*_test.go
