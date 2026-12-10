@@ -168,7 +168,7 @@ func History(ctx context.Context, file string, from, to, limit int) ([]CommitInf
 		// past its end) have no history; git would refuse the range.
 		if base, err := Show(ctx, file, "HEAD"); err == nil {
 			n := len(base.Lines)
-			if n == 1 && base.Lines[0] == "" && !base.Endings.FinalNewline {
+			if n == 1 && base.Lines[0] == "" && !base.FinalNewline {
 				n = 0
 			}
 			if base.New || from > n {
