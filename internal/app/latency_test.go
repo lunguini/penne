@@ -18,6 +18,7 @@ import (
 	"github.com/lunguini/flatte/flatui/layout"
 
 	"github.com/lunguini/penne/internal/buffer"
+	"github.com/lunguini/penne/internal/config"
 	"github.com/lunguini/penne/internal/lsp"
 	"github.com/lunguini/penne/internal/lsp/lsptest"
 	"github.com/lunguini/penne/internal/search"
@@ -298,6 +299,10 @@ func TestLatencyGate(t *testing.T) {
 	// loop, so not gated at 16 ms, but it is how long colors lag typing.
 	t.Run("colors-after-key", func(t *testing.T) {
 		d := gateDriver(t, n, false)
+		// Settle waits for every request, so suggestions are off here: a
+		// word's request scans the whole file's words off the loop (200 ms
+		// at 20k lines), which is not the colors' lag this measures.
+		d.State().settings.cfg.Editor.Suggest = config.SuggestAsked
 		d.Settle() // the move to mid-file asked for the chunks there
 		if len(d.State().currentFile().colors.Line(n/2+2)) == 0 {
 			t.Fatal("the middle of the file has no colors")

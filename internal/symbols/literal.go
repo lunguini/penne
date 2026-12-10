@@ -36,7 +36,7 @@ func (s *steps) literalKind(n *gotreesitter.Node) string {
 		switch {
 		case strings.Contains(kind, "comment"):
 			return LiteralComment
-		case strings.Contains(kind, "string") || kind == "char_literal" || kind == "rune_literal":
+		case strings.Contains(kind, "string") || kind == "char_literal" || kind == "character_literal" || kind == "rune_literal":
 			return LiteralString
 		}
 	}

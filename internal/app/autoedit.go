@@ -34,7 +34,10 @@ func (s *State) autoClose() bool   { return !s.settings.cfg.Editor.NoAutoClose }
 func (s *State) smartIndent() bool { return !s.settings.cfg.Editor.NoSmartIndent }
 
 // literalAt is "string" or "comment" where the caret at pos is in one of
-// them by f's syntax tree, else "". It reads the lines around pos only.
+// them by f's syntax tree, else "". It reads the lines around pos only, and
+// parses them only where the line itself cannot say (syntax.LiteralOnLine:
+// a parse of lines cut through a function costs 8-15 ms, Enter's whole
+// budget).
 func (s *State) literalAt(f *openFile, text buffer.Text, pos buffer.Pos) string {
 	if f.lang == "" || f.lang == syntax.PlainText || !s.syntaxOn(f) {
 		return ""
@@ -48,7 +51,13 @@ func (s *State) literalAt(f *openFile, text buffer.Text, pos buffer.Pos) string 
 	if size > literalBytes {
 		return ""
 	}
-	return symbols.LiteralAt(f.lang, strings.Join(lines, "\n"), buffer.Pos{Line: pos.Line - first, Col: pos.Col})
+	at := pos.Line - first
+	if at < len(lines) {
+		if kind, ok := syntax.LiteralOnLine(f.lang, lines[:at], lines[at], pos.Col); ok {
+			return kind
+		}
+	}
+	return symbols.LiteralAt(f.lang, strings.Join(lines, "\n"), buffer.Pos{Line: at, Col: pos.Col})
 }
 
 // typed is what typing a character does at a caret.

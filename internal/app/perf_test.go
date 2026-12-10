@@ -66,7 +66,7 @@ const (
 	budgetFullFrame        = 50 * time.Millisecond
 	budgetFullScroll       = 20 * time.Millisecond
 	budgetTypingP99        = 14 * time.Millisecond
-	budgetTypingEnter      = 60 * time.Millisecond
+	budgetTypingEnter      = gateBudget
 	budgetFindFirst        = 150 * time.Millisecond
 	budgetIdleHeap         = 32 << 20
 )

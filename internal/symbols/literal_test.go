@@ -1,9 +1,11 @@
 package symbols
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/lunguini/penne/internal/buffer"
+	"github.com/lunguini/penne/internal/syntax"
 )
 
 func TestLiteralAt(t *testing.T) {
@@ -48,5 +50,38 @@ func TestOpenerOf(t *testing.T) {
 	}
 	if _, ok := OpenerOf("go", "package p\n}\n", buffer.Pos{Line: 1}); ok {
 		t.Error("a closer nothing opens has an opener")
+	}
+}
+
+// TestLiteralOnLineAgreesWithTheParse holds the line-bound answer
+// (syntax.LiteralOnLine, what Enter and typing a bracket ask for) to the
+// syntax tree's: wherever the line can say, it says what the parse does, at
+// every caret of every line.
+func TestLiteralOnLineAgreesWithTheParse(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct{ lang, src string }{
+		{"go", "package p\n\nimport \"fmt\"\n\n// A doc comment, \"quoted\".\nfunc f(x int) (string, error) { // trailing\n\ts := \"a // not a comment\"\n\tr := '\"'\n\tq := '/'\n\tt := \"esc \\\" // still\"\n\tif x > 1 { // open\n\t\treturn fmt.Sprint(s, r, q, t), nil\n\t}\n\treturn `raw // text`, nil //nospace\n}\n"},
+		{"python", "import os\n\n# a comment\ndef f(x):  # trailing\n    s = 'a # not'\n    t = \"it's\"\n    if x:  # open\n        return s + t\n    return os.sep\n"},
+		{"c", "#include <stdio.h>\n\n// a comment\nint main(void) { // trailing\n\tchar c = '\"';\n\tchar *s = \"a // b\";\n\tif (c) { // open\n\t\treturn 0;\n\t}\n\treturn 1;\n}\n"},
+		{"java", "class A {\n\t// a comment\n\tvoid f() { // trailing\n\t\tString s = \"a // b\";\n\t\tchar c = '\\'';\n\t\tif (s != null) { // open\n\t\t}\n\t}\n}\n"},
+		{"javascript", "// a comment\nfunction f(x) { // trailing\n\tconst s = \"a // b\";\n\tconst t = 'it\\'s';\n\tif (x) { // open\n\t\treturn s + t;\n\t}\n}\n"},
+	} {
+		lines := strings.Split(c.src, "\n")
+		decided := 0
+		for ln, line := range lines {
+			for col := 1; col <= len(line); col++ {
+				kind, ok := syntax.LiteralOnLine(c.lang, lines[:ln], line, col)
+				if !ok {
+					continue
+				}
+				decided++
+				if want := LiteralAt(c.lang, c.src, buffer.Pos{Line: ln, Col: col}); kind != want {
+					t.Errorf("%s line %d col %d (%q|%q): line says %q, the parse %q", c.lang, ln+1, col, line[:col], line[col:], kind, want)
+				}
+			}
+		}
+		if decided < len(c.src)/2 {
+			t.Errorf("%s: the line decided only %d carets of %d bytes", c.lang, decided, len(c.src))
+		}
 	}
 }

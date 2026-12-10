@@ -327,3 +327,29 @@ func TestFileIndentUnit(t *testing.T) {
 		}
 	}
 }
+
+// TestEnterAfterOpenersAndComments walks Enter through what the line says
+// (a comment mark, a bracket, a string holding either) and through what only
+// the tree can tell (the lines of a raw string, a block comment): the
+// indentation follows the code, not the text.
+func TestEnterAfterOpenersAndComments(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct {
+		name, text string
+		line       int
+		want       string // the new line's text, after the break
+	}{
+		{"after a block opener", "package p\n\nfunc f() {\n", 2, "\t"},
+		{"after a trailing comment on an opener", "package p\n\nfunc f() { // go\n", 2, "\t"},
+		{"after a comment holding an opener", "package p\n\nfunc f() {\n\tx := 1 // {\n", 3, "\t"},
+		{"after a string holding a comment mark", "package p\n\nfunc f() {\n\tx := \"// {\"\n", 3, "\t"},
+		{"in a raw string, the opener is text", "package p\n\nvar s = `\nfunc f() {\n`\n", 3, ""},
+		{"in a block comment, the opener is text", "package p\n\n/*\nfunc f() {\n*/\n", 3, ""},
+	} {
+		d := codeAt(t, "main.go", c.text, c.line, len(strings.Split(c.text, "\n")[c.line]))
+		d.Send(key(flatte.KeyEnter))
+		if got := d.State().currentFile().doc.Line(c.line + 1); got != c.want {
+			t.Errorf("%s: the new line is %q, want %q in %q", c.name, got, c.want, bufferText(d))
+		}
+	}
+}
