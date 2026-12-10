@@ -152,27 +152,9 @@ func sameRows(a, b []changeRow) bool {
 	return true
 }
 
-// changeLines is the list's rows in order: each file, then paths and a More
-// row when there are many.
-type changeLine struct{ file, sym int }
-
-func (cl *changeList) lines() []changeLine {
-	var out []changeLine
-	for i, r := range cl.rows {
-		out = append(out, changeLine{i, -1})
-		syms := cl.symbols[r.path]
-		shown := min(len(syms), overviewMax-1)
-		for j := range shown {
-			out = append(out, changeLine{i, j})
-		}
-		if len(syms) > shown {
-			out = append(out, changeLine{i, -2})
-		}
-	}
-	return out
-}
-
-// lineOf is the index among cl.lines() of file i's row.
+// lineOf is the index among the list's lines of file i's row: each file,
+// then its paths and a More row when there are many. lineOf(len(rows)) is
+// how many lines there are.
 func (cl *changeList) lineOf(i int) int {
 	n := 0
 	for k := 0; k < i && k < len(cl.rows); k++ {

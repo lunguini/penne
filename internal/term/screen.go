@@ -512,13 +512,6 @@ func (s *Screen) ClearScrollback() {
 	s.pruneHardBreaks()
 }
 
-// SetColors sets the default foreground and background (the theme's), used
-// where the program sets none and reported when it asks.
-func (s *Screen) SetColors(fg, bg color.Color) {
-	s.emu.SetDefaultForegroundColor(fg)
-	s.emu.SetDefaultBackgroundColor(bg)
-}
-
 // Paste sends text as a paste (bracketed when the program asked for it),
 // without control characters but tabs and line ends: an escape in it could
 // end the bracket, and what follows would be typed.

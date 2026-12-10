@@ -88,7 +88,7 @@ func TestChangedFilesListsConfigValuesAndCapsRows(t *testing.T) {
 	if strings.Contains(frame, "production.pool_7") {
 		t.Fatalf("the capped list showed a later property:\n%s", frame)
 	}
-	if got, want := len(cl.lines()), 7; got != want {
+	if got, want := cl.lineOf(len(cl.rows)), 7; got != want {
 		t.Fatalf("visible change rows = %d, want %d", got, want)
 	}
 	x, y := textAt(t, d, "All 8 properties…")

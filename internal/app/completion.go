@@ -147,7 +147,7 @@ func (s *State) askCompletion(manual bool, trigger rune, fx flatte.Effects[State
 	c.seq++
 	seq := c.seq
 	sources := s.completionSources(f.openFile, cur) // first: a server's source hands it the latest text and version
-	req := completionRequest{path: f.path, lang: f.lang, text: f.doc.Text(), version: f.lspVersion, pos: cur, manual: manual, trigger: trigger}
+	req := completionRequest{text: f.doc.Text(), version: f.lspVersion, pos: cur, manual: manual, trigger: trigger}
 	prefix, accepted := c.prefix, slices.Clone(s.accepted[f.lang])
 	flatte.Latest(fx, "completion", func(ctx context.Context) (completionAnswer, error) {
 		ctx, cancel := context.WithTimeout(ctx, completionTimeout)

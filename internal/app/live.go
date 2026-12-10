@@ -28,7 +28,6 @@ import (
 const (
 	idMarkdownToggle = "md.toggle"
 	actFollowLink    = "md.follow"
-	actToggleTask    = "md.task"
 	// markdownSyncLimit bounds parsing on the event loop; a larger file
 	// parses off it and shows its last decoration, spliced by its edits,
 	// meanwhile.

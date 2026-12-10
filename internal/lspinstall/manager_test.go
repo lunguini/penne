@@ -431,7 +431,7 @@ func TestJavaServerNeedsJava(t *testing.T) {
 	n := &fakeNet{bodies: map[string][]byte{"https://example.test/jdtls.tar.gz": server, "https://example.test/jdk.tar.gz": jdk}}
 	m, _ := testManager(t, n, table, nil)
 	ctx := context.Background()
-	if _, err := m.Install(ctx, "jdtls", nil); !errors.Is(err, ErrNeedsJava) || m.HasJava(ctx) {
+	if _, err := m.Install(ctx, "jdtls", nil); !errors.Is(err, ErrNeedsJava) || m.java(ctx) != "" {
 		t.Fatalf("err = %v", err)
 	}
 	if _, err := m.Install(ctx, "jdk", nil); !errors.Is(err, ErrUnknown) {
@@ -509,7 +509,7 @@ func TestUpdatesAreCheckedAtMostDaily(t *testing.T) {
 func TestEveryServerHasAPinnedRecipe(t *testing.T) {
 	t.Parallel()
 	for lang, s := range lsp.Servers {
-		if _, ok := RecipeFor(s.Command); !ok {
+		if _, ok := Recipes[s.Command]; !ok {
 			t.Errorf("%s: no recipe for %s", lang, s.Command)
 		}
 	}

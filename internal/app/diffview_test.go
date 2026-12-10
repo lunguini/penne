@@ -591,7 +591,7 @@ func TestDiffFollowsAnOutsideCommit(t *testing.T) {
 	git("commit", "-q", "-am", "agent")
 	d.Advance(2 * time.Second)
 	d.Settle()
-	if cl := d.State().shownChanges(); cl == nil || cl.loading || len(cl.rows) != 0 {
+	if cl := d.State().shownChanges(); cl == nil || len(cl.rows) != 0 {
 		t.Fatalf("the Changes list after the commit: %+v\n%s", cl, frameText(d.Frame()))
 	}
 	clickText(t, d, "a.txt (changes)", 0, 160, flatte.MouseLeft, 1)

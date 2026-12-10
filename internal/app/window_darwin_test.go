@@ -215,7 +215,7 @@ func TestDesignReviewSnapshots(t *testing.T) {
 			s.focus.Select(int(PaneEditor))
 			// ⌘K M was just recorded for Language (Clear has ⌘K), and Save
 			// All waits for a second key after ⌘E.
-			s.settings.conflict = &shortcutConflict{id: mLanguage, other: mClearTerm,
+			s.settings.conflict = &shortcutConflict{other: mClearTerm,
 				mine: keyBinding{first: cmdKey('k'), then: char('m')}, theirs: keyBinding{first: cmdKey('k')}}
 			s.settings.recording = keyShortcutPrefix + mSaveAll
 			s.settings.recordWait = recordWait{chordWait: chordWait{on: true, first: cmdKey('e')}, key: keyShortcutPrefix + mSaveAll}
@@ -631,7 +631,7 @@ func TestDesignReviewSnapshots(t *testing.T) {
 			f.doc.SetCursor(buffer.Pos{Line: 5, Col: len(f.doc.Line(5))}, false)
 			cur := f.doc.Cursor()
 			s.completion = completion{open: true, path: f.path, pane: s.pane, seq: 1, start: buffer.Pos{Line: cur.Line, Col: cur.Col - 1}, asked: cur, prefix: "e"}
-			l, err := askSources(t.Context(), []completionSource{s.postfixSource(f.openFile)}, completionRequest{path: f.path, lang: f.lang, text: f.doc.Text(), pos: cur})
+			l, err := askSources(t.Context(), []completionSource{s.postfixSource(f.openFile)}, completionRequest{text: f.doc.Text(), pos: cur})
 			if err != nil || len(l.items) == 0 {
 				t.Fatalf("no postfix items: %v", err)
 			}
@@ -661,7 +661,7 @@ func TestDesignReviewSnapshots(t *testing.T) {
 			f.doc.Insert("se")
 			cur := f.doc.Cursor()
 			s.completion = completion{open: true, path: f.path, pane: s.pane, seq: 1, start: buffer.Pos{Line: cur.Line, Col: completionStart(f.path, f.doc.Text(), cur, f.decoration())}, asked: cur}
-			l, err := askSources(t.Context(), s.completionSources(f.openFile, cur), completionRequest{path: f.path, text: f.doc.Text(), pos: cur, manual: true})
+			l, err := askSources(t.Context(), s.completionSources(f.openFile, cur), completionRequest{text: f.doc.Text(), pos: cur, manual: true})
 			if err != nil {
 				t.Fatal(err)
 			}

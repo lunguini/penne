@@ -137,7 +137,7 @@ func TestAMissingServerIsDownloaded(t *testing.T) {
 	waitFor(t, d, "the downloaded server", func(s *State) bool { return len(s.servers.services) == 1 })
 	fake.WaitFor(t, "textDocument/didOpen", 1)
 	svc := s.servingService(s.currentFile().openFile)
-	if svc == nil || svc.managed == nil || !strings.HasPrefix(svc.server.Command, f.m.Dir) {
+	if svc == nil || svc.managed == nil || !strings.HasPrefix(svc.managed.Command, f.m.Dir) {
 		t.Fatalf("service = %+v", svc)
 	}
 	if !strings.Contains(s.notice, "gopls 1 installed") || strings.Contains(frameText(d.Frame()), "Installing") {

@@ -166,15 +166,6 @@ func (s *State) shortcutChordList(id string) []string {
 	return chords
 }
 
-// shortcutChords is command id's chords as text, "  " between them;
-// "Not bound" with none.
-func (s *State) shortcutChords(id string) string {
-	if chords := s.shortcutChordList(id); len(chords) > 0 {
-		return strings.Join(chords, "  ")
-	}
-	return unboundLabel
-}
-
 // shortcutKeys is command id's chords on their keycaps, or "Not bound"
 // dimmed.
 func (s *State) shortcutKeys(id string) layout.Node {
@@ -460,7 +451,7 @@ func (s *State) bindChord(id string, b keyBinding, from []string, fx flatte.Effe
 	s.setChords(id, append(chords, b.format()), fx)
 	st.conflict = nil
 	if other, theirs, ok := s.bindingOwner(b, id); ok {
-		st.conflict = &shortcutConflict{id: id, other: other, mine: b, theirs: theirs}
+		st.conflict = &shortcutConflict{other: other, mine: b, theirs: theirs}
 	}
 }
 

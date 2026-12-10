@@ -70,10 +70,10 @@ type searchAsk struct {
 
 // searchDone is how the last search ended.
 type searchDone struct {
-	ended              bool
-	truncated          bool
-	err                error
-	files, hits, skips int
+	ended       bool
+	truncated   bool
+	err         error
+	files, hits int
 }
 
 // searchRow is one row of results: a folder of Files (with several), a
@@ -224,7 +224,7 @@ func (s *State) searchArrived(sr *searchState, b search.Batch) {
 	}
 	if b.Done {
 		sr.running = false
-		sr.done.ended, sr.done.truncated, sr.done.err, sr.done.skips = true, b.Truncated, b.Err, b.Skipped
+		sr.done.ended, sr.done.truncated, sr.done.err = true, b.Truncated, b.Err
 	}
 	if sr.sel < 0 {
 		sr.sel = sr.nextHit(-1, 1)

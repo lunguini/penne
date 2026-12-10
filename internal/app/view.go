@@ -57,7 +57,6 @@ const (
 	trafficLightsW  = 78
 	separatorPoints = 1
 	paneGapPoints   = 6 // between panes, where there is no border
-	iconGapPoints   = 4
 )
 
 var (

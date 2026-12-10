@@ -52,7 +52,7 @@ func TestServerCompletionConvertsTheServersItems(t *testing.T) {
 	source, _ := s.serverCompletion(f)
 	line := f.doc.Line(3)
 	cursor := buffer.Pos{Line: 3, Col: len(line)}
-	list, err := source(context.Background(), completionRequest{path: f.path, lang: f.lang, text: f.doc.Text(), version: f.lspVersion, pos: cursor})
+	list, err := source(context.Background(), completionRequest{text: f.doc.Text(), version: f.lspVersion, pos: cursor})
 	if err != nil {
 		t.Fatal(err)
 	}

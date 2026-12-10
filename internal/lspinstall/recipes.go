@@ -82,12 +82,6 @@ func (r Recipe) Supported(platform string) bool {
 	return ok
 }
 
-// RecipeFor is the recipe of a server program (lsp.Server.Command).
-func RecipeFor(command string) (Recipe, bool) {
-	r, ok := Recipes[command]
-	return r, ok
-}
-
 // Names lists the recipes' names, sorted.
 func Names() []string {
 	names := make([]string, 0, len(Recipes))

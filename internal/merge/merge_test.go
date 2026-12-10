@@ -25,7 +25,7 @@ only theirs
 `
 	lines := strings.Split(strings.TrimSuffix(text, "\n"), "\n")
 	segs, ok := Parse(lines)
-	if !ok || len(segs) != 4 || Conflicts(segs) != 2 {
+	if !ok || len(segs) != 4 || conflicts(segs) != 2 {
 		t.Fatalf("segments %+v ok %v", segs, ok)
 	}
 	c := segs[1]
@@ -50,11 +50,22 @@ func TestParseHalfEdited(t *testing.T) {
 	t.Parallel()
 	lines := []string{"a", "<<<<<<< HEAD", "x", "b"} // no ======= or >>>>>>>
 	segs, ok := Parse(lines)
-	if ok || Conflicts(segs) != 0 || len(segs) != 1 || !slices.Equal(segs[0].Common, lines) {
+	if ok || conflicts(segs) != 0 || len(segs) != 1 || !slices.Equal(segs[0].Common, lines) {
 		t.Fatalf("%+v %v", segs, ok)
 	}
 	// Seven characters that are no marker (a longer run, no space) stay text.
-	if segs, ok := Parse([]string{"<<<<<<<<", "=======x"}); !ok || Conflicts(segs) != 0 {
+	if segs, ok := Parse([]string{"<<<<<<<<", "=======x"}); !ok || conflicts(segs) != 0 {
 		t.Fatalf("not markers: %+v", segs)
 	}
+}
+
+// conflicts is how many of segs are conflicts.
+func conflicts(segs []Segment) int {
+	n := 0
+	for _, s := range segs {
+		if s.Conflict {
+			n++
+		}
+	}
+	return n
 }

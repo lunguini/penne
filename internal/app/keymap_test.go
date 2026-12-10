@@ -412,7 +412,7 @@ func TestShortcutConflictButtonsStack(t *testing.T) {
 	t.Parallel()
 	s := testState(t, t.TempDir())
 	s.settings.group = "keyboard"
-	s.settings.conflict = &shortcutConflict{id: mLanguage, other: mClearTerm,
+	s.settings.conflict = &shortcutConflict{other: mClearTerm,
 		mine: keyBinding{first: cmdKey('k'), then: char('m')}, theirs: keyBinding{first: cmdKey('k')}}
 	m := layout.Metrics{Column: 8, Line: 16, Step: 8, DefaultPadding: true, ControlHeight: 28,
 		MeasureText: func(text string, _ layout.TextStyle, _ float64) (float64, float64) {

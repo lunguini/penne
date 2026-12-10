@@ -63,7 +63,6 @@ type changeList struct {
 	// against is the revision listed against instead of HEAD ("": the
 	// workspace's own changes): a branch compared with the current one.
 	against string
-	loading bool
 	loaded  bool // set holds a listing (kept while a refresh runs)
 	err     error
 	set     vcs.ChangeSet
@@ -153,7 +152,6 @@ func (s *State) openCompare(ref string, fx flatte.Effects[State]) {
 // loadChanges lists cl's files off the loop, keeping the old listing on
 // screen until the new one arrives.
 func (s *State) loadChanges(cl *changeList, fx flatte.Effects[State]) {
-	cl.loading = true
 	root, dir, key, against := s.root, cl.dir, cl.key(), cl.against
 	type listing struct {
 		set  vcs.ChangeSet
@@ -181,7 +179,7 @@ func (s *State) loadChanges(cl *changeList, fx flatte.Effects[State]) {
 			if s.root != root || s.changes[key] != cl {
 				return // the workspace changed, or the tab closed
 			}
-			cl.loading, cl.err = false, err
+			cl.err = err
 			if err == nil {
 				cl.set, cl.rows, cl.loaded = l.set, s.sessionRows(cl, l.set, l.rows), true
 				s.loadChangeSymbols(cl, fx)
@@ -326,7 +324,7 @@ func (s *State) changesKey(k flatte.KeyEvent, fx flatte.Effects[State]) bool {
 	}
 	cl.sel = sel
 	view, content := s.glideLines(idChangesView, idChangesContent)
-	cl.scroll.at = revealRow(cl.scroll.at, cl.lineOf(cl.sel), len(cl.lines()), view, content, s.line <= 0)
+	cl.scroll.at = revealRow(cl.scroll.at, cl.lineOf(cl.sel), cl.lineOf(len(cl.rows)), view, content, s.line <= 0)
 	return true
 }
 

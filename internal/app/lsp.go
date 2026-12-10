@@ -27,7 +27,6 @@ const tokensDelay = 250 * time.Millisecond
 // is first shown.
 type languageService struct {
 	key      serviceKey
-	server   lsp.Server
 	service  *lsp.Service
 	cancel   context.CancelFunc
 	noTokens bool                // it does not serve tokens for ranges: stop asking
@@ -127,7 +126,7 @@ func (s *State) languageServiceFor(key serviceKey, fx flatte.Effects[State]) *la
 	}
 	s.checkServerUpdates(fx)
 	ctx, cancel := context.WithCancel(fx.Ctx())
-	svc := &languageService{key: key, server: server, cancel: cancel, managed: managed, pending: pending}
+	svc := &languageService{key: key, cancel: cancel, managed: managed, pending: pending}
 	svc.service = lsp.NewService(server, key.root, s.deps.lspFactory)
 	s.servers.services[key] = svc
 	go svc.service.Run(ctx, s.languageEmit(svc, fx))

@@ -619,9 +619,6 @@ func (m *Manager) java(ctx context.Context) string {
 	return ""
 }
 
-// HasJava reports whether jdtls has a Java JavaFeature+ to run on.
-func (m *Manager) HasJava(ctx context.Context) bool { return m.java(ctx) != "" }
-
 // InstallJava downloads a Temurin JDK 25 into the folder, for jdtls.
 func (m *Manager) InstallJava(ctx context.Context, progress func(done, total int64)) error {
 	r, _ := m.recipe(javaRuntime.Name)

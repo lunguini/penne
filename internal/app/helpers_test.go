@@ -812,3 +812,12 @@ func capturesFx(app *flatte.App[State], fx *flatte.Effects[State]) {
 	init := app.Init
 	app.Init = func(s *State, e flatte.Effects[State]) { *fx = e; init(s, e) }
 }
+
+// shortcutChords is command id's chords as text, "  " between them;
+// "Not bound" with none.
+func (s *State) shortcutChords(id string) string {
+	if chords := s.shortcutChordList(id); len(chords) > 0 {
+		return strings.Join(chords, "  ")
+	}
+	return unboundLabel
+}

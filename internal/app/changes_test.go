@@ -27,7 +27,7 @@ func TestChangedFilesListsTheWorkspaceAndOpensEachDiff(t *testing.T) {
 	d.Settle()
 	s := d.State()
 	cl := s.shownChanges()
-	if cl == nil || cl.loading || cl.err != nil {
+	if cl == nil || !cl.loaded || cl.err != nil {
 		t.Fatalf("⌥⇧⌘D showed %q (%+v)", s.currentFile().path, cl)
 	}
 	text := frameText(d.Frame())

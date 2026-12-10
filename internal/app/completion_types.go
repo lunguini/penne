@@ -69,8 +69,6 @@ type completionInfo struct {
 // the cursor, and why (manual: ⌃Space; else typing, trigger the
 // character typed, 0 for a letter).
 type completionRequest struct {
-	path    string
-	lang    string
 	text    buffer.Text
 	version int32
 	pos     buffer.Pos

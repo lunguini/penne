@@ -163,7 +163,7 @@ type settingsState struct {
 // shortcutConflict is a chord recorded for id that other has too, until
 // the person chooses: remove it from other, or keep both.
 type shortcutConflict struct {
-	id, other    string
+	other        string
 	mine, theirs keyBinding
 }
 

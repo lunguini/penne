@@ -103,17 +103,6 @@ func conflictAt(lines []string, at int, label string) (Segment, int, bool) {
 	return Segment{}, 0, false
 }
 
-// Conflicts is how many of segs are conflicts.
-func Conflicts(segs []Segment) int {
-	n := 0
-	for _, s := range segs {
-		if s.Conflict {
-			n++
-		}
-	}
-	return n
-}
-
 // Markers is a conflict as git wrote it: its markers and sides.
 func (s Segment) Markers() []string {
 	if !s.Conflict {
