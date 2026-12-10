@@ -10,6 +10,8 @@ import (
 	"encoding/hex"
 	"errors"
 	"io"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -284,6 +286,53 @@ func TestACutDownloadLeavesNothing(t *testing.T) {
 	}
 	if left := leftovers(t, m, "srv"); len(left) != 0 {
 		t.Fatalf("left behind: %v", left)
+	}
+}
+
+// A download past MaxBytes stops there, its checksum unread, and
+// installs nothing.
+func TestAnOversizedDownloadStops(t *testing.T) {
+	t.Parallel()
+	body := srvArchive(t, "1")
+	r := archiveRecipe("1", body)
+	n := &fakeNet{bodies: map[string][]byte{r.Assets["darwin"].URL: body}}
+	m, _ := testManager(t, n, map[string]Recipe{"srv": r}, nil)
+	m.MaxBytes = int64(len(body) - 1)
+	if _, err := m.Install(context.Background(), "srv", nil); !errors.Is(err, ErrTooLarge) {
+		t.Fatalf("err = %v", err)
+	}
+	if left := leftovers(t, m, "srv"); len(left) != 0 {
+		t.Fatalf("left behind: %v", left)
+	}
+}
+
+// A server that stops sending mid-download fails it after the stall
+// time instead of hanging the install.
+func TestAStalledDownloadFails(t *testing.T) {
+	t.Parallel()
+	release := make(chan struct{})
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Length", "100")
+		_, _ = w.Write([]byte("partial"))
+		w.(http.Flusher).Flush()
+		<-release
+	}))
+	defer srv.Close()
+	defer close(release)
+	body, err := newHTTPGet(50*time.Millisecond)(context.Background(), srv.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer body.Close()
+	done := make(chan error, 1)
+	go func() { _, err := io.ReadAll(body); done <- err }()
+	select {
+	case err := <-done:
+		if err == nil {
+			t.Fatal("a stalled body read to its end")
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("the stalled download hangs")
 	}
 }
 

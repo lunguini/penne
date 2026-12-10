@@ -2,6 +2,7 @@ package lspinstall
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -9,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"os"
 	"os/exec"
@@ -54,6 +56,7 @@ var (
 	ErrNeedsJava   = fmt.Errorf("needs Java %d or newer", JavaFeature)
 	ErrUnsupported = errors.New("no build for this platform")
 	ErrUnknown     = errors.New("no such server")
+	ErrTooLarge    = errors.New("the download is larger than any server's")
 )
 
 // Manager installs servers into Dir, one folder per server
@@ -69,6 +72,7 @@ type Manager struct {
 	JavaHome func(ctx context.Context) string                             // a Java JavaFeature+ home on the machine ("": none)
 	Now      func() time.Time
 	Table    map[string]Recipe // the recipes, runtimes ("node", "jdk") included (nil: Recipes and Penne's runtimes)
+	MaxBytes int64             // the largest download (0: maxDownload)
 
 	mu    sync.Mutex
 	locks map[string]*sync.Mutex
@@ -77,7 +81,7 @@ type Manager struct {
 // NewManager is a Manager for dir that downloads over HTTPS and runs real
 // programs; find looks for programs (lsp.FindExecutable).
 func NewManager(dir string, find func(string) (string, bool)) *Manager {
-	return &Manager{Dir: dir, Platform: Platform(), Fetch: httpGet, Run: runCommand, Find: find, JavaHome: systemJavaHome, Now: time.Now}
+	return &Manager{Dir: dir, Platform: Platform(), Fetch: newHTTPGet(downloadStall), Run: runCommand, Find: find, JavaHome: systemJavaHome, Now: time.Now}
 }
 
 // DefaultDir is where Penne keeps the servers it installs: its folder
@@ -506,13 +510,19 @@ func (m *Manager) unpackAsset(ctx context.Context, a Asset, work, dest, name str
 	return fmt.Errorf("unknown format %q", a.Format)
 }
 
-// download writes a's bytes to file, hashing them as they come.
+// maxDownload is the largest download: the biggest server with its own
+// runtime (kotlin-lsp) is about 365 MB.
+const maxDownload = 1 << 30
+
+// download writes a's bytes to file, hashing them as they come; one past
+// MaxBytes stops there (ErrTooLarge).
 func (m *Manager) download(ctx context.Context, a Asset, file string, progress func(done, total int64)) error {
 	body, err := m.Fetch(ctx, a.URL)
 	if err != nil {
 		return err
 	}
 	defer body.Close()
+	limit := cmp.Or(m.MaxBytes, maxDownload)
 	out, err := os.Create(file)
 	if err != nil {
 		return err
@@ -526,7 +536,13 @@ func (m *Manager) download(ctx context.Context, a Asset, file string, progress f
 	if progress != nil {
 		w = &progressWriter{w: w, total: total, report: progress}
 	}
-	_, err = io.Copy(w, body)
+	if total > limit {
+		err = ErrTooLarge
+	} else if n, cerr := io.Copy(w, io.LimitReader(body, limit+1)); cerr != nil {
+		err = cerr
+	} else if n > limit {
+		err = ErrTooLarge
+	}
 	if cerr := out.Close(); err == nil {
 		err = cerr
 	}
@@ -669,21 +685,68 @@ func javaVersion(home string) int {
 	return 0
 }
 
-// httpGet is a GET whose body knows its length.
-func httpGet(ctx context.Context, url string) (io.ReadCloser, error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, http.NoBody)
-	if err != nil {
-		return nil, err
+// downloadStall is how long a download may go without a byte before it
+// fails: a whole-request timeout would cut a big download on a slow link.
+const downloadStall = time.Minute
+
+// newHTTPGet is a GET whose body knows its length, failing when the
+// server takes stall to answer or sends nothing for stall.
+func newHTTPGet(stall time.Duration) func(ctx context.Context, url string) (io.ReadCloser, error) {
+	client := &http.Client{Transport: &http.Transport{
+		Proxy:                 http.ProxyFromEnvironment,
+		DialContext:           (&net.Dialer{Timeout: stall}).DialContext,
+		TLSHandshakeTimeout:   stall,
+		ResponseHeaderTimeout: stall,
+		ForceAttemptHTTP2:     true,
+	}}
+	return func(ctx context.Context, url string) (io.ReadCloser, error) {
+		ctx, cancel := context.WithCancelCause(ctx)
+		req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, http.NoBody)
+		if err != nil {
+			cancel(nil)
+			return nil, err
+		}
+		resp, err := client.Do(req)
+		if err != nil {
+			cancel(nil)
+			return nil, err
+		}
+		if resp.StatusCode != http.StatusOK {
+			resp.Body.Close()
+			cancel(nil)
+			return nil, fmt.Errorf("%s: %s", url, resp.Status)
+		}
+		errStalled := fmt.Errorf("%s: nothing came for %v", url, stall)
+		timer := time.AfterFunc(stall, func() { cancel(errStalled) })
+		return sizedBody{ReadCloser: &stallBody{ReadCloser: resp.Body, timer: timer, stall: stall, ctx: ctx, cancel: cancel}, size: resp.ContentLength}, nil
 	}
-	resp, err := http.DefaultClient.Do(req)
-	if err != nil {
-		return nil, err
+}
+
+// stallBody is a response body whose request is cancelled when no byte
+// comes for stall.
+type stallBody struct {
+	io.ReadCloser
+	timer  *time.Timer
+	stall  time.Duration
+	ctx    context.Context
+	cancel context.CancelCauseFunc
+}
+
+func (b *stallBody) Read(p []byte) (int, error) {
+	n, err := b.ReadCloser.Read(p)
+	if n > 0 {
+		b.timer.Reset(b.stall)
 	}
-	if resp.StatusCode != http.StatusOK {
-		resp.Body.Close()
-		return nil, fmt.Errorf("%s: %s", url, resp.Status)
+	if err != nil && !errors.Is(err, io.EOF) && context.Cause(b.ctx) != nil {
+		err = context.Cause(b.ctx)
 	}
-	return sizedBody{resp.Body, resp.ContentLength}, nil
+	return n, err
+}
+
+func (b *stallBody) Close() error {
+	b.timer.Stop()
+	b.cancel(nil)
+	return b.ReadCloser.Close()
 }
 
 type sizedBody struct {
