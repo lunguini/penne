@@ -194,7 +194,7 @@ var commands = []command{
 	{id: mBlockComment, label: "Toggle Block Comment", keys: []string{"alt+cmd+/", "ctrl+alt+_"}, scope: inEditor},
 	{id: mBookmarkToggle, label: "Toggle Bookmark", keys: []string{"f3"}, scope: inEditor},
 	{id: mBookmarkMnemonic, label: "Toggle Mnemonic Bookmark…", keys: []string{"alt+f3"}, scope: inEditor},
-	{id: mShowBookmarks, label: "Show Bookmarks…", keys: []string{"cmd+f3", "ctrl+f3"}},
+	{id: mShowBookmarks, label: "Show Bookmarks…", keys: []string{"cmd+f3", "ctrl+alt+q"}},
 	{id: mGoToBookmark0, label: "Go to Bookmark 0", keys: []string{"ctrl+0"}, scope: inEditor},
 	{id: mGoToBookmark1, label: "Go to Bookmark 1", keys: []string{"ctrl+1"}, scope: inEditor},
 	{id: mGoToBookmark2, label: "Go to Bookmark 2", keys: []string{"ctrl+2"}, scope: inEditor},
@@ -338,6 +338,16 @@ var keyTable = func() map[string][]keyBinding {
 				panic("penne: preset " + p.id + " binds " + id + ", which is no command")
 			}
 		}
+		for id, chords := range p.terminal {
+			for _, k := range chords {
+				if _, err := parseBinding(k); err != nil {
+					panic("penne: preset " + p.id + ", terminal fallback " + id + ": " + err.Error())
+				}
+			}
+			if !slices.ContainsFunc(commands, func(c command) bool { return c.id == id }) {
+				panic("penne: preset " + p.id + " has a terminal fallback for " + id + ", which is no command")
+			}
+		}
 	}
 	return t
 }()
@@ -349,7 +359,11 @@ func (s *State) keys(id string) []flatte.KeyEvent {
 	if s.settings.keys == nil {
 		s.resolveKeys()
 	}
-	return s.settings.keys[id]
+	keys := s.settings.keys[id]
+	if s.line == 0 && len(s.settings.terminalKeys[id]) > 0 {
+		keys = append(slices.Clone(keys), s.settings.terminalKeys[id]...)
+	}
+	return keys
 }
 
 // bindings is every way to run command id, chords and sequences, in the
@@ -368,6 +382,7 @@ type preset struct {
 	id, label string
 	chords    map[string][]string
 	swap      bool
+	terminal  map[string][]string // extra fallbacks for the TUI, not the editor's keymap
 }
 
 // presets are the keymaps to choose from, in the Settings page's order.
@@ -394,10 +409,10 @@ var presets = []preset{
 		mOpenFolder:           {"cmd+alt+shift+o", "alt+o"},
 		mRecentFiles:          {"cmd+e", "alt+e"},
 		mRecentLocations:      {"cmd+shift+e", "alt+shift+e"},
-		mFindNext:             {"cmd+g", "alt+g"}, // ⌃G adds the next occurrence
+		mFindNext:             {"cmd+g"}, // ⌃G adds the next occurrence; F3 toggles a bookmark
 		mBookmarkToggle:       {"f3"},
 		mBookmarkMnemonic:     {"alt+f3"},
-		mShowBookmarks:        {"cmd+f3", "ctrl+f3"},
+		mShowBookmarks:        {"cmd+f3"},
 		mGoToBookmark0:        {"ctrl+0"},
 		mGoToBookmark1:        {"ctrl+1"},
 		mGoToBookmark2:        {"ctrl+2"},
@@ -425,7 +440,7 @@ var presets = []preset{
 		mOptimizeImports:      {"ctrl+alt+o"},
 		mParameterInfo:        {"cmd+p", "alt+p"},
 		mRename:               {"shift+f6"},
-		mSurround:             {"alt+cmd+t", "ctrl+alt+t"},
+		mSurround:             {"alt+cmd+t"},
 		mRefactorThis:         {"ctrl+t"},
 		mToggleAgents:         {"cmd+alt+shift+b", "ctrl+alt+a"}, // ⌥⌘B goes to the implementation
 		mFindUsages:           {"alt+f7", "ctrl+alt+f7"},
@@ -449,6 +464,10 @@ var presets = []preset{
 		mCommit:         {"cmd+k", "ctrl+alt+k"},
 		mPush:           {"cmd+shift+k", "alt+shift+u"},
 		mClearTerm:      {},
+	}, terminal: map[string][]string{
+		mFindNext:      {"ctrl+alt+g"}, // ⌃G adds an occurrence in the editor
+		mShowBookmarks: {"ctrl+alt+q"},
+		mSurround:      {"ctrl+alt+t"},
 	}},
 	// VS Code's macOS keymap: ⌘D adds the next occurrence, F1 is the
 	// palette too, ⌘K M picks the language, ⌘K ⌘S the shortcuts, ⌘K ⌘\
@@ -515,6 +534,7 @@ func (s *State) resolveKeys() {
 	p := presetOf(st.cfg.Keymap.Preset)
 	st.keys = make(map[string][]flatte.KeyEvent, len(commands))
 	st.bindings = make(map[string][]keyBinding, len(commands))
+	st.terminalKeys = make(map[string][]flatte.KeyEvent)
 	st.sequences = st.sequences[:0]
 	st.taps = st.taps[:0]
 	st.keyErr = ""
@@ -553,6 +573,24 @@ func (s *State) resolveKeys() {
 			} else {
 				st.keys[c.id] = append(st.keys[c.id], b.first)
 			}
+		}
+	}
+	for id, chords := range p.terminal {
+		if custom, ok := st.cfg.Keymap.Bindings[id]; ok && len(custom) == 0 {
+			continue // an explicit unbind stays unbound
+		}
+		if slices.ContainsFunc(st.bindings[id], func(b keyBinding) bool { return b.sendable() }) {
+			continue // the chosen binding already works in a terminal
+		}
+		for _, chord := range chords {
+			b, err := parseBinding(chord)
+			if err != nil || b.two() || !b.sendable() {
+				if st.keyErr == "" {
+					st.keyErr = id + ": terminal fallback " + chord
+				}
+				continue
+			}
+			st.terminalKeys[id] = append(st.terminalKeys[id], b.first)
 		}
 	}
 }
@@ -696,8 +734,8 @@ func (s *State) termChord(id string) string {
 }
 
 // surfaceKey is the binding of id that works here: in a window the menu's,
-// else the first; in a terminal, which cannot send ⌘ nor report a double
-// tap, the first without either, else the first that is no double tap.
+// else the first; in a terminal, a sendable binding or terminal-only
+// fallback, then the first that is not a double tap.
 func (s *State) surfaceKey(id string) (keyBinding, bool) {
 	bs := s.bindings(id)
 	if len(bs) == 0 {
@@ -711,6 +749,12 @@ func (s *State) surfaceKey(id string) (keyBinding, bool) {
 	}
 	for _, b := range bs {
 		if !b.usesCmd() && b.sendable() {
+			return b, true
+		}
+	}
+	for _, k := range s.settings.terminalKeys[id] {
+		b := keyBinding{first: k}
+		if b.sendable() {
 			return b, true
 		}
 	}

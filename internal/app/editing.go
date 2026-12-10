@@ -286,9 +286,15 @@ func (s *State) editorKey(k flatte.KeyEvent, fx flatte.Effects[State]) bool {
 			s.afterEdit(e, fx)
 		}
 	case k.Key == flatte.KeyCharacter && !primary(k):
-		if edit, wrapped := wrapSelectedPair(d, k.Rune); wrapped {
-			s.afterEdit(edit, fx)
+		if s.snippet == nil {
+			if edit, wrapped := wrapSelectedPair(d, k.Rune); wrapped {
+				s.afterEdit(edit, fx)
+			} else {
+				s.afterEdit(d.Insert(string(k.Rune)), fx)
+			}
 		} else {
+			// A snippet stop is a placeholder for typed input, even when
+			// that input is normally an auto-pair that wraps a selection.
 			s.afterEdit(d.Insert(string(k.Rune)), fx)
 		}
 	default:

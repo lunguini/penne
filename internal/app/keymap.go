@@ -495,6 +495,12 @@ func (s *State) bindingOwner(b keyBinding, except string) (string, keyBinding, b
 				return c.id, theirs, true
 			}
 		}
+		for _, k := range s.settings.terminalKeys[c.id] {
+			theirs := keyBinding{first: k}
+			if b.overlaps(theirs) {
+				return c.id, theirs, true
+			}
+		}
 	}
 	return "", keyBinding{}, false
 }

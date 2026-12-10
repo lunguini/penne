@@ -128,9 +128,11 @@ type settingsState struct {
 	defs                           []settingDef     // the settings as last drawn
 	// keys is every command's chords of one stroke as the keymap has them,
 	// and bindings its chords and sequences, both made by resolveKeys
-	// alone; keyErr the first chord the settings file wrote wrong ("" none).
-	keys     map[string][]flatte.KeyEvent
-	bindings map[string][]keyBinding
+	// alone. terminalKeys are extra terminal-only fallbacks, not part of
+	// an editor's keymap. keyErr is the first invalid chord in settings.
+	keys         map[string][]flatte.KeyEvent
+	bindings     map[string][]keyBinding
+	terminalKeys map[string][]flatte.KeyEvent
 	// sequences is every command's two-stroke bindings, in the registry's
 	// order (resolveKeys too): what a first stroke may begin.
 	sequences []commandSequence

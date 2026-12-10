@@ -212,6 +212,13 @@ func wrapSelectedPair(v *editor.View, typed rune) (editor.Edit, bool) {
 		return editor.Edit{}, false
 	}
 	text := v.Text()
+	if len(sels) == 1 {
+		from, to := sels[0].Range()
+		last := text.Lines() - 1
+		if from == (buffer.Pos{}) && to == (buffer.Pos{Line: last, Col: len(text.Line(last))}) {
+			return editor.Edit{}, false // Select All is normally replaced, not wrapped
+		}
+	}
 	replacements := make([]editor.Replacement, len(sels))
 	for i, sel := range sels {
 		from, to := sel.Range()

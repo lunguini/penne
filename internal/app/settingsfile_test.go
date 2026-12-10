@@ -152,7 +152,8 @@ func TestSettingsFileChangesApplyLive(t *testing.T) {
 	writeSettings(t, path, `{"editor": {"tabWidth": 8}}`)
 	d, _ := editing(t, "long.txt", settingsAt(path))
 	s := d.State()
-	writeSettings(t, path, `{"editor": {"tabWidth": 8, "softWrap": true}}`)
+	external := `{"editor": {"tabWidth": 8, "softWrap": true}}`
+	writeSettings(t, path, external)
 	tick(d)
 	if !s.settings.cfg.Editor.SoftWrap {
 		t.Fatal("an edit on disk did not apply")
@@ -162,6 +163,9 @@ func TestSettingsFileChangesApplyLive(t *testing.T) {
 	d.Resize(120, 50)
 	clickText(t, d, "Open settings", treeCols, 0, flatte.MouseLeft, 1)
 	d.Settle()
+	if got := readFile(t, "", path); got != external {
+		t.Fatalf("opening settings wrote to the file: %q", got)
+	}
 	if realPath(s.currentFile().path) != realPath(path) {
 		t.Fatalf("shown %q", s.currentFile().path)
 	}

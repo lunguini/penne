@@ -17,8 +17,8 @@ func bindingLabels(s *State, id string) []string {
 }
 
 // TestPresetsMatchTheirEditors pins the presets to IntelliJ IDEA's and VS
-// Code's own macOS keymaps for the commands Penne has (with the terminal's
-// fallbacks after the editors' chords).
+// Code's own macOS keymaps for the commands Penne has. Terminal-only
+// fallbacks are tested separately.
 func TestPresetsMatchTheirEditors(t *testing.T) {
 	t.Parallel()
 	s := testState(t, t.TempDir())
@@ -39,7 +39,21 @@ func TestPresetsMatchTheirEditors(t *testing.T) {
 		{"intellij", mNextMatch, []string{"⌃G"}},
 		{"intellij", mGoToDefinition, []string{"⌘B", "⌃⌥B"}},
 		{"intellij", mFindUsages, []string{"⌥F7", "⌃⌥F7"}},
-		{"intellij", mFindNext, []string{"⌘G", "F3"}},
+		{"intellij", mFindNext, []string{"⌘G"}},
+		{"intellij", mBookmarkToggle, []string{"F3"}},
+		{"intellij", mBookmarkMnemonic, []string{"⌥F3"}},
+		{"intellij", mShowBookmarks, []string{"⌘F3"}},
+		{"intellij", mGoToBookmark0, []string{"⌃0"}},
+		{"intellij", mGoToBookmark1, []string{"⌃1"}},
+		{"intellij", mGoToBookmark2, []string{"⌃2"}},
+		{"intellij", mGoToBookmark3, []string{"⌃3"}},
+		{"intellij", mGoToBookmark4, []string{"⌃4"}},
+		{"intellij", mGoToBookmark5, []string{"⌃5"}},
+		{"intellij", mGoToBookmark6, []string{"⌃6"}},
+		{"intellij", mGoToBookmark7, []string{"⌃7"}},
+		{"intellij", mGoToBookmark8, []string{"⌃8"}},
+		{"intellij", mGoToBookmark9, []string{"⌃9"}},
+		{"intellij", mSurround, []string{"⌥⌘T"}},
 		{"intellij", mCopyPath, []string{"⇧⌘C", "⌥⇧C"}},
 		{"intellij", mNextChange, []string{"⌃⌥⇧↓", "F7"}},
 		{"intellij", mPrevChange, []string{"⌃⌥⇧↑", "⇧F7"}},
@@ -142,6 +156,26 @@ func TestPresetsHaveNoClashes(t *testing.T) {
 				}
 			}
 		}
+		for _, a := range commands {
+			for _, fallback := range s.settings.terminalKeys[a.id] {
+				b := keyBinding{first: fallback}
+				for _, other := range commands {
+					if other.id == a.id {
+						continue
+					}
+					for _, binding := range s.bindings(other.id) {
+						if b.overlaps(binding) {
+							t.Errorf("preset %q: terminal fallback %s for %s overlaps %s %s", p.id, b.label(), a.id, other.id, binding.label())
+						}
+					}
+					for _, terminal := range s.settings.terminalKeys[other.id] {
+						if b.overlaps(keyBinding{first: terminal}) {
+							t.Errorf("preset %q: terminal fallbacks for %s and %s overlap at %s", p.id, a.id, other.id, b.label())
+						}
+					}
+				}
+			}
+		}
 	}
 }
 
@@ -156,9 +190,9 @@ func TestKeyboardShortcutsOpensTheKeymap(t *testing.T) {
 	}
 }
 
-// A terminal cannot send ⌘: in every keymap each command with a binding
-// has one a plain terminal can send (no ⌘, no Ctrl+Shift+key, Ctrl+` or Ctrl+Tab: it emits the plain control character), but Paste (the terminal pastes itself) and Clear (the
-// shell clears with ⌃L there).
+// A terminal cannot send ⌘: every bound command has a chord a plain
+// terminal can send (no ⌘, Ctrl+Shift+character, Ctrl+` or Ctrl+Tab). Paste
+// belongs to the terminal, and Clear uses the shell's ⌃L.
 func TestEveryBindingHasATerminalFallback(t *testing.T) {
 	t.Parallel()
 	s := testState(t, t.TempDir())
@@ -168,16 +202,54 @@ func TestEveryBindingHasATerminalFallback(t *testing.T) {
 		s.resolveKeys()
 		for _, c := range commands {
 			bs := s.bindings(c.id)
-			if len(bs) == 0 || exempt[c.id] || slices.ContainsFunc(bs, func(b keyBinding) bool { return b.sendable() }) {
+			fallback := s.settings.terminalKeys[c.id]
+			hasSendable := slices.ContainsFunc(bs, func(b keyBinding) bool { return b.sendable() })
+			hasTerminalFallback := slices.ContainsFunc(fallback, func(k flatte.KeyEvent) bool {
+				return keyBinding{first: k}.sendable()
+			})
+			if len(bs) == 0 || exempt[c.id] || hasSendable || hasTerminalFallback {
 				continue
 			}
-			t.Errorf("preset %q: %s has only %v", p.id, c.id, bindingLabels(s, c.id))
+			t.Errorf("preset %q: %s has only %v (terminal fallback %v)", p.id, c.id, bindingLabels(s, c.id), fallback)
 		}
 	}
 	s.settings.cfg.Keymap.Preset = ""
 	s.resolveKeys()
 	if got := s.termChord(mToggleFiles); got != "C-M-e" {
 		t.Errorf("the files' hint in a terminal is %q", got)
+	}
+}
+
+func TestIntelliJTerminalOnlyFallbacks(t *testing.T) {
+	t.Parallel()
+	d := launch(t, t.TempDir())
+	s := d.State()
+	s.line = 0
+	s.settings.cfg.Keymap.Preset = "intellij"
+	s.resolveKeys()
+	for _, tc := range []struct {
+		id, chord, label string
+		where            scope
+	}{
+		{mFindNext, "ctrl+alt+g", "C-M-g", anywhere},
+		{mShowBookmarks, "ctrl+alt+q", "C-M-q", anywhere},
+		{mSurround, "ctrl+alt+t", "C-M-t", inEditor},
+	} {
+		if got := s.termChord(tc.id); got != tc.label {
+			t.Errorf("%s terminal fallback %q, want %q", tc.id, got, tc.label)
+		}
+		fallback, err := parseChord(tc.chord)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := s.lookup(fallback, tc.where); got != tc.id {
+			t.Errorf("%s terminal fallback runs %q", tc.id, got)
+		}
+		s.line = 16
+		if s.is(fallback, tc.id) {
+			t.Errorf("%s terminal-only fallback is active in the IntelliJ editor", tc.id)
+		}
+		s.line = 0
 	}
 }
 
@@ -262,6 +334,7 @@ func TestTerminalOnlyChordsRunTheCommand(t *testing.T) {
 		"alt+shift+p": mCommandPalette, "alt+shift+o": mOpenFolder, "alt+shift+f": mFindInFiles,
 		"alt+shift+h": mReplaceInFiles, "f4": mTerminalFocus, "alt+-": mZoomOut,
 		"ctrl+pagedown": mNextTab, "ctrl+pageup": mPrevTab, `alt+\`: mSplitDown,
+		"ctrl+g": mFindNext, "ctrl+alt+q": mShowBookmarks, "ctrl+alt+t": mSurround,
 	} {
 		k, err := parseChord(chord)
 		if err != nil {
