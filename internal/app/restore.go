@@ -842,11 +842,7 @@ func (s *State) loadRestored(path string, fx flatte.Effects[State]) {
 				return // the workspace changed meanwhile
 			}
 			if err != nil {
-				delete(s.files, path)
-				if s.loadFailed == nil {
-					s.loadFailed = map[string]bool{}
-				}
-				s.loadFailed[path] = true
+				s.fileFailed(path)
 				if s.activePane().shownPath() == path && s.activePane().terminal() == nil {
 					s.setCurrentFile(&openFile{path: path, err: err})
 				}
@@ -860,12 +856,7 @@ func (s *State) loadRestored(path string, fx flatte.Effects[State]) {
 				f.doc = r.doc
 				s.appliedKept(f, kept)
 			}
-			s.files[path] = f
-			if current, _ := s.languageFor(path); current != f.lang {
-				s.setFileLanguage(f, current, fx)
-			}
-			s.restoreView(f)
-			s.ensureViewsForFile(f)
+			s.fileLoaded(f, fx)
 			if s.activePane().shownPath() == path && s.activePane().terminal() == nil {
 				s.setCurrentFile(f)
 			}

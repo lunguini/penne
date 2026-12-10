@@ -148,25 +148,12 @@ func (s *State) loadFile(path string, fx flatte.Effects[State]) {
 			if now := s.files[path]; now != nil && now.ready() && now.doc.Dirty() {
 				f, err = now, nil // restored meanwhile, unsaved edits and all
 			} else if err != nil {
-				delete(s.files, path) // retry on the next open
+				s.fileFailed(path) // retry on the next open
 				delete(s.jumps, path)
-				if s.loadFailed == nil {
-					s.loadFailed = map[string]bool{}
-				}
-				s.loadFailed[path] = true // and only then: loadPanes leaves it
-			} else {
-				if current, _ := s.languageFor(path); current != l.lang {
-					l.lang, l.colors = current, colorsFor(path, l.text, current)
-				}
-				s.files[path] = f
-				s.seedProblems(f)
-				s.ensureViewsForFile(f)
-				s.applyKept(f)
-				s.syncStructure(fx)
 			}
 			restoredView := false
 			if err == nil {
-				restoredView = s.restoreView(f)
+				restoredView = s.fileLoaded(f, fx)
 			}
 			if s.currentFile().path == path {
 				s.setCurrentFile(f)
@@ -179,6 +166,33 @@ func (s *State) loadFile(path string, fx flatte.Effects[State]) {
 				s.colorize(f, fx)
 			}
 		})
+}
+
+// fileLoaded is the one fold of a file just read, by hand or restored: it
+// goes in s.files in the language now chosen for it, with the linters'
+// problems, a view in every pane with its tab, any kept text and saved
+// view, and its structure. It reports whether a saved view went back.
+func (s *State) fileLoaded(f *openFile, fx flatte.Effects[State]) bool {
+	s.files[f.path] = f
+	if current, _ := s.languageFor(f.path); current != f.lang {
+		s.setFileLanguage(f, current, fx)
+	}
+	s.seedProblems(f)
+	s.ensureViewsForFile(f)
+	s.applyKept(f)
+	restored := s.restoreView(f)
+	s.syncStructure(fx)
+	return restored
+}
+
+// fileFailed forgets a file that did not load, so the next open retries;
+// loadPanes leaves it.
+func (s *State) fileFailed(path string) {
+	delete(s.files, path)
+	if s.loadFailed == nil {
+		s.loadFailed = map[string]bool{}
+	}
+	s.loadFailed[path] = true
 }
 
 // primary reports the platform's command modifier: ⌘ in a window, Ctrl in

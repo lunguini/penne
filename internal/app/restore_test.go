@@ -15,6 +15,7 @@ import (
 	"github.com/lunguini/flatte"
 	"github.com/lunguini/flatte/flatest"
 
+	"github.com/lunguini/penne/internal/lsp"
 	"github.com/lunguini/penne/internal/restore"
 	"github.com/lunguini/penne/internal/term"
 )
@@ -588,5 +589,30 @@ func TestClosingAKeptDraftThatCannotLoadAsksAndDropsIt(t *testing.T) {
 	d = launch(t, root, stateAt(dir))
 	if s := d.State(); s.tabIndex("a.txt") >= 0 || strings.Contains(s.notice, "a.txt") {
 		t.Fatalf("the discarded draft came back: tabs %q, notice %q", tabPaths(s), s.notice)
+	}
+}
+
+// TestRestoredFileGetsTheLintersProblems: a file restored from the session
+// shows what the linters found in it, as a file opened by hand does.
+func TestRestoredFileGetsTheLintersProblems(t *testing.T) {
+	t.Parallel()
+	root := restoreRoot(t, map[string]string{"a.txt": "one\ntwo\n"})
+	app := App(testState(t, root))
+	handle := app.Handle
+	app.Handle = func(s *State, ev flatte.Event, fx flatte.Effects[State]) {
+		if k, ok := ev.(flatte.KeyEvent); ok && k.Key == flatte.KeyF12 {
+			s.problems.elsewhere = map[string]map[string][]lsp.Diagnostic{"a.txt": {lintOrigin("x"): {{Range: lsp.Range{Start: lsp.Position{Line: 1}, End: lsp.Position{Line: 1, Character: 3}}, Message: "found"}}}}
+			s.loadRestored("a.txt", fx)
+			return
+		}
+		handle(s, ev, fx)
+	}
+	d := flatest.Start(app, 160)
+	t.Cleanup(d.Close)
+	d.Settle()
+	d.Send(key(flatte.KeyF12))
+	waitFor(t, d, "a.txt loaded", func(s *State) bool { f := s.files["a.txt"]; return f != nil && f.ready() })
+	if _, ok := d.State().files["a.txt"].diagnostics.at(1, 0); !ok {
+		t.Fatalf("the restored file lacks the linter's problem: %+v", d.State().files["a.txt"].diagnostics.items)
 	}
 }

@@ -1,0 +1,14 @@
+id: one-file-load-fold
+language: go
+severity: error
+message: A file that did not load goes through fileFailed, one that did through fileLoaded (internal/app/editing.go); never mark it by hand.
+note: loadRestored copied loadFile's fold and lost the linters' problems (2026-12-10).
+rule:
+  any:
+    - pattern: s.loadFailed[$P] = true
+    - pattern: s.seedProblems($F)
+files:
+  - internal/app/*.go
+ignores:
+  - internal/app/editing.go
+  - internal/app/*_test.go
