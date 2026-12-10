@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 )
 
 //go:embed shell
@@ -61,16 +62,33 @@ func Integrate(dir string, argv, env []string, lookup func(string) (string, bool
 	}
 }
 
+// shellFileNames are the embedded scripts and where under the folder
+// each goes.
+var shellFileNames = map[string]string{
+	"shell/penne.zsh":  "zsh/penne.zsh",
+	"shell/zshenv":     "zsh/.zshenv",
+	"shell/penne.bash": "penne.bash",
+	"shell/penne.fish": "penne.fish",
+}
+
+// shellFilesWritten are the folders this process has written the scripts
+// in: a terminal started later only checks they are still there, instead
+// of reading each to compare.
+var shellFilesWritten = struct {
+	sync.Mutex
+	dirs map[string]bool
+}{dirs: map[string]bool{}}
+
 // writeShellFiles writes the scripts under dir, each only when it differs
-// (a running shell may be reading one).
+// (a running shell may be reading one), through a temporary file of its
+// own (another Penne may write them at the same time).
 func writeShellFiles(dir string) error {
-	files := map[string]string{
-		"shell/penne.zsh":  "zsh/penne.zsh",
-		"shell/zshenv":     "zsh/.zshenv",
-		"shell/penne.bash": "penne.bash",
-		"shell/penne.fish": "penne.fish",
+	shellFilesWritten.Lock()
+	defer shellFilesWritten.Unlock()
+	if shellFilesWritten.dirs[dir] && shellFilesThere(dir) {
+		return nil
 	}
-	for from, to := range files {
+	for from, to := range shellFileNames {
 		data, err := shellFiles.ReadFile(from)
 		if err != nil {
 			return err
@@ -82,15 +100,44 @@ func writeShellFiles(dir string) error {
 		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 			return err
 		}
-		tmp := path + ".tmp"
-		if err := os.WriteFile(tmp, data, 0o600); err != nil {
-			return err
-		}
-		if err := os.Rename(tmp, path); err != nil {
+		if err := replaceFile(path, data); err != nil {
 			return err
 		}
 	}
+	shellFilesWritten.dirs[dir] = true
 	return nil
+}
+
+// shellFilesThere reports every script still under dir.
+func shellFilesThere(dir string) bool {
+	for _, to := range shellFileNames {
+		if _, err := os.Stat(filepath.Join(dir, to)); err != nil {
+			return false
+		}
+	}
+	return true
+}
+
+// replaceFile makes path hold data through a temporary file beside it.
+func replaceFile(path string, data []byte) error {
+	f, err := os.CreateTemp(filepath.Dir(path), filepath.Base(path)+".tmp*")
+	if err != nil {
+		return err
+	}
+	_, err = f.Write(data)
+	if cerr := f.Close(); err == nil {
+		err = cerr
+	}
+	if err == nil {
+		err = os.Chmod(f.Name(), 0o600)
+	}
+	if err == nil {
+		err = os.Rename(f.Name(), path)
+	}
+	if err != nil {
+		_ = os.Remove(f.Name())
+	}
+	return err
 }
 
 // fishQuote is s as one fish word.

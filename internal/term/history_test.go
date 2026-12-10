@@ -53,3 +53,26 @@ func TestSeedCopiesTheGlobalHistoryOnce(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// A global history that is a link (kept in a dotfiles folder) seeds a
+// file of the terminal's own: its commands never reach the global one.
+func TestSeedFollowsALinkedGlobalHistory(t *testing.T) {
+	dir := t.TempDir()
+	real := filepath.Join(dir, "dotfiles", "zsh_history")
+	os.MkdirAll(filepath.Dir(real), 0o700)
+	os.WriteFile(real, []byte("ls\n"), 0o600)
+	h := Hist{File: filepath.Join(dir, "mine"), Global: filepath.Join(dir, "global")}
+	if err := os.Symlink(real, h.Global); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.Seed(); err != nil {
+		t.Fatal(err)
+	}
+	fi, err := os.Lstat(h.File)
+	if err != nil || !fi.Mode().IsRegular() || fi.Mode().Perm() != 0o600 {
+		t.Fatalf("seeded %v %v", fi, err)
+	}
+	if b, _ := os.ReadFile(h.File); string(b) != "ls\n" {
+		t.Fatalf("seeded %q", b)
+	}
+}

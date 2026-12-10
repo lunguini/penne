@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/lunguini/penne/internal/testwait"
@@ -51,6 +52,38 @@ func TestIntegrateStartsEachShellWithItsScripts(t *testing.T) {
 		if ok || err != nil || !slices.Equal(got, argv) || !slices.Equal(env, base) {
 			t.Errorf("%q changed: %q %q %v %v", argv, got, env, ok, err)
 		}
+	}
+}
+
+// Two Penne windows (or instances) starting shells at once both write the
+// scripts without tripping on each other; once written, a missing one is
+// written again.
+func TestShellFilesWrittenAtOnceAndAgainWhenGone(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	var wg sync.WaitGroup
+	errs := make([]error, 8)
+	for i := range errs {
+		wg.Go(func() { errs[i] = writeShellFiles(dir) })
+	}
+	wg.Wait()
+	for _, err := range errs {
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	gone := filepath.Join(dir, "penne.bash")
+	if err := os.Remove(gone); err != nil {
+		t.Fatal(err)
+	}
+	if err := writeShellFiles(dir); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(gone); err != nil {
+		t.Fatal("a removed script is not written again")
+	}
+	if left, _ := filepath.Glob(filepath.Join(dir, "*.tmp*")); len(left) != 0 {
+		t.Fatalf("left behind %v", left)
 	}
 }
 

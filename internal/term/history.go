@@ -2,9 +2,11 @@ package term
 
 import (
 	"errors"
+	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 )
 
@@ -48,20 +50,57 @@ func History(shell, name, dir string) (h Hist, ok bool) {
 // terminal still finds the user's commands; an existing history is left
 // alone.
 func (h Hist) Seed() error {
-	if _, err := os.Stat(h.File); err == nil {
+	if h.Seeded() {
 		return nil
 	}
-	data, err := os.ReadFile(h.Global)
-	if errors.Is(err, fs.ErrNotExist) {
+	if _, err := os.Stat(h.Global); errors.Is(err, fs.ErrNotExist) {
 		return nil
-	}
-	if err != nil {
-		return err
 	}
 	if err := os.MkdirAll(filepath.Dir(h.File), 0o700); err != nil {
 		return err
 	}
-	return os.WriteFile(h.File, data, 0o600)
+	tmp := filepath.Join(filepath.Dir(h.File), "."+filepath.Base(h.File)+".seed"+strconv.Itoa(os.Getpid()))
+	_ = os.Remove(tmp) // left by a crash
+	// A copy-on-write clone where the file system has one (APFS): a global
+	// history can be tens of MB, and a terminal starts on the loop.
+	err := cloneFile(h.Global, tmp)
+	if err != nil {
+		err = copyFile(h.Global, tmp)
+	}
+	if err == nil {
+		err = os.Chmod(tmp, 0o600)
+	}
+	if err == nil {
+		err = os.Rename(tmp, h.File)
+	}
+	if err != nil {
+		_ = os.Remove(tmp)
+	}
+	return err
+}
+
+// copyFile copies src to a new file dst, streamed.
+func copyFile(src, dst string) error {
+	in, err := os.Open(src)
+	if err != nil {
+		return err
+	}
+	defer in.Close()
+	out, err := os.OpenFile(dst, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	if err != nil {
+		return err
+	}
+	_, err = io.Copy(out, in)
+	if cerr := out.Close(); err == nil {
+		err = cerr
+	}
+	return err
+}
+
+// Seeded reports the history started: Seed has nothing to do.
+func (h Hist) Seeded() bool {
+	_, err := os.Stat(h.File)
+	return err == nil
 }
 
 // Remove deletes the history (its terminal was closed).
