@@ -28,7 +28,7 @@ func TestFindTogglesAreToggleButtons(t *testing.T) {
 	for _, op := range sc.Ops {
 		switch op := op.(type) {
 		case layout.BoxOp:
-			selected[op.ID] = op.Box.Selected
+			selected[op.ID] = op.Box.Fill == layout.FillInset // on: pressed in
 		case layout.ControlOp:
 			controls[op.ID] = op
 		}
@@ -46,7 +46,7 @@ func TestFindTogglesAreToggleButtons(t *testing.T) {
 			t.Errorf("%s is %vx%v, want a 28pt square", id, r.W, r.H)
 		}
 		if selected[id] != want.on {
-			t.Errorf("%s selected %v, want %v", id, selected[id], want.on)
+			t.Errorf("%s inset %v, want %v", id, selected[id], want.on)
 		}
 		if c := controls[id]; c.Focused != want.focused || !c.Plain {
 			t.Errorf("%s control %+v, want focused %v", id, c, want.focused)
