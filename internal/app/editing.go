@@ -17,11 +17,27 @@ import (
 	"github.com/lunguini/penne/internal/workspace"
 )
 
-// openFile is one file loaded into the editor. Open files stay in
-// State.files while the app runs, so switching files never loses edits.
+// openFile is one file loaded into the editor, as one window has it: its
+// name there (path), whose file it is, and the document. Open files stay in
+// State.files while the window is open, so switching files never loses
+// edits. The document (fileDoc) is the file's for every window: a file open
+// in two windows is one text, one undo history, one save state (shareddocs.go).
 type openFile struct {
-	move      *pathOp // the barrier between its saves and a rename or delete
-	path      string  // "" for the empty placeholder (nothing open)
+	*fileDoc
+	move   *pathOp    // the barrier between its saves and a rename or delete
+	path   string     // "" for the empty placeholder (nothing open)
+	origin vcs.Origin // set for a file that is not the workspace's own
+	asked  place      // the position it was last opened at
+
+	// closeAfterSave: "Save" was chosen when closing its tab in the pane
+	// of this view ID (0: none); the tab closes once the save lands, if
+	// that pane is still the active one.
+	closeAfterSave int
+}
+
+// fileDoc is an open file's document and what is known of it: one per
+// file on disk, whichever windows have it open.
+type fileDoc struct {
 	doc       editor.Doc
 	newFinal  bool           // give a recovered buffer without a disk file a final newline
 	colors    *syntax.Colors // highlighting, per chunk; nil for plain text
@@ -31,20 +47,14 @@ type openFile struct {
 	structure structureCache
 	err       error // load error
 	loading   bool
-	origin    vcs.Origin // set for a file that is not the workspace's own
 
 	ver    workspace.Version    // what the buffer was read from or saved as
 	target workspace.FileTarget // where the path resolved when opened
 	disk   *diskChange          // the file on disk is another version now
-	asked  place                // the position it was last opened at
 
 	saving     bool
 	formatting bool // being formatted for a save (formatsave.go)
 	saveErr    error
-	// closeAfterSave: "Save" was chosen when closing its tab in the pane
-	// of this view ID (0: none); the tab closes once the save lands, if
-	// that pane is still the active one.
-	closeAfterSave int
 
 	// The language server's view of the file (lsp.go): the version it was
 	// last told and what it said about the text: diagnostics and semantic
@@ -59,6 +69,24 @@ type openFile struct {
 	// large: the text is past a limit of large-file mode (largefile.go);
 	// largeOn: its features were turned on anyway.
 	large, largeOn bool
+}
+
+// fileAt is path as a window opens it, with a document of its own until
+// it loads: loading (or a page, or "" for nothing open).
+func fileAt(path string) *openFile { return &openFile{fileDoc: &fileDoc{}, path: path} }
+
+// loadingFile is path while it loads.
+func loadingFile(path string) *openFile {
+	f := fileAt(path)
+	f.loading = true
+	return f
+}
+
+// failedFile is path that did not load.
+func failedFile(path string, err error) *openFile {
+	f := fileAt(path)
+	f.err = err
+	return f
 }
 
 // ready reports a file that loaded and can be edited (false for no file:
@@ -103,7 +131,7 @@ func loadFile(ctx context.Context, root, path, lang string) (loaded, error) {
 }
 
 func (l loaded) openFile(path string, err error, tabs editor.Tabs) *openFile {
-	o := &openFile{path: path, err: err}
+	o := failedFile(path, err)
 	if err != nil {
 		return o
 	}
@@ -123,7 +151,7 @@ func (s *State) open(path string, fx flatte.Effects[State]) {
 	}
 	s.focus.Select(int(PaneEditor))
 	if isPage(path) { // Settings or a diff, not a file
-		s.setCurrentFile(&openFile{path: path})
+		s.setCurrentFile(fileAt(path))
 		return
 	}
 	s.remember(path)
@@ -131,7 +159,7 @@ func (s *State) open(path string, fx flatte.Effects[State]) {
 		s.setCurrentFile(f)
 		return
 	}
-	f := &openFile{path: path, loading: true}
+	f := loadingFile(path)
 	s.setCurrentFile(f)
 	delete(s.loadFailed, path)
 	s.loadFile(path, fx)
@@ -177,11 +205,21 @@ func (s *State) loadFile(path string, fx flatte.Effects[State]) {
 		})
 }
 
-// fileLoaded is the one fold of a file just read, by hand or restored: it
+// fileLoaded is the one fold of a file just read, by hand or restored
+// (another window's document for it, when one has it open: shareddocs.go): it
 // goes in s.files in the language now chosen for it, with the linters'
 // problems, a view in every pane with its tab, any kept text and saved
 // view, and its structure. It reports whether a saved view went back.
 func (s *State) fileLoaded(f *openFile, fx flatte.Effects[State]) bool {
+	if s.adoptShared(f) { // open in another window: its document, edits and all
+		delete(s.restore.unsaved, f.path)
+		s.files[f.path] = f
+		s.seedProblems(f)
+		s.ensureViewsForFile(f)
+		restored := s.restoreView(f)
+		s.syncStructure(fx)
+		return restored
+	}
 	s.files[f.path] = f
 	if current, _ := s.languageFor(f.path); current != f.lang {
 		s.setFileLanguage(f, current, fx)

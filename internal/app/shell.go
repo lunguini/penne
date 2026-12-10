@@ -25,6 +25,7 @@ type Shell struct {
 	order   []string // window IDs, as they opened
 	key     string   // the window with the keyboard (WindowFocused)
 	next    int      // the next window's number
+	spaces  int      // view ID ranges handed out (State.viewBase)
 	fx      flatte.Effects[Shell]
 	// quitting: a quit is asking each window in turn; done are the windows
 	// that agreed.
@@ -35,6 +36,7 @@ type Shell struct {
 	openAtQuit []string
 	// appearance is the host's light or dark, for windows that open later.
 	appearance flatte.Appearance
+	hub        *hub   // what the windows share (shared.go)
 	deps       deps   // a new window's (the first window's, so tests stay off real files)
 	version    string // for issue reports
 }
@@ -45,6 +47,7 @@ type shellWindow struct {
 	s       *State
 	fx      flatte.Effects[State]
 	tabWith string // the window it opened as a tab of
+	started bool   // Init ran: it has its Effects
 	w, h    int    // its size in cells as it opens
 }
 
@@ -61,7 +64,7 @@ const idFrame = "frame"
 
 // NewShell returns the shell with first as its main window.
 func NewShell(first *State) *Shell {
-	sh := &Shell{windows: map[string]*shellWindow{}, deps: first.deps, version: first.version}
+	sh := &Shell{windows: map[string]*shellWindow{}, deps: first.deps, version: first.version, hub: first.shared()}
 	sh.add("", first, "", 0, 0)
 	return sh
 }
@@ -92,7 +95,11 @@ func ShellApp(sh *Shell) flatte.App[Shell] {
 
 // add makes s window id; Init starts it once the shell runs.
 func (sh *Shell) add(id string, s *State, tabWith string, w, h int) *shellWindow {
-	s.shell = sh
+	s.shell, s.hub = sh, sh.hub
+	if len(sh.windows) > 0 || sh.spaces > 0 {
+		sh.spaces++
+		s.moveViews(sh.spaces * viewSpan)
+	}
 	win := &shellWindow{id: id, s: s, tabWith: tabWith, w: w, h: h}
 	sh.windows[id] = win
 	sh.order = append(sh.order, id)
@@ -108,6 +115,7 @@ func (sh *Shell) start(w *shellWindow) {
 		}
 		return nil // closed: its work's results are dropped
 	})
+	w.started = true
 	Init(s, w.fx)
 	if sh.appearance != flatte.AppearanceUnknown { // the host told the windows open then
 		Handle(s, flatte.AppearanceEvent{Appearance: sh.appearance}, w.fx)
@@ -116,6 +124,7 @@ func (sh *Shell) start(w *shellWindow) {
 
 func shellInit(sh *Shell, fx flatte.Effects[Shell]) {
 	sh.fx = fx
+	sh.hostShell(sh.hub, fx)
 	for _, id := range slices.Clone(sh.order) {
 		sh.start(sh.windows[id])
 	}
@@ -206,6 +215,7 @@ func shellMenus(sh *Shell) []flatte.Menu {
 // what names its window goes there, the rest (keys, menus, pastes) to the
 // key window.
 func shellHandle(sh *Shell, ev flatte.Event, fx flatte.Effects[Shell]) {
+	defer sh.hub.followShared() // windows showing a document edited in another follow it
 	switch e := ev.(type) {
 	case flatte.WindowEvent:
 		sh.window(e)
@@ -363,6 +373,7 @@ func (sh *Shell) stayed() {
 // them for when the workspace opens again), its servers stop and its work
 // is dropped.
 func (sh *Shell) close(w *shellWindow) {
+	w.s.leaveShared()
 	w.s.closeAllTerminals()
 	w.s.cancelLanguageServers()
 	w.fx.Stop()

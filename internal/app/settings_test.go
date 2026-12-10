@@ -492,7 +492,7 @@ func TestTheSettingsGroupListResizes(t *testing.T) {
 func TestSettingsGroupsFitTheFrameTheyAreDrawnIn(t *testing.T) {
 	t.Parallel()
 	s := testState(t, t.TempDir())
-	s.setCurrentFile(&openFile{path: settingsTab})
+	s.setCurrentFile(fileAt(settingsTab))
 	for _, c := range []struct {
 		width   int
 		compact bool
@@ -509,7 +509,7 @@ func TestSettingsGroupsFitTheFrameTheyAreDrawnIn(t *testing.T) {
 func TestSettingsFormFitsTheCurrentWidth(t *testing.T) {
 	t.Parallel()
 	s := testState(t, t.TempDir())
-	s.setCurrentFile(&openFile{path: settingsTab})
+	s.setCurrentFile(fileAt(settingsTab))
 	// Simulate a wide previous frame followed by a narrow current one. The
 	// form must take its branch from the width it is composed into now.
 	s.rects = map[string]layout.Rect{idSettingsView: {W: 200}}

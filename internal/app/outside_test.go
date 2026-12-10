@@ -79,7 +79,8 @@ func TestWorktreeFileSaysItsBranch(t *testing.T) {
 			t.Errorf("%s: %+v", p, o)
 		}
 		s := testState(t, root)
-		s.files[p] = &openFile{path: p, origin: o}
+		s.files[p] = fileAt(p)
+		s.files[p].origin = o
 		if got, want := s.tabName(p), "a.txt · "+filepath.Base(root)+" ⎇ "+branch; got != want {
 			t.Errorf("tab %q, want %q", got, want)
 		}

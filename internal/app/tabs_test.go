@@ -239,7 +239,7 @@ func TestTheFolderTakesWhatTheTabsLeave(t *testing.T) {
 	t.Parallel()
 	s := testState(t, t.TempDir())
 	dir := "some/long/folder"
-	s.setCurrentFile(&openFile{path: dir + "/a.go"})
+	s.setCurrentFile(fileAt(dir + "/a.go"))
 	s.setActiveTabs([]paneTab{{path: dir + "/a.go"}, {path: dir + "/b.go"}})
 	if c := layout.Compose(s.tabStrip(true), 80, 1); strings.Contains(c.Frame, "some") {
 		t.Errorf("a window's strip has the folder (the status bar has it): %q", c.Frame)

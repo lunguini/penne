@@ -233,7 +233,7 @@ func (s *State) requestSwitchTo(t switchTarget, fx flatte.Effects[State]) {
 		s.confirmStopBusy(t, len(busy), fx)
 		return
 	}
-	dirty := s.dirtyFiles()
+	dirty := s.unsavedHere()
 	if kept := s.keepState(); len(dirty) == 0 || kept { // unsaved edits come back when it reopens
 		s.switchTo(t, fx)
 		return
@@ -257,7 +257,7 @@ func (s *State) requestSwitchTo(t switchTarget, fx flatte.Effects[State]) {
 			s.notice = "Unsaved changes — save them (" + s.chord(mSave) + ") before opening another folder."
 		case button == quitSaveAll:
 			s.switchAfterSave = &t
-			for _, f := range s.dirtyFiles() {
+			for _, f := range s.unsavedHere() {
 				s.saveFile(f, fx)
 			}
 			s.continueAfterSave(fx)
@@ -303,7 +303,7 @@ func (s *State) switchTo(t switchTarget, fx flatte.Effects[State]) {
 	s.diffs = map[string]*diffView{}
 	s.changes = map[string]*changeList{}
 	s.treeEdit, s.fileOp, s.emptyDirs = nil, nil, nil
-	s.panes, s.pane, s.lastEditorView, s.lastEditorPath = []paneState{{viewID: 1, shown: -1}}, 0, 1, ""
+	s.panes, s.pane, s.lastEditorView, s.lastEditorPath = []paneState{{viewID: s.viewBase + 1, shown: -1}}, 0, s.viewBase+1, ""
 	s.splits = leafBox(0)
 	if len(s.terms.list) > 0 {
 		p := s.ensureTerminalLeaf()
@@ -317,7 +317,7 @@ func (s *State) switchTo(t switchTarget, fx flatte.Effects[State]) {
 		s.terms.open = false
 	}
 	s.setActiveTabs(nil)
-	s.setCurrentFile(&openFile{})
+	s.setCurrentFile(fileAt(""))
 	s.folders = nil
 	s.recent, s.jumps = nil, nil
 	s.bookmarks = nil

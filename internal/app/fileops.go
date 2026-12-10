@@ -704,7 +704,7 @@ func (s *State) renameTreePaths(from, to, root, movedFrom, movedTo string, fx fl
 	for path, f := range s.files {
 		next := remap(path)
 		if next != path && f.loading {
-			loaded := &openFile{path: next, loading: true}
+			loaded := loadingFile(next)
 			files[next] = loaded
 			if s.showsFile(f) {
 				s.setCurrentFile(loaded)

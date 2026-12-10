@@ -52,7 +52,7 @@ func TestAddFolderBrowsesAnotherProject(t *testing.T) {
 	if got := s.trail(lib + "/deep/in/theme.txt"); got != filepath.Base(lib)+"/deep/in" {
 		t.Errorf("breadcrumb %q", got)
 	}
-	s.files["/x/y"] = &openFile{path: "/x/y"}
+	s.files["/x/y"] = fileAt("/x/y")
 	if got := s.trail("/x/y"); got != "/x" {
 		t.Errorf("breadcrumb of a file in no project %q", got)
 	}

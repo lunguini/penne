@@ -103,7 +103,13 @@ func (s *State) dropFile(path string, fx flatte.Effects[State]) {
 		s.dropMerge(path)
 		return
 	}
-	if f, ok := s.files[path]; ok && f.ready() && f.doc.Dirty() || s.tabbed(path) {
+	if s.tabbed(path) {
+		return
+	}
+	f, ok := s.files[path]
+	if ok && s.openElsewhere(f) { // another window keeps the document, edits and all
+		s.releaseViews(f.fileDoc)
+	} else if ok && f.ready() && f.doc.Dirty() {
 		return
 	}
 	delete(s.files, path)
@@ -133,7 +139,7 @@ func (s *State) requestCloseTab(i int, fx flatte.Effects[State]) {
 		s.requestDropKept(path, fx)
 		return
 	}
-	if !ok || !f.ready() || !f.doc.Dirty() {
+	if !ok || !f.ready() || !f.doc.Dirty() || s.openElsewhere(f) {
 		s.closeTab(path, fx)
 		return
 	}
@@ -199,7 +205,7 @@ func (s *State) closeTab(path string, fx flatte.Effects[State]) {
 		return
 	}
 	if len(s.activeTabs()) == 0 {
-		s.setCurrentFile(&openFile{})
+		s.setCurrentFile(fileAt(""))
 		s.closeFind()
 		s.closeActivePane() // a split pane goes with its last tab
 		return
@@ -209,7 +215,7 @@ func (s *State) closeTab(path string, fx flatte.Effects[State]) {
 		// Only terminals are left, hidden: the pane keeps them for when
 		// they show again and leaves the view.
 		p.hidden = p.tabs[i].terminal
-		s.setCurrentFile(&openFile{})
+		s.setCurrentFile(fileAt(""))
 		s.closeFind()
 		s.leaveHiddenPane()
 		return

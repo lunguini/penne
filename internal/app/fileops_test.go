@@ -111,7 +111,7 @@ func TestTreeDuplicateSkipsAnOpenPathWithoutADiskFile(t *testing.T) {
 	root := restoreRoot(t, map[string]string{"report.txt": "report\n"})
 	d := launch(t, root)
 	s := d.State()
-	s.files["report copy.txt"] = &openFile{path: "report copy.txt", loading: true}
+	s.files["report copy.txt"] = loadingFile("report copy.txt")
 	s.setActiveTabs(append(s.activeTabs(), paneTab{path: "report copy.txt"}))
 	pick(t, d, treeRowPrefix+"report.txt", "Duplicate")
 	if _, err := os.Stat(filepath.Join(root, "report copy.txt")); !os.IsNotExist(err) {

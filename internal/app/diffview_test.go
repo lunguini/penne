@@ -85,11 +85,12 @@ func TestLargeDiffFollowsLatestBufferOffLoop(t *testing.T) {
 	const path = "a.txt"
 	s := testState(t, t.TempDir())
 	old := strings.Split(numbered(10_000, nil), "\n")
-	f := &openFile{path: path, doc: editor.New(buffer.New(old))}
+	f := fileAt(path)
+	f.doc = editor.New(buffer.New(old))
 	s.files[path] = f
 	dv := &diffView{path: path, rev: "HEAD", base: vcs.Base{Lines: old}}
 	s.diffs[path] = dv
-	s.setCurrentFile(&openFile{path: diffTab(path)})
+	s.setCurrentFile(fileAt(diffTab(path)))
 	d := flatest.Start(flatte.App[State]{
 		State: s,
 		Handle: func(s *State, ev flatte.Event, fx flatte.Effects[State]) {

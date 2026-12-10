@@ -14,7 +14,7 @@ import (
 func TestSettingsChoicePopupMouseAndKeyboard(t *testing.T) {
 	t.Parallel()
 	s := testState(t, t.TempDir())
-	s.setCurrentFile(&openFile{path: settingsTab})
+	s.setCurrentFile(fileAt(settingsTab))
 	fx := flatte.Effects[State]{}
 	button := flatte.MouseEvent{Target: setPrefix + keyDensity, Button: flatte.MouseLeft, Action: flatte.MousePress}
 
@@ -57,7 +57,7 @@ func TestSettingsChoicePopupMouseAndKeyboard(t *testing.T) {
 func TestNarrowSettingsChoiceShowsPopupOptions(t *testing.T) {
 	t.Setenv("SHELL", "/bin/sh")
 	s := testState(t, t.TempDir())
-	s.setCurrentFile(&openFile{path: settingsTab})
+	s.setCurrentFile(fileAt(settingsTab))
 	s.frameW = 40
 	s.settings.choiceOpen, s.settings.choiceIndex = keyDensity, 1
 	s.rects = map[string]layout.Rect{

@@ -197,12 +197,12 @@ func (s *State) showsFile(f *openFile) bool {
 
 func (s *State) paneFileAt(i int) *paneFileView {
 	if i < 0 || i >= len(s.panes) {
-		return &paneFileView{openFile: &openFile{}, paneState: &paneState{}}
+		return &paneFileView{openFile: fileAt(""), paneState: &paneState{}}
 	}
 	p := &s.panes[i]
 	path := p.shownPath()
 	if p.terminal() != nil {
-		return &paneFileView{openFile: &openFile{}, paneState: p}
+		return &paneFileView{openFile: fileAt(""), paneState: p}
 	}
 	return s.paneFileForPath(i, path)
 }
@@ -241,7 +241,7 @@ func (s *State) viewForFile(f *openFile) *editor.View {
 
 func (s *State) setCurrentFile(f *openFile) {
 	if f == nil {
-		f = &openFile{}
+		f = fileAt("")
 	}
 	p := s.activePane()
 	oldPath := p.shownPath()
@@ -333,8 +333,26 @@ func (s *State) ensureViewsForFile(f *openFile) {
 	}
 }
 
+// viewSpan is the view IDs one window has (State.viewBase).
+const viewSpan = 100
+
+// moveViews makes base where the window's view IDs start, before it runs
+// (no document has its views yet).
+func (s *State) moveViews(base int) {
+	for i := range s.panes {
+		s.panes[i].viewID += base - s.viewBase
+	}
+	if s.lastEditorView != 0 {
+		s.lastEditorView += base - s.viewBase
+	}
+	s.viewBase = base
+}
+
+// nextPaneViewID is a view ID no pane of the window has. A window's IDs
+// start after its viewBase, so windows showing one document (shareddocs.go)
+// never share a view.
 func (s *State) nextPaneViewID() int {
-	for id := 1; id <= maxPanes+maxTermPanes; id++ {
+	for id := s.viewBase + 1; id <= s.viewBase+maxPanes+maxTermPanes; id++ {
 		found := false
 		for _, p := range s.panes {
 			found = found || p.viewID == id
@@ -372,7 +390,7 @@ func (s *State) splitEditor(zone dropZone) {
 // makes it the active one. Not yet split, the editor becomes pane 0.
 func (s *State) addPane(at int, v paneState, down, before bool) {
 	if len(s.panes) == 0 {
-		s.panes, s.pane = []paneState{{viewID: 1, shown: -1}}, 0
+		s.panes, s.pane = []paneState{{viewID: s.viewBase + 1, shown: -1}}, 0
 		if s.splits.empty() {
 			s.splits = leafBox(0)
 		} else {
@@ -714,9 +732,9 @@ func splitLayout(b splitBox, ids string, path []int, g bool, leaf func(splitRef,
 // page, or the file loading (nothing for no path).
 func paneFile(path string) *openFile {
 	if path == "" || isPage(path) {
-		return &openFile{path: path}
+		return fileAt(path)
 	}
-	return &openFile{path: path, loading: true}
+	return loadingFile(path)
 }
 
 // loadPanes starts loading any file a pane shows that is not loaded or
@@ -739,7 +757,7 @@ func (s *State) loadPanes(fx flatte.Effects[State]) {
 		if _, ok := s.files[p]; ok || s.loadFailed[p] {
 			continue
 		}
-		f := &openFile{path: p, loading: true}
+		f := loadingFile(p)
 		s.files[p] = f
 		s.loadFile(p, fx)
 	}

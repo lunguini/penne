@@ -68,6 +68,13 @@ type State struct {
 	// shell is the Shell this State is one window of (shell.go); nil when
 	// it is Penne's only window (App).
 	shell *Shell
+	// hub is what this window shares with the others (shared.go): set by
+	// the Shell, else made for this State alone.
+	hub *hub
+	// viewBase is where this window's pane view IDs start: a window's
+	// views on a document open in other windows too are its own.
+	viewBase int
+	docsSeen uint64 // docStamp as the last Handle left it
 	// newTab: a window tab opened empty (the tab bar's "+"): it shows the
 	// welcome rather than asking for a folder.
 	newTab                bool
@@ -356,6 +363,7 @@ func App(s *State) flatte.App[State] {
 // Init starts the workspace scan, or with no folder open asks for one;
 // the light editor starts only what editing its files needs.
 func Init(s *State, fx flatte.Effects[State]) {
+	s.hostAlone(fx)
 	s.offerPreviousCrash(fx)
 	if s.light {
 		s.initLight(fx)
@@ -515,6 +523,7 @@ func Handle(s *State, ev flatte.Event, fx flatte.Effects[State]) {
 	left, wasEditor := s.currentFile().openFile, s.focused() == PaneEditor
 	s.followNavigation() // where the caret is before the event: work that landed since may have moved it
 	_, s.keyed = ev.(flatte.KeyEvent)
+	defer s.noteDocs()     // the very last: the documents as this window followed them (shareddocs.go)
 	defer s.memoProblems() // last: after every change the event and the follow-ups made
 	defer s.refreshTreeFindIfDue(fx)
 	defer func() { s.autoSaveLeft(left, wasEditor, fx) }() // auto-save on focus change, once the event is done

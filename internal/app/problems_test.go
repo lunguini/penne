@@ -489,7 +489,7 @@ func TestLinterNotInstalled(t *testing.T) {
 func TestLinterSettings(t *testing.T) {
 	t.Parallel()
 	s := testState(t, t.TempDir())
-	s.setCurrentFile(&openFile{path: settingsTab})
+	s.setCurrentFile(fileAt(settingsTab))
 	fx := flatte.Effects[State]{}
 	key := keyLinterPrefix + "ruff"
 	s.settingsClick(flatte.MouseEvent{Target: setPrefix + key, Button: flatte.MouseLeft, Action: flatte.MousePress}, fx)

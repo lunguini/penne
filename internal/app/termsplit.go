@@ -54,7 +54,7 @@ func (s *State) ensureTerminalLeaf() int {
 	}
 	if s.splits.empty() {
 		if len(s.panes) == 0 {
-			s.panes = append(s.panes, paneState{viewID: 1, shown: -1})
+			s.panes = append(s.panes, paneState{viewID: s.viewBase + 1, shown: -1})
 		}
 		base := min(max(s.pane, 0), len(s.panes)-1)
 		s.splits = leafBox(base)

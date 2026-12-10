@@ -178,7 +178,7 @@ func TestKeymapBindingsOverrideThePreset(t *testing.T) {
 func TestRecordingBindsAChord(t *testing.T) {
 	t.Parallel()
 	s := testState(t, t.TempDir())
-	s.setCurrentFile(&openFile{path: settingsTab})
+	s.setCurrentFile(fileAt(settingsTab))
 	s.focus.Select(int(PaneEditor))
 	s.line = 16
 	fx := flatte.Effects[State]{}
@@ -284,7 +284,7 @@ func TestChordQuery(t *testing.T) {
 		}
 	}
 	s := testState(t, t.TempDir())
-	s.setCurrentFile(&openFile{path: settingsTab})
+	s.setCurrentFile(fileAt(settingsTab))
 	row := s.shortcutRow(mShowChanges)
 	if !row.matches("cmd+d") || !row.matches("⌘D") || row.matches("cmd+shift+d") {
 		t.Errorf("Show Changes' chords %v match ⌘D only", row.chords)

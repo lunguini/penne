@@ -161,7 +161,7 @@ func TestUnsavedTitle(t *testing.T) {
 	mk := func(paths ...string) []*openFile {
 		var out []*openFile
 		for _, p := range paths {
-			out = append(out, &openFile{path: p})
+			out = append(out, fileAt(p))
 		}
 		return out
 	}

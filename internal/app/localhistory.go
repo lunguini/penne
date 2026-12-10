@@ -77,7 +77,7 @@ func (s *State) localStore() *localhist.Store {
 		if err != nil || dir == "" { // no state kept
 			return nil
 		}
-		s.lochist = localHistory{root: s.root, store: localhist.Open(localhist.Dir(dir, s.rootAbs()), localhist.DefaultLimits, nil)}
+		s.lochist = localHistory{root: s.root, store: s.shared().historyStore(localhist.Dir(dir, s.rootAbs()))}
 	}
 	return s.lochist.store
 }

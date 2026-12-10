@@ -31,7 +31,7 @@ func (s *State) requestQuit(fx flatte.Effects[State]) {
 // window): at once when nothing is unsaved, otherwise once the user chose
 // to save or discard. Its unsaved edits that are kept come back next time.
 func (s *State) requestLeave(before string, fx flatte.Effects[State]) {
-	dirty := s.dirtyFiles()
+	dirty := s.unsavedHere()
 	if kept := s.keepState(); len(dirty) == 0 || kept { // unsaved edits come back next launch
 		s.leave(fx)
 		return
@@ -53,7 +53,7 @@ func (s *State) requestLeave(before string, fx flatte.Effects[State]) {
 			s.stay()
 		case button == quitSaveAll:
 			s.quitAfterSave = true
-			for _, f := range s.dirtyFiles() {
+			for _, f := range s.unsavedHere() {
 				s.saveFile(f, fx)
 			}
 			s.continueAfterSave(fx)
@@ -149,7 +149,7 @@ func (s *State) continueAfterSave(fx flatte.Effects[State]) {
 			return
 		}
 	}
-	if s.savingFiles() || len(s.dirtyFiles()) > 0 {
+	if s.savingFiles() || len(s.unsavedHere()) > 0 {
 		return
 	}
 	if s.quitAfterSave {

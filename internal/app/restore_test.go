@@ -456,7 +456,7 @@ func TestUnsavedEditsStayKeptUntilTheirFileLoads(t *testing.T) {
 	s := testState(t, root, stateAt(dir))
 	s.restore.dir, s.restore.loaded = dir, true
 	s.restore.unsaved = map[string]keptText{"a.txt": {text: "PRECIOUS", base: "00"}}
-	s.files["a.txt"] = &openFile{path: "a.txt", loading: true}
+	s.files["a.txt"] = loadingFile("a.txt")
 	if !s.keepState() || kept() != "PRECIOUS" {
 		t.Fatalf("kept %q", kept())
 	}

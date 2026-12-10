@@ -110,5 +110,5 @@ func (s *State) canLeave() bool {
 	if s.fileOp != nil || s.savingFiles() {
 		return false
 	}
-	return len(s.dirtyFiles()) == 0 || s.keepState()
+	return len(s.unsavedHere()) == 0 || s.keepState()
 }

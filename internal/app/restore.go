@@ -510,14 +510,14 @@ func (s *State) applyState(w restore.Workspace, terms bool, fx flatte.Effects[St
 					shown = len(tabs) - 1
 				}
 			}
-			s.panes = []paneState{{viewID: 1, tabs: tabs, shown: shown}}
+			s.panes = []paneState{{viewID: s.viewBase + 1, tabs: tabs, shown: shown}}
 			paneMap[0] = 0
 			if v, ok := w.Views[w.Path]; ok {
 				s.panes[0].restored = &v
 			}
 		}
 		if len(s.panes) == 0 {
-			s.panes = []paneState{{viewID: 1, shown: -1}}
+			s.panes = []paneState{{viewID: s.viewBase + 1, shown: -1}}
 			paneMap[0] = 0
 		}
 		editorPanes := len(s.panes)
@@ -860,7 +860,7 @@ func (s *State) loadRestored(path string, fx flatte.Effects[State]) {
 		}
 		return // already open, or loading
 	}
-	s.files[path] = &openFile{path: path, loading: true}
+	s.files[path] = loadingFile(path)
 	root := s.root
 	lang, _ := s.languageFor(path)
 	type result struct {
@@ -900,7 +900,7 @@ func (s *State) loadRestored(path string, fx flatte.Effects[State]) {
 			if err != nil {
 				s.fileFailed(path)
 				if s.activePane().shownPath() == path && s.activePane().terminal() == nil {
-					s.setCurrentFile(&openFile{path: path, err: err})
+					s.setCurrentFile(failedFile(path, err))
 				}
 				if dirty {
 					s.notice = "Unsaved changes to " + path + " are kept, but could not be restored: " + err.Error()
