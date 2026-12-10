@@ -342,14 +342,6 @@ func (s *State) treePath(root, rel string) string {
 
 func sameTreeRoot(a, b string) bool { return realPath(a) == realPath(b) }
 
-func pathWithin(parent, child string) bool {
-	if parent == "" || child == "" {
-		return false
-	}
-	rel, err := filepath.Rel(filepath.Clean(parent), filepath.Clean(child))
-	return err == nil && filepath.IsLocal(rel) && rel != "."
-}
-
 func (s *State) startTreeDuplicate(id string, fx flatte.Effects[State]) {
 	if s.scanning {
 		s.notice = "Files are still scanning"

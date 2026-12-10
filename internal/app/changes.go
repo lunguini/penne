@@ -251,8 +251,7 @@ func inTree(path, dir string) bool {
 			*p = real
 		}
 	}
-	rel, err := filepath.Rel(dir, path)
-	return err == nil && filepath.IsLocal(rel)
+	return filepath.Clean(path) == filepath.Clean(dir) || pathWithin(dir, path)
 }
 
 // dropChanges forgets a list once no pane has its tab.

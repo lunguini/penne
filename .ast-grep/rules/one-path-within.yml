@@ -1,0 +1,24 @@
+id: one-path-within
+language: go
+severity: error
+message: Whether a path is inside a folder is pathWithin (by name), within (and its relative path) or inTree (symlinks resolved), in internal/app/open.go and changes.go; never Rel and IsLocal by hand.
+note: pathWithin, inTree and an agent row each repeated within's Rel-and-IsLocal check (2026-12-10).
+rule:
+  pattern:
+    context: 'func _() { _ = filepath.IsLocal($R) }'
+    selector: call_expression
+  inside:
+    stopBy: end
+    any:
+      - kind: function_declaration
+      - kind: method_declaration
+    has:
+      stopBy: end
+      pattern:
+        context: 'func _() { _, _ = filepath.Rel($$$) }'
+        selector: call_expression
+files:
+  - internal/app/*.go
+ignores:
+  - internal/app/open.go
+  - internal/app/*_test.go

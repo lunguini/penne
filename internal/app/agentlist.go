@@ -546,8 +546,8 @@ func subagentRows(sess *agent.Session) []layout.Node {
 func (s *State) agentPlaces(sess *agent.Session) []layout.Node {
 	places, ended := sess.Places, sess.State == agent.Done
 	if len(places) == 0 && sess.Cwd != "" { // not in a repository, or not looked at yet
-		rel, err := filepath.Rel(s.rootAbs(), sess.Cwd)
-		places = []agent.Place{{Top: sess.Cwd, Files: len(sess.Files), Outside: err == nil && !filepath.IsLocal(rel)}}
+		root := s.rootAbs()
+		places = []agent.Place{{Top: sess.Cwd, Files: len(sess.Files), Outside: filepath.Clean(sess.Cwd) != root && !pathWithin(root, sess.Cwd)}}
 	}
 	line := func(left layout.Node, right ...layout.Node) layout.Node {
 		return layout.Row{NodeBase: layout.NodeBase{Gap: 2}, Align: layout.AlignCenter, Children: append([]layout.Node{left}, right...)}

@@ -4,7 +4,6 @@ import (
 	"context"
 	"os"
 	"path/filepath"
-	"strings"
 	"time"
 
 	"github.com/lunguini/flatte"
@@ -161,14 +160,22 @@ func (s *State) openPath(p string, fx flatte.Effects[State]) {
 // within reports p's path relative to root, when p is inside it.
 func within(root, p string) (string, bool) {
 	r, err := filepath.Abs(root)
-	if err != nil {
+	if err != nil || !pathWithin(r, p) {
 		return "", false
 	}
 	rel, err := filepath.Rel(r, p)
-	if err != nil || rel == "." || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
-		return "", false
+	return filepath.ToSlash(rel), err == nil
+}
+
+// pathWithin reports whether child is inside parent (not parent itself),
+// by their names: both absolute, or both relative to one folder. Symlinks
+// are inTree's.
+func pathWithin(parent, child string) bool {
+	if parent == "" || child == "" {
+		return false
 	}
-	return filepath.ToSlash(rel), true
+	rel, err := filepath.Rel(filepath.Clean(parent), filepath.Clean(child))
+	return err == nil && filepath.IsLocal(rel) && rel != "."
 }
 
 // switchTarget is a workspace to switch to once unsaved files are saved.
