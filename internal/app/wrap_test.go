@@ -130,7 +130,7 @@ func TestSoftWrapClicksLandOnRows(t *testing.T) {
 	if got := at(0, 4); got != pos(2, 0) {
 		t.Errorf("the next line: %v", got)
 	}
-	if got := at(2, 8); got != pos(2, 1) {
+	if got := at(2, 7); got != pos(2, 1) {
 		t.Errorf("below the text: %v", got)
 	}
 	// A drag from one row to another selects across the break.

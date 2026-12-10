@@ -23,6 +23,7 @@ type structureCache struct {
 	generation uint64
 	wait       pause // the pause before a parse after an edit
 	symbols    []symbols.Symbol
+	scopes     scopeIndex    // symbols as a tree (scopes.go): breadcrumbs and sticky scroll
 	folds      []editor.Fold // sorted by start line, one per start
 }
 
@@ -120,6 +121,7 @@ func (s *State) parseStructure(f *openFile, fx flatte.Effects[State]) {
 // setParsed takes a parse of version.
 func (c *structureCache) setParsed(st symbols.Structure, version uint64) {
 	c.symbols, c.folds = st.Symbols, st.Folds
+	c.scopes = buildScopes(st.Symbols)
 	c.version, c.loaded, c.ready, c.pending = version, true, true, false
 }
 

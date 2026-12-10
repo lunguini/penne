@@ -1,13 +1,13 @@
  project                                           Search anything…^P                        Files   Terminal   Agents
   FILES              +  │ main.go ✕                                             cmd › demo │  AGENTS
-  ▸ build               │   1   package main                                               │  No agent sessions
-  ▾ cmd                 │   2                                                              │
-    ▾ demo              │   3   import "fmt"                                               │  Connect an agent to see
-        main.go         │   4                                                              │  each of its sessions in
-  ▸ docs                │   5   func main() {                                              │  Penne's terminals here,
-    .gitignore          │   6   ▏   fmt.Println("hello, penne")                            │  with its exact state.
-    logo.bin            │   7   }                                                          │
-    long.txt            │                                                                  │  [ Connect Claude Code… ]
+  ▸ build               │  cmd › demo › main.go › ƒ main                                   │  No agent sessions
+  ▾ cmd                 │   1   package main                                               │
+    ▾ demo              │   2                                                              │  Connect an agent to see
+        main.go         │   3   import "fmt"                                               │  each of its sessions in
+  ▸ docs                │   4                                                              │  Penne's terminals here,
+    .gitignore          │   5   func main() {                                              │  with its exact state.
+    logo.bin            │   6   ▏   fmt.Println("hello, penne")                            │
+    long.txt            │   7   }                                                          │  [ Connect Claude Code… ]
     README.md           │                                                                  │
                         │                                                                  │   Connect Another Agent… 
                         │                                                                  │────────────────────────────
@@ -22,5 +22,5 @@
                         │                                                                  │
                         │                                                                  │
  Ln 6, Col 32   Go                               ^P go to file   ^S save   M-d changes   F6 language   Tab: switch pane
-[cursor 63,7]
+[cursor 63,8]
 [title cmd/demo/main.go — project]

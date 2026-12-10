@@ -63,7 +63,7 @@ func (s *State) mouse(m flatte.MouseEvent, fx flatte.Effects[State]) {
 	if s.mouseSplitter(m, fx) {
 		return
 	}
-	if s.mouseChrome(m, fx) || s.paneMouse(&m) {
+	if s.mouseChrome(m, fx) || s.paneMouse(&m) || s.stickyMouse(&m, fx) {
 		return
 	}
 	if s.onboardClick(m, fx) || s.mouseActions(m, fx) || s.mouseTab(m, fx) || s.mouseSettings(m, fx) || s.mousePanelClick(m, fx) {
@@ -215,6 +215,8 @@ func (s *State) mouseOverlay(m flatte.MouseEvent, fx flatte.Effects[State]) bool
 		s.promptMouse(m, fx)
 	case overlayCommitHistory:
 		s.commitHistoryMouse(m)
+	case overlayCrumbs:
+		s.crumbsMouse(m, fx)
 	default:
 		return false
 	}
@@ -257,7 +259,7 @@ func (s *State) mouseChrome(m flatte.MouseEvent, fx flatte.Effects[State]) bool 
 }
 
 func (s *State) mouseActions(m flatte.MouseEvent, fx flatte.Effects[State]) bool {
-	return m.Button == flatte.MouseLeft && (s.liveToggle(m) || s.problemsWidgetClick(m) || s.toolClick(m) || s.agentChangesClick(m.Target, fx) || s.agentClick(m, fx) || s.welcomeClick(m.Target, fx))
+	return m.Button == flatte.MouseLeft && (s.liveToggle(m) || s.crumbClick(m) || s.problemsWidgetClick(m) || s.toolClick(m) || s.agentChangesClick(m.Target, fx) || s.agentClick(m, fx) || s.welcomeClick(m.Target, fx))
 }
 
 func (s *State) mousePanelClick(m flatte.MouseEvent, fx flatte.Effects[State]) bool {

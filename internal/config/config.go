@@ -194,6 +194,13 @@ type Editor struct {
 	// InlayHints is which of a language server's inlay hints the code
 	// shows: "" all, InlayTypes or InlayParameters only, or InlayOff.
 	InlayHints string `json:"inlayHints,omitempty"`
+	// Breadcrumbs is where the bar of the file's path and the definitions
+	// around the caret sits: "" above the code, BreadcrumbsBottom below it,
+	// or BreadcrumbsOff.
+	Breadcrumbs string `json:"breadcrumbs,omitempty"`
+	// StickyScroll is how many enclosing definitions stay pinned at the top
+	// of scrolled code: "" up to StickyMax lines, StickyThree, or StickyOff.
+	StickyScroll string `json:"stickyScroll,omitempty"`
 	// PreviewRename is RenamePreviewAlways, RenamePreviewNever, or "" to
 	// preview only edits that touch another file.
 	PreviewRename string `json:"previewRename,omitempty"`
@@ -209,6 +216,21 @@ type Editor struct {
 	// language's own choice of it, by the language's name.
 	FormatOnSave          bool            `json:"formatOnSave,omitempty"`
 	FormatOnSaveLanguages map[string]bool `json:"formatOnSaveLanguages,omitempty"`
+}
+
+// StickyMax is the most lines of enclosing definitions sticky scroll pins
+// unless the setting lowers it.
+const StickyMax = 5
+
+// StickyLines is the most lines sticky scroll pins (0: none).
+func (e Editor) StickyLines() int {
+	switch e.StickyScroll {
+	case StickyOff:
+		return 0
+	case StickyThree:
+		return 3
+	}
+	return StickyMax
 }
 
 // FormatsOnSave reports whether a file in language is formatted as it is

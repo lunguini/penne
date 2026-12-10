@@ -182,6 +182,7 @@ func (v paneView) extraCarets() []layout.Caret {
 func (v paneView) editorPane(g bool, p *theme.Palette) layout.Node {
 	s, f := v.state, v.file
 	var content layout.Node
+	var crumbs, sticky layout.Node // the breadcrumb bar and pinned headers of a file shown as code
 	switch {
 	case s.welcomeShownIn(v.index):
 		content = s.onboardingPage(g, v.body.W)
@@ -202,6 +203,7 @@ func (v paneView) editorPane(g bool, p *theme.Palette) layout.Node {
 	case f.err != nil:
 		content = note(fileError(f.err))
 	default:
+		crumbs, sticky = v.crumbBar(g), v.stickyNode(p, g)
 		text, scales, prose := v.codeLines(p, !g)
 		code := layout.Text{String: text, Scale: scales, ScaleFrom: v.state.gutterCols(v.file.doc.Lines())} // line numbers stay at size 1
 		if g {
@@ -226,6 +228,9 @@ func (v paneView) editorPane(g bool, p *theme.Palette) layout.Node {
 	var strip layout.Node
 	if f.path != "" || len(v.pane.tabs) > 0 {
 		strip, surface = v.tabStrip(g), v.state.underTabs()
+		if above, _ := s.crumbsAt(); crumbs != nil && above {
+			kids = append(kids, crumbs)
+		}
 		if v.findShown() {
 			kids = append(kids, s.findBarNode(g), hrule(g))
 		}
@@ -251,9 +256,13 @@ func (v paneView) editorPane(g bool, p *theme.Palette) layout.Node {
 			}
 		}
 	}
+	bodyKids := []layout.Node{content}
+	if sticky != nil {
+		bodyKids = append(bodyKids, sticky) // an overlay: it sizes nothing
+	}
 	var body layout.Node = layout.Col{
 		NodeBase: layout.NodeBase{ID: v.id(idEditorBody), W: layout.Grow(1), H: layout.Grow(1)},
-		Children: []layout.Node{content},
+		Children: bodyKids,
 	}
 	if blame := v.blameColumn(p, g); blame != nil && v.shownDiff() == nil {
 		body = layout.Row{NodeBase: layout.NodeBase{W: layout.Grow(1), H: layout.Grow(1)}, Children: []layout.Node{blame, body}}
@@ -267,6 +276,9 @@ func (v paneView) editorPane(g bool, p *theme.Palette) layout.Node {
 		body = layout.Row{NodeBase: layout.NodeBase{W: layout.Grow(1), H: layout.Grow(1)}, Children: []layout.Node{body, v.diffScrollBar(dv)}}
 	}
 	kids = append(kids, body)
+	if _, below := s.crumbsAt(); crumbs != nil && below {
+		kids = append(kids, hrule(g), crumbs)
+	}
 	if g && (dv != nil && !dv.loading && dv.err == nil || dv == nil && code) {
 		kids = append(kids, v.barX())
 	}

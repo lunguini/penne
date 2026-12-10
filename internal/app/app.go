@@ -215,6 +215,7 @@ type State struct {
 	projectSymbols projectSymbolIndex
 	outline        outlineState
 	language       languagePicker
+	crumbs         crumbMenu // the open breadcrumb sibling list (crumbs.go)
 	terms          terminals
 	clipboardPaste *pasteTarget
 
@@ -892,6 +893,9 @@ func (s *State) key(k flatte.KeyEvent, fx flatte.Effects[State]) {
 		return
 	case overlayCommitHistory:
 		s.commitHistoryKey(k)
+		return
+	case overlayCrumbs:
+		s.crumbsKey(k, fx)
 		return
 	}
 	if s.onboardKey(k, fx) {

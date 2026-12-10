@@ -553,6 +553,7 @@ func (s *State) ensureVisible() {
 	}
 	if s.softWrap() {
 		s.ensureWrapped()
+		s.paneView(s.pane).keepBelowSticky()
 		return
 	}
 	line, rows := f.doc.Cursor().Line, max(s.editorRows, 1)
@@ -567,6 +568,7 @@ func (s *State) ensureVisible() {
 	if line == f.scroll && f.frac > 0 {
 		f.frac = 0
 	}
+	v.keepBelowSticky()
 	s.clampScroll()
 	s.followColumn()
 }

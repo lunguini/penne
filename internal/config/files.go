@@ -33,6 +33,11 @@ const (
 	InlayParameters  = "parameters"
 	InlayOff         = "off"
 	MarkdownFontCode = "code"
+
+	BreadcrumbsBottom = "bottom"
+	BreadcrumbsOff    = "off"
+	StickyThree       = "3"
+	StickyOff         = "off"
 )
 
 // Tab widths.

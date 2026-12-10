@@ -127,6 +127,8 @@ func (s *State) frameWith(kids []layout.Node, ctx flatte.RenderContext, g bool, 
 		}
 	case overlayCommitHistory:
 		kids = append(kids, s.commitHistoryPanel(ctx.Width))
+	case overlayCrumbs:
+		kids = append(kids, s.crumbsView(ctx.Width))
 	case overlaySwitcher:
 		kids = append(kids, s.switcherPanel(ctx.Width))
 	case overlaySymbols:

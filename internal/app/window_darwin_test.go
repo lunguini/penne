@@ -908,8 +908,10 @@ func TestDesignReviewSnapshots(t *testing.T) {
 			}
 			return testScannedState(t, root, "cmd/demo/main.go")
 		}},
+		{"crumbs-sticky", crumbsSnapshot(false)}, // breadcrumbs, and the headers pinned over code scrolled into a method
+		{"crumbs-menu", crumbsSnapshot(true)},    // a breadcrumb's sibling list
 	}
-	surfaceThemes := map[string][]string{"surround-popover": {"dark"}, "rename-preview": {"light"}, "settings-extensions": {"dark"}, "main-imported-theme": {"light"}}
+	surfaceThemes := map[string][]string{"surround-popover": {"dark"}, "rename-preview": {"light"}, "settings-extensions": {"dark"}, "main-imported-theme": {"light"}, "crumbs-sticky": {"dark"}, "crumbs-menu": {"light"}}
 	if selected := os.Getenv("PENNE_DESIGN_SURFACES"); selected != "" {
 		names := strings.Split(selected, ",")
 		surfaces = slices.DeleteFunc(surfaces, func(surface struct {
@@ -1047,4 +1049,32 @@ func hintedSurface(t *testing.T) *State {
 		t.Fatal(err)
 	}
 	return testScannedState(t, root, "cmd/demo/main.go")
+}
+
+// crumbsSnapshot is a Python file scrolled into a long method, its caret in
+// it: the breadcrumb bar and the pinned headers; with menu, the sibling list
+// of the method's segment open.
+func crumbsSnapshot(menu bool) func(t *testing.T) *State {
+	return func(t *testing.T) *State {
+		root := copyFixture(t)
+		var b strings.Builder
+		b.WriteString("class OrderBook:\n    def __init__(self):\n        self.orders = []\n\n    def settle(self, day):\n        total = 0\n")
+		for i := range 60 {
+			fmt.Fprintf(&b, "        total += self.orders[%d].price * day.rate\n", i)
+		}
+		b.WriteString("        return total\n\n    def cancel(self, order):\n        self.orders.remove(order)\n\ndef main():\n    OrderBook().settle(1)\n")
+		if err := os.WriteFile(filepath.Join(root, "book.py"), []byte(b.String()), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		s := testScannedState(t, root, "book.py")
+		s.loadStructureSync()
+		f := s.currentFile()
+		f.doc.SetCursor(buffer.Pos{Line: 30, Col: 8}, false)
+		f.scroll = 24
+		s.focus.Select(int(PaneEditor))
+		if menu {
+			s.openCrumbs(s.pane, 2) // settle, among the class's methods
+		}
+		return s
+	}
 }

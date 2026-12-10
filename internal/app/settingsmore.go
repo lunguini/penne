@@ -34,6 +34,8 @@ const (
 	keySuggest       = "editor.suggest"
 	keySuggestAccept = "editor.suggestAccept"
 	keyInlayHints    = "editor.inlayHints"
+	keyBreadcrumbs   = "editor.breadcrumbs"
+	keyStickyScroll  = "editor.stickyScroll"
 	keyAutoClose     = "editor.autoClose"
 	keySmartIndent   = "editor.smartIndent"
 	keyIndentGuides  = "editor.indentGuides"
@@ -64,6 +66,8 @@ var (
 	suggestOptions       = []appearanceOption{{"As You Type", ""}, {"When Asked", config.SuggestAsked}}
 	acceptOptions        = []appearanceOption{{"Tab or Enter", ""}, {"Tab", config.SuggestAcceptTab}}
 	inlayOptions         = []appearanceOption{{"All", ""}, {"Types", config.InlayTypes}, {"Parameter Names", config.InlayParameters}, {"Off", config.InlayOff}}
+	breadcrumbOptions    = []appearanceOption{{"Top", ""}, {"Bottom", config.BreadcrumbsBottom}, {"Off", config.BreadcrumbsOff}}
+	stickyOptions        = []appearanceOption{{"Up to 5 lines", ""}, {"Up to 3 lines", config.StickyThree}, {"Off", config.StickyOff}}
 	mdFontOptions        = []appearanceOption{{"UI Font", ""}, {"Code Font", config.MarkdownFontCode}}
 	renamePreviewOptions = []appearanceOption{{"Auto (multi-file)", ""}, {"Always", config.RenamePreviewAlways}, {"Never", config.RenamePreviewNever}}
 	lintOptions          = []appearanceOption{{"Off", ""}, {"On Save", config.LintOnSave}, {"When Asked", config.LintAsked}}
@@ -120,6 +124,10 @@ func (s *State) optionChoice(key string) (*string, []appearanceOption) {
 		return &c.Editor.SuggestAccept, acceptOptions
 	case keyInlayHints:
 		return &c.Editor.InlayHints, inlayOptions
+	case keyBreadcrumbs:
+		return &c.Editor.Breadcrumbs, breadcrumbOptions
+	case keyStickyScroll:
+		return &c.Editor.StickyScroll, stickyOptions
 	case keyTermCursor:
 		return &c.Terminal.Cursor, cursorOptions
 	case keyBell:
@@ -191,6 +199,10 @@ func (s *State) moreSettings() (lead, rest []settingDef) {
 			control: func() layout.Node { return switchOf(keySmartIndent, !e.NoSmartIndent) }, changed: e.NoSmartIndent, reset: func() { e.NoSmartIndent = false }},
 		{key: keyInlayHints, group: "editor", section: "Display", name: "Inlay hints", about: "What the language server notes in the code without it being part of it: variables' types, arguments' parameter names.",
 			control: func() layout.Node { return s.choiceOf(keyInlayHints) }, changed: e.InlayHints != "", reset: func() { e.InlayHints = "" }},
+		{key: keyBreadcrumbs, group: "editor", section: "Display", name: "Breadcrumbs", about: "A bar with the file's folders and name and the definitions around the caret; each part lists its siblings to jump to.",
+			control: func() layout.Node { return s.choiceOf(keyBreadcrumbs) }, changed: e.Breadcrumbs != "", reset: func() { e.Breadcrumbs = "" }},
+		{key: keyStickyScroll, group: "editor", section: "Display", name: "Sticky scroll", about: "The headers of the functions and types around the top of scrolled code stay pinned there; click one to go to it. Off for large files and live Markdown.",
+			control: func() layout.Node { return s.choiceOf(keyStickyScroll) }, changed: e.StickyScroll != "", reset: func() { e.StickyScroll = "" }},
 		{key: keyPreviewRename, group: "editor", section: "Refactoring", name: "Preview rename changes", about: "Review edits before applying: automatically for changes in other files, always, or never.",
 			control: func() layout.Node { return s.choiceOf(keyPreviewRename) }, changed: e.PreviewRename != "", reset: func() { e.PreviewRename = "" }},
 		{key: keyTrimSpace, group: "editor", section: "Saving", name: "Trim trailing whitespace", about: "Remove spaces and tabs at the ends of lines when a file is saved.",

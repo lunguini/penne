@@ -522,7 +522,7 @@ func (v paneView) wrappedLines(p *theme.Palette, withCarets bool) (string, []flo
 	top, shown := v.top(), v.shownRows()
 	pal := codePaletteOf(p)
 	lp := livePaletteOf(p)
-	st := codeStyle{kinds: pal.kinds, selection: bg(p.TextSelection), match: bg(p.Match), caret: lipgloss.NewStyle().Reverse(true), under: underlinesOf(p), tabs: v.state.tabStops(), inlay: v.state.inlayPill(p)}
+	st := v.state.codeStyleOf(p, pal)
 	sels := v.lineSelections(top.line, shown[len(shown)-1].line+1, withCarets)
 	cols := v.state.gutterCols(f.doc.Lines())
 	blank := strings.Repeat(" ", cols)

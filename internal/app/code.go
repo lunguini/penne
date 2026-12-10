@@ -161,6 +161,13 @@ type codeStyle struct {
 	guideOn   color.Color
 }
 
+// codeStyleOf is how the code view draws a line: the palette's kinds, the
+// selection, find matches and secondary carets, diagnostics' underlines,
+// the tab stops and inlay hints.
+func (s *State) codeStyleOf(p *theme.Palette, pal codePalette) codeStyle {
+	return codeStyle{kinds: pal.kinds, selection: bg(p.TextSelection), match: bg(p.Match), caret: lipgloss.NewStyle().Reverse(true), under: underlinesOf(p), tabs: s.tabStops(), inlay: s.inlayPill(p)}
+}
+
 // underlinesOf is the underline colors of each diagnostic severity, from
 // the one severity table.
 func underlinesOf(p *theme.Palette) map[lsp.Severity]color.Color {
@@ -201,7 +208,7 @@ func (v paneView) codeLines(p *theme.Palette, withCarets bool) (string, []float6
 	}
 	pal := codePaletteOf(p)
 	lp := livePaletteOf(p)
-	st := codeStyle{kinds: pal.kinds, selection: bg(p.TextSelection), match: bg(p.Match), caret: lipgloss.NewStyle().Reverse(true), under: underlinesOf(p), tabs: s.tabStops(), inlay: s.inlayPill(p)}
+	st := s.codeStyleOf(p, pal)
 	lines := v.visibleLines(f.scroll, rows)
 	if len(lines) == 0 {
 		return "", nil, nil

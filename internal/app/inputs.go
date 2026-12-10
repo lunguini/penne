@@ -24,6 +24,7 @@ const (
 	overlayHierarchy     // a call or type hierarchy (hierarchy.go)
 	overlayCommitHistory // the Commit pane's recent messages (commit.go)
 	overlaySwitcher      // the workspace switcher (workspaceswitch.go)
+	overlayCrumbs        // a breadcrumb's sibling list (crumbs.go)
 )
 
 func (s *State) activeOverlay() overlay {
@@ -55,6 +56,8 @@ func (s *State) activeOverlay() overlay {
 		return overlayHierarchy
 	case s.commit.histOpen:
 		return overlayCommitHistory
+	case s.crumbs.open:
+		return overlayCrumbs
 	}
 	return overlayNone
 }
@@ -89,6 +92,8 @@ func (s *State) closeOverlay() {
 		s.closeHierarchy()
 	case overlayCommitHistory:
 		s.commit.histOpen = false
+	case overlayCrumbs:
+		s.closeCrumbs()
 	}
 }
 
