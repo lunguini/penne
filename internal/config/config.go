@@ -6,6 +6,8 @@ package config
 import (
 	"os"
 	"path/filepath"
+
+	"github.com/lunguini/penne/internal/workspace"
 )
 
 // Settings is everything the user can set.
@@ -354,20 +356,5 @@ func Path() (string, error) {
 // WriteFile writes a settings file's content b to path, atomically (a
 // rename), creating its directory.
 func WriteFile(path string, b []byte) error {
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-		return err
-	}
-	tmp, err := os.CreateTemp(filepath.Dir(path), ".settings-*.json")
-	if err != nil {
-		return err
-	}
-	defer os.Remove(tmp.Name())
-	if _, err := tmp.Write(b); err != nil {
-		tmp.Close()
-		return err
-	}
-	if err := tmp.Close(); err != nil {
-		return err
-	}
-	return os.Rename(tmp.Name(), path)
+	return workspace.WriteAtomic(path, b, 0o600, 0o755)
 }

@@ -8,6 +8,8 @@ import (
 	"slices"
 	"strings"
 	"sync"
+
+	"github.com/lunguini/penne/internal/workspace"
 )
 
 //go:embed shell
@@ -97,10 +99,7 @@ func writeShellFiles(dir string) error {
 		if old, err := os.ReadFile(path); err == nil && bytes.Equal(old, data) {
 			continue
 		}
-		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
-			return err
-		}
-		if err := replaceFile(path, data); err != nil {
+		if err := workspace.WriteAtomic(path, data, 0o600, 0o700); err != nil {
 			return err
 		}
 	}
@@ -116,28 +115,6 @@ func shellFilesThere(dir string) bool {
 		}
 	}
 	return true
-}
-
-// replaceFile makes path hold data through a temporary file beside it.
-func replaceFile(path string, data []byte) error {
-	f, err := os.CreateTemp(filepath.Dir(path), filepath.Base(path)+".tmp*")
-	if err != nil {
-		return err
-	}
-	_, err = f.Write(data)
-	if cerr := f.Close(); err == nil {
-		err = cerr
-	}
-	if err == nil {
-		err = os.Chmod(f.Name(), 0o600)
-	}
-	if err == nil {
-		err = os.Rename(f.Name(), path)
-	}
-	if err != nil {
-		_ = os.Remove(f.Name())
-	}
-	return err
 }
 
 // fishQuote is s as one fish word.

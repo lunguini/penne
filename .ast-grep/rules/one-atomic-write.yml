@@ -1,0 +1,21 @@
+id: one-atomic-write
+language: go
+severity: error
+message: Replace a file through workspace.WriteAtomic (or ReplaceAtomic when something else fills the temporary file); never a CreateTemp + Rename by hand.
+note: Nine copies differed on fsync, mode, folders and cleanup (2026-12-11). A saved buffer (writeResolved, which checks the file's identity), a download and a damaged file set aside keep their own.
+rule:
+  pattern: os.CreateTemp($D, $P)
+  not:
+    inside:
+      stopBy: end
+      kind: function_declaration
+      has:
+        field: name
+        regex: ^(ReplaceAtomic|writeResolved|SetAside)$
+files:
+  - internal/**/*.go
+  - cmd/**/*.go
+ignores:
+  - internal/**/*_test.go
+  - cmd/**/*_test.go
+  - internal/extension/openvsx.go

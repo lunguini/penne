@@ -22,6 +22,7 @@ import (
 	"time"
 
 	"github.com/lunguini/penne/internal/config"
+	"github.com/lunguini/penne/internal/workspace"
 )
 
 // Install is one installed version of a server: how to run it (its
@@ -174,17 +175,7 @@ func (m *Manager) write(name string, mf manifest) error {
 	if err != nil {
 		return err
 	}
-	tmp, err := os.CreateTemp(m.folder(name), ".manifest-")
-	if err != nil {
-		return err
-	}
-	_, werr := tmp.Write(data)
-	cerr := tmp.Close()
-	if err := errors.Join(werr, cerr); err != nil {
-		_ = os.Remove(tmp.Name())
-		return err
-	}
-	return os.Rename(tmp.Name(), filepath.Join(m.folder(name), "manifest.json"))
+	return workspace.WriteAtomic(filepath.Join(m.folder(name), "manifest.json"), data, 0o600, 0o755)
 }
 
 // usable reports whether an install's program (and its script) is still

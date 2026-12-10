@@ -6,8 +6,9 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
-	"strconv"
 	"strings"
+
+	"github.com/lunguini/penne/internal/workspace"
 )
 
 // Hist is a terminal's own shell history: the environment that points the
@@ -56,27 +57,14 @@ func (h Hist) Seed() error {
 	if _, err := os.Stat(h.Global); errors.Is(err, fs.ErrNotExist) {
 		return nil
 	}
-	if err := os.MkdirAll(filepath.Dir(h.File), 0o700); err != nil {
-		return err
-	}
-	tmp := filepath.Join(filepath.Dir(h.File), "."+filepath.Base(h.File)+".seed"+strconv.Itoa(os.Getpid()))
-	_ = os.Remove(tmp) // left by a crash
-	// A copy-on-write clone where the file system has one (APFS): a global
-	// history can be tens of MB, and a terminal starts on the loop.
-	err := cloneFile(h.Global, tmp)
-	if err != nil {
-		err = copyFile(h.Global, tmp)
-	}
-	if err == nil {
-		err = os.Chmod(tmp, 0o600)
-	}
-	if err == nil {
-		err = os.Rename(tmp, h.File)
-	}
-	if err != nil {
-		_ = os.Remove(tmp)
-	}
-	return err
+	return workspace.ReplaceAtomic(h.File, 0o600, 0o700, func(tmp string) error {
+		// A copy-on-write clone where the file system has one (APFS): a
+		// global history can be tens of MB, and a terminal starts on the loop.
+		if cloneFile(h.Global, tmp) == nil {
+			return nil
+		}
+		return copyFile(h.Global, tmp)
+	})
 }
 
 // copyFile copies src to a new file dst, streamed.

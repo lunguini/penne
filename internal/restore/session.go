@@ -161,7 +161,7 @@ func mergeBookmarks(base, stored, next []Bookmark) []Bookmark {
 }
 
 func writeSession(dir string, s session) error {
-	return writeJSON(dir, SessionFile(dir), s)
+	return writeJSON(SessionFile(dir), s)
 }
 
 type damagedFile struct {

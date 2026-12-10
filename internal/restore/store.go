@@ -11,6 +11,8 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+
+	"github.com/lunguini/penne/internal/workspace"
 )
 
 // storeVersion is the workspaces file's format.
@@ -142,7 +144,7 @@ func (c *Checkpoint) Save(dir, id, root string, w Workspace) error {
 		st.Workspaces[id] = storedOf(toWrite)
 		st.Last = id
 		st.Recent = touched(st.Recent, id)
-		if err := writeJSON(dir, StoreFile(dir), st); err != nil {
+		if err := writeJSON(StoreFile(dir), st); err != nil {
 			return err
 		}
 		if c != nil {
@@ -167,7 +169,7 @@ func change(dir string, edit func(*store) (bool, error)) error {
 		if err != nil || !changed {
 			return err
 		}
-		return writeJSON(dir, StoreFile(dir), st)
+		return writeJSON(StoreFile(dir), st)
 	})
 }
 
@@ -444,24 +446,11 @@ func inside(root, name string) bool {
 	return root != "" && ok
 }
 
-// writeJSON writes v to path atomically, through a temporary file in dir.
-func writeJSON(dir, path string, v any) error {
+// writeJSON writes v to path atomically, through a temporary file beside it.
+func writeJSON(path string, v any) error {
 	data, err := json.Marshal(v)
 	if err != nil {
 		return err
 	}
-	return writeAtomic(dir, path, data)
-}
-
-func writeAtomic(dir, path string, data []byte) error {
-	temp, err := os.CreateTemp(dir, ".state-*")
-	if err != nil {
-		return err
-	}
-	defer os.Remove(temp.Name())
-	_, err = temp.Write(data)
-	if err := errors.Join(err, temp.Close()); err != nil {
-		return err
-	}
-	return os.Rename(temp.Name(), path)
+	return workspace.WriteAtomic(path, data, 0o600, 0o700)
 }

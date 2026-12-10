@@ -11,6 +11,8 @@ import (
 	"strings"
 
 	"github.com/tailscale/hujson"
+
+	"github.com/lunguini/penne/internal/workspace"
 )
 
 // FileExt is a workspace file's extension.
@@ -99,7 +101,7 @@ func WriteShared(path string, sh Shared) error {
 	if err != nil {
 		return err
 	}
-	return writeAtomic(filepath.Dir(path), path, data)
+	return workspace.WriteAtomic(path, data, 0o600, 0o700)
 }
 
 // MarshalShared is the workspace file sh makes at path.

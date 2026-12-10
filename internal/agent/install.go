@@ -10,6 +10,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+
+	"github.com/lunguini/penne/internal/workspace"
 )
 
 // Environment variables Penne sets in its terminals: where hooks report,
@@ -33,22 +35,8 @@ const HookCommand = `u="$` + EnvHookURL + `" t="$` + EnvTerminal + `"; [ -r "$` 
 // now: the receiver's url and the terminal's id, readable by the user alone
 // (the url is the receiver's key).
 func WriteHookFile(path, url string, terminal int) error {
-	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
-		return err
-	}
-	tmp, err := os.CreateTemp(filepath.Dir(path), ".hook-*")
+	err := workspace.WriteAtomic(path, fmt.Appendf(nil, "%s\n%d\n", url, terminal), 0o600, 0o700)
 	if err != nil {
-		return err
-	}
-	_, err = fmt.Fprintf(tmp, "%s\n%d\n", url, terminal)
-	if cerr := tmp.Close(); err == nil {
-		err = cerr
-	}
-	if err == nil {
-		err = os.Rename(tmp.Name(), path)
-	}
-	if err != nil {
-		_ = os.Remove(tmp.Name())
 		_ = os.Remove(path) // no older Penne's url left to report to
 	}
 	return err
@@ -279,24 +267,6 @@ func writeSettings(path string, s map[string]any) error {
 				return err
 			}
 		}
-	} else if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-		return err
 	}
-	tmp, err := os.CreateTemp(filepath.Dir(path), ".settings-*.json")
-	if err != nil {
-		return err
-	}
-	defer os.Remove(tmp.Name())
-	if _, err := tmp.Write(b); err != nil {
-		tmp.Close()
-		return err
-	}
-	if err := tmp.Chmod(mode); err != nil {
-		tmp.Close()
-		return err
-	}
-	if err := tmp.Close(); err != nil {
-		return err
-	}
-	return os.Rename(tmp.Name(), path)
+	return workspace.WriteAtomic(path, b, mode, 0o755)
 }

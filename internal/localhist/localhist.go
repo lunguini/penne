@@ -317,7 +317,7 @@ func (s *Store) writeObject(hash string, content []byte) (int64, error) {
 	if err := z.Close(); err != nil {
 		return 0, err
 	}
-	if err := writeAtomic(path, buf.Bytes()); err != nil {
+	if err := workspace.WriteAtomic(path, buf.Bytes(), 0o600, 0o700); err != nil {
 		return 0, err
 	}
 	return int64(buf.Len()), nil
@@ -389,7 +389,7 @@ func (s *Store) rewrite(entries []Entry) error {
 		buf.Write(line)
 		buf.WriteByte('\n')
 	}
-	if err := writeAtomic(s.indexPath(), buf.Bytes()); err != nil {
+	if err := workspace.WriteAtomic(s.indexPath(), buf.Bytes(), 0o600, 0o700); err != nil {
 		return err
 	}
 	s.indexSize = int64(buf.Len())
@@ -421,32 +421,6 @@ func (s *Store) removeUnnamed() error {
 				_ = os.Remove(filepath.Join(objects, d.Name(), f.Name()))
 			}
 		}
-	}
-	return nil
-}
-
-// writeAtomic writes data to path through a temporary file renamed over
-// it, so a crash leaves the old file or the new one.
-func writeAtomic(path string, data []byte) error {
-	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
-		return err
-	}
-	tmp, err := os.CreateTemp(filepath.Dir(path), ".tmp-*")
-	if err != nil {
-		return err
-	}
-	if _, err := tmp.Write(data); err != nil {
-		tmp.Close()
-		os.Remove(tmp.Name())
-		return err
-	}
-	if err := tmp.Close(); err != nil {
-		os.Remove(tmp.Name())
-		return err
-	}
-	if err := os.Rename(tmp.Name(), path); err != nil {
-		os.Remove(tmp.Name())
-		return err
 	}
 	return nil
 }
