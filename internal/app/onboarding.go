@@ -86,8 +86,8 @@ func (s *State) readWelcome(show, askFolder bool, fx flatte.Effects[State]) {
 		func(s *State, r welcomeRead, _ error) {
 			o := &s.onboard
 			o.recent, o.agents = r.recent, r.agents
-			if s.light {
-				return // files opened meanwhile: the light editor has no welcome
+			if s.light || len(s.opening) > 0 {
+				return // files opened meanwhile (or being looked at): they choose the window
 			}
 			if show || s.deps.welcome && r.firstRun && !s.settings.cfg.Welcomed {
 				s.showWelcome()

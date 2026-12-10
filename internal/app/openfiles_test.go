@@ -3,6 +3,7 @@ package app
 import (
 	"errors"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/lunguini/flatte"
@@ -113,5 +114,24 @@ func TestLaunchWithAFileElsewhereWinsOverTheLastProject(t *testing.T) {
 	}
 	if got := kept(); got != "PRECIOUS" {
 		t.Fatalf("the last project's unsaved edit = %q", got)
+	}
+}
+
+// A path from outside is looked at off the loop (a network volume can
+// take seconds), and paths open in the order they came.
+func TestOpenFilesLookOffTheLoopInOrder(t *testing.T) {
+	t.Parallel()
+	root := realPath(restoreRoot(t, map[string]string{"a.txt": "a\n", "b.txt": "b\n"}))
+	d := openWorkspace(t, root, 160)
+	s := d.State()
+	fx, bodies := queuedEffects(t, s)
+	s.openFiles([]string{filepath.Join(root, "b.txt"), filepath.Join(root, "missing.txt"), filepath.Join(root, "a.txt")}, fx)
+	if len(*bodies) != 1 || s.notice != "" || tabPaths(s) != "" {
+		t.Fatalf("looked on the loop: %d queued, notice %q, tabs %q", len(*bodies), s.notice, tabPaths(s))
+	}
+	runQueued(bodies)
+	d.Settle()
+	if tabPaths(s) != "b.txt a.txt" || !strings.Contains(s.notice, "missing.txt") {
+		t.Fatalf("tabs %q notice %q", tabPaths(s), s.notice)
 	}
 }

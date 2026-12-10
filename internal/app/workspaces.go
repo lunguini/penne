@@ -2,6 +2,7 @@ package app
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"io/fs"
@@ -177,22 +178,39 @@ func (s *State) openWorkspace(info restore.Info, fx flatte.Effects[State]) {
 }
 
 // openWorkspaceFile opens the workspace saved as the file at path (File ▸
-// Open Workspace…, Finder, `penne x.penne-workspace`).
+// Open Workspace…, Finder, `penne x.penne-workspace`), read off the loop.
 func (s *State) openWorkspaceFile(path string, fx flatte.Effects[State]) {
 	path, err := filepath.Abs(path)
 	if err != nil {
 		s.notice = err.Error()
 		return
 	}
+	flatte.Go(fx, "open.workspaceFile",
+		func(context.Context) (restore.Shared, error) { return readWorkspaceFile(path) },
+		func(s *State, sh restore.Shared, err error) {
+			if err != nil {
+				s.notice = err.Error()
+				return
+			}
+			s.openSharedWorkspace(path, sh, fx)
+		})
+}
+
+// readWorkspaceFile reads the workspace file at path and checks its first
+// folder is one; its error says so for the notice line.
+func readWorkspaceFile(path string) (restore.Shared, error) {
 	sh, err := restore.ReadShared(path)
 	if err != nil {
-		s.notice = "Could not open the workspace: " + err.Error()
-		return
+		return sh, errors.New("Could not open the workspace: " + err.Error())
 	}
 	if st, err := os.Stat(sh.Folders[0]); err != nil || !st.IsDir() {
-		s.notice = "Could not open the workspace: " + tildePath(sh.Folders[0]) + " is not a folder"
-		return
+		return sh, errors.New("Could not open the workspace: " + tildePath(sh.Folders[0]) + " is not a folder")
 	}
+	return sh, nil
+}
+
+// openSharedWorkspace opens sh, read from the workspace file at path.
+func (s *State) openSharedWorkspace(path string, sh restore.Shared, fx flatte.Effects[State]) {
 	if !s.noFolder && path == s.workspaceID() {
 		return
 	}

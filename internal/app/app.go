@@ -194,8 +194,9 @@ type State struct {
 	drop       tabDrop         // where a tab dragged off the strip would land
 	loadFailed map[string]bool // files whose last load failed: opened again only on request
 
-	confirmingQuit bool // the unsaved-changes alert is up
-	quitAfterSave  bool // "Save All" chosen: quit once every save lands
+	confirmingQuit bool     // the unsaved-changes alert is up
+	quitAfterSave  bool     // "Save All" chosen: quit once every save lands
+	opening        []string // paths handed over from outside, looked at one at a time (openSystem)
 	// switchAfterSave: "Save All" chosen before opening another folder,
 	// opened once every save lands.
 	switchAfterSave *switchTarget

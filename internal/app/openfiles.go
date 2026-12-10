@@ -1,6 +1,8 @@
 package app
 
 import (
+	"context"
+	"errors"
 	"os"
 	"path/filepath"
 
@@ -31,16 +33,63 @@ func (s *State) openSystem(p string, fx flatte.Effects[State]) {
 		s.notice = err.Error()
 		return
 	}
+	s.opening = append(s.opening, p)
+	if len(s.opening) == 1 {
+		s.lookNextOpen(fx)
+	}
+}
+
+// lookNextOpen looks at the first path waiting in s.opening off the loop
+// (a network volume can take seconds), then opens it and looks at the
+// next: one at a time, so they open in the order they came.
+func (s *State) lookNextOpen(fx flatte.Effects[State]) {
+	p := s.opening[0]
+	flatte.Go(fx, "open.system",
+		func(context.Context) (openLook, error) { return lookOpen(p) },
+		func(s *State, l openLook, err error) {
+			s.opening = s.opening[1:]
+			if err != nil {
+				s.notice = err.Error()
+			} else {
+				s.openLooked(p, l, fx)
+			}
+			if len(s.opening) > 0 {
+				s.lookNextOpen(fx)
+			}
+		})
+}
+
+// openLook is what opening a path from outside needs to know of the disk.
+type openLook struct {
+	dir     bool
+	shared  *restore.Shared // a workspace file's, its first folder checked
+	project string          // a file's project (projectOf)
+}
+
+// lookOpen reads what opening p needs; its error says so for the notice
+// line.
+func lookOpen(p string) (openLook, error) {
 	fi, err := os.Stat(p)
 	if err != nil {
-		s.notice = "Could not open " + filepath.Base(p) + ": " + err.Error()
-		return
+		return openLook{}, errors.New("Could not open " + filepath.Base(p) + ": " + err.Error())
 	}
 	if !fi.IsDir() && restore.IsWorkspaceFile(p) {
-		s.openWorkspaceFile(p, fx)
+		sh, err := readWorkspaceFile(p)
+		return openLook{shared: &sh}, err
+	}
+	if fi.IsDir() {
+		return openLook{dir: true}, nil
+	}
+	return openLook{project: projectOf(p)}, nil
+}
+
+// openLooked opens p, as l found it, where routeOpen says.
+func (s *State) openLooked(p string, l openLook, fx flatte.Effects[State]) {
+	if l.shared != nil {
+		s.openSharedWorkspace(p, *l.shared, fx)
 		return
 	}
-	switch s.routeOpen(p, fi.IsDir()) {
+	switch s.routeOpen(p, l.dir) {
 	case routeFolder:
 		s.requestSwitch(p, nil, fx)
 	case routeWorkspace:
@@ -48,7 +97,7 @@ func (s *State) openSystem(p string, fx flatte.Effects[State]) {
 	case routeLight:
 		s.openLight(p, fx)
 	case routeProject:
-		root := projectOf(p)
+		root := l.project
 		rel, _ := within(root, p)
 		if rel == "" { // a path within root by its real path only
 			rel = nameIn(root, p)
