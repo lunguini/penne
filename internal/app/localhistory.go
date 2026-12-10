@@ -81,6 +81,26 @@ func (s *State) localStore() *localhist.Store {
 	return s.lochist.store
 }
 
+// pruneLocalStores removes, off the loop, the local history stores no
+// project has written to for their age (a deleted project's), keeping
+// this workspace's.
+func (s *State) pruneLocalStores(fx flatte.Effects[State]) {
+	dir, err := s.deps.stateDir()
+	if err != nil || dir == "" {
+		return
+	}
+	keep := ""
+	if !s.noFolder {
+		keep = localhist.Dir(dir, s.rootAbs())
+	}
+	now := s.deps.now()
+	flatte.Go(fx, "localhist.pruneStores",
+		func(context.Context) (struct{}, error) {
+			return struct{}{}, localhist.PruneStores(dir, localhist.DefaultLimits, now, keep)
+		},
+		func(*State, struct{}, error) {}) // best effort: the next launch tries again
+}
+
 // fileContent is text as a save writes it.
 func fileContent(text buffer.Text, newFinal bool) string {
 	content := text.FileString()

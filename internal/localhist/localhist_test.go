@@ -223,3 +223,41 @@ func TestRecordAtGoesInItsPlace(t *testing.T) {
 		t.Fatal("kept the version before it again")
 	}
 }
+
+// The stores of projects not written to for MaxAge go whole (a deleted
+// project's would otherwise stay forever: pruning runs only on open);
+// newer ones, the one in use and anything else in the folder stay.
+func TestPruneStoresDropsStoresUnusedForMaxAge(t *testing.T) {
+	t.Parallel()
+	state := t.TempDir()
+	now := time.Date(2026, 12, 11, 12, 0, 0, 0, time.UTC)
+	limits := Limits{MaxAge: 14 * 24 * time.Hour, MaxBytes: 1 << 20, MaxFile: 1 << 20}
+	store := func(root string, at time.Time) string {
+		dir := Dir(state, root)
+		if _, err := Open(dir, limits, func() time.Time { return at }).RecordAt(at, "a.txt", []byte("a"), ""); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Chtimes(filepath.Join(dir, "index.jsonl"), at, at); err != nil {
+			t.Fatal(err)
+		}
+		return dir
+	}
+	old := store("/gone", now.Add(-15*24*time.Hour))
+	inUse := store("/open", now.Add(-20*24*time.Hour))
+	recent := store("/recent", now.Add(-time.Hour))
+	shellHist := filepath.Join(state, "history", "penne_abc.zsh")
+	if err := os.WriteFile(shellHist, []byte("ls\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := PruneStores(state, limits, now, inUse); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct {
+		path string
+		kept bool
+	}{{old, false}, {inUse, true}, {recent, true}, {shellHist, true}} {
+		if _, err := os.Stat(c.path); (err == nil) != c.kept {
+			t.Errorf("%s: kept %v, want %v", c.path, err == nil, c.kept)
+		}
+	}
+}

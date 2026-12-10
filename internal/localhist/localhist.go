@@ -77,6 +77,36 @@ func Dir(stateDir, root string) string {
 	return filepath.Join(stateDir, "history", hex.EncodeToString(sum[:8]))
 }
 
+// PruneStores removes the stores under stateDir (Dir's) whose index was
+// last written more than MaxAge before now: every version in them is past
+// its age, and a store is pruned only when opened, so a deleted or
+// forgotten project's would stay forever. keep (a store in use) stays.
+func PruneStores(stateDir string, limits Limits, now time.Time, keep string) error {
+	root := filepath.Join(stateDir, "history")
+	entries, err := os.ReadDir(root)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	cut := now.Add(-limits.MaxAge)
+	for _, e := range entries {
+		dir := filepath.Join(root, e.Name())
+		if !e.IsDir() || len(e.Name()) != 16 || strings.Trim(e.Name(), "0123456789abcdef") != "" || filepath.Clean(dir) == filepath.Clean(keep) {
+			continue // not a store (the shells' histories live here too)
+		}
+		fi, err := os.Stat(filepath.Join(dir, "index.jsonl"))
+		if err != nil || fi.ModTime().After(cut) {
+			continue
+		}
+		if err := os.RemoveAll(dir); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // Open is the store in dir; nothing is read until it is used. now is the
 // clock (nil: time.Now).
 func Open(dir string, limits Limits, now func() time.Time) *Store {

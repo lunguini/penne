@@ -13,6 +13,7 @@ import (
 
 	"github.com/lunguini/penne/internal/agent"
 	"github.com/lunguini/penne/internal/buffer"
+	"github.com/lunguini/penne/internal/localhist"
 )
 
 // kept is path's local history as labels, newest first.
@@ -284,5 +285,24 @@ func TestLocalHistoryKeepsChangesToUnopenedFiles(t *testing.T) {
 	})
 	if got := kept(t, s, "b.go"); got[0] != keptOutside || !strings.Contains(versionText(t, s, "b.go", 0), "formatted") {
 		t.Fatalf("kept %v", got)
+	}
+}
+
+// A launch removes the local history of projects unused for its age.
+func TestLaunchPrunesUnusedLocalHistoryStores(t *testing.T) {
+	t.Parallel()
+	dir := withState(t)
+	stale := localhist.Dir(dir, "/a/deleted/project")
+	if _, err := localhist.Open(stale, localhist.DefaultLimits, nil).Record("a.txt", []byte("a"), ""); err != nil {
+		t.Fatal(err)
+	}
+	long := time.Now().Add(-localhist.DefaultLimits.MaxAge - time.Hour)
+	if err := os.Chtimes(filepath.Join(stale, "index.jsonl"), long, long); err != nil {
+		t.Fatal(err)
+	}
+	d := launch(t, restoreRoot(t, map[string]string{"a.txt": "a\n"}), stateAt(dir))
+	d.Settle()
+	if _, err := os.Stat(stale); err == nil {
+		t.Fatal("the unused store is still there")
 	}
 }

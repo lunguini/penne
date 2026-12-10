@@ -378,6 +378,7 @@ func Init(s *State, fx flatte.Effects[State]) {
 	s.startExtensions(fx)
 	s.readWelcome(s.newTab, s.noFolder && !s.newTab, fx) // with no folder, asks for one unless it welcomes
 	s.watchDisk(fx)
+	s.pruneLocalStores(fx)
 	if !s.noFolder { // else once one opens (switchTo)
 		s.startWorkspaceServices(fx)
 	}
