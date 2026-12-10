@@ -21,6 +21,7 @@ import (
 	"time"
 
 	"github.com/lunguini/penne/internal/lsp"
+	"github.com/lunguini/penne/internal/testwait"
 )
 
 // entry is a file in a test archive ("" body with link: a symlink).
@@ -326,13 +327,8 @@ func TestAStalledDownloadFails(t *testing.T) {
 	defer body.Close()
 	done := make(chan error, 1)
 	go func() { _, err := io.ReadAll(body); done <- err }()
-	select {
-	case err := <-done:
-		if err == nil {
-			t.Fatal("a stalled body read to its end")
-		}
-	case <-time.After(5 * time.Second):
-		t.Fatal("the stalled download hangs")
+	if err := testwait.Recv(t, done, "the stalled download to fail"); err == nil {
+		t.Fatal("a stalled body read to its end")
 	}
 }
 
