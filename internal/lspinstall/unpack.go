@@ -16,27 +16,50 @@ import (
 // unpackSingle writes the one program a download is (gunzipped when gz)
 // to dest, executable.
 func unpackSingle(file, dest string, gz bool) error {
-	in, err := os.Open(file)
+	open := func(name string) (io.ReadCloser, error) { return os.Open(name) }
+	if gz {
+		open = openGzip
+	}
+	r, err := open(file)
 	if err != nil {
 		return err
 	}
-	defer in.Close()
-	var r io.Reader = in
-	if gz {
-		z, err := gzip.NewReader(in)
-		if err != nil {
-			return err
-		}
-		defer z.Close()
-		r = z
-	}
+	defer r.Close()
 	return writeFile(dest, r, 0o755)
+}
+
+// gzipFile is a gzipped file's content; closing it closes the file.
+type gzipFile struct {
+	*gzip.Reader
+	file *os.File
+}
+
+func (g gzipFile) Close() error { return errors.Join(g.Reader.Close(), g.file.Close()) }
+
+// openGzip opens a gzipped file for its content.
+func openGzip(file string) (io.ReadCloser, error) {
+	in, err := os.Open(file)
+	if err != nil {
+		return nil, err
+	}
+	z, err := gzip.NewReader(in)
+	if err != nil {
+		in.Close()
+		return nil, err
+	}
+	return gzipFile{z, in}, nil
+}
+
+// under reports whether path is dest or inside it (both cleaned, as
+// filepath.Join leaves them).
+func under(dest, path string) bool {
+	return path == dest || strings.HasPrefix(path, dest+string(filepath.Separator))
 }
 
 // inside is name joined under dest, refused when it would land outside it.
 func inside(dest, name string) (string, error) {
 	path := filepath.Join(dest, filepath.FromSlash(name))
-	if path != dest && !strings.HasPrefix(path, dest+string(filepath.Separator)) {
+	if !under(dest, path) {
 		return "", fmt.Errorf("archive entry %q is outside the folder", name)
 	}
 	return path, nil
@@ -47,8 +70,7 @@ func linkInside(dest, path, target string) error {
 	if filepath.IsAbs(target) {
 		return fmt.Errorf("archive link %q is absolute", target)
 	}
-	to := filepath.Join(filepath.Dir(path), target)
-	if to != dest && !strings.HasPrefix(to, dest+string(filepath.Separator)) {
+	if !under(dest, filepath.Join(filepath.Dir(path), target)) {
 		return fmt.Errorf("archive link %q leads outside the folder", target)
 	}
 	return nil
@@ -131,12 +153,7 @@ func unzipFile(f *zip.File, path string, mode fs.FileMode) error {
 
 // untarGz unpacks a gzipped tar archive into dest, keeping modes and links.
 func untarGz(file, dest string) error {
-	in, err := os.Open(file)
-	if err != nil {
-		return err
-	}
-	defer in.Close()
-	z, err := gzip.NewReader(in)
+	z, err := openGzip(file)
 	if err != nil {
 		return err
 	}

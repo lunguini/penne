@@ -1,0 +1,20 @@
+id: one-gzip-open
+language: go
+severity: error
+message: Open a downloaded gzipped file with openGzip (internal/lspinstall/unpack.go); entries stay inside with inside/under.
+note: unpackSingle and untarGz each opened and gunzipped by hand (2026-12-10).
+rule:
+  pattern:
+    context: "func _() { _, _ = gzip.NewReader($X) }"
+    selector: call_expression
+  not:
+    inside:
+      stopBy: end
+      kind: function_declaration
+      has:
+        field: name
+        regex: ^openGzip$
+files:
+  - internal/lspinstall/*.go
+ignores:
+  - internal/lspinstall/*_test.go

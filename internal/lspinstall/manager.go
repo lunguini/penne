@@ -642,9 +642,16 @@ func systemJavaHome(ctx context.Context) string {
 	return ""
 }
 
-// javaFeatureOf is a version's leading number ("25.0.5.1+2": 25).
+// javaFeatureOf is a version's leading number ("25.0.5.1+2": 25, "21+35":
+// 21; 0 for none).
 func javaFeatureOf(v string) int {
-	n, _ := strconv.Atoi(strings.SplitN(v, ".", 2)[0])
+	n := 0
+	for _, c := range v {
+		if c < '0' || c > '9' {
+			break
+		}
+		n = n*10 + int(c-'0')
+	}
 	return n
 }
 
@@ -656,16 +663,7 @@ func javaVersion(home string) int {
 	}
 	for line := range strings.SplitSeq(string(data), "\n") {
 		if v, ok := strings.CutPrefix(line, "JAVA_VERSION="); ok {
-			v = strings.Trim(v, "\"")
-			v = strings.TrimPrefix(v, "1.")
-			n := 0
-			for _, c := range v {
-				if c < '0' || c > '9' {
-					break
-				}
-				n = n*10 + int(c-'0')
-			}
-			return n
+			return javaFeatureOf(strings.TrimPrefix(strings.Trim(v, "\""), "1.")) // "1.8.0_292": 8
 		}
 	}
 	return 0
