@@ -207,6 +207,13 @@ func TestDesignReviewSnapshots(t *testing.T) {
 			s.focus.Select(int(PaneEditor))
 			return s
 		}},
+		{"settings-extensions", func(t *testing.T) *State {
+			s := testScannedState(t, copyFixture(t), "README.md")
+			s.openTab(settingsTab, true, flatte.Effects[State]{})
+			s.showGroup("extensions", flatte.Effects[State]{})
+			s.focus.Select(int(PaneEditor))
+			return s
+		}},
 		{"settings-keymap-recording", func(t *testing.T) *State {
 			s := testScannedState(t, copyFixture(t), "README.md")
 			s.settings.cfg.Keymap.Preset = "vscode"
