@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -37,6 +38,7 @@ type restoring struct {
 	pending    bool   // the session is being read
 	loaded     bool   // the session was read, so writing replaces nothing unread
 	last       []byte // the state as last written (unchanged state is not rewritten)
+	drafts     drafts // and its unsaved buffers
 	views      map[string]restore.View
 	unsaved    map[string]keptText // edits kept for files still to load
 	languages  map[string]string
@@ -168,6 +170,38 @@ func restoreLanguagePathExists(root, path string) bool {
 
 // snapshot is the workspace's state now, the shared session's included.
 func (s *State) snapshot() restore.Workspace {
+	w, d := s.snapshotDrafts()
+	d.fill(&w)
+	return w
+}
+
+// draft is an unsaved buffer's text as of a snapshot: a buffer.Text does
+// not change, so joining it into Unsaved can wait and leave the loop.
+type draft struct {
+	text buffer.Text
+	doc  editor.Doc
+	ver  uint64
+}
+
+// drafts are the unsaved buffers a snapshot leaves out of Unsaved, by path.
+type drafts map[string]draft
+
+// fill puts the drafts' texts in w's Unsaved.
+func (d drafts) fill(w *restore.Workspace) {
+	for path, dr := range d {
+		w.Unsaved[path] = strings.Join(dr.text.LinesRange(nil, 0, dr.text.Lines()), "\n")
+	}
+}
+
+// same reports drafts of the same texts: the same buffers, at the same
+// versions.
+func (d drafts) same(o drafts) bool {
+	return maps.EqualFunc(d, o, func(a, b draft) bool { return a.doc == b.doc && a.ver == b.ver })
+}
+
+// snapshotDrafts is snapshot with the unsaved buffers' texts left to fill.
+func (s *State) snapshotDrafts() (restore.Workspace, drafts) {
+	d := drafts{}
 	w := restore.Workspace{
 		Views: map[string]restore.View{}, Unsaved: map[string]string{}, Bases: map[string]string{},
 		Sizes: sizesOut(s.sizes.terminal()), Window: new(sizesOut(s.sizes.windowed())),
@@ -227,7 +261,7 @@ func (s *State) snapshot() restore.Workspace {
 			if f.ver.Known() && !f.ver.Gone {
 				w.Bases[path] = hex.EncodeToString(f.ver.Sum[:])
 			}
-			w.Unsaved[path] = strings.Join(t.LinesRange(nil, 0, t.Lines()), "\n")
+			d[path] = draft{text: t, doc: f.doc, ver: f.doc.Version()}
 		}
 	}
 	for path, v := range s.restore.views { // restored files not loaded yet
@@ -236,7 +270,7 @@ func (s *State) snapshot() restore.Workspace {
 		}
 	}
 	for path, k := range s.restore.unsaved { // nor their edits
-		if f := s.files[path]; f != nil && f.ready() && f.doc.Dirty() {
+		if _, ok := d[path]; ok {
 			continue
 		}
 		w.Unsaved[path] = k.text
@@ -252,7 +286,7 @@ func (s *State) snapshot() restore.Workspace {
 		sp := splitOut(s.splits)
 		w.Layout = &sp
 	}
-	return w
+	return w, d
 }
 
 // snapshotProjects puts the added projects, and which are collapsed, in w,
@@ -336,15 +370,22 @@ func (s *State) writeState(fx flatte.Effects[State]) {
 	if s.restore.dir == "" || !s.restore.loaded {
 		return
 	}
-	w := s.snapshot()
+	// Only what is cheap happens here: the drafts' texts are joined and
+	// the state marshalled and written off the loop, and only when it
+	// changed (the drafts by version).
+	w, d := s.snapshotDrafts()
 	data, err := json.Marshal(w)
-	if err != nil || bytes.Equal(data, s.restore.last) {
+	if err != nil {
 		return
 	}
-	s.restore.last = data
+	if bytes.Equal(data, s.restore.last) && d.same(s.restore.drafts) {
+		return
+	}
+	s.restore.last, s.restore.drafts = data, d
 	k, ticket, checkpoint := s.keeping(w), writes.ticket(), s.restore.checkpoint
 	flatte.Go(fx, "state.write",
 		func(context.Context) ([]byte, error) {
+			d.fill(&k.w)
 			return k.write(checkpoint, ticket)
 		},
 		func(s *State, shared []byte, err error) {

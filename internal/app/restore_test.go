@@ -141,6 +141,40 @@ func TestStateIsKeptWhileWorkingAndSplitPanesComeBack(t *testing.T) {
 	}
 }
 
+// The autosave joins unsaved text off the loop and writes only when
+// something changed: an edit to a draft is a change, a tick with none is
+// not.
+func TestAutosaveWritesDraftsOnlyWhenTheyChange(t *testing.T) {
+	t.Parallel()
+	dir := withState(t)
+	root := restoreRoot(t, map[string]string{"a.txt": "a\n"})
+	d := launch(t, root, stateAt(dir))
+	openAll(t, d, "a.txt")
+	s := d.State()
+	f := s.files["a.txt"]
+	s.viewForFile(f).Insert("draft ")
+	fx, bodies := queuedEffects(t, s)
+	s.writeState(fx)
+	if len(*bodies) != 1 {
+		t.Fatalf("%d writes queued", len(*bodies))
+	}
+	runQueued(bodies)
+	abs, _ := filepath.Abs(root)
+	if w, ok, _ := restore.Load(dir, abs); !ok || w.Unsaved["a.txt"] != "draft a" {
+		t.Fatalf("kept %q", w.Unsaved)
+	}
+	s.writeState(fx)
+	if len(*bodies) != 0 {
+		t.Fatal("an unchanged state is written again")
+	}
+	s.viewForFile(f).Insert("more ")
+	s.writeState(fx)
+	runQueued(bodies)
+	if w, _, _ := restore.Load(dir, abs); w.Unsaved["a.txt"] != "draft more a" {
+		t.Fatalf("kept %q after another edit", w.Unsaved)
+	}
+}
+
 func TestLegacySplitPaneViewsRestore(t *testing.T) {
 	t.Parallel()
 	dir := withState(t)
