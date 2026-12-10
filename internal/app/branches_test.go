@@ -276,8 +276,7 @@ func TestBranchPushConfirmsRemoteAndSetsUpstream(t *testing.T) {
 	d := openWorkspace(t, root, 140)
 	d.Send(flatte.MenuEvent{ID: mBranches})
 	d.Settle()
-	x, y := textAt(t, d, "Push")
-	d.Send(flatte.MouseEvent{X: x, Y: y, Button: flatte.MouseLeft, Action: flatte.MousePress, Target: "branch.push"})
+	clickTarget(t, d, "branch.push") // the popover's push icon
 	d.Settle()
 	dialog, ok := d.Dialog()
 	if !ok || dialog.Alert == nil || !strings.Contains(dialog.Alert.Message, "origin/main") {
@@ -435,9 +434,9 @@ func TestBranchPreparationReleasesRepositoryAfterItDisappears(t *testing.T) {
 			s := d.State()
 			d.Send(flatte.MenuEvent{ID: mBranches})
 			d.Settle()
-			if action == "Push" {
-				x, y := textAt(t, d, "Push")
-				d.Send(click(x, y))
+			if action == "Push" { // one press on the popover's push icon, not settled
+				r := frameLayout(d).Rects["branch.push"]
+				d.Send(click(r.X, r.Y))
 			} else {
 				d.Send(flatte.MenuEvent{ID: actBranchCheckout + actSep + "refs/heads/feature"})
 			}
@@ -484,5 +483,37 @@ func TestBranchSaveDoesNotSwitchAReplacementRepository(t *testing.T) {
 	}
 	if b := d.State().branches; b.pending != nil || b.saving || b.busy != nil {
 		t.Fatalf("finished save left a pending checkout: %+v", b.pending)
+	}
+}
+
+// The selected branch's Merge and Rebase chips do what its context menu's
+// Merge into Current and Rebase Current onto This do: the rebase asks
+// first, the merge brings the branch in.
+func TestBranchRowChipsMergeAndRebase(t *testing.T) {
+	t.Parallel()
+	root := branchWorkspace(t)
+	d := openWorkspace(t, root, 140)
+	d.Send(flatte.MenuEvent{ID: mBranches})
+	d.Settle()
+	s := d.State()
+	row := branchRowID(t, s, "feature")
+	i := strings.TrimPrefix(row, branchRowPrefix)
+	if strings.Contains(frameText(d.Frame()), "Merge") {
+		t.Fatalf("chips show before the row is selected:\n%s", frameText(d.Frame()))
+	}
+	for s.branchChoices()[s.branches.cursor].branch.Name != "feature" {
+		d.Send(key(flatte.KeyDown))
+	}
+	clickTarget(t, d, branchRebasePrefix+i)
+	d.Settle()
+	if dialog, ok := d.Dialog(); !ok || dialog.Alert == nil || dialog.Alert.Buttons[0] != "Rebase" {
+		t.Fatalf("rebase chip = %+v, %v", dialog, ok)
+	}
+	d.Answer(flatte.DialogResult{Button: 1})
+	d.Settle()
+	clickTarget(t, d, branchMergePrefix+i)
+	d.Settle()
+	if got := appBranchGit(t, root, "rev-parse", "HEAD"); got != appBranchGit(t, root, "rev-parse", "refs/heads/feature") {
+		t.Fatalf("HEAD after the merge chip = %s, want feature's (a fast-forward)", got)
 	}
 }

@@ -33,6 +33,14 @@ func pickerRect(t *testing.T, s *State, id string, cols int) (layout.PointRect, 
 // 84 columns in a terminal.
 func checkPickerWidth(t *testing.T, s *State, id string, centered bool) {
 	t.Helper()
+	checkPickerWidthOn(t, s, id, centered, "")
+}
+
+// checkPickerWidthOn is checkPickerWidth for a picker centered on the
+// node over (the title bar's search field), not the frame, when over is
+// set: its top level with that node's, where the field was.
+func checkPickerWidthOn(t *testing.T, s *State, id string, centered bool, over string) {
+	t.Helper()
 	for _, tc := range []struct {
 		cols int
 		want float64
@@ -45,6 +53,14 @@ func checkPickerWidth(t *testing.T, s *State, id string, centered bool) {
 		r, frameW := pickerRect(t, s, id, tc.cols)
 		if math.Abs(r.W-tc.want) > 0.01 {
 			t.Errorf("%s at %d columns is %.2fpt wide, want %.2f", id, tc.cols, r.W, tc.want)
+		}
+		if over != "" {
+			a, _ := pickerRect(t, s, over, tc.cols)
+			mid := min(max(a.X+a.W/2, r.W/2), frameW-r.W/2) // kept inside the frame
+			if math.Abs(r.X+r.W/2-mid) > 1 || math.Abs(r.Y-a.Y) > 1 {
+				t.Errorf("%s at %d columns is not over %s: %+v, %+v", id, tc.cols, over, r, a)
+			}
+			continue
 		}
 		if mid := r.X + r.W/2; centered && math.Abs(mid-frameW/2) > 1 {
 			t.Errorf("%s at %d columns is not centered: middle %.1f of %.1f", id, tc.cols, mid, frameW)
@@ -63,7 +79,7 @@ func TestQuickOpenIsAtMost520PointsWide(t *testing.T) {
 	if !d.State().quick.open {
 		t.Fatal("⌘P did not open the finder")
 	}
-	checkPickerWidth(t, d.State(), idQuickOpen, true)
+	checkPickerWidthOn(t, d.State(), idQuickOpen, true, idGoToFile)
 }
 
 func TestLanguagePickerIsAtMost520PointsWide(t *testing.T) {

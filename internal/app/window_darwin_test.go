@@ -1,6 +1,8 @@
 package app
 
 import (
+	"github.com/lunguini/penne/internal/vcs"
+
 	"fmt"
 	"image"
 	"image/png"
@@ -677,6 +679,24 @@ func TestDesignReviewSnapshots(t *testing.T) {
 			s := testScannedState(t, copyFixture(t), "README.md")
 			s.openQuick()
 			s.quick.query.InsertText("main")
+			return s
+		}},
+		{"launcher-empty", func(t *testing.T) *State { // the command center as it opens: recent files and suggestions
+			s := testScannedState(t, copyFixture(t), "README.md")
+			for _, path := range []string{"long.txt", "cmd/demo/main.go"} {
+				s.openTab(path, true, flatte.Effects[State]{})
+			}
+			s.ShowLauncherForSnapshot("")
+			return s
+		}},
+		{"branch-popover", func(t *testing.T) *State { // the title bar's branch control, open
+			s := testScannedState(t, copyFixture(t), "cmd/demo/main.go")
+			s.branches.info = vcs.BranchState{Top: s.root, Branch: "feature/islands", Commit: "abc1234",
+				Local: []vcs.Branch{{Name: "feature/islands", Current: true, Ahead: 2, Upstream: "origin/feature/islands"}, {Name: "main", Behind: 3, Upstream: "origin/main"},
+					{Name: "fix/split-drag"}, {Name: "spike/lsp-inlay"}},
+				Remote: []vcs.Branch{{Name: "origin/main"}, {Name: "origin/feature/islands"}, {Name: "origin/release/0.4"}}, Remotes: []string{"origin"}}
+			s.branches.open = true
+			s.branches.cursor = 1
 			return s
 		}},
 		{"launcher-blend", func(t *testing.T) *State {

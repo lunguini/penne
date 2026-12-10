@@ -52,6 +52,6 @@ require (
 	gopkg.in/warnings.v0 v0.1.2 // indirect
 )
 
-replace github.com/lunguini/flatte => /Users/adrian/Projects/lunguini/flat/.claude/worktrees/penne
+replace github.com/lunguini/flatte => /Users/adrian/Projects/lunguini/flat/.claude/worktrees/design
 
-replace github.com/lunguini/flatte/window => /Users/adrian/Projects/lunguini/flat/.claude/worktrees/penne/window
+replace github.com/lunguini/flatte/window => /Users/adrian/Projects/lunguini/flat/.claude/worktrees/design/window

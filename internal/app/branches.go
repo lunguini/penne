@@ -23,8 +23,11 @@ const (
 	idBranchQuery   = "branch.query"
 	idBranchInput   = "branch.input"
 	branchRowPrefix = "branch.row:"
-	branchRows      = 10
-	branchWidth     = 60
+	// The selected row's Merge and Rebase chips: <prefix><row index>.
+	branchMergePrefix  = "branch.merge:"
+	branchRebasePrefix = "branch.rebase:"
+	branchRows         = 10
+	branchWidth        = 60
 )
 
 const (
@@ -194,10 +197,6 @@ func (s *State) closeBranches() {
 // branchLabel is the most characters of a branch's name in the title bar.
 const branchLabel = 48
 
-// branchMin is the title bar's branch selector's least width, in cells, so
-// a short name still reads as a control.
-const branchMin = 18
-
 func (s *State) branchButton(g bool) layout.Node {
 	name := s.branches.info.Branch
 	label := name
@@ -214,16 +213,21 @@ func (s *State) branchButton(g bool) layout.Node {
 			Label:    label + " ▾", Plain: true, Style: subtle,
 		}
 	}
-	// A window's selector is a field like Go to file's: the branch icon,
-	// the name, a chevron at its end.
-	w := max(len([]rune(label))+6, branchMin)
+	// A window's selector is a quiet title bar button, as the project's
+	// name beside it is text: the branch icon, the name, a small chevron;
+	// the hover wash (or its open popover's selection) shows it is one.
+	// The search field next to it is the filled one: fields fill, buttons
+	// stay quiet.
+	box := layout.Box{Round: true, Interactive: true}
+	if s.branches.open {
+		box.Fill = layout.FillPressed
+	}
 	return layout.Row{
-		NodeBase: layout.NodeBase{ID: idBranchButton, W: layout.Fixed(w), H: layout.ControlSize(), PadLeft: 1, PadRight: 1, Gap: 1, Tooltip: tip,
-			Box: layout.Box{Fill: layout.FillGlass, Round: true, Interactive: true}},
-		Align: layout.AlignCenter,
+		NodeBase: layout.NodeBase{ID: idBranchButton, H: layout.ControlSize(), PadLeft: 1, PadRight: 1, Gap: 1, Tooltip: tip, Box: box},
+		Align:    layout.AlignCenter,
 		Children: []layout.Node{
-			layout.Icon{NodeBase: layout.NodeBase{W: layout.Points(16)}, Name: layout.IconBranch, Text: "⎇", Style: subtle},
-			layout.Label{NodeBase: layout.NodeBase{W: layout.Grow(1)}, Text: label, Style: subtle, Truncate: true},
+			kit.Icon(layout.IconBranch, layout.ColorSecondary),
+			layout.Label{Text: label, Style: body, Truncate: true},
 			layout.Icon{NodeBase: layout.NodeBase{W: layout.Points(10)}, Name: layout.IconChevronDown, Text: "▾", Style: subtle},
 		},
 	}
@@ -343,6 +347,16 @@ func (s *State) branchMouse(m flatte.MouseEvent, fx flatte.Effects[State]) {
 		s.branchPush(fx)
 	case m.Target == "branch.abort":
 		s.confirmBranchAbort(fx)
+	case strings.HasPrefix(m.Target, branchMergePrefix), strings.HasPrefix(m.Target, branchRebasePrefix):
+		kind, prefix := actBranchMerge, branchMergePrefix
+		if strings.HasPrefix(m.Target, branchRebasePrefix) {
+			kind, prefix = actBranchRebase, branchRebasePrefix
+		}
+		if i, err := strconv.Atoi(strings.TrimPrefix(m.Target, prefix)); err == nil {
+			if choices := s.branchChoices(); i >= 0 && i < len(choices) {
+				s.branchContextAction(kind, branchRef(choices[i]), fx)
+			}
+		}
 	case strings.HasPrefix(m.Target, branchRowPrefix):
 		if i, err := strconv.Atoi(strings.TrimPrefix(m.Target, branchRowPrefix)); err == nil {
 			choices := s.branchChoices()
@@ -357,33 +371,32 @@ func (s *State) branchMouse(m flatte.MouseEvent, fx flatte.Effects[State]) {
 	}
 }
 
-func (s *State) branchPanel(frameW, frameH int, g bool) layout.Node {
+// branchPanel is the branch popover (kit.Popover): the filter as its
+// field, a line of chips for the repository's actions, the local and
+// remote branches as rows — the current one checked, ahead and behind at
+// their end, Merge and Rebase on the selected one — and what Enter does
+// in its footer. Its other actions are the rows' context menu.
+func (s *State) branchPanel(frameW, frameH int) layout.Node {
 	b := &s.branches
 	field := b.query.Layout(idBranchQuery, b.mode == "")
 	field.Placeholder = "Filter branches"
 	field.W = layout.Grow(1)
-	fieldRow := layout.Row{NodeBase: layout.NodeBase{H: layout.Fixed(1), PadLeft: 1, PadRight: 1}, Children: []layout.Node{field}}
-	if g {
-		fieldRow.NodeBase = layout.NodeBase{H: layout.ControlSize(), NoPadding: true}
-	}
-	children := []layout.Node{fieldRow}
+	var children []layout.Node
 	if b.mode != "" {
 		in := b.input.Layout(idBranchInput, true)
 		in.W, in.Placeholder = layout.Grow(1), "Branch name"
 		if b.mode == "rename" {
 			in.Placeholder = "New name for " + b.target
 		}
-		children = append(children, layout.Row{NodeBase: layout.NodeBase{H: layout.Fixed(1), PadLeft: 1, PadRight: 1}, Children: []layout.Node{in}})
+		children = append(children, layout.Row{NodeBase: layout.NodeBase{H: layout.ControlSize(), PadLeft: 1, PadRight: 1}, Align: layout.AlignCenter, Children: []layout.Node{in}})
 	}
-	btnH := layout.Fixed(1)
-	if g {
-		btnH = layout.ControlSize()
-	}
-	children = append(children, layout.Row{NodeBase: layout.NodeBase{H: btnH, Gap: 1}, Children: []layout.Node{
-		branchButton("branch.new", "New Branch…", btnH),
-		branchButton("branch.fetch", "Fetch", btnH),
-		branchButton("branch.pull", "Pull", btnH),
-		branchButton("branch.push", "Push", btnH),
+	children = append(children, layout.Row{NodeBase: layout.NodeBase{H: layout.ControlSize(), PadLeft: 1, PadRight: 1, Gap: 1}, Align: layout.AlignCenter, Children: []layout.Node{
+		kit.Chip{ID: "branch.new", Text: "New branch…", Icon: layout.IconPlus, Glyph: "+"}.Layout(),
+		layout.NewSpacer(),
+		// The remote's actions as quiet icons, the one accent being New branch.
+		kit.Action{ID: "branch.fetch", Icon: layout.IconRepeat, Glyph: "⟳", Tooltip: "Fetch from the remotes"}.Layout(),
+		kit.Action{ID: "branch.pull", Icon: layout.IconArrowDown, Glyph: "↓", Tooltip: "Pull " + b.info.Branch}.Layout(),
+		kit.Action{ID: "branch.push", Icon: layout.IconArrowUp, Glyph: "↑", Tooltip: "Push " + b.info.Branch}.Layout(),
 	}})
 	busy := ""
 	if b.busy != nil {
@@ -402,70 +415,75 @@ func (s *State) branchPanel(frameW, frameH int, g bool) layout.Node {
 		if b.info.Operation == "rebasing" {
 			op = "Abort Rebase"
 		}
-		children = append(children, layout.Row{NodeBase: layout.NodeBase{H: btnH, Gap: 1}, Children: []layout.Node{
-			layout.Label{NodeBase: layout.NodeBase{W: layout.Grow(1), PadLeft: 1}, Text: b.info.Operation, Style: layout.TextStyle{Role: layout.TextMeta, Color: layout.ColorWarning}},
-			branchButton("branch.abort", op, btnH),
+		children = append(children, layout.Row{NodeBase: layout.NodeBase{H: layout.ControlSize(), PadLeft: 1, PadRight: 1, Gap: 1}, Align: layout.AlignCenter, Children: []layout.Node{
+			layout.Label{NodeBase: layout.NodeBase{W: layout.Grow(1)}, Text: b.info.Operation, Style: layout.TextStyle{Role: layout.TextMeta, Color: layout.ColorWarning}},
+			kit.Chip{ID: "branch.abort", Text: op, Tone: kit.ToneWarning}.Layout(),
 		}})
 	}
 	choices := s.branchChoices()
 	visible := max(1, min(branchRows, frameH-9))
 	start, end := b.top, min(b.top+visible, len(choices))
-	if len(choices) == 0 {
-		text := "No branches"
-		if b.query.Value != "" {
-			text = "No matching branches"
-		}
-		children = append(children, layout.Label{NodeBase: layout.NodeBase{H: layout.RowSize(), PadLeft: 1}, Text: text, Style: subtle})
-	} else {
-		lastRemote := false
-		haveLast := false
-		for i := start; i < end; i++ {
-			choice := choices[i]
-			if !haveLast || lastRemote != choice.remote {
-				section := "Local"
-				if choice.remote {
-					section = "Remote"
-				}
-				children = append(children, kit.Divider{Title: section}.Layout())
-				lastRemote, haveLast = choice.remote, true
-			}
-			children = append(children, branchRow(i, choice, i == b.cursor))
-		}
+	rows := make([]kit.ListRow, 0, max(end-start, 0))
+	for i := start; i < end; i++ {
+		rows = append(rows, s.branchRow(i, choices[i], i == b.cursor))
+	}
+	empty := "No branches"
+	if b.query.Value != "" {
+		empty = "No matching branches"
 	}
 	if b.loading {
-		children = append(children, layout.Label{NodeBase: layout.NodeBase{H: layout.RowSize(), PadLeft: 1}, Text: "Loading branches…", Style: subtle})
+		empty = "Loading branches…"
 	}
-	return kit.Popover{ID: idBranchPanel, Anchor: idBranchButton, Width: layout.Fixed(min(branchWidth, max(frameW-4, 36))), Children: children}.Layout()
+	footer := "↩ check out · right-click a branch for more"
+	return kit.Popover{ID: idBranchPanel, Anchor: idBranchButton, Width: layout.Fixed(min(branchWidth, max(frameW-4, 36))).AtMost(branchPoints),
+		Field: field, FieldIcon: layout.IconSearch, Children: children, Rows: rows, Empty: empty, Footer: footer}.Layout()
 }
 
-func branchButton(id, text string, h layout.Size) layout.Node {
-	return layout.Button{NodeBase: layout.NodeBase{ID: id, H: h, PadLeft: 1, PadRight: 1, Box: layout.Box{Round: true, Interactive: true}}, Label: text, Plain: true}
-}
+// branchPoints is the branch popover's width in a window, at most.
+const branchPoints = 400
 
-func branchRow(i int, choice branchChoice, selected bool) layout.Node {
-	name := choice.branch.Name
-	if choice.branch.Current {
-		name = "✓ " + name
-	}
-	nameStyle := body
+// branchRow is one branch as a popover row: the current one checked (the
+// others with the branch icon), remotes in secondary text, ahead and
+// behind at its end; the selected one also offers Merge and Rebase onto
+// it, as its context menu does.
+func (s *State) branchRow(i int, choice branchChoice, selected bool) kit.ListRow {
+	group := "Local"
 	if choice.remote {
-		nameStyle = subtle
+		group = "Remote"
 	}
-	counts := ""
+	row := kit.ListRow{ID: branchRowPrefix + strconv.Itoa(i), Icon: layout.IconBranch, Title: choice.branch.Name, Group: group,
+		Selected: selected, Active: true}
+	if choice.remote {
+		row.TitleColor = layout.ColorSecondary
+	}
+	if choice.branch.Current {
+		row.Icon, row.Glyph = layout.IconCheck, "✓"
+	}
+	var counts []string
 	if choice.branch.Ahead > 0 {
-		counts = fmt.Sprintf("↑%d", choice.branch.Ahead)
+		counts = append(counts, fmt.Sprintf("↑%d", choice.branch.Ahead))
 	}
 	if choice.branch.Behind > 0 {
-		counts = strings.TrimSpace(counts + fmt.Sprintf(" ↓%d", choice.branch.Behind))
+		counts = append(counts, fmt.Sprintf("↓%d", choice.branch.Behind))
 	}
-	return layout.Row{
-		NodeBase: layout.NodeBase{ID: branchRowPrefix + strconv.Itoa(i), H: layout.RowSize(), PadLeft: 1, PadRight: 1, Box: layout.Box{Selected: selected, Round: true, Interactive: true}},
-		Align:    layout.AlignCenter,
-		Children: []layout.Node{
-			layout.Label{NodeBase: layout.NodeBase{W: layout.Grow(1)}, Text: name, Style: nameStyle, Truncate: true},
-			layout.Label{Text: counts, Style: subtle},
-		},
+	if selected && !choice.branch.Current {
+		n := strconv.Itoa(i)
+		row.Trailing = append(row.Trailing,
+			kit.Chip{ID: branchMergePrefix + n, Text: "Merge", Tooltip: "Merge " + choice.branch.Name + " into " + s.branches.info.Branch}.Layout(),
+			kit.Chip{ID: branchRebasePrefix + n, Text: "Rebase", Tooltip: "Rebase " + s.branches.info.Branch + " onto " + choice.branch.Name}.Layout())
 	}
+	if len(counts) > 0 {
+		row.Trailing = append(row.Trailing, layout.Label{Text: strings.Join(counts, " "), Style: layout.TextStyle{Role: layout.TextMeta}})
+	}
+	return row
+}
+
+// branchRef is a choice's full ref, as the context menu's actions take it.
+func branchRef(choice branchChoice) string {
+	if choice.remote {
+		return "refs/remotes/" + choice.branch.Name
+	}
+	return "refs/heads/" + choice.branch.Name
 }
 
 func (s *State) branchNew(start string) {
@@ -881,10 +899,7 @@ func (s *State) branchContextMenu(target string) []flatte.MenuItem {
 		return nil
 	}
 	choice := choices[i]
-	ref := "refs/heads/" + choice.branch.Name
-	if choice.remote {
-		ref = "refs/remotes/" + choice.branch.Name
-	}
+	ref := branchRef(choice)
 	merge := action(actBranchMerge, ref, "Merge into Current")
 	rebase := action(actBranchRebase, ref, "Rebase Current onto This")
 	if !choice.remote && choice.branch.Current {

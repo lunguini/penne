@@ -3,9 +3,11 @@ package app
 import (
 	"slices"
 	"strconv"
+	"strings"
 
 	"github.com/lunguini/flatte"
 	"github.com/lunguini/flatte/flatui"
+	"github.com/lunguini/flatte/flatui/layout"
 
 	"github.com/lunguini/penne/internal/agent"
 	"github.com/lunguini/penne/internal/syntax"
@@ -29,21 +31,36 @@ const (
 
 type commandMenu struct {
 	prefix, title string
+	// icon marks the menu's commands where they show as rows (the
+	// launcher), so a row says what kind of command it is at a glance.
+	icon layout.IconName
 }
 
 // menuCatalog owns menu prefixes, titles and order for both the menu bar
 // and the shortcut tree.
 var menuCatalog = [...]commandMenu{
-	{menuFilePrefix, "File"},
-	{menuEditPrefix, "Edit"},
-	{menuNavigatePrefix, "Navigate"},
-	{menuRefactorPrefix, "Refactor"},
-	{menuViewPrefix, "View"},
-	{menuReviewPrefix, "Review"},
-	{menuGitPrefix, "Git"},
-	{menuAgentsPrefix, "Agents"},
-	{menuTermPrefix, "Terminal"},
-	{menuHelpPrefix, "Help"},
+	{menuFilePrefix, "File", layout.IconFile},
+	{menuEditPrefix, "Edit", layout.IconText},
+	{menuNavigatePrefix, "Navigate", layout.IconArrowRight},
+	{menuRefactorPrefix, "Refactor", layout.IconHammer},
+	{menuViewPrefix, "View", layout.IconSidebarLeft},
+	{menuReviewPrefix, "Review", layout.IconEqualizer},
+	{menuGitPrefix, "Git", layout.IconBranch},
+	{menuAgentsPrefix, "Agents", layout.IconSparkle},
+	{menuTermPrefix, "Terminal", layout.IconTerminal},
+	{menuHelpPrefix, "Help", layout.IconInfo},
+}
+
+// menuIcon is the icon of the menu a command ID's prefix names; a
+// chevron for commands outside the catalog.
+func menuIcon(id string) layout.IconName {
+	prefix, _, _ := strings.Cut(id, ".")
+	for _, menu := range menuCatalog {
+		if menu.prefix == prefix {
+			return menu.icon
+		}
+	}
+	return layout.IconChevronRight
 }
 
 func menuTitle(prefix string) string {

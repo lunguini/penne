@@ -259,7 +259,7 @@ func (s *State) quickCatalog() quickCatalog {
 		}
 		detail += " · " + sess.State.String()
 		catalog.actions = append(catalog.actions, quickAction{
-			kind: quickEntryAction, group: "Agent Sessions", id: sess.ID, label: label, detail: detail,
+			kind: quickEntryAction, group: "Agent sessions", id: sess.ID, label: label, detail: detail,
 			text: quickDisplayText(label, detail, ""), icon: layout.IconSparkle,
 		})
 	}
@@ -532,9 +532,9 @@ func quickEmptyEntries(hits []quickHit, catalog quickCatalog) []quickEntry {
 			}
 		}
 	}
-	take("Open Tabs", quickOpenTabs, func(h quickHit) bool { return h.open })
-	take("Recent Files", quickRecentFiles, func(h quickHit) bool { return h.recent })
-	restGroup := "More Files"
+	take("Open tabs", quickOpenTabs, func(h quickHit) bool { return h.open })
+	take("Recent files", quickRecentFiles, func(h quickHit) bool { return h.recent })
+	restGroup := "More files"
 	if len(entries) == 0 {
 		take("Files", quickRecentFiles, func(quickHit) bool { return true })
 	}
@@ -573,7 +573,7 @@ func quickLineRank(current string, lines int, query string) quickRank {
 		label += ", column " + strconv.Itoa(col)
 	}
 	return quickRank{entries: []quickEntry{{
-		kind: quickEntryLine, group: "Go to Line", key: "line", label: label, detail: baseName(current),
+		kind: quickEntryLine, group: "Go to line", key: "line", label: label, detail: baseName(current),
 		labelRunes: len([]rune(label)), line: line, col: col, icon: layout.IconArrowRight,
 	}}}
 }
@@ -593,16 +593,16 @@ func quickGroupScore(entries []quickEntry) int {
 func quickRecentEntries(catalog quickCatalog) []quickEntry {
 	byKey := map[string]quickEntry{}
 	for _, c := range catalog.commands {
-		byKey[quickCommandKey(c.id)] = quickCommandEntry(c, "Recently Used", nil, 0)
+		byKey[quickCommandKey(c.id)] = quickCommandEntry(c, "Recently used", nil, 0)
 	}
 	for _, setting := range catalog.settings {
 		e := quickSettingEntry(setting, nil, 0)
-		e.group = "Recently Used"
+		e.group = "Recently used"
 		byKey[e.key] = e
 	}
 	for _, action := range catalog.actions {
 		e := quickActionEntry(action, nil, 0)
-		e.group = "Recently Used"
+		e.group = "Recently used"
 		byKey[e.key] = e
 	}
 	var out []quickEntry
@@ -623,7 +623,7 @@ func quickRecentEntries(catalog quickCatalog) []quickEntry {
 	}
 	for _, id := range []string{mNewTerm, mNewAgent, mSettings} {
 		if e, ok := byKey[quickCommandKey(id)]; ok {
-			e.group = "Suggested Commands"
+			e.group = "Suggested commands"
 			out = append(out, e)
 		}
 	}
@@ -732,7 +732,7 @@ func quickCommandEntry(command quickCommand, group string, pos []int, score int)
 		kind: quickEntryCommand, group: group, key: quickCommandKey(command.id),
 		commandID: command.id, label: command.label, detail: command.section,
 		shortcut: command.shortcut, text: command.text,
-		labelRunes: len([]rune(command.label)), pos: pos, score: score, icon: layout.IconChevronRight,
+		labelRunes: len([]rune(command.label)), pos: pos, score: score, icon: menuIcon(command.id),
 	}
 }
 
@@ -1133,7 +1133,8 @@ func (s *State) quickMouse(m flatte.MouseEvent, fx flatte.Effects[State]) {
 }
 
 // quickPanel is the project launcher: a query field over grouped results,
-// as a centered layer above the frame.
+// as a centered layer above the frame — in a window, grown out of the title
+// bar's search field (Over it, centered on it).
 func (s *State) quickPanel(frameW int, g bool) layout.Node {
 	q := &s.quick
 	in := q.query.Layout(idQuickOpenQuery, true)
@@ -1157,7 +1158,11 @@ func (s *State) quickPanel(frameW int, g bool) layout.Node {
 			empty = "No matching files"
 		}
 	}
-	return kit.Popover{ID: idQuickOpen, Anchor: idQuickAnchor, Width: pickerWidth(frameW, g), Field: in, Rows: rows, Empty: empty, Footer: q.footer()}.Layout()
+	pop := kit.Popover{ID: idQuickOpen, Anchor: idQuickAnchor, Width: pickerWidth(frameW, g), Field: in, Rows: rows, Empty: empty, Footer: q.footer()}
+	if g { // the title bar's search field opens into it: one surface, the query where the field was
+		pop.Anchor, pop.Over, pop.FieldIcon = idGoToFile, true, layout.IconSearch
+	}
+	return pop.Layout()
 }
 
 // footer is the launcher's hint: the prefixes before anything is typed,

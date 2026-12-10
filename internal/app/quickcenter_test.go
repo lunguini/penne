@@ -28,7 +28,7 @@ func TestLauncherEmptyStateListsOpenTabsRecentFilesAndPrefixes(t *testing.T) {
 	d.Send(cmdKey('p'))
 	d.Settle()
 	frame := frameText(d.Frame())
-	if groups := quickGroups(s); len(groups) < 3 || groups[0] != "Open Tabs" || groups[len(groups)-1] != "More Files" {
+	if groups := quickGroups(s); len(groups) < 3 || groups[0] != "Open tabs" || groups[len(groups)-1] != "More files" {
 		t.Fatalf("empty launcher sections = %v", groups)
 	}
 	for _, want := range []string{"OPEN TABS", "long.txt", "README.md", ">  commands", "@  symbols in file", "#  all symbols", ":42  go to line", "calculate"} {
@@ -238,7 +238,7 @@ func TestLauncherRanksWhatWasUsedHigher(t *testing.T) {
 	}
 	// The empty launcher lists them, each once.
 	got := rankQuickEntries(nil, catalog, "", false).entries
-	if len(got) != 1 || got[0].commandID != "b" || got[0].group != "Recently Used" {
+	if len(got) != 1 || got[0].commandID != "b" || got[0].group != "Recently used" {
 		t.Fatalf("empty launcher recent = %+v", got)
 	}
 }

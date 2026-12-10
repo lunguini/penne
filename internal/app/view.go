@@ -105,7 +105,7 @@ func View(s *State, ctx flatte.RenderContext) flatte.Frame {
 		kids = slices.Insert(kids, 1, pickerAnchor(idLanguageAnchor, pickerWidth(ctx.Width, g)))
 		kids = append(kids, s.languagePanel(ctx.Width, g, pal))
 	case overlayBranches:
-		kids = append(kids, s.branchPanel(ctx.Width, ctx.Height, g))
+		kids = append(kids, s.branchPanel(ctx.Width, ctx.Height))
 	case overlayCommitHistory:
 		kids = append(kids, s.commitHistoryPanel(ctx.Width))
 	case overlaySymbols:
