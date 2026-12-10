@@ -170,7 +170,7 @@ func (s *State) frameWith(kids []layout.Node, ctx flatte.RenderContext, g bool, 
 	if ghost := s.railGhost(g, pal); ghost != nil {
 		kids = append(kids, ghost)
 	}
-	root := layout.Col{NodeBase: layout.NodeBase{ID: idFrame}, Children: kids}
+	root := layout.Col{Children: kids}
 	pointer := flatte.PointerShapeDefault
 	if s.terms.hover != nil {
 		pointer = flatte.PointerShapeHand

@@ -306,7 +306,7 @@ func TestShellSecondaryWindowsTakeTheirSizeFromTheLayout(t *testing.T) {
 	if _, ok := d.WindowFrame(w.id); !ok {
 		t.Fatal("no frame")
 	}
-	d.Send(flatte.LayoutEvent{Window: w.id, Rects: map[string]layout.Rect{idFrame: {W: 101, H: 33}}})
+	d.Send(flatte.LayoutEvent{Window: w.id, Frame: layout.Rect{W: 101, H: 33}})
 	if w.s.frameW != 101 || w.s.frameH != 33 || sh.windows[""].s.frameW == 101 {
 		t.Fatalf("sizes %dx%d, main %d", w.s.frameW, w.s.frameH, sh.windows[""].s.frameW)
 	}
@@ -320,5 +320,29 @@ func TestShellWindowsOpenedLaterTakeTheAppearance(t *testing.T) {
 	d.Settle()
 	if s := sh.windows[sh.order[1]].s; s.appearance != flatte.AppearanceLight {
 		t.Fatalf("a new tab is %v, the host light", s.appearance)
+	}
+}
+
+// A press on an empty spot of the title strip must hit nothing: the host
+// drags the window (and zooms it on a double click) only from a press that
+// hits no node, so no node, the frame's root included, may cover the strip.
+func TestTitleStripHasBareSpotsForDraggingTheWindow(t *testing.T) {
+	t.Parallel()
+	d, _ := editing(t, "long.txt")
+	m := windowMetrics
+	cols, rows := 140, 40
+	sc := layout.LayoutScene(View(d.State(), flatte.RenderContext{Width: cols, Height: rows, Graphical: true}).Root, float64(cols)*m.Column, float64(rows)*m.Line, m)
+	// Beside the window buttons, in the middle of the strip.
+	if id, _ := sc.HitTest(trafficLightsW/2, TitleBarPoints/2); id != "" {
+		t.Fatalf("a press beside the window buttons hits %q, not the window", id)
+	}
+	bare := 0
+	for x := 0.0; x < float64(cols)*m.Column; x += 4 {
+		if id, _ := sc.HitTest(x, 4); id == "" {
+			bare++
+		}
+	}
+	if bare == 0 {
+		t.Fatal("no bare spot along the top of the title strip")
 	}
 }

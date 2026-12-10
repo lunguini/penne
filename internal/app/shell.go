@@ -57,11 +57,6 @@ const (
 	tabsLight      = "light"
 )
 
-// idFrame is the frame's root, whose rect tells a window other than the
-// main one its size (the host reports only the main window's as a
-// ResizeEvent).
-const idFrame = "frame"
-
 // NewShell returns the shell with first as its main window.
 func NewShell(first *State) *Shell {
 	sh := &Shell{windows: map[string]*shellWindow{}, deps: first.deps, version: first.version, hub: first.shared()}
@@ -242,7 +237,10 @@ func shellHandle(sh *Shell, ev flatte.Event, fx flatte.Effects[Shell]) {
 		if w == nil {
 			return
 		}
-		if r, ok := e.Rects[idFrame]; ok && e.Window != "" && (r.W != w.s.frameW || r.H != w.s.frameH) {
+		// The host reports only the main window's size as a ResizeEvent; a
+		// window's own comes with its layout. The frame root has no ID, or
+		// a press on the title strip would hit it and not drag the window.
+		if r := e.Frame; r.W > 0 && e.Window != "" && (r.W != w.s.frameW || r.H != w.s.frameH) {
 			Handle(w.s, flatte.ResizeEvent{Width: r.W, Height: r.H}, w.fx)
 		}
 		Handle(w.s, ev, w.fx)
