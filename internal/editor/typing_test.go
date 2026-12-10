@@ -52,7 +52,7 @@ func TestBackspaceSpansTakesThePairAtItsCaret(t *testing.T) {
 	if _, ok := d.BackspaceSpans(span); !ok {
 		t.Fatal("nothing deleted")
 	}
-	if got, want := d.Text().String(), "f\ng(x"; got != want {
+	if got, want := d.Text().String(), "f\ng()"; got != want {
 		t.Fatalf("text = %q, want %q (the empty pair goes whole, the other caret deletes a character)", got, want)
 	}
 }

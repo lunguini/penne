@@ -47,7 +47,7 @@ func (s *State) syncStructure(fx flatte.Effects[State]) {
 // pauses, and reports whether the current one is ready. A key while the
 // parse waits starts the wait again.
 func (s *State) ensureStructure(f *openFile, fx flatte.Effects[State]) bool {
-	if f == nil || !f.ready() || s.files[f.path] != f {
+	if f == nil || !f.ready() || f.light() || s.files[f.path] != f {
 		return false
 	}
 	c := &f.structure

@@ -84,7 +84,7 @@ func (v paneView) textCols() int {
 // softWrap reports whether the view wraps its lines: the setting, or a
 // tab set in the UI font (prose), which has no columns to scroll across.
 func (v paneView) softWrap() bool {
-	return (v.state.settings.cfg.Editor.SoftWrap || v.prose()) && v.textCols() > 0
+	return (v.state.settings.cfg.Editor.SoftWrap || v.prose()) && v.textCols() > 0 && !v.file.light()
 }
 
 func (v paneView) diffBarWidth() int {
@@ -231,6 +231,9 @@ func (v paneView) editorPane(g bool, p *theme.Palette) layout.Node {
 		}
 		if disk := v.diskFile(); disk != nil {
 			kids = append(kids, v.diskBar(disk, g), hrule(g))
+		}
+		if f.light() {
+			kids = append(kids, v.largeBar(g), hrule(g))
 		}
 		if mv := v.shownMerge(); mv != nil && !mv.loading && mv.err == nil {
 			kids = append(kids, s.mergeBarAt(v, mv, g), hrule(g))

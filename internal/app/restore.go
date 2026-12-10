@@ -825,8 +825,11 @@ func (s *State) loadRestored(path string, fx flatte.Effects[State]) {
 			doc := editor.New(l.text)
 			doc.ReplaceText(l.text.WithLines(strings.Split(kept.text, "\n")))
 			l.text = doc.Text()
-			l.lang, l.colors = lang, nil
-			if l.colors = colorsFor(path, l.text, lang); l.colors != nil {
+			l.lang, l.colors, l.large = lang, nil, largeText(l.text)
+			if !l.large {
+				l.colors = colorsFor(path, l.text, lang)
+			}
+			if l.colors != nil {
 				jobs := l.colors.Want(0, passLines)
 				l.colors.Apply(jobs, syntax.RunJobsForLanguage(path, lang, jobs, nil))
 			}
@@ -868,7 +871,9 @@ func (s *State) applyKept(f *openFile) {
 		return
 	}
 	f.doc.ReplaceText(f.doc.Text().WithLines(strings.Split(kept.text, "\n")))
-	f.colors = colorsFor(f.path, f.doc.Text(), f.lang)
+	if !f.light() {
+		f.colors = colorsFor(f.path, f.doc.Text(), f.lang)
+	}
 	s.appliedKept(f, kept)
 }
 

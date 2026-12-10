@@ -14,6 +14,7 @@ import (
 	"github.com/lunguini/penne/internal/buffer"
 	"github.com/lunguini/penne/internal/editor"
 	"github.com/lunguini/penne/internal/markdown"
+	"github.com/lunguini/penne/internal/syntax"
 )
 
 // Markdown links of a live tab (internal/app/live.go): following one, and
@@ -178,20 +179,30 @@ func listEnter(line string, col int) (next string, end, ok bool) {
 
 // newline is Enter at each selection of d, the current pane's: in a live
 // Markdown list item it continues or ends the list (listEnter), elsewhere
-// it breaks the line, indented like it. All of it is one undo step.
+// it breaks the line, indented like it (one level more after a block's
+// opener, in code: breakAt). All of it is one undo step.
 func (s *State) newline(d *editor.View) editor.Edit {
 	v := s.paneView(s.pane)
-	if !v.live() {
-		return d.Newline()
+	f := v.file.openFile
+	live := v.live()
+	if live {
+		s.parseSmall(f) // the item lines as typed so far
 	}
-	s.parseSmall(v.file.openFile) // the item lines as typed so far
+	rules := syntax.Indent{}
+	if s.smartIndent() {
+		rules = syntax.IndentFor(f.lang)
+	}
 	sels, _ := d.Sels()
+	doc := d.Text()
+	unit := func(base string) string { return s.indentUnit(d, base) }
 	own := make([]editor.Replacement, len(sels))
-	list := false
 	for k, sel := range sels {
-		from, to := sel.Range()
+		own[k] = s.breakAt(f, doc, sel, rules, unit)
+		if !live {
+			continue
+		}
+		from, _ := sel.Range()
 		line := d.Line(from.Line)
-		own[k] = editor.Replacement{From: from, To: to, Text: "\n" + editor.Indent(line, from.Col)}
 		// An empty item that follows a paragraph line does not parse as
 		// one (it cannot interrupt the paragraph), so only its marker
 		// outside code tells it.
@@ -199,16 +210,11 @@ func (s *State) newline(d *editor.View) editor.Edit {
 		next, end, ok := listEnter(line, from.Col)
 		switch {
 		case !ok || l.Code || l.Plain || !end && !l.Bullet:
-			continue
 		case end && sel.Empty():
 			own[k] = editor.Replacement{From: buffer.Pos{Line: from.Line}, To: buffer.Pos{Line: from.Line, Col: len(line)}}
 		case !end:
 			own[k].Text = "\n" + next
 		}
-		list = true
-	}
-	if !list {
-		return d.Newline()
 	}
 	return d.ReplaceEach(own, nil)
 }

@@ -216,7 +216,7 @@ func (s *State) syncLanguage(fx flatte.Effects[State]) {
 	for i := range s.panes {
 		for _, t := range s.panes[i].tabs {
 			if t.terminal == nil && t.path != "" && !isPage(t.path) {
-				if f := s.files[t.path]; f.ready() {
+				if f := s.files[t.path]; f.ready() && !f.light() {
 					shown[t.path] = f
 				}
 			}

@@ -198,24 +198,15 @@ func indentSurroundExpr(expr, indent, unit string) string {
 	return strings.Join(lines, "\n")
 }
 
-func wrapSelectedPair(v *editor.View, typed rune) (editor.Edit, bool) {
-	var pair [2]string
-	switch typed {
-	case '(':
-		pair = [2]string{"(", ")"}
-	case '[':
-		pair = [2]string{"[", "]"}
-	case '{':
-		pair = [2]string{"{", "}"}
-	case 34:
-		pair = [2]string{"\"", "\""}
-	case 39:
-		pair = [2]string{"'", "'"}
-	case 96:
-		pair = [2]string{string(rune(96)), string(rune(96))}
-	default:
+// wrapSelectedPair is typing an opener over selections that are all
+// non-empty: each is wrapped in the language's pair (its surrounding
+// pairs) instead of replaced.
+func wrapSelectedPair(v *editor.View, typed rune, pairs syntax.Pairs) (editor.Edit, bool) {
+	i := slices.IndexFunc(pairs.Surround, func(p syntax.Pair) bool { return p.Open == string(typed) })
+	if i < 0 {
 		return editor.Edit{}, false
 	}
+	pair := pairs.Surround[i]
 	sels, _ := v.Sels()
 	if len(sels) == 0 || slices.ContainsFunc(sels, func(sel editor.Sel) bool { return sel.Empty() }) {
 		return editor.Edit{}, false
@@ -231,7 +222,7 @@ func wrapSelectedPair(v *editor.View, typed rune) (editor.Edit, bool) {
 	replacements := make([]editor.Replacement, len(sels))
 	for i, sel := range sels {
 		from, to := sel.Range()
-		replacements[i] = editor.Replacement{From: from, To: to, Text: pair[0] + text.Slice(from, to) + pair[1]}
+		replacements[i] = editor.Replacement{From: from, To: to, Text: pair.Open + text.Slice(from, to) + pair.Close}
 	}
 	return v.ReplaceEach(replacements, nil), true
 }

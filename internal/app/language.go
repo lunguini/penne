@@ -278,8 +278,10 @@ func (s *State) setFileLanguage(f *openFile, lang string, fx flatte.Effects[Stat
 		return
 	}
 	f.lang = lang
-	f.colors = colorsFor(f.path, f.doc.Text(), lang)
-	f.coloring = false
+	f.colors, f.coloring = nil, false
+	if !f.light() {
+		f.colors = colorsFor(f.path, f.doc.Text(), lang)
+	}
 	f.structure = structureCache{}
 	s.ensureStructure(f, fx)
 	near := 0

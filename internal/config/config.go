@@ -192,6 +192,27 @@ type Editor struct {
 	// PreviewRename is RenamePreviewAlways, RenamePreviewNever, or "" to
 	// preview only edits that touch another file.
 	PreviewRename string `json:"previewRename,omitempty"`
+	// NoAutoClose types an opening bracket or quote alone, not with its
+	// closer; NoSmartIndent keeps Enter and a paste from indenting by the
+	// code around them; NoIndentGuides draws no vertical guides at each
+	// indent level.
+	NoAutoClose    bool `json:"noAutoClose,omitempty"`
+	NoSmartIndent  bool `json:"noSmartIndent,omitempty"`
+	NoIndentGuides bool `json:"noIndentGuides,omitempty"`
+	// FormatOnSave formats a file with its language server as it is saved
+	// (and organizes a Go file's imports); FormatOnSaveLanguages is each
+	// language's own choice of it, by the language's name.
+	FormatOnSave          bool            `json:"formatOnSave,omitempty"`
+	FormatOnSaveLanguages map[string]bool `json:"formatOnSaveLanguages,omitempty"`
+}
+
+// FormatsOnSave reports whether a file in language is formatted as it is
+// saved: the language's own choice, else FormatOnSave.
+func (e Editor) FormatsOnSave(language string) bool {
+	if on, ok := e.FormatOnSaveLanguages[language]; ok {
+		return on
+	}
+	return e.FormatOnSave
 }
 
 const (

@@ -147,7 +147,7 @@ func (s *State) pasteInTab(p pasteTarget, text string, fx flatte.Effects[State])
 	if s.panes[p.pane].shownPath() != f.path {
 		doc.SetSels(p.sels, p.primary)
 	}
-	e := doc.Insert(text)
+	e := s.pasteInto(f, doc, text)
 	tabs[i].preview = false
 	s.afterFileEdit(f, e, fx)
 }
@@ -157,7 +157,7 @@ func (s *State) pasteFile(f *openFile, text string, fx flatte.Effects[State]) {
 	if doc == nil {
 		return
 	}
-	s.afterFileEdit(f, doc.Insert(text), fx)
+	s.afterFileEdit(f, s.pasteInto(f, doc, text), fx)
 	if s.showsFile(f) {
 		s.ensureVisible()
 	}

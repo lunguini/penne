@@ -106,7 +106,7 @@ func TestMarkdownLinkCompletion(t *testing.T) {
 	}
 	d.Send(key(flatte.KeyTab))
 	d.Settle()
-	if got := lastLine(s); got != "See [it](../README.md" {
+	if got := lastLine(s); got != "See [it](../README.md)" { // its closer was typed with the opener
 		t.Fatalf("accepted: %q", got)
 	}
 
@@ -121,7 +121,7 @@ func TestMarkdownLinkCompletion(t *testing.T) {
 	typeText(d, "set")
 	d.Send(key(flatte.KeyTab))
 	d.Settle()
-	if got := lastLine(s); got != "See [it](other.md#setting-up../README.md" {
+	if got := lastLine(s); got != "See [it](other.md#setting-up../README.md)" {
 		t.Fatalf("accepted the anchor: %q", got)
 	}
 }

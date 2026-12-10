@@ -1,0 +1,250 @@
+package app
+
+import (
+	"strings"
+	"testing"
+
+	"github.com/lunguini/flatte"
+	"github.com/lunguini/flatte/flatest"
+
+	"github.com/lunguini/penne/internal/buffer"
+	"github.com/lunguini/penne/internal/config"
+)
+
+// codeAt opens name holding text with the caret at line, col; suggestions
+// wait to be asked, so typing is not met by a popup.
+func codeAt(t *testing.T, name, text string, line, col int) *flatest.Driver[State] {
+	t.Helper()
+	d := launch(t, restoreRoot(t, map[string]string{name: text}))
+	openAll(t, d, name)
+	s := d.State()
+	s.settings.cfg.Editor.Suggest = config.SuggestAsked
+	f := s.currentFile()
+	if !f.ready() {
+		t.Fatalf("%s did not open", name)
+	}
+	f.doc.SetCursor(buffer.Pos{Line: line, Col: col}, false)
+	return d
+}
+
+func bufferText(d *flatest.Driver[State]) string { return d.State().currentFile().doc.Text().String() }
+
+func caretShould(t *testing.T, d *flatest.Driver[State], line, col int) {
+	t.Helper()
+	if got := d.State().currentFile().doc.Cursor(); got != (buffer.Pos{Line: line, Col: col}) {
+		t.Fatalf("caret = %v, want %d:%d in %q", got, line, col, bufferText(d))
+	}
+}
+
+func TestTypingClosesPairsAndTypesOverThem(t *testing.T) {
+	t.Parallel()
+	d := codeAt(t, "main.go", "package main\n\nfunc f() {\n\t\n}\n", 3, 1)
+	typeText(d, `fmt.Println("hi`)
+	if got := d.State().currentFile().doc.Line(3); got != "\tfmt.Println(\"hi\")" {
+		t.Fatalf("while typing the line is %q, want both closers", got)
+	}
+	caretShould(t, d, 3, len("\tfmt.Println(\"hi"))
+	typeText(d, `")`) // the closer the editor wrote is typed over, twice
+	if got := d.State().currentFile().doc.Line(3); got != "\tfmt.Println(\"hi\")" {
+		t.Fatalf("typing the closers gives %q, want them once", got)
+	}
+	caretShould(t, d, 3, len("\tfmt.Println(\"hi\")"))
+	// One undo takes the whole typed line, the pairs with it.
+	d.Send(cmdKey('z'))
+	if got := d.State().currentFile().doc.Line(3); got != "\t" {
+		t.Fatalf("one undo leaves %q, want the line as it was", got)
+	}
+}
+
+func TestTypingDoesNotCloseBeforeAWordOrAfterOne(t *testing.T) {
+	t.Parallel()
+	d := codeAt(t, "main.go", "package main\n\nvar a = foo\nvar b = don\n", 2, len("var a = "))
+	typeText(d, "(")
+	if got := d.State().currentFile().doc.Line(2); got != "var a = (foo" {
+		t.Fatalf("a bracket before a word: %q", got)
+	}
+	d.State().currentFile().doc.SetCursor(buffer.Pos{Line: 3, Col: len("var b = don")}, false)
+	typeText(d, "'")
+	if got := d.State().currentFile().doc.Line(3); got != "var b = don'" {
+		t.Fatalf("an apostrophe after a word: %q", got)
+	}
+}
+
+func TestTypingQuotesStayOpenInCommentsAndStrings(t *testing.T) {
+	t.Parallel()
+	d := codeAt(t, "main.go", "package main\n\n// say \nvar s = \"a \"\nvar r = 1\n", 2, len("// say "))
+	typeText(d, "'")
+	if got := d.State().currentFile().doc.Line(2); got != "// say '" {
+		t.Fatalf("a quote in a comment: %q", got)
+	}
+	typeText(d, "(") // brackets close there
+	if got := d.State().currentFile().doc.Line(2); got != "// say '()" {
+		t.Fatalf("a bracket in a comment: %q", got)
+	}
+	d.State().currentFile().doc.SetCursor(buffer.Pos{Line: 3, Col: len("var s = \"a ")}, false)
+	typeText(d, "'")
+	if got := d.State().currentFile().doc.Line(3); got != "var s = \"a '\"" {
+		t.Fatalf("a single quote inside a string: %q", got)
+	}
+	d.State().currentFile().doc.SetCursor(buffer.Pos{Line: 4, Col: len("var r = 1")}, false)
+	typeText(d, " + '")
+	if got := d.State().currentFile().doc.Line(4); got != "var r = 1 + ''" {
+		t.Fatalf("a single quote in code: %q", got)
+	}
+}
+
+func TestBackspaceBetweenAnEmptyPairTakesBoth(t *testing.T) {
+	t.Parallel()
+	d := codeAt(t, "main.go", "package main\n\nvar a = f()\nvar b = f(x)\n", 2, len("var a = f("))
+	d.Send(key(flatte.KeyBackspace))
+	if got := d.State().currentFile().doc.Line(2); got != "var a = f" {
+		t.Fatalf("backspace in an empty pair: %q", got)
+	}
+	d.State().currentFile().doc.SetCursor(buffer.Pos{Line: 3, Col: len("var b = f(x")}, false)
+	d.Send(key(flatte.KeyBackspace))
+	if got := d.State().currentFile().doc.Line(3); got != "var b = f()" {
+		t.Fatalf("backspace in a pair with something in it: %q", got)
+	}
+	d.Send(key(flatte.KeyBackspace))
+	if got := d.State().currentFile().doc.Line(3); got != "var b = f" {
+		t.Fatalf("backspace in the pair that is empty now: %q", got)
+	}
+}
+
+func TestAutoCloseCanBeTurnedOff(t *testing.T) {
+	t.Parallel()
+	d := codeAt(t, "main.go", "package main\n\nvar a = \n", 2, len("var a = "))
+	d.State().settings.cfg.Editor.NoAutoClose = true
+	typeText(d, `f("x`)
+	if got := d.State().currentFile().doc.Line(2); got != `var a = f("x` {
+		t.Fatalf("with auto-close off: %q", got)
+	}
+}
+
+func TestAutoCloseAtEveryCaretAndOverSelections(t *testing.T) {
+	t.Parallel()
+	d := codeAt(t, "main.go", "package main\n\nvar a = \nvar b = \n", 2, len("var a = "))
+	d.State().currentFile().doc.AddCursor(buffer.Pos{Line: 3, Col: len("var b = ")})
+	typeText(d, "[")
+	if got := bufferText(d); got != "package main\n\nvar a = []\nvar b = []\n" && got != "package main\n\nvar a = []\nvar b = []" {
+		t.Fatalf("two carets: %q", got)
+	}
+	d.State().currentFile().doc.Select(buffer.Pos{Line: 2, Col: len("var a = [")}, buffer.Pos{Line: 2, Col: len("var a = []")})
+	typeText(d, "(")
+	if got := d.State().currentFile().doc.Line(2); got != "var a = [(])" {
+		t.Fatalf("a selection typed over with an opener is wrapped: %q", got)
+	}
+}
+
+func TestEnterIndentsAfterAnOpenerAndSplitsAPair(t *testing.T) {
+	t.Parallel()
+	d := codeAt(t, "main.go", "package main\n\nfunc f() {\n\tif x {}\n\tg(\n}\n", 3, len("\tif x {"))
+	d.Send(key(flatte.KeyEnter))
+	if got, want := bufferText(d), "package main\n\nfunc f() {\n\tif x {\n\t\t\n\t}\n\tg(\n}\n"; got != want && got+"\n" != want {
+		t.Fatalf("Enter between braces: %q", got)
+	}
+	caretShould(t, d, 4, 2)
+	typeText(d, "y()")
+	d.State().currentFile().doc.SetCursor(buffer.Pos{Line: 6, Col: len("\tg(")}, false)
+	d.Send(key(flatte.KeyEnter))
+	if got := d.State().currentFile().doc.Line(7); got != "\t\t" {
+		t.Fatalf("Enter after an opener at a line's end indents: %q", got)
+	}
+	d.Send(key(flatte.KeyEnter)) // a line with only blanks keeps them
+	if got := d.State().currentFile().doc.Line(8); got != "\t\t" {
+		t.Fatalf("Enter on an indented line keeps its indent: %q", got)
+	}
+}
+
+func TestEnterIgnoresAnOpenerInACommentAndIndentsLabelsAndPython(t *testing.T) {
+	t.Parallel()
+	d := codeAt(t, "main.go", "package main\n\nfunc f() {\n\tswitch x {\n\tcase 1:\n\t\tg() // {\n\t}\n}\n", 4, len("\tcase 1:"))
+	d.Send(key(flatte.KeyEnter))
+	if got := d.State().currentFile().doc.Line(5); got != "\t\t" {
+		t.Fatalf("Enter after a case label: %q", got)
+	}
+	d.State().currentFile().doc.SetCursor(buffer.Pos{Line: 6, Col: len("\t\tg() // {")}, false)
+	d.Send(key(flatte.KeyEnter))
+	if got := d.State().currentFile().doc.Line(7); got != "\t\t" {
+		t.Fatalf("Enter after a brace in a comment must only keep the indent: %q", got)
+	}
+
+	py := codeAt(t, "m.py", "def f(x):\n    if x:\n        pass\n", 1, len("    if x:"))
+	py.Send(key(flatte.KeyEnter))
+	if got := py.State().currentFile().doc.Line(2); got != "        " {
+		t.Fatalf("Enter after a colon in Python: %q (the file indents by four spaces)", got)
+	}
+}
+
+func TestSmartIndentCanBeTurnedOff(t *testing.T) {
+	t.Parallel()
+	d := codeAt(t, "main.go", "package main\n\nfunc f() {\n}\n", 2, len("func f() {"))
+	d.State().settings.cfg.Editor.NoSmartIndent = true
+	d.Send(key(flatte.KeyEnter))
+	if got := d.State().currentFile().doc.Line(3); got != "" {
+		t.Fatalf("with smart indent off Enter only keeps the indent, got %q", got)
+	}
+}
+
+func TestClosingBraceOnABlankLineGoesBackToItsOpener(t *testing.T) {
+	t.Parallel()
+	d := codeAt(t, "main.go", "package main\n\nfunc f() {\n\tif x {\n\t\ty()\n\t\t\n}\n", 5, 2)
+	d.State().settings.cfg.Editor.NoAutoClose = true
+	typeText(d, "}")
+	if got := d.State().currentFile().doc.Line(5); got != "\t}" {
+		t.Fatalf("a closing brace on a blank line: %q, want it under its if", got)
+	}
+	caretShould(t, d, 5, 2)
+	typeText(d, "\n}")
+	if got := d.State().currentFile().doc.Line(6); got != "}" {
+		t.Fatalf("the next brace: %q, want it at the function's indent", got)
+	}
+}
+
+func TestPasteKeepsRelativeIndentation(t *testing.T) {
+	t.Parallel()
+	d := codeAt(t, "main.go", "package main\n\nfunc f() {\n\tif x {\n\t\t\n\t}\n}\n", 4, 2)
+	d.Send(flatte.PasteEvent{Text: "\t\tfor i := range n {\n\t\t\tg(i)\n\t\t}\n"})
+	want := "package main\n\nfunc f() {\n\tif x {\n\t\tfor i := range n {\n\t\t\tg(i)\n\t\t}\n\t\t\n\t}\n}\n"
+	if got := bufferText(d) + "\n"; got != want {
+		t.Fatalf("a block pasted at its own depth:\n%q\nwant\n%q", got, want)
+	}
+	// A block copied at a deeper level moves up to where it lands.
+	d2 := codeAt(t, "main.go", "package main\n\nfunc f() {\n\t\n}\n", 3, 1)
+	d2.Send(flatte.PasteEvent{Text: "\t\t\ta()\n\t\t\tif b {\n\t\t\t\tc()\n\t\t\t}\n"})
+	if got, want := bufferText(d2)+"\n", "package main\n\nfunc f() {\n\ta()\n\tif b {\n\t\tc()\n\t}\n\t\n}\n"; got != want {
+		t.Fatalf("a deeper block pasted shallower:\n%q\nwant\n%q", got, want)
+	}
+	// One undo takes the paste.
+	d2.Send(cmdKey('z'))
+	if got := bufferText(d2); strings.Contains(got, "a()") {
+		t.Fatalf("undo left the paste: %q", got)
+	}
+}
+
+func TestPasteOnABlankLineTakesTheDepthOfTheCodeAbove(t *testing.T) {
+	t.Parallel()
+	d := codeAt(t, "main.go", "package main\n\nfunc f() {\n\tif x {\n\n\t}\n}\n", 4, 0)
+	d.Send(flatte.PasteEvent{Text: "a()\nb()\n"})
+	if got, want := bufferText(d)+"\n", "package main\n\nfunc f() {\n\tif x {\n\t\ta()\n\t\tb()\n\t\t\n\t}\n}\n"; got != want {
+		t.Fatalf("after an opener:\n%q\nwant\n%q", got, want)
+	}
+}
+
+func TestPasteMidLineAndSingleLinesAreLeftAlone(t *testing.T) {
+	t.Parallel()
+	d := codeAt(t, "main.go", "package main\n\nvar a = \n", 2, len("var a = "))
+	d.Send(flatte.PasteEvent{Text: "f(\n\t\tx,\n\t)"})
+	if got, want := bufferText(d), "package main\n\nvar a = f(\n\t\tx,\n\t)"; got != want {
+		t.Fatalf("a paste after code on its line:\n%q\nwant\n%q", got, want)
+	}
+}
+
+func TestPasteInProseKeepsItsIndentation(t *testing.T) {
+	t.Parallel()
+	d := codeAt(t, "notes.txt", "a\n  b\n", 0, 1)
+	d.Send(flatte.PasteEvent{Text: "\t\tx\n\t\ty\n"})
+	if got, want := bufferText(d), "a\t\tx\n\t\ty\n\n  b\n"; strings.TrimSuffix(got, "\n") != strings.TrimSuffix(want, "\n") && got != "a\t\tx\n\t\ty\n\n  b" {
+		t.Fatalf("plain text is pasted as it is: %q", got)
+	}
+}

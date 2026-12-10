@@ -183,13 +183,13 @@ func TestEditingKeys(t *testing.T) {
 	t.Parallel()
 	d, _ := editing(t, "cmd/demo/main.go")
 	s := d.State()
-	// Line 4 is "func main() {": End then Enter opens line 5 with no indent.
+	// Line 4 is "func main() {": End then Enter opens line 5, indented one
+	// level in the function.
 	for range 4 {
 		d.Send(key(flatte.KeyDown))
 	}
 	d.Send(key(flatte.KeyEnd))
 	d.Send(key(flatte.KeyEnter))
-	d.Send(key(flatte.KeyTab))
 	typeText(d, "x := 1")
 	if got := s.currentFile().doc.Line(5); got != "\tx := 1" {
 		t.Fatalf("new line = %q", got)
@@ -536,7 +536,7 @@ func TestLongFileHighlightsInChunks(t *testing.T) {
 // end and lets the top go, so memory follows the view.
 func TestHugeFileColorsFollowTheView(t *testing.T) {
 	t.Parallel()
-	const n = 210_000 // over the lazy threshold
+	const n = 210_000 // over the lazy threshold (and large-file mode, turned on anyway below)
 	root := t.TempDir()
 	if err := os.WriteFile(filepath.Join(root, "huge.go"), []byte(genLines(n)), 0o644); err != nil {
 		t.Fatal(err)
@@ -548,6 +548,11 @@ func TestHugeFileColorsFollowTheView(t *testing.T) {
 	d.Send(key(flatte.KeyEnter))
 	d.Settle()
 	s := d.State()
+	if !s.currentFile().light() || s.currentFile().colors != nil {
+		t.Fatal("a file this long should open in large-file mode, uncolored")
+	}
+	clickTarget(t, d, idLargeOn)
+	d.Settle()
 	colored := func(line int) bool { // some line near line has colors
 		for i := line; i < line+10; i++ {
 			if len(s.currentFile().colors.Line(i)) > 0 {

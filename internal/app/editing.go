@@ -54,6 +54,10 @@ type openFile struct {
 	tokens        semanticTokens // as the server answered for the visible lines
 	inlays        inlayHints     // the server's inlay hints for the lines it was asked about (inlay.go)
 	blame         fileBlame      // who last changed each line (blame.go)
+
+	// large: the text is past a limit of large-file mode (largefile.go);
+	// largeOn: its features were turned on anyway.
+	large, largeOn bool
 }
 
 // ready reports a file that loaded and can be edited (false for no file:
@@ -69,6 +73,7 @@ type loaded struct {
 	text   buffer.Text
 	lang   string
 	colors *syntax.Colors
+	large  bool       // past a limit of large-file mode: no colors
 	origin vcs.Origin // not the workspace's own file: whose it is
 }
 
@@ -86,7 +91,10 @@ func loadFile(ctx context.Context, root, path, lang string) (loaded, error) {
 		return loaded{}, err
 	}
 	l := loaded{file: f, text: buffer.NewFile(f.Lines, f.CRLF, f.FinalNewline, f.AlternateEndings), lang: lang, origin: originIn(ctx, root, path)}
-	if l.colors = colorsFor(path, l.text, lang); l.colors != nil {
+	if l.large = largeText(l.text); !l.large {
+		l.colors = colorsFor(path, l.text, lang)
+	}
+	if l.colors != nil {
 		jobs := l.colors.Want(0, passLines)
 		l.colors.Apply(jobs, syntax.RunJobsForLanguage(path, lang, jobs, nil))
 	}
@@ -102,7 +110,7 @@ func (l loaded) openFile(path string, err error, tabs editor.Tabs) *openFile {
 	o.doc.SetTabs(tabs)
 	o.ver, o.target = l.file.Version, l.file.Target
 	o.newFinal = !o.ver.Known() && l.file.FinalNewline
-	o.lang, o.colors, o.origin = l.lang, l.colors, l.origin
+	o.lang, o.colors, o.origin, o.large = l.lang, l.colors, l.origin, l.large
 	return o
 }
 
@@ -293,7 +301,7 @@ func (s *State) editorKey(k flatte.KeyEvent, fx flatte.Effects[State]) bool {
 	case k.Key == flatte.KeyTab && k.Mod == 0:
 		s.afterEdit(d.Insert("\t"), fx)
 	case k.Key == flatte.KeyBackspace:
-		if e, ok := d.Backspace(); ok {
+		if e, ok := s.backspace(f.openFile, d); ok {
 			s.afterEdit(e, fx)
 		}
 	case k.Key == flatte.KeyDelete:
@@ -302,10 +310,10 @@ func (s *State) editorKey(k flatte.KeyEvent, fx flatte.Effects[State]) bool {
 		}
 	case k.Key == flatte.KeyCharacter && !primary(k):
 		if s.snippet == nil {
-			if edit, wrapped := wrapSelectedPair(d, k.Rune); wrapped {
+			if edit, wrapped := wrapSelectedPair(d, k.Rune, syntax.PairsFor(f.lang)); wrapped {
 				s.afterEdit(edit, fx)
 			} else {
-				s.afterEdit(d.Insert(string(k.Rune)), fx)
+				s.afterEdit(s.typeRune(f.openFile, d, k.Rune), fx)
 			}
 		} else {
 			// A snippet stop is a placeholder for typed input, even when
