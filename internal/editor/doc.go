@@ -594,14 +594,23 @@ func (d *View) applyPlaced(cs []change, g group, keepSelections bool, place func
 		order[i] = i
 	}
 	sort.SliceStable(order, func(a, b int) bool { return cs[order[a]].from.Less(cs[order[b]].from) })
-	for k := 1; k < len(order); k++ {
-		prev, cur := &cs[order[k-1]], &cs[order[k]]
-		if !prev.noop && !cur.noop && cur.from.Less(prev.to) {
+	// Each change is compared with the last one still applied, so a third
+	// change reaching into a merged pair merges too.
+	live := -1
+	for _, i := range order {
+		cur := &cs[i]
+		if cur.noop {
+			continue
+		}
+		if live >= 0 && cur.from.Less(cs[live].to) {
+			prev := &cs[live]
 			if prev.to.Less(cur.to) {
 				prev.to = cur.to
 			}
 			cur.from, cur.to, cur.noop = prev.from, prev.from, true
+			continue
 		}
+		live = i
 	}
 
 	ends := make([]buffer.Pos, len(cs))
