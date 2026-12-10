@@ -159,7 +159,7 @@ func TestShowWelcomeListsAndOpensRecentProjects(t *testing.T) {
 	t.Parallel()
 	dir, root, recent := t.TempDir(), t.TempDir(), restoreRoot(t, map[string]string{"main.go": "package main\n"})
 	var c restore.Checkpoint
-	if err := c.Save(dir, recent, restore.Workspace{}); err != nil {
+	if err := c.Save(dir, restore.FolderID(recent), recent, restore.Workspace{}); err != nil {
 		t.Fatal(err)
 	}
 	d := launch(t, root, stateAt(dir))
@@ -194,10 +194,10 @@ func TestNoFolderOffersRecentProjects(t *testing.T) {
 	}
 	recent := restoreRoot(t, map[string]string{"a.go": "package a\n"})
 	var c restore.Checkpoint
-	if err := c.Save(stateDir, recent, restore.Workspace{}); err != nil {
+	if err := c.Save(stateDir, restore.FolderID(recent), recent, restore.Workspace{}); err != nil {
 		t.Fatal(err)
 	}
-	d.State().onboard.recent = restore.RecentRoots(stateDir)
+	d.State().onboard.recent = restore.List(stateDir)
 	frame := frameText(d.Frame())
 	if !strings.Contains(frame, "No folder open") || !strings.Contains(frame, filepath.Base(recent)) {
 		t.Fatalf("no recent project in the empty state:\n%s", frame)
@@ -233,7 +233,7 @@ func TestWelcomeRecentKeepsTheProjectLeft(t *testing.T) {
 	root := restoreRoot(t, map[string]string{"a.go": "package a\n"})
 	recent := restoreRoot(t, map[string]string{"main.go": "package main\n"})
 	var c restore.Checkpoint
-	if err := c.Save(dir, recent, restore.Workspace{}); err != nil {
+	if err := c.Save(dir, restore.FolderID(recent), recent, restore.Workspace{}); err != nil {
 		t.Fatal(err)
 	}
 	d := launch(t, root, stateAt(dir))

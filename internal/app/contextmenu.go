@@ -59,6 +59,9 @@ func ContextMenuAt(s *State, target string, press flatte.MouseEvent) []flatte.Me
 		if overlay == overlayBranches && strings.HasPrefix(target, branchRowPrefix) {
 			return s.branchContextMenu(target)
 		}
+		if overlay == overlaySwitcher && strings.HasPrefix(target, spaceRowPrefix) {
+			return s.switcherContextMenu(target)
+		}
 		return nil
 	}
 	i, base, other := paneOf(target)
@@ -103,7 +106,7 @@ func ContextMenuAt(s *State, target string, press flatte.MouseEvent) []flatte.Me
 	case strings.HasPrefix(target, treePinPrefix):
 		return s.treeMenu(strings.TrimPrefix(target, treePinPrefix))
 	case overTreeBody(target) || target == idTreePane:
-		items := []flatte.MenuItem{{ID: mAddFolder, Label: "Add Folder to Projects…"}, menuSep}
+		items := []flatte.MenuItem{{ID: mAddFolder, Label: "Add Folder to Workspace…"}, menuSep}
 		items = append(items, treeCreateItems("")...)
 		items = append(items, s.placeMenu("", s.rootAbs())...)
 		return append(items, menuSep, s.moveSideItem("files"))
@@ -507,7 +510,7 @@ func (s *State) agentMenu(id string) []flatte.MenuItem {
 	}
 	for _, p := range sess.Places {
 		if _, in := within(s.root, p.Top); p.Outside && !in && s.folderOf(p.Top) == nil {
-			items = append(items, action(actAddFolder, p.Top, "Add "+filepath.Base(p.Top)+" to Projects"))
+			items = append(items, action(actAddFolder, p.Top, "Add "+filepath.Base(p.Top)+" to Workspace"))
 		}
 	}
 	if ended {
@@ -550,6 +553,8 @@ func (s *State) act(id string, fx flatte.Effects[State]) bool {
 		s.logAction(act, arg, fx)
 	case actCommitToggle, actCommitDiff, actCommitOpen, actCommitDiscard, actCommitPop, actCommitApply, actCommitDrop:
 		s.commitAction(act, arg, fx)
+	case actSpaceOpen, actSpaceRename, actSpaceRemove:
+		s.switcherAction(act, arg, fx)
 	case actCloseTab:
 		s.requestCloseTab(s.tabIndex(arg), fx)
 	case actCloseOthers, actCloseRight:

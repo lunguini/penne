@@ -521,7 +521,7 @@ func TestADamagedStateIsSetAside(t *testing.T) {
 	dir := withState(t)
 	root := restoreRoot(t, map[string]string{"a.txt": "a\n"})
 	abs, _ := filepath.Abs(root)
-	os.WriteFile(restore.File(dir, abs), []byte(`{"unsaved": PRECIOUS`), 0o600)
+	os.WriteFile(restore.StoreFile(dir), []byte(`{"unsaved": PRECIOUS`), 0o600)
 	d := launch(t, root, stateAt(dir))
 	if !strings.Contains(d.State().notice, ".damaged-") {
 		t.Fatalf("notice %q", d.State().notice)

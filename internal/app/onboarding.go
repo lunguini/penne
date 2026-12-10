@@ -25,8 +25,8 @@ import (
 // open" state.
 type onboarding struct {
 	shown  bool
-	recent []string     // project folders, most recent first
-	agents []agent.Kind // the agents whose program is on PATH
+	recent []restore.Info // workspaces kept, most recent first
+	agents []agent.Kind   // the agents whose program is on PATH
 	// open is the choice (its key) shown as a popup, its options too wide
 	// for the page; index its highlighted option.
 	open  string
@@ -52,7 +52,7 @@ const (
 // welcomeRead is what the welcome lists, read off the loop.
 type welcomeRead struct {
 	firstRun bool // no settings file and no recent project
-	recent   []string
+	recent   []restore.Info
 	agents   []agent.Kind
 }
 
@@ -73,11 +73,7 @@ func (s *State) readWelcome(show, askFolder bool, fx flatte.Effects[State]) {
 				r.firstRun = errors.Is(err, fs.ErrNotExist)
 			}
 			if stateDir != "" {
-				for _, root := range restore.RecentRoots(stateDir) {
-					if st, err := os.Stat(root); err == nil && st.IsDir() {
-						r.recent = append(r.recent, root)
-					}
-				}
+				r.recent = keptWorkspaces(stateDir)
 			}
 			r.firstRun = r.firstRun && len(r.recent) == 0
 			for _, a := range agent.Adapters {
@@ -160,11 +156,8 @@ func (s *State) onboardClick(m flatte.MouseEvent, fx flatte.Effects[State]) bool
 		if !ok || i < 0 || i >= len(o.recent) {
 			return true
 		}
-		root := o.recent[i]
 		s.dismissWelcome(fx)
-		if root != s.root || s.noFolder {
-			s.requestSwitch(root, nil, fx) // keeps this project's state, or asks
-		}
+		s.openWorkspace(o.recent[i], fx) // keeps this workspace's state, or asks
 	case strings.HasPrefix(m.Target, onboardChoice):
 		key, option, _ := strings.Cut(strings.TrimPrefix(m.Target, onboardChoice), ":") // a kit.Segmented option: key:index
 		if option == "" {                                                               // a popup choice's button
@@ -214,7 +207,7 @@ func (s *State) onboardingPage(g bool, width int) layout.Node {
 		layout.Label{Text: "Welcome to Penne", Style: layout.TextStyle{Role: layout.TextPageTitle}},
 		layout.Label{Text: "Open a project, and choose how Penne looks and which shortcuts it speaks. Each choice shows at once; change any of it later in Settings.", Style: layout.TextStyle{Role: layout.TextMeta}, Wrap: true},
 		kit.Section{Title: "Start", Children: start}.Layout(),
-		kit.Section{Title: "Recent projects", Children: recent}.Layout(),
+		kit.Section{Title: "Recent workspaces", Children: recent}.Layout(),
 		kit.Section{Title: "Set up", Card: true, Gutter: true, Children: setup}.Layout(),
 		layout.Row{NodeBase: layout.NodeBase{Gap: 1}, Align: layout.AlignCenter, Children: []layout.Node{
 			layout.NewSpacer(),
@@ -243,19 +236,19 @@ func (s *State) onboardingPage(g bool, width int) layout.Node {
 	}, o.scroll)
 }
 
-// recentRows are the recent projects as rows to open them by, the open
-// workspace left out.
+// recentRows are the recent workspaces as rows to open them by, the open
+// one left out.
 func (s *State) recentRows() []layout.Node {
 	var rows []layout.Node
-	for i, root := range s.onboard.recent {
-		if !s.noFolder && root == s.root {
+	for i, info := range s.onboard.recent {
+		if !s.noFolder && info.ID == s.workspaceID() {
 			continue
 		}
 		if len(rows) == onboardRecentRows {
 			break
 		}
-		rows = append(rows, kit.ListRow{ID: onboardRecent + strconv.Itoa(i), Icon: layout.IconFolder, Glyph: "▸", Title: baseName(root),
-			Detail: tildePath(root), Tooltip: "Open " + tildePath(root)}.Layout())
+		rows = append(rows, kit.ListRow{ID: onboardRecent + strconv.Itoa(i), Icon: workspaceIcon(info), Glyph: "▸", Title: info.Title(),
+			Detail: workspaceDetail(info), Tooltip: "Open " + workspaceDetail(info)}.Layout())
 	}
 	return rows
 }

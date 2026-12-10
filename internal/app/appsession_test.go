@@ -12,7 +12,9 @@ import (
 	"github.com/lunguini/penne/internal/restore"
 )
 
-func TestAppSessionRestoresProjectsTabsAndDraftsAcrossLaunchRoots(t *testing.T) {
+// Each folder is its own workspace: its tabs, added folders and drafts
+// come back with it, and another folder's launch shows none of them.
+func TestAppSessionKeepsTabsFoldersAndDraftsPerWorkspace(t *testing.T) {
 	t.Parallel()
 	state := stateAt(withState(t))
 	first := realPath(restoreRoot(t, map[string]string{"main.txt": "first main\n", "draft.txt": "first draft\n"}))
@@ -37,14 +39,21 @@ func TestAppSessionRestoresProjectsTabsAndDraftsAcrossLaunchRoots(t *testing.T) 
 	}
 	d.Send(flatte.QuitRequest{})
 	if !d.Quit() {
-		t.Fatal("quitting with a draft did not keep the session")
+		t.Fatal("quitting with a draft did not keep the workspace")
 	}
 
 	d = launch(t, second, state)
 	s := d.State()
-	if s.rootAbs() != second {
-		t.Fatalf("launch root = %q, want %q", s.rootAbs(), second)
+	if s.rootAbs() != second || len(s.activeTabs()) != 0 || hasRow(s, added) {
+		t.Fatalf("another folder's workspace took the first's tabs %v or folders %v", s.activeTabs(), rowIDs(s))
 	}
+	d.Send(flatte.QuitRequest{})
+	if !d.Quit() {
+		t.Fatal("quitting from the second root did not complete")
+	}
+
+	d = launch(t, first, state)
+	s = d.State()
 	requireSessionTabs(t, s, main, draft, notes)
 	f := requireSessionFile(t, s, draft, "unsaved first draft")
 	if !f.doc.Dirty() || f.doc.SelectedText() != "unsaved " {
@@ -52,33 +61,6 @@ func TestAppSessionRestoresProjectsTabsAndDraftsAcrossLaunchRoots(t *testing.T) 
 	}
 	if !hasRow(s, added) || !hasRow(s, notes) {
 		t.Fatalf("added project is missing from the tree: %v", rowIDs(s))
-	}
-
-	d.Send(flatte.MenuEvent{ID: mPrevTab})
-	d.Settle()
-	requireSessionFile(t, s, main, "first main")
-	d.Send(flatte.MenuEvent{ID: mCloseTab})
-	d.Settle()
-	d.Send(flatte.MenuEvent{ID: mCloseTab})
-	if dialog, ok := d.Dialog(); !ok || dialog.Alert == nil {
-		t.Fatal("closing a dirty tab did not ask about its draft")
-	}
-	d.Answer(flatte.DialogResult{Button: closeDiscard})
-	d.Settle()
-	requireSessionTabs(t, s, notes)
-	pick(t, d, treeRowPrefix+added, "Remove from Files")
-	d.Send(flatte.QuitRequest{})
-	if !d.Quit() {
-		t.Fatal("quitting after closing the draft did not complete")
-	}
-
-	// Relaunch where the tabs were originally opened, with an older local snapshot.
-	d = launch(t, first, state)
-	s = d.State()
-	requireSessionTabs(t, s, notes)
-	requireSessionFile(t, s, notes, "project notes")
-	if s.folderOf(added) != nil || hasRow(s, added) {
-		t.Fatalf("removed project returned: %v", rowIDs(s))
 	}
 	for name, want := range map[string]string{draft: "first draft\n", filepath.Join(second, "draft.txt"): "second draft\n"} {
 		if contents, err := os.ReadFile(name); err != nil || string(contents) != want {
@@ -171,8 +153,9 @@ func TestAddedProjectRemainsAddedWhenItBecomesThePrimaryTree(t *testing.T) {
 	}
 }
 
-// A workspace's state file from before the session file still opens, and
-// what it held joins the session every launch shares; the old file stays.
+// A workspace's state file from before the session file still opens as
+// that folder's workspace; another folder's shows none of it, and the old
+// file stays.
 func TestAppSessionMigratesAPerRootStateFile(t *testing.T) {
 	t.Parallel()
 	dir := withState(t)
@@ -193,40 +176,41 @@ func TestAppSessionMigratesAPerRootStateFile(t *testing.T) {
 	if !d.Quit() {
 		t.Fatal("quitting with the migrated draft did not keep it")
 	}
-	if _, err := os.Stat(restore.SessionFile(dir)); err != nil {
-		t.Fatalf("no session file after the migrated launch: %v", err)
+	if _, err := os.Stat(restore.StoreFile(dir)); err != nil {
+		t.Fatalf("no workspaces file after the migrated launch: %v", err)
 	}
 	if got, err := os.ReadFile(legacy); err != nil || string(got) != data {
 		t.Fatalf("the old state file changed: %q, %v", got, err)
 	}
 
 	d = launch(t, second, state)
-	requireSessionTabs(t, d.State(), realPath(filepath.Join(first, "main.txt")), realPath(filepath.Join(first, "draft.txt")))
+	requireSessionTabs(t, d.State())
+	d.Send(flatte.QuitRequest{})
+	d = launch(t, first, state)
 	requireSessionFile(t, d.State(), realPath(filepath.Join(first, "draft.txt")), "kept draft")
 }
 
-// Two windows share the session: one that changed nothing does not put
-// its older tabs back when it quits, and the draft one window kept stays
-// when the other quits with tabs of its own.
+// Two windows on one workspace: one that changed nothing does not put its
+// older tabs back when it quits, and the draft one window kept stays when
+// the other quits with tabs of its own.
 func TestAppSessionTwoWindowsKeepEachOthersChanges(t *testing.T) {
 	t.Parallel()
 	state := stateAt(withState(t))
-	first := realPath(restoreRoot(t, map[string]string{"main.txt": "main\n"}))
-	second := realPath(restoreRoot(t, map[string]string{"notes.txt": "notes\n"}))
-	main, notes := filepath.Join(first, "main.txt"), filepath.Join(second, "notes.txt")
+	first := realPath(restoreRoot(t, map[string]string{"main.txt": "main\n", "notes.txt": "notes\n"}))
+	main, notes := filepath.Join(first, "main.txt"), filepath.Join(first, "notes.txt")
 
-	one, idle := launch(t, first, state), launch(t, second, state)
+	one, idle := launch(t, first, state), launch(t, first, state)
 	openVia(t, one, false, main)
 	one.Send(flatte.QuitRequest{})
 	idle.Send(flatte.QuitRequest{})
 	if !one.Quit() || !idle.Quit() {
 		t.Fatal("the windows did not quit")
 	}
-	d := launch(t, second, state)
+	d := launch(t, first, state)
 	requireSessionTabs(t, d.State(), main)
 	d.Send(flatte.QuitRequest{})
 
-	one, other := launch(t, first, state), launch(t, second, state)
+	one, other := launch(t, first, state), launch(t, first, state)
 	requireSessionFile(t, one.State(), main, "main")
 	openVia(t, one, false, main) // focus its editor
 	typeText(one, "edited ")
@@ -235,12 +219,10 @@ func TestAppSessionTwoWindowsKeepEachOthersChanges(t *testing.T) {
 	}
 	one.Send(flatte.QuitRequest{})
 	if !one.Quit() {
-		t.Fatal("quitting with a draft did not keep the session")
+		t.Fatal("quitting with a draft did not keep the workspace")
 	}
 	openVia(t, other, false, notes)
-	other.Send(flatte.MenuEvent{ID: mPrevTab})
-	other.Send(flatte.MenuEvent{ID: mCloseTab})
-	requireSessionTabs(t, other.State(), notes)
+	requireSessionTabs(t, other.State(), main, notes)
 	other.Send(flatte.QuitRequest{})
 	if !other.Quit() {
 		t.Fatal("the second window did not quit")
@@ -248,11 +230,8 @@ func TestAppSessionTwoWindowsKeepEachOthersChanges(t *testing.T) {
 
 	d = launch(t, first, state)
 	s := d.State()
-	requireSessionTabs(t, s, notes, main)
-	if !s.tabbed("main.txt") {
-		t.Fatalf("the first window's draft lost its tab: %v", rowIDs(s))
-	}
-	d.Send(flatte.MenuEvent{ID: mNextTab})
+	requireSessionTabs(t, s, main, notes)
+	d.Send(flatte.MenuEvent{ID: mPrevTab})
 	d.Settle()
 	if f := requireSessionFile(t, s, main, "edited main"); !f.doc.Dirty() {
 		t.Fatal("the first window's draft is not unsaved")

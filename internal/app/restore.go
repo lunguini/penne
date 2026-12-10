@@ -67,7 +67,7 @@ func (s *State) startRestore(terms bool, fx flatte.Effects[State]) {
 		return
 	}
 	s.restore.dir = dir
-	if !s.noFolder { // nothing to read or keep until a folder opens (switchWorkspace)
+	if !s.noFolder { // nothing to read or keep until a folder opens (switchTo)
 		s.loadState(terms, fx)
 	}
 	_ = flatte.Every(fx, "state.autosave", autosaveEvery, func(s *State, _ time.Time) { s.writeState(fx) })
@@ -76,35 +76,52 @@ func (s *State) startRestore(terms bool, fx flatte.Effects[State]) {
 // loadState reads the session joined with the current workspace's state
 // off the loop and applies it.
 func (s *State) loadState(terms bool, fx flatte.Effects[State]) {
-	dir, root := s.restore.dir, s.rootAbs()
+	dir, root, id, file := s.restore.dir, s.rootAbs(), s.workspaceID(), s.space.file
 	checkpoint := new(restore.Checkpoint)
 	s.restore.checkpoint, s.restore.pending = checkpoint, true
 	type result struct {
 		workspace restore.Workspace
 		found     bool
-		warning   error // a damaged file set aside
+		project   json.RawMessage // the root's own settings layer
+		shared    []byte          // the workspace file as read
+		kept      []restore.Info  // the workspaces kept, for the switcher and the launcher
+		warning   error           // a damaged file set aside, a project settings file not read
 	}
 	flatte.Latest(fx, "state.load",
 		func(context.Context) (result, error) {
-			w, ok, err := checkpoint.Load(dir, root)
+			w, ok, err := checkpoint.Load(dir, id, root)
 			var warning error
 			if errors.Is(err, restore.ErrDamaged) {
-				aside, aerr := restore.SetAside(dir, root)
+				aside, aerr := restore.SetAside(dir)
 				if aerr != nil {
 					return result{}, errors.Join(err, aerr)
 				}
 				warning = setAsideError{aside, err}
-				w, ok, err = checkpoint.Load(dir, root)
+				w, ok, err = checkpoint.Load(dir, id, root)
 			}
 			if err != nil {
 				return result{}, errors.Join(warning, err)
+			}
+			var shared []byte
+			if file != "" { // the file's name, folders and settings win over the copy kept
+				sh, err := restore.ReadShared(file)
+				if err != nil {
+					warning = errors.Join(warning, err)
+				} else {
+					w.Name, w.Settings, w.Folders = sh.Name, sh.Settings, sh.Folders[1:]
+					shared, _ = restore.MarshalShared(file, sh)
+				}
+			}
+			project, perr := readProjectLayer(root)
+			if perr != nil {
+				warning = errors.Join(warning, errors.New(projectSettingsFile(root)+": "+perr.Error()))
 			}
 			for path := range w.Languages {
 				if !restoreLanguagePathExists(root, path) {
 					delete(w.Languages, path)
 				}
 			}
-			return result{workspace: w, found: ok, warning: warning}, nil
+			return result{workspace: w, found: ok, project: project, shared: shared, kept: keptWorkspaces(dir), warning: warning}, nil
 		},
 		func(s *State, r result, err error) {
 			if s.restore.checkpoint != checkpoint {
@@ -118,9 +135,11 @@ func (s *State) loadState(terms bool, fx flatte.Effects[State]) {
 				return
 			}
 			s.restore.loaded = true
-			if r.found {
+			s.space.shared, s.switcher.list = r.shared, r.kept
+			if r.found || file != "" {
 				s.applyState(r.workspace, terms, fx)
 			}
+			s.adoptLayers(r.project, r.workspace.Settings, fx)
 			checkpoint.Saw(root, s.snapshot()) // as this window holds it
 			if r.warning != nil {
 				s.notice = "Could not restore the workspace: " + r.warning.Error()
@@ -153,6 +172,7 @@ func (s *State) snapshot() restore.Workspace {
 		Recent: append([]string(nil), s.recent...), Launched: slices.Clone(s.launched), Sessions: s.agents.sessions.Keep(s.rootAbs()),
 		Bookmarks: slices.Clone(s.bookmarks),
 		Languages: cloneStringMap(s.restore.languages), Accepted: cloneHistory(s.accepted),
+		Name: s.space.name, File: s.space.file, Settings: s.space.settings,
 	}
 	s.snapshotProjects(&w)
 	w.Rails = s.railsOut()
@@ -319,13 +339,19 @@ func (s *State) writeState(fx flatte.Effects[State]) {
 		return
 	}
 	s.restore.last = data
-	dir, root, ticket, checkpoint := s.restore.dir, s.rootAbs(), writes.ticket(), s.restore.checkpoint
+	k, ticket, checkpoint := s.keeping(w), writes.ticket(), s.restore.checkpoint
 	flatte.Go(fx, "state.write",
-		func(context.Context) (struct{}, error) {
-			return struct{}{}, writeSnapshot(dir, root, checkpoint, w, ticket)
+		func(context.Context) ([]byte, error) {
+			return k.write(checkpoint, ticket)
 		},
-		func(s *State, _ struct{}, err error) {
-			if err != nil && s.restore.checkpoint == checkpoint && bytes.Equal(s.restore.last, data) {
+		func(s *State, shared []byte, err error) {
+			if s.restore.checkpoint != checkpoint {
+				return
+			}
+			if shared != nil {
+				s.space.shared = shared
+			}
+			if err != nil && bytes.Equal(s.restore.last, data) {
 				s.restore.last = nil // try again next time
 				s.notice = "Could not keep the workspace state: " + err.Error()
 			}
@@ -339,16 +365,43 @@ func (s *State) keepState() bool {
 	if s.restore.dir == "" || !s.restore.loaded {
 		return false
 	}
-	dir, root, w := s.restore.dir, s.rootAbs(), s.snapshot()
-	if err := writeSnapshot(dir, root, s.restore.checkpoint, w, writes.ticket()); err != nil {
+	shared, err := s.keeping(s.snapshot()).write(s.restore.checkpoint, writes.ticket())
+	if shared != nil {
+		s.space.shared = shared
+	}
+	if err != nil {
 		s.notice = "Could not keep the workspace state: " + err.Error()
 		return false
 	}
 	return true
 }
 
-func writeSnapshot(dir, root string, checkpoint *restore.Checkpoint, w restore.Workspace, ticket uint64) error {
-	return writes.write(restore.SessionFile(dir), ticket, func() error { return checkpoint.Save(dir, root, w) })
+// stateWrite is a workspace's state to write: into the state folder and, for
+// a workspace saved as a file, its name, folders and settings into that
+// file when they changed.
+type stateWrite struct {
+	dir, id, root string
+	w             restore.Workspace
+	shared        []byte // the file as last read or written
+}
+
+func (s *State) keeping(w restore.Workspace) stateWrite {
+	return stateWrite{dir: s.restore.dir, id: s.workspaceID(), root: s.rootAbs(), w: w, shared: s.space.shared}
+}
+
+// write writes k, returning the workspace file's new content when it
+// wrote it.
+func (k stateWrite) write(checkpoint *restore.Checkpoint, ticket uint64) ([]byte, error) {
+	err := writes.write(restore.StoreFile(k.dir), ticket, func() error { return checkpoint.Save(k.dir, k.id, k.root, k.w) })
+	if err != nil || k.w.File == "" {
+		return nil, err
+	}
+	sh := restore.Shared{Name: k.w.Name, Folders: append([]string{k.root}, k.w.Folders...), Settings: k.w.Settings}
+	data, err := restore.MarshalShared(k.w.File, sh)
+	if err != nil || bytes.Equal(data, k.shared) {
+		return nil, err
+	}
+	return data, restore.WriteShared(k.w.File, sh)
 }
 
 // shellHistory is the history a terminal running shell keeps, named name
@@ -371,6 +424,7 @@ func (s *State) shellHistory(shell, name string) (term.Hist, string, bool) {
 // applyState puts a saved state back: sizes, tabs and panes (their files
 // load, unsaved edits on top), and at launch the terminals.
 func (s *State) applyState(w restore.Workspace, terms bool, fx flatte.Effects[State]) {
+	s.space.name, s.space.file = w.Name, w.File
 	s.applySizes(w)
 	s.toolRails = s.railsIn(w.Rails, w.Sides)
 	s.hideTree, s.hideSessions, s.hideOutline, s.hideProblems = w.HideTree, w.HideSessions, !w.OutlineOpen, !w.ProblemsOpen

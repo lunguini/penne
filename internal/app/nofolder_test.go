@@ -59,8 +59,8 @@ func TestLaunchWithoutFolderAsksForOneAndScansNothing(t *testing.T) {
 	if !strings.Contains(frame, "No folder open") {
 		t.Fatalf("no empty state:\n%s", frame)
 	}
-	if got := restore.LastRoot(stateDir); got != "" {
-		t.Fatalf("Last = %q before a folder opened", got)
+	if got, ok := restore.Last(stateDir); ok {
+		t.Fatalf("Last = %+v before a folder opened", got)
 	}
 }
 
@@ -83,7 +83,7 @@ func TestLaunchWithoutFolderCancelKeepsTheEmptyState(t *testing.T) {
 	if !d.Quit() {
 		t.Fatal("did not quit")
 	}
-	if _, err := os.Stat(restore.SessionFile(stateDir)); !os.IsNotExist(err) {
+	if _, err := os.Stat(restore.StoreFile(stateDir)); !os.IsNotExist(err) {
 		t.Fatalf("quitting with no folder wrote a session: %v", err)
 	}
 }
@@ -101,8 +101,8 @@ func TestLaunchWithoutFolderOpensTheChosenOne(t *testing.T) {
 	if !s.keepState() {
 		t.Fatal("the chosen folder's state was not kept")
 	}
-	if got := restore.LastRoot(stateDir); got != project {
-		t.Fatalf("Last = %q, want %q", got, project)
+	if got, _ := restore.Last(stateDir); got.Root != project {
+		t.Fatalf("Last = %+v, want %q", got, project)
 	}
 }
 

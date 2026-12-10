@@ -81,7 +81,8 @@ type settingsSaved struct {
 // it is then.
 func (s *State) saveSettings(fx flatte.Effects[State]) {
 	st := &s.settings
-	mine, err := config.Clone(st.cfg) // a copy the loop does not touch
+	inUse := st.cfg
+	mine, err := s.userSettings() // a copy the loop does not touch, without the workspace's layers
 	if err != nil {
 		s.notice = "Settings not saved: " + err.Error()
 		return
@@ -139,8 +140,8 @@ func (s *State) saveSettings(fx flatte.Effects[State]) {
 			}
 			st.fileErr = ""
 			st.disk, st.stamp = out.cfg, out.stamp
-			if config.Equal(st.cfg, mine) && !config.Equal(mine, out.cfg) { // not changed again meanwhile: take the file's
-				s.useSettings(out.cfg, fx)
+			if config.Equal(st.cfg, inUse) && !config.Equal(mine, out.cfg) { // not changed again meanwhile: take the file's
+				s.useSettings(s.layered(out.cfg), fx)
 			}
 		})
 }
@@ -181,13 +182,16 @@ func (s *State) settingsFileChanged(r settingsRead, fx flatte.Effects[State]) {
 		s.notice = "settings.json has an error, so it is not applied: " + r.bad.Error()
 		return
 	}
-	merged, err := config.Merge(st.disk, st.cfg, r.cfg)
+	mine, err := s.userSettings()
+	if err == nil {
+		mine, err = config.Merge(st.disk, mine, r.cfg)
+	}
 	if err != nil {
 		s.notice = "settings.json not applied: " + err.Error()
 		return
 	}
 	st.disk, st.fileErr = r.cfg, r.unwritable()
-	if !config.Equal(merged, st.cfg) {
+	if merged := s.layered(mine); !config.Equal(merged, st.cfg) {
 		s.useSettings(merged, fx)
 	}
 }

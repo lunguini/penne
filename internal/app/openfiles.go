@@ -5,6 +5,8 @@ import (
 	"path/filepath"
 
 	"github.com/lunguini/flatte"
+
+	"github.com/lunguini/penne/internal/restore"
 )
 
 // openFiles opens what the system asked Penne to open: files double-clicked
@@ -34,6 +36,10 @@ func (s *State) openSystem(p string, fx flatte.Effects[State]) {
 		s.notice = "Could not open " + filepath.Base(p) + ": " + err.Error()
 		return
 	}
+	if !fi.IsDir() && restore.IsWorkspaceFile(p) {
+		s.openWorkspaceFile(p, fx)
+		return
+	}
 	switch s.routeOpen(p, fi.IsDir()) {
 	case routeFolder:
 		s.requestSwitch(p, nil, fx)
@@ -47,7 +53,7 @@ func (s *State) openSystem(p string, fx flatte.Effects[State]) {
 		if rel == "" { // a path within root by its real path only
 			rel = nameIn(root, p)
 		}
-		s.switchWorkspace(root, []string{rel}, fx)
+		s.requestSwitch(root, []string{rel}, fx) // canLeave said it keeps
 	case routeBeside:
 		s.openTab(nameIn(s.root, p), true, fx)
 	}

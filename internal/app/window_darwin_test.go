@@ -28,6 +28,7 @@ import (
 	"github.com/lunguini/penne/internal/localhist"
 	"github.com/lunguini/penne/internal/lsp"
 	"github.com/lunguini/penne/internal/lspinstall"
+	"github.com/lunguini/penne/internal/restore"
 	"github.com/lunguini/penne/internal/search"
 	"github.com/lunguini/penne/internal/term"
 	"github.com/lunguini/penne/internal/workspace"
@@ -814,6 +815,18 @@ func TestDesignReviewSnapshots(t *testing.T) {
 			s.branches.cursor = 1
 			return s
 		}},
+		{"workspace-switcher", func(t *testing.T) *State { // the title bar's workspace control, open
+			s := testScannedState(t, copyFixture(t), "cmd/demo/main.go")
+			s.branches.info = vcs.BranchState{Top: s.root, Branch: "main", Commit: "abc1234", Local: []vcs.Branch{{Name: "main", Current: true}}}
+			s.space.name = "Penne"
+			s.switcher = switcher{open: true, list: []restore.Info{
+				{ID: "ws-1", Name: "Lunguini", Root: "/Users/me/Projects/penne", Folders: []string{"/Users/me/Projects/flatte", "/Users/me/Projects/smolify"}},
+				{ID: "/Users/me/Projects/flatte", Root: "/Users/me/Projects/flatte"},
+				{ID: "/Users/me/Projects/notes/team.penne-workspace", Name: "Team notes", Root: "/Users/me/Projects/notes", File: "/Users/me/Projects/notes/team.penne-workspace"},
+			}}
+			s.switcher.cursor = 1
+			return s
+		}},
 		{"branch-submenu", func(t *testing.T) *State { // a branch's actions beside its row
 			s := testScannedState(t, copyFixture(t), "cmd/demo/main.go")
 			s.branches.info = vcs.BranchState{Top: s.root, Branch: "feature/islands", Commit: "abc1234",
@@ -849,7 +862,7 @@ func TestDesignReviewSnapshots(t *testing.T) {
 		{"merge", mergeSnapshot},
 		{"welcome", func(t *testing.T) *State {
 			s := testScannedState(t, copyFixture(t), "README.md")
-			s.onboard.recent = []string{"/Users/me/Projects/penne", "/Users/me/Projects/flatte"}
+			s.onboard.recent = []restore.Info{{ID: "/Users/me/Projects/penne", Root: "/Users/me/Projects/penne"}, {ID: "ws-1", Name: "Lunguini", Root: "/Users/me/Projects/flatte", Folders: []string{"/Users/me/Projects/penne"}}}
 			s.onboard.agents = []agent.Kind{agent.Claude, agent.Codex}
 			s.showWelcome()
 			return s

@@ -10,6 +10,7 @@ import (
 	"github.com/lunguini/flatte"
 	"github.com/lunguini/flatte/flatui"
 
+	"github.com/lunguini/penne/internal/restore"
 	"github.com/lunguini/penne/internal/workspace"
 )
 
@@ -19,8 +20,18 @@ type workspaceListing struct {
 }
 
 // NewAt returns the state for a path given on the command line: a folder
-// is the workspace; a file opens in the light editor (lightedit.go).
+// opens its own workspace, a workspace file its workspace; another file
+// opens in the light editor (lightedit.go).
 func NewAt(path string) *State {
+	if fi, err := os.Stat(path); err == nil && !fi.IsDir() && restore.IsWorkspaceFile(path) {
+		if abs, err := filepath.Abs(path); err == nil {
+			if sh, err := restore.ReadShared(abs); err == nil {
+				s := New(sh.Folders[0])
+				s.space = space{id: abs, name: sh.Name, file: abs}
+				return s
+			}
+		}
+	}
 	if fi, err := os.Stat(path); err == nil && !fi.IsDir() {
 		return NewLight(path)
 	}
@@ -145,6 +156,10 @@ func (s *State) openPath(p string, fx flatte.Effects[State]) {
 		s.requestSwitch(p, nil, fx)
 		return
 	}
+	if restore.IsWorkspaceFile(p) {
+		s.openWorkspaceFile(p, fx)
+		return
+	}
 	if rel, ok := within(s.root, p); ok {
 		s.reveal(rel)
 		s.openTab(rel, true, fx)
@@ -174,35 +189,57 @@ func pathWithin(parent, child string) bool {
 	return err == nil && filepath.IsLocal(rel) && rel != "."
 }
 
-// switchTarget is a workspace to switch to once unsaved files are saved.
+// switchTarget is a workspace to switch to (once unsaved files are
+// saved): its ID, root, and files to open in it, the last shown.
 type switchTarget struct {
-	root     string
-	open     []string // files to open in it, the last shown
-	awaiting bool     // saves already underway: ask again once they land
+	id, root string
+	open     []string
+	space    space // the workspace's name, file and settings, as known before it loads
+	awaiting bool  // saves already underway: ask again once they land
 }
 
-// requestSwitch makes root the workspace (opening the files open in it,
-// the last shown), first asking about unsaved changes as quitting does.
+// folderTarget is root's own workspace, opening open in it.
+func folderTarget(root string, open []string) switchTarget {
+	return switchTarget{id: restore.FolderID(root), root: root, open: open}
+}
+
+// requestSwitch makes root's own workspace the one open (opening the files
+// open in it, the last shown), as requestSwitchTo does.
 func (s *State) requestSwitch(root string, open []string, fx flatte.Effects[State]) {
+	s.requestSwitchTo(folderTarget(root, open), fx)
+}
+
+// requestSwitchTo makes t the workspace open: the one left is kept (its
+// unsaved edits too) to come back as it was, else it asks about unsaved
+// changes as quitting does. It is the one way into another workspace
+// (Open Folder, a file of another project, the light editor's promotion,
+// the switcher, the launcher, the welcome, workspace files): where a
+// workspace opens (this window, or a new window tab) is decided here.
+func (s *State) requestSwitchTo(t switchTarget, fx flatte.Effects[State]) {
 	if s.fileOp != nil {
 		s.notice = "A file operation is in progress"
 		return
 	}
 	if s.savingFiles() {
-		s.switchAfterSave = &switchTarget{root: root, open: open, awaiting: true}
+		t.awaiting = true
+		s.switchAfterSave = &t
 		return
 	}
 	dirty := s.dirtyFiles()
 	if kept := s.keepState(); len(dirty) == 0 || kept { // unsaved edits come back when it reopens
-		s.switchWorkspace(root, open, fx)
+		s.switchTo(t, fx)
 		return
 	}
 	if s.confirmingQuit {
 		return
 	}
 	s.confirmingQuit = true
+	name := filepath.Base(t.root)
+	if t.space.name != "" {
+		name = t.space.name
+	}
 	flatte.Alert(fx, "switch.confirm", flatte.AlertDialog{
-		Title:   unsavedTitle(dirty, "opening "+filepath.Base(root)),
+		Title:   unsavedTitle(dirty, "opening "+name),
 		Message: "Your changes will be lost if you don't save them.",
 		Buttons: []string{"Save All", "Don't Save", "Cancel"},
 	}, func(s *State, button int, err error) {
@@ -211,32 +248,42 @@ func (s *State) requestSwitch(root string, open []string, fx flatte.Effects[Stat
 		case err != nil:
 			s.notice = "Unsaved changes — save them (" + s.chord(mSave) + ") before opening another folder."
 		case button == quitSaveAll:
-			s.switchAfterSave = &switchTarget{root: root, open: open}
+			s.switchAfterSave = &t
 			for _, f := range s.dirtyFiles() {
 				s.saveFile(f, fx)
 			}
 			s.continueAfterSave(fx)
 		case button == quitDiscard:
-			s.switchWorkspace(root, open, fx)
+			s.switchTo(t, fx)
 		}
 	})
 }
 
-// switchWorkspace makes root the workspace: the tree, find and quick
-// open start over; the session's tabs and added projects come back (the
-// tabs of the folder left, with absolute paths); terminals keep running.
-// The first folder (after none, or the light editor) starts the services
-// a workspace has.
-func (s *State) switchWorkspace(root string, open []string, fx flatte.Effects[State]) {
+// switchTo makes t the workspace open: the tree, find and quick open
+// start over, and t's own tabs, folders, layout, terminals and settings
+// come back. The terminals of the workspace left let go of their shells,
+// which keep running in zmx to come back with it (plain shells end and
+// come back fresh, their history kept); a launch with no folder (or the
+// light editor) hands the terminals it opened to its first workspace
+// instead, and starts the services a workspace has.
+func (s *State) switchTo(t switchTarget, fx flatte.Effects[State]) {
+	root, open := t.root, t.open
 	for key := range s.diffs {
 		s.cancelDiffWork(key, fx)
 	}
 	s.cancelLanguageServers() // they were started for the old root
-	// The first folder of a launch without one restores its terminals as
-	// a launch would, unless terminals were opened meanwhile.
-	terms := s.noFolder && len(s.terms.list) == 0
+	terms := true
+	if s.noFolder {
+		terms = len(s.terms.list) == 0
+	} else {
+		s.closeAllTerminals() // kept with the workspace left (keepState)
+	}
 	services := s.noFolder // none run until a folder opens
 	s.noFolder, s.light = false, false
+	s.space = space{id: t.id, name: t.space.name, file: t.space.file, settings: s.space.settings, project: s.space.project}
+	if t.id == restore.FolderID(root) {
+		s.space.id = ""
+	}
 	s.root, s.scanning, s.scanErr = root, true, nil
 	s.treeEpoch++
 	s.resetTreeWatch()

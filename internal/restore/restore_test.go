@@ -1,8 +1,10 @@
 package restore
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -56,38 +58,24 @@ func TestSaveAndLoadRoundTrip(t *testing.T) {
 		t.Fatalf("round trip:\n got %+v\nwant %+v", got, w)
 	}
 
-	// Another workspace shares the editor, drafts and projects, with
-	// absolute paths, but not the terminals, sizes or history.
-	a, b := filepath.Join(root, "a.go"), filepath.Join(root, "b.md")
+	// Another folder's workspace shares none of it.
 	other, ok, err := Load(dir, second)
-	if err != nil || !ok {
-		t.Fatalf("Load another workspace: %v %v", ok, err)
+	if err != nil || ok || len(other.Panes) != 0 || len(other.Unsaved) != 0 || len(other.Folders) != 0 || len(other.Terms) != 0 {
+		t.Fatalf("another workspace: %+v, %v, %v", other, ok, err)
 	}
-	want := []Pane{{Tabs: []Tab{{Path: a}, {Path: b, Preview: true, Source: true}}, Shown: 1, View: View{Line: 3}}}
-	if !reflect.DeepEqual(other.Panes, want) || other.Path != b || other.Layout != nil || other.Splits != nil {
-		t.Fatalf("another workspace's panes %+v path %q layout %+v splits %+v", other.Panes, other.Path, other.Layout, other.Splits)
-	}
-	if other.Views[a].Line != 3 || other.Unsaved[a] != "package a\n" || other.Bases[a] != "abc" ||
-		!reflect.DeepEqual(other.Folders, []string{project}) || !reflect.DeepEqual(other.CollapsedProjects, []string{project}) {
-		t.Fatalf("another workspace's shared state: %+v", other)
-	}
-	if other.Sizes != (Sizes{}) || other.Window != nil || len(other.Terms) != 0 || len(other.Recent) != 0 || len(other.Languages) != 0 || len(other.Bookmarks) != 0 || other.TermOpen {
-		t.Fatalf("another workspace took this one's own state: %+v", other)
-	}
+	_ = project
 	if entries, _ := filepath.Glob(filepath.Join(dir, ".state-*")); len(entries) != 0 {
 		t.Fatalf("temporary state files remain: %v", entries)
 	}
-	if _, err := os.Stat(SessionFile(dir)); err != nil {
+	if _, err := os.Stat(StoreFile(dir)); err != nil {
 		t.Fatal(err)
 	}
 }
 
-// A workspace's terminals keep their places while the shared editor has
-// the shape it saved; once another workspace changes the tabs, the shared
-// editor comes back and the terminals go below it.
-func TestTerminalsKeepTheirPlacesWhileTheEditorKeepsItsShape(t *testing.T) {
+// A workspace's terminals keep their places among its file tabs.
+func TestTerminalsKeepTheirPlaces(t *testing.T) {
 	t.Parallel()
-	dir, a, b := t.TempDir(), realDir(t), realDir(t)
+	dir, a := t.TempDir(), realDir(t)
 	mixed := Workspace{
 		Panes: []Pane{
 			{Tabs: []Tab{{Path: "x.go"}, {Terminal: 1}}, Shown: 1, View: View{Line: 1}},
@@ -100,42 +88,13 @@ func TestTerminalsKeepTheirPlacesWhileTheEditorKeepsItsShape(t *testing.T) {
 	if err := Save(dir, a, mixed); err != nil {
 		t.Fatal(err)
 	}
-	// Another workspace moves the cursor and shows the other pane's tab.
-	w, _, err := Load(dir, b)
-	if err != nil {
-		t.Fatal(err)
-	}
-	w.Panes[0].View, w.Pane = View{Line: 9}, 0
-	if err := Save(dir, b, w); err != nil {
-		t.Fatal(err)
-	}
 	got, _, err := Load(dir, a)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if !reflect.DeepEqual(got.Layout, mixed.Layout) || len(got.Panes) != 2 || got.Panes[0].Tabs[1].Terminal != 1 ||
-		got.Panes[0].Shown != 1 || got.Panes[0].View.Line != 9 || got.Pane != 0 {
+		got.Panes[0].Shown != 1 || got.Panes[0].View.Line != 1 || got.Pane != 1 || len(got.Terms) != 1 {
 		t.Fatalf("the workspace's own panes did not come back: %+v", got)
-	}
-
-	// Another workspace opens a tab: the shared editor comes back.
-	w.Panes[1].Tabs = append(w.Panes[1].Tabs, Tab{Path: filepath.Join(b, "z.go")})
-	if err := Save(dir, b, w); err != nil {
-		t.Fatal(err)
-	}
-	got, _, err = Load(dir, a)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got.Layout != nil || got.Splits == nil || len(got.Splits.Kids) != 2 || len(got.Panes) != 2 || len(got.Panes[1].Tabs) != 2 || len(got.Terms) != 1 {
-		t.Fatalf("the shared editor did not come back: %+v", got)
-	}
-	for _, p := range got.Panes {
-		for _, tab := range p.Tabs {
-			if tab.Terminal != 0 {
-				t.Fatalf("a terminal tab stayed among the shared panes: %+v", got.Panes)
-			}
-		}
 	}
 }
 
@@ -146,12 +105,9 @@ func TestLoadIgnoresDamagedOrForeignFiles(t *testing.T) {
 	if err := os.WriteFile(p, []byte("{not json"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if _, ok, err := Load(dir, "/work/p"); ok || !errors.Is(err, ErrDamaged) {
+	// A damaged file from before the session file is left as it is.
+	if _, ok, err := Load(dir, "/work/p"); ok || err != nil {
 		t.Fatalf("damaged file: ok %v err %v", ok, err)
-	}
-	// Another workspace's damaged file does not stop this one.
-	if _, _, err := Load(dir, "/work/q"); err != nil {
-		t.Fatalf("another workspace's damaged file: %v", err)
 	}
 	// A file naming another root (a hash collision, a copied file) is not used.
 	os.WriteFile(p, []byte(`{"version":1,"root":"/elsewhere"}`), 0o600)
@@ -190,6 +146,9 @@ func TestLoadReadsBadSizesAsDefaults(t *testing.T) {
 	}
 }
 
+// Files from before the session file become workspaces: each folder's
+// own state, the newest tabs and every added folder in each, and each
+// draft in the workspace of its folder only.
 func TestMigratePopulatedSessionFromEmptyWorkspace(t *testing.T) {
 	t.Parallel()
 	dir, a, b, project := t.TempDir(), realDir(t), realDir(t), realDir(t)
@@ -205,19 +164,23 @@ func TestMigratePopulatedSessionFromEmptyWorkspace(t *testing.T) {
 	writeLegacy(t, dir, b, Workspace{Sizes: Sizes{TreeW: 40}})
 
 	w, ok, err := Load(dir, b)
-	if err != nil || !ok || w.Path != file || len(w.Panes) != 1 || w.Panes[0].Tabs[0].Path != file || w.Views[file].Line != 4 || w.Unsaved[file] != "saved in Penne" || w.Bases[file] != "base" || !reflect.DeepEqual(w.Folders, []string{project}) || !reflect.DeepEqual(w.CollapsedProjects, []string{project}) {
+	if err != nil || !ok || w.Path != file || len(w.Panes) != 1 || w.Panes[0].Tabs[0].Path != file || w.Views[file].Line != 4 || len(w.Unsaved) != 0 || !reflect.DeepEqual(w.Folders, []string{project}) || !reflect.DeepEqual(w.CollapsedProjects, []string{project}) {
 		t.Fatalf("migration: %+v, %t, %v", w, ok, err)
 	}
 	if w.TreeW != 40 || len(w.Recent) != 0 {
 		t.Fatalf("foreign workspace state: %+v", w)
 	}
+	w, ok, err = Load(dir, a)
+	if err != nil || !ok || w.Unsaved["a.go"] != "saved in Penne" || w.Bases["a.go"] != "base" || !reflect.DeepEqual(w.Recent, []string{"a.go"}) {
+		t.Fatalf("the draft's own workspace: %+v, %t, %v", w, ok, err)
+	}
 
-	// A saved empty app session is authoritative even when old files remain.
-	if err := Save(dir, b, Workspace{}); err != nil {
+	// A saved workspace is authoritative even when old files remain.
+	if err := Save(dir, a, Workspace{}); err != nil {
 		t.Fatal(err)
 	}
 	w, ok, err = Load(dir, a)
-	if err != nil || !ok || len(w.Panes) != 0 || len(w.Folders) != 0 || len(w.Unsaved) != 0 || !reflect.DeepEqual(w.Recent, []string{"a.go"}) || !reflect.DeepEqual(w.CollapsedProjects, []string{"."}) {
+	if err != nil || !ok || len(w.Panes) != 0 || len(w.Folders) != 0 || len(w.Unsaved) != 0 {
 		t.Fatalf("reopening source: %+v, %t, %v", w, ok, err)
 	}
 	if _, err := os.Stat(File(dir, a)); err != nil {
@@ -225,34 +188,62 @@ func TestMigratePopulatedSessionFromEmptyWorkspace(t *testing.T) {
 	}
 }
 
-// A workspace whose own file was written after the session file (by an
-// older Penne) still gets its own state and its drafts.
-func TestLegacyWorkspaceJoinsAnExistingSession(t *testing.T) {
+// The session file migrates once: every root becomes its folder's own
+// workspace as it showed (the shared tabs and folders), drafts go to the
+// workspace whose folder holds them (else the last one), and a root with
+// only its own older file comes too. The session file is not written.
+func TestSessionFileMigratesToWorkspaces(t *testing.T) {
 	t.Parallel()
-	dir, a, b := t.TempDir(), realDir(t), realDir(t)
-	if err := Save(dir, a, Workspace{Panes: []Pane{{Tabs: []Tab{{Path: "a.go"}}}}}); err != nil {
+	dir, a, b, c, outside := t.TempDir(), realDir(t), realDir(t), realDir(t), realDir(t)
+	s := session{
+		Version: sessionVersion,
+		Editor:  editorState{Panes: []Pane{{Tabs: []Tab{{Path: filepath.Join(a, "a.go")}, {Path: filepath.Join(b, "b.go")}}}}},
+		Drafts: map[string]draft{
+			filepath.Join(a, "a.go"):       {Text: "draft a"},
+			filepath.Join(b, "b.go"):       {Text: "draft b"},
+			filepath.Join(outside, "o.go"): {Text: "draft o"},
+		},
+		Projects:   projectsState{Folders: []string{outside}},
+		Workspaces: map[string]Workspace{a: {Sizes: Sizes{TreeW: 30}}, b: {Recent: []string{"b.go"}}},
+		Last:       b,
+		Recent:     []string{b, a},
+	}
+	if err := writeSession(dir, s); err != nil {
 		t.Fatal(err)
 	}
-	writeLegacy(t, dir, b, Workspace{Recent: []string{"b.go"}, Sizes: Sizes{TreeW: 33}, Unsaved: map[string]string{"b.go": "draft"}})
-	w, ok, err := Load(dir, b)
-	if err != nil || !ok || w.TreeW != 33 || !reflect.DeepEqual(w.Recent, []string{"b.go"}) || w.Unsaved["b.go"] != "draft" {
-		t.Fatalf("legacy workspace: %+v, %t, %v", w, ok, err)
+	before, _ := os.ReadFile(SessionFile(dir))
+	writeLegacy(t, dir, c, Workspace{Sizes: Sizes{TreeW: 33}, Unsaved: map[string]string{"c.go": "draft c"}})
+
+	wa, ok, err := Load(dir, a)
+	if err != nil || !ok || wa.TreeW != 30 || len(wa.Panes) != 1 || len(wa.Panes[0].Tabs) != 2 || !reflect.DeepEqual(wa.Folders, []string{outside}) {
+		t.Fatalf("a: %+v, %t, %v", wa, ok, err)
 	}
-	if len(w.Panes) != 1 || w.Panes[0].Tabs[0].Path != filepath.Join(a, "a.go") {
-		t.Fatalf("the session's editor was not kept: %+v", w.Panes)
+	if !reflect.DeepEqual(wa.Unsaved, map[string]string{"a.go": "draft a"}) {
+		t.Fatalf("a's drafts: %v", wa.Unsaved)
 	}
-	var c Checkpoint
-	if _, _, err := c.Load(dir, b); err != nil {
+	wb, _, _ := Load(dir, b)
+	if !reflect.DeepEqual(wb.Unsaved, map[string]string{"b.go": "draft b", filepath.Join(outside, "o.go"): "draft o"}) || !reflect.DeepEqual(wb.Recent, []string{"b.go"}) {
+		t.Fatalf("b (last): %+v", wb)
+	}
+	wc, ok, _ := Load(dir, c)
+	if !ok || wc.TreeW != 33 || wc.Unsaved["c.go"] != "draft c" {
+		t.Fatalf("c, from its own file: %+v %t", wc, ok)
+	}
+	if last, ok := Last(dir); !ok || last.ID != b || last.Root != b {
+		t.Fatalf("Last = %+v %t", last, ok)
+	}
+	if got := List(dir); len(got) != 3 || got[0].ID != b || got[1].ID != a || got[2].ID != c {
+		t.Fatalf("List = %+v", got)
+	}
+	// Saving writes the workspaces file; the session file stays as it was.
+	if err := Save(dir, a, wa); err != nil {
 		t.Fatal(err)
 	}
-	if err := c.Save(dir, b, w); err != nil {
-		t.Fatal(err)
+	if after, _ := os.ReadFile(SessionFile(dir)); !bytes.Equal(before, after) {
+		t.Fatal("the session file was written")
 	}
-	if err := os.Remove(File(dir, b)); err != nil {
-		t.Fatal(err)
-	}
-	if w, _, err := Load(dir, b); err != nil || w.TreeW != 33 || w.Unsaved["b.go"] != "draft" {
-		t.Fatalf("the migrated workspace was not written to the session: %+v, %v", w, err)
+	if wb, _, _ := Load(dir, b); wb.Unsaved["b.go"] != "draft b" {
+		t.Fatalf("b after a saved: %+v", wb)
 	}
 }
 
@@ -270,52 +261,49 @@ func writeLegacy(t *testing.T, dir, root string, w Workspace) {
 
 func TestConcurrentWorkspaceSessionsKeepNewerEdits(t *testing.T) {
 	t.Parallel()
-	dir, a, b := t.TempDir(), realDir(t), realDir(t)
+	dir, a := t.TempDir(), realDir(t)
 	var first, second Checkpoint
-	w, _, err := first.Load(dir, a)
+	id := FolderID(a)
+	w, _, err := first.Load(dir, id, a)
 	if err != nil {
 		t.Fatal(err)
 	}
-	other, _, err := second.Load(dir, b)
+	other, _, err := second.Load(dir, id, a)
 	if err != nil {
 		t.Fatal(err)
 	}
 	w.Panes = []Pane{{Tabs: []Tab{{Path: "draft.txt"}}}}
 	w.Unsaved = map[string]string{"draft.txt": "kept"}
-	if err := first.Save(dir, a, w); err != nil {
+	if err := first.Save(dir, id, a, w); err != nil {
 		t.Fatal(err)
 	}
-	// The second window changed only its own history and a draft of its
-	// own: the first window's tabs and draft stay.
+	// The second window changed only the history and a draft of its own:
+	// the first window's tabs and draft stay.
 	other.Recent = []string{"local.txt"}
 	other.Unsaved = map[string]string{"local.txt": "mine"}
-	if err := second.Save(dir, b, other); err != nil {
+	if err := second.Save(dir, id, a, other); err != nil {
 		t.Fatal(err)
 	}
 	got, _, err := Load(dir, a)
-	if err != nil || got.Unsaved["draft.txt"] != "kept" || got.Unsaved[filepath.Join(b, "local.txt")] != "mine" || len(got.Panes) != 1 {
+	if err != nil || got.Unsaved["draft.txt"] != "kept" || got.Unsaved["local.txt"] != "mine" || len(got.Panes) != 1 {
 		t.Fatalf("a stale window overwrote the first's state: %+v, %v", got, err)
-	}
-	got, _, err = Load(dir, b)
-	if err != nil || len(got.Recent) != 1 {
-		t.Fatalf("second workspace lost its history: %+v, %v", got, err)
 	}
 	// Both change the tabs: the last to change them wins.
 	other.Panes = []Pane{{Tabs: []Tab{{Path: "new.txt"}}}}
-	if err := second.Save(dir, b, other); err != nil {
+	if err := second.Save(dir, id, a, other); err != nil {
 		t.Fatal(err)
 	}
 	got, _, err = Load(dir, a)
-	if err != nil || len(got.Panes) != 1 || got.Panes[0].Tabs[0].Path != filepath.Join(b, "new.txt") || got.Unsaved["draft.txt"] != "kept" {
+	if err != nil || len(got.Panes) != 1 || got.Panes[0].Tabs[0].Path != "new.txt" || got.Unsaved["draft.txt"] != "kept" {
 		t.Fatalf("the last change to the tabs: %+v, %v", got, err)
 	}
 	// Both change one draft: the second is refused, so neither is lost.
 	w.Unsaved = map[string]string{"draft.txt": "first"}
-	if err := first.Save(dir, a, w); err != nil {
+	if err := first.Save(dir, id, a, w); err != nil {
 		t.Fatal(err)
 	}
-	other.Unsaved = map[string]string{"local.txt": "mine", filepath.Join(a, "draft.txt"): "second"}
-	if err := second.Save(dir, b, other); err == nil {
+	other.Unsaved = map[string]string{"local.txt": "mine", "draft.txt": "second"}
+	if err := second.Save(dir, id, a, other); err == nil {
 		t.Fatal("a draft both windows changed should be reported")
 	}
 	if got, _, _ := Load(dir, a); got.Unsaved["draft.txt"] != "first" {
@@ -327,21 +315,22 @@ func TestConcurrentBookmarkChangesMergeWithWorkspaceState(t *testing.T) {
 	t.Parallel()
 	dir, root := t.TempDir(), realDir(t)
 	var first, second Checkpoint
-	a, _, err := first.Load(dir, root)
+	id := FolderID(root)
+	a, _, err := first.Load(dir, id, root)
 	if err != nil {
 		t.Fatal(err)
 	}
-	b, _, err := second.Load(dir, root)
+	b, _, err := second.Load(dir, id, root)
 	if err != nil {
 		t.Fatal(err)
 	}
 	a.Bookmarks = []Bookmark{{Path: "a.go", Line: 2, Key: "A"}}
-	if err := first.Save(dir, root, a); err != nil {
+	if err := first.Save(dir, id, root, a); err != nil {
 		t.Fatal(err)
 	}
 	b.HideTree = true
 	b.Bookmarks = []Bookmark{{Path: "b.go", Line: 4, Key: "B"}}
-	if err := second.Save(dir, root, b); err != nil {
+	if err := second.Save(dir, id, root, b); err != nil {
 		t.Fatal(err)
 	}
 	got, _, err := Load(dir, root)
@@ -362,7 +351,7 @@ func TestDamagedSessionCanBeRecovered(t *testing.T) {
 	if _, _, err := Load(dir, root); !errors.Is(err, ErrDamaged) {
 		t.Fatal(err)
 	}
-	aside, err := SetAside(dir, root)
+	aside, err := SetAside(dir)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -375,29 +364,25 @@ func TestDamagedSessionCanBeRecovered(t *testing.T) {
 	}
 }
 
-// Windows saving at once, each with a draft of its own, all keep theirs:
-// the lock makes each read-merge-write whole.
+// Windows on one workspace saving at once, each with a draft of its own,
+// all keep theirs: the lock makes each read-merge-write whole.
 func TestSimultaneousSavesKeepEveryDraft(t *testing.T) {
 	t.Parallel()
-	dir := t.TempDir()
+	dir, root := t.TempDir(), realDir(t)
 	const windows = 8
-	roots := make([]string, windows)
-	for i := range roots {
-		roots[i] = realDir(t)
-	}
 	errs := make(chan error, windows)
-	for _, root := range roots {
+	for i := range windows {
 		go func() {
 			var c Checkpoint
-			w, _, err := c.Load(dir, root)
+			w, _, err := c.Load(dir, FolderID(root), root)
 			if err == nil {
 				// A window keeps the drafts it loaded (another window's,
 				// when that one saved first) and adds its own.
 				if w.Unsaved == nil {
 					w.Unsaved = map[string]string{}
 				}
-				w.Unsaved["mine.txt"] = root
-				err = c.Save(dir, root, w)
+				w.Unsaved[fmt.Sprintf("mine%d.txt", i)] = "x"
+				err = c.Save(dir, FolderID(root), root, w)
 			}
 			errs <- err
 		}()
@@ -407,12 +392,12 @@ func TestSimultaneousSavesKeepEveryDraft(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	w, _, err := Load(dir, t.TempDir())
+	w, _, err := Load(dir, root)
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, root := range roots {
-		if w.Unsaved[filepath.Join(root, "mine.txt")] != root {
+	for i := range windows {
+		if w.Unsaved[fmt.Sprintf("mine%d.txt", i)] != "x" {
 			t.Fatalf("a window's draft was lost: %v", w.Unsaved)
 		}
 	}
@@ -423,36 +408,36 @@ func TestSimultaneousSavesKeepEveryDraft(t *testing.T) {
 // scheduler, fixed.
 func TestInterleavedSavesKeepEveryDraft(t *testing.T) {
 	t.Parallel()
-	dir := t.TempDir()
-	a, b, c := realDir(t), realDir(t), realDir(t)
+	dir, root := t.TempDir(), realDir(t)
+	id := FolderID(root)
 	var ca, cb, cc Checkpoint
-	load := func(c *Checkpoint, root string) Workspace {
-		w, _, err := c.Load(dir, root)
+	load := func(c *Checkpoint, name string) Workspace {
+		w, _, err := c.Load(dir, id, root)
 		if err != nil {
 			t.Fatal(err)
 		}
 		if w.Unsaved == nil {
 			w.Unsaved = map[string]string{}
 		}
-		w.Unsaved["mine.txt"] = root
+		w.Unsaved[name] = name
 		return w
 	}
-	save := func(c *Checkpoint, root string, w Workspace) {
-		if err := c.Save(dir, root, w); err != nil {
+	save := func(c *Checkpoint, w Workspace) {
+		if err := c.Save(dir, id, root, w); err != nil {
 			t.Fatal(err)
 		}
 	}
-	wa, wb := load(&ca, a), load(&cb, b)
-	save(&ca, a, wa)
-	wc := load(&cc, c) // sees a's draft
-	save(&cb, b, wb)
-	save(&cc, c, wc)
-	w, _, err := Load(dir, t.TempDir())
+	wa, wb := load(&ca, "a"), load(&cb, "b")
+	save(&ca, wa)
+	wc := load(&cc, "c") // sees a's draft
+	save(&cb, wb)
+	save(&cc, wc)
+	w, _, err := Load(dir, root)
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, root := range []string{a, b, c} {
-		if w.Unsaved[filepath.Join(root, "mine.txt")] != root {
+	for _, name := range []string{"a", "b", "c"} {
+		if w.Unsaved[name] != name {
 			t.Fatalf("a window's draft was lost: %v", w.Unsaved)
 		}
 	}
@@ -474,43 +459,49 @@ func TestAnOlderSessionFileMigratesThePerRootFiles(t *testing.T) {
 	}
 }
 
-func TestLastRootIsTheWorkspaceSavedLast(t *testing.T) {
+func TestLastIsTheWorkspaceSavedLast(t *testing.T) {
 	t.Parallel()
 	dir, a, b := t.TempDir(), realDir(t), realDir(t)
-	if got := LastRoot(dir); got != "" {
-		t.Fatalf("LastRoot with no session = %q, want empty", got)
+	if got, ok := Last(dir); ok {
+		t.Fatalf("Last with no state = %+v", got)
 	}
 	var c Checkpoint
 	for _, root := range []string{a, b, a} {
-		if err := c.Save(dir, root, Workspace{}); err != nil {
+		if err := c.Save(dir, FolderID(root), root, Workspace{}); err != nil {
 			t.Fatal(err)
 		}
-		if got := LastRoot(dir); got != root {
-			t.Fatalf("LastRoot = %q, want %q", got, root)
+		if got, ok := Last(dir); !ok || got.Root != root || got.ID != root {
+			t.Fatalf("Last = %+v, want %q", got, root)
 		}
 	}
-	if err := os.WriteFile(SessionFile(dir), []byte("{"), 0o600); err != nil {
+	if err := os.WriteFile(StoreFile(dir), []byte("{"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if got := LastRoot(dir); got != "" {
-		t.Fatalf("LastRoot of a damaged session = %q, want empty", got)
+	if got, ok := Last(dir); ok {
+		t.Fatalf("Last of a damaged file = %+v", got)
 	}
 }
 
-func TestRecentRootsMostRecentFirst(t *testing.T) {
+func TestListMostRecentFirst(t *testing.T) {
 	t.Parallel()
-	dir, a, b := t.TempDir(), realDir(t), realDir(t)
-	if got := RecentRoots(dir); got != nil {
-		t.Fatalf("no session: %q", got)
+	dir, a, b, c := t.TempDir(), realDir(t), realDir(t), realDir(t)
+	if got := List(dir); got != nil {
+		t.Fatalf("no state: %+v", got)
 	}
-	var c Checkpoint
+	var cp Checkpoint
 	for _, root := range []string{a, b, a} {
-		if err := c.Save(dir, root, Workspace{}); err != nil {
+		if err := cp.Save(dir, FolderID(root), root, Workspace{}); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if got := RecentRoots(dir); !slices.Equal(got, []string{a, b}) {
-		t.Fatalf("RecentRoots = %q, want %q", got, []string{a, b})
+	named := NewID()
+	if err := cp.Save(dir, named, c, Workspace{Name: "Both", Folders: []string{a}}); err != nil {
+		t.Fatal(err)
+	}
+	got := List(dir)
+	if len(got) != 3 || got[0].ID != named || got[0].Title() != "Both" || got[0].Root != c || !slices.Equal(got[0].Folders, []string{a}) ||
+		got[1].ID != a || got[1].Title() != filepath.Base(a) || got[2].ID != b {
+		t.Fatalf("List = %+v", got)
 	}
 	roots := []string{}
 	for range recentKept + 2 {
@@ -521,15 +512,40 @@ func TestRecentRootsMostRecentFirst(t *testing.T) {
 	}
 }
 
-// A session from before Recent lists its last root first, then the others.
-func TestRecentRootsOfAnOlderSession(t *testing.T) {
+// Rename names a workspace, Move gives it another ID (saved as a file),
+// Remove forgets it.
+func TestRenameMoveRemove(t *testing.T) {
 	t.Parallel()
-	dir := t.TempDir()
-	s := session{Version: sessionVersion, Last: "/b", Workspaces: map[string]Workspace{"/c": {}, "/a": {}, "/b": {}}}
-	if err := writeSession(dir, s); err != nil {
+	dir, a, b := t.TempDir(), realDir(t), realDir(t)
+	for _, root := range []string{a, b} {
+		if err := Save(dir, root, Workspace{Recent: []string{"x.go"}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := Rename(dir, a, "  Work "); err != nil {
 		t.Fatal(err)
 	}
-	if got := RecentRoots(dir); !slices.Equal(got, []string{"/b", "/a", "/c"}) {
-		t.Fatalf("RecentRoots = %q", got)
+	if err := Rename(dir, "nope", "x"); !errors.Is(err, ErrNoWorkspace) {
+		t.Fatalf("rename of no workspace: %v", err)
+	}
+	file := filepath.Join(a, "work"+FileExt)
+	if err := Move(dir, a, file); err != nil {
+		t.Fatal(err)
+	}
+	got := List(dir)
+	if len(got) != 2 || got[1].ID != file || got[1].Name != "Work" {
+		t.Fatalf("after rename and move: %+v", got)
+	}
+	if w, ok, _ := (*Checkpoint)(nil).Load(dir, file, a); !ok || !slices.Equal(w.Recent, []string{"x.go"}) || w.Name != "Work" {
+		t.Fatalf("moved workspace: %+v %t", w, ok)
+	}
+	if err := Remove(dir, b); err != nil {
+		t.Fatal(err)
+	}
+	if got := List(dir); len(got) != 1 || got[0].ID != file {
+		t.Fatalf("after remove: %+v", got)
+	}
+	if last, ok := Last(dir); !ok || last.ID != file {
+		t.Fatalf("Last after removing it: %+v", last)
 	}
 }

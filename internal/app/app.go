@@ -229,6 +229,8 @@ type State struct {
 	sizes                  sizes
 	sizeDrag               sizeDrag
 	restore                restoring              // the workspace's state, kept and put back
+	switcher               switcher               // the workspace switcher (workspaceswitch.go)
+	space                  space                  // the workspace open: its ID, name, file and settings layers
 	panics                 panicState             // the caught-error alert
 	rects                  map[string]layout.Rect // laid-out panes the splitters measure
 	recent                 []string               // opened files, most recent first (quick open)
@@ -360,7 +362,7 @@ func Init(s *State, fx flatte.Effects[State]) {
 	s.loadExtensions(fx)
 	s.readWelcome(false, s.noFolder, fx) // with no folder, asks for one unless it welcomes
 	s.watchDisk(fx)
-	if !s.noFolder { // else once one opens (switchWorkspace)
+	if !s.noFolder { // else once one opens (switchTo)
 		s.startWorkspaceServices(fx)
 	}
 }
@@ -573,7 +575,8 @@ func Handle(s *State, ev flatte.Event, fx flatte.Effects[State]) {
 			return
 		}
 		if overlay := s.activeOverlay(); e.Target != "" && overlay != overlayNone &&
-			(overlay != overlayBranches || !strings.HasPrefix(e.Target, branchRowPrefix)) {
+			(overlay != overlayBranches || !strings.HasPrefix(e.Target, branchRowPrefix)) &&
+			(overlay != overlaySwitcher || !strings.HasPrefix(e.Target, spaceRowPrefix)) {
 			return
 		}
 		s.contextChoice(e)
@@ -868,6 +871,9 @@ func (s *State) key(k flatte.KeyEvent, fx flatte.Effects[State]) {
 		return
 	case overlayBranches:
 		s.branchKey(k, fx)
+		return
+	case overlaySwitcher:
+		s.switcherKey(k, fx)
 		return
 	case overlayCommitHistory:
 		s.commitHistoryKey(k)

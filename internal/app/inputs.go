@@ -23,6 +23,7 @@ const (
 	overlayPrompt        // a one-line prompt: Rename
 	overlayHierarchy     // a call or type hierarchy (hierarchy.go)
 	overlayCommitHistory // the Commit pane's recent messages (commit.go)
+	overlaySwitcher      // the workspace switcher (workspaceswitch.go)
 )
 
 func (s *State) activeOverlay() overlay {
@@ -34,6 +35,8 @@ func (s *State) activeOverlay() overlay {
 		return overlaySymbols
 	case s.branches.open:
 		return overlayBranches
+	case s.switcher.open:
+		return overlaySwitcher
 	case s.language.open:
 		return overlayLanguage
 	case s.settings.fontPick.key != "" && s.settingsShown():
@@ -66,6 +69,8 @@ func (s *State) closeOverlay() {
 		s.closeLanguage()
 	case overlayBranches:
 		s.closeBranches()
+	case overlaySwitcher:
+		s.closeSwitcher()
 	case overlaySymbols:
 		s.closeDiffSymbols(s.shownDiff())
 	case overlayFont:
@@ -112,6 +117,8 @@ func (s *State) textInput() (string, *flatui.TextField) {
 		return s.id(idDiffSymbolsQuery), &s.shownDiff().symbols.query
 	case overlayPrompt:
 		return idPromptField, &s.prompt.query
+	case overlaySwitcher:
+		return idSpaceQuery, &s.switcher.query
 	}
 	switch {
 	case s.focused() == PaneTree && s.treeEdit != nil && !s.treeEdit.committing:

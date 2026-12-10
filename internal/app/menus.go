@@ -172,6 +172,14 @@ func Menus(s *State) []flatte.Menu {
 	settings.Role = flatte.MenuRoleSettings
 	branches := item(mBranches)
 	branches.Disabled = s.branches.info.Top == ""
+	saveWorkspaceAs, renameWorkspace := item(mSaveWorkspaceAs), item(mRenameWorkspace)
+	saveWorkspaceAs.Disabled, renameWorkspace.Disabled = s.noFolder, s.noFolder
+	removeFolder := item(mRemoveFolder)
+	if f := s.cursorFolder(); f != nil {
+		removeFolder.Label = "Remove " + f.name + " from Workspace"
+	} else {
+		removeFolder.Disabled = true
+	}
 	annotate := s.annotateItem()
 	bookmarkToggle := edit(mBookmarkToggle)
 	if chord := s.chord(mBookmarkToggle); chord != "" {
@@ -179,8 +187,10 @@ func Menus(s *State) []flatte.Menu {
 	}
 	items := map[string][]flatte.MenuItem{
 		menuFilePrefix: {
-			item(mOpen), item(mOpenFolder), item(mOpenAsProject), item(mAddFolder),
-			item(mRecentFiles), item(mRecentLocations),
+			item(mOpen), item(mOpenFolder), item(mOpenAsProject),
+			sep, item(mNewWorkspace), item(mOpenWorkspace), item(mSwitchWorkspace), saveWorkspaceAs, renameWorkspace,
+			item(mAddFolder), removeFolder,
+			sep, item(mRecentFiles), item(mRecentLocations),
 			sep,
 			item(mGoToFile), item(mGoToSymbol), item(mGoToLine),
 			sep, save, saveAll,
@@ -526,6 +536,22 @@ func (s *State) menu(id string, fx flatte.Effects[State]) {
 		s.openDialog(true, fx)
 	case mAddFolder:
 		s.addFolderDialog(fx)
+	case mNewWorkspace:
+		s.newWorkspaceDialog(fx)
+	case mOpenWorkspace:
+		s.openWorkspaceDialog(fx)
+	case mSwitchWorkspace:
+		s.openSwitcher(fx)
+	case mSaveWorkspaceAs:
+		if !s.noFolder {
+			s.saveWorkspaceAsDialog(fx)
+		}
+	case mRenameWorkspace:
+		if !s.noFolder {
+			s.askWorkspaceName(askWorkspaceName, "", nil)
+		}
+	case mRemoveFolder:
+		s.removeWorkspaceFolder(fx)
 	case mInstallExtension:
 		s.installExtensionDialog(fx)
 	case mCloseTab: // ⌘W: the active pane's shown tab, whatever has focus

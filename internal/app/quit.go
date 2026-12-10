@@ -96,7 +96,8 @@ func (s *State) continueAfterSave(fx flatte.Effects[State]) {
 	if t := s.switchAfterSave; !s.quitAfterSave && t.awaiting {
 		if !s.savingFiles() {
 			s.switchAfterSave = nil
-			s.requestSwitch(t.root, t.open, fx)
+			t.awaiting = false
+			s.requestSwitchTo(*t, fx)
 		}
 		return
 	}
@@ -121,6 +122,6 @@ func (s *State) continueAfterSave(fx flatte.Effects[State]) {
 	}
 	t := s.switchAfterSave
 	s.switchAfterSave = nil
-	s.keepState() // the saved files' tabs come back in the new workspace
-	s.switchWorkspace(t.root, t.open, fx)
+	s.keepState() // the workspace left comes back as it is now
+	s.switchTo(*t, fx)
 }

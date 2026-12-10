@@ -57,9 +57,10 @@ const (
 	quickEntrySymbol
 	quickEntryTerminal
 	quickEntryBranch
-	quickEntryLine  // go to a line in the current file
-	quickEntryCalc  // an arithmetic result, copied on Enter
-	quickEntryTheme // a theme to switch to (Settings ▸ Theme's choices)
+	quickEntryLine      // go to a line in the current file
+	quickEntryCalc      // an arithmetic result, copied on Enter
+	quickEntryTheme     // a theme to switch to (Settings ▸ Theme's choices)
+	quickEntryWorkspace // a workspace to open (the switcher's)
 )
 
 // quickOpen is the finder's state. candidates is a snapshot of the workspace's
@@ -293,6 +294,16 @@ func (s *State) quickCatalog() quickCatalog {
 		catalog.actions = append(catalog.actions, quickAction{
 			kind: quickEntryTheme, group: "Themes", id: strconv.Itoa(i), label: o.label, detail: detail,
 			text: quickDisplayText(o.label, detail, ""), icon: layout.IconSliders,
+		})
+	}
+	for _, info := range s.switcherChoices() {
+		detail := "Workspace · " + workspaceDetail(info)
+		if !s.noFolder && info.ID == s.workspaceID() {
+			detail = "Current workspace · " + workspaceDetail(info)
+		}
+		catalog.actions = append(catalog.actions, quickAction{
+			kind: quickEntryWorkspace, group: "Workspaces", id: info.ID, label: info.Title(), detail: detail,
+			text: quickDisplayText(info.Title(), detail, ""), icon: workspaceIcon(info),
 		})
 	}
 	if s.branchAvailable() {
@@ -641,6 +652,14 @@ func (s *State) quickAccept(i int, fx flatte.Effects[State], alternate bool) {
 		s.rememberLaunched(entry.key)
 		s.closeQuick()
 		s.requestBranchCheckout(branchAction{kind: actBranchCheckout, name: entry.actionID}, fx)
+	case quickEntryWorkspace:
+		s.rememberLaunched(entry.key)
+		s.closeQuick()
+		for _, info := range s.switcherChoices() {
+			if info.ID == entry.actionID {
+				s.openWorkspace(info, fx)
+			}
+		}
 	case quickEntryTheme:
 		s.rememberLaunched(entry.key)
 		s.closeQuick()
@@ -833,6 +852,8 @@ func (q *quickOpen) footer() string {
 		hint = "↩ switch to branch"
 	case quickEntryTheme:
 		hint = "↩ switch theme"
+	case quickEntryWorkspace:
+		hint = "↩ open workspace"
 	case quickEntryLine:
 		hint = "↩ go to line"
 	case quickEntryCalc:

@@ -63,12 +63,7 @@ func Merge(base, mine, theirs Settings) (Settings, error) {
 	for _, c := range diff(b, m, nil) {
 		c.applyTo(out)
 	}
-	raw, err := json.Marshal(out)
-	if err != nil {
-		return Settings{}, err
-	}
-	var s Settings
-	return s, json.Unmarshal(raw, &s)
+	return fromObject(out)
 }
 
 // asObject is s as the file's JSON object.

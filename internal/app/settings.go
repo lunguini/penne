@@ -347,7 +347,7 @@ func (s *State) loadSettings(fx flatte.Effects[State]) {
 				s.notice = "Settings file not read (using defaults): " + err.Error()
 			}
 			st.disk, st.stamp, st.fileErr, st.loaded = r.cfg, r.stamp, r.unwritable(), true
-			s.useSettings(r.cfg, fx)
+			s.useSettings(s.layered(r.cfg), fx)
 			if st := s.settings.keyErr; err == nil && st != "" {
 				s.notice = "A shortcut in the settings file is not a chord (" + st + ")"
 			}

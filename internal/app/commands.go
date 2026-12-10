@@ -24,6 +24,12 @@ const (
 	mOpenFolder           = "file.openFolder"
 	mAddFolder            = "file.addFolder"
 	mOpenAsProject        = "file.openAsProject" // the light editor's (lightedit.go)
+	mNewWorkspace         = "file.newWorkspace"
+	mOpenWorkspace        = "file.openWorkspace"
+	mSaveWorkspaceAs      = "file.saveWorkspaceAs"
+	mRenameWorkspace      = "file.renameWorkspace"
+	mRemoveFolder         = "file.removeFolder"
+	mSwitchWorkspace      = "file.switchWorkspace"
 	mInstallExtension     = "file.installExtension"
 	mSave                 = "file.save"
 	mSaveAll              = "file.saveAll"
@@ -196,8 +202,14 @@ var commands = []command{
 	{id: mCommandPalette, label: "Command Palette", keys: []string{"cmd+shift+p", "alt+shift+p", "ctrl+shift+p"}},
 	{id: mOpen, label: "Open…", keys: []string{"cmd+o", "ctrl+o"}},
 	{id: mOpenFolder, label: "Open Folder…", keys: []string{"cmd+shift+o", "alt+shift+o", "ctrl+shift+o"}},
-	{id: mAddFolder, label: "Add Folder to Projects…"},
+	{id: mAddFolder, label: "Add Folder to Workspace…"},
 	{id: mOpenAsProject, label: "Open Folder as Project…"},
+	{id: mNewWorkspace, label: "New Workspace…"},
+	{id: mOpenWorkspace, label: "Open Workspace…"},
+	{id: mSwitchWorkspace, label: "Switch Workspace…", keys: []string{"ctrl+alt+o"}},
+	{id: mSaveWorkspaceAs, label: "Save Workspace As…"},
+	{id: mRenameWorkspace, label: "Rename Workspace…"},
+	{id: mRemoveFolder, label: "Remove Folder from Workspace"},
 	{id: mSave, label: "Save", keys: []string{"cmd+s", "ctrl+s"}},
 	{id: mSaveAll, label: "Save All", keys: []string{"cmd+alt+s", "ctrl+alt+s"}},
 	{id: mSettings, label: "Settings…", keys: []string{"cmd+,", "ctrl+,"}},
@@ -472,6 +484,7 @@ var presets = []preset{
 		mGoToImplementation:   {"alt+cmd+b", "alt+shift+b"},
 		mReformat:             {"alt+cmd+l", "alt+shift+l"},
 		mOptimizeImports:      {"ctrl+alt+o"},
+		mSwitchWorkspace:      {"ctrl+alt+shift+o", "ctrl+alt+w"}, // ⌃⌥O optimizes imports
 		mParameterInfo:        {"cmd+p", "alt+p"},
 		mRename:               {"shift+f6"},
 		mSurround:             {"alt+cmd+t"},

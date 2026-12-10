@@ -85,23 +85,23 @@ func appRoot(last string) (root string, ok bool) {
 
 // prepareAppLaunch imports the login shell's environment, before anything
 // starts a process (language servers, terminals, agents), and picks the
-// folder to open. With none (noFolder), Penne asks for one and scans
-// nothing meanwhile (no home folder walk, no privacy prompts); root is
-// then only where the dialog and terminals start. Files Finder launched
-// Penne to open are not arguments: they arrive with the window's first
-// events (flatte.OpenFilesEvent) and win over this folder.
-func prepareAppLaunch() (root string, noFolder bool) {
+// workspace to open: the one saved last. With none (noFolder), Penne asks
+// for a folder and scans nothing meanwhile (no home folder walk, no
+// privacy prompts); root is then only where the dialog and terminals
+// start. Files Finder launched Penne to open are not arguments: they
+// arrive with the window's first events (flatte.OpenFilesEvent) and win
+// over this workspace.
+func prepareAppLaunch() (root string, last restore.Info, noFolder bool) {
 	_ = shellenv.Import(shellenv.Shell()) // on failure PATH has the usual folders added
-	var last string
 	if dir, err := app.StateDir(); err == nil {
-		last = restore.LastRoot(dir)
+		last, _ = restore.Last(dir)
 	}
-	if root, ok := appRoot(last); ok {
-		return root, false
+	if root, ok := appRoot(last.Root); ok {
+		return root, last, false
 	}
 	home, err := os.UserHomeDir()
 	if err != nil || home == "" {
 		home = os.TempDir()
 	}
-	return home, true
+	return home, restore.Info{}, true
 }

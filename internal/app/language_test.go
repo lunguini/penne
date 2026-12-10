@@ -279,11 +279,7 @@ func TestSwitchingWorkspacesKeepsLanguageChoicesLocal(t *testing.T) {
 		t.Errorf("fresh workspace language = %q, want %q", s.currentFile().lang, syntax.PlainText)
 	}
 
-	openVia(t, d, true, a)
-	if s.currentFile().path != realPath(filepath.Join(b, "note.txt")) || s.currentFile().lang != syntax.PlainText {
-		t.Fatalf("switching trees changed the active document: %q (%q)", s.currentFile().path, s.currentFile().lang)
-	}
-	openAll(t, d, "note.txt")
+	openVia(t, d, true, a) // its own tab comes back, with its language
 	if s.currentFile().path != "note.txt" || s.currentFile().lang != "python" {
 		t.Errorf("reopened %q with language %q, want note.txt with python", s.currentFile().path, s.currentFile().lang)
 	}

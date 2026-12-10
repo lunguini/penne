@@ -127,6 +127,8 @@ func (s *State) frameWith(kids []layout.Node, ctx flatte.RenderContext, g bool, 
 		}
 	case overlayCommitHistory:
 		kids = append(kids, s.commitHistoryPanel(ctx.Width))
+	case overlaySwitcher:
+		kids = append(kids, s.switcherPanel(ctx.Width))
 	case overlaySymbols:
 		kids = append(kids, s.diffSymbolsPanel(ctx.Width, g, pal, s.shownDiff()))
 	case overlayDiffOverflow:
@@ -232,7 +234,10 @@ func (s *State) header(g bool) layout.Node {
 	// The branch is beside the project it is of.
 	var left []layout.Node
 	if !s.noFolder {
-		left = append(left, layout.Label{NodeBase: layout.NodeBase{Tooltip: tildePath(s.project())}, Text: filepath.Base(s.project()), Style: strong, Truncate: true})
+		left = append(left, s.workspaceButton(g))
+		if name := filepath.Base(s.project()); name != s.workspaceTitle() { // another folder's row or file is chosen
+			left = append(left, layout.Label{NodeBase: layout.NodeBase{Tooltip: tildePath(s.project())}, Text: name, Style: strong, Truncate: true})
+		}
 	}
 	if s.branches.info.Top != "" {
 		left = append(left, s.branchButton(g))

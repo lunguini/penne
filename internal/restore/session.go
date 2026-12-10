@@ -32,98 +32,9 @@ func (c *Checkpoint) Saw(root string, w Workspace) {
 	c.base = snapshotOf(root, w)
 }
 
-// SessionFile is the session file in dir.
+// SessionFile is the session file in dir, from before the workspaces
+// file: read to migrate, never written.
 func SessionFile(dir string) string { return filepath.Join(dir, "session.json") }
-
-// Load reads the session joined with root's state (see restore.Load), and
-// remembers it as what this instance last saw.
-func (c *Checkpoint) Load(dir, root string) (Workspace, bool, error) {
-	s, found, err := readSession(dir, root)
-	if err != nil {
-		return Workspace{}, false, err
-	}
-	part := s.in(root)
-	if c != nil {
-		c.mu.Lock()
-		c.base = part
-		c.mu.Unlock()
-	}
-	return part.joined(root), found, nil
-}
-
-// Save writes w into the session under the lock. Parts of it this
-// instance did not change since it last read or wrote them keep what
-// another instance wrote meanwhile (see mergeSnapshot).
-func (c *Checkpoint) Save(dir, root string, w Workspace) error {
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return err
-	}
-	return withLock(dir, func() error {
-		s, _, err := readSession(dir, root)
-		if err != nil {
-			return err
-		}
-		next := snapshotOf(root, w)
-		toWrite := next
-		if c != nil {
-			c.mu.Lock()
-			defer c.mu.Unlock()
-			toWrite, err = mergeSnapshot(c.base, s.in(root), next)
-			if err != nil {
-				return err
-			}
-		}
-		s.Editor, s.Projects, s.Drafts = toWrite.editor, toWrite.projects, toWrite.drafts
-		s.Workspaces[root] = toWrite.workspace
-		s.Last = root
-		s.Recent = touched(s.Recent, root)
-		if err := writeSession(dir, s); err != nil {
-			return err
-		}
-		if c != nil {
-			c.base = next
-		}
-		return nil
-	})
-}
-
-// LastRoot is the root of the workspace saved most recently in dir's
-// session, or "" when there is none (no session, or one it cannot read):
-// the first of RecentRoots.
-func LastRoot(dir string) string {
-	if roots := RecentRoots(dir); len(roots) > 0 {
-		return roots[0]
-	}
-	return ""
-}
-
-// RecentRoots are the roots of the workspaces saved in dir's session, most
-// recent first; none when there is no session (or one it cannot read). A
-// session written before it kept them lists its last root, then the
-// others by name.
-func RecentRoots(dir string) []string {
-	data, err := os.ReadFile(SessionFile(dir))
-	if err != nil {
-		return nil
-	}
-	var s session
-	if json.Unmarshal(data, &s) != nil || s.Version != sessionVersion {
-		return nil
-	}
-	if len(s.Recent) > 0 {
-		return s.Recent
-	}
-	var out []string
-	if s.Last != "" {
-		out = append(out, s.Last)
-	}
-	for _, root := range slices.Sorted(maps.Keys(s.Workspaces)) {
-		if root != s.Last {
-			out = append(out, root)
-		}
-	}
-	return out[:min(len(out), recentKept)]
-}
 
 // Compare JSON values so omitted empty slices and maps survive a round trip.
 func sameState[T any](a, b T) bool {
@@ -250,20 +161,7 @@ func mergeBookmarks(base, stored, next []Bookmark) []Bookmark {
 }
 
 func writeSession(dir string, s session) error {
-	data, err := json.Marshal(s)
-	if err != nil {
-		return err
-	}
-	temp, err := os.CreateTemp(dir, ".state-*")
-	if err != nil {
-		return err
-	}
-	defer os.Remove(temp.Name())
-	_, err = temp.Write(data)
-	if err := errors.Join(err, temp.Close()); err != nil {
-		return err
-	}
-	return os.Rename(temp.Name(), SessionFile(dir))
+	return writeJSON(dir, SessionFile(dir), s)
 }
 
 type damagedFile struct {
@@ -427,11 +325,12 @@ func hasEditor(e editorState) bool {
 	return false
 }
 
-// SetAside quarantines the damaged file only if it is still damaged.
-func SetAside(dir, root string) (string, error) {
+// SetAside quarantines the damaged file (the workspaces file, or the
+// session file it migrates) only if it is still damaged.
+func SetAside(dir string) (string, error) {
 	var aside string
 	err := withLock(dir, func() error {
-		_, _, err := readSession(dir, root)
+		_, err := readStore(dir)
 		var damaged *damagedFile
 		if !errors.As(err, &damaged) {
 			return err

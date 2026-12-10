@@ -12,6 +12,7 @@ import (
 
 	"github.com/lunguini/penne/internal/buffer"
 	"github.com/lunguini/penne/internal/lsp"
+	"github.com/lunguini/penne/internal/restore"
 )
 
 // A one-line prompt under the title bar, where the launcher's field is,
@@ -29,13 +30,17 @@ const (
 type prompt struct {
 	open bool
 	// ask is what the prompt names for a commit (the log's New Branch and
-	// New Tag): askRename otherwise.
+	// New Tag) or a workspace: askRename otherwise.
 	ask    promptAsk
 	commit string // the commit it names a branch or tag at
-	path   string
-	name   buffer.Pos // Rename: where the name to rename starts
-	old    string
-	query  flatui.TextField
+	// workspace is the workspace renamed ("" the one open), folders a new
+	// one's.
+	workspace string
+	folders   []string
+	path      string
+	name      buffer.Pos // Rename: where the name to rename starts
+	old       string
+	query     flatui.TextField
 	// comment is, for a comment on an agent's changes, where they are
 	// (nil: Rename); session is the agent session it is typed to.
 	comment *agentRef
@@ -98,25 +103,28 @@ func (s *State) promptMouse(m flatte.MouseEvent, fx flatte.Effects[State]) {
 type promptAsk uint8
 
 const (
-	askRename promptAsk = iota
-	askBranch           // a branch's name, at prompt.commit
-	askTag              // a tag's
+	askRename        promptAsk = iota
+	askBranch                  // a branch's name, at prompt.commit
+	askTag                     // a tag's
+	askNewWorkspace            // a new workspace's name (its folders chosen)
+	askWorkspaceName           // a workspace's new name
 )
 
-// promptAccept does what the prompt asks: renames, or names a branch or
-// a tag.
+// promptAccept does what the prompt asks: renames, names a branch or a
+// tag, or names a workspace.
 func (s *State) promptAccept(fx flatte.Effects[State]) {
 	p := s.prompt
 	s.closePrompt()
-	if p.comment != nil {
+	switch {
+	case p.comment != nil:
 		s.sendComment(p, fx)
-		return
-	}
-	if p.ask != askRename {
+	case p.ask == askBranch || p.ask == askTag:
 		s.nameAtCommit(p.ask, p.commit, strings.TrimSpace(p.query.Value), fx)
-		return
+	case p.ask == askNewWorkspace || p.ask == askWorkspaceName:
+		s.nameWorkspace(p, fx)
+	default:
+		s.renameTo(p, fx)
 	}
-	s.renameTo(p, fx)
 }
 
 // renameTo renames the name at p.name to what the prompt says; the
@@ -196,8 +204,13 @@ func (s *State) promptHint() string {
 		}
 		return ""
 	}
-	if s.prompt.ask != askRename {
+	switch s.prompt.ask {
+	case askBranch, askTag:
 		return s.commitPromptHint()
+	case askNewWorkspace:
+		return "Names the new workspace of " + workspaceDetail(restore.Info{Root: s.prompt.folders[0], Folders: s.prompt.folders[1:]})
+	case askWorkspaceName:
+		return "Renames the workspace"
 	}
 	f := s.files[s.prompt.path]
 	if f == nil || !f.ready() || s.prompt.name.Line >= f.doc.Lines() {
@@ -210,7 +223,8 @@ func (s *State) promptHint() string {
 // promptPanel is the prompt: its field, and the hint under it.
 func (s *State) promptPanel(frameW int, g bool) layout.Node {
 	in := s.prompt.query.Layout(idPromptField, true)
-	in.Placeholder = map[promptAsk]string{askRename: "New name", askBranch: "Branch name", askTag: "Tag name"}[s.prompt.ask]
+	in.Placeholder = map[promptAsk]string{askRename: "New name", askBranch: "Branch name", askTag: "Tag name",
+		askNewWorkspace: "Workspace name", askWorkspaceName: "Workspace name"}[s.prompt.ask]
 	if s.prompt.comment != nil {
 		in.Placeholder = "Comment on the picked changes"
 	}

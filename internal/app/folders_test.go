@@ -161,7 +161,7 @@ func TestAddFolderAddsEveryFolderChosen(t *testing.T) {
 	s := d.State()
 	d.Send(flatte.MenuEvent{ID: mAddFolder})
 	dlg, ok := d.Dialog()
-	if !ok || dlg.Open == nil || !dlg.Open.Multiple || dlg.Open.Title != "Add Folder to Projects" || dlg.Open.Directory != filepath.Dir(realPath(s.rootAbs())) && dlg.Open.Directory != filepath.Dir(s.rootAbs()) {
+	if !ok || dlg.Open == nil || !dlg.Open.Multiple || dlg.Open.Title != "Add Folder to Workspace" || dlg.Open.Directory != filepath.Dir(realPath(s.rootAbs())) && dlg.Open.Directory != filepath.Dir(s.rootAbs()) {
 		t.Fatalf("dialog = %+v", dlg.Open)
 	}
 	d.Answer(flatte.DialogResult{Paths: []string{one, two}})

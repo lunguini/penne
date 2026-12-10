@@ -41,12 +41,17 @@ func TestOpenFolderSwitchesTheWorkspace(t *testing.T) {
 	other := otherProject(t)
 	openVia(t, d, true, other)
 	s := d.State()
-	// The tree is the new folder's; the tab stays, by its absolute path.
-	if s.root != other || s.scanning || len(s.files) != 1 || s.currentFile().path != realPath(filepath.Join(root, "long.txt")) || !s.currentFile().ready() {
+	// The tree and the tabs are the new folder's workspace's.
+	if s.root != other || s.scanning || len(s.files) != 0 || s.currentFile().path != "" {
 		t.Fatalf("root=%q scanning=%v files=%d file=%q", s.root, s.scanning, len(s.files), s.currentFile().path)
 	}
 	if findEntryPath(s.entries, "long.txt") != nil || !strings.Contains(frameText(d.Frame()), "other.go") {
 		t.Fatal("the new folder's tree did not replace the original")
+	}
+	// The folder left comes back with its tab.
+	openVia(t, d, true, root)
+	if s.currentFile().path != "long.txt" || !s.currentFile().ready() {
+		t.Fatalf("back in the first folder: file=%q", s.currentFile().path)
 	}
 }
 
@@ -224,8 +229,8 @@ func TestFileLaunchLeavesTheSessionAlone(t *testing.T) {
 	}
 	d.Send(flatte.QuitRequest{})
 	d.Close()
-	if got := restore.LastRoot(dir); got != realPath(a) && got != a {
-		t.Fatalf("Last = %q, want %q", got, a)
+	if got, _ := restore.Last(dir); got.Root != realPath(a) && got.Root != a {
+		t.Fatalf("Last = %+v, want %q", got, a)
 	}
 	d = launch(t, a, state)
 	requireSessionTabs(t, d.State(), realPath(filepath.Join(a, "other.go")))

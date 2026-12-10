@@ -1,9 +1,10 @@
 // Package restore keeps what Penne looked like so it reopens as it was.
-// One session file holds what every launch shares, wherever it starts —
-// the editor's panes and tabs, where each file was, unsaved edits, the
-// added projects — and, by root, what belongs to one workspace: its
-// terminals and where they sit, pane sizes, history, languages. Two
-// running Penne share it through a lock and a merge (Checkpoint).
+// Each workspace — a folder's own, a named set of folders, or one saved
+// as a .penne-workspace file — keeps its own tabs, unsaved edits, added
+// folders, terminals and where they sit, sizes, history and languages, by
+// its ID in one workspaces file (store.go). Two running Penne share it
+// through a lock and a merge (Checkpoint). The session file and per-root
+// files of older versions are read once to migrate.
 package restore
 
 import (
@@ -27,6 +28,12 @@ const version = 1
 type Workspace struct {
 	Version int    `json:"version"`
 	Root    string `json:"root"`
+	// Name is the workspace's ("" for a folder's own, called by its
+	// folder); File the workspace file it was saved as; Settings the
+	// settings it changes over the user's, a JSON object.
+	Name     string          `json:"name,omitempty"`
+	File     string          `json:"file,omitempty"`
+	Settings json.RawMessage `json:"settings,omitempty"`
 
 	Tabs []Tab  `json:"tabs,omitempty"` // legacy active editor pane tabs
 	Path string `json:"path,omitempty"` // legacy shown file
@@ -183,16 +190,16 @@ func File(dir, root string) string {
 	return filepath.Join(dir, hex.EncodeToString(sum[:8])+".json")
 }
 
-// Save writes w, root's state as the app sees it, into the session in
-// dir, replacing what another window wrote.
+// Save writes w as root's own workspace (FolderID) in dir, replacing what
+// another window wrote.
 func Save(dir, root string, w Workspace) error {
-	return (*Checkpoint)(nil).Save(dir, root, w)
+	return (*Checkpoint)(nil).Save(dir, FolderID(root), root, w)
 }
 
-// Load reads the session joined with root's own state; ok is false when
-// there is none. A damaged file, or another format's, is ErrDamaged.
+// Load reads root's own workspace; ok is false when there is none. A
+// damaged file, or another format's, is ErrDamaged.
 func Load(dir, root string) (Workspace, bool, error) {
-	return (*Checkpoint)(nil).Load(dir, root)
+	return (*Checkpoint)(nil).Load(dir, FolderID(root), root)
 }
 
 // ErrDamaged is a state file that cannot be understood.

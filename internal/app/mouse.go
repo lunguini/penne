@@ -209,6 +209,8 @@ func (s *State) mouseOverlay(m flatte.MouseEvent, fx flatte.Effects[State]) bool
 		s.findWinMouse(m, fx)
 	case overlayBranches:
 		s.branchMouse(m, fx)
+	case overlaySwitcher:
+		s.switcherMouse(m, fx)
 	case overlayPrompt:
 		s.promptMouse(m, fx)
 	case overlayCommitHistory:

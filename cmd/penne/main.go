@@ -17,6 +17,7 @@ import (
 	"github.com/lunguini/flatte/window"
 
 	"github.com/lunguini/penne/internal/app"
+	"github.com/lunguini/penne/internal/restore"
 )
 
 // version is the release, set when one is built (-X main.version).
@@ -53,18 +54,19 @@ func main() {
 		fmt.Fprintln(os.Stderr, "penne: crash logging unavailable:", err)
 	}
 	root, noFolder := ".", false
+	var last restore.Info // the workspace a launch from the app reopens
 	if flag.NArg() > 0 {
 		root = flag.Arg(0)
 	} else if *snapshot == "" && appLaunch(currentLaunch(flag.NArg(), psn)) {
-		root, noFolder = prepareAppLaunch()
+		root, last, noFolder = prepareAppLaunch()
 	}
-	if err := run(root, noFolder, *tui, *snapshot, *open, *dark, *source, *softWrap, *caretLine, *lsp, *quickFixes, *problems, *outline, *width, *launcherQuery, *tabDrag, *folds); err != nil {
+	if err := run(root, last, noFolder, *tui, *snapshot, *open, *dark, *source, *softWrap, *caretLine, *lsp, *quickFixes, *problems, *outline, *width, *launcherQuery, *tabDrag, *folds); err != nil {
 		fmt.Fprintln(os.Stderr, "penne:", err)
 		os.Exit(1)
 	}
 }
 
-func run(root string, noFolder, tui bool, snapshot, open string, dark, source, softWrap bool, caretLine int, lsp, quickFixes, problems, outline bool, width int, launcherQuery, tabDrag, folds string) error {
+func run(root string, last restore.Info, noFolder, tui bool, snapshot, open string, dark, source, softWrap bool, caretLine int, lsp, quickFixes, problems, outline bool, width int, launcherQuery, tabDrag, folds string) error {
 	abs, err := filepath.Abs(root)
 	if err != nil {
 		return err
@@ -133,8 +135,11 @@ func run(root string, noFolder, tui bool, snapshot, open string, dark, source, s
 		runOpts = append(runOpts, opts)
 	}
 	s := app.NewAt(abs)
-	if noFolder {
+	switch {
+	case noFolder:
 		s = app.NewWithoutFolder(abs)
+	case last.ID != "":
+		s = app.NewIn(last)
 	}
 	s.SetVersion(version)
 	return flatte.Run(context.Background(), app.App(s), runOpts...)

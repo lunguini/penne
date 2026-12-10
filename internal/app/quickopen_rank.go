@@ -367,6 +367,8 @@ func quickActionKey(action quickAction) string {
 		return "branch:" + action.id
 	case quickEntryTheme:
 		return "theme:" + action.id
+	case quickEntryWorkspace:
+		return "workspace:" + action.id
 	}
 	return "action:" + action.id
 }
