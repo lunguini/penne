@@ -62,7 +62,7 @@ type welcomeRead struct {
 // after the launch's first events, so a file the system asked Penne to
 // open with the launch (openFiles) opens its project instead.
 func (s *State) readWelcome(show, askFolder bool, fx flatte.Effects[State]) {
-	cfgPath, _ := s.deps.configPath()
+	cfgPath := s.settings.path // resolved once, by loadSettings
 	stateDir, _ := s.deps.stateDir()
 	find := s.deps.findProgram
 	flatte.Go(fx, "welcome.read",

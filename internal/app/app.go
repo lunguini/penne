@@ -329,8 +329,8 @@ func Init(s *State, fx flatte.Effects[State]) {
 	if !s.noFolder {
 		s.scan(fx)
 	}
-	s.readWelcome(false, s.noFolder, fx) // with no folder, asks for one unless it welcomes
 	s.loadSettings(fx)
+	s.readWelcome(false, s.noFolder, fx) // with no folder, asks for one unless it welcomes
 	s.startAgents(fx)
 	s.watchDisk(fx)
 	s.watchBranches(fx)
