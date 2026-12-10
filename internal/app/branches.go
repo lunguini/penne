@@ -406,9 +406,9 @@ func (s *State) branchPanel(frameW, frameH int) layout.Node {
 		if b.mode == "rename" {
 			in.Placeholder = "New name for " + b.target
 		}
-		children = append(children, layout.Row{NodeBase: layout.NodeBase{H: layout.ControlSize(), PadLeft: 1, PadRight: 1}, Align: layout.AlignCenter, Children: []layout.Node{in}})
+		children = append(children, layout.Row{NodeBase: layout.NodeBase{H: layout.ControlSize()}, Align: layout.AlignCenter, Children: []layout.Node{in}})
 	}
-	children = append(children, layout.Row{NodeBase: layout.NodeBase{H: layout.ControlSize(), PadLeft: 1, PadRight: 1, Gap: 1}, Align: layout.AlignCenter, Children: []layout.Node{
+	children = append(children, layout.Row{NodeBase: layout.NodeBase{H: layout.ControlSize(), Gap: 1}, Align: layout.AlignCenter, Children: []layout.Node{
 		kit.Chip{ID: "branch.new", Text: "New branch…", Icon: layout.IconPlus, Glyph: "+"}.Layout(),
 		layout.NewSpacer(),
 		// The remote's actions as quiet icons, the one accent being New branch.
@@ -423,17 +423,17 @@ func (s *State) branchPanel(frameW, frameH int) layout.Node {
 		busy = "Git operation finishing…"
 	}
 	if busy != "" {
-		children = append(children, layout.Label{NodeBase: layout.NodeBase{H: layout.RowSize(), PadLeft: 1}, Text: busy, Style: subtle})
+		children = append(children, layout.Label{NodeBase: layout.NodeBase{H: layout.RowSize()}, Text: busy, Style: subtle})
 	}
 	if b.err != "" {
-		children = append(children, layout.Label{NodeBase: layout.NodeBase{H: layout.RowSize(), PadLeft: 1, PadRight: 1}, Text: b.err, Style: layout.TextStyle{Role: layout.TextMeta, Color: layout.ColorWarning}, Truncate: true})
+		children = append(children, layout.Label{NodeBase: layout.NodeBase{H: layout.RowSize()}, Text: b.err, Style: layout.TextStyle{Role: layout.TextMeta, Color: layout.ColorWarning}, Truncate: true})
 	}
 	if b.info.Operation != "" {
 		op := "Abort Merge"
 		if b.info.Operation == "rebasing" {
 			op = "Abort Rebase"
 		}
-		children = append(children, layout.Row{NodeBase: layout.NodeBase{H: layout.ControlSize(), PadLeft: 1, PadRight: 1, Gap: 1}, Align: layout.AlignCenter, Children: []layout.Node{
+		children = append(children, layout.Row{NodeBase: layout.NodeBase{H: layout.ControlSize(), Gap: 1}, Align: layout.AlignCenter, Children: []layout.Node{
 			layout.Label{NodeBase: layout.NodeBase{W: layout.Grow(1)}, Text: b.info.Operation, Style: layout.TextStyle{Role: layout.TextMeta, Color: layout.ColorWarning}},
 			kit.Chip{ID: "branch.abort", Text: op, Tone: kit.ToneWarning}.Layout(),
 		}})
@@ -454,7 +454,7 @@ func (s *State) branchPanel(frameW, frameH int) layout.Node {
 	}
 	footer := "↩ check out · → actions"
 	return kit.Popover{ID: idBranchPanel, Anchor: idBranchButton, Width: popoverWidth(frameW, branchWidth, 36).AtMost(branchPoints),
-		Field: field, FieldIcon: layout.IconSearch, Children: children, Rows: rows, Empty: empty, Footer: footer}.Layout()
+		Field: field, FieldIcon: layout.IconSearch, Inset: true, Children: children, Rows: rows, Empty: empty, Footer: footer}.Layout()
 }
 
 // branchPoints is the branch popover's width in a window, at most.

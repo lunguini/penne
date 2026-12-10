@@ -298,8 +298,8 @@ func (s *State) fontMouse(m flatte.MouseEvent, fx flatte.Effects[State]) {
 		p.all = !p.all
 		p.rankKeeping(s.settings.fonts.families)
 	case strings.HasPrefix(m.Target, fontRowPrefix):
-		i, err := strconv.Atoi(strings.TrimPrefix(m.Target, fontRowPrefix))
-		if err == nil && i >= 0 && i < len(p.hits) {
+		i, ok := listRowOf(m.Target, fontRowPrefix) // the row, or its detail column
+		if ok && i >= 0 && i < len(p.hits) {
 			p.cursor = i
 			s.chooseFont(fx)
 		}
@@ -334,48 +334,26 @@ func (s *State) fontPanel(frameW int, g bool) layout.Node {
 	p := &st.fontPick
 	in := p.query.Layout(idFontQuery, true)
 	in.Placeholder, in.W = "Filter fonts", layout.Grow(1)
-	field := layout.Row{NodeBase: layout.NodeBase{H: layout.Fixed(1), PadLeft: 1, PadRight: 1}, Align: layout.AlignCenter, Children: []layout.Node{in}}
-	if g {
-		field.NodeBase = layout.NodeBase{H: layout.ControlSize(), NoPadding: true}
-	}
-	children := []layout.Node{field}
+	var children []layout.Node
 	if monoKey(p.key) {
-		all := layout.Toggle{NodeBase: layout.NodeBase{ID: idFontAll}, Kind: layout.ToggleCheckbox, Label: "Show all fonts", Checked: p.all}
-		children = append(children, layout.Row{NodeBase: layout.NodeBase{H: layout.RowSize(), PadLeft: 1, PadRight: 1}, Align: layout.AlignCenter, Children: []layout.Node{all}})
+		children = append(children, layout.Toggle{NodeBase: layout.NodeBase{ID: idFontAll, H: layout.RowSize()}, Kind: layout.ToggleCheckbox, Label: "Show all fonts", Checked: p.all})
 	}
-	children = append(children, &layout.Spacer{NodeBase: layout.NodeBase{H: layout.Points(4)}})
 	cur := st.fontOf(p.key)
-	var rows []layout.Node
+	var rows []kit.ListRow
 	for i := p.top; i < min(p.top+fontRows, len(p.hits)); i++ {
 		it := p.items[p.hits[i]]
-		label := it.name
-		if label == "" {
-			label = systemFontName(p.key)
+		row := kit.ListRow{ID: fontRowPrefix + strconv.Itoa(i), Title: it.name, Selected: i == p.cursor, Glyph: " "}
+		if row.Title == "" {
+			row.Title = systemFontName(p.key)
 		}
-		marker := " "
 		if strings.EqualFold(it.name, cur) {
-			marker = "✓"
-		}
-		style := subtle
-		if i == p.cursor {
-			style = body
-		}
-		kids := []layout.Node{
-			layout.Label{NodeBase: layout.NodeBase{W: layout.Fixed(2)}, Text: marker, Style: style},
-			layout.Label{NodeBase: layout.NodeBase{W: layout.Grow(1)}, Text: label, Style: style, Truncate: true},
+			row.Icon = layout.IconCheck
 		}
 		if g && it.name != "" { // a sample in the family itself
-			kids = append(kids, layout.Label{Text: "Abc 123", Style: layout.TextStyle{Role: layout.TextMeta, Font: it.name}})
+			row.Trailing = []layout.Node{layout.Label{Text: "Abc 123", Style: layout.TextStyle{Role: layout.TextMeta, Font: it.name}}}
 		}
-		rows = append(rows, layout.Row{
-			NodeBase: layout.NodeBase{ID: fontRowPrefix + strconv.Itoa(i), H: layout.RowSize(), PadLeft: 1, PadRight: 1, Box: layout.Box{Selected: i == p.cursor, Interactive: true, Round: true}},
-			Align:    layout.AlignCenter,
-			Children: kids,
-		})
+		rows = append(rows, row)
 	}
-	if len(p.hits) == 0 {
-		rows = append(rows, layout.Label{NodeBase: layout.NodeBase{H: layout.RowSize(), PadLeft: 1}, Text: "No matching fonts", Style: subtle})
-	}
-	children = append(children, layout.Col{Children: rows})
-	return kit.Popover{ID: idFontPanel, Anchor: setPrefix + p.key, Width: popoverWidth(frameW, fontWidth, 20), Children: children}.Layout()
+	return kit.Popover{ID: idFontPanel, Anchor: setPrefix + p.key, Width: popoverWidth(frameW, fontWidth, 20), Field: in, FieldIcon: layout.IconSearch,
+		Inset: true, Children: children, Rows: rows, Empty: "No matching fonts"}.Layout()
 }

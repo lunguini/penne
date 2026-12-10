@@ -71,7 +71,7 @@ func TestCodeFontPickerListsMonospacedFamilies(t *testing.T) {
 		t.Fatalf("rows %q, want the system's then the monospaced families", got)
 	}
 	frame := frameText(d.Frame())
-	if !strings.Contains(frame, "✓ System monospaced") || strings.Contains(frame, "Arial") {
+	if !strings.Contains(frame, "✓  System monospaced") || strings.Contains(frame, "Arial") {
 		t.Fatalf("the current one is not marked, or a proportional family shows:\n%s", frame)
 	}
 	// Show all: monospaced first, then the rest.
@@ -109,7 +109,7 @@ func TestCodeFontPickerListsMonospacedFamilies(t *testing.T) {
 	if p := s.settings.fontPick; !p.all || p.items[p.hits[p.cursor]].name != "Helvetica" {
 		t.Fatalf("cursor on %q (all %v)", fontNames(s)[p.cursor], p.all)
 	}
-	if !strings.Contains(frameText(d.Frame()), "✓ Helvetica") {
+	if !strings.Contains(frameText(d.Frame()), "✓  Helvetica") {
 		t.Fatalf("the current one is not marked:\n%s", frameText(d.Frame()))
 	}
 }
@@ -236,7 +236,7 @@ func TestMissingFontWarnsAndStaysSaved(t *testing.T) {
 	}
 	// The picker marks the installed family whatever its case.
 	nth(t, d, "menlo ▾", 0)
-	if !strings.Contains(frameText(d.Frame()), "✓ Menlo") {
+	if !strings.Contains(frameText(d.Frame()), "✓  Menlo") {
 		t.Fatalf("Menlo not marked:\n%s", frameText(d.Frame()))
 	}
 	d.Send(key(flatte.KeyEscape))

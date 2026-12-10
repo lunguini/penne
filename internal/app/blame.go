@@ -398,18 +398,18 @@ func (s *State) blamePopover(frameW int, g bool) []layout.Node {
 		body = strings.TrimSpace(body)
 	}
 	children := []layout.Node{
-		layout.Label{NodeBase: layout.NodeBase{H: layout.RowSize(), PadLeft: 1, PadRight: 1}, Text: head, Style: layout.TextStyle{Role: layout.TextMeta}, Truncate: true},
-		layout.Label{NodeBase: layout.NodeBase{PadLeft: 1, PadRight: 1, PadBottom: 1}, Text: subject, Style: layout.TextStyle{Role: layout.TextStrong}, Wrap: true},
+		layout.Label{NodeBase: layout.NodeBase{H: layout.RowSize()}, Text: head, Style: layout.TextStyle{Role: layout.TextMeta}, Truncate: true},
+		layout.Label{NodeBase: layout.NodeBase{PadBottom: 1}, Text: subject, Style: layout.TextStyle{Role: layout.TextStrong}, Wrap: true},
 	}
 	if body != "" {
-		children = append(children, layout.Label{NodeBase: layout.NodeBase{PadLeft: 1, PadRight: 1, PadBottom: 1}, Text: body, Wrap: true})
+		children = append(children, layout.Label{NodeBase: layout.NodeBase{PadBottom: 1}, Text: body, Wrap: true})
 	}
 	if !c.Uncommitted() {
-		children = append(children, layout.Label{NodeBase: layout.NodeBase{H: layout.RowSize(), PadLeft: 1, PadRight: 1}, Text: "Click to see its changes to this file", Style: subtle})
+		children = append(children, layout.Label{NodeBase: layout.NodeBase{H: layout.RowSize()}, Text: "Click to see its changes to this file", Style: subtle})
 	}
 	return []layout.Node{
 		v.pointAnchor(idBlameAnchor, 0, y+lineH), // under the line, where its code starts
-		kit.Popover{ID: idBlamePopover, Anchor: idBlameAnchor, Width: popoverWidth(frameW, 56, 30), Children: children}.Layout(),
+		kit.Popover{ID: idBlamePopover, Anchor: idBlameAnchor, Width: popoverWidth(frameW, 56, 30), Inset: true, Children: children}.Layout(),
 	}
 }
 

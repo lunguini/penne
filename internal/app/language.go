@@ -301,8 +301,8 @@ func (s *State) languageMouse(m flatte.MouseEvent, fx flatte.Effects[State]) {
 	case m.Target == idLanguageAlways:
 		s.chooseLanguage(true, fx)
 	case strings.HasPrefix(m.Target, languageRowPrefix):
-		i, err := strconv.Atoi(strings.TrimPrefix(m.Target, languageRowPrefix))
-		if err == nil && i >= 0 && i < len(q.hits) {
+		i, ok := listRowOf(m.Target, languageRowPrefix) // the row, or its detail column
+		if ok && i >= 0 && i < len(q.hits) {
 			q.cursor = i
 			s.chooseLanguage(false, fx)
 		}
@@ -323,50 +323,30 @@ func (s *State) languagePanel(frameW int, g bool, _ *theme.Palette) layout.Node 
 	q := &s.language
 	in := q.query.Layout(idLanguageQuery, true)
 	in.Placeholder, in.W = "Filter languages", layout.Grow(1)
-	field := layout.Row{NodeBase: layout.NodeBase{H: layout.Fixed(1), PadLeft: 1, PadRight: 1}, Align: layout.AlignCenter, Children: []layout.Node{in}}
-	if g {
-		field.NodeBase = layout.NodeBase{H: layout.ControlSize(), NoPadding: true}
-	}
 	current, source := s.languageFor(q.path)
-	var rows []layout.Node
-	end := min(q.top+languageRows, len(q.hits))
-	for i := q.top; i < end; i++ {
-		hit := q.hits[i]
-		item := q.items[hit.Index]
-		label := item.label
-		if item.name == "" {
-			label += "  ·  " + syntax.DisplayName(current)
+	var rows []kit.ListRow
+	for i := q.top; i < min(q.top+languageRows, len(q.hits)); i++ {
+		item := q.items[q.hits[i].Index]
+		row := kit.ListRow{ID: languageRowPrefix + strconv.Itoa(i), Title: item.label, Selected: i == q.cursor, Glyph: " "}
+		switch item.name {
+		case "":
+			row.Title += "  ·  " + syntax.DisplayName(current)
+			if source == "detect" {
+				row.Glyph = "→"
+			}
+		case current:
+			row.Icon = layout.IconCheck
 		}
-		marker := " "
-		switch {
-		case item.name != "" && item.name == current:
-			marker = "✓"
-		case item.name == "" && source == "detect":
-			marker = "→"
-		}
-		style := subtle
-		if i == q.cursor {
-			style = body
-		}
-		rows = append(rows, layout.Row{
-			NodeBase: layout.NodeBase{ID: languageRowPrefix + strconv.Itoa(i), H: layout.RowSize(), PadLeft: 1, PadRight: 1, Box: layout.Box{Selected: i == q.cursor, Interactive: true, Round: true}},
-			Children: []layout.Node{
-				layout.Label{NodeBase: layout.NodeBase{W: layout.Fixed(2)}, Text: marker, Style: style},
-				layout.Label{NodeBase: layout.NodeBase{W: layout.Grow(1)}, Text: label, Style: style, Truncate: true},
-			},
-		})
+		rows = append(rows, row)
 	}
-	if len(q.hits) == 0 {
-		rows = append(rows, layout.Label{NodeBase: layout.NodeBase{H: layout.RowSize(), PadLeft: 1}, Text: "No matching languages", Style: subtle})
-	}
-	children := []layout.Node{field, &layout.Spacer{NodeBase: layout.NodeBase{H: layout.Points(4)}}, layout.Col{Children: rows}}
 	anchor := idLanguageAnchor
 	if q.anchor != "" {
 		anchor = q.anchor
 	}
+	var header []layout.Node
 	if ext := filepath.Ext(q.path); ext != "" && q.ext == "" {
-		btn := layout.Button{NodeBase: layout.NodeBase{ID: idLanguageAlways}, Label: "Always for " + strings.ToLower(ext), Disabled: len(q.hits) == 0}
-		children = append(children, layout.Row{NodeBase: layout.NodeBase{H: layout.RowSize(), PadLeft: 1, PadRight: 1}, Children: []layout.Node{layout.NewSpacer(), btn}})
+		header = []layout.Node{layout.NewSpacer(), layout.Button{NodeBase: layout.NodeBase{ID: idLanguageAlways}, Label: "Always for " + strings.ToLower(ext), Disabled: len(q.hits) == 0}}
 	}
-	return kit.Popover{ID: idLanguagePanel, Anchor: anchor, Width: pickerWidth(frameW, g), Children: children}.Layout()
+	return kit.Popover{ID: idLanguagePanel, Anchor: anchor, Width: pickerWidth(frameW, g), Header: header, Field: in, FieldIcon: layout.IconSearch,
+		Rows: rows, Empty: "No matching languages"}.Layout()
 }

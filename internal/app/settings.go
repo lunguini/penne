@@ -996,8 +996,12 @@ func (s *State) settingsLayout(g, compact bool) layout.Node {
 		// A changed setting says so (its name in the accent) and can go back
 		// to its default; the reset's slot is kept either way, so nothing
 		// moves when it shows (and a release never lands on the control).
-		return kit.Setting{ID: setPrefix + "row:" + d.key, Name: d.name, Description: d.about, Control: control,
-			Modified: d.changed, ResetID: setPrefix + d.key + resetSuffix, ControlW: w, Stacked: d.stacked}.Layout()
+		var reset layout.Node
+		if d.changed {
+			reset = kit.ResetAction(setPrefix+d.key+resetSuffix, "Reset to default")
+		}
+		return kit.Setting{ID: setPrefix + "row:" + d.key, Name: d.name, NameTip: "Changed from the default", Description: d.about, Control: control,
+			Modified: d.changed, Reset: reset, ControlW: w, Stacked: d.stacked}.Layout()
 	}
 	defs := s.settingDefinitions()
 	st.defs = defs

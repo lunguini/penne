@@ -74,12 +74,12 @@ func (s *State) diagnosticPopover(frameW int, g bool) []layout.Node {
 		if item.code != "" {
 			meta = append(meta, item.code)
 		}
-		heading := layout.Row{NodeBase: layout.NodeBase{H: layout.RowSize(), Gap: 1, PadLeft: 1, PadRight: 1}, Align: layout.AlignCenter, Children: []layout.Node{
+		heading := layout.Row{NodeBase: layout.NodeBase{H: layout.RowSize(), Gap: 1}, Align: layout.AlignCenter, Children: []layout.Node{
 			layout.Label{Text: severity.noun, Style: layout.TextStyle{Color: severityColor(item.severity), Bold: true}},
 			layout.Label{Text: strings.Join(meta, " · "), Style: layout.TextStyle{Role: layout.TextMeta}, Truncate: true},
 		}}
 		children = append(children, heading,
-			layout.Label{NodeBase: layout.NodeBase{PadLeft: 1, PadRight: 1, PadBottom: 1}, Text: item.message, Wrap: true})
+			layout.Label{NodeBase: layout.NodeBase{PadBottom: 1}, Text: item.message, Wrap: true})
 		if i+1 < len(h.items) {
 			children = append(children, layout.Rule{})
 		}
@@ -94,7 +94,7 @@ func (s *State) diagnosticPopover(frameW int, g bool) []layout.Node {
 		NodeBase: layout.NodeBase{ID: idDiagnosticScroll, W: layout.Grow(1)}, MaxH: layout.Fixed(room),
 		Child: layout.Col{NodeBase: layout.NodeBase{ID: idDiagnosticContent}, Children: children},
 	}, h.scroll)}
-	return []layout.Node{mark, kit.Popover{ID: idDiagnosticPanel, Anchor: idDiagnosticAnchor, Width: width, Children: children}.Layout()}
+	return []layout.Node{mark, kit.Popover{ID: idDiagnosticPanel, Anchor: idDiagnosticAnchor, Width: width, Inset: true, Children: children}.Layout()}
 }
 
 func (s *State) hoverDiagnosticAt(m flatte.MouseEvent, fx flatte.Effects[State]) {
