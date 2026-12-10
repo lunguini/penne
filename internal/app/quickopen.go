@@ -12,6 +12,7 @@ import (
 	"github.com/lunguini/flatte/flatui"
 	"github.com/lunguini/flatte/flatui/kit"
 	"github.com/lunguini/flatte/flatui/layout"
+	"github.com/lunguini/flatte/theme"
 
 	"github.com/lunguini/penne/internal/agent"
 	"github.com/lunguini/penne/internal/config"
@@ -60,8 +61,9 @@ const (
 	quickEntrySymbol
 	quickEntryTerminal
 	quickEntryBranch
-	quickEntryLine // go to a line in the current file
-	quickEntryCalc // an arithmetic result, copied on Enter
+	quickEntryLine  // go to a line in the current file
+	quickEntryCalc  // an arithmetic result, copied on Enter
+	quickEntryTheme // a theme to switch to (Settings ▸ Theme's choices)
 )
 
 // quickOpen is the finder's state. candidates is a snapshot of the workspace's
@@ -278,6 +280,20 @@ func (s *State) quickCatalog() quickCatalog {
 		catalog.actions = append(catalog.actions, quickAction{
 			kind: quickEntryTerminal, group: "Terminals", id: strconv.Itoa(tm.id), label: tm.name(), detail: detail,
 			text: quickDisplayText(tm.name(), detail, ""), icon: layout.IconTerminal,
+		})
+	}
+	current := strings.ToLower(strings.TrimSpace(s.settings.cfg.Appearance.Theme))
+	if _, ok := theme.ByName(current); !ok {
+		current = "" // an unknown name is Flatte's own
+	}
+	for i, o := range themeOptions {
+		detail := "Switch theme"
+		if o.value == current {
+			detail = "Current theme"
+		}
+		catalog.actions = append(catalog.actions, quickAction{
+			kind: quickEntryTheme, group: "Themes", id: strconv.Itoa(i), label: o.label, detail: detail,
+			text: quickDisplayText(o.label, detail, ""), icon: layout.IconSliders,
 		})
 	}
 	if s.branchAvailable() {
@@ -704,6 +720,8 @@ func quickActionKey(action quickAction) string {
 		return "terminal:" + action.id
 	case quickEntryBranch:
 		return "branch:" + action.id
+	case quickEntryTheme:
+		return "theme:" + action.id
 	}
 	return "action:" + action.id
 }
@@ -1020,6 +1038,13 @@ func (s *State) quickAccept(i int, fx flatte.Effects[State], alternate bool) {
 		s.rememberLaunched(entry.key)
 		s.closeQuick()
 		s.requestBranchCheckout(branchAction{kind: actBranchCheckout, name: entry.actionID}, fx)
+	case quickEntryTheme:
+		s.rememberLaunched(entry.key)
+		s.closeQuick()
+		if i, err := strconv.Atoi(entry.actionID); err == nil && s.themeChosen(i) {
+			s.syncThemeChoice()
+			s.saveSettings(fx)
+		}
 	case quickEntryLine:
 		path := q.catalog.current
 		s.closeQuick()
@@ -1204,6 +1229,8 @@ func (q *quickOpen) footer() string {
 		hint = "↩ show terminal"
 	case quickEntryBranch:
 		hint = "↩ switch to branch"
+	case quickEntryTheme:
+		hint = "↩ switch theme"
 	case quickEntryLine:
 		hint = "↩ go to line"
 	case quickEntryCalc:

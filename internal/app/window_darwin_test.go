@@ -326,6 +326,17 @@ func TestDesignReviewSnapshots(t *testing.T) {
 			s.settings.cfg.Appearance.Theme = "gruvbox"
 			return s
 		}},
+		{"main-neon", func(t *testing.T) *State {
+			s := testScannedState(t, copyFixture(t), "cmd/demo/main.go")
+			s.settings.cfg.Appearance.Theme = "neon"
+			return s
+		}},
+		{"launcher-neon", func(t *testing.T) *State { // the launcher switching themes, in Neon
+			s := testScannedState(t, copyFixture(t), "cmd/demo/main.go")
+			s.settings.cfg.Appearance.Theme = "neon"
+			s.ShowLauncherForSnapshot("theme")
+			return s
+		}},
 		{"main-solarized", func(t *testing.T) *State {
 			s := testScannedState(t, copyFixture(t), "cmd/demo/main.go")
 			s.settings.cfg.Appearance.Theme = "solarized"
