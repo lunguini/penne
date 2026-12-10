@@ -100,8 +100,8 @@ func (tm *terminal) scrollBack(n int) {
 
 // terminals holds terminal processes, the most recently shown one, and panel state.
 type terminals struct {
-	reflow         *flatte.Scope // the pending reflow of large terminals (reflowLater)
-	reflowDue      bool          // a terminal waits for one
+	reflow         pause // the pending reflow of large terminals (reflowLater)
+	reflowDue      bool  // a terminal waits for one
 	open           bool
 	list           []*terminal
 	cur            int

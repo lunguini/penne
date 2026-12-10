@@ -31,17 +31,7 @@ func (tm *terminal) resize(cols, rows int) {
 func (s *State) reflowLater(fx flatte.Effects[State]) {
 	t := &s.terms
 	t.reflowDue = false
-	if t.reflow != nil {
-		t.reflow.Cancel()
-	}
-	scope := flatte.NewScope(fx, "term.reflow")
-	t.reflow = scope
-	_ = flatte.ScopeEvery(scope, fx, reflowSettle, func(s *State, _ time.Time) {
-		if s.terms.reflow != scope {
-			return
-		}
-		scope.Cancel()
-		s.terms.reflow = nil
+	t.reflow.start(fx, "term.reflow", reflowSettle, "", func(s *State) {
 		for _, tm := range s.terms.list {
 			if r := tm.pending; r.W > 0 {
 				tm.pending = layout.Rect{}

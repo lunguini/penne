@@ -397,14 +397,7 @@ func (s *State) settleDrop(fx flatte.Effects[State]) {
 	if s.drop.settled {
 		return
 	}
-	scope := flatte.NewScope(fx, "tab.drop")
-	s.tabDrag.settle = scope
-	_ = flatte.ScopeEvery(scope, fx, dropSettle, func(s *State, _ time.Time) {
-		if s.tabDrag.settle != scope {
-			return
-		}
-		scope.Cancel()
-		s.tabDrag.settle = nil
+	s.tabDrag.settle.start(fx, "tab.drop", dropSettle, "", func(s *State) {
 		if s.drop.zone != dropNone {
 			s.drop.settled = true
 		}
@@ -412,12 +405,7 @@ func (s *State) settleDrop(fx flatte.Effects[State]) {
 }
 
 // cancelDropSettle ends the wait for the split preview.
-func (s *State) cancelDropSettle() {
-	if s.tabDrag.settle != nil {
-		s.tabDrag.settle.Cancel()
-		s.tabDrag.settle = nil
-	}
-}
+func (s *State) cancelDropSettle() { s.tabDrag.settle.stop() }
 
 func (s *State) canSplitDroppedTab(tab paneTab) bool {
 	source := s.activePane()

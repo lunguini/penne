@@ -21,7 +21,7 @@ type structureCache struct {
 	version uint64 // the text version the results are for, or the pending parse is
 	// generation tells the newest parse's result from a superseded one.
 	generation uint64
-	wait       *flatte.Scope // the pause before a parse after an edit
+	wait       pause // the pause before a parse after an edit
 	symbols    []symbols.Symbol
 	folds      []editor.Fold // sorted by start line, one per start
 }
@@ -53,7 +53,7 @@ func (s *State) ensureStructure(f *openFile, fx flatte.Effects[State]) bool {
 	c := &f.structure
 	version := f.doc.Version()
 	if c.version == version && (c.ready || c.pending) {
-		if c.wait != nil && s.keyed {
+		if c.wait.waiting() && s.keyed {
 			s.waitStructure(f, fx)
 		}
 		return c.ready
@@ -65,14 +65,7 @@ func (s *State) ensureStructure(f *openFile, fx flatte.Effects[State]) bool {
 
 // waitStructure (re)starts the pause before f's parse.
 func (s *State) waitStructure(f *openFile, fx flatte.Effects[State]) {
-	f.structure.stopWait()
-	scope := flatte.NewScope(fx, "file.structure.wait:"+f.path)
-	f.structure.wait = scope
-	_ = flatte.ScopeEvery(scope, fx, structureDelay, func(s *State, _ time.Time) {
-		if f.structure.wait != scope {
-			return
-		}
-		f.structure.stopWait()
+	f.structure.wait.start(fx, "file.structure.wait:"+f.path, structureDelay, "", func(s *State) {
 		if s.files[f.path] == f && f.ready() && f.structure.version == f.doc.Version() {
 			s.parseStructure(f, fx)
 		}
@@ -86,8 +79,8 @@ func (s *State) structureNow(f *openFile, fx flatte.Effects[State]) bool {
 	if s.ensureStructure(f, fx) {
 		return true
 	}
-	if f != nil && f.structure.wait != nil {
-		f.structure.stopWait()
+	if f != nil && f.structure.wait.waiting() {
+		f.structure.wait.stop()
 		s.parseStructure(f, fx)
 	}
 	return false
@@ -104,14 +97,6 @@ func (s *State) unsavedStructureNow(fx flatte.Effects[State]) bool {
 		}
 	}
 	return all
-}
-
-// stopWait drops a pending pause before a parse.
-func (c *structureCache) stopWait() {
-	if c.wait != nil {
-		c.wait.Cancel()
-		c.wait = nil
-	}
 }
 
 // parseStructure parses f's current text off the loop.

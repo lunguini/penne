@@ -48,8 +48,7 @@ type languageState struct {
 	missing  map[string]bool        // no server installed (by language): one notice, no retries
 	failed   map[serviceKey]bool    // crashed too often: one notice, no retries
 	docs     map[string]languageDoc // the documents the servers have open, by path
-	tokens   *flatte.Scope          // the debounce before the next token request
-	wanted   string                 // what that request is for: the debounce restarts only when this changes
+	tokens   pause                  // the debounce before the next token request, keyed by what it is for
 	events   chan languageReport    // set while a snapshot drains events itself
 	frozen   bool                   // a snapshot has what it waited for: nothing syncs again
 }
@@ -383,60 +382,71 @@ func (s *State) languageDiagnostics(svc *languageService, d lsp.Diagnostics) {
 // starts the wait again: the pointer moving or a frame laid out does not,
 // or a steady stream of them would hold the tokens off.
 func (s *State) languageTokensLater(fx flatte.Effects[State]) {
-	var wanted strings.Builder
+	wanted := s.tokensWanted()
+	if len(wanted) == 0 {
+		return
+	}
+	s.servers.tokens.start(fx, "lsp.tokens", tokensDelay, fmt.Sprint(wanted), func(s *State) {
+		for _, w := range s.tokensWanted() {
+			s.askTokens(w, fx)
+		}
+	})
+}
+
+func (s *State) stopLanguageTokens() { s.servers.tokens.stop() }
+
+// tokensWanted are the shown files' ranges with no tokens for the file's
+// text: none where all of it is covered, a request is out, or the server
+// gives none.
+func (s *State) tokensWanted() []rangeWant {
+	return s.rangesWanted(func(_ paneView, w rangeWant) bool {
+		if w.svc.noTokens || w.f.tokens.pending {
+			return false
+		}
+		_, ok := w.f.tokens.uncovered(w.first, w.end)
+		return ok
+	})
+}
+
+// rangeWant is a request a shown file needs from its server: its lines
+// [first, end) at its synced version.
+type rangeWant struct {
+	f          *openFile
+	svc        *languageService
+	first, end int
+	key        string
+	r          lsp.Range
+}
+
+func (w rangeWant) String() string { return w.key }
+
+// rangesWanted are the lines in view of the panes' files whose server has
+// their text, each as the server is asked for them; want says which a
+// feature still needs.
+func (s *State) rangesWanted(want func(paneView, rangeWant) bool) []rangeWant {
+	var out []rangeWant
 	for i := range s.panes {
 		v := s.paneView(i)
 		if v.pane.terminal() != nil || !v.file.ready() {
 			continue
 		}
-		if r, ok := s.tokensWanted(v); ok {
-			fmt.Fprintf(&wanted, "%s@%d:%v;", v.file.path, v.file.lspVersion, r)
+		f := v.file.openFile
+		svc := s.servingService(f)
+		if svc == nil || f.lspVersion == 0 {
+			continue
 		}
-	}
-	if wanted.Len() == 0 {
-		return
-	}
-	if s.servers.tokens != nil && s.servers.wanted == wanted.String() {
-		return // the wait under way is for this already
-	}
-	s.stopLanguageTokens()
-	s.servers.wanted = wanted.String()
-	scope := flatte.NewScope(fx, "lsp.tokens")
-	s.servers.tokens = scope
-	_ = flatte.ScopeEvery(scope, fx, tokensDelay, func(s *State, _ time.Time) {
-		if s.servers.tokens != scope {
-			return
+		first, end := s.tokenLines(v)
+		if first >= end {
+			continue
 		}
-		s.stopLanguageTokens()
-		s.languageTokens(fx)
-	})
-}
-
-func (s *State) stopLanguageTokens() {
-	if s.servers.tokens != nil {
-		s.servers.tokens.Cancel()
-		s.servers.tokens = nil
+		w := rangeWant{f: f, svc: svc, first: first, end: end, key: fmt.Sprintf("%s@%d:%d-%d", f.path, f.lspVersion, first, end)}
+		if !want(v, w) {
+			continue
+		}
+		w.r = lsp.Range{Start: lsp.Position{Line: uint32(first)}, End: lsp.PositionIn(linesOf(f.doc.Text(), first, end), end-1-first, len(f.doc.Line(end-1)))}
+		out = append(out, w)
 	}
-	s.servers.wanted = ""
-}
-
-// tokensWanted is the range the pane shows that has no tokens for the file's
-// text, as the server is asked for it (ok is false when all of it is
-// covered, a request is out, or the server gives none).
-func (s *State) tokensWanted(v paneView) (lsp.Range, bool) {
-	f := v.file.openFile
-	svc := s.servingService(f)
-	if f.lspVersion == 0 || svc == nil || svc.noTokens || f.tokens.pending {
-		return lsp.Range{}, false
-	}
-	first, end := s.tokenLines(v)
-	if _, ok := f.tokens.uncovered(first, end); !ok {
-		return lsp.Range{}, false
-	}
-	return lsp.Range{
-		Start: lsp.Position{Line: uint32(first)},
-		End:   lsp.PositionIn(linesOf(f.doc.Text(), first, end), end-1-first, len(f.doc.Line(end-1))),
-	}, true
+	return out
 }
 
 // linesOf is the text's lines [first, end) as a slice, for LSP positions.
@@ -471,29 +481,20 @@ func (s *State) tokenLines(v paneView) (first, end int) {
 	return lines[0], lines[len(lines)-1] + 1
 }
 
-// languageTokens asks the server for each shown file's uncovered range, as
-// Latest work per file: a newer request supersedes an older one.
-func (s *State) languageTokens(fx flatte.Effects[State]) {
-	for i := range s.panes {
-		v := s.paneView(i)
-		if v.pane.terminal() != nil || !v.file.ready() {
-			continue
-		}
-		f := v.file.openFile
-		r, ok := s.tokensWanted(v)
-		if !ok {
-			continue
-		}
-		svc := s.servingService(f)
-		first, end := s.tokenLines(v)
-		f.tokens.pending = true
-		u, version := s.fileURI(f.path), f.lspVersion
-		flatte.Latest(fx, "lsp.tokens."+f.path,
-			func(ctx context.Context) ([]lsp.Token, error) { return svc.service.SemanticTokens(ctx, u, r, version) },
-			func(s *State, tokens []lsp.Token, err error) {
-				s.languageTokensFor(svc, f, version, first, end, tokens, err)
-			})
+// askTokens asks for w off the loop, as Latest work per file: a newer
+// request supersedes an older one.
+func (s *State) askTokens(w rangeWant, fx flatte.Effects[State]) {
+	f, svc := w.f, w.svc
+	if f.tokens.pending {
+		return // another pane's range of the file was asked first
 	}
+	f.tokens.pending = true
+	u, version, r := s.fileURI(f.path), f.lspVersion, w.r
+	flatte.Latest(fx, "lsp.tokens."+f.path,
+		func(ctx context.Context) ([]lsp.Token, error) { return svc.service.SemanticTokens(ctx, u, r, version) },
+		func(s *State, tokens []lsp.Token, err error) {
+			s.languageTokensFor(svc, f, version, w.first, w.end, tokens, err)
+		})
 }
 
 // languageTokensFor shows what came back for lines [first, end) of the
@@ -515,29 +516,15 @@ func (s *State) languageTokensFor(svc *languageService, f *openFile, version int
 	f.tokens.merge(tokens, f.doc.Text(), first, end, version)
 }
 
-// languageTokensNow is languageTokens without the loop's async: a snapshot
-// asks and applies directly.
+// languageTokensNow is the token requests without the loop's async: a
+// snapshot asks and applies directly.
 func (s *State) languageTokensNow(ctx context.Context) {
-	for i := range s.panes {
-		v := s.paneView(i)
-		if v.pane.terminal() != nil || !v.file.ready() {
+	for _, w := range s.tokensWanted() {
+		if w.f.tokens.pending {
 			continue
 		}
-		f := v.file.openFile
-		r, ok := s.tokensWanted(v)
-		if !ok {
-			continue
-		}
-		svc := s.servingService(f)
-		first, end := s.tokenLines(v)
-		tokens, err := svc.service.SemanticTokens(ctx, s.fileURI(f.path), r, f.lspVersion)
-		if err != nil {
-			if errors.Is(err, lsp.ErrSemanticTokensUnsupported) {
-				svc.noTokens = true
-			}
-			continue
-		}
-		f.tokens.merge(tokens, f.doc.Text(), first, end, f.lspVersion)
+		tokens, err := w.svc.service.SemanticTokens(ctx, s.fileURI(w.f.path), w.r, w.f.lspVersion)
+		s.languageTokensFor(w.svc, w.f, w.f.lspVersion, w.first, w.end, tokens, err)
 	}
 }
 

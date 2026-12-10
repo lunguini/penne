@@ -62,8 +62,7 @@ type inlayHints struct {
 // inlayState is the pending hint request: its debounce, what it is for,
 // and the servers that answered they offer none.
 type inlayState struct {
-	wait        *flatte.Scope
-	wanted      string
+	wait        pause // keyed by what it is for
 	unsupported map[*languageService]bool
 }
 
@@ -233,84 +232,38 @@ func (s *State) inlayHintsLater(fx flatte.Effects[State]) {
 		s.stopInlayHints()
 		return
 	}
-	key := fmt.Sprint(wanted)
-	if s.inlay.wait != nil && s.inlay.wanted == key {
-		return
-	}
-	s.stopInlayHints()
-	s.inlay.wanted = key
-	scope := flatte.NewScope(fx, "lsp.inlays")
-	s.inlay.wait = scope
-	_ = flatte.ScopeEvery(scope, fx, inlayDelay, func(s *State, _ time.Time) {
-		if s.inlay.wait != scope {
-			return
-		}
-		s.stopInlayHints()
+	s.inlay.wait.start(fx, "lsp.inlays", inlayDelay, fmt.Sprint(wanted), func(s *State) {
 		for _, w := range s.inlaysWanted() {
 			s.askInlayHints(w, fx)
 		}
 	})
 }
 
-func (s *State) stopInlayHints() {
-	if s.inlay.wait != nil {
-		s.inlay.wait.Cancel()
-		s.inlay.wait = nil
-	}
-	s.inlay.wanted = ""
-}
-
-// inlayWant is a request a shown file needs: its lines [first, end) at
-// its synced version.
-type inlayWant struct {
-	f           *openFile
-	svc         *languageService
-	first, end  int
-	key         string
-	rangeWanted lsp.Range
-}
-
-func (w inlayWant) String() string { return w.key }
+func (s *State) stopInlayHints() { s.inlay.wait.stop() }
 
 // inlaysWanted are the requests the panes' files need: those whose lines
-// in view were not last asked for at this version.
-func (s *State) inlaysWanted() []inlayWant {
+// in view were not last asked for at this version (one per file; a live
+// Markdown view shows none).
+func (s *State) inlaysWanted() []rangeWant {
 	if s.settings.cfg.Editor.InlayHints == config.InlayOff {
 		return nil
 	}
-	var out []inlayWant
 	seen := map[*openFile]bool{}
-	for i := range s.panes {
-		v := s.paneView(i)
-		if v.pane.terminal() != nil || !v.file.ready() || v.live() || seen[v.file.openFile] {
-			continue
+	return s.rangesWanted(func(v paneView, w rangeWant) bool {
+		if v.live() || seen[w.f] || s.inlay.unsupported[w.svc] || w.f.inlays.asked == w.key {
+			return false
 		}
-		f := v.file.openFile
-		svc := s.servingService(f)
-		if svc == nil || f.lspVersion == 0 || s.inlay.unsupported[svc] {
-			continue
-		}
-		first, end := s.tokenLines(v)
-		if first >= end {
-			continue
-		}
-		key := fmt.Sprintf("%s@%d:%d-%d", f.path, f.lspVersion, first, end)
-		if f.inlays.asked == key {
-			continue
-		}
-		seen[f] = true
-		r := lsp.Range{Start: lsp.Position{Line: uint32(first)}, End: lsp.PositionIn(linesOf(f.doc.Text(), first, end), end-1-first, len(f.doc.Line(end-1)))}
-		out = append(out, inlayWant{f: f, svc: svc, first: first, end: end, key: key, rangeWanted: r})
-	}
-	return out
+		seen[w.f] = true
+		return true
+	})
 }
 
 // askInlayHints asks for w off the loop; the answer lands only for the
 // version it was asked about.
-func (s *State) askInlayHints(w inlayWant, fx flatte.Effects[State]) {
+func (s *State) askInlayHints(w rangeWant, fx flatte.Effects[State]) {
 	f, svc := w.f, w.svc
 	f.inlays.asked = w.key
-	q := lsp.RangeQuery{URI: s.fileURI(f.path), Version: f.lspVersion, Range: w.rangeWanted}
+	q := lsp.RangeQuery{URI: s.fileURI(f.path), Version: f.lspVersion, Range: w.r}
 	text, version := f.doc.Text(), f.lspVersion
 	service := svc.service
 	flatte.Latest(fx, "lsp.inlays."+f.path, func(ctx context.Context) ([]lsp.InlayHint, error) {
@@ -381,7 +334,7 @@ func (s *State) inlayHintsNow(ctx context.Context) {
 	for _, w := range s.inlaysWanted() {
 		f := w.f
 		f.inlays.asked = w.key
-		hints, err := w.svc.service.InlayHints(ctx, lsp.RangeQuery{URI: s.fileURI(f.path), Version: f.lspVersion, Range: w.rangeWanted})
+		hints, err := w.svc.service.InlayHints(ctx, lsp.RangeQuery{URI: s.fileURI(f.path), Version: f.lspVersion, Range: w.r})
 		s.inlayHintsFor(w.svc, f, f.lspVersion, f.doc.Text(), w.first, w.end, hints, err)
 	}
 }

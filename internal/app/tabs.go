@@ -338,9 +338,9 @@ func (s *State) mouseTab(m flatte.MouseEvent, fx flatte.Effects[State]) bool {
 type tabDrag struct {
 	hold   pointerHold
 	at     int
-	rect   layout.Rect   // the tab at press: the ghost's size
-	x, y   float64       // the pointer, in cells
-	settle *flatte.Scope // the wait for the split preview
+	rect   layout.Rect // the tab at press: the ghost's size
+	x, y   float64     // the pointer, in cells
+	settle pause       // the wait for the split preview
 }
 
 // dragTab follows a held tab: where it would land (a slot in a strip, or a

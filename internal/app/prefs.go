@@ -151,7 +151,7 @@ func (s *State) tidyForSave(f *openFile, typing bool, fx flatte.Effects[State]) 
 const autoSaveDelay = time.Second
 
 // autoSave is the pending auto-save after a delay (nil: none).
-type autoSave struct{ scope *flatte.Scope }
+type autoSave struct{ wait pause }
 
 // noteEditForAutoSave (re)starts the delay after an edit, when auto-save
 // waits for one: the edited files are saved once typing stops.
@@ -159,14 +159,7 @@ func (s *State) noteEditForAutoSave(fx flatte.Effects[State]) {
 	if s.settings.cfg.Editor.AutoSave != config.AutoSaveDelay {
 		return
 	}
-	s.stopAutoSave()
-	scope := flatte.NewScope(fx, "autosave.delay")
-	s.autoSaving.scope = scope
-	_ = flatte.ScopeEvery(scope, fx, autoSaveDelay, func(s *State, _ time.Time) {
-		if s.autoSaving.scope != scope {
-			return
-		}
-		s.stopAutoSave()
+	s.autoSaving.wait.start(fx, "autosave.delay", autoSaveDelay, "", func(s *State) {
 		for _, f := range s.dirtyFiles() {
 			s.saveFileAs(f, true, fx)
 		}
@@ -174,12 +167,7 @@ func (s *State) noteEditForAutoSave(fx flatte.Effects[State]) {
 }
 
 // stopAutoSave drops a pending auto-save.
-func (s *State) stopAutoSave() {
-	if s.autoSaving.scope != nil {
-		s.autoSaving.scope.Cancel()
-		s.autoSaving.scope = nil
-	}
-}
+func (s *State) stopAutoSave() { s.autoSaving.wait.stop() }
 
 // autoSaveLeft saves what focus left, when auto-save is on focus change:
 // the file the editor showed (left) once another shows or the editor

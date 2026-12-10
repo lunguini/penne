@@ -1,0 +1,15 @@
+id: one-pause
+language: go
+severity: error
+message: A wait that a newer one replaces is a pause (internal/app/pause.go); start and stop it instead of keeping and cancelling a Scope by hand.
+note: Semantic tokens, inlay hints, structure parses, auto-save, terminal reflow, the completion doc and the tab drop each kept their own scope, guard and stop (2026-12-10).
+rule:
+  pattern: if $S != nil { $$$ }
+  all:
+    - has: {stopBy: end, pattern: $S.Cancel()}
+    - has: {stopBy: end, pattern: $T = nil}
+files:
+  - internal/app/*.go
+ignores:
+  - internal/app/pause.go
+  - internal/app/*_test.go

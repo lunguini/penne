@@ -39,7 +39,7 @@ const (
 // pause before it is asked, and what it shows once ready.
 type completionPanel struct {
 	item   int // the item's index in completion.items, -1: none
-	wait   *flatte.Scope
+	wait   pause
 	ready  bool
 	detail string
 	text   docText
@@ -47,12 +47,7 @@ type completionPanel struct {
 }
 
 // stop drops the pause in flight, if any.
-func (p *completionPanel) stop() {
-	if p.wait != nil {
-		p.wait.Cancel()
-		p.wait = nil
-	}
-}
+func (p *completionPanel) stop() { p.wait.stop() }
 
 // completionSelected follows the selection: a newly selected item's panel
 // is asked for once the selection rests.
@@ -62,7 +57,7 @@ func (s *State) completionSelected(fx flatte.Effects[State]) {
 	if c.cursor < len(c.hits) {
 		item = c.hits[c.cursor].Index
 	}
-	if item == c.panel.item && (c.panel.ready || c.panel.wait != nil) {
+	if item == c.panel.item && (c.panel.ready || c.panel.wait.waiting()) {
 		return
 	}
 	c.panel.stop()
@@ -71,20 +66,12 @@ func (s *State) completionSelected(fx flatte.Effects[State]) {
 		return
 	}
 	seq, it := c.seq, c.items[item]
-	scope := flatte.NewScope(fx, "completion.doc.wait")
-	c.panel.wait = scope
-	_ = flatte.ScopeEvery(scope, fx, completionDocDelay, func(s *State, _ time.Time) {
-		scope.Cancel()
-		c := &s.completion
-		if c.panel.wait != scope {
-			return
-		}
-		c.panel.wait = nil
+	c.panel.wait.start(fx, "completion.doc.wait", completionDocDelay, "", func(s *State) {
 		flatte.Latest(fx, "completion.doc", func(ctx context.Context) (completionPanel, error) {
 			return completionPanelOf(ctx, it), nil
 		}, func(s *State, p completionPanel, _ error) {
 			c := &s.completion
-			if !c.open || c.seq != seq || c.panel.item != item || c.panel.wait != nil {
+			if !c.open || c.seq != seq || c.panel.item != item || c.panel.wait.waiting() {
 				return
 			}
 			p.item, p.ready = item, true
