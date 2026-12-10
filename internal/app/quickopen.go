@@ -758,18 +758,25 @@ func quickCommandEntry(command quickCommand, group string, pos []int, score int)
 	}
 }
 
-// rerank ranks for the current query off the loop; a newer query
-// supersedes it.
+// rerank ranks for the current query off the loop, the selection back
+// at the top; a newer query supersedes it.
 func (s *State) rerank(fx flatte.Effects[State]) {
+	s.quick.pending = false
+	s.rankQuick(fx)
+}
+
+// rankQuick ranks for the current query off the loop; a newer query
+// supersedes it. A pending selection (refreshQuickTree's) is kept.
+func (s *State) rankQuick(fx flatte.Effects[State]) {
 	q := &s.quick
 	q.generation++
-	q.stale, q.pending = true, false
+	q.stale = true
 	generation, query := q.generation, q.query.Value
 	rank, message, final := s.quickRanker(fx)
 	if rank == nil { // nothing to rank yet, or ever
 		q.hits, q.entries, q.message = nil, nil, message
 		if final {
-			q.rankedQ, q.stale, q.acceptWhenReady = query, false, false
+			q.rankedQ, q.stale, q.pending, q.acceptWhenReady = query, false, false, false
 		}
 		return
 	}
@@ -780,9 +787,7 @@ func (s *State) rerank(fx flatte.Effects[State]) {
 			if !q.open || q.query.Value != query || q.generation != generation {
 				return
 			}
-			q.hits, q.entries, q.message, q.rankedQ = result.hits, result.entries, result.message, query
-			q.cursor, q.top = 0, 0
-			q.stale, q.pending = false, false
+			q.ranked(result, query)
 			if q.acceptWhenReady {
 				q.acceptWhenReady = false
 				s.quickAccept(q.cursor, fx, false)
@@ -842,24 +847,21 @@ func (s *State) refreshQuickTree(fx flatte.Effects[State]) {
 		s.rerank(fx)
 		return
 	}
-	query, catalog := q.query.Value, q.catalog
-	q.stale, q.pending = true, true
+	q.pending = true
 	q.pendingKey, q.pendingCursor, q.pendingTop = selected, oldCursor, oldTop
-	q.generation++
-	generation := q.generation
-	candidates := q.candidates
-	flatte.Latest(fx, "quickopen.rank",
-		func(context.Context) (quickRank, error) {
-			return rankQuickEntries(candidates, catalog, query, false), nil
-		},
-		func(s *State, result quickRank, err error) {
-			q := &s.quick
-			if err != nil || !q.open || q.places != nil || q.query.Value != query || q.generation != generation {
-				return
-			}
-			setQuickResults(q, result, query, selected, oldCursor, oldTop)
-			q.stale, q.pending = false, false
-		})
+	s.rankQuick(fx)
+}
+
+// ranked takes a ranking of query: the selection at the top, or where a
+// pending one (refreshQuickTree's) was.
+func (q *quickOpen) ranked(result quickRank, query string) {
+	if q.pending {
+		setQuickResults(q, result, query, q.pendingKey, q.pendingCursor, q.pendingTop)
+	} else {
+		q.hits, q.entries, q.message, q.rankedQ = result.hits, result.entries, result.message, query
+		q.cursor, q.top = 0, 0
+	}
+	q.stale, q.pending = false, false
 }
 
 func setQuickResults(q *quickOpen, result quickRank, query, selected string, cursor, top int) {
@@ -890,14 +892,7 @@ func (s *State) freshQuick(fx flatte.Effects[State]) bool {
 		s.rerank(fx)
 		return false
 	}
-	result := rankQuickEntries(q.candidates, q.catalog, q.query.Value, q.places != nil)
-	if q.pending {
-		setQuickResults(q, result, q.query.Value, q.pendingKey, q.pendingCursor, q.pendingTop)
-	} else {
-		q.hits, q.entries, q.message, q.rankedQ = result.hits, result.entries, result.message, q.query.Value
-		q.cursor, q.top = 0, 0
-	}
-	q.stale, q.pending = false, false
+	q.ranked(rankQuickEntries(q.candidates, q.catalog, q.query.Value, q.places != nil), q.query.Value)
 	return true
 }
 
