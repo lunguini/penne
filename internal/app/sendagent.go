@@ -64,15 +64,20 @@ func (r agentRef) text(kind agent.Kind, cwd string, bracketed bool) string {
 			lines += dash + strconv.Itoa(r.to)
 		}
 	}
-	out := p + lines
-	if r.note != "" {
-		out += r.sep + r.note
+	out := noBreaks.Replace(p) + lines
+	if note := strings.Join(strings.Fields(r.note), " "); note != "" {
+		out += r.sep + note
 	}
 	if kind != agent.Claude && r.note == "" && len(r.snippet) > 0 && bracketed {
 		return out + "\n```" + r.lang + "\n" + strings.Join(r.snippet, "\n") + "\n```\n"
 	}
 	return out + " "
 }
+
+// noBreaks turns line breaks into spaces: outside a bracketed paste a
+// typed newline is Enter, which would submit the agent's prompt. A note's
+// whitespace runs fold to one space too.
+var noBreaks = strings.NewReplacer("\r\n", " ", "\r", " ", "\n", " ")
 
 // sendTargets are the live sessions Send to Agent can type into: their
 // terminal is here (shown or hidden), or Penne can attach their zmx

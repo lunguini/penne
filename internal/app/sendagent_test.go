@@ -172,3 +172,19 @@ func TestSendLineUnderRightClick(t *testing.T) {
 		t.Fatalf("typed %q", got)
 	}
 }
+
+// A reference typed into an agent's input never contains a line break
+// outside a bracketed snippet: a typed newline is Enter and would submit
+// the prompt.
+func TestSendNeverTypesEnter(t *testing.T) {
+	for _, kind := range []agent.Kind{agent.Claude, agent.Codex} {
+		r := agentRef{path: "/p/a\nb.go", from: 3, to: 4, note: "first line\r\nsecond\tline\n", sep: ": "}
+		got := r.text(kind, "/p", false)
+		if strings.ContainsAny(got, "\r\n") {
+			t.Fatalf("%v: typed %q, which holds a line break", kind, got)
+		}
+		if !strings.Contains(got, "first line second line") {
+			t.Fatalf("%v: note not kept on one line: %q", kind, got)
+		}
+	}
+}
