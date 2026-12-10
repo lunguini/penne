@@ -618,3 +618,19 @@ func TestSwapLines(t *testing.T) {
 		t.Fatal("a neighbour off the text moved")
 	}
 }
+
+// A column selection spans the same display columns on every line, so it
+// never lands inside a multi-byte or wide character, and tabs count as
+// drawn.
+func TestSelectColumnsWideText(t *testing.T) {
+	t.Parallel()
+	d := doc("abcd\né中x\n\tyz")
+	d.SelectColumns(at(0, 1), at(2, 2))
+	// Columns 1..5: "bcd" (clamped), "中x" after é's one cell, and on the
+	// tab line (the tab fills cells 0..3) from the tab's start to "y".
+	checkSels(t, d, []Sel{
+		sl(at(0, 1), at(0, 4)),
+		sl(at(1, 2), at(1, 6)),
+		sl(at(2, 0), at(2, 2)),
+	}, 2)
+}

@@ -379,36 +379,46 @@ func wordRun(s string) bool {
 }
 
 // SelectColumns leaves one selection on each line from from.Line to to.Line
-// (inclusive, in either order), each from the smaller of the two columns to
-// the larger, clamped to its line's length; the selection on to.Line is the
-// primary, with its cursor at to: a rectangular selection dragged from
-// from to to (IntelliJ's column selection).
+// (inclusive, in either order), each between the display columns of from
+// and to (tabs and wide characters counted as drawn), each end on a
+// grapheme boundary of its line no further right than its column; the
+// selection on to.Line is the primary, with its cursor at to: a
+// rectangular selection dragged from from to to (IntelliJ's column
+// selection).
 func (d *View) SelectColumns(from, to buffer.Pos) {
 	lo, hi := min(from.Line, to.Line), max(from.Line, to.Line)
 	lo, hi = max(lo, 0), min(hi, d.text.Lines()-1)
 	if lo > hi {
 		return
 	}
-	c1, c2 := min(from.Col, to.Col), max(from.Col, to.Col)
+	dcFrom, dcTo := d.columnOf(from), d.columnOf(to)
+	c1, c2 := min(dcFrom, dcTo), max(dcFrom, dcTo)
 	sels := make([]Sel, 0, hi-lo+1)
 	primary := 0
 	for line := lo; line <= hi; line++ {
-		n := len(d.text.Line(line))
+		text := d.text.Line(line)
 		if line == to.Line {
 			primary = len(sels)
 			sels = append(sels, Sel{
-				Anchor: buffer.Pos{Line: line, Col: min(max(from.Col, 0), n)},
-				Cursor: buffer.Pos{Line: line, Col: min(max(to.Col, 0), n)},
+				Anchor: buffer.Pos{Line: line, Col: d.tabs.ColAt(text, dcFrom)},
+				Cursor: buffer.Pos{Line: line, Col: d.tabs.ColAt(text, dcTo)},
 				goal:   -1,
 			})
 			continue
 		}
 		sels = append(sels, Sel{
-			Anchor: buffer.Pos{Line: line, Col: min(max(c1, 0), n)},
-			Cursor: buffer.Pos{Line: line, Col: min(max(c2, 0), n)},
+			Anchor: buffer.Pos{Line: line, Col: d.tabs.ColAt(text, c1)},
+			Cursor: buffer.Pos{Line: line, Col: d.tabs.ColAt(text, c2)},
 			goal:   -1,
 		})
 	}
 	d.sels, d.primary, d.group = sels, primary, groupNone
 	d.normalize()
+}
+
+// columnOf is p's display column; a column past its line's end counts one
+// cell for each byte beyond it.
+func (d *View) columnOf(p buffer.Pos) int {
+	line := d.text.Line(p.Line)
+	return d.tabs.DisplayCol(line, p.Col) + max(p.Col-len(line), 0)
 }
