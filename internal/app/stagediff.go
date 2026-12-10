@@ -9,7 +9,10 @@ import (
 	"github.com/lunguini/flatte"
 	"github.com/lunguini/flatte/flatui/layout"
 
+	"github.com/lunguini/penne/internal/buffer"
 	"github.com/lunguini/penne/internal/diff"
+	"github.com/lunguini/penne/internal/editor"
+	"github.com/lunguini/penne/internal/lsp"
 	"github.com/lunguini/penne/internal/vcs"
 )
 
@@ -48,6 +51,49 @@ func (dv *diffView) pickCount() int { return len(dv.pickA) + len(dv.pickB) }
 // clearPicks drops the picked lines: the comparison they were made on is
 // gone.
 func (dv *diffView) clearPicks() { dv.pickA, dv.pickB = nil, nil }
+
+// unpicked is the working side with the picked changes taken back out:
+// the lines a Reject, a Revert or an Unstage of them leaves.
+func (dv *diffView) unpicked() []string {
+	return diff.Pick(dv.base.Lines, dv.work, dv.ops, func(i int) bool { return !dv.pickA[i] }, func(j int) bool { return !dv.pickB[j] })
+}
+
+// setWorkBuffer makes the open buffer that is dv's working side hold
+// lines, as one undo step; before runs first with the text it replaces.
+// False: no open buffer is dv's working side. A buffer edited since the
+// diff was read keeps its newer text, and a notice asks to choose again.
+func (s *State) setWorkBuffer(dv *diffView, lines []string, before func(f *openFile, was buffer.Text), fx flatte.Effects[State]) bool {
+	f := dv.from
+	if f == nil || s.files[dv.path] != f || !f.ready() {
+		return false
+	}
+	if f.doc.Version() != dv.ver {
+		s.notice = baseName(dv.path) + " changed meanwhile: choose again"
+		return true
+	}
+	was := f.doc.Text()
+	ch, ok := lsp.ChangeBetween(was, was.WithLines(lines))
+	if !ok {
+		return true
+	}
+	if before != nil {
+		before(f, was)
+	}
+	s.replaceInFile(f, []editor.Replacement{{From: lsp.TextPos(was, ch.Range.Start), To: lsp.TextPos(was, ch.Range.End), Text: ch.Text}}, fx)
+	return true
+}
+
+// setWorkDisk is the disk edit that makes dv's working file hold lines,
+// its line endings kept, refused when the file is no longer the working
+// side the diff was read from.
+func setWorkDisk(disk string, work, lines []string) diskEdit {
+	return diskEdit{disk: disk, change: func(was buffer.Text) (buffer.Text, error) {
+		if !slices.Equal(was.LinesRange(nil, 0, was.Lines()), work) {
+			return was, errChangedSinceDiff
+		}
+		return was.WithLines(lines), nil
+	}}
+}
 
 // pickRow picks or unpicks the changed lines of a diff row (both sides of
 // a side-by-side changed row); with hunk, every line of its change.
@@ -260,7 +306,7 @@ func (s *State) stagePicked(dv *diffView, fx flatte.Effects[State]) {
 		lines = diff.Pick(a, b, dv.ops, func(i int) bool { return dv.pickA[i] }, func(j int) bool { return dv.pickB[j] })
 		whole = slices.Equal(lines, b) && (dv.gone || dv.base.New)
 	} else {
-		lines = diff.Pick(a, b, dv.ops, func(i int) bool { return !dv.pickA[i] }, func(j int) bool { return !dv.pickB[j] })
+		lines = dv.unpicked()
 		whole = slices.Equal(lines, a) && (dv.gone || dv.base.New)
 	}
 	if whole { // a new or deleted file: all of it is the file's staging

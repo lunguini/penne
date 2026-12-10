@@ -15,8 +15,6 @@ import (
 	"github.com/lunguini/penne/internal/agent"
 	"github.com/lunguini/penne/internal/buffer"
 	"github.com/lunguini/penne/internal/diff"
-	"github.com/lunguini/penne/internal/editor"
-	"github.com/lunguini/penne/internal/lsp"
 	"github.com/lunguini/penne/internal/vcs"
 	"github.com/lunguini/penne/internal/workspace"
 )
@@ -225,7 +223,7 @@ func (s *State) rejectChanges(dv *diffView, all bool, fx flatte.Effects[State]) 
 	}
 	lines := dv.base.Lines
 	if !all {
-		lines = diff.Pick(dv.base.Lines, dv.work, dv.ops, func(i int) bool { return !dv.pickA[i] }, func(j int) bool { return !dv.pickB[j] })
+		lines = dv.unpicked()
 	}
 	dv.clearPicks()
 	s.writeReviewed(dv, lines, all && dv.base.New, fx)
@@ -238,18 +236,14 @@ var errChangedSinceDiff = errors.New("it changed on disk since the diff was read
 // undo step (saved when it had no unsaved edits), else the file on disk
 // (remove: deleted; gone: written anew). The diff follows by itself.
 func (s *State) writeReviewed(dv *diffView, lines []string, remove bool, fx flatte.Effects[State]) {
-	if f := s.files[dv.path]; f != nil && f.ready() && dv.from == f && !remove {
-		before := f.doc.Text()
-		ch, ok := lsp.ChangeBetween(before, before.WithLines(lines))
-		if !ok {
+	if f := dv.from; !remove {
+		clean, changed := f != nil && !f.doc.Dirty(), false
+		if s.setWorkBuffer(dv, lines, func(*openFile, buffer.Text) { changed = true }, fx) {
+			if changed && clean {
+				s.saveFile(f, fx)
+			}
 			return
 		}
-		clean := !f.doc.Dirty()
-		s.replaceInFile(f, []editor.Replacement{{From: lsp.TextPos(before, ch.Range.Start), To: lsp.TextPos(before, ch.Range.End), Text: ch.Text}}, fx)
-		if clean {
-			s.saveFile(f, fx)
-		}
-		return
 	}
 	disk, work, gone, endings := onDisk(s.root, dv.path), dv.work, dv.gone, dv.base.Endings
 	savePath, key, keep := s.deps.savePath, diffKey(dv.path, dv.rev), s.keepBefore("Before Reject")
@@ -267,12 +261,7 @@ func (s *State) writeReviewed(dv *diffView, lines []string, remove bool, fx flat
 				}
 				return struct{}{}, os.WriteFile(disk, vcs.JoinLines(lines, endings.CRLF, endings.FinalNewline), 0o644)
 			}
-			_, err := editOnDisk([]diskEdit{{disk: disk, change: func(was buffer.Text) (buffer.Text, error) {
-				if !slices.Equal(was.LinesRange(nil, 0, was.Lines()), work) {
-					return was, errChangedSinceDiff
-				}
-				return was.WithLines(lines), nil
-			}}}, savePath, keep)
+			_, err := editOnDisk([]diskEdit{setWorkDisk(disk, work, lines)}, savePath, keep)
 			return struct{}{}, err
 		},
 		func(s *State, _ struct{}, err error) {

@@ -212,29 +212,6 @@ func TestLocalHistoryMenus(t *testing.T) {
 	}
 }
 
-func TestLinesReplacement(t *testing.T) {
-	t.Parallel()
-	for _, c := range []struct{ from, to string }{
-		{"a\nb\nc", "a\nB\nc"},
-		{"a\nb\nc", "a\nc"},
-		{"a\nb\nc", "a\nb"},
-		{"a\nb", "a\nb\nc\nd"},
-		{"a\nb", "x\ny"},
-		{"a", ""},
-		{"a\nb\nc", "z\na\nb\nc"},
-	} {
-		text := buffer.New(strings.Split(c.from, "\n"))
-		rep, ok := linesReplacement(text, strings.Split(c.to, "\n"))
-		if !ok {
-			t.Fatalf("%q → %q: no replacement", c.from, c.to)
-		}
-		got, _ := text.Replace(rep.From, rep.To, rep.Text)
-		if s := strings.Join(got.LinesRange(nil, 0, got.Lines()), "\n"); s != c.to {
-			t.Fatalf("%q → %q: got %q (%+v)", c.from, c.to, s, rep)
-		}
-	}
-}
-
 // pickSub chooses label in the submenu menu of target's context menu.
 func pickSub(t *testing.T, d *flatest.Driver[State], target, menu, label string) {
 	t.Helper()

@@ -1,0 +1,12 @@
+id: one-unpicked-lines
+language: go
+severity: error
+message: The lines left with a diff's picked changes taken out are dv.unpicked(); a buffer or file set to them goes through setWorkBuffer / setWorkDisk (internal/app/stagediff.go), which refuse text changed since the diff was read.
+note: Agent Reject, Local History Revert and Unstage each inverted the picks by hand, and Reject replaced text typed after the diff was read (2026-12-11).
+rule:
+  pattern: "diff.Pick($A, $B, $O, func($I int) bool { return !$X[$I] }, $_)"
+files:
+  - internal/app/*.go
+ignores:
+  - internal/app/*_test.go
+  - internal/app/stagediff.go

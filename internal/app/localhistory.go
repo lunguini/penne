@@ -18,7 +18,6 @@ import (
 	"github.com/lunguini/penne/internal/agent"
 	"github.com/lunguini/penne/internal/buffer"
 	"github.com/lunguini/penne/internal/diff"
-	"github.com/lunguini/penne/internal/editor"
 	"github.com/lunguini/penne/internal/localhist"
 	"github.com/lunguini/penne/internal/vcs"
 	"github.com/lunguini/penne/internal/workspace"
@@ -547,32 +546,23 @@ func (s *State) revertLocal(dv *diffView, all bool, fx flatte.Effects[State]) {
 	}
 	lines := dv.base.Lines
 	if !all {
-		lines = diff.Pick(dv.base.Lines, dv.work, dv.ops, func(i int) bool { return !dv.pickA[i] }, func(j int) bool { return !dv.pickB[j] })
+		lines = dv.unpicked()
 	}
 	dv.clearPicks()
-	if f := dv.from; f != nil && s.files[dv.path] == f && f.ready() {
-		if f.doc.Version() != dv.ver {
-			s.notice = baseName(dv.path) + " changed meanwhile: choose again"
-			return
-		}
-		before := f.doc.Text()
-		if rep, ok := linesReplacement(before, lines); ok {
-			s.keepText(f.path, before, f.newFinal, keptRevert, fx)
-			s.replaceInFile(f, []editor.Replacement{rep}, fx)
-			s.notice = "Reverted " + baseName(dv.path) + " (undo takes it back)"
-		}
+	if s.setWorkBuffer(dv, lines, func(f *openFile, was buffer.Text) {
+		s.keepText(f.path, was, f.newFinal, keptRevert, fx)
+		s.notice = "Reverted " + baseName(dv.path) + " (undo takes it back)"
+	}, fx) {
 		return
 	}
 	if dv.gone {
 		s.notice = baseName(dv.path) + " is deleted: restore it from its folder's Local History"
 		return
 	}
-	disk, keep, savePath, root := onDisk(s.root, dv.path), s.keepBefore(keptRevert), s.deps.savePath, s.root
+	disk, work, keep, savePath, root := onDisk(s.root, dv.path), dv.work, s.keepBefore(keptRevert), s.deps.savePath, s.root
 	flatte.Go(fx, "localhist.revert",
 		func(context.Context) ([]diskWritten, error) {
-			return editOnDisk([]diskEdit{{disk: disk, change: func(was buffer.Text) (buffer.Text, error) {
-				return buffer.NewFile(lines, was.CRLF(), was.Final(), nil), nil
-			}}}, savePath, keep)
+			return editOnDisk([]diskEdit{setWorkDisk(disk, work, lines)}, savePath, keep)
 		},
 		func(s *State, _ []diskWritten, err error) {
 			if s.root != root {
@@ -585,40 +575,6 @@ func (s *State) revertLocal(dv *diffView, all bool, fx flatte.Effects[State]) {
 			s.notice = "Reverted " + baseName(dv.path)
 			s.openDiff(dv.path, dv.rev, true, fx)
 		})
-}
-
-// linesReplacement is the one replacement that makes text's lines lines:
-// the lines between their common start and end.
-func linesReplacement(text buffer.Text, lines []string) (editor.Replacement, bool) {
-	cur := text.LinesRange(nil, 0, text.Lines())
-	if slices.Equal(cur, lines) {
-		return editor.Replacement{}, false
-	}
-	pre := 0
-	for pre < len(cur) && pre < len(lines) && cur[pre] == lines[pre] {
-		pre++
-	}
-	suf := 0
-	for suf < len(cur)-pre && suf < len(lines)-pre && cur[len(cur)-1-suf] == lines[len(lines)-1-suf] {
-		suf++
-	}
-	mid, end := lines[pre:len(lines)-suf], len(cur)-suf
-	last := buffer.Pos{Line: len(cur) - 1, Col: len(cur[len(cur)-1])}
-	switch {
-	case suf > 0: // whole lines up to the start of the first kept line
-		text := strings.Join(mid, "\n")
-		if len(mid) > 0 {
-			text += "\n"
-		}
-		return editor.Replacement{From: buffer.Pos{Line: pre}, To: buffer.Pos{Line: end}, Text: text}, true
-	case pre > 0: // to the end: from the end of the line before
-		text := ""
-		for _, l := range mid {
-			text += "\n" + l
-		}
-		return editor.Replacement{From: buffer.Pos{Line: pre - 1, Col: len(cur[pre-1])}, To: last, Text: text}, true
-	}
-	return editor.Replacement{To: last, Text: strings.Join(mid, "\n")}, true
 }
 
 // localHistoryRows are a local history tab's rows: a version's reason,

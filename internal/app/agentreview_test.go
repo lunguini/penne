@@ -82,6 +82,24 @@ func TestReviewRejectInOpenBuffer(t *testing.T) {
 	}
 }
 
+// Text typed after the diff was read is never replaced by a Reject built
+// from the old lines: it refuses and asks to choose again.
+func TestReviewRejectKeepsNewerText(t *testing.T) {
+	t.Parallel()
+	d, _, dv := reviewing(t, "a.txt")
+	s := d.State()
+	f := s.files["a.txt"]
+	clickText(t, d, "EIGHT", 0, 0, flatte.MouseLeft, 1)
+	s.viewForFile(f).Insert("typed ")
+	s.rejectChanges(dv, false, flatte.Effects[State]{})
+	if got := f.doc.Text().String(); !strings.Contains(got, "typed ") || !strings.Contains(got, "EIGHT") {
+		t.Fatalf("the newer text was replaced: %q", got)
+	}
+	if !strings.Contains(s.notice, "changed meanwhile") {
+		t.Fatalf("notice %q", s.notice)
+	}
+}
+
 // Accept marks the picked change reviewed (a check in the gutter, the
 // count); Accept All takes the rest; nothing on disk changes.
 func TestReviewAccept(t *testing.T) {
