@@ -923,84 +923,11 @@ func (s *State) areaEditMenu(a *flatui.Textarea, id string, fx flatte.Effects[St
 	}
 }
 
-// gitItems are the Git menu's: committing, the remote, branches.
-func (s *State) gitItems() []flatte.MenuItem {
-	none := s.branches.info.Top == ""
-	item := func(id string) flatte.MenuItem {
-		it := s.commandItem(id)
-		it.Disabled = none
-		return it
-	}
-	commit := item(mCommit)
-	commit.Checked = s.commitShown()
-	branches := item(mBranches)
-	resolve := item(mResolve)
-	resolve.Disabled = none || s.branches.info.Operation == "" && !slices.ContainsFunc(s.commit.work.Entries, func(e vcs.Entry) bool { return e.Area == vcs.Conflicted })
-	items := []flatte.MenuItem{commit, item(mStash), resolve, {Separator: true}, item(mPush), item(mPull), item(mFetch), {Separator: true}}
-	items = append(items, s.gitFileItems()...)
-	return append(items, flatte.MenuItem{Separator: true}, branches)
-}
-
 // Layout IDs of the status bar's git parts.
 const (
 	idStatusBranch   = "status.branch"
 	idStatusGitClose = "status.git.close"
 )
-
-// gitNews is what git is doing for Fetch, Pull and Push in the status bar,
-// or what went wrong while the branch popover that also says it is shut.
-func (s *State) gitNews() [][]layout.Run {
-	b := &s.branches
-	switch {
-	case b.busy != nil:
-		return [][]layout.Run{{{Text: *b.busy, Style: subtle}}}
-	case b.err != "" && !b.open:
-		return [][]layout.Run{{{Text: "Git: " + firstLine(b.err), Style: layout.TextStyle{Color: layout.ColorDanger}}}}
-	}
-	return nil
-}
-
-// firstLine is text up to its first line break.
-func firstLine(text string) string {
-	line, _, _ := strings.Cut(strings.TrimSpace(text), "\n")
-	return line
-}
-
-// statusBranch is the status bar's branch, with how far it is ahead of
-// and behind its upstream; a press opens the branches. nil outside a
-// repository.
-func (s *State) statusBranch() layout.Node {
-	info := s.branches.info
-	if info.Top == "" {
-		return nil
-	}
-	label := info.Branch + aheadBehind(info)
-	kids := []layout.Node{
-		layout.Icon{NodeBase: layout.NodeBase{W: layout.Points(14)}, Name: layout.IconBranch, Text: "⎇", Style: subtle},
-		layout.Label{Text: label, Style: subtle, Truncate: true},
-	}
-	if s.branches.err != "" && !s.branches.open && s.branches.busy == nil {
-		kids = append(kids, kit.Action{ID: idStatusGitClose, Icon: layout.IconClose, Glyph: "×", Tooltip: "Dismiss: " + s.branches.err}.Layout())
-	}
-	return layout.Row{
-		NodeBase: layout.NodeBase{ID: idStatusBranch, H: layout.ControlSize(), PadLeft: 1, PadRight: 1, Gap: 1, Tooltip: s.tip("Branches: switch, merge, pull, push", mBranches),
-			Box: layout.Box{Round: true, Interactive: true}},
-		Align: layout.AlignCenter, Children: kids,
-	}
-}
-
-// statusGitClick handles a press on the status bar's branch.
-func (s *State) statusGitClick(target string, fx flatte.Effects[State]) bool {
-	switch target {
-	case idStatusGitClose:
-		s.branches.err = ""
-	case idStatusBranch:
-		s.openBranches(fx)
-	default:
-		return false
-	}
-	return true
-}
 
 // Context menu actions on a Commit pane row; the argument is the row's
 // group (its number) and path, so it names the file however the list
@@ -1105,121 +1032,9 @@ func (s *State) confirmDiscard(area vcs.Area, path string, fx flatte.Effects[Sta
 	})
 }
 
-// stashTitle is a stash's message without git's "On branch:" or "WIP on
-// branch:" start.
-func stashTitle(st vcs.Stash) string {
-	msg := st.Message
-	for _, lead := range []string{"WIP on ", "On "} {
-		if rest, ok := strings.CutPrefix(msg, lead); ok {
-			if _, after, ok := strings.Cut(rest, ": "); ok {
-				return after
-			}
-		}
-	}
-	return msg
-}
-
-// commitTop is the repository the Commit pane works in: its listing's, or
-// the branch popover's before the pane has read one.
-func (s *State) commitTop() string {
-	if s.commit.work.Top != "" {
-		return s.commit.work.Top
-	}
-	return s.branches.info.Top
-}
-
-// stashChanges stashes every change, untracked files too, named by the
-// message when one is typed.
-func (s *State) stashChanges(fx flatte.Effects[State]) {
-	msg := s.commit.commitMessage()
-	s.commitRunAt(s.commitTop(), "Stashing…", func(ctx context.Context, top string) error { return vcs.StashSave(ctx, top, msg, true) },
-		func(s *State, fx flatte.Effects[State]) {
-			s.commit.msg.SetValue("")
-			s.notice = "Stashed the changes"
-			s.refreshAfterStash(fx)
-		}, fx)
-}
-
-// unstash brings a stash's changes back (and drops it with pop).
-func (s *State) unstash(ref string, pop bool, fx flatte.Effects[State]) {
-	label := "Applying " + ref + "…"
-	if pop {
-		label = "Popping " + ref + "…"
-	}
-	s.commitRunAt(s.commitTop(), label, func(ctx context.Context, top string) error { return vcs.StashApply(ctx, top, ref, pop) },
-		func(s *State, fx flatte.Effects[State]) { s.refreshAfterStash(fx) }, fx)
-}
-
-// confirmDropStash asks before deleting a stash.
-func (s *State) confirmDropStash(st vcs.Stash, fx flatte.Effects[State]) {
-	flatte.Alert(fx, "commit.dropStash", flatte.AlertDialog{
-		Title: "Drop " + st.Ref + "?", Message: stashTitle(st) + "\n\nIts changes are lost.", Buttons: []string{"Drop", "Cancel"},
-	}, func(s *State, button int, err error) {
-		if err == nil && button == 0 {
-			s.commitRunAt(s.commitTop(), "Dropping "+st.Ref+"…", func(ctx context.Context, top string) error { return vcs.StashDrop(ctx, top, st.Ref) }, nil, fx)
-		}
-	})
-}
-
-// refreshAfterStash reads the files a stash changed: the tree, clean
-// tabs, diffs.
-func (s *State) refreshAfterStash(fx flatte.Effects[State]) {
-	var files []*openFile
-	for _, f := range s.files {
-		files = append(files, f)
-	}
-	s.checkDiskAfterBranch(files, fx)
-	s.refreshChanges(s.commitTop(), fx)
-}
-
-// continueRebase goes on with a rebase whose conflicts are resolved.
-func (s *State) continueRebase(fx flatte.Effects[State]) {
-	if slices.ContainsFunc(s.commit.work.Entries, func(e vcs.Entry) bool { return e.Area == vcs.Conflicted }) {
-		s.commit.err = "Resolve and stage every conflict first."
-		return
-	}
-	s.commitRunAt(s.commitTop(), "Continuing the rebase…", vcs.ContinueRebase, func(s *State, fx flatte.Effects[State]) {
-		s.notice = "Rebased"
-		s.refreshAfterBranchChange(fx)
-	}, fx)
-}
-
 // Layout IDs of the operation banner.
 const (
 	idCommitContinue = "commit.continue"
 	idCommitAbort    = "commit.abort"
 	idCommitStash    = "commit.stash"
 )
-
-// operationBanner says a merge or rebase is under way and what is left
-// to do, with Continue (a rebase) and Abort; nil when none is.
-func (s *State) operationBanner(g bool) layout.Node {
-	op := s.branches.info.Operation
-	if op == "" {
-		return nil
-	}
-	conflicts := slices.ContainsFunc(s.commit.work.Entries, func(e vcs.Entry) bool { return e.Area == vcs.Conflicted })
-	text, abort := "Merging: resolve the conflicts, then commit the merge.", "Abort Merge"
-	if op == "rebasing" {
-		text, abort = "Rebasing: resolve and stage the conflicts, then continue.", "Abort Rebase"
-	}
-	if !conflicts {
-		text = "Merging: every conflict is resolved; commit to finish."
-		if op == "rebasing" {
-			text = "Rebasing: every conflict is resolved; continue."
-		}
-	}
-	h := layout.Fixed(1)
-	if g {
-		h = layout.ControlSize()
-	}
-	buttons := []layout.Node{&layout.Spacer{NodeBase: layout.NodeBase{W: layout.Grow(1)}}}
-	if op == "rebasing" {
-		buttons = append(buttons, layout.Button{NodeBase: layout.NodeBase{ID: idCommitContinue, PadLeft: 1, PadRight: 1}, Label: "Continue", Default: !conflicts, Disabled: conflicts || s.commit.busy != ""})
-	}
-	buttons = append(buttons, layout.Button{NodeBase: layout.NodeBase{ID: idCommitAbort, PadLeft: 1, PadRight: 1, Tooltip: abortWarning}, Label: abort})
-	return layout.Col{NodeBase: layout.NodeBase{W: layout.Grow(1), PanePadding: true, Gap: 1, PadBottom: 1, Box: layout.Box{Fill: layout.FillChrome, Round: true}}, Children: []layout.Node{
-		layout.Label{NodeBase: layout.NodeBase{PadTop: 1}, Text: text, Style: layout.TextStyle{Role: layout.TextMeta, Color: layout.ColorWarning}, Wrap: true},
-		layout.Row{NodeBase: layout.NodeBase{H: h, Gap: 1}, Align: layout.AlignCenter, Children: buttons},
-	}}
-}

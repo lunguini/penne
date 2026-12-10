@@ -1,7 +1,7 @@
 id: one-quick-rank
 language: go
 severity: error
-message: "The launcher ranks through rankQuick (internal/app/quickopen.go): one request, one stale guard, one fold (quickOpen.ranked)."
+message: "The launcher ranks through rankLater (internal/app/quickopen.go): one request, one stale guard, one fold (quickOpen.ranked)."
 note: refreshQuickTree copied rerank's request and its guard drifted (2026-12-10).
 rule:
   pattern: flatte.Latest($FX, "quickopen.rank", $$$)
@@ -11,7 +11,7 @@ rule:
       kind: method_declaration
       has:
         field: name
-        regex: ^rankQuick$
+        regex: ^rankLater$
 files:
   - internal/app/*.go
 ignores:
