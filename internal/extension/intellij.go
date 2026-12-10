@@ -10,6 +10,8 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+
+	"github.com/lunguini/penne/internal/config"
 )
 
 // An IntelliJ theme is a .theme.json (the interface's colors, by
@@ -172,7 +174,7 @@ func intellijPlugin(a *archive, label string) (Built, error) {
 // reads it by its reference).
 func intellijThemeFile(b []byte, scheme func(string) ([]byte, error)) (Theme, string, []string, error) {
 	var th intellijTheme
-	if err := decodeJSONC(b, &th); err != nil {
+	if err := config.DecodeJSONC(b, &th); err != nil {
 		return Theme{}, "", nil, err
 	}
 	ui := map[string]string{}

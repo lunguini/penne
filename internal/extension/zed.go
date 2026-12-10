@@ -4,6 +4,8 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+
+	"github.com/lunguini/penne/internal/config"
 )
 
 // A Zed theme file is a family: a name, an author, and themes each with
@@ -51,7 +53,7 @@ var zedSyntax = []struct{ role, name string }{
 // importZed converts a Zed theme family file.
 func importZed(name string, b []byte) (Built, error) {
 	var fam zedFamily
-	if err := decodeJSONC(b, &fam); err != nil {
+	if err := config.DecodeJSONC(b, &fam); err != nil {
 		return Built{}, fmt.Errorf("%s: %w", name, err)
 	}
 	if len(fam.Themes) == 0 {

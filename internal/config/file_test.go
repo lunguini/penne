@@ -178,3 +178,27 @@ func TestEditKeepsCommentsAroundAReplacedValue(t *testing.T) {
 		t.Fatalf("%s (%v)", out, err)
 	}
 }
+
+// DecodeJSONC takes comments, trailing commas and a byte order mark, and
+// leaves the bytes it read as they were.
+func TestDecodeJSONC(t *testing.T) {
+	t.Parallel()
+	src := "\xef\xbb\xbf{\n  // a comment\n  \"a\": 1, /* more */\n  \"b\": [2, 3,],\n}\n"
+	b := []byte(src)
+	var v struct {
+		A int   `json:"a"`
+		B []int `json:"b"`
+	}
+	if err := DecodeJSONC(b, &v); err != nil {
+		t.Fatal(err)
+	}
+	if v.A != 1 || len(v.B) != 2 || v.B[1] != 3 {
+		t.Fatalf("decoded %+v", v)
+	}
+	if string(b) != src {
+		t.Fatalf("the input changed: %q", b)
+	}
+	if err := DecodeJSONC([]byte("{"), &v); err == nil {
+		t.Fatal("a broken file decoded")
+	}
+}

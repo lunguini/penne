@@ -1,0 +1,18 @@
+id: one-jsonc
+language: go
+severity: error
+message: Read JSON with comments through config.DecodeJSONC (internal/config/file.go); config.Edit keeps a file's comments when it writes.
+note: Settings, layers, the workspace file and VS Code imports each standardized and decoded by hand (2026-12-11).
+rule:
+  pattern: hujson.Standardize($$$)
+  not:
+    inside:
+      stopBy: end
+      kind: function_declaration
+      has:
+        field: name
+        regex: ^DecodeJSONC$
+files:
+  - internal/**/*.go
+ignores:
+  - internal/**/*_test.go

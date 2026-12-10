@@ -10,8 +10,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/tailscale/hujson"
-
+	"github.com/lunguini/penne/internal/config"
 	"github.com/lunguini/penne/internal/workspace"
 )
 
@@ -48,12 +47,8 @@ func ReadShared(path string) (Shared, error) {
 	if err != nil {
 		return Shared{}, err
 	}
-	std, err := hujson.Standardize(data)
-	if err != nil {
-		return Shared{}, fmt.Errorf("%s: %w", filepath.Base(path), err)
-	}
 	var f sharedFile
-	if err := json.Unmarshal(std, &f); err != nil {
+	if err := config.DecodeJSONC(data, &f); err != nil {
 		return Shared{}, fmt.Errorf("%s: %w", filepath.Base(path), err)
 	}
 	if f.Version > 1 {

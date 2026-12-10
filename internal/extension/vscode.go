@@ -9,8 +9,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/tailscale/hujson"
-
+	"github.com/lunguini/penne/internal/config"
 	"github.com/lunguini/penne/internal/syntax"
 )
 
@@ -71,7 +70,7 @@ func importVSIX(a *archive, source string) (Built, error) {
 		return Built{}, fmt.Errorf("not a VS Code extension: %w", err)
 	}
 	var pkg vscodePackage
-	if err := decodeJSONC(raw, &pkg); err != nil {
+	if err := config.DecodeJSONC(raw, &pkg); err != nil {
 		return Built{}, fmt.Errorf("package.json: %w", err)
 	}
 	if pkg.Name == "" || pkg.Publisher == "" {
@@ -205,7 +204,7 @@ func readVSCodeTheme(a *archive, dir, rel string, depth int) (map[string]string,
 		return map[string]string{"editor.background": t.Colors["Content"], "editor.foreground": t.Colors["Text"]}, tmRules(raw), "", nil
 	}
 	var tf vscodeThemeFile
-	if err := decodeJSONC(raw, &tf); err != nil {
+	if err := config.DecodeJSONC(raw, &tf); err != nil {
 		return nil, nil, "", fmt.Errorf("%s: %w", path.Base(p), err)
 	}
 	colors, rules, kind := map[string]string{}, []tokenRule(nil), tf.Type
@@ -342,7 +341,7 @@ func vscodeSnippets(a *archive, lang, rel string, c *Contributes) error {
 		Description string          `json:"description"`
 		Scope       string          `json:"scope"`
 	}
-	if err := decodeJSONC(raw, &file); err != nil {
+	if err := config.DecodeJSONC(raw, &file); err != nil {
 		return err
 	}
 	for _, name := range sortedKeys(file) {
@@ -411,7 +410,7 @@ func vscodeLanguage(a *archive, id string, exts []string, rel string) (Language,
 			Decrease json.RawMessage `json:"decreaseIndentPattern"`
 		} `json:"indentationRules"`
 	}
-	if err := decodeJSONC(raw, &cfg); err != nil {
+	if err := config.DecodeJSONC(raw, &cfg); err != nil {
 		return l, err
 	}
 	l.LineComment = patternOf(cfg.Comments.LineComment, "comment")
@@ -482,7 +481,7 @@ func vscodeIconTheme(a *archive, b *Built, rel string) error {
 			FontCharacter string `json:"fontCharacter"`
 		} `json:"iconDefinitions"`
 	}
-	if err := decodeJSONC(raw, &def); err != nil {
+	if err := config.DecodeJSONC(raw, &def); err != nil {
 		return err
 	}
 	b.Files[assetPath(p)] = raw
@@ -532,17 +531,6 @@ func penneLanguage(id string) string {
 		return canonical
 	}
 	return id
-}
-
-// decodeJSONC reads JSON with comments and trailing commas, as VS Code's
-// files are written, into v.
-func decodeJSONC(b []byte, v any) error {
-	b = bytes.TrimPrefix(b, []byte("\xef\xbb\xbf"))
-	plain, err := hujson.Standardize(slices.Clone(b))
-	if err != nil {
-		return err
-	}
-	return json.Unmarshal(plain, v)
 }
 
 // stringOrList reads a string or a list of strings; a string is split at

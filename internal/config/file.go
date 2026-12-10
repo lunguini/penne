@@ -10,15 +10,23 @@ import (
 	"github.com/tailscale/hujson"
 )
 
+// DecodeJSONC reads JSON with comments (// and /* */), trailing commas
+// and a byte order mark, as VS Code's files may be written, into v. b is
+// left as it was.
+func DecodeJSONC(b []byte, v any) error {
+	b = bytes.TrimPrefix(b, []byte("\xef\xbb\xbf"))
+	plain, err := hujson.Standardize(slices.Clone(b)) // it works in place
+	if err != nil {
+		return err
+	}
+	return json.Unmarshal(plain, v)
+}
+
 // Parse reads a settings file's content. Like VS Code's, it may have
 // comments (// and /* */) and trailing commas.
 func Parse(b []byte) (Settings, error) {
-	plain, err := hujson.Standardize(slices.Clone(b)) // it works in place
-	if err != nil {
-		return Settings{}, err
-	}
 	var s Settings
-	if err := json.Unmarshal(plain, &s); err != nil {
+	if err := DecodeJSONC(b, &s); err != nil {
 		return Settings{}, err
 	}
 	return s, nil

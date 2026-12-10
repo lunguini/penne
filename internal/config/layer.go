@@ -4,9 +4,6 @@ import (
 	"encoding/json"
 	"errors"
 	"reflect"
-	"slices"
-
-	"github.com/tailscale/hujson"
 )
 
 // A layer is settings set over the user's for one place (a project's
@@ -15,12 +12,8 @@ import (
 // ParseLayer reads a layer's file: an object, with comments and trailing
 // commas allowed.
 func ParseLayer(b []byte) (json.RawMessage, error) {
-	plain, err := hujson.Standardize(slices.Clone(b))
-	if err != nil {
-		return nil, err
-	}
 	var obj map[string]any
-	if err := json.Unmarshal(plain, &obj); err != nil {
+	if err := DecodeJSONC(b, &obj); err != nil {
 		return nil, err
 	}
 	if obj == nil {
