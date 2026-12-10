@@ -90,6 +90,9 @@ func (s *State) readWelcome(show, askFolder bool, fx flatte.Effects[State]) {
 		func(s *State, r welcomeRead, _ error) {
 			o := &s.onboard
 			o.recent, o.agents = r.recent, r.agents
+			if s.light {
+				return // files opened meanwhile: the light editor has no welcome
+			}
 			if show || s.deps.welcome && r.firstRun && !s.settings.cfg.Welcomed {
 				s.showWelcome()
 			}
@@ -160,7 +163,7 @@ func (s *State) onboardClick(m flatte.MouseEvent, fx flatte.Effects[State]) bool
 		root := o.recent[i]
 		s.dismissWelcome(fx)
 		if root != s.root || s.noFolder {
-			s.requestSwitch(root, "", fx) // keeps this project's state, or asks
+			s.requestSwitch(root, nil, fx) // keeps this project's state, or asks
 		}
 	case strings.HasPrefix(m.Target, onboardChoice):
 		key, option, _ := strings.Cut(strings.TrimPrefix(m.Target, onboardChoice), ":") // a kit.Segmented option: key:index

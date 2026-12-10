@@ -94,27 +94,6 @@ func TestOpenFolderBecomesTheWorkspace(t *testing.T) {
 	}
 }
 
-// A launch from Finder with a file and no folder to reopen opens the
-// file's project rather than asking for a folder.
-func TestLaunchWithoutFolderOpensTheFileItWasGiven(t *testing.T) {
-	t.Parallel()
-	home := restoreRoot(t, map[string]string{"private.txt": "x"})
-	other := realPath(restoreRoot(t, map[string]string{"c.md": "# c\n"}))
-	s := NewWithoutFolder(home)
-	applyTestDeps(t, s, stateAt(t.TempDir()))
-	d := flatest.Start(App(s), 160)
-	t.Cleanup(d.Close)
-	d.Send(openFilesEvent(filepath.Join(other, "c.md")))
-	d.Settle()
-	s = d.State()
-	if dlg, asked := d.Dialog(); asked {
-		t.Fatalf("asked for a folder: %+v", dlg)
-	}
-	if s.noFolder || s.root != other || s.currentFile().path != "c.md" {
-		t.Fatalf("noFolder %v root %q active %q", s.noFolder, s.root, s.currentFile().path)
-	}
-}
-
 // A launch from Finder with a file in another project opens that project
 // rather than the one restored last, whose kept edits stay kept (the
 // session's tabs come along, as with any switch).

@@ -16,12 +16,13 @@ func (s *State) openFiles(paths []string, fx flatte.Effects[State]) {
 	}
 }
 
-// openSystem opens one path the system handed over. A folder becomes the
-// workspace (asking about unsaved changes first, as Open Folder does). A
-// file in the workspace opens as a tab, once the scan and the restored
-// tabs are in place. A file elsewhere opens in its project (projectOf),
-// unless leaving this workspace would lose unsaved edits: then it opens
-// on its own beside this workspace, without a question.
+// openSystem opens one path the system handed over, where routeOpen
+// says: a folder becomes the workspace (asking about unsaved changes
+// first, as Open Folder does); a file of the workspace opens as a tab once
+// the scan and the restored tabs are in place; a file of no open
+// workspace opens in the light editor when no workspace is open, else in
+// its project, or beside this workspace when leaving it would lose
+// unsaved edits.
 func (s *State) openSystem(p string, fx flatte.Effects[State]) {
 	p, err := filepath.Abs(p)
 	if err != nil {
@@ -33,28 +34,54 @@ func (s *State) openSystem(p string, fx flatte.Effects[State]) {
 		s.notice = "Could not open " + filepath.Base(p) + ": " + err.Error()
 		return
 	}
-	if fi.IsDir() {
-		if s.noFolder || realPath(p) != realPath(s.rootAbs()) {
-			s.requestSwitch(p, "", fx)
-		}
-		return
-	}
-	if !s.noFolder {
-		if name := nameIn(s.root, p); !filepath.IsAbs(name) {
-			s.openWhenScanned(name, fx)
-			return
-		}
-	}
-	root := projectOf(p)
-	if s.noFolder || s.canLeave() {
+	switch s.routeOpen(p, fi.IsDir()) {
+	case routeFolder:
+		s.requestSwitch(p, nil, fx)
+	case routeWorkspace:
+		s.openWhenScanned(nameIn(s.root, p), fx)
+	case routeLight:
+		s.openLight(p, fx)
+	case routeProject:
+		root := projectOf(p)
 		rel, _ := within(root, p)
 		if rel == "" { // a path within root by its real path only
 			rel = nameIn(root, p)
 		}
-		s.switchWorkspace(root, rel, fx)
-		return
+		s.switchWorkspace(root, []string{rel}, fx)
+	case routeBeside:
+		s.openTab(nameIn(s.root, p), true, fx)
 	}
-	s.openTab(nameIn(s.root, p), true, fx)
+}
+
+// openRoute is where a path handed to Penne opens.
+type openRoute int
+
+const (
+	routeNone      openRoute = iota // nowhere: it is the workspace already
+	routeFolder                     // a folder: it becomes the workspace
+	routeWorkspace                  // a tab in the workspace, whose project holds it
+	routeLight                      // a tab in the light editor
+	routeProject                    // its project (projectOf) becomes the workspace
+	routeBeside                     // a tab beside the workspace, by its absolute path
+)
+
+// routeOpen decides where abs (a folder when dir) opens. A window holds
+// one workspace or the light editor, so a file of no open workspace goes
+// to the light editor only while no workspace is open.
+func (s *State) routeOpen(abs string, dir bool) openRoute {
+	switch {
+	case dir && !s.noFolder && realPath(abs) == realPath(s.rootAbs()):
+		return routeNone
+	case dir:
+		return routeFolder
+	case s.noFolder: // the light editor, or no folder yet
+		return routeLight
+	case !filepath.IsAbs(nameIn(s.root, abs)) || s.folderOf(abs) != nil:
+		return routeWorkspace
+	case s.canLeave():
+		return routeProject
+	}
+	return routeBeside
 }
 
 // openWhenScanned opens the workspace file name as a tab now, or once the

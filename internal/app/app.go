@@ -104,7 +104,11 @@ type State struct {
 	// noFolder: no folder is open yet (a launch from the app with none to
 	// reopen). Nothing is scanned, watched or kept until one opens; root is
 	// only where dialogs and terminals start.
-	noFolder     bool
+	noFolder bool
+	// light: the light editor (lightedit.go): files opened on their own,
+	// with no project. It is noFolder too; its root is the first file's
+	// folder.
+	light        bool
 	onboard      onboarding // the welcome screen, and the recent projects
 	scanRunning  bool       // a workspace tree scan is in flight, including manual refresh
 	scanErr      error
@@ -260,19 +264,26 @@ func NewScanned(root, open string) *State {
 		s.branches = branchesState{workspace: root, info: branch}
 	}
 	if open != "" {
-		lang, _ := s.languageFor(open)
-		l, err := loadFile(context.Background(), root, open, lang)
-		f := l.openFile(open, err, s.tabStops())
-		if err == nil {
-			s.files[open] = f
-			s.activePane().tabs = []paneTab{{path: open}}
-			s.activePane().shown = 0
-		}
-		s.setCurrentFile(f)
-		s.focus.Select(int(PaneEditor))
+		s.loadNow(open)
 		s.reveal(open)
 	}
 	return s
+}
+
+// loadNow reads the file name synchronously into a new tab of the active
+// pane and shows it, for snapshots' single first frame.
+func (s *State) loadNow(name string) {
+	lang, _ := s.languageFor(name)
+	l, err := loadFile(context.Background(), s.root, name, lang)
+	f := l.openFile(name, err, s.tabStops())
+	if err == nil {
+		s.files[name] = f
+		p := s.activePane()
+		p.tabs = append(p.tabs, paneTab{path: name})
+		p.shown = len(p.tabs) - 1
+	}
+	s.setCurrentFile(f)
+	s.focus.Select(int(PaneEditor))
 }
 
 // ShowLauncherForSnapshot opens the launcher with query as its search text.
@@ -322,22 +333,39 @@ func expandTreePath(tree *flatui.Tree, id string) {
 
 // App wires the state into a Flatte application.
 func App(s *State) flatte.App[State] {
-	return flatte.App[State]{State: s, Init: Init, Handle: Handle, View: View, Menus: Menus, ContextMenuAt: ContextMenuAt,
+	return flatte.App[State]{State: s, Init: Init, Handle: Handle, View: View, Menus: Menus,
+		ContextMenuAt: func(s *State, target string, press flatte.MouseEvent) []flatte.MenuItem {
+			return s.itemsHere(ContextMenuAt(s, target, press))
+		},
 		OnExit: func(s *State) { s.stopLanguageServers() },
 		Panic:  func(s *State, p flatte.Panic, fx flatte.Effects[State]) { s.onPanic(p, fx) }}
 }
 
-// Init starts the workspace scan, or with no folder open asks for one.
+// Init starts the workspace scan, or with no folder open asks for one;
+// the light editor starts only what editing its files needs.
 func Init(s *State, fx flatte.Effects[State]) {
 	s.offerPreviousCrash(fx)
+	if s.light {
+		s.initLight(fx)
+		return
+	}
 	if !s.noFolder {
 		s.scan(fx)
 	}
 	s.loadSettings(fx)
 	s.loadExtensions(fx)
 	s.readWelcome(false, s.noFolder, fx) // with no folder, asks for one unless it welcomes
-	s.startAgents(fx)
 	s.watchDisk(fx)
+	if !s.noFolder { // else once one opens (switchWorkspace)
+		s.startWorkspaceServices(fx)
+	}
+}
+
+// startWorkspaceServices starts what a workspace has and the light editor
+// (or a window with no folder yet) does not: the agents' hook receiver and
+// the branch, tree and git status watches.
+func (s *State) startWorkspaceServices(fx flatte.Effects[State]) {
+	s.startAgents(fx)
 	s.watchBranches(fx)
 	s.watchTree(fx)
 	s.watchGitStatus(fx)

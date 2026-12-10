@@ -388,7 +388,7 @@ func TestOpeningAnotherFolderKeepsTheEditsOfThisOne(t *testing.T) {
 	handle := app.Handle
 	app.Handle = func(s *State, ev flatte.Event, fx flatte.Effects[State]) {
 		if k, ok := ev.(flatte.KeyEvent); ok && k.Key == flatte.KeyF12 {
-			s.requestSwitch(to, "", fx)
+			s.requestSwitch(to, nil, fx)
 			return
 		}
 		handle(s, ev, fx)

@@ -525,10 +525,11 @@ func TestQuickLauncherCatalogCoversRegistryAndSettings(t *testing.T) {
 	s.settings.cfg.Keymap.Preset = "intellij"
 	s.resolveKeys()
 	catalog := s.quickCatalog()
-	if len(catalog.commands) != len(commands) {
-		t.Fatalf("catalog has %d commands, registry has %d", len(catalog.commands), len(commands))
+	here := slices.DeleteFunc(slices.Clone(commands), func(c command) bool { return !s.commandHere(c.id) })
+	if len(catalog.commands) != len(here) || len(here) != len(commands)-1 { // Open Folder as Project is the light editor's
+		t.Fatalf("catalog has %d commands, registry %d, %d here", len(catalog.commands), len(commands), len(here))
 	}
-	for _, command := range commands {
+	for _, command := range here {
 		found := false
 		for _, item := range catalog.commands {
 			if item.id == command.id {

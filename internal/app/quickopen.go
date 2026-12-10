@@ -218,6 +218,9 @@ func (s *State) quickCatalog() quickCatalog {
 		catalog.symbols = s.projectQuickSymbolSources()
 	}
 	for _, c := range commands {
+		if !s.commandHere(c.id) {
+			continue
+		}
 		label := strings.TrimSuffix(c.label, "…")
 		shortcut := s.chord(c.id)
 		if tap := s.tapChord(c.id); tap != "" { // ⇧⇧ beside ⌘P, on keycaps of its own

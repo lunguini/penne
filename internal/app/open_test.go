@@ -8,6 +8,8 @@ import (
 
 	"github.com/lunguini/flatte"
 	"github.com/lunguini/flatte/flatest"
+
+	"github.com/lunguini/penne/internal/restore"
 )
 
 // otherProject is a second workspace outside the first.
@@ -152,7 +154,9 @@ func TestWithin(t *testing.T) {
 
 // A file given on the command line opens in its repository, the tree
 // showing it, though it is folders deep.
-func TestNewAtAFileOpensItsRepository(t *testing.T) {
+// A file given on the command line opens in the light editor, in its
+// own folder; Open Folder as Project starts at its repository.
+func TestNewAtAFileOpensTheLightEditor(t *testing.T) {
 	t.Parallel()
 	repo := realPath(t.TempDir())
 	deep := filepath.Join(repo, "docs", "notes")
@@ -168,8 +172,12 @@ func TestNewAtAFileOpensItsRepository(t *testing.T) {
 	t.Cleanup(d.Close)
 	d.Settle()
 	s := d.State()
-	if s.root != repo || s.currentFile().path != "docs/notes/plan.md" || !s.currentFile().ready() {
-		t.Fatalf("root=%q file=%q ready=%v", s.root, s.currentFile().path, s.currentFile().ready())
+	if !s.light || s.root != deep || s.currentFile().path != "plan.md" || !s.currentFile().ready() {
+		t.Fatalf("light=%v root=%q file=%q ready=%v", s.light, s.root, s.currentFile().path, s.currentFile().ready())
+	}
+	d.Send(menuEvent(mOpenAsProject))
+	if dlg, ok := d.Dialog(); !ok || dlg.Open == nil || dlg.Open.Directory != repo {
+		t.Fatalf("Open Folder as Project at %+v, want %q", dlg, repo)
 	}
 }
 
@@ -199,19 +207,26 @@ func TestProjectOfStopsAtHome(t *testing.T) {
 	}
 }
 
-// Penne started with a file in another repository opens that repository
-// as the workspace, with the session's tabs and the file beside them.
-func TestFileLaunchAddsToSharedEditor(t *testing.T) {
+// Penne started with a file opens the light editor, which leaves the
+// session kept for the last workspace as it was.
+func TestFileLaunchLeavesTheSessionAlone(t *testing.T) {
 	t.Parallel()
-	state := stateAt(withState(t))
+	dir := withState(t)
+	state := stateAt(dir)
 	a, b := otherProject(t), otherProject(t)
 	d := launch(t, a, state)
 	openAll(t, d, "other.go")
 	d.Send(flatte.QuitRequest{})
-	requested := filepath.Join(b, "other.go")
-	d = flatest.Start(App(testStateAt(t, requested, state)), 120)
-	t.Cleanup(d.Close)
+	d = flatest.Start(App(testStateAt(t, filepath.Join(b, "other.go"), state)), 120)
 	d.Settle()
-	requireSessionTabs(t, d.State(), realPath(filepath.Join(a, "other.go")), realPath(requested))
-	requireSessionFile(t, d.State(), realPath(requested), "package other")
+	if s := d.State(); !s.light || s.currentFile().path != "other.go" {
+		t.Fatalf("light %v shown %q", s.light, s.currentFile().path)
+	}
+	d.Send(flatte.QuitRequest{})
+	d.Close()
+	if got := restore.LastRoot(dir); got != realPath(a) && got != a {
+		t.Fatalf("Last = %q, want %q", got, a)
+	}
+	d = launch(t, a, state)
+	requireSessionTabs(t, d.State(), realPath(filepath.Join(a, "other.go")))
 }

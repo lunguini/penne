@@ -341,6 +341,12 @@ func TestDesignReviewSnapshots(t *testing.T) {
 			s.settings.cfg.Appearance.Theme = "gruvbox"
 			return s
 		}},
+		{"light-editor", func(t *testing.T) *State { // two files opened on their own, the second shown
+			root := copyFixture(t)
+			s := NewLightLoaded(filepath.Join(root, "README.md"), filepath.Join(root, "cmd", "demo", "main.go"))
+			applyTestDeps(t, s)
+			return s
+		}},
 		{"main-neon", func(t *testing.T) *State {
 			s := testScannedState(t, copyFixture(t), "cmd/demo/main.go")
 			s.settings.cfg.Appearance.Theme = "neon"

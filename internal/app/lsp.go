@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"path/filepath"
 	"slices"
 	"strings"
 	"time"
@@ -60,8 +61,12 @@ type languageDoc struct {
 }
 
 // languageRoot is the folder whose server serves path: the added folder
-// holding it, else the workspace's root (a file in no folder included).
+// holding it, else the workspace's root (a file in no folder included); in
+// the light editor, the file's own folder.
 func (s *State) languageRoot(path string) string {
+	if s.light {
+		return filepath.Dir(onDisk(s.root, path))
+	}
 	if f := s.folderOf(path); f != nil {
 		return f.path
 	}
@@ -75,11 +80,16 @@ func (s *State) serviceKeyOf(f *openFile) serviceKey {
 
 // languageServerFor is the server for a language: the user's table first,
 // then the built-in one, found on PATH or the usual Go bin directories.
+// The light editor runs none that needs a project (lsp.Server.NeedsProject).
 func (s *State) languageServerFor(lang string) (lsp.Server, bool) {
 	if c, ok := s.settings.cfg.LanguageServers[lang]; ok && strings.TrimSpace(c.Command) != "" {
 		return lsp.Server{Command: strings.TrimSpace(c.Command), Args: c.Args, Settings: c.Settings}, true
 	}
-	return s.deps.lspServer(lang)
+	server, ok := s.deps.lspServer(lang)
+	if s.light && server.NeedsProject {
+		return lsp.Server{}, false
+	}
+	return server, ok
 }
 
 // languageServiceFor is the running service for a folder and language,
@@ -256,6 +266,9 @@ func (s *State) syncLanguage(fx flatte.Effects[State]) {
 // (removed, or taken in by a folder added around them); the documents they
 // had open are forgotten, so the sync after opens them where they belong.
 func (s *State) stopGoneFolderServers() {
+	if s.light {
+		return // served from the files' own folders, which stay
+	}
 	for key, svc := range s.servers.services {
 		if key.root == s.rootAbs() || slices.ContainsFunc(s.folders, func(f *folder) bool { return f.path == key.root }) {
 			continue

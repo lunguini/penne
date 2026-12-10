@@ -22,6 +22,10 @@ type Server struct {
 	Args     []string
 	Settings map[string]any
 	Install  string // a shell command that installs it ("": none known), offered when it is missing
+	// NeedsProject: the server is of no use on a file opened on its own,
+	// outside a project (it wants a Cargo, Gradle or Maven build to load),
+	// so the light editor does not start it.
+	NeedsProject bool
 }
 
 // Servers is the built-in language-to-server table, by Penne's canonical
@@ -36,7 +40,7 @@ var Servers = map[string]Server{
 	"tsx":        typescriptServer,
 	"javascript": typescriptServer,
 	"python":     {Command: "pyright-langserver", Args: []string{"--stdio"}, Install: "npm i -g pyright"},
-	"rust":       {Command: "rust-analyzer", Install: "rustup component add rust-analyzer"},
+	"rust":       {Command: "rust-analyzer", Install: "rustup component add rust-analyzer", NeedsProject: true},
 	"c":          clangdServer,
 	"cpp":        clangdServer,
 	"markdown":   {Command: "marksman", Args: []string{"server"}, Install: "brew install marksman"},
@@ -45,8 +49,8 @@ var Servers = map[string]Server{
 	"bash":       {Command: "bash-language-server", Args: []string{"start"}, Install: "npm i -g bash-language-server"},
 	"lua":        {Command: "lua-language-server", Install: "brew install lua-language-server"},
 	"zig":        {Command: "zls", Install: "brew install zls"},
-	"java":       {Command: "jdtls", Args: []string{"-data", WorkspaceData}, Install: "brew install jdtls"},
-	"kotlin":     {Command: "kotlin-lsp", Args: []string{"--stdio"}, Install: "brew install JetBrains/utils/kotlin-lsp"},
+	"java":       {Command: "jdtls", Args: []string{"-data", WorkspaceData}, Install: "brew install jdtls", NeedsProject: true},
+	"kotlin":     {Command: "kotlin-lsp", Args: []string{"--stdio"}, Install: "brew install JetBrains/utils/kotlin-lsp", NeedsProject: true},
 }
 
 // WorkspaceData in a server's arguments is a folder of its own for the

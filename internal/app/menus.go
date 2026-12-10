@@ -179,7 +179,7 @@ func Menus(s *State) []flatte.Menu {
 	}
 	items := map[string][]flatte.MenuItem{
 		menuFilePrefix: {
-			item(mOpen), item(mOpenFolder), item(mAddFolder),
+			item(mOpen), item(mOpenFolder), item(mOpenAsProject), item(mAddFolder),
 			item(mRecentFiles), item(mRecentLocations),
 			sep,
 			item(mGoToFile), item(mGoToSymbol), item(mGoToLine),
@@ -226,7 +226,7 @@ func Menus(s *State) []flatte.Menu {
 	for _, menu := range menuCatalog {
 		menus = append(menus, flatte.Menu{Title: menu.title, Items: items[menu.prefix]})
 	}
-	return menus
+	return s.menusHere(menus)
 }
 
 // splitItems are the ways to split the terminal or the editor.
@@ -432,6 +432,9 @@ func (s *State) menu(id string, fx flatte.Effects[State]) {
 	if s.navigation != nil {
 		s.closeNavigation()
 	}
+	if !s.commandHere(id) {
+		return
+	}
 	s.notice = ""
 	s.rememberQuickCommand(id)
 	s.navigationWatch.jump = true // a command may go far in the file: followNavigation decides
@@ -447,6 +450,8 @@ func (s *State) menu(id string, fx flatte.Effects[State]) {
 		}
 	case mReportIssue:
 		s.reportIssue(fx)
+	case mOpenAsProject:
+		s.openAsProject(fx)
 	case mCommandPalette:
 		s.openQuickMode(quickCommands)
 	case mSave:

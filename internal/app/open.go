@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"slices"
 	"time"
 
 	"github.com/lunguini/flatte"
@@ -18,15 +19,10 @@ type workspaceListing struct {
 }
 
 // NewAt returns the state for a path given on the command line: a folder
-// is the workspace; a file opens in its project (projectOf).
+// is the workspace; a file opens in the light editor (lightedit.go).
 func NewAt(path string) *State {
 	if fi, err := os.Stat(path); err == nil && !fi.IsDir() {
-		root := projectOf(path)
-		s := New(root)
-		if rel, ok := within(root, path); ok {
-			s.openOnScan = []string{rel}
-		}
-		return s
+		return NewLight(path)
 	}
 	return New(path)
 }
@@ -146,7 +142,7 @@ func (s *State) openPath(p string, fx flatte.Effects[State]) {
 		return
 	}
 	if fi.IsDir() {
-		s.requestSwitch(p, "", fx)
+		s.requestSwitch(p, nil, fx)
 		return
 	}
 	if rel, ok := within(s.root, p); ok {
@@ -180,13 +176,14 @@ func pathWithin(parent, child string) bool {
 
 // switchTarget is a workspace to switch to once unsaved files are saved.
 type switchTarget struct {
-	root, open string
-	awaiting   bool // saves already underway: ask again once they land
+	root     string
+	open     []string // files to open in it, the last shown
+	awaiting bool     // saves already underway: ask again once they land
 }
 
-// requestSwitch makes root the workspace (opening open in it, when set),
-// first asking about unsaved changes as quitting does.
-func (s *State) requestSwitch(root, open string, fx flatte.Effects[State]) {
+// requestSwitch makes root the workspace (opening the files open in it,
+// the last shown), first asking about unsaved changes as quitting does.
+func (s *State) requestSwitch(root string, open []string, fx flatte.Effects[State]) {
 	if s.fileOp != nil {
 		s.notice = "A file operation is in progress"
 		return
@@ -228,7 +225,9 @@ func (s *State) requestSwitch(root, open string, fx flatte.Effects[State]) {
 // switchWorkspace makes root the workspace: the tree, find and quick
 // open start over; the session's tabs and added projects come back (the
 // tabs of the folder left, with absolute paths); terminals keep running.
-func (s *State) switchWorkspace(root, open string, fx flatte.Effects[State]) {
+// The first folder (after none, or the light editor) starts the services
+// a workspace has.
+func (s *State) switchWorkspace(root string, open []string, fx flatte.Effects[State]) {
 	for key := range s.diffs {
 		s.cancelDiffWork(key, fx)
 	}
@@ -236,7 +235,8 @@ func (s *State) switchWorkspace(root, open string, fx flatte.Effects[State]) {
 	// The first folder of a launch without one restores its terminals as
 	// a launch would, unless terminals were opened meanwhile.
 	terms := s.noFolder && len(s.terms.list) == 0
-	s.noFolder = false
+	services := s.noFolder // none run until a folder opens
+	s.noFolder, s.light = false, false
 	s.root, s.scanning, s.scanErr = root, true, nil
 	s.treeEpoch++
 	s.resetTreeWatch()
@@ -274,10 +274,7 @@ func (s *State) switchWorkspace(root, open string, fx flatte.Effects[State]) {
 	s.closeLanguage()
 	s.active, s.seenCursor, s.seenFile = "", "", ""
 	s.reloadCleanAfterCheck = false
-	s.openOnScan = nil
-	if open != "" {
-		s.openOnScan = []string{open}
-	}
+	s.openOnScan = slices.Clone(open)
 	s.notice = ""
 	s.quitAfterSave, s.switchAfterSave = false, nil
 	s.restore.last, s.restore.views, s.restore.unsaved = nil, nil, nil
@@ -288,8 +285,11 @@ func (s *State) switchWorkspace(root, open string, fx flatte.Effects[State]) {
 		s.loadState(terms, fx)
 	}
 	s.focus.Select(int(PaneTree))
-	if open != "" {
+	if len(open) > 0 {
 		s.focus.Select(int(PaneEditor))
 	}
 	s.scan(fx)
+	if services {
+		s.startWorkspaceServices(fx)
+	}
 }

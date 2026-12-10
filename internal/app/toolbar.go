@@ -82,6 +82,8 @@ func (s *State) chromeClick(target string, fx flatte.Effects[State]) bool {
 		p = s.pane
 	}
 	switch base {
+	case idLightPromote:
+		s.menu(mOpenAsProject, fx)
 	case idGoToFile:
 		s.menu(mGoToFile, fx)
 	case idBranchButton:

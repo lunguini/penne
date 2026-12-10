@@ -25,6 +25,9 @@ const (
 
 // paneShown reports whether side pane id shows in a frame frameW wide.
 func (s *State) paneShown(id string, frameW int) bool {
+	if s.light {
+		return false // the light editor has only its editors
+	}
 	switch id {
 	case "files":
 		return !s.hideTree

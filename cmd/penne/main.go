@@ -40,7 +40,7 @@ func main() {
 	quickFixes := flag.Bool("quick-fixes", false, "with -snapshot, -open and -lsp: show the quick fixes at the caret")
 	problems := flag.Bool("problems", false, "with -snapshot, -open and -lsp: show the caret line's problems")
 	flag.Usage = func() {
-		fmt.Fprintln(flag.CommandLine.Output(), "usage: penne [flags] [project-dir | file]\n\nA file opens in its repository (or its folder, outside one).")
+		fmt.Fprintln(flag.CommandLine.Output(), "usage: penne [flags] [project-dir | file]\n\nA file opens on its own, in the light editor (Open Folder as Project makes it a workspace).")
 		flag.PrintDefaults()
 	}
 	args, psn := withoutPSN(os.Args[1:])
@@ -79,7 +79,12 @@ func run(root string, noFolder, tui bool, snapshot, open string, dark, source, s
 			th = window.Light()
 		}
 		opts.Theme = &th
-		s := app.NewScanned(abs, open)
+		var s *app.State
+		if fi, err := os.Stat(abs); err == nil && !fi.IsDir() && open == "" {
+			s = app.NewLightLoaded(abs) // a file on its own: the light editor
+		} else {
+			s = app.NewScanned(abs, open)
+		}
 		s.SetVersion(version)
 		s.AppearanceForSnapshot(dark)
 		if launcherQuery != "" {

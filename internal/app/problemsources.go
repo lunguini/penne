@@ -22,6 +22,9 @@ import (
 // pullWorkspaceProblems asks each running server that gives every file's
 // diagnostics for them, one ask per server at a time.
 func (s *State) pullWorkspaceProblems(fx flatte.Effects[State]) {
+	if s.light {
+		return // no project to report on
+	}
 	for key, svc := range s.servers.services {
 		if s.problems.pulling[key] || !svc.service.WorkspaceDiagnosticsServed() {
 			continue
@@ -113,6 +116,9 @@ func (s *State) lintersOn() bool {
 // runLinter runs l over the project off the loop: one run of it at a
 // time, a run asked meanwhile starting once it lands.
 func (s *State) runLinter(l lint.Linter, fx flatte.Effects[State]) {
+	if s.light {
+		return // linters run over a project
+	}
 	if s.problems.linting[l.Name] {
 		s.problems.lintAgain[l.Name] = true
 		return

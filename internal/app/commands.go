@@ -23,6 +23,7 @@ const (
 	mOpen                 = "file.open"
 	mOpenFolder           = "file.openFolder"
 	mAddFolder            = "file.addFolder"
+	mOpenAsProject        = "file.openAsProject" // the light editor's (lightedit.go)
 	mInstallExtension     = "file.installExtension"
 	mSave                 = "file.save"
 	mSaveAll              = "file.saveAll"
@@ -195,6 +196,7 @@ var commands = []command{
 	{id: mOpen, label: "Open…", keys: []string{"cmd+o", "ctrl+o"}},
 	{id: mOpenFolder, label: "Open Folder…", keys: []string{"cmd+shift+o", "alt+shift+o", "ctrl+shift+o"}},
 	{id: mAddFolder, label: "Add Folder to Projects…"},
+	{id: mOpenAsProject, label: "Open Folder as Project…"},
 	{id: mSave, label: "Save", keys: []string{"cmd+s", "ctrl+s"}},
 	{id: mSaveAll, label: "Save All", keys: []string{"cmd+alt+s", "ctrl+alt+s"}},
 	{id: mSettings, label: "Settings…", keys: []string{"cmd+,", "ctrl+,"}},

@@ -69,6 +69,18 @@ var (
 // never mutates it.
 func View(s *State, ctx flatte.RenderContext) flatte.Frame {
 	g, pal := ctx.Graphical, palette(ctx)
+	var kids []layout.Node
+	if s.light {
+		kids = s.lightView(ctx, g, pal)
+	} else {
+		kids = s.ideView(ctx, g, pal)
+	}
+	return s.frameWith(kids, ctx, g, pal)
+}
+
+// ideView is a workspace's frame below the overlays: the header, the side
+// bars and panes around the editors, and the status bar.
+func (s *State) ideView(ctx flatte.RenderContext, g bool, pal *theme.Palette) []layout.Node {
 	var editorCol = s.workspaceArea(g, pal)
 	if bottom := s.bottomArea(ctx.Width, ctx.Height, g, pal); bottom != nil {
 		editorCol = layout.Col{NodeBase: layout.NodeBase{W: layout.Grow(1), H: layout.Grow(1)}, Children: []layout.Node{editorCol, hsplit(idSplitBottom, g), bottom}}
@@ -91,11 +103,16 @@ func View(s *State, ctx flatte.RenderContext) flatte.Frame {
 			cols = append(cols, layout.Col{NodeBase: layout.NodeBase{W: layout.Points(paneGapPoints), H: layout.Grow(1)}})
 		}
 	}
-	kids := []layout.Node{
+	return []layout.Node{
 		s.header(g),
 		layout.Row{NodeBase: layout.NodeBase{H: layout.Grow(1)}, Children: cols},
 		s.status(g, ctx.Width),
 	}
+}
+
+// frameWith is the frame of kids (header, body, status bar) with the
+// overlays, popovers and drag images that show over them.
+func (s *State) frameWith(kids []layout.Node, ctx flatte.RenderContext, g bool, pal *theme.Palette) flatte.Frame {
 	switch s.activeOverlay() {
 	case overlayQuick:
 		kids = slices.Insert(kids, 1, pickerAnchor(idQuickAnchor, pickerWidth(ctx.Width, g)))
@@ -179,6 +196,9 @@ func (s *State) title() string {
 		dot := ""
 		if s.currentFile().ready() && s.currentFile().doc.Dirty() {
 			dot = "● "
+		}
+		if s.light { // no project to name
+			return dot + baseName(s.currentFile().path) + " — Penne"
 		}
 		return dot + tildePath(s.currentFile().path) + " — " + name
 	}
@@ -289,7 +309,11 @@ const (
 // and inset (when that side shows), then the news across the rest.
 func (s *State) windowStatus(caret []layout.Run, news [][]layout.Run, actions []layout.Node, frameW int) layout.Node {
 	pad := layout.NodeBase{H: layout.Grow(1), PadLeft: 2}
-	kids := []layout.Node{layout.Col{NodeBase: layout.NodeBase{W: layout.Points(toolBarPoints)}}}
+	lead := layout.Points(toolBarPoints)
+	if s.light { // no side bar: in line with the panes' gap
+		lead = layout.Points(paneGapPoints)
+	}
+	kids := []layout.Node{layout.Col{NodeBase: layout.NodeBase{W: lead}}}
 	if s.leftShown(frameW) {
 		at := pad
 		at.ID, at.W = idStatusCaret, layout.Fixed(s.treeWidth(frameW))
@@ -328,7 +352,7 @@ func (s *State) windowStatus(caret []layout.Run, news [][]layout.Run, actions []
 	// the left: past the right tool bar when it shows, else the gap the
 	// window leaves.
 	edge := layout.Points(paneGapPoints)
-	if s.railTools(false) {
+	if s.railTools(false) && !s.light {
 		edge = layout.Points(toolBarPoints)
 	}
 	kids = append(kids, layout.Col{NodeBase: layout.NodeBase{W: edge}})
