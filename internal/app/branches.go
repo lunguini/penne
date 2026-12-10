@@ -419,7 +419,7 @@ func (s *State) branchPanel(frameW, frameH int) layout.Node {
 	busy := ""
 	if b.busy != nil {
 		busy = *b.busy
-	} else if s.branchWriteActive {
+	} else if s.gitBusy() {
 		busy = "Git operation finishing…"
 	}
 	if busy != "" {
@@ -683,9 +683,15 @@ func (s *State) branchSubmit(fx flatte.Effects[State]) {
 	}
 }
 
+// gitBusy reports a git write under way, from the Commit pane or the
+// branches: git takes one at a time, so neither starts another.
+func (s *State) gitBusy() bool {
+	return s.commit.busy != "" || s.branchWriteActive
+}
+
 func (s *State) branchAvailable() bool {
 	b := &s.branches
-	return !s.branchWriteActive && b.busy == nil && b.confirming == nil && !b.saving && b.info.Top != ""
+	return !s.gitBusy() && b.busy == nil && b.confirming == nil && !b.saving && b.info.Top != ""
 }
 
 func (s *State) startBranchBusy(label string) *string {

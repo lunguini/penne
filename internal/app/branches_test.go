@@ -532,3 +532,22 @@ func TestBranchSubmenu(t *testing.T) {
 		t.Fatalf("compare list: %+v", cl)
 	}
 }
+
+// A branch write waits while a commit run is under way, as a commit run waits
+// for a branch write: git takes one write at a time.
+func TestBranchWriteWaitsForCommitRun(t *testing.T) {
+	s := testState(t, t.TempDir())
+	s.branches.info.Top = s.root
+	if !s.branchAvailable() {
+		t.Fatal("branches unavailable with no git work under way")
+	}
+	s.commit.busy = "Committing…"
+	if s.branchAvailable() {
+		t.Fatal("a branch write could start while a commit run is busy")
+	}
+	s.commit.busy = ""
+	s.branchWriteActive = true
+	if !s.gitBusy() {
+		t.Fatal("gitBusy misses a branch write")
+	}
+}

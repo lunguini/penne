@@ -283,7 +283,7 @@ func (s *State) commitRun(label string, work func(ctx context.Context, top strin
 // (a stash brought back over changes) goes to the Conflicts.
 func (s *State) commitRunAt(top, label string, work func(ctx context.Context, top string) error, done func(s *State, fx flatte.Effects[State]), fx flatte.Effects[State]) {
 	c := &s.commit
-	if c.busy != "" || s.branchWriteActive {
+	if s.gitBusy() {
 		c.err = "Wait for the git operation under way to finish."
 		s.notice = c.err
 		return
