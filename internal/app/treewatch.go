@@ -428,6 +428,7 @@ func (s *State) applyTreeWatch(batch treeWatchBatch, err error, fx flatte.Effect
 	if changed || len(batch.symbolChanges) > 0 {
 		s.syncProjectSymbolIndex(batch.symbolChanges, fx)
 	}
+	s.keepChangedFiles(batch.symbolChanges, fx)
 	if batch.rescanned && batch.scanTime > 0 {
 		s.treeWatch.wait = treeWatchDelay(batch.scanTime)
 	}

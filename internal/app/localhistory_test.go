@@ -252,3 +252,60 @@ func pickSub(t *testing.T, d *flatest.Driver[State], target, menu, label string)
 	}
 	t.Fatalf("no %s ▸ %s on %q: %+v", menu, label, target, ContextMenu(d.State(), target))
 }
+
+// An agent's edit to a file no tab has: the receiver's read before the
+// tool ran and the file after it are both kept, and the earlier one
+// comes back with Revert File.
+func TestLocalHistoryKeepsAnAgentsEditToAnUnopenedFile(t *testing.T) {
+	t.Parallel()
+	root := restoreRoot(t, map[string]string{"a.go": "package a // after\n"})
+	abs, _ := filepath.Abs(filepath.Join(root, "a.go"))
+	now := time.Now()
+	event := func(name string, at time.Time) agent.Event {
+		return agent.Event{Name: name, At: at, Payload: map[string]any{
+			"hook_event_name": name, "session_id": "s1", "cwd": root, "prompt": "tidy the package",
+			"tool_name": "Edit", "tool_input": map[string]any{"file_path": abs},
+		}}
+	}
+	pre := event("PreToolUse", now)
+	pre.Prior = map[string][]byte{abs: []byte("package a // before\n")}
+	d := launch(t, root, withReports(t, event("UserPromptSubmit", now.Add(-time.Second)), pre, event("PostToolUse", now.Add(time.Second))))
+	d.Resize(160, 40)
+	s := d.State()
+	title := s.agents.sessions["s1"].Title()
+	if got := kept(t, s, "a.go"); !slices.Equal(got, []string{"Agent: " + title, "Before Agent: " + title}) {
+		t.Fatalf("an agent's edit kept %v", got)
+	}
+	if versionText(t, s, "a.go", 1) != "package a // before\n" || versionText(t, s, "a.go", 0) != "package a // after\n" {
+		t.Fatal("the versions' texts")
+	}
+	pickSub(t, d, treeRowPrefix+"a.go", "Local History", "Show History")
+	waitFor(t, d, "the local history", func(s *State) bool { hl := s.shownHistory(); return hl != nil && !hl.loading })
+	clickText(t, d, "Before Agent: ", 0, 160, flatte.MouseLeft, 1)
+	waitFor(t, d, "the version's diff", func(s *State) bool { dv := s.shownDiff(); return dv != nil && dv.local() && dv.computed })
+	clickTarget(t, d, idStageFile)
+	if got := readFile(t, root, "a.go"); got != "package a // before\n" {
+		t.Fatalf("restored %q", got)
+	}
+}
+
+// A source file no tab has, changed on disk, is kept when the tree watch
+// sees it change.
+func TestLocalHistoryKeepsChangesToUnopenedFiles(t *testing.T) {
+	t.Parallel()
+	root := restoreRoot(t, map[string]string{"a.go": "package a\n", "b.go": "package a\n\nfunc B() {}\n"})
+	d := launch(t, root)
+	waitFor(t, d, "project symbols to be ready", func(s *State) bool { return s.projectSymbols.ready })
+	if err := os.WriteFile(filepath.Join(root, "b.go"), []byte("package a\n\nfunc B() { /* formatted */ }\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	s := d.State()
+	waitFor(t, d, "the change kept", func(s *State) bool {
+		d.Advance(treeWatchEvery)
+		h, _ := s.localStore().History("b.go")
+		return len(h) == 1
+	})
+	if got := kept(t, s, "b.go"); got[0] != keptOutside || !strings.Contains(versionText(t, s, "b.go", 0), "formatted") {
+		t.Fatalf("kept %v", got)
+	}
+}

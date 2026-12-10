@@ -58,7 +58,8 @@ func (r *Receiver) Close() error {
 }
 
 // handle answers at once with no decision ({}), so the agent never waits on
-// Penne; a report that would overflow the queue is dropped rather than
+// Penne longer than it takes to read the files a tool is about to change
+// (Event.Prior); a report that would overflow the queue is dropped rather than
 // blocking the agent.
 func (r *Receiver) handle(w http.ResponseWriter, req *http.Request) {
 	body, err := io.ReadAll(io.LimitReader(req.Body, 1<<20))
@@ -73,6 +74,7 @@ func (r *Receiver) handle(w http.ResponseWriter, req *http.Request) {
 	}
 	e.Agent = kindOf(req.Header.Get(HeaderAgent))
 	e = e.Normalized()
+	e.Prior = readPrior(e) // before answering: the tool waits for the hook
 	select {
 	case r.events <- e:
 	default:

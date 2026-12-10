@@ -6,6 +6,7 @@ package agent
 
 import (
 	"encoding/json"
+	"os"
 	"path/filepath"
 	"sort"
 	"strings"
@@ -222,6 +223,47 @@ type Event struct {
 	Terminal string
 	Payload  map[string]any
 	At       time.Time
+	// Prior is, for a PreToolUse of a tool that changes files, those
+	// files as they were before it ran (read before the hook was
+	// answered, so the tool has not written yet), by path; files missing
+	// or larger than MaxPrior are left out.
+	Prior map[string][]byte
+}
+
+// MaxPrior is the largest file kept in Event.Prior.
+const MaxPrior = 5 << 20
+
+// maxPriorFiles is the most files one event keeps in Prior.
+const maxPriorFiles = 50
+
+// Files is the files the event's tool call changes, or changed: Claude
+// Code's and Gemini CLI's file tools, and Codex's apply_patch.
+func (e Event) Files() []string { return changedFiles(e) }
+
+// readPrior reads the files a PreToolUse's tool is about to change.
+func readPrior(e Event) map[string][]byte {
+	if e.Name != "PreToolUse" {
+		return nil
+	}
+	var out map[string][]byte
+	for _, path := range e.Files() {
+		if len(out) >= maxPriorFiles || !filepath.IsAbs(path) {
+			continue
+		}
+		fi, err := os.Stat(path)
+		if err != nil || !fi.Mode().IsRegular() || fi.Size() > MaxPrior {
+			continue
+		}
+		data, err := os.ReadFile(path)
+		if err != nil || int64(len(data)) > MaxPrior {
+			continue
+		}
+		if out == nil {
+			out = map[string][]byte{}
+		}
+		out[path] = data
+	}
+	return out
 }
 
 // ParseEvent reads a hook's JSON body; terminal is the Penne terminal that

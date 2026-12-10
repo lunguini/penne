@@ -93,18 +93,31 @@ var ErrSkipped = errors.New("not kept: binary or too large")
 // Record keeps content as path's newest version. It reports false when
 // that is already path's newest version (nothing is written).
 func (s *Store) Record(path string, content []byte, label string) (bool, error) {
-	return s.record(path, content, label, false)
+	return s.record(time.Time{}, path, content, label, false)
+}
+
+// RecordAt is Record for a version as it was at a time already past (an
+// agent's report): it goes in the history in its place by time, and is
+// compared with the version before it.
+func (s *Store) RecordAt(at time.Time, path string, content []byte, label string) (bool, error) {
+	return s.record(at, path, content, label, false)
+}
+
+// MarkAt is Mark for a version as it was at a time already past.
+func (s *Store) MarkAt(at time.Time, path string, content []byte, label string) error {
+	_, err := s.record(at, path, content, label, true)
+	return err
 }
 
 // Mark keeps content as path's newest version even when it is already
 // (an event worth seeing in the history, such as the text before a
 // rename); the content itself is still stored once.
 func (s *Store) Mark(path string, content []byte, label string) error {
-	_, err := s.record(path, content, label, true)
+	_, err := s.record(time.Time{}, path, content, label, true)
 	return err
 }
 
-func (s *Store) record(path string, content []byte, label string, mark bool) (bool, error) {
+func (s *Store) record(at time.Time, path string, content []byte, label string, mark bool) (bool, error) {
 	if int64(len(content)) > s.limits.MaxFile || !workspace.Text(content) {
 		return false, ErrSkipped
 	}
@@ -113,20 +126,29 @@ func (s *Store) record(path string, content []byte, label string, mark bool) (bo
 	if err := s.load(); err != nil {
 		return false, err
 	}
+	if at.IsZero() {
+		at = s.now()
+	}
+	// Entries stay in time order: a version from the past goes before
+	// those kept after it.
+	at0 := len(s.entries)
+	for at0 > 0 && s.entries[at0-1].Time.After(at) {
+		at0--
+	}
 	sum := sha256.Sum256(content)
 	hash := hex.EncodeToString(sum[:])
-	if i := s.latest(path); !mark && i >= 0 && s.entries[i].Hash == hash {
+	if i := s.latestBefore(path, at0); !mark && i >= 0 && s.entries[i].Hash == hash {
 		return false, nil
 	}
 	stored, err := s.writeObject(hash, content)
 	if err != nil {
 		return false, err
 	}
-	e := Entry{Time: s.now(), Path: path, Hash: hash, Label: label, Size: int64(len(content)), Stored: stored}
+	e := Entry{Time: at, Path: path, Hash: hash, Label: label, Size: int64(len(content)), Stored: stored}
 	if err := s.append(e); err != nil {
 		return false, err
 	}
-	s.entries = append(s.entries, e)
+	s.entries = slices.Insert(s.entries, at0, e)
 	if s.recorded++; s.recorded >= pruneEvery {
 		return true, s.prune()
 	}
@@ -199,9 +221,9 @@ func (s *Store) Prune() error {
 	return s.prune()
 }
 
-// latest is the index of path's newest entry, or -1.
-func (s *Store) latest(path string) int {
-	for i := len(s.entries) - 1; i >= 0; i-- {
+// latestBefore is the index of path's newest entry before entry n, or -1.
+func (s *Store) latestBefore(path string, n int) int {
+	for i := n - 1; i >= 0; i-- {
 		if s.entries[i].Path == path {
 			return i
 		}
@@ -241,6 +263,7 @@ func (s *Store) load() error {
 			s.entries = append(s.entries, e) // a line cut short by a crash is skipped
 		}
 	}
+	slices.SortStableFunc(s.entries, func(a, b Entry) int { return a.Time.Compare(b.Time) }) // a report from the past was appended after newer ones
 	first := !s.loaded
 	s.loaded, s.indexSize = true, int64(len(data))
 	if first {

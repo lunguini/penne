@@ -200,3 +200,26 @@ func TestMarkKeepsAnEventWithTheSameText(t *testing.T) {
 		t.Fatalf("history %v, %d objects; want the mark over one object", h, objects(t, dir))
 	}
 }
+
+func TestRecordAtGoesInItsPlace(t *testing.T) {
+	t.Parallel()
+	s, c, dir := newStore(t, DefaultLimits)
+	start := c.t
+	c.t = start.Add(time.Minute)
+	if _, err := s.Record("a", []byte("after"), "Agent"); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.MarkAt(start, "a", []byte("before"), "Before Agent"); err != nil {
+		t.Fatal(err)
+	}
+	for _, st := range []*Store{s, Open(dir, DefaultLimits, c.now)} { // and as read again
+		h, _ := st.History("a")
+		if len(h) != 2 || h[0].Label != "Agent" || h[1].Label != "Before Agent" {
+			t.Fatalf("history %v", h)
+		}
+	}
+	// The same text as the version before its time is not kept again.
+	if ok, _ := s.RecordAt(start.Add(30*time.Second), "a", []byte("before"), "Agent"); ok {
+		t.Fatal("kept the version before it again")
+	}
+}

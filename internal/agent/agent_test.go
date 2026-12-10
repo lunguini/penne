@@ -402,3 +402,41 @@ func TestInstallReplacesAnOlderHook(t *testing.T) {
 		t.Fatalf("not replaced once per event:\n%s", b)
 	}
 }
+
+// A PreToolUse of a file tool carries the file as it was before the
+// hook was answered; a Codex patch its files too.
+func TestReceiverReadsFilesBeforeATool(t *testing.T) {
+	r, err := Listen()
+	if err != nil {
+		t.Skip("no loopback here:", err)
+	}
+	defer r.Close()
+	dir := t.TempDir()
+	a, b := filepath.Join(dir, "a.go"), filepath.Join(dir, "b.go")
+	if err := os.WriteFile(a, []byte("before\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(b, []byte("b\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	post := func(body string) Event {
+		t.Helper()
+		res, err := http.Post(r.URL(), "application/json", strings.NewReader(body))
+		if err != nil {
+			t.Fatal(err)
+		}
+		res.Body.Close()
+		return testwait.Recv(t, r.Events(), "the event")
+	}
+	e := post(`{"hook_event_name":"PreToolUse","tool_name":"Edit","tool_input":{"file_path":` + strconv.Quote(a) + `}}`)
+	if string(e.Prior[a]) != "before\n" || len(e.Prior) != 1 {
+		t.Fatalf("prior %q", e.Prior)
+	}
+	e = post(`{"hook_event_name":"PreToolUse","tool_name":"apply_patch","cwd":` + strconv.Quote(dir) + `,"tool_input":{"command":"*** Update File: b.go\n*** Add File: new.go"}}`)
+	if string(e.Prior[b]) != "b\n" || len(e.Prior) != 1 {
+		t.Fatalf("a patch's prior %q", e.Prior)
+	}
+	if e = post(`{"hook_event_name":"PostToolUse","tool_name":"Edit","tool_input":{"file_path":` + strconv.Quote(a) + `}}`); e.Prior != nil {
+		t.Fatalf("a PostToolUse read %q", e.Prior)
+	}
+}

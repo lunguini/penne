@@ -15,6 +15,7 @@ import (
 	"github.com/lunguini/flatte/flatui/kit"
 	"github.com/lunguini/flatte/flatui/layout"
 
+	"github.com/lunguini/penne/internal/agent"
 	"github.com/lunguini/penne/internal/buffer"
 	"github.com/lunguini/penne/internal/diff"
 	"github.com/lunguini/penne/internal/editor"
@@ -179,6 +180,74 @@ func keepTrashed(store *localhist.Store, root, disk string) {
 		}
 		return nil
 	})
+}
+
+// keepAgentFiles keeps the files an agent's tool call changes: before
+// it (PreToolUse: the receiver read them before answering the hook, as
+// "Before Agent: <title>") and after (PostToolUse: read now, as
+// "Agent: <title>"), each at the report's time. Off the loop.
+func (s *State) keepAgentFiles(e agent.Event, sess *agent.Session, fx flatte.Effects[State]) {
+	store := s.localStore()
+	var after []string
+	switch {
+	case store == nil:
+		return
+	case e.Name == "PostToolUse":
+		after = e.Files()
+	case e.Name != "PreToolUse" || len(e.Prior) == 0:
+		return
+	}
+	root, title, prior, at := s.root, sess.Title(), e.Prior, e.At
+	flatte.Go(fx, "localhist.agent",
+		func(context.Context) (struct{}, error) {
+			for path, data := range prior {
+				_ = store.MarkAt(at, nameIn(root, path), data, "Before Agent: "+title)
+			}
+			for _, path := range after {
+				if !filepath.IsAbs(path) {
+					continue
+				}
+				if data, err := readKept(path); err == nil {
+					_, _ = store.RecordAt(at, nameIn(root, path), data, "Agent: "+title)
+				}
+			}
+			return struct{}{}, nil
+		},
+		func(*State, struct{}, error) {})
+}
+
+// maxKeptChanges is the most changed files one look of the tree watch
+// keeps (a checkout changing many: the first ones).
+const maxKeptChanges = 50
+
+// keepChangedFiles keeps the new text of files the tree watch saw change
+// (the indexed source files it stats) that no tab has: an open one is
+// the disk check's. Off the loop.
+func (s *State) keepChangedFiles(paths []string, fx flatte.Effects[State]) {
+	store := s.localStore()
+	if store == nil || len(paths) == 0 {
+		return
+	}
+	type change struct{ path, disk, label string }
+	var changes []change
+	for _, p := range paths {
+		if _, open := s.files[p]; !open && len(changes) < maxKeptChanges {
+			changes = append(changes, change{p, onDisk(s.root, p), s.outsideLabel(p)})
+		}
+	}
+	if len(changes) == 0 {
+		return
+	}
+	flatte.Go(fx, "localhist.changed",
+		func(context.Context) (struct{}, error) {
+			for _, c := range changes {
+				if data, err := readKept(c.disk); err == nil {
+					_, _ = keep(store, c.path, data, c.label)
+				}
+			}
+			return struct{}{}, nil
+		},
+		func(*State, struct{}, error) {})
 }
 
 // outsideLabel is why a change on disk to path is kept: the agent session
