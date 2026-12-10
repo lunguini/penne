@@ -278,14 +278,24 @@ func (a Agents) AgentCommand() string {
 	return DefaultAgentCommand
 }
 
-// Path is the settings file: Penne/settings.json in the user's config
-// directory (~/Library/Application Support on macOS).
-func Path() (string, error) {
+// Dir is Penne's folder in the user's config directory
+// (~/Library/Application Support/Penne on macOS): the settings, the state,
+// the logs.
+func Dir() (string, error) {
 	dir, err := os.UserConfigDir()
 	if err != nil {
 		return "", err
 	}
-	return filepath.Join(dir, "Penne", "settings.json"), nil
+	return filepath.Join(dir, "Penne"), nil
+}
+
+// Path is the settings file: settings.json in Dir.
+func Path() (string, error) {
+	dir, err := Dir()
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(dir, "settings.json"), nil
 }
 
 // WriteFile writes a settings file's content b to path, atomically (a

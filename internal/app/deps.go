@@ -69,11 +69,11 @@ type deps struct {
 // StateDir is where Penne keeps its session (restore) and shell
 // histories: beside the settings.
 func StateDir() (string, error) {
-	p, err := config.Path()
+	dir, err := config.Dir()
 	if err != nil {
 		return "", err
 	}
-	return filepath.Join(filepath.Dir(p), "state"), nil
+	return filepath.Join(dir, "state"), nil
 }
 
 func defaultDeps() deps {
@@ -83,11 +83,11 @@ func defaultDeps() deps {
 		settingsPath:   agent.SettingsPath,
 		agentHooksPath: func(k agent.Kind) (string, error) { return agent.AdapterOf(k).SettingsPath() },
 		panicLogDir: func() (string, error) {
-			p, err := config.Path()
+			dir, err := config.Dir()
 			if err != nil {
 				return "", err
 			}
-			return filepath.Join(filepath.Dir(p), "logs"), nil
+			return filepath.Join(dir, "logs"), nil
 		},
 		startTerm: func(argv []string, dir string, env []string, cols, rows int, in *term.Queue) (term.Process, error) {
 			return term.Start(term.Spec{Argv: argv, Dir: dir, Env: env, Cols: cols, Rows: rows}, in)

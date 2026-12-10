@@ -18,6 +18,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/lunguini/penne/internal/config"
 )
 
 // Install is one installed version of a server: how to run it (its
@@ -78,15 +80,16 @@ func NewManager(dir string, find func(string) (string, bool)) *Manager {
 	return &Manager{Dir: dir, Platform: Platform(), Fetch: httpGet, Run: runCommand, Find: find, JavaHome: systemJavaHome, Now: time.Now}
 }
 
-// DefaultDir is where Penne keeps the servers it installs: its folder in
-// Application Support on macOS, the user's cache folder elsewhere.
+// DefaultDir is where Penne keeps the servers it installs: its folder
+// (config.Dir) on macOS, the user's cache folder elsewhere (they are
+// downloads, not settings).
 func DefaultDir() (string, error) {
 	if runtime.GOOS == "darwin" {
-		dir, err := os.UserConfigDir() // ~/Library/Application Support
+		dir, err := config.Dir()
 		if err != nil {
 			return "", err
 		}
-		return filepath.Join(dir, "Penne", "servers"), nil
+		return filepath.Join(dir, "servers"), nil
 	}
 	dir, err := os.UserCacheDir()
 	if err != nil {
