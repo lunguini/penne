@@ -170,6 +170,7 @@ func (s *State) listSessions(fx flatte.Effects[State]) {
 			for _, sess := range a.sessions.Observe(ls, root, at) {
 				s.locate(sess, fx)
 			}
+			s.forgetAcceptedOf("") // sessions the listing found gone
 			s.returnEnded(live)
 		})
 }
@@ -184,6 +185,9 @@ func (s *State) agentReport(e agent.Event, fx flatte.Effects[State]) {
 	}
 	live := s.liveTerminals()
 	s.agents.sessions.Apply(e)
+	if s.agents.sessions[id] == nil {
+		s.forgetAcceptedOf(id) // ended with nothing to show
+	}
 	defer s.followTouches()
 	defer s.returnEnded(live)
 	if e.At.After(s.agents.clock) {

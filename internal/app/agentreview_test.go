@@ -100,6 +100,30 @@ func TestReviewRejectKeepsNewerText(t *testing.T) {
 	}
 }
 
+// Accepted marks go with their session: forgotten, ended empty, or its
+// worktree cleaned up.
+func TestReviewAcceptedMarksGoWithTheSession(t *testing.T) {
+	t.Parallel()
+	d, _, _ := reviewing(t)
+	s := d.State()
+	clickText(t, d, "Accept All", 0, 0, flatte.MouseLeft, 1)
+	s.agents.accepted["gone\x00b.txt"] = map[string]bool{"x": true}
+	s.agents.accepted["b\x00c.txt"] = map[string]bool{"x": true}
+	s.agents.sessions["b"] = &agent.Session{ID: "b", State: agent.Working, Reported: true}
+	s.forgetAcceptedOf("") // sessions that are gone
+	if _, ok := s.agents.accepted["gone\x00b.txt"]; ok || len(s.agents.accepted) != 2 {
+		t.Fatalf("after pruning: %v", s.agents.accepted)
+	}
+	d.Send(flatte.MenuEvent{ID: actForget + actSep + "b"})
+	if _, ok := s.agents.accepted["b\x00c.txt"]; ok {
+		t.Fatalf("a forgotten session's marks stay: %v", s.agents.accepted)
+	}
+	s.forgetAcceptedOf("a") // its review is over
+	if len(s.agents.accepted) != 0 {
+		t.Fatalf("left %v", s.agents.accepted)
+	}
+}
+
 // Accept marks the picked change reviewed (a check in the gutter, the
 // count); Accept All takes the rest; nothing on disk changes.
 func TestReviewAccept(t *testing.T) {

@@ -198,6 +198,17 @@ func (s *State) acceptChanges(dv *diffView, all bool) {
 	dv.clearPicks()
 }
 
+// forgetAcceptedOf drops the accepted marks of sessions no longer known,
+// and of session (its review is over; "": none).
+func (s *State) forgetAcceptedOf(session string) {
+	for key := range s.agents.accepted {
+		id, _, _ := strings.Cut(key, "\x00")
+		if id == session || s.agents.sessions[id] == nil {
+			delete(s.agents.accepted, key)
+		}
+	}
+}
+
 // confirmRejectAll asks before putting the whole file back.
 func (s *State) confirmRejectAll(dv *diffView, fx flatte.Effects[State]) {
 	msg := "Every change the session made to it is taken out of the working copy."
@@ -376,6 +387,7 @@ func (s *State) cleanupWorktree(cl *changeList, fx flatte.Effects[State]) {
 				s.notice = "Could not remove the worktree: " + err.Error()
 			default:
 				s.notice = "Removed the worktree " + tildePath(top)
+				s.forgetAcceptedOf(cl.agent)
 				if branch != "" {
 					s.notice += "; branch " + branch + " kept"
 				}
