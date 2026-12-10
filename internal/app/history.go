@@ -5,6 +5,7 @@ import (
 	"errors"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/lunguini/flatte"
 	"github.com/lunguini/flatte/flatui/kit"
@@ -44,6 +45,10 @@ func historyKey(path string, from, to int) string {
 	}
 	return path + "\x00" + strconv.Itoa(from) + "-" + strconv.Itoa(to)
 }
+
+// dayTimeLayout is a commit's (or stash's) date and time as the blame's
+// hover and the Commit pane show it; a day alone is time.DateOnly.
+const dayTimeLayout = "2006-01-02 15:04"
 
 func historyOf(tab string) (string, bool) { return strings.CutPrefix(tab, historyPrefix) }
 
@@ -205,7 +210,7 @@ func (s *State) historyPageAt(v paneView, hl *historyList, g bool) layout.Node {
 		rows = append(rows, kit.ListRow{
 			ID: v.id(historyRowPrefix) + strconv.Itoa(i), Title: c.Summary, Meta: c.Short(), Selected: i == hl.sel, Active: focused,
 			Tooltip:  c.Hash + "\n" + c.Author + " <" + c.Email + ">",
-			Trailing: []layout.Node{layout.Label{Text: c.Author + "  " + c.When.Format("2006-01-02"), Style: subtle}},
+			Trailing: []layout.Node{layout.Label{Text: c.Author + "  " + c.When.Format(time.DateOnly), Style: subtle}},
 		}.Layout())
 	}
 	return layout.Col{NodeBase: layout.NodeBase{W: layout.Grow(1), H: layout.Grow(1)}, Children: []layout.Node{

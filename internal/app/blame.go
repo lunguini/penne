@@ -185,7 +185,7 @@ func blameLabels(commits []vcs.CommitInfo, now time.Time) ([]string, []float64) 
 			labels[i], ages[i] = "Not committed", 1
 			continue
 		}
-		date := c.When.Format("2006-01-02")
+		date := c.When.Format(time.DateOnly)
 		if c.When.Year() == now.Year() {
 			date = c.When.Format("2 Jan")
 		}
@@ -389,7 +389,7 @@ func (s *State) blamePopover(frameW int, g bool) []layout.Node {
 	}
 	head, subject, body := "Not committed yet", "This line is the working copy's own: no commit has it.", ""
 	if !c.Uncommitted() {
-		head = c.Short() + "  " + c.Author + "  " + c.When.Format("2006-01-02 15:04")
+		head = c.Short() + "  " + c.Author + "  " + c.When.Format(dayTimeLayout)
 		msg := s.commitMessages[c.Hash]
 		if msg == "" {
 			msg = c.Summary
@@ -426,7 +426,7 @@ func (v paneView) lineBlameHint(i int, p *theme.Palette) string {
 	}
 	text := "You · not committed"
 	if !c.Uncommitted() {
-		text = c.Author + ", " + c.When.Format("2006-01-02") + " · " + c.Summary
+		text = c.Author + ", " + c.When.Format(time.DateOnly) + " · " + c.Summary
 	}
 	return lipgloss.NewStyle().Foreground(p.TextMuted).Italic(true).Render("    " + text)
 }

@@ -278,7 +278,7 @@ func (s *State) writeResolved(mv *mergeView, fx flatte.Effects[State]) {
 	lines := mv.result()
 	disk := onDisk(s.root, mv.path)
 	savePath := s.deps.savePath
-	s.commitRunAt(s.repoTopOf(disk), "Resolving "+baseName(mv.path)+"…", func(ctx context.Context, top string) error {
+	s.commitRunAt(s.commitTop(), "Resolving "+baseName(mv.path)+"…", func(ctx context.Context, top string) error {
 		_, err := editOnDisk([]diskEdit{{disk: disk, change: func(was buffer.Text) (buffer.Text, error) {
 			return buffer.NewFile(lines, was.CRLF(), was.Final(), nil), nil
 		}}}, savePath)
@@ -297,15 +297,6 @@ func (s *State) writeResolved(mv *mergeView, fx flatte.Effects[State]) {
 		}
 		s.notice = "Resolved " + baseName(mv.path)
 	}, fx)
-}
-
-// repoTopOf is the repository top the Commit pane knows for a file, else
-// the workspace's.
-func (s *State) repoTopOf(string) string {
-	if s.commit.work.Top != "" {
-		return s.commit.work.Top
-	}
-	return s.branches.info.Top
 }
 
 // mergeRow is one row of the three columns: a line of segment seg (k-th

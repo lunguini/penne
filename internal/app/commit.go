@@ -801,7 +801,7 @@ func (s *State) commitRowNode(i int, r commitRow, active, g bool) layout.Node {
 	if r.area == areaStash {
 		return kit.ListRow{
 			ID: id, Title: stashTitle(r.stash), Meta: r.stash.Ref, Disclosure: kit.DisclosureLeaf, Selected: i == s.commit.sel, Active: active,
-			Tooltip:  r.stash.Message + "\n" + r.stash.When.Format("2006-01-02 15:04"),
+			Tooltip:  r.stash.Message + "\n" + r.stash.When.Format(dayTimeLayout),
 			Trailing: []layout.Node{act(layout.IconArrowDown, "⤓", "Pop: bring its changes back and drop it")},
 		}.Layout()
 	}
