@@ -10,8 +10,8 @@ import (
 	"testing"
 
 	"github.com/lunguini/flatte"
-	"github.com/lunguini/flatte/flatui/layout"
 	"github.com/lunguini/flatte/flatest"
+	"github.com/lunguini/flatte/flatui/layout"
 
 	"github.com/lunguini/penne/internal/config"
 	"github.com/lunguini/penne/internal/restore"
