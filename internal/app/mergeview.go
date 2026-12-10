@@ -77,17 +77,11 @@ type mergeView struct {
 }
 
 func (s *State) shownMerge() *mergeView {
-	if p, ok := strings.CutPrefix(s.currentFile().path, mergePrefix); ok {
-		return s.merges[p]
-	}
-	return nil
+	return pageOf(s.merges, mergePrefix, s.currentFile().path)
 }
 
 func (v paneView) shownMerge() *mergeView {
-	if p, ok := strings.CutPrefix(v.file.path, mergePrefix); ok {
-		return v.state.merges[p]
-	}
-	return nil
+	return pageOf(v.state.merges, mergePrefix, v.file.path)
 }
 
 // conflicts are the segments that are conflicts, by index.
@@ -188,7 +182,7 @@ func (s *State) loadMerge(path string, fx flatte.Effects[State]) {
 
 // dropMerge forgets a merge view whose tab closed.
 func (s *State) dropMerge(tab string) {
-	if p, ok := strings.CutPrefix(tab, mergePrefix); ok && !s.tabbed(tab) {
+	if p, ok := s.closedPage(mergePrefix, tab); ok {
 		delete(s.merges, p)
 	}
 }

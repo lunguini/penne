@@ -130,17 +130,11 @@ func (v paneView) clampWrapped() {
 }
 
 func (v paneView) shownDiff() *diffView {
-	if key, ok := diffOf(v.file.path); ok {
-		return v.state.diffs[key]
-	}
-	return nil
+	return pageOf(v.state.diffs, diffPrefix, v.file.path)
 }
 
 func (v paneView) shownChanges() *changeList {
-	if dir, ok := changesOf(v.file.path); ok {
-		return v.state.changes[dir]
-	}
-	return nil
+	return pageOf(v.state.changes, changesPrefix, v.file.path)
 }
 
 func (v paneView) settingsShown() bool { return v.file.path == settingsTab }

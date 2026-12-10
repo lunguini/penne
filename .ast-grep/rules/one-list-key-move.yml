@@ -1,0 +1,12 @@
+id: one-list-key-move
+language: go
+severity: error
+message: A page list's ↑ ↓ Home End (and Page Up/Down) selection is listKeyMove (internal/app/listscroll.go); a popup's is listScroll.move.
+note: The history, changes and commit lists each moved and clamped their selection by hand (2026-12-10).
+rule:
+  kind: expression_case
+  regex: "^case flatte.KeyHome:\\s*\\S+ = 0\\s*$"
+files:
+  - internal/app/*.go
+ignores:
+  - internal/app/*_test.go

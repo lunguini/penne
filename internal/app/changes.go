@@ -100,10 +100,7 @@ func changeRows(set vcs.ChangeSet, root string) []changeRow {
 
 // shownChanges is the list the editor shows, or nil.
 func (s *State) shownChanges() *changeList {
-	if dir, ok := changesOf(s.currentFile().path); ok {
-		return s.changes[dir]
-	}
-	return nil
+	return pageOf(s.changes, changesPrefix, s.currentFile().path)
 }
 
 // rootAbs is the workspace root, absolute.
@@ -256,7 +253,7 @@ func inTree(path, dir string) bool {
 
 // dropChanges forgets a list once no pane has its tab.
 func (s *State) dropChanges(tab string) {
-	if dir, ok := changesOf(tab); ok && !s.tabbed(tab) {
+	if dir, ok := s.closedPage(changesPrefix, tab); ok {
 		delete(s.changes, dir)
 	}
 }
@@ -321,27 +318,15 @@ func (s *State) changesKey(k flatte.KeyEvent, fx flatte.Effects[State]) bool {
 	if cl == nil {
 		return false
 	}
-	page := max(s.rects[idChangesView].H-1, 1)
-	switch k.Key {
-	case flatte.KeyUp:
-		cl.sel--
-	case flatte.KeyDown:
-		cl.sel++
-	case flatte.KeyPageUp:
-		cl.sel -= page
-	case flatte.KeyPageDown:
-		cl.sel += page
-	case flatte.KeyHome:
-		cl.sel = 0
-	case flatte.KeyEnd:
-		cl.sel = len(cl.rows) - 1
-	case flatte.KeyEnter:
+	if k.Key == flatte.KeyEnter {
 		s.openChange(cl, cl.sel, fx)
 		return true
-	default:
+	}
+	sel, ok := listKeyMove(k.Key, cl.sel, len(cl.rows), max(s.rects[idChangesView].H-1, 1))
+	if !ok {
 		return false
 	}
-	cl.sel = max(min(cl.sel, len(cl.rows)-1), 0)
+	cl.sel = sel
 	view, content := s.glideLines(idChangesView, idChangesContent)
 	cl.scroll.at = revealRow(cl.scroll.at, cl.lineOf(cl.sel), len(cl.lines()), view, content, s.line <= 0)
 	return true

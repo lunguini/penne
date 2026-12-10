@@ -477,15 +477,12 @@ func (s *State) commitKey(k flatte.KeyEvent, fx flatte.Effects[State]) bool {
 	if c.typing {
 		return s.commitMessageKey(k, fx)
 	}
+	if sel, ok := listKeyMove(k.Key, c.sel, len(c.rows), 0); ok {
+		c.sel = sel
+		s.revealCommitRow()
+		return true
+	}
 	switch k.Key {
-	case flatte.KeyUp:
-		c.sel = max(c.sel-1, 0)
-	case flatte.KeyDown:
-		c.sel = min(c.sel+1, max(len(c.rows)-1, 0))
-	case flatte.KeyHome:
-		c.sel = 0
-	case flatte.KeyEnd:
-		c.sel = max(len(c.rows)-1, 0)
 	case flatte.KeyLeft, flatte.KeyRight:
 		if c.sel < len(c.rows) {
 			s.foldCommitArea(c.rows[c.sel].area, k.Key == flatte.KeyLeft)

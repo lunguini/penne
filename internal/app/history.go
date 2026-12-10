@@ -49,17 +49,11 @@ func historyOf(tab string) (string, bool) { return strings.CutPrefix(tab, histor
 
 // shownHistory is the history the editor shows, or nil.
 func (s *State) shownHistory() *historyList {
-	if key, ok := historyOf(s.currentFile().path); ok {
-		return s.histories[key]
-	}
-	return nil
+	return pageOf(s.histories, historyPrefix, s.currentFile().path)
 }
 
 func (v paneView) shownHistory() *historyList {
-	if key, ok := historyOf(v.file.path); ok {
-		return v.state.histories[key]
-	}
-	return nil
+	return pageOf(v.state.histories, historyPrefix, v.file.path)
 }
 
 // showHistory opens the current file's history; with lines, the history
@@ -112,7 +106,7 @@ func (s *State) openHistory(path string, from, to int, fx flatte.Effects[State])
 }
 
 func (s *State) dropHistory(tab string) {
-	if key, ok := historyOf(tab); ok && !s.tabbed(tab) {
+	if key, ok := s.closedPage(historyPrefix, tab); ok {
 		delete(s.histories, key)
 	}
 }
@@ -154,22 +148,15 @@ func (s *State) historyKeyEvent(k flatte.KeyEvent, fx flatte.Effects[State]) boo
 	if hl == nil {
 		return false
 	}
-	switch k.Key {
-	case flatte.KeyUp:
-		hl.sel--
-	case flatte.KeyDown:
-		hl.sel++
-	case flatte.KeyHome:
-		hl.sel = 0
-	case flatte.KeyEnd:
-		hl.sel = len(hl.commits) - 1
-	case flatte.KeyEnter:
+	if k.Key == flatte.KeyEnter {
 		s.openHistoryRow(hl, hl.sel, fx)
 		return true
-	default:
+	}
+	sel, ok := listKeyMove(k.Key, hl.sel, len(hl.commits), max(s.rects[idHistoryView].H-1, 1))
+	if !ok {
 		return false
 	}
-	hl.sel = max(min(hl.sel, len(hl.commits)-1), 0)
+	hl.sel = sel
 	view, content := s.glideLines(idHistoryView, idHistoryContent)
 	hl.scroll.at = revealRow(hl.scroll.at, hl.sel, len(hl.commits), view, content, s.line <= 0)
 	return true

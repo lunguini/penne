@@ -1,0 +1,12 @@
+id: one-page-tab
+language: go
+severity: error
+message: A page tab's value (diff, changes, history, merge) is pageOf(m, prefix, tab), and one whose tab closed is closedPage (internal/app/diffview.go).
+note: Each page kind had its own shown lookup on State and on paneView, and its own drop (2026-12-10).
+rule:
+  pattern: if $K, $OK := $F($$$); $OK { return $M[$K] }
+files:
+  - internal/app/*.go
+ignores:
+  - internal/app/diffview.go
+  - internal/app/*_test.go

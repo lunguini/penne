@@ -11,6 +11,29 @@ type listScroll struct {
 	top    int // the first row shown
 }
 
+// listKeyMove is the selection a page list's movement key leaves among
+// count rows: ↑ ↓ a row, Home and End the ends, Page Up and Page Down page
+// rows when page > 0. ok is false for another key.
+func listKeyMove(key flatte.Key, sel, count, page int) (int, bool) {
+	switch {
+	case key == flatte.KeyUp:
+		sel--
+	case key == flatte.KeyDown:
+		sel++
+	case key == flatte.KeyPageUp && page > 0:
+		sel -= page
+	case key == flatte.KeyPageDown && page > 0:
+		sel += page
+	case key == flatte.KeyHome:
+		sel = 0
+	case key == flatte.KeyEnd:
+		sel = count - 1
+	default:
+		return sel, false
+	}
+	return max(min(sel, count-1), 0), true
+}
+
 // move selects the item n away from the selection, within count items.
 func (l *listScroll) move(n, count int) {
 	if count == 0 {

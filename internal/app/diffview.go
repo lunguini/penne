@@ -79,6 +79,22 @@ func diffOf(tab string) (string, bool) { return strings.CutPrefix(tab, diffPrefi
 // isPage reports a tab that is no file (Settings, a diff).
 func isPage(path string) bool { return strings.HasPrefix(path, "\x00") }
 
+// pageOf is the page a tab named prefix+key shows, from m (nil for another
+// tab, or a page m no longer has): a diff, changes, history or merge tab.
+func pageOf[T any](m map[string]*T, prefix, tab string) *T {
+	if key, ok := strings.CutPrefix(tab, prefix); ok {
+		return m[key]
+	}
+	return nil
+}
+
+// closedPage is the key of a page tab (prefix+key) that no pane has any
+// more, its page to forget.
+func (s *State) closedPage(prefix, tab string) (string, bool) {
+	key, ok := strings.CutPrefix(tab, prefix)
+	return key, ok && !s.tabbed(tab)
+}
+
 // diffView is one file's diff tab.
 type diffView struct {
 	left        int    // first visible column of its lines
@@ -147,10 +163,7 @@ type diffView struct {
 
 // shownDiff is the diff the editor shows, or nil.
 func (s *State) shownDiff() *diffView {
-	if p, ok := diffOf(s.currentFile().path); ok {
-		return s.diffs[p]
-	}
-	return nil
+	return pageOf(s.diffs, diffPrefix, s.currentFile().path)
 }
 
 // showChanges opens the diff of the file in the editor (or, from the
@@ -598,7 +611,7 @@ func (s *State) cancelDiffWork(key string, fx flatte.Effects[State]) {
 
 // dropDiff forgets path's diff once no pane has its tab.
 func (s *State) dropDiff(tab string, fx flatte.Effects[State]) {
-	if key, ok := diffOf(tab); ok && !s.tabbed(tab) {
+	if key, ok := s.closedPage(diffPrefix, tab); ok {
 		s.cancelDiffWork(key, fx)
 		delete(s.diffs, key)
 	}
