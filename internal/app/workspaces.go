@@ -334,7 +334,10 @@ func (s *State) saveWorkspaceAs(path string, fx flatte.Effects[State]) {
 	if s.restore.dir != "" && s.restore.loaded {
 		s.keepState()
 		if err := restore.Move(s.restore.dir, s.workspaceID(), path); err != nil {
-			s.notice = "Could not keep the workspace: " + err.Error()
+			// Its session is still under the old ID: switching IDs now would
+			// leave it behind and start an empty one.
+			s.notice = "Could not keep the workspace with " + tildePath(path) + ": " + err.Error()
+			return
 		}
 	}
 	s.space.id, s.space.file, s.space.name = path, path, name

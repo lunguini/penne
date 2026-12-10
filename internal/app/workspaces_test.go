@@ -236,6 +236,35 @@ func TestRenameWorkspaceAndRemoveFolder(t *testing.T) {
 	}
 }
 
+// When the kept session cannot move to the file's ID, the workspace stays
+// the one it was: later saves still reach its session.
+func TestSaveWorkspaceAsKeepsTheSessionWhenItCannotMove(t *testing.T) {
+	t.Parallel()
+	dir := withState(t)
+	a := realPath(restoreRoot(t, map[string]string{"a.txt": "a\n"}))
+	d := launch(t, a, stateAt(dir))
+	s := d.State()
+	was := s.workspaceID()
+	if !s.keepState() {
+		t.Fatal("not kept")
+	}
+	store := restore.StoreFile(dir)
+	if err := os.Remove(store); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(store, 0o700); err != nil { // unreadable as the store
+		t.Fatal(err)
+	}
+	file := filepath.Join(a, "team"+restore.FileExt)
+	s.saveWorkspaceAs(file, flatte.Effects[State]{})
+	if s.workspaceID() != was || s.space.file != "" {
+		t.Fatalf("the workspace is %q (file %q), its session left at %q", s.workspaceID(), s.space.file, was)
+	}
+	if !strings.Contains(s.notice, "Could not") {
+		t.Fatalf("notice %q", s.notice)
+	}
+}
+
 // Save Workspace As… writes a file of the workspace's name, folders and
 // settings; the workspace is the file's from then on, and the file opens
 // it (from Finder) with its settings over the user's.
