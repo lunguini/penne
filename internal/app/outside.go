@@ -120,7 +120,7 @@ func (s *State) trail(path string) string {
 	if rest, ok := strings.CutPrefix(dir, top); ok && top != "" && (rest == "" || rest[0] == '/') {
 		return name + rest
 	}
-	return tildePath(dir)
+	return s.tildePath(dir)
 }
 
 // place is a position in a file, counted from 1 (Line 0: none).
@@ -222,7 +222,8 @@ func (s *State) openLink(tm *terminal, m flatte.MouseEvent, fx flatte.Effects[St
 	if len(links) == 0 {
 		return
 	}
-	look := linkSearch{root: s.rootAbs(), bases: []string{tm.restoreDir(), tm.dir}}
+	home, _ := s.deps.homeDir()
+	look := linkSearch{root: s.rootAbs(), home: home, bases: []string{tm.restoreDir(), tm.dir}}
 	for _, sess := range s.agents.sessions.Ordered() { // ended ones too: their output is still there
 		if sess.Terminal != strconv.Itoa(tm.id) {
 			continue
@@ -268,9 +269,10 @@ func (s *State) choosePlace(found []place) {
 
 // linkSearch is where a name in a terminal's output is looked for: root
 // is the workspace, bases the folders it may be relative to, repos the
-// trees and files the paths it may be the end of.
+// trees and files the paths it may be the end of; home is what ~ means
+// ("" for nothing).
 type linkSearch struct {
-	root                string
+	root, home          string
 	bases, repos, files []string
 }
 
@@ -294,12 +296,12 @@ func (l linkSearch) find(ctx context.Context, links []term.Link) []place {
 				path = filepath.FromSlash(rest)
 			}
 			var at []string
-			switch home, err := os.UserHomeDir(); {
+			switch {
 			case filepath.IsAbs(path):
 				at = []string{path}
 			case strings.HasPrefix(path, "~/"):
-				if err == nil {
-					at = []string{filepath.Join(home, path[2:])}
+				if l.home != "" {
+					at = []string{filepath.Join(l.home, path[2:])}
 				}
 			default:
 				for _, b := range l.bases {

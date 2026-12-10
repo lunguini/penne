@@ -269,7 +269,7 @@ func (s *State) resumeSession(sess *agent.Session, fx flatte.Effects[State]) {
 		return
 	}
 	if fi, err := os.Stat(sess.Cwd); err != nil || !fi.IsDir() {
-		s.notice = "Cannot resume: " + tildePath(sess.Cwd) + " is gone"
+		s.notice = "Cannot resume: " + s.tildePath(sess.Cwd) + " is gone"
 		return
 	}
 	tm := s.runAgentIn(sess.Cwd, sess.Title(), agent.AdapterOf(sess.Agent).ResumeCommand(s.settings.cfg.Agents.AgentCommand(), sess.ID), fx)
@@ -575,20 +575,20 @@ func (s *State) agentPlaces(sess *agent.Session) []layout.Node {
 		switch {
 		case !sess.Detailed(): // whose changes they are is not known
 			if i == 0 && !ended {
-				tip = "Show every change in " + tildePath(p.Top) + " (which are this session's is not known)"
+				tip = "Show every change in " + s.tildePath(p.Top) + " (which are this session's is not known)"
 			}
 		case p.Files == 1:
-			tip = "Review the file this session changed in " + tildePath(p.Top)
+			tip = "Review the file this session changed in " + s.tildePath(p.Top)
 		case p.Files > 1:
-			tip = fmt.Sprintf("Review the %d files this session changed in %s", p.Files, tildePath(p.Top))
+			tip = fmt.Sprintf("Review the %d files this session changed in %s", p.Files, s.tildePath(p.Top))
 		case i == 0 && p.Outside:
-			tip = "Review the changes in " + tildePath(p.Top)
+			tip = "Review the changes in " + s.tildePath(p.Top)
 		}
 		var right []layout.Node
 		if tip != "" {
 			right = append(right, changesLink(agentChangesPrefix+sess.ID+"\x00"+p.Top, label, tip))
 		}
-		out = append(out, line(layout.Label{NodeBase: layout.NodeBase{W: layout.Grow(1), Tooltip: where + "  (" + tildePath(p.Top) + ")"}, Text: where, Style: subtle, Truncate: true}, right...))
+		out = append(out, line(layout.Label{NodeBase: layout.NodeBase{W: layout.Grow(1), Tooltip: where + "  (" + s.tildePath(p.Top) + ")"}, Text: where, Style: subtle, Truncate: true}, right...))
 	}
 	return out
 }

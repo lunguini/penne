@@ -1258,7 +1258,7 @@ func (s *State) tildeConfig() string {
 	if s.settings.path == "" {
 		return "the settings file"
 	}
-	return tildePath(s.settings.path)
+	return s.tildePath(s.settings.path)
 }
 
 // overSettings reports a target on the Settings page (its window, its

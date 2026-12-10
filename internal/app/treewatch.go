@@ -374,7 +374,7 @@ func (s *State) applyTreeWatch(batch treeWatchBatch, err error, fx flatte.Effect
 			}
 			wasGone := s.treeWatch.base.gone
 			s.treeWatch.base = result.base
-			notice := tildePath(target.root) + " is gone"
+			notice := s.tildePath(target.root) + " is gone"
 			if result.missing && !wasGone && target.ready {
 				s.notice = notice
 			}
@@ -402,7 +402,7 @@ func (s *State) applyTreeWatch(batch treeWatchBatch, err error, fx flatte.Effect
 		}
 		wasGone := s.treeWatch.folders[target.folder].gone
 		s.treeWatch.folders[target.folder] = result.base
-		notice := tildePath(target.root) + " is gone"
+		notice := s.tildePath(target.root) + " is gone"
 		if result.missing && !wasGone && target.ready {
 			s.notice = notice
 		}

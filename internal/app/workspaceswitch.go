@@ -194,7 +194,7 @@ func (s *State) switcherChoose(i int, fx flatte.Effects[State]) {
 // beside it; in a terminal its name.
 func (s *State) workspaceButton(g bool) layout.Node {
 	title := s.workspaceTitle()
-	tip := s.tip("Workspace "+title+" ("+workspaceDetail(s.currentWorkspaceInfo())+"): switch, new, open, save as", mSwitchWorkspace)
+	tip := s.tip("Workspace "+title+" ("+s.workspaceDetail(s.currentWorkspaceInfo())+"): switch, new, open, save as", mSwitchWorkspace)
 	if !g { // a terminal's: the name alone, as before (a ▾ there reads as a fold)
 		return layout.Label{NodeBase: layout.NodeBase{ID: idSpaceButton, Tooltip: tip, Box: layout.Box{Interactive: true}}, Text: title, Style: strong, Truncate: true}
 	}
@@ -232,8 +232,8 @@ func (s *State) switcherPanel(frameW int) layout.Node {
 	rows := make([]kit.ListRow, 0, max(end-start, 0))
 	for i := start; i < end; i++ {
 		info := choices[i]
-		row := kit.ListRow{ID: spaceRowPrefix + strconv.Itoa(i), Icon: workspaceIcon(info), Title: info.Title(), Detail: workspaceDetail(info),
-			DetailKeepEnd: workspaceDetailEnd(info), Selected: i == sw.cursor, Active: true, Tooltip: workspaceTooltip(info)}
+		row := kit.ListRow{ID: spaceRowPrefix + strconv.Itoa(i), Icon: workspaceIcon(info), Title: info.Title(), Detail: s.workspaceDetail(info),
+			DetailKeepEnd: workspaceDetailEnd(info), Selected: i == sw.cursor, Active: true, Tooltip: s.workspaceTooltip(info)}
 		if !s.noFolder && info.ID == current {
 			row.Icon, row.Glyph = layout.IconCheck, "✓"
 		}
@@ -249,13 +249,13 @@ func (s *State) switcherPanel(frameW int) layout.Node {
 }
 
 // workspaceTooltip lists a workspace's folders in full, and its file.
-func workspaceTooltip(info restore.Info) string {
-	lines := []string{tildePath(info.Root)}
+func (s *State) workspaceTooltip(info restore.Info) string {
+	lines := []string{s.tildePath(info.Root)}
 	for _, f := range info.Folders {
-		lines = append(lines, tildePath(f))
+		lines = append(lines, s.tildePath(f))
 	}
 	if info.File != "" {
-		lines = append(lines, "Saved as "+tildePath(info.File))
+		lines = append(lines, "Saved as "+s.tildePath(info.File))
 	}
 	return strings.Join(lines, "\n")
 }

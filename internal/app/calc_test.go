@@ -45,12 +45,13 @@ func TestCalculate(t *testing.T) {
 // result its title; a terminal, with no icon column, leads with it.
 func TestCalculatorRowWearsEquals(t *testing.T) {
 	t.Parallel()
+	s := testState(t, t.TempDir())
 	entry := quickEntry{kind: quickEntryCalc, label: "42", labelRunes: 2, detail: "6 × 7", glyph: "="}
-	window := quickEntryRow(0, entry, true, true)
+	window := s.quickEntryRow(0, entry, true, true)
 	if window.Glyph != "=" || runsText(window.Runs) != "42  6 × 7" {
 		t.Fatalf("window: glyph %q, title %q", window.Glyph, runsText(window.Runs))
 	}
-	term := quickEntryRow(0, entry, true, false)
+	term := s.quickEntryRow(0, entry, true, false)
 	if term.Glyph != "" || runsText(term.Runs) != "= 42  6 × 7" || term.Runs[len(term.Runs)-1].Style != subtle {
 		t.Fatalf("terminal: glyph %q, title %q", term.Glyph, runsText(term.Runs))
 	}
@@ -68,8 +69,9 @@ func runsText(runs []layout.Run) string {
 // the Shortcuts page shows it; a terminal keeps it as the row's meta.
 func TestLauncherShortcutOnAKeycap(t *testing.T) {
 	t.Parallel()
+	s := testState(t, t.TempDir())
 	entry := quickEntry{kind: quickEntryCommand, label: "New Terminal", labelRunes: 12, shortcut: "⌥T"}
-	window := quickEntryRow(0, entry, false, true)
+	window := s.quickEntryRow(0, entry, false, true)
 	if window.Meta != "" || len(window.Trailing) != 1 {
 		t.Fatalf("window: meta %q, trailing %d", window.Meta, len(window.Trailing))
 	}
@@ -77,7 +79,7 @@ func TestLauncherShortcutOnAKeycap(t *testing.T) {
 	if l := caps[0].(layout.Label); len(caps) != 1 || l.Text != "⌥T" || l.Box.Fill != layout.FillPressed {
 		t.Fatalf("keycap %#v", caps)
 	}
-	if term := quickEntryRow(0, entry, false, false); term.Meta != "⌥T" || len(term.Trailing) != 0 {
+	if term := s.quickEntryRow(0, entry, false, false); term.Meta != "⌥T" || len(term.Trailing) != 0 {
 		t.Fatalf("terminal: meta %q, trailing %d", term.Meta, len(term.Trailing))
 	}
 }

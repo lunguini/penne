@@ -102,7 +102,8 @@ func (s *State) lightFiles() []string {
 func (s *State) openAsProject(fx flatte.Effects[State]) {
 	dir := s.rootAbs()
 	if f := s.currentFile(); f.path != "" && !isPage(f.path) {
-		dir = projectOf(onDisk(s.root, f.path))
+		home, _ := s.deps.homeDir()
+		dir = projectOf(onDisk(s.root, f.path), home)
 	}
 	flatte.OpenFile(fx, "light.promote", flatte.OpenDialog{Title: "Open Folder as Project", Directory: dir, Folders: true},
 		func(s *State, paths []string, err error) {
@@ -175,7 +176,7 @@ func (s *State) lightHeader(g bool, frameW int) layout.Node {
 	title := []layout.Node{layout.NewSpacer()}
 	if p := s.currentFile().path; p != "" && !isPage(p) {
 		dir := filepath.Dir(onDisk(s.root, p))
-		place := tildePath(dir)
+		place := s.tildePath(dir)
 		w := min(utf8.RuneCountInString(place), max(frameW/3, utf8.RuneCountInString(filepath.Base(dir))+2))
 		title = []layout.Node{
 			layout.Label{Text: baseName(p), Style: strong},

@@ -159,7 +159,7 @@ func (s *State) showFolderHistory(abs string, fx flatte.Effects[State]) {
 		}
 	}
 	if top == "" || !ok {
-		s.notice = "Not in the project's git repository: " + tildePath(abs)
+		s.notice = "Not in the project's git repository: " + s.tildePath(abs)
 		return
 	}
 	s.cancelFieldPaste(&s.gitLog.path)

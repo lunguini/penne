@@ -726,7 +726,7 @@ func (s *State) terminalHere(path string, fx flatte.Effects[State]) {
 	if err == nil && !fi.IsDir() {
 		path = filepath.Dir(path)
 	} else if err != nil {
-		s.notice = tildePath(path) + " is gone"
+		s.notice = s.tildePath(path) + " is gone"
 		return
 	}
 	s.terms.open = true
@@ -759,7 +759,7 @@ func (s *State) revealOnDisk(path string, fx flatte.Effects[State]) {
 		func(ctx context.Context) (struct{}, error) { return struct{}{}, show(ctx, path) },
 		func(s *State, _ struct{}, err error) {
 			if err != nil {
-				s.notice = "Could not show " + tildePath(path) + " in Finder"
+				s.notice = "Could not show " + s.tildePath(path) + " in Finder"
 			}
 		})
 }

@@ -78,7 +78,7 @@ func (s *State) onPanic(p flatte.Panic, fx flatte.Effects[State]) {
 	s.panics.showing, s.panics.more = true, 0
 	flatte.Alert(fx, "panic.alert", flatte.AlertDialog{
 		Title:   "Something went wrong",
-		Message: panicMessage(p, logged),
+		Message: s.panicMessage(p, logged),
 		Buttons: []string{"OK", "Copy Details", "Report on GitHub"},
 	}, func(s *State, button int, err error) {
 		s.panics.showing = false
@@ -125,7 +125,7 @@ func (s *State) offerQuit(p flatte.Panic, count int, details string, fx flatte.E
 
 // panicMessage is the alert's text: that Penne is still running, the
 // cause in short, where in the code, and where the details are.
-func panicMessage(p flatte.Panic, logged string) string {
+func (s *State) panicMessage(p flatte.Panic, logged string) string {
 	cause := fmt.Sprint(p.Value)
 	cause = strings.TrimPrefix(cause, "runtime error: ")
 	if r := []rune(cause); len(r) > 160 {
@@ -139,7 +139,7 @@ func panicMessage(p flatte.Panic, logged string) string {
 		b.WriteString("\n(" + w + ")")
 	}
 	if logged != "" {
-		b.WriteString("\n\nDetails: " + tildePath(logged))
+		b.WriteString("\n\nDetails: " + s.tildePath(logged))
 	}
 	return b.String()
 }

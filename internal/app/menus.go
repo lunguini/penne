@@ -528,7 +528,8 @@ func (s *State) menu(id string, fx flatte.Effects[State]) {
 	case mLanguage:
 		s.openLanguage()
 	case mSoftWrap:
-		s.toggleSoftWrap(fx)
+		s.flipSetting(keySoftWrap)
+		s.saveSettings(fx)
 	case mMarkdownPreview:
 		s.toggleMarkdown()
 	case mZoomIn, mZoomOut, mZoomReset:

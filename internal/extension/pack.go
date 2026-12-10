@@ -124,9 +124,20 @@ func Load(dir string) ([]Pack, error) {
 		}
 		packs = append(packs, p)
 	}
-	slices.SortFunc(packs, func(a, b Pack) int { return strings.Compare(strings.ToLower(a.Name), strings.ToLower(b.Name)) })
+	slices.SortFunc(packs, ByName)
 	return packs, errors.Join(errs...)
 }
+
+// LoadOne reads the pack id in dir, as Load would.
+func LoadOne(dir, id string) (Pack, error) {
+	if !validID(id) {
+		return Pack{}, fmt.Errorf("not a pack id: %q", id)
+	}
+	return readPack(filepath.Join(dir, id))
+}
+
+// ByName orders packs as Load lists them: by name, case ignored.
+func ByName(a, b Pack) int { return strings.Compare(strings.ToLower(a.Name), strings.ToLower(b.Name)) }
 
 func readPack(dir string) (Pack, error) {
 	b, err := os.ReadFile(filepath.Join(dir, manifestName))

@@ -44,8 +44,9 @@ func (s *State) openSystem(p string, fx flatte.Effects[State]) {
 // next: one at a time, so they open in the order they came.
 func (s *State) lookNextOpen(fx flatte.Effects[State]) {
 	p := s.opening[0]
+	home, _ := s.deps.homeDir()
 	flatte.Go(fx, "open.system",
-		func(context.Context) (openLook, error) { return lookOpen(p) },
+		func(context.Context) (openLook, error) { return lookOpen(p, home) },
 		func(s *State, l openLook, err error) {
 			s.opening = s.opening[1:]
 			if err != nil {
@@ -68,19 +69,19 @@ type openLook struct {
 
 // lookOpen reads what opening p needs; its error says so for the notice
 // line.
-func lookOpen(p string) (openLook, error) {
+func lookOpen(p, home string) (openLook, error) {
 	fi, err := os.Stat(p)
 	if err != nil {
 		return openLook{}, errors.New("Could not open " + filepath.Base(p) + ": " + err.Error())
 	}
 	if !fi.IsDir() && restore.IsWorkspaceFile(p) {
-		sh, err := readWorkspaceFile(p)
+		sh, err := readWorkspaceFile(p, home)
 		return openLook{shared: &sh}, err
 	}
 	if fi.IsDir() {
 		return openLook{dir: true}, nil
 	}
-	return openLook{project: projectOf(p)}, nil
+	return openLook{project: projectOf(p, home)}, nil
 }
 
 // openLooked opens p, as l found it, where routeOpen says.

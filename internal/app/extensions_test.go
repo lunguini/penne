@@ -393,3 +393,28 @@ func clickPackOff(t *testing.T, d *flatest.Driver[State], id string) {
 	d.Send(cmdKey('w'))
 	openAll(t, d, "q.sql")
 }
+
+// An installed pack joins the list in Load's order (name, case ignored),
+// replacing an older install of it, without touching a list another
+// window shares.
+func TestPackInstalledKeepsLoadOrder(t *testing.T) {
+	t.Parallel()
+	s := testState(t, t.TempDir())
+	pack := func(id, name string) installedPack {
+		return installedPack{Pack: extension.Pack{Manifest: extension.Manifest{ID: id, Name: name}}}
+	}
+	shared := []installedPack{pack("x.a", "alpha"), pack("x.c", "Charlie")}
+	s.settings.exts.packs = shared
+	s.packInstalled(pack("x.b", "Bravo"))
+	s.packInstalled(pack("x.a", "Delta")) // renamed on reinstall
+	var got []string
+	for _, p := range s.settings.exts.packs {
+		got = append(got, p.Name)
+	}
+	if strings.Join(got, ",") != "Bravo,Charlie,Delta" {
+		t.Fatalf("packs %v", got)
+	}
+	if shared[0].Name != "alpha" || shared[1].Name != "Charlie" {
+		t.Fatalf("the shared list changed: %+v", shared)
+	}
+}

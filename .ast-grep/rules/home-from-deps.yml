@@ -1,0 +1,12 @@
+id: home-from-deps
+language: go
+severity: error
+message: The app reads the home folder from s.deps.homeDir (tests set it); off the loop, capture it first (tildeIn, projectOf, linkSearch.home).
+note: tildePath, projectOf and the terminal's link search read the real home, so tests could not set it (2026-12-11).
+rule:
+  pattern: os.UserHomeDir()
+files:
+  - internal/app/*.go
+ignores:
+  - internal/app/deps.go
+  - internal/app/*_test.go

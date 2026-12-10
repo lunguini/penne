@@ -208,7 +208,7 @@ func (s *State) promptHint() string {
 	case askBranch, askTag:
 		return s.commitPromptHint()
 	case askNewWorkspace:
-		return "Names the new workspace of " + workspaceDetail(restore.Info{Root: s.prompt.folders[0], Folders: s.prompt.folders[1:]})
+		return "Names the new workspace of " + s.workspaceDetail(restore.Info{Root: s.prompt.folders[0], Folders: s.prompt.folders[1:]})
 	case askWorkspaceName:
 		return "Renames the workspace"
 	}

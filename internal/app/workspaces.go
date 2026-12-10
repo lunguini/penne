@@ -135,8 +135,8 @@ func workspaceIcon(info restore.Info) layout.IconName {
 
 // workspaceDetail is what a list says of a workspace beside its title:
 // its folder, or its folders' names.
-func workspaceDetail(info restore.Info) string {
-	detail := tildePath(info.Root)
+func (s *State) workspaceDetail(info restore.Info) string {
+	detail := s.tildePath(info.Root)
 	if len(info.Folders) > 0 {
 		names := []string{filepath.Base(info.Root)}
 		for _, f := range info.Folders {
@@ -185,8 +185,9 @@ func (s *State) openWorkspaceFile(path string, fx flatte.Effects[State]) {
 		s.notice = err.Error()
 		return
 	}
+	home, _ := s.deps.homeDir()
 	flatte.Go(fx, "open.workspaceFile",
-		func(context.Context) (restore.Shared, error) { return readWorkspaceFile(path) },
+		func(context.Context) (restore.Shared, error) { return readWorkspaceFile(path, home) },
 		func(s *State, sh restore.Shared, err error) {
 			if err != nil {
 				s.notice = err.Error()
@@ -198,13 +199,13 @@ func (s *State) openWorkspaceFile(path string, fx flatte.Effects[State]) {
 
 // readWorkspaceFile reads the workspace file at path and checks its first
 // folder is one; its error says so for the notice line.
-func readWorkspaceFile(path string) (restore.Shared, error) {
+func readWorkspaceFile(path, home string) (restore.Shared, error) {
 	sh, err := restore.ReadShared(path)
 	if err != nil {
 		return sh, errors.New("Could not open the workspace: " + err.Error())
 	}
 	if st, err := os.Stat(sh.Folders[0]); err != nil || !st.IsDir() {
-		return sh, errors.New("Could not open the workspace: " + tildePath(sh.Folders[0]) + " is not a folder")
+		return sh, errors.New("Could not open the workspace: " + tildeIn(home, sh.Folders[0]) + " is not a folder")
 	}
 	return sh, nil
 }
@@ -354,13 +355,13 @@ func (s *State) saveWorkspaceAs(path string, fx flatte.Effects[State]) {
 		if err := restore.Move(s.restore.dir, s.workspaceID(), path); err != nil {
 			// Its session is still under the old ID: switching IDs now would
 			// leave it behind and start an empty one.
-			s.notice = "Could not keep the workspace with " + tildePath(path) + ": " + err.Error()
+			s.notice = "Could not keep the workspace with " + s.tildePath(path) + ": " + err.Error()
 			return
 		}
 	}
 	s.space.id, s.space.file, s.space.name = path, path, name
 	s.space.shared, _ = restore.MarshalShared(path, sh)
-	s.notice = "Saved the workspace as " + tildePath(path)
+	s.notice = "Saved the workspace as " + s.tildePath(path)
 	s.writeState(fx)
 }
 

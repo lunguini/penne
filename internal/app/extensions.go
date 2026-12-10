@@ -91,13 +91,18 @@ func readPacks(dir string) ([]installedPack, error) {
 	packs, err := extension.Load(dir)
 	out := make([]installedPack, 0, len(packs))
 	for _, p := range packs {
-		ip := installedPack{Pack: p}
-		for _, t := range p.Contributes.Themes {
-			ip.themes = append(ip.themes, packTheme{key: p.ThemeKey(t), label: t.Label, theme: withShippedFonts(t.Flatte())})
-		}
-		out = append(out, ip)
+		out = append(out, packOf(p))
 	}
 	return out, err
+}
+
+// packOf is p with its themes made.
+func packOf(p extension.Pack) installedPack {
+	ip := installedPack{Pack: p}
+	for _, t := range p.Contributes.Themes {
+		ip.themes = append(ip.themes, packTheme{key: p.ThemeKey(t), label: t.Label, theme: withShippedFonts(t.Flatte())})
+	}
+	return ip
 }
 
 // startExtensions is a window's packs as it opens: another window's, when
@@ -138,6 +143,16 @@ func (s *State) loadExtensions(fx flatte.Effects[State]) {
 func (s *State) packsRead(packs []installedPack, loadErr string) {
 	e := &s.settings.exts
 	e.packs, e.loaded, e.loadErr = packs, true, loadErr
+	s.packsChanged()
+}
+
+// packInstalled puts p, just installed, among the packs (replacing an
+// older install of it) in Load's order, and applies them.
+func (s *State) packInstalled(p installedPack) {
+	e := &s.settings.exts
+	e.packs = slices.DeleteFunc(slices.Clone(e.packs), func(ip installedPack) bool { return ip.ID == p.ID })
+	i, _ := slices.BinarySearchFunc(e.packs, p, func(a, b installedPack) int { return extension.ByName(a.Pack, b.Pack) })
+	e.packs = slices.Insert(e.packs, i, p)
 	s.packsChanged()
 }
 
@@ -377,12 +392,10 @@ func (s *State) installPack(busy string, build func(context.Context) (extension.
 			if err != nil {
 				return installedPack{}, err
 			}
-			packs, _ := readPacks(dir)
-			i := slices.IndexFunc(packs, func(ip installedPack) bool { return ip.ID == p.ID })
-			if i < 0 {
-				return installedPack{}, fmt.Errorf("%s did not read back", p.ID)
+			if p, err = extension.LoadOne(dir, p.ID); err != nil {
+				return installedPack{}, fmt.Errorf("%s did not read back: %w", b.ID, err)
 			}
-			return packs[i], nil
+			return packOf(p), nil
 		},
 		func(s *State, p installedPack, err error) {
 			s.setPackBusy(busy, "")
@@ -391,7 +404,9 @@ func (s *State) installPack(busy string, build func(context.Context) (extension.
 				return
 			}
 			s.notice = "Installed " + p.Name + ": " + packSummary(p.Pack)
-			s.loadExtensions(fx)
+			for _, w := range s.windowsNow() { // every window at once, as loadExtensions does
+				w.s.packInstalled(p)
+			}
 		})
 }
 

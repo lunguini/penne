@@ -301,8 +301,14 @@ func (s *State) zmxHookEnv(tm *terminal, env []string) []string {
 }
 
 // tildePath writes a path under the home directory as ~/….
-func tildePath(p string) string {
-	if home, err := os.UserHomeDir(); err == nil && strings.HasPrefix(p, home+string(filepath.Separator)) {
+func (s *State) tildePath(p string) string {
+	home, _ := s.deps.homeDir()
+	return tildeIn(home, p)
+}
+
+// tildeIn is p with home ("" for none) written ~, off the loop.
+func tildeIn(home, p string) string {
+	if home != "" && strings.HasPrefix(p, home+string(filepath.Separator)) {
 		return "~" + p[len(home):]
 	}
 	return p
@@ -331,7 +337,7 @@ func (s *State) newAgentSession(fx flatte.Effects[State]) {
 				s.startAgentIn(root, "", fx)
 				return
 			}
-			s.notice = "Agent session on branch " + wt[1] + " in " + tildePath(wt[0])
+			s.notice = "Agent session on branch " + wt[1] + " in " + s.tildePath(wt[0])
 			s.startAgentIn(wt[0], filepath.Base(wt[0]), fx)
 		})
 }

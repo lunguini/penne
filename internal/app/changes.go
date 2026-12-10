@@ -426,7 +426,7 @@ func (s *State) changesPageAt(v paneView, cl *changeList, g bool, p *theme.Palet
 	case !cl.loaded && cl.err == nil:
 		return note("Listing changes…")
 	case errors.Is(cl.err, vcs.ErrNoRepo):
-		return emptyState("Not in a git repository", tildePath(cl.dir)+" is not in a git repository, so there is nothing to compare.", false)
+		return emptyState("Not in a git repository", s.tildePath(cl.dir)+" is not in a git repository, so there is nothing to compare.", false)
 	case cl.err != nil && !cl.loaded:
 		return emptyState("Could not list changes", cl.err.Error(), false)
 	}

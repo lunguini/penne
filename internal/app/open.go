@@ -42,10 +42,9 @@ func NewAt(path string) *State {
 // repository it is in (the nearest folder above it with a .git), else its
 // folder. A repository at the home folder (dotfiles) or above it does not
 // count for a file under home: the file's folder is the project then.
-func projectOf(file string) string {
+func projectOf(file, home string) string {
 	file, _ = filepath.Abs(file)
 	dir := filepath.Dir(file)
-	home, _ := os.UserHomeDir()
 	for d := dir; ; d = filepath.Dir(d) {
 		if home != "" && d == filepath.Clean(home) {
 			return dir // reached home: no repository under it

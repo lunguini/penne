@@ -1,6 +1,7 @@
 package app
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -187,10 +188,10 @@ func TestNewAtAFileOpensTheLightEditor(t *testing.T) {
 }
 
 // A repository at the home folder (dotfiles) is not a file's project: its
-// own folder is. Kept serial: it sets HOME.
+// own folder is.
 func TestProjectOfStopsAtHome(t *testing.T) {
+	t.Parallel()
 	home := realPath(t.TempDir())
-	t.Setenv("HOME", home)
 	dir := filepath.Join(home, "notes")
 	for _, d := range []string{filepath.Join(home, ".git"), dir} {
 		if err := os.MkdirAll(d, 0o755); err != nil {
@@ -201,13 +202,13 @@ func TestProjectOfStopsAtHome(t *testing.T) {
 	if err := os.WriteFile(file, nil, 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if got := projectOf(file); got != dir {
+	if got := projectOf(file, home); got != dir {
 		t.Fatalf("projectOf = %q, want the file's folder %q", got, dir)
 	}
 	if err := os.Mkdir(filepath.Join(dir, ".git"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if got := projectOf(filepath.Join(dir, "a.md")); got != dir {
+	if got := projectOf(filepath.Join(dir, "a.md"), home); got != dir {
 		t.Fatalf("a repository under home: %q", got)
 	}
 }
@@ -234,4 +235,26 @@ func TestFileLaunchLeavesTheSessionAlone(t *testing.T) {
 	}
 	d = launch(t, a, state)
 	requireSessionTabs(t, d.State(), realPath(filepath.Join(a, "other.go")))
+}
+
+// A path under the home folder the deps name is written ~/…; others, and
+// the home folder's sibling with its name as a prefix, stay whole.
+func TestTildePathUsesTheDepsHome(t *testing.T) {
+	t.Parallel()
+	s := testState(t, t.TempDir())
+	home := filepath.Join(string(filepath.Separator), "Users", "me")
+	s.deps.homeDir = func() (string, error) { return home, nil }
+	for p, want := range map[string]string{
+		filepath.Join(home, "proj", "a.go"): "~" + string(filepath.Separator) + filepath.Join("proj", "a.go"),
+		home + "2":                          home + "2",
+		filepath.Join(string(filepath.Separator), "tmp", "x"): filepath.Join(string(filepath.Separator), "tmp", "x"),
+	} {
+		if got := s.tildePath(p); got != want {
+			t.Errorf("tildePath(%q) = %q, want %q", p, got, want)
+		}
+	}
+	s.deps.homeDir = func() (string, error) { return "", errors.New("no home") }
+	if p := filepath.Join(home, "a"); s.tildePath(p) != p {
+		t.Errorf("with no home: %q", s.tildePath(p))
+	}
 }

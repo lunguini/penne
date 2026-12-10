@@ -701,7 +701,7 @@ func (s *State) serverRow(name string) (about string, actions []string) {
 	r, recipe := s.serverRecipe(name)
 	switch {
 	case info.path != "":
-		about = "On your PATH: " + tildePath(info.path) + "."
+		about = "On your PATH: " + s.tildePath(info.path) + "."
 		if lsp.ServerRequiresNode(name) && info.node == "" && recipe {
 			about += " Node.js is missing; install a managed copy to run it."
 			actions = []string{"Install"}

@@ -200,7 +200,7 @@ func (s *State) title() string {
 	}
 	if key, ok := diffOf(s.currentFile().path); ok {
 		p, _ := splitDiffKey(key)
-		return "Changes: " + tildePath(p) + " — " + name
+		return "Changes: " + s.tildePath(p) + " — " + name
 	}
 	if s.currentFile().path != "" {
 		dot := ""
@@ -210,7 +210,7 @@ func (s *State) title() string {
 		if s.light { // no project to name
 			return dot + baseName(s.currentFile().path) + " — Penne"
 		}
-		return dot + tildePath(s.currentFile().path) + " — " + name
+		return dot + s.tildePath(s.currentFile().path) + " — " + name
 	}
 	if s.onNewTab() {
 		return "New Tab"
@@ -247,7 +247,7 @@ func (s *State) header(g bool) layout.Node {
 	if !s.noFolder {
 		left = append(left, s.workspaceButton(g))
 		if name := filepath.Base(s.project()); name != s.workspaceTitle() { // another folder's row or file is chosen
-			left = append(left, layout.Label{NodeBase: layout.NodeBase{Tooltip: tildePath(s.project())}, Text: name, Style: strong, Truncate: true})
+			left = append(left, layout.Label{NodeBase: layout.NodeBase{Tooltip: s.tildePath(s.project())}, Text: name, Style: strong, Truncate: true})
 		}
 	}
 	if s.branches.info.Top != "" {
@@ -392,7 +392,7 @@ func (s *State) statusPath() layout.Node {
 	if dir := s.trail(path); dir != "" {
 		text = dir + "/" + name
 	}
-	return layout.Label{NodeBase: layout.NodeBase{ID: idStatusPath, Tooltip: tildePath(s.copyPath(path))}, Text: text,
+	return layout.Label{NodeBase: layout.NodeBase{ID: idStatusPath, Tooltip: s.tildePath(s.copyPath(path))}, Text: text,
 		Style: layout.TextStyle{Role: layout.TextMeta, Color: layout.ColorSecondary}, Truncate: true, KeepEnd: len(name)}
 }
 
@@ -703,7 +703,7 @@ func (s *State) treeRowNode(row flatui.TreeRow, prefix, cursor string, g, focuse
 		}
 	}
 	if l, ok := n.(layout.Row); ok && s.isSection(row.ID) {
-		l.Tooltip = tildePath(s.copyPath(row.ID))
+		l.Tooltip = s.tildePath(s.copyPath(row.ID))
 		n = l
 	}
 	if l, ok := n.(layout.Row); ok && row.Expandable && s.isProject(row.ID) {

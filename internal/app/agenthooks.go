@@ -115,7 +115,7 @@ func (s *State) connectAgent(k agent.Kind, fx flatte.Effects[State]) {
 	if s.agents.hookStatusOf(k).outdated {
 		title, ok = "Update Penne's connection to "+ad.Name+"?", "Update"
 	}
-	msg := "Penne will add a hook to " + tildePath(path) + " for " + strconv.Itoa(len(ad.Events)) + " " + ad.Name +
+	msg := "Penne will add a hook to " + s.tildePath(path) + " for " + strconv.Itoa(len(ad.Events)) + " " + ad.Name +
 		" events. It reports a session's state to Penne only when " + ad.Program + " runs in a Penne terminal, and does nothing elsewhere. The current file is kept as " +
 		ad.FileName() + ".penne-backup; Disconnect removes the hook."
 	if ad.Review != "" {

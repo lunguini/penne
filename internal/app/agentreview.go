@@ -364,7 +364,7 @@ func (s *State) confirmCleanup(cl *changeList, fx flatte.Effects[State]) {
 		what = "Its branch " + cl.set.Branch
 	}
 	flatte.Alert(fx, "changes.cleanup", flatte.AlertDialog{
-		Title:   "Remove the worktree " + tildePath(cl.set.Top) + "?",
+		Title:   "Remove the worktree " + s.tildePath(cl.set.Top) + "?",
 		Message: "The folder is deleted. " + what + " and its commits stay. Nothing is removed while it has uncommitted changes.",
 		Buttons: []string{"Remove Worktree", "Cancel"},
 	}, func(s *State, button int, err error) {
@@ -382,11 +382,11 @@ func (s *State) cleanupWorktree(cl *changeList, fx flatte.Effects[State]) {
 		func(s *State, _ struct{}, err error) {
 			switch {
 			case errors.Is(err, vcs.ErrUncommitted):
-				s.notice = tildePath(top) + " has uncommitted changes: commit or discard them first (nothing was removed)"
+				s.notice = s.tildePath(top) + " has uncommitted changes: commit or discard them first (nothing was removed)"
 			case err != nil:
 				s.notice = "Could not remove the worktree: " + err.Error()
 			default:
-				s.notice = "Removed the worktree " + tildePath(top)
+				s.notice = "Removed the worktree " + s.tildePath(top)
 				s.forgetAcceptedOf(cl.agent)
 				if branch != "" {
 					s.notice += "; branch " + branch + " kept"

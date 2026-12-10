@@ -272,7 +272,7 @@ func (s *State) quickCatalog() quickCatalog {
 	for _, tm := range s.terms.list {
 		detail := "Terminal"
 		if tm.dir != "" {
-			detail += " · " + tildePath(tm.dir)
+			detail += " · " + s.tildePath(tm.dir)
 		}
 		if s.terminalHidden(tm) {
 			detail += " · hidden"
@@ -297,9 +297,9 @@ func (s *State) quickCatalog() quickCatalog {
 		})
 	}
 	for _, info := range s.switcherChoices() {
-		detail := "Workspace · " + workspaceDetail(info)
+		detail := "Workspace · " + s.workspaceDetail(info)
 		if !s.noFolder && info.ID == s.workspaceID() {
-			detail = "Current workspace · " + workspaceDetail(info)
+			detail = "Current workspace · " + s.workspaceDetail(info)
 		}
 		catalog.actions = append(catalog.actions, quickAction{
 			kind: quickEntryWorkspace, group: "Workspaces", id: info.ID, label: info.Title(), detail: detail,
@@ -793,7 +793,7 @@ func (s *State) quickPanel(frameW int, g bool) layout.Node {
 	end := min(q.top+quickRows, len(q.entries))
 	rows := make([]kit.ListRow, 0, max(end-q.top, 0))
 	for i := q.top; i < end; i++ {
-		row := quickEntryRow(i, q.entries[i], i == q.cursor, g)
+		row := s.quickEntryRow(i, q.entries[i], i == q.cursor, g)
 		row.Group = q.entries[i].group
 		rows = append(rows, row)
 	}
@@ -861,9 +861,9 @@ func (q *quickOpen) footer() string {
 	return hint
 }
 
-func quickEntryRow(i int, entry quickEntry, selected, g bool) kit.ListRow {
+func (s *State) quickEntryRow(i int, entry quickEntry, selected, g bool) kit.ListRow {
 	if entry.kind == quickEntryFile {
-		return quickRow(i, entry.file, selected, g)
+		return s.quickRow(i, entry.file, selected, g)
 	}
 	shown, labelRunes, lead := entry.label, entry.labelRunes, 0
 	if entry.glyph != "" && !g { // no icon column: the glyph leads the label
@@ -945,7 +945,7 @@ func pickerAnchor(id string, w layout.Size) layout.Node {
 
 // quickRow is a hit as a kit row (the recipe's icon, inset and selection):
 // the name and its folder as rich text, the matched letters accented.
-func quickRow(i int, h quickHit, selected, g bool) kit.ListRow {
+func (s *State) quickRow(i int, h quickHit, selected, g bool) kit.ListRow {
 	dir, name := parentPath(h.label), baseName(h.label)
 	nameStyle, dirStyle := body, subtle
 	if h.ignored {
@@ -955,7 +955,7 @@ func quickRow(i int, h quickHit, selected, g bool) kit.ListRow {
 	nameStart := len([]rune(h.label)) - len([]rune(name))
 	runs := highlightRuns(name, nameStart, h.pos, nameStyle, hl)
 	if filepath.IsAbs(dir) && len(h.pos) == 0 {
-		dir = tildePath(dir)
+		dir = s.tildePath(dir)
 	}
 	if dir != "" {
 		runs = append(runs, layout.Run{Text: "  ", Style: dirStyle})

@@ -6,7 +6,6 @@ import (
 
 	"charm.land/lipgloss/v2"
 
-	"github.com/lunguini/flatte"
 	"github.com/lunguini/flatte/flatui/layout"
 	"github.com/lunguini/flatte/theme"
 
@@ -33,13 +32,6 @@ var oneRow = []editor.Row{{}}
 // softWrap reports whether the code view wraps lines: the setting, once a
 // layout has given the view's width.
 func (s *State) softWrap() bool { return s.paneView(s.pane).softWrap() }
-
-// toggleSoftWrap turns soft wrap on or off and saves the setting.
-func (s *State) toggleSoftWrap(fx flatte.Effects[State]) {
-	s.settings.cfg.Editor.SoftWrap = !s.settings.cfg.Editor.SoftWrap
-	s.wrapChanged()
-	s.saveSettings(fx)
-}
 
 // wrapChanged keeps every view's place once soft wrap is turned on or off:
 // the same top line, and the cursor in view.

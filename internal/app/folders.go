@@ -351,7 +351,7 @@ func (s *State) showInFiles(path string, fx flatte.Effects[State]) {
 		top = f.origin.Top
 	}
 	if _, err := os.Stat(top); err != nil {
-		s.notice = tildePath(top) + " is gone"
+		s.notice = s.tildePath(top) + " is gone"
 		return
 	}
 	s.addFolder(top, path, fx)

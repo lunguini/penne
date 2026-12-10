@@ -460,7 +460,7 @@ func (s *State) navigationLabel(path string) string {
 			return folder.name + "/" + filepath.ToSlash(rel)
 		}
 	}
-	return tildePath(path)
+	return s.tildePath(path)
 }
 
 func (s *State) navigationView(frameW int, g bool) []layout.Node {

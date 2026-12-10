@@ -199,7 +199,7 @@ func TestTreeWatchTracksAddedFolders(t *testing.T) {
 		t.Fatal(err)
 	}
 	d.Advance(treeWatchEvery)
-	wantNotice := tildePath(lib) + " is gone"
+	wantNotice := s.tildePath(lib) + " is gone"
 	if s.notice != wantNotice || !hasRow(s, lib) {
 		t.Fatalf("missing added folder: notice=%q rows=%v", s.notice, rowIDs(s))
 	}
@@ -230,7 +230,7 @@ func TestTreeWatchRootDisappearanceIsReportedOnceAndRecovers(t *testing.T) {
 		t.Fatal(err)
 	}
 	d.Advance(treeWatchEvery)
-	wantNotice := tildePath(root) + " is gone"
+	wantNotice := s.tildePath(root) + " is gone"
 	if s.notice != wantNotice || !hasRow(s, "a.txt") {
 		t.Fatalf("notice=%q rows=%v", s.notice, rowIDs(s))
 	}
