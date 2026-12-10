@@ -634,3 +634,35 @@ func TestSelectColumnsWideText(t *testing.T) {
 		sl(at(2, 0), at(2, 2)),
 	}, 2)
 }
+
+// Selections on lines that meet delete them as one run, the line breaks
+// around it counted once; several carets on one line reaching to the end
+// of the document leave valid text (they once cut a character in half).
+func TestDeleteLinesMeetingSelections(t *testing.T) {
+	t.Parallel()
+	d := doc("a\nb\nc")
+	d.SetSels([]Sel{caret(at(1, 0)), caret(at(2, 0))}, 0)
+	d.DeleteLines()
+	if got := d.Text().String(); got != "a" {
+		t.Fatalf("text %q, want %q", got, "a")
+	}
+	checkSels(t, d, []Sel{caret(at(0, 0))}, 0)
+
+	d = doc("é\n\n中\n0")
+	d.SetSels([]Sel{caret(at(2, 0)), caret(at(3, 0)), caret(at(3, 1))}, 0)
+	d.DeleteLines()
+	if got := d.Text().String(); got != "é\n" {
+		t.Fatalf("text %q, want %q", got, "é\n")
+	}
+	if !d.Undo() || d.Text().String() != "é\n\n中\n0" {
+		t.Fatalf("undo: %q", d.Text().String())
+	}
+
+	// Separate runs still go one by one.
+	d = doc("a\nb\nc\nd\ne")
+	d.SetSels([]Sel{caret(at(0, 0)), caret(at(1, 0)), caret(at(3, 0))}, 0)
+	d.DeleteLines()
+	if got := d.Text().String(); got != "c\ne" {
+		t.Fatalf("text %q, want %q", got, "c\ne")
+	}
+}

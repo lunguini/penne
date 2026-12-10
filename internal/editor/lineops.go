@@ -155,6 +155,19 @@ func (d *View) DeleteLines() Edit {
 		for l := from; l <= to; l++ {
 			deleted[l] = true
 		}
+	}
+	// Selections whose lines meet or overlap delete one run of lines: the
+	// first selection of each run removes it, so the line breaks around it
+	// are counted once.
+	for i := range d.sels {
+		from, to := spans[i][0], spans[i][1]
+		if i > 0 && from <= spans[i-1][1]+1 {
+			cs[i] = change{noop: true}
+			continue
+		}
+		for to < last && deleted[to+1] {
+			to++
+		}
 		switch {
 		case to < last: // the line break after the block goes with it
 			cs[i] = change{from: buffer.Pos{Line: from}, to: buffer.Pos{Line: to + 1}}
