@@ -575,3 +575,41 @@ func TestGitLogPutsASkewedHistoryInOrder(t *testing.T) {
 		t.Errorf("the selection left its commit: %s", s.gitLog.commits[s.gitLog.sel].Summary)
 	}
 }
+
+// A long history lists its newest commits only, saying so; Show More
+// lists further back.
+func TestGitLogListsTheNewestAndShowsMore(t *testing.T) {
+	t.Parallel()
+	d := openLog(t, logWorkspace(t), 160, 30)
+	s := d.State()
+	l := &s.gitLog
+	l.limit = 2
+	clickID(t, d, idLogRefresh)
+	waitLog(t, d)
+	if len(l.commits) != 2 || len(l.rows) != 2 || !l.more {
+		t.Fatalf("%d commits listed (more %v): %s", len(l.commits), l.more, logSubjects(s))
+	}
+	frame := frameText(d.Frame())
+	if !strings.Contains(frame, "Show More") || !strings.Contains(frame, "2+") {
+		t.Fatalf("no Show More:\n%s", frame)
+	}
+	clickText(t, d, "Show More", 0, 0, flatte.MouseLeft, 1)
+	waitLog(t, d)
+	if len(l.commits) != 4 || l.more || strings.Contains(frameText(d.Frame()), "Show More") {
+		t.Fatalf("after Show More: %d commits (more %v)", len(l.commits), l.more)
+	}
+}
+
+// Changes to the repository come in bursts (a rebase, a fetch): the open
+// log is read again once they pause, not once each.
+func TestGitLogReloadWaitsForChangesToPause(t *testing.T) {
+	t.Parallel()
+	d := openLog(t, logWorkspace(t), 160, 30)
+	s := d.State()
+	fx, _ := queuedEffects(t, s)
+	s.reloadGitLog(fx)
+	s.reloadGitLog(fx)
+	if s.gitLog.loading || !s.gitLog.reload.waiting() {
+		t.Fatalf("read at once (loading %v, waiting %v)", s.gitLog.loading, s.gitLog.reload.waiting())
+	}
+}

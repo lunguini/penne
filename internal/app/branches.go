@@ -916,7 +916,7 @@ func (s *State) branchWrite(label string, work func(context.Context, string) err
 			if !s.finishBranchBusy(busy, dir) {
 				return
 			}
-			s.reloadGitLog(fx) // its refs and commits may have moved
+			s.readOpenGitLog(fx) // its refs and commits may have moved
 			if err != nil {
 				s.branches.err = err.Error()
 				s.loadBranches(fx)

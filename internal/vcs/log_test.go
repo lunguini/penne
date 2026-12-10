@@ -150,6 +150,7 @@ func TestLogFilters(t *testing.T) {
 		{"path", LogFilter{Path: "docs"}, "feature work"},
 		{"since", LogFilter{Since: start.Add(90 * time.Minute)}, "merge feature,main work"},
 		{"until", LogFilter{Since: start.Add(time.Minute), Until: start.Add(90 * time.Minute)}, "feature work"},
+		{"the newest", LogFilter{Branch: "main", Max: 2}, "merge feature,main work"},
 	} {
 		got, _ := readLog(t, dir, c.f, 100)
 		if s := subjects(got); s != c.want {

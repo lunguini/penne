@@ -35,12 +35,15 @@ const (
 	idLogAuthor       = "log.author"
 	idLogDate         = "log.date"
 	idLogRefresh      = "log.refresh"
+	idLogMore         = "log.more"
 	idLogDetails      = "log.details"
 	idLogDetailsBody  = "log.details.body"
 	logRowPrefix      = "log.row:"
 	logFilePrefix     = "log.file:"
 	logBatch          = 1000                   // commits a batch from git
 	logFilterPause    = 300 * time.Millisecond // typing in a filter, before the log is read again
+	logReloadPause    = 500 * time.Millisecond // the repository changing, before the open log is read again
+	logPage           = 20_000                 // commits listed, and more each Show More
 	logLanePoints     = 14                     // a lane's width in a window
 	logLineThickness  = 2                      // a line's, in points
 	logNodePoints     = 8                      // a commit's dot
@@ -61,6 +64,7 @@ type gitLog struct {
 	branchRefs, authorList []string
 	authorsRead            bool
 	wait                   pause // typing in a field: read again after a pause
+	reload                 pause // the repository changing: read again once it pauses
 	// The listing: what it was asked for, in which repository, as of when
 	// (relative dates are from then), streamed in by scope.
 	top     string
@@ -69,6 +73,8 @@ type gitLog struct {
 	scope   *flatte.Scope
 	loading bool
 	err     error
+	limit   int  // commits listed at most (0: logPage)
+	more    bool // the history goes on past limit
 	commits []vcs.LogCommit
 	rows    []vcs.GraphRow
 	graph   vcs.Graph
@@ -255,6 +261,7 @@ func (s *State) readGitLog(fx flatte.Effects[State]) {
 		l.scope.Cancel()
 	}
 	l.wait.stop()
+	l.reload.stop()
 	keep := ""
 	if l.sel >= 0 && l.sel < len(l.commits) {
 		keep = l.commits[l.sel].Hash
@@ -263,7 +270,8 @@ func (s *State) readGitLog(fx flatte.Effects[State]) {
 	dir := s.project()
 	lines := f.Lines()
 	l.top, l.asked, l.now = dir, f, s.deps.now()
-	l.loading, l.err, l.commits, l.rows, l.graph = true, nil, nil, nil, vcs.Graph{}
+	f.Max = l.listed() + 1 // one past: whether the history goes on
+	l.loading, l.err, l.more, l.commits, l.rows, l.graph = true, nil, false, nil, nil, vcs.Graph{}
 	l.seen, l.skewed, l.ordering = map[string]bool{}, false, false
 	if s.noFolder {
 		l.loading = false
@@ -286,6 +294,10 @@ func (s *State) readGitLog(fx flatte.Effects[State]) {
 func (s *State) logArrived(b vcs.LogBatch, lines bool, keep string, fx flatte.Effects[State]) {
 	l := &s.gitLog
 	for _, c := range b.Commits {
+		if len(l.commits) >= l.listed() {
+			l.more = true
+			break
+		}
 		parents := c.Parents
 		if !lines {
 			parents = nil
@@ -356,8 +368,24 @@ func (s *State) orderLog(fx flatte.Effects[State]) {
 		})
 }
 
-// reloadGitLog reads the open log again: the repository changed.
+// listed is how many commits the log lists at most.
+func (l *gitLog) listed() int {
+	if l.limit > 0 {
+		return l.limit
+	}
+	return logPage
+}
+
+// reloadGitLog reads the open log again once the repository's changes
+// pause: a rebase or a fetch changes it many times.
 func (s *State) reloadGitLog(fx flatte.Effects[State]) {
+	if s.gitLog.open {
+		s.gitLog.reload.start(fx, "log.reload", logReloadPause, "repo", func(s *State) { s.readOpenGitLog(fx) })
+	}
+}
+
+// readOpenGitLog reads the open log again now, its branches too.
+func (s *State) readOpenGitLog(fx flatte.Effects[State]) {
 	if s.gitLog.open {
 		s.syncLogBranches()
 		s.readGitLog(fx)
@@ -511,7 +539,12 @@ func (s *State) logClick(m flatte.MouseEvent, fx flatte.Effects[State]) bool {
 	case t == idLogRefresh:
 		s.focus.Select(int(PaneGitLog))
 		if m.Button == flatte.MouseLeft {
-			s.syncLogBranches()
+			s.readOpenGitLog(fx)
+		}
+	case t == idLogMore:
+		s.focus.Select(int(PaneGitLog))
+		if m.Button == flatte.MouseLeft {
+			l.limit = l.listed() + logPage
 			s.readGitLog(fx)
 		}
 	case strings.HasPrefix(t, logRowPrefix):
@@ -608,6 +641,8 @@ func (s *State) gitLogPane(frameW int, g bool, pal *theme.Palette) layout.Node {
 	switch {
 	case l.loading && len(l.commits) > 0:
 		meta = strconv.Itoa(len(l.commits)) + "…"
+	case l.more:
+		meta = strconv.Itoa(len(l.commits)) + "+"
 	case len(l.commits) > 0:
 		meta = strconv.Itoa(len(l.commits))
 	}
@@ -669,6 +704,10 @@ func (s *State) logList(focused, g bool, pal *theme.Palette) layout.Node {
 			kids = append(kids, s.logRow(i, lanes, authors, dates, focused, g, pal))
 		}
 		kids = append(kids, s.listSpacer(len(l.commits)-end, per))
+		if l.more && !l.loading {
+			n := strconv.Itoa(l.listed())
+			kids = append(kids, inset(linkRow(idLogMore, "Show More", "Only the newest "+n+" commits are listed: list "+strconv.Itoa(logPage)+" more")))
+		}
 	}
 	content := layout.Col{NodeBase: layout.NodeBase{ID: idLogContent, W: layout.Grow(1)}, Children: kids}
 	return s.scrolled(layout.Scroll{NodeBase: layout.NodeBase{ID: idLogView, W: layout.Grow(1), H: layout.Grow(1), PanePadding: true}, Child: content}, l.scroll)

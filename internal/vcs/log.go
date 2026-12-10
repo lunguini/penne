@@ -43,13 +43,15 @@ type LogCommit struct {
 // Author and Text match without case, as fixed strings: Text a message,
 // or a commit whose hash starts with it. Path limits it to the commits
 // that changed a file or folder (slash-separated, from the repository's
-// top). A zero Since or Until is no bound.
+// top). A zero Since or Until is no bound. Max, when above zero, lists
+// only that many commits, the first in git's order.
 type LogFilter struct {
 	Branch       string
 	Author       string
 	Text         string
 	Path         string
 	Since, Until time.Time
+	Max          int
 }
 
 // Lines reports a filter whose commits keep their lines to their
@@ -153,6 +155,9 @@ func logArgs(ctx context.Context, top string, f LogFilter) ([]string, error) {
 	}
 	if f.Author != "" || f.Text != "" {
 		args = append(args, "--regexp-ignore-case", "--fixed-strings")
+	}
+	if f.Max > 0 {
+		args = append(args, "--max-count="+strconv.Itoa(f.Max))
 	}
 	revs := []string{"--branches", "--remotes", "--tags", "HEAD"}
 	switch f.Branch {
