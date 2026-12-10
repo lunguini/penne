@@ -33,6 +33,20 @@ const (
 	mSelectAll            = "edit.selectAll"
 	mLineComment          = "edit.lineComment"
 	mBlockComment         = "edit.blockComment"
+	mBookmarkToggle       = "edit.bookmarkToggle"
+	mSurround             = "refactor.surroundWith"
+	mBookmarkMnemonic     = "navigate.bookmarkMnemonic"
+	mShowBookmarks        = "navigate.bookmarks"
+	mGoToBookmark0        = "navigate.bookmark0"
+	mGoToBookmark1        = "navigate.bookmark1"
+	mGoToBookmark2        = "navigate.bookmark2"
+	mGoToBookmark3        = "navigate.bookmark3"
+	mGoToBookmark4        = "navigate.bookmark4"
+	mGoToBookmark5        = "navigate.bookmark5"
+	mGoToBookmark6        = "navigate.bookmark6"
+	mGoToBookmark7        = "navigate.bookmark7"
+	mGoToBookmark8        = "navigate.bookmark8"
+	mGoToBookmark9        = "navigate.bookmark9"
 	mDuplicate            = "edit.duplicate"
 	mDeleteLine           = "edit.deleteLine"
 	mMoveLineUp           = "edit.moveLineUp"
@@ -178,6 +192,20 @@ var commands = []command{
 	// The TUI decodes Ctrl+/ (US, 0x1f) as Ctrl+_.
 	{id: mLineComment, label: "Toggle Line Comment", keys: []string{"cmd+/", "ctrl+_"}, scope: inEditor},
 	{id: mBlockComment, label: "Toggle Block Comment", keys: []string{"alt+cmd+/", "ctrl+alt+_"}, scope: inEditor},
+	{id: mBookmarkToggle, label: "Toggle Bookmark", keys: []string{"f3"}, scope: inEditor},
+	{id: mBookmarkMnemonic, label: "Toggle Mnemonic Bookmark…", keys: []string{"alt+f3"}, scope: inEditor},
+	{id: mShowBookmarks, label: "Show Bookmarks…", keys: []string{"cmd+f3", "ctrl+f3"}},
+	{id: mGoToBookmark0, label: "Go to Bookmark 0", keys: []string{"ctrl+0"}, scope: inEditor},
+	{id: mGoToBookmark1, label: "Go to Bookmark 1", keys: []string{"ctrl+1"}, scope: inEditor},
+	{id: mGoToBookmark2, label: "Go to Bookmark 2", keys: []string{"ctrl+2"}, scope: inEditor},
+	{id: mGoToBookmark3, label: "Go to Bookmark 3", keys: []string{"ctrl+3"}, scope: inEditor},
+	{id: mGoToBookmark4, label: "Go to Bookmark 4", keys: []string{"ctrl+4"}, scope: inEditor},
+	{id: mGoToBookmark5, label: "Go to Bookmark 5", keys: []string{"ctrl+5"}, scope: inEditor},
+	{id: mGoToBookmark6, label: "Go to Bookmark 6", keys: []string{"ctrl+6"}, scope: inEditor},
+	{id: mGoToBookmark7, label: "Go to Bookmark 7", keys: []string{"ctrl+7"}, scope: inEditor},
+	{id: mGoToBookmark8, label: "Go to Bookmark 8", keys: []string{"ctrl+8"}, scope: inEditor},
+	{id: mGoToBookmark9, label: "Go to Bookmark 9", keys: []string{"ctrl+9"}, scope: inEditor},
+	{id: mSurround, label: "Surround With…", keys: []string{"alt+cmd+t", "ctrl+alt+t"}, scope: inEditor},
 	{id: mReformat, label: "Reformat Code", scope: inEditor},
 	{id: mOptimizeImports, label: "Optimize Imports", scope: inEditor},
 	{id: mDuplicate, label: "Duplicate Line or Selection", keys: []string{"alt+shift+down"}, scope: inEditor},
@@ -195,7 +223,7 @@ var commands = []command{
 	{id: mReplaceInFiles, label: "Replace in Files…", keys: []string{"cmd+shift+h", "alt+shift+h", "ctrl+shift+h"}},
 	{id: mFindFiles, label: "Find Files…", keys: []string{"cmd+alt+shift+f", "alt+shift+n", "ctrl+alt+shift+f"}},
 	{id: mSearchPane, label: "Find in Files Pane"},
-	{id: mFindNext, label: "Find Next", keys: []string{"cmd+g", "ctrl+g", "f3"}},
+	{id: mFindNext, label: "Find Next", keys: []string{"cmd+g", "ctrl+g"}},
 	{id: mFindPrev, label: "Find Previous", keys: []string{"cmd+shift+g", "ctrl+shift+g", "shift+f3"}},
 	{id: mGoToDefinition, label: "Go to Definition", keys: []string{"cmd+b", "ctrl+alt+b"}, scope: inEditor},
 	{id: mGoToImplementation, label: "Go to Implementation", keys: []string{"cmd+f12", "ctrl+alt+f12"}, scope: inEditor},
@@ -242,7 +270,7 @@ var commands = []command{
 	{id: mMarkdownPreview, label: "Markdown Live", keys: []string{"cmd+shift+v", "alt+v"}, scope: inEditor},
 	{id: mZoomIn, label: "Zoom In", keys: []string{"cmd+=", "cmd+shift+=", "ctrl+="}},
 	{id: mZoomOut, label: "Zoom Out", keys: []string{"cmd+-", "alt+-", "ctrl+shift+-"}},
-	{id: mZoomReset, label: "Actual Size", keys: []string{"cmd+0", "ctrl+0"}},
+	{id: mZoomReset, label: "Actual Size", keys: []string{"cmd+0", "alt+0"}},
 	{id: mBranches, label: "Branches…"},
 	{id: mAnnotate, label: "Annotate with Git Blame", scope: inEditor},
 	{id: mNextTab, label: "Next Tab", keys: []string{"cmd+shift+]", "ctrl+pagedown", "ctrl+tab"}},
@@ -366,7 +394,20 @@ var presets = []preset{
 		mOpenFolder:           {"cmd+alt+shift+o", "alt+o"},
 		mRecentFiles:          {"cmd+e", "alt+e"},
 		mRecentLocations:      {"cmd+shift+e", "alt+shift+e"},
-		mFindNext:             {"cmd+g", "f3"}, // ⌃G adds the next occurrence
+		mFindNext:             {"cmd+g", "alt+g"}, // ⌃G adds the next occurrence
+		mBookmarkToggle:       {"f3"},
+		mBookmarkMnemonic:     {"alt+f3"},
+		mShowBookmarks:        {"cmd+f3", "ctrl+f3"},
+		mGoToBookmark0:        {"ctrl+0"},
+		mGoToBookmark1:        {"ctrl+1"},
+		mGoToBookmark2:        {"ctrl+2"},
+		mGoToBookmark3:        {"ctrl+3"},
+		mGoToBookmark4:        {"ctrl+4"},
+		mGoToBookmark5:        {"ctrl+5"},
+		mGoToBookmark6:        {"ctrl+6"},
+		mGoToBookmark7:        {"ctrl+7"},
+		mGoToBookmark8:        {"ctrl+8"},
+		mGoToBookmark9:        {"ctrl+9"},
 		mDuplicate:            {"cmd+d", "ctrl+d"},
 		mDeleteLine:           {"cmd+backspace", "alt+shift+k"},
 		mMoveLineUp:           {"alt+shift+up"},
@@ -384,6 +425,7 @@ var presets = []preset{
 		mOptimizeImports:      {"ctrl+alt+o"},
 		mParameterInfo:        {"cmd+p", "alt+p"},
 		mRename:               {"shift+f6"},
+		mSurround:             {"alt+cmd+t", "ctrl+alt+t"},
 		mRefactorThis:         {"ctrl+t"},
 		mToggleAgents:         {"cmd+alt+shift+b", "ctrl+alt+a"}, // ⌥⌘B goes to the implementation
 		mFindUsages:           {"alt+f7", "ctrl+alt+f7"},
@@ -439,7 +481,18 @@ var presets = []preset{
 	}},
 	{id: "winlinux", label: "Windows / Linux", swap: true, chords: map[string][]string{
 		mZoomOut:        {"alt+-", "ctrl+shift+-"},
+		mZoomReset:      {"alt+0"},
 		mGoToDefinition: {"f12"}, // ⌃⌥B is Agents once ⌘ becomes ⌃
+		mGoToBookmark0:  {"alt+shift+0"},
+		mGoToBookmark1:  {"alt+shift+1"},
+		mGoToBookmark2:  {"alt+shift+2"},
+		mGoToBookmark3:  {"alt+shift+3"},
+		mGoToBookmark4:  {"alt+shift+4"},
+		mGoToBookmark5:  {"alt+shift+5"},
+		mGoToBookmark6:  {"alt+shift+6"},
+		mGoToBookmark7:  {"alt+shift+7"},
+		mGoToBookmark8:  {"alt+shift+8"},
+		mGoToBookmark9:  {"alt+shift+9"},
 	}},
 }
 

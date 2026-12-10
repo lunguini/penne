@@ -86,7 +86,7 @@ func (s *State) refactorItems() []flatte.MenuItem {
 	}
 	sep := flatte.MenuItem{Separator: true}
 	return []flatte.MenuItem{
-		item(mRefactorThis), sep, item(mRename), sep,
+		item(mRefactorThis), sep, item(mRename), item(mSurround), sep,
 		item(mExtractFunction), item(mExtractVariable), item(mInline), item(mMoveRefactor),
 	}
 }

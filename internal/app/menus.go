@@ -174,6 +174,10 @@ func Menus(s *State) []flatte.Menu {
 	branches := item(mBranches)
 	branches.Disabled = s.branches.info.Top == ""
 	annotate := s.annotateItem()
+	bookmarkToggle := edit(mBookmarkToggle)
+	if chord := s.chord(mBookmarkToggle); chord != "" {
+		bookmarkToggle.Label += "  " + chord
+	}
 	items := map[string][]flatte.MenuItem{
 		menuFilePrefix: {
 			item(mOpen), item(mOpenFolder), item(mAddFolder),
@@ -187,6 +191,7 @@ func Menus(s *State) []flatte.Menu {
 		menuEditPrefix: {
 			edit(mUndo), edit(mRedo), sep,
 			edit(mCut), edit(mCopy), edit(mPaste), edit(mSelectAll),
+			sep, bookmarkToggle,
 			sep, edit(mLineComment), edit(mBlockComment), edit(mReformat), edit(mOptimizeImports), sep,
 			edit(mDuplicate), edit(mDeleteLine), edit(mMoveLineUp), edit(mMoveLineDown),
 			edit(mMoveStatementUp), edit(mMoveStatementDown),
@@ -203,7 +208,10 @@ func Menus(s *State) []flatte.Menu {
 			sep,
 			edit(mFold), edit(mUnfold), edit(mFoldAll), edit(mUnfoldAll),
 		},
-		menuNavigatePrefix: {edit(mCallHierarchy), edit(mTypeHierarchy)},
+		menuNavigatePrefix: {
+			edit(mCallHierarchy), edit(mTypeHierarchy), sep,
+			{Label: "Bookmarks", Items: s.bookmarkMenuItems()},
+		},
 		menuRefactorPrefix: s.refactorItems(),
 		menuViewPrefix:     append([]flatte.MenuItem{files, agents, outline, problems, item(mRunLinters), termItem, item(mResetToolLayout), sep, item(mZoomIn), item(mZoomOut), item(mZoomReset), sep, language, softWrap, mdPreview, annotate, branches, sep, nextTab, prevTab, sep}, append(splits, sep, item(mShowWelcome))...),
 		menuReviewPrefix:   {item(mChangedFiles), changes, sep, semanticDiff, sep, nextChange, prevChange},
@@ -292,6 +300,8 @@ func (s *State) canEditMenu(id string) bool {
 	case mBlockComment:
 		_, _, ok := syntax.BlockComment(s.currentFile().lang)
 		return ok
+	case mBookmarkToggle, mBookmarkMnemonic, mSurround:
+		return true
 	case mGoToDefinition, mFindUsages:
 		return true
 	case mGoToImplementation, mReformat, mOptimizeImports, mParameterInfo, mQuickDoc, mRename,
@@ -338,6 +348,12 @@ func (s *State) editMenu(id string, fx flatte.Effects[State]) {
 		s.toggleLineComment(fx)
 	case mBlockComment:
 		s.toggleBlockComment(fx)
+	case mBookmarkToggle:
+		s.toggleBookmark()
+	case mBookmarkMnemonic:
+		s.openBookmarkPicker()
+	case mSurround:
+		s.openSurroundWith(fx)
 	case mDuplicate:
 		s.duplicateLine(fx)
 	case mDeleteLine:
@@ -445,6 +461,28 @@ func (s *State) menu(id string, fx flatte.Effects[State]) {
 		s.findUsages(fx)
 	case mGoBack:
 		s.navigateBack(fx)
+	case mShowBookmarks:
+		s.showBookmarks(fx)
+	case mGoToBookmark0:
+		s.goToBookmark('0', fx)
+	case mGoToBookmark1:
+		s.goToBookmark('1', fx)
+	case mGoToBookmark2:
+		s.goToBookmark('2', fx)
+	case mGoToBookmark3:
+		s.goToBookmark('3', fx)
+	case mGoToBookmark4:
+		s.goToBookmark('4', fx)
+	case mGoToBookmark5:
+		s.goToBookmark('5', fx)
+	case mGoToBookmark6:
+		s.goToBookmark('6', fx)
+	case mGoToBookmark7:
+		s.goToBookmark('7', fx)
+	case mGoToBookmark8:
+		s.goToBookmark('8', fx)
+	case mGoToBookmark9:
+		s.goToBookmark('9', fx)
 	case mFind:
 		if s.settingsShown() { // the settings' search
 			s.focusSettingsSearch(fx)
@@ -454,6 +492,7 @@ func (s *State) menu(id string, fx flatte.Effects[State]) {
 	case mUndo, mRedo, mCut, mCopy, mPaste, mSelectAll, mLineComment, mBlockComment, mReplace, mFindNext, mFindPrev, mNextMatch, mSuggest, mQuickFix, mNextProblem, mPrevProblem, mFold, mUnfold, mFoldAll, mUnfoldAll, mGoForward,
 		mDuplicate, mDeleteLine, mMoveLineUp, mMoveLineDown, mSelectAllOccurrences, mExtendSelection, mShrinkSelection, mMoveStatementUp, mMoveStatementDown,
 		mGoToImplementation, mReformat, mOptimizeImports, mParameterInfo, mQuickDoc, mRename,
+		mBookmarkToggle, mBookmarkMnemonic, mSurround,
 		mRefactorThis, mExtractFunction, mExtractVariable, mInline, mMoveRefactor, mCallHierarchy, mTypeHierarchy:
 		s.editMenu(id, fx)
 	case mGoToSymbol:

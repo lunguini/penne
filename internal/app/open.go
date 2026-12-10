@@ -258,6 +258,7 @@ func (s *State) switchWorkspace(root, open string, fx flatte.Effects[State]) {
 	s.setCurrentFile(&openFile{})
 	s.folders = nil
 	s.recent, s.jumps = nil, nil
+	s.bookmarks = nil
 	s.projectSymbols = projectSymbolIndex{generation: s.projectSymbols.generation + 1}
 	quickGeneration := s.quick.generation + 1
 	s.find, s.quick = findState{}, quickOpen{generation: quickGeneration}

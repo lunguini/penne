@@ -14,6 +14,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
 	"unicode/utf8"
 
 	"go.lsp.dev/uri"
@@ -47,13 +48,16 @@ const (
 	navigationReferences
 	navigationImplementations
 	navigationLocations // the recent locations: where the caret was, newest first
+	navigationBookmarks
+	navigationBookmarkKeys
 )
 
 type navigationTarget struct {
-	path string
-	line int
-	col  int // UTF-8 byte column in the target file
-	text string
+	path     string
+	line     int
+	col      int // UTF-8 byte column in the target file
+	text     string
+	bookmark string
 }
 
 type navigationRow struct {
@@ -521,8 +525,15 @@ func (s *State) navigationView(frameW int, g bool) []layout.Node {
 		name = "Implementations"
 	case navigationLocations:
 		name = "Recent locations"
+	case navigationBookmarks:
+		name = "Bookmarks"
+	case navigationBookmarkKeys:
+		name = "Mnemonic bookmark"
 	}
 	count := fmt.Sprintf("%s · %d", name, total)
+	if n.kind == navigationBookmarkKeys {
+		count = "Mnemonic bookmark · choose 0–9 or A–Z"
+	}
 	if n.clipped {
 		count = fmt.Sprintf("%s · first %d of %d", name, len(n.targets), n.total)
 	}
@@ -537,6 +548,17 @@ func (s *State) navigationView(frameW int, g bool) []layout.Node {
 // reference with its line number, else a place (its path and line) with
 // the line's text.
 func (s *State) navigationRow(target navigationTarget, id string, selected bool) kit.ListRow {
+	if s.navigation.kind == navigationBookmarkKeys {
+		return kit.ListRow{ID: id, Glyph: target.bookmark, Title: target.text, Selected: selected, Active: true, Plain: true}
+	}
+	if s.navigation.kind == navigationBookmarks {
+		glyph := target.bookmark
+		if glyph == "" {
+			glyph = "●"
+		}
+		return kit.ListRow{ID: id, Glyph: glyph, Title: fmt.Sprintf("%s:%d", s.navigationLabel(target.path), target.line+1), Meta: target.text,
+			Selected: selected, Active: true, Plain: true, KeepEnd: kit.NameEnd(target.path)}
+	}
 	if s.navigation.kind == navigationReferences {
 		runs := []layout.Run{{Text: strconv.Itoa(target.line+1) + "  ", Style: subtle}, {Text: target.text, Style: body}}
 		return kit.ListRow{ID: id, Runs: runs, Selected: selected, Active: true, Plain: true}
@@ -567,9 +589,18 @@ func (s *State) navigationKey(k flatte.KeyEvent, fx flatte.Effects[State]) bool 
 		s.moveNavigation(-navigationRows)
 	case flatte.KeyPageDown:
 		s.moveNavigation(navigationRows)
+	case flatte.KeyDelete, flatte.KeyBackspace:
+		if n.kind == navigationBookmarks {
+			s.removeBookmarkPopupRow()
+			return true
+		}
 	case flatte.KeyEnter:
 		s.openNavigationIndex(n.cursor, fx)
 	default:
+		if n.kind == navigationBookmarkKeys && k.Key == flatte.KeyCharacter && k.Mod == 0 && validBookmarkMnemonic(k.Rune) {
+			s.setMnemonicBookmark(string([]rune{unicode.ToUpper(k.Rune)}))
+			return true
+		}
 		// A picker has no text field; typing closes it without leaking the
 		// key into the editor.
 		s.closeNavigation()
@@ -626,6 +657,8 @@ func (s *State) openNavigationIndex(index int, fx flatte.Effects[State]) {
 	switch n.kind {
 	case navigationLocations:
 		s.goToLocation(index, fx)
+	case navigationBookmarkKeys:
+		s.setMnemonicBookmark(n.targets[index].bookmark)
 	default:
 		s.openNavigationTarget(n.targets[index], fx)
 	}

@@ -55,3 +55,29 @@ func TestIntelliJCommandsInTheEditMenu(t *testing.T) {
 		}
 	}
 }
+
+func TestBookmarkAndSurroundCommandsShowTheirKeymaps(t *testing.T) {
+	t.Parallel()
+	d, _ := editing(t, "cmd/demo/main.go")
+	s := d.State()
+	s.settings.cfg.Keymap.Preset = "intellij"
+	s.resolveKeys()
+	s.line = 16
+	for _, tc := range []struct {
+		id, label, chord string
+	}{
+		{mBookmarkToggle, "Toggle Bookmark  F3", "F3"},
+		{mBookmarkMnemonic, "Toggle Mnemonic Bookmark…  ⌥F3", "⌥F3"},
+		{mShowBookmarks, "Show Bookmarks…", "⌘F3"},
+		{mGoToBookmark0, "Go to Bookmark 0  ⌃0", "⌃0"},
+		{mSurround, "Surround With…", "⌥⌘T"},
+	} {
+		item := menuItem(t, s, tc.id)
+		if item.Label != tc.label || s.chord(tc.id) != tc.chord {
+			t.Errorf("%s: item %+v, chord %q", tc.id, item, s.chord(tc.id))
+		}
+	}
+	if menuItem(t, s, mSurround).Disabled {
+		t.Fatal("local Surround With is disabled without a language server")
+	}
+}

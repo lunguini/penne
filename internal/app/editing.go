@@ -286,7 +286,11 @@ func (s *State) editorKey(k flatte.KeyEvent, fx flatte.Effects[State]) bool {
 			s.afterEdit(e, fx)
 		}
 	case k.Key == flatte.KeyCharacter && !primary(k):
-		s.afterEdit(d.Insert(string(k.Rune)), fx)
+		if edit, wrapped := wrapSelectedPair(d, k.Rune); wrapped {
+			s.afterEdit(edit, fx)
+		} else {
+			s.afterEdit(d.Insert(string(k.Rune)), fx)
+		}
 	default:
 		return false
 	}
@@ -316,6 +320,7 @@ func (s *State) afterFileEdit(f *openFile, e editor.Edit, fx flatte.Effects[Stat
 	f.inlays.edit(e, f.doc.Text())
 	f.blame.edit(e, f.doc.Text())
 	s.shiftNavigation(f.path, e)
+	s.shiftBookmarks(f.path, e)
 	f.editedStructure(e)
 	spliceLive(f, e)
 	f.saveErr = nil

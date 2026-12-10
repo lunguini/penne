@@ -151,11 +151,14 @@ func mergeValue[T any](base, stored, next T) T {
 // by file. A draft another window changed too is an error, so neither
 // window's unsaved text is lost.
 func mergeSnapshot(base, stored, next snapshot) (snapshot, error) {
+	baseWorkspace, storedWorkspace, nextWorkspace := base.workspace, stored.workspace, next.workspace
+	baseWorkspace.Bookmarks, storedWorkspace.Bookmarks, nextWorkspace.Bookmarks = nil, nil, nil
 	merged := snapshot{
 		editor:    mergeValue(base.editor, stored.editor, next.editor),
 		projects:  mergeValue(base.projects, stored.projects, next.projects),
-		workspace: mergeValue(base.workspace, stored.workspace, next.workspace),
+		workspace: mergeValue(baseWorkspace, storedWorkspace, nextWorkspace),
 	}
+	merged.workspace.Bookmarks = mergeBookmarks(base.workspace.Bookmarks, stored.workspace.Bookmarks, next.workspace.Bookmarks)
 	merged.drafts = maps.Clone(stored.drafts)
 	paths := maps.Clone(base.drafts)
 	if paths == nil {
@@ -182,6 +185,72 @@ func mergeSnapshot(base, stored, next snapshot) (snapshot, error) {
 		}
 	}
 	return merged, nil
+}
+
+func mergeBookmarks(base, stored, next []Bookmark) []Bookmark {
+	all := slices.Concat(base, stored, next)
+	merged := make([]Bookmark, 0, len(all))
+	for _, bookmark := range all {
+		if slices.Contains(merged, bookmark) {
+			continue
+		}
+		inBase := slices.Contains(base, bookmark)
+		inStored := slices.Contains(stored, bookmark)
+		inNext := slices.Contains(next, bookmark)
+		switch {
+		case inStored == inBase && inNext == inBase:
+			if inBase {
+				merged = append(merged, bookmark)
+			}
+		case inNext == inBase:
+			if inStored {
+				merged = append(merged, bookmark)
+			}
+		case inStored == inBase:
+			if inNext {
+				merged = append(merged, bookmark)
+			}
+		case inStored == inNext && inStored:
+			merged = append(merged, bookmark)
+		case inNext:
+			merged = append(merged, bookmark)
+		}
+	}
+	// A mnemonic can name only one line. Concurrent moves resolve to this
+	// window's choice while independent anonymous bookmarks are kept.
+	keyed := map[string]Bookmark{}
+	var out []Bookmark
+	for _, bookmark := range merged {
+		if bookmark.Key == "" {
+			out = append(out, bookmark)
+			continue
+		}
+		old, ok := keyed[bookmark.Key]
+		if !ok || slices.Contains(next, bookmark) && !slices.Contains(next, old) {
+			keyed[bookmark.Key] = bookmark
+		}
+	}
+	for _, bookmark := range keyed {
+		out = append(out, bookmark)
+	}
+	slices.SortFunc(out, func(a, b Bookmark) int {
+		switch {
+		case a.Path < b.Path:
+			return -1
+		case a.Path > b.Path:
+			return 1
+		case a.Line < b.Line:
+			return -1
+		case a.Line > b.Line:
+			return 1
+		case a.Key < b.Key:
+			return -1
+		case a.Key > b.Key:
+			return 1
+		}
+		return 0
+	})
+	return out
 }
 
 func writeSession(dir string, s session) error {

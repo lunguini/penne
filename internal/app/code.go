@@ -413,10 +413,11 @@ func underAt(under []underline, a, z int) (lsp.Severity, bool) {
 // gutter is line i's gutter with its diagnostic mark and its fold
 // chevron, when it has them.
 func (v paneView) gutter(st lipgloss.Style, cols, i int, p *theme.Palette) string {
+	bookmark := v.state.bookmarkGlyph(v.file.path, i)
 	if severity, ok := v.file.diagnostics.mark(i); ok && !v.bulbOn(i) {
-		return v.state.gutterText(st, cols, i, diagnosticMark(severity), diagnosticStyle(p, severity), v.chevron(i))
+		return v.state.gutterText(st, cols, i, diagnosticMark(severity), diagnosticStyle(p, severity), v.chevron(i), bookmark, fg(p.Accent))
 	}
-	return v.state.gutterText(st, cols, i, "", lipgloss.Style{}, v.chevron(i))
+	return v.state.gutterText(st, cols, i, "", lipgloss.Style{}, v.chevron(i), bookmark, fg(p.Accent))
 }
 
 // bulbOn reports the gutter's light bulb on line i, which takes the place

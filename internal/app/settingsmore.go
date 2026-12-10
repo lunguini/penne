@@ -40,23 +40,25 @@ const (
 	keyBell          = "terminal.bell"
 	keyStartIn       = "terminal.startIn"
 	keyMarkdownFont  = "editor.markdownFont"
+	keyPreviewRename = "editor.previewRename"
 	keyLinterPrefix  = "linters." // + a linter's name
 )
 
 // The choices of the settings in this file, in order; the first of each
 // is the default and saves nothing.
 var (
-	modeOptions     = []appearanceOption{{"Match System", ""}, {"Light", config.ModeLight}, {"Dark", config.ModeDark}}
-	cursorOptions   = []appearanceOption{{"Bar", ""}, {"Block", config.CursorBlock}, {"Underline", config.CursorUnderline}}
-	autoSaveOptions = []appearanceOption{{"Off", ""}, {"After a Delay", config.AutoSaveDelay}, {"On Focus Change", config.AutoSaveFocus}}
-	bellOptions     = []appearanceOption{{"None", ""}, {"Flash", config.BellVisual}, {"Sound", config.BellSound}}
-	startInOptions  = []appearanceOption{{"Project", ""}, {"File's Folder", config.StartFileFolder}, {"Home", config.StartHome}}
-	suggestOptions  = []appearanceOption{{"As You Type", ""}, {"When Asked", config.SuggestAsked}}
-	acceptOptions   = []appearanceOption{{"Tab or Enter", ""}, {"Tab", config.SuggestAcceptTab}}
-	inlayOptions    = []appearanceOption{{"All", ""}, {"Types", config.InlayTypes}, {"Parameter Names", config.InlayParameters}, {"Off", config.InlayOff}}
-	mdFontOptions   = []appearanceOption{{"UI Font", ""}, {"Code Font", config.MarkdownFontCode}}
-	lintOptions     = []appearanceOption{{"Off", ""}, {"On Save", config.LintOnSave}, {"When Asked", config.LintAsked}}
-	tabWidthOptions = []int{2, 4, 8}
+	modeOptions          = []appearanceOption{{"Match System", ""}, {"Light", config.ModeLight}, {"Dark", config.ModeDark}}
+	cursorOptions        = []appearanceOption{{"Bar", ""}, {"Block", config.CursorBlock}, {"Underline", config.CursorUnderline}}
+	autoSaveOptions      = []appearanceOption{{"Off", ""}, {"After a Delay", config.AutoSaveDelay}, {"On Focus Change", config.AutoSaveFocus}}
+	bellOptions          = []appearanceOption{{"None", ""}, {"Flash", config.BellVisual}, {"Sound", config.BellSound}}
+	startInOptions       = []appearanceOption{{"Project", ""}, {"File's Folder", config.StartFileFolder}, {"Home", config.StartHome}}
+	suggestOptions       = []appearanceOption{{"As You Type", ""}, {"When Asked", config.SuggestAsked}}
+	acceptOptions        = []appearanceOption{{"Tab or Enter", ""}, {"Tab", config.SuggestAcceptTab}}
+	inlayOptions         = []appearanceOption{{"All", ""}, {"Types", config.InlayTypes}, {"Parameter Names", config.InlayParameters}, {"Off", config.InlayOff}}
+	mdFontOptions        = []appearanceOption{{"UI Font", ""}, {"Code Font", config.MarkdownFontCode}}
+	renamePreviewOptions = []appearanceOption{{"Auto (multi-file)", ""}, {"Always", config.RenamePreviewAlways}, {"Never", config.RenamePreviewNever}}
+	lintOptions          = []appearanceOption{{"Off", ""}, {"On Save", config.LintOnSave}, {"When Asked", config.LintAsked}}
+	tabWidthOptions      = []int{2, 4, 8}
 )
 
 // choiceOf is choice key's control (see optionChoice), its value selected
@@ -109,6 +111,8 @@ func (s *State) optionChoice(key string) (*string, []appearanceOption) {
 		return &c.Terminal.StartIn, startInOptions
 	case keyMarkdownFont:
 		return &c.Editor.MarkdownFont, mdFontOptions
+	case keyPreviewRename:
+		return &c.Editor.PreviewRename, renamePreviewOptions
 	}
 	if name, ok := strings.CutPrefix(key, keyLinterPrefix); ok && s.lintMode(name) != nil {
 		return s.lintMode(name), lintOptions
@@ -164,6 +168,8 @@ func (s *State) moreSettings() (lead, rest []settingDef) {
 			control: func() layout.Node { return switchOf(keyCursorBlink, !e.SteadyCursor) }, changed: e.SteadyCursor, reset: func() { e.SteadyCursor = false }},
 		{key: keyInlayHints, group: "editor", section: "Display", name: "Inlay hints", about: "What the language server notes in the code without it being part of it: variables' types, arguments' parameter names.",
 			control: func() layout.Node { return s.choiceOf(keyInlayHints) }, changed: e.InlayHints != "", reset: func() { e.InlayHints = "" }},
+		{key: keyPreviewRename, group: "editor", section: "Refactoring", name: "Preview rename changes", about: "Review edits before applying: automatically for changes in other files, always, or never.",
+			control: func() layout.Node { return s.choiceOf(keyPreviewRename) }, changed: e.PreviewRename != "", reset: func() { e.PreviewRename = "" }},
 		{key: keyTrimSpace, group: "editor", section: "Saving", name: "Trim trailing whitespace", about: "Remove spaces and tabs at the ends of lines when a file is saved.",
 			control: func() layout.Node { return switchOf(keyTrimSpace, e.TrimTrailingWhitespace) }, changed: e.TrimTrailingWhitespace, reset: func() { e.TrimTrailingWhitespace = false }},
 		{key: keyFinalNewline, group: "editor", section: "Saving", name: "Insert final newline", about: "End a file with a line break when it is saved.",

@@ -1,6 +1,7 @@
 package app
 
 import (
+	"fmt"
 	"slices"
 
 	"github.com/lunguini/penne/internal/buffer"
@@ -16,9 +17,12 @@ import (
 // it is read; change makes its new text from the text read, keeping its
 // line endings, or refuses it with an error.
 type diskEdit struct {
-	disk   string
-	check  func() error
-	change func(buffer.Text) (buffer.Text, error)
+	disk            string
+	check           func() error
+	change          func(buffer.Text) (buffer.Text, error)
+	expected        bool
+	expectedVersion workspace.Version
+	expectedTarget  workspace.FileTarget
 }
 
 // diskWritten is a file editOnDisk saved: its new text and stamp.
@@ -51,6 +55,14 @@ func editOnDisk(edits []diskEdit, savePath func(string, string, workspace.Versio
 			file, err := workspace.ReadPath(c.disk)
 			if err != nil {
 				return nil, err
+			}
+			if c.expected {
+				if file.Target != c.expectedTarget {
+					return nil, fmt.Errorf("%s: %w", c.disk, workspace.ErrMoved)
+				}
+				if !file.Version.Same(c.expectedVersion) {
+					return nil, fmt.Errorf("%s: %w", c.disk, workspace.ErrChangedOnDisk)
+				}
 			}
 			text, err := c.change(buffer.NewFile(file.Lines, file.CRLF, file.FinalNewline, file.AlternateEndings))
 			if err != nil {

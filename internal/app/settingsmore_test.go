@@ -34,7 +34,7 @@ func onSettings(t *testing.T, group string, options ...testOption) (*flatest.Dri
 
 // settingsW and settingsH are the driver's size on the page (onSettings):
 // read from the frame's text, a wide glyph would miscount it.
-const settingsW, settingsH = 140, 130
+const settingsW, settingsH = 140, 140
 
 // onScreen is where the frame's ID'd nodes are, at the driver's size.
 func onScreen(d *flatest.Driver[State]) map[string]layout.Rect {
@@ -101,6 +101,7 @@ func TestMoreSettingsChangeSaveAndReset(t *testing.T) {
 		{"editor", keyAutoSave, kit.OptionID(setPrefix+keyAutoSave, 2), func(c config.Settings) bool { return c.Editor.AutoSave == config.AutoSaveFocus }},
 		{"editor", keySuggest, kit.OptionID(setPrefix+keySuggest, 1), func(c config.Settings) bool { return c.Editor.Suggest == config.SuggestAsked }},
 		{"editor", keySuggestAccept, kit.OptionID(setPrefix+keySuggestAccept, 1), func(c config.Settings) bool { return c.Editor.SuggestAccept == config.SuggestAcceptTab }},
+		{"editor", keyPreviewRename, kit.OptionID(setPrefix+keyPreviewRename, 1), func(c config.Settings) bool { return c.Editor.PreviewRename == config.RenamePreviewAlways }},
 		{"files", keyShowIgnored, setPrefix + keyShowIgnored, func(c config.Settings) bool { return c.Files.HideIgnored }},
 		{"files", keyGitColors, setPrefix + keyGitColors, func(c config.Settings) bool { return c.Files.NoGitColors }},
 		{"terminal", keyTermCursor, kit.OptionID(setPrefix+keyTermCursor, 2), func(c config.Settings) bool { return c.Terminal.Cursor == config.CursorUnderline }},
@@ -151,6 +152,7 @@ func TestMoreSettingsSearch(t *testing.T) {
 		"bell":                keyBell,
 		"suggestions":         keySuggest,
 		"accept a suggestion": keySuggestAccept,
+		"rename preview":      keyPreviewRename,
 		"start in":            keyStartIn,
 		"save all":            keyShortcutPrefix + mSaveAll,
 		"⇧⌘o":                 keyShortcutPrefix + mOpenFolder,
@@ -174,7 +176,7 @@ func TestKeyboardShortcutsListTheCommands(t *testing.T) {
 	d, _ := onSettings(t, "keyboard")
 	s := d.State()
 	text := frameText(d.Frame())
-	for _, want := range []string{"Shortcuts", "COMMANDS", "▾ File", "Save All", "⌥⌘S", "Edit", "Find Previous", "⇧⌘G", "Keymap", "Penne ▾", "Not bound"} {
+	for _, want := range []string{"Shortcuts", "COMMANDS", "▾ File", "Save All", "⌥⌘S", "Edit", "Find Previous", "⇧⌘G", "Toggle Bookmark", "Surround With", "Go to Bookmark 0", "Keymap", "Penne ▾", "Not bound"} {
 		if !strings.Contains(text, want) {
 			t.Errorf("no %q:\n%s", want, text)
 		}

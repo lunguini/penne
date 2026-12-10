@@ -188,6 +188,8 @@ func (s *State) mouseOverlay(m flatte.MouseEvent, fx flatte.Effects[State]) bool
 		s.diffOverflowMouse(m)
 	case overlayNavigation:
 		s.navigationMouse(m, fx)
+	case overlayRenamePreview:
+		s.renamePreviewMouse(m, fx)
 	case overlayHierarchy:
 		s.hierarchyMouse(m, fx)
 	case overlayLanguage:

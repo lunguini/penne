@@ -77,7 +77,16 @@ type Workspace struct {
 
 	Languages map[string]string `json:"languages,omitempty"` // explicit language choices by file path
 
-	Sessions []agent.Session `json:"sessions,omitempty"` // agent sessions seen here
+	Bookmarks []Bookmark      `json:"bookmarks,omitempty"`
+	Sessions  []agent.Session `json:"sessions,omitempty"` // agent sessions seen here
+}
+
+// Bookmark is a workspace line and its optional mnemonic. Paths are
+// workspace-relative when the file is in the workspace.
+type Bookmark struct {
+	Path string `json:"path"`
+	Line int    `json:"line"`
+	Key  string `json:"key,omitempty"`
 }
 
 // Tab is a file tab or a terminal reference in Workspace.Terms.

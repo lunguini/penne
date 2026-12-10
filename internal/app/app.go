@@ -16,6 +16,7 @@ import (
 	"github.com/lunguini/flatte/flatui/layout"
 
 	"github.com/lunguini/penne/internal/editor"
+	"github.com/lunguini/penne/internal/restore"
 	"github.com/lunguini/penne/internal/vcs"
 	"github.com/lunguini/penne/internal/workspace"
 )
@@ -152,6 +153,7 @@ type State struct {
 	// navigation is the definition/reference picker, with a small history
 	// of source positions for Go to Definition's Go Back and Go Forward.
 	navigation        *navigationPopup
+	bookmarks         []restore.Bookmark
 	hierarchy         *hierarchyPopup // an open call or type hierarchy
 	inlay             inlayState      // the pending inlay-hint request (inlay.go)
 	navigationSeq     uint64
@@ -159,6 +161,7 @@ type State struct {
 	navigationForward []place
 	navigationWatch   navigationWatch // where the caret last settled, for the history
 	prompt            prompt
+	renamePreview     *renamePreviewState
 	docInfo           docInfo
 	columnDrag        columnDrag
 	steps             stepQueue // selection steps and statement moves waiting on their parse
@@ -817,6 +820,9 @@ func (s *State) key(k flatte.KeyEvent, fx flatte.Effects[State]) {
 		return
 	case overlayNavigation:
 		s.navigationKey(k, fx)
+		return
+	case overlayRenamePreview:
+		s.renamePreviewKey(k, fx)
 		return
 	case overlayHierarchy:
 		s.hierarchyKey(k, fx)

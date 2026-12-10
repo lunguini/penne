@@ -8,6 +8,8 @@ import (
 	"image/png"
 	"os"
 	"path/filepath"
+	"slices"
+	"strings"
 	"testing"
 
 	"go.lsp.dev/protocol"
@@ -748,9 +750,42 @@ func TestDesignReviewSnapshots(t *testing.T) {
 			s.showWelcome()
 			return s
 		}},
+		{"surround-popover", func(t *testing.T) *State {
+			root := restoreRoot(t, map[string]string{"main.go": "package main\nfunc f() {\n\twork()\n}\n"})
+			s := testScannedState(t, root, "main.go")
+			s.currentFile().doc.Select(buffer.Pos{Line: 2, Col: 1}, buffer.Pos{Line: 2, Col: 7})
+			s.openSurroundWith(flatte.Effects[State]{})
+			return s
+		}},
+		{"rename-preview", func(t *testing.T) *State {
+			root := restoreRoot(t, map[string]string{"main.go": "package main\nfunc f() {\n\twork()\n}\n", "other.go": "package main\nfunc g() { work() }\n"})
+			s := testScannedState(t, root, "main.go")
+			f := s.currentFile()
+			p := &renamePreviewState{open: true, root: s.rootAbs(), pane: s.pane, origin: f.openFile, originVersion: f.doc.Version(), oldName: "work", newName: "run"}
+			p.files = []renamePreviewFile{
+				{path: "main.go", open: f.openFile, version: f.doc.Version(), occurrences: []renamePreviewOccurrence{{line: 2, oldLine: "\twork()", newLine: "\trun()", included: true}}},
+				{path: "other.go", occurrences: []renamePreviewOccurrence{{line: 1, oldLine: "func g() { work() }", newLine: "func g() { run() }", included: true}}},
+			}
+			p.rows = []renamePreviewRow{{file: 0, occurrence: -1}, {file: 0, occurrence: 0}, {file: 1, occurrence: -1}, {file: 1, occurrence: 0}}
+			s.renamePreview = p
+			return s
+		}},
+	}
+	surfaceThemes := map[string][]string{"surround-popover": {"dark"}, "rename-preview": {"light"}}
+	if selected := os.Getenv("PENNE_DESIGN_SURFACES"); selected != "" {
+		names := strings.Split(selected, ",")
+		surfaces = slices.DeleteFunc(surfaces, func(surface struct {
+			name string
+			show func(t *testing.T) *State
+		}) bool {
+			return !slices.Contains(names, surface.name)
+		})
 	}
 	for _, surface := range surfaces {
 		for theme, th := range map[string]window.Theme{"dark": window.Dark(), "light": window.Light()} {
+			if themes := surfaceThemes[surface.name]; len(themes) > 0 && !slices.Contains(themes, theme) {
+				continue
+			}
 			t.Run(surface.name+"-"+theme, func(t *testing.T) {
 				s := surface.show(t)
 				a := App(s)

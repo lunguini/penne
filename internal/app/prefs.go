@@ -95,12 +95,22 @@ func (s *State) gutterCols(n int) int {
 // mark (a diagnostic's) takes the cell before the last; fold, when not 0,
 // is a fold's chevron in chevronCol's cell, which with line numbers is the
 // mark's own: the mark then steps one cell left, beside it.
-func (s *State) gutterText(st lipgloss.Style, cols, i int, mark string, markStyle lipgloss.Style, fold rune) string {
+func (s *State) gutterText(st lipgloss.Style, cols, i int, mark string, markStyle lipgloss.Style, fold rune, bookmark string, bookmarkStyle lipgloss.Style) string {
 	chevron := ""
 	if fold != 0 {
 		chevron = st.Render(string(fold))
 	}
 	if s.settings.cfg.Editor.HideLineNumbers {
+		if bookmark != "" {
+			bookmark = bookmarkStyle.Render(bookmark)
+			if mark != "" {
+				return bookmark + markStyle.Render(mark)
+			}
+			if chevron == "" {
+				return bookmark + " "
+			}
+			return bookmark + chevron
+		}
 		switch {
 		case fold != 0:
 			return chevron + " "
@@ -109,15 +119,19 @@ func (s *State) gutterText(st lipgloss.Style, cols, i int, mark string, markStyl
 		}
 		return strings.Repeat(" ", cols)
 	}
+	prefix := st.Render(" ")
+	if bookmark != "" {
+		prefix = bookmarkStyle.Render(bookmark)
+	}
 	switch {
 	case mark != "" && fold != 0:
-		return st.Render(fmt.Sprintf(" %*d", cols-4, i+1)) + markStyle.Render(mark) + chevron + st.Render(" ")
+		return prefix + st.Render(fmt.Sprintf("%*d", cols-4, i+1)) + markStyle.Render(mark) + chevron + st.Render(" ")
 	case mark != "":
-		return st.Render(fmt.Sprintf(" %*d ", cols-4, i+1)) + markStyle.Render(mark) + " "
+		return prefix + st.Render(fmt.Sprintf("%*d ", cols-4, i+1)) + markStyle.Render(mark) + " "
 	case fold != 0:
-		return st.Render(fmt.Sprintf(" %*d ", cols-4, i+1)) + chevron + st.Render(" ")
+		return prefix + st.Render(fmt.Sprintf("%*d ", cols-4, i+1)) + chevron + st.Render(" ")
 	}
-	return st.Render(fmt.Sprintf(" %*d   ", cols-4, i+1))
+	return prefix + st.Render(fmt.Sprintf("%*d   ", cols-4, i+1))
 }
 
 // tidyForSave trims f's line ends and gives it a final line break, as

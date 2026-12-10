@@ -23,6 +23,7 @@ import (
 	"github.com/lunguini/penne/internal/editor"
 	"github.com/lunguini/penne/internal/lsp"
 	"github.com/lunguini/penne/internal/syntax"
+	"github.com/lunguini/penne/internal/workspace"
 )
 
 // Quick fixes: Edit ▸ Show Quick Fixes (⌥↩) asks the file's language
@@ -53,6 +54,7 @@ type quickFix struct {
 	pane       int
 	version    uint64 // the document's version when asked: an edit closes the list
 	caret      buffer.Pos
+	sels       []editor.Sel // a selection's anchor matters as well as the caret
 	actions    []fixAction
 	ask        actionAsk // what was asked for: quick fixes, or refactors (refactor.go)
 	listScroll           // the selected action, the first row shown
@@ -121,7 +123,8 @@ func (s *State) askActions(ask actionAsk, fx flatte.Effects[State]) {
 // their actions.
 func (s *State) openQuickFix(f *paneFileView, ask actionAsk) (uint64, []fixAction) {
 	q := &s.quickFix
-	*q = quickFix{seq: q.seq + 1, open: true, pending: true, path: f.path, pane: s.pane, version: f.doc.Version(), caret: f.doc.Cursor(), ask: ask, forSnapshot: q.forSnapshot}
+	sels, _ := f.doc.Sels()
+	*q = quickFix{seq: q.seq + 1, open: true, pending: true, path: f.path, pane: s.pane, version: f.doc.Version(), caret: f.doc.Cursor(), sels: sels, ask: ask, forSnapshot: q.forSnapshot}
 	var own []fixAction
 	if ask.penne {
 		for _, source := range penneFixes() {
@@ -282,8 +285,13 @@ func (s *State) followQuickFix() {
 		return
 	}
 	f := s.currentFile()
-	if !f.ready() || f.path != q.path || s.pane != q.pane || s.focused() != PaneEditor || s.activeOverlay() != overlayNone ||
-		f.doc.Version() != q.version || f.doc.Cursor() != q.caret {
+	if !f.ready() {
+		s.closeQuickFix()
+		return
+	}
+	sels, _ := f.doc.Sels()
+	if f.path != q.path || s.pane != q.pane || s.focused() != PaneEditor || s.activeOverlay() != overlayNone ||
+		f.doc.Version() != q.version || f.doc.Cursor() != q.caret || !slices.Equal(sels, q.sels) {
 		s.closeQuickFix()
 	}
 }
@@ -445,6 +453,15 @@ func (s *State) applyCodeAction(svc *languageService, a lsp.CodeAction, origin *
 type editBase struct {
 	file    *openFile
 	version uint64
+	targets map[string]editExpectation
+}
+
+type editExpectation struct {
+	open        *openFile
+	version     uint64
+	disk        bool
+	diskVersion workspace.Version
+	diskTarget  workspace.FileTarget
 }
 
 // applyWorkspaceEdit applies a server's edit: files no tab has are
@@ -463,9 +480,28 @@ func (s *State) applyWorkspaceEdit(e lsp.WorkspaceEdit, base editBase, fx flatte
 	for _, fe := range e.Files {
 		path := s.uriPath(fe.URI)
 		f := s.files[path]
+		expected, hasExpected := base.targets[path]
 		if f == nil {
-			disk = append(disk, lspDiskEdit(onDisk(s.root, path), fe.Edits))
+			if hasExpected && expected.open != nil {
+				done(s, false, s.tabName(path)+" closed while the rename was being reviewed")
+				return
+			}
+			edit := lspDiskEdit(onDisk(s.root, path), fe.Edits)
+			if hasExpected && expected.disk {
+				edit.expected, edit.expectedVersion, edit.expectedTarget = true, expected.diskVersion, expected.diskTarget
+			}
+			disk = append(disk, edit)
 			continue
+		}
+		if hasExpected {
+			if expected.open == nil || f != expected.open {
+				done(s, false, s.tabName(path)+" opened while the rename was being reviewed")
+				return
+			}
+			if f.doc.Version() != expected.version {
+				done(s, false, s.tabName(path)+" changed while the rename was being reviewed")
+				return
+			}
 		}
 		if !f.ready() {
 			done(s, false, s.tabName(path)+" is not loaded")

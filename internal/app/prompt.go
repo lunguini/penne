@@ -30,6 +30,7 @@ type prompt struct {
 	open  bool
 	path  string
 	name  buffer.Pos // Rename: where the name to rename starts
+	old   string
 	query flatui.TextField
 }
 
@@ -51,7 +52,7 @@ func (s *State) openRename(_ flatte.Effects[State]) {
 	}
 	s.closeOverlay()
 	s.focus.Select(int(PaneEditor))
-	p := prompt{open: true, path: f.path, name: at}
+	p := prompt{open: true, path: f.path, name: at, old: word}
 	p.query.InsertText(word)
 	p.query.SelectAll()
 	s.prompt = p
@@ -109,6 +110,7 @@ func (s *State) renameTo(p prompt, fx flatte.Effects[State]) {
 	}
 	s.syncLanguageText(svc, f)
 	version := f.doc.Version()
+	root, pane := s.root, s.pane
 	query := lsp.RenameQuery{PositionQuery: lsp.PositionQuery{URI: s.fileURI(f.path), Version: f.lspVersion, At: lsp.TextPosition(f.doc.Text(), p.name)}, NewName: name}
 	service := svc.service
 	flatte.Latest(fx, "edit.rename", func(ctx context.Context) (lsp.WorkspaceEdit, error) {
@@ -116,12 +118,25 @@ func (s *State) renameTo(p prompt, fx flatte.Effects[State]) {
 		defer cancel()
 		return service.Rename(ctx, query)
 	}, func(s *State, edit lsp.WorkspaceEdit, err error) {
+		if s.root != root || s.pane != pane || s.files[p.path] != f || f.doc.Version() != version {
+			return
+		}
 		if err != nil {
 			s.notice = "Rename failed: " + err.Error()
 			return
 		}
 		if len(edit.Files) == 0 {
 			s.notice = "Nothing to rename"
+			return
+		}
+		if s.previewRename(edit, p.path) {
+			old := p.old
+			if old == "" {
+				line := f.doc.Line(p.name.Line)
+				start, end, _ := wordRange(line, p.name.Col)
+				old = line[start:end]
+			}
+			s.prepareRenamePreview(edit, f, version, old, name, fx)
 			return
 		}
 		s.applyWorkspaceEdit(edit, editBase{file: f, version: version}, fx, func(s *State, applied bool, reason string) {

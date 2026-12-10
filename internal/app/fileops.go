@@ -741,6 +741,9 @@ func (s *State) renameTreePaths(from, to, root, movedFrom, movedTo string, fx fl
 		}
 	}
 	s.recent = remapList(s.recent, remap)
+	for i := range s.bookmarks {
+		s.bookmarks[i].Path = remap(s.bookmarks[i].Path)
+	}
 	if len(s.jumps) > 0 {
 		jumps := make(map[string]place, len(s.jumps))
 		for path, p := range s.jumps {

@@ -81,6 +81,7 @@ func (s session) in(root string) snapshot {
 // one it saved.
 func snapshotOf(root string, w Workspace) snapshot {
 	absolute, _ := pathConversions(root)
+	w.Bookmarks = bookmarkPaths(w.Bookmarks, absolute)
 	editor := editorOf(w).withPaths(absolute)
 	drafts := make(map[string]draft, len(w.Unsaved))
 	for _, path := range slices.Sorted(maps.Keys(w.Unsaved)) {
@@ -126,6 +127,7 @@ func (s snapshot) joined(root string) Workspace {
 	absolute, relative := pathConversions(root)
 	e := s.editor.withPaths(relative)
 	w := s.workspace
+	w.Bookmarks = bookmarkPaths(w.Bookmarks, relative)
 	// The caller prunes stale language overrides after loading.
 	w.Languages = maps.Clone(w.Languages)
 	w.Panes = slices.Clone(w.Panes)
@@ -183,6 +185,20 @@ func (s snapshot) joined(root string) Workspace {
 		w.CollapsedProjects = append(w.CollapsedProjects, name)
 	}
 	return w
+}
+
+func bookmarkPaths(bookmarks []Bookmark, path func(string) string) []Bookmark {
+	if len(bookmarks) == 0 {
+		return nil
+	}
+	out := make([]Bookmark, 0, len(bookmarks))
+	for _, bookmark := range bookmarks {
+		bookmark.Path = path(bookmark.Path)
+		if bookmark.Path != "" && bookmark.Line >= 0 {
+			out = append(out, bookmark)
+		}
+	}
+	return out
 }
 
 // editorOf is w's editor: its panes that are not terminal-only, with

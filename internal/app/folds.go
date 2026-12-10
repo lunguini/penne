@@ -260,7 +260,15 @@ func (s *State) clickFold(x, y, clicks int) bool {
 	}
 	v := s.paneView(s.pane)
 	line := s.posAt(x, y).Line
-	if c := s.chevronCol(s.gutterCols(f.doc.Lines())); x >= c && x <= c+1 {
+	chevron := s.chevronCol(s.gutterCols(f.doc.Lines()))
+	if s.settings.cfg.Editor.HideLineNumbers && s.bookmarkGlyph(f.path, line) != "" {
+		if _, marked := f.diagnostics.mark(line); marked && !v.bulbOn(line) {
+			chevron = -1 // the second cell keeps the diagnostic mark
+		} else {
+			chevron = 1 // the first cell is the bookmark glyph
+		}
+	}
+	if c := chevron; c >= 0 && x >= c && x <= c+1 {
 		if first, ok := v.lineRow(line); ok && first == y { // a wrapped line's chevron is on its first row
 			return v.toggleAt(line)
 		}

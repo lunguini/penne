@@ -19,6 +19,7 @@ const (
 	overlayDiffOverflow
 	overlayFindWin
 	overlayNavigation
+	overlayRenamePreview
 	overlayPrompt        // a one-line prompt: Rename
 	overlayHierarchy     // a call or type hierarchy (hierarchy.go)
 	overlayCommitHistory // the Commit pane's recent messages (commit.go)
@@ -43,6 +44,8 @@ func (s *State) activeOverlay() overlay {
 		return overlayFindWin
 	case s.navigation != nil:
 		return overlayNavigation
+	case s.renamePreview != nil && s.renamePreview.open:
+		return overlayRenamePreview
 	case s.prompt.open:
 		return overlayPrompt
 	case s.hierarchy != nil:
@@ -73,6 +76,8 @@ func (s *State) closeOverlay() {
 		}
 	case overlayNavigation:
 		s.closeNavigation()
+	case overlayRenamePreview:
+		s.closeRenamePreview()
 	case overlayPrompt:
 		s.closePrompt()
 	case overlayHierarchy:

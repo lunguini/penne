@@ -232,10 +232,11 @@ func TestEveryKeymapZoomsWithCmdPlusAndMinus(t *testing.T) {
 		s.resolveKeys()
 		zoomIn, zoomOut, reset := cmdKey('='), cmdKey('-'), cmdKey('0')
 		if p.swap { // a keyboard without ⌘ zooms with Ctrl
-			for _, k := range []*flatte.KeyEvent{&zoomIn, &zoomOut, &reset} {
+			for _, k := range []*flatte.KeyEvent{&zoomIn, &zoomOut} {
 				k.Mod = flatte.ModCtrl
 			}
 			zoomOut.Mod |= flatte.ModShift
+			reset = flatte.KeyEvent{Key: flatte.KeyCharacter, Rune: '0', Mod: flatte.ModAlt}
 		}
 		for id, k := range map[string]flatte.KeyEvent{mZoomIn: zoomIn, mZoomOut: zoomOut, mZoomReset: reset} {
 			if got := s.lookup(k, anywhere); got != id {

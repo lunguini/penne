@@ -42,6 +42,7 @@ func TestSaveAndLoadRoundTrip(t *testing.T) {
 		TermOpen:          true,
 		Recent:            []string{"a.go"},
 		Languages:         map[string]string{"a.go": "go"},
+		Bookmarks:         []Bookmark{{Path: "a.go", Line: 2, Key: "A"}, {Path: "b.md", Line: 4}},
 	}
 	if err := Save(dir, root, w); err != nil {
 		t.Fatal(err)
@@ -70,7 +71,7 @@ func TestSaveAndLoadRoundTrip(t *testing.T) {
 		!reflect.DeepEqual(other.Folders, []string{project}) || !reflect.DeepEqual(other.CollapsedProjects, []string{project}) {
 		t.Fatalf("another workspace's shared state: %+v", other)
 	}
-	if other.Sizes != (Sizes{}) || other.Window != nil || len(other.Terms) != 0 || len(other.Recent) != 0 || len(other.Languages) != 0 || other.TermOpen {
+	if other.Sizes != (Sizes{}) || other.Window != nil || len(other.Terms) != 0 || len(other.Recent) != 0 || len(other.Languages) != 0 || len(other.Bookmarks) != 0 || other.TermOpen {
 		t.Fatalf("another workspace took this one's own state: %+v", other)
 	}
 	if entries, _ := filepath.Glob(filepath.Join(dir, ".state-*")); len(entries) != 0 {
@@ -319,6 +320,36 @@ func TestConcurrentWorkspaceSessionsKeepNewerEdits(t *testing.T) {
 	}
 	if got, _, _ := Load(dir, a); got.Unsaved["draft.txt"] != "first" {
 		t.Fatalf("the refused save changed the draft: %q", got.Unsaved["draft.txt"])
+	}
+}
+
+func TestConcurrentBookmarkChangesMergeWithWorkspaceState(t *testing.T) {
+	t.Parallel()
+	dir, root := t.TempDir(), realDir(t)
+	var first, second Checkpoint
+	a, _, err := first.Load(dir, root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, _, err := second.Load(dir, root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	a.Bookmarks = []Bookmark{{Path: "a.go", Line: 2, Key: "A"}}
+	if err := first.Save(dir, root, a); err != nil {
+		t.Fatal(err)
+	}
+	b.HideTree = true
+	b.Bookmarks = []Bookmark{{Path: "b.go", Line: 4, Key: "B"}}
+	if err := second.Save(dir, root, b); err != nil {
+		t.Fatal(err)
+	}
+	got, _, err := Load(dir, root)
+	if err != nil || !got.HideTree || len(got.Bookmarks) != 2 {
+		t.Fatalf("concurrent workspace update lost bookmarks or fields: %+v, %v", got, err)
+	}
+	if got.Bookmarks[0].Key != "A" || got.Bookmarks[1].Key != "B" {
+		t.Fatalf("merged bookmarks = %+v", got.Bookmarks)
 	}
 }
 

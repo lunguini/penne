@@ -155,6 +155,7 @@ func (s *State) snapshot() restore.Workspace {
 		Sizes: sizesOut(s.sizes.terminal()), Window: new(sizesOut(s.sizes.windowed())),
 		HideTree: s.hideTree, HideSessions: s.hideSessions, OutlineOpen: !s.hideOutline, ProblemsOpen: !s.hideProblems, TermOpen: s.terms.open, Term: s.terms.cur,
 		Recent: append([]string(nil), s.recent...), Launched: slices.Clone(s.launched), Sessions: s.agents.sessions.Keep(s.rootAbs()),
+		Bookmarks: slices.Clone(s.bookmarks),
 		Languages: cloneStringMap(s.restore.languages), Accepted: cloneHistory(s.accepted),
 	}
 	s.snapshotProjects(&w)
@@ -380,6 +381,7 @@ func (s *State) applyState(w restore.Workspace, terms bool, fx flatte.Effects[St
 	s.recent = append([]string(nil), w.Recent...)
 	s.launched = slices.Clone(w.Launched)
 	s.accepted = cloneHistory(w.Accepted)
+	s.bookmarks = slices.Clone(w.Bookmarks)
 	s.restore.languages = cloneStringMap(w.Languages)
 	s.agents.sessions.Restore(s.rootAbs(), w.Sessions)
 	s.restore.views = map[string]restore.View{}

@@ -186,7 +186,15 @@ type Editor struct {
 	// InlayHints is which of a language server's inlay hints the code
 	// shows: "" all, InlayTypes or InlayParameters only, or InlayOff.
 	InlayHints string `json:"inlayHints,omitempty"`
+	// PreviewRename is RenamePreviewAlways, RenamePreviewNever, or "" to
+	// preview only edits that touch another file.
+	PreviewRename string `json:"previewRename,omitempty"`
 }
+
+const (
+	RenamePreviewAlways = "always"
+	RenamePreviewNever  = "never"
+)
 
 // Terminal is how new terminals start.
 type Terminal struct {
