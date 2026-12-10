@@ -225,19 +225,8 @@ func (s *State) branchButton(g bool) layout.Node {
 	// the hover wash (or its open popover's selection) shows it is one.
 	// The search field next to it is the filled one: fields fill, buttons
 	// stay quiet.
-	box := layout.Box{Round: true, Interactive: true}
-	if s.branches.open {
-		box.Fill = layout.FillPressed
-	}
-	return layout.Row{
-		NodeBase: layout.NodeBase{ID: idBranchButton, H: layout.ControlSize(), PadLeft: 1, PadRight: 1, Gap: 1, Tooltip: tip, Box: box},
-		Align:    layout.AlignCenter,
-		Children: []layout.Node{
-			kit.Icon(layout.IconBranch, layout.ColorSecondary),
-			layout.Label{Text: label, Style: body, Truncate: true},
-			layout.Icon{NodeBase: layout.NodeBase{W: layout.Points(10)}, Name: layout.IconChevronDown, Text: "▾", Style: subtle},
-		},
-	}
+	return titleButton(idBranchButton, layout.IconBranch, label, tip, s.branches.open,
+		layout.Icon{NodeBase: layout.NodeBase{W: layout.Points(10)}, Name: layout.IconChevronDown, Text: "▾", Style: subtle})
 }
 
 func (s *State) branchChoices() []branchChoice {

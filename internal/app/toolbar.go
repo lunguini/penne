@@ -37,6 +37,24 @@ func toolButton(id string, icon layout.IconName, word string, on, g bool) layout
 	return layout.Label{NodeBase: layout.NodeBase{ID: id, PadLeft: 1, PadRight: 1, Box: box}, Text: word, Style: st}
 }
 
+// titleButton is a window title bar's quiet button: an icon and a label
+// (then extra, a chevron say), the hover wash showing it is one, pressed
+// while what it opens is open.
+func titleButton(id string, icon layout.IconName, label, tip string, pressed bool, extra ...layout.Node) layout.Node {
+	box := layout.Box{Round: true, Interactive: true}
+	if pressed {
+		box.Fill = layout.FillPressed
+	}
+	return layout.Row{
+		NodeBase: layout.NodeBase{ID: id, H: layout.ControlSize(), PadLeft: 1, PadRight: 1, Gap: 1, Tooltip: tip, Box: box},
+		Align:    layout.AlignCenter,
+		Children: append([]layout.Node{
+			kit.Icon(icon, layout.ColorSecondary),
+			layout.Label{Text: label, Style: body, Truncate: true},
+		}, extra...),
+	}
+}
+
 func (s *State) titleToolbar(g bool) layout.Node {
 	if g {
 		return layout.NewSpacer()

@@ -174,7 +174,13 @@ func TestLightEditorTakesMoreFilesAsTabs(t *testing.T) {
 	if !s.light || s.root != dir || tabPaths(s) != "a.txt "+b || s.currentFile().path != b {
 		t.Fatalf("light %v root %q tabs %q shown %q", s.light, s.root, tabPaths(s), s.currentFile().path)
 	}
+	if head := firstLine(frameText(d.Frame())); !strings.Contains(head, "b.md") || !strings.Contains(head, filepath.Base(other)) {
+		t.Fatalf("the title bar does not name b.md in its folder: %q", head)
+	}
 	clickText(t, d, "a.txt", 0, 140, flatte.MouseLeft, 1)
+	if head := firstLine(frameText(d.Frame())); !strings.Contains(head, "a.txt") || !strings.Contains(head, filepath.Base(dir)) {
+		t.Fatalf("the title bar did not follow the tab: %q", head)
+	}
 	if got := d.State().currentFile().path; got != "a.txt" {
 		t.Fatalf("clicking the tab showed %q", got)
 	}

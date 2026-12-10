@@ -159,17 +159,22 @@ func (s *State) lightHeader(g bool) layout.Node {
 		sp.W = layout.Points(trafficLightsW)
 		kids = append(kids, sp)
 	}
-	// The shown file's folder, its last part kept when it must shorten.
-	place, keep := "", 0
+	// As a document's title: the shown file's name, then its folder dimmed
+	// (~ for home), cut in the middle when it must shorten.
+	title := []layout.Node{layout.NewSpacer()}
 	if p := s.currentFile().path; p != "" && !isPage(p) {
 		dir := filepath.Dir(onDisk(s.root, p))
-		place, keep = tildePath(dir), len(filepath.Base(dir))
+		title = []layout.Node{
+			layout.Label{Text: baseName(p), Style: strong},
+			layout.Label{NodeBase: layout.NodeBase{W: layout.Grow(1)}, Text: tildePath(dir), Style: layout.TextStyle{Color: layout.ColorSecondary}, Truncate: true, KeepEnd: len(filepath.Base(dir)) + 1},
+		}
 	}
-	kids = append(kids,
-		layout.Label{NodeBase: layout.NodeBase{W: layout.Grow(1)}, Text: place, Style: subtle, Truncate: true, KeepEnd: keep},
-		layout.Button{NodeBase: layout.NodeBase{ID: idLightPromote, Tooltip: "Open a folder as a project, with these files"},
-			Label: commandOf(mOpenAsProject).label, Plain: true, Style: subtle},
-	)
+	kids = append(kids, layout.Row{NodeBase: layout.NodeBase{W: layout.Grow(1), Gap: 1}, Align: layout.AlignCenter, Children: title})
+	if g {
+		kids = append(kids, titleButton(idLightPromote, layout.IconFolder, commandOf(mOpenAsProject).label, "Open a folder as a project, with these files", false))
+	} else {
+		kids = append(kids, layout.Button{NodeBase: layout.NodeBase{ID: idLightPromote}, Label: commandOf(mOpenAsProject).label, Plain: true, Style: subtle})
+	}
 	return layout.Row{NodeBase: base, Align: layout.AlignCenter, Children: kids}
 }
 
