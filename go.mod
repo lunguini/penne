@@ -10,8 +10,8 @@ require (
 	github.com/charmbracelet/x/term v0.2.2
 	github.com/ebitengine/purego v0.11.2
 	github.com/go-git/go-git/v5 v5.19.3
-	github.com/lunguini/flatte v0.3.1-0.20261210132429-54165950831f
-	github.com/lunguini/flatte/window v0.2.1-0.20261210132429-54165950831f
+	github.com/lunguini/flatte v0.3.1-0.20261210174430-375d50aa4433
+	github.com/lunguini/flatte/window v0.2.1-0.20261210174430-375d50aa4433
 	github.com/lunguini/x/vt v0.1.1-0.20261129211108-a20462eea278
 	github.com/odvcencio/gotreesitter v0.57.0
 	github.com/rivo/uniseg v0.4.7
@@ -51,7 +51,3 @@ require (
 	golang.org/x/text v0.44.0 // indirect
 	gopkg.in/warnings.v0 v0.1.2 // indirect
 )
-
-replace github.com/lunguini/flatte => /Users/adrian/Projects/lunguini/flat/.claude/worktrees/design
-
-replace github.com/lunguini/flatte/window => /Users/adrian/Projects/lunguini/flat/.claude/worktrees/design/window
