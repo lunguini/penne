@@ -758,13 +758,13 @@ func TestDesignReviewSnapshots(t *testing.T) {
 			return s
 		}},
 		{"rename-preview", func(t *testing.T) *State {
-			root := restoreRoot(t, map[string]string{"main.go": "package main\nfunc f() {\n\twork()\n}\n", "other.go": "package main\nfunc g() { work() }\n"})
-			s := testScannedState(t, root, "main.go")
+			root := restoreRoot(t, map[string]string{"src/main.go": "package main\nfunc f() {\n\twork()\n}\n", "other/other.go": "package main\nfunc g() { work() }\n"})
+			s := testScannedState(t, root, "src/main.go")
 			f := s.currentFile()
 			p := &renamePreviewState{open: true, root: s.rootAbs(), pane: s.pane, origin: f.openFile, originVersion: f.doc.Version(), oldName: "work", newName: "run"}
 			p.files = []renamePreviewFile{
-				{path: "main.go", open: f.openFile, version: f.doc.Version(), occurrences: []renamePreviewOccurrence{{line: 2, oldLine: "\twork()", newLine: "\trun()", included: true}}},
-				{path: "other.go", occurrences: []renamePreviewOccurrence{{line: 1, oldLine: "func g() { work() }", newLine: "func g() { run() }", included: true}}},
+				{path: "src/main.go", open: f.openFile, version: f.doc.Version(), occurrences: []renamePreviewOccurrence{{edit: lsp.TextEdit{NewText: "run"}, line: 2, from: buffer.Pos{Line: 2, Col: 1}, to: buffer.Pos{Line: 2, Col: 5}, oldLine: "\twork()", newLine: "\trun()", included: true}}},
+				{path: "other/other.go", occurrences: []renamePreviewOccurrence{{edit: lsp.TextEdit{NewText: "run"}, line: 1, from: buffer.Pos{Line: 1, Col: 11}, to: buffer.Pos{Line: 1, Col: 15}, oldLine: "func g() { work() }", newLine: "func g() { run() }", included: true}}},
 			}
 			p.rows = []renamePreviewRow{{file: 0, occurrence: -1}, {file: 0, occurrence: 0}, {file: 1, occurrence: -1}, {file: 1, occurrence: 0}}
 			s.renamePreview = p

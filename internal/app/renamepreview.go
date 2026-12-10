@@ -19,7 +19,6 @@ import (
 
 const (
 	idRenamePreview       = "rename.preview"
-	idRenamePreviewAnchor = "rename.preview.anchor"
 	idRenamePreviewApply  = "rename.preview.apply"
 	idRenamePreviewCancel = "rename.preview.cancel"
 	renamePreviewRows     = 10
@@ -56,6 +55,8 @@ type renamePreviewFile struct {
 type renamePreviewOccurrence struct {
 	edit     lsp.TextEdit
 	line     int
+	from     buffer.Pos
+	to       buffer.Pos
 	oldLine  string
 	newLine  string
 	included bool
@@ -180,7 +181,7 @@ func renameOccurrences(text buffer.Text, edits []lsp.TextEdit) []renamePreviewOc
 		changed, _ := text.Replace(from, to, edit.NewText)
 		oldLine := text.Line(from.Line)
 		newLine := changed.Line(min(from.Line, changed.Lines()-1))
-		out[i] = renamePreviewOccurrence{edit: edit, line: from.Line, oldLine: oldLine, newLine: newLine, included: true}
+		out[i] = renamePreviewOccurrence{edit: edit, line: from.Line, from: from, to: to, oldLine: oldLine, newLine: newLine, included: true}
 	}
 	return out
 }
@@ -203,19 +204,14 @@ func renameOccurrenceCheckID(f, o int) string {
 	return renameOccCheckPrefix + strconv.Itoa(f) + ":" + strconv.Itoa(o)
 }
 
-func (s *State) renamePreviewView(frameW int, g bool) []layout.Node {
+func (s *State) renamePreviewView(frameW int) []layout.Node {
 	p := s.renamePreview
 	if p == nil || !p.open || len(p.rows) == 0 {
 		return nil
 	}
-	anchor := ""
-	var nodes []layout.Node
+	anchor, over := "", false
 	if p.pane >= 0 && p.pane < len(s.panes) {
-		v := s.paneView(p.pane)
-		if x, y, _, ok := v.caretPoint(g); ok {
-			nodes = append(nodes, v.pointAnchor(idRenamePreviewAnchor, x, y))
-			anchor = idRenamePreviewAnchor
-		}
+		anchor, over = s.paneView(p.pane).id(idEditorBody), true
 	}
 	end := min(p.top+renamePreviewRows, len(p.rows))
 	rows := make([]kit.ListRow, 0, end-p.top)
@@ -223,16 +219,22 @@ func (s *State) renamePreviewView(frameW int, g bool) []layout.Node {
 		rows = append(rows, s.renamePreviewRow(i, p.rows[i]))
 	}
 	header := []layout.Node{
-		layout.Label{Text: "RENAME  " + p.oldName + " → " + p.newName, Style: layout.TextStyle{Role: layout.TextCaption}, Truncate: true},
+		layout.Label{Runs: []layout.Run{
+			{Text: "Rename", Style: layout.TextStyle{Role: layout.TextStrong}},
+			{Text: " "},
+			{Text: p.oldName, Style: layout.TextStyle{Role: layout.TextCode}},
+			{Text: " → ", Style: layout.TextStyle{Role: layout.TextSubtle}},
+			{Text: p.newName, Style: layout.TextStyle{Role: layout.TextCode}},
+		}, Truncate: true},
 		layout.NewSpacer(),
 		layout.Button{NodeBase: layout.NodeBase{ID: idRenamePreviewApply}, Label: "Apply", Default: true},
 		layout.Button{NodeBase: layout.NodeBase{ID: idRenamePreviewCancel}, Label: "Cancel", Plain: true},
 	}
 	footer := "↵ Apply · Esc Cancel · Space Toggle"
-	width := layout.Fixed(min(max(frameW-4, 24), 96))
-	panel := kit.Popover{ID: idRenamePreview, Anchor: anchor, Width: width, Header: header,
+	width := layout.Fixed(min(max(frameW-8, 20), 48)).AtMost(360)
+	panel := kit.Popover{ID: idRenamePreview, Anchor: anchor, Over: over, Width: width, Header: header,
 		Rows: rows, ListRows: min(renamePreviewRows, len(p.rows)), Footer: footer}.Layout()
-	return append(nodes, panel)
+	return []layout.Node{panel}
 }
 
 func (s *State) renamePreviewRow(index int, row renamePreviewRow) kit.ListRow {
@@ -240,21 +242,35 @@ func (s *State) renamePreviewRow(index int, row renamePreviewRow) kit.ListRow {
 	file := p.files[row.file]
 	selected := index == p.cursor
 	if row.occurrence < 0 {
-		count := strconv.Itoa(len(file.occurrences)) + " change"
-		if len(file.occurrences) != 1 {
-			count += "s"
-		}
+		count := strconv.Itoa(len(file.occurrences)) + " " + pluralWord(len(file.occurrences), "change", "changes")
 		toggle := layout.Toggle{NodeBase: layout.NodeBase{ID: renameFileCheckID(row.file)}, Kind: layout.ToggleCheckbox, Checked: p.fileIncluded(row.file)}
-		return kit.ListRow{ID: renameFileRowID(row.file), Group: s.navigationLabel(file.path), Leading: []layout.Node{toggle},
-			Title: "Include file", Meta: count, Selected: selected, Active: true, Strong: true}
+		path := s.navigationLabel(file.path)
+		name, folder := filepath.Base(path), filepath.ToSlash(filepath.Dir(path))
+		runs := []layout.Run{{Text: name}}
+		if folder != "." {
+			runs = append(runs, layout.Run{Text: "  " + folder + "/", Style: layout.TextStyle{Role: layout.TextMeta}})
+		}
+		return kit.ListRow{ID: renameFileRowID(row.file), Leading: []layout.Node{toggle}, Runs: runs,
+			Meta: count, Selected: selected, Active: true, Strong: true, Tooltip: path}
 	}
 	occurrence := file.occurrences[row.occurrence]
 	toggle := layout.Toggle{NodeBase: layout.NodeBase{ID: renameOccurrenceCheckID(row.file, row.occurrence)}, Kind: layout.ToggleCheckbox, Checked: occurrence.included}
-	runs := []layout.Run{
-		{Text: "L" + strconv.Itoa(occurrence.line+1) + "  ", Style: layout.TextStyle{Role: layout.TextMeta}},
-		{Text: "− " + occurrence.oldLine, Style: layout.TextStyle{Color: layout.ColorDanger, Strikethrough: true}},
-		{Text: " → ", Style: layout.TextStyle{Role: layout.TextSubtle}},
-		{Text: "+ " + occurrence.newLine, Style: layout.TextStyle{Color: layout.ColorSuccess}},
+	trimmed := strings.TrimLeft(occurrence.oldLine, " \t")
+	indent := len(occurrence.oldLine) - len(trimmed)
+	start := min(max(occurrence.from.Col-indent, 0), len(trimmed))
+	end := min(max(occurrence.to.Col-indent, start), len(trimmed))
+	runs := []layout.Run{{Text: "L" + strconv.Itoa(occurrence.line+1) + "  ", Style: layout.TextStyle{Role: layout.TextMeta}}}
+	if prefix := trimmed[:start]; prefix != "" {
+		runs = append(runs, layout.Run{Text: prefix})
+	}
+	if old := trimmed[start:end]; old != "" {
+		runs = append(runs, layout.Run{Text: old, Style: layout.TextStyle{Color: layout.ColorDanger, Strikethrough: true}})
+	}
+	if replacement := occurrence.edit.NewText; replacement != "" {
+		runs = append(runs, layout.Run{Text: replacement, Style: layout.TextStyle{Color: layout.ColorSuccess}})
+	}
+	if suffix := trimmed[end:]; suffix != "" {
+		runs = append(runs, layout.Run{Text: suffix})
 	}
 	return kit.ListRow{ID: renameOccurrenceRowID(row.file, row.occurrence), Leading: []layout.Node{toggle}, Runs: runs, Code: true,
 		Tooltip: occurrence.oldLine + " → " + occurrence.newLine, Selected: selected, Active: true}

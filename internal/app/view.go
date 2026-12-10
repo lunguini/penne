@@ -118,7 +118,7 @@ func View(s *State, ctx flatte.RenderContext) flatte.Frame {
 	case overlayNavigation:
 		kids = append(kids, s.navigationView(ctx.Width, g)...)
 	case overlayRenamePreview:
-		kids = append(kids, s.renamePreviewView(ctx.Width, g)...)
+		kids = append(kids, s.renamePreviewView(ctx.Width)...)
 	case overlayHierarchy:
 		kids = append(kids, s.hierarchyView(g)...)
 	case overlayFont:

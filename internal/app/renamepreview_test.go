@@ -12,6 +12,7 @@ import (
 
 	"github.com/lunguini/flatte"
 	"github.com/lunguini/flatte/flatest"
+	"github.com/lunguini/flatte/flatui/layout"
 
 	"github.com/lunguini/penne/internal/buffer"
 	"github.com/lunguini/penne/internal/config"
@@ -23,9 +24,9 @@ func renamePreviewFixture(t *testing.T, other bool, mode string) (driver *flates
 	main := "package main\nconst Greeting = \"hello\"\n\nfunc greet(name string) string {\n\treturn Greeting + \", \" + name\n}\n"
 	otherText := "package main\nfunc use() { _ = Greeting }\n"
 	root = restoreRoot(t, map[string]string{
-		"go.mod":   "module example.com/fixture\n\ngo 1.26.0\n",
-		"main.go":  main,
-		"other.go": otherText,
+		"go.mod":       "module example.com/fixture\n\ngo 1.26.0\n",
+		"main.go":      main,
+		"sub/other.go": otherText,
 	})
 	fake := lsptest.New()
 	fake.Renames = true
@@ -39,7 +40,7 @@ func renamePreviewFixture(t *testing.T, other bool, mode string) (driver *flates
 		if other {
 			line := strings.Split(otherText, "\n")[1]
 			start := strings.Index(line, "Greeting")
-			u := uri.File(filepath.Join(root, "other.go"))
+			u := uri.File(filepath.Join(root, "sub", "other.go"))
 			changes[u] = []protocol.TextEdit{protoEdit(1, uint32(start), 1, uint32(start+len("Greeting")), params.NewName)}
 		}
 		return &protocol.WorkspaceEdit{Changes: changes}, nil
@@ -72,16 +73,37 @@ func TestRenamePreviewShowsChangesAndExcludesFileAndOccurrence(t *testing.T) {
 	if len(p.files) != 2 || len(p.files[0].occurrences) != 2 || len(p.files[1].occurrences) != 1 {
 		t.Fatalf("preview contents: %+v", p.files)
 	}
-	if frame := frameText(d.Frame()); !strings.Contains(frame, "RENAME") || !strings.Contains(frame, "Greeting") || !strings.Contains(frame, "Welcome") {
-		t.Fatalf("preview omits its heading or changed lines:\n%s", frame)
+	frame := frameText(d.Frame())
+	for _, want := range []string{"Rename Greeting → Welcome", "main.go", "other.go", "sub/", "1 change"} {
+		if !strings.Contains(frame, want) {
+			t.Errorf("preview omits %q:\n%s", want, frame)
+		}
 	}
-	clickTarget(t, d, renameOccurrenceCheckID(0, 0))
+	if strings.Contains(frame, "Include file") || strings.Contains(frame, "MAIN.GO") || strings.Contains(frame, "OTHER.GO") {
+		t.Fatalf("preview uses a caption or a separate include row:\n%s", frame)
+	}
+	change := s.renamePreviewRow(2, p.rows[2])
+	var shown strings.Builder
+	for _, run := range change.Runs {
+		shown.WriteString(run.Text)
+	}
+	if got, want := shown.String(), `L5  return GreetingWelcome + ", " + name`; got != want {
+		t.Fatalf("inline change row = %q, want %q", got, want)
+	}
+	if len(change.Runs) != 5 || !change.Runs[2].Style.Strikethrough || change.Runs[2].Style.Color != layout.ColorDanger || change.Runs[3].Style.Color != layout.ColorSuccess {
+		t.Fatalf("changed word is not styled inline: %+v", change.Runs)
+	}
+	fileRow := s.renamePreviewRow(3, p.rows[3])
+	if len(fileRow.Runs) != 2 || fileRow.Runs[0].Text != "other.go" || fileRow.Runs[1].Text != "  sub/" || fileRow.Runs[1].Style.Role != layout.TextMeta {
+		t.Fatalf("file header does not keep its name and dimmed folder: %+v", fileRow)
+	}
 	clickTarget(t, d, renameFileCheckID(1))
+	clickTarget(t, d, renameOccurrenceCheckID(0, 0))
 	d.Settle()
 	if p.files[0].occurrences[0].included || p.fileIncluded(1) {
 		t.Fatalf("the occurrence/file checkboxes did not update: overlay=%v cursor=%d top=%d active=%v files=%+v", s.activeOverlay(), p.cursor, p.top, p.open, p.files)
 	}
-	d.Send(key(flatte.KeyEnter))
+	clickTarget(t, d, idRenamePreviewApply)
 	d.Settle()
 	if s.renamePreview != nil {
 		t.Fatal("Apply left the preview open")
@@ -92,9 +114,60 @@ func TestRenamePreviewShowsChangesAndExcludesFileAndOccurrence(t *testing.T) {
 	if got := s.currentFile().doc.Line(4); got != "\treturn Welcome + \", \" + name" {
 		t.Fatalf("included occurrence did not change: %q", got)
 	}
-	disk, err := os.ReadFile(filepath.Join(root, "other.go"))
+	disk, err := os.ReadFile(filepath.Join(root, "sub", "other.go"))
 	if err != nil || !strings.Contains(string(disk), "Greeting") || strings.Contains(string(disk), "Welcome") {
 		t.Fatalf("excluded file changed: %q, %v", disk, err)
+	}
+}
+
+func TestRenamePreviewFitsInsideEditorPane(t *testing.T) {
+	t.Parallel()
+	d, _ := renamePreviewFixture(t, true, "")
+	s := d.State()
+	ctx := flatte.RenderContext{Width: 120, Height: 40, Graphical: true}
+	root := View(s, ctx).Root
+	scene := layout.LayoutScene(root, 120*windowMetrics.Column, 40*windowMetrics.Line, windowMetrics)
+	bodyID := s.paneView(s.renamePreview.pane).id(idEditorBody)
+	body, ok := scene.Rects[bodyID]
+	if !ok {
+		t.Fatalf("editor body %q is not in the layout", bodyID)
+	}
+	panel, ok := scene.Rects[idRenamePreview]
+	if !ok {
+		t.Fatal("rename preview is not in the layout")
+	}
+	left, right := panel.X-body.X, body.X+body.W-panel.X-panel.W
+	if left < 2*windowMetrics.Column || right < 2*windowMetrics.Column {
+		t.Fatalf("rename preview has pane margins %.1fpt and %.1fpt: pane=%+v preview=%+v", left, right, body, panel)
+	}
+	if panel.W > 420 {
+		t.Fatalf("rename preview width %.1fpt exceeds its 420pt cap", panel.W)
+	}
+}
+
+func TestRenamePreviewScrollsLongLists(t *testing.T) {
+	t.Parallel()
+	d, _ := renamePreviewFixture(t, true, "")
+	p := d.State().renamePreview
+	occurrence := p.files[0].occurrences[0]
+	p.files[0].occurrences = nil
+	for i := range 12 {
+		item := occurrence
+		item.line = i + 10
+		p.files[0].occurrences = append(p.files[0].occurrences, item)
+	}
+	p.rows = []renamePreviewRow{{file: 0, occurrence: -1}}
+	for i := range p.files[0].occurrences {
+		p.rows = append(p.rows, renamePreviewRow{file: 0, occurrence: i})
+	}
+	p.rows = append(p.rows, renamePreviewRow{file: 1, occurrence: -1}, renamePreviewRow{file: 1, occurrence: 0})
+	wheelOver(t, d, idRenamePreview, flatte.MouseWheelDown)
+	d.Settle()
+	if p.top == 0 {
+		t.Fatal("wheel down did not scroll the rename preview")
+	}
+	if frame := frameText(d.Frame()); !strings.Contains(frame, "L13") {
+		t.Fatalf("scrolled preview did not reveal later changes:\n%s", frame)
 	}
 }
 
@@ -105,7 +178,7 @@ func TestRenamePreviewNeverAppliesWithoutPanel(t *testing.T) {
 	if s.renamePreview != nil || !strings.Contains(s.currentFile().doc.Line(1), "Welcome") {
 		t.Fatal("Never did not apply the rename directly")
 	}
-	disk, err := os.ReadFile(filepath.Join(root, "other.go"))
+	disk, err := os.ReadFile(filepath.Join(root, "sub", "other.go"))
 	if err != nil || !strings.Contains(string(disk), "Welcome") {
 		t.Fatalf("direct rename did not update the closed file: %q, %v", disk, err)
 	}
@@ -129,15 +202,19 @@ func TestRenamePreviewRejectsChangedClosedFile(t *testing.T) {
 	t.Parallel()
 	d, root := renamePreviewFixture(t, true, "")
 	s := d.State()
-	if err := os.WriteFile(filepath.Join(root, "other.go"), []byte("package main\nfunc external() {}\n"), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(root, "sub", "other.go"), []byte("package main\nfunc external() {}\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	d.Send(key(flatte.KeyEnter))
 	d.Settle()
-	if !strings.Contains(strings.ToLower(s.notice), "changed on disk") {
+	if !strings.Contains(strings.ToLower(s.notice), "changed") || !strings.Contains(strings.ToLower(s.notice), "on disk") {
 		t.Fatalf("stale closed-file edit was not rejected: %q", s.notice)
 	}
 	if got := s.currentFile().doc.Line(1); got != "const Greeting = \"hello\"" {
 		t.Fatalf("open file changed after the disk conflict: %q", got)
+	}
+	disk, err := os.ReadFile(filepath.Join(root, "sub", "other.go"))
+	if err != nil || !strings.Contains(string(disk), "external") || strings.Contains(string(disk), "Welcome") {
+		t.Fatalf("closed file changed after the disk conflict: %q, %v", disk, err)
 	}
 }
