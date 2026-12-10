@@ -557,6 +557,7 @@ type change struct {
 	s        string
 	noop     bool // keep the selection's place, change nothing
 	extra    bool // owns no selection (ReplaceEach's extra)
+	back     int  // bytes the caret stays before the end of s
 }
 
 // apply performs one change per selection as a single undo step (g
@@ -667,7 +668,7 @@ func (d *View) applyPlaced(cs []change, g group, keepSelections bool, place func
 		}
 		if own == len(d.sels) { // the extra changes come after the selections' own
 			for i := range d.sels {
-				d.sels[i] = caret(ends[i])
+				d.sels[i] = caret(d.before(ends[i], cs[i].back))
 			}
 		} else { // not one change per selection (replace all): one cursor
 			d.sels, d.primary = []Sel{caret(ends[order[0]])}, 0
@@ -835,10 +836,13 @@ func (d *View) Insert(s string) Edit {
 	return d.apply(cs, g)
 }
 
-// Replacement replaces [From, To) with Text.
+// Replacement replaces [From, To) with Text. The caret that follows it
+// stays Back bytes before the end of Text (0: after it), as between the
+// brackets of a pair typed together.
 type Replacement struct {
 	From, To buffer.Pos
 	Text     string
+	Back     int
 }
 
 // ReplaceEach applies own, one replacement per selection in Sels order
@@ -854,7 +858,7 @@ func (d *View) ReplaceEach(own, extra []Replacement) Edit {
 	cs, _ := d.each(func(Sel) change {
 		r := own[i]
 		i++
-		return change{from: r.From, to: r.To, s: r.Text}
+		return change{from: r.From, to: r.To, s: r.Text, back: r.Back}
 	})
 	for _, r := range extra {
 		if r.From != r.To || r.Text != "" {
@@ -862,6 +866,47 @@ func (d *View) ReplaceEach(own, extra []Replacement) Edit {
 		}
 	}
 	return d.apply(cs, groupNone)
+}
+
+// TypeEach is ReplaceEach for typing: the replacements join the run of
+// typing that came before, as Insert's do, so a pair typed together and
+// what is typed inside it are one undo step.
+func (d *View) TypeEach(own []Replacement) Edit {
+	if len(own) != len(d.sels) {
+		panic("editor: TypeEach needs one replacement per selection")
+	}
+	replacing := false
+	for _, sel := range d.sels {
+		replacing = replacing || !sel.Empty()
+	}
+	if replacing {
+		d.group = groupNone // typing over a selection starts a run
+	}
+	i := 0
+	cs, _ := d.each(func(Sel) change {
+		r := own[i]
+		i++
+		return change{from: r.From, to: r.To, s: r.Text, back: r.Back}
+	})
+	return d.apply(cs, groupType)
+}
+
+// before is the position n bytes before p in the text, where the n bytes
+// are text just inserted before p (so a line break is one byte).
+func (d *View) before(p buffer.Pos, n int) buffer.Pos {
+	for n > 0 {
+		if p.Col >= n {
+			p.Col -= n
+			break
+		}
+		n -= p.Col + 1 // the line break before this line
+		if p.Line == 0 {
+			return buffer.Pos{}
+		}
+		p.Line--
+		p.Col = len(d.text.Line(p.Line))
+	}
+	return p
 }
 
 // InsertSpacesToTab replaces each selection with spaces up to the next
@@ -898,6 +943,11 @@ func Indent(line string, col int) string {
 // range from reach(cursor) to the cursor (either order). ok is false when
 // nothing would change.
 func (d *View) deleteWith(g group, reach func(p buffer.Pos) buffer.Pos) (Edit, bool) {
+	return d.deleteSpans(g, func(p buffer.Pos) (from, to buffer.Pos) { return reach(p), p })
+}
+
+// deleteSpans is deleteWith with span giving each empty selection's range.
+func (d *View) deleteSpans(g group, span func(p buffer.Pos) (from, to buffer.Pos)) (Edit, bool) {
 	anySel := false
 	for _, s := range d.sels {
 		anySel = anySel || !s.Empty()
@@ -910,12 +960,25 @@ func (d *View) deleteWith(g group, reach func(p buffer.Pos) buffer.Pos) (Edit, b
 			from, to := sel.Range()
 			return change{from: from, to: to}
 		}
-		return change{from: reach(sel.Cursor), to: sel.Cursor}
+		from, to := span(sel.Cursor)
+		return change{from: from, to: to}
 	})
 	if !ok {
 		return Edit{}, false
 	}
 	return d.apply(cs, g), true
+}
+
+// BackspaceSpans is Backspace, except that at a cursor where span says ok
+// the range it gives goes instead of the grapheme before it: a pair of
+// brackets with nothing between them, as Backspace between them takes both.
+func (d *View) BackspaceSpans(span func(p buffer.Pos) (from, to buffer.Pos, ok bool)) (Edit, bool) {
+	return d.deleteSpans(groupDelete, func(p buffer.Pos) (buffer.Pos, buffer.Pos) {
+		if from, to, ok := span(p); ok {
+			return from, to
+		}
+		return d.prev(p), p
+	})
 }
 
 // Backspace deletes each selection, or the grapheme before each cursor
