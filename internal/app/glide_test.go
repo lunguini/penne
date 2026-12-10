@@ -114,3 +114,26 @@ func TestRevealRowInPoints(t *testing.T) {
 		t.Fatalf("up: at %v, want row 2's top", at)
 	}
 }
+
+// glideList scrolls a list for the wheel over its view, content, rows or
+// the extra IDs it names, and leaves every other press alone.
+func TestGlideListTakesTheWheelOverItsList(t *testing.T) {
+	t.Parallel()
+	s := testState(t, t.TempDir())
+	s.rects = map[string]layout.Rect{"v": {H: 5}, "c": {H: 50}}
+	var g glide
+	wheel := func(target string, b flatte.MouseButton) bool {
+		return s.glideList(&g, flatte.MouseEvent{Target: target, Button: b, Action: flatte.MousePress}, "v", "c", "row.", "pane")
+	}
+	for i, target := range []string{"v", "c", "row.3", "pane"} {
+		if !wheel(target, flatte.MouseWheelDown) || g.at != float64((i+1)*wheelLines) {
+			t.Fatalf("the wheel over %s: at %v, want %d", target, g.at, (i+1)*wheelLines)
+		}
+	}
+	if wheel("elsewhere", flatte.MouseWheelDown) || wheel("v", flatte.MouseLeft) || g.at != 4*wheelLines {
+		t.Fatalf("a press elsewhere or not the wheel scrolled: at %v", g.at)
+	}
+	if !wheel("v", flatte.MouseWheelUp) || g.at != 3*wheelLines {
+		t.Fatalf("the wheel up: at %v", g.at)
+	}
+}

@@ -607,14 +607,7 @@ func (s *State) problemsClick(m flatte.MouseEvent, fx flatte.Effects[State]) boo
 
 // mouseProblemsScroll scrolls the list under the wheel.
 func (s *State) mouseProblemsScroll(m flatte.MouseEvent) bool {
-	if m.Button != flatte.MouseWheelUp && m.Button != flatte.MouseWheelDown {
-		return false
-	}
-	if m.Target != idProblemsPane && m.Target != idProblemsView && m.Target != idProblemsContent && !strings.HasPrefix(m.Target, problemsRowPrefix) {
-		return false
-	}
-	s.glideBy(&s.problems.scroll, m, idProblemsView, idProblemsContent)
-	return true
+	return s.glideList(&s.problems.scroll, m, idProblemsView, idProblemsContent, problemsRowPrefix, idProblemsPane)
 }
 
 // measureProblems records the list's height and a row's from the last

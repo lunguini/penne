@@ -379,7 +379,7 @@ func (s *State) scrollChanges(cl *changeList, m flatte.MouseEvent) {
 }
 
 func (s *State) mouseChangesScroll(m flatte.MouseEvent) bool {
-	if m.Button != flatte.MouseWheelUp && m.Button != flatte.MouseWheelDown || !overChanges(m.Target) {
+	if !isWheel(m.Button) || !overChanges(m.Target) {
 		return false
 	}
 	cl := s.shownChanges()

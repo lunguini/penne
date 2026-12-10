@@ -574,18 +574,8 @@ func (s *State) logClick(m flatte.MouseEvent, fx flatte.Effects[State]) bool {
 
 // logWheel scrolls the list or the details under the wheel.
 func (s *State) logWheel(m flatte.MouseEvent) bool {
-	if !s.gitLog.open || m.Button != flatte.MouseWheelUp && m.Button != flatte.MouseWheelDown {
-		return false
-	}
-	switch {
-	case m.Target == idLogView || m.Target == idLogContent || strings.HasPrefix(m.Target, logRowPrefix):
-		s.glideBy(&s.gitLog.scroll, m, idLogView, idLogContent)
-	case m.Target == idLogDetails || m.Target == idLogDetailsBody || strings.HasPrefix(m.Target, logFilePrefix):
-		s.glideBy(&s.gitLog.detail.scroll, m, idLogDetails, idLogDetailsBody)
-	default:
-		return false
-	}
-	return true
+	return s.gitLog.open && (s.glideList(&s.gitLog.scroll, m, idLogView, idLogContent, logRowPrefix) ||
+		s.glideList(&s.gitLog.detail.scroll, m, idLogDetails, idLogDetailsBody, logFilePrefix))
 }
 
 // logField is the log's field id, while the log shows.

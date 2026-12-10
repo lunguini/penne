@@ -235,7 +235,7 @@ func (s *State) mouseTreeEdit(m flatte.MouseEvent, fx flatte.Effects[State]) boo
 }
 
 func (s *State) mousePrelude(m flatte.MouseEvent, fx flatte.Effects[State]) bool {
-	wheel := m.Button == flatte.MouseWheelUp || m.Button == flatte.MouseWheelDown
+	wheel := isWheel(m.Button)
 	if !wheel && !overTabs(m.Target) {
 		s.releaseTabs("") // terminals do not report when the pointer leaves a strip
 	}

@@ -321,7 +321,7 @@ func (s *State) renamePreviewMouse(m flatte.MouseEvent, fx flatte.Effects[State]
 		s.closeRenamePreview()
 		return true
 	}
-	if m.Button == flatte.MouseWheelUp || m.Button == flatte.MouseWheelDown {
+	if isWheel(m.Button) {
 		if m.Target == idRenamePreview || strings.HasPrefix(m.Target, renameFileRowPrefix) || strings.HasPrefix(m.Target, renameOccRowPrefix) {
 			p.wheel(m, len(p.rows), renamePreviewRows)
 			return true

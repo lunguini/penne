@@ -255,7 +255,7 @@ func (s *State) completionDocMouse(m flatte.MouseEvent) bool {
 	if m.Target != idCompletionDoc && !strings.HasPrefix(m.Target, idCompletionDoc+".") {
 		return false
 	}
-	if m.Button == flatte.MouseWheelUp || m.Button == flatte.MouseWheelDown {
+	if isWheel(m.Button) {
 		s.glideBy(&s.completion.panel.scroll, m, idCompletionDocScroll, idCompletionDocContent)
 	}
 	return true

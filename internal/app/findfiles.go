@@ -779,12 +779,5 @@ func (s *State) searchClick(m flatte.MouseEvent, fx flatte.Effects[State]) bool 
 
 // mouseSearchScroll scrolls the results under the wheel.
 func (s *State) mouseSearchScroll(m flatte.MouseEvent) bool {
-	if m.Button != flatte.MouseWheelUp && m.Button != flatte.MouseWheelDown {
-		return false
-	}
-	if m.Target != idSearchPane && m.Target != idSearchView && m.Target != idSearchContent && !strings.HasPrefix(m.Target, searchRowPrefix) {
-		return false
-	}
-	s.glideBy(&s.search.scroll, m, idSearchView, idSearchContent)
-	return true
+	return s.glideList(&s.search.scroll, m, idSearchView, idSearchContent, searchRowPrefix, idSearchPane)
 }

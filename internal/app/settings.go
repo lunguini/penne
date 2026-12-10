@@ -688,7 +688,7 @@ func switchField(c *config.Settings, key string) *bool {
 }
 
 func (s *State) mouseSettings(m flatte.MouseEvent, fx flatte.Effects[State]) bool {
-	if m.Button == flatte.MouseWheelUp || m.Button == flatte.MouseWheelDown {
+	if isWheel(m.Button) {
 		// Anywhere over the page's window, whatever is under the pointer
 		// (the Shortcuts' rows too), and in whichever pane it is.
 		if s.rects[idSettingsView].Contains(m.X, m.Y) && s.settingsPaneOpen() || s.settingsShown() && s.overSettings(m.Target) {

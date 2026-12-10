@@ -768,7 +768,7 @@ func (s *State) mouseEditorArea(m flatte.MouseEvent, fx flatte.Effects[State]) b
 		s.barXDrag = true
 		s.scrollToBarX(m)
 		return true
-	case m.Target == idBlameGutter && m.Button != flatte.MouseWheelUp && m.Button != flatte.MouseWheelDown:
+	case m.Target == idBlameGutter && !isWheel(m.Button):
 		return false // a press on the annotations is blame's
 	case m.Target != idEditorBody && m.Target != idEditorPane && m.Target != idEditorBar && m.Target != idEditorBarX && m.Target != idBlameGutter:
 		return false

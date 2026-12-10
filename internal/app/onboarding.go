@@ -140,7 +140,7 @@ func (s *State) onboardKey(k flatte.KeyEvent, fx flatte.Effects[State]) bool {
 // onboardClick handles a press on the welcome (or on a recent project in
 // the "No folder open" state); it reports whether it was one.
 func (s *State) onboardClick(m flatte.MouseEvent, fx flatte.Effects[State]) bool {
-	if (s.onboard.shown || s.onNewTab()) && (m.Button == flatte.MouseWheelUp || m.Button == flatte.MouseWheelDown) && s.rects[idOnboardView].Contains(m.X, m.Y) {
+	if (s.onboard.shown || s.onNewTab()) && isWheel(m.Button) && s.rects[idOnboardView].Contains(m.X, m.Y) {
 		s.glideBy(&s.onboard.scroll, m, idOnboardView, idOnboardContent)
 		return true
 	}

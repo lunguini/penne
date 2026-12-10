@@ -1,0 +1,19 @@
+id: one-wheel-test
+language: go
+severity: error
+message: Whether a press is the wheel is isWheel(m.Button); a list scrolled by it under its rows is glideList (internal/app/glide.go).
+note: Twenty-six sites spelled out both wheel buttons, and five lists copied the same guard-then-glideBy body (2026-12-11).
+rule:
+  kind: binary_expression
+  regex: "MouseWheelUp\\s*(\\|\\||&&)[\\s\\S]*MouseWheelDown"
+  not:
+    inside:
+      stopBy: end
+      kind: function_declaration
+      has:
+        field: name
+        regex: ^isWheel$
+files:
+  - internal/app/*.go
+ignores:
+  - internal/app/*_test.go

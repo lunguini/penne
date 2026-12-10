@@ -328,7 +328,7 @@ func (s *State) branchKey(k flatte.KeyEvent, fx flatte.Effects[State]) {
 }
 
 func (s *State) branchMouse(m flatte.MouseEvent, fx flatte.Effects[State]) {
-	if m.Button == flatte.MouseWheelUp || m.Button == flatte.MouseWheelDown { // only then rank the choices
+	if isWheel(m.Button) { // only then rank the choices
 		s.branches.wheel(m, len(s.branchChoices()), s.branchVisibleRows())
 		return
 	}

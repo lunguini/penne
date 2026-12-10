@@ -182,15 +182,8 @@ func (s *State) historyKeyEvent(k flatte.KeyEvent, fx flatte.Effects[State]) boo
 
 // mouseHistoryScroll scrolls the list under the wheel.
 func (s *State) mouseHistoryScroll(m flatte.MouseEvent) bool {
-	if m.Button != flatte.MouseWheelUp && m.Button != flatte.MouseWheelDown {
-		return false
-	}
 	hl := s.shownHistory()
-	if hl == nil || m.Target != idHistoryView && m.Target != idHistoryContent && !strings.HasPrefix(m.Target, historyRowPrefix) {
-		return false
-	}
-	s.glideBy(&hl.scroll, m, idHistoryView, idHistoryContent)
-	return true
+	return hl != nil && s.glideList(&hl.scroll, m, idHistoryView, idHistoryContent, historyRowPrefix)
 }
 
 // historyPageAt is the list: a heading, then a commit a row (subject,

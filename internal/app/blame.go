@@ -301,7 +301,7 @@ func (s *State) blameMouse(m flatte.MouseEvent, fx flatte.Effects[State]) bool {
 	if !other {
 		i = s.pane
 	}
-	if base == idBlameGutter && (m.Button == flatte.MouseWheelUp || m.Button == flatte.MouseWheelDown) {
+	if base == idBlameGutter && isWheel(m.Button) {
 		return false // the wheel scrolls the code beside it
 	}
 	if base != idBlameGutter {

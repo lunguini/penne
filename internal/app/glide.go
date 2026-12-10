@@ -2,6 +2,8 @@ package app
 
 import (
 	"math"
+	"slices"
+	"strings"
 
 	"github.com/lunguini/flatte"
 	"github.com/lunguini/flatte/flatui/layout"
@@ -13,6 +15,25 @@ import (
 type glide struct {
 	at    float64
 	wheel float64 // whole-line scrolling's remainder
+}
+
+// isWheel reports whether b is the wheel turning up or down.
+func isWheel(b flatte.MouseButton) bool {
+	return b == flatte.MouseWheelUp || b == flatte.MouseWheelDown
+}
+
+// glideList scrolls g, a list shown in the Scroll view with its content
+// and rows named rowPrefix+…, when m is the wheel over one of them or over
+// another of also (its pane). It reports whether it did.
+func (s *State) glideList(g *glide, m flatte.MouseEvent, view, content, rowPrefix string, also ...string) bool {
+	if !isWheel(m.Button) {
+		return false
+	}
+	if m.Target != view && m.Target != content && !strings.HasPrefix(m.Target, rowPrefix) && !slices.Contains(also, m.Target) {
+		return false
+	}
+	s.glideBy(g, m, view, content)
+	return true
 }
 
 // lines is how far m scrolls, in lines: a terminal's notch is wheelLines.

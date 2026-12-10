@@ -127,7 +127,7 @@ func (s *State) scrollAcross(m flatte.MouseEvent) bool {
 	switch {
 	case !m.HasPrecise:
 		n *= wheelCols
-	case m.Button == flatte.MouseWheelUp || m.Button == flatte.MouseWheelDown:
+	case isWheel(m.Button):
 		n *= lineCols
 	}
 	v := s.paneView(s.pane)

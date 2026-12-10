@@ -148,7 +148,7 @@ func (s *State) switcherKey(k flatte.KeyEvent, fx flatte.Effects[State]) {
 }
 
 func (s *State) switcherMouse(m flatte.MouseEvent, fx flatte.Effects[State]) {
-	if m.Button == flatte.MouseWheelUp || m.Button == flatte.MouseWheelDown {
+	if isWheel(m.Button) {
 		s.switcher.wheel(m, len(s.switcherChoices()), s.switcherVisibleRows())
 		return
 	}

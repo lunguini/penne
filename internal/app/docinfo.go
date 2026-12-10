@@ -148,7 +148,7 @@ func (s *State) docInfoMouse(m flatte.MouseEvent) bool {
 		return false
 	}
 	over := m.Target == idInfo || strings.HasPrefix(m.Target, idInfo+".")
-	if over && (m.Button == flatte.MouseWheelUp || m.Button == flatte.MouseWheelDown) {
+	if over && isWheel(m.Button) {
 		s.glideBy(&d.scroll, m, idInfoScroll, idInfoContent)
 		return true
 	}

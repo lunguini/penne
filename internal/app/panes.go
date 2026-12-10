@@ -560,7 +560,7 @@ func (s *State) paneMouse(m *flatte.MouseEvent) bool {
 		// The Settings page keeps its own IDs in any pane: a press on it
 		// makes its pane active all the same (its wheel scrolls it where it
 		// is, mouseSettings).
-		if i, on := s.settingsPaneAt(*m); on && i != s.pane && m.Action == flatte.MousePress && m.Button != flatte.MouseWheelUp && m.Button != flatte.MouseWheelDown {
+		if i, on := s.settingsPaneAt(*m); on && i != s.pane && m.Action == flatte.MousePress && !isWheel(m.Button) {
 			s.activatePane(i)
 		}
 		return false
@@ -568,7 +568,7 @@ func (s *State) paneMouse(m *flatte.MouseEvent) bool {
 	if i < 0 || i >= len(s.panes) || i == s.pane {
 		return false
 	}
-	if m.Button == flatte.MouseWheelUp || m.Button == flatte.MouseWheelDown {
+	if isWheel(m.Button) {
 		if tm := s.panes[i].terminal(); tm != nil {
 			cur := s.terms.cur
 			s.terms.cur = slices.Index(s.terms.list, tm)

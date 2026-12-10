@@ -159,7 +159,7 @@ func (s *State) hideDiagnosticOnKey() {
 // diagnosticWheel scrolls the popover's problems by the wheel over them
 // and reports that it took the event; a wheel elsewhere closes it.
 func (s *State) diagnosticWheel(m flatte.MouseEvent) bool {
-	if m.Button != flatte.MouseWheelUp && m.Button != flatte.MouseWheelDown {
+	if !isWheel(m.Button) {
 		return false
 	}
 	if h := &s.diagnosticHover; h.popup && (m.Target == idDiagnosticPanel || strings.HasPrefix(m.Target, idDiagnosticPanel+".")) {

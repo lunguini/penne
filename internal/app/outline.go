@@ -438,14 +438,7 @@ func (s *State) outlineClick(m flatte.MouseEvent, fx flatte.Effects[State]) bool
 }
 
 func (s *State) mouseOutlineScroll(m flatte.MouseEvent) bool {
-	if m.Button != flatte.MouseWheelUp && m.Button != flatte.MouseWheelDown {
-		return false
-	}
-	if m.Target != idOutlinePane && m.Target != idOutlineView && m.Target != idOutlineContent && !strings.HasPrefix(m.Target, outlineRowPrefix) {
-		return false
-	}
-	s.glideBy(&s.outline.scroll, m, idOutlineView, idOutlineContent)
-	return true
+	return s.glideList(&s.outline.scroll, m, idOutlineView, idOutlineContent, outlineRowPrefix, idOutlinePane)
 }
 
 func buildOutlineRows(all []symbols.Symbol, query string, collapsed map[string]bool) []outlineRow {

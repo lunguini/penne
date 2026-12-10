@@ -288,7 +288,7 @@ func (s *State) scrollAgents(m flatte.MouseEvent) {
 }
 
 func (s *State) mouseAgentsScroll(m flatte.MouseEvent) bool {
-	if m.Button != flatte.MouseWheelUp && m.Button != flatte.MouseWheelDown || !overAgents(m.Target) {
+	if !isWheel(m.Button) || !overAgents(m.Target) {
 		return false
 	}
 	s.scrollAgents(m)

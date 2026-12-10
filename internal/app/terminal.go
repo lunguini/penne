@@ -688,7 +688,7 @@ func (s *State) terminalPress(m flatte.MouseEvent, fx flatte.Effects[State]) {
 	if tm == nil {
 		return
 	}
-	wheel := m.Button == flatte.MouseWheelUp || m.Button == flatte.MouseWheelDown
+	wheel := isWheel(m.Button)
 	if m.Button == flatte.MouseLeft && m.Mod.Contains(flatte.ModSuper) && m.Target == idTermBody {
 		s.openLink(tm, m, fx) // ⌘ is never the program's
 		return
@@ -764,7 +764,7 @@ func (s *State) terminalMouse(m flatte.MouseEvent, button flatte.MouseButton) {
 	cols, rows := tm.screen.Size()
 	x, y := s.termPoint(m)
 	x, y = min(max(x, 0), max(cols-1, 0)), min(max(y, 0), max(rows-1, 0))
-	if button == flatte.MouseWheelUp || button == flatte.MouseWheelDown {
+	if isWheel(button) {
 		n := int(m.ScrollLines()) // a notch is one event
 		if m.HasPrecise {         // a trackpad's lines add up
 			tm.wheel += s.termLines(m)

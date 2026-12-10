@@ -584,7 +584,7 @@ func (s *State) commitMouse(m flatte.MouseEvent, fx flatte.Effects[State]) bool 
 		return false
 	}
 	c := &s.commit
-	if m.Button == flatte.MouseWheelUp || m.Button == flatte.MouseWheelDown {
+	if isWheel(m.Button) {
 		s.glideBy(&c.scroll, m, idCommitView, idCommitContent)
 		return true
 	}

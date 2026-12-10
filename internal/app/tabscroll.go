@@ -26,7 +26,7 @@ func (c *tabScroll) by(m flatte.MouseEvent, view, content layout.Rect) {
 	switch {
 	case !m.HasPrecise:
 		cols *= wheelCols
-	case m.Button == flatte.MouseWheelUp || m.Button == flatte.MouseWheelDown:
+	case isWheel(m.Button):
 		cols *= lineCols
 	}
 	c.wheel += cols
@@ -62,7 +62,7 @@ func (s *State) scrollTabs(m flatte.MouseEvent) bool {
 }
 
 func (s *State) mouseTabScroll(m flatte.MouseEvent) bool {
-	wheel := m.Button == flatte.MouseWheelUp || m.Button == flatte.MouseWheelDown
+	wheel := isWheel(m.Button)
 	across := m.Button == flatte.MouseWheelLeft || m.Button == flatte.MouseWheelRight
 	if (wheel || across) && s.scrollTabs(m) {
 		return true
