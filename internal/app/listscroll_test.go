@@ -105,3 +105,28 @@ func TestNavigationWheelScrollsTheList(t *testing.T) {
 		t.Fatalf("↓ after the wheel: cursor %d, top %d", n.cursor, n.top)
 	}
 }
+
+// listStep's keys move a row or a page; others, Home and End included,
+// are the query field's.
+func TestListStep(t *testing.T) {
+	t.Parallel()
+	ctrl := func(r rune) flatte.KeyEvent {
+		return flatte.KeyEvent{Key: flatte.KeyCharacter, Rune: r, Mod: flatte.ModCtrl}
+	}
+	for _, c := range []struct {
+		k  flatte.KeyEvent
+		n  int
+		ok bool
+	}{
+		{key(flatte.KeyUp), -1, true}, {ctrl('k'), -1, true},
+		{key(flatte.KeyDown), 1, true}, {ctrl('j'), 1, true},
+		{key(flatte.KeyPageUp), -7, true}, {key(flatte.KeyPageDown), 7, true},
+		{key(flatte.KeyHome), 0, false}, {key(flatte.KeyEnd), 0, false},
+		{flatte.KeyEvent{Key: flatte.KeyCharacter, Rune: 'k'}, 0, false},
+		{flatte.KeyEvent{Key: flatte.KeyCharacter, Rune: 'k', Mod: flatte.ModCtrl | flatte.ModShift}, 0, false},
+	} {
+		if n, ok := listStep(c.k, 7); n != c.n || ok != c.ok {
+			t.Errorf("listStep(%+v) = %d, %v; want %d, %v", c.k, n, ok, c.n, c.ok)
+		}
+	}
+}

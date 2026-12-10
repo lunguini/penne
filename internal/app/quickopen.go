@@ -532,19 +532,15 @@ func (s *State) quickKey(k flatte.KeyEvent, fx flatte.Effects[State]) {
 			return
 		}
 		s.quickAccept(q.cursor, fx, false)
-	case k.Key == flatte.KeyUp || (k.Key == flatte.KeyCharacter && k.Mod == flatte.ModCtrl && k.Rune == 'k'):
-		s.moveQuick(-1)
-	case k.Key == flatte.KeyDown || (k.Key == flatte.KeyCharacter && k.Mod == flatte.ModCtrl && k.Rune == 'j'):
-		s.moveQuick(1)
-	case k.Key == flatte.KeyPageUp:
-		s.moveQuick(-quickRows)
-	case k.Key == flatte.KeyPageDown:
-		s.moveQuick(quickRows)
 	case k.Key == flatte.KeyTab && (k.Mod == 0 || k.Mod == flatte.ModShift):
 		s.moveQuick(q.sectionStep(k.Mod == flatte.ModShift))
 	case primaryLetter(k, 'p'):
 		s.moveQuick(1) // ⌘P again steps down, as in other editors
 	default:
+		if n, ok := listStep(k, quickRows); ok {
+			s.moveQuick(n)
+			return
+		}
 		s.inputEvent(k, fx)
 	}
 }

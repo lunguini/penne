@@ -571,20 +571,15 @@ func (s *State) closeDiffSymbols(dv *diffView) {
 }
 
 func (s *State) diffSymbolsKey(dv *diffView, k flatte.KeyEvent, fx flatte.Effects[State]) {
-	q := &dv.symbols
-	switch {
-	case k.Key == flatte.KeyEscape:
+	if n, ok := listStep(k, diffSymbolRows); ok {
+		dv.symbols.move(n)
+		return
+	}
+	switch k.Key {
+	case flatte.KeyEscape:
 		s.closeDiffSymbols(dv)
-	case k.Key == flatte.KeyEnter:
+	case flatte.KeyEnter:
 		s.chooseDiffSymbol(dv)
-	case k.Key == flatte.KeyUp || k.Key == flatte.KeyCharacter && k.Mod.Contains(flatte.ModCtrl) && k.Rune == 'k':
-		q.move(-1)
-	case k.Key == flatte.KeyDown || k.Key == flatte.KeyCharacter && k.Mod.Contains(flatte.ModCtrl) && k.Rune == 'j':
-		q.move(1)
-	case k.Key == flatte.KeyPageUp:
-		q.move(-diffSymbolRows)
-	case k.Key == flatte.KeyPageDown:
-		q.move(diffSymbolRows)
 	default:
 		s.inputEvent(k, fx)
 	}

@@ -317,15 +317,11 @@ func (s *State) branchKey(k flatte.KeyEvent, fx flatte.Effects[State]) {
 		if b.cursor < len(choices) {
 			s.requestBranchCheckout(branchAction{kind: actBranchCheckout, name: choices[b.cursor].branch.Name, remote: choices[b.cursor].remote}, fx)
 		}
-	case k.Key == flatte.KeyUp || k.Key == flatte.KeyCharacter && k.Mod == flatte.ModCtrl && k.Rune == 'k':
-		s.branchMove(-1)
-	case k.Key == flatte.KeyDown || k.Key == flatte.KeyCharacter && k.Mod == flatte.ModCtrl && k.Rune == 'j':
-		s.branchMove(1)
-	case k.Key == flatte.KeyPageUp:
-		s.branchMove(-s.branchVisibleRows())
-	case k.Key == flatte.KeyPageDown:
-		s.branchMove(s.branchVisibleRows())
 	default:
+		if n, ok := listStep(k, s.branchVisibleRows()); ok {
+			s.branchMove(n)
+			return
+		}
 		b.sub = -1 // a new filter: the rows move under it
 		s.inputEvent(k, fx)
 	}

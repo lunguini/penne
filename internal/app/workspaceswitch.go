@@ -128,17 +128,16 @@ func (s *State) switcherClamp() {
 
 func (s *State) switcherKey(k flatte.KeyEvent, fx flatte.Effects[State]) {
 	sw := &s.switcher
-	switch {
-	case k.Key == flatte.KeyEscape:
+	if n, ok := listStep(k, s.switcherVisibleRows()); ok {
+		sw.move(n, len(s.switcherChoices()))
+		sw.reveal(sw.cursor, s.switcherVisibleRows())
+		return
+	}
+	switch k.Key {
+	case flatte.KeyEscape:
 		s.closeSwitcher()
-	case k.Key == flatte.KeyEnter:
+	case flatte.KeyEnter:
 		s.switcherChoose(sw.cursor, fx)
-	case k.Key == flatte.KeyUp || k.Key == flatte.KeyCharacter && k.Mod == flatte.ModCtrl && k.Rune == 'k':
-		sw.move(-1, len(s.switcherChoices()))
-		sw.reveal(sw.cursor, s.switcherVisibleRows())
-	case k.Key == flatte.KeyDown || k.Key == flatte.KeyCharacter && k.Mod == flatte.ModCtrl && k.Rune == 'j':
-		sw.move(1, len(s.switcherChoices()))
-		sw.reveal(sw.cursor, s.switcherVisibleRows())
 	default:
 		before := sw.query.Value
 		s.inputEvent(k, fx)

@@ -143,6 +143,19 @@ func TestWorkspaceSwitcherWalk(t *testing.T) {
 	if choices := s.switcherChoices(); len(choices) != 3 || choices[0].Root != a {
 		t.Fatalf("choices %+v", choices)
 	}
+	// The picker's step keys: ⌃J/⌃K a row, Page Down/Up to the ends.
+	ctrl := func(r rune) flatte.KeyEvent {
+		return flatte.KeyEvent{Key: flatte.KeyCharacter, Rune: r, Mod: flatte.ModCtrl}
+	}
+	for _, step := range []struct {
+		k    flatte.KeyEvent
+		want int
+	}{{ctrl('j'), 1}, {key(flatte.KeyPageDown), 2}, {ctrl('k'), 1}, {key(flatte.KeyPageUp), 0}, {key(flatte.KeyDown), 1}, {key(flatte.KeyUp), 0}} {
+		d.Send(step.k)
+		if s.switcher.cursor != step.want || s.switcher.query.Value != "" {
+			t.Fatalf("after %+v: cursor %d, query %q; want cursor %d", step.k, s.switcher.cursor, s.switcher.query.Value, step.want)
+		}
+	}
 	typeText(d, "bot")
 	if choices := s.switcherChoices(); len(choices) != 1 || choices[0].Name != "Both" {
 		t.Fatalf("filtered %+v", choices)

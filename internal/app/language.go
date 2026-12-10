@@ -160,15 +160,11 @@ func (s *State) languageKey(k flatte.KeyEvent, fx flatte.Effects[State]) {
 		s.chooseLanguage(true, fx)
 	case k.Key == flatte.KeyEnter:
 		s.chooseLanguage(false, fx)
-	case k.Key == flatte.KeyUp || k.Key == flatte.KeyCharacter && k.Mod.Contains(flatte.ModCtrl) && k.Rune == 'k':
-		q.move(-1)
-	case k.Key == flatte.KeyDown || k.Key == flatte.KeyCharacter && k.Mod.Contains(flatte.ModCtrl) && k.Rune == 'j':
-		q.move(1)
-	case k.Key == flatte.KeyPageUp:
-		q.move(-languageRows)
-	case k.Key == flatte.KeyPageDown:
-		q.move(languageRows)
 	default:
+		if n, ok := listStep(k, languageRows); ok {
+			q.move(n)
+			return
+		}
 		s.inputEvent(k, fx)
 	}
 }

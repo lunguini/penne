@@ -1,0 +1,17 @@
+id: one-picker-step
+language: go
+severity: error
+message: A picker's ↑/⌃K ↓/⌃J Page Up/Down step comes from listStep (internal/app/listscroll.go); never a KeyUp-or-Ctrl-K case by hand.
+note: Six pickers wrote it by hand and drifted (ModCtrl exact or contained, no paging in one) (2026-12-11).
+rule:
+  kind: binary_expression
+  regex: "KeyUp\\b[\\s\\S]*Rune == 'k'"
+  not:
+    inside:
+      stopBy: end
+      kind: binary_expression
+      regex: "KeyUp\\b[\\s\\S]*Rune == 'k'"
+files:
+  - internal/**/*.go
+ignores:
+  - internal/**/*_test.go

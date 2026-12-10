@@ -266,20 +266,15 @@ func (s *State) chooseFont(fx flatte.Effects[State]) {
 }
 
 func (s *State) fontKey(k flatte.KeyEvent, fx flatte.Effects[State]) {
-	p := &s.settings.fontPick
-	switch {
-	case k.Key == flatte.KeyEscape:
+	if n, ok := listStep(k, fontRows); ok {
+		s.settings.fontPick.move(n)
+		return
+	}
+	switch k.Key {
+	case flatte.KeyEscape:
 		s.closeFontPicker()
-	case k.Key == flatte.KeyEnter:
+	case flatte.KeyEnter:
 		s.chooseFont(fx)
-	case k.Key == flatte.KeyUp || k.Key == flatte.KeyCharacter && k.Mod.Contains(flatte.ModCtrl) && k.Rune == 'k':
-		p.move(-1)
-	case k.Key == flatte.KeyDown || k.Key == flatte.KeyCharacter && k.Mod.Contains(flatte.ModCtrl) && k.Rune == 'j':
-		p.move(1)
-	case k.Key == flatte.KeyPageUp:
-		p.move(-fontRows)
-	case k.Key == flatte.KeyPageDown:
-		p.move(fontRows)
 	default:
 		s.inputEvent(k, fx)
 	}

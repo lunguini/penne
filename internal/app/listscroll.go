@@ -34,6 +34,24 @@ func listKeyMove(key flatte.Key, sel, count, page int) (int, bool) {
 	return max(min(sel, count-1), 0), true
 }
 
+// listStep is how far a picker's step key moves its selection, page rows
+// at a time: ↑ or ⌃K and ↓ or ⌃J a row, Page Up and Page Down a page. ok
+// is false for another key; Home and End stay the query field's.
+func listStep(k flatte.KeyEvent, page int) (n int, ok bool) {
+	ctrl := func(r rune) bool { return k.Key == flatte.KeyCharacter && k.Mod == flatte.ModCtrl && k.Rune == r }
+	switch {
+	case k.Key == flatte.KeyUp || ctrl('k'):
+		return -1, true
+	case k.Key == flatte.KeyDown || ctrl('j'):
+		return 1, true
+	case k.Key == flatte.KeyPageUp:
+		return -page, true
+	case k.Key == flatte.KeyPageDown:
+		return page, true
+	}
+	return 0, false
+}
+
 // move selects the item n away from the selection, within count items.
 func (l *listScroll) move(n, count int) {
 	if count == 0 {
