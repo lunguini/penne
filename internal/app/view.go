@@ -165,7 +165,7 @@ func (s *State) frameWith(kids []layout.Node, ctx flatte.RenderContext, g bool, 
 	if ghost := s.railGhost(g, pal); ghost != nil {
 		kids = append(kids, ghost)
 	}
-	root := layout.Col{Children: kids}
+	root := layout.Col{NodeBase: layout.NodeBase{ID: idFrame}, Children: kids}
 	pointer := flatte.PointerShapeDefault
 	if s.terms.hover != nil {
 		pointer = flatte.PointerShapeHand
@@ -183,6 +183,9 @@ func (s *State) frameWith(kids []layout.Node, ctx flatte.RenderContext, g bool, 
 }
 
 func (s *State) title() string {
+	if s.shell != nil && !s.light && !s.noFolder && !s.settingsShown() {
+		return s.workspaceTitle() // a window tab is a workspace: its name is the tab's
+	}
 	name := filepath.Base(s.project())
 	if s.settingsShown() {
 		return "Settings — " + name

@@ -71,6 +71,9 @@ func (s *State) initLight(fx flatte.Effects[State]) {
 // openLight opens abs as a tab of the light editor; a window with no
 // folder becomes one.
 func (s *State) openLight(abs string, fx flatte.Effects[State]) {
+	if s.shell != nil && s.shell.openLight(s, abs) {
+		return // in the light editor's own window
+	}
 	if !s.light {
 		s.light, s.root = true, filepath.Dir(abs)
 		s.onboard.shown = false

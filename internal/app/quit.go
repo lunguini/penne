@@ -16,12 +16,24 @@ const (
 	quitCancel
 )
 
-// requestQuit answers a quit gesture: quit at once when nothing is unsaved,
-// otherwise ask whether to save first.
+// requestQuit answers a quit gesture: in a window of several (shell.go)
+// every window is asked in turn; alone, it quits at once when nothing is
+// unsaved, otherwise asks whether to save first.
 func (s *State) requestQuit(fx flatte.Effects[State]) {
+	if s.shell != nil {
+		s.shell.quit()
+		return
+	}
+	s.requestLeave("quitting", fx)
+}
+
+// requestLeave ends this window's workspace ("quitting", or "closing" its
+// window): at once when nothing is unsaved, otherwise once the user chose
+// to save or discard. Its unsaved edits that are kept come back next time.
+func (s *State) requestLeave(before string, fx flatte.Effects[State]) {
 	dirty := s.dirtyFiles()
 	if kept := s.keepState(); len(dirty) == 0 || kept { // unsaved edits come back next launch
-		fx.Quit()
+		s.leave(fx)
 		return
 	}
 	if s.confirmingQuit {
@@ -29,7 +41,7 @@ func (s *State) requestQuit(fx flatte.Effects[State]) {
 	}
 	s.confirmingQuit = true
 	flatte.Alert(fx, "quit.confirm", flatte.AlertDialog{
-		Title:   unsavedTitle(dirty, "quitting"),
+		Title:   unsavedTitle(dirty, before),
 		Message: "Your changes will be lost if you don't save them.",
 		Buttons: []string{"Save All", "Don't Save", "Cancel"},
 	}, func(s *State, button int, err error) {
@@ -37,7 +49,8 @@ func (s *State) requestQuit(fx flatte.Effects[State]) {
 		switch {
 		case err != nil:
 			// No dialogs on this host: never discard silently.
-			s.notice = "Unsaved changes — save them (" + s.chord(mSave) + ") before quitting."
+			s.notice = "Unsaved changes — save them (" + s.chord(mSave) + ") before " + before + "."
+			s.stay()
 		case button == quitSaveAll:
 			s.quitAfterSave = true
 			for _, f := range s.dirtyFiles() {
@@ -45,9 +58,29 @@ func (s *State) requestQuit(fx flatte.Effects[State]) {
 			}
 			s.continueAfterSave(fx)
 		case button == quitDiscard:
-			fx.Quit()
+			s.leave(fx)
+		default:
+			s.stay()
 		}
 	})
+}
+
+// leave ends the window's part in a quit or close: alone, Penne quits; in
+// a shell, the shell goes on to the next window or closes this one.
+func (s *State) leave(fx flatte.Effects[State]) {
+	if s.shell != nil {
+		s.shell.left(s)
+		return
+	}
+	fx.Quit()
+}
+
+// stay is a quit or close given up (Cancel, a failed save): a shell stops
+// asking the other windows.
+func (s *State) stay() {
+	if s.shell != nil {
+		s.shell.stayed()
+	}
 }
 
 func unsavedTitle(dirty []*openFile, before string) string {
@@ -107,6 +140,9 @@ func (s *State) continueAfterSave(fx flatte.Effects[State]) {
 			if !s.quitAfterSave {
 				what = "Not opening the folder: "
 			}
+			if s.quitAfterSave {
+				s.stay()
+			}
 			s.quitAfterSave, s.switchAfterSave = false, nil
 			s.setCurrentFile(f)
 			s.notice = what + baseName(f.path) + " could not be saved."
@@ -117,7 +153,8 @@ func (s *State) continueAfterSave(fx flatte.Effects[State]) {
 		return
 	}
 	if s.quitAfterSave {
-		fx.Quit()
+		s.quitAfterSave = false
+		s.leave(fx)
 		return
 	}
 	t := s.switchAfterSave

@@ -29,6 +29,9 @@ type store struct {
 	Workspaces map[string]stored `json:"workspaces"`
 	Last       string            `json:"last,omitempty"`
 	Recent     []string          `json:"recent,omitempty"`
+	// Open are the workspaces open in windows when Penne last quit, in
+	// window order: a launch from the app reopens them all.
+	Open []string `json:"open,omitempty"`
 }
 
 // stored is one workspace in the file: its editor (absolute paths),
@@ -277,6 +280,36 @@ func List(dir string) []Info {
 		return strings.Compare(a.ID, b.ID)
 	})
 	return append(out, rest...)
+}
+
+// SetOpen records ids as the workspaces open in windows as Penne quits.
+func SetOpen(dir string, ids []string) error {
+	return change(dir, func(st *store) (bool, error) {
+		if slices.Equal(st.Open, ids) {
+			return false, nil
+		}
+		st.Open = slices.Clone(ids)
+		return true, nil
+	})
+}
+
+// Opened are the workspaces SetOpen recorded, kept or not yet kept (a
+// folder's own, a workspace file's), in window order; none when there is
+// no state.
+func Opened(dir string) []Info {
+	st, err := readStore(dir)
+	if err != nil {
+		return nil
+	}
+	var out []Info
+	for _, id := range st.Open {
+		if e, ok := st.Workspaces[id]; ok {
+			out = append(out, e.info(id))
+		} else if info, ok := unkept(id); ok {
+			out = append(out, info)
+		}
+	}
+	return out
 }
 
 // Last is the workspace saved most recently in dir; ok is false when

@@ -142,7 +142,14 @@ func run(root string, last restore.Info, noFolder, tui bool, snapshot, open stri
 		s = app.NewIn(last)
 	}
 	s.SetVersion(version)
-	return flatte.Run(context.Background(), app.App(s), runOpts...)
+	if tui { // one screen: a folder opened replaces the workspace
+		return flatte.Run(context.Background(), app.App(s), runOpts...)
+	}
+	sh := app.NewShell(s) // a window tab per workspace
+	if last.ID != "" {
+		sh.RestoreOpen() // a launch from the app reopens every workspace left open
+	}
+	return flatte.Run(context.Background(), app.ShellApp(sh), runOpts...)
 }
 
 // lspSnapshotWait bounds how long -lsp waits for the language server (a

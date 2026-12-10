@@ -84,6 +84,8 @@ func (s *State) routeOpen(abs string, dir bool) openRoute {
 		return routeLight
 	case !filepath.IsAbs(nameIn(s.root, abs)) || s.folderOf(abs) != nil:
 		return routeWorkspace
+	case s.shell != nil: // a window per workspace: the light editor's window
+		return routeLight
 	case s.canLeave():
 		return routeProject
 	}

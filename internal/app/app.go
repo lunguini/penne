@@ -63,8 +63,14 @@ func (p Pane) String() string {
 
 // State is the whole application state.
 type State struct {
-	root                  string
-	version               string // supplied by cmd/penne for issue reports
+	root    string
+	version string // supplied by cmd/penne for issue reports
+	// shell is the Shell this State is one window of (shell.go); nil when
+	// it is Penne's only window (App).
+	shell *Shell
+	// newTab: a window tab opened empty (the tab bar's "+"): it shows the
+	// welcome rather than asking for a folder.
+	newTab                bool
 	deps                  deps
 	autoSaving            autoSave // the pending auto-save after a delay
 	appearance            flatte.Appearance
@@ -360,7 +366,7 @@ func Init(s *State, fx flatte.Effects[State]) {
 	}
 	s.loadSettings(fx)
 	s.loadExtensions(fx)
-	s.readWelcome(false, s.noFolder, fx) // with no folder, asks for one unless it welcomes
+	s.readWelcome(s.newTab, s.noFolder && !s.newTab, fx) // with no folder, asks for one unless it welcomes
 	s.watchDisk(fx)
 	if !s.noFolder { // else once one opens (switchTo)
 		s.startWorkspaceServices(fx)

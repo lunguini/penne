@@ -217,6 +217,9 @@ func (s *State) requestSwitch(root string, open []string, fx flatte.Effects[Stat
 // the switcher, the launcher, the welcome, workspace files): where a
 // workspace opens (this window, or a new window tab) is decided here.
 func (s *State) requestSwitchTo(t switchTarget, fx flatte.Effects[State]) {
+	if s.shell != nil && s.shell.openWorkspace(s, t) {
+		return // in its own window tab
+	}
 	if s.fileOp != nil {
 		s.notice = "A file operation is in progress"
 		return
