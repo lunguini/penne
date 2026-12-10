@@ -4,6 +4,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/lunguini/flatte"
 	"github.com/lunguini/flatte/flatui/layout"
@@ -145,12 +146,12 @@ func (s *State) lightView(ctx flatte.RenderContext, g bool, pal *theme.Palette) 
 		gap := func() layout.Node { return layout.Col{NodeBase: layout.NodeBase{W: layout.Points(paneGapPoints)}} }
 		main = layout.Row{NodeBase: layout.NodeBase{H: layout.Grow(1)}, Children: []layout.Node{gap(), main, gap()}}
 	}
-	return []layout.Node{s.lightHeader(g), main, s.status(g, ctx.Width)}
+	return []layout.Node{s.lightHeader(g, ctx.Width), main, s.status(g, ctx.Width)}
 }
 
 // lightHeader is the light editor's title bar: the shown file's place and
 // the action that opens a project.
-func (s *State) lightHeader(g bool) layout.Node {
+func (s *State) lightHeader(g bool, frameW int) layout.Node {
 	base := layout.NodeBase{H: layout.Fixed(1), PadLeft: 1, PadRight: 1}
 	var kids []layout.Node
 	if g {
@@ -160,13 +161,17 @@ func (s *State) lightHeader(g bool) layout.Node {
 		kids = append(kids, sp)
 	}
 	// As a document's title: the shown file's name, then its folder dimmed
-	// (~ for home), cut in the middle when it must shorten.
+	// (~ for home), at most a third of the bar, cut in the middle keeping
+	// its last folder whole.
 	title := []layout.Node{layout.NewSpacer()}
 	if p := s.currentFile().path; p != "" && !isPage(p) {
 		dir := filepath.Dir(onDisk(s.root, p))
+		place := tildePath(dir)
+		w := min(utf8.RuneCountInString(place), max(frameW/3, utf8.RuneCountInString(filepath.Base(dir))+2))
 		title = []layout.Node{
 			layout.Label{Text: baseName(p), Style: strong},
-			layout.Label{NodeBase: layout.NodeBase{W: layout.Grow(1)}, Text: tildePath(dir), Style: layout.TextStyle{Color: layout.ColorSecondary}, Truncate: true, KeepEnd: len(filepath.Base(dir)) + 1},
+			layout.Label{NodeBase: layout.NodeBase{W: layout.Fixed(w)}, Text: place, Style: layout.TextStyle{Color: layout.ColorSecondary}, Truncate: true, KeepEnd: len(filepath.Base(dir)) + 1},
+			layout.NewSpacer(),
 		}
 	}
 	kids = append(kids, layout.Row{NodeBase: layout.NodeBase{W: layout.Grow(1), Gap: 1}, Align: layout.AlignCenter, Children: title})
