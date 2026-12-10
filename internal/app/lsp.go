@@ -186,13 +186,13 @@ func (s *State) languageEmit(svc *languageService, fx flatte.Effects[State]) fun
 			}
 		}
 	}
-	h := s.shared()
+	post := s.shared().post // read here, on the loop: the service calls it from its own goroutine
 	return func(e lsp.Event) {
-		if h.post == nil { // a State never run by a loop of its own
+		if post == nil { // a State never run by a loop of its own
 			fx.Send(flatte.Named("lsp."+svc.key.lang, func(*State) { s.reportLanguage(svc, e) }))
 			return
 		}
-		h.post("lsp."+svc.key.lang, func() { s.reportLanguage(svc, e) }) // sharedlsp.go
+		post("lsp."+svc.key.lang, func() { s.reportLanguage(svc, e) }) // sharedlsp.go
 	}
 }
 
