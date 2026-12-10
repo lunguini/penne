@@ -1,0 +1,18 @@
+id: one-popover-width
+language: go
+severity: error
+message: A panel's or popover's width is panelWidth (centered panels) or popoverWidth (at an anchor), in internal/app/prompt.go.
+note: Three copies of the panel width and five inline popover widths had drifted margins (2026-12-10).
+rule:
+  any:
+    - pattern: min($C, max($F - $M, $L))
+    - pattern: min(max($F - $M, $L), $C)
+  inside:
+    stopBy: end
+    kind: call_expression
+    regex: ^layout\.Fixed\(
+files:
+  - internal/app/*.go
+ignores:
+  - internal/app/prompt.go
+  - internal/app/*_test.go

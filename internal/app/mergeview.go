@@ -659,7 +659,7 @@ func (s *State) mergeEditPanel(frameW int, g bool) layout.Node {
 		h = layout.ControlSize()
 	}
 	return kit.Popover{
-		ID: idMergeEditBox, Anchor: s.id(idMergeBar), Width: layout.Fixed(min(90, max(frameW-6, 30))),
+		ID: idMergeEditBox, Anchor: s.id(idMergeBar), Width: popoverWidth(frameW, 90, 30),
 		Header: []layout.Node{layout.Label{Text: "The conflict's result", Style: layout.TextStyle{Role: layout.TextStrong}}, &layout.Spacer{NodeBase: layout.NodeBase{W: layout.Grow(1)}}, layout.Label{Text: "⌘↩ applies, Esc cancels", Style: subtle}},
 		Children: []layout.Node{
 			layout.Col{NodeBase: layout.NodeBase{W: layout.Grow(1), PadLeft: 1, PadRight: 1, Gap: 1, PadBottom: 1}, Children: []layout.Node{

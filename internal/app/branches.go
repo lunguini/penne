@@ -453,7 +453,7 @@ func (s *State) branchPanel(frameW, frameH int) layout.Node {
 		empty = "Loading branches…"
 	}
 	footer := "↩ check out · → actions"
-	return kit.Popover{ID: idBranchPanel, Anchor: idBranchButton, Width: layout.Fixed(min(branchWidth, max(frameW-4, 36))).AtMost(branchPoints),
+	return kit.Popover{ID: idBranchPanel, Anchor: idBranchButton, Width: popoverWidth(frameW, branchWidth, 36).AtMost(branchPoints),
 		Field: field, FieldIcon: layout.IconSearch, Children: children, Rows: rows, Empty: empty, Footer: footer}.Layout()
 }
 

@@ -697,7 +697,7 @@ func (s *State) commitHistoryPanel(frameW int) layout.Node {
 		subject, body, _ := strings.Cut(c.history[i], "\n")
 		rows = append(rows, kit.ListRow{ID: commitHistoryPrefix + strconv.Itoa(i), Title: subject, Selected: i == c.hist.cursor, Active: true, Tooltip: strings.TrimSpace(body)})
 	}
-	return kit.Popover{ID: idCommitHistoryPanel, Anchor: idCommitHistory, Width: layout.Fixed(min(64, max(frameW-4, 30))), Rows: rows, Empty: "No commits yet"}.Layout()
+	return kit.Popover{ID: idCommitHistoryPanel, Anchor: idCommitHistory, Width: popoverWidth(frameW, 64, 30), Rows: rows, Empty: "No commits yet"}.Layout()
 }
 
 // commitPane draws the Commit tool window.

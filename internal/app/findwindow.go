@@ -531,11 +531,7 @@ func (s *State) findWinPanel(frameW int, g bool, p *theme.Palette) layout.Node {
 // findWinSize is the window's width: findWinWidth columns, less in a
 // narrow frame, at most findWinPoints in a window.
 func findWinSize(frameW int, g bool) layout.Size {
-	w := layout.Fixed(min(findWinWidth, max(frameW-8, 20)))
-	if g {
-		w = w.AtMost(findWinPoints)
-	}
-	return w
+	return panelWidth(frameW, g, findWinWidth, findWinPoints)
 }
 
 // findWinResults is the rows shown (the Popover holds the list

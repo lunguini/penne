@@ -377,5 +377,5 @@ func (s *State) fontPanel(frameW int, g bool) layout.Node {
 		rows = append(rows, layout.Label{NodeBase: layout.NodeBase{H: layout.RowSize(), PadLeft: 1}, Text: "No matching fonts", Style: subtle})
 	}
 	children = append(children, layout.Col{Children: rows})
-	return kit.Popover{ID: idFontPanel, Anchor: setPrefix + p.key, Width: layout.Fixed(min(fontWidth, max(frameW-4, 20))), Children: children}.Layout()
+	return kit.Popover{ID: idFontPanel, Anchor: setPrefix + p.key, Width: popoverWidth(frameW, fontWidth, 20), Children: children}.Layout()
 }

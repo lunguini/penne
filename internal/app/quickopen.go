@@ -1305,11 +1305,7 @@ func quickResultRuns(text string, labelRunes int, pos []int) []layout.Run {
 // language and symbol pickers): quickWidth columns, less in a narrow
 // frame, and at most quickPoints in a window.
 func pickerWidth(frameW int, g bool) layout.Size {
-	w := layout.Fixed(min(quickWidth, max(frameW-8, 20)))
-	if g {
-		w = w.AtMost(quickPoints)
-	}
-	return w
+	return panelWidth(frameW, g, quickWidth, quickPoints)
 }
 
 // pickerAnchor is an invisible line under the title bar, centered, w

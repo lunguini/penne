@@ -192,7 +192,7 @@ func (s *State) diffOverflowPanel(frameW int, graphical bool, dv *diffView) layo
 	items := s.diffOverflowItems(dv)
 	children := make([]layout.Node, 0, len(items))
 	h := layout.Fixed(1)
-	width := layout.Fixed(min(34, max(frameW-4, 0)))
+	width := popoverWidth(frameW, 34, 0)
 	anchor := s.id(idDiffOverflow)
 	anchorX := s.editorBody.X + s.editorBody.W - 3
 	if s.editorBody.W <= 0 {

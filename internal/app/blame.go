@@ -409,7 +409,7 @@ func (s *State) blamePopover(frameW int, g bool) []layout.Node {
 	}
 	return []layout.Node{
 		v.pointAnchor(idBlameAnchor, 0, y+lineH), // under the line, where its code starts
-		kit.Popover{ID: idBlamePopover, Anchor: idBlameAnchor, Width: layout.Fixed(min(56, max(frameW-4, 30))), Children: children}.Layout(),
+		kit.Popover{ID: idBlamePopover, Anchor: idBlameAnchor, Width: popoverWidth(frameW, 56, 30), Children: children}.Layout(),
 	}
 }
 

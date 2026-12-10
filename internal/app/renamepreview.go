@@ -231,7 +231,7 @@ func (s *State) renamePreviewView(frameW int) []layout.Node {
 		layout.Button{NodeBase: layout.NodeBase{ID: idRenamePreviewCancel}, Label: "Cancel", Plain: true},
 	}
 	footer := "↵ Apply · Esc Cancel · Space Toggle"
-	width := layout.Fixed(min(max(frameW-8, 20), 48)).AtMost(360)
+	width := panelWidth(frameW, true, 48, 360) // a bound in points, which a terminal does not have
 	panel := kit.Popover{ID: idRenamePreview, Anchor: anchor, Over: over, Width: width, Header: header,
 		Rows: rows, ListRows: min(renamePreviewRows, len(p.rows)), Footer: footer}.Layout()
 	return []layout.Node{panel}
