@@ -3,6 +3,7 @@ package term
 import (
 	"fmt"
 	"math"
+	"slices"
 
 	uv "github.com/charmbracelet/ultraviolet"
 	"github.com/charmbracelet/x/ansi"
@@ -65,7 +66,7 @@ func (s *Screen) Resize(cols, rows int, track ...Pos) Reflow {
 	// the caller's.
 	oldTop := Pos{Line: oldFirst + oldScroll, Col: 0}
 	follow := map[int]bool{oldCursorPos.Line: true, oldTop.Line: true}
-	for _, p := range track {
+	for _, p := range slices.Concat(track, s.commandPositions()) {
 		follow[p.Line] = true
 	}
 	moved := map[Pos]Pos{}
@@ -186,6 +187,7 @@ func (s *Screen) Resize(cols, rows int, track ...Pos) Reflow {
 
 	s.emu.Resize(cols, rows)
 	s.firstLine = firstLine
+	s.reflowCommands(result)
 	s.hardBreaks = make(map[int]bool, len(outHard))
 	for line := range outHard {
 		if line >= firstLine {

@@ -1,0 +1,20 @@
+# Penne starts zsh with ZDOTDIR here so that this file runs first. It puts
+# ZDOTDIR back at once, so zsh reads the rest of your files from where it
+# always does, reads your .zshenv, then adds Penne's prompt marks.
+if [[ -n ${PENNE_ZDOTDIR+set} ]]; then
+	ZDOTDIR=$PENNE_ZDOTDIR
+	builtin unset PENNE_ZDOTDIR
+else
+	builtin unset ZDOTDIR
+fi
+{
+	builtin typeset __penne_dir=${${(%):-%x}:A:h}
+	if [[ -f ${ZDOTDIR:-$HOME}/.zshenv ]]; then
+		builtin source -- "${ZDOTDIR:-$HOME}/.zshenv"
+	fi
+} always {
+	if [[ -o interactive && -r $__penne_dir/penne.zsh ]]; then
+		builtin source -- "$__penne_dir/penne.zsh"
+	fi
+	builtin unset __penne_dir
+}

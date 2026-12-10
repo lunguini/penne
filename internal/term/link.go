@@ -9,6 +9,8 @@ import (
 	"strings"
 	"unicode"
 	"unicode/utf8"
+
+	uv "github.com/charmbracelet/ultraviolet"
 )
 
 // Link is a file named in the terminal's output; Line and Col count from 1
@@ -63,8 +65,13 @@ func (s *Screen) softWrappedLine(line int) bool {
 	if s.hardBreaks[line] || !s.HasLine(Pos{Line: line}) || !s.HasLine(Pos{Line: line + 1}) {
 		return false
 	}
-	row, next := s.lineAt(line), s.lineAt(line+1)
-	if len(row) != s.emu.Width() || len(next) == 0 {
+	return runsOn(s.lineAt(line), s.lineAt(line+1), s.emu.Width())
+}
+
+// runsOn reports whether row (not ended by a newline) runs on into next:
+// its last cell is taken and next has text.
+func runsOn(row, next uv.Line, width int) bool {
+	if len(row) != width || len(next) == 0 {
 		return false
 	}
 	for _, cell := range next {
@@ -82,11 +89,18 @@ func (s *Screen) rowsText(from, to int, p Pos) ([]rune, int) {
 }
 
 func (s *Screen) rowsTextPositions(from, to int, p Pos) ([]rune, []Pos, int) {
+	return cellText(s.lineAt, from, to, p)
+}
+
+// cellText is rows from to to (row gives each) as text, each rune's cell,
+// and the index in it of p's cell: a wide character's second cell is
+// left out, an empty cell is a space.
+func cellText(row func(int) uv.Line, from, to int, p Pos) ([]rune, []Pos, int) {
 	var out []rune
 	var positions []Pos
 	at := 0
 	for i := from; i <= to; i++ {
-		line := s.lineAt(i)
+		line := row(i)
 		for x, c := range line {
 			if i == p.Line && x == p.Col {
 				at = len(out)

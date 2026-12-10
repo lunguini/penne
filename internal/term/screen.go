@@ -45,6 +45,7 @@ type Screen struct {
 	historyReset bool
 	rang         bool         // a bell since Rang last asked
 	hardBreaks   map[int]bool // rows ended by a newline, keyed by history line
+	commands     []Command    // shell-integration marks (marks.go), oldest first
 }
 
 const maxPaletteQueries = 256
@@ -56,7 +57,11 @@ func NewScreen(cols, rows int, out *Queue) *Screen {
 	s.emu.SetCallbacks(vt.Callbacks{
 		AltScreen: func(on bool) {
 			if s.alt != on {
+				// The main screen's rows stay where they are: its
+				// commands move with the history's numbering.
+				before := s.firstLine
 				s.resetHistory()
+				s.shiftCommands(s.firstLine - before)
 				s.alt = on
 			}
 		},
@@ -77,10 +82,14 @@ func NewScreen(cols, rows int, out *Queue) *Screen {
 	s.emu.RegisterCsiHandler('J', func(params ansi.Params) bool {
 		if n, _, _ := params.Param(0, 0); n == 3 {
 			s.resetHistory()
+			s.commands = nil
 		}
 		return false // let the emulator erase the display
 	})
 	s.emu.RegisterOscHandler(4, s.paletteQuery)
+	s.emu.RegisterOscHandler(133, s.shellMark)
+	s.emu.RegisterOscHandler(633, s.shellMark)
+	s.emu.RegisterOscHandler(1337, s.itermMark)
 	for _, cmd := range []int{10, 11, 110, 111} {
 
 		s.emu.RegisterOscHandler(cmd, func(data []byte) bool {
@@ -207,6 +216,7 @@ func (s *Screen) SetScrollback(lines int) {
 	s.emu.SetScrollbackSize(max(lines, 0))
 	s.firstLine += before - s.emu.ScrollbackLen()
 	s.pruneHardBreaks()
+	s.pruneCommands()
 }
 
 // Feed applies program output and reports if the displayed history reset.
@@ -222,6 +232,7 @@ func (s *Screen) Feed(p []byte) bool {
 	s.firstLine += evicted
 	sb.SetMaxLines(limit)
 	s.pruneHardBreaks()
+	s.pruneCommands()
 	return s.historyReset
 }
 
@@ -368,26 +379,50 @@ func (s *Screen) hasSpan(sp Span) bool {
 // scrollback): the last back scrollback lines, then the top of the screen;
 // the cells of sel, when not empty, drawn on bg.
 func (s *Screen) RenderBack(back int, sel Span, bg color.Color, hover ...Span) string {
+	return s.RenderPainted(back, []Paint{{Span: sel, Bg: bg}}, hover...)
+}
+
+// Paint is cells drawn on a background (find matches, a selection).
+type Paint struct {
+	Span Span
+	Bg   color.Color
+}
+
+// RenderPainted is RenderBack with any number of paints, each over the
+// ones before it; hover's cells are underlined.
+func (s *Screen) RenderPainted(back int, paints []Paint, hover ...Span) string {
 	back = min(max(back, 0), s.Scrollback())
-	if !s.hasSpan(sel) {
-		sel = Span{}
+	top := s.At(back, 0, 0).Line
+	bottom := top + s.emu.Height() // past the view
+	shown := make([]Paint, 0, len(paints))
+	for _, p := range paints {
+		if p.Bg != nil && s.hasSpan(p.Span) && p.Span.From.Line < bottom && p.Span.To.Line >= top {
+			shown = append(shown, p)
+		}
 	}
 	link := Span{}
 	if len(hover) > 0 && s.hasSpan(hover[0]) {
 		link = hover[0]
 	}
-	if back == 0 && sel.Empty() && link.Empty() {
+	if back == 0 && len(shown) == 0 && link.Empty() {
 		return s.Render()
 	}
-	top := s.At(back, 0, 0).Line
 	return s.lines(back, func(i int, l uv.Line) string {
-		if sel.Empty() && link.Empty() {
+		if len(shown) == 0 && link.Empty() {
 			return l.Render()
 		}
 		l = append(uv.Line(nil), l...)
+		var row []Paint // the paints on this row
+		for _, p := range shown {
+			if p.Span.From.Line <= top+i && top+i <= p.Span.To.Line {
+				row = append(row, p)
+			}
+		}
 		for x := range l {
-			if !sel.Empty() && bg != nil && sel.covers(top+i, x) {
-				l[x].Style.Bg = bg
+			for _, p := range row {
+				if p.Span.covers(top+i, x) {
+					l[x].Style.Bg = p.Bg
+				}
 			}
 			if link.covers(top+i, x) {
 				l[x].Style.Underline = uv.UnderlineSingle
@@ -510,6 +545,7 @@ func (s *Screen) ClearScrollback() {
 	s.firstLine += s.emu.ScrollbackLen()
 	s.emu.ClearScrollback()
 	s.pruneHardBreaks()
+	s.pruneCommands()
 }
 
 // Paste sends text as a paste (bracketed when the program asked for it),
