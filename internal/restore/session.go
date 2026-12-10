@@ -88,17 +88,13 @@ func (c *Checkpoint) Save(dir, root string, w Workspace) error {
 }
 
 // LastRoot is the root of the workspace saved most recently in dir's
-// session, or "" when there is none (no session, or one it cannot read).
+// session, or "" when there is none (no session, or one it cannot read):
+// the first of RecentRoots.
 func LastRoot(dir string) string {
-	data, err := os.ReadFile(SessionFile(dir))
-	if err != nil {
-		return ""
+	if roots := RecentRoots(dir); len(roots) > 0 {
+		return roots[0]
 	}
-	var s session
-	if json.Unmarshal(data, &s) != nil || s.Version != sessionVersion {
-		return ""
-	}
-	return s.Last
+	return ""
 }
 
 // RecentRoots are the roots of the workspaces saved in dir's session, most
