@@ -237,6 +237,20 @@ func (s *State) leaveHiddenPane() {
 	}
 }
 
+// openTerminal is New Terminal: the terminal panel shows, with a new shell
+// in it, and has focus.
+func (s *State) openTerminal(fx flatte.Effects[State]) {
+	s.terms.open = true
+	s.newTerminal(fx)
+	s.focus.Select(int(PaneTerminal))
+}
+
+// terminalFocused reports whether a terminal has the keyboard: the
+// terminal panel, or a terminal tab shown in the active pane.
+func (s *State) terminalFocused() bool {
+	return s.focused() == PaneTerminal || s.focused() == PaneEditor && s.activePane().terminal() != nil
+}
+
 // newTerminal starts a shell where new terminals start (the project's
 // folder unless set otherwise) and shows it.
 func (s *State) newTerminal(fx flatte.Effects[State]) {

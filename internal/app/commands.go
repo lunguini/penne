@@ -20,6 +20,7 @@ const (
 	mRecentFiles          = "file.recent"
 	mRecentLocations      = "file.recentLocations"
 	mCommandPalette       = "app.commandPalette"
+	mNewTab               = "file.newTab"
 	mOpen                 = "file.open"
 	mOpenFolder           = "file.openFolder"
 	mAddFolder            = "file.addFolder"
@@ -200,6 +201,10 @@ var commands = []command{
 	{id: mRecentFiles, label: "Recent Files…"},
 	{id: mRecentLocations, label: "Recent Locations…"},
 	{id: mCommandPalette, label: "Command Palette", keys: []string{"cmd+shift+p", "alt+shift+p", "ctrl+shift+p"}},
+	// ⌘T is context-aware (menu): a terminal's new tab with a terminal
+	// focused, anywhere else a new window tab. The TUI has no window tabs,
+	// so it has no chord to send: its New Terminal is ⌥T.
+	{id: mNewTab, label: "New Tab", keys: []string{"cmd+t"}},
 	{id: mOpen, label: "Open…", keys: []string{"cmd+o", "ctrl+o"}},
 	{id: mOpenFolder, label: "Open Folder…", keys: []string{"cmd+shift+o", "alt+shift+o", "ctrl+shift+o"}},
 	{id: mAddFolder, label: "Add Folder to Workspace…"},
@@ -343,7 +348,7 @@ var commands = []command{
 	{id: mConnectCodex, label: "Connect Codex…"},
 	{id: mConnectGemini, label: "Connect Gemini CLI…"},
 
-	{id: mNewTerm, label: "New Terminal", keys: []string{"cmd+t", "alt+t"}},
+	{id: mNewTerm, label: "New Terminal", keys: []string{"alt+t"}},
 	{id: mCloseTerminal, label: "Close Terminal"},
 	{id: mHideTerm, label: "Hide Terminal"},
 	{id: mShowHiddenTerms, label: "Show Hidden Terminals"},

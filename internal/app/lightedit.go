@@ -75,7 +75,7 @@ func (s *State) openLight(abs string, fx flatte.Effects[State]) {
 		return // in the light editor's own window
 	}
 	if !s.light {
-		s.light, s.root = true, filepath.Dir(abs)
+		s.light, s.newTab, s.root = true, false, filepath.Dir(abs)
 		s.onboard.shown = false
 	}
 	s.openTab(nameIn(s.root, abs), true, fx)
@@ -144,12 +144,18 @@ func (s *State) promoteLight(root string, fx flatte.Effects[State]) {
 // the shown file and Open Folder as Project, the editor panes and the
 // status bar.
 func (s *State) lightView(ctx flatte.RenderContext, g bool, pal *theme.Palette) []layout.Node {
+	return s.panesOnlyView(s.lightHeader(g, ctx.Width), ctx, g, pal)
+}
+
+// panesOnlyView is a frame of header, the editor panes and the status bar:
+// the windows with no project's panes (the light editor, a new tab).
+func (s *State) panesOnlyView(header layout.Node, ctx flatte.RenderContext, g bool, pal *theme.Palette) []layout.Node {
 	main := s.workspaceArea(g, pal)
 	if g { // the gap the window leaves at either side of the panes
 		gap := func() layout.Node { return layout.Col{NodeBase: layout.NodeBase{W: layout.Points(paneGapPoints)}} }
 		main = layout.Row{NodeBase: layout.NodeBase{H: layout.Grow(1)}, Children: []layout.Node{gap(), main, gap()}}
 	}
-	return []layout.Node{s.lightHeader(g, ctx.Width), main, s.status(g, ctx.Width)}
+	return []layout.Node{header, main, s.status(g, ctx.Width)}
 }
 
 // lightHeader is the light editor's title bar: the shown file's place and

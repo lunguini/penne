@@ -70,9 +70,12 @@ var (
 func View(s *State, ctx flatte.RenderContext) flatte.Frame {
 	g, pal := ctx.Graphical, palette(ctx)
 	var kids []layout.Node
-	if s.light {
+	switch {
+	case s.light:
 		kids = s.lightView(ctx, g, pal)
-	} else {
+	case s.onNewTab():
+		kids = s.newTabView(ctx, g, pal)
+	default:
 		kids = s.ideView(ctx, g, pal)
 	}
 	return s.frameWith(kids, ctx, g, pal)
@@ -208,6 +211,9 @@ func (s *State) title() string {
 			return dot + baseName(s.currentFile().path) + " — Penne"
 		}
 		return dot + tildePath(s.currentFile().path) + " — " + name
+	}
+	if s.onNewTab() {
+		return "New Tab"
 	}
 	if s.noFolder {
 		return "Penne"

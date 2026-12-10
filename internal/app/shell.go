@@ -299,17 +299,23 @@ func (sh *Shell) window(e flatte.WindowEvent) {
 			w.s.requestLeave("closing", w.fx)
 		}
 	case flatte.WindowNewTab:
-		from := sh.windows[e.Window]
-		var s *State
-		if from != nil {
-			s = from.s
+		var from *State
+		if w := sh.windows[e.Window]; w != nil {
+			from = w.s
 		}
-		blank := sh.blank()
-		blank.newTab = true
-		sh.open(blank, s, from != nil && !from.s.light)
+		sh.newTab(from)
 	case flatte.WindowReopen:
 		sh.reopen()
 	}
+}
+
+// newTab opens a window tab with no workspace, its picker showing: a tab
+// of from's window (the light editor's has its own windows, so a tab of
+// none).
+func (sh *Shell) newTab(from *State) {
+	blank := sh.blank()
+	blank.newTab = true
+	sh.open(blank, from, from != nil && !from.light)
 }
 
 // reopen is the Dock icon clicked with no window: the workspace opened
@@ -431,13 +437,11 @@ func (sh *Shell) RestoreOpen() {
 	}
 }
 
-// openWorkspace opens t in its own window: the one it is open in already,
-// else a new tab of from's window. False: from opens it itself (a window
-// with no workspace yet becomes it).
+// openWorkspace opens t in its own window: the one it is open in already
+// (from, a window with nothing in it, closes then), else a new tab of
+// from's window. False: from opens it itself (a window with no workspace
+// yet becomes it).
 func (sh *Shell) openWorkspace(from *State, t switchTarget) bool {
-	if from.noFolder {
-		return false
-	}
 	for _, id := range sh.order {
 		w := sh.windows[id]
 		if w.s.noFolder || w.s.workspaceID() != t.id {
@@ -446,8 +450,14 @@ func (sh *Shell) openWorkspace(from *State, t switchTarget) bool {
 		for _, name := range t.open {
 			w.s.openWhenScanned(name, w.fx)
 		}
+		if empty := sh.windowOf(from); empty != nil && from.idle() {
+			sh.close(empty)
+		}
 		sh.key = id
 		return true
+	}
+	if from.noFolder {
+		return false
 	}
 	s := New(t.root)
 	if t.id != restore.FolderID(t.root) {

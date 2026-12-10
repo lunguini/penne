@@ -112,7 +112,7 @@ func Menus(s *State) []flatte.Menu {
 	softWrap := s.softWrapItem()
 	mdPreview := s.markdownItem()
 	closeTab := item(mCloseTab)
-	closeTab.Disabled = s.tabIndex(s.currentFile().path) < 0
+	closeTab.Disabled = s.tabIndex(s.currentFile().path) < 0 && !s.onNewTab()
 	if s.focused() == PaneTerminal {
 		closeTab.Disabled = len(s.terms.list) == 0
 	}
@@ -231,6 +231,9 @@ func Menus(s *State) []flatte.Menu {
 			closeTerm, sep, hideTerm, showHidden, sep, clear, sep, next, prev, sep,
 		}, s.commandItems()...),
 		menuHelpPrefix: {item(mReportIssue)},
+	}
+	if s.shell != nil { // a window tab needs windows
+		items[menuFilePrefix] = slices.Insert(items[menuFilePrefix], 0, item(mNewTab), sep)
 	}
 	menus := make([]flatte.Menu, 0, len(menuCatalog))
 	for _, menu := range menuCatalog {
@@ -555,7 +558,9 @@ func (s *State) menu(id string, fx flatte.Effects[State]) {
 	case mInstallExtension:
 		s.installExtensionDialog(fx)
 	case mCloseTab: // ⌘W: the active pane's shown tab, whatever has focus
-		if tm := s.activePane().terminal(); tm != nil {
+		if s.onNewTab() { // an empty window tab: the tab itself
+			s.requestLeave("closing", fx)
+		} else if tm := s.activePane().terminal(); tm != nil {
 			s.requestCloseTerminal(slices.Index(s.terms.list, tm), fx)
 		} else if s.focused() == PaneTerminal {
 			s.requestCloseTerminal(s.terms.cur, fx)
@@ -657,10 +662,14 @@ func (s *State) menu(id string, fx flatte.Effects[State]) {
 		s.readWelcome(true, false, fx)
 	case mResetToolLayout:
 		s.resetToolLayout(fx)
+	case mNewTab: // ⌘T: a new terminal with one focused (or no windows), else a new window tab
+		if s.shell != nil && !s.terminalFocused() {
+			s.shell.newTab(s)
+		} else {
+			s.openTerminal(fx)
+		}
 	case mNewTerm:
-		s.terms.open = true
-		s.newTerminal(fx)
-		s.focus.Select(int(PaneTerminal))
+		s.openTerminal(fx)
 	case mCloseTerminal:
 		s.requestCloseTerminal(s.terms.cur, fx)
 	case mHideTerm:

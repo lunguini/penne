@@ -868,6 +868,13 @@ func TestDesignReviewSnapshots(t *testing.T) {
 			s.showWelcome()
 			return s
 		}},
+		{"new-tab", func(t *testing.T) *State {
+			s := testState(t, t.TempDir())
+			s.noFolder, s.newTab = true, true
+			s.onboard.recent = []restore.Info{{ID: "/Users/me/Projects/penne", Root: "/Users/me/Projects/penne"}, {ID: "ws-1", Name: "Lunguini", Root: "/Users/me/Projects/flatte", Folders: []string{"/Users/me/Projects/penne"}}, {ID: "/Users/me/Projects/smolify", Root: "/Users/me/Projects/smolify"}}
+			s.focus.Select(int(PaneEditor))
+			return s
+		}},
 		{"surround-popover", func(t *testing.T) *State {
 			root := restoreRoot(t, map[string]string{"main.go": "package main\nfunc f() {\n\twork()\n}\n"})
 			s := testScannedState(t, root, "main.go")

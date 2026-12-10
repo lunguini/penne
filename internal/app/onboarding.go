@@ -33,20 +33,24 @@ type onboarding struct {
 	index int
 	// scroll is where the page is scrolled.
 	scroll glide
+	// pick is the recent workspace (its index in recent) a new tab's keys
+	// are on.
+	pick int
 }
 
 // Welcome node IDs.
 const (
-	onboardPrefix     = "onboard:"
-	idOnboardOpen     = onboardPrefix + "open"
-	idOnboardSkip     = onboardPrefix + "skip"
-	idOnboardStart    = onboardPrefix + "start"
-	idOnboardAgents   = onboardPrefix + "agents"
-	idOnboardView     = onboardPrefix + "view" // the page's scrolled window
-	idOnboardContent  = onboardPrefix + "content"
-	onboardRecent     = onboardPrefix + "recent:"
-	onboardChoice     = onboardPrefix + "choice:"
-	onboardRecentRows = 5 // the recent projects listed
+	onboardPrefix      = "onboard:"
+	idOnboardOpen      = onboardPrefix + "open"
+	idOnboardWorkspace = onboardPrefix + "workspace" // a new tab's Open Workspace…
+	idOnboardSkip      = onboardPrefix + "skip"
+	idOnboardStart     = onboardPrefix + "start"
+	idOnboardAgents    = onboardPrefix + "agents"
+	idOnboardView      = onboardPrefix + "view" // the page's scrolled window
+	idOnboardContent   = onboardPrefix + "content"
+	onboardRecent      = onboardPrefix + "recent:"
+	onboardChoice      = onboardPrefix + "choice:"
+	onboardRecentRows  = 5 // the recent projects listed
 )
 
 // welcomeRead is what the welcome lists, read off the loop.
@@ -86,10 +90,13 @@ func (s *State) readWelcome(show, askFolder bool, fx flatte.Effects[State]) {
 		func(s *State, r welcomeRead, _ error) {
 			o := &s.onboard
 			o.recent, o.agents = r.recent, r.agents
+			if s.noFolder { // no workspace read them: the launcher lists them as the picker does
+				s.switcher.list = r.recent
+			}
 			if s.light || len(s.opening) > 0 {
 				return // files opened meanwhile (or being looked at): they choose the window
 			}
-			if show || s.deps.welcome && r.firstRun && !s.settings.cfg.Welcomed {
+			if show || s.deps.welcome && r.firstRun && !s.settings.cfg.Welcomed && !s.newTab {
 				s.showWelcome()
 			}
 			if askFolder && s.noFolder && !o.shown {
@@ -107,7 +114,7 @@ func (s *State) showWelcome() {
 // dismissWelcome takes the welcome away for good: Welcomed is saved.
 func (s *State) dismissWelcome(fx flatte.Effects[State]) {
 	s.onboard.shown, s.onboard.open = false, ""
-	if !s.settings.cfg.Welcomed {
+	if !s.settings.cfg.Welcomed && !s.newTab { // a window tab's picker is no welcome
 		s.settings.cfg.Welcomed = true
 		s.saveSettings(fx)
 	}
@@ -133,7 +140,7 @@ func (s *State) onboardKey(k flatte.KeyEvent, fx flatte.Effects[State]) bool {
 // onboardClick handles a press on the welcome (or on a recent project in
 // the "No folder open" state); it reports whether it was one.
 func (s *State) onboardClick(m flatte.MouseEvent, fx flatte.Effects[State]) bool {
-	if s.onboard.shown && (m.Button == flatte.MouseWheelUp || m.Button == flatte.MouseWheelDown) && s.rects[idOnboardView].Contains(m.X, m.Y) {
+	if (s.onboard.shown || s.onNewTab()) && (m.Button == flatte.MouseWheelUp || m.Button == flatte.MouseWheelDown) && s.rects[idOnboardView].Contains(m.X, m.Y) {
 		s.glideBy(&s.onboard.scroll, m, idOnboardView, idOnboardContent)
 		return true
 	}
@@ -147,6 +154,9 @@ func (s *State) onboardClick(m flatte.MouseEvent, fx flatte.Effects[State]) bool
 	case m.Target == idOnboardOpen:
 		s.dismissWelcome(fx)
 		s.openDialog(true, fx)
+	case m.Target == idOnboardWorkspace:
+		s.dismissWelcome(fx)
+		s.openWorkspaceDialog(fx)
 	case m.Target == idOnboardAgents:
 		s.dismissWelcome(fx)
 		s.openSettings(fx)
@@ -188,12 +198,6 @@ var onboardChoices = []struct{ key, name, about string }{
 // onboardingPage is the welcome, width cells wide.
 func (s *State) onboardingPage(g bool, width int) layout.Node {
 	o := &s.onboard
-	open := []layout.Node{layout.Button{NodeBase: layout.NodeBase{ID: idOnboardOpen}, Label: s.tip("Open Folder…", mOpenFolder), Default: true}}
-	start := []layout.Node{layout.Row{NodeBase: layout.NodeBase{Gap: 1, PadLeft: 1}, Children: open}} // level with the captions and the rows
-	recent := s.recentRows()
-	if len(recent) == 0 {
-		recent = []layout.Node{layout.Label{Text: "None yet: a folder you open shows here next time.", Style: layout.TextStyle{Role: layout.TextMeta}, Wrap: true}}
-	}
 	var setup []layout.Node
 	for _, c := range onboardChoices {
 		_, opts := s.settingChoice(c.key)
@@ -206,8 +210,8 @@ func (s *State) onboardingPage(g bool, width int) layout.Node {
 	page := layout.Col{NodeBase: layout.NodeBase{W: layout.Grow(1), Gap: 2, Pad: 2}, Children: []layout.Node{
 		layout.Label{Text: "Welcome to Penne", Style: layout.TextStyle{Role: layout.TextPageTitle}},
 		layout.Label{Text: "Open a project, and choose how Penne looks and which shortcuts it speaks. Each choice shows at once; change any of it later in Settings.", Style: layout.TextStyle{Role: layout.TextMeta}, Wrap: true},
-		kit.Section{Title: "Start", Children: start}.Layout(),
-		kit.Section{Title: "Recent workspaces", Children: recent}.Layout(),
+		s.startSection(),
+		s.recentSection(onboardRecentRows),
 		kit.Section{Title: "Set up", Card: true, Gutter: true, Children: setup}.Layout(),
 		layout.Row{NodeBase: layout.NodeBase{Gap: 1}, Align: layout.AlignCenter, Children: []layout.Node{
 			layout.NewSpacer(),
@@ -215,11 +219,16 @@ func (s *State) onboardingPage(g bool, width int) layout.Node {
 			layout.Button{NodeBase: layout.NodeBase{ID: idOnboardStart}, Label: "Get Started", Default: true},
 		}},
 	}}
+	return s.startPage(g, width, page)
+}
+
+// startPage is page, a column of a start screen (the welcome, a new tab's
+// picker), in the editor area: centred at a column's width, with the pane's
+// ground either side when the pane is wider, and scrolled.
+func (s *State) startPage(g bool, width int, page layout.Col) layout.Node {
 	if !g {
 		page.Pad = 1
 	}
-	// The page reads best at a column's width: centred, with the pane's
-	// ground either side when the pane is wider.
 	const most = 100 // cells
 	var body layout.Node = page
 	if width > most {
@@ -233,22 +242,44 @@ func (s *State) onboardingPage(g bool, width int) layout.Node {
 	return s.scrolled(layout.Scroll{
 		NodeBase: layout.NodeBase{ID: idOnboardView, W: layout.Grow(1), H: layout.Grow(1)},
 		Child:    layout.Col{NodeBase: layout.NodeBase{ID: idOnboardContent, W: layout.Grow(1)}, Children: []layout.Node{body}},
-	}, o.scroll)
+	}, s.onboard.scroll)
 }
 
-// recentRows are the recent workspaces as rows to open them by, the open
-// one left out.
-func (s *State) recentRows() []layout.Node {
+// startSection is the ways to open a project: Open Folder…, and the
+// buttons more of them (the new tab's) add.
+func (s *State) startSection(more ...layout.Node) layout.Node {
+	open := layout.Button{NodeBase: layout.NodeBase{ID: idOnboardOpen}, Label: s.tip("Open Folder…", mOpenFolder), Default: true}
+	row := layout.Row{NodeBase: layout.NodeBase{Gap: 1, PadLeft: 1}, Children: append([]layout.Node{open}, more...)} // level with the captions and the rows
+	return kit.Section{Title: "Start", Children: []layout.Node{row}}.Layout()
+}
+
+// recentSection lists up to n recent workspaces to open by.
+func (s *State) recentSection(n int) layout.Node {
+	rows := s.recentRowsUpTo(n)
+	if len(rows) == 0 {
+		rows = []layout.Node{layout.Label{Text: "None yet: a folder you open shows here next time.", Style: layout.TextStyle{Role: layout.TextMeta}, Wrap: true}}
+	}
+	return kit.Section{Title: "Recent workspaces", Children: rows}.Layout()
+}
+
+// recentRows are up to onboardRecentRows of the recent workspaces as rows
+// to open them by, the open one left out.
+func (s *State) recentRows() []layout.Node { return s.recentRowsUpTo(onboardRecentRows) }
+
+// recentRowsUpTo is recentRows for n rows; a new tab's picker marks the one
+// its keys are on.
+func (s *State) recentRowsUpTo(n int) []layout.Node {
 	var rows []layout.Node
 	for i, info := range s.onboard.recent {
 		if !s.noFolder && info.ID == s.workspaceID() {
 			continue
 		}
-		if len(rows) == onboardRecentRows {
+		if len(rows) == n {
 			break
 		}
 		rows = append(rows, kit.ListRow{ID: onboardRecent + strconv.Itoa(i), Icon: workspaceIcon(info), Glyph: "▸", Title: info.Title(),
-			Detail: workspaceDetail(info), DetailKeepEnd: workspaceDetailEnd(info), Tooltip: "Open " + workspaceDetail(info)}.Layout())
+			Detail: workspaceDetail(info), DetailKeepEnd: workspaceDetailEnd(info), Tooltip: "Open " + workspaceDetail(info),
+			Selected: s.onNewTab() && i == s.onboard.pick, Active: s.onNewTab()}.Layout())
 	}
 	return rows
 }

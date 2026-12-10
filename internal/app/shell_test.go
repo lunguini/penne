@@ -232,7 +232,7 @@ func TestShellLoneFilesOpenInTheLightEditorsWindow(t *testing.T) {
 	}
 }
 
-func TestShellNewTabShowsTheWelcome(t *testing.T) {
+func TestShellNewTabShowsThePicker(t *testing.T) {
 	t.Parallel()
 	d, sh := launchShell(t, copyFixture(t))
 	d.Send(flatte.WindowEvent{Window: "", Kind: flatte.WindowNewTab})
@@ -244,8 +244,8 @@ func TestShellNewTabShowsTheWelcome(t *testing.T) {
 	if _, asked := d.Dialog(); asked {
 		t.Fatal("a new tab asked for a folder")
 	}
-	if s := sh.windows[ws[1].ID].s; !s.noFolder || !s.onboard.shown {
-		t.Fatalf("the new tab is not a welcome: noFolder %v shown %v", s.noFolder, s.onboard.shown)
+	if s := sh.windows[ws[1].ID].s; !s.onNewTab() || s.onboard.shown {
+		t.Fatalf("the new tab is not a picker: noFolder %v newTab %v welcome shown %v", s.noFolder, s.newTab, s.onboard.shown)
 	}
 	// A folder opened from it opens in it.
 	b := copyFixture(t)

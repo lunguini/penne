@@ -287,7 +287,7 @@ func (s *State) switchTo(t switchTarget, fx flatte.Effects[State]) {
 		s.closeAllTerminals() // kept with the workspace left (keepState)
 	}
 	services := s.noFolder // none run until a folder opens
-	s.noFolder, s.light = false, false
+	s.noFolder, s.light, s.newTab = false, false, false
 	s.space = space{id: t.id, name: t.space.name, file: t.space.file, settings: s.space.settings, project: s.space.project}
 	if t.id == restore.FolderID(root) {
 		s.space.id = ""

@@ -198,7 +198,7 @@ func TestKeyboardShortcutsOpensTheKeymap(t *testing.T) {
 func TestEveryBindingHasATerminalFallback(t *testing.T) {
 	t.Parallel()
 	s := testState(t, t.TempDir())
-	exempt := map[string]bool{mPaste: true, mClearTerm: true}
+	exempt := map[string]bool{mPaste: true, mClearTerm: true, mNewTab: true} // a new window tab is a window host's: the TUI has no windows, ⌥T is its new terminal
 	for _, p := range presets {
 		s.settings.cfg.Keymap.Preset = p.id
 		s.resolveKeys()
@@ -276,7 +276,7 @@ func TestTooltipsShowTheBoundChord(t *testing.T) {
 	t.Parallel()
 	s := testState(t, t.TempDir())
 	s.line = 16 // a window shows tooltips
-	if got := s.tip("New Terminal Here", mNewTerm); got != "New Terminal Here  ⌘T" {
+	if got := s.tip("New Terminal Here", mNewTerm); got != "New Terminal Here  ⌥T" {
 		t.Errorf("tip %q", got)
 	}
 	if got := s.tip("Branches", mBranches); got != "Branches" {

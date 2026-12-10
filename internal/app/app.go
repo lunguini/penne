@@ -75,8 +75,8 @@ type State struct {
 	// views on a document open in other windows too are its own.
 	viewBase int
 	docsSeen uint64 // docStamp as the last Handle left it
-	// newTab: a window tab opened empty (the tab bar's "+"): it shows the
-	// welcome rather than asking for a folder.
+	// newTab: a window tab opened empty (⌘T, the tab bar's "+"): it shows
+	// the picker (newtab.go) rather than asking for a folder.
 	newTab                bool
 	deps                  deps
 	autoSaving            autoSave // the pending auto-save after a delay
@@ -376,7 +376,10 @@ func Init(s *State, fx flatte.Effects[State]) {
 	}
 	s.loadSettings(fx)
 	s.startExtensions(fx)
-	s.readWelcome(s.newTab, s.noFolder && !s.newTab, fx) // with no folder, asks for one unless it welcomes
+	if s.newTab {
+		s.focus.Select(int(PaneEditor)) // the picker's keys
+	}
+	s.readWelcome(false, s.noFolder && !s.newTab, fx) // with no folder, asks for one unless it is a new tab (its picker lists them)
 	s.watchDisk(fx)
 	s.pruneLocalStores(fx)
 	if !s.noFolder { // else once one opens (switchTo)
@@ -900,7 +903,7 @@ func (s *State) key(k flatte.KeyEvent, fx flatte.Effects[State]) {
 		s.crumbsKey(k, fx)
 		return
 	}
-	if s.onboardKey(k, fx) {
+	if s.onboardKey(k, fx) || s.newTabKey(k, fx) {
 		return
 	}
 	if s.is(k, mTerminalFocus) { // ⌃`: the terminal's own toggle, from any pane
