@@ -16,16 +16,33 @@ type keyBinding struct {
 	then  flatte.KeyEvent // zero: a chord of one stroke
 }
 
-// two reports a binding of two strokes.
+// two reports a binding of two strokes (a double tap's too).
 func (b keyBinding) two() bool { return b.then != (flatte.KeyEvent{}) }
+
+// tap reports a double tap of a modifier alone (IntelliJ's ⇧⇧): both
+// strokes the same modifier and no key. Only a window reports it.
+func (b keyBinding) tap() bool {
+	return b.first.Key == flatte.KeyUnknown && b.first.Mod != 0 && b.first.Mod&(b.first.Mod-1) == 0 && b.then == b.first
+}
+
+// tapBinding is a double tap of mod.
+func tapBinding(mod flatte.Mod) keyBinding {
+	return keyBinding{first: flatte.KeyEvent{Mod: mod}, then: flatte.KeyEvent{Mod: mod}}
+}
 
 // parseBinding reads a binding as the settings file writes it: a chord
 // (parseChord), or two separated by a space. The second stroke may be a
-// key alone (the M of ⌘K M).
+// key alone (the M of ⌘K M); a modifier named twice ("shift shift") is
+// its double tap.
 func parseBinding(text string) (keyBinding, error) {
 	strokes := strings.Fields(text)
 	if len(strokes) == 0 || len(strokes) > 2 {
 		return keyBinding{}, errors.New("not one or two chords: " + text)
+	}
+	if len(strokes) == 2 && strings.EqualFold(strokes[0], strokes[1]) {
+		if mod, ok := modifierNamed(strokes[0]); ok {
+			return tapBinding(mod), nil
+		}
 	}
 	first, err := parseChord(strokes[0])
 	if err != nil {
@@ -42,6 +59,11 @@ func parseBinding(text string) (keyBinding, error) {
 
 // format is b as the settings file writes it (parseBinding's inverse).
 func (b keyBinding) format() string {
+	if b.tap() {
+		name := formatChord(b.first)
+		name = name[:strings.LastIndexByte(name, '+')]
+		return name + " " + name
+	}
 	if !b.two() {
 		return formatChord(b.first)
 	}
@@ -52,6 +74,9 @@ func (b keyBinding) format() string {
 // separated by a comma, as IntelliJ writes them ("⌘K, M"): a list of a
 // command's bindings separates them by spaces.
 func (b keyBinding) label() string {
+	if b.tap() {
+		return strings.Repeat(strings.TrimSuffix(keyLabel(b.first), "?"), 2)
+	}
 	if !b.two() {
 		return keyLabel(b.first)
 	}
@@ -60,6 +85,9 @@ func (b keyBinding) label() string {
 
 // termLabel is b as a terminal's hints write it (termLabel).
 func (b keyBinding) termLabel() string {
+	if b.tap() {
+		return b.label()
+	}
 	if !b.two() {
 		return termLabel(b.first)
 	}
@@ -76,7 +104,7 @@ func (b keyBinding) usesCmd() bool {
 // Ctrl+` (Ctrl+Space) or Ctrl+Tab (Tab) — only a terminal with the kitty
 // keyboard protocol can.
 func (b keyBinding) sendable() bool {
-	return !b.usesCmd() && terminalStrokeSendable(b.first) && (!b.two() || terminalStrokeSendable(b.then))
+	return !b.tap() && !b.usesCmd() && terminalStrokeSendable(b.first) && (!b.two() || terminalStrokeSendable(b.then))
 }
 
 type terminalStrokeRule struct {
@@ -161,7 +189,13 @@ func (s *State) sequenceIn(pane Pane, match func(keyBinding) bool) (commandSeque
 	if s.settings.keys == nil {
 		s.resolveKeys()
 	}
-	for _, q := range s.settings.sequences {
+	return bindingIn(s.settings.sequences, pane, match)
+}
+
+// bindingIn is the first of list, of a command that can run with pane
+// focused, that match accepts.
+func bindingIn(list []commandSequence, pane Pane, match func(keyBinding) bool) (commandSequence, bool) {
+	for _, q := range list {
 		if (q.scope != inEditor || pane == PaneEditor) && match(q.b) {
 			return q, true
 		}

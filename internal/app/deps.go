@@ -7,6 +7,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"time"
 
 	"github.com/lunguini/flatte"
 	"github.com/lunguini/flatte/window"
@@ -60,6 +61,7 @@ type deps struct {
 	lspFactory         lsp.Factory                              // starts a server process (tests: a fake over pipes)
 	lspInstalls        *lspinstall.Manager                      // Penne's own server installs (nil: none, as in tests)
 	lint               lint.Runner                              // runs a project linter (tests: a recorded report)
+	now                func() time.Time                         // the time a modifier was tapped (tests: a fake clock)
 }
 
 // StateDir is where Penne keeps its session (restore) and shell
@@ -115,6 +117,7 @@ func defaultDeps() deps {
 		lspFind:            lsp.FindExecutable,
 		lspFactory:         lsp.StartProcess,
 		lspInstalls:        serverManager(),
+		now:                time.Now,
 	}
 }
 

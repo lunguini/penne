@@ -179,6 +179,7 @@ type State struct {
 	notice          string   // a one-line message for the status bar; cleared by the next key
 	// chordWait is a sequence's first stroke waiting for its second (⌘K M).
 	chordWait      chordWait
+	taps           modifierTaps   // a modifier tapped alone, toward a double tap (⇧⇧)
 	servers        languageState  // the language servers running for the shown files
 	installs       serverInstalls // Penne's own installs of language servers (serverinstall.go)
 	hoverCode      codeHover      // the code under the pointer: its problem shows in the status bar
@@ -515,6 +516,7 @@ func Handle(s *State, ev flatte.Event, fx flatte.Effects[State]) {
 			dv.noteHovered = false
 		}
 	case flatte.KeyEvent:
+		s.taps = modifierTaps{}
 		s.hideDiagnosticOnKey()
 		s.releaseTabs("")
 		s.key(e, fx)
@@ -546,7 +548,11 @@ func Handle(s *State, ev flatte.Event, fx flatte.Effects[State]) {
 		s.pasteText(e.Text, fx)
 	case flatte.ModifiersEvent:
 		s.terminalModifiers(e)
+		s.modifierTap(e, fx)
 	case flatte.MouseEvent:
+		if e.Action != flatte.MouseMotion {
+			s.taps = modifierTaps{} // a click between the taps
+		}
 		s.navigationWatch.jump = s.navigationWatch.jump || e.Action == flatte.MousePress
 		s.mouse(e, fx)
 	}

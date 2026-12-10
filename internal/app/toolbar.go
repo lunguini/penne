@@ -61,6 +61,9 @@ func (s *State) goToFileButton(g bool) layout.Node {
 	h, w, chord, gap := layout.Fixed(1), 20, "^P", 0
 	if g {
 		w, chord, gap = 34, s.chord(mGoToFile), 1
+		if tap := s.tapChord(mGoToFile); tap != "" { // IntelliJ's hint: Search Everywhere is ⇧⇧
+			chord = tap
+		}
 		h = layout.ControlSize()
 		kids = append(kids, kit.Icon(layout.IconSearch, layout.ColorSecondary))
 	} else {

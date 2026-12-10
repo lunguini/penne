@@ -14,7 +14,7 @@ import (
 func TestCommandsAreDistinct(t *testing.T) {
 	t.Parallel()
 	ids := map[string]bool{}
-	var all []flatte.KeyEvent
+	var all []keyBinding
 	for _, c := range commands {
 		if ids[c.id] {
 			t.Errorf("command %s twice", c.id)
@@ -24,13 +24,13 @@ func TestCommandsAreDistinct(t *testing.T) {
 			t.Errorf("%s: label %q", c.id, c.label)
 		}
 		for _, chord := range c.keys {
-			k, err := parseChord(chord)
+			k, err := parseBinding(chord)
 			if err != nil {
 				t.Errorf("%s: %s: %v", c.id, chord, err)
 				continue
 			}
 			for _, other := range all {
-				if chordEq(k, other) {
+				if k.overlaps(other) {
 					t.Errorf("%s: chord %s is another command's", c.id, chord)
 				}
 			}

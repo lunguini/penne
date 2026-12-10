@@ -34,7 +34,7 @@ func TestPresetsMatchTheirEditors(t *testing.T) {
 		{"intellij", mGoBack, []string{"⌘[", "⌥⌘←", "⌃-"}},
 		{"", mZoomOut, []string{"⌘-", "⌥-", "⌃⇧-"}},
 		{"intellij", mCommandPalette, []string{"⇧⌘A", "⌥⇧A", "⌃⇧A"}},
-		{"intellij", mGoToFile, []string{"⇧⌘O", "⌥⇧O", "⌃⇧O"}},
+		{"intellij", mGoToFile, []string{"⇧⌘O", "⌥⇧O", "⌃⇧O", "⇧⇧"}}, // ⇧⇧: Search Everywhere
 		{"intellij", mReplace, []string{"⌘R", "⌃R"}},
 		{"intellij", mNextMatch, []string{"⌃G"}},
 		{"intellij", mGoToDefinition, []string{"⌘B", "⌃⌥B"}},

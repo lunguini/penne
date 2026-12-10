@@ -35,8 +35,9 @@ const (
 	quickRecentFiles        = 6
 	quickOpenTabs           = 8
 	quickRecentCommandLimit = 4
-	quickGroupLimit         = 8  // rows a section other than Files shows for a query
-	launchedLimit           = 60 // launcher picks remembered, repeats kept
+	quickGroupLimit         = 8    // rows a section other than Files shows for a query
+	launchedLimit           = 60   // launcher picks remembered, repeats kept
+	quickChordGap           = "  " // between a command's chords (⌘P  ⇧⇧)
 )
 
 type quickMode uint8
@@ -221,6 +222,9 @@ func (s *State) quickCatalog() quickCatalog {
 	for _, c := range commands {
 		label := strings.TrimSuffix(c.label, "…")
 		shortcut := s.chord(c.id)
+		if tap := s.tapChord(c.id); tap != "" { // ⇧⇧ beside ⌘P, on keycaps of its own
+			shortcut = strings.TrimPrefix(shortcut+quickChordGap+tap, quickChordGap)
+		}
 		section := menuOf(c.id)
 		catalog.commands = append(catalog.commands, quickCommand{
 			id: c.id, label: label, section: section, shortcut: shortcut,
@@ -1236,7 +1240,7 @@ func quickEntryRow(i int, entry quickEntry, selected, g bool) kit.ListRow {
 	if g {
 		r.Icon, r.Glyph = entry.icon, entry.glyph
 		if entry.shortcut != "" && !entry.flips { // on a keycap, as the Shortcuts page shows it
-			r.Meta, r.Trailing = "", append(r.Trailing, kit.Keys{Chords: []string{entry.shortcut}}.Layout())
+			r.Meta, r.Trailing = "", append(r.Trailing, kit.Keys{Chords: strings.Split(entry.shortcut, quickChordGap)}.Layout())
 		}
 	}
 	return r

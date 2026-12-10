@@ -377,6 +377,20 @@ func (s *State) recordShortcut(k flatte.KeyEvent, fx flatte.Effects[State]) {
 	}
 }
 
+// recordTap takes a double tap (⇧⇧) made while a command's chord is
+// recorded: it becomes one of its bindings, beside its chords. The
+// search keeps waiting for a chord.
+func (s *State) recordTap(b keyBinding, fx flatte.Effects[State]) {
+	st := &s.settings
+	if st.recording == keyShortcutFind {
+		return
+	}
+	id := strings.TrimPrefix(st.recording, keyShortcutPrefix)
+	s.endRecordWait()
+	st.recording = ""
+	s.bindChord(id, b, st.chordStrings(commandOf(id)), fx)
+}
+
 // recordWait is a chord just recorded for key, waiting a moment for a
 // second key to make it a sequence; before is the command's chords from
 // before it.
@@ -495,9 +509,12 @@ func shortcutKey(k flatte.KeyEvent) bool {
 }
 
 // chordKind is which of a command's chords k is: a window's (⌘), a
-// terminal's (Ctrl), or another (Alt, an F key).
+// terminal's (Ctrl), a double tap's (a modifier alone), or another (Alt,
+// an F key).
 func chordKind(k flatte.KeyEvent) string {
 	switch {
+	case k.Key == flatte.KeyUnknown:
+		return "tap"
 	case k.Mod.Contains(flatte.ModSuper):
 		return "cmd"
 	case k.Mod.Contains(flatte.ModCtrl):

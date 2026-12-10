@@ -152,7 +152,7 @@ type command struct {
 // commands is every command, in the menu bar's order: a chord of two runs
 // the first that can act where it was pressed.
 var commands = []command{
-	{id: mGoToFile, label: "Go to File…", keys: []string{"cmd+p", "ctrl+p"}},
+	{id: mGoToFile, label: "Go to File…", keys: []string{"cmd+p", "ctrl+p", "shift shift"}}, // ⇧⇧: IntelliJ's Search Everywhere
 	{id: mGoToSymbol, label: "Go to Symbol…"},
 	{id: mGoToLine, label: "Go to Line…", keys: []string{"cmd+l", "alt+l"}},
 	{id: mRecentFiles, label: "Recent Files…"},
@@ -355,7 +355,7 @@ var presets = []preset{
 		mCommandPalette: {"cmd+shift+a", "alt+shift+a", "ctrl+shift+a"},
 		mReplace:        {"cmd+r", "ctrl+r"},
 		mReplaceInFiles: {"cmd+shift+r", "alt+shift+r", "ctrl+shift+r"},
-		mGoToFile:       {"cmd+shift+o", "alt+shift+o", "ctrl+shift+o"},
+		mGoToFile:       {"cmd+shift+o", "alt+shift+o", "ctrl+shift+o", "shift shift"},
 		// ⌘O goes to a class and ⌥⌘O to a symbol there; Penne's Open… and
 		// Open Folder… have no IntelliJ chord, so they keep a chord of
 		// their own.
@@ -461,6 +461,7 @@ func (s *State) resolveKeys() {
 	st.keys = make(map[string][]flatte.KeyEvent, len(commands))
 	st.bindings = make(map[string][]keyBinding, len(commands))
 	st.sequences = st.sequences[:0]
+	st.taps = st.taps[:0]
 	st.keyErr = ""
 	for _, c := range commands {
 		var parsed []keyBinding
@@ -490,7 +491,9 @@ func (s *State) resolveKeys() {
 				}
 			}
 			st.bindings[c.id] = append(st.bindings[c.id], b)
-			if b.two() {
+			if b.tap() {
+				st.taps = append(st.taps, commandSequence{id: c.id, scope: c.scope, b: b})
+			} else if b.two() {
 				st.sequences = append(st.sequences, commandSequence{id: c.id, scope: c.scope, b: b})
 			} else {
 				st.keys[c.id] = append(st.keys[c.id], b.first)
@@ -638,8 +641,8 @@ func (s *State) termChord(id string) string {
 }
 
 // surfaceKey is the binding of id that works here: in a window the menu's,
-// else the first; in a terminal, which cannot send ⌘, the first without
-// one, else the first.
+// else the first; in a terminal, which cannot send ⌘ nor report a double
+// tap, the first without either, else the first that is no double tap.
 func (s *State) surfaceKey(id string) (keyBinding, bool) {
 	bs := s.bindings(id)
 	if len(bs) == 0 {
@@ -657,11 +660,16 @@ func (s *State) surfaceKey(id string) (keyBinding, bool) {
 		}
 	}
 	for _, b := range bs {
-		if !b.usesCmd() {
+		if !b.usesCmd() && !b.tap() {
 			return b, true
 		}
 	}
-	return bs[0], true
+	for _, b := range bs {
+		if !b.tap() { // a terminal never reports a double tap
+			return b, true
+		}
+	}
+	return keyBinding{}, false
 }
 
 // is reports whether k is one of id's chords (a letter in either case; a
@@ -748,18 +756,11 @@ func parseChord(chord string) (flatte.KeyEvent, error) {
 	var ev flatte.KeyEvent
 	parts := strings.Split(chord, "+")
 	for _, p := range parts[:len(parts)-1] {
-		switch strings.ToLower(p) {
-		case "cmd", "super", "meta":
-			ev.Mod |= flatte.ModSuper
-		case "alt", "opt", "option":
-			ev.Mod |= flatte.ModAlt
-		case "ctrl", "control":
-			ev.Mod |= flatte.ModCtrl
-		case "shift":
-			ev.Mod |= flatte.ModShift
-		default:
+		mod, ok := modifierNamed(p)
+		if !ok {
 			return ev, fmt.Errorf("not a modifier: %q", p)
 		}
+		ev.Mod |= mod
 	}
 	last := strings.ToLower(parts[len(parts)-1])
 	if n, ok := strings.CutPrefix(last, "f"); ok {
@@ -782,6 +783,22 @@ func parseChord(chord string) (flatte.KeyEvent, error) {
 	}
 	ev.Key, ev.Rune = flatte.KeyCharacter, r
 	return ev, nil
+}
+
+// modifierNamed is the modifier a chord's name for it is: cmd (super,
+// meta), alt (opt, option), ctrl (control) or shift, in any case.
+func modifierNamed(name string) (flatte.Mod, bool) {
+	switch strings.ToLower(name) {
+	case "cmd", "super", "meta":
+		return flatte.ModSuper, true
+	case "alt", "opt", "option":
+		return flatte.ModAlt, true
+	case "ctrl", "control":
+		return flatte.ModCtrl, true
+	case "shift":
+		return flatte.ModShift, true
+	}
+	return 0, false
 }
 
 // keyNames are the characters a chord names (space, plus); specialKeys its

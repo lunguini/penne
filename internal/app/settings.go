@@ -134,7 +134,10 @@ type settingsState struct {
 	// sequences is every command's two-stroke bindings, in the registry's
 	// order (resolveKeys too): what a first stroke may begin.
 	sequences []commandSequence
-	keyErr    string
+	// taps is every command's double taps of a modifier (⇧⇧), in the
+	// registry's order (resolveKeys too).
+	taps   []commandSequence
+	keyErr string
 	// templates is every language's live templates, the built-in ones
 	// with the settings' over them, and templateErr the first the file
 	// wrote wrong ("" none); both made by resolveTemplates alone.
