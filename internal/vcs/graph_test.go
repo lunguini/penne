@@ -86,3 +86,35 @@ func TestGraphStaysNarrow(t *testing.T) {
 		t.Errorf("lanes grew to %d", widest)
 	}
 }
+
+// A recorded history in git's own order where clocks disagree: a parent
+// listed before its child is put after it, the rest kept in order, and the
+// graph is whole again.
+func TestTopoOrderPutsSkewedHistoryRight(t *testing.T) {
+	t.Parallel()
+	commit := func(h string, ps ...string) LogCommit { return LogCommit{CommitInfo: CommitInfo{Hash: h}, Parents: ps} }
+	listed := []LogCommit{
+		commit("a", "r"),      // its parent r skewed ahead
+		commit("m", "c", "f"), // the merge of c and f
+		commit("f", "r"),
+		commit("r"),
+		commit("c", "a"), // dated before a, listed after it
+	}
+	got, moved := TopoOrder(listed)
+	var order []string
+	var g Graph
+	var rows []string
+	for _, c := range got {
+		order = append(order, c.Hash)
+		rows = append(rows, g.Add(c.Hash, c.Parents).Text())
+	}
+	if !moved || strings.Join(order, "") != "mfcar" {
+		t.Fatalf("order %v moved %v", order, moved)
+	}
+	if want := "●─╮\n│ ●\n● │\n● │\n●─╯"; strings.Join(rows, "\n") != want {
+		t.Errorf("graph:\n%s", strings.Join(rows, "\n"))
+	}
+	if same, moved := TopoOrder(got); moved || len(same) != len(got) {
+		t.Error("an ordered list moved")
+	}
+}

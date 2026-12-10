@@ -3,6 +3,7 @@ package vcs
 import (
 	"context"
 	"errors"
+	"os"
 	"os/exec"
 	"slices"
 	"strings"
@@ -65,6 +66,11 @@ func logRepo(t *testing.T) (string, func(...string)) {
 	t.Helper()
 	dir, run := branchRepo(t)
 	start := time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC)
+	amend := exec.Command("git", "commit", "-q", "--amend", "--no-edit")
+	amend.Dir, amend.Env = dir, append(testGitEnv(), "GIT_AUTHOR_DATE="+start.Format(time.RFC3339), "GIT_COMMITTER_DATE="+start.Format(time.RFC3339))
+	if out, err := amend.CombinedOutput(); err != nil { // base first in time, as git's own order wants
+		t.Fatalf("amend: %v %s", err, out)
+	}
 	run("switch", "-q", "-c", "feature")
 	branchWrite(t, dir, "docs/f.txt", "feature\n")
 	datedCommit(t, dir, "feature work", start.Add(time.Hour))
@@ -143,7 +149,7 @@ func TestLogFilters(t *testing.T) {
 		{"nobody", LogFilter{Author: "someone else"}, ""},
 		{"path", LogFilter{Path: "docs"}, "feature work"},
 		{"since", LogFilter{Since: start.Add(90 * time.Minute)}, "merge feature,main work"},
-		{"until", LogFilter{Since: start, Until: start.Add(90 * time.Minute)}, "feature work"},
+		{"until", LogFilter{Since: start.Add(time.Minute), Until: start.Add(90 * time.Minute)}, "feature work"},
 	} {
 		got, _ := readLog(t, dir, c.f, 100)
 		if s := subjects(got); s != c.want {
@@ -357,4 +363,23 @@ func TestResetModes(t *testing.T) {
 	if Reset(ctx, dir, all[0].Hash, "merge") == nil {
 		t.Error("an unknown mode")
 	}
+}
+
+// The first rows of a long history come at once: git's own order prints
+// as it walks. Set PENNE_LOG_REPO to a large repository to time it.
+func TestLogFirstBatchIsFast(t *testing.T) {
+	dir := os.Getenv("PENNE_LOG_REPO")
+	if dir == "" {
+		t.Skip("set PENNE_LOG_REPO to a large repository")
+	}
+	start := time.Now()
+	var first time.Duration
+	n := 0
+	Log(context.Background(), dir, LogFilter{}, 1000, func(b LogBatch) {
+		if first == 0 && len(b.Commits) > 0 {
+			first = time.Since(start)
+		}
+		n += len(b.Commits)
+	})
+	t.Logf("%d commits: first batch after %v, all after %v", n, first, time.Since(start))
 }

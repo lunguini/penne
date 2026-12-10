@@ -3,6 +3,7 @@ package vcs
 import (
 	"bufio"
 	"bytes"
+	"container/heap"
 	"context"
 	"errors"
 	"fmt"
@@ -70,8 +71,10 @@ type LogBatch struct {
 // refs and subject, a unit separator between them.
 const logFormat = "%H%x1f%P%x1f%an%x1f%ae%x1f%at%x1f%D%x1f%s"
 
-// Log lists the commits of dir's repository that f asks for, newest
-// first with every child before its parents, giving them to emit
+// Log lists the commits of dir's repository that f asks for in git's
+// own order, newest first as it walks (so the first come at once, however
+// long the history; a commit dated before its parent can come after it:
+// TopoOrder puts such a list right), giving them to emit
 // batch commits at a time as git writes them, until the context is
 // cancelled. The last batch is Done.
 func Log(ctx context.Context, dir string, f LogFilter, batch int, emit func(LogBatch)) {
@@ -138,7 +141,7 @@ func (discard) Write(p []byte) (int, error) { return len(p), nil }
 // logArgs is the git log command f asks for; nil with no error when it
 // can list nothing (a hash that names no commit).
 func logArgs(ctx context.Context, top string, f LogFilter) ([]string, error) {
-	args := []string{"log", "-z", "--date-order", "--parents", "--decorate=full", "--format=" + logFormat}
+	args := []string{"log", "-z", "--parents", "--decorate=full", "--format=" + logFormat}
 	if f.Author != "" {
 		args = append(args, "--author="+f.Author)
 	}
@@ -406,4 +409,61 @@ func Reset(ctx context.Context, dir, hash string, mode ResetMode) error {
 	}
 	_, err = branchGitWrite(ctx, top, "reset", "--"+string(mode), hash, "--")
 	return err
+}
+
+// TopoOrder is commits with every child before its parents, otherwise in
+// the order given: git's own order put right where a commit came before
+// one of its children (clocks that disagree). It reports whether it had
+// to move any.
+func TopoOrder(commits []LogCommit) ([]LogCommit, bool) {
+	index := make(map[string]int, len(commits))
+	for i, c := range commits {
+		index[c.Hash] = i
+	}
+	children := make([]int, len(commits)) // listed children not yet placed
+	moved := false
+	for i, c := range commits {
+		for _, p := range c.Parents {
+			if j, ok := index[p]; ok {
+				children[j]++
+				moved = moved || j < i
+			}
+		}
+	}
+	if !moved {
+		return commits, false
+	}
+	// Kahn's walk, the earliest commit in the given order first.
+	ready := &intHeap{}
+	for i := range commits {
+		if children[i] == 0 {
+			heap.Push(ready, i)
+		}
+	}
+	out := make([]LogCommit, 0, len(commits))
+	for ready.Len() > 0 {
+		i := heap.Pop(ready).(int)
+		out = append(out, commits[i])
+		for _, p := range commits[i].Parents {
+			if j, ok := index[p]; ok {
+				if children[j]--; children[j] == 0 {
+					heap.Push(ready, j)
+				}
+			}
+		}
+	}
+	return out, true
+}
+
+type intHeap []int
+
+func (h intHeap) Len() int           { return len(h) }
+func (h intHeap) Less(i, j int) bool { return h[i] < h[j] }
+func (h intHeap) Swap(i, j int)      { h[i], h[j] = h[j], h[i] }
+func (h *intHeap) Push(x any)        { *h = append(*h, x.(int)) }
+func (h *intHeap) Pop() any {
+	old := *h
+	x := old[len(old)-1]
+	*h = old[:len(old)-1]
+	return x
 }

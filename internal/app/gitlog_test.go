@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/lunguini/flatte"
 	"github.com/lunguini/flatte/flatest"
@@ -26,13 +27,26 @@ func logWorkspace(t *testing.T) string {
 	appBranchGit(t, root, "switch", "-q", "-c", "feature")
 	writeTestFile(t, root, "docs/f.txt", "feature\n")
 	appBranchGit(t, root, "add", "-A")
-	appBranchGit(t, root, "commit", "-q", "-m", "feature work")
+	datedGit(t, root, 1, "commit", "-q", "-m", "feature work")
 	appBranchGit(t, root, "switch", "-q", "main")
 	writeTestFile(t, root, "a.txt", "main\n")
-	appBranchGit(t, root, "commit", "-qam", "main work")
-	appBranchGit(t, root, "merge", "-q", "--no-ff", "-m", "merge feature", "feature")
+	datedGit(t, root, 2, "commit", "-qam", "main work")
+	datedGit(t, root, 3, "merge", "-q", "--no-ff", "-m", "merge feature", "feature")
 	appBranchGit(t, root, "tag", "v1")
 	return root
+}
+
+// datedGit runs git with its commits made minute minutes after the
+// repository's first, so git's own order is the history's.
+func datedGit(t *testing.T, root string, minute int, args ...string) {
+	t.Helper()
+	date := time.Now().Add(time.Duration(minute) * time.Minute).Format(time.RFC3339)
+	cmd := exec.Command("git", append([]string{"-C", root}, args...)...)
+	cmd.Env = append(os.Environ(), "GIT_CONFIG_GLOBAL=/dev/null", "GIT_AUTHOR_NAME=Penne Test", "GIT_AUTHOR_EMAIL=penne@example.test",
+		"GIT_COMMITTER_NAME=Penne Test", "GIT_COMMITTER_EMAIL=penne@example.test", "GIT_AUTHOR_DATE="+date, "GIT_COMMITTER_DATE="+date)
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("git %v: %v %s", args, err, out)
+	}
 }
 
 func writeTestFile(t *testing.T, root, name, text string) {
@@ -63,7 +77,7 @@ func openLog(t *testing.T, root string, width, height int) *flatest.Driver[State
 func waitLog(t *testing.T, d *flatest.Driver[State]) {
 	t.Helper()
 	waitFor(t, d, "the log", func(s *State) bool {
-		return !s.gitLog.loading && (len(s.gitLog.commits) == 0 || !s.gitLog.detail.loading)
+		return !s.gitLog.loading && !s.gitLog.ordering && (len(s.gitLog.commits) == 0 || !s.gitLog.detail.loading)
 	})
 }
 
@@ -356,7 +370,8 @@ func TestGitLogCommitActions(t *testing.T) {
 		t.Fatalf("cherry-picked %q", got)
 	}
 	waitLog(t, d)
-	pick(t, d, logRowPrefix+"0", "Revert Commit")
+	picked := appBranchGit(t, root, "rev-parse", "HEAD")
+	pick(t, d, logRowPrefix+fmt.Sprint(slices.IndexFunc(s.gitLog.commits, func(c vcs.LogCommit) bool { return c.Hash == picked })), "Revert Commit")
 	waitFor(t, d, "the revert", func(s *State) bool { return s.branches.busy == nil && !s.branchWriteActive })
 	if got := appBranchGit(t, root, "log", "-1", "--format=%s"); got != `Revert "main work"` {
 		t.Fatalf("reverted %q", got)
@@ -525,4 +540,38 @@ func gitLogSnapshot(t *testing.T) *State {
 	clickTarget(t, d, logRowOf(t, s, "merge feature"))
 	waitLog(t, d)
 	return s
+}
+
+// A commit dated before its parent comes after it in git's own order: the
+// rows show at once as git gives them, then in order with the graph
+// whole, the selection on its commit.
+func TestGitLogPutsASkewedHistoryInOrder(t *testing.T) {
+	t.Parallel()
+	root := gitWorkspace(t, map[string]string{"a.txt": "base\n"}, nil)
+	commit := func(msg, date string) {
+		cmd := exec.Command("git", "-C", root, "commit", "-q", "--allow-empty", "-m", msg)
+		cmd.Env = append(os.Environ(), "GIT_AUTHOR_NAME=t", "GIT_AUTHOR_EMAIL=t@t", "GIT_COMMITTER_NAME=t", "GIT_COMMITTER_EMAIL=t@t",
+			"GIT_AUTHOR_DATE="+date, "GIT_COMMITTER_DATE="+date)
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("%v %s", err, out)
+		}
+	}
+	commit("parent", "2030-01-01T00:00:00Z") // a clock running ahead
+	commit("child", "2020-01-01T00:00:00Z")
+	if got := appBranchGit(t, root, "log", "--format=%s"); got != "parent\nchild\ninit" {
+		t.Skipf("git listed it in order: %q", got)
+	}
+	d := openLog(t, root, 220, 40)
+	s := d.State()
+	if got := logSubjects(s); got != "child,parent,init" {
+		t.Fatalf("order %s", got)
+	}
+	for i, r := range s.gitLog.rows {
+		if r.Text() != "●" {
+			t.Errorf("row %d %q", i, r.Text())
+		}
+	}
+	if s.gitLog.commits[s.gitLog.sel].Summary != "parent" {
+		t.Errorf("the selection left its commit: %s", s.gitLog.commits[s.gitLog.sel].Summary)
+	}
 }

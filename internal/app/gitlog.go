@@ -72,10 +72,16 @@ type gitLog struct {
 	commits []vcs.LogCommit
 	rows    []vcs.GraphRow
 	graph   vcs.Graph
-	sel     int
-	scroll  glide
-	lines   listLines
-	detail  logDetail
+	// seen are the commits listed so far; skewed, one came before a child
+	// of its (git's own order follows dates): once all are in, the list
+	// and graph are put in order (orderLog).
+	seen     map[string]bool
+	skewed   bool
+	ordering bool // orderLog's work is out
+	sel      int
+	scroll   glide
+	lines    listLines
+	detail   logDetail
 }
 
 // logDetail is the selected commit's message and files.
@@ -258,6 +264,7 @@ func (s *State) readGitLog(fx flatte.Effects[State]) {
 	lines := f.Lines()
 	l.top, l.asked, l.now = dir, f, s.deps.now()
 	l.loading, l.err, l.commits, l.rows, l.graph = true, nil, nil, nil, vcs.Graph{}
+	l.seen, l.skewed, l.ordering = map[string]bool{}, false, false
 	if s.noFolder {
 		l.loading = false
 		return
@@ -283,13 +290,21 @@ func (s *State) logArrived(b vcs.LogBatch, lines bool, keep string, fx flatte.Ef
 		if !lines {
 			parents = nil
 		}
+		for _, p := range parents {
+			l.skewed = l.skewed || l.seen[p]
+		}
+		l.seen[c.Hash] = true
 		l.commits = append(l.commits, c)
 		l.rows = append(l.rows, l.graph.Add(c.Hash, parents))
 		if keep != "" && c.Hash == keep {
 			l.sel = len(l.commits) - 1
 		}
 	}
+	if b.Done && l.skewed && b.Err == nil {
+		s.orderLog(fx)
+	}
 	if b.Done {
+		l.seen = nil
 		l.loading, l.err, l.scope = false, b.Err, nil
 		if keep != "" && (len(l.commits) == 0 || l.commits[min(l.sel, len(l.commits)-1)].Hash != keep) {
 			l.sel = 0
@@ -299,6 +314,46 @@ func (s *State) logArrived(b vcs.LogBatch, lines bool, keep string, fx flatte.Ef
 	if len(l.commits) > 0 && l.detail.hash != l.commits[l.sel].Hash && (b.Done || keep == "" || l.commits[l.sel].Hash == keep) {
 		s.readLogDetail(fx)
 	}
+}
+
+// orderLog puts a log git listed out of order (a commit before one of its
+// children) in order and lays its graph out again, off the loop; the
+// selection stays on its commit and the scroll where it is. Until then
+// the rows show as git gave them.
+func (s *State) orderLog(fx flatte.Effects[State]) {
+	l := &s.gitLog
+	commits := l.commits
+	l.ordering = true
+	type ordered struct {
+		commits []vcs.LogCommit
+		rows    []vcs.GraphRow
+		graph   vcs.Graph
+	}
+	flatte.Go(fx, "log.order",
+		func(context.Context) (ordered, error) {
+			sorted, _ := vcs.TopoOrder(commits)
+			var g vcs.Graph
+			rows := make([]vcs.GraphRow, len(sorted))
+			for i, c := range sorted {
+				rows[i] = g.Add(c.Hash, c.Parents)
+			}
+			return ordered{sorted, rows, g}, nil
+		},
+		func(s *State, o ordered, _ error) {
+			l := &s.gitLog
+			if !l.ordering || len(l.commits) != len(commits) || len(commits) == 0 || &l.commits[0] != &commits[0] {
+				return // read again meanwhile
+			}
+			l.ordering = false
+			hash := ""
+			if l.sel >= 0 && l.sel < len(l.commits) {
+				hash = l.commits[l.sel].Hash
+			}
+			l.commits, l.rows, l.graph = o.commits, o.rows, o.graph
+			if i := slices.IndexFunc(l.commits, func(c vcs.LogCommit) bool { return c.Hash == hash }); i >= 0 {
+				l.sel = i
+			}
+		})
 }
 
 // reloadGitLog reads the open log again: the repository changed.
