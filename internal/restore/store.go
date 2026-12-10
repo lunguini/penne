@@ -168,6 +168,31 @@ func change(dir string, edit func(*store) (bool, error)) error {
 	})
 }
 
+// Create keeps w as the new workspace id at root, without making it the
+// last one opened: that waits until it opens (Touch), so a launch never
+// reopens a workspace the user had not reached yet.
+func Create(dir, id, root string, w Workspace) error {
+	return change(dir, func(st *store) (bool, error) {
+		st.Workspaces[id] = storedOf(snapshotOf(root, w))
+		return true, nil
+	})
+}
+
+// Touch makes workspace id (at root) the last one opened and the first of
+// the recent ones; one not kept yet is kept, empty.
+func Touch(dir, id, root string) error {
+	return change(dir, func(st *store) (bool, error) {
+		if _, ok := st.Workspaces[id]; !ok {
+			st.Workspaces[id] = stored{State: localWorkspace(Workspace{}, root)}
+		}
+		if st.Last == id && len(st.Recent) > 0 && st.Recent[0] == id {
+			return false, nil
+		}
+		st.Last, st.Recent = id, touched(st.Recent, id)
+		return true, nil
+	})
+}
+
 // ErrNoWorkspace is an ID the store does not have.
 var ErrNoWorkspace = errors.New("no such workspace")
 

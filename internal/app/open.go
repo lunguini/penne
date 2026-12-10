@@ -196,6 +196,7 @@ type switchTarget struct {
 	open     []string
 	space    space // the workspace's name, file and settings, as known before it loads
 	awaiting bool  // saves already underway: ask again once they land
+	stopBusy bool  // the user agreed to stop the commands plain shells are running
 }
 
 // folderTarget is root's own workspace, opening open in it.
@@ -223,6 +224,10 @@ func (s *State) requestSwitchTo(t switchTarget, fx flatte.Effects[State]) {
 	if s.savingFiles() {
 		t.awaiting = true
 		s.switchAfterSave = &t
+		return
+	}
+	if busy := s.busyPlainTerminals(); len(busy) > 0 && !t.stopBusy && !s.noFolder {
+		s.confirmStopBusy(t, len(busy), fx)
 		return
 	}
 	dirty := s.dirtyFiles()

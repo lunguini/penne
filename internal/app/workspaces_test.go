@@ -80,8 +80,8 @@ func TestNewWorkspaceFromTheFileMenu(t *testing.T) {
 	if len(s.activeTabs()) != 0 {
 		t.Fatalf("the new workspace took the old one's tabs: %v", tabPaths(s))
 	}
-	if !s.keepState() {
-		t.Fatal("not kept")
+	if last, _ := restore.Last(dir); last.Name != "Both" { // recorded once it opened, without waiting for a save
+		t.Fatalf("Last = %+v", last)
 	}
 	list := restore.List(dir)
 	if len(list) < 2 || list[0].Name != "Both" || !slices.Equal(list[0].Folders, []string{b}) || list[1].Root != home {
@@ -388,4 +388,45 @@ func fileItem(s *State, id string) flatte.MenuItem {
 		}
 	}
 	return flatte.MenuItem{}
+}
+
+// Leaving a workspace whose plain shells (no zmx) are running commands
+// asks first; Cancel stays, Switch goes. Idle plain shells end silently.
+func TestSwitchingAsksBeforeStoppingBusyShells(t *testing.T) {
+	t.Parallel()
+	a, b := realPath(t.TempDir()), realPath(t.TempDir())
+	d := launch(t, a)
+	s := d.State()
+	idle, busy := fakeTerminal(t), fakeTerminal(t)
+	idle.feed([]byte("\x1b]133;A\x07$ \x1b]133;B\x07ls\r\n\x1b]133;C\x07a.txt\r\n\x1b]133;D;0\x07"))
+	busy.feed([]byte("\x1b]133;A\x07$ \x1b]133;B\x07make serve\r\n\x1b]133;C\x07listening\r\n"))
+	addFakeTerminal(s, idle)
+	if len(s.busyPlainTerminals()) != 0 {
+		t.Fatal("an idle shell counts as busy")
+	}
+	addFakeTerminal(s, busy)
+	if got := s.busyPlainTerminals(); len(got) != 1 || got[0] != busy {
+		t.Fatalf("busy %v", got)
+	}
+	openVia(t, d, true, b)
+	dlg, ok := d.Dialog()
+	if !ok || dlg.Alert == nil || dlg.Alert.Title != "1 terminal is running a command that will stop" || s.rootAbs() != a {
+		t.Fatalf("no question before stopping the command: %+v root %q", dlg.Alert, s.rootAbs())
+	}
+	d.Answer(flatte.DialogResult{Button: 1}) // Cancel
+	d.Settle()
+	if s.rootAbs() != a || len(s.terms.list) != 2 {
+		t.Fatalf("Cancel left: root %q terminals %d", s.rootAbs(), len(s.terms.list))
+	}
+	busy.session = "penne-kept" // in zmx: kept, so no question
+	if len(s.busyPlainTerminals()) != 0 {
+		t.Fatal("a shell kept in zmx counts")
+	}
+	busy.session = ""
+	openVia(t, d, true, b)
+	d.Answer(flatte.DialogResult{Button: 0}) // Switch
+	d.Settle()
+	if s.rootAbs() != b || len(s.terms.list) != 0 {
+		t.Fatalf("Switch: root %q terminals %d", s.rootAbs(), len(s.terms.list))
+	}
 }

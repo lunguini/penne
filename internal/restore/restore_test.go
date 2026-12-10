@@ -549,3 +549,32 @@ func TestRenameMoveRemove(t *testing.T) {
 		t.Fatalf("Last after removing it: %+v", last)
 	}
 }
+
+// Create keeps a new workspace without making it the last; Touch does,
+// keeping one not kept yet.
+func TestCreateThenTouch(t *testing.T) {
+	t.Parallel()
+	dir, a, b, c := t.TempDir(), realDir(t), realDir(t), realDir(t)
+	if err := Save(dir, a, Workspace{}); err != nil {
+		t.Fatal(err)
+	}
+	id := NewID()
+	if err := Create(dir, id, b, Workspace{Name: "New", Folders: []string{c}}); err != nil {
+		t.Fatal(err)
+	}
+	if last, _ := Last(dir); last.ID != a {
+		t.Fatalf("Create made %+v the last", last)
+	}
+	if err := Touch(dir, id, b); err != nil {
+		t.Fatal(err)
+	}
+	if last, _ := Last(dir); last.ID != id || last.Name != "New" || !slices.Equal(last.Folders, []string{c}) {
+		t.Fatalf("Last after Touch %+v", last)
+	}
+	if err := Touch(dir, FolderID(c), c); err != nil {
+		t.Fatal(err)
+	}
+	if got := List(dir); len(got) != 3 || got[0].ID != c || got[1].ID != id || got[2].ID != a {
+		t.Fatalf("List %+v", got)
+	}
+}

@@ -172,7 +172,7 @@ func TestShowWelcomeListsAndOpensRecentProjects(t *testing.T) {
 	if !d.State().onboard.shown || !strings.Contains(frame, filepath.Base(recent)) {
 		t.Fatalf("Show Welcome: shown %v\n%s", d.State().onboard.shown, frame)
 	}
-	clickRow(t, d, onboardRecent+"0")
+	clickRow(t, d, recentRow(t, d.State(), recent))
 	s := d.State()
 	if s.onboard.shown || realPath(s.root) != realPath(recent) {
 		t.Fatalf("root %q after opening %q (welcome shown %v)", s.root, recent, s.onboard.shown)
@@ -241,7 +241,7 @@ func TestWelcomeRecentKeepsTheProjectLeft(t *testing.T) {
 	typeText(d, "x")
 	d.Send(flatte.MenuEvent{ID: mShowWelcome})
 	d.Settle()
-	clickRow(t, d, onboardRecent+"0")
+	clickRow(t, d, recentRow(t, d.State(), recent))
 	if s := d.State(); realPath(s.root) != realPath(recent) {
 		t.Fatalf("root %q after opening %q", s.root, recent)
 	}
@@ -250,9 +250,22 @@ func TestWelcomeRecentKeepsTheProjectLeft(t *testing.T) {
 	if frame := frameText(d.Frame()); !strings.Contains(frame, filepath.Base(root)) {
 		t.Fatalf("the project left is not among the recent ones:\n%s", frame)
 	}
-	clickRow(t, d, onboardRecent+"0")
+	clickRow(t, d, recentRow(t, d.State(), root))
 	waitFor(t, d, "a.go back", func(s *State) bool { f := s.files["a.go"]; return f != nil && f.ready() })
 	if f := d.State().files["a.go"]; !f.doc.Dirty() || !strings.HasPrefix(lineText(f, 0), "x") {
 		t.Fatalf("the unsaved edit of the project left is lost: %q", lineText(f, 0))
 	}
+}
+
+// recentRow is the welcome's row of root's own workspace (the list holds
+// the open one too, which shows no row).
+func recentRow(t *testing.T, s *State, root string) string {
+	t.Helper()
+	for i, info := range s.onboard.recent {
+		if info.ID == restore.FolderID(root) {
+			return onboardRecent + strconv.Itoa(i)
+		}
+	}
+	t.Fatalf("no recent row for %s: %+v", root, s.onboard.recent)
+	return ""
 }

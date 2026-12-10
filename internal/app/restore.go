@@ -102,6 +102,9 @@ func (s *State) loadState(terms bool, fx flatte.Effects[State]) {
 			if err != nil {
 				return result{}, errors.Join(warning, err)
 			}
+			if err := restore.Touch(dir, id, root); err != nil { // it opened: a launch from the app reopens it
+				warning = errors.Join(warning, err)
+			}
 			var shared []byte
 			if file != "" { // the file's name, folders and settings win over the copy kept
 				sh, err := restore.ReadShared(file)

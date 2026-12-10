@@ -7,6 +7,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 
 	"github.com/lunguini/flatte"
@@ -269,7 +270,7 @@ func (s *State) createWorkspace(name string, folders []string, fx flatte.Effects
 		return
 	}
 	id := restore.NewID()
-	if err := (*restore.Checkpoint)(nil).Save(s.restore.dir, id, root, restore.Workspace{Name: name, Folders: folders[1:]}); err != nil {
+	if err := restore.Create(s.restore.dir, id, root, restore.Workspace{Name: name, Folders: folders[1:]}); err != nil {
 		s.notice = "Could not make the workspace: " + err.Error()
 		return
 	}
@@ -340,4 +341,55 @@ func (s *State) removeWorkspaceFolder(fx flatte.Effects[State]) {
 // root's, or none).
 func (s *State) cursorFolder() *folder {
 	return s.folderOf(strings.TrimSuffix(s.tree.CursorID(), placeholderSuffix))
+}
+
+// busyPlainTerminals are the terminals leaving the workspace would stop in
+// the middle of a command: plain shells (no zmx session keeps them) whose
+// command is still running.
+func (s *State) busyPlainTerminals() []*terminal {
+	var out []*terminal
+	for _, tm := range s.terms.list {
+		if tm.session == "" && terminalBusy(tm) {
+			out = append(out, tm)
+		}
+	}
+	return out
+}
+
+// terminalBusy reports whether tm's shell is running a command: another
+// process group has its terminal, or its integration marked a command
+// that has not ended.
+func terminalBusy(tm *terminal) bool {
+	if tm.exited {
+		return false
+	}
+	if p, ok := tm.proc.(interface{ Busy() bool }); ok && p.Busy() {
+		return true
+	}
+	cmds := tm.screen.Commands()
+	return len(cmds) > 0 && cmds[len(cmds)-1].Ran && !cmds[len(cmds)-1].Ended
+}
+
+// confirmStopBusy asks before a switch stops the commands n plain shells
+// are running; idle ones end without a question.
+func (s *State) confirmStopBusy(t switchTarget, n int, fx flatte.Effects[State]) {
+	if s.confirmingQuit {
+		return
+	}
+	s.confirmingQuit = true
+	title := "1 terminal is running a command that will stop"
+	if n > 1 {
+		title = strconv.Itoa(n) + " terminals are running commands that will stop"
+	}
+	flatte.Alert(fx, "switch.busy", flatte.AlertDialog{
+		Title:   title,
+		Message: "Their shells are not kept in zmx, so leaving this workspace ends them.",
+		Buttons: []string{"Switch", "Cancel"},
+	}, func(s *State, button int, err error) {
+		s.confirmingQuit = false
+		if err == nil && button == 0 {
+			t.stopBusy = true
+			s.requestSwitchTo(t, fx)
+		}
+	})
 }
