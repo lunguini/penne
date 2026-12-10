@@ -160,7 +160,7 @@ func (s *State) onboardClick(m flatte.MouseEvent, fx flatte.Effects[State]) bool
 		root := o.recent[i]
 		s.dismissWelcome(fx)
 		if root != s.root || s.noFolder {
-			s.switchWorkspace(root, "", fx)
+			s.requestSwitch(root, "", fx) // keeps this project's state, or asks
 		}
 	case strings.HasPrefix(m.Target, onboardChoice):
 		key, option, _ := strings.Cut(strings.TrimPrefix(m.Target, onboardChoice), ":") // a kit.Segmented option: key:index

@@ -224,3 +224,35 @@ func TestFirstLaunchWithoutFolderWelcomesInsteadOfAsking(t *testing.T) {
 		t.Fatalf("Open Folder… did not ask for a folder: %+v", dlg)
 	}
 }
+
+// Opening a recent project from the welcome leaves this one as a switch
+// does: its state is kept, and the welcome lists it next time.
+func TestWelcomeRecentKeepsTheProjectLeft(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	root := restoreRoot(t, map[string]string{"a.go": "package a\n"})
+	recent := restoreRoot(t, map[string]string{"main.go": "package main\n"})
+	var c restore.Checkpoint
+	if err := c.Save(dir, recent, restore.Workspace{}); err != nil {
+		t.Fatal(err)
+	}
+	d := launch(t, root, stateAt(dir))
+	openAll(t, d, "a.go")
+	typeText(d, "x")
+	d.Send(flatte.MenuEvent{ID: mShowWelcome})
+	d.Settle()
+	clickRow(t, d, onboardRecent+"0")
+	if s := d.State(); realPath(s.root) != realPath(recent) {
+		t.Fatalf("root %q after opening %q", s.root, recent)
+	}
+	d.Send(flatte.MenuEvent{ID: mShowWelcome})
+	d.Settle()
+	if frame := frameText(d.Frame()); !strings.Contains(frame, filepath.Base(root)) {
+		t.Fatalf("the project left is not among the recent ones:\n%s", frame)
+	}
+	clickRow(t, d, onboardRecent+"0")
+	waitFor(t, d, "a.go back", func(s *State) bool { f := s.files["a.go"]; return f != nil && f.ready() })
+	if f := d.State().files["a.go"]; !f.doc.Dirty() || !strings.HasPrefix(lineText(f, 0), "x") {
+		t.Fatalf("the unsaved edit of the project left is lost: %q", lineText(f, 0))
+	}
+}
