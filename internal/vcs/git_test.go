@@ -221,3 +221,30 @@ func TestShowKeepsLineEndings(t *testing.T) {
 		t.Fatalf("b.txt endings: %+v %v", b.Endings, err)
 	}
 }
+
+// ChangesAgainst lists the working tree against another revision (a
+// branch to compare with): what differs from its tip, committed or not;
+// a revision that does not exist is an error.
+func TestChangesAgainstABranch(t *testing.T) {
+	repo, run := gitRepo(t)
+	ctx := context.Background()
+	write(t, filepath.Join(repo, "a.txt"), "a\n")
+	run("add", ".")
+	run("commit", "-q", "-m", "init")
+	run("branch", "other")
+	write(t, filepath.Join(repo, "b.txt"), "b\n")
+	run("add", ".")
+	run("commit", "-q", "-m", "b")
+	write(t, filepath.Join(repo, "a.txt"), "a\nmore\n")
+	cs, err := ChangesAgainst(ctx, repo, "other")
+	if err != nil || cs.Base != "other" || cs.Branch != "main" {
+		t.Fatalf("against other: %+v %v", cs, err)
+	}
+	want := []Change{{Path: "a.txt", Status: Modified, Added: 1}, {Path: "b.txt", Status: Added, Added: 1}}
+	if !slices.Equal(cs.Files, want) {
+		t.Fatalf("files = %+v, want %+v", cs.Files, want)
+	}
+	if _, err := ChangesAgainst(ctx, repo, "no-such-branch"); err == nil {
+		t.Fatal("a missing revision listed changes")
+	}
+}

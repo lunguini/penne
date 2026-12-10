@@ -91,7 +91,7 @@ func (s *State) loadChangeSymbols(cl *changeList, fx flatte.Effects[State]) {
 		return
 	}
 	jobs := s.changeSymbolJobs(cl)
-	root, key, rev, rows := s.root, changesKey(cl.dir, cl.session), cl.set.Base, cl.rows
+	root, key, rev, rows := s.root, cl.key(), cl.set.Base, cl.rows
 	semCompare := s.deps.semCompare
 	type loadedSymbols struct {
 		symbols map[string][]semdiff.Symbol

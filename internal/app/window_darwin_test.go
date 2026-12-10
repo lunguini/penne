@@ -695,8 +695,19 @@ func TestDesignReviewSnapshots(t *testing.T) {
 				Local: []vcs.Branch{{Name: "feature/islands", Current: true, Ahead: 2, Upstream: "origin/feature/islands"}, {Name: "main", Behind: 3, Upstream: "origin/main"},
 					{Name: "fix/split-drag"}, {Name: "spike/lsp-inlay"}},
 				Remote: []vcs.Branch{{Name: "origin/main"}, {Name: "origin/feature/islands"}, {Name: "origin/release/0.4"}}, Remotes: []string{"origin"}}
+			s.branches.open, s.branches.sub = true, -1
+			s.branches.cursor = 1
+			return s
+		}},
+		{"branch-submenu", func(t *testing.T) *State { // a branch's actions beside its row
+			s := testScannedState(t, copyFixture(t), "cmd/demo/main.go")
+			s.branches.info = vcs.BranchState{Top: s.root, Branch: "feature/islands", Commit: "abc1234",
+				Local: []vcs.Branch{{Name: "feature/islands", Current: true, Ahead: 2, Upstream: "origin/feature/islands"}, {Name: "main", Behind: 3, Upstream: "origin/main"},
+					{Name: "fix/split-drag"}, {Name: "spike/lsp-inlay"}},
+				Remote: []vcs.Branch{{Name: "origin/main"}, {Name: "origin/feature/islands"}, {Name: "origin/release/0.4"}}, Remotes: []string{"origin"}}
 			s.branches.open = true
 			s.branches.cursor = 1
+			s.openBranchSub(1)
 			return s
 		}},
 		{"launcher-blend", func(t *testing.T) *State {

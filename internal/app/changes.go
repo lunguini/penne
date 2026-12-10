@@ -43,6 +43,13 @@ func changesKey(dir, session string) string {
 
 func changesTab(key string) string { return changesPrefix + key }
 
+// againstSep parts a compare list's key: the folder, then the revision
+// its working tree is listed against.
+const againstSep = "\x00against:"
+
+// compareKey is the key of the list comparing dir's working tree with ref.
+func compareKey(dir, ref string) string { return dir + againstSep + ref }
+
 // changesOf is the key of the list a changes tab shows.
 func changesOf(tab string) (string, bool) { return strings.CutPrefix(tab, changesPrefix) }
 
@@ -53,6 +60,9 @@ type changeList struct {
 	// workspace's). In a worktree of its own every change is the
 	// session's; in a shared one only the files its tools changed are.
 	session string
+	// against is the revision listed against instead of HEAD ("": the
+	// workspace's own changes): a branch compared with the current one.
+	against string
 	loading bool
 	loaded  bool // set holds a listing (kept while a refresh runs)
 	err     error
@@ -123,18 +133,46 @@ func (s *State) openChanges(dir, session string, fx flatte.Effects[State]) {
 	s.openTab(changesTab(key), true, fx)
 }
 
+// key is cl's key in State.changes (and its tab's).
+func (cl *changeList) key() string {
+	if cl.against != "" {
+		return compareKey(cl.dir, cl.against)
+	}
+	return changesKey(cl.dir, cl.session)
+}
+
+// openCompare shows how the workspace's working tree differs from ref (a
+// branch), in a changes tab of its own; its rows open diffs against ref.
+func (s *State) openCompare(ref string, fx flatte.Effects[State]) {
+	dir := s.rootAbs()
+	key := compareKey(dir, ref)
+	cl, ok := s.changes[key]
+	if !ok {
+		cl = &changeList{dir: dir, against: ref}
+		s.changes[key] = cl
+	}
+	s.loadChanges(cl, fx)
+	s.openTab(changesTab(key), true, fx)
+}
+
 // loadChanges lists cl's files off the loop, keeping the old listing on
 // screen until the new one arrives.
 func (s *State) loadChanges(cl *changeList, fx flatte.Effects[State]) {
 	cl.loading = true
-	root, dir, key := s.root, cl.dir, changesKey(cl.dir, cl.session)
+	root, dir, key, against := s.root, cl.dir, cl.key(), cl.against
 	type listing struct {
 		set  vcs.ChangeSet
 		rows []changeRow
 	}
 	flatte.Latest(fx, "changes.load:"+key,
 		func(ctx context.Context) (listing, error) {
-			set, err := vcs.Changes(ctx, dir)
+			list := vcs.Changes
+			if against != "" {
+				list = func(ctx context.Context, dir string) (vcs.ChangeSet, error) {
+					return vcs.ChangesAgainst(ctx, dir, against)
+				}
+			}
+			set, err := list(ctx, dir)
 			if err != nil {
 				return listing{}, err
 			}
@@ -375,6 +413,9 @@ func changesSummary(cl *changeList) string {
 	}
 	if cl.session != "" && !cl.set.Linked {
 		return what + " by this session (uncommitted)"
+	}
+	if cl.against != "" {
+		return what + " against " + cl.against
 	}
 	if cl.set.Base == "HEAD" {
 		return what + " since HEAD"

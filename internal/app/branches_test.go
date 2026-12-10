@@ -156,7 +156,7 @@ func TestBranchContextActionsCreateRenameAndDelete(t *testing.T) {
 	d.Settle()
 	mainRow := branchRowID(t, s, "main")
 	labels := ContextMenu(s, mainRow)
-	for _, want := range []string{"Checkout", "New Branch from Here…", "Merge into Current", "Rebase Current onto This", "Rename…", "Delete"} {
+	for _, want := range []string{"Checkout", "New Branch from Here…", "Merge into Current", "Rebase Current onto This", "Compare with Current", "Rename…", "Delete…"} {
 		found := false
 		for _, it := range labels {
 			found = found || it.Label == want
@@ -185,12 +185,12 @@ func TestBranchContextActionsCreateRenameAndDelete(t *testing.T) {
 		t.Fatalf("renamed current = %q", s.branches.info.Branch)
 	}
 	mainRow = branchRowID(t, s, "main")
-	pick(t, d, mainRow, "Delete")
+	pick(t, d, mainRow, "Delete…")
 	d.Settle()
 	if strings.Contains(appBranchGit(t, root, "branch", "--list"), "main") {
 		t.Fatal("Delete left the merged main branch")
 	}
-	if labels := ContextMenu(s, branchRowID(t, s, "renamed")); slices.ContainsFunc(labels, func(it flatte.MenuItem) bool { return it.Label == "Delete" && !it.Disabled }) {
+	if labels := ContextMenu(s, branchRowID(t, s, "renamed")); slices.ContainsFunc(labels, func(it flatte.MenuItem) bool { return it.Label == "Delete…" && !it.Disabled }) {
 		t.Fatal("current branch can be deleted from its menu")
 	}
 }
@@ -251,7 +251,7 @@ func TestBranchDeleteConfirmsBeforeForce(t *testing.T) {
 	s := d.State()
 	d.Send(flatte.MenuEvent{ID: mBranches})
 	d.Settle()
-	pick(t, d, branchRowID(t, s, "feature"), "Delete")
+	pick(t, d, branchRowID(t, s, "feature"), "Delete…")
 	if dialog, ok := d.Dialog(); !ok || dialog.Alert == nil || dialog.Alert.Buttons[0] != "Force Delete" {
 		t.Fatalf("unmerged delete dialog = %+v, %v", dialog, ok)
 	}
@@ -486,34 +486,49 @@ func TestBranchSaveDoesNotSwitchAReplacementRepository(t *testing.T) {
 	}
 }
 
-// The selected branch's Merge and Rebase chips do what its context menu's
-// Merge into Current and Rebase Current onto This do: the rebase asks
-// first, the merge brings the branch in.
-func TestBranchRowChipsMergeAndRebase(t *testing.T) {
+// A branch's actions are a submenu behind its ›, as its context menu's:
+// → opens it beside the row, ↑/↓ skip what is disabled, Enter runs one, ←
+// closes it; a click on the › opens it and on an action runs it. Enter on
+// the row still checks it out.
+func TestBranchSubmenu(t *testing.T) {
 	t.Parallel()
 	root := branchWorkspace(t)
 	d := openWorkspace(t, root, 140)
 	d.Send(flatte.MenuEvent{ID: mBranches})
 	d.Settle()
 	s := d.State()
-	row := branchRowID(t, s, "feature")
-	i := strings.TrimPrefix(row, branchRowPrefix)
-	if strings.Contains(frameText(d.Frame()), "Merge") {
-		t.Fatalf("chips show before the row is selected:\n%s", frameText(d.Frame()))
-	}
-	for s.branchChoices()[s.branches.cursor].branch.Name != "feature" {
+	for s.branchChoices()[s.branches.cursor].branch.Name != "main" {
 		d.Send(key(flatte.KeyDown))
 	}
-	clickTarget(t, d, branchRebasePrefix+i)
-	d.Settle()
-	if dialog, ok := d.Dialog(); !ok || dialog.Alert == nil || dialog.Alert.Buttons[0] != "Rebase" {
-		t.Fatalf("rebase chip = %+v, %v", dialog, ok)
+	d.Send(key(flatte.KeyRight))
+	if s.branches.sub != s.branches.cursor || !strings.Contains(frameText(d.Frame()), "Compare with Current") {
+		t.Fatalf("→ did not open the submenu (sub %d):\n%s", s.branches.sub, frameText(d.Frame()))
 	}
-	d.Answer(flatte.DialogResult{Button: 1})
+	if s.branches.subCursor != 0 {
+		t.Fatalf("first action %d, want Checkout", s.branches.subCursor)
+	}
+	d.Send(key(flatte.KeyDown))
+	d.Send(key(flatte.KeyDown)) // main is current: Merge, Rebase, Compare are skipped
+	if items := s.branchActions(s.branchChoices()[s.branches.sub]); items[s.branches.subCursor].kind != actBranchRename {
+		t.Fatalf("↓↓ landed on %q, want Rename… past the disabled ones", items[s.branches.subCursor].label)
+	}
+	d.Send(key(flatte.KeyLeft))
+	if s.branches.sub != -1 || !s.branches.open {
+		t.Fatalf("← left sub %d open %v", s.branches.sub, s.branches.open)
+	}
+	// The feature branch: its › by click, then Compare with Current.
+	row := branchRowID(t, s, "feature")
+	i := strings.TrimPrefix(row, branchRowPrefix)
+	clickTarget(t, d, branchSubPrefix+i)
+	if s.branches.sub < 0 {
+		t.Fatal("a click on › did not open the submenu")
+	}
+	clickTarget(t, d, branchSubActPrefix+"4") // Compare with Current
 	d.Settle()
-	clickTarget(t, d, branchMergePrefix+i)
-	d.Settle()
-	if got := appBranchGit(t, root, "rev-parse", "HEAD"); got != appBranchGit(t, root, "rev-parse", "refs/heads/feature") {
-		t.Fatalf("HEAD after the merge chip = %s, want feature's (a fast-forward)", got)
+	if s.branches.open || !strings.HasPrefix(s.currentFile().path, changesPrefix) || !strings.Contains(s.currentFile().path, againstSep+"feature") {
+		t.Fatalf("compare opened %q (open %v)", s.currentFile().path, s.branches.open)
+	}
+	if cl := s.shownChanges(); cl == nil || cl.against != "feature" || len(cl.rows) != 1 || cl.rows[0].path != "b.txt" {
+		t.Fatalf("compare list: %+v", cl)
 	}
 }

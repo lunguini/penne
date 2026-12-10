@@ -533,6 +533,9 @@ func (s *State) tabNameAt(path string, tabs []paneTab) string {
 		return "Merge · " + baseName(p)
 	}
 	if key, ok := changesOf(path); ok {
+		if _, ref, ok := strings.Cut(key, againstSep); ok {
+			return "Compare · " + ref
+		}
 		dir, session, _ := strings.Cut(key, "\x00")
 		if dir == s.rootAbs() && session == "" {
 			return "Changes"

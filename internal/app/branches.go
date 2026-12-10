@@ -23,9 +23,11 @@ const (
 	idBranchQuery   = "branch.query"
 	idBranchInput   = "branch.input"
 	branchRowPrefix = "branch.row:"
-	// The selected row's Merge and Rebase chips: <prefix><row index>.
-	branchMergePrefix  = "branch.merge:"
-	branchRebasePrefix = "branch.rebase:"
+	// A row's › opens its actions (<prefix><row index>); the submenu's
+	// rows are <subActPrefix><action index>.
+	branchSubPrefix    = "branch.sub:"
+	branchSubActPrefix = "branch.subact:"
+	idBranchSubmenu    = "branch.submenu"
 	branchRows         = 10
 	branchWidth        = 60
 )
@@ -35,6 +37,7 @@ const (
 	actBranchNew      = "branch.new"
 	actBranchMerge    = "branch.merge"
 	actBranchRebase   = "branch.rebase"
+	actBranchCompare  = "branch.compare"
 	actBranchRename   = "branch.rename"
 	actBranchDelete   = "branch.delete"
 )
@@ -57,6 +60,9 @@ type branchesState struct {
 	confirming *flatte.AlertDialog
 	pending    *branchAction
 	saving     bool
+	// sub is the row whose actions submenu is open (-1: none), subCursor
+	// the action highlighted in it.
+	sub, subCursor int
 }
 
 type branchChoice struct {
@@ -183,6 +189,7 @@ func (s *State) openBranches(fx flatte.Effects[State]) {
 	s.branches.input = flatui.TextField{}
 	s.branches.err = ""
 	s.branches.cursor, s.branches.top = 0, 0
+	s.branches.sub = -1
 	s.loadBranches(fx)
 }
 
@@ -271,6 +278,7 @@ func (s *State) branchVisibleRows() int {
 }
 
 func (s *State) branchMove(n int) {
+	s.branches.sub = -1
 	choices := s.branchChoices()
 	if len(choices) == 0 {
 		return
@@ -299,9 +307,14 @@ func (s *State) branchKey(k flatte.KeyEvent, fx flatte.Effects[State]) {
 		}
 		return
 	}
+	if b.sub >= 0 && s.branchSubKey(k, fx) {
+		return
+	}
 	switch {
 	case k.Key == flatte.KeyEscape:
 		s.closeBranches()
+	case k.Key == flatte.KeyRight && b.query.Cursor >= len(b.query.Value): // the selected branch's actions
+		s.openBranchSub(b.cursor)
 	case k.Key == flatte.KeyEnter:
 		choices := s.branchChoices()
 		if b.cursor < len(choices) {
@@ -316,6 +329,7 @@ func (s *State) branchKey(k flatte.KeyEvent, fx flatte.Effects[State]) {
 	case k.Key == flatte.KeyPageDown:
 		s.branchMove(s.branchVisibleRows())
 	default:
+		b.sub = -1 // a new filter: the rows move under it
 		s.inputEvent(k, fx)
 	}
 }
@@ -335,6 +349,7 @@ func (s *State) branchMouse(m flatte.MouseEvent, fx flatte.Effects[State]) {
 	case m.Target == idBranchButton: // its button again: a toggle
 		s.closeBranches()
 	case m.Target == idBranchPanel:
+		s.branches.sub = -1
 	case m.Target == idBranchQuery, m.Target == idBranchInput:
 		s.inputEvent(m, fx)
 	case m.Target == "branch.new":
@@ -347,16 +362,19 @@ func (s *State) branchMouse(m flatte.MouseEvent, fx flatte.Effects[State]) {
 		s.branchPush(fx)
 	case m.Target == "branch.abort":
 		s.confirmBranchAbort(fx)
-	case strings.HasPrefix(m.Target, branchMergePrefix), strings.HasPrefix(m.Target, branchRebasePrefix):
-		kind, prefix := actBranchMerge, branchMergePrefix
-		if strings.HasPrefix(m.Target, branchRebasePrefix) {
-			kind, prefix = actBranchRebase, branchRebasePrefix
-		}
-		if i, err := strconv.Atoi(strings.TrimPrefix(m.Target, prefix)); err == nil {
-			if choices := s.branchChoices(); i >= 0 && i < len(choices) {
-				s.branchContextAction(kind, branchRef(choices[i]), fx)
+	case strings.HasPrefix(m.Target, branchSubPrefix): // a row's ›: its actions, or closed again
+		if i, err := strconv.Atoi(strings.TrimPrefix(m.Target, branchSubPrefix)); err == nil {
+			if s.branches.sub == i {
+				s.branches.sub = -1
+			} else {
+				s.openBranchSub(i)
 			}
 		}
+	case strings.HasPrefix(m.Target, branchSubActPrefix):
+		if n, err := strconv.Atoi(strings.TrimPrefix(m.Target, branchSubActPrefix)); err == nil {
+			s.runBranchSub(n, fx)
+		}
+	case m.Target == idBranchSubmenu:
 	case strings.HasPrefix(m.Target, branchRowPrefix):
 		if i, err := strconv.Atoi(strings.TrimPrefix(m.Target, branchRowPrefix)); err == nil {
 			choices := s.branchChoices()
@@ -434,7 +452,7 @@ func (s *State) branchPanel(frameW, frameH int) layout.Node {
 	if b.loading {
 		empty = "Loading branches…"
 	}
-	footer := "↩ check out · right-click a branch for more"
+	footer := "↩ check out · → actions"
 	return kit.Popover{ID: idBranchPanel, Anchor: idBranchButton, Width: layout.Fixed(min(branchWidth, max(frameW-4, 36))).AtMost(branchPoints),
 		Field: field, FieldIcon: layout.IconSearch, Children: children, Rows: rows, Empty: empty, Footer: footer}.Layout()
 }
@@ -466,16 +484,166 @@ func (s *State) branchRow(i int, choice branchChoice, selected bool) kit.ListRow
 	if choice.branch.Behind > 0 {
 		counts = append(counts, fmt.Sprintf("↓%d", choice.branch.Behind))
 	}
-	if selected && !choice.branch.Current {
-		n := strconv.Itoa(i)
-		row.Trailing = append(row.Trailing,
-			kit.Chip{ID: branchMergePrefix + n, Text: "Merge", Tooltip: "Merge " + choice.branch.Name + " into " + s.branches.info.Branch}.Layout(),
-			kit.Chip{ID: branchRebasePrefix + n, Text: "Rebase", Tooltip: "Rebase " + s.branches.info.Branch + " onto " + choice.branch.Name}.Layout())
-	}
 	if len(counts) > 0 {
 		row.Trailing = append(row.Trailing, layout.Label{Text: strings.Join(counts, " "), Style: layout.TextStyle{Role: layout.TextMeta}})
 	}
+	// Its actions behind a ›, as IntelliJ's branch rows: → or a click on
+	// it opens them beside the row.
+	color := layout.ColorMuted
+	if selected || s.branches.sub == i {
+		color = layout.ColorSecondary
+	}
+	row.Trailing = append(row.Trailing, kit.Action{ID: branchSubPrefix + strconv.Itoa(i), Icon: layout.IconChevronRight, Glyph: "›",
+		Tooltip: "Actions for " + choice.branch.Name, Color: color}.Layout())
 	return row
+}
+
+// branchMenuItem is one action a branch offers, in its submenu and its
+// context menu alike.
+type branchMenuItem struct {
+	kind, arg, label string
+	disabled         bool
+	sepBefore        bool // a context menu's separator before it
+}
+
+// branchActions is what choice offers: check it out, branch from it,
+// merge it in, rebase onto it, compare with it; a local one is renamed and
+// deleted too. The current branch cannot be merged, rebased onto, compared
+// with or deleted.
+func (s *State) branchActions(choice branchChoice) []branchMenuItem {
+	ref, cur := branchRef(choice), !choice.remote && choice.branch.Current
+	items := []branchMenuItem{
+		{kind: actBranchCheckout, arg: ref, label: "Checkout"},
+		{kind: actBranchNew, arg: ref, label: "New Branch from Here…"},
+		{kind: actBranchMerge, arg: ref, label: "Merge into Current", disabled: cur, sepBefore: true},
+		{kind: actBranchRebase, arg: ref, label: "Rebase Current onto This", disabled: cur},
+		{kind: actBranchCompare, arg: choice.branch.Name, label: "Compare with Current", disabled: cur},
+	}
+	if !choice.remote {
+		items = append(items,
+			branchMenuItem{kind: actBranchRename, arg: choice.branch.Name, label: "Rename…", sepBefore: true},
+			branchMenuItem{kind: actBranchDelete, arg: choice.branch.Name, label: "Delete…", disabled: cur})
+	}
+	return items
+}
+
+// openBranchSub opens row i's actions, its first enabled one highlighted.
+func (s *State) openBranchSub(i int) {
+	choices := s.branchChoices()
+	if i < 0 || i >= len(choices) {
+		return
+	}
+	s.branches.cursor, s.branches.sub, s.branches.subCursor = i, i, 0
+	s.moveBranchSub(0)
+}
+
+// moveBranchSub moves the submenu's highlight n actions, over disabled
+// ones (0: onto the first enabled one from where it is).
+func (s *State) moveBranchSub(n int) {
+	b := &s.branches
+	choices := s.branchChoices()
+	if b.sub < 0 || b.sub >= len(choices) {
+		return
+	}
+	items := s.branchActions(choices[b.sub])
+	enabled := func(i int) bool { return i >= 0 && i < len(items) && !items[i].disabled }
+	step, count := 1, n
+	if n < 0 {
+		step, count = -1, -n
+	}
+	i := b.subCursor
+	if n == 0 {
+		for i < len(items) && !enabled(i) {
+			i++
+		}
+		if enabled(i) {
+			b.subCursor = i
+		}
+		return
+	}
+	for range count {
+		j := i + step
+		for j >= 0 && j < len(items) && !enabled(j) {
+			j += step
+		}
+		if !enabled(j) {
+			break
+		}
+		i = j
+	}
+	b.subCursor = i
+}
+
+// branchSubKey handles a key while a submenu is open; false leaves it to
+// the popover (typing goes to the filter, closing the submenu).
+func (s *State) branchSubKey(k flatte.KeyEvent, fx flatte.Effects[State]) bool {
+	b := &s.branches
+	switch k.Key {
+	case flatte.KeyUp:
+		s.moveBranchSub(-1)
+	case flatte.KeyDown:
+		s.moveBranchSub(1)
+	case flatte.KeyEnter:
+		s.runBranchSub(b.subCursor, fx)
+	case flatte.KeyLeft, flatte.KeyEscape:
+		b.sub = -1
+	default:
+		return false
+	}
+	return true
+}
+
+// runBranchSub runs the open submenu's action n (a disabled one does
+// nothing) and closes the submenu.
+func (s *State) runBranchSub(n int, fx flatte.Effects[State]) {
+	b := &s.branches
+	choices := s.branchChoices()
+	if b.sub < 0 || b.sub >= len(choices) {
+		return
+	}
+	items := s.branchActions(choices[b.sub])
+	if n < 0 || n >= len(items) || items[n].disabled {
+		return
+	}
+	b.sub = -1
+	s.branchContextAction(items[n].kind, items[n].arg, fx)
+}
+
+// branchSubmenu is the open submenu beside its row, or nil.
+func (s *State) branchSubmenu() layout.Node {
+	b := &s.branches
+	choices := s.branchChoices()
+	if !b.open || b.sub < 0 || b.sub >= len(choices) || b.sub < b.top || b.sub >= b.top+s.branchVisibleRows() {
+		return nil
+	}
+	items := s.branchActions(choices[b.sub])
+	rows := make([]kit.ListRow, len(items))
+	for n, it := range items {
+		rows[n] = kit.ListRow{ID: branchSubActPrefix + strconv.Itoa(n), Icon: branchActionIcon(it.kind), Title: it.label,
+			Disabled: it.disabled, Selected: n == b.subCursor && !it.disabled, Active: true}
+	}
+	return kit.Popover{ID: idBranchSubmenu, Anchor: branchRowPrefix + strconv.Itoa(b.sub), Beside: true, Rows: rows}.Layout()
+}
+
+// branchActionIcon is an action's icon in the submenu.
+func branchActionIcon(kind string) layout.IconName {
+	switch kind {
+	case actBranchCheckout: // the branch icon: a check would read as "current"
+		return layout.IconBranch
+	case actBranchNew:
+		return layout.IconPlus
+	case actBranchMerge:
+		return layout.IconArrowDown
+	case actBranchRebase:
+		return layout.IconRepeat
+	case actBranchCompare:
+		return layout.IconEqualizer
+	case actBranchRename:
+		return layout.IconText
+	case actBranchDelete:
+		return layout.IconClose
+	}
+	return layout.IconBlank
 }
 
 // branchRef is a choice's full ref, as the context menu's actions take it.
@@ -898,25 +1066,14 @@ func (s *State) branchContextMenu(target string) []flatte.MenuItem {
 	if err != nil || i < 0 || i >= len(choices) {
 		return nil
 	}
-	choice := choices[i]
-	ref := branchRef(choice)
-	merge := action(actBranchMerge, ref, "Merge into Current")
-	rebase := action(actBranchRebase, ref, "Rebase Current onto This")
-	if !choice.remote && choice.branch.Current {
-		merge.Disabled, rebase.Disabled = true, true
-	}
-	items := []flatte.MenuItem{
-		action(actBranchCheckout, ref, "Checkout"),
-		action(actBranchNew, ref, "New Branch from Here…"),
-		menuSep,
-		merge,
-		rebase,
-	}
-	if !choice.remote {
-		items = append(items, menuSep, action(actBranchRename, choice.branch.Name, "Rename…"))
-		remove := action(actBranchDelete, choice.branch.Name, "Delete")
-		remove.Disabled = choice.branch.Current
-		items = append(items, remove)
+	var items []flatte.MenuItem
+	for _, it := range s.branchActions(choices[i]) {
+		if it.sepBefore {
+			items = append(items, menuSep)
+		}
+		item := action(it.kind, it.arg, it.label)
+		item.Disabled = it.disabled
+		items = append(items, item)
 	}
 	return items
 }
@@ -940,5 +1097,8 @@ func (s *State) branchContextAction(kind, arg string, fx flatte.Effects[State]) 
 		s.branches.mode, s.branches.target, s.branches.input = "rename", arg, flatui.TextField{}
 	case actBranchDelete:
 		s.branchDelete(arg, false, fx)
+	case actBranchCompare:
+		s.closeBranches()
+		s.openCompare(arg, fx)
 	}
 }

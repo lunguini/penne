@@ -524,7 +524,7 @@ func (s *State) act(id string, fx flatte.Effects[State]) bool {
 	}
 	s.notice = ""
 	switch act {
-	case actBranchCheckout, actBranchNew, actBranchMerge, actBranchRebase, actBranchRename, actBranchDelete:
+	case actBranchCheckout, actBranchNew, actBranchMerge, actBranchRebase, actBranchCompare, actBranchRename, actBranchDelete:
 		s.branchContextAction(act, arg, fx)
 	case actCommitToggle, actCommitDiff, actCommitOpen, actCommitDiscard, actCommitPop, actCommitApply, actCommitDrop:
 		s.commitAction(act, arg, fx)

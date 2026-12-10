@@ -3,6 +3,7 @@ package vcs
 import (
 	"bytes"
 	"context"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -64,6 +65,28 @@ func Changes(ctx context.Context, dir string) (ChangeSet, error) {
 		}
 	}
 
+	return listChanges(ctx, top, cs)
+}
+
+// ChangesAgainst lists the files of the working tree that holds dir that
+// differ from base (a branch to compare with): committed or not,
+// untracked included, as Changes lists them against HEAD.
+func ChangesAgainst(ctx context.Context, dir, base string) (ChangeSet, error) {
+	top, err := git(ctx, dir, "rev-parse", "--show-toplevel")
+	if err != nil {
+		return ChangeSet{}, ErrNoRepo
+	}
+	if _, err := git(ctx, top, "rev-parse", "--verify", "--quiet", "--end-of-options", base+"^{commit}"); err != nil {
+		return ChangeSet{}, fmt.Errorf("vcs: no revision %q", base)
+	}
+	cs := ChangeSet{Top: top, Base: base}
+	cs.Branch, _ = currentBranch(ctx, top)
+	return listChanges(ctx, top, cs)
+}
+
+// listChanges fills cs.Files: the working tree's files that differ from
+// cs.Base, and the untracked ones.
+func listChanges(ctx context.Context, top string, cs ChangeSet) (ChangeSet, error) {
 	nums, err := gitRaw(ctx, top, "diff", "--no-ext-diff", "--no-textconv", "--numstat", "-z", "--no-renames", cs.Base, "--")
 	if err != nil {
 		return ChangeSet{}, err
