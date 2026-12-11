@@ -993,3 +993,53 @@ func TestMarkdownToggleEveryWayInAWindow(t *testing.T) {
 		}
 	}
 }
+
+// A Markdown tab shown as source keeps its file's live decoration (another
+// pane may show it live, or the tab will again): a soft-wrapped source
+// line is cut by its own bytes, never by its live display's, which is
+// longer for a task (• ☐ for "- [ ]"). Scrolling over one with the caret
+// moving on and off it crashed (lunguini/penne#5).
+func TestMarkdownSourceWrapsBySourceBytes(t *testing.T) {
+	t.Parallel()
+	task := "- [ ] " + strings.Repeat("word ", 40) + "end"
+	text := "# Notes\n\n" + task + "\n\n" + strings.Repeat("filler line\n", 60)
+	d := openMarkdown(t, map[string]string{"a.md": text}, "a.md")
+	s := d.State()
+	d.Send(flatte.MenuEvent{ID: mSoftWrap})
+	d.Settle()
+	d.Send(cmdKey('\\'))
+	d.Settle() // a second pane of the file, live
+	d.Send(mdToggleKey)
+	d.Settle() // this one source; the decoration stays for the other
+	if s.liveShown() || !s.paneView(1-s.pane).live() || s.currentFile().decoration() == nil {
+		t.Fatalf("want a source pane beside a live one of a decorated file: live %v other %v", s.liveShown(), s.paneView(1-s.pane).live())
+	}
+	for _, line := range []int{2, 0, 2, 5} { // the caret onto the task line and off it
+		s.currentFile().doc.SetCursor(buffer.Pos{Line: line}, false)
+		for _, lines := range []float64{0.5, 1, 1, -1, -0.5, -1} {
+			d.Send(trackpad(s, idEditorBody, lines))
+			d.Settle()
+			if got := s.paneView(s.pane).display(2).Text; got != task {
+				t.Fatalf("the source pane shows the task line as %q", got)
+			}
+		}
+	}
+	if !strings.Contains(shown(d), "- [ ] word") {
+		t.Fatalf("the source pane does not draw the task's source:\n%s", shown(d))
+	}
+}
+
+// renderStyled cuts a range made for a longer form of the line to the
+// line, rather than crash the frame.
+func TestRenderStyledClampsItsRange(t *testing.T) {
+	t.Parallel()
+	const line = "- [ ] task"
+	for _, tc := range []struct {
+		from, to int
+		want     string
+	}{{0, 12, line}, {8, 12, "sk"}, {12, 14, ""}, {-2, 3, "- ["}} {
+		if got := ansi.Strip(renderStyled(line, tc.from, tc.to, 0, nil, lineSel{}, codeStyle{})); got != tc.want {
+			t.Errorf("[%d, %d) drew %q, want %q", tc.from, tc.to, got, tc.want)
+		}
+	}
+}

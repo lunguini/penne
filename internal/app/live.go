@@ -345,6 +345,9 @@ func fenceLanguage(fence string) string {
 func (v paneView) display(i int) livemd.Display {
 	src := v.file.doc.Line(i)
 	d := v.file.decoration()
+	if !v.live() { // the file's decoration outlives this pane's live view (another pane, or the tab again)
+		d = nil
+	}
 	if d == nil || i < 0 || i >= len(d.Lines) {
 		if ins := v.inserts(i); len(ins) > 0 { // inlay hints (inlay.go)
 			return livemd.Inserted(src, ins)

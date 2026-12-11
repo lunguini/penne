@@ -305,6 +305,11 @@ type styRun struct {
 // under selected bytes (over the run's colors), one cell after the line
 // when its break is selected; secondary carets as styled cells.
 func renderStyled(line string, from, to, col int, runs []styRun, sel lineSel, st codeStyle) string {
+	// A range made for another form of the line (its live display, rows
+	// wrapped before an edit) is cut to the line rather than crash the
+	// frame: the rows are wrong for a frame, not fatal.
+	to = min(max(to, 0), len(line))
+	from = min(max(from, 0), to)
 	cuts := []int{from, to}
 	clamp := func(x int) int { return min(max(x, from), to) }
 	valid := runs[:0:0]
