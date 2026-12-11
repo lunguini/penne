@@ -120,6 +120,62 @@ func TestMarkdownSourceSettingAndRememberedMode(t *testing.T) {
 	}
 }
 
+// Turning "Open Markdown as source" on in Settings shows the Markdown tabs
+// already open as source too, in every pane, and its reset shows them live
+// again: the setting is how Markdown shows, not only how it opens.
+func TestMarkdownSourceSettingSwitchesOpenTabs(t *testing.T) {
+	t.Parallel()
+	path := freshSettings(t)
+	d := openMarkdown(t, map[string]string{"a.md": mdText, "b.md": mdText}, "a.md", settingsAt(path))
+	s := d.State()
+	d.Send(cmdKey('\\'))
+	d.Settle()
+	d.Send(cmdKey('p'))
+	typeText(d, "b.md")
+	d.Send(key(flatte.KeyEnter))
+	waitFor(t, d, "b.md to load", func(s *State) bool { return s.currentFile().ready() && s.currentFile().path == "b.md" })
+	if len(s.panes) != 2 || !s.liveShown() || !s.paneView(0).live() {
+		t.Fatalf("two live Markdown panes: %d panes, live %v %v", len(s.panes), s.paneView(0).live(), s.liveShown())
+	}
+	d.Send(cmdKey(','))
+	s.showGroup("editor", flatte.Effects[State]{})
+	d.Resize(settingsW, settingsH)
+	d.Settle()
+	clickID(t, d, setPrefix+keyMarkdownSource)
+	if !s.settings.cfg.Editor.MarkdownSource || !saved(t, path).Editor.MarkdownSource {
+		t.Fatal("the setting was not turned on and saved")
+	}
+	for i := range s.panes {
+		for _, tab := range s.panes[i].tabs {
+			if isMarkdown(tab.path) && tab.live {
+				t.Errorf("pane %d's %s stayed live with the setting on", i, tab.path)
+			}
+		}
+	}
+	clickID(t, d, setPrefix+keyMarkdownSource+resetSuffix)
+	for i := range s.panes {
+		for _, tab := range s.panes[i].tabs {
+			if isMarkdown(tab.path) && !tab.live {
+				t.Errorf("pane %d's %s stayed source after the reset", i, tab.path)
+			}
+		}
+	}
+}
+
+// A file just over the on-loop parse's limit with its line endings, and
+// within it without them, still renders live once opened: its parse runs
+// off the loop and lands.
+func TestMarkdownNearTheParseLimitRendersLive(t *testing.T) {
+	t.Parallel()
+	text := "# Top\n\n" + strings.Repeat("filler\n", markdownSyncLimit/len("filler\n")+1)
+	if n := buffer.FromString(text).Len(); n > markdownSyncLimit || len(text) <= markdownSyncLimit {
+		t.Fatalf("%d bytes without line endings, %d with: not astride the limit", n, len(text))
+	}
+	d := openMarkdown(t, map[string]string{"a.md": text}, "a.md")
+	f := d.State().currentFile().openFile
+	waitFor(t, d, "the parse", func(*State) bool { return f.decoration() != nil })
+}
+
 // Editing works on the source: typing into a hidden line lands on its
 // bytes, and the text round-trips byte for byte.
 func TestMarkdownTypingEditsTheSource(t *testing.T) {
@@ -899,6 +955,41 @@ func TestMarkdownContextMenuUsesThePress(t *testing.T) {
 	for _, it := range ContextMenuAt(s, idEditorBody, press) {
 		if strings.HasPrefix(it.Label, "Open ") {
 			t.Errorf("link offered away from it: %s", it.Label)
+		}
+	}
+}
+
+// In a window (the Shell, as the app runs), every way to switch a
+// Markdown tab works both ways: the tab's M↓ button pressed where it is
+// drawn, View ▸ Markdown Live, and ⇧⌘V.
+func TestMarkdownToggleEveryWayInAWindow(t *testing.T) {
+	t.Parallel()
+	root := restoreRoot(t, map[string]string{"README.md": mdText})
+	sh := NewShell(testState(t, root))
+	d := flatest.StartWith(ShellApp(sh), flatest.Options{Width: 160, Height: 40, Graphical: true})
+	t.Cleanup(d.Close)
+	d.Settle()
+	w := sh.windows[""]
+	openIn(t, d, w, "README.md")
+	if !w.s.liveShown() {
+		t.Fatal("README.md should open live")
+	}
+	for _, way := range []struct {
+		name string
+		do   func()
+	}{
+		{"M↓ button", func() { clickShell(t, d, "M↓") }},
+		{"View menu", func() { d.Send(flatte.MenuEvent{ID: mMarkdownPreview}); d.Settle() }},
+		{"⇧⌘V", func() { d.Send(mdToggleKey); d.Settle() }},
+	} {
+		for _, want := range []bool{false, true} {
+			way.do()
+			if w.s.liveShown() != want {
+				t.Fatalf("%s should show the tab live=%v", way.name, want)
+			}
+			if source := strings.Contains(frameText(d.Frame()), "**bold**"); source == want {
+				t.Fatalf("after %s (live=%v) the frame shows the source %v:\n%s", way.name, want, source, frameText(d.Frame()))
+			}
 		}
 	}
 }

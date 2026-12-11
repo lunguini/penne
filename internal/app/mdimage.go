@@ -33,15 +33,12 @@ type mdImage struct {
 	done bool
 }
 
-// syncMarkdownImages starts loading the pictures srcs (as file names
-// them), each once: off the loop, or at once from disk when eager (the
-// snapshot, which has no loop; it shows no remote pictures).
-func (s *State) syncMarkdownImages(file string, srcs []string, fx flatte.Effects[State], eager bool) {
-	for _, src := range srcs {
-		key, remote, ok := s.markdownImageKey(file, src)
-		if !ok {
-			continue
-		}
+// syncMarkdownImages starts loading the pictures pics, each once: off
+// the loop, or at once from disk when eager (the snapshot, which has no
+// loop; it shows no remote pictures).
+func (s *State) syncMarkdownImages(pics []pictureKey, fx flatte.Effects[State], eager bool) {
+	for _, p := range pics {
+		key, remote := p.key, p.remote
 		if eager {
 			if remote {
 				continue
@@ -267,13 +264,32 @@ func (v paneView) textPoints() float64 {
 	return max(pr.W-column*float64(v.state.gutterCols(v.file.doc.Lines())), 0)
 }
 
-// pictureSrcs is the pictures d's lines name.
-func pictureSrcs(d *livemd.Doc) []string {
-	var out []string
-	for _, l := range d.Lines {
-		if l.Src != "" {
-			out = append(out, l.Src)
+// pictureKey is a picture a live file names, resolved (markdownImageKey).
+type pictureKey struct {
+	key    string
+	remote bool
+}
+
+// livePictures is the pictures a live file's decoration names, resolved
+// once for the decoration, file and root they were resolved in: every
+// event syncs them, and a long file names many.
+type livePictures struct {
+	doc        *livemd.Doc
+	file, root string
+	keys       []pictureKey
+}
+
+// livePictures is f's pictures, resolved, from f's last decoration.
+func (s *State) livePictures(f *openFile) []pictureKey {
+	d, root := f.live, s.rootAbs()
+	if p := d.pics; p.doc == d.doc && p.file == f.path && p.root == root {
+		return p.keys
+	}
+	d.pics = livePictures{doc: d.doc, file: f.path, root: root}
+	for _, l := range d.doc.Lines {
+		if key, remote, ok := s.markdownImageKey(f.path, l.Src); ok {
+			d.pics.keys = append(d.pics.keys, pictureKey{key, remote})
 		}
 	}
-	return out
+	return d.pics.keys
 }

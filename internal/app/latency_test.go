@@ -421,6 +421,10 @@ func genMarkdown(n int) string {
 			"",
 			"![a picture](pic.png)",
 			"",
+			"| Name | Value |",
+			"| --- | ---: |",
+			"| row " + strconv.Itoa(i) + " | **" + strconv.Itoa(i*7) + "** |",
+			"",
 			"```go",
 			"x := " + strconv.Itoa(i) + " // a comment",
 			"```",
@@ -442,8 +446,14 @@ func genMarkdown(n int) string {
 // the cursor in the middle of a paragraph.
 func gateMarkdownDriver(tb testing.TB, n int, graphical bool) *flatest.Driver[State] {
 	tb.Helper()
+	return markdownDriver(tb, genMarkdown(n), graphical)
+}
+
+// markdownDriver opens src as big.md live, beside the picture it shows,
+// with the cursor in the middle of the file.
+func markdownDriver(tb testing.TB, src string, graphical bool) *flatest.Driver[State] {
+	tb.Helper()
 	root := tb.TempDir()
-	src := genMarkdown(n)
 	if err := os.WriteFile(filepath.Join(root, "big.md"), []byte(src), 0o644); err != nil {
 		tb.Fatal(err)
 	}
@@ -472,7 +482,7 @@ func gateMarkdownDriver(tb testing.TB, n int, graphical bool) *flatest.Driver[St
 	if !s.currentFile().ready() || !s.liveShown() || s.currentFile().decoration() == nil {
 		tb.Fatalf("file not open live: ready=%v live=%v lines=%d err=%v", s.currentFile().ready(), s.liveShown(), s.currentFile().doc.Lines(), s.currentFile().err)
 	}
-	s.currentFile().doc.SetCursor(buffer.Pos{Line: n / 2, Col: 4}, false)
+	s.currentFile().doc.SetCursor(buffer.Pos{Line: s.currentFile().doc.Lines() / 2, Col: 4}, false)
 	s.ensureVisible()
 	d.Settle()
 	d.Send(key(flatte.KeyEnd))

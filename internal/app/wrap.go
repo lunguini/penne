@@ -11,6 +11,7 @@ import (
 
 	"github.com/lunguini/penne/internal/buffer"
 	"github.com/lunguini/penne/internal/editor"
+	"github.com/lunguini/penne/internal/livemd"
 	"github.com/lunguini/penne/internal/syntax"
 )
 
@@ -101,16 +102,27 @@ func (v paneView) wrapCols() int { return max(v.textCols()-1, 1) }
 // lineRows is line i's rows in the code view, and its continuation rows'
 // indent: one row unless wrapping. A live Markdown line wraps as it is
 // shown, its markers hidden; rows are in display bytes (toSrc maps back).
-func (v paneView) lineRows(i int) ([]editor.Row, int) {
+func (v paneView) lineRows(i int) ([]editor.Row, int) { return v.lineRowsOf(i, nil, nil) }
+
+// lineRowsOf is lineRows with line i's display dl and its measure m when
+// the caller has them (nil: made here, if a prose line needs them).
+func (v paneView) lineRowsOf(i int, dl *livemd.Display, m *measuredLine) ([]editor.Row, int) {
 	f := v.file
 	if !v.softWrap() || i < 0 || i >= f.doc.Lines() {
 		return oneRow, 0
 	}
 	cols := v.wrapCols()
 	if v.proseLine(i) { // by points, as the window sets it
-		dl, tabs := v.display(i), f.doc.Tabs()
+		if dl == nil {
+			d := v.display(i)
+			dl = &d
+		}
+		tabs := f.doc.Tabs()
 		return v.state.wraps.rowsBy(wrapKey{f.path, cols, tabs, v.state.proseSig}, i, dl.Text, func() ([]editor.Row, int) {
-			m := v.measureLine(i, dl)
+			if m == nil {
+				ml := v.measureLine(i, *dl)
+				m = &ml
+			}
 			indent := tabs.WrapIndent(dl.Text, cols)
 			return tabs.WrapX(dl.Text, float64(cols)*v.state.codeColumn(), float64(indent)*m.space, m.xs), indent
 		})
@@ -523,10 +535,20 @@ func (v paneView) wrappedLines(p *theme.Palette, withCarets bool) (string, []flo
 	var scales []float64
 	var prose []layout.ProseLine
 	var spans []syntax.Span
+	var dl livemd.Display
+	var measured *measuredLine
+	var rows []editor.Row
+	var indent int
 	for k, r := range shown {
-		dl := v.display(r.line) // shown as the source when not live
+		if k == 0 || r.sub == 0 { // a line's rows share its display, measure and rows
+			dl, measured = v.display(r.line), nil // shown as the source when not live
+			if v.proseLine(r.line) {
+				m := v.measureLine(r.line, dl)
+				measured = &m
+			}
+			rows, indent = v.lineRowsOf(r.line, &dl, measured)
+		}
 		line := dl.Text
-		rows, indent := v.lineRows(r.line)
 		if k == 0 || r.sub == 0 {
 			spans = nil
 			if f.colors != nil {
@@ -565,7 +587,7 @@ func (v paneView) wrappedLines(p *theme.Palette, withCarets bool) (string, []flo
 			text = pad + text
 		}
 		width := v.textCols()
-		if pl, ok := v.proseRow(r, dl); ok { // set in the UI font: its columns at their points
+		if pl, ok := v.proseRowOf(r, dl, measured, rows, indent); ok { // set in the UI font: its columns at their points
 			width = v.proseFill(pl, r.line)
 			for len(prose) < k {
 				prose = append(prose, layout.ProseLine{})

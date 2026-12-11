@@ -8,6 +8,7 @@ import (
 	"github.com/lunguini/flatte/flatui/layout"
 
 	"github.com/lunguini/penne/internal/config"
+	"github.com/lunguini/penne/internal/editor"
 	"github.com/lunguini/penne/internal/livemd"
 	"github.com/lunguini/penne/internal/markdown"
 )
@@ -132,7 +133,17 @@ func (v paneView) proseRow(r vrow, dl livemd.Display) (layout.ProseLine, bool) {
 		return layout.ProseLine{}, false
 	}
 	m := v.measureLine(r.line, dl)
-	rows, indent := v.lineRows(r.line)
+	rows, indent := v.lineRowsOf(r.line, &dl, &m)
+	return v.proseRowOf(r, dl, &m, rows, indent)
+}
+
+// proseRowOf is proseRow with the line's measure m (nil: not a prose
+// line) and its rows.
+func (v paneView) proseRowOf(r vrow, dl livemd.Display, measured *measuredLine, rows []editor.Row, indent int) (layout.ProseLine, bool) {
+	if measured == nil {
+		return layout.ProseLine{}, false
+	}
+	m := *measured
 	k := min(r.sub, len(rows)-1)
 	start, end := rows[k].Start, len(dl.Text)
 	if k+1 < len(rows) {

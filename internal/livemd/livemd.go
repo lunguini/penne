@@ -339,7 +339,11 @@ type Carets struct {
 
 // Revealer is the rule as a Display takes it.
 func (c Carets) Revealer(d *Doc) func(line int, m Mark) bool {
-	around := c.spansAround(d)
+	// The spans around the caret are looked for, and revealed, within
+	// spanReach of its line: found once, and only for a line there (a view
+	// asks for every row it draws).
+	var around map[int]bool
+	found := false
 	return func(line int, m Mark) bool {
 		if m.Group == 0 {
 			if line == c.Line {
@@ -351,6 +355,9 @@ func (c Carets) Revealer(d *Doc) func(line int, m Mark) bool {
 				}
 			}
 			return false
+		}
+		if !found && line >= c.Line-spanReach && line <= c.Line+spanReach {
+			around, found = c.spansAround(d), true
 		}
 		if around[m.Group] {
 			return true

@@ -356,7 +356,7 @@ func (s *State) settingsLoaded(r settingsRead, err error, fx flatte.Effects[Stat
 // applySettings makes c the settings, the page's fields included.
 func (s *State) applySettings(c config.Settings) {
 	st := &s.settings
-	wrap, files := st.cfg.Editor.SoftWrap, st.cfg.Files
+	wrap, mdSource, files := st.cfg.Editor.SoftWrap, st.cfg.Editor.MarkdownSource, st.cfg.Files
 	st.cfg = c
 	if len(c.LanguageExtensions) > 0 {
 		st.cfg.LanguageExtensions = map[string]string{}
@@ -374,6 +374,9 @@ func (s *State) applySettings(c config.Settings) {
 	s.syncThemeChoice()
 	if c.Editor.SoftWrap != wrap {
 		s.wrapChanged()
+	}
+	if c.Editor.MarkdownSource != mdSource { // set in another window, or in the file
+		s.markdownDefaultChanged()
 	}
 	s.tabsChanged()
 	if !sameFiles(files, c.Files) {
@@ -424,6 +427,8 @@ func (s *State) flipSetting(key string) bool {
 	switch key {
 	case keySoftWrap:
 		s.wrapChanged()
+	case keyMarkdownSource:
+		s.markdownDefaultChanged()
 	case keyShowIgnored:
 		s.rebuildTree()
 	}
@@ -589,8 +594,8 @@ func (s *State) settingDefinitions() []settingDef {
 			control: func() layout.Node { return toggle(keySpacesForTab, e.SpacesForTab) }, changed: e.SpacesForTab, reset: func() { e.SpacesForTab = false }},
 		{key: keySoftWrap, group: "editor", section: "Editing", name: "Soft wrap", about: "Long lines wrap at the pane's width instead of scrolling sideways (" + s.chord(mSoftWrap) + ", or the editor's context menu).",
 			control: func() layout.Node { return toggle(keySoftWrap, e.SoftWrap) }, changed: e.SoftWrap, reset: func() { e.SoftWrap = false; s.wrapChanged() }},
-		{key: keyMarkdownSource, group: "editor", section: "Editing", name: "Open Markdown as source", about: "Markdown files open as plain source instead of rendered live as they are edited; " + s.chord(mMarkdownPreview) + " or the tab's M↓ button switches a tab between the two.",
-			control: func() layout.Node { return toggle(keyMarkdownSource, e.MarkdownSource) }, changed: e.MarkdownSource, reset: func() { e.MarkdownSource = false }},
+		{key: keyMarkdownSource, group: "editor", section: "Editing", name: "Open Markdown as source", about: "Markdown files show as plain source instead of rendered live as they are edited, the tabs already open included; " + s.chord(mMarkdownPreview) + " or the tab's M↓ button switches one tab between the two.", also: "preview rendered live",
+			control: func() layout.Node { return toggle(keyMarkdownSource, e.MarkdownSource) }, changed: e.MarkdownSource, reset: func() { e.MarkdownSource = false; s.markdownDefaultChanged() }},
 		{key: keyStepScroll, group: "editor", section: "Scrolling", name: "Line-by-line scrolling", about: "A trackpad scrolls whole lines instead of smoothly.",
 			control: func() layout.Node { return toggle(keyStepScroll, e.StepScroll) }, changed: e.StepScroll, reset: func() { e.StepScroll = false }},
 		{key: keyTermFont, group: "terminal", section: "Font", name: "Terminal font", about: "A fixed-width font family for terminals. Empty: the code font.",

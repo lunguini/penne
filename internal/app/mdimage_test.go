@@ -10,11 +10,14 @@ import (
 	"image/png"
 	"io"
 	"net/http"
+	"path/filepath"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
 
 	"github.com/lunguini/flatte"
+	"github.com/lunguini/flatte/flatest"
 	"github.com/lunguini/flatte/flatui/layout"
 
 	"github.com/lunguini/penne/internal/buffer"
@@ -133,6 +136,46 @@ func TestMarkdownPictureUnderItsLine(t *testing.T) {
 	}
 	if v.pictures()[2] == nil {
 		t.Error("the picture left when the caret came to its line")
+	}
+}
+
+// The pictures a live file names are resolved once per parse: an edit
+// that names another picture resolves that one instead, in a file large
+// enough to parse off the loop (the parse lands in the same liveDoc).
+func TestMarkdownPicturesFollowEdits(t *testing.T) {
+	t.Parallel()
+	text := "# Top\n\n![a cat](cat.png)\n\n" + strings.Repeat("filler\n", markdownSyncLimit/len("filler\n")+1)
+	d := flatest.StartWith(App(testState(t, restoreRoot(t, map[string]string{"a.md": text}))), flatest.Options{Width: 160, Height: 50})
+	t.Cleanup(d.Close)
+	d.Settle()
+	d.Send(cmdKey('p'))
+	typeText(d, "a.md")
+	d.Send(key(flatte.KeyEnter))
+	d.Settle()
+	s := d.State()
+	f := s.currentFile().openFile
+	parsed := func(s *State) bool { return f.decoration() != nil && !f.live.pending }
+	waitFor(t, d, "the parse", parsed)
+	names := func() []string {
+		var out []string
+		for _, p := range s.livePictures(f) {
+			out = append(out, filepath.Base(p.key))
+		}
+		return out
+	}
+	if got := names(); !slices.Equal(got, []string{"cat.png"}) {
+		t.Fatalf("pictures %v, want cat.png", got)
+	}
+	live := f.live
+	s.currentFile().doc.SetCursor(buffer.Pos{Line: 2, Col: len("![a cat](")}, false)
+	s.currentFile().doc.SetCursor(buffer.Pos{Line: 2, Col: len("![a cat](cat")}, true)
+	typeText(d, "dog")
+	waitFor(t, d, "the parse of the edit", parsed)
+	if f.live != live {
+		t.Fatal("the off-loop parse should land in the same liveDoc")
+	}
+	if got := names(); !slices.Equal(got, []string{"dog.png"}) {
+		t.Fatalf("pictures after the edit %v, want dog.png", got)
 	}
 }
 

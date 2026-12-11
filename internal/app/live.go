@@ -41,6 +41,7 @@ type liveDoc struct {
 	version, parsed uint64
 	doc             *livemd.Doc
 	pending         bool
+	pics            livePictures // doc's pictures, resolved once per parse
 }
 
 // liveable reports whether the pane's shown tab is a Markdown file ready to
@@ -73,6 +74,20 @@ func (s *State) toggleMarkdown() {
 	t := s.activePane().shownTabRef()
 	t.live = !t.live
 	s.focus.Select(int(PaneEditor))
+}
+
+// markdownDefaultChanged shows every open Markdown tab as the "Open
+// Markdown as source" setting now says: changing it switches the tabs
+// already open, not only those opened after.
+func (s *State) markdownDefaultChanged() {
+	live := !s.settings.cfg.Editor.MarkdownSource
+	for i := range s.panes {
+		for k := range s.panes[i].tabs {
+			if t := &s.panes[i].tabs[k]; t.terminal == nil && isMarkdown(t.path) {
+				t.live = live
+			}
+		}
+	}
 }
 
 // ShowLive shows the current tab live or as source before a snapshot's
@@ -161,14 +176,12 @@ func (s *State) syncMarkdown(fx flatte.Effects[State], eager bool) {
 		if f.live == nil || f.live.doc == nil {
 			continue
 		}
-		srcs := pictureSrcs(f.live.doc)
-		for _, src := range srcs {
-			if key, _, ok := s.markdownImageKey(f.path, src); ok {
-				keep[key] = true
-			}
+		pics := s.livePictures(f)
+		for _, p := range pics {
+			keep[p.key] = true
 		}
 		if s.line > 0 || eager {
-			s.syncMarkdownImages(f.path, srcs, fx, eager)
+			s.syncMarkdownImages(pics, fx, eager)
 		}
 		if ink == nil {
 			c := s.diagramInk()
@@ -246,7 +259,10 @@ func (s *State) followParsed(f *openFile) {
 // to its text now, before the frame's sync, so what is measured for the
 // caret is what will show.
 func (s *State) parseSmall(f *openFile) {
-	if f.live != nil && f.live.parsed == f.doc.Version() || f.doc.Text().Len() > markdownSyncLimit {
+	// Within the limit with its line endings, as parseLive counts it (two
+	// bytes each at most): a larger file parses off the loop, and here is
+	// no loop to send its parse back.
+	if t := f.doc.Text(); f.live != nil && f.live.parsed == f.doc.Version() || t.Len()+2*(t.Lines()-1) > markdownSyncLimit {
 		return
 	}
 	s.parseLive(f, flatte.Effects[State]{}, false)
