@@ -40,8 +40,8 @@ func TestScanFillsTreeAndHeader(t *testing.T) {
 	f := d.Settle()
 	flatest.AssertGoldenFrame(t, "testdata/initial.golden", f)
 	s := d.State()
-	if s.scanning || s.scanErr != nil || s.fileCount != 10 {
-		t.Fatalf("scan state: scanning=%v err=%v count=%d", s.scanning, s.scanErr, s.fileCount)
+	if s.scanning || s.scanErr != nil || len(s.quickCandidates()) != 6 || len(s.index.roots) != 0 {
+		t.Fatalf("scan state: scanning=%v err=%v files=%d index=%v", s.scanning, s.scanErr, len(s.quickCandidates()), s.index.roots)
 	}
 }
 
@@ -488,7 +488,7 @@ func TestGraftOfUnreadableFolderStopsLoading(t *testing.T) {
 	t.Parallel()
 	s := testScannedState(t, copyFixture(t), "")
 	s.loading = map[string]bool{"build": true}
-	s.graft("build", nil, nil, os.ErrPermission)
+	s.graft("build", directoryListing{}, os.ErrPermission)
 	if s.pending["build"] || s.loading["build"] {
 		t.Fatalf("pending=%v loading=%v", s.pending["build"], s.loading["build"])
 	}

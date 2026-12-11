@@ -183,9 +183,13 @@ func (s *State) autoSaveLeft(left *openFile, wasEditor bool, fx flatte.Effects[S
 	}
 }
 
-// windowFocus saves every edited file as the window goes to the back,
+// windowFocus lists the files again as the window comes to the front
+// (refreshFileIndex), and saves every edited file as it goes to the back,
 // when auto-save is on focus change.
 func (s *State) windowFocus(e flatte.FocusEvent, fx flatte.Effects[State]) {
+	if e.Focused {
+		s.refreshFileIndex(fx) // what changed meanwhile in folders the watch does not see
+	}
 	if e.Focused || s.settings.cfg.Editor.AutoSave != config.AutoSaveFocus {
 		return
 	}

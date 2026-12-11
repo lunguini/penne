@@ -65,12 +65,12 @@ func (s *State) scan(fx flatte.Effects[State]) {
 	root := s.root
 	s.treeEpoch++
 	s.loading = map[string]bool{}
-	rootAbs := s.rootAbs()
+	rootAbs, budget := s.rootAbs(), s.deps.scanBudget
 	s.scanRunning = true
 	flatte.Latest(fx, "workspace.scan",
 		func(ctx context.Context) (workspaceListing, error) {
 			started := time.Now()
-			t, err := workspace.ScanContext(ctx, root, 0)
+			t, err := workspace.ScanContext(ctx, root, budget)
 			if err != nil {
 				return workspaceListing{}, err
 			}
@@ -96,6 +96,8 @@ func (s *State) scan(fx flatte.Effects[State]) {
 			}
 			s.reloadPendingDirs(fx)
 			s.openScanned(fx)
+			s.syncFileIndex(fx)
+			s.loadWanted(fx)
 		})
 }
 
@@ -297,7 +299,8 @@ func (s *State) switchTo(t switchTarget, fx flatte.Effects[State]) {
 	s.tree = flatui.Tree{}
 	s.entries = workspace.Entry{}
 	s.dirs, s.expandable, s.ignored, s.pending, s.loading = map[string]bool{}, nil, nil, nil, nil
-	s.fileCount, s.truncated = 0, false
+	s.cancelFileIndex()
+	s.revealWant = ""
 	s.files, s.loadFailed = map[string]*openFile{}, nil
 	s.diffs = map[string]*diffView{}
 	s.changes = map[string]*changeList{}

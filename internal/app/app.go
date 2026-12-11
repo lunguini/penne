@@ -139,10 +139,10 @@ type State struct {
 	repos        map[string]bool          // tree IDs that are the top of a git repository
 	gitStates    map[string]vcs.FileState // tree IDs changed in git, folders the strongest inside
 	sections     map[string]sectionInfo   // each Files section's branch and changed files, by its tree ID
-	pending      map[string]bool          // ignored folders whose children are not read yet
+	pending      map[string]bool          // folders whose children are not read yet
 	loading      map[string]bool          // pending folders being read now
-	fileCount    int
-	truncated    bool
+	revealWant   string                   // a path reveal waits on unread folders for (loadWanted)
+	index        fileIndex                // the files of a tree not read whole
 	treeWatch    treeWatchState
 
 	files             map[string]*openFile   // every open file by path, so edits survive switching
@@ -276,7 +276,7 @@ func NewWithoutFolder(dir string) *State {
 // for snapshots and screenshots that render a single first frame.
 func NewScanned(root, open string) *State {
 	s := New(root)
-	s.applyScan(workspace.Scan(root, 0))
+	s.applyScan(workspace.Scan(root, s.deps.scanBudget))
 	if branch, err := vcs.Head(context.Background(), root); err == nil {
 		s.branches = branchesState{workspace: root, info: branch}
 	}
@@ -332,6 +332,10 @@ func (s *State) reveal(path string) {
 	}
 	for i := len(ancestors) - 1; i >= 0; i-- {
 		s.expand(ancestors[i])
+	}
+	s.revealWant = ""
+	if s.unreadAbove(path) != "" {
+		s.revealWant = path // loadWanted reads the folders, then reveals it again
 	}
 	s.selectTreeID(path)
 }
@@ -401,7 +405,6 @@ func (s *State) applyScan(t workspace.Tree, err error) {
 	}
 	s.entries = t.Root
 	s.rebuildTree()
-	s.fileCount, s.truncated = t.Count, t.Truncated
 }
 
 // rebuildTree derives the tree widget and its lookup maps from s.entries,
@@ -528,6 +531,7 @@ func Handle(s *State, ev flatte.Event, fx flatte.Effects[State]) {
 	defer s.noteDocs()     // the very last: the documents as this window followed them (shareddocs.go)
 	defer s.memoProblems() // last: after every change the event and the follow-ups made
 	defer s.refreshTreeFindIfDue(fx)
+	defer s.loadWanted(fx)                                 // the folders a reveal or the shown file waits on
 	defer func() { s.autoSaveLeft(left, wasEditor, fx) }() // auto-save on focus change, once the event is done
 
 	defer s.requestFind(false, fx)                              // edits and file switches keep the matches current
@@ -1038,8 +1042,8 @@ func fileError(err error) string {
 // cannot occur in a real path (no file name contains NUL).
 const placeholderSuffix = "/\x00loading"
 
-// toggle expands or collapses folder id. Expanding a Pending (ignored,
-// unread) folder loads its children off the loop the first time.
+// toggle expands or collapses folder id. Expanding a Pending (unread)
+// folder loads its children off the loop the first time.
 func (s *State) toggle(id string, fx flatte.Effects[State]) {
 	tree := s.filesTree()
 	tree.Toggle(id)
@@ -1050,7 +1054,15 @@ func (s *State) toggle(id string, fx flatte.Effects[State]) {
 }
 
 func (s *State) loadPending(id string, fx flatte.Effects[State]) {
-	if !s.pending[id] || s.loading[id] || !treeExpanded(s.filesTree(), id) {
+	if treeExpanded(s.filesTree(), id) {
+		s.loadDir(id, fx)
+	}
+}
+
+// loadDir reads Pending folder id off the loop (and, within the scan
+// budget, its subfolders), then grafts it into the tree.
+func (s *State) loadDir(id string, fx flatte.Effects[State]) {
+	if !s.pending[id] || s.loading[id] {
 		return
 	}
 	if s.loading == nil {
@@ -1058,32 +1070,34 @@ func (s *State) loadPending(id string, fx flatte.Effects[State]) {
 	}
 	s.loading[id] = true
 	s.cancelTreeWatch()
-	root, epoch, top, rel := s.root, s.treeEpoch, s.root, id
+	root, epoch, top, rel, budget := s.root, s.treeEpoch, s.root, id, s.deps.scanBudget
 	if f := s.folderOf(id); f != nil {
 		top = f.path
 		rel = strings.TrimPrefix(id, f.path+"/")
 	}
 	flatte.Go(fx, "workspace.dir",
 		func(context.Context) (directoryListing, error) {
-			kids, _, err := workspace.ScanDir(top, rel, 0)
-			if top != root {
-				prefixPaths(kids, top)
-			}
+			e, err := workspace.ScanDir(top, rel, budget)
 			if err != nil {
 				return directoryListing{}, err
+			}
+			kids := e.Children
+			if top != root {
+				prefixPaths(kids, top)
 			}
 			watchRoot := top
 			if abs, err := filepath.Abs(top); err == nil {
 				watchRoot = abs
 			}
-			return directoryListing{children: kids, dirs: workspace.WatchDirs(watchRoot, workspace.Entry{Children: kids})}, nil
+			return directoryListing{children: kids, repo: e.Repo, dirs: workspace.WatchDirs(watchRoot, workspace.Entry{Children: kids})}, nil
 		},
 		func(s *State, listing directoryListing, err error) {
 			if s.root == root && s.treeEpoch == epoch {
-				s.graft(id, listing.children, listing.dirs, err)
+				s.graft(id, listing, err)
 				s.refreshQuickTree(fx)
 				s.syncProjectSymbolIndex(nil, fx)
 				s.reloadPendingDirs(fx)
+				s.loadWanted(fx)
 			}
 		})
 }
@@ -1113,10 +1127,12 @@ func treeExpanded(tree *flatui.Tree, id string) bool {
 // folder becomes an empty, loaded one rather than loading forever.
 type directoryListing struct {
 	children []workspace.Entry
+	repo     bool
 	dirs     []string
 }
 
-func (s *State) graft(id string, kids []workspace.Entry, dirs []string, err error) {
+func (s *State) graft(id string, listing directoryListing, err error) {
+	kids, dirs := listing.children, listing.dirs
 	delete(s.loading, id)
 	in := &s.entries
 	if f := s.folderOf(id); f != nil {
@@ -1126,7 +1142,7 @@ func (s *State) graft(id string, kids []workspace.Entry, dirs []string, err erro
 		e.Pending = false
 		e.Children = nil
 		if err == nil {
-			e.Children = kids
+			e.Children, e.Repo = kids, listing.repo
 		}
 		if f := s.folderOf(id); f != nil {
 			if s.treeWatch.folders == nil {
@@ -1140,7 +1156,10 @@ func (s *State) graft(id string, kids []workspace.Entry, dirs []string, err erro
 		}
 		s.rebuildTree()
 		shown := s.currentFile().path
-		if err == nil && (shown == id || strings.HasPrefix(shown, id+"/")) {
+		switch want := s.revealWant; {
+		case want != "" && strings.HasPrefix(want, id+"/"):
+			s.reveal(want)
+		case err == nil && (shown == id || strings.HasPrefix(shown, id+"/")):
 			s.reveal(shown)
 		}
 	}

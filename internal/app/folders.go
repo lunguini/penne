@@ -256,10 +256,11 @@ func (s *State) scanFolder(f *folder, fx flatte.Effects[State]) {
 		base   treeWatchBase
 		origin vcs.Origin
 	}
+	budget := s.deps.scanBudget
 	flatte.Latest(fx, "folder.scan:"+f.path,
 		func(ctx context.Context) (listing, error) {
 			started := time.Now()
-			t, err := workspace.ScanContext(ctx, f.path, 0)
+			t, err := workspace.ScanContext(ctx, f.path, budget)
 			if err != nil {
 				return listing{}, err
 			}
@@ -288,9 +289,6 @@ func (s *State) scanFolder(f *folder, fx flatte.Effects[State]) {
 			s.treeWatch.folders[f] = base
 			f.origin = l.origin
 			s.nameFolders()
-			if l.tree.Truncated {
-				s.notice = f.name + " has too many files: not all are listed"
-			}
 			s.rebuildTree()
 			if f.reveal != "" {
 				s.reveal(f.reveal)
@@ -298,6 +296,8 @@ func (s *State) scanFolder(f *folder, fx flatte.Effects[State]) {
 			}
 			s.refreshQuickTree(fx)
 			s.syncProjectSymbolIndex(nil, fx)
+			s.syncFileIndex(fx)
+			s.loadWanted(fx)
 		})
 }
 

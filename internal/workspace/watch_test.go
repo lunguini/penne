@@ -27,7 +27,7 @@ func TestWatchDirsUsesOnlyKnownDirectories(t *testing.T) {
 	}
 }
 
-func TestWatchDirsStaysWithinATruncatedScan(t *testing.T) {
+func TestWatchDirsStaysWithinAPartialScan(t *testing.T) {
 	root := t.TempDir()
 	if err := os.MkdirAll(filepath.Join(root, "a", "deep"), 0o755); err != nil {
 		t.Fatal(err)
@@ -36,11 +36,11 @@ func TestWatchDirsStaysWithinATruncatedScan(t *testing.T) {
 		t.Fatal(err)
 	}
 	tree, err := Scan(root, 2)
-	if err != nil || !tree.Truncated {
-		t.Fatalf("truncated=%v err=%v", tree.Truncated, err)
+	if err != nil || !tree.Root.Children[0].Pending {
+		t.Fatalf("a read: %+v err=%v", tree.Root.Children, err)
 	}
 	got := WatchDirs(root, tree.Root)
-	want := []string{root, filepath.Join(root, "a"), filepath.Join(root, "a/deep")}
+	want := []string{root, filepath.Join(root, "a"), filepath.Join(root, "z")}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("WatchDirs = %v, want %v", got, want)
 	}

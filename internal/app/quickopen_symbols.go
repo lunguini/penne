@@ -24,6 +24,9 @@ import (
 const (
 	maxProjectSymbolFiles = 10_000
 	maxProjectSymbolBytes = 64 << 20
+	// maxProjectSymbolCandidates bounds the files the index considers (and
+	// the tree watch stats) in a project of a million files.
+	maxProjectSymbolCandidates = 50_000
 )
 
 type indexedSymbolFile struct {
@@ -87,7 +90,7 @@ type quickPreview struct {
 func (s *State) projectSymbolCandidates() []symbolFileCandidate {
 	seen := make(map[string]bool)
 	var out []symbolFileCandidate
-	for _, file := range s.quickCandidates() {
+	for _, file := range s.quickCandidatesUpTo(maxProjectSymbolCandidates) {
 		// Shown as Go to File names it: by its folder once there are several.
 		path, root, rel, display := file.path, s.root, file.path, file.label
 		if folder := s.folderOf(file.path); folder != nil {

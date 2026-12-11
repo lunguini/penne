@@ -163,7 +163,8 @@ func heapInUse() uint64 {
 // TestPerfBigRepo is opening a 100k-file repository: the scan and the frame
 // the tree is first drawn in, then everything the open starts in the
 // background (the symbol index reads each file) to the end. The scan stops
-// at workspace.DefaultMaxEntries and says so; that cap is what bounds all of
+// at workspace.DefaultBudget, leaving the rest unread, and the file index
+// lists every file in the background; that budget is what bounds all of
 // it.
 func TestPerfBigRepo(t *testing.T) {
 	perf.Require(t)
@@ -173,8 +174,8 @@ func TestPerfBigRepo(t *testing.T) {
 		d, first := perfDriver(t, root)
 		t0 := time.Now()
 		tree, err := workspace.Scan(root, 0)
-		if err != nil || !tree.Truncated {
-			t.Fatalf("scan: truncated %v, %v", tree.Truncated, err)
+		if err != nil || !hasUnread(tree.Root) {
+			t.Fatalf("scan: unread %v, %v", hasUnread(tree.Root), err)
 		}
 		d.State().applyScan(tree, nil) // the update the scan sends, as the loop applies it
 		if !strings.Contains(frameText(d.Frame()), "pkg000") {

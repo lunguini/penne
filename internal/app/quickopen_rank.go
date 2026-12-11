@@ -25,10 +25,15 @@ func launchBonus(launched []string, key string) int {
 }
 
 // quickCandidates lists every file in the scanned tree: recently opened
-// ones first (most recent first), then the rest in tree order. Files under
-// ignored folders that were never expanded are not known yet, so they are
-// not listed.
-func (s *State) quickCandidates() (candidates []quickCandidate) {
+// ones first (most recent first), then the rest in tree order, each
+// tree's followed by the file index's of its folders not read yet. Files
+// under ignored folders that were never expanded are not known yet, so
+// they are not listed.
+func (s *State) quickCandidates() []quickCandidate { return s.quickCandidatesUpTo(0) }
+
+// quickCandidatesUpTo is quickCandidates' first limit (all when limit is 0).
+func (s *State) quickCandidatesUpTo(limit int) (candidates []quickCandidate) {
+	full := func() bool { return limit > 0 && len(candidates) >= limit }
 	seen := map[string]bool{}
 	open := map[string]bool{}
 	for _, pane := range s.panes {
@@ -59,6 +64,9 @@ func (s *State) quickCandidates() (candidates []quickCandidate) {
 	var walk func(es []workspace.Entry)
 	walk = func(es []workspace.Entry) {
 		for _, e := range es {
+			if full() {
+				return
+			}
 			if s.hiddenEntry(e) {
 				continue
 			}
@@ -69,9 +77,18 @@ func (s *State) quickCandidates() (candidates []quickCandidate) {
 			}
 		}
 	}
-	walk(s.entries.Children)
+	tree := func(root string, es []workspace.Entry) {
+		walk(es)
+		for p := range s.indexedFiles(root) {
+			if full() {
+				return
+			}
+			add(p, false, false)
+		}
+	}
+	tree(rootID, s.entries.Children)
 	for _, f := range s.folders {
-		walk(f.entries.Children)
+		tree(f.path, f.entries.Children)
 	}
 	return candidates
 }

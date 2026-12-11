@@ -1,11 +1,13 @@
 package workspace
 
 import (
+	"context"
 	"errors"
 	"os"
 	"path/filepath"
 	"reflect"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -55,25 +57,141 @@ func TestScanOrdersDirsFirstCaseInsensitive(t *testing.T) {
 	if got := paths(tree.Root); !reflect.DeepEqual(got, want) {
 		t.Fatalf("paths = %v, want %v", got, want)
 	}
-	if tree.Count != len(want) || tree.Truncated {
-		t.Fatalf("count=%d truncated=%v", tree.Count, tree.Truncated)
+	if tree.Count != len(want) {
+		t.Fatalf("count=%d", tree.Count)
 	}
 	if !tree.Root.Dir || tree.Root.Path != "" || tree.Root.Name != filepath.Base(root) {
 		t.Fatalf("root = %+v", tree.Root)
 	}
 }
 
-func TestScanTruncatesAtLimit(t *testing.T) {
+// pendingDirs are e's folders a scan left unread.
+func pendingDirs(e Entry) []string {
+	var out []string
+	var walk func(Entry)
+	walk = func(e Entry) {
+		for _, c := range e.Children {
+			if c.Pending {
+				out = append(out, c.Path)
+			}
+			walk(c)
+		}
+	}
+	walk(e)
+	return out
+}
+
+func TestScanReadsBreadthFirstWithinTheBudget(t *testing.T) {
 	root := t.TempDir()
-	for _, n := range []string{"a", "b", "c", "d"} {
+	for _, n := range []string{"a/1", "a/2", "a/deep/x", "b/1", "c/1", "d", "e"} {
 		write(t, root, n, "")
 	}
-	tree, err := Scan(root, 2)
+	tree, err := Scan(root, 6) // the root's 5, then a's 3: b and c wait
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !tree.Truncated || tree.Count != 2 || len(tree.Root.Children) != 2 {
-		t.Fatalf("tree = %+v", tree)
+	want := []string{"a/", "a/deep/", "a/1", "a/2", "b/", "c/", "d", "e"}
+	if got := paths(tree.Root); !reflect.DeepEqual(got, want) {
+		t.Fatalf("paths = %v, want %v", got, want)
+	}
+	if got := pendingDirs(tree.Root); !reflect.DeepEqual(got, []string{"a/deep", "b", "c"}) {
+		t.Fatalf("pending = %v", got)
+	}
+	if tree.Count != 8 {
+		t.Fatalf("count = %d", tree.Count)
+	}
+
+	// A budget smaller than the root still lists the whole root.
+	tree, err = Scan(root, 1)
+	if err != nil || len(tree.Root.Children) != 5 {
+		t.Fatalf("root children = %d, %v", len(tree.Root.Children), err)
+	}
+
+	// A small project is read whole.
+	tree, err = Scan(root, 0)
+	if err != nil || len(pendingDirs(tree.Root)) != 0 || tree.Count != 11 {
+		t.Fatalf("pending %v, count %d, %v", pendingDirs(tree.Root), tree.Count, err)
+	}
+}
+
+func TestScanLoadedKeepsFoldersRead(t *testing.T) {
+	root := t.TempDir()
+	for _, n := range []string{"a/1", "b/deep/1", "c/1"} {
+		write(t, root, n, "")
+	}
+	tree, err := ScanLoaded(context.Background(), root, 1, map[string]bool{"b": true, "b/deep": true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := pendingDirs(tree.Root); !reflect.DeepEqual(got, []string{"a", "c"}) {
+		t.Fatalf("pending = %v", got)
+	}
+	if got := paths(tree.Root); !slices.Contains(got, "b/deep/1") {
+		t.Fatalf("paths = %v", got)
+	}
+}
+
+func TestScanDirReadsAPendingFolderWithItsIgnoreRules(t *testing.T) {
+	root := t.TempDir()
+	write(t, root, ".gitignore", "*.log\n")
+	write(t, root, "src/.gitignore", "gen/\n")
+	write(t, root, "src/pkg/a.go", "")
+	write(t, root, "src/pkg/a.log", "")
+	write(t, root, "src/pkg/gen/z.go", "")
+	write(t, root, "src/pkg/sub/b.go", "")
+	tree, err := Scan(root, 1)
+	if err != nil || !tree.Root.Children[0].Pending {
+		t.Fatalf("src not pending: %+v %v", tree.Root.Children, err)
+	}
+	e, err := ScanDir(root, "src/pkg", 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	visible, ignored := listing(e)
+	if want := []string{"src/pkg/a.go", "src/pkg/sub/b.go"}; !reflect.DeepEqual(visible, want) {
+		t.Errorf("visible = %v, want %v", visible, want)
+	}
+	if want := []string{"src/pkg/a.log", "src/pkg/gen/"}; !reflect.DeepEqual(ignored, want) {
+		t.Errorf("ignored = %v, want %v", ignored, want)
+	}
+	if e.Path != "src/pkg" || e.Pending || e.Ignored {
+		t.Errorf("entry = %+v", e)
+	}
+	e, err = ScanDir(root, "src/pkg/gen", 0)
+	if err != nil || !e.Ignored || len(e.Children) != 1 || !e.Children[0].Ignored {
+		t.Errorf("inside an ignored folder: %+v %v", e, err)
+	}
+	e, err = ScanDir(root, "src", 1)
+	if err != nil || !slices.Contains(pendingDirs(e), "src/pkg") {
+		t.Errorf("budget 1: pending %v, %v", pendingDirs(e), err)
+	}
+}
+
+func TestWalkFilesListsEveryVisibleFile(t *testing.T) {
+	root := t.TempDir()
+	write(t, root, ".gitignore", "*.log\nbuild/\n")
+	write(t, root, "src/.gitignore", "gen/\n")
+	for _, n := range []string{"a.go", "x.log", "build/out", "src/b.go", "src/gen/c.go", "src/deep/d.go", ".git/HEAD"} {
+		write(t, root, n, "")
+	}
+	var got []string
+	capped, err := WalkFiles(context.Background(), root, 100, func(b []string) { got = append(got, b...) })
+	if err != nil || capped {
+		t.Fatalf("capped=%v err=%v", capped, err)
+	}
+	want := []string{"src/deep/d.go", "src/.gitignore", "src/b.go", ".gitignore", "a.go"}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("files = %v, want %v", got, want)
+	}
+	got = nil
+	capped, err = WalkFiles(context.Background(), root, 2, func(b []string) { got = append(got, b...) })
+	if err != nil || !capped || len(got) != 2 {
+		t.Fatalf("limit 2: %v capped=%v err=%v", got, capped, err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if _, err := WalkFiles(ctx, root, 100, func([]string) {}); !errors.Is(err, context.Canceled) {
+		t.Fatalf("cancelled: %v", err)
 	}
 }
 

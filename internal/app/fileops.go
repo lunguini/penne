@@ -496,6 +496,10 @@ func (s *State) runTreeOperation(op *treeOperation, fx flatte.Effects[State]) {
 		flatte.Cancel(fx, "folder.scan:"+op.root)
 	}
 	moveToTrash, store, storeRoot := s.deps.moveToTrash, s.localStore(), s.root
+	loaded, budget := s.loadedUnder(op.root), s.deps.scanBudget
+	if op.kind == treeRename {
+		movedFolder(loaded, op.from, op.to)
+	}
 	flatte.Go(fx, "tree.fileop", func(ctx context.Context) (treeOpResult, error) {
 		result, err := withFileSystemLock(func() (treeOpResult, error) {
 			var result treeOpResult
@@ -528,7 +532,7 @@ func (s *State) runTreeOperation(op *treeOperation, fx flatte.Effects[State]) {
 		if ctx.Err() != nil {
 			return treeOpResult{}, ctx.Err()
 		}
-		result.tree, result.scanErr = workspace.Scan(op.root, 0)
+		result.tree, result.scanErr = workspace.ScanLoaded(ctx, op.root, budget, loaded)
 		if result.scanErr == nil && !sameTreeRoot(op.root, workspaceRoot) {
 			prefixPaths(result.tree.Root.Children, op.root)
 			result.tree.Root.Path = op.root
@@ -609,6 +613,8 @@ func (s *State) runTreeOperation(op *treeOperation, fx flatte.Effects[State]) {
 		s.refreshQuickTree(fx)
 		s.syncProjectSymbolIndex(nil, fx)
 		s.reloadPendingDirs(fx)
+		s.syncFileIndex(fx)
+		s.loadWanted(fx)
 	})
 }
 
@@ -670,7 +676,6 @@ func (s *State) operationPathMatches(op *treeOperation, path string) bool {
 func (s *State) applyTreeOperationScan(root string, tree workspace.Tree) {
 	if sameTreeRoot(root, s.rootAbs()) {
 		s.entries = tree.Root
-		s.fileCount, s.truncated = tree.Count, tree.Truncated
 		s.rebuildTree()
 		return
 	}

@@ -169,10 +169,11 @@ func TestScanDirListsIgnoredDirectoryOneLevel(t *testing.T) {
 	root := writeTree(t, ignoreFixture)
 	write(t, root, "node_modules/b.js", "")
 	write(t, root, "node_modules/.bin/run", "")
-	kids, truncated, err := ScanDir(root, "node_modules", 0)
-	if err != nil || truncated {
-		t.Fatalf("err=%v truncated=%v", err, truncated)
+	e, err := ScanDir(root, "node_modules", 0)
+	if err != nil || !e.Ignored {
+		t.Fatalf("err=%v entry=%+v", err, e)
 	}
+	kids := e.Children
 	var names []string
 	for _, k := range kids {
 		names = append(names, k.Path)
@@ -187,13 +188,10 @@ func TestScanDirListsIgnoredDirectoryOneLevel(t *testing.T) {
 	if !reflect.DeepEqual(names, want) {
 		t.Fatalf("children = %v, want %v", names, want)
 	}
-	if _, _, err := ScanDir(root, "../x", 0); err == nil {
+	if _, err := ScanDir(root, "../x", 0); err == nil {
 		t.Error("escaping path accepted")
 	}
-	if _, _, err := ScanDir(root, "a.log", 0); err == nil {
+	if _, err := ScanDir(root, "a.log", 0); err == nil {
 		t.Error("file accepted as a directory")
-	}
-	if kids, truncated, _ := ScanDir(root, "node_modules", 1); len(kids) != 1 || !truncated {
-		t.Errorf("limit 1: %d children, truncated=%v", len(kids), truncated)
 	}
 }

@@ -56,6 +56,8 @@ type deps struct {
 	savePath           func(string, string, workspace.Version, workspace.FileTarget) (workspace.Saved, error)
 	moveToTrash        func(string, string) error
 	searchLimit        int                                      // the most hits Find in Files lists
+	scanBudget         int                                      // the entries a scan lists before it leaves folders unread (0: workspace.DefaultBudget)
+	indexLimit         int                                      // the most files the file index lists
 	asyncFindLines     int                                      // the largest file searched synchronously
 	lspServer          func(language string) (lsp.Server, bool) // the server table: the user's, then the built-in one
 	lspFind            func(command string) (string, bool)      // the server's program, on PATH or in the Go bin directories
@@ -118,6 +120,7 @@ func defaultDeps() deps {
 		savePath:           workspace.SavePath,
 		moveToTrash:        workspace.MoveToTrash,
 		searchLimit:        searchLimit,
+		indexLimit:         maxIndexedFiles,
 		asyncFindLines:     20_000,
 		lspServer:          builtinLanguageServer,
 		lspFind:            lsp.FindExecutable,

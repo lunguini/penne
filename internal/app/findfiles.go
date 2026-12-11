@@ -122,6 +122,14 @@ func (s *State) openSearch(fx flatte.Effects[State]) {
 func (s *State) searchFiles() []search.File {
 	var out []search.File
 	add := func(section, top string, es []workspace.Entry) {
+		file := func(p string) {
+			f := search.File{Root: section, Rel: strings.TrimPrefix(p, top+"/"), Path: onDisk(s.rootAbs(), p)}
+			if open, ok := s.files[p]; ok && open.ready() && open.doc.Dirty() {
+				t := open.doc.Text()
+				f.Text = &t
+			}
+			out = append(out, f)
+		}
 		var walk func([]workspace.Entry)
 		walk = func(es []workspace.Entry) {
 			for _, e := range es {
@@ -132,15 +140,13 @@ func (s *State) searchFiles() []search.File {
 					walk(e.Children)
 					continue
 				}
-				f := search.File{Root: section, Rel: strings.TrimPrefix(e.Path, top+"/"), Path: onDisk(s.rootAbs(), e.Path)}
-				if open, ok := s.files[e.Path]; ok && open.ready() && open.doc.Dirty() {
-					t := open.doc.Text()
-					f.Text = &t
-				}
-				out = append(out, f)
+				file(e.Path)
 			}
 		}
 		walk(es)
+		for p := range s.indexedFiles(section) { // the folders the tree has not read
+			file(p)
+		}
 	}
 	add(rootID, "", s.entries.Children)
 	for _, f := range s.folders {

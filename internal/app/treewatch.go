@@ -7,7 +7,6 @@ import (
 	"os"
 	"reflect"
 	"slices"
-	"strings"
 	"time"
 
 	"github.com/lunguini/flatte"
@@ -47,7 +46,8 @@ type treeWatchTarget struct {
 	generation uint64
 	revision   uint64
 	dirs       []string
-	loaded     []string // ignored folders whose files were listed: listed again
+	loaded     map[string]bool // folders read (relative to root): read again
+	budget     int
 	base       treeWatchBase
 	ready      bool
 }
@@ -146,7 +146,7 @@ func (s *State) treeWatchTick(fx flatte.Effects[State], _ time.Time) {
 		workspaceDirs = []string{root}
 	}
 	targets := []treeWatchTarget{{
-		workspace: true, root: root, appRoot: s.root, generation: generation, revision: revision, loaded: loadedDirs(s.entries),
+		workspace: true, root: root, appRoot: s.root, generation: generation, revision: revision, loaded: loadedDirs(s.entries, ""), budget: s.deps.scanBudget,
 		dirs: slices.Clone(workspaceDirs), base: s.treeWatch.base, ready: s.treeWatch.base.ready,
 	}}
 	var symbolFiles map[string]string
@@ -169,7 +169,7 @@ func (s *State) treeWatchTick(fx flatte.Effects[State], _ time.Time) {
 			dirs = []string{f.path}
 		}
 		targets = append(targets, treeWatchTarget{
-			root: f.path, appRoot: s.root, folder: f, generation: generation, revision: revision, loaded: loadedDirs(f.entries),
+			root: f.path, appRoot: s.root, folder: f, generation: generation, revision: revision, loaded: loadedDirs(f.entries, f.path), budget: s.deps.scanBudget,
 			dirs: dirs, base: base, ready: base.ready,
 		})
 	}
@@ -206,43 +206,6 @@ func watchedSince(ctx context.Context, root string, entries workspace.Entry, sta
 		return treeWatchBase{}, err
 	}
 	return treeWatchBase{snapshot: workspace.WatchAfterScan(workspace.DirSnapshot{}, snapshot, started), dirs: dirs, set: true, ready: true}, nil
-}
-
-// loadedDirs is the ignored folders whose files were listed, outer first.
-func loadedDirs(e workspace.Entry) []string {
-	var out []string
-	for _, k := range e.Children {
-		if !k.Dir {
-			continue
-		}
-		if k.Ignored && !k.Pending {
-			out = append(out, k.Path)
-		}
-		out = append(out, loadedDirs(k)...)
-	}
-	return out
-}
-
-// relist lists the target's loaded ignored folders again, in root.
-func relist(target treeWatchTarget, root *workspace.Entry) {
-	for _, path := range target.loaded {
-		e := findEntry(root, path)
-		if e == nil || !e.Dir || !e.Pending {
-			continue
-		}
-		rel := path
-		if target.folder != nil {
-			rel = strings.TrimPrefix(path, target.root+"/")
-		}
-		kids, _, err := workspace.ScanDir(target.root, rel, 0)
-		if err != nil {
-			continue
-		}
-		if target.folder != nil {
-			prefixPaths(kids, target.root)
-		}
-		e.Children, e.Pending = kids, false
-	}
 }
 
 func watchDirs(root string, entries workspace.Entry) []string {
@@ -320,7 +283,7 @@ func checkTreeWatch(ctx context.Context, generation, revision uint64, targets []
 
 		result.base.snapshot = snapshot
 		started := time.Now()
-		tree, scanErr := workspace.ScanContext(ctx, target.root, 0)
+		tree, scanErr := workspace.ScanLoaded(ctx, target.root, target.budget, target.loaded)
 		if err := ctx.Err(); err != nil {
 			return treeWatchBatch{}, err
 		}
@@ -330,7 +293,6 @@ func checkTreeWatch(ctx context.Context, generation, revision uint64, targets []
 				prefixPaths(tree.Root.Children, target.root)
 				tree.Root.Path = target.root
 			}
-			relist(target, &tree.Root)
 			freshDirs := watchDirs(target.root, tree.Root)
 			fresh, err := workspace.WatchSnapshot(ctx, target.root, freshDirs, workspace.DirSnapshot{})
 			if err != nil {
@@ -388,8 +350,8 @@ func (s *State) applyTreeWatch(batch treeWatchBatch, err error, fx flatte.Effect
 				s.notice = ""
 			}
 			s.scanErr = nil
-			if result.refresh && (!reflect.DeepEqual(s.entries, result.tree.Root) || s.fileCount != result.tree.Count || s.truncated != result.tree.Truncated) {
-				s.entries, s.fileCount, s.truncated = result.tree.Root, result.tree.Count, result.tree.Truncated
+			if result.refresh && !reflect.DeepEqual(s.entries, result.tree.Root) {
+				s.entries = result.tree.Root
 				changed = true
 			}
 			continue
@@ -424,6 +386,7 @@ func (s *State) applyTreeWatch(batch treeWatchBatch, err error, fx flatte.Effect
 	if changed {
 		s.rebuildTree()
 		s.refreshQuickTree(fx)
+		s.syncFileIndex(fx)
 	}
 	if changed || len(batch.symbolChanges) > 0 {
 		s.syncProjectSymbolIndex(batch.symbolChanges, fx)

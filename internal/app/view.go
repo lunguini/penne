@@ -195,8 +195,8 @@ func (s *State) header(g bool) layout.Node {
 		info = "Scanning…"
 	case s.scanErr != nil:
 		info = "Scan failed"
-	case s.truncated:
-		info = fmt.Sprintf("%d+ files (not all shown)", s.fileCount)
+	default:
+		info = s.index.status()
 	}
 	base := layout.NodeBase{H: layout.Fixed(1), PadLeft: 1, PadRight: 1}
 	var lead []layout.Node
