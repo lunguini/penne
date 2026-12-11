@@ -118,6 +118,7 @@ func (s *State) releaseMouseHolds(m flatte.MouseEvent, fx flatte.Effects[State])
 		s.terminalMouse(m, s.termMouse)
 	}
 	s.codeDrag.release()
+	s.releaseGlass(fx)
 	s.endColumnDrag()
 	s.barDrag, s.barXDrag, s.termBarDrag, s.termMouse = false, false, false, flatte.MouseNone
 	if s.tabDrag.hold.release() {
@@ -152,6 +153,8 @@ func (s *State) mouseMotion(m flatte.MouseEvent, fx flatte.Effects[State]) {
 		s.termBarTo(m)
 	case s.sizeDrag.hold.held:
 		s.dragSplit(m)
+	case s.settings.glassDrag.held:
+		s.dragGlass(m)
 	case s.railDrag.hold.held:
 		s.dragRailButton(m)
 	case s.tabDrag.hold.held:

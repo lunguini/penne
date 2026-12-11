@@ -57,9 +57,9 @@ func TestSettingsInAnotherPaneTakeThePress(t *testing.T) {
 	if s.pane == settingsPane || s.settingsShown() {
 		t.Fatal("a press in the file's text did not make its pane active")
 	}
-	clickID(t, d, setPrefix+keyTranslucent)
-	if s.pane != settingsPane || !s.settingsShown() || !s.settings.cfg.Appearance.Translucent || s.focused() != PaneEditor {
-		t.Fatalf("the switch's press: pane %d (want %d), on %v, focus %v", s.pane, settingsPane, s.settings.cfg.Appearance.Translucent, s.focused())
+	clickID(t, d, setPrefix+keyTranslucency)
+	if s.pane != settingsPane || !s.settingsShown() || s.settings.cfg.Appearance.Translucency == "" || s.focused() != PaneEditor {
+		t.Fatalf("the slider's press: pane %d (want %d), level %q, focus %v", s.pane, settingsPane, s.settings.cfg.Appearance.Translucency, s.focused())
 	}
 	clickID(t, d, setGroupPrefix+"files")
 	if s.settings.shownGroup() != "files" {

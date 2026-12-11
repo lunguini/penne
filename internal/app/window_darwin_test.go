@@ -6,6 +6,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"image"
+	"image/color"
+	"image/draw"
 	"image/png"
 	"os"
 	"path/filepath"
@@ -22,6 +24,7 @@ import (
 
 	"github.com/lunguini/penne/internal/agent"
 	"github.com/lunguini/penne/internal/buffer"
+	"github.com/lunguini/penne/internal/config"
 	"github.com/lunguini/penne/internal/diff"
 	"github.com/lunguini/penne/internal/editor"
 	"github.com/lunguini/penne/internal/extension"
@@ -364,6 +367,13 @@ func TestDesignReviewSnapshots(t *testing.T) {
 		{"settings-appearance", func(t *testing.T) *State {
 			s := testScannedState(t, copyFixture(t), "README.md")
 			s.openTab(settingsTab, true, flatte.Effects[State]{})
+			s.focus.Select(int(PaneEditor))
+			return s
+		}},
+		{"settings-glass", func(t *testing.T) *State { // Translucency at Strong, over a worst-case desktop (glassDesktop)
+			s := testScannedState(t, copyFixture(t), "README.md")
+			s.openTab(settingsTab, true, flatte.Effects[State]{})
+			s.settings.cfg.Appearance.Translucency = config.TranslucencyStrong
 			s.focus.Select(int(PaneEditor))
 			return s
 		}},
@@ -977,6 +987,9 @@ func TestDesignReviewSnapshots(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
+				if strings.HasSuffix(surface.name, "-glass") {
+					img = glassDesktop(img)
+				}
 				f, err := os.Create(filepath.Join(dir, surface.name+"-"+theme+".png"))
 				if err != nil {
 					t.Fatal(err)
@@ -1105,4 +1118,21 @@ func crumbsSnapshot(menu bool) func(t *testing.T) *State {
 		}
 		return s
 	}
+}
+
+// glassDesktop is a translucent window's snapshot over a worst-case desktop
+// (black, white and grey bands, and a saturated one), as the blur would show
+// it if it passed the desktop through unchanged: the real material's tint
+// only helps, and no real wallpaper is drawn here.
+func glassDesktop(img image.Image) image.Image {
+	b := img.Bounds()
+	out := image.NewRGBA(b)
+	bands := []color.RGBA{{0, 0, 0, 0xff}, {0xff, 0xff, 0xff, 0xff}, {0x80, 0x80, 0x80, 0xff}, {0xe0, 0x40, 0x20, 0xff}}
+	for y := b.Min.Y; y < b.Max.Y; y++ {
+		for x := b.Min.X; x < b.Max.X; x++ {
+			out.Set(x, y, bands[((x+y)/160)%len(bands)])
+		}
+	}
+	draw.Draw(out, b, img, b.Min, draw.Over)
+	return out
 }

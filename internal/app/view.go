@@ -147,7 +147,7 @@ func (s *State) frameWith(kids []layout.Node, ctx flatte.RenderContext, g bool, 
 	case s.railDrag.hold.moved:
 		pointer = flatte.PointerShapeGrabbing
 	}
-	return flatte.Frame{Root: root, Title: s.title(), Translucent: s.settings.cfg.Appearance.Translucent, Theme: s.settings.frameTheme(g),
+	return flatte.Frame{Root: root, Title: s.title(), Translucency: glassAmount(s.settings.cfg.Appearance), Theme: s.settings.frameTheme(g),
 		Appearance: s.settings.frameAppearance(), CursorStyle: s.frameCursorStyle(), Pointer: pointer}
 }
 
@@ -729,7 +729,7 @@ func (s *State) underTabs() layout.Box {
 // scheme was made for.
 func (s *State) paneFill() layout.Fill {
 	a := s.settings.shownAppearance()
-	if _, themed := s.settings.baseTheme(a); themed && !a.Translucent {
+	if _, themed := s.settings.baseTheme(a); themed && glassAmount(a) == 0 {
 		return layout.FillContent
 	}
 	return layout.FillShade

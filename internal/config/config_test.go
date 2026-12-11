@@ -109,3 +109,22 @@ func TestFormatsOnSaveByLanguageThenSetting(t *testing.T) {
 		t.Fatal("a language can be on alone")
 	}
 }
+
+// TestTranslucencyLevel: the chosen level, as written or in any case; the
+// old switch reads as the strongest only while no level is chosen.
+func TestTranslucencyLevel(t *testing.T) {
+	for _, tc := range []struct {
+		a    Appearance
+		want string
+	}{
+		{Appearance{}, ""},
+		{Appearance{Translucent: true}, TranslucencyStrong},
+		{Appearance{Translucency: TranslucencySubtle}, TranslucencySubtle},
+		{Appearance{Translucency: " Medium "}, TranslucencyMedium},
+		{Appearance{Translucent: true, Translucency: TranslucencyFaint}, TranslucencyFaint},
+	} {
+		if got := tc.a.TranslucencyLevel(); got != tc.want {
+			t.Errorf("%+v: %q, want %q", tc.a, got, tc.want)
+		}
+	}
+}

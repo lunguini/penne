@@ -9,6 +9,7 @@ import (
 	"github.com/lunguini/flatte"
 	"github.com/lunguini/flatte/flatest"
 
+	"github.com/lunguini/penne/internal/config"
 	"github.com/lunguini/penne/internal/lsp/lsptest"
 )
 
@@ -247,10 +248,10 @@ func TestSharedSettingsReachEveryWindowAtOnce(t *testing.T) {
 
 	// Changed in one window: the other takes it as the write lands, not on
 	// the next look.
-	second.s.settings.cfg.Appearance.Translucent = true
+	second.s.settings.cfg.Appearance.Translucency = config.TranslucencyMedium
 	second.s.saveSettings(second.fx)
 	d.Settle()
-	if !first.s.settings.cfg.Appearance.Translucent || first.s.settings.cfg.Editor.TabWidth != 3 {
+	if first.s.settings.cfg.Appearance.Translucency != config.TranslucencyMedium || first.s.settings.cfg.Editor.TabWidth != 3 {
 		t.Fatalf("the first window has %+v", first.s.settings.cfg.Appearance)
 	}
 }

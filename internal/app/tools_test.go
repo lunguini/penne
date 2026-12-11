@@ -7,6 +7,8 @@ import (
 	"github.com/lunguini/flatte"
 	"github.com/lunguini/flatte/flatui/layout"
 	"github.com/lunguini/flatte/theme"
+
+	"github.com/lunguini/penne/internal/config"
 )
 
 func TestToolBarTogglesPanes(t *testing.T) {
@@ -90,7 +92,7 @@ func TestViewsShareOneSurface(t *testing.T) {
 		t.Errorf("editor: %+v", surface.Box)
 	}
 	// The caret's line stands out from a translucent dark editor.
-	s.settings.cfg.Appearance.Translucent = true
+	s.settings.cfg.Appearance.Translucency = config.TranslucencyStrong
 	if theme.Contrast(s.currentLine(p).(color.NRGBA), p.Chrome) <= theme.Contrast(p.CurrentLine, p.Chrome) {
 		t.Error("the current line is no lighter on a translucent editor")
 	}

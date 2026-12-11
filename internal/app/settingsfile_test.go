@@ -12,15 +12,11 @@ import (
 	"github.com/lunguini/penne/internal/config"
 )
 
-// toggleTranslucent opens Settings and flips Appearance's first switch.
+// toggleTranslucent opens Settings and sets Translucency to Strong.
 func toggleTranslucent(t *testing.T, d *flatest.Driver[State]) {
 	t.Helper()
-	if !d.State().settingsShown() {
-		d.Send(cmdKey(','))
-		d.Resize(120, 50)
-	}
-	nth(t, d, "[○ ]", 0)
-	d.Settle()
+	openAppearance(t, d)
+	pressGlassAt(t, d, 1)
 }
 
 // A setting changed in Penne lands on the file as it is now: what was
@@ -36,10 +32,10 @@ func TestSettingChangeKeepsTheFileEditedMeanwhile(t *testing.T) {
 	writeSettings(t, path, `{"editor": {"tabWidth": 8, "softWrap": true}, "agents": {"command": "codex"}}`)
 	toggleTranslucent(t, d)
 	c, err := loadSettingsForTest(path)
-	if err != nil || !c.Appearance.Translucent || c.Editor.TabWidth != 8 || !c.Editor.SoftWrap || c.Agents.Command != "codex" {
+	if err != nil || c.Appearance.Translucency != config.TranslucencyStrong || c.Editor.TabWidth != 8 || !c.Editor.SoftWrap || c.Agents.Command != "codex" {
 		t.Fatalf("file %s (%v)", readFile(t, "", path), err)
 	}
-	if got := d.State().settings.cfg; got.Agents.Command != "codex" || !got.Appearance.Translucent {
+	if got := d.State().settings.cfg; got.Agents.Command != "codex" || got.Appearance.Translucency != config.TranslucencyStrong {
 		t.Fatalf("Penne's settings %+v", got)
 	}
 }
@@ -75,7 +71,7 @@ func TestSettingsPathIsResolvedOnce(t *testing.T) {
 	if got := calls.Load(); got != 1 {
 		t.Fatalf("settings path resolved %d times after save, want 1", got)
 	}
-	if c, err := loadSettingsForTest(path); err != nil || !c.Appearance.Translucent {
+	if c, err := loadSettingsForTest(path); err != nil || c.Appearance.Translucency != config.TranslucencyStrong {
 		t.Fatalf("save missed the resolved path: %+v", c.Appearance)
 	}
 }
@@ -94,7 +90,7 @@ func TestSettingsFileWithCommentsKeepsThemWhenSaved(t *testing.T) {
 		t.Fatalf("not loaded: %+v %q", s.settings.cfg.Editor, s.settings.fileErr)
 	}
 	toggleTranslucent(t, d)
-	want := "{\n\t// wide tabs\n\t\"editor\": {\"tabWidth\": 8}, // mine\n\t\"future\": {\"key\": [1, 2]},\n\t\"appearance\": {\n\t\t\"translucent\": true\n\t},\n}\n"
+	want := "{\n\t// wide tabs\n\t\"editor\": {\"tabWidth\": 8}, // mine\n\t\"future\": {\"key\": [1, 2]},\n\t\"appearance\": {\n\t\t\"translucency\": \"strong\"\n\t},\n}\n"
 	if got := readFile(t, "", path); got != want {
 		t.Fatalf("file:\n%s\nwant:\n%s", got, want)
 	}
@@ -106,7 +102,7 @@ func TestSettingsFileWithCommentsKeepsThemWhenSaved(t *testing.T) {
 	if got := readFile(t, "", path); got != src {
 		t.Fatalf("after the reset:\n%s", got)
 	}
-	if s.settings.cfg.Appearance.Translucent {
+	if s.settings.cfg.Appearance.Translucency != "" {
 		t.Fatal("still translucent")
 	}
 }
@@ -128,18 +124,18 @@ func TestUnparsableSettingsFileIsNotWrittenOver(t *testing.T) {
 	if got := readFile(t, "", path); got != bad {
 		t.Fatalf("written over:\n%s", got)
 	}
-	if !s.settings.cfg.Appearance.Translucent || !strings.Contains(s.notice, "error") || !strings.Contains(s.notice, "settings.json") {
-		t.Fatalf("translucent %v notice %q", s.settings.cfg.Appearance.Translucent, s.notice)
+	if s.settings.cfg.Appearance.Translucency != config.TranslucencyStrong || !strings.Contains(s.notice, "error") || !strings.Contains(s.notice, "settings.json") {
+		t.Fatalf("translucency %q notice %q", s.settings.cfg.Appearance.Translucency, s.notice)
 	}
 	writeSettings(t, path, `{"editor": {"tabWidth": 8}}`)
 	tick(d)
-	if c := s.settings.cfg; c.Editor.TabWidth != 8 || !c.Appearance.Translucent || s.settings.fileErr != "" {
+	if c := s.settings.cfg; c.Editor.TabWidth != 8 || c.Appearance.Translucency != config.TranslucencyStrong || s.settings.fileErr != "" {
 		t.Fatalf("fixed file: %+v (error %q)", c, s.settings.fileErr)
 	}
 	clickText(t, d, "Compact", treeCols, 0, flatte.MouseLeft, 1) // the next change saves both
 	d.Settle()
 	c, err := loadSettingsForTest(path)
-	if err != nil || c.Editor.TabWidth != 8 || !c.Appearance.Translucent || c.Appearance.Density != config.DensityCompact {
+	if err != nil || c.Editor.TabWidth != 8 || c.Appearance.Translucency != config.TranslucencyStrong || c.Appearance.Density != config.DensityCompact {
 		t.Fatalf("file %s (%v)", readFile(t, "", path), err)
 	}
 }

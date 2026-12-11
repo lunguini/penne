@@ -148,7 +148,7 @@ func TestInterfaceFontPickerKeyboardAndMouse(t *testing.T) {
 	}
 	// A press outside closes it, also unchanged.
 	nth(t, d, "System ▾", 0)
-	nth(t, d, "Translucent sidebars", 0)
+	nth(t, d, "Translucency", 0)
 	if s.activeOverlay() != overlayNone || s.settings.cfg.Appearance.Font != "" {
 		t.Fatalf("press outside: overlay %v font %q", s.activeOverlay(), s.settings.cfg.Appearance.Font)
 	}

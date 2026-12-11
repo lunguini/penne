@@ -6,6 +6,7 @@ package config
 import (
 	"os"
 	"path/filepath"
+	"strings"
 
 	"github.com/lunguini/penne/internal/workspace"
 )
@@ -88,8 +89,12 @@ type Keymap struct {
 
 // Appearance is how the window looks.
 type Appearance struct {
-	// Translucent: the sidebars and header show what is behind the window,
-	// blurred (macOS).
+	// Translucency is how much of what is behind the window the sidebars
+	// and header show, blurred (macOS): TranslucencyFaint, Subtle, Medium
+	// or Strong, or "" (opaque; unknown values read as it).
+	Translucency string `json:"translucency,omitempty"`
+	// Translucent is the old switch, read as TranslucencyStrong when
+	// Translucency is unset; Penne writes Translucency instead.
 	Translucent bool `json:"translucent,omitempty"`
 	// Density is the spacing and component sizes: DensityCompact,
 	// DensityComfortable, or "" (regular; unknown values read as it).
@@ -148,12 +153,25 @@ func (a Appearance) CodePoints() float64 {
 
 func fontPoints(pt float64) float64 { return min(max(pt, MinFontSize), MaxFontSize) }
 
+// TranslucencyLevel is the chosen Translucency (lower case, trimmed), or
+// TranslucencyStrong for a file with only the old Translucent switch on.
+func (a Appearance) TranslucencyLevel() string {
+	if v := strings.ToLower(strings.TrimSpace(a.Translucency)); v != "" || !a.Translucent {
+		return v
+	}
+	return TranslucencyStrong
+}
+
 // Appearance values.
 const (
 	DensityCompact     = "compact"
 	DensityComfortable = "comfortable"
 	TextSmall          = "small"
 	TextLarge          = "large"
+	TranslucencyFaint  = "faint"
+	TranslucencySubtle = "subtle"
+	TranslucencyMedium = "medium"
+	TranslucencyStrong = "strong"
 )
 
 // Editor is how the editor behaves.

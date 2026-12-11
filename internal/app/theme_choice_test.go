@@ -121,7 +121,7 @@ func TestThemedPanesOnTheSchemesContent(t *testing.T) {
 	if b := s.railButton("x", layout.IconGear, "", true).(layout.Row); b.Box.Fill != layout.FillContent {
 		t.Errorf("rail button %+v", b.Box)
 	}
-	s.settings.cfg.Appearance.Translucent = true
+	s.settings.cfg.Appearance.Translucency = config.TranslucencyFaint
 	if s.paneFill() != layout.FillShade {
 		t.Fatal("a translucent window lost the shade")
 	}

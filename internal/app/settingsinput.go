@@ -26,6 +26,9 @@ func (s *State) settingsClick(m flatte.MouseEvent, fx flatte.Effects[State]) boo
 		st.choiceOpen = ""
 	}
 	if m.Button == flatte.MouseLeft && m.Action == flatte.MousePress {
+		if m.Target != setPrefix+keyTranslucency {
+			st.slider = "" // a press elsewhere takes the keyboard from the slider
+		}
 		// The commands' tree: a menu's row folds it, a command's records.
 		if st.treeBuilt {
 			rows := st.shortcuts.VisibleRows()
@@ -138,6 +141,9 @@ func (s *State) valueSettingClick(key, option string, m flatte.MouseEvent, fx fl
 		return true
 	}
 	switch key {
+	case keyTranslucency:
+		s.pressGlass(m) // saved on the release
+		return false
 	case keyTextSize + smallerSuffix, keyTextSize + largerSuffix, keyCodeSize + smallerSuffix, keyCodeSize + largerSuffix:
 		if st.field != "" {
 			s.commitField(fx)
@@ -318,6 +324,9 @@ func (s *State) settingsKey(k flatte.KeyEvent, fx flatte.Effects[State]) bool {
 				return false
 			}
 		}
+	}
+	if s.glassKey(k, fx) {
+		return true
 	}
 	if st.field == "" && st.query.Value == "" && st.shownGroup() == "keyboard" && k.Mod == 0 && s.activeOverlay() == overlayNone {
 		s.ensureShortcutTree()

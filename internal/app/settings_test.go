@@ -171,24 +171,6 @@ func TestSettingsPageScrolls(t *testing.T) {
 	}
 }
 
-func TestTranslucentSidebarsSwitchLive(t *testing.T) {
-	t.Parallel()
-	path := freshSettings(t)
-	d, _ := editing(t, "long.txt", settingsAt(path))
-	if d.Frame().Translucent {
-		t.Fatal("translucent by default")
-	}
-	d.Send(cmdKey(','))
-	d.Resize(120, 50)
-	nth(t, d, "[○ ]", 0) // Appearance comes first
-	if c, err := loadSettingsForTest(path); err != nil || !c.Appearance.Translucent {
-		t.Fatalf("saved %+v %v", c, err)
-	}
-	if !d.Frame().Translucent {
-		t.Fatal("the next frame is not translucent")
-	}
-}
-
 // TestEscapeOnPagesGoesBackToTheFiles: pages have no buffer; Escape there
 // (it crashed on Settings) hands focus to the files.
 func TestEscapeOnPagesGoesBackToTheFiles(t *testing.T) {
@@ -233,7 +215,7 @@ func TestSettingsGroupsListOnTheLeft(t *testing.T) {
 	d.Resize(140, 50)
 	d.Settle()
 	frame := frameText(d.Frame())
-	for _, want := range []string{"Appearance", "Editor", "Languages", "Agents", "Translucent sidebars"} {
+	for _, want := range []string{"Appearance", "Editor", "Languages", "Agents", "Translucency"} {
 		if !strings.Contains(frame, want) {
 			t.Fatalf("frame lacks %q:\n%s", want, frame)
 		}
@@ -272,7 +254,7 @@ func TestSettingsSearchFindsAcrossGroups(t *testing.T) {
 			t.Fatalf("search lacks %q:\n%s", want, frame)
 		}
 	}
-	if strings.Contains(frame, "Worktree per session") || strings.Contains(frame, "Translucent sidebars") {
+	if strings.Contains(frame, "Worktree per session") || strings.Contains(frame, "Translucency") {
 		t.Fatalf("search shows settings that do not match:\n%s", frame)
 	}
 	typeText(d, " zzz")

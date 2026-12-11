@@ -56,7 +56,7 @@ var settingsGroups = []settingsGroup{
 
 // Setting keys.
 const (
-	keyTranslucent       = "appearance.translucent"
+	keyTranslucency      = "appearance.translucency"
 	keyDensity           = "appearance.density"
 	keyTheme             = "appearance.theme"
 	keyTextSize          = "appearance.textSize"
@@ -103,15 +103,21 @@ type settingsState struct {
 	size, codeSize, font, codeFont flatui.TextField
 	field                          string
 	choiceOpen                     string
-	choiceIndex                    int
-	scroll                         glide // where the page is scrolled
-	fonts                          fontList
-	fontPick                       fontPicker
-	group                          string           // the group shown ("": the first)
-	query, addExt                  flatui.TextField // the search, and the extension to add
-	termFont, termSize             flatui.TextField // the terminal's family and size
-	hideAdd                        flatui.TextField // a Files pattern to hide
-	defs                           []settingDef     // the settings as last drawn
+	// slider is the setting whose slider has the keyboard ("": none);
+	// glassDrag holds the Translucency slider while it is pressed, over
+	// glassRect.
+	slider             string
+	glassDrag          pointerHold
+	glassRect          layout.Rect
+	choiceIndex        int
+	scroll             glide // where the page is scrolled
+	fonts              fontList
+	fontPick           fontPicker
+	group              string           // the group shown ("": the first)
+	query, addExt      flatui.TextField // the search, and the extension to add
+	termFont, termSize flatui.TextField // the terminal's family and size
+	hideAdd            flatui.TextField // a Files pattern to hide
+	defs               []settingDef     // the settings as last drawn
 	// keys is every command's chords of one stroke as the keymap has them,
 	// and bindings its chords and sequences, both made by resolveKeys
 	// alone. terminalKeys are extra terminal-only fallbacks, not part of
@@ -439,8 +445,6 @@ func (s *State) flipSetting(key string) bool {
 // switch).
 func switchField(c *config.Settings, key string) *bool {
 	switch key {
-	case keyTranslucent:
-		return &c.Appearance.Translucent
 	case keySpacesForTab:
 		return &c.Editor.SpacesForTab
 	case keyStepScroll:
@@ -578,8 +582,8 @@ func (s *State) settingDefinitions() []settingDef {
 		{key: keyTheme, group: "appearance", section: "Window", name: "Theme", about: "The colors of the whole window: Flatte's own, or a well-known scheme, each in light and dark.",
 			control: func() layout.Node { return st.themeChoice.Layout(setPrefix+keyTheme, st.themeChoice.IsOpen()) },
 			changed: a.Theme != "", reset: func() { a.Theme = ""; s.syncThemeChoice() }},
-		{key: keyTranslucent, group: "appearance", section: "Window", name: "Translucent sidebars", about: "The files and agents panes and the header show what is behind the window, blurred (macOS window).",
-			control: func() layout.Node { return toggle(keyTranslucent, a.Translucent) }, changed: a.Translucent, reset: func() { a.Translucent = false }},
+		{key: keyTranslucency, group: "appearance", section: "Window", name: "Translucency", about: "How much of what is behind the window the files and agents panes and the header show, blurred: Off, or Faint to Strong; text stays readable at every level (macOS window).", also: "translucent transparency transparent blur glass sidebars",
+			control: s.glassSlider, changed: glassStop(*a) != 0, reset: func() { a.Translucency, a.Translucent = "", false }},
 		{key: keyDensity, group: "appearance", section: "Window", name: "Density", about: "How much room the panes, rows and controls take (window).",
 			control: func() layout.Node { return s.choiceOf(keyDensity) }, changed: a.Density != "", reset: func() { a.Density = "" }},
 		{key: keyFont, group: "appearance", section: "Text", name: "Interface font", about: "A font family installed on this Mac. Empty: the system font.",
