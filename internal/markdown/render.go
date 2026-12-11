@@ -3,11 +3,13 @@ package markdown
 import (
 	"image"
 	"image/color"
+	"image/draw"
 	"math"
 	"strconv"
 	"strings"
 
 	"github.com/charmbracelet/x/ansi"
+	xdraw "golang.org/x/image/draw"
 
 	"github.com/lunguini/flatte/flatui/layout"
 	"github.com/lunguini/flatte/theme"
@@ -634,6 +636,46 @@ func pictureSize(img image.Image, density float64) (w, h float64) {
 		w, h = w*maxImagePoints/h, maxImagePoints
 	}
 	return w, h
+}
+
+// pictureScale is the most pixels a point a picture is kept at: twice a
+// Retina screen's. macOS draws a picture at least twice the size it is
+// drawn from a cached reduction (measured: a 12-megapixel photo drawn at
+// 960×720 pixels costs 5.8 ms a frame kept at 1920 pixels wide or more,
+// 8.4 ms kept at 1440 or 960), so the extra pixels buy a faster frame.
+const pictureScale = 4
+
+// PreparePicture is img (density pixels a point) made ready to be drawn
+// every frame: scaled down once to pictureScale pixels a point of its
+// natural size (pictureSize), as an *image.RGBA from the origin, the form
+// a window copies without converting; and its density after. A
+// multi-megapixel photo is otherwise converted again (55 ms for 12
+// megapixels) each time it comes back into view. It
+// takes a while for a big picture: call it off the loop.
+func PreparePicture(img image.Image, density float64) (image.Image, float64) {
+	if density <= 0 {
+		density = 1
+	}
+	if img == nil {
+		return nil, density
+	}
+	b := img.Bounds()
+	if b.Dx() <= 0 || b.Dy() <= 0 {
+		return img, density
+	}
+	w, _ := pictureSize(img, density)
+	tw := min(b.Dx(), max(int(math.Ceil(w*pictureScale)), 1))
+	if rgba, ok := img.(*image.RGBA); ok && tw == b.Dx() && rgba.Rect.Min == (image.Point{}) {
+		return img, density
+	}
+	th := max(int(math.Round(float64(b.Dy())*float64(tw)/float64(b.Dx()))), 1)
+	out := image.NewRGBA(image.Rect(0, 0, tw, th))
+	if tw == b.Dx() {
+		draw.Draw(out, out.Rect, img, b.Min, draw.Src)
+		return out, density
+	}
+	xdraw.CatmullRom.Scale(out, out.Rect, img, b, xdraw.Src, nil)
+	return out, density * float64(tw) / float64(b.Dx())
 }
 
 // Picture is a loaded picture in a window at its own size (pictureSize,

@@ -28,14 +28,14 @@ func TestRenderDiagram(t *testing.T) {
 		t.Errorf("the diagram's ground is not clear: alpha %d", a)
 	}
 	_, err = renderDiagram("flowchart TD\n  A -->\n", ink)
-	if m := diagramOf(nil, err); m.errLine != 2 || m.err == "" || !m.done {
+	if m := diagramOf(shownPicture{}, err); m.errLine != 2 || m.err == "" || !m.done {
 		t.Errorf("parse error = %+v (%v)", m, err)
 	}
 	_, err = renderDiagram("flowchart LR\n"+strings.Repeat("  A --> B\n", maxDiagramBytes/10), ink)
 	if !errors.Is(err, errDiagramTooLarge) {
 		t.Errorf("an oversized source rendered: %v", err)
 	}
-	if m := diagramOf(nil, err); m.err != errDiagramTooLarge.Error() || m.errLine != 0 {
+	if m := diagramOf(shownPicture{}, err); m.err != errDiagramTooLarge.Error() || m.errLine != 0 {
 		t.Errorf("too large = %+v", m)
 	}
 	if diagramInkOf(lightPalette()) == ink {
@@ -218,7 +218,7 @@ func TestMarkdownMermaidFollowsEdits(t *testing.T) {
 		t.Fatalf("the edited source did not render: %+v", m)
 	}
 	delete(s.diagrams, k) // dropped before its render folds
-	s.foldDiagram(k, nil, nil)
+	s.foldDiagram(k, shownPicture{}, nil)
 	if s.diagrams[k] != nil {
 		t.Error("a render folded into a dropped diagram")
 	}

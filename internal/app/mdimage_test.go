@@ -113,7 +113,7 @@ func TestMarkdownPictureUnderItsLine(t *testing.T) {
 		t.Fatalf("keyed by the Markdown file: %+v", m)
 	}
 	v := s.paneView(s.pane)
-	if v.picture(2) == nil {
+	if _, ok := v.picture(2); !ok {
 		t.Fatalf("picture not loaded: %+v", s.mdImages)
 	}
 	frame := shown(d)

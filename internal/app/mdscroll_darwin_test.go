@@ -1,8 +1,12 @@
 package app
 
 import (
+	"image"
+	"image/jpeg"
 	"maps"
+	"math/rand/v2"
 	"os"
+	"path/filepath"
 	"runtime/pprof"
 	"testing"
 	"time"
@@ -133,4 +137,82 @@ func TestScrollFrameMarkdown(t *testing.T) {
 			st.handle.pct(0.5), st.view.pct(0.5), st.scene.pct(0.5))
 	}
 	t.Logf("live/source p50: %.2f×", float64(p50[0])/float64(p50[1]))
+}
+
+// bigPhoto writes a 12-megapixel JPEG of noise (about 10 MB) and
+// returns its path.
+func bigPhoto(t testing.TB) string {
+	t.Helper()
+	img := image.NewRGBA(image.Rect(0, 0, 4000, 3000))
+	r := rand.New(rand.NewPCG(1, 2))
+	for i := range img.Pix {
+		img.Pix[i] = byte(r.Uint32())
+		if i%4 == 3 {
+			img.Pix[i] = 0xff
+		}
+	}
+	path := filepath.Join(t.TempDir(), "photo.jpg")
+	f, err := os.Create(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	if err := jpeg.Encode(f, img, &jpeg.Options{Quality: 90}); err != nil {
+		t.Fatal(err)
+	}
+	return path
+}
+
+// TestPictureDrawCost times what a big picture costs a window's frame,
+// drawn for real: a 12-megapixel JPEG as decoded and as PreparePicture
+// keeps it, steady in view and coming into view (its first frame converts
+// it). Run when asked:
+// PENNE_LATENCY=1 go test ./internal/app -run PictureDrawCost -v
+func TestPictureDrawCost(t *testing.T) {
+	if os.Getenv("PENNE_LATENCY") == "" {
+		t.Skip("set PENNE_LATENCY=1 to run the picture timing")
+	}
+	decoded, err := readImage(bigPhoto(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	prepared := showPicture(decoded, 1)
+	var shown image.Image
+	app := flatte.App[int]{State: new(int),
+		View: func(*int, flatte.RenderContext) flatte.Frame {
+			if shown == nil {
+				return flatte.Frame{Root: layout.Label{Text: "x"}}
+			}
+			return flatte.Frame{Root: layout.Image{NodeBase: layout.NodeBase{W: layout.Points(480), H: layout.Points(360)}, Source: shown, Fit: layout.ImageContain}}
+		},
+	}
+	opts := WindowOptions()
+	opts.Width, opts.Height = 100, 32
+	frame := func(img image.Image) time.Duration {
+		shown = img
+		t0 := time.Now()
+		if _, err := window.Snapshot(app, opts, 2); err != nil {
+			t.Fatal(err)
+		}
+		return time.Since(t0)
+	}
+	var none latencies
+	for range 10 {
+		none = append(none, frame(nil))
+	}
+	for _, c := range []struct {
+		name string
+		img  image.Image
+	}{{"decoded", decoded}, {"prepared", prepared.img}} {
+		frame(c.img)
+		var steady, entering latencies
+		for range 10 {
+			steady = append(steady, frame(c.img))
+		}
+		for range 10 {
+			frame(nil) // out of view: the window lets it go
+			entering = append(entering, frame(c.img))
+		}
+		t.Logf("%s %v: in view +%v a frame, coming into view +%v", c.name, c.img.Bounds().Size(), steady.pct(0.5)-none.pct(0.5), entering.pct(0.5)-none.pct(0.5))
+	}
 }

@@ -433,3 +433,42 @@ func TestPictureHeightMatchesItsLayout(t *testing.T) {
 		}
 	}
 }
+
+// A picture is prepared once to be drawn every frame: kept as an RGBA
+// from the origin at no more than pictureScale times its natural size in pixels, the
+// natural size the same, and one already so left as it is.
+func TestPreparePicture(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name    string
+		img     image.Image
+		density float64
+		wantW   int
+	}{
+		{"photo", image.NewYCbCr(image.Rect(0, 0, 4000, 3000), image.YCbCrSubsampleRatio420), 1, 1920}, // 360pt tall: 480×360pt
+		{"wide screenshot", image.NewNRGBA(image.Rect(0, 0, 4000, 300)), 1, 3040},                      // the widest line, 760pt
+		{"offset small", image.NewNRGBA(image.Rect(10, 10, 110, 60)), 1, 100},
+		{"diagram at 2x", image.NewRGBA(image.Rect(0, 0, 8000, 400)), 2, 3040},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			out, density := PreparePicture(tc.img, tc.density)
+			rgba, ok := out.(*image.RGBA)
+			if !ok || rgba.Rect.Min != (image.Point{}) || rgba.Rect.Dx() != tc.wantW {
+				t.Fatalf("prepared %T %v, want an RGBA %d wide from the origin", out, out.Bounds(), tc.wantW)
+			}
+			w0, h0 := pictureSize(tc.img, tc.density)
+			w1, h1 := pictureSize(out, density)
+			if math.Abs(w0-w1) > 0.5 || math.Abs(h0-h1) > 1 {
+				t.Errorf("natural size %v×%v became %v×%v", w0, h0, w1, h1)
+			}
+		})
+	}
+	small := image.NewRGBA(image.Rect(0, 0, 40, 20))
+	if out, density := PreparePicture(small, 1); out != small || density != 1 {
+		t.Errorf("a small RGBA was redone: %T at %v", out, density)
+	}
+	if out, _ := PreparePicture(nil, 1); out != nil {
+		t.Error("nil prepared to a picture")
+	}
+}

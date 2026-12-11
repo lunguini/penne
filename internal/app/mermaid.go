@@ -32,7 +32,7 @@ import (
 // mdDiagram is a diagram: rendering, rendered (img), or failed (err, and
 // errLine, the line of the source it names; 0 for none).
 type mdDiagram struct {
-	img     image.Image
+	shownPicture
 	err     string
 	errLine int
 	done    bool
@@ -153,21 +153,21 @@ func (s *State) syncDiagrams(v paneView, ink diagramInk, keep map[diagramKey]boo
 			s.diagrams = map[diagramKey]*mdDiagram{}
 		}
 		if eager {
-			s.diagrams[key] = diagramOf(renderDiagram(key.src, key.ink))
+			s.diagrams[key] = diagramOf(drawDiagram(key))
 			continue
 		}
 		s.diagrams[key] = &mdDiagram{}
-		flatte.Go(fx, "markdown.diagram", func(context.Context) (image.Image, error) {
-			return renderDiagram(key.src, key.ink)
-		}, func(s *State, img image.Image, err error) { s.foldDiagram(key, img, err) })
+		flatte.Go(fx, "markdown.diagram", func(context.Context) (shownPicture, error) {
+			return drawDiagram(key)
+		}, func(s *State, p shownPicture, err error) { s.foldDiagram(key, p, err) })
 	}
 }
 
 // foldDiagram takes a finished render while some fence still shows its
 // source (syncMarkdown drops the others).
-func (s *State) foldDiagram(key diagramKey, img image.Image, err error) {
+func (s *State) foldDiagram(key diagramKey, p shownPicture, err error) {
 	if s.diagrams[key] != nil {
-		s.diagrams[key] = diagramOf(img, err)
+		s.diagrams[key] = diagramOf(p, err)
 		s.syncCollapsed()
 	}
 }
@@ -211,7 +211,7 @@ func (v paneView) collapseDrawn() {
 // failed.
 func (v paneView) drawn(src string) *mdDiagram {
 	m := v.state.diagrams[diagramKey{src: src, ink: v.state.diagramInk()}]
-	if m == nil || m.img == nil || m.img.Bounds().Dx() <= 0 || m.img.Bounds().Dy() <= 0 {
+	if m == nil || !m.ok() {
 		return nil
 	}
 	return m
@@ -223,8 +223,10 @@ func (v paneView) drawn(src string) *mdDiagram {
 // its own) its opening line.
 func (v paneView) drawnAnchor(from int) int {
 	if from > 0 {
-		if l := v.line(from - 1); l.Diagram.Source == "" && l.Table == nil && v.picture(from-1) == nil {
-			return from - 1
+		if l := v.line(from - 1); l.Diagram.Source == "" && l.Table == nil {
+			if _, pic := v.picture(from - 1); !pic {
+				return from - 1
+			}
 		}
 	}
 	return from
@@ -242,11 +244,20 @@ func (v paneView) collapsedAfter(i int) (editor.Fold, bool) {
 }
 
 // diagramOf is a finished render as an entry.
-func diagramOf(img image.Image, err error) *mdDiagram {
+func diagramOf(p shownPicture, err error) *mdDiagram {
 	if err != nil {
 		return failedDiagram(err)
 	}
-	return &mdDiagram{img: img, done: true}
+	return &mdDiagram{shownPicture: p, done: true}
+}
+
+// drawDiagram is key's diagram drawn and prepared to show (off the loop).
+func drawDiagram(key diagramKey) (shownPicture, error) {
+	img, err := renderDiagram(key.src, key.ink)
+	if err != nil {
+		return shownPicture{}, err
+	}
+	return showPicture(img, diagramDensity), nil
 }
 
 // editingDrawn reports whether the caret is in the block on lines [from,
@@ -283,7 +294,7 @@ const diagramAlt = "Mermaid diagram"
 // error line in its place.
 func (v paneView) diagramNode(i int, m *mdDiagram) layout.Node {
 	if m.img != nil {
-		return markdown.Picture(m.img, diagramAlt, diagramDensity)
+		return markdown.Picture(m.img, diagramAlt, m.density)
 	}
 	msg := "Mermaid: " + m.err
 	if m.errLine > 0 {
@@ -301,7 +312,7 @@ func (v paneView) errorLinePoints() int { return int(math.Round(v.state.line)) }
 // diagramRoom is the room diagram m takes under its line, in lines.
 func (v paneView) diagramRoom(m *mdDiagram) float64 {
 	if m.img != nil {
-		return markdown.PictureHeight(m.img, v.textPoints(), diagramDensity) / v.state.line
+		return markdown.PictureHeight(m.img, v.textPoints(), m.density) / v.state.line
 	}
 	return float64(v.errorLinePoints()) / v.state.line
 }

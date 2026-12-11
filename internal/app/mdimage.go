@@ -29,8 +29,27 @@ import (
 // mdImage is a picture a rendered file shows: loading, loaded (img),
 // or failed (nil once done).
 type mdImage struct {
-	img  image.Image
+	shownPicture
 	done bool
+}
+
+// shownPicture is a picture as a window draws it, prepared once
+// (markdown.PreparePicture): density is its pixels a point.
+type shownPicture struct {
+	img     image.Image
+	density float64
+}
+
+// showPicture prepares img, at density pixels a point, to be drawn every
+// frame (off the loop: a big photo takes a while).
+func showPicture(img image.Image, density float64) shownPicture {
+	img, density = markdown.PreparePicture(img, density)
+	return shownPicture{img, density}
+}
+
+// ok reports whether p has a picture to draw.
+func (p shownPicture) ok() bool {
+	return p.img != nil && p.img.Bounds().Dx() > 0 && p.img.Bounds().Dy() > 0
 }
 
 // syncMarkdownImages starts loading the pictures pics, each once: off
@@ -47,7 +66,7 @@ func (s *State) syncMarkdownImages(pics []pictureKey, fx flatte.Effects[State], 
 			if s.mdImages == nil {
 				s.mdImages = map[string]*mdImage{}
 			}
-			s.mdImages[key] = &mdImage{img: img, done: true}
+			s.mdImages[key] = &mdImage{shownPicture: showPicture(img, 1), done: true}
 			continue
 		}
 		if s.mdImages[key] != nil {
@@ -58,16 +77,24 @@ func (s *State) syncMarkdownImages(pics []pictureKey, fx flatte.Effects[State], 
 		}
 		s.mdImages[key] = &mdImage{}
 		imageKey, isRemote := key, remote
-		flatte.Go(fx, "markdown.image", func(ctx context.Context) (image.Image, error) {
+		fetch := s.deps.fetchMarkdownImage
+		flatte.Go(fx, "markdown.image", func(ctx context.Context) (shownPicture, error) {
+			var img image.Image
+			var err error
 			if isRemote {
-				return s.deps.fetchMarkdownImage(ctx, imageKey)
+				img, err = fetch(ctx, imageKey)
+			} else {
+				img, err = readImage(imageKey)
 			}
-			return readImage(imageKey)
-		}, func(s *State, img image.Image, err error) {
+			if err != nil {
+				return shownPicture{}, err
+			}
+			return showPicture(img, 1), nil
+		}, func(s *State, p shownPicture, err error) {
 			if m := s.mdImages[imageKey]; m != nil {
-				m.img, m.done = img, true
+				m.shownPicture, m.done = p, true
 				if err != nil {
-					m.img = nil
+					m.shownPicture = shownPicture{}
 				}
 			}
 		})
@@ -178,16 +205,16 @@ func pictureCaption(l livemd.Line) string {
 // picture is the loaded picture line i of v's live file shows under it in
 // a window; nil for a line that names none, while it loads, and after a
 // failure (its caption stays).
-func (v paneView) picture(i int) image.Image {
+func (v paneView) picture(i int) (shownPicture, bool) {
 	l := v.line(i)
 	if l.Src == "" || !v.live() {
-		return nil
+		return shownPicture{}, false
 	}
 	key, _, ok := v.state.markdownImageKey(v.file.path, l.Src)
-	if m := v.state.mdImages[key]; ok && m != nil && m.img != nil && m.img.Bounds().Dx() > 0 && m.img.Bounds().Dy() > 0 {
-		return m.img
+	if m := v.state.mdImages[key]; ok && m != nil && m.ok() {
+		return m.shownPicture, true
 	}
-	return nil
+	return shownPicture{}, false
 }
 
 // pictures is the pictures under the rows in view, by row (layout.Text's
@@ -202,11 +229,11 @@ func (v paneView) pictures() map[int]layout.Node {
 		if k+1 < len(rows) && rows[k+1] == line {
 			continue // the picture goes under the line's last row
 		}
-		if img := v.picture(line); img != nil {
+		if p, ok := v.picture(line); ok {
 			if out == nil {
 				out = map[int]layout.Node{}
 			}
-			out[k] = markdown.Picture(img, v.line(line).Alt, 1)
+			out[k] = markdown.Picture(p.img, v.line(line).Alt, p.density)
 		} else if m := v.diagram(line); m != nil {
 			if out == nil {
 				out = map[int]layout.Node{}
@@ -234,8 +261,8 @@ func (v paneView) pictureRoom(i int) float64 {
 	if v.state.line <= 0 {
 		return 0
 	}
-	if img := v.picture(i); img != nil {
-		return markdown.PictureHeight(img, v.textPoints(), 1) / v.state.line
+	if p, ok := v.picture(i); ok {
+		return markdown.PictureHeight(p.img, v.textPoints(), p.density) / v.state.line
 	}
 	if m := v.diagram(i); m != nil {
 		return v.diagramRoom(m)
@@ -249,7 +276,8 @@ func (v paneView) pictureRoom(i int) float64 {
 // hasBelow reports whether line i has a picture, a diagram or a table
 // under it.
 func (v paneView) hasBelow(i int) bool {
-	return v.picture(i) != nil || v.diagram(i) != nil || v.table(i) != nil
+	_, pic := v.picture(i)
+	return pic || v.diagram(i) != nil || v.table(i) != nil
 }
 
 // textPoints is the code view's text width in points, as last laid out:
