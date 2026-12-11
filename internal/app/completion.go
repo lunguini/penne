@@ -754,7 +754,7 @@ func (s *State) completionView(frameW int, g bool) []layout.Node {
 	for i := c.top; i < end; i++ {
 		rows = append(rows, s.completionRow(i))
 	}
-	panel := kit.Popover{ID: idCompletion, Anchor: idCompletionCaret, Width: layout.Fixed(width), Rows: rows}.Layout()
+	panel := kit.Popover{ID: idCompletion, Anchor: idCompletionCaret, Width: layout.Fixed(width), Rows: rows, Tight: true}.Layout() // an editor's list: more at once
 	out := []layout.Node{mark, panel}
 	if doc := s.completionPanelView(float64(v.body.X)+x, width, frameW, g); doc != nil {
 		out = append(out, doc)

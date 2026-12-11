@@ -642,29 +642,13 @@ func (s *State) diffSymbolsPanel(frameW int, g bool, _ *theme.Palette, dv *diffV
 		placeholder = "Filter key paths"
 	}
 	in.Placeholder, in.W = placeholder, layout.Grow(1)
-	field := layout.Row{NodeBase: layout.NodeBase{H: layout.Fixed(1), PadLeft: 1, PadRight: 1}, Align: layout.AlignCenter, Children: []layout.Node{in}}
-	if g {
-		field.NodeBase = layout.NodeBase{H: layout.ControlSize(), NoPadding: true}
-	}
-	var rows []layout.Node
+	var rows []kit.ListRow
 	end := min(q.top+diffSymbolRows, len(q.hits))
 	for i := q.top; i < end; i++ {
 		item := q.items[q.hits[i].Index]
-		style := subtle
-		if i == q.cursor {
-			style = body
-		}
-		rows = append(rows, layout.Row{
-			NodeBase: layout.NodeBase{ID: s.id(diffSymbolRowPrefix) + strconv.Itoa(i), H: layout.RowSize(), PadLeft: 1, PadRight: 1, Box: layout.Box{Selected: i == q.cursor, Interactive: true, Round: true}},
-			Children: []layout.Node{
-				layout.Label{NodeBase: layout.NodeBase{W: layout.Grow(1)}, Text: item.label, Style: style, Truncate: true},
-				layout.Label{Text: item.range_, Style: subtle},
-			},
-		})
+		rows = append(rows, kit.ListRow{ID: s.id(diffSymbolRowPrefix) + strconv.Itoa(i), Title: item.label, Selected: i == q.cursor, Active: true,
+			Trailing: []layout.Node{layout.Label{Text: item.range_, Style: layout.TextStyle{Role: layout.TextMeta}}}})
 	}
-	if len(q.hits) == 0 {
-		rows = append(rows, layout.Label{NodeBase: layout.NodeBase{H: layout.RowSize(), PadLeft: 1}, Text: "No matching symbols", Style: subtle})
-	}
-	children := []layout.Node{field, &layout.Spacer{NodeBase: layout.NodeBase{H: layout.Points(4)}}, layout.Col{Children: rows}}
-	return kit.Popover{ID: s.id(idDiffSymbolsPanel), Anchor: s.id(idDiffSymbols), Width: pickerWidth(frameW, g), Children: children}.Layout()
+	return kit.Popover{ID: s.id(idDiffSymbolsPanel), Anchor: s.id(idDiffSymbols), Width: pickerWidth(frameW, g), Field: in, FieldIcon: layout.IconSearch,
+		Rows: rows, Empty: "No matching symbols"}.Layout()
 }

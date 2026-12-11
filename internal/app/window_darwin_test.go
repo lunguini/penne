@@ -935,6 +935,9 @@ func TestDesignReviewSnapshots(t *testing.T) {
 			}
 			t.Run(surface.name+"-"+theme, func(t *testing.T) {
 				s := surface.show(t)
+				if d := os.Getenv("PENNE_DESIGN_DENSITY"); d != "" { // compact or comfortable: every surface at that density
+					s.settings.cfg.Appearance.Density = d
+				}
 				a := App(s)
 				a.Init = func(*State, flatte.Effects[State]) {}
 				width := 120
@@ -946,7 +949,7 @@ func TestDesignReviewSnapshots(t *testing.T) {
 				}
 				opts := WindowOptions()
 				opts.Width, opts.Theme = width, &th
-				if s.settings.cfg.Appearance.Theme != "" { // the frame's theme, as the app runs: no window theme over it
+				if s.settings.cfg.Appearance.Theme != "" || s.settings.cfg.Appearance.Density != "" { // the frame's theme, as the app runs: no window theme over it
 					opts.Theme, opts.Appearance = nil, flatte.AppearanceLight
 					if theme == "dark" {
 						opts.Appearance = flatte.AppearanceDark
