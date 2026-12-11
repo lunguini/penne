@@ -15,7 +15,6 @@ import (
 	"github.com/lunguini/flatte/flatui/kit"
 	"github.com/lunguini/flatte/flatui/layout"
 
-	"github.com/lunguini/penne/internal/agent"
 	"github.com/lunguini/penne/internal/buffer"
 	"github.com/lunguini/penne/internal/diff"
 	"github.com/lunguini/penne/internal/localhist"
@@ -33,23 +32,9 @@ import (
 // the file now, whose changes revert like lines stage (stagediff.go). A
 // folder's lists the files under it deleted since, to restore.
 
-// Why a version was kept.
-const (
-	keptOpened  = "Opened"
-	keptSaved   = "Saved"
-	keptOutside = "Changed outside Penne"
-	keptRevert  = "Before Revert"
-	keptDelete  = "Before Delete"
-	keptRestore = "Restored"
-	keptReplace = "Before Replace in Files"
-)
-
 // localRevPrefix starts a diff's revision that is a kept version:
 // "local:<unix seconds>:<sha-256>".
 const localRevPrefix = "local:"
-
-// localHistoryLimit is the most versions a history tab lists.
-const localHistoryLimit = 200
 
 // Local History's commands.
 const (
@@ -63,228 +48,6 @@ const (
 type localHistory struct {
 	root  string
 	store *localhist.Store
-}
-
-// localStore is the workspace's history store, opened for it at first use
-// (nothing is read on the loop).
-func (s *State) localStore() *localhist.Store {
-	if s.noFolder {
-		return nil
-	}
-	if s.lochist.store == nil || s.lochist.root != s.root {
-		dir, err := s.deps.stateDir()
-		if err != nil || dir == "" { // no state kept
-			return nil
-		}
-		s.lochist = localHistory{root: s.root, store: s.shared().historyStore(localhist.Dir(dir, s.rootAbs()))}
-	}
-	return s.lochist.store
-}
-
-// pruneLocalStores removes, off the loop, the local history stores no
-// project has written to for their age (a deleted project's), keeping
-// this workspace's.
-func (s *State) pruneLocalStores(fx flatte.Effects[State]) {
-	dir, err := s.deps.stateDir()
-	if err != nil || dir == "" {
-		return
-	}
-	keep := ""
-	if !s.noFolder {
-		keep = localhist.Dir(dir, s.rootAbs())
-	}
-	now := s.deps.now()
-	flatte.Go(fx, "localhist.pruneStores",
-		func(context.Context) (struct{}, error) {
-			return struct{}{}, localhist.PruneStores(dir, localhist.DefaultLimits, now, keep)
-		},
-		func(*State, struct{}, error) {}) // best effort: the next launch tries again
-}
-
-// fileContent is text as a save writes it.
-func fileContent(text buffer.Text, newFinal bool) string {
-	content := text.FileString()
-	if newFinal {
-		content += "\n"
-	}
-	return content
-}
-
-// keepText keeps text as path's version, off the loop.
-func (s *State) keepText(path string, text buffer.Text, newFinal bool, label string, fx flatte.Effects[State]) {
-	store := s.localStore()
-	if store == nil || isPage(path) {
-		return
-	}
-	flatte.Go(fx, "localhist.keep",
-		func(context.Context) (bool, error) {
-			return keep(store, path, []byte(fileContent(text, newFinal)), label)
-		},
-		func(*State, bool, error) {})
-}
-
-// keepDisk keeps the file at path as it is on disk now, off the loop.
-func (s *State) keepDisk(path, label string, fx flatte.Effects[State]) {
-	store, disk := s.localStore(), onDisk(s.root, path)
-	if store == nil {
-		return
-	}
-	flatte.Go(fx, "localhist.keep",
-		func(context.Context) (bool, error) {
-			data, err := readKept(disk)
-			if err != nil {
-				return false, err
-			}
-			return keep(store, path, data, label)
-		},
-		func(*State, bool, error) {})
-}
-
-// keep keeps data as path's version: a "Before …" one even when the
-// newest version has the same text (the edit is worth seeing), any other
-// only when it differs.
-func keep(store *localhist.Store, path string, data []byte, label string) (bool, error) {
-	if strings.HasPrefix(label, "Before ") {
-		return true, store.Mark(path, data, label)
-	}
-	return store.Record(path, data, label)
-}
-
-// readKept reads a file the history would keep (a larger one is not read).
-func readKept(disk string) ([]byte, error) {
-	fi, err := os.Stat(disk)
-	switch {
-	case err != nil:
-		return nil, err
-	case !fi.Mode().IsRegular() || fi.Size() > localhist.DefaultLimits.MaxFile:
-		return nil, localhist.ErrSkipped
-	}
-	return os.ReadFile(disk)
-}
-
-// keepBefore is what editOnDisk calls with each file's text before it
-// writes it, keeping it with label; nil without a store. It runs off the
-// loop.
-func (s *State) keepBefore(label string) func(disk string, text buffer.Text) {
-	store, root := s.localStore(), s.root
-	if store == nil {
-		return nil
-	}
-	return func(disk string, text buffer.Text) {
-		_, _ = keep(store, nameIn(root, disk), []byte(text.FileString()), label)
-	}
-}
-
-// keepTrashed keeps the files at disk (a file, or a folder's) before they
-// go to the Trash. It runs off the loop.
-func keepTrashed(store *localhist.Store, root, disk string) {
-	if store == nil {
-		return
-	}
-	const most = 2000 // a large folder keeps its first files only
-	n := 0
-	_ = filepath.WalkDir(disk, func(path string, d fs.DirEntry, err error) error {
-		if err != nil || n >= most {
-			return filepath.SkipAll
-		}
-		if d.IsDir() {
-			if d.Name() == ".git" || d.Name() == "node_modules" {
-				return filepath.SkipDir
-			}
-			return nil
-		}
-		if data, err := readKept(path); err == nil {
-			n++
-			_, _ = keep(store, nameIn(root, path), data, keptDelete)
-		}
-		return nil
-	})
-}
-
-// keepAgentFiles keeps the files an agent's tool call changes: before
-// it (PreToolUse: the receiver read them before answering the hook, as
-// "Before Agent: <title>") and after (PostToolUse: read now, as
-// "Agent: <title>"), each at the report's time. Off the loop.
-func (s *State) keepAgentFiles(e agent.Event, sess *agent.Session, fx flatte.Effects[State]) {
-	store := s.localStore()
-	var after []string
-	switch {
-	case store == nil:
-		return
-	case e.Name == "PostToolUse":
-		after = e.Files()
-	case e.Name != "PreToolUse" || len(e.Prior) == 0:
-		return
-	}
-	root, title, prior, at := s.root, sess.Title(), e.Prior, e.At
-	flatte.Go(fx, "localhist.agent",
-		func(context.Context) (struct{}, error) {
-			for path, data := range prior {
-				_ = store.MarkAt(at, nameIn(root, path), data, "Before Agent: "+title)
-			}
-			for _, path := range after {
-				if !filepath.IsAbs(path) {
-					continue
-				}
-				if data, err := readKept(path); err == nil {
-					_, _ = store.RecordAt(at, nameIn(root, path), data, "Agent: "+title)
-				}
-			}
-			return struct{}{}, nil
-		},
-		func(*State, struct{}, error) {})
-}
-
-// maxKeptChanges is the most changed files one look of the tree watch
-// keeps (a checkout changing many: the first ones).
-const maxKeptChanges = 50
-
-// keepChangedFiles keeps the new text of files the tree watch saw change
-// (the indexed source files it stats) that no tab has: an open one is
-// the disk check's. Off the loop.
-func (s *State) keepChangedFiles(paths []string, fx flatte.Effects[State]) {
-	store := s.localStore()
-	if store == nil || len(paths) == 0 {
-		return
-	}
-	type change struct{ path, disk, label string }
-	var changes []change
-	for _, p := range paths {
-		if _, open := s.files[p]; !open && len(changes) < maxKeptChanges {
-			changes = append(changes, change{p, onDisk(s.root, p), s.outsideLabel(p)})
-		}
-	}
-	if len(changes) == 0 {
-		return
-	}
-	flatte.Go(fx, "localhist.changed",
-		func(context.Context) (struct{}, error) {
-			for _, c := range changes {
-				if data, err := readKept(c.disk); err == nil {
-					_, _ = keep(store, c.path, data, c.label)
-				}
-			}
-			return struct{}{}, nil
-		},
-		func(*State, struct{}, error) {})
-}
-
-// outsideLabel is why a change on disk to path is kept: the agent session
-// whose tools last changed it, when one did.
-func (s *State) outsideLabel(path string) string {
-	abs := filepath.Clean(onDisk(s.rootAbs(), path))
-	var by *string
-	var last time.Time
-	for _, sess := range s.agents.sessions {
-		if sess.Last.After(last) && slices.ContainsFunc(sess.Files, func(f string) bool { return filepath.Clean(f) == abs }) {
-			title := sess.Title()
-			by, last = &title, sess.Last
-		}
-	}
-	if by != nil {
-		return "Agent: " + *by
-	}
-	return keptOutside
 }
 
 // localRev names a kept version as a diff's revision.
@@ -687,3 +450,6 @@ func localHistoryPathItem(id string) flatte.MenuItem {
 func (s *State) localHistoryOfPath(id string, fx flatte.Effects[State]) {
 	s.openLocalHistory(id, 0, 0, id == rootID || s.dirs[id], fx)
 }
+
+// localHistoryLimit is the most versions a history tab lists.
+const localHistoryLimit = 200
