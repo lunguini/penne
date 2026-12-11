@@ -124,9 +124,6 @@ func (v paneView) advance(line, n int) int {
 // below it.
 func (v paneView) lastTop(rows int) int {
 	last := v.prevLine(v.file.doc.Lines() - 1)
-	if v.state.line > 0 && v.live() { // rows of their real heights (headings, pictures)
-		return max(v.topShowing(last, rows, true), 0)
-	}
 	line := last
 	for i := 1; i < rows && line > 0; i++ {
 		line = v.prevLine(line - 1)

@@ -9,6 +9,7 @@ import (
 	"image/color"
 	"math"
 	"regexp"
+	"slices"
 	"strconv"
 
 	mermaid "github.com/zkrebbekx/go-mermaid"
@@ -154,6 +155,7 @@ func (s *State) syncDiagrams(v paneView, ink diagramInk, keep map[diagramKey]boo
 		}
 		if eager {
 			s.diagrams[key] = diagramOf(drawDiagram(key))
+			s.drawn++
 			continue
 		}
 		s.diagrams[key] = &mdDiagram{}
@@ -168,6 +170,7 @@ func (s *State) syncDiagrams(v paneView, ink diagramInk, keep map[diagramKey]boo
 func (s *State) foldDiagram(key diagramKey, p shownPicture, err error) {
 	if s.diagrams[key] != nil {
 		s.diagrams[key] = diagramOf(p, err)
+		s.drawn++
 		s.syncCollapsed()
 	}
 }
@@ -204,7 +207,14 @@ func (v paneView) collapseDrawn() {
 			out = append(out, editor.Fold{Start: v.drawnAnchor(l.Table.Line) + 1, End: i})
 		}
 	}
+	if slices.Equal(out, f.doc.Collapsed()) {
+		return
+	}
+	shown := v.tall() && v.index == v.state.pane && v.caretShown() // a block the caret left, drawn again: keep it in view
 	f.doc.SetCollapsed(out)
+	if shown {
+		v.showTall(v.rowOf(f.doc.Cursor()))
+	}
 }
 
 // drawn is the diagram of src as drawn, or nil while it draws or when it
@@ -234,14 +244,7 @@ func (v paneView) drawnAnchor(from int) int {
 
 // collapsedAfter is the collapsed block right after line i (the one drawn
 // under it), and whether there is one.
-func (v paneView) collapsedAfter(i int) (editor.Fold, bool) {
-	for _, c := range v.file.doc.Collapsed() {
-		if c.Start == i+1 {
-			return c, true
-		}
-	}
-	return editor.Fold{}, false
-}
+func (v paneView) collapsedAfter(i int) (editor.Fold, bool) { return v.file.doc.CollapsedFrom(i + 1) }
 
 // diagramOf is a finished render as an entry.
 func diagramOf(p shownPicture, err error) *mdDiagram {

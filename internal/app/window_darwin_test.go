@@ -222,6 +222,20 @@ func TestDesignReviewSnapshots(t *testing.T) {
 			s.ShowLive(true)
 			return s
 		}},
+		{"markdown-live-scrolled", func(t *testing.T) *State { // part way into a picture taller than the view
+			root := copyFixture(t)
+			if err := os.WriteFile(filepath.Join(root, "tall.png"), tallPNG(t, 300, 900), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(root, "README.md"), []byte(tallWindowDoc()), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			s := testScannedState(t, root, "README.md")
+			s.ShowLive(true)
+			s.CaretForSnapshot(1 << 20) // the last line: out of view
+			s.activePane().scroll, s.activePane().frac = 4, 9.5 // the picture's line, 9.5 lines into it
+			return s
+		}},
 		{"markdown-live-narrow", func(t *testing.T) *State {
 			s := testScannedState(t, copyFixture(t), "README.md")
 			s.ShowLive(true)

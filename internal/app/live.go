@@ -74,6 +74,7 @@ func (s *State) toggleMarkdown() {
 	t := s.activePane().shownTabRef()
 	t.live = !t.live
 	s.focus.Select(int(PaneEditor))
+	s.clampScroll() // the same top line, scrolled as the other mode can be
 }
 
 // markdownDefaultChanged shows every open Markdown tab as the "Open
@@ -523,6 +524,14 @@ func (v paneView) fenceLabelRoom(i int) float64 {
 // once per row), as codeLines and wrappedLines lay them out.
 func (v paneView) rowLines() []int {
 	f := v.file
+	if v.tall() {
+		rows := v.tallRows()
+		out := make([]int, len(rows))
+		for k, r := range rows {
+			out[k] = r.line
+		}
+		return out
+	}
 	n := max(v.rows, 1) + 1 // and the row the view may be part way into
 	if !v.softWrap() {
 		return v.visibleLines(f.scroll, n)
@@ -823,108 +832,6 @@ func (v paneView) ownHeight(line int) float64 {
 	return v.lineScale(line)
 }
 
-// fitsFrom reports whether line's row is within rows lines of view from
-// top (the lines between take their real heights).
-func (v paneView) fitsFrom(top, line, rows int) bool {
-	if line < top {
-		return false
-	}
-	h := 0.0
-	for l := v.nextLine(top); l < line && l < v.file.doc.Lines(); l = v.nextLine(l + 1) {
-		h += v.rowHeight(l)
-		if h > float64(rows) {
-			return false
-		}
-	}
-	return h+v.ownHeight(line) <= float64(rows)+1e-9
-}
-
-// topShowing is the top from which line's row sits at the bottom of rows
-// lines of view, as many lines above it as fit; withRoom counts the picture
-// under it too (the view's end).
-func (v paneView) topShowing(line, rows int, withRoom bool) int {
-	h := v.ownHeight(line)
-	if withRoom {
-		h = v.rowHeight(line)
-	}
-	top := line
-	for {
-		prev := v.prevLine(top - 1)
-		if prev < 0 {
-			return top
-		}
-		h += v.rowHeight(prev)
-		if h > float64(rows)+1e-9 {
-			return top
-		}
-		top = prev
-	}
-}
-
-// linesFitting is how many lines from top fit in rows lines of view (one
-// at least): a page.
-func (v paneView) linesFitting(top, rows int) int {
-	n, h := 0, 0.0
-	for l := v.nextLine(top); l < v.file.doc.Lines(); l = v.nextLine(l + 1) {
-		h += v.rowHeight(l)
-		if h > float64(rows)+1e-9 {
-			break
-		}
-		n++
-	}
-	return max(n, 1)
-}
-
 // tall reports whether the view's rows can be taller than a line: a live
 // view in a window.
 func (v paneView) tall() bool { return v.state.line > 0 && v.live() }
-
-// wrapRowHeight is wrapped row r's height in lines: its line's zoom, and
-// with room the picture under the line's last row.
-func (v paneView) wrapRowHeight(r vrow, withRoom bool) float64 {
-	h := v.ownHeight(r.line)
-	if withRoom {
-		if rows, _ := v.lineRows(r.line); r.sub == len(rows)-1 {
-			h += v.pictureRoom(r.line)
-		}
-	}
-	return h
-}
-
-// wrapFits reports whether row r is within rows lines of view from row
-// top, the rows between at their real heights.
-func (v paneView) wrapFits(top, r vrow, rows int) bool {
-	if r.before(top) {
-		return false
-	}
-	h := 0.0
-	for at := top; at.before(r); {
-		h += v.wrapRowHeight(at, true)
-		if h > float64(rows) {
-			return false
-		}
-		next, moved := v.step(at, 1)
-		if moved == 0 {
-			break
-		}
-		at = next
-	}
-	return h+v.wrapRowHeight(r, false) <= float64(rows)+1e-9
-}
-
-// wrapTopShowing is the row from which r sits at the bottom of rows lines
-// of view; withRoom counts the picture under it too (the view's end).
-func (v paneView) wrapTopShowing(r vrow, rows int, withRoom bool) vrow {
-	h, top := v.wrapRowHeight(r, withRoom), r
-	for {
-		prev, moved := v.step(top, -1)
-		if moved == 0 {
-			return top
-		}
-		h += v.wrapRowHeight(prev, true)
-		if h > float64(rows)+1e-9 {
-			return top
-		}
-		top = prev
-	}
-}

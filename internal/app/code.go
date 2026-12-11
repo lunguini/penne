@@ -210,6 +210,9 @@ func (v paneView) codeLines(p *theme.Palette, withCarets bool) (string, []float6
 	lp := livePaletteOf(p)
 	st := s.codeStyleOf(p, pal)
 	lines := v.visibleLines(f.scroll, rows)
+	if v.tall() { // as many as fill the view at their heights
+		lines = v.rowLines()
+	}
 	if len(lines) == 0 {
 		return "", nil, nil
 	}

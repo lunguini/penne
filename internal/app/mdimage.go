@@ -67,6 +67,7 @@ func (s *State) syncMarkdownImages(pics []pictureKey, fx flatte.Effects[State], 
 				s.mdImages = map[string]*mdImage{}
 			}
 			s.mdImages[key] = &mdImage{shownPicture: showPicture(img, 1), done: true}
+			s.drawn++
 			continue
 		}
 		if s.mdImages[key] != nil {
@@ -92,6 +93,7 @@ func (s *State) syncMarkdownImages(pics []pictureKey, fx flatte.Effects[State], 
 			return showPicture(img, 1), nil
 		}, func(s *State, p shownPicture, err error) {
 			if m := s.mdImages[imageKey]; m != nil {
+				s.drawn++
 				m.shownPicture, m.done = p, true
 				if err != nil {
 					m.shownPicture = shownPicture{}

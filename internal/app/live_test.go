@@ -598,8 +598,8 @@ func TestMarkdownExtraCaretMapsThroughMarkers(t *testing.T) {
 
 // In a window a live view's headings are taller rows, so the caret is kept
 // in view by real height: moving down past a run of headings scrolls
-// sooner than line counts would, a page moves by the lines that fit, and
-// the view scrolls far enough to show the file's end.
+// sooner than line counts would, by as little as shows the caret's row,
+// and the view scrolls far enough to show the file's end.
 func TestMarkdownTallRowsKeepTheCaretInView(t *testing.T) {
 	t.Parallel()
 	var b strings.Builder
@@ -612,30 +612,22 @@ func TestMarkdownTallRowsKeepTheCaretInView(t *testing.T) {
 	s.line = 16 // a window
 	rows := max(s.editorRows, 1)
 	fit := int(float64(rows) / 1.6)
-	if got := v.linesFitting(0, rows); got != fit {
-		t.Fatalf("lines fitting %d rows = %d, want %d", rows, got, fit)
-	}
 	// The caret on the last line that fits stays without scrolling; one more
-	// line down scrolls.
+	// line down scrolls just enough to show it.
 	s.currentFile().doc.SetCursor(buffer.Pos{Line: fit - 1}, false)
 	s.ensureVisible()
-	if f := s.currentFile(); f.scroll != 0 {
-		t.Fatalf("caret on the last fitting line scrolled to %d", f.scroll)
+	if f := s.currentFile(); f.scroll != 0 || f.frac != 0 {
+		t.Fatalf("caret on the last fitting line scrolled to %d+%v", f.scroll, f.frac)
 	}
 	s.currentFile().doc.SetCursor(buffer.Pos{Line: fit}, false)
 	s.ensureVisible()
-	if f := s.currentFile(); f.scroll != 1 || !v.fitsFrom(f.scroll, fit, rows) {
-		t.Fatalf("caret one line past the fitting ones: scroll %d", f.scroll)
+	if at := viewTop(v); !approx(at, float64(fit+1)*1.6-float64(rows)) || !v.caretShown() {
+		t.Fatalf("caret one line past the fitting ones: view at %v, want %v", at, float64(fit+1)*1.6-float64(rows))
 	}
-	// The end of the file can be scrolled to.
-	s.clampScroll()
-	if top := v.lastTop(rows); top != 60-fit {
-		t.Errorf("last top = %d, want %d (the end in view)", top, 60-fit)
-	}
-	// In a terminal every row is one line.
-	s.line = 0
-	if got := v.linesFitting(0, rows); got != rows {
-		t.Errorf("terminal lines fitting = %d, want %d", got, rows)
+	// The end of the file can be scrolled to: its last line at the bottom.
+	s.scrollBy(1000)
+	if at := viewTop(v); !approx(at, 60*1.6-float64(rows)) {
+		t.Errorf("view at %v at the end, want %v (the end in view)", at, 60*1.6-float64(rows))
 	}
 }
 
@@ -680,7 +672,7 @@ func TestMarkdownScaledHeadingWraps(t *testing.T) {
 	// fit the view's lines.
 	s.currentFile().doc.SetCursor(buffer.Pos{Line: 30}, false)
 	s.ensureVisible()
-	if !v.wrapFits(v.top(), v.rowOf(s.currentFile().doc.Cursor()), max(s.editorRows, 1)) {
+	if !v.caretShown() {
 		t.Fatalf("caret not in view after ensureVisible: top %+v", v.top())
 	}
 }

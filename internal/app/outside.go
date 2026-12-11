@@ -199,7 +199,9 @@ func (s *State) jump(f *openFile) {
 	if s.showsFile(f) {
 		s.activePane().scroll, s.activePane().frac, s.activePane().col = max(at.Line-max(s.editorRows, 1)/2, 0), 0, 0
 	}
-	if s.showsFile(f) && s.softWrap() { // centred by rows
+	if v := s.paneView(s.pane); s.showsFile(f) && v.tall() { // centred by real heights
+		v.centreTall(v.rowOf(at), max(s.editorRows, 1)/2)
+	} else if s.showsFile(f) && s.softWrap() { // centred by rows
 		r, _ := s.step(s.rowOf(at), -max(s.editorRows, 1)/2)
 		s.setTop(r)
 	}

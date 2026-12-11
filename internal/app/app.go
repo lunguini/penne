@@ -106,6 +106,7 @@ type State struct {
 	line       float64                         // a window's line height in points; 0 in a terminal
 	mdImages   map[string]*mdImage             // pictures live Markdown tabs show, by path or address (syncMarkdown)
 	diagrams   map[diagramKey]*mdDiagram       // diagrams live Markdown tabs show under mermaid fences (syncMarkdown)
+	drawn      int                             // pictures and diagrams landed: what a tall view's heights read changed
 	faces      map[layout.Face]layout.CellSize // each grid face's cell in points (a window); nil in a terminal
 	measure    layout.ProseMeasure             // how a window sets prose (layout.Text.Prose); nil in a terminal
 	proseSig   float64                         // a sample measured by it, naming its rows in the wrap cache

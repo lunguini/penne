@@ -216,6 +216,12 @@ func TestCollapsedHideWholeOutsideTheFolds(t *testing.T) {
 	if c := d.Collapsed(); len(c) != 1 || c[0] != (Fold{2, 3}) {
 		t.Fatalf("collapsed after an edit above: %+v", c)
 	}
+	if c, ok := d.CollapsedFrom(2); !ok || c != (Fold{2, 3}) {
+		t.Fatalf("CollapsedFrom(2) = %+v %v", c, ok)
+	}
+	if _, ok := d.CollapsedFrom(1); ok {
+		t.Fatal("CollapsedFrom(1) found a range starting elsewhere")
+	}
 	if !d.Reveal(3) || d.Folded(3) || len(d.Collapsed()) != 0 {
 		t.Fatal("Reveal kept the collapsed range")
 	}

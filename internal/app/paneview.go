@@ -123,9 +123,6 @@ func (v paneView) clampWrapped() {
 	f.scroll, f.left = min(max(f.scroll, 0), f.doc.Lines()-1), 0
 	top := v.top()
 	bottom, _ := v.step(v.lastRow(), -(max(v.rows, 1) - 1))
-	if v.tall() { // rows of their real heights: the end in view
-		bottom = v.wrapTopShowing(v.lastRow(), max(v.rows, 1), true)
-	}
 	if !top.before(bottom) {
 		top, f.frac = bottom, 0
 	}
@@ -224,6 +221,9 @@ func (v paneView) editorPane(g bool, p *theme.Palette) layout.Node {
 			}
 		}
 		content = code
+		if g && v.tall() { // scrolled part way into a row, a picture under it included
+			content = v.tallNode(code)
+		}
 	}
 
 	kids, surface := []layout.Node{}, v.state.paneBox()

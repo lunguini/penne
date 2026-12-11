@@ -18,6 +18,10 @@ func (s *State) editorBarAt(v paneView) layout.ScrollBar {
 	if !f.ready() {
 		return layout.ScrollBar{NodeBase: layout.NodeBase{ID: v.id(idEditorBar)}}
 	}
+	if v.tall() { // by real heights, in points
+		offset, visible, total := v.tallBar()
+		return layout.ScrollBar{NodeBase: layout.NodeBase{ID: v.id(idEditorBar)}, Offset: offset, Visible: visible, Total: total}
+	}
 	top := v.snapLine(f.scroll)
 	return layout.ScrollBar{
 		NodeBase: layout.NodeBase{ID: v.id(idEditorBar)},
@@ -37,6 +41,16 @@ func (s *State) scrollToBar(m flatte.MouseEvent) {
 		return
 	}
 	v := s.paneView(s.pane)
+	if v.tall() { // the thumb's middle under the pointer, by real heights
+		_, py := m.Point()
+		if !m.HasPrecise {
+			py = float64(m.Y) + 0.5
+		}
+		h := v.heights()
+		at := (py - float64(r.Y)) / float64(r.H) * h.tops[len(h.heights)]
+		v.tallBarTo(at - v.viewLines()/2)
+		return
+	}
 	if !m.HasPrecise {
 		f.scroll, f.frac, f.col = v.lineAtVisible(s.editorBar().OffsetAt(m.Y-r.Y, r.H)), 0, 0
 		s.clampScroll()

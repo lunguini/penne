@@ -31,6 +31,7 @@ type paneState struct {
 	posOf       string
 	acrossWheel float64
 	stepWheel   float64
+	heights     tallHeights // a tall view's heights for its scroll bar, kept while they hold
 
 	tabScroll tabScroll
 	restored  *restore.View

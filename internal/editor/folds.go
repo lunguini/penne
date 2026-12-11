@@ -153,6 +153,20 @@ func (v *View) SetCollapsed(ranges []Fold) {
 	v.normalizeFolds()
 }
 
+// CollapsedFrom is the collapsed range starting at line start, found
+// without copying the ranges (a view asks it for every line it lays out).
+func (v *View) CollapsedFrom(start int) (Fold, bool) {
+	if v == nil || v.selections == nil {
+		return Fold{}, false
+	}
+	c := v.collapsed
+	k := sort.Search(len(c), func(k int) bool { return c[k].Start >= start })
+	if k < len(c) && c[k].Start == start {
+		return c[k], true
+	}
+	return Fold{}, false
+}
+
 // Collapsed is the view's collapsed ranges, sorted by start line.
 func (v *View) Collapsed() []Fold {
 	if v == nil || v.selections == nil {

@@ -348,6 +348,10 @@ func enterCollapsed(collapsed []editor.Fold, from, to buffer.Pos) buffer.Pos {
 // scrollRows scrolls the code view n rows (a page); clampScroll keeps it
 // within the file.
 func (s *State) scrollRows(n int) {
+	if v := s.paneView(s.pane); v.tall() { // lines of real height
+		v.glideTall(float64(n))
+		return
+	}
 	if !s.softWrap() {
 		v := s.paneView(s.pane)
 		s.activePane().scroll = v.advance(s.activePane().scroll, n)
@@ -412,10 +416,6 @@ func (s *State) ensureWrapped() {
 	case s.rowsBetween(top, c, rows) >= rows:
 		r, _ := s.step(c, -(rows - 1))
 		s.setTop(r)
-		f.frac = 0
-	}
-	if v := s.paneView(s.pane); v.tall() && !v.wrapFits(v.top(), c, rows) { // rows of their real heights
-		v.setTop(v.wrapTopShowing(c, rows, false))
 		f.frac = 0
 	}
 	s.clampScroll()
@@ -503,6 +503,9 @@ func (v paneView) positionPoint(p buffer.Pos, g bool) (x, y, h float64, ok bool)
 
 // shownRows are the rows wrappedLines draws, top first.
 func (v paneView) shownRows() []vrow {
+	if v.tall() {
+		return v.tallRows()
+	}
 	n := max(v.rows, 1)
 	if v.file.frac > 0 {
 		n++ // the row the view is part way into at the bottom

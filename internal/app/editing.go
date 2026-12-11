@@ -263,9 +263,7 @@ func (s *State) editorKey(k flatte.KeyEvent, fx flatte.Effects[State]) bool {
 	}
 	d := f.doc
 	page := max(s.editorRows-1, 1)
-	if v := s.paneView(s.pane); !s.softWrap() {
-		page = max(v.linesFitting(v.snapLine(f.scroll), max(s.editorRows, 1))-1, 1) // the lines that fit, by their real heights
-	}
+	tall := s.paneView(s.pane).tall()
 	extend := k.Mod.Contains(flatte.ModShift)
 	// The menu's chords (Find, Add Next Occurrence, Undo…) are the
 	// registry's, run before this (shortcut).
@@ -289,6 +287,10 @@ func (s *State) editorKey(k flatte.KeyEvent, fx flatte.Effects[State]) bool {
 		s.vertical(-1, extend)
 	case k.Key == flatte.KeyDown:
 		s.vertical(1, extend)
+	case k.Key == flatte.KeyPageUp && tall:
+		s.pageTall(-1, extend)
+	case k.Key == flatte.KeyPageDown && tall:
+		s.pageTall(1, extend)
 	case k.Key == flatte.KeyPageUp:
 		s.vertical(-page, extend)
 		s.scrollRows(-page)
@@ -551,6 +553,15 @@ func (s *State) ensureVisible() {
 	if !f.ready() {
 		return
 	}
+	if v := s.paneView(s.pane); v.tall() { // rows of their real heights
+		f.doc.Reveal(f.doc.Cursor().Line)
+		v.showTall(v.rowOf(f.doc.Cursor()))
+		v.keepBelowSticky()
+		if !v.softWrap() {
+			s.followColumn()
+		}
+		return
+	}
 	if s.softWrap() {
 		s.ensureWrapped()
 		s.paneView(s.pane).keepBelowSticky()
@@ -562,8 +573,8 @@ func (s *State) ensureVisible() {
 	top := v.snapLine(f.scroll)
 	if y := v.visibleIndex(top, line); y < 0 {
 		f.scroll, f.frac = line, 0
-	} else if y >= rows || !v.fitsFrom(top, line, rows) { // rows of their real heights
-		f.scroll, f.frac = v.topShowing(line, rows, false), 0
+	} else if y >= rows {
+		f.scroll, f.frac = v.advance(line, -(rows-1)), 0
 	}
 	if line == f.scroll && f.frac > 0 {
 		f.frac = 0
@@ -582,6 +593,10 @@ func (s *State) clampScroll() {
 // clampScroll keeps the view's top on a line in view, and the last line
 // no higher than the view's bottom.
 func (v paneView) clampScroll() {
+	if v.tall() {
+		v.clampTall()
+		return
+	}
 	if v.softWrap() {
 		v.clampWrapped()
 		return
@@ -613,6 +628,13 @@ func (s *State) scrollBy(lines float64) {
 func (v paneView) scrollBy(lines float64) {
 	if lines != lines {
 		return
+	}
+	if v.tall() {
+		v.glideTall(lines)
+		return
+	}
+	if v.file.frac >= 1 { // from a tall view, shown as source since
+		v.file.frac = 0
 	}
 	if v.softWrap() {
 		v.scrollWrapped(lines)
