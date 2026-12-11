@@ -106,6 +106,28 @@ zmx installed for lasting terminals (`brew tap neurosnap/tap`, `brew trust
 `scripts/app.sh v0.0.0 dist` builds Penne.app (needs `brew install librsvg`
 for the icon).
 
+### Latest work in progress
+
+To try what's on `main` before it's released, build the `penne` command
+with Go 1.26 or newer:
+
+```bash
+GOPROXY=direct go install github.com/lunguini/penne/cmd/penne@main
+```
+
+`GOPROXY=direct` fetches straight from GitHub, so you get the newest commit
+rather than a copy the Go module proxy cached earlier. Run the same command
+again to update. This installs only the `penne` command (in `$(go env
+GOPATH)/bin`, which needs to be on your `PATH`), not Penne.app or zmx.
+For terminals that outlive Penne, add zmx:
+
+```bash
+brew tap neurosnap/tap && brew trust --formula neurosnap/tap/zmx
+brew install neurosnap/tap/zmx
+```
+
+Builds from `main` aren't tested as a release is, so expect rough edges.
+
 ## Release
 
 Push a tag. The release workflow tests it, builds Penne.app (universal,
