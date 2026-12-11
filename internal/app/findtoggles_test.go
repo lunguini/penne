@@ -5,6 +5,7 @@ import (
 
 	"github.com/lunguini/flatte"
 	"github.com/lunguini/flatte/flatui/layout"
+	"github.com/lunguini/flatte/theme"
 )
 
 // The find bar's option toggles are the kit's toggle buttons: in a window
@@ -42,8 +43,8 @@ func TestFindTogglesAreToggleButtons(t *testing.T) {
 		idFindWord:  {false, false, "Whole words"},
 	} {
 		r := sc.Rects[id]
-		if r.W != 28 || r.H != 28 {
-			t.Errorf("%s is %vx%v, want a 28pt square", id, r.W, r.H)
+		if side := theme.Default().Size.Control; r.W != side || r.H != side {
+			t.Errorf("%s is %vx%v, want a %vpt square (the control size)", id, r.W, r.H, side)
 		}
 		if selected[id] != want.on {
 			t.Errorf("%s inset %v, want %v", id, selected[id], want.on)
