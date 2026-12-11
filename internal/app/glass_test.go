@@ -3,6 +3,7 @@ package app
 import (
 	"strings"
 	"testing"
+	"unicode/utf8"
 
 	"github.com/lunguini/flatte"
 	"github.com/lunguini/flatte/flatest"
@@ -195,6 +196,33 @@ func TestGlassAmounts(t *testing.T) {
 	} {
 		if got := glassAmount(tc.a); got != tc.want {
 			t.Errorf("%+v: %v, want %v", tc.a, got, tc.want)
+		}
+	}
+}
+
+// The Translucency row reads at a glance: the slider is as wide as its
+// stops need, and the level's name stands on the same line just right of
+// it, changing as the level does.
+func TestTranslucencyRowShowsItsLevel(t *testing.T) {
+	t.Parallel()
+	d, _ := editing(t, "long.txt", settingsAt(freshSettings(t)))
+	openAppearance(t, d)
+	x0, x1, y := glassSliderRect(t, d)
+	if w := x1 - x0 + 1; w != glassSliderCols {
+		t.Errorf("slider %d columns wide, want %d", w, glassSliderCols)
+	}
+	for _, step := range []struct {
+		fx   float64
+		name string
+	}{{0, "Off"}, {0.25, "Faint"}, {0.5, "Subtle"}, {0.75, "Medium"}, {1, "Strong"}} {
+		pressGlassAt(t, d, step.fx)
+		lines := strings.Split(frameText(d.Frame()), "\n")
+		if y >= len(lines) {
+			t.Fatalf("slider row %d of %d lines", y, len(lines))
+		}
+		i := strings.Index(lines[y], step.name)
+		if col := utf8.RuneCountInString(lines[y][:max(i, 0)]); i < 0 || col <= x1 || col > x1+3 {
+			t.Errorf("level %q at column %d of %q, want just right of the slider (column %d)", step.name, col, lines[y], x1)
 		}
 	}
 }

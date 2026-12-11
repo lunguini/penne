@@ -377,6 +377,12 @@ func TestDesignReviewSnapshots(t *testing.T) {
 			s.focus.Select(int(PaneEditor))
 			return s
 		}},
+		{"settings-glass-off", func(t *testing.T) *State { // Translucency Off (the default): the slider at its first stop, on the opaque window
+			s := testScannedState(t, copyFixture(t), "README.md")
+			s.openTab(settingsTab, true, flatte.Effects[State]{})
+			s.focus.Select(int(PaneEditor))
+			return s
+		}},
 		{"main-gruvbox", func(t *testing.T) *State {
 			s := testScannedState(t, copyFixture(t), "cmd/demo/main.go")
 			s.settings.cfg.Appearance.Theme = "gruvbox"

@@ -18,8 +18,10 @@ var glassOptions = []appearanceOption{
 	{"Medium", config.TranslucencyMedium}, {"Strong", config.TranslucencyStrong},
 }
 
-// glassSliderCols is the slider's width in cells: room for its five stops.
-const glassSliderCols = 20
+// glassSliderCols is the slider's width in cells: room for its five stops
+// at an easy aim, as wide as the row can be with the level's name and the
+// reset button beside it in a 120-column window (TestTranslucencyRowShowsItsLevel).
+const glassSliderCols = 24
 
 // glassStop is a's translucency as a stop of glassOptions (0: Off, also
 // for a value only the file has).
@@ -44,14 +46,15 @@ func (st *settingsState) setGlass(i int) bool {
 }
 
 // glassSlider is the Translucency setting's control: a slider with a stop
-// per level, the level's name beside it.
+// per level, the level's name beside it in body text, so the setting
+// reads without the slider.
 func (s *State) glassSlider() layout.Node {
 	st := &s.settings
 	i := glassStop(st.cfg.Appearance)
 	return layout.Row{NodeBase: layout.NodeBase{Gap: 1}, Align: layout.AlignCenter, Children: []layout.Node{
 		layout.Slider{NodeBase: layout.NodeBase{ID: setPrefix + keyTranslucency, W: layout.Fixed(glassSliderCols), Tooltip: "← → step through the levels"},
 			Value: glassAmount(st.cfg.Appearance), Steps: len(glassOptions), Focused: st.slider == keyTranslucency && s.focused() == PaneEditor},
-		layout.Label{NodeBase: layout.NodeBase{W: layout.Fixed(6)}, Text: glassOptions[i].label, Style: layout.TextStyle{Role: layout.TextMeta}},
+		layout.Label{NodeBase: layout.NodeBase{W: layout.Fixed(6)}, Text: glassOptions[i].label},
 	}}
 }
 
