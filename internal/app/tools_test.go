@@ -13,15 +13,15 @@ func TestToolBarTogglesPanes(t *testing.T) {
 	t.Parallel()
 	d, _ := editing(t, "long.txt")
 	s := d.State()
-	if !railClick(s, "files") || !s.hideTree {
+	if !railClick(s, "files") || s.toolOn(toolFiles) {
 		t.Fatal("Files button did not hide the files")
 	}
 	railClick(s, "files")
-	if s.hideTree {
+	if !s.toolOn(toolFiles) {
 		t.Fatal("Files button did not show the files again")
 	}
 	railClick(s, "agents")
-	if !s.hideSessions {
+	if s.toolOn(toolAgents) {
 		t.Fatal("Agents button did not hide the agents")
 	}
 	if s.toolClick(flatte.MouseEvent{Target: "tree:x"}) {
@@ -66,8 +66,8 @@ func TestToolsStackOnASide(t *testing.T) {
 		t.Fatal("the right side still shows a pane")
 	}
 	s.toggleTool("agents", flatte.Effects[State]{})
-	if s.hideTree || !s.hideSessions {
-		t.Fatalf("hiding agents: files hidden %v, agents hidden %v", s.hideTree, s.hideSessions)
+	if !s.toolOn(toolFiles) || s.toolOn(toolAgents) {
+		t.Fatalf("hiding agents: files hidden %v, agents hidden %v", !s.toolOn(toolFiles), !s.toolOn(toolAgents))
 	}
 }
 

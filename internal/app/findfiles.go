@@ -109,7 +109,7 @@ func (s *State) openSearch(fx flatte.Effects[State]) {
 			sr.query.InsertText(q)
 		}
 	}
-	s.hideSearch = false
+	s.setTool(toolSearch, true)
 	s.focus.Select(int(PaneSearch))
 	sr.field, sr.replacing = idSearchQuery, sr.repl.Value != ""
 	sr.query.SelectAll()

@@ -53,7 +53,7 @@ func (s *State) pullWorkspaceProblems(fx flatte.Effects[State]) {
 // problemsSaved looks for problems again once f is saved: the servers'
 // workspace reports while the window shows, the linters that run on save.
 func (s *State) problemsSaved(f *openFile, fx flatte.Effects[State]) {
-	if !s.hideProblems {
+	if s.toolOn(toolProblems) {
 		s.pullWorkspaceProblems(fx)
 	}
 	s.lintOnSave(f, fx)

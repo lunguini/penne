@@ -174,8 +174,8 @@ func TestLatencyGate(t *testing.T) {
 				d.Send(flatte.MenuEvent{ID: mFoldAll})
 				f := d.State().currentFile()
 				parses := len(f.doc.Text().String()) <= symbols.MaxBytes // a larger file has no outline or folds
-				if d.State().hideOutline || parses && len(f.doc.Folds()) == 0 {
-					t.Fatalf("outline hidden=%v folds %d structure loaded=%v ready=%v pending=%v ranges %d syms %d", d.State().hideOutline, len(f.doc.Folds()), f.structure.loaded, f.structure.ready, f.structure.pending, len(f.structure.folds), len(f.structure.symbols))
+				if !d.State().toolOn(toolOutline) || parses && len(f.doc.Folds()) == 0 {
+					t.Fatalf("outline hidden=%v folds %d structure loaded=%v ready=%v pending=%v ranges %d syms %d", !d.State().toolOn(toolOutline), len(f.doc.Folds()), f.structure.loaded, f.structure.ready, f.structure.pending, len(f.structure.folds), len(f.structure.symbols))
 				}
 			}
 			if c.find {

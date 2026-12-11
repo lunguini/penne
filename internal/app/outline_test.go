@@ -39,8 +39,8 @@ func outlineApp(t *testing.T, path, source string) *flatest.Driver[State] {
 	d.Settle()
 	d.Send(flatte.MenuEvent{ID: mToggleOutline})
 	d.Settle()
-	if s.hideOutline || !s.currentFile().structure.loaded {
-		t.Fatalf("the Outline did not open with symbols: hidden=%v structure=%+v", s.hideOutline, s.currentFile().structure)
+	if !s.toolOn(toolOutline) || !s.currentFile().structure.loaded {
+		t.Fatalf("the Outline did not open with symbols: hidden=%v structure=%+v", !s.toolOn(toolOutline), s.currentFile().structure)
 	}
 	return d
 }

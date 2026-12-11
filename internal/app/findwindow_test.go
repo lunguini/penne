@@ -31,8 +31,8 @@ func TestFindWindowSearchesPreviewsAndOpens(t *testing.T) {
 	d, _, _ := searchWorkspace(t)
 	s := d.State()
 	d.Send(cmdKey('f', flatte.ModShift))
-	if s.activeOverlay() != overlayFindWin || s.findWin.files || !s.hideSearch {
-		t.Fatalf("overlay %v, files %v, pane hidden %v", s.activeOverlay(), s.findWin.files, s.hideSearch)
+	if s.activeOverlay() != overlayFindWin || s.findWin.files || s.toolOn(toolSearch) {
+		t.Fatalf("overlay %v, files %v, pane hidden %v", s.activeOverlay(), s.findWin.files, !s.toolOn(toolSearch))
 	}
 	typeText(d, "handler")
 	d.Settle()
@@ -64,8 +64,8 @@ func TestFindWindowSearchesPreviewsAndOpens(t *testing.T) {
 	}
 	d.Send(cmdEnter)
 	d.Settle()
-	if s.findWin.open || s.hideSearch || s.focused() != PaneSearch || len(hitTexts(s)) != 5 || s.search.query.Value != "handler" {
-		t.Fatalf("not kept: open %v, pane hidden %v, focus %v, hits %v", s.findWin.open, s.hideSearch, s.focused(), hitTexts(s))
+	if s.findWin.open || !s.toolOn(toolSearch) || s.focused() != PaneSearch || len(hitTexts(s)) != 5 || s.search.query.Value != "handler" {
+		t.Fatalf("not kept: open %v, pane hidden %v, focus %v, hits %v", s.findWin.open, !s.toolOn(toolSearch), s.focused(), hitTexts(s))
 	}
 	if !strings.Contains(frameText(d.Frame()), "FIND IN FILES") {
 		t.Fatal("the pane does not show")

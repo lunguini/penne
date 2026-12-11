@@ -429,7 +429,7 @@ func TestDesignReviewSnapshots(t *testing.T) {
 			}
 			snapshotPacks(t, s, importedHarbor(t), zed)
 			s.settings.cfg.DisabledExtensions = []string{zed.ID}
-			s.hideSessions = true // room for the cards
+			s.setTool(toolAgents, false) // room for the cards
 			var found struct{ Extensions []extension.Listing }
 			b, err := os.ReadFile(filepath.Join("..", "extension", "testdata", "openvsx", "search.json"))
 			if err == nil {
@@ -471,7 +471,7 @@ func TestDesignReviewSnapshots(t *testing.T) {
 			s.settings.cfg.Editor.SoftWrap = true
 			s.settings.cfg.Appearance.CodeFontSize = 15
 			s.settings.field = keyCodeFont
-			s.hideSessions = true // room for the controls beside their text
+			s.setTool(toolAgents, false) // room for the controls beside their text
 			s.focus.Select(int(PaneEditor))
 			return s
 		}},
@@ -500,7 +500,7 @@ func TestDesignReviewSnapshots(t *testing.T) {
 			s.problems.found("web/app.ts", "eslint", []lsp.Diagnostic{
 				{Range: at(12, 4, 20), Severity: lsp.SeverityError, Message: "'handler' is assigned a value but never used.", Source: "eslint", Code: "no-unused-vars"},
 			})
-			s.hideProblems = false
+			s.setTool(toolProblems, true)
 			s.problems.sel = s.problemRows()[2].key
 			s.focus.Select(int(PaneProblems))
 			return s
@@ -549,7 +549,9 @@ func TestDesignReviewSnapshots(t *testing.T) {
 		}},
 		{"find-window", func(t *testing.T) *State {
 			s := findSurface(t)
-			s.search, s.hideSearch, s.hideTree = searchState{}, true, false
+			s.search = searchState{}
+			s.setTool(toolSearch, false)
+			s.setTool(toolFiles, true)
 			fw := &s.findWin
 			fw.open = true
 			fw.search.query.InsertText("tabs")
@@ -563,7 +565,9 @@ func TestDesignReviewSnapshots(t *testing.T) {
 		}},
 		{"find-window-files", func(t *testing.T) *State {
 			s := findSurface(t)
-			s.search, s.hideSearch, s.hideTree = searchState{}, true, false
+			s.search = searchState{}
+			s.setTool(toolSearch, false)
+			s.setTool(toolFiles, true)
 			fw := &s.findWin
 			fw.open, fw.files = true, true
 			fw.search.query.InsertText("tabs")

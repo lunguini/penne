@@ -379,7 +379,7 @@ func (s *State) keepFindResults(fx flatte.Effects[State]) {
 	}
 	s.search = moved
 	fw.open = false
-	s.hideSearch = false
+	s.setTool(toolSearch, true)
 	s.focus.Select(int(PaneSearch))
 	if s.search.query.Value != "" && !s.search.running && !s.search.done.ended { // never ran to its end: run it here
 		s.searchNow(&s.search, fx)

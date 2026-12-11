@@ -214,8 +214,8 @@ func TestProblemsViewListsFiltersAndJumps(t *testing.T) {
 	s := d.State()
 
 	d.Send(cmdKey('m', flatte.ModShift)) // View ▸ Problems: shown, with the keyboard
-	if s.hideProblems || s.focused() != PaneProblems {
-		t.Fatalf("⇧⌘M: hidden %v, focus %v", s.hideProblems, s.focused())
+	if !s.toolOn(toolProblems) || s.focused() != PaneProblems {
+		t.Fatalf("⇧⌘M: hidden %v, focus %v", !s.toolOn(toolProblems), s.focused())
 	}
 	frame := frameText(d.Frame())
 	for _, want := range []string{"PROBLEMS", "main.go", "unicode.go", "greet declared", "undefined in", "package comment", "6:9", "3:43"} {
@@ -575,7 +575,7 @@ func TestProblemsPullWhenServerReady(t *testing.T) {
 		return map[string][]protocol.Diagnostic{}, nil
 	}
 	d := launch(t, navigationFixture(t), withLanguageServer(fake))
-	d.State().hideProblems = false
+	d.State().setTool(toolProblems, true)
 	openMain(t, d)
 	waitFor(t, d, "the ask", func(*State) bool { return len(fake.Messages(protocol.MethodWorkspaceDiagnostic)) == 1 })
 }
@@ -600,7 +600,7 @@ func TestProblemsListScrollsRowsOfManyHeights(t *testing.T) {
 		}
 		s.problems.found(fmt.Sprintf("pkg%d/file.go", f), "test", items)
 	}
-	s.hideProblems = false
+	s.setTool(toolProblems, true)
 	s.focus.Select(int(PaneProblems))
 	d.Settle()
 	frameText(d.Frame())

@@ -536,7 +536,7 @@ func gitLogSnapshot(t *testing.T) *State {
 	appBranchGit(t, root, "switch", "-q", "main")
 	d := openLog(t, root, 160, 40)
 	s := d.State()
-	s.hideSessions = true
+	s.setTool(toolAgents, false)
 	clickTarget(t, d, logRowOf(t, s, "merge feature"))
 	waitLog(t, d)
 	return s

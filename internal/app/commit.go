@@ -160,14 +160,11 @@ func (c *commitState) staged() bool {
 	return false
 }
 
-// commitShown reports the Commit pane showing.
-func (s *State) commitShown() bool { return !s.hideCommit }
-
 // toggleCommit shows the Commit pane with the keyboard in its message, or
 // hides it.
 func toggleCommit(s *State, fx flatte.Effects[State]) {
-	if s.commitShown() && s.focused() == PaneCommit {
-		s.hideCommit = true
+	if s.toolOn(toolCommit) && s.focused() == PaneCommit {
+		s.setTool(toolCommit, false)
 		s.commit.typing = false
 		s.leaveHidden()
 		return
@@ -178,7 +175,7 @@ func toggleCommit(s *State, fx flatte.Effects[State]) {
 // openCommit shows the Commit pane, reads the work tree afresh and puts
 // the keyboard in the message.
 func (s *State) openCommit(fx flatte.Effects[State]) {
-	s.hideCommit = false
+	s.setTool(toolCommit, true)
 	s.focus.Select(int(PaneCommit))
 	s.commit.typing = true
 	s.commit.msg.SetSoftWrap(true)
@@ -237,7 +234,7 @@ func (s *State) loadWork(fx flatte.Effects[State]) {
 // the file in the editor if it has conflicts, else of the first one.
 func (s *State) resolveConflicts(fx flatte.Effects[State]) {
 	c := &s.commit
-	s.hideCommit = false
+	s.setTool(toolCommit, true)
 	c.typing = false
 	if f := s.currentFile(); f.ready() && slices.ContainsFunc(c.work.Entries, func(e vcs.Entry) bool {
 		return e.Area == vcs.Conflicted && s.commitPath(e.Path) == f.path
@@ -251,7 +248,7 @@ func (s *State) resolveConflicts(fx flatte.Effects[State]) {
 
 // pollWork follows the git status tick while the pane shows.
 func (s *State) pollWork(fx flatte.Effects[State]) {
-	if s.commitShown() && !s.commit.reading && s.commit.busy == "" {
+	if s.toolOn(toolCommit) && !s.commit.reading && s.commit.busy == "" {
 		s.loadWork(fx)
 	}
 }
@@ -463,7 +460,7 @@ func (s *State) toggleAmend() {
 
 // commitTyping reports the message having the keyboard.
 func (s *State) commitTyping() bool {
-	return s.commitShown() && s.focused() == PaneCommit && s.commit.typing && s.activeOverlay() == overlayNone
+	return s.toolOn(toolCommit) && s.focused() == PaneCommit && s.commit.typing && s.activeOverlay() == overlayNone
 }
 
 // commitKey takes the Commit pane's keys: the message's while it is

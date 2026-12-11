@@ -232,7 +232,7 @@ func (s *State) sessionsWidth(frameW int) int {
 
 // sessionsShown reports whether a frame frameW wide shows the agents pane.
 func (s *State) sessionsShown(frameW int) bool {
-	return frameW >= sessionsHideBelow && !s.hideSessions
+	return frameW >= sessionsHideBelow && s.toolOn(toolAgents)
 }
 
 // termRows is the bottom area's height, and the terminal's first-open

@@ -130,11 +130,11 @@ func TestMenuChoicesActLikeTheirKeys(t *testing.T) {
 	}
 	// A shortcut on a menu item arrives as the menu choice.
 	d.Send(cmdKey('e', flatte.ModShift))
-	if !s.hideTree || strings.Contains(frameText(d.Frame()), "FILES") {
+	if s.toolOn(toolFiles) || strings.Contains(frameText(d.Frame()), "FILES") {
 		t.Fatal("⇧⌘E did not hide the files pane")
 	}
 	d.Send(flatte.MenuEvent{ID: mToggleFiles})
-	if s.hideTree {
+	if !s.toolOn(toolFiles) {
 		t.Fatal("View ▸ Files did not bring the pane back")
 	}
 }
@@ -207,7 +207,7 @@ func TestToolbarButtonsTogglePanes(t *testing.T) {
 		t.Fatal("toolbar Terminal did not open the terminal")
 	}
 	click("Agents")
-	if !s.hideSessions || strings.Contains(frameText(d.Frame()), "AGENTS") {
+	if s.toolOn(toolAgents) || strings.Contains(frameText(d.Frame()), "AGENTS") {
 		t.Fatal("toolbar Agents did not hide the agents pane")
 	}
 	click("Search anything")
@@ -216,7 +216,7 @@ func TestToolbarButtonsTogglePanes(t *testing.T) {
 	}
 	d.Send(key(flatte.KeyEscape))
 	click("Files")
-	if !s.hideTree {
+	if s.toolOn(toolFiles) {
 		t.Fatal("toolbar Files did not hide the files pane")
 	}
 	// Tab never lands on a hidden pane.

@@ -102,8 +102,8 @@ func TestToolsOpenInTheBottomArea(t *testing.T) {
 	s := d.State()
 	x, y := onRail(t, d, true, "terminal")
 	dropRail(t, d, "problems", x, y)
-	if g := s.groupOf("problems"); g != groupLeftBottom || s.hideProblems {
-		t.Fatalf("problems: group %v, hidden %v", g, s.hideProblems)
+	if g := s.groupOf("problems"); g != groupLeftBottom || !s.toolOn(toolProblems) {
+		t.Fatalf("problems: group %v, hidden %v", g, !s.toolOn(toolProblems))
 	}
 	if got := s.railOrder()[groupLeftBottom]; !slices.Equal(got, []string{"problems", "terminal", "log"}) {
 		t.Fatalf("left bottom group: %v", got)
@@ -132,7 +132,7 @@ func TestToolsOpenInTheBottomArea(t *testing.T) {
 	// Problems hidden: the terminal is alone at the bottom, in the editors'
 	// split again.
 	clickTarget(t, d, toolPrefix+"problems")
-	if !s.hideProblems {
+	if s.toolOn(toolProblems) {
 		t.Fatal("a click on the moved button did not hide problems")
 	}
 	if _, ok := frameLayout(d).Rects[idBottomArea]; ok {
@@ -191,8 +191,8 @@ func TestEscapeCancelsARailDrag(t *testing.T) {
 	d.Send(key(flatte.KeyEscape))
 	d.Send(flatte.MouseEvent{X: x, Y: y, Button: flatte.MouseLeft, Action: flatte.MouseRelease})
 	d.Settle()
-	if !s.toolRails.isZero() || s.hideTree {
-		t.Fatalf("after Escape: rails %v, files hidden %v", s.toolRails, s.hideTree)
+	if !s.toolRails.isZero() || !s.toolOn(toolFiles) {
+		t.Fatalf("after Escape: rails %v, files hidden %v", s.toolRails, !s.toolOn(toolFiles))
 	}
 	if _, ok := frameLayout(d).Rects[idRailGhost]; ok {
 		t.Fatal("the ghost outlived Escape")

@@ -29,24 +29,16 @@ func (s *State) paneShown(id string, frameW int) bool {
 		return false // the light editor has only its editors
 	}
 	switch id {
-	case "files":
-		return !s.hideTree
-	case "agents":
+	case toolAgents:
 		return s.sessionsShown(frameW)
-	case "outline":
-		return !s.hideOutline && frameW >= sessionsHideBelow
-	case "search":
-		return !s.hideSearch
-	case "problems":
-		return !s.hideProblems
-	case "commit":
-		return s.commitShown()
+	case toolOutline:
+		return s.toolOn(toolOutline) && frameW >= sessionsHideBelow
 	case "log":
 		return s.gitLog.open
 	case "terminal": // its panes, when they show away from the editors
 		return s.terminalAway()
 	}
-	return false
+	return s.toolOn(id)
 }
 
 // sidePanes are the panes showing on a side, top to bottom: its top
@@ -154,7 +146,7 @@ func (s *State) bottomArea(frameW, frameH int, g bool, pal *theme.Palette) layou
 func (s *State) bottomToolsOpen() bool {
 	order := s.railOrder()
 	for _, id := range slices.Concat(order[groupLeftBottom], order[groupRightBottom]) {
-		if t, ok := s.toolFor(id); ok && id != "terminal" && t.open(s) {
+		if t, ok := s.toolFor(id); ok && id != "terminal" && t.isOpen(s) {
 			return true
 		}
 	}

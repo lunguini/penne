@@ -20,7 +20,7 @@ func (s *State) gitItems() []flatte.MenuItem {
 		return it
 	}
 	commit := item(mCommit)
-	commit.Checked = s.commitShown()
+	commit.Checked = s.toolOn(toolCommit)
 	branches := item(mBranches)
 	resolve := item(mResolve)
 	resolve.Disabled = none || s.branches.info.Operation == "" && !slices.ContainsFunc(s.commit.work.Entries, func(e vcs.Entry) bool { return e.Area == vcs.Conflicted })

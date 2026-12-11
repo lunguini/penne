@@ -587,7 +587,7 @@ func (s *State) act(id string, fx flatte.Effects[State]) bool {
 	case actRevealTree:
 		s.showInFiles(arg, fx)
 	case actAddFolder:
-		s.hideTree = false
+		s.setTool(toolFiles, true)
 		s.addFolder(arg, "", fx)
 	case actRemoveFolder:
 		s.removeFolder(arg, fx)

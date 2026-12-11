@@ -101,7 +101,7 @@ const (
 // the pane shows.
 func (s *State) listSessions(fx flatte.Effects[State]) {
 	a := &s.agents
-	if a.listing || s.hideSessions {
+	if a.listing || !s.toolOn(toolAgents) {
 		return
 	}
 	if a.failures >= maxListFailures && a.skipped < retryPolls {

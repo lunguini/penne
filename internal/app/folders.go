@@ -138,7 +138,7 @@ func (s *State) addFolderDialog(fx flatte.Effects[State]) {
 			case err != nil:
 				s.notice = "Could not show the open dialog: " + err.Error()
 			case len(paths) > 0:
-				s.hideTree = false
+				s.setTool(toolFiles, true)
 				for _, p := range paths {
 					s.addFolder(p, "", fx)
 				}
@@ -340,7 +340,7 @@ func (s *State) refreshFolder(id string, fx flatte.Effects[State]) {
 // showInFiles shows path in the tree, adding its repository (else its
 // folder) when it is not there.
 func (s *State) showInFiles(path string, fx flatte.Effects[State]) {
-	s.hideTree = false
+	s.setTool(toolFiles, true)
 	s.focus.Select(int(PaneTree))
 	if !filepath.IsAbs(path) || s.folderOf(path) != nil {
 		s.reveal(path)

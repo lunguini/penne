@@ -98,13 +98,13 @@ func Menus(s *State) []flatte.Menu {
 	}
 	files := item(mToggleFiles)
 	files.Label = s.filesTitle()
-	files.Checked = !s.hideTree
+	files.Checked = s.toolOn(toolFiles)
 	agents := item(mToggleAgents)
-	agents.Checked = !s.hideSessions
+	agents.Checked = s.toolOn(toolAgents)
 	outline := item(mToggleOutline)
-	outline.Checked = !s.hideOutline
+	outline.Checked = s.toolOn(toolOutline)
 	problems := item(mToggleProblems)
-	problems.Checked = !s.hideProblems
+	problems.Checked = s.toolOn(toolProblems)
 	termItem := item(mToggleTerm)
 	termItem.Checked = s.terms.open
 	language := item(mLanguage)
@@ -643,13 +643,13 @@ func (s *State) menu(id string, fx flatte.Effects[State]) {
 			s.saveFile(f, fx)
 		}
 	case mToggleFiles:
-		s.hideTree = !s.hideTree
+		s.flipTool(toolFiles)
 		s.leaveHidden()
 	case mToggleAgents:
-		s.hideSessions = !s.hideSessions
+		s.flipTool(toolAgents)
 		s.leaveHidden()
 	case mToggleOutline:
-		s.hideOutline = !s.hideOutline
+		s.flipTool(toolOutline)
 		s.leaveHidden()
 	case mToggleProblems:
 		s.toggleProblems(fx)
@@ -704,17 +704,17 @@ func (s *State) menu(id string, fx flatte.Effects[State]) {
 func (s *State) visible(p Pane) bool {
 	switch p {
 	case PaneTree:
-		return !s.hideTree
+		return s.toolOn(toolFiles)
 	case PaneSessions:
-		return !s.hideSessions && s.wide
+		return s.toolOn(toolAgents) && s.wide
 	case PaneOutline:
-		return !s.hideOutline && s.wide
+		return s.toolOn(toolOutline) && s.wide
 	case PaneSearch:
-		return !s.hideSearch
+		return s.toolOn(toolSearch)
 	case PaneProblems:
-		return !s.hideProblems
+		return s.toolOn(toolProblems)
 	case PaneCommit:
-		return s.commitShown()
+		return s.toolOn(toolCommit)
 	case PaneGitLog:
 		return s.gitLog.open
 	case PaneTerminal:

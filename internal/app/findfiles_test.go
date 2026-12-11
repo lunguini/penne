@@ -91,8 +91,8 @@ func TestFindInFilesSearchesEveryFolder(t *testing.T) {
 	s.settings.cfg.Keymap.Preset = ""
 	s.resolveKeys()
 	d.Send(flatte.MenuEvent{ID: mSearchPane})
-	if s.hideSearch || s.focused() != PaneSearch || s.search.field != idSearchQuery {
-		t.Fatalf("not open: hidden %v, focus %v, field %q", s.hideSearch, s.focused(), s.search.field)
+	if !s.toolOn(toolSearch) || s.focused() != PaneSearch || s.search.field != idSearchQuery {
+		t.Fatalf("not open: hidden %v, focus %v, field %q", !s.toolOn(toolSearch), s.focused(), s.search.field)
 	}
 	typeSearch(d, "handler")
 	want := []string{"api/routes.go:3", "api/routes.go:4", "main.go:3", lib + "/serve.go:3", lib + "/serve.go:3"} // two on serve.go's line
@@ -263,7 +263,8 @@ func findSurface(t *testing.T) *State {
 	s.folders = append(s.folders, &folder{path: lib, name: "flatte", entries: tree.Root, scanned: true})
 	s.nameFolders()
 	s.rebuildTree()
-	s.hideTree, s.hideSearch = true, false
+	s.setTool(toolFiles, false)
+	s.setTool(toolSearch, true)
 	s.focus.Select(int(PaneSearch))
 	s.search.query.InsertText("tabs")
 	s.search.include.InsertText("*.go")

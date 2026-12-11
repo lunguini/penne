@@ -211,7 +211,7 @@ func (s *State) reportLanguage(svc *languageService, e lsp.Event) {
 			break // the first window dropped it: languageDropped told the others
 		}
 		w.s.languageEvent(svc, e)
-		if e.Kind == lsp.EventReady && !w.s.hideProblems {
+		if e.Kind == lsp.EventReady && w.s.toolOn(toolProblems) {
 			w.s.pullWorkspaceProblems(w.fx) // the window shows: what it has found
 		}
 		w.s.languageTokensLater(w.fx)

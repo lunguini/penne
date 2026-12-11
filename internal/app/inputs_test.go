@@ -109,7 +109,7 @@ func TestEveryTextInputEditsAlike(t *testing.T) {
 	}
 	s.branches.busy, s.branches.mode, s.branches.open = nil, "", false
 
-	s.hideSessions = false
+	s.setTool(toolAgents, true)
 	s.agents.renaming = "x"
 	s.focus.Select(int(PaneSessions))
 	checkInput(t, d, idAgentName)

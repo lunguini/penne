@@ -75,14 +75,14 @@ func TestARailButtonDragsToTheOtherSide(t *testing.T) {
 		t.Fatalf("the left bar's top is not the drop target: %+v", s.railDrag)
 	}
 	s.dropRailButton(flatte.MouseEvent{X: 1, Y: 10}, fx)
-	if s.groupOf("agents") != groupLeftTop || s.hideSessions {
-		t.Fatalf("dropped: group %v hidden %v", s.groupOf("agents"), s.hideSessions)
+	if s.groupOf("agents") != groupLeftTop || !s.toolOn(toolAgents) {
+		t.Fatalf("dropped: group %v hidden %v", s.groupOf("agents"), !s.toolOn(toolAgents))
 	}
 	// Dropped back where it came from: nothing moves, nothing toggles.
 	s.toolClick(flatte.MouseEvent{Target: toolPrefix + "agents", X: 1, Y: 3})
 	s.dragRailButton(flatte.MouseEvent{X: 1, Y: 14})
 	s.dropRailButton(flatte.MouseEvent{X: 1, Y: 14}, fx)
-	if s.groupOf("agents") != groupLeftTop || s.hideSessions {
+	if s.groupOf("agents") != groupLeftTop || !s.toolOn(toolAgents) {
 		t.Fatal("a drag within its own place changed the pane")
 	}
 }

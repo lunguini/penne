@@ -188,7 +188,7 @@ func (s *State) paneInputAt(id string) *flatui.TextField {
 	case idLogQuery, idLogPath:
 		return s.logField(id)
 	case idSearchQuery, idSearchReplace, idSearchInclude, idSearchExclude:
-		if !s.hideSearch {
+		if s.toolOn(toolSearch) {
 			return s.search.fieldOf(id)
 		}
 	case idFindQuery, idFindReplace:

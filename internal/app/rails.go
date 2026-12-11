@@ -132,7 +132,7 @@ func (s *State) placeTool(id string, g railGroup, slot int, fx flatte.Effects[St
 	if !s.moveToolTo(id, g, slot) {
 		return
 	}
-	if t, ok := s.toolFor(id); ok && !t.open(s) {
+	if t, ok := s.toolFor(id); ok && !t.isOpen(s) {
 		t.toggle(s, fx)
 	}
 	s.writeState(fx)

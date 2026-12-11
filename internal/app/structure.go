@@ -145,7 +145,7 @@ func (s *State) structureArrived(f *openFile, fx flatte.Effects[State]) {
 	if s.quick.open && s.quick.symbolMode() == quickFileSymbols {
 		s.rerank(fx)
 	}
-	if !s.hideOutline {
+	if s.toolOn(toolOutline) {
 		s.revealOutlineCaret()
 	}
 }
@@ -154,7 +154,7 @@ func (s *State) structureArrived(f *openFile, fx flatte.Effects[State]) {
 // symbols, for the offscreen snapshot command, which runs no update loop.
 func (s *State) ShowOutlineForSnapshot() {
 	s.loadStructureSync()
-	s.hideOutline = false
+	s.setTool(toolOutline, true)
 	s.leaveHidden()
 	s.revealOutlineCaret()
 }

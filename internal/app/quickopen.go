@@ -749,7 +749,7 @@ func (s *State) openSetting(def settingDef, fx flatte.Effects[State]) {
 }
 
 func (s *State) openAgentAction(id string, fx flatte.Effects[State]) {
-	s.hideSessions = false
+	s.setTool(toolAgents, true)
 	s.focus.Select(int(PaneSessions))
 	if sess := s.agents.sessions[id]; sess != nil {
 		if sess.State == agent.Done {

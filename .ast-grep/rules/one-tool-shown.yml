@@ -1,0 +1,18 @@
+id: one-tool-shown
+language: go
+severity: error
+message: Whether a tool window is open is toolsShown (s.toolOn, setTool, flipTool in internal/app/tools.go); never a hide…/…Open bool on State per tool.
+note: Six hide* fields mirrored the tools registry and a second id switch in paneShown (2026-12-11).
+rule:
+  kind: field_identifier
+  regex: ^(hide(Tree|Sessions|Outline|Search|Problems|Commit|Log|Terminal)|(files|agents|outline|search|problems|commit)(Open|Shown))$
+  inside:
+    stopBy: end
+    kind: type_spec
+    has:
+      field: name
+      regex: ^State$
+files:
+  - internal/app/*.go
+ignores:
+  - internal/app/*_test.go

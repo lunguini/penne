@@ -613,7 +613,7 @@ func (s *State) mouseProblemsScroll(m flatte.MouseEvent) bool {
 // measureProblems records the list's height and a row's from the last
 // layout, for the rows in view (adoptLayout).
 func (s *State) measureProblems() {
-	if s.hideProblems {
+	if !s.toolOn(toolProblems) {
 		return
 	}
 	p := &s.problems
@@ -849,8 +849,8 @@ func (p *problemsState) forget(origin string) {
 // toggleProblems shows the Problems window with the keyboard in it, or
 // closes it.
 func (s *State) toggleProblems(fx flatte.Effects[State]) {
-	s.hideProblems = !s.hideProblems
-	if s.hideProblems {
+	s.flipTool(toolProblems)
+	if !s.toolOn(toolProblems) {
 		s.leaveHidden()
 		return
 	}

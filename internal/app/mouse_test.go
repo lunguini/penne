@@ -92,18 +92,18 @@ func TestRailDragUsesTheActiveHoldRoute(t *testing.T) {
 		t.Fatal("motion did not reach the held rail button")
 	}
 	sendMouse(s, flatte.MouseEvent{X: 1, Y: 10, Button: flatte.MouseLeft, Action: flatte.MouseRelease})
-	if g := s.groupOf("agents"); g != groupLeftTop || s.hideSessions {
-		t.Fatalf("release did not move the pane: group=%v hidden=%v", g, s.hideSessions)
+	if g := s.groupOf("agents"); g != groupLeftTop || !s.toolOn(toolAgents) {
+		t.Fatalf("release did not move the pane: group=%v hidden=%v", g, !s.toolOn(toolAgents))
 	}
 	sendMouse(s, flatte.MouseEvent{Target: toolPrefix + "agents", X: 1, Y: 3, Button: flatte.MouseLeft, Action: flatte.MousePress})
 	sendMouse(s, flatte.MouseEvent{X: 158, Y: 10, Button: flatte.MouseLeft, Action: flatte.MouseMotion})
 	sendMouse(s, flatte.MouseEvent{X: 158, Y: 10, Button: flatte.MouseLeft, Action: flatte.MouseRelease})
-	if g := s.groupOf("agents"); g != groupRightTop || s.hideSessions {
-		t.Fatalf("drag back did not restore the pane: group=%v hidden=%v", g, s.hideSessions)
+	if g := s.groupOf("agents"); g != groupRightTop || !s.toolOn(toolAgents) {
+		t.Fatalf("drag back did not restore the pane: group=%v hidden=%v", g, !s.toolOn(toolAgents))
 	}
 	sendMouse(s, flatte.MouseEvent{Target: toolPrefix + "agents", X: 158, Y: 3, Button: flatte.MouseLeft, Action: flatte.MousePress})
 	sendMouse(s, flatte.MouseEvent{X: 158, Y: 3, Button: flatte.MouseLeft, Action: flatte.MouseRelease})
-	if !s.hideSessions {
+	if s.toolOn(toolAgents) {
 		t.Fatal("a click without a drag did not toggle the pane")
 	}
 	if s.railDrag.hold.held || s.railDrag.id != "" {

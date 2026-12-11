@@ -39,7 +39,7 @@ func TestQuitKeepsTheWorkspaceAndUnsavedEditsComeBack(t *testing.T) {
 	d.Send(key(flatte.KeyEnter))
 	d.Settle()
 	d.State().sizes.treeW = 33
-	d.State().hideSessions = true
+	d.State().setTool(toolAgents, false)
 
 	// Quit does not ask: the edits are kept, not lost.
 	d.Send(flatte.QuitRequest{})
@@ -55,8 +55,8 @@ func TestQuitKeepsTheWorkspaceAndUnsavedEditsComeBack(t *testing.T) {
 	if got := tabPaths(s); got != "a.txt b.txt" || s.currentFile().path != "b.txt" || !s.currentFile().ready() {
 		t.Fatalf("tabs %q showing %q (ready %v)", got, s.currentFile().path, s.currentFile().ready())
 	}
-	if s.sizes.treeW != 33 || !s.hideSessions {
-		t.Fatalf("sizes %+v, agents hidden %v", s.sizes, s.hideSessions)
+	if s.sizes.treeW != 33 || s.toolOn(toolAgents) {
+		t.Fatalf("sizes %+v, agents hidden %v", s.sizes, !s.toolOn(toolAgents))
 	}
 	a := s.files["a.txt"]
 	if a == nil || !a.ready() || !a.doc.Dirty() || lineText(a, 5) != "Xline 6" {

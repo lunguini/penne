@@ -121,7 +121,7 @@ func (o *outlineState) setCollapsed(key string, shut bool) {
 // syncOutline keeps the shown Outline on the current file's symbols, the
 // caret's row marked and in view.
 func (s *State) syncOutline(fx flatte.Effects[State]) {
-	if s.hideOutline || !s.visible(PaneOutline) {
+	if !s.toolOn(toolOutline) || !s.visible(PaneOutline) {
 		return
 	}
 	f := s.currentFile()

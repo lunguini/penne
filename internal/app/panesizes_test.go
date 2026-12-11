@@ -297,7 +297,7 @@ func TestHiddenPanesKeepTheirSize(t *testing.T) {
 	want := s.rects[idTreePane].W
 	d.Send(flatte.MenuEvent{ID: mToggleFiles})
 	d.Frame()
-	if !s.hideTree {
+	if s.toolOn(toolFiles) {
 		t.Fatal("the files pane did not hide")
 	}
 	d.Send(flatte.QuitRequest{})
@@ -307,8 +307,8 @@ func TestHiddenPanesKeepTheirSize(t *testing.T) {
 
 	d = launch(t, root, stateAt(dir))
 	s = d.State()
-	if !s.hideTree || s.sizes.treeW != want {
-		t.Fatalf("relaunched: hidden %v, width %d", s.hideTree, s.sizes.treeW)
+	if s.toolOn(toolFiles) || s.sizes.treeW != want {
+		t.Fatalf("relaunched: hidden %v, width %d", !s.toolOn(toolFiles), s.sizes.treeW)
 	}
 	d.Send(flatte.MenuEvent{ID: mToggleFiles})
 	d.Frame()

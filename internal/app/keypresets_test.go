@@ -261,12 +261,12 @@ func TestTerminalFallbackRunsTheCommand(t *testing.T) {
 	d := launch(t, t.TempDir())
 	s := d.State()
 	d.Send(flatte.KeyEvent{Key: flatte.KeyCharacter, Rune: 'e', Mod: flatte.ModCtrl | flatte.ModAlt})
-	if !s.hideTree {
+	if s.toolOn(toolFiles) {
 		t.Fatal("⌃⌥E did not hide the files")
 	}
-	before := s.hideSessions
+	before := s.toolOn(toolAgents)
 	d.Send(flatte.KeyEvent{Key: flatte.KeyCharacter, Rune: 'a', Mod: flatte.ModCtrl | flatte.ModAlt})
-	if s.hideSessions == before {
+	if s.toolOn(toolAgents) == before {
 		t.Fatal("⌃⌥A did not toggle the agents")
 	}
 }

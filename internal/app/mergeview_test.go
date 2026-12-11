@@ -235,8 +235,8 @@ func TestBranchMergeConflictOpensMergeView(t *testing.T) {
 	}
 	d.Answer(flatte.DialogResult{Button: 1})
 	waitFor(t, d, "the merge view", func(s *State) bool { mv := s.shownMerge(); return mv != nil && !mv.loading })
-	if mv := s.shownMerge(); mv.path != "a.txt" || len(mv.conflicts()) != 1 || !s.commitShown() {
-		t.Fatalf("merge view %+v, pane %v", mv, s.commitShown())
+	if mv := s.shownMerge(); mv.path != "a.txt" || len(mv.conflicts()) != 1 || !s.toolOn(toolCommit) {
+		t.Fatalf("merge view %+v, pane %v", mv, s.toolOn(toolCommit))
 	}
 }
 

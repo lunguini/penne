@@ -220,42 +220,38 @@ type State struct {
 	terms          terminals
 	clipboardPaste *pasteTarget
 
-	hideTree, hideSessions bool // panes the user hid (View menu, toolbar)
-	keyed                  bool // the event being handled is a key: a waiting parse waits on
-	hideOutline            bool
-	hideSearch             bool          // the Find in Files pane is closed
-	hideProblems           bool          // the Problems window is closed
-	problems               problemsState // the Problems window (problemsview.go)
-	hideCommit             bool          // the Commit pane is closed
-	commit                 commitState
-	gitLog                 gitLog                  // the Git Log tool window (gitlog.go)
-	blameHover             blameHover              // the commit under the pointer in an annotate gutter
-	commitMessages         map[string]string       // whole commit messages read for blame's hover, by hash
-	histories              map[string]*historyList // history tabs, by key
-	lochist                localHistory            // the workspace's kept versions (localhistory.go)
-	merges                 map[string]*mergeView   // merge views, by file
-	search                 searchState             // the Find in Files pane
-	findWin                findWindow              // the Find window (findwindow.go)
-	foldHover              int                     // 1 + the pane whose gutter the pointer is over; 0: none
-	toolRails              railLayout              // the tool buttons the user moved (zero: their home groups)
-	railDrag               railDrag                // a side bar button held
-	wide                   bool                    // the frame is wide enough for the sessions pane
-	frameW, frameH         int                     // the frame, in cells (columns and lines)
-	sizes                  sizes
-	sizeDrag               sizeDrag
-	restore                restoring              // the workspace's state, kept and put back
-	switcher               switcher               // the workspace switcher (workspaceswitch.go)
-	space                  space                  // the workspace open: its ID, name, file and settings layers
-	panics                 panicState             // the caught-error alert
-	rects                  map[string]layout.Rect // laid-out panes the splitters measure
-	recent                 []string               // opened files, most recent first (quick open)
-	launched               []string               // launcher entries used and commands run (keys), most recent first, repeats kept
-	accepted               map[string][]string    // suggestions chosen (labels) by language, most recent first, repeats kept (rememberAccepted)
+	toolsOn        toolsShown    // which tool windows are open (tools.go)
+	keyed          bool          // the event being handled is a key: a waiting parse waits on
+	problems       problemsState // the Problems window (problemsview.go)
+	commit         commitState
+	gitLog         gitLog                  // the Git Log tool window (gitlog.go)
+	blameHover     blameHover              // the commit under the pointer in an annotate gutter
+	commitMessages map[string]string       // whole commit messages read for blame's hover, by hash
+	histories      map[string]*historyList // history tabs, by key
+	lochist        localHistory            // the workspace's kept versions (localhistory.go)
+	merges         map[string]*mergeView   // merge views, by file
+	search         searchState             // the Find in Files pane
+	findWin        findWindow              // the Find window (findwindow.go)
+	foldHover      int                     // 1 + the pane whose gutter the pointer is over; 0: none
+	toolRails      railLayout              // the tool buttons the user moved (zero: their home groups)
+	railDrag       railDrag                // a side bar button held
+	wide           bool                    // the frame is wide enough for the sessions pane
+	frameW, frameH int                     // the frame, in cells (columns and lines)
+	sizes          sizes
+	sizeDrag       sizeDrag
+	restore        restoring              // the workspace's state, kept and put back
+	switcher       switcher               // the workspace switcher (workspaceswitch.go)
+	space          space                  // the workspace open: its ID, name, file and settings layers
+	panics         panicState             // the caught-error alert
+	rects          map[string]layout.Rect // laid-out panes the splitters measure
+	recent         []string               // opened files, most recent first (quick open)
+	launched       []string               // launcher entries used and commands run (keys), most recent first, repeats kept
+	accepted       map[string][]string    // suggestions chosen (labels) by language, most recent first, repeats kept (rememberAccepted)
 }
 
 // New returns the state for a workspace rooted at root.
 func New(root string) *State {
-	s := &State{root: root, version: "dev", deps: defaultDeps(), appearance: flatte.AppearanceDark, dirs: map[string]bool{}, scanning: true, files: map[string]*openFile{}, wraps: &wrapCache{}, diffs: map[string]*diffView{}, changes: map[string]*changeList{}, panes: []paneState{{viewID: 1, shown: -1}}, wide: true, hideOutline: true, hideSearch: true, hideProblems: true, hideCommit: true}
+	s := &State{root: root, version: "dev", deps: defaultDeps(), appearance: flatte.AppearanceDark, dirs: map[string]bool{}, scanning: true, files: map[string]*openFile{}, wraps: &wrapCache{}, diffs: map[string]*diffView{}, changes: map[string]*changeList{}, panes: []paneState{{viewID: 1, shown: -1}}, wide: true, toolsOn: toolsShown{toolFiles: true, toolAgents: true}}
 	s.focus.SetCount(int(paneCount))
 	s.resolveKeys()
 	s.syncKeymapChoice()

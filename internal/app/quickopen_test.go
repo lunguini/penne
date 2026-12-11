@@ -224,8 +224,8 @@ func TestQuickOpenFindsCommandsAndRunsThem(t *testing.T) {
 	}
 	d.Send(key(flatte.KeyEnter))
 	d.Settle()
-	if s.quick.open || !s.hideTree {
-		t.Fatalf("command did not run: launcher open=%v hideTree=%v", s.quick.open, s.hideTree)
+	if s.quick.open || s.toolOn(toolFiles) {
+		t.Fatalf("command did not run: launcher open=%v files shown=%v", s.quick.open, s.toolOn(toolFiles))
 	}
 }
 
@@ -481,8 +481,8 @@ func TestQuickOpenFindsAgentSessionsAsActions(t *testing.T) {
 	}
 	d.Send(key(flatte.KeyEnter))
 	d.Settle()
-	if s.quick.open || s.focused() != PaneSessions || s.hideSessions {
-		t.Fatalf("agent session action did not open the session pane: open=%v focus=%v hidden=%v", s.quick.open, s.focused(), s.hideSessions)
+	if s.quick.open || s.focused() != PaneSessions || !s.toolOn(toolAgents) {
+		t.Fatalf("agent session action did not open the session pane: open=%v focus=%v hidden=%v", s.quick.open, s.focused(), !s.toolOn(toolAgents))
 	}
 }
 

@@ -219,7 +219,7 @@ func TestEscapeFromEditorWhenFilesAreHidden(t *testing.T) {
 	d, _ := editing(t, "README.md")
 	s := d.State()
 	d.Send(cmdKey('e', flatte.ModShift))
-	if !s.hideTree {
+	if s.toolOn(toolFiles) {
 		t.Fatal("⌘⇧E did not hide Files")
 	}
 	d.Send(key(flatte.KeyEscape))
@@ -238,8 +238,8 @@ func TestEscapeFromPageWhenFilesAreHidden(t *testing.T) {
 	s := d.State()
 	d.Send(cmdKey('e', flatte.ModShift))
 	d.Send(cmdKey(','))
-	if !s.hideTree || s.currentFile().ready() {
-		t.Fatalf("setup: hidden Files %v, ready file %v", s.hideTree, s.currentFile().ready())
+	if s.toolOn(toolFiles) || s.currentFile().ready() {
+		t.Fatalf("setup: hidden Files %v, ready file %v", !s.toolOn(toolFiles), s.currentFile().ready())
 	}
 	d.Send(key(flatte.KeyEscape))
 	if s.focused() != PaneEditor {
