@@ -116,43 +116,7 @@ func (s *State) ideView(ctx flatte.RenderContext, g bool, pal *theme.Palette) []
 // frameWith is the frame of kids (header, body, status bar) with the
 // overlays, popovers and drag images that show over them.
 func (s *State) frameWith(kids []layout.Node, ctx flatte.RenderContext, g bool, pal *theme.Palette) flatte.Frame {
-	switch s.activeOverlay() {
-	case overlayQuick:
-		kids = slices.Insert(kids, 1, pickerAnchor(idQuickAnchor, pickerWidth(ctx.Width, g)))
-		kids = append(kids, s.quickPanel(ctx.Width, g))
-	case overlayLanguage:
-		kids = slices.Insert(kids, 1, pickerAnchor(idLanguageAnchor, pickerWidth(ctx.Width, g)))
-		kids = append(kids, s.languagePanel(ctx.Width, g, pal))
-	case overlayBranches:
-		kids = append(kids, s.branchPanel(ctx.Width, ctx.Height))
-		if sub := s.branchSubmenu(); sub != nil {
-			kids = append(kids, sub)
-		}
-	case overlayCommitHistory:
-		kids = append(kids, s.commitHistoryPanel(ctx.Width))
-	case overlayCrumbs:
-		kids = append(kids, s.crumbsView(ctx.Width))
-	case overlaySwitcher:
-		kids = append(kids, s.switcherPanel(ctx.Width))
-	case overlaySymbols:
-		kids = append(kids, s.diffSymbolsPanel(ctx.Width, g, pal, s.shownDiff()))
-	case overlayDiffOverflow:
-		kids = append(kids, s.diffOverflowPanel(ctx.Width, g, s.shownDiff()))
-	case overlayNavigation:
-		kids = append(kids, s.navigationView(ctx.Width, g)...)
-	case overlayRenamePreview:
-		kids = append(kids, s.renamePreviewView(ctx.Width)...)
-	case overlayHierarchy:
-		kids = append(kids, s.hierarchyView(g)...)
-	case overlayFont:
-		kids = append(kids, s.fontPanel(ctx.Width, g))
-	case overlayPrompt:
-		kids = slices.Insert(kids, 1, pickerAnchor(idPromptAnchor, panelWidth(ctx.Width, g, promptColumns, promptPoints)))
-		kids = append(kids, s.promptPanel(ctx.Width, g))
-	case overlayFindWin:
-		kids = slices.Insert(kids, 1, pickerAnchor(idFindWinAnchor, findWinSize(ctx.Width, g)))
-		kids = append(kids, s.findWinPanel(ctx.Width, g, pal))
-	}
+	kids = s.overlayView(kids, ctx, g, pal)
 	if s.activeOverlay() == overlayNone {
 		kids = append(kids, s.diagnosticPopover(ctx.Width, g)...)
 		kids = append(kids, s.blamePopover(ctx.Width, g)...)

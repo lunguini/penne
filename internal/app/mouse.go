@@ -187,42 +187,6 @@ type codeHover struct {
 	pos  buffer.Pos
 }
 
-func (s *State) mouseOverlay(m flatte.MouseEvent, fx flatte.Effects[State]) bool {
-	switch s.activeOverlay() {
-	case overlayDiffOverflow:
-		s.diffOverflowMouse(m)
-	case overlayNavigation:
-		s.navigationMouse(m, fx)
-	case overlayRenamePreview:
-		s.renamePreviewMouse(m, fx)
-	case overlayHierarchy:
-		s.hierarchyMouse(m, fx)
-	case overlayLanguage:
-		s.languageMouse(m, fx)
-	case overlayFont:
-		s.fontMouse(m, fx)
-	case overlaySymbols:
-		s.diffSymbolsMouse(s.shownDiff(), m, fx)
-	case overlayQuick:
-		s.quickMouse(m, fx)
-	case overlayFindWin:
-		s.findWinMouse(m, fx)
-	case overlayBranches:
-		s.branchMouse(m, fx)
-	case overlaySwitcher:
-		s.switcherMouse(m, fx)
-	case overlayPrompt:
-		s.promptMouse(m, fx)
-	case overlayCommitHistory:
-		s.commitHistoryMouse(m)
-	case overlayCrumbs:
-		s.crumbsMouse(m, fx)
-	default:
-		return false
-	}
-	return true
-}
-
 func (s *State) mouseTreeEdit(m flatte.MouseEvent, fx flatte.Effects[State]) bool {
 	if m.Target != idTreeEditName {
 		return false

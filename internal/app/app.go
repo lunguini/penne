@@ -854,49 +854,7 @@ func (s *State) key(k flatte.KeyEvent, fx flatte.Effects[State]) {
 	if s.inputCommand(k, fx) {
 		return
 	}
-	switch s.activeOverlay() {
-	case overlayDiffOverflow:
-		if s.diffOverflowKey(k) {
-			return
-		}
-	case overlayLanguage:
-		s.languageKey(k, fx)
-		return
-	case overlayFont:
-		s.fontKey(k, fx)
-		return
-	case overlaySymbols:
-		s.diffSymbolsKey(s.shownDiff(), k, fx)
-		return
-	case overlayQuick:
-		s.quickKey(k, fx)
-		return
-	case overlayFindWin:
-		s.findWinKey(k, fx)
-		return
-	case overlayNavigation:
-		s.navigationKey(k, fx)
-		return
-	case overlayRenamePreview:
-		s.renamePreviewKey(k, fx)
-		return
-	case overlayHierarchy:
-		s.hierarchyKey(k, fx)
-		return
-	case overlayPrompt:
-		s.promptKey(k, fx)
-		return
-	case overlayBranches:
-		s.branchKey(k, fx)
-		return
-	case overlaySwitcher:
-		s.switcherKey(k, fx)
-		return
-	case overlayCommitHistory:
-		s.commitHistoryKey(k)
-		return
-	case overlayCrumbs:
-		s.crumbsKey(k, fx)
+	if s.overlayKey(k, fx) {
 		return
 	}
 	if s.onboardKey(k, fx) || s.newTabKey(k, fx) {

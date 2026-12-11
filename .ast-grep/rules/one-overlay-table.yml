@@ -1,0 +1,14 @@
+id: one-overlay-table
+language: go
+severity: error
+message: What an overlay does (open, close, field, keys, mouse, view) is its entry in overlayTable (internal/app/overlays.go); never a switch over activeOverlay().
+note: Each overlay was a case in six switches; the switcher and the terminal find bar each added to all of them (2026-12-11).
+rule:
+  kind: expression_switch_statement
+  has:
+    field: value
+    pattern: s.activeOverlay()
+files:
+  - internal/app/*.go
+ignores:
+  - internal/app/*_test.go

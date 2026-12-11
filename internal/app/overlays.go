@@ -1,0 +1,280 @@
+package app
+
+import (
+	"slices"
+
+	"github.com/lunguini/flatte"
+	"github.com/lunguini/flatte/flatui"
+	"github.com/lunguini/flatte/flatui/layout"
+	"github.com/lunguini/flatte/theme"
+)
+
+// overlay is what shows over the window and has the keys and the pointer
+// (a picker, a dialog, a popup list), or overlayNone.
+type overlay int
+
+const (
+	overlayNone overlay = iota
+	overlayQuick
+	overlayLanguage
+	overlayBranches
+	overlaySymbols
+	overlayFont
+	overlayDiffOverflow
+	overlayFindWin
+	overlayNavigation
+	overlayRenamePreview
+	overlayPrompt        // a one-line prompt: Rename
+	overlayHierarchy     // a call or type hierarchy (hierarchy.go)
+	overlayCommitHistory // the Commit pane's recent messages (commit.go)
+	overlaySwitcher      // the workspace switcher (workspaceswitch.go)
+	overlayCrumbs        // a breadcrumb's sibling list (crumbs.go)
+)
+
+// overlayDef is everything the app asks of an overlay: adding one is an
+// entry in overlayTable, nothing else.
+type overlayDef struct {
+	kind  overlay
+	open  func(s *State) bool
+	close func(s *State)
+	// field is the text field that has the keyboard while it is open (nil:
+	// none; an empty ID: none just now).
+	field func(s *State) (string, *flatui.TextField)
+	// key handles k and reports whether it used it (most use every key).
+	key   func(s *State, k flatte.KeyEvent, fx flatte.Effects[State]) bool
+	mouse func(s *State, m flatte.MouseEvent, fx flatte.Effects[State])
+	// view adds the overlay to the frame's kids.
+	view func(s *State, kids []layout.Node, ctx flatte.RenderContext, g bool, pal *theme.Palette) []layout.Node
+}
+
+// overlayTable is the overlays, the first open one in this order being the
+// one that shows. It is set at initialisation: the entries reach code that
+// reads it (activeOverlay), which a direct read would make an
+// initialisation cycle.
+var overlayTable []overlayDef
+
+// every wraps a key handler that uses every key.
+func every(f func(s *State, k flatte.KeyEvent, fx flatte.Effects[State])) func(*State, flatte.KeyEvent, flatte.Effects[State]) bool {
+	return func(s *State, k flatte.KeyEvent, fx flatte.Effects[State]) bool { f(s, k, fx); return true }
+}
+
+// panel adds a node built from the frame's width.
+func panel(f func(s *State, w int, g bool) layout.Node) func(*State, []layout.Node, flatte.RenderContext, bool, *theme.Palette) []layout.Node {
+	return func(s *State, kids []layout.Node, ctx flatte.RenderContext, g bool, _ *theme.Palette) []layout.Node {
+		return append(kids, f(s, ctx.Width, g))
+	}
+}
+
+// anchored puts a picker's anchor under the header, as wide as the
+// picker, then the picker.
+func anchored(id string, width func(w int, g bool) layout.Size, f func(s *State, w int, g bool, pal *theme.Palette) layout.Node) func(*State, []layout.Node, flatte.RenderContext, bool, *theme.Palette) []layout.Node {
+	return func(s *State, kids []layout.Node, ctx flatte.RenderContext, g bool, pal *theme.Palette) []layout.Node {
+		kids = slices.Insert(kids, 1, pickerAnchor(id, width(ctx.Width, g)))
+		return append(kids, f(s, ctx.Width, g, pal))
+	}
+}
+
+func init() {
+	overlayTable = []overlayDef{
+		{
+			kind:  overlayDiffOverflow,
+			open:  func(s *State) bool { dv := s.shownDiff(); return dv != nil && dv.diffOverflow },
+			close: func(s *State) { s.shownDiff().diffOverflow = false },
+			key:   func(s *State, k flatte.KeyEvent, _ flatte.Effects[State]) bool { return s.diffOverflowKey(k) },
+			mouse: func(s *State, m flatte.MouseEvent, _ flatte.Effects[State]) { s.diffOverflowMouse(m) },
+			view:  panel(func(s *State, w int, g bool) layout.Node { return s.diffOverflowPanel(w, g, s.shownDiff()) }),
+		},
+		{
+			kind:  overlaySymbols,
+			open:  (*State).diffSymbolsOpen,
+			close: func(s *State) { s.closeDiffSymbols(s.shownDiff()) },
+			field: func(s *State) (string, *flatui.TextField) {
+				return s.id(idDiffSymbolsQuery), &s.shownDiff().symbols.query
+			},
+			key: every(func(s *State, k flatte.KeyEvent, fx flatte.Effects[State]) { s.diffSymbolsKey(s.shownDiff(), k, fx) }),
+			mouse: func(s *State, m flatte.MouseEvent, fx flatte.Effects[State]) {
+				s.diffSymbolsMouse(s.shownDiff(), m, fx)
+			},
+			view: func(s *State, kids []layout.Node, ctx flatte.RenderContext, g bool, pal *theme.Palette) []layout.Node {
+				return append(kids, s.diffSymbolsPanel(ctx.Width, g, pal, s.shownDiff()))
+			},
+		},
+		{
+			kind:  overlayBranches,
+			open:  func(s *State) bool { return s.branches.open },
+			close: (*State).closeBranches,
+			field: func(s *State) (string, *flatui.TextField) {
+				switch {
+				case s.branches.busy != nil || s.branches.confirming != nil:
+					return "", nil
+				case s.branches.mode != "":
+					return idBranchInput, &s.branches.input
+				}
+				return idBranchQuery, &s.branches.query
+			},
+			key:   every((*State).branchKey),
+			mouse: (*State).branchMouse,
+			view: func(s *State, kids []layout.Node, ctx flatte.RenderContext, _ bool, _ *theme.Palette) []layout.Node {
+				kids = append(kids, s.branchPanel(ctx.Width, ctx.Height))
+				if sub := s.branchSubmenu(); sub != nil {
+					kids = append(kids, sub)
+				}
+				return kids
+			},
+		},
+		{
+			kind:  overlaySwitcher,
+			open:  func(s *State) bool { return s.switcher.open },
+			close: (*State).closeSwitcher,
+			field: func(s *State) (string, *flatui.TextField) { return idSpaceQuery, &s.switcher.query },
+			key:   every((*State).switcherKey),
+			mouse: (*State).switcherMouse,
+			view:  panel(func(s *State, w int, _ bool) layout.Node { return s.switcherPanel(w) }),
+		},
+		{
+			kind:  overlayLanguage,
+			open:  func(s *State) bool { return s.language.open },
+			close: (*State).closeLanguage,
+			field: func(s *State) (string, *flatui.TextField) { return idLanguageQuery, &s.language.query },
+			key:   every((*State).languageKey),
+			mouse: (*State).languageMouse,
+			view:  anchored(idLanguageAnchor, pickerWidth, (*State).languagePanel),
+		},
+		{
+			kind:  overlayFont,
+			open:  func(s *State) bool { return s.settings.fontPick.key != "" && s.settingsShown() },
+			close: (*State).closeFontPicker,
+			field: func(s *State) (string, *flatui.TextField) { return idFontQuery, &s.settings.fontPick.query },
+			key:   every((*State).fontKey),
+			mouse: (*State).fontMouse,
+			view:  panel((*State).fontPanel),
+		},
+		{
+			kind:  overlayQuick,
+			open:  func(s *State) bool { return s.quick.open },
+			close: (*State).closeQuick,
+			field: func(s *State) (string, *flatui.TextField) { return idQuickOpenQuery, &s.quick.query },
+			key:   every((*State).quickKey),
+			mouse: (*State).quickMouse,
+			view: anchored(idQuickAnchor, pickerWidth, func(s *State, w int, g bool, _ *theme.Palette) layout.Node {
+				return s.quickPanel(w, g)
+			}),
+		},
+		{
+			kind:  overlayFindWin,
+			open:  func(s *State) bool { return s.findWin.open },
+			close: (*State).closeFindWindow,
+			field: func(s *State) (string, *flatui.TextField) {
+				sr := &s.findWin.search
+				return s.sid(sr, sr.field), sr.fieldOf(sr.field)
+			},
+			key:   every((*State).findWinKey),
+			mouse: (*State).findWinMouse,
+			view:  anchored(idFindWinAnchor, findWinSize, (*State).findWinPanel),
+		},
+		{
+			kind:  overlayNavigation,
+			open:  func(s *State) bool { return s.navigation != nil },
+			close: (*State).closeNavigation,
+			key:   every(func(s *State, k flatte.KeyEvent, fx flatte.Effects[State]) { s.navigationKey(k, fx) }),
+			mouse: (*State).navigationMouse,
+			view: func(s *State, kids []layout.Node, ctx flatte.RenderContext, g bool, _ *theme.Palette) []layout.Node {
+				return append(kids, s.navigationView(ctx.Width, g)...)
+			},
+		},
+		{
+			kind:  overlayRenamePreview,
+			open:  func(s *State) bool { return s.renamePreview != nil && s.renamePreview.open },
+			close: (*State).closeRenamePreview,
+			key:   every((*State).renamePreviewKey),
+			mouse: func(s *State, m flatte.MouseEvent, fx flatte.Effects[State]) { s.renamePreviewMouse(m, fx) },
+			view: func(s *State, kids []layout.Node, ctx flatte.RenderContext, _ bool, _ *theme.Palette) []layout.Node {
+				return append(kids, s.renamePreviewView(ctx.Width)...)
+			},
+		},
+		{
+			kind:  overlayPrompt,
+			open:  func(s *State) bool { return s.prompt.open },
+			close: (*State).closePrompt,
+			field: func(s *State) (string, *flatui.TextField) { return idPromptField, &s.prompt.query },
+			key:   every((*State).promptKey),
+			mouse: (*State).promptMouse,
+			view: anchored(idPromptAnchor, func(w int, g bool) layout.Size { return panelWidth(w, g, promptColumns, promptPoints) },
+				func(s *State, w int, g bool, _ *theme.Palette) layout.Node { return s.promptPanel(w, g) }),
+		},
+		{
+			kind:  overlayHierarchy,
+			open:  func(s *State) bool { return s.hierarchy != nil },
+			close: (*State).closeHierarchy,
+			key:   every((*State).hierarchyKey),
+			mouse: (*State).hierarchyMouse,
+			view: func(s *State, kids []layout.Node, _ flatte.RenderContext, g bool, _ *theme.Palette) []layout.Node {
+				return append(kids, s.hierarchyView(g)...)
+			},
+		},
+		{
+			kind:  overlayCommitHistory,
+			open:  func(s *State) bool { return s.commit.histOpen },
+			close: func(s *State) { s.commit.histOpen = false },
+			key:   every(func(s *State, k flatte.KeyEvent, _ flatte.Effects[State]) { s.commitHistoryKey(k) }),
+			mouse: func(s *State, m flatte.MouseEvent, _ flatte.Effects[State]) { s.commitHistoryMouse(m) },
+			view:  panel(func(s *State, w int, _ bool) layout.Node { return s.commitHistoryPanel(w) }),
+		},
+		{
+			kind:  overlayCrumbs,
+			open:  func(s *State) bool { return s.crumbs.open },
+			close: (*State).closeCrumbs,
+			key:   every((*State).crumbsKey),
+			mouse: (*State).crumbsMouse,
+			view:  panel(func(s *State, w int, _ bool) layout.Node { return s.crumbsView(w) }),
+		},
+	}
+}
+
+// shownOverlay is the overlay that shows, the first open in overlayTable;
+// nil when none is.
+func (s *State) shownOverlay() *overlayDef {
+	for i := range overlayTable {
+		if overlayTable[i].open(s) {
+			return &overlayTable[i]
+		}
+	}
+	return nil
+}
+
+func (s *State) activeOverlay() overlay {
+	if o := s.shownOverlay(); o != nil {
+		return o.kind
+	}
+	return overlayNone
+}
+
+func (s *State) closeOverlay() {
+	if o := s.shownOverlay(); o != nil {
+		o.close(s)
+	}
+}
+
+// overlayKey gives k to the overlay that shows; it reports whether it used
+// it.
+func (s *State) overlayKey(k flatte.KeyEvent, fx flatte.Effects[State]) bool {
+	o := s.shownOverlay()
+	return o != nil && o.key(s, k, fx)
+}
+
+func (s *State) mouseOverlay(m flatte.MouseEvent, fx flatte.Effects[State]) bool {
+	o := s.shownOverlay()
+	if o == nil {
+		return false
+	}
+	o.mouse(s, m, fx)
+	return true
+}
+
+// overlayView adds the overlay that shows to the frame's kids.
+func (s *State) overlayView(kids []layout.Node, ctx flatte.RenderContext, g bool, pal *theme.Palette) []layout.Node {
+	if o := s.shownOverlay(); o != nil {
+		return o.view(s, kids, ctx, g, pal)
+	}
+	return kids
+}
