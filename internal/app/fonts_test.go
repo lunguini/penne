@@ -240,8 +240,8 @@ func TestMissingFontWarnsAndStaysSaved(t *testing.T) {
 		t.Fatalf("Menlo not marked:\n%s", frameText(d.Frame()))
 	}
 	d.Send(key(flatte.KeyEscape))
-	// Other settings save it as it is.
-	d.State().settings.group = "appearance"
+	// Other settings save it as it is (a switch in the editor group).
+	d.State().settings.group = "editor"
 	d.Settle()
 	nth(t, d, "[○ ]", 0)
 	if c, _ := loadSettingsForTest(path); c.Appearance.Font != "Gone Sans" || c.Appearance.CodeFont != "menlo" {
@@ -249,6 +249,8 @@ func TestMissingFontWarnsAndStaysSaved(t *testing.T) {
 	}
 	// Installed later: the next read clears the warning.
 	setFonts(append(append([]window.FontFamily(nil), testFonts...), window.FontFamily{Name: "Gone Sans"}))
+	d.State().settings.group = "appearance"
+	d.Settle()
 	nth(t, d, "Gone Sans ▾", 0)
 	d.Send(key(flatte.KeyEscape))
 	if strings.Contains(frameText(d.Frame()), "Not installed") {
