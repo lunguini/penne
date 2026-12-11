@@ -232,7 +232,7 @@ func TestDesignReviewSnapshots(t *testing.T) {
 			}
 			s := testScannedState(t, root, "README.md")
 			s.ShowLive(true)
-			s.CaretForSnapshot(1 << 20) // the last line: out of view
+			s.CaretForSnapshot(1 << 20)                         // the last line: out of view
 			s.activePane().scroll, s.activePane().frac = 4, 9.5 // the picture's line, 9.5 lines into it
 			return s
 		}},
