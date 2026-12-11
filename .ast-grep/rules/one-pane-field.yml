@@ -1,0 +1,18 @@
+id: one-pane-field
+language: go
+severity: error
+message: "A pane's text field is one paneField in paneFields (internal/app/inputs.go), with its pane, IDs, when it has the keyboard, when it can take it and how it is focused; never a per-field case in textInput, paneInputAt or focusInput."
+note: Each pane field was a case in three switches that drifted (2026-12-11).
+rule:
+  kind: expression_case
+  regex: "^case (idTreeEditName|idTreeFindQuery|idAgentName|idOutlineFilter|idLogQuery|idSearchQuery)\\b"
+  inside:
+    stopBy: end
+    kind: method_declaration
+    has:
+      field: name
+      regex: ^(textInput|paneInputAt|focusInput)$
+files:
+  - internal/app/*.go
+ignores:
+  - internal/app/*_test.go

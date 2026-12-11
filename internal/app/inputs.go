@@ -1,6 +1,7 @@
 package app
 
 import (
+	"slices"
 	"strings"
 
 	"github.com/lunguini/flatte"
@@ -13,31 +14,12 @@ func (s *State) textInput() (string, *flatui.TextField) {
 	if o := s.shownOverlay(); o != nil && o.field != nil {
 		return o.field(s)
 	}
-	switch {
-	case s.focused() == PaneTree && s.treeEdit != nil && !s.treeEdit.committing:
-		return idTreeEditName, &s.treeEdit.name
-	case s.focused() == PaneTree && s.treeFind.active:
-		return idTreeFindQuery, &s.treeFind.query
-	case s.focused() == PaneSessions && s.agents.renaming != "":
-		return idAgentName, &s.agents.name
-	case s.focused() == PaneOutline && s.outline.filterFocused:
-		return idOutlineFilter, &s.outline.filter
-	case s.focused() == PaneGitLog && s.gitLog.field != "":
-		return s.gitLog.field, s.logField(s.gitLog.field)
-	case s.focused() == PaneSearch && s.search.field != "":
-		return s.search.field, s.search.fieldOf(s.search.field)
-	case s.focused() == PaneEditor && s.settingsShown() && s.settings.field != "":
-		return setPrefix + s.settings.field, s.settings.fieldOf(s.settings.field)
-	case s.focused() == PaneTerminal && s.terms.current() != nil && s.terms.current().find.open:
-		if tm := s.terms.current(); tm.find.focusedControl() == idFindQuery {
-			return s.termFindID(tm, idFindQuery), &tm.find.query
+	for _, pf := range paneFields {
+		if pf.pane != s.focused() || pf.typing == nil {
+			continue
 		}
-	case s.focused() == PaneEditor && s.findShown() && s.find.focused:
-		switch at := s.find.focusedControl(); at {
-		case idFindQuery:
-			return at, &s.find.query
-		case idFindReplace:
-			return at, &s.find.repl
+		if id, f, claimed := pf.typing(s); claimed {
+			return id, f
 		}
 	}
 	return "", nil
@@ -56,87 +38,223 @@ func (s *State) inputAt(id string) *flatui.TextField {
 }
 
 func (s *State) paneInputAt(id string) *flatui.TextField {
-	switch id {
-	case idTreeFindQuery:
-		if s.treeFind.active {
-			return &s.treeFind.query
-		}
-	case idTreeEditName:
-		if s.treeEdit != nil && !s.treeEdit.committing {
-			return &s.treeEdit.name
-		}
-	case idAgentName:
-		if s.agents.renaming != "" {
-			return &s.agents.name
-		}
-	case idOutlineFilter:
-		if s.focused() == PaneOutline && s.outline.filterFocused {
-			return &s.outline.filter
-		}
-	case idLogQuery, idLogPath:
-		return s.logField(id)
-	case idSearchQuery, idSearchReplace, idSearchInclude, idSearchExclude:
-		if s.toolOn(toolSearch) {
-			return s.search.fieldOf(id)
-		}
-	case idFindQuery, idFindReplace:
-		if !s.findShown() {
-			return nil
-		}
-		if id == idFindReplace {
-			return &s.find.repl
-		}
-		return &s.find.query
-	}
-	if isTermFindQuery(id) {
-		if tm := s.terms.current(); tm != nil && tm.find.open {
-			return &tm.find.query
-		}
-	}
-	if key, ok := strings.CutPrefix(id, setPrefix); ok && s.settingsShown() {
-		switch key {
-		case keyShell, keyAgentCommand, keyTextSize, keyCodeSize, keyFont, keyCodeFont, keyTermFont, keyTermSize:
-			return s.settings.fieldOf(key)
-		}
+	if pf := paneFieldOf(id); pf != nil {
+		return pf.at(s, id)
 	}
 	return nil
 }
 
 // focusInput gives the field id the keyboard.
 func (s *State) focusInput(id string, fx flatte.Effects[State]) {
-	switch id {
-	case idTreeFindQuery:
-		s.focus.Select(int(PaneTree))
-	case idTreeEditName:
-		s.focus.Select(int(PaneTree))
-	case idAgentName:
-		s.focus.Select(int(PaneSessions))
-	case idOutlineFilter:
-		s.focus.Select(int(PaneOutline))
-		s.outline.filterFocused = true
-	case idSearchQuery, idSearchReplace, idSearchInclude, idSearchExclude:
-		s.focus.Select(int(PaneSearch))
-		s.search.field = id
-		s.search.replacing = s.search.replacing || id == idSearchReplace
-	case idFindQuery, idFindReplace:
-		s.focus.Select(int(PaneEditor))
-		s.find.focused, s.find.at = true, id
-	case idLogQuery, idLogPath:
-		s.focus.Select(int(PaneGitLog))
-		s.gitLog.field = id
-	}
-	if isTermFindQuery(id) {
-		if tm := s.terms.current(); tm != nil {
-			s.focus.Select(int(PaneTerminal))
-			tm.find.focused, tm.find.at = true, idFindQuery
+	if pf := paneFieldOf(id); pf != nil && (pf.ready == nil || pf.ready(s)) {
+		s.focus.Select(int(pf.pane))
+		if pf.focus != nil {
+			pf.focus(s, id, fx)
 		}
 	}
-	if key, ok := strings.CutPrefix(id, setPrefix); ok {
-		s.focus.Select(int(PaneEditor))
-		if s.settings.field != key {
-			s.commitField(fx)
-			s.settings.field = key
+}
+
+// paneField is a text field (or a set of them) in a pane, as the keyboard
+// and the pointer find it: adding one is an entry in paneFields.
+type paneField struct {
+	pane Pane
+	owns func(id string) bool // the field IDs it is
+	// typing is the field with the keyboard while pane has the focus;
+	// claimed false: not this entry's (the next one is asked).
+	typing func(s *State) (id string, f *flatui.TextField, claimed bool)
+	// at is field id when it can take the keyboard, else nil.
+	at func(s *State, id string) *flatui.TextField
+	// ready reports whether focus can give it the keyboard (nil: always).
+	ready func(s *State) bool
+	// focus makes field id the pane's own (after the pane is focused).
+	focus func(s *State, id string, fx flatte.Effects[State])
+}
+
+// paneFieldOf is the entry that owns field id, nil for none.
+func paneFieldOf(id string) *paneField {
+	for i := range paneFields {
+		if paneFields[i].owns(id) {
+			return &paneFields[i]
 		}
+	}
+	return nil
+}
+
+// fieldIDs is an owns for the IDs ids.
+func fieldIDs(ids ...string) func(string) bool {
+	return func(id string) bool { return slices.Contains(ids, id) }
+}
+
+// paneFields are the panes' text fields; for one pane, those asked first
+// for the keyboard come first. Set at initialisation, as overlayTable.
+var paneFields []paneField
+
+func init() {
+	paneFields = []paneField{
+		{
+			pane: PaneTree, owns: fieldIDs(idTreeEditName),
+			typing: func(s *State) (string, *flatui.TextField, bool) {
+				if s.treeEdit != nil && !s.treeEdit.committing {
+					return idTreeEditName, &s.treeEdit.name, true
+				}
+				return "", nil, false
+			},
+			at: func(s *State, _ string) *flatui.TextField {
+				if s.treeEdit != nil && !s.treeEdit.committing {
+					return &s.treeEdit.name
+				}
+				return nil
+			},
+		},
+		{
+			pane: PaneTree, owns: fieldIDs(idTreeFindQuery),
+			typing: func(s *State) (string, *flatui.TextField, bool) {
+				if s.treeFind.active {
+					return idTreeFindQuery, &s.treeFind.query, true
+				}
+				return "", nil, false
+			},
+			at: func(s *State, _ string) *flatui.TextField {
+				if s.treeFind.active {
+					return &s.treeFind.query
+				}
+				return nil
+			},
+		},
+		{
+			pane: PaneSessions, owns: fieldIDs(idAgentName),
+			typing: func(s *State) (string, *flatui.TextField, bool) {
+				if s.agents.renaming != "" {
+					return idAgentName, &s.agents.name, true
+				}
+				return "", nil, false
+			},
+			at: func(s *State, _ string) *flatui.TextField {
+				if s.agents.renaming != "" {
+					return &s.agents.name
+				}
+				return nil
+			},
+		},
+		{
+			pane: PaneOutline, owns: fieldIDs(idOutlineFilter),
+			typing: func(s *State) (string, *flatui.TextField, bool) {
+				if s.outline.filterFocused {
+					return idOutlineFilter, &s.outline.filter, true
+				}
+				return "", nil, false
+			},
+			at: func(s *State, _ string) *flatui.TextField {
+				if s.focused() == PaneOutline && s.outline.filterFocused {
+					return &s.outline.filter
+				}
+				return nil
+			},
+			focus: func(s *State, _ string, _ flatte.Effects[State]) { s.outline.filterFocused = true },
+		},
+		{
+			pane: PaneGitLog, owns: fieldIDs(idLogQuery, idLogPath),
+			typing: func(s *State) (string, *flatui.TextField, bool) {
+				if s.gitLog.field != "" {
+					return s.gitLog.field, s.logField(s.gitLog.field), true
+				}
+				return "", nil, false
+			},
+			at:    func(s *State, id string) *flatui.TextField { return s.logField(id) },
+			focus: func(s *State, id string, _ flatte.Effects[State]) { s.gitLog.field = id },
+		},
+		{
+			pane: PaneSearch, owns: fieldIDs(idSearchQuery, idSearchReplace, idSearchInclude, idSearchExclude),
+			typing: func(s *State) (string, *flatui.TextField, bool) {
+				if s.search.field != "" {
+					return s.search.field, s.search.fieldOf(s.search.field), true
+				}
+				return "", nil, false
+			},
+			at: func(s *State, id string) *flatui.TextField {
+				if s.toolOn(toolSearch) {
+					return s.search.fieldOf(id)
+				}
+				return nil
+			},
+			focus: func(s *State, id string, _ flatte.Effects[State]) {
+				s.search.field = id
+				s.search.replacing = s.search.replacing || id == idSearchReplace
+			},
+		},
+		{
+			pane: PaneEditor, owns: func(id string) bool { return strings.HasPrefix(id, setPrefix) },
+			typing: func(s *State) (string, *flatui.TextField, bool) {
+				if s.settingsShown() && s.settings.field != "" {
+					return setPrefix + s.settings.field, s.settings.fieldOf(s.settings.field), true
+				}
+				return "", nil, false
+			},
+			at: func(s *State, id string) *flatui.TextField {
+				switch key := strings.TrimPrefix(id, setPrefix); key {
+				case keyShell, keyAgentCommand, keyTextSize, keyCodeSize, keyFont, keyCodeFont, keyTermFont, keyTermSize:
+					if s.settingsShown() {
+						return s.settings.fieldOf(key)
+					}
+				}
+				return nil
+			},
+			focus: func(s *State, id string, fx flatte.Effects[State]) {
+				if key := strings.TrimPrefix(id, setPrefix); s.settings.field != key {
+					s.commitField(fx)
+					s.settings.field = key
+				}
+			},
+		},
+		{
+			pane: PaneTerminal, owns: isTermFindQuery,
+			typing: func(s *State) (string, *flatui.TextField, bool) {
+				tm := s.terms.current()
+				if tm == nil || !tm.find.open {
+					return "", nil, false
+				}
+				if tm.find.focusedControl() == idFindQuery {
+					return s.termFindID(tm, idFindQuery), &tm.find.query, true
+				}
+				return "", nil, true
+			},
+			at: func(s *State, _ string) *flatui.TextField {
+				if tm := s.terms.current(); tm != nil && tm.find.open {
+					return &tm.find.query
+				}
+				return nil
+			},
+			ready: func(s *State) bool { return s.terms.current() != nil },
+			focus: func(s *State, _ string, _ flatte.Effects[State]) {
+				tm := s.terms.current()
+				tm.find.focused, tm.find.at = true, idFindQuery
+			},
+		},
+		{
+			pane: PaneEditor, owns: fieldIDs(idFindQuery, idFindReplace),
+			typing: func(s *State) (string, *flatui.TextField, bool) {
+				if !s.findShown() || !s.find.focused {
+					return "", nil, false
+				}
+				switch at := s.find.focusedControl(); at {
+				case idFindQuery:
+					return at, &s.find.query, true
+				case idFindReplace:
+					return at, &s.find.repl, true
+				}
+				return "", nil, true
+			},
+			at: func(s *State, id string) *flatui.TextField {
+				switch {
+				case !s.findShown():
+					return nil
+				case id == idFindReplace:
+					return &s.find.repl
+				}
+				return &s.find.query
+			},
+			focus: func(s *State, id string, _ flatte.Effects[State]) { s.find.focused, s.find.at = true, id },
+		},
 	}
 }
 
