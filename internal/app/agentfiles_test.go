@@ -97,7 +97,7 @@ func TestSelectedAgentMarksItsFilesAcrossFolders(t *testing.T) {
 	if s.agents.selected != "cl" {
 		t.Fatalf("selected %q", s.agents.selected)
 	}
-	if fill := s.agentRow(s.agents.sessions["cl"], true).(layout.Col).Box.Fill; fill != layout.FillSelectionRaised && fill != layout.FillSelection {
+	if fill := cardRowOf(s.agentRow(s.agents.sessions["cl"], true)).Box.Fill; fill != layout.FillSelectionRaised && fill != layout.FillSelection {
 		t.Fatalf("the selected card's fill %v: on the pane's card a window uses the raised selection", fill)
 	}
 	if fill := s.agentRow(s.agents.sessions["cl"], false).(layout.Col).Box.Fill; fill != layout.FillSelectionInactive && fill != layout.FillSelection {
@@ -318,4 +318,10 @@ func TestAMarkedNameKeepsItsWidth(t *testing.T) {
 	if all.W == 0 || all.Y < note.Rect.Y+note.Rect.H || all.X+all.W > pane.X+pane.W {
 		t.Fatalf("Show All at %+v, the note at %+v, the pane %+v", all, note.Rect, pane)
 	}
+}
+
+// cardRowOf is a kit.CardRow's row inside its card insets: the node
+// with the row's fill, tooltip and children.
+func cardRowOf(n layout.Node) layout.Col {
+	return n.(layout.Col).Children[1].(layout.Row).Children[1].(layout.Col)
 }

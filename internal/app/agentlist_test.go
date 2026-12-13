@@ -374,7 +374,7 @@ func TestClickingAnAgentPointsAtItsTerminal(t *testing.T) {
 	addFakeTerminal(s, one)
 	addFakeTerminal(s, two)
 	fill := func(id string) layout.Fill {
-		return s.agentRow(s.agents.sessions[id], true).(layout.Col).Box.Fill
+		return cardRowOf(s.agentRow(s.agents.sessions[id], true)).Box.Fill
 	}
 	number := func(id string) string {
 		tm := s.terminalOf(s.agents.sessions[id])
