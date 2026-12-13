@@ -27,7 +27,7 @@ func toolButton(id string, icon layout.IconName, word string, on, g bool) layout
 			st = layout.TextStyle{}
 		}
 		box.Selected = false
-		return layout.Row{NodeBase: layout.NodeBase{ID: id, W: layout.ControlSize(), H: layout.ControlSize(), Box: box}, Align: layout.AlignCenter,
+		return layout.Row{NodeBase: layout.NodeBase{ID: id, W: titleControl(), H: titleControl(), Box: box}, Align: layout.AlignCenter,
 			Children: []layout.Node{layout.Icon{NodeBase: layout.NodeBase{W: layout.Grow(1)}, Name: icon, Style: st}}}
 	}
 	st := subtle
@@ -46,7 +46,7 @@ func titleButton(id string, icon layout.IconName, label, tip string, pressed boo
 		box.Fill = layout.FillPressed
 	}
 	return layout.Row{
-		NodeBase: layout.NodeBase{ID: id, H: layout.ControlSize(), PadLeft: 1, PadRight: 1, Gap: 1, Tooltip: tip, Box: box},
+		NodeBase: layout.NodeBase{ID: id, H: titleControl(), PadLeft: 1, PadRight: 1, Gap: 1, Tooltip: tip, Box: box},
 		Align:    layout.AlignCenter,
 		Children: append([]layout.Node{
 			kit.Icon(icon, layout.ColorSecondary),
@@ -82,7 +82,7 @@ func (s *State) goToFileButton(g bool) layout.Node {
 		if tap := s.tapChord(mGoToFile); tap != "" { // IntelliJ's hint: Search Everywhere is ⇧⇧
 			chord = tap
 		}
-		h = layout.ControlSize()
+		h = titleControl()
 		kids = append(kids, kit.Icon(layout.IconSearch, layout.ColorSecondary))
 	} else {
 		box = layout.Box{Interactive: true}

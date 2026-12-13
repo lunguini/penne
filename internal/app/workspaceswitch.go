@@ -203,7 +203,7 @@ func (s *State) workspaceButton(g bool) layout.Node {
 		box.Fill = layout.FillPressed
 	}
 	return layout.Row{
-		NodeBase: layout.NodeBase{ID: idSpaceButton, H: layout.ControlSize(), PadLeft: 1, PadRight: 1, Gap: 1, Tooltip: tip, Box: box},
+		NodeBase: layout.NodeBase{ID: idSpaceButton, H: titleControl(), PadLeft: 1, PadRight: 1, Gap: 1, Tooltip: tip, Box: box},
 		Align:    layout.AlignCenter,
 		Children: []layout.Node{
 			kit.Icon(workspaceIcon(s.currentWorkspaceInfo()), layout.ColorSecondary),

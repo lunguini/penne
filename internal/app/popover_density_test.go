@@ -45,3 +45,30 @@ func TestBranchPopoverRowsFollowTheDensitysMenuMetrics(t *testing.T) {
 		}
 	}
 }
+
+// The title bar is a fixed strip (TitleBarPoints, where AppKit centers the
+// window buttons): at every density its controls (the workspace and branch
+// buttons, the search field) sit in it with at least 5 points above and
+// below, the density's control height where that fits.
+func TestTitleBarControlsFitTheStripAtEveryDensity(t *testing.T) {
+	t.Parallel()
+	for _, density := range []string{config.DensityCompact, "", config.DensityComfortable} {
+		s := testScannedState(t, copyFixture(t), "cmd/demo/main.go")
+		s.settings.cfg.Appearance.Density = density
+		s.branches.info = vcs.BranchState{Top: s.root, Branch: "main", Local: []vcs.Branch{{Name: "main", Current: true}}}
+		sizes := theme.Default().Size
+		if design := themeFor(s.settings.cfg.Appearance); design != nil {
+			sizes = design.Size
+		}
+		m := windowMetrics
+		m.Sizes = sizes
+		sc := layout.LayoutScene(View(s, flatte.RenderContext{Width: 140, Height: 40, Graphical: true}).Root, 140*m.Column, 40*m.Line, m)
+		want := min(sizes.Control, TitleBarPoints-10)
+		for _, id := range []string{idSpaceButton, idBranchButton, idGoToFile} {
+			r, ok := sc.Rects[id]
+			if !ok || r.H != want || r.Y < 5 || r.Y+r.H > TitleBarPoints-5 {
+				t.Errorf("density %q: %s %+v, want %v tall inside the %vpt strip with 5pt around it", density, id, r, want, TitleBarPoints)
+			}
+		}
+	}
+}

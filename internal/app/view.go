@@ -50,6 +50,12 @@ const (
 // window buttons in: the project name and branch share that middle line.
 const TitleBarPoints = 40
 
+// titleControl is a title bar control's height: the density's control,
+// but never closer than 5 points to the fixed strip's top and bottom, so
+// a taller control (Regular's and Comfortable's) still sits in the
+// strip with room around it, as the window buttons do.
+func titleControl() layout.Size { return layout.ControlSize().AtMost(TitleBarPoints - 10) }
+
 // Window chrome, in points. The title bar is hidden (cmd/penne sets
 // HideTitleBar), so the header row is the title bar and leaves the window
 // buttons' corner clear.
