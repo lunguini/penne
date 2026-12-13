@@ -57,7 +57,7 @@ func TestLanguageChoiceFiltersAndRehighlightsWithoutEditing(t *testing.T) {
 	sels, primary := f.doc.SelsForView(editor.UnshownView)
 	canUndo := f.doc.CanUndo()
 	button, ok := languageButton(s.status(true, 140))
-	if !ok || button.Label != "Go ▾" || !button.Plain {
+	if !ok || button.Label != "Go" || button.Chevron != layout.IconChevronDown || !button.Plain {
 		t.Fatalf("status language control = %+v, found %v", button, ok)
 	}
 

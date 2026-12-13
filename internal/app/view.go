@@ -330,7 +330,7 @@ func (s *State) windowStatus(caret []layout.Run, news [][]layout.Run, actions []
 			eol = "CRLF"
 		}
 		kids = append(kids, layout.Row{NodeBase: layout.NodeBase{ID: idStatusFile, PadRight: 2}, Align: layout.AlignCenter, Children: []layout.Node{
-			layout.Button{NodeBase: layout.NodeBase{ID: idLanguageStatus, Tooltip: s.tip("Choose language", mLanguage)}, Label: syntax.DisplayName(f.lang) + " ▾", Plain: true, Style: subtle},
+			layout.Button{NodeBase: layout.NodeBase{ID: idLanguageStatus, Tooltip: s.tip("Choose language", mLanguage)}, Label: syntax.DisplayName(f.lang), Chevron: layout.IconChevronDown, Plain: true, Style: subtle},
 			layout.Label{Text: "   " + eol + "   UTF-8", Style: subtle},
 		}})
 	}

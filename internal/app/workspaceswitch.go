@@ -208,7 +208,7 @@ func (s *State) workspaceButton(g bool) layout.Node {
 		Children: []layout.Node{
 			kit.Icon(workspaceIcon(s.currentWorkspaceInfo()), layout.ColorSecondary),
 			layout.Label{Text: title, Style: strong, Truncate: true},
-			layout.Icon{NodeBase: layout.NodeBase{W: layout.Points(10)}, Name: layout.IconChevronDown, Text: "▾", Style: subtle},
+			kit.MenuChevron(s.switcher.open, layout.ColorSecondary),
 		},
 	}
 }

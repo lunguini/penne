@@ -312,7 +312,7 @@ func (s *State) fontControl(key string) layout.Node {
 	if label == "" {
 		label = systemFontName(key)
 	}
-	btn := layout.Button{NodeBase: layout.NodeBase{ID: setPrefix + key, W: layout.Grow(1)}, Label: label + " ▾"}
+	btn := layout.Button{NodeBase: layout.NodeBase{ID: setPrefix + key, W: layout.Grow(1)}, Label: label, Chevron: layout.IconChevronDown}
 	kids := []layout.Node{btn}
 	if st.fonts.missing(cur) {
 		using := systemFontName(key)

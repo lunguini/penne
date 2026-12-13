@@ -321,7 +321,12 @@ func TestAMarkedNameKeepsItsWidth(t *testing.T) {
 }
 
 // cardRowOf is a kit.CardRow's row inside its card insets: the node
-// with the row's fill, tooltip and children.
-func cardRowOf(n layout.Node) layout.Col {
-	return n.(layout.Col).Children[1].(layout.Row).Children[1].(layout.Col)
+// with the row's fill and tooltip, its content between two side insets.
+func cardRowOf(n layout.Node) layout.Row {
+	return n.(layout.Col).Children[1].(layout.Row).Children[1].(layout.Row)
+}
+
+// cardRowContent is a kit.CardRow's children, between its side insets.
+func cardRowContent(n layout.Node) []layout.Node {
+	return cardRowOf(n).Children[1].(layout.Col).Children
 }

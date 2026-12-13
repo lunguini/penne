@@ -119,7 +119,7 @@ func TestOtherAgentsSessionsShow(t *testing.T) {
 		}
 	}
 	for k, want := range map[string]agent.Kind{"c1": agent.Claude, "x1": agent.Codex, "g1": agent.Gemini} {
-		head := cardRowOf(s.agentRow(s.agents.sessions[k], true)).Children[0].(layout.Row).Children
+		head := cardRowContent(s.agentRow(s.agents.sessions[k], true))[0].(layout.Row).Children
 		icon, ok := head[len(head)-2].(layout.Icon)
 		if !ok || icon.Name != agentMarks[want].icon || icon.Tooltip != agent.AdapterOf(want).Name {
 			t.Fatalf("%s: mark %+v", k, head[len(head)-2])

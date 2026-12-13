@@ -225,7 +225,7 @@ func (s *State) branchButton(g bool) layout.Node {
 	if !g {
 		return layout.Button{
 			NodeBase: layout.NodeBase{ID: idBranchButton, H: layout.Fixed(1), PadLeft: 1, PadRight: 1, Tooltip: tip, Box: layout.Box{Round: true, Interactive: true}},
-			Label:    label + " ▾", Plain: true, Style: subtle,
+			Label:    label, Chevron: layout.IconChevronDown, Plain: true, Style: subtle,
 		}
 	}
 	// A window's selector is a quiet title bar button, as the project's
@@ -234,7 +234,7 @@ func (s *State) branchButton(g bool) layout.Node {
 	// The search field next to it is the filled one: fields fill, buttons
 	// stay quiet.
 	return titleButton(idBranchButton, layout.IconBranch, label, tip, s.branches.open,
-		layout.Icon{NodeBase: layout.NodeBase{W: layout.Points(10)}, Name: layout.IconChevronDown, Text: "▾", Style: subtle})
+		kit.MenuChevron(s.branches.open, layout.ColorSecondary))
 }
 
 func (s *State) branchChoices() []branchChoice {
