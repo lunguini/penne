@@ -624,7 +624,7 @@ func agentKey(shown []*agent.Session) layout.Node {
 	for _, ad := range agent.Adapters { // by program, which is short and what is typed to start it
 		if seen[ad.Kind] {
 			if len(items) > 0 { // a step between agents in a window, two cells in a terminal
-				items = append(items, &layout.Spacer{NodeBase: layout.NodeBase{W: layout.Points(8).Cells(2)}})
+				items = append(items, &layout.Spacer{NodeBase: layout.NodeBase{W: layout.Steps(1).Cells(2)}})
 			}
 			items = append(items, layout.Row{NodeBase: layout.NodeBase{Tooltip: ad.Name}, Align: layout.AlignCenter, Children: []layout.Node{
 				// The state legend's gap between a mark and its name, in a
