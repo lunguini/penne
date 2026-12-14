@@ -464,7 +464,7 @@ func (s *State) openLogFile(i int, fx flatte.Effects[State]) {
 // commands.
 func (s *State) logKey(k flatte.KeyEvent, fx flatte.Effects[State]) bool {
 	l := &s.gitLog
-	if s.dropdownKey(k, fx) {
+	if s.dropdownEvent(k, fx) {
 		return true
 	}
 	if l.field != "" {
@@ -511,10 +511,6 @@ func (s *State) logClick(m flatte.MouseEvent, fx flatte.Effects[State]) bool {
 	}
 	l := &s.gitLog
 	t := m.Target
-	if m.Button == flatte.MouseLeft && s.dropdownClick(t, fx) {
-		l.field = ""
-		return true
-	}
 	switch {
 	case t == idLogQuery || t == idLogPath:
 		s.focus.Select(int(PaneGitLog))

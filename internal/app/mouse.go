@@ -1,8 +1,6 @@
 package app
 
 import (
-	"strings"
-
 	"github.com/lunguini/flatte"
 
 	"github.com/lunguini/penne/internal/buffer"
@@ -24,10 +22,9 @@ func (s *State) mouse(m flatte.MouseEvent, fx flatte.Effects[State]) {
 	if s.textDrag(m, fx) {
 		return
 	}
-	if m.Action == flatte.MousePress && m.Button == flatte.MouseLeft {
-		s.dismissDropdowns(m.Target) // a press elsewhere closes an open one
+	if s.dropdownEvent(m, fx) || s.choiceEvent(m, fx) { // a press outside an open one closes it, no further
+		return
 	}
-	s.dismissSettingChoice(m)
 	if s.completionMouse(m, fx) || s.quickFixMouse(m, fx) {
 		return
 	}
@@ -82,19 +79,6 @@ func (s *State) mouse(m flatte.MouseEvent, fx flatte.Effects[State]) {
 		return
 	}
 	s.mouseTerminalArea(m, fx)
-}
-
-func (s *State) dismissSettingChoice(m flatte.MouseEvent) {
-	if !s.settingsShown() || m.Action != flatte.MousePress || m.Button != flatte.MouseLeft {
-		return
-	}
-	if s.settings.choiceOpen == "" {
-		return
-	}
-	id := setPrefix + s.settings.choiceOpen
-	if m.Target != id && !strings.HasPrefix(m.Target, id+":") {
-		s.settings.choiceOpen = ""
-	}
 }
 
 func (s *State) mouseHold(m flatte.MouseEvent, fx flatte.Effects[State]) bool {

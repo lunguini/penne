@@ -13,7 +13,6 @@ import (
 	"strings"
 
 	"github.com/lunguini/flatte"
-	"github.com/lunguini/flatte/flatui/kit"
 	"github.com/lunguini/flatte/flatui/layout"
 
 	"github.com/lunguini/penne/internal/lsp"
@@ -627,12 +626,6 @@ func (s *State) serverSettings() []settingDef {
 				also: "lsp language server " + lang})
 			continue
 		}
-		options := lsp.ServerOptions(lang)
-		selected := slices.IndexFunc(options, func(option lsp.ServerOption) bool { return option.ID == s.serverChoice(lang) })
-		seg := kit.Segmented{ID: setPrefix + serverChoiceKey(lang), Selected: selected}
-		for _, option := range options {
-			seg.Options = append(seg.Options, option.Label)
-		}
 		description := "Select the server Penne uses for " + syntax.DisplayName(lang) + "."
 		switch lang {
 		case "python":
@@ -642,7 +635,7 @@ func (s *State) serverSettings() []settingDef {
 		}
 		defs = append(defs, settingDef{key: serverChoiceKey(lang), group: "languages", section: "Language servers",
 			name: syntax.DisplayName(lang) + " server", about: description,
-			control: seg.Layout, changed: c.LanguageServerChoices[lang] != "",
+			control: func() layout.Node { return s.choiceOf(serverChoiceKey(lang)) }, changed: c.LanguageServerChoices[lang] != "",
 			reset: func() {
 				c.LanguageServerChoices = cloneStringMap(c.LanguageServerChoices)
 				delete(c.LanguageServerChoices, lang)

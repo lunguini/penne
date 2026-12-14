@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/lunguini/flatte"
+	"github.com/lunguini/flatte/flatui"
 	"github.com/lunguini/flatte/flatui/kit"
 	"github.com/lunguini/flatte/flatui/layout"
 
@@ -74,15 +75,64 @@ var (
 	tabWidthOptions      = []int{2, 4, 8}
 )
 
-// choiceOf is choice key's control (see optionChoice), its value selected
-// (none for a value only the file has); too narrow for its options side by
-// side, a popup the page opens and closes.
+// choiceOf is choice key's control (choiceLabels): its options side by
+// side, its value selected (none for a value only the file has), or a
+// pop-up button where they do not fit. The choice with the keyboard
+// (settingsState.control) is drawn from its Select, open or not.
 func (s *State) choiceOf(key string) layout.Node {
 	st := &s.settings
+	labels, selected, _ := s.choiceLabels(key)
+	seg := kit.Segmented{ID: setPrefix + key, Options: labels, Selected: selected}
+	if st.control == key && (selected >= 0 || st.choice.IsOpen()) {
+		return st.choice.LayoutSegmented(seg)
+	}
+	if selected < 0 {
+		return seg.Layout() // a Select always has an option chosen
+	}
+	var sel flatui.Select
+	sel.SetOptions(labels)
+	sel.Select(selected)
+	return sel.LayoutSegmented(seg)
+}
+
+// choiceLabels is choice key's options as its control shows them and the
+// one set (-1: a value only the file has); ok is false for a key that is
+// no choice. The control (choiceOf) and its keys and clicks (choiceEvent)
+// read it.
+func (s *State) choiceLabels(key string) (labels []string, selected int, ok bool) {
+	c := &s.settings.cfg
+	if lang, ok := strings.CutPrefix(key, keyServerChoice); ok {
+		options := lsp.ServerOptions(lang)
+		for _, o := range options {
+			labels = append(labels, o.Label)
+		}
+		return labels, slices.IndexFunc(options, func(o lsp.ServerOption) bool { return o.ID == s.serverChoice(lang) }), len(options) > 0
+	}
+	switch key {
+	case keyTermSpacing:
+		for _, o := range lineSpacingOptions {
+			labels = append(labels, strconv.FormatFloat(o, 'f', 1, 64))
+		}
+		return labels, slices.Index(lineSpacingOptions, c.Terminal.Spacing()), true
+	case keyScrollback:
+		for _, o := range scrollbackOptions {
+			labels = append(labels, groupDigits(o))
+		}
+		return labels, slices.Index(scrollbackOptions, c.Terminal.ScrollbackLines()), true
+	case keyTabWidth:
+		for _, o := range tabWidthOptions {
+			labels = append(labels, strconv.Itoa(o))
+		}
+		return labels, slices.Index(tabWidthOptions, c.Editor.Tabs()), true
+	}
 	cur, opts := s.optionChoice(key)
-	seg := segmentedOf(setPrefix+key, optionIndex(key, *cur, opts), opts)
-	seg.Open, seg.Highlighted = st.choiceOpen == key, st.choiceIndex
-	return seg.Layout()
+	if cur == nil {
+		return nil, 0, false
+	}
+	for _, o := range opts {
+		labels = append(labels, o.label)
+	}
+	return labels, optionIndex(key, *cur, opts), true
 }
 
 // segmentedOf is a choice's control: its options' labels, selected the
@@ -168,16 +218,7 @@ func (s *State) moreSettings() (lead, rest []settingDef) {
 		{key: keyMode, group: "appearance", section: "Window", name: "Appearance", about: "Light or dark, or as the system is set (window).",
 			control: func() layout.Node { return s.choiceOf(keyMode) }, changed: a.Mode != "", reset: func() { a.Mode = "" }},
 	}
-	tabs := func() layout.Node {
-		seg := kit.Segmented{ID: setPrefix + keyTabWidth, Selected: -1, Open: st.choiceOpen == keyTabWidth, Highlighted: st.choiceIndex}
-		for i, n := range tabWidthOptions {
-			seg.Options = append(seg.Options, strconv.Itoa(n))
-			if n == e.Tabs() {
-				seg.Selected = i
-			}
-		}
-		return seg.Layout()
-	}
+	tabs := func() layout.Node { return s.choiceOf(keyTabWidth) }
 	rest = []settingDef{
 		{key: keyTabWidth, group: "editor", section: "Editing", name: "Tab width", about: "How many columns a tab takes, and Insert spaces for Tab inserts.",
 			control: tabs, changed: e.Tabs() != config.DefaultTabWidth, reset: func() { e.TabWidth = 0; s.tabsChanged() }},

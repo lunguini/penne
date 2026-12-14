@@ -516,3 +516,26 @@ func TestTreeRowsCountedInPoints(t *testing.T) {
 		t.Errorf("terminal rows %d, want 12", s.treeRows)
 	}
 }
+
+// The Files tree moves as a native outline: Home and End go to the first
+// and last rows, → on an open folder steps into it.
+func TestTreeHomeEndAndRightIntoFolder(t *testing.T) {
+	t.Parallel()
+	d := start(t, 120)
+	selectPath(t, d, "cmd/demo/main.go")
+	s := d.State()
+	rows := s.tree.VisibleRows()
+	d.Send(key(flatte.KeyEnd))
+	if id := s.tree.CursorID(); id != rows[len(rows)-1].ID {
+		t.Fatalf("End -> %q, want %q", id, rows[len(rows)-1].ID)
+	}
+	d.Send(key(flatte.KeyHome))
+	if id := s.tree.CursorID(); id != rows[0].ID {
+		t.Fatalf("Home -> %q, want %q", id, rows[0].ID)
+	}
+	selectPath(t, d, "cmd/demo")
+	d.Send(key(flatte.KeyRight))
+	if id := s.tree.CursorID(); id != "cmd/demo/main.go" {
+		t.Fatalf("→ on an open folder -> %q, want its first child", id)
+	}
+}

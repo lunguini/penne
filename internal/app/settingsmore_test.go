@@ -342,7 +342,8 @@ func TestKeymapDropdown(t *testing.T) {
 	s := d.State()
 	fx := flatte.Effects[State]{}
 	press := func(target string) {
-		s.settingsClick(flatte.MouseEvent{Target: target, Button: flatte.MouseLeft, Action: flatte.MousePress}, fx)
+		s.mouse(flatte.MouseEvent{Target: target, Button: flatte.MouseLeft, Action: flatte.MousePress}, fx)
+		s.mouse(flatte.MouseEvent{Target: target, Button: flatte.MouseLeft, Action: flatte.MouseRelease}, fx)
 		d.Settle()
 	}
 	press(setPrefix + keyKeymap)
@@ -363,9 +364,14 @@ func TestKeymapDropdown(t *testing.T) {
 		t.Fatal("an option's click did not choose")
 	}
 	press(setPrefix + keyKeymap)
-	press("outside")
-	if s.settings.keymap.IsOpen() {
-		t.Fatal("a press outside left the dropdown open")
+	press(setGroupPrefix + "editor") // what is under it does not get the press
+	if s.settings.keymap.IsOpen() || s.settings.shownGroup() != "keyboard" {
+		t.Fatalf("a press outside: open %v, group %q", s.settings.keymap.IsOpen(), s.settings.shownGroup())
+	}
+	press(setPrefix + keyKeymap)
+	d.Send(key(flatte.KeyEscape))
+	if s.settings.keymap.IsOpen() || s.settings.cfg.Keymap.Preset != "" {
+		t.Fatalf("Escape: open %v, preset %q", s.settings.keymap.IsOpen(), s.settings.cfg.Keymap.Preset)
 	}
 }
 
@@ -875,5 +881,29 @@ func TestFormatOnSaveSwitchPerLanguage(t *testing.T) {
 	clickID(t, d, setPrefix+keyFormatOnSave+":go"+resetSuffix)
 	if len(s.settings.cfg.Editor.FormatOnSaveLanguages) != 0 {
 		t.Fatalf("reset left %v", s.settings.cfg.Editor.FormatOnSaveLanguages)
+	}
+}
+
+// Typing over the commands' tree goes to the next command named so, as a
+// native outline's type-ahead does.
+func TestShortcutTreeTypeAhead(t *testing.T) {
+	t.Parallel()
+	d, _ := onSettings(t, "keyboard")
+	s := d.State()
+	tree := &s.settings.shortcuts
+	d.Send(key(flatte.KeyDown))
+	label := func() string {
+		for _, r := range tree.VisibleRows() {
+			if r.ID == tree.CursorID() {
+				return r.Label
+			}
+		}
+		return ""
+	}
+	for _, r := range "dup" {
+		d.Send(flatte.KeyEvent{Key: flatte.KeyCharacter, Rune: r})
+	}
+	if !strings.HasPrefix(strings.ToLower(label()), "dup") {
+		t.Fatalf("typing dup: cursor on %q", label())
 	}
 }

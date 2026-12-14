@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/lunguini/flatte"
+	"github.com/lunguini/flatte/flatui"
 	"github.com/lunguini/flatte/flatui/kit"
 	"github.com/lunguini/flatte/flatui/layout"
 
@@ -243,7 +244,7 @@ func (s *State) renamePreviewRow(index int, row renamePreviewRow) kit.ListRow {
 	selected := index == p.cursor
 	if row.occurrence < 0 {
 		count := strconv.Itoa(len(file.occurrences)) + " " + pluralWord(len(file.occurrences), "change", "changes")
-		toggle := layout.Toggle{NodeBase: layout.NodeBase{ID: renameFileCheckID(row.file)}, Kind: layout.ToggleCheckbox, Checked: p.fileIncluded(row.file)}
+		toggle := p.checkNode(index)
 		path := s.navigationLabel(file.path)
 		name, folder := filepath.Base(path), filepath.ToSlash(filepath.Dir(path))
 		runs := []layout.Run{{Text: name}}
@@ -254,7 +255,7 @@ func (s *State) renamePreviewRow(index int, row renamePreviewRow) kit.ListRow {
 			Meta: count, Selected: selected, Active: true, Strong: true, Tooltip: path}
 	}
 	occurrence := file.occurrences[row.occurrence]
-	toggle := layout.Toggle{NodeBase: layout.NodeBase{ID: renameOccurrenceCheckID(row.file, row.occurrence)}, Kind: layout.ToggleCheckbox, Checked: occurrence.included}
+	toggle := p.checkNode(index)
 	trimmed := strings.TrimLeft(occurrence.oldLine, " \t")
 	indent := len(occurrence.oldLine) - len(trimmed)
 	start := min(max(occurrence.from.Col-indent, 0), len(trimmed))
@@ -299,9 +300,10 @@ func (s *State) renamePreviewKey(k flatte.KeyEvent, fx flatte.Effects[State]) {
 		p.move(len(p.rows), len(p.rows))
 		p.reveal(p.cursor, renamePreviewRows)
 	case k.Key == flatte.KeyDelete && k.Mod == 0:
-		s.excludeRenamePreviewSelection()
+		_, _, exclude := p.check(p.cursor)
+		exclude(false)
 	case k.Key == flatte.KeyCharacter && k.Rune == ' ' && k.Mod == 0:
-		s.toggleRenamePreviewSelection()
+		p.checkEvent(p.cursor, k)
 	default:
 		s.closeRenamePreview()
 		return
@@ -328,16 +330,15 @@ func (s *State) renamePreviewMouse(m flatte.MouseEvent, fx flatte.Effects[State]
 		}
 	}
 	for i, row := range p.rows {
-		switch {
-		case m.Target == renameFileRowID(row.file) || m.Target == renameFileCheckID(row.file):
+		check, _, _ := p.check(i)
+		rowID := renameFileRowID(row.file)
+		if row.occurrence >= 0 {
+			rowID = renameOccurrenceRowID(row.file, row.occurrence)
+		}
+		if m.Target == rowID || m.Target == check {
 			p.cursor = i
-			if row.occurrence < 0 {
-				s.toggleRenamePreviewFile(row.file)
-			}
-			return true
-		case row.occurrence >= 0 && (m.Target == renameOccurrenceRowID(row.file, row.occurrence) || m.Target == renameOccurrenceCheckID(row.file, row.occurrence)):
-			p.cursor = i
-			s.toggleRenamePreviewOccurrence(row.file, row.occurrence)
+			m.Target = check // a press on the row is one on its checkbox, as on its label
+			p.checkEvent(i, m)
 			return true
 		}
 	}
@@ -348,51 +349,38 @@ func (s *State) renamePreviewMouse(m flatte.MouseEvent, fx flatte.Effects[State]
 	return false
 }
 
-func (s *State) toggleRenamePreviewSelection() {
-	p := s.renamePreview
-	if p == nil || p.cursor < 0 || p.cursor >= len(p.rows) {
-		return
+// check is row i's checkbox: its ID, whether it is ticked (a file's when
+// all its changes are), and what ticking it does.
+func (p *renamePreviewState) check(i int) (id string, on bool, set func(bool)) {
+	if i < 0 || i >= len(p.rows) {
+		return "", false, func(bool) {}
 	}
-	row := p.rows[p.cursor]
+	row := p.rows[i]
+	occ := p.files[row.file].occurrences
 	if row.occurrence < 0 {
-		s.toggleRenamePreviewFile(row.file)
-		return
-	}
-	s.toggleRenamePreviewOccurrence(row.file, row.occurrence)
-}
-
-func (s *State) excludeRenamePreviewSelection() {
-	p := s.renamePreview
-	if p == nil || p.cursor < 0 || p.cursor >= len(p.rows) {
-		return
-	}
-	row := p.rows[p.cursor]
-	if row.occurrence < 0 {
-		for i := range p.files[row.file].occurrences {
-			p.files[row.file].occurrences[i].included = false
+		return renameFileCheckID(row.file), p.fileIncluded(row.file), func(on bool) {
+			for k := range occ {
+				occ[k].included = on
+			}
 		}
-		return
 	}
-	p.files[row.file].occurrences[row.occurrence].included = false
+	return renameOccurrenceCheckID(row.file, row.occurrence), occ[row.occurrence].included, func(on bool) { occ[row.occurrence].included = on }
 }
 
-func (s *State) toggleRenamePreviewFile(file int) {
-	p := s.renamePreview
-	if p == nil || file < 0 || file >= len(p.files) {
-		return
-	}
-	include := !p.fileIncluded(file)
-	for i := range p.files[file].occurrences {
-		p.files[file].occurrences[i].included = include
-	}
+// checkNode is row i's checkbox, drawn by flatui.Toggle.
+func (p *renamePreviewState) checkNode(i int) layout.Node {
+	id, on, _ := p.check(i)
+	return flatui.Toggle{Checked: on}.Layout(id, layout.ToggleCheckbox, "", false)
 }
 
-func (s *State) toggleRenamePreviewOccurrence(file, occurrence int) {
-	p := s.renamePreview
-	if p == nil || file < 0 || file >= len(p.files) || occurrence < 0 || occurrence >= len(p.files[file].occurrences) {
-		return
+// checkEvent gives row i's checkbox ev (flatui.Toggle.Handle: Space, or a
+// press on it, flips it).
+func (p *renamePreviewState) checkEvent(i int, ev flatte.Event) {
+	id, on, set := p.check(i)
+	t := flatui.Toggle{Checked: on}
+	if t.Handle(id, ev) {
+		set(t.Checked)
 	}
-	p.files[file].occurrences[occurrence].included = !p.files[file].occurrences[occurrence].included
 }
 
 func (s *State) applyRenamePreview(fx flatte.Effects[State]) {

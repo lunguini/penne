@@ -53,7 +53,9 @@ func (s *State) glassSlider() layout.Node {
 	i := glassStop(st.cfg.Appearance)
 	return layout.Row{NodeBase: layout.NodeBase{Gap: 1}, Align: layout.AlignCenter, Children: []layout.Node{
 		layout.Slider{NodeBase: layout.NodeBase{ID: setPrefix + keyTranslucency, W: layout.Fixed(glassSliderCols), Tooltip: "← → step through the levels"},
-			Value: glassAmount(st.cfg.Appearance), Steps: len(glassOptions), Focused: st.slider == keyTranslucency && s.focused() == PaneEditor},
+			// No focus ring: only a press gives it the keyboard, and a
+			// native control rings for keyboard focus alone.
+			Value: glassAmount(st.cfg.Appearance), Steps: len(glassOptions)},
 		layout.Label{NodeBase: layout.NodeBase{W: layout.Fixed(6)}, Text: glassOptions[i].label},
 	}}
 }
@@ -63,7 +65,7 @@ func (s *State) glassSlider() layout.Node {
 // release saves it (dragGlass, releaseGlass).
 func (s *State) pressGlass(m flatte.MouseEvent) {
 	st := &s.settings
-	st.slider = keyTranslucency
+	st.control = keyTranslucency
 	st.glassDrag.press(m, 0)
 	st.glassRect = m.TargetRect
 	s.focus.Select(int(PaneEditor))
@@ -91,7 +93,7 @@ func (s *State) releaseGlass(fx flatte.Effects[State]) {
 // leaves it. It reports whether it used the key.
 func (s *State) glassKey(k flatte.KeyEvent, fx flatte.Effects[State]) bool {
 	st := &s.settings
-	if st.slider != keyTranslucency || st.field != "" || k.Mod != 0 {
+	if st.control != keyTranslucency || st.field != "" || k.Mod != 0 {
 		return false
 	}
 	switch k.Key {
@@ -105,9 +107,9 @@ func (s *State) glassKey(k flatte.KeyEvent, fx flatte.Effects[State]) bool {
 		}
 		return true
 	case flatte.KeyEscape:
-		st.slider = ""
+		st.control = ""
 		return true
 	}
-	st.slider = "" // any other key leaves it, and goes on
+	st.control = "" // any other key leaves it, and goes on
 	return false
 }

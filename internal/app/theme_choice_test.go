@@ -177,7 +177,7 @@ func TestKeymapChoiceIsSaved(t *testing.T) {
 	s.openTab(settingsTab, true, fx)
 	s.showGroup("keyboard", fx)
 	d.Frame()
-	s.dropdownClick(setPrefix+keyKeymap, fx)
+	s.dropdownEvent(flatte.MouseEvent{Target: setPrefix + keyKeymap, Button: flatte.MouseLeft, Action: flatte.MousePress}, fx)
 	s.settings.keymap.MoveDown()
 	d.Send(flatte.KeyEvent{Key: flatte.KeyEnter})
 	d.Settle()

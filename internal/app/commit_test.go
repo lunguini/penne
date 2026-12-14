@@ -139,15 +139,15 @@ func TestCommitAmendAndHistory(t *testing.T) {
 	s := d.State()
 	waitFor(t, d, "history", func(s *State) bool { return len(s.commit.history) == 1 })
 	clickTarget(t, d, idCommitAmend)
-	if !s.commit.amend || s.commit.msg.Value() != "init" {
-		t.Fatalf("Amend: on %v, message %q", s.commit.amend, s.commit.msg.Value())
+	if !s.commit.amend.Checked || s.commit.msg.Value() != "init" {
+		t.Fatalf("Amend: on %v, message %q", s.commit.amend.Checked, s.commit.msg.Value())
 	}
 	if !strings.Contains(frameText(d.Frame()), "[ Amend ]") {
 		t.Fatal("the buttons do not say Amend")
 	}
 	clickTarget(t, d, idCommitAmend) // unticked, the message it filled goes
-	if s.commit.amend || s.commit.msg.Value() != "" {
-		t.Fatalf("Amend off: on %v, message %q", s.commit.amend, s.commit.msg.Value())
+	if s.commit.amend.Checked || s.commit.msg.Value() != "" {
+		t.Fatalf("Amend off: on %v, message %q", s.commit.amend.Checked, s.commit.msg.Value())
 	}
 	clickTarget(t, d, idCommitHistory)
 	if s.activeOverlay() != overlayCommitHistory {

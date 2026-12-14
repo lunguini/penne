@@ -100,6 +100,16 @@ func TestRenamePreviewShowsChangesAndExcludesFileAndOccurrence(t *testing.T) {
 	clickTarget(t, d, renameFileCheckID(1))
 	clickTarget(t, d, renameOccurrenceCheckID(0, 0))
 	d.Settle()
+	// Space flips the selected row's checkbox, as on a native one.
+	space := flatte.KeyEvent{Key: flatte.KeyCharacter, Rune: ' '}
+	d.Send(space)
+	if !p.files[0].occurrences[0].included {
+		t.Fatalf("Space did not tick the occurrence (cursor %d)", p.cursor)
+	}
+	d.Send(space)
+	if p.files[0].occurrences[0].included {
+		t.Fatal("Space did not untick the occurrence")
+	}
 	if p.files[0].occurrences[0].included || p.fileIncluded(1) {
 		t.Fatalf("the occurrence/file checkboxes did not update: overlay=%v cursor=%d top=%d active=%v files=%+v", s.activeOverlay(), p.cursor, p.top, p.open, p.files)
 	}

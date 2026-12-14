@@ -587,7 +587,7 @@ func Handle(s *State, ev flatte.Event, fx flatte.Effects[State]) {
 		s.openFiles(e.Paths, fx)
 	case flatte.ResizeEvent:
 		s.releaseTabs("")
-		s.settings.choiceOpen = ""
+		s.settings.choice.Close() // its side-by-side or pop-up form may change
 		s.frameW, s.frameH = e.Width, e.Height
 		s.wide = e.Width >= sessionsHideBelow
 		s.leaveHidden()
@@ -966,9 +966,9 @@ func (s *State) treeKey(k flatte.KeyEvent, fx flatte.Effects[State]) {
 		if id != "" {
 			s.confirmTreeTrash(id, fx)
 		}
-	case k.Key == flatte.KeyUp || isRune(k, 'k'):
+	case isRune(k, 'k'):
 		tree.MoveUp()
-	case k.Key == flatte.KeyDown || isRune(k, 'j'):
+	case isRune(k, 'j'):
 		tree.MoveDown()
 	case k.Key == flatte.KeyLeft || isRune(k, 'h'):
 		if row, ok := s.cursorRow(); ok && row.Expanded {
@@ -978,10 +978,14 @@ func (s *State) treeKey(k flatte.KeyEvent, fx flatte.Effects[State]) {
 		}
 	case k.Key == flatte.KeyRight || isRune(k, 'l'):
 		if row, ok := s.cursorRow(); ok && row.Expandable && !row.Expanded {
-			s.toggle(id, fx)
+			s.toggle(id, fx) // a folder not yet read is read as it opens
+		} else if k.Key == flatte.KeyRight {
+			tree.Handle(idTreeRows, k) // an open folder's first child
 		}
 	case k.Key == flatte.KeyEnter:
 		s.activate(id, true, fx)
+	default:
+		tree.Handle(idTreeRows, k) // ↑ ↓, Home End, the pages, ⌘↑ ⌘↓, type-ahead
 	}
 }
 

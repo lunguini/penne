@@ -201,8 +201,10 @@ func shortcutTreeNodes() flatui.Tree {
 }
 
 // shortcutTreeKey handles a key over the commands' tree: ↑ and ↓ move
-// (running off either end is the groups', and reports false), → expands
-// or steps in, ← collapses or steps out, Enter records the row's chords.
+// (running off either end is the groups', and reports false), Enter
+// records the row's chords, and the tree has the rest as a native outline
+// does (flatui.Tree.Handle: → expands or steps in, ← collapses or steps
+// out, Home End, a letter goes to the next command named so).
 func (s *State) shortcutTreeKey(k flatte.KeyEvent) bool {
 	t := &s.settings.shortcuts
 	rows := t.VisibleRows()
@@ -224,30 +226,15 @@ func (s *State) shortcutTreeKey(k flatte.KeyEvent) bool {
 			return false
 		}
 		t.MoveDown()
-	case flatte.KeyRight:
-		if rows[at].Expandable && !rows[at].Expanded {
-			t.Toggle(rows[at].ID)
-		} else if at < len(rows)-1 {
-			t.MoveDown()
-		}
-	case flatte.KeyLeft:
-		if rows[at].Expandable && rows[at].Expanded {
-			t.Toggle(rows[at].ID)
-		} else {
-			for i := at - 1; i >= 0; i-- {
-				if rows[i].Expandable && rows[i].Depth < rows[at].Depth {
-					t.SelectVisible(i)
-					break
-				}
-			}
-		}
 	case flatte.KeyEnter:
 		if !rows[at].Expandable {
 			s.settings.recording = rows[at].ID
 			s.focus.Select(int(PaneEditor))
 		}
+	case flatte.KeyLeft, flatte.KeyRight, flatte.KeyHome, flatte.KeyEnd, flatte.KeyCharacter:
+		return t.Handle(idShortcutTree, k)
 	default:
-		return false
+		return false // the pages scroll the page
 	}
 	return true
 }

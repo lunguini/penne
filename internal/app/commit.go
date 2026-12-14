@@ -57,9 +57,9 @@ type commitState struct {
 	folded   map[vcs.Area]bool
 	scroll   glide
 	msg      flatui.Textarea
-	typing   bool // the message has the keyboard
-	amend    bool
-	amended  string // the message Amend filled in (unticking takes it out again)
+	typing   bool          // the message has the keyboard
+	amend    flatui.Toggle // the Amend checkbox
+	amended  string        // the message Amend filled in (unticking takes it out again)
 	history  []string
 	histOpen bool
 	hist     listScroll
@@ -413,11 +413,11 @@ func (s *State) commitNow(push bool, fx flatte.Effects[State]) {
 	case s.branches.info.Operation == "rebasing":
 		s.continueRebase(fx)
 		return
-	case !c.staged() && !c.amend && s.branches.info.Operation != "merging":
+	case !c.staged() && !c.amend.Checked && s.branches.info.Operation != "merging":
 		c.err = "Nothing is staged: stage files with their + button or Space, or lines from their diff."
 		return
 	}
-	amend := c.amend
+	amend := c.amend.Checked
 	label := "Committing…"
 	if amend {
 		label = "Amending…"
@@ -427,7 +427,7 @@ func (s *State) commitNow(push bool, fx flatte.Effects[State]) {
 		func(s *State, fx flatte.Effects[State]) {
 			c := &s.commit
 			c.msg.SetValue("")
-			c.amend, c.amended = false, ""
+			c.amend.Checked, c.amended = false, ""
 			s.notice = "Committed: " + subject
 			s.loadCommitHistory(fx)
 			s.loadBranches(fx)
@@ -440,16 +440,15 @@ func (s *State) commitNow(push bool, fx flatte.Effects[State]) {
 		}, fx)
 }
 
-// toggleAmend ticks Amend, filling an empty message with the last
+// amendChanged follows Amend ticked: an empty message takes the last
 // commit's; unticked, a message it filled and left as it was goes.
-func (s *State) toggleAmend() {
+func (s *State) amendChanged() {
 	c := &s.commit
-	c.amend = !c.amend
 	switch {
-	case c.amend && strings.TrimSpace(c.msg.Value()) == "" && len(c.history) > 0:
+	case c.amend.Checked && strings.TrimSpace(c.msg.Value()) == "" && len(c.history) > 0:
 		c.msg.SetValue(c.history[0])
 		c.amended = c.history[0]
-	case !c.amend && c.amended != "" && c.msg.Value() == c.amended:
+	case !c.amend.Checked && c.amended != "" && c.msg.Value() == c.amended:
 		c.msg.SetValue("")
 		c.amended = ""
 	}
@@ -551,12 +550,14 @@ func (s *State) commitMouse(m flatte.MouseEvent, fx flatte.Effects[State]) bool 
 	}
 	s.focus.Select(int(PaneCommit))
 	c.typing = false
+	if c.amend.Handle(idCommitAmend, m) {
+		s.amendChanged()
+		return true
+	}
 	switch m.Target {
 	case idCommitMessage:
 		c.typing = true
 		s.areaEvent(idCommitMessage, &c.msg, m, fx)
-	case idCommitAmend:
-		s.toggleAmend()
 	case idCommitButton:
 		s.commitNow(false, fx)
 	case idCommitPushButton:

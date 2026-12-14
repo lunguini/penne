@@ -187,6 +187,8 @@ func (s *State) autoSaveLeft(left *openFile, wasEditor bool, fx flatte.Effects[S
 // (refreshFileIndex), and saves every edited file as it goes to the back,
 // when auto-save is on focus change.
 func (s *State) windowFocus(e flatte.FocusEvent, fx flatte.Effects[State]) {
+	s.dropdownEvent(e, fx) // an open list closes, as a native one does
+	s.choiceEvent(e, fx)
 	if e.Focused {
 		s.refreshFileIndex(fx) // what changed meanwhile in folders the watch does not see
 	}

@@ -56,60 +56,41 @@ func (s *State) dropdowns() []settingDropdown {
 	}, s.logDropdowns()...)
 }
 
-// dropdownClick handles a press on a dropdown's button or option, and
-// closes an open one a press elsewhere misses; it reports whether the
-// press was a dropdown's.
-func (s *State) dropdownClick(target string, fx flatte.Effects[State]) bool {
+// dropdownEvent gives the dropdowns ev as a native pop-up button takes it
+// (flatui.Select.Handle): every pointer event (a press on a button opens
+// or closes its list, on an option chooses it; elsewhere it closes an
+// open list and goes no further), and an open one the keys and the
+// window's focus. A choice made is applied (chosen, saved when it changed
+// the settings); a press on one focuses its pane. It reports whether ev
+// was a dropdown's.
+func (s *State) dropdownEvent(ev flatte.Event, fx flatte.Effects[State]) bool {
+	_, isKey := ev.(flatte.KeyEvent)
 	for _, d := range s.dropdowns() {
-		wasOpen := d.sel.IsOpen()
-		if d.sel.Click(target, d.id) {
-			if wasOpen && !d.sel.IsOpen() && d.chosen(d.sel.Selected(), fx) {
-				s.saveSettings(fx)
-			}
-			s.focus.Select(int(d.pane))
-			return true
+		if isKey && !d.sel.IsOpen() {
+			continue // a closed one has no keyboard focus
 		}
-		if d.sel.IsOpen() && !strings.HasPrefix(target, d.id+":") { // its search field keeps it open
-			d.sel.Close()
-		}
-	}
-	return false
-}
-
-// dropdownKey handles a key while a dropdown is open: Escape and Tab close
-// it, ↑ ↓ move, Enter chooses, typing searches a searchable one.
-func (s *State) dropdownKey(k flatte.KeyEvent, fx flatte.Effects[State]) bool {
-	for _, d := range s.dropdowns() {
-		if !d.sel.IsOpen() {
+		was := d.sel.Selected()
+		if !d.sel.Handle(d.id, ev) {
 			continue
 		}
-		switch k.Key {
-		case flatte.KeyEscape, flatte.KeyTab:
-			d.sel.Close()
-		case flatte.KeyUp:
-			d.sel.MoveUp()
-		case flatte.KeyDown:
-			d.sel.MoveDown()
-		case flatte.KeyEnter:
-			d.sel.Confirm()
-			if !d.sel.IsOpen() && d.chosen(d.sel.Selected(), fx) {
-				s.saveSettings(fx)
+		if m, ok := ev.(flatte.MouseEvent); ok && m.Action == flatte.MousePress && overID(d.id, m.Target) {
+			s.focus.Select(int(d.pane))
+			if d.pane == PaneGitLog {
+				s.gitLog.field = "" // the log's text filters lose the keyboard
 			}
-		default:
-			return d.sel.Edit(k)
+		}
+		if d.sel.Selected() != was && d.chosen(d.sel.Selected(), fx) {
+			s.saveSettings(fx)
 		}
 		return true
 	}
 	return false
 }
 
-// dismissDropdowns closes the open dropdowns a press on target misses.
-func (s *State) dismissDropdowns(target string) {
-	for _, d := range s.dropdowns() {
-		if d.sel.IsOpen() && target != d.id && !strings.HasPrefix(target, d.id+":") {
-			d.sel.Close()
-		}
-	}
+// overID reports whether target is the control laid out with id or one
+// of its parts ("id:…"), as Flatte's widgets name them.
+func overID(id, target string) bool {
+	return target == id || strings.HasPrefix(target, id+":")
 }
 
 // syncThemeChoice keeps the theme's dropdown on the settings' theme.

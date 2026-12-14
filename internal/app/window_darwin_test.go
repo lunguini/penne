@@ -424,6 +424,15 @@ func TestDesignReviewSnapshots(t *testing.T) {
 			}
 			return testScannedState(t, root, "Dockerfile")
 		}},
+		{"settings-dropdown", func(t *testing.T) *State { // Appearance: a segmented choice taken by a press, the theme's dropdown open
+			s := testScannedState(t, copyFixture(t), "README.md")
+			s.openTab(settingsTab, true, flatte.Effects[State]{})
+			s.focus.Select(int(PaneEditor))
+			s.takeChoice(keyMode, flatte.Effects[State]{})
+			s.syncThemeChoice()
+			s.settings.themeChoice.Open()
+			return s
+		}},
 		{"settings-theme-catppuccin", func(t *testing.T) *State {
 			s := testScannedState(t, copyFixture(t), "README.md")
 			s.settings.cfg.Appearance.Theme = "catppuccin"

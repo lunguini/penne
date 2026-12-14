@@ -11,7 +11,6 @@ import (
 
 	"github.com/lunguini/flatte"
 	"github.com/lunguini/flatte/flatui"
-	"github.com/lunguini/flatte/flatui/kit"
 	"github.com/lunguini/flatte/flatui/layout"
 
 	"github.com/lunguini/penne/internal/config"
@@ -102,14 +101,14 @@ type settingsState struct {
 	// the families.
 	size, codeSize, font, codeFont flatui.TextField
 	field                          string
-	choiceOpen                     string
-	// slider is the setting whose slider has the keyboard ("": none);
-	// glassDrag holds the Translucency slider while it is pressed, over
-	// glassRect.
-	slider             string
+	// control is the setting whose control has the keyboard, the
+	// Translucency slider or a choice, from a press on it ("": none);
+	// choice is that choice's Select (choiceEvent). glassDrag holds the
+	// slider while it is pressed, over glassRect.
+	control            string
+	choice             flatui.Select
 	glassDrag          pointerHold
 	glassRect          layout.Rect
-	choiceIndex        int
 	scroll             glide // where the page is scrolled
 	fonts              fontList
 	fontPick           fontPicker
@@ -536,16 +535,6 @@ func (s *State) settingDefinitions() []settingDef {
 		in.Placeholder, in.W = placeholder, layout.Fixed(28)
 		return in
 	}
-	choice := func(key string, cur int, opts []int) layout.Node {
-		seg := kit.Segmented{ID: setPrefix + key, Selected: -1, Open: st.choiceOpen == key, Highlighted: st.choiceIndex}
-		for i, o := range opts {
-			seg.Options = append(seg.Options, groupDigits(o))
-			if o == cur {
-				seg.Selected = i
-			}
-		}
-		return seg.Layout()
-	}
 	// sizer is a text size: smaller, the points to type over, larger.
 	sizer := func(key, what string, def int) layout.Node {
 		in := st.fieldOf(key).Layout(setPrefix+key, st.field == key && s.focused() == PaneEditor)
@@ -607,13 +596,11 @@ func (s *State) settingDefinitions() []settingDef {
 		{key: keyTermSize, group: "terminal", section: "Font", name: "Terminal text size", about: "Terminals' text. " + sizes + "the code size by default, window).",
 			control: func() layout.Node { return sizer(keyTermSize, "terminal text", int(cmp.Or(a.CodeFontSize, 13))) }, changed: tm.FontSize > 0, reset: func() { tm.FontSize = 0 }},
 		{key: keyTermSpacing, group: "terminal", section: "Font", name: "Line spacing", about: "The height of a terminal's lines over the code's (window).",
-			control: func() layout.Node {
-				return spacingChoice(tm.Spacing(), st.choiceOpen == keyTermSpacing, st.choiceIndex)
-			}, changed: tm.Spacing() != 1, reset: func() { tm.LineSpacing = 0 }},
+			control: func() layout.Node { return s.choiceOf(keyTermSpacing) }, changed: tm.Spacing() != 1, reset: func() { tm.LineSpacing = 0 }},
 		{key: keyShell, group: "terminal", section: "Shell", name: "Shell", about: "The program new terminals run (login shell). Empty: " + shellHint + ".",
 			control: func() layout.Node { return field(keyShell, st.shell, shellHint) }, changed: tm.Shell != "", reset: func() { tm.Shell = "" }},
 		{key: keyScrollback, group: "terminal", section: "Shell", name: "Scrollback", about: "Lines a terminal keeps above the screen (new terminals).",
-			control: func() layout.Node { return choice(keyScrollback, tm.ScrollbackLines(), scrollbackOptions) },
+			control: func() layout.Node { return s.choiceOf(keyScrollback) },
 			changed: tm.Scrollback != 0 && tm.Scrollback != config.DefaultScrollback, reset: func() { tm.Scrollback = 0 }},
 		{key: keyAgentCommand, group: "agents", section: "Sessions", name: "Agent command", about: "What Agents ▸ New Agent Session runs in its terminal.",
 			control: func() layout.Node { return field(keyAgentCommand, st.cmd, config.DefaultAgentCommand) }, changed: ag.Command != "", reset: func() { ag.Command = "" }},

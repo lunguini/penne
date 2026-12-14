@@ -22,12 +22,9 @@ func (s *State) settingsClick(m flatte.MouseEvent, fx flatte.Effects[State]) boo
 		return false
 	}
 	st := &s.settings
-	if st.choiceOpen != "" && m.Target != setPrefix+st.choiceOpen && !strings.HasPrefix(m.Target, setPrefix+st.choiceOpen+":") {
-		st.choiceOpen = ""
-	}
 	if m.Button == flatte.MouseLeft && m.Action == flatte.MousePress {
-		if m.Target != setPrefix+keyTranslucency {
-			st.slider = "" // a press elsewhere takes the keyboard from the slider
+		if st.control == keyTranslucency && m.Target != setPrefix+keyTranslucency {
+			st.control = "" // a press elsewhere takes the keyboard from the slider
 		}
 		// The commands' tree: a menu's row folds it, a command's records.
 		if st.treeBuilt {
@@ -43,10 +40,6 @@ func (s *State) settingsClick(m flatte.MouseEvent, fx flatte.Effects[State]) boo
 				s.startRecording(keyShortcutPrefix + id)
 				return true
 			}
-		}
-		// A dropdown's button opens it, an option chooses.
-		if s.dropdownClick(m.Target, fx) {
-			return true
 		}
 	}
 	if m.Target == idSettingsOpenFile || m.Target == idSettingsRevealFile {
@@ -91,23 +84,7 @@ func (s *State) settingsClick(m flatte.MouseEvent, fx flatte.Effects[State]) boo
 		s.commitField(fx) // a press elsewhere leaves a field
 		return false
 	}
-	key, option, _ := strings.Cut(key, ":") // a kit.Segmented option: key:index
-	if option == "" {
-		if _, selected, ok := s.choiceSelection(key); ok {
-			if st.field != "" {
-				s.commitField(fx)
-			}
-			if st.choiceOpen == key {
-				st.choiceOpen = ""
-			} else {
-				st.choiceOpen, st.choiceIndex = key, selected
-			}
-			s.focus.Select(int(PaneEditor))
-			return true
-		}
-	} else if st.choiceOpen == key {
-		st.choiceOpen = ""
-	}
+	key, option, _ := strings.Cut(key, ":") // a control's part: key:part
 	if (option != "" || !s.flipSetting(key)) && !s.valueSettingClick(key, option, m, fx) {
 		return true
 	}
@@ -298,32 +275,8 @@ func (s *State) settingsKey(k flatte.KeyEvent, fx flatte.Effects[State]) bool {
 		s.recordShortcut(k, fx)
 		return true
 	}
-	if s.dropdownKey(k, fx) {
+	if s.dropdownEvent(k, fx) || s.choiceEvent(k, fx) {
 		return true
-	}
-	if st.choiceOpen != "" {
-		count, _, ok := s.choiceSelection(st.choiceOpen)
-		if !ok || count == 0 {
-			st.choiceOpen = ""
-		} else {
-			switch {
-			case k.Key == flatte.KeyEscape:
-				st.choiceOpen = ""
-				return true
-			case k.Key == flatte.KeyUp && k.Mod == 0:
-				st.choiceIndex = (st.choiceIndex + count - 1) % count
-				return true
-			case k.Key == flatte.KeyDown && k.Mod == 0:
-				st.choiceIndex = (st.choiceIndex + 1) % count
-				return true
-			case k.Key == flatte.KeyEnter:
-				s.settingsClick(flatte.MouseEvent{Target: setPrefix + st.choiceOpen + ":" + strconv.Itoa(st.choiceIndex), Button: flatte.MouseLeft, Action: flatte.MousePress}, fx)
-				return true
-			case k.Key == flatte.KeyTab:
-				st.choiceOpen = ""
-				return false
-			}
-		}
 	}
 	if s.glassKey(k, fx) {
 		return true
@@ -368,48 +321,94 @@ func (s *State) settingsKey(k flatte.KeyEvent, fx flatte.Effects[State]) bool {
 	return true
 }
 
-func (s *State) choiceSelection(key string) (count, selected int, ok bool) {
-	if lang, ok := strings.CutPrefix(key, keyServerChoice); ok {
-		options := lsp.ServerOptions(lang)
-		if len(options) == 0 {
-			return 0, 0, false
-		}
-		selected = slices.IndexFunc(options, func(option lsp.ServerOption) bool { return option.ID == s.serverChoice(lang) })
-		if selected < 0 {
-			selected = 0
-		}
-		return len(options), selected, true
+// choiceEvent gives ev to the choice with the keyboard
+// (settingsState.control), as a native segmented control or pop-up button
+// takes it (flatui.Select.Handle, inline): a press on a choice gives it
+// the keyboard; then ← → Home End step it, a press on an option chooses
+// it, its pop-up button opens its list (whose keys and outside presses are
+// the list's), Esc lets it go, and another key or a press elsewhere lets
+// it go and goes on. A new option is set and saved. It reports whether ev
+// was the choice's.
+func (s *State) choiceEvent(ev flatte.Event, fx flatte.Effects[State]) bool {
+	st := &s.settings
+	if !s.settingsShown() {
+		return false
 	}
-	switch key {
-	case keyTermSpacing:
-		count, selected = len(lineSpacingOptions), -1
-		for i, option := range lineSpacingOptions {
-			if option == s.settings.cfg.Terminal.Spacing() {
-				selected = i
-				break
-			}
+	m, isMouse := ev.(flatte.MouseEvent)
+	press := isMouse && m.Action == flatte.MousePress && m.Button == flatte.MouseLeft
+	if press && !st.choice.IsOpen() {
+		if key, ok := s.choiceAt(m.Target); ok {
+			s.takeChoice(key, fx)
 		}
-	case keyScrollback:
-		count, selected = len(scrollbackOptions), -1
-		for i, option := range scrollbackOptions {
-			if option == s.settings.cfg.Terminal.ScrollbackLines() {
-				selected = i
-				break
-			}
-		}
-	case keyTabWidth:
-		count, selected = len(tabWidthOptions), slices.Index(tabWidthOptions, s.settings.cfg.Editor.Tabs())
-	default:
-		cur, opts := s.optionChoice(key)
-		if cur == nil {
-			return 0, 0, false
-		}
-		count, selected = len(opts), optionIndex(key, *cur, opts)
 	}
-	if selected < 0 {
-		selected = 0
+	key := st.control
+	labels, was, ok := s.choiceLabels(key)
+	if !ok {
+		return false // the slider's, or none
 	}
-	return count, selected, true
+	id := setPrefix + key
+	if k, isKey := ev.(flatte.KeyEvent); isKey && !st.choice.IsOpen() {
+		if st.field != "" || s.focused() != PaneEditor {
+			return false
+		}
+		switch {
+		case k.Key == flatte.KeyEscape:
+			st.control = ""
+			return true
+		case k.Mod != 0 || k.Key != flatte.KeyLeft && k.Key != flatte.KeyRight && k.Key != flatte.KeyHome && k.Key != flatte.KeyEnd:
+			st.control = "" // any other key lets it go, and goes on (↑ ↓ to the groups)
+			return false
+		}
+	}
+	if !st.choice.IsOpen() {
+		st.choice.SetOptions(labels) // the settings may have changed meanwhile
+		st.choice.Select(max(was, 0))
+	}
+	used := st.choice.Handle(id, ev)
+	if at := st.choice.Selected(); used && at != was {
+		if s.valueSettingClick(key, strconv.Itoa(at), m, fx) {
+			s.commitField(fx)
+			s.saveSettings(fx)
+		}
+	}
+	if press && !used && !overID(id, m.Target) {
+		st.control = "" // a press elsewhere takes the keyboard
+		return false
+	}
+	return used || press // the track between segments is the control's too
+}
+
+// takeChoice gives choice key the keyboard, its Select made from the
+// settings.
+func (s *State) takeChoice(key string, fx flatte.Effects[State]) {
+	st := &s.settings
+	if st.field != "" {
+		s.commitField(fx)
+	}
+	if st.control != key {
+		labels, selected, _ := s.choiceLabels(key)
+		st.choice = flatui.Select{}
+		st.choice.SetInline(true)
+		st.choice.SetOptions(labels)
+		st.choice.Select(max(selected, 0))
+	}
+	st.control = key
+	s.focus.Select(int(PaneEditor))
+}
+
+// choiceAt is the choice a press on target is on: its pop-up button
+// (setPrefix+key), an option ("…:2"), its track or its menu.
+func (s *State) choiceAt(target string) (string, bool) {
+	rest, ok := strings.CutPrefix(target, setPrefix)
+	if !ok {
+		return "", false
+	}
+	key, part, _ := strings.Cut(rest, ":")
+	if _, err := strconv.Atoi(part); err != nil && part != "" && part != "track" && !strings.HasPrefix(part, "menu") {
+		return "", false
+	}
+	_, _, ok = s.choiceLabels(key)
+	return key, ok
 }
 
 // overSettings reports a target on the Settings page (its window, its

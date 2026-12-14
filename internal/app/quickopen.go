@@ -742,7 +742,7 @@ func (s *State) openSetting(def settingDef, fx flatte.Effects[State]) {
 	s.closeFontPicker()
 	s.cancelFieldPaste(&st.query)
 	st.group, st.scroll, st.field = def.group, glide{}, ""
-	st.recording, st.choiceOpen = "", ""
+	st.recording, st.control = "", ""
 	st.query = flatui.TextField{}
 	st.query.InsertText(strings.Join([]string{def.name, def.section, groupTitle(def.group)}, " "))
 	s.openSettings(fx)

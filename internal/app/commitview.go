@@ -198,8 +198,10 @@ func (s *State) commitForm(focused, g bool) layout.Node {
 	if g {
 		h = layout.ControlSize()
 	}
+	amend := c.amend.Layout(idCommitAmend, layout.ToggleCheckbox, "Amend", false) // no keyboard focus of its own
+	amend.Tooltip = "Replace the last commit with this one"
 	options := layout.Row{NodeBase: layout.NodeBase{W: layout.Grow(1), H: h, Gap: 1}, Align: layout.AlignCenter, Children: []layout.Node{
-		layout.Toggle{NodeBase: layout.NodeBase{ID: idCommitAmend, Tooltip: "Replace the last commit with this one"}, Kind: layout.ToggleCheckbox, Label: "Amend", Checked: c.amend},
+		amend,
 		hint,
 		kit.Action{ID: idCommitStash, Icon: layout.IconLibrary, Glyph: "⇣", Tooltip: s.tip("Stash every change, untracked files too, named by the message", mStash)}.Layout(),
 		kit.Action{ID: idCommitHistory, Icon: layout.IconClock, Glyph: "⌚", Tooltip: "Recent messages"}.Layout(),
@@ -210,7 +212,7 @@ func (s *State) commitForm(focused, g bool) layout.Node {
 		label = "Continue Rebase"
 	case s.branches.info.Operation == "merging":
 		label = "Commit Merge"
-	case c.amend:
+	case c.amend.Checked:
 		label = "Amend"
 	}
 	// A commit waits for every conflict to be resolved.
