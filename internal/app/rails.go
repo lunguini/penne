@@ -290,7 +290,7 @@ func (s *State) railDropAt(x, y int) (railGroup, int, bool) {
 // railInsertLine is where a dragged button would land: an accent bar
 // across the side bar, as a tab strip's insertion line.
 func railInsertLine() layout.Node {
-	return layout.Col{NodeBase: layout.NodeBase{ID: idRailInsert, W: layout.ControlSize(), H: layout.Points(2), NoPadding: true, Box: layout.Box{Fill: layout.FillAccent, Round: true}}}
+	return layout.Col{NodeBase: layout.NodeBase{ID: idRailInsert, W: layout.ControlSize(), H: layout.Points(2), NoPadding: true, Box: layout.Box{Fill: layout.FillAccentMark, Round: true}}}
 }
 
 // railGhost is the dragged button lifted off its bar, following the
