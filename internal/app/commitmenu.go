@@ -7,23 +7,9 @@ import (
 	"strings"
 
 	"github.com/lunguini/flatte"
-	"github.com/lunguini/flatte/flatui"
 
 	"github.com/lunguini/penne/internal/vcs"
 )
-
-// areaEditMenu runs an Edit menu command on the text area that has the
-// keyboard.
-func (s *State) areaEditMenu(a *flatui.Textarea, id string, fx flatte.Effects[State]) {
-	switch id {
-	case mCut, mCopy:
-		areaClipboard(a, id == mCut, fx)
-	case mPaste:
-		s.requestPaste(fx)
-	case mSelectAll:
-		a.SelectAll()
-	}
-}
 
 // Context menu actions on a Commit pane row; the argument is the row's
 // group (its number) and path, so it names the file however the list

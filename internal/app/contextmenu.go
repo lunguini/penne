@@ -55,6 +55,9 @@ func ContextMenuAt(s *State, target string, press flatte.MouseEvent) []flatte.Me
 	if f := s.inputAt(target); f != nil {
 		return f.EditMenu()
 	}
+	if a := s.areaAt(target); a != nil {
+		return a.EditMenu()
+	}
 	if overlay := s.activeOverlay(); overlay != overlayNone {
 		if overlay == overlayBranches && strings.HasPrefix(target, branchRowPrefix) {
 			return s.branchContextMenu(target)

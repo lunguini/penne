@@ -268,8 +268,12 @@ var fieldMenuCommands = map[string]string{
 
 // canEditMenu reports whether the command has a target that can use it.
 func (s *State) canEditMenu(id string) bool {
-	if a := s.typingArea(); a != nil {
+	if _, a := s.typingArea(); a != nil {
 		switch id {
+		case mUndo:
+			return a.CanUndo()
+		case mRedo:
+			return a.CanRedo()
 		case mCut, mCopy:
 			return a.SelectedText() != ""
 		case mPaste, mSelectAll:
@@ -331,8 +335,8 @@ func (s *State) editMenu(id string, fx flatte.Effects[State]) {
 	if !s.canEditMenu(id) {
 		return
 	}
-	if a := s.typingArea(); a != nil {
-		s.areaEditMenu(a, id, fx)
+	if target, a := s.typingArea(); a != nil {
+		s.areaEvent(target, a, flatte.MenuEvent{ID: fieldMenuCommands[id], Target: target}, fx)
 		return
 	}
 	if target, f := s.textInput(); f != nil && fieldMenuCommands[id] != "" {

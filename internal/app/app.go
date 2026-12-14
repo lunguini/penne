@@ -92,7 +92,6 @@ type State struct {
 	jumps                 map[string]place    // where files being opened are to show, by path
 	paneBodies            map[int]layout.Rect // the other panes' bodies, by pane, from the last LayoutEvent
 	codeDrag              pointerHold         // a selection drag in the code view
-	fieldDrag             *flatui.TextField   // the field where a selection drag began
 	barDrag               bool                // the editor's scroll bar is held
 	barXDrag              bool                // its sideways one is
 	tabDrag               tabDrag             // a tab held to reorder the strip
@@ -593,7 +592,7 @@ func Handle(s *State, ev flatte.Event, fx flatte.Effects[State]) {
 		s.wide = e.Width >= sessionsHideBelow
 		s.leaveHidden()
 	case flatte.MenuEvent:
-		if s.inputMenu(e, fx) {
+		if s.inputMenu(e, fx) || s.areaMenu(e, fx) {
 			return
 		}
 		if overlay := s.activeOverlay(); e.Target != "" && overlay != overlayNone &&

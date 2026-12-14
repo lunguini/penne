@@ -1,6 +1,7 @@
 package app
 
 import (
+	"slices"
 	"strings"
 	"testing"
 
@@ -91,5 +92,14 @@ func TestLauncherSwitchesTheme(t *testing.T) {
 	}
 	if c, _ := loadSettingsForTest(path); c.Appearance.Theme != "" {
 		t.Fatalf("Flatte's own saved %q", c.Appearance.Theme)
+	}
+}
+
+// Cyberpunk is a Theme choice as Flatte ships it.
+func TestCyberpunkIsAThemeChoice(t *testing.T) {
+	t.Parallel()
+	var st settingsState
+	if !slices.Contains(st.themeChoices(), appearanceOption{"Cyberpunk", "cyberpunk"}) {
+		t.Fatalf("choices %v", st.themeChoices())
 	}
 }

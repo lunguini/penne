@@ -21,8 +21,7 @@ func (s *State) mouse(m flatte.MouseEvent, fx flatte.Effects[State]) {
 	if s.docInfoMouse(m) {
 		return
 	}
-	// A field owns its drag through release, even outside its bounds.
-	if s.dragField(m, fx) {
+	if s.textDrag(m, fx) {
 		return
 	}
 	if m.Action == flatte.MousePress && m.Button == flatte.MouseLeft {

@@ -265,55 +265,100 @@ func (s *State) inputEvent(ev flatte.Event, fx flatte.Effects[State]) bool {
 	if f == nil {
 		return false
 	}
-	switch e := ev.(type) {
-	case flatte.KeyEvent:
-		if flatui.EditCommand(e) == flatui.EditPaste {
-			s.requestPaste(fx)
-			return true
-		}
-	case flatte.MenuEvent:
-		if e.Target == id && e.ID == flatui.EditPaste {
-			s.requestPaste(fx)
-			return true
-		}
+	if s.pasteAsked(id, ev, fx) {
+		return true
 	}
 	return s.fieldEvent(id, f, ev, fx)
+}
+
+// pasteAsked asks for the clipboard when ev is a paste in the text input
+// id: it lands where it was asked for (requestPaste), not where the
+// keyboard is when the clipboard answers.
+func (s *State) pasteAsked(id string, ev flatte.Event, fx flatte.Effects[State]) bool {
+	switch e := ev.(type) {
+	case flatte.KeyEvent:
+		if flatui.EditCommand(e) != flatui.EditPaste {
+			return false
+		}
+	case flatte.MenuEvent:
+		if e.Target != id || e.ID != flatui.EditPaste {
+			return false
+		}
+	default:
+		return false
+	}
+	s.requestPaste(fx)
+	return true
 }
 
 func (s *State) fieldEvent(id string, f *flatui.TextField, ev flatte.Event, fx flatte.Effects[State]) bool {
 	before := f.Value
 	used := f.Handle(id, ev, fx)
-	if m, ok := ev.(flatte.MouseEvent); ok && used && m.Action == flatte.MousePress && m.HasCaret && !m.Clear {
-		s.fieldDrag = f
-	}
 	if f.Value != before {
 		s.inputChanged(id, fx)
 	}
 	return used
 }
 
-// dragField keeps a selection drag with the field through release.
-func (s *State) dragField(m flatte.MouseEvent, fx flatte.Effects[State]) bool {
-	f := s.fieldDrag
-	if f == nil {
+// areaEvent gives ev to the text area laid out with id (the commit message
+// or a merge's hand-written result): its keys, pointer, pastes and menu
+// choices are the area's own (Textarea.Handle), undoable.
+func (s *State) areaEvent(id string, a *flatui.Textarea, ev flatte.Event, fx flatte.Effects[State]) bool {
+	return s.pasteAsked(id, ev, fx) || a.Handle(id, ev, fx)
+}
+
+// textDrag gives the text input or area with the keyboard a selection drag
+// that began in it: the hosts keep a drag's motion and release targeted at
+// it wherever the pointer goes. A release, or a motion with no button down,
+// also reaches it from elsewhere (so a drag ends however its release lands)
+// but goes on to the rest of the app, which may be holding something too.
+func (s *State) textDrag(m flatte.MouseEvent, fx flatte.Effects[State]) bool {
+	if m.Action == flatte.MousePress || isWheel(m.Button) {
 		return false
 	}
-	leftRelease := m.Action == flatte.MouseRelease && (m.Button == flatte.MouseLeft || m.Button == flatte.MouseNone)
-	if leftRelease || m.Action == flatte.MouseMotion && m.Button == flatte.MouseNone {
-		// Cell hosts can release outside the field, without a caret.
-		f.HandleMouse(m.Target, flatte.MouseEvent{
-			Target: m.Target, Action: flatte.MouseRelease, Button: flatte.MouseLeft, HasCaret: true,
-		})
-		s.fieldDrag = nil
-		return true
+	held := m.Action == flatte.MouseMotion && m.Button != flatte.MouseNone
+	if id, f := s.textInput(); f != nil && (m.Target == id || !held) {
+		return s.fieldEvent(id, f, m, fx) && held
 	}
-	if m.Action == flatte.MouseMotion {
-		if _, focused := s.textInput(); focused == f {
-			s.inputEvent(m, fx)
-		}
-		return true
+	if id, a := s.typingArea(); a != nil && (m.Target == id || !held) {
+		return s.areaEvent(id, a, m, fx) && held
 	}
 	return false
+}
+
+// areaAt is the text area id is, while it is shown and nothing is over it.
+func (s *State) areaAt(id string) *flatui.Textarea {
+	if s.activeOverlay() != overlayNone {
+		return nil
+	}
+	switch id {
+	case idCommitMessage:
+		if s.toolOn(toolCommit) {
+			return &s.commit.msg
+		}
+	case idMergeEditText:
+		if mv := s.shownMerge(); mv != nil && mv.editing {
+			return &mv.edit
+		}
+	}
+	return nil
+}
+
+// areaMenu runs a choice from a text area's context menu, giving it the
+// keyboard; it reports whether e is one.
+func (s *State) areaMenu(e flatte.MenuEvent, fx flatte.Effects[State]) bool {
+	a := s.areaAt(e.Target)
+	if a == nil {
+		return false
+	}
+	switch e.Target {
+	case idCommitMessage:
+		s.focus.Select(int(PaneCommit))
+		s.commit.typing = true
+	case idMergeEditText:
+		s.focus.Select(int(PaneEditor))
+	}
+	return s.areaEvent(e.Target, a, e, fx)
 }
 
 // inputMenu runs a choice from a field's context menu; it reports whether e

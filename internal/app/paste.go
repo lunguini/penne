@@ -12,7 +12,7 @@ import (
 type pasteTarget struct {
 	id      string
 	field   *flatui.TextField
-	area    *flatui.Textarea // the commit message
+	area    *flatui.Textarea // the commit message or a merge's result
 	file    *openFile
 	term    *terminal
 	pane    int
@@ -28,8 +28,8 @@ func (s *State) pasteTarget() pasteTarget {
 	if s.activeOverlay() != overlayNone {
 		return pasteTarget{}
 	}
-	if a := s.typingArea(); a != nil {
-		return pasteTarget{area: a}
+	if id, a := s.typingArea(); a != nil {
+		return pasteTarget{id: id, area: a}
 	}
 	switch s.focused() {
 	case PaneTerminal:
@@ -77,8 +77,8 @@ func (s *State) pasteClipboard(text string, fx flatte.Effects[State]) {
 			s.pasteField(p.id, p.field, text, fx)
 		}
 	case p.area != nil:
-		if s.typingArea() == p.area {
-			p.area.InsertText(text)
+		if _, a := s.typingArea(); a == p.area {
+			s.areaEvent(p.id, a, flatte.PasteEvent{Text: text}, fx)
 		}
 	case p.file != nil:
 		s.pasteInTab(*p, text, fx)
@@ -106,7 +106,7 @@ func (s *State) pasteText(text string, fx flatte.Effects[State]) {
 	case p.field != nil:
 		s.pasteField(p.id, p.field, text, fx)
 	case p.area != nil:
-		p.area.InsertText(text)
+		s.areaEvent(p.id, p.area, flatte.PasteEvent{Text: text}, fx)
 	case p.file != nil:
 		s.pasteFile(p.file, text, fx)
 	case p.term != nil:

@@ -433,6 +433,14 @@ func TestDesignReviewSnapshots(t *testing.T) {
 			s.settings.themeChoice.Open()
 			return s
 		}},
+		{"settings-theme-cyberpunk", func(t *testing.T) *State { // Settings ▸ Appearance in Cyberpunk, chosen
+			s := testScannedState(t, copyFixture(t), "README.md")
+			s.settings.cfg.Appearance.Theme = "cyberpunk"
+			s.openTab(settingsTab, true, flatte.Effects[State]{})
+			s.focus.Select(int(PaneEditor))
+			s.syncThemeChoice()
+			return s
+		}},
 		{"settings-languages-servers", func(t *testing.T) *State {
 			// Settings ▸ Languages' servers in each state, one install under way in the status bar.
 			s := testScannedState(t, copyFixture(t), "README.md")
@@ -952,7 +960,7 @@ func TestDesignReviewSnapshots(t *testing.T) {
 		{"crumbs-sticky", crumbsSnapshot(false)}, // breadcrumbs, and the headers pinned over code scrolled into a method
 		{"crumbs-menu", crumbsSnapshot(true)},    // a breadcrumb's sibling list
 	}
-	surfaceThemes := map[string][]string{"surround-popover": {"dark"}, "rename-preview": {"light"}, "settings-extensions": {"dark"}, "main-imported-theme": {"light"}, "crumbs-sticky": {"dark"}, "crumbs-menu": {"light"}}
+	surfaceThemes := map[string][]string{"surround-popover": {"dark"}, "rename-preview": {"light"}, "settings-extensions": {"dark"}, "main-imported-theme": {"light"}, "crumbs-sticky": {"dark"}, "crumbs-menu": {"light"}, "settings-theme-cyberpunk": {"dark"}}
 	if selected := os.Getenv("PENNE_DESIGN_SURFACES"); selected != "" {
 		names := strings.Split(selected, ",")
 		surfaces = slices.DeleteFunc(surfaces, func(surface struct {

@@ -502,67 +502,31 @@ func (s *State) commitKey(k flatte.KeyEvent, fx flatte.Effects[State]) bool {
 	return true
 }
 
-// commitMessageKey edits the message: Enter breaks the line, Esc leaves
-// it for the list.
+// commitMessageKey edits the message (Textarea.Handle: ↩ breaks the line,
+// ↑/↓ move by rows); Esc leaves it for the list.
 func (s *State) commitMessageKey(k flatte.KeyEvent, fx flatte.Effects[State]) bool {
 	c := &s.commit
-	shift := k.Mod.Contains(flatte.ModShift)
-	switch flatui.EditCommand(k) {
-	case flatui.EditPaste:
-		s.requestPaste(fx)
-		return true
-	case flatui.EditCopy, flatui.EditCut:
-		areaClipboard(&c.msg, flatui.EditCommand(k) == flatui.EditCut, fx)
+	if k.Key == flatte.KeyEscape {
+		c.typing = false
 		return true
 	}
-	switch k.Key {
-	case flatte.KeyEscape:
-		c.typing = false
-	case flatte.KeyEnter:
-		c.msg.InsertNewline()
-	case flatte.KeyUp:
-		if shift {
-			c.msg.MoveUpSelecting()
-		} else {
-			c.msg.MoveUp()
-		}
-	case flatte.KeyDown:
-		if shift {
-			c.msg.MoveDownSelecting()
-		} else {
-			c.msg.MoveDown()
-		}
-	default:
-		if !c.msg.Edit(k) {
-			return false
-		}
+	if !s.areaEvent(idCommitMessage, &c.msg, k, fx) {
+		return false
 	}
 	c.err = ""
 	return true
 }
 
-// areaClipboard copies a text area's selection, and cuts it with cut.
-func areaClipboard(a *flatui.Textarea, cut bool, fx flatte.Effects[State]) {
-	text := a.SelectedText()
-	if text == "" {
-		return
-	}
-	fx.SetClipboard(text)
-	if cut {
-		a.Backspace()
-	}
-}
-
-// typingArea is the text area that has the keyboard: the commit message
-// or a merge's hand-written result; nil when none has.
-func (s *State) typingArea() *flatui.Textarea {
+// typingArea is the text area that has the keyboard, by its node's ID: the
+// commit message or a merge's hand-written result; nil when none has.
+func (s *State) typingArea() (string, *flatui.Textarea) {
 	if s.commitTyping() {
-		return &s.commit.msg
+		return idCommitMessage, &s.commit.msg
 	}
 	if mv := s.mergeEditing(); mv != nil {
-		return &mv.edit
+		return idMergeEditText, &mv.edit
 	}
-	return nil
+	return "", nil
 }
 
 // revealCommitRow scrolls the list to its selected row.
@@ -590,9 +554,7 @@ func (s *State) commitMouse(m flatte.MouseEvent, fx flatte.Effects[State]) bool 
 	switch m.Target {
 	case idCommitMessage:
 		c.typing = true
-		if m.HasCaret {
-			c.msg.MoveTo(m.Caret)
-		}
+		s.areaEvent(idCommitMessage, &c.msg, m, fx)
 	case idCommitAmend:
 		s.toggleAmend()
 	case idCommitButton:

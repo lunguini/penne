@@ -401,35 +401,18 @@ func (s *State) mergeKey(k flatte.KeyEvent, fx flatte.Effects[State]) bool {
 	return true
 }
 
+// mergeEditKey gives the text area its keys (Textarea.Handle): Esc
+// cancels, ⌘↩ applies, Tab is a tab.
 func (s *State) mergeEditKey(mv *mergeView, k flatte.KeyEvent, fx flatte.Effects[State]) bool {
-	shift := k.Mod.Contains(flatte.ModShift)
-	switch flatui.EditCommand(k) {
-	case flatui.EditPaste:
-		s.requestPaste(fx)
-		return true
-	case flatui.EditCopy, flatui.EditCut:
-		areaClipboard(&mv.edit, flatui.EditCommand(k) == flatui.EditCut, fx)
-		return true
-	}
 	switch {
 	case k.Key == flatte.KeyEscape:
 		mv.editing = false
 	case k.Key == flatte.KeyEnter && (k.Mod.Contains(flatte.ModSuper) || k.Mod.Contains(flatte.ModCtrl)):
 		s.applyMergeEdit(mv)
-	case k.Key == flatte.KeyEnter:
-		mv.edit.InsertNewline()
-	case k.Key == flatte.KeyUp && shift:
-		mv.edit.MoveUpSelecting()
-	case k.Key == flatte.KeyUp:
-		mv.edit.MoveUp()
-	case k.Key == flatte.KeyDown && shift:
-		mv.edit.MoveDownSelecting()
-	case k.Key == flatte.KeyDown:
-		mv.edit.MoveDown()
-	case k.Key == flatte.KeyTab:
-		mv.edit.Insert('\t')
+	case k.Key == flatte.KeyTab && k.Mod == 0:
+		s.areaEvent(idMergeEditText, &mv.edit, flatte.PasteEvent{Text: "\t"}, fx)
 	default:
-		mv.edit.Edit(k)
+		s.areaEvent(idMergeEditText, &mv.edit, k, fx)
 	}
 	return true // the text area keeps every key while it is open
 }
@@ -466,9 +449,7 @@ func (s *State) mergeClick(m flatte.MouseEvent, fx flatte.Effects[State]) bool {
 	case idMergeCancel:
 		mv.editing = false
 	case idMergeEditText:
-		if m.HasCaret {
-			mv.edit.MoveTo(m.Caret)
-		}
+		s.areaEvent(idMergeEditText, &mv.edit, m, fx)
 	}
 	return true
 }
