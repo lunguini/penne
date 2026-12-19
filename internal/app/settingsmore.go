@@ -77,21 +77,17 @@ var (
 
 // choiceOf is choice key's control (choiceLabels): its options side by
 // side, its value selected (none for a value only the file has), or a
-// pop-up button where they do not fit. The choice with the keyboard
-// (settingsState.control) is drawn from its Select, open or not.
+// pop-up button where they do not fit. An open choice is drawn from its
+// Select, keeping its highlight and menu state.
 func (s *State) choiceOf(key string) layout.Node {
 	st := &s.settings
 	labels, selected, _ := s.choiceLabels(key)
 	seg := kit.Segmented{ID: setPrefix + key, Options: labels, Selected: selected}
-	if st.control == key && (selected >= 0 || st.choice.IsOpen()) {
+	if st.control == key && st.choice.IsOpen() {
 		return st.choice.LayoutSegmented(seg)
 	}
-	if selected < 0 {
-		return seg.Layout() // a Select always has an option chosen
-	}
 	var sel flatui.Select
-	sel.SetOptions(labels)
-	sel.Select(selected)
+	syncChoice(&sel, labels, selected)
 	return sel.LayoutSegmented(seg)
 }
 
@@ -215,7 +211,7 @@ func (s *State) moreSettings() (lead, rest []settingDef) {
 	st := &s.settings
 	a, e, tm, fc := &st.cfg.Appearance, &st.cfg.Editor, &st.cfg.Terminal, &st.cfg.Files
 	lead = []settingDef{
-		{key: keyMode, group: "appearance", section: "Window", name: "Appearance", about: "Light or dark, or as the system is set (window).",
+		{key: keyMode, group: "appearance", section: "Window", name: "Appearance", also: "light dark match system window",
 			control: func() layout.Node { return s.choiceOf(keyMode) }, changed: a.Mode != "", reset: func() { a.Mode = "" }},
 	}
 	tabs := func() layout.Node { return s.choiceOf(keyTabWidth) }

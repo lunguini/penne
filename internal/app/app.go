@@ -559,6 +559,7 @@ func Handle(s *State, ev flatte.Event, fx flatte.Effects[State]) {
 	case flatte.FocusEvent:
 		s.windowFocus(e, fx)
 	case flatte.LayoutEvent:
+		s.layoutSelects(e)
 		s.line, s.faces = e.Line, e.Faces
 		s.setMeasure(e.MeasureProse)
 		s.adoptLayout(e.Rects, e.PointRects)

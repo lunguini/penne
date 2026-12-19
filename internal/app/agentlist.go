@@ -369,11 +369,13 @@ func (s *State) agentsBody(g bool) layout.Node {
 	}
 	group("", "", here)
 	group("Elsewhere", "Sessions running outside this workspace and Penne's terminals", elsewhere)
-	// The legend follows the sessions in the same scroll. layout.Fit chooses
-	// by width, so keeping one vertical composition avoids a stale-height
-	// decision and a jump when the pane resizes.
+	// Terminal rows use compact state dots and a shared key. Window cards
+	// name the state on each row.
 	list := layout.Col{NodeBase: layout.NodeBase{ID: idAgentsRows, W: layout.Grow(1)}, Children: rows}
-	content := []layout.Node{list, legend()}
+	content := []layout.Node{list}
+	if !g {
+		content = append(content, legend())
+	}
 	if key := agentKey(shown); key != nil {
 		content = append(content, key)
 	}
@@ -384,9 +386,8 @@ func (s *State) agentsBody(g bool) layout.Node {
 	return layout.Col{NodeBase: layout.NodeBase{ID: idAgentsBody, W: layout.Grow(1), H: layout.Grow(1)}, Children: []layout.Node{scroll}}
 }
 
-// agentRow is one session. On the left: what it is for, its last prompt and
-// each repo it works in. On the right: its tool and how long it has been
-// waiting, and at the bottom its state and what can be done with it.
+// agentRow shows the session title, status, activity and repositories.
+// A window keeps the actions on the status line and the title on its own.
 func (s *State) agentRow(sess *agent.Session, g bool) layout.Node {
 	ended := sess.State == agent.Done
 	title := sessionTitle(sess)
@@ -416,7 +417,19 @@ func (s *State) agentRow(sess *agent.Session, g bool) layout.Node {
 		markID.W, markID.Tooltip = layout.Points(16), "Attach the zmx session "+sess.Zmx+" in a terminal"
 		head = append(head, layout.Icon{NodeBase: markID, Name: layout.IconTerminal, Text: ">_", Style: subtle}) // a terminal, as kit spells IconTerminal
 	}
-	head = append(head, name)
+	var rows []layout.Node
+	line := func(parts []layout.Node) layout.Row {
+		return layout.Row{NodeBase: layout.NodeBase{Gap: 1}, Align: layout.AlignCenter, Children: parts}
+	}
+	if g {
+		// Give the title the full line. Keep actions beside the status so
+		// ending a session does not shorten its name.
+		rows = append(rows, line([]layout.Node{name, agentIcon(sess.Agent)}))
+		status := layout.Label{NodeBase: layout.NodeBase{W: layout.Grow(1)}, Text: sess.State.String(), Style: layout.TextStyle{Role: layout.TextMeta, Color: layout.ColorSecondary}, Truncate: true}
+		head = append([]layout.Node{stateDot(sess.State), status}, head...)
+	} else {
+		head = append(head, name)
+	}
 	if s.agents.renaming != sess.ID {
 		if t := ago(s.agents.clock.Sub(sess.Changed)); t != "" && (ended || sess.State.Attention()) {
 			head = append(head, layout.Label{Text: t, Style: subtle})
@@ -428,11 +441,10 @@ func (s *State) agentRow(sess *agent.Session, g bool) layout.Node {
 			head = append(head, kit.Action{ID: agentForgetPrefix + sess.ID, Icon: layout.IconClose, Glyph: "✕", Tooltip: "Remove from the list"}.Layout())
 		}
 	}
-	// The agent's mark, then the state as a dot in its status color at
-	// the card's top right, named in the pane's legend and the dot's
-	// tooltip.
-	head = append(head, agentIcon(sess.Agent), stateDot(sess.State))
-	rows := []layout.Node{layout.Row{NodeBase: layout.NodeBase{Gap: 1}, Align: layout.AlignCenter, Children: head}}
+	if !g {
+		head = append(head, agentIcon(sess.Agent), stateDot(sess.State))
+	}
+	rows = append(rows, line(head))
 	if l := nowLine(sess, title); l != nil {
 		rows = append(rows, l)
 	}

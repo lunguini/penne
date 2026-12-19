@@ -125,17 +125,24 @@ func (s *State) settingsLayout(g, compact bool) layout.Node {
 	}}
 }
 
+// Only the list that receives navigation keys shows an active selection.
+func (s *State) settingsListActive() bool {
+	st := &s.settings
+	return s.settingsShown() && s.focused() == PaneEditor && st.field == "" && st.control == "" && st.recording == "" && !st.keymap.IsOpen() && !st.themeChoice.IsOpen() && s.activeOverlay() == overlayNone
+}
+
 // settingsGroupList is the list of groups at the page's left, the shown
 // one selected.
 func (s *State) settingsGroupList(compact bool) layout.Node {
 	st := &s.settings
 	shown := st.shownGroup()
+	active := shown != "keyboard" && s.settingsListActive()
 	var rows []layout.Node
 	if !compact {
 		rows = append(rows, s.settingsSearch())
 	}
 	for _, g := range settingsGroups {
-		r := kit.ListRow{ID: setGroupPrefix + g.id, Title: g.title, Icon: g.icon, Selected: g.id == shown && st.query.Value == "", Active: s.focused() == PaneEditor, Plain: true}
+		r := kit.ListRow{ID: setGroupPrefix + g.id, Title: g.title, Icon: g.icon, Selected: g.id == shown && st.query.Value == "", Active: active, Plain: true}
 		if compact {
 			r.Title = " " // keeps the row's line, which sizes its icon
 			row := r.Layout().(layout.Row)

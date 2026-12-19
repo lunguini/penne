@@ -98,3 +98,27 @@ func TestTheWheelOverTheShortcutsScrollsThePage(t *testing.T) {
 	}
 	t.Fatalf("no menu row of the shortcuts in view:\n%s", frameText(d.Frame()))
 }
+
+func TestSettingsChoiceInInactivePane(t *testing.T) {
+	t.Parallel()
+	d, _ := editing(t, "long.txt")
+	s := d.State()
+	s.splitEditor(dropRight)
+	d.Send(cmdKey(','))
+	d.Resize(220, settingsH)
+	d.Settle()
+	s.showGroup("appearance", flatte.Effects[State]{})
+	d.Settle()
+	settingsPane := s.pane
+	clickID(t, d, paneTarget(s, 0, idEditorBody))
+	clickID(t, d, setPrefix+keyTheme)
+	if s.pane != settingsPane || !s.settings.themeChoice.IsOpen() {
+		t.Fatalf("theme press: pane %d, want %d (open=%v)", s.pane, settingsPane, s.settings.themeChoice.IsOpen())
+	}
+	d.Send(key(flatte.KeyEscape))
+	clickID(t, d, paneTarget(s, 0, idEditorBody))
+	clickID(t, d, setPrefix+keyMode+":1")
+	if s.pane != settingsPane || s.settings.cfg.Appearance.Mode != "light" {
+		t.Fatalf("mode press: pane %d, want %d (mode=%q)", s.pane, settingsPane, s.settings.cfg.Appearance.Mode)
+	}
+}

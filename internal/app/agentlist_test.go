@@ -349,12 +349,12 @@ func TestAgentRowIsCenteredVertically(t *testing.T) {
 	card := kit.Section{ID: "card", Card: true, Flush: true, Children: []layout.Node{s.agentRow(sess, true)}}.Layout()
 	rects := layout.LayoutScene(layout.Col{Children: []layout.Node{card, layout.NewSpacer()}}, 400, 300, m).Rects
 	box, row, first, last := rects["card"], rects[agentPrefix+"a"], rects[agentForgetPrefix+"a"], rects[agentChangesPrefix+"a\x00/x/lib"]
-	above, below := first.Y-box.Y, box.Y+box.H-last.Y-last.H
+	above, below := first.Y-m.Line-box.Y, box.Y+box.H-last.Y-last.H
 	if above <= 0 || above != below {
 		t.Errorf("%v above, %v below", above, below)
 	}
-	if want := 3*m.Line + 2*m.Step; row.H != want { // its lines and a step above and below, inside its selection
-		t.Errorf("row is %v tall, want its three lines and its padding: %v", row.H, want)
+	if want := 4*m.Line + 2*m.Step; row.H != want { // its lines and a step above and below, inside its selection
+		t.Errorf("row is %v tall, want its four lines and its padding: %v", row.H, want)
 	}
 }
 
@@ -476,7 +476,7 @@ func TestAgentOpenHasItsOwnStateColor(t *testing.T) {
 	}
 }
 
-// A card's state dot sits at its top right, after the title.
+// In a terminal the compact state dot follows the title.
 func TestAgentStateDotIsAtTheTopRight(t *testing.T) {
 	t.Parallel()
 	d := flatest.Start(App(testState(t, copyFixture(t))), 160)
@@ -493,4 +493,26 @@ func TestAgentStateDotIsAtTheTopRight(t *testing.T) {
 		}
 	}
 	t.Fatal("card not shown")
+}
+
+func TestAgentCardNamesItsState(t *testing.T) {
+	t.Parallel()
+	s := testState(t, t.TempDir())
+	for state := agent.Starting; state <= agent.Open; state++ {
+		sess := &agent.Session{ID: "a", Goal: "port the terminal tabs", State: state, Reported: true}
+		content := cardRowContent(s.agentRow(sess, true))
+		status := false
+		for i, n := range content {
+			if row, ok := n.(layout.Row); ok {
+				for _, child := range row.Children {
+					if label, ok := child.(layout.Label); ok && label.Text == state.String() && i > 0 {
+						status = true
+					}
+				}
+			}
+		}
+		if !status {
+			t.Errorf("no separate status for %s", state)
+		}
+	}
 }

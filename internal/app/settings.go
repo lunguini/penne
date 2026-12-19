@@ -568,14 +568,14 @@ func (s *State) settingDefinitions() []settingDef {
 	a, e, tm, ag := &st.cfg.Appearance, &st.cfg.Editor, &st.cfg.Terminal, &st.cfg.Agents
 	lead, rest := s.moreSettings()
 	defs := append(slices.Clip(lead), []settingDef{ // never into lead's spare room
-		{key: keyTheme, group: "appearance", section: "Window", name: "Theme", about: "The colors of the whole window: Flatte's own, or a well-known scheme, each in light and dark.",
+		{key: keyTheme, group: "appearance", section: "Window", name: "Theme", also: "colors window scheme light dark Flatte",
 			control: func() layout.Node { return st.themeChoice.Layout(setPrefix+keyTheme, st.themeChoice.IsOpen()) },
 			changed: a.Theme != "", reset: func() { a.Theme = ""; s.syncThemeChoice() }},
-		{key: keyTranslucency, group: "appearance", section: "Window", name: "Translucency", about: "How much of what is behind the window the files and agents panes and the header show, blurred: Off, or Faint to Strong; text stays readable at every level (macOS window).", also: "translucent transparency transparent blur glass sidebars",
+		{key: keyTranslucency, group: "appearance", section: "Window", name: "Translucency", about: "Blur behind the side panes and header on macOS.", also: "translucent transparency transparent blur glass sidebars files agents faint strong window",
 			control: s.glassSlider, changed: glassStop(*a) != 0, reset: func() { a.Translucency, a.Translucent = "", false }},
-		{key: keyDensity, group: "appearance", section: "Window", name: "Density", about: "How much room the panes, rows and controls take (window).",
+		{key: keyDensity, group: "appearance", section: "Window", name: "Density", also: "spacing panes rows controls window compact regular comfortable",
 			control: func() layout.Node { return s.choiceOf(keyDensity) }, changed: a.Density != "", reset: func() { a.Density = "" }},
-		{key: keyFont, group: "appearance", section: "Text", name: "Interface font", about: "A font family installed on this Mac. Empty: the system font.",
+		{key: keyFont, group: "appearance", section: "Text", name: "Interface font", about: "Leave blank to use the system font.",
 			control: func() layout.Node { return fontField(keyFont, st.font) }, changed: a.Font != "", reset: func() { a.Font = "" }},
 		{key: keyTextSize, group: "appearance", section: "Text", name: "Interface text size", about: "Menus, panes, tabs and settings. " + sizes + formatPoints(defaultTextPoints()) + " by default, window).",
 			control: func() layout.Node { return sizer(keyTextSize, "interface text", 13) }, changed: a.FontSize > 0, reset: func() { a.FontSize = 0 }},

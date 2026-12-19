@@ -505,3 +505,26 @@ func TestSettingsFormFitsTheCurrentWidth(t *testing.T) {
 		t.Fatalf("narrow form row %d kept the previous frame's width %d: narrow %+v wide %+v", narrow.W, wide.W, narrow, wide)
 	}
 }
+
+func TestSettingsKeyboardSelection(t *testing.T) {
+	t.Parallel()
+	d, _ := onSettings(t, "keyboard")
+	s := d.State()
+	s.ensureShortcutTree()
+	s.focus.Select(int(PaneEditor))
+	active := func(n layout.Node) bool {
+		for _, r := range n.(layout.Col).Children {
+			if row, ok := r.(layout.Row); ok && row.Box.Selected {
+				return true
+			}
+		}
+		return false
+	}
+	if active(s.settingsGroupList(true)) || !active(s.shortcutTree()) {
+		t.Error("only the commands tree should show keyboard selection")
+	}
+	s.settings.keymap.Open()
+	if active(s.settingsGroupList(true)) || active(s.shortcutTree()) {
+		t.Error("a menu owns the keyboard")
+	}
+}

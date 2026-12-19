@@ -56,35 +56,92 @@ func (s *State) dropdowns() []settingDropdown {
 	}, s.logDropdowns()...)
 }
 
-// dropdownEvent gives the dropdowns ev as a native pop-up button takes it
-// (flatui.Select.Handle): every pointer event (a press on a button opens
-// or closes its list, on an option chooses it; elsewhere it closes an
-// open list and goes no further), and an open one the keys and the
-// window's focus. A choice made is applied (chosen, saved when it changed
-// the settings); a press on one focuses its pane. It reports whether ev
-// was a dropdown's.
+// layoutSelects supplies popup geometry to the open control. Layout events
+// are frequent, so avoid building the dropdown list with its callbacks when
+// none is open.
+func (s *State) layoutSelects(e flatte.LayoutEvent) {
+	st, log := &s.settings, &s.gitLog
+	if st.choice.IsOpen() {
+		st.choice.Handle(setPrefix+st.control, e)
+	}
+	if !st.keymap.IsOpen() && !st.themeChoice.IsOpen() && !log.branch.IsOpen() && !log.author.IsOpen() && !log.date.IsOpen() {
+		return
+	}
+	for _, d := range s.dropdowns() {
+		if d.sel.IsOpen() {
+			d.sel.Handle(d.id, e)
+		}
+	}
+}
+
+// dropdownEvent gives the dropdowns keyboard and window focus events.
+// Pointer routing uses capturedSelect and mouseSelect so an open dropdown
+// always gets its events before a closed control.
 func (s *State) dropdownEvent(ev flatte.Event, fx flatte.Effects[State]) bool {
 	_, isKey := ev.(flatte.KeyEvent)
 	for _, d := range s.dropdowns() {
 		if isKey && !d.sel.IsOpen() {
 			continue // a closed one has no keyboard focus
 		}
-		was := d.sel.Selected()
-		if !d.sel.Handle(d.id, ev) {
-			continue
+		if s.handleDropdown(d, ev, fx) {
+			return true
 		}
-		if m, ok := ev.(flatte.MouseEvent); ok && m.Action == flatte.MousePress && overID(d.id, m.Target) {
-			s.focus.Select(int(d.pane))
-			if d.pane == PaneGitLog {
-				s.gitLog.field = "" // the log's text filters lose the keyboard
-			}
-		}
-		if d.sel.Selected() != was && d.chosen(d.sel.Selected(), fx) {
-			s.saveSettings(fx)
-		}
-		return true
 	}
 	return false
+}
+
+func (s *State) handleDropdown(d settingDropdown, ev flatte.Event, fx flatte.Effects[State]) bool {
+	was := d.sel.Selected()
+	if !d.sel.Handle(d.id, ev) {
+		return false
+	}
+	if m, ok := ev.(flatte.MouseEvent); ok && m.Action == flatte.MousePress && overID(d.id, m.Target) {
+		s.focus.Select(int(d.pane))
+		if d.pane == PaneGitLog {
+			s.gitLog.field = "" // the log's text filters lose the keyboard
+		}
+	}
+	if d.sel.Selected() != was && d.chosen(d.sel.Selected(), fx) {
+		s.saveSettings(fx)
+	}
+	return true
+}
+
+// capturedSelect gives an open selector and the rest of a gesture the
+// selector began priority over the controls behind it.
+func (s *State) capturedSelect(m flatte.MouseEvent, fx flatte.Effects[State]) bool {
+	if s.settings.choice.Captures(m) {
+		s.choiceEvent(m, fx)
+		return true
+	}
+	for _, d := range s.dropdowns() {
+		if d.sel.Captures(m) {
+			s.handleDropdown(d, m, fx)
+			return true
+		}
+	}
+	return false
+}
+
+// mouseSelect gives a closed selector a fresh press once an overlay or
+// held pointer gesture has had its events.
+func (s *State) mouseSelect(m flatte.MouseEvent, fx flatte.Effects[State]) bool {
+	if m.Action != flatte.MousePress || isWheel(m.Button) {
+		return false
+	}
+	if m.Button == flatte.MouseLeft && strings.HasPrefix(m.Target, setPrefix) {
+		if i, on := s.settingsPaneAt(m); on {
+			s.activatePane(i)
+		}
+	}
+	for _, d := range s.dropdowns() {
+		if overID(d.id, m.Target) && (d.pane != PaneEditor || s.settingsShown()) {
+			if s.handleDropdown(d, m, fx) {
+				return true
+			}
+		}
+	}
+	return s.choiceEvent(m, fx)
 }
 
 // overID reports whether target is the control laid out with id or one

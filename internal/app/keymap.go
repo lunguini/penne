@@ -113,7 +113,7 @@ func (s *State) shortcutTree() layout.Node {
 	st := &s.settings
 	rows := st.shortcuts.VisibleRows()
 	cursor := st.shortcuts.CursorID()
-	focused := s.focused() == PaneEditor && st.field == ""
+	focused := s.settingsListActive()
 	nodes := make([]layout.Node, 0, len(rows))
 	for _, row := range rows {
 		r := kit.ListRow{ID: row.ID, Title: row.Label, Selected: row.ID == cursor, Active: focused, Plain: true}

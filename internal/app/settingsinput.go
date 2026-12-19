@@ -331,10 +331,10 @@ func (s *State) settingsKey(k flatte.KeyEvent, fx flatte.Effects[State]) bool {
 // was the choice's.
 func (s *State) choiceEvent(ev flatte.Event, fx flatte.Effects[State]) bool {
 	st := &s.settings
-	if !s.settingsShown() {
+	m, isMouse := ev.(flatte.MouseEvent)
+	if !s.settingsShown() && !st.choice.IsOpen() && (!isMouse || !st.choice.Captures(m)) {
 		return false
 	}
-	m, isMouse := ev.(flatte.MouseEvent)
 	press := isMouse && m.Action == flatte.MousePress && m.Button == flatte.MouseLeft
 	if press && !st.choice.IsOpen() {
 		if key, ok := s.choiceAt(m.Target); ok {
@@ -343,10 +343,13 @@ func (s *State) choiceEvent(ev flatte.Event, fx flatte.Effects[State]) bool {
 	}
 	key := st.control
 	labels, was, ok := s.choiceLabels(key)
+	id := setPrefix + key
 	if !ok {
+		if isMouse && st.choice.Captures(m) {
+			st.choice.Handle(id, ev) // finish the gesture even if the keyboard focus left
+		}
 		return false // the slider's, or none
 	}
-	id := setPrefix + key
 	if k, isKey := ev.(flatte.KeyEvent); isKey && !st.choice.IsOpen() {
 		if st.field != "" || s.focused() != PaneEditor {
 			return false
@@ -360,12 +363,14 @@ func (s *State) choiceEvent(ev flatte.Event, fx flatte.Effects[State]) bool {
 			return false
 		}
 	}
-	if !st.choice.IsOpen() {
-		st.choice.SetOptions(labels) // the settings may have changed meanwhile
-		st.choice.Select(max(was, 0))
+	if !st.choice.IsOpen() && (press || !isMouse) {
+		syncChoice(&st.choice, labels, was) // the settings may have changed meanwhile
 	}
+	// A settings reload may have changed the value since opening. A
+	// dismissing click or release must never write the old value back.
+	before := st.choice.Selected()
 	used := st.choice.Handle(id, ev)
-	if at := st.choice.Selected(); used && at != was {
+	if at := st.choice.Selected(); used && at != before && at != was {
 		if s.valueSettingClick(key, strconv.Itoa(at), m, fx) {
 			s.commitField(fx)
 			s.saveSettings(fx)
@@ -389,11 +394,21 @@ func (s *State) takeChoice(key string, fx flatte.Effects[State]) {
 		labels, selected, _ := s.choiceLabels(key)
 		st.choice = flatui.Select{}
 		st.choice.SetInline(true)
-		st.choice.SetOptions(labels)
-		st.choice.Select(max(selected, 0))
+		syncChoice(&st.choice, labels, selected)
 	}
 	st.control = key
 	s.focus.Select(int(PaneEditor))
+}
+
+// syncChoice keeps the select in step with the configuration, including a
+// custom value that the control does not offer.
+func syncChoice(sel *flatui.Select, labels []string, selected int) {
+	sel.SetOptions(labels)
+	if selected < 0 {
+		sel.ClearSelection()
+	} else {
+		sel.Select(selected)
+	}
 }
 
 // choiceAt is the choice a press on target is on: its pop-up button

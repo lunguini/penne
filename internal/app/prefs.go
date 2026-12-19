@@ -188,7 +188,7 @@ func (s *State) autoSaveLeft(left *openFile, wasEditor bool, fx flatte.Effects[S
 // when auto-save is on focus change.
 func (s *State) windowFocus(e flatte.FocusEvent, fx flatte.Effects[State]) {
 	s.dropdownEvent(e, fx) // an open list closes, as a native one does
-	s.choiceEvent(e, fx)
+	s.settings.choice.Handle(setPrefix+s.settings.control, e)
 	if e.Focused {
 		s.refreshFileIndex(fx) // what changed meanwhile in folders the watch does not see
 	}

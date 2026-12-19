@@ -7,7 +7,7 @@ import (
 )
 
 func (s *State) mouse(m flatte.MouseEvent, fx flatte.Effects[State]) {
-	if s.historyMouse(m, fx) {
+	if s.capturedSelect(m, fx) || s.historyMouse(m, fx) {
 		return
 	}
 	if s.diagnosticWheel(m) {
@@ -22,9 +22,6 @@ func (s *State) mouse(m flatte.MouseEvent, fx flatte.Effects[State]) {
 	if s.textDrag(m, fx) {
 		return
 	}
-	if s.dropdownEvent(m, fx) || s.choiceEvent(m, fx) { // a press outside an open one closes it, no further
-		return
-	}
 	if s.completionMouse(m, fx) || s.quickFixMouse(m, fx) {
 		return
 	}
@@ -35,7 +32,7 @@ func (s *State) mouse(m flatte.MouseEvent, fx flatte.Effects[State]) {
 	if s.mouseOverlay(m, fx) {
 		return
 	}
-	if s.mouseTreeEdit(m, fx) {
+	if s.mouseSelect(m, fx) || s.mouseTreeEdit(m, fx) {
 		return
 	}
 	if s.mouseTabScroll(m) {

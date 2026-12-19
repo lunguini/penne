@@ -613,3 +613,40 @@ func TestGitLogReloadWaitsForChangesToPause(t *testing.T) {
 		t.Fatalf("read at once (loading %v, waiting %v)", s.gitLog.loading, s.gitLog.reload.waiting())
 	}
 }
+
+func TestLogDropdownDismissesBeforeOpeningAnother(t *testing.T) {
+	t.Parallel()
+	d, _ := editing(t, "long.txt")
+	s := d.State()
+	l := &s.gitLog
+	l.open = true
+	l.branch.SetOptions([]string{"All", "main"})
+	l.date.SetOptions([]string{"All", "Today"})
+	fx := flatte.Effects[State]{}
+	mouse := func(id string, action flatte.MouseAction) {
+		s.mouse(flatte.MouseEvent{Action: action, Button: flatte.MouseLeft, Target: id}, fx)
+	}
+	mouse(idLogDate, flatte.MousePress)
+	mouse(idLogDate, flatte.MouseRelease)
+	if !l.date.IsOpen() {
+		t.Fatal("date popup did not open")
+	}
+	mouse(idLogBranch, flatte.MousePress)
+	if l.branch.IsOpen() || l.date.IsOpen() {
+		t.Fatalf("dismissal opened branch=%v, date=%v", l.branch.IsOpen(), l.date.IsOpen())
+	}
+	// A dismissing press owns the rest of the gesture, even over a different control.
+	for _, action := range []flatte.MouseAction{flatte.MouseMotion, flatte.MouseRelease} {
+		if !s.capturedSelect(flatte.MouseEvent{Action: action, Button: flatte.MouseLeft, Target: idLogBranch + ":1"}, fx) {
+			t.Fatalf("dismissal did not consume action %v", action)
+		}
+	}
+	if l.branch.Selected() != 0 || l.branch.IsOpen() {
+		t.Fatal("dismissal's gesture selected another dropdown")
+	}
+	mouse(idLogBranch, flatte.MousePress)
+	mouse(idLogBranch, flatte.MouseRelease)
+	if !l.branch.IsOpen() {
+		t.Fatal("a fresh press did not open branch")
+	}
+}

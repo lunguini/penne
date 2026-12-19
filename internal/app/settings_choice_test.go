@@ -41,6 +41,18 @@ func TestSettingsChoicePopupMouseAndKeyboard(t *testing.T) {
 		t.Fatalf("a press outside: open %v, group %q (was %q)", s.settings.choice.IsOpen(), s.settings.shownGroup(), group)
 	}
 
+	// A different type of selector is still outside the open popup.
+	press(button)
+	press(setPrefix + keyTheme)
+	if s.settings.choice.IsOpen() || s.settings.themeChoice.IsOpen() {
+		t.Fatal("press on theme did not solely dismiss the open choice")
+	}
+	press(setPrefix + keyTheme)
+	press(button)
+	if s.settings.choice.IsOpen() || s.settings.themeChoice.IsOpen() {
+		t.Fatal("press on the choice did not solely dismiss the open theme")
+	}
+
 	press(button)
 	if !s.settingsKey(key(flatte.KeyEscape), fx) || s.settings.choice.IsOpen() || s.settings.cfg.Appearance.Density != "compact" {
 		t.Fatal("Escape did not dismiss the popup without choosing")
@@ -247,5 +259,61 @@ func TestUnknownDensityShowsRegular(t *testing.T) {
 	}
 	if i := optionIndex(keyMode, "sepia", modeOptions); i != -1 {
 		t.Fatalf("unknown mode selects %d, want none", i)
+	}
+}
+
+func TestCustomScrollbackPopupKeepsValueUntilChosen(t *testing.T) {
+	t.Parallel()
+	path := freshSettings(t)
+	writeSettings(t, path, `{"terminal":{"scrollback":5000}}`)
+	d, _ := onSettings(t, "terminal", settingsAt(path))
+	d.Resize(67, 120)
+	d.Settle()
+	s := d.State()
+	button := setPrefix + keyScrollback
+	assertCustom := func() {
+		t.Helper()
+		if n := s.settings.cfg.Terminal.Scrollback; n != 5000 {
+			t.Fatalf("current scrollback %d, want custom 5000", n)
+		}
+		if n := saved(t, path).Terminal.Scrollback; n != 5000 {
+			t.Fatalf("saved scrollback %d, want custom 5000", n)
+		}
+	}
+	clickID(t, d, button)
+	if !s.settings.choice.IsOpen() {
+		t.Fatal("custom scrollback popup did not open")
+	}
+	assertCustom()
+	d.Send(key(flatte.KeyEscape))
+	d.Settle()
+	assertCustom()
+	clickID(t, d, button)
+	clickID(t, d, kit.OptionID(button, 0))
+	if n := saved(t, path).Terminal.Scrollback; n != 1000 {
+		t.Fatalf("explicit first choice saved %d, want 1000", n)
+	}
+}
+
+// A settings reload while a menu is open must survive the dismissing gesture.
+func TestDismissChoiceAfterReload(t *testing.T) {
+	t.Parallel()
+	s := testState(t, t.TempDir())
+	s.setCurrentFile(fileAt(settingsTab))
+	s.settings.cfg.Terminal.Scrollback = 10000
+	fx := flatte.Effects[State]{}
+	click := func(target string) {
+		for _, a := range []flatte.MouseAction{flatte.MousePress, flatte.MouseRelease} {
+			s.mouse(flatte.MouseEvent{Action: a, Button: flatte.MouseLeft, Target: target}, fx)
+		}
+	}
+	click(setPrefix + keyScrollback)
+	if !s.settings.choice.IsOpen() {
+		t.Fatal("menu did not open")
+	}
+	s.settings.cfg.Terminal.Scrollback = 5000
+	click(idSettingsContent)
+	if s.settings.choice.IsOpen() || s.settings.cfg.Terminal.Scrollback != 5000 {
+		t.Fatal("dismissal overwrote reloaded value")
 	}
 }

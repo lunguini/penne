@@ -844,8 +844,10 @@ func TestDesignReviewSnapshots(t *testing.T) {
 		}},
 		{"quick-open", func(t *testing.T) *State {
 			s := testScannedState(t, copyFixture(t), "README.md")
-			s.openQuick()
-			s.quick.query.InsertText("main")
+			s.ShowLauncherForSnapshot("main")
+			if s.quick.rankedQ != "main" || len(s.quick.hits) == 0 || s.quick.hits[0].path != "cmd/demo/main.go" {
+				t.Fatalf("launcher results for main: %v", quickPaths(s))
+			}
 			return s
 		}},
 		{"launcher-empty", func(t *testing.T) *State { // the command center as it opens: recent files and suggestions
