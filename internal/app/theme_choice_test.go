@@ -189,3 +189,35 @@ func TestKeymapChoiceIsSaved(t *testing.T) {
 		t.Fatalf("saved preset %q, chose %q", c.Keymap.Preset, want)
 	}
 }
+
+func TestSelectionEdgePreference(t *testing.T) {
+	t.Parallel()
+	path := freshSettings(t)
+	d, _ := onSettings(t, "appearance", settingsAt(path))
+	const id = setPrefix + keySelectionEdge
+	st := &d.State().settings
+	before := *st.frameTheme(true)
+	if before.HideSelectionEdge {
+		t.Fatal("hidden by default")
+	}
+	clickID(t, d, id)
+	after := *st.frameTheme(true)
+	if !after.HideSelectionEdge {
+		t.Fatal("edge still on")
+	}
+	after.HideSelectionEdge = false
+	if before != after {
+		t.Fatal("switch changed other theme properties")
+	}
+	if !saved(t, path).Appearance.HideSelectionEdge {
+		t.Fatal("preference not saved")
+	}
+	next, _ := onSettings(t, "appearance", settingsAt(path))
+	if !next.State().settings.frameTheme(true).HideSelectionEdge {
+		t.Fatal("edge returned after reload")
+	}
+	clickID(t, next, id+resetSuffix)
+	if saved(t, path).Appearance.HideSelectionEdge || next.State().settings.frameTheme(true).HideSelectionEdge {
+		t.Fatal("reset did not restore the edge")
+	}
+}

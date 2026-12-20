@@ -56,6 +56,7 @@ var settingsGroups = []settingsGroup{
 // Setting keys.
 const (
 	keyTranslucency      = "appearance.translucency"
+	keySelectionEdge     = "appearance.selectionEdge"
 	keyDensity           = "appearance.density"
 	keyTheme             = "appearance.theme"
 	keyTextSize          = "appearance.textSize"
@@ -444,6 +445,8 @@ func (s *State) flipSetting(key string) bool {
 // switch).
 func switchField(c *config.Settings, key string) *bool {
 	switch key {
+	case keySelectionEdge:
+		return &c.Appearance.HideSelectionEdge
 	case keySpacesForTab:
 		return &c.Editor.SpacesForTab
 	case keyStepScroll:
@@ -575,6 +578,8 @@ func (s *State) settingDefinitions() []settingDef {
 			control: s.glassSlider, changed: glassStop(*a) != 0, reset: func() { a.Translucency, a.Translucent = "", false }},
 		{key: keyDensity, group: "appearance", section: "Window", name: "Density", also: "spacing panes rows controls window compact regular comfortable",
 			control: func() layout.Node { return s.choiceOf(keyDensity) }, changed: a.Density != "", reset: func() { a.Density = "" }},
+		{key: keySelectionEdge, group: "appearance", section: "Window", name: "Show selection edge", about: "Mark the left edge of selected rows in lists and trees.", also: "highlight sidebar files outline",
+			control: func() layout.Node { return toggle(keySelectionEdge, !a.HideSelectionEdge) }, changed: a.HideSelectionEdge, reset: func() { a.HideSelectionEdge = false }},
 		{key: keyFont, group: "appearance", section: "Text", name: "Interface font", about: "Leave blank to use the system font.",
 			control: func() layout.Node { return fontField(keyFont, st.font) }, changed: a.Font != "", reset: func() { a.Font = "" }},
 		{key: keyTextSize, group: "appearance", section: "Text", name: "Interface text size", about: "Menus, panes, tabs and settings. " + sizes + formatPoints(defaultTextPoints()) + " by default, window).",

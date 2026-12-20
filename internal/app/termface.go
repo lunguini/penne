@@ -41,6 +41,12 @@ func (st *settingsState) frameTheme(g bool) *theme.Theme {
 	if th == nil && g { // a window draws in Penne's design, its shipped fonts included
 		th = &defaultTheme
 	}
+	if g && st.cfg.Appearance.HideSelectionEdge {
+		// The default design and the base themes can be shared across windows.
+		own := *th
+		own.HideSelectionEdge = true
+		return &own
+	}
 	return th
 }
 

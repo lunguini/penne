@@ -89,6 +89,9 @@ type Keymap struct {
 
 // Appearance is how the window looks.
 type Appearance struct {
+	// HideSelectionEdge leaves only the selection tint on list and tree rows.
+	HideSelectionEdge bool `json:"hideSelectionEdge,omitempty"`
+
 	// Translucency is how much of what is behind the window the sidebars
 	// and header show, blurred (macOS): TranslucencyFaint, Subtle, Medium
 	// or Strong, or "" (opaque; unknown values read as it).
