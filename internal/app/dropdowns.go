@@ -129,6 +129,9 @@ func (s *State) mouseSelect(m flatte.MouseEvent, fx flatte.Effects[State]) bool 
 	if m.Action != flatte.MousePress || isWheel(m.Button) {
 		return false
 	}
+	if m.Button == flatte.MouseLeft {
+		s.settings.tabTarget = ""
+	}
 	if m.Button == flatte.MouseLeft && strings.HasPrefix(m.Target, setPrefix) {
 		if i, on := s.settingsPaneAt(m); on {
 			s.activatePane(i)

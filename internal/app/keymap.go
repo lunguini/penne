@@ -43,8 +43,10 @@ func (s *State) shortcutSettings() []settingDef {
 	c := &st.cfg.Keymap
 	defs := []settingDef{
 		{key: keyKeymap, group: "keyboard", section: "Keymap", name: "Keymap",
-			about:   "Whose shortcuts Penne uses. A chord you change below stays yours when you switch.",
-			control: func() layout.Node { return st.keymap.Layout(setPrefix+keyKeymap, st.keymap.IsOpen()) },
+			about: "Whose shortcuts Penne uses. A chord you change below stays yours when you switch.",
+			control: func() layout.Node {
+				return st.keymap.Layout(setPrefix+keyKeymap, st.keymap.IsOpen() || s.settingsFocused(setPrefix+keyKeymap))
+			},
 			changed: c.Preset != "", reset: func() { c.Preset = ""; st.conflict = nil; s.resolveKeys(); s.syncKeymapChoice() }},
 		{key: keyShortcutFind, group: "keyboard", section: "Keymap", name: "Find by shortcut",
 			about:   "Press a chord to see every command that has it.",
@@ -113,7 +115,7 @@ func (s *State) shortcutTree() layout.Node {
 	st := &s.settings
 	rows := st.shortcuts.VisibleRows()
 	cursor := st.shortcuts.CursorID()
-	focused := s.settingsListActive()
+	focused := s.settingsListActive() && st.tabTarget != idSettingsGroups
 	nodes := make([]layout.Node, 0, len(rows))
 	for _, row := range rows {
 		r := kit.ListRow{ID: row.ID, Title: row.Label, Selected: row.ID == cursor, Active: focused, Plain: true}
@@ -129,7 +131,8 @@ func (s *State) shortcutTree() layout.Node {
 		id := strings.TrimPrefix(row.ID, keyShortcutPrefix)
 		r.Indent, r.Disclosure = 1, kit.DisclosureLeaf
 		if _, own := st.cfg.Keymap.Bindings[id]; own {
-			r.Trailing = append(r.Trailing, kit.Action{ID: setPrefix + keyShortcutPrefix + id + resetSuffix, Icon: layout.IconRepeat, Glyph: "↺", Tooltip: "Reset to the keymap's"}.Layout())
+			resetID := setPrefix + keyShortcutPrefix + id + resetSuffix
+			r.Trailing = append(r.Trailing, kit.Action{ID: resetID, Focused: s.settingsFocused(resetID), Icon: layout.IconRepeat, Glyph: "↺", Tooltip: "Reset to the keymap's"}.Layout())
 		}
 		if st.recording == keyShortcutPrefix+id {
 			r.Trailing = append([]layout.Node{s.recordingNode()}, r.Trailing...)

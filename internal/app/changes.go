@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/lunguini/flatte"
+	"github.com/lunguini/flatte/flatui"
 	"github.com/lunguini/flatte/flatui/kit"
 	"github.com/lunguini/flatte/flatui/layout"
 	"github.com/lunguini/flatte/theme"
@@ -70,7 +71,7 @@ type changeList struct {
 	err    error
 	set    vcs.ChangeSet
 	rows   []changeRow
-	sel    int
+	list   flatui.List
 	scroll glide
 	// symbols are the paths each file's change touches, by row path.
 	// configSymbols adds values for config files.
@@ -188,7 +189,7 @@ func (s *State) loadChanges(cl *changeList, fx flatte.Effects[State]) {
 				cl.set, cl.rows, cl.loaded = l.set, s.sessionRows(cl, l.set, l.rows), true
 				s.loadChangeSymbols(cl, fx)
 			}
-			cl.sel = min(cl.sel, max(len(cl.rows)-1, 0))
+			cl.list.SetCount(len(cl.rows))
 		})
 }
 
@@ -263,7 +264,7 @@ func (s *State) openChange(cl *changeList, i int, fx flatte.Effects[State]) {
 	if i < 0 || i >= len(cl.rows) {
 		return
 	}
-	cl.sel = i
+	cl.list.Select(i)
 	s.openDiff(cl.rows[i].path, cl.set.Base, true, fx)
 	if dv := s.diffs[diffKey(cl.rows[i].path, cl.set.Base)]; dv != nil && cl.agent != "" {
 		dv.review = cl.agent
@@ -329,16 +330,16 @@ func (s *State) changesKey(k flatte.KeyEvent, fx flatte.Effects[State]) bool {
 		return false
 	}
 	if k.Key == flatte.KeyEnter {
-		s.openChange(cl, cl.sel, fx)
+		s.openChange(cl, cl.list.Cursor(), fx)
 		return true
 	}
-	sel, ok := listKeyMove(k.Key, cl.sel, len(cl.rows), max(s.rects[idChangesView].H-1, 1))
-	if !ok {
+	cl.list.SetHeight(max(s.rects[idChangesView].H-1, 1))
+	cl.list.Label = func(i int) string { return cl.rows[i].Path }
+	if !cl.list.Handle(idChangesView, k) {
 		return false
 	}
-	cl.sel = sel
 	view, content := s.glideLines(idChangesView, idChangesContent)
-	cl.scroll.at = revealRow(cl.scroll.at, cl.lineOf(cl.sel), cl.lineOf(len(cl.rows)), view, content, s.line <= 0)
+	cl.scroll.at = revealRow(cl.scroll.at, cl.lineOf(cl.list.Cursor()), cl.lineOf(len(cl.rows)), view, content, s.line <= 0)
 	return true
 }
 
@@ -452,7 +453,7 @@ func (s *State) changesPageAt(v paneView, cl *changeList, g bool, p *theme.Palet
 	focused := v.focused()
 	var rows []layout.Node
 	for i, r := range cl.rows {
-		rows = append(rows, changeFileRow(v.id(changeRowPrefix)+strconv.Itoa(i), r.Change, i == cl.sel, focused, dc))
+		rows = append(rows, changeFileRow(v.id(changeRowPrefix)+strconv.Itoa(i), r.Change, i == cl.list.Cursor(), focused, dc))
 		rows = append(rows, s.changeSymbolRowsAt(v, cl, i, dc)...)
 	}
 	if len(rows) == 0 {

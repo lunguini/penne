@@ -253,6 +253,7 @@ func (s *State) termHeader(v paneView, tm *terminal, g bool) layout.Node {
 	// terminal's tab says it is one with its prompt chip).
 	h := kit.PaneHeader{ID: ids(idTermHeader), Active: active, Bare: true, Body: v.tabStrip(g), Actions: actions}
 	header := h.Layout().(layout.Row)
+	header.H = layout.TabSize()
 	header.Children = header.Children[1:] // no room kept for a caption
 	header.PadLeft = 0                    // the first tab at the pane's edge, as an editor's
 	if _, _, ok := s.borderBeforeTerminal(pn); ok {

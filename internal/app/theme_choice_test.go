@@ -221,3 +221,9 @@ func TestSelectionEdgePreference(t *testing.T) {
 		t.Fatal("reset did not restore the edge")
 	}
 }
+
+func TestDuetAliasKeepsDefaultChoice(t *testing.T) {
+	if themeKey("Duet") != "" || themeKey("Blue") != "blue" {
+		t.Fatal("theme chooser lost the default alias or the previous palette")
+	}
+}

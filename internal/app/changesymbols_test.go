@@ -43,8 +43,10 @@ func TestChangedFilesListDeclarationsAndASummary(t *testing.T) {
 	}
 	// Keys still move file by file, past the declarations.
 	d.Send(key(flatte.KeyDown))
-	if cl.sel != 1 || cl.lineOf(1) != 1+len(cl.symbols["a.go"]) {
-		t.Fatalf("sel = %d, line of notes.txt = %d", cl.sel, cl.lineOf(1))
+	d.Send(key(flatte.KeyHome))
+	d.Send(char('n')) // type-to-select notes.txt
+	if cl.list.Cursor() != 1 || cl.lineOf(1) != 1+len(cl.symbols["a.go"]) {
+		t.Fatalf("sel = %d, line of notes.txt = %d", cl.list.Cursor(), cl.lineOf(1))
 	}
 	// A declaration opens its file's diff where it changed.
 	clickText(t, d, "func legacy", 20, 160, flatte.MouseLeft, 1)

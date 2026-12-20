@@ -79,7 +79,7 @@ type gitLog struct {
 	seen     map[string]bool
 	skewed   bool
 	ordering bool // orderLog's work is out
-	sel      int
+	list     flatui.List
 	scroll   glide
 	lines    listLines
 	detail   logDetail
@@ -247,8 +247,8 @@ func (s *State) readGitLog(fx flatte.Effects[State]) {
 	l.wait.stop()
 	l.reload.stop()
 	keep := ""
-	if l.sel >= 0 && l.sel < len(l.commits) {
-		keep = l.commits[l.sel].Hash
+	if l.list.Cursor() < len(l.commits) {
+		keep = l.commits[l.list.Cursor()].Hash
 	}
 	f := s.logFilter()
 	dir := s.project()
@@ -256,6 +256,7 @@ func (s *State) readGitLog(fx flatte.Effects[State]) {
 	l.top, l.asked, l.now = dir, f, s.deps.now()
 	f.Max = l.listed() + 1 // one past: whether the history goes on
 	l.loading, l.err, l.more, l.commits, l.rows, l.graph = true, nil, false, nil, nil, vcs.Graph{}
+	l.list.SetCount(0)
 	l.seen, l.skewed, l.ordering = map[string]bool{}, false, false
 	if s.noFolder {
 		l.loading = false
@@ -277,6 +278,7 @@ func (s *State) readGitLog(fx flatte.Effects[State]) {
 // filter git keeps no parents for) each commit is a dot of its own.
 func (s *State) logArrived(b vcs.LogBatch, lines bool, keep string, fx flatte.Effects[State]) {
 	l := &s.gitLog
+	selected := -1
 	for _, c := range b.Commits {
 		if len(l.commits) >= l.listed() {
 			l.more = true
@@ -293,8 +295,12 @@ func (s *State) logArrived(b vcs.LogBatch, lines bool, keep string, fx flatte.Ef
 		l.commits = append(l.commits, c)
 		l.rows = append(l.rows, l.graph.Add(c.Hash, parents))
 		if keep != "" && c.Hash == keep {
-			l.sel = len(l.commits) - 1
+			selected = len(l.commits) - 1
 		}
+	}
+	l.list.SetCount(len(l.commits))
+	if selected >= 0 {
+		l.list.Select(selected)
 	}
 	if b.Done && l.skewed && b.Err == nil {
 		s.orderLog(fx)
@@ -302,12 +308,11 @@ func (s *State) logArrived(b vcs.LogBatch, lines bool, keep string, fx flatte.Ef
 	if b.Done {
 		l.seen = nil
 		l.loading, l.err, l.scope = false, b.Err, nil
-		if keep != "" && (len(l.commits) == 0 || l.commits[min(l.sel, len(l.commits)-1)].Hash != keep) {
-			l.sel = 0
+		if keep != "" && (len(l.commits) == 0 || l.commits[min(l.list.Cursor(), len(l.commits)-1)].Hash != keep) {
+			l.list.Select(0)
 		}
 	}
-	l.sel = min(max(l.sel, 0), max(len(l.commits)-1, 0))
-	if len(l.commits) > 0 && l.detail.hash != l.commits[l.sel].Hash && (b.Done || keep == "" || l.commits[l.sel].Hash == keep) {
+	if len(l.commits) > 0 && l.detail.hash != l.commits[l.list.Cursor()].Hash && (b.Done || keep == "" || l.commits[l.list.Cursor()].Hash == keep) {
 		s.readLogDetail(fx)
 	}
 }
@@ -342,12 +347,12 @@ func (s *State) orderLog(fx flatte.Effects[State]) {
 			}
 			l.ordering = false
 			hash := ""
-			if l.sel >= 0 && l.sel < len(l.commits) {
-				hash = l.commits[l.sel].Hash
+			if l.list.Cursor() < len(l.commits) {
+				hash = l.commits[l.list.Cursor()].Hash
 			}
 			l.commits, l.rows, l.graph = o.commits, o.rows, o.graph
 			if i := slices.IndexFunc(l.commits, func(c vcs.LogCommit) bool { return c.Hash == hash }); i >= 0 {
-				l.sel = i
+				l.list.Select(i)
 			}
 		})
 }
@@ -379,10 +384,10 @@ func (s *State) readOpenGitLog(fx flatte.Effects[State]) {
 // selectedCommit is the commit selected, if any.
 func (s *State) selectedCommit() (vcs.LogCommit, bool) {
 	l := &s.gitLog
-	if l.sel < 0 || l.sel >= len(l.commits) {
+	if l.list.Cursor() >= len(l.commits) {
 		return vcs.LogCommit{}, false
 	}
-	return l.commits[l.sel], true
+	return l.commits[l.list.Cursor()], true
 }
 
 // logCommit is the listed commit hash names.
@@ -440,7 +445,7 @@ func (s *State) selectLogRow(i int, fx flatte.Effects[State]) {
 	if i < 0 || i >= len(l.commits) {
 		return
 	}
-	l.sel = i
+	l.list.Select(i)
 	l.scroll.at = l.lines.reveal(l.scroll.at, i, s.line <= 0)
 	if l.detail.hash != l.commits[i].Hash {
 		s.readLogDetail(fx)
@@ -494,11 +499,15 @@ func (s *State) logKey(k flatte.KeyEvent, fx flatte.Effects[State]) bool {
 			fx.SetClipboard(c.Hash)
 		}
 	default:
-		sel, ok := listKeyMove(k.Key, l.sel, len(l.commits), l.lines.page())
-		if !ok || k.Mod != 0 {
+		if s.shortcut(k, fx) {
+			return true
+		}
+		l.list.SetHeight(l.lines.page())
+		l.list.Label = func(i int) string { return l.commits[i].Summary }
+		if !l.list.Handle(idLogView, k) {
 			return false
 		}
-		s.selectLogRow(sel, fx)
+		s.selectLogRow(l.list.Cursor(), fx)
 	}
 	return true
 }

@@ -244,6 +244,42 @@ func TestHidingTerminalsHidesEveryTerminalTab(t *testing.T) {
 	}
 }
 
+func TestTabPressesSkipHiddenTerminalIndices(t *testing.T) {
+	t.Parallel()
+	d, tm := mixedPane(t)
+	s := d.State()
+	r, ok := terminalTabRect(s, tm)
+	if !ok {
+		t.Fatal("terminal tab missing")
+	}
+	clickXY(d, r.X+1, r.Y)
+	openAll(t, d, "long.txt") // opens after the terminal, at index 2
+	d.Send(flatte.MenuEvent{ID: mToggleTerm})
+	d.Settle()
+	d.Frame()
+	if tabs := s.activeTabs(); len(tabs) != 3 || tabs[1].terminal != tm || tabs[2].path != "long.txt" || !s.tabHidden(tabs[1]) {
+		t.Fatalf("expected a hidden terminal between files: %+v", tabs)
+	}
+	r, ok = tabRectAt(s, s.pane, 0)
+	if !ok {
+		t.Fatal("first file tab missing")
+	}
+	clickXY(d, r.X+1, r.Y)
+	r, ok = tabRectAt(s, s.pane, 2)
+	if !ok {
+		t.Fatal("last file tab missing")
+	}
+	clickXY(d, r.X+1, r.Y)
+	if s.currentFile().path != "long.txt" {
+		t.Fatalf("click selected %q", s.currentFile().path)
+	}
+	d.Send(flatte.MouseEvent{X: r.X + 1, Y: r.Y, Button: flatte.MouseMiddle, Action: flatte.MousePress})
+	d.Settle()
+	if tabs := s.activeTabs(); len(tabs) != 2 || tabs[1].terminal != tm || s.currentFile().path != "README.md" {
+		t.Fatalf("closing last file affected the hidden terminal: %+v, shown %q", tabs, s.currentFile().path)
+	}
+}
+
 func TestMixedLayoutRestoresWithoutTerminals(t *testing.T) {
 	t.Parallel()
 	d, _ := mixedPane(t)

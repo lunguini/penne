@@ -54,18 +54,17 @@ type treeFindBranch struct {
 
 // filesTree is the tree the Files pane currently shows.
 func (s *State) filesTree() *flatui.Tree {
-	if s.treeFind.active {
+	if s.treeFind.active && s.treeFind.query.Value != "" {
 		return &s.treeFind.tree
 	}
 	return &s.tree
 }
 
-func (s *State) beginTreeFind(k flatte.KeyEvent, fx flatte.Effects[State]) {
+func (s *State) beginTreeFind() {
 	t := &s.treeFind
 	t.active = true
 	t.restoreWheel, t.restoreFrac, t.restoreRowPts = s.treeWheel, s.treeFrac, s.treeRowPts
 	s.treeWheel, s.treeFrac = 0, 0
-	s.inputEvent(k, fx)
 }
 
 func printableTreeQuery(k flatte.KeyEvent) bool {
@@ -367,7 +366,9 @@ func (s *State) treeFindField(g bool) layout.Node {
 	field := s.treeFind.query.Layout(idTreeFindQuery, s.focused() == PaneTree)
 	field.Placeholder, field.W, field.H = "Filter files", layout.Grow(1), h
 	count := formatTreeFindCount(len(s.treeFind.matches))
-	if s.treeFind.pending {
+	if s.treeFind.query.Value == "" {
+		count = ""
+	} else if s.treeFind.pending {
 		count = "Searching…"
 	}
 	return layout.Row{NodeBase: layout.NodeBase{W: layout.Grow(1), H: h, Gap: 1, PadLeft: 1, PadRight: 1}, Align: layout.AlignCenter, Children: []layout.Node{

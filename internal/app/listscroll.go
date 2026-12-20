@@ -11,29 +11,6 @@ type listScroll struct {
 	top    int // the first row shown
 }
 
-// listKeyMove is the selection a page list's movement key leaves among
-// count rows: ↑ ↓ a row, Home and End the ends, Page Up and Page Down page
-// rows when page > 0. ok is false for another key.
-func listKeyMove(key flatte.Key, sel, count, page int) (int, bool) {
-	switch {
-	case key == flatte.KeyUp:
-		sel--
-	case key == flatte.KeyDown:
-		sel++
-	case key == flatte.KeyPageUp && page > 0:
-		sel -= page
-	case key == flatte.KeyPageDown && page > 0:
-		sel += page
-	case key == flatte.KeyHome:
-		sel = 0
-	case key == flatte.KeyEnd:
-		sel = count - 1
-	default:
-		return sel, false
-	}
-	return max(min(sel, count-1), 0), true
-}
-
 // listStep is how far a picker's step key moves its selection, page rows
 // at a time: ↑ or ⌃K and ↓ or ⌃J a row, Page Up and Page Down a page. ok
 // is false for another key; Home and End stay the query field's.

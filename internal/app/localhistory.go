@@ -183,6 +183,7 @@ func (s *State) openLocalHistory(path string, from, to int, folder bool, fx flat
 				return
 			}
 			hl.loading, hl.err, hl.versions = false, err, versions
+			hl.list.SetCount(hl.count())
 		})
 	s.openTab(historyPrefix+key, true, fx)
 }
@@ -267,7 +268,7 @@ func (s *State) openLocalRow(hl *historyList, i int, fx flatte.Effects[State]) {
 	if i < 0 || i >= len(hl.versions) {
 		return
 	}
-	hl.sel = i
+	hl.list.Select(i)
 	e := hl.versions[i].entry
 	if hl.folder {
 		s.restoreDeleted(hl, e, fx)
@@ -314,7 +315,7 @@ func (s *State) restoreDeleted(hl *historyList, e localhist.Entry, fx flatte.Eff
 				return
 			}
 			hl.versions = slices.DeleteFunc(hl.versions, func(v keptVersion) bool { return v.entry.Path == path })
-			hl.sel = min(hl.sel, max(len(hl.versions)-1, 0))
+			hl.list.SetCount(hl.count())
 			s.notice = "Restored " + path
 			s.open(path, fx)
 		})
@@ -368,7 +369,7 @@ func (s *State) localHistoryRows(v paneView, hl *historyList) []layout.Node {
 	for i, kv := range hl.versions {
 		e := kv.entry
 		row := kit.ListRow{
-			ID: v.id(historyRowPrefix) + strconv.Itoa(i), Title: e.Label, Selected: i == hl.sel, Active: focused,
+			ID: v.id(historyRowPrefix) + strconv.Itoa(i), Title: e.Label, Selected: i == hl.list.Cursor(), Active: focused,
 			Tooltip:  e.Time.Local().Format(time.DateTime) + " · " + byteSize(e.Size) + "\nClick to compare it with the file now",
 			Trailing: []layout.Node{layout.Label{Text: keptWhen(e.Time), Style: subtle}},
 		}

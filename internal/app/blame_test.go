@@ -150,6 +150,11 @@ func TestFileHistory(t *testing.T) {
 	}
 	s.focus.Select(int(PaneEditor))
 	d.Send(key(flatte.KeyDown))
+	d.Send(key(flatte.KeyHome))
+	d.Send(char('i')) // type-to-select the initial commit
+	if hl := s.shownHistory(); hl.list.Cursor() != 1 {
+		t.Fatalf("type-to-select selected %d", hl.list.Cursor())
+	}
 	d.Send(key(flatte.KeyEnter))
 	dv := s.shownDiff()
 	if dv == nil || commitOf(dv.rev) == "" {

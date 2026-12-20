@@ -122,13 +122,13 @@ func (s *State) commitRowNode(i int, r commitRow, active, g bool) layout.Node {
 			trailing = append(trailing, stage("all"))
 		}
 		return kit.ListRow{
-			ID: id, Title: areaTitle(r.area), Strong: true, Disclosure: disc, Selected: i == s.commit.sel, Active: active, Plain: true,
+			ID: id, Title: areaTitle(r.area), Strong: true, Disclosure: disc, Selected: i == s.commit.list.Cursor(), Active: active, Plain: true,
 			Trailing: trailing,
 		}.Layout()
 	}
 	if r.area == areaStash {
 		return kit.ListRow{
-			ID: id, Title: stashTitle(r.stash), Meta: r.stash.Ref, Disclosure: kit.DisclosureLeaf, Selected: i == s.commit.sel, Active: active,
+			ID: id, Title: stashTitle(r.stash), Meta: r.stash.Ref, Disclosure: kit.DisclosureLeaf, Selected: i == s.commit.list.Cursor(), Active: active,
 			Tooltip:  r.stash.Message + "\n" + r.stash.When.Format(dayTimeLayout),
 			Trailing: []layout.Node{act(layout.IconArrowDown, "⤓", "Pop: bring its changes back and drop it")},
 		}.Layout()
@@ -147,7 +147,7 @@ func (s *State) commitRowNode(i int, r commitRow, active, g bool) layout.Node {
 		color = layout.ColorDanger
 	}
 	row := kit.ListRow{
-		ID: id, Title: name, Meta: dir, KeepEnd: kit.NameEnd(name), Selected: i == s.commit.sel, Active: active,
+		ID: id, Title: name, Meta: dir, KeepEnd: kit.NameEnd(name), Selected: i == s.commit.list.Cursor(), Active: active,
 		Disclosure: kit.DisclosureLeaf, Tooltip: r.entry.Path, TitleColor: color,
 		Trailing: []layout.Node{layout.Label{NodeBase: layout.NodeBase{W: layout.Fixed(2)}, Text: letter, Style: layout.TextStyle{Role: layout.TextMeta, Color: color}}, stage(name)},
 	}

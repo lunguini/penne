@@ -25,6 +25,9 @@ func (s *State) mouse(m flatte.MouseEvent, fx flatte.Effects[State]) {
 	if s.completionMouse(m, fx) || s.quickFixMouse(m, fx) {
 		return
 	}
+	if s.activeOverlay() == overlayCrumbs && (m.Action == flatte.MouseMotion || m.Action == flatte.MouseRelease) {
+		s.crumbsMouse(m, fx)
+	}
 	if s.mouseHold(m, fx) {
 		return
 	}

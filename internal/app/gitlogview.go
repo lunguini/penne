@@ -155,7 +155,7 @@ func (s *State) logRow(i, lanes int, authors, dates []layout.Run, focused, g boo
 		leading = append(leading, kit.Badge{Text: ref.Name, Tone: refTone(ref)}.Layout())
 	}
 	row := kit.ListRow{
-		ID: logRowPrefix + strconv.Itoa(i), Title: c.Summary, Selected: i == l.sel, Active: focused, Plain: true,
+		ID: logRowPrefix + strconv.Itoa(i), Title: c.Summary, Selected: i == l.list.Cursor(), Active: focused, Plain: true,
 		Leading: append([]layout.Node{s.graphCell(l.rows[i], lanes, g, pal)}, leading...),
 		Tooltip: c.Hash + "\n" + c.Author + " <" + c.Email + ">\n" + c.When.Format(dayTimeLayout),
 		Trailing: []layout.Node{

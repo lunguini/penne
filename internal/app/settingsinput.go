@@ -275,13 +275,13 @@ func (s *State) settingsKey(k flatte.KeyEvent, fx flatte.Effects[State]) bool {
 		s.recordShortcut(k, fx)
 		return true
 	}
-	if s.dropdownEvent(k, fx) || s.choiceEvent(k, fx) {
+	if s.dropdownEvent(k, fx) || st.choice.IsOpen() && s.choiceEvent(k, fx) {
 		return true
 	}
-	if s.glassKey(k, fx) {
+	if s.settingsTabKey(k, fx) || s.choiceEvent(k, fx) || s.glassKey(k, fx) {
 		return true
 	}
-	if st.field == "" && st.query.Value == "" && st.shownGroup() == "keyboard" && k.Mod == 0 && s.activeOverlay() == overlayNone {
+	if st.tabTarget == "" && st.field == "" && st.query.Value == "" && st.shownGroup() == "keyboard" && k.Mod == 0 && s.activeOverlay() == overlayNone {
 		s.ensureShortcutTree()
 		if s.shortcutTreeKey(k) { // over the commands, ↑ ↓ ← → Enter are the tree's
 			return true
@@ -289,7 +289,7 @@ func (s *State) settingsKey(k flatte.KeyEvent, fx flatte.Effects[State]) bool {
 	}
 	if st.field == "" {
 		// ↑ and ↓ move through the groups (off the ends of the commands).
-		if (k.Key == flatte.KeyUp || k.Key == flatte.KeyDown) && k.Mod == 0 && s.activeOverlay() == overlayNone {
+		if (st.tabTarget == "" || st.tabTarget == idSettingsGroups) && (k.Key == flatte.KeyUp || k.Key == flatte.KeyDown) && k.Mod == 0 && s.activeOverlay() == overlayNone {
 			i := 0
 			for j, g := range settingsGroups {
 				if g.id == st.shownGroup() {
@@ -313,7 +313,11 @@ func (s *State) settingsKey(k flatte.KeyEvent, fx flatte.Effects[State]) bool {
 	}
 	switch {
 	case k.Key == flatte.KeyEnter, k.Key == flatte.KeyEscape, k.Key == flatte.KeyTab:
+		field := st.field
 		s.commitField(fx)
+		if k.Key == flatte.KeyEnter && st.tabTarget != "" {
+			st.field = field
+		}
 	case s.inputEvent(k, fx):
 	default:
 		return false
@@ -359,7 +363,9 @@ func (s *State) choiceEvent(ev flatte.Event, fx flatte.Effects[State]) bool {
 			st.control = ""
 			return true
 		case k.Mod != 0 || k.Key != flatte.KeyLeft && k.Key != flatte.KeyRight && k.Key != flatte.KeyHome && k.Key != flatte.KeyEnd:
-			st.control = "" // any other key lets it go, and goes on (↑ ↓ to the groups)
+			if st.tabTarget == "" {
+				st.control = "" // a mouse-focused choice lets it go
+			}
 			return false
 		}
 	}

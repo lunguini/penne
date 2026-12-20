@@ -76,6 +76,7 @@ func TestFilesTreeSearchVisualSnapshot(t *testing.T) {
 	d, _ := treeFindWorkspace(t)
 	s := d.State()
 	s.focus.Select(int(PaneTree))
+	d.Send(char('/'))
 	d.Send(char('i'))
 	d.Send(char('m'))
 	d.Settle()
@@ -560,6 +561,8 @@ func TestDesignReviewSnapshots(t *testing.T) {
 				Places: []agent.Place{{Top: root, Branch: "main", Files: 3, Outside: true}}}
 			s.agents.sessions["b"] = &agent.Session{ID: "b", Root: root, Cwd: root, Goal: "fix the split bug", Activity: "Editing splitdrag.go", State: agent.Done, Reported: true,
 				Places: []agent.Place{{Top: root, Branch: "fix/split", Files: 1, Outside: true}}}
+			s.setTool(toolAgents, true)
+			s.agents.selected = "b"
 			return s
 		}},
 		{"agents-terminals", func(t *testing.T) *State { // shown, hidden, in a zmx session no terminal shows, outside Penne
@@ -1050,7 +1053,9 @@ func localHistorySnapshot(t *testing.T) *State {
 		{entry: entry("Opened", 3*time.Hour), first: true},
 	}
 	key := localKey(path, 0, 0, false)
-	s.histories = map[string]*historyList{key: {path: path, local: true, versions: versions, sel: 3}}
+	s.histories = map[string]*historyList{key: {path: path, local: true, versions: versions}}
+	s.histories[key].list.SetCount(len(versions))
+	s.histories[key].list.Select(3)
 	s.openTab(historyPrefix+key, true, flatte.Effects[State]{})
 	f := s.files[path]
 	work := f.doc.Text().LinesRange(nil, 0, f.doc.Lines())

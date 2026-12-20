@@ -166,8 +166,8 @@ func TestBreadcrumbSymbolMenuJumps(t *testing.T) {
 	if got := frameText(d.Frame()); !strings.Contains(got, "Set") {
 		t.Fatalf("the list lacks Set, Get's sibling:\n%s", got)
 	}
-	if s.crumbs.rows[s.crumbs.cursor].label != "Get" {
-		t.Errorf("the list starts on %q, want the segment's own row", s.crumbs.rows[s.crumbs.cursor].label)
+	if s.crumbs.rows[s.crumbs.list.Cursor()].label != "Get" {
+		t.Errorf("the list starts on %q, want the segment's own row", s.crumbs.rows[s.crumbs.list.Cursor()].label)
 	}
 	clickTarget(t, d, crumbRowPrefix+"1") // Set
 	if s.crumbs.open {
@@ -245,6 +245,55 @@ func TestBreadcrumbPathMenuJumps(t *testing.T) {
 	// A file with no folders (and nothing in its definitions) lists its neighbours too.
 	if got := crumbLabels(s); !slices.Equal(got, []string{"README.md"}) {
 		t.Errorf("README's bar: %q", got)
+	}
+}
+
+// A long sibling menu uses native row paging, type-to-select and a
+// captured scrollbar drag that survives the pointer leaving the bar.
+func TestBreadcrumbLongMenu(t *testing.T) {
+	t.Parallel()
+	files := map[string]string{}
+	for i := range 3 * crumbMenuRows {
+		files[fmt.Sprintf("pkg/file%02d.txt", i)] = "x\n"
+	}
+	d := crumbApp(t, files, "pkg/file00.txt", 120)
+	s := d.State()
+	clickTarget(t, d, crumbPrefix+"1")
+	d.Send(key(flatte.KeyPageDown))
+	if got := s.crumbs.list.Cursor(); got != crumbMenuRows {
+		t.Fatalf("page down selected %d", got)
+	}
+	d.Send(char('f'))
+	d.Send(char('i'))
+	d.Send(char('l'))
+	d.Send(char('e'))
+	d.Send(char('2'))
+	if got := s.crumbs.list.Cursor(); got != 20 {
+		t.Fatalf("type-to-select selected %d", got)
+	}
+	r := frameLayout(d).Rects[crumbListID+":bar"]
+	if r.H <= 0 {
+		t.Fatal("scrollbar has no hit region")
+	}
+	d.Send(flatte.MouseEvent{X: r.X, Y: r.Y + r.H - 1, Button: flatte.MouseLeft, Action: flatte.MousePress})
+	if got := s.crumbs.list.Offset(); got != 2*crumbMenuRows {
+		t.Fatalf("bar press: offset %d", got)
+	}
+	d.Send(flatte.MouseEvent{X: r.X - 30, Y: r.Y - 5, Button: flatte.MouseLeft, Action: flatte.MouseMotion})
+	if got := s.crumbs.list.Offset(); got != 0 {
+		t.Fatalf("bar drag: offset %d", got)
+	}
+	d.Send(flatte.MouseEvent{X: r.X, Y: r.Y + r.H - 1, Button: flatte.MouseLeft, Action: flatte.MouseRelease})
+	d.Send(flatte.MouseEvent{X: r.X, Y: r.Y + r.H - 1, Action: flatte.MouseMotion})
+	if got := s.crumbs.list.Offset(); got != 0 {
+		t.Fatalf("bar still follows pointer after release: %d", got)
+	}
+	d.Send(flatte.MouseEvent{X: r.X, Y: r.Y, Button: flatte.MouseWheelDown, Action: flatte.MousePress})
+	if got := s.crumbs.list.Offset(); got != wheelLines {
+		t.Fatalf("wheel: offset %d, want %d", got, wheelLines)
+	}
+	if !s.crumbs.open || s.currentFile().path != "pkg/file00.txt" {
+		t.Fatal("scrolling activated a sibling")
 	}
 }
 

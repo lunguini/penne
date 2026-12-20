@@ -107,13 +107,15 @@ func TestCommitPaneKeyboard(t *testing.T) {
 		t.Fatal("Esc kept the message typing")
 	}
 	d.Send(key(flatte.KeyDown)) // the header, then a.txt
-	if s.commit.sel != commitRowIndex(s, vcs.Unstaged, "a.txt") {
-		t.Fatalf("selection %d, rows %+v", s.commit.sel, s.commit.rows)
+	d.Send(key(flatte.KeyHome))
+	d.Send(char('a')) // type-to-select the file by name
+	if s.commit.list.Cursor() != commitRowIndex(s, vcs.Unstaged, "a.txt") {
+		t.Fatalf("selection %d, rows %+v", s.commit.list.Cursor(), s.commit.rows)
 	}
 	d.Send(char(' '))
 	waitFor(t, d, "a.txt staged by Space", inArea(vcs.Staged, "a.txt"))
 	// The selection follows the file into Staged; Space again unstages.
-	if r := s.commit.rows[s.commit.sel]; r.area != vcs.Staged || r.entry.Path != "a.txt" {
+	if r := s.commit.rows[s.commit.list.Cursor()]; r.area != vcs.Staged || r.entry.Path != "a.txt" {
 		t.Fatalf("selection on %+v", r)
 	}
 	d.Send(char(' '))

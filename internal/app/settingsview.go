@@ -37,7 +37,13 @@ func (s *State) settingsLayout(g, compact bool) layout.Node {
 	// left, the control right-aligned in a column of its own (a row too
 	// narrow for both stacks them by itself).
 	row := func(d settingDef) layout.Node {
-		control := d.control()
+		var control layout.Node
+		if d.control != nil {
+			control = d.control()
+			if s.settingsFocused(st.tabTarget) && !s.settingSelect(d) {
+				control = settingsControl(control, st.tabTarget, nil)
+			}
+		}
 		w := 0        // one column for all (switches too), so every text ends at one edge
 		if d.inline { // a short value (a shortcut), in a group of its own
 			w = settingInlineW
@@ -47,7 +53,8 @@ func (s *State) settingsLayout(g, compact bool) layout.Node {
 		// moves when it shows (and a release never lands on the control).
 		var reset layout.Node
 		if d.changed {
-			reset = kit.ResetAction(setPrefix+d.key+resetSuffix, "Reset to default")
+			id := setPrefix + d.key + resetSuffix
+			reset = kit.Action{ID: id, Tooltip: "Reset to default", Focused: s.settingsFocused(id)}.LayoutReset()
 		}
 		return kit.Setting{ID: setPrefix + "row:" + d.key, Name: d.name, NameTip: "Changed from the default", Description: d.about, Control: control,
 			Modified: d.changed, Reset: reset, ControlW: w, Stacked: d.stacked}.Layout()
@@ -63,30 +70,14 @@ func (s *State) settingsLayout(g, compact bool) layout.Node {
 		title = "Search"
 	}
 	var sections []layout.Node
-	var order []string
-	bySection := map[string][]layout.Node{}
-	tree := query == "" && st.shownGroup() == "keyboard" // the commands are the tree's, not rows
-	for _, d := range defs {
-		head := d.section
-		switch {
-		case query == "" && d.group != st.shownGroup():
-			continue
-		case tree && d.group == "keyboard" && strings.HasPrefix(d.key, keyShortcutPrefix) && d.key != keyShortcutFind:
-			continue
-		case query != "" && !d.matches(query):
-			continue
-		case query != "":
-			head = groupTitle(d.group) + " ▸ " + d.section
+	for _, section := range st.shownSections(defs) {
+		var rows []layout.Node
+		for _, d := range section.defs {
+			rows = append(rows, row(d))
 		}
-		if _, ok := bySection[head]; !ok {
-			order = append(order, head)
-		}
-		bySection[head] = append(bySection[head], row(d))
+		sections = append(sections, kit.Section{Title: section.title, Children: rows, Card: true, Gutter: true}.Layout())
 	}
-	for _, head := range order {
-		sections = append(sections, kit.Section{Title: head, Children: bySection[head], Card: true, Gutter: true}.Layout())
-	}
-	if tree {
+	if st.showShortcutTree() {
 		sections = append(sections, kit.Section{Title: shortcutsSectionName, Children: []layout.Node{kit.WithGutter(s.shortcutTree())}, Card: true, Gutter: true}.Layout())
 	}
 	if len(sections) == 0 {
@@ -128,7 +119,7 @@ func (s *State) settingsLayout(g, compact bool) layout.Node {
 // Only the list that receives navigation keys shows an active selection.
 func (s *State) settingsListActive() bool {
 	st := &s.settings
-	return s.settingsShown() && s.focused() == PaneEditor && st.field == "" && st.control == "" && st.recording == "" && !st.keymap.IsOpen() && !st.themeChoice.IsOpen() && s.activeOverlay() == overlayNone
+	return (st.tabTarget == "" || st.tabTarget == idSettingsGroups || st.tabTarget == idShortcutTree) && s.settingsShown() && s.focused() == PaneEditor && st.field == "" && st.control == "" && st.recording == "" && !st.keymap.IsOpen() && !st.themeChoice.IsOpen() && s.activeOverlay() == overlayNone
 }
 
 // settingsGroupList is the list of groups at the page's left, the shown
@@ -136,13 +127,13 @@ func (s *State) settingsListActive() bool {
 func (s *State) settingsGroupList(compact bool) layout.Node {
 	st := &s.settings
 	shown := st.shownGroup()
-	active := shown != "keyboard" && s.settingsListActive()
+	active := s.settingsFocused(idSettingsGroups) || shown != "keyboard" && s.settingsListActive() && st.tabTarget != idShortcutTree
 	var rows []layout.Node
 	if !compact {
 		rows = append(rows, s.settingsSearch())
 	}
 	for _, g := range settingsGroups {
-		r := kit.ListRow{ID: setGroupPrefix + g.id, Title: g.title, Icon: g.icon, Selected: g.id == shown && st.query.Value == "", Active: active, Plain: true}
+		r := kit.ListRow{ID: setGroupPrefix + g.id, Title: g.title, Icon: g.icon, Selected: g.id == shown && (st.query.Value == "" || s.settingsFocused(idSettingsGroups)), Active: active, Plain: true}
 		if compact {
 			r.Title = " " // keeps the row's line, which sizes its icon
 			row := r.Layout().(layout.Row)
@@ -158,7 +149,7 @@ func (s *State) settingsGroupList(compact bool) layout.Node {
 	// At its foot, where the settings are kept, once for every group: rows
 	// like the groups', quieter.
 	file := func(id, label, tip string, icon layout.IconName) layout.Node {
-		r := kit.ListRow{ID: id, Title: label, Icon: icon, Plain: true, TitleColor: layout.ColorSecondary}.Layout().(layout.Row)
+		r := kit.ListRow{ID: id, Title: label, Icon: icon, Plain: true, TitleColor: layout.ColorSecondary, Selected: s.settingsFocused(id), Active: s.settingsFocused(id)}.Layout().(layout.Row)
 		r.Tooltip = tip
 		return r
 	}
@@ -211,4 +202,41 @@ func (s *State) settingsSearch() layout.Node {
 	search := st.query.Layout(keySettingsSearch, st.field == keySettingsSearch && s.focused() == PaneEditor)
 	search.Placeholder, search.W = "Search settings", layout.Grow(1)
 	return layout.Row{NodeBase: layout.NodeBase{PadBottom: 1}, Children: []layout.Node{search}}
+}
+
+// A single projection of visible sections serves both layout and focus.
+type settingsSection struct {
+	title string
+	defs  []settingDef
+}
+
+func (st *settingsState) showShortcutTree() bool {
+	return strings.TrimSpace(st.query.Value) == "" && st.shownGroup() == "keyboard"
+}
+
+func (st *settingsState) shownSections(defs []settingDef) []settingsSection {
+	query := strings.ToLower(strings.TrimSpace(st.query.Value))
+	var sections []settingsSection
+	bySection := map[string]int{}
+	for _, d := range defs {
+		head := d.section
+		switch {
+		case query == "" && d.group != st.shownGroup():
+			continue
+		case st.showShortcutTree() && d.group == "keyboard" && strings.HasPrefix(d.key, keyShortcutPrefix) && d.key != keyShortcutFind:
+			continue
+		case query != "" && !d.matches(query):
+			continue
+		case query != "":
+			head = groupTitle(d.group) + " ▸ " + d.section
+		}
+		i, ok := bySection[head]
+		if !ok {
+			i = len(sections)
+			bySection[head] = i
+			sections = append(sections, settingsSection{title: head})
+		}
+		sections[i].defs = append(sections[i].defs, d)
+	}
+	return sections
 }

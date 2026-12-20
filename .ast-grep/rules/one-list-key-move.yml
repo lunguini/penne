@@ -1,7 +1,7 @@
 id: one-list-key-move
 language: go
 severity: error
-message: A page list's ↑ ↓ Home End (and Page Up/Down) selection is listKeyMove (internal/app/listscroll.go); a popup's is listScroll.move.
+message: A page list's ↑ ↓ Home End (and Page Up/Down) selection goes through flatui.List.Handle; a picker with a query uses listScroll.move.
 note: The history, changes and commit lists each moved and clamped their selection by hand (2026-12-10).
 rule:
   kind: expression_case

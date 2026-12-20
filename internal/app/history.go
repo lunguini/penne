@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/lunguini/flatte"
+	"github.com/lunguini/flatte/flatui"
 	"github.com/lunguini/flatte/flatui/kit"
 	"github.com/lunguini/flatte/flatui/layout"
 
@@ -35,7 +36,7 @@ type historyList struct {
 	loading  bool
 	err      error
 	commits  []vcs.CommitInfo
-	sel      int
+	list     flatui.List
 	scroll   glide
 
 	local    bool          // Local History: Penne's kept versions, not commits (localhistory.go)
@@ -49,6 +50,17 @@ func (hl *historyList) count() int {
 		return len(hl.versions)
 	}
 	return len(hl.commits)
+}
+
+// label is the name displayed on a history row, for type-to-select.
+func (hl *historyList) label(i int) string {
+	if hl.folder {
+		return hl.versions[i].entry.Path
+	}
+	if hl.local {
+		return hl.versions[i].entry.Label
+	}
+	return hl.commits[i].Summary
 }
 
 func historyKey(path string, from, to int) string {
@@ -111,6 +123,7 @@ func (s *State) openHistory(path string, from, to int, fx flatte.Effects[State])
 				return
 			}
 			hl.loading, hl.err, hl.commits = false, err, commits
+			hl.list.SetCount(hl.count())
 		})
 	s.openTab(historyPrefix+key, true, fx)
 }
@@ -143,7 +156,7 @@ func (s *State) openHistoryRow(hl *historyList, i int, fx flatte.Effects[State])
 	if i < 0 || i >= len(hl.commits) {
 		return
 	}
-	hl.sel = i
+	hl.list.Select(i)
 	s.openDiff(hl.path, commitRev(hl.commits[i].Hash), false, fx)
 }
 
@@ -167,16 +180,16 @@ func (s *State) historyKeyEvent(k flatte.KeyEvent, fx flatte.Effects[State]) boo
 		return false
 	}
 	if k.Key == flatte.KeyEnter {
-		s.openHistoryRow(hl, hl.sel, fx)
+		s.openHistoryRow(hl, hl.list.Cursor(), fx)
 		return true
 	}
-	sel, ok := listKeyMove(k.Key, hl.sel, hl.count(), max(s.rects[idHistoryView].H-1, 1))
-	if !ok {
+	hl.list.SetHeight(max(s.rects[idHistoryView].H-1, 1))
+	hl.list.Label = hl.label
+	if !hl.list.Handle(idHistoryView, k) {
 		return false
 	}
-	hl.sel = sel
 	view, content := s.glideLines(idHistoryView, idHistoryContent)
-	hl.scroll.at = revealRow(hl.scroll.at, hl.sel, hl.count(), view, content, s.line <= 0)
+	hl.scroll.at = revealRow(hl.scroll.at, hl.list.Cursor(), hl.count(), view, content, s.line <= 0)
 	return true
 }
 
@@ -213,7 +226,7 @@ func (s *State) historyPageAt(v paneView, hl *historyList, g bool) layout.Node {
 	rows := make([]layout.Node, 0, len(hl.commits))
 	for i, c := range hl.commits {
 		rows = append(rows, kit.ListRow{
-			ID: v.id(historyRowPrefix) + strconv.Itoa(i), Title: c.Summary, Meta: c.Short(), Selected: i == hl.sel, Active: focused,
+			ID: v.id(historyRowPrefix) + strconv.Itoa(i), Title: c.Summary, Meta: c.Short(), Selected: i == hl.list.Cursor(), Active: focused,
 			Tooltip:  c.Hash + "\n" + c.Author + " <" + c.Email + ">",
 			Trailing: []layout.Node{layout.Label{Text: c.Author + "  " + c.When.Format(time.DateOnly), Style: subtle}},
 		}.Layout())

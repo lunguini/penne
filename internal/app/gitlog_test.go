@@ -112,7 +112,7 @@ func TestGitLogShowsGraphRefsAndDetails(t *testing.T) {
 	}
 	clickText(t, d, "main work", 0, 200, flatte.MouseLeft, 1)
 	waitLog(t, d)
-	if s.gitLog.sel != 1 || s.gitLog.detail.files[0].Path != "a.txt" || !lineWith(frameText(d.Frame()), "M", "a.txt", "+1 −1") {
+	if s.gitLog.list.Cursor() != 1 || s.gitLog.detail.files[0].Path != "a.txt" || !lineWith(frameText(d.Frame()), "M", "a.txt", "+1 −1") {
 		t.Fatalf("selecting main work: %+v\n%s", s.gitLog.detail, frameText(d.Frame()))
 	}
 	clickTarget(t, d, logFilePrefix+"0")
@@ -125,13 +125,20 @@ func TestGitLogShowsGraphRefsAndDetails(t *testing.T) {
 	s.focus.Select(int(PaneGitLog))
 	d.Send(key(flatte.KeyDown))
 	waitLog(t, d)
-	if s.gitLog.sel != 2 || s.gitLog.detail.files[0].Path != "docs/f.txt" {
-		t.Fatalf("↓: %d %+v", s.gitLog.sel, s.gitLog.detail)
+	if s.gitLog.list.Cursor() != 2 || s.gitLog.detail.files[0].Path != "docs/f.txt" {
+		t.Fatalf("↓: %d %+v", s.gitLog.list.Cursor(), s.gitLog.detail)
 	}
 	d.Send(key(flatte.KeyEnd))
 	waitLog(t, d)
-	if s.gitLog.sel != 3 {
-		t.Fatalf("End: %d", s.gitLog.sel)
+	d.Send(char('f'))
+	waitLog(t, d)
+	if s.gitLog.list.Cursor() != 2 {
+		t.Fatalf("type-to-select picked %d, want feature work", s.gitLog.list.Cursor())
+	}
+	d.Send(char('i'))
+	waitLog(t, d)
+	if s.gitLog.list.Cursor() != 3 {
+		t.Fatalf("End: %d", s.gitLog.list.Cursor())
 	}
 	d.Send(key(flatte.KeyEnter))
 	d.Settle()
@@ -204,8 +211,8 @@ func TestGitLogStreamsALongHistoryAndDrawsOnlyWhatShows(t *testing.T) {
 	// End reveals the last commit, the wheel scrolls back.
 	d.Send(key(flatte.KeyEnd))
 	waitLog(t, d)
-	if l.sel != len(l.commits)-1 || !strings.Contains(frameText(d.Frame()), "c0") {
-		t.Fatalf("End: sel %d\n%s", l.sel, frameText(d.Frame()))
+	if l.list.Cursor() != len(l.commits)-1 || !strings.Contains(frameText(d.Frame()), "c0") {
+		t.Fatalf("End: sel %d\n%s", l.list.Cursor(), frameText(d.Frame()))
 	}
 	at := l.scroll.at
 	r := frameLayout(d).Rects[idLogView]
@@ -214,12 +221,12 @@ func TestGitLogStreamsALongHistoryAndDrawsOnlyWhatShows(t *testing.T) {
 		t.Errorf("the wheel did not scroll: %v → %v", at, l.scroll.at)
 	}
 	// Reading again keeps the selection on its commit.
-	hash := l.commits[l.sel].Hash
+	hash := l.commits[l.list.Cursor()].Hash
 	d.Send(flatte.MenuEvent{ID: mGitLog})
 	d.Send(flatte.MenuEvent{ID: mGitLog})
 	waitLog(t, d)
-	if l.commits[l.sel].Hash != hash {
-		t.Errorf("the selection moved to %d", l.sel)
+	if l.commits[l.list.Cursor()].Hash != hash {
+		t.Errorf("the selection moved to %d", l.list.Cursor())
 	}
 }
 
@@ -571,8 +578,8 @@ func TestGitLogPutsASkewedHistoryInOrder(t *testing.T) {
 			t.Errorf("row %d %q", i, r.Text())
 		}
 	}
-	if s.gitLog.commits[s.gitLog.sel].Summary != "parent" {
-		t.Errorf("the selection left its commit: %s", s.gitLog.commits[s.gitLog.sel].Summary)
+	if s.gitLog.commits[s.gitLog.list.Cursor()].Summary != "parent" {
+		t.Errorf("the selection left its commit: %s", s.gitLog.commits[s.gitLog.list.Cursor()].Summary)
 	}
 }
 

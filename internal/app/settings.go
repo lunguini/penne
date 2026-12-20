@@ -102,6 +102,8 @@ type settingsState struct {
 	// the families.
 	size, codeSize, font, codeFont flatui.TextField
 	field                          string
+	tabTarget                      string // the keyboard ring's focused control ID
+	focusPoints                    map[string]layout.PointRect
 	// control is the setting whose control has the keyboard, the
 	// Translucency slider or a choice, from a press on it ("": none);
 	// choice is that choice's Select (choiceEvent). glassDrag holds the
@@ -258,6 +260,7 @@ func (s *State) focusSettingsSearch(fx flatte.Effects[State]) {
 		s.commitField(fx)
 	}
 	st.field = keySettingsSearch
+	st.tabTarget = ""
 	s.focus.Select(int(PaneEditor))
 }
 
@@ -572,7 +575,9 @@ func (s *State) settingDefinitions() []settingDef {
 	lead, rest := s.moreSettings()
 	defs := append(slices.Clip(lead), []settingDef{ // never into lead's spare room
 		{key: keyTheme, group: "appearance", section: "Window", name: "Theme", also: "colors window scheme light dark Flatte",
-			control: func() layout.Node { return st.themeChoice.Layout(setPrefix+keyTheme, st.themeChoice.IsOpen()) },
+			control: func() layout.Node {
+				return st.themeChoice.Layout(setPrefix+keyTheme, st.themeChoice.IsOpen() || s.settingsFocused(setPrefix+keyTheme))
+			},
 			changed: a.Theme != "", reset: func() { a.Theme = ""; s.syncThemeChoice() }},
 		{key: keyTranslucency, group: "appearance", section: "Window", name: "Translucency", about: "Blur behind the side panes and header on macOS.", also: "translucent transparency transparent blur glass sidebars files agents faint strong window",
 			control: s.glassSlider, changed: glassStop(*a) != 0, reset: func() { a.Translucency, a.Translucent = "", false }},

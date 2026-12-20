@@ -633,6 +633,10 @@ func (s *State) adoptLayout(rects map[string]layout.Rect, points map[string]layo
 	for id, r := range rects {
 		s.rects[id] = r
 	}
+	s.settings.focusPoints = nil
+	if s.settingsShown() {
+		s.settings.focusPoints = points // the event's geometry, until the next layout
+	}
 	for _, id := range []string{idTreePane, idSessionsPane, idOutlinePane, idEditorBar, idTabs + ".view", idTabs + ".content", idSettingsView, idSettingsContent, idSettingsGroups, idSideLeft, idSideRight, idRailLeft, idRailRight, idChangesView, idChangesContent, idAgentsView, idAgentsContent, idOutlineView, idOutlineContent, idSearchView, idSearchContent, idDiagnosticScroll, idDiagnosticContent} {
 		if r, ok := rects[id]; ok {
 			s.rects[id] = r
@@ -879,8 +883,12 @@ func (s *State) key(k flatte.KeyEvent, fx flatte.Effects[State]) {
 	if s.focused() == PaneTree && s.treeFind.active && s.treeFindKey(k, fx) {
 		return
 	}
-	if s.focused() == PaneTree && printableTreeQuery(k) && !s.noFolder && !s.scanning && s.scanErr == nil {
-		s.beginTreeFind(k, fx)
+	if s.focused() == PaneTree && !s.treeFind.active && printableTreeQuery(k) && !s.noFolder && !s.scanning && s.scanErr == nil {
+		if k.Rune == '/' {
+			s.beginTreeFind()
+		} else {
+			s.tree.Handle(idTreeRows, k)
+		}
 		return
 	}
 	if s.focused() == PaneSearch && s.searchKey(k, fx) { // its fields type before shortcuts

@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/lunguini/flatte"
+	"github.com/lunguini/flatte/flatui"
 	"github.com/lunguini/flatte/flatui/kit"
 	"github.com/lunguini/flatte/flatui/layout"
 )
@@ -291,40 +292,39 @@ func (s *State) activateShownTab(p int) {
 
 // tabClick handles a press on the tab strip; it reports whether it was one.
 func (s *State) tabClick(m flatte.MouseEvent, fx flatte.Effects[State]) bool {
-	if rest, ok := strings.CutPrefix(m.Target, tabClosPrefix); ok {
-		if i, err := strconv.Atoi(rest); err == nil {
-			s.pointerClose(i, func() { s.requestCloseTab(i, fx) })
-		}
-		return true
-	}
 	if m.Target == idEditorSplit {
 		s.splitEditor(dropRight)
 		return true
 	}
-	rest, ok := strings.CutPrefix(m.Target, tabPrefix)
-	if !ok {
+	if !strings.HasPrefix(m.Target, tabPrefix) && !strings.HasPrefix(m.Target, tabClosPrefix) {
 		return m.Target == idTabs || m.Target == idTabs+".view" || m.Target == idTabs+".content"
 	}
-	i, err := strconv.Atoi(rest)
-	if err != nil || i >= len(s.activeTabs()) {
+	// Let TabStrip interpret a press on a visible tab. The pane owns selection
+	// and document lifetime; Penne's pointer hold handles cross-pane drags.
+	tabs, indices, active := s.paneView(s.pane).visibleTabs()
+	control := flatui.TabStrip{Active: active}
+	control.SetTabs(tabs)
+	change, used := control.Handle(m)
+	if !used {
 		return true
 	}
-	switch m.Button {
-	case flatte.MouseMiddle:
+	if change.Kind == flatui.TabClose {
+		i := indices[change.Index]
 		s.pointerClose(i, func() { s.requestCloseTab(i, fx) })
-	case flatte.MouseLeft:
-		tab := s.activeTabs()[i]
-		if m.Clicks == 2 && tab.terminal == nil {
-			s.activeTabs()[i].preview = false
-		}
-		s.showPaneTab(s.pane, i, fx)
-		if tab.terminal == nil {
-			s.reveal(tab.path)
-		}
-		x, y := m.Point()
-		s.tabDrag = tabDrag{at: i, rect: m.TargetRect, x: x, y: y}
-		s.tabDrag.hold.press(m, moveDragThreshold)
+		return true
 	}
+	i := indices[control.Active]
+	tab := s.activeTabs()[i]
+	if m.Clicks == 2 && tab.terminal == nil {
+		s.activeTabs()[i].preview = false
+	}
+	s.showPaneTab(s.pane, i, fx)
+	if tab.terminal == nil {
+		s.reveal(tab.path)
+	}
+	x, y := m.Point()
+	s.tabDrag = tabDrag{at: i, rect: m.TargetRect, x: x, y: y}
+	s.tabDrag.hold.press(m, moveDragThreshold)
 	return true
 }
 
@@ -409,6 +409,23 @@ func (v paneView) tabsCrowded() bool {
 	return ok
 }
 
+// visibleTabs projects the pane's tabs onto the shared UI strip. The indices
+// map its visible order back to the pane, where hidden terminals still live.
+func (v paneView) visibleTabs() (tabs []kit.Tab, indices []int, active int) {
+	active = -1
+	for i, t := range v.pane.tabs {
+		if v.state.tabHidden(t) {
+			continue
+		}
+		if i == v.pane.shown {
+			active = len(tabs)
+		}
+		tabs = append(tabs, kit.Tab{ID: v.id(tabPrefix) + strconv.Itoa(i), Close: v.id(tabClosPrefix) + strconv.Itoa(i)})
+		indices = append(indices, i)
+	}
+	return tabs, indices, active
+}
+
 // tabStrip is kit.Tabs for both kinds: file names and previews, or terminal
 // titles and numbers; the shown tab is active.
 func (s *State) tabStrip(g bool) layout.Node {
@@ -428,7 +445,8 @@ func (v paneView) tabStripLayout(g bool, hold *tabHold) layout.Node {
 	crowded := hold != nil && hold.crowded
 	// Only the pane with focus accents its active tab: other panes, and the
 	// editor while focus is in the files or a terminal, mark it neutrally.
-	strip := kit.Tabs{ID: v.id(idTabs), Active: -1, AutoFill: hold == nil, Unfocused: !v.focused(), Scroll: hold != nil, Offset: v.pane.tabScroll.off, Ground: v.state.paneFill(), Plain: g}
+	tabs, indices, active := v.visibleTabs()
+	strip := kit.Tabs{ID: v.id(idTabs), Tabs: tabs, Active: active, AutoFill: hold == nil, Unfocused: !v.focused(), Scroll: hold != nil, Offset: v.pane.tabScroll.off, Ground: v.state.paneFill()}
 	if hold != nil {
 		strip.Held = hold.cols
 	}
@@ -436,14 +454,8 @@ func (v paneView) tabStripLayout(g bool, hold *tabHold) layout.Node {
 		slot := d.slot
 		strip.InsertAt = &slot // the dragged tab's insertion line
 	}
-	for i, t := range v.pane.tabs {
-		if s.tabHidden(t) {
-			continue // hidden with the terminals; IDs keep the tab's own index
-		}
-		if i == v.pane.shown {
-			strip.Active = len(strip.Tabs)
-		}
-		tab := kit.Tab{ID: v.id(tabPrefix) + strconv.Itoa(i), Close: v.id(tabClosPrefix) + strconv.Itoa(i)}
+	for j, i := range indices {
+		t, tab := v.pane.tabs[i], &strip.Tabs[j]
 		if t.terminal != nil {
 			chip := s.termNumber(t.terminal).(layout.Label)
 			if !g || crowded { // no terminal icon: a prompt before its number says it is a terminal, not a file
@@ -468,7 +480,6 @@ func (v paneView) tabStripLayout(g bool, hold *tabHold) layout.Node {
 		if g && !crowded { // crowded tabs keep the room for their names
 			tab.Icon = s.tabIcon(t)
 		}
-		strip.Tabs = append(strip.Tabs, tab)
 	}
 	if hold == nil && len(strip.Tabs) > 0 {
 		strip.Scroll = true // AutoFill uses it only for its equal-width branch.

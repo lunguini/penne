@@ -46,7 +46,7 @@ func (s *State) logRowMenu(i int) []flatte.MenuItem {
 		return nil
 	}
 	c := s.gitLog.commits[i]
-	s.gitLog.sel = i // the row the menu is for, as a right press picks it
+	s.gitLog.list.Select(i) // the row the menu is for, as a right press picks it
 	h := c.Hash
 	var reset []flatte.MenuItem
 	for _, m := range logResetModes {

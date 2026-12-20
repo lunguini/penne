@@ -53,7 +53,7 @@ type commitState struct {
 	busy     string // what git is doing for the pane ("": nothing)
 	err      string // what the last of it said, when it failed
 	rows     []commitRow
-	sel      int
+	list     flatui.List
 	folded   map[vcs.Area]bool
 	scroll   glide
 	msg      flatui.Textarea
@@ -108,8 +108,8 @@ func areaTitle(a vcs.Area) string {
 // row it was on (by group and path) when that is still there.
 func (c *commitState) buildRows() {
 	var was commitRow
-	if c.sel >= 0 && c.sel < len(c.rows) {
-		was = c.rows[c.sel]
+	if c.list.Cursor() < len(c.rows) {
+		was = c.rows[c.list.Cursor()]
 	}
 	c.rows = c.rows[:0]
 	for _, g := range commitAreas {
@@ -138,13 +138,26 @@ func (c *commitState) buildRows() {
 			}
 		}
 	}
+	c.list.SetCount(len(c.rows))
 	for i, r := range c.rows {
 		if r.area == was.area && r.header == was.header && r.entry.Path == was.entry.Path {
-			c.sel = i
+			c.list.Select(i)
 			return
 		}
 	}
-	c.sel = min(max(c.sel, 0), max(len(c.rows)-1, 0))
+}
+
+// rowLabel is the visible name of a row, for type-to-select.
+func (c *commitState) rowLabel(i int) string {
+	r := c.rows[i]
+	switch {
+	case r.header:
+		return areaTitle(r.area)
+	case r.area == areaStash:
+		return stashTitle(r.stash)
+	default:
+		return baseName(r.entry.Path)
+	}
 }
 
 // staged reports anything staged to commit.
@@ -470,32 +483,34 @@ func (s *State) commitKey(k flatte.KeyEvent, fx flatte.Effects[State]) bool {
 	if c.typing {
 		return s.commitMessageKey(k, fx)
 	}
-	if sel, ok := listKeyMove(k.Key, c.sel, len(c.rows), 0); ok {
-		c.sel = sel
-		s.revealCommitRow()
-		return true
-	}
 	switch k.Key {
 	case flatte.KeyLeft, flatte.KeyRight:
-		if c.sel < len(c.rows) {
-			s.foldCommitArea(c.rows[c.sel].area, k.Key == flatte.KeyLeft)
+		if c.list.Cursor() < len(c.rows) {
+			area := c.rows[c.list.Cursor()].area
+			s.foldCommitArea(area, k.Key == flatte.KeyLeft)
 			for i, r := range c.rows {
-				if r.header && r.area == c.rows[min(c.sel, len(c.rows)-1)].area {
-					c.sel = i
+				if r.header && r.area == area {
+					c.list.Select(i)
 				}
 			}
 		}
 	case flatte.KeyEnter:
-		s.openCommitRow(c.sel, fx)
-	case flatte.KeyCharacter:
-		if k.Rune != ' ' || k.Mod != 0 {
-			return false
-		}
-		s.toggleStage(c.sel, fx)
+		s.openCommitRow(c.list.Cursor(), fx)
 	case flatte.KeyEscape:
 		c.typing = true // back to the message
 	default:
-		return false
+		if isRune(k, ' ') {
+			s.toggleStage(c.list.Cursor(), fx)
+			break
+		}
+		if s.shortcut(k, fx) {
+			return true
+		}
+		c.list.SetHeight(s.measureList(len(c.rows), idCommitView, idCommitContent).page())
+		c.list.Label = c.rowLabel
+		if !c.list.Handle(idCommitView, k) {
+			return false
+		}
 	}
 	s.revealCommitRow()
 	return true
@@ -532,7 +547,7 @@ func (s *State) typingArea() (string, *flatui.Textarea) {
 func (s *State) revealCommitRow() {
 	c := &s.commit
 	view, content := s.glideLines(idCommitView, idCommitContent)
-	c.scroll.at = revealRow(c.scroll.at, c.sel, len(c.rows), view, content, s.line <= 0)
+	c.scroll.at = revealRow(c.scroll.at, c.list.Cursor(), len(c.rows), view, content, s.line <= 0)
 }
 
 // commitMouse handles a press on the Commit pane.
@@ -586,7 +601,7 @@ func (s *State) commitMouse(m flatte.MouseEvent, fx flatte.Effects[State]) bool 
 		if err != nil || i < 0 || i >= len(c.rows) {
 			return true
 		}
-		c.sel = i
+		c.list.Select(i)
 		if act {
 			s.toggleStage(i, fx)
 		} else {

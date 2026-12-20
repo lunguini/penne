@@ -110,6 +110,8 @@ func (s *State) glassKey(k flatte.KeyEvent, fx flatte.Effects[State]) bool {
 		st.control = ""
 		return true
 	}
-	st.control = "" // any other key leaves it, and goes on
+	if st.tabTarget == "" {
+		st.control = "" // a mouse-focused slider lets it go
+	}
 	return false
 }

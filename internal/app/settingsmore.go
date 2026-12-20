@@ -82,7 +82,7 @@ var (
 func (s *State) choiceOf(key string) layout.Node {
 	st := &s.settings
 	labels, selected, _ := s.choiceLabels(key)
-	seg := kit.Segmented{ID: setPrefix + key, Options: labels, Selected: selected}
+	seg := kit.Segmented{ID: setPrefix + key, Options: labels, Selected: selected, Focused: s.settingsFocused(setPrefix + key)}
 	if st.control == key && st.choice.IsOpen() {
 		return st.choice.LayoutSegmented(seg)
 	}

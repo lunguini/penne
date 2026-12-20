@@ -72,7 +72,7 @@ func (s *State) commitAction(act, arg string, fx flatte.Effects[State]) {
 	if i < 0 {
 		return
 	}
-	s.commit.sel = i
+	s.commit.list.Select(i)
 	switch act {
 	case actCommitToggle:
 		s.toggleStage(i, fx)

@@ -49,6 +49,7 @@ func TestFilesTreeSearchNarrowsAllFilesAndRestoresTree(t *testing.T) {
 	}
 
 	s.focus.Select(int(PaneTree))
+	d.Send(char('/'))
 	d.Send(char('i'))
 	d.Send(char('m'))
 	d.Settle()
@@ -111,7 +112,7 @@ func TestFilesTreeSearchUsesRebuildSnapshot(t *testing.T) {
 	s := d.State()
 	s.ignored["docs/implement.md"] = true // only the next rebuild may change the search scope
 	s.focus.Select(int(PaneTree))
-	typeText(d, "im")
+	typeText(d, "/im")
 	d.Settle()
 	if !slices.ContainsFunc(s.treeFind.matches, func(m treeFindMatch) bool { return m.id == "docs/implement.md" }) {
 		t.Fatalf("search read the mutable tree maps: %+v", s.treeFind.matches)
@@ -123,7 +124,7 @@ func TestFilesTreeSearchBackspaceClearsAndMouseStillOpens(t *testing.T) {
 	d, _ := treeFindWorkspace(t)
 	s := d.State()
 	s.focus.Select(int(PaneTree))
-	typeText(d, "im")
+	typeText(d, "/im")
 	d.Settle()
 	d.Send(key(flatte.KeyBackspace))
 	if !strings.Contains(frameText(d.Frame()), "i") {
@@ -133,7 +134,7 @@ func TestFilesTreeSearchBackspaceClearsAndMouseStillOpens(t *testing.T) {
 	if s.filesTree() != &s.tree {
 		t.Fatal("clearing the query did not restore the original tree")
 	}
-	typeText(d, "im")
+	typeText(d, "/im")
 	d.Settle()
 	clickText(t, d, "implement.md", 0, treeCols, flatte.MouseLeft, 1)
 	if s.currentFile().path != "docs/implement.md" || s.focused() != PaneTree {
@@ -149,7 +150,7 @@ func TestFilesTreeSearchRevealsFilesOutsideItsMatches(t *testing.T) {
 	d, _ := treeFindWorkspace(t)
 	s := d.State()
 	s.focus.Select(int(PaneTree))
-	typeText(d, "im")
+	typeText(d, "/im")
 	d.Settle()
 	s.reveal("pkg/plain.go")
 	if s.treeFind.active {
@@ -176,7 +177,7 @@ func TestFilesTreeSearchScansLargeTree(t *testing.T) {
 	s.focus.Select(int(PaneTree))
 
 	start := time.Now()
-	for _, r := range "needle" {
+	for _, r := range "/needle" {
 		d.Send(char(r))
 	}
 	d.Settle()
@@ -186,6 +187,7 @@ func TestFilesTreeSearchScansLargeTree(t *testing.T) {
 	t.Logf("50k-file query keystrokes: %s", time.Since(start))
 	d.Send(key(flatte.KeyEscape))
 	start = time.Now()
+	d.Send(char('/'))
 	d.Send(char('f'))
 	keyTime := time.Since(start)
 	start = time.Now()
@@ -261,9 +263,9 @@ func TestFilesTreeSearchIgnoresModifiers(t *testing.T) {
 	if s.treeFind.active {
 		t.Fatal("Command+P started file search")
 	}
-	d.Send(char('p'))
+	d.Send(char('/'))
 	if !s.treeFind.active {
-		t.Fatal("printable character did not start file search")
+		t.Fatal("slash did not start file search")
 	}
 }
 
@@ -273,5 +275,30 @@ func TestTreeFindCountPlural(t *testing.T) {
 		if got := formatTreeFindCount(count); got != want {
 			t.Errorf("formatTreeFindCount(%d) = %q, want %q", count, got, want)
 		}
+	}
+}
+
+func TestFilesTypeAheadAndFilter(t *testing.T) {
+	t.Parallel()
+	d, _ := treeFindWorkspace(t)
+	s := d.State()
+	s.focus.Select(int(PaneTree))
+	s.selectTreeID("docs")
+	typeText(d, "pk")
+	if s.treeFind.active || s.tree.CursorID() != "pkg" {
+		t.Fatalf("type-ahead: filtering=%v cursor=%q", s.treeFind.active, s.tree.CursorID())
+	}
+	d.Send(char('/'))
+	if !s.treeFind.active || s.treeFind.query.Value != "" || s.filesTree().CursorID() != "pkg" {
+		t.Fatal("slash should open an empty filter and leave the visible tree in place")
+	}
+	typeText(d, "im")
+	d.Settle()
+	if s.filesTree().CursorID() != "docs/implement.md" {
+		t.Fatal("filter didn't search below collapsed folders")
+	}
+	d.Send(key(flatte.KeyEscape))
+	if s.tree.CursorID() != "pkg" || s.treeFind.active {
+		t.Fatal("Escape didn't return to the type-ahead selection")
 	}
 }

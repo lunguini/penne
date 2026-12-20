@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"github.com/lunguini/flatte"
+	"github.com/lunguini/flatte/flatui"
 	"github.com/lunguini/flatte/flatui/kit"
 	"github.com/lunguini/flatte/flatui/layout"
 
@@ -24,8 +25,9 @@ const (
 	idCrumbMore    = "crumb.more" // the "…" for segments that do not fit
 	crumbPrefix    = "crumb:"     // + the segment's index
 	idCrumbMenu    = "crumb.menu" // the sibling list
-	crumbRowPrefix = "crumb.row:" // + the row's index
-	crumbMenuRows  = 12           // rows the list shows before it scrolls
+	crumbListID    = "crumb.row"
+	crumbRowPrefix = crumbListID + ":" // + the row's index
+	crumbMenuRows  = 12                // rows the list shows before it scrolls
 )
 
 type crumbKind int
@@ -66,7 +68,7 @@ type crumbMenu struct {
 	pane  int
 	index int // the segment it hangs from
 	rows  []crumbRow
-	listScroll
+	list  flatui.List
 }
 
 // crumbsAt reports where the bar sits: above the code, or below it.
@@ -268,12 +270,14 @@ func (s *State) openCrumbs(pane, i int) {
 	if len(m.rows) == 0 {
 		return
 	}
+	m.list.SetCount(len(m.rows))
+	m.list.SetHeight(crumbMenuRows)
 	for j, row := range m.rows {
 		if row.current {
-			m.cursor = j
+			m.list.Select(j)
 		}
 	}
-	m.top = max(m.cursor-crumbMenuRows/2, 0)
+	m.list.Scroll(max(m.list.Cursor()-crumbMenuRows/2, 0) - m.list.Offset())
 	s.closeOverlay()
 	s.crumbs = m
 }
@@ -316,35 +320,35 @@ func (s *State) chooseCrumb(i int, fx flatte.Effects[State]) {
 
 func (s *State) crumbsKey(k flatte.KeyEvent, fx flatte.Effects[State]) {
 	m := &s.crumbs
-	if k.Mod == 0 {
-		if sel, ok := listKeyMove(k.Key, m.cursor, len(m.rows), crumbMenuRows); ok {
-			m.cursor = sel
-			m.reveal(sel, crumbMenuRows)
-			return
-		}
-		if k.Key == flatte.KeyEnter {
-			s.chooseCrumb(m.cursor, fx)
-			return
-		}
+	if k.Key == flatte.KeyEnter && k.Mod == 0 {
+		s.chooseCrumb(m.list.Cursor(), fx)
+		return
+	}
+	m.list.Label = func(i int) string { return m.rows[i].label }
+	if m.list.Handle(crumbListID, k) {
+		return
 	}
 	s.closeCrumbs() // Escape, or a key the list has no use for
 }
 
 func (s *State) crumbsMouse(m flatte.MouseEvent, fx flatte.Effects[State]) {
 	menu := &s.crumbs
-	if menu.wheel(m, len(menu.rows), crumbMenuRows) {
+	if isWheel(m.Button) {
+		m.Target = crumbListID // the open popover owns the wheel
+		if !m.HasPrecise {
+			m.Scroll = wheelBy(m)
+		}
+	}
+	if menu.list.Handle(crumbListID, m) {
+		if m.Action == flatte.MousePress && m.Button == flatte.MouseLeft && strings.HasPrefix(m.Target, crumbRowPrefix) && m.Target != crumbListID+":bar" {
+			s.chooseCrumb(menu.list.Cursor(), fx)
+		}
 		return
 	}
 	if m.Action != flatte.MousePress || m.Button != flatte.MouseLeft {
 		return
 	}
-	switch rest, row := strings.CutPrefix(m.Target, crumbRowPrefix); {
-	case row:
-		if i, err := strconv.Atoi(rest); err == nil {
-			s.chooseCrumb(i, fx)
-		}
-	case m.Target == idCrumbMenu:
-	default:
+	if m.Target != idCrumbMenu && m.Target != crumbListID {
 		s.closeCrumbs()
 	}
 }
@@ -353,9 +357,9 @@ func (s *State) crumbsMouse(m flatte.MouseEvent, fx flatte.Effects[State]) {
 func (s *State) crumbsView(frameW int) layout.Node {
 	m := &s.crumbs
 	var rows []kit.ListRow
-	for i := m.top; i < min(m.top+crumbMenuRows, len(m.rows)); i++ {
+	for i := m.list.Offset(); i < min(m.list.Offset()+m.list.Height(), len(m.rows)); i++ {
 		row := m.rows[i]
-		r := kit.ListRow{ID: crumbRowPrefix + strconv.Itoa(i), Title: row.label, Meta: row.meta, Selected: i == m.cursor, Active: true, Plain: true, Strong: row.current}
+		r := kit.ListRow{ID: crumbRowPrefix + strconv.Itoa(i), Title: row.label, Meta: row.meta, Selected: i == m.list.Cursor(), Active: true, Plain: true, Strong: row.current}
 		switch {
 		case row.glyph != "":
 			r.Glyph, r.Code = row.glyph, true
@@ -366,5 +370,18 @@ func (s *State) crumbsView(frameW int) layout.Node {
 		}
 		rows = append(rows, r)
 	}
-	return kit.Popover{ID: idCrumbMenu, Anchor: s.paneLayoutID(m.pane, crumbPrefix+strconv.Itoa(m.index)), Width: popoverWidth(frameW, 40, 24), Rows: rows}.Layout()
+	popover := kit.Popover{ID: idCrumbMenu, Anchor: s.paneLayoutID(m.pane, crumbPrefix+strconv.Itoa(m.index)), Width: popoverWidth(frameW, 40, 24), Rows: rows}
+	if m.list.Count() > m.list.Height() {
+		items := make([]layout.Node, 0, len(rows))
+		for _, row := range rows {
+			row.Menu = true
+			items = append(items, row.Layout())
+		}
+		popover.Rows = nil
+		popover.List = layout.Row{NodeBase: layout.NodeBase{W: layout.Grow(1)}, Children: []layout.Node{
+			layout.Col{NodeBase: layout.NodeBase{ID: crumbListID, W: layout.Grow(1)}, Children: items},
+			m.list.Bar(crumbListID),
+		}}
+	}
+	return popover.Layout()
 }
