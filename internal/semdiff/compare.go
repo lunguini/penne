@@ -152,6 +152,7 @@ func compareWithTimeouts(ctx context.Context, lang string, a, b []string, ops []
 	}
 
 	result.Renames = findRenames(budget, entry.Name, result.Changes, ta, tb, moved)
+	proveMechanical(budget, &result, ta, tb)
 	result.Symbols = compareSymbols(budget, result.Changes, ta, tb, result.Moves, result.Renames)
 	setChangeSymbols(budget, &result, ta.symbols, tb.symbols, ta, tb)
 	mergeMarks(budget, &result, [2][]string{a, b})

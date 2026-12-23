@@ -247,19 +247,21 @@ func formattingOnly(budget *workBudget, a, b parsedSide, at, bt []leafToken, as,
 		len(at) == 0 || bytes.Equal(a.source[as[0]:as[1]], b.source[bs[0]:bs[1]]) {
 		return false
 	}
-	return triviaOnly(budget, a, b, at, bt, as, bs, false)
+	return triviaOnly(budget, a, b, at, bt, as, bs, false, nil)
 }
 
 func commentsOnly(budget *workBudget, a, b parsedSide, at, bt []leafToken, as, bs [2]int) bool {
 	switch a.language {
 	case "go", "javascript", "typescript", "tsx", "python":
-		return !a.hasErrors && !b.hasErrors && triviaOnly(budget, a, b, at, bt, as, bs, true)
+		return !a.hasErrors && !b.hasErrors && triviaOnly(budget, a, b, at, bt, as, bs, true, nil)
 	}
 	return false
 }
 
 // Account for every byte between tokens, including the edges of the change.
-func triviaOnly(budget *workBudget, a, b parsedSide, at, bt []leafToken, as, bs [2]int, comments bool) bool {
+// With renames (old name → new), the tokens may differ by those and nothing
+// else may differ, layout included.
+func triviaOnly(budget *workBudget, a, b parsedSide, at, bt []leafToken, as, bs [2]int, comments bool, renames map[string]string) bool {
 	if len(at) != len(bt) {
 		return false
 	}
@@ -269,10 +271,14 @@ func triviaOnly(budget *workBudget, a, b parsedSide, at, bt []leafToken, as, bs 
 		budget.take(1)
 		y := bt[i]
 		if x.path != y.path || x.start > as[1] || y.start > bs[1] ||
-			!sameGap(a.source[ap:max(ap, x.start)], b.source[bp:max(bp, y.start)], comments, breaks) {
+			!sameGap(a.source[ap:max(ap, x.start)], b.source[bp:max(bp, y.start)], comments || renames != nil, breaks) {
 			return false
 		}
-		if x.key != y.key {
+		if renames != nil {
+			if x.key != y.key && (!x.identifier || !y.identifier || renames[x.text] != y.text) {
+				return false
+			}
+		} else if x.key != y.key {
 			if !comments || !ordinaryComment(a, x) || !ordinaryComment(b, y) ||
 				strings.ContainsAny(x.text, "\r\u2028\u2029") || strings.ContainsAny(y.text, "\r\u2028\u2029") ||
 				strings.Count(x.text, "\n") != strings.Count(y.text, "\n") {
@@ -284,7 +290,7 @@ func triviaOnly(budget *workBudget, a, b parsedSide, at, bt []leafToken, as, bs 
 		}
 		ap, bp = min(x.end, as[1]), min(y.end, bs[1])
 	}
-	return (!comments || commentChanged) && sameGap(a.source[ap:as[1]], b.source[bp:bs[1]], comments, breaks)
+	return (!comments || commentChanged) && sameGap(a.source[ap:as[1]], b.source[bp:bs[1]], comments || renames != nil, breaks)
 }
 
 // freeBreaks are the languages where a line break between two tokens is
@@ -342,6 +348,11 @@ func ordinaryComment(side parsedSide, token leafToken) bool {
 		return false
 	}
 	first, _, _ := strings.Cut(text, " ")
+	for _, tool := range []string{"nolint", "noqa", "noinspection", "nosec", "eslint", "tslint", "prettier", "istanbul", "biome"} {
+		if strings.HasPrefix(first, tool) { // it tells a tool something
+			return false
+		}
+	}
 	return !strings.Contains(first, ":") && !strings.Contains(text, "coding:") && !strings.Contains(text, "coding=") &&
 		!strings.HasPrefix(text, "line ") && !strings.HasPrefix(text, "export ") && !strings.HasPrefix(text, "extern ")
 }

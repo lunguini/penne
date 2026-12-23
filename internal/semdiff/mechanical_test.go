@@ -1,0 +1,114 @@
+package semdiff
+
+import (
+	"context"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/lunguini/penne/internal/diff"
+)
+
+// proofs is what is proven of each change between a and b.
+func proofs(t *testing.T, lang, a, b string) []Proof {
+	t.Helper()
+	as, bs := strings.Split(a, "\n"), strings.Split(b, "\n")
+	got := Compare(context.Background(), lang, as, bs, diff.Tidy(as, diff.Lines(as, bs)))
+	var out []Proof
+	for _, c := range got.Changes {
+		out = append(out, c.Proof)
+	}
+	return out
+}
+
+const (
+	moveA = "func first() int {\n\ta := 1\n\tb := 2\n\treturn a + b\n}\n"
+	moveB = "func second() int {\n\tc := 3\n\td := 4\n\treturn c * d\n}\n"
+	moveC = "func third() string {\n\treturn \"three\"\n}\n"
+)
+
+func TestMechanicalChanges(t *testing.T) {
+	t.Parallel()
+	for _, tt := range []struct {
+		name, lang, a, b string
+		want             []Proof
+	}{
+		{"formatting", "go", "package a\n\nfunc f() { g( 1,2 ) }\n", "package a\n\nfunc f() { g(1, 2) }\n", []Proof{Formatted}},
+		{"a move", "go", "package a\n\n" + moveC + "\n" + moveA + "\n" + moveB, "package a\n\n" + moveA + "\n" + moveB + "\n" + moveC, []Proof{Relocated, Relocated}},
+		{"a rename, declaration and use", "go",
+			"package a\n\nfunc helper() int { return 1 }\n\nvar x = 1\n\nfunc g() int { return helper() + 2 }\n",
+			"package a\n\nfunc assist() int { return 1 }\n\nvar x = 1\n\nfunc g() int { return assist() + 2 }\n", []Proof{Renaming, Renaming}},
+	} {
+		if got := proofs(t, tt.lang, tt.a, tt.b); !slices.Equal(got, tt.want) {
+			t.Errorf("%s: %v, want %v", tt.name, got, tt.want)
+		}
+	}
+}
+
+// What looks mechanical and is not, or cannot be proven, needs judgement.
+func TestMechanicalTraps(t *testing.T) {
+	t.Parallel()
+	const rest = "\nvar x = 1\n\n"
+	fn := func(decl, use string) string { return "package a\n\n" + decl + "\n" + rest + use + "\n" }
+	run := "\tone := 1\n\ttwo := 2\n\tprintln(one, two)\n"
+	mid := "\ta()\n\tb()\n\tc()\n\td()\n\te()\n"
+	for _, tt := range []struct{ name, lang, a, b string }{
+		{"a value changed", "go", "package a\n\nvar x = 1\n", "package a\n\nvar x = 2\n"},
+		{"a build tag", "go", "//go:build linux\n\npackage a\n", "//go:build darwin\n\npackage a\n"},
+		{"a nolint", "go", "package a\n\nvar x = f() //nolint:errcheck\n", "package a\n\nvar x = f()\n"},
+		{"an ordinary comment", "go", "package a\n\n// one\nvar x = 1\n", "package a\n\n// two\nvar x = 1\n"},
+		{"a nolint laid out otherwise", "go", "package a\n\nfunc f() {\n\tg( 1 ) // nolint\n}\n", "package a\n\nfunc f() {\n\tg(1)\n\t// nolint\n}\n"},
+		{"no parser", "", "a b\n", "a  b\n"},
+		{"does not parse", "go", "package a\n\nfunc f( {\n", "package a\n\nfunc  f( {\n"},
+		{"python indentation", "python", "if x:\n    a()\nb()\n", "if x:\n    a()\n    b()\n"},
+		{"an exported name", "go", fn("func Helper() int { return 1 }", "func g() int { return Helper() }"), fn("func Assist() int { return 1 }", "func g() int { return Assist() }")},
+		{"a test that no longer runs", "go", "package a\n\nfunc TestIt(t int) {}\n", "package a\n\nfunc SkipIt(t int) {}\n"},
+		{"init runs by itself", "go", "package a\n\nfunc setup() { println() }\n", "package a\n\nfunc init() { println() }\n"},
+		{"a builtin hidden", "go", fn("func helper(a int) int { return a }", "func g() int { return helper(1) }"), fn("func cap(a int) int { return a }", "func g() int { return cap(1) }")},
+		{"a name a directive has", "go", "package a\n\n//go:linkname helper b.helper\n\nfunc helper() int { return 1 }\n", "package a\n\n//go:linkname helper b.helper\n\nfunc assist() int { return 1 }\n"},
+		{"statements in another order", "go", "package a\n\nfunc f() {\n" + run + mid + "}\n", "package a\n\nfunc f() {\n" + mid + run + "}\n"},
+		{"a script's order", "python", "def a():\n    x = 1\n    return x\n\nprint(1)\nprint(2)\nprint(3)\nprint(4)\nprint(5)\n", "print(1)\nprint(2)\nprint(3)\nprint(4)\nprint(5)\n\ndef a():\n    x = 1\n    return x\n"},
+	} {
+		for i, p := range proofs(t, tt.lang, tt.a, tt.b) {
+			if p != Unproven {
+				t.Errorf("%s: change %d proven (%v)", tt.name, i, p)
+			}
+		}
+	}
+	// A move with one more line changed beside it, or edited on the way.
+	from := "package a\n\n" + moveC + "\n" + moveA + "\n" + moveB
+	for name, to := range map[string]string{
+		"a line beside a move":     "package a\n\n" + moveA + "\n" + moveB + "\nvar extra = 1\n\n" + moveC,
+		"a comment beside a move":  "package a\n\n" + moveA + "\n" + moveB + "\n//go:generate x\n\n" + moveC,
+		"a move edited on the way": "package a\n\n" + moveA + "\n" + moveB + "\n" + strings.Replace(moveC, "three", "drei", 1),
+		"a move under a directive": "package a\n\n" + moveA + "\n" + moveB + "\n//go:noinline\n" + moveC,
+		"a move and a copy left":   "package a\n\n" + moveA + "\n" + moveB + "\n" + moveC + "\n" + strings.Replace(moveC, "third", "fourth", 1),
+	} {
+		got := proofs(t, "go", from, to)
+		if len(got) < 2 || !slices.Contains(got, Unproven) {
+			t.Errorf("%s: %v, want its change unproven", name, got)
+		}
+	}
+}
+
+// A hunk with a rename and an edit is not a rename, though the rename is one.
+func TestRenameWithAnEditIsUnproven(t *testing.T) {
+	t.Parallel()
+	src := func(name, n string) string {
+		return "package a\n\nfunc " + name + "() int { return 1 }\n\nvar x = 1\n\nfunc g() int { return " + name + "() + " + n + " }\n"
+	}
+	if got := proofs(t, "go", src("helper", "2"), src("assist", "3")); !slices.Equal(got, []Proof{Renaming, Unproven}) {
+		t.Fatalf("%v", got)
+	}
+}
+
+// Blank lines a move leaves may not close the gap under a comment that
+// means something.
+func TestMoveFromUnderACommentIsUnproven(t *testing.T) {
+	t.Parallel()
+	a := "package a\n\n//go:noinline\n\n" + moveC + "\n" + moveA + "\n" + moveB
+	b := "package a\n\n//go:noinline\n" + moveA + "\n" + moveB + "\n" + moveC
+	if got := proofs(t, "go", a, b); len(got) == 0 || got[0] != Unproven {
+		t.Fatalf("%v", got)
+	}
+}

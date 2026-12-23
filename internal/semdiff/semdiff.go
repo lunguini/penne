@@ -41,6 +41,7 @@ type Change struct {
 	Comments       bool   // only comments differ
 	From, To       []int  // Moves (by index) whose old, new side is in it
 	Symbol         string // the innermost symbol that holds it, qualified; "" for none
+	Proof          Proof  // why nothing in it needs judgement (mechanical.go)
 }
 
 // Move is a block that went elsewhere in the file: old lines [A0,A1), new
@@ -49,6 +50,7 @@ type Move struct {
 	A0, A1, B0, B1 int
 	Name           string // the symbol it is, if one
 	Edited         bool
+	anyOrder       bool // where it stands in the file means nothing
 }
 
 // Rename is an identifier that became another, everywhere it changed.

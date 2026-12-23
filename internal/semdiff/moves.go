@@ -72,7 +72,7 @@ func findMoves(budget *workBudget, changes []Change, a, b parsedSide, oldLines, 
 		if !exact && !editedDeclarationMove(budget, a, b, old, new, at, bt) {
 			continue
 		}
-		add(Move{A0: a0, A1: a1, B0: b0, B1: b1, Name: old.qualified, Edited: !exact})
+		add(Move{A0: a0, A1: a1, B0: b0, B1: b1, Name: old.qualified, Edited: !exact, anyOrder: anyOrder(a.language, old.kind)})
 	}
 	if a.language == "go" {
 		addStatementMoves(budget, changes, a, b, oldNames, newNames, add)
