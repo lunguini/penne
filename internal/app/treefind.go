@@ -73,17 +73,21 @@ func printableTreeQuery(k flatte.KeyEvent) bool {
 }
 
 // treeFindKey gives the Files query its editing keys and moves only between
-// matching files. Other text-field commands still go through TextField.
+// matching files (in the tree, before anything is typed). Other text-field commands still go through TextField.
 func (s *State) treeFindKey(k flatte.KeyEvent, fx flatte.Effects[State]) bool {
 	switch k.Key {
 	case flatte.KeyEscape:
 		s.endTreeFind()
 		return true
-	case flatte.KeyUp:
-		s.moveTreeFind(-1)
-		return true
-	case flatte.KeyDown:
-		s.moveTreeFind(1)
+	case flatte.KeyUp, flatte.KeyDown:
+		switch {
+		case s.treeFind.query.Value == "": // the whole tree still shows
+			s.tree.Handle(idTreeRows, k)
+		case k.Key == flatte.KeyUp:
+			s.moveTreeFind(-1)
+		default:
+			s.moveTreeFind(1)
+		}
 		return true
 	case flatte.KeyEnter:
 		if id := s.filesTree().CursorID(); id != "" {

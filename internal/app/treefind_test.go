@@ -302,3 +302,22 @@ func TestFilesTypeAheadAndFilter(t *testing.T) {
 		t.Fatal("Escape didn't return to the type-ahead selection")
 	}
 }
+
+// With nothing typed in the filter the whole tree still shows, and the
+// arrows move in it.
+func TestFilesEmptyFilterMovesInTree(t *testing.T) {
+	t.Parallel()
+	d, _ := treeFindWorkspace(t)
+	s := d.State()
+	s.focus.Select(int(PaneTree))
+	s.selectTreeID("docs")
+	d.Send(char('/'))
+	d.Send(key(flatte.KeyDown))
+	if !s.treeFind.active || s.tree.CursorID() != "ignored" {
+		t.Fatalf("Down: filtering=%v cursor=%q, want the next row, ignored", s.treeFind.active, s.tree.CursorID())
+	}
+	d.Send(key(flatte.KeyUp))
+	if s.tree.CursorID() != "docs" {
+		t.Fatalf("Up: cursor=%q, want docs", s.tree.CursorID())
+	}
+}

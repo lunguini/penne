@@ -80,8 +80,10 @@ unsaved edits and added projects wherever you start it; terminals belong to
 the folder they were opened in.
 
 With Files focused, type a name to jump to a visible entry. Press `/` to
-filter the project, including files inside collapsed folders. Press `Esc`
-to return to the original tree. In Settings, use `Tab` and `Shift-Tab`
+filter the tree by file name, including files inside collapsed folders. In
+a very large project, folders Penne has not read yet are left out until you
+open them; Go to File (`⌘P`) finds their files too. Press `Esc` to return to
+the original tree. In Settings, use `Tab` and `Shift-Tab`
 to move between controls.
 
 Update or remove it:
