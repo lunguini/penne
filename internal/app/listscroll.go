@@ -1,6 +1,33 @@
 package app
 
-import "github.com/lunguini/flatte"
+import (
+	"time"
+
+	"github.com/lunguini/flatte"
+)
+
+// nameTyping follows a name typed to select a row of a flatui.List, whose
+// own prefix is private, for a pane where a character is also a command:
+// inside a name the character is the name's.
+type nameTyping struct {
+	at time.Time // the last character's
+}
+
+// namePause is how long a name goes on after each character, as
+// flatui.List's does.
+const namePause = time.Second
+
+// takes reports whether key k is part of a name: any printable character,
+// but command only while a name is being typed. Another key ends the name.
+func (n *nameTyping) takes(k flatte.KeyEvent, command rune, now time.Time) bool {
+	typing := now.Sub(n.at) < namePause
+	if !printableTreeQuery(k) || k.Rune == command && !typing {
+		*n = nameTyping{}
+		return false
+	}
+	n.at = now
+	return true
+}
 
 // listScroll is a list popup's selection and its first shown row, and how
 // both move: completion, quick fixes and the definition and reference

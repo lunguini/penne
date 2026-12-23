@@ -6,6 +6,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/lunguini/flatte"
 	"github.com/lunguini/flatte/flatest"
@@ -98,7 +99,8 @@ func TestCommitPaneStagesAndCommits(t *testing.T) {
 func TestCommitPaneKeyboard(t *testing.T) {
 	t.Parallel()
 	root := commitRepo(t, map[string]string{"a.txt": "one\n"}, map[string]string{"a.txt": "two\n"})
-	d := launch(t, root)
+	c := &tapClock{now: time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)}
+	d := launch(t, root, withTapClock(c))
 	d.Resize(160, 60)
 	openCommitPane(t, d)
 	s := d.State()
@@ -112,6 +114,7 @@ func TestCommitPaneKeyboard(t *testing.T) {
 	if s.commit.list.Cursor() != commitRowIndex(s, vcs.Unstaged, "a.txt") {
 		t.Fatalf("selection %d, rows %+v", s.commit.list.Cursor(), s.commit.rows)
 	}
+	c.now = c.now.Add(time.Minute) // the name typed is over
 	d.Send(char(' '))
 	waitFor(t, d, "a.txt staged by Space", inArea(vcs.Staged, "a.txt"))
 	// The selection follows the file into Staged; Space again unstages.
@@ -326,4 +329,46 @@ func TestCommitRowMenuDiscards(t *testing.T) {
 	if !inArea(vcs.Untracked, "n.txt")(s) {
 		t.Fatal("Cancel deleted the file")
 	}
+}
+
+// While a name is being typed in the list, Space is part of it: it stages
+// nothing, and no plain Space ever pops a stash; Enter does.
+func TestCommitListSpaceWhileTypingAName(t *testing.T) {
+	t.Parallel()
+	c := &tapClock{now: time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)}
+	root := commitRepo(t, map[string]string{"a.txt": "one\n"}, map[string]string{"a.txt": "two\n"})
+	gitIn(t, root, "stash", "push", "-q", "-m", "fix thing")
+	writeTestFile(t, root, "go other file.txt", "n\n")
+	d := launch(t, root, withTapClock(c))
+	d.Resize(160, 60)
+	openCommitPane(t, d)
+	s := d.State()
+	waitFor(t, d, "the stash", func(s *State) bool { return len(s.commit.stashes) == 1 })
+	d.Send(key(flatte.KeyEscape)) // to the list
+
+	typeText(d, "go other")
+	if i := commitRowIndex(s, vcs.Untracked, "go other file.txt"); s.commit.busy != "" || s.commit.list.Cursor() != i {
+		t.Fatalf("typing a name: busy %q, selection %d, want %d", s.commit.busy, s.commit.list.Cursor(), i)
+	}
+	typeText(d, "fix t")
+	if i := commitRowIndex(s, areaStash, "stash@{0}"); s.commit.busy != "" || s.commit.list.Cursor() != i {
+		t.Fatalf("typing a stash's name: busy %q, selection %d, want %d", s.commit.busy, s.commit.list.Cursor(), i)
+	}
+	c.now = c.now.Add(time.Minute)
+	d.Send(char(' '))
+	if s.commit.busy != "" {
+		t.Fatalf("Space on a stash: %q", s.commit.busy)
+	}
+	d.Send(key(flatte.KeyEnter))
+	waitFor(t, d, "the pop", func(s *State) bool { return s.commit.busy == "" && len(s.commit.stashes) == 0 })
+	if got := readFile(t, root, "a.txt"); got != "two\n" {
+		t.Fatalf("a.txt after Enter popped the stash: %q", got)
+	}
+
+	// The name over (a pause, or another key), Space stages again.
+	typeText(d, "go")
+	d.Send(key(flatte.KeyDown))
+	d.Send(key(flatte.KeyUp))
+	d.Send(char(' '))
+	waitFor(t, d, "the file staged", inArea(vcs.Staged, "go other file.txt"))
 }

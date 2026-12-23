@@ -63,6 +63,7 @@ type commitState struct {
 	history  []string
 	histOpen bool
 	hist     listScroll
+	naming   nameTyping // a row's name being typed in the list
 	stashes  []vcs.Stash
 	// toConflict opens the first conflict's merge view once the work tree
 	// is read (a merge, rebase or stash that stopped for conflicts).
@@ -483,6 +484,11 @@ func (s *State) commitKey(k flatte.KeyEvent, fx flatte.Effects[State]) bool {
 	if c.typing {
 		return s.commitMessageKey(k, fx)
 	}
+	naming := c.naming.takes(k, ' ', s.deps.now())
+	stash := ""
+	if i := c.list.Cursor(); i < len(c.rows) && c.rows[i].area == areaStash {
+		stash = c.rows[i].stash.Ref // "" on the group's header
+	}
 	switch k.Key {
 	case flatte.KeyLeft, flatte.KeyRight:
 		if c.list.Cursor() < len(c.rows) {
@@ -495,12 +501,18 @@ func (s *State) commitKey(k flatte.KeyEvent, fx flatte.Effects[State]) bool {
 			}
 		}
 	case flatte.KeyEnter:
+		if stash != "" {
+			s.unstash(stash, true, fx)
+			break
+		}
 		s.openCommitRow(c.list.Cursor(), fx)
 	case flatte.KeyEscape:
 		c.typing = true // back to the message
 	default:
-		if isRune(k, ' ') {
-			s.toggleStage(c.list.Cursor(), fx)
+		if isRune(k, ' ') && !naming {
+			if stash == "" { // Space stages; only Enter pops
+				s.toggleStage(c.list.Cursor(), fx)
+			}
 			break
 		}
 		if s.shortcut(k, fx) {
@@ -564,7 +576,7 @@ func (s *State) commitMouse(m flatte.MouseEvent, fx flatte.Effects[State]) bool 
 		return m.Button == flatte.MouseLeft
 	}
 	s.focus.Select(int(PaneCommit))
-	c.typing = false
+	c.typing, c.naming = false, nameTyping{}
 	if c.amend.Handle(idCommitAmend, m) {
 		s.amendChanged()
 		return true

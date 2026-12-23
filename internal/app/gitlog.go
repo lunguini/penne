@@ -80,6 +80,7 @@ type gitLog struct {
 	skewed   bool
 	ordering bool // orderLog's work is out
 	list     flatui.List
+	naming   nameTyping // a commit's name being typed in the list
 	scroll   glide
 	lines    listLines
 	detail   logDetail
@@ -486,13 +487,14 @@ func (s *State) logKey(k flatte.KeyEvent, fx flatte.Effects[State]) bool {
 		}
 		return true
 	}
+	naming := l.naming.takes(k, '/', s.deps.now())
 	switch {
 	case k.Key == flatte.KeyEnter && k.Mod == 0:
 		s.openLogFile(0, fx)
 	case k.Key == flatte.KeyEscape:
 		s.focus.Select(int(PaneEditor))
 		s.leaveHidden()
-	case isRune(k, '/') || primary(k) && k.Rune == 'f' && !k.Mod.Contains(flatte.ModShift):
+	case isRune(k, '/') && !naming || primary(k) && k.Rune == 'f' && !k.Mod.Contains(flatte.ModShift):
 		l.field = idLogQuery
 	case primary(k) && k.Mod.Contains(flatte.ModAlt) && k.Mod.Contains(flatte.ModShift) && (k.Rune == 'c' || k.Rune == 'C'):
 		if c, ok := s.selectedCommit(); ok {

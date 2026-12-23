@@ -657,3 +657,28 @@ func TestLogDropdownDismissesBeforeOpeningAnother(t *testing.T) {
 		t.Fatal("a fresh press did not open branch")
 	}
 }
+
+// A slash in a subject being typed is part of it; on its own it goes to
+// the text filter.
+func TestGitLogSlashWhileTypingAName(t *testing.T) {
+	t.Parallel()
+	c := &tapClock{now: time.Now()}
+	root := logWorkspace(t)
+	datedGit(t, root, 4, "commit", "-q", "--allow-empty", "-m", "docs/one")
+	datedGit(t, root, 5, "commit", "-q", "--allow-empty", "-m", "docs/two")
+	datedGit(t, root, 6, "commit", "-q", "--allow-empty", "-m", "newest")
+	d := openWorkspace(t, root, 160, withTapClock(c))
+	waitFor(t, d, "the branches", func(s *State) bool { return s.branches.info.Top != "" })
+	d.Send(flatte.MenuEvent{ID: mGitLog})
+	waitLog(t, d)
+	s := d.State()
+	typeText(d, "docs/o")
+	if got, _ := s.selectedCommit(); s.gitLog.field != "" || got.Summary != "docs/one" {
+		t.Fatalf("typing docs/o: field %q, selected %q", s.gitLog.field, got.Summary)
+	}
+	c.now = c.now.Add(time.Minute)
+	d.Send(char('/'))
+	if s.gitLog.field != idLogQuery {
+		t.Fatal("/ alone did not go to the filter")
+	}
+}
