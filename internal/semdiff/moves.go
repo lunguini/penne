@@ -72,13 +72,70 @@ func findMoves(budget *workBudget, changes []Change, a, b parsedSide, oldLines, 
 		if !exact && !editedDeclarationMove(budget, a, b, old, new, at, bt) {
 			continue
 		}
-		add(Move{A0: a0, A1: a1, B0: b0, B1: b1, Name: old.qualified, Edited: !exact, anyOrder: anyOrder(a.language, old.kind)})
+		add(Move{A0: a0, A1: a1, B0: b0, B1: b1, Name: old.qualified, Edited: !exact, anyOrder: anyOrder(a.language, old.kind, old.name)})
+	}
+	if a.language == "go" {
+		addDocumentedMoves(budget, changes, a, b, add)
 	}
 	if a.language == "go" {
 		addStatementMoves(budget, changes, a, b, oldNames, newNames, add)
 	}
 	sort.Slice(moves, func(i, j int) bool { return moves[i].A0 < moves[j].A0 })
 	return moves
+}
+
+// addDocumentedMoves adds the declarations that moved with their doc
+// comment, neither of them changed: the comment is part of the move.
+func addDocumentedMoves(budget *workBudget, changes []Change, a, b parsedSide, add func(Move)) {
+	newNames := make(map[moveName]int)
+	for i, symbol := range b.symbols {
+		budget.take(1)
+		if symbol.documented {
+			newNames[moveSymbolName(symbol)] = i
+		}
+	}
+	for _, old := range a.symbols {
+		budget.take(1)
+		j, ok := newNames[moveSymbolName(old)]
+		if !old.documented || !ok || !anyOrder(a.language, old.kind, old.name) {
+			continue
+		}
+		old, okA := withDoc(budget, a, old)
+		new, okB := withDoc(budget, b, b.symbols[j])
+		if !okA || !okB || !wholeLines(a, old.start, old.end) || !wholeLines(b, new.start, new.end) ||
+			!equalMoveLines(budget, a.sourceLines[old.line0:old.line1], b.sourceLines[new.line0:new.line1]) {
+			continue
+		}
+		from, a0, a1 := containingChange(budget, changes, 0, old, a.sourceLines)
+		to, b0, b1 := containingChange(budget, changes, 1, new, b.sourceLines)
+		if from < 0 || to < 0 || from == to || changeHasError(changes[from], 0, a) || changeHasError(changes[to], 1, b) {
+			continue
+		}
+		at, bt := tokensIn(a.tokens, [2]int{old.start, old.end}), tokensIn(b.tokens, [2]int{new.start, new.end})
+		budget.take(len(at) + len(bt))
+		if sameTreePaths(at, bt) {
+			add(Move{A0: a0, A1: a1, B0: b0, B1: b1, Name: old.qualified, anyOrder: true})
+		}
+	}
+}
+
+// withDoc is symbol from the first of the comments that touch it, line on
+// line; ok is false when one of them may be more than a remark.
+func withDoc(budget *workBudget, side parsedSide, symbol rawSymbol) (doc rawSymbol, ok bool) {
+	i := sort.Search(len(side.tokens), func(i int) bool { return side.tokens[i].start >= symbol.start })
+	for i--; i >= 0 && side.tokens[i].comment && side.tokens[i].line1+1 >= symbol.line0; i-- {
+		budget.take(1)
+		t := side.tokens[i]
+		// gofmt puts a space after a remark's slashes and none after a
+		// directive's (//go:noinline, //export, //sys).
+		rest, line := strings.CutPrefix(t.text, "//")
+		empty := line && strings.TrimSpace(rest) == ""
+		if side.cgo || !empty && (line && rest[0] != ' ' && rest[0] != '\t' || !ordinaryComment(side, t)) {
+			return symbol, false
+		}
+		symbol.start, symbol.line0 = t.start, t.line0
+	}
+	return symbol, true
 }
 
 func packageName(tokens []leafToken) string {

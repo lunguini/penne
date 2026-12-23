@@ -271,6 +271,9 @@ func TestReviewWalkAcceptsAcrossFiles(t *testing.T) {
 	if s.notice != "Every change is reviewed" {
 		t.Fatalf("notice %q", s.notice)
 	}
+	if n := len(s.activeTabs()); n != 2 || len(s.diffs) != 1 {
+		t.Fatalf("the walk left %d tabs, %d diffs; want the page and one preview", n, len(s.diffs))
+	}
 	cl := openReviewPage(t, d, root)
 	text := frameText(d.Frame())
 	if s.reviewLeft(cl) != "All reviewed" || strings.Count(text, "✓") != 4 || strings.Contains(text, " left") {

@@ -280,6 +280,11 @@ func (s *State) dropChanges(tab string) {
 
 // openChange shows row i's diff, read afresh.
 func (s *State) openChange(cl *changeList, i int, fx flatte.Effects[State]) {
+	s.openChangeTab(cl, i, true, fx)
+}
+
+// openChangeTab is openChange in a tab that stays (keep) or a preview's.
+func (s *State) openChangeTab(cl *changeList, i int, keep bool, fx flatte.Effects[State]) {
 	if i < 0 || i >= len(cl.rows) {
 		return
 	}
@@ -287,7 +292,7 @@ func (s *State) openChange(cl *changeList, i int, fx flatte.Effects[State]) {
 	cl.touched = true
 	cl.brief.at = ""
 	rev := cl.reviewRev()
-	s.openDiff(cl.rows[i].path, rev, true, fx)
+	s.openDiffTab(cl.rows[i].path, rev, true, keep, fx)
 	if dv := s.diffs[diffKey(cl.rows[i].path, rev)]; dv != nil && cl.agent != "" {
 		dv.review = cl.agent
 	}

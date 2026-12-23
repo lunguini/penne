@@ -43,11 +43,12 @@ func proveMechanical(budget *workBudget, result *Result, a, b parsedSide) {
 
 // anyOrder reports a file-level declaration that means the same wherever
 // it stands in its file. Statements, variables (their initialization
-// order) and what scripts run from top to bottom do not.
-func anyOrder(language, kind string) bool {
+// order), Go's init functions (they run in the file's order) and what
+// scripts run from top to bottom do not.
+func anyOrder(language, kind, name string) bool {
 	switch language {
 	case "go":
-		return kind == "func" || kind == "method"
+		return kind == "func" && name != "init" || kind == "method"
 	case "java", "c_sharp":
 		return kind == "class" || kind == "interface" || kind == "enum" || kind == "type"
 	}

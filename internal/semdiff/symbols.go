@@ -18,7 +18,8 @@ type rawSymbol struct {
 	line0      int
 	line1      int
 	bodyStart  int
-	fileLevel  bool
+	fileLevel  bool // nothing above it holds it, and no comment touches it
+	documented bool // fileLevel, but for a comment right above it
 	statements [][2]int
 	children   []int
 }
@@ -93,7 +94,7 @@ func extractSymbol(budget *workBudget, node *gotreesitter.Node, lang *gotreesitt
 	}
 	if prev := node.PrevSibling(); prev != nil && strings.Contains(prev.Type(lang), "comment") &&
 		int(prev.EndPoint().Row)+1 >= symbol.line0 {
-		symbol.fileLevel = false
+		symbol.fileLevel, symbol.documented = false, true
 		return symbol, true
 	}
 	if body := node.ChildByFieldName("body", lang); body != nil {

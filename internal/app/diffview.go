@@ -205,11 +205,16 @@ func (s *State) showChanges(fx flatte.Effects[State]) {
 // first: when the tab is new or failed, or fresh asks (the disk side may
 // have changed under it).
 func (s *State) openDiff(path, rev string, fresh bool, fx flatte.Effects[State]) {
+	s.openDiffTab(path, rev, fresh, true, fx)
+}
+
+// openDiffTab is openDiff in a tab that stays (keep) or a preview's.
+func (s *State) openDiffTab(path, rev string, fresh, keep bool, fx flatte.Effects[State]) {
 	key := diffKey(path, rev)
 	if dv, ok := s.diffs[key]; !ok || dv.err != nil || fresh && !dv.loading {
 		s.loadDiff(path, rev, fx)
 	}
-	s.openTab(diffTab(key), true, fx)
+	s.openTab(diffTab(key), keep, fx)
 }
 
 // diffLoad is what a diff tab reads off the loop.

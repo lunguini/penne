@@ -13,9 +13,11 @@ import (
 	"github.com/lunguini/flatte"
 	"github.com/lunguini/flatte/flatest"
 
+	"github.com/lunguini/penne/internal/agent"
 	"github.com/lunguini/penne/internal/lsp/lsptest"
 	"github.com/lunguini/penne/internal/perf"
 	"github.com/lunguini/penne/internal/search"
+	"github.com/lunguini/penne/internal/testwait"
 	"github.com/lunguini/penne/internal/workspace"
 )
 
@@ -68,7 +70,11 @@ const (
 	budgetTypingP99        = 14 * time.Millisecond
 	budgetTypingEnter      = gateBudget
 	budgetFindFirst        = 150 * time.Millisecond
-	budgetIdleHeap         = 32 << 20
+	// The changes page is over the 16 ms a frame should take: the layout
+	// measures and draws every row of the list, shown or not.
+	budgetReviewFrame  = 50 * time.Millisecond
+	budgetReviewScroll = 55 * time.Millisecond
+	budgetIdleHeap     = 32 << 20
 )
 
 // perfDriver starts the app on a path (as Penne's launch does: a folder is
@@ -333,4 +339,107 @@ func TestPerfFindInFiles(t *testing.T) {
 		firsts = append(firsts, first)
 	}
 	perf.Within(t, "find in files, 100k-file repo: first results", perf.Median(firsts), budgetFindFirst, firsts)
+}
+
+// reviewLoop is a host's loop for a review: work runs in its own
+// goroutines, so what is timed is the loop alone, each turn with its frame.
+type reviewLoop struct {
+	t       *testing.T
+	s       *State
+	session *flatte.Session
+}
+
+// turn is one pass of the loop: the events or the updates that wait, then
+// a frame.
+func (l *reviewLoop) turn(updates bool, events ...flatte.Event) time.Duration {
+	t0 := time.Now()
+	l.session.Step(flatte.StepInput{Events: events, UpdatesPending: updates, FrameDue: true, RenderContext: flatte.RenderContext{Width: 160, Height: 50, Graphical: true}})
+	return time.Since(t0)
+}
+
+// until turns the loop as updates arrive, until cond, and returns its
+// slowest turn.
+func (l *reviewLoop) until(what string, cond func(*State) bool) time.Duration {
+	l.t.Helper()
+	var worst time.Duration
+	for !cond(l.s) {
+		testwait.Recv(l.t, l.session.Updates(), what)
+		worst = max(worst, l.turn(true))
+	}
+	return worst
+}
+
+// Reviewing a session's 100 files with 20k changed lines: a frame of its
+// page, a scroll step, and going to the next unreviewed
+// change in another file (every turn of the loop until it is picked).
+func TestPerfReview(t *testing.T) {
+	perf.Require(t)
+	files, edits := map[string]string{}, map[string]string{}
+	for f := range 100 {
+		var a, b strings.Builder
+		a.WriteString("package big\n")
+		b.WriteString("package big\n")
+		for fn := range 50 { // two changed lines in each
+			fmt.Fprintf(&a, "\nfunc f%dx%d(n int) int {\n\ttotal := n\n\ttotal += %d\n\ttotal *= %d\n\treturn total\n}\n", f, fn, fn, fn+1)
+			fmt.Fprintf(&b, "\nfunc f%dx%d(n int) int {\n\ttotal := n\n\ttotal += %d\n\ttotal *= %d\n\treturn total\n}\n", f, fn, fn+1000, fn+1001)
+		}
+		name := fmt.Sprintf("pkg/file%03d.go", f)
+		files[name], edits[name] = a.String(), b.String()
+	}
+	root := gitWorkspace(t, files, edits)
+	s := testState(t, root)
+	sess := &agent.Session{ID: "a", State: agent.Working, Reported: true, Cwd: root}
+	for f := range 100 {
+		sess.Files = append(sess.Files, filepath.Join(root, fmt.Sprintf("pkg/file%03d.go", f)))
+	}
+	l := &reviewLoop{t: t, s: s, session: flatte.NewSession(t.Context(), App(s))}
+	l.session.UseHostServices(flatte.HostServices{CellSurface: true})
+	start := flatte.ResizeEvent{Width: 160, Height: 50}
+	l.session.Step(flatte.StepInput{Start: &start, UpdatesPending: true})
+	l.until("the project", func(s *State) bool { return s.scanned() })
+	s.agents.sessions["a"] = sess
+	l.turn(false, flatte.MenuEvent{ID: actReviewAgent + actSep + "a\x00" + root})
+	read := func(s *State) bool {
+		cl := s.shownChanges()
+		return cl != nil && len(cl.reviews) == 100 && !cl.symbolsReading
+	}
+	l.until("the review", read)
+	cl := s.shownChanges()
+	added := 0
+	for _, r := range cl.rows {
+		added += r.Added + r.Deleted
+	}
+	if added != 20_000 || s.reviewLeft(cl) != "5000 changes left" {
+		t.Fatalf("%d changed lines, %s", added, s.reviewLeft(cl))
+	}
+
+	var frames, scrolls, hops, sames []time.Duration
+	r := s.rects[idChangesView]
+	for range perf.Rounds() {
+		frames = append(frames, l.turn(false))
+		var worst time.Duration
+		for range 10 {
+			worst = max(worst, l.turn(false, flatte.MouseEvent{X: r.X + 5, Y: r.Y + 5, Button: flatte.MouseWheelDown, Action: flatte.MousePress}))
+		}
+		scrolls = append(scrolls, worst)
+	}
+	next := flatte.MenuEvent{ID: mNextUnreviewed}
+	landed := func(s *State) bool {
+		dv := s.shownDiff()
+		return dv != nil && dv.computed && dv.next == nil && dv.pickCount() > 0
+	}
+	l.turn(false, next)
+	l.until("the first change", landed)
+	for range perf.Rounds() {
+		sames = append(sames, l.turn(false, next))
+		dv := s.shownDiff()
+		s.acceptChanges(dv, true) // the rest of the file, so the next one is in another
+		worst := l.turn(false, next)
+		worst = max(worst, l.until("the next file", func(s *State) bool { return s.shownDiff() != dv && landed(s) }))
+		hops = append(hops, worst)
+	}
+	perf.Within(t, "review, 100 files and 20k changed lines: a frame of the page", perf.Median(frames), budgetReviewFrame, frames)
+	perf.Within(t, "review: slowest of 10 scroll steps", perf.Median(scrolls), budgetReviewScroll, scrolls)
+	perf.Within(t, "review: next change in the file", perf.Median(sames), gateBudget, sames)
+	perf.Within(t, "review: next change in another file, slowest turn", perf.Median(hops), gateBudget, hops)
 }
