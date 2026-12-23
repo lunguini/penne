@@ -81,6 +81,7 @@ type gitLog struct {
 	ordering bool // orderLog's work is out
 	list     flatui.List
 	naming   nameTyping // a commit's name being typed in the list
+	keep     string     // the commit to select once a reading lists it again ("" none)
 	scroll   glide
 	lines    listLines
 	detail   logDetail
@@ -247,9 +248,8 @@ func (s *State) readGitLog(fx flatte.Effects[State]) {
 	}
 	l.wait.stop()
 	l.reload.stop()
-	keep := ""
-	if l.list.Cursor() < len(l.commits) {
-		keep = l.commits[l.list.Cursor()].Hash
+	if c, ok := s.selectedCommit(); ok && l.keep == "" { // else a reading cut short had yet to list it
+		l.keep = c.Hash
 	}
 	f := s.logFilter()
 	dir := s.project()
@@ -260,7 +260,7 @@ func (s *State) readGitLog(fx flatte.Effects[State]) {
 	l.list.SetCount(0)
 	l.seen, l.skewed, l.ordering = map[string]bool{}, false, false
 	if s.noFolder {
-		l.loading = false
+		l.loading, l.keep = false, ""
 		return
 	}
 	scope := flatte.NewScope(fx, "log")
@@ -271,13 +271,13 @@ func (s *State) readGitLog(fx flatte.Effects[State]) {
 			if s.gitLog.scope != scope {
 				return
 			}
-			s.logArrived(b, lines, keep, fx)
+			s.logArrived(b, lines, fx)
 		})
 }
 
 // logArrived adds a batch to the log and its graph. Without lines (a
 // filter git keeps no parents for) each commit is a dot of its own.
-func (s *State) logArrived(b vcs.LogBatch, lines bool, keep string, fx flatte.Effects[State]) {
+func (s *State) logArrived(b vcs.LogBatch, lines bool, fx flatte.Effects[State]) {
 	l := &s.gitLog
 	selected := -1
 	for _, c := range b.Commits {
@@ -295,13 +295,14 @@ func (s *State) logArrived(b vcs.LogBatch, lines bool, keep string, fx flatte.Ef
 		l.seen[c.Hash] = true
 		l.commits = append(l.commits, c)
 		l.rows = append(l.rows, l.graph.Add(c.Hash, parents))
-		if keep != "" && c.Hash == keep {
+		if c.Hash == l.keep {
 			selected = len(l.commits) - 1
 		}
 	}
 	l.list.SetCount(len(l.commits))
 	if selected >= 0 {
 		l.list.Select(selected)
+		l.keep = ""
 	}
 	if b.Done && l.skewed && b.Err == nil {
 		s.orderLog(fx)
@@ -309,11 +310,12 @@ func (s *State) logArrived(b vcs.LogBatch, lines bool, keep string, fx flatte.Ef
 	if b.Done {
 		l.seen = nil
 		l.loading, l.err, l.scope = false, b.Err, nil
-		if keep != "" && (len(l.commits) == 0 || l.commits[min(l.list.Cursor(), len(l.commits)-1)].Hash != keep) {
+		if l.keep != "" { // no longer listed
 			l.list.Select(0)
+			l.keep = ""
 		}
 	}
-	if len(l.commits) > 0 && l.detail.hash != l.commits[l.list.Cursor()].Hash && (b.Done || keep == "" || l.commits[l.list.Cursor()].Hash == keep) {
+	if len(l.commits) > 0 && l.detail.hash != l.commits[l.list.Cursor()].Hash && l.keep == "" {
 		s.readLogDetail(fx)
 	}
 }
@@ -447,6 +449,7 @@ func (s *State) selectLogRow(i int, fx flatte.Effects[State]) {
 		return
 	}
 	l.list.Select(i)
+	l.keep = "" // chosen while reading: it wins over the one before
 	l.scroll.at = l.lines.reveal(l.scroll.at, i, s.line <= 0)
 	if l.detail.hash != l.commits[i].Hash {
 		s.readLogDetail(fx)

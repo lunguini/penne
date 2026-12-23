@@ -682,3 +682,32 @@ func TestGitLogSlashWhileTypingAName(t *testing.T) {
 		t.Fatal("/ alone did not go to the filter")
 	}
 }
+
+// Reading again before the first batch of a reading is in keeps the
+// commit selected; one chosen meanwhile wins.
+func TestGitLogRefreshedTwiceKeepsTheSelection(t *testing.T) {
+	t.Parallel()
+	d := openLog(t, logWorkspace(t), 160, 30)
+	s := d.State()
+	d.Send(key(flatte.KeyDown))
+	d.Send(key(flatte.KeyDown))
+	waitLog(t, d)
+	want, _ := s.selectedCommit()
+	fx, _ := queuedEffects(t, s)
+	s.readOpenGitLog(fx)
+	s.readOpenGitLog(fx)
+	commits := []vcs.LogCommit{{CommitInfo: vcs.CommitInfo{Hash: "newest"}}, {CommitInfo: vcs.CommitInfo{Hash: "next"}}, want}
+	s.logArrived(vcs.LogBatch{Commits: commits[:2]}, true, fx)
+	s.logArrived(vcs.LogBatch{Commits: commits[2:], Done: true}, true, fx)
+	if got, _ := s.selectedCommit(); got.Hash != want.Hash {
+		t.Fatalf("selected %q after two readings, want %q", got.Hash, want.Hash)
+	}
+
+	s.readOpenGitLog(fx)
+	s.logArrived(vcs.LogBatch{Commits: commits[:2]}, true, fx)
+	s.selectLogRow(1, fx)
+	s.logArrived(vcs.LogBatch{Commits: commits[2:], Done: true}, true, fx)
+	if got, _ := s.selectedCommit(); got.Hash != "next" {
+		t.Fatalf("selected %q, want the commit chosen while reading", got.Hash)
+	}
+}
