@@ -39,3 +39,17 @@ jobs:
           GOOS=windows go vet ./...
       - name: Patterns removed once stay removed (ast-grep)
         run: npx --yes --package @ast-grep/cli@0.42.1 ast-grep scan
+
+  test:
+    # On a Mac, as the release runs them: the window, the shells and the
+    # terminals are macOS's own there.
+    runs-on: macos-latest
+    env:
+      GOWORK: "off"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7
+        with:
+          go-version: stable
+      - name: Test
+        run: go test -timeout 10m -tags "$(scripts/grammars.sh)" ./...
