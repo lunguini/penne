@@ -24,7 +24,8 @@ const (
 type Change struct {
 	Path           string // slash-separated, relative to the repository's top
 	Status         Status
-	Added, Deleted int // lines; -1 for a binary file
+	Added, Deleted int  // lines; -1 for a binary file
+	Mode           bool // its permissions changed, or what it is (a link now)
 }
 
 // ChangeSet is what changed in a working tree since its base.
@@ -117,13 +118,19 @@ func diffFiles(ctx context.Context, top string, revs ...string) ([]Change, error
 	if err != nil {
 		return nil, err
 	}
-	names, err := diff("--name-status")
+	raw, err := diff("--raw")
 	if err != nil {
 		return nil, err
 	}
-	status := map[string]Status{}
-	for f := fields(names); len(f) >= 2; f = f[2:] {
-		status[f[1]] = Status(f[0][0])
+	status, mode := map[string]Status{}, map[string]bool{}
+	for f := fields(raw); len(f) >= 2; f = f[2:] {
+		// ":oldmode newmode oldhash newhash status"
+		about := strings.Fields(f[0])
+		if len(about) != 5 {
+			continue
+		}
+		st := Status(about[4][0])
+		status[f[1]], mode[f[1]] = st, st != Added && st != Deleted && about[0] != ":"+about[1]
 	}
 	var files []Change
 	for _, rec := range fields(nums) {
@@ -136,7 +143,7 @@ func diffFiles(ctx context.Context, top string, revs ...string) ([]Change, error
 		if !ok {
 			st = Modified
 		}
-		files = append(files, Change{Path: parts[2], Status: st, Added: count(parts[0]), Deleted: count(parts[1])})
+		files = append(files, Change{Path: parts[2], Status: st, Added: count(parts[0]), Deleted: count(parts[1]), Mode: mode[parts[2]]})
 	}
 	slices.SortFunc(files, func(a, b Change) int { return strings.Compare(a.Path, b.Path) })
 	return files, nil
