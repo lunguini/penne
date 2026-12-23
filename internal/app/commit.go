@@ -485,6 +485,9 @@ func (s *State) commitKey(k flatte.KeyEvent, fx flatte.Effects[State]) bool {
 		return s.commitMessageKey(k, fx)
 	}
 	naming := c.naming.takes(k, ' ', s.deps.now())
+	if k.Mod != 0 && (k.Key == flatte.KeyLeft || k.Key == flatte.KeyRight) && s.shortcut(k, fx) {
+		return true // ⌥⌘← and ⌥⌘→ go back and forward; the plain arrows fold
+	}
 	switch k.Key {
 	case flatte.KeyLeft, flatte.KeyRight:
 		if c.list.Cursor() < len(c.rows) {

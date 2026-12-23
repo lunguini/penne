@@ -123,13 +123,21 @@ func (s *State) trail(path string) string {
 	return s.tildePath(dir)
 }
 
-// place is a position in a file, counted from 1 (Line 0: none).
+// place is a position in a file, counted from 1 (Line 0: none), or in a
+// diff: path is then its tab (diffTab) and line the working side's.
 type place struct {
 	path      string
 	line, col int
 	end       int    // the column a selection from col runs to, on line (0: none)
 	anchor    string // a Markdown heading to go to instead, as a "#anchor" link names it
 	utf16     bool   // col counts UTF-16 units, as a server does, not bytes
+
+	// In a diff (diffplace.go): the other side's line there, whether that is
+	// the one the place is on (a removed line), and the agent session the
+	// diff reviews.
+	old    int
+	left   bool
+	review string
 }
 
 // openAt shows p in a preview tab, at its position, as a jump: Go Back
@@ -147,6 +155,10 @@ func (s *State) openAt(p place, fx flatte.Effects[State]) {
 // open is checked against the disk at once: an agent may have changed it
 // since.
 func (s *State) openPlace(p place, fx flatte.Effects[State]) {
+	if _, ok := diffOf(p.path); ok {
+		s.openDiffPlace(p, fx)
+		return
+	}
 	if !filepath.IsAbs(p.path) {
 		s.reveal(p.path)
 	}

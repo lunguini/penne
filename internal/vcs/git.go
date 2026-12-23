@@ -54,6 +54,17 @@ func Show(ctx context.Context, file, rev string) (Base, error) {
 	return Base{Lines: f.Lines, Rev: rev, Endings: f.Endings}, nil
 }
 
+// HasRevision reports whether the repository that holds file (an absolute
+// path, perhaps gone) has rev: a commit or a tree.
+func HasRevision(ctx context.Context, file, rev string) bool {
+	dir, _, err := showPrefix(ctx, filepath.Dir(file))
+	if err != nil {
+		return false
+	}
+	_, err = git(ctx, dir, "cat-file", "-e", rev)
+	return err == nil
+}
+
 // showPrefix is the nearest folder above dir (file's) that exists, for git
 // to run in, and the path from the repository's top to dir: the folder's
 // own prefix, plus what lies below it, which may be gone from the working

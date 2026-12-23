@@ -270,8 +270,8 @@ var commands = []command{
 	{id: mGoToImplementation, label: "Go to Implementation", keys: []string{"cmd+f12", "ctrl+alt+f12"}, scope: inEditor},
 	{id: mFindUsages, label: "Find Usages", keys: []string{"cmd+alt+f7", "alt+f7", "ctrl+alt+f7"}, scope: inEditor},
 	// Back and Forward as in Xcode, Safari and IntelliJ on the Mac.
-	{id: mGoBack, label: "Go Back", keys: []string{"cmd+[", "cmd+alt+left", "ctrl+-"}, scope: inEditor},
-	{id: mGoForward, label: "Go Forward", keys: []string{"cmd+]", "cmd+alt+right", "alt+]"}, scope: inEditor},
+	{id: mGoBack, label: "Go Back", keys: []string{"cmd+[", "cmd+alt+left", "ctrl+-"}},
+	{id: mGoForward, label: "Go Forward", keys: []string{"cmd+]", "cmd+alt+right", "alt+]"}},
 	{id: mNextMatch, label: "Add Next Occurrence", keys: []string{"alt+j"}},
 	{id: mSuggest, label: "Trigger Suggestion", keys: []string{"ctrl+space"}, scope: inEditor},
 	{id: mQuickFix, label: "Show Quick Fixes", keys: []string{"alt+enter"}, scope: inEditor},

@@ -58,6 +58,7 @@ type navigationTarget struct {
 	col      int // UTF-8 byte column in the target file
 	text     string
 	bookmark string
+	label    string // what a place that is not a line of a file is called
 }
 
 type navigationRow struct {
@@ -533,6 +534,9 @@ func (s *State) navigationRow(target navigationTarget, id string, selected bool)
 		runs := []layout.Run{{Text: strconv.Itoa(target.line+1) + "  ", Style: subtle}, {Text: target.text, Style: body}}
 		return kit.ListRow{ID: id, Runs: runs, Selected: selected, Active: true, Plain: true}
 	}
+	if target.label != "" {
+		return kit.ListRow{ID: id, Title: target.label, Meta: target.text, Selected: selected, Active: true, Plain: true}
+	}
 	return kit.ListRow{ID: id, Title: fmt.Sprintf("%s:%d", s.navigationLabel(target.path), target.line+1), Meta: target.text,
 		Selected: selected, Active: true, Plain: true, KeepEnd: kit.NameEnd(target.path)}
 }
@@ -643,7 +647,7 @@ func (s *State) openNavigationTarget(target navigationTarget, fx flatte.Effects[
 // it is, then the places Go Back and Go Forward step through (IntelliJ's
 // ⇧⌘E). Picking one is that many steps back or forward.
 func (s *State) showRecentLocations() {
-	places := []place{s.caretPlace()}
+	places := []place{s.arrive()}
 	for i := len(s.navigationBack) - 1; i >= 0; i-- {
 		places = append(places, s.navigationBack[i])
 	}
@@ -658,7 +662,7 @@ func (s *State) showRecentLocations() {
 	s.closeOverlay()
 	targets := make([]navigationTarget, len(places))
 	for i, p := range places {
-		targets[i] = navigationTarget{path: p.path, line: max(p.line, 1) - 1, col: max(p.col, 1) - 1, text: s.placeLine(p)}
+		targets[i] = navigationTarget{path: p.path, line: max(p.line, 1) - 1, col: max(p.col, 1) - 1, text: s.placeLine(p), label: s.diffPlaceLabel(p)}
 	}
 	s.openNavigationPopup(navigationLocations, s.navigationAnchor(), targets, len(places), false)
 }
@@ -666,6 +670,9 @@ func (s *State) showRecentLocations() {
 // placeLine is the line a place is on, as its open file shows it ("" when
 // the file is not open).
 func (s *State) placeLine(p place) string {
+	if key, ok := diffOf(p.path); ok {
+		return s.diffs[key].placeLine(p)
+	}
 	f := s.files[p.path]
 	if f == nil || !f.ready() || p.line < 1 || p.line > f.doc.Lines() {
 		return ""
@@ -685,8 +692,8 @@ func (s *State) navigationAnchor() buffer.Pos {
 // caret is): i steps back, or past the history's end, forward.
 func (s *State) goToLocation(i int, fx flatte.Effects[State]) {
 	s.closeNavigation()
-	if s.caretPlace().path == "" {
-		i++ // no file shows a caret: the list starts at the last place left
+	if s.arrive().path == "" {
+		i++ // what is shown is no place: the list starts at the last one left
 	}
 	if i <= len(s.navigationBack) {
 		s.navigateSteps(-i, fx)
@@ -695,9 +702,12 @@ func (s *State) goToLocation(i int, fx flatte.Effects[State]) {
 	s.navigateSteps(i-len(s.navigationBack), fx)
 }
 
-// caretPlace is where the caret is, as a place to return to (no path:
-// no file is shown that can hold one).
+// caretPlace is where the caret is, or a shown diff's view, as a place to
+// return to (no path: nothing is shown that can hold one, or not yet).
 func (s *State) caretPlace() place {
+	if dv := s.shownDiff(); dv != nil {
+		return s.diffPlace(dv)
+	}
 	f := s.currentFile().openFile
 	if f == nil || !f.ready() {
 		return place{}
@@ -706,43 +716,134 @@ func (s *State) caretPlace() place {
 	return place{path: f.path, line: cur.Line + 1, col: cur.Col + 1}
 }
 
+// loadingPlace is where what is shown will be once it has loaded (no path:
+// nothing is loading): the place asked for, else wherever it opens (line 0).
+func (s *State) loadingPlace() place {
+	path := s.currentFile().path
+	if dv := s.shownDiff(); dv != nil {
+		if dv.err != nil || dv.computed {
+			return place{}
+		}
+	} else if f := s.currentFile().openFile; f == nil || path == "" || isPage(path) || !f.loading {
+		return place{}
+	}
+	if p, ok := s.jumps[path]; ok {
+		return p
+	}
+	return place{path: path}
+}
+
+// placeVersion changes with what is shown at path other than by moving in
+// it: a file's text, a diff's rows. A place in it moves then, but nobody
+// navigated.
+func (s *State) placeVersion(path string) uint64 {
+	if key, ok := diffOf(path); ok {
+		return s.diffRowsVersion(s.diffs[key])
+	}
+	if f := s.files[path]; f.ready() {
+		return f.doc.Version()
+	}
+	return 0
+}
+
 // navigationWatch is where the caret last settled in the editor: a
 // navigation away from it goes into the history (followNavigation).
 type navigationWatch struct {
 	at      place
-	version uint64 // at's file's text then: a change since is an edit, not a navigation
+	seen    place  // where it was last looked at: at, unless a diff scrolled since
+	version uint64 // at's placeVersion then: a change since is an edit, not a navigation
 	asked   bool   // a jump was asked for (openAt): any move is a navigation
 	jump    bool   // a command or a press ran since: a far move is one
+	pressed bool   // a press in the text ran since: it settles a scrolled diff where it is
 	away    bool   // the caret moved unwatched (an overlay, another pane): a far move is one
+	step    int    // the way Go Back (-1) or Forward (1) went to at, while it loads
+}
+
+// press notes a press before it is handled. The wheel and the scroll bar
+// are presses too, but only scroll.
+func (w *navigationWatch) press(m flatte.MouseEvent) {
+	if m.Action != flatte.MousePress || isWheel(m.Button) || strings.HasSuffix(m.Target, idEditorBar) {
+		return
+	}
+	w.jump = true
+	w.pressed = w.pressed || strings.HasSuffix(m.Target, idEditorBody)
 }
 
 // followNavigation records where the caret was when it has gone
-// somewhere else since it last settled: to another file, to the place a
-// jump asked for, or far within the file by a command, a press or while
-// an overlay or another pane had the keys (its previews are not recorded
-// one by one). Typing, undo and other edits never are: the text changed.
-// It runs after each event and as a pending jump lands (jump), so the
-// place recorded is the one before the jump.
+// somewhere else since it last settled: to another file or diff, to the
+// place a jump asked for, or far within the file by a command, a press or
+// while an overlay or another pane had the keys (its previews are not
+// recorded one by one). Typing, undo and other edits never are: the text
+// changed. A diff has no caret: its place is the line at its top, and
+// scrolling it is no navigation. It runs after each event and as a pending
+// jump lands (jump), so the place recorded is the one before the jump.
 func (s *State) followNavigation() {
-	w := &s.navigationWatch
 	if s.focused() != PaneEditor || s.activeOverlay() != overlayNone {
+		w := &s.navigationWatch
 		w.away = true
+		if isPage(w.at.path) {
+			if p := s.caretPlace(); p.path == w.at.path {
+				w.seen = p // scrolled from another pane
+			}
+		}
 		return
 	}
+	s.settlePlace()
+}
+
+// settlePlace is followNavigation wherever the focus is.
+func (s *State) settlePlace() {
+	w := &s.navigationWatch
 	p := s.caretPlace()
 	if p.path == "" {
 		return // a page, or a file still loading: wait for it
 	}
-	version := s.currentFile().openFile.doc.Version()
-	switch moved := p.line - w.at.line; {
-	case w.at.path == "" || w.at == p:
+	next := navigationWatch{at: p, seen: p, version: s.placeVersion(p.path)}
+	switch inDiff := isPage(p.path); {
+	case w.at.path == "" || w.at == p && w.seen == p:
 	case w.at.path != p.path:
+		s.rememberPlace(w.seen)
+	case w.version != next.version:
+	case w.asked && w.seen != p, (w.jump || w.away && !inDiff) && w.seen.far(p):
+		s.rememberPlace(w.seen)
+	case inDiff && w.pressed && w.at.far(p):
 		s.rememberPlace(w.at)
-	case w.version != version:
-	case w.asked, (w.jump || w.away) && max(moved, -moved) > navigationFar:
-		s.rememberPlace(w.at)
+	case inDiff:
+		next.at = w.at
 	}
-	*w = navigationWatch{at: p, version: version}
+	*w = next
+}
+
+// far reports whether p and q, places in one file, are so far apart that
+// going from one to the other is a navigation.
+func (p place) far(q place) bool { return p.lines(q) > navigationFar }
+
+// lines is how many lines lie between p and q, places in one file or diff.
+func (p place) lines(q place) int {
+	return max(p.line-q.line, q.line-p.line, p.old-q.old, q.old-p.old)
+}
+
+// arrive brings the history up to what is shown, before a step through it,
+// and is where that is (no path: no place). Something still loading counts
+// as reached. From a page that is no place the last one left is a step
+// back, with what is ahead still ahead.
+func (s *State) arrive() place {
+	s.settlePlace()
+	here := s.caretPlace()
+	if here.path == "" {
+		here = s.loadingPlace()
+	}
+	w := &s.navigationWatch
+	if w.at.path == "" || w.at.path == here.path {
+		return here
+	}
+	ahead := s.navigationForward
+	s.rememberPlace(w.seen)
+	if here.path == "" {
+		s.navigationForward = ahead
+	}
+	*w = navigationWatch{at: here, seen: here}
+	return here
 }
 
 // rememberPlace puts p at the top of the history: Go Back returns there,
@@ -750,7 +851,7 @@ func (s *State) followNavigation() {
 // last one takes its place.
 func (s *State) rememberPlace(p place) {
 	if back := s.navigationBack; len(back) > 0 {
-		if top := back[len(back)-1]; top.path == p.path && max(top.line-p.line, p.line-top.line) <= navigationNear {
+		if top := back[len(back)-1]; top.path == p.path && top.lines(p) <= navigationNear {
 			s.navigationBack = back[:len(back)-1]
 		}
 	}
@@ -762,11 +863,12 @@ func (s *State) rememberPlace(p place) {
 }
 
 // shiftNavigation keeps the history's places in f on their lines as e
-// changes it (a place on a replaced line goes to the edit's start).
+// changes it (a place on a replaced line goes to the edit's start), and
+// those in diffs whose working side it is.
 func (s *State) shiftNavigation(path string, e editor.Edit) {
 	for _, places := range [][]place{s.navigationBack, s.navigationForward} {
 		for i := range places {
-			if p := &places[i]; p.path == path && p.line > 0 {
+			if p := &places[i]; p.line > 0 && (p.path == path || diffFollows(p.path, path)) {
 				line, ok := e.Moved(p.line - 1)
 				if !ok {
 					line = e.From
@@ -792,15 +894,22 @@ func (s *State) historyMouse(m flatte.MouseEvent, fx flatte.Effects[State]) bool
 }
 
 func (s *State) navigateBack(fx flatte.Effects[State]) {
-	if len(s.navigationBack) == 0 {
+	if s.arrive(); len(s.navigationBack) == 0 {
 		s.notice = "No navigation history"
 		return
 	}
 	s.navigateSteps(-1, fx)
 }
 
+// canGoBack reports whether Go Back has a place to go to: one in the
+// history, or the one left for a page that is no place.
+func (s *State) canGoBack() bool {
+	at := s.navigationWatch.at.path
+	return len(s.navigationBack) > 0 || at != "" && at != s.currentFile().path
+}
+
 func (s *State) navigateForward(fx flatte.Effects[State]) {
-	if len(s.navigationForward) == 0 {
+	if s.arrive(); len(s.navigationForward) == 0 {
 		s.notice = "No location to go forward to"
 		return
 	}
@@ -809,20 +918,21 @@ func (s *State) navigateForward(fx flatte.Effects[State]) {
 
 // navigateSteps moves through the history by n places, as Go Back n
 // times (n negative) or Go Forward n times, and shows where it lands
-// without adding to the history. A place in a file since deleted is
-// dropped on the way, with a notice.
-func (s *State) navigateSteps(n int, fx flatte.Effects[State]) {
+// without adding to the history; it reports whether there was one. A place
+// in a file since deleted is dropped on the way, with a notice.
+func (s *State) navigateSteps(n int, fx flatte.Effects[State]) bool {
 	if n == 0 {
-		return
+		return false
 	}
+	cur := s.arrive()
 	for s.goneAt(n) { // a deleted file's place is dropped; the next one is the target
 	}
-	cur := s.caretPlace()
 	back, forward := s.navigationBack, s.navigationForward
 	var target place
+	step := 1
 	switch {
 	case n < 0 && len(back) > 0:
-		n = min(-n, len(back))
+		n, step = min(-n, len(back)), -1
 		target = back[len(back)-n]
 		// Forward then steps back through the places passed on the way,
 		// the nearest first, from where the caret was.
@@ -841,19 +951,17 @@ func (s *State) navigateSteps(n int, fx flatte.Effects[State]) {
 		back = append(back, forward[:n-1]...)
 		forward = forward[n:]
 	default:
-		return
+		return false
 	}
 	s.navigationBack, s.navigationForward = back, forward
 	// The caret settles at the target: going there is no new navigation.
-	s.navigationWatch = navigationWatch{at: place{path: target.path, line: target.line, col: target.col}}
-	if f := s.files[target.path]; f.ready() {
-		s.navigationWatch.version = f.doc.Version()
-	}
+	s.navigationWatch = navigationWatch{at: target, seen: target, version: s.placeVersion(target.path), step: step}
 	s.openPlace(target, fx)
+	return true
 }
 
-// goneAt drops the place n steps back (n negative) or forward when its
-// file is no longer there, saying so; it reports whether it dropped one.
+// goneAt drops the place n steps back (n negative) or forward when what it
+// is in is no longer there, saying so; it reports whether it dropped one.
 func (s *State) goneAt(n int) bool {
 	stack, i := &s.navigationForward, n-1
 	if n < 0 {
@@ -862,16 +970,28 @@ func (s *State) goneAt(n int) bool {
 	if i < 0 || i >= len(*stack) {
 		return false
 	}
-	p := (*stack)[i]
-	if _, open := s.files[p.path]; open {
-		return false
-	}
-	if _, err := os.Stat(onDisk(s.root, p.path)); err == nil {
+	gone := s.placeGone((*stack)[i])
+	if gone == "" {
 		return false
 	}
 	*stack = slices.Delete(*stack, i, i+1)
-	s.notice = filepath.Base(p.path) + " no longer exists"
+	s.notice = gone + " no longer exists"
 	return true
+}
+
+// placeGone names what p is in when that is no longer there ("" while it
+// is).
+func (s *State) placeGone(p place) string {
+	if key, ok := diffOf(p.path); ok {
+		return s.diffPlaceGone(key, p)
+	}
+	if _, open := s.files[p.path]; open {
+		return ""
+	}
+	if _, err := os.Stat(onDisk(s.root, p.path)); err == nil {
+		return ""
+	}
+	return filepath.Base(p.path)
 }
 
 func (s *State) closeNavigation() {

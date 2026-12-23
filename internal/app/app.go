@@ -617,7 +617,7 @@ func Handle(s *State, ev flatte.Event, fx flatte.Effects[State]) {
 		if e.Action != flatte.MouseMotion {
 			s.taps = modifierTaps{} // a click between the taps
 		}
-		s.navigationWatch.jump = s.navigationWatch.jump || e.Action == flatte.MousePress
+		s.navigationWatch.press(e)
 		s.mouse(e, fx)
 	}
 }

@@ -438,6 +438,9 @@ func (s *State) posWrapped(x, y int) buffer.Pos {
 // cellOf is p's cell in the code view, and whether it is in view.
 func (v paneView) cellOf(p buffer.Pos) (x, y int, ok bool) {
 	f := v.file
+	if !f.ready() {
+		return 0, 0, false // a diff, Settings: no text to have a cell in
+	}
 	if !v.softWrap() {
 		if v.folded(p.Line) {
 			return 0, 0, false

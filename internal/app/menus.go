@@ -268,6 +268,12 @@ var fieldMenuCommands = map[string]string{
 
 // canEditMenu reports whether the command has a target that can use it.
 func (s *State) canEditMenu(id string) bool {
+	switch id { // whatever has the focus
+	case mGoBack:
+		return s.activeOverlay() == overlayNone && s.canGoBack()
+	case mGoForward:
+		return s.activeOverlay() == overlayNone && len(s.navigationForward) > 0
+	}
 	if _, a := s.typingArea(); a != nil {
 		switch id {
 		case mUndo:
@@ -323,10 +329,6 @@ func (s *State) canEditMenu(id string) bool {
 	case mGoToImplementation, mReformat, mOptimizeImports, mParameterInfo, mQuickDoc, mRename,
 		mRefactorThis, mExtractFunction, mExtractVariable, mInline, mMoveRefactor, mCallHierarchy, mTypeHierarchy:
 		return s.hasServer()
-	case mGoBack:
-		return len(s.navigationBack) > 0
-	case mGoForward:
-		return len(s.navigationForward) > 0
 	}
 	return true
 }
@@ -406,10 +408,6 @@ func (s *State) editMenu(id string, fx flatte.Effects[State]) {
 		s.optimizeImports(fx)
 	case mFindUsages:
 		s.findUsages(fx)
-	case mGoBack:
-		s.navigateBack(fx)
-	case mGoForward:
-		s.navigateForward(fx)
 	case mNextMatch:
 		s.currentFile().doc.SelectNextMatch()
 		s.ensureVisible()
@@ -487,6 +485,8 @@ func (s *State) menu(id string, fx flatte.Effects[State]) {
 		s.findUsages(fx)
 	case mGoBack:
 		s.navigateBack(fx)
+	case mGoForward:
+		s.navigateForward(fx)
 	case mShowBookmarks:
 		s.showBookmarks(fx)
 	case mGoToBookmark0:
@@ -515,7 +515,7 @@ func (s *State) menu(id string, fx flatte.Effects[State]) {
 			return
 		}
 		s.editMenu(id, fx)
-	case mUndo, mRedo, mCut, mCopy, mPaste, mSelectAll, mLineComment, mBlockComment, mReplace, mFindNext, mFindPrev, mNextMatch, mSuggest, mQuickFix, mNextProblem, mPrevProblem, mFold, mUnfold, mFoldAll, mUnfoldAll, mGoForward,
+	case mUndo, mRedo, mCut, mCopy, mPaste, mSelectAll, mLineComment, mBlockComment, mReplace, mFindNext, mFindPrev, mNextMatch, mSuggest, mQuickFix, mNextProblem, mPrevProblem, mFold, mUnfold, mFoldAll, mUnfoldAll,
 		mDuplicate, mDeleteLine, mJoinLines, mMoveLineUp, mMoveLineDown, mSelectAllOccurrences, mExtendSelection, mShrinkSelection, mMoveStatementUp, mMoveStatementDown,
 		mGoToImplementation, mReformat, mOptimizeImports, mParameterInfo, mQuickDoc, mRename,
 		mBookmarkToggle, mBookmarkMnemonic, mSurround,

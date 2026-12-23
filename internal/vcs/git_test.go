@@ -248,3 +248,22 @@ func TestChangesAgainstABranch(t *testing.T) {
 		t.Fatal("a missing revision listed changes")
 	}
 }
+
+// A revision is told from one its repository never had or has dropped,
+// also for a file whose folder is gone.
+func TestHasRevision(t *testing.T) {
+	repo, run := gitRepo(t)
+	ctx := context.Background()
+	file := filepath.Join(repo, "gone", "a.go")
+	write(t, filepath.Join(repo, "b.go"), "b\n")
+	run("add", ".")
+	run("commit", "-q", "-m", "init")
+	for rev, want := range map[string]bool{"HEAD": true, "main": true, emptyTree: true, "HEAD^": false, "nope": false, strings.Repeat("ab", 20): false} {
+		if got := HasRevision(ctx, file, rev); got != want {
+			t.Errorf("HasRevision(%s) = %v, want %v", rev, got, want)
+		}
+	}
+	if HasRevision(ctx, filepath.Join(t.TempDir(), "a.go"), "HEAD") {
+		t.Error("a folder in no repository has HEAD")
+	}
+}

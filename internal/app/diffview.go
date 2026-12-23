@@ -266,6 +266,9 @@ func (s *State) loadDiff(path, rev string, fx flatte.Effects[State]) {
 			default:
 				base, err = vcs.Show(ctx, file, rev)
 			}
+			if err == nil && base.New {
+				err = checkRevision(ctx, file, rev)
+			}
 			if err != nil {
 				return l, err
 			}
@@ -293,6 +296,9 @@ func (s *State) loadDiff(path, rev string, fx flatte.Effects[State]) {
 			dv.base, dv.disk, dv.gone, dv.origin = l.base, l.disk.lines, l.disk.gone, l.origin
 			dv.diskEndings, dv.diskVer = l.disk.endings, l.disk.ver
 			dv.colors = [2]*syntax.Colors{l.baseColor, l.disk.colors}
+			if s.skipGoneDiff(dv, fx) {
+				return
+			}
 			s.refreshDiffs(fx)
 			s.colorizeDiff(fx)
 		})
@@ -595,6 +601,7 @@ func (s *State) compareLines(dv *diffView, from *openFile, ver uint64, lang stri
 			dv.jump = nil
 			s.jumpToDiffLine(dv, j.line, j.sideB)
 		}
+		s.landDiff(dv)
 		s.compareDiff(dv, lang, fx)
 		s.colorizeDiff(fx)
 	})
@@ -625,6 +632,7 @@ func (s *State) dropDiff(tab string, fx flatte.Effects[State]) {
 	if key, ok := s.closedPage(diffPrefix, tab); ok {
 		s.cancelDiffWork(key, fx)
 		delete(s.diffs, key)
+		delete(s.jumps, tab)
 	}
 }
 
@@ -998,17 +1006,14 @@ func (s *State) diffBodyClick(dv *diffView, y float64) {
 		dv.foldVersion++
 		s.clampDiff(dv)
 	case diff.Fold:
-		if dv.open == nil {
-			dv.open = map[int]bool{}
-		}
-		dv.open[row.A] = true
-		dv.foldVersion++
+		s.openFold(dv, row)
 		s.clampDiff(dv)
 	}
 }
 
 func (s *State) jumpToDiffLine(dv *diffView, line int, sideB bool) {
 	if i := diffRowAt(s.diffRows(dv), line, sideB); i >= 0 {
+		s.navigationWatch.jump = true // Go Back returns from it, when far
 		dv.pos = float64(max(i-diffContext, 0))
 		s.clampDiff(dv)
 	}
