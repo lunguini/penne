@@ -6,6 +6,8 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
+	"strings"
 	"sync"
 	"testing"
 )
@@ -40,15 +42,15 @@ func TestNewWorktreeBesideTheRepo(t *testing.T) {
 	// for the main working tree; once committed, the folder goes and the
 	// branch stays.
 	os.WriteFile(filepath.Join(path, "new.txt"), []byte("work"), 0o644)
-	if err := RemoveWorktree(ctx, path); !errors.Is(err, ErrUncommitted) {
+	if err := RemoveWorktree(ctx, path, Losses{}); !errors.Is(err, ErrUncommitted) {
 		t.Fatalf("remove with an untracked file: %v", err)
 	}
-	if err := RemoveWorktree(ctx, repo); err == nil || errors.Is(err, ErrUncommitted) {
+	if err := RemoveWorktree(ctx, repo, Losses{}); err == nil || errors.Is(err, ErrUncommitted) {
 		t.Fatalf("removed the main working tree: %v", err)
 	}
 	run(path, "add", ".")
 	run(path, "commit", "-q", "-m", "work")
-	if err := RemoveWorktree(ctx, path); err != nil {
+	if err := RemoveWorktree(ctx, path, Losses{}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := os.Stat(path); !os.IsNotExist(err) {
@@ -103,5 +105,45 @@ func TestNewWorktreesAtOnce(t *testing.T) {
 			t.Fatalf("two sessions in %s", paths[i])
 		}
 		seen[paths[i]] = true
+	}
+}
+
+// Removing a worktree names what git would drop without a word: ignored
+// files, and commits on a detached HEAD.
+func TestRemoveWorktreeNamesLosses(t *testing.T) {
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("no git")
+	}
+	repo, run := worktreeRepo(t)
+	ctx := context.Background()
+	os.WriteFile(filepath.Join(repo, ".gitignore"), []byte(".env\nout/\n"), 0o644)
+	run(repo, "add", ".")
+	run(repo, "commit", "-q", "-m", "ignore")
+	path, _, err := NewWorktree(ctx, repo)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if l, err := WorktreeLosses(ctx, path); err != nil || len(l.Ignored)+len(l.Commits) != 0 {
+		t.Fatalf("a fresh worktree loses %+v %v", l, err)
+	}
+	os.WriteFile(filepath.Join(path, ".env"), []byte("SECRET"), 0o644)
+	os.MkdirAll(filepath.Join(path, "out"), 0o755)
+	os.WriteFile(filepath.Join(path, "out", "a"), []byte("a"), 0o644)
+	os.WriteFile(filepath.Join(path, "out", "b"), []byte("b"), 0o644)
+	run(path, "checkout", "-q", "--detach")
+	os.WriteFile(filepath.Join(path, "n.txt"), []byte("n"), 0o644)
+	run(path, "add", ".")
+	run(path, "commit", "-q", "-m", "detached work")
+	l, err := WorktreeLosses(ctx, path)
+	if err != nil || !slices.Equal(l.Ignored, []string{".env", "out/"}) || len(l.Commits) != 1 || !strings.HasSuffix(l.Commits[0], " detached work") {
+		t.Fatalf("losses %+v %v", l, err)
+	}
+	for _, known := range []Losses{{}, {Ignored: l.Ignored}, {Commits: l.Commits}} {
+		if err := RemoveWorktree(ctx, path, known); !errors.Is(err, ErrLosses) {
+			t.Fatalf("removed knowing only %+v: %v", known, err)
+		}
+	}
+	if err := RemoveWorktree(ctx, path, l); err != nil {
+		t.Fatal(err)
 	}
 }

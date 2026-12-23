@@ -356,44 +356,91 @@ func (s *State) cleanupOffer(cl *changeList) bool {
 	return sess == nil || sess.State == agent.Done
 }
 
-// confirmCleanup asks before removing a finished session's worktree; git
-// refuses while it has uncommitted changes, and the branch stays.
+// confirmCleanup asks before removing a finished session's worktree,
+// naming what would be lost with it (vcs.WorktreeLosses, read off the
+// loop); git refuses while it has uncommitted changes, and the branch
+// stays.
 func (s *State) confirmCleanup(cl *changeList, fx flatte.Effects[State]) {
-	what := "Its branch"
-	if cl.set.Branch != "" {
-		what = "Its branch " + cl.set.Branch
-	}
-	flatte.Alert(fx, "changes.cleanup", flatte.AlertDialog{
-		Title:   "Remove the worktree " + s.tildePath(cl.set.Top) + "?",
-		Message: "The folder is deleted. " + what + " and its commits stay. Nothing is removed while it has uncommitted changes.",
-		Buttons: []string{"Remove Worktree", "Cancel"},
-	}, func(s *State, button int, err error) {
-		if err == nil && button == 0 {
-			s.cleanupWorktree(cl, fx)
-		}
-	})
+	top := cl.set.Top
+	flatte.Latest(fx, "changes.losses",
+		func(ctx context.Context) (vcs.Losses, error) { return vcs.WorktreeLosses(ctx, top) },
+		func(s *State, l vcs.Losses, err error) {
+			if s.changes[cl.key()] != cl {
+				return // its list closed meanwhile
+			}
+			if err != nil {
+				s.cleanupFailed(top, err)
+				return
+			}
+			flatte.Alert(fx, "changes.cleanup", flatte.AlertDialog{
+				Title:   "Remove the worktree " + s.tildePath(top) + "?",
+				Message: cleanupMessage(cl.set.Branch, l),
+				Buttons: []string{"Remove Worktree", "Cancel"},
+			}, func(s *State, button int, err error) {
+				if err == nil && button == 0 {
+					s.cleanupWorktree(cl, l, fx)
+				}
+			})
+		})
 }
 
-// cleanupWorktree removes cl's worktree off the loop, then closes its list.
-func (s *State) cleanupWorktree(cl *changeList, fx flatte.Effects[State]) {
+// maxNamed is how many files or commits an alert names.
+const maxNamed = 8
+
+// cleanupMessage says what goes and what stays with a worktree on branch
+// ("": a detached HEAD).
+func cleanupMessage(branch string, l vcs.Losses) string {
+	msg := "The folder is deleted."
+	if branch != "" {
+		msg += " Its branch " + branch + " and the commits on it stay."
+	}
+	named := func(what string, names []string) {
+		if len(names) == 0 {
+			return
+		}
+		more := ""
+		if n := len(names) - maxNamed; n > 0 {
+			names, more = names[:maxNamed], "\nand "+strconv.Itoa(n)+" more"
+		}
+		msg += "\n\n" + what + ":\n" + strings.Join(names, "\n") + more
+	}
+	named("Lost for good, as git ignores them", l.Ignored)
+	named("Lost for good, as no branch has them", l.Commits)
+	return msg
+}
+
+// cleanupFailed says why the worktree at top stays.
+func (s *State) cleanupFailed(top string, err error) {
+	switch {
+	case errors.Is(err, vcs.ErrUncommitted):
+		s.notice = s.tildePath(top) + " has uncommitted changes: commit or discard them first (nothing was removed)"
+	case errors.Is(err, vcs.ErrLosses):
+		s.notice = s.tildePath(top) + " changed meanwhile: look again (nothing was removed)"
+	default:
+		s.notice = "Could not remove the worktree: " + err.Error()
+	}
+}
+
+// cleanupWorktree removes cl's worktree off the loop, losing no more than
+// the user was told (known), then closes its list.
+func (s *State) cleanupWorktree(cl *changeList, known vcs.Losses, fx flatte.Effects[State]) {
 	top, branch, tab := cl.set.Top, cl.set.Branch, changesTab(cl.key())
 	flatte.Go(fx, "changes.cleanup",
-		func(ctx context.Context) (struct{}, error) { return struct{}{}, vcs.RemoveWorktree(ctx, top) },
+		func(ctx context.Context) (struct{}, error) {
+			return struct{}{}, vcs.RemoveWorktree(ctx, top, known)
+		},
 		func(s *State, _ struct{}, err error) {
-			switch {
-			case errors.Is(err, vcs.ErrUncommitted):
-				s.notice = s.tildePath(top) + " has uncommitted changes: commit or discard them first (nothing was removed)"
-			case err != nil:
-				s.notice = "Could not remove the worktree: " + err.Error()
-			default:
-				s.notice = "Removed the worktree " + s.tildePath(top)
-				s.forgetAcceptedOf(cl.agent)
-				if branch != "" {
-					s.notice += "; branch " + branch + " kept"
-				}
-				if i := s.tabIndex(tab); i >= 0 {
-					s.requestCloseTab(i, fx)
-				}
+			if err != nil {
+				s.cleanupFailed(top, err)
+				return
+			}
+			s.notice = "Removed the worktree " + s.tildePath(top)
+			s.forgetAcceptedOf(cl.agent)
+			if branch != "" {
+				s.notice += "; branch " + branch + " kept"
+			}
+			if i := s.tabIndex(tab); i >= 0 {
+				s.requestCloseTab(i, fx)
 			}
 		})
 }

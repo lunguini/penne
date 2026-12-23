@@ -183,7 +183,7 @@ func TestReviewComment(t *testing.T) {
 // staying.
 func TestCleanUpWorktree(t *testing.T) {
 	t.Parallel()
-	root := gitWorkspace(t, map[string]string{"a.txt": "a\n"}, nil)
+	root := gitWorkspace(t, map[string]string{"a.txt": "a\n", ".gitignore": ".env\n"}, nil)
 	tree, branch, err := vcs.NewWorktree(context.Background(), root)
 	if err != nil {
 		t.Fatal(err)
@@ -198,7 +198,6 @@ func TestCleanUpWorktree(t *testing.T) {
 	d.Send(flatte.MenuEvent{ID: actReviewAgent + actSep + "w\x00" + tree})
 	waitFor(t, d, "the worktree's changes", func(s *State) bool { cl := s.shownChanges(); return cl != nil && cl.loaded })
 	clickText(t, d, "Clean Up Worktree", 0, 0, flatte.MouseLeft, 1)
-	d.Answer(flatte.DialogResult{Button: 0})
 	waitFor(t, d, "the refusal", func(s *State) bool { return strings.Contains(s.notice, "uncommitted changes") })
 	if _, err := os.Stat(filepath.Join(tree, "b.txt")); err != nil {
 		t.Fatal("uncommitted work lost")
@@ -211,7 +210,14 @@ func TestCleanUpWorktree(t *testing.T) {
 	if out, err := git.CombinedOutput(); err != nil {
 		t.Fatalf("%v %s", err, out)
 	}
+	if err := os.WriteFile(filepath.Join(tree, ".env"), []byte("SECRET\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
 	clickText(t, d, "Clean Up Worktree", 0, 0, flatte.MouseLeft, 1)
+	waitFor(t, d, "the question", func(*State) bool { return quitAlert(t, d) != nil })
+	if a := quitAlert(t, d); !strings.Contains(a.Message, "git ignores them:\n.env") || !strings.Contains(a.Message, branch) {
+		t.Fatalf("the ignored file is not named: %q", a.Message)
+	}
 	d.Answer(flatte.DialogResult{Button: 0})
 	waitFor(t, d, "the worktree removed", func(s *State) bool { return strings.Contains(s.notice, "Removed the worktree") })
 	if _, err := os.Stat(tree); !os.IsNotExist(err) {
