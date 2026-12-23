@@ -208,7 +208,7 @@ func (s *State) stageBarAt(v paneView, dv *diffView, g bool) layout.Node {
 		pickButton{id: idStageLines, label: verb + " Lines", tip: verb + " the picked lines", disabled: n == 0},
 		pickButton{id: idStageFile, label: verb + " File", tip: verb + " " + of},
 	)
-	return pickBar(v, idStageBar, text, buttons, g)
+	return pickBar(v, idStageBar, text, "", buttons, g)
 }
 
 // pickButton is a button of a pick bar.
@@ -218,14 +218,15 @@ type pickButton struct {
 }
 
 // pickBar is a strip under a diff's bar for its picked lines (staging,
-// an agent's review): what is picked or what a click does, then buttons.
-func pickBar(v paneView, id, text string, buttons []pickButton, g bool) layout.Node {
+// an agent's review): what is picked or what a click does (tip says more),
+// then buttons.
+func pickBar(v paneView, id, text, tip string, buttons []pickButton, g bool) layout.Node {
 	h := layout.Fixed(1)
 	if g {
 		h = layout.BarSize()
 	}
 	kids := []layout.Node{
-		layout.Label{NodeBase: layout.NodeBase{W: layout.Grow(1)}, Text: text, Style: subtle, Truncate: true},
+		layout.Label{NodeBase: layout.NodeBase{W: layout.Grow(1), Tooltip: tip}, Text: text, Style: subtle, Truncate: true},
 	}
 	for _, b := range buttons {
 		bt := diffBarTextButton(v.id(b.id), diffBarAction{id: b.id, label: b.label, tip: b.tip}, g).(layout.Button)

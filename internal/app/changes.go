@@ -265,8 +265,9 @@ func (s *State) openChange(cl *changeList, i int, fx flatte.Effects[State]) {
 		return
 	}
 	cl.list.Select(i)
-	s.openDiff(cl.rows[i].path, cl.set.Base, true, fx)
-	if dv := s.diffs[diffKey(cl.rows[i].path, cl.set.Base)]; dv != nil && cl.agent != "" {
+	rev := cl.reviewRev()
+	s.openDiff(cl.rows[i].path, rev, true, fx)
+	if dv := s.diffs[diffKey(cl.rows[i].path, rev)]; dv != nil && cl.agent != "" {
 		dv.review = cl.agent
 	}
 }

@@ -543,10 +543,14 @@ func (s *State) tabNameAt(path string, tabs []paneTab) string {
 		if t, _, ok := localOf(rev); ok {
 			return baseName(p) + " · Local " + t.Local().Format("15:04")
 		}
-		if from := s.originName(p); from != "" {
-			return baseName(p) + " (changes) · " + from
+		what := " (changes)"
+		if _, _, ok := sessionOf(rev); ok {
+			what = " (review)"
 		}
-		return baseName(p) + " (changes)"
+		if from := s.originName(p); from != "" {
+			what += " · " + from
+		}
+		return baseName(p) + what
 	}
 	if key, ok := historyOf(path); ok {
 		return historyName(key)

@@ -53,6 +53,12 @@ type Entry struct {
 	Label  string    `json:"l"`           // why it was kept ("Saved", "Changed outside Penne"…)
 	Size   int64     `json:"s"`           // the content's bytes
 	Stored int64     `json:"z,omitempty"` // the object's bytes on disk
+	// Baseline is the agent session the entry was kept for, so its changes
+	// can be told from what was there (KeepBaseline): it is no version of
+	// the file, and History and Latest leave it out. Gone: the file was not
+	// there.
+	Baseline string `json:"b,omitempty"`
+	Gone     bool   `json:"g,omitempty"`
 }
 
 // Store is one project's history.
@@ -147,7 +153,36 @@ func (s *Store) Mark(path string, content []byte, label string) error {
 	return err
 }
 
+// KeepBaseline keeps, for an agent session, content as what name was at a
+// time (gone: it was not there). It is found with Baseline and pruned as
+// any version is.
+func (s *Store) KeepBaseline(at time.Time, session, name string, content []byte, gone bool) error {
+	_, err := s.add(Entry{Time: at, Path: name, Label: "Baseline", Baseline: session, Gone: gone}, content, true)
+	return err
+}
+
+// Baseline is the first content kept for session under name; ok is false
+// when none is.
+func (s *Store) Baseline(session, name string) (e Entry, ok bool, err error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if err := s.load(); err != nil {
+		return Entry{}, false, err
+	}
+	i := slices.IndexFunc(s.entries, func(e Entry) bool { return e.Baseline == session && e.Path == name })
+	if session == "" || i < 0 {
+		return Entry{}, false, nil
+	}
+	return s.entries[i], true, nil
+}
+
 func (s *Store) record(at time.Time, path string, content []byte, label string, mark bool) (bool, error) {
+	return s.add(Entry{Time: at, Path: path, Label: label}, content, mark)
+}
+
+// add keeps content as e, at e's time (zero: now); without mark, not when
+// the file's version before it has the same.
+func (s *Store) add(e Entry, content []byte, mark bool) (bool, error) {
 	if int64(len(content)) > s.limits.MaxFile || !workspace.Text(content) {
 		return false, ErrSkipped
 	}
@@ -156,25 +191,25 @@ func (s *Store) record(at time.Time, path string, content []byte, label string, 
 	if err := s.load(); err != nil {
 		return false, err
 	}
-	if at.IsZero() {
-		at = s.now()
+	if e.Time.IsZero() {
+		e.Time = s.now()
 	}
 	// Entries stay in time order: a version from the past goes before
 	// those kept after it.
 	at0 := len(s.entries)
-	for at0 > 0 && s.entries[at0-1].Time.After(at) {
+	for at0 > 0 && s.entries[at0-1].Time.After(e.Time) {
 		at0--
 	}
 	sum := sha256.Sum256(content)
 	hash := hex.EncodeToString(sum[:])
-	if i := s.latestBefore(path, at0); !mark && i >= 0 && s.entries[i].Hash == hash {
+	if i := s.latestBefore(e.Path, at0); !mark && i >= 0 && s.entries[i].Hash == hash {
 		return false, nil
 	}
 	stored, err := s.writeObject(hash, content)
 	if err != nil {
 		return false, err
 	}
-	e := Entry{Time: at, Path: path, Hash: hash, Label: label, Size: int64(len(content)), Stored: stored}
+	e.Hash, e.Size, e.Stored = hash, int64(len(content)), stored
 	if err := s.append(e); err != nil {
 		return false, err
 	}
@@ -194,7 +229,7 @@ func (s *Store) History(path string) ([]Entry, error) {
 	}
 	var out []Entry
 	for i := len(s.entries) - 1; i >= 0; i-- {
-		if s.entries[i].Path == path {
+		if s.entries[i].Path == path && s.entries[i].Baseline == "" {
 			out = append(out, s.entries[i])
 		}
 	}
@@ -212,7 +247,7 @@ func (s *Store) Latest(in func(path string) bool) ([]Entry, error) {
 	var out []Entry
 	for i := len(s.entries) - 1; i >= 0; i-- {
 		e := s.entries[i]
-		if !seen[e.Path] && in(e.Path) {
+		if e.Baseline == "" && !seen[e.Path] && in(e.Path) {
 			seen[e.Path] = true
 			out = append(out, e)
 		}
@@ -254,7 +289,7 @@ func (s *Store) Prune() error {
 // latestBefore is the index of path's newest entry before entry n, or -1.
 func (s *Store) latestBefore(path string, n int) int {
 	for i := n - 1; i >= 0; i-- {
-		if s.entries[i].Path == path {
+		if s.entries[i].Path == path && s.entries[i].Baseline == "" {
 			return i
 		}
 	}

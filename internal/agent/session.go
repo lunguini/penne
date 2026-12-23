@@ -8,8 +8,10 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -60,6 +62,9 @@ type Session struct {
 	Started  time.Time `json:"started"`
 	Changed  time.Time `json:"-"` // when State last changed
 	Last     time.Time `json:"last"`
+
+	// FirstTool is when it first used a tool: until then it changed nothing.
+	FirstTool time.Time `json:"firstTool,omitzero"`
 
 	Label    string `json:"label,omitempty"`  // Claude Code's name for it
 	Worked   bool   `json:"worked,omitempty"` // it was seen working
@@ -213,6 +218,9 @@ func (ss Sessions) Restore(root string, kept []Session) {
 		if len(s.Places) == 0 {
 			s.Places = k.Places
 		}
+		if !k.FirstTool.IsZero() {
+			s.FirstTool = k.FirstTool
+		}
 		s.Root, s.Started = root, k.Started
 	}
 }
@@ -230,6 +238,8 @@ type Event struct {
 	// answered, so the tool has not written yet), by path; files missing
 	// or larger than MaxPrior are left out.
 	Prior map[string][]byte
+	// Absent are the files of that tool that were not there.
+	Absent []string
 }
 
 // MaxPrior is the largest file kept in Event.Prior.
@@ -252,12 +262,18 @@ const maxPriorBytes = 16 << 20
 func priorBudget(queued int) int64 { return maxPriorBytes / int64(1+queued) }
 
 // readPrior reads the files a PreToolUse's tool is about to change,
-// within budget bytes.
-func readPrior(e Event, budget int64) map[string][]byte {
+// within budget bytes, and lists those that are not there.
+func readPrior(e Event, budget int64) (prior map[string][]byte, absent []string) {
 	if e.Name != "PreToolUse" {
-		return nil
+		return nil, nil
 	}
-	return readPriorOf(e.Files(), budget)
+	files := e.Files()
+	for _, f := range files[:min(len(files), maxPriorFiles)] {
+		if _, err := os.Lstat(f); filepath.IsAbs(f) && errors.Is(err, fs.ErrNotExist) {
+			absent = append(absent, f)
+		}
+	}
+	return readPriorOf(files, budget), absent
 }
 
 // readPriorOf reads paths (absolute, regular, at most MaxPrior each) while
@@ -418,6 +434,9 @@ func (ss Sessions) Apply(e Event) bool {
 	}
 	s.Last = e.At
 	s.Reported, s.Silent = true, false
+	if s.FirstTool.IsZero() && slices.Contains([]string{"PreToolUse", "PostToolUse", "PostToolUseFailure"}, e.Name) {
+		s.FirstTool = e.At
+	}
 	set := func(st State) {
 		if st == Working && s.subAsks && s.asking() {
 			st = NeedsPermission // the rest goes on, but a subagent waits for the user

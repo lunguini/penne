@@ -31,7 +31,7 @@ func NewWorktree(ctx context.Context, dir string) (path, branch string, err erro
 	lost := 0 // names another session took between the look and the add
 	for n := 1; n < 10_000; n++ {
 		name := fmt.Sprintf("session-%d", n)
-		path, branch = filepath.Join(base, name), "penne/"+name
+		path, branch = filepath.Join(base, name), sessionBranch+name
 		if taken(path, branch) {
 			continue
 		}
@@ -45,6 +45,12 @@ func NewWorktree(ctx context.Context, dir string) (path, branch string, err erro
 	}
 	return "", "", fmt.Errorf("no free session name in %s", base)
 }
+
+// sessionBranch starts the name of a branch NewWorktree makes.
+const sessionBranch = "penne/"
+
+// SessionBranch reports branch as one NewWorktree made, by its name.
+func SessionBranch(branch string) bool { return strings.HasPrefix(branch, sessionBranch+"session-") }
 
 // maxLostNames is how many session names NewWorktree lets other sessions
 // starting at the same time take before it gives up.

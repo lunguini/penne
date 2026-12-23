@@ -2,12 +2,15 @@ package app
 
 import (
 	"context"
+	"encoding/json"
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/lunguini/flatte"
 	"github.com/lunguini/flatte/flatest"
@@ -28,6 +31,7 @@ func reviewing(t *testing.T, open ...string) (*flatest.Driver[State], string, *d
 	d.Resize(160, 50)
 	s := d.State()
 	s.agents.sessions["a"] = &agent.Session{ID: "a", State: agent.Working, Reported: true, Files: []string{filepath.Join(root, "a.txt")}, Cwd: root, Goal: "Shout"}
+	keepBefore(t, s, root, "a.txt", reviewBefore)
 	for _, p := range open {
 		selectPath(t, d, p)
 		d.Send(key(flatte.KeyEnter))
@@ -39,6 +43,22 @@ func reviewing(t *testing.T, open ...string) (*flatest.Driver[State], string, *d
 	waitFor(t, d, "the review diff", func(s *State) bool { dv := s.shownDiff(); return dv != nil && dv.computed && dv.reviewing() })
 	d.Frame()
 	return d, root, s.shownDiff()
+}
+
+// keepBefore is session a seen from its beginning, in root as committed,
+// where path had text before its first edit.
+func keepBefore(t *testing.T, s *State, root, path, text string) {
+	t.Helper()
+	at := time.Now()
+	start, err := json.Marshal(vcs.Snapshot{Top: root, Head: gitOut(t, root, "rev-parse", "HEAD"), Done: at})
+	if err != nil {
+		t.Fatal(err)
+	}
+	store := s.localStore()
+	if err := errors.Join(store.KeepBaseline(at, "a", startName, start, false), store.KeepBaseline(at, "a", path, []byte(text), false)); err != nil {
+		t.Fatal(err)
+	}
+	s.agents.sessions["a"].FirstTool = at.Add(time.Millisecond)
 }
 
 // A click picks a whole change; Reject takes only that one back out of the
@@ -291,6 +311,7 @@ func reviewingFile(t *testing.T, root, path string, options ...testOption) *flat
 	d := launch(t, root, options...)
 	d.Resize(160, 50)
 	d.State().agents.sessions["a"] = &agent.Session{ID: "a", State: agent.Working, Reported: true, Files: []string{filepath.Join(root, path)}, Cwd: root, Goal: "Shout"}
+	keepBefore(t, d.State(), root, path, reviewBefore)
 	openReview(t, d, root)
 	return d
 }

@@ -131,7 +131,13 @@ func (s *State) reviewBarAt(v paneView, dv *diffView, g bool) layout.Node {
 			accepted++
 		}
 	}
-	text := "Click a change to pick it · " + strconv.Itoa(accepted) + " of " + strconv.Itoa(len(hs)) + " accepted"
+	accepts := strconv.Itoa(accepted) + " of " + strconv.Itoa(len(hs)) + " accepted"
+	text, tip := "Click a change to pick it · "+accepts, ""
+	rejectTip, rejectAllTip := "Take the picked changes back out of the file", "Put the file back as it was before the session"
+	if dv.unsure != "" {
+		text, tip = accepts+" · Some changes may be yours", dv.unsureWhy()
+		rejectTip, rejectAllTip = tip, tip
+	}
 	var buttons []pickButton
 	switch {
 	case len(hs) == 0:
@@ -141,16 +147,21 @@ func (s *State) reviewBarAt(v paneView, dv *diffView, g bool) layout.Node {
 		buttons = append(buttons,
 			pickButton{id: idReviewClear, label: "Clear", tip: "Unpick every change"},
 			pickButton{id: idReviewAccept, label: "Accept", tip: "Mark the picked changes reviewed"},
-			pickButton{id: idReviewReject, label: "Reject", tip: "Take the picked changes back out of the file"},
+			pickButton{id: idReviewReject, label: "Reject", tip: rejectTip, disabled: dv.unsure != ""},
 			pickButton{id: idReviewComment, label: "Comment…", tip: "Type a comment on the picked changes into the session's terminal"},
 		)
-		return pickBar(v, idReviewBar, text, buttons, g) // the file's buttons come back with Clear
+		return pickBar(v, idReviewBar, text, tip, buttons, g) // the file's buttons come back with Clear
 	}
 	buttons = append(buttons,
 		pickButton{id: idReviewAcceptAll, label: "Accept All", tip: "Mark every change to this file reviewed", disabled: len(hs) == 0 || accepted == len(hs)},
-		pickButton{id: idReviewRejectAll, label: "Reject All…", tip: "Put the file back as it was before the session", disabled: len(hs) == 0},
+		pickButton{id: idReviewRejectAll, label: "Reject All…", tip: rejectAllTip, disabled: len(hs) == 0 || dv.unsure != ""},
 	)
-	return pickBar(v, idReviewBar, text, buttons, g)
+	return pickBar(v, idReviewBar, text, tip, buttons, g)
+}
+
+// unsureWhy says why an unsure review rejects nothing.
+func (dv *diffView) unsureWhy() string {
+	return dv.unsure + ": some changes may be yours, so Reject is off"
 }
 
 // reviewBarClick runs a review strip button.
@@ -210,7 +221,11 @@ func (s *State) forgetAcceptedOf(session string) {
 
 // confirmRejectAll asks before putting the whole file back.
 func (s *State) confirmRejectAll(dv *diffView, fx flatte.Effects[State]) {
-	msg := "Every change the session made to it is taken out of the working copy. Local History keeps the text it has now."
+	if dv.unsure != "" {
+		s.notice = dv.unsureWhy()
+		return
+	}
+	msg := "It goes back to how it was before the session changed it; edits you made to it since go too. Local History keeps the text it has now."
 	if dv.base.New {
 		msg = "The session made it: the file is deleted. Local History keeps its text."
 	}
@@ -229,6 +244,10 @@ func (s *State) confirmRejectAll(dv *diffView, fx flatte.Effects[State]) {
 // the working copy.
 func (s *State) rejectChanges(dv *diffView, all bool, fx flatte.Effects[State]) {
 	if !all && dv.pickCount() == 0 {
+		return
+	}
+	if dv.unsure != "" { // never take out what may be the user's
+		s.notice = dv.unsureWhy()
 		return
 	}
 	lines := dv.base.Lines
@@ -262,7 +281,7 @@ func (s *State) writeReviewed(dv *diffView, lines []string, remove bool, fx flat
 	}
 	disk, work, gone, endings := onDisk(s.root, dv.path), dv.work, dv.gone, dv.base.Endings
 	savePath, key, keep := s.deps.savePath, diffKey(dv.path, dv.rev), s.keepBefore(keptReject)
-	store, root, moveToTrash, rev := s.localStore(), s.root, s.deps.moveToTrash, dv.rev
+	store, root, moveToTrash, rev := s.localStore(), s.root, s.deps.moveToTrash, gitRev(dv.rev)
 	flatte.Go(fx, "review.write:"+key,
 		func(ctx context.Context) (struct{}, error) {
 			switch {

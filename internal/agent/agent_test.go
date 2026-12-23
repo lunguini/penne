@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -433,7 +434,7 @@ func TestReceiverReadsFilesBeforeATool(t *testing.T) {
 		t.Fatalf("prior %q", e.Prior)
 	}
 	e = post(`{"hook_event_name":"PreToolUse","tool_name":"apply_patch","cwd":` + strconv.Quote(dir) + `,"tool_input":{"command":"*** Update File: b.go\n*** Add File: new.go"}}`)
-	if string(e.Prior[b]) != "b\n" || len(e.Prior) != 1 {
+	if string(e.Prior[b]) != "b\n" || len(e.Prior) != 1 || !slices.Equal(e.Absent, []string{filepath.Join(dir, "new.go")}) {
 		t.Fatalf("a patch's prior %q", e.Prior)
 	}
 	if e = post(`{"hook_event_name":"PostToolUse","tool_name":"Edit","tool_input":{"file_path":` + strconv.Quote(a) + `}}`); e.Prior != nil {

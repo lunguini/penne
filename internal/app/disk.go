@@ -41,6 +41,9 @@ const (
 // revPair is a diff's two revisions when its right side is one too
 // ("a..b"), not the working copy.
 func revPair(rev string) (base, right string, ok bool) {
+	if strings.HasPrefix(rev, sessionRevPrefix) {
+		return rev, "", false // whatever the session's ID has
+	}
 	base, right, ok = strings.Cut(rev, "..")
 	return base, right, ok && base != "" && right != ""
 }

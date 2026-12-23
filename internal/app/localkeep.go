@@ -213,7 +213,8 @@ func keepDiscarded(store *localhist.Store, root, disk string, moveToTrash func(s
 // keepAgentFiles keeps the files an agent's tool call changes: before
 // it (PreToolUse: the receiver read them before answering the hook, as
 // "Before Agent: <title>") and after (PostToolUse: read now, as
-// "Agent: <title>"), each at the report's time. Off the loop.
+// "Agent: <title>"), each at the report's time, and the first of the
+// former as the session's baseline (baseline.go). Off the loop.
 func (s *State) keepAgentFiles(e agent.Event, sess *agent.Session, fx flatte.Effects[State]) {
 	store := s.localStore()
 	var after []string
@@ -222,12 +223,16 @@ func (s *State) keepAgentFiles(e agent.Event, sess *agent.Session, fx flatte.Eff
 		return
 	case e.Name == "PostToolUse":
 		after = e.Files()
-	case e.Name != "PreToolUse" || len(e.Prior) == 0:
+	case e.Name != "PreToolUse" || len(e.Prior)+len(e.Absent) == 0:
 		return
 	}
 	root, title, prior, at := s.root, sess.Title(), e.Prior, e.At
+	id, changed := sess.ID, slices.Clone(sess.Files)
 	flatte.Go(fx, "localhist.agent",
 		func(context.Context) (struct{}, error) {
+			if e.Name == "PreToolUse" {
+				keepFirst(store, root, id, e, changed)
+			}
 			for path, data := range prior {
 				_ = store.MarkAt(at, nameIn(root, path), data, "Before Agent: "+title)
 			}

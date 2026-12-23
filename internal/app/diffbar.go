@@ -95,8 +95,12 @@ func diffBarFitFor(width int, _ bool, actions []diffBarAction) diffBarFit {
 
 func (s *State) diffBarLabel(dv *diffView, p *theme.Palette) layout.Node {
 	base := "HEAD"
-	if dv.rev != "HEAD" {
-		base = "Branch start " + shortRev(dv.rev)
+	_, _, session := sessionOf(dv.rev)
+	switch rev := gitRev(dv.rev); {
+	case session && dv.unsure == "":
+		base = "Before the session"
+	case rev != "HEAD":
+		base = "Branch start " + shortRev(rev)
 	}
 	what := base + " ↔ Working copy"
 	switch {
@@ -126,7 +130,9 @@ func (s *State) diffBarLabel(dv *diffView, p *theme.Palette) layout.Node {
 		if dv.gone {
 			what = "Local " + keptWhen(t) + " ↔ Deleted"
 		}
-	case dv.base.New && dv.rev == "HEAD":
+	case dv.base.New && session && dv.unsure == "":
+		what = "New file (made by the session)"
+	case dv.base.New && gitRev(dv.rev) == "HEAD":
 		what = "New file (not in HEAD)"
 	case dv.base.New:
 		what = "New file (not at the branch start)"
