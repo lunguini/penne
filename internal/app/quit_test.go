@@ -173,3 +173,38 @@ func TestUnsavedTitle(t *testing.T) {
 		t.Errorf("many: %q", got)
 	}
 }
+
+// Quitting (or closing the window) asks before it stops a command a plain
+// shell is running: Cancel stays, Quit goes on to the unsaved files' own
+// question. Idle shells, and those zmx keeps, end without one.
+func TestQuitAsksBeforeStoppingBusyShells(t *testing.T) {
+	t.Parallel()
+	d, _ := editing(t, "README.md", stateOff())
+	s := d.State()
+	idle, busy := fakeTerminal(t), fakeTerminal(t)
+	idle.feed([]byte("\x1b]133;A\x07$ \x1b]133;B\x07ls\r\n\x1b]133;C\x07a.txt\r\n\x1b]133;D;0\x07"))
+	busy.feed([]byte("\x1b]133;A\x07$ \x1b]133;B\x07claude\r\n\x1b]133;C\x07working\r\n"))
+	typeText(d, "x")
+	addFakeTerminal(s, idle)
+	addFakeTerminal(s, busy)
+	d.Send(flatte.QuitRequest{})
+	a := quitAlert(t, d)
+	if d.Quit() || a == nil || a.Title != "1 terminal is running a command that will stop" || a.Buttons[0] != "Quit" {
+		t.Fatalf("quit %v, alert %+v", d.Quit(), a)
+	}
+	d.Answer(flatte.DialogResult{Button: 1})
+	if d.Quit() || quitAlert(t, d) != nil || s.confirmingQuit {
+		t.Fatal("Cancel did not stay")
+	}
+	d.Send(flatte.QuitRequest{})
+	d.Answer(flatte.DialogResult{Button: 0})
+	if a := quitAlert(t, d); d.Quit() || a == nil || !strings.Contains(a.Title, "README.md") {
+		t.Fatalf("the unsaved file was not asked about next: %+v", a)
+	}
+	d.Answer(flatte.DialogResult{Button: quitCancel})
+	busy.session = "penne-kept" // zmx keeps it
+	d.Send(flatte.QuitRequest{})
+	if a := quitAlert(t, d); a == nil || !strings.Contains(a.Title, "README.md") {
+		t.Fatalf("a kept shell was asked about: %+v", a)
+	}
+}

@@ -28,9 +28,25 @@ func (s *State) requestQuit(fx flatte.Effects[State]) {
 }
 
 // requestLeave ends this window's workspace ("quitting", or "closing" its
-// window): at once when nothing is unsaved, otherwise once the user chose
-// to save or discard. Its unsaved edits that are kept come back next time.
+// window): it asks first when a plain shell is running a command, which
+// would stop, then about unsaved changes (leaveUnsaved).
 func (s *State) requestLeave(before string, fx flatte.Effects[State]) {
+	busy := s.busyPlainTerminals()
+	if len(busy) == 0 {
+		s.leaveUnsaved(before, fx)
+		return
+	}
+	what, button := before, "Quit"
+	if before == "closing" {
+		what, button = "closing this window", "Close"
+	}
+	s.confirmStopBusy(len(busy), what, button, func(s *State) { s.leaveUnsaved(before, fx) }, (*State).stay, fx)
+}
+
+// leaveUnsaved goes on with requestLeave: at once when nothing is unsaved,
+// otherwise once the user chose to save or discard. Unsaved edits that are
+// kept come back next time.
+func (s *State) leaveUnsaved(before string, fx flatte.Effects[State]) {
 	dirty := s.unsavedHere()
 	if kept := s.keepState(); len(dirty) == 0 || kept { // unsaved edits come back next launch
 		s.leave(fx)
