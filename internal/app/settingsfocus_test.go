@@ -1,6 +1,8 @@
 package app
 
 import (
+	"os"
+	"reflect"
 	"testing"
 
 	"github.com/lunguini/flatte"
@@ -99,5 +101,50 @@ func TestSettingsTabRevealAndCompactChoice(t *testing.T) {
 	r = s.rects[keySettingsSearch]
 	if st.tabTarget != keySettingsSearch || r.Y < view.Y || r.Y+r.H > view.Y+view.H {
 		t.Fatalf("wrap didn't reveal search: %q, scroll %v", st.tabTarget, st.scroll.at)
+	}
+}
+
+// Going through fields without typing leaves the settings file as it was
+// written, sizes the page rounds or limits included.
+func TestUntouchedFieldsKeepHandWrittenValues(t *testing.T) {
+	t.Parallel()
+	for _, text := range []string{
+		`{"appearance":{"fontSize":13.3,"codeFontSize":99},"terminal":{"fontSize":13.3}}`,
+		`{"appearance":{"textSize":"large"}}`,
+	} {
+		path := freshSettings(t)
+		writeSettings(t, path, text)
+		d, _ := onSettings(t, "appearance", settingsAt(path))
+		s := d.State()
+		cfg := s.settings.cfg
+		check := func(how string) {
+			t.Helper()
+			d.Settle()
+			b, err := os.ReadFile(path)
+			if err != nil || string(b) != text {
+				t.Fatalf("%s rewrote the file: %s (%v)", how, b, err)
+			}
+			if !reflect.DeepEqual(s.settings.cfg, cfg) {
+				t.Fatalf("%s changed the settings: %+v", how, s.settings.cfg)
+			}
+		}
+		for _, group := range []string{"appearance", "terminal"} {
+			s.showGroup(group, flatte.Effects[State]{})
+			d.Settle()
+			for range 40 {
+				d.Send(key(flatte.KeyTab))
+			}
+			check("tabbing through " + group)
+			for _, field := range []string{keyTextSize, keyCodeSize, keyTermSize} {
+				if _, ok := onScreen(d)[setPrefix+field]; ok {
+					clickID(t, d, setPrefix+field)
+					if s.settings.field != field {
+						t.Fatalf("a click did not focus %s", field)
+					}
+					clickID(t, d, keySettingsSearch)
+					check("clicking in and out of " + field)
+				}
+			}
+		}
 	}
 }

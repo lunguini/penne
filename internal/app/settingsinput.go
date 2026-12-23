@@ -213,7 +213,8 @@ func (s *State) settingsPaneOpen() bool {
 }
 
 // commitField takes the focused field's text into the settings and
-// leaves the field.
+// leaves the field. Text not changed changes no setting: a field may show
+// a rounded or limited size, or one an older setting gives.
 func (s *State) commitField(fx flatte.Effects[State]) {
 	st := &s.settings
 	if st.field == "" {
@@ -228,6 +229,20 @@ func (s *State) commitField(fx flatte.Effects[State]) {
 		st.field = "" // it keeps its text and searches
 		s.searchExtensions(fx)
 		return
+	case keyHideAdd:
+		st.field = ""
+		if s.addHidePattern(v) {
+			s.cancelFieldPaste(&st.hideAdd)
+			st.hideAdd = flatui.TextField{}
+			s.saveSettings(fx)
+		}
+		return
+	}
+	if v == strings.TrimSpace(st.fieldText(st.field)) {
+		st.field = ""
+		return
+	}
+	switch st.field {
 	case keyShell:
 		st.cfg.Terminal.Shell = v
 	case keyAgentCommand:
@@ -250,14 +265,6 @@ func (s *State) commitField(fx flatte.Effects[State]) {
 		st.resetSize()
 	case keyTermFont:
 		st.cfg.Terminal.Font = v
-	case keyHideAdd:
-		st.field = ""
-		if s.addHidePattern(v) {
-			s.cancelFieldPaste(&st.hideAdd)
-			st.hideAdd = flatui.TextField{}
-			s.saveSettings(fx)
-		}
-		return
 	}
 	st.field = ""
 	s.saveSettings(fx)

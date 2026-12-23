@@ -395,15 +395,34 @@ func (s *State) applySettings(c config.Settings) {
 
 // resetSize shows the settings' text sizes and fonts in their fields.
 func (st *settingsState) resetSize() {
-	a := st.cfg.Appearance
-	st.size, st.codeSize, st.font, st.codeFont = flatui.TextField{}, flatui.TextField{}, flatui.TextField{}, flatui.TextField{}
-	st.size.InsertText(formatPoints(uiSize.shown(a)))
-	st.codeSize.InsertText(formatPoints(codeSize.shown(a)))
-	st.font.InsertText(a.Font)
-	st.codeFont.InsertText(a.CodeFont)
-	st.termFont, st.termSize = flatui.TextField{}, flatui.TextField{}
-	st.termFont.InsertText(st.cfg.Terminal.Font)
-	st.termSize.InsertText(formatPoints(st.termPointsShown()))
+	for _, key := range []string{keyTextSize, keyCodeSize, keyFont, keyCodeFont, keyTermFont, keyTermSize} {
+		f := st.fieldOf(key)
+		*f = flatui.TextField{}
+		f.InsertText(st.fieldText(key))
+	}
+}
+
+// fieldText is what field key shows for its setting before any typing: a
+// size as the page rounds and limits it, whatever the file says.
+func (st *settingsState) fieldText(key string) string {
+	c := &st.cfg
+	switch key {
+	case keyTextSize, keyCodeSize:
+		return formatPoints(sizeOf(key).shown(c.Appearance))
+	case keyTermSize:
+		return formatPoints(st.termPointsShown())
+	case keyFont:
+		return c.Appearance.Font
+	case keyCodeFont:
+		return c.Appearance.CodeFont
+	case keyTermFont:
+		return c.Terminal.Font
+	case keyShell:
+		return c.Terminal.Shell
+	case keyAgentCommand:
+		return c.Agents.Command
+	}
+	return ""
 }
 
 // sizeOf is the text size a key sets.
