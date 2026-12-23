@@ -74,6 +74,23 @@ func (s *State) layoutSelects(e flatte.LayoutEvent) {
 	}
 }
 
+// closeHiddenSelects closes the popups of a page no longer shown: open
+// unseen, one would take the next press (capturedSelect). It runs after
+// every event, so it names the selects rather than building dropdowns.
+func (s *State) closeHiddenSelects() {
+	st, log := &s.settings, &s.gitLog
+	if !s.settingsShown() {
+		st.choice.Close()
+		st.keymap.Close()
+		st.themeChoice.Close()
+	}
+	if !log.open {
+		log.branch.Close()
+		log.author.Close()
+		log.date.Close()
+	}
+}
+
 // dropdownEvent gives the dropdowns keyboard and window focus events.
 // Pointer routing uses capturedSelect and mouseSelect so an open dropdown
 // always gets its events before a closed control.

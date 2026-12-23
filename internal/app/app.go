@@ -551,6 +551,7 @@ func Handle(s *State, ev flatte.Event, fx flatte.Effects[State]) {
 	defer s.followQuickFix()                                    // the quick fixes close when their text or caret moves
 	defer s.syncTermPalette()                                   // terminals take the theme however it changed
 	defer s.endRecordingAway()                                  // a shortcut's recording ends with the Settings page
+	defer s.closeHiddenSelects()                                // and so does its open popup, or the Git Log's
 	defer s.followAgentTerminals()                              // agents' terminals behind another tab hide, when set to
 	defer s.followNavigation()                                  // a jump the event made goes into Go Back's history
 	switch e := ev.(type) {

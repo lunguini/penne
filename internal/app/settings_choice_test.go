@@ -317,3 +317,31 @@ func TestDismissChoiceAfterReload(t *testing.T) {
 		t.Fatal("dismissal overwrote reloaded value")
 	}
 }
+
+// A popup left open as the Settings tab closes goes with it: the next
+// press is the editor's.
+func TestClosingSettingsClosesItsPopups(t *testing.T) {
+	t.Parallel()
+	d, _ := onSettings(t, "editor")
+	s := d.State()
+	d.Resize(100, settingsH)
+	d.Settle()
+	scrollToShow(t, d, setPrefix+keyAutoSave)
+	clickID(t, d, setPrefix+keyAutoSave)
+	if !s.settings.choice.IsOpen() {
+		t.Fatal("the popup did not open")
+	}
+	s.settings.keymap.Open()
+	s.settings.themeChoice.Open()
+	d.Send(flatte.MenuEvent{ID: mCloseTab})
+	if s.settingsShown() {
+		t.Fatal("Settings still shows")
+	}
+	if s.settings.choice.IsOpen() || s.settings.keymap.IsOpen() || s.settings.themeChoice.IsOpen() {
+		t.Fatal("a popup stayed open unseen")
+	}
+	press := flatte.MouseEvent{Action: flatte.MousePress, Button: flatte.MouseLeft, Target: idEditorBody}
+	if s.capturedSelect(press, flatte.Effects[State]{}) {
+		t.Fatal("the hidden popup took the editor's press")
+	}
+}

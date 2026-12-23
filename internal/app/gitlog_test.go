@@ -711,3 +711,15 @@ func TestGitLogRefreshedTwiceKeepsTheSelection(t *testing.T) {
 		t.Fatalf("selected %q, want the commit chosen while reading", got.Hash)
 	}
 }
+
+// A filter's list left open as the log hides does not take the next click.
+func TestHiddenGitLogClosesItsDropdown(t *testing.T) {
+	t.Parallel()
+	d := openLog(t, logWorkspace(t), 160, 30)
+	s := d.State()
+	s.gitLog.date.Open()
+	d.Send(flatte.MenuEvent{ID: mGitLog})
+	if s.gitLog.open || s.gitLog.date.IsOpen() {
+		t.Fatalf("log open %v, its dropdown open %v", s.gitLog.open, s.gitLog.date.IsOpen())
+	}
+}
