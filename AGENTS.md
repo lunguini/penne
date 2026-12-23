@@ -65,8 +65,9 @@ go mod tidy && go vet ./... && go test ./...
 ```
 
 `GOWORK=off` must pass before every push. Never force-push Flatte's `penne`:
-the pins name its commits. Return to releases once Flatte has one with these
-changes.
+older pins name its commits. go.mod names Flatte's releases again since
+v0.5.0 (window v0.4.0): pin a `penne` commit only when a change needs it, and
+return to a release before tagging Penne.
 
 Golden snapshots have no auto-update flag: edit the golden under `testdata/`
 by hand when a view change is intentional. Goldens are ANSI-stripped and
