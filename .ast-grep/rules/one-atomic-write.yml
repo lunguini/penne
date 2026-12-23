@@ -11,7 +11,7 @@ rule:
       kind: function_declaration
       has:
         field: name
-        regex: ^(ReplaceAtomic|writeResolved|SetAside)$
+        regex: ^(placeAtomic|writeResolved|SetAside)$
 files:
   - internal/**/*.go
   - cmd/**/*.go

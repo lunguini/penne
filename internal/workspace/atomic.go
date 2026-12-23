@@ -10,7 +10,18 @@ import (
 // temporary file beside it that is synced and renamed over it, so a crash
 // leaves the old file or the new one. Missing folders are made with dirPerm.
 func WriteAtomic(path string, data []byte, perm, dirPerm fs.FileMode) error {
-	return ReplaceAtomic(path, perm, dirPerm, func(tmp string) error {
+	return ReplaceAtomic(path, perm, dirPerm, filling(data, perm))
+}
+
+// WriteNew is WriteAtomic for a file that is not there: one made meanwhile
+// is left alone (fs.ErrExist).
+func WriteNew(path string, data []byte, perm, dirPerm fs.FileMode) error {
+	return placeAtomic(path, perm, dirPerm, filling(data, perm), renameNoReplace)
+}
+
+// filling writes data to the name it is given, synced.
+func filling(data []byte, perm fs.FileMode) func(tmp string) error {
+	return func(tmp string) error {
 		f, err := os.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_EXCL, perm)
 		if err != nil {
 			return err
@@ -23,7 +34,7 @@ func WriteAtomic(path string, data []byte, perm, dirPerm fs.FileMode) error {
 			err = cerr
 		}
 		return err
-	})
+	}
 }
 
 // ReplaceAtomic makes path's new content through fill, which creates tmp:
@@ -31,6 +42,11 @@ func WriteAtomic(path string, data []byte, perm, dirPerm fs.FileMode) error {
 // over path; on any failure it is removed and path is left as it was.
 // Missing folders are made with dirPerm.
 func ReplaceAtomic(path string, perm, dirPerm fs.FileMode, fill func(tmp string) error) error {
+	return placeAtomic(path, perm, dirPerm, fill, os.Rename)
+}
+
+// placeAtomic is ReplaceAtomic with how the file made is put at path.
+func placeAtomic(path string, perm, dirPerm fs.FileMode, fill func(tmp string) error, place func(from, to string) error) error {
 	dir := filepath.Dir(path)
 	if err := os.MkdirAll(dir, dirPerm); err != nil {
 		return err
@@ -49,7 +65,7 @@ func ReplaceAtomic(path string, perm, dirPerm fs.FileMode, fill func(tmp string)
 		err = os.Chmod(tmp, perm)
 	}
 	if err == nil {
-		err = os.Rename(tmp, path)
+		err = place(tmp, path)
 	}
 	if err != nil {
 		_ = os.Remove(tmp)

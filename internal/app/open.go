@@ -231,7 +231,10 @@ func (s *State) requestSwitchTo(t switchTarget, fx flatte.Effects[State]) {
 		return
 	}
 	if busy := s.busyPlainTerminals(); len(busy) > 0 && !t.stopBusy && !s.noFolder {
-		s.confirmStopBusy(t, len(busy), fx)
+		s.confirmStopBusy(len(busy), "leaving this workspace", "Switch", func(s *State) {
+			t.stopBusy = true
+			s.requestSwitchTo(t, fx)
+		}, nil, fx)
 		return
 	}
 	dirty := s.unsavedHere()

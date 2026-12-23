@@ -406,9 +406,11 @@ func terminalBusy(tm *terminal) bool {
 	return len(cmds) > 0 && cmds[len(cmds)-1].Ran && !cmds[len(cmds)-1].Ended
 }
 
-// confirmStopBusy asks before a switch stops the commands n plain shells
-// are running; idle ones end without a question.
-func (s *State) confirmStopBusy(t switchTarget, n int, fx flatte.Effects[State]) {
+// confirmStopBusy asks before leaving the workspace (what: "leaving this
+// workspace", "quitting") stops the commands n plain shells are running;
+// idle ones end without a question. leave runs once the user agreed
+// (their button), stay (nil: nothing) when they did not.
+func (s *State) confirmStopBusy(n int, what, button string, leave, stay func(*State), fx flatte.Effects[State]) {
 	if s.confirmingQuit {
 		return
 	}
@@ -419,13 +421,19 @@ func (s *State) confirmStopBusy(t switchTarget, n int, fx flatte.Effects[State])
 	}
 	flatte.Alert(fx, "switch.busy", flatte.AlertDialog{
 		Title:   title,
-		Message: "Their shells are not kept in zmx, so leaving this workspace ends them.",
-		Buttons: []string{"Switch", "Cancel"},
-	}, func(s *State, button int, err error) {
+		Message: "Their shells are not kept in zmx, so " + what + " ends them.",
+		Buttons: []string{button, "Cancel"},
+	}, func(s *State, choice int, err error) {
 		s.confirmingQuit = false
-		if err == nil && button == 0 {
-			t.stopBusy = true
-			s.requestSwitchTo(t, fx)
+		switch {
+		case err == nil && choice == 0:
+			leave(s)
+			return
+		case err != nil: // no dialogs on this host: never stop them silently
+			s.notice = title + ": end it before " + what
+		}
+		if stay != nil {
+			stay(s)
 		}
 	})
 }

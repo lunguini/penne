@@ -197,6 +197,7 @@ func (s *State) agentReport(e agent.Event, fx flatte.Effects[State]) {
 	if sess == nil {
 		return
 	}
+	s.keepSessionStart(e, sess, fx)
 	s.keepAgentFiles(e, sess, fx)
 	if sess.Root == "" {
 		sess.Root = s.rootAbs()

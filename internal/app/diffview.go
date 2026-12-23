@@ -6,10 +6,10 @@ import (
 	"image/color"
 	"io/fs"
 	"math"
-	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
@@ -29,8 +29,9 @@ import (
 
 // A diff tab shows a file's changes since a revision — its last commit
 // (HEAD), or where an agent session's branch began — on the left, and the
-// working copy on the right: the editor's buffer when the file is open
-// (unsaved edits included), else the file on disk.
+// working copy on the right: the editor's buffer when it has unsaved edits
+// (the bar says so) or the text the disk has, else the file on disk. A
+// clean buffer behind the disk never hides what is there (diffSource).
 const diffPrefix = "\x00diff:"
 
 // diffContext is how many unchanged lines show around each change.
@@ -103,9 +104,11 @@ type diffView struct {
 	loading     bool
 	err         error
 	base        vcs.Base
+	unsure      string            // why the base may hold the user's changes too ("": it does not; baseline.go)
 	disk        []string          // the last read of the file on disk (nil: deleted)
 	diskEndings workspace.Endings // and how its lines end
 	diskVer     workspace.Version // and its version, for the disk watch
+	diskSeen    workspace.Version // the open buffer's version when that read began (zero: none)
 	diskLook    bool              // a look at the disk is under way
 	gone        bool              // the file is not on disk
 	origin      vcs.Origin
@@ -209,6 +212,7 @@ func (s *State) openDiff(path, rev string, fresh bool, fx flatte.Effects[State])
 // diffLoad is what a diff tab reads off the loop.
 type diffLoad struct {
 	base      vcs.Base
+	unsure    string
 	baseColor *syntax.Colors
 	disk      diffDisk
 	origin    vcs.Origin
@@ -234,6 +238,33 @@ func readDiffDisk(root, path, lang string) (diffDisk, error) {
 	}
 }
 
+// baseReader is the read, off the loop, of path at rev as a diff's left
+// side; unsure is an agent review's (diffView.unsure).
+func (s *State) baseReader(path, rev string) func(context.Context) (base vcs.Base, unsure string, err error) {
+	root, store := s.root, s.localStore()
+	id, fallback, session := sessionOf(rev)
+	var firstTool time.Time
+	if sess := s.agents.sessions[id]; sess != nil {
+		firstTool = sess.FirstTool
+	}
+	return func(ctx context.Context) (base vcs.Base, unsure string, err error) {
+		from, _, pair := revPair(rev)
+		switch {
+		case session:
+			return sessionBase(ctx, store, root, path, id, fallback, firstTool)
+		case rev == diskRev:
+			base, err = diskBase(root, path)
+		case strings.HasPrefix(rev, localRevPrefix):
+			base, err = localBase(store, path, rev)
+		case pair:
+			base, err = vcs.Show(ctx, onDisk(root, path), from)
+		default:
+			base, err = vcs.Show(ctx, onDisk(root, path), rev)
+		}
+		return base, "", err
+	}
+}
+
 func (s *State) loadDiff(path, rev string, fx flatte.Effects[State]) {
 	key := diffKey(path, rev)
 	s.cancelDiffWork(key, fx)
@@ -242,38 +273,23 @@ func (s *State) loadDiff(path, rev string, fx flatte.Effects[State]) {
 		dv.review = old.review // read again, still the session's review
 	}
 	s.diffs[key] = dv
+	dv.diskSeen = s.bufferVersion(path)
 	root := s.root
 	lang, _ := s.languageFor(path)
-	store := s.localStore()
+	readBase := s.baseReader(path, rev)
 	flatte.Latest(fx, "diff.load:"+key,
 		func(ctx context.Context) (diffLoad, error) {
 			var l diffLoad
-			dir, rel := root, path
-			if filepath.IsAbs(path) {
-				dir, rel = filepath.Dir(path), filepath.Base(path)
-			}
-			var base vcs.Base
-			var err error
-			file := filepath.Join(dir, filepath.FromSlash(rel))
-			from, to, pair := revPair(rev)
-			switch {
-			case rev == diskRev:
-				base, err = diskBase(root, path)
-			case strings.HasPrefix(rev, localRevPrefix):
-				base, err = localBase(store, path, rev)
-			case pair:
-				base, err = vcs.Show(ctx, file, from)
-			default:
-				base, err = vcs.Show(ctx, file, rev)
-			}
+			file := onDisk(root, path)
+			base, unsure, err := readBase(ctx)
 			if err == nil && base.New {
-				err = checkRevision(ctx, file, rev)
+				err = checkRevision(ctx, file, gitRev(rev))
 			}
 			if err != nil {
 				return l, err
 			}
-			l.base, l.origin = base, originIn(ctx, root, path)
-			if pair { // the right side is a revision too: what is staged, a commit
+			l.base, l.unsure, l.origin = base, unsure, originIn(ctx, root, path)
+			if _, to, pair := revPair(rev); pair { // the right side is a revision too: what is staged, a commit
 				l.disk, err = revSide(ctx, file, path, lang, to)
 			} else {
 				l.disk, err = readDiffDisk(root, path, lang)
@@ -293,7 +309,7 @@ func (s *State) loadDiff(path, rev string, fx flatte.Effects[State]) {
 				l.disk.colors = colorsFor(path, buffer.New(l.disk.lines), current)
 			}
 			dv.loading, dv.err = false, err
-			dv.base, dv.disk, dv.gone, dv.origin = l.base, l.disk.lines, l.disk.gone, l.origin
+			dv.base, dv.unsure, dv.disk, dv.gone, dv.origin = l.base, l.unsure, l.disk.lines, l.disk.gone, l.origin
 			dv.diskEndings, dv.diskVer = l.disk.endings, l.disk.ver
 			dv.colors = [2]*syntax.Colors{l.baseColor, l.disk.colors}
 			if s.skipGoneDiff(dv, fx) {
@@ -305,37 +321,34 @@ func (s *State) loadDiff(path, rev string, fx flatte.Effects[State]) {
 }
 
 func (s *State) reloadDiffDisk(key string, dv *diffView, lang string, fx flatte.Effects[State]) {
-	root, path, version := s.root, dv.path, dv.opsVersion
+	root, path, version, seen := s.root, dv.path, dv.opsVersion, s.bufferVersion(dv.path)
 	flatte.Go(fx, "diff.disk",
 		func(context.Context) (diffDisk, error) { return readDiffDisk(root, path, lang) },
 		func(s *State, disk diffDisk, err error) {
 			if s.root != root || s.diffs[key] != dv || dv.opsVersion != version {
 				return
 			}
-			if f := s.files[path]; f != nil && f.ready() {
-				return
-			}
 			if current, _ := s.languageFor(path); current != lang {
 				disk.colors = colorsFor(path, buffer.New(disk.lines), current)
 			}
 			dv.disk, dv.gone, dv.err = disk.lines, disk.gone, err
-			dv.colors[1], dv.coloring[1], dv.computed = disk.colors, false, false
-			dv.diskEndings, dv.diskVer = disk.endings, disk.ver
+			dv.colors[1], dv.coloring[1] = disk.colors, false
+			if dv.from == nil {
+				dv.computed = false
+			}
+			dv.diskEndings, dv.diskVer, dv.diskSeen = disk.endings, disk.ver, seen
 			s.refreshDiffs(fx)
 			s.colorizeDiff(fx)
 		})
 }
 
-// checkDiffDisks looks again at the disk side of the diffs whose file no
-// buffer holds (a buffer's file is watched with it), and reads it again
-// when it changed: an agent may still be writing it.
+// checkDiffDisks looks again at the disk side of the diffs, and reads it
+// again when it changed: an agent may still be writing it, whether or not
+// a buffer has the file too.
 func (s *State) checkDiffDisks(fx flatte.Effects[State]) {
 	root := s.root
 	for key, dv := range s.diffs {
 		if _, _, pair := revPair(dv.rev); pair || dv.loading || dv.diskLook || !dv.diskVer.Known() {
-			continue
-		}
-		if f := s.files[dv.path]; f != nil && f.ready() {
 			continue
 		}
 		dv.diskLook = true
@@ -359,27 +372,30 @@ func (s *State) checkDiffDisks(fx flatte.Effects[State]) {
 func (s *State) reloadDiffBases(top string, fx flatte.Effects[State]) {
 	root := s.root
 	for key, dv := range s.diffs {
-		if dv.rev != "HEAD" || dv.loading || !inTree(onDisk(root, dv.path), top) {
+		if gitRev(dv.rev) != "HEAD" || dv.loading || !inTree(onDisk(root, dv.path), top) {
 			continue
 		}
 		path := dv.path
 		lang, _ := s.languageFor(path)
 		type read struct {
 			base   vcs.Base
+			unsure string
 			colors *syntax.Colors
 		}
+		readBase := s.baseReader(path, dv.rev)
 		flatte.Latest(fx, "diff.base:"+key,
 			func(ctx context.Context) (read, error) {
-				base, err := vcs.Show(ctx, onDisk(root, path), "HEAD")
+				base, unsure, err := readBase(ctx)
 				if err != nil {
 					return read{}, err
 				}
-				return read{base, firstColors(path, base.Lines, lang)}, nil
+				return read{base, unsure, firstColors(path, base.Lines, lang)}, nil
 			},
 			func(s *State, r read, err error) {
 				if err != nil || s.root != root || s.diffs[key] != dv || dv.loading {
 					return
 				}
+				dv.unsure = r.unsure
 				if r.base.New == dv.base.New && slices.Equal(r.base.Lines, dv.base.Lines) && sameEndings(r.base.Endings, dv.base.Endings) {
 					return
 				}
@@ -468,14 +484,36 @@ func (s *State) diffSourceOf(dv *diffView) (*openFile, uint64) {
 	if _, _, pair := revPair(dv.rev); pair {
 		return nil, 0
 	}
-	return s.diffSource(dv.path)
+	return s.diffSource(dv)
 }
 
-func (s *State) diffSource(path string) (*openFile, uint64) {
-	if f := s.files[path]; f != nil && f.ready() {
-		return f, f.doc.Version()
+// diffSource is the buffer that is dv's working side: one with unsaved
+// edits, or one that has what the disk has. A clean buffer behind the disk
+// (another program wrote the file, and no tab reloads by itself) is not:
+// the disk is, so a review shows what is really there.
+func (s *State) diffSource(dv *diffView) (*openFile, uint64) {
+	f := s.files[dv.path]
+	if f == nil || !f.ready() {
+		return nil, 0
 	}
-	return nil, 0
+	if dv.rev != diskRev && !f.doc.Dirty() {
+		// The disk's text is newer when the disk watch says so, or when dv
+		// read another text while the buffer already was as it is.
+		behind := f.disk != nil && !f.disk.ver.Same(f.ver)
+		if behind || dv.diskVer.Known() && dv.diskSeen.Same(f.ver) && !dv.diskVer.Same(f.ver) {
+			return nil, 0
+		}
+	}
+	return f, f.doc.Version()
+}
+
+// bufferVersion is the disk version path's open buffer is of (zero: none
+// open).
+func (s *State) bufferVersion(path string) workspace.Version {
+	if f := s.files[path]; f != nil && f.ready() {
+		return f.ver
+	}
+	return workspace.Version{}
 }
 
 // refreshDiffs starts any comparison whose working side changed. A diff

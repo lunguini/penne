@@ -55,6 +55,7 @@ type deps struct {
 	readHead           func(context.Context, string) (vcs.BranchState, error) // a folder's repository's checked-out branch
 	savePath           func(string, string, workspace.Version, workspace.FileTarget) (workspace.Saved, error)
 	moveToTrash        func(string, string) error
+	hasTrash           bool                                     // moveToTrash can be undone (elsewhere it deletes)
 	searchLimit        int                                      // the most hits Find in Files lists
 	scanBudget         int                                      // the entries a scan lists before it leaves folders unread (0: workspace.DefaultBudget)
 	indexLimit         int                                      // the most files the file index lists
@@ -119,6 +120,7 @@ func defaultDeps() deps {
 		readHead:           vcs.Head,
 		savePath:           workspace.SavePath,
 		moveToTrash:        workspace.MoveToTrash,
+		hasTrash:           runtime.GOOS == "darwin",
 		searchLimit:        searchLimit,
 		indexLimit:         maxIndexedFiles,
 		asyncFindLines:     20_000,

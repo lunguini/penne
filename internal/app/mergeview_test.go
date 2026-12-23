@@ -273,3 +273,65 @@ func TestMergeViewExpandsTabsToTheirStops(t *testing.T) {
 		t.Fatalf("a tab is not at its two-cell stop:\n%s", text)
 	}
 }
+
+// Mark Resolved never writes over a file that changed since its conflicts
+// were read: it asks, and reading them again keeps the resolutions made.
+func TestMergeKeepsANewerFile(t *testing.T) {
+	t.Parallel()
+	for _, open := range []bool{false, true} { // open: a clean tab has the file too
+		root := conflictRepo(t, "merge")
+		d := launch(t, root)
+		d.Resize(170, 50)
+		if open {
+			selectPath(t, d, "a.txt")
+			d.Send(key(flatte.KeyEnter))
+			d.Settle()
+		}
+		mv := openConflict(t, d)
+		s := d.State()
+		p := filepath.Join(root, "a.txt")
+		if err := os.WriteFile(p, []byte(strings.Replace(readFile(t, root, "a.txt"), "m2", "m2 newer", 1)), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		s.resolve(mv, choiceOurs)
+		s.resolve(mv, choiceTheirs)
+		clickTarget(t, d, idMergeResolved)
+		waitFor(t, d, "the question", func(s *State) bool { return s.commit.busy == "" && quitAlert(t, d) != nil })
+		if got := readFile(t, root, "a.txt"); mv.resolved || !strings.Contains(got, "m2 newer") || !strings.Contains(got, "<<<<<<<") {
+			t.Fatalf("open %v: written over a newer file: %q", open, got)
+		}
+		d.Answer(flatte.DialogResult{Button: 0})
+		waitFor(t, d, "the conflicts read again", func(s *State) bool { mv = s.shownMerge(); return mv != nil && !mv.loading })
+		if mv.open() != 0 {
+			t.Fatalf("open %v: the resolutions are lost: %v", open, mv.choices)
+		}
+		clickTarget(t, d, idMergeResolved)
+		waitFor(t, d, "a.txt resolved", func(s *State) bool { return mv.resolved && s.commit.busy == "" })
+		if got := readFile(t, root, "a.txt"); got != "head\none ours\nm1\nm2 newer\nm3\nm4\nTWO theirs\ntail\n" {
+			t.Fatalf("open %v: a.txt = %q", open, got)
+		}
+	}
+}
+
+// Lines keep the endings the file has, mixed ones too.
+func TestMergeKeepsMixedEndings(t *testing.T) {
+	t.Parallel()
+	root := conflictRepo(t, "merge")
+	text := readFile(t, root, "a.txt")
+	for _, l := range []string{"one ours\n", "m3\n", "TWO theirs\n", "tail\n"} {
+		text = strings.Replace(text, l, strings.TrimSuffix(l, "\n")+"\r\n", 1)
+	}
+	if err := os.WriteFile(filepath.Join(root, "a.txt"), []byte(text), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	d := launch(t, root)
+	d.Resize(170, 50)
+	mv := openConflict(t, d)
+	d.State().resolve(mv, choiceBoth)
+	d.State().resolve(mv, choiceTheirs)
+	clickTarget(t, d, idMergeResolved)
+	waitFor(t, d, "a.txt resolved", func(s *State) bool { return mv.resolved && s.commit.busy == "" })
+	if got := readFile(t, root, "a.txt"); got != "head\none ours\r\nONE theirs\nm1\nm2\nm3\r\nm4\nTWO theirs\r\ntail\r\n" {
+		t.Fatalf("a.txt = %q", got)
+	}
+}

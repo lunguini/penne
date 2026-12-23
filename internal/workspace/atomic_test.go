@@ -2,6 +2,7 @@ package workspace
 
 import (
 	"errors"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -71,5 +72,26 @@ func onlyFile(t *testing.T, dir, name string) {
 			names = append(names, e.Name())
 		}
 		t.Fatalf("folder holds %v, want only %s", names, name)
+	}
+}
+
+// WriteNew never replaces a file.
+func TestWriteNewLeavesAFileThatIsThere(t *testing.T) {
+	t.Parallel()
+	p := filepath.Join(t.TempDir(), "dir", "run.sh")
+	if err := WriteNew(p, []byte("one"), 0o755, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if fi, err := os.Stat(p); err != nil || runtime.GOOS != "windows" && fi.Mode().Perm() != 0o755 {
+		t.Fatalf("made with %v %v", fi, err)
+	}
+	if err := WriteNew(p, []byte("two"), 0o644, 0o755); !errors.Is(err, fs.ErrExist) {
+		t.Fatalf("err %v", err)
+	}
+	if b, _ := os.ReadFile(p); string(b) != "one" {
+		t.Fatalf("replaced: %q", b)
+	}
+	if left, _ := os.ReadDir(filepath.Dir(p)); len(left) != 1 {
+		t.Fatalf("left %v", left)
 	}
 }

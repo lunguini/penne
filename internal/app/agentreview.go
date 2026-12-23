@@ -2,9 +2,12 @@ package app
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
-	"os"
-	"path/filepath"
+	"fmt"
+	"io/fs"
+	"maps"
 	"slices"
 	"strconv"
 	"strings"
@@ -66,18 +69,21 @@ func (dv *diffView) hunks() []reviewHunk {
 	return out
 }
 
-// hunkKey names h by what it removes and adds, so it is known again
-// after the lines around it move.
+// hunkKey names h by where it is in the base (which stays as the working
+// copy moves), what it removes and what it adds: two changes alike are
+// two keys, and one that changed is another. A short hash, as it is kept
+// with the workspace.
 func (dv *diffView) hunkKey(h reviewHunk) string {
 	as, bs := opLines(dv.ops[h.from:h.to])
-	var b strings.Builder
+	sum := sha256.New()
+	fmt.Fprintf(sum, "%d\n", dv.ops[h.from].A0)
 	for _, i := range as {
-		b.WriteString("-" + dv.base.Lines[i] + "\n")
+		fmt.Fprintf(sum, "-%s\n", dv.base.Lines[i])
 	}
 	for _, j := range bs {
-		b.WriteString("+" + dv.work[j] + "\n")
+		fmt.Fprintf(sum, "+%s\n", dv.work[j])
 	}
-	return b.String()
+	return hex.EncodeToString(sum.Sum(nil)[:16])
 }
 
 // hunkPicked reports h with a line picked.
@@ -132,7 +138,13 @@ func (s *State) reviewBarAt(v paneView, dv *diffView, g bool) layout.Node {
 			accepted++
 		}
 	}
-	text := "Click a change to pick it · " + strconv.Itoa(accepted) + " of " + strconv.Itoa(len(hs)) + " accepted"
+	accepts := strconv.Itoa(accepted) + " of " + strconv.Itoa(len(hs)) + " accepted"
+	text, tip := "Click a change to pick it · "+accepts, ""
+	rejectTip, rejectAllTip := "Take the picked changes back out of the file", "Put the file back as it was before the session"
+	if dv.unsure != "" {
+		text, tip = accepts+" · Some changes may be yours", dv.unsureWhy()
+		rejectTip, rejectAllTip = tip, tip
+	}
 	var buttons []pickButton
 	switch {
 	case len(hs) == 0:
@@ -142,16 +154,21 @@ func (s *State) reviewBarAt(v paneView, dv *diffView, g bool) layout.Node {
 		buttons = append(buttons,
 			pickButton{id: idReviewClear, label: "Clear", tip: "Unpick every change"},
 			pickButton{id: idReviewAccept, label: "Accept", tip: "Mark the picked changes reviewed"},
-			pickButton{id: idReviewReject, label: "Reject", tip: "Take the picked changes back out of the file"},
+			pickButton{id: idReviewReject, label: "Reject", tip: rejectTip, disabled: dv.unsure != ""},
 			pickButton{id: idReviewComment, label: "Comment…", tip: "Type a comment on the picked changes into the session's terminal"},
 		)
-		return pickBar(v, idReviewBar, text, buttons, g) // the file's buttons come back with Clear
+		return pickBar(v, idReviewBar, text, tip, buttons, g) // the file's buttons come back with Clear
 	}
 	buttons = append(buttons,
 		pickButton{id: idReviewAcceptAll, label: "Accept All", tip: "Mark every change to this file reviewed", disabled: len(hs) == 0 || accepted == len(hs)},
-		pickButton{id: idReviewRejectAll, label: "Reject All…", tip: "Put the file back as it was before the session", disabled: len(hs) == 0},
+		pickButton{id: idReviewRejectAll, label: "Reject All…", tip: rejectAllTip, disabled: len(hs) == 0 || dv.unsure != ""},
 	)
-	return pickBar(v, idReviewBar, text, buttons, g)
+	return pickBar(v, idReviewBar, text, tip, buttons, g)
+}
+
+// unsureWhy says why an unsure review rejects nothing.
+func (dv *diffView) unsureWhy() string {
+	return dv.unsure + ": some changes may be yours, so Reject is off"
 }
 
 // reviewBarClick runs a review strip button.
@@ -181,7 +198,45 @@ func (s *State) reviewBarClick(target string, fx flatte.Effects[State]) bool {
 
 // acceptChanges marks the picked changes (all: every change) reviewed.
 func (s *State) acceptChanges(dv *diffView, all bool) {
-	key := dv.review + "\x00" + dv.path
+	acc := s.acceptedOf(dv.review + "\x00" + dv.path)
+	for _, h := range dv.hunks() {
+		if all || dv.hunkPicked(h) {
+			acc[dv.hunkKey(h)] = true
+		}
+	}
+	dv.clearPicks()
+}
+
+// keptReviews are the accepted marks of sessions, to keep with the
+// workspace.
+func (s *State) keptReviews(sessions []agent.Session) map[string][]string {
+	var out map[string][]string
+	for key, marks := range s.agents.accepted {
+		id, _, _ := strings.Cut(key, "\x00")
+		if len(marks) == 0 || !slices.ContainsFunc(sessions, func(k agent.Session) bool { return k.ID == id }) {
+			continue
+		}
+		if out == nil {
+			out = map[string][]string{}
+		}
+		out[key] = slices.Sorted(maps.Keys(marks))
+	}
+	return out
+}
+
+// restoreReviews adds the accepted marks kept with the workspace.
+func (s *State) restoreReviews(kept map[string][]string) {
+	for key, marks := range kept {
+		acc := s.acceptedOf(key)
+		for _, m := range marks {
+			acc[m] = true
+		}
+	}
+}
+
+// acceptedOf is the marks under key (a session, NUL, a diff's path), made
+// when there are none.
+func (s *State) acceptedOf(key string) map[string]bool {
 	if s.agents.accepted == nil {
 		s.agents.accepted = map[string]map[string]bool{}
 	}
@@ -190,12 +245,7 @@ func (s *State) acceptChanges(dv *diffView, all bool) {
 		acc = map[string]bool{}
 		s.agents.accepted[key] = acc
 	}
-	for _, h := range dv.hunks() {
-		if all || dv.hunkPicked(h) {
-			acc[dv.hunkKey(h)] = true
-		}
-	}
-	dv.clearPicks()
+	return acc
 }
 
 // forgetAcceptedOf drops the accepted marks of sessions no longer known,
@@ -211,9 +261,13 @@ func (s *State) forgetAcceptedOf(session string) {
 
 // confirmRejectAll asks before putting the whole file back.
 func (s *State) confirmRejectAll(dv *diffView, fx flatte.Effects[State]) {
-	msg := "Every change the session made to it is taken out of the working copy."
+	if dv.unsure != "" {
+		s.notice = dv.unsureWhy()
+		return
+	}
+	msg := "It goes back to how it was before the session changed it; edits you made to it since go too. Local History keeps the text it has now."
 	if dv.base.New {
-		msg = "The session made it: the file is deleted."
+		msg = "The session made it: the file is deleted. Local History keeps its text."
 	}
 	flatte.Alert(fx, "review.rejectAll", flatte.AlertDialog{
 		Title:   "Reject every change to " + baseName(dv.path) + "?",
@@ -232,6 +286,10 @@ func (s *State) rejectChanges(dv *diffView, all bool, fx flatte.Effects[State]) 
 	if !all && dv.pickCount() == 0 {
 		return
 	}
+	if dv.unsure != "" { // never take out what may be the user's
+		s.notice = dv.unsureWhy()
+		return
+	}
 	lines := dv.base.Lines
 	if !all {
 		lines = dv.unpicked()
@@ -245,11 +303,16 @@ var errChangedSinceDiff = errors.New("it changed on disk since the diff was read
 
 // writeReviewed makes dv's working copy lines: an open buffer as one
 // undo step (saved when it had no unsaved edits), else the file on disk
-// (remove: deleted; gone: written anew). The diff follows by itself.
+// (remove: moved to the Trash; gone: written anew, as git has its
+// permissions). What it replaces is kept in the local history, and a file
+// that changed since the diff was read stays. The diff follows by itself.
 func (s *State) writeReviewed(dv *diffView, lines []string, remove bool, fx flatte.Effects[State]) {
 	if f := dv.from; !remove {
 		clean, changed := f != nil && !f.doc.Dirty(), false
-		if s.setWorkBuffer(dv, lines, func(*openFile, buffer.Text) { changed = true }, fx) {
+		if s.setWorkBuffer(dv, lines, func(f *openFile, was buffer.Text) {
+			changed = true
+			s.keepText(f.path, was, f.newFinal, keptReject, fx)
+		}, fx) {
 			if changed && clean {
 				s.saveFile(f, fx)
 			}
@@ -257,20 +320,38 @@ func (s *State) writeReviewed(dv *diffView, lines []string, remove bool, fx flat
 		}
 	}
 	disk, work, gone, endings := onDisk(s.root, dv.path), dv.work, dv.gone, dv.base.Endings
-	savePath, key, keep := s.deps.savePath, diffKey(dv.path, dv.rev), s.keepBefore("Before Reject")
+	savePath, key, keep := s.deps.savePath, diffKey(dv.path, dv.rev), s.keepBefore(keptReject)
+	store, root, moveToTrash, rev := s.localStore(), s.root, s.deps.moveToTrash, gitRev(dv.rev)
 	flatte.Go(fx, "review.write:"+key,
-		func(context.Context) (struct{}, error) {
+		func(ctx context.Context) (struct{}, error) {
 			switch {
 			case remove:
-				if f, err := workspace.ReadPath(disk); err == nil && keep != nil {
-					keep(disk, buffer.NewFile(f.Lines, f.CRLF, f.FinalNewline, f.AlternateEndings))
-				}
-				return struct{}{}, os.Remove(disk)
+				return withFileSystemLock(func() (struct{}, error) {
+					f, err := workspace.ReadPath(disk)
+					if err == nil && !slices.Equal(f.Lines, work) {
+						err = errChangedSinceDiff
+					}
+					if err != nil {
+						return struct{}{}, err
+					}
+					return struct{}{}, trashKept(store, root, disk, moveToTrash)
+				})
 			case gone:
-				if err := os.MkdirAll(filepath.Dir(disk), 0o755); err != nil {
+				mode, err := vcs.ModeAt(ctx, disk, rev)
+				if err != nil {
 					return struct{}{}, err
 				}
-				return struct{}{}, os.WriteFile(disk, vcs.JoinLines(lines, endings.CRLF, endings.FinalNewline), 0o644)
+				text := buffer.NewFile(lines, endings.CRLF, endings.FinalNewline, nil)
+				if slices.Equal(lines, dv.base.Lines) {
+					text = buffer.NewFile(lines, endings.CRLF, endings.FinalNewline, endings.AlternateEndings)
+				}
+				return withFileSystemLock(func() (struct{}, error) {
+					err := workspace.WriteNew(disk, []byte(text.FileString()), mode, 0o755)
+					if errors.Is(err, fs.ErrExist) {
+						err = errors.New("a file is there again: look again")
+					}
+					return struct{}{}, err
+				})
 			}
 			_, err := editOnDisk([]diskEdit{setWorkDisk(disk, work, lines)}, savePath, keep)
 			return struct{}{}, err
@@ -356,44 +437,91 @@ func (s *State) cleanupOffer(cl *changeList) bool {
 	return sess == nil || sess.State == agent.Done
 }
 
-// confirmCleanup asks before removing a finished session's worktree; git
-// refuses while it has uncommitted changes, and the branch stays.
+// confirmCleanup asks before removing a finished session's worktree,
+// naming what would be lost with it (vcs.WorktreeLosses, read off the
+// loop); git refuses while it has uncommitted changes, and the branch
+// stays.
 func (s *State) confirmCleanup(cl *changeList, fx flatte.Effects[State]) {
-	what := "Its branch"
-	if cl.set.Branch != "" {
-		what = "Its branch " + cl.set.Branch
-	}
-	flatte.Alert(fx, "changes.cleanup", flatte.AlertDialog{
-		Title:   "Remove the worktree " + s.tildePath(cl.set.Top) + "?",
-		Message: "The folder is deleted. " + what + " and its commits stay. Nothing is removed while it has uncommitted changes.",
-		Buttons: []string{"Remove Worktree", "Cancel"},
-	}, func(s *State, button int, err error) {
-		if err == nil && button == 0 {
-			s.cleanupWorktree(cl, fx)
-		}
-	})
+	top := cl.set.Top
+	flatte.Latest(fx, "changes.losses",
+		func(ctx context.Context) (vcs.Losses, error) { return vcs.WorktreeLosses(ctx, top) },
+		func(s *State, l vcs.Losses, err error) {
+			if s.changes[cl.key()] != cl {
+				return // its list closed meanwhile
+			}
+			if err != nil {
+				s.cleanupFailed(top, err)
+				return
+			}
+			flatte.Alert(fx, "changes.cleanup", flatte.AlertDialog{
+				Title:   "Remove the worktree " + s.tildePath(top) + "?",
+				Message: cleanupMessage(cl.set.Branch, l),
+				Buttons: []string{"Remove Worktree", "Cancel"},
+			}, func(s *State, button int, err error) {
+				if err == nil && button == 0 {
+					s.cleanupWorktree(cl, l, fx)
+				}
+			})
+		})
 }
 
-// cleanupWorktree removes cl's worktree off the loop, then closes its list.
-func (s *State) cleanupWorktree(cl *changeList, fx flatte.Effects[State]) {
+// maxNamed is how many files or commits an alert names.
+const maxNamed = 8
+
+// cleanupMessage says what goes and what stays with a worktree on branch
+// ("": a detached HEAD).
+func cleanupMessage(branch string, l vcs.Losses) string {
+	msg := "The folder is deleted."
+	if branch != "" {
+		msg += " Its branch " + branch + " and the commits on it stay."
+	}
+	named := func(what string, names []string) {
+		if len(names) == 0 {
+			return
+		}
+		more := ""
+		if n := len(names) - maxNamed; n > 0 {
+			names, more = names[:maxNamed], "\nand "+strconv.Itoa(n)+" more"
+		}
+		msg += "\n\n" + what + ":\n" + strings.Join(names, "\n") + more
+	}
+	named("Lost for good, as git ignores them", l.Ignored)
+	named("Lost for good, as no branch has them", l.Commits)
+	return msg
+}
+
+// cleanupFailed says why the worktree at top stays.
+func (s *State) cleanupFailed(top string, err error) {
+	switch {
+	case errors.Is(err, vcs.ErrUncommitted):
+		s.notice = s.tildePath(top) + " has uncommitted changes: commit or discard them first (nothing was removed)"
+	case errors.Is(err, vcs.ErrLosses):
+		s.notice = s.tildePath(top) + " changed meanwhile: look again (nothing was removed)"
+	default:
+		s.notice = "Could not remove the worktree: " + err.Error()
+	}
+}
+
+// cleanupWorktree removes cl's worktree off the loop, losing no more than
+// the user was told (known), then closes its list.
+func (s *State) cleanupWorktree(cl *changeList, known vcs.Losses, fx flatte.Effects[State]) {
 	top, branch, tab := cl.set.Top, cl.set.Branch, changesTab(cl.key())
 	flatte.Go(fx, "changes.cleanup",
-		func(ctx context.Context) (struct{}, error) { return struct{}{}, vcs.RemoveWorktree(ctx, top) },
+		func(ctx context.Context) (struct{}, error) {
+			return struct{}{}, vcs.RemoveWorktree(ctx, top, known)
+		},
 		func(s *State, _ struct{}, err error) {
-			switch {
-			case errors.Is(err, vcs.ErrUncommitted):
-				s.notice = s.tildePath(top) + " has uncommitted changes: commit or discard them first (nothing was removed)"
-			case err != nil:
-				s.notice = "Could not remove the worktree: " + err.Error()
-			default:
-				s.notice = "Removed the worktree " + s.tildePath(top)
-				s.forgetAcceptedOf(cl.agent)
-				if branch != "" {
-					s.notice += "; branch " + branch + " kept"
-				}
-				if i := s.tabIndex(tab); i >= 0 {
-					s.requestCloseTab(i, fx)
-				}
+			if err != nil {
+				s.cleanupFailed(top, err)
+				return
+			}
+			s.notice = "Removed the worktree " + s.tildePath(top)
+			s.forgetAcceptedOf(cl.agent)
+			if branch != "" {
+				s.notice += "; branch " + branch + " kept"
+			}
+			if i := s.tabIndex(tab); i >= 0 {
+				s.requestCloseTab(i, fx)
 			}
 		})
 }

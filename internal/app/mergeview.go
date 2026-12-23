@@ -66,7 +66,9 @@ type mergeView struct {
 	loading  bool
 	err      error
 	segs     []merge.Segment
-	whole    bool // the markers parsed (false: a half-edited conflict; nothing to choose)
+	ver      workspace.Version    // the file the segments were read from (zero: unsaved edits)
+	target   workspace.FileTarget // and where its path led
+	whole    bool                 // the markers parsed (false: a half-edited conflict; nothing to choose)
 	choices  map[int]mergeChoice
 	edited   map[int][]string
 	sel      int // the selected conflict's segment
@@ -136,6 +138,48 @@ func (mv *mergeView) result() []string {
 	return out
 }
 
+// endings are which lines of the result end otherwise than the file's
+// first (alternate says it of the file's lines, as the segments were read
+// from them): a line taken from the file keeps its ending, one typed by
+// hand ends as the line before it. nil when none does.
+func (mv *mergeView) endings(alternate []bool) []bool {
+	if !slices.Contains(alternate, true) {
+		return nil
+	}
+	var out []bool
+	at, last := 0, false // the segment's first line in the file; the last ending given
+	take := func(from, n int) {
+		for k := from; k < from+n; k++ {
+			last = k < len(alternate) && alternate[k]
+			out = append(out, last)
+		}
+	}
+	for i, sg := range mv.segs {
+		size := len(sg.Markers())
+		ours := at + 1
+		theirs := at + size - 1 - len(sg.Theirs)
+		switch choice := mv.choices[i]; {
+		case !sg.Conflict, choice == choiceOpen:
+			take(at, size)
+		case choice == choiceOurs:
+			take(ours, len(sg.Ours))
+		case choice == choiceTheirs:
+			take(theirs, len(sg.Theirs))
+		case choice == choiceBoth:
+			take(ours, len(sg.Ours))
+			take(theirs, len(sg.Theirs))
+		case choice == choiceIgnore:
+			take(ours+len(sg.Ours)+1, len(sg.Base))
+		default:
+			for range mv.lines(i) {
+				out = append(out, last)
+			}
+		}
+		at += size
+	}
+	return out
+}
+
 // openMerge shows path's merge view, reading its conflicts afresh unless
 // they are being resolved there already.
 func (s *State) openMerge(path string, fx flatte.Effects[State]) {
@@ -149,10 +193,12 @@ func (s *State) openMerge(path string, fx flatte.Effects[State]) {
 	s.focus.Select(int(PaneEditor))
 }
 
-// loadMerge reads path's conflicts: from its buffer when one has it, else
-// from the disk off the loop.
+// loadMerge reads path's conflicts: from its buffer when it has unsaved
+// edits, else from the disk off the loop (a clean buffer may be behind
+// it). Read again, a conflict that is the same keeps its resolution.
 func (s *State) loadMerge(path string, fx flatte.Effects[State]) {
 	mv := &mergeView{path: path, loading: true, choices: map[int]mergeChoice{}, edited: map[int][]string{}}
+	old := s.merges[path]
 	s.merges[path] = mv
 	land := func(mv *mergeView, lines []string) {
 		mv.loading = false
@@ -160,8 +206,11 @@ func (s *State) loadMerge(path string, fx flatte.Effects[State]) {
 		if c := mv.conflicts(); len(c) > 0 {
 			mv.sel = c[0]
 		}
+		if old != nil && !old.resolved {
+			mv.keepChoices(old)
+		}
 	}
-	if f := s.files[path]; f.ready() {
+	if f := s.files[path]; f.ready() && f.doc.Dirty() {
 		land(mv, f.doc.Text().LinesRange(nil, 0, f.doc.Lines()))
 		return
 	}
@@ -176,8 +225,32 @@ func (s *State) loadMerge(path string, fx flatte.Effects[State]) {
 				mv.loading, mv.err = false, err
 				return
 			}
+			mv.ver, mv.target = f.Version, f.Target
 			land(mv, f.Lines)
 		})
+}
+
+// keepChoices takes old's resolutions of the conflicts mv still has, in
+// their order.
+func (mv *mergeView) keepChoices(old *mergeView) {
+	was := old.conflicts()
+	for _, i := range mv.conflicts() {
+		at := slices.IndexFunc(was, func(j int) bool { return slices.Equal(old.segs[j].Markers(), mv.segs[i].Markers()) })
+		if at < 0 {
+			continue
+		}
+		j := was[at]
+		was = was[at+1:]
+		if c := old.choices[j]; c != choiceOpen {
+			mv.choices[i] = c
+			if c == choiceEdited {
+				mv.edited[i] = old.edited[j]
+			}
+		}
+	}
+	if mv.open() > 0 && mv.choices[mv.sel] != choiceOpen {
+		mv.sel = mv.conflicts()[slices.IndexFunc(mv.conflicts(), func(i int) bool { return mv.choices[i] == choiceOpen })]
+	}
 }
 
 // dropMerge forgets a merge view whose tab closed.
@@ -273,15 +346,24 @@ func (s *State) markResolved(mv *mergeView, fx flatte.Effects[State]) {
 }
 
 // writeResolved writes the result to the file (a clean tab takes it from
-// the disk) and stages it.
+// the disk) and stages it. A file changed since its conflicts were read
+// keeps its newer text: it asks to read them again.
 func (s *State) writeResolved(mv *mergeView, fx flatte.Effects[State]) {
 	lines := mv.result()
 	disk := onDisk(s.root, mv.path)
 	savePath, keep := s.deps.savePath, s.keepBefore("Before Resolve Conflicts")
+	stale := false
 	s.commitRunAt(s.commitTop(), "Resolving "+baseName(mv.path)+"…", func(ctx context.Context, top string) error {
-		_, err := editOnDisk([]diskEdit{{disk: disk, change: func(was buffer.Text) (buffer.Text, error) {
-			return buffer.NewFile(lines, was.CRLF(), was.Final(), nil), nil
-		}}}, savePath, keep)
+		_, err := editOnDisk([]diskEdit{{
+			disk: disk, expected: true, expectedVersion: mv.ver, expectedTarget: mv.target,
+			change: func(was buffer.Text) (buffer.Text, error) {
+				return buffer.NewFile(lines, was.CRLF(), was.Final(), mv.endings(was.AlternateEndings())), nil
+			},
+		}}, savePath, keep)
+		if errors.Is(err, workspace.ErrChangedOnDisk) || errors.Is(err, workspace.ErrMoved) {
+			stale = true
+			return nil
+		}
 		if err != nil {
 			return err
 		}
@@ -291,12 +373,32 @@ func (s *State) writeResolved(mv *mergeView, fx flatte.Effects[State]) {
 		}
 		return vcs.Stage(ctx, top, rel)
 	}, func(s *State, fx flatte.Effects[State]) {
+		if stale {
+			s.confirmReadMerge(mv, fx)
+			return
+		}
 		mv.resolved = true
 		if f := s.files[mv.path]; f != nil {
 			s.checkDisk([]*openFile{f}, fx)
 		}
 		s.notice = "Resolved " + baseName(mv.path)
 	}, fx)
+}
+
+// confirmReadMerge asks to read the conflicts again: the file changed
+// since, so nothing was written over it.
+func (s *State) confirmReadMerge(mv *mergeView, fx flatte.Effects[State]) {
+	s.notice = baseName(mv.path) + " changed since its conflicts were read: nothing was written"
+	flatte.Alert(fx, "merge.stale", flatte.AlertDialog{
+		Title:   baseName(mv.path) + " changed since its conflicts were read",
+		Message: "Nothing was written. Read it again: conflicts that are still the same keep their resolution.",
+		Buttons: []string{"Read Again", "Cancel"},
+	}, func(s *State, button int, err error) {
+		if err == nil && button == 0 && s.merges[mv.path] == mv {
+			s.notice = ""
+			s.loadMerge(mv.path, fx)
+		}
+	})
 }
 
 // mergeRow is one row of the three columns: a line of segment seg (k-th

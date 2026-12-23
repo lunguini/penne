@@ -1,6 +1,7 @@
 package app
 
 import (
+	"errors"
 	"os/exec"
 	"slices"
 	"strconv"
@@ -370,4 +371,45 @@ func TestCommitListSpaceWhileTypingAName(t *testing.T) {
 	d.Send(key(flatte.KeyUp))
 	d.Send(char(' '))
 	waitFor(t, d, "the file staged", inArea(vcs.Staged, "go other file.txt"))
+}
+
+// Discard and Delete File leave a way back: a text file's in the local
+// history, any other in the Trash, and a deleted one in both. With no copy
+// to be had, nothing is discarded.
+func TestCommitRowMenuDiscardKeepsACopy(t *testing.T) {
+	t.Parallel()
+	bin := "\x00\x01mine"
+	root := commitRepo(t, map[string]string{"a.txt": "one\n", "b.bin": "\x00", "c.bin": "\x00"},
+		map[string]string{"a.txt": "one\nmine\n", "b.bin": bin, "c.bin": bin, "n.txt": "untracked\n"})
+	bucket := t.TempDir()
+	d := launch(t, root, stateAt(t.TempDir()), trashTo(bucket))
+	d.Resize(160, 60)
+	openCommitPane(t, d)
+	s := d.State()
+	discard := func(area vcs.Area, path string) {
+		t.Helper()
+		d.Frame()
+		id := commitRowPrefix + strconv.Itoa(commitRowIndex(s, area, path))
+		r := frameLayout(d).Rects[id]
+		choose(t, d, id, r.X+2, r.Y, actCommitDiscard+actSep+strconv.Itoa(int(area))+":"+path)
+		d.Answer(flatte.DialogResult{Button: 0})
+		waitFor(t, d, path+" done", func(s *State) bool { return s.commit.busy == "" })
+	}
+	discard(vcs.Unstaged, "a.txt")
+	if got := readFile(t, root, "a.txt"); got != "one\n" || kept(t, s, "a.txt")[0] != keptDiscard || versionText(t, s, "a.txt", 0) != "one\nmine\n" {
+		t.Fatalf("a.txt = %q, kept %v", got, kept(t, s, "a.txt"))
+	}
+	discard(vcs.Unstaged, "b.bin")
+	if readFile(t, root, "b.bin") != "\x00" || readFile(t, bucket, "b.bin") != bin {
+		t.Fatal("a binary file's changes are not in the Trash")
+	}
+	discard(vcs.Untracked, "n.txt")
+	if readFile(t, bucket, "n.txt") != "untracked\n" || versionText(t, s, "n.txt", 0) != "untracked\n" {
+		t.Fatal("a deleted untracked file cannot be brought back")
+	}
+	s.deps.moveToTrash = func(string, string) error { return errors.New("no trash") }
+	discard(vcs.Unstaged, "c.bin")
+	if readFile(t, root, "c.bin") != bin || !strings.Contains(s.commit.err, "nothing was discarded") {
+		t.Fatalf("discarded with no copy kept: %q", s.commit.err)
+	}
 }

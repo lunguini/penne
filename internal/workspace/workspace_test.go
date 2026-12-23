@@ -519,3 +519,37 @@ func TestVersions(t *testing.T) {
 		t.Error("the zero version is known")
 	}
 }
+
+// A write that lands while a save writes its content beside the file is
+// kept: the save looks again right before the rename and refuses.
+func TestSavePathKeepsAWriteDuringTheSave(t *testing.T) {
+	t.Parallel()
+	for _, known := range []bool{true, false} {
+		p := filepath.Join(t.TempDir(), "a.txt")
+		if err := os.WriteFile(p, []byte("base\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		f, err := ReadPath(p)
+		if err != nil {
+			t.Fatal(err)
+		}
+		was := f.Version
+		if !known {
+			was = Version{}
+		}
+		saved, err := savePath(p, "mine\n", was, f.Target, func() {
+			if err := os.WriteFile(p, []byte("agent\n"), 0o644); err != nil {
+				t.Error(err)
+			}
+		})
+		if !errors.Is(err, ErrChangedOnDisk) {
+			t.Fatalf("known %v: the save went over a newer write: %v", known, err)
+		}
+		if b, _ := os.ReadFile(p); string(b) != "agent\n" {
+			t.Fatalf("known %v: the file has %q", known, b)
+		}
+		if now, err := Current(p, Version{}); err != nil || !saved.Version.Same(now) {
+			t.Fatalf("known %v: the save does not say which version is there (%v)", known, err)
+		}
+	}
+}
