@@ -170,7 +170,7 @@ func (s *State) goToStop(cl *changeList, stops []reviewStop, start int, whole bo
 				s.showReviewHunk(dv, st.index)
 				return
 			}
-			s.openChange(cl, st.row, fx)
+			s.openChangeTab(cl, st.row, false, fx) // a preview: a walk leaves no tab behind for every file
 			if dv := s.diffs[diffKey(path, cl.reviewRev())]; dv != nil {
 				dv.next = &st.key
 				s.landReview(dv, fx)
