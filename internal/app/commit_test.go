@@ -332,7 +332,7 @@ func TestCommitRowMenuDiscards(t *testing.T) {
 }
 
 // While a name is being typed in the list, Space is part of it: it stages
-// nothing, and no plain Space ever pops a stash; Enter does.
+// nothing. No key pops a stash: its button and menu do.
 func TestCommitListSpaceWhileTypingAName(t *testing.T) {
 	t.Parallel()
 	c := &tapClock{now: time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)}
@@ -360,9 +360,8 @@ func TestCommitListSpaceWhileTypingAName(t *testing.T) {
 		t.Fatalf("Space on a stash: %q", s.commit.busy)
 	}
 	d.Send(key(flatte.KeyEnter))
-	waitFor(t, d, "the pop", func(s *State) bool { return s.commit.busy == "" && len(s.commit.stashes) == 0 })
-	if got := readFile(t, root, "a.txt"); got != "two\n" {
-		t.Fatalf("a.txt after Enter popped the stash: %q", got)
+	if s.commit.busy != "" || len(s.commit.stashes) != 1 {
+		t.Fatalf("Enter on a stash: busy %q, stashes %d", s.commit.busy, len(s.commit.stashes))
 	}
 
 	// The name over (a pause, or another key), Space stages again.
