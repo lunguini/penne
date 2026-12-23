@@ -2,8 +2,12 @@ package app
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
+	"fmt"
 	"io/fs"
+	"maps"
 	"slices"
 	"strconv"
 	"strings"
@@ -65,18 +69,21 @@ func (dv *diffView) hunks() []reviewHunk {
 	return out
 }
 
-// hunkKey names h by what it removes and adds, so it is known again
-// after the lines around it move.
+// hunkKey names h by where it is in the base (which stays as the working
+// copy moves), what it removes and what it adds: two changes alike are
+// two keys, and one that changed is another. A short hash, as it is kept
+// with the workspace.
 func (dv *diffView) hunkKey(h reviewHunk) string {
 	as, bs := opLines(dv.ops[h.from:h.to])
-	var b strings.Builder
+	sum := sha256.New()
+	fmt.Fprintf(sum, "%d\n", dv.ops[h.from].A0)
 	for _, i := range as {
-		b.WriteString("-" + dv.base.Lines[i] + "\n")
+		fmt.Fprintf(sum, "-%s\n", dv.base.Lines[i])
 	}
 	for _, j := range bs {
-		b.WriteString("+" + dv.work[j] + "\n")
+		fmt.Fprintf(sum, "+%s\n", dv.work[j])
 	}
-	return b.String()
+	return hex.EncodeToString(sum.Sum(nil)[:16])
 }
 
 // hunkPicked reports h with a line picked.
@@ -191,7 +198,45 @@ func (s *State) reviewBarClick(target string, fx flatte.Effects[State]) bool {
 
 // acceptChanges marks the picked changes (all: every change) reviewed.
 func (s *State) acceptChanges(dv *diffView, all bool) {
-	key := dv.review + "\x00" + dv.path
+	acc := s.acceptedOf(dv.review + "\x00" + dv.path)
+	for _, h := range dv.hunks() {
+		if all || dv.hunkPicked(h) {
+			acc[dv.hunkKey(h)] = true
+		}
+	}
+	dv.clearPicks()
+}
+
+// keptReviews are the accepted marks of sessions, to keep with the
+// workspace.
+func (s *State) keptReviews(sessions []agent.Session) map[string][]string {
+	var out map[string][]string
+	for key, marks := range s.agents.accepted {
+		id, _, _ := strings.Cut(key, "\x00")
+		if len(marks) == 0 || !slices.ContainsFunc(sessions, func(k agent.Session) bool { return k.ID == id }) {
+			continue
+		}
+		if out == nil {
+			out = map[string][]string{}
+		}
+		out[key] = slices.Sorted(maps.Keys(marks))
+	}
+	return out
+}
+
+// restoreReviews adds the accepted marks kept with the workspace.
+func (s *State) restoreReviews(kept map[string][]string) {
+	for key, marks := range kept {
+		acc := s.acceptedOf(key)
+		for _, m := range marks {
+			acc[m] = true
+		}
+	}
+}
+
+// acceptedOf is the marks under key (a session, NUL, a diff's path), made
+// when there are none.
+func (s *State) acceptedOf(key string) map[string]bool {
 	if s.agents.accepted == nil {
 		s.agents.accepted = map[string]map[string]bool{}
 	}
@@ -200,12 +245,7 @@ func (s *State) acceptChanges(dv *diffView, all bool) {
 		acc = map[string]bool{}
 		s.agents.accepted[key] = acc
 	}
-	for _, h := range dv.hunks() {
-		if all || dv.hunkPicked(h) {
-			acc[dv.hunkKey(h)] = true
-		}
-	}
-	dv.clearPicks()
+	return acc
 }
 
 // forgetAcceptedOf drops the accepted marks of sessions no longer known,

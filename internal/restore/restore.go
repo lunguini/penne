@@ -86,6 +86,9 @@ type Workspace struct {
 
 	Bookmarks []Bookmark      `json:"bookmarks,omitempty"`
 	Sessions  []agent.Session `json:"sessions,omitempty"` // agent sessions seen here
+	// Reviewed is the changes accepted in each session's review of a file
+	// (the session's ID, NUL, the file's path), by key, sorted.
+	Reviewed map[string][]string `json:"reviewed,omitempty"`
 }
 
 // Bookmark is a workspace line and its optional mnemonic. Paths are

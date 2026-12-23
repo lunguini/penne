@@ -199,7 +199,8 @@ func TestReviewUnsureRejectsNothing(t *testing.T) {
 	}
 }
 
-// The baseline outlives Penne: a later launch reviews against it.
+// The baseline and the accepted marks outlive Penne: a later launch
+// reviews against the one with the other.
 func TestReviewBaselineAfterARelaunch(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
@@ -208,11 +209,16 @@ func TestReviewBaselineAfterARelaunch(t *testing.T) {
 	a := follow(t, root, stateAt(dir))
 	a.start()
 	a.edit("a.txt", mine+"agent\n")
+	openReview(t, a.d, a.root)
+	clickText(t, a.d, "Accept All", 0, 0, flatte.MouseLeft, 1)
 	a.d.Send(flatte.QuitRequest{})
 	d := launch(t, a.root, stateAt(dir))
 	d.Resize(170, 50)
 	waitFor(t, d, "the session kept", func(s *State) bool { return s.agents.sessions["a"] != nil })
 	if dv := openReview(t, d, a.root); dv.unsure != "" || dv.added != 1 || dv.removed != 0 {
 		t.Fatalf("unsure %q, −%d +%d", dv.unsure, dv.removed, dv.added)
+	}
+	if text := frameText(d.Frame()); !strings.Contains(text, "1 of 1 accepted") {
+		t.Fatalf("the accepted mark is lost:\n%s", text)
 	}
 }

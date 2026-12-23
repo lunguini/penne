@@ -8,6 +8,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -16,6 +17,7 @@ import (
 	"github.com/lunguini/flatte/flatest"
 
 	"github.com/lunguini/penne/internal/agent"
+	"github.com/lunguini/penne/internal/diff"
 	"github.com/lunguini/penne/internal/vcs"
 )
 
@@ -362,5 +364,36 @@ func TestReviewRejectsADeletion(t *testing.T) {
 		if err != nil || readFile(t, root, "run.sh") != reviewBefore || runtime.GOOS != "windows" && fi.Mode().Perm() != 0o755 {
 			t.Fatalf("run.sh = %q, %v %v", readFile(t, root, "run.sh"), fi, err)
 		}
+	}
+}
+
+// Accepting one of two changes alike accepts that one, wherever lines
+// around it move.
+func TestReviewAcceptedIsPerChange(t *testing.T) {
+	t.Parallel()
+	before := []string{"a", "x", "b", "c", "x", "d"}
+	view := func(work ...string) *diffView {
+		return &diffView{path: "a", review: "a", computed: true, base: vcs.Base{Lines: before}, work: work, ops: diff.Lines(before, work)}
+	}
+	s := &State{}
+	dv := view("a", "y", "b", "c", "y", "d")
+	hs := dv.hunks()
+	_, bs := opLines(dv.ops[hs[1].from:hs[1].to])
+	dv.pickB = map[int]bool{bs[0]: true}
+	s.acceptChanges(dv, false)
+	accepted := func(dv *diffView) (out []bool) {
+		for _, h := range dv.hunks() {
+			out = append(out, s.reviewAccepted(dv)[dv.hunkKey(h)])
+		}
+		return out
+	}
+	if got := accepted(dv); !slices.Equal(got, []bool{false, true}) {
+		t.Fatalf("accepted %v", got)
+	}
+	if got := accepted(view("new", "a", "y", "b", "c", "y", "d")); !slices.Equal(got, []bool{false, false, true}) {
+		t.Fatalf("after a line above: accepted %v", got)
+	}
+	if got := accepted(view("a", "y", "b", "c", "y", "more", "d")); !slices.Equal(got, []bool{false, false}) {
+		t.Fatalf("a change that changed: accepted %v", got)
 	}
 }
