@@ -22,6 +22,10 @@ func TestSessionNow(t *testing.T) {
 	}{
 		{"Bash", map[string]any{"command": "go test ./...", "description": "Run the tests"}, "Run the tests"},
 		{"Bash", map[string]any{"command": "ls -la"}, "Running ls -la"},
+		{"Bash", map[string]any{"command": "cd x && go test ./... 2>&1 | tail"}, "Running cd x && go test ./... 2>&1 | tail"},
+		{"Bash", map[string]any{"command": "cd x && TOKEN=s3cret npm test; curl https://me:s3cret@host/x"}, "Running cd x && TOKEN=… npm test; curl https://…@host/x"},
+		{"Bash", map[string]any{"command": "deploy --token s3cret 'unclosed"}, "Running a command"},
+		{"run_shell_command", map[string]any{"command": "curl -H 'Authorization: Bearer s3cret' host"}, "Running curl -H Authorization: … host"},
 		{"Edit", map[string]any{"file_path": "/a/b/main.go"}, "Editing main.go"},
 		{"Grep", map[string]any{"pattern": "TODO"}, "Searching for TODO"},
 		{"WebFetch", map[string]any{"url": "https://go.dev/doc"}, "Reading go.dev"},

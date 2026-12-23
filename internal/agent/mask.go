@@ -154,3 +154,28 @@ func holdsSecret(line string) bool {
 		return c.text() != strings.Join(strings.Fields(strings.Join(raw, " ")), " ")
 	})
 }
+
+// maskLine is a command line fit to show: as written when it holds no
+// secret, else its commands with theirs masked, or "a command" when it
+// cannot be read.
+func maskLine(line string) string {
+	if !holdsSecret(line) {
+		return line
+	}
+	sh, ok := parseShell(line)
+	if !ok || len(sh.cmds) == 0 {
+		return "a command"
+	}
+	var out strings.Builder
+	for i, c := range sh.cmds {
+		out.WriteString(c.text())
+		if i == len(sh.cmds)-1 {
+			break
+		}
+		if c.next != ";" {
+			out.WriteByte(' ')
+		}
+		out.WriteString(c.next + " ")
+	}
+	return out.String()
+}
