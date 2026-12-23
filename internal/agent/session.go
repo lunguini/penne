@@ -66,6 +66,12 @@ type Session struct {
 	// FirstTool is when it first used a tool: until then it changed nothing.
 	FirstTool time.Time `json:"firstTool,omitzero"`
 
+	Asks    []Ask   `json:"asks,omitempty"`    // what the user asked, in full: the one that says what it is for, then the latest
+	AsksCut bool    `json:"asksCut,omitempty"` // there were more in between
+	Answer  Answer  `json:"answer,omitzero"`   // the agent's last final message
+	Checks  []Check `json:"checks,omitempty"`  // the tests, linters and builds it ran, the latest run of each, oldest first
+	Whole   bool    `json:"whole,omitempty"`   // its hooks reported all of its life, from its start
+
 	Label    string `json:"label,omitempty"`  // Claude Code's name for it
 	Worked   bool   `json:"worked,omitempty"` // it was seen working
 	Reported bool   `json:"-"`                // its hooks report, this run
@@ -79,6 +85,9 @@ type Session struct {
 	launches  []launch   // subagents being started
 	turnOver  bool       // its own turn is done (subagents may still run)
 	subAsks   bool       // the permission it waits for is a subagent's
+
+	edited  time.Time            // when a tool last changed a file, this run
+	started map[string]time.Time // checks started and not yet reported on, by tool call
 }
 
 // Place is a git working tree a session works in.
@@ -111,11 +120,12 @@ func (s *Session) Detailed() bool {
 
 // ask takes a prompt: the last one, and the goal until a prompt says
 // enough to be one ("hi" or "/model" gives way to the next).
-func (s *Session) ask(prompt string) {
+func (s *Session) ask(prompt string, at time.Time) {
 	if strings.HasPrefix(strings.TrimSpace(prompt), "<task-notification") {
 		return // a background task reporting back, not the user
 	}
-	s.Prompt = firstLine(prompt)
+	s.keepAsk(prompt, at)
+	s.Prompt = firstLine(PlainText(prompt, 0))
 	if s.Prompt != "" && (s.Goal == "" || slight(s.Goal) && !slight(s.Prompt)) {
 		s.Goal = s.Prompt
 	}
@@ -124,7 +134,7 @@ func (s *Session) ask(prompt string) {
 // slight reports a prompt too short to say what a session is for, or one
 // that is not the user's words (a command, or an injected <notification>).
 func slight(p string) bool {
-	if strings.HasPrefix(p, "/") || strings.HasPrefix(p, "<") {
+	if commanded(p) {
 		return true
 	}
 	return len(strings.Fields(p)) < 3 && len([]rune(p)) < 20
@@ -182,7 +192,11 @@ func (ss Sessions) Keep(root string) []Session {
 				continue
 			}
 		}
-		out = append(out, *s)
+		k := *s
+		if s.State != Done || len(s.started) > 0 {
+			k.Whole = false // it may go on, or end, with no Penne to see it
+		}
+		out = append(out, k)
 	}
 	return out
 }
@@ -221,6 +235,7 @@ func (ss Sessions) Restore(root string, kept []Session) {
 		if !k.FirstTool.IsZero() {
 			s.FirstTool = k.FirstTool
 		}
+		s.restoreRecord(k)
 		s.Root, s.Started = root, k.Started
 	}
 }
@@ -240,6 +255,9 @@ type Event struct {
 	Prior map[string][]byte
 	// Absent are the files of that tool that were not there.
 	Absent []string
+	// Lost: reports before this one did not get through (the queue was
+	// full, or one was too large), of any session.
+	Lost bool
 }
 
 // MaxPrior is the largest file kept in Event.Prior.
@@ -416,6 +434,11 @@ type Sessions map[string]*Session
 // events only mark activity. It reports whether anything changed.
 func (ss Sessions) Apply(e Event) bool {
 	e = e.Normalized()
+	if e.Lost {
+		for _, s := range ss {
+			s.Whole = false
+		}
+	}
 	id := e.str("session_id")
 	if id == "" {
 		return false
@@ -433,6 +456,9 @@ func (ss Sessions) Apply(e Event) bool {
 		s.Terminal = e.Terminal
 	}
 	s.Last = e.At
+	if e.Name == "SessionStart" && sub == "" && e.str("source") != "compact" {
+		s.begins(e)
+	}
 	s.Reported, s.Silent = true, false
 	if s.FirstTool.IsZero() && slices.Contains([]string{"PreToolUse", "PostToolUse", "PostToolUseFailure"}, e.Name) {
 		s.FirstTool = e.At
@@ -445,6 +471,7 @@ func (ss Sessions) Apply(e Event) bool {
 			s.State, s.Changed = st, e.At
 		}
 	}
+	s.check(e) // a subagent's checks and edits are the session's
 	if sub != "" {
 		s.applySubagent(e, sub, set)
 		return true
@@ -460,7 +487,7 @@ func (ss Sessions) Apply(e Event) bool {
 		}
 		set(NeedsInput)
 	case "UserPromptSubmit":
-		s.ask(e.str("prompt"))
+		s.ask(e.str("prompt"), e.At)
 		s.launches, s.turnOver, s.subAsks = nil, false, false
 		for i := range s.Subagents { // nothing is asked while the user types
 			s.Subagents[i].Asking = false
@@ -493,6 +520,7 @@ func (ss Sessions) Apply(e Event) bool {
 			}
 		}
 	case "Stop":
+		s.answered(e)
 		s.stopped(e, set)
 	case "Interrupt": // Codex: the user stopped the turn, and has the prompt
 		s.Tool, s.launches, s.turnOver = "", nil, true

@@ -16,6 +16,8 @@ func FuzzApply(f *testing.F) {
 			`{"hook_event_name":"PostToolUse","session_id":"a","tool_name":"apply_patch","tool_input":{"input":"*** Update File: b.go\n*** Move to: \n"},"cwd":"/x"}`,
 		`{"hook_event_name":"SubagentStart","session_id":"a","agent_id":"s","agent_type":"x"}` + "\n" + `{"hook_event_name":"SubagentStop","session_id":"a","agent_id":"s"}`,
 		`{"hook_event_name":"Notification","session_id":"a","notification_type":"permission_prompt","message":""}` + "\n" + `{"hook_event_name":"Stop","session_id":"a"}` + "\n" + `{"hook_event_name":"SessionEnd","session_id":"a"}`,
+		`{"hook_event_name":"PreToolUse","session_id":"a","tool_name":"Bash","tool_use_id":"t","tool_input":{"command":"cd x && go test $(go list ./...) 2>&1 | tail"}}` + "\n" +
+			`{"hook_event_name":"PostToolUseFailure","session_id":"a","tool_name":"Bash","tool_use_id":"t","tool_input":{"command":"cat <<'E'\na\nE\nnpm test"},"error":"Exit code 1\ncd: x"}`,
 		`{"hook_event_name":"BeforeTool","session_id":"g","tool_name":7,"tool_input":[1]}`,
 	} {
 		f.Add(s, uint8(0))

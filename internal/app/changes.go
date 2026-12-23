@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/lunguini/flatte"
 	"github.com/lunguini/flatte/flatui"
@@ -90,6 +91,7 @@ type changeList struct {
 	reviewsRev string                 // the revision they were read against (reviewRev)
 	readAgain  bool                   // a listing landed while symbolsReading: what was read may be old
 	open       bool                   // the files with nothing to judge are listed, not folded into one row
+	brief      reviewBrief
 }
 
 // changeRow is a changed file and the path its diff opens: relative to
@@ -171,8 +173,9 @@ func (s *State) openCompare(ref string, fx flatte.Effects[State]) {
 func (s *State) loadChanges(cl *changeList, fx flatte.Effects[State]) {
 	root, dir, key, against := s.root, cl.dir, cl.key(), cl.against
 	type listing struct {
-		set  vcs.ChangeSet
-		rows []changeRow
+		set    vcs.ChangeSet
+		rows   []changeRow
+		newest time.Time // when a changed file was last written
 	}
 	flatte.Latest(fx, "changes.load:"+key,
 		func(ctx context.Context) (listing, error) {
@@ -190,7 +193,7 @@ func (s *State) loadChanges(cl *changeList, fx flatte.Effects[State]) {
 			if real, err := filepath.EvalSymlinks(top); err == nil {
 				top = real
 			}
-			return listing{set, changeRows(set, top)}, nil
+			return listing{set, changeRows(set, top), newestChange(set)}, nil
 		},
 		func(s *State, l listing, err error) {
 			if s.root != root || s.changes[key] != cl {
@@ -200,8 +203,12 @@ func (s *State) loadChanges(cl *changeList, fx flatte.Effects[State]) {
 			if err == nil {
 				cl.set, cl.rows, cl.loaded = l.set, s.sessionRows(cl, l.set, l.rows), true
 				cl.arrange()
+				if sess := s.briefSession(cl); sess != nil {
+					sess.FilesChanged(l.newest)
+				}
 				s.loadChangeSymbols(cl, fx)
 			}
+			s.readBriefs()
 		})
 }
 
@@ -278,6 +285,7 @@ func (s *State) openChange(cl *changeList, i int, fx flatte.Effects[State]) {
 	}
 	cl.selectRow(i)
 	cl.touched = true
+	cl.brief.at = ""
 	rev := cl.reviewRev()
 	s.openDiff(cl.rows[i].path, rev, true, fx)
 	if dv := s.diffs[diffKey(cl.rows[i].path, rev)]; dv != nil && cl.agent != "" {
@@ -302,7 +310,11 @@ func (s *State) changesClick(target string, fx flatte.Effects[State]) bool {
 		}
 		return true
 	}
+	if s.briefClick(cl, target) {
+		return true
+	}
 	if target == idChangesMechanical {
+		cl.brief.at = ""
 		cl.toggleMechanical()
 		s.focus.Select(int(PaneEditor))
 		return true
@@ -348,6 +360,9 @@ func (s *State) changesKey(k flatte.KeyEvent, fx flatte.Effects[State]) bool {
 	if cl == nil {
 		return false
 	}
+	if s.briefKey(cl, k) {
+		return true
+	}
 	it, ok := cl.selected()
 	switch {
 	case ok && it.fold && (k.Key == flatte.KeyEnter || k.Mod == 0 && (k.Key == flatte.KeyRight && !cl.open || k.Key == flatte.KeyLeft && cl.open)):
@@ -365,8 +380,7 @@ func (s *State) changesKey(k flatte.KeyEvent, fx flatte.Effects[State]) bool {
 		return false
 	}
 	cl.touched = true
-	view, content := s.glideLines(idChangesView, idChangesContent)
-	cl.scroll.at = revealRow(cl.scroll.at, cl.lineOf(cl.list.Cursor()), cl.lineOf(len(cl.items)), view, content, s.line <= 0)
+	s.revealChange(cl)
 	return true
 }
 
@@ -399,7 +413,7 @@ func revealSpan(scroll, top, bottom, viewH float64, whole bool) float64 {
 
 // overChanges reports a target on the list, for the wheel.
 func overChanges(target string) bool {
-	return target == idChangesView || target == idChangesContent || target == idChangesMechanical || strings.HasPrefix(target, changeRowPrefix) || strings.HasPrefix(target, changeSymbolPrefix)
+	return target == idChangesView || target == idChangesContent || target == idChangesMechanical || strings.HasPrefix(target, changeRowPrefix) || strings.HasPrefix(target, changeSymbolPrefix) || strings.HasPrefix(target, idBrief)
 }
 
 func (s *State) scrollChanges(cl *changeList, m flatte.MouseEvent) {
@@ -487,14 +501,17 @@ func (s *State) changesPageAt(v paneView, cl *changeList, g bool, p *theme.Palet
 			rows = append(rows, kit.Divider{Title: it.head, First: k == 0}.Layout())
 		}
 		if it.fold {
-			rows = append(rows, s.mechanicalRow(v.id(idChangesMechanical), cl, k == cl.list.Cursor(), focused))
+			rows = append(rows, s.mechanicalRow(v.id(idChangesMechanical), cl, k == cl.list.Cursor() && cl.brief.at == "", focused))
 			continue
 		}
-		rows = append(rows, changeFileRow(v.id(changeRowPrefix)+strconv.Itoa(it.row), cl.rows[it.row].Change, k == cl.list.Cursor(), focused, dc, s.reviewState(cl, it.row)...))
+		rows = append(rows, changeFileRow(v.id(changeRowPrefix)+strconv.Itoa(it.row), cl.rows[it.row].Change, k == cl.list.Cursor() && cl.brief.at == "", focused, dc, s.reviewState(cl, it.row)...))
 		rows = append(rows, s.changeSymbolRowsAt(v, cl, it.row, dc)...)
 	}
 	if len(rows) == 0 {
 		rows = append(rows, layout.Label{NodeBase: layout.NodeBase{PadLeft: 1}, Text: "Nothing to review.", Style: subtle})
+	}
+	if brief := s.briefNode(v, cl, g); brief != nil {
+		rows = append([]layout.Node{brief}, rows...)
 	}
 	kids := []layout.Node{
 		head, hrule(g),

@@ -68,7 +68,7 @@ func activity(tool string, e Event) string {
 		if d := in("description"); d != "" {
 			return firstLine(d)
 		}
-		return with("Running", in("command"))
+		return with("Running", maskLine(in("command")))
 	case "Edit", "MultiEdit", "NotebookEdit", "replace":
 		return with("Editing", base("file_path")+base("notebook_path"))
 	case "apply_patch": // Codex

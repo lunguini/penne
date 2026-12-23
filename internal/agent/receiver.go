@@ -7,6 +7,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"sync/atomic"
 	"time"
 )
 
@@ -22,6 +23,7 @@ type Receiver struct {
 	url    string
 	events chan Event
 	now    func() time.Time
+	lost   atomic.Bool // a report did not get through since the last that did
 }
 
 // Listen starts a receiver on a free loopback port.
@@ -69,15 +71,18 @@ func (r *Receiver) handle(w http.ResponseWriter, req *http.Request) {
 	}
 	e, err := ParseEvent(body, req.Header.Get(HeaderTerminal), r.now())
 	if err != nil {
+		r.lost.Store(true)
 		http.Error(w, "bad JSON", http.StatusBadRequest)
 		return
 	}
 	e.Agent = kindOf(req.Header.Get(HeaderAgent))
 	e = e.Normalized()
 	e.Prior, e.Absent = readPrior(e, priorBudget(len(r.events))) // before answering: the tool waits for the hook
+	e.Lost = r.lost.Swap(false)
 	select {
 	case r.events <- e:
 	default:
+		r.lost.Store(true)
 	}
 	w.Header().Set("Content-Type", "application/json")
 	_, _ = io.WriteString(w, "{}") // the hook ignores the body
