@@ -54,6 +54,29 @@ func Show(ctx context.Context, file, rev string) (Base, error) {
 	return Base{Lines: f.Lines, Rev: rev, Endings: f.Endings}, nil
 }
 
+// ModeAt is the permissions file (an absolute path) has at rev: a file
+// the revision lacks gets a new file's. One that is no regular file there
+// (a link, a submodule) is an error.
+func ModeAt(ctx context.Context, file, rev string) (fs.FileMode, error) {
+	dir, name := filepath.Split(file)
+	dir, prefix, err := showPrefix(ctx, dir)
+	if err != nil {
+		return 0, ErrNoRepo
+	}
+	out, err := git(ctx, dir, "--literal-pathspecs", "ls-tree", "--full-tree", rev, "--", path.Join(prefix, name))
+	if err != nil {
+		return 0, err
+	}
+	switch mode, _, _ := strings.Cut(out, " "); mode {
+	case "", "100644":
+		return 0o644, nil
+	case "100755":
+		return 0o755, nil
+	default:
+		return 0, fmt.Errorf("%s is not a regular file in %s", name, rev)
+	}
+}
+
 // showPrefix is the nearest folder above dir (file's) that exists, for git
 // to run in, and the path from the repository's top to dir: the folder's
 // own prefix, plus what lies below it, which may be gone from the working

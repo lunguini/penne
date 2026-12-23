@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -281,5 +282,64 @@ func TestReviewShowsTheDiskOverACleanTab(t *testing.T) {
 	waitFor(t, d, "the unsaved text", func(*State) bool { return dv.computed && dv.from != nil })
 	if text := frameText(d.Frame()); !strings.Contains(text, "typed ") || !strings.Contains(text, "(unsaved)") {
 		t.Fatalf("unsaved edits:\n%s", text)
+	}
+}
+
+// reviewingFile opens session a's review of path in root's working tree.
+func reviewingFile(t *testing.T, root, path string, options ...testOption) *flatest.Driver[State] {
+	t.Helper()
+	d := launch(t, root, options...)
+	d.Resize(160, 50)
+	d.State().agents.sessions["a"] = &agent.Session{ID: "a", State: agent.Working, Reported: true, Files: []string{filepath.Join(root, path)}, Cwd: root, Goal: "Shout"}
+	openReview(t, d, root)
+	return d
+}
+
+// openReview opens the first file of session a's changes in root.
+func openReview(t *testing.T, d *flatest.Driver[State], root string) *diffView {
+	t.Helper()
+	d.Send(flatte.MenuEvent{ID: actReviewAgent + actSep + "a\x00" + root})
+	waitFor(t, d, "the session's changes", func(s *State) bool { cl := s.shownChanges(); return cl != nil && cl.loaded && len(cl.rows) == 1 })
+	d.Settle()
+	d.Send(key(flatte.KeyEnter))
+	waitFor(t, d, "the review diff", func(s *State) bool { dv := s.shownDiff(); return dv != nil && dv.computed && dv.reviewing() })
+	d.Frame()
+	return d.State().shownDiff()
+}
+
+// Rejecting a deletion writes the file back as git has it, its permissions
+// too, unless a file is there again.
+func TestReviewRejectsADeletion(t *testing.T) {
+	t.Parallel()
+	for _, again := range []bool{false, true} {
+		root := gitWorkspace(t, map[string]string{"run.sh": reviewBefore, "b.txt": "b\n"}, nil)
+		p := filepath.Join(root, "run.sh")
+		if err := os.Chmod(p, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		gitIn(t, root, "commit", "-qam", "executable")
+		if err := os.Remove(p); err != nil {
+			t.Fatal(err)
+		}
+		d := reviewingFile(t, root, "run.sh")
+		clickText(t, d, "Reject All", 0, 0, flatte.MouseLeft, 1)
+		if again { // while the question is up
+			if err := os.WriteFile(p, []byte("newer\n"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		d.Answer(flatte.DialogResult{Button: 0})
+		if again {
+			waitFor(t, d, "the refusal", func(s *State) bool { return strings.Contains(s.notice, "Could not reject") })
+			if got := readFile(t, root, "run.sh"); got != "newer\n" {
+				t.Fatalf("written over a file made again: %q", got)
+			}
+			continue
+		}
+		waitFor(t, d, "the file back", func(*State) bool { _, err := os.Stat(p); return err == nil })
+		fi, err := os.Stat(p)
+		if err != nil || readFile(t, root, "run.sh") != reviewBefore || runtime.GOOS != "windows" && fi.Mode().Perm() != 0o755 {
+			t.Fatalf("run.sh = %q, %v %v", readFile(t, root, "run.sh"), fi, err)
+		}
 	}
 }

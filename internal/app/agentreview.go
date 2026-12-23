@@ -3,8 +3,7 @@ package app
 import (
 	"context"
 	"errors"
-	"os"
-	"path/filepath"
+	"io/fs"
 	"slices"
 	"strconv"
 	"strings"
@@ -211,9 +210,9 @@ func (s *State) forgetAcceptedOf(session string) {
 
 // confirmRejectAll asks before putting the whole file back.
 func (s *State) confirmRejectAll(dv *diffView, fx flatte.Effects[State]) {
-	msg := "Every change the session made to it is taken out of the working copy."
+	msg := "Every change the session made to it is taken out of the working copy. Local History keeps the text it has now."
 	if dv.base.New {
-		msg = "The session made it: the file is deleted."
+		msg = "The session made it: the file is deleted. Local History keeps its text."
 	}
 	flatte.Alert(fx, "review.rejectAll", flatte.AlertDialog{
 		Title:   "Reject every change to " + baseName(dv.path) + "?",
@@ -245,11 +244,16 @@ var errChangedSinceDiff = errors.New("it changed on disk since the diff was read
 
 // writeReviewed makes dv's working copy lines: an open buffer as one
 // undo step (saved when it had no unsaved edits), else the file on disk
-// (remove: deleted; gone: written anew). The diff follows by itself.
+// (remove: moved to the Trash; gone: written anew, as git has its
+// permissions). What it replaces is kept in the local history, and a file
+// that changed since the diff was read stays. The diff follows by itself.
 func (s *State) writeReviewed(dv *diffView, lines []string, remove bool, fx flatte.Effects[State]) {
 	if f := dv.from; !remove {
 		clean, changed := f != nil && !f.doc.Dirty(), false
-		if s.setWorkBuffer(dv, lines, func(*openFile, buffer.Text) { changed = true }, fx) {
+		if s.setWorkBuffer(dv, lines, func(f *openFile, was buffer.Text) {
+			changed = true
+			s.keepText(f.path, was, f.newFinal, keptReject, fx)
+		}, fx) {
 			if changed && clean {
 				s.saveFile(f, fx)
 			}
@@ -257,20 +261,38 @@ func (s *State) writeReviewed(dv *diffView, lines []string, remove bool, fx flat
 		}
 	}
 	disk, work, gone, endings := onDisk(s.root, dv.path), dv.work, dv.gone, dv.base.Endings
-	savePath, key, keep := s.deps.savePath, diffKey(dv.path, dv.rev), s.keepBefore("Before Reject")
+	savePath, key, keep := s.deps.savePath, diffKey(dv.path, dv.rev), s.keepBefore(keptReject)
+	store, root, moveToTrash, rev := s.localStore(), s.root, s.deps.moveToTrash, dv.rev
 	flatte.Go(fx, "review.write:"+key,
-		func(context.Context) (struct{}, error) {
+		func(ctx context.Context) (struct{}, error) {
 			switch {
 			case remove:
-				if f, err := workspace.ReadPath(disk); err == nil && keep != nil {
-					keep(disk, buffer.NewFile(f.Lines, f.CRLF, f.FinalNewline, f.AlternateEndings))
-				}
-				return struct{}{}, os.Remove(disk)
+				return withFileSystemLock(func() (struct{}, error) {
+					f, err := workspace.ReadPath(disk)
+					if err == nil && !slices.Equal(f.Lines, work) {
+						err = errChangedSinceDiff
+					}
+					if err != nil {
+						return struct{}{}, err
+					}
+					return struct{}{}, trashKept(store, root, disk, moveToTrash)
+				})
 			case gone:
-				if err := os.MkdirAll(filepath.Dir(disk), 0o755); err != nil {
+				mode, err := vcs.ModeAt(ctx, disk, rev)
+				if err != nil {
 					return struct{}{}, err
 				}
-				return struct{}{}, os.WriteFile(disk, vcs.JoinLines(lines, endings.CRLF, endings.FinalNewline), 0o644)
+				text := buffer.NewFile(lines, endings.CRLF, endings.FinalNewline, nil)
+				if slices.Equal(lines, dv.base.Lines) {
+					text = buffer.NewFile(lines, endings.CRLF, endings.FinalNewline, endings.AlternateEndings)
+				}
+				return withFileSystemLock(func() (struct{}, error) {
+					err := workspace.WriteNew(disk, []byte(text.FileString()), mode, 0o755)
+					if errors.Is(err, fs.ErrExist) {
+						err = errors.New("a file is there again: look again")
+					}
+					return struct{}{}, err
+				})
 			}
 			_, err := editOnDisk([]diskEdit{setWorkDisk(disk, work, lines)}, savePath, keep)
 			return struct{}{}, err
