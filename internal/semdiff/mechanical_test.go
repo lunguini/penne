@@ -91,6 +91,54 @@ func TestMechanicalTraps(t *testing.T) {
 	}
 }
 
+// A Go declaration takes its doc comment along: both moved, unchanged, is a
+// move; anything else that happens to the comment is not.
+func TestDocumentedMoves(t *testing.T) {
+	t.Parallel()
+	file := func(parts ...string) string { return "package a\n\n" + strings.Join(parts, "\n") }
+	const (
+		doc    = "// third says three.\n//\n// It takes nothing.\n"
+		method = "// Third says three.\nfunc (t T) Third() string {\n\treturn \"three\"\n}\n"
+	)
+	for name, move := range map[string]string{"a function": doc + moveC, "a method": method, "a block comment": "/* third says\nthree. */\n" + moveC} {
+		if got := proofs(t, "go", file(move, moveA, moveB), file(moveA, moveB, move)); !slices.Equal(got, []Proof{Relocated, Relocated}) {
+			t.Errorf("%s: %v", name, got)
+		}
+	}
+	stay := "// second multiplies.\n" + moveB
+	if got := proofs(t, "go", file(doc+moveC, moveA, stay), file(moveA, doc+moveC, stay)); len(got) != 2 || slices.Contains(got, Unproven) {
+		t.Errorf("above another documented function: %v", got)
+	}
+
+	for name, sides := range map[string][2]string{
+		"go directive":      {file("//go:noinline\n"+moveC, moveA, moveB), file(moveA, moveB, "//go:noinline\n"+moveC)},
+		"directive in doc":  {file(doc+"//go:noinline\n"+moveC, moveA, moveB), file(moveA, moveB, doc+"//go:noinline\n"+moveC)},
+		"export":            {file("//export third\n"+moveC, moveA, moveB), file(moveA, moveB, "//export third\n"+moveC)},
+		"nolint":            {file("//nolint\n"+moveC, moveA, moveB), file(moveA, moveB, "//nolint\n"+moveC)},
+		"line":              {file("//line x.go:1\n"+moveC, moveA, moveB), file(moveA, moveB, "//line x.go:1\n"+moveC)},
+		"a tool's own":      {file("//sys third()\n"+moveC, moveA, moveB), file(moveA, moveB, "//sys third()\n"+moveC)},
+		"cgo":               {file("// int x;\nimport \"C\"\n", doc+moveC, moveA, moveB), file("// int x;\nimport \"C\"\n", moveA, moveB, doc+moveC)},
+		"detached":          {file(doc+"\n"+moveC, moveA, moveB), file(moveA, moveB, doc+"\n"+moveC)},
+		"detached there":    {file(doc+moveC, moveA, moveB), file(moveA, moveB, doc+"\n"+moveC)},
+		"attached there":    {file(doc+"\n"+moveC, moveA, moveB), file(moveA, moveB, doc+moveC)},
+		"changed":           {file(doc+moveC, moveA, moveB), file(moveA, moveB, strings.Replace(doc, "nothing", "all", 1)+moveC)},
+		"spaced otherwise":  {file(doc+moveC, moveA, moveB), file(moveA, moveB, strings.Replace(doc, "says three", "says  three", 1)+moveC)},
+		"left behind":       {file(doc+moveC, moveA, moveB), file(doc+moveA, moveB, moveC)},
+		"dropped":           {file(doc+moveC, moveA, moveB), file(moveA, moveB, moveC)},
+		"new there":         {file(moveC, moveA, moveB), file(moveA, moveB, doc+moveC)},
+		"under another":     {file(doc+moveC, moveA, moveB), file(moveA, moveB, "// More.\n"+doc+moveC)},
+		"from under one":    {file("// Section.\n", doc+moveC, moveA, moveB), file("// Section.\n", moveA, moveB, doc+moveC)},
+		"to under one":      {file(doc+moveC, moveA, "// Section.\n", moveB), file(moveA, "// Section.\n", doc+moveC, moveB)},
+		"edited on the way": {file(doc+moveC, moveA, moveB), file(moveA, moveB, doc+strings.Replace(moveC, "three", "drei", 1))},
+		"after other code":  {file("var v = 1 // third says three.\n"+moveC, moveA, moveB), file(moveA, moveB, "var v = 1 // third says three.\n"+moveC)},
+		"init":              {file("// one\nfunc init() {\n\tprintln(1)\n}\n", moveA, moveB, "func init() {\n\tprintln(2)\n}\n"), file("func init() {\n\tprintln(2)\n}\n", "// one\nfunc init() {\n\tprintln(1)\n}\n", moveA, moveB)},
+	} {
+		if got := proofs(t, "go", sides[0], sides[1]); len(got) == 0 || !slices.Contains(got, Unproven) {
+			t.Errorf("%s: %v, want a change unproven", name, got)
+		}
+	}
+}
+
 // A hunk with a rename and an edit is not a rename, though the rename is one.
 func TestRenameWithAnEditIsUnproven(t *testing.T) {
 	t.Parallel()
