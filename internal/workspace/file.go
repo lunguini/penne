@@ -255,8 +255,18 @@ type Saved struct {
 	Target  FileTarget
 }
 
-// SavePath verifies an open file's target and version before replacing it.
+// SavePath verifies an open file's target and version before replacing it,
+// and again once the new content is written beside it, right before the
+// rename: a write that lands meanwhile stays, and the save is refused
+// (ErrChangedOnDisk).
 func SavePath(path, content string, was Version, target FileTarget) (Saved, error) {
+	return savePath(path, content, was, target, nil)
+}
+
+// savePath is SavePath; written (nil: nothing) runs once the content is
+// written beside the file, before the last look at it (tests write the
+// file then).
+func savePath(path, content string, was Version, target FileTarget, written func()) (Saved, error) {
 	abs, err := filepath.Abs(path)
 	if err != nil {
 		return Saved{}, err
@@ -276,12 +286,26 @@ func SavePath(path, content string, was Version, target FileTarget) (Saved, erro
 	if was.Known() && !now.Same(was) {
 		return Saved{Version: now}, ErrChangedOnDisk
 	}
+	newer := now
 	v, err := writeResolved(resolved, path, content, func() error {
+		if written != nil {
+			written()
+		}
 		if again, err := resolvePath(abs); err != nil || again != resolved {
 			return errors.New("the path led elsewhere while it was saved")
 		}
+		fi, err := os.Lstat(resolved)
+		if newer, err = current(resolved, now, fi, err); err != nil {
+			return err
+		}
+		if !newer.Same(now) {
+			return ErrChangedOnDisk
+		}
 		return nil
 	})
+	if errors.Is(err, ErrChangedOnDisk) {
+		return Saved{Version: newer}, err
+	}
 	return Saved{Version: v, Target: FileTarget{path: resolved}}, err
 }
 
