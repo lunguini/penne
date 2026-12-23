@@ -3,6 +3,7 @@
 package term
 
 import (
+	"bytes"
 	"testing"
 
 	"github.com/lunguini/penne/internal/testwait"
@@ -16,15 +17,26 @@ func TestProcBusy(t *testing.T) {
 		t.Skip("no pty:", err)
 	}
 	defer p.Close()
+	up := make(chan struct{})
 	go func() {
+		var out []byte
 		b := make([]byte, 4096)
-		for {
-			if _, err := p.Read(b); err != nil {
+		for said := false; ; {
+			n, err := p.Read(b)
+			if err != nil {
 				return
+			}
+			if out = append(out, b[:n]...); !said && bytes.Contains(out, []byte("up!")) {
+				said = true
+				close(up)
 			}
 		}
 	}()
-	q.Push([]byte("sleep 30\n"))
+	// The shell is busy from the moment it forks, but until the command
+	// itself runs a Ctrl+C is lost: wait for its word (which the typed line
+	// does not hold).
+	q.Push([]byte("/bin/sh -c 'printf \"up%s\" !; exec sleep 30'\n"))
+	testwait.Recv(t, up, "the command to run")
 	testwait.Until(t, "busy", p.Busy)
 	q.Push([]byte{3}) // Ctrl+C: back at the prompt
 	testwait.Until(t, "idle", func() bool { return !p.Busy() })
