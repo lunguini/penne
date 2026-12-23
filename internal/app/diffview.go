@@ -123,6 +123,7 @@ type diffView struct {
 	endings  string    // how the working side's line endings differ from the base's ("" when they do not)
 	from     *openFile // the buffer work came from; nil: disk
 	ver      uint64    // and its version then
+	keys     []string  // its changes' keys (hunkKey), in order
 	computed bool
 	pending  *diffRequest
 	pairs    map[int]int // removed line → the added line in its place (word marks)
@@ -167,6 +168,8 @@ type diffView struct {
 	pos float64 // the first visible row, fractional when scrolled smoothly
 
 	jump *diffJump // a line to show once compared
+
+	next *string // the key of a change to review once compared (reviewwalk.go)
 }
 
 // shownDiff is the diff the editor shows, or nil.
@@ -423,6 +426,7 @@ type diffRequest struct {
 type lineComparison struct {
 	work           []string
 	ops            []diff.Op
+	keys           []string
 	endings        string
 	pairs, rpairs  map[int]int
 	removed, added int
@@ -587,6 +591,7 @@ func (s *State) compareLines(dv *diffView, from *openFile, ver uint64, lang stri
 			return result, err
 		}
 		result.work, result.ops = work, diff.Tidy(base, ops)
+		result.keys = hunkKeys(base, work, result.ops)
 		result.endings = ending
 		result.removed, result.added = diffStats(result.ops)
 		result.pairs, result.rpairs = diff.Pairs(result.ops), map[int]int{}
@@ -613,7 +618,7 @@ func (s *State) compareLines(dv *diffView, from *openFile, ver uint64, lang stri
 		}
 		first := !dv.computed
 		dv.pending, dv.from, dv.ver, dv.computed = nil, from, ver, true
-		dv.work, dv.ops = result.work, result.ops
+		dv.work, dv.ops, dv.keys = result.work, result.ops, result.keys
 		dv.clearPicks()
 		dv.endings = result.endings
 		dv.removed, dv.added = result.removed, result.added
@@ -640,6 +645,8 @@ func (s *State) compareLines(dv *diffView, from *openFile, ver uint64, lang stri
 			s.jumpToDiffLine(dv, j.line, j.sideB)
 		}
 		s.landDiff(dv)
+		s.noteReview(dv)
+		s.landReview(dv, fx)
 		s.compareDiff(dv, lang, fx)
 		s.colorizeDiff(fx)
 	})
@@ -990,7 +997,7 @@ func (s *State) diffBodyAt(v paneView, dv *diffView, p *theme.Palette) layout.No
 	}
 	end := min(top+n, len(rows))
 	gw := max(len(strconv.Itoa(max(len(dv.base.Lines), len(dv.work)))), 3)
-	d := diffRows{s: s, dv: dv, p: p, pal: codePaletteOf(p), dc: diffColorsOf(p), w: max(v.body.W, 20), gw: gw, accepted: s.acceptedLines(dv)}
+	d := diffRows{s: s, dv: dv, p: p, pal: codePaletteOf(p), dc: diffColorsOf(p), w: max(v.body.W, 20), gw: gw, accepted: s.acceptedLines(dv, rows[top:end])}
 	side := s.sideBySideAt(v.body.W)
 	out := make([]string, 0, end-top)
 	for i, r := range rows[top:end] {

@@ -382,8 +382,8 @@ func TestReviewAcceptedIsPerChange(t *testing.T) {
 	dv.pickB = map[int]bool{bs[0]: true}
 	s.acceptChanges(dv, false)
 	accepted := func(dv *diffView) (out []bool) {
-		for _, h := range dv.hunks() {
-			out = append(out, s.reviewAccepted(dv)[dv.hunkKey(h)])
+		for _, key := range dv.hunkKeys() {
+			out = append(out, s.reviewAccepted(dv)[key])
 		}
 		return out
 	}

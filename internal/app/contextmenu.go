@@ -179,13 +179,13 @@ func (s *State) codeMenuAt(v paneView, press flatte.MouseEvent) []flatte.MenuIte
 		}
 		links = s.linkItems(v, at)
 	}
-	if _, ok := diffOf(v.file.path); ok {
+	if key, ok := diffOf(v.file.path); ok {
 		changes.Label = "Show File"
-		return append([]flatte.MenuItem{
-			item(mNextChange),
-			item(mPrevChange),
-			sep, changes, copyPath, sep,
-		}, s.splitItemsAt(v.file.path, false)...)
+		items := []flatte.MenuItem{item(mNextChange), item(mPrevChange), sep}
+		if dv := s.diffs[key]; dv != nil && dv.reviewing() {
+			items = append(items, item(mNextUnreviewed), item(mAcceptNext), sep)
+		}
+		return append(append(items, changes, copyPath, sep), s.splitItemsAt(v.file.path, false)...)
 	}
 	if !v.file.ready() || isPage(v.file.path) {
 		return nil

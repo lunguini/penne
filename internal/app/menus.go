@@ -128,6 +128,8 @@ func Menus(s *State) []flatte.Menu {
 	nextChange := item(mNextChange)
 	prevChange := item(mPrevChange)
 	nextChange.Disabled, prevChange.Disabled = s.shownDiff() == nil, s.shownDiff() == nil
+	nextUnreviewed, acceptNext := item(mNextUnreviewed), item(mAcceptNext)
+	nextUnreviewed.Disabled, acceptNext.Disabled = !s.canWalkReview(), !s.canWalkReview()
 	semanticDiff := item(mSemanticDiff)
 	semanticDiff.Label = "Text Diff"
 	if s.diffText {
@@ -223,7 +225,7 @@ func Menus(s *State) []flatte.Menu {
 		},
 		menuRefactorPrefix: s.refactorItems(),
 		menuViewPrefix:     append([]flatte.MenuItem{files, agents, outline, problems, item(mRunLinters), termItem, item(mResetToolLayout), sep, item(mZoomIn), item(mZoomOut), item(mZoomReset), sep, language, softWrap, mdPreview, annotate, branches, sep, nextTab, prevTab, sep}, append(splits, sep, item(mShowWelcome))...),
-		menuReviewPrefix:   {item(mChangedFiles), changes, sep, semanticDiff, sep, nextChange, prevChange},
+		menuReviewPrefix:   {item(mChangedFiles), changes, sep, semanticDiff, sep, nextChange, prevChange, sep, nextUnreviewed, acceptNext},
 		menuGitPrefix:      s.gitItems(),
 		menuAgentsPrefix:   append([]flatte.MenuItem{item(mNewAgent), rename, item(mSendToAgent), sep}, agentItems...),
 		menuTermPrefix: append([]flatte.MenuItem{
@@ -631,11 +633,15 @@ func (s *State) menu(id string, fx flatte.Effects[State]) {
 		if sel := s.selectedSession(); s.narrowed() && sel.Detailed() {
 			session = sel.ID // only the agent's, as Files shows
 		}
-		s.openChanges(s.project(), session, fx)
+		s.openChanges(s.project(), session, fx).agent = session
 	case mNextChange:
 		s.stepChange(1)
 	case mPrevChange:
 		s.stepChange(-1)
+	case mNextUnreviewed:
+		s.nextUnreviewed(fx)
+	case mAcceptNext:
+		s.acceptNext(fx)
 	case mSemanticDiff:
 		s.toggleDiffText()
 	case mNextTab:

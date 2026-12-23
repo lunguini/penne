@@ -914,6 +914,7 @@ func TestDesignReviewSnapshots(t *testing.T) {
 		}},
 		{"commit", commitSnapshot},
 		{"agent-review", agentReviewSnapshot},
+		{"review-page", reviewPageSnapshot},
 		{"git-log", gitLogSnapshot},
 		{"blame", blameSnapshot},
 		{"merge", mergeSnapshot},

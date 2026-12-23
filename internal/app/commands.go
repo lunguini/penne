@@ -141,6 +141,8 @@ const (
 	mSemanticDiff         = "review.semantic"
 	mNextChange           = "review.next"
 	mPrevChange           = "review.prev"
+	mNextUnreviewed       = "review.nextUnreviewed"
+	mAcceptNext           = "review.acceptNext"
 	mBranches             = "view.branches"
 	mCommit               = "git.commit"
 	mPush                 = "git.push"
@@ -327,6 +329,8 @@ var commands = []command{
 	{id: mSemanticDiff, label: "Semantic Diff"},
 	{id: mNextChange, label: "Next Change", keys: []string{"cmd+alt+shift+]", "f7"}, scope: inEditor},
 	{id: mPrevChange, label: "Previous Change", keys: []string{"cmd+alt+shift+[", "shift+f7"}, scope: inEditor},
+	{id: mNextUnreviewed, label: "Next Unreviewed Change", keys: []string{"cmd+alt+u", "ctrl+alt+u"}, scope: inEditor},
+	{id: mAcceptNext, label: "Accept Change and Go to Next", keys: []string{"cmd+alt+y", "ctrl+alt+y"}, scope: inEditor},
 
 	{id: mCommit, label: "Commit…", keys: []string{"cmd+alt+k", "ctrl+alt+k"}},
 	{id: mPush, label: "Push…", keys: []string{"cmd+alt+shift+k", "alt+shift+u"}},

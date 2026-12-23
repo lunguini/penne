@@ -263,6 +263,7 @@ func applySemanticResult(s *State, dv *diffView, key, root string, generation ui
 	dv.semanticSummary = semanticSummary(&result)
 	dv.formatCount = semanticFormattingCount(&result)
 	dv.resultVersion++
+	s.noteReview(dv)
 	if dv.openSymbolsWhenReady {
 		dv.openSymbolsWhenReady = false
 		s.openDiffSymbols(dv)

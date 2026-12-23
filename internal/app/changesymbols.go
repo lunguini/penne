@@ -2,16 +2,20 @@ package app
 
 import (
 	"context"
+	"errors"
 	"fmt"
-	"path/filepath"
+	"io/fs"
 	"strconv"
 	"strings"
 
 	"github.com/lunguini/flatte"
 	"github.com/lunguini/flatte/flatui/layout"
+
+	"github.com/lunguini/penne/internal/buffer"
 	"github.com/lunguini/penne/internal/diff"
 	"github.com/lunguini/penne/internal/semdiff"
 	"github.com/lunguini/penne/internal/vcs"
+	"github.com/lunguini/penne/internal/workspace"
 )
 
 const (
@@ -23,98 +27,146 @@ const (
 	changeSymbolLines = 4000 // changed lines in one file
 )
 
-// changeSymbolJob is a file whose changed paths the list reads.
-type changeSymbolJob struct {
-	path, abs, lang string
+// changeJob is a file whose change the list reads.
+type changeJob struct {
+	row    changeRow
+	lang   string
+	base   func(context.Context) (vcs.Base, string, error) // the diff's left side (baseReader)
+	edited *buffer.Text                                    // the open buffer's unsaved text, which the diff has on its right
+	review bool                                            // read each change's mark and proof too
+	parse  bool                                            // compare what the two sides mean
+	was    *changeRead                                     // what the last read knew, kept while the file is the same
 }
 
-// changeSymbolJobs are the rows whose paths can be read: text
-// files in a language, not too large, and not too many.
-func (s *State) changeSymbolJobs(cl *changeList) []changeSymbolJob {
-	var jobs []changeSymbolJob
+// changeRead is what is known of a file's change.
+type changeRead struct {
+	symbols []semdiff.Symbol
+	config  []configChange
+	review  *fileReview
+}
+
+// changeJobs are the rows to read: text files in a language, not too
+// large, and not too many. An agent's review reads every text file, and
+// parses those.
+func (s *State) changeJobs(cl *changeList) []changeJob {
+	var jobs []changeJob
+	parsed, review, rev := 0, cl.agent != "", cl.reviewRev()
 	for _, r := range cl.rows {
-		if len(jobs) == changeSymbolFiles {
-			break
-		}
-		if r.Added < 0 || r.Added+r.Deleted > changeSymbolLines {
+		if r.Added < 0 {
 			continue
 		}
 		lang, _ := s.languageFor(r.path)
-		if lang == "" {
+		job := changeJob{row: r, lang: lang, review: review, parse: lang != "" && r.Added+r.Deleted <= changeSymbolLines && parsed < changeSymbolFiles}
+		if job.parse {
+			parsed++
+		} else if !review {
 			continue
 		}
-		jobs = append(jobs, changeSymbolJob{path: r.path, abs: filepath.Join(cl.set.Top, filepath.FromSlash(r.Path)), lang: lang})
+		job.base = s.baseReader(r.path, rev)
+		if review {
+			if f := s.files[r.path]; f != nil && f.ready() && f.doc.Dirty() {
+				text := f.doc.Text()
+				job.edited = &text
+			}
+			if was := cl.reviews[r.path]; was != nil && cl.reviewsRev == rev {
+				job.was = &changeRead{symbols: cl.symbols[r.path], config: cl.configSymbols[r.path], review: was}
+			}
+		}
+		jobs = append(jobs, job)
 	}
 	return jobs
 }
 
-// fileSymbols are the paths a file's change touches, against rev; none
-// when the file does not parse.
-func fileSymbols(ctx context.Context, root, rev string, job changeSymbolJob, compare func(context.Context, string, []string, []string, []diff.Op) semdiff.Result) ([]semdiff.Symbol, []configChange) {
-	base, err := vcs.Show(ctx, job.abs, rev)
+// readChange reads a file's change; ok is false when ctx ended first.
+func readChange(ctx context.Context, root string, job changeJob, compare func(context.Context, string, []string, []string, []diff.Op) semdiff.Result) (read changeRead, ok bool) {
+	failed := changeRead{review: &fileReview{row: job.row, failed: true}}
+	base, _, err := job.base(ctx)
+	if ctx.Err() != nil {
+		return read, false
+	}
 	if err != nil {
-		return nil, nil
+		return failed, true
 	}
 	var work []string
-	if f, err := readIn(root, job.path); err == nil {
-		work = f.Lines
+	var endings workspace.Endings
+	gone := false
+	if job.edited != nil {
+		work, endings = job.edited.LinesRange(nil, 0, job.edited.Lines()), textEndings(*job.edited)
+	} else {
+		f, err := readIn(root, job.row.path)
+		if gone = errors.Is(err, fs.ErrNotExist); err != nil && !gone {
+			return failed, true
+		}
+		work, endings = f.Lines, f.Endings
 	}
 	ops := diff.Tidy(base.Lines, diff.LinesContext(ctx, base.Lines, work))
 	if ctx.Err() != nil {
-		return nil, nil
+		return read, false
 	}
-	if isConfigPath(job.path) {
-		changes, ok := configDiff(job.path, base.Lines, work)
+	if job.review {
+		read.review = &fileReview{row: job.row, keys: hunkKeys(base.Lines, work, ops), parsed: job.parse, sum: textSum(job.lang, base.Lines, work)}
+		read.review.other = job.row.Mode || !base.New && !gone && endingChange(base.Endings, endings) != ""
+		if was := job.was; was != nil && was.review.sum == read.review.sum && was.review.parsed == job.parse {
+			read.symbols, read.config, read.review.proofs = was.symbols, was.config, was.review.proofs
+			return read, true
+		}
+	}
+	if !job.parse {
+		return read, true
+	}
+	if isConfigPath(job.row.path) {
+		changes, ok := configDiff(job.row.path, base.Lines, work)
 		if !ok {
-			return nil, nil
+			return read, true
 		}
 		syms := make([]semdiff.Symbol, len(changes))
 		for i, change := range changes {
 			syms[i] = change.symbol
 		}
-		return syms, changes
+		read.symbols, read.config = symbolItemsOrder(syms), changes
+		return read, true
 	}
 	result := compare(ctx, job.lang, base.Lines, work, ops)
-	if !result.OK {
-		return nil, nil
+	if ctx.Err() != nil {
+		return read, false
 	}
-	return result.Symbols, nil
+	if result.OK {
+		read.symbols = symbolItemsOrder(result.Symbols)
+		if job.review {
+			read.review.proofs = proofsOf(result, len(read.review.keys))
+		}
+	}
+	return read, true
 }
 
-// loadChangeSymbols reads, off the loop, the paths each listed file changes.
-// A read that is out finishes: a listing that lands meanwhile (every
-// agent tool use starts one) does not restart it, or a list whose files
-// take long to read would never show them. One that lands after the list
-// changed is dropped, and the new rows read then.
+// loadChangeSymbols reads, off the loop, the paths each listed file changes
+// (in a review, its changes' marks and proofs too). A read that is out
+// finishes: a listing that lands meanwhile (every agent tool use starts
+// one) does not restart it, or a list whose files take long to read would
+// never show them. When one lands after the list changed, what it read of
+// the rows that are still the same is kept, and the list read again.
 func (s *State) loadChangeSymbols(cl *changeList, fx flatte.Effects[State]) {
 	if cl.symbolsReading {
+		cl.readAgain = cl.agent != ""
 		return
 	}
-	jobs := s.changeSymbolJobs(cl)
-	root, key, rev, rows := s.root, cl.key(), cl.set.Base, cl.rows
+	jobs := s.changeJobs(cl)
+	root, key, rev, rows := s.root, cl.key(), cl.reviewRev(), cl.rows
 	semCompare := s.deps.semCompare
-	type loadedSymbols struct {
-		symbols map[string][]semdiff.Symbol
-		config  map[string][]configChange
-	}
-	cl.symbolsReading = true
+	cl.symbolsReading, cl.readAgain = true, false
 	flatte.Latest(fx, "changes.symbols:"+key,
-		func(ctx context.Context) (loadedSymbols, error) {
-			out := loadedSymbols{symbols: map[string][]semdiff.Symbol{}, config: map[string][]configChange{}}
+		func(ctx context.Context) (map[string]changeRead, error) {
+			out := map[string]changeRead{}
 			for _, job := range jobs {
-				if err := ctx.Err(); err != nil {
-					return loadedSymbols{}, err
+				read, ok := readChange(ctx, root, job, semCompare)
+				if !ok {
+					return nil, ctx.Err()
 				}
-				if syms, config := fileSymbols(ctx, root, rev, job, semCompare); len(syms) > 0 {
-					out.symbols[job.path] = symbolItemsOrder(syms)
-					if len(config) > 0 {
-						out.config[job.path] = config
-					}
-				}
+				out[job.row.path] = read
 			}
 			return out, ctx.Err()
 		},
-		func(s *State, loaded loadedSymbols, err error) {
+		func(s *State, read map[string]changeRead, err error) {
 			if s.root != root || s.changes[key] != cl {
 				return // the workspace changed, or the tab closed
 			}
@@ -122,12 +174,43 @@ func (s *State) loadChangeSymbols(cl *changeList, fx flatte.Effects[State]) {
 			if err != nil {
 				return
 			}
-			if !sameRows(cl.rows, rows) || cl.set.Base != rev {
-				s.loadChangeSymbols(cl, fx) // stale: the list changed while its files were read
-				return
+			stale := !sameRows(cl.rows, rows) || cl.reviewRev() != rev
+			if cl.reviewRev() == rev {
+				s.keepChangeReads(cl, read, rows, rev)
 			}
-			cl.symbols, cl.configSymbols = loaded.symbols, loaded.config
+			if stale || cl.readAgain {
+				s.loadChangeSymbols(cl, fx) // the list changed while its files were read
+			}
 		})
+}
+
+// keepChangeReads takes what was read of cl's files, listed as rows then.
+func (s *State) keepChangeReads(cl *changeList, read map[string]changeRead, rows []changeRow, rev string) {
+	listed := make(map[changeRow]bool, len(rows))
+	for _, r := range rows {
+		listed[r] = true
+	}
+	symbols, config, reviews := map[string][]semdiff.Symbol{}, map[string][]configChange{}, map[string]*fileReview{}
+	for _, r := range cl.rows {
+		got := read[r.path]
+		if !listed[r] { // changed since: what was known, until it is read again
+			got = changeRead{symbols: cl.symbols[r.path], config: cl.configSymbols[r.path]}
+			if cl.reviewsRev == rev {
+				got.review = cl.reviews[r.path]
+			}
+		}
+		if len(got.symbols) > 0 {
+			symbols[r.path] = got.symbols
+		}
+		if len(got.config) > 0 {
+			config[r.path] = got.config
+		}
+		if got.review != nil && cl.agent != "" {
+			reviews[r.path] = got.review
+		}
+	}
+	cl.symbols, cl.configSymbols, cl.reviews, cl.reviewsRev = symbols, config, reviews, rev
+	cl.arrange()
 }
 
 // symbolItemsOrder is syms in file order, as a diff's overview lists them.
@@ -152,13 +235,23 @@ func sameRows(a, b []changeRow) bool {
 	return true
 }
 
-// lineOf is the index among the list's lines of file i's row: each file,
-// then its paths and a More row when there are many. lineOf(len(rows)) is
-// how many lines there are.
+// lineOf is the index among the list's lines of item i's row: each file,
+// then its paths and a More row when there are many, and a group's divider
+// before its first. lineOf(len(items)) is how many lines there are.
 func (cl *changeList) lineOf(i int) int {
 	n := 0
-	for k := 0; k < i && k < len(cl.rows); k++ {
-		syms := cl.symbols[cl.rows[k].path]
+	for k, it := range cl.items {
+		if k <= i && it.group {
+			n++
+		}
+		if k >= i {
+			break
+		}
+		if it.fold {
+			n++
+			continue
+		}
+		syms := cl.symbols[cl.rows[it.row].path]
 		shown := min(len(syms), overviewMax-1)
 		n += 1 + shown
 		if len(syms) > shown {
@@ -231,7 +324,7 @@ func (s *State) changeSymbolClick(cl *changeList, target string, fx flatte.Effec
 		return true
 	}
 	s.openChange(cl, i, fx)
-	if dv := s.diffs[diffKey(cl.rows[i].path, cl.set.Base)]; dv != nil {
+	if dv := s.diffs[diffKey(cl.rows[i].path, cl.reviewRev())]; dv != nil {
 		dv.jumpToSymbolOnce(s, syms[j])
 	}
 	return true
@@ -247,7 +340,7 @@ func (s *State) changeSymbolMoreClick(cl *changeList, target string, fx flatte.E
 		return true
 	}
 	s.openChange(cl, i, fx)
-	if dv := s.diffs[diffKey(cl.rows[i].path, cl.set.Base)]; dv != nil {
+	if dv := s.diffs[diffKey(cl.rows[i].path, cl.reviewRev())]; dv != nil {
 		dv.openSymbolsWhenReady = true
 	}
 	return true

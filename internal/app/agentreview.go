@@ -54,68 +54,96 @@ func (dv *diffView) reviewing() bool {
 // reviewHunk is one change of a diff: dv.ops[from:to].
 type reviewHunk struct{ from, to int }
 
-// hunks are dv's changes, in order.
-func (dv *diffView) hunks() []reviewHunk {
+// hunksOf are the changes of ops, in order.
+func hunksOf(ops []diff.Op) []reviewHunk {
 	var out []reviewHunk
-	for i := 0; i < len(dv.ops); {
-		if dv.ops[i].Kind == diff.Equal {
+	for i := 0; i < len(ops); {
+		if ops[i].Kind == diff.Equal {
 			i++
 			continue
 		}
-		from, to := diff.Hunk(dv.ops, i)
+		from, to := diff.Hunk(ops, i)
 		out = append(out, reviewHunk{from, to})
 		i = to
 	}
 	return out
 }
 
-// hunkKey names h by where it is in the base (which stays as the working
-// copy moves), what it removes and what it adds: two changes alike are
-// two keys, and one that changed is another. A short hash, as it is kept
-// with the workspace.
-func (dv *diffView) hunkKey(h reviewHunk) string {
-	as, bs := opLines(dv.ops[h.from:h.to])
+// hunks are dv's changes, in order.
+func (dv *diffView) hunks() []reviewHunk { return hunksOf(dv.ops) }
+
+// hunkKey names h, a change of ops between base and work, by where it is
+// in the base (which stays as the working copy moves), what it removes and
+// what it adds: two changes alike are two keys, and one that changed is
+// another. A short hash, as it is kept with the workspace. The diff and the
+// list of changes both count with it.
+func hunkKey(base, work []string, ops []diff.Op, h reviewHunk) string {
+	as, bs := opLines(ops[h.from:h.to])
 	sum := sha256.New()
-	fmt.Fprintf(sum, "%d\n", dv.ops[h.from].A0)
+	fmt.Fprintf(sum, "%d\n", ops[h.from].A0)
 	for _, i := range as {
-		fmt.Fprintf(sum, "-%s\n", dv.base.Lines[i])
+		fmt.Fprintf(sum, "-%s\n", base[i])
 	}
 	for _, j := range bs {
-		fmt.Fprintf(sum, "+%s\n", dv.work[j])
+		fmt.Fprintf(sum, "+%s\n", work[j])
 	}
 	return hex.EncodeToString(sum.Sum(nil)[:16])
 }
 
-// hunkPicked reports h with a line picked.
-func (dv *diffView) hunkPicked(h reviewHunk) bool {
-	as, bs := opLines(dv.ops[h.from:h.to])
-	return slices.ContainsFunc(as, func(i int) bool { return dv.pickA[i] }) || slices.ContainsFunc(bs, func(j int) bool { return dv.pickB[j] })
+// hunkKeys are the keys of every change of ops, in order.
+func hunkKeys(base, work []string, ops []diff.Op) []string {
+	hs := hunksOf(ops)
+	keys := make([]string, len(hs))
+	for i, h := range hs {
+		keys[i] = hunkKey(base, work, ops, h)
+	}
+	return keys
 }
+
+// hunkKeys are the keys of dv's changes: those its comparison made off the
+// loop.
+func (dv *diffView) hunkKeys() []string {
+	if dv.keys == nil {
+		return hunkKeys(dv.base.Lines, dv.work, dv.ops)
+	}
+	return dv.keys
+}
+
+// hunkPicked reports h picked: a review picks whole changes, so the first
+// line of each side tells.
+func (dv *diffView) hunkPicked(h reviewHunk) bool {
+	return slices.ContainsFunc(dv.ops[h.from:h.to], func(op diff.Op) bool {
+		return op.Kind == diff.Delete && dv.pickA[op.A0] || op.Kind == diff.Insert && dv.pickB[op.B0]
+	})
+}
+
+// acceptedKey names, in State.agents.accepted, the marks of session's
+// review of the diff at path.
+func acceptedKey(session, path string) string { return session + "\x00" + path }
 
 // reviewAccepted is the changes accepted in dv's review, by hunkKey.
 func (s *State) reviewAccepted(dv *diffView) map[string]bool {
-	return s.agents.accepted[dv.review+"\x00"+dv.path]
+	return s.agents.accepted[acceptedKey(dv.review, dv.path)]
 }
 
-// acceptedLines are the lines of dv's accepted changes, left and right
-// side, for the gutter.
-func (s *State) acceptedLines(dv *diffView) [2]map[int]bool {
+// acceptedLines are the lines of dv's accepted changes among rows (those on
+// screen), left and right side, for the gutter.
+func (s *State) acceptedLines(dv *diffView, rows []diff.Row) [2]map[int]bool {
 	var out [2]map[int]bool
 	acc := s.reviewAccepted(dv)
 	if len(acc) == 0 || !dv.computed || !dv.reviewing() {
 		return out
 	}
 	out[0], out[1] = map[int]bool{}, map[int]bool{}
-	for _, h := range dv.hunks() {
-		if !acc[dv.hunkKey(h)] {
-			continue
-		}
-		as, bs := opLines(dv.ops[h.from:h.to])
-		for _, i := range as {
-			out[0][i] = true
-		}
-		for _, j := range bs {
-			out[1][j] = true
+	hs, keys := dv.hunks(), dv.hunkKeys()
+	for _, r := range rows {
+		if i := dv.hunkAt(hs, r); i >= 0 && r.Kind != diff.FormattingFold && acc[keys[i]] {
+			if r.Kind != diff.Added {
+				out[0][r.A] = true
+			}
+			if r.Kind != diff.Removed {
+				out[1][r.B] = true
+			}
 		}
 	}
 	return out
@@ -128,13 +156,13 @@ func (s *State) reviewBarAt(v paneView, dv *diffView, g bool) layout.Node {
 	if !dv.reviewing() || dv.loading || dv.err != nil || !dv.computed {
 		return nil
 	}
-	hs, acc := dv.hunks(), s.reviewAccepted(dv)
+	hs, keys, acc := dv.hunks(), dv.hunkKeys(), s.reviewAccepted(dv)
 	picked, accepted := 0, 0
-	for _, h := range hs {
+	for i, h := range hs {
 		if dv.hunkPicked(h) {
 			picked++
 		}
-		if acc[dv.hunkKey(h)] {
+		if acc[keys[i]] {
 			accepted++
 		}
 	}
@@ -198,10 +226,10 @@ func (s *State) reviewBarClick(target string, fx flatte.Effects[State]) bool {
 
 // acceptChanges marks the picked changes (all: every change) reviewed.
 func (s *State) acceptChanges(dv *diffView, all bool) {
-	acc := s.acceptedOf(dv.review + "\x00" + dv.path)
-	for _, h := range dv.hunks() {
+	acc, keys := s.acceptedOf(acceptedKey(dv.review, dv.path)), dv.hunkKeys()
+	for i, h := range dv.hunks() {
 		if all || dv.hunkPicked(h) {
-			acc[dv.hunkKey(h)] = true
+			acc[keys[i]] = true
 		}
 	}
 	dv.clearPicks()

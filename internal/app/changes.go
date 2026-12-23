@@ -71,13 +71,25 @@ type changeList struct {
 	err    error
 	set    vcs.ChangeSet
 	rows   []changeRow
-	list   flatui.List
-	scroll glide
+	// items are the page's rows a selection moves through, in its order
+	// (arrange), and list the selection among them; touched: the user
+	// chose it.
+	items      []changeItem
+	mechanical []changeItem // the files the fold stands for
+	list       flatui.List
+	touched    bool
+	scroll     glide
 	// symbols are the paths each file's change touches, by row path.
 	// configSymbols adds values for config files.
 	symbols        map[string][]semdiff.Symbol
 	configSymbols  map[string][]configChange
 	symbolsReading bool // their read is out (a listing meanwhile lets it land)
+
+	// An agent session's review (changereview.go).
+	reviews    map[string]*fileReview // its files' changes, by row path, as last read
+	reviewsRev string                 // the revision they were read against (reviewRev)
+	readAgain  bool                   // a listing landed while symbolsReading: what was read may be old
+	open       bool                   // the files with nothing to judge are listed, not folded into one row
 }
 
 // changeRow is a changed file and the path its diff opens: relative to
@@ -187,9 +199,9 @@ func (s *State) loadChanges(cl *changeList, fx flatte.Effects[State]) {
 			cl.err = err
 			if err == nil {
 				cl.set, cl.rows, cl.loaded = l.set, s.sessionRows(cl, l.set, l.rows), true
+				cl.arrange()
 				s.loadChangeSymbols(cl, fx)
 			}
-			cl.list.SetCount(len(cl.rows))
 		})
 }
 
@@ -264,7 +276,8 @@ func (s *State) openChange(cl *changeList, i int, fx flatte.Effects[State]) {
 	if i < 0 || i >= len(cl.rows) {
 		return
 	}
-	cl.list.Select(i)
+	cl.selectRow(i)
+	cl.touched = true
 	rev := cl.reviewRev()
 	s.openDiff(cl.rows[i].path, rev, true, fx)
 	if dv := s.diffs[diffKey(cl.rows[i].path, rev)]; dv != nil && cl.agent != "" {
@@ -287,6 +300,11 @@ func (s *State) changesClick(target string, fx flatte.Effects[State]) bool {
 		if s.cleanupOffer(cl) {
 			s.confirmCleanup(cl, fx)
 		}
+		return true
+	}
+	if target == idChangesMechanical {
+		cl.toggleMechanical()
+		s.focus.Select(int(PaneEditor))
 		return true
 	}
 	if s.changeSymbolMoreClick(cl, target, fx) {
@@ -330,17 +348,25 @@ func (s *State) changesKey(k flatte.KeyEvent, fx flatte.Effects[State]) bool {
 	if cl == nil {
 		return false
 	}
-	if k.Key == flatte.KeyEnter {
-		s.openChange(cl, cl.list.Cursor(), fx)
+	it, ok := cl.selected()
+	switch {
+	case ok && it.fold && (k.Key == flatte.KeyEnter || k.Mod == 0 && (k.Key == flatte.KeyRight && !cl.open || k.Key == flatte.KeyLeft && cl.open)):
+		cl.toggleMechanical()
+		return true
+	case k.Key == flatte.KeyEnter:
+		if ok {
+			s.openChange(cl, it.row, fx)
+		}
 		return true
 	}
 	cl.list.SetHeight(max(s.rects[idChangesView].H-1, 1))
-	cl.list.Label = func(i int) string { return cl.rows[i].Path }
+	cl.list.Label = func(i int) string { return cl.itemName(cl.items[i]) }
 	if !cl.list.Handle(idChangesView, k) {
 		return false
 	}
+	cl.touched = true
 	view, content := s.glideLines(idChangesView, idChangesContent)
-	cl.scroll.at = revealRow(cl.scroll.at, cl.lineOf(cl.list.Cursor()), cl.lineOf(len(cl.rows)), view, content, s.line <= 0)
+	cl.scroll.at = revealRow(cl.scroll.at, cl.lineOf(cl.list.Cursor()), cl.lineOf(len(cl.items)), view, content, s.line <= 0)
 	return true
 }
 
@@ -373,7 +399,7 @@ func revealSpan(scroll, top, bottom, viewH float64, whole bool) float64 {
 
 // overChanges reports a target on the list, for the wheel.
 func overChanges(target string) bool {
-	return target == idChangesView || target == idChangesContent || strings.HasPrefix(target, changeRowPrefix) || strings.HasPrefix(target, changeSymbolPrefix)
+	return target == idChangesView || target == idChangesContent || target == idChangesMechanical || strings.HasPrefix(target, changeRowPrefix) || strings.HasPrefix(target, changeSymbolPrefix)
 }
 
 func (s *State) scrollChanges(cl *changeList, m flatte.MouseEvent) {
@@ -444,6 +470,9 @@ func (s *State) changesPageAt(v paneView, cl *changeList, g bool, p *theme.Palet
 		refresh.H = layout.ControlSize()
 	}
 	headKids := []layout.Node{layout.Label{NodeBase: layout.NodeBase{W: layout.Grow(1)}, Text: changesSummary(cl), Style: subtle, Truncate: true}}
+	if left := s.reviewLeft(cl); left != "" {
+		headKids = append(headKids, layout.Label{Text: left})
+	}
 	if s.cleanupOffer(cl) {
 		cleanup := refresh
 		cleanup.ID, cleanup.Label, cleanup.Tooltip = v.id(idChangesCleanup), "Clean Up Worktree…", "The session has finished: remove its worktree (its branch stays)"
@@ -453,9 +482,16 @@ func (s *State) changesPageAt(v paneView, cl *changeList, g bool, p *theme.Palet
 	dc := diffColorsOf(p)
 	focused := v.focused()
 	var rows []layout.Node
-	for i, r := range cl.rows {
-		rows = append(rows, changeFileRow(v.id(changeRowPrefix)+strconv.Itoa(i), r.Change, i == cl.list.Cursor(), focused, dc))
-		rows = append(rows, s.changeSymbolRowsAt(v, cl, i, dc)...)
+	for k, it := range cl.items {
+		if it.group {
+			rows = append(rows, kit.Divider{Title: it.head, First: k == 0}.Layout())
+		}
+		if it.fold {
+			rows = append(rows, s.mechanicalRow(v.id(idChangesMechanical), cl, k == cl.list.Cursor(), focused))
+			continue
+		}
+		rows = append(rows, changeFileRow(v.id(changeRowPrefix)+strconv.Itoa(it.row), cl.rows[it.row].Change, k == cl.list.Cursor(), focused, dc, s.reviewState(cl, it.row)...))
+		rows = append(rows, s.changeSymbolRowsAt(v, cl, it.row, dc)...)
 	}
 	if len(rows) == 0 {
 		rows = append(rows, layout.Label{NodeBase: layout.NodeBase{PadLeft: 1}, Text: "Nothing to review.", Style: subtle})
@@ -475,8 +511,8 @@ func (s *State) changesPageAt(v paneView, cl *changeList, g bool, p *theme.Palet
 
 // changeFileRow is a changed file's row (kit.ListRow): its status letter
 // where a row's icon goes (fixed width: M is wider than A), the path, the
-// line counts trailing.
-func changeFileRow(id string, r vcs.Change, selected, focused bool, dc diffColors) layout.Node {
+// line counts trailing, after state (how its review stands).
+func changeFileRow(id string, r vcs.Change, selected, focused bool, dc diffColors, state ...layout.Node) layout.Node {
 	mark := layout.TextStyle{Bold: true, Color: layout.ColorWarning}
 	switch r.Status {
 	case vcs.Added:
@@ -501,7 +537,7 @@ func changeFileRow(id string, r vcs.Change, selected, focused bool, dc diffColor
 	}
 	row := kit.ListRow{
 		ID: id, Title: r.Path, KeepEnd: kit.NameEnd(r.Path), Selected: selected, Active: focused,
-		Trailing: []layout.Node{layout.Label{Runs: counts}},
+		Trailing: append(state, layout.Label{Runs: counts}),
 	}.Layout().(layout.Row)
 	row.Children = append([]layout.Node{layout.Label{NodeBase: layout.NodeBase{W: layout.Fixed(2)}, Text: string(rune(r.Status)), Style: mark}}, row.Children...)
 	return row
