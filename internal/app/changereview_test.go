@@ -116,11 +116,13 @@ func TestReviewPagePutsJudgementFirst(t *testing.T) {
 			t.Fatalf("no %q in\n%s", w, text)
 		}
 	}
-	// aa.go was selected, untouched: the fold that took it in is, and opens by
-	// keyboard and by mouse.
-	if it, _ := cl.selected(); !it.fold {
+	// Nobody chose yet: the first file to judge is selected, not aa.go, first
+	// by name, nor the fold that took it in.
+	if it, _ := cl.selected(); it.path != "b.go" {
 		t.Fatalf("selected %+v", it)
 	}
+	// The fold opens by keyboard and by mouse.
+	d.Send(key(flatte.KeyEnd))
 	d.Send(key(flatte.KeyRight))
 	if got := pageItems(cl); len(got) != 6 || got[4] != "aa.go" || got[5] != "e.go" {
 		t.Fatalf("opened: %q", got)

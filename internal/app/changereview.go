@@ -106,8 +106,8 @@ type changeItem struct {
 	head  string // the group's title
 }
 
-// arrange puts cl's rows in the page's order. The selection stays on its
-// file, or on the fold that took it in.
+// arrange puts cl's rows in the page's order. A selection the user made
+// stays on its file, or on the fold that took it in.
 func (cl *changeList) arrange() {
 	at, had := cl.selected()
 	path := ""
@@ -140,6 +140,8 @@ func (cl *changeList) arrange() {
 	}
 	cl.list.SetCount(len(cl.items))
 	switch {
+	case !cl.touched:
+		cl.list.Select(0) // nobody chose yet: what to judge first
 	case path != "":
 		cl.selectPath(path)
 	case had:
