@@ -18,13 +18,18 @@ mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
 
 # The binary: one build per architecture, joined. The terminal package uses
 # cgo, so Intel builds through clang's x86_64 target.
+tags=$("$root/scripts/grammars.sh") # no copyleft grammars in a release
 for arch in arm64 amd64; do
 	cc="clang -arch arm64"
 	[ "$arch" = amd64 ] && cc="clang -arch x86_64"
 	(cd "$root" && GOWORK=off CGO_ENABLED=1 GOOS=darwin GOARCH=$arch CC="$cc" \
-		go build -trimpath -ldflags "-s -w -X main.version=$version" -o "$work/penne-$arch" ./cmd/penne)
+		go build -trimpath -tags "$tags" -ldflags "-s -w -X main.version=$version" -o "$work/penne-$arch" ./cmd/penne)
 done
 lipo -create -output "$app/Contents/MacOS/penne" "$work/penne-arm64" "$work/penne-amd64"
+
+# The licences of the syntax grammars in the binary.
+cp "$("$root/scripts/grammars.sh" notices)" "$app/Contents/Resources/THIRD_PARTY_NOTICES"
+chmod 644 "$app/Contents/Resources/THIRD_PARTY_NOTICES"
 
 # The icon: the logo on Apple's icon grid (its rounded square 824 of 1024
 # points, centred), at every size an .icns holds.
