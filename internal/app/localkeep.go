@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"errors"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -25,6 +26,8 @@ const (
 	keptDelete  = "Before Delete"
 	keptRestore = "Restored"
 	keptReplace = "Before Replace in Files"
+	keptDiscard = "Before Discard"
+	keptReject  = "Before Reject"
 )
 
 // localStore is the workspace's history store, opened for it at first use
@@ -161,6 +164,50 @@ func keepTrashed(store *localhist.Store, root, disk string) {
 		}
 		return nil
 	})
+}
+
+// trashKept removes the file at disk as Files' Move to Trash does: kept in
+// the local history, then moved to the Trash. A folder is refused (what
+// removes a file names one). It runs off the loop, under the file system
+// lock.
+func trashKept(store *localhist.Store, root, disk string, moveToTrash func(string, string) error) error {
+	fi, err := os.Lstat(disk)
+	if err != nil {
+		return err
+	}
+	if fi.IsDir() {
+		return errors.New(filepath.Base(disk) + " is a folder")
+	}
+	if fi.Mode().IsRegular() { // not what a link leads to
+		keepTrashed(store, root, disk)
+	}
+	return moveToTrash(filepath.Dir(disk), filepath.Base(disk))
+}
+
+// keepDiscarded keeps the file at disk before its changes are thrown away:
+// in the local history, or, when that does not take it (binary, large, no
+// history kept), in the Trash (moveToTrash; nil: there is none, and it
+// fails). A file already gone needs no copy. It runs off the loop, under
+// the file system lock.
+func keepDiscarded(store *localhist.Store, root, disk string, moveToTrash func(string, string) error) error {
+	fi, err := os.Lstat(disk)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if store != nil && fi.Mode().IsRegular() {
+		if data, err := readKept(disk); err == nil {
+			if _, err := keep(store, nameIn(root, disk), data, keptDiscard); err == nil {
+				return nil
+			}
+		}
+	}
+	if moveToTrash == nil {
+		return errors.New(filepath.Base(disk) + " is not text the local history keeps")
+	}
+	return trashKept(nil, root, disk, moveToTrash)
 }
 
 // keepAgentFiles keeps the files an agent's tool call changes: before

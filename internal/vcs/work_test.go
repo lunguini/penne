@@ -234,15 +234,11 @@ func TestDiscard(t *testing.T) {
 		t.Fatal(err)
 	}
 	branchWrite(t, dir, "a.txt", "staged, then more\n")
-	branchWrite(t, dir, "new.txt", "n\n")
-	if err := Discard(ctx, dir, false, "a.txt"); err != nil {
+	if err := Discard(ctx, dir, "a.txt"); err != nil {
 		t.Fatal(err)
 	}
 	if got := readBranchFile(t, filepath.Join(dir, "a.txt")); got != "staged\n" {
 		t.Fatalf("a.txt = %q: the staged change should stay", got)
-	}
-	if err := Discard(ctx, dir, true, "new.txt"); err != nil {
-		t.Fatal(err)
 	}
 	if got := areas(t, dir); got != "a.txt staged M" {
 		t.Fatalf("after discarding: %s", got)

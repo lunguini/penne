@@ -153,6 +153,16 @@ func settingsAt(path string) testOption {
 	}
 }
 
+// trashTo is a Trash in dir: what is moved there keeps its name.
+func trashTo(dir string) testOption {
+	return func(d *deps) {
+		d.hasTrash = true
+		d.moveToTrash = func(root, p string) error {
+			return os.Rename(filepath.Join(root, filepath.FromSlash(p)), filepath.Join(dir, filepath.Base(p)))
+		}
+	}
+}
+
 func stateOff() testOption {
 	return func(d *deps) { d.stateDir = func() (string, error) { return "", nil } }
 }

@@ -197,23 +197,15 @@ func JoinLines(lines []string, crlf, final bool) []byte {
 	return b.Bytes()
 }
 
-// Discard throws away the working tree's unstaged changes to paths (they
-// become what is staged); untracked paths are deleted.
-func Discard(ctx context.Context, dir string, untracked bool, paths ...string) error {
+// Discard throws away the working tree's unstaged changes to paths: they
+// become what is staged. The caller keeps a copy.
+func Discard(ctx context.Context, dir string, paths ...string) error {
 	if len(paths) == 0 {
 		return nil
 	}
 	top, err := branchTop(ctx, dir)
 	if err != nil {
 		return err
-	}
-	if untracked {
-		for _, p := range paths {
-			if err := os.Remove(filepath.Join(top, filepath.FromSlash(p))); err != nil && !errors.Is(err, os.ErrNotExist) {
-				return err
-			}
-		}
-		return nil
 	}
 	_, err = branchGitWrite(ctx, top, append([]string{"--literal-pathspecs", "checkout", "--"}, paths...)...)
 	return err

@@ -2,6 +2,8 @@ package app
 
 import (
 	"context"
+	"fmt"
+	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -90,22 +92,41 @@ func (s *State) commitAction(act, arg string, fx flatte.Effects[State]) {
 }
 
 // confirmDiscard asks before throwing away a file's unstaged changes, or
-// deleting an untracked file.
+// deleting an untracked file; either can be brought back (keepDiscarded,
+// trashKept).
 func (s *State) confirmDiscard(area vcs.Area, path string, fx flatte.Effects[State]) {
 	untracked := area == vcs.Untracked
 	dialog := flatte.AlertDialog{
 		Title:   "Discard the changes to " + baseName(path) + "?",
-		Message: "Its unstaged changes are lost; what is staged stays.",
+		Message: "It goes back to what is staged. Local History keeps a copy (the Trash, if it is not text).",
 		Buttons: []string{"Discard", "Cancel"},
 	}
+	where := "It goes to the Trash."
+	store, root, moveToTrash, copyTo := s.localStore(), s.root, s.deps.moveToTrash, s.deps.moveToTrash
+	if !s.deps.hasTrash {
+		where, copyTo = "Local History keeps a copy if it is text.", nil
+		dialog.Message = "It goes back to what is staged. Local History keeps a copy."
+	}
 	if untracked {
-		dialog.Title, dialog.Message, dialog.Buttons = "Delete "+baseName(path)+"?", "Git does not track it, so it cannot be brought back.", []string{"Delete", "Cancel"}
+		dialog.Title, dialog.Message, dialog.Buttons = "Delete "+baseName(path)+"?", "Git does not track it. "+where, []string{"Delete", "Cancel"}
 	}
 	flatte.Alert(fx, "commit.discard", dialog, func(s *State, button int, err error) {
 		if err != nil || button != 0 {
 			return
 		}
-		s.commitRun("Discarding…", func(ctx context.Context, top string) error { return vcs.Discard(ctx, top, untracked, path) },
+		s.commitRun("Discarding…", func(ctx context.Context, top string) error {
+			_, err := withFileSystemLock(func() (struct{}, error) {
+				disk := filepath.Join(top, filepath.FromSlash(path))
+				if untracked {
+					return struct{}{}, trashKept(store, root, disk, moveToTrash)
+				}
+				if err := keepDiscarded(store, root, disk, copyTo); err != nil {
+					return struct{}{}, fmt.Errorf("nothing was discarded, as no copy could be kept: %w", err)
+				}
+				return struct{}{}, vcs.Discard(ctx, top, path)
+			})
+			return err
+		},
 			func(s *State, fx flatte.Effects[State]) {
 				if f := s.files[s.commitPath(path)]; f != nil {
 					s.checkDisk([]*openFile{f}, fx) // a clean tab takes the file back now
