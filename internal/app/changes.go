@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/lunguini/flatte"
 	"github.com/lunguini/flatte/flatui"
@@ -160,8 +161,9 @@ func (s *State) openCompare(ref string, fx flatte.Effects[State]) {
 func (s *State) loadChanges(cl *changeList, fx flatte.Effects[State]) {
 	root, dir, key, against := s.root, cl.dir, cl.key(), cl.against
 	type listing struct {
-		set  vcs.ChangeSet
-		rows []changeRow
+		set    vcs.ChangeSet
+		rows   []changeRow
+		newest time.Time // when a changed file was last written
 	}
 	flatte.Latest(fx, "changes.load:"+key,
 		func(ctx context.Context) (listing, error) {
@@ -179,7 +181,7 @@ func (s *State) loadChanges(cl *changeList, fx flatte.Effects[State]) {
 			if real, err := filepath.EvalSymlinks(top); err == nil {
 				top = real
 			}
-			return listing{set, changeRows(set, top)}, nil
+			return listing{set, changeRows(set, top), newestChange(set)}, nil
 		},
 		func(s *State, l listing, err error) {
 			if s.root != root || s.changes[key] != cl {
@@ -188,6 +190,9 @@ func (s *State) loadChanges(cl *changeList, fx flatte.Effects[State]) {
 			cl.err = err
 			if err == nil {
 				cl.set, cl.rows, cl.loaded = l.set, s.sessionRows(cl, l.set, l.rows), true
+				if sess := s.briefSession(cl); sess != nil {
+					sess.FilesChanged(l.newest)
+				}
 				s.loadChangeSymbols(cl, fx)
 			}
 			cl.list.SetCount(len(cl.rows))

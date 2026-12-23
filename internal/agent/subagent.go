@@ -166,6 +166,7 @@ func (s *Session) stopped(e Event, set func(State)) {
 		set(Working)
 		return
 	}
+	s.dropStarted(len(s.started))
 	s.subAsks = false
 	set(Idle)
 }
@@ -173,4 +174,5 @@ func (s *Session) stopped(e Event, set func(State)) {
 // noSubagents forgets them all: the session started, ended or failed.
 func (s *Session) noSubagents() {
 	s.Subagents, s.launches, s.subAsks = nil, nil, false
+	s.dropStarted(len(s.started)) // nothing it ran goes on
 }

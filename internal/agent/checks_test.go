@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/lunguini/penne/internal/testwait"
 )
@@ -125,8 +126,133 @@ func TestCheckRunners(t *testing.T) {
 	}
 }
 
+// bash is a shell call's report as Claude Code 2.1.357 sends it.
 func bash(name string, sec int, command string, kv ...any) Event {
-	return ev(name, sec, append([]any{"tool_name", "Bash", "tool_input", map[string]any{"command": command}}, kv...)...)
+	base := []any{"tool_name", "Bash", "tool_input", map[string]any{"command": command}}
+	switch name {
+	case "PostToolUse":
+		base = append(base, "tool_response", map[string]any{"stdout": "ok", "stderr": "", "interrupted": false, "isImage": false, "noOutputExpected": false})
+	case "PostToolUseFailure":
+		base = append(base, "is_interrupt", false, "duration_ms", 12.0)
+	}
+	return ev(name, sec, append(base, kv...)...)
+}
+
+// What a command line gives away is masked before it is kept.
+func TestCheckCommandsHideSecrets(t *testing.T) {
+	t.Parallel()
+	for in, want := range map[string]string{
+		"TOKEN=s3cret npm test":                                       "TOKEN=… npm test",
+		"DB='s3cret x' FOO=\"s3cret\" npm test":                       "DB=… FOO=… npm test",
+		"env -u X API_KEY=s3cret \"B=s3cret\" npm test":               "env -u X API_KEY=… B=… npm test",
+		"time env API_KEY=s3cret npm test":                            "time env API_KEY=… npm test",
+		"GOOS=windows CGO_ENABLED=0 CI=1 go test":                     "GOOS=windows CGO_ENABLED=0 CI=1 go test",
+		"NODE_ENV=test RUST_LOG=debug PYTHONPATH=. pytest":            "NODE_ENV=test RUST_LOG=debug PYTHONPATH=. pytest",
+		"GOOGLE_API_KEY=s3cret GOOGLE_X=s3cret GOAUTH=s3cret go test": "GOOGLE_API_KEY=… GOOGLE_X=… GOAUTH=… go test",
+		"GOPROXY=https://u:s3cret@proxy.x go test":                    "GOPROXY=https://…@proxy.x go test",
+		"GOFLAGS='-ldflags=-Xmain.apiKey=s3cret' go test":             "GOFLAGS=-ldflags=-Xmain.apiKey=… go test",
+		"npm test -- --token=s3cret -v":                               "npm test -- --token=… -v",
+		"npm test -- --token s3cret -v":                               "npm test -- --token … -v",
+		"npm test -- --auth-token \"s3cret x\"":                       "npm test -- --auth-token …",
+		"npm test -- --token --verbose":                               "npm test -- --token --verbose",
+		"npm test -- --header 'Authorization: Bearer s3cret'":         "npm test -- --header Authorization: …",
+		"npm test -- --env=DB_PASS=s3cret":                            "npm test -- --env=DB_PASS=…",
+		"mvn -Dpassword=s3cret test":                                  "mvn -Dpassword=… test",
+		"make test PGPASSWORD=s3cret V=1":                             "make test PGPASSWORD=… V=1",
+		"pytest --url https://s3cret@x.io/a":                          "pytest --url https://…@x.io/a",
+		"pytest --url 'postgres://u:s3/cret@x.io/a'":                  "pytest --url 'postgres://…@x.io/a'",
+		"pytest --url 'https://x.io/?a=1&access_token=s3cret'":        "pytest --url https://x.io/?a=1&access_token=…",
+		"go test $(TOKEN=s3cret pkgs)":                                "go test $(…)",
+		"go test `curl --password s3cret x`":                          "go test `…`",
+		"go test \"$(cat <<E\ns3cret\nE\n)\"":                         "go test \"$(…)\"",
+		"npm test -- ${TOKEN:-s3cret} ${PKG:-all}":                    "npm test -- ${TOKEN:-…} ${PKG:-all}",
+		"go test $(go list ./...)":                                    "go test $(go list ./...)",
+		"go test -run=TestAuth -run TestToken ./auth/key":             "go test -run=TestAuth -run TestToken ./auth/key",
+		"npx jest --passWithNoTests src":                              "npx jest --passWithNoTests src",
+		"npm test -- --author me --no-auth x":                         "npm test -- --author me --no-auth x",
+	} {
+		ss := Sessions{}
+		ss.Apply(bash("PostToolUse", 1, in))
+		var got []string
+		for _, c := range ss["s1"].Checks {
+			got = append(got, c.Command)
+		}
+		if strings.Join(got, "|") != want {
+			t.Errorf("%s\n got %q\nwant %q", in, got, want)
+		}
+	}
+	// One command, whatever the value.
+	ss := Sessions{}
+	ss.Apply(bash("PostToolUseFailure", 1, "TOKEN=a npm test", "error", "Exit code 3\nboom"))
+	ss.Apply(bash("PostToolUse", 2, "TOKEN=b npm test"))
+	if cs := ss["s1"].Checks; len(cs) != 1 || cs[0].Outcome != OutcomePassed {
+		t.Fatalf("checks %+v", cs)
+	}
+}
+
+// Files changed some other way outdate the checks that began before.
+func TestFilesChangedOutsideToolsOutdateChecks(t *testing.T) {
+	t.Parallel()
+	at := func(sec int) time.Time { return t0.Add(time.Duration(sec) * time.Second) }
+	ss := Sessions{}
+	ss.Apply(ev("UserPromptSubmit", 0, "prompt", "fix the flaky checkout test"))
+	ss.Apply(bash("PreToolUse", 10, "go vet", "tool_use_id", "a"))
+	ss.Apply(bash("PostToolUse", 20, "go vet", "tool_use_id", "a"))
+	ss.Apply(bash("PreToolUse", 30, "go test", "tool_use_id", "b"))
+	ss.Apply(bash("PostToolUse", 40, "go test", "tool_use_id", "b"))
+	s := ss["s1"]
+	if !s.Checks[0].Began.Equal(at(10)) || !s.Checks[0].At.Equal(at(20)) {
+		t.Fatalf("times %+v", s.Checks[0])
+	}
+	before := s.Checks
+	s.FilesChanged(time.Time{})
+	s.FilesChanged(at(10))
+	if s.Checks[0].Outdated {
+		t.Fatal("a change before it began outdated it")
+	}
+	s.FilesChanged(at(15)) // while the first ran
+	if !s.Checks[0].Outdated || s.Checks[1].Outdated || before[0].Outdated {
+		t.Fatalf("changed at 15: %+v (kept %+v)", s.Checks, before)
+	}
+	ss.Apply(bash("PreToolUse", 50, "go build", "tool_use_id", "c"))
+	s.FilesChanged(at(55))
+	s.FilesChanged(at(5)) // an older listing takes nothing back
+	ss.Apply(bash("PostToolUse", 60, "go build", "tool_use_id", "c"))
+	if !s.Checks[1].Outdated || !s.Checks[2].Outdated {
+		t.Fatalf("changed at 55: %+v", s.Checks)
+	}
+	if c := restart(t, ss)["s1"].Checks; !c[2].Began.Equal(at(50)) || !c[2].Outdated {
+		t.Fatalf("restored %+v", c)
+	}
+}
+
+// A call may never be reported on: it is forgotten as the turn ends, and
+// the session is not said to have run no check.
+func TestUnreportedChecksAreForgotten(t *testing.T) {
+	t.Parallel()
+	for _, end := range []Event{
+		ev("Stop", 9, "last_assistant_message", "all done", "background_tasks", []any{}, "session_crons", []any{}),
+		ev("StopFailure", 9), ev("Interrupt", 9), ev("SessionEnd", 9),
+	} {
+		ss := Sessions{}
+		ss.Apply(ev("SessionStart", 0, "source", "startup"))
+		ss.Apply(edit(1, "/repo/a.go"))
+		ss.Apply(bash("PreToolUse", 2, "go test", "tool_use_id", "x"))
+		ss.Apply(end)
+		if s := ss["s1"]; len(s.started) != 0 || s.NoChecks() {
+			t.Errorf("%s: %d started, no checks %v", end.Name, len(s.started), s.NoChecks())
+		}
+	}
+	ss := Sessions{}
+	ss.Apply(ev("SubagentStart", 0, "agent_id", "bg", "agent_type", "x"))
+	for i := range 3 * maxStarted {
+		ss.Apply(bash("PreToolUse", i, "go test", "tool_use_id", fmt.Sprint(i), "agent_id", "bg"))
+		ss.Apply(ev("Stop", i)) // the subagent runs on, and so may its checks
+	}
+	s := ss["s1"]
+	if _, latest := s.started[fmt.Sprint(3*maxStarted-1)]; len(s.started) != maxStarted || !latest {
+		t.Fatalf("%d started kept, the latest %v", len(s.started), latest)
+	}
 }
 
 func TestCheckOutcomes(t *testing.T) {
@@ -155,7 +281,7 @@ func TestCheckOutcomes(t *testing.T) {
 		{Claude, "PostToolUse", cmd, response("backgroundTaskId", "b1"), OutcomeUnknown},
 		{Claude, "PostToolUse", cmd, background, OutcomeUnknown},
 		{Claude, "PostToolUse", cmd + " | tail", nil, OutcomeUnknown},
-		{Claude, "PostToolUseFailure", cmd, failure("Exit code 1\nFAIL"), OutcomeFailed},
+		{Claude, "PostToolUseFailure", cmd, failure("Exit code 3\nboom"), OutcomeFailed},
 		{Claude, "PostToolUseFailure", cmd, failure("Exit code 1"), OutcomeFailed},
 		{Claude, "PostToolUseFailure", cmd, append(failure("Exit code 1\nFAIL"), "is_interrupt", true), OutcomeUnknown},
 		{Claude, "PostToolUseFailure", cmd, failure("Exit code 127\ngo: command not found"), OutcomeUnknown},
@@ -212,7 +338,7 @@ func TestChecksReplaceAndOutdate(t *testing.T) {
 	t.Parallel()
 	ss := Sessions{}
 	ss.Apply(ev("UserPromptSubmit", 0, "prompt", "fix the flaky checkout test"))
-	ss.Apply(bash("PostToolUseFailure", 1, "go test ./...", "error", "Exit code 1\nFAIL"))
+	ss.Apply(bash("PostToolUseFailure", 1, "go test ./...", "error", "Exit code 3\nboom"))
 	ss.Apply(bash("PostToolUse", 2, "go vet ./..."))
 	s := ss["s1"]
 	kept := ss.Keep("")[0].Checks

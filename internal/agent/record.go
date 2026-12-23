@@ -137,7 +137,7 @@ func (s *Session) restoreRecord(k Session) {
 	s.setAsks(asks)
 	for _, c := range k.Checks {
 		if i := s.checkIndex(c); i < 0 {
-			c.Outdated = c.Outdated || s.edited.After(c.At)
+			c.Outdated = c.Outdated || s.edited.After(c.Began)
 			s.Checks = append(slices.Clone(s.Checks), c)
 		}
 	}

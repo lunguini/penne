@@ -24,6 +24,13 @@ const (
 func toolReport(name, session, cwd string, sec int, tool string, input map[string]any, kv ...string) agent.Event {
 	e := hookReport(name, session, "", sec, append([]string{"cwd", cwd, "tool_name", tool}, kv...)...)
 	e.Payload["tool_input"] = input
+	switch {
+	case tool != "Bash":
+	case name == "PostToolUse":
+		e.Payload["tool_response"] = map[string]any{"stdout": "ok", "stderr": "", "interrupted": false, "isImage": false, "noOutputExpected": false}
+	case name == "PostToolUseFailure":
+		e.Payload["is_interrupt"], e.Payload["duration_ms"] = false, 12.0
+	}
 	return e
 }
 
@@ -41,12 +48,23 @@ func briefed(t *testing.T, width int, events func(root string) []agent.Event, op
 	t.Helper()
 	root := gitWorkspace(t, map[string]string{"client.go": "package p\n", "retry.go": "package p\n"},
 		map[string]string{"client.go": "package p\n\nvar a int\n", "retry.go": "package p\n\nvar b int\n"})
+	changedAt(t, root, 100)
 	d := launch(t, root, append([]testOption{withReports(t, events(root)...)}, options...)...)
 	d.Resize(width, 50)
 	d.Settle()
 	d.State().agents.clock = time.Unix(600, 0)
 	openBrief(t, d, root)
 	return d, root
+}
+
+// changedAt sets when root's changed files were last written.
+func changedAt(t *testing.T, root string, sec int64) {
+	t.Helper()
+	for _, f := range []string{"client.go", "retry.go"} {
+		if err := os.Chtimes(filepath.Join(root, f), time.Unix(sec, 0), time.Unix(sec, 0)); err != nil {
+			t.Fatal(err)
+		}
+	}
 }
 
 func openBrief(t *testing.T, d *flatest.Driver[State], root string) {
@@ -241,6 +259,32 @@ func TestReviewBriefSaysOnlyWhatIsKnown(t *testing.T) {
 		t.Fatalf("the workspace's list:\n%s", text)
 	}
 	wantNotIn(t, d, "go build", "Move the retry")
+}
+
+// A file changed through the shell, or by the user, outdates the checks
+// before it, also one the session's list does not show.
+func TestReviewBriefSeesFilesChangedOutsideTools(t *testing.T) {
+	t.Parallel()
+	d, root := briefed(t, 150, briefEvents)
+	if text := pageText(d); !strings.Contains(text, "passed 8m ago\n") { // go build, at 120
+		t.Fatalf("before:\n%s", text)
+	}
+	if err := os.Remove(filepath.Join(root, "client.go")); err != nil { // a deleted file has no time
+		t.Fatal(err)
+	}
+	other := filepath.Join(root, "notes.txt")
+	if err := os.WriteFile(other, []byte("mine\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chtimes(other, time.Unix(200, 0), time.Unix(200, 0)); err != nil {
+		t.Fatal(err)
+	}
+	clickTarget(t, d, idChangesRefresh)
+	d.Settle()
+	if text := pageText(d); !strings.Contains(text, "passed 8m ago, files changed since") || !strings.Contains(text, "failed 6m ago\n") { // go test, at 240
+		t.Fatalf("after:\n%s", text)
+	}
+	wantNotIn(t, d, "notes.txt")
 }
 
 // The brief is there again after a restart.

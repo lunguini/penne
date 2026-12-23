@@ -20,20 +20,22 @@ const (
 // Check is the latest run of a command that tests, lints, type checks or
 // builds.
 type Check struct {
-	Command string    `json:"command"`       // as written, without the rest of its command line
+	Command string    `json:"command"`       // as written, secrets masked, without the rest of its command line
 	Dir     string    `json:"dir,omitempty"` // where it ran
 	Outcome Outcome   `json:"outcome,omitempty"`
+	Began   time.Time `json:"began"`
 	At      time.Time `json:"at"` // when it was reported
-	// Outdated: a tool changed a file after it began. (Files a shell
-	// command or the user changed are not known.)
+	// Outdated: a file changed after it began, by a tool or as
+	// FilesChanged was told.
 	Outdated bool `json:"outdated,omitempty"`
 }
 
-// maxChecks is how many checks a session keeps, and maxCheckText the
-// longest command, in characters.
+// maxChecks is how many checks a session keeps, maxCheckText the longest
+// command, in characters.
 const (
 	maxChecks    = 20
 	maxCheckText = 300
+	maxStarted   = 50 // checks started and not reported on
 )
 
 // shellTools run their tool_input.command in a shell: Claude Code's and
@@ -54,11 +56,7 @@ func (s *Session) check(e Event) {
 	}
 	if !shellTools[e.str("tool_name")] {
 		if e.Name == "PostToolUse" && len(changedFiles(e)) > 0 {
-			s.edited = e.At
-			s.Checks = slices.Clone(s.Checks) // the kept state may still be being written
-			for i := range s.Checks {
-				s.Checks[i].Outdated = true
-			}
+			s.FilesChanged(e.At)
 		}
 		return
 	}
@@ -72,6 +70,9 @@ func (s *Session) check(e Event) {
 			s.started = map[string]time.Time{}
 		}
 		s.started[call] = e.At
+		if len(s.started) > maxStarted {
+			s.dropStarted(1)
+		}
 		return
 	}
 	began, ok := s.started[call]
@@ -81,7 +82,7 @@ func (s *Session) check(e Event) {
 	delete(s.started, call)
 	exit := exitOf(e)
 	for _, f := range found {
-		c := Check{Command: PlainText(f.command, maxCheckText), Dir: dirIn(e.str("cwd"), f.dir), Outcome: f.outcome(exit), At: e.At, Outdated: s.edited.After(began)}
+		c := Check{Command: PlainText(f.command, maxCheckText), Dir: dirIn(e.str("cwd"), f.dir), Outcome: f.outcome(exit), Began: began, At: e.At, Outdated: s.edited.After(began)}
 		s.Checks = slices.Clone(s.Checks)
 		if i := s.checkIndex(c); i >= 0 {
 			s.Checks = slices.Delete(s.Checks, i, i+1)
@@ -89,6 +90,36 @@ func (s *Session) check(e Event) {
 		s.Checks = append(s.Checks, c)
 	}
 	s.trimChecks()
+}
+
+// FilesChanged takes note that files were changed at t, however that was:
+// checks that began before are outdated.
+func (s *Session) FilesChanged(t time.Time) {
+	if t.After(s.edited) {
+		s.edited = t
+	}
+	s.Checks = slices.Clone(s.Checks) // the kept state may still be being written
+	for i := range s.Checks {
+		if t.After(s.Checks[i].Began) {
+			s.Checks[i].Outdated = true
+		}
+	}
+}
+
+// dropStarted forgets the n checks started first (all, for fewer), whose
+// end was not reported. Something ran that Penne knows no more of, so the
+// session is no longer known whole.
+func (s *Session) dropStarted(n int) {
+	for ; n > 0 && len(s.started) > 0; n-- {
+		first := ""
+		for call, at := range s.started {
+			if f, ok := s.started[first]; !ok || at.Before(f) {
+				first = call
+			}
+		}
+		delete(s.started, first)
+		s.Whole = false
+	}
 }
 
 // checkIndex is the index of the kept run of c's command (-1: none).
@@ -327,7 +358,7 @@ var wrappers = []struct {
 	skip   int      // arguments of its own (timeout's duration)
 	valued []string // flags whose value is the next argument
 }{
-	{words: []string{"time"}}, {words: []string{"command"}}, {words: []string{"nohup"}}, {words: []string{"env"}},
+	{words: []string{"time"}}, {words: []string{"command"}}, {words: []string{"nohup"}}, {words: []string{"env"}, valued: []string{"-u", "-C"}},
 	{words: []string{"nice"}, valued: []string{"-n"}},
 	{words: []string{"timeout"}, skip: 1, valued: []string{"-k", "-s"}},
 	{words: []string{"npx"}, valued: []string{"-p", "--package"}}, {words: []string{"bunx"}}, {words: []string{"pnpx"}},

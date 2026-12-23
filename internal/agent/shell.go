@@ -60,15 +60,6 @@ func (c shellCmd) name() string {
 	return ""
 }
 
-// text is the command as written, on one line.
-func (c shellCmd) text() string {
-	raw := make([]string, len(c.words))
-	for i, w := range c.words {
-		raw[i] = w.raw
-	}
-	return strings.Join(strings.Fields(strings.Join(raw, " ")), " ")
-}
-
 // cd is the folder this cd leads to from dir ("" where the line began, or
 // not known: cd -).
 func (c shellCmd) cd(dir string) string {

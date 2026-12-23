@@ -1,10 +1,12 @@
 package app
 
 import (
+	"os"
 	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"github.com/lunguini/flatte"
@@ -12,6 +14,7 @@ import (
 	"github.com/lunguini/flatte/flatui/layout"
 
 	"github.com/lunguini/penne/internal/agent"
+	"github.com/lunguini/penne/internal/vcs"
 )
 
 // The brief opens an agent session's list of changes: what the user asked,
@@ -72,6 +75,18 @@ func (s *State) readBriefs() {
 		short, cut := clipMarkdown(b.of)
 		b.whole, b.short, b.cut = docTextOf(b.of, true), docTextOf(short, true), cut
 	}
+}
+
+// newestChange is when a file of set was last written, by whatever means
+// (zero: none there). It runs off the loop.
+func newestChange(set vcs.ChangeSet) time.Time {
+	var newest time.Time
+	for _, c := range set.Files {
+		if fi, err := os.Lstat(filepath.Join(set.Top, filepath.FromSlash(c.Path))); err == nil && fi.ModTime().After(newest) { // a deleted file has no time
+			newest = fi.ModTime()
+		}
+	}
+	return newest
 }
 
 // clipText is the beginning of text when it is long: its first lines, cut
