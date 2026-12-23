@@ -95,17 +95,24 @@ func TestFishQuote(t *testing.T) {
 }
 
 // A real shell, started with the integration in a terminal, marks its
-// prompts and commands, and still reads the user's own startup file.
+// prompts and commands, and still reads the user's own startup file. A bash
+// before 4.4 (macOS's /bin/bash is 3.2) has no PS0, so nothing marks where a
+// command's output starts; its end and status still are.
 func TestIntegratedShellsMarkCommands(t *testing.T) { // not parallel: real PTYs
 	for _, c := range []struct{ shell, rc, line string }{
 		{"zsh", ".zshrc", "export PENNE_RC=yes\nPS1='%# '\n"},
 		{"bash", ".bash_profile", "export PENNE_RC=yes\nPS1='$ '\n"},
+		{"/bin/bash", ".bash_profile", "export PENNE_RC=yes\nPS1='$ '\n"},
 		{"fish", ".config/fish/config.fish", "set -gx PENNE_RC yes\nfunction fish_prompt; printf '> '; end\n"},
 	} {
 		t.Run(c.shell, func(t *testing.T) {
 			path, err := exec.LookPath(c.shell)
 			if err != nil {
 				t.Skipf("no %s", c.shell)
+			}
+			marksOutput := true
+			if filepath.Base(path) == "bash" {
+				marksOutput = exec.Command(path, "-c", "((BASH_VERSINFO[0] * 100 + BASH_VERSINFO[1] >= 404))").Run() == nil
 			}
 			home, dir := t.TempDir(), t.TempDir()
 			rc := filepath.Join(home, c.rc)
@@ -140,16 +147,20 @@ func TestIntegratedShellsMarkCommands(t *testing.T) { // not parallel: real PTYs
 			})
 			cmds := s.Commands()
 			echo := len(cmds) - 2
-			if !cmds[echo].Succeeded() {
-				t.Fatalf("echo: %+v\nscreen:\n%s", cmds[echo], s.Text())
+			if c := cmds[echo]; c.Ran != marksOutput || !c.Status || c.Exit != 0 {
+				t.Fatalf("echo: %+v\nscreen:\n%s", c, s.Text())
 			}
-			if got := s.SpanText(s.OutputSpan(echo)); got != "rc=yes" {
+			if got := s.SpanText(s.OutputSpan(echo)); marksOutput && got != "rc=yes" || !strings.Contains(s.Text(), "\nrc=yes") {
 				t.Fatalf("echo's output = %q (the user's file must run)\nscreen:\n%s", got, s.Text())
 			}
 			in.Push([]byte("false\r"))
 			sh.until("false's end", func() bool {
 				cmds := s.Commands()
-				return len(cmds) >= 3 && cmds[len(cmds)-2].Failed()
+				if len(cmds) < 3 {
+					return false
+				}
+				c := cmds[len(cmds)-2]
+				return c.Ran == marksOutput && c.Ended && c.Status && c.Exit != 0
 			})
 		})
 	}
