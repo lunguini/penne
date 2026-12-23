@@ -189,6 +189,7 @@ func (s *State) agentReport(e agent.Event, fx flatte.Effects[State]) {
 		s.forgetAcceptedOf(id) // ended with nothing to show
 	}
 	defer s.followTouches()
+	defer s.readBriefs()
 	defer s.returnEnded(live)
 	if e.At.After(s.agents.clock) {
 		s.agents.clock = e.At

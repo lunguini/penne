@@ -251,12 +251,17 @@ func infoHeader(kind docInfoKind, count string) []layout.Node {
 // docBlocks is documentation drawn as the Markdown pages draw it, in the
 // panel's inset; id prefixes its blocks' IDs.
 func (s *State) docBlocks(doc markdown.Doc, g bool, id string) layout.Node {
+	return layout.Col{NodeBase: layout.NodeBase{W: layout.Grow(1), PadLeft: 1, PadRight: 1, PadTop: 1, PadBottom: 1}, Children: s.docNodes(doc, g, id)}
+}
+
+// docNodes is docBlocks without the inset.
+func (s *State) docNodes(doc markdown.Doc, g bool, id string) []layout.Node {
 	p := s.termPalette()
 	o := markdown.Options{Graphical: g, Palette: &p, LinePoints: s.line, ID: id}
 	if th := s.settings.frameTheme(g); th != nil {
 		o.MonoFont = th.MonoFont
 	}
-	return layout.Col{NodeBase: layout.NodeBase{W: layout.Grow(1), PadLeft: 1, PadRight: 1, PadTop: 1, PadBottom: 1}, Children: markdown.Blocks(doc, o)}
+	return markdown.Blocks(doc, o)
 }
 
 // signatureLine is the signature as the server shows it, in the code

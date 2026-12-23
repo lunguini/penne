@@ -78,6 +78,7 @@ type changeList struct {
 	symbols        map[string][]semdiff.Symbol
 	configSymbols  map[string][]configChange
 	symbolsReading bool // their read is out (a listing meanwhile lets it land)
+	brief          reviewBrief
 }
 
 // changeRow is a changed file and the path its diff opens: relative to
@@ -190,6 +191,7 @@ func (s *State) loadChanges(cl *changeList, fx flatte.Effects[State]) {
 				s.loadChangeSymbols(cl, fx)
 			}
 			cl.list.SetCount(len(cl.rows))
+			s.readBriefs()
 		})
 }
 
@@ -265,6 +267,7 @@ func (s *State) openChange(cl *changeList, i int, fx flatte.Effects[State]) {
 		return
 	}
 	cl.list.Select(i)
+	cl.brief.at = ""
 	rev := cl.reviewRev()
 	s.openDiff(cl.rows[i].path, rev, true, fx)
 	if dv := s.diffs[diffKey(cl.rows[i].path, rev)]; dv != nil && cl.agent != "" {
@@ -287,6 +290,9 @@ func (s *State) changesClick(target string, fx flatte.Effects[State]) bool {
 		if s.cleanupOffer(cl) {
 			s.confirmCleanup(cl, fx)
 		}
+		return true
+	}
+	if s.briefClick(cl, target) {
 		return true
 	}
 	if s.changeSymbolMoreClick(cl, target, fx) {
@@ -330,6 +336,9 @@ func (s *State) changesKey(k flatte.KeyEvent, fx flatte.Effects[State]) bool {
 	if cl == nil {
 		return false
 	}
+	if s.briefKey(cl, k) {
+		return true
+	}
 	if k.Key == flatte.KeyEnter {
 		s.openChange(cl, cl.list.Cursor(), fx)
 		return true
@@ -339,8 +348,7 @@ func (s *State) changesKey(k flatte.KeyEvent, fx flatte.Effects[State]) bool {
 	if !cl.list.Handle(idChangesView, k) {
 		return false
 	}
-	view, content := s.glideLines(idChangesView, idChangesContent)
-	cl.scroll.at = revealRow(cl.scroll.at, cl.lineOf(cl.list.Cursor()), cl.lineOf(len(cl.rows)), view, content, s.line <= 0)
+	s.revealChange(cl)
 	return true
 }
 
@@ -373,7 +381,7 @@ func revealSpan(scroll, top, bottom, viewH float64, whole bool) float64 {
 
 // overChanges reports a target on the list, for the wheel.
 func overChanges(target string) bool {
-	return target == idChangesView || target == idChangesContent || strings.HasPrefix(target, changeRowPrefix) || strings.HasPrefix(target, changeSymbolPrefix)
+	return target == idChangesView || target == idChangesContent || strings.HasPrefix(target, changeRowPrefix) || strings.HasPrefix(target, changeSymbolPrefix) || strings.HasPrefix(target, idBrief)
 }
 
 func (s *State) scrollChanges(cl *changeList, m flatte.MouseEvent) {
@@ -454,11 +462,14 @@ func (s *State) changesPageAt(v paneView, cl *changeList, g bool, p *theme.Palet
 	focused := v.focused()
 	var rows []layout.Node
 	for i, r := range cl.rows {
-		rows = append(rows, changeFileRow(v.id(changeRowPrefix)+strconv.Itoa(i), r.Change, i == cl.list.Cursor(), focused, dc))
+		rows = append(rows, changeFileRow(v.id(changeRowPrefix)+strconv.Itoa(i), r.Change, i == cl.list.Cursor() && cl.brief.at == "", focused, dc))
 		rows = append(rows, s.changeSymbolRowsAt(v, cl, i, dc)...)
 	}
 	if len(rows) == 0 {
 		rows = append(rows, layout.Label{NodeBase: layout.NodeBase{PadLeft: 1}, Text: "Nothing to review.", Style: subtle})
+	}
+	if brief := s.briefNode(v, cl, g); brief != nil {
+		rows = append([]layout.Node{brief}, rows...)
 	}
 	kids := []layout.Node{
 		head, hrule(g),
