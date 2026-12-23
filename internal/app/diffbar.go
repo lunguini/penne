@@ -134,6 +134,9 @@ func (s *State) diffBarLabel(dv *diffView, p *theme.Palette) layout.Node {
 		what = base + " ↔ Deleted"
 	}
 	runs := []layout.Run{{Text: what, Style: subtle}}
+	if f := dv.from; f != nil && dv.rev != diskRev && f.doc.Dirty() {
+		runs = append(runs, layout.Run{Text: " (unsaved)", Style: layout.TextStyle{Color: layout.ColorWarning}})
+	}
 	if !dv.loading && dv.err == nil {
 		del, ins := dv.removed, dv.added
 		switch {

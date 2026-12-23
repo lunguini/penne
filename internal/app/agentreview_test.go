@@ -238,3 +238,48 @@ func agentReviewSnapshot(t *testing.T) *State {
 	clickText(t, d, "TWO", 0, 0, flatte.MouseLeft, 1)
 	return d.State()
 }
+
+// A clean tab never hides what the disk has: an agent's newer edit shows in
+// the review by itself, and is not accepted by an Accept All made before it
+// showed. Unsaved edits show, and are said to be unsaved.
+func TestReviewShowsTheDiskOverACleanTab(t *testing.T) {
+	t.Parallel()
+	d, root, dv := reviewing(t, "a.txt")
+	s := d.State()
+	p := filepath.Join(root, "a.txt")
+	agentWrites := func(old, text string) {
+		t.Helper()
+		if err := os.WriteFile(p, []byte(strings.Replace(readFile(t, root, "a.txt"), old, text, 1)), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	agentWrites("five", "FIVE")
+	clickText(t, d, "Accept All", 0, 0, flatte.MouseLeft, 1) // before Penne looked
+	tick(d)
+	waitFor(t, d, "the newer edit", func(*State) bool { return dv.computed && len(dv.hunks()) == 3 })
+	if text := frameText(d.Frame()); !strings.Contains(text, "FIVE") || !strings.Contains(text, "2 of 3 accepted") || strings.Contains(text, "(unsaved)") {
+		t.Fatalf("the review:\n%s", text)
+	}
+	// Reject works on the disk's text; the clean tab's older one is not written back.
+	clickText(t, d, "FIVE", 0, 0, flatte.MouseLeft, 1)
+	clickText(t, d, "Reject", 0, 0, flatte.MouseLeft, 1)
+	waitFor(t, d, "the edit taken out", func(*State) bool { return !strings.Contains(readFile(t, root, "a.txt"), "FIVE") })
+	if got := readFile(t, root, "a.txt"); !strings.Contains(got, "TWO") || !strings.Contains(got, "EIGHT") {
+		t.Fatalf("a.txt = %q", got)
+	}
+	agentWrites("ten", "TEN") // opened afresh with the tab still behind
+	d.Send(flatte.MenuEvent{ID: actReviewAgent + actSep + "a\x00" + root})
+	d.Settle()
+	d.Send(key(flatte.KeyEnter))
+	waitFor(t, d, "the review again", func(s *State) bool {
+		dv = s.shownDiff()
+		return dv != nil && dv.computed && strings.Contains(frameText(d.Frame()), "TEN")
+	})
+	// Unsaved edits are shown as such.
+	s.viewForFile(s.files["a.txt"]).Insert("typed ")
+	d.Send(key(flatte.KeyHome)) // the diff follows each event
+	waitFor(t, d, "the unsaved text", func(*State) bool { return dv.computed && dv.from != nil })
+	if text := frameText(d.Frame()); !strings.Contains(text, "typed ") || !strings.Contains(text, "(unsaved)") {
+		t.Fatalf("unsaved edits:\n%s", text)
+	}
+}
