@@ -30,6 +30,7 @@ type openFile struct {
 	origin vcs.Origin  // set for a file that is not the workspace's own
 	asked  place       // the position it was last opened at
 	marks  changeMarks // its changes since HEAD, marked in the gutter (changemarks.go)
+	hits   servedHunks // the text the search results in it follow (textfollow.go)
 
 	// closeAfterSave: "Save" was chosen when closing its tab in the pane
 	// of this view ID (0: none); the tab closes once the save lands, if

@@ -252,3 +252,72 @@ func TestLineHunks(t *testing.T) {
 		}
 	}
 }
+
+// A line of the disk's text is found in an older tab by what is between the
+// changes, not by one block around them all.
+func TestALineOfTheDiskInAStaleTab(t *testing.T) {
+	t.Parallel()
+	root := restoreRoot(t, map[string]string{"a.txt": numbered(120, nil)})
+	d := launch(t, root)
+	d.Resize(160, 40)
+	openAll(t, d, "a.txt")
+	s := d.State()
+	f := s.currentFile().openFile
+	if err := os.WriteFile(filepath.Join(root, "a.txt"), []byte("new 1\nnew 2\nnew 3\n"+numbered(120, map[int]string{110: "changed"})), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	tick(d)
+	if !f.stale() {
+		t.Fatal("not stale")
+	}
+	for disk, want := range map[int]int{0: 0, 3: 0, 42: 39, 112: 109, 122: 119} {
+		if got := f.docLine(disk); got != want {
+			t.Errorf("line %d of the disk is line %d of the tab, want %d", disk, got, want)
+		}
+	}
+	// Edited and undone it is stale again, and the lines are the same.
+	typeText(d, "x")
+	d.Send(cmdKey('z'))
+	if got := f.docLine(42); !f.stale() || got != 39 {
+		t.Errorf("after an undo: stale %v, line %d", f.stale(), got)
+	}
+}
+
+// Results kept while the file they are in is stale stand on the disk's
+// lines, as those of a new search do, and come back when its text is kept.
+func TestSearchResultsOfAStaleTab(t *testing.T) {
+	t.Parallel()
+	for _, answer := range []string{idDiskUse, idDiskKeep} {
+		root := restoreRoot(t, map[string]string{"a.txt": numbered(120, nil)})
+		d := launch(t, root)
+		d.Resize(160, 40)
+		openAll(t, d, "a.txt")
+		s := d.State()
+		write := func(lines ...string) {
+			t.Helper()
+			if err := os.WriteFile(filepath.Join(root, "a.txt"), []byte(strings.Join(lines, "\n")+"\n"+numbered(120, map[int]string{110: "changed"})), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			tick(d)
+		}
+		hit := func() int { return s.search.rows[0].hit.Match.From.Line }
+		followCases["search results"].tie(s, s.currentFile().openFile, 60)
+		for _, more := range [][]string{{"a", "b", "c"}, {"a", "b", "c", "d", "e"}} {
+			write(more...)
+			d.Send(flatte.LeaveEvent{})
+			if hit() != 60+len(more) {
+				t.Fatalf("the result is on line %d of the disk, not %d", hit(), 60+len(more))
+			}
+		}
+		s.openHit(s.search.rows[0], flatte.Effects[State]{})
+		if c := s.currentFile().doc.Cursor(); c.Line != 60 {
+			t.Fatalf("it opened line %d of the tab", c.Line)
+		}
+		press(t, d, answer)
+		d.Settle()
+		d.Send(flatte.LeaveEvent{})
+		if want := map[string]int{idDiskUse: 65, idDiskKeep: 60}[answer]; hit() != want {
+			t.Fatalf("%s: the result is on line %d, not %d", answer, hit(), want)
+		}
+	}
+}

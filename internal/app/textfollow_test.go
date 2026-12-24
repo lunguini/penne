@@ -332,6 +332,7 @@ var linesHeld = map[string]string{
 	"symbols.Symbol.Line":              "symbols",
 	"symbols.Symbol.EndLine":           "symbols",
 	"search.Hit.Match":                 "search results",
+	"app.servedHunks.disk":             "search results",
 	"app.findState.matches":            "find matches",
 	"app.place.line":                   "Go Back",
 	"restore.Bookmark.Line":            "bookmarks",

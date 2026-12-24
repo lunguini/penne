@@ -3,6 +3,7 @@ package app
 import (
 	"github.com/lunguini/flatte"
 
+	"github.com/lunguini/penne/internal/buffer"
 	"github.com/lunguini/penne/internal/diff"
 	"github.com/lunguini/penne/internal/editor"
 )
@@ -131,9 +132,43 @@ func lineHunks(ops []diff.Op) editor.Hunks {
 	return out
 }
 
+// servedHunks are what search results in f have followed: the text the
+// servers and searches go by (openFile.serverText), which is the disk's
+// while the tab is stale.
+type servedHunks struct {
+	disk *buffer.Text // the disk's text they stand in (nil: the document's)
+	back editor.Hunks // from it to the document's
+}
+
 // shiftHits keeps the search results, which are worked through while the
 // code changes, at their lines.
-func (s *State) shiftHits(f *openFile, c editor.TextChange) { s.moveHits(f.path, c.Hunks) }
+func (s *State) shiftHits(f *openFile, c editor.TextChange) {
+	hs := c.Hunks
+	if f.hits.disk != nil { // the tab was stale: it shows the disk's text now, or was edited
+		if hs = nil; editor.HunksBetween(*f.hits.disk, f.doc.Text()) != nil {
+			hs = f.hits.back.Then(c.Hunks)
+		}
+		f.hits = servedHunks{}
+	}
+	s.moveHits(f.path, hs)
+}
+
+// syncHits moves the search results of a file that became stale to the
+// disk's lines, and back when it no longer is.
+func (s *State) syncHits() {
+	for _, f := range s.files {
+		if !f.ready() {
+			continue
+		}
+		was := f.hits
+		if _, disk := f.serverText(); disk == was.disk {
+			continue
+		} else if f.hits = (servedHunks{}); disk != nil {
+			f.hits = servedHunks{disk: disk, back: f.disk.toDoc(f)}
+		}
+		s.moveHits(f.path, was.back.Then(f.hits.back.Inverse()))
+	}
+}
 
 func (s *State) moveHits(path string, hs editor.Hunks) {
 	if !hs.Moves() {
