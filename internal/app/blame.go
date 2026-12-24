@@ -143,8 +143,11 @@ func (s *State) reblame(top string, fx flatte.Effects[State]) {
 	}
 }
 
-// reblameFile asks again for f's blame: it was saved, or HEAD moved.
+// reblameFile asks again for f's blame: it was saved or read again, or
+// HEAD moved.
 func (s *State) reblameFile(f *openFile, fx flatte.Effects[State]) {
+	f.marks.asked = false // and what changed since HEAD is read again
+	s.syncChanges(fx)
 	f.blame.asked = false
 	if s.wantsBlame(f) {
 		s.askBlame(f, fx)

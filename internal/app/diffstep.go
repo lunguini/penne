@@ -155,10 +155,14 @@ func (s *State) showCurrent(dv *diffView) {
 }
 
 // stepChange goes to the next (d 1) or previous (-1) change of the diff
-// shown.
+// shown, or of the file (changemarks.go).
 func (s *State) stepChange(d int) {
 	dv := s.shownDiff()
-	if dv == nil || dv.loading || !dv.computed {
+	if dv == nil {
+		s.stepLineChange(d)
+		return
+	}
+	if dv.loading || !dv.computed {
 		return
 	}
 	n := len(dv.hunks())

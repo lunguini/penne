@@ -573,6 +573,8 @@ func (v paneView) wrappedLines(p *theme.Palette, withCarets bool) (string, []flo
 		head := blank
 		if r.sub == 0 {
 			head = v.gutter(gst, cols, r.line, p)
+		} else if change := v.changeMark(r.line, false, p); change != "" {
+			head = blank[1:] + change
 		}
 		end := len(line)
 		if r.sub+1 < len(rows) {

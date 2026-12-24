@@ -59,7 +59,7 @@ func (s *State) mouse(m flatte.MouseEvent, fx flatte.Effects[State]) {
 	if s.mouseSplitter(m, fx) {
 		return
 	}
-	if s.mouseChrome(m, fx) || s.paneMouse(&m) || s.stickyMouse(&m, fx) {
+	if s.mouseChrome(m, fx) || s.paneMouse(&m) || s.stickyMouse(&m, fx) || s.markMouse(&m) {
 		return
 	}
 	if s.onboardClick(m, fx) || s.mouseActions(m, fx) || s.mouseTab(m, fx) || s.mouseSettings(m, fx) || s.mousePanelClick(m, fx) {

@@ -32,6 +32,7 @@ const (
 	overlayCrumbs        // a breadcrumb's sibling list (crumbs.go)
 	overlayComment       // a comment being written (commentbox.go)
 	overlaySend          // a review's comments as one message (commentsend.go)
+	overlayPeek          // a change marker's popover (changepeek.go)
 	overlayWaiting       // who waits for the user, and what they ask (waiting.go)
 )
 
@@ -127,6 +128,16 @@ func init() {
 			view: anchored(idWaitingAnchor, waitingWidth, func(s *State, w int, g bool, _ *theme.Palette) layout.Node {
 				return s.waitingView(w, g)
 			}),
+		},
+		{
+			kind:  overlayPeek,
+			open:  func(s *State) bool { return s.peek.valid(s) },
+			close: func(s *State) { s.peek = changePeek{} },
+			key:   (*State).peekKey,
+			mouse: (*State).peekMouse,
+			view: func(s *State, kids []layout.Node, ctx flatte.RenderContext, g bool, pal *theme.Palette) []layout.Node {
+				return s.peekView(kids, ctx.Width, g, pal)
+			},
 		},
 		{
 			kind:  overlayDiffOverflow,

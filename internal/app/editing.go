@@ -24,10 +24,11 @@ import (
 // in two windows is one text, one undo history, one save state (shareddocs.go).
 type openFile struct {
 	*fileDoc
-	move   *pathOp    // the barrier between its saves and a rename or delete
-	path   string     // "" for the empty placeholder (nothing open)
-	origin vcs.Origin // set for a file that is not the workspace's own
-	asked  place      // the position it was last opened at
+	move   *pathOp     // the barrier between its saves and a rename or delete
+	path   string      // "" for the empty placeholder (nothing open)
+	origin vcs.Origin  // set for a file that is not the workspace's own
+	asked  place       // the position it was last opened at
+	marks  changeMarks // its changes since HEAD, marked in the gutter (changemarks.go)
 
 	// closeAfterSave: "Save" was chosen when closing its tab in the pane
 	// of this view ID (0: none); the tab closes once the save lands, if
@@ -389,6 +390,7 @@ func (s *State) afterFileEdit(f *openFile, e editor.Edit, fx flatte.Effects[Stat
 	f.diagnostics.edit(e) // and stays on the edited lines until it says anew
 	f.inlays.edit(e, f.doc.Text())
 	f.blame.edit(e, f.doc.Text())
+	s.syncChanges(fx)
 	s.shiftNavigation(f.path, e)
 	s.shiftBookmarks(f.path, e)
 	f.editedStructure(e)

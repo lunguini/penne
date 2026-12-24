@@ -80,8 +80,9 @@ func (s *State) tabsChanged() {
 // tabStops is the tab stops the settings give every document.
 func (s *State) tabStops() editor.Tabs { return editor.Tabs(s.settings.cfg.Editor.Tabs()) }
 
-// lineNumbersGutter is the gutter's width without line numbers: a margin.
-const lineNumbersGutter = 2
+// lineNumbersGutter is the gutter's width without line numbers: a margin
+// for its marks.
+const lineNumbersGutter = 3
 
 // gutterCols is the code view's gutter width for a file of n lines.
 func (s *State) gutterCols(n int) int {
@@ -92,10 +93,15 @@ func (s *State) gutterCols(n int) int {
 }
 
 // gutterText is line i's gutter, cols wide: its number, or the margin. A
-// mark (a diagnostic's) takes the cell before the last; fold, when not 0,
-// is a fold's chevron in chevronCol's cell, which with line numbers is the
-// mark's own: the mark then steps one cell left, beside it.
-func (s *State) gutterText(st lipgloss.Style, cols, i int, mark string, markStyle lipgloss.Style, fold rune, bookmark string, bookmarkStyle lipgloss.Style) string {
+// mark (a diagnostic's) takes the cell before the last two; fold, when not
+// 0, is a fold's chevron in chevronCol's cell, beside it. change is the
+// change marker (rendered, "" for none) in the last cell, beside the code.
+// Without line numbers the cells are the bookmark's or the chevron's, the
+// mark's (or the chevron's beside a bookmark) and the change's.
+func (s *State) gutterText(st lipgloss.Style, cols, i int, mark string, markStyle lipgloss.Style, fold rune, bookmark string, bookmarkStyle lipgloss.Style, change string) string {
+	if change == "" {
+		change = " "
+	}
 	chevron := ""
 	if fold != 0 {
 		chevron = st.Render(string(fold))
@@ -103,21 +109,21 @@ func (s *State) gutterText(st lipgloss.Style, cols, i int, mark string, markStyl
 	if s.settings.cfg.Editor.HideLineNumbers {
 		if bookmark != "" {
 			bookmark = bookmarkStyle.Render(bookmark)
-			if mark != "" {
-				return bookmark + markStyle.Render(mark)
+			switch {
+			case mark != "":
+				return bookmark + markStyle.Render(mark) + change
+			case chevron != "":
+				return bookmark + chevron + change
 			}
-			if chevron == "" {
-				return bookmark + " "
-			}
-			return bookmark + chevron
+			return bookmark + " " + change
 		}
 		switch {
 		case fold != 0:
-			return chevron + " "
+			return chevron + " " + change
 		case mark != "":
-			return " " + markStyle.Render(mark)
+			return " " + markStyle.Render(mark) + change
 		}
-		return strings.Repeat(" ", cols)
+		return strings.Repeat(" ", cols-1) + change
 	}
 	prefix := st.Render(" ")
 	if bookmark != "" {
@@ -125,13 +131,13 @@ func (s *State) gutterText(st lipgloss.Style, cols, i int, mark string, markStyl
 	}
 	switch {
 	case mark != "" && fold != 0:
-		return prefix + st.Render(fmt.Sprintf("%*d", cols-4, i+1)) + markStyle.Render(mark) + chevron + st.Render(" ")
+		return prefix + st.Render(fmt.Sprintf("%*d", cols-4, i+1)) + markStyle.Render(mark) + chevron + change
 	case mark != "":
-		return prefix + st.Render(fmt.Sprintf("%*d ", cols-4, i+1)) + markStyle.Render(mark) + " "
+		return prefix + st.Render(fmt.Sprintf("%*d ", cols-4, i+1)) + markStyle.Render(mark) + change
 	case fold != 0:
-		return prefix + st.Render(fmt.Sprintf("%*d ", cols-4, i+1)) + chevron + st.Render(" ")
+		return prefix + st.Render(fmt.Sprintf("%*d ", cols-4, i+1)) + chevron + change
 	}
-	return prefix + st.Render(fmt.Sprintf("%*d   ", cols-4, i+1))
+	return prefix + st.Render(fmt.Sprintf("%*d  ", cols-4, i+1)) + change
 }
 
 // tidyForSave trims f's line ends and gives it a final line break, as

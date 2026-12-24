@@ -127,7 +127,10 @@ func Menus(s *State) []flatte.Menu {
 	}
 	nextChange := item(mNextChange)
 	prevChange := item(mPrevChange)
-	nextChange.Disabled, prevChange.Disabled = s.shownDiff() == nil, s.shownDiff() == nil
+	noChanges := s.shownDiff() == nil && !f.ready()
+	nextChange.Disabled, prevChange.Disabled = noChanges, noChanges
+	peekChange, revertChange := item(mPeekChange), item(mRevertChange)
+	peekChange.Disabled, revertChange.Disabled = !f.ready(), !f.ready()
 	nextUnreviewed, acceptNext := item(mNextUnreviewed), item(mAcceptNext)
 	nextUnreviewed.Disabled, acceptNext.Disabled = !s.canWalkReview(), !s.canWalkReview()
 	comment, nextComment, prevComment, sendComments := item(mComment), item(mNextComment), item(mPrevComment), item(mSendComments)
@@ -230,7 +233,7 @@ func Menus(s *State) []flatte.Menu {
 		},
 		menuRefactorPrefix: s.refactorItems(),
 		menuViewPrefix:     append([]flatte.MenuItem{files, agents, outline, problems, item(mRunLinters), termItem, item(mResetToolLayout), sep, item(mZoomIn), item(mZoomOut), item(mZoomReset), sep, language, softWrap, mdPreview, annotate, branches, sep, nextTab, prevTab, sep}, append(splits, sep, item(mShowWelcome))...),
-		menuReviewPrefix:   {item(mChangedFiles), changes, sep, semanticDiff, sep, nextChange, prevChange, s.stageLinesItem(), sep, nextUnreviewed, acceptNext, sep, comment, nextComment, prevComment, sendComments},
+		menuReviewPrefix:   {item(mChangedFiles), changes, sep, semanticDiff, sep, nextChange, prevChange, peekChange, revertChange, s.stageLinesItem(), sep, nextUnreviewed, acceptNext, sep, comment, nextComment, prevComment, sendComments},
 		menuGitPrefix:      s.gitItems(),
 		menuAgentsPrefix:   append([]flatte.MenuItem{item(mNewAgent), waiting, rename, item(mSendToAgent), sep}, agentItems...),
 		menuTermPrefix: append([]flatte.MenuItem{
@@ -645,6 +648,10 @@ func (s *State) menu(id string, fx flatte.Effects[State]) {
 		s.stepChange(1)
 	case mPrevChange:
 		s.stepChange(-1)
+	case mPeekChange:
+		s.peekAtCaret()
+	case mRevertChange:
+		s.revertChangeAtCaret(fx)
 	case mStageLines:
 		s.stageShown(fx)
 	case mNextUnreviewed:

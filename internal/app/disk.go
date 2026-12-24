@@ -323,6 +323,7 @@ func (s *State) useDisk(f *openFile, fx flatte.Effects[State]) {
 					f.colors.Edit(f.doc.Text(), e.From, e.To+1, e.From+e.Lines)
 				}
 			}
+			s.reblameFile(f, fx) // what git says of the text it had is void
 			if s.showsFile(f) {
 				s.clampScroll()
 			}

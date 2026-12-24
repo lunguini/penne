@@ -78,6 +78,9 @@ func ContextMenuAt(s *State, target string, press flatte.MouseEvent) []flatte.Me
 		}
 		v = s.paneView(i)
 	}
+	if _, mark := rowOf(base, idMarkPrefix); mark { // a change marker is over the code
+		base, press = idEditorBody, flatte.MouseEvent{}
+	}
 	if base == idEditorBody {
 		newTerm := s.newTerminalHereItem(i)
 		if other {
