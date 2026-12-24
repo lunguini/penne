@@ -1,6 +1,7 @@
 package app
 
 import (
+	"maps"
 	"os"
 	"path/filepath"
 	"testing"
@@ -48,10 +49,10 @@ func saveState(t *testing.T, dir, root string, w restore.Workspace) {
 // inWindow tells the app it is laid out in a window, as a window's layout
 // does.
 func inWindow(d *flatest.Driver[State]) {
-	d.Send(flatte.LayoutEvent{Rects: d.State().rects, Line: 17})
+	d.Send(flatte.LayoutEvent{Rects: maps.Clone(d.State().rects), Line: 17})
 	d.Frame()
 	// A frame that a line height changes is measured again, in cells.
-	Handle(d.State(), flatte.LayoutEvent{Rects: d.State().rects, Line: 17}, flatte.Effects[State]{})
+	Handle(d.State(), flatte.LayoutEvent{Rects: maps.Clone(d.State().rects), Line: 17}, flatte.Effects[State]{})
 }
 
 // A drag is kept when it ends, not at the next autosave; the size comes
