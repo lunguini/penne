@@ -91,7 +91,7 @@ func (s *State) goToFileButton(g bool) layout.Node {
 	h, w, gap := layout.Fixed(1), 18+ansi.StringWidth(chord), 0
 	if g {
 		w, gap = 34, 1
-		if tap := s.tapChord(mGoToFile); tap != "" { // IntelliJ's hint: Search Everywhere is ⇧⇧
+		if tap := s.tapChord(mGoToFile); tap != "" && s.focused() != PaneTerminal { // IntelliJ's hint: Search Everywhere is ⇧⇧; a terminal keeps it (tapped)
 			chord = tap
 		}
 		h = titleControl()
