@@ -23,6 +23,7 @@ import (
 	"github.com/lunguini/penne/internal/anchor"
 	"github.com/lunguini/penne/internal/buffer"
 	"github.com/lunguini/penne/internal/diff"
+	"github.com/lunguini/penne/internal/editor"
 	"github.com/lunguini/penne/internal/semdiff"
 	"github.com/lunguini/penne/internal/syntax"
 	"github.com/lunguini/penne/internal/vcs"
@@ -138,8 +139,9 @@ type diffView struct {
 	under    []string  // a review's: those of the text on disk under the buffer's unsaved text (underKeys)
 	computed bool
 	pending  *diffRequest
-	pairs    map[int]int // removed line → the added line in its place (word marks)
-	rpairs   map[int]int // and back
+	pairs    map[int]int       // removed line → the added line in its place (word marks)
+	rpairs   map[int]int       // and back
+	cols     [2]editor.Columns // its sides' long lines' columns (editor.Columns)
 
 	semantic             *semdiff.Result
 	configChanges        []configChange

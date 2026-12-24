@@ -8,17 +8,25 @@ import (
 	"github.com/lunguini/penne/internal/buffer"
 )
 
+// LongWords is the bytes from which two lines are not compared word by
+// word: the token diff of minified code or a data dump costs more than its
+// marks are worth.
+const LongWords = 2048
+
 // Words compares two versions of one line token by token (words, runs of
 // space, single symbols) and returns the byte ranges that changed on each
 // side, merged where they touch. ok is false when the lines share too
 // little for marks to help (under 40% of the longer line's non-space
-// text): the whole line is the change.
+// text), or either is past LongWords: the whole line is the change.
 func Words(a, b string) (ra, rb [][2]int, ok bool) {
 	return WordsContext(context.Background(), a, b)
 }
 
 // WordsContext is Words with cancellation of its token diff.
 func WordsContext(ctx context.Context, a, b string) (ra, rb [][2]int, ok bool) {
+	if max(len(a), len(b)) >= LongWords {
+		return nil, nil, false
+	}
 	ta, tb := tokens(a), tokens(b)
 	sa, sb := make([]string, len(ta)), make([]string, len(tb))
 	for i, t := range ta {

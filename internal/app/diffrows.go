@@ -13,6 +13,12 @@ import (
 	"github.com/lunguini/penne/internal/syntax"
 )
 
+// textCols are the cells of text a row shows after its marks and numbers:
+// a side's in a half cw wide, a unified row's in w. The scroll bar's extent
+// counts the same (diffExtent).
+func sideTextCols(cw, gw int) int   { return cw - (gw + 3) }
+func unifiedTextCols(w, gw int) int { return w - (2*gw + 5) }
+
 // diffRows draws a diff view's rows, one line of text each: w cells wide,
 // line numbers gw digits.
 type diffRows struct {
@@ -93,7 +99,7 @@ func (d diffRows) cell(right bool, i, cw int, bg color.Color) string {
 		return lipgloss.NewStyle().Background(d.dc.empty).Render(strings.Repeat(" ", cw))
 	}
 	num := d.pickMark(right, i, bg) + d.gutter(bg).Render(fmt.Sprintf("%*d", d.gw, i+1)) + d.remarkMark(d.dv.remarked(right, i), d.needleAt(right, i), bg) + d.gutter(bg).Render(" ")
-	return fitCells(num+d.text(right, i, bg), bg, cw)
+	return fitCells(num+d.text(right, i, sideTextCols(cw, d.gw), bg), bg, cw)
 }
 
 // unified is a row in one column: both line numbers, the sign, the line.
@@ -114,7 +120,7 @@ func (d diffRows) unified(r diff.Row) string {
 		mark = d.pickMark(true, r.B, bg)
 	}
 	lead := mark + gst.Render(num(r.A)+" "+num(r.B)) + d.remarkMark(d.dv.remarked(false, r.A) || d.dv.remarked(true, r.B), d.needleAt(true, r.B), bg) + sign + gst.Render(" ")
-	return fitCells(lead+d.text(right, i, bg), bg, d.w)
+	return fitCells(lead+d.text(right, i, unifiedTextCols(d.w, d.gw), bg), bg, d.w)
 }
 
 // unified is a unified row's background and sign (rendered), and the line
@@ -228,9 +234,10 @@ func (d diffRows) gutter(bg color.Color) lipgloss.Style {
 	return d.pal.gutter
 }
 
-// text is side right's line i, highlighted, its changed words marked on a
-// changed line (one with a bg), scrolled left.
-func (d diffRows) text(right bool, i int, bg color.Color) string {
+// text is side right's line i in cols cells, highlighted, its changed words
+// marked on a changed line (one with a bg), scrolled left: of a long line,
+// what is in view (part).
+func (d diffRows) text(right bool, i, cols int, bg color.Color) string {
 	text, spans := d.line(right, i)
 	var sel lineSel
 	if bg != nil {
@@ -241,11 +248,23 @@ func (d diffRows) text(right bool, i int, bg color.Color) string {
 		word = d.dc.addWord
 	}
 	style := codeStyle{kinds: d.pal.kinds, line: bg, match: lipgloss.NewStyle().Background(word), tabs: d.s.tabStops()}
-	return shiftCells(renderLine(text, spans, sel, style), d.dv.left)
+	from, to, col := d.part(right, i, text, cols)
+	return shiftCells(renderRange(text, from, to, col, spans, sel, style), d.dv.left-col)
+}
+
+// part is the part of side right's line i, whose text is line, to draw in
+// cols cells: the columns in view of a long line, else all of it.
+func (d diffRows) part(right bool, i int, line string, cols int) (from, to, col int) {
+	side := 0
+	if right {
+		side = 1
+	}
+	return d.dv.cols[side].Part(d.s.tabStops(), i, line, d.dv.left, cols+partSlack)
 }
 
 // line is side right's line i and its highlighting (none while unknown,
-// or stale for the work's open document).
+// or stale for the work's open document; none past largeLineChars, as the
+// editor draws a line that long).
 func (d diffRows) line(right bool, i int) (string, []syntax.Span) {
 	dv := d.dv
 	lines, c := dv.base.Lines, dv.colors[0]
@@ -258,7 +277,7 @@ func (d diffRows) line(right bool, i int) (string, []syntax.Span) {
 			}
 		}
 	}
-	if c == nil {
+	if c == nil || len(lines[i]) > largeLineChars {
 		return lines[i], nil
 	}
 	return lines[i], c.Line(i)

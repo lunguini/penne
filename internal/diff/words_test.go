@@ -1,7 +1,9 @@
 package diff
 
 import (
+	"runtime"
 	"slices"
+	"strings"
 	"testing"
 )
 
@@ -33,6 +35,42 @@ func TestWordsMarksTheChangedTokens(t *testing.T) {
 func TestWordsGivesUpOnUnrelatedLines(t *testing.T) {
 	if _, _, ok := Words("for i := range items {", "return errors.New(msg)"); ok {
 		t.Fatal("unrelated lines got word marks")
+	}
+}
+
+// Past LongWords two lines get no word marks whatever they share: the
+// whole line is the change. Just under it they are compared as before.
+func TestWordsGivesUpOnLongLines(t *testing.T) {
+	t.Parallel()
+	unit := "x := f(1) "
+	for _, size := range []int{LongWords, 1 << 20, 6 << 20} {
+		a := strings.Repeat(unit, size/len(unit)+1)
+		if ra, rb, ok := Words(a, a+"y := 2"); ok || ra != nil || rb != nil {
+			t.Fatalf("%d bytes: marks %v %v, ok %v", len(a), ra, rb, ok)
+		}
+	}
+	a := strings.Repeat(unit, (LongWords-len(unit))/len(unit))
+	b := a + "y := 2"
+	if ra, rb, ok := Words(a, b); !ok || ra != nil || len(rb) != 1 || rb[0] != [2]int{len(a), len(b)} {
+		t.Fatalf("under the length: %v %v %v", ra, rb, ok)
+	}
+}
+
+// Comparing very long lines looks at none of them: the work does not grow
+// with the line.
+func TestLongLinesCostNothingToCompare(t *testing.T) {
+	// Not parallel: it counts what the process allocates.
+	unit := "x := f(1) "
+	a := strings.Repeat(unit, 6<<20/len(unit))
+	b := a + "y := 2"
+	var before, after runtime.MemStats
+	runtime.ReadMemStats(&before)
+	for range 10 {
+		Words(a, b)
+	}
+	runtime.ReadMemStats(&after)
+	if allocated := after.TotalAlloc - before.TotalAlloc; allocated > 64<<10 {
+		t.Errorf("comparing two 6 MB lines ten times allocated %d bytes", allocated)
 	}
 }
 
