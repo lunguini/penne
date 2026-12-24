@@ -131,3 +131,16 @@ func TestMixedPaneWhileItShowsItsTerminal(t *testing.T) {
 		t.Fatalf("showing the terminal: %d panes, strip %+v, shows %q", len(s.panes), s.panes[p].tabs, s.currentFile().path)
 	}
 }
+
+// A file can be asked for before the first layout, with a terminal in the
+// active pane: the penne command, a restored workspace.
+func TestOpenBesideATerminalBeforeTheFirstLayout(t *testing.T) {
+	t.Parallel()
+	s := testState(t, restoreRoot(t, map[string]string{"a.txt": "a\n"}))
+	s.panes = []paneState{{viewID: 1, shown: -1}, {viewID: 2, tabs: []paneTab{{terminal: &terminal{}}}}}
+	s.splits, s.pane, s.terms.open = splitBox{Kids: []splitBox{{Pane: 0}, {Pane: 1}}}, 1, true
+	s.leaveTerminalPane("a.txt")
+	if s.pane != 0 {
+		t.Fatalf("active pane %d, want the files'", s.pane)
+	}
+}
