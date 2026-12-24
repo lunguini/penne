@@ -49,7 +49,7 @@ func diskMode(t *testing.T, path string) os.FileMode {
 }
 
 // A read-only file asks before its first save: Cancel leaves the disk
-// alone and the tab shows a lock; Save writes it and keeps its mode, and
+// alone and the status bar says it; Save writes it and keeps its mode, and
 // from then on its saves go ahead.
 func TestSaveReadOnlyFileAsksOnce(t *testing.T) {
 	t.Parallel()
@@ -64,15 +64,15 @@ func TestSaveReadOnlyFileAsksOnce(t *testing.T) {
 	if got := diskText(t, path); got != "one\n" || !s.currentFile().doc.Dirty() || s.currentFile().saving {
 		t.Fatalf("before the answer: disk %q", got)
 	}
-	if !strings.Contains(frameText(d.Frame()), "🔒") {
-		t.Fatalf("the tab shows no lock:\n%s", frameText(d.Frame()))
+	if !strings.Contains(frameText(d.Frame()), "Read-only") {
+		t.Fatalf("nothing says it is read-only:\n%s", frameText(d.Frame()))
 	}
 	d.Answer(flatte.DialogResult{Button: 1}) // Cancel
 	d.Settle()
 	if got := diskText(t, path); got != "one\n" || !s.currentFile().doc.Dirty() {
 		t.Fatalf("Cancel wrote %q", got)
 	}
-	// Asked again when saved by hand; Save writes it, the mode and the lock stay.
+	// Asked again when saved by hand; Save writes it, the mode stays.
 	d.Send(cmdKey('s'))
 	d.Settle()
 	if _, ok := d.Dialog(); !ok {
@@ -83,8 +83,8 @@ func TestSaveReadOnlyFileAsksOnce(t *testing.T) {
 	if got := diskText(t, path); got != "xone\n" || s.currentFile().doc.Dirty() {
 		t.Fatalf("saved %q", got)
 	}
-	if diskMode(t, path) != 0o444 || !strings.Contains(frameText(d.Frame()), "🔒") {
-		t.Fatalf("mode %v: the lock left", diskMode(t, path))
+	if diskMode(t, path) != 0o444 || !strings.Contains(frameText(d.Frame()), "Read-only") {
+		t.Fatalf("mode %v: it no longer says so", diskMode(t, path))
 	}
 	typeText(d, "y")
 	d.Send(cmdKey('s'))

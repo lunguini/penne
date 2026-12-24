@@ -4,6 +4,8 @@ import (
 	"slices"
 	"strconv"
 
+	"github.com/charmbracelet/x/ansi"
+
 	"github.com/lunguini/flatte"
 	"github.com/lunguini/flatte/flatui/kit"
 	"github.com/lunguini/flatte/flatui/layout"
@@ -81,7 +83,7 @@ func (s *State) goToFileButton(g bool) layout.Node {
 	box := layout.Box{Fill: layout.FillGlass, Round: true, Interactive: true}
 	kids := []layout.Node{}
 	chord := s.termChord(mGoToFile) // a terminal writes the keymap's own chord there
-	h, w, gap := layout.Fixed(1), 18+len(chord), 0
+	h, w, gap := layout.Fixed(1), 18+ansi.StringWidth(chord), 0
 	if g {
 		w, chord, gap = 34, s.chord(mGoToFile), 1
 		if tap := s.tapChord(mGoToFile); tap != "" { // IntelliJ's hint: Search Everywhere is ⇧⇧

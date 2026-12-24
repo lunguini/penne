@@ -4,7 +4,6 @@ import (
 	"errors"
 
 	"github.com/lunguini/flatte"
-	"github.com/lunguini/flatte/flatui/layout"
 )
 
 // errReadOnly is why a read-only file was not saved: its question was
@@ -12,8 +11,16 @@ import (
 var errReadOnly = errors.New("the file is read-only")
 
 // readOnly reports a file without a write bit on disk, as vendored and
-// generated files are: its tab shows a lock, and its first save asks.
+// generated files are: the status bar says so, and its first save asks.
 func (f *openFile) readOnly() bool { return f.ready() && f.ver.ReadOnly() }
+
+// modeLabel is what the status bar says of f's mode, beside its language.
+func (f *openFile) modeLabel() string {
+	if f.readOnly() {
+		return "   Read-only"
+	}
+	return ""
+}
 
 // askReadOnly asks before a read-only file is written, by hand, by Save
 // All or by the app itself, once per file: Save writes it from then on;
@@ -43,9 +50,4 @@ func (s *State) askReadOnly(f *openFile, typing bool, fx flatte.Effects[State]) 
 			s.saveFileAs(f, typing, fx)
 		})
 	return true
-}
-
-// lockMark is a read-only file's lock on its tab.
-func lockMark() layout.Node {
-	return layout.Icon{NodeBase: layout.NodeBase{Tooltip: "Read-only"}, Text: "🔒"}
 }

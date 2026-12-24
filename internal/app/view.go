@@ -273,7 +273,7 @@ func (s *State) status(g bool, frameW int) layout.Node {
 	left := statusRuns(append([][]layout.Run{caret}, news...))
 	right := s.termChord(mGoToFile) + " go to file   " + s.termChord(mSave) + " save   " + s.termChord(mShowChanges) + " changes   Tab: switch pane"
 	if f := s.currentFile(); f.ready() {
-		left = append(left, layout.Run{Text: "   " + syntax.DisplayName(f.lang), Style: subtle})
+		left = append(left, layout.Run{Text: "   " + syntax.DisplayName(f.lang) + f.modeLabel(), Style: subtle})
 		if s.focused() != PaneTerminal {
 			right = s.termChord(mGoToFile) + " go to file   " + s.termChord(mSave) + " save   " + s.termChord(mShowChanges) + " changes   " + s.termChord(mLanguage) + " language   Tab: switch pane"
 		}
@@ -331,7 +331,7 @@ func (s *State) windowStatus(caret []layout.Run, news [][]layout.Run, actions []
 		}
 		kids = append(kids, layout.Row{NodeBase: layout.NodeBase{ID: idStatusFile, PadRight: 2}, Align: layout.AlignCenter, Children: []layout.Node{
 			layout.Button{NodeBase: layout.NodeBase{ID: idLanguageStatus, Tooltip: s.tip("Choose language", mLanguage)}, Label: syntax.DisplayName(f.lang), Chevron: layout.IconChevronDown, Plain: true, Style: subtle},
-			layout.Label{Text: "   " + eol + "   UTF-8", Style: subtle},
+			layout.Label{Text: f.modeLabel() + "   " + eol + "   UTF-8", Style: subtle},
 		}})
 	}
 	// The right end in line with the panes' contents, as the caret is on
