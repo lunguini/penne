@@ -15,7 +15,6 @@ import (
 	"github.com/lunguini/flatte"
 
 	"github.com/lunguini/penne/internal/buffer"
-	"github.com/lunguini/penne/internal/diff"
 	"github.com/lunguini/penne/internal/editor"
 	"github.com/lunguini/penne/internal/localhist"
 	"github.com/lunguini/penne/internal/restore"
@@ -431,12 +430,7 @@ func (h *hub) changing() string {
 // changeWritten goes on, in every window, with what waited for the change
 // across files just written: a quit, a close, a switch, a tab's save.
 func (s *State) changeWritten(fx flatte.Effects[State]) {
-	s.continueSaves(fx)
-	for _, w := range s.shared().each() {
-		if w.s != s {
-			w.s.continueSaves(w.fx)
-		}
-	}
+	s.savesEnded(fx)
 }
 
 // editedSince says which open file was edited since the steps were planned
@@ -503,7 +497,7 @@ func (s *State) landSteps(name string, steps []changeStep, written []diskWritten
 		if st.disk == nil {
 			continue
 		}
-		if _, _, _, same := buffer.Diff(f.doc.Text(), st.written.text); same {
+		if equalText(f.doc.Text(), st.written.text) {
 			f.doc.Checkpoint()
 			if svc := w.s.servingService(f); svc != nil {
 				w.s.syncLanguageText(svc, f) // told of the text before it is told of the save
@@ -617,7 +611,7 @@ func (w changeWrite) together(edits []diskEdit) (changeWritten, error) {
 func (w changeWrite) told(written []diskWritten) {
 	for i := range written {
 		if d := &written[i]; w.follow[d.disk] {
-			d.hunks = lineHunks(diff.Lines(d.before.LinesRange(nil, 0, d.before.Lines()), d.text.LinesRange(nil, 0, d.text.Lines())))
+			d.hunks = textHunks(context.Background(), d.before, d.text)
 		}
 	}
 	if w.keep == nil || len(written) == 0 {
@@ -739,7 +733,7 @@ func (s *State) joinChanges(f *openFile) {
 			if c.disk != disk || c.doc == f.fileDoc && c.at() == f.doc.Version() {
 				continue
 			}
-			if _, _, _, same := buffer.Diff(f.doc.Text(), c.now()); !same || !f.doc.SeedHistory(c.other(), c.undone) {
+			if !equalText(f.doc.Text(), c.now()) || !f.doc.SeedHistory(c.other(), c.undone) {
 				continue
 			}
 			c.doc, c.beforeVer, c.afterVer = f.fileDoc, 0, 0

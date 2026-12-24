@@ -208,21 +208,11 @@ func mainHead(ctx context.Context, top string) (string, bool) {
 	if err != nil {
 		return "", false
 	}
-	path, head := "", ""
-	for _, line := range strings.Split(out, "\n") {
-		if line == "" {
-			break // the first entry is the main working tree
-		}
-		if p, ok := strings.CutPrefix(line, "worktree "); ok {
-			path = p
-		} else if h, ok := strings.CutPrefix(line, "HEAD "); ok {
-			head = h
-		}
-	}
-	if path == "" || head == "" || sameDir(path, top) {
+	trees := parseWorktrees(out)
+	if len(trees) == 0 || trees[0].Commit == "" || sameDir(trees[0].Top, top) {
 		return "", false
 	}
-	return head, true
+	return trees[0].Commit, true
 }
 
 func sameDir(a, b string) bool {

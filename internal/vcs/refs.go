@@ -192,23 +192,8 @@ func worktrees(ctx context.Context, top string) ([]Worktree, error) {
 		return nil, err
 	}
 	var trees []Worktree
-	for block := range strings.SplitSeq(string(out), "\n\n") {
-		var w Worktree
-		bare := false
-		for line := range strings.SplitSeq(block, "\n") {
-			key, value, _ := strings.Cut(line, " ")
-			switch key {
-			case "worktree":
-				w.Top = value
-			case "HEAD":
-				w.Commit = value
-			case "branch":
-				w.Branch = strings.TrimPrefix(value, "refs/heads/")
-			case "bare":
-				bare = true
-			}
-		}
-		if w.Top == "" || bare {
+	for _, w := range parseWorktrees(string(out)) {
+		if w.Commit == "" { // a bare repository: no tree
 			continue
 		}
 		if real, err := filepath.EvalSymlinks(w.Top); err == nil {
@@ -221,6 +206,29 @@ func worktrees(ctx context.Context, top string) ([]Worktree, error) {
 		}
 	}
 	return trees, nil
+}
+
+// parseWorktrees reads git worktree list --porcelain: the main working tree
+// (or the bare repository, which has no Commit) first.
+func parseWorktrees(out string) []Worktree {
+	var trees []Worktree
+	for block := range strings.SplitSeq(out, "\n\n") {
+		var w Worktree
+		for line := range strings.SplitSeq(block, "\n") {
+			switch key, value, _ := strings.Cut(line, " "); key {
+			case "worktree":
+				w.Top = value
+			case "HEAD":
+				w.Commit = value
+			case "branch":
+				w.Branch = strings.TrimPrefix(value, "refs/heads/")
+			}
+		}
+		if w.Top != "" {
+			trees = append(trees, w)
+		}
+	}
+	return trees
 }
 
 // commonDir is the Git directory a linked worktree's gitDir shares with

@@ -282,33 +282,7 @@ func (mv *mergeView) resultLine(seg, k int) int {
 	case choiceEdited:
 		return -1
 	}
-	// Open: the markers and both sides, as git wrote them.
-	n := k - 1
-	if n < 0 || k >= len(sg.Markers()) {
-		return -1
-	}
-	if n < len(sg.Ours) {
-		return sg.OursLine(n)
-	}
-	n -= len(sg.Ours)
-	if sg.HasBase {
-		if n == 0 {
-			return -1
-		}
-		n--
-		if n < len(sg.Base) {
-			return sg.BaseLine(n)
-		}
-		n -= len(sg.Base)
-	}
-	if n == 0 {
-		return -1
-	}
-	n--
-	if n < len(sg.Theirs) {
-		return sg.TheirsLine(n)
-	}
-	return -1
+	return sg.MarkersLine(k) // open: as git wrote it
 }
 
 // spans is the highlighting of the file's line n (none for -1).

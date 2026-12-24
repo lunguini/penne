@@ -11,6 +11,10 @@ import (
 // lines [B0, B1) of the new. Either may be empty: lines added, or removed.
 type Hunk struct{ A0, A1, B0, B1 int }
 
+// Added and Deleted report a change that only adds, or only removes, lines.
+func (h Hunk) Added() bool   { return h.A0 == h.A1 }
+func (h Hunk) Deleted() bool { return h.B0 == h.B1 }
+
 // Hunks are all the changes between two texts, in order and apart. They say
 // where each line of the old text is in the new one, however the text
 // changed: typed (Doc.TakeChange), undone, or read again from a file.
@@ -204,19 +208,19 @@ func hunksOf(edits []editTransform, before, after buffer.Text) Hunks {
 		h.B1 = h.A1 + delta
 		out = append(out, h)
 	}
-	return out.trimmed(before, after)
+	return out.Trimmed(before.Line, after.Line)
 }
 
-// trimmed is hs without the lines at a change's ends that are the same in
-// both texts: a line break typed at a line's end adds a line and changes
-// none.
-func (hs Hunks) trimmed(before, after buffer.Text) Hunks {
+// Trimmed is hs without the lines at a change's ends that are the same in
+// both texts, whose lines before and after give: a line break typed at a
+// line's end adds a line and changes none.
+func (hs Hunks) Trimmed(before, after func(int) string) Hunks {
 	out := hs[:0]
 	for _, h := range hs {
-		for h.A0 < h.A1 && h.B0 < h.B1 && before.Line(h.A0) == after.Line(h.B0) {
+		for h.A0 < h.A1 && h.B0 < h.B1 && before(h.A0) == after(h.B0) {
 			h.A0, h.B0 = h.A0+1, h.B0+1
 		}
-		for h.A0 < h.A1 && h.B0 < h.B1 && before.Line(h.A1-1) == after.Line(h.B1-1) {
+		for h.A0 < h.A1 && h.B0 < h.B1 && before(h.A1-1) == after(h.B1-1) {
 			h.A1, h.B1 = h.A1-1, h.B1-1
 		}
 		if h.A0 < h.A1 || h.B0 < h.B1 {

@@ -227,7 +227,7 @@ func (s *State) requestSwitchTo(t switchTarget, fx flatte.Effects[State]) {
 		s.notice = "A file operation is in progress"
 		return
 	}
-	if s.savingFiles() {
+	if s.saveWait() != "" {
 		t.awaiting = true
 		s.switchAfterSave = &t
 		return
@@ -239,22 +239,34 @@ func (s *State) requestSwitchTo(t switchTarget, fx flatte.Effects[State]) {
 		}, nil, fx)
 		return
 	}
-	dirty := s.unsavedHere()
-	if kept := s.keepState(); len(dirty) == 0 || kept { // unsaved edits come back when it reopens
+	dirty, comments, why := s.leftBehind()
+	if len(dirty)+comments == 0 { // unsaved edits come back when it reopens
 		s.switchTo(t, fx)
 		return
 	}
 	if s.confirmingQuit {
 		return
 	}
-	s.confirmingQuit = true
 	name := filepath.Base(t.root)
 	if t.space.name != "" {
 		name = t.space.name
 	}
+	// A question was up: an auto-save begun meanwhile lands first.
+	leave := func(s *State) {
+		if s.saveWait() != "" {
+			s.requestSwitchTo(t, fx)
+			return
+		}
+		s.switchTo(t, fx)
+	}
+	if len(dirty) == 0 {
+		s.confirmLosing(comments, why, "opening "+name, "Open Anyway", func(s *State) { s.requestSwitchTo(t, fx) }, leave, func(*State) {}, fx)
+		return
+	}
+	s.confirmingQuit = true
 	flatte.Alert(fx, "switch.confirm", flatte.AlertDialog{
 		Title:   unsavedTitle(dirty, "opening "+name),
-		Message: "Your changes will be lost if you don't save them.",
+		Message: unsavedMessage(comments, why),
 		Buttons: []string{"Save All", "Don't Save", "Cancel"},
 	}, func(s *State, button int, err error) {
 		s.confirmingQuit = false
@@ -268,7 +280,7 @@ func (s *State) requestSwitchTo(t switchTarget, fx flatte.Effects[State]) {
 			}
 			s.continueAfterSave(fx)
 		case button == quitDiscard:
-			s.switchTo(t, fx)
+			leave(s)
 		}
 	})
 }
@@ -341,7 +353,7 @@ func (s *State) switchTo(t switchTarget, fx flatte.Effects[State]) {
 	s.reloadCleanAfterCheck = false
 	s.openOnScan = slices.Clone(open)
 	s.notice = ""
-	s.quitAfterSave, s.switchAfterSave = false, nil
+	s.quitAfterSave, s.leaveAfterChange, s.switchAfterSave, s.lossTold = false, "", nil, false
 	s.restore.last, s.restore.views, s.restore.unsaved = nil, nil, nil
 	s.restore.languages, s.restore.loaded = nil, false
 	s.restore.hidden, s.restore.rootCollapsed = nil, false

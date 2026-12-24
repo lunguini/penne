@@ -185,6 +185,36 @@ func TestAnswerWaitingAgentsByKeyboard(t *testing.T) {
 	w.lacks("Agents (", "Asks:")
 }
 
+// A reason typed for denying a request stays with it while the user looks at
+// another, at the code, or answers something else.
+func TestADenyReasonIsKeptUntilTheRequestIsAnswered(t *testing.T) {
+	t.Parallel()
+	w := startWaiting(t, 140)
+	s := w.d.State()
+	one := w.ask("one", "1", "Bash", bash("make deploy"))
+	w.ask("two", "2", "Bash", bash("make test"))
+	w.keys(nextWaitingKey, key(flatte.KeyTab), key(flatte.KeyTab), key(flatte.KeyTab))
+	typeText(w.d, "use staging")
+	w.keys(nextWaitingKey)
+	w.shows("make test")
+	w.lacks("use staging")
+	w.keys(nextWaitingKey)
+	w.shows("make deploy", "use staging")
+	w.keys(key(flatte.KeyEscape))
+	w.lacks("use staging")
+	w.keys(nextWaitingKey)
+	w.shows("make deploy", "use staging")
+	w.arm()
+	w.keys(key(flatte.KeyTab), key(flatte.KeyTab), key(flatte.KeyEnter))
+	if got := testwait.Recv(t, one, "the answer"); !strings.Contains(got, "use staging") {
+		t.Fatalf("told %q", got)
+	}
+	w.lacks("use staging")
+	if n := len(s.shared().denyReasons); n != 0 {
+		t.Errorf("%d reasons kept after the answer", n)
+	}
+}
+
 func TestAnswerWaitingAgentsByMouse(t *testing.T) {
 	t.Parallel()
 	w := startWaiting(t, 140)

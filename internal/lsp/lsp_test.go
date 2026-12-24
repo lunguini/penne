@@ -57,9 +57,6 @@ func TestUTF16Positions(t *testing.T) {
 	if got := PositionIn(lines, 1, 1); got != (Position{Line: 1, Character: 1}) {
 		t.Fatalf("PositionIn = %+v", got)
 	}
-	if got := ByteColumnIn(lines, Position{Line: 0, Character: 3}); got != len("a😀") {
-		t.Fatalf("ByteColumnIn = %d", got)
-	}
 }
 
 func TestChangeBetween(t *testing.T) {

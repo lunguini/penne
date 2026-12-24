@@ -37,30 +37,23 @@ const (
 	idMarkPrefix = "mark." // a marker's place in the gutter, by the change's index
 )
 
-// lineChange is one change of a file: lines [a0, a1) of HEAD's became
-// lines [b0, b1) of the buffer. One of the two may be empty.
-type lineChange struct{ a0, a1, b0, b1 int }
+// markLine is the first of n lines a change since HEAD is marked on: a
+// deletion's is the line after it, or the last line for one at the end.
+func markLine(c editor.Hunk, n int) int { return max(min(c.B0, n-1), 0) }
 
-func (c lineChange) deleted() bool { return c.b0 == c.b1 }
-func (c lineChange) added() bool   { return c.a0 == c.a1 }
+// markLast is the last line marked.
+func markLast(c editor.Hunk, n int) int { return max(c.B1-1, markLine(c, n)) }
 
-// line is the first of n lines marked: a deletion's is the line after it,
-// or the last line for one at the end.
-func (c lineChange) line(n int) int { return max(min(c.b0, n-1), 0) }
-
-// last is the last line marked.
-func (c lineChange) last(n int) int { return max(c.b1-1, c.line(n)) }
-
-// name says what the change did, and where, for a tooltip and VoiceOver.
-func (c lineChange) name(n int) string {
+// markName says what the change did, and where, for a tooltip and VoiceOver.
+func markName(c editor.Hunk, n int) string {
 	switch {
-	case c.deleted():
-		k := c.a1 - c.a0
+	case c.Deleted():
+		k := c.A1 - c.A0
 		return strconv.Itoa(k) + " " + pluralWord(k, "line", "lines") + " deleted here"
-	case c.added():
-		return "Added " + linesName(c.line(n), c.b1-c.b0)
+	case c.Added():
+		return "Added " + linesName(markLine(c, n), c.B1-c.B0)
 	}
-	return "Changed " + linesName(c.line(n), c.b1-c.b0)
+	return "Changed " + linesName(markLine(c, n), c.B1-c.B0)
 }
 
 // changeMarks are an open file's changes since HEAD, as one window has it.
@@ -70,7 +63,7 @@ type changeMarks struct {
 	why   string   // why nothing is marked, when nothing can be ("" : it can)
 	base  []string // HEAD's lines
 
-	changes []lineChange // in order, of text
+	changes editor.Hunks // from HEAD's lines to text's
 	text    buffer.Text
 	version uint64 // the document's version text is
 
@@ -83,8 +76,8 @@ func (m *changeMarks) at(line, n int) int { return m.within(line, line, n) }
 
 // within is the first change marked on lines from to to, -1 for none.
 func (m *changeMarks) within(from, to, n int) int {
-	i := sort.Search(len(m.changes), func(i int) bool { return m.changes[i].last(n) >= from })
-	if i < len(m.changes) && m.changes[i].line(n) <= to {
+	i := sort.Search(len(m.changes), func(i int) bool { return markLast(m.changes[i], n) >= from })
+	if i < len(m.changes) && markLine(m.changes[i], n) <= to {
 		return i
 	}
 	return -1
@@ -106,36 +99,19 @@ func (m *changeMarks) follow(c editor.TextChange, text buffer.Text, version uint
 // edit moves the changes with hs, which made text of the text they are of:
 // those that meet become one, cut to the lines that do differ from HEAD's.
 func (m *changeMarks) edit(hs editor.Hunks, text buffer.Text) {
-	was := make(editor.Hunks, len(m.changes))
-	for i, c := range m.changes {
-		was[i] = editor.Hunk{A0: c.a0, A1: c.a1, B0: c.b0, B1: c.b1}
-	}
-	out := make([]lineChange, 0, len(was)+len(hs))
-	for _, h := range was.Then(hs) {
-		c := lineChange{h.A0, h.A1, h.B0, h.B1}
-		if n := len(out); n > 0 && out[n-1].a1 == c.a0 && out[n-1].b1 == c.b0 {
-			c.a0, c.b0 = out[n-1].a0, out[n-1].b0
+	out := make(editor.Hunks, 0, len(m.changes)+len(hs))
+	for _, c := range m.changes.Then(hs) {
+		if n := len(out); n > 0 && out[n-1].A1 == c.A0 && out[n-1].B1 == c.B0 {
+			c.A0, c.B0 = out[n-1].A0, out[n-1].B0
 			out = out[:n-1]
 		}
 		out = append(out, c)
 	}
-	kept := out[:0]
-	for _, c := range out {
-		for c.a0 < c.a1 && c.b0 < c.b1 && m.base[c.a0] == text.Line(c.b0) {
-			c.a0, c.b0 = c.a0+1, c.b0+1
-		}
-		for c.a0 < c.a1 && c.b0 < c.b1 && m.base[c.a1-1] == text.Line(c.b1-1) {
-			c.a1, c.b1 = c.a1-1, c.b1-1
-		}
-		if c.a0 < c.a1 || c.b0 < c.b1 {
-			kept = append(kept, c)
-		}
-	}
-	m.changes = kept
+	m.changes = out.Trimmed(func(i int) string { return m.base[i] }, text.Line)
 }
 
 // lineChangesOf compares text with base as a diff tab does.
-func lineChangesOf(ctx context.Context, base []string, text buffer.Text) ([]lineChange, error) {
+func lineChangesOf(ctx context.Context, base []string, text buffer.Text) (editor.Hunks, error) {
 	work := make([]string, 0, text.Lines())
 	for i := 0; i < text.Lines(); i += 1024 {
 		if err := ctx.Err(); err != nil {
@@ -148,9 +124,9 @@ func lineChangesOf(ctx context.Context, base []string, text buffer.Text) ([]line
 		return nil, err
 	}
 	ops = diff.Tidy(base, ops)
-	var out []lineChange
+	var out editor.Hunks
 	for _, h := range hunksOf(ops) {
-		out = append(out, lineChange{ops[h.from].A0, ops[h.to-1].A1, ops[h.from].B0, ops[h.to-1].B1})
+		out = append(out, editor.Hunk{A0: ops[h.from].A0, A1: ops[h.to-1].A1, B0: ops[h.from].B0, B1: ops[h.to-1].B1})
 	}
 	return out, nil
 }
@@ -203,7 +179,7 @@ func (s *State) readChanges(f *openFile, fx flatte.Effects[State]) {
 	type read struct {
 		base    []string
 		why     string
-		changes []lineChange
+		changes editor.Hunks
 	}
 	flatte.Latest(fx, "changes.read:"+path,
 		func(ctx context.Context) (read, error) {
@@ -247,8 +223,8 @@ func (s *State) compareChanges(f *openFile, fx flatte.Effects[State]) {
 	s.followChanges(f, fx)
 	root, path, base, text, version := s.root, f.path, m.base, f.doc.Text(), f.doc.Version()
 	flatte.Latest(fx, "changes.compare:"+path,
-		func(ctx context.Context) ([]lineChange, error) { return lineChangesOf(ctx, base, text) },
-		func(s *State, changes []lineChange, err error) {
+		func(ctx context.Context) (editor.Hunks, error) { return lineChangesOf(ctx, base, text) },
+		func(s *State, changes editor.Hunks, err error) {
 			if err != nil || s.root != root || s.files[path] != f || f.doc.Version() != version || !sameLines(m.base, base) {
 				return // edited or read again meanwhile: another comparison follows
 			}
@@ -295,18 +271,18 @@ func (v paneView) changeMark(line int, first bool, p *theme.Palette) string {
 	}
 	c, n := v.file.marks.changes[i], v.file.doc.Lines()
 	switch {
-	case line < c.line(n) || line > c.last(n): // in the fold
+	case line < markLine(c, n) || line > markLast(c, n): // in the fold
 		if !first {
 			return ""
 		}
 		return fg(p.Warning).Render(changedMark)
-	case c.deleted() && !first:
+	case c.Deleted() && !first:
 		return ""
-	case c.deleted() && c.b0 >= n:
+	case c.Deleted() && c.B0 >= n:
 		return fg(p.Danger).Render(deletedEnd)
-	case c.deleted():
+	case c.Deleted():
 		return fg(p.Danger).Render(deletedMark)
-	case c.added():
+	case c.Added():
 		return fg(p.Success).Render(addedMark)
 	}
 	return fg(p.Warning).Render(changedMark)
@@ -335,7 +311,7 @@ func (v paneView) changeNodes(g bool) []layout.Node {
 		if g && v.state.line > 0 {
 			h = layout.Points(int(math.Round((to - from) * v.state.line)))
 		}
-		name := f.marks.changes[was].name(n)
+		name := markName(f.marks.changes[was], n)
 		out = append(out, layout.Col{NodeBase: layout.NodeBase{
 			ID: v.id(idMarkPrefix + strconv.Itoa(was)), Overlay: true, Anchor: v.id(idEditorBody), At: &layout.Point{X: float64(cols - 1), Y: from},
 			W: layout.Fixed(1), H: h, NoPadding: true, Tooltip: name, Access: layout.Access{Role: layout.AccessButton, Label: name},
@@ -415,13 +391,13 @@ func (s *State) changeFrom(f *openFile, d int) (int, string) {
 	}
 	n, line := f.doc.Lines(), s.viewForFile(f).Cursor().Line
 	if d > 0 {
-		if i := slices.IndexFunc(m.changes, func(c lineChange) bool { return c.line(n) > line }); i >= 0 {
+		if i := slices.IndexFunc(m.changes, func(c editor.Hunk) bool { return markLine(c, n) > line }); i >= 0 {
 			return i, ""
 		}
 		return -1, "No more changes below"
 	}
 	for i := len(m.changes) - 1; i >= 0; i-- {
-		if m.changes[i].last(n) < line {
+		if markLast(m.changes[i], n) < line {
 			return i, ""
 		}
 	}
@@ -432,18 +408,18 @@ func (s *State) changeFrom(f *openFile, d int) (int, string) {
 // all in view. Go Back returns.
 func (s *State) showLineChange(f *openFile, i int) {
 	n, c := f.doc.Lines(), f.marks.changes[i]
-	text := f.doc.Line(c.line(n))
-	at := place{path: f.path, line: c.line(n) + 1, col: len(text) - len(strings.TrimLeft(text, " \t")) + 1}
+	text := f.doc.Line(markLine(c, n))
+	at := place{path: f.path, line: markLine(c, n) + 1, col: len(text) - len(strings.TrimLeft(text, " \t")) + 1}
 	s.navigationWatch.asked = true
 	v := s.paneView(s.pane)
-	_, top := v.lineRow(c.line(n))
-	_, bottom := v.lineRow(c.last(n))
+	_, top := v.lineRow(markLine(c, n))
+	_, bottom := v.lineRow(markLast(c, n))
 	if top && bottom {
 		s.viewForFile(f).SetCursor(buffer.Pos{Line: at.line - 1, Col: at.col - 1}, false)
 		s.ensureVisible()
 		return
 	}
-	s.viewForFile(f).Reveal(c.line(n))
+	s.viewForFile(f).Reveal(markLine(c, n))
 	if s.jumps == nil {
 		s.jumps = map[string]place{}
 	}
@@ -453,23 +429,23 @@ func (s *State) showLineChange(f *openFile, i int) {
 
 // revertChange puts HEAD's lines back in place of change c of f, as one
 // undo step.
-func (s *State) revertChange(f *openFile, c lineChange, fx flatte.Effects[State]) {
-	text, old := f.doc.Text(), f.marks.base[c.a0:c.a1]
+func (s *State) revertChange(f *openFile, c editor.Hunk, fx flatte.Effects[State]) {
+	text, old := f.doc.Text(), f.marks.base[c.A0:c.A1]
 	n := text.Lines()
 	end := func(line int) buffer.Pos { return buffer.Pos{Line: line, Col: len(text.Line(line))} }
-	r := editor.Replacement{From: buffer.Pos{Line: c.b0}, Text: strings.Join(old, "\n")}
+	r := editor.Replacement{From: buffer.Pos{Line: c.B0}, Text: strings.Join(old, "\n")}
 	switch {
-	case !c.deleted() && !c.added():
-		r.To = end(c.b1 - 1)
-	case c.deleted() && c.b0 < n:
+	case !c.Deleted() && !c.Added():
+		r.To = end(c.B1 - 1)
+	case c.Deleted() && c.B0 < n:
 		r.To, r.Text = r.From, r.Text+"\n"
-	case c.deleted():
+	case c.Deleted():
 		r.From, r.Text = end(n-1), "\n"+r.Text
 		r.To = r.From
-	case c.b1 < n:
-		r.To = buffer.Pos{Line: c.b1}
-	case c.b0 > 0: // the last lines, with the break before them
-		r.From, r.To = end(c.b0-1), end(n-1)
+	case c.B1 < n:
+		r.To = buffer.Pos{Line: c.B1}
+	case c.B0 > 0: // the last lines, with the break before them
+		r.From, r.To = end(c.B0-1), end(n-1)
 	default:
 		r.To = end(n - 1)
 	}

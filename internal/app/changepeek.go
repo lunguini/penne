@@ -9,6 +9,8 @@ import (
 	"github.com/lunguini/flatte/flatui/kit"
 	"github.com/lunguini/flatte/flatui/layout"
 	"github.com/lunguini/flatte/theme"
+
+	"github.com/lunguini/penne/internal/editor"
 )
 
 // The popover of a change marker: what the lines were, with Revert, Copy
@@ -34,7 +36,7 @@ type changePeek struct {
 	file    *openFile // nil: closed
 	pane    int
 	version uint64
-	c       lineChange
+	c       editor.Hunk
 	focus   string // the control with the keyboard ("": none yet)
 }
 
@@ -69,12 +71,12 @@ func (s *State) peekAtCaret() {
 }
 
 // old are HEAD's lines the change replaced.
-func (p *changePeek) old() []string { return p.file.marks.base[p.c.a0:p.c.a1] }
+func (p *changePeek) old() []string { return p.file.marks.base[p.c.A0:p.c.A1] }
 
 // peekStops are the controls Tab goes through.
 func (p *changePeek) peekStops() []string {
 	stops := []string{idPeekRevert, idPeekCopy, idPeekDiff, idPeekPrev, idPeekNext}
-	if p.c.added() {
+	if p.c.Added() {
 		stops = slices.Delete(stops, 1, 2) // nothing to copy
 	}
 	return stops
@@ -102,7 +104,7 @@ func (s *State) peekPress(id string, fx flatte.Effects[State]) {
 // stepPeek takes the popover to the next (d 1) or previous (-1) change.
 func (s *State) stepPeek(d int) {
 	m := &s.peek.file.marks
-	i := slices.IndexFunc(m.changes, func(c lineChange) bool { return c.b0 >= s.peek.c.b0 })
+	i := slices.IndexFunc(m.changes, func(c editor.Hunk) bool { return c.B0 >= s.peek.c.B0 })
 	if i < 0 {
 		i = len(m.changes)
 	}
@@ -121,15 +123,15 @@ func (s *State) stepPeek(d int) {
 }
 
 // showChangeInDiff opens f's diff against HEAD at change c.
-func (s *State) showChangeInDiff(f *openFile, c lineChange, fx flatte.Effects[State]) {
+func (s *State) showChangeInDiff(f *openFile, c editor.Hunk, fx flatte.Effects[State]) {
 	s.openDiffTab(f.path, "HEAD", false, false, fx)
 	dv := s.diffs[diffKey(f.path, "HEAD")]
 	if dv == nil {
 		return
 	}
-	line, sideB := c.b0, true
-	if c.deleted() {
-		line, sideB = c.a0, false
+	line, sideB := c.B0, true
+	if c.Deleted() {
+		line, sideB = c.A0, false
 	}
 	if from, ver := s.diffSourceOf(dv); dv.computed && dv.pending == nil && dv.from == from && dv.ver == ver {
 		s.jumpToDiffLine(dv, line, sideB)
@@ -218,7 +220,7 @@ func (s *State) peekView(kids []layout.Node, frameW int, g bool, pal *theme.Pale
 	n := f.doc.Lines()
 	y := 0.0
 	for k, line := range v.rowLines() {
-		if line < p.c.line(n) || line > p.c.last(n) || k >= max(v.rows, 1) {
+		if line < markLine(p.c, n) || line > markLast(p.c, n) || k >= max(v.rows, 1) {
 			continue
 		}
 		y = float64(k)
@@ -234,9 +236,9 @@ func (s *State) peekView(kids []layout.Node, frameW int, g bool, pal *theme.Pale
 	}
 	what := "Changed"
 	switch {
-	case p.c.deleted():
+	case p.c.Deleted():
 		what = "Deleted"
-	case p.c.added():
+	case p.c.Added():
 		what = "Added"
 	}
 	step := func(id, glyph, label, command string) layout.Node {
@@ -263,11 +265,11 @@ func (s *State) peekView(kids []layout.Node, frameW int, g bool, pal *theme.Pale
 		return layout.Button{NodeBase: layout.NodeBase{ID: id, Tooltip: tip}, Label: label, Focused: p.focus == id}
 	}
 	revert := s.tip("Bring the old lines back", mRevertChange)
-	if p.c.added() {
+	if p.c.Added() {
 		revert = s.tip("Take the added lines out", mRevertChange)
 	}
 	buttons := []layout.Node{button(idPeekRevert, "Revert", revert)}
-	if !p.c.added() {
+	if !p.c.Added() {
 		buttons = append(buttons, button(idPeekCopy, "Copy", "Copy the old lines"))
 	}
 	buttons = append(buttons, button(idPeekDiff, "Show Diff", "Show every change to the file"))

@@ -143,9 +143,9 @@ func (s *State) gutterText(st lipgloss.Style, cols, i int, mark string, markStyl
 // tidyForSave trims f's line ends and gives it a final line break, as
 // set, before it is saved. A save while typing (auto-save after a delay)
 // leaves it be: a space just typed would go.
-func (s *State) tidyForSave(f *openFile, typing bool, fx flatte.Effects[State]) {
+func (s *State) tidyForSave(f *openFile, kind saveKind, fx flatte.Effects[State]) {
 	e := s.settings.cfg.Editor
-	if typing || !e.TrimTrailingWhitespace && !e.FinalNewline {
+	if kind == saveTyping || !e.TrimTrailingWhitespace && !e.FinalNewline {
 		return
 	}
 	if ed, ok := f.doc.TidyForSave(e.TrimTrailingWhitespace, e.FinalNewline); ok {
@@ -167,7 +167,7 @@ func (s *State) noteEditForAutoSave(fx flatte.Effects[State]) {
 	}
 	s.autoSaving.wait.start(fx, "autosave.delay", autoSaveDelay, "", func(s *State) {
 		for _, f := range s.dirtyFiles() {
-			s.saveFileAs(f, true, fx)
+			s.saveFileAs(f, saveTyping, fx)
 		}
 	})
 }
@@ -184,7 +184,7 @@ func (s *State) autoSaveLeft(left *openFile, wasEditor bool, fx flatte.Effects[S
 	}
 	if left != s.currentFile().openFile || wasEditor && s.focused() != PaneEditor {
 		if s.files[left.path] == left && left.ready() && left.doc.Dirty() {
-			s.saveFile(left, fx)
+			s.saveFileAs(left, saveLeft, fx)
 		}
 	}
 }
@@ -205,7 +205,7 @@ func (s *State) windowFocus(e flatte.FocusEvent, fx flatte.Effects[State]) {
 		return
 	}
 	for _, f := range s.dirtyFiles() {
-		s.saveFile(f, fx)
+		s.saveFileAs(f, saveLeft, fx)
 	}
 }
 

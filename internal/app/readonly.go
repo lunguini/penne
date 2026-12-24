@@ -29,27 +29,27 @@ func (f *openFile) modeLabel() string {
 // checkout, a closing tab) stops on f.saveErr. An auto-save of a file
 // whose question was cancelled stays quiet until it is saved by hand. It
 // reports whether the save waits for the answer.
-func (s *State) askReadOnly(f *openFile, typing bool, fx flatte.Effects[State]) bool {
+func (s *State) askReadOnly(f *openFile, kind saveKind, fx flatte.Effects[State]) bool {
 	if !f.readOnly() || f.roSaved || s.shared().mayWriteReadOnly(s.diskPath(f.path)) {
 		return false
 	}
-	if typing && f.roRefused {
+	if kind != saveAsked && f.roRefused {
 		return true
 	}
+	f.roAsking = true
 	flatte.Alert(fx, "file.readOnly", flatte.AlertDialog{Title: baseName(f.path) + " is read-only. Save anyway?", Buttons: []string{"Save", "Cancel"}},
 		func(s *State, button int, err error) {
-			if s.files[f.path] != f || !f.ready() {
-				return
-			}
-			if err != nil || button != 0 {
+			f.roAsking = false
+			w, g := s.keeperOf(f.fileDoc, fx) // its tab here may be closed since
+			if err != nil || button != 0 || !g.ready() {
 				f.roRefused = true
 				f.saveErr = errReadOnly
-				s.continueSaves(fx)
+				s.savesEnded(fx)
 				return
 			}
 			f.roSaved = true
-			s.shared().allowReadOnly(s.diskPath(f.path))
-			s.saveFileAs(f, typing, fx)
+			s.shared().allowReadOnly(w.s.diskPath(g.path))
+			w.s.saveFileAs(g, kind, w.fx)
 		})
 	return true
 }

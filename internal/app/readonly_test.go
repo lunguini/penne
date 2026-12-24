@@ -122,7 +122,7 @@ func TestSaveAllAsksForEachReadOnlyFile(t *testing.T) {
 	if strings.Join(titles, "|") != "a.txt is read-only. Save anyway?|b.txt is read-only. Save anyway?" {
 		t.Fatalf("asked %q", titles)
 	}
-	waitFor(t, d, "the saves", func(s *State) bool { return !s.savingFiles() && s.files["b.txt"].saveErr == nil })
+	waitFor(t, d, "the saves", func(s *State) bool { return s.saveWait() == "" && s.files["b.txt"].saveErr == nil })
 	if got := diskText(t, filepath.Join(root, "a.txt")); got != "one\n" || !s.files["a.txt"].doc.Dirty() || s.files["a.txt"].saveErr == nil {
 		t.Fatalf("a.txt: disk %q", got)
 	}
@@ -152,6 +152,32 @@ func TestAutoSaveOfReadOnlyFileAsksOnce(t *testing.T) {
 	}
 	if got := diskText(t, path); got != "one\n" || !s.currentFile().doc.Dirty() {
 		t.Fatalf("disk %q", got)
+	}
+}
+
+// So does an auto-save as Penne or the file is left.
+func TestFocusAutoSaveOfARefusedReadOnlyFileStaysQuiet(t *testing.T) {
+	t.Parallel()
+	d, s, path := readOnlyFiles(t, "one\n")
+	s.settings.cfg.Editor.AutoSave = config.AutoSaveFocus
+	typeText(d, "x")
+	asked := 0
+	for range 4 {
+		d.Send(flatte.FocusEvent{Focused: false})
+		d.Settle()
+		if _, ok := d.Dialog(); ok {
+			asked++
+			d.Answer(flatte.DialogResult{Button: 1})
+		}
+		d.Send(flatte.FocusEvent{Focused: true})
+		d.Settle()
+	}
+	if asked != 1 || diskText(t, path) != "one\n" {
+		t.Errorf("asked %d times, disk %q", asked, diskText(t, path))
+	}
+	d.Send(cmdKey('s')) // by hand it asks again
+	if _, ok := d.Dialog(); !ok {
+		t.Error("saving by hand did not ask")
 	}
 }
 

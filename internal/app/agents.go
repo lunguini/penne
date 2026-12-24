@@ -332,9 +332,10 @@ func tildeIn(home, p string) string {
 // else in the workspace. Without a repository it says so and uses the
 // workspace. Which agent (agentChoices): the last used, else the one the
 // user set a command for. It asks when several are installed and nothing
-// tells which, or when told to (New Agent Session With…). The installed
-// ones are looked for off the loop.
-func (s *State) newAgentSession(ask bool, fx flatte.Effects[State]) {
+// tells which, or when told to (New Agent Session With…). With dir it runs
+// there instead (a folder's New Agent Session Here). The installed ones are
+// looked for off the loop.
+func (s *State) newAgentSession(ask bool, dir string, fx flatte.Effects[State]) {
 	a := &s.agents
 	if a.finding {
 		return
@@ -356,10 +357,10 @@ func (s *State) newAgentSession(ask bool, fx flatte.Effects[State]) {
 		}
 		order, sure := s.agentChoices(found)
 		if len(order) > 1 && (ask || !sure) {
-			s.pickNewAgent(order, root, fx)
+			s.pickNewAgent(order, root, dir, fx)
 			return
 		}
-		s.startAgentKind(order[0], fx)
+		s.startAgentKind(order[0], dir, fx)
 	})
 }
 
@@ -422,7 +423,7 @@ func agentCommand(kind agent.Kind, configured string) string {
 
 // pickNewAgent asks which of order starts a session, the first as the
 // default button.
-func (s *State) pickNewAgent(order []agent.Kind, root string, fx flatte.Effects[State]) {
+func (s *State) pickNewAgent(order []agent.Kind, root, dir string, fx flatte.Effects[State]) {
 	buttons := make([]string, 0, len(order)+1)
 	for _, kind := range order {
 		buttons = append(buttons, agent.AdapterOf(kind).Name)
@@ -432,14 +433,20 @@ func (s *State) pickNewAgent(order []agent.Kind, root string, fx flatte.Effects[
 			if err != nil || button < 0 || button >= len(order) || s.project() != root {
 				return
 			}
-			s.startAgentKind(order[button], fx)
+			s.startAgentKind(order[button], dir, fx)
 		})
 }
 
-// startAgentKind runs kind's command, and remembers it as last used.
-func (s *State) startAgentKind(kind agent.Kind, fx flatte.Effects[State]) {
+// startAgentKind runs kind's command, in dir when one is given, and
+// remembers it as last used.
+func (s *State) startAgentKind(kind agent.Kind, dir string, fx flatte.Effects[State]) {
 	s.agents.last, s.agents.hasLast = kind, true
-	s.startAgentCommand(agentCommand(kind, s.settings.cfg.Agents.AgentCommand()), fx)
+	command := agentCommand(kind, s.settings.cfg.Agents.AgentCommand())
+	if dir != "" {
+		s.runAgentIn(dir, "", command, fx)
+		return
+	}
+	s.startAgentCommand(command, fx)
 }
 
 // startAgentCommand opens a terminal for command in the workspace or in a
@@ -466,12 +473,6 @@ func (s *State) startAgentCommand(command string, fx flatte.Effects[State]) {
 			s.notice = "Agent session on branch " + wt[1] + " in " + s.tildePath(wt[0])
 			s.runAgentIn(wt[0], filepath.Base(wt[0]), command, fx)
 		})
-}
-
-// startAgentIn runs the configured command in dir until the agent sets a
-// title. Context-menu starts keep their chosen folder and configured command.
-func (s *State) startAgentIn(dir, label string, fx flatte.Effects[State]) {
-	s.runAgentIn(dir, label, s.settings.cfg.Agents.AgentCommand(), fx)
 }
 
 // runAgentIn opens a terminal in dir with command until the agent sets a title.

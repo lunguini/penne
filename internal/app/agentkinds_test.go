@@ -324,3 +324,33 @@ func TestAgentKeyGapsMarkAndName(t *testing.T) {
 		}
 	}
 }
+
+// New Agent Session Here starts the agent New Agent Session would, in the
+// folder, and asks when that would.
+func TestNewAgentSessionHereChoosesTheSameAgent(t *testing.T) {
+	t.Parallel()
+	here := func(d *flatest.Driver[State]) {
+		d.Send(flatte.MenuEvent{ID: actAgentHere + actSep + d.State().rootAbs()})
+		d.Settle()
+	}
+	queues, start := agentStarts()
+	d, _ := editing(t, "long.txt", withAgentPrograms("codex"), start)
+	here(d)
+	if got := typedAt(t, queues, 0); got != "codex\r" {
+		t.Errorf("with Codex alone it ran %q", got)
+	}
+
+	queues, start = agentStarts()
+	d, _ = editing(t, "long.txt", withAgentPrograms("claude", "codex"), start)
+	here(d)
+	dlg, ok := d.Dialog()
+	if !ok || dlg.Alert == nil || dlg.Alert.Title != "Start which agent?" {
+		t.Fatalf("not asked: %+v", dlg)
+	}
+	d.Answer(flatte.DialogResult{Button: 1})
+	d.Settle()
+	here(d) // the last used
+	if a, b := typedAt(t, queues, 0), typedAt(t, queues, 1); a != "codex\r" || b != "codex\r" {
+		t.Errorf("ran %q, then %q", a, b)
+	}
+}

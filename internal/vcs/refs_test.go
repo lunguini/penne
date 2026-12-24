@@ -3,22 +3,19 @@ package vcs
 import (
 	"context"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/lunguini/penne/internal/testgit"
 )
 
 // originOf gives dir a bare remote origin holding what it has pushed.
 func originOf(t *testing.T, dir string) string {
 	t.Helper()
 	remote := filepath.Join(t.TempDir(), "origin.git")
-	cmd := exec.Command("git", "init", "--bare", "-q", remote)
-	cmd.Env = testGitEnv()
-	if out, err := cmd.CombinedOutput(); err != nil {
-		t.Fatalf("git init --bare: %v %s", err, out)
-	}
+	testgit.Run(t, "", "init", "--bare", "-q", remote)
 	branchRun(t, dir, "remote", "add", "origin", remote)
 	return remote
 }

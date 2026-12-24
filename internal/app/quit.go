@@ -31,12 +31,10 @@ func (s *State) requestQuit(fx flatte.Effects[State]) {
 
 // requestLeave ends this window's workspace ("quitting", or "closing" its
 // window): it asks first when a plain shell is running a command, which
-// would stop, then about unsaved changes (leaveUnsaved). A change across
-// files being written, any window's, lands first (continueAfterSave).
+// would stop, then about unsaved changes (leaveUnsaved). What is being
+// saved or written lands first (saveWait, continueAfterSave).
 func (s *State) requestLeave(before string, fx flatte.Effects[State]) {
-	if name := s.shared().changing(); name != "" {
-		s.leaveAfterChange = before
-		s.notice = "Writing " + name + " before " + before
+	if s.leaveWaits(before) {
 		return
 	}
 	busy := s.busyPlainTerminals()
@@ -51,36 +49,43 @@ func (s *State) requestLeave(before string, fx flatte.Effects[State]) {
 	s.confirmStopBusy(len(busy), what, button, func(s *State) { s.leaveUnsaved(before, fx) }, (*State).stay, fx)
 }
 
+// leaveWaits reports whether leaving has to wait for a save or a change
+// across files; it is asked for again after it (continueAfterSave).
+func (s *State) leaveWaits(before string) bool {
+	what := s.saveWait()
+	if what == "" {
+		return false
+	}
+	s.leaveAfterChange = before
+	s.notice = what + " before " + before
+	return true
+}
+
 // leaveUnsaved goes on with requestLeave: at once when nothing is unsaved,
 // otherwise once the user chose to save or discard. Unsaved edits that are
 // kept come back next time, and so do comments no agent was given: when
 // they cannot be kept, that is asked about too.
 func (s *State) leaveUnsaved(before string, fx flatte.Effects[State]) {
-	dirty := s.unsavedHere()
-	why := s.tryKeepState()
-	comments := 0
-	if why != nil {
-		comments = s.unsentComments()
-	}
-	if why == nil || len(dirty)+comments == 0 { // unsaved edits come back next launch
-		s.leave(fx)
+	dirty, comments, why := s.leftBehind()
+	if len(dirty)+comments == 0 { // unsaved edits come back next launch
+		s.leave(before, fx)
 		return
 	}
 	if s.confirmingQuit {
 		return
 	}
 	if len(dirty) == 0 {
-		s.confirmLosing(comments, why, before, fx)
+		button := "Quit Anyway"
+		if before == "closing" {
+			button = "Close Anyway"
+		}
+		s.confirmLosing(comments, why, before, button, func(s *State) { s.leaveUnsaved(before, fx) }, func(s *State) { s.leave(before, fx) }, (*State).stay, fx)
 		return
 	}
 	s.confirmingQuit = true
-	message := "Your changes will be lost if you don't save them."
-	if comments > 0 {
-		message += fmt.Sprintf(" %s cannot be kept either way: %s.", commentsNamed(comments), why)
-	}
 	flatte.Alert(fx, "quit.confirm", flatte.AlertDialog{
 		Title:   unsavedTitle(dirty, before),
-		Message: message,
+		Message: unsavedMessage(comments, why),
 		Buttons: []string{"Save All", "Don't Save", "Cancel"},
 	}, func(s *State, button int, err error) {
 		s.confirmingQuit = false
@@ -90,32 +95,49 @@ func (s *State) leaveUnsaved(before string, fx flatte.Effects[State]) {
 			s.notice = "Unsaved changes — save them (" + s.chord(mSave) + ") before " + before + "."
 			s.stay()
 		case button == quitSaveAll:
-			s.quitAfterSave = true
+			s.quitAfterSave, s.leaveAfterChange = true, before
 			for _, f := range s.unsavedHere() {
 				s.saveFile(f, fx)
 			}
 			s.continueAfterSave(fx)
 		case button == quitDiscard:
-			s.leave(fx)
+			s.leave(before, fx)
 		default:
 			s.stay()
 		}
 	})
 }
 
+// leftBehind is what leaving this workspace now would lose: files with
+// unsaved edits and comments no agent was given, with why they cannot be
+// kept. Nothing when the state could be kept: all of it comes back.
+func (s *State) leftBehind() (dirty []*openFile, comments int, why error) {
+	if why = s.tryKeepState(); why == nil {
+		return nil, 0, nil
+	}
+	return s.unsavedHere(), s.unsentComments(), why
+}
+
+// unsavedMessage is the warning of a question about unsaved files, with
+// comments that go too.
+func unsavedMessage(comments int, why error) string {
+	message := "Your changes will be lost if you don't save them."
+	if comments > 0 {
+		message += fmt.Sprintf(" %s cannot be kept either way: %s.", commentsNamed(comments), why)
+	}
+	return message
+}
+
 // confirmLosing asks before leaving loses n comments not sent, as the state
-// they are in could not be written.
-func (s *State) confirmLosing(n int, why error, before string, fx flatte.Effects[State]) {
+// they are in could not be written: retry tries that again, leave goes on
+// (button), stay gives it up.
+func (s *State) confirmLosing(n int, why error, before, button string, retry, leave, stay func(*State), fx flatte.Effects[State]) {
 	lost := commentsNamed(n)
 	if s.lossTold { // it was said, on a host with no dialogs
-		s.leave(fx)
+		leave(s)
 		return
 	}
 	s.confirmingQuit = true
-	button := "Quit Anyway"
-	if before == "closing" {
-		button = "Close Anyway"
-	}
 	flatte.Alert(fx, "quit.comments", flatte.AlertDialog{
 		Title:   "Lose " + lost + " by " + before + "?",
 		Message: "Penne could not keep what you wrote and have not sent: " + why.Error() + ".",
@@ -126,13 +148,13 @@ func (s *State) confirmLosing(n int, why error, before string, fx flatte.Effects
 		case err != nil:
 			s.lossTold = true
 			s.notice = lost + " could not be kept: " + why.Error() + ". Leave again to lose " + pluralWord(n, "it", "them") + "."
-			s.stay()
+			stay(s)
 		case choice == 0:
-			s.leaveUnsaved(before, fx)
+			retry(s)
 		case choice == 1:
-			s.leave(fx)
+			leave(s)
 		default:
-			s.stay()
+			stay(s)
 		}
 	})
 }
@@ -147,8 +169,12 @@ func (s *State) unsentComments() int {
 func commentsNamed(n int) string { return fmt.Sprintf("%d comment%s", n, plural(n)) }
 
 // leave ends the window's part in a quit or close: alone, Penne quits; in
-// a shell, the shell goes on to the next window or closes this one.
-func (s *State) leave(fx flatte.Effects[State]) {
+// a shell, the shell goes on to the next window or closes this one. A save
+// begun while a question was up (an auto-save) lands first.
+func (s *State) leave(before string, fx flatte.Effects[State]) {
+	if s.leaveWaits(before) {
+		return
+	}
 	if s.shell != nil {
 		s.shell.left(s)
 		return
@@ -168,10 +194,7 @@ func unsavedTitle(dirty []*openFile, before string) string {
 	if len(dirty) == 1 {
 		return fmt.Sprintf("Save changes to %s before %s?", baseName(dirty[0].path), before)
 	}
-	names := make([]string, 0, len(dirty))
-	for _, f := range dirty {
-		names = append(names, baseName(f.path))
-	}
+	names := fileNames(dirty)
 	if len(names) > 4 {
 		names = append(names[:3], fmt.Sprintf("and %d more", len(names)-3))
 	}
@@ -190,66 +213,48 @@ func (s *State) dirtyFiles() []*openFile {
 	return out
 }
 
-// savingFiles reports whether a save, or a change across files in any
-// window, is underway.
-func (s *State) savingFiles() bool {
-	if s.shared().changing() != "" {
-		return true
-	}
-	for _, f := range s.files {
-		if f.saving {
-			return true
+// failedSave is an open file whose save failed, its changes still here (nil:
+// none).
+func (s *State) failedSave() *openFile {
+	for _, f := range s.dirtyFiles() {
+		if f.saveErr != nil {
+			return f
 		}
 	}
-	return false
+	return nil
 }
 
-// continueAfterSave finishes a "Save All" quit or folder switch once every
-// save has landed. A failed save cancels it and shows that file with its
-// error. A quit or close that waited for a change across files is asked
-// again.
+// continueAfterSave goes on with a quit, close or switch once the saves and
+// the change across files it waits for have ended. A failed save gives it up
+// and shows that file with its error; what was typed since is asked about.
 func (s *State) continueAfterSave(fx flatte.Effects[State]) {
-	if before := s.leaveAfterChange; before != "" && s.shared().changing() == "" {
-		s.leaveAfterChange, s.switchAfterSave = "", nil
+	before, t := s.leaveAfterChange, s.switchAfterSave
+	if before == "" && t == nil || s.saveWait() != "" {
+		return
+	}
+	saved := s.quitAfterSave // asked already: "Save All"
+	s.leaveAfterChange, s.quitAfterSave, s.switchAfterSave = "", false, nil
+	if f := s.failedSave(); f != nil {
+		what := "Not " + before
+		if before == "" {
+			what = "Not opening the folder"
+		} else {
+			s.stay()
+		}
+		s.setCurrentFile(f)
+		s.notice = what + ": " + baseName(f.path) + " could not be saved."
+		return
+	}
+	switch left := len(s.unsavedHere()) > 0; {
+	case before != "" && saved && !left:
+		s.leave(before, fx)
+	case before != "":
 		s.requestLeave(before, fx)
-		return
+	case t.awaiting || left:
+		t.awaiting = false
+		s.requestSwitchTo(*t, fx)
+	default:
+		s.keepState() // the workspace left comes back as it is now
+		s.switchTo(*t, fx)
 	}
-	if !s.quitAfterSave && s.switchAfterSave == nil {
-		return
-	}
-	if t := s.switchAfterSave; !s.quitAfterSave && t.awaiting {
-		if !s.savingFiles() {
-			s.switchAfterSave = nil
-			t.awaiting = false
-			s.requestSwitchTo(*t, fx)
-		}
-		return
-	}
-	for _, f := range s.files {
-		if f.saveErr != nil {
-			what := "Not quitting: "
-			if !s.quitAfterSave {
-				what = "Not opening the folder: "
-			}
-			if s.quitAfterSave {
-				s.stay()
-			}
-			s.quitAfterSave, s.switchAfterSave = false, nil
-			s.setCurrentFile(f)
-			s.notice = what + baseName(f.path) + " could not be saved."
-			return
-		}
-	}
-	if s.savingFiles() || len(s.unsavedHere()) > 0 {
-		return
-	}
-	if s.quitAfterSave {
-		s.quitAfterSave = false
-		s.leave(fx)
-		return
-	}
-	t := s.switchAfterSave
-	s.switchAfterSave = nil
-	s.keepState() // the workspace left comes back as it is now
-	s.switchTo(*t, fx)
 }

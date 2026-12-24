@@ -2,6 +2,7 @@ package app
 
 import (
 	"fmt"
+	"maps"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -160,17 +161,32 @@ func (s *State) showWaiting(w waitingOn, fx flatte.Effects[State]) {
 	if !p.open {
 		s.closeOverlay()
 	}
-	p.arm.stop()
-	s.cancelFieldPaste(&p.reason)
+	s.stepAway()
 	*p = waitingPanel{open: true, win: w.win, sess: w.sess, req: w.req}
+	p.reason.Value = s.shared().denyReasons[w.req]
+	p.reason.Cursor = len(p.reason.Value)
 	s.wrapWaiting()
 	p.arm.start(fx, "agents.arm", armAfter, "", func(s *State) { s.waiting.armed = true })
 }
 
 func (s *State) closeWaiting() {
-	s.waiting.arm.stop()
-	s.cancelFieldPaste(&s.waiting.reason)
+	s.stepAway()
 	s.waiting = waitingPanel{}
+}
+
+// stepAway ends the shown request's time on screen. The reason typed for
+// denying it is kept until it is answered, for any window's panel.
+func (s *State) stepAway() {
+	p, h := &s.waiting, s.shared()
+	p.arm.stop()
+	s.cancelFieldPaste(&p.reason)
+	if p.reason.Value != "" || h.denyReasons[p.req] != "" {
+		if h.denyReasons == nil {
+			h.denyReasons = map[*agent.Request]string{}
+		}
+		h.denyReasons[p.req] = p.reason.Value
+	}
+	maps.DeleteFunc(h.denyReasons, func(r *agent.Request, reason string) bool { return reason == "" || !r.Answerable() })
 }
 
 // followWaiting shows a permission the session on show has come to ask.

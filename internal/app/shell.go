@@ -361,8 +361,8 @@ func (sh *Shell) quit() {
 
 func (sh *Shell) quitNext() {
 	for _, id := range sh.order {
-		if !sh.done[id] {
-			w := sh.windows[id]
+		w := sh.windows[id]
+		if !sh.done[id] || w.s.saveWait() != "" { // an auto-save since it was asked lands first
 			sh.key = id
 			w.s.requestLeave("quitting", w.fx)
 			return

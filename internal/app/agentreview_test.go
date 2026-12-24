@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"runtime"
 	"slices"
@@ -18,6 +17,7 @@ import (
 
 	"github.com/lunguini/penne/internal/agent"
 	"github.com/lunguini/penne/internal/diff"
+	"github.com/lunguini/penne/internal/testgit"
 	"github.com/lunguini/penne/internal/vcs"
 )
 
@@ -214,14 +214,8 @@ func TestCleanUpWorktree(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(tree, "b.txt")); err != nil {
 		t.Fatal("uncommitted work lost")
 	}
-	git := exec.Command("git", "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-am", "x")
-	git.Dir = tree
-	if out, err := exec.Command("git", "-C", tree, "add", ".").CombinedOutput(); err != nil {
-		t.Fatalf("%v %s", err, out)
-	}
-	if out, err := git.CombinedOutput(); err != nil {
-		t.Fatalf("%v %s", err, out)
-	}
+	testgit.Run(t, tree, "add", ".")
+	testgit.Run(t, tree, "commit", "-q", "-am", "x")
 	if err := os.WriteFile(filepath.Join(tree, ".env"), []byte("SECRET\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}

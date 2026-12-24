@@ -138,8 +138,8 @@ var followCases = map[string]followCase{
 		tie: func(*State, *openFile, int) {},
 		at: func(_ *State, f *openFile) int {
 			for _, c := range f.marks.changes {
-				if c.a0 == 60 && c.added() {
-					return c.b0
+				if c.A0 == 60 && c.Added() {
+					return c.B0
 				}
 			}
 			return -1

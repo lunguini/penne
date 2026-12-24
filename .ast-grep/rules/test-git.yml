@@ -1,0 +1,11 @@
+id: test-git
+language: go
+severity: error
+message: "Tests run git through internal/testgit (Run, Cmd), closed off from the settings of whoever runs them; a package whose code runs git calls testgit.Isolate in TestMain."
+note: With commit.gpgsign on, a test's commit asked for a passphrase or failed (2026-12-24).
+rule:
+  any:
+    - pattern: exec.Command("git", $$$)
+    - pattern: exec.CommandContext($_, "git", $$$)
+files:
+  - "**/*_test.go"

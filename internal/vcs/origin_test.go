@@ -8,6 +8,8 @@ import (
 	"path/filepath"
 	"slices"
 	"testing"
+
+	"github.com/lunguini/penne/internal/testgit"
 )
 
 func TestOriginAndFind(t *testing.T) {
@@ -26,10 +28,7 @@ func TestOriginAndFind(t *testing.T) {
 	os.WriteFile(filepath.Join(repo, ".gitignore"), []byte("skip.go\n"), 0o644)
 	run := func(args ...string) {
 		t.Helper()
-		cmd := exec.Command("git", append([]string{"-c", "user.name=t", "-c", "user.email=t@t", "-C", repo}, args...)...)
-		if out, err := cmd.CombinedOutput(); err != nil {
-			t.Fatalf("git %v: %v %s", args, err, out)
-		}
+		testgit.Run(t, repo, args...)
 	}
 	run("init", "-q", "-b", "main")
 	run("add", "a/x.go")

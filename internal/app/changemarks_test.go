@@ -19,6 +19,7 @@ import (
 	"github.com/lunguini/penne/internal/editor"
 	"github.com/lunguini/penne/internal/lsp"
 	"github.com/lunguini/penne/internal/restore"
+	"github.com/lunguini/penne/internal/testgit"
 )
 
 // marksRoot is a repository whose a.txt has line 5 changed, two lines
@@ -135,11 +136,11 @@ func TestChangesFollowRandomEdits(t *testing.T) {
 			var got []string
 			a := 0
 			for i, c := range m.changes {
-				if c.a0 < a || c.a0 == c.a1 && c.b0 == c.b1 || i > 0 && c.b0 <= m.changes[i-1].b1 && c.a0 <= m.changes[i-1].a1 {
+				if c.A0 < a || c.A0 == c.A1 && c.B0 == c.B1 || i > 0 && c.B0 <= m.changes[i-1].B1 && c.A0 <= m.changes[i-1].A1 {
 					t.Fatalf("round %d step %d: changes %v", round, step, m.changes)
 				}
-				got = append(append(got, base[a:c.a0]...), now[c.b0:c.b1]...)
-				a = c.a1
+				got = append(append(got, base[a:c.A0]...), now[c.B0:c.B1]...)
+				a = c.A1
 			}
 			if got = append(got, base[a:]...); !slices.Equal(got, now) {
 				t.Fatalf("round %d step %d: %v\ngives %q\nnot   %q", round, step, m.changes, got, now)
@@ -325,9 +326,10 @@ func TestNothingToMark(t *testing.T) {
 	t.Run("no commit", func(t *testing.T) {
 		t.Parallel()
 		root := restoreRoot(t, map[string]string{"a.txt": "a\n"})
-		if err := exec.Command("git", "init", "-q", root).Run(); err != nil {
+		if _, err := exec.LookPath("git"); err != nil {
 			t.Skip("no git")
 		}
+		testgit.Run(t, root, "init", "-q")
 		look(t, root, "a.txt", absent)
 	})
 	t.Run("no repository", func(t *testing.T) {
@@ -364,9 +366,7 @@ func TestChangesFollowGitAndTheDisk(t *testing.T) {
 	do(func(s *State, fx flatte.Effects[State]) { s.useDisk(f, nil, fx) })
 	waitFor(t, d, "the disk's text", func(*State) bool { return f.doc.Line(2) == "three" && f.marks.asked })
 	waitFor(t, d, "its marks", func(*State) bool { return markedLines(d) == "╹3" })
-	if out, err := exec.Command("git", "-C", root, "commit", "-qam", "three").CombinedOutput(); err != nil {
-		t.Fatalf("commit: %v %s", err, out)
-	}
+	testgit.Run(t, root, "commit", "-qam", "three")
 	do(func(s *State, fx flatte.Effects[State]) { s.reblame(s.root, fx) }) // HEAD moved
 	waitFor(t, d, "the marks gone", func(*State) bool { return markedLines(d) == "" })
 	typeText(d, "x")
@@ -465,7 +465,8 @@ func TestLineChangesOfMatchesTheDiff(t *testing.T) {
 	t.Parallel()
 	base := []string{"a", "b", "c", "d"}
 	got, err := lineChangesOf(context.Background(), base, buffer.New([]string{"a", "x", "c", "d", "e"}))
-	if want := []lineChange{{1, 2, 1, 2}, {4, 4, 4, 5}}; err != nil || !slices.Equal(got, want) {
+	want := editor.Hunks{{A0: 1, A1: 2, B0: 1, B1: 2}, {A0: 4, A1: 4, B0: 4, B1: 5}}
+	if err != nil || !slices.Equal(got, want) {
 		t.Fatalf("%v %v, want %v", got, err, want)
 	}
 }
