@@ -325,12 +325,7 @@ func (s *State) waitingKey(k flatte.KeyEvent, fx flatte.Effects[State]) {
 	case k.Key == flatte.KeyEscape && k.Mod == 0:
 		s.closeWaiting()
 	case k.Key == flatte.KeyTab && len(stops) > 0 && (k.Mod == 0 || k.Mod == flatte.ModShift):
-		i, d := slices.Index(stops, p.focus), 1
-		if k.Mod == flatte.ModShift {
-			d = -1
-			i = max(i, 0)
-		}
-		p.focus = stops[(i+d+len(stops))%len(stops)]
+		p.focus = nextStop(stops, p.focus, k.Mod == flatte.ModShift)
 	case typing && k.Key == flatte.KeyEnter:
 		p.focus = idWaitingDeny // the reason is for that; Enter there sends it
 	case typing:
