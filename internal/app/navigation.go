@@ -196,7 +196,7 @@ func (s *State) noServerFor(r placeRequest, at buffer.Pos, word string, fx flatt
 		s.projectFallbackDefinition(at, word, fx)
 		return
 	}
-	s.notice = r.action + " needs an active language server"
+	s.notice = s.needsServer(r.action)
 }
 
 func (s *State) showPlaceTargets(name string, at buffer.Pos, targets []navigationTarget, fx flatte.Effects[State]) {

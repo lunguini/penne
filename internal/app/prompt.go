@@ -60,7 +60,7 @@ func (s *State) openRename(_ flatte.Effects[State]) {
 		return
 	}
 	if s.servingService(f.openFile) == nil {
-		s.notice = "Rename needs an active language server"
+		s.notice = s.needsServer("Rename")
 		return
 	}
 	s.closeOverlay()
@@ -144,7 +144,7 @@ func (s *State) renameTo(p prompt, fx flatte.Effects[State]) {
 	f := s.files[p.path]
 	svc := s.servingService(f)
 	if f == nil || !f.ready() || svc == nil {
-		s.notice = "Rename needs an active language server"
+		s.notice = s.needsServer("Rename")
 		return
 	}
 	s.syncLanguageText(svc, f)

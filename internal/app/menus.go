@@ -94,8 +94,8 @@ func Menus(s *State) []flatte.Menu {
 	edit := func(id string) flatte.MenuItem {
 		it := item(id)
 		it.Disabled = !s.canEditMenu(id)
-		if s.leavesKey(id, flatte.KeyEvent{}) {
-			it.Keys = nil // a menu bar takes an item's chord even when it is off
+		if s.leavesKey(id, flatte.KeyEvent{}) || s.whyNot(id) != "" {
+			it.Keys = nil // a menu bar takes an item's chord even when it is off: here it is another's, or says why
 		}
 		return it
 	}
@@ -140,6 +140,11 @@ func Menus(s *State) []flatte.Menu {
 	nextChange := item(mNextChange)
 	prevChange := item(mPrevChange)
 	nextChange.Disabled, prevChange.Disabled = s.shownDiff() == nil, s.shownDiff() == nil
+	for _, it := range []*flatte.MenuItem{&nextChange, &prevChange} {
+		if s.whyNot(it.ID) != "" {
+			it.Keys = nil
+		}
+	}
 	nextUnreviewed, acceptNext := item(mNextUnreviewed), item(mAcceptNext)
 	nextUnreviewed.Disabled, acceptNext.Disabled = !s.canWalkReview(), !s.canWalkReview()
 	semanticDiff := item(mSemanticDiff)
@@ -345,15 +350,13 @@ func (s *State) canEditMenu(id string) bool {
 		return field == nil
 	case mGoToDefinition, mFindUsages:
 		return true
-	case mGoToImplementation, mReformat, mOptimizeImports, mParameterInfo, mQuickDoc, mRename,
-		mRefactorThis, mExtractFunction, mExtractVariable, mInline, mMoveRefactor, mCallHierarchy, mTypeHierarchy:
-		return s.hasServer()
 	}
-	return true
+	return !slices.Contains(serverCommands, id) || s.hasServer()
 }
 
 func (s *State) editMenu(id string, fx flatte.Effects[State]) {
 	if !s.canEditMenu(id) {
+		s.notice = s.whyNot(id)
 		return
 	}
 	if target, a := s.typingArea(); a != nil {
@@ -446,7 +449,7 @@ func (s *State) editMenu(id string, fx flatte.Effects[State]) {
 		s.stepProblem(1)
 	case mPrevProblem:
 		s.stepProblem(-1)
-	case mRefactorThis, mExtractFunction, mExtractVariable, mInline, mMoveRefactor:
+	case mRefactorThis, mExtractFunction, mExtractVariable, mInline, mMoveRefactor, mChangeSignature:
 		s.refactor(id, fx)
 	case mCallHierarchy:
 		s.showHierarchy(hierarchyCalls, fx)
@@ -544,7 +547,7 @@ func (s *State) menu(id string, fx flatte.Effects[State]) {
 		mDuplicate, mDeleteLine, mJoinLines, mStartLine, mStartLineBefore, mMoveLineUp, mMoveLineDown, mSelectAllOccurrences, mExtendSelection, mShrinkSelection, mMoveStatementUp, mMoveStatementDown,
 		mGoToImplementation, mReformat, mOptimizeImports, mParameterInfo, mQuickDoc, mRename,
 		mBookmarkToggle, mBookmarkMnemonic, mSurround,
-		mRefactorThis, mExtractFunction, mExtractVariable, mInline, mMoveRefactor, mCallHierarchy, mTypeHierarchy:
+		mRefactorThis, mExtractFunction, mExtractVariable, mInline, mMoveRefactor, mChangeSignature, mCallHierarchy, mTypeHierarchy:
 		s.editMenu(id, fx)
 	case mGoToSymbol:
 		s.openGoToSymbol(fx)
@@ -661,10 +664,10 @@ func (s *State) menu(id string, fx flatte.Effects[State]) {
 			session = sel.ID // only the agent's, as Files shows
 		}
 		s.openChanges(s.project(), session, fx).agent = session
-	case mNextChange:
-		s.stepChange(1)
-	case mPrevChange:
-		s.stepChange(-1)
+	case mNextChange, mPrevChange:
+		if s.notice = s.whyNot(id); s.notice == "" {
+			s.stepChange(map[string]int{mNextChange: 1, mPrevChange: -1}[id])
+		}
 	case mNextUnreviewed:
 		s.nextUnreviewed(fx)
 	case mAcceptNext:

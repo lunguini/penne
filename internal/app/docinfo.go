@@ -92,7 +92,7 @@ func (s *State) askInfo(kind docInfoKind, quiet bool, fx flatte.Effects[State]) 
 	}
 	svc := s.servingService(f.openFile)
 	if svc == nil {
-		s.notice = kind.name() + " needs an active language server"
+		s.notice = s.needsServer(kind.name())
 		return
 	}
 	s.syncLanguageText(svc, f.openFile)

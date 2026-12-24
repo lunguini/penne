@@ -277,8 +277,8 @@ var commands = []command{
 	{id: mReplaceInFiles, label: "Replace in Files…", keys: []string{"cmd+shift+h", "alt+shift+h", "ctrl+shift+h"}},
 	{id: mFindFiles, label: "Find Files…", keys: []string{"cmd+alt+shift+f", "alt+shift+n", "ctrl+alt+shift+f"}},
 	{id: mSearchPane, label: "Find in Files Pane"},
-	{id: mNextResult, label: "Next Result", keys: []string{"f8"}},
-	{id: mPrevResult, label: "Previous Result", keys: []string{"shift+f8"}},
+	{id: mNextResult, label: "Next Result", keys: []string{"ctrl+alt+."}},
+	{id: mPrevResult, label: "Previous Result", keys: []string{"ctrl+alt+,"}},
 	{id: mFindNext, label: "Find Next", keys: []string{"cmd+g", "ctrl+g"}},
 	{id: mFindPrev, label: "Find Previous", keys: []string{"cmd+shift+g", "ctrl+shift+g", "shift+f3"}},
 	{id: mGoToDefinition, label: "Go to Definition", keys: []string{"cmd+b", "ctrl+alt+b"}, scope: inEditor},
@@ -303,6 +303,7 @@ var commands = []command{
 	{id: mExtractVariable, label: "Extract Variable", keys: []string{"cmd+alt+v", "ctrl+alt+v"}, scope: inEditor},
 	{id: mInline, label: "Inline", scope: inEditor},
 	{id: mMoveRefactor, label: "Move", scope: inEditor},
+	{id: mChangeSignature, label: "Change Signature", scope: inEditor},
 	{id: mFold, label: "Fold", keys: []string{"cmd+alt+[", "ctrl+alt+["}, scope: inEditor},
 	{id: mUnfold, label: "Unfold", keys: []string{"cmd+alt+]", "ctrl+alt+]"}, scope: inEditor},
 	{id: mFoldAll, label: "Fold All", scope: inEditor},
@@ -517,6 +518,7 @@ var presets = []preset{
 		mSurround:             {"alt+cmd+t"},
 		mInline:               {"alt+cmd+n", "ctrl+alt+n"},
 		mMoveRefactor:         {"f6"},
+		mChangeSignature:      {"cmd+f6", "ctrl+f6"},
 		mLanguage:             {"cmd+shift+l"},                   // F6 moves
 		mNewAgent:             {"cmd+alt+shift+n"},               // ⌥⌘N inlines
 		mFileSymbols:          {"cmd+f12", "ctrl+f12"},           // the file's structure
@@ -598,6 +600,8 @@ var presets = []preset{
 		mZoomReset:      {"alt+0"},
 		mGoToDefinition: {"f12"},         // ⌃⌥B is Agents once ⌘ becomes ⌃
 		mRefactorThis:   {"alt+shift+t"}, // ⌃T is New Tab once ⌘ becomes ⌃
+		mNextResult:     {"ctrl+alt+down"}, // ⌃⌥, is the previous terminal
+		mPrevResult:     {"ctrl+alt+up"},
 		mGoToBookmark0:  {"alt+shift+0"},
 		mGoToBookmark1:  {"alt+shift+1"},
 		mGoToBookmark2:  {"alt+shift+2"},

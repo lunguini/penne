@@ -49,6 +49,7 @@ const (
 	mExtractVariable = "refactor.extractVariable"
 	mInline          = "refactor.inline"
 	mMoveRefactor    = "refactor.move"
+	mChangeSignature = "refactor.changeSignature"
 )
 
 // refactorAsks are the refactor commands' requests.
@@ -66,12 +67,18 @@ var refactorAsks = map[string]actionAsk{
 	},
 	mInline:       {only: []string{string(protocol.CodeActionKindRefactorInline)}, caption: "Inline", apply: true, none: "Nothing to inline here"},
 	mMoveRefactor: {only: []string{string(protocol.CodeActionKindRefactorMove)}, caption: "Move", apply: true, none: "Nothing to move here"},
+	// No server changes a signature whole; gopls does these parts of it.
+	mChangeSignature: {
+		only: []string{string(protocol.CodeActionKindRefactorRewrite) + ".moveParamLeft", string(protocol.CodeActionKindRefactorRewrite) + ".moveParamRight",
+			string(protocol.CodeActionKindRefactorRewrite) + ".removeUnusedParam"},
+		caption: "Change Signature", apply: true, none: "The language server cannot change this signature. In Go, with the caret on a parameter, it moves or removes that one",
+	},
 }
 
 // refactor runs a refactor command: the server's actions of its kind.
 func (s *State) refactor(id string, fx flatte.Effects[State]) {
 	if !s.hasServer() {
-		s.notice = commandOf(id).label + " needs an active language server"
+		s.notice = s.needsServer(commandName(id))
 		return
 	}
 	if id == mExtractVariable || id == mExtractFunction {
@@ -87,11 +94,14 @@ func (s *State) refactorItems() []flatte.MenuItem {
 	item := func(id string) flatte.MenuItem {
 		it := s.commandItem(id)
 		it.Disabled = !s.canEditMenu(id)
+		if s.whyNot(id) != "" {
+			it.Keys = nil // the chord says it
+		}
 		return it
 	}
 	sep := flatte.MenuItem{Separator: true}
 	return []flatte.MenuItem{
 		item(mRefactorThis), sep, item(mRename), item(mSurround), sep,
-		item(mExtractFunction), item(mExtractVariable), item(mInline), item(mMoveRefactor),
+		item(mExtractFunction), item(mExtractVariable), item(mInline), item(mMoveRefactor), item(mChangeSignature),
 	}
 }
