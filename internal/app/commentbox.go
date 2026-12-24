@@ -146,7 +146,7 @@ func (s *State) keepComment() {
 	s.commentDraft = restore.Comment{}
 	if c.ID == "" {
 		c.ID, c.Body = newCommentID(), text
-		s.agents.comments = append(s.agents.comments, c)
+		s.addComment(c)
 		if dv := s.shownDiff(); dv != nil {
 			dv.clearPicks()
 			dv.chosen, dv.remark = nil, c.ID

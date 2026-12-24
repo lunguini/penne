@@ -1,11 +1,13 @@
 package app
 
 import (
+	"fmt"
 	"os"
 	"slices"
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/lunguini/flatte"
 
@@ -65,5 +67,34 @@ func TestRemovingAWorkspaceWithComments(t *testing.T) {
 		if left := restore.Unsent(dir, id); left != 1-i {
 			t.Fatalf("answer %d: %d left", button, left)
 		}
+	}
+}
+
+// Sessions with comments stay on the list: past newer ones, ended with
+// nothing else to show, or first seen outside the workspace.
+func TestCommentsKeepTheirSession(t *testing.T) {
+	t.Parallel()
+	dir := withState(t)
+	root := restoreRoot(t, map[string]string{"a.txt": "a\n"})
+	d := launch(t, root, stateAt(dir))
+	s := d.State()
+	now := time.Now()
+	for i := range 21 {
+		id := fmt.Sprintf("s%02d", i)
+		s.agents.sessions[id] = &agent.Session{ID: id, State: agent.Done, Goal: "g", Root: s.rootAbs(), Last: now.Add(time.Duration(i) * time.Minute), Files: []string{"x"}}
+	}
+	s.addComment(restore.Comment{ID: "1", Session: "s00", Body: "not sent yet"})
+	s.agents.sessions["empty"] = &agent.Session{ID: "empty", State: agent.Open, Listed: true}
+	s.addComment(restore.Comment{ID: "2", Session: "empty", Body: "nor this"})
+	s.agents.sessions.Observe(nil, s.rootAbs(), now)
+	if sess := s.agents.sessions["empty"]; sess == nil || sess.State != agent.Done {
+		t.Fatalf("the session went with its end: %+v", sess)
+	}
+	if !s.keepState() {
+		t.Fatal(s.notice)
+	}
+	s = launch(t, root, stateAt(dir)).State()
+	if len(s.agents.comments) != 2 || s.agents.sessions["s00"] == nil || s.agents.sessions["empty"] == nil || len(s.agents.sessions) != 22 {
+		t.Fatalf("%d sessions, comments %+v", len(s.agents.sessions), s.agents.comments)
 	}
 }

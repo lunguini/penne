@@ -83,6 +83,16 @@ func newCommentID() string {
 	return hex.EncodeToString(b[:])
 }
 
+// addComment adds c. A session seen elsewhere first is this workspace's from
+// then on, which keeps it with the comment.
+func (s *State) addComment(c restore.Comment) {
+	s.agents.comments = append(s.agents.comments, c)
+	if sess := s.agents.sessions[c.Session]; sess != nil {
+		sess.Root = s.rootAbs()
+	}
+	s.commentsChanged(c.Session)
+}
+
 // keptComments are the comments on sessions, to keep with the workspace.
 func (s *State) keptComments(sessions []agent.Session) []restore.Comment {
 	var out []restore.Comment
@@ -100,9 +110,12 @@ func (s *State) restoreComments(kept []restore.Comment) {
 	for _, c := range kept {
 		if had := s.comment(c.ID); had != nil {
 			*had = c
-			continue
+		} else {
+			s.agents.comments = append(s.agents.comments, c)
 		}
-		s.agents.comments = append(s.agents.comments, c)
+		if sess := s.agents.sessions[c.Session]; sess != nil {
+			sess.Noted = true
+		}
 	}
 }
 
@@ -185,6 +198,10 @@ func (s *State) placeComments(dv *diffView) {
 
 // commentsChanged has everything that shows session's comments follow them.
 func (s *State) commentsChanged(session string) {
+	if sess := s.agents.sessions[session]; sess != nil {
+		all, _ := s.commentCount(session)
+		sess.Noted = all > 0
+	}
 	for _, dv := range s.diffs {
 		if dv.review == session && dv.computed {
 			s.keepDiffPlace(dv, s.diffViewSpecs(dv)[0].sideBySide, func() { s.placeComments(dv) })
