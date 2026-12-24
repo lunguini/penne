@@ -110,6 +110,9 @@ type Place struct {
 	// Outside: it is neither the workspace's tree nor in it, so a session
 	// running there (in a worktree, say) owns its changes.
 	Outside bool `json:"outside,omitempty"`
+	// Repo is, for a linked worktree, its repository's git folder: what it
+	// was of, once its folder is gone.
+	Repo string `json:"repo,omitempty"`
 }
 
 // Title is what the session is called: the user's name for it, else what

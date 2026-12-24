@@ -136,6 +136,14 @@ func (v paneView) shownDiff() *diffView {
 	return pageOf(v.state.diffs, diffPrefix, v.file.path)
 }
 
+// liveDiff is the shown diff with something to show and act on.
+func (v paneView) liveDiff() *diffView {
+	if dv := v.shownDiff(); dv != nil && !dv.treeGone {
+		return dv
+	}
+	return nil
+}
+
 func (v paneView) shownChanges() *changeList {
 	return pageOf(v.state.changes, changesPrefix, v.file.path)
 }
@@ -192,6 +200,8 @@ func (v paneView) editorPane(g bool, p *theme.Palette) layout.Node {
 		content = s.welcomeAt(g, v.body.W)
 	case v.settingsShown():
 		content = s.settingsPage(g)
+	case v.shownDiff() != nil && v.shownDiff().treeGone:
+		content = s.removedPage(v, s.removedUnder(v.shownDiff().path), g)
 	case v.shownDiff() != nil:
 		content = v.diffBody(v.shownDiff(), p)
 	case v.shownChanges() != nil:
@@ -253,7 +263,7 @@ func (v paneView) editorPane(g bool, p *theme.Palette) layout.Node {
 		if mv := v.shownMerge(); mv != nil && !mv.loading && mv.err == nil {
 			kids = append(kids, s.mergeBarAt(v, mv, g), hrule(g))
 		}
-		if dv := v.shownDiff(); dv != nil {
+		if dv := v.liveDiff(); dv != nil {
 			kids = append(kids, v.diffBar(dv, g, p), hrule(g))
 			if bar := s.stageBarAt(v, dv, g); bar != nil {
 				kids = append(kids, bar, hrule(g))
@@ -267,7 +277,7 @@ func (v paneView) editorPane(g bool, p *theme.Palette) layout.Node {
 		}
 	}
 	bodyKids := append([]layout.Node{content}, v.changeNodes(g)...)
-	if dv := v.shownDiff(); dv != nil {
+	if dv := v.liveDiff(); dv != nil {
 		bodyKids = append(bodyKids, v.needleNodes(dv, g)...)
 	}
 	if sticky != nil {
@@ -280,7 +290,7 @@ func (v paneView) editorPane(g bool, p *theme.Palette) layout.Node {
 	if blame := v.blameColumn(p, g); blame != nil && v.shownDiff() == nil {
 		body = layout.Row{NodeBase: layout.NodeBase{W: layout.Grow(1), H: layout.Grow(1)}, Children: []layout.Node{blame, body}}
 	}
-	dv := v.shownDiff()
+	dv := v.liveDiff()
 	code := f.ready()
 	switch {
 	case code:

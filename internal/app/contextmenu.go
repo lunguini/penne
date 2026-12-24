@@ -545,6 +545,9 @@ func (s *State) agentMenu(id string) []flatte.MenuItem {
 		items = append(items, s.placeMenu("", sess.Cwd)...)
 	}
 	for _, p := range sess.Places {
+		if _, gone := s.removed[p.Top]; gone {
+			continue
+		}
 		if _, in := within(s.root, p.Top); p.Outside && !in && s.folderOf(p.Top) == nil {
 			items = append(items, action(actAddFolder, p.Top, "Add "+filepath.Base(p.Top)+" to Workspace"))
 		}
@@ -561,6 +564,12 @@ func (s *State) reviewItems(sess *agent.Session) []flatte.MenuItem {
 	for _, p := range sess.Places {
 		if sess.Detailed() && p.Files == 0 && !p.Outside {
 			continue // nothing of its own there
+		}
+		if _, gone := s.removed[p.Top]; gone {
+			if branch, ok := s.removedBranch(p.Top); ok {
+				items = append(items, action(actBranchReview, refsLocal+branch, "Review Branch "+branch))
+			}
+			continue
 		}
 		label := "Review Changes"
 		if !sess.Detailed() {
