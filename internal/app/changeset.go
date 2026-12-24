@@ -238,8 +238,11 @@ func (s *State) runStepsOf(name string, steps []changeStep, large bool, fx flatt
 		written := made.files
 		if ask := (errAskFirst{}); errors.As(err, &ask) {
 			landed()
+			if s.leaveAfterChange != "" {
+				s.notice = "" // that it is being written
+			}
 			s.askChange(ask, name, steps, fx, done)
-			s.changeWritten(fx)
+			s.changeNotMade(name, fx)
 			return
 		}
 		if err != nil {
@@ -252,7 +255,7 @@ func (s *State) runStepsOf(name string, steps []changeStep, large bool, fx flatt
 			}
 			landed()
 			done(s, err)
-			s.changeWritten(fx)
+			s.changeNotMade(name, fx)
 			return
 		}
 		if edited := s.editedSince(steps); edited != "" { // typed in while the files were written: they go back
@@ -272,7 +275,7 @@ func (s *State) runStepsOf(name string, steps []changeStep, large bool, fx flatt
 				}
 				landed()
 				done(s, errors.New(reason))
-				s.changeWritten(fx)
+				s.changeNotMade(name, fx)
 			})
 			return
 		}
@@ -417,6 +420,23 @@ func (s *State) changeWritten(fx flatte.Effects[State]) {
 			w.s.continueSaves(w.fx)
 		}
 	}
+}
+
+// changeNotMade is changeWritten for the change name when it failed, or asks
+// first: what waited to leave after it stays, in every window, for the user
+// to see why.
+func (s *State) changeNotMade(name string, fx flatte.Effects[State]) {
+	for _, w := range s.windowsNow() {
+		if w.s.leaveAfterChange == "" && !w.s.quitAfterSave && w.s.switchAfterSave == nil {
+			continue
+		}
+		w.s.leaveAfterChange, w.s.quitAfterSave, w.s.switchAfterSave = "", false, nil
+		w.s.stay()
+		if w.s != s {
+			w.s.notice = "Stayed open: " + name + " was not made"
+		}
+	}
+	s.changeWritten(fx)
 }
 
 // editedSince says which open file was edited since the steps were planned

@@ -1,6 +1,8 @@
 package app
 
 import (
+	"errors"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -10,6 +12,7 @@ import (
 	"github.com/lunguini/flatte/flatest"
 
 	"github.com/lunguini/penne/internal/agent"
+	"github.com/lunguini/penne/internal/buffer"
 	"github.com/lunguini/penne/internal/lsp"
 	"github.com/lunguini/penne/internal/restore"
 )
@@ -143,5 +146,52 @@ func TestARestoredFileIsTheUsers(t *testing.T) {
 	}
 	if s.shared().writes == writes {
 		t.Error("the write is not noted")
+	}
+}
+
+// A quit that waited for a change stays when the change fails, or stops to
+// ask, in the window it was made in and in another.
+func TestQuitStaysWhenTheChangeIsNotMade(t *testing.T) {
+	t.Parallel()
+	for _, asks := range []bool{false, true} {
+		root := restoreRoot(t, map[string]string{"a.txt": "a\n", "b.txt": "b\n", "sub/x.txt": "x\n"})
+		if asks {
+			readOnlyShop(t, root, "b.txt")
+		}
+		d, sh := launchShell(t, root, stateOff())
+		openFolderIn(t, d, filepath.Join(root, "sub"))
+		first, second := sh.windows[""], sh.windows[sh.order[1]]
+		focusWindow(d, first)
+		s, told := first.s, error(nil)
+		disk := s.diskPath("b.txt")
+		s.runSteps("Rename", []changeStep{{name: "b.txt", path: disk, disk: &diskEdit{disk: disk, change: func(text buffer.Text) (buffer.Text, error) {
+			if asks {
+				return text.WithLines([]string{"new"}), nil
+			}
+			return text, errors.New("disk full")
+		}}}}, first.fx, func(_ *State, err error) { told = err })
+		s.requestLeave("quitting", first.fx)
+		second.s.requestLeave("closing", second.fx)
+		if s.leaveAfterChange == "" || second.s.leaveAfterChange == "" {
+			t.Fatal("it does not wait for the change")
+		}
+		waitForShell(t, d, "the change to end", func(*Shell) bool { return s.shared().writing == "" })
+		d.Settle()
+		if d.Quit() || sh.quitting || len(sh.order) != 2 || s.leaveAfterChange != "" {
+			t.Fatalf("asks %v: quit %v, quitting %v, %d windows", asks, d.Quit(), sh.quitting, len(sh.order))
+		}
+		if !strings.Contains(second.s.notice, "Rename was not made") {
+			t.Errorf("asks %v: the other window says %q", asks, second.s.notice)
+		}
+		if _, up := d.Dialog(); up != asks || told == nil != asks {
+			t.Fatalf("asks %v: question %v, told %v", asks, up, told)
+		}
+		if asks { // going on makes the change, and quits nothing
+			d.Answer(flatte.DialogResult{Button: 0})
+			waitForShell(t, d, "the change", func(*Shell) bool { return readFile(t, root, "b.txt") == "new\n" && s.shared().writing == "" })
+			if d.Settle(); d.Quit() || told != nil {
+				t.Errorf("quit %v, told %v", d.Quit(), told)
+			}
+		}
 	}
 }
