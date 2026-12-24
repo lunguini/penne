@@ -18,6 +18,7 @@ import (
 	"github.com/lunguini/penne/internal/buffer"
 	"github.com/lunguini/penne/internal/diff"
 	"github.com/lunguini/penne/internal/localhist"
+	"github.com/lunguini/penne/internal/lsp"
 	"github.com/lunguini/penne/internal/vcs"
 	"github.com/lunguini/penne/internal/workspace"
 )
@@ -280,30 +281,23 @@ func (s *State) openLocalRow(hl *historyList, i int, fx flatte.Effects[State]) {
 // restoreDeleted writes a deleted file's last version back and opens it;
 // a file there again since is left alone.
 func (s *State) restoreDeleted(hl *historyList, e localhist.Entry, fx flatte.Effects[State]) {
-	store, root, path := s.localStore(), s.root, e.Path
-	disk := onDisk(root, path)
+	store, root, path, write := s.localStore(), s.root, e.Path, s.penneNew()
+	disk := s.diskPath(path)
 	flatte.Go(fx, "localhist.restore",
 		func(context.Context) (struct{}, error) {
 			data, err := store.Content(e)
 			if err != nil {
 				return struct{}{}, err
 			}
-			f, err := workspace.Parse(path, data)
-			if err != nil {
-				return struct{}{}, err
-			}
 			return withFileSystemLock(func() (struct{}, error) {
-				if _, err := os.Lstat(disk); !errors.Is(err, fs.ErrNotExist) {
-					return struct{}{}, errors.New("a file is there again")
+				err := write(disk, data)
+				if errors.Is(err, fs.ErrExist) {
+					err = errors.New("a file is there again")
 				}
-				if err := os.MkdirAll(filepath.Dir(disk), 0o755); err != nil {
-					return struct{}{}, err
+				if err == nil {
+					_ = store.Mark(path, data, keptRestore)
 				}
-				if _, err := workspace.WritePath(disk, f.Lines, f.CRLF, f.FinalNewline); err != nil {
-					return struct{}{}, err
-				}
-				_ = store.Mark(path, data, keptRestore)
-				return struct{}{}, nil
+				return struct{}{}, err
 			})
 		},
 		func(s *State, _ struct{}, err error) {
@@ -314,6 +308,7 @@ func (s *State) restoreDeleted(hl *historyList, e localhist.Entry, fx flatte.Eff
 				s.notice = "Could not restore " + baseName(path) + ": " + err.Error()
 				return
 			}
+			s.shared().wrote(disk, lsp.FileCreated)
 			hl.versions = slices.DeleteFunc(hl.versions, func(v keptVersion) bool { return v.entry.Path == path })
 			hl.list.SetCount(hl.count())
 			s.notice = "Restored " + path

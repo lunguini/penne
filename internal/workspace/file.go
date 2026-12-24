@@ -235,14 +235,6 @@ func WriteFile(root, rel string, lines []string, crlf, finalNewline bool) (Versi
 	return writeFile(filepath.Join(root, filepath.FromSlash(rel)), rel, lines, crlf, finalNewline)
 }
 
-// WritePath is WriteFile for a file anywhere, by its absolute path.
-func WritePath(path string, lines []string, crlf, finalNewline bool) (Version, error) {
-	if !filepath.IsAbs(path) {
-		return Version{}, fmt.Errorf("write %q: not an absolute path", path)
-	}
-	return writeFile(path, path, lines, crlf, finalNewline)
-}
-
 func writeFile(path, name string, lines []string, crlf, finalNewline bool) (Version, error) {
 	path, err := resolvePath(path)
 	if err != nil {

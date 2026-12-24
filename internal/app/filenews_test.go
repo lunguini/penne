@@ -8,6 +8,7 @@ import (
 	"github.com/lunguini/flatte/flatest"
 	"go.lsp.dev/uri"
 
+	"github.com/lunguini/penne/internal/agent"
 	"github.com/lunguini/penne/internal/lsp"
 	"github.com/lunguini/penne/internal/restore"
 )
@@ -110,5 +111,36 @@ func TestRevertOfAClosedFileIsAWriteLikeAnyOther(t *testing.T) {
 	d.Settle()
 	if got := read(); got != "one\ntwo\n" {
 		t.Errorf("a.txt %q", got)
+	}
+}
+
+// A deleted file the user restores is known as the user's, so a review of a
+// session does not take it for the session's.
+func TestARestoredFileIsTheUsers(t *testing.T) {
+	t.Parallel()
+	root := restoreRoot(t, map[string]string{"a.txt": "a\n"})
+	d := launch(t, root, stateAt(withState(t)))
+	d.Settle()
+	s := d.State()
+	s.agents.sessions["w"] = &agent.Session{ID: "w", State: agent.Idle, Reported: true, Cwd: s.rootAbs()}
+	store := s.localStore()
+	if err := store.Mark("dir/gone.txt", []byte("one\r\ntwo"), keptDelete); err != nil {
+		t.Fatal(err)
+	}
+	kept, err := store.History("dir/gone.txt")
+	if err != nil || len(kept) != 1 {
+		t.Fatal(kept, err)
+	}
+	writes := s.shared().writes
+	s.restoreDeleted(&historyList{folder: true, path: rootID}, kept[0], firstFx(s))
+	waitFor(t, d, "the file back", func(s *State) bool { return s.currentFile().ready() && s.currentFile().path == "dir/gone.txt" })
+	if got := readFile(t, root, "dir/gone.txt"); got != "one\r\ntwo" {
+		t.Errorf("restored %q", got)
+	}
+	if !penneWrote(store, "dir/gone.txt") {
+		t.Error("the file is not known as the user's")
+	}
+	if s.shared().writes == writes {
+		t.Error("the write is not noted")
 	}
 }
