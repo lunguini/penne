@@ -373,7 +373,7 @@ func runRandomApp(tb testing.TB, seed int64, actions []appRandomAction, steps in
 		}
 		if s.activeOverlay() != overlayNone {
 			before := s.activeOverlay()
-			for range 2 { // a context menu open over it, from a click before, takes the first
+			for range 4 { // a context menu open over it, from a click before, takes one for each of its levels
 				if s.activeOverlay() == overlayNone {
 					break
 				}
