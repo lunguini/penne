@@ -24,7 +24,7 @@ const (
 	Starting        State = iota
 	Working               // running a turn: thinking or using a tool
 	NeedsPermission       // waiting for a tool permission
-	NeedsInput            // waiting for the user to answer or type
+	NeedsInput            // waiting for the user to answer or type (Dialog tells which)
 	Idle                  // the turn is done: its result is ready to read
 	Done                  // the session ended
 	Errored               // the turn failed (an API error)
@@ -87,6 +87,7 @@ type Session struct {
 
 	Requests []*Request `json:"-"` // the permissions it waits for, oldest first
 	calls    []toolCall // the latest tool calls seen starting
+	dialog   openDialog // the dialog in its terminal, but for permissions (Dialog)
 
 	Subagents []Subagent `json:"-"` // running ones, in the order they started
 	launches  []launch   // subagents being started
@@ -172,7 +173,7 @@ func (s *Session) Dirs() []string {
 
 // End marks the session ended at t.
 func (s *Session) End(t time.Time) {
-	s.Tool = ""
+	s.Tool, s.dialog = "", openDialog{}
 	s.Listed, s.Reported, s.Silent, s.worked = false, false, false, false
 	s.settleRequests(nil)
 	s.noSubagents()
@@ -491,6 +492,7 @@ func (ss Sessions) Apply(e Event) bool {
 		}
 	}
 	s.asked(e)
+	s.follow(e)
 	s.check(e) // a subagent's checks and edits are the session's
 	if sub != "" {
 		s.applySubagent(e, sub, set)

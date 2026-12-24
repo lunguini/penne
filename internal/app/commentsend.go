@@ -26,15 +26,16 @@ import (
 // says of the session follows it while the sheet is open.
 
 const (
-	idSend       = "send"
-	idSendAnchor = "send.anchor"
-	idSendText   = "send.text"
-	idSendGo     = "send.go"
-	idSendCopy   = "send.copy"
-	idSendResume = "send.resume"
-	idSendAnswer = "send.answer"
-	idSendPrev   = "send.prev"
-	idSendNext   = "send.next"
+	idSend         = "send"
+	idSendAnchor   = "send.anchor"
+	idSendText     = "send.text"
+	idSendGo       = "send.go"
+	idSendCopy     = "send.copy"
+	idSendResume   = "send.resume"
+	idSendAnswer   = "send.answer"
+	idSendTerminal = "send.terminal"
+	idSendPrev     = "send.prev"
+	idSendNext     = "send.next"
 
 	sendColumns = 92
 	sendPoints  = 780
@@ -239,13 +240,11 @@ func (s *State) sendStatus() (status string, can bool) {
 		return "It runs in a terminal outside Penne: copy the text into it.", false
 	case tm != nil && tm.exited:
 		return "Its terminal has ended.", false
-	case sess.State == agent.NeedsPermission:
-		return "It asks for a permission, and typing now would answer that.", false
+	case sess.Dialog() != agent.NoDialog:
+		return "It " + dialogAsks[sess.Dialog()] + ", and typing now would answer that.", false
 	case tm != nil && !tm.screen.BracketedPaste() && strings.Contains(b.text.Value(), "\n"):
 		// A line break typed there would be Enter.
 		return "Its terminal does not take several lines at once now.", false
-	case sess.State == agent.NeedsInput:
-		status = "It asks you something: the text goes into that."
 	case sess.State == agent.Working:
 		status = "It is working: the text waits in its prompt."
 	}
@@ -345,8 +344,10 @@ func (s *State) sendStops() []string {
 		switch {
 		case sess.State == agent.Done && resumable(sess.ID):
 			stops = append(stops, idSendResume)
-		case sess.State == agent.NeedsPermission:
+		case sess.Dialog() == agent.PermissionDialog && sess.State == agent.NeedsPermission:
 			stops = append(stops, idSendAnswer)
+		case sess.Dialog() != agent.NoDialog && s.terminalOf(sess) != nil:
+			stops = append(stops, idSendTerminal)
 		}
 	}
 	if len(s.sendTo()) > 1 {
@@ -366,6 +367,9 @@ func (s *State) sendPress(id string, fx flatte.Effects[State]) {
 		s.resumeSession(s.agents.sessions[s.send.to], fx)
 	case idSendAnswer:
 		s.askOf(s.send.to, fx)
+	case idSendTerminal:
+		s.closeSend()
+		s.showSession(s.agents.sessions[s.send.to], fx)
 	case idSendPrev:
 		s.stepSendTo(-1)
 	case idSendNext:
@@ -445,6 +449,8 @@ func (s *State) sendView(frameW int, g bool) layout.Node {
 		switch stop {
 		case idSendResume:
 			buttons = append(buttons, button(stop, "Resume Session", "Continue it in a new terminal, then send", true))
+		case idSendTerminal:
+			buttons = append(buttons, button(stop, "Open Terminal", "", true))
 		case idSendAnswer:
 			buttons = append(buttons, button(stop, "Show Request", "", true))
 		}

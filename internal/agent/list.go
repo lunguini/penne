@@ -212,6 +212,9 @@ func (s *Session) overrule(st State, at time.Time) {
 	if at.Sub(s.Last) < quietFor || len(s.Subagents) > 0 {
 		return
 	}
+	if st == Idle || st == Open {
+		s.dialog = openDialog{} // left with Escape, which nothing reports
+	}
 	switch {
 	case (s.State == Working || s.State == NeedsPermission) && (st == Idle || st == Open):
 		s.Tool, s.State, s.turnOver = "", Idle, true
