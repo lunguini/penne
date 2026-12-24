@@ -154,6 +154,7 @@ func readChange(ctx context.Context, root string, job changeJob, compare func(co
 		read.review.other = job.row.Mode || !base.New && !gone && endingChange(base.Endings, endings) != ""
 		if was := job.was; was != nil && was.review.sum == read.review.sum && was.review.parsed == job.parse { // the same texts: the same changes
 			read.symbols, read.config, read.review.keys, read.review.proofs = was.symbols, was.config, was.review.keys, was.review.proofs
+			read.review.text = was.review.text
 			return read, true
 		}
 	}
@@ -163,6 +164,11 @@ func readChange(ctx context.Context, root string, job changeJob, compare func(co
 	}
 	if job.review {
 		read.review.keys = job.keys(base.Lines, work, ops)
+		old := base.Lines
+		if base.New {
+			old = nil
+		}
+		read.review.text = newNeedleText(job.row, job.lang, old, work, ops, read.review.keys)
 	}
 	if !job.parse {
 		return read, true
@@ -261,6 +267,7 @@ func (s *State) loadChangeSymbolsOf(cl *changeList, only map[string]bool, fx fla
 				}
 				s.keepChangeReads(cl, read, rows, rev, only)
 				s.listComments(cl.reviewID())
+				s.lookForNeedles(cl, fx)
 			}
 			if stale || cl.readAgain {
 				s.loadChangeSymbols(cl, fx) // the list changed while its files were read
@@ -333,7 +340,7 @@ func (cl *changeList) lineOf(i int) int {
 		if k >= i {
 			break
 		}
-		if it.fold || it.comment != "" {
+		if !it.isFile() {
 			n++
 			continue
 		}

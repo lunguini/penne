@@ -14,8 +14,8 @@ import (
 
 // Walking a review: Next Unreviewed Change goes through the changes not
 // accepted in the page's order, across files: first, once, those new since
-// the user last looked (reviewnew.go); then those that need judgement before
-// the mechanical ones, those of files the session's tools did not change
+// the user last looked (reviewnew.go), and those with something to look at
+// (reviewneedles.go); then those that need judgement before the mechanical ones, those of files the session's tools did not change
 // last, and round once. The change it lands on is picked, as a click picks it, so what Accept Change and Go to Next is about
 // is what the diff marks, never a guess.
 
@@ -100,7 +100,9 @@ func (s *State) nextUnreviewed(fx flatte.Effects[State]) {
 	}
 	from := -1
 	if it, ok := cl.selected(); ok && cl.touched {
-		if from = it.row; it.fold {
+		if f := cl.needleOf(it.needle); f != nil {
+			from = cl.rowOf(f.path)
+		} else if from = it.row; it.fold {
 			if it.more {
 				from = cl.own() // the first of them
 			} else {
@@ -160,10 +162,14 @@ func (s *State) nextFrom(dv *diffView, index int, on bool, fx flatte.Effects[Sta
 }
 
 // goToStop shows the first change not accepted from start on, round once: a
-// new one (nextNew), else one to judge, else a mechanical one, else one of a
+// new one (nextNew), else one with something to look at, else one to judge, else a mechanical one, else one of a
 // file the session's tools did not change, which lists those files.
 func (s *State) goToStop(cl *changeList, stops []reviewStop, start int, whole bool, fx flatte.Effects[State]) {
 	if i := s.nextNew(cl, stops, start); i >= 0 {
+		s.showStop(cl, stops[i], whole, fx)
+		return
+	}
+	if i := s.nextFound(cl, stops, start); i >= 0 {
 		s.showStop(cl, stops[i], whole, fx)
 		return
 	}
@@ -186,14 +192,31 @@ func (s *State) goToStop(cl *changeList, stops []reviewStop, start int, whole bo
 // new change passed over does not hold the walk from the others.
 func (s *State) nextNew(cl *changeList, stops []reviewStop, start int) int {
 	row, isNew := -1, (func(string) bool)(nil)
+	return s.nextOnce(cl, stops, start, func(st reviewStop) bool {
+		if st.row != row {
+			row, isNew = st.row, s.newIn(cl, cl.reviewID(), cl.rows[st.row].path)
+		}
+		return isNew != nil && !st.proven && !st.more && isNew(st.key)
+	})
+}
+
+// nextFound is nextNew for the changes with something to look at.
+func (s *State) nextFound(cl *changeList, stops []reviewStop, start int) int {
+	if len(cl.needles.open) == 0 {
+		return -1
+	}
+	found := cl.needleStops()
+	return s.nextOnce(cl, stops, start, func(st reviewStop) bool { return found[cl.rows[st.row].path+"\x00"+st.key] })
+}
+
+// nextOnce is the first of stops from start on, round once, that is wanted,
+// not accepted, and was not gone to this way before.
+func (s *State) nextOnce(cl *changeList, stops []reviewStop, start int, wanted func(reviewStop) bool) int {
 	for i := range stops {
 		at := (start + i) % len(stops)
 		st := stops[at]
 		key := acceptedKey(cl.reviewID(), cl.rows[st.row].path)
-		if st.row != row {
-			row, isNew = st.row, s.newIn(cl, cl.reviewID(), cl.rows[st.row].path)
-		}
-		if isNew == nil || st.key == "" || st.proven || st.more || !isNew(st.key) || s.agents.accepted[key][st.key] || s.agents.shownNew[key+"\x00"+st.key] {
+		if st.key == "" || !wanted(st) || s.agents.accepted[key][st.key] || s.agents.shownNew[key+"\x00"+st.key] {
 			continue
 		}
 		if s.agents.shownNew == nil {

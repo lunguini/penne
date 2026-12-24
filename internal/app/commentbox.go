@@ -42,11 +42,20 @@ type commentBox struct {
 	c     restore.Comment // the comment, as it was when opened
 	text  flatui.Textarea
 	focus string // the control with the keyboard
+	start string // what it began with, which is no draft until something is typed
+}
+
+// typed is what the user has written in it.
+func (b *commentBox) typed() string {
+	if text := b.text.Value(); text != b.start {
+		return text
+	}
+	return ""
 }
 
 // commentHere is the command: it comments on what is picked in the review
 // shown, opens the comment stepped to, or keeps the one being written.
-func (s *State) commentHere() {
+func (s *State) commentHere(fx flatte.Effects[State]) {
 	if s.commentBox.open {
 		s.keepComment()
 		return
@@ -54,6 +63,10 @@ func (s *State) commentHere() {
 	if cl := s.shownChanges(); cl != nil && cl.isReview() {
 		if it, ok := cl.selected(); ok && it.comment != "" && cl.brief.at == "" {
 			s.editComment(it.comment)
+			return
+		}
+		if review, id, ok := s.needleHere(); ok {
+			s.needleAction(actNeedleComment, review+"\x00"+id, fx)
 			return
 		}
 		s.commentOn(restore.Comment{Session: cl.reviewID()}, chosenLines{})
@@ -77,10 +90,15 @@ func (s *State) commentHere() {
 		s.showReviewHunk(dv, at)
 		about, _ = dv.aboutLines()
 	}
+	s.commentOn(newCommentOn(dv, about), about)
+}
+
+// newCommentOn is a comment on lines about of dv, to be written.
+func newCommentOn(dv *diffView, about chosenLines) restore.Comment {
 	c := restore.Comment{Session: dv.review, Path: dv.path, Old: about.old}
 	line, n := about.span()
 	anchorComment(&c, dv.side(about.old), line, n)
-	s.commentOn(c, about)
+	return c
 }
 
 // commentOn begins the comment c on the lines about, or goes on with the
@@ -132,7 +150,7 @@ func (s *State) openCommentBox(c restore.Comment) {
 // closeCommentBox closes it, what was typed and not kept becoming a draft.
 func (s *State) closeCommentBox() {
 	b := &s.commentBox
-	c, text := b.c, b.text.Value()
+	c, text := b.c, b.typed()
 	s.dropCommentBox()
 	s.agents.comments = draftIn(s.agents.comments, c, text)
 	s.commentsChanged(c.Session)

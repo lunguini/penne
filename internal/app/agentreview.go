@@ -217,6 +217,9 @@ func (s *State) reviewBarAt(v paneView, dv *diffView, g bool) layout.Node {
 		}, g)
 	case picked > 0:
 		text = strconv.Itoa(picked) + " " + pluralWord(picked, "change", "changes") + " picked"
+		if f, ok := dv.needlePicked(); ok && picked == 1 { // the pick shows by itself
+			text, tip = f.says, f.says
+		}
 		buttons = append(buttons,
 			pickButton{id: idReviewClear, label: "Clear", tip: "Unpick every change"},
 			pickButton{id: idReviewAccept, label: "Accept", tip: "Mark the picked changes reviewed"},
@@ -272,7 +275,7 @@ func (s *State) reviewBarClick(target string, fx flatte.Effects[State]) bool {
 	case idReviewRejectAll:
 		s.confirmRejectAll(dv, fx)
 	case idReviewComment:
-		s.commentHere()
+		s.commentHere(fx)
 	case idReviewLatest:
 		if cl := s.reviewPageOf(dv.review); cl != nil {
 			s.openChange(cl, cl.rowOf(dv.path), fx)
@@ -283,13 +286,22 @@ func (s *State) reviewBarClick(target string, fx flatte.Effects[State]) bool {
 
 // acceptChanges marks the picked changes (all: every change) reviewed.
 func (s *State) acceptChanges(dv *diffView, all bool) {
-	acc, keys := s.acceptedOf(acceptedKey(dv.review, dv.path)), dv.hunkKeys()
+	var marks []string
+	keys := dv.hunkKeys()
 	for i, h := range dv.hunks() {
 		if all || dv.hunkPicked(h) {
-			acc[keys[i]] = true
+			marks = append(marks, keys[i])
 		}
 	}
 	dv.clearPicks()
+	cl := s.reviewPageOf(dv.review)
+	var was []finding
+	if cl != nil {
+		was = slices.Concat(cl.needles.open, cl.needles.reasoned)
+	}
+	s.markReviewed(acceptedKey(dv.review, dv.path), marks)
+	s.needlesChanged(dv.review)
+	s.acceptedNeedles(cl, was)
 }
 
 // keptReviews are the accepted marks of sessions and of branches, to keep
@@ -316,6 +328,8 @@ func (s *State) restoreReviews(kept map[string][]string) {
 		for _, m := range marks {
 			acc[m] = true
 		}
+		id, _, _ := strings.Cut(key, "\x00")
+		s.needlesChanged(id)
 	}
 }
 
@@ -432,6 +446,7 @@ func (s *State) rejectChanges(dv *diffView, all bool, fx flatte.Effects[State]) 
 		s.notice = dv.unsureWhy()
 		return
 	}
+	s.agents.marked = nil // Undo is never of something older than what was just done
 	lines := dv.base.Lines
 	if !all {
 		lines = dv.unpicked()

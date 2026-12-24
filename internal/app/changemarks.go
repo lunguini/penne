@@ -288,6 +288,24 @@ func (v paneView) changeMark(line int, first bool, p *theme.Palette) string {
 	return fg(p.Warning).Render(changedMark)
 }
 
+// markNode is the place, called name, of a mark drawn in cell x of the pane's
+// rows from to to (nil: none of it is in view).
+func (v paneView) markNode(id string, x int, from, to float64, name string, role layout.AccessRole, g bool) layout.Node {
+	from, to = max(from, 0), min(to, float64(max(v.rows, 1)))
+	if to <= from {
+		return nil
+	}
+	h := layout.Fixed(int(to - from))
+	if g && v.state.line > 0 {
+		h = layout.Points(int(math.Round((to - from) * v.state.line)))
+	}
+	return layout.Col{NodeBase: layout.NodeBase{
+		ID: v.id(id), Overlay: true, Anchor: v.id(idEditorBody), At: &layout.Point{X: float64(x), Y: from},
+		W: layout.Fixed(1), H: h, NoPadding: true, Tooltip: name, Access: layout.Access{Role: role, Label: name},
+		Box: layout.Box{Background: color.Transparent}, // no hover wash: it would cover the mark
+	}}
+}
+
 // changeNodes are the places of the markers in view, which a press opens
 // and which name them: one for each run of rows of one change.
 func (v paneView) changeNodes(g bool) []layout.Node {
@@ -297,26 +315,18 @@ func (v paneView) changeNodes(g bool) []layout.Node {
 	}
 	var out []layout.Node
 	lines := v.rowLines()
-	n, cols, height := f.doc.Lines(), v.state.gutterCols(f.doc.Lines()), float64(max(v.rows, 1))
+	n, cols := f.doc.Lines(), v.state.gutterCols(f.doc.Lines())
 	top, start, was := 0.0, 0.0, -1
 	if g {
 		top = -v.pane.frac
 	}
 	end := func() {
-		from, to := max(start, 0), min(top, height)
-		if was < 0 || to <= from {
+		if was < 0 {
 			return
 		}
-		h := layout.Fixed(int(to - from))
-		if g && v.state.line > 0 {
-			h = layout.Points(int(math.Round((to - from) * v.state.line)))
+		if n := v.markNode(idMarkPrefix+strconv.Itoa(was), cols-1, start, top, markName(f.marks.changes[was], n), layout.AccessButton, g); n != nil {
+			out = append(out, n)
 		}
-		name := markName(f.marks.changes[was], n)
-		out = append(out, layout.Col{NodeBase: layout.NodeBase{
-			ID: v.id(idMarkPrefix + strconv.Itoa(was)), Overlay: true, Anchor: v.id(idEditorBody), At: &layout.Point{X: float64(cols - 1), Y: from},
-			W: layout.Fixed(1), H: h, NoPadding: true, Tooltip: name, Access: layout.Access{Role: layout.AccessButton, Label: name},
-			Box: layout.Box{Background: color.Transparent}, // no hover wash: it would cover the marker
-		}})
 	}
 	for k, line := range lines {
 		if i := v.shownChange(line); i != was {

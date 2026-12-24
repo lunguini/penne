@@ -36,6 +36,7 @@ type fileReview struct {
 	other  bool            // more than lines differ: line endings, permissions
 	failed bool            // it cannot be read: there is nothing to accept
 	unsure string          // why its changes may not all be the session's (diffView.unsure)
+	text   *needleText     // both sides, to find what to look at in (reviewneedles.go; nil: they are not looked at)
 	sum    [32]byte        // both sides' text and language (zero: do not reuse)
 
 	// What was compared: the file on disk as it was at stamp, or the open
@@ -199,6 +200,8 @@ type changeItem struct {
 	group   bool   // it begins a group, after a divider
 	comment string // it is this comment, not a file
 	head    string // the group's title
+	needle  string // it is this finding, or a fold among them (reviewneedles.go)
+	title   string // that fold's
 }
 
 // arrange puts cl's rows in the page's order. A selection the user made
@@ -206,7 +209,7 @@ type changeItem struct {
 func (cl *changeList) arrange() {
 	at, had := cl.selected()
 	path := "" // stays "" on a fold and a comment
-	if had && !at.fold {
+	if had && at.isFile() {
 		path = at.path
 	}
 	var judge, tests, mechanical, more []changeItem
@@ -228,11 +231,15 @@ func (cl *changeList) arrange() {
 	cl.all = slices.Concat(judge, tests, mechanical)
 	hidden := func(it changeItem) bool { return !cl.shows(it.row) }
 	judge, tests, mechanical = slices.DeleteFunc(judge, hidden), slices.DeleteFunc(tests, hidden), slices.DeleteFunc(mechanical, hidden)
+	finds := cl.needleItems()
+	if len(finds) > 0 && len(judge) > 0 {
+		judge[0].group = true
+	}
 	if len(tests) > 0 {
 		tests[0].group, tests[0].head = true, "Tests"
 	}
 	cl.mechanical = mechanical
-	cl.items = slices.Concat(judge, tests)
+	cl.items = slices.Concat(finds, judge, tests)
 	if len(mechanical) > 0 {
 		cl.items = append(cl.items, changeItem{fold: true, group: len(cl.items) > 0})
 		if cl.open {
@@ -255,9 +262,11 @@ func (cl *changeList) arrange() {
 	cl.list.SetCount(len(cl.items))
 	switch {
 	case !cl.touched:
-		cl.list.Select(0) // nobody chose yet: what to judge first
+		cl.list.Select(min(len(finds), max(len(cl.items)-1, 0))) // nobody chose yet: what to judge first
 	case path != "":
 		cl.selectPath(path)
+	case had && at.needle != "":
+		cl.selectNeedle(at.needle) // or what took its place
 	case had && at.comment != "":
 		cl.selectComment(at.comment)
 	case had:
@@ -276,7 +285,7 @@ func (cl *changeList) selected() (changeItem, bool) {
 // selectPath selects path's file, or the fold it is in; a file no longer
 // listed leaves the selection where it was.
 func (cl *changeList) selectPath(path string) {
-	if i := slices.IndexFunc(cl.items, func(it changeItem) bool { return !it.fold && it.comment == "" && it.path == path }); i >= 0 {
+	if i := slices.IndexFunc(cl.items, func(it changeItem) bool { return it.isFile() && it.path == path }); i >= 0 {
 		cl.list.Select(i)
 	} else if slices.ContainsFunc(cl.mechanical, func(it changeItem) bool { return it.path == path }) {
 		cl.selectFold(false)
@@ -358,6 +367,15 @@ func (s *State) moreRow(id string, cl *changeList, selected, focused bool) layou
 
 // itemName is what typing selects it by.
 func (cl *changeList) itemName(it changeItem) string {
+	if it.foldsNeedles() {
+		return it.title
+	}
+	if it.needle != "" {
+		if f := cl.needleOf(it.needle); f != nil {
+			return f.says()
+		}
+		return ""
+	}
 	if it.fold && it.more {
 		return cl.moreTitle()
 	}

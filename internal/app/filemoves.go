@@ -186,6 +186,9 @@ func pathFollowers() []pathFollower {
 				return acceptedKey(session, m.names(path))
 			}
 			s.agents.accepted, s.agents.looks = moveKeys(s.agents.accepted, name), moveKeys(s.agents.looks, name)
+			for i := range s.agents.marked {
+				s.agents.marked[i].key = name(s.agents.marked[i].key)
+			}
 		}},
 		{name: "comments", window: (*State).moveComments},
 		{name: "Files", window: (*State).moveTree},

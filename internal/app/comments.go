@@ -136,7 +136,7 @@ func (s *State) keptComments(sessions []agent.Session) []restore.Comment {
 	var out []restore.Comment
 	comments := s.agents.comments
 	if b := &s.commentBox; b.open {
-		comments = draftIn(comments, b.c, b.text.Value())
+		comments = draftIn(comments, b.c, b.typed())
 	}
 	for _, c := range comments {
 		if s.keepsReview(c.Session, sessions) {

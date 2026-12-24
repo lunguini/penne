@@ -157,6 +157,7 @@ const (
 	mNextUnreviewed       = "review.nextUnreviewed"
 	mAcceptNext           = "review.acceptNext"
 	mComment              = "review.comment"
+	mNotProblem           = "review.notProblem"
 	mNextComment          = "review.nextComment"
 	mPrevComment          = "review.prevComment"
 	mSendComments         = "review.sendComments"
@@ -381,6 +382,7 @@ var commands = []command{
 	{id: mNextUnreviewed, label: "Next Unreviewed Change", keys: []string{"cmd+alt+u", "ctrl+alt+u"}, scope: inEditor},
 	{id: mAcceptNext, label: "Accept Change and Go to Next", keys: []string{"cmd+alt+y", "ctrl+alt+y"}, scope: inEditor},
 	{id: mComment, label: "Comment on Change…", keys: []string{"cmd+alt+'", "alt+m"}, scope: inEditor},
+	{id: mNotProblem, label: "Not a Problem", scope: inEditor},
 	{id: mNextComment, label: "Next Comment", keys: []string{"cmd+alt+i", "alt+i"}, scope: inEditor},
 	{id: mPrevComment, label: "Previous Comment", keys: []string{"cmd+alt+shift+i", "alt+shift+i"}, scope: inEditor},
 	{id: mSendComments, label: "Send Comments…", keys: []string{"cmd+alt+shift+'", "alt+s"}, scope: inEditor},

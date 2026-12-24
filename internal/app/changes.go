@@ -109,6 +109,7 @@ type changeList struct {
 	readAgain  bool                           // a listing landed while symbolsReading: what was read may be old
 	open       bool                           // the files with nothing to judge are listed, not folded into one row
 	brief      reviewBrief
+	needles    reviewNeedles
 }
 
 // changeRow is a changed file and the path its diff opens: relative to
@@ -342,6 +343,7 @@ func inTree(path, dir string) bool {
 func (s *State) dropChanges(tab string, fx flatte.Effects[State]) {
 	if dir, ok := s.closedPage(changesPrefix, tab); ok {
 		s.closePull(s.changes[dir], fx)
+		flatte.Cancel(fx, needleJob(dir))
 		delete(s.changes, dir)
 	}
 }
@@ -406,7 +408,7 @@ func (s *State) changesClick(target string, fx flatte.Effects[State]) bool {
 		}
 		return true
 	}
-	if s.briefClick(cl, target, fx) {
+	if s.needleClick(cl, target, fx) || s.briefClick(cl, target, fx) {
 		return true
 	}
 	if target == idChangesMechanical {
@@ -473,6 +475,8 @@ func (s *State) changesKey(k flatte.KeyEvent, fx flatte.Effects[State]) bool {
 	}
 	it, ok := cl.selected()
 	switch {
+	case ok && s.needleKey(cl, it, k, fx):
+		return true
 	case ok && it.fold && it.more && (k.Key == flatte.KeyEnter || k.Mod == 0 && (k.Key == flatte.KeyRight && !cl.moreOpen || k.Key == flatte.KeyLeft && cl.moreOpen)):
 		s.toggleMore(cl, fx)
 		return true
@@ -532,7 +536,7 @@ func revealSpan(scroll, top, bottom, viewH float64, whole bool) float64 {
 
 // overChanges reports a target on the list, for the wheel.
 func overChanges(target string) bool {
-	return target == idChangesView || target == idChangesContent || target == idChangesMechanical || target == idChangesMore || strings.HasPrefix(target, changeRowPrefix) || strings.HasPrefix(target, changeSymbolPrefix) || strings.HasPrefix(target, changeCommentPrefix) || strings.HasPrefix(target, idBrief)
+	return target == idChangesView || target == idChangesContent || target == idChangesMechanical || target == idChangesMore || strings.HasPrefix(target, changeRowPrefix) || strings.HasPrefix(target, changeSymbolPrefix) || strings.HasPrefix(target, changeCommentPrefix) || strings.HasPrefix(target, needlePrefix) || strings.HasPrefix(target, idBrief)
 }
 
 func (s *State) scrollChanges(cl *changeList, m flatte.MouseEvent) {
@@ -664,6 +668,12 @@ func (s *State) changesPageAt(v paneView, cl *changeList, g bool, p *theme.Palet
 				div.ID = v.id(idReviewGroup)
 			}
 			rows = append(rows, div.Layout())
+		}
+		if it.needle != "" {
+			if row := s.needleRow(v, cl, k, k == cl.list.Cursor() && cl.brief.at == "", focused); row != nil {
+				rows = append(rows, row)
+			}
+			continue
 		}
 		if it.comment != "" {
 			if c := s.comment(it.comment); c != nil {

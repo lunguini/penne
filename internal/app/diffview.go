@@ -191,6 +191,9 @@ type diffView struct {
 	remark  string          // the comment stepped to ("": none)
 	landing *commentLanding // a comment to show once compared
 	noted   uint64          // changes with remarks and what they say
+
+	needles []diffNeedle   // what there is to look at, by the page's order (reviewneedles.go)
+	needle  *needleLanding // one to show once compared
 }
 
 // shownDiff is the diff the editor shows, or nil.
@@ -710,6 +713,7 @@ func (s *State) compareLines(dv *diffView, from *openFile, ver uint64, lang stri
 		dv.opsVersion++
 		s.followLook(dv)
 		s.placeComments(dv)
+		s.placeNeedles(dv)
 		if detached { // the disk may have what was saved, or not what was discarded
 			s.reloadDiffDisk(key, dv, lang, fx)
 		}
@@ -733,6 +737,7 @@ func (s *State) compareLines(dv *diffView, from *openFile, ver uint64, lang stri
 		s.noteReview(dv)
 		s.landReview(dv, fx)
 		s.landComment(dv)
+		s.landNeedle(dv)
 		s.compareDiff(dv, lang, fx)
 		s.colorizeDiff(fx)
 	})
@@ -1060,7 +1065,7 @@ func (s *State) diffBodyAt(v paneView, dv *diffView, p *theme.Palette) layout.No
 	}
 	end := min(top+n, len(rows))
 	gw := max(len(strconv.Itoa(max(len(dv.base.Lines), len(dv.work)))), 3)
-	d := diffRows{s: s, dv: dv, p: p, pal: codePaletteOf(p), dc: diffColorsOf(p), w: max(v.body.W, 20), gw: gw, accepted: dv.changeLines(rows[top:end], s.reviewAccepted(dv), false), fresh: dv.changeLines(rows[top:end], s.newChanges(dv), true), current: dv.currentLines()}
+	d := diffRows{s: s, dv: dv, p: p, pal: codePaletteOf(p), dc: diffColorsOf(p), w: max(v.body.W, 20), gw: gw, accepted: dv.changeLines(rows[top:end], s.reviewAccepted(dv), false), fresh: dv.changeLines(rows[top:end], s.newChanges(dv), true), current: dv.currentLines(), needles: dv.needleLines()}
 	side := s.sideBySideAt(v.body.W)
 	out := make([]string, 0, end-top)
 	for i, r := range rows[top:end] {

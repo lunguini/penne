@@ -81,6 +81,12 @@ func ContextMenuAt(s *State, target string, press flatte.MouseEvent) []flatte.Me
 	if _, mark := rowOf(base, idMarkPrefix); mark { // a change marker is over the code
 		base, press = idEditorBody, flatte.MouseEvent{}
 	}
+	if _, mark := rowOf(base, idNeedleMark); mark {
+		base, press.TargetRect = idEditorBody, s.editorBody
+		if other {
+			press.TargetRect = v.body
+		}
+	}
 	if base == idEditorBody {
 		newTerm := s.newTerminalHereItem(i)
 		if other {
@@ -93,6 +99,12 @@ func ContextMenuAt(s *State, target string, press flatte.MouseEvent) []flatte.Me
 	}
 	if n, ok := rowOf(base, tabClosPrefix); ok {
 		return s.tabMenuAtPane(i, n)
+	}
+	if n, ok := listRowOf(strings.TrimSuffix(base, needleDismiss), needlePrefix); ok {
+		if other {
+			return s.needleRowMenu(v.shownChanges(), n)
+		}
+		return s.needleRowMenu(s.shownChanges(), n)
 	}
 	if n, ok := rowOf(base, changeRowPrefix); ok {
 		if other {
@@ -188,7 +200,11 @@ func (s *State) codeMenuAt(v paneView, press flatte.MouseEvent) []flatte.MenuIte
 		changes.Label = "Show File"
 		items := []flatte.MenuItem{item(mNextChange), item(mPrevChange), sep}
 		if dv := s.diffs[key]; dv != nil && dv.reviewing() {
-			items = append(items, item(mNextUnreviewed), item(mAcceptNext), sep, item(mComment), s.sendMenu(sendFromCode), sep)
+			about := []flatte.MenuItem{item(mComment)}
+			if f, ok := s.needleUnder(v, dv, press); ok {
+				about = needleMenu(dv.review, f.id)
+			}
+			items = append(append(append(items, item(mNextUnreviewed), item(mAcceptNext), sep), about...), s.sendMenu(sendFromCode), sep)
 		}
 		if dv := s.diffs[key]; dv != nil && dv.picking() {
 			items = append(items, s.stageLinesItemOf(dv), sep)
@@ -287,6 +303,8 @@ const (
 	actTerminalHere  = "path.terminal"
 	actFold          = "folder.fold"
 	actReview        = "change.review"
+	actNeedleComment = "find.comment"
+	actNeedleDismiss = "find.dismiss"
 	actTermClose     = "terminal.close"
 	actTermRename    = "terminal.rename"
 	actTermSplit     = "terminal.split"
@@ -588,6 +606,8 @@ func (s *State) act(id string, fx flatte.Effects[State]) bool {
 		if cl := s.shownChanges(); cl != nil {
 			s.openChange(cl, slices.IndexFunc(cl.rows, func(r changeRow) bool { return r.path == arg }), fx)
 		}
+	case actNeedleComment, actNeedleDismiss:
+		s.needleAction(act, arg, fx)
 	case actFollowLink:
 		s.followLink(arg, fx)
 	case actProblemOpen, actProblemFixes, actProblemFix, actProblemCopy:
