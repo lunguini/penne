@@ -17,8 +17,8 @@ import (
 // path:12-30 and, for a selection, the lines in a fence.
 //
 // Typing while the agent works is safe: its input line keeps the text
-// until Enter. A session asking for permission is the exception (a key
-// there answers the prompt), so nothing is sent to it then.
+// until Enter. A session with a dialog open is the exception (a key there
+// answers it: agent.Session.Dialog), so nothing is typed into it then.
 
 // actSendAgent is a Send to Agent menu item: arg is the session's ID,
 // sendSep, then the source (sendFromCode, sendFromTree+id,
@@ -253,16 +253,25 @@ func (s *State) codeRef() (agentRef, bool) {
 // sendToAgent types ref into sess's terminal, showing it (a hidden one
 // comes back, a zmx session is attached).
 func (s *State) sendToAgent(sess *agent.Session, ref agentRef, fx flatte.Effects[State]) {
-	if sess.State == agent.NeedsPermission {
-		s.notice = "“" + sessionTitle(sess) + "” is asking for permission: answer it first (a key there answers it)"
-		return
-	}
 	s.typeToAgent(sess, func(cwd string, bracketed bool) string { return ref.text(sess.Agent, cwd, bracketed) }, fx)
 }
 
+// dialogAsks says what a session with a dialog open does.
+var dialogAsks = map[agent.Dialog]string{
+	agent.PermissionDialog: "asks for a permission",
+	agent.QuestionDialog:   "asks you a question",
+	agent.PlanDialog:       "asks about its plan",
+	agent.InputDialog:      "asks you to fill in a form",
+}
+
 // typeToAgent types text, made for its folder and terminal, into sess's
-// terminal, showing that. False, with a notice, when it cannot.
+// terminal, showing that. False, with a notice, when it cannot. All that
+// Penne types for the user goes through here.
 func (s *State) typeToAgent(sess *agent.Session, text func(cwd string, bracketed bool) string, fx flatte.Effects[State]) bool {
+	if asks := dialogAsks[sess.Dialog()]; asks != "" {
+		s.notice = "“" + sessionTitle(sess) + "” " + asks + ": answer that first, as typing there would"
+		return false
+	}
 	s.showSession(sess, fx)
 	tm := s.terminalOf(sess)
 	if tm == nil || tm.exited || s.terminalHidden(tm) {

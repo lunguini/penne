@@ -184,11 +184,8 @@ func holds(e Event, entrypoint string) bool {
 	if _, ok := e.Payload["tool_input"].(map[string]any); !ok {
 		return false
 	}
-	switch e.str("tool_name") {
-	case "", "AskUserQuestion", "ExitPlanMode":
-		return false
-	}
-	return true
+	tool := e.str("tool_name")
+	return tool != "" && dialogTools[tool] == NoDialog // a question and a plan are answered in their own dialog
 }
 
 // hold keeps a place for e's hook to wait in and returns the ticket it

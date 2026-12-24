@@ -428,6 +428,58 @@ func TestSendSheetFollowsTheSession(t *testing.T) {
 	}
 }
 
+// Of a message the user changed, a comment was sent only when its own words
+// or its own entry are in it still; when that cannot be told, it was not.
+func TestSaidTellsCommentsApart(t *testing.T) {
+	t.Parallel()
+	s := testState(t, t.TempDir())
+	on := func(path, body string, line int) messageItem {
+		c := restore.Comment{ID: body + path, Path: path, Body: body, Now: anchor.Span{Line: line, N: 1}}
+		if line < 0 {
+			c.Now.State, c.Code = anchor.Gone, []string{"x"}
+		}
+		return messageItem{c: c, file: anchor.Read(nil)}
+	}
+	items := []messageItem{on("", "good start", 0), on("a.txt", "no", 1), on("a.txt", "use a constant\nplease", 7), on("a.txt", "rename", 11), on("b.txt", "rename", 11), on("c.txt", "old one", -1), on("c.txt", "old two", -1)}
+	made := s.commentsMessage(items, agent.Claude, s.rootAbs())
+	cut := func(parts ...string) string {
+		out := made
+		for _, p := range parts {
+			if !strings.Contains(out, p) {
+				t.Fatalf("no %q in %q", p, out)
+			}
+			out = strings.Replace(out, p, "", 1)
+		}
+		return out
+	}
+	gone := ", about text that is not there now:\n```\nx\n```\n"
+	for _, c := range []struct {
+		name, text string
+		not        []int // the items not sent
+	}{
+		{"as written", made, nil},
+		{"a preface added", "Now, no hurry.\n" + made, nil},
+		{"one of three on a file", cut("3. @a.txt#L8\nuse a constant\nplease\n\n"), []int{2}},
+		{"a short one, its word used elsewhere", "There is no hurry.\n" + cut("2. @a.txt#L2\nno\n\n"), []int{1}},
+		{"one of two with the same words", cut("4. @a.txt#L12\nrename\n\n"), []int{3}},
+		{"reworded under its place", strings.Replace(made, "use a constant\nplease", "name it", 1), nil},
+		{"the whole review's reworded", strings.Replace(made, "good start", "nice", 1), []int{0}},
+		{"one of two at one place, the other renumbered", strings.Replace(cut("6. @c.txt"+gone+"old one\n\n"), "7. ", "6. ", 1), []int{5}},
+		{"two at one place reworded", strings.NewReplacer("old one", "A", "old two", "B").Replace(made), []int{5, 6}},
+		{"written anew", "See a.txt, b.txt and c.txt.", []int{0, 1, 2, 3, 4, 5, 6}},
+	} {
+		var not []int
+		for i, it := range items {
+			if !it.said(c.text, made) {
+				not = append(not, i)
+			}
+		}
+		if !slices.Equal(not, c.not) {
+			t.Errorf("%s: not sent %v, want %v", c.name, not, c.not)
+		}
+	}
+}
+
 // Comments come back after a restart, and go with their session.
 func TestReviewCommentsSurviveARestart(t *testing.T) {
 	t.Parallel()
