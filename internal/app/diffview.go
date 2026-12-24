@@ -1083,7 +1083,7 @@ func (s *State) diffBodyAt(v paneView, dv *diffView, p *theme.Palette) layout.No
 			out = append(out, d.unified(r))
 		}
 	}
-	return layout.Text{String: strings.Join(out, "\n"), OffsetY: frac}
+	return s.diffNode(dv, rows[top:end], out, frac)
 }
 
 // fitCells makes a rendered line exactly w cells: cut, or padded on bg

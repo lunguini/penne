@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"unicode/utf8"
 
@@ -744,7 +745,54 @@ func (s *State) treeRowNode(row flatui.TreeRow, prefix, cursor string, g, focuse
 			n = l
 		}
 	}
+	if l, ok := n.(layout.Row); ok && g && !placeholder {
+		n = s.treeRowSays(l, row, folder)
+	}
 	return n
+}
+
+// treeRowSays gives a tree row what a screen reader says of it: its name,
+// then what it is and how it changed, in place of the marks drawn for that.
+func (s *State) treeRowSays(l layout.Row, row flatui.TreeRow, folder bool) layout.Row {
+	says := []string{"file"}
+	if folder {
+		says[0] = "folder"
+		switch {
+		case row.Expandable && row.Expanded:
+			says = append(says, "open")
+		case row.Expandable:
+			says = append(says, "closed")
+		default:
+			says = append(says, "empty")
+		}
+	}
+	if row.Depth > 0 {
+		says = append(says, "level "+strconv.Itoa(row.Depth+1))
+	}
+	if s.ignored[row.ID] {
+		says = append(says, "ignored")
+	}
+	if word := gitWord(s.gitStates[row.ID], folder); word != "" {
+		says = append(says, word)
+	}
+	for _, n := range s.sectionTrailing(row.ID) {
+		says = append(says, n.(layout.Label).Tooltip)
+	}
+	for _, n := range s.touchMark(row, s.touchMarks()) {
+		says = append(says, n.(layout.Icon).Tooltip)
+	}
+	l.Access.Label, l.Access.Value = row.Label, strings.Join(says, ", ")
+	for i, n := range l.Children {
+		switch c := n.(type) {
+		case layout.Label:
+			c.Access.Role = layout.AccessHidden
+			l.Children[i] = c
+		case layout.Icon:
+			c.Access.Role = layout.AccessHidden
+			l.Children[i] = c
+		}
+	}
+	return l
 }
 
 // isProject reports a tree row that is a project: a repository or a

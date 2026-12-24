@@ -183,7 +183,8 @@ func (s *State) commitRowNode(i int, r commitRow, active, g bool) layout.Node {
 // statusLetter is a changed file's letter; all are as wide as the widest,
 // so what follows them lines up.
 func statusLetter(letter string, style layout.TextStyle) layout.Node {
-	return layout.Label{Text: letter, Style: style, Reserve: []layout.Run{{Text: "M", Style: layout.TextStyle{Role: style.Role, Bold: style.Bold}}, {Text: "M "}}}
+	word := map[string]string{"M": "modified", "A": "added", "D": "deleted", "U": "new", "!": "in conflict"}[letter]
+	return layout.Label{NodeBase: layout.NodeBase{Access: layout.Access{Label: word}}, Text: letter, Style: style, Reserve: []layout.Run{{Text: "M", Style: layout.TextStyle{Role: style.Role, Bold: style.Bold}}, {Text: "M "}}}
 }
 
 // commitRoom reports whether the pane is too short for the whole form

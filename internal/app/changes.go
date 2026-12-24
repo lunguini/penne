@@ -682,6 +682,18 @@ func (s *State) changesPageAt(v paneView, cl *changeList, g bool, p *theme.Palet
 	return layout.Col{NodeBase: layout.NodeBase{W: layout.Grow(1), H: layout.Grow(1)}, Children: kids}
 }
 
+// countWords is a file's line counts as a screen reader says them.
+func countWords(r vcs.Change) string {
+	var words []string
+	if r.Added > 0 {
+		words = append(words, strconv.Itoa(r.Added)+pluralWord(r.Added, " line added", " lines added"))
+	}
+	if r.Deleted > 0 {
+		words = append(words, strconv.Itoa(r.Deleted)+pluralWord(r.Deleted, " line removed", " lines removed"))
+	}
+	return strings.Join(words, ", ") // "": the label's own text
+}
+
 // changeFileRow is a changed file's row (kit.ListRow): its status letter
 // where a row's icon goes (fixed width: M is wider than A), the path, the
 // line counts trailing, after state (how its review stands).
@@ -710,7 +722,7 @@ func changeFileRow(id string, r vcs.Change, selected, focused bool, dc diffColor
 	}
 	row := kit.ListRow{
 		ID: id, Title: r.Path, KeepEnd: kit.NameEnd(r.Path), Selected: selected, Active: focused,
-		Trailing: append(state, layout.Label{Runs: counts}),
+		Trailing: append(state, layout.Label{NodeBase: layout.NodeBase{Access: layout.Access{Label: countWords(r)}}, Runs: counts}),
 	}.Layout().(layout.Row)
 	row.Children = append([]layout.Node{statusLetter(string(rune(r.Status)), mark)}, row.Children...)
 	return row

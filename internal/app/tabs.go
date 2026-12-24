@@ -505,7 +505,38 @@ func (v paneView) tabStripLayout(g bool, hold *tabHold) layout.Node {
 	if g && v.pane.terminal() == nil && v.file.path != "" && s.filePaneCount() < maxPanes && len(s.panes) < maxPanes+maxTermPanes {
 		strip.End = append(strip.End, kit.Action{ID: v.id(idEditorSplit), Icon: layout.IconSidebarRight, Glyph: "◫", Tooltip: s.splitTip()}.Layout())
 	}
-	return strip.Layout()
+	closes := make(map[string]string, len(strip.Tabs))
+	for _, tab := range strip.Tabs {
+		closes[tab.Close] = "Close " + tab.Label
+	}
+	return sayByID(strip.Layout(), closes)
+}
+
+// sayByID is n with the nodes in it whose ID is in says called that by a
+// screen reader.
+func sayByID(n layout.Node, says map[string]string) layout.Node {
+	all := func(kids []layout.Node) {
+		for i := range kids {
+			kids[i] = sayByID(kids[i], says)
+		}
+	}
+	switch c := n.(type) {
+	case layout.Row:
+		if say := says[c.ID]; c.ID != "" && say != "" {
+			c.Access.Label = say
+			return c
+		}
+		all(c.Children)
+	case layout.Col:
+		all(c.Children)
+	case layout.Scroll:
+		c.Child = sayByID(c.Child, says)
+		return c
+	case layout.Fit:
+		c.Preferred, c.Fallback = sayByID(c.Preferred, says), sayByID(c.Fallback, says)
+		return c
+	}
+	return n
 }
 
 // stripFolder is a file's folder, at the end of the room its tab strip's
