@@ -9,6 +9,7 @@ import (
 	"go.lsp.dev/uri"
 
 	"github.com/lunguini/penne/internal/lsp"
+	"github.com/lunguini/penne/internal/restore"
 )
 
 // insertEdit is a server's edit that puts text above line of the file name.
@@ -77,5 +78,37 @@ func TestRefactoringRightAfterAnotherWroteAClosedFile(t *testing.T) {
 		if got := readFile(t, root, "cart.go"); !strings.Contains(got, "// one\n// two\npackage shop\n\nfunc "+to+"(a int)") {
 			t.Fatalf("cart.go: %q", got)
 		}
+	}
+}
+
+// Reverting a file no tab has is a write like any other: a bookmark follows
+// its line, and an edit computed before it is refused.
+func TestRevertOfAClosedFileIsAWriteLikeAnyOther(t *testing.T) {
+	t.Parallel()
+	d, s, write, read := onDiskTest(t)
+	write("new\nnew\none\ntwo\n")
+	tick(d)
+	press(t, d, idDiskUse)
+	d.Send(cmdKey('w'))
+	d.Settle()
+	s.bookmarks = append(s.bookmarks, restore.Bookmark{Path: "a.txt", Line: 3})
+	asked := editBase{label: "Fix", writes: s.shared().writes}
+	pickSub(t, d, treeRowPrefix+"a.txt", "Local History", "Show History")
+	waitFor(t, d, "the local history", func(s *State) bool { hl := s.shownHistory(); return hl != nil && !hl.loading })
+	clickText(t, d, keptOpened, 0, 160, flatte.MouseLeft, 1)
+	waitFor(t, d, "the version's diff", func(s *State) bool { dv := s.shownDiff(); return dv != nil && dv.local() && dv.computed })
+	clickTarget(t, d, idStageFile)
+	waitFor(t, d, "the file reverted", func(s *State) bool { return read() == "one\ntwo\n" && s.shared().writing == "" })
+	if got := s.bookmarks[0].Line; got != 1 {
+		t.Errorf("the bookmark on “two” (line 1 now) is on %d", got)
+	}
+	s.applyWorkspaceEdit(insertEdit(s, "a.txt", 1, "// above new 2\n"), asked, firstFx(s), func(_ *State, ok bool, _ string) {
+		if ok {
+			t.Error("an edit computed before the revert was made after it")
+		}
+	})
+	d.Settle()
+	if got := read(); got != "one\ntwo\n" {
+		t.Errorf("a.txt %q", got)
 	}
 }

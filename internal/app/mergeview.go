@@ -78,7 +78,7 @@ type mergeView struct {
 	edit     flatui.Textarea
 	resolved bool
 	staged   bool // and the file staged
-	writing  bool // the result is being written, with no staging after
+	writing  bool // the result is being written
 
 	colors   *syntax.Colors // the file's highlighting, as read (colorizeMerge)
 	coloring bool           // a highlighting pass is running
@@ -487,41 +487,40 @@ func (s *State) stagesMerge(mv *mergeView) bool {
 // the disk) and stages it. A file changed since its conflicts were read
 // keeps its newer text: it asks to read them again.
 func (s *State) writeResolved(mv *mergeView, fx flatte.Effects[State]) {
-	lines := mv.result()
-	disk := onDisk(s.root, mv.path)
-	savePath, keep := s.penneWrites(s.deps.savePath), s.keepBefore("Before Resolve Conflicts")
-	allowed := s.shared().mayWriteReadOnly(disk)
-	stale := false
-	var ask error // it is read-only: errAskFirst
-	write := func() error {
-		_, err := editOnDisk(diskEdit{
-			disk: disk, expected: true, expectedVersion: mv.ver, expectedTarget: mv.target, readOnlyOK: allowed,
-			change: func(was buffer.Text) (buffer.Text, error) {
-				return buffer.NewFile(lines, was.CRLF(), was.Final(), mv.endings(was.AlternateEndings())), nil
-			},
-		}, savePath, keep)
-		if errors.Is(err, workspace.ErrChangedOnDisk) || errors.Is(err, workspace.ErrMoved) {
-			stale = true
-			return nil
-		}
-		if errors.As(err, new(errAskFirst)) {
-			ask = err
-			return nil
-		}
-		return err
+	if mv.writing {
+		return
 	}
-	done := func(s *State, fx flatte.Effects[State]) {
-		if s.askReadOnlyEdit(ask, "Resolve", fx, func(s *State) {
-			if s.merges[mv.path] == mv {
-				s.writeResolved(mv, fx)
+	if s.stagesMerge(mv) && s.gitBusy() {
+		s.notice = "Wait for the git operation under way to finish."
+		return
+	}
+	lines := mv.result()
+	mv.writing = true
+	s.changeFile("Resolve Conflicts", diskEdit{
+		disk: s.diskPath(mv.path), expected: true, expectedVersion: mv.ver, expectedTarget: mv.target,
+		change: func(was buffer.Text) (buffer.Text, error) {
+			return buffer.NewFile(lines, was.CRLF(), was.Final(), mv.endings(was.AlternateEndings())), nil
+		},
+	}, fx, func(s *State, d *diskWritten, err error) {
+		mv.writing = false
+		switch open := s.merges[mv.path] == mv; {
+		case errors.Is(err, workspace.ErrChangedOnDisk), errors.Is(err, workspace.ErrMoved):
+			if open {
+				s.confirmReadMerge(mv, fx)
 			}
-		}) {
-			return
+		case err != nil:
+			s.notice = "Resolve was not done: " + err.Error()
+		default:
+			mv.ver, mv.target = d.saved.Version, d.saved.Target
+			s.stageResolved(mv, fx)
 		}
-		if stale {
-			s.confirmReadMerge(mv, fx)
-			return
-		}
+	})
+}
+
+// stageResolved stages mv's file, now that it has the result, and ends the
+// merge view's work.
+func (s *State) stageResolved(mv *mergeView, fx flatte.Effects[State]) {
+	done := func(s *State, fx flatte.Effects[State]) {
 		mv.resolved = true
 		if f := s.files[mv.path]; f != nil {
 			s.checkDisk([]*openFile{f}, fx)
@@ -532,35 +531,18 @@ func (s *State) writeResolved(mv *mergeView, fx flatte.Effects[State]) {
 		}
 	}
 	if !s.stagesMerge(mv) {
-		if mv.writing {
-			return
-		}
-		mv.writing = true
-		flatte.Go(fx, "merge.write", func(context.Context) (struct{}, error) { return struct{}{}, write() },
-			func(s *State, _ struct{}, err error) {
-				mv.writing = false
-				if s.merges[mv.path] != mv {
-					return
-				}
-				if err != nil {
-					s.notice = "Not resolved: " + err.Error()
-					return
-				}
-				done(s, fx)
-			})
+		done(s, fx)
 		return
 	}
+	disk := onDisk(s.root, mv.path)
 	s.commitRunAt(s.commitTop(), "Resolving "+baseName(mv.path)+"…", func(ctx context.Context, top string) error {
-		if err := write(); err != nil || stale || ask != nil {
-			return err
-		}
 		rel, ok := within(realPath(top), realPath(disk))
 		if !ok {
 			return errors.New("the file is not in the repository")
 		}
 		return vcs.Stage(ctx, top, rel)
 	}, func(s *State, fx flatte.Effects[State]) {
-		mv.staged = !stale && ask == nil
+		mv.staged = true
 		done(s, fx)
 	}, fx)
 }

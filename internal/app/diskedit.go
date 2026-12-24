@@ -17,9 +17,8 @@ import (
 	"github.com/lunguini/penne/internal/workspace"
 )
 
-// Editing files no tab has, on disk: a language server's workspace edit
-// (quick fixes) and Replace in Files both go through editOnDisk, under the
-// file system lock that saves and tree operations hold.
+// Editing files on disk, for runSteps (changeset.go), under the file system
+// lock that saves and tree operations hold.
 
 // diskEdit is one file's edit on disk: check (when set) refuses it before
 // it is read; change makes its new text from the text read, keeping its
@@ -32,11 +31,13 @@ type diskEdit struct {
 	expectedVersion workspace.Version
 	expectedTarget  workspace.FileTarget
 	optional        bool // a file changed since it was looked at (staleEdit) is left out, and the others are made
-	readOnlyOK      bool // the user let Penne write it though it is read-only
 	inPlace         bool // written into the very file (workspace.SaveInPlace): a command waits for it
+	// keep hears of it once it is written, off the loop, when its new text is
+	// not the user's (nil: it is kept as that).
+	keep func(diskWritten)
 }
 
-// diskWritten is a file editOnDisk saved: its text before and now, and
+// diskWritten is a file diskWriter.edit saved: its text before and now, and
 // what it was saved as.
 type diskWritten struct {
 	disk         string
@@ -45,7 +46,8 @@ type diskWritten struct {
 	saved        workspace.Saved
 	inPlace      bool
 	at           time.Time
-	hunks        editor.Hunks // what became of its lines, when asked for (changeWrite.follow)
+	hunks        editor.Hunks      // what became of its lines, when asked for (changeWrite.follow)
+	keep         func(diskWritten) // diskEdit's
 }
 
 // stagedEdit is a diskEdit read and made, not yet saved.
@@ -67,29 +69,6 @@ type diskWriter struct {
 	// ready (when set) hears what is about to be saved, all of it read and
 	// changed and none written, and stops it with an error.
 	ready func([]stagedEdit) error
-}
-
-// editOnDisk makes edit under the file system lock: the file is read and
-// changed, then saved with savePath. keep (when set) hears its text before
-// that, for the local history (s.keepBefore). A read-only file is refused
-// with errAskFirst until edit says readOnlyOK (askFirst asks). Several files
-// are a change across files (runSteps).
-func editOnDisk(edit diskEdit, savePath savePathFunc, keep func(string, buffer.Text)) (diskWritten, error) {
-	w := diskWriter{save: savePath, now: time.Now}
-	w.ready = func(staged []stagedEdit) error {
-		if st := staged[0]; st.file.Version.ReadOnly() && !st.readOnlyOK {
-			return errAskFirst{readOnly: []string{st.disk}}
-		}
-		if keep != nil {
-			keep(staged[0].disk, staged[0].before)
-		}
-		return nil
-	}
-	written, err := w.edit([]diskEdit{edit})
-	if err != nil {
-		return diskWritten{}, err
-	}
-	return written[0], nil
 }
 
 // edit makes edits. When one cannot be saved, those saved before it are put
@@ -255,7 +234,7 @@ const preparedPrefix = ".penne-change-"
 
 // written is st saved, by each path that leads to it.
 func (st stagedEdit) written(saved workspace.Saved, at time.Time) []diskWritten {
-	d := diskWritten{disk: st.disk, before: st.before, text: st.text, stamp: workspace.StatFile(st.disk), saved: saved, inPlace: st.inPlace, at: at}
+	d := diskWritten{disk: st.disk, before: st.before, text: st.text, stamp: workspace.StatFile(st.disk), saved: saved, inPlace: st.inPlace, at: at, keep: st.keep}
 	out := []diskWritten{d}
 	for _, disk := range st.also {
 		d.disk = disk

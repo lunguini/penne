@@ -348,25 +348,14 @@ func (s *State) revertLocal(dv *diffView, all bool, fx flatte.Effects[State]) {
 
 // revertOnDisk is revertLocal in a file no tab has.
 func (s *State) revertOnDisk(dv *diffView, lines []string, fx flatte.Effects[State]) {
-	disk, keep, savePath, root := onDisk(s.root, dv.path), s.keepBefore(keptRevert), s.penneWrites(s.deps.savePath), s.root
-	edit := setWorkDisk(disk, dv.work, lines)
-	edit.readOnlyOK = s.shared().mayWriteReadOnly(disk)
-	flatte.Go(fx, "localhist.revert",
-		func(context.Context) (diskWritten, error) { return editOnDisk(edit, savePath, keep) },
-		func(s *State, _ diskWritten, err error) {
-			if s.root != root {
-				return
-			}
-			if s.askReadOnlyEdit(err, "Revert", fx, func(s *State) { s.revertOnDisk(dv, lines, fx) }) {
-				return
-			}
-			if err != nil {
-				s.notice = "Could not revert " + baseName(dv.path) + ": " + err.Error()
-				return
-			}
-			s.notice = "Reverted " + baseName(dv.path)
-			s.openDiff(dv.path, dv.rev, true, fx)
-		})
+	s.changeFile("Revert", setWorkDisk(s.diskPath(dv.path), dv.work, lines), fx, func(s *State, _ *diskWritten, err error) {
+		if err != nil {
+			s.notice = "Revert was not done: " + err.Error()
+			return
+		}
+		s.notice = "Reverted " + baseName(dv.path)
+		s.openDiff(dv.path, dv.rev, true, fx)
+	})
 }
 
 // localHistoryRows are a local history tab's rows: a version's reason,

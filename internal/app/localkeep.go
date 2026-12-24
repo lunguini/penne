@@ -132,19 +132,6 @@ func readKept(disk string) ([]byte, error) {
 	return os.ReadFile(disk)
 }
 
-// keepBefore is what editOnDisk calls with each file's text before it
-// writes it, keeping it with label; nil without a store. It runs off the
-// loop.
-func (s *State) keepBefore(label string) func(disk string, text buffer.Text) {
-	store, root := s.localStore(), s.root
-	if store == nil {
-		return nil
-	}
-	return func(disk string, text buffer.Text) {
-		_, _ = keep(store, nameIn(root, disk), []byte(text.FileString()), label)
-	}
-}
-
 // keepTrashed keeps the files at disk (a file, or a folder's) before they
 // go to the Trash. It runs off the loop.
 func keepTrashed(store *localhist.Store, root, disk string) {

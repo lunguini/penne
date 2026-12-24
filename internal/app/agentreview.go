@@ -18,6 +18,7 @@ import (
 	"github.com/lunguini/penne/internal/agent"
 	"github.com/lunguini/penne/internal/buffer"
 	"github.com/lunguini/penne/internal/diff"
+	"github.com/lunguini/penne/internal/lsp"
 	"github.com/lunguini/penne/internal/vcs"
 	"github.com/lunguini/penne/internal/workspace"
 )
@@ -429,13 +430,44 @@ func (s *State) writeReviewed(dv *diffView, lines []string, remove bool, fx flat
 			return
 		}
 	}
-	disk, work, gone, endings := onDisk(s.root, dv.path), dv.work, dv.gone, dv.base.Endings
-	savePath, key, keep := s.deps.savePath, diffKey(dv.path, dv.rev), s.keepBefore(keptReject)
-	store, root, moveToTrash, rev := s.localStore(), s.root, s.deps.moveToTrash, gitRev(dv.rev)
-	now, id, allowed := s.deps.now, dv.review, s.shared().mayWriteReadOnly(disk)
+	disk, work, key := s.diskPath(dv.path), dv.work, diffKey(dv.path, dv.rev)
+	store, root, now, id := s.localStore(), s.root, s.deps.now, dv.review
+	// around keeps the file's text on both sides as the session's.
+	around := func(was, left []byte, wasGone, leftGone bool) {
+		if store == nil || id == "" {
+			return
+		}
+		name, at := nameIn(root, disk), now()
+		keepEdit(store, at, id, name, false, was, wasGone)
+		keepEdit(store, at, id, name, true, left, leftGone)
+	}
+	written := func(s *State) {
+		if f := s.files[dv.path]; f != nil {
+			s.checkDisk([]*openFile{f}, fx) // a clean tab takes the file back now
+		}
+		if s.diffs[key] == dv {
+			pos := dv.pos
+			s.loadDiff(dv.path, dv.rev, fx)
+			if fresh := s.diffs[key]; fresh != nil {
+				fresh.pos = pos
+			}
+		}
+	}
+	if !remove && !dv.gone {
+		edit := setWorkDisk(disk, work, lines)
+		edit.keep = func(d diskWritten) { around([]byte(d.before.FileString()), []byte(d.text.FileString()), false, false) }
+		s.changeFile("Reject", edit, fx, func(s *State, _ *diskWritten, err error) {
+			if err != nil {
+				s.notice = "Reject was not done: " + err.Error()
+				return
+			}
+			written(s)
+		})
+		return
+	}
+	endings, moveToTrash, rev := dv.base.Endings, s.deps.moveToTrash, gitRev(dv.rev)
 	write := func(ctx context.Context) (struct{}, error) {
-		switch {
-		case remove:
+		if remove {
 			return withFileSystemLock(func() (struct{}, error) {
 				f, err := workspace.ReadPath(disk)
 				if err == nil && !slices.Equal(f.Lines, work) {
@@ -444,67 +476,47 @@ func (s *State) writeReviewed(dv *diffView, lines []string, remove bool, fx flat
 				if err != nil {
 					return struct{}{}, err
 				}
-				return struct{}{}, trashKept(store, root, disk, moveToTrash)
-			})
-		case gone:
-			mode, err := vcs.ModeAt(ctx, disk, rev)
-			if err != nil {
-				return struct{}{}, err
-			}
-			text := buffer.NewFile(lines, endings.CRLF, endings.FinalNewline, nil)
-			if slices.Equal(lines, dv.base.Lines) {
-				text = buffer.NewFile(lines, endings.CRLF, endings.FinalNewline, endings.AlternateEndings)
-			}
-			return withFileSystemLock(func() (struct{}, error) {
-				err := workspace.WriteNew(disk, []byte(text.FileString()), mode, 0o755)
-				if errors.Is(err, fs.ErrExist) {
-					err = errors.New("a file is there again: look again")
+				was, err := readKept(disk)
+				if err := trashKept(store, root, disk, moveToTrash); err != nil {
+					return struct{}{}, err
 				}
-				return struct{}{}, err
+				if err == nil {
+					around(was, nil, false, true)
+				}
+				return struct{}{}, nil
 			})
 		}
-		edit := setWorkDisk(disk, work, lines)
-		edit.readOnlyOK = allowed
-		_, err := editOnDisk(edit, savePath, keep)
-		return struct{}{}, err
-	}
-	flatte.Go(fx, "review.write:"+key,
-		func(ctx context.Context) (struct{}, error) {
-			was, wasErr := readKept(disk)
-			_, err := write(ctx)
-			if err != nil || store == nil || id == "" {
-				return struct{}{}, err
+		mode, err := vcs.ModeAt(ctx, disk, rev)
+		if err != nil {
+			return struct{}{}, err
+		}
+		text := buffer.NewFile(lines, endings.CRLF, endings.FinalNewline, nil)
+		if slices.Equal(lines, dv.base.Lines) {
+			text = buffer.NewFile(lines, endings.CRLF, endings.FinalNewline, endings.AlternateEndings)
+		}
+		return withFileSystemLock(func() (struct{}, error) {
+			err := workspace.WriteNew(disk, []byte(text.FileString()), mode, 0o755)
+			if errors.Is(err, fs.ErrExist) {
+				err = errors.New("a file is there again: look again")
 			}
-			left, leftErr := readKept(disk)
-			for i, side := range []struct {
-				data []byte
-				err  error
-			}{{was, wasErr}, {left, leftErr}} {
-				if gone := errors.Is(side.err, fs.ErrNotExist); side.err == nil || gone {
-					keepEdit(store, now(), id, nameIn(root, disk), i == 1, side.data, gone)
-				}
+			if err == nil {
+				around(nil, []byte(text.FileString()), true, false)
 			}
-			return struct{}{}, nil
-		},
-		func(s *State, _ struct{}, err error) {
-			if s.askReadOnlyEdit(err, "Reject", fx, func(s *State) { s.writeReviewed(dv, lines, remove, fx) }) {
-				return
-			}
-			if err != nil {
-				s.notice = "Could not reject in " + baseName(dv.path) + ": " + err.Error()
-				return
-			}
-			if f := s.files[dv.path]; f != nil {
-				s.checkDisk([]*openFile{f}, fx) // a clean tab takes the file back now
-			}
-			if s.diffs[key] == dv {
-				pos := dv.pos
-				s.loadDiff(dv.path, dv.rev, fx)
-				if fresh := s.diffs[key]; fresh != nil {
-					fresh.pos = pos
-				}
-			}
+			return struct{}{}, err
 		})
+	}
+	flatte.Go(fx, "review.write:"+key, write, func(s *State, _ struct{}, err error) {
+		if err != nil {
+			s.notice = "Could not reject in " + baseName(dv.path) + ": " + err.Error()
+			return
+		}
+		kind := lsp.FileCreated
+		if remove {
+			kind = lsp.FileDeleted
+		}
+		s.shared().wrote(disk, kind)
+		written(s)
+	})
 }
 
 // keepRejected keeps dv's file around a rejection in its open buffer.

@@ -114,6 +114,7 @@ type changeStep struct {
 	disk    *diskEdit // nil: only the editor's text changes (it has unsaved edits)
 	edit    func(w hubWindow, f *openFile)
 	written *diskWritten // what was written of it, once it is
+	here    bool         // the user asked for it in this file (changeFile): a question need not say what changes it
 }
 
 // left reports a step not made though the others were: its file had changed
@@ -282,54 +283,32 @@ func (s *State) runStepsOf(name string, steps []changeStep, large bool, fx flatt
 	})
 }
 
+// changeFile makes edit, which the user asked for in the file it is of and
+// no tab has, as the change name: a change across files of the one. done
+// hears what was written.
+func (s *State) changeFile(name string, edit diskEdit, fx flatte.Effects[State], done func(*State, *diskWritten, error)) {
+	steps := []changeStep{{name: filepath.Base(edit.disk), path: edit.disk, disk: &edit, here: true}}
+	s.runSteps(name, steps, fx, func(s *State, err error) { done(s, steps[0].written, err) })
+}
+
 // askChange asks about a change of which nothing was written yet: ask says
 // what of it needs the user's word. Going on writes its read-only files
 // without another question, by this change, its Undo or a save.
 func (s *State) askChange(ask errAskFirst, name string, steps []changeStep, fx flatte.Effects[State], done func(*State, error)) {
-	s.askFirst(ask, name, fx, func(s *State, err error) {
-		if err != nil {
-			done(s, err)
-			return
-		}
-		s.runStepsOf(name, steps, ask.size > 0, fx, done)
-	})
-}
-
-// askFirst asks what stopped the change name; decided hears nil when the
-// user goes on, and then its read-only files may be written. name "" is an
-// edit of the one file.
-func (s *State) askFirst(ask errAskFirst, name string, fx flatte.Effects[State], decided func(*State, error)) {
+	ask.here = len(steps) == 1 && steps[0].here
 	flatte.Alert(fx, "change.askFirst", ask.dialog(name), func(s *State, button int, err error) {
 		switch {
 		case err != nil: // no dialogs on this host
-			decided(s, ask)
+			done(s, ask)
 		case button != 0:
-			decided(s, errors.New("cancelled"))
+			done(s, errors.New("cancelled"))
 		default:
 			for _, disk := range ask.readOnly {
 				s.shared().allowReadOnly(disk)
 			}
-			decided(s, nil)
+			s.runStepsOf(name, steps, ask.size > 0, fx, done)
 		}
 	})
-}
-
-// askReadOnlyEdit asks about the read-only file that stopped the edit name
-// (editOnDisk's err), and makes it again once the user goes on. It reports
-// whether err is that.
-func (s *State) askReadOnlyEdit(err error, name string, fx flatte.Effects[State], again func(*State)) bool {
-	ask := errAskFirst{}
-	if !errors.As(err, &ask) {
-		return false
-	}
-	s.askFirst(ask, "", fx, func(s *State, err error) {
-		if err != nil {
-			s.notice = name + " was not done: " + err.Error()
-			return
-		}
-		again(s)
-	})
-	return true
 }
 
 // errAskFirst stops a change before anything of it is written, for the user
@@ -337,6 +316,7 @@ func (s *State) askReadOnlyEdit(err error, name string, fx flatte.Effects[State]
 type errAskFirst struct {
 	size, limit int      // more text than Undo keeps (0: it is not)
 	readOnly    []string // its read-only files, by absolute path
+	here        bool     // the user just asked for it, in the one file
 }
 
 func (e errAskFirst) readOnlyNames() string {
@@ -370,7 +350,7 @@ func (e errAskFirst) dialog(name string) flatte.AlertDialog {
 	if n == 1 {
 		out.Title, out.Message = e.readOnlyNames()+" is read-only. Change it anyway?", name+" changes it."
 	}
-	if name == "" { // the user just asked for it, in this file
+	if e.here {
 		out.Message = ""
 	}
 	return out
@@ -542,7 +522,7 @@ type changeWrite struct {
 // take its journal for one cut short.
 const changesLock = "change.lock"
 
-// together is editOnDisk for a change across files: while it runs, a
+// together writes a change across files: while it runs, a
 // journal in the project's history folder says what is being written, so
 // the next start can tell of a change cut short (recoverChanges). The texts
 // before and after are kept too, so the history names the change they came
@@ -617,14 +597,17 @@ func (w changeWrite) told(written []diskWritten) {
 			d.hunks = lineHunks(diff.Lines(d.before.LinesRange(nil, 0, d.before.Lines()), d.text.LinesRange(nil, 0, d.text.Lines())))
 		}
 	}
-	if w.keep == nil || len(written) == 0 {
-		return
+	var texts []localhist.Text
+	for _, d := range written {
+		if d.keep != nil {
+			d.keep(d)
+			continue
+		}
+		texts = append(texts, localhist.Text{Path: d.disk, Content: []byte(d.text.FileString()), At: d.at})
 	}
-	texts := make([]localhist.Text, len(written))
-	for i, d := range written {
-		texts[i] = localhist.Text{Path: d.disk, Content: []byte(d.text.FileString()), At: d.at}
+	if w.keep != nil && len(texts) > 0 {
+		w.keep(texts)
 	}
-	w.keep(texts)
 }
 
 // askFirst is what of staged the user has not agreed to.
