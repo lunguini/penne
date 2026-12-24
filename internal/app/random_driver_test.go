@@ -33,6 +33,7 @@ const (
 	defaultAppRandomSeed  int64 = 20261224
 	defaultAppRandomSteps       = 96
 	maxAppRandomSteps           = 1_000_000
+	maxAppRandomTerminals       = 4
 )
 
 type appRandomKind uint8
@@ -190,9 +191,19 @@ func runRandomApp(tb testing.TB, seed int64, actions []appRandomAction, steps in
 	}
 
 	d := flatest.StartWith(App(s), flatest.Options{Width: 80, Height: 24, Graphical: true})
-	defer d.Close()
+	defer func() {
+		d.Close()
+		closed := make(map[*term.Screen]bool)
+		for _, tm := range s.terms.list {
+			if tm != nil && tm.screen != nil && !closed[tm.screen] {
+				closed[tm.screen] = true
+				tm.screen.Close()
+			}
+		}
+	}()
 	width, height := 80, 24
 	var lastFrame flatte.Frame
+	var lastPanes string
 	check := func(where string) error {
 		if len(caught) > 0 {
 			return fmt.Errorf("caught app panic after %s: %s", where, caught[0])
@@ -200,7 +211,12 @@ func runRandomApp(tb testing.TB, seed int64, actions []appRandomAction, steps in
 		if len(saveViolations) > 0 {
 			return fmt.Errorf("save was requested for unchanged file %q after %s", saveViolations[0], where)
 		}
-		return appRandomInvariants(s, lastFrame, width, height, where)
+		currentPanes := appRandomPaneState(s)
+		if err := appRandomInvariants(s, lastFrame, width, height, where); err != nil {
+			return fmt.Errorf("%w; panes before: %s; after: %s", err, lastPanes, currentPanes)
+		}
+		lastPanes = currentPanes
+		return nil
 	}
 	send := func(ev flatte.Event, where string) error {
 		beforePath, beforeText, hadBefore := appRandomCurrentText(s)
@@ -639,6 +655,9 @@ func appRandomPrelude(seed int64, d *flatest.Driver[State], s *State) []appRando
 			flatte.FocusEvent{Focused: false}, flatte.FocusEvent{Focused: true},
 			flatte.PasteEvent{Text: "paste 🐈\nλ"},
 		}},
+		{kind: appRandomEvents, events: []flatte.Event{flatte.KeyEvent{Key: flatte.KeyCharacter, Rune: 'j', Mod: flatte.ModSuper}}},
+		{kind: appRandomEvents, events: []flatte.Event{flatte.KeyEvent{Key: flatte.KeyCharacter, Rune: '4', Mod: flatte.ModAlt}}},
+		{kind: appRandomEvents, events: []flatte.Event{flatte.KeyEvent{Key: flatte.KeyCharacter, Rune: 'w', Mod: flatte.ModSuper}}},
 	}
 	if diskPath != "" {
 		actions = append(actions, appRandomAction{kind: appRandomDiskChange, path: diskPath, text: "external disk edit from fixed prelude λ\n"})
@@ -680,6 +699,9 @@ func nextAppRandomAction(r *rand.Rand, d *flatest.Driver[State], root string, se
 		bindings := make([]keyBinding, 0)
 		for _, c := range commands {
 			if c.id != mQuit {
+				if len(s.terms.list) >= maxAppRandomTerminals && (c.id == mNewTab || c.id == mTerminalFocus) {
+					continue
+				}
 				bindings = append(bindings, s.bindings(c.id)...)
 			}
 		}
@@ -702,7 +724,7 @@ func nextAppRandomAction(r *rand.Rand, d *flatest.Driver[State], root string, se
 	case n < 72:
 		choices := make([]string, 0, len(commands)-1)
 		for _, c := range commands {
-			if c.id != mQuit {
+			if c.id != mQuit && !(len(s.terms.list) >= maxAppRandomTerminals && (c.id == mNewTab || c.id == mTerminalFocus)) {
 				choices = append(choices, c.id)
 			}
 		}
@@ -846,8 +868,16 @@ func appRandomInvariants(s *State, frame flatte.Frame, width, height int, where 
 			if p.shown != -1 {
 				return fmt.Errorf("pane %d has active tab index %d with no tabs after %s", paneIndex, p.shown, where)
 			}
-		} else if p.shown < 0 || p.shown >= len(p.tabs) {
-			return fmt.Errorf("pane %d active tab index %d of %d after %s", paneIndex, p.shown, len(p.tabs), where)
+		} else if (p.shown < 0 || p.shown >= len(p.tabs)) && !appRandomHiddenTerminalPane(s, paneIndex, p) {
+			tabs := make([]string, len(p.tabs))
+			for i, tab := range p.tabs {
+				if tab.terminal != nil {
+					tabs[i] = "terminal"
+				} else {
+					tabs[i] = tab.path
+				}
+			}
+			return fmt.Errorf("pane %d active tab index %d of %d after %s (tabs %q, active pane %d, focus %d, terminals open %t)", paneIndex, p.shown, len(p.tabs), where, tabs, s.pane, s.focused(), s.terms.open)
 		}
 		for _, tab := range p.tabs {
 			if tab.terminal != nil || tab.path == "" || isPage(tab.path) {
@@ -865,14 +895,14 @@ func appRandomInvariants(s *State, frame flatte.Frame, width, height int, where 
 				return err
 			}
 			if tab.pos != nil {
-				if err := appRandomCheckScroll(tab.path, *tab.pos, f.doc.Text(), where); err != nil {
+				if err := appRandomCheckScroll(tab.path, *tab.pos, f.doc.Text(), fmt.Sprintf("%s pane %d saved tab", where, paneIndex)); err != nil {
 					return err
 				}
 			}
 		}
 		if p.posOf != "" {
 			if f := s.files[p.posOf]; f != nil && f.ready() {
-				if err := appRandomCheckScroll(p.posOf, p.viewPos, f.doc.Text(), where); err != nil {
+				if err := appRandomCheckScroll(p.posOf, p.viewPos, f.doc.Text(), fmt.Sprintf("%s pane %d active view", where, paneIndex)); err != nil {
 					return err
 				}
 			}
@@ -898,6 +928,29 @@ func appRandomInvariants(s *State, frame flatte.Frame, width, height int, where 
 		return fmt.Errorf("internal invariant error notice %q after %s", s.notice, where)
 	}
 	return nil
+}
+
+func appRandomHiddenTerminalPane(s *State, index int, p *paneState) bool {
+	if index == s.pane || s.terms.open || p.shown != -1 || p.hidden == nil || !p.terminalOnly() {
+		return false
+	}
+	return slices.ContainsFunc(p.tabs, func(tab paneTab) bool { return tab.terminal == p.hidden })
+}
+
+func appRandomPaneState(s *State) string {
+	var panes []string
+	for i, p := range s.panes {
+		tabs := make([]string, len(p.tabs))
+		for j, tab := range p.tabs {
+			if tab.terminal != nil {
+				tabs[j] = fmt.Sprintf("term:%d", tab.terminal.id)
+			} else {
+				tabs[j] = tab.path
+			}
+		}
+		panes = append(panes, fmt.Sprintf("%d=%d:%q pos=%s %+v hidden=%t", i, p.shown, tabs, p.posOf, p.viewPos, p.hidden != nil))
+	}
+	return fmt.Sprintf("active=%d focus=%d terms=%t [%s]", s.pane, s.focused(), s.terms.open, strings.Join(panes, " "))
 }
 
 func appRandomCheckView(path string, v *editor.View, text buffer.Text, where string) error {
