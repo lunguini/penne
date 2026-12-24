@@ -391,3 +391,17 @@ func TestSessionInZmxWithoutZmx(t *testing.T) {
 		}
 	}
 }
+
+// In a sentence a session is called as in its row, on one line, else by its
+// agent.
+func TestQuoteTitle(t *testing.T) {
+	t.Parallel()
+	if got := quoteTitle(&agent.Session{}); got != "Claude Code" {
+		t.Errorf("no title: %q", got)
+	}
+	for title, want := range map[string]string{"": "“x”", "Fix\nit": "“Fix it”", strings.Repeat("a", 80): "“" + strings.Repeat("a", 59) + "…”"} {
+		if got := quoteTitle(&agent.Session{Name: title, Cwd: "/x"}); got != want {
+			t.Errorf("%q: %q, want %q", title, got, want)
+		}
+	}
+}

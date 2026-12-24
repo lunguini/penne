@@ -262,13 +262,13 @@ func (s *State) waitingAnswer(allow bool, fx flatte.Effects[State]) {
 		s.notice = "Not sent: the agent no longer waits for this answer"
 		return
 	}
-	title := sessionTitle(p.sess)
+	title := quoteTitle(p.sess)
 	if all := s.waitingOnUser(); len(all) > 0 {
 		s.showWaiting(all[0], fx)
 	} else {
 		s.closeWaiting()
 	}
-	s.notice = said + ": “" + title + "”"
+	s.notice = said + ": " + title
 }
 
 // waitingTerminal goes to the terminal of the session on show.

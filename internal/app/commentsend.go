@@ -345,7 +345,7 @@ func (s *State) sendComments(fx flatte.Effects[State]) {
 	s.agents.messages = slices.DeleteFunc(s.agents.messages, func(m restore.Message) bool { return m.ID == id })
 	s.send = sendSheet{}
 	s.commentsChanged(review)
-	s.notice = strconv.Itoa(n) + " " + pluralWord(n, "comment", "comments") + " in the prompt of “" + sessionTitle(sess) + "”: press Enter there"
+	s.notice = strconv.Itoa(n) + " " + pluralWord(n, "comment", "comments") + " in the prompt of " + quoteTitle(sess) + ": press Enter there"
 	if left := len(items) - n; left > 0 {
 		s.notice += "; " + strconv.Itoa(left) + " not in it " + pluralWord(left, "stays", "stay") + " unsent"
 	}

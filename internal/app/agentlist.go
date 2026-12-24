@@ -135,7 +135,7 @@ func (s *State) showSession(sess *agent.Session, fx flatte.Effects[State]) {
 			return
 		}
 	case sess.State == agent.Done:
-		s.notice = "“" + sessionTitle(sess) + "” has ended"
+		s.notice = quoteTitle(sess) + " has ended"
 		if resumable(sess.ID) {
 			s.notice += ": Resume (▶) continues it in a new terminal"
 		}
@@ -145,7 +145,7 @@ func (s *State) showSession(sess *agent.Session, fx flatte.Effects[State]) {
 			return
 		}
 	default:
-		s.notice = "“" + sessionTitle(sess) + "” runs in a terminal outside Penne; Penne shows its state here"
+		s.notice = quoteTitle(sess) + " runs in a terminal outside Penne; Penne shows its state here"
 		return
 	}
 	s.terms.open = true
@@ -489,7 +489,7 @@ func (s *State) agentRow(sess *agent.Session, g bool) layout.Node {
 }
 
 // sessionTitle is what sess is called in its row: its title, else its
-// folder's name.
+// folder's name. In a sentence it is quoteTitle.
 func sessionTitle(sess *agent.Session) string {
 	switch {
 	case sess.Title() != "":
