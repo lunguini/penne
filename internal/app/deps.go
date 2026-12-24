@@ -40,6 +40,7 @@ type deps struct {
 	killSession        func(zmxPath, name string) (bool, error) // ends a session nobody else is attached to
 	listBranches       func(context.Context, string) (vcs.BranchState, error)
 	listenAgents       func() (receiver, error)
+	listenCommands     func() (commandServer, error) // where the penne command reaches this Penne (nil: nowhere, as in tests)
 	listAgents         func(context.Context, string) ([]agent.Listed, error)
 	processParents     func(context.Context) map[int]int
 	placeOf            func(context.Context, string) (string, string, error)
@@ -104,6 +105,7 @@ func defaultDeps() deps {
 		killSession:        zmx.KillUnshared,
 		listBranches:       vcs.ListBranches,
 		listenAgents:       func() (receiver, error) { return agent.Listen() },
+		listenCommands:     listenCommands,
 		listAgents:         agent.List,
 		processParents:     agent.Parents,
 		placeOf:            vcs.Place,

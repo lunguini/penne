@@ -121,6 +121,7 @@ const (
 	mSelectOutput         = "term.selectOutput"
 	mCopyOutput           = "term.copyOutput"
 	mCloseTab             = "file.closeTab"
+	mFinishWaiting        = "file.finishWaiting" // a tab the penne command waits for (command.go)
 	mSplit                = "view.split"
 	mSplitDown            = "view.splitDown"
 	mSplitLeft            = "view.splitLeft"
@@ -229,6 +230,7 @@ var commands = []command{
 	{id: mKeyboardShortcuts, label: "Keyboard Shortcuts…"},
 	{id: mInstallExtension, label: "Install Extension from File…"},
 	{id: mCloseTab, label: "Close Tab", keys: []string{"cmd+w", "ctrl+w"}},
+	{id: mFinishWaiting, label: "Save and Finish", keys: []string{"cmd+enter", "ctrl+enter", "alt+w"}, scope: inEditor},
 	{id: mQuit, label: "Quit", keys: []string{"ctrl+q"}},
 
 	{id: mUndo, label: "Undo", keys: []string{"cmd+z", "ctrl+z"}},
@@ -862,7 +864,7 @@ func (s *State) shortcutIn(k flatte.KeyEvent, fx flatte.Effects[State], where sc
 		return true
 	}
 	id := s.lookup(k, where)
-	if id == "" {
+	if id == "" || id == mFinishWaiting && !s.waitedFor(s.currentFile().path) { // Enter's own elsewhere
 		return false
 	}
 	s.menu(id, fx)

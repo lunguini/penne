@@ -263,6 +263,51 @@ func SavePath(path, content string, was Version, target FileTarget) (Saved, erro
 	return savePath(path, content, was, target, nil)
 }
 
+// SaveInPlace is SavePath into the very file that is there, not a new one
+// renamed over it: for a program that keeps the file open, or looks for
+// the same one, while an editor it started saves it (crontab). A file that
+// is not there yet is made as SavePath makes it.
+func SaveInPlace(path, content string, was Version, target FileTarget) (Saved, error) {
+	abs, err := filepath.Abs(path)
+	if err != nil {
+		return Saved{}, err
+	}
+	resolved, err := resolvePath(abs)
+	if err != nil {
+		return Saved{}, err
+	}
+	fi, statErr := os.Lstat(resolved)
+	now, err := current(resolved, was, fi, statErr)
+	switch {
+	case err != nil:
+		return Saved{}, err
+	case now.Gone:
+		return SavePath(path, content, was, target)
+	case target.path != "" && target.path != resolved:
+		return Saved{Version: now}, ErrMoved
+	case was.Known() && !now.Same(was):
+		return Saved{Version: now}, ErrChangedOnDisk
+	}
+	f, err := os.OpenFile(resolved, os.O_WRONLY|os.O_TRUNC, 0)
+	if err != nil {
+		return Saved{}, err
+	}
+	_, err = f.WriteString(content)
+	if err == nil {
+		err = f.Sync()
+	}
+	if err == nil {
+		fi, err = f.Stat()
+	}
+	if cerr := f.Close(); err == nil {
+		err = cerr
+	}
+	if err != nil {
+		return Saved{}, err
+	}
+	return Saved{Version: Version{Mod: fi.ModTime(), Size: fi.Size(), Sum: sha256.Sum256([]byte(content)), info: fi}, Target: FileTarget{path: resolved}}, nil
+}
+
 // savePath is SavePath; written (nil: nothing) runs once the content is
 // written beside the file, before the last look at it (tests write the
 // file then).

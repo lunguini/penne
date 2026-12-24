@@ -111,7 +111,9 @@ func (s *State) openScanned(fx flatte.Effects[State]) {
 	paths := s.openOnScan
 	s.openOnScan = nil
 	for _, p := range paths {
-		s.reveal(p)
+		if !isPage(p) {
+			s.reveal(p)
+		}
 		s.openTab(p, true, fx)
 	}
 }
@@ -279,6 +281,7 @@ func (s *State) requestSwitchTo(t switchTarget, fx flatte.Effects[State]) {
 // light editor) hands the terminals it opened to its first workspace
 // instead, and starts the services a workspace has.
 func (s *State) switchTo(t switchTarget, fx flatte.Effects[State]) {
+	s.endWaits(fx) // its tabs go
 	root, open := t.root, t.open
 	for key := range s.diffs {
 		s.cancelDiffWork(key, fx)

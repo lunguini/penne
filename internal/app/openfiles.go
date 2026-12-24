@@ -65,6 +65,7 @@ type openLook struct {
 	dir     bool
 	shared  *restore.Shared // a workspace file's, its first folder checked
 	project string          // a file's project (projectOf)
+	absent  bool            // there is no such file (lookAsked)
 }
 
 // lookOpen reads what opening p needs; its error says so for the notice
@@ -149,7 +150,9 @@ func (s *State) openWhenScanned(name string, fx flatte.Effects[State]) {
 		s.openOnScan = append(s.openOnScan, name)
 		return
 	}
-	s.reveal(name)
+	if !isPage(name) {
+		s.reveal(name)
+	}
 	s.openTab(name, true, fx)
 }
 

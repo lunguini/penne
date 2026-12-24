@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"errors"
+	"io/fs"
 	"math"
 	"slices"
 	"strconv"
@@ -181,12 +182,17 @@ func (s *State) loadFile(path string, fx flatte.Effects[State]) {
 					return // a rename or delete is taking this path elsewhere
 				}
 			}
+			if errors.Is(err, fs.ErrNotExist) && s.command.fresh[path] {
+				l, err = freshFile(lang), nil
+				delete(s.command.fresh, path)
+			}
 			f := l.openFile(path, err, s.tabStops())
 			if now := s.files[path]; now != nil && now.ready() && now.doc.Dirty() {
 				f, err = now, nil // restored meanwhile, unsaved edits and all
 			} else if err != nil {
 				s.fileFailed(path) // retry on the next open
 				delete(s.jumps, path)
+				s.settleWaits(fx)
 			}
 			restoredView := false
 			if err == nil {
@@ -495,6 +501,9 @@ func (s *State) writeFile(f *openFile, typing bool, fx flatte.Effects[State]) {
 	path, version, root := f.path, f.doc.Version(), s.root
 	text, newFinal, was, target := f.doc.Text(), f.newFinal, f.ver, f.target
 	savePath, store := s.deps.savePath, s.localStore()
+	if s.waitedFor(path) {
+		savePath = workspace.SaveInPlace // its caller may look for the same file
+	}
 	flatte.Go(fx, "file.save",
 		func(context.Context) (workspace.Saved, error) {
 			content := fileContent(text, newFinal)

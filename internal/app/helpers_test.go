@@ -77,6 +77,7 @@ func applyTestDeps(t testing.TB, s *State, options ...testOption) {
 	ch := make(chan agent.Event)
 	close(ch)
 	s.deps.listenAgents = func() (receiver, error) { return fakeReceiver{ch}, nil }
+	s.deps.listenCommands = nil // no socket unless a test brings one
 	s.deps.listAgents = func(context.Context, string) ([]agent.Listed, error) {
 		return nil, errors.New("off in tests")
 	}

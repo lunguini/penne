@@ -178,8 +178,8 @@ func checkRevision(ctx context.Context, file, rev string) error {
 	} else if from, _, pair := revPair(rev); pair {
 		rev, name = from, from
 	}
-	switch {
-	case rev == "HEAD", rev == indexRev, rev == diskRev, strings.HasPrefix(rev, localRevPrefix):
+	switch _, _, files := filesOf(rev); {
+	case files, rev == "HEAD", rev == indexRev, rev == diskRev, strings.HasPrefix(rev, localRevPrefix):
 		return nil // no commits yet, or not git's to know
 	case ctx.Err() != nil || vcs.HasRevision(ctx, file, rev):
 		return ctx.Err()

@@ -6,6 +6,7 @@ import (
 	"image/color"
 	"io/fs"
 	"math"
+	"os"
 	"slices"
 	"strconv"
 	"strings"
@@ -273,6 +274,7 @@ func (s *State) baseReader(path, rev string) func(context.Context) (diffSide, er
 		var base vcs.Base
 		var err error
 		from, _, pair := revPair(rev)
+		left, _, twoFiles := filesOf(rev)
 		switch {
 		case session && sess != nil && !toolChanged(root, path, files):
 			return moreBase(ctx, store, root, path, id, fallback, firstTool)
@@ -280,6 +282,10 @@ func (s *State) baseReader(path, rev string) func(context.Context) (diffSide, er
 			return sessionBase(ctx, store, root, path, id, fallback, firstTool)
 		case rev == diskRev:
 			base, err = diskBase(root, path)
+		case twoFiles && left == os.DevNull: // git's name for no file
+			base = vcs.Base{New: true, Rev: rev}
+		case twoFiles:
+			base, err = diskBase(root, left)
 		case strings.HasPrefix(rev, localRevPrefix):
 			base, err = localBase(store, path, rev)
 		case pair:
@@ -315,7 +321,9 @@ func (s *State) loadDiff(path, rev string, fx flatte.Effects[State]) {
 				return l, err
 			}
 			l.diffSide, l.committed, l.origin = side, sessionCommitted(ctx, root, path, rev, side.base), originIn(ctx, root, path)
-			if _, to, pair := revPair(rev); pair { // the right side is a revision too: what is staged, a commit
+			if _, gone, ok := filesOf(rev); ok && gone {
+				l.disk = diffDisk{gone: true}
+			} else if _, to, pair := revPair(rev); pair { // the right side is a revision too: what is staged, a commit
 				l.disk, err = revSide(ctx, file, path, lang, to)
 			} else {
 				l.disk, err = readDiffDisk(root, path, lang)
@@ -534,7 +542,8 @@ func revSide(ctx context.Context, file, path, lang, rev string) (diffDisk, error
 // diffSourceOf is the buffer dv's right side comes from, and its version;
 // nil when it is the disk or a revision.
 func (s *State) diffSourceOf(dv *diffView) (*openFile, uint64) {
-	if _, _, pair := revPair(dv.rev); pair {
+	_, _, pair := revPair(dv.rev)
+	if _, gone, _ := filesOf(dv.rev); pair || gone {
 		return nil, 0
 	}
 	return s.diffSource(dv)

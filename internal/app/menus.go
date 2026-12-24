@@ -579,6 +579,8 @@ func (s *State) menu(id string, fx flatte.Effects[State]) {
 		} else {
 			s.requestCloseTab(s.tabIndex(s.currentFile().path), fx)
 		}
+	case mFinishWaiting:
+		s.finishWaiting(fx)
 	case mSettings:
 		s.openSettings(fx)
 	case mKeyboardShortcuts:

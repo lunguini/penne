@@ -106,7 +106,10 @@ func (s *State) diffBarLabel(dv *diffView, p *theme.Palette) layout.Node {
 		base = "Branch start " + shortRev(rev)
 	}
 	what := base + " ↔ Working copy"
+	left, _, twoFiles := filesOf(dv.rev)
 	switch {
+	case twoFiles:
+		what = filesLabel(left, onDisk(s.rootAbs(), dv.path), dv.base.New, dv.gone)
 	case dv.rev == indexRev && dv.base.New:
 		what = "New file (not staged)"
 	case dv.rev == indexRev && dv.gone:

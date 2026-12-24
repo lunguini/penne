@@ -236,6 +236,9 @@ func (v paneView) editorPane(g bool, p *theme.Palette) layout.Node {
 		if v.findShown() {
 			kids = append(kids, s.findBarNode(g), hrule(g))
 		}
+		if s.waitedFor(f.path) {
+			kids = append(kids, v.waitBar(g), hrule(g))
+		}
 		if disk := v.diskFile(); disk != nil {
 			kids = append(kids, v.diskBar(disk, g), hrule(g))
 		}

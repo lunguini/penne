@@ -17,6 +17,7 @@ import (
 	"github.com/lunguini/flatte/window"
 
 	"github.com/lunguini/penne/internal/app"
+	"github.com/lunguini/penne/internal/remote"
 	"github.com/lunguini/penne/internal/restore"
 )
 
@@ -40,12 +41,24 @@ func main() {
 	lsp := flag.Bool("lsp", false, "with -snapshot and -open: wait for the language server's diagnostics and semantic tokens first")
 	quickFixes := flag.Bool("quick-fixes", false, "with -snapshot, -open and -lsp: show the quick fixes at the caret")
 	problems := flag.Bool("problems", false, "with -snapshot, -open and -lsp: show the caret line's problems")
-	flag.Usage = func() {
-		fmt.Fprintln(flag.CommandLine.Output(), "usage: penne [flags] [project-dir | file]\n\nA file opens on its own, in the light editor (Open Folder as Project makes it a workspace).")
-		flag.PrintDefaults()
-	}
+	var asked asked
+	flag.BoolVar(&asked.wait, "wait", false, "return once the files are closed")
+	flag.BoolVar(&asked.diff, "diff", false, "compare two files")
+	flag.BoolVar(&asked.merge, "merge", false, "resolve a merge: local remote base merged")
+	flag.BoolVar(&asked.another, "new", false, "start another Penne, though one is running")
+	await := flag.Bool(awaitFlag, false, "start with an empty window, for a request about to come")
+	flag.Usage = func() { fmt.Fprint(flag.CommandLine.Output(), usage) }
 	args, psn := withoutPSN(os.Args[1:])
-	_ = flag.CommandLine.Parse(args) // ExitOnError: exits on a bad flag
+	for _, a := range args { // asked for, it is no error: on stdout
+		if a == "-h" || a == "-help" || a == "--help" {
+			fmt.Print(usage)
+			return
+		} else if a == "--" {
+			break
+		}
+	}
+	asked.args = parseArgs(flag.CommandLine, args)
+	flag.Visit(func(f *flag.Flag) { asked.tui = asked.tui || f.Name == "tui" && *tui })
 	if *showVersion {
 		fmt.Println("penne", version)
 		return
@@ -54,11 +67,33 @@ func main() {
 		fmt.Fprintln(os.Stderr, "penne: crash logging unavailable:", err)
 	}
 	root, noFolder := ".", false
-	var last restore.Info // the workspace a launch from the app reopens
-	if flag.NArg() > 0 {
-		root = flag.Arg(0)
-	} else if *snapshot == "" && appLaunch(currentLaunch(flag.NArg(), psn)) {
+	var last restore.Info  // the workspace a launch from the app reopens
+	var first *remote.Call // what a Penne started for the command line opens
+	switch {
+	case *await:
+		root = homeOrTemp()
+	case *snapshot != "":
+		if len(asked.args) > 0 {
+			root = asked.args[0]
+		}
+	case asked.plain() && len(asked.args) == 0 && appLaunch(currentLaunch(0, psn)):
 		root, last, noFolder = prepareAppLaunch()
+	default:
+		call, code := command(asked, *tui)
+		if call == nil {
+			os.Exit(code)
+		}
+		first = call
+		if p, ok := asked.lone(first); ok { // one path, there: as ever
+			root, first = p, nil
+		}
+	}
+	if *await || first != nil {
+		if err := runAsked(root, first, *tui); err != nil {
+			fmt.Fprintln(os.Stderr, "penne:", err)
+			os.Exit(1)
+		}
+		return
 	}
 	if err := run(root, last, noFolder, *tui, *snapshot, *open, *dark, *source, *softWrap, *caretLine, *lsp, *quickFixes, *problems, *outline, *width, *launcherQuery, *tabDrag, *folds); err != nil {
 		fmt.Fprintln(os.Stderr, "penne:", err)
@@ -128,12 +163,7 @@ func run(root string, last restore.Info, noFolder, tui bool, snapshot, open stri
 		}
 		return writeSnapshot(snapshot, app.App(s), opts)
 	}
-	runOpts := []flatte.Option{flatte.WithoutDefaultQuit(), flatte.WithQuitRequests(), flatte.WithMouse(flatte.MouseModeAllMotion), flatte.WithPreciseScrolling(), flatte.WithReportFocus()}
-	if !tui {
-		// A native window on macOS (a canvas in a browser); other platforms
-		// fall back to the terminal.
-		runOpts = append(runOpts, opts)
-	}
+	runOpts := runOptions(tui)
 	s := app.NewAt(abs)
 	switch {
 	case noFolder:
@@ -150,6 +180,16 @@ func run(root string, last restore.Info, noFolder, tui bool, snapshot, open stri
 		sh.RestoreOpen() // a launch from the app reopens every workspace left open
 	}
 	return flatte.Run(context.Background(), app.ShellApp(sh), runOpts...)
+}
+
+func runOptions(tui bool) []flatte.Option {
+	opts := []flatte.Option{flatte.WithoutDefaultQuit(), flatte.WithQuitRequests(), flatte.WithMouse(flatte.MouseModeAllMotion), flatte.WithPreciseScrolling(), flatte.WithReportFocus()}
+	if !tui {
+		// A native window on macOS (a canvas in a browser); other platforms
+		// fall back to the terminal.
+		opts = append(opts, app.WindowOptions())
+	}
+	return opts
 }
 
 // lspSnapshotWait bounds how long -lsp waits for the language server (a
