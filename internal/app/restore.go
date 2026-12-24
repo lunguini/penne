@@ -185,6 +185,7 @@ func (s *State) applyState(w restore.Workspace, terms bool, fx flatte.Effects[St
 	s.space.name, s.space.file = w.Name, w.File
 	s.applySizes(w)
 	s.toolRails = s.railsIn(w.Rails, w.Sides)
+	s.logIn(w.Log)
 	s.setTool(toolFiles, !w.HideTree)
 	s.setTool(toolAgents, !w.HideSessions)
 	s.setTool(toolOutline, w.OutlineOpen)

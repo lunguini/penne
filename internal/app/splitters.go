@@ -12,6 +12,7 @@ const (
 	idSplitTree     = "split.tree"     // files | editor
 	idSplitSessions = "split.sessions" // editor | agents
 	idSplitSettings = "split.settings" // the settings groups | the page
+	idSplitLogTree  = "split.logtree"  // the Git Log's branches | its commits
 )
 
 // split is a pane border being dragged.
@@ -25,6 +26,7 @@ const (
 	splitStackR
 	splitSettings
 	splitBottom
+	splitLogTree
 )
 
 // sizes are pane sizes the user dragged to, and the drag in progress. A
@@ -49,6 +51,7 @@ type paneSizes struct {
 	treeW, sessionsW, termRows int
 	stackL, stackR             int // a side's lower pane, in rows, when two stack
 	settingsW                  int // the settings page's group list
+	logTreeW                   int // the Git Log's branches
 }
 
 // inWindow notes the frame is laid out in a window, from then on showing
@@ -98,6 +101,8 @@ func splitFor(target string) split {
 		return splitSettings
 	case idSplitBottom:
 		return splitBottom
+	case idSplitLogTree:
+		return splitLogTree
 	}
 	return splitNone
 }
@@ -125,6 +130,8 @@ func (s *State) startSplit(m flatte.MouseEvent) bool {
 			z.settingsW = 0
 		case splitBottom:
 			z.termRows = 0
+		case splitLogTree:
+			z.logTreeW = 0
 		}
 		return true
 	}
@@ -140,6 +147,8 @@ func (s *State) startSplit(m flatte.MouseEvent) bool {
 		d.start = s.rects[idSettingsGroups].W
 	case splitBottom:
 		d.start = s.termRows(s.frameH)
+	case splitLogTree:
+		d.start = s.rects[idLogTree].W
 	}
 	d.hold.press(m, moveDragThreshold)
 	return true
@@ -180,16 +189,19 @@ func (s *State) dragSplit(m flatte.MouseEvent) {
 	case splitBottom:
 		z.termRows = max(d.start-dy, minTermRows)
 		z.termRows = s.termRows(h)
+	case splitLogTree: // the commits keep their room, or the tree would give way to it
+		z.logTreeW = clamp(d.start+dx, minLogTreeW, max(min(d.start+s.rects[idLogView].W-minLogCommits, maxLogTreeW), minLogTreeW))
 	}
 }
 
-// settingsSplit is the border between the settings groups and the page:
-// a splitter, drawn as the hairline it replaces.
-func settingsSplit(g bool) layout.Node {
+// hairSplit is a border inside a pane (the settings groups and the page,
+// the Git Log's branches and commits): a splitter, drawn as the hairline it
+// replaces.
+func hairSplit(id string, g bool) layout.Node {
 	if !g {
-		return rule{NodeBase: layout.NodeBase{ID: idSplitSettings, W: layout.Fixed(1), H: layout.Grow(1)}, glyph: "│"}
+		return rule{NodeBase: layout.NodeBase{ID: id, W: layout.Fixed(1), H: layout.Grow(1)}, glyph: "│"}
 	}
-	return layout.Row{NodeBase: layout.NodeBase{ID: idSplitSettings, W: layout.Points(paneGapPoints), H: layout.Grow(1), Box: layout.Box{Resize: layout.ResizeColumns}},
+	return layout.Row{NodeBase: layout.NodeBase{ID: id, W: layout.Points(paneGapPoints), H: layout.Grow(1), Box: layout.Box{Resize: layout.ResizeColumns}},
 		Align: layout.AlignStretch, Children: []layout.Node{layout.NewSpacer(), vrule(true), layout.NewSpacer()}}
 }
 
@@ -241,7 +253,11 @@ func (s *State) termRows(frameH int) int {
 	if s.sizes.termRows > 0 {
 		return clamp(s.sizes.termRows, minTermRows, max(frameH-minEditorRows-8, minTermRows))
 	}
-	return min(panelRows, max(frameH*2/5, 4)-1)
+	rows := panelRows
+	if s.gitLog.open && s.groupOf("log").bottom() { // under its header and filters, the commits and branches
+		rows = logPanelRows
+	}
+	return min(rows, max(frameH*2/5, 4)-1)
 }
 
 // vsplit is a draggable vertical border: in a window the gap between

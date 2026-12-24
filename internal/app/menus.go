@@ -665,6 +665,8 @@ func (s *State) menu(id string, fx flatte.Effects[State]) {
 		s.toggleProblems(fx)
 	case mGitLog:
 		toggleGitLog(s, fx)
+	case mGitOwnCommits:
+		s.showOwnCommits(refHead, fx)
 	case mRunLinters:
 		s.runLinters(fx)
 	case mToggleTerm:

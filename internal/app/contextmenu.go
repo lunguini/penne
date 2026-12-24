@@ -125,6 +125,8 @@ func ContextMenuAt(s *State, target string, press flatte.MouseEvent) []flatte.Me
 		return []flatte.MenuItem{s.commandItem(mNewAgent), menuSep, s.moveSideItem("agents")}
 	case target == idProblemsPane || target == idProblemsView || target == idProblemsContent || strings.HasPrefix(target, problemsRowPrefix):
 		return s.problemsMenu(target)
+	case strings.HasPrefix(target, logRefPrefix):
+		return s.logRefMenu(strings.TrimPrefix(target, logRefPrefix))
 	case strings.HasPrefix(target, logRowPrefix):
 		if n, ok := listRowOf(target, logRowPrefix); ok {
 			return s.logRowMenu(n)
@@ -550,7 +552,8 @@ func (s *State) act(id string, fx flatte.Effects[State]) bool {
 	}
 	s.notice = ""
 	switch act {
-	case actBranchCheckout, actBranchNew, actBranchMerge, actBranchRebase, actBranchCompare, actBranchRename, actBranchDelete:
+	case actBranchCheckout, actBranchNew, actBranchMerge, actBranchRebase, actBranchCompare, actBranchRename, actBranchDelete,
+		actBranchPull, actBranchPush, actBranchOwn, actWorktreeOpen:
 		s.branchContextAction(act, arg, fx)
 	case actLogCopy, actLogCheckout, actLogBranch, actLogTag, actLogCherryPick, actLogRevert, actLogReset, actLogCompare, actLogFileDiff, actLogFileLocal, actLogHistory:
 		s.logAction(act, arg, fx)

@@ -178,7 +178,7 @@ func (s *State) settingsDivider(compact, g bool) layout.Node {
 	if compact {
 		return vrule(g)
 	}
-	return settingsSplit(g)
+	return hairSplit(idSplitSettings, g)
 }
 
 // settingInlineW is the control column of an inline row (a shortcut's

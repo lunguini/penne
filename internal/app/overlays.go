@@ -28,6 +28,7 @@ const (
 	overlayHierarchy     // a call or type hierarchy (hierarchy.go)
 	overlayCommitHistory // the Commit pane's recent messages (commit.go)
 	overlaySwitcher      // the workspace switcher (workspaceswitch.go)
+	overlayLogBranch     // the actions of a branch in the Git Log's tree (logbranches.go)
 	overlayCrumbs        // a breadcrumb's sibling list (crumbs.go)
 )
 
@@ -219,6 +220,17 @@ func init() {
 			key:   every(func(s *State, k flatte.KeyEvent, _ flatte.Effects[State]) { s.commitHistoryKey(k) }),
 			mouse: func(s *State, m flatte.MouseEvent, _ flatte.Effects[State]) { s.commitHistoryMouse(m) },
 			view:  panel(func(s *State, w int, _ bool) layout.Node { return s.commitHistoryPanel(w) }),
+		},
+		{
+			kind:  overlayLogBranch,
+			open:  func(s *State) bool { return s.gitLog.tree.menu.anchor != "" },
+			close: func(s *State) { s.gitLog.tree.menu = branchMenu{} },
+			key:   every((*State).logMenuKey),
+			mouse: (*State).logMenuMouse,
+			view: panel(func(s *State, _ int, _ bool) layout.Node {
+				m := &s.gitLog.tree.menu
+				return branchActionsPopover(idLogMenu, m.anchor, logMenuPrefix, m.items, m.cursor)
+			}),
 		},
 		{
 			kind:  overlayCrumbs,

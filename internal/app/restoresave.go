@@ -66,7 +66,7 @@ func (s *State) snapshotDrafts() (restore.Workspace, drafts) {
 	}
 	w.Reviewed = s.keptReviews(w.Sessions)
 	s.snapshotProjects(&w)
-	w.Rails = s.railsOut()
+	w.Rails, w.Log = s.railsOut(), s.logOut()
 	if s.currentFile().path != "" && !isPage(s.currentFile().path) {
 		w.Path = s.currentFile().path
 	}
@@ -303,7 +303,7 @@ func (k stateWrite) write(checkpoint *restore.Checkpoint, ticket uint64) ([]byte
 }
 
 func sizesOut(z paneSizes) restore.Sizes {
-	return restore.Sizes{TreeW: restore.Cells(z.treeW), SessionsW: restore.Cells(z.sessionsW), StackL: restore.Cells(z.stackL), StackR: restore.Cells(z.stackR), SettingsW: restore.Cells(z.settingsW)}
+	return restore.Sizes{TreeW: restore.Cells(z.treeW), SessionsW: restore.Cells(z.sessionsW), StackL: restore.Cells(z.stackL), StackR: restore.Cells(z.stackR), SettingsW: restore.Cells(z.settingsW), LogTreeW: restore.Cells(z.logTreeW)}
 }
 
 func splitOut(b splitBox) restore.Split {

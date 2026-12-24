@@ -151,6 +151,7 @@ const (
 	mAnnotate             = "view.annotate"
 	mFileHistory          = "git.history"
 	mGitLog               = "git.log"
+	mGitOwnCommits        = "git.ownCommits"
 	mSelectionHistory     = "git.historySelection"
 	mResolve              = "git.resolve"
 	mStash                = "git.stash"
@@ -337,6 +338,7 @@ var commands = []command{
 	{id: mPull, label: "Pull"},
 	{id: mFetch, label: "Fetch"},
 	{id: mGitLog, label: "Git Log"},
+	{id: mGitOwnCommits, label: "Commits Not in Main Branch"},
 	{id: mFileHistory, label: "Show History"},
 	{id: mSelectionHistory, label: "Show History for Selection"},
 	{id: mLocalHistory, label: "Show Local History"},

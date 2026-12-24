@@ -707,6 +707,16 @@ func stateColor(st agent.State) layout.TextColor {
 	return layout.ColorSecondary
 }
 
+// stateLabel is what the legend calls st.
+func stateLabel(st agent.State) string {
+	for _, group := range stateLegend {
+		if slices.Contains(group.states, st) {
+			return group.label
+		}
+	}
+	return st.String()
+}
+
 // stateDot is a session's state as a dot in its color.
 func stateDot(st agent.State) layout.Node {
 	// The legend's glyph at the legend's size, so the two read as one.

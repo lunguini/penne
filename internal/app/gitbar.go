@@ -28,7 +28,7 @@ func (s *State) gitItems() []flatte.MenuItem {
 	items = append(items, s.gitFileItems()...)
 	log := item(mGitLog)
 	log.Checked = s.gitLog.open
-	return append(items, s.localHistoryItems(), flatte.MenuItem{Separator: true}, log, branches)
+	return append(items, s.localHistoryItems(), flatte.MenuItem{Separator: true}, log, item(mGitOwnCommits), branches)
 }
 
 // gitNews is what git is doing for Fetch, Pull and Push in the status bar,
