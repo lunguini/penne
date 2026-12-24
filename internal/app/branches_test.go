@@ -97,6 +97,23 @@ func TestBranchPickerFiltersAndChecksOut(t *testing.T) {
 	}
 }
 
+func TestBranchPickerEscapeClosesWhileWriteIsBusy(t *testing.T) {
+	t.Parallel()
+	d := launch(t, t.TempDir())
+	s := d.State()
+	busy := "Fetching…"
+	s.branches.open = true
+	s.branches.busy = &busy
+
+	d.Send(key(flatte.KeyEscape))
+	if s.activeOverlay() != overlayNone || s.branches.open {
+		t.Fatalf("Escape left the busy branch picker open: overlay=%v", s.activeOverlay())
+	}
+	if s.branches.busy == nil {
+		t.Fatal("Escape cancelled the background branch operation")
+	}
+}
+
 func TestBranchSwitchReloadsOpenCleanFile(t *testing.T) {
 	t.Parallel()
 	root := branchWorkspace(t)

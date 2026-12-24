@@ -32,7 +32,13 @@ var oneRow = []editor.Row{{}}
 
 // softWrap reports whether the code view wraps lines: the setting, once a
 // layout has given the view's width.
-func (s *State) softWrap() bool { return s.paneView(s.pane).softWrap() }
+func (s *State) softWrap() bool {
+	v := s.paneView(s.pane)
+	if (v.file == nil || !v.file.ready()) && s.currentFile().ready() {
+		v.file = s.currentFile()
+	}
+	return v.softWrap()
+}
 
 // wrapChanged keeps every view's place once soft wrap is turned on or off:
 // the same top line, and the cursor in view.
