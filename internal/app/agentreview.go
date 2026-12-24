@@ -512,10 +512,11 @@ func (s *State) keepRejected(dv *diffView, was, left string, fx flatte.Effects[S
 	if store == nil || id == "" {
 		return
 	}
+	at := now() // both at once, before the save that may follow (penneWrites)
 	flatte.Go(fx, "review.keep",
 		func(context.Context) (struct{}, error) {
-			keepEdit(store, now(), id, name, false, []byte(was), false)
-			keepEdit(store, now(), id, name, true, []byte(left), false)
+			keepEdit(store, at, id, name, false, []byte(was), false)
+			keepEdit(store, at, id, name, true, []byte(left), false)
 			return struct{}{}, nil
 		},
 		func(*State, struct{}, error) {})

@@ -149,7 +149,7 @@ func (s *State) runSteps(name string, steps []changeStep, fx flatte.Effects[Stat
 		done(s, nil)
 		return
 	}
-	savePath, store, root := s.deps.savePath, s.localStore(), s.root
+	savePath, store, root := s.penneWrites(s.deps.savePath), s.localStore(), s.root
 	keep := s.keepBefore("Before " + name)
 	flatte.Go(fx, "change.write", func(context.Context) ([]diskWritten, error) {
 		return writeTogether(name, root, disk, savePath, keep, store)

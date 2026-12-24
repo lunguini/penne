@@ -364,7 +364,7 @@ func (s *State) stagesMerge(mv *mergeView) bool {
 func (s *State) writeResolved(mv *mergeView, fx flatte.Effects[State]) {
 	lines := mv.result()
 	disk := onDisk(s.root, mv.path)
-	savePath, keep := s.deps.savePath, s.keepBefore("Before Resolve Conflicts")
+	savePath, keep := s.penneWrites(s.deps.savePath), s.keepBefore("Before Resolve Conflicts")
 	stale := false
 	write := func() error {
 		_, err := editOnDisk([]diskEdit{{

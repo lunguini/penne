@@ -28,7 +28,8 @@ import (
 //     which files already differed from the commit, and their hashes;
 //   - each file as it was right before the session's first tool call that
 //     changes it, which the hook receiver read before answering;
-//   - each file right before and after every later edit of the session's.
+//   - each file right before and after every later edit of the session's,
+//     and as Penne itself wrote it since (penneWrites).
 //
 // The second is what a review compares against, and Reject goes back to,
 // but only where the two agree. Where they do not, something else changed
@@ -59,6 +60,12 @@ const seenName = ":seen"
 // of a session.
 func beforeName(name string) string { return ":before:" + name }
 func afterName(name string) string  { return ":after:" + name }
+
+// penneName is no session's: the texts kept for it are those Penne wrote for
+// the user (a save, a refactoring, a replace), beside the sessions' own
+// (afterName). One written while an agent's call waits to be allowed is in
+// the file before the call's edit, and so in the text the edit leaves.
+const penneName = ":penne"
 
 // sessionRevPrefix starts a diff's revision that is a file before an agent
 // session: "session:<id>\x00<revision when that is not known>".
@@ -165,6 +172,34 @@ func keepEdit(store *localhist.Store, at time.Time, id, name string, after bool,
 		key = afterName(name)
 	}
 	_ = store.KeepBaseline(at, id, key, data, gone) // not kept: the text is not known to be the session's
+}
+
+// penneWrites is save (deps.savePath, say), which also keeps what it wrote as
+// the user's, in the history of each window that follows sessions. Every
+// write Penne makes for the user goes through it; Reject's own does not
+// (writeReviewed keeps it as the session's). It runs off the loop.
+func (s *State) penneWrites(save savePathFunc) savePathFunc {
+	type kept struct {
+		store *localhist.Store
+		root  string
+	}
+	var in []kept
+	for _, w := range s.shared().each() {
+		if store := w.s.localStore(); store != nil && len(w.s.agents.sessions) > 0 &&
+			!slices.ContainsFunc(in, func(k kept) bool { return k.store == store }) {
+			in = append(in, kept{store, w.s.root})
+		}
+	}
+	now := s.deps.now
+	return func(disk, content string, was workspace.Version, target workspace.FileTarget) (workspace.Saved, error) {
+		saved, err := save(disk, content, was, target)
+		if err == nil {
+			for _, k := range in {
+				keepEdit(k.store, now(), penneName, nameIn(k.root, disk), true, []byte(content), false)
+			}
+		}
+		return saved, err
+	}
 }
 
 // Why a review cannot tell a session's changes from the user's.
@@ -300,6 +335,8 @@ func sessionTexts(store *localhist.Store, name, id string, first localhist.Entry
 		}
 		switch {
 		case e.Time.Before(first.Time):
+		case e.Baseline == penneName: // the user's, unless it is a text known already
+			known = known && own[entryKey(e)]
 		case e.Baseline != id:
 			others = others || left
 			known = false

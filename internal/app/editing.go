@@ -506,9 +506,9 @@ func (s *State) writeFile(f *openFile, typing bool, fx flatte.Effects[State]) {
 	f.doc.Checkpoint()
 	path, version, root := f.path, f.doc.Version(), s.root
 	text, newFinal, was, target := f.doc.Text(), f.newFinal, f.ver, f.target
-	savePath, store := s.deps.savePath, s.localStore()
+	savePath, store := s.penneWrites(s.deps.savePath), s.localStore()
 	if s.waitedFor(path) {
-		savePath = workspace.SaveInPlace // its caller may look for the same file
+		savePath = s.penneWrites(workspace.SaveInPlace) // its caller may look for the same file
 	}
 	flatte.Go(fx, "file.save",
 		func(context.Context) (workspace.Saved, error) {
