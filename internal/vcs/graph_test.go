@@ -118,3 +118,21 @@ func TestTopoOrderPutsSkewedHistoryRight(t *testing.T) {
 		t.Error("an ordered list moved")
 	}
 }
+
+// Hundreds of branches open at once keep a row to maxLanes: a commit past
+// them sits on the last one.
+func TestGraphKeepsItsWidth(t *testing.T) {
+	var g Graph
+	for i := range 200 {
+		tip := string(rune('a'+i%26)) + strings.Repeat("x", i)
+		if r := g.Add(tip, []string{"root"}); len(r.Cells) > maxLanes || r.Node >= len(r.Cells) {
+			t.Fatalf("row %d: node %d of %d lanes", i, r.Node, len(r.Cells))
+		}
+	}
+	if r := g.Add("root", nil); r.Node != 0 || len(r.Cells) > maxLanes {
+		t.Fatalf("root: %+v", r)
+	}
+	if r := g.Add("next", nil); len(r.Cells) != 1 {
+		t.Fatalf("after them all: %+v", r)
+	}
+}

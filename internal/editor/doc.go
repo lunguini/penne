@@ -56,6 +56,7 @@ type docCore struct {
 	version    uint64
 	nextID     uint64 // version ids are never reused, so undo can restore one
 	saved      uint64
+	pending    *TextChange // since TakeChange
 }
 
 // Doc is an open document. The zero Doc is not ready; use New. View 0 is the
@@ -86,7 +87,8 @@ type history struct {
 	after       state
 	beforeViews map[int]selectionSnapshot
 	afterViews  map[int]selectionSnapshot
-	edits       []editTransform
+	edits       []editTransform // nil: known by its lines only (ReplaceTextBy)
+	hunks       Hunks
 }
 
 type selectionSnapshot struct {
@@ -121,19 +123,6 @@ type Edit struct {
 // Delta is how many lines the edit added (negative: removed); a line
 // after it moves by that many.
 func (e Edit) Delta() int { return e.Lines - (e.To - e.From + 1) }
-
-// Moved is where line of the old text is in the new one: the same before
-// the edit, Delta further after it; ok is false for a line it replaced
-// (each caller decides what of its data stays there).
-func (e Edit) Moved(line int) (at int, ok bool) {
-	switch {
-	case line < e.From:
-		return line, true
-	case line > e.To:
-		return line + e.Delta(), true
-	}
-	return 0, false
-}
 
 // UnshownView is the view ID kept for a document that no pane shows.
 const UnshownView = 0
@@ -267,18 +256,27 @@ func (d *docCore) MarkSaved(version uint64) { d.saved = version }
 func (d *docCore) Checkpoint() { d.group = groupNone }
 
 // ReplaceText replaces the whole text as one undoable edit.
-func (d *Doc) ReplaceText(t buffer.Text) {
+func (d *Doc) ReplaceText(t buffer.Text) { d.ReplaceTextBy(t, HunksBetween(d.text, t)) }
+
+// ReplaceTextBy is ReplaceText for a text that differs by hs (a diff of the
+// two): every view's selections and folds stay on their lines.
+func (d *Doc) ReplaceTextBy(t buffer.Text, hs Hunks) {
 	before := d.snapshot(UnshownView)
 	beforeViews := d.viewSnapshot()
 	d.redo = nil
 	d.group = groupNone
 	d.text = t
 	d.version, d.nextID = d.nextID, d.nextID+1
-	d.adjustViews(nil, -1)
+	for _, vs := range d.views {
+		vs.moveSels(hs)
+		vs.moveRanges(hs)
+	}
+	d.adjustViews(nil, -1) // within the new lines
 	d.undo = append(d.undo, history{
 		before: before, after: d.snapshot(UnshownView),
-		beforeViews: beforeViews, afterViews: d.viewSnapshot(),
+		beforeViews: beforeViews, afterViews: d.viewSnapshot(), hunks: hs,
 	})
+	d.changed(before.text, before.version, hs)
 }
 
 // Selection is the primary selection's range; ok is false when it is empty.
@@ -647,6 +645,8 @@ func (d *View) applyPlaced(cs []change, g group, keepSelections bool, place func
 	d.version, d.nextID = d.nextID, d.nextID+1
 	d.adjustViews(edits, d.viewID)
 	d.adjustFolds(edits, false)
+	hunks := hunksOf(edits, before.text, d.text)
+	d.changed(before.text, before.version, hunks)
 	if place != nil {
 		if sels := place(beforeViews[d.viewID].sels); len(sels) > 0 {
 			d.sels = sels
@@ -679,13 +679,14 @@ func (d *View) applyPlaced(cs []change, g group, keepSelections bool, place func
 	afterViews := d.viewSnapshot()
 	if pushed || len(d.undo) == 0 {
 		d.undo = append(d.undo, history{
-			before: before, after: after, beforeViews: beforeViews, afterViews: afterViews, edits: edits,
+			before: before, after: after, beforeViews: beforeViews, afterViews: afterViews, edits: edits, hunks: hunks,
 		})
 	} else {
 		last := &d.undo[len(d.undo)-1]
 		last.after = after
 		last.afterViews = afterViews
 		last.edits = append(last.edits, edits...)
+		last.hunks = last.hunks.Then(hunks)
 	}
 	return e
 }
@@ -751,7 +752,10 @@ func sameSelections(a, b selectionSnapshot) bool {
 	return true
 }
 
-func (d *docCore) restoreViews(target, expected map[int]selectionSnapshot, edits []editTransform, reverse bool) {
+// restoreViews gives the views still as expected target's selections, and
+// moves the others' through edits (undone when reverse), or by hunks for a
+// step known by its lines only.
+func (d *docCore) restoreViews(target, expected map[int]selectionSnapshot, edits []editTransform, reverse bool, hunks Hunks) {
 	for id, view := range d.views {
 		current := selectionSnapshot{sels: append([]Sel(nil), view.sels...), primary: view.primary}
 		if after, ok := expected[id]; ok && sameSelections(current, after) {
@@ -759,6 +763,9 @@ func (d *docCore) restoreViews(target, expected map[int]selectionSnapshot, edits
 				view.sels, view.primary = append([]Sel(nil), before.sels...), before.primary
 				continue
 			}
+		}
+		if edits == nil {
+			view.moveSels(hunks)
 		}
 		if reverse {
 			for i := len(edits) - 1; i >= 0; i-- {
@@ -1062,15 +1069,22 @@ func (d *View) applyHistory(undo bool) bool {
 
 	i := len(*from) - 1
 	h := (*from)[i]
-	before := h.before
+	before, hunks := h.before, h.hunks.Inverse()
 	beforeViews, afterViews := h.beforeViews, h.afterViews
 	if !undo {
-		before = h.after
+		before, hunks = h.after, h.hunks
 		beforeViews, afterViews = afterViews, beforeViews
 	}
+	d.changed(d.text, d.version, hunks)
 	d.text = before.text
-	d.restoreViews(beforeViews, afterViews, h.edits, undo)
-	d.adjustFolds(h.edits, undo)
+	d.restoreViews(beforeViews, afterViews, h.edits, undo, hunks)
+	if h.edits == nil {
+		for _, vs := range d.views {
+			vs.moveRanges(hunks)
+		}
+	} else {
+		d.adjustFolds(h.edits, undo)
+	}
 	d.restore(before)
 	*to = append(*to, h)
 	*from = (*from)[:i]
@@ -1401,4 +1415,32 @@ func EditBetween(a, b buffer.Text) (e Edit, ok bool) {
 		}
 	}
 	return Edit{From: from, To: aEnd - 1, Lines: bEnd - from}, true
+}
+
+// ForgetHistory leaves nothing to undo or redo; the text stays.
+func (d *Doc) ForgetHistory() {
+	if d.docCore != nil {
+		d.undo, d.redo, d.group = nil, nil, groupNone
+	}
+}
+
+// SeedHistory gives a document with nothing to undo (redo: to redo) the
+// step it would have, had a change made to its file while it was not open
+// been made in it: other is the text on the step's other side. The text,
+// its version and whether it is saved stay as they are; ok is false when
+// the document has steps of its own that way.
+func (d *Doc) SeedHistory(other buffer.Text, redo bool) bool {
+	if d.docCore == nil || !redo && len(d.undo) > 0 || redo && len(d.redo) > 0 {
+		return false
+	}
+	now := d.snapshot(UnshownView)
+	then := state{text: other, version: d.nextID, viewID: UnshownView}
+	d.nextID++
+	d.group = groupNone
+	if redo {
+		d.redo = append(d.redo, history{before: now, after: then})
+	} else {
+		d.undo = append(d.undo, history{before: then, after: now})
+	}
+	return true
 }

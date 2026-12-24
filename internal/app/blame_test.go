@@ -2,7 +2,6 @@ package app
 
 import (
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -12,21 +11,19 @@ import (
 	"github.com/lunguini/flatte/flatest"
 
 	"github.com/lunguini/penne/internal/buffer"
+	"github.com/lunguini/penne/internal/testgit"
 	"github.com/lunguini/penne/internal/vcs"
 )
 
 // blameRepo is a repository whose a.txt has its first line from "init"
-// (by t) and its second from a commit by Ada Lovelace.
+// (by Penne Test) and its second from a commit by Ada Lovelace.
 func blameRepo(t *testing.T) string {
 	t.Helper()
 	root := commitRepo(t, map[string]string{"a.txt": "one\ntwo\nthree\n", "b.txt": "b\n"}, nil)
 	if err := os.WriteFile(filepath.Join(root, "a.txt"), []byte("one\nTWO\nthree\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	cmd := exec.Command("git", "-C", root, "commit", "-qam", "Shout the second line\n\nIt was too quiet.", "--author=Ada Lovelace <ada@example.test>")
-	if out, err := cmd.CombinedOutput(); err != nil {
-		t.Fatalf("commit: %v %s", err, out)
-	}
+	testgit.Run(t, root, "commit", "-qam", "Shout the second line\n\nIt was too quiet.", "--author=Ada Lovelace <ada@example.test>")
 	return root
 }
 
@@ -47,7 +44,7 @@ func TestAnnotateGutter(t *testing.T) {
 	d.Resize(160, 40)
 	f := openBlamed(t, d)
 	text := frameText(d.Frame())
-	if !strings.Contains(text, "-09 Ada ") && !strings.Contains(text, " Ada ") || !strings.Contains(text, " t ") {
+	if !strings.Contains(text, "-09 Ada ") && !strings.Contains(text, " Ada ") || !strings.Contains(text, " Penne ") {
 		t.Fatalf("gutter:\n%s", text)
 	}
 	if c, ok := f.blame.commitAt(1); !ok || c.Summary != "Shout the second line" {
@@ -128,7 +125,7 @@ func TestCurrentLineBlame(t *testing.T) {
 		t.Fatalf("no hint on the caret's line:\n%s", text)
 	}
 	d.Send(key(flatte.KeyDown))
-	if text := frameText(d.Frame()); strings.Contains(text, "Ada Lovelace") || !strings.Contains(text, "three    t, ") {
+	if text := frameText(d.Frame()); strings.Contains(text, "Ada Lovelace") || !strings.Contains(text, "three    Penne Test, ") {
 		t.Fatalf("the hint did not follow the caret:\n%s", text)
 	}
 }
@@ -186,9 +183,7 @@ func blameSnapshot(t *testing.T) *State {
 		if err := os.WriteFile(filepath.Join(root, "parse.go"), []byte(text), 0o644); err != nil {
 			t.Fatal(err)
 		}
-		if out, err := exec.Command("git", "-C", root, "commit", "-qam", msg, "--author="+author).CombinedOutput(); err != nil {
-			t.Fatalf("commit: %v %s", err, out)
-		}
+		testgit.Run(t, root, "commit", "-qam", msg, "--author="+author)
 	}
 	src = strings.Replace(src, `errors.New("empty")`, `errors.New("parse: empty input")`, 1)
 	commit(src, "Say what input the parser could not read\n\nAn empty value now names the parser, so a log line says where it failed.", "Ada Lovelace <ada@example.test>")

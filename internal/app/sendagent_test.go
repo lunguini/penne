@@ -134,12 +134,49 @@ func TestSendWaitsForPermission(t *testing.T) {
 	s.agents.sessions["c1"].State = agent.NeedsPermission
 	s.focus.Select(int(PaneEditor))
 	d.Send(flatte.MenuEvent{ID: mSendToAgent})
-	if !strings.Contains(s.notice, "asking for permission") {
+	if !strings.Contains(s.notice, "asks for a permission") {
 		t.Fatalf("notice %q", s.notice)
 	}
 	q.Close()
 	if b, ok := q.Pop(); ok {
 		t.Fatalf("typed %q", b)
+	}
+}
+
+// Nor does one with a question or a plan open, which may read as working;
+// an empty prompt takes it.
+func TestSendWaitsForADialog(t *testing.T) {
+	t.Parallel()
+	d, _ := editing(t, "README.md")
+	_, q := agentInTerminal(t, d, "c1", agent.Claude)
+	s := d.State()
+	report := func(name string, kv ...string) {
+		s.agentReport(hookReport(name, "c1", "", 1, kv...), flatte.Effects[State]{})
+		s.focus.Select(int(PaneEditor))
+	}
+	report("PreToolUse", "tool_name", "AskUserQuestion")
+	if s.agents.sessions["c1"].State != agent.Working {
+		t.Fatal("the test is not of a question that reads as working")
+	}
+	d.Send(flatte.MenuEvent{ID: mSendToAgent})
+	if !strings.Contains(s.notice, "asks you a question") {
+		t.Fatalf("notice %q", s.notice)
+	}
+	s.send = sendSheet{to: "c1", madeTo: "c1"}
+	if status, can := s.sendStatus(); can || status != "It asks you a question, and typing now would answer that." {
+		t.Fatalf("%q, %v", status, can)
+	}
+	if !slices.Contains(s.sendStops(), idSendTerminal) {
+		t.Fatal("no way to the question")
+	}
+	report("PostToolUse", "tool_name", "AskUserQuestion")
+	s.agents.sessions["c1"].State = agent.NeedsInput
+	if status, can := s.sendStatus(); !can || status != "" {
+		t.Fatalf("an empty prompt: %q, %v", status, can)
+	}
+	d.Send(flatte.MenuEvent{ID: mSendToAgent})
+	if got := readQueue(q, " "); !strings.HasPrefix(got, "@") || !strings.HasSuffix(got, "README.md#L1 ") {
+		t.Fatalf("typed %q", got)
 	}
 }
 

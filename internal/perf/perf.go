@@ -45,17 +45,6 @@ func Median(ds []time.Duration) time.Duration {
 	return s[len(s)/2]
 }
 
-// MedianOf runs measure Rounds times and returns the median of what it
-// reports and every sample.
-func MedianOf(t testing.TB, measure func() time.Duration) (time.Duration, []time.Duration) {
-	t.Helper()
-	var all []time.Duration
-	for range Rounds() {
-		all = append(all, measure())
-	}
-	return Median(all), all
-}
-
 // MedianBytes is Median for sizes.
 func MedianBytes(bs []uint64) uint64 {
 	s := slices.Sorted(slices.Values(bs))

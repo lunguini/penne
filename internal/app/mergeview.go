@@ -19,6 +19,7 @@ import (
 
 	"github.com/lunguini/penne/internal/buffer"
 	"github.com/lunguini/penne/internal/merge"
+	"github.com/lunguini/penne/internal/syntax"
 	"github.com/lunguini/penne/internal/vcs"
 	"github.com/lunguini/penne/internal/workspace"
 )
@@ -76,6 +77,11 @@ type mergeView struct {
 	editing  bool
 	edit     flatui.Textarea
 	resolved bool
+	staged   bool // and the file staged
+	writing  bool // the result is being written
+
+	colors   *syntax.Colors // the file's highlighting, as read (colorizeMerge)
+	coloring bool           // a highlighting pass is running
 }
 
 func (s *State) shownMerge() *mergeView {
@@ -203,6 +209,8 @@ func (s *State) loadMerge(path string, fx flatte.Effects[State]) {
 	land := func(mv *mergeView, lines []string) {
 		mv.loading = false
 		mv.segs, mv.whole = merge.Parse(lines)
+		lang, _ := s.languageFor(path)
+		mv.colors = colorsFor(path, buffer.New(lines), lang)
 		if c := mv.conflicts(); len(c) > 0 {
 			mv.sel = c[0]
 		}
@@ -212,6 +220,7 @@ func (s *State) loadMerge(path string, fx flatte.Effects[State]) {
 	}
 	if f := s.files[path]; f.ready() && f.doc.Dirty() {
 		land(mv, f.doc.Text().LinesRange(nil, 0, f.doc.Lines()))
+		s.colorizeMerge(fx)
 		return
 	}
 	root := s.root
@@ -227,6 +236,98 @@ func (s *State) loadMerge(path string, fx flatte.Effects[State]) {
 			}
 			mv.ver, mv.target = f.Version, f.Target
 			land(mv, f.Lines)
+			s.colorizeMerge(fx)
+		})
+}
+
+// rowLine is the line of the file as read that merge row r shows first
+// (its common line, else one of its sides'): where its highlighting is
+// wanted. -1 for none.
+func (mv *mergeView) rowLine(r mergeRow) int {
+	sg := mv.segs[r.seg]
+	if !sg.Conflict {
+		if r.k < len(sg.Common) {
+			return sg.CommonLine(r.k)
+		}
+		return -1
+	}
+	if r.k < len(sg.Ours) {
+		return sg.OursLine(r.k)
+	}
+	if r.k < len(sg.Theirs) {
+		return sg.TheirsLine(r.k)
+	}
+	return mv.resultLine(r.seg, r.k)
+}
+
+// resultLine is the file's line the result column's k-th line of conflict
+// seg is, by what it shows (-1: a marker or a line typed by hand).
+func (mv *mergeView) resultLine(seg, k int) int {
+	sg := mv.segs[seg]
+	switch mv.choices[seg] {
+	case choiceOurs:
+		return sg.OursLine(k)
+	case choiceTheirs:
+		return sg.TheirsLine(k)
+	case choiceBoth:
+		if k < len(sg.Ours) {
+			return sg.OursLine(k)
+		}
+		return sg.TheirsLine(k - len(sg.Ours))
+	case choiceIgnore:
+		if !sg.HasBase || k >= len(sg.Base) {
+			return -1
+		}
+		return sg.BaseLine(k)
+	case choiceEdited:
+		return -1
+	}
+	return sg.MarkersLine(k) // open: as git wrote it
+}
+
+// spans is the highlighting of the file's line n (none for -1).
+func (mv *mergeView) spans(n int) []syntax.Span {
+	if mv.colors == nil || n < 0 {
+		return nil
+	}
+	return mv.colors.Line(n)
+}
+
+// colorizeMerge highlights the shown merge view's file chunk by chunk, as
+// colorizeDiff does a diff's sides: near the rows in view first.
+func (s *State) colorizeMerge(fx flatte.Effects[State]) {
+	mv := s.shownMerge()
+	if mv == nil || mv.loading || mv.err != nil || mv.coloring || mv.colors == nil {
+		return
+	}
+	rows := mv.mergeRows()
+	near := -1
+	for _, r := range rows[min(max(int(mv.pos), 0), len(rows)):] {
+		if near = mv.rowLine(r); near >= 0 {
+			break
+		}
+	}
+	if near < 0 {
+		return
+	}
+	mv.colors.Forget(near)
+	jobs := mv.colors.Want(near, passLines)
+	if len(jobs) == 0 {
+		return
+	}
+	mv.coloring = true
+	c, path, lang := mv.colors, mv.path, mv.colors.Language()
+	flatte.Go(fx, "merge.highlight",
+		func(context.Context) (map[uint64][][]syntax.Span, error) {
+			return syntax.RunJobsForLanguage(path, lang, jobs, nil), nil
+		},
+		func(s *State, res map[uint64][][]syntax.Span, _ error) {
+			if mv.colors != c {
+				return // loaded again meanwhile
+			}
+			mv.coloring = false
+			c.Apply(jobs, res)
+			s.colorizeMerge(fx)
 		})
 }
 
@@ -331,10 +432,14 @@ func (s *State) markResolved(mv *mergeView, fx flatte.Effects[State]) {
 		return
 	}
 	if n := mv.open(); n > 0 {
+		open, button := "Their conflict markers stay in the file. Mark it resolved anyway?", "Mark Resolved"
+		if s.waitedFor(mergePrefix + mv.path) {
+			open, button = "Their conflict markers stay in the file, and the command waiting is told it is not resolved. Write it anyway?", "Write"
+		}
 		flatte.Alert(fx, "merge.resolve-open", flatte.AlertDialog{
 			Title:   strconv.Itoa(n) + " " + pluralWord(n, "conflict is", "conflicts are") + " not resolved",
-			Message: "Their conflict markers stay in the file. Mark it resolved anyway?",
-			Buttons: []string{"Mark Resolved", "Cancel"},
+			Message: open,
+			Buttons: []string{button, "Cancel"},
 		}, func(s *State, button int, err error) {
 			if err == nil && button == 0 && s.merges[mv.path] == mv {
 				s.writeResolved(mv, fx)
@@ -345,43 +450,74 @@ func (s *State) markResolved(mv *mergeView, fx flatte.Effects[State]) {
 	s.writeResolved(mv, fx)
 }
 
+// stagesMerge reports whether resolving mv stages the file: not for a
+// command that waits for it (git mergetool stages it itself), nor with no
+// repository open.
+func (s *State) stagesMerge(mv *mergeView) bool {
+	return s.commitTop() != "" && !s.waitedFor(mergePrefix+mv.path)
+}
+
 // writeResolved writes the result to the file (a clean tab takes it from
 // the disk) and stages it. A file changed since its conflicts were read
 // keeps its newer text: it asks to read them again.
 func (s *State) writeResolved(mv *mergeView, fx flatte.Effects[State]) {
+	if mv.writing {
+		return
+	}
+	if s.stagesMerge(mv) && s.gitBusy() {
+		s.notice = "Wait for the git operation under way to finish."
+		return
+	}
 	lines := mv.result()
+	mv.writing = true
+	s.changeFile("Resolve Conflicts", diskEdit{
+		disk: s.diskPath(mv.path), expected: true, expectedVersion: mv.ver, expectedTarget: mv.target,
+		change: func(was buffer.Text) (buffer.Text, error) {
+			return buffer.NewFile(lines, was.CRLF(), was.Final(), mv.endings(was.AlternateEndings())), nil
+		},
+	}, fx, func(s *State, d *diskWritten, err error) {
+		mv.writing = false
+		switch open := s.merges[mv.path] == mv; {
+		case errors.Is(err, workspace.ErrChangedOnDisk), errors.Is(err, workspace.ErrMoved):
+			if open {
+				s.confirmReadMerge(mv, fx)
+			}
+		case err != nil:
+			s.notice = "Resolve was not done: " + err.Error()
+		default:
+			mv.ver, mv.target = d.saved.Version, d.saved.Target
+			s.stageResolved(mv, fx)
+		}
+	})
+}
+
+// stageResolved stages mv's file, now that it has the result, and ends the
+// merge view's work.
+func (s *State) stageResolved(mv *mergeView, fx flatte.Effects[State]) {
+	done := func(s *State, fx flatte.Effects[State]) {
+		mv.resolved = true
+		if f := s.files[mv.path]; f != nil {
+			s.checkDisk([]*openFile{f}, fx)
+		}
+		s.notice = "Resolved " + baseName(mv.path)
+		if tab := mergePrefix + mv.path; s.waitedFor(tab) {
+			s.closeTab(tab, fx) // which tells the command
+		}
+	}
+	if !s.stagesMerge(mv) {
+		done(s, fx)
+		return
+	}
 	disk := onDisk(s.root, mv.path)
-	savePath, keep := s.deps.savePath, s.keepBefore("Before Resolve Conflicts")
-	stale := false
 	s.commitRunAt(s.commitTop(), "Resolving "+baseName(mv.path)+"…", func(ctx context.Context, top string) error {
-		_, err := editOnDisk([]diskEdit{{
-			disk: disk, expected: true, expectedVersion: mv.ver, expectedTarget: mv.target,
-			change: func(was buffer.Text) (buffer.Text, error) {
-				return buffer.NewFile(lines, was.CRLF(), was.Final(), mv.endings(was.AlternateEndings())), nil
-			},
-		}}, savePath, keep)
-		if errors.Is(err, workspace.ErrChangedOnDisk) || errors.Is(err, workspace.ErrMoved) {
-			stale = true
-			return nil
-		}
-		if err != nil {
-			return err
-		}
 		rel, ok := within(realPath(top), realPath(disk))
 		if !ok {
 			return errors.New("the file is not in the repository")
 		}
 		return vcs.Stage(ctx, top, rel)
 	}, func(s *State, fx flatte.Effects[State]) {
-		if stale {
-			s.confirmReadMerge(mv, fx)
-			return
-		}
-		mv.resolved = true
-		if f := s.files[mv.path]; f != nil {
-			s.checkDisk([]*openFile{f}, fx)
-		}
-		s.notice = "Resolved " + baseName(mv.path)
+		mv.staged = true
+		done(s, fx)
 	}, fx)
 }
 
@@ -568,7 +704,10 @@ func (s *State) mergeBarAt(v paneView, mv *mergeView, g bool) layout.Node {
 	what := strconv.Itoa(open) + " " + pluralWord(open, "conflict", "conflicts") + " left"
 	switch {
 	case mv.resolved:
-		what = "Resolved and staged"
+		what = "Resolved"
+		if mv.staged {
+			what = "Resolved and staged"
+		}
 	case open == 0:
 		what = "All resolved: mark the file resolved"
 	}
@@ -583,7 +722,11 @@ func (s *State) mergeBarAt(v paneView, mv *mergeView, g bool) layout.Node {
 		)
 	}
 	if !mv.resolved {
-		resolved := layout.Button{NodeBase: layout.NodeBase{ID: v.id(idMergeResolved), PadLeft: 1, PadRight: 1, H: layout.Fixed(1), Tooltip: "Write the result and stage the file"}, Label: "Mark Resolved", Default: open == 0, Disabled: s.commit.busy != ""}
+		writes := "Write the result and stage the file"
+		if !s.stagesMerge(mv) {
+			writes = "Write the result"
+		}
+		resolved := layout.Button{NodeBase: layout.NodeBase{ID: v.id(idMergeResolved), PadLeft: 1, PadRight: 1, H: layout.Fixed(1), Tooltip: writes}, Label: "Mark Resolved", Default: open == 0, Disabled: s.commit.busy != ""}
 		if g {
 			resolved.H = layout.ControlSize()
 		}
@@ -623,12 +766,12 @@ func (s *State) mergeBodyAt(v paneView, mv *mergeView, p *theme.Palette) layout.
 	muted := lipgloss.NewStyle().Foreground(p.TextMuted)
 	// code is a line as the editor draws it (tabs to the editor's stops) on
 	// bg; a side not taken muted.
-	code := func(line string, bg color.Color, quiet bool) string {
+	code := func(line string, at int, bg color.Color, quiet bool) string {
 		st := codeStyle{line: bg, tabs: s.tabStops()}
 		if quiet {
 			st.base = &muted
 		}
-		return renderLine(line, nil, lineSel{}, st)
+		return renderLine(line, mv.spans(at), lineSel{}, st)
 	}
 	head := lipgloss.NewStyle().Foreground(p.TextSecondary).Bold(true)
 	first := mv.segs[mv.conflicts()[0]]
@@ -649,12 +792,12 @@ func (s *State) mergeBodyAt(v paneView, mv *mergeView, p *theme.Palette) layout.
 		sg := mv.segs[r.seg]
 		if !sg.Conflict {
 			line := sg.Common[r.k]
-			cell := func(cw int) string { return fitCells(" "+code(line, nil, false), nil, cw) }
+			cell := func(cw int) string { return fitCells(" "+code(line, sg.CommonLine(r.k), nil, false), nil, cw) }
 			out = append(out, cell(col)+" "+cell(col)+" "+cell(w-2*col-2))
 			continue
 		}
 		choice := mv.choices[r.seg]
-		side := func(lines []string, taken bool, cw int) string {
+		side := func(lines []string, at func(int) int, taken bool, cw int) string {
 			bg := open
 			switch {
 			case choice == choiceOpen:
@@ -663,14 +806,14 @@ func (s *State) mergeBodyAt(v paneView, mv *mergeView, p *theme.Palette) layout.
 			default:
 				bg = nil
 			}
-			text := ""
+			text, line := "", -1
 			if r.k < len(lines) {
-				text = lines[r.k]
+				text, line = lines[r.k], at(r.k)
 			}
 			if bg != nil && r.k >= len(lines) {
 				bg = dc.empty
 			}
-			return fitCells(s.mergeMark(mv, r, bg, p)+code(text, bg, bg == nil), bg, cw)
+			return fitCells(s.mergeMark(mv, r, bg, p)+code(text, line, bg, bg == nil), bg, cw)
 		}
 		resultBG := open
 		if choice != choiceOpen {
@@ -681,14 +824,14 @@ func (s *State) mergeBodyAt(v paneView, mv *mergeView, p *theme.Palette) layout.
 		if r.k < len(result) {
 			mid = result[r.k]
 		}
-		center := fitCells(s.mergeMark(mv, r, resultBG, p)+code(mid, resultBG, false), resultBG, col)
+		center := fitCells(s.mergeMark(mv, r, resultBG, p)+code(mid, mv.resultLine(r.seg, r.k), resultBG, false), resultBG, col)
 		if r.k >= len(result) {
 			center = fitCells(s.mergeMark(mv, r, dc.empty, p), dc.empty, col)
 		}
 		out = append(out,
-			side(sg.Ours, choice == choiceOurs || choice == choiceBoth, col)+" "+
+			side(sg.Ours, sg.OursLine, choice == choiceOurs || choice == choiceBoth, col)+" "+
 				center+" "+
-				side(sg.Theirs, choice == choiceTheirs || choice == choiceBoth, w-2*col-2))
+				side(sg.Theirs, sg.TheirsLine, choice == choiceTheirs || choice == choiceBoth, w-2*col-2))
 	}
 	return layout.Text{String: strings.Join(out, "\n"), OffsetY: frac}
 }

@@ -111,7 +111,9 @@ func (s *State) openScanned(fx flatte.Effects[State]) {
 	paths := s.openOnScan
 	s.openOnScan = nil
 	for _, p := range paths {
-		s.reveal(p)
+		if !isPage(p) {
+			s.reveal(p)
+		}
 		s.openTab(p, true, fx)
 	}
 }
@@ -225,7 +227,7 @@ func (s *State) requestSwitchTo(t switchTarget, fx flatte.Effects[State]) {
 		s.notice = "A file operation is in progress"
 		return
 	}
-	if s.savingFiles() {
+	if s.saveWait() != "" {
 		t.awaiting = true
 		s.switchAfterSave = &t
 		return
@@ -237,22 +239,34 @@ func (s *State) requestSwitchTo(t switchTarget, fx flatte.Effects[State]) {
 		}, nil, fx)
 		return
 	}
-	dirty := s.unsavedHere()
-	if kept := s.keepState(); len(dirty) == 0 || kept { // unsaved edits come back when it reopens
+	dirty, comments, why := s.leftBehind()
+	if len(dirty)+comments == 0 { // unsaved edits come back when it reopens
 		s.switchTo(t, fx)
 		return
 	}
 	if s.confirmingQuit {
 		return
 	}
-	s.confirmingQuit = true
 	name := filepath.Base(t.root)
 	if t.space.name != "" {
 		name = t.space.name
 	}
+	// A question was up: an auto-save begun meanwhile lands first.
+	leave := func(s *State) {
+		if s.saveWait() != "" {
+			s.requestSwitchTo(t, fx)
+			return
+		}
+		s.switchTo(t, fx)
+	}
+	if len(dirty) == 0 {
+		s.confirmLosing(comments, why, "opening "+name, "Open Anyway", func(s *State) { s.requestSwitchTo(t, fx) }, leave, func(*State) {}, fx)
+		return
+	}
+	s.confirmingQuit = true
 	flatte.Alert(fx, "switch.confirm", flatte.AlertDialog{
 		Title:   unsavedTitle(dirty, "opening "+name),
-		Message: "Your changes will be lost if you don't save them.",
+		Message: unsavedMessage(comments, why),
 		Buttons: []string{"Save All", "Don't Save", "Cancel"},
 	}, func(s *State, button int, err error) {
 		s.confirmingQuit = false
@@ -266,7 +280,7 @@ func (s *State) requestSwitchTo(t switchTarget, fx flatte.Effects[State]) {
 			}
 			s.continueAfterSave(fx)
 		case button == quitDiscard:
-			s.switchTo(t, fx)
+			leave(s)
 		}
 	})
 }
@@ -279,6 +293,7 @@ func (s *State) requestSwitchTo(t switchTarget, fx flatte.Effects[State]) {
 // light editor) hands the terminals it opened to its first workspace
 // instead, and starts the services a workspace has.
 func (s *State) switchTo(t switchTarget, fx flatte.Effects[State]) {
+	s.endWaits(fx) // its tabs go
 	root, open := t.root, t.open
 	for key := range s.diffs {
 		s.cancelDiffWork(key, fx)
@@ -306,6 +321,7 @@ func (s *State) switchTo(t switchTarget, fx flatte.Effects[State]) {
 	s.revealWant = ""
 	s.files, s.loadFailed = map[string]*openFile{}, nil
 	s.diffs = map[string]*diffView{}
+	s.dropBranchReviews()
 	s.changes = map[string]*changeList{}
 	s.treeEdit, s.fileOp, s.emptyDirs = nil, nil, nil
 	s.panes, s.pane, s.lastEditorView, s.lastEditorPath = []paneState{{viewID: s.viewBase + 1, shown: -1}}, 0, s.viewBase+1, ""
@@ -337,7 +353,7 @@ func (s *State) switchTo(t switchTarget, fx flatte.Effects[State]) {
 	s.reloadCleanAfterCheck = false
 	s.openOnScan = slices.Clone(open)
 	s.notice = ""
-	s.quitAfterSave, s.switchAfterSave = false, nil
+	s.quitAfterSave, s.leaveAfterChange, s.leaveNow, s.switchAfterSave, s.lossTold = false, "", false, nil, false
 	s.restore.last, s.restore.views, s.restore.unsaved = nil, nil, nil
 	s.restore.languages, s.restore.loaded = nil, false
 	s.restore.hidden, s.restore.rootCollapsed = nil, false
@@ -350,6 +366,7 @@ func (s *State) switchTo(t switchTarget, fx flatte.Effects[State]) {
 		s.focus.Select(int(PaneEditor))
 	}
 	s.scan(fx)
+	s.recoverChanges(fx)
 	if services {
 		s.startWorkspaceServices(fx)
 	}

@@ -11,7 +11,6 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
-	"time"
 
 	"github.com/lunguini/flatte"
 
@@ -66,7 +65,7 @@ func (s *State) startRestore(terms bool, fx flatte.Effects[State]) {
 	if !s.noFolder { // nothing to read or keep until a folder opens (switchTo)
 		s.loadState(terms, fx)
 	}
-	_ = flatte.Every(fx, "state.autosave", autosaveEvery, func(s *State, _ time.Time) { s.writeState(fx) })
+	s.lookEvery(autosaveEvery, (*State).writeState, fx)
 }
 
 // loadState reads the session joined with the current workspace's state
@@ -137,6 +136,9 @@ func (s *State) loadState(terms bool, fx flatte.Effects[State]) {
 			s.space.shared, s.switcher.list = r.shared, r.kept
 			if r.found || file != "" {
 				s.applyState(r.workspace, terms, fx)
+			} else { // forgotten, but for what the user wrote in its reviews
+				s.agents.sessions.Restore(root, r.workspace.Sessions)
+				s.restoreComments(r.workspace)
 			}
 			s.adoptLayers(r.project, r.workspace.Settings, fx)
 			checkpoint.Saw(root, s.snapshot()) // as this window holds it
@@ -185,6 +187,7 @@ func (s *State) applyState(w restore.Workspace, terms bool, fx flatte.Effects[St
 	s.space.name, s.space.file = w.Name, w.File
 	s.applySizes(w)
 	s.toolRails = s.railsIn(w.Rails, w.Sides)
+	s.logIn(w.Log)
 	s.setTool(toolFiles, !w.HideTree)
 	s.setTool(toolAgents, !w.HideSessions)
 	s.setTool(toolOutline, w.OutlineOpen)
@@ -195,7 +198,10 @@ func (s *State) applyState(w restore.Workspace, terms bool, fx flatte.Effects[St
 	s.bookmarks = slices.Clone(w.Bookmarks)
 	s.restore.languages = cloneStringMap(w.Languages)
 	s.agents.sessions.Restore(s.rootAbs(), w.Sessions)
+	s.restoreBranches(w.Branches, fx)
 	s.restoreReviews(w.Reviewed)
+	s.restoreLooks(w.Looked)
+	s.restoreComments(w)
 	s.restore.views = map[string]restore.View{}
 	for p, v := range w.Views {
 		s.restore.views[p] = v
@@ -485,6 +491,7 @@ func (s *State) applyKept(f *openFile) {
 }
 
 func (s *State) appliedKept(f *openFile, kept keptText) {
+	f.doc.TakeChange() // what was kept with it has these lines
 	delete(s.restore.unsaved, f.path)
 	// Edited over another version than is there now: the check of the disk
 	// finds the two differ, and asks.

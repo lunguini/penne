@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"maps"
 	"path"
 	"path/filepath"
 	"strconv"
@@ -20,7 +21,7 @@ const gitStatusEvery = 3 * time.Second
 // watchGitStatus colors the tree by git status now and every few seconds.
 func (s *State) watchGitStatus(fx flatte.Effects[State]) {
 	s.loadGitStatus(fx)
-	_ = flatte.Every(fx, "git.status.watch", gitStatusEvery, func(s *State, _ time.Time) { s.pollGitStatus(fx) })
+	s.lookEvery(gitStatusEvery, (*State).pollGitStatus, fx)
 }
 
 // pollGitStatus is the periodic read: one lands before the next starts, so
@@ -60,17 +61,21 @@ func (s *State) loadGitStatus(fx flatte.Effects[State]) {
 	}
 	s.statusReading = true
 	root, dirs, sections := s.root, s.statusDirs(), s.sectionDirs()
-	readStatuses, readHead := s.deps.readStatuses, s.deps.readHead
+	readStatuses, readHead, open := s.deps.readStatuses, s.deps.readHead, 1+len(s.folders) // the first of dirs
 	type status struct {
 		files    map[string]vcs.FileState
 		branches map[string]string // by section ID: the branch of a section that is a repository
+		covers   bool              // git speaks for the workspace and every added folder
 	}
 	flatte.Latest(fx, "git.status",
 		func(ctx context.Context) (status, error) {
-			out := status{files: map[string]vcs.FileState{}, branches: map[string]string{}}
+			out := status{files: map[string]vcs.FileState{}, branches: map[string]string{}, covers: true}
 			seen := map[string]bool{}
-			for _, dir := range dirs {
+			for i, dir := range dirs {
 				top, files, err := readStatuses(ctx, dir)
+				if err != nil && i < open {
+					out.covers = false
+				}
 				if err != nil || seen[top] {
 					continue // not in a repository, or read already
 				}
@@ -91,7 +96,13 @@ func (s *State) loadGitStatus(fx flatte.Effects[State]) {
 			if err != nil || s.root != root {
 				return
 			}
-			s.gitStates = s.treeStates(st.files)
+			was := s.gitStates
+			if s.gitStates = s.treeStates(st.files); was != nil && !maps.Equal(was, s.gitStates) {
+				s.relistReviews(fx)
+				s.treeWatch.whole = true
+				defer s.treeWatchTick(fx) // now: the language servers wait to hear of it
+			}
+			s.treeWatch.covered = st.covers
 			s.sections = s.sectionInfos(st.files, st.branches)
 			s.pollWork(fx)
 		})

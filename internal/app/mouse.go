@@ -59,7 +59,7 @@ func (s *State) mouse(m flatte.MouseEvent, fx flatte.Effects[State]) {
 	if s.mouseSplitter(m, fx) {
 		return
 	}
-	if s.mouseChrome(m, fx) || s.paneMouse(&m) || s.stickyMouse(&m, fx) {
+	if s.mouseChrome(m, fx) || s.paneMouse(&m) || s.stickyMouse(&m, fx) || s.markMouse(&m) {
 		return
 	}
 	if s.onboardClick(m, fx) || s.mouseActions(m, fx) || s.mouseTab(m, fx) || s.mouseSettings(m, fx) || s.mousePanelClick(m, fx) {
@@ -103,6 +103,7 @@ func (s *State) releaseMouseHolds(m flatte.MouseEvent, fx flatte.Effects[State])
 	s.codeDrag.release()
 	s.releaseGlass(fx)
 	s.endColumnDrag()
+	s.lineDrag = false
 	s.barDrag, s.barXDrag, s.termBarDrag, s.termMouse = false, false, false, flatte.MouseNone
 	if s.tabDrag.hold.release() {
 		s.dropTab()
@@ -155,6 +156,11 @@ func (s *State) mouseMotion(m flatte.MouseEvent, fx flatte.Effects[State]) {
 			s.diffToBar(dv, m)
 		} else {
 			s.scrollToBar(m)
+		}
+	case s.lineDrag:
+		if dv := s.shownDiff(); dv != nil {
+			px, py := m.Point()
+			s.chooseAt(dv, px-float64(s.editorBody.X), py-float64(s.editorBody.Y), true, true)
 		}
 	case s.codeDrag.held:
 		s.codeDrag.move(m)
@@ -213,5 +219,5 @@ func (s *State) mouseActions(m flatte.MouseEvent, fx flatte.Effects[State]) bool
 }
 
 func (s *State) mousePanelClick(m flatte.MouseEvent, fx flatte.Effects[State]) bool {
-	return m.Button == flatte.MouseLeft && (s.diskClick(m.Target, fx) || s.largeClick(m.Target, fx) || s.stageBarClick(m.Target, fx) || s.reviewBarClick(m.Target, fx) || s.historyClick(m.Target, fx) || s.diffClick(m.Target) || s.changesClick(m.Target, fx))
+	return m.Button == flatte.MouseLeft && (s.waitClick(m.Target, fx) || s.diskClick(m.Target, fx) || s.largeClick(m.Target, fx) || s.stageBarClick(m.Target, fx) || s.reviewBarClick(m.Target, fx) || s.historyClick(m.Target, fx) || s.diffClick(m.Target) || s.changesClick(m.Target, fx))
 }

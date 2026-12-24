@@ -1,7 +1,10 @@
 package app
 
 import (
+	"cmp"
 	"context"
+	"slices"
+	"strings"
 
 	"go.lsp.dev/protocol"
 
@@ -10,6 +13,7 @@ import (
 	"github.com/lunguini/penne/internal/buffer"
 	"github.com/lunguini/penne/internal/editor"
 	"github.com/lunguini/penne/internal/lsp"
+	"github.com/lunguini/penne/internal/syntax"
 )
 
 // The code actions a chord runs at once (IntelliJ's ⌥⌘L and ⌃⌥O): the
@@ -29,7 +33,7 @@ func (s *State) reformat(fx flatte.Effects[State]) {
 	}
 	svc := s.servingService(f)
 	if svc == nil {
-		s.notice = "Reformat needs an active language server"
+		s.notice = s.needsServer("Reformat")
 		return
 	}
 	s.syncLanguageText(svc, f)
@@ -70,11 +74,12 @@ func (s *State) optimizeImports(fx flatte.Effects[State]) {
 	}
 	svc := s.servingService(f)
 	if svc == nil {
-		s.notice = "Optimize Imports needs an active language server"
+		s.notice = s.needsServer("Optimize Imports")
 		return
 	}
 	s.syncLanguageText(svc, f)
-	version, pane := f.doc.Version(), s.pane
+	base, pane := s.askedOf(f, ""), s.pane
+	version := base.version
 	text := f.doc.Text()
 	query := s.codeActionQuery(f, s.currentFile().doc)
 	query.Range = lsp.Range{Start: lsp.TextPosition(text, buffer.Pos{}), End: lsp.TextPosition(text, buffer.Pos{Line: f.doc.Lines() - 1, Col: len(f.doc.Line(f.doc.Lines() - 1))})}
@@ -93,12 +98,69 @@ func (s *State) optimizeImports(fx flatte.Effects[State]) {
 		}
 		for _, a := range actions {
 			if a.Disabled == "" && (a.Kind == organizeImports || a.Kind == string(protocol.CodeActionKindSource)) {
-				s.resolveAndApply(svc, a, f, version, fx)
+				s.resolveAndApply(svc, a, base, fx)
 				return
 			}
 		}
 		s.notice = "Nothing to organize"
 	})
+}
+
+// needsServer says why what cannot run in the current file: there is no
+// language server for it, it is not installed or not running, or the file
+// is older than the disk's.
+func (s *State) needsServer(what string) string {
+	if f := s.currentFile().openFile; f.stale() { // its server has the disk's text
+		return baseName(f.path) + " changed on disk: choose its version first"
+	}
+	lang := s.currentFile().lang
+	server, known := s.languageServerFor(lang)
+	switch {
+	case !known && (lang == "" || lang == syntax.PlainText):
+		return what + " needs a language server, and there is none for this kind of file"
+	case !known:
+		return what + " needs a language server, and there is none for " + syntax.DisplayName(lang)
+	case s.servers.missing[lang]:
+		return what + " needs " + cmp.Or(server.Command, "a language server") + ", which is not installed: " + s.chord(mQuickFix) + " offers it"
+	}
+	return what + " needs the " + syntax.DisplayName(lang) + " language server, which is not running"
+}
+
+// commandName is command id's label in a sentence.
+func commandName(id string) string { return strings.TrimSuffix(commandOf(id).label, "…") }
+
+// serverCommands need a language server for the file.
+var serverCommands = []string{mGoToImplementation, mReformat, mOptimizeImports, mParameterInfo, mQuickDoc, mRename,
+	mRefactorThis, mExtractFunction, mExtractVariable, mInline, mMoveRefactor, mChangeSignature, mCallHierarchy, mTypeHierarchy}
+
+// whyNot says in a line why a refactoring or navigation command cannot run
+// in the editor now ("": it can, or there is nothing to say). Its chord
+// says it: the menu bar, which takes the chord of an item that is off
+// without a word, gives such an item none.
+func (s *State) whyNot(id string) string {
+	switch {
+	case s.activeOverlay() != overlayNone:
+		return ""
+	case id == mGoBack && !s.canEditMenu(id):
+		return "No location to go back to"
+	case id == mGoForward && !s.canEditMenu(id):
+		return "No location to go forward to"
+	case s.focused() != PaneEditor:
+		return ""
+	}
+	if _, a := s.typingArea(); a != nil {
+		return ""
+	}
+	f := s.currentFile()
+	if slices.Contains(serverCommands, id) || id == mGoToDefinition || id == mFindUsages {
+		if !f.ready() {
+			return commandName(id) + " works in a file's code"
+		}
+		if slices.Contains(serverCommands, id) && !s.hasServer() {
+			return s.needsServer(commandName(id))
+		}
+	}
+	return ""
 }
 
 // hasServer reports whether the current file has a language server to

@@ -2,7 +2,6 @@ package app
 
 import (
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -14,6 +13,7 @@ import (
 	"github.com/lunguini/flatte/flatui/layout"
 
 	"github.com/lunguini/penne/internal/merge"
+	"github.com/lunguini/penne/internal/testgit"
 	"github.com/lunguini/penne/internal/vcs"
 )
 
@@ -45,10 +45,7 @@ func conflictRepo(t *testing.T, op string) string {
 
 // gitTry runs git in dir, failure or not (a merge that stops).
 func gitTry(dir string, args ...string) {
-	cmd := exec.Command("git", args...)
-	cmd.Dir = dir
-	cmd.Env = append(os.Environ(), "GIT_AUTHOR_NAME=t", "GIT_AUTHOR_EMAIL=t@t", "GIT_COMMITTER_NAME=t", "GIT_COMMITTER_EMAIL=t@t", "GIT_EDITOR=true")
-	_, _ = cmd.CombinedOutput()
+	_, _ = testgit.Cmd(dir, args...).CombinedOutput()
 }
 
 // openConflict waits for the Commit pane to list a.txt's conflict and

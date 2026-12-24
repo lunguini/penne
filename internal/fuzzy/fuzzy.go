@@ -37,6 +37,57 @@ func Match(query, target string) (score int, pos []int, ok bool) {
 	return m.match(foldRunes(query), target)
 }
 
+// Words reports whether each word of query is in target as one run of
+// characters, or as runs that start words of target one after another ("gtf" and
+// "gotofile" in "Go to File"), in order, ignoring case: a match for
+// phrases, where letters scattered through them mean nothing.
+func Words(query, target string) bool {
+	t := []rune(target)
+	for word := range strings.FieldsSeq(query) {
+		q := foldRunes(word)
+		if !contains(t, q) && !wordRuns(t, q) {
+			return false
+		}
+	}
+	return true
+}
+
+func contains(t, folded []rune) bool {
+	for i := 0; i+len(folded) <= len(t); i++ {
+		if foldEqual(t[i:i+len(folded)], folded) {
+			return true
+		}
+	}
+	return false
+}
+
+// wordRuns matches q to t in runs that start words, each in the word after
+// the one before it. ends[i] is whether the q taken so far can end just
+// before t[i].
+func wordRuns(t, q []rune) bool {
+	ends, next := make([]bool, len(t)+1), make([]bool, len(t)+1)
+	for k, r := range q {
+		clear(next)
+		found := false
+		here := false // whether a shorter match ends in the word before this place
+		for i := range t {
+			here = here || ends[i]
+			start := boundary(t, i) > 0
+			if fold(t[i]) == r && (ends[i] || start && (here || k == 0)) {
+				next[i+1], found = true, true
+			}
+			if start {
+				here = false
+			}
+		}
+		if !found {
+			return false
+		}
+		ends, next = next, ends
+	}
+	return true
+}
+
 // matcher reuses its rune buffer across targets (Rank matches thousands).
 type matcher struct {
 	t    []rune

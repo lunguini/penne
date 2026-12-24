@@ -2,15 +2,145 @@ package app
 
 import (
 	"os"
+	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/lunguini/flatte"
 	"github.com/lunguini/flatte/flatest"
 	"github.com/lunguini/flatte/flatui/layout"
 
 	"github.com/lunguini/penne/internal/agent"
+	"github.com/lunguini/penne/internal/term"
 )
+
+// withAgentPrograms puts programs on PATH, where New Agent Session looks
+// for the agents.
+func withAgentPrograms(programs ...string) testOption {
+	return func(d *deps) {
+		d.findProgram = func(program string) bool { return slices.Contains(programs, program) }
+	}
+}
+
+// agentStarts makes each new terminal a process that ends at once (the
+// test driver runs a scope's reader to its end) and returns the queue of
+// every one, where a started agent's command is typed.
+func agentStarts() (*[]*term.Queue, testOption) {
+	var queues []*term.Queue
+	return &queues, func(d *deps) {
+		d.startTerm = func(_ []string, _ string, _ []string, _, _ int, in *term.Queue) (term.Process, error) {
+			queues = append(queues, in)
+			proc := newFakeProc(in)
+			proc.end()
+			return proc, nil
+		}
+	}
+}
+
+// typedAt is what was typed at the n-th started shell's prompt. The queue
+// is closed first: a shell given nothing fails here instead of waiting.
+func typedAt(t *testing.T, queues *[]*term.Queue, n int) string {
+	t.Helper()
+	if len(*queues) <= n {
+		t.Fatalf("%d terminals started, want at least %d", len(*queues), n+1)
+	}
+	in := (*queues)[n]
+	in.Close()
+	b, ok := in.Pop()
+	if !ok {
+		t.Fatalf("nothing was typed at terminal %d's prompt", n)
+	}
+	return string(b)
+}
+
+// With several agents installed New Agent Session asks once, then starts
+// the last used; With… always asks. Each runs its own program: the default
+// command is Claude Code's alone.
+func TestNewAgentSessionAsksOnce(t *testing.T) {
+	t.Parallel()
+	queues, start := agentStarts()
+	d, _ := editing(t, "long.txt", withAgentPrograms("claude", "codex", "gemini"), start)
+	choose := func(id, offered string, button int) {
+		t.Helper()
+		d.Send(flatte.MenuEvent{ID: id})
+		d.Settle()
+		dlg, ok := d.Dialog()
+		if !ok || dlg.Alert == nil || strings.Join(dlg.Alert.Buttons, ",") != offered {
+			t.Fatalf("choices = %+v (open %v), want %s", dlg.Alert, ok, offered)
+		}
+		d.Answer(flatte.DialogResult{Button: button})
+		d.Settle()
+	}
+	choose(mNewAgent, "Claude Code,Codex,Gemini CLI,Cancel", 1)
+	if got := typedAt(t, queues, 0); got != "codex\r" {
+		t.Fatalf("Codex ran %q", got)
+	}
+	d.Send(cmdKey('n', flatte.ModAlt)) // the last used, unasked
+	d.Settle()
+	if _, ok := d.Dialog(); ok {
+		t.Fatal("asked again")
+	}
+	if got := typedAt(t, queues, 1); got != "codex\r" {
+		t.Fatalf("the chord ran %q", got)
+	}
+	choose(mNewAgentWith, "Codex,Claude Code,Gemini CLI,Cancel", 1)
+	if got := typedAt(t, queues, 2); got != "claude\r" {
+		t.Fatalf("Claude Code ran %q", got)
+	}
+	choose(mNewAgentWith, "Claude Code,Codex,Gemini CLI,Cancel", -1)
+	if len(*queues) != 3 {
+		t.Fatalf("Cancel started a terminal: %d", len(*queues))
+	}
+}
+
+// After a restart the last used agent is that of the session that began
+// last.
+func TestNewAgentSessionRemembersTheLast(t *testing.T) {
+	t.Parallel()
+	queues, start := agentStarts()
+	d, _ := editing(t, "long.txt", withAgentPrograms("claude", "codex"), start)
+	now := time.Now()
+	d.State().agents.sessions = agent.Sessions{
+		"a": {ID: "a", Agent: agent.Claude, Started: now.Add(-time.Hour)},
+		"b": {ID: "b", Agent: agent.Codex, Started: now},
+	}
+	d.Send(flatte.MenuEvent{ID: mNewAgent})
+	d.Settle()
+	if got := typedAt(t, queues, 0); got != "codex\r" {
+		t.Fatalf("ran %q", got)
+	}
+}
+
+// One agent on PATH, or none: New Agent Session starts at once with the
+// configured command when it is that agent's.
+func TestNewAgentSessionStartsWithoutAsking(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name, installed, command, runs string
+	}{
+		{"the one the user set, though others are installed", "codex", "claude --model opus", "claude --model opus"},
+		{"a script of the user's", "claude", "my-agent", "my-agent"},
+		{"the only one, not the default", "codex", "", "codex"},
+		{"the one installed", "claude", "claude --dangerously-skip-permissions", "claude --dangerously-skip-permissions"},
+		{"a command naming no adapter", "codex", "/opt/bin/claude --model opus", "/opt/bin/claude --model opus"},
+		{"none installed", "", "gemini", "gemini"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			queues, start := agentStarts()
+			d, _ := editing(t, "long.txt", withAgentPrograms(tc.installed), start)
+			d.State().settings.cfg.Agents.Command = tc.command
+			d.Send(flatte.MenuEvent{ID: mNewAgent})
+			d.Settle()
+			if _, ok := d.Dialog(); ok {
+				t.Fatal("asked which agent")
+			}
+			if got := typedAt(t, queues, 0); got != tc.runs+"\r" {
+				t.Fatalf("ran %q, want %q", got, tc.runs)
+			}
+		})
+	}
+}
 
 // agentReportFrom is hookReport from another agent, normalized as the
 // receiver delivers it.
@@ -192,5 +322,35 @@ func TestAgentKeyGapsMarkAndName(t *testing.T) {
 		if gap := text[i].X - (icon[i].X + icon[i].W); gap < 4 {
 			t.Errorf("mark %d: %v between it and its name", i, gap)
 		}
+	}
+}
+
+// New Agent Session Here starts the agent New Agent Session would, in the
+// folder, and asks when that would.
+func TestNewAgentSessionHereChoosesTheSameAgent(t *testing.T) {
+	t.Parallel()
+	here := func(d *flatest.Driver[State]) {
+		d.Send(flatte.MenuEvent{ID: actAgentHere + actSep + d.State().rootAbs()})
+		d.Settle()
+	}
+	queues, start := agentStarts()
+	d, _ := editing(t, "long.txt", withAgentPrograms("codex"), start)
+	here(d)
+	if got := typedAt(t, queues, 0); got != "codex\r" {
+		t.Errorf("with Codex alone it ran %q", got)
+	}
+
+	queues, start = agentStarts()
+	d, _ = editing(t, "long.txt", withAgentPrograms("claude", "codex"), start)
+	here(d)
+	dlg, ok := d.Dialog()
+	if !ok || dlg.Alert == nil || dlg.Alert.Title != "Start which agent?" {
+		t.Fatalf("not asked: %+v", dlg)
+	}
+	d.Answer(flatte.DialogResult{Button: 1})
+	d.Settle()
+	here(d) // the last used
+	if a, b := typedAt(t, queues, 0), typedAt(t, queues, 1); a != "codex\r" || b != "codex\r" {
+		t.Errorf("ran %q, then %q", a, b)
 	}
 }

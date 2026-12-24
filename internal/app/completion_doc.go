@@ -42,8 +42,10 @@ type completionPanel struct {
 	wait   pause
 	ready  bool
 	detail string
-	text   docText
-	scroll glide
+	// signature is the item's, as its details and documentation begin.
+	signature string
+	text      docText
+	scroll    glide
 }
 
 // stop drops the pause in flight, if any.
@@ -95,10 +97,16 @@ func completionPanelOf(ctx context.Context, it completionItem) completionPanel {
 		}
 	}
 	doc, detail := strings.TrimSpace(info.doc), strings.TrimSpace(info.detail)
-	if first, ok := firstCodeLine(doc); ok && detail != "" && strings.HasSuffix(strings.TrimSpace(first), detail) {
+	first, ok := firstCodeLine(doc)
+	signature := first
+	if !ok {
+		signature, _, _ = strings.Cut(doc, "\n")
+	}
+	signature = detail + "\n" + signature
+	if ok && detail != "" && strings.HasSuffix(strings.TrimSpace(first), detail) {
 		detail = "" // the documentation shows it (a template's expansion)
 	}
-	return completionPanel{detail: detail, text: docTextOf(doc, info.md)}
+	return completionPanel{detail: detail, signature: signature, text: docTextOf(doc, info.md)}
 }
 
 // firstCodeLine is the first line in doc's opening code fence (ok false:

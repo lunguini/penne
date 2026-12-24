@@ -182,6 +182,12 @@ func listEnter(line string, col int) (next string, end, ok bool) {
 // it breaks the line, indented like it (one level more after a block's
 // opener, in code: breakAt). All of it is one undo step.
 func (s *State) newline(d *editor.View) editor.Edit {
+	sels, _ := d.Sels()
+	return d.ReplaceEach(s.breaks(d, sels), nil)
+}
+
+// breaks is what Enter at each of sels in d, the current pane's, writes.
+func (s *State) breaks(d *editor.View, sels []editor.Sel) []editor.Replacement {
 	v := s.paneView(s.pane)
 	f := v.file.openFile
 	live := v.live()
@@ -192,7 +198,6 @@ func (s *State) newline(d *editor.View) editor.Edit {
 	if s.smartIndent() {
 		rules = syntax.IndentFor(f.lang)
 	}
-	sels, _ := d.Sels()
 	doc := d.Text()
 	unit := func(base string) string { return s.indentUnit(d, base) }
 	own := make([]editor.Replacement, len(sels))
@@ -216,5 +221,5 @@ func (s *State) newline(d *editor.View) editor.Edit {
 			own[k].Text = "\n" + next
 		}
 	}
-	return d.ReplaceEach(own, nil)
+	return own
 }

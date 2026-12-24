@@ -1,6 +1,7 @@
 package app
 
 import (
+	"cmp"
 	"slices"
 	"strconv"
 	"strings"
@@ -29,6 +30,7 @@ func (s *State) commitHistoryPanel(frameW int) layout.Node {
 func (s *State) commitPane(frameW int, g bool) layout.Node {
 	c := &s.commit
 	focused := s.focused() == PaneCommit
+	compact := len(c.rows) >= 3 && s.frameH <= 40
 	actions := []layout.Node{
 		kit.Action{ID: idCommitFetch, Icon: layout.IconReset, Glyph: "⟳", Tooltip: "Fetch"}.Layout(),
 		kit.Action{ID: idCommitPull, Icon: layout.IconArrowDown, Glyph: "↓", Tooltip: s.tip("Pull (merges or rebases as git config says)", mPull)}.Layout(),
@@ -36,7 +38,7 @@ func (s *State) commitPane(frameW int, g bool) layout.Node {
 	}
 	head := kit.PaneHeader{Title: "Commit", Meta: s.commitBranchMeta(), Actions: actions, Bare: true, Active: focused}.Layout()
 	kids := []layout.Node{head}
-	if banner := s.operationBanner(g); banner != nil {
+	if banner := s.operationBanner(g, compact); banner != nil {
 		kids = append(kids, banner)
 	}
 	var body layout.Node
@@ -63,7 +65,7 @@ func (s *State) commitPane(frameW int, g bool) layout.Node {
 		}
 		kids = append(kids, inset(layout.Label{NodeBase: layout.NodeBase{PadTop: 1, PadBottom: 1}, Text: text, Style: style, Wrap: true}))
 	}
-	kids = append(kids, hrule(g), s.commitForm(focused, g))
+	kids = append(kids, hrule(g), s.commitForm(focused, g, compact))
 	return layout.Col{NodeBase: layout.NodeBase{ID: idCommitPane, W: layout.Fixed(s.treeWidth(frameW)), H: layout.Grow(1), Box: s.paneBox()}, Children: kids}
 }
 
@@ -146,9 +148,16 @@ func (s *State) commitRowNode(i int, r commitRow, active, g bool) layout.Node {
 	case r.entry.Status == vcs.Deleted:
 		color = layout.ColorDanger
 	}
+	title := name
+	if from := r.entry.From; from != "" { // moved, its name kept: the tooltip has the folders
+		if title = baseName(from) + " → " + name; baseName(from) == name {
+			title = name
+			dir = cmp.Or(parentPath(from), ".") + " → " + cmp.Or(dir, ".")
+		}
+	}
 	row := kit.ListRow{
-		ID: id, Title: name, Meta: dir, KeepEnd: kit.NameEnd(name), Selected: i == s.commit.list.Cursor(), Active: active,
-		Disclosure: kit.DisclosureLeaf, Tooltip: r.entry.Path, TitleColor: color,
+		ID: id, Title: title, Meta: dir, KeepEnd: kit.NameEnd(name), Selected: i == s.commit.list.Cursor(), Active: active,
+		Disclosure: kit.DisclosureLeaf, Tooltip: renamedPath(r.entry.From, r.entry.Path), TitleColor: color,
 		Trailing: []layout.Node{layout.Label{NodeBase: layout.NodeBase{W: layout.Fixed(2)}, Text: letter, Style: layout.TextStyle{Role: layout.TextMeta, Color: color}}, stage(name)},
 	}
 	if g {
@@ -166,12 +175,18 @@ func (s *State) commitRowNode(i int, r commitRow, active, g bool) layout.Node {
 }
 
 // commitForm is the message, its hints, Amend and the commit buttons.
-func (s *State) commitForm(focused, g bool) layout.Node {
+func (s *State) commitForm(focused, g, compact bool) layout.Node {
 	c := &s.commit
 	in := c.msg.Layout(idCommitMessage, focused && c.typing)
 	in.W, in.H = layout.Grow(1), layout.Fixed(commitMessageLines)
 	if !g { // a terminal's lines are scarcer than a window's
 		in.H = layout.Fixed(commitMessageLines - 2)
+	}
+	if compact {
+		in.H = layout.Fixed(1)
+		if g {
+			in.H = layout.ControlSize()
+		}
 	}
 	in.Placeholder = "Commit message"
 	subject, rest, _ := strings.Cut(c.msg.Value(), "\n")
@@ -237,5 +252,10 @@ func (s *State) commitForm(focused, g bool) layout.Node {
 	if s.branches.info.Operation == "rebasing" { // the rebase's commits keep their messages
 		buttons = row(commit, spacer)
 	}
-	return layout.Col{NodeBase: layout.NodeBase{W: layout.Grow(1), PanePadding: true, Gap: 1, PadTop: 1, PadBottom: 1}, Children: []layout.Node{in, options, buttons}}
+	base := layout.NodeBase{W: layout.Grow(1), PanePadding: true, Gap: 1, PadTop: 1, PadBottom: 1}
+	if compact {
+		base.PanePadding = false
+		base.Gap, base.PadTop, base.PadBottom = 0, 0, 0
+	}
+	return layout.Col{NodeBase: base, Children: []layout.Node{in, options, buttons}}
 }

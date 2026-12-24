@@ -32,6 +32,7 @@ const (
 	keyTrimSpace     = "editor.trimTrailingWhitespace"
 	keyFinalNewline  = "editor.finalNewline"
 	keyAutoSave      = "editor.autoSave"
+	keyDiskChanges   = "editor.diskChanges"
 	keySuggest       = "editor.suggest"
 	keySuggestAccept = "editor.suggestAccept"
 	keyInlayHints    = "editor.inlayHints"
@@ -61,6 +62,7 @@ const (
 var (
 	modeOptions          = []appearanceOption{{"Match System", ""}, {"Light", config.ModeLight}, {"Dark", config.ModeDark}}
 	cursorOptions        = []appearanceOption{{"Bar", ""}, {"Block", config.CursorBlock}, {"Underline", config.CursorUnderline}}
+	diskChangeOptions    = []appearanceOption{{"Ask", ""}, {"Follow the Disk", config.DiskChangesFollow}}
 	autoSaveOptions      = []appearanceOption{{"Off", ""}, {"After a Delay", config.AutoSaveDelay}, {"On Focus Change", config.AutoSaveFocus}}
 	bellOptions          = []appearanceOption{{"None", ""}, {"Flash", config.BellVisual}, {"Sound", config.BellSound}}
 	startInOptions       = []appearanceOption{{"Project", ""}, {"File's Folder", config.StartFileFolder}, {"Home", config.StartHome}}
@@ -164,6 +166,8 @@ func (s *State) optionChoice(key string) (*string, []appearanceOption) {
 		return &c.Editor.Cursor, cursorOptions
 	case keyAutoSave:
 		return &c.Editor.AutoSave, autoSaveOptions
+	case keyDiskChanges:
+		return &c.Editor.DiskChanges, diskChangeOptions
 	case keySuggest:
 		return &c.Editor.Suggest, suggestOptions
 	case keySuggestAccept:
@@ -250,6 +254,8 @@ func (s *State) moreSettings() (lead, rest []settingDef) {
 			control: func() layout.Node { return switchOf(keyFormatOnSave, e.FormatOnSave) }, changed: e.FormatOnSave, reset: func() { e.FormatOnSave = false }},
 		{key: keyAutoSave, group: "editor", section: "Saving", name: "Auto save", about: "Save edited files a second after typing stops, or when the editor or window loses focus.",
 			control: func() layout.Node { return s.choiceOf(keyAutoSave) }, changed: e.AutoSave != "", reset: func() { e.AutoSave = ""; s.stopAutoSave() }},
+		{key: keyDiskChanges, group: "editor", section: "Saving", name: "When a file changes on disk", about: "Ask which version to show, or follow the disk (Undo brings the earlier version back). A file with unsaved edits always asks.", also: "reload external changes agent",
+			control: func() layout.Node { return s.choiceOf(keyDiskChanges) }, changed: e.DiskChanges != "", reset: func() { e.DiskChanges = "" }},
 		{key: keySuggest, group: "editor", section: "Suggestions", name: "Show suggestions", about: "Open the list of completions as you type a word, or only when asked (" + s.chord(mSuggest) + ").",
 			control: func() layout.Node { return s.choiceOf(keySuggest) }, changed: e.Suggest != "", reset: func() { e.Suggest = "" }},
 		{key: keySuggestAccept, group: "editor", section: "Suggestions", name: "Accept a suggestion with", about: "Tab or Enter, or Tab alone (Enter then starts a new line).",

@@ -118,8 +118,8 @@ func (h *hub) followShared() {
 
 // leaveShared lets go of a closing window's documents: its views come off
 // the ones other windows keep, and work this window had running on them
-// (highlighting, a save) starts again in one that keeps them, as its
-// results would have landed here.
+// (highlighting) starts again in one that keeps them, as its results would
+// have landed here. A save has landed by now: leaving waits for it (saveWait).
 func (s *State) leaveShared() {
 	h := s.shared()
 	for _, f := range s.files {
@@ -135,7 +135,6 @@ func (s *State) leaveShared() {
 				w.s.colorize(g, w.fx)
 			}
 		}
-		f.saving, f.formatting = false, false
 		f.tokens.pending = false // a request out from here: the window keeping it asks again
 	}
 }

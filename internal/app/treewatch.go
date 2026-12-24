@@ -3,7 +3,6 @@ package app
 import (
 	"context"
 	"errors"
-	"maps"
 	"os"
 	"reflect"
 	"slices"
@@ -16,6 +15,12 @@ import (
 
 const treeWatchEvery = 2 * time.Second
 
+// wholeLookEvery is how many looks at the tree make one that looks at every
+// watched file. Those between look only at the files git says have changes:
+// git has just looked at them all (loadGitStatus), and a first change to one
+// shows in what it says.
+const wholeLookEvery = 5
+
 type treeWatchState struct {
 	running         bool
 	checkID         uint64
@@ -27,7 +32,22 @@ type treeWatchState struct {
 	base            treeWatchBase
 	folders         map[*folder]treeWatchBase
 	pendingExpanded map[string]bool
+	servers         map[*languageService]watchedFiles // what their servers hear of (serverfiles.go)
 	wait            time.Duration
+	covered         bool // git speaks for every folder shown
+	whole           bool // the next look is at every file
+	partial         int  // looks since one was
+	symbols         symbolWatch
+}
+
+// symbolWatch is the symbol index's files as of a revision of the tree, by
+// their index key: working them out takes as long as the project is large.
+// The maps are replaced, never changed in place: a look may be reading them.
+type symbolWatch struct {
+	present  map[string]symbolFileCandidate
+	files    map[string]string // on disk
+	root     string
+	revision uint64
 }
 
 type treeWatchBase struct {
@@ -48,6 +68,7 @@ type treeWatchTarget struct {
 	dirs       []string
 	loaded     map[string]bool // folders read (relative to root): read again
 	budget     int
+	entries    workspace.Entry // what the tree lists now
 	base       treeWatchBase
 	ready      bool
 }
@@ -70,6 +91,7 @@ type treeWatchBatch struct {
 	scanTime      time.Duration
 	symbolChanges []string
 	symbolStamps  map[string]workspace.FileStamp
+	servers       []serverLook
 }
 
 func (s *State) watchTree(fx flatte.Effects[State]) {
@@ -77,9 +99,7 @@ func (s *State) watchTree(fx flatte.Effects[State]) {
 		s.treeWatch.root = s.rootAbs()
 		s.treeWatch.generation++
 	}
-	_ = flatte.Every(fx, "tree.watch.tick", treeWatchEvery, func(s *State, now time.Time) {
-		s.treeWatchTick(fx, now)
-	})
+	s.lookEvery(treeWatchEvery, (*State).treeWatchTick, fx)
 }
 
 func (s *State) resetTreeWatch() {
@@ -89,7 +109,9 @@ func (s *State) resetTreeWatch() {
 	s.treeWatch.base = treeWatchBase{}
 	s.treeWatch.folders = map[*folder]treeWatchBase{}
 	s.treeWatch.pendingExpanded = nil
+	s.treeWatch.servers = nil
 	s.treeWatch.wait = 0
+	s.treeWatch.covered, s.treeWatch.symbols = false, symbolWatch{}
 }
 
 func (s *State) cancelTreeWatch() {
@@ -103,7 +125,7 @@ func (s *State) cancelTreeWatch() {
 	}
 }
 
-func (s *State) treeWatchTick(fx flatte.Effects[State], _ time.Time) {
+func (s *State) treeWatchTick(fx flatte.Effects[State]) {
 	if s.treeWatch.running || s.scanning || s.scanRunning || len(s.loading) > 0 || s.fileOp != nil || s.confirmingQuit || s.quitAfterSave {
 		return
 	}
@@ -146,14 +168,13 @@ func (s *State) treeWatchTick(fx flatte.Effects[State], _ time.Time) {
 		workspaceDirs = []string{root}
 	}
 	targets := []treeWatchTarget{{
-		workspace: true, root: root, appRoot: s.root, generation: generation, revision: revision, loaded: loadedDirs(s.entries, ""), budget: s.deps.scanBudget,
+		workspace: true, root: root, appRoot: s.root, generation: generation, revision: revision, loaded: loadedDirs(s.entries, ""), budget: s.deps.scanBudget, entries: s.entries,
 		dirs: slices.Clone(workspaceDirs), base: s.treeWatch.base, ready: s.treeWatch.base.ready,
 	}}
 	var symbolFiles map[string]string
 	var symbolStamps map[string]workspace.FileStamp
 	if s.projectSymbols.ready && s.projectSymbols.root == s.root {
-		symbolFiles = symbolFilePaths(s.projectSymbolCandidates())
-		symbolStamps = maps.Clone(s.projectSymbols.stamps)
+		symbolFiles, symbolStamps = s.symbolFiles().files, s.projectSymbols.stamps // neither changes in place
 	}
 	for _, f := range s.folders {
 		if !f.scanned {
@@ -169,19 +190,27 @@ func (s *State) treeWatchTick(fx flatte.Effects[State], _ time.Time) {
 			dirs = []string{f.path}
 		}
 		targets = append(targets, treeWatchTarget{
-			root: f.path, appRoot: s.root, folder: f, generation: generation, revision: revision, loaded: loadedDirs(f.entries, f.path), budget: s.deps.scanBudget,
+			root: f.path, appRoot: s.root, folder: f, generation: generation, revision: revision, loaded: loadedDirs(f.entries, f.path), budget: s.deps.scanBudget, entries: f.entries,
 			dirs: dirs, base: base, ready: base.ready,
 		})
 	}
+	servers, rest, statFile := s.serverLooks(), s.restingFiles(), s.deps.statFile
 	s.treeWatch.running = true
 	flatte.Go(fx, "tree.watch.check",
 		func(context.Context) (treeWatchBatch, error) {
 			defer cancel()
 			batch, err := checkTreeWatch(checkCtx, generation, revision, targets)
-			if err != nil || len(symbolFiles) == 0 {
+			if err != nil {
 				return batch, err
 			}
-			batch.symbolChanges, batch.symbolStamps, err = workspace.WatchFiles(checkCtx, symbolFiles, symbolStamps)
+			stat := statOnce(statFile)
+			if len(symbolFiles) > 0 {
+				if batch.symbolChanges, batch.symbolStamps, err = workspace.WatchFilesBy(checkCtx, stat, rest, symbolFiles, symbolStamps); err != nil {
+					return batch, err
+				}
+			}
+			batch.servers = servers
+			err = lookForServers(checkCtx, stat, rest, batch.trees(), servers)
 			return batch, err
 		},
 		func(s *State, batch treeWatchBatch, err error) {
@@ -195,6 +224,43 @@ func (s *State) treeWatchTick(fx flatte.Effects[State], _ time.Time) {
 			s.treeWatch.cancel = nil
 			s.applyTreeWatch(batch, err, fx)
 		})
+}
+
+// symbolFiles are the index's files now: those known, unless the tree has
+// changed since.
+func (s *State) symbolFiles() symbolWatch {
+	if w := s.treeWatch.symbols; w.files == nil || w.root != s.root || w.revision != s.treeWatch.revision {
+		return s.readSymbolFiles()
+	}
+	return s.treeWatch.symbols
+}
+
+// readSymbolFiles works them out anew, for whatever else they hang on (the
+// languages, the file index).
+func (s *State) readSymbolFiles() symbolWatch {
+	candidates := s.projectSymbolCandidates()
+	w := symbolWatch{present: make(map[string]symbolFileCandidate, len(candidates)), files: symbolFilePaths(candidates), root: s.root, revision: s.treeWatch.revision}
+	for _, c := range candidates {
+		w.present[c.path] = c
+	}
+	s.treeWatch.symbols = w
+	return w
+}
+
+// restingFiles reports, off the loop, the files this look leaves alone:
+// those git found as they are in HEAD. Nil: it looks at all of them.
+func (s *State) restingFiles() func(path string) bool {
+	w := &s.treeWatch
+	if w.partial++; w.whole || !w.covered || w.partial >= wholeLookEvery {
+		w.whole, w.partial = false, 0
+		return nil
+	}
+	root := s.rootAbs()
+	changed := make(map[string]bool, len(s.gitStates))
+	for id := range s.gitStates {
+		changed[onDisk(root, id)] = true
+	}
+	return func(path string) bool { return !changed[path] }
 }
 
 // watchedSince is what to compare with after root was listed as entries,
@@ -327,6 +393,7 @@ func (s *State) applyTreeWatch(batch treeWatchBatch, err error, fx flatte.Effect
 	if s.projectSymbols.ready && s.projectSymbols.root == s.root && batch.symbolStamps != nil {
 		s.projectSymbols.stamps = batch.symbolStamps
 	}
+	s.tellServers(batch.servers)
 	changed := false
 	for _, result := range batch.results {
 		target := result.target
@@ -388,8 +455,10 @@ func (s *State) applyTreeWatch(batch treeWatchBatch, err error, fx flatte.Effect
 		s.refreshQuickTree(fx)
 		s.syncFileIndex(fx)
 	}
-	if changed || len(batch.symbolChanges) > 0 {
+	if changed {
 		s.syncProjectSymbolIndex(batch.symbolChanges, fx)
+	} else if len(batch.symbolChanges) > 0 {
+		s.reindexFiles(batch.symbolChanges, fx)
 	}
 	s.keepChangedFiles(batch.symbolChanges, fx)
 	if batch.rescanned && batch.scanTime > 0 {

@@ -85,9 +85,11 @@ func (s *State) closeHiddenSelects() {
 		st.themeChoice.Close()
 	}
 	if !log.open {
-		log.branch.Close()
 		log.author.Close()
 		log.date.Close()
+	}
+	if !log.open || log.tree.shown { // the tree is there in its place
+		log.branch.Close()
 	}
 }
 

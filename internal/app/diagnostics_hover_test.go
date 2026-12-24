@@ -10,6 +10,7 @@ import (
 
 	"github.com/lunguini/flatte"
 	"github.com/lunguini/penne/internal/buffer"
+	"github.com/lunguini/penne/internal/lsp"
 	"github.com/lunguini/penne/internal/lsp/lsptest"
 )
 
@@ -181,5 +182,43 @@ func TestDiagnosticPopoverFitsItsProblems(t *testing.T) {
 	scroll, content := s.rects[idDiagnosticScroll], s.rects[idDiagnosticContent]
 	if scroll.H == 0 || scroll.H != content.H {
 		t.Fatalf("scroll %+v, content %+v:\n%s", scroll, content, frameText(d.Frame()))
+	}
+}
+
+// A server says the same again whenever another file changes, an agent's
+// edits say: the popover, or the wait for it, goes only with its problem.
+func TestDiagnosticPopoverStaysWhenToldTheSame(t *testing.T) {
+	t.Parallel()
+	fake := lsptest.New()
+	problem := protocol.Diagnostic{Range: appRange(2, 6, 2, 14), Severity: protocol.DiagnosticSeverityError, Message: protocol.String("problem")}
+	fake.Diagnostics = func(string, int32) []protocol.Diagnostic { return []protocol.Diagnostic{problem} }
+	d := launch(t, navigationFixture(t), withLanguageServer(fake))
+	f := openMain(t, d)
+	waitFor(t, d, "the diagnostic", func(*State) bool { return len(f.diagnostics.items) == 1 })
+	s := d.State()
+	said := []lsp.Diagnostic{f.diagnostics.items[0].src}
+	again := func(items []lsp.Diagnostic) {
+		f.diagnostics.setFrom("", items, f.doc.Text(), f.lspVersion)
+		s.recheckDiagnosticHover(f)
+	}
+	x, y, ok := s.paneView(s.pane).cellOf(buffer.Pos{Line: 2, Col: 6})
+	if !ok {
+		t.Fatal("diagnostic line is not visible")
+	}
+	body := s.editorBody
+	d.Send(flatte.MouseEvent{X: body.X + x, Y: body.Y + y, Target: idEditorBody, TargetRect: body, Button: flatte.MouseNone, Action: flatte.MouseMotion})
+	again(said) // while it waits
+	d.Advance(diagnosticHoverDelay)
+	d.Settle()
+	if !s.diagnosticHover.popup {
+		t.Fatal("the same problem told again kept the popover from opening")
+	}
+	again(said)
+	if !s.diagnosticHover.popup {
+		t.Fatal("the same problem told again closed the popover")
+	}
+	again(nil)
+	if s.diagnosticHover.popup {
+		t.Fatal("the popover outlived its problem")
 	}
 }

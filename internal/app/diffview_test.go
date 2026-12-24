@@ -3,7 +3,6 @@ package app
 import (
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -16,6 +15,7 @@ import (
 	"github.com/lunguini/penne/internal/buffer"
 	"github.com/lunguini/penne/internal/diff"
 	"github.com/lunguini/penne/internal/editor"
+	"github.com/lunguini/penne/internal/testgit"
 	"github.com/lunguini/penne/internal/vcs"
 )
 
@@ -127,37 +127,57 @@ func TestStepBetweenChanges(t *testing.T) {
 	d := openWorkspace(t, root, 140)
 	dv := openForDiff(t, d, "a.txt")
 	s := d.State()
-	stops := diff.Changes(s.diffRows(dv))
+	rows := func() []diff.Row { return s.diffRows(dv) }
+	stops := diff.Changes(rows())
 	if len(stops) != 6 {
 		t.Fatalf("stops %v", stops)
 	}
-	if dv.pos != float64(max(stops[0]-diffContext, 0)) {
+	start := float64(max(stops[0]-diffContext, 0))
+	if dv.pos != start {
 		t.Fatalf("opened at row %v, want the first change", dv.pos)
 	}
-	d.Send(key(flatte.KeyF7))
-	if dv.pos != float64(stops[1]-diffContext) {
-		t.Fatalf("F7: row %v, want %d", dv.pos, stops[1]-diffContext)
+	// at checks the change stepped to: marked alone, all in view, the view
+	// where it was unless it had to move.
+	at := func(n int, was float64) {
+		t.Helper()
+		if hs := dv.hunks(); dv.at != n+1 || !dv.hunkPicked(hs[n]) || dv.pickCount() != 2 {
+			t.Fatalf("at change %d (picked %v %v), want %d", dv.at, dv.pickA, dv.pickB, n+1)
+		}
+		top, bottom := float64(stops[n]), float64(stops[n]+1)
+		if dv.pos > top || dv.pos+float64(s.editorRows) < bottom {
+			t.Fatalf("change %d at row %v is out of view from %v", n+1, top, dv.pos)
+		}
+		if top >= was && bottom <= was+float64(s.editorRows) && dv.pos != was {
+			t.Fatalf("scrolled from %v to %v for a change in view", was, dv.pos)
+		}
+		if !strings.Contains(frameText(d.Frame()), "▌") {
+			t.Fatal("the current change is not marked")
+		}
 	}
-	d.Send(cmdKey(']', flatte.ModAlt, flatte.ModShift))
-	if dv.pos != float64(stops[2]-diffContext) {
-		t.Fatalf("⇧⌥⌘]: row %v, want %d", dv.pos, stops[2]-diffContext)
+	next, prev := flatte.Event(key(flatte.KeyF7)), flatte.Event(flatte.KeyEvent{Key: flatte.KeyF7, Mod: flatte.ModShift})
+	for n := range stops {
+		was := dv.pos
+		if n == 2 {
+			next = cmdKey(']', flatte.ModAlt, flatte.ModShift)
+		}
+		d.Send(next)
+		if s.notice != "" {
+			t.Fatalf("change %d of 6: %q", n+1, s.notice)
+		}
+		at(n, was)
 	}
-	// Onward until the view can go no further.
-	for range 6 {
-		d.Send(key(flatte.KeyF7))
+	limit := float64(max(len(rows())-s.editorRows, 0))
+	d.Send(next)
+	if at(5, dv.pos); !strings.Contains(s.notice, "No more changes below") {
+		t.Fatalf("past the last change: notice %q", s.notice)
 	}
-	limit := float64(len(s.diffRows(dv)) - s.editorRows)
-	if dv.pos != limit || !strings.Contains(s.notice, "No more changes below") {
-		t.Fatalf("F7 past the last change: row %v (limit %v), notice %q", dv.pos, limit, s.notice)
+	for n := 4; n >= 0; n-- {
+		was := dv.pos
+		d.Send(prev)
+		at(n, was)
 	}
-	for range 6 {
-		d.Send(flatte.KeyEvent{Key: flatte.KeyF7, Mod: flatte.ModShift})
-	}
-	if first := float64(max(stops[0]-diffContext, 0)); dv.pos != first {
-		t.Fatalf("back to the first change: row %v, want %v", dv.pos, first)
-	}
-	d.Send(cmdKey('[', flatte.ModAlt))
-	if !strings.Contains(s.notice, "No more changes above") {
+	d.Send(cmdKey('[', flatte.ModAlt, flatte.ModShift))
+	if at(0, dv.pos); !strings.Contains(s.notice, "No more changes above") {
 		t.Fatalf("notice %q", s.notice)
 	}
 	// Keys and the wheel scroll, within the rows.
@@ -478,20 +498,19 @@ func TestDiffStepsFollowTheKeymap(t *testing.T) {
 	s := d.State()
 	s.settings.cfg.Keymap.Bindings = map[string][]string{mNextChange: {"f8"}, mPrevChange: {"shift+f8"}}
 	s.resolveKeys()
-	stops := diff.Changes(s.diffRows(dv))
-	start := dv.pos
 	d.Send(cmdKey(']', flatte.ModAlt))
 	d.Send(key(flatte.KeyF7))
-	if dv.pos != start {
-		t.Fatalf("an unbound chord stepped to row %v", dv.pos)
+	if dv.at != 0 {
+		t.Fatalf("an unbound chord stepped to change %d", dv.at)
 	}
 	d.Send(key(flatte.KeyF8))
-	if dv.pos != float64(stops[1]-diffContext) {
-		t.Fatalf("F8: row %v, want %d", dv.pos, stops[1]-diffContext)
+	d.Send(key(flatte.KeyF8))
+	if dv.at != 2 {
+		t.Fatalf("F8 twice: change %d", dv.at)
 	}
 	d.Send(flatte.KeyEvent{Key: flatte.KeyF8, Mod: flatte.ModShift})
-	if dv.pos != start {
-		t.Fatalf("⇧F8: row %v, want %v", dv.pos, start)
+	if dv.at != 1 {
+		t.Fatalf("⇧F8: change %d", dv.at)
 	}
 }
 
@@ -582,12 +601,7 @@ func TestDiffFollowsAnOutsideCommit(t *testing.T) {
 	d.Settle()
 	git := func(args ...string) {
 		t.Helper()
-		cmd := exec.Command("git", args...)
-		cmd.Dir = root
-		cmd.Env = append(os.Environ(), "GIT_AUTHOR_NAME=t", "GIT_AUTHOR_EMAIL=t@t", "GIT_COMMITTER_NAME=t", "GIT_COMMITTER_EMAIL=t@t")
-		if out, err := cmd.CombinedOutput(); err != nil {
-			t.Fatalf("git %v: %v %s", args, err, out)
-		}
+		testgit.Run(t, root, args...)
 	}
 	git("commit", "-q", "-am", "agent")
 	d.Advance(2 * time.Second)

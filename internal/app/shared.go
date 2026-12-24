@@ -5,6 +5,7 @@ import (
 
 	"github.com/lunguini/flatte"
 
+	"github.com/lunguini/penne/internal/agent"
 	"github.com/lunguini/penne/internal/localhist"
 )
 
@@ -25,6 +26,15 @@ type hub struct {
 
 	stores map[string]*localhist.Store // local history, by its folder
 	langs  *sharedLanguages            // the language services (sharedlsp.go)
+
+	changes     []*changeSet              // the last changes across files, oldest first (changeset.go)
+	pulls       heldPulls                 // the pull requests under review (pullreview.go)
+	readOnlyOK  map[string]bool           // the read-only files the user said to write anyway, by absolute path
+	writes      uint64                    // how many times Penne wrote a file of the user's
+	wroteAt     map[string]uint64         // which of them was a file's last, by absolute path (wrote)
+	denyReasons map[*agent.Request]string // reasons typed in the waiting panel for requests not answered yet (stepAway)
+	settling    int                       // those that landed and whose unsaved files the kept state does not have yet (settleChange)
+	writing     string                    // the change across files being written now ("": none), whichever window's: one at a time, and none is left behind
 }
 
 // hubWindow is one open window and its Effects.

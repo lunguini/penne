@@ -16,6 +16,7 @@ import (
 const (
 	mGoToFile             = "file.goto"
 	mGoToSymbol           = "file.gotoSymbol"
+	mFileSymbols          = "file.gotoFileSymbol"
 	mGoToLine             = "file.gotoLine"
 	mRecentFiles          = "file.recent"
 	mRecentLocations      = "file.recentLocations"
@@ -59,6 +60,8 @@ const (
 	mDuplicate            = "edit.duplicate"
 	mDeleteLine           = "edit.deleteLine"
 	mJoinLines            = "edit.joinLines"
+	mStartLine            = "edit.startLine"
+	mStartLineBefore      = "edit.startLineBefore"
 	mMoveLineUp           = "edit.moveLineUp"
 	mMoveLineDown         = "edit.moveLineDown"
 	mSelectAllOccurrences = "edit.selectAllOccurrences"
@@ -70,6 +73,8 @@ const (
 	mFindInFiles          = "edit.findInFiles"
 	mReplaceInFiles       = "edit.replaceInFiles"
 	mFindFiles            = "edit.findFiles"
+	mNextResult           = "edit.nextResult"
+	mPrevResult           = "edit.prevResult"
 	mSearchPane           = "view.searchPane"
 	mReplace              = "edit.replace"
 	mFindNext             = "edit.findNext"
@@ -121,6 +126,10 @@ const (
 	mSelectOutput         = "term.selectOutput"
 	mCopyOutput           = "term.copyOutput"
 	mCloseTab             = "file.closeTab"
+	mFinishWaiting        = "file.finishWaiting" // a tab the penne command waits for (command.go)
+	mNewFile              = "file.newFile"
+	mRenameFile           = "file.rename"
+	mTrashFile            = "file.trash"
 	mSplit                = "view.split"
 	mSplitDown            = "view.splitDown"
 	mSplitLeft            = "view.splitLeft"
@@ -129,6 +138,8 @@ const (
 	mSettings             = "file.settings"
 	mKeyboardShortcuts    = "file.keyboardShortcuts"
 	mNewAgent             = "agents.new"
+	mNewAgentWith         = "agents.newWith"
+	mNextWaiting          = "agents.nextWaiting"
 	mSendToAgent          = "agents.send"
 	mDisconnect           = "agents.disconnect"
 	mConnectCodex         = "agents.connect.codex"
@@ -141,8 +152,17 @@ const (
 	mSemanticDiff         = "review.semantic"
 	mNextChange           = "review.next"
 	mPrevChange           = "review.prev"
+	mReviewBranch         = "review.branch"
+	mReviewPull           = "review.pull"
 	mNextUnreviewed       = "review.nextUnreviewed"
 	mAcceptNext           = "review.acceptNext"
+	mComment              = "review.comment"
+	mNextComment          = "review.nextComment"
+	mPrevComment          = "review.prevComment"
+	mSendComments         = "review.sendComments"
+	mPeekChange           = "review.peekChange"
+	mRevertChange         = "review.revertChange"
+	mStageLines           = "review.stageLines"
 	mBranches             = "view.branches"
 	mCommit               = "git.commit"
 	mPush                 = "git.push"
@@ -151,6 +171,7 @@ const (
 	mAnnotate             = "view.annotate"
 	mFileHistory          = "git.history"
 	mGitLog               = "git.log"
+	mGitOwnCommits        = "git.ownCommits"
 	mSelectionHistory     = "git.historySelection"
 	mResolve              = "git.resolve"
 	mStash                = "git.stash"
@@ -170,6 +191,7 @@ const (
 	anywhere   scope = iota // in the panes Penne owns, whatever has focus
 	inEditor                // only with the editor focused
 	inTerminal              // only with a terminal focused
+	inFiles                 // only with the Files tree focused
 )
 
 // allows reports whether a command of scope sc can run with pane focused.
@@ -179,8 +201,17 @@ func (sc scope) allows(pane Pane) bool {
 		return pane == PaneEditor
 	case inTerminal:
 		return pane == PaneTerminal
+	case inFiles:
+		return pane == PaneTree
 	}
 	return true
+}
+
+// sharesScope reports whether a and b can both act with one pane focused:
+// commands of two panes (the editor's and the Files tree's) may share a
+// chord, each taken only with its pane focused.
+func (a command) sharesScope(b command) bool {
+	return a.scope == b.scope || a.scope == anywhere || b.scope == anywhere
 }
 
 // command is one thing Penne can do. keys are its chords as the settings
@@ -199,6 +230,7 @@ type command struct {
 var commands = []command{
 	{id: mGoToFile, label: "Go to File…", keys: []string{"cmd+p", "ctrl+p", "shift shift"}}, // ⇧⇧: IntelliJ's Search Everywhere
 	{id: mGoToSymbol, label: "Go to Symbol…"},
+	{id: mFileSymbols, label: "Go to Symbol in File…"},
 	{id: mGoToLine, label: "Go to Line…", keys: []string{"cmd+l", "alt+l"}},
 	{id: mRecentFiles, label: "Recent Files…"},
 	{id: mRecentLocations, label: "Recent Locations…"},
@@ -207,6 +239,11 @@ var commands = []command{
 	// focused, anywhere else a new window tab. The TUI has no window tabs,
 	// so it has no chord to send: its New Terminal is ⌥T.
 	{id: mNewTab, label: "New Tab", keys: []string{"cmd+t"}},
+	// The Files commands act on the tree's row, only with the tree
+	// focused: their chords may be the editor's (⇧F6, ⌘⌫).
+	{id: mNewFile, label: "New File…", keys: []string{"cmd+n", "ctrl+n"}, scope: inFiles},
+	{id: mRenameFile, label: "Rename…", keys: []string{"f2"}, scope: inFiles},
+	{id: mTrashFile, label: treeTrashLabel(), keys: []string{"cmd+backspace", "ctrl+backspace"}, scope: inFiles},
 	{id: mOpen, label: "Open…", keys: []string{"cmd+o", "ctrl+o"}},
 	{id: mOpenFolder, label: "Open Folder…", keys: []string{"cmd+shift+o", "alt+shift+o", "ctrl+shift+o"}},
 	{id: mAddFolder, label: "Add Folder to Workspace…"},
@@ -223,6 +260,7 @@ var commands = []command{
 	{id: mKeyboardShortcuts, label: "Keyboard Shortcuts…"},
 	{id: mInstallExtension, label: "Install Extension from File…"},
 	{id: mCloseTab, label: "Close Tab", keys: []string{"cmd+w", "ctrl+w"}},
+	{id: mFinishWaiting, label: "Save and Finish", keys: []string{"cmd+shift+s", "alt+w"}, scope: inEditor},
 	{id: mQuit, label: "Quit", keys: []string{"ctrl+q"}},
 
 	{id: mUndo, label: "Undo", keys: []string{"cmd+z", "ctrl+z"}},
@@ -253,6 +291,9 @@ var commands = []command{
 	{id: mDuplicate, label: "Duplicate Line or Selection", keys: []string{"alt+shift+down"}, scope: inEditor},
 	{id: mDeleteLine, label: "Delete Line", keys: []string{"cmd+shift+k", "alt+shift+k"}, scope: inEditor},
 	{id: mJoinLines, label: "Join Lines", keys: []string{"ctrl+shift+j", "alt+shift+j"}, scope: inEditor},
+	// VS Code's ⌘↩ and ⇧⌘↩, and IntelliJ's ⇧↩.
+	{id: mStartLine, label: "Start New Line", keys: []string{"cmd+enter", "shift+enter"}, scope: inEditor},
+	{id: mStartLineBefore, label: "Start New Line Before", keys: []string{"cmd+shift+enter", "ctrl+alt+enter"}, scope: inEditor},
 	{id: mMoveLineUp, label: "Move Line Up", keys: []string{"alt+up"}, scope: inEditor},
 	{id: mMoveLineDown, label: "Move Line Down", keys: []string{"alt+down"}, scope: inEditor},
 	{id: mSelectAllOccurrences, label: "Select All Occurrences", scope: inEditor},
@@ -266,6 +307,8 @@ var commands = []command{
 	{id: mReplaceInFiles, label: "Replace in Files…", keys: []string{"cmd+shift+h", "alt+shift+h", "ctrl+shift+h"}},
 	{id: mFindFiles, label: "Find Files…", keys: []string{"cmd+alt+shift+f", "alt+shift+n", "ctrl+alt+shift+f"}},
 	{id: mSearchPane, label: "Find in Files Pane"},
+	{id: mNextResult, label: "Next Result", keys: []string{"ctrl+alt+."}},
+	{id: mPrevResult, label: "Previous Result", keys: []string{"ctrl+alt+,"}},
 	{id: mFindNext, label: "Find Next", keys: []string{"cmd+g", "ctrl+g"}},
 	{id: mFindPrev, label: "Find Previous", keys: []string{"cmd+shift+g", "ctrl+shift+g", "shift+f3"}},
 	{id: mGoToDefinition, label: "Go to Definition", keys: []string{"cmd+b", "ctrl+alt+b"}, scope: inEditor},
@@ -282,14 +325,15 @@ var commands = []command{
 	{id: mPrevProblem, label: "Previous Problem", keys: []string{"cmd+shift+'", "shift+f2"}, scope: inEditor},
 	{id: mParameterInfo, label: "Parameter Info", scope: inEditor},
 	{id: mQuickDoc, label: "Quick Documentation", keys: []string{"f1"}, scope: inEditor},
-	{id: mRename, label: "Rename…", scope: inEditor},
+	{id: mRename, label: "Rename…", keys: []string{"shift+f6"}, scope: inEditor},
 	{id: mCallHierarchy, label: "Call Hierarchy", keys: []string{"ctrl+alt+h"}, scope: inEditor},
 	{id: mTypeHierarchy, label: "Type Hierarchy", keys: []string{"ctrl+h"}, scope: inEditor},
-	{id: mRefactorThis, label: "Refactor This…", scope: inEditor},
-	{id: mExtractFunction, label: "Extract Function", scope: inEditor},
-	{id: mExtractVariable, label: "Extract Variable", scope: inEditor},
+	{id: mRefactorThis, label: "Refactor This…", keys: []string{"ctrl+t"}, scope: inEditor},
+	{id: mExtractFunction, label: "Extract Function", keys: []string{"cmd+alt+m", "ctrl+alt+m"}, scope: inEditor},
+	{id: mExtractVariable, label: "Extract Variable", keys: []string{"cmd+alt+v", "ctrl+alt+v"}, scope: inEditor},
 	{id: mInline, label: "Inline", scope: inEditor},
 	{id: mMoveRefactor, label: "Move", scope: inEditor},
+	{id: mChangeSignature, label: "Change Signature", scope: inEditor},
 	{id: mFold, label: "Fold", keys: []string{"cmd+alt+[", "ctrl+alt+["}, scope: inEditor},
 	{id: mUnfold, label: "Unfold", keys: []string{"cmd+alt+]", "ctrl+alt+]"}, scope: inEditor},
 	{id: mFoldAll, label: "Fold All", scope: inEditor},
@@ -325,18 +369,28 @@ var commands = []command{
 	{id: mShowWelcome, label: "Show Welcome"},
 
 	{id: mChangedFiles, label: "Changed Files", keys: []string{"cmd+alt+shift+d", "alt+c", "ctrl+alt+shift+d"}},
+	{id: mReviewBranch, label: "Review Branch…"},
+	{id: mReviewPull, label: "Review Pull Request…"},
 	{id: mShowChanges, label: "Show Changes", keys: []string{"cmd+d", "alt+d", "ctrl+d"}},
 	{id: mSemanticDiff, label: "Semantic Diff"},
 	{id: mNextChange, label: "Next Change", keys: []string{"cmd+alt+shift+]", "f7"}, scope: inEditor},
 	{id: mPrevChange, label: "Previous Change", keys: []string{"cmd+alt+shift+[", "shift+f7"}, scope: inEditor},
+	{id: mPeekChange, label: "Peek Change", keys: []string{"alt+shift+f7"}, scope: inEditor},
+	{id: mRevertChange, label: "Revert Change", keys: []string{"cmd+alt+z", "ctrl+alt+z"}, scope: inEditor},
+	{id: mStageLines, label: "Stage Lines", keys: []string{"cmd+alt+shift+s", "alt+a"}, scope: inEditor},
 	{id: mNextUnreviewed, label: "Next Unreviewed Change", keys: []string{"cmd+alt+u", "ctrl+alt+u"}, scope: inEditor},
 	{id: mAcceptNext, label: "Accept Change and Go to Next", keys: []string{"cmd+alt+y", "ctrl+alt+y"}, scope: inEditor},
+	{id: mComment, label: "Comment on Change…", keys: []string{"cmd+alt+'", "alt+m"}, scope: inEditor},
+	{id: mNextComment, label: "Next Comment", keys: []string{"cmd+alt+i", "alt+i"}, scope: inEditor},
+	{id: mPrevComment, label: "Previous Comment", keys: []string{"cmd+alt+shift+i", "alt+shift+i"}, scope: inEditor},
+	{id: mSendComments, label: "Send Comments…", keys: []string{"cmd+alt+shift+'", "alt+s"}, scope: inEditor},
 
 	{id: mCommit, label: "Commit…", keys: []string{"cmd+alt+k", "ctrl+alt+k"}},
 	{id: mPush, label: "Push…", keys: []string{"cmd+alt+shift+k", "alt+shift+u"}},
 	{id: mPull, label: "Pull"},
 	{id: mFetch, label: "Fetch"},
 	{id: mGitLog, label: "Git Log"},
+	{id: mGitOwnCommits, label: "Commits Not in Main Branch"},
 	{id: mFileHistory, label: "Show History"},
 	{id: mSelectionHistory, label: "Show History for Selection"},
 	{id: mLocalHistory, label: "Show Local History"},
@@ -345,6 +399,8 @@ var commands = []command{
 	{id: mStash, label: "Stash Changes"},
 
 	{id: mNewAgent, label: "New Agent Session", keys: []string{"cmd+alt+n", "ctrl+alt+n"}},
+	{id: mNewAgentWith, label: "New Agent Session With…"},
+	{id: mNextWaiting, label: "Next Waiting Agent", keys: []string{"cmd+alt+p", "ctrl+alt+p"}},
 	{id: mSendToAgent, label: "Send to Agent", keys: []string{"cmd+alt+j", "ctrl+alt+j"}},
 	{id: mRenameAgent, label: "Rename Session…"},
 	{id: mConnectClaude, label: "Connect Claude Code…"},
@@ -480,6 +536,10 @@ var presets = []preset{
 		mGoToBookmark9:        {"ctrl+9"},
 		mDuplicate:            {"cmd+d", "ctrl+d"},
 		mDeleteLine:           {"cmd+backspace", "alt+shift+k"},
+		mNextResult:           {"alt+cmd+down", "ctrl+alt+down"}, // its next occurrence; with no results shown, a cursor below
+		mPrevResult:           {"alt+cmd+up", "ctrl+alt+up"},
+		mStartLine:            {"shift+enter", "cmd+shift+enter"}, // ⇧⌘↩ completes the statement there, then starts the line
+		mStartLineBefore:      {"alt+cmd+enter", "ctrl+alt+enter"},
 		mMoveLineUp:           {"alt+shift+up"},
 		mMoveLineDown:         {"alt+shift+down"},
 		mSelectAllOccurrences: {"ctrl+cmd+g", "alt+shift+g"},
@@ -495,9 +555,14 @@ var presets = []preset{
 		mOptimizeImports:      {"ctrl+alt+o"},
 		mSwitchWorkspace:      {"ctrl+alt+shift+o", "ctrl+alt+w"}, // ⌃⌥O optimizes imports
 		mParameterInfo:        {"cmd+p", "alt+p"},
-		mRename:               {"shift+f6"},
+		mRenameFile:           {"shift+f6"}, // F2 is Next Problem there
 		mSurround:             {"alt+cmd+t"},
-		mRefactorThis:         {"ctrl+t"},
+		mInline:               {"alt+cmd+n", "ctrl+alt+n"},
+		mMoveRefactor:         {"f6"},
+		mChangeSignature:      {"cmd+f6", "ctrl+f6"},
+		mLanguage:             {"cmd+shift+l"},                   // F6 moves
+		mNewAgent:             {"cmd+alt+shift+n"},               // ⌥⌘N inlines
+		mFileSymbols:          {"cmd+f12", "ctrl+f12"},           // the file's structure
 		mToggleAgents:         {"cmd+alt+shift+b", "ctrl+alt+a"}, // ⌥⌘B goes to the implementation
 		mFindUsages:           {"alt+f7", "ctrl+alt+f7"},
 		mToggleFiles:          {"cmd+1", "alt+1"}, // IntelliJ on Linux: Alt+1, Alt+9
@@ -527,6 +592,8 @@ var presets = []preset{
 		mFindNext:      {"ctrl+alt+g"}, // ⌃G adds an occurrence in the editor
 		mShowBookmarks: {"ctrl+alt+q"},
 		mSurround:      {"ctrl+alt+t"},
+		mLanguage:      {"ctrl+alt+r"},
+		mNewAgent:      {"alt+n"},
 	}},
 	// VS Code's macOS keymap: ⌘D adds the next occurrence, F1 is the
 	// palette too, ⌘K M picks the language, ⌘K ⌘S the shortcuts, ⌘K ⌘\
@@ -536,7 +603,12 @@ var presets = []preset{
 	// changes (Run and Debug there, which Penne has not). ⌘K still clears
 	// the terminal from within it.
 	{id: "vscode", label: "VS Code (macOS)", chords: map[string][]string{
-		mCommandPalette:    {"cmd+shift+p", "f1", "alt+shift+p", "ctrl+shift+p"},
+		mCommandPalette: {"cmd+shift+p", "f1", "alt+shift+p", "ctrl+shift+p"},
+		// ⇧⌘O is the file's symbols there, and ⌘K ⌘O opens a folder.
+		mFileSymbols:       {"cmd+shift+o", "ctrl+shift+o", "ctrl+f12"},
+		mOpenFolder:        {"cmd+k cmd+o", "ctrl+k ctrl+o", "alt+shift+o"},
+		mRename:            {"f2"},
+		mRefactorThis:      {"ctrl+shift+r", "ctrl+t"},
 		mLanguage:          {"cmd+k m", "f6"},
 		mKeyboardShortcuts: {"cmd+k cmd+s", "ctrl+k ctrl+s"}, // VS Code on Linux
 		mQuickDoc:          {"cmd+k cmd+i", "ctrl+k ctrl+i"}, // Show Hover (F1 is the palette there)
@@ -554,13 +626,23 @@ var presets = []preset{
 		mQuickFix:          {"cmd+.", "alt+enter"},
 		mNextProblem:       {"f8"},
 		mPrevProblem:       {"shift+f8"},
+		mNextResult:        {"f4"},
+		mPrevResult:        {"shift+f4"},
+		mTerminalFocus:     {"ctrl+`"},
+		mStartLine:         {"cmd+enter", "ctrl+enter"},
+		mStartLineBefore:   {"cmd+shift+enter", "ctrl+shift+enter"},
 		mFoldAll:           {"cmd+k cmd+0", "ctrl+k ctrl+0"},
 		mUnfoldAll:         {"cmd+k cmd+j", "ctrl+k ctrl+j"},
+	}, terminal: map[string][]string{
+		mTerminalFocus: {"ctrl+alt+x"}, // F4 is the next result, and a terminal has no ⌃`
 	}},
 	{id: "winlinux", label: "Windows / Linux", swap: true, chords: map[string][]string{
 		mZoomOut:        {"alt+-", "ctrl+shift+-"},
 		mZoomReset:      {"alt+0"},
-		mGoToDefinition: {"f12"}, // ⌃⌥B is Agents once ⌘ becomes ⌃
+		mGoToDefinition: {"f12"},           // ⌃⌥B is Agents once ⌘ becomes ⌃
+		mRefactorThis:   {"alt+shift+t"},   // ⌃T is New Tab once ⌘ becomes ⌃
+		mNextResult:     {"ctrl+alt+down"}, // ⌃⌥, is the previous terminal
+		mPrevResult:     {"ctrl+alt+up"},
 		mGoToBookmark0:  {"alt+shift+0"},
 		mGoToBookmark1:  {"alt+shift+1"},
 		mGoToBookmark2:  {"alt+shift+2"},
@@ -831,7 +913,18 @@ func (s *State) is(k flatte.KeyEvent, id string) bool {
 // its scope allows; the chords a menu bar takes never reach it (a host
 // makes them the item's MenuEvent). It reports whether k was one.
 func (s *State) shortcut(k flatte.KeyEvent, fx flatte.Effects[State]) bool {
-	return s.shortcutIn(k, fx, anywhere)
+	if s.shortcutIn(k, fx, anywhere) {
+		return true
+	}
+	// A window's menu bar takes the editor's ⌘ chords from any pane, but for
+	// an item that is off (freeChords): it answers from any pane too.
+	if s.inWindow() && k.Mod.Contains(flatte.ModSuper) {
+		if id := s.lookup(k, inEditor); slices.Contains(saysWhenOff, id) {
+			s.menu(id, fx)
+			return true
+		}
+	}
+	return false
 }
 
 // terminalShortcut is shortcut for the chords that need a terminal
@@ -845,12 +938,17 @@ func (s *State) editorShortcut(k flatte.KeyEvent, fx flatte.Effects[State]) bool
 	return s.shortcutIn(k, fx, inEditor)
 }
 
+// treeShortcut is shortcut for the chords that need the Files tree focused.
+func (s *State) treeShortcut(k flatte.KeyEvent, fx flatte.Effects[State]) bool {
+	return s.shortcutIn(k, fx, inFiles)
+}
+
 func (s *State) shortcutIn(k flatte.KeyEvent, fx flatte.Effects[State], where scope) bool {
 	if s.startSequence(k, fx) {
 		return true
 	}
 	id := s.lookup(k, where)
-	if id == "" {
+	if id == "" || s.leavesKey(id, k) {
 		return false
 	}
 	s.menu(id, fx)
@@ -865,6 +963,21 @@ func (s *State) lookup(k flatte.KeyEvent, where scope) string {
 		}
 	}
 	return ""
+}
+
+// leavesKey reports a command whose chords mean something else where it
+// cannot run: ⇧↩ and ⌘↩ belong to a field or a page there, and IntelliJ's
+// ⌥⌘↓ adds a cursor while no results show.
+func (s *State) leavesKey(id string, k flatte.KeyEvent) bool {
+	switch id {
+	case mFinishWaiting:
+		return !s.waitedFor(s.currentFile().path)
+	case mStartLine, mStartLineBefore:
+		return !s.canEditMenu(id)
+	case mNextResult, mPrevResult:
+		return !s.canStepResults() && (k.Key == flatte.KeyUp || k.Key == flatte.KeyDown)
+	}
+	return false
 }
 
 // chordEq is whether a and b are the same chord: the key, the letter in

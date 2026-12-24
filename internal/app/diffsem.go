@@ -36,6 +36,8 @@ type diffRowsCacheKey struct {
 	sideBySide  bool
 	all         bool
 	hideFormat  bool
+	noted       uint64 // the review's comments,
+	cols        int    // and how wide they wrap (0: there are none)
 }
 
 type symbolPicker struct {
@@ -127,6 +129,7 @@ func (s *State) diffRowsKey(dv *diffView, sideBySide bool) diffRowsCacheKey {
 		ops: dv.opsVersion, result: dv.resultVersion, folds: dv.foldVersion,
 		semantic: semantic, sideBySide: sideBySide, all: dv.all,
 		hideFormat: semantic && dv.hideFormatting,
+		noted:      dv.noted, cols: s.remarkCols(dv, sideBySide),
 	}
 }
 
@@ -160,6 +163,9 @@ func (s *State) makeDiffRows(dv *diffView, key diffRowsCacheKey) []diff.Row {
 	}
 	if key.semantic {
 		rows = semanticRows(rows, *dv.semantic, dv.hideFormatting, dv.semanticOpen)
+	}
+	if key.cols > 0 {
+		rows = dv.withRemarks(rows, key.cols)
 	}
 	return rows
 }

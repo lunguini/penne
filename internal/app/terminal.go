@@ -297,7 +297,7 @@ func (s *State) startTerminal(dir, hist, session string, fx flatte.Effects[State
 		}
 		tm.hist, tm.histName = h, name
 	}
-	if zmxPath := s.zmxProgram(); zmxPath != "" {
+	if s.zmxToStart() != "" {
 		if session == "" {
 			session = zmx.NewName(filepath.Base(s.rootAbs()))
 		}
@@ -600,9 +600,12 @@ func (s *State) terminalKey(k flatte.KeyEvent, fx flatte.Effects[State]) {
 	switch {
 	case s.is(k, mTerminalFocus):
 		s.toggleTerminalFocus(fx)
+	case s.is(k, mToggleTerm): // the chord that called it sends it away
+		s.menu(mToggleTerm, fx)
 	case k.Mod.Contains(flatte.ModSuper) && s.terminalShortcut(k, fx):
 	case k.Mod.Contains(flatte.ModSuper) && tm != nil && !tm.exited && isEditKey(k):
 		tm.back, tm.sel = 0, term.Span{}
+		s.answeredInTerminal(tm)
 		tm.screen.Key(k) // ⌘+Delete and ⌘-arrows edit the program's line
 	case k.Mod.Contains(flatte.ModSuper):
 		s.shortcut(k, fx) // ⌘P and friends work from the terminal too
@@ -619,6 +622,7 @@ func (s *State) terminalKey(k flatte.KeyEvent, fx flatte.Effects[State]) {
 		}
 	default:
 		tm.back, tm.sel, tm.picked = 0, term.Span{}, false // typing returns to the output
+		s.answeredInTerminal(tm)
 		tm.screen.Key(k)
 	}
 }
@@ -780,6 +784,9 @@ func (s *State) terminalMouse(m flatte.MouseEvent, button flatte.MouseButton) {
 		}
 		return
 	}
+	if m.Action == flatte.MousePress {
+		s.answeredInTerminal(tm)
+	}
 	tm.screen.Mouse(x, y, button, m.Action, m.Mod)
 }
 
@@ -858,13 +865,19 @@ func (s *State) shellIntegration(argv, env []string) ([]string, []string) {
 }
 
 // zmxProgram is the zmx to run terminals in, or "" for plain shells: off in the
-// settings, or not installed (said once, in the notice line).
+// settings, or not installed.
 func (s *State) zmxProgram() string {
 	if s.settings.cfg.Terminal.NoZmx {
 		return ""
 	}
-	p := s.deps.zmxPath()
-	if p == "" && !s.terms.zmxMissingSaid {
+	return s.deps.zmxPath()
+}
+
+// zmxToStart is zmxProgram for a terminal about to start, which says once,
+// in the notice line, that zmx is not installed.
+func (s *State) zmxToStart() string {
+	p := s.zmxProgram()
+	if p == "" && !s.settings.cfg.Terminal.NoZmx && !s.terms.zmxMissingSaid {
 		s.terms.zmxMissingSaid = true
 		s.notice = "zmx is not installed: terminals end when Penne quits (brew install neurosnap/tap/zmx)"
 	}

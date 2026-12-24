@@ -93,6 +93,7 @@ type State struct {
 	paneBodies            map[int]layout.Rect // the other panes' bodies, by pane, from the last LayoutEvent
 	codeDrag              pointerHold         // a selection drag in the code view
 	barDrag               bool                // the editor's scroll bar is held
+	lineDrag              bool                // lines of a review are being picked by their numbers
 	barXDrag              bool                // its sideways one is
 	tabDrag               tabDrag             // a tab held to reorder the strip
 	// stripTabs is each tab strip's tabs' widths in the last layout, by the
@@ -144,6 +145,7 @@ type State struct {
 	revealWant   string                   // a path reveal waits on unread folders for (loadWanted)
 	index        fileIndex                // the files of a tree not read whole
 	treeWatch    treeWatchState
+	looks        looks
 
 	files             map[string]*openFile   // every open file by path, so edits survive switching
 	wraps             *wrapCache             // wrapped lines' rows (soft wrap), shared by every pane
@@ -152,7 +154,10 @@ type State struct {
 	diffs             map[string]*diffView   // open diff tabs by the file they show
 	changes           map[string]*changeList // open changes tabs by the folder they list
 	branches          branchesState
-	branchesSeen      map[string]vcs.BranchState // by project, as last listed
+	refPick           refPicker
+	renames           map[string]map[string]string     // by revision, what each renamed file was called (renames.go)
+	reviewed          map[string]*restore.BranchReview // the branches reviewed, by their reviews' ID
+	branchesSeen      map[string]vcs.BranchState       // by project, as last listed
 	branchWriteActive bool
 	// active is the project the window is about ("": the workspace); seen
 	// are the tree row and file it last followed.
@@ -169,6 +174,10 @@ type State struct {
 	pane           int
 	lastEditorView int
 	lastEditorPath string
+	followed       map[string]bool    // the files the status bar says were updated from disk
+	followedNote   string             // as it says so (noteFollowed)
+	focusAt        focusSpot          // where the keyboard was after the last event
+	cameFrom       map[Pane]focusSpot // where it came to each area from (noteFocus)
 	splits         splitBox
 	// navigation is the definition/reference picker, with a small history
 	// of source positions for Go to Definition's Go Back and Go Forward.
@@ -194,14 +203,21 @@ type State struct {
 	drop       tabDrop         // where a tab dragged off the strip would land
 	loadFailed map[string]bool // files whose last load failed: opened again only on request
 
-	confirmingQuit bool     // the unsaved-changes alert is up
-	quitAfterSave  bool     // "Save All" chosen: quit once every save lands
-	opening        []string // paths handed over from outside, looked at one at a time (openSystem)
+	confirmingQuit bool // the unsaved-changes alert is up
+	lossTold       bool // leaving was told to lose comments that cannot be kept, with no dialog to ask in
+	quitAfterSave  bool // "Save All" chosen: quit once every save lands
+	// leaveAfterChange: quitting or closing the window waits for saves or a
+	// change across files, and goes on after them (requestLeave's before).
+	leaveAfterChange string
+	leaveNow         bool                // the user leaves without waiting for them
+	savesRun         map[*fileDoc]string // the saves this window prepares or writes, with their files' names (saves.go)
+	opening          []string            // paths handed over from outside, looked at one at a time (openSystem)
 	// switchAfterSave: "Save All" chosen before opening another folder,
 	// opened once every save lands.
 	switchAfterSave *switchTarget
-	openOnScan      []string // files to open once the workspace scan lands
-	notice          string   // a one-line message for the status bar; cleared by the next key
+	openOnScan      []string     // files to open once the workspace scan lands
+	command         commandState // what the penne command asked of this window (command.go)
+	notice          string       // a one-line message for the status bar; cleared by the next key
 	// chordWait is a sequence's first stroke waiting for its second (⌘K M).
 	chordWait      chordWait
 	taps           modifierTaps   // a modifier tapped alone, toward a double tap (⇧⇧)
@@ -213,6 +229,7 @@ type State struct {
 	completion     completion      // the suggestions popup (completion.go)
 	snippet        *snippetSession // the stops of a snippet being filled in (snippet.go)
 	quickFix       quickFix        // the quick fixes list (quickfix.go)
+	running        *commandRun     // the action whose command the server runs (quickfix.go)
 	projectSymbols projectSymbolIndex
 	outline        outlineState
 	language       languagePicker
@@ -225,6 +242,7 @@ type State struct {
 	problems       problemsState // the Problems window (problemsview.go)
 	commit         commitState
 	gitLog         gitLog                  // the Git Log tool window (gitlog.go)
+	peek           changePeek              // the open popover of a change marker (changepeek.go)
 	blameHover     blameHover              // the commit under the pointer in an annotate gutter
 	commitMessages map[string]string       // whole commit messages read for blame's hover, by hash
 	histories      map[string]*historyList // history tabs, by key
@@ -236,6 +254,9 @@ type State struct {
 	toolRails      railLayout              // the tool buttons the user moved (zero: their home groups)
 	railDrag       railDrag                // a side bar button held
 	wide           bool                    // the frame is wide enough for the sessions pane
+	commentBox     commentBox              // the comment being written (commentbox.go)
+	send           sendSheet               // a review's comments on their way to an agent (commentsend.go)
+	waiting        waitingPanel            // who waits for the user (waiting.go)
 	frameW, frameH int                     // the frame, in cells (columns and lines)
 	sizes          sizes
 	sizeDrag       sizeDrag
@@ -366,6 +387,9 @@ func App(s *State) flatte.App[State] {
 // the light editor starts only what editing its files needs.
 func Init(s *State, fx flatte.Effects[State]) {
 	s.hostAlone(fx)
+	if s.shell == nil {
+		s.startCommands(fx)
+	}
 	s.offerPreviousCrash(fx)
 	if s.light {
 		s.initLight(fx)
@@ -383,6 +407,7 @@ func Init(s *State, fx flatte.Effects[State]) {
 	s.watchDisk(fx)
 	s.pruneLocalStores(fx)
 	if !s.noFolder { // else once one opens (switchTo)
+		s.recoverChanges(fx)
 		s.startWorkspaceServices(fx)
 	}
 }
@@ -527,9 +552,15 @@ func (s *State) treeNodes(es []workspace.Entry) []flatui.TreeNode {
 func Handle(s *State, ev flatte.Event, fx flatte.Effects[State]) {
 	left, wasEditor := s.currentFile().openFile, s.focused() == PaneEditor
 	s.followNavigation() // where the caret is before the event: work that landed since may have moved it
+	s.syncHits()         // and the search results where a file changed on disk has them
 	_, s.keyed = ev.(flatte.KeyEvent)
-	defer s.noteDocs()     // the very last: the documents as this window followed them (shareddocs.go)
-	defer s.memoProblems() // last: after every change the event and the follow-ups made
+	if m, press := ev.(flatte.MouseEvent); s.keyed || press && m.Action == flatte.MousePress {
+		s.noteLook()
+	}
+	defer s.noteDocs()      // the very last: the documents as this window followed them (shareddocs.go)
+	defer s.noteFocus()     // where the keyboard ended up, and came from (toolfocus.go)
+	defer s.settleWaits(fx) // the commands whose tab went
+	defer s.memoProblems()  // last: after every change the event and the follow-ups made
 	defer s.refreshTreeFindIfDue(fx)
 	defer s.loadWanted(fx)                                 // the folders a reveal or the shown file waits on
 	defer func() { s.autoSaveLeft(left, wasEditor, fx) }() // auto-save on focus change, once the event is done
@@ -537,14 +568,18 @@ func Handle(s *State, ev flatte.Event, fx flatte.Effects[State]) {
 	defer s.requestFind(false, fx)                              // edits and file switches keep the matches current
 	defer func() { s.colorize(s.currentFile().openFile, fx) }() // scrolling colors what comes into view (the file as of the end)
 	defer s.colorizeDiff(fx)                                    // and so does the shown diff (after the refresh below)
+	defer s.colorizeMerge(fx)                                   // and the shown merge view
 	defer s.refreshDiffs(fx)                                    // diffs follow edits to their files
 	defer s.followProject(fx)                                   // the window turns to the project chosen
 	defer s.revealTabs()                                        // the shown tabs stay in view
 	defer s.syncMarkdown(fx, false)                             // rendered Markdown follows its text after pane loads
 	defer s.followTouches()                                     // Files marks the selected agent's files as they change
 	defer s.syncLanguage(fx)                                    // the language servers' documents follow the tabs and their text
+	defer s.holdStale()                                         // but first, what was said of a text the disk has replaced
+	defer s.syncChanges(fx)                                     // the gutter marks what changed since HEAD
 	defer s.syncBlame(fx)                                       // blame is asked for the files that show it
 	defer s.loadPanes(fx)                                       // every pane's file loads, however it came to show
+	defer s.syncLogTree()                                       // the Git Log's branches, and the sessions on them
 	defer s.syncOutline(fx)                                     // the outline uses the file's symbols
 	defer s.followCompletion(fx)                                // the suggestions follow the word typed, or close
 	defer s.followSnippet()                                     // a snippet's stops end when the caret leaves them
@@ -591,6 +626,7 @@ func Handle(s *State, ev flatte.Event, fx flatte.Effects[State]) {
 		s.releaseTabs("")
 		s.settings.choice.Close() // its side-by-side or pop-up form may change
 		s.frameW, s.frameH = e.Width, e.Height
+		s.wrapWaiting()
 		s.wide = e.Width >= sessionsHideBelow
 		s.leaveHidden()
 	case flatte.MenuEvent:
@@ -648,6 +684,13 @@ func (s *State) adoptLayout(rects map[string]layout.Rect, points map[string]layo
 			}
 			s.pointRects[id] = r
 		}
+	}
+	s.measureBranchReview(points)
+	if r, ok := rects[idCommentText]; ok {
+		s.commentBox.text.SetSize(r.W, r.H)
+	}
+	if r, ok := rects[idSendText]; ok {
+		s.send.text.SetSize(r.W, r.H)
 	}
 	if r, ok := rects[idCommitMessage]; ok {
 		s.commit.msg.SetSize(r.W, r.H)
@@ -719,10 +762,10 @@ func (s *State) adoptLayout(rects map[string]layout.Rect, points map[string]layo
 	}
 	if r, ok := rects[idEditorBody]; ok {
 		s.useBody(r)
-		s.clampScroll()
 	} else if r, ok := rects[idTermBody]; ok {
 		s.useBody(r)
 	}
+	s.clampPanes()
 	s.adoptTerms(rects, points)
 	s.adoptTabs(rects, points)
 	s.measureOutline()
@@ -870,6 +913,10 @@ func (s *State) key(k flatte.KeyEvent, fx flatte.Effects[State]) {
 	if s.onboardKey(k, fx) || s.newTabKey(k, fx) {
 		return
 	}
+	if s.is(k, mNextWaiting) { // who waits for the user, from any pane: a terminal has the keys while an agent works
+		s.nextWaiting(1, fx)
+		return
+	}
 	if s.is(k, mTerminalFocus) { // ⌃`: the terminal's own toggle, from any pane
 		s.toggleTerminalFocus(fx)
 		return
@@ -914,8 +961,13 @@ func (s *State) key(k flatte.KeyEvent, fx flatte.Effects[State]) {
 		s.selectAgent("") // Files stops following it
 		return
 	}
+	if (s.focused() == PaneTree || s.focused() == PaneSessions) && s.inWindow() && k.Key == flatte.KeyEscape && k.Mod == 0 {
+		s.focusEditor() // as from every other tool
+		return
+	}
 	// The editor takes keys first: Tab types a tab there. Escape steps back:
-	// extra cursors, then the selection, then focus to the files.
+	// extra cursors, then the selection, then, in a terminal, focus to the
+	// files. In a window it stays: Escape there makes sure nothing is open.
 	if s.focused() == PaneEditor {
 		if s.settingsKey(k, fx) || s.editorShortcut(k, fx) || s.diffKey(k) || s.changesKey(k, fx) || s.historyKeyEvent(k, fx) || s.mergeKey(k, fx) {
 			return
@@ -928,13 +980,14 @@ func (s *State) key(k flatte.KeyEvent, fx flatte.Effects[State]) {
 			// buffer to ask about selections: focus goes back to the files.
 			d := s.currentFile().doc
 			switch {
-			case !s.currentFile().ready():
+			case !s.currentFile().ready() && !s.inWindow():
 				s.focus.Select(int(PaneTree))
+			case !s.currentFile().ready():
 			case d.Multi():
 				d.Collapse()
 			case hasSelection(d):
 				d.SetCursor(d.Cursor(), false)
-			default:
+			case !s.inWindow():
 				s.focus.Select(int(PaneTree))
 			}
 			if s.focused() == PaneTree {
@@ -969,13 +1022,10 @@ func (s *State) key(k flatte.KeyEvent, fx flatte.Effects[State]) {
 func (s *State) treeKey(k flatte.KeyEvent, fx flatte.Effects[State]) {
 	tree := s.filesTree()
 	id := tree.CursorID()
+	if s.treeShortcut(k, fx) { // New File, Rename and Move to Trash by the keymap
+		return
+	}
 	switch {
-	case k.Key == flatte.KeyF2:
-		s.beginTreeRename(id)
-	case k.Key == flatte.KeyBackspace && primary(k):
-		if id != "" {
-			s.confirmTreeTrash(id, fx)
-		}
 	case isRune(k, 'k'):
 		tree.MoveUp()
 	case isRune(k, 'j'):

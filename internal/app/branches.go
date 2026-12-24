@@ -3,7 +3,7 @@ package app
 import (
 	"context"
 	"errors"
-	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -38,13 +38,19 @@ const (
 	actBranchMerge    = "branch.merge"
 	actBranchRebase   = "branch.rebase"
 	actBranchCompare  = "branch.compare"
+	actBranchReview   = "branch.review"
 	actBranchRename   = "branch.rename"
 	actBranchDelete   = "branch.delete"
+	actBranchPull     = "branch.pullCurrent"
+	actBranchPush     = "branch.pushNamed"
+	actBranchOwn      = "branch.own"      // the log of what it has that the main branch does not
+	actWorktreeOpen   = "branch.worktree" // arg: the working tree's top
 )
 
 type branchesState struct {
 	workspace string
 	info      vcs.BranchState
+	tree      *refTree // info's refs as the Git Log lists them (nil: not listed yet)
 	open      bool
 	loading   bool
 	polling   bool
@@ -80,7 +86,7 @@ type branchAction struct {
 
 func (s *State) watchBranches(fx flatte.Effects[State]) {
 	s.loadBranches(fx)
-	_ = flatte.Every(fx, "branches.watch", 2*time.Second, func(s *State, _ time.Time) { s.branchTick(fx) })
+	s.lookEvery(2*time.Second, (*State).branchTick, fx)
 }
 
 func (s *State) loadBranches(fx flatte.Effects[State]) {
@@ -96,40 +102,116 @@ func (s *State) loadBranches(fx flatte.Effects[State]) {
 		s.branches = branchesState{workspace: root, info: s.branchesSeen[root]}
 	}
 	s.branches.loading = true
-	listBranches := s.deps.listBranches
+	listBranches, prior := s.deps.listBranches, s.branches.info.Local
 	flatte.Latest(fx, "branches.list",
-		func(ctx context.Context) (vcs.BranchState, error) { return listBranches(ctx, root) },
-		func(s *State, state vcs.BranchState, err error) {
+		func(ctx context.Context) (branchListing, error) {
+			state, err := listBranches(ctx, root)
+			if err != nil {
+				return branchListing{}, err
+			}
+			return newBranchListing(ctx, state, prior), nil
+		},
+		func(s *State, l branchListing, err error) {
+			state := l.info
 			if s.branches.workspace != root {
 				return
 			}
 			s.branches.loading = false
 			if errors.Is(err, vcs.ErrNoRepo) {
-				s.branches.info, s.branches.err = vcs.BranchState{}, ""
+				s.branches.info, s.branches.tree, s.branches.err = vcs.BranchState{}, nil, ""
 				return
 			}
 			if err != nil {
 				s.branches.err = err.Error()
 				return
 			}
-			moved := false
-			if was := s.branches.info; was.Top == state.Top && was.Commit != "" && was.Commit != state.Commit && !s.branchWriteActive {
+			was := s.branches.info
+			moved := was.Top == state.Top && was.Stamp != "" && was.Stamp != state.Stamp && !s.branchWriteActive
+			if was.Top == state.Top && was.Commit != "" && was.Commit != state.Commit && !s.branchWriteActive {
 				s.reloadDiffBases(state.Top, fx) // moved outside Penne since the last look
 				s.refreshChanges(state.Top, fx)
 				moved = true
 			}
-			s.branches.info = state
-			if s.gitLog.open {
-				s.syncLogBranches()
-			}
-			if moved {
-				s.reloadGitLog(fx)
-			}
+			s.branches.info, s.branches.tree = state, l.tree
+			s.treeWatch.whole = s.treeWatch.whole || moved // files may have changed that git calls clean
+			s.countBranches(l.uncounted, fx)
+			s.followRefs(moved, fx)
+			s.followBranchReviews(fx)
 			if s.branchesSeen == nil {
 				s.branchesSeen = map[string]vcs.BranchState{}
 			}
 			s.branchesSeen[root] = state
 			s.branchClamp()
+		})
+}
+
+// branchListing is a listing of the branches, and what else is worked out
+// from it off the loop: the Git Log's tree, and the branches whose place
+// against their upstream is still to be counted.
+type branchListing struct {
+	info      vcs.BranchState
+	tree      *refTree
+	uncounted []string
+}
+
+// newBranchListing completes state. A branch that is where it was in prior,
+// as is its upstream, keeps the counts it had; the current one, which the
+// window names, is counted now, and the rest after the listing shows.
+func newBranchListing(ctx context.Context, state vcs.BranchState, prior []vcs.Branch) branchListing {
+	known := make(map[string]vcs.Branch, len(prior))
+	for _, b := range prior {
+		known[b.Name] = b
+	}
+	l := branchListing{info: state}
+	for i := range l.info.Local {
+		b := &l.info.Local[i]
+		if b.Counted || b.Tracked == "" {
+			continue
+		}
+		if was := known[b.Name]; was.Counted && was.Commit == b.Commit && was.Tracked == b.Tracked {
+			b.Counted, b.Ahead, b.Behind = true, was.Ahead, was.Behind
+			continue
+		}
+		if b.Current {
+			if got, err := vcs.TrackBranches(ctx, state.Top, []string{b.Name}); err == nil && len(got) == 1 {
+				b.Counted, b.Ahead, b.Behind = true, got[0].Ahead, got[0].Behind
+				continue
+			}
+		}
+		l.uncounted = append(l.uncounted, b.Name)
+	}
+	l.tree = buildRefTree(l.info)
+	return l
+}
+
+// countBranches counts how far the branches names are ahead and behind,
+// after the listing that found them shows: thousands take a while.
+func (s *State) countBranches(names []string, fx flatte.Effects[State]) {
+	if len(names) == 0 {
+		return
+	}
+	top := s.branches.info.Top
+	flatte.Latest(fx, "branches.count",
+		func(ctx context.Context) (map[string]vcs.Branch, error) {
+			counted, err := vcs.TrackBranches(ctx, top, names)
+			by := make(map[string]vcs.Branch, len(counted))
+			for _, b := range counted {
+				by[b.Name] = b
+			}
+			return by, err
+		},
+		func(s *State, counted map[string]vcs.Branch, err error) {
+			if err != nil || s.branches.info.Top != top {
+				return // not known: the rows say so
+			}
+			// A copy: a listing under way reads the one there is.
+			local := slices.Clone(s.branches.info.Local)
+			for i := range local {
+				if b, ok := counted[local[i].Name]; ok && b.Commit == local[i].Commit {
+					local[i].Counted, local[i].Ahead, local[i].Behind = true, b.Ahead, b.Behind
+				}
+			}
+			s.branches.info.Local = local
 		})
 }
 
@@ -168,7 +250,7 @@ func (s *State) branchTick(fx flatte.Effects[State]) {
 				return
 			}
 			old := s.branches.info
-			changed := old.Branch != state.Branch || old.Head != state.Head || old.Operation != state.Operation
+			changed := old.Branch != state.Branch || old.Head != state.Head || old.Operation != state.Operation || old.Stamp != state.Stamp
 			moved := old.Commit != state.Commit
 			s.branches.info.Branch, s.branches.info.Head, s.branches.info.Commit = state.Branch, state.Head, state.Commit
 			s.branches.info.Operation = state.Operation
@@ -177,6 +259,7 @@ func (s *State) branchTick(fx flatte.Effects[State]) {
 				s.loadBranches(fx)
 			}
 			if moved { // committed, reset or checked out outside Penne
+				s.treeWatch.whole = true
 				s.reblame(dir, fx)
 				s.reloadDiffBases(dir, fx)
 				s.refreshChanges(dir, fx)
@@ -286,9 +369,15 @@ func (s *State) branchMove(n int) {
 
 func (s *State) branchKey(k flatte.KeyEvent, fx flatte.Effects[State]) {
 	b := &s.branches
-	if b.confirming != nil || b.busy != nil {
+	if b.confirming != nil {
 		if k.Key == flatte.KeyEscape && b.busy == nil {
 			b.confirming = nil
+		}
+		return
+	}
+	if b.busy != nil {
+		if k.Key == flatte.KeyEscape {
+			s.closeBranches()
 		}
 		return
 	}
@@ -467,15 +556,8 @@ func (s *State) branchRow(i int, choice branchChoice, selected bool) kit.ListRow
 	if choice.branch.Current {
 		row.Icon, row.Glyph = layout.IconCheck, "✓"
 	}
-	var counts []string
-	if choice.branch.Ahead > 0 {
-		counts = append(counts, fmt.Sprintf("↑%d", choice.branch.Ahead))
-	}
-	if choice.branch.Behind > 0 {
-		counts = append(counts, fmt.Sprintf("↓%d", choice.branch.Behind))
-	}
-	if len(counts) > 0 {
-		row.Trailing = append(row.Trailing, layout.Label{Text: strings.Join(counts, " "), Style: layout.TextStyle{Role: layout.TextMeta}})
+	if counts := branchCounts(choice.branch); counts != nil {
+		row.Trailing = append(row.Trailing, counts)
 	}
 	// Its actions behind a ›, as IntelliJ's branch rows: → or a click on
 	// it opens them beside the row.
@@ -488,6 +570,32 @@ func (s *State) branchRow(i int, choice branchChoice, selected bool) kit.ListRow
 	return row
 }
 
+// branchCounts is how far a branch is ahead of and behind its upstream,
+// at the end of its row: "…" until counted, "gone" when the upstream it is
+// set to no longer exists, nil when it has none or is level with it.
+func branchCounts(b vcs.Branch) layout.Node {
+	var text, tip string
+	switch {
+	case b.Gone:
+		text, tip = "gone", "Its upstream "+b.Upstream+" no longer exists"
+	case b.Tracked != "" && !b.Counted:
+		text, tip = "…", "Not yet counted against "+b.Upstream
+	default:
+		var counts, words []string
+		if b.Ahead > 0 {
+			counts, words = append(counts, "↑"+strconv.Itoa(b.Ahead)), append(words, strconv.Itoa(b.Ahead)+" ahead of")
+		}
+		if b.Behind > 0 {
+			counts, words = append(counts, "↓"+strconv.Itoa(b.Behind)), append(words, strconv.Itoa(b.Behind)+" behind")
+		}
+		text, tip = strings.Join(counts, " "), strings.Join(words, ", ")+" "+b.Upstream
+	}
+	if text == "" {
+		return nil
+	}
+	return layout.Label{NodeBase: layout.NodeBase{Tooltip: tip}, Text: text, Style: layout.TextStyle{Role: layout.TextMeta}}
+}
+
 // branchMenuItem is one action a branch offers, in its submenu and its
 // context menu alike.
 type branchMenuItem struct {
@@ -497,14 +605,15 @@ type branchMenuItem struct {
 }
 
 // branchActions is what choice offers: check it out, branch from it,
-// merge it in, rebase onto it, compare with it; a local one is renamed and
-// deleted too. The current branch cannot be merged, rebased onto, compared
-// with or deleted.
+// review what it changes, merge it in, rebase onto it, compare with it, list its own commits; a
+// local one is renamed, deleted and pushed too, the current one pulled. The
+// current branch cannot be merged, rebased onto, compared with or deleted.
 func (s *State) branchActions(choice branchChoice) []branchMenuItem {
 	ref, cur := branchRef(choice), !choice.remote && choice.branch.Current
 	items := []branchMenuItem{
 		{kind: actBranchCheckout, arg: ref, label: "Checkout"},
 		{kind: actBranchNew, arg: ref, label: "New Branch from Here…"},
+		{kind: actBranchReview, arg: ref, label: "Review Branch", sepBefore: true},
 		{kind: actBranchMerge, arg: ref, label: "Merge into Current", disabled: cur, sepBefore: true},
 		{kind: actBranchRebase, arg: ref, label: "Rebase Current onto This", disabled: cur},
 		{kind: actBranchCompare, arg: choice.branch.Name, label: "Compare with Current", disabled: cur},
@@ -512,7 +621,14 @@ func (s *State) branchActions(choice branchChoice) []branchMenuItem {
 	if !choice.remote {
 		items = append(items,
 			branchMenuItem{kind: actBranchRename, arg: choice.branch.Name, label: "Rename…", sepBefore: true},
-			branchMenuItem{kind: actBranchDelete, arg: choice.branch.Name, label: "Delete…", disabled: cur})
+			branchMenuItem{kind: actBranchDelete, arg: choice.branch.Name, label: "Delete…", disabled: cur},
+			branchMenuItem{kind: actBranchPush, arg: choice.branch.Name, label: "Push", sepBefore: true, disabled: len(s.branches.info.Remotes) == 0})
+		if cur {
+			items = append(items, branchMenuItem{kind: actBranchPull, label: "Pull", disabled: choice.branch.Upstream == "" || choice.branch.Gone})
+		}
+	}
+	if own := s.trunkBesides([]string{ref}); len(own) > 0 {
+		items = append(items, branchMenuItem{kind: actBranchOwn, arg: ref, label: "Show Commits Not in " + shortRef(own[0]), sepBefore: true})
 	}
 	return items
 }
@@ -535,33 +651,36 @@ func (s *State) moveBranchSub(n int) {
 	if b.sub < 0 || b.sub >= len(choices) {
 		return
 	}
-	items := s.branchActions(choices[b.sub])
+	b.subCursor = stepBranchItem(s.branchActions(choices[b.sub]), b.subCursor, n)
+}
+
+// stepBranchItem is the action n from at in items, over disabled ones (0:
+// the first enabled one from it); at when there is none.
+func stepBranchItem(items []branchMenuItem, at, n int) int {
 	enabled := func(i int) bool { return i >= 0 && i < len(items) && !items[i].disabled }
 	step, count := 1, n
 	if n < 0 {
 		step, count = -1, -n
 	}
-	i := b.subCursor
 	if n == 0 {
-		for i < len(items) && !enabled(i) {
-			i++
+		for i := at; i < len(items); i++ {
+			if enabled(i) {
+				return i
+			}
 		}
-		if enabled(i) {
-			b.subCursor = i
-		}
-		return
+		return at
 	}
 	for range count {
-		j := i + step
+		j := at + step
 		for j >= 0 && j < len(items) && !enabled(j) {
 			j += step
 		}
 		if !enabled(j) {
 			break
 		}
-		i = j
+		at = j
 	}
-	b.subCursor = i
+	return at
 }
 
 // branchSubKey handles a key while a submenu is open; false leaves it to
@@ -606,27 +725,42 @@ func (s *State) branchSubmenu() layout.Node {
 	if !b.open || b.sub < 0 || b.sub >= len(choices) || b.sub < b.top || b.sub >= b.top+s.branchVisibleRows() {
 		return nil
 	}
-	items := s.branchActions(choices[b.sub])
+	return branchActionsPopover(idBranchSubmenu, branchRowPrefix+strconv.Itoa(b.sub), branchSubActPrefix, s.branchActions(choices[b.sub]), b.subCursor)
+}
+
+// branchActionsPopover is items beside the row laid out as anchor, theirs
+// being prefix and their place.
+func branchActionsPopover(id, anchor, prefix string, items []branchMenuItem, cursor int) layout.Node {
 	rows := make([]kit.ListRow, len(items))
 	for n, it := range items {
-		rows[n] = kit.ListRow{ID: branchSubActPrefix + strconv.Itoa(n), Icon: branchActionIcon(it.kind), Title: it.label,
-			Disabled: it.disabled, Selected: n == b.subCursor && !it.disabled, Active: true}
+		rows[n] = kit.ListRow{ID: prefix + strconv.Itoa(n), Icon: branchActionIcon(it.kind), Title: it.label,
+			Disabled: it.disabled, Selected: n == cursor && !it.disabled, Active: true}
 	}
-	return kit.Popover{ID: idBranchSubmenu, Anchor: branchRowPrefix + strconv.Itoa(b.sub), Beside: true, Rows: rows}.Layout()
+	return kit.Popover{ID: id, Anchor: anchor, Beside: true, Rows: rows}.Layout()
 }
 
 // branchActionIcon is an action's icon in the submenu.
 func branchActionIcon(kind string) layout.IconName {
 	switch kind {
-	case actBranchCheckout: // the branch icon: a check would read as "current"
+	case actBranchCheckout, actLogCheckout: // the branch icon: a check would read as "current"
 		return layout.IconBranch
-	case actBranchNew:
+	case actBranchPush:
+		return layout.IconArrowUp
+	case actBranchPull:
+		return layout.IconArrowDown
+	case actBranchOwn:
+		return layout.IconOutline
+	case actWorktreeOpen:
+		return layout.IconFolder
+	case actBranchNew, actLogBranch:
 		return layout.IconPlus
 	case actBranchMerge:
 		return layout.IconArrowDown
 	case actBranchRebase:
 		return layout.IconRepeat
-	case actBranchCompare:
+	case actBranchReview:
+		return layout.IconFile
+	case actBranchCompare, actLogCompare:
 		return layout.IconEqualizer
 	case actBranchRename:
 		return layout.IconText
@@ -639,9 +773,9 @@ func branchActionIcon(kind string) layout.IconName {
 // branchRef is a choice's full ref, as the context menu's actions take it.
 func branchRef(choice branchChoice) string {
 	if choice.remote {
-		return "refs/remotes/" + choice.branch.Name
+		return refsRemote + choice.branch.Name
 	}
-	return "refs/heads/" + choice.branch.Name
+	return refsLocal + choice.branch.Name
 }
 
 func (s *State) branchNew(start string) {
@@ -679,37 +813,65 @@ func (s *State) branchContextMenu(target string) []flatte.MenuItem {
 	if err != nil || i < 0 || i >= len(choices) {
 		return nil
 	}
-	var items []flatte.MenuItem
-	for _, it := range s.branchActions(choices[i]) {
+	return contextItems(s.branchActions(choices[i]))
+}
+
+// contextItems is a branch's actions as a context menu.
+func contextItems(items []branchMenuItem) []flatte.MenuItem {
+	var out []flatte.MenuItem
+	for _, it := range items {
 		if it.sepBefore {
-			items = append(items, menuSep)
+			out = append(out, menuSep)
 		}
 		item := action(it.kind, it.arg, it.label)
 		item.Disabled = it.disabled
-		items = append(items, item)
+		out = append(out, item)
 	}
-	return items
+	return out
 }
 
 func (s *State) branchContextAction(kind, arg string, fx flatte.Effects[State]) {
 	switch kind {
 	case actBranchCheckout:
-		if ref, ok := strings.CutPrefix(arg, "refs/remotes/"); ok {
+		if ref, ok := strings.CutPrefix(arg, refsRemote); ok {
 			s.requestBranchCheckout(branchAction{kind: kind, name: ref, remote: true}, fx)
-		} else if name, ok := strings.CutPrefix(arg, "refs/heads/"); ok {
+		} else if name, ok := strings.CutPrefix(arg, refsLocal); ok {
 			s.requestBranchCheckout(branchAction{kind: kind, name: name}, fx)
 		}
 	case actBranchNew:
+		if !s.branches.open { // from the Git Log: the popover's field is not there
+			s.askName(askBranch, arg)
+			return
+		}
 		s.branchNew(arg)
+	case actBranchPush:
+		s.pushBranch(arg, fx)
+	case actBranchPull:
+		s.branchWrite("Pulling…", vcs.Pull, nil, true, fx)
+	case actBranchOwn:
+		s.closeBranches()
+		s.showOwnCommits(arg, fx)
+	case actWorktreeOpen:
+		s.closeBranches()
+		s.requestSwitch(arg, nil, fx)
 	case actBranchMerge:
 		s.branchWrite("Merging…", func(ctx context.Context, dir string) error { return vcs.Merge(ctx, dir, arg) }, nil, true, fx)
 	case actBranchRebase:
 		s.confirmBranchRebase(arg, fx)
 	case actBranchRename:
+		if !s.branches.open {
+			s.askName(askBranchRename, arg)
+			s.prompt.query.InsertText(arg)
+			s.prompt.query.SelectAll()
+			return
+		}
 		s.cancelFieldPaste(&s.branches.input)
 		s.branches.mode, s.branches.target, s.branches.input = "rename", arg, flatui.TextField{}
 	case actBranchDelete:
 		s.branchDelete(arg, false, fx)
+	case actBranchReview:
+		s.closeBranches()
+		s.reviewRef(arg, fx)
 	case actBranchCompare:
 		s.closeBranches()
 		s.openCompare(arg, fx)

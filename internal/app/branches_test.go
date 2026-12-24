@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -12,29 +11,13 @@ import (
 	"testing"
 
 	"github.com/lunguini/flatte"
+	"github.com/lunguini/penne/internal/testgit"
 	"github.com/lunguini/penne/internal/vcs"
 )
 
 func appBranchGit(t *testing.T, dir string, args ...string) string {
 	t.Helper()
-	cmd := exec.Command("git", append([]string{"-C", dir}, args...)...)
-	var env []string
-	for _, item := range os.Environ() {
-		if !strings.HasPrefix(item, "GIT_CONFIG_GLOBAL=") && !strings.HasPrefix(item, "GIT_CONFIG_SYSTEM=") &&
-			!strings.HasPrefix(item, "GIT_AUTHOR_NAME=") && !strings.HasPrefix(item, "GIT_AUTHOR_EMAIL=") &&
-			!strings.HasPrefix(item, "GIT_COMMITTER_NAME=") && !strings.HasPrefix(item, "GIT_COMMITTER_EMAIL=") {
-			env = append(env, item)
-		}
-	}
-	cmd.Env = append(slices.Clip(env),
-		"GIT_CONFIG_GLOBAL=/dev/null", "GIT_CONFIG_SYSTEM=/dev/null",
-		"GIT_AUTHOR_NAME=Penne Test", "GIT_AUTHOR_EMAIL=penne@example.test",
-		"GIT_COMMITTER_NAME=Penne Test", "GIT_COMMITTER_EMAIL=penne@example.test")
-	out, err := cmd.CombinedOutput()
-	if err != nil {
-		t.Fatalf("git %v: %v %s", args, err, out)
-	}
-	return strings.TrimSpace(string(out))
+	return testgit.Run(t, dir, args...)
 }
 
 func branchWorkspace(t *testing.T) string {
@@ -93,7 +76,24 @@ func TestBranchPickerFiltersAndChecksOut(t *testing.T) {
 		t.Fatal("file tree did not rescan after checkout")
 	}
 	if s.branches.open {
-		d.Send(key(flatte.KeyEscape))
+		t.Fatal("the popover stayed open after the checkout")
+	}
+}
+
+func TestBranchPickerEscapeClosesWhileWriteIsBusy(t *testing.T) {
+	t.Parallel()
+	d := launch(t, t.TempDir())
+	s := d.State()
+	busy := "Fetching…"
+	s.branches.open = true
+	s.branches.busy = &busy
+
+	d.Send(key(flatte.KeyEscape))
+	if s.activeOverlay() != overlayNone || s.branches.open {
+		t.Fatalf("Escape left the busy branch picker open: overlay=%v", s.activeOverlay())
+	}
+	if s.branches.busy == nil {
+		t.Fatal("Escape cancelled the background branch operation")
 	}
 }
 
@@ -175,7 +175,12 @@ func TestBranchContextActionsCreateRenameAndDelete(t *testing.T) {
 	if s.branches.info.Branch != "copy" {
 		t.Fatalf("new branch current = %q", s.branches.info.Branch)
 	}
+	if s.branches.open {
+		t.Fatal("the popover stayed open after the checkout")
+	}
 
+	d.Send(flatte.MenuEvent{ID: mBranches})
+	d.Settle()
 	copyRow := branchRowID(t, s, "copy")
 	pick(t, d, copyRow, "Rename…")
 	typeText(d, "renamed")
@@ -266,11 +271,7 @@ func TestBranchPushConfirmsRemoteAndSetsUpstream(t *testing.T) {
 	t.Parallel()
 	root := branchWorkspace(t)
 	remote := filepath.Join(t.TempDir(), "origin.git")
-	cmd := exec.Command("git", "init", "--bare", "-q", remote)
-	cmd.Env = appBranchEnv()
-	if out, err := cmd.CombinedOutput(); err != nil {
-		t.Fatalf("git init --bare: %v %s", err, out)
-	}
+	testgit.Run(t, "", "init", "--bare", "-q", remote)
 	appBranchGit(t, root, "remote", "add", "origin", remote)
 	appBranchGit(t, root, "push", "origin", "main")
 	d := openWorkspace(t, root, 140)
@@ -290,16 +291,6 @@ func TestBranchPushConfirmsRemoteAndSetsUpstream(t *testing.T) {
 	if got := appBranchGit(t, root, "rev-parse", "--abbrev-ref", "@{upstream}"); got != "origin/main" {
 		t.Fatalf("upstream = %q", got)
 	}
-}
-
-func appBranchEnv() []string {
-	var env []string
-	for _, item := range os.Environ() {
-		if !strings.HasPrefix(item, "GIT_CONFIG_GLOBAL=") && !strings.HasPrefix(item, "GIT_CONFIG_SYSTEM=") {
-			env = append(env, item)
-		}
-	}
-	return append(env, "GIT_CONFIG_GLOBAL=/dev/null", "GIT_CONFIG_SYSTEM=/dev/null")
 }
 
 func TestBranchMergeConflictOffersAbort(t *testing.T) {
@@ -507,10 +498,11 @@ func TestBranchSubmenu(t *testing.T) {
 	if s.branches.subCursor != 0 {
 		t.Fatalf("first action %d, want Checkout", s.branches.subCursor)
 	}
-	d.Send(key(flatte.KeyDown))
-	d.Send(key(flatte.KeyDown)) // main is current: Merge, Rebase, Compare are skipped
+	for range 3 { // New Branch, Review Branch; main is current: Merge, Rebase, Compare are skipped
+		d.Send(key(flatte.KeyDown))
+	}
 	if items := s.branchActions(s.branchChoices()[s.branches.sub]); items[s.branches.subCursor].kind != actBranchRename {
-		t.Fatalf("↓↓ landed on %q, want Rename… past the disabled ones", items[s.branches.subCursor].label)
+		t.Fatalf("↓↓↓ landed on %q, want Rename… past the disabled ones", items[s.branches.subCursor].label)
 	}
 	d.Send(key(flatte.KeyLeft))
 	if s.branches.sub != -1 || !s.branches.open {
@@ -523,7 +515,7 @@ func TestBranchSubmenu(t *testing.T) {
 	if s.branches.sub < 0 {
 		t.Fatal("a click on › did not open the submenu")
 	}
-	clickTarget(t, d, branchSubActPrefix+"4") // Compare with Current
+	clickTarget(t, d, branchSubActPrefix+"5") // Compare with Current
 	d.Settle()
 	if s.branches.open || !strings.HasPrefix(s.currentFile().path, changesPrefix) || !strings.Contains(s.currentFile().path, againstSep+"feature") {
 		t.Fatalf("compare opened %q (open %v)", s.currentFile().path, s.branches.open)

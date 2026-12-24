@@ -75,7 +75,7 @@ func (v paneView) node(g bool, p *theme.Palette) layout.Node {
 }
 
 func (v paneView) textCols() int {
-	if v.body.W <= 0 {
+	if v.file == nil || !v.file.ready() || v.body.W <= 0 {
 		return 0
 	}
 	return max(v.body.W-v.state.gutterCols(v.file.doc.Lines()), 1)
@@ -84,6 +84,9 @@ func (v paneView) textCols() int {
 // softWrap reports whether the view wraps its lines: the setting, or a
 // tab set in the UI font (prose), which has no columns to scroll across.
 func (v paneView) softWrap() bool {
+	if v.file == nil || !v.file.ready() {
+		return false
+	}
 	return (v.state.settings.cfg.Editor.SoftWrap || v.prose()) && v.textCols() > 0 && !v.file.light()
 }
 
@@ -236,6 +239,9 @@ func (v paneView) editorPane(g bool, p *theme.Palette) layout.Node {
 		if v.findShown() {
 			kids = append(kids, s.findBarNode(g), hrule(g))
 		}
+		if s.waitedFor(f.path) {
+			kids = append(kids, v.waitBar(g), hrule(g))
+		}
 		if disk := v.diskFile(); disk != nil {
 			kids = append(kids, v.diskBar(disk, g), hrule(g))
 		}
@@ -258,7 +264,7 @@ func (v paneView) editorPane(g bool, p *theme.Palette) layout.Node {
 			}
 		}
 	}
-	bodyKids := []layout.Node{content}
+	bodyKids := append([]layout.Node{content}, v.changeNodes(g)...)
 	if sticky != nil {
 		bodyKids = append(bodyKids, sticky) // an overlay: it sizes nothing
 	}

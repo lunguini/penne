@@ -449,7 +449,7 @@ func TestReviewPageLeavesTheUsersWork(t *testing.T) {
 		t.Fatalf("left %q", got)
 	}
 	a.edit("a.txt", "a\nMINE\nc\nthe agent's\nand more\n") // its tool use refreshes the page
-	waitFor(t, a.d, "the newer edit", func(*State) bool { return !cl.symbolsReading && cl.rows[0].Added == 3 })
+	waitFor(t, a.d, "the newer edit", func(*State) bool { return !cl.symbolsReading && cl.rows[0].Added == 2 })
 	a.d.Send(nextKey)
 	dv := waitReview(t, a.d, "a.txt")
 	if !slices.Equal(cl.reviews["a.txt"].keys, dv.hunkKeys()) || len(dv.hunks()) != 1 {

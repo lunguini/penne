@@ -131,6 +131,7 @@ type place struct {
 	end       int    // the column a selection from col runs to, on line (0: none)
 	anchor    string // a Markdown heading to go to instead, as a "#anchor" link names it
 	utf16     bool   // col counts UTF-16 units, as a server does, not bytes
+	onDisk    bool   // line is one of the file on disk, where a stale tab may have another (docLine)
 
 	// In a diff (diffplace.go): the other side's line there, whether that is
 	// the one the place is on (a removed line), and the agent session the
@@ -157,6 +158,10 @@ func (s *State) openAt(p place, fx flatte.Effects[State]) {
 func (s *State) openPlace(p place, fx flatte.Effects[State]) {
 	if _, ok := diffOf(p.path); ok {
 		s.openDiffPlace(p, fx)
+		return
+	}
+	if isPage(p.path) {
+		s.openListPlace(p, fx)
 		return
 	}
 	if !filepath.IsAbs(p.path) {
@@ -191,6 +196,9 @@ func (s *State) jump(f *openFile) {
 	}
 	if p.line <= 0 {
 		return
+	}
+	if p.onDisk {
+		p.line = f.docLine(p.line-1) + 1
 	}
 	at := buffer.Pos{Line: min(p.line, f.doc.Lines()) - 1}
 	if text := f.doc.Line(at.Line); p.col > 1 {
@@ -261,6 +269,7 @@ func (s *State) openLink(tm *terminal, m flatte.MouseEvent, fx flatte.Effects[St
 			case len(found) == 0:
 				s.notice = "No file found for " + links[0].Path
 			case len(found) == 1:
+				found[0].onDisk = true
 				s.openAt(found[0], fx)
 			default:
 				s.choosePlace(found)
@@ -274,6 +283,7 @@ func (s *State) choosePlace(found []place) {
 	q := &s.quick
 	q.candidates, q.places = nil, map[string]place{}
 	for _, p := range found {
+		p.onDisk = true
 		q.candidates = append(q.candidates, quickCandidate{path: p.path, label: p.path})
 		q.places[p.path] = p
 	}

@@ -6,9 +6,10 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"slices"
 	"strings"
 	"testing"
+
+	"github.com/lunguini/penne/internal/testgit"
 )
 
 func branchRepo(t *testing.T) (string, func(...string)) {
@@ -19,12 +20,7 @@ func branchRepo(t *testing.T) (string, func(...string)) {
 	dir := t.TempDir()
 	run := func(args ...string) {
 		t.Helper()
-		cmd := exec.Command("git", args...)
-		cmd.Dir = dir
-		cmd.Env = testGitEnv()
-		if out, err := cmd.CombinedOutput(); err != nil {
-			t.Fatalf("git %v: %v %s", args, err, out)
-		}
+		testgit.Run(t, dir, args...)
 	}
 	run("init", "-q", "-b", "main")
 	run("config", "user.name", "Penne Test")
@@ -33,21 +29,6 @@ func branchRepo(t *testing.T) (string, func(...string)) {
 	run("add", "a.txt")
 	run("commit", "-q", "-m", "base")
 	return dir, run
-}
-
-func testGitEnv() []string {
-	var env []string
-	for _, item := range os.Environ() {
-		if !strings.HasPrefix(item, "GIT_CONFIG_GLOBAL=") && !strings.HasPrefix(item, "GIT_CONFIG_SYSTEM=") &&
-			!strings.HasPrefix(item, "GIT_AUTHOR_NAME=") && !strings.HasPrefix(item, "GIT_AUTHOR_EMAIL=") &&
-			!strings.HasPrefix(item, "GIT_COMMITTER_NAME=") && !strings.HasPrefix(item, "GIT_COMMITTER_EMAIL=") {
-			env = append(env, item)
-		}
-	}
-	return append(env,
-		"GIT_CONFIG_GLOBAL=/dev/null", "GIT_CONFIG_SYSTEM=/dev/null",
-		"GIT_AUTHOR_NAME=Penne Test", "GIT_AUTHOR_EMAIL=penne@example.test",
-		"GIT_COMMITTER_NAME=Penne Test", "GIT_COMMITTER_EMAIL=penne@example.test")
 }
 
 func branchWrite(t *testing.T, dir, name, text string) {
@@ -63,23 +44,13 @@ func branchWrite(t *testing.T, dir, name, text string) {
 
 func branchRun(t *testing.T, dir string, args ...string) string {
 	t.Helper()
-	cmd := exec.Command("git", append([]string{"-C", dir}, args...)...)
-	cmd.Env = testGitEnv()
-	out, err := cmd.CombinedOutput()
-	if err != nil {
-		t.Fatalf("git %v: %v %s", args, err, out)
-	}
-	return strings.TrimSpace(string(out))
+	return testgit.Run(t, dir, args...)
 }
 
 func TestListBranchesShowsTrackingAndOmitsTrackedRemote(t *testing.T) {
 	dir, run := branchRepo(t)
 	remote := filepath.Join(t.TempDir(), "origin.git")
-	cmd := exec.Command("git", "init", "--bare", "-q", remote)
-	cmd.Env = testGitEnv()
-	if out, err := cmd.CombinedOutput(); err != nil {
-		t.Fatalf("git init --bare: %v %s", err, out)
-	}
+	testgit.Run(t, "", "init", "--bare", "-q", remote)
 	run("remote", "add", "origin", remote)
 	run("push", "-u", "origin", "main")
 	run("switch", "-q", "-c", "feature")
@@ -154,11 +125,7 @@ func TestBranchNamesAreUnambiguousWhenTagsMatch(t *testing.T) {
 func TestCheckoutRemoteCreatesTrackingBranchAndRejectsDirtyBuffersViaStatus(t *testing.T) {
 	dir, run := branchRepo(t)
 	remote := filepath.Join(t.TempDir(), "origin.git")
-	cmd := exec.Command("git", "init", "--bare", "-q", remote)
-	cmd.Env = testGitEnv()
-	if out, err := cmd.CombinedOutput(); err != nil {
-		t.Fatalf("git init --bare: %v %s", err, out)
-	}
+	testgit.Run(t, "", "init", "--bare", "-q", remote)
 	run("remote", "add", "origin", remote)
 	run("push", "-u", "origin", "main")
 	run("remote", "set-branches", "origin", "main", "new-feature")
@@ -313,26 +280,14 @@ func TestMergeAndRebaseConflictCanBeAborted(t *testing.T) {
 func TestPullFastForwardAndPushTarget(t *testing.T) {
 	dir, run := branchRepo(t)
 	remote := filepath.Join(t.TempDir(), "origin.git")
-	cmd := exec.Command("git", "init", "--bare", "-q", remote)
-	cmd.Env = testGitEnv()
-	if out, err := cmd.CombinedOutput(); err != nil {
-		t.Fatalf("git init --bare: %v %s", err, out)
-	}
+	testgit.Run(t, "", "init", "--bare", "-q", remote)
 	run("remote", "add", "origin", remote)
 	run("push", "-u", "origin", "main")
 	clone := filepath.Join(t.TempDir(), "clone")
-	cmd = exec.Command("git", "clone", "-q", "-b", "main", remote, clone)
-	cmd.Env = testGitEnv()
-	if out, err := cmd.CombinedOutput(); err != nil {
-		t.Fatalf("git clone: %v %s", err, out)
-	}
+	testgit.Run(t, "", "clone", "-q", "-b", "main", remote, clone)
 	runExternal := func(args ...string) {
 		t.Helper()
-		cmd := exec.Command("git", append([]string{"-C", clone}, args...)...)
-		cmd.Env = testGitEnv()
-		if out, err := cmd.CombinedOutput(); err != nil {
-			t.Fatalf("git clone %v: %v %s", args, err, out)
-		}
+		testgit.Run(t, clone, args...)
 	}
 	runExternal("config", "user.name", "Penne Test")
 	runExternal("config", "user.email", "penne@example.test")
@@ -365,9 +320,11 @@ func TestPullFastForwardAndPushTarget(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	main := slices.IndexFunc(state.Local, func(b Branch) bool { return b.Name == "main" })
-	if main < 0 || state.Local[main].Ahead != 1 || state.Local[main].Behind != 1 {
-		t.Fatalf("diverged main counts = %+v", state.Local)
+	if main := branchNamed(t, state.Local, "main"); main.Counted {
+		t.Fatalf("diverged main read as counted: %+v", main)
+	}
+	if counted, err := TrackBranches(context.Background(), dir, []string{"main"}); err != nil || len(counted) != 1 || counted[0].Ahead != 1 || counted[0].Behind != 1 {
+		t.Fatalf("diverged main counts = %+v, %v", counted, err)
 	}
 	branchRun(t, dir, "switch", "-q", "-c", "untracked")
 	branchWrite(t, dir, "new.txt", "local\n")
@@ -391,11 +348,7 @@ func TestPullFastForwardAndPushTarget(t *testing.T) {
 func TestPushUsesTheConfiguredUpstreamBranch(t *testing.T) {
 	dir, run := branchRepo(t)
 	remote := filepath.Join(t.TempDir(), "origin.git")
-	cmd := exec.Command("git", "init", "--bare", "-q", remote)
-	cmd.Env = testGitEnv()
-	if out, err := cmd.CombinedOutput(); err != nil {
-		t.Fatalf("git init --bare: %v %s", err, out)
-	}
+	testgit.Run(t, "", "init", "--bare", "-q", remote)
 	run("remote", "add", "origin", remote)
 	run("push", "-u", "origin", "main")
 	run("switch", "-q", "-c", "feature")
@@ -420,11 +373,7 @@ func TestPushTargetChoosesOriginWhenThereAreMultipleRemotes(t *testing.T) {
 	dir, run := branchRepo(t)
 	for _, name := range []string{"origin", "backup"} {
 		remote := filepath.Join(t.TempDir(), name+".git")
-		cmd := exec.Command("git", "init", "--bare", "-q", remote)
-		cmd.Env = testGitEnv()
-		if out, err := cmd.CombinedOutput(); err != nil {
-			t.Fatalf("git init --bare: %v %s", err, out)
-		}
+		testgit.Run(t, "", "init", "--bare", "-q", remote)
 		run("remote", "add", name, remote)
 	}
 	remote, target, set, err := PushTarget(context.Background(), dir, "main")

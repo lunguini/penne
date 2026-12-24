@@ -363,7 +363,7 @@ func TestHookCommandReadsTheHookFile(t *testing.T) {
 	}
 	defer r.Close()
 	file := filepath.Join(t.TempDir(), "hooks", "penne-x")
-	if err := WriteHookFile(file, r.URL(), 9); err != nil {
+	if err := WriteHookFile(file, r.URL(), 9, r.Key()); err != nil {
 		t.Fatal(err)
 	}
 	if fi, err := os.Stat(file); err != nil || fi.Mode().Perm() != 0o600 {

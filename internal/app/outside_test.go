@@ -3,7 +3,6 @@ package app
 import (
 	"context"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -12,6 +11,7 @@ import (
 	"github.com/lunguini/flatte"
 
 	"github.com/lunguini/penne/internal/term"
+	"github.com/lunguini/penne/internal/testgit"
 )
 
 func TestOutsideFileOpensEditsSavesAndDiffs(t *testing.T) {
@@ -70,9 +70,7 @@ func TestWorktreeFileSaysItsBranch(t *testing.T) {
 	root, _ = filepath.EvalSymlinks(root)
 	for _, tree := range []string{filepath.Join(t.TempDir(), "wt"), filepath.Join(root, "trees", "in")} {
 		branch := "b-" + filepath.Base(tree)
-		if out, err := exec.Command("git", "-C", root, "worktree", "add", "-q", "-b", branch, tree).CombinedOutput(); err != nil {
-			t.Fatalf("%v %s", err, out)
-		}
+		testgit.Run(t, root, "worktree", "add", "-q", "-b", branch, tree)
 		p := nameIn(root, filepath.Join(tree, "a.txt"))
 		o := originIn(context.Background(), root, p)
 		if !o.Linked || o.Branch != branch || o.Repo != filepath.Base(root) {

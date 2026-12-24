@@ -26,6 +26,10 @@ import (
 	"github.com/lunguini/penne/internal/zmx"
 )
 
+// savePathFunc saves a file's text whole, unless it is no longer the version
+// and target it was (workspace.SavePath).
+type savePathFunc = func(path, text string, was workspace.Version, target workspace.FileTarget) (workspace.Saved, error)
+
 // deps are the external services and paths this app instance uses.
 type deps struct {
 	stateDir           func() (string, error)
@@ -39,7 +43,10 @@ type deps struct {
 	listSessions       func(context.Context, string) (map[string]zmx.Session, error)
 	killSession        func(zmxPath, name string) (bool, error) // ends a session nobody else is attached to
 	listBranches       func(context.Context, string) (vcs.BranchState, error)
+	openPulls          func(ctx context.Context, dir string) ([]vcs.PullInfo, error)       // the same: when the user opens the list
+	pullRequest        func(ctx context.Context, dir, branch string) (vcs.PullInfo, error) // asks GitHub: only when the user presses for it
 	listenAgents       func() (receiver, error)
+	listenCommands     func() (commandServer, error) // where the penne command reaches this Penne (nil: nowhere, as in tests)
 	listAgents         func(context.Context, string) ([]agent.Listed, error)
 	processParents     func(context.Context) map[int]int
 	placeOf            func(context.Context, string) (string, string, error)
@@ -52,11 +59,14 @@ type deps struct {
 	reportOSInfo       func() string
 	semCompare         func(context.Context, string, []string, []string, []diff.Op) semdiff.Result
 	readStatuses       func(context.Context, string) (string, map[string]vcs.FileState, error)
+	statFile           func(string) workspace.FileStamp                       // the tree watch's look at a file
 	readHead           func(context.Context, string) (vcs.BranchState, error) // a folder's repository's checked-out branch
-	savePath           func(string, string, workspace.Version, workspace.FileTarget) (workspace.Saved, error)
+	savePath           savePathFunc
+	placePrepared      func(*workspace.Pending) (workspace.Saved, error) // savePath for each file of a change across files
 	moveToTrash        func(string, string) error
 	hasTrash           bool                                     // moveToTrash can be undone (elsewhere it deletes)
 	searchLimit        int                                      // the most hits Find in Files lists
+	undoLimit          int                                      // the most bytes of text the changes across files kept for Undo hold
 	scanBudget         int                                      // the entries a scan lists before it leaves folders unread (0: workspace.DefaultBudget)
 	indexLimit         int                                      // the most files the file index lists
 	asyncFindLines     int                                      // the largest file searched synchronously
@@ -103,7 +113,10 @@ func defaultDeps() deps {
 		listSessions:       zmx.List,
 		killSession:        zmx.KillUnshared,
 		listBranches:       vcs.ListBranches,
+		openPulls:          vcs.OpenPulls,
+		pullRequest:        vcs.PullRequest,
 		listenAgents:       func() (receiver, error) { return agent.Listen() },
+		listenCommands:     listenCommands,
 		listAgents:         agent.List,
 		processParents:     agent.Parents,
 		placeOf:            vcs.Place,
@@ -117,11 +130,14 @@ func defaultDeps() deps {
 		reportOSInfo:       operatingSystemInfo,
 		semCompare:         semdiff.Compare,
 		readStatuses:       vcs.Statuses,
+		statFile:           workspace.StatFile,
 		readHead:           vcs.Head,
 		savePath:           workspace.SavePath,
+		placePrepared:      (*workspace.Pending).Place,
 		moveToTrash:        workspace.MoveToTrash,
 		hasTrash:           runtime.GOOS == "darwin",
 		searchLimit:        searchLimit,
+		undoLimit:          undoLimit,
 		indexLimit:         maxIndexedFiles,
 		asyncFindLines:     20_000,
 		lspServer:          builtinLanguageServer,

@@ -39,6 +39,20 @@ only theirs
 	// Written back with their markers, the text is what it was.
 	var back []string
 	for _, s := range segs {
+		if marked := s.Markers(); s.Conflict { // each knows where it is in the file
+			from := 0
+			for k, line := range marked {
+				if at := s.MarkersLine(k); at >= 0 {
+					from++
+					if lines[at] != line {
+						t.Errorf("line %d of the conflict, %q, is said to be the file's %d, %q", k, line, at, lines[at])
+					}
+				}
+			}
+			if sides := len(s.Ours) + len(s.Base) + len(s.Theirs); from != sides || s.MarkersLine(len(marked)) != -1 || s.MarkersLine(0) != -1 {
+				t.Errorf("%d lines have a place, want %d", from, sides)
+			}
+		}
 		back = append(back, s.Markers()...)
 	}
 	if !slices.Equal(back, lines) {
@@ -68,4 +82,20 @@ func conflicts(segs []Segment) int {
 		}
 	}
 	return n
+}
+
+// A segment's lines know where they are in the lines read: a conflict's
+// ours after its "<<<<<<<", its base after "|||||||", its theirs after
+// "=======".
+func TestSegmentLinesKnowTheFile(t *testing.T) {
+	t.Parallel()
+	lines := []string{"a", "<<<<<<< HEAD", "ours1", "ours2", "||||||| base", "the base", "=======", "theirs", ">>>>>>> topic", "b"}
+	segs, ok := Parse(lines)
+	if !ok || len(segs) != 3 {
+		t.Fatalf("%v %+v", ok, segs)
+	}
+	common, c, tail := segs[0], segs[1], segs[2]
+	if common.CommonLine(0) != 0 || c.Start != 1 || c.OursLine(1) != 3 || c.BaseLine(0) != 5 || c.TheirsLine(0) != 7 || tail.CommonLine(0) != 9 {
+		t.Fatalf("common %d, conflict start %d ours %d base %d theirs %d, tail %d", common.CommonLine(0), c.Start, c.OursLine(1), c.BaseLine(0), c.TheirsLine(0), tail.CommonLine(0))
+	}
 }

@@ -38,7 +38,7 @@ func TestChangedOnDiskAsks(t *testing.T) {
 	}
 	write("one\nTWO, and more\n")
 	tick(d)
-	if s.currentFile().disk == nil || s.currentFile().doc.Line(1) != "two" || !strings.Contains(frameText(d.Frame()), "Changed on disk") {
+	if s.currentFile().disk == nil || s.currentFile().doc.Line(1) != "two" || !strings.Contains(frameText(d.Frame()), "Older than the file on disk") {
 		t.Fatalf("not asked: %+v\n%s", s.currentFile().disk, frameText(d.Frame()))
 	}
 	press(t, d, idDiskUse)

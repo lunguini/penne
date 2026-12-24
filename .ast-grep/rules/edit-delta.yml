@@ -1,7 +1,7 @@
 id: edit-delta
 language: go
 severity: error
-message: How lines move after an edit is editor.Edit's Delta and Moved (internal/editor/doc.go); don't redo the arithmetic.
+message: How lines move after a change is editor.Hunks' At (internal/editor/hunks.go), and what is tied to one is a row of lineFollowers (internal/app/textfollow.go); don't redo the arithmetic.
 note: The delta and the before/replaced/after split were written out five times (2026-12-01).
 rule:
   pattern: $E.Lines - ($E.To - $E.From + 1)

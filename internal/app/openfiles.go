@@ -65,6 +65,7 @@ type openLook struct {
 	dir     bool
 	shared  *restore.Shared // a workspace file's, its first folder checked
 	project string          // a file's project (projectOf)
+	absent  bool            // there is no such file (lookAsked)
 }
 
 // lookOpen reads what opening p needs; its error says so for the notice
@@ -149,16 +150,19 @@ func (s *State) openWhenScanned(name string, fx flatte.Effects[State]) {
 		s.openOnScan = append(s.openOnScan, name)
 		return
 	}
-	s.reveal(name)
+	if !isPage(name) {
+		s.reveal(name)
+	}
 	s.openTab(name, true, fx)
 }
 
 // canLeave reports whether the workspace can be left now without losing
-// unsaved edits: there are none, or they are kept to come back (as
+// unsaved edits or comments: there are none, or they are kept to come back (as
 // requestSwitch decides, without asking).
 func (s *State) canLeave() bool {
-	if s.fileOp != nil || s.savingFiles() {
+	if s.fileOp != nil || s.saveWait() != "" {
 		return false
 	}
-	return len(s.unsavedHere()) == 0 || s.keepState()
+	dirty, comments, _ := s.leftBehind()
+	return len(dirty)+comments == 0
 }

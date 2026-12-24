@@ -153,7 +153,7 @@ func init() {
 			focus: func(s *State, _ string, _ flatte.Effects[State]) { s.outline.filterFocused = true },
 		},
 		{
-			pane: PaneGitLog, owns: fieldIDs(idLogQuery, idLogPath),
+			pane: PaneGitLog, owns: fieldIDs(idLogQuery, idLogPath, idLogFind),
 			typing: func(s *State) (string, *flatui.TextField, bool) {
 				if s.gitLog.field != "" {
 					return s.gitLog.field, s.logField(s.gitLog.field), true
@@ -329,6 +329,9 @@ func (s *State) textDrag(m flatte.MouseEvent, fx flatte.Effects[State]) bool {
 // areaAt is the text area id is, while it is shown and nothing is over it.
 func (s *State) areaAt(id string) *flatui.Textarea {
 	if s.activeOverlay() != overlayNone {
+		if at, a := s.typingArea(); at == id {
+			return a
+		}
 		return nil
 	}
 	switch id {
@@ -396,6 +399,8 @@ func (s *State) inputChanged(id string, fx flatte.Effects[State]) {
 	switch id {
 	case idLanguageQuery:
 		s.language.rank()
+	case idRefPickQuery:
+		s.refPick.rank()
 	case idFontQuery:
 		s.settings.fontPick.rank(s.settings.fonts.families)
 	case idQuickOpenQuery:
@@ -414,6 +419,8 @@ func (s *State) inputChanged(id string, fx flatte.Effects[State]) {
 		s.requestFind(true, fx) // incremental search
 	case idLogQuery, idLogPath:
 		s.logTyped(fx)
+	case idLogFind:
+		s.gitLog.tree.scroll = glide{}
 	case idOutlineFilter:
 		s.outline.scroll = glide{}
 		s.outline.selected, s.outline.caret = "", ""

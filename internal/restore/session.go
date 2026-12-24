@@ -19,16 +19,19 @@ import (
 // Checkpoint tracks what this running instance last saw or saved. An idle
 // instance can quit without restoring its older copy over a newer session.
 type Checkpoint struct {
-	mu   sync.Mutex
-	base snapshot
+	mu      sync.Mutex
+	base    snapshot
+	written written // what the user wrote in reviews (written.go)
 }
 
 // Saw records w, root's state as the app holds it once it applied what
 // Load read, as what this instance last saw: what the app cannot hold
 // as saved (a pane it has no room for, say) is not this instance's change.
+// What the user wrote it holds as it is: what is not in the file yet is new.
 func (c *Checkpoint) Saw(root string, w Workspace) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	takeWritten(&w)
 	c.base = snapshotOf(root, w)
 }
 
@@ -325,29 +328,35 @@ func hasEditor(e editorState) bool {
 	return false
 }
 
-// SetAside quarantines the damaged file (the workspaces file, or the
-// session file it migrates) only if it is still damaged.
+// SetAside quarantines the damaged files (the workspaces file, or the
+// session file it migrates; the comments file), only those still damaged.
 func SetAside(dir string) (string, error) {
-	var aside string
+	var aside []string
 	err := withLock(dir, func() error {
 		_, err := readStore(dir)
-		var damaged *damagedFile
-		if !errors.As(err, &damaged) {
-			return err
+		_, werr := readWritten(dir)
+		for _, err := range []error{err, werr} {
+			var damaged *damagedFile
+			if !errors.As(err, &damaged) {
+				if err != nil {
+					return err
+				}
+				continue
+			}
+			f, err := os.CreateTemp(dir, filepath.Base(damaged.path)+".damaged-*")
+			if err != nil {
+				return err
+			}
+			if err = f.Close(); err == nil {
+				err = os.Rename(damaged.path, f.Name())
+			}
+			if err != nil {
+				_ = os.Remove(f.Name())
+				return err
+			}
+			aside = append(aside, f.Name())
 		}
-		f, err := os.CreateTemp(dir, filepath.Base(damaged.path)+".damaged-*")
-		if err != nil {
-			return err
-		}
-		if err = f.Close(); err == nil {
-			err = os.Rename(damaged.path, f.Name())
-		}
-		if err != nil {
-			_ = os.Remove(f.Name())
-			return err
-		}
-		aside = f.Name()
 		return nil
 	})
-	return aside, err
+	return strings.Join(aside, " and "), err
 }

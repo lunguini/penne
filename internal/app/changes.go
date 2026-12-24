@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"math"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -18,11 +19,12 @@ import (
 
 	"github.com/lunguini/penne/internal/semdiff"
 	"github.com/lunguini/penne/internal/vcs"
+	"github.com/lunguini/penne/internal/workspace"
 )
 
 // A changes tab lists the files changed in a working tree — the
-// workspace's since HEAD, or an agent session's worktree since its branch
-// began — each opening its diff.
+// workspace's since HEAD, an agent session's worktree since its branch
+// began, or a session's files since it began (sessionlist.go) — each opening its diff.
 const changesPrefix = "\x00changes:"
 
 // Layout IDs of the changes page.
@@ -65,18 +67,29 @@ type changeList struct {
 	// against is the revision listed against instead of HEAD ("": the
 	// workspace's own changes): a branch compared with the current one.
 	against string
+	name    string // what against is called ("": as it is written)
 	// agent is the session an Agents row opened the list for ("": none),
 	// whatever session filters: its diffs review its changes.
-	agent  string
+	agent string
+	// branch is the branch it reviews (branchreview.go; nil: none).
+	branch *branchReview
 	loaded bool // set holds a listing (kept while a refresh runs)
 	err    error
 	set    vcs.ChangeSet
 	rows   []changeRow
+	// moreTotal is how many other files changed since the session began
+	// (sessionChanges.more; rows has the first of them), and moreOpen that
+	// they are listed: until then they are not part of the review.
+	moreTotal int
+	moreOpen  bool
+	work      workState // where a session's changes are (workUnknown: rows are not told apart by session)
 	// items are the page's rows a selection moves through, in its order
 	// (arrange), and list the selection among them; touched: the user
-	// chose it.
-	items      []changeItem
+	// chose it. all is every file but those of the more row, whatever the
+	// page is narrowed to.
+	items, all []changeItem
 	mechanical []changeItem // the files the fold stands for
+	noted      []string     // the comments on the review, in its order (comments.go)
 	list       flatui.List
 	touched    bool
 	scroll     glide
@@ -87,10 +100,14 @@ type changeList struct {
 	symbolsReading bool // their read is out (a listing meanwhile lets it land)
 
 	// An agent session's review (changereview.go).
-	reviews    map[string]*fileReview // its files' changes, by row path, as last read
-	reviewsRev string                 // the revision they were read against (reviewRev)
-	readAgain  bool                   // a listing landed while symbolsReading: what was read may be old
-	open       bool                   // the files with nothing to judge are listed, not folded into one row
+	reviews    map[string]*fileReview         // its files' changes, by row path, as last read
+	reviewsRev string                         // the revision they were read against (reviewRev)
+	stamps     map[string]workspace.FileStamp // the listed files on disk, by row path, when last looked at
+	listing    bool                           // a listing is out
+	looking    bool                           // a look at the disk is out (lookAtReviews)
+	unlisted   int                            // files the session changed that are not listed (sessionList.unlisted)
+	readAgain  bool                           // a listing landed while symbolsReading: what was read may be old
+	open       bool                           // the files with nothing to judge are listed, not folded into one row
 	brief      reviewBrief
 }
 
@@ -99,17 +116,25 @@ type changeList struct {
 type changeRow struct {
 	vcs.Change
 	path string
+	old  string // the path before it was renamed (Change.From; "": it was not)
+	more bool   // not the session's: sessionChanges.more
 }
 
 // changeRows pairs each change with its diff's path, given the workspace
 // root (absolute, symlinks resolved, as git reports the top).
 func changeRows(set vcs.ChangeSet, root string) []changeRow {
 	rows := make([]changeRow, len(set.Files))
-	for i, c := range set.Files {
-		abs := filepath.Join(set.Top, filepath.FromSlash(c.Path))
-		rows[i] = changeRow{Change: c, path: abs}
+	name := func(p string) string {
+		abs := filepath.Join(set.Top, filepath.FromSlash(p))
 		if rel, ok := within(root, abs); ok {
-			rows[i].path = rel
+			return rel
+		}
+		return abs
+	}
+	for i, c := range set.Files {
+		rows[i] = changeRow{Change: c, path: name(c.Path)}
+		if c.From != "" {
+			rows[i].old = name(c.From)
 		}
 	}
 	return rows
@@ -156,6 +181,9 @@ func (s *State) showChangeList(want changeList, fx flatte.Effects[State]) *chang
 
 // key is cl's key in State.changes (and its tab's).
 func (cl *changeList) key() string {
+	if cl.branch != nil {
+		return cl.dir + reviewSep + cl.branch.id
+	}
 	if cl.against != "" {
 		return compareKey(cl.dir, cl.against)
 	}
@@ -171,11 +199,21 @@ func (s *State) openCompare(ref string, fx flatte.Effects[State]) {
 // loadChanges lists cl's files off the loop, keeping the old listing on
 // screen until the new one arrives.
 func (s *State) loadChanges(cl *changeList, fx flatte.Effects[State]) {
+	if cl.branch != nil {
+		s.loadBranchReview(cl, fx)
+		return
+	}
 	root, dir, key, against := s.root, cl.dir, cl.key(), cl.against
+	mine := s.sessionList(cl)
+	cl.listing = true
 	type listing struct {
-		set    vcs.ChangeSet
-		rows   []changeRow
-		newest time.Time // when a changed file was last written
+		set      vcs.ChangeSet
+		rows     []changeRow
+		work     workState
+		more     int
+		newest   time.Time // when a changed file was last written
+		stamps   map[string]workspace.FileStamp
+		unlisted int
 	}
 	flatte.Latest(fx, "changes.load:"+key,
 		func(ctx context.Context) (listing, error) {
@@ -189,20 +227,46 @@ func (s *State) loadChanges(cl *changeList, fx flatte.Effects[State]) {
 			if err != nil {
 				return listing{}, err
 			}
+			newest, its := newestChange(set), sessionChanges{set: set}
+			if mine != nil && !set.Linked {
+				if its, err = mine.changes(ctx, set); err != nil {
+					return listing{}, err
+				}
+				set = its.set
+				for _, files := range [][]vcs.Change{set.Files, its.more} { // committed since
+					if t := newestChange(vcs.ChangeSet{Top: set.Top, Files: files}); t.After(newest) {
+						newest = t
+					}
+				}
+			}
 			top, _ := filepath.Abs(root)
 			if real, err := filepath.EvalSymlinks(top); err == nil {
 				top = real
 			}
-			return listing{set, changeRows(set, top), newestChange(set)}, nil
+			rows := changeRows(set, top)
+			for _, r := range changeRows(vcs.ChangeSet{Top: set.Top, Files: its.more}, top) {
+				r.more = true
+				rows = append(rows, r)
+			}
+			l := listing{set: set, rows: rows, work: its.work, more: its.moreTotal, newest: newest, stamps: stampRows(root, rows)}
+			if mine != nil {
+				l.unlisted = mine.unlisted(set)
+			}
+			return l, ctx.Err()
 		},
 		func(s *State, l listing, err error) {
 			if s.root != root || s.changes[key] != cl {
 				return // the workspace changed, or the tab closed
 			}
-			cl.err = err
+			cl.err, cl.listing = err, false
 			if err == nil {
-				cl.set, cl.rows, cl.loaded = l.set, s.sessionRows(cl, l.set, l.rows), true
+				was := cl.rows
+				cl.set, cl.rows, cl.work, cl.moreTotal, cl.loaded = l.set, l.rows, l.work, l.more, true
+				cl.stamps, cl.unlisted = l.stamps, l.unlisted
+				s.setRenames(cl.reviewRev(), s.rowRenames(cl.reviewRev(), cl.rows), fx)
+				s.carryNames(cl, was)
 				cl.arrange()
+				s.listComments(cl.reviewID())
 				if sess := s.briefSession(cl); sess != nil {
 					sess.FilesChanged(l.newest)
 				}
@@ -212,24 +276,14 @@ func (s *State) loadChanges(cl *changeList, fx flatte.Effects[State]) {
 		})
 }
 
-// sessionRows keeps, in a session's list of a shared working tree, the
-// files its tools changed: the rest are someone else's.
-func (s *State) sessionRows(cl *changeList, set vcs.ChangeSet, rows []changeRow) []changeRow {
-	sess := s.agents.sessions[cl.session]
-	if cl.session == "" || set.Linked || sess == nil || !sess.Detailed() {
-		return rows
-	}
-	mine := map[string]bool{}
-	for _, f := range sess.Files {
-		mine[realPath(f)] = true
-	}
-	var kept []changeRow
+// stampRows are the files of rows as they are on disk now. It runs off the
+// loop.
+func stampRows(root string, rows []changeRow) map[string]workspace.FileStamp {
+	out := make(map[string]workspace.FileStamp, len(rows))
 	for _, r := range rows {
-		if mine[realPath(filepath.Join(set.Top, filepath.FromSlash(r.Path)))] {
-			kept = append(kept, r)
-		}
+		out[r.path] = workspace.StatFile(onDisk(root, r.path))
 	}
-	return kept
+	return out
 }
 
 // realPath resolves p's symlinks, as far as it exists.
@@ -248,11 +302,24 @@ func realPath(p string) string {
 func (s *State) refreshChanges(dir string, fx flatte.Effects[State]) {
 	s.loadGitStatus(fx)
 	for _, cl := range s.changes {
+		if cl.fixed() { // what its branch does is followBranchReviews' to see
+			continue
+		}
 		top := cl.set.Top
 		if top == "" {
 			top = cl.dir
 		}
 		if inTree(dir, top) || inTree(dir, cl.dir) {
+			s.loadChanges(cl, fx)
+		}
+	}
+}
+
+// relistReviews lists afresh the open reviews, when git's word on some file
+// is another now: one may have changed that they do not list.
+func (s *State) relistReviews(fx flatte.Effects[State]) {
+	for _, cl := range s.changes {
+		if cl.isReview() && !cl.fixed() && cl.loaded && !cl.listing {
 			s.loadChanges(cl, fx)
 		}
 	}
@@ -272,8 +339,9 @@ func inTree(path, dir string) bool {
 }
 
 // dropChanges forgets a list once no pane has its tab.
-func (s *State) dropChanges(tab string) {
+func (s *State) dropChanges(tab string, fx flatte.Effects[State]) {
 	if dir, ok := s.closedPage(changesPrefix, tab); ok {
+		s.closePull(s.changes[dir], fx)
 		delete(s.changes, dir)
 	}
 }
@@ -293,8 +361,8 @@ func (s *State) openChangeTab(cl *changeList, i int, keep bool, fx flatte.Effect
 	cl.brief.at = ""
 	rev := cl.reviewRev()
 	s.openDiffTab(cl.rows[i].path, rev, true, keep, fx)
-	if dv := s.diffs[diffKey(cl.rows[i].path, rev)]; dv != nil && cl.agent != "" {
-		dv.review = cl.agent
+	if dv := s.diffs[diffKey(cl.rows[i].path, rev)]; dv != nil && cl.isReview() {
+		dv.review = cl.reviewID()
 	}
 }
 
@@ -305,7 +373,11 @@ func (s *State) changesClick(target string, fx flatte.Effects[State]) bool {
 		return false
 	}
 	if target == idChangesRefresh {
-		s.loadChanges(cl, fx)
+		if cl.branch != nil && cl.branch.asked != nil {
+			s.fetchPull(cl, fx)
+		} else {
+			s.loadChanges(cl, fx)
+		}
 		s.focus.Select(int(PaneEditor))
 		return true
 	}
@@ -315,12 +387,37 @@ func (s *State) changesClick(target string, fx flatte.Effects[State]) bool {
 		}
 		return true
 	}
-	if s.briefClick(cl, target) {
+	if target == idChangesSend {
+		s.focus.Select(int(PaneEditor))
+		if s.hasToSend(cl.reviewID()) {
+			s.openSend(fx)
+		} else if len(cl.noted) > 0 {
+			cl.brief.at = ""
+			cl.selectComment(cl.noted[0])
+			s.revealChange(cl)
+		}
+		return true
+	}
+	if i, ok := listRowOf(target, changeCommentPrefix); ok {
+		if s.focus.Select(int(PaneEditor)); i >= 0 && i < len(cl.noted) {
+			cl.brief.at = ""
+			cl.selectComment(cl.noted[i])
+			s.showComment(cl.noted[i], true, fx)
+		}
+		return true
+	}
+	if s.briefClick(cl, target, fx) {
 		return true
 	}
 	if target == idChangesMechanical {
 		cl.brief.at = ""
 		cl.toggleMechanical()
+		s.focus.Select(int(PaneEditor))
+		return true
+	}
+	if target == idChangesMore {
+		cl.brief.at = ""
+		s.toggleMore(cl, fx)
 		s.focus.Select(int(PaneEditor))
 		return true
 	}
@@ -349,6 +446,13 @@ func (s *State) agentChangesClick(target string, fx flatte.Effects[State]) bool 
 		return false
 	}
 	id, top, _ := strings.Cut(id, "\x00")
+	s.openSessionChanges(id, top, fx)
+	return true
+}
+
+// openSessionChanges opens the review of session id's changes in the
+// working tree at top.
+func (s *State) openSessionChanges(id, top string, fx flatte.Effects[State]) {
 	if sess, ok := s.agents.sessions[id]; ok && top != "" {
 		filter := id
 		if !sess.Detailed() {
@@ -356,7 +460,6 @@ func (s *State) agentChangesClick(target string, fx flatte.Effects[State]) bool 
 		}
 		s.openChanges(top, filter, fx).agent = id
 	}
-	return true
 }
 
 // changesKey moves through the list and opens a file (Enter).
@@ -365,13 +468,19 @@ func (s *State) changesKey(k flatte.KeyEvent, fx flatte.Effects[State]) bool {
 	if cl == nil {
 		return false
 	}
-	if s.briefKey(cl, k) {
+	if s.briefKey(cl, k, fx) {
 		return true
 	}
 	it, ok := cl.selected()
 	switch {
-	case ok && it.fold && (k.Key == flatte.KeyEnter || k.Mod == 0 && (k.Key == flatte.KeyRight && !cl.open || k.Key == flatte.KeyLeft && cl.open)):
+	case ok && it.fold && it.more && (k.Key == flatte.KeyEnter || k.Mod == 0 && (k.Key == flatte.KeyRight && !cl.moreOpen || k.Key == flatte.KeyLeft && cl.moreOpen)):
+		s.toggleMore(cl, fx)
+		return true
+	case ok && it.fold && !it.more && (k.Key == flatte.KeyEnter || k.Mod == 0 && (k.Key == flatte.KeyRight && !cl.open || k.Key == flatte.KeyLeft && cl.open)):
 		cl.toggleMechanical()
+		return true
+	case ok && it.comment != "" && k.Key == flatte.KeyEnter:
+		s.showComment(it.comment, true, fx)
 		return true
 	case k.Key == flatte.KeyEnter:
 		if ok {
@@ -380,7 +489,12 @@ func (s *State) changesKey(k flatte.KeyEvent, fx flatte.Effects[State]) bool {
 		return true
 	}
 	cl.list.SetHeight(max(s.rects[idChangesView].H-1, 1))
-	cl.list.Label = func(i int) string { return cl.itemName(cl.items[i]) }
+	cl.list.Label = func(i int) string {
+		if c := s.comment(cl.items[i].comment); c != nil {
+			return baseName(c.Path)
+		}
+		return cl.itemName(cl.items[i])
+	}
 	if !cl.list.Handle(idChangesView, k) {
 		return false
 	}
@@ -418,7 +532,7 @@ func revealSpan(scroll, top, bottom, viewH float64, whole bool) float64 {
 
 // overChanges reports a target on the list, for the wheel.
 func overChanges(target string) bool {
-	return target == idChangesView || target == idChangesContent || target == idChangesMechanical || strings.HasPrefix(target, changeRowPrefix) || strings.HasPrefix(target, changeSymbolPrefix) || strings.HasPrefix(target, idBrief)
+	return target == idChangesView || target == idChangesContent || target == idChangesMechanical || target == idChangesMore || strings.HasPrefix(target, changeRowPrefix) || strings.HasPrefix(target, changeSymbolPrefix) || strings.HasPrefix(target, changeCommentPrefix) || strings.HasPrefix(target, idBrief)
 }
 
 func (s *State) scrollChanges(cl *changeList, m flatte.MouseEvent) {
@@ -445,15 +559,35 @@ func shortRev(rev string) string {
 	return rev
 }
 
+const bySession = " by this session"
+
 // changesSummary is the page's heading: how many files, where, since when.
 func changesSummary(cl *changeList) string {
-	n := len(cl.rows)
+	if cl.set.Unpaired {
+		return listSummary(cl) + ", too many to find every rename"
+	}
+	return listSummary(cl)
+}
+
+func listSummary(cl *changeList) string {
+	if cl.branch != nil {
+		return cl.branchSummary()
+	}
+	n := cl.own()
 	what := strconv.Itoa(n) + " " + pluralWord(n, "file changed", "files changed")
 	if n == 0 {
 		what = "No changes"
+		switch {
+		case cl.moreTotal > 0:
+			return "No changes by this session's edits"
+		case cl.work == workLost:
+			what = "No uncommitted changes"
+		case cl.unlisted > 0:
+			what = "No listed changes"
+		}
 	}
-	if cl.session != "" && !cl.set.Linked {
-		return what + " by this session (uncommitted)"
+	if cl.work != workUnknown {
+		return what + bySession + cl.work.suffix()
 	}
 	if cl.against != "" {
 		return what + " against " + cl.against
@@ -470,10 +604,14 @@ func changesSummary(cl *changeList) string {
 // changesPage is the list: a heading with Refresh, then a row per file.
 func (s *State) changesPageAt(v paneView, cl *changeList, g bool, p *theme.Palette) layout.Node {
 	switch {
+	case !cl.loaded && cl.err == nil && cl.branch != nil && cl.branch.asked != nil:
+		return note("Fetching " + branchReviewName(cl.branch.id) + "…")
 	case !cl.loaded && cl.err == nil:
 		return note("Listing changes…")
 	case errors.Is(cl.err, vcs.ErrNoRepo):
 		return emptyState("Not in a git repository", s.tildePath(cl.dir)+" is not in a git repository, so there is nothing to compare.", false)
+	case cl.err != nil && !cl.loaded && cl.branch != nil:
+		return s.branchFailed(v, cl)
 	case cl.err != nil && !cl.loaded:
 		return emptyState("Could not list changes", cl.err.Error(), false)
 	}
@@ -488,9 +626,18 @@ func (s *State) changesPageAt(v paneView, cl *changeList, g bool, p *theme.Palet
 	if g {
 		refresh.H = layout.ControlSize()
 	}
-	headKids := []layout.Node{layout.Label{NodeBase: layout.NodeBase{W: layout.Grow(1)}, Text: changesSummary(cl), Style: subtle, Truncate: true}}
+	summary := layout.Label{NodeBase: layout.NodeBase{W: layout.Grow(1)}, Text: changesSummary(cl), Style: subtle, Truncate: true}
+	headKids := []layout.Node{summary}
+	if cl.work != workUnknown { // whether it is committed stays, whose it is goes first
+		short := summary
+		short.Text = strings.Replace(summary.Text, bySession, "", 1)
+		headKids[0] = layout.Fit{Preferred: summary, Measure: layout.Label{Text: summary.Text}, Fallback: short}
+	}
 	if left := s.reviewLeft(cl); left != "" {
-		headKids = append(headKids, layout.Label{Text: left})
+		headKids = append(headKids, layout.Label{NodeBase: layout.NodeBase{Tooltip: cl.leftTip(left)}, Text: left})
+	}
+	if send := s.sendButton(v, cl, refresh); send != nil {
+		headKids = append(headKids, send)
 	}
 	if s.cleanupOffer(cl) {
 		cleanup := refresh
@@ -501,9 +648,33 @@ func (s *State) changesPageAt(v paneView, cl *changeList, g bool, p *theme.Palet
 	dc := diffColorsOf(p)
 	focused := v.focused()
 	var rows []layout.Node
+	comments := 0
+	win := s.reviewWindow(cl)
 	for k, it := range cl.items {
+		if win.skips(cl, k) {
+			if it.comment != "" {
+				comments++
+			}
+			continue
+		}
+		rows = append(rows, win.gap()...)
 		if it.group {
-			rows = append(rows, kit.Divider{Title: it.head, First: k == 0}.Layout())
+			div := kit.Divider{Title: it.head, First: k == 0}
+			if k > 0 && cl.branch != nil {
+				div.ID = v.id(idReviewGroup)
+			}
+			rows = append(rows, div.Layout())
+		}
+		if it.comment != "" {
+			if c := s.comment(it.comment); c != nil {
+				rows = append(rows, s.commentRow(v.id(changeCommentPrefix)+strconv.Itoa(comments), cl, c, k == cl.list.Cursor() && cl.brief.at == "", focused))
+			}
+			comments++
+			continue
+		}
+		if it.fold && it.more {
+			rows = append(rows, s.moreRow(v.id(idChangesMore), cl, k == cl.list.Cursor() && cl.brief.at == "", focused))
+			continue
 		}
 		if it.fold {
 			rows = append(rows, s.mechanicalRow(v.id(idChangesMechanical), cl, k == cl.list.Cursor() && cl.brief.at == "", focused))
@@ -512,8 +683,9 @@ func (s *State) changesPageAt(v paneView, cl *changeList, g bool, p *theme.Palet
 		rows = append(rows, changeFileRow(v.id(changeRowPrefix)+strconv.Itoa(it.row), cl.rows[it.row].Change, k == cl.list.Cursor() && cl.brief.at == "", focused, dc, s.reviewState(cl, it.row)...))
 		rows = append(rows, s.changeSymbolRowsAt(v, cl, it.row, dc)...)
 	}
+	rows = append(rows, win.gap()...)
 	if len(rows) == 0 {
-		rows = append(rows, layout.Label{NodeBase: layout.NodeBase{PadLeft: 1}, Text: "Nothing to review.", Style: subtle})
+		rows = append(rows, layout.Label{NodeBase: layout.NodeBase{PadLeft: 1}, Text: cl.nothing(), Style: subtle, Wrap: true})
 	}
 	if brief := s.briefNode(v, cl, g); brief != nil {
 		rows = append([]layout.Node{brief}, rows...)
@@ -557,10 +729,20 @@ func changeFileRow(id string, r vcs.Change, selected, focused bool, dc diffColor
 			counts = append(counts, layout.Run{Text: fmt.Sprintf("−%d", r.Deleted), Style: layout.TextStyle{Fg: dc.delSign.GetForeground()}})
 		}
 	}
-	row := kit.ListRow{
-		ID: id, Title: r.Path, KeepEnd: kit.NameEnd(r.Path), Selected: selected, Active: focused,
-		Trailing: append(state, layout.Label{Runs: counts}),
-	}.Layout().(layout.Row)
-	row.Children = append([]layout.Node{layout.Label{NodeBase: layout.NodeBase{W: layout.Fixed(2)}, Text: string(rune(r.Status)), Style: mark}}, row.Children...)
-	return row
+	row := func(title, tip string) layout.Row {
+		row := kit.ListRow{
+			ID: id, Title: title, KeepEnd: kit.NameEnd(r.Path), Selected: selected, Active: focused, Tooltip: tip,
+			Trailing: append(slices.Clone(state), layout.Label{Runs: counts}),
+		}.Layout().(layout.Row)
+		row.Children = append([]layout.Node{layout.Label{NodeBase: layout.NodeBase{W: layout.Fixed(2)}, Text: string(rune(r.Status)), Style: mark}}, row.Children...)
+		return row
+	}
+	if r.From == "" {
+		return row(r.Path, "")
+	}
+	// Both names where they fit, else the one it has now: its letter says
+	// that it had another.
+	both := renamedPath(r.From, r.Path)
+	natural := []layout.Node{&layout.Spacer{NodeBase: layout.NodeBase{W: layout.Fixed(4)}}, layout.Label{Text: both}, layout.Label{Runs: counts}}
+	return layout.Fit{Preferred: row(both, ""), Measure: layout.Row{NodeBase: layout.NodeBase{Gap: 1}, Children: append(natural, state...)}, Fallback: row(r.Path, both)}
 }

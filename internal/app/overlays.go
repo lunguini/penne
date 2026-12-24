@@ -19,6 +19,7 @@ const (
 	overlayLanguage
 	overlayBranches
 	overlaySymbols
+	overlayRefPick // a branch to review, or to compare one with (branchpick.go)
 	overlayFont
 	overlayDiffOverflow
 	overlayFindWin
@@ -28,7 +29,12 @@ const (
 	overlayHierarchy     // a call or type hierarchy (hierarchy.go)
 	overlayCommitHistory // the Commit pane's recent messages (commit.go)
 	overlaySwitcher      // the workspace switcher (workspaceswitch.go)
+	overlayLogBranch     // the actions of a branch in the Git Log's tree (logbranches.go)
 	overlayCrumbs        // a breadcrumb's sibling list (crumbs.go)
+	overlayComment       // a comment being written (commentbox.go)
+	overlaySend          // a review's comments as one message (commentsend.go)
+	overlayPeek          // a change marker's popover (changepeek.go)
+	overlayWaiting       // who waits for the user, and what they ask (waiting.go)
 )
 
 // overlayDef is everything the app asks of an overlay: adding one is an
@@ -40,11 +46,19 @@ type overlayDef struct {
 	// field is the text field that has the keyboard while it is open (nil:
 	// none; an empty ID: none just now).
 	field func(s *State) (string, *flatui.TextField)
+	// area is the same for a text area.
+	area func(s *State) (string, *flatui.Textarea)
 	// key handles k and reports whether it used it (most use every key).
 	key   func(s *State, k flatte.KeyEvent, fx flatte.Effects[State]) bool
 	mouse func(s *State, m flatte.MouseEvent, fx flatte.Effects[State])
 	// view adds the overlay to the frame's kids.
 	view func(s *State, kids []layout.Node, ctx flatte.RenderContext, g bool, pal *theme.Palette) []layout.Node
+	// own are the commands that act while it is open, besides those of
+	// every overlay (commandNow): the ones that open or steer it.
+	own []string
+	// pass marks one that keeps no command back, a small popover: it takes
+	// those it means itself (true), and any other closes it and runs.
+	pass func(s *State, id string, fx flatte.Effects[State]) bool
 }
 
 // overlayTable is the overlays, the first open one in this order being the
@@ -77,6 +91,65 @@ func anchored(id string, width func(w int, g bool) layout.Size, f func(s *State,
 func init() {
 	overlayTable = []overlayDef{
 		{
+			kind:  overlayComment,
+			own:   []string{mComment}, // keeps it
+			open:  func(s *State) bool { return s.commentBox.open },
+			close: (*State).closeCommentBox,
+			area: func(s *State) (string, *flatui.Textarea) {
+				if s.commentBox.focus != idCommentText {
+					return "", nil
+				}
+				return idCommentText, &s.commentBox.text
+			},
+			key:   every((*State).commentKey),
+			mouse: (*State).commentMouse,
+			view: func(s *State, kids []layout.Node, ctx flatte.RenderContext, g bool, _ *theme.Palette) []layout.Node {
+				return s.commentView(kids, ctx.Width, g)
+			},
+		},
+		{
+			kind:  overlaySend,
+			open:  func(s *State) bool { return s.send.open },
+			close: (*State).closeSend,
+			area: func(s *State) (string, *flatui.Textarea) {
+				if s.send.focus != idSendText {
+					return "", nil
+				}
+				return idSendText, &s.send.text
+			},
+			key:   every((*State).sendKey),
+			mouse: (*State).sendMouse,
+			view:  anchored(idSendAnchor, sendWidth, func(s *State, w int, g bool, _ *theme.Palette) layout.Node { return s.sendView(w, g) }),
+		},
+		{
+			kind:  overlayWaiting,
+			own:   []string{mNextWaiting},
+			open:  func(s *State) bool { return s.waiting.open },
+			close: (*State).closeWaiting,
+			field: func(s *State) (string, *flatui.TextField) {
+				if s.waiting.focus != idWaitingReason {
+					return "", nil
+				}
+				return idWaitingReason, &s.waiting.reason
+			},
+			key:   every((*State).waitingKey),
+			mouse: (*State).waitingMouse,
+			view: anchored(idWaitingAnchor, waitingWidth, func(s *State, w int, g bool, _ *theme.Palette) layout.Node {
+				return s.waitingView(w, g)
+			}),
+		},
+		{
+			kind:  overlayPeek,
+			open:  func(s *State) bool { return s.peek.valid(s) },
+			close: func(s *State) { s.peek = changePeek{} },
+			key:   (*State).peekKey,
+			pass:  (*State).peekCommand,
+			mouse: (*State).peekMouse,
+			view: func(s *State, kids []layout.Node, ctx flatte.RenderContext, g bool, pal *theme.Palette) []layout.Node {
+				return s.peekView(kids, ctx.Width, g, pal)
+			},
+		},
+		{
 			kind:  overlayDiffOverflow,
 			open:  func(s *State) bool { dv := s.shownDiff(); return dv != nil && dv.diffOverflow },
 			close: func(s *State) { s.shownDiff().diffOverflow = false },
@@ -101,6 +174,7 @@ func init() {
 		},
 		{
 			kind:  overlayBranches,
+			own:   []string{mBranches, mSave, mSaveAll}, // it asks for files to be saved
 			open:  func(s *State) bool { return s.branches.open },
 			close: (*State).closeBranches,
 			field: func(s *State) (string, *flatui.TextField) {
@@ -124,6 +198,7 @@ func init() {
 		},
 		{
 			kind:  overlaySwitcher,
+			own:   []string{mSwitchWorkspace},
 			open:  func(s *State) bool { return s.switcher.open },
 			close: (*State).closeSwitcher,
 			field: func(s *State) (string, *flatui.TextField) { return idSpaceQuery, &s.switcher.query },
@@ -133,12 +208,23 @@ func init() {
 		},
 		{
 			kind:  overlayLanguage,
+			own:   []string{mLanguage},
 			open:  func(s *State) bool { return s.language.open },
 			close: (*State).closeLanguage,
 			field: func(s *State) (string, *flatui.TextField) { return idLanguageQuery, &s.language.query },
 			key:   every((*State).languageKey),
 			mouse: (*State).languageMouse,
 			view:  anchored(idLanguageAnchor, pickerWidth, (*State).languagePanel),
+		},
+		{
+			kind:  overlayRefPick,
+			own:   []string{mReviewBranch, mReviewPull},
+			open:  func(s *State) bool { return s.refPick.open },
+			close: (*State).closeRefPick,
+			field: func(s *State) (string, *flatui.TextField) { return idRefPickQuery, &s.refPick.query },
+			key:   every((*State).refPickKey),
+			mouse: (*State).refPickMouse,
+			view:  anchored(idRefPickAnchor, pickerWidth, (*State).refPickPanel),
 		},
 		{
 			kind:  overlayFont,
@@ -151,6 +237,7 @@ func init() {
 		},
 		{
 			kind:  overlayQuick,
+			own:   []string{mGoToFile, mCommandPalette, mGoToSymbol, mGoToLine, mRecentFiles},
 			open:  func(s *State) bool { return s.quick.open },
 			close: (*State).closeQuick,
 			field: func(s *State) (string, *flatui.TextField) { return idQuickOpenQuery, &s.quick.query },
@@ -162,6 +249,7 @@ func init() {
 		},
 		{
 			kind:  overlayFindWin,
+			own:   []string{mFindInFiles, mFindFiles, mReplaceInFiles},
 			open:  func(s *State) bool { return s.findWin.open },
 			close: (*State).closeFindWindow,
 			field: func(s *State) (string, *flatui.TextField) {
@@ -174,6 +262,7 @@ func init() {
 		},
 		{
 			kind:  overlayNavigation,
+			own:   []string{mRecentLocations, mShowBookmarks},
 			open:  func(s *State) bool { return s.navigation != nil },
 			close: (*State).closeNavigation,
 			key:   every(func(s *State, k flatte.KeyEvent, fx flatte.Effects[State]) { s.navigationKey(k, fx) }),
@@ -221,6 +310,17 @@ func init() {
 			view:  panel(func(s *State, w int, _ bool) layout.Node { return s.commitHistoryPanel(w) }),
 		},
 		{
+			kind:  overlayLogBranch,
+			open:  func(s *State) bool { return s.gitLog.tree.menu.anchor != "" },
+			close: func(s *State) { s.gitLog.tree.menu = branchMenu{} },
+			key:   every((*State).logMenuKey),
+			mouse: (*State).logMenuMouse,
+			view: panel(func(s *State, _ int, _ bool) layout.Node {
+				m := &s.gitLog.tree.menu
+				return branchActionsPopover(idLogMenu, m.anchor, logMenuPrefix, m.items, m.cursor)
+			}),
+		},
+		{
 			kind:  overlayCrumbs,
 			open:  func(s *State) bool { return s.crumbs.open },
 			close: (*State).closeCrumbs,
@@ -255,11 +355,28 @@ func (s *State) closeOverlay() {
 	}
 }
 
+// commandNow reports whether command id acts now. Behind an open overlay
+// none does, however it is asked for (its chord, the menu bar), but the
+// overlay's own, its text field's editing commands and Quit; Close Tab
+// closes the overlay (menu). One that passes commands on (pass) keeps none.
+func (s *State) commandNow(id string) bool {
+	o := s.shownOverlay()
+	return o == nil || id == mQuit || fieldMenuCommands[id] != "" || slices.Contains(o.own, id) || o.pass != nil && id != mCloseTab
+}
+
 // overlayKey gives k to the overlay that shows; it reports whether it used
-// it.
+// it. ⌘W closes it (a terminal's ⌃W is the text field's: it deletes a
+// word), and a ⌘ chord of a command kept back does nothing.
 func (s *State) overlayKey(k flatte.KeyEvent, fx flatte.Effects[State]) bool {
 	o := s.shownOverlay()
-	return o != nil && o.key(s, k, fx)
+	if o == nil {
+		return false
+	}
+	if k.Mod.Contains(flatte.ModSuper) && s.is(k, mCloseTab) {
+		s.closeOverlay()
+		return true
+	}
+	return o.key(s, k, fx)
 }
 
 func (s *State) mouseOverlay(m flatte.MouseEvent, fx flatte.Effects[State]) bool {

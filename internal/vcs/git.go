@@ -34,24 +34,67 @@ type Base struct {
 // with no commits yet — is New with no lines. The file and its folder
 // may be gone from the working tree (a deletion is a change to review).
 func Show(ctx context.Context, file, rev string) (Base, error) {
-	dir, name := filepath.Split(file)
-	dir, prefix, err := showPrefix(ctx, dir)
-	if err != nil {
-		return Base{}, ErrNoRepo
+	out, ok, err := Blob(ctx, file, rev)
+	return asBase(filepath.Base(file), rev, out, ok, err)
+}
+
+// ShowAt is Show of the file git calls name (slash-separated, from the
+// repository's top), whatever the working tree at top has there: for a
+// branch that is not checked out.
+func ShowAt(ctx context.Context, top, name, rev string) (Base, error) {
+	if b, batched := ctx.Value(batchKey{}).(*blobReader); batched {
+		if data, ok, answered := b.blobAt(top, name, rev); answered {
+			return asBase(path.Base(name), rev, data, ok, nil)
+		}
 	}
-	spec := rev + ":" + path.Join(prefix, name)
-	if _, err := git(ctx, dir, "rev-parse", "--verify", "--quiet", spec); err != nil {
-		return Base{New: true, Rev: rev}, nil //nolint:nilerr // not at rev: the file is new there
-	}
-	out, err := gitRaw(ctx, dir, "cat-file", "blob", spec)
+	out, ok, err := blobOf(ctx, top, filepath.Join(top, filepath.FromSlash(name)), name, rev)
+	return asBase(path.Base(name), rev, out, ok, err)
+}
+
+func asBase(name, rev string, out []byte, ok bool, err error) (Base, error) {
 	if err != nil {
 		return Base{}, err
+	}
+	if !ok {
+		return Base{New: true, Rev: rev}, nil
 	}
 	f, err := workspace.Parse(name, out)
 	if err != nil {
 		return Base{}, err
 	}
 	return Base{Lines: f.Lines, Rev: rev, Endings: f.Endings}, nil
+}
+
+// Blob is file's (an absolute path's) content at rev as git keeps it; ok
+// is false when rev has no such file.
+func Blob(ctx context.Context, file, rev string) (data []byte, ok bool, err error) {
+	if b, batched := ctx.Value(batchKey{}).(*blobReader); batched {
+		if data, ok, answered := b.blob(file, rev); answered {
+			return data, ok, nil
+		}
+	}
+	dir, name := filepath.Split(file)
+	dir, prefix, err := showPrefix(ctx, dir)
+	if err != nil {
+		return nil, false, ErrNoRepo
+	}
+	return blobOf(ctx, dir, file, path.Join(prefix, name), rev)
+}
+
+// blobOf asks git, in dir, for the file it calls name at rev; file is where
+// that is on disk.
+func blobOf(ctx context.Context, dir, file, name, rev string) (data []byte, ok bool, err error) {
+	spec := rev + ":" + name
+	if _, err := git(ctx, dir, "rev-parse", "--verify", "--quiet", spec); err != nil {
+		return nil, false, ctx.Err() // not at rev
+	}
+	data, err = gitRaw(ctx, dir, "cat-file", "blob", spec)
+	if err != nil {
+		if _, notFile := ModeAt(ctx, file, rev); notFile != nil {
+			err = notFile // a submodule
+		}
+	}
+	return data, err == nil, err
 }
 
 // HasRevision reports whether the repository that holds file (an absolute
@@ -124,16 +167,27 @@ var Quiet = []string{"-c", "core.fsmonitor=false", "-c", "safe.bareRepository=ex
 
 // gitRaw runs git in dir; a failure carries git's own message.
 func gitRaw(ctx context.Context, dir string, args ...string) ([]byte, error) {
+	out, _, err := gitSaid(ctx, dir, nil, "", args...)
+	return out, err
+}
+
+// gitSaid is gitRaw in an environment (nil: this process's), with in on its
+// standard input, and what it said besides (its warnings).
+func gitSaid(ctx context.Context, dir string, env []string, in string, args ...string) (out []byte, said string, err error) {
 	cmd := exec.CommandContext(ctx, "git", slices.Concat(Quiet, args)...)
-	cmd.Dir = dir
+	cmd.Dir, cmd.Env = dir, env
+	if in != "" {
+		cmd.Stdin = strings.NewReader(in)
+	}
 	var stderr strings.Builder
 	cmd.Stderr = &stderr
-	out, err := cmd.Output()
-	if err != nil {
-		if msg := strings.TrimSpace(stderr.String()); msg != "" {
-			return nil, fmt.Errorf("git %s: %s", args[0], msg)
-		}
-		return nil, fmt.Errorf("git %s: %w", args[0], err)
+	out, err = cmd.Output()
+	said = strings.TrimSpace(stderr.String())
+	switch {
+	case err == nil:
+		return out, said, nil
+	case said != "":
+		return nil, said, fmt.Errorf("git %s: %s", args[0], said)
 	}
-	return out, nil
+	return nil, "", fmt.Errorf("git %s: %w", args[0], err)
 }

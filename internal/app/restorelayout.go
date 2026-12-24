@@ -216,7 +216,7 @@ func restoredPaneTab(tab restore.Tab) paneTab {
 }
 
 func sizesIn(z restore.Sizes) paneSizes {
-	return paneSizes{treeW: int(z.TreeW), sessionsW: int(z.SessionsW), termRows: int(z.TermRows), stackL: int(z.StackL), stackR: int(z.StackR), settingsW: int(z.SettingsW)}
+	return paneSizes{treeW: int(z.TreeW), sessionsW: int(z.SessionsW), termRows: int(z.TermRows), stackL: int(z.StackL), stackR: int(z.StackR), settingsW: int(z.SettingsW), logTreeW: int(z.LogTreeW)}
 }
 
 // applySizes puts the saved pane sizes back, a terminal's and a window's

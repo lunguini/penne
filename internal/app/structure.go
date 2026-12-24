@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"slices"
 	"time"
 
 	"github.com/lunguini/flatte"
@@ -125,10 +126,17 @@ func (c *structureCache) setParsed(st symbols.Structure, version uint64) {
 	c.version, c.loaded, c.ready, c.pending = version, true, true, false
 }
 
-// editedStructure keeps f's fold ranges on their lines after an edit,
-// until the parse that follows it lands.
-func (f *openFile) editedStructure(e editor.Edit) {
-	f.structure.folds = editor.ShiftFolds(f.structure.folds, e)
+// follow keeps the symbols on their lines until the next parse.
+func (c *structureCache) follow(hs editor.Hunks) {
+	if !hs.Moves() || len(c.symbols) == 0 {
+		return
+	}
+	syms := slices.Clone(c.symbols) // others read the parse's
+	for i := range syms {
+		syms[i].Line, _ = hs.At(syms[i].Line)
+		syms[i].EndLine, _ = hs.At(syms[i].EndLine)
+	}
+	c.symbols, c.scopes.syms = syms, syms
 }
 
 // structureArrived follows a new parse: every view keeps the folds whose

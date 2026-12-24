@@ -17,7 +17,7 @@ import (
 	"github.com/lunguini/flatte/flatui/kit"
 	"github.com/lunguini/flatte/flatui/layout"
 
-	"github.com/lunguini/penne/internal/restore"
+	"github.com/lunguini/penne/internal/lsp"
 	"github.com/lunguini/penne/internal/syntax"
 	"github.com/lunguini/penne/internal/vcs"
 	"github.com/lunguini/penne/internal/workspace"
@@ -59,7 +59,13 @@ type treeOperation struct {
 	paths     []*pathOp
 }
 
+// path is the item rel, below op's folder, on disk.
+func (op *treeOperation) path(rel string) string {
+	return filepath.Join(op.root, filepath.FromSlash(rel))
+}
+
 type treeOpResult struct {
+	files         []string // those renamed or trashed (filesUnder)
 	tree          workspace.Tree
 	created       string
 	movedFrom, to string
@@ -496,6 +502,7 @@ func (s *State) runTreeOperation(op *treeOperation, fx flatte.Effects[State]) {
 		flatte.Cancel(fx, "folder.scan:"+op.root)
 	}
 	moveToTrash, store, storeRoot := s.deps.moveToTrash, s.localStore(), s.root
+	moveKept := s.moveKept()
 	loaded, budget := s.loadedUnder(op.root), s.deps.scanBudget
 	if op.kind == treeRename {
 		movedFolder(loaded, op.from, op.to)
@@ -513,15 +520,18 @@ func (s *State) runTreeOperation(op *treeOperation, fx flatte.Effects[State]) {
 			case treeCreateDir:
 				err = workspace.CreateDir(op.root, op.to)
 			case treeRename:
-				from := filepath.Join(op.root, filepath.FromSlash(op.from))
-				to := filepath.Join(op.root, filepath.FromSlash(op.to))
+				from, to := op.path(op.from), op.path(op.to)
 				result.movedFrom = filepath.Join(realPath(filepath.Dir(from)), filepath.Base(from))
 				result.to = filepath.Join(realPath(filepath.Dir(to)), filepath.Base(to))
-				err = workspace.Rename(op.root, op.from, op.to)
+				if err = workspace.Rename(op.root, op.from, op.to); err == nil {
+					result.files = filesUnder(to)
+					moveKept(from, to)
+				}
 			case treeDuplicate:
 				result.created, err = workspace.DuplicateAvoiding(op.root, op.from, op.occupied)
 			case treeTrash:
-				keepTrashed(store, storeRoot, filepath.Join(op.root, filepath.FromSlash(op.from)))
+				result.files = filesUnder(op.path(op.from))
+				keepTrashed(store, storeRoot, op.path(op.from))
 				err = moveToTrash(op.root, op.from)
 			}
 			return result, err
@@ -563,9 +573,12 @@ func (s *State) runTreeOperation(op *treeOperation, fx flatte.Effects[State]) {
 			return
 		}
 		if op.kind == treeRename {
-			s.renameTreePaths(op.from, op.to, op.root, result.movedFrom, result.to, fx)
+			s.moved(&fileMove{from: op.path(op.from), to: op.path(op.to), realFrom: result.movedFrom, realTo: result.to, files: result.files}, fx)
 		}
 		if op.kind == treeTrash {
+			for _, rel := range result.files {
+				s.shared().wrote(filepath.Join(op.path(op.from), rel), lsp.FileDeleted)
+			}
 			s.closeTrashed(op, fx)
 		}
 		if result.scanErr == nil {
@@ -584,6 +597,7 @@ func (s *State) runTreeOperation(op *treeOperation, fx flatte.Effects[State]) {
 		s.refreshChanges(changedDir, fx)
 		switch op.kind {
 		case treeCreateFile:
+			s.shared().wrote(op.path(op.to), lsp.FileCreated)
 			id := s.treePath(op.root, op.to)
 			s.reveal(id)
 			s.openTab(id, true, fx)
@@ -604,6 +618,7 @@ func (s *State) runTreeOperation(op *treeOperation, fx flatte.Effects[State]) {
 			id := s.treePath(op.root, op.to)
 			s.reveal(id)
 		case treeDuplicate:
+			s.shared().wrote(op.path(result.created), lsp.FileCreated)
 			id := s.treePath(op.root, result.created)
 			s.reveal(id)
 			s.openTab(id, true, fx)
@@ -619,9 +634,14 @@ func (s *State) runTreeOperation(op *treeOperation, fx flatte.Effects[State]) {
 }
 
 func (s *State) reloadMovingFiles(op *treeOperation, fx flatte.Effects[State]) {
-	for _, f := range op.files {
-		if f.loading && s.files[f.path] == f && s.tabbed(f.path) {
-			s.loadFile(f.path, fx)
+	for _, w := range s.windowsNow() {
+		if w.s == s {
+			w.fx = fx
+		}
+		for _, f := range op.files {
+			if f.loading && w.s.files[f.path] == f && w.s.tabbed(f.path) {
+				w.s.loadFile(f.path, w.fx)
+			}
 		}
 	}
 }
@@ -645,15 +665,17 @@ func fileOperationNotice(kind treeOpKind, err error) string {
 }
 
 func (s *State) markPathsMoving(op *treeOperation) {
-	for path, f := range s.files {
-		if !s.operationPathMatches(op, path) {
-			continue
+	for _, w := range s.windowsNow() {
+		for path, f := range w.s.files {
+			if !w.s.operationPathMatches(op, path) {
+				continue
+			}
+			p := w.s.pathOpFor(f)
+			p.generation.Add(1)
+			p.moving.Store(true)
+			op.files = append(op.files, f)
+			op.paths = append(op.paths, p)
 		}
-		p := s.pathOpFor(f)
-		p.generation.Add(1)
-		p.moving.Store(true)
-		op.files = append(op.files, f)
-		op.paths = append(op.paths, p)
 	}
 }
 
@@ -686,160 +708,6 @@ func (s *State) applyTreeOperationScan(root string, tree workspace.Tree) {
 			return
 		}
 	}
-}
-
-func (s *State) renameTreePaths(from, to, root, movedFrom, movedTo string, fx flatte.Effects[State]) {
-	oldID, newID := s.treePath(root, from), s.treePath(root, to)
-	var expanded []string
-	for _, row := range s.tree.VisibleRows() {
-		if row.Expanded {
-			expanded = append(expanded, remapTreePath(row.ID, oldID, newID))
-		}
-	}
-	remap := func(path string) string {
-		if filepath.IsAbs(path) == filepath.IsAbs(oldID) {
-			return remapTreePath(path, oldID, newID)
-		}
-		return path
-	}
-	s.entries = remapEntries(s.entries, oldID, newID)
-	files := make(map[string]*openFile, len(s.files))
-	var reload []string
-	var renamed []*openFile
-	for path, f := range s.files {
-		next := remap(path)
-		if next != path && f.loading {
-			loaded := loadingFile(next)
-			files[next] = loaded
-			if s.showsFile(f) {
-				s.setCurrentFile(loaded)
-			}
-			f.move = nil
-			reload = append(reload, next)
-			continue
-		}
-		if next != path {
-			f.path = next
-			f.target = f.target.Renamed(movedFrom, movedTo)
-			renamed = append(renamed, f)
-		}
-		if f.move != nil {
-			f.move.moving.Store(false)
-		}
-		f.origin.Top = remap(f.origin.Top)
-		files[next] = f
-	}
-	s.files = files
-	for i := range s.panes {
-		s.panes[i].posOf = remapTabPath(s.panes[i].posOf, remap)
-		for j := range s.panes[i].tabs {
-			if s.panes[i].tabs[j].terminal == nil {
-				s.panes[i].tabs[j].path = remapTabPath(s.panes[i].tabs[j].path, remap)
-			}
-		}
-	}
-	s.recent = remapList(s.recent, remap)
-	for i := range s.bookmarks {
-		s.bookmarks[i].Path = remap(s.bookmarks[i].Path)
-	}
-	if len(s.jumps) > 0 {
-		jumps := make(map[string]place, len(s.jumps))
-		for path, p := range s.jumps {
-			path, p.path = remap(path), remap(p.path)
-			jumps[path] = p
-		}
-		s.jumps = jumps
-	}
-	if len(s.loadFailed) > 0 {
-		failed := map[string]bool{}
-		for path, value := range s.loadFailed {
-			failed[remap(path)] = value
-		}
-		s.loadFailed = failed
-	}
-	if len(s.restore.views) > 0 {
-		views := map[string]restore.View{}
-		for path, value := range s.restore.views {
-			views[remap(path)] = value
-		}
-		s.restore.views = views
-	}
-	if len(s.restore.unsaved) > 0 {
-		unsaved := map[string]keptText{}
-		for path, value := range s.restore.unsaved {
-			unsaved[remap(path)] = value
-		}
-		s.restore.unsaved = unsaved
-	}
-	if len(s.emptyDirs) > 0 {
-		dirs := map[string]bool{}
-		for path, value := range s.emptyDirs {
-			dirs[remap(path)] = value
-		}
-		s.emptyDirs = dirs
-	}
-	if len(s.restore.languages) > 0 {
-		langs := map[string]string{}
-		for path, lang := range s.restore.languages {
-			langs[remap(path)] = lang
-		}
-		s.restore.languages = langs
-	}
-	for _, f := range renamed {
-		if f.ready() {
-			lang, _ := s.languageFor(f.path)
-			s.setFileLanguage(f, lang, fx)
-		}
-	}
-	s.restore.last = nil
-	if next := remap(s.find.key.path); next != s.find.key.path {
-		s.find.searching = false
-		s.find.key.path, s.find.key.version = next, 0
-		s.find.searcher, s.find.matches, s.find.current = nil, nil, -1
-	}
-	s.remapDiffs(remap, fx)
-	for i := range s.folders {
-		f := s.folders[i]
-		f.entries = remapEntries(f.entries, oldID, newID)
-	}
-	s.rebuildTree()
-	slices.SortFunc(expanded, func(a, b string) int { return strings.Count(a, "/") - strings.Count(b, "/") })
-	for _, path := range expanded {
-		s.expand(path)
-	}
-	for _, path := range reload {
-		s.loadFile(path, fx)
-	}
-	s.loadPanes(fx)
-	s.requestFind(false, fx)
-}
-
-func remapTreePath(path, from, to string) string {
-	if path == from {
-		return to
-	}
-	if strings.HasPrefix(path, from+"/") {
-		return to + strings.TrimPrefix(path, from)
-	}
-	return path
-}
-
-func remapTabPath(tab string, remap func(string) string) string {
-	if key, ok := diffOf(tab); ok {
-		path, rev := splitDiffKey(key)
-		if next := remap(path); next != path {
-			return diffTab(diffKey(next, rev))
-		}
-		return tab
-	}
-	return remap(tab)
-}
-
-func remapList(paths []string, remap func(string) string) []string {
-	for i := range paths {
-		paths[i] = remap(paths[i])
-	}
-	return paths
 }
 
 func (s *State) remapDiffs(remap func(string) string, fx flatte.Effects[State]) {

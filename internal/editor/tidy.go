@@ -65,8 +65,10 @@ func (d *Doc) TidyForSave(trim, final bool) (e Edit, ok bool) {
 	d.group = groupNone
 	d.version, d.nextID = d.nextID, d.nextID+1
 	d.adjustViews(edits, -1)
+	hunks := hunksOf(edits, before.text, d.text)
+	d.changed(before.text, before.version, hunks)
 	d.undo = append(d.undo, history{
-		before: before, after: d.snapshot(UnshownView), beforeViews: beforeViews, afterViews: d.viewSnapshot(), edits: edits,
+		before: before, after: d.snapshot(UnshownView), beforeViews: beforeViews, afterViews: d.viewSnapshot(), edits: edits, hunks: hunks,
 	})
 	return e, true
 }

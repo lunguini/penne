@@ -96,7 +96,7 @@ func (s *State) showHierarchy(kind hierarchyKind, fx flatte.Effects[State]) {
 	title := map[hierarchyKind]string{hierarchyCalls: "Call Hierarchy", hierarchyTypes: "Type Hierarchy"}[kind]
 	svc := s.servingService(f)
 	if svc == nil || f.lspVersion == 0 {
-		s.notice = title + " needs an active language server"
+		s.notice = s.needsServer(title)
 		return
 	}
 	s.syncLanguageText(svc, f)

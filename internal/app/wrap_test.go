@@ -50,6 +50,23 @@ func TestSoftWrapDrawsRows(t *testing.T) {
 	}
 }
 
+func TestSoftWrapToggleWhileTerminalTabIsShown(t *testing.T) {
+	t.Parallel()
+	d, _ := editing(t, "README.md")
+	withTerminal(t, d)
+
+	d.Send(flatte.MenuEvent{ID: mSoftWrap})
+	d.Settle()
+	if !d.State().settings.cfg.Editor.SoftWrap || !d.State().softWrap() {
+		t.Fatal("soft wrap did not turn on while the terminal tab was shown")
+	}
+	d.Send(flatte.MenuEvent{ID: mSoftWrap})
+	d.Settle()
+	if d.State().settings.cfg.Editor.SoftWrap || d.State().softWrap() {
+		t.Fatal("soft wrap did not turn off while the terminal tab was shown")
+	}
+}
+
 func TestSoftWrapMovesByRows(t *testing.T) {
 	t.Parallel()
 	d := wrapping(t, "func main() {\n"+wrapLong+"\n}\n")

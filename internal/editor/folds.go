@@ -247,26 +247,20 @@ func (vs *selections) reconcileFolds(regions []Fold) {
 	vs.normalizeFolds()
 }
 
-// ShiftFolds is folds (sorted by start line, one per start) moved with an
-// edit's lines, as a new slice: a range after the edit moves by the lines
-// it added or removed, one around it grows or shrinks, and a line inside
-// the replaced lines that went ends up on the edit's last line. A range
-// left hiding nothing is dropped, and of two that meet at a start line the
-// wider is kept. Apps keep parsed ranges near the text until a new parse.
-func ShiftFolds(folds []Fold, e Edit) []Fold {
-	if e.Lines == 0 {
+// ShiftFolds is folds (sorted by start line, one per start) moved by hs, as
+// a new slice: a range after a change moves by the lines it added or
+// removed, one around it grows or shrinks, and an end that is gone is where
+// its lines were. A range left hiding nothing is dropped, and of two that
+// meet at a start line the wider is kept. Apps keep parsed ranges near the
+// text until a new parse.
+func ShiftFolds(folds []Fold, hs Hunks) []Fold {
+	if len(hs) == 0 {
 		return folds
-	}
-	last := e.From + e.Lines - 1
-	move := func(line int) int {
-		if at, ok := e.Moved(line); ok {
-			return at
-		}
-		return min(line, last) // a replaced line that went lands on the edit's last
 	}
 	out := make([]Fold, 0, len(folds))
 	for _, f := range folds {
-		f = Fold{Start: move(f.Start), End: move(f.End)}
+		start, _ := hs.At(f.Start)
+		f = Fold{Start: start, End: hs.end(f.End)}
 		switch n := len(out); {
 		case f.End <= f.Start:
 		case n > 0 && out[n-1].Start == f.Start:

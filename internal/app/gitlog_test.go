@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -14,6 +13,7 @@ import (
 	"github.com/lunguini/flatte"
 	"github.com/lunguini/flatte/flatest"
 
+	"github.com/lunguini/penne/internal/testgit"
 	"github.com/lunguini/penne/internal/vcs"
 )
 
@@ -41,9 +41,8 @@ func logWorkspace(t *testing.T) string {
 func datedGit(t *testing.T, root string, minute int, args ...string) {
 	t.Helper()
 	date := time.Now().Add(time.Duration(minute) * time.Minute).Format(time.RFC3339)
-	cmd := exec.Command("git", append([]string{"-C", root}, args...)...)
-	cmd.Env = append(os.Environ(), "GIT_CONFIG_GLOBAL=/dev/null", "GIT_AUTHOR_NAME=Penne Test", "GIT_AUTHOR_EMAIL=penne@example.test",
-		"GIT_COMMITTER_NAME=Penne Test", "GIT_COMMITTER_EMAIL=penne@example.test", "GIT_AUTHOR_DATE="+date, "GIT_COMMITTER_DATE="+date)
+	cmd := testgit.Cmd(root, args...)
+	cmd.Env = append(cmd.Env, "GIT_AUTHOR_DATE="+date, "GIT_COMMITTER_DATE="+date)
 	if out, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("git %v: %v %s", args, err, out)
 	}
@@ -101,7 +100,7 @@ func TestGitLogShowsGraphRefsAndDetails(t *testing.T) {
 		t.Fatalf("commits %s", got)
 	}
 	frame := frameText(d.Frame())
-	for _, want := range [][]string{{"GIT LOG", "4"}, {"●─╮", "main", "v1", "merge feature", "Penne Test"}, {"● │", "main work"}, {"│ ●", "feature", "feature work"}, {"●─╯", "init", "t "}, {"All branches", "Any author", "Any time"}} {
+	for _, want := range [][]string{{"GIT LOG", "4"}, {"●─╮", "main", "+1", "merge feature", "Penne Test"}, {"● │", "main work"}, {"│ ●", "feature", "feature work"}, {"●─╯", "init", "t "}, {"Find a branch", "Any author", "Any time"}, {"All Branches"}} {
 		if !lineWith(frame, want...) {
 			t.Errorf("no line with %q:\n%s", want, frame)
 		}
@@ -145,7 +144,8 @@ func TestGitLogShowsGraphRefsAndDetails(t *testing.T) {
 	if !strings.HasPrefix(s.currentFile().path, diffTab(diffKey("a.txt", ""))[:len(diffTab(""))]) || !strings.Contains(s.currentFile().path, "a.txt") {
 		t.Fatalf("Enter opens the root commit's file: %q", s.currentFile().path)
 	}
-	// Toggling hides it.
+	// Its command takes the keyboard back to it, then hides it.
+	d.Send(flatte.MenuEvent{ID: mGitLog})
 	d.Send(flatte.MenuEvent{ID: mGitLog})
 	if s.gitLog.open || strings.Contains(frameText(d.Frame()), "Git Log") {
 		t.Fatal("the log stays open")
@@ -176,7 +176,7 @@ func fastHistory(t *testing.T, root string, n int) {
 			main = mark
 		}
 	}
-	cmd := exec.Command("git", "-C", root, "fast-import", "--quiet", "--force")
+	cmd := testgit.Cmd(root, "fast-import", "--quiet", "--force")
 	cmd.Stdin = strings.NewReader(b.String())
 	if out, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("fast-import: %v %s", err, out)
@@ -269,7 +269,8 @@ func TestGitLogFilters(t *testing.T) {
 	for range 7 {
 		s.gitLog.query.Backspace()
 	}
-	// The branch dropdown: the current branch's history.
+	// In a narrow frame the branches are a dropdown.
+	d.Resize(120, 40)
 	clickTarget(t, d, idLogBranch)
 	if !s.gitLog.branch.IsOpen() {
 		t.Fatal("the branch dropdown opens")
@@ -280,7 +281,8 @@ func TestGitLogFilters(t *testing.T) {
 		t.Fatalf("branch: %s", got)
 	}
 	// Show History on a folder sets the path.
-	s.gitLog.branch.Select(0)
+	clickTarget(t, d, idLogScope)
+	d.Resize(220, 40)
 	pick(t, d, treeRowPrefix+"docs", "Show History")
 	waitLog(t, d)
 	if got := logSubjects(s); got != "feature work" || s.gitLog.path.Value != "docs" {
@@ -420,7 +422,7 @@ func TestGitLogCherryPickConflictOffersAbortAndResolve(t *testing.T) {
 		t.Fatalf("conflict dialog %+v", dialog.Alert)
 	}
 	waitFor(t, d, "the operation", func(s *State) bool { return s.branches.info.Operation == "cherry-picking" })
-	if !strings.Contains(frameText(d.Frame()), "cherry-picking") || s.operationBanner(false) == nil {
+	if !strings.Contains(frameText(d.Frame()), "cherry-picking") || s.operationBanner(false, false) == nil {
 		t.Errorf("not shown:\n%s", frameText(d.Frame()))
 	}
 	d.Answer(flatte.DialogResult{Button: 0})
@@ -531,19 +533,14 @@ func TestGitLogRespectsGitBusy(t *testing.T) {
 	}
 }
 
-// gitLogSnapshot is the log at the bottom, a branch merged in its graph,
-// the merge selected with its files.
+// gitLogSnapshot is the log at the bottom, its branches beside the graph
+// with the sessions on them, a merge selected with its files.
 func gitLogSnapshot(t *testing.T) *State {
 	t.Helper()
-	root := logWorkspace(t)
-	appBranchGit(t, root, "switch", "-q", "-c", "fix", "main~1")
-	writeTestFile(t, root, "b.txt", "fix\n")
-	appBranchGit(t, root, "add", "-A")
-	appBranchGit(t, root, "commit", "-q", "-m", "Fix the parser's empty input")
-	appBranchGit(t, root, "switch", "-q", "main")
-	d := openLog(t, root, 160, 40)
+	d := openRefs(t, 160)
 	s := d.State()
 	s.setTool(toolAgents, false)
+	d.Resize(160, 40)
 	clickTarget(t, d, logRowOf(t, s, "merge feature"))
 	waitLog(t, d)
 	return s
@@ -556,9 +553,8 @@ func TestGitLogPutsASkewedHistoryInOrder(t *testing.T) {
 	t.Parallel()
 	root := gitWorkspace(t, map[string]string{"a.txt": "base\n"}, nil)
 	commit := func(msg, date string) {
-		cmd := exec.Command("git", "-C", root, "commit", "-q", "--allow-empty", "-m", msg)
-		cmd.Env = append(os.Environ(), "GIT_AUTHOR_NAME=t", "GIT_AUTHOR_EMAIL=t@t", "GIT_COMMITTER_NAME=t", "GIT_COMMITTER_EMAIL=t@t",
-			"GIT_AUTHOR_DATE="+date, "GIT_COMMITTER_DATE="+date)
+		cmd := testgit.Cmd(root, "commit", "-q", "--allow-empty", "-m", msg)
+		cmd.Env = append(cmd.Env, "GIT_AUTHOR_DATE="+date, "GIT_COMMITTER_DATE="+date)
 		if out, err := cmd.CombinedOutput(); err != nil {
 			t.Fatalf("%v %s", err, out)
 		}

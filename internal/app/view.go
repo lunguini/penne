@@ -260,7 +260,7 @@ func (s *State) status(g bool, frameW int) layout.Node {
 		c := f.doc.Cursor()
 		caret = []layout.Run{{Text: fmt.Sprintf("Ln %d, Col %d", c.Line+1, f.doc.Tabs().DisplayCol(f.doc.Line(c.Line), c.Col)+1), Style: subtle}}
 		switch {
-		case f.saving:
+		case f.saving || f.formatting:
 			news = append(news, []layout.Run{{Text: "Saving…", Style: subtle}})
 		case f.saveErr != nil:
 			news = append(news, []layout.Run{{Text: "Save failed: " + f.saveErr.Error(), Style: strong}})
@@ -273,7 +273,7 @@ func (s *State) status(g bool, frameW int) layout.Node {
 	left := statusRuns(append([][]layout.Run{caret}, news...))
 	right := s.termChord(mGoToFile) + " go to file   " + s.termChord(mSave) + " save   " + s.termChord(mShowChanges) + " changes   Tab: switch pane"
 	if f := s.currentFile(); f.ready() {
-		left = append(left, layout.Run{Text: "   " + syntax.DisplayName(f.lang), Style: subtle})
+		left = append(left, layout.Run{Text: "   " + syntax.DisplayName(f.lang) + f.modeLabel(), Style: subtle})
 		if s.focused() != PaneTerminal {
 			right = s.termChord(mGoToFile) + " go to file   " + s.termChord(mSave) + " save   " + s.termChord(mShowChanges) + " changes   " + s.termChord(mLanguage) + " language   Tab: switch pane"
 		}
@@ -331,7 +331,7 @@ func (s *State) windowStatus(caret []layout.Run, news [][]layout.Run, actions []
 		}
 		kids = append(kids, layout.Row{NodeBase: layout.NodeBase{ID: idStatusFile, PadRight: 2}, Align: layout.AlignCenter, Children: []layout.Node{
 			layout.Button{NodeBase: layout.NodeBase{ID: idLanguageStatus, Tooltip: s.tip("Choose language", mLanguage)}, Label: syntax.DisplayName(f.lang), Chevron: layout.IconChevronDown, Plain: true, Style: subtle},
-			layout.Label{Text: "   " + eol + "   UTF-8", Style: subtle},
+			layout.Label{Text: f.modeLabel() + "   " + eol + "   UTF-8", Style: subtle},
 		}})
 	}
 	// The right end in line with the panes' contents, as the caret is on
@@ -797,8 +797,8 @@ func (s *State) welcome(g bool) layout.Node {
 }
 
 func (s *State) welcomeAt(g bool, width int) layout.Node {
-	type way struct{ id, what, term string } // term: the chord as a terminal's button writes it
-	ways := []way{{mGoToFile, "Go to file", "^P"}, {mOpen, "Open a file", "^O"}, {mOpenFolder, "Open a folder", ""}, {mToggleTerm, "Terminal", ""}}
+	type way struct{ id, what string }
+	ways := []way{{mGoToFile, "Go to file"}, {mOpen, "Open a file"}, {mOpenFolder, "Open a folder"}, {mToggleTerm, "Terminal"}}
 	hint := "Open a file to start, or pick one in the sidebar."
 	if !g {
 		ways = ways[:2]
@@ -806,9 +806,9 @@ func (s *State) welcomeAt(g bool, width int) layout.Node {
 	}
 	var buttons []layout.Node
 	for i, w := range ways {
-		keys := s.chord(w.id) // a window writes the menu's chord; a terminal, where ⌘ cannot be sent, its Ctrl chord
+		keys := s.chord(w.id) // a window writes the menu's chord; a terminal, where ⌘ cannot be sent, the keymap's sendable one
 		if !g {
-			keys = w.term
+			keys = s.termChord(w.id)
 		}
 		buttons = append(buttons, layout.Button{NodeBase: layout.NodeBase{ID: welcomePrefix + w.id}, Label: w.what + "  " + keys, Default: i == 0})
 	}

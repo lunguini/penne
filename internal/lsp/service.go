@@ -129,8 +129,12 @@ type Service struct {
 	reopenSeq uint64
 	synced    map[string]int32 // the version the server has, by URI
 	client    *client
-	changed   chan struct{} // closed and replaced whenever synced or client changes
-	wake      chan struct{} // a snapshot changed: the loop looks again
+	watches   *Watches       // the files the running server wants to hear of (watch.go)
+	changes   [][]FileChange // those that changed, not sent yet
+	toldOf    uint64         // how many times FilesChanged was told of some
+	told      uint64         // and how many of those the server has heard, or is past hearing
+	changed   chan struct{}  // closed and replaced whenever synced or client changes
+	wake      chan struct{}  // a snapshot changed: the loop looks again
 	done      chan struct{}
 	stopped   bool // Run returned
 }
@@ -249,6 +253,7 @@ func (s *Service) session(ctx context.Context, proc Process, emit func(Event)) (
 	c := newClient(jsonrpc2.NewStream(proc), s.root, s.settings, func(d Diagnostics) { emit(Event{Kind: EventDiagnostics, Diagnostics: d}) })
 	c.onApplyEdit = applyEditHandler(emit)
 	c.onInlayRefresh = func() { emit(Event{Kind: EventInlayHintsRefresh}) }
+	s.startWatches(c)
 	// stop ends the session's connection and process, however it ended.
 	stop := func() {
 		c.close()
@@ -357,6 +362,15 @@ func (s *Service) flush(ctx context.Context, proc Process, c *client, opened map
 		close(killed)
 	})
 	asks, err := s.flushDocuments(flushCtx, c, opened)
+	if err == nil {
+		var told bool
+		if told, err = s.flushFiles(flushCtx, c); told { // what it says of the open ones may differ now
+			asks = asks[:0]
+			for uri, d := range opened {
+				asks = append(asks, pullAsk{uri: uri, version: d.version})
+			}
+		}
+	}
 	if !stopKill() {
 		<-killed // don't return while the deadline kill can still race with teardown
 	}
@@ -475,17 +489,22 @@ func (s *Service) SemanticTokens(ctx context.Context, uri string, r Range, versi
 }
 
 // whenSynced is the running server's client once it has synced version of
-// the document, so a request is about that text; it waits for the sync,
+// the document and has heard of the files changed before the request
+// (FilesChanged), so its answer is about those texts; it waits for that,
 // and for a server that is starting, until ctx is done.
 func (s *Service) whenSynced(ctx context.Context, uri string, version int32) (*client, error) {
+	s.mu.Lock()
+	files := s.toldOf
+	s.mu.Unlock()
 	for {
 		s.mu.Lock()
 		c, synced, stopped, changed := s.client, s.synced[uri], s.stopped, s.changed
+		heard := s.told >= files
 		s.mu.Unlock()
 		if stopped {
 			return nil, ErrStopped
 		}
-		if c != nil && synced >= version {
+		if c != nil && synced >= version && heard {
 			return c, nil
 		}
 		select {
@@ -508,7 +527,7 @@ func (s *Service) markSynced(uri string, version int32) {
 func (s *Service) clearClient(c *client) {
 	s.mu.Lock()
 	if s.client == c {
-		s.client = nil
+		s.client, s.watches, s.changes, s.told = nil, nil, nil, s.toldOf
 		clear(s.synced)
 		s.signalLocked()
 	}

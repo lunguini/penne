@@ -289,37 +289,37 @@ func TestTreeWatchSkipsBusyOrClosingState(t *testing.T) {
 	s := testState(t, t.TempDir())
 	fx := flatte.Effects[State]{}
 	s.treeWatch.running = true
-	s.treeWatchTick(fx, time.Time{})
+	s.treeWatchTick(fx)
 	if !s.treeWatch.running {
 		t.Fatal("a tick changed an in-flight check")
 	}
 	s.treeWatch.running = false
 	s.scanning = true
-	s.treeWatchTick(fx, time.Time{})
+	s.treeWatchTick(fx)
 	if s.treeWatch.running {
 		t.Fatal("a tick ran during a workspace scan")
 	}
 	s.scanning = false
 	s.folders = []*folder{{scanning: true}}
-	s.treeWatchTick(fx, time.Time{})
+	s.treeWatchTick(fx)
 	if s.treeWatch.running {
 		t.Fatal("a tick ran during an added-folder scan")
 	}
 	s.folders = nil
 	s.loading = map[string]bool{"pkg": true}
-	s.treeWatchTick(fx, time.Time{})
+	s.treeWatchTick(fx)
 	if s.treeWatch.running {
 		t.Fatal("a tick ran during a pending-directory scan")
 	}
 	s.loading = nil
 	s.confirmingQuit = true
-	s.treeWatchTick(fx, time.Time{})
+	s.treeWatchTick(fx)
 	if s.treeWatch.running {
 		t.Fatal("a tick ran while closing")
 	}
 	s.confirmingQuit = false
 	s.quitAfterSave = true
-	s.treeWatchTick(fx, time.Time{})
+	s.treeWatchTick(fx)
 	if s.treeWatch.running {
 		t.Fatal("a tick ran during a save before quit")
 	}

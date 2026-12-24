@@ -36,7 +36,9 @@ type Shell struct {
 	openAtQuit []string
 	// appearance is the host's light or dark, for windows that open later.
 	appearance flatte.Appearance
-	hub        *hub   // what the windows share (shared.go)
+	away       bool // another app has the keyboard
+	hub        *hub // what the windows share (shared.go)
+	command    shellCommands
 	deps       deps   // a new window's (the first window's, so tests stay off real files)
 	version    string // for issue reports
 }
@@ -125,6 +127,7 @@ func shellInit(sh *Shell, fx flatte.Effects[Shell]) {
 		sh.start(sh.windows[id])
 	}
 	sh.key = sh.order[0]
+	sh.startCommands()
 }
 
 // open adds and starts a window for s, as a tab of from's window when
@@ -211,7 +214,9 @@ func shellMenus(sh *Shell) []flatte.Menu {
 // what names its window goes there, the rest (keys, menus, pastes) to the
 // key window.
 func shellHandle(sh *Shell, ev flatte.Event, fx flatte.Effects[Shell]) {
+	sh.noteUse(ev)
 	defer sh.hub.followShared() // windows showing a document edited in another follow it
+	defer sh.pace()
 	switch e := ev.(type) {
 	case flatte.WindowEvent:
 		sh.window(e)
@@ -225,6 +230,9 @@ func shellHandle(sh *Shell, ev flatte.Event, fx flatte.Effects[Shell]) {
 	case flatte.AppearanceEvent, flatte.FocusEvent:
 		if a, ok := ev.(flatte.AppearanceEvent); ok {
 			sh.appearance = a.Appearance
+		}
+		if f, ok := ev.(flatte.FocusEvent); ok {
+			sh.away = !f.Focused
 		}
 		for _, id := range slices.Clone(sh.order) {
 			if w := sh.windows[id]; w != nil {
@@ -266,6 +274,15 @@ func shellHandle(sh *Shell, ev flatte.Event, fx flatte.Effects[Shell]) {
 		w = sh.open(sh.blank(), nil, false)
 	}
 	Handle(w.s, ev, w.fx)
+}
+
+// pace has the windows that are not in front look less often.
+func (sh *Shell) pace() {
+	for id, w := range sh.windows {
+		if w.started {
+			w.s.setBehind(sh.away || id != sh.key && sh.windows[sh.key] != nil, w.fx)
+		}
+	}
 }
 
 // to hands ev to window id, if it is open.
@@ -335,6 +352,9 @@ func (sh *Shell) reopen() {
 // quits.
 func (sh *Shell) quit() {
 	if sh.quitting {
+		if w := sh.windows[sh.key]; w != nil && w.s.leaveAfterChange != "" {
+			w.s.requestLeave("quitting", w.fx) // it waits: asked again, it offers not to
+		}
 		return
 	}
 	sh.quitting, sh.done = true, map[string]bool{}
@@ -344,8 +364,8 @@ func (sh *Shell) quit() {
 
 func (sh *Shell) quitNext() {
 	for _, id := range sh.order {
-		if !sh.done[id] {
-			w := sh.windows[id]
+		w := sh.windows[id]
+		if !sh.done[id] || w.s.leaveWait() != "" { // an auto-save since it was asked lands first
 			sh.key = id
 			w.s.requestLeave("quitting", w.fx)
 			return
@@ -378,6 +398,7 @@ func (sh *Shell) stayed() {
 // them for when the workspace opens again), its servers stop and its work
 // is dropped.
 func (sh *Shell) close(w *shellWindow) {
+	w.s.endWaits(w.fx)
 	w.s.leaveShared()
 	w.s.closeAllTerminals()
 	w.s.leaveLanguageServers()

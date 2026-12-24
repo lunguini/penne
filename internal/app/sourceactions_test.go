@@ -69,11 +69,7 @@ func TestGoToImplementation(t *testing.T) {
 	openMain(t, plain)
 	plain.Send(flatte.MenuEvent{ID: mGoToImplementation})
 	plain.Settle()
-	if got := plain.State().notice; got != "" {
-		t.Fatalf("the menu's item, disabled, said %q", got)
-	}
-	plain.State().goToImplementation(flatte.Effects[State]{})
-	if got := plain.State().notice; got != "Go to Implementation needs an active language server" {
+	if got := plain.State().notice; got != "Go to Implementation needs a language server, and there is none for Go" {
 		t.Fatalf("notice without a server: %q", got)
 	}
 	if plain.State().canEditMenu(mGoToImplementation) {

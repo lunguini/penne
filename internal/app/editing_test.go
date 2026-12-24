@@ -138,10 +138,11 @@ func TestSaveResultLeavesReopenedBufferDirty(t *testing.T) {
 	if !old.saving {
 		t.Fatal("save did not start")
 	}
-	d.Send(cmdKey('w'))
-	d.Answer(flatte.DialogResult{Button: closeDiscard})
-	// Reopen before the old save result arrives, with the same edit counter.
+	// Its tab goes before the save lands (⌘W waits for it), and the file is
+	// opened again before the old save's end, with the same edit counter.
 	s := d.State()
+	delete(s.files, "a.txt")
+	s.closeTab("a.txt", s.shared().each()[0].fx)
 	l, err := loadFile(t.Context(), root, "a.txt", "")
 	if err != nil {
 		t.Fatal(err)
@@ -218,6 +219,7 @@ func TestEscapeFromEditorWhenFilesAreHidden(t *testing.T) {
 	t.Parallel()
 	d, _ := editing(t, "README.md")
 	s := d.State()
+	d.Send(cmdKey('e', flatte.ModShift)) // to Files, then away with them
 	d.Send(cmdKey('e', flatte.ModShift))
 	if s.toolOn(toolFiles) {
 		t.Fatal("⌘⇧E did not hide Files")
@@ -236,6 +238,7 @@ func TestEscapeFromPageWhenFilesAreHidden(t *testing.T) {
 	t.Parallel()
 	d, _ := editing(t, "README.md")
 	s := d.State()
+	d.Send(cmdKey('e', flatte.ModShift))
 	d.Send(cmdKey('e', flatte.ModShift))
 	d.Send(cmdKey(','))
 	if s.toolOn(toolFiles) || s.currentFile().ready() {

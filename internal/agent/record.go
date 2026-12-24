@@ -39,25 +39,33 @@ type Answer struct {
 // text) are taken out, and it is cut to limit characters, ending in "…"
 // then (0: no limit). Line breaks stay.
 func PlainText(s string, limit int) string {
+	s = strings.TrimSpace(plain(s, ' '))
+	if r := []rune(s); limit > 0 && len(r) > limit {
+		s = strings.TrimSpace(string(r[:limit-1])) + "…"
+	}
+	return s
+}
+
+// PlainCode is PlainText for text with code in it: tabs stay, and so does
+// the space around it.
+func PlainCode(s string) string { return plain(s, '\t') }
+
+// plain takes out of s what does not show; tab is what a tab becomes.
+func plain(s string, tab rune) string {
 	s = strings.ReplaceAll(ansi.Strip(strings.ToValidUTF8(s, "")), "\r\n", "\n")
-	s = strings.Map(func(r rune) rune {
+	return strings.Map(func(r rune) rune {
 		switch {
 		case r == '\n', r == '\u200c', r == '\u200d', r == '\u200e', r == '\u200f': // joiners and marks scripts and emoji need
 			return r
 		case r == '\r', r == '\u2028', r == '\u2029':
 			return '\n'
 		case r == '\t':
-			return ' '
+			return tab
 		case unicode.IsControl(r), unicode.Is(unicode.Cf, r):
 			return -1
 		}
 		return r
 	}, s)
-	s = strings.TrimSpace(s)
-	if r := []rune(s); limit > 0 && len(r) > limit {
-		s = strings.TrimSpace(string(r[:limit-1])) + "…"
-	}
-	return s
 }
 
 // commanded reports a prompt that is not the user's words: a command, or

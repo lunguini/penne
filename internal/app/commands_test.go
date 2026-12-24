@@ -5,8 +5,6 @@ import (
 	"testing"
 
 	"github.com/lunguini/flatte"
-
-	"github.com/lunguini/penne/internal/diff"
 )
 
 // Every command is one, every chord parses, and no chord is two commands'
@@ -14,6 +12,7 @@ import (
 func TestCommandsAreDistinct(t *testing.T) {
 	t.Parallel()
 	ids := map[string]bool{}
+	var bound []command // those with chords so far: a chord is theirs only within their scope
 	var all []keyBinding
 	for _, c := range commands {
 		if ids[c.id] {
@@ -29,12 +28,12 @@ func TestCommandsAreDistinct(t *testing.T) {
 				t.Errorf("%s: %s: %v", c.id, chord, err)
 				continue
 			}
-			for _, other := range all {
-				if k.overlaps(other) {
-					t.Errorf("%s: chord %s is another command's", c.id, chord)
+			for i, other := range all {
+				if k.overlaps(other) && c.sharesScope(bound[i]) {
+					t.Errorf("%s: chord %s is %s's", c.id, chord, bound[i].id)
 				}
 			}
-			all = append(all, k)
+			bound, all = append(bound, c), append(all, k)
 		}
 	}
 	withChords := 0
@@ -219,17 +218,16 @@ func TestShortcutTakesAChordWhereItsScopeSays(t *testing.T) {
 	d := openWorkspace(t, root, 140)
 	dv := openForDiff(t, d, "a.txt")
 	s := d.State()
-	stops := diff.Changes(s.diffRows(dv))
 	s.focus.Select(int(PaneTree))
 	d.Send(key(flatte.KeyF7))
 	d.Settle()
-	if dv.pos != float64(max(stops[0]-diffContext, 0)) {
-		t.Fatalf("F7 from the files stepped to row %v", dv.pos)
+	if dv.at != 0 {
+		t.Fatalf("F7 from the files stepped to change %d", dv.at)
 	}
 	s.focus.Select(int(PaneEditor))
 	d.Send(key(flatte.KeyF7))
-	if dv.pos != float64(stops[1]-diffContext) {
-		t.Fatalf("F7 from the editor: row %v, want %d", dv.pos, stops[1]-diffContext)
+	if dv.at != 1 {
+		t.Fatalf("F7 from the editor: change %d", dv.at)
 	}
 	s.focus.Select(int(PaneTree))
 	d.Send(showChangesKey) // Show File (⇧⌘D again: the menu's)

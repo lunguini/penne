@@ -50,6 +50,7 @@ type docInfo struct {
 	kind    docInfoKind
 	open    bool
 	pending bool
+	quiet   bool // not asked for by the user (askInfo)
 	seq     uint64
 	pane    int
 	path    string
@@ -79,19 +80,25 @@ func (s *State) askDocInfo(kind docInfoKind, fx flatte.Effects[State]) {
 		s.closeDocInfo()
 		return
 	}
+	s.askInfo(kind, false, fx)
+}
+
+// askInfo is askDocInfo; quiet shows the answer alone, no wait for it and
+// no word when there is none (nobody asked).
+func (s *State) askInfo(kind docInfoKind, quiet bool, fx flatte.Effects[State]) {
 	f := s.currentFile()
 	if !f.ready() {
 		return
 	}
 	svc := s.servingService(f.openFile)
 	if svc == nil {
-		s.notice = kind.name() + " needs an active language server"
+		s.notice = s.needsServer(kind.name())
 		return
 	}
 	s.syncLanguageText(svc, f.openFile)
 	seq := s.docInfo.seq + 1
 	pane, path, caret := s.pane, f.path, f.doc.Cursor()
-	s.docInfo = docInfo{kind: kind, open: true, pending: true, seq: seq, path: path, pane: pane, caret: caret}
+	s.docInfo = docInfo{kind: kind, open: true, pending: true, quiet: quiet, seq: seq, path: path, pane: pane, caret: caret}
 	query := lsp.PositionQuery{URI: s.fileURI(path), Version: f.lspVersion, At: lsp.TextPosition(f.doc.Text(), caret)}
 	service, unsupported := svc.service, lsp.ErrSignatureHelpUnsupported
 	if kind == docDocumentation {
@@ -123,6 +130,7 @@ func (s *State) askDocInfo(kind docInfoKind, fx flatte.Effects[State]) {
 		if err != nil {
 			d.open = false
 			switch {
+			case quiet:
 			case errors.Is(err, unsupported), errors.Is(err, lsp.ErrStopped):
 				s.notice = kind.name() + " needs a language server that offers it"
 			default:
@@ -133,6 +141,9 @@ func (s *State) askDocInfo(kind docInfoKind, fx flatte.Effects[State]) {
 		d.pending, d.docAnswer = false, res
 		if kind == docSignature && (d.help == nil || len(d.help.Signatures) == 0) || kind == docDocumentation && len(d.docs[0].doc.Blocks) == 0 {
 			d.open = false
+			if quiet {
+				return
+			}
 			s.notice = "No " + strings.ToLower(kind.name()) + " here"
 		}
 	})
@@ -188,7 +199,7 @@ func docTextOf(text string, isMarkdown bool) docText {
 // the caret it scrolls.
 func (s *State) docInfoView(g bool) []layout.Node {
 	d := &s.docInfo
-	if !d.open {
+	if !d.open || d.pending && d.quiet {
 		return nil
 	}
 	f := s.currentFile()

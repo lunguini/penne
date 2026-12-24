@@ -16,18 +16,23 @@ import (
 type tool struct {
 	id     string
 	label  string
-	cmd    string // its menu command: the toggle, and the tooltip's chord
+	cmd    string // its menu command (summonTool), and the tooltip's chord
 	icon   layout.IconName
 	home   railGroup
+	pane   Pane                                     // where the keyboard is while the tool has it
+	focus  func(s *State, fx flatte.Effects[State]) // gives it the keyboard once open (nil: pane is all there is to it)
 	open   func(s *State) bool                      // whether it shows now, for a tool toolsShown does not keep
-	toggle func(s *State, fx flatte.Effects[State]) // shows or hides it
+	toggle func(s *State, fx flatte.Effects[State]) // shows or hides it: its button (its command is summonTool)
 	// badge is a count on its button ("" none) and the count's color.
 	badge func(s *State) (string, layout.TextColor)
 }
 
-// byMenu is a tool toggled by its menu command.
-func byMenu(cmd string) func(*State, flatte.Effects[State]) {
-	return func(s *State, fx flatte.Effects[State]) { s.menu(cmd, fx) }
+// flips is a tool that only shows or hides.
+func flips(id string) func(*State, flatte.Effects[State]) {
+	return func(s *State, _ flatte.Effects[State]) {
+		s.flipTool(id)
+		s.leaveHidden()
+	}
 }
 
 // The tools whose open or closed state is toolsShown's.
@@ -68,14 +73,14 @@ func (t tool) isOpen(s *State) bool {
 }
 
 var tools = []tool{
-	{id: toolFiles, label: "Files", cmd: mToggleFiles, icon: layout.IconFolder, home: groupLeftTop, toggle: byMenu(mToggleFiles)},
-	{id: toolAgents, label: "Agents", cmd: mToggleAgents, icon: layout.IconSparkle, home: groupRightTop, toggle: byMenu(mToggleAgents)},
-	{id: toolSearch, label: "Find in Files", cmd: mSearchPane, icon: layout.IconSearch, home: groupLeftTop, toggle: toggleSearch},
-	{id: toolProblems, label: "Problems", cmd: mToggleProblems, icon: layout.IconWarning, home: groupLeftTop, toggle: byMenu(mToggleProblems), badge: (*State).problemsBadge},
-	{id: toolCommit, label: "Commit", cmd: mCommit, icon: layout.IconGit, home: groupLeftTop, toggle: toggleCommit},
-	{id: toolOutline, label: "Outline", cmd: mToggleOutline, icon: layout.IconOutline, home: groupRightTop, toggle: byMenu(mToggleOutline)},
-	{id: "terminal", label: "Terminal", cmd: mToggleTerm, icon: layout.IconTerminal, home: groupLeftBottom, toggle: byMenu(mToggleTerm), open: func(s *State) bool { return s.terms.open }},
-	{id: "log", label: "Git Log", cmd: mGitLog, icon: layout.IconBranch, home: groupLeftBottom, toggle: toggleGitLog, open: func(s *State) bool { return s.gitLog.open }},
+	{id: toolFiles, label: "Files", cmd: mToggleFiles, icon: layout.IconFolder, home: groupLeftTop, pane: PaneTree, toggle: flips(toolFiles)},
+	{id: toolAgents, label: "Agents", cmd: mToggleAgents, icon: layout.IconSparkle, home: groupRightTop, pane: PaneSessions, toggle: flips(toolAgents), badge: (*State).waitingBadge},
+	{id: toolSearch, label: "Find in Files", cmd: mSearchPane, icon: layout.IconSearch, home: groupLeftTop, pane: PaneSearch, focus: (*State).openSearch, toggle: toggleSearch},
+	{id: toolProblems, label: "Problems", cmd: mToggleProblems, icon: layout.IconWarning, home: groupLeftTop, pane: PaneProblems, toggle: (*State).toggleProblems, badge: (*State).problemsBadge},
+	{id: toolCommit, label: "Commit", cmd: mCommit, icon: layout.IconGit, home: groupLeftTop, pane: PaneCommit, focus: (*State).openCommit, toggle: toggleCommit},
+	{id: toolOutline, label: "Outline", cmd: mToggleOutline, icon: layout.IconOutline, home: groupRightTop, pane: PaneOutline, toggle: flips(toolOutline)},
+	{id: "terminal", label: "Terminal", cmd: mToggleTerm, icon: layout.IconTerminal, home: groupLeftBottom, pane: PaneTerminal, focus: (*State).focusTerminal, toggle: (*State).toggleTerminal, open: func(s *State) bool { return s.terms.open }},
+	{id: "log", label: "Git Log", cmd: mGitLog, icon: layout.IconBranch, home: groupLeftBottom, pane: PaneGitLog, toggle: toggleGitLog, open: func(s *State) bool { return s.gitLog.open }},
 }
 
 // toolTable is tools, read through a function set at initialisation: the
@@ -101,9 +106,11 @@ func toggleSearch(s *State, fx flatte.Effects[State]) {
 const toolPrefix = "tool:"
 
 // toggleTool shows tool id (hiding the other tools on its side) or, when it
-// shows, hides it.
+// shows, hides it: a side bar's or the title bar's button.
 func (s *State) toggleTool(id string, fx flatte.Effects[State]) {
-	if t, ok := s.toolFor(id); ok {
+	if t, ok := s.toolFor(id); ok && s.commandHere(t.cmd) {
+		s.notice = ""
+		s.rememberQuickCommand(t.cmd)
 		t.toggle(s, fx) // a side shows its open tools stacked
 	}
 }

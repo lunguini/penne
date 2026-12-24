@@ -1,6 +1,9 @@
 package vcs
 
-import "strings"
+import (
+	"slices"
+	"strings"
+)
 
 // Graph lays out a commit graph a row at a time, as a log lists it
 // (children before their parents): each commit on a lane, the lines
@@ -101,9 +104,17 @@ func (g *Graph) Add(hash string, parents []string) GraphRow {
 	for len(cells) > node+1 && cells[len(cells)-1] == (LaneCell{}) {
 		cells = cells[:len(cells)-1]
 	}
+	if len(cells) > maxLanes { // hundreds of open branches: the rest share the last lane
+		cells = slices.Clone(cells[:maxLanes])
+		row.Node = min(row.Node, maxLanes-1)
+	}
 	row.Cells = cells
 	return row
 }
+
+// maxLanes is how many lanes a row keeps: more leave no room for the
+// commit beside them, and a repository can have thousands of open lines.
+const maxLanes = 16
 
 // lane is the lane other than skip whose line runs down to hash, or -1.
 func (g *Graph) lane(hash string, skip int) int {

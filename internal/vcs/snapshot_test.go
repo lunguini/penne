@@ -33,7 +33,14 @@ func TestSnapshotHad(t *testing.T) {
 	if len(sn.Files) != 3 {
 		t.Fatalf("files %v", sn.Files)
 	}
+	if sn.Moved("a.txt") || sn.Moved("new.txt") || sn.Moved("gone.txt") {
+		t.Fatal("moved, though nothing changed since")
+	}
 	branchWrite(t, dir, "a.txt", "changed since\n") // it says how things were
+	branchWrite(t, dir, "gone.txt", "gone\n")
+	if !sn.Moved("a.txt") || !sn.Moved("gone.txt") || sn.Moved("new.txt") {
+		t.Fatal("what changed since is not told")
+	}
 	for _, c := range []struct {
 		path, content string
 		gone, want    bool

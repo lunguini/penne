@@ -63,15 +63,15 @@ func TestServerCompletionConvertsTheServersItems(t *testing.T) {
 	word := buffer.Pos{Line: 3, Col: len(line) - len("Gr")}
 	want := completionList{incomplete: true, items: []completionItem{
 		{
-			label: "Greeting", detail: "untyped string", doc: "Greeting greets.", kind: kindConstant, sort: "0001",
+			label: "Greeting", detail: "untyped string", doc: "Greeting greets.", kind: kindConstant, sort: "0001", server: true,
 			edit:  textEdit{from: word, to: cursor, text: "Greeting"},
 			extra: []textEdit{{from: buffer.Pos{Line: 0, Col: len("package main")}, to: buffer.Pos{Line: 0, Col: len("package main")}, text: "\n\nimport \"fmt\""}},
 		},
 		// No edit of its own: its snippet, reduced to text, replaces the word;
 		// its stops are kept.
-		{label: "Grow", kind: kindMethod, filter: "Grow", edit: textEdit{from: word, to: cursor, text: "Grow(n int)"},
+		{label: "Grow", server: true, kind: kindMethod, filter: "Grow", edit: textEdit{from: word, to: cursor, text: "Grow(n int)"},
 			stops: []tabStop{{n: 1, from: 5, to: 10}, {n: 0, from: 11, to: 11}}},
-		{label: "Graph", kind: kindType, edit: textEdit{from: word, to: cursor, text: "Graph"}},
+		{label: "Graph", server: true, kind: kindType, edit: textEdit{from: word, to: cursor, text: "Graph"}},
 	}}
 	for i := range list.items {
 		if list.items[i].resolve == nil {

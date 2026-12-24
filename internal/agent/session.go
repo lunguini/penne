@@ -24,7 +24,7 @@ const (
 	Starting        State = iota
 	Working               // running a turn: thinking or using a tool
 	NeedsPermission       // waiting for a tool permission
-	NeedsInput            // waiting for the user to answer or type
+	NeedsInput            // waiting for the user to answer or type (Dialog tells which)
 	Idle                  // the turn is done: its result is ready to read
 	Done                  // the session ended
 	Errored               // the turn failed (an API error)
@@ -40,28 +40,35 @@ func (s State) Attention() bool {
 	return s == NeedsPermission || s == NeedsInput || s == Idle || s == Errored
 }
 
+// NeedsUser reports states in which the agent can do nothing until the user
+// does: the ones to go through one by one.
+func (s State) NeedsUser() bool { return s == NeedsPermission || s == NeedsInput }
+
 // Session is one agent session as its reports describe it.
 type Session struct {
-	ID       string    `json:"id"`
-	Agent    Kind      `json:"agent,omitempty"` // which agent it is
-	Cwd      string    `json:"cwd,omitempty"`
-	Root     string    `json:"-"`                  // the workspace it was first seen in, which keeps it
-	Terminal string    `json:"-"`                  // the Penne terminal it runs in ("" unknown)
-	Zmx      string    `json:"-"`                  // a zmx session it runs in that no Penne terminal shows ("": none)
-	State    State     `json:"-"`                  // a kept session comes back ended
-	Name     string    `json:"name,omitempty"`     // the user's name for it
-	Goal     string    `json:"goal,omitempty"`     // the prompt that says what it is for, first line
-	Prompt   string    `json:"prompt,omitempty"`   // the last prompt, first line
-	Tool     string    `json:"-"`                  // the tool in use or asked about
-	Doing    string    `json:"doing,omitempty"`    // its to-do list's item in progress
-	Activity string    `json:"activity,omitempty"` // what its last tool call did
-	Files    []string  `json:"files,omitempty"`    // files its tools changed, in order first touched
-	Places   []Place   `json:"places,omitempty"`   // the working trees it works in (its folder's first)
-	Resumed  bool      `json:"resumed,omitempty"`
-	Error    string    `json:"error,omitempty"`
-	Started  time.Time `json:"started"`
-	Changed  time.Time `json:"-"` // when State last changed
-	Last     time.Time `json:"last"`
+	ID       string `json:"id"`
+	Agent    Kind   `json:"agent,omitempty"` // which agent it is
+	Cwd      string `json:"cwd,omitempty"`
+	Root     string `json:"-"`                  // the workspace it was first seen in, which keeps it
+	Terminal string `json:"-"`                  // the Penne terminal it runs in ("" unknown)
+	Zmx      string `json:"-"`                  // a zmx session it runs in that no Penne terminal shows ("": none)
+	State    State  `json:"-"`                  // a kept session comes back ended
+	Name     string `json:"name,omitempty"`     // the user's name for it
+	Goal     string `json:"goal,omitempty"`     // the prompt that says what it is for, first line
+	Prompt   string `json:"prompt,omitempty"`   // the last prompt, first line
+	Tool     string `json:"-"`                  // the tool in use or asked about
+	Doing    string `json:"doing,omitempty"`    // its to-do list's item in progress
+	Activity string `json:"activity,omitempty"` // what its last tool call did, as it ran
+	// ActivityPast is the same once the call is over ("Ran go test" for
+	// "Running go test").
+	ActivityPast string    `json:"activityPast,omitempty"`
+	Files        []string  `json:"files,omitempty"`  // files its tools changed, in order first touched
+	Places       []Place   `json:"places,omitempty"` // the working trees it works in (its folder's first)
+	Resumed      bool      `json:"resumed,omitempty"`
+	Error        string    `json:"error,omitempty"`
+	Started      time.Time `json:"started"`
+	Changed      time.Time `json:"-"` // when State last changed
+	Last         time.Time `json:"last"`
 
 	// FirstTool is when it first used a tool: until then it changed nothing.
 	FirstTool time.Time `json:"firstTool,omitzero"`
@@ -77,9 +84,14 @@ type Session struct {
 	Reported bool   `json:"-"`                // its hooks report, this run
 	Listed   bool   `json:"-"`                // Claude Code lists it as live
 	Silent   bool   `json:"-"`                // it works, yet its hooks do not report
+	Noted    bool   `json:"-"`                // the user's comments are on it, which keeps it on the list
 
 	worked bool      // since it was first listed
 	busy   time.Time // when it was first seen working
+
+	Requests []*Request `json:"-"` // the permissions it waits for, oldest first
+	calls    []toolCall // the latest tool calls seen starting
+	dialog   openDialog // the dialog in its terminal, but for permissions (Dialog)
 
 	Subagents []Subagent `json:"-"` // running ones, in the order they started
 	launches  []launch   // subagents being started
@@ -165,8 +177,9 @@ func (s *Session) Dirs() []string {
 
 // End marks the session ended at t.
 func (s *Session) End(t time.Time) {
-	s.Tool = ""
+	s.Tool, s.dialog = "", openDialog{}
 	s.Listed, s.Reported, s.Silent, s.worked = false, false, false, false
+	s.settleRequests(nil)
 	s.noSubagents()
 	if s.State != Done {
 		s.State, s.Changed = Done, t
@@ -177,7 +190,7 @@ func (s *Session) End(t time.Time) {
 const maxKept = 20
 
 // Keep is the sessions to remember for the workspace root, newest first:
-// live ones, and the latest ended ones.
+// live ones, the latest ended ones, and all with comments.
 func (ss Sessions) Keep(root string) []Session {
 	var out []Session
 	ended := 0
@@ -188,7 +201,7 @@ func (ss Sessions) Keep(root string) []Session {
 			continue
 		}
 		if s.State == Done {
-			if ended++; ended > maxKept {
+			if ended++; ended > maxKept && !s.Noted {
 				continue
 			}
 		}
@@ -258,6 +271,11 @@ type Event struct {
 	// Lost: reports before this one did not get through (the queue was
 	// full, or one was too large), of any session.
 	Lost bool
+	// Ask is what a PermissionRequest asks, read by the receiver (nil:
+	// Apply reads it).
+	Ask *Request
+
+	over *Hold // not a report: the hook of a request ended unanswered
 }
 
 // MaxPrior is the largest file kept in Event.Prior.
@@ -444,6 +462,12 @@ func (ss Sessions) Apply(e Event) bool {
 		return false
 	}
 	s, ok := ss[id]
+	if e.over != nil {
+		if ok {
+			s.gone(e.over, e.At)
+		}
+		return ok
+	}
 	if !ok {
 		s = &Session{ID: id, Agent: e.Agent, State: Starting, Started: e.At, Changed: e.At}
 		ss[id] = s
@@ -464,13 +488,15 @@ func (ss Sessions) Apply(e Event) bool {
 		s.FirstTool = e.At
 	}
 	set := func(st State) {
-		if st == Working && s.subAsks && s.asking() {
-			st = NeedsPermission // the rest goes on, but a subagent waits for the user
+		if st == Working && (s.subAsks && s.asking() || s.waitsHere()) {
+			st = NeedsPermission // the rest goes on, but a call waits for the user
 		}
 		if s.State != st {
 			s.State, s.Changed = st, e.At
 		}
 	}
+	s.asked(e)
+	s.follow(e)
 	s.check(e) // a subagent's checks and edits are the session's
 	if sub != "" {
 		s.applySubagent(e, sub, set)
@@ -492,7 +518,7 @@ func (ss Sessions) Apply(e Event) bool {
 		for i := range s.Subagents { // nothing is asked while the user types
 			s.Subagents[i].Asking = false
 		}
-		s.Tool, s.Error, s.Doing, s.Activity = "", "", "", ""
+		s.Tool, s.Error, s.Doing, s.Activity, s.ActivityPast = "", "", "", "", ""
 		set(Working)
 	case "PreToolUse":
 		s.Tool, s.turnOver = e.str("tool_name"), false
@@ -542,9 +568,10 @@ func (ss Sessions) Apply(e Event) bool {
 }
 
 // Empty reports a session with nothing to show yet: no prompt, no changed
-// file, and no earlier conversation it resumed.
+// file, no permission asked, no comment on it, and no earlier conversation
+// it resumed.
 func (s *Session) Empty() bool {
-	if s.Listed && !s.Reported || s.Worked && s.Label != "" {
+	if s.Noted || s.Listed && !s.Reported || s.Worked && s.Label != "" || len(s.Requests) > 0 {
 		return false
 	}
 	return s.Goal == "" && s.Name == "" && s.Error == "" && len(s.Files) == 0 && !s.Resumed

@@ -305,6 +305,7 @@ func (s *State) placeShown(i int) {
 			t.pos = nil
 			t.restoredPos = false
 			v.clampScroll()
+			v.fitAcross()
 		}
 		return
 	}
@@ -434,8 +435,10 @@ func (s *State) activatePane(i int) {
 	if s.stripTabs != nil { // its strip, until the next layout
 		s.stripTabs[idTabs] = s.stripTabs[paneID(i)+idTabs]
 	}
-	s.rects[idTabs+".content"] = s.rects[paneID(i)+idTabs+".content"]
-	s.rects[idTabs+".view"] = s.rects[paneID(i)+idTabs+".view"]
+	if s.rects != nil { // nil before the first layout: a file opened as the app starts
+		s.rects[idTabs+".content"] = s.rects[paneID(i)+idTabs+".content"]
+		s.rects[idTabs+".view"] = s.rects[paneID(i)+idTabs+".view"]
+	}
 	if s.activePane().terminal() != nil {
 		s.showTerminal(s.activePane().terminal())
 	} else {

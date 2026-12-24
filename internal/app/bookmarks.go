@@ -170,23 +170,25 @@ func (s *State) goToBookmark(key rune, fx flatte.Effects[State]) {
 	s.notice = "No bookmark " + string(key)
 }
 
-func (s *State) shiftBookmarks(path string, e editor.Edit) {
-	if e.Lines == 0 {
-		return
+func (s *State) shiftBookmarks(f *openFile, c editor.TextChange) {
+	s.moveBookmarks(f.path, c.Hunks, f.doc.Lines())
+}
+
+// tellBookmarks tells of the files with a bookmark.
+func (s *State) tellBookmarks(tell func(path string)) {
+	for _, b := range s.bookmarks {
+		tell(b.Path)
 	}
+}
+
+// moveBookmarks is shiftBookmarks for the file at path, of so many lines
+// now, open or not.
+func (s *State) moveBookmarks(path string, hs editor.Hunks, lines int) {
 	for i := range s.bookmarks {
-		bookmark := &s.bookmarks[i]
-		if bookmark.Path != path {
-			continue
+		if b := &s.bookmarks[i]; b.Path == path {
+			at, _ := hs.At(b.Line)
+			b.Line = min(at, lines-1)
 		}
-		line, moved := e.Moved(bookmark.Line)
-		if !moved {
-			line = e.From
-		}
-		if f := s.files[path]; f != nil && f.ready() {
-			line = min(max(line, 0), f.doc.Lines()-1)
-		}
-		bookmark.Line = max(line, 0)
 	}
 }
 

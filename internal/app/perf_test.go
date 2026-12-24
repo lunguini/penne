@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -14,6 +15,7 @@ import (
 	"github.com/lunguini/flatte/flatest"
 
 	"github.com/lunguini/penne/internal/agent"
+	"github.com/lunguini/penne/internal/buffer"
 	"github.com/lunguini/penne/internal/lsp/lsptest"
 	"github.com/lunguini/penne/internal/perf"
 	"github.com/lunguini/penne/internal/search"
@@ -70,9 +72,9 @@ const (
 	budgetTypingP99        = 14 * time.Millisecond
 	budgetTypingEnter      = gateBudget
 	budgetFindFirst        = 150 * time.Millisecond
-	budgetReviewFrame  = 16 * time.Millisecond
-	budgetReviewScroll = 20 * time.Millisecond // the slowest of ten
-	budgetIdleHeap     = 32 << 20
+	budgetReviewFrame      = 16 * time.Millisecond
+	budgetReviewScroll     = 20 * time.Millisecond // the slowest of ten
+	budgetIdleHeap         = 32 << 20
 )
 
 // perfDriver starts the app on a path (as Penne's launch does: a folder is
@@ -440,4 +442,86 @@ func TestPerfReview(t *testing.T) {
 	perf.Within(t, "review: slowest of 10 scroll steps", perf.Median(scrolls), budgetReviewScroll, scrolls)
 	perf.Within(t, "review: next change in the file", perf.Median(sames), gateBudget, sames)
 	perf.Within(t, "review: next change in another file, slowest turn", perf.Median(hops), gateBudget, hops)
+}
+
+// Reviewing a branch of 500 files and 200 commits: a frame of its page with
+// every commit listed, a scroll step, and choosing a commit.
+func TestPerfBranchReview(t *testing.T) {
+	perf.Require(t)
+	root := bigBranch(t)
+	l := &reviewLoop{t: t, s: testState(t, root)}
+	s := l.s
+	l.session = flatte.NewSession(t.Context(), App(s))
+	l.session.UseHostServices(flatte.HostServices{CellSurface: true})
+	start := flatte.ResizeEvent{Width: 160, Height: 50}
+	l.session.Step(flatte.StepInput{Start: &start, UpdatesPending: true})
+	l.until("the branches", func(s *State) bool { return s.scanned() && s.branches.tree != nil })
+	l.turn(false, flatte.MenuEvent{ID: actBranchReview + actSep + "refs/heads/topic"})
+	l.until("the branch", func(s *State) bool {
+		cl := s.shownChanges()
+		return cl != nil && len(cl.reviews) == 500 && !cl.symbolsReading && cl.branch.standing != nil
+	})
+	cl := s.shownChanges()
+	cl.brief.open = map[string]bool{idBriefCommits: true}
+	l.turn(false)
+	var frames, scrolls, picks []time.Duration
+	r := s.rects[idChangesView]
+	for i := range perf.Rounds() {
+		frames = append(frames, l.turn(false))
+		var worst time.Duration
+		for range 10 {
+			worst = max(worst, l.turn(false, flatte.MouseEvent{X: r.X + 5, Y: r.Y + 5, Button: flatte.MouseWheelDown, Action: flatte.MousePress}))
+		}
+		scrolls = append(scrolls, worst)
+		s.narrowReview(cl, cl.branch.got.Commits[i].Hash)
+		picks = append(picks, l.turn(false))
+	}
+	perf.Within(t, "branch review, 500 files and 200 commits: a frame of the page", perf.Median(frames), budgetReviewFrame, frames)
+	perf.Within(t, "branch review: slowest of 10 scroll steps", perf.Median(scrolls), budgetReviewScroll, scrolls)
+	perf.Within(t, "branch review: a commit chosen", perf.Median(picks), budgetReviewFrame, picks)
+}
+
+// TestPerfTypingWithChangeMarks is a keystroke's Handle and View in a
+// 20k-line file with 500 changes since HEAD marked in the gutter: the marks
+// move with every key, and the comparison after each pause runs off the
+// loop, with only its result timed.
+func TestPerfTypingWithChangeMarks(t *testing.T) {
+	perf.Require(t)
+	was := strings.Split(genLines(typingLines), "\n")
+	now := slices.Clone(was)
+	for i := 10; i < len(now); i += typingLines / 500 {
+		now[i] += " // changed"
+	}
+	root := commitRepo(t, map[string]string{"big.go": strings.Join(was, "\n")}, map[string]string{"big.go": strings.Join(now, "\n")})
+	d := flatest.StartWith(App(testState(t, root)), flatest.Options{Width: 160, Height: 50, Graphical: true})
+	t.Cleanup(d.Close)
+	d.Settle()
+	f := openMarked(t, d, "big.go")
+	if len(f.marks.changes) < 500 {
+		t.Fatalf("%d changes", len(f.marks.changes))
+	}
+	d.State().currentFile().doc.SetCursor(buffer.Pos{Line: typingLines / 2, Col: 1}, false)
+	d.State().ensureVisible()
+	d.Send(key(flatte.KeyEnd))
+	measure(d, 1) // warm up
+	var rounds []time.Duration
+	for range perf.Rounds() {
+		var round latencies
+		for _, k := range keystrokes() {
+			if k.Key == flatte.KeyEnter {
+				d.Send(k) // budgetTypingEnter is its own
+				continue
+			}
+			t0 := time.Now()
+			d.Send(k)
+			round = append(round, time.Since(t0))
+		}
+		rounds = append(rounds, round.pct(0.99))
+		d.Advance(changePause + 1)
+		d.Settle()
+		if f.marks.wait.waiting() || f.marks.version != f.doc.Version() {
+			t.Fatal("no comparison after the pause")
+		}
+	}
+	perf.Within(t, "typing with 500 changes marked: p99, all but Enter", perf.Median(rounds), budgetTypingP99, rounds)
 }

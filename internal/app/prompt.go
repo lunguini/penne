@@ -32,7 +32,7 @@ type prompt struct {
 	// ask is what the prompt names for a commit (the log's New Branch and
 	// New Tag) or a workspace: askRename otherwise.
 	ask    promptAsk
-	commit string // the commit it names a branch or tag at
+	commit string // the commit or branch it names a branch or tag at
 	// workspace is the workspace renamed ("" the one open), folders a new
 	// one's.
 	workspace string
@@ -41,10 +41,6 @@ type prompt struct {
 	name      buffer.Pos // Rename: where the name to rename starts
 	old       string
 	query     flatui.TextField
-	// comment is, for a comment on an agent's changes, where they are
-	// (nil: Rename); session is the agent session it is typed to.
-	comment *agentRef
-	session string
 }
 
 // openRename asks for a new name for the name at the caret, which the
@@ -60,7 +56,7 @@ func (s *State) openRename(_ flatte.Effects[State]) {
 		return
 	}
 	if s.servingService(f.openFile) == nil {
-		s.notice = "Rename needs an active language server"
+		s.notice = s.needsServer("Rename")
 		return
 	}
 	s.closeOverlay()
@@ -106,6 +102,7 @@ const (
 	askRename        promptAsk = iota
 	askBranch                  // a branch's name, at prompt.commit
 	askTag                     // a tag's
+	askBranchRename            // the branch prompt.commit's new name
 	askNewWorkspace            // a new workspace's name (its folders chosen)
 	askWorkspaceName           // a workspace's new name
 )
@@ -115,12 +112,14 @@ const (
 func (s *State) promptAccept(fx flatte.Effects[State]) {
 	p := s.prompt
 	s.closePrompt()
-	switch {
-	case p.comment != nil:
-		s.sendComment(p, fx)
-	case p.ask == askBranch || p.ask == askTag:
+	switch p.ask {
+	case askBranch, askTag:
 		s.nameAtCommit(p.ask, p.commit, strings.TrimSpace(p.query.Value), fx)
-	case p.ask == askNewWorkspace || p.ask == askWorkspaceName:
+	case askBranchRename:
+		if name := strings.TrimSpace(p.query.Value); name != "" && name != p.commit {
+			s.branchRename(p.commit, name, fx)
+		}
+	case askNewWorkspace, askWorkspaceName:
 		s.nameWorkspace(p, fx)
 	default:
 		s.renameTo(p, fx)
@@ -139,11 +138,12 @@ func (s *State) renameTo(p prompt, fx flatte.Effects[State]) {
 	f := s.files[p.path]
 	svc := s.servingService(f)
 	if f == nil || !f.ready() || svc == nil {
-		s.notice = "Rename needs an active language server"
+		s.notice = s.needsServer("Rename")
 		return
 	}
 	s.syncLanguageText(svc, f)
-	version := f.doc.Version()
+	base := s.askedOf(f, "")
+	version := base.version
 	root, pane := s.root, s.pane
 	query := lsp.RenameQuery{PositionQuery: lsp.PositionQuery{URI: s.fileURI(f.path), Version: f.lspVersion, At: lsp.TextPosition(f.doc.Text(), p.name)}, NewName: name}
 	service := svc.service
@@ -170,10 +170,11 @@ func (s *State) renameTo(p prompt, fx flatte.Effects[State]) {
 			old = line[start:end]
 		}
 		if s.previewRename(edit, p.path) {
-			s.prepareRenamePreview(edit, f, version, old, name, fx)
+			s.prepareRenamePreview(edit, base, old, name, fx)
 			return
 		}
-		s.applyWorkspaceEdit(edit, editBase{file: f, version: version, label: "Rename " + old + " → " + name}, fx, func(s *State, applied bool, reason string) {
+		base.label = "Rename " + old + " → " + name
+		s.applyWorkspaceEdit(edit, base, fx, func(s *State, applied bool, reason string) {
 			if !applied {
 				s.notice = "Rename was not applied: " + reason
 			}
@@ -198,13 +199,9 @@ func isName(s string) bool {
 // promptHint is what the prompt says under its field: what is renamed,
 // or where a branch or tag goes.
 func (s *State) promptHint() string {
-	if s.prompt.comment != nil {
-		if sess := s.agents.sessions[s.prompt.session]; sess != nil {
-			return "Enter types it into “" + sessionTitle(sess) + "”'s terminal, without sending it"
-		}
-		return ""
-	}
 	switch s.prompt.ask {
+	case askBranchRename:
+		return "Renames " + s.prompt.commit
 	case askBranch, askTag:
 		return s.commitPromptHint()
 	case askNewWorkspace:
@@ -223,11 +220,8 @@ func (s *State) promptHint() string {
 // promptPanel is the prompt: its field, and the hint under it.
 func (s *State) promptPanel(frameW int, g bool) layout.Node {
 	in := s.prompt.query.Layout(idPromptField, true)
-	in.Placeholder = map[promptAsk]string{askRename: "New name", askBranch: "Branch name", askTag: "Tag name",
+	in.Placeholder = map[promptAsk]string{askRename: "New name", askBranch: "Branch name", askTag: "Tag name", askBranchRename: "Branch name",
 		askNewWorkspace: "Workspace name", askWorkspaceName: "Workspace name"}[s.prompt.ask]
-	if s.prompt.comment != nil {
-		in.Placeholder = "Comment on the picked changes"
-	}
 	return kit.Popover{ID: idPromptPanel, Anchor: idPromptAnchor, Width: panelWidth(frameW, g, promptColumns, promptPoints), Field: in, Footer: s.promptHint()}.Layout()
 }
 

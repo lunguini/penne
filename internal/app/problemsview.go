@@ -375,8 +375,13 @@ func (s *State) problemRowNode(row problemRow, index int, focused, g bool) layou
 }
 
 // problemMessageLines is how many lines a problem's message wraps to at
-// most in the list; the tooltip has the rest.
-const problemMessageLines = 3
+// most in the list; the tooltip has the rest. problemMessageEnd is the
+// offset that shows a longer message's last lines, where a compiler says
+// what is wrong (clamped, so a short one shows whole).
+const (
+	problemMessageLines = 3
+	problemMessageEnd   = 1 << 20
+)
 
 // problemLine is a problem's row: its severity's mark, the message wrapped
 // to problemMessageLines with its line:column at the first line's end, and
@@ -396,7 +401,7 @@ func (s *State) problemLine(row problemRow, r kit.ListRow) layout.Node {
 	// centring gives it; none in a terminal, where a line is a row.
 	half := func() layout.Node { return layout.Col{NodeBase: layout.NodeBase{H: layout.Points(4).Cells(0)}} }
 	first := layout.Row{NodeBase: layout.NodeBase{W: layout.Grow(1), Gap: 1}, Children: []layout.Node{
-		layout.Scroll{NodeBase: layout.NodeBase{W: layout.Grow(1)}, MaxH: layout.Fixed(problemMessageLines),
+		layout.Scroll{NodeBase: layout.NodeBase{W: layout.Grow(1)}, OffsetY: problemMessageEnd, MaxH: layout.Fixed(problemMessageLines),
 			Child: layout.Label{NodeBase: layout.NodeBase{W: layout.Grow(1)}, Text: message, Wrap: true}},
 		layout.Label{Text: s.problemPlace(p), Style: layout.TextStyle{Role: layout.TextMeta}},
 	}}
@@ -481,7 +486,7 @@ func (s *State) openProblem(row problemRow, focus bool, fx flatte.Effects[State]
 		}
 		p = ps[0]
 	}
-	s.openAt(place{path: p.path, line: p.line + 1, col: p.from + 1, utf16: p.utf16}, fx)
+	s.openAt(place{path: p.path, line: p.line + 1, col: p.from + 1, utf16: p.utf16, onDisk: p.utf16}, fx)
 	if focus {
 		s.focus.Select(int(PaneEditor))
 	} else {
@@ -494,8 +499,7 @@ func (s *State) openProblem(row problemRow, focus bool, fx flatte.Effects[State]
 // problem, Escape returns to the editor.
 func (s *State) problemsKey(k flatte.KeyEvent, fx flatte.Effects[State]) bool {
 	if k.Key == flatte.KeyEscape {
-		s.focus.Select(int(PaneEditor))
-		s.leaveHidden()
+		s.focusEditor()
 		return true
 	}
 	rows := s.problemRows()
@@ -717,6 +721,7 @@ func (s *State) estimateProblemRow(row problemRow, cols int) float64 {
 type problemFixes struct {
 	key     string // the problem's
 	version uint64 // its file's text when asked
+	writes  uint64 // hub.writes then
 	actions []lsp.CodeAction
 	svc     *languageService
 }
@@ -734,10 +739,10 @@ func (s *State) askProblemFixes(row problemRow, fx flatte.Effects[State]) {
 		return
 	}
 	version := f.doc.Version()
-	if s.problems.fixes.key == row.key && s.problems.fixes.version == version {
+	if s.problems.fixes.key == row.key && s.problems.fixes.version == version && s.problems.fixes.writes == s.shared().writes {
 		return // asked already
 	}
-	s.problems.fixes = problemFixes{key: row.key, version: version}
+	s.problems.fixes = problemFixes{key: row.key, version: version, writes: s.shared().writes}
 	s.syncLanguageText(svc, f)
 	d, text := row.problem.diagnostic, f.doc.Text()
 	item := d.src
@@ -817,7 +822,7 @@ func (s *State) problemAction(act, arg string, fx flatte.Effects[State]) {
 			s.notice = "The file changed: ask for its fixes again"
 			return
 		}
-		s.resolveAndApply(fixes.svc, fixes.actions[j], f, fixes.version, fx)
+		s.resolveAndApply(fixes.svc, fixes.actions[j], editBase{file: f, version: fixes.version, writes: fixes.writes}, fx)
 	}
 }
 

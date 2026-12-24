@@ -3,20 +3,17 @@ package vcs
 import (
 	"context"
 	"errors"
-	"os/exec"
 	"path/filepath"
 	"testing"
+
+	"github.com/lunguini/penne/internal/testgit"
 )
 
 func TestPlaceOfATree(t *testing.T) {
 	dir, _ := filepath.EvalSymlinks(t.TempDir())
 	run := func(args ...string) {
 		t.Helper()
-		cmd := exec.Command("git", append([]string{"-c", "user.name=t", "-c", "user.email=t@example.com"}, args...)...)
-		cmd.Dir = dir
-		if out, err := cmd.CombinedOutput(); err != nil {
-			t.Fatalf("git %v: %s", args, out)
-		}
+		testgit.Run(t, dir, args...)
 	}
 	run("init", "-q", "-b", "feat/auth")
 	ctx := context.Background()

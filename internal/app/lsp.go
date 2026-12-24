@@ -246,7 +246,7 @@ func (s *State) syncLanguage(fx flatte.Effects[State]) {
 	for i := range s.panes {
 		for _, t := range s.panes[i].tabs {
 			if t.terminal == nil && t.path != "" && !isPage(t.path) {
-				if f := s.files[t.path]; f.ready() && !f.light() {
+				if f := s.files[t.path]; f.ready() && !f.light() && (!f.stale() || f.disk.text != nil) { // no text of the disk's to give: the server reads it
 					shown[t.path] = f
 				}
 			}
@@ -297,20 +297,21 @@ func (s *State) stopGoneFolderServers() {
 	}
 }
 
-// syncLanguageText hands the server f's text when it changed since the
-// last version it was given.
+// syncLanguageText hands the server f's text (serverText) when it changed
+// since the last version it was given.
 func (s *State) syncLanguageText(svc *languageService, f *openFile) {
-	if f.lspVersion == 0 || f.lspDocVersion != f.doc.Version() {
+	text, disk := f.serverText()
+	if f.lspVersion == 0 || f.lspDisk != disk || disk == nil && f.lspDocVersion != f.doc.Version() {
 		f.lspVersion++
-		f.lspDocVersion = f.doc.Version()
-		svc.service.Sync(s.fileURI(f.path), f.lang, f.doc.Text(), f.lspVersion)
+		f.lspDocVersion, f.lspDisk = f.doc.Version(), disk
+		svc.service.Sync(s.fileURI(f.path), f.lang, text, f.lspVersion)
 	}
 }
 
 // forgetLanguage drops what a server said about a file it no longer has
 // (what the linters found stays).
 func forgetLanguage(f *openFile) {
-	f.lspVersion, f.lspDocVersion = 0, 0
+	f.lspVersion, f.lspDocVersion, f.lspDisk = 0, 0, nil
 	linted := slices.DeleteFunc(f.diagnostics.items, func(d diagnostic) bool { return !strings.HasPrefix(d.origin, lintOrigin("")) })
 	f.diagnostics, f.tokens, f.inlays = diagnostics{items: linted, changes: f.diagnostics.changes + 1}, semanticTokens{}, inlayHints{}
 }
@@ -397,13 +398,11 @@ func (s *State) languageDiagnostics(svc *languageService, d lsp.Diagnostics) {
 	if f == nil {
 		return
 	}
-	if d.Version != nil && *d.Version != f.lspVersion {
-		return
-	}
-	if s.diagnosticHover.file == f {
-		s.stopDiagnosticHover()
+	if d.Version != nil && *d.Version != f.lspVersion || f.stale() {
+		return // of another text than the one shown
 	}
 	f.diagnostics.setFrom(origin, d.Items, f.doc.Text(), f.lspVersion)
+	s.recheckDiagnosticHover(f)
 }
 
 // languageTokensLater (re)starts the wait for the visible ranges' semantic

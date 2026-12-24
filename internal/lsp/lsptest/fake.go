@@ -83,6 +83,9 @@ type Server struct {
 	Formatting     func(ctx context.Context, params *protocol.DocumentFormattingParams) ([]protocol.TextEdit, error)
 	Hover          func(ctx context.Context, params *protocol.HoverParams) (*protocol.Hover, error)
 	SignatureHelp  func(ctx context.Context, params *protocol.SignatureHelpParams) (*protocol.SignatureHelp, error)
+	// Watch are the glob patterns of the files it registers to hear of
+	// (none: it registers nothing).
+	Watch []string
 	// Features answers workspace symbols, hierarchies and inlay hints
 	// (features.go).
 	Features
@@ -315,6 +318,27 @@ func (h *handler) Initialized(ctx context.Context, _ *protocol.InitializedParams
 	h.s.mu.Lock()
 	h.s.settings = configs
 	h.s.mu.Unlock()
+	if len(h.s.Watch) == 0 {
+		return nil
+	}
+	type watcher struct {
+		GlobPattern string `json:"globPattern"`
+	}
+	var options struct {
+		Watchers []watcher `json:"watchers"`
+	}
+	for _, glob := range h.s.Watch {
+		options.Watchers = append(options.Watchers, watcher{glob})
+	}
+	err = h.sess.client.RegisterCapability(ctx, &protocol.RegistrationParams{Registrations: []protocol.Registration{
+		{ID: "watch", Method: protocol.MethodWorkspaceDidChangeWatchedFiles, RegisterOptions: protocol.LSPAny(mustMarshal(options))},
+	}})
+	h.s.record("registered", nil)
+	return err
+}
+
+func (h *handler) DidChangeWatchedFiles(_ context.Context, params *protocol.DidChangeWatchedFilesParams) error {
+	h.s.record("workspace/didChangeWatchedFiles", mustMarshal(params))
 	return nil
 }
 

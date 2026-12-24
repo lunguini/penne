@@ -4,11 +4,12 @@ import (
 	"context"
 	"errors"
 	"os"
-	"os/exec"
 	"slices"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/lunguini/penne/internal/testgit"
 )
 
 // readLog lists the whole log in batches of n, checking that only the
@@ -50,9 +51,8 @@ func datedCommit(t *testing.T, dir, msg string, at time.Time) {
 	t.Helper()
 	stamp := at.Format(time.RFC3339)
 	for _, args := range [][]string{{"add", "-A"}, {"commit", "-q", "--allow-empty", "-m", msg}} {
-		cmd := exec.Command("git", args...)
-		cmd.Dir = dir
-		cmd.Env = append(testGitEnv(), "GIT_AUTHOR_DATE="+stamp, "GIT_COMMITTER_DATE="+stamp)
+		cmd := testgit.Cmd(dir, args...)
+		cmd.Env = append(cmd.Env, "GIT_AUTHOR_DATE="+stamp, "GIT_COMMITTER_DATE="+stamp)
 		if out, err := cmd.CombinedOutput(); err != nil {
 			t.Fatalf("git %v: %v %s", args, err, out)
 		}
@@ -66,8 +66,8 @@ func logRepo(t *testing.T) (string, func(...string)) {
 	t.Helper()
 	dir, run := branchRepo(t)
 	start := time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC)
-	amend := exec.Command("git", "commit", "-q", "--amend", "--no-edit")
-	amend.Dir, amend.Env = dir, append(testGitEnv(), "GIT_AUTHOR_DATE="+start.Format(time.RFC3339), "GIT_COMMITTER_DATE="+start.Format(time.RFC3339))
+	amend := testgit.Cmd(dir, "commit", "-q", "--amend", "--no-edit")
+	amend.Env = append(amend.Env, "GIT_AUTHOR_DATE="+start.Format(time.RFC3339), "GIT_COMMITTER_DATE="+start.Format(time.RFC3339))
 	if out, err := amend.CombinedOutput(); err != nil { // base first in time, as git's own order wants
 		t.Fatalf("amend: %v %s", err, out)
 	}
@@ -77,8 +77,8 @@ func logRepo(t *testing.T) (string, func(...string)) {
 	run("switch", "-q", "main")
 	branchWrite(t, dir, "a.txt", "main\n")
 	datedCommit(t, dir, "main work", start.Add(2*time.Hour))
-	cmd := exec.Command("git", "merge", "-q", "--no-ff", "-m", "merge feature", "feature")
-	cmd.Dir, cmd.Env = dir, append(testGitEnv(), "GIT_AUTHOR_DATE="+start.Add(3*time.Hour).Format(time.RFC3339), "GIT_COMMITTER_DATE="+start.Add(3*time.Hour).Format(time.RFC3339))
+	cmd := testgit.Cmd(dir, "merge", "-q", "--no-ff", "-m", "merge feature", "feature")
+	cmd.Env = append(cmd.Env, "GIT_AUTHOR_DATE="+start.Add(3*time.Hour).Format(time.RFC3339), "GIT_COMMITTER_DATE="+start.Add(3*time.Hour).Format(time.RFC3339))
 	if out, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("merge: %v %s", err, out)
 	}
@@ -140,8 +140,8 @@ func TestLogFilters(t *testing.T) {
 		f    LogFilter
 		want string
 	}{
-		{"current branch", LogFilter{Branch: "HEAD"}, "feature work,base"},
-		{"a branch", LogFilter{Branch: "main"}, "merge feature,main work,feature work,base"},
+		{"current branch", LogFilter{Refs: []string{"HEAD"}}, "feature work,base"},
+		{"a branch", LogFilter{Refs: []string{"main"}}, "merge feature,main work,feature work,base"},
 		{"text, any case", LogFilter{Text: "WORK"}, "main work,feature work"},
 		{"text is fixed", LogFilter{Text: "m.in"}, ""},
 		{"hash prefix", LogFilter{Text: hash("main work")[:8]}, "main work"},
@@ -150,7 +150,7 @@ func TestLogFilters(t *testing.T) {
 		{"path", LogFilter{Path: "docs"}, "feature work"},
 		{"since", LogFilter{Since: start.Add(90 * time.Minute)}, "merge feature,main work"},
 		{"until", LogFilter{Since: start.Add(time.Minute), Until: start.Add(90 * time.Minute)}, "feature work"},
-		{"the newest", LogFilter{Branch: "main", Max: 2}, "merge feature,main work"},
+		{"the newest", LogFilter{Refs: []string{"main"}, Max: 2}, "merge feature,main work"},
 	} {
 		got, _ := readLog(t, dir, c.f, 100)
 		if s := subjects(got); s != c.want {
@@ -173,7 +173,7 @@ func TestLogFilters(t *testing.T) {
 			}
 		}
 	}
-	if !(LogFilter{Branch: "x", Path: "p"}).Lines() || (LogFilter{Author: "a"}).Lines() {
+	if !(LogFilter{Refs: []string{"x"}, Path: "p"}).Lines() || (LogFilter{Author: "a"}).Lines() {
 		t.Error("Lines")
 	}
 }
@@ -186,9 +186,7 @@ func TestLogWithoutCommitsOrRepo(t *testing.T) {
 	if !last.Done || !errors.Is(last.Err, ErrNoRepo) {
 		t.Errorf("outside a repository: %+v", last)
 	}
-	if out, err := exec.Command("git", "init", "-q", dir).CombinedOutput(); err != nil {
-		t.Fatal(err, string(out))
-	}
+	testgit.Run(t, dir, "init", "-q")
 	got, _ := readLog(t, dir, LogFilter{}, 10)
 	if len(got) != 0 {
 		t.Error("an empty repository has no log")
@@ -337,7 +335,7 @@ func TestResetModes(t *testing.T) {
 		{ResetKeep, "", "", "base\n"},
 	} {
 		dir, _ := logRepo(t)
-		all, _ := readLog(t, dir, LogFilter{Branch: "HEAD"}, 100)
+		all, _ := readLog(t, dir, LogFilter{Refs: []string{"HEAD"}}, 100)
 		base := all[len(all)-1]
 		if err := Reset(ctx, dir, base.Hash, c.mode); err != nil {
 			t.Fatalf("%s: %v", c.mode, err)
@@ -353,7 +351,7 @@ func TestResetModes(t *testing.T) {
 	}
 	// Keep refuses to lose a local change where the commits changed the file.
 	dir, _ := logRepo(t)
-	all, _ := readLog(t, dir, LogFilter{Branch: "HEAD"}, 100)
+	all, _ := readLog(t, dir, LogFilter{Refs: []string{"HEAD"}}, 100)
 	branchWrite(t, dir, "a.txt", "local\n")
 	if err := Reset(ctx, dir, all[len(all)-1].Hash, ResetKeep); err == nil {
 		t.Error("keep over a local change")

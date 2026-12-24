@@ -152,7 +152,7 @@ func TestQuickFixesFollowTheText(t *testing.T) {
 
 	// The fix's text is older than the file's now: refused.
 	action := lsp.CodeAction{Title: "Fix", Edit: &lsp.WorkspaceEdit{Files: []lsp.FileEdit{{URI: s.fileURI(f.path), Edits: []lsp.TextEdit{{NewText: "// x\n"}}}}}}
-	s.applyCodeAction(s.servingService(f), action, f, f.doc.Version()-1, flatte.Effects[State]{})
+	s.applyCodeAction(s.servingService(f), action, editBase{file: f, version: f.doc.Version() - 1}, flatte.Effects[State]{})
 	if !strings.Contains(s.notice, "changed since") || strings.HasPrefix(f.doc.Line(0), "// x") {
 		t.Fatalf("a stale fix: notice %q, line 0 %q", s.notice, f.doc.Line(0))
 	}
@@ -402,13 +402,16 @@ func TestQuickFixDiskEditsCommitBeforeOpenFiles(t *testing.T) {
 		answered <- r
 		return nil, err
 	}
-	var saves atomic.Int32
+	var placed, saves atomic.Int32
 	refuseNotes := func(d *deps) {
-		d.savePath = func(path, content string, was workspace.Version, target workspace.FileTarget) (workspace.Saved, error) {
-			saves.Add(1)
-			if strings.HasSuffix(path, "notes.txt") {
+		d.placePrepared = func(p *workspace.Pending) (workspace.Saved, error) {
+			if placed.Add(1) == 2 { // main.go is in its place
 				return workspace.Saved{}, errors.New("disk full")
 			}
+			return p.Place()
+		}
+		d.savePath = func(path, content string, was workspace.Version, target workspace.FileTarget) (workspace.Saved, error) {
+			saves.Add(1)
 			return workspace.SavePath(path, content, was, target)
 		}
 	}
@@ -436,7 +439,10 @@ func TestQuickFixDiskEditsCommitBeforeOpenFiles(t *testing.T) {
 			t.Fatalf("%s: notes.txt was written: %q", want, b)
 		}
 	}
-	if n := saves.Load(); n != 1 { // the missing file stopped it before any save
-		t.Fatalf("%d saves, want the one refused", n)
+	if p, n := placed.Load(), saves.Load(); p != 2 || n != 1 { // the missing file stopped it before any; one was placed and put back
+		t.Fatalf("%d placed, %d put back; want the one placed, the one refused, and the first back", p, n)
+	}
+	if got := readFile(t, s.rootAbs(), "main.go"); !strings.HasPrefix(got, "package main") || f.doc.Dirty() {
+		t.Fatalf("main.go did not go back: dirty %v\n%s", f.doc.Dirty(), got)
 	}
 }

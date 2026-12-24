@@ -23,6 +23,8 @@ type diffRows struct {
 	dc       diffColors
 	w, gw    int
 	accepted [2]map[int]bool // an agent review's accepted lines, left and right (agentreview.go)
+	fresh    [2]map[int]bool // where each change new since the last look begins (reviewnew.go)
+	current  [2]lineRun      // the current change's lines (diffstep.go)
 }
 
 // note is a note row (at index at of the rows), underlined while hovered
@@ -89,7 +91,7 @@ func (d diffRows) cell(right bool, i, cw int, bg color.Color) string {
 	if i < 0 {
 		return lipgloss.NewStyle().Background(d.dc.empty).Render(strings.Repeat(" ", cw))
 	}
-	num := d.pickMark(right, i, bg) + d.gutter(bg).Render(fmt.Sprintf("%*d  ", d.gw, i+1))
+	num := d.pickMark(right, i, bg) + d.gutter(bg).Render(fmt.Sprintf("%*d", d.gw, i+1)) + d.remarkMark(d.dv.remarked(right, i), bg) + d.gutter(bg).Render(" ")
 	return fitCells(num+d.text(right, i, bg), bg, cw)
 }
 
@@ -104,10 +106,13 @@ func (d diffRows) unified(r diff.Row) string {
 		return fmt.Sprintf("%*d", d.gw, k+1)
 	}
 	mark := gst.Render(" ")
-	if r.Kind == diff.Removed || r.Kind == diff.Added {
+	switch {
+	case r.Kind == diff.Removed || r.Kind == diff.Added:
 		mark = d.pickMark(right, i, bg)
+	case d.dv.chose(true, r.B):
+		mark = d.pickMark(true, r.B, bg)
 	}
-	lead := mark + gst.Render(num(r.A)+" "+num(r.B)+" ") + sign + gst.Render(" ")
+	lead := mark + gst.Render(num(r.A)+" "+num(r.B)) + d.remarkMark(d.dv.remarked(false, r.A) || d.dv.remarked(true, r.B), bg) + sign + gst.Render(" ")
 	return fitCells(lead+d.text(right, i, bg), bg, d.w)
 }
 
@@ -139,17 +144,25 @@ func (dc diffColors) unified(r diff.Row) (bg color.Color, sign string, i int, ri
 }
 
 // pickMark is the cell before a line's number: a bar on a changed line
-// picked to stage, unstage or review (stagediff.go), a check on one an
-// agent review accepted, else a space.
+// picked to stage, unstage or review (stagediff.go), a check on one a
+// review accepted, a diamond where a new change begins,
+// else a space.
 func (d diffRows) pickMark(right bool, i int, bg color.Color) string {
 	side := 0
 	if right {
 		side = 1
 	}
-	if !d.dv.picked(right, i) && d.accepted[side][i] {
+	picked := d.dv.picked(right, i) || d.dv.chose(right, i)
+	if !picked && d.accepted[side][i] {
 		return d.gutter(bg).Foreground(d.p.Success).Render("✓")
 	}
-	if !d.dv.picked(right, i) {
+	if !picked && d.current[side].has(i) { // stepped to, with other lines picked by hand
+		return d.gutter(bg).Foreground(d.p.Info).Render("▏")
+	}
+	if !picked && d.fresh[side][i] {
+		return d.gutter(bg).Foreground(d.p.Info).Render(newMark)
+	}
+	if !picked {
 		return d.gutter(bg).Render(" ")
 	}
 	st := lipgloss.NewStyle().Foreground(d.p.Info).Bold(true)
@@ -157,6 +170,37 @@ func (d diffRows) pickMark(right bool, i int, bg color.Color) string {
 		st = st.Background(bg)
 	}
 	return st.Render("▌")
+}
+
+// remarkMark is the cell after a line's number: a dot on a commented one.
+func (d diffRows) remarkMark(on bool, bg color.Color) string {
+	if !on {
+		return d.gutter(bg).Render(" ")
+	}
+	return d.gutter(bg).Foreground(d.p.Info).Render("•")
+}
+
+// remark is a line of a comment, on its lines' side.
+func (d diffRows) remark(r diff.Row, side bool) string {
+	m := d.dv.remarks[r.Mark]
+	bg, bar := theme.Mix(d.p.Content, d.p.Info, 0.10), "▎"
+	if d.dv.remark == m.id {
+		bg = theme.Mix(d.p.Content, d.p.Info, 0.22)
+	}
+	st := lipgloss.NewStyle().Background(bg)
+	text, state := r.Text, ""
+	if label := m.label(); r.N == 0 && strings.HasPrefix(text, label) {
+		state, text = label, text[len(label):]
+	}
+	line := st.Foreground(d.p.Info).Render("  "+bar+" ") + st.Foreground(d.p.TextSecondary).Render(state) + st.Foreground(d.p.Text).Render(text)
+	half := (d.w - 1) / 2
+	switch {
+	case !side:
+		return fitCells(line, bg, d.w)
+	case r.JumpB:
+		return strings.Repeat(" ", half+1) + fitCells(line, bg, d.w-half-1)
+	}
+	return fitCells(line, bg, half) + strings.Repeat(" ", d.w-half)
 }
 
 // gutter is the line numbers' style on bg.
@@ -204,10 +248,20 @@ func (d diffRows) line(right bool, i int) (string, []syntax.Span) {
 }
 
 // marks are side right's line i's changed words, against the line it
-// pairs with.
+// pairs with. A line with no counterpart is wholly new or gone: its own
+// band says so, and marking its every word would say nothing.
 func (d diffRows) marks(right bool, i int) [][2]int {
 	dv := d.dv
 	if i < 0 {
+		return nil
+	}
+	var paired bool
+	if right {
+		_, paired = dv.rpairs[i]
+	} else {
+		_, paired = dv.pairs[i]
+	}
+	if !paired {
 		return nil
 	}
 	if d.s.semanticActive(dv) {

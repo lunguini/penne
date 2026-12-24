@@ -268,6 +268,8 @@ func TestDesignReviewSnapshots(t *testing.T) {
 			s.settings.recordWait = recordWait{chordWait: chordWait{on: true, first: cmdKey('e')}, key: keyShortcutPrefix + mSaveAll}
 			return s
 		}},
+		{"review-comments", commentedReview},
+		{"review-send", commentedPage},
 		{"local-history", localHistorySnapshot},
 		{"main-chord-wait", func(t *testing.T) *State {
 			s := testScannedState(t, copyFixture(t), "cmd/demo/main.go")
@@ -663,6 +665,7 @@ func TestDesignReviewSnapshots(t *testing.T) {
 			s.agents.sessions["e"] = &agent.Session{ID: "e", Agent: agent.Codex, Root: root, Cwd: root, Goal: "fix the split bug", State: agent.Done, Reported: true, Places: place("fix/split", 1)}
 			return s
 		}},
+		{"waiting", waitingSnapshot},
 		{"agents-connect", func(t *testing.T) *State {
 			s := testScannedState(t, copyFixture(t), "cmd/demo/main.go")
 			s.agents.checked, s.agents.sessions = true, agent.Sessions{}
@@ -915,10 +918,15 @@ func TestDesignReviewSnapshots(t *testing.T) {
 		{"commit", commitSnapshot},
 		{"agent-review", agentReviewSnapshot},
 		{"review-page", reviewPageSnapshot},
+		{"branch-review", branchReviewSnapshot},
+		{"pull-review", pullReviewSnapshot},
+		{"pull-diff", pullDiffSnapshot},
 		{"review-whole", wholeReviewSnapshot},
+		{"review-committed", reviewCommittedSnapshot},
 		{"review-brief", reviewBriefSnapshot},
 		{"git-log", gitLogSnapshot},
 		{"blame", blameSnapshot},
+		{"change-marks", changeMarksSnapshot},
 		{"merge", mergeSnapshot},
 		{"welcome", func(t *testing.T) *State {
 			s := testScannedState(t, copyFixture(t), "README.md")
@@ -977,7 +985,7 @@ func TestDesignReviewSnapshots(t *testing.T) {
 		{"crumbs-sticky", crumbsSnapshot(false)}, // breadcrumbs, and the headers pinned over code scrolled into a method
 		{"crumbs-menu", crumbsSnapshot(true)},    // a breadcrumb's sibling list
 	}
-	surfaceThemes := map[string][]string{"surround-popover": {"dark"}, "rename-preview": {"light"}, "settings-extensions": {"dark"}, "main-imported-theme": {"light"}, "crumbs-sticky": {"dark"}, "crumbs-menu": {"light"}, "settings-theme-cyberpunk": {"dark"}}
+	surfaceThemes := map[string][]string{"pull-review": {"light"}, "pull-diff": {"dark"}, "surround-popover": {"dark"}, "rename-preview": {"light"}, "settings-extensions": {"dark"}, "main-imported-theme": {"light"}, "crumbs-sticky": {"dark"}, "crumbs-menu": {"light"}, "settings-theme-cyberpunk": {"dark"}}
 	if selected := os.Getenv("PENNE_DESIGN_SURFACES"); selected != "" {
 		names := strings.Split(selected, ",")
 		surfaces = slices.DeleteFunc(surfaces, func(surface struct {

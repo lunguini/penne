@@ -58,16 +58,6 @@ func PositionIn(lines []string, line, byteColumn int) Position {
 	return Position{Line: uint32(line), Character: UTF16Column(lines[line], byteColumn)}
 }
 
-// ByteColumnIn is the byte column of p in lines (a position past the text is
-// its end).
-func ByteColumnIn(lines []string, p Position) int {
-	if len(lines) == 0 {
-		return 0
-	}
-	line := min(int(p.Line), len(lines)-1)
-	return ByteColumn(lines[line], p.Character)
-}
-
 // TextPosition is the LSP position of a byte position in text (a line past
 // the text is its last).
 func TextPosition(text buffer.Text, p buffer.Pos) Position {

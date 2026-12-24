@@ -631,7 +631,7 @@ func (s *State) settingDefinitions() []settingDef {
 		{key: keyScrollback, group: "terminal", section: "Shell", name: "Scrollback", about: "Lines a terminal keeps above the screen (new terminals).",
 			control: func() layout.Node { return s.choiceOf(keyScrollback) },
 			changed: tm.Scrollback != 0 && tm.Scrollback != config.DefaultScrollback, reset: func() { tm.Scrollback = 0 }},
-		{key: keyAgentCommand, group: "agents", section: "Sessions", name: "Agent command", about: "What Agents ▸ New Agent Session runs in its terminal.",
+		{key: keyAgentCommand, group: "agents", section: "Sessions", name: "Agent command", about: "What a new Claude Code session runs in its terminal. Other agents use their own program.",
 			control: func() layout.Node { return field(keyAgentCommand, st.cmd, config.DefaultAgentCommand) }, changed: ag.Command != "", reset: func() { ag.Command = "" }},
 		{key: keyWorktree, group: "agents", section: "Sessions", name: "Worktree per session", about: "Give each new agent session its own git worktree and branch, so sessions never edit the same files. Leave off when one agent orchestrates the others in a single checkout.",
 			control: func() layout.Node { return toggle(keyWorktree, ag.Worktree) }, changed: ag.Worktree, reset: func() { ag.Worktree = false }},

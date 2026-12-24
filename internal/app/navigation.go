@@ -59,6 +59,7 @@ type navigationTarget struct {
 	text     string
 	bookmark string
 	label    string // what a place that is not a line of a file is called
+	onDisk   bool   // line is one of the file on disk (place.onDisk)
 }
 
 type navigationRow struct {
@@ -75,12 +76,15 @@ type navigationPopup struct {
 	listScroll // cursor: a target; top: a row
 	total      int
 	clipped    bool
+	name       string // usages: whose
+	declared   int    // usages: how many targets, the first, declare it
 }
 
 type navigationResult struct {
-	targets []navigationTarget
-	total   int
-	clipped bool
+	targets  []navigationTarget
+	total    int
+	clipped  bool
+	declared []navigationTarget // where the name is declared, when asked for
 }
 
 type rawNavigationTarget struct {
@@ -99,6 +103,8 @@ type placeRequest struct {
 	unsupported  error  // what a server that offers none answers
 	fallback     bool   // the project's symbols answer when no server can
 	ask          func(ctx context.Context, svc *languageService, q lsp.PositionQuery) ([]lsp.Location, error)
+	// declares asks where the name is declared as well (nil: not asked).
+	declares func(ctx context.Context, svc *languageService, q lsp.PositionQuery) ([]lsp.Location, error)
 	// show shows the places found (nil: showPlaceTargets).
 	show func(s *State, at buffer.Pos, r navigationResult, fx flatte.Effects[State])
 }
@@ -118,9 +124,17 @@ func (s *State) goToDefinition(fx flatte.Effects[State]) {
 func (s *State) goToImplementation(fx flatte.Effects[State]) {
 	s.goToPlaces(placeRequest{name: "implementation", action: "Go to Implementation", unsupported: lsp.ErrImplementationUnsupported,
 		ask: func(ctx context.Context, svc *languageService, q lsp.PositionQuery) ([]lsp.Location, error) {
-			return svc.service.Implementation(ctx, q)
+			locs, err := svc.service.Implementation(ctx, q)
+			if err != nil && strings.Contains(err.Error(), "no identifier") { // gopls, off a name
+				err = errNoName
+			}
+			return locs, err
 		}}, fx)
 }
+
+// errNoName is a server asked for the places of what is no name: said as
+// the caret's, as the other place requests do.
+var errNoName = errors.New("no name at the caret")
 
 func (s *State) goToPlaces(r placeRequest, fx flatte.Effects[State]) {
 	f := s.currentFile().openFile
@@ -157,13 +171,23 @@ func (s *State) goToPlaces(r placeRequest, fx flatte.Effects[State]) {
 			return navigationResult{}, err
 		}
 		targets, total, clipped := navigationTargets(ctx, rootAbs, locations, sources)
-		return navigationResult{targets: targets, total: total, clipped: clipped}, nil
+		result := navigationResult{targets: targets, total: total, clipped: clipped}
+		if r.declares != nil {
+			if at, err := r.declares(ctx, svc, lsp.PositionQuery{URI: uri, Version: version, At: position}); err == nil { // else it is listed with the usages
+				result.declared, _, _ = navigationTargets(ctx, rootAbs, at, sources)
+			}
+		}
+		return result, nil
 	}, func(s *State, result navigationResult, err error) {
 		if s.navigationSeq != seq || s.root != root || s.pane != pane || s.currentFile().openFile != f || s.files[path] != f || f.doc.Version() != docVersion {
 			return
 		}
 		if err != nil && (errors.Is(err, r.unsupported) || errors.Is(err, lsp.ErrStopped)) {
 			s.noServerFor(r, at, word, fx)
+			return
+		}
+		if errors.Is(err, errNoName) {
+			s.notice = "Place the caret on a name"
 			return
 		}
 		if err != nil {
@@ -185,7 +209,7 @@ func (s *State) noServerFor(r placeRequest, at buffer.Pos, word string, fx flatt
 		s.projectFallbackDefinition(at, word, fx)
 		return
 	}
-	s.notice = r.action + " needs an active language server"
+	s.notice = s.needsServer(r.action)
 }
 
 func (s *State) showPlaceTargets(name string, at buffer.Pos, targets []navigationTarget, fx flatte.Effects[State]) {
@@ -210,23 +234,28 @@ func (s *State) projectFallbackDefinition(at buffer.Pos, word string, fx flatte.
 	}
 }
 
-// Find Usages lists the server's references, with a declaration included,
-// grouped by file and previewing the line text.
+// Find Usages lists the server's references grouped by file, previewing
+// the line's text, with the declaration apart (usages.go).
 func (s *State) findUsages(fx flatte.Effects[State]) {
+	word, _, _ := wordUnderCaret(s.currentFile().doc)
 	s.goToPlaces(placeRequest{name: "usage", action: "Find Usages",
+		declares: func(ctx context.Context, svc *languageService, q lsp.PositionQuery) ([]lsp.Location, error) {
+			return svc.service.Definition(ctx, q)
+		},
 		ask: func(ctx context.Context, svc *languageService, q lsp.PositionQuery) ([]lsp.Location, error) {
 			return svc.service.References(ctx, lsp.ReferenceQuery{PositionQuery: q, IncludeDeclaration: true})
 		},
 		show: func(s *State, at buffer.Pos, r navigationResult, _ flatte.Effects[State]) {
-			if len(r.targets) == 0 {
-				s.notice = "No usages found"
-				return
-			}
-			s.openNavigationPopup(navigationReferences, at, r.targets, r.total, r.clipped)
+			s.showUsages(word, at, r)
 		}}, fx)
 }
 
+// wordUnderCaret is the word at doc's caret; none without a doc, as where a
+// page or a file still loading shows.
 func wordUnderCaret(doc *editor.View) (string, buffer.Pos, bool) {
+	if doc == nil {
+		return "", buffer.Pos{}, false
+	}
 	cur := doc.Cursor()
 	line := doc.Line(cur.Line)
 	start, end, ok := wordRange(line, cur.Col)
@@ -291,7 +320,9 @@ func (s *State) navigationSources() map[string]buffer.Text {
 		if !filepath.IsAbs(absolute) {
 			absolute = filepath.Join(s.rootAbs(), filepath.FromSlash(absolute))
 		}
-		sources[filepath.Clean(absolute)] = f.doc.Text()
+		if text, disk := f.serverText(); !f.stale() || disk != nil {
+			sources[filepath.Clean(absolute)] = text
+		}
 	}
 	return sources
 }
@@ -364,7 +395,7 @@ func locateTargets(ctx context.Context, root string, locations []lsp.Location, s
 			if line != "" {
 				col = lsp.ByteColumn(line, loc.character)
 			}
-			out[i] = navigationTarget{path: loc.path, line: loc.line, col: col, text: line}
+			out[i] = navigationTarget{path: loc.path, line: loc.line, col: col, text: line, onDisk: true}
 		}
 	}
 	return out
@@ -432,19 +463,8 @@ func (s *State) openNavigationPopup(kind navigationKind, anchor buffer.Pos, targ
 		return
 	}
 	n := &navigationPopup{kind: kind, pane: s.pane, anchor: anchor, targets: targets, total: total, clipped: clipped}
-	if kind == navigationReferences {
-		last := ""
-		for i, target := range targets {
-			if target.path != last {
-				n.rows = append(n.rows, navigationRow{group: s.navigationLabel(target.path), target: -1})
-				last = target.path
-			}
-			n.rows = append(n.rows, navigationRow{target: i})
-		}
-	} else {
-		for i := range targets {
-			n.rows = append(n.rows, navigationRow{target: i})
-		}
+	for i := range targets {
+		n.rows = append(n.rows, navigationRow{target: i})
 	}
 	s.navigation = n
 }
@@ -490,8 +510,6 @@ func (s *State) navigationView(frameW int, g bool) []layout.Node {
 	visible := min(navigationRows, len(n.rows))
 	name, total := "Definitions", len(n.targets)
 	switch n.kind {
-	case navigationReferences:
-		name = "References"
 	case navigationImplementations:
 		name = "Implementations"
 	case navigationLocations:
@@ -508,11 +526,15 @@ func (s *State) navigationView(frameW int, g bool) []layout.Node {
 	if n.clipped {
 		count = fmt.Sprintf("%s · first %d of %d", name, len(n.targets), n.total)
 	}
-	children := []layout.Node{
-		layout.Label{NodeBase: layout.NodeBase{H: layout.RowSize(), PadLeft: 1, PadRight: 1}, Text: count, Style: layout.TextStyle{Role: layout.TextCaption}, Truncate: true},
-		layout.Scroll{NodeBase: layout.NodeBase{ID: idNavigationList, W: layout.Grow(1), H: layout.Fixed(visible)}, OffsetY: n.top, Child: layout.Col{Children: rows}},
+	var header, children []layout.Node
+	if n.kind == navigationReferences {
+		header = s.usagesHeader(n)
+	} else {
+		children = append(children, layout.Label{NodeBase: layout.NodeBase{H: layout.RowSize(), PadLeft: 1, PadRight: 1}, Text: count, Style: layout.TextStyle{Role: layout.TextCaption}, Truncate: true})
 	}
-	return append(nodes, kit.Popover{ID: idNavigationPanel, Anchor: anchor, Width: pickerWidth(frameW, g), Children: children}.Layout())
+	children = append(children,
+		layout.Scroll{NodeBase: layout.NodeBase{ID: idNavigationList, W: layout.Grow(1), H: layout.Fixed(visible)}, OffsetY: n.top, Child: layout.Col{Children: rows}})
+	return append(nodes, kit.Popover{ID: idNavigationPanel, Anchor: anchor, Header: header, Width: pickerWidth(frameW, g), Children: children}.Layout())
 }
 
 // navigationRow is a target's row, as the list's kind shows it: a
@@ -547,6 +569,10 @@ func (s *State) navigationKey(k flatte.KeyEvent, fx flatte.Effects[State]) bool 
 	n := s.navigation
 	if n == nil {
 		return false
+	}
+	if usageKey(n, k) {
+		s.keepUsages()
+		return true
 	}
 	if k.Mod != 0 {
 		s.closeNavigation()
@@ -617,6 +643,10 @@ func (s *State) navigationMouse(m flatte.MouseEvent, fx flatte.Effects[State]) {
 		}
 		return
 	}
+	if m.Target == idUsagesKeep {
+		s.keepUsages()
+		return
+	}
 	if m.Target == idNavigationPanel || m.Target == idNavigationList {
 		return
 	}
@@ -640,7 +670,7 @@ func (s *State) openNavigationIndex(index int, fx flatte.Effects[State]) {
 
 func (s *State) openNavigationTarget(target navigationTarget, fx flatte.Effects[State]) {
 	s.closeNavigation()
-	s.openAt(place{path: target.path, line: target.line + 1, col: target.col + 1}, fx)
+	s.openAt(place{path: target.path, line: target.line + 1, col: target.col + 1, onDisk: target.onDisk}, fx)
 }
 
 // showRecentLocations lists where the caret was, the newest first: where
@@ -662,7 +692,7 @@ func (s *State) showRecentLocations() {
 	s.closeOverlay()
 	targets := make([]navigationTarget, len(places))
 	for i, p := range places {
-		targets[i] = navigationTarget{path: p.path, line: max(p.line, 1) - 1, col: max(p.col, 1) - 1, text: s.placeLine(p), label: s.diffPlaceLabel(p)}
+		targets[i] = navigationTarget{path: p.path, line: max(p.line, 1) - 1, col: max(p.col, 1) - 1, text: s.placeLine(p), label: s.pagePlaceLabel(p)}
 	}
 	s.openNavigationPopup(navigationLocations, s.navigationAnchor(), targets, len(places), false)
 }
@@ -707,6 +737,9 @@ func (s *State) goToLocation(i int, fx flatte.Effects[State]) {
 func (s *State) caretPlace() place {
 	if dv := s.shownDiff(); dv != nil {
 		return s.diffPlace(dv)
+	}
+	if p, ok := s.listPlace(); ok {
+		return p
 	}
 	f := s.currentFile().openFile
 	if f == nil || !f.ready() {
@@ -862,18 +895,36 @@ func (s *State) rememberPlace(p place) {
 	s.navigationForward = nil
 }
 
-// shiftNavigation keeps the history's places in f on their lines as e
-// changes it (a place on a replaced line goes to the edit's start), and
-// those in diffs whose working side it is.
-func (s *State) shiftNavigation(path string, e editor.Edit) {
+// shiftNavigation keeps the history's places in f on their lines as its
+// text changes, and those in diffs whose working side it is.
+func (s *State) shiftNavigation(f *openFile, c editor.TextChange) {
+	s.movePlaces(f.path, c.Hunks, f.doc.Lines())
+}
+
+// tellPlaces tells of the files Go Back and Go Forward return to, a diff's
+// by its working side.
+func (s *State) tellPlaces(tell func(path string)) {
+	for _, places := range [][]place{s.navigationBack, s.navigationForward} {
+		for _, p := range places {
+			path := p.path
+			if key, ok := diffOf(path); ok {
+				if of, _ := splitDiffKey(key); diffFollows(path, of) {
+					path = of
+				}
+			}
+			tell(path)
+		}
+	}
+}
+
+// movePlaces is shiftNavigation for the file at path, of so many lines now,
+// open or not.
+func (s *State) movePlaces(path string, hs editor.Hunks, lines int) {
 	for _, places := range [][]place{s.navigationBack, s.navigationForward} {
 		for i := range places {
 			if p := &places[i]; p.line > 0 && (p.path == path || diffFollows(p.path, path)) {
-				line, ok := e.Moved(p.line - 1)
-				if !ok {
-					line = e.From
-				}
-				p.line = line + 1
+				at, _ := hs.At(p.line - 1)
+				p.line = min(at, lines-1) + 1
 			}
 		}
 	}
@@ -985,6 +1036,9 @@ func (s *State) placeGone(p place) string {
 	if key, ok := diffOf(p.path); ok {
 		return s.diffPlaceGone(key, p)
 	}
+	if isPage(p.path) {
+		return "" // a list is read again
+	}
 	if _, open := s.files[p.path]; open {
 		return ""
 	}
@@ -997,6 +1051,17 @@ func (s *State) placeGone(p place) string {
 func (s *State) closeNavigation() {
 	s.navigation = nil
 	s.navigationSeq++
+}
+
+// openFileSymbols opens the launcher on the current file's symbols, as
+// typing "@" there does: IntelliJ's ⌘F12, VS Code's ⇧⌘O.
+func (s *State) openFileSymbols(fx flatte.Effects[State]) {
+	if !s.currentFile().ready() {
+		s.notice = "Open a file to go to its symbols"
+		return
+	}
+	s.openQuickMode(quickFileSymbols)
+	s.rerank(fx)
 }
 
 // openGoToSymbol opens the launcher on the project's symbols, as typing

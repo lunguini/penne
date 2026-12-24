@@ -1,6 +1,7 @@
 package app
 
 import (
+	"slices"
 	"strings"
 	"time"
 
@@ -37,6 +38,23 @@ func (s *State) stopDiagnosticHover() {
 		s.diagnosticHover.scope.Cancel()
 	}
 	s.diagnosticHover = diagnosticHoverState{}
+}
+
+// recheckDiagnosticHover closes the hover, open or on its way, when f was
+// told of its problems again and one it is about is no longer among them.
+// Told the same, as servers do whenever another file changes, it stays.
+func (s *State) recheckDiagnosticHover(f *openFile) {
+	h := &s.diagnosticHover
+	if h.file != f {
+		return
+	}
+	now := f.diagnostics.line(h.line)
+	for _, item := range h.items {
+		if !slices.ContainsFunc(now, func(d diagnostic) bool { return d.sameAs(item) }) {
+			s.stopDiagnosticHover()
+			return
+		}
+	}
 }
 
 func (s *State) diagnosticItemsAt(f *openFile, line, col, x int) []diagnostic {

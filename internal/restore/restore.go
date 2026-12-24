@@ -2,7 +2,8 @@
 // Each workspace — a folder's own, a named set of folders, or one saved
 // as a .penne-workspace file — keeps its own tabs, unsaved edits, added
 // folders, terminals and where they sit, sizes, history and languages, by
-// its ID in one workspaces file (store.go). Two running Penne share it
+// its ID in one workspaces file (store.go), and what the user wrote in
+// reviews in another (written.go). Two running Penne share it
 // through a lock and a merge (Checkpoint). The session file and per-root
 // files of older versions are read once to migrate.
 package restore
@@ -16,6 +17,7 @@ import (
 	"path/filepath"
 
 	"github.com/lunguini/penne/internal/agent"
+	"github.com/lunguini/penne/internal/anchor"
 )
 
 // version is the format of a workspace's state (and of the per-root files
@@ -89,6 +91,50 @@ type Workspace struct {
 	// Reviewed is the changes accepted in each session's review of a file
 	// (the session's ID, NUL, the file's path), by key, sorted.
 	Reviewed map[string][]string `json:"reviewed,omitempty"`
+	// Looked is what the user saw of each file in a session's review when last
+	// there, by the same keys: the beginnings of its changes' marks.
+	Looked   map[string]string `json:"looked,omitempty"`
+	Branches []BranchReview    `json:"branches,omitempty"` // the branches reviewed, by ID
+	// Comments are the user's on sessions' changes, kept apart (written.go).
+	Comments []Comment `json:"comments,omitempty"`
+	Messages []Message `json:"messages,omitempty"` // and the messages of them the user reworded and did not send
+	Log      *Log      `json:"log,omitempty"`      // the Git Log's branches (nil: as they start)
+}
+
+// Comment is the user's comment on an agent session's changes: on lines of
+// a file's review, or (no Path) on all of it.
+type Comment struct {
+	ID      string `json:"id"`
+	Session string `json:"session"`
+	Path    string `json:"path,omitempty"`  // as the review's diff has it (Reviewed)
+	Body    string `json:"body"`            // "": it was only begun (Draft)
+	Draft   string `json:"draft,omitempty"` // what was typed and not kept, in place of Body
+	// Old: the lines are the file's before the session, else as it is now.
+	Old  bool         `json:"old,omitempty"`
+	Code []string     `json:"code,omitempty"` // the lines, the first of many
+	At   anchor.Place `json:"at,omitzero"`    // what finds them again
+	Now  anchor.Span  `json:"now,omitzero"`   // where they were last seen
+	Sent bool         `json:"sent,omitempty"` // it was given to an agent
+	// SentGone: the lines were gone already when it was.
+	SentGone bool `json:"sentGone,omitempty"`
+}
+
+// Message is a message of a session's comments that the user changed and has
+// not sent.
+type Message struct {
+	ID      string `json:"id"`
+	Session string `json:"session"`      // the comments' session
+	To      string `json:"to,omitempty"` // the one it was written for
+	Text    string `json:"text"`
+}
+
+// Log is the Git Log's branches as the user left them.
+type Log struct {
+	Tree  *bool    `json:"tree,omitempty"`  // shown or hidden (nil: by the room there is)
+	Folds []string `json:"folds,omitempty"` // sections and folders not as they start, sorted
+	Find  string   `json:"find,omitempty"`
+	Shown []string `json:"shown,omitempty"` // the refs the log is of
+	Own   bool     `json:"own,omitempty"`   // without the main branch's commits
 }
 
 // Bookmark is a workspace line and its optional mnemonic. Paths are
@@ -137,6 +183,7 @@ type Sizes struct {
 	// StackL and StackR are a side's lower pane's rows when two stack.
 	StackL, StackR Cells `json:",omitempty"`
 	SettingsW      Cells `json:",omitempty"` // the settings page's group list
+	LogTreeW       Cells `json:",omitempty"` // the Git Log's branches
 }
 
 // Cells is a pane size in cells. A value that is not a whole number from 0

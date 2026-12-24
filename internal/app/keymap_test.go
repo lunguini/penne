@@ -66,15 +66,16 @@ func TestKeymapPresetsResolve(t *testing.T) {
 	for _, p := range presets {
 		s.settings.cfg.Keymap.Preset = p.id
 		s.resolveKeys()
+		var bound []command // those with chords so far: a chord is theirs only within their scope
 		var all []flatte.KeyEvent
 		for _, c := range commands {
 			for _, k := range s.keys(c.id) {
-				for _, other := range all {
-					if chordEq(k, other) {
-						t.Errorf("preset %s: %s has another command's chord %s", p.id, c.id, keyLabel(k))
+				for i, other := range all {
+					if chordEq(k, other) && c.sharesScope(bound[i]) {
+						t.Errorf("preset %s: %s has %s's chord %s", p.id, c.id, bound[i].id, keyLabel(k))
 					}
 				}
-				all = append(all, k)
+				bound, all = append(bound, c), append(all, k)
 			}
 		}
 	}

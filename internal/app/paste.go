@@ -25,11 +25,11 @@ func (s *State) pasteTarget() pasteTarget {
 	if id, field := s.textInput(); field != nil {
 		return pasteTarget{id: id, field: field}
 	}
-	if s.activeOverlay() != overlayNone {
-		return pasteTarget{}
-	}
 	if id, a := s.typingArea(); a != nil {
 		return pasteTarget{id: id, area: a}
+	}
+	if s.activeOverlay() != overlayNone {
+		return pasteTarget{}
 	}
 	switch s.focused() {
 	case PaneTerminal:
@@ -65,6 +65,13 @@ func (s *State) cancelFieldPaste(fields ...*flatui.TextField) {
 	}
 }
 
+// cancelAreaPaste is cancelFieldPaste for a text area.
+func (s *State) cancelAreaPaste(a *flatui.Textarea) {
+	if p := s.clipboardPaste; p != nil && p.area == a {
+		*p = pasteTarget{}
+	}
+}
+
 func (s *State) pasteClipboard(text string, fx flatte.Effects[State]) {
 	p := s.clipboardPaste
 	s.clipboardPaste = nil
@@ -83,6 +90,7 @@ func (s *State) pasteClipboard(text string, fx flatte.Effects[State]) {
 	case p.file != nil:
 		s.pasteInTab(*p, text, fx)
 	case p.term != nil && !p.term.exited && slices.Contains(s.terms.list, p.term):
+		s.answeredInTerminal(p.term)
 		p.term.screen.Paste(text)
 	}
 }
@@ -110,6 +118,7 @@ func (s *State) pasteText(text string, fx flatte.Effects[State]) {
 	case p.file != nil:
 		s.pasteFile(p.file, text, fx)
 	case p.term != nil:
+		s.answeredInTerminal(p.term)
 		p.term.screen.Paste(text)
 	}
 }

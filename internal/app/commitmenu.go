@@ -52,10 +52,11 @@ func (s *State) commitRowMenu(n string) []flatte.MenuItem {
 	if r.entry.Status != vcs.Deleted {
 		items = append(items, action(actCommitOpen, arg, "Open File"))
 	}
-	switch r.area {
-	case vcs.Unstaged:
+	switch {
+	case r.entry.From != "": // git has no one way back for the two names
+	case r.area == vcs.Unstaged:
 		items = append(items, menuSep, action(actCommitDiscard, arg, "Discard Changes…"))
-	case vcs.Untracked:
+	case r.area == vcs.Untracked:
 		items = append(items, menuSep, action(actCommitDiscard, arg, "Delete File…"))
 	}
 	return items

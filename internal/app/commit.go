@@ -68,6 +68,14 @@ type commitState struct {
 	// toConflict opens the first conflict's merge view once the work tree
 	// is read (a merge, rebase or stash that stopped for conflicts).
 	toConflict bool
+	saving     *commitSaves // "Save and Commit": the commit that waits for its saves
+}
+
+// commitSaves is a commit in the repository at top that waits for files.
+type commitSaves struct {
+	top   string
+	files []*openFile
+	run   func(*State)
 }
 
 // commitRow is a group's header or a file in it.
@@ -229,6 +237,8 @@ func (s *State) loadWork(fx flatte.Effects[State]) {
 			}
 			c.work, c.stashes, c.loaded = r.work, r.stashes, true
 			c.buildRows()
+			s.setRenames(stagedRev, s.entryRenames(vcs.Staged), fx)
+			s.setRenames(indexRev, s.entryRenames(vcs.Unstaged), fx)
 			if r.merging != "" && strings.TrimSpace(c.msg.Value()) == "" {
 				c.msg.SetValue(r.merging) // a merge commits with the message git prepared
 			}
@@ -306,6 +316,7 @@ func (s *State) commitRunAt(top, label string, work func(ctx context.Context, to
 		func(s *State, _ struct{}, err error) {
 			c := &s.commit
 			c.busy = ""
+			defer s.gitEnded(err, fx) // after what follows it, which may start another
 			if s.root != root {
 				return
 			}
@@ -342,7 +353,7 @@ func (s *State) toggleStage(i int, fx flatte.Effects[State]) {
 	var paths []string
 	for _, e := range c.work.Entries {
 		if e.Area == r.area && (r.header || e.Path == r.entry.Path) {
-			paths = append(paths, e.Path)
+			paths = append(paths, e.Paths()...)
 		}
 	}
 	if len(paths) == 0 {
@@ -412,7 +423,8 @@ func (c *commitState) commitMessage() string {
 }
 
 // commitNow commits what is staged (amends the last commit with Amend),
-// then pushes when push.
+// then pushes when push. The commit has what is on disk or staged, so files
+// it takes that have unsaved edits are named first.
 func (s *State) commitNow(push bool, fx flatte.Effects[State]) {
 	c := &s.commit
 	msg := c.commitMessage()
@@ -428,16 +440,182 @@ func (s *State) commitNow(push bool, fx flatte.Effects[State]) {
 		s.continueRebase(fx)
 		return
 	case !c.staged() && !c.amend.Checked && s.branches.info.Operation != "merging":
-		c.err = "Nothing is staged: stage files with their + button or Space, or lines from their diff."
+		paths, untracked := commitAllPaths(c.work.Entries)
+		unsaved, rels := s.unsavedInCommit(false)
+		all := slices.Compact(slices.Sorted(slices.Values(slices.Concat(paths, rels)))) // saved, those are changes too
+		if len(all) == 0 {
+			c.err = "No tracked changes to commit."
+			return
+		}
+		message := ""
+		if len(unsaved) > 0 {
+			message = sentenceList(fileNames(unsaved), 3) + pluralWord(len(unsaved), " has", " have") + " unsaved changes. "
+		}
+		if untracked > 0 {
+			message += strconv.Itoa(untracked) + " untracked " + pluralWord(untracked, "file stays out.", "files stay out.")
+		}
+		alert := flatte.AlertDialog{
+			Title:   "Nothing is staged. Commit all " + strconv.Itoa(len(all)) + " changed " + pluralWord(len(all), "file?", "files?"),
+			Message: strings.TrimSpace(message), Buttons: []string{"Commit All", "Cancel"},
+		}
+		if len(unsaved) > 0 {
+			alert.Buttons = []string{saveAndCommit, commitUnsaved, "Cancel"}
+			if len(paths) == 0 { // the edits are all there is
+				alert.Buttons = []string{saveAndCommit, "Cancel"}
+			}
+		}
+		s.askCommit("commit.allTracked", alert, unsaved, func(s *State, saved bool) {
+			if saved {
+				s.commitTracked(all, true, msg, push, fx)
+				return
+			}
+			s.commitTracked(paths, false, msg, push, fx)
+		}, fx)
 		return
 	}
+	if unsaved, _ := s.unsavedInCommit(true); len(unsaved) > 0 {
+		s.askCommit("commit.unsaved", flatte.AlertDialog{
+			Title:   unsavedTitle(unsaved, "committing"),
+			Message: "The commit has what is staged, without these changes.",
+			Buttons: []string{saveAndCommit, commitUnsaved, "Cancel"},
+		}, unsaved, func(s *State, _ bool) { s.commitTracked(nil, false, msg, push, fx) }, fx)
+		return
+	}
+	s.commitTracked(nil, false, msg, push, fx)
+}
+
+// The buttons of a commit's question about files with unsaved edits.
+const (
+	saveAndCommit = "Save and Commit"
+	commitUnsaved = "Commit Without Saving"
+)
+
+// askCommit asks before a commit; commit hears whether the files were saved
+// for it.
+func (s *State) askCommit(name string, alert flatte.AlertDialog, unsaved []*openFile, commit func(s *State, saved bool), fx flatte.Effects[State]) {
+	top := s.commit.work.Top
+	flatte.Alert(fx, name, alert, func(s *State, button int, err error) {
+		if err != nil || button < 0 || s.commit.work.Top != top || s.commit.busy != "" {
+			return
+		}
+		switch alert.Buttons[button] {
+		case "Cancel":
+		case saveAndCommit:
+			s.commit.busy = "Saving…"
+			s.commit.saving = &commitSaves{top: top, files: unsaved, run: func(s *State) { commit(s, true) }}
+			for _, f := range unsaved {
+				s.saveFile(f, fx)
+			}
+			s.continueCommit()
+		default:
+			commit(s, false)
+		}
+	})
+}
+
+// continueCommit goes on with the commit that waits for saves, once they
+// landed; one that failed gives it up.
+func (s *State) continueCommit() {
+	c := &s.commit
+	w := c.saving
+	if w == nil || slices.ContainsFunc(w.files, func(f *openFile) bool { return f.saveOut() }) {
+		return
+	}
+	c.saving, c.busy = nil, ""
+	if c.work.Top != w.top {
+		return
+	}
+	for _, f := range w.files {
+		if f.saveErr != nil && f.doc.Dirty() {
+			c.err = "Not committed. Could not save " + baseName(f.path) + ": " + f.saveErr.Error()
+			return
+		}
+	}
+	w.run(s)
+}
+
+// unsavedInCommit is the open files with unsaved edits that a commit takes,
+// with their paths in the repository: those staged, or else every tracked
+// one, as saving makes it a change.
+func (s *State) unsavedInCommit(staged bool) (files []*openFile, rels []string) {
+	w := s.commit.work
+	areas := map[string][]vcs.Area{}
+	for _, e := range w.Entries {
+		areas[e.Path] = append(areas[e.Path], e.Area)
+	}
+	for _, f := range s.dirtyFiles() {
+		rel, ok := within(realPath(w.Top), realPath(onDisk(s.rootAbs(), f.path)))
+		if !ok {
+			continue
+		}
+		in := areas[rel]
+		if staged && !slices.Contains(in, vcs.Staged) {
+			continue
+		}
+		if slices.Contains(in, vcs.Untracked) || slices.Contains(in, vcs.Conflicted) || s.ignored[f.path] || !f.ver.Known() || f.ver.Gone {
+			continue
+		}
+		files, rels = append(files, f), append(rels, rel)
+	}
+	return files, rels
+}
+
+// fileNames are the names of files, without their folders.
+func fileNames(files []*openFile) []string {
+	names := make([]string, len(files))
+	for i, f := range files {
+		names[i] = baseName(f.path)
+	}
+	return names
+}
+
+// commitAllPaths returns each changed tracked path once and the number of
+// untracked files that a Commit All confirmation will leave out.
+func commitAllPaths(entries []vcs.Entry) ([]string, int) {
+	seen := make(map[string]bool)
+	var paths []string
+	untracked := 0
+	for _, entry := range entries {
+		if entry.Area == vcs.Untracked {
+			untracked++
+			continue
+		}
+		if entry.Area == vcs.Conflicted || seen[entry.Path] {
+			continue
+		}
+		seen[entry.Path] = true
+		paths = append(paths, entry.Paths()...)
+	}
+	return paths, untracked
+}
+
+// commitTracked stages the requested tracked paths (when present) and
+// commits the resulting index with the message the user confirmed. saved:
+// some were saved just now, so which of them are changes is read again.
+func (s *State) commitTracked(paths []string, saved bool, msg string, push bool, fx flatte.Effects[State]) {
+	c := &s.commit
 	amend := c.amend.Checked
 	label := "Committing…"
 	if amend {
 		label = "Amending…"
 	}
 	subject, _, _ := strings.Cut(msg, "\n")
-	s.commitRun(label, func(ctx context.Context, top string) error { return vcs.Commit(ctx, top, msg, amend) },
+	s.commitRun(label, func(ctx context.Context, top string) error {
+		if saved {
+			work, err := vcs.Work(ctx, top)
+			if err != nil {
+				return err
+			}
+			changed, _ := commitAllPaths(work.Entries)
+			paths = slices.DeleteFunc(changed, func(p string) bool { return !slices.Contains(paths, p) })
+		}
+		if len(paths) > 0 {
+			if err := vcs.Stage(ctx, top, paths...); err != nil {
+				return err
+			}
+		}
+		return vcs.Commit(ctx, top, msg, amend)
+	},
 		func(s *State, fx flatte.Effects[State]) {
 			c := &s.commit
 			c.msg.SetValue("")
@@ -502,6 +680,10 @@ func (s *State) commitKey(k flatte.KeyEvent, fx flatte.Effects[State]) bool {
 	case flatte.KeyEnter:
 		s.openCommitRow(c.list.Cursor(), fx)
 	case flatte.KeyEscape:
+		if s.inWindow() { // as from every other tool
+			s.focusEditor()
+			return true
+		}
 		c.typing = true // back to the message
 	default:
 		if isRune(k, ' ') && !naming {
@@ -539,8 +721,15 @@ func (s *State) commitMessageKey(k flatte.KeyEvent, fx flatte.Effects[State]) bo
 }
 
 // typingArea is the text area that has the keyboard, by its node's ID: the
-// commit message or a merge's hand-written result; nil when none has.
+// open overlay's, the commit message or a merge's hand-written result; nil
+// when none has.
 func (s *State) typingArea() (string, *flatui.Textarea) {
+	if o := s.shownOverlay(); o != nil {
+		if o.area != nil {
+			return o.area(s)
+		}
+		return "", nil
+	}
 	if s.commitTyping() {
 		return idCommitMessage, &s.commit.msg
 	}

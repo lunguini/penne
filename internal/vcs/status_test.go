@@ -6,6 +6,8 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+
+	"github.com/lunguini/penne/internal/testgit"
 )
 
 func TestStatusesReadEachChangedFile(t *testing.T) {
@@ -58,4 +60,43 @@ func TestStateOfConflicts(t *testing.T) {
 	if stateOf('A', 'M') != FileAdded || stateOf(' ', 'M') != FileModified || stateOf('M', ' ') != FileModified || stateOf('?', '?') != FileUntracked {
 		t.Fatal("states")
 	}
+}
+
+// The working tree a folder is in is asked of git once, and again when that
+// is no longer so.
+func TestStatusesFollowTheWorkingTreeOfAFolder(t *testing.T) {
+	repo, _ := gitRepo(t)
+	trace := t.TempDir()
+	t.Setenv("GIT_TRACE2_EVENT", trace)
+	runs := func() int { es, _ := os.ReadDir(trace); return len(es) }
+	dir := filepath.Join(repo, "dir")
+	write(t, filepath.Join(dir, "a.txt"), "x\n")
+	real, _ := filepath.EvalSymlinks(repo)
+	look := func(what, want string, processes int) {
+		t.Helper()
+		before := runs()
+		top, files, err := Statuses(context.Background(), dir)
+		if err != nil && want != "" || top != want {
+			t.Fatalf("%s: top %q (%v), want %q", what, top, err, want)
+		}
+		if want != "" && files[filepath.Join(real, "dir", "a.txt")] != FileUntracked {
+			t.Fatalf("%s: %v", what, files)
+		}
+		if n := runs() - before; processes > 0 && n != processes {
+			t.Fatalf("%s: %d git processes, want %d", what, n, processes)
+		}
+	}
+	look("first", real, 2)
+	look("again", real, 1)
+
+	testgit.Run(t, dir, "init", "-q")
+	look("a repository made in it", filepath.Join(real, "dir"), 2)
+	if err := os.Rename(filepath.Join(dir, ".git"), filepath.Join(t.TempDir(), "was")); err != nil {
+		t.Fatal(err)
+	}
+	look("and gone", real, 2)
+	if err := os.Rename(filepath.Join(repo, ".git"), filepath.Join(t.TempDir(), "was")); err != nil {
+		t.Fatal(err)
+	}
+	look("no repository", "", 0)
 }

@@ -43,6 +43,7 @@ const (
 	logLineThickness  = 2                      // a line's, in points
 	logNodePoints     = 8                      // a commit's dot
 	logDetailsRows    = 12                     // the details' height under the list, on a side
+	logPanelRows      = 18                     // the bottom area's height with the log in it, until dragged
 	logDetailsColumns = 56                     // their width beside it, at the bottom
 	logAuthorPoints   = 120                    // the author column's, at most
 )
@@ -51,15 +52,24 @@ const (
 type gitLog struct {
 	open bool
 	// The filters: the text (a message, or a hash's start) and path
-	// fields, field naming the one with the keyboard ("" none); the
-	// branch, author and date dropdowns, with what each option stands for.
+	// fields, field naming the one with the keyboard ("" none; the tree's
+	// find field too); the branch, author and date dropdowns, with what
+	// each option stands for.
 	query, path            flatui.TextField
 	field                  string
 	branch, author, date   flatui.Select
 	branchRefs, authorList []string
 	authorsRead            bool
-	wait                   pause // typing in a field: read again after a pause
-	reload                 pause // the repository changing: read again once it pauses
+	// shown is the branches the log is of, as keys of the tree's rows
+	// (none: all of them); own leaves out the main branch's commits; both
+	// in logbranches.go, as is tree. renamed is a branch renamed here, from
+	// and to, until the branches are listed again.
+	shown   []string
+	own     bool
+	tree    logTree
+	renamed [2]string
+	wait    pause // typing in a field: read again after a pause
+	reload  pause // the repository changing: read again once it pauses
 	// The listing: what it was asked for, in which repository, as of when
 	// (relative dates are from then), streamed in by scope.
 	top     string
@@ -67,12 +77,15 @@ type gitLog struct {
 	now     time.Time
 	scope   *flatte.Scope
 	loading bool
-	err     error
-	limit   int  // commits listed at most (0: logPage)
-	more    bool // the history goes on past limit
-	commits []vcs.LogCommit
-	rows    []vcs.GraphRow
-	graph   vcs.Graph
+	// stale: the commits listed are the last reading's, shown until the
+	// first of this one's arrive; restart: those start from the top.
+	stale, restart bool
+	err            error
+	limit          int  // commits listed at most (0: logPage)
+	more           bool // the history goes on past limit
+	commits        []vcs.LogCommit
+	rows           []vcs.GraphRow
+	graph          vcs.Graph
 	// seen are the commits listed so far; skewed, one came before a child
 	// of its (git's own order follows dates): once all are in, the list
 	// and graph are put in order (orderLog).
@@ -125,8 +138,9 @@ func toggleGitLog(s *State, fx flatte.Effects[State]) {
 func (s *State) openGitLog(fx flatte.Effects[State]) {
 	s.gitLog.open = true
 	s.focus.Select(int(PaneGitLog))
-	if s.gitLog.branch.Options() == nil {
-		s.syncLogBranches()
+	s.normalizeShown()
+	s.syncLogBranches()
+	if s.gitLog.date.Options() == nil {
 		s.gitLog.date.SetOptions(logDateLabels())
 		s.syncLogAuthors()
 	}
@@ -164,30 +178,39 @@ func logDateLabels() []string {
 	return labels
 }
 
-// syncLogBranches makes the branch dropdown's options the repository's
-// branches, keeping the one chosen: all of them, the current one, then
-// each local and remote branch.
+// syncLogBranches makes the branch dropdown (a narrow pane's tree) say what
+// the log shows: every branch, the current one, then each local and remote
+// branch, and what the tree chose when it is none of those.
 func (s *State) syncLogBranches() {
 	l := &s.gitLog
-	was := ""
-	if i := l.branch.Selected(); i >= 0 && i < len(l.branchRefs) {
-		was = l.branchRefs[i]
+	labels, refs := []string{"All branches"}, []string{""}
+	if s.branches.info.Top != "" {
+		labels, refs = append(labels, s.headTitle()+" (current)"), append(refs, refHead)
 	}
-	labels, refs := []string{"All branches", "Current branch"}, []string{"", "HEAD"}
 	for _, b := range s.branches.info.Local {
-		labels, refs = append(labels, b.Name), append(refs, "refs/heads/"+b.Name)
+		if !b.Current {
+			labels, refs = append(labels, b.Name), append(refs, refsLocal+b.Name)
+		}
 	}
 	for _, b := range s.branches.info.Remote {
-		labels, refs = append(labels, b.Name), append(refs, "refs/remotes/"+b.Name)
+		labels, refs = append(labels, b.Name), append(refs, refsRemote+b.Name)
 	}
-	if slices.Equal(refs, l.branchRefs) && slices.Equal(labels, l.branch.Options()) {
-		return // an open dropdown keeps its highlight
+	at := 0
+	if len(l.shown) == 1 {
+		at = slices.Index(refs, l.shown[0])
 	}
-	at := max(slices.Index(refs, was), 0)
-	l.branchRefs = refs
-	l.branch.SetOptions(labels)
-	l.branch.SetSearchable(true)
-	l.branch.Select(at)
+	if at < 0 || len(l.shown) > 1 {
+		at = len(refs)
+		labels, refs = append(labels, s.scopeName()), append(refs, keySep)
+	}
+	if !slices.Equal(refs, l.branchRefs) || !slices.Equal(labels, l.branch.Options()) { // else an open dropdown keeps its highlight
+		l.branchRefs = refs
+		l.branch.SetOptions(labels)
+		l.branch.SetSearchable(true)
+	}
+	if !l.branch.IsOpen() || l.branch.Selected() >= len(refs) {
+		l.branch.Select(at)
+	}
 }
 
 // syncLogAuthors does the same for the authors: anyone, then each
@@ -225,8 +248,9 @@ func (s *State) readLogAuthors(fx flatte.Effects[State]) {
 func (s *State) logFilter() vcs.LogFilter {
 	l := &s.gitLog
 	f := vcs.LogFilter{Text: strings.TrimSpace(l.query.Value), Path: strings.Trim(strings.TrimSpace(l.path.Value), "/")}
-	if i := l.branch.Selected(); i >= 0 && i < len(l.branchRefs) {
-		f.Branch = l.branchRefs[i]
+	f.Refs = s.shownRefs()
+	if l.own {
+		f.Without = s.trunkBesides(f.Refs)
 	}
 	if i := l.author.Selected(); i > 0 && i <= len(l.authorList) {
 		f.Author = l.authorList[i-1]
@@ -248,19 +272,25 @@ func (s *State) readGitLog(fx flatte.Effects[State]) {
 	}
 	l.wait.stop()
 	l.reload.stop()
-	if c, ok := s.selectedCommit(); ok && l.keep == "" { // else a reading cut short had yet to list it
+	if l.restart {
+		l.keep, l.scroll = "", glide{}
+	} else if c, ok := s.selectedCommit(); ok && l.keep == "" { // else a reading cut short had yet to list it
 		l.keep = c.Hash
+	}
+	if l.top != s.project() { // another repository's commits are not shown meanwhile
+		l.commits, l.rows = nil, nil
+		l.list.SetCount(0)
 	}
 	f := s.logFilter()
 	dir := s.project()
 	lines := f.Lines()
 	l.top, l.asked, l.now = dir, f, s.deps.now()
 	f.Max = l.listed() + 1 // one past: whether the history goes on
-	l.loading, l.err, l.more, l.commits, l.rows, l.graph = true, nil, false, nil, nil, vcs.Graph{}
-	l.list.SetCount(0)
+	l.loading, l.err, l.more, l.graph, l.stale = true, nil, false, vcs.Graph{}, true
 	l.seen, l.skewed, l.ordering = map[string]bool{}, false, false
 	if s.noFolder {
-		l.loading, l.keep = false, ""
+		l.loading, l.stale, l.keep, l.commits, l.rows = false, false, "", nil, nil
+		l.list.SetCount(0)
 		return
 	}
 	scope := flatte.NewScope(fx, "log")
@@ -279,6 +309,13 @@ func (s *State) readGitLog(fx flatte.Effects[State]) {
 // filter git keeps no parents for) each commit is a dot of its own.
 func (s *State) logArrived(b vcs.LogBatch, lines bool, fx flatte.Effects[State]) {
 	l := &s.gitLog
+	if l.stale {
+		if c, ok := s.selectedCommit(); ok && l.keep == "" && !l.restart {
+			l.keep = c.Hash // picked in the last reading's rows meanwhile
+		}
+		l.stale, l.restart, l.commits, l.rows = false, false, nil, nil
+		l.list.SetCount(0)
+	}
 	selected := -1
 	for _, c := range b.Commits {
 		if len(l.commits) >= l.listed() {
@@ -376,10 +413,9 @@ func (s *State) reloadGitLog(fx flatte.Effects[State]) {
 	}
 }
 
-// readOpenGitLog reads the open log again now, its branches too.
+// readOpenGitLog reads the open log again now.
 func (s *State) readOpenGitLog(fx flatte.Effects[State]) {
 	if s.gitLog.open {
-		s.syncLogBranches()
 		s.readGitLog(fx)
 	}
 }
@@ -439,6 +475,7 @@ func (s *State) readLogDetail(fx flatte.Effects[State]) {
 				return
 			}
 			s.gitLog.detail = logDetail{hash: c.Hash, err: err, message: d.message, files: d.files}
+			s.setRenames(commitRev(c.Hash), s.rowRenames(commitRev(c.Hash), d.files), fx)
 		})
 }
 
@@ -469,12 +506,15 @@ func (s *State) openLogFile(i int, fx flatte.Effects[State]) {
 // logKey handles a key while the log has the keyboard: a filter's field
 // types (Enter or ↓ to the list, Escape out of it); the list moves with
 // the arrows and pages, Enter opens the commit's first file, ⌘F or /
-// goes to the text filter, ⌥⇧⌘C copies the hash. Other keys go on to the
-// commands.
+// goes to the text filter, ⌥⇧⌘C copies the hash, ← goes to the branches.
+// Other keys go on to the commands.
 func (s *State) logKey(k flatte.KeyEvent, fx flatte.Effects[State]) bool {
 	l := &s.gitLog
 	if s.dropdownEvent(k, fx) {
 		return true
+	}
+	if l.field == idLogFind {
+		return s.logFindKey(k, fx)
 	}
 	if l.field != "" {
 		switch {
@@ -490,13 +530,17 @@ func (s *State) logKey(k flatte.KeyEvent, fx flatte.Effects[State]) bool {
 		}
 		return true
 	}
+	if l.tree.keys && l.tree.shown {
+		return s.logTreeKey(k, fx)
+	}
 	naming := l.naming.takes(k, '/', s.deps.now())
 	switch {
 	case k.Key == flatte.KeyEnter && k.Mod == 0:
 		s.openLogFile(0, fx)
+	case k.Key == flatte.KeyLeft && k.Mod == 0 && l.tree.shown:
+		s.focusLogTree()
 	case k.Key == flatte.KeyEscape:
-		s.focus.Select(int(PaneEditor))
-		s.leaveHidden()
+		s.focusEditor()
 	case isRune(k, '/') && !naming || primary(k) && k.Rune == 'f' && !k.Mod.Contains(flatte.ModShift):
 		l.field = idLogQuery
 	case primary(k) && k.Mod.Contains(flatte.ModAlt) && k.Mod.Contains(flatte.ModShift) && (k.Rune == 'c' || k.Rune == 'C'):
@@ -523,8 +567,14 @@ func (s *State) logClick(m flatte.MouseEvent, fx flatte.Effects[State]) bool {
 	if !s.gitLog.open || m.Action != flatte.MousePress || m.Button != flatte.MouseLeft && m.Button != flatte.MouseRight {
 		return false
 	}
+	if s.logTreeClick(m, fx) {
+		return true
+	}
 	l := &s.gitLog
 	t := m.Target
+	if t == idLogView || t == idLogContent || t == idLogDetails || t == idLogDetailsBody || strings.HasPrefix(t, logRowPrefix) || strings.HasPrefix(t, logFilePrefix) {
+		l.tree.keys = false
+	}
 	switch {
 	case t == idLogQuery || t == idLogPath:
 		s.focus.Select(int(PaneGitLog))
@@ -533,6 +583,7 @@ func (s *State) logClick(m flatte.MouseEvent, fx flatte.Effects[State]) bool {
 	case t == idLogRefresh:
 		s.focus.Select(int(PaneGitLog))
 		if m.Button == flatte.MouseLeft {
+			s.loadBranches(fx)
 			s.readOpenGitLog(fx)
 		}
 	case t == idLogMore:
@@ -569,6 +620,7 @@ func (s *State) logClick(m flatte.MouseEvent, fx flatte.Effects[State]) bool {
 // logWheel scrolls the list or the details under the wheel.
 func (s *State) logWheel(m flatte.MouseEvent) bool {
 	return s.gitLog.open && (s.glideList(&s.gitLog.scroll, m, idLogView, idLogContent, logRowPrefix) ||
+		s.glideList(&s.gitLog.tree.scroll, m, idLogTreeView, idLogTreeContent, logRefPrefix) ||
 		s.glideList(&s.gitLog.detail.scroll, m, idLogDetails, idLogDetailsBody, logFilePrefix))
 }
 
@@ -582,6 +634,10 @@ func (s *State) logField(id string) *flatui.TextField {
 		return &s.gitLog.query
 	case idLogPath:
 		return &s.gitLog.path
+	case idLogFind:
+		if s.gitLog.tree.shown {
+			return &s.gitLog.tree.find
+		}
 	}
 	return nil
 }

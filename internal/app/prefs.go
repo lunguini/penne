@@ -80,8 +80,9 @@ func (s *State) tabsChanged() {
 // tabStops is the tab stops the settings give every document.
 func (s *State) tabStops() editor.Tabs { return editor.Tabs(s.settings.cfg.Editor.Tabs()) }
 
-// lineNumbersGutter is the gutter's width without line numbers: a margin.
-const lineNumbersGutter = 2
+// lineNumbersGutter is the gutter's width without line numbers: a margin
+// for its marks.
+const lineNumbersGutter = 3
 
 // gutterCols is the code view's gutter width for a file of n lines.
 func (s *State) gutterCols(n int) int {
@@ -92,10 +93,15 @@ func (s *State) gutterCols(n int) int {
 }
 
 // gutterText is line i's gutter, cols wide: its number, or the margin. A
-// mark (a diagnostic's) takes the cell before the last; fold, when not 0,
-// is a fold's chevron in chevronCol's cell, which with line numbers is the
-// mark's own: the mark then steps one cell left, beside it.
-func (s *State) gutterText(st lipgloss.Style, cols, i int, mark string, markStyle lipgloss.Style, fold rune, bookmark string, bookmarkStyle lipgloss.Style) string {
+// mark (a diagnostic's) takes the cell before the last two; fold, when not
+// 0, is a fold's chevron in chevronCol's cell, beside it. change is the
+// change marker (rendered, "" for none) in the last cell, beside the code.
+// Without line numbers the cells are the bookmark's or the chevron's, the
+// mark's (or the chevron's beside a bookmark) and the change's.
+func (s *State) gutterText(st lipgloss.Style, cols, i int, mark string, markStyle lipgloss.Style, fold rune, bookmark string, bookmarkStyle lipgloss.Style, change string) string {
+	if change == "" {
+		change = " "
+	}
 	chevron := ""
 	if fold != 0 {
 		chevron = st.Render(string(fold))
@@ -103,21 +109,21 @@ func (s *State) gutterText(st lipgloss.Style, cols, i int, mark string, markStyl
 	if s.settings.cfg.Editor.HideLineNumbers {
 		if bookmark != "" {
 			bookmark = bookmarkStyle.Render(bookmark)
-			if mark != "" {
-				return bookmark + markStyle.Render(mark)
+			switch {
+			case mark != "":
+				return bookmark + markStyle.Render(mark) + change
+			case chevron != "":
+				return bookmark + chevron + change
 			}
-			if chevron == "" {
-				return bookmark + " "
-			}
-			return bookmark + chevron
+			return bookmark + " " + change
 		}
 		switch {
 		case fold != 0:
-			return chevron + " "
+			return chevron + " " + change
 		case mark != "":
-			return " " + markStyle.Render(mark)
+			return " " + markStyle.Render(mark) + change
 		}
-		return strings.Repeat(" ", cols)
+		return strings.Repeat(" ", cols-1) + change
 	}
 	prefix := st.Render(" ")
 	if bookmark != "" {
@@ -125,21 +131,21 @@ func (s *State) gutterText(st lipgloss.Style, cols, i int, mark string, markStyl
 	}
 	switch {
 	case mark != "" && fold != 0:
-		return prefix + st.Render(fmt.Sprintf("%*d", cols-4, i+1)) + markStyle.Render(mark) + chevron + st.Render(" ")
+		return prefix + st.Render(fmt.Sprintf("%*d", cols-4, i+1)) + markStyle.Render(mark) + chevron + change
 	case mark != "":
-		return prefix + st.Render(fmt.Sprintf("%*d ", cols-4, i+1)) + markStyle.Render(mark) + " "
+		return prefix + st.Render(fmt.Sprintf("%*d ", cols-4, i+1)) + markStyle.Render(mark) + change
 	case fold != 0:
-		return prefix + st.Render(fmt.Sprintf("%*d ", cols-4, i+1)) + chevron + st.Render(" ")
+		return prefix + st.Render(fmt.Sprintf("%*d ", cols-4, i+1)) + chevron + change
 	}
-	return prefix + st.Render(fmt.Sprintf("%*d   ", cols-4, i+1))
+	return prefix + st.Render(fmt.Sprintf("%*d  ", cols-4, i+1)) + change
 }
 
 // tidyForSave trims f's line ends and gives it a final line break, as
 // set, before it is saved. A save while typing (auto-save after a delay)
 // leaves it be: a space just typed would go.
-func (s *State) tidyForSave(f *openFile, typing bool, fx flatte.Effects[State]) {
+func (s *State) tidyForSave(f *openFile, kind saveKind, fx flatte.Effects[State]) {
 	e := s.settings.cfg.Editor
-	if typing || !e.TrimTrailingWhitespace && !e.FinalNewline {
+	if kind == saveTyping || !e.TrimTrailingWhitespace && !e.FinalNewline {
 		return
 	}
 	if ed, ok := f.doc.TidyForSave(e.TrimTrailingWhitespace, e.FinalNewline); ok {
@@ -161,7 +167,7 @@ func (s *State) noteEditForAutoSave(fx flatte.Effects[State]) {
 	}
 	s.autoSaving.wait.start(fx, "autosave.delay", autoSaveDelay, "", func(s *State) {
 		for _, f := range s.dirtyFiles() {
-			s.saveFileAs(f, true, fx)
+			s.saveFileAs(f, saveTyping, fx)
 		}
 	})
 }
@@ -178,7 +184,7 @@ func (s *State) autoSaveLeft(left *openFile, wasEditor bool, fx flatte.Effects[S
 	}
 	if left != s.currentFile().openFile || wasEditor && s.focused() != PaneEditor {
 		if s.files[left.path] == left && left.ready() && left.doc.Dirty() {
-			s.saveFile(left, fx)
+			s.saveFileAs(left, saveLeft, fx)
 		}
 	}
 }
@@ -189,6 +195,9 @@ func (s *State) autoSaveLeft(left *openFile, wasEditor bool, fx flatte.Effects[S
 func (s *State) windowFocus(e flatte.FocusEvent, fx flatte.Effects[State]) {
 	s.dropdownEvent(e, fx) // an open list closes, as a native one does
 	s.settings.choice.Handle(setPrefix+s.settings.control, e)
+	if s.shell == nil { // else it says which window is in front (Shell.pace)
+		s.setBehind(!e.Focused, fx)
+	}
 	if e.Focused {
 		s.refreshFileIndex(fx) // what changed meanwhile in folders the watch does not see
 	}
@@ -196,7 +205,7 @@ func (s *State) windowFocus(e flatte.FocusEvent, fx flatte.Effects[State]) {
 		return
 	}
 	for _, f := range s.dirtyFiles() {
-		s.saveFile(f, fx)
+		s.saveFileAs(f, saveLeft, fx)
 	}
 }
 

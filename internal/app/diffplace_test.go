@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -25,10 +26,10 @@ var (
 func placesRoot(t *testing.T) string {
 	t.Helper()
 	edits := map[int]string{}
-	for i := 20; i <= 380; i += 40 {
+	for i := 20; i <= 780; i += 40 {
 		edits[i] = "changed"
 	}
-	same, changed := numbered(400, nil), numbered(400, edits)
+	same, changed := numbered(800, nil), numbered(800, edits)
 	return gitWorkspace(t, map[string]string{"a.txt": same, "b.txt": same, "c.txt": same}, map[string]string{"a.txt": changed, "b.txt": changed})
 }
 
@@ -61,6 +62,19 @@ func placesDoing(t *testing.T, root string) (*flatest.Driver[State], func(func(*
 		run = fn
 		d.Send(flatte.LeaveEvent{})
 		d.Settle()
+	}
+}
+
+// stepOutOfView steps through the diff's changes until one was not in view,
+// so that the diff scrolled to it.
+func stepOutOfView(t *testing.T, d *flatest.Driver[State]) {
+	t.Helper()
+	dv := d.State().shownDiff()
+	for at := dv.pos; dv.pos == at; {
+		d.Send(nextChange)
+		if d.State().notice != "" {
+			t.Fatalf("no change out of view: %q", d.State().notice)
+		}
 	}
 }
 
@@ -108,9 +122,9 @@ func TestBackAndForwardGoThroughDiffs(t *testing.T) {
 				d.Send(showChangesKey)
 				d.Settle()
 				first := s.caretPlace()
-				d.Send(nextChange)
+				stepOutOfView(t, d)
 				second := s.caretPlace()
-				d.Send(nextChange)
+				stepOutOfView(t, d)
 				atB := s.caretPlace()
 				openAll(t, d, "c.txt")
 				if closed {
@@ -165,6 +179,10 @@ func TestWhatCountsAsANavigationInADiff(t *testing.T) {
 	d.Send(flatte.LeaveEvent{})
 	start, n := s.caretPlace(), len(s.navigationBack)
 	d.Send(nextChange)
+	if s.caretPlace() != start || len(s.navigationBack) != n {
+		t.Fatalf("a step to a change in view: at %+v, history %+v", s.caretPlace(), s.navigationBack)
+	}
+	stepOutOfView(t, d)
 	if s.caretPlace() == start || len(s.navigationBack) != n+1 || s.navigationBack[n] != start {
 		t.Fatalf("Next Change: at %+v, history %+v", s.caretPlace(), s.navigationBack)
 	}
@@ -510,13 +528,14 @@ func TestRecentLocationsListsDiffs(t *testing.T) {
 	d := placesDriver(t, placesRoot(t))
 	s := d.State()
 	openForDiff(t, d, "a.txt")
-	d.Send(nextChange)
+	stepOutOfView(t, d)
 	at := s.caretPlace()
+	line := strconv.Itoa(at.line)
 	openAll(t, d, "c.txt")
 	d.Send(flatte.MenuEvent{ID: mRecentLocations})
 	d.Settle()
 	frame := frameText(d.Frame())
-	if s.navigation == nil || len(s.navigation.targets) != 4 || !strings.Contains(frame, "a.txt:57 (changes)") || !strings.Contains(frame, "line 57") {
+	if s.navigation == nil || len(s.navigation.targets) != 4 || !strings.Contains(frame, "a.txt:"+line+" (changes)") || !strings.Contains(frame, "line "+line) {
 		t.Fatalf("recent locations %+v\n%s", s.navigation, frame)
 	}
 	d.Send(key(flatte.KeyDown))

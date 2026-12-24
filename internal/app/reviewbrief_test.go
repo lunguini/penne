@@ -247,10 +247,11 @@ func TestReviewBriefSaysOnlyWhatIsKnown(t *testing.T) {
 			}
 		})
 	}
-	// A session that said nothing, and the workspace's own list, have none.
+	// A session that said nothing has none but whose the changes are, and
+	// the workspace's own list has none at all.
 	d, _ := briefed(t, 150, edits)
-	if s := d.State(); s.briefNode(s.paneView(s.pane), s.shownChanges(), false) != nil {
-		t.Fatalf("a brief of nothing:\n%s", frameText(d.Frame()))
+	if text := strings.TrimSpace(pageText(d)); !strings.HasPrefix(text, unsureStart) {
+		t.Fatalf("a brief of nothing:\n%s", text)
 	}
 	d, _ = briefed(t, 150, briefEvents)
 	d.Send(changedFilesKey)

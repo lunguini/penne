@@ -173,26 +173,24 @@ func (s *State) inlayPill(p *theme.Palette) lipgloss.Style {
 // text.
 const inlayFill = 0.07
 
-// edit follows an edit: hints on lines after it move with them; a line it
-// changed in place keeps the hints before and after the change, shifted
-// by what it inserted (a hint at the change goes after it, as the caret
-// shows before it); hints on lines it replaced go until the next answer.
-func (h *inlayHints) edit(e editor.Edit, text buffer.Text) {
-	if e.Lines == 0 || len(h.lines) == 0 {
+// edit follows a change: hints on lines it left move with them; a line it
+// rewrote keeps the hints before and after what differs in it, shifted by
+// what it inserted (a hint at the change goes after it, as the caret shows
+// before it); hints on lines that are gone go.
+func (h *inlayHints) edit(hs editor.Hunks, text buffer.Text) {
+	if len(hs) == 0 || len(h.lines) == 0 {
 		return
 	}
-	inPlace := e.Lines == e.To-e.From+1
 	lines := make(map[int]inlayLine, len(h.lines))
 	for i, l := range h.lines {
-		if at, ok := e.Moved(i); ok {
+		at, fate := hs.At(i)
+		switch fate {
+		case editor.Kept:
 			lines[at] = l
-			continue
-		}
-		if !inPlace || i >= text.Lines() {
-			continue
-		}
-		if moved, ok := shiftHints(l, text.Line(i)); ok {
-			lines[i] = moved
+		case editor.Rewritten:
+			if moved, ok := shiftHints(l, text.Line(at)); ok {
+				lines[at] = moved
+			}
 		}
 	}
 	h.lines = lines

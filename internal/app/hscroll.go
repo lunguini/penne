@@ -57,6 +57,16 @@ func (v paneView) widestShown() int {
 	return w
 }
 
+// fitAcross scrolls back a view that is past the end of every line in it,
+// its text having changed: as far as shows the end of the longest.
+func (v paneView) fitAcross() {
+	if cols := v.textCols(); cols > 0 && v.pane.left > 0 && !v.softWrap() {
+		if widest := v.widestShown(); v.pane.left >= widest {
+			v.pane.left = max(widest-cols, 0)
+		}
+	}
+}
+
 // followColumn scrolls the code view sideways to show the caret.
 func (s *State) followColumn() {
 	f, cols := s.currentFile(), s.textCols()
@@ -98,7 +108,7 @@ func (s *State) diffExtent(dv *diffView, w, h int) (cols, widest int) {
 	rows := s.diffRowsAt(dv, side)
 	top := min(max(int(dv.pos), 0), len(rows))
 	for _, r := range rows[top:min(top+max(h, 1)+1, len(rows))] {
-		if r.Kind == diff.Note || r.Kind == diff.Fold || r.Kind == diff.FormattingFold {
+		if r.Kind == diff.Note || r.Kind == diff.Remark || r.Kind == diff.Fold || r.Kind == diff.FormattingFold {
 			continue
 		}
 		if side || r.Kind != diff.Added {

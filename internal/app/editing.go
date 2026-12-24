@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"errors"
+	"io/fs"
 	"math"
 	"slices"
 	"strconv"
@@ -24,10 +25,12 @@ import (
 // in two windows is one text, one undo history, one save state (shareddocs.go).
 type openFile struct {
 	*fileDoc
-	move   *pathOp    // the barrier between its saves and a rename or delete
-	path   string     // "" for the empty placeholder (nothing open)
-	origin vcs.Origin // set for a file that is not the workspace's own
-	asked  place      // the position it was last opened at
+	move   *pathOp     // the barrier between its saves and a rename or delete
+	path   string      // "" for the empty placeholder (nothing open)
+	origin vcs.Origin  // set for a file that is not the workspace's own
+	asked  place       // the position it was last opened at
+	marks  changeMarks // its changes since HEAD, marked in the gutter (changemarks.go)
+	hits   servedHunks // the text the search results in it follow (textfollow.go)
 
 	// closeAfterSave: "Save" was chosen when closing its tab in the pane
 	// of this view ID (0: none); the tab closes once the save lands, if
@@ -54,13 +57,18 @@ type fileDoc struct {
 
 	saving     bool
 	formatting bool // being formatted for a save (formatsave.go)
+	roAsking   bool // the question of a save of a read-only file is up (readonly.go)
 	saveErr    error
+	saveNext   saveNext
+	roRefused  bool // its question whether to save it though read-only was cancelled: an auto-save does not ask again (readonly.go)
 
 	// The language server's view of the file (lsp.go): the version it was
 	// last told and what it said about the text: diagnostics and semantic
 	// tokens, which move with edits.
 	lspVersion    int32          // 0: the server does not have it open
 	lspDocVersion uint64         // the doc version that was
+	lspDisk       *buffer.Text   // or the disk's text it was given in the doc's place (serverText)
+	outdated      bool           // stale, as holdStale last saw it
 	diagnostics   diagnostics    // for lspVersion's text
 	tokens        semanticTokens // as the server answered for the visible lines
 	inlays        inlayHints     // the server's inlay hints for the lines it was asked about (inlay.go)
@@ -119,7 +127,7 @@ func loadFile(ctx context.Context, root, path, lang string) (loaded, error) {
 	if err != nil {
 		return loaded{}, err
 	}
-	l := loaded{file: f, text: buffer.NewFile(f.Lines, f.CRLF, f.FinalNewline, f.AlternateEndings), lang: lang, origin: originIn(ctx, root, path)}
+	l := loaded{file: f, text: textOf(f), lang: lang, origin: originIn(ctx, root, path)}
 	if l.large = largeText(l.text); !l.large {
 		l.colors = colorsFor(path, l.text, lang)
 	}
@@ -181,12 +189,17 @@ func (s *State) loadFile(path string, fx flatte.Effects[State]) {
 					return // a rename or delete is taking this path elsewhere
 				}
 			}
+			if errors.Is(err, fs.ErrNotExist) && s.command.fresh[path] {
+				l, err = freshFile(lang), nil
+				delete(s.command.fresh, path)
+			}
 			f := l.openFile(path, err, s.tabStops())
 			if now := s.files[path]; now != nil && now.ready() && now.doc.Dirty() {
 				f, err = now, nil // restored meanwhile, unsaved edits and all
 			} else if err != nil {
 				s.fileFailed(path) // retry on the next open
 				delete(s.jumps, path)
+				s.settleWaits(fx)
 			}
 			restoredView := false
 			if err == nil {
@@ -226,6 +239,7 @@ func (s *State) fileLoaded(f *openFile, fx flatte.Effects[State]) bool {
 	}
 	s.seedProblems(f)
 	s.ensureViewsForFile(f)
+	s.joinChanges(f)
 	s.keepText(f.path, f.doc.Text(), f.newFinal, keptOpened, fx) // as read: the version an outside change is compared with
 	s.applyKept(f)
 	restored := s.restoreView(f)
@@ -307,6 +321,11 @@ func (s *State) editorKey(k flatte.KeyEvent, fx flatte.Effects[State]) bool {
 		s.home(extend)
 	case k.Key == flatte.KeyRight && primary(k) && !wordMod(k):
 		s.end(extend)
+	case k.Key == flatte.KeyBackspace && k.Mod == flatte.ModSuper|flatte.ModShift:
+		// IntelliJ's last edit location, which Penne has not: it must not
+		// delete to the line's start, as ⌘⌫ does.
+	case s.settings.cfg.Keymap.Preset == "intellij" && k.Key == flatte.KeyCharacter && k.Mod&^flatte.ModShift == flatte.ModAlt && (k.Rune == ' ' || k.Rune == '\u00a0'):
+		// Its quick definition: no space, breaking or not.
 	case k.Key == flatte.KeyBackspace && k.Mod.Contains(flatte.ModSuper):
 		if e, ok := d.DeleteToLineStart(); ok {
 			s.afterEdit(e, fx)
@@ -350,7 +369,7 @@ func (s *State) editorKey(k flatte.KeyEvent, fx flatte.Effects[State]) bool {
 			s.afterEdit(e, fx)
 		}
 	case k.Key == flatte.KeyCharacter && !primary(k):
-		if s.snippet == nil {
+		if s.snippet == nil || !hasSelection(d) { // a closer after a stop is typed over, as anywhere
 			if edit, wrapped := wrapSelectedPair(d, k.Rune, s.pairsFor(f.lang)); wrapped {
 				s.afterEdit(edit, fx)
 			} else {
@@ -368,51 +387,15 @@ func (s *State) editorKey(k flatte.KeyEvent, fx flatte.Effects[State]) bool {
 	return true
 }
 
-// afterEdit keeps highlight spans aligned with the edited lines (the
-// edited lines lose their color until the new highlight lands) and asks for
-// a fresh highlight off the loop.
-func (s *State) afterEdit(e editor.Edit, fx flatte.Effects[State]) {
-	s.afterFileEdit(s.currentFile().openFile, e, fx)
-}
-
-func (s *State) afterFileEdit(f *openFile, e editor.Edit, fx flatte.Effects[State]) {
-	if e.Lines == 0 { // nothing changed
-		return
-	}
-	if s.showsFile(f) {
-		s.find.noteEdit(e)
-	}
-	if f.colors != nil {
-		f.colors.Edit(f.doc.Text(), e.From, e.To+1, e.From+e.Lines)
-	}
-	f.tokens.edit(e)      // what the server said moves with the lines
-	f.diagnostics.edit(e) // and stays on the edited lines until it says anew
-	f.inlays.edit(e, f.doc.Text())
-	f.blame.edit(e, f.doc.Text())
-	s.shiftNavigation(f.path, e)
-	s.shiftBookmarks(f.path, e)
-	f.editedStructure(e)
-	spliceLive(f, e)
-	f.saveErr = nil
-	s.keepTab(f.path) // an edited preview stays
-	s.colorize(f, fx)
-	s.noteEditForAutoSave(fx)
-}
-
-// editHistory finds the edit made by undo or redo by comparing the two versions.
+// editHistory is Undo and Redo in the current file. A step that is one of
+// a change across files is taken in all of them, after asking.
 func (s *State) editHistory(redo bool, fx flatte.Effects[State]) {
-	d := s.currentFile().doc
-	before := d.Text()
-	step := d.Undo
-	if redo {
-		step = d.Redo
-	}
-	if !step() {
+	if s.stepWholeChange(redo, fx) {
 		return
 	}
-	if e, ok := editor.EditBetween(before, d.Text()); ok {
-		s.afterEdit(e, fx)
-	}
+	f := s.currentFile().openFile
+	s.stepHistory(f, redo, fx)
+	s.joinChanges(f)
 	s.ensureVisible()
 }
 
@@ -456,99 +439,12 @@ func (s *State) colorizeAt(f *openFile, near int, fx flatte.Effects[State]) {
 		})
 }
 
-// save writes the current file.
-func (s *State) save(fx flatte.Effects[State]) { s.saveFile(s.currentFile().openFile, fx) }
-
-// saveFile writes f off the loop. The saved version is the one at the time
-// of the save, so edits made meanwhile stay unsaved.
-func (s *State) saveFile(f *openFile, fx flatte.Effects[State]) { s.saveFileAs(f, false, fx) }
-
-// saveFileAs is saveFile; typing is an auto-save while typing, which
-// leaves the text untidied.
-func (s *State) saveFileAs(f *openFile, typing bool, fx flatte.Effects[State]) {
-	if !f.ready() || f.saving || f.formatting {
-		return
-	}
-	if !typing && s.formatsOnSave(f) {
-		s.formatThenSave(f, fx) // writeFile follows
-		return
-	}
-	s.writeFile(f, typing, fx)
-}
-
-// writeFile is the save itself, after any formatting.
-func (s *State) writeFile(f *openFile, typing bool, fx flatte.Effects[State]) {
-	if !f.ready() || f.saving {
-		return
-	}
-	pathOp := s.pathOpFor(f)
-	if pathOp.moving.Load() {
-		s.notice = "File operation in progress"
-		f.saveErr = errPathMoved
-		s.continueSaves(fx)
-		return
-	}
-	generation := pathOp.generation.Load()
-	s.tidyForSave(f, typing, fx)
-	f.saving, f.saveErr = true, nil
-	f.doc.Checkpoint()
-	path, version, root := f.path, f.doc.Version(), s.root
-	text, newFinal, was, target := f.doc.Text(), f.newFinal, f.ver, f.target
-	savePath, store := s.deps.savePath, s.localStore()
-	flatte.Go(fx, "file.save",
-		func(context.Context) (workspace.Saved, error) {
-			content := fileContent(text, newFinal)
-			saved, err := withFileSystemLock(func() (workspace.Saved, error) {
-				if pathOp.moving.Load() || pathOp.generation.Load() != generation {
-					return workspace.Saved{}, errPathMoved
-				}
-				return savePath(onDisk(root, path), content, was, target)
-			})
-			if err == nil && store != nil {
-				_, _ = store.Record(path, []byte(content), keptSaved)
-			}
-			return saved, err
-		},
-		func(s *State, saved workspace.Saved, err error) {
-			if s.root != root {
-				return
-			}
-			if s.files[f.path] != f { // closed since
-				s.continueSaves(fx)
-				return
-			}
-			f.saving, f.saveErr = false, err
-			switch {
-			case err == nil:
-				f.doc.MarkSaved(version)
-				f.ver, f.disk = saved.Version, nil
-				s.languageSaved(f)
-				s.problemsSaved(f, fx)
-				s.reblameFile(f, fx)                        // its blame is asked again, now that git can name its lines
-				s.loadGitStatus(fx)                         // its color in the tree, now rather than at the next look
-				s.settingsFileSaved(onDisk(root, path), fx) // the settings file applies at once
-				if f.path == path {                         // else renamed since, its target too
-					f.target = saved.Target
-				}
-			case errors.Is(err, workspace.ErrChangedOnDisk), errors.Is(err, workspace.ErrMoved):
-				f.disk = &diskChange{ver: saved.Version, blocked: true, moved: errors.Is(err, workspace.ErrMoved)}
-				if f.closeAfterSave != 0 && s.tabIndex(f.path) >= 0 {
-					s.open(f.path, fx) // where it is asked
-				}
-			}
-			s.continueSaves(fx)
-		})
-}
-
-func (s *State) continueSaves(fx flatte.Effects[State]) {
-	s.closeSavedTabs(fx)
-	s.continueAfterSave(fx)
-	s.continueBranchAfterSave(fx)
-}
-
 // ensureVisible scrolls so the cursor's line is on screen, unfolding the
 // text it lands in.
 func (s *State) ensureVisible() {
+	if s.pane >= 0 && s.pane < len(s.panes) && s.panes[s.pane].terminal() != nil {
+		return
+	}
 	f := s.currentFile()
 	if !f.ready() {
 		return
@@ -820,8 +716,11 @@ func (s *State) mouseEditorArea(m flatte.MouseEvent, fx flatte.Effects[State]) b
 			px, py := m.Point()
 			s.mergeBodyClick(mv, px-float64(m.TargetRect.X), py-float64(m.TargetRect.Y), m.TargetRect.W, m.Clicks)
 		} else if dv := s.shownDiff(); dv != nil && m.Target == idEditorBody {
-			_, py := m.Point()
-			if y := py - float64(m.TargetRect.Y); !s.stageClick(dv, y, m.Clicks) {
+			px, py := m.Point()
+			y := py - float64(m.TargetRect.Y)
+			if s.chooseAt(dv, px-float64(m.TargetRect.X), y, m.Mod.Contains(flatte.ModShift), false) {
+				s.lineDrag = true
+			} else if !s.stageClick(dv, y, m.Clicks) {
 				s.diffBodyClick(dv, y)
 			}
 		} else if m.Target == idEditorBody {

@@ -19,7 +19,8 @@ import (
 // A staging diff is the working copy against what is staged (indexRev:
 // what to stage) or what is staged against HEAD (stagedRev: what to
 // unstage). A click on a changed line picks it, a double click its whole
-// change; the bar over the diff stages or unstages the picked lines, or
+// change; by keyboard, Next Change picks a change and Space picks or
+// unpicks it (diffstep.go). The bar over the diff and Stage Lines stage or unstages the picked lines, or
 // the file. The index takes exactly the lines picked (diff.Pick).
 
 // Layout IDs of the staging bar.
@@ -50,7 +51,7 @@ func (dv *diffView) pickCount() int { return len(dv.pickA) + len(dv.pickB) }
 
 // clearPicks drops the picked lines: the comparison they were made on is
 // gone.
-func (dv *diffView) clearPicks() { dv.pickA, dv.pickB = nil, nil }
+func (dv *diffView) clearPicks() { dv.pickA, dv.pickB, dv.stepped = nil, nil, false }
 
 // unpicked is the working side with the picked changes taken back out:
 // the lines a Reject, a Revert or an Unstage of them leaves.
@@ -178,10 +179,74 @@ func (s *State) stageClick(dv *diffView, y float64, clicks int) bool {
 	}
 	switch rows[i].Kind {
 	case diff.Removed, diff.Added, diff.Changed:
+		dv.chosen, dv.remark = nil, ""
 		dv.pickRow(rows[i], clicks == 2 || dv.reviewing()) // a review picks whole changes
+		dv.stepped = false
+		dv.setCurrent(dv.hunkAt(dv.hunks(), rows[i]))
 		return true
 	}
 	return false
+}
+
+// pickVerb is what is done with the lines picked in dv.
+func (dv *diffView) pickVerb() string {
+	switch {
+	case dv.rev == stagedRev:
+		return "Unstage"
+	case dv.local():
+		return "Revert"
+	}
+	return "Stage"
+}
+
+// stageLinesItem is Stage Lines, or what it does in the diff shown.
+func (s *State) stageLinesItem() flatte.MenuItem { return s.stageLinesItemOf(s.shownDiff()) }
+
+func (s *State) stageLinesItemOf(dv *diffView) flatte.MenuItem {
+	it := s.commandItem(mStageLines)
+	if dv == nil || !dv.picking() {
+		it.Disabled = true
+		return it
+	}
+	it.Label = dv.pickVerb() + " Lines" // with none picked it says how to pick
+	return it
+}
+
+// stageShown stages, unstages or reverts the lines picked in the diff
+// shown.
+func (s *State) stageShown(fx flatte.Effects[State]) {
+	dv := s.shownDiff()
+	switch {
+	case dv == nil || !dv.picking() || !dv.computed:
+	case dv.pickCount() == 0:
+		s.notice = "No lines picked; " + s.chord(mNextChange) + " picks the next change"
+	case dv.local():
+		s.revertLocal(dv, false, fx)
+	default:
+		s.stagePicked(dv, fx)
+	}
+}
+
+// togglePick picks or unpicks the current change; with none yet, it picks
+// the one in view.
+func (s *State) togglePick(dv *diffView) {
+	hs := dv.hunks()
+	if len(hs) == 0 {
+		return
+	}
+	i, on := s.currentChange(dv)
+	i = min(i, len(hs)-1)
+	dv.chosen, dv.remark = nil, ""
+	if op := dv.ops[hs[i].from]; !on || !dv.hunkPicked(hs[i]) {
+		r := diff.Row{Kind: diff.Removed, A: op.A0, B: -1}
+		if op.Kind == diff.Insert {
+			r = diff.Row{Kind: diff.Added, A: -1, B: op.B0}
+		}
+		dv.pickRow(r, true)
+	}
+	dv.setCurrent(i)
+	dv.stepped = false
+	s.showCurrent(dv)
 }
 
 // stageBarAt is the strip under a staging diff's bar: what a click does,
@@ -190,25 +255,23 @@ func (s *State) stageBarAt(v paneView, dv *diffView, g bool) layout.Node {
 	if !dv.picking() || dv.loading || dv.err != nil {
 		return nil
 	}
-	verb, of := "Stage", "every change to this file"
-	switch {
-	case dv.rev == stagedRev:
-		verb = "Unstage"
-	case dv.local():
-		verb, of = "Revert", "the file to this version"
+	verb, of := dv.pickVerb(), "every change to this file"
+	if dv.local() {
+		of = "the file to this version"
 	}
 	n := dv.pickCount()
-	text := "Click changed lines to pick them, double-click a whole change"
+	text, tip := "Click lines to pick them", "Double-click picks the whole change"
 	var buttons []pickButton
 	if n > 0 {
 		text = strconv.Itoa(n) + " " + pluralWord(n, "line", "lines") + " picked"
+		tip = ""
 		buttons = append(buttons, pickButton{id: idStageClear, label: "Clear", tip: "Unpick every line"})
 	}
 	buttons = append(buttons,
-		pickButton{id: idStageLines, label: verb + " Lines", tip: verb + " the picked lines", disabled: n == 0},
+		pickButton{id: idStageLines, label: verb + " Lines", tip: s.tip(verb+" the picked lines", mStageLines), disabled: n == 0},
 		pickButton{id: idStageFile, label: verb + " File", tip: verb + " " + of},
 	)
-	return pickBar(v, idStageBar, text, "", buttons, g)
+	return pickBar(v, idStageBar, text, tip, buttons, g)
 }
 
 // pickButton is a button of a pick bar.
@@ -246,11 +309,7 @@ func (s *State) stageBarClick(target string, fx flatte.Effects[State]) bool {
 	case idStageClear:
 		dv.clearPicks()
 	case idStageLines:
-		if dv.local() {
-			s.revertLocal(dv, false, fx)
-		} else {
-			s.stagePicked(dv, fx)
-		}
+		s.stageShown(fx)
 	case idStageFile:
 		if dv.local() {
 			s.revertLocal(dv, true, fx)
@@ -282,11 +341,17 @@ func (s *State) stageWholeFile(dv *diffView, fx flatte.Effects[State]) {
 		s.commit.err = "The file is not in the workspace's repository."
 		return
 	}
+	paths := []string{rel}
+	if old := s.renamedFrom(dv.path, dv.rev); old != "" { // both of its names, or half of it stays behind
+		if was, ok := within(realPath(s.commit.work.Top), realPath(onDisk(s.root, old))); ok {
+			paths = append(paths, was)
+		}
+	}
 	if dv.rev == stagedRev {
-		s.commitRun("Unstaging…", func(ctx context.Context, top string) error { return vcs.Unstage(ctx, top, rel) }, nil, fx)
+		s.commitRun("Unstaging…", func(ctx context.Context, top string) error { return vcs.Unstage(ctx, top, paths...) }, nil, fx)
 		return
 	}
-	s.commitRun("Staging…", func(ctx context.Context, top string) error { return vcs.Stage(ctx, top, rel) }, nil, fx)
+	s.commitRun("Staging…", func(ctx context.Context, top string) error { return vcs.Stage(ctx, top, paths...) }, nil, fx)
 }
 
 // stagePicked makes the index hold the picked lines' changes: staged
@@ -350,10 +415,9 @@ func (s *State) reloadStagingDiffs(top string, fx flatte.Effects[State]) {
 		if !dv.staging() || dv.loading || !inTree(onDisk(s.root, dv.path), top) {
 			continue
 		}
-		pos := dv.pos
 		s.loadDiff(dv.path, dv.rev, fx)
 		if fresh := s.diffs[key]; fresh != nil {
-			fresh.pos = pos
+			fresh.pos, fresh.at, fresh.atKey, fresh.stepped = dv.pos, dv.at, dv.atKey, dv.stepped
 		}
 	}
 }

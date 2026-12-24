@@ -31,6 +31,12 @@ type diagnostic struct {
 	origin   string // who found it: "" a server's publish, else pulls or a linter (setFrom)
 }
 
+// sameAs reports e as the same problem in the same place.
+func (d diagnostic) sameAs(e diagnostic) bool {
+	return d.line == e.line && d.from == e.from && d.to == e.to && d.severity == e.severity &&
+		d.message == e.message && d.source == e.source && d.code == e.code && d.origin == e.origin
+}
+
 // diagnostics is a file's problems for one version of its text, in line
 // order. They move with edits to the lines after them and stay on the lines
 // edited until the server publishes again, so typing does not blink them.
@@ -80,22 +86,19 @@ func (d *diagnostics) replace(origin string, items []lsp.Diagnostic, text buffer
 	})
 }
 
-// edit follows an edit to the text: problems on lines after it move with
-// them, those on a line it replaced stay on the first of them.
-func (d *diagnostics) edit(e editor.Edit) {
-	if e.Lines == 0 || len(d.items) == 0 {
+// edit follows a change of the text: problems stay with their lines, also
+// with one rewritten; those of a line that is gone go.
+func (d *diagnostics) edit(hs editor.Hunks) {
+	if len(hs) == 0 || len(d.items) == 0 {
 		return
 	}
 	out, moved := d.items[:0], false
 	for _, item := range d.items {
-		if at, ok := e.Moved(item.line); ok {
-			moved = moved || at != item.line
-			item.line = at
-		} else if item.line != e.From {
-			moved = true
-			continue // only the first replaced line keeps its problems
+		at, fate := hs.At(item.line)
+		moved = moved || at != item.line || fate == editor.Gone
+		if item.line = at; fate != editor.Gone {
+			out = append(out, item)
 		}
-		out = append(out, item)
 	}
 	d.items = out
 	if moved {
@@ -299,36 +302,22 @@ func (t *semanticTokens) merge(tokens []lsp.Token, text buffer.Text, first, end 
 	t.covered = merged
 }
 
-// edit follows an edit to the text: spans on later lines move with them,
-// those on a replaced line are dropped, as is the coverage of the lines it
-// replaced.
-func (t *semanticTokens) edit(e editor.Edit) {
-	if e.Lines == 0 {
+// edit follows a change of the text: spans move with their lines, those on
+// a line it replaced are dropped, as is the coverage of it.
+func (t *semanticTokens) edit(hs editor.Hunks) {
+	if len(hs) == 0 {
 		return
 	}
-	delta := e.Delta()
 	lines := map[int][]syntax.Span{}
 	for line, spans := range t.lines {
-		if at, ok := e.Moved(line); ok {
+		if at, fate := hs.At(line); fate == editor.Kept {
 			lines[at] = spans
 		}
 	}
 	t.lines = lines
 	var covered [][2]int
 	for _, c := range t.covered {
-		switch {
-		case c[1] <= e.From:
-			covered = append(covered, c)
-		case c[0] > e.To:
-			covered = append(covered, [2]int{c[0] + delta, c[1] + delta})
-		default:
-			if c[0] < e.From {
-				covered = append(covered, [2]int{c[0], e.From})
-			}
-			if c[1] > e.To+1 {
-				covered = append(covered, [2]int{e.To + 1 + delta, c[1] + delta})
-			}
-		}
+		covered = append(covered, hs.Unchanged(c[0], c[1])...)
 	}
 	t.covered = covered
 }

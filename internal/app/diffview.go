@@ -1,11 +1,13 @@
 package app
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"image/color"
 	"io/fs"
 	"math"
+	"os"
 	"slices"
 	"strconv"
 	"strings"
@@ -19,6 +21,7 @@ import (
 	"github.com/lunguini/flatte/flatui/layout"
 	"github.com/lunguini/flatte/theme"
 
+	"github.com/lunguini/penne/internal/anchor"
 	"github.com/lunguini/penne/internal/buffer"
 	"github.com/lunguini/penne/internal/diff"
 	"github.com/lunguini/penne/internal/semdiff"
@@ -104,7 +107,10 @@ type diffView struct {
 	loading     bool
 	err         error
 	base        vcs.Base
-	unsure      string            // why the base may hold the user's changes too ("": it does not; baseline.go)
+	unsure      string            // why its changes may not all be the session's ("": they are; baseline.go)
+	later       bool              // the file also changed outside the session's edits, not through git (othersText)
+	kept        uint64            // the version Reject left the open buffer at
+	committed   bool              // HEAD has some of a session's changes (sessionCommitted)
 	disk        []string          // the last read of the file on disk (nil: deleted)
 	diskEndings workspace.Endings // and how its lines end
 	diskVer     workspace.Version // and its version, for the disk watch
@@ -124,6 +130,7 @@ type diffView struct {
 	from     *openFile // the buffer work came from; nil: disk
 	ver      uint64    // and its version then
 	keys     []string  // its changes' keys (hunkKey), in order
+	under    []string  // a review's: those of the text on disk under the buffer's unsaved text (underKeys)
 	computed bool
 	pending  *diffRequest
 	pairs    map[int]int // removed line → the added line in its place (word marks)
@@ -158,6 +165,12 @@ type diffView struct {
 	// on each side.
 	pickA, pickB map[int]bool
 
+	// The current change (diffstep.go).
+	at      int    // which of its changes, counted from 1 (0: none yet)
+	atKey   string // that change's key
+	ahead   bool   // it stands where that one was: a step on lands on it
+	stepped bool   // what is picked is what a step picked, not the user
+
 	// review is the agent session whose changes the diff reviews ("":
 	// none), opened from its changes list (agentreview.go).
 	review string
@@ -170,6 +183,14 @@ type diffView struct {
 	jump *diffJump // a line to show once compared
 
 	next *string // the key of a change to review once compared (reviewwalk.go)
+
+	// A review's comments (comments.go).
+	texts   [2]*anchor.Text // its sides, read to find the comments in
+	remarks []remark        // the comments on it, where they are in it
+	chosen  *chosenLines    // the lines picked to comment on or send
+	remark  string          // the comment stepped to ("": none)
+	landing *commentLanding // a comment to show once compared
+	noted   uint64          // changes with remarks and what they say
 }
 
 // shownDiff is the diff the editor shows, or nil.
@@ -219,8 +240,8 @@ func (s *State) openDiffTab(path, rev string, fresh, keep bool, fx flatte.Effect
 
 // diffLoad is what a diff tab reads off the loop.
 type diffLoad struct {
-	base      vcs.Base
-	unsure    string
+	diffSide
+	committed bool
 	baseColor *syntax.Colors
 	disk      diffDisk
 	origin    vcs.Origin
@@ -247,29 +268,45 @@ func readDiffDisk(root, path, lang string) (diffDisk, error) {
 }
 
 // baseReader is the read, off the loop, of path at rev as a diff's left
-// side; unsure is an agent review's (diffView.unsure).
-func (s *State) baseReader(path, rev string) func(context.Context) (base vcs.Base, unsure string, err error) {
+// side.
+func (s *State) baseReader(path, rev string) func(context.Context) (diffSide, error) {
 	root, store := s.root, s.localStore()
+	old := s.renamedFrom(path, rev)
+	_, rev, _ = branchRevOf(rev)
 	id, fallback, session := sessionOf(rev)
 	var firstTool time.Time
-	if sess := s.agents.sessions[id]; sess != nil {
-		firstTool = sess.FirstTool
+	var files []string
+	sess := s.agents.sessions[id]
+	if sess != nil {
+		firstTool, files = sess.FirstTool, sess.Files // it only grows: what is there stays
 	}
-	return func(ctx context.Context) (base vcs.Base, unsure string, err error) {
+	return func(ctx context.Context) (diffSide, error) {
+		var base vcs.Base
+		var err error
 		from, _, pair := revPair(rev)
+		left, _, twoFiles := filesOf(rev)
+		file := onDisk(root, cmp.Or(old, path)) // as rev calls it
 		switch {
+		case session && old != "":
+			return renamedBase(ctx, store, root, path, old, id, fallback, firstTool, toolChanged(root, path, files) || toolChanged(root, old, files))
+		case session && sess != nil && !toolChanged(root, path, files):
+			return moreBase(ctx, store, root, path, id, fallback, firstTool)
 		case session:
 			return sessionBase(ctx, store, root, path, id, fallback, firstTool)
 		case rev == diskRev:
 			base, err = diskBase(root, path)
+		case twoFiles && left == os.DevNull: // git's name for no file
+			base = vcs.Base{New: true, Rev: rev}
+		case twoFiles:
+			base, err = diskBase(root, left)
 		case strings.HasPrefix(rev, localRevPrefix):
 			base, err = localBase(store, path, rev)
 		case pair:
-			base, err = vcs.Show(ctx, onDisk(root, path), from)
+			base, err = vcs.Show(ctx, file, from)
 		default:
-			base, err = vcs.Show(ctx, onDisk(root, path), rev)
+			base, err = vcs.Show(ctx, file, rev)
 		}
-		return base, "", err
+		return diffSide{base: base, later: penneWrote(store, nameIn(root, onDisk(root, path)))}, err
 	}
 }
 
@@ -289,15 +326,17 @@ func (s *State) loadDiff(path, rev string, fx flatte.Effects[State]) {
 		func(ctx context.Context) (diffLoad, error) {
 			var l diffLoad
 			file := onDisk(root, path)
-			base, unsure, err := readBase(ctx)
-			if err == nil && base.New {
+			side, err := readBase(ctx)
+			if err == nil && side.base.New {
 				err = checkRevision(ctx, file, gitRev(rev))
 			}
 			if err != nil {
 				return l, err
 			}
-			l.base, l.unsure, l.origin = base, unsure, originIn(ctx, root, path)
-			if _, to, pair := revPair(rev); pair { // the right side is a revision too: what is staged, a commit
+			l.diffSide, l.committed, l.origin = side, sessionCommitted(ctx, root, path, rev, side.base), originIn(ctx, root, path)
+			if _, gone, ok := filesOf(rev); ok && gone {
+				l.disk = diffDisk{gone: true}
+			} else if _, to, pair := revPair(rev); pair { // the right side is a revision too: what is staged, a commit
 				l.disk, err = revSide(ctx, file, path, lang, to)
 			} else {
 				l.disk, err = readDiffDisk(root, path, lang)
@@ -317,7 +356,8 @@ func (s *State) loadDiff(path, rev string, fx flatte.Effects[State]) {
 				l.disk.colors = colorsFor(path, buffer.New(l.disk.lines), current)
 			}
 			dv.loading, dv.err = false, err
-			dv.base, dv.unsure, dv.disk, dv.gone, dv.origin = l.base, l.unsure, l.disk.lines, l.disk.gone, l.origin
+			dv.base, dv.unsure, dv.later, dv.committed = l.base, l.unsure, l.later, l.committed
+			dv.disk, dv.gone, dv.origin = l.disk.lines, l.disk.gone, l.origin
 			dv.diskEndings, dv.diskVer = l.disk.endings, l.disk.ver
 			dv.colors = [2]*syntax.Colors{l.baseColor, l.disk.colors}
 			if s.skipGoneDiff(dv, fx) {
@@ -330,8 +370,20 @@ func (s *State) loadDiff(path, rev string, fx flatte.Effects[State]) {
 
 func (s *State) reloadDiffDisk(key string, dv *diffView, lang string, fx flatte.Effects[State]) {
 	root, path, version, seen := s.root, dv.path, dv.opsVersion, s.bufferVersion(dv.path)
+	readBase := s.baseReader(path, dv.rev)
+	_, _, session := sessionOf(dv.rev)
+	session = session || dv.reviewing()
+	var side diffSide
+	asked := false
 	flatte.Go(fx, "diff.disk",
-		func(context.Context) (diffDisk, error) { return readDiffDisk(root, path, lang) },
+		func(ctx context.Context) (diffDisk, error) {
+			if session { // what is there now may be someone else's
+				var err error
+				side, err = readBase(ctx)
+				asked = err == nil
+			}
+			return readDiffDisk(root, path, lang)
+		},
 		func(s *State, disk diffDisk, err error) {
 			if s.root != root || s.diffs[key] != dv || dv.opsVersion != version {
 				return
@@ -340,8 +392,11 @@ func (s *State) reloadDiffDisk(key string, dv *diffView, lang string, fx flatte.
 				disk.colors = colorsFor(path, buffer.New(disk.lines), current)
 			}
 			dv.disk, dv.gone, dv.err = disk.lines, disk.gone, err
+			if asked && baseKnown(side.unsure) == baseKnown(dv.unsure) {
+				dv.unsure, dv.later = side.unsure, side.later
+			}
 			dv.colors[1], dv.coloring[1] = disk.colors, false
-			if dv.from == nil {
+			if dv.from == nil || dv.reviewing() && (dv.under != nil || dv.from.doc.Dirty()) {
 				dv.computed = false
 			}
 			dv.diskEndings, dv.diskVer, dv.diskSeen = disk.endings, disk.ver, seen
@@ -354,6 +409,7 @@ func (s *State) reloadDiffDisk(key string, dv *diffView, lang string, fx flatte.
 // again when it changed: an agent may still be writing it, whether or not
 // a buffer has the file too.
 func (s *State) checkDiffDisks(fx flatte.Effects[State]) {
+	s.lookAtReviews(fx)
 	root := s.root
 	for key, dv := range s.diffs {
 		if _, _, pair := revPair(dv.rev); pair || dv.loading || dv.diskLook || !dv.diskVer.Known() {
@@ -374,36 +430,46 @@ func (s *State) checkDiffDisks(fx flatte.Effects[State]) {
 	}
 }
 
-// reloadDiffBases reads afresh the base of the diffs against HEAD in the
-// repository at top, which moved (a commit, a checkout made outside
+// reloadDiffBases reads afresh the base of the diffs against HEAD, and what
+// is known of those reviewing a session, in the repository at top, which moved (a commit, a checkout made outside
 // Penne). A diff keeps its place.
 func (s *State) reloadDiffBases(top string, fx flatte.Effects[State]) {
+	s.reloadBases(func(dv *diffView) bool {
+		_, _, session := sessionOf(dv.rev)
+		return (session || dv.rev == "HEAD") && inTree(onDisk(s.root, dv.path), top)
+	}, fx)
+}
+
+// reloadBases reads afresh the base of the diffs that of picks, and what is
+// known of those reviewing a session.
+func (s *State) reloadBases(of func(*diffView) bool, fx flatte.Effects[State]) {
 	root := s.root
 	for key, dv := range s.diffs {
-		if gitRev(dv.rev) != "HEAD" || dv.loading || !inTree(onDisk(root, dv.path), top) {
+		if dv.loading || !of(dv) {
 			continue
 		}
-		path := dv.path
+		path, rev := dv.path, dv.rev
 		lang, _ := s.languageFor(path)
 		type read struct {
-			base   vcs.Base
-			unsure string
-			colors *syntax.Colors
+			diffSide
+			committed bool
+			colors    *syntax.Colors
 		}
 		readBase := s.baseReader(path, dv.rev)
 		flatte.Latest(fx, "diff.base:"+key,
 			func(ctx context.Context) (read, error) {
-				base, unsure, err := readBase(ctx)
+				side, err := readBase(ctx)
 				if err != nil {
 					return read{}, err
 				}
-				return read{base, unsure, firstColors(path, base.Lines, lang)}, nil
+				return read{side, sessionCommitted(ctx, root, path, rev, side.base), firstColors(path, side.base.Lines, lang)}, nil
 			},
 			func(s *State, r read, err error) {
 				if err != nil || s.root != root || s.diffs[key] != dv || dv.loading {
 					return
 				}
-				dv.unsure = r.unsure
+				dv.unsure, dv.later, dv.committed = r.unsure, r.later, r.committed
+				s.noteReview(dv)
 				if r.base.New == dv.base.New && slices.Equal(r.base.Lines, dv.base.Lines) && sameEndings(r.base.Endings, dv.base.Endings) {
 					return
 				}
@@ -437,6 +503,8 @@ type lineComparison struct {
 	removed, added int
 	configChanges  []configChange
 	configOK       bool
+	texts          [2]*anchor.Text
+	under          []string
 }
 
 // textEndings is how text's lines end, as a file read's Endings.
@@ -490,7 +558,8 @@ func revSide(ctx context.Context, file, path, lang, rev string) (diffDisk, error
 // diffSourceOf is the buffer dv's right side comes from, and its version;
 // nil when it is the disk or a revision.
 func (s *State) diffSourceOf(dv *diffView) (*openFile, uint64) {
-	if _, _, pair := revPair(dv.rev); pair {
+	_, _, pair := revPair(dv.rev)
+	if _, gone, _ := filesOf(dv.rev); pair || gone {
 		return nil, 0
 	}
 	return s.diffSource(dv)
@@ -563,7 +632,8 @@ func (s *State) compareLines(dv *diffView, from *openFile, ver uint64, lang stri
 	dv.resetDiffSemantic(lang)
 	dv.configChanges, dv.configOK = nil, false
 
-	path, base, disk := dv.path, dv.base.Lines, dv.disk
+	path, base, disk, review := dv.path, dv.base.Lines, dv.disk, dv.review != ""
+	keysOf := markKeys(dv.rev)
 	var text buffer.Text
 	var workEndings workspace.Endings
 	if from != nil {
@@ -573,6 +643,7 @@ func (s *State) compareLines(dv *diffView, from *openFile, ver uint64, lang stri
 		workEndings = dv.diskEndings
 	}
 	detached := from == nil && closed != nil
+	unsaved, gone, diskEnds := review && from != nil && from.doc.Dirty(), dv.gone, dv.diskEndings
 	var ending string
 	if !dv.base.New && (from != nil || !dv.gone) {
 		ending = endingChange(dv.base.Endings, workEndings)
@@ -596,8 +667,14 @@ func (s *State) compareLines(dv *diffView, from *openFile, ver uint64, lang stri
 			return result, err
 		}
 		result.work, result.ops = work, diff.Tidy(base, ops)
-		result.keys = hunkKeys(base, work, result.ops)
+		result.keys = keysOf(base, work, result.ops)
 		result.endings = ending
+		if review {
+			result.texts = [2]*anchor.Text{anchor.Read(base), anchor.Read(work)}
+		}
+		if unsaved {
+			result.under = underKeys(ctx, keysOf, base, work, disk, workEndings, diskEnds, gone)
+		}
 		result.removed, result.added = diffStats(result.ops)
 		result.pairs, result.rpairs = diff.Pairs(result.ops), map[int]int{}
 		if isConfigPath(path) {
@@ -623,21 +700,24 @@ func (s *State) compareLines(dv *diffView, from *openFile, ver uint64, lang stri
 		}
 		first := !dv.computed
 		dv.pending, dv.from, dv.ver, dv.computed = nil, from, ver, true
-		dv.work, dv.ops, dv.keys = result.work, result.ops, result.keys
-		dv.clearPicks()
+		dv.work, dv.ops, dv.keys, dv.under = result.work, result.ops, result.keys, result.under
+		dv.keepCurrent()
+		dv.texts, dv.chosen = result.texts, nil
 		dv.endings = result.endings
 		dv.removed, dv.added = result.removed, result.added
 		dv.pairs, dv.rpairs = result.pairs, result.rpairs
 		dv.configChanges, dv.configOK = result.configChanges, result.configOK
 		dv.opsVersion++
+		s.followLook(dv)
+		s.placeComments(dv)
 		if detached { // the disk may have what was saved, or not what was discarded
 			s.reloadDiffDisk(key, dv, lang, fx)
 		}
 		for i, view := range s.diffViewSpecs(dv) {
 			rows := s.diffRowsAt(dv, view.sideBySide)
-			if first && i == 0 {
+			if first && i == 0 && dv.pos == 0 { // one read again keeps its place
 				for row, r := range rows {
-					if r.Kind != diff.Same && r.Kind != diff.Fold {
+					if r.Kind != diff.Same && r.Kind != diff.Fold && r.Kind != diff.Remark {
 						dv.pos = float64(max(row-diffContext, 0))
 						break
 					}
@@ -652,6 +732,7 @@ func (s *State) compareLines(dv *diffView, from *openFile, ver uint64, lang stri
 		s.landDiff(dv)
 		s.noteReview(dv)
 		s.landReview(dv, fx)
+		s.landComment(dv)
 		s.compareDiff(dv, lang, fx)
 		s.colorizeDiff(fx)
 	})
@@ -681,6 +762,9 @@ func (s *State) cancelDiffWork(key string, fx flatte.Effects[State]) {
 func (s *State) dropDiff(tab string, fx flatte.Effects[State]) {
 	if key, ok := s.closedPage(diffPrefix, tab); ok {
 		s.cancelDiffWork(key, fx)
+		if dv := s.diffs[key]; dv != nil {
+			s.endLook(dv)
+		}
 		delete(s.diffs, key)
 		delete(s.jumps, tab)
 	}
@@ -784,50 +868,15 @@ func (s *State) scrollDiffAt(dv *diffView, rows float64, sideBySide bool, visibl
 	s.clampDiffAt(dv, sideBySide, visibleRows)
 }
 
-// stepChange scrolls to the next (d 1) or previous (-1) change, with its
-// context above it.
-func (s *State) stepChange(d int) {
-	dv := s.shownDiff()
-	if dv == nil || dv.loading {
-		return
-	}
-	stops := diff.Changes(s.diffRows(dv))
-	cur := math.Round(dv.pos)
-	target := -1.0
-	for i := range stops {
-		k := i
-		if d < 0 {
-			k = len(stops) - 1 - i
-		}
-		at := float64(max(stops[k]-diffContext, 0))
-		if d > 0 && at > cur || d < 0 && at < cur {
-			target = at
-			break
-		}
-	}
-	if target < 0 {
-		if d > 0 {
-			s.notice = "No more changes below"
-		} else {
-			s.notice = "No more changes above"
-		}
-		return
-	}
-	limit := float64(max(len(s.diffRows(dv))-max(s.editorRows, 1), 0))
-	if target > limit && cur >= limit {
-		s.notice = "No more changes below"
-		return
-	}
-	dv.pos = target
-	s.clampDiff(dv)
-}
-
 // diffKey handles keys over a diff: arrows and pages scroll; F7 / ⇧F7
 // and ⌥⌘] / ⌥⌘[ step between changes.
 func (s *State) diffKey(k flatte.KeyEvent) bool {
 	dv := s.shownDiff()
 	if dv == nil {
 		return false
+	}
+	if s.chosenKey(dv, k) {
+		return true
 	}
 	page := float64(max(s.editorRows-1, 1))
 	switch k.Key {
@@ -842,6 +891,11 @@ func (s *State) diffKey(k flatte.KeyEvent) bool {
 		default:
 			s.scrollDiff(dv, 1)
 		}
+	case flatte.KeyCharacter:
+		if k.Rune != ' ' || k.Mod != 0 || !dv.computed || !dv.picking() && !dv.reviewing() {
+			return false
+		}
+		s.togglePick(dv)
 	// Next and Previous Change are the keymap's (editorShortcut), not keys
 	// of the diff's own.
 	case flatte.KeyPageUp:
@@ -930,7 +984,11 @@ func (s *State) diffBarAt(v paneView, dv *diffView, g bool, p *theme.Palette) la
 		h = layout.BarSize()
 	}
 	actions := s.diffBarActions(dv)
-	fit := diffBarFitFor(v.diffBarWidth(), g, actions)
+	counts := 0 // they stay, whatever else has no room
+	for _, r := range s.diffCounts(dv, p) {
+		counts += ansi.StringWidth(r.Text)
+	}
+	fit := diffBarFitFor(v.diffBarWidth()-counts, g, actions)
 	kids := []layout.Node{s.diffBarLabel(dv, p)}
 	prev := diffBarAction{idDiffPrev, "Previous change", s.tip("Previous change", mPrevChange), "↑"}
 	next := diffBarAction{idDiffNext, "Next change", s.tip("Next change", mNextChange), "↓"}
@@ -1002,13 +1060,15 @@ func (s *State) diffBodyAt(v paneView, dv *diffView, p *theme.Palette) layout.No
 	}
 	end := min(top+n, len(rows))
 	gw := max(len(strconv.Itoa(max(len(dv.base.Lines), len(dv.work)))), 3)
-	d := diffRows{s: s, dv: dv, p: p, pal: codePaletteOf(p), dc: diffColorsOf(p), w: max(v.body.W, 20), gw: gw, accepted: s.acceptedLines(dv, rows[top:end])}
+	d := diffRows{s: s, dv: dv, p: p, pal: codePaletteOf(p), dc: diffColorsOf(p), w: max(v.body.W, 20), gw: gw, accepted: dv.changeLines(rows[top:end], s.reviewAccepted(dv), false), fresh: dv.changeLines(rows[top:end], s.newChanges(dv), true), current: dv.currentLines()}
 	side := s.sideBySideAt(v.body.W)
 	out := make([]string, 0, end-top)
 	for i, r := range rows[top:end] {
 		switch {
 		case r.Kind == diff.Note:
 			out = append(out, d.note(r, top+i))
+		case r.Kind == diff.Remark:
+			out = append(out, d.remark(r, side))
 		case r.Kind == diff.Fold || r.Kind == diff.FormattingFold:
 			out = append(out, d.fold(r))
 		case side:
@@ -1044,6 +1104,8 @@ func (s *State) diffBodyClick(dv *diffView, y float64) {
 	}
 	row := rows[i]
 	switch row.Kind {
+	case diff.Remark:
+		s.editComment(dv.remarks[row.Mark].id)
 	case diff.Note:
 		if row.HasJump {
 			s.jumpToDiffLine(dv, row.JumpTo, row.JumpB)

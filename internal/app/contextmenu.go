@@ -78,6 +78,9 @@ func ContextMenuAt(s *State, target string, press flatte.MouseEvent) []flatte.Me
 		}
 		v = s.paneView(i)
 	}
+	if _, mark := rowOf(base, idMarkPrefix); mark { // a change marker is over the code
+		base, press = idEditorBody, flatte.MouseEvent{}
+	}
 	if base == idEditorBody {
 		newTerm := s.newTerminalHereItem(i)
 		if other {
@@ -122,9 +125,11 @@ func ContextMenuAt(s *State, target string, press flatte.MouseEvent) []flatte.Me
 	case strings.HasPrefix(target, agentPrefix):
 		return s.agentMenu(strings.TrimPrefix(target, agentPrefix))
 	case target == idAgentsView || target == idAgentsContent || target == idSessionsPane:
-		return []flatte.MenuItem{s.commandItem(mNewAgent), menuSep, s.moveSideItem("agents")}
+		return []flatte.MenuItem{s.commandItem(mNewAgent), s.commandItem(mNewAgentWith), menuSep, s.moveSideItem("agents")}
 	case target == idProblemsPane || target == idProblemsView || target == idProblemsContent || strings.HasPrefix(target, problemsRowPrefix):
 		return s.problemsMenu(target)
+	case strings.HasPrefix(target, logRefPrefix):
+		return s.logRefMenu(strings.TrimPrefix(target, logRefPrefix))
 	case strings.HasPrefix(target, logRowPrefix):
 		if n, ok := listRowOf(target, logRowPrefix); ok {
 			return s.logRowMenu(n)
@@ -183,7 +188,10 @@ func (s *State) codeMenuAt(v paneView, press flatte.MouseEvent) []flatte.MenuIte
 		changes.Label = "Show File"
 		items := []flatte.MenuItem{item(mNextChange), item(mPrevChange), sep}
 		if dv := s.diffs[key]; dv != nil && dv.reviewing() {
-			items = append(items, item(mNextUnreviewed), item(mAcceptNext), sep)
+			items = append(items, item(mNextUnreviewed), item(mAcceptNext), sep, item(mComment), s.sendMenu(sendFromCode), sep)
+		}
+		if dv := s.diffs[key]; dv != nil && dv.picking() {
+			items = append(items, s.stageLinesItemOf(dv), sep)
 		}
 		return append(append(items, changes, copyPath, sep), s.splitItemsAt(v.file.path, false)...)
 	}
@@ -499,7 +507,7 @@ func (s *State) agentMenu(id string) []flatte.MenuItem {
 		items = append(items, action(actGoTo, id, "Show Terminal"))
 	case tm != nil:
 		items = append(items, action(actGoTo, id, "Go to Terminal"), action(actTermHide, strconv.Itoa(tm.id), "Hide Terminal"))
-	case sess.Zmx != "" && !ended && s.zmxProgram() != "":
+	case !ended && s.canAttach(sess):
 		items = append(items, action(actGoTo, id, "Open in Terminal"))
 	}
 	if ended && resumable(id) {
@@ -550,7 +558,8 @@ func (s *State) act(id string, fx flatte.Effects[State]) bool {
 	}
 	s.notice = ""
 	switch act {
-	case actBranchCheckout, actBranchNew, actBranchMerge, actBranchRebase, actBranchCompare, actBranchRename, actBranchDelete:
+	case actBranchCheckout, actBranchNew, actBranchMerge, actBranchRebase, actBranchCompare, actBranchReview, actBranchRename, actBranchDelete,
+		actBranchPull, actBranchPush, actBranchOwn, actWorktreeOpen:
 		s.branchContextAction(act, arg, fx)
 	case actLogCopy, actLogCheckout, actLogBranch, actLogTag, actLogCherryPick, actLogRevert, actLogReset, actLogCompare, actLogFileDiff, actLogFileLocal, actLogHistory:
 		s.logAction(act, arg, fx)
@@ -601,7 +610,7 @@ func (s *State) act(id string, fx flatte.Effects[State]) bool {
 	case actFolderChanges:
 		s.openChanges(arg, "", fx)
 	case actAgentHere:
-		s.startAgentIn(arg, "", fx)
+		s.newAgentSession(false, arg, fx)
 	case actTerminalHere:
 		s.terminalHere(arg, fx)
 	case actNewTerminalHere:
@@ -671,8 +680,7 @@ func (s *State) act(id string, fx flatte.Effects[State]) bool {
 		case actResume:
 			s.resumeSession(sess, fx)
 		case actForget:
-			delete(s.agents.sessions, arg)
-			s.forgetAcceptedOf(arg)
+			s.forgetSession(sess, fx)
 		default:
 			s.renameSession(sess)
 		}

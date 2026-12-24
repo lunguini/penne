@@ -118,6 +118,9 @@ func (s *State) connectAgent(k agent.Kind, fx flatte.Effects[State]) {
 	msg := "Penne will add a hook to " + s.tildePath(path) + " for " + strconv.Itoa(len(ad.Events)) + " " + ad.Name +
 		" events. It reports a session's state to Penne only when " + ad.Program + " runs in a Penne terminal, and does nothing elsewhere. The current file is kept as " +
 		ad.FileName() + ".penne-backup; Disconnect removes the hook."
+	if k == agent.Claude {
+		msg += "\n\nWhen a session asks for permission you can answer in Penne or in its terminal, whichever comes first."
+	}
 	if ad.Review != "" {
 		msg += "\n\n" + ad.Review
 	}

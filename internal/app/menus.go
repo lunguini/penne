@@ -96,6 +96,11 @@ func Menus(s *State) []flatte.Menu {
 		it.Disabled = !s.canEditMenu(id)
 		return it
 	}
+	result := func(id string) flatte.MenuItem {
+		it := item(id)
+		it.Disabled = !s.canStepResults()
+		return it
+	}
 	files := item(mToggleFiles)
 	files.Label = s.filesTitle()
 	files.Checked = s.toolOn(toolFiles)
@@ -109,6 +114,8 @@ func Menus(s *State) []flatte.Menu {
 	termItem.Checked = s.terms.open
 	language := item(mLanguage)
 	language.Disabled = !f.ready()
+	fileSymbols := item(mFileSymbols)
+	fileSymbols.Disabled = !f.ready()
 	softWrap := s.softWrapItem()
 	mdPreview := s.markdownItem()
 	closeTab := item(mCloseTab)
@@ -127,9 +134,15 @@ func Menus(s *State) []flatte.Menu {
 	}
 	nextChange := item(mNextChange)
 	prevChange := item(mPrevChange)
-	nextChange.Disabled, prevChange.Disabled = s.shownDiff() == nil, s.shownDiff() == nil
+	noChanges := s.shownDiff() == nil && !f.ready()
+	nextChange.Disabled, prevChange.Disabled = noChanges, noChanges
+	peekChange, revertChange := item(mPeekChange), item(mRevertChange)
+	peekChange.Disabled, revertChange.Disabled = !f.ready(), !f.ready()
 	nextUnreviewed, acceptNext := item(mNextUnreviewed), item(mAcceptNext)
 	nextUnreviewed.Disabled, acceptNext.Disabled = !s.canWalkReview(), !s.canWalkReview()
+	comment, nextComment, prevComment, sendComments := item(mComment), item(mNextComment), item(mPrevComment), item(mSendComments)
+	all, _ := s.commentCount(s.reviewSession())
+	comment.Disabled, nextComment.Disabled, prevComment.Disabled, sendComments.Disabled = !s.canWalkReview(), all == 0, all == 0, !s.hasToSend(s.reviewSession())
 	semanticDiff := item(mSemanticDiff)
 	semanticDiff.Label = "Text Diff"
 	if s.diffText {
@@ -150,6 +163,8 @@ func Menus(s *State) []flatte.Menu {
 		agentItems = append(agentItems, s.agentMenuItem(k, item(agentMenuIDs[k])))
 	}
 	rename := item(mRenameAgent)
+	waiting := item(mNextWaiting)
+	waiting.Disabled = len(s.waitingOnUser()) == 0
 	rename.Disabled = s.currentSession() == nil
 	noTerm := len(s.terms.list) == 0
 	closeTerm := item(mCloseTerminal)
@@ -172,8 +187,9 @@ func Menus(s *State) []flatte.Menu {
 	// application menu (with About), a terminal in File.
 	settings := item(mSettings)
 	settings.Role = flatte.MenuRoleSettings
-	branches := item(mBranches)
-	branches.Disabled = s.branches.info.Top == ""
+	branches, reviewBranch, reviewPull := item(mBranches), item(mReviewBranch), item(mReviewPull)
+	branches.Disabled, reviewBranch.Disabled = s.branches.info.Top == "", s.branches.info.Top == ""
+	reviewPull.Disabled = len(s.branches.info.Remotes) == 0
 	saveWorkspaceAs, renameWorkspace := item(mSaveWorkspaceAs), item(mRenameWorkspace)
 	saveWorkspaceAs.Disabled, renameWorkspace.Disabled = s.noFolder, s.noFolder
 	removeFolder := item(mRemoveFolder)
@@ -189,12 +205,12 @@ func Menus(s *State) []flatte.Menu {
 	}
 	items := map[string][]flatte.MenuItem{
 		menuFilePrefix: {
-			item(mOpen), item(mOpenFolder), item(mOpenAsProject),
+			item(mNewFile), sep, item(mOpen), item(mOpenFolder), item(mOpenAsProject),
 			sep, item(mNewWorkspace), item(mOpenWorkspace), item(mSwitchWorkspace), saveWorkspaceAs, renameWorkspace,
 			item(mAddFolder), removeFolder,
 			sep, item(mRecentFiles), item(mRecentLocations),
 			sep,
-			item(mGoToFile), item(mGoToSymbol), item(mGoToLine),
+			item(mGoToFile), item(mGoToSymbol), fileSymbols, item(mGoToLine),
 			sep, save, saveAll,
 			sep, settings, item(mKeyboardShortcuts), item(mInstallExtension),
 			sep, closeTab,
@@ -204,11 +220,11 @@ func Menus(s *State) []flatte.Menu {
 			edit(mCut), edit(mCopy), edit(mPaste), edit(mSelectAll),
 			sep, bookmarkToggle,
 			sep, edit(mLineComment), edit(mBlockComment), edit(mReformat), edit(mOptimizeImports), sep,
-			edit(mDuplicate), edit(mDeleteLine), edit(mJoinLines), edit(mMoveLineUp), edit(mMoveLineDown),
+			edit(mDuplicate), edit(mDeleteLine), edit(mJoinLines), edit(mStartLine), edit(mStartLineBefore), edit(mMoveLineUp), edit(mMoveLineDown),
 			edit(mMoveStatementUp), edit(mMoveStatementDown),
 			sep,
 			edit(mFind), edit(mReplace), edit(mFindNext), edit(mFindPrev),
-			item(mFindInFiles), item(mReplaceInFiles), item(mFindFiles),
+			item(mFindInFiles), item(mReplaceInFiles), item(mFindFiles), result(mNextResult), result(mPrevResult),
 			sep,
 			edit(mGoToDefinition), edit(mGoToImplementation), edit(mFindUsages), edit(mGoBack), edit(mGoForward),
 			sep,
@@ -225,9 +241,9 @@ func Menus(s *State) []flatte.Menu {
 		},
 		menuRefactorPrefix: s.refactorItems(),
 		menuViewPrefix:     append([]flatte.MenuItem{files, agents, outline, problems, item(mRunLinters), termItem, item(mResetToolLayout), sep, item(mZoomIn), item(mZoomOut), item(mZoomReset), sep, language, softWrap, mdPreview, annotate, branches, sep, nextTab, prevTab, sep}, append(splits, sep, item(mShowWelcome))...),
-		menuReviewPrefix:   {item(mChangedFiles), changes, sep, semanticDiff, sep, nextChange, prevChange, sep, nextUnreviewed, acceptNext},
+		menuReviewPrefix:   {item(mChangedFiles), reviewBranch, reviewPull, changes, sep, semanticDiff, sep, nextChange, prevChange, peekChange, revertChange, s.stageLinesItem(), sep, nextUnreviewed, acceptNext, sep, comment, nextComment, prevComment, sendComments},
 		menuGitPrefix:      s.gitItems(),
-		menuAgentsPrefix:   append([]flatte.MenuItem{item(mNewAgent), rename, item(mSendToAgent), sep}, agentItems...),
+		menuAgentsPrefix:   append([]flatte.MenuItem{item(mNewAgent), item(mNewAgentWith), waiting, rename, item(mSendToAgent), sep}, agentItems...),
 		menuTermPrefix: append([]flatte.MenuItem{
 			item(mNewTerm),
 			closeTerm, sep, hideTerm, showHidden, sep, clear, sep, next, prev, sep,
@@ -241,7 +257,50 @@ func Menus(s *State) []flatte.Menu {
 	for _, menu := range menuCatalog {
 		menus = append(menus, flatte.Menu{Title: menu.title, Items: items[menu.prefix]})
 	}
-	return s.menusHere(menus)
+	menus = s.menusHere(menus)
+	for i := range menus {
+		s.freeChords(menus[i].Items)
+		if s.activeOverlay() != overlayNone { // what it keeps back shows so
+			for j := range menus[i].Items {
+				s.dimBehindOverlay(&menus[i].Items[j])
+			}
+		}
+	}
+	return menus
+}
+
+// freeChords takes the chords off the items that are off, and those under
+// them, when the chord means something else here (leavesKey) or the command
+// says why it can do nothing: a menu bar swallows an item's chord even then.
+// An item that is off and has nothing to say keeps showing its chord.
+func (s *State) freeChords(items []flatte.MenuItem) {
+	for i := range items {
+		it := &items[i]
+		s.freeChords(it.Items)
+		leaves := func(k flatte.KeyEvent) bool { return s.leavesKey(it.ID, k) }
+		if it.Disabled && (slices.ContainsFunc(it.Keys, leaves) || s.whyNot(it.ID) != "" || slices.Contains(saysWhenOff, it.ID)) {
+			it.Keys = nil
+		}
+	}
+}
+
+// saysWhenOff are the commands that say, wherever the keyboard is, that they
+// have nothing to go to. Those whyNot speaks for are not here.
+var saysWhenOff = []string{mNextWaiting, mNextComment, mPrevComment, mShowBookmarks, mFileSymbols,
+	mNextChange, mPrevChange, mRevertChange}
+
+// dimBehindOverlay disables it, or the items under it, while the open
+// overlay keeps its command back; Close Tab closes the overlay.
+func (s *State) dimBehindOverlay(it *flatte.MenuItem) {
+	for i := range it.Items {
+		s.dimBehindOverlay(&it.Items[i])
+	}
+	switch {
+	case it.ID == mCloseTab:
+		it.Disabled = false
+	case it.ID != "" && !s.commandNow(it.ID):
+		it.Disabled = true
+	}
 }
 
 // splitItems are the ways to split the terminal or the editor.
@@ -326,17 +385,18 @@ func (s *State) canEditMenu(id string) bool {
 		return ok
 	case mBookmarkToggle, mBookmarkMnemonic, mSurround:
 		return true
+	case mStartLine, mStartLineBefore:
+		_, field := s.textInput()
+		return field == nil
 	case mGoToDefinition, mFindUsages:
 		return true
-	case mGoToImplementation, mReformat, mOptimizeImports, mParameterInfo, mQuickDoc, mRename,
-		mRefactorThis, mExtractFunction, mExtractVariable, mInline, mMoveRefactor, mCallHierarchy, mTypeHierarchy:
-		return s.hasServer()
 	}
-	return true
+	return !slices.Contains(serverCommands, id) || s.hasServer()
 }
 
 func (s *State) editMenu(id string, fx flatte.Effects[State]) {
 	if !s.canEditMenu(id) {
+		s.notice = s.whyNot(id)
 		return
 	}
 	if target, a := s.typingArea(); a != nil {
@@ -380,6 +440,8 @@ func (s *State) editMenu(id string, fx flatte.Effects[State]) {
 		s.deleteLine(fx)
 	case mJoinLines:
 		s.joinLines(fx)
+	case mStartLine, mStartLineBefore:
+		s.startLine(id == mStartLineBefore, fx)
 	case mMoveLineUp:
 		s.moveLine(true, fx)
 	case mMoveLineDown:
@@ -427,7 +489,7 @@ func (s *State) editMenu(id string, fx flatte.Effects[State]) {
 		s.stepProblem(1)
 	case mPrevProblem:
 		s.stepProblem(-1)
-	case mRefactorThis, mExtractFunction, mExtractVariable, mInline, mMoveRefactor:
+	case mRefactorThis, mExtractFunction, mExtractVariable, mInline, mMoveRefactor, mChangeSignature:
 		s.refactor(id, fx)
 	case mCallHierarchy:
 		s.showHierarchy(hierarchyCalls, fx)
@@ -444,13 +506,23 @@ func (s *State) editMenu(id string, fx flatte.Effects[State]) {
 	}
 }
 
-// menu runs a menu choice (from the bar, a toolbar button, or a shortcut).
+// menu runs a menu choice (from the bar, a toolbar button, or a shortcut),
+// unless an overlay is open that keeps it back (commandNow).
 func (s *State) menu(id string, fx flatte.Effects[State]) {
-	if s.navigation != nil {
-		s.closeNavigation()
-	}
 	if !s.commandHere(id) {
 		return
+	}
+	if !s.commandNow(id) {
+		if id == mCloseTab { // what Close Tab closes is on top
+			s.closeOverlay()
+		}
+		return
+	}
+	if o := s.shownOverlay(); o != nil && o.pass != nil && id != mQuit {
+		if o.pass(s, id, fx) {
+			return
+		}
+		s.closeOverlay()
 	}
 	s.notice = ""
 	s.rememberQuickCommand(id)
@@ -477,8 +549,10 @@ func (s *State) menu(id string, fx flatte.Effects[State]) {
 		s.openFindWindow(false, fx)
 	case mFindFiles:
 		s.openFindWindow(true, fx)
-	case mSearchPane:
-		toggleSearch(s, fx)
+	case mNextResult:
+		s.stepResult(1, fx)
+	case mPrevResult:
+		s.stepResult(-1, fx)
 	case mReplaceInFiles:
 		s.openReplaceInFiles(fx)
 	case mGoToDefinition:
@@ -518,13 +592,15 @@ func (s *State) menu(id string, fx flatte.Effects[State]) {
 		}
 		s.editMenu(id, fx)
 	case mUndo, mRedo, mCut, mCopy, mPaste, mSelectAll, mLineComment, mBlockComment, mReplace, mFindNext, mFindPrev, mNextMatch, mSuggest, mQuickFix, mNextProblem, mPrevProblem, mFold, mUnfold, mFoldAll, mUnfoldAll,
-		mDuplicate, mDeleteLine, mJoinLines, mMoveLineUp, mMoveLineDown, mSelectAllOccurrences, mExtendSelection, mShrinkSelection, mMoveStatementUp, mMoveStatementDown,
+		mDuplicate, mDeleteLine, mJoinLines, mStartLine, mStartLineBefore, mMoveLineUp, mMoveLineDown, mSelectAllOccurrences, mExtendSelection, mShrinkSelection, mMoveStatementUp, mMoveStatementDown,
 		mGoToImplementation, mReformat, mOptimizeImports, mParameterInfo, mQuickDoc, mRename,
 		mBookmarkToggle, mBookmarkMnemonic, mSurround,
-		mRefactorThis, mExtractFunction, mExtractVariable, mInline, mMoveRefactor, mCallHierarchy, mTypeHierarchy:
+		mRefactorThis, mExtractFunction, mExtractVariable, mInline, mMoveRefactor, mChangeSignature, mCallHierarchy, mTypeHierarchy:
 		s.editMenu(id, fx)
 	case mGoToSymbol:
 		s.openGoToSymbol(fx)
+	case mFileSymbols:
+		s.openFileSymbols(fx)
 	case mGoToLine:
 		s.openQuickMode(quickLine)
 	case mRecentFiles:
@@ -574,13 +650,17 @@ func (s *State) menu(id string, fx flatte.Effects[State]) {
 		} else {
 			s.requestCloseTab(s.tabIndex(s.currentFile().path), fx)
 		}
+	case mFinishWaiting:
+		s.finishWaiting(fx)
 	case mSettings:
 		s.openSettings(fx)
 	case mKeyboardShortcuts:
 		s.openSettings(fx)
 		s.showGroup("keyboard", fx)
-	case mNewAgent:
-		s.newAgentSession(fx)
+	case mNewAgent, mNewAgentWith:
+		s.newAgentSession(id == mNewAgentWith, "", fx)
+	case mNextWaiting:
+		s.nextWaiting(1, fx)
 	case mSendToAgent:
 		s.sendShortcut(fx)
 	case mRenameAgent:
@@ -610,8 +690,6 @@ func (s *State) menu(id string, fx flatte.Effects[State]) {
 		s.showChanges(fx)
 	case mBranches:
 		s.openBranches(fx)
-	case mCommit:
-		toggleCommit(s, fx)
 	case mAnnotate:
 		s.toggleAnnotate()
 	case mFileHistory, mSelectionHistory:
@@ -628,20 +706,38 @@ func (s *State) menu(id string, fx flatte.Effects[State]) {
 		s.branchWrite("Pulling…", vcs.Pull, nil, true, fx)
 	case mFetch:
 		s.branchWrite("Fetching…", vcs.Fetch, nil, false, fx)
+	case mReviewBranch:
+		s.openRefPick("")
+	case mReviewPull:
+		s.openPullPick(fx)
 	case mChangedFiles:
 		session := ""
 		if sel := s.selectedSession(); s.narrowed() && sel.Detailed() {
 			session = sel.ID // only the agent's, as Files shows
 		}
 		s.openChanges(s.project(), session, fx).agent = session
-	case mNextChange:
-		s.stepChange(1)
-	case mPrevChange:
-		s.stepChange(-1)
+	case mNextChange, mPrevChange:
+		if s.notice = s.whyNot(id); s.notice == "" {
+			s.stepChange(map[string]int{mNextChange: 1, mPrevChange: -1}[id])
+		}
+	case mPeekChange:
+		s.peekAtCaret()
+	case mRevertChange:
+		s.revertChangeAtCaret(fx)
+	case mStageLines:
+		s.stageShown(fx)
 	case mNextUnreviewed:
 		s.nextUnreviewed(fx)
 	case mAcceptNext:
 		s.acceptNext(fx)
+	case mComment:
+		s.commentHere()
+	case mNextComment:
+		s.stepComment(1, fx)
+	case mPrevComment:
+		s.stepComment(-1, fx)
+	case mSendComments:
+		s.openSend(fx)
 	case mSemanticDiff:
 		s.toggleDiffText()
 	case mNextTab:
@@ -652,23 +748,22 @@ func (s *State) menu(id string, fx flatte.Effects[State]) {
 		for _, f := range s.dirtyFiles() {
 			s.saveFile(f, fx)
 		}
-	case mToggleFiles:
-		s.flipTool(toolFiles)
-		s.leaveHidden()
-	case mToggleAgents:
-		s.flipTool(toolAgents)
-		s.leaveHidden()
-	case mToggleOutline:
-		s.flipTool(toolOutline)
-		s.leaveHidden()
-	case mToggleProblems:
-		s.toggleProblems(fx)
-	case mGitLog:
-		toggleGitLog(s, fx)
+	case mNewFile:
+		if t, ok := s.toolFor(toolFiles); ok && !t.isOpen(s) { // its name is typed there
+			t.toggle(s, fx)
+		}
+		s.beginTreeEdit(treeCreateFile, s.filesTree().CursorID())
+	case mRenameFile:
+		s.beginTreeRename(s.filesTree().CursorID())
+	case mTrashFile:
+		s.confirmTreeTrash(s.filesTree().CursorID(), fx)
+	case mToggleFiles, mToggleAgents, mSearchPane, mToggleProblems, mCommit, mToggleOutline, mToggleTerm, mGitLog:
+		all := toolTable()
+		s.summonTool(all[slices.IndexFunc(all, func(t tool) bool { return t.cmd == id })].id, fx)
+	case mGitOwnCommits:
+		s.showOwnCommits(refHead, fx)
 	case mRunLinters:
 		s.runLinters(fx)
-	case mToggleTerm:
-		s.toggleTerminal(fx)
 	case mShowWelcome:
 		s.readWelcome(true, false, fx)
 	case mResetToolLayout:

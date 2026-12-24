@@ -38,18 +38,15 @@ type paneTab struct {
 
 // tabIndex is path's tab, or -1.
 func (s *State) tabIndex(path string) int {
-	for i, t := range s.activeTabs() {
-		if t.terminal == nil && t.path == path {
-			return i
-		}
-	}
-	return -1
+	return s.paneTabIndex(s.pane, path)
 }
 
 // openTab shows path in a tab: its own when it has one (kept, when keep),
 // else a new one after the current tab — taking the preview's place when
-// this is a preview too.
+// this is a preview too. A terminal the active pane shows stays in view:
+// the file goes to another pane (leaveTerminalPane).
 func (s *State) openTab(path string, keep bool, fx flatte.Effects[State]) {
+	s.leaveTerminalPane(path)
 	if i := s.tabIndex(path); i >= 0 {
 		if keep {
 			s.activeTabs()[i].preview = false
@@ -97,9 +94,10 @@ func (s *State) dropFile(path string, fx flatte.Effects[State]) {
 	if p := s.clipboardPaste; p != nil && p.file != nil && p.pane == s.pane && p.file.path == path {
 		*p = pasteTarget{}
 	}
+	s.settleWaits(fx) // while what the tab showed is still known
 	if isPage(path) {
 		s.dropDiff(path, fx)
-		s.dropChanges(path)
+		s.dropChanges(path, fx)
 		s.dropHistory(path)
 		s.dropMerge(path)
 		return
@@ -138,6 +136,10 @@ func (s *State) requestCloseTab(i int, fx flatte.Effects[State]) {
 	f, ok := s.files[path]
 	if _, kept := s.restore.unsaved[path]; kept && (!ok || !f.ready()) {
 		s.requestDropKept(path, fx)
+		return
+	}
+	if ok && f.ready() && f.saveOut() && !s.openElsewhere(f) { // it goes once the save lands
+		f.closeAfterSave = s.activePane().viewID
 		return
 	}
 	if !ok || !f.ready() || !f.doc.Dirty() || s.openElsewhere(f) {
@@ -227,18 +229,18 @@ func (s *State) closeTab(path string, fx flatte.Effects[State]) {
 	s.showPaneTab(s.pane, i, fx)
 }
 
-// closeSavedTabs closes the tabs whose "Save" before closing has landed,
-// in the active pane; one asked in a pane the user has left since stays
-// open.
+// closeSavedTabs closes the tabs whose save before closing has landed, in
+// the active pane, asking about what was typed since; one asked in a pane
+// the user has left since stays open.
 func (s *State) closeSavedTabs(fx flatte.Effects[State]) {
 	for _, f := range s.files {
-		if f.closeAfterSave == 0 || f.saving {
+		if f.closeAfterSave == 0 || f.saveOut() {
 			continue
 		}
 		view := f.closeAfterSave
 		f.closeAfterSave = 0
-		if f.saveErr == nil && f.ready() && !f.doc.Dirty() && view == s.activePane().viewID {
-			s.closeTab(f.path, fx)
+		if f.saveErr == nil && f.ready() && view == s.activePane().viewID {
+			s.requestCloseTab(s.tabIndex(f.path), fx)
 		}
 	}
 }
@@ -531,6 +533,9 @@ func (s *State) tabNameAt(path string, tabs []paneTab) string {
 	}
 	if key, ok := diffOf(path); ok {
 		p, rev := splitDiffKey(key)
+		if _, _, ok := filesOf(rev); ok {
+			return baseName(p) + " (diff)"
+		}
 		switch rev {
 		case indexRev:
 			return baseName(p) + " (unstaged)"
@@ -544,7 +549,8 @@ func (s *State) tabNameAt(path string, tabs []paneTab) string {
 			return baseName(p) + " · Local " + t.Local().Format("15:04")
 		}
 		what := " (changes)"
-		if _, _, ok := sessionOf(rev); ok {
+		_, _, session := sessionOf(rev)
+		if _, _, branch := branchRevOf(rev); session || branch {
 			what = " (review)"
 		}
 		if from := s.originName(p); from != "" {
@@ -559,7 +565,13 @@ func (s *State) tabNameAt(path string, tabs []paneTab) string {
 		return "Merge · " + baseName(p)
 	}
 	if key, ok := changesOf(path); ok {
+		if _, id, ok := strings.Cut(key, reviewSep); ok {
+			return "Review · " + branchReviewName(id)
+		}
 		if _, ref, ok := strings.Cut(key, againstSep); ok {
+			if cl := s.changes[key]; cl != nil && cl.name != "" {
+				ref = cl.name
+			}
 			return "Compare · " + ref
 		}
 		dir, session, _ := strings.Cut(key, "\x00")

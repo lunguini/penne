@@ -83,6 +83,9 @@ func Dir(stateDir, root string) string {
 	return filepath.Join(stateDir, "history", hex.EncodeToString(sum[:8]))
 }
 
+// Folder is where the store keeps the project's history.
+func (s *Store) Folder() string { return s.dir }
+
 // PruneStores removes the stores under stateDir (Dir's) whose index was
 // last written more than MaxAge before now: every version in them is past
 // its age, and a store is pruned only when opened, so a deleted or
@@ -176,6 +179,23 @@ func (s *Store) Baseline(session, name string) (e Entry, ok bool, err error) {
 	return s.entries[i], true, nil
 }
 
+// Baselines are the contents kept under name for every session, oldest
+// first.
+func (s *Store) Baselines(name string) ([]Entry, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if err := s.load(); err != nil {
+		return nil, err
+	}
+	var out []Entry
+	for _, e := range s.entries {
+		if e.Baseline != "" && e.Path == name {
+			out = append(out, e)
+		}
+	}
+	return out, nil
+}
+
 func (s *Store) record(at time.Time, path string, content []byte, label string, mark bool) (bool, error) {
 	return s.add(Entry{Time: at, Path: path, Label: label}, content, mark)
 }
@@ -183,7 +203,7 @@ func (s *Store) record(at time.Time, path string, content []byte, label string, 
 // add keeps content as e, at e's time (zero: now); without mark, not when
 // the file's version before it has the same.
 func (s *Store) add(e Entry, content []byte, mark bool) (bool, error) {
-	if int64(len(content)) > s.limits.MaxFile || !workspace.Text(content) {
+	if !s.keeps(content) {
 		return false, ErrSkipped
 	}
 	s.mu.Lock()
@@ -200,24 +220,116 @@ func (s *Store) add(e Entry, content []byte, mark bool) (bool, error) {
 	for at0 > 0 && s.entries[at0-1].Time.After(e.Time) {
 		at0--
 	}
-	sum := sha256.Sum256(content)
-	hash := hex.EncodeToString(sum[:])
-	if i := s.latestBefore(e.Path, at0); !mark && i >= 0 && s.entries[i].Hash == hash {
+	e.Hash = hashOf(content)
+	if i := s.latestBefore(e.Path, at0); !mark && i >= 0 && s.entries[i].Hash == e.Hash {
 		return false, nil
 	}
-	stored, err := s.writeObject(hash, content)
-	if err != nil {
+	if err := s.keep(at0, []Entry{e}, [][]byte{content}, workspace.WriteAtomic); err != nil {
 		return false, err
-	}
-	e.Hash, e.Size, e.Stored = hash, int64(len(content)), stored
-	if err := s.append(e); err != nil {
-		return false, err
-	}
-	s.entries = slices.Insert(s.entries, at0, e)
-	if s.recorded++; s.recorded >= pruneEvery {
-		return true, s.prune()
 	}
 	return true, nil
+}
+
+// Text is a file's content to keep with others (KeepAll).
+type Text struct {
+	Path    string
+	Content []byte
+	At      time.Time // zero: now
+}
+
+// KeepAll keeps texts, the files of one change, as the versions label
+// names: as Mark does when mark is set, else as Record. Those the store
+// does not keep are left out. It costs far less than one at a time: a
+// power cut can lose them until the drive is next written through
+// (workspace.WriteAtomicSoon).
+func (s *Store) KeepAll(texts []Text, label string, mark bool) error {
+	return s.keepAll(texts, Entry{Label: label}, mark)
+}
+
+// KeepBaselines is KeepBaseline for the files of one change, at the cost
+// of KeepAll.
+func (s *Store) KeepBaselines(texts []Text, session string) error {
+	return s.keepAll(texts, Entry{Label: "Baseline", Baseline: session}, true)
+}
+
+// keepAll keeps texts, each as e with its path.
+func (s *Store) keepAll(texts []Text, e Entry, mark bool) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if err := s.load(); err != nil {
+		return err
+	}
+	newest := map[string]string{} // by path: its newest version's hash
+	if !mark {
+		for _, had := range s.entries {
+			if had.Baseline == "" {
+				newest[had.Path] = had.Hash
+			}
+		}
+	}
+	now := s.now()
+	texts = slices.Clone(texts)
+	for i := range texts {
+		if texts[i].At.IsZero() {
+			texts[i].At = now
+		}
+	}
+	slices.SortStableFunc(texts, func(a, b Text) int { return a.At.Compare(b.At) })
+	var entries []Entry
+	var contents [][]byte
+	for _, t := range texts {
+		if !s.keeps(t.Content) {
+			continue
+		}
+		hash := hashOf(t.Content)
+		if !mark && newest[t.Path] == hash {
+			continue
+		}
+		newest[t.Path] = hash
+		e.Time, e.Path, e.Hash = t.At, t.Path, hash
+		entries, contents = append(entries, e), append(contents, t.Content)
+	}
+	if len(entries) == 0 {
+		return nil
+	}
+	byTime := func(a, b Entry) int { return a.Time.Compare(b.Time) }
+	if err := s.keep(len(s.entries), entries, contents, workspace.WriteAtomicSoon); err != nil {
+		return err
+	}
+	if !slices.IsSortedFunc(s.entries, byTime) { // others were kept since the first of them
+		slices.SortStableFunc(s.entries, byTime)
+	}
+	return nil
+}
+
+// keeps reports whether the store keeps content.
+func (s *Store) keeps(content []byte) bool {
+	return int64(len(content)) <= s.limits.MaxFile && workspace.Text(content)
+}
+
+func hashOf(content []byte) string {
+	sum := sha256.Sum256(content)
+	return hex.EncodeToString(sum[:])
+}
+
+// keep writes contents, the objects of entries, with write, and puts the
+// entries in the index at at.
+func (s *Store) keep(at int, entries []Entry, contents [][]byte, write objectWriter) error {
+	for i, content := range contents {
+		stored, err := s.writeObject(entries[i].Hash, content, write)
+		if err != nil {
+			return err
+		}
+		entries[i].Size, entries[i].Stored = int64(len(content)), stored
+	}
+	if err := s.append(entries); err != nil {
+		return err
+	}
+	s.entries = slices.Insert(s.entries, at, entries...)
+	if s.recorded += len(entries); s.recorded >= pruneEvery {
+		return s.prune()
+	}
+	return nil
 }
 
 // History is path's versions, newest first.
@@ -286,6 +398,34 @@ func (s *Store) Prune() error {
 	return s.prune()
 }
 
+// Moved has the versions of the file from, or of the files in the folder
+// from, be to's: it was renamed. What was kept for agent sessions stays
+// under the old name, which their reviews compare.
+func (s *Store) Moved(from, to string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if err := s.load(); err != nil {
+		return err
+	}
+	entries, moved := slices.Clone(s.entries), false
+	for i := range entries {
+		e := &entries[i]
+		rest, ok := strings.CutPrefix(e.Path, from)
+		if e.Baseline != "" || !ok || rest != "" && !os.IsPathSeparator(rest[0]) {
+			continue
+		}
+		e.Path, moved = to+rest, true
+	}
+	if !moved {
+		return nil
+	}
+	if err := s.rewrite(entries); err != nil {
+		return err
+	}
+	s.entries = entries
+	return nil
+}
+
 // latestBefore is the index of path's newest entry before entry n, or -1.
 func (s *Store) latestBefore(path string, n int) int {
 	for i := n - 1; i >= 0; i-- {
@@ -337,9 +477,12 @@ func (s *Store) load() error {
 	return nil
 }
 
+// objectWriter is workspace.WriteAtomic, or WriteAtomicSoon.
+type objectWriter func(path string, data []byte, perm, dirPerm fs.FileMode) error
+
 // writeObject stores content under its hash, unless it is there; it
 // returns the object's size.
-func (s *Store) writeObject(hash string, content []byte) (int64, error) {
+func (s *Store) writeObject(hash string, content []byte, write objectWriter) (int64, error) {
 	path := s.objectPath(hash)
 	if fi, err := os.Stat(path); err == nil {
 		return fi.Size(), nil
@@ -352,19 +495,18 @@ func (s *Store) writeObject(hash string, content []byte) (int64, error) {
 	if err := z.Close(); err != nil {
 		return 0, err
 	}
-	if err := workspace.WriteAtomic(path, buf.Bytes(), 0o600, 0o700); err != nil {
+	if err := write(path, buf.Bytes(), 0o600, 0o700); err != nil {
 		return 0, err
 	}
 	return int64(buf.Len()), nil
 }
 
-// append adds e to the index file.
-func (s *Store) append(e Entry) error {
-	line, err := json.Marshal(e)
+// append adds entries to the index file.
+func (s *Store) append(entries []Entry) error {
+	lines, err := indexLines(entries)
 	if err != nil {
 		return err
 	}
-	line = append(line, '\n')
 	if err := os.MkdirAll(s.dir, 0o700); err != nil {
 		return err
 	}
@@ -372,14 +514,14 @@ func (s *Store) append(e Entry) error {
 	if err != nil {
 		return err
 	}
-	if _, err := f.Write(line); err != nil {
+	if _, err := f.Write(lines); err != nil {
 		f.Close()
 		return err
 	}
 	if err := f.Close(); err != nil {
 		return err
 	}
-	s.indexSize += int64(len(line))
+	s.indexSize += int64(len(lines))
 	return nil
 }
 
@@ -415,20 +557,29 @@ func (s *Store) prune() error {
 
 // rewrite replaces the index with entries.
 func (s *Store) rewrite(entries []Entry) error {
+	lines, err := indexLines(entries)
+	if err != nil {
+		return err
+	}
+	if err := workspace.WriteAtomic(s.indexPath(), lines, 0o600, 0o700); err != nil {
+		return err
+	}
+	s.indexSize = int64(len(lines))
+	return nil
+}
+
+// indexLines is entries as the index has them.
+func indexLines(entries []Entry) ([]byte, error) {
 	var buf bytes.Buffer
 	for _, e := range entries {
 		line, err := json.Marshal(e)
 		if err != nil {
-			return err
+			return nil, err
 		}
 		buf.Write(line)
 		buf.WriteByte('\n')
 	}
-	if err := workspace.WriteAtomic(s.indexPath(), buf.Bytes(), 0o600, 0o700); err != nil {
-		return err
-	}
-	s.indexSize = int64(buf.Len())
-	return nil
+	return buf.Bytes(), nil
 }
 
 // removeUnnamed deletes the objects no entry names: pruned versions, and

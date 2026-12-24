@@ -32,6 +32,14 @@ type Branch struct {
 	When     time.Time
 	Recent   int // checkout recency from HEAD's reflog; lower is newer
 	Current  bool
+	Commit   string // the commit it points at
+	// Tracked is the commit Upstream points at. Ahead and Behind are known
+	// once Counted (TrackBranches); Gone, there is nothing to count: the
+	// upstream it is set to no longer exists.
+	Tracked       string
+	Counted, Gone bool
+	// Worktree is the other working tree that has it checked out ("" none).
+	Worktree string
 }
 
 // BranchState is the branch list and the inexpensive state shown in the title.
@@ -44,8 +52,21 @@ type BranchState struct {
 	Operation string
 	Detached  bool
 	Local     []Branch
-	Remote    []Branch
+	Remote    []Branch // the ones no local branch tracks
+	Followed  []Branch // the remote branches a local one tracks
+	Tags      []Tag    // newest first
 	Remotes   []string
+	// Rebasing is the branch a rebase under way will move ("" none, or not
+	// known): HEAD is detached meanwhile.
+	Rebasing string
+	// Worktrees are the repository's other working trees.
+	Worktrees []Worktree
+	// Trunk is the repository's main branch: its local ref when there is
+	// one, then its remote's (empty: not known). See trunkRefs.
+	Trunk []string
+	// Stamp changes when a ref, the branches' configuration or another
+	// working tree's HEAD does.
+	Stamp string
 }
 
 // ConflictError reports a merge or rebase that stopped with conflicts.
@@ -72,7 +93,9 @@ type NotMergedError struct{ Err error }
 func (e *NotMergedError) Error() string { return e.Err.Error() }
 func (e *NotMergedError) Unwrap() error { return e.Err }
 
-// ListBranches lists local and untracked remote branches in dir's repository.
+// ListBranches lists the branches, tags and other working trees of dir's
+// repository. How far each branch is ahead of and behind its upstream takes
+// a walk of the history for each: TrackBranches counts those apart.
 func ListBranches(ctx context.Context, dir string) (BranchState, error) {
 	top, err := branchTop(ctx, dir)
 	if err != nil {
@@ -89,55 +112,23 @@ func ListBranches(ctx context.Context, dir string) (BranchState, error) {
 	}
 	state := headState
 
-	localOut, err := branchGit(ctx, top, "for-each-ref", "--format=%(refname:lstrip=2)%00%(upstream)%00%(upstream:track,nobracket)%00%(committerdate:unix)", "refs/heads")
-	if err != nil {
+	if state.Worktrees, err = worktrees(ctx, top); err != nil {
 		return BranchState{}, err
-	}
-	tracked := map[string]bool{}
-	recent := branchCheckoutOrder(ctx, top)
-	for _, line := range strings.Split(strings.TrimSpace(string(localOut)), "\n") {
-		if line == "" {
-			continue
-		}
-		parts := strings.SplitN(line, "\x00", 4)
-		if len(parts) != 4 {
-			continue
-		}
-		upstream, remote := strings.CutPrefix(parts[1], "refs/remotes/")
-		if remote {
-			tracked[upstream] = true
-		} else {
-			upstream = strings.TrimPrefix(upstream, "refs/heads/")
-		}
-		b := Branch{Name: parts[0], Upstream: upstream, Recent: recent[parts[0]], Current: !headState.Detached && parts[0] == headState.Branch}
-		if n, e := strconv.ParseInt(parts[3], 10, 64); e == nil {
-			b.When = time.Unix(n, 0)
-		}
-		b.Ahead, b.Behind = trackCounts(parts[2])
-		state.Local = append(state.Local, b)
-	}
-	remoteOut, err := branchGit(ctx, top, "for-each-ref", "--format=%(refname:lstrip=2)%00%(symref)%00%(committerdate:unix)", "refs/remotes")
-	if err != nil {
-		return BranchState{}, err
-	}
-	for _, line := range strings.Split(strings.TrimSpace(string(remoteOut)), "\n") {
-		parts := strings.SplitN(line, "\x00", 3)
-		if len(parts) != 3 || parts[1] != "" || tracked[parts[0]] {
-			continue
-		}
-		b := Branch{Name: parts[0]}
-		if n, e := strconv.ParseInt(parts[2], 10, 64); e == nil {
-			b.When = time.Unix(n, 0)
-		}
-		state.Remote = append(state.Remote, b)
 	}
 	remoteNames, err := branchGit(ctx, top, "remote")
 	if err != nil {
 		return BranchState{}, err
 	}
 	state.Remotes = strings.Fields(string(remoteNames))
+	out, err := branchGit(ctx, top, "for-each-ref", "--format="+refFormat, "refs/heads", "refs/remotes", "refs/tags")
+	if err != nil {
+		return BranchState{}, err
+	}
+	readRefs(&state, string(out), branchCheckoutOrder(ctx, top))
+	state.Trunk = trunkRefs(ctx, top, state, string(out))
 	sortBranches(state.Local)
 	sortBranches(state.Remote)
+	sortBranches(state.Followed)
 	return state, nil
 }
 
@@ -212,6 +203,10 @@ func pollBranchHead(ctx context.Context, top, gitDir string) (BranchState, error
 		state.Commit = branchCommit(gitDir, state.Branch)
 	}
 	state.Operation = branchOperationAt(gitDir)
+	if state.Detached && state.Operation == "rebasing" {
+		state.Rebasing = rebasedBranch(gitDir)
+	}
+	state.Stamp = refsStamp(commonDir(gitDir))
 	return state, nil
 }
 
@@ -219,13 +214,7 @@ func pollBranchHead(ctx context.Context, top, gitDir string) (BranchState, error
 // files ("" when it has none yet): its loose ref, else packed-refs. A linked
 // worktree's refs are in the common Git directory.
 func branchCommit(gitDir, branch string) string {
-	common := gitDir
-	if b, err := os.ReadFile(filepath.Join(gitDir, "commondir")); err == nil {
-		common = strings.TrimSpace(string(b))
-		if !filepath.IsAbs(common) {
-			common = filepath.Join(gitDir, common)
-		}
-	}
+	common := commonDir(gitDir)
 	ref := "refs/heads/" + branch
 	if b, err := os.ReadFile(filepath.Join(common, filepath.FromSlash(ref))); err == nil {
 		return strings.TrimSpace(string(b))
@@ -429,6 +418,9 @@ func Pull(ctx context.Context, dir string) error {
 	return operationError(ctx, top, "merge", err)
 }
 
+// ErrNoRemote is a repository with no remote to push to.
+var ErrNoRemote = errors.New("This repository has no remote")
+
 // PushTarget returns the remote and branch for a push. setUpstream is true
 // when the current local branch has no upstream.
 func PushTarget(ctx context.Context, dir, branch string) (remote, target string, setUpstream bool, err error) {
@@ -456,6 +448,9 @@ func PushTarget(ctx context.Context, dir, branch string) (remote, target string,
 			return "", "", false, errors.New("invalid branch upstream")
 		}
 		return remote, target, false, nil
+	}
+	if len(state.Remotes) == 0 {
+		return "", "", false, ErrNoRemote
 	}
 	remote = "origin"
 	if len(state.Remotes) == 1 {

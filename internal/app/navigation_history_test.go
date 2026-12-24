@@ -406,7 +406,7 @@ func TestHistoryPlacesMoveWithEdits(t *testing.T) {
 		t.Fatalf("history %v, want %v", s.navigationBack, want)
 	}
 	typeText(d, "\n\n\n")
-	if want := []place{{path: "a.go", line: 1, col: 1}, {path: "a.go", line: 38, col: 1}}; !slices.Equal(s.navigationBack, want) {
+	if want := []place{{path: "a.go", line: 4, col: 1}, {path: "a.go", line: 38, col: 1}}; !slices.Equal(s.navigationBack, want) {
 		t.Fatalf("after three lines above: history %v, want %v", s.navigationBack, want)
 	}
 	d.Send(cmdKey('['))

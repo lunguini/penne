@@ -69,6 +69,10 @@ func (s *State) agentClick(m flatte.MouseEvent, fx flatte.Effects[State]) bool {
 		s.inputEvent(m, fx)
 		return true
 	}
+	if id, ok := strings.CutPrefix(m.Target, agentAskPrefix); ok {
+		s.askOf(id, fx)
+		return true
+	}
 	if id, ok := strings.CutPrefix(m.Target, agentResumePrefix); ok {
 		s.resumeSession(a.sessions[id], fx)
 		return true
@@ -84,8 +88,9 @@ func (s *State) agentClick(m flatte.MouseEvent, fx flatte.Effects[State]) bool {
 		return true
 	}
 	if id, ok := strings.CutPrefix(m.Target, agentForgetPrefix); ok {
-		delete(a.sessions, id)
-		s.followTouches()
+		if sess := a.sessions[id]; sess != nil {
+			s.forgetSession(sess, fx)
+		}
 		return true
 	}
 	id, ok := strings.CutPrefix(m.Target, agentPrefix)
@@ -130,22 +135,28 @@ func (s *State) showSession(sess *agent.Session, fx flatte.Effects[State]) {
 			return
 		}
 	case sess.State == agent.Done:
-		s.notice = "“" + sessionTitle(sess) + "” has ended"
+		s.notice = quoteTitle(sess) + " has ended"
 		if resumable(sess.ID) {
 			s.notice += ": Resume (▶) continues it in a new terminal"
 		}
 		return
-	case sess.Zmx != "" && s.zmxProgram() != "":
+	case s.canAttach(sess):
 		if tm = s.attachSession(sess, fx); tm == nil {
 			return
 		}
 	default:
-		s.notice = "“" + sessionTitle(sess) + "” runs in a terminal outside Penne; Penne shows its state here"
+		s.notice = quoteTitle(sess) + " runs in a terminal outside Penne; Penne shows its state here"
 		return
 	}
 	s.terms.open = true
 	s.showTerminal(tm)
 	s.pointAt(tm, fx)
+}
+
+// canAttach reports whether Penne can open a terminal on the zmx session
+// sess runs in.
+func (s *State) canAttach(sess *agent.Session) bool {
+	return sess.Zmx != "" && s.zmxProgram() != ""
 }
 
 // attachSession opens a terminal on the zmx session sess runs in (nil when
@@ -339,7 +350,7 @@ func (s *State) agentsBody(g bool) layout.Node {
 	case !a.installed:
 		advise("Connect Claude Code to also see prompts, tools, subagents and changed files.", idAgentConnect, "Connect Claude Code…", "Add Penne's hook to Claude Code's settings")
 	case a.outdated:
-		advise("This Penne can also show subagents.", idAgentConnect, "Update connection…", "Add Penne's hook for the events it now listens to")
+		advise("This Penne can also answer permissions.", idAgentConnect, "Update connection…", "Add Penne's hook for the events it now listens to")
 	case silent:
 		advise("Claude Code is not running Penne's hook. Your organization may allow only managed hooks, so prompts, tools, subagents and changed files are not shown.", idAgentCopyHook, "Copy hook for your administrator", "Managed settings that run Penne's hook")
 	}
@@ -413,7 +424,7 @@ func (s *State) agentRow(sess *agent.Session, g bool) layout.Node {
 			chip.Tooltip = "Show terminal " + n
 		}
 		head = append(head, chip)
-	case sess.Zmx != "" && !ended && s.zmxProgram() != "":
+	case !ended && s.canAttach(sess):
 		markID.W, markID.Tooltip = layout.Points(16), "Attach the zmx session "+sess.Zmx+" in a terminal"
 		head = append(head, layout.Icon{NodeBase: markID, Name: layout.IconTerminal, Text: ">_", Style: subtle}) // a terminal, as kit spells IconTerminal
 	}
@@ -454,7 +465,7 @@ func (s *State) agentRow(sess *agent.Session, g bool) layout.Node {
 	switch {
 	case hidden:
 		tip += "  (its terminal is hidden: click to show it)"
-	case tm == nil && sess.Zmx != "" && !ended:
+	case tm == nil && !ended && s.canAttach(sess):
 		tip += "  (in zmx session " + sess.Zmx + ": click to open it)"
 	case sess.Terminal == "" && !ended:
 		tip += "  (runs outside Penne)"
@@ -478,7 +489,7 @@ func (s *State) agentRow(sess *agent.Session, g bool) layout.Node {
 }
 
 // sessionTitle is what sess is called in its row: its title, else its
-// folder's name.
+// folder's name. In a sentence it is quoteTitle.
 func sessionTitle(sess *agent.Session) string {
 	switch {
 	case sess.Title() != "":
@@ -505,7 +516,8 @@ func nowLine(sess *agent.Session, title string) layout.Node {
 		return nil
 	}
 	if sess.State == agent.NeedsPermission && sess.Tool != "" && sess.Error == "" {
-		text, style = "Asks: "+text, layout.TextStyle{Color: layout.ColorWarning}
+		return layout.Label{NodeBase: layout.NodeBase{ID: agentAskPrefix + sess.ID, W: layout.Grow(1), Tooltip: "See what it asks", Box: layout.Box{Interactive: true, Round: true}},
+			Text: "Asks: " + text, Style: layout.TextStyle{Color: layout.ColorWarning}, Truncate: true}
 	}
 	return layout.Label{NodeBase: layout.NodeBase{W: layout.Grow(1), Tooltip: text}, Text: text, Style: style, Truncate: true}
 }
@@ -705,6 +717,16 @@ func stateColor(st agent.State) layout.TextColor {
 		}
 	}
 	return layout.ColorSecondary
+}
+
+// stateLabel is what the legend calls st.
+func stateLabel(st agent.State) string {
+	for _, group := range stateLegend {
+		if slices.Contains(group.states, st) {
+			return group.label
+		}
+	}
+	return st.String()
 }
 
 // stateDot is a session's state as a dot in its color.
