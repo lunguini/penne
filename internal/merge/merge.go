@@ -130,21 +130,52 @@ func conflictAt(lines []string, at int, label string) (Segment, int, bool) {
 	return Segment{}, 0, false
 }
 
-// Markers is a conflict as git wrote it: its markers and sides.
-func (s Segment) Markers() []string {
-	if !s.Conflict {
-		return s.Common
-	}
+// written is a stretch of a conflict as git wrote it: a marker, then a
+// side's lines with where each is in the file.
+type written struct {
+	marker string
+	lines  []string
+	line   func(int) int
+}
+
+// asWritten is the conflict's stretches in git's order.
+func (s Segment) asWritten() []written {
 	label := func(mark, l string) string {
 		if l == "" {
 			return mark
 		}
 		return mark + " " + l
 	}
-	out := append([]string{label(markOurs, s.OursLabel)}, s.Ours...)
+	out := []written{{label(markOurs, s.OursLabel), s.Ours, s.OursLine}}
 	if s.HasBase {
-		out = append(append(out, label(markBase, s.BaseLabel)), s.Base...)
+		out = append(out, written{label(markBase, s.BaseLabel), s.Base, s.BaseLine})
 	}
-	out = append(append(out, markSplit), s.Theirs...)
-	return append(out, label(markTheirs, s.TheirsLabel))
+	return append(out, written{markSplit, s.Theirs, s.TheirsLine}, written{marker: label(markTheirs, s.TheirsLabel)})
+}
+
+// Markers is a conflict as git wrote it: its markers and sides.
+func (s Segment) Markers() []string {
+	if !s.Conflict {
+		return s.Common
+	}
+	var out []string
+	for _, w := range s.asWritten() {
+		out = append(append(out, w.marker), w.lines...)
+	}
+	return out
+}
+
+// MarkersLine is the file's line that line k of a conflict's Markers is, -1
+// for a marker or past the end.
+func (s Segment) MarkersLine(k int) int {
+	for _, w := range s.asWritten() {
+		if k--; k < 0 { // its marker
+			return -1
+		}
+		if k < len(w.lines) {
+			return w.line(k)
+		}
+		k -= len(w.lines)
+	}
+	return -1
 }

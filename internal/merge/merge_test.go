@@ -39,6 +39,20 @@ only theirs
 	// Written back with their markers, the text is what it was.
 	var back []string
 	for _, s := range segs {
+		if marked := s.Markers(); s.Conflict { // each knows where it is in the file
+			from := 0
+			for k, line := range marked {
+				if at := s.MarkersLine(k); at >= 0 {
+					from++
+					if lines[at] != line {
+						t.Errorf("line %d of the conflict, %q, is said to be the file's %d, %q", k, line, at, lines[at])
+					}
+				}
+			}
+			if sides := len(s.Ours) + len(s.Base) + len(s.Theirs); from != sides || s.MarkersLine(len(marked)) != -1 || s.MarkersLine(0) != -1 {
+				t.Errorf("%d lines have a place, want %d", from, sides)
+			}
+		}
 		back = append(back, s.Markers()...)
 	}
 	if !slices.Equal(back, lines) {
