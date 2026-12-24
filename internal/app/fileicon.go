@@ -1,6 +1,7 @@
 package app
 
 import (
+	"path"
 	"strings"
 
 	"github.com/lunguini/flatte/flatui/layout"
@@ -11,14 +12,14 @@ import (
 // extensions are Markdown is markdownExts', as for the preview. The tree,
 // the tab strip and the launcher all ask it, so a file looks the same
 // everywhere. The icons are monochrome: colour stays for status.
-func fileIcon(path string) layout.IconName {
-	name := strings.ToLower(baseName(path))
+func fileIcon(p string) layout.IconName {
+	name := strings.ToLower(baseName(p))
 	if icon, ok := iconNames[name]; ok {
 		return icon
 	}
 	for _, k := range fileKinds {
-		for _, p := range strings.Fields(k.prefixes) {
-			if strings.HasPrefix(name, p) {
+		for _, prefix := range strings.Fields(k.prefixes) {
+			if strings.HasPrefix(name, prefix) {
 				return k.icon
 			}
 		}
@@ -60,6 +61,19 @@ var fileKinds = []struct {
 	{icon: layout.IconImage, exts: "png jpg jpeg gif svg webp ico bmp tif tiff heic avif"},
 	{icon: layout.IconTerminal, names: ".envrc", exts: "sh bash zsh fish ps1 bat cmd"},
 	{icon: layout.IconText, exts: "txt text log rst"},
+}
+
+// isProse reports a file written for people to read, by its kind: Markdown,
+// plain text, a README.
+func isProse(p string) bool {
+	switch fileIcon(p) {
+	case layout.IconMarkdown, layout.IconText:
+		return true
+	case layout.IconBook: // a README, unless it is code (readme.go)
+		ext := strings.TrimPrefix(path.Ext(strings.ToLower(p)), ".")
+		return ext == "" || iconExtensions[ext] == layout.IconMarkdown || iconExtensions[ext] == layout.IconText
+	}
+	return false
 }
 
 // iconNames and iconExtensions index fileKinds' names and extensions.
