@@ -2,6 +2,7 @@ package app
 
 import (
 	"os"
+	"slices"
 	"strings"
 	"testing"
 
@@ -10,7 +11,111 @@ import (
 	"github.com/lunguini/flatte/flatui/layout"
 
 	"github.com/lunguini/penne/internal/agent"
+	"github.com/lunguini/penne/internal/term"
 )
+
+// withAgentPrograms puts programs on PATH, where New Agent Session looks
+// for the agents.
+func withAgentPrograms(programs ...string) testOption {
+	return func(d *deps) {
+		d.findProgram = func(program string) bool { return slices.Contains(programs, program) }
+	}
+}
+
+// agentStarts makes each new terminal a process that ends at once (the
+// test driver runs a scope's reader to its end) and returns the queue of
+// every one, where a started agent's command is typed.
+func agentStarts() (*[]*term.Queue, testOption) {
+	var queues []*term.Queue
+	return &queues, func(d *deps) {
+		d.startTerm = func(_ []string, _ string, _ []string, _, _ int, in *term.Queue) (term.Process, error) {
+			queues = append(queues, in)
+			proc := newFakeProc(in)
+			proc.end()
+			return proc, nil
+		}
+	}
+}
+
+// typedAt is what was typed at the n-th started shell's prompt. The queue
+// is closed first: a shell given nothing fails here instead of waiting.
+func typedAt(t *testing.T, queues *[]*term.Queue, n int) string {
+	t.Helper()
+	if len(*queues) <= n {
+		t.Fatalf("%d terminals started, want at least %d", len(*queues), n+1)
+	}
+	in := (*queues)[n]
+	in.Close()
+	b, ok := in.Pop()
+	if !ok {
+		t.Fatalf("nothing was typed at terminal %d's prompt", n)
+	}
+	return string(b)
+}
+
+// New Agent Session offers the agents on PATH, the last used first, and
+// each runs its own program unless the configured command names it.
+func TestNewAgentSessionOffersInstalledAgents(t *testing.T) {
+	t.Parallel()
+	queues, start := agentStarts()
+	d, _ := editing(t, "long.txt", withAgentPrograms("codex", "gemini"), start)
+	d.State().settings.cfg.Agents.Command = "codex --full-auto"
+	d.Send(flatte.MenuEvent{ID: mNewAgent})
+	d.Settle()
+	dlg, ok := d.Dialog()
+	if !ok || dlg.Alert == nil || strings.Join(dlg.Alert.Buttons, ",") != "Codex,Gemini CLI,Cancel" {
+		t.Fatalf("choices = %+v (open %v)", dlg.Alert, ok)
+	}
+	d.Answer(flatte.DialogResult{Button: 1}) // Gemini CLI: its own program
+	if got := typedAt(t, queues, 0); got != "gemini\r" {
+		t.Fatalf("Gemini CLI ran %q", got)
+	}
+	// The chord asks too, the last used first; Codex keeps the configured command.
+	d.Send(cmdKey('n', flatte.ModAlt))
+	d.Settle()
+	if dlg, ok = d.Dialog(); !ok || strings.Join(dlg.Alert.Buttons, ",") != "Gemini CLI,Codex,Cancel" {
+		t.Fatalf("second choices = %+v (open %v)", dlg.Alert, ok)
+	}
+	d.Answer(flatte.DialogResult{Button: 1})
+	if got := typedAt(t, queues, 1); got != "codex --full-auto\r" {
+		t.Fatalf("Codex ran %q", got)
+	}
+	// Cancel starts nothing.
+	d.Send(flatte.MenuEvent{ID: mNewAgent})
+	d.Settle()
+	d.Answer(flatte.DialogResult{Button: -1})
+	d.Settle()
+	if len(*queues) != 2 {
+		t.Fatalf("Cancel started %d terminals", len(*queues))
+	}
+}
+
+// One agent on PATH, or none: New Agent Session starts at once with the
+// configured command when it is that agent's.
+func TestNewAgentSessionStartsWithoutAsking(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name, installed, command, runs string
+	}{
+		{"the one installed", "claude", "claude --dangerously-skip-permissions", "claude --dangerously-skip-permissions"},
+		{"a command naming no adapter", "codex", "/opt/bin/claude --model opus", "/opt/bin/claude --model opus"},
+		{"none installed", "", "gemini", "gemini"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			queues, start := agentStarts()
+			d, _ := editing(t, "long.txt", withAgentPrograms(tc.installed), start)
+			d.State().settings.cfg.Agents.Command = tc.command
+			d.Send(flatte.MenuEvent{ID: mNewAgent})
+			d.Settle()
+			if _, ok := d.Dialog(); ok {
+				t.Fatal("asked which agent")
+			}
+			if got := typedAt(t, queues, 0); got != tc.runs+"\r" {
+				t.Fatalf("ran %q, want %q", got, tc.runs)
+			}
+		})
+	}
+}
 
 // agentReportFrom is hookReport from another agent, normalized as the
 // receiver delivers it.

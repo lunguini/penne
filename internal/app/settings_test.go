@@ -110,6 +110,7 @@ func TestNewAgentSession(t *testing.T) {
 	s := d.State()
 	// Worktrees off: the workspace.
 	d.Send(flatte.MenuEvent{ID: mNewAgent})
+	d.Settle() // installed-agent lookup runs off the loop
 	if len(*runs) != 1 || !strings.HasSuffix((*runs)[0][0], strings.TrimPrefix(root, "/private")) {
 		t.Fatalf("runs %v (root %s)", *runs, root)
 	}

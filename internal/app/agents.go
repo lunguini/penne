@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -33,6 +34,9 @@ type agentState struct {
 	others    map[agent.Kind]hookStatus // the same for the other agents (agent.Adapters)
 	selected  string                    // the session Files follows ("": none)
 	sentTo    string                    // the session Send to Agent last typed into
+	finding   bool                      // looking for the installed agents off the loop
+	last      agent.Kind                // the agent the last New Agent Session started
+	hasLast   bool
 	// accepted is the changes marked reviewed in each session's review of
 	// a file (session, NUL, diff path), by hunkKey (agentreview.go).
 	accepted map[string]map[string]bool
@@ -320,14 +324,109 @@ func tildeIn(home, p string) string {
 	return p
 }
 
-// newAgentSession starts the agent command in a new terminal (Agents ▸
-// New Agent Session): in a git worktree of its own when the setting asks
-// for one, else in the workspace. Without a repository it says so and
-// uses the workspace.
+// newAgentSession starts an agent in a new terminal (Agents ▸ New Agent
+// Session): in a git worktree of its own when the setting asks for one,
+// else in the workspace. Without a repository it says so and uses the
+// workspace. The agents installed are looked for off the loop first: with
+// several it asks which, the last used first; with one, or none, it starts
+// at once.
 func (s *State) newAgentSession(fx flatte.Effects[State]) {
+	a := &s.agents
+	if a.finding {
+		return
+	}
+	a.finding = true
+	root, configured, find := s.project(), s.settings.cfg.Agents.AgentCommand(), s.deps.findProgram
+	flatte.Go(fx, "agents.programs", func(context.Context) ([]agent.Kind, error) {
+		var found []agent.Kind
+		for _, ad := range agent.Adapters {
+			if find != nil && find(ad.Program) {
+				found = append(found, ad.Kind)
+			}
+		}
+		return found, nil
+	}, func(s *State, found []agent.Kind, _ error) {
+		s.agents.finding = false
+		if s.project() != root {
+			return
+		}
+		order := agentOrder(found, s.agents.last, s.agents.hasLast, configured)
+		if len(order) > 1 {
+			s.pickNewAgent(order, root, configured, fx)
+			return
+		}
+		s.startAgentKind(order[0], configured, fx)
+	})
+}
+
+// agentOrder is the agents a new session can start, the one to start
+// first: those whose program is on PATH, the last used, else the one the
+// configured command names, else the first. With none on PATH it is the
+// configured command's alone, started as before.
+func agentOrder(found []agent.Kind, last agent.Kind, used bool, configured string) []agent.Kind {
+	if len(found) == 0 {
+		return []agent.Kind{agentOfCommand(configured)}
+	}
+	first := found[0]
+	if k := agentOfCommand(configured); slices.Contains(found, k) {
+		first = k
+	}
+	if used && slices.Contains(found, last) {
+		first = last
+	}
+	return append([]agent.Kind{first}, slices.DeleteFunc(slices.Clone(found), func(k agent.Kind) bool { return k == first })...)
+}
+
+// agentOfCommand is the agent a command line starts, by its program's
+// name. One naming no adapter is Claude Code's: the command the setting
+// has always been.
+func agentOfCommand(command string) agent.Kind {
+	fields := strings.Fields(command)
+	for _, ad := range agent.Adapters {
+		if len(fields) > 0 && ad.Program == filepath.Base(fields[0]) {
+			return ad.Kind
+		}
+	}
+	return agent.Claude
+}
+
+// agentCommand is the command that starts kind: the configured one when
+// it names kind or no agent Penne knows, else the agent's own program.
+func agentCommand(kind agent.Kind, configured string) string {
+	if k := agentOfCommand(configured); k != kind && k != agent.Claude {
+		return agent.AdapterOf(kind).Program
+	}
+	return configured
+}
+
+// pickNewAgent asks which of order starts a session, the first as the
+// default button.
+func (s *State) pickNewAgent(order []agent.Kind, root, configured string, fx flatte.Effects[State]) {
+	buttons := make([]string, 0, len(order)+1)
+	for _, kind := range order {
+		buttons = append(buttons, agent.AdapterOf(kind).Name)
+	}
+	flatte.Alert(fx, "agents.new", flatte.AlertDialog{Title: "Start which agent?", Buttons: append(buttons, "Cancel")},
+		func(s *State, button int, err error) {
+			if err != nil || button < 0 || button >= len(order) || s.project() != root {
+				return
+			}
+			s.startAgentKind(order[button], configured, fx)
+		})
+}
+
+// startAgentKind runs kind's command, and remembers it as last used.
+func (s *State) startAgentKind(kind agent.Kind, configured string, fx flatte.Effects[State]) {
+	s.agents.last, s.agents.hasLast = kind, true
+	s.startAgentCommand(agentCommand(kind, configured), fx)
+}
+
+// startAgentCommand opens a terminal for command in the workspace or in a
+// new worktree, as the setting asks.
+func (s *State) startAgentCommand(command string, fx flatte.Effects[State]) {
 	root := s.project()
 	if !s.settings.cfg.Agents.Worktree {
-		s.startAgentIn(root, "", fx)
+		s.runAgentIn(root, "", command, fx)
 		return
 	}
 	s.notice = "Making a worktree…"
@@ -340,21 +439,21 @@ func (s *State) newAgentSession(fx flatte.Effects[State]) {
 		func(s *State, wt [2]string, err error) {
 			if err != nil {
 				s.notice = "No worktree (" + err.Error() + "): the agent runs in the workspace"
-				s.startAgentIn(root, "", fx)
+				s.runAgentIn(root, "", command, fx)
 				return
 			}
 			s.notice = "Agent session on branch " + wt[1] + " in " + s.tildePath(wt[0])
-			s.startAgentIn(wt[0], filepath.Base(wt[0]), fx)
+			s.runAgentIn(wt[0], filepath.Base(wt[0]), command, fx)
 		})
 }
 
-// startAgentIn opens a terminal in dir that runs the agent command, named
-// label until the agent sets a title.
+// startAgentIn runs the configured command in dir until the agent sets a
+// title. Context-menu starts keep their chosen folder and configured command.
 func (s *State) startAgentIn(dir, label string, fx flatte.Effects[State]) {
 	s.runAgentIn(dir, label, s.settings.cfg.Agents.AgentCommand(), fx)
 }
 
-// runAgentIn is startAgentIn with the command to run.
+// runAgentIn opens a terminal in dir with command until the agent sets a title.
 func (s *State) runAgentIn(dir, label, command string, fx flatte.Effects[State]) *terminal {
 	s.terms.open = true
 	tm := s.newTerminalIn(dir, fx)
