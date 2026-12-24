@@ -312,10 +312,22 @@ func quickRecentEntries(catalog quickCatalog) []quickEntry {
 	return out
 }
 
-// rankFuzzy ranks texts for query, each hit's score lifted by how often
-// and lately its key was used, best first.
-func rankFuzzy(texts, keys []string, query string, launched []string) []fuzzy.Hit {
-	hits := fuzzy.Rank(query, texts, quickLimit)
+// rankWords ranks texts for query, each hit's score lifted by how often
+// and lately its key was used, best first. Commands, settings and places
+// to go are phrases, not names: scattered letters are no match
+// (fuzzy.Words).
+func rankWords(texts, keys []string, query string, launched []string) []fuzzy.Hit {
+	var at []int
+	var sub []string
+	for i, text := range texts {
+		if fuzzy.Words(query, text) {
+			at, sub = append(at, i), append(sub, text)
+		}
+	}
+	hits := fuzzy.Rank(query, sub, quickLimit)
+	for i := range hits {
+		hits[i].Index = at[hits[i].Index]
+	}
 	if len(launched) == 0 {
 		return hits
 	}
@@ -332,7 +344,7 @@ func rankQuickCommands(commands []quickCommand, query, group string, launched []
 		texts[i], keys[i] = c.text, quickCommandKey(c.id)
 	}
 	var entries []quickEntry
-	for _, hit := range rankFuzzy(texts, keys, query, launched) {
+	for _, hit := range rankWords(texts, keys, query, launched) {
 		entries = append(entries, quickCommandEntry(commands[hit.Index], group, hit.Pos, hit.Score))
 	}
 	return entries
@@ -344,7 +356,7 @@ func rankQuickSettings(settings []quickSetting, query string, launched []string)
 		texts[i], keys[i] = setting.text, quickSettingKey(setting.def)
 	}
 	var entries []quickEntry
-	for _, hit := range rankFuzzy(texts, keys, query, launched) {
+	for _, hit := range rankWords(texts, keys, query, launched) {
 		entries = append(entries, quickSettingEntry(settings[hit.Index], hit.Pos, hit.Score))
 	}
 	return entries
@@ -359,7 +371,7 @@ func rankQuickActions(actions []quickAction, query string, launched []string) []
 	}
 	var groups [][]quickEntry
 	at := map[string]int{}
-	for _, hit := range rankFuzzy(texts, keys, query, launched) {
+	for _, hit := range rankWords(texts, keys, query, launched) {
 		action := actions[hit.Index]
 		i, ok := at[action.group]
 		if !ok {
