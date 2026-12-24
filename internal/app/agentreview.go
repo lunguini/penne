@@ -217,15 +217,15 @@ func (s *State) reviewBarAt(v paneView, dv *diffView, g bool) layout.Node {
 		}, g)
 	case picked > 0:
 		text = strconv.Itoa(picked) + " " + pluralWord(picked, "change", "changes") + " picked"
-		if f, ok := dv.needlePicked(); ok && picked == 1 { // the pick shows by itself
-			text, tip = f.says, f.says
-		}
 		buttons = append(buttons,
 			pickButton{id: idReviewClear, label: "Clear", tip: "Unpick every change"},
 			pickButton{id: idReviewAccept, label: "Accept", tip: "Mark the picked changes reviewed"},
 			pickButton{id: idReviewReject, label: "Reject", tip: rejectTip, disabled: dv.unsure != ""},
 			pickButton{id: idReviewComment, label: "Comment…", tip: s.tip("Comment on the picked changes", mComment)},
 		)
+		if f, ok := dv.needlePicked(); ok && picked == 1 { // the pick shows by itself
+			return wordsBar(v, idReviewBar, f.says, dv.withoutReject(buttons), g)
+		}
 		return pickBar(v, idReviewBar, text, tip, dv.withoutReject(buttons), g) // the file's buttons come back with Clear
 	}
 	buttons = append(buttons,

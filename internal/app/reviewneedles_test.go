@@ -203,6 +203,35 @@ func TestAFindingOpensItsLine(t *testing.T) {
 	}
 }
 
+// The strip has the finding's words whole, above its buttons where they do not
+// fit beside them.
+func TestTheStripTellsAFindingWhole(t *testing.T) {
+	t.Parallel()
+	d, _, cl := findsPage(t)
+	clickTarget(t, d, needlePrefix+"3")
+	waitReview(t, d, "e.go")
+	says := findNamed(t, cl, "e.go").says()
+	for _, w := range []int{60, 100, 200} {
+		d.Resize(w, 40)
+		d.Frame()
+		d.Send(key(flatte.KeyUp))
+		text := frameText(d.Frame())
+		r, accept := d.State().rects[idReviewBar], d.State().rects[idReviewAccept]
+		lines := strings.Split(text, "\n")
+		var words []string
+		for _, line := range lines[r.Y : r.Y+r.H] {
+			words = append(words, strings.TrimSpace(string([]rune(line)[r.X:min(r.X+r.W, len([]rune(line)))])))
+		}
+		got := strings.Join(words, " ")
+		if !strings.Contains(got, says) || !strings.Contains(got, "Accept") || accept.X+accept.W > r.X+r.W {
+			t.Errorf("%d columns: the strip %+v says %q", w, r, got)
+		}
+		if one := r.H == 1; one != (w == 200) || accept.Y != r.Y+r.H-1 {
+			t.Errorf("%d columns: %d lines, the buttons at %+v", w, r.H, accept)
+		}
+	}
+}
+
 func TestWhatToLookAtFollowsTheText(t *testing.T) {
 	t.Parallel()
 	runs := make(chan []string, 100)
