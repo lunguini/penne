@@ -17,6 +17,8 @@ import (
 	"github.com/lunguini/flatte/flatui/layout"
 	"github.com/lunguini/flatte/theme"
 
+	"github.com/lunguini/penne/internal/agent"
+	"github.com/lunguini/penne/internal/restore"
 	"github.com/lunguini/penne/internal/semdiff"
 	"github.com/lunguini/penne/internal/vcs"
 	"github.com/lunguini/penne/internal/workspace"
@@ -90,7 +92,8 @@ type changeList struct {
 	// page is narrowed to.
 	items, all []changeItem
 	mechanical []changeItem // the files the fold stands for
-	noted      []string     // the comments on the review, in its order (comments.go)
+	noted      []string     // the comments on the review, in its order (comments.go),
+	sent       int          // the first of them the ones its session has
 	list       flatui.List
 	touched    bool
 	scroll     glide
@@ -111,6 +114,13 @@ type changeList struct {
 	open       bool                           // the files with nothing to judge are listed, not folded into one row
 	brief      reviewBrief
 	needles    reviewNeedles
+
+	// A review in a later round (reviewround.go).
+	round *restore.Round  // the round to begin once it is read (nil: none)
+	lead  map[string]bool // the files, by row path, that come first: the round brought them something
+	held  bool            // the agent works: rows stay in the order they have,
+	rank  map[string]int  // which is this, by row path
+	anew  bool            // but the user asked for the page as it is now
 }
 
 // changeRow is a changed file and the path its diff opens: relative to
@@ -158,13 +168,18 @@ func (s *State) rootAbs() string {
 // openChanges shows the changes in dir's working tree (session's, when
 // given), listing them afresh.
 func (s *State) openChanges(dir, session string, fx flatte.Effects[State]) *changeList {
+	return s.showChangeList(changeList{dir: s.changesDir(dir), session: session}, fx)
+}
+
+// changesDir is dir as a list names it.
+func (s *State) changesDir(dir string) string {
 	if abs, err := filepath.Abs(dir); err == nil {
 		dir = abs
 	}
 	if dir == "." || dir == s.root {
 		dir = s.rootAbs()
 	}
-	return s.showChangeList(changeList{dir: dir, session: session}, fx)
+	return dir
 }
 
 // showChangeList opens the changes tab of a list like want (its own, if
@@ -176,6 +191,7 @@ func (s *State) showChangeList(want changeList, fx flatte.Effects[State]) *chang
 		cl = &want
 		s.changes[key] = cl
 	}
+	cl.anew = true
 	s.loadChanges(cl, fx)
 	s.openTab(changesTab(key), true, fx)
 	return cl
@@ -264,15 +280,20 @@ func (s *State) loadChanges(cl *changeList, fx flatte.Effects[State]) {
 			cl.err, cl.listing = err, false
 			if err != nil {
 				s.lookAtTrees(fx) // its folder may be gone
+				if s.roundRead(cl, fx) {
+					return
+				}
 			}
 			if err == nil {
 				cl.repo = l.repo
-				was := cl.rows
-				cl.set, cl.rows, cl.work, cl.moreTotal, cl.loaded = l.set, l.rows, l.work, l.more, true
-				cl.stamps, cl.unlisted = l.stamps, l.unlisted
-				s.setRenames(cl.reviewRev(), s.rowRenames(cl.reviewRev(), cl.rows), fx)
-				s.carryNames(cl, was)
-				cl.arrange()
+				s.keepPagePlace(cl, func() { // its items are of the rows it had
+					was := cl.rows
+					cl.set, cl.rows, cl.work, cl.moreTotal, cl.loaded = l.set, l.rows, l.work, l.more, true
+					cl.stamps, cl.unlisted = l.stamps, l.unlisted
+					s.setRenames(cl.reviewRev(), s.rowRenames(cl.reviewRev(), cl.rows), fx)
+					s.carryNames(cl, was)
+					s.arrange(cl)
+				})
 				s.listComments(cl.reviewID())
 				if sess := s.briefSession(cl); sess != nil {
 					sess.FilesChanged(l.newest)
@@ -384,6 +405,7 @@ func (s *State) changesClick(target string, fx flatte.Effects[State]) bool {
 		if cl.branch != nil && cl.branch.asked != nil {
 			s.fetchPull(cl, fx)
 		} else {
+			cl.anew = true
 			s.loadChanges(cl, fx)
 		}
 		s.focus.Select(int(PaneEditor))
@@ -405,6 +427,14 @@ func (s *State) changesClick(target string, fx flatte.Effects[State]) bool {
 			s.revealChange(cl)
 		}
 		return true
+	}
+	if row, done := strings.CutSuffix(target, commentDone); done {
+		if i, ok := rowOf(row, changeCommentPrefix); ok {
+			if s.focus.Select(int(PaneEditor)); i < cl.sent {
+				s.removeComment(cl.noted[i])
+			}
+			return true
+		}
 	}
 	if i, ok := listRowOf(target, changeCommentPrefix); ok {
 		if s.focus.Select(int(PaneEditor)); i >= 0 && i < len(cl.noted) {
@@ -462,12 +492,18 @@ func (s *State) agentChangesClick(target string, fx flatte.Effects[State]) bool 
 // working tree at top.
 func (s *State) openSessionChanges(id, top string, fx flatte.Effects[State]) {
 	if sess, ok := s.agents.sessions[id]; ok && top != "" {
-		filter := id
-		if !sess.Detailed() {
-			filter = "" // all of the folder's
-		}
-		s.openChanges(top, filter, fx).agent = id
+		page := s.sessionPage(sess, top)
+		s.openChanges(page.dir, page.session, fx).agent = id
 	}
+}
+
+// sessionPage is the list of sess's changes in the working tree at top.
+func (s *State) sessionPage(sess *agent.Session, top string) changeList {
+	filter := sess.ID
+	if !sess.Detailed() {
+		filter = "" // all of the folder's
+	}
+	return changeList{dir: s.changesDir(top), session: filter, agent: sess.ID}
 }
 
 // changesKey moves through the list and opens a file (Enter).
@@ -491,6 +527,9 @@ func (s *State) changesKey(k flatte.KeyEvent, fx flatte.Effects[State]) bool {
 		return true
 	case ok && it.fold && !it.more && (k.Key == flatte.KeyEnter || k.Mod == 0 && (k.Key == flatte.KeyRight && !cl.open || k.Key == flatte.KeyLeft && cl.open)):
 		cl.toggleMechanical()
+		return true
+	case ok && slices.Contains(cl.noted[:cl.sent], it.comment) && k.Mod == 0 && (k.Key == flatte.KeyDelete || k.Key == flatte.KeyBackspace):
+		s.removeComment(it.comment)
 		return true
 	case ok && it.comment != "" && k.Key == flatte.KeyEnter:
 		s.showComment(it.comment, true, fx)
@@ -650,7 +689,14 @@ func (s *State) changesPageAt(v paneView, cl *changeList, g bool, p *theme.Palet
 		headKids[0] = layout.Fit{Preferred: summary, Measure: layout.Label{Text: summary.Text}, Fallback: short}
 	}
 	if left := s.reviewLeft(cl); left != "" {
-		headKids = append(headKids, layout.Label{NodeBase: layout.NodeBase{Tooltip: cl.leftTip(left)}, Text: left, Truncate: true})
+		label := layout.Label{NodeBase: layout.NodeBase{Tooltip: cl.leftTip(left)}, Text: left, Truncate: true}
+		if says, short := s.roundLeft(cl); says == left {
+			few := label
+			few.Text, few.Tooltip = short, says
+			headKids = append(headKids, layout.Fit{Preferred: label, Fallback: few})
+		} else {
+			headKids = append(headKids, label)
+		}
 	}
 	if send := s.sendButton(v, cl, refresh); send != nil {
 		headKids = append(headKids, send)

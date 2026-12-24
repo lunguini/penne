@@ -94,8 +94,11 @@ type Workspace struct {
 	Reviewed map[string][]string `json:"reviewed,omitempty"`
 	// Looked is what the user saw of each file in a session's review when last
 	// there, by the same keys: the beginnings of its changes' marks.
-	Looked   map[string]string `json:"looked,omitempty"`
-	Branches []BranchReview    `json:"branches,omitempty"` // the branches reviewed, by ID
+	Looked map[string]string `json:"looked,omitempty"`
+	// Rounds are the sessions' reviews in a later round, by session: what
+	// Looked has not was not there when it began.
+	Rounds   map[string]Round `json:"rounds,omitempty"`
+	Branches []BranchReview   `json:"branches,omitempty"` // the branches reviewed, by ID
 	// Comments are the user's on sessions' changes, kept apart (written.go).
 	Comments []Comment `json:"comments,omitempty"`
 	Messages []Message `json:"messages,omitempty"` // and the messages of them the user reworded and did not send
@@ -121,6 +124,19 @@ type Comment struct {
 	Sent bool         `json:"sent,omitempty"` // it was given to an agent
 	// SentGone: the lines were gone already when it was.
 	SentGone bool `json:"sentGone,omitempty"`
+	// Then is its place when it was sent, for a session's: the lines, or for
+	// Old ones what stood in their stead. Fate is what became of it since.
+	Then anchor.Trace `json:"then,omitzero"`
+	Fate anchor.Fate  `json:"fate,omitempty"`
+}
+
+// Round is a session's review after the user answered its first changes.
+type Round struct {
+	At   time.Time `json:"at"`
+	Sent bool      `json:"sent,omitempty"` // it began with comments sent, else with a request
+	// Typed: the comments are in the agent's prompt, and it has not
+	// reported them yet: the next request it reports is them.
+	Typed bool `json:"typed,omitempty"`
 }
 
 // Message is a message of a session's comments that the user changed and has

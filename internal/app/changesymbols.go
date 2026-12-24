@@ -258,6 +258,7 @@ func (s *State) loadChangeSymbolsOf(cl *changeList, only map[string]bool, fx fla
 			}
 			cl.symbolsReading = false
 			if err != nil {
+				s.roundRead(cl, fx)
 				return
 			}
 			stale := !sameRows(cl.rows, rows) || cl.reviewRev() != rev
@@ -265,7 +266,10 @@ func (s *State) loadChangeSymbolsOf(cl *changeList, only map[string]bool, fx fla
 				for path, r := range read {
 					s.placeListed(cl.reviewID(), path, r.texts)
 				}
-				s.keepChangeReads(cl, read, rows, rev, only)
+				s.keepPagePlace(cl, func() { s.keepChangeReads(cl, read, rows, rev, only) })
+				if s.roundRead(cl, fx) {
+					return
+				}
 				s.listComments(cl.reviewID())
 				s.lookForNeedles(cl, fx)
 			}
@@ -303,7 +307,8 @@ func (s *State) keepChangeReads(cl *changeList, read map[string]changeRead, rows
 	}
 	cl.symbols, cl.configSymbols, cl.reviews, cl.reviewsRev = symbols, config, reviews, rev
 	s.branchRead(cl)
-	cl.arrange()
+	s.arrange(cl)
+	cl.anew = false
 }
 
 // symbolItemsOrder is syms in file order, as a diff's overview lists them.

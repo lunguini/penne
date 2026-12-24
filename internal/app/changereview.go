@@ -1,8 +1,10 @@
 package app
 
 import (
+	"cmp"
 	"context"
 	"crypto/sha256"
+	"math"
 	"slices"
 	"strconv"
 	"strings"
@@ -213,7 +215,7 @@ func (cl *changeList) arrange() {
 	if had && at.isFile() {
 		path = at.path
 	}
-	var judge, prose, tests, mechanical, more []changeItem
+	var lead, judge, prose, tests, mechanical, more []changeItem
 	grouped := cl.isReview() && cl.reviews != nil && cl.reviewsRev == cl.reviewRev()
 	for i, r := range cl.rows {
 		it := changeItem{row: i, path: r.path}
@@ -231,22 +233,58 @@ func (cl *changeList) arrange() {
 			judge = append(judge, it)
 		}
 	}
-	cl.all = slices.Concat(judge, prose, tests, mechanical)
+	if cl.held { // each where it was, and what came since after it
+		for _, group := range [][]changeItem{judge, prose, tests, mechanical, more} {
+			slices.SortStableFunc(group, func(a, b changeItem) int { return cmp.Compare(cl.rankOf(a.path), cl.rankOf(b.path)) })
+		}
+	}
+	for _, group := range []*[]changeItem{&judge, &prose, &tests, &mechanical} {
+		var rest []changeItem
+		for _, it := range *group {
+			if cl.lead[it.path] {
+				lead = append(lead, it)
+			} else {
+				rest = append(rest, it)
+			}
+		}
+		*group = rest
+	}
+	if cl.held {
+		slices.SortStableFunc(lead, func(a, b changeItem) int { return cmp.Compare(cl.rankOf(a.path), cl.rankOf(b.path)) })
+	}
+	cl.all = slices.Concat(lead, judge, prose, tests, mechanical)
+	cl.rank = make(map[string]int, len(cl.rows))
+	for i, it := range slices.Concat(cl.all, more) {
+		cl.rank[it.path] = i
+	}
 	hidden := func(it changeItem) bool { return !cl.shows(it.row) }
 	judge, prose = slices.DeleteFunc(judge, hidden), slices.DeleteFunc(prose, hidden)
 	tests, mechanical = slices.DeleteFunc(tests, hidden), slices.DeleteFunc(mechanical, hidden)
-	finds := cl.needleItems()
-	if len(finds) > 0 && len(judge) > 0 {
-		judge[0].group = true
+	var yours []changeItem // the comments the session has: what it answers to
+	for _, id := range cl.noted[:cl.sent] {
+		yours = append(yours, changeItem{row: -1, comment: id})
 	}
-	if len(prose) > 0 && len(finds)+len(judge) > 0 {
+	if len(yours) > 0 {
+		yours[0].group, yours[0].head = true, "Your comments"
+	}
+	finds := slices.Concat(yours, cl.needleItems())
+	if len(lead) > 0 {
+		lead[0].group, lead[0].head = true, "New"
+	}
+	if len(finds)+len(lead) > 0 && len(judge) > 0 {
+		judge[0].group = true
+		if len(lead) > 0 {
+			judge[0].head = "Before"
+		}
+	}
+	if len(prose) > 0 && len(finds)+len(lead)+len(judge) > 0 {
 		prose[0].group, prose[0].head = true, "Docs"
 	}
 	if len(tests) > 0 {
 		tests[0].group, tests[0].head = true, "Tests"
 	}
 	cl.mechanical = mechanical
-	cl.items = slices.Concat(finds, judge, prose, tests)
+	cl.items = slices.Concat(finds, lead, judge, prose, tests)
 	if len(mechanical) > 0 {
 		cl.items = append(cl.items, changeItem{fold: true, group: len(cl.items) > 0})
 		if cl.open {
@@ -259,7 +297,7 @@ func (cl *changeList) arrange() {
 			cl.items = append(cl.items, more...)
 		}
 	}
-	for i, id := range cl.noted {
+	for i, id := range cl.noted[cl.sent:] {
 		it := changeItem{row: -1, comment: id, group: i == 0}
 		if i == 0 {
 			it.head = "Comments"
@@ -279,6 +317,14 @@ func (cl *changeList) arrange() {
 	case had:
 		cl.selectFold(at.more)
 	}
+}
+
+// rankOf is where the file at path stands on the page: a new one after all.
+func (cl *changeList) rankOf(path string) int {
+	if at, ok := cl.rank[path]; ok {
+		return at
+	}
+	return math.MaxInt
 }
 
 // selected is the item the selection is on.
@@ -342,7 +388,7 @@ func (cl *changeList) own() int {
 func (s *State) toggleMore(cl *changeList, fx flatte.Effects[State]) {
 	cl.moreOpen, cl.touched = !cl.moreOpen, true
 	cl.selectFold(true)
-	cl.arrange()
+	s.arrange(cl)
 	if cl.moreOpen {
 		s.loadChangeSymbols(cl, fx)
 	}
@@ -500,6 +546,7 @@ func (s *State) reviewLeft(cl *changeList) string {
 	}
 	not := s.notReviewed(cl, cl.moreOpen)
 	changes := func(n int) string { return pluralWord(n, " change", " changes") }
+	round, _ := s.roundLeft(cl)
 	switch {
 	case !cl.isReview():
 		return ""
@@ -507,6 +554,8 @@ func (s *State) reviewLeft(cl *changeList) string {
 		return notRefreshed
 	case cl.own() == 0 && !cl.moreOpen || cl.reviews == nil || not.unread > 0 && sum.left() == 0:
 		return ""
+	case round != "":
+		return round
 	case sum.judge > 0 && sum.mechanical > 0:
 		return strconv.Itoa(sum.judge) + changes(sum.judge) + " left + " + strconv.Itoa(sum.mechanical) + " mechanical"
 	case sum.judge > 0:
@@ -580,6 +629,13 @@ func (s *State) reviewState(cl *changeList, i int) []layout.Node {
 	case s.unseenUnder(cl.reviewID(), cl.rows[i].path, r.under):
 		return append(state, layout.Label{NodeBase: layout.NodeBase{Tooltip: "The diff shows your unsaved text. The file on disk has changes that are not in it."}, Text: "differs on disk", Style: subtle})
 	}
+	if fresh := s.freshIn(cl, i); fresh.left() > 0 {
+		n := strconv.Itoa(fresh.left())
+		state = append(state, layout.Label{NodeBase: layout.NodeBase{Access: layout.Access{Label: n + " new to review"}}, Text: newMark + " " + n + " new", Style: layout.TextStyle{Color: layout.ColorInfo}})
+		if t.judge, t.mechanical = t.judge-fresh.judge, t.mechanical-fresh.mechanical; t.left() == 0 {
+			return state
+		}
+	}
 	return append(state, leftLabel(t, !cl.reviewOf(i).mechanical()))
 }
 
@@ -649,6 +705,6 @@ func (s *State) noteReview(dv *diffView) {
 			}
 		}
 		cl.reviews[dv.path] = &now
-		cl.arrange()
+		s.arrange(cl)
 	}
 }

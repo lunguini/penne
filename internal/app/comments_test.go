@@ -231,10 +231,10 @@ func TestReviewCommentsFollowTheFile(t *testing.T) {
 	// Resolving is the user's.
 	d.Send(flatte.MenuEvent{ID: mNextComment})
 	s.editComment(s.agents.comments[0].ID)
-	if !strings.Contains(frameText(d.Frame()), "Resolve") {
+	if !strings.Contains(frameText(d.Frame()), "Done") {
 		t.Fatalf("no way to resolve:\n%s", frameText(d.Frame()))
 	}
-	clickText(t, d, "Resolve", 0, 0, flatte.MouseLeft, 1)
+	clickText(t, d, "Done", 0, 0, flatte.MouseLeft, 1)
 	if len(s.agents.comments) != 1 || s.agents.comments[0].Body != "why shout?" {
 		t.Fatalf("left %+v", s.agents.comments)
 	}

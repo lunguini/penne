@@ -24,6 +24,21 @@ type fileLook struct {
 	now map[string]bool // at this one (nil: the user did nothing here yet)
 }
 
+// seen is what the user has seen as of now (nil: that is not known).
+func (l *fileLook) seen() map[string]bool {
+	if l.now != nil {
+		return l.now
+	}
+	return l.had
+}
+
+// see has the changes keys be seen.
+func (l *fileLook) see(keys []string) {
+	had := seenSet(keys)
+	maps.Copy(had, l.had)
+	l.had = had
+}
+
 func seenSet(keys []string) map[string]bool {
 	out := make(map[string]bool, len(keys))
 	for _, k := range keys {
@@ -41,6 +56,9 @@ func (s *State) lookAt(dv *diffView) {
 	l := s.agents.looks[key]
 	if l == nil {
 		l = &fileLook{}
+		if s.newIn(s.reviewPageOf(dv.review), dv.review, dv.path) != nil {
+			l.had = map[string]bool{} // it came with the round: new whole
+		}
 		if s.agents.looks == nil {
 			s.agents.looks = map[string]*fileLook{}
 		}
@@ -84,8 +102,17 @@ func (s *State) endLook(dv *diffView) {
 // the review's open page (nil: none).
 func (s *State) newIn(cl *changeList, review, path string) func(key string) bool {
 	if !restore.IsBranchReview(review) {
-		if l := s.agents.looks[acceptedKey(review, path)]; l != nil && l.had != nil {
+		l := s.agents.looks[acceptedKey(review, path)]
+		if l != nil && l.had != nil {
 			return func(key string) bool { return !l.had[key[:seenKey]] }
+		}
+		if l == nil && s.inRound(review) {
+			if cl == nil {
+				cl = &changeList{}
+			}
+			if i := cl.rowOf(path); i < 0 || !cl.rows[i].more { // the page did not have it when the round began
+				return func(string) bool { return true }
+			}
 		}
 		return nil
 	}
@@ -130,26 +157,54 @@ func (s *State) keptLooks(sessions []agent.Session) map[string]string {
 	out := map[string]string{}
 	for key, l := range s.agents.looks {
 		id, _, _ := strings.Cut(key, "\x00")
-		seen := l.now
-		if seen == nil {
-			seen = l.had
-		}
-		if seen != nil && s.keepsReview(id, sessions) {
+		if seen := l.seen(); !s.keepsReview(id, sessions) {
+		} else if seen != nil {
 			out[key] = strings.Join(slices.Sorted(maps.Keys(seen)), "")
+		} else if s.inRound(id) {
+			out[key] = unknownLook
 		}
 	}
 	return out
 }
 
-// restoreLooks adds the looks kept with the workspace, but where the user
-// has looked since.
-func (s *State) restoreLooks(kept map[string]string) {
+// unknownLook is kept for a file whose changes were not known when its
+// round began.
+const unknownLook = "-"
+
+// keptRounds are the rounds of sessions' reviews, to keep with the looks.
+func (s *State) keptRounds(sessions []agent.Session) map[string]restore.Round {
+	out := map[string]restore.Round{}
+	for id, r := range s.agents.rounds {
+		if s.keepsReview(id, sessions) {
+			out[id] = r
+		}
+	}
+	return out
+}
+
+// restoreLooks adds the looks kept with the workspace, and the rounds, but
+// where the user has looked since.
+func (s *State) restoreLooks(kept map[string]string, rounds map[string]restore.Round) {
+	for id, r := range rounds {
+		if ours, ok := s.agents.rounds[id]; ok && !r.At.After(ours.At) {
+			continue
+		}
+		s.forgetLooks(id)
+		if s.agents.rounds == nil {
+			s.agents.rounds = map[string]restore.Round{}
+		}
+		s.agents.rounds[id] = r
+	}
 	for key, seen := range kept {
 		if s.agents.looks[key] != nil {
 			continue
 		}
 		if s.agents.looks == nil {
 			s.agents.looks = map[string]*fileLook{}
+		}
+		if seen == unknownLook {
+			s.agents.looks[key] = &fileLook{}
+			continue
 		}
 		l := &fileLook{had: map[string]bool{}}
 		for k := range slices.Chunk([]byte(seen), seenKey) {

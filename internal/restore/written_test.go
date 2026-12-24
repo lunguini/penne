@@ -2,10 +2,12 @@ package restore
 
 import (
 	"encoding/json"
+	"maps"
 	"os"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/lunguini/penne/internal/agent"
 )
@@ -240,5 +242,41 @@ func TestMessagesAreKept(t *testing.T) {
 	got, _, _ := Load(dir, root)
 	if len(got.Messages) != 2 || len(got.Sessions) != 1 || CountUnsent(nil, got.Messages) != 1 {
 		t.Fatalf("%+v", got)
+	}
+}
+
+// A window that did not see a round of a review begin does not undo it, nor
+// what was seen then.
+func TestARoundInTwoWindows(t *testing.T) {
+	t.Parallel()
+	dir, root := t.TempDir(), realDir(t)
+	id := FolderID(root)
+	w := noted("s", "1", "one")
+	w.Looked = map[string]string{"s\x00a.go": "old", "other\x00a.go": "kept"}
+	if err := new(Checkpoint).Save(dir, id, root, w); err != nil {
+		t.Fatal(err)
+	}
+	var one, two Checkpoint
+	mine, _, err := one.Load(dir, id, root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	theirs, _, err := two.Load(dir, id, root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	mine.Rounds = map[string]Round{"s": {At: time.Unix(100, 0), Sent: true}}
+	mine.Looked = map[string]string{"s\x00a.go": "new", "s\x00b.go": "new", "other\x00a.go": "kept"}
+	if err := one.Save(dir, id, root, mine); err != nil {
+		t.Fatal(err)
+	}
+	theirs.Name, theirs.Looked = "renamed", map[string]string{"s\x00a.go": "old", "s\x00gone.go": "old", "other\x00a.go": "later"}
+	if err := two.Save(dir, id, root, theirs); err != nil {
+		t.Fatal(err)
+	}
+	got, _, err := new(Checkpoint).Load(dir, id, root)
+	want := map[string]string{"s\x00a.go": "new", "s\x00b.go": "new", "other\x00a.go": "later"}
+	if err != nil || got.Name != "renamed" || !got.Rounds["s"].Sent || !maps.Equal(got.Looked, want) {
+		t.Fatalf("%+v %q %v", got.Rounds, got.Looked, err)
 	}
 }

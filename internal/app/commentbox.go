@@ -98,6 +98,7 @@ func newCommentOn(dv *diffView, about chosenLines) restore.Comment {
 	c := restore.Comment{Session: dv.review, Path: dv.path, Old: about.old}
 	line, n := about.span()
 	anchorComment(&c, dv.side(about.old), line, n)
+	c.Then = dv.trace(about.old, line, n)
 	return c
 }
 
@@ -112,7 +113,7 @@ func (s *State) commentOn(c restore.Comment, about chosenLines) {
 	s.openCommentBox(c)
 }
 
-// editComment opens a comment to read, change, delete or resolve it.
+// editComment opens a comment to read, change, delete or be done with it.
 func (s *State) editComment(id string) {
 	if c := s.comment(id); c != nil {
 		s.pickComment(c)
@@ -332,7 +333,7 @@ func (s *State) commentView(kids []layout.Node, frameW int, g bool) []layout.Nod
 		}
 		label := "Delete"
 		if c.Sent {
-			label = "Resolve"
+			label = "Done"
 		}
 		buttons = append(buttons, button(idCommentRemove, label, "", true))
 	}
