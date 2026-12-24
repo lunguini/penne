@@ -143,14 +143,14 @@ func TestCommandWaitsForAFile(t *testing.T) {
 	}
 }
 
-// Enter with ⌘ is the editor's own while nothing waits.
-func TestFinishKeyIsEntersOtherwise(t *testing.T) {
+// The key does nothing while no command waits.
+func TestFinishKeyNeedsAWait(t *testing.T) {
 	t.Parallel()
 	d, _ := editing(t, "README.md")
-	lines := d.State().currentFile().doc.Lines()
+	before := d.State().currentFile().doc.Version()
 	d.Send(finishChord)
-	if got := d.State().currentFile().doc.Lines(); got != lines+1 || len(d.State().activeTabs()) != 1 {
-		t.Fatalf("%d lines of %d, tabs %q", got, lines, tabPaths(d.State()))
+	if s := d.State(); s.currentFile().doc.Version() != before || len(s.activeTabs()) != 1 {
+		t.Fatalf("version %d of %d, tabs %q", s.currentFile().doc.Version(), before, tabPaths(s))
 	}
 }
 

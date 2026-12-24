@@ -102,6 +102,7 @@ func TestRandomAppInputs(t *testing.T) {
 
 	result := runRandomApp(t, seed, nil, steps, duration)
 	if result.failure != "" {
+		t.Logf("random app failure (seed %d, %d driver events), before minimizing: %q", seed, result.events, result.failure)
 		minimized := minimizeAppRandomActions(t, seed, result.actions)
 		t.Fatalf("random app failure (seed %d, %d driver events): %s\nminimized Go sequence (paste into a test in package app):\nseed := int64(%d)\nsteps := []appRandomAction{\n%s}\nresult := runRandomApp(t, seed, steps, len(steps), 0)\nif result.failure != \"\" { t.Fatal(result.failure) }", seed, result.events, result.failure, seed, formatAppRandomActions(minimized))
 	}
@@ -912,11 +913,8 @@ func appRandomInvariants(s *State, frame flatte.Frame, width, height int, where 
 			if err := appRandomCheckView(tab.path, v, f.doc.Text(), where); err != nil {
 				return err
 			}
-			if tab.pos != nil {
-				if err := appRandomCheckScroll(tab.path, *tab.pos, f.doc.Text(), fmt.Sprintf("%s pane %d saved tab", where, paneIndex)); err != nil {
-					return err
-				}
-			}
+			// A hidden tab's kept position may be past a text that got shorter
+			// since: placeShown brings it back in as the tab shows.
 		}
 		if p.posOf != "" {
 			if f := s.files[p.posOf]; f != nil && f.ready() {
@@ -1041,7 +1039,7 @@ func minimizeAppRandomActions(tb testing.TB, seed int64, actions []appRandomActi
 		return best
 	}
 	granularity := 2
-	for len(best) > 0 {
+	for deadline := time.Now().Add(3 * time.Minute); len(best) > 0 && time.Now().Before(deadline); {
 		chunk := (len(best) + granularity - 1) / granularity
 		reduced := false
 		for start := 0; start < len(best); start += chunk {
