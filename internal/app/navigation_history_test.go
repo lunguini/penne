@@ -140,6 +140,7 @@ func TestRecentLocationsStepThroughTheHistory(t *testing.T) {
 	if s.currentFile().path != "main.go" || s.currentFile().doc.Cursor() != decl {
 		t.Fatalf("the third location went to %q %+v", s.currentFile().path, s.currentFile().doc.Cursor())
 	}
+	declPlace.view, otherPlace.view = s.activePane().viewID, s.activePane().viewID
 	if len(s.navigationBack) != 0 || !slices.Equal(s.navigationForward, []place{otherPlace, declPlace}) {
 		t.Fatalf("history after two steps back: back %v forward %v", s.navigationBack, s.navigationForward)
 	}
@@ -395,6 +396,7 @@ func TestHistoryPlacesMoveWithEdits(t *testing.T) {
 	d := launch(t, historyRoot(t))
 	openAll(t, d, "a.go")
 	s := d.State()
+	in := s.activePane().viewID
 	for _, line := range []string{"35", "1"} {
 		d.Send(flatte.MenuEvent{ID: mGoToLine})
 		d.Settle()
@@ -402,11 +404,11 @@ func TestHistoryPlacesMoveWithEdits(t *testing.T) {
 		d.Send(key(flatte.KeyEnter))
 		d.Settle()
 	}
-	if want := []place{{path: "a.go", line: 1, col: 1}, {path: "a.go", line: 35, col: 1}}; !slices.Equal(s.navigationBack, want) {
+	if want := []place{{path: "a.go", line: 1, col: 1, view: in}, {path: "a.go", line: 35, col: 1, view: in}}; !slices.Equal(s.navigationBack, want) {
 		t.Fatalf("history %v, want %v", s.navigationBack, want)
 	}
 	typeText(d, "\n\n\n")
-	if want := []place{{path: "a.go", line: 4, col: 1}, {path: "a.go", line: 38, col: 1}}; !slices.Equal(s.navigationBack, want) {
+	if want := []place{{path: "a.go", line: 4, col: 1, view: in}, {path: "a.go", line: 38, col: 1, view: in}}; !slices.Equal(s.navigationBack, want) {
 		t.Fatalf("after three lines above: history %v, want %v", s.navigationBack, want)
 	}
 	d.Send(cmdKey('['))
