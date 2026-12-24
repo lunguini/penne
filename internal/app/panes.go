@@ -305,6 +305,7 @@ func (s *State) placeShown(i int) {
 			t.pos = nil
 			t.restoredPos = false
 			v.clampScroll()
+			v.fitAcross()
 		}
 		return
 	}

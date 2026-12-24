@@ -90,6 +90,7 @@ func (s *State) followScroll(f *openFile, c editor.TextChange) {
 		if fate == editor.Gone {
 			p.frac, p.col = 0, 0
 		}
+		p.col = f.doc.Text().Clamp(buffer.Pos{Line: p.scroll, Col: p.col}).Col // the top row's start, in a line that may be shorter
 	}
 	for i := range s.panes {
 		p := &s.panes[i]
@@ -103,6 +104,11 @@ func (s *State) followScroll(f *openFile, c editor.TextChange) {
 		}
 	}
 	s.clampPanes()
+	for i := range s.panes {
+		if v := s.paneView(i); i != s.pane && v.file.openFile == f { // the active one follows its caret
+			v.fitAcross()
+		}
+	}
 }
 
 // clampPanes keeps every pane's view within its file: a text, how tall its

@@ -127,3 +127,46 @@ func TestOtherWindowFollowsAShorterFile(t *testing.T) {
 		t.Fatalf("the other window (%s) is blank, at %d:\n%s", disk, second.s.activePane().scroll, frameText(frame))
 	}
 }
+
+// A split scrolled sideways, or into the rows of a wrapped line, is not left
+// past what a shortened line still has; nor is a tab out of view.
+func TestOtherSplitFollowsAShorterLine(t *testing.T) {
+	t.Parallel()
+	for _, wrap := range []bool{false, true} {
+		t.Run(fmt.Sprintf("wrapped %v", wrap), func(t *testing.T) {
+			t.Parallel()
+			long := strings.Repeat("and more ", 100)
+			d := launch(t, restoreRoot(t, map[string]string{"a.txt": "one\n" + long + "\nthree\n", "b.txt": "b\n"}))
+			d.Resize(200, 12)
+			openAll(t, d, "a.txt")
+			s := d.State()
+			s.settings.cfg.Editor.SoftWrap = wrap
+			d.Send(flatte.MenuEvent{ID: mSplit})
+			d.Settle()
+			other := &s.panes[1-s.pane]
+			tab := &s.activePane().tabs[len(s.activePane().tabs)-1]
+			hidden := &viewPos{scroll: 1, col: 500}
+			if wrap {
+				other.scroll, other.col = 1, 500
+			} else {
+				other.left = 600
+			}
+			d.Settle()
+			if wrap && other.col < 400 || !wrap && other.left != 600 {
+				t.Fatalf("the other split is at %+v", other.viewPos)
+			}
+			f := s.currentFile().openFile
+			v := s.viewForFile(f)
+			v.SetSels([]editor.Sel{{Anchor: buffer.Pos{Line: 1, Col: 8}, Cursor: buffer.Pos{Line: 1, Col: len(long)}}}, 0)
+			tab.pos = hidden
+			d.Send(key(flatte.KeyDelete))
+			if hidden.col > 8 {
+				t.Errorf("a tab out of view keeps column %d of 8", hidden.col)
+			}
+			d.Settle()
+			if n := strings.Count(frameText(d.Frame()), "and more"); n != 2 {
+				t.Errorf("%d splits show the line; the other is at %+v", n, other.viewPos)
+			}
+		})
+	}
+}
