@@ -19,6 +19,7 @@ type pasteTarget struct {
 	sels    []editor.Sel
 	primary int
 	version uint64
+	compare *heldClip // to compare with, not to paste (compare.go)
 }
 
 func (s *State) pasteTarget() pasteTarget {
@@ -75,6 +76,10 @@ func (s *State) cancelAreaPaste(a *flatui.Textarea) {
 func (s *State) pasteClipboard(text string, fx flatte.Effects[State]) {
 	p := s.clipboardPaste
 	s.clipboardPaste = nil
+	if p != nil && p.compare != nil {
+		s.compareClip(*p.compare, text, fx)
+		return
+	}
 	if p == nil || text == "" {
 		return
 	}

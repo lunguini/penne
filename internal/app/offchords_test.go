@@ -61,7 +61,7 @@ func TestTheChordOfAnItemThatIsOffSaysWhatItsCommandDoes(t *testing.T) {
 				walk = func(items []flatte.MenuItem) {
 					for _, it := range items {
 						walk(it.Items)
-						if k, ok := s.menuKey(it.ID); it.Disabled && ok && !s.leavesKey(it.ID, k) {
+						if k, ok := s.menuKey(it.ID); it.Disabled && ok && !s.leavesKey(it.ID, k) && !s.otherPanes(it.ID, k) {
 							off = append(off, offItem{it.ID, k, len(it.Keys) == 0})
 						}
 					}

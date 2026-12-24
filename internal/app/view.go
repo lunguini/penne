@@ -590,7 +590,7 @@ func (s *State) treeRowNode(row flatui.TreeRow, prefix, cursor string, g, focuse
 	// files in secondary text, ignored entries and placeholders dimmed.
 	r := kit.ListRow{
 		ID: prefix + row.ID, Title: row.Label, Indent: 2 * row.Depth,
-		Selected: row.ID == cursor, Active: focused,
+		Selected: row.ID == cursor || row.ID == s.pair.first && cursor == s.pair.second, Active: focused,
 		Disclosure: kit.DisclosureLeaf, Italic: placeholder,
 		Plain: true, // the selection is its fill, not bold text
 	}

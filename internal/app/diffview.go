@@ -6,7 +6,6 @@ import (
 	"image/color"
 	"io/fs"
 	"math"
-	"os"
 	"slices"
 	"strconv"
 	"strings"
@@ -117,6 +116,12 @@ type diffView struct {
 	diskLook    bool              // a look at the disk is under way
 	gone        bool              // the file is not on disk
 	origin      vcs.Origin
+	// Of two files compared, the left one's: the buffer with unsaved edits
+	// it was read from (nil: the disk) and its version, then the disk's.
+	leftFrom *openFile
+	leftVer  uint64
+	leftDisk workspace.Version
+	leftLook bool
 	// colors are HEAD's (0) and the disk side's (1, used while no buffer
 	// has the file), chunked and colored near the view as the editor does.
 	colors   [2]*syntax.Colors
@@ -278,11 +283,13 @@ func (s *State) baseReader(path, rev string) func(context.Context) (diffSide, er
 	if sess != nil {
 		firstTool, files = sess.FirstTool, sess.Files // it only grows: what is there stays
 	}
+	readLeft := s.readLeft(rev)
+	clip, held := s.clipOf(rev)
 	return func(ctx context.Context) (diffSide, error) {
 		var base vcs.Base
 		var err error
 		from, _, pair := revPair(rev)
-		left, _, twoFiles := filesOf(rev)
+		_, _, twoFiles := filesOf(rev)
 		switch {
 		case session && sess != nil && !toolChanged(root, path, files):
 			return moreBase(ctx, store, root, path, id, fallback, firstTool)
@@ -290,10 +297,13 @@ func (s *State) baseReader(path, rev string) func(context.Context) (diffSide, er
 			return sessionBase(ctx, store, root, path, id, fallback, firstTool)
 		case rev == diskRev:
 			base, err = diskBase(root, path)
-		case twoFiles && left == os.DevNull: // git's name for no file
-			base = vcs.Base{New: true, Rev: rev}
 		case twoFiles:
-			base, err = diskBase(root, left)
+			return readLeft()
+		case strings.HasPrefix(rev, clipRevPrefix):
+			if !held {
+				return diffSide{}, goneRevision("What was compared")
+			}
+			base = clip.base(rev)
 		case strings.HasPrefix(rev, localRevPrefix):
 			base, err = localBase(store, path, rev)
 		case pair:
@@ -313,6 +323,7 @@ func (s *State) loadDiff(path, rev string, fx flatte.Effects[State]) {
 		dv.review = old.review // read again, still the session's review
 	}
 	s.diffs[key] = dv
+	dv.leftFrom, dv.leftVer = s.leftFile(rev)
 	dv.diskSeen = s.bufferVersion(path)
 	root := s.root
 	lang, _ := s.languageFor(path)
@@ -352,7 +363,7 @@ func (s *State) loadDiff(path, rev string, fx flatte.Effects[State]) {
 			}
 			dv.loading, dv.err = false, err
 			dv.base, dv.unsure, dv.later, dv.committed = l.base, l.unsure, l.later, l.committed
-			dv.disk, dv.gone, dv.origin = l.disk.lines, l.disk.gone, l.origin
+			dv.disk, dv.gone, dv.origin, dv.leftDisk = l.disk.lines, l.disk.gone, l.origin, l.ver
 			dv.diskEndings, dv.diskVer = l.disk.endings, l.disk.ver
 			dv.colors = [2]*syntax.Colors{l.baseColor, l.disk.colors}
 			if s.skipGoneDiff(dv, fx) {
@@ -405,6 +416,7 @@ func (s *State) reloadDiffDisk(key string, dv *diffView, lang string, fx flatte.
 // a buffer has the file too.
 func (s *State) checkDiffDisks(fx flatte.Effects[State]) {
 	s.lookAtReviews(fx)
+	s.lookAtLefts(fx)
 	root := s.root
 	for key, dv := range s.diffs {
 		if _, _, pair := revPair(dv.rev); pair || dv.loading || dv.diskLook || !dv.diskVer.Known() {
@@ -451,6 +463,7 @@ func (s *State) reloadBases(of func(*diffView) bool, fx flatte.Effects[State]) {
 			colors    *syntax.Colors
 		}
 		readBase := s.baseReader(path, dv.rev)
+		dv.leftFrom, dv.leftVer = s.leftFile(rev)
 		flatte.Latest(fx, "diff.base:"+key,
 			func(ctx context.Context) (read, error) {
 				side, err := readBase(ctx)
@@ -463,7 +476,7 @@ func (s *State) reloadBases(of func(*diffView) bool, fx flatte.Effects[State]) {
 				if err != nil || s.root != root || s.diffs[key] != dv || dv.loading {
 					return
 				}
-				dv.unsure, dv.later, dv.committed = r.unsure, r.later, r.committed
+				dv.unsure, dv.later, dv.committed, dv.leftDisk = r.unsure, r.later, r.committed, r.ver
 				s.noteReview(dv)
 				if r.base.New == dv.base.New && slices.Equal(r.base.Lines, dv.base.Lines) && sameEndings(r.base.Endings, dv.base.Endings) {
 					return
@@ -472,6 +485,7 @@ func (s *State) reloadBases(of func(*diffView) bool, fx flatte.Effects[State]) {
 					r.colors = colorsFor(path, buffer.New(r.base.Lines), current)
 				}
 				dv.base, dv.colors[0], dv.coloring[0], dv.computed = r.base, r.colors, false, false
+				s.cancelDiffWork(key, fx) // a comparison under way has the old base
 				s.refreshDiffs(fx)
 				s.colorizeDiff(fx)
 			})
@@ -598,6 +612,7 @@ func (s *State) refreshDiffs(fx flatte.Effects[State]) {
 		if !ok || dv == nil || dv.loading || dv.err != nil {
 			continue
 		}
+		s.followLeft(dv, fx)
 		from, ver := s.diffSourceOf(dv)
 		lang, _ := s.languageFor(dv.path)
 		if pending := dv.pending; pending != nil {
@@ -640,7 +655,7 @@ func (s *State) compareLines(dv *diffView, from *openFile, ver uint64, lang stri
 	detached := from == nil && closed != nil
 	unsaved, gone, diskEnds := review && from != nil && from.doc.Dirty(), dv.gone, dv.diskEndings
 	var ending string
-	if !dv.base.New && (from != nil || !dv.gone) {
+	if !dv.base.New && !dv.clip() && (from != nil || !dv.gone) {
 		ending = endingChange(dv.base.Endings, workEndings)
 	}
 

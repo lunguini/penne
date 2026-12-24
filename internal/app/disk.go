@@ -517,9 +517,15 @@ func (s *State) noteFollowed(path string) {
 
 // diskBase is the file on disk as a diff's left side.
 func diskBase(root, path string) (vcs.Base, error) {
+	base, _, err := diskSide(root, path)
+	return base, err
+}
+
+// diskSide is diskBase and the version read.
+func diskSide(root, path string) (vcs.Base, workspace.Version, error) {
 	f, err := readIn(root, path)
 	if errors.Is(err, fs.ErrNotExist) {
-		return vcs.Base{New: true, Rev: diskRev}, nil
+		return vcs.Base{New: true, Rev: diskRev}, workspace.Version{Gone: true}, nil
 	}
-	return vcs.Base{Lines: f.Lines, Rev: diskRev, Endings: f.Endings}, err
+	return vcs.Base{Lines: f.Lines, Rev: diskRev, Endings: f.Endings}, f.Version, err
 }

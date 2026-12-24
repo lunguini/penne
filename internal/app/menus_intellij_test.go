@@ -81,3 +81,24 @@ func TestBookmarkAndSurroundCommandsShowTheirKeymaps(t *testing.T) {
 		t.Fatal("local Surround With is disabled without a language server")
 	}
 }
+
+// ⌘D and ⌘⌫ are two commands in IntelliJ's keymap: the menu bar has each
+// chord on the one of the pane with the keyboard.
+func TestSharedChordsAreThePanesOwn(t *testing.T) {
+	t.Parallel()
+	d, _ := comparing(t)
+	s := d.State()
+	openAll(t, d, "a.txt")
+	s.settings.cfg.Keymap.Preset = "intellij"
+	s.resolveKeys()
+	s.line = 16
+	for pane, want := range map[Pane][2]bool{PaneEditor: {true, false}, PaneTree: {false, true}} {
+		s.focus.Select(int(pane))
+		if got := [2]bool{len(menuItem(t, s, mDuplicate).Keys) > 0, len(menuItem(t, s, mCompareWith).Keys) > 0}; got != want {
+			t.Errorf("pane %v: ⌘D on Duplicate Line, on Compare With: %v, want %v", pane, got, want)
+		}
+	}
+	if len(menuItem(t, s, mDeleteLine).Keys) > 0 {
+		t.Error("⌘⌫ is Delete Line's with the Files tree focused")
+	}
+}

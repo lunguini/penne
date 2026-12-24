@@ -159,7 +159,12 @@ func pathFollowers() []pathFollower {
 			p.elsewhere, p.folded = moveKeys(p.elsewhere, m.names), moveKeys(p.folded, m.names)
 			p.gen++
 		}},
-		{name: "diffs", window: func(s *State, m *windowMove) { s.remapDiffs(m.names, m.fx) }},
+		{name: "diffs", window: func(s *State, m *windowMove) {
+			for i := range s.clips {
+				s.clips[i].name = m.names(s.clips[i].name)
+			}
+			s.remapDiffs(m.names, m.fx)
+		}},
 		{name: "histories", window: func(s *State, m *windowMove) {
 			s.histories = moveKeys(s.histories, func(key string) string { return movePageKey(key, m.names) })
 			for _, hl := range s.histories {
@@ -383,7 +388,7 @@ func movePageKey(key string, remap func(string) string) string {
 	path, of, more := strings.Cut(rest, "\x00")
 	out := remap(path)
 	if more {
-		out += "\x00" + of
+		out += "\x00" + moveRev(of, remap)
 	}
 	if local {
 		out = "\x01" + out

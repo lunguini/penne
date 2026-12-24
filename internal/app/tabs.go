@@ -533,7 +533,7 @@ func (s *State) tabNameAt(path string, tabs []paneTab) string {
 	}
 	if key, ok := diffOf(path); ok {
 		p, rev := splitDiffKey(key)
-		if _, _, ok := filesOf(rev); ok {
+		if _, _, ok := filesOf(rev); ok || strings.HasPrefix(rev, clipRevPrefix) {
 			return baseName(p) + " (diff)"
 		}
 		switch rev {

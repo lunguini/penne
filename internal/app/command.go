@@ -587,7 +587,7 @@ func filesOf(rev string) (left string, gone, ok bool) {
 
 // filesLabel is what a diff of two files compares: their names, with their
 // folders when those are the same.
-func filesLabel(left, right string, noLeft, noRight bool) string {
+func filesLabel(left, right, note string, noLeft, noRight bool) string {
 	l, r := filepath.Base(left), filepath.Base(right)
 	if l == r && !noRight {
 		l, r = filepath.Join(filepath.Base(filepath.Dir(left)), l), filepath.Join(filepath.Base(filepath.Dir(right)), r)
@@ -598,7 +598,18 @@ func filesLabel(left, right string, noLeft, noRight bool) string {
 	case noRight:
 		return l + " ↔ Deleted"
 	}
-	return l + " ↔ " + r
+	return l + note + " ↔ " + r
+}
+
+// leftNote is what a diff of two files says of its left one.
+func leftNote(dv *diffView) string {
+	switch {
+	case dv.leftFrom != nil:
+		return " (unsaved)"
+	case dv.base.New:
+		return " (deleted)"
+	}
+	return ""
 }
 
 // reviewLook is what a review of a folder needs to know of its repository.

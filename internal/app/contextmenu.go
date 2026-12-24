@@ -171,7 +171,8 @@ func listRowOf(target, prefix string) (int, bool) {
 func (s *State) codeMenuAt(v paneView, press flatte.MouseEvent) []flatte.MenuItem {
 	item := s.commandItem
 	sep := flatte.MenuItem{Separator: true}
-	changes := item(mShowChanges)
+	changes, compare := item(mShowChanges), item(mCompareWith)
+	compare.Keys = nil // its chord is the Files tree's
 	copyPath := flatte.MenuItem{ID: mCopyPath, Label: "Copy Path"}
 	var links []flatte.MenuItem // a live Markdown link under the pointer
 	if v.live() {
@@ -206,7 +207,7 @@ func (s *State) codeMenuAt(v paneView, press flatte.MouseEvent) []flatte.MenuIte
 		{Label: "Refactor", Items: s.refactorItems(), Disabled: !s.hasServer()},
 		sep, s.softWrapItem(),
 		sep, s.sendMenu(sendFromCode),
-		sep, changes, {Label: "Git", Items: s.gitFileItems()}, s.localHistoryItems(), copyPath, sep,
+		sep, changes, compare, item(mCompareClipboard), {Label: "Git", Items: s.gitFileItems()}, s.localHistoryItems(), copyPath, sep,
 	}, links...), s.splitItemsAt(v.file.path, false)...)
 }
 
@@ -271,44 +272,46 @@ func (s *State) copyPath(path string) string {
 // Context menu actions: the item's ID is the action and what it acts on
 // (a path, a terminal or a session), joined by actSep.
 const (
-	actCloseTab      = "tab.close"
-	actCloseOthers   = "tab.closeOthers"
-	actCloseRight    = "tab.closeRight"
-	actKeepTab       = "tab.keep"
-	actMoveSide      = "side.move" // arg: a side pane's tool ID
-	actMoveTool      = "tool.move" // arg: a tool ID, "|", a rail group's name
-	actOpen          = "path.open"
-	actOpenSide      = "path.openSide"
-	actChanges       = "path.changes"
-	actCopy          = "path.copy"
-	actCopyRel       = "path.copyRelative"
-	actReveal        = "path.reveal"
-	actRevealTree    = "path.files"
-	actTerminalHere  = "path.terminal"
-	actFold          = "folder.fold"
-	actReview        = "change.review"
-	actTermClose     = "terminal.close"
-	actTermRename    = "terminal.rename"
-	actTermSplit     = "terminal.split"
-	actTermMove      = "terminal.move"
-	actTermHide      = "terminal.hide"
-	actSplitTab      = "tab.split"
-	actGoTo          = "agent.terminal"
-	actResume        = "agent.resume"
-	actForget        = "agent.forget"
-	actRename        = "agent.rename"
-	actReviewAgent   = "agent.review"
-	actAddFolder     = "folder.add"
-	actRemoveFolder  = "folder.remove"
-	actRefresh       = "folder.refresh"
-	actFolderChanges = "folder.changes"
-	actAgentHere     = "folder.agent"
-	actNewFile       = "tree.newFile"
-	actNewDir        = "tree.newFolder"
-	actRenamePath    = "tree.rename"
-	actDuplicatePath = "tree.duplicate"
-	actTrashPath     = "tree.trash"
-	actSep           = "\x00"
+	actCloseTab         = "tab.close"
+	actCloseOthers      = "tab.closeOthers"
+	actCloseRight       = "tab.closeRight"
+	actKeepTab          = "tab.keep"
+	actMoveSide         = "side.move" // arg: a side pane's tool ID
+	actMoveTool         = "tool.move" // arg: a tool ID, "|", a rail group's name
+	actOpen             = "path.open"
+	actOpenSide         = "path.openSide"
+	actChanges          = "path.changes"
+	actCopy             = "path.copy"
+	actCopyRel          = "path.copyRelative"
+	actReveal           = "path.reveal"
+	actRevealTree       = "path.files"
+	actTerminalHere     = "path.terminal"
+	actFold             = "folder.fold"
+	actReview           = "change.review"
+	actTermClose        = "terminal.close"
+	actTermRename       = "terminal.rename"
+	actTermSplit        = "terminal.split"
+	actTermMove         = "terminal.move"
+	actTermHide         = "terminal.hide"
+	actSplitTab         = "tab.split"
+	actGoTo             = "agent.terminal"
+	actResume           = "agent.resume"
+	actForget           = "agent.forget"
+	actRename           = "agent.rename"
+	actReviewAgent      = "agent.review"
+	actAddFolder        = "folder.add"
+	actRemoveFolder     = "folder.remove"
+	actRefresh          = "folder.refresh"
+	actFolderChanges    = "folder.changes"
+	actAgentHere        = "folder.agent"
+	actNewFile          = "tree.newFile"
+	actNewDir           = "tree.newFolder"
+	actRenamePath       = "tree.rename"
+	actDuplicatePath    = "tree.duplicate"
+	actTrashPath        = "tree.trash"
+	actCompareWith      = "path.compareWith"
+	actCompareClipboard = "path.compareClipboard"
+	actSep              = "\x00"
 )
 
 func action(act, arg, label string) flatte.MenuItem {
@@ -375,7 +378,7 @@ func (s *State) tabMenuAt(tabs []paneTab, i int) []flatte.MenuItem {
 	} else if !diff {
 		side := action(actOpenSide, t.path, "Open to the Side")
 		side.Disabled = s.filePaneCount() >= maxPanes
-		items = append(items, menuSep, side, action(actChanges, t.path, "Show Changes"))
+		items = append(append(items, menuSep, side, action(actChanges, t.path, "Show Changes")), compareItems(t.path)...)
 		items = append(items, action(actRevealTree, t.path, "Show in "+s.filesTitle()))
 	}
 	path := t.path
@@ -412,10 +415,14 @@ func (s *State) treeMenu(id string) []flatte.MenuItem {
 		items = append(items, action(actRenamePath, id, "Rename…"), action(actLogHistory, s.copyPath(id), "Show History"), menuSep, action(actTrashPath, id, treeTrashLabel()), menuSep, localHistoryPathItem(id), s.sendMenu(sendFromTree+id), menuSep)
 		return append(items, s.fileMenu(id)...)
 	}
+	if p, ok := s.treePair(); ok && (id == p.first || id == p.second) {
+		return []flatte.MenuItem{action(actCompareWith, p.first+"\n"+p.second, "Compare")}
+	}
 	side := action(actOpenSide, id, "Open to the Side")
 	side.Disabled = s.filePaneCount() >= maxPanes
 	items := append(treeCreateItems(id), action(actRenamePath, id, "Rename…"), action(actDuplicatePath, id, "Duplicate"), action(actTrashPath, id, treeTrashLabel()), menuSep)
-	return append(append(items, action(actOpen, id, "Open"), side, action(actChanges, id, "Show Changes"), localHistoryPathItem(id), menuSep, s.sendMenu(sendFromTree+id), menuSep), s.fileMenu(id)...)
+	items = append(append(items, action(actOpen, id, "Open"), side, action(actChanges, id, "Show Changes")), compareItems(id)...)
+	return append(append(items, localHistoryPathItem(id), menuSep, s.sendMenu(sendFromTree+id), menuSep), s.fileMenu(id)...)
 }
 
 func treeCreateItems(id string) []flatte.MenuItem {
@@ -584,6 +591,14 @@ func (s *State) act(id string, fx flatte.Effects[State]) bool {
 		s.openSide(arg, fx)
 	case actChanges:
 		s.openDiff(arg, "HEAD", false, fx)
+	case actCompareWith:
+		if first, second, two := strings.Cut(arg, "\n"); two {
+			s.comparePair(filePair{first, second}, fx)
+			break
+		}
+		s.pickCompared(s.tabNamed(arg))
+	case actCompareClipboard:
+		s.compareClipboard(s.tabNamed(arg), false, fx)
 	case actReview:
 		if cl := s.shownChanges(); cl != nil {
 			s.openChange(cl, slices.IndexFunc(cl.rows, func(r changeRow) bool { return r.path == arg }), fx)

@@ -235,6 +235,9 @@ type State struct {
 	crumbs         crumbMenu // the open breadcrumb sibling list (crumbs.go)
 	terms          terminals
 	clipboardPaste *pasteTarget
+	clips          []heldClip // clipboard texts compared (compare.go)
+	clipsMade      int
+	pair           filePair // two files selected in Files (treePair)
 
 	toolsOn        toolsShown    // which tool windows are open (tools.go)
 	keyed          bool          // the event being handled is a key: a waiting parse waits on
