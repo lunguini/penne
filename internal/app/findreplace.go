@@ -364,6 +364,9 @@ func (s *State) replaced(job *replaceJob, set *changeSet, targets []*replaceTarg
 		if sr := s.searchOf(withJob(job)); sr != nil {
 			if sr.job = nil; sr.asked == job.searchedWith {
 				sr.relist(files)
+				if sr == &s.findWin.search {
+					s.followFindPreview(fx)
+				}
 			}
 		}
 	})
@@ -424,7 +427,7 @@ func (sr *searchState) relist(files map[string]relisted) {
 				row.count, row.stamp = len(r.hits), r.stamp
 				rows = append(rows, row)
 				for _, h := range r.hits {
-					rows = append(rows, searchRow{kind: searchHit, section: row.section, path: row.path, hit: h, excluded: slices.Contains(r.excluded, h.Match.From)})
+					rows = append(rows, searchRow{kind: searchHit, section: row.section, path: row.path, hit: h, digits: digitsOf(r.hits), excluded: slices.Contains(r.excluded, h.Match.From)})
 				}
 			}
 		} else {

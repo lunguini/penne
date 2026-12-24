@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"math"
-	"os"
 	"slices"
 	"strconv"
 	"strings"
@@ -14,18 +13,19 @@ import (
 	"github.com/lunguini/flatte/flatui/kit"
 	"github.com/lunguini/flatte/flatui/layout"
 	"github.com/lunguini/flatte/theme"
+	"github.com/lunguini/penne/internal/restore"
 	"github.com/lunguini/penne/internal/search"
-	"github.com/lunguini/penne/internal/syntax"
-	"github.com/lunguini/penne/internal/workspace"
 )
 
 // The Find window floats over the frame, as JetBrains' Find in Files
 // dialog does: a query with the pane's toggles, globs and replace field,
-// the results grouped by file, and the picked hit's lines under them,
-// highlighted. Enter opens the hit and closes the window; ⌘↩ (or Open in
-// Pane) moves the results into the Find in Files pane to keep them. Its
-// other mode, Find Files, matches file names: the query anywhere in a
-// name, any case, the file's start as the preview.
+// the results grouped by file, and the picked hit in its file, highlighted,
+// beside them in a wide window and under them in a narrow one
+// (findpreview.go). It moves and resizes (floating.go), and the line
+// between results and preview is dragged. Enter opens the hit and closes
+// the window; ⌘↩ (or Open in Pane) moves the results into the Find in Files
+// pane to keep them. Its other mode, Find Files, matches file names: the
+// query anywhere in a name, any case, the file as the preview.
 //
 // Its search is a searchState of its own (findWindow.search), drawn and
 // replaced by the pane's code; its layout IDs are the pane's with
@@ -33,44 +33,36 @@ import (
 
 // Layout IDs of the window; its fields and rows are the pane's through sid.
 const (
-	idFindWin       = "findwin"
-	idFindWinAnchor = "findwin.anchor"
-	idFindWinMode   = "findwin.mode"
-	idFindWinKeep   = "findwin.keep"
-	idFindWinNames  = "findwin.name:" // a Find Files row, by index
-	previewContext  = 4               // lines around a hit its preview shows
-	findWinMost     = 10              // result rows shown at once
-	findWinWidth    = 110             // columns, at most
-	findWinPoints   = 860             // width in a window, at most
-	namePreviewMax  = 2*previewContext + 1
+	idFindWin      = "findwin"
+	idFindWinMode  = "findwin.mode"
+	idFindWinKeep  = "findwin.keep"
+	idFindWinNames = "findwin.name:" // a Find Files row, by index
+	idFindWinView  = "findwin.view"
+	idFindWinSplit = "findwin.split"
+	previewContext = 4 // lines around a hit that come with it, shown until its file is read
 )
 
 // Find window modes, the segmented control's options in order.
 var findWinModes = []string{"Text", "Files"}
 
 // findWindow is the window: open, its mode, its search (Text), its name
-// matches (Files), the picked name and the first result row shown (a
-// Text search picks through its own sel), and the preview.
+// matches (Files, for the query namesFor), the picked name and the first
+// result row shown (a Text search picks through its own sel), and the
+// preview; where the window floats, and the results' share of the room they
+// have with the preview (0: the default).
 type findWindow struct {
 	listScroll
-	open    bool
-	files   bool // Find Files: names, not text
-	search  searchState
-	names   []search.File
-	preview findPreview
-}
-
-// findPreview is the lines the preview shows: key says for what (a hit's
-// place, or a file), first is lines[0]'s number (0-based), and hit the
-// line with the match (-1: none) at bytes from to to.
-type findPreview struct {
-	key      string
-	note     string // in place of lines: loading, or why there are none
-	first    int
-	lines    []string
-	spans    [][]syntax.Span
-	hit      int
-	from, to int
+	wheelRest float64 // trackpad scrolling not yet a whole row
+	open      bool
+	files     bool // Find Files: names, not text
+	search    searchState
+	names     []search.File
+	namesFor  string
+	preview   findPreview
+	float     floating
+	share     float64
+	split     pointerHold // the line between results and preview held
+	splitFrom float64     // the results' size when it was
 }
 
 // openFindWindow shows the window in Text (or Files) mode with the
@@ -82,16 +74,28 @@ func (s *State) openFindWindow(files bool, fx flatte.Effects[State]) {
 	}
 	sr := &fw.search
 	if f := s.currentFile(); f.ready() && !fw.open {
-		if q := f.doc.SeedQuery(); q != "" {
+		if q := f.doc.SeedQuery(); q != "" && !sr.pickedIs(f.path, q) {
 			s.cancelFieldPaste(&sr.query)
 			sr.query = flatui.TextField{}
 			sr.query.InsertText(q)
 		}
 	}
 	fw.open, fw.files = true, files
+	fw.preview = findPreview{} // its file may have changed
 	sr.field, sr.replacing = idSearchQuery, sr.repl.Value != ""
 	sr.query.SelectAll()
 	s.findWinChanged(fx)
+}
+
+// pickedIs reports whether text, selected in path, is the picked hit as the
+// window opened it: no new query.
+func (sr *searchState) pickedIs(path, text string) bool {
+	i := sr.hitAt(sr.sel)
+	if i < 0 || sr.rows[i].path != path {
+		return false
+	}
+	h := sr.rows[i].hit
+	return h.Text[h.Match.From.Col:h.Match.To.Col] == text
 }
 
 // openReplaceInFiles opens the window in Text mode with the keyboard in
@@ -116,6 +120,7 @@ func (s *State) closeFindWindow() {
 		s.cancelFieldPaste(f)
 	}
 	fw.open = false
+	fw.float.drag, fw.split = floatDrag{}, pointerHold{}
 }
 
 // findWinChanged follows a change to what the window asks: Text searches
@@ -139,7 +144,14 @@ func (s *State) findWinChanged(fx flatte.Effects[State]) {
 // whose name starts with it first, then in Files' order.
 func (s *State) findNames() {
 	fw := &s.findWin
-	fw.names, fw.cursor, fw.top = nil, 0, 0
+	if query := fw.search.query.Value; fw.namesFor != query {
+		fw.namesFor, fw.cursor, fw.top = query, 0, 0
+	}
+	fw.names = nil
+	defer func() { // the same query again: its pick stays
+		fw.cursor = max(min(fw.cursor, len(fw.names)-1), 0)
+		fw.top = max(min(fw.top, len(fw.names)-1), 0)
+	}()
 	matcher := newNameMatcher(fw.search.query.Value)
 	if len(matcher) == 0 {
 		return
@@ -173,84 +185,10 @@ func treePath(f search.File) string {
 	return f.Root + "/" + f.Rel
 }
 
-// followFindPreview points the preview at what is picked: a hit's lines
-// come with it; a file's start is read off the loop (an open one's from
-// its editor).
-func (s *State) followFindPreview(fx flatte.Effects[State]) {
-	fw := &s.findWin
-	if !fw.files {
-		s.syncFindPreview()
-		return
-	}
-	if fw.cursor < 0 || fw.cursor >= len(fw.names) {
-		fw.preview = findPreview{}
-		return
-	}
-	f := fw.names[fw.cursor]
-	path := treePath(f)
-	if fw.preview.key == path {
-		return
-	}
-	if open, ok := s.files[path]; ok && open.ready() {
-		fw.preview = previewOf(path, open.doc.Text().LinesRange(nil, 0, namePreviewMax), 0, -1, 0, 0)
-		return
-	}
-	fw.preview = findPreview{key: path, note: "Loading…"}
-	disk := f.Path
-	flatte.Latest(fx, "findwin.preview",
-		func(context.Context) (findPreview, error) {
-			if fi, err := os.Stat(disk); err == nil && fi.Size() > search.MaxFileBytes {
-				return findPreview{key: path, note: "Too large to preview"}, nil
-			}
-			file, err := workspace.ReadPath(disk)
-			if err != nil {
-				return findPreview{}, err
-			}
-			return previewOf(path, file.Lines[:min(len(file.Lines), namePreviewMax)], 0, -1, 0, 0), nil
-		},
-		func(s *State, p findPreview, err error) {
-			if err != nil { // binary, gone, unreadable
-				p = findPreview{key: path, note: "No preview"}
-			}
-			if s.findWin.preview.key == p.key {
-				s.findWin.preview = p
-			}
-		})
-}
-
-// syncFindPreview shows the picked hit with the lines around it.
-func (s *State) syncFindPreview() {
-	fw := &s.findWin
-	sr := &fw.search
-	i := sr.hitAt(sr.sel)
-	if i < 0 {
-		fw.preview = findPreview{}
-		return
-	}
-	row := sr.rows[i]
-	h := row.hit
-	key := row.path + ":" + strconv.Itoa(h.Match.From.Line) + ":" + strconv.Itoa(h.Match.From.Col)
-	if fw.preview.key == key {
-		return
-	}
-	lines := append(append(slices.Clone(h.Before), h.Text), h.After...)
-	fw.preview = previewOf(row.path, lines, h.Match.From.Line-len(h.Before), len(h.Before), h.Match.From.Col, h.Match.To.Col)
-	fw.preview.key = key
-}
-
-// previewOf is lines of path from line first, highlighted as path's
-// language, the match on line hit (-1: none) at [from, to).
-func previewOf(path string, lines []string, first, hit, from, to int) findPreview {
-	p := findPreview{key: path, first: first, lines: lines, hit: hit, from: from, to: to}
-	if r, ok := syntax.Highlight(path, lines); ok {
-		p.spans = r.Lines
-	}
-	return p
-}
-
 // findWinKey handles a key while the window is open: the mode's commands
 // switch it, Up and Down pick, Enter opens, ⌘↩ keeps the results in the
-// pane, Tab walks the fields, ⌥⌘C/R/W flip the toggles; the rest types.
+// pane, Tab walks the fields, ⇧Page Up and ⇧Page Down scroll the preview,
+// ⌥⌘C/R/W flip the toggles; the rest types.
 func (s *State) findWinKey(k flatte.KeyEvent, fx flatte.Effects[State]) {
 	fw := &s.findWin
 	sr := &fw.search
@@ -276,6 +214,13 @@ func (s *State) findWinKey(k flatte.KeyEvent, fx flatte.Effects[State]) {
 		return
 	case k.Key == flatte.KeyDown:
 		s.moveFindPick(1, fx)
+		return
+	case (k.Key == flatte.KeyPageUp || k.Key == flatte.KeyPageDown) && k.Mod.Contains(flatte.ModShift):
+		page := math.Max(math.Floor(s.findShapeNow().lines)-1, 1)
+		if k.Key == flatte.KeyPageUp {
+			page = -page
+		}
+		s.scrollFindPreview(page, fx)
 		return
 	case k.Key == flatte.KeyPageUp:
 		s.moveFindPick(-s.findWinRows(), fx)
@@ -393,16 +338,11 @@ func (s *State) keepFindResults(fx flatte.Effects[State]) {
 func (s *State) findWinMouse(m flatte.MouseEvent, fx flatte.Effects[State]) {
 	fw := &s.findWin
 	sr := &fw.search
-	switch m.Button {
-	case flatte.MouseWheelUp, flatte.MouseWheelDown:
-		count := len(sr.rows)
-		if fw.files {
-			count = len(fw.names)
-		}
-		fw.wheel(m, count, s.findWinRows())
+	if isWheel(m.Button) {
+		s.findWinWheel(m, fx)
 		return
-	case flatte.MouseLeft:
-	default:
+	}
+	if m.Button != flatte.MouseLeft || s.pressFindFrame(m, fx) {
 		return
 	}
 	id := m.Target
@@ -459,7 +399,7 @@ func (s *State) findWinMouse(m flatte.MouseEvent, fx flatte.Effects[State]) {
 				return
 			}
 		}
-		s.syncFindPreview()
+		s.followFindPreview(fx)
 		return
 	case strings.HasPrefix(m.Target, idFindWin):
 		return // inside the window
@@ -470,9 +410,251 @@ func (s *State) findWinMouse(m flatte.MouseEvent, fx flatte.Effects[State]) {
 	s.findWinChanged(fx)
 }
 
+// findShape is how the window is laid out: where it is, whether the
+// preview is beside the results or under them, the results' size across
+// that line and what the two share, in points in a window and cells in a
+// terminal, and what shows of each.
+type findShape struct {
+	place       floatPlace
+	beside      bool
+	list, total float64
+	rows        float64 // result rows, the last one in part
+	rowH        float64
+	lines       float64 // the preview's height in lines
+	gap         int     // points between the lines over the results
+	cols        int     // and its width in columns
+}
+
+// The window's sizes in points at the regular text size, and a
+// terminal's in cells: the least it needs, the most it opens at, and the
+// room in which the preview goes beside the results.
+const (
+	findLeastW, findLeastCols   = 460, 60
+	findMostW, findMostCols     = 1400, 170
+	findMostH, findMostLines    = 960, 56
+	findBesideW, findBesideCols = 860, 104
+	findListW, findListCols     = 260, 36 // the least the results get beside the preview
+	findPreviewW, findPreviewC  = 320, 44 // and the preview beside them
+	findListRows                = 3       // and each of them, stacked
+	findPreviewLines            = 4
+	findRoomyH                  = 420        // from this height the lines over the results stand apart
+	findShare, findShareBeside  = 0.45, 0.42 // the results' share, by default
+)
+
+// findChrome is the height of what is over the results: the header, the
+// fields and the hairline, with the window's edges; gap points go before
+// each line and after the last.
+func (s *State) findChrome(g bool, gap int) float64 {
+	lines := 4.0
+	if s.findWin.files {
+		lines = 2
+	}
+	if !g {
+		return lines + 1 + 2
+	}
+	return lines*s.design().Size.Control + (lines+1)*float64(gap) + separatorPoints + 2*floatEdgePoints
+}
+
+// findRoom is what the window is placed in, in a frame frameW by frameH.
+func (s *State) findRoom(frameW, frameH int, g bool) floatRoom {
+	r := floatRoom{w: float64(frameW), h: float64(frameH), top: 1, minW: findLeastCols, maxW: findMostCols, maxH: findMostLines,
+		minH: s.findChrome(false, 0) + findListRows + 1 + findPreviewLines}
+	if g {
+		column, line := s.cellSize(true)
+		size, scale := s.design().Size, s.textScale()
+		r.top = TitleBarPoints / line
+		r.minW, r.maxW, r.maxH = findLeastW*scale/column, findMostW*scale/column, findMostH*scale/line
+		r.minH = (s.findChrome(true, 0)+3*size.MenuInset+findListRows*size.MenuRow+separatorPoints)/line + findPreviewLines
+	}
+	return r
+}
+
+// textScale is how much larger the interface's text is than its regular
+// size.
+func (s *State) textScale() float64 {
+	return s.design().Size.Line / theme.Default().Size.Line
+}
+
+// findShape is the window's layout in a frame frameW by frameH.
+func (s *State) findShape(frameW, frameH int, g bool) findShape {
+	fw := &s.findWin
+	room := s.findRoom(frameW, frameH, g)
+	column, line := s.cellSize(g)
+	sh := findShape{place: fw.float.place(room), rowH: 1}
+	gap, share := 1.0, fw.share // the divider's thickness
+	var w, h, inset, leastList, leastPreview float64
+	if g {
+		size, scale := s.design().Size, s.textScale()
+		if sh.place.h*line >= findRoomyH*scale {
+			sh.gap = int(size.MenuInset)
+		}
+		w, h = sh.place.w*column-2*floatEdgePoints, sh.place.h*line-s.findChrome(true, sh.gap)
+		sh.rowH, inset = size.MenuRow, 2*size.MenuInset
+		sh.beside = w >= findBesideW*scale
+		leastList, leastPreview = inset+findListRows*sh.rowH, inset/2+findPreviewLines*line
+		if sh.beside {
+			leastList, leastPreview, gap = findListW*scale, findPreviewW*scale, separatorPoints
+		}
+	} else {
+		p := room.initial() // a terminal's does not move
+		sh.place = floatPlace{math.Floor(p.x), math.Floor(p.y), math.Floor(p.w), math.Floor(p.h)}
+		w, h = sh.place.w-2, sh.place.h-s.findChrome(false, 0)
+		sh.beside = w >= findBesideCols
+		leastList, leastPreview = findListRows, findPreviewLines
+		if sh.beside {
+			leastList, leastPreview = findListCols, findPreviewC
+		}
+	}
+	sh.total = max(h-gap, 0)
+	if sh.beside {
+		sh.total = max(w-gap, 0)
+	}
+	if share <= 0 {
+		share = findShare
+		if sh.beside {
+			share = findShareBeside
+		}
+	}
+	if sh.total < leastList+leastPreview { // short of both: each gives way alike
+		sh.list = sh.total * leastList / (leastList + leastPreview)
+	} else {
+		sh.list = min(max(sh.total*share, leastList), sh.total-leastPreview)
+	}
+	sh.list = math.Round(sh.list)
+	listH, previewW, previewH := sh.list, w, sh.total-sh.list
+	if sh.beside {
+		listH, previewW, previewH = h, sh.total-sh.list, h
+	}
+	sh.rows = max((listH-inset)/sh.rowH, 1)
+	sh.lines, sh.cols = max((previewH-inset/2)/line, 1), max(int(previewW/column), 1)
+	return sh
+}
+
+// findShapeNow is the window's layout in the frame as it is.
+func (s *State) findShapeNow() findShape {
+	return s.findShape(s.frameW, s.frameH, s.inWindow())
+}
+
+// findWinRows is how many results show whole.
+func (s *State) findWinRows() int { return int(s.findShapeNow().rows) }
+
+// findWinCount is how many rows the results have.
+func (fw *findWindow) count() int {
+	if fw.files {
+		return len(fw.names)
+	}
+	return len(fw.search.rows)
+}
+
+// pressFindFrame takes a press on the window's edges, its header or the
+// line between results and preview.
+func (s *State) pressFindFrame(m flatte.MouseEvent, fx flatte.Effects[State]) bool {
+	fw := &s.findWin
+	if m.Target == idFindWinSplit {
+		if m.Clicks == 2 { // back to the default, as a pane border's
+			fw.share = 0
+			s.keepFindPlace(fx)
+			return true
+		}
+		fw.splitFrom = s.findShapeNow().list
+		fw.split.press(m, floatDragThreshold)
+		return true
+	}
+	if !s.inWindow() {
+		return false
+	}
+	took, changed := fw.float.press(idFindWin, m, s.findRoom(s.frameW, s.frameH, true))
+	if changed {
+		s.keepFindPlace(fx)
+	}
+	return took
+}
+
+// dragFindSplit moves the line between results and preview with the
+// pointer.
+func (s *State) dragFindSplit(m flatte.MouseEvent) {
+	fw := &s.findWin
+	if !fw.split.move(m) {
+		return
+	}
+	sh := s.findShapeNow()
+	x, y := m.Point()
+	column, line := s.cellSize(s.inWindow())
+	by := (y - fw.split.originY) * line
+	if sh.beside {
+		by = (x - fw.split.originX) * column
+	}
+	if sh.total > 0 {
+		fw.share = min(max((fw.splitFrom+by)/sh.total, 0.01), 1)
+		fw.share = s.findShapeNow().list / sh.total // as far as it goes
+	}
+}
+
+// findWinWheel scrolls what the pointer is over: the preview, else the
+// results.
+func (s *State) findWinWheel(m flatte.MouseEvent, fx flatte.Effects[State]) {
+	fw := &s.findWin
+	if strings.HasPrefix(m.Target, idFindWinPreview) {
+		by := wheelBy(m)
+		if !s.smooth(m) {
+			fw.preview.scroll.wheel += by
+			by = math.Trunc(fw.preview.scroll.wheel)
+			fw.preview.scroll.wheel -= by
+		}
+		s.scrollFindPreview(by, fx)
+		return
+	}
+	sh := s.findShapeNow()
+	if !m.HasPrecise {
+		fw.wheel(m, fw.count(), int(sh.rows))
+		return
+	}
+	fw.wheelRest += m.ScrollLines() * s.line / sh.rowH // a trackpad's lines are shorter than a row
+	rows := int(fw.wheelRest)
+	fw.wheelRest -= float64(rows)
+	fw.scrollRows(rows, fw.count(), int(sh.rows))
+}
+
+// keepFindPlace keeps where the window is and its divider, for the user
+// rather than the workspace: Penne's other windows take them now, a launch
+// later.
+func (s *State) keepFindPlace(fx flatte.Effects[State]) {
+	fw := &s.findWin
+	for _, w := range s.shared().each() {
+		if w.s != s {
+			w.s.findWin.float.kept, w.s.findWin.share = fw.float.kept, fw.share
+		}
+	}
+	dir := s.restore.dir
+	if dir == "" {
+		return
+	}
+	k := fw.float.kept
+	place, ticket := restore.Place{X: k.x, Y: k.y, W: k.w, H: k.h, Share: fw.share}, writes.ticket()
+	flatte.Go(fx, "findwin.place",
+		func(context.Context) (struct{}, error) {
+			return struct{}{}, writes.write(restore.PlacesFile(dir), ticket, func() error { return restore.SavePlace(dir, idFindWin, place) })
+		},
+		func(s *State, _ struct{}, err error) {
+			if err != nil {
+				s.notice = "Could not keep the window's place: " + err.Error()
+			}
+		})
+}
+
+// applyFindPlace puts the window where it was kept.
+func (s *State) applyFindPlace(p restore.Place) {
+	fw := &s.findWin
+	fw.share = p.Share
+	fw.float.kept = floatPlace{}
+	if p.W > 0 && p.H > 0 {
+		fw.float.kept = floatPlace{p.X, p.Y, p.W, p.H}
+	}
+}
+
 // findWinPanel is the window: the mode and status over the query and its
-// options, the results, and the preview, a kit.Popover dialog.
-func (s *State) findWinPanel(frameW int, g bool, p *theme.Palette) layout.Node {
+// options, the results, and the preview.
+func (s *State) findWinPanel(frameW, frameH int, g bool, p *theme.Palette) layout.Node {
 	fw := &s.findWin
 	sr := &fw.search
 	h := layout.Fixed(1)
@@ -494,130 +676,155 @@ func (s *State) findWinPanel(frameW int, g bool, p *theme.Palette) layout.Node {
 	line := func(kids ...layout.Node) layout.Node {
 		return layout.Row{NodeBase: layout.NodeBase{W: layout.Grow(1), H: h, Gap: 1, PadLeft: 1, PadRight: 1}, Align: layout.AlignCenter, Children: kids}
 	}
-	mode := 0
+	mode, status := 0, sr.status()
 	if fw.files {
-		mode = 1
-	}
-	status := fmt.Sprintf("%d file%s", len(fw.names), plural(len(fw.names)))
-	if fw.files && sr.query.Value == "" {
-		status = ""
-	}
-	head := []layout.Node{kit.Segmented{ID: idFindWinMode, Options: findWinModes, Selected: mode, Tooltip: s.tip("Find in Files", mFindInFiles) + "\n" + s.tip("Find Files", mFindFiles)}.Layout(), layout.NewSpacer()}
-	if !fw.files {
-		status = sr.status()
-		if len(sr.rows) > 0 {
-			head = append(head, button(idFindWinKeep, "Open in Pane", "Keep the results in the Find in Files pane  "+applyKeys(g)))
+		mode, status = 1, ""
+		if sr.query.Value != "" {
+			status = fmt.Sprintf("%d file%s", len(fw.names), plural(len(fw.names)))
 		}
 	}
-	head = slices.Insert(head, 2, layout.Node(layout.Label{Text: status, Style: subtle}))
-	var fields []layout.Node
+	head := []layout.Node{
+		kit.Segmented{ID: idFindWinMode, Options: findWinModes, Selected: mode, Tooltip: s.tip("Find in Files", mFindInFiles) + "\n" + s.tip("Find Files", mFindFiles)}.Layout(),
+		layout.NewSpacer(),
+		layout.Label{Text: status, Style: subtle, Truncate: true},
+	}
+	if !fw.files && len(sr.rows) > 0 {
+		head = append(head, button(idFindWinKeep, "Open in Pane", "Keep the results in the Find in Files pane  "+applyKeys(g)))
+	}
+	sh := s.findShape(frameW, frameH, g)
+	apart := layout.Col{NodeBase: layout.NodeBase{H: layout.Points(sh.gap).Cells(0), NoPadding: true}}
+	content := []layout.Node{layout.Col{NodeBase: layout.NodeBase{ID: idFindWin + floatHead, W: layout.Grow(1), NoPadding: true}, Children: []layout.Node{apart, line(head...)}}, apart}
 	if fw.files {
-		fields = append(fields, line(field(idSearchQuery, "File name", "")))
+		content = append(content, line(field(idSearchQuery, "File name", "")), apart)
 	} else {
-		fields = append(fields,
+		content = append(content,
 			line(field(idSearchQuery, "Find in files", ""),
 				toggle(idSearchCase, "Aa", commandTip(g, "Match case", "⌥⌘C"), sr.opts.Case),
 				toggle(idSearchRegex, ".*", commandTip(g, "Regular expression", "⌥⌘R"), sr.opts.Regex),
-				toggle(idSearchWord, "W", commandTip(g, "Whole words", "⌥⌘W"), sr.opts.Word)),
+				toggle(idSearchWord, "W", commandTip(g, "Whole words", "⌥⌘W"), sr.opts.Word)), apart,
 			line(field(idSearchReplace, "Replace", "Regular expressions: $1 or ${name} for a group"),
-				button(s.sid(sr, idSearchReplaceAll), "Replace All", "Replace every result not excluded")),
+				button(s.sid(sr, idSearchReplaceAll), "Replace All", "Replace every result not excluded")), apart,
 			line(field(idSearchInclude, "Files to include", "Globs, comma-separated: *.go, cmd"),
-				field(idSearchExclude, "Files to exclude", "Globs, comma-separated: vendor, *_test.go")))
+				field(idSearchExclude, "Files to exclude", "Globs, comma-separated: vendor, *_test.go")), apart)
 	}
-	rows, empty := s.findWinResults(g)
-	return kit.Popover{ID: idFindWin, Anchor: idFindWinAnchor, Width: findWinSize(frameW, g), Header: head, Children: fields,
-		Rows: rows, ListRows: s.findWinRows(), Empty: empty, Preview: s.findWinPreview(p)}.Layout()
-}
-
-// findWinSize is the window's width: findWinWidth columns, less in a
-// narrow frame, at most findWinPoints in a window.
-func findWinSize(frameW int, g bool) layout.Size {
-	return panelWidth(frameW, g, findWinWidth, findWinPoints)
-}
-
-// findWinRows is how many results show: less than findWinMost where a low
-// window has no room for them over the preview.
-func (s *State) findWinRows() int {
-	if s.line <= 0 {
-		return findWinMost
+	list, preview := s.findWinList(sh, g), s.findPreviewNode(sh, p)
+	parts := layout.NodeBase{W: layout.Grow(1), H: layout.Grow(1), NoPadding: true}
+	var body layout.Node
+	if sh.beside {
+		body = layout.Row{NodeBase: parts, Align: layout.AlignStretch, Children: []layout.Node{list, findDivider(true, g), preview}}
+	} else {
+		body = layout.Col{NodeBase: parts, Children: []layout.Node{list, findDivider(false, g), preview}}
 	}
-	preview := math.Ceil(namePreviewMax * s.line / s.design().Size.Control)
-	return min(findWinMost, s.popoverRows(findWinMost, 5+int(preview)))
+	content = append(content, layout.Rule{Hairline: true}, body)
+	column, lineH := s.cellSize(g)
+	return floatNode(idFindWin, sh.place, g, column, lineH, content...)
 }
 
-// findWinResults is the rows shown (the Popover holds the list
-// findWinRows() tall, so the preview stays put) and what an empty list says.
-func (s *State) findWinResults(g bool) ([]kit.ListRow, string) {
+// findDivider is the line between results and preview, dragged; as faint as
+// the panel's other lines, which stand on its raised fill.
+func findDivider(beside, g bool) layout.Node {
+	base := layout.NodeBase{ID: idFindWinSplit, W: layout.Grow(1), H: layout.Fixed(1), Box: layout.Box{Resize: layout.ResizeRows}}
+	glyph := "─"
+	if beside {
+		base.W, base.H, base.Box.Resize, glyph = layout.Fixed(1), layout.Grow(1), layout.ResizeColumns, "│"
+	}
+	if !g {
+		return rule{NodeBase: base, glyph: glyph, across: !beside}
+	}
+	base.Box.Fill = layout.FillPressed
+	if beside {
+		base.W = layout.Points(separatorPoints)
+	} else {
+		base.H = layout.Points(separatorPoints)
+	}
+	return layout.Col{NodeBase: base}
+}
+
+// findWinList is the results, scrolled to the first row shown: those in
+// view, and the room of the rest.
+func (s *State) findWinList(sh findShape, g bool) layout.Node {
 	fw := &s.findWin
 	sr := &fw.search
-	count := len(sr.rows)
-	if fw.files {
-		count = len(fw.names)
+	count := fw.count()
+	top := max(min(fw.top, count-int(sh.rows)), 0)
+	first, end := max(top-1, 0), min(top+int(math.Ceil(sh.rows))+1, count) // one more each way: rows show in part
+	first = min(first, end)
+	// Offsets and room come from one row height, so they agree far down.
+	points := func(rows int) int { return int(math.Round(float64(rows) * sh.rowH)) }
+	room := func(rows int) layout.Node {
+		return layout.Col{NodeBase: layout.NodeBase{H: layout.Points(points(rows)).Cells(rows), NoPadding: true}}
 	}
-	var rows []kit.ListRow
-	for i := fw.top; i < min(fw.top+s.findWinRows(), count); i++ {
-		if fw.files {
-			rows = append(rows, s.findNameRow(i, g))
-		} else {
-			rows = append(rows, s.searchRow(sr, i, true, g))
-		}
+	rows := []layout.Node{room(first)}
+	for i := first; i < end; i++ {
+		rows = append(rows, s.findWinRow(i, g))
 	}
 	if count == 0 && sr.query.Value != "" && (fw.files || sr.done.ended) {
-		return rows, "No results"
+		rows = append(rows, layout.Label{NodeBase: layout.NodeBase{H: layout.MenuRowSize(), PadLeft: 1, PadRight: 1}, Text: "No results", Style: subtle, Truncate: true})
 	}
-	return rows, ""
+	rows = append(rows, room(count-end))
+	view := layout.Scroll{NodeBase: layout.NodeBase{ID: idFindWinView, W: layout.Grow(1), H: layout.Grow(1), NoPadding: true, Access: layout.Access{Role: layout.AccessList}},
+		Child: layout.Col{NodeBase: layout.NodeBase{W: layout.Grow(1), NoPadding: true}, Children: rows}}
+	if g {
+		view.OffsetPoints = float64(points(top))
+	} else {
+		view.OffsetY = top
+	}
+	side := layout.Col{NodeBase: layout.NodeBase{W: layout.MenuInsetSize(), NoPadding: true}}
+	edge := layout.Col{NodeBase: layout.NodeBase{H: layout.MenuInsetSize(), NoPadding: true}}
+	size := layout.Points(int(sh.list)).Cells(int(sh.list))
+	base := layout.NodeBase{W: layout.Grow(1), H: size, NoPadding: true}
+	if sh.beside {
+		base.W, base.H = size, layout.Grow(1)
+	}
+	return layout.Col{NodeBase: base, Children: []layout.Node{
+		edge,
+		layout.Row{NodeBase: layout.NodeBase{W: layout.Grow(1), H: layout.Grow(1), NoPadding: true}, Align: layout.AlignStretch, Children: []layout.Node{side, view, side}},
+		edge,
+	}}
+}
+
+// findWinRow is result row i, a menu's height; a file's folder gives way
+// before its name.
+func (s *State) findWinRow(i int, g bool) layout.Node {
+	fw := &s.findWin
+	if fw.files {
+		return s.findNameRow(i, g)
+	}
+	sr := &fw.search
+	r := s.searchRow(sr, i, true, g)
+	r.Menu = true
+	if row := sr.rows[i]; row.kind == searchFile {
+		return fileRowFit(r, row.label, func(dir string) []layout.Run { return sr.fileRuns(i, dir) })
+	}
+	return r.Layout()
 }
 
 // findNameRow is Find Files' row i: the name, the query accented, and its
 // folder.
-func (s *State) findNameRow(i int, g bool) kit.ListRow {
+func (s *State) findNameRow(i int, g bool) layout.Node {
 	fw := &s.findWin
 	f := fw.names[i]
 	name, dir := baseName(f.Rel), parentPath(f.Rel)
 	if f.Root != rootID {
 		dir = strings.TrimSuffix(s.sectionName(f.Root)+"/"+dir, "/")
 	}
-	at := strings.Index(strings.ToLower(name), strings.ToLower(fw.search.query.Value))
-	runs := []layout.Run{{Text: name, Style: body}}
-	if q := fw.search.query.Value; at >= 0 && q != "" {
-		runs = []layout.Run{{Text: name[:at], Style: body}, {Text: name[at : at+len(q)], Style: matchStyle()}, {Text: name[at+len(q):], Style: body}}
-	}
+	full := name
 	if dir != "" {
-		runs = append(runs, layout.Run{Text: "  " + dir, Style: subtle})
+		full = dir + "/" + name
 	}
-	r := kit.ListRow{ID: idFindWinNames + strconv.Itoa(i), Runs: runs, Selected: i == fw.cursor, Active: true, Plain: true, KeepEnd: kit.NameEnd(name)}
+	at := strings.Index(strings.ToLower(name), strings.ToLower(fw.search.query.Value))
+	title := []layout.Run{{Text: name, Style: body}}
+	if q := fw.search.query.Value; at >= 0 && q != "" {
+		title = []layout.Run{{Text: name[:at], Style: body}, {Text: name[at : at+len(q)], Style: matchStyle()}, {Text: name[at+len(q):], Style: body}}
+	}
+	r := kit.ListRow{ID: idFindWinNames + strconv.Itoa(i), Selected: i == fw.cursor, Active: true, Menu: true, Plain: true, KeepEnd: kit.NameEnd(name), Tooltip: full}
 	if g {
 		r.Icon = fileIcon(f.Rel)
 	}
-	return r
-}
-
-// findWinPreview is the preview: the lines with their numbers, highlighted,
-// the match marked; a note when there are none.
-func (s *State) findWinPreview(p *theme.Palette) layout.Node {
-	pv := s.findWin.preview
-	box := layout.NodeBase{ID: idFindWin + ".preview", W: layout.Grow(1), PadLeft: 1, PadRight: 1}
-	if len(pv.lines) == 0 {
-		return layout.Label{NodeBase: box, Text: pv.note + strings.Repeat("\n", namePreviewMax-1), Style: subtle}
-	}
-	pal := codePaletteOf(p)
-	st := codeStyle{kinds: pal.kinds, match: bg(p.Match), tabs: s.tabStops()}
-	cols := len(strconv.Itoa(pv.first+len(pv.lines))) + 2
-	out := make([]string, 0, namePreviewMax)
-	for i, line := range pv.lines {
-		var spans []syntax.Span
-		if i < len(pv.spans) {
-			spans = pv.spans[i]
+	return fileRowFit(r, full, func(dir string) []layout.Run {
+		if dir == "" {
+			return title
 		}
-		var sel lineSel
-		gutter := pal.gutter
-		if i == pv.hit {
-			sel.marks, gutter = [][2]int{{pv.from, pv.to}}, pal.gutterCur
-		}
-		out = append(out, gutter.Render(fmt.Sprintf("%*d  ", cols-2, pv.first+i+1))+renderLine(line, spans, sel, st))
-	}
-	for len(out) < namePreviewMax { // the window keeps its height
-		out = append(out, "")
-	}
-	return layout.Text{NodeBase: box, String: strings.Join(out, "\n")}
+		return append(slices.Clone(title), layout.Run{Text: "  " + dir, Style: subtle})
+	})
 }

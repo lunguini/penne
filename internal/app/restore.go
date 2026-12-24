@@ -80,6 +80,7 @@ func (s *State) loadState(terms bool, fx flatte.Effects[State]) {
 		project   json.RawMessage // the root's own settings layer
 		shared    []byte          // the workspace file as read
 		kept      []restore.Info  // the workspaces kept, for the switcher and the launcher
+		find      restore.Place   // where the Find window was put
 		warning   error           // a damaged file set aside, a project settings file not read
 	}
 	flatte.Latest(fx, "state.load",
@@ -119,13 +120,14 @@ func (s *State) loadState(terms bool, fx flatte.Effects[State]) {
 					delete(w.Languages, path)
 				}
 			}
-			return result{workspace: w, found: ok, project: project, shared: shared, kept: keptWorkspaces(dir), warning: warning}, nil
+			return result{workspace: w, found: ok, project: project, shared: shared, kept: keptWorkspaces(dir), find: restore.LoadPlace(dir, idFindWin), warning: warning}, nil
 		},
 		func(s *State, r result, err error) {
 			if s.restore.checkpoint != checkpoint {
 				return // another folder opened meanwhile
 			}
 			s.restore.pending = false
+			s.applyFindPlace(r.find)
 			defer s.openScanned(fx)
 			if err != nil {
 				// Not read and still there: nothing is written over it.

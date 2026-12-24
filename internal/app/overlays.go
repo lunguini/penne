@@ -274,7 +274,9 @@ func init() {
 			},
 			key:   every((*State).findWinKey),
 			mouse: (*State).findWinMouse,
-			view:  anchored(idFindWinAnchor, findWinSize, (*State).findWinPanel),
+			view: func(s *State, kids []layout.Node, ctx flatte.RenderContext, g bool, pal *theme.Palette) []layout.Node {
+				return append(kids, s.findWinPanel(ctx.Width, ctx.Height, g, pal))
+			},
 		},
 		{
 			kind:  overlayNavigation,

@@ -92,7 +92,7 @@ func windowFrame(s *State, wl flatte.LayoutEvent, m layout.Metrics, delivered ma
 			rects[id] = r.Cells(m)
 		}
 		t3 := time.Now()
-		Handle(s, flatte.LayoutEvent{Frame: layout.Rect{W: s.frameW, H: s.frameH}, Rects: rects, PointRects: maps.Clone(got.Rects), Line: wl.Line, Faces: wl.Faces, MeasureProse: wl.MeasureProse}, flatte.Effects[State]{})
+		Handle(s, flatte.LayoutEvent{Frame: layout.Rect{W: s.frameW, H: s.frameH}, FramePoints: layout.PointRect{W: float64(s.frameW) * m.Column, H: float64(s.frameH) * m.Line}, Rects: rects, PointRects: maps.Clone(got.Rects), Line: wl.Line, Faces: wl.Faces, MeasureProse: wl.MeasureProse}, flatte.Effects[State]{})
 		handle += time.Since(t3)
 	}
 }

@@ -34,6 +34,7 @@ import (
 	"github.com/lunguini/penne/internal/lspinstall"
 	"github.com/lunguini/penne/internal/restore"
 	"github.com/lunguini/penne/internal/search"
+	"github.com/lunguini/penne/internal/syntax"
 	"github.com/lunguini/penne/internal/term"
 	"github.com/lunguini/penne/internal/workspace"
 )
@@ -183,7 +184,7 @@ func TestDesignReviewSnapshots(t *testing.T) {
 		t.Fatal(err)
 	}
 	surfaces := designSurfaces()
-	surfaceThemes := map[string][]string{"review-finds": {"light"}, "review-find-diff": {"dark"}, "pull-review": {"light"}, "pull-diff": {"dark"}, "surround-popover": {"dark"}, "rename-preview": {"light"}, "settings-extensions": {"dark"}, "main-imported-theme": {"light"}, "crumbs-sticky": {"dark"}, "crumbs-menu": {"light"}, "settings-theme-cyberpunk": {"dark"}}
+	surfaceThemes := map[string][]string{"find-window": {"dark"}, "find-window-narrow": {"light"}, "review-finds": {"light"}, "review-find-diff": {"dark"}, "pull-review": {"light"}, "pull-diff": {"dark"}, "surround-popover": {"dark"}, "rename-preview": {"light"}, "settings-extensions": {"dark"}, "main-imported-theme": {"light"}, "crumbs-sticky": {"dark"}, "crumbs-menu": {"light"}, "settings-theme-cyberpunk": {"dark"}}
 	if selected := os.Getenv("PENNE_DESIGN_SURFACES"); selected != "" {
 		names := strings.Split(selected, ",")
 		surfaces = slices.DeleteFunc(surfaces, func(surface designSurface) bool {
@@ -207,8 +208,10 @@ func TestDesignReviewSnapshots(t *testing.T) {
 				a.Init = func(*State, flatte.Effects[State]) {}
 				width := 120
 				switch surface.name {
-				case "markdown-rendered-narrow":
+				case "markdown-rendered-narrow", "find-window-narrow":
 					width = 80
+				case "find-window": // the preview beside the results
+					width = 180
 				case "git-log": // a log beside its details wants a wide window
 					width = 160
 				}
@@ -250,6 +253,21 @@ type designSurface struct {
 	show func(t *testing.T) *State
 }
 
+// showWholePreview puts file disk in the Find window's preview, as reading
+// it off the loop would.
+func showWholePreview(t *testing.T, s *State, disk string) {
+	t.Helper()
+	file, err := workspace.ReadPath(disk)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := &s.findWin.preview
+	p.note, p.text, p.whole = "", buffer.New(file.Lines), true
+	p.colors = syntax.NewColors(p.file.path, p.text)
+	jobs := p.colors.Want(p.hit.line, passLines)
+	p.colors.Apply(jobs, syntax.RunJobs(p.file.path, jobs, nil))
+}
+
 // designSurfaces are all of them (TestEverySurfaceIsInTheTable).
 func designSurfaces() []designSurface {
 	languageServers := func(t *testing.T, query string) *State {
@@ -273,6 +291,25 @@ func designSurfaces() []designSurface {
 		s.installs.running = map[string]*serverJob{"rust-analyzer": {done: 40, total: 100}}
 		s.installs.failed = map[string]error{"jdtls": lspinstall.ErrNeedsJava}
 		s.focus.Select(int(PaneEditor))
+		return s
+	}
+	findWindow := func(t *testing.T) *State {
+		s := findSurface(t)
+		s.search = searchState{}
+		s.setTool(toolSearch, false)
+		s.setTool(toolFiles, true)
+		fw := &s.findWin
+		fw.open = true
+		fw.search.query.InsertText("tabs")
+		fw.search.include.InsertText("*.go")
+		fw.search.asked, fw.search.sel = s.askNow(&fw.search), -1
+		search.Run(t.Context(), s.searchFiles(), search.Query{Text: "tabs", Include: []string{"*.go"}, Context: previewContext}, searchLimit,
+			func(b search.Batch) { s.searchArrived(&fw.search, b) })
+		fw.search.field = idSearchQuery
+		s.moveFindPick(1, flatte.Effects[State]{})
+		fw.top = 0 // the frame has no size yet
+		sr := &fw.search
+		showWholePreview(t, s, sr.rows[sr.fileRowOf(sr.sel)].disk)
 		return s
 	}
 	return []designSurface{
@@ -667,22 +704,8 @@ func designSurfaces() []designSurface {
 			s.search.opts.Case = true // an option on, as it shows in the field
 			return s
 		}},
-		{"find-window", func(t *testing.T) *State {
-			s := findSurface(t)
-			s.search = searchState{}
-			s.setTool(toolSearch, false)
-			s.setTool(toolFiles, true)
-			fw := &s.findWin
-			fw.open = true
-			fw.search.query.InsertText("tabs")
-			fw.search.include.InsertText("*.go")
-			fw.search.asked, fw.search.sel = s.askNow(&fw.search), -1
-			search.Run(t.Context(), s.searchFiles(), search.Query{Text: "tabs", Include: []string{"*.go"}, Context: previewContext}, searchLimit,
-				func(b search.Batch) { s.searchArrived(&fw.search, b) })
-			fw.search.field = idSearchQuery
-			s.moveFindPick(1, flatte.Effects[State]{})
-			return s
-		}},
+		{"find-window", findWindow},
+		{"find-window-narrow", findWindow},
 		{"find-window-files", func(t *testing.T) *State {
 			s := findSurface(t)
 			s.search = searchState{}
@@ -696,12 +719,8 @@ func designSurfaces() []designSurface {
 			if len(fw.names) == 0 {
 				t.Fatal("no names match")
 			}
-			f := fw.names[0]
-			file, err := workspace.ReadPath(f.Path)
-			if err != nil {
-				t.Fatal(err)
-			}
-			fw.preview = previewOf(treePath(f), file.Lines[:min(len(file.Lines), namePreviewMax)], 0, -1, 0, 0)
+			s.followFindPreview(flatte.Effects[State]{})
+			showWholePreview(t, s, fw.names[0].Path)
 			return s
 		}},
 		{"find-in-files-replace", func(t *testing.T) *State {
