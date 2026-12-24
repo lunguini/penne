@@ -165,23 +165,6 @@ func (sr *searchState) usagesControls() layout.Node {
 	}}
 }
 
-// shiftUsages keeps the usages at their lines as the files they are in are
-// edited: they are worked through while the code changes.
-func (s *State) shiftUsages(path string, e editor.Edit) {
-	if s.search.usages == nil || e.Delta() == 0 {
-		return
-	}
-	for i := range s.search.rows {
-		r := &s.search.rows[i]
-		if r.kind != searchHit || r.path != path {
-			continue
-		}
-		if line, ok := e.Moved(r.hit.Match.From.Line); ok {
-			r.hit.Match.From.Line, r.hit.Match.To.Line = line, line
-		}
-	}
-}
-
 // canStepResults reports whether the Find in Files pane shows results to
 // step through.
 func (s *State) canStepResults() bool {

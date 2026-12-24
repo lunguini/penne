@@ -383,39 +383,6 @@ func (s *State) editorKey(k flatte.KeyEvent, fx flatte.Effects[State]) bool {
 	return true
 }
 
-// afterEdit keeps highlight spans aligned with the edited lines (the
-// edited lines lose their color until the new highlight lands) and asks for
-// a fresh highlight off the loop.
-func (s *State) afterEdit(e editor.Edit, fx flatte.Effects[State]) {
-	s.afterFileEdit(s.currentFile().openFile, e, fx)
-}
-
-func (s *State) afterFileEdit(f *openFile, e editor.Edit, fx flatte.Effects[State]) {
-	if e.Lines == 0 { // nothing changed
-		return
-	}
-	if s.showsFile(f) {
-		s.find.noteEdit(e)
-	}
-	if f.colors != nil {
-		f.colors.Edit(f.doc.Text(), e.From, e.To+1, e.From+e.Lines)
-	}
-	f.tokens.edit(e)      // what the server said moves with the lines
-	f.diagnostics.edit(e) // and stays on the edited lines until it says anew
-	f.inlays.edit(e, f.doc.Text())
-	f.blame.edit(e, f.doc.Text())
-	s.syncChanges(fx)
-	s.shiftNavigation(f.path, e)
-	s.shiftBookmarks(f.path, e)
-	s.shiftUsages(f.path, e)
-	f.editedStructure(e)
-	spliceLive(f, e)
-	f.saveErr = nil
-	s.keepTab(f.path) // an edited preview stays
-	s.colorize(f, fx)
-	s.noteEditForAutoSave(fx)
-}
-
 // editHistory is Undo and Redo in the current file. A step that is one of
 // a change across files is taken in all of them, after asking.
 func (s *State) editHistory(redo bool, fx flatte.Effects[State]) {

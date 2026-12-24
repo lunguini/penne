@@ -241,13 +241,13 @@ func TestNoFalseErrorsFromAStaleTab(t *testing.T) {
 	}
 }
 
-func TestMovedLine(t *testing.T) {
+func TestLineHunks(t *testing.T) {
 	t.Parallel()
 	a := strings.Split("a b c d e f", " ")
 	b := strings.Split("x a b C1 C2 d f", " ")
-	ops := diff.Lines(a, b)
+	hs := lineHunks(diff.Lines(a, b))
 	for i, want := range []int{1, 2, 3, 5, 6, 6} {
-		if got := movedLine(ops, i); got != want {
+		if got, _ := hs.At(i); got != want {
 			t.Errorf("line %d (%s) moved to %d, want %d", i, a[i], got, want)
 		}
 	}

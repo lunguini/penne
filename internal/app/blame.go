@@ -56,22 +56,12 @@ func (b *fileBlame) commitAt(i int) (vcs.CommitInfo, bool) {
 	return b.commits[b.lines[i]], true
 }
 
-// edit moves the lines' commits with an edit; lines it replaced are the
+// edit moves the lines' commits with a change; lines it replaced are the
 // working copy's, not committed.
-func (b *fileBlame) edit(e editor.Edit, text buffer.Text) {
-	if e.Lines == 0 || b.lines == nil {
-		return
+func (b *fileBlame) edit(hs editor.Hunks) {
+	if len(hs) > 0 && b.lines != nil {
+		b.lines = editor.Carry(b.lines, hs, -1)
 	}
-	out := make([]int, text.Lines())
-	for i := range out {
-		out[i] = -1
-	}
-	for i, c := range b.lines {
-		if at, ok := e.Moved(i); ok && at < len(out) {
-			out[at] = c
-		}
-	}
-	b.lines = out
 }
 
 // blameHover is the commit under the pointer in an annotate gutter.

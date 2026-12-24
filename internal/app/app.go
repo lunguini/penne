@@ -747,10 +747,10 @@ func (s *State) adoptLayout(rects map[string]layout.Rect, points map[string]layo
 	}
 	if r, ok := rects[idEditorBody]; ok {
 		s.useBody(r)
-		s.clampScroll()
 	} else if r, ok := rects[idTermBody]; ok {
 		s.useBody(r)
 	}
+	s.clampPanes()
 	s.adoptTerms(rects, points)
 	s.adoptTabs(rects, points)
 	s.measureOutline()

@@ -5,6 +5,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/lunguini/penne/internal/editor"
 	"github.com/lunguini/penne/internal/markdown"
 )
 
@@ -236,12 +237,12 @@ func TestCaretsReveal(t *testing.T) {
 	}
 }
 
-// Splice keeps a decoration aligned with an edit until the next parse: the
+// Follow keeps a decoration aligned with an edit until the next parse: the
 // lines an edit replaced show as written, the rest keep theirs.
-func TestSplice(t *testing.T) {
+func TestFollow(t *testing.T) {
 	t.Parallel()
 	d := sampleDoc(t)
-	d.Splice(3, 4, 5) // lines 3–4 became five lines
+	d.Follow(editor.Hunks{{A0: 3, A1: 5, B0: 3, B1: 8}}) // lines 3–4 became five lines
 	if len(d.Lines) != 29 || d.Lines[0].Level != 1 {
 		t.Fatalf("spliced: %d lines", len(d.Lines))
 	}

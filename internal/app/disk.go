@@ -103,14 +103,8 @@ func (f *openFile) docLine(i int) int {
 	if disk == nil {
 		return i
 	}
-	e, ok := editor.EditBetween(text, f.doc.Text())
-	if !ok {
-		return i
-	}
-	if at, ok := e.Moved(i); ok {
-		return at
-	}
-	return max(min(i, e.From+e.Lines-1), e.From)
+	at, _ := editor.HunksBetween(text, f.doc.Text()).At(i)
+	return min(at, f.doc.Lines()-1)
 }
 
 // holdStale drops what was said about a file's text as the disk goes on
@@ -415,7 +409,7 @@ func (s *State) diskClick(target string, fx flatte.Effects[State]) bool {
 }
 
 // useDisk puts the disk's version in f's buffer, as one edit undo takes
-// back; carets and scroll positions stay on their lines. followed is the
+// back; all that is tied to its lines follows (followText). followed is the
 // change it shows unasked (followsDisk; nil: the user chose it): then the
 // status bar says so, and when it cannot the choice is the user's.
 func (s *State) useDisk(f *openFile, followed *diskChange, fx flatte.Effects[State]) {
@@ -423,7 +417,7 @@ func (s *State) useDisk(f *openFile, followed *diskChange, fx flatte.Effects[Sta
 	lang, _ := s.languageFor(path)
 	type reload struct {
 		loaded
-		ops []diff.Op
+		hunks editor.Hunks
 	}
 	flatte.Latest(fx, "file.reload:"+path,
 		func(ctx context.Context) (reload, error) {
@@ -431,7 +425,7 @@ func (s *State) useDisk(f *openFile, followed *diskChange, fx flatte.Effects[Sta
 			if err != nil {
 				return reload{}, err
 			}
-			return reload{l, diff.LinesContext(ctx, before.LinesRange(nil, 0, before.Lines()), l.text.LinesRange(nil, 0, l.text.Lines()))}, ctx.Err()
+			return reload{l, lineHunks(diff.LinesContext(ctx, before.LinesRange(nil, 0, before.Lines()), l.text.LinesRange(nil, 0, l.text.Lines())))}, ctx.Err()
 		},
 		func(s *State, l reload, err error) {
 			switch {
@@ -455,23 +449,13 @@ func (s *State) useDisk(f *openFile, followed *diskChange, fx flatte.Effects[Sta
 			s.keepText(path, l.text, false, s.outsideLabel(path), fx)
 			view := s.viewForFile(f)
 			back := f.asked.line > 0 && view.Cursor().Line == min(f.asked.line, f.doc.Lines())-1 // still where it was opened
-			keepPlaces := s.placesIn(f)
-			f.doc.ReplaceText(l.text)
+			f.doc.ReplaceTextBy(l.text, l.hunks)
 			f.doc.MarkSaved(f.doc.Version())
 			f.ver, f.target, f.disk, f.saveErr, f.newFinal = l.file.Version, l.file.Target, nil, nil, false
-			keepPlaces(l.ops)
-			if e, ok := editor.EditBetween(before, f.doc.Text()); ok {
-				if s.showsFile(f) {
-					s.find.noteEdit(e)
-				}
-				if f.colors != nil {
-					f.colors.Edit(f.doc.Text(), e.From, e.To+1, e.From+e.Lines)
-				}
+			if c, ok := f.doc.TakeChange(); ok {
+				s.followText(f, c)
 			}
 			s.reblameFile(f, fx) // what git says of the text it had is void
-			if s.showsFile(f) {
-				s.clampScroll()
-			}
 			if back {
 				s.jumps[path] = f.asked
 				s.jump(f)
@@ -502,73 +486,6 @@ func (s *State) noteFollowed(path string) {
 		s.notice = fmt.Sprintf("Updated %d files from disk", n)
 	}
 	s.followedNote = s.notice
-}
-
-// placesIn takes the carets and scroll positions every window's panes have
-// in f before its text is replaced; what it returns puts them back on their
-// lines, given the edit script to the new text.
-func (s *State) placesIn(f *openFile) func([]diff.Op) {
-	type caret struct {
-		view    *editor.View
-		sels    []editor.Sel
-		primary int
-	}
-	var carets []caret
-	var lines []*int
-	for _, w := range s.windowsNow() {
-		g := w.s.fileOf(f.fileDoc)
-		if g == nil {
-			continue
-		}
-		for i := range w.s.panes {
-			p := &w.s.panes[i]
-			if !f.doc.HasView(p.viewID) {
-				continue
-			}
-			view := f.doc.View(p.viewID)
-			sels, primary := view.Sels()
-			carets = append(carets, caret{view, sels, primary})
-			if p.posOf == g.path {
-				lines = append(lines, &p.scroll)
-			}
-			for j := range p.tabs {
-				if t := &p.tabs[j]; t.path == g.path && t.pos != nil {
-					lines = append(lines, &t.pos.scroll)
-				}
-			}
-		}
-	}
-	return func(ops []diff.Op) {
-		for _, c := range carets {
-			for i := range c.sels {
-				c.sels[i].Anchor.Line = movedLine(ops, c.sels[i].Anchor.Line)
-				c.sels[i].Cursor.Line = movedLine(ops, c.sels[i].Cursor.Line)
-			}
-			c.view.SetSels(c.sels, c.primary)
-		}
-		for _, line := range lines {
-			*line = movedLine(ops, *line)
-		}
-	}
-}
-
-// movedLine is where ops, the script from an old text to a new one, leave
-// the old one's line i: one rewritten, as far into the new lines; one that
-// is gone, where it was.
-func movedLine(ops []diff.Op, i int) int {
-	for k, op := range ops {
-		if i < op.A0 || i >= op.A1 {
-			continue
-		}
-		if op.Kind == diff.Equal {
-			return op.B0 + i - op.A0
-		}
-		if k+1 < len(ops) && ops[k+1].Kind == diff.Insert {
-			return min(op.B0+i-op.A0, ops[k+1].B1-1)
-		}
-		return op.B0
-	}
-	return i
 }
 
 // diskBase is the file on disk as a diff's left side.

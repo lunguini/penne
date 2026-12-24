@@ -281,7 +281,7 @@ type tallHeights struct {
 }
 
 // heightsKey is what a tall view's heights depend on. An edit to a large
-// file splices its decoration in place (spliceLive): its heights follow
+// file keeps its decoration with its text (followLive): its heights follow
 // when the edit's parse lands, a new decoration.
 type heightsKey struct {
 	doc              *livemd.Doc

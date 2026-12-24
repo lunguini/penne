@@ -159,16 +159,17 @@ func TestShiftFoldsFollowsAnEditsLines(t *testing.T) {
 	folds := []Fold{{0, 2}, {4, 8}, {10, 12}}
 	for _, tc := range []struct {
 		name string
-		e    Edit
+		hs   Hunks
 		want []Fold
 	}{
-		{"nothing", Edit{}, folds},
-		{"a line added inside the second", Edit{From: 5, To: 5, Lines: 2}, []Fold{{0, 2}, {4, 9}, {11, 13}}},
-		{"two lines removed before the third", Edit{From: 9, To: 9 + 2, Lines: 1}, []Fold{{0, 2}, {4, 8}, {9, 10}}},
-		{"the second's lines replaced by one", Edit{From: 4, To: 8, Lines: 1}, []Fold{{0, 2}, {6, 8}}},
-		{"the first two merged into one start", Edit{From: 0, To: 4, Lines: 1}, []Fold{{0, 4}, {6, 8}}},
+		{"nothing", nil, folds},
+		{"a line added inside the second", Hunks{{5, 6, 5, 7}}, []Fold{{0, 2}, {4, 9}, {11, 13}}},
+		{"two lines removed before the third", Hunks{{9, 12, 9, 10}}, []Fold{{0, 2}, {4, 8}, {9, 10}}},
+		{"the second's lines replaced by one", Hunks{{4, 9, 4, 5}}, []Fold{{0, 2}, {6, 8}}},
+		{"the second's end removed", Hunks{{7, 9, 7, 7}}, []Fold{{0, 2}, {4, 6}, {8, 10}}},
+		{"the first two merged into one start", Hunks{{0, 5, 0, 1}}, []Fold{{0, 4}, {6, 8}}},
 	} {
-		if got := ShiftFolds(folds, tc.e); !slices.Equal(got, tc.want) {
+		if got := ShiftFolds(folds, tc.hs); !slices.Equal(got, tc.want) {
 			t.Errorf("%s: %+v, want %+v", tc.name, got, tc.want)
 		}
 	}

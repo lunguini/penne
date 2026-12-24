@@ -4,6 +4,7 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/lunguini/penne/internal/editor"
 	"github.com/lunguini/penne/internal/markdown"
 	"github.com/lunguini/penne/internal/syntax"
 )
@@ -251,21 +252,10 @@ func (d *Doc) lastLine(from, end int) int {
 	return end
 }
 
-// Splice keeps the lines aligned with an edit until the next parse: lines
-// [from, to] of the old text became lines new ones, shown as written.
-func (d *Doc) Splice(from, to, lines int) {
-	if from < 0 || from >= len(d.Lines) {
-		return
-	}
-	to = min(max(to, from-1), len(d.Lines)-1)
-	out := make([]Line, 0, len(d.Lines)-(to-from+1)+lines)
-	out = append(out, d.Lines[:from]...)
-	out = append(out, make([]Line, lines)...)
-	out = append(out, d.Lines[to+1:]...)
-	blank := append(blankOf(d.blank, 0, from), make([]bool, lines)...)
-	blank = append(blank, blankOf(d.blank, to+1, len(d.blank))...)
-	starts := make([]int, len(blank))
-	d.blank, d.Lines, d.starts = blank, out, starts
+// Follow keeps the lines aligned with a text that changed by hs until the
+// next parse: the new lines show as written, the others as they were.
+func (d *Doc) Follow(hs editor.Hunks) {
+	d.Lines, d.blank = editor.Carry(d.Lines, hs, Line{}), editor.Carry(d.blank, hs, false)
 }
 
 // spanReach is how many lines around the caret a span crossing lines is
@@ -313,12 +303,6 @@ func (c Carets) spansAround(d *Doc) map[int]bool {
 		}
 	}
 	return out
-}
-
-// blankOf is blank[a:b], safe at the edges.
-func blankOf(blank []bool, a, b int) []bool {
-	a, b = min(max(a, 0), len(blank)), min(max(b, 0), len(blank))
-	return blank[a:b]
 }
 
 // Carets is which markers show as written. A line's own markers (a
