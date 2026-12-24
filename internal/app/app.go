@@ -200,6 +200,7 @@ type State struct {
 	loadFailed map[string]bool // files whose last load failed: opened again only on request
 
 	confirmingQuit bool // the unsaved-changes alert is up
+	lossTold       bool // leaving was told to lose comments that cannot be kept, with no dialog to ask in
 	quitAfterSave  bool // "Save All" chosen: quit once every save lands
 	// leaveAfterChange: quitting or closing the window was asked while a
 	// change across files was written, and goes on after it
