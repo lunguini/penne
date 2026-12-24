@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -43,27 +44,49 @@ func (f FileStamp) File() bool { return f.Exists && !f.Dir && f.Err == "" }
 // prev has and files lost, sorted, with the new stamps. It is cancellable
 // between files.
 func WatchFiles(ctx context.Context, files map[string]string, prev map[string]FileStamp) (changed []string, now map[string]FileStamp, err error) {
-	return WatchFilesBy(ctx, StatFile, files, prev)
+	return WatchFilesBy(ctx, StatFile, nil, files, prev)
 }
 
-// WatchFilesBy is WatchFiles with stat for the stamps: one kept by several
-// looks at once is taken once.
-func WatchFilesBy(ctx context.Context, stat func(path string) FileStamp, files map[string]string, prev map[string]FileStamp) (changed []string, now map[string]FileStamp, err error) {
-	now = make(map[string]FileStamp, len(files))
+// WatchFilesBy is WatchFiles with stat for the stamps (one kept by several
+// looks at once is taken once), leaving alone the files rest reports (nil:
+// none): one prev has keeps its stamp. While nothing changed, now is prev.
+func WatchFilesBy(ctx context.Context, stat func(path string) FileStamp, rest func(path string) bool, files map[string]string, prev map[string]FileStamp) (changed []string, now map[string]FileStamp, err error) {
+	known := 0
 	for key, path := range files {
 		if err := ctx.Err(); err != nil {
 			return nil, nil, err
 		}
-		stamp := stat(path)
-		now[key] = stamp
-		if old, ok := prev[key]; !ok || old != stamp {
+		old, ok := prev[key]
+		if ok {
+			known++
+			if rest != nil && rest(path) {
+				continue
+			}
+		}
+		if stamp := stat(path); !ok || old != stamp {
+			if changed == nil {
+				now = maps.Clone(prev)
+				if now == nil {
+					now = make(map[string]FileStamp, len(files))
+				}
+			}
+			now[key] = stamp
 			changed = append(changed, key)
 		}
 	}
-	for key := range prev {
-		if _, ok := now[key]; !ok {
-			changed = append(changed, key)
+	if known < len(prev) {
+		if changed == nil {
+			now = maps.Clone(prev)
 		}
+		for key := range prev {
+			if _, ok := files[key]; !ok {
+				delete(now, key)
+				changed = append(changed, key)
+			}
+		}
+	}
+	if changed == nil {
+		return nil, prev, nil
 	}
 	slices.Sort(changed)
 	return changed, now, nil

@@ -166,7 +166,7 @@ func onDisk(root, path string) string {
 }
 
 func (s *State) watchDisk(fx flatte.Effects[State]) {
-	_ = flatte.Every(fx, "files.check", checkEvery, func(s *State, _ time.Time) {
+	s.lookEvery(checkEvery, func(s *State, fx flatte.Effects[State]) {
 		if s.checking {
 			return // a slow disk: the last look is not over
 		}
@@ -176,7 +176,7 @@ func (s *State) watchDisk(fx flatte.Effects[State]) {
 		}
 		s.checkDiskMode(fs, fx, false, true)
 		s.checkDiffDisks(fx)
-	})
+	}, fx)
 }
 
 // checkDisk compares files with the disk, off the loop.

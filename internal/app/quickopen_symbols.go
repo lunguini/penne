@@ -44,8 +44,8 @@ type projectSymbolIndex struct {
 	running    bool // a pass is out: what changes meanwhile waits for the next
 	generation uint64
 	root       string
-	files      map[string]indexedSymbolFile
-	stamps     map[string]workspace.FileStamp // each file's as it was read
+	files      map[string]indexedSymbolFile   // by path; replaced, never changed in place
+	stamps     map[string]workspace.FileStamp // each file's as it was read; replaced, never changed in place
 	pending    map[string]uint64              // files to read again, by a count of the times they were asked
 	bytes      int64
 	truncated  bool
@@ -130,11 +130,10 @@ func (s *State) startProjectSymbolIndex(fx flatte.Effects[State]) {
 		generation: index.generation, root: s.root, pending: map[string]uint64{},
 		files: map[string]indexedSymbolFile{}, stamps: map[string]workspace.FileStamp{},
 	}
-	paths := s.projectSymbolCandidates()
-	for _, candidate := range paths {
-		index.pending[candidate.path]++
+	for path := range s.readSymbolFiles().present {
+		index.pending[path]++
 	}
-	s.scheduleProjectSymbolChanges(paths, fx)
+	s.scheduleProjectSymbolChanges(fx)
 }
 
 // symbolFileStamp is candidate's file's stamp now.
@@ -176,11 +175,7 @@ func (s *State) syncProjectSymbolIndex(changed []string, fx flatte.Effects[State
 		s.startProjectSymbolIndex(fx)
 		return
 	}
-	paths := s.projectSymbolCandidates()
-	present := make(map[string]symbolFileCandidate, len(paths))
-	for _, candidate := range paths {
-		present[candidate.path] = candidate
-	}
+	present := s.readSymbolFiles().present
 	if index.pending == nil {
 		index.pending = map[string]uint64{}
 	}
@@ -198,34 +193,39 @@ func (s *State) syncProjectSymbolIndex(changed []string, fx flatte.Effects[State
 			index.pending[path]++ // its language was chosen anew
 		}
 	}
+	s.reindexFiles(changed, fx)
+}
+
+// reindexFiles marks files of the index as changed, and has those marked
+// read again unless a pass is out.
+func (s *State) reindexFiles(changed []string, fx flatte.Effects[State]) {
+	index := &s.projectSymbols
+	if index.pending == nil {
+		index.pending = map[string]uint64{}
+	}
 	for _, path := range changed {
 		index.pending[path]++
 	}
-	if len(index.pending) == 0 || index.running {
-		return
+	if len(index.pending) > 0 && !index.running {
+		s.scheduleProjectSymbolChanges(fx)
 	}
-	s.scheduleProjectSymbolChanges(paths, fx)
 }
 
 // scheduleProjectSymbolChanges reads the pending files again off the loop,
 // as one pass; what a pass leaves (its byte budget spent) waits for the
 // next.
-func (s *State) scheduleProjectSymbolChanges(paths []symbolFileCandidate, fx flatte.Effects[State]) {
+func (s *State) scheduleProjectSymbolChanges(fx flatte.Effects[State]) {
 	index := &s.projectSymbols
 	root := s.root
 	index.generation++
 	index.running = true
 	generation := index.generation
 	pending := maps.Clone(index.pending)
-	present := make(map[string]symbolFileCandidate, len(paths))
-	for _, candidate := range paths {
-		present[candidate.path] = candidate
-	}
-	files, stamps := maps.Clone(index.files), maps.Clone(index.stamps)
+	present, files, stamps := s.symbolFiles().present, index.files, index.stamps
 	usedBytes, truncated := index.bytes, index.truncated
 	flatte.Latest(fx, "quickopen.project-symbols",
 		func(ctx context.Context) (projectSymbolBuild, error) {
-			return updateProjectSymbols(ctx, pending, present, files, stamps, usedBytes, truncated), nil
+			return updateProjectSymbols(ctx, pending, present, maps.Clone(files), maps.Clone(stamps), usedBytes, truncated), nil
 		},
 		func(s *State, result projectSymbolBuild, err error) {
 			if s.root != root || s.projectSymbols.generation != generation {
@@ -248,7 +248,7 @@ func (s *State) scheduleProjectSymbolChanges(paths []symbolFileCandidate, fx fla
 				s.rerank(fx)
 			}
 			if len(index.pending) > 0 {
-				s.scheduleProjectSymbolChanges(s.projectSymbolCandidates(), fx)
+				s.scheduleProjectSymbolChanges(fx)
 			}
 		})
 }

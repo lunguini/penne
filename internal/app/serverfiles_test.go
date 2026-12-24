@@ -106,7 +106,7 @@ func TestAFolderReadLaterHasNoNewFiles(t *testing.T) {
 	look := func(entries ...workspace.Entry) []lsp.FileChange {
 		t.Helper()
 		l.changes = nil
-		if err := l.look(t.Context(), stat, []listedTree{{root, workspace.Entry{Children: entries}}}); err != nil {
+		if err := l.look(t.Context(), stat, nil, []listedTree{{root, workspace.Entry{Children: entries}}}); err != nil {
 			t.Fatal(err)
 		}
 		l.first = false

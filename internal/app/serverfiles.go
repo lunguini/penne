@@ -49,13 +49,13 @@ func (s *State) serverLooks() []serverLook {
 	return out
 }
 
-// statOnce is workspace.StatFile, once for each path.
-func statOnce() func(path string) workspace.FileStamp {
+// statOnce is look, once for each path.
+func statOnce(look func(string) workspace.FileStamp) func(path string) workspace.FileStamp {
 	known := map[string]workspace.FileStamp{}
 	return func(path string) workspace.FileStamp {
 		stamp, ok := known[path]
 		if !ok {
-			stamp = workspace.StatFile(path)
+			stamp = look(path)
 			known[path] = stamp
 		}
 		return stamp
@@ -83,16 +83,16 @@ func (b *treeWatchBatch) trees() []listedTree {
 }
 
 // lookForServers fills in what changed for each of looks.
-func lookForServers(ctx context.Context, stat func(string) workspace.FileStamp, trees []listedTree, looks []serverLook) error {
+func lookForServers(ctx context.Context, stat func(string) workspace.FileStamp, rest func(string) bool, trees []listedTree, looks []serverLook) error {
 	for i := range looks {
-		if err := looks[i].look(ctx, stat, trees); err != nil {
+		if err := looks[i].look(ctx, stat, rest, trees); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
-func (l *serverLook) look(ctx context.Context, stat func(string) workspace.FileStamp, trees []listedTree) error {
+func (l *serverLook) look(ctx context.Context, stat func(string) workspace.FileStamp, rest func(string) bool, trees []listedTree) error {
 	was, now := l.files, l.files
 	if !sameTrees(was.trees, trees) {
 		now.trees, now.files, now.folders = nil, map[string]string{}, map[string]bool{}
@@ -102,7 +102,7 @@ func (l *serverLook) look(ctx context.Context, stat func(string) workspace.FileS
 			now.list(t.root, t.entries.Children)
 		}
 	}
-	changed, stamps, err := workspace.WatchFilesBy(ctx, stat, now.files, was.stamps)
+	changed, stamps, err := workspace.WatchFilesBy(ctx, stat, rest, now.files, was.stamps)
 	if err != nil {
 		return err
 	}

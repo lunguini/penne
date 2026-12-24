@@ -11,7 +11,6 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
-	"time"
 
 	"github.com/lunguini/flatte"
 
@@ -66,7 +65,7 @@ func (s *State) startRestore(terms bool, fx flatte.Effects[State]) {
 	if !s.noFolder { // nothing to read or keep until a folder opens (switchTo)
 		s.loadState(terms, fx)
 	}
-	_ = flatte.Every(fx, "state.autosave", autosaveEvery, func(s *State, _ time.Time) { s.writeState(fx) })
+	s.lookEvery(autosaveEvery, (*State).writeState, fx)
 }
 
 // loadState reads the session joined with the current workspace's state
