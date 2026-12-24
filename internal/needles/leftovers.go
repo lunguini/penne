@@ -24,7 +24,7 @@ var scriptStopRE = regexp.MustCompile(`(?:^|[;{)\s])debugger\s*(?:;|$)`)
 var (
 	goStubRE      = regexp.MustCompile("panic\\s*\\(\\s*[\"`](?:TODO|not implemented|unimplemented|FIXME)")
 	rustStubRE    = regexp.MustCompile(`\b(?:todo|unimplemented)!\s*\(`)
-	pythonStubRE  = regexp.MustCompile(`\braise\s+NotImplementedError\b`)
+	pythonStubRE  = regexp.MustCompile(`\braise\s+NotImplementedError\s*\(\s*f?['"](?i:TODO|FIXME|not (?:yet )?implemented)`) // bare it is an abstract method, or a value refused
 	scriptStubRE  = regexp.MustCompile(`\bthrow\s+new\s+Error\s*\(\s*['"\x60](?:TODO|not implemented)`)
 	javaStubRE    = regexp.MustCompile(`\bthrow\s+new\s+UnsupportedOperationException\s*\(\s*"(?:TODO|not implemented)`)
 	homePathRE    = regexp.MustCompile(`/(?:Users|home)/[A-Za-z0-9._-]+/|[A-Za-z]:\\Users\\[^\\\s"']+`)

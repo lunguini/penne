@@ -13,6 +13,10 @@ import (
 // or a line that stands as it was inside a new block comment. Only a line of
 // several tokens counts: a brace alone tells nothing.
 func (a *analysis) commentedLines() map[int]int {
+	switch a.lang {
+	case "yaml", "toml", "ini", "json", "json5", "markdown", "markdown_inline", "properties":
+		return nil // settings and prose: what a line there says is easily a sentence too
+	}
 	was := map[int]int{}
 	var deleted map[string][]int
 	for i := range a.d.new {
