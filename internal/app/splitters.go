@@ -223,7 +223,9 @@ func (s *State) treeWidth(frameW int) int {
 		return clamp(s.sizes.treeW, minTreeW, max(room, minTreeW))
 	}
 	if s.line > 0 { // a window's rows have icons, and names are what the pane is read for
-		return min(max(frameW/5, min(frameW/4, windowTreeW), treeMinW), treeMaxW)
+		// As IntelliJ, a quarter of a window with room for it: 320 of 1280
+		// points.
+		return max(min(frameW/4, windowTreeW+max(frameW-wideWindowW, 0)/2, wideTreeW), treeMinW)
 	}
 	return min(max(frameW/5, treeMinW), treeMaxW)
 }

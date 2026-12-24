@@ -228,9 +228,15 @@ func TestDesignReviewSnapshots(t *testing.T) {
 				switch surface.name {
 				case "markdown-rendered-narrow", "find-window-narrow":
 					width = 80
+<<<<<<< HEAD
 				case "find-window": // the preview beside the results
 					width = 180
 				case "git-log", "workspace-tabs": // a log beside its details wants a wide window; the search field in the middle of the header too
+=======
+				case "files-tree": // 1280 points
+					width = 163
+				case "git-log": // a log beside its details wants a wide window
+>>>>>>> 94b2baf8ebb9f1a0de0c83759322ad92df653513
 					width = 160
 				}
 				opts := WindowOptions()
