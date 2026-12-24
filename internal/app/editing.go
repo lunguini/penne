@@ -549,6 +549,9 @@ func (s *State) continueSaves(fx flatte.Effects[State]) {
 // ensureVisible scrolls so the cursor's line is on screen, unfolding the
 // text it lands in.
 func (s *State) ensureVisible() {
+	if s.pane >= 0 && s.pane < len(s.panes) && s.panes[s.pane].terminal() != nil {
+		return
+	}
 	f := s.currentFile()
 	if !f.ready() {
 		return
