@@ -56,8 +56,8 @@ func TestTerminalChordsFollowTheKeymap(t *testing.T) {
 	s.settings.cfg.Keymap.Preset = "intellij"
 	s.resolveKeys()
 	d.Send(flatte.ResizeEvent{Width: 120, Height: 40})
-	goToFile, open := s.termChord(mGoToFile), s.termChord(mOpen)
-	if goToFile == "^P" {
+	goToFile, open := s.chord(mGoToFile), s.chord(mOpen)
+	if goToFile == "⌃P" {
 		t.Fatalf("the IntelliJ preset's chord is %q: the test proves nothing", goToFile)
 	}
 	text := frameText(d.Frame())
@@ -66,8 +66,8 @@ func TestTerminalChordsFollowTheKeymap(t *testing.T) {
 			t.Fatalf("the frame lacks %q:\n%s", want, text)
 		}
 	}
-	if strings.Contains(text, "^P") {
-		t.Fatalf("still ^P:\n%s", text)
+	if strings.Contains(text, "⌃P") {
+		t.Fatalf("still ⌃P:\n%s", text)
 	}
 }
 

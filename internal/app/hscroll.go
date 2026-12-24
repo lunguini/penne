@@ -50,9 +50,14 @@ func (s *State) widestShown() int {
 func (v paneView) widestShown() int {
 	f, w := v.file, 0
 	for _, i := range v.visibleLines(f.scroll, max(v.rows, 1)+1) {
-		line := v.lineText(i) // as shown: a live line without its hidden markers
-		cols := float64(f.doc.Tabs().DisplayCol(line, len(line)))
-		w = max(w, int(math.Ceil(cols*v.lineScale(i)))+1) // a live heading's columns are wider
+		var cols int
+		if v.shownAsSource(i) {
+			cols = f.doc.LineWidth(i)
+		} else { // a live line without its hidden markers
+			line := v.lineText(i)
+			cols = f.doc.Tabs().DisplayCol(line, len(line))
+		}
+		w = max(w, int(math.Ceil(float64(cols)*v.lineScale(i)))+1) // a live heading's columns are wider
 	}
 	return w
 }

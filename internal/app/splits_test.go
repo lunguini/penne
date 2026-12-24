@@ -145,7 +145,7 @@ func TestDroppedTabsLeaveNoPaneOnTheWelcome(t *testing.T) {
 	if !s.split() {
 		t.Fatal("no split")
 	}
-	if strings.Contains(frameText(d.Frame()), "Open a file to start") {
+	if strings.Contains(frameText(d.Frame()), "Open a file, or pick one") {
 		t.Fatalf("a pane shows the welcome view:\n%s", frameText(d.Frame()))
 	}
 	left := s.panes[s.splits.leaves()[0]]

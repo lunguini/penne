@@ -62,6 +62,31 @@ func TestUsagesPopoverSetsTheDeclarationApart(t *testing.T) {
 	}
 }
 
+// Go to Definition on the declaration itself lists who uses it: there is
+// nowhere else to go.
+func TestGoToDefinitionOnTheDeclarationFindsUsages(t *testing.T) {
+	t.Parallel()
+	d := shopUsages(t, false)
+	d.Send(key(flatte.KeyEscape))
+	d.Settle()
+	s := d.State()
+	if s.navigation != nil || s.currentFile().path != "cart/cart.go" {
+		t.Fatal("not back in the code")
+	}
+	d.Send(cmdKey('b'))
+	waitFor(t, d, "the usages", func(s *State) bool { return s.navigation != nil })
+	if frame := frameText(d.Frame()); !strings.Contains(frame, "Usages of Total · 3") {
+		t.Fatalf("⌘B on the declaration:\n%s", frame)
+	}
+	d.Send(key(flatte.KeyEnter))
+	d.Settle()
+	d.Send(cmdKey('b')) // and on a use it goes to the declaration
+	waitFor(t, d, "the declaration", func(s *State) bool { return s.currentFile().path == "cart/cart.go" })
+	if s.navigation != nil {
+		t.Fatal("a use listed the usages")
+	}
+}
+
 // Open in Pane keeps the usages: the next and previous result keys step
 // through them from the editor, they follow the edits made on the way, and
 // closing them gives the pane back to searching.

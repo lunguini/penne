@@ -236,6 +236,9 @@ type State struct {
 	crumbs         crumbMenu // the open breadcrumb sibling list (crumbs.go)
 	terms          terminals
 	clipboardPaste *pasteTarget
+	clips          []heldClip // clipboard texts compared (compare.go)
+	clipsMade      int
+	pair           filePair // two files selected in Files (treePair)
 
 	toolsOn        toolsShown    // which tool windows are open (tools.go)
 	keyed          bool          // the event being handled is a key: a waiting parse waits on
@@ -626,6 +629,10 @@ func Handle(s *State, ev flatte.Event, fx flatte.Effects[State]) {
 		s.releaseTabs("")
 		s.settings.choice.Close() // its side-by-side or pop-up form may change
 		s.frameW, s.frameH = e.Width, e.Height
+		if q := &s.quick; q.open {
+			q.shown = s.quickRoom()
+			q.reveal(q.cursor, q.rows())
+		}
 		s.wrapWaiting()
 		s.wide = e.Width >= sessionsHideBelow
 		s.leaveHidden()
@@ -683,6 +690,11 @@ func (s *State) adoptLayout(rects map[string]layout.Rect, points map[string]layo
 				s.pointRects = map[string]layout.PointRect{}
 			}
 			s.pointRects[id] = r
+		}
+	}
+	for id := range s.agents.sessions {
+		if r, ok := points[agentPrefix+id]; ok && s.pointRects != nil {
+			s.pointRects[agentPrefix+id] = r
 		}
 	}
 	s.measureBranchReview(points)
@@ -768,6 +780,7 @@ func (s *State) adoptLayout(rects map[string]layout.Rect, points map[string]layo
 	s.clampPanes()
 	s.adoptTerms(rects, points)
 	s.adoptTabs(rects, points)
+	s.showCommitMessage()
 	s.measureOutline()
 	s.measureProblems()
 	s.measureGitLog()
@@ -955,6 +968,9 @@ func (s *State) key(k flatte.KeyEvent, fx flatte.Effects[State]) {
 		return
 	}
 	if s.renameKey(k, fx) || s.shortcut(k, fx) {
+		return
+	}
+	if s.agentsKey(k, fx) {
 		return
 	}
 	if s.focused() == PaneSessions && k.Key == flatte.KeyEscape && s.agents.selected != "" {

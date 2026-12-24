@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"unicode/utf8"
 
@@ -224,14 +225,23 @@ func (s *State) header(g bool) layout.Node {
 		left = append(left, s.branchButton(g))
 	}
 	left = append(left, layout.Label{NodeBase: layout.NodeBase{W: layout.Grow(1), PadLeft: 1}, Text: info, Style: subtle, Truncate: true})
-	children := append(slices.Clip(lead),
-		layout.Row{NodeBase: layout.NodeBase{W: layout.Grow(1), Gap: 1}, Align: layout.AlignCenter, Children: left},
-		s.goToFileButton(g),
+	row := func(kids ...layout.Node) layout.Node {
+		return layout.Row{NodeBase: base, Align: layout.AlignCenter, Children: append(slices.Clip(lead), kids...)}
+	}
+	names := layout.Row{NodeBase: layout.NodeBase{W: layout.Grow(1), Gap: 1}, Align: layout.AlignCenter, Children: left}
+	whole := row(names, s.goToFileButton(g),
 		layout.Row{NodeBase: layout.NodeBase{W: layout.Grow(1)}, Align: layout.AlignCenter, Children: []layout.Node{
 			layout.NewSpacer(), s.titleToolbar(g),
 		}},
 	)
-	return layout.Row{NodeBase: base, Align: layout.AlignCenter, Children: children}
+	if !g {
+		return whole
+	}
+	// The search field is in the middle, so the names have half of what it
+	// leaves; where that is too little for them it is a button at the end.
+	shown := layout.Row{NodeBase: layout.NodeBase{Gap: 1}, Children: left[:len(left)-1]}
+	return layout.Fit{Preferred: whole, Measure: row(shown, shown, s.goToFileButton(g)),
+		Fallback: row(names, titleButton(idGoToFile, layout.IconSearch, "", s.tip("Search anything", mGoToFile), false))}
 }
 
 // status is the bottom bar. In a window the caret's place sits under the
@@ -258,7 +268,7 @@ func (s *State) status(g bool, frameW int) layout.Node {
 	var caret []layout.Run
 	if f := s.currentFile(); f.ready() {
 		c := f.doc.Cursor()
-		caret = []layout.Run{{Text: fmt.Sprintf("Ln %d, Col %d", c.Line+1, f.doc.Tabs().DisplayCol(f.doc.Line(c.Line), c.Col)+1), Style: subtle}}
+		caret = []layout.Run{{Text: fmt.Sprintf("Ln %d, Col %d", c.Line+1, f.doc.DisplayColAt(c.Line, c.Col)+1), Style: subtle}}
 		switch {
 		case f.saving || f.formatting:
 			news = append(news, []layout.Run{{Text: "Saving…", Style: subtle}})
@@ -271,16 +281,40 @@ func (s *State) status(g bool, frameW int) layout.Node {
 		return s.windowStatus(caret, news, s.installActions(failed), frameW)
 	}
 	left := statusRuns(append([][]layout.Run{caret}, news...))
-	right := s.termChord(mGoToFile) + " go to file   " + s.termChord(mSave) + " save   " + s.termChord(mShowChanges) + " changes   Tab: switch pane"
+	hints := []string{s.chord(mGoToFile) + " go to file", s.chord(mSave) + " save", s.chord(mShowChanges) + " changes"}
 	if f := s.currentFile(); f.ready() {
 		left = append(left, layout.Run{Text: "   " + syntax.DisplayName(f.lang) + f.modeLabel(), Style: subtle})
 		if s.focused() != PaneTerminal {
-			right = s.termChord(mGoToFile) + " go to file   " + s.termChord(mSave) + " save   " + s.termChord(mShowChanges) + " changes   " + s.termChord(mLanguage) + " language   Tab: switch pane"
+			hints = append(hints, s.chord(mLanguage)+" language")
 		}
 	}
+	if leave := s.leaveHint(); leave != "" {
+		hints = append(hints, leave)
+	}
+	right := strings.Join(hints, "   ")
 	kids := append([]layout.Node{layout.Label{Runs: left, Truncate: true}}, s.installActions(failed)...)
 	kids = append(kids, layout.NewSpacer(), layout.Label{Text: right, Style: subtle, Truncate: true})
 	return layout.Row{NodeBase: layout.NodeBase{H: layout.Fixed(1), PadLeft: 1, PadRight: 1}, Align: layout.AlignCenter, Children: kids}
+}
+
+// leaveHint is the key that takes the keyboard to another pane from where it
+// is, in a terminal ("": none to name). In the editor Tab types one.
+func (s *State) leaveHint() string {
+	switch s.focused() {
+	case PaneEditor:
+		switch {
+		case s.currentFile().path == "":
+			return "Tab: switch pane"
+		case s.findShown() && s.find.focused || !s.visible(PaneTree):
+			return ""
+		}
+		return "Esc: files"
+	case PaneTerminal:
+		return s.chord(mTerminalFocus) + ": editor"
+	case PaneTree, PaneSessions, PaneOutline, PaneProblems:
+		return "Tab: switch pane"
+	}
+	return ""
 }
 
 // idStatusCaret is the window's status bar segment under the left side.
@@ -313,26 +347,17 @@ func (s *State) windowStatus(caret []layout.Run, news [][]layout.Run, actions []
 	if !s.leftShown(frameW) {
 		row = append(row, layout.Label{Runs: caret})
 	}
-	if path := s.statusPath(); path != nil {
-		row = append(row, path)
-	}
-	if len(news) > 0 {
-		row = append(row, layout.Label{Runs: statusRuns(news), Truncate: true})
-	}
-	row = append(row, actions...)
-	kids = append(kids, layout.Row{NodeBase: rest, Align: layout.AlignCenter, Children: row})
-	if b := s.statusBranch(); b != nil {
-		kids = append(kids, b)
-	}
+	path, branch := s.statusPath(), s.statusBranch()
+	var file layout.Node
 	if f := s.currentFile(); f.ready() {
 		eol := "LF"
 		if f.doc.Text().CRLF() {
 			eol = "CRLF"
 		}
-		kids = append(kids, layout.Row{NodeBase: layout.NodeBase{ID: idStatusFile, PadRight: 2}, Align: layout.AlignCenter, Children: []layout.Node{
+		file = layout.Row{NodeBase: layout.NodeBase{ID: idStatusFile, PadRight: 2}, Align: layout.AlignCenter, Children: []layout.Node{
 			layout.Button{NodeBase: layout.NodeBase{ID: idLanguageStatus, Tooltip: s.tip("Choose language", mLanguage)}, Label: syntax.DisplayName(f.lang), Chevron: layout.IconChevronDown, Plain: true, Style: subtle},
 			layout.Label{Text: f.modeLabel() + "   " + eol + "   UTF-8", Style: subtle},
-		}})
+		}}
 	}
 	// The right end in line with the panes' contents, as the caret is on
 	// the left: past the right tool bar when it shows, else the gap the
@@ -341,9 +366,48 @@ func (s *State) windowStatus(caret []layout.Run, news [][]layout.Run, actions []
 	if s.railTools(false) && !s.light {
 		edge = layout.Points(toolBarPoints)
 	}
-	kids = append(kids, layout.Col{NodeBase: layout.NodeBase{W: edge}})
-	// The bar height every other bar has.
-	return layout.Row{NodeBase: layout.NodeBase{H: layout.BarSize()}, Align: layout.AlignCenter, Children: kids}
+	// bar is the bar with the parts that are not nil; least, what those need
+	// (the news no more than its start).
+	bar := func(least bool, path, branch, file layout.Node) layout.Node {
+		rest, row := rest, slices.Clone(row)
+		if path != nil {
+			row = append(row, path)
+		}
+		if runs := statusRuns(news); len(runs) > 0 {
+			label := layout.Label{Runs: runs, Truncate: true}
+			if least {
+				label = leastText(plainRuns(runs), body).(layout.Label)
+			}
+			row = append(row, label)
+		}
+		if least {
+			rest.W = layout.Auto()
+		}
+		out := append(slices.Clone(kids), layout.Row{NodeBase: rest, Align: layout.AlignCenter, Children: append(row, actions...)})
+		for _, part := range []layout.Node{branch, file, layout.Col{NodeBase: layout.NodeBase{W: edge}}} {
+			if part != nil {
+				out = append(out, part)
+			}
+		}
+		// The bar height every other bar has.
+		return layout.Row{NodeBase: layout.NodeBase{H: layout.BarSize()}, Align: layout.AlignCenter, Children: out}
+	}
+	// In a narrow window what the window shows elsewhere goes first: the
+	// file's folder and name, the branch, then its language.
+	node := bar(false, nil, nil, nil)
+	for _, parts := range [][3]layout.Node{{nil, nil, file}, {nil, branch, file}, {path, branch, file}} {
+		node = layout.Fit{Preferred: bar(false, parts[0], parts[1], parts[2]), Measure: bar(true, parts[0], parts[1], parts[2]), Fallback: node}
+	}
+	return node
+}
+
+// plainRuns is the text of runs.
+func plainRuns(runs []layout.Run) string {
+	var b strings.Builder
+	for _, r := range runs {
+		b.WriteString(r.Text)
+	}
+	return b.String()
 }
 
 // statusPath is the shown file's place, under the editor in the status
@@ -531,7 +595,7 @@ func (s *State) treeRowNodes(g, focused bool) []layout.Node {
 	// pinned there, over the rows they replace.
 	pinned := tree.Pinned()
 	for _, row := range pinned {
-		rows = append(rows, s.treeRowNode(row, treePinPrefix, cursor, g, focused))
+		rows = append(rows, s.treeRowFit(row, treePinPrefix, cursor, g, focused))
 		if s.treeEdit != nil && s.treeEdit.kind != treeRename && s.treeEdit.parent == row.ID {
 			rows = append(rows, s.treeEditNode(row.Depth+1, g, focused))
 		}
@@ -548,7 +612,7 @@ func (s *State) treeRowNodes(g, focused bool) []layout.Node {
 		end = min(end+1, len(visible)) // the row coming in at the bottom
 	}
 	for _, row := range visible[min(start+len(pinned), end):end] {
-		rows = append(rows, s.treeRowNode(row, treeRowPrefix, cursor, g, focused))
+		rows = append(rows, s.treeRowFit(row, treeRowPrefix, cursor, g, focused))
 		if s.treeEdit != nil && s.treeEdit.kind != treeRename && s.treeEdit.parent == row.ID {
 			rows = append(rows, s.treeEditNode(row.Depth+1, g, focused))
 		}
@@ -582,6 +646,28 @@ func (s *State) treeAtEnd() bool {
 // overTreeBody reports a target in the tree's body off its rows.
 func overTreeBody(target string) bool { return target == idTreeBody || target == idTreeRows }
 
+// treeRowFit is treeRowNode; a folder of the workspace whose name and branch
+// do not both fit keeps its name.
+func (s *State) treeRowFit(row flatui.TreeRow, prefix, cursor string, g, focused bool) layout.Node {
+	n := s.treeRowNode(row, prefix, cursor, g, focused)
+	l, ok := n.(layout.Row)
+	branch := len(s.sectionTrailing(row.ID))
+	if !g || !ok || branch == 0 {
+		return n
+	}
+	whole, short := l, l
+	whole.Children = slices.Clone(l.Children)
+	for i, c := range whole.Children {
+		if name, ok := c.(layout.Label); ok && name.Truncate { // at its own width
+			name.W, name.Truncate = layout.Auto(), false
+			whole.Children[i] = name
+		}
+	}
+	whole.W = layout.Auto()
+	short.Children = l.Children[:len(l.Children)-branch]
+	return layout.Fit{Preferred: l, Measure: whole, Fallback: short}
+}
+
 // treeRowNode is one row of the file tree, ID'd prefix + its path.
 func (s *State) treeRowNode(row flatui.TreeRow, prefix, cursor string, g, focused bool) layout.Node {
 	placeholder := strings.HasSuffix(row.ID, placeholderSuffix)
@@ -590,7 +676,7 @@ func (s *State) treeRowNode(row flatui.TreeRow, prefix, cursor string, g, focuse
 	// files in secondary text, ignored entries and placeholders dimmed.
 	r := kit.ListRow{
 		ID: prefix + row.ID, Title: row.Label, Indent: 2 * row.Depth,
-		Selected: row.ID == cursor, Active: focused,
+		Selected: row.ID == cursor || row.ID == s.pair.first && cursor == s.pair.second, Active: focused,
 		Disclosure: kit.DisclosureLeaf, Italic: placeholder,
 		Plain: true, // the selection is its fill, not bold text
 	}
@@ -683,7 +769,54 @@ func (s *State) treeRowNode(row flatui.TreeRow, prefix, cursor string, g, focuse
 			n = l
 		}
 	}
+	if l, ok := n.(layout.Row); ok && g && !placeholder {
+		n = s.treeRowSays(l, row, folder)
+	}
 	return n
+}
+
+// treeRowSays gives a tree row what a screen reader says of it: its name,
+// then what it is and how it changed, in place of the marks drawn for that.
+func (s *State) treeRowSays(l layout.Row, row flatui.TreeRow, folder bool) layout.Row {
+	says := []string{"file"}
+	if folder {
+		says[0] = "folder"
+		switch {
+		case row.Expandable && row.Expanded:
+			says = append(says, "open")
+		case row.Expandable:
+			says = append(says, "closed")
+		default:
+			says = append(says, "empty")
+		}
+	}
+	if row.Depth > 0 {
+		says = append(says, "level "+strconv.Itoa(row.Depth+1))
+	}
+	if s.ignored[row.ID] {
+		says = append(says, "ignored")
+	}
+	if word := gitWord(s.gitStates[row.ID], folder); word != "" {
+		says = append(says, word)
+	}
+	for _, n := range s.sectionTrailing(row.ID) {
+		says = append(says, n.(layout.Label).Tooltip)
+	}
+	for _, n := range s.touchMark(row, s.touchMarks()) {
+		says = append(says, n.(layout.Icon).Tooltip)
+	}
+	l.Access.Label, l.Access.Value = row.Label, strings.Join(says, ", ")
+	for i, n := range l.Children {
+		switch c := n.(type) {
+		case layout.Label:
+			c.Access.Role = layout.AccessHidden
+			l.Children[i] = c
+		case layout.Icon:
+			c.Access.Role = layout.AccessHidden
+			l.Children[i] = c
+		}
+	}
+	return l
 }
 
 // isProject reports a tree row that is a project: a repository or a
@@ -799,18 +932,14 @@ func (s *State) welcome(g bool) layout.Node {
 func (s *State) welcomeAt(g bool, width int) layout.Node {
 	type way struct{ id, what string }
 	ways := []way{{mGoToFile, "Go to file"}, {mOpen, "Open a file"}, {mOpenFolder, "Open a folder"}, {mToggleTerm, "Terminal"}}
-	hint := "Open a file to start, or pick one in the sidebar."
+	hint := "Open a file, or pick one in the sidebar."
 	if !g {
 		ways = ways[:2]
 		hint = "Open a file to start, or press Enter on one in the sidebar."
 	}
 	var buttons []layout.Node
 	for i, w := range ways {
-		keys := s.chord(w.id) // a window writes the menu's chord; a terminal, where ⌘ cannot be sent, the keymap's sendable one
-		if !g {
-			keys = s.termChord(w.id)
-		}
-		buttons = append(buttons, layout.Button{NodeBase: layout.NodeBase{ID: welcomePrefix + w.id}, Label: w.what + "  " + keys, Default: i == 0})
+		buttons = append(buttons, layout.Button{NodeBase: layout.NodeBase{ID: welcomePrefix + w.id}, Label: w.what + "  " + s.chord(w.id), Default: i == 0})
 	}
 	var actions []layout.Node
 	switch {

@@ -147,6 +147,10 @@ func quickPathQuery(query string) bool {
 func rankQuickEntries(candidates []quickCandidate, catalog quickCatalog, input string, places bool) quickRank {
 	if places {
 		result := quickRank{hits: rankQuick(candidates, input)}
+		if input == "" {
+			result.entries = quickEmptyEntries(result.hits, quickCatalog{})
+			return result
+		}
 		for _, hit := range result.hits {
 			result.entries = append(result.entries, quickFileEntry(hit, "Files"))
 		}

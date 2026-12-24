@@ -213,7 +213,7 @@ func (cl *changeList) arrange() {
 	if had && at.isFile() {
 		path = at.path
 	}
-	var judge, tests, mechanical, more []changeItem
+	var judge, prose, tests, mechanical, more []changeItem
 	grouped := cl.isReview() && cl.reviews != nil && cl.reviewsRev == cl.reviewRev()
 	for i, r := range cl.rows {
 		it := changeItem{row: i, path: r.path}
@@ -225,22 +225,28 @@ func (cl *changeList) arrange() {
 			mechanical = append(mechanical, it)
 		case grouped && testfile.IsTestFile(r.Path):
 			tests = append(tests, it)
+		case grouped && isProse(r.Path):
+			prose = append(prose, it)
 		default:
 			judge = append(judge, it)
 		}
 	}
-	cl.all = slices.Concat(judge, tests, mechanical)
+	cl.all = slices.Concat(judge, prose, tests, mechanical)
 	hidden := func(it changeItem) bool { return !cl.shows(it.row) }
-	judge, tests, mechanical = slices.DeleteFunc(judge, hidden), slices.DeleteFunc(tests, hidden), slices.DeleteFunc(mechanical, hidden)
+	judge, prose = slices.DeleteFunc(judge, hidden), slices.DeleteFunc(prose, hidden)
+	tests, mechanical = slices.DeleteFunc(tests, hidden), slices.DeleteFunc(mechanical, hidden)
 	finds := cl.needleItems()
 	if len(finds) > 0 && len(judge) > 0 {
 		judge[0].group = true
+	}
+	if len(prose) > 0 && len(finds)+len(judge) > 0 {
+		prose[0].group, prose[0].head = true, "Docs"
 	}
 	if len(tests) > 0 {
 		tests[0].group, tests[0].head = true, "Tests"
 	}
 	cl.mechanical = mechanical
-	cl.items = slices.Concat(finds, judge, tests)
+	cl.items = slices.Concat(finds, judge, prose, tests)
 	if len(mechanical) > 0 {
 		cl.items = append(cl.items, changeItem{fold: true, group: len(cl.items) > 0})
 		if cl.open {
@@ -532,10 +538,13 @@ func leftLabel(t tally, mixed bool) layout.Node {
 		l.Text, l.Style, l.Access = "✓", layout.TextStyle{Color: layout.ColorSuccess}, layout.Access{Label: "Reviewed"}
 	case !mixed || t.mechanical == 0:
 		l.Text = strconv.Itoa(t.left()) + " left"
+		l.Access.Label = strconv.Itoa(t.left()) + pluralWord(t.left(), " change", " changes") + " left to review"
 	case t.judge == 0:
 		l.Text, l.Tooltip = strconv.Itoa(t.mechanical)+" mechanical", mechanicalTip
+		l.Access.Label = strconv.Itoa(t.mechanical) + pluralWord(t.mechanical, " mechanical change", " mechanical changes") + " left to review"
 	default:
 		l.Text, l.Tooltip = strconv.Itoa(t.judge)+" left + "+strconv.Itoa(t.mechanical)+" mechanical", mechanicalTip
+		l.Access.Label = strconv.Itoa(t.judge) + pluralWord(t.judge, " change", " changes") + " left to review, " + strconv.Itoa(t.mechanical) + " mechanical"
 	}
 	return l
 }

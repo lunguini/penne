@@ -505,7 +505,7 @@ func (s *State) findWinPanel(frameW int, g bool, p *theme.Palette) layout.Node {
 	if !fw.files {
 		status = sr.status()
 		if len(sr.rows) > 0 {
-			head = append(head, button(idFindWinKeep, "Open in Pane", "Keep the results in the Find in Files pane  ⌘↩"))
+			head = append(head, button(idFindWinKeep, "Open in Pane", "Keep the results in the Find in Files pane  "+applyKeys(g)))
 		}
 	}
 	head = slices.Insert(head, 2, layout.Node(layout.Label{Text: status, Style: subtle}))
@@ -515,9 +515,9 @@ func (s *State) findWinPanel(frameW int, g bool, p *theme.Palette) layout.Node {
 	} else {
 		fields = append(fields,
 			line(field(idSearchQuery, "Find in files", ""),
-				toggle(idSearchCase, "Aa", "Match case  ⌥⌘C", sr.opts.Case),
-				toggle(idSearchRegex, ".*", "Regular expression  ⌥⌘R", sr.opts.Regex),
-				toggle(idSearchWord, "W", "Whole words  ⌥⌘W", sr.opts.Word)),
+				toggle(idSearchCase, "Aa", commandTip(g, "Match case", "⌥⌘C"), sr.opts.Case),
+				toggle(idSearchRegex, ".*", commandTip(g, "Regular expression", "⌥⌘R"), sr.opts.Regex),
+				toggle(idSearchWord, "W", commandTip(g, "Whole words", "⌥⌘W"), sr.opts.Word)),
 			line(field(idSearchReplace, "Replace", "Regular expressions: $1 or ${name} for a group"),
 				button(s.sid(sr, idSearchReplaceAll), "Replace All", "Replace every result not excluded")),
 			line(field(idSearchInclude, "Files to include", "Globs, comma-separated: *.go, cmd"),

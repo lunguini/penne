@@ -213,6 +213,11 @@ func (v paneView) blameColumn(p *theme.Palette, g bool) layout.Node {
 			hovered = b.lines[h.line]
 		}
 	}
+	// A label is in the code's rows, so it is no larger than fits one.
+	size := 0.0
+	if meta := v.state.design().Type.Meta.Size; g && v.state.line > 0 {
+		size = min(meta, v.state.line*2/3)
+	}
 	var rows []layout.Node
 	prev := -2
 	for _, r := range v.blameRows() {
@@ -234,7 +239,7 @@ func (v paneView) blameColumn(p *theme.Palette, g bool) layout.Node {
 		}
 		// Quiet, newer commits a little stronger; the caret's and the
 		// hovered commit's runs stronger still.
-		style := layout.TextStyle{Role: layout.TextMeta, Fg: p.TextMuted}
+		style := layout.TextStyle{Role: layout.TextMeta, Fg: p.TextMuted, Size: size}
 		switch {
 		case id >= 0 && (id == caret || id == hovered):
 			style.Fg = p.TextSecondary

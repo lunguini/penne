@@ -189,6 +189,12 @@ func TestDoubleShiftIsABinding(t *testing.T) {
 	if got := labelTexts(s.goToFileButton(true)); !slices.Contains(got, "⇧⇧") {
 		t.Fatalf("the title bar's field shows %q", got)
 	}
+	// A terminal keeps ⇧⇧: with the keyboard there the field names what works.
+	s.focus.Select(int(PaneTerminal))
+	if got := labelTexts(s.goToFileButton(true)); slices.Contains(got, "⇧⇧") || !slices.Contains(got, "⌘P") {
+		t.Fatalf("with a terminal focused the title bar's field shows %q", got)
+	}
+	s.focus.Select(int(PaneTree))
 	for _, c := range s.quickCatalog().commands {
 		if c.id == mGoToFile && c.shortcut != "⌘P  ⇧⇧" {
 			t.Fatalf("the launcher's Go to File row shows %q", c.shortcut)

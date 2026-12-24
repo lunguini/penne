@@ -50,11 +50,16 @@ func titleButton(id string, icon layout.IconName, label, tip string, pressed boo
 	return layout.Row{
 		NodeBase: layout.NodeBase{ID: id, H: titleControl(), PadLeft: 1, PadRight: 1, Gap: 1, Tooltip: tip, Box: box},
 		Align:    layout.AlignCenter,
-		Children: append([]layout.Node{
-			kit.Icon(icon, layout.ColorSecondary),
-			layout.Label{Text: label, Style: body, Truncate: true},
-		}, extra...),
+		Children: slices.Concat([]layout.Node{kit.Icon(icon, layout.ColorSecondary)}, titleLabel(label), extra),
 	}
+}
+
+// titleLabel is a title button's label, if it has one.
+func titleLabel(label string) []layout.Node {
+	if label == "" {
+		return nil
+	}
+	return []layout.Node{layout.Label{Text: label, Style: body, Truncate: true}}
 }
 
 func (s *State) titleToolbar(g bool) layout.Node {
@@ -82,11 +87,11 @@ func (s *State) toolbar(g bool) layout.Node {
 func (s *State) goToFileButton(g bool) layout.Node {
 	box := layout.Box{Fill: layout.FillGlass, Round: true, Interactive: true}
 	kids := []layout.Node{}
-	chord := s.termChord(mGoToFile) // a terminal writes the keymap's own chord there
+	chord := s.chord(mGoToFile)
 	h, w, gap := layout.Fixed(1), 18+ansi.StringWidth(chord), 0
 	if g {
-		w, chord, gap = 34, s.chord(mGoToFile), 1
-		if tap := s.tapChord(mGoToFile); tap != "" { // IntelliJ's hint: Search Everywhere is ⇧⇧
+		w, gap = 34, 1
+		if tap := s.tapChord(mGoToFile); tap != "" && s.focused() != PaneTerminal { // IntelliJ's hint: Search Everywhere is ⇧⇧; a terminal keeps it (tapped)
 			chord = tap
 		}
 		h = titleControl()

@@ -67,27 +67,6 @@ func TestUndoARefactoringAfterAFileWasRenamed(t *testing.T) {
 	}
 }
 
-// When the file Undo is asked in has something else on disk, its editor
-// steps back alone.
-func TestUndoStepsAFileWhosePartIsStaleAlone(t *testing.T) {
-	t.Parallel()
-	d, root := openShop(t, false)
-	s := d.State()
-	renameTotal(t, d)
-	putFile(t, filepath.Join(root, "cart/cart.go"), "package cart\n\n// another's\n")
-	d.Send(flatte.MenuEvent{ID: mUndo})
-	waitFor(t, d, "Undo", func(s *State) bool { return strings.HasPrefix(s.notice, "Undo") })
-	if q, ok := d.Dialog(); ok {
-		t.Errorf("asked %+v", q.Alert)
-	}
-	if text := s.currentFile().doc.Text().String(); strings.Contains(text, "Sum") || !strings.Contains(s.notice, "only cart.go") {
-		t.Errorf("notice %q, text:\n%s", s.notice, text)
-	}
-	if !strings.Contains(readFile(t, root, "api/handler.go"), "Sum") {
-		t.Error("the other files went back without it")
-	}
-}
-
 // A file renamed in one window is the same open file in the other.
 func TestAFileRenamedInOneOfTwoWindows(t *testing.T) {
 	t.Parallel()

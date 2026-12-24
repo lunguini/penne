@@ -776,7 +776,9 @@ func (s *State) needleRow(v paneView, cl *changeList, k int, selected, focused b
 	}
 	short := row
 	short.Detail = path.Base(name) + line
-	return layout.Fit{Preferred: row.Layout(), Measure: row.Natural(), Fallback: short.Layout()}
+	bare := row // the words come first: with no room for the file's name the tooltip has it
+	bare.Detail, bare.Tooltip = "", name+line+"\n"+f.Evidence
+	return layout.Fit{Preferred: row.Layout(), Measure: row.Natural(), Fallback: layout.Fit{Preferred: short.Layout(), Measure: short.Natural(), Fallback: bare.Layout()}}
 }
 
 // needleNote is the quiet line that ends the group.

@@ -73,7 +73,9 @@ func (s *State) mouseTreeArea(m flatte.MouseEvent, fx flatte.Effects[State]) boo
 		s.focus.Select(int(PaneTree))
 		if id, ok := strings.CutPrefix(m.Target, treeChevronPrefix); ok {
 			s.toggle(id, fx) // independent of which row is selected
-		} else if id, ok := strings.CutPrefix(m.Target, treeRowPrefix); ok {
+		} else if id, ok := strings.CutPrefix(m.Target, treeRowPrefix); ok && (m.Mod.Contains(flatte.ModSuper) || m.Mod.Contains(flatte.ModCtrl)) {
+			s.pickPair(id)
+		} else if ok {
 			// A project click selects it; a double-click opens or closes it.
 			project := s.isProject(id)
 			s.selectTreeID(id)

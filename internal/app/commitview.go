@@ -30,7 +30,9 @@ func (s *State) commitHistoryPanel(frameW int) layout.Node {
 func (s *State) commitPane(frameW int, g bool) layout.Node {
 	c := &s.commit
 	focused := s.focused() == PaneCommit
-	compact := len(c.rows) >= 3 && s.frameH <= 40
+	short, low := s.commitRoom()
+	compact := short || len(c.rows) >= 3 && s.frameH <= 40
+	low = low && len(c.rows) > 0
 	actions := []layout.Node{
 		kit.Action{ID: idCommitFetch, Icon: layout.IconReset, Glyph: "⟳", Tooltip: "Fetch"}.Layout(),
 		kit.Action{ID: idCommitPull, Icon: layout.IconArrowDown, Glyph: "↓", Tooltip: s.tip("Pull (merges or rebases as git config says)", mPull)}.Layout(),
@@ -38,7 +40,8 @@ func (s *State) commitPane(frameW int, g bool) layout.Node {
 	}
 	head := kit.PaneHeader{Title: "Commit", Meta: s.commitBranchMeta(), Actions: actions, Bare: true, Active: focused}.Layout()
 	kids := []layout.Node{head}
-	if banner := s.operationBanner(g, compact); banner != nil {
+	banner := s.operationBanner(g, compact)
+	if banner != nil && !low {
 		kids = append(kids, banner)
 	}
 	var body layout.Node
@@ -54,7 +57,14 @@ func (s *State) commitPane(frameW int, g bool) layout.Node {
 		for i, r := range c.rows {
 			rows = append(rows, s.commitRowNode(i, r, focused && !c.typing, g))
 		}
-		content := layout.Col{NodeBase: layout.NodeBase{ID: idCommitContent, W: layout.Grow(1)}, Children: rows}
+		all := []layout.Node{layout.Col{NodeBase: layout.NodeBase{ID: idCommitRows, W: layout.Grow(1)}, Children: rows}}
+		if low { // the rest of the form under the list, in its scroll
+			if banner != nil {
+				all = append(all, banner)
+			}
+			all = append(all, s.commitMessage(focused, g, true)...)
+		}
+		content := layout.Col{NodeBase: layout.NodeBase{ID: idCommitContent, W: layout.Grow(1)}, Children: all}
 		body = s.scrolled(layout.Scroll{NodeBase: layout.NodeBase{ID: idCommitView, W: layout.Grow(1), H: layout.Grow(1)}, Child: content}, c.scroll)
 	}
 	kids = append(kids, layout.Col{NodeBase: layout.NodeBase{W: layout.Grow(1), H: layout.Grow(1), PanePadding: true}, Children: []layout.Node{body}})
@@ -65,7 +75,11 @@ func (s *State) commitPane(frameW int, g bool) layout.Node {
 		}
 		kids = append(kids, inset(layout.Label{NodeBase: layout.NodeBase{PadTop: 1, PadBottom: 1}, Text: text, Style: style, Wrap: true}))
 	}
-	kids = append(kids, hrule(g), s.commitForm(focused, g, compact))
+	var above []layout.Node // the buttons
+	if !low {
+		above = s.commitMessage(focused, g, compact)
+	}
+	kids = append(kids, hrule(g), s.commitForm(above, g, compact))
 	return layout.Col{NodeBase: layout.NodeBase{ID: idCommitPane, W: layout.Fixed(s.treeWidth(frameW)), H: layout.Grow(1), Box: s.paneBox()}, Children: kids}
 }
 
@@ -158,7 +172,7 @@ func (s *State) commitRowNode(i int, r commitRow, active, g bool) layout.Node {
 	row := kit.ListRow{
 		ID: id, Title: title, Meta: dir, KeepEnd: kit.NameEnd(name), Selected: i == s.commit.list.Cursor(), Active: active,
 		Disclosure: kit.DisclosureLeaf, Tooltip: renamedPath(r.entry.From, r.entry.Path), TitleColor: color,
-		Trailing: []layout.Node{layout.Label{NodeBase: layout.NodeBase{W: layout.Fixed(2)}, Text: letter, Style: layout.TextStyle{Role: layout.TextMeta, Color: color}}, stage(name)},
+		Trailing: []layout.Node{statusLetter(letter, layout.TextStyle{Role: layout.TextMeta, Color: color}), stage(name)},
 	}
 	if g {
 		row.Icon = fileIcon(r.entry.Path)
@@ -174,8 +188,46 @@ func (s *State) commitRowNode(i int, r commitRow, active, g bool) layout.Node {
 	}}
 }
 
-// commitForm is the message, its hints, Amend and the commit buttons.
-func (s *State) commitForm(focused, g, compact bool) layout.Node {
+// statusLetter is a changed file's letter; all are as wide as the widest,
+// so what follows them lines up.
+func statusLetter(letter string, style layout.TextStyle) layout.Node {
+	word := map[string]string{"M": "modified", "A": "added", "D": "deleted", "R": "renamed", "U": "new", "!": "in conflict"}[letter]
+	return layout.Label{NodeBase: layout.NodeBase{Access: layout.Access{Label: word}}, Text: letter, Style: style, Reserve: []layout.Run{{Text: "M", Style: layout.TextStyle{Role: style.Role, Bold: style.Bold}}, {Text: "M "}}}
+}
+
+// commitRoom reports whether the pane is too short for the whole form
+// beside three rows of the list, and even for the compact one.
+func (s *State) commitRoom() (short, low bool) {
+	const listRows = 3
+	room := s.paneRoom(toolCommit)
+	if s.line <= 0 { // the header, the message, the options and the buttons, a line each
+		return room < 4+commitMessageLines-2+listRows, room < 4+listRows
+	}
+	size := s.design().Size
+	compact := size.Bar + 3*size.Control + listRows*size.Row
+	if s.branches.info.Operation != "" { // its banner
+		compact += 2 * size.Control
+	}
+	roomy := compact + commitMessageLines*s.line + 3*size.Control // its paddings, and a banner on more lines
+	return room < roomy, room < compact
+}
+
+// commitForm is the commit buttons under what is above them: the message and
+// its options, but in a low pane.
+func (s *State) commitForm(above []layout.Node, g, compact bool) layout.Node {
+	base := layout.NodeBase{W: layout.Grow(1), PanePadding: true, Gap: 1, PadTop: 1, PadBottom: 1}
+	if compact {
+		base.PanePadding = false
+		base.Gap, base.PadTop, base.PadBottom = 0, 0, 0
+		if g { // off the pane's edges, as the list is
+			base.PadLeft, base.PadRight = 1, 1
+		}
+	}
+	return layout.Col{NodeBase: base, Children: append(above, s.commitButtons(g))}
+}
+
+// commitMessage is the message field and the line of options under it.
+func (s *State) commitMessage(focused, g, compact bool) []layout.Node {
 	c := &s.commit
 	in := c.msg.Layout(idCommitMessage, focused && c.typing)
 	in.W, in.H = layout.Grow(1), layout.Fixed(commitMessageLines)
@@ -221,6 +273,16 @@ func (s *State) commitForm(focused, g, compact bool) layout.Node {
 		kit.Action{ID: idCommitStash, Icon: layout.IconLibrary, Glyph: "⇣", Tooltip: s.tip("Stash every change, untracked files too, named by the message", mStash)}.Layout(),
 		kit.Action{ID: idCommitHistory, Icon: layout.IconClock, Glyph: "⌚", Tooltip: "Recent messages"}.Layout(),
 	}}
+	return []layout.Node{in, options}
+}
+
+// commitButtons are Commit and Commit and Push.
+func (s *State) commitButtons(g bool) layout.Node {
+	c := &s.commit
+	h := layout.Fixed(1)
+	if g {
+		h = layout.ControlSize()
+	}
 	label := "Commit"
 	switch {
 	case s.branches.info.Operation == "rebasing":
@@ -252,10 +314,5 @@ func (s *State) commitForm(focused, g, compact bool) layout.Node {
 	if s.branches.info.Operation == "rebasing" { // the rebase's commits keep their messages
 		buttons = row(commit, spacer)
 	}
-	base := layout.NodeBase{W: layout.Grow(1), PanePadding: true, Gap: 1, PadTop: 1, PadBottom: 1}
-	if compact {
-		base.PanePadding = false
-		base.Gap, base.PadTop, base.PadBottom = 0, 0, 0
-	}
-	return layout.Col{NodeBase: base, Children: []layout.Node{in, options, buttons}}
+	return buttons
 }

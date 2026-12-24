@@ -737,14 +737,14 @@ func (s *State) mergeBarAt(v paneView, mv *mergeView, g bool) layout.Node {
 		return bar
 	}
 	// The selected conflict's choices, on a strip of their own.
-	choices := layout.Row{NodeBase: layout.NodeBase{H: h, PadLeft: 1, PadRight: 1, Gap: 1}, Align: layout.AlignCenter, Children: []layout.Node{
-		layout.Label{NodeBase: layout.NodeBase{W: layout.Grow(1)}, Text: "This conflict:", Style: subtle, Truncate: true},
+	choices := barLines(g, layout.NodeBase{H: h, PadLeft: 1, PadRight: 1, Gap: 1},
+		layout.Label{NodeBase: layout.NodeBase{W: layout.Grow(1)}, Text: "This conflict:", Style: subtle, Truncate: true}, leastText("This conflict:", subtle),
 		button(idMergeOurs, "Ours", "Accept ours for this conflict  ←"),
 		button(idMergeTheirs, "Theirs", "Accept theirs for this conflict  →"),
 		button(idMergeBoth, "Both", "Ours, then theirs  B"),
 		button(idMergeIgnore, "Ignore", "Neither side: the lines both started from  I"),
 		button(idMergeEdit, "Edit…", "Write this conflict's result by hand  E"),
-	}}
+	)
 	return layout.Col{NodeBase: layout.NodeBase{W: layout.Grow(1)}, Children: []layout.Node{bar, hrule(g), choices}}
 }
 
@@ -871,7 +871,7 @@ func (s *State) mergeEditPanel(frameW int, g bool) layout.Node {
 	}
 	return kit.Popover{
 		ID: idMergeEditBox, Anchor: s.id(idMergeBar), Width: popoverWidth(frameW, 90, 30),
-		Header: []layout.Node{layout.Label{Text: "The conflict's result", Style: layout.TextStyle{Role: layout.TextStrong}}, &layout.Spacer{NodeBase: layout.NodeBase{W: layout.Grow(1)}}, layout.Label{Text: "⌘↩ applies, Esc cancels", Style: subtle}},
+		Header: []layout.Node{layout.Label{Text: "The conflict's result", Style: layout.TextStyle{Role: layout.TextStrong}}, &layout.Spacer{NodeBase: layout.NodeBase{W: layout.Grow(1)}}, layout.Label{Text: applyKeys(g) + " applies, Esc cancels", Style: subtle}},
 		Children: []layout.Node{
 			layout.Col{NodeBase: layout.NodeBase{W: layout.Grow(1), PadLeft: 1, PadRight: 1, Gap: 1, PadBottom: 1}, Children: []layout.Node{
 				in,

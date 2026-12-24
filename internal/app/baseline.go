@@ -279,8 +279,9 @@ func baseKnown(unsure string) bool {
 // since in an agent review.
 type diffSide struct {
 	base   vcs.Base
-	unsure string // diffView.unsure
-	later  bool   // diffView.later
+	unsure string            // diffView.unsure
+	later  bool              // diffView.later
+	ver    workspace.Version // of two files compared, the left one's on disk
 }
 
 // sessionBase is path as it was before the session (id, whose first tool

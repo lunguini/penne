@@ -78,6 +78,7 @@ type quickOpen struct {
 	keepPreview     bool
 	preview         *quickPreview
 	places          map[string]place // choosing between these (choosePlace), not going to a file
+	compared        string           // choosing what to compare this file with (compare.go)
 	query           flatui.TextField
 	candidates      []quickCandidate
 	catalog         quickCatalog
@@ -87,6 +88,7 @@ type quickOpen struct {
 	message    string
 	rankedQ    string        // the query entries were ranked for
 	server     serverSymbols // the language servers' answer to '#' (quickopen_wsymbols.go)
+	shown      int           // how many results the frame has room for (rows)
 	listScroll               // cursor: an index into entries; top: the first shown
 }
 
@@ -166,6 +168,60 @@ type quickRank struct {
 	message string
 }
 
+// rows is how many results show at once (0 shown: not said yet).
+func (q *quickOpen) rows() int {
+	if q.shown > 0 {
+		return q.shown
+	}
+	return quickRows
+}
+
+// quickRoom is how many results the launcher has room for in the frame, beside
+// its field, its footer and the sections' captions.
+func (s *State) quickRoom() int { return s.popoverRows(quickRows, 4) }
+
+// quickSpan are the results drawn: those from the list's top, less at its end
+// when a low window has no room for the captions between them too, and moved
+// down so that the picked one is among them.
+func (s *State) quickSpan(g bool) (top, end int) {
+	q := &s.quick
+	top, end = q.top, min(q.top+q.rows(), len(q.entries))
+	if !g || s.line <= 0 {
+		return top, end
+	}
+	size := s.design().Size
+	room := float64(s.frameH)*s.line - TitleBarPoints - size.Control - 2*size.MenuInset
+	if q.footer(g) != "" { // two lines of it
+		room -= 2*size.Control + 2*size.MenuInset
+	}
+	fits := func(from int) int {
+		left := room
+		for i := from; i < end; i++ {
+			switch {
+			case q.entries[i].group == "":
+			case i == from:
+				left -= size.Row
+			case q.entries[i].group != q.entries[i-1].group:
+				left -= size.Bar
+			}
+			if left -= size.MenuRow; left < 0 {
+				return max(i, from+1)
+			}
+		}
+		return end
+	}
+	picked := q.cursor >= top && q.cursor < end
+	last := fits(top)
+	for picked && last <= q.cursor {
+		top++
+		last = fits(top)
+	}
+	return top, last
+}
+
+// filesOnly reports the launcher as a list of files to choose one from.
+func (q *quickOpen) filesOnly() bool { return q.places != nil || q.compared != "" }
+
 // openQuick shows the finder with an empty query listing recent files.
 func (s *State) openQuick() {
 	s.openQuickMode(quickGeneral)
@@ -181,14 +237,14 @@ func (s *State) openQuickMode(mode quickMode) {
 	s.closeOverlay()
 	q := &s.quick
 	q.generation++
-	q.open = true
+	q.open, q.shown = true, s.quickRoom()
 	q.stale, q.pending = false, false
 	q.query = flatui.TextField{}
 	q.query.InsertText(quickPrefixes[mode])
 	q.candidates = s.quickCandidates()
 	q.catalog = s.quickCatalog()
 	q.cursor, q.top = 0, 0
-	result := rankQuickEntries(q.candidates, q.catalog, q.query.Value, q.places != nil)
+	result := rankQuickEntries(q.candidates, q.catalog, q.query.Value, q.filesOnly())
 	q.hits, q.entries, q.message = result.hits, result.entries, result.message
 	q.rankedQ = q.query.Value
 	// Enter on the empty query goes back to the previous file.
@@ -230,7 +286,7 @@ func (s *State) quickCatalog() quickCatalog {
 		section := menuOf(c.id)
 		catalog.commands = append(catalog.commands, quickCommand{
 			id: c.id, label: label, section: section, shortcut: shortcut,
-			text: quickDisplayText(label, section, shortcut),
+			text: quickDisplayText(label, section, quickDisplayText(shortcut, c.also, "")),
 		})
 	}
 	for _, def := range s.settingDefinitions() {
@@ -371,7 +427,7 @@ const recentFileBonus = 12
 // symbolMode is the launcher's symbol mode, or quickGeneral when it is not
 // searching symbols (picking a place to open is never a symbol search).
 func (q *quickOpen) symbolMode() quickMode {
-	if mode, _ := parseQuickQuery(q.query.Value); q.places == nil && (mode == quickFileSymbols || mode == quickProjectSymbols) {
+	if mode, _ := parseQuickQuery(q.query.Value); !q.filesOnly() && (mode == quickFileSymbols || mode == quickProjectSymbols) {
 		return mode
 	}
 	return quickGeneral
@@ -420,7 +476,7 @@ func (s *State) rankLater(fx flatte.Effects[State]) {
 // else the symbols it needs are on their way.
 func (s *State) quickRanker(fx flatte.Effects[State]) (rank func() quickRank, message string, final bool) {
 	q := &s.quick
-	input, places := q.query.Value, q.places != nil
+	input, places := q.query.Value, q.filesOnly()
 	_, needle := parseQuickQuery(input)
 	switch q.symbolMode() {
 	case quickFileSymbols:
@@ -449,7 +505,7 @@ func (s *State) quickRanker(fx flatte.Effects[State]) (rank func() quickRank, me
 
 func (s *State) refreshQuickTree(fx flatte.Effects[State]) {
 	q := &s.quick
-	if !q.open || q.places != nil {
+	if !q.open || q.filesOnly() {
 		return
 	}
 	selected := ""
@@ -494,8 +550,8 @@ func setQuickResults(q *quickOpen, result quickRank, query, selected string, cur
 			}
 		}
 	}
-	q.top = min(max(top, 0), max(len(result.entries)-quickRows, 0))
-	q.reveal(q.cursor, quickRows)
+	q.top = min(max(top, 0), max(len(result.entries)-q.rows(), 0))
+	q.reveal(q.cursor, q.rows())
 }
 
 // freshQuick makes results match the query before an action when Enter
@@ -506,12 +562,12 @@ func (s *State) freshQuick(fx flatte.Effects[State]) bool {
 		return true
 	}
 	// Symbols can be many: they rank off the loop, and Enter waits for them.
-	if q.symbolMode() != quickGeneral || q.places == nil && q.catalog.symbols != nil && q.query.Value != "" {
+	if q.symbolMode() != quickGeneral || !q.filesOnly() && q.catalog.symbols != nil && q.query.Value != "" {
 		q.acceptWhenReady = true
 		s.rerank(fx)
 		return false
 	}
-	q.ranked(rankQuickEntries(q.candidates, q.catalog, q.query.Value, q.places != nil), q.query.Value)
+	q.ranked(rankQuickEntries(q.candidates, q.catalog, q.query.Value, q.filesOnly()), q.query.Value)
 	return true
 }
 
@@ -537,7 +593,7 @@ func (s *State) quickKey(k flatte.KeyEvent, fx flatte.Effects[State]) {
 	case primaryLetter(k, 'p'):
 		s.moveQuick(1) // ⌘P again steps down, as in other editors
 	default:
-		if n, ok := listStep(k, quickRows); ok {
+		if n, ok := listStep(k, q.rows()); ok {
 			s.moveQuick(n)
 			return
 		}
@@ -582,7 +638,7 @@ func (q *quickOpen) move(n int) {
 		return
 	}
 	q.listScroll.move(n, len(q.entries))
-	q.reveal(q.cursor, quickRows)
+	q.reveal(q.cursor, q.rows())
 	q.rememberPendingSelection()
 }
 
@@ -607,7 +663,12 @@ func (s *State) quickAccept(i int, fx flatte.Effects[State], alternate bool) {
 	case quickEntryFile:
 		path := entry.file.path
 		at, chosen := q.places[path]
+		compared := q.compared
 		s.closeQuick()
+		if compared != "" {
+			s.compareFiles(path, compared, fx)
+			return
+		}
 		if chosen {
 			s.openAt(at, fx)
 			return
@@ -763,7 +824,7 @@ func (s *State) openAgentAction(id string, fx flatte.Effects[State]) {
 func (s *State) quickMouse(m flatte.MouseEvent, fx flatte.Effects[State]) {
 	q := &s.quick
 	switch {
-	case q.wheel(m, len(q.entries), quickRows):
+	case q.wheel(m, len(q.entries), q.rows()):
 		q.rememberPendingSelection()
 	case m.Button != flatte.MouseLeft:
 	case strings.HasPrefix(m.Target, quickRowPrefix):
@@ -787,12 +848,14 @@ func (s *State) quickPanel(frameW int, g bool) layout.Node {
 	in.Placeholder = "Search files, commands, symbols, settings…"
 	if q.places != nil {
 		in.Placeholder = "Which file?"
+	} else if q.compared != "" {
+		in.Placeholder = "Compare " + baseName(q.compared) + " with"
 	}
 	in.W = layout.Grow(1)
 
-	end := min(q.top+quickRows, len(q.entries))
-	rows := make([]kit.ListRow, 0, max(end-q.top, 0))
-	for i := q.top; i < end; i++ {
+	top, end := s.quickSpan(g)
+	rows := make([]kit.ListRow, 0, max(end-top, 0))
+	for i := top; i < end; i++ {
 		row := s.quickEntryRow(i, q.entries[i], i == q.cursor, g)
 		row.Group = q.entries[i].group
 		rows = append(rows, row)
@@ -800,11 +863,11 @@ func (s *State) quickPanel(frameW int, g bool) layout.Node {
 	empty := q.message
 	if empty == "" {
 		empty = "No matching results"
-		if q.places != nil {
+		if q.filesOnly() {
 			empty = "No matching files"
 		}
 	}
-	pop := kit.Popover{ID: idQuickOpen, Anchor: idQuickAnchor, Width: pickerWidth(frameW, g), Field: in, Rows: rows, Empty: empty, Footer: q.footer()}
+	pop := kit.Popover{ID: idQuickOpen, Anchor: idQuickAnchor, Width: pickerWidth(frameW, g), Field: in, Rows: rows, Empty: empty, Footer: q.footer(g)}
 	if g { // the title bar's search field opens into it: one surface, the query where the field was
 		pop.Anchor, pop.Over, pop.FieldIcon = idGoToFile, true, layout.IconSearch
 	}
@@ -813,8 +876,9 @@ func (s *State) quickPanel(frameW int, g bool) layout.Node {
 
 // footer is the launcher's hint: the prefixes before anything is typed,
 // then what Enter (and ⌘Enter, Tab) do on the selected row.
-func (q *quickOpen) footer() string {
-	if q.places != nil {
+// A terminal has no ⌘ to send.
+func (q *quickOpen) footer(cmd bool) string {
+	if q.filesOnly() {
 		return ""
 	}
 	if q.query.Value == "" {
@@ -827,10 +891,13 @@ func (q *quickOpen) footer() string {
 	hint := ""
 	switch entry.kind {
 	case quickEntryFile:
-		hint = "↩ open     ⌘↩ open to the side"
+		hint = "↩ open"
+		if cmd {
+			hint += "     ⌘↩ open to the side"
+		}
 	case quickEntrySymbol:
 		hint = "↩ go to definition"
-		if entry.projectSymbol {
+		if entry.projectSymbol && cmd {
 			hint += "     ⌘↩ open to the side"
 		}
 	case quickEntryCommand:
@@ -838,7 +905,10 @@ func (q *quickOpen) footer() string {
 	case quickEntrySetting:
 		hint = "↩ show in Settings"
 		if entry.flips {
-			hint = "↩ turn " + map[bool]string{true: "off", false: "on"}[entry.on] + "     ⌘↩ show in Settings"
+			hint = "↩ turn " + map[bool]string{true: "off", false: "on"}[entry.on]
+			if cmd {
+				hint += "     ⌘↩ show in Settings"
+			}
 		}
 	case quickEntryAction:
 		hint = "↩ " + strings.ToLower(strings.Fields(entry.label)[0]) + " session"

@@ -132,6 +132,7 @@ type place struct {
 	anchor    string // a Markdown heading to go to instead, as a "#anchor" link names it
 	utf16     bool   // col counts UTF-16 units, as a server does, not bytes
 	onDisk    bool   // line is one of the file on disk, where a stale tab may have another (docLine)
+	view      int    // the pane it was in (paneState.viewID), in the history (0: none)
 
 	// In a diff (diffplace.go): the other side's line there, whether that is
 	// the one the place is on (a removed line), and the agent session the

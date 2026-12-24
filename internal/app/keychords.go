@@ -86,17 +86,6 @@ func (b keyBinding) label() string {
 	return keyLabel(b.first) + ", " + keyLabel(b.then)
 }
 
-// termLabel is b as a terminal's hints write it (termLabel).
-func (b keyBinding) termLabel() string {
-	if b.tap() {
-		return b.label()
-	}
-	if !b.two() {
-		return termLabel(b.first)
-	}
-	return termLabel(b.first) + ", " + termLabel(b.then)
-}
-
 // usesCmd reports a stroke with ⌘, which a terminal cannot send.
 func (b keyBinding) usesCmd() bool {
 	return b.first.Mod.Contains(flatte.ModSuper) || b.then.Mod.Contains(flatte.ModSuper)
@@ -110,47 +99,30 @@ func (b keyBinding) sendable() bool {
 	return !b.tap() && !b.usesCmd() && terminalStrokeSendable(b.first) && (!b.two() || terminalStrokeSendable(b.then))
 }
 
+// terminalStrokeRule is strokes a plain terminal cannot send.
 type terminalStrokeRule struct {
-	key       flatte.Key
-	char      rune
-	need, ban flatte.Mod
-	sendable  bool
-	label     func(flatte.KeyEvent) string
+	key  flatte.Key
+	char rune // 0: any
+	need flatte.Mod
 }
 
 var terminalStrokeRules = []terminalStrokeRule{
-	{
-		key: flatte.KeyTab, need: flatte.ModCtrl,
-		label: func(k flatte.KeyEvent) string {
-			k.Mod &^= flatte.ModCtrl
-			return keyLabel(k)
-		},
-	},
+	{key: flatte.KeyTab, need: flatte.ModCtrl},
 	{key: flatte.KeyCharacter, need: flatte.ModCtrl | flatte.ModShift},
 	{key: flatte.KeyCharacter, char: '`', need: flatte.ModCtrl},
-	{key: flatte.KeyCharacter, char: '`', need: flatte.ModCtrl, ban: flatte.ModAlt, label: func(flatte.KeyEvent) string { return "^Space" }},
 }
 
 func (r terminalStrokeRule) matches(k flatte.KeyEvent) bool {
-	return k.Key == r.key && (r.char == 0 || k.Rune == r.char) && k.Mod&r.need == r.need && k.Mod&r.ban == 0
+	return k.Key == r.key && (r.char == 0 || k.Rune == r.char) && k.Mod&r.need == r.need
 }
 
 func terminalStrokeSendable(k flatte.KeyEvent) bool {
 	for _, rule := range terminalStrokeRules {
-		if rule.matches(k) && !rule.sendable {
+		if rule.matches(k) {
 			return false
 		}
 	}
 	return true
-}
-
-func terminalStrokeLabel(k flatte.KeyEvent) (string, bool) {
-	for _, rule := range terminalStrokeRules {
-		if rule.matches(k) && rule.label != nil {
-			return rule.label(k), true
-		}
-	}
-	return "", false
 }
 
 // eq reports the same binding (chordEq stroke by stroke).

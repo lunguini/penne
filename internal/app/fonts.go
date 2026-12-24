@@ -89,7 +89,7 @@ func (s *State) loadFonts(fx flatte.Effects[State]) {
 				s.commitField(fx) // the field becomes the picker's button
 			}
 			if p := &st.fontPick; p.key != "" {
-				p.rankKeeping(fams)
+				p.rankKeeping(fams, s.popoverRows(fontRows, 2))
 			}
 		})
 }
@@ -169,7 +169,7 @@ func (s *State) openFontPicker(key string, fx flatte.Effects[State]) {
 		}
 	}
 	p.rank(st.fonts.families)
-	p.find(cur)
+	p.find(cur, s.popoverRows(fontRows, 2))
 	st.fontPick = p
 	s.loadFonts(fx)
 }
@@ -211,11 +211,11 @@ func (p *fontPicker) rank(fams []window.FontFamily) {
 }
 
 // rankKeeping ranks again, keeping the cursor on its family.
-func (p *fontPicker) rankKeeping(fams []window.FontFamily) {
+func (p *fontPicker) rankKeeping(fams []window.FontFamily, rows int) {
 	cur, ok := p.current()
 	p.rank(fams)
 	if ok {
-		p.find(cur.name)
+		p.find(cur.name, rows)
 	}
 }
 
@@ -228,19 +228,19 @@ func (p *fontPicker) current() (fontItem, bool) {
 }
 
 // find puts the cursor on family's row, when it is listed.
-func (p *fontPicker) find(family string) {
+func (p *fontPicker) find(family string, rows int) {
 	for i, h := range p.hits {
 		if strings.EqualFold(p.items[h].name, family) {
 			p.cursor = i
-			p.top = max(i-fontRows+1, 0)
+			p.top = max(i-rows+1, 0)
 			return
 		}
 	}
 }
 
-func (p *fontPicker) move(n int) {
+func (p *fontPicker) move(n, rows int) {
 	p.listScroll.move(n, len(p.hits))
-	p.reveal(p.cursor, fontRows)
+	p.reveal(p.cursor, rows)
 }
 
 // chooseFont makes the family under the cursor the setting's, and closes
@@ -266,8 +266,8 @@ func (s *State) chooseFont(fx flatte.Effects[State]) {
 }
 
 func (s *State) fontKey(k flatte.KeyEvent, fx flatte.Effects[State]) {
-	if n, ok := listStep(k, fontRows); ok {
-		s.settings.fontPick.move(n)
+	if n, ok := listStep(k, s.popoverRows(fontRows, 2)); ok {
+		s.settings.fontPick.move(n, s.popoverRows(fontRows, 2))
 		return
 	}
 	switch k.Key {
@@ -284,14 +284,14 @@ func (s *State) fontKey(k flatte.KeyEvent, fx flatte.Effects[State]) {
 func (s *State) fontMouse(m flatte.MouseEvent, fx flatte.Effects[State]) {
 	p := &s.settings.fontPick
 	switch {
-	case p.wheel(m, len(p.hits), fontRows):
+	case p.wheel(m, len(p.hits), s.popoverRows(fontRows, 2)):
 	case m.Target == idFontQuery:
 		s.inputEvent(m, fx)
 	case m.Action != flatte.MousePress || m.Button != flatte.MouseLeft:
 	case m.Target == idFontPanel:
 	case m.Target == idFontAll:
 		p.all = !p.all
-		p.rankKeeping(s.settings.fonts.families)
+		p.rankKeeping(s.settings.fonts.families, s.popoverRows(fontRows, 2))
 	case strings.HasPrefix(m.Target, fontRowPrefix):
 		i, ok := listRowOf(m.Target, fontRowPrefix) // the row, or its detail column
 		if ok && i >= 0 && i < len(p.hits) {
@@ -335,7 +335,7 @@ func (s *State) fontPanel(frameW int, g bool) layout.Node {
 	}
 	cur := st.fontOf(p.key)
 	var rows []kit.ListRow
-	for i := p.top; i < min(p.top+fontRows, len(p.hits)); i++ {
+	for i := p.top; i < min(p.top+s.popoverRows(fontRows, 2), len(p.hits)); i++ {
 		it := p.items[p.hits[i]]
 		row := kit.ListRow{ID: fontRowPrefix + strconv.Itoa(i), Title: it.name, Selected: i == p.cursor, Glyph: " "}
 		if row.Title == "" {

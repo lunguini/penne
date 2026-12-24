@@ -403,19 +403,18 @@ func (d *View) SelectColumns(from, to buffer.Pos) {
 	sels := make([]Sel, 0, hi-lo+1)
 	primary := 0
 	for line := lo; line <= hi; line++ {
-		text := d.text.Line(line)
 		if line == to.Line {
 			primary = len(sels)
 			sels = append(sels, Sel{
-				Anchor: buffer.Pos{Line: line, Col: d.tabs.ColAt(text, dcFrom)},
-				Cursor: buffer.Pos{Line: line, Col: d.tabs.ColAt(text, dcTo)},
+				Anchor: buffer.Pos{Line: line, Col: d.ByteAtCol(line, dcFrom)},
+				Cursor: buffer.Pos{Line: line, Col: d.ByteAtCol(line, dcTo)},
 				goal:   -1,
 			})
 			continue
 		}
 		sels = append(sels, Sel{
-			Anchor: buffer.Pos{Line: line, Col: d.tabs.ColAt(text, c1)},
-			Cursor: buffer.Pos{Line: line, Col: d.tabs.ColAt(text, c2)},
+			Anchor: buffer.Pos{Line: line, Col: d.ByteAtCol(line, c1)},
+			Cursor: buffer.Pos{Line: line, Col: d.ByteAtCol(line, c2)},
 			goal:   -1,
 		})
 	}
@@ -427,5 +426,5 @@ func (d *View) SelectColumns(from, to buffer.Pos) {
 // cell for each byte beyond it.
 func (d *View) columnOf(p buffer.Pos) int {
 	line := d.text.Line(p.Line)
-	return d.tabs.DisplayCol(line, p.Col) + max(p.Col-len(line), 0)
+	return d.DisplayColAt(p.Line, p.Col) + max(p.Col-len(line), 0)
 }

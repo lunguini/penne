@@ -369,7 +369,7 @@ func (cl *changeList) allSymbols() []semdiff.Symbol {
 func (s *State) changeSymbolRowsAt(v paneView, cl *changeList, i int, dc diffColors) []layout.Node {
 	path := cl.rows[i].path
 	syms := cl.symbols[path]
-	kindW := kindWidth(syms)
+	kinds := kindsOf(syms)
 	shown := min(len(syms), overviewMax-1)
 	rows := make([]layout.Node, 0, min(len(syms), overviewMax))
 	for j := range shown {
@@ -377,7 +377,7 @@ func (s *State) changeSymbolRowsAt(v paneView, cl *changeList, i int, dc diffCol
 		if change, ok := changeSymbolAt(cl.configSymbols[path], syms[j].Name); ok {
 			rows = append(rows, configSymbolRow(id, change, 4, dc))
 		} else {
-			rows = append(rows, symbolRow(id, syms[j], kindW, 4, dc))
+			rows = append(rows, symbolRow(id, syms[j], kinds, 4, dc))
 		}
 	}
 	if len(syms) > shown {

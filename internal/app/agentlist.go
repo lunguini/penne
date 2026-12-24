@@ -328,16 +328,20 @@ func (s *State) agentsBody(g bool) layout.Node {
 	case len(shown) == 0 && a.checked && !a.anyConnected():
 		return note(emptyState("No agent sessions", "Connect an agent to see each of its sessions in Penne's terminals here, with its exact state.", true,
 			layout.Col{NodeBase: layout.NodeBase{Gap: 1}, Children: []layout.Node{
-				layout.Button{NodeBase: layout.NodeBase{ID: idAgentConnect}, Label: "Connect Claude Code…"},
-				linkRow(idAgentPick, "Connect Another Agent…", "Connect Codex or Gemini CLI"),
+				shorter(false, "Connect Claude Code…", "Connect Claude…", func(label string) layout.Node {
+					return layout.Button{NodeBase: layout.NodeBase{ID: idAgentConnect}, Label: label}
+				}),
+				shorter(true, "Connect Another Agent…", "Another Agent…", func(label string) layout.Node {
+					return linkRow(idAgentPick, label, "Connect Codex or Gemini CLI")
+				}),
 			}}))
 	case len(shown) == 0:
 		return note(emptyState("No agent sessions", "Run "+s.connectedPrograms()+" in a terminal ("+s.chord(mToggleTerm)+"); its sessions show here with their state.", true))
 	}
-	var rows, elsewhere []layout.Node
+	var rows []layout.Node
 	advise := func(text, id, label, tip string) {
 		rows = append(rows, layout.Col{NodeBase: layout.NodeBase{PadLeft: 1, PadRight: 1, PadBottom: 1}, Children: []layout.Node{
-			layout.Label{Text: text, Style: subtle, Wrap: true}, linkRow(id, label, tip),
+			layout.Label{Text: text, Style: subtle, Wrap: true}, shorter(true, label, strings.Replace(label, " Code", "", 1), func(label string) layout.Node { return linkRow(id, label, tip) }),
 		}})
 	}
 	silent, claude := false, false
@@ -354,17 +358,13 @@ func (s *State) agentsBody(g bool) layout.Node {
 	case silent:
 		advise("Claude Code is not running Penne's hook. Your organization may allow only managed hooks, so prompts, tools, subagents and changed files are not shown.", idAgentCopyHook, "Copy hook for your administrator", "Managed settings that run Penne's hook")
 	}
-	var here []layout.Node
-	for _, sess := range shown {
-		if sess.Root == "" {
-			elsewhere = append(elsewhere, s.agentRow(sess, g))
-		} else {
-			here = append(here, s.agentRow(sess, g))
-		}
-	}
 	// In a window the sessions sit on a card, a hairline between each two,
 	// so each reads as one; a terminal keeps a blank line between them.
-	group := func(title, tip string, sessions []layout.Node) {
+	group := func(title, tip string, listed []*agent.Session) {
+		sessions := make([]layout.Node, len(listed))
+		for i, sess := range listed {
+			sessions[i] = s.agentRow(sess, g)
+		}
 		switch {
 		case len(sessions) == 0:
 		case g:
@@ -378,6 +378,7 @@ func (s *State) agentsBody(g bool) layout.Node {
 			rows = append(rows, sessions...)
 		}
 	}
+	here, elsewhere := s.listedSessions()
 	group("", "", here)
 	group("Elsewhere", "Sessions running outside this workspace and Penne's terminals", elsewhere)
 	// Terminal rows use compact state dots and a shared key. Window cards
@@ -472,9 +473,8 @@ func (s *State) agentRow(sess *agent.Session, g bool) layout.Node {
 	case s.agents.renaming == "":
 		tip += "  (double-click to rename)"
 	}
-	// Picked: the one Files follows, else the shown terminal's.
-	picked := s.agents.selected == sess.ID || s.agents.selected == "" && tm != nil && s.terms.open && tm == s.terms.current()
-	active := s.agents.selected == sess.ID && s.focused() == PaneSessions
+	picked := s.pickedSession() == sess
+	active := picked && s.focused() == PaneSessions
 	if g { // a row of the pane's card (agentsBody), its selection spanning the card
 		return kit.CardRow{ID: agentPrefix + sess.ID, Tooltip: tip, Selected: picked, Active: active, Children: rows}.Layout()
 	}
@@ -564,15 +564,41 @@ func subagentRows(sess *agent.Session) []layout.Node {
 	return out
 }
 
+// sessionPlaces is the working trees sess works in, or its folder when it is
+// in no repository, or not looked at yet.
+func (s *State) sessionPlaces(sess *agent.Session) []agent.Place {
+	if len(sess.Places) > 0 || sess.Cwd == "" {
+		return sess.Places
+	}
+	root := s.rootAbs()
+	return []agent.Place{{Top: sess.Cwd, Files: len(sess.Files), Outside: filepath.Clean(sess.Cwd) != root && !pathWithin(root, sess.Cwd)}}
+}
+
+// reviewTip says what the review of sess's changes in p, its i'th place,
+// shows ("": there is nothing of its own to review). A session in the
+// workspace that changed nothing has no changes of its own: the workspace's
+// are someone else's. One running in a folder outside it (a worktree) has.
+func (s *State) reviewTip(sess *agent.Session, i int, p agent.Place) string {
+	switch {
+	case !sess.Detailed(): // whose changes they are is not known
+		if i == 0 && sess.State != agent.Done {
+			return "Show every change in " + s.tildePath(p.Top) + " (which are this session's is not known)"
+		}
+	case p.Files == 1:
+		return "Review the file this session changed in " + s.tildePath(p.Top)
+	case p.Files > 1:
+		return fmt.Sprintf("Review the %d files this session changed in %s", p.Files, s.tildePath(p.Top))
+	case i == 0 && p.Outside:
+		return "Review the changes in " + s.tildePath(p.Top)
+	}
+	return ""
+}
+
 // agentPlaces is where the session works: a line per repo with its branch
 // and, at the right, a chip for its changes. The last line also has Resume
 // once the session ended.
 func (s *State) agentPlaces(sess *agent.Session) []layout.Node {
-	places, ended := sess.Places, sess.State == agent.Done
-	if len(places) == 0 && sess.Cwd != "" { // not in a repository, or not looked at yet
-		root := s.rootAbs()
-		places = []agent.Place{{Top: sess.Cwd, Files: len(sess.Files), Outside: filepath.Clean(sess.Cwd) != root && !pathWithin(root, sess.Cwd)}}
-	}
+	places := s.sessionPlaces(sess)
 	line := func(left layout.Node, right ...layout.Node) layout.Node {
 		return layout.Row{NodeBase: layout.NodeBase{Gap: 2}, Align: layout.AlignCenter, Children: append([]layout.Node{left}, right...)}
 	}
@@ -592,24 +618,8 @@ func (s *State) agentPlaces(sess *agent.Session) []layout.Node {
 		case p.Files > 1:
 			label = strconv.Itoa(p.Files) + " files"
 		}
-		// A session in the workspace that changed nothing has no changes of
-		// its own: the workspace's are someone else's. One running in a
-		// folder outside it (a worktree) has.
-		tip := ""
-		switch {
-		case !sess.Detailed(): // whose changes they are is not known
-			if i == 0 && !ended {
-				tip = "Show every change in " + s.tildePath(p.Top) + " (which are this session's is not known)"
-			}
-		case p.Files == 1:
-			tip = "Review the file this session changed in " + s.tildePath(p.Top)
-		case p.Files > 1:
-			tip = fmt.Sprintf("Review the %d files this session changed in %s", p.Files, s.tildePath(p.Top))
-		case i == 0 && p.Outside:
-			tip = "Review the changes in " + s.tildePath(p.Top)
-		}
 		var right []layout.Node
-		if tip != "" {
+		if tip := s.reviewTip(sess, i, p); tip != "" {
 			right = append(right, changesLink(agentChangesPrefix+sess.ID+"\x00"+p.Top, label, tip))
 		}
 		out = append(out, line(layout.Label{NodeBase: layout.NodeBase{W: layout.Grow(1), Tooltip: where + "  (" + s.tildePath(p.Top) + ")"}, Text: where, Style: subtle, Truncate: true}, right...))
@@ -644,21 +654,23 @@ func agentKey(shown []*agent.Session) layout.Node {
 	if len(seen) == 0 || len(seen) == 1 && seen[agent.Claude] {
 		return nil
 	}
-	var items []layout.Node
+	var items, stacked []layout.Node
 	for _, ad := range agent.Adapters { // by program, which is short and what is typed to start it
 		if seen[ad.Kind] {
 			if len(items) > 0 { // a step between agents in a window, two cells in a terminal
 				items = append(items, &layout.Spacer{NodeBase: layout.NodeBase{W: layout.Steps(1).Cells(2)}})
 			}
-			items = append(items, layout.Row{NodeBase: layout.NodeBase{Tooltip: ad.Name}, Align: layout.AlignCenter, Children: []layout.Node{
+			item := layout.Row{NodeBase: layout.NodeBase{Tooltip: ad.Name}, Align: layout.AlignCenter, Children: []layout.Node{
 				// The state legend's gap between a mark and its name, in a
 				// window (a terminal's mark is two cells, its glyph and a space).
 				agentIcon(ad.Kind), &layout.Spacer{NodeBase: layout.NodeBase{W: layout.Points(4).Cells(0)}},
 				layout.Label{Text: ad.Program, Style: layout.TextStyle{Role: layout.TextMeta, Color: layout.ColorSecondary}},
-			}})
+			}}
+			items, stacked = append(items, item), append(stacked, item)
 		}
 	}
-	return layout.Row{NodeBase: layout.NodeBase{ID: idAgentsKey, PadLeft: 1, PadRight: 1, PadTop: 1}, Align: layout.AlignCenter, Children: items}
+	base := layout.NodeBase{ID: idAgentsKey, PadLeft: 1, PadRight: 1, PadTop: 1}
+	return layout.Fit{Preferred: layout.Row{NodeBase: base, Align: layout.AlignCenter, Children: items}, Fallback: layout.Col{NodeBase: base, Children: stacked}}
 }
 
 // connectedPrograms names the programs of the connected agents ("claude,
@@ -756,6 +768,11 @@ func textAction(id, label, tip string, style layout.TextStyle, inline bool) layo
 		base.Box = layout.Box{Round: true, Interactive: true}
 	}
 	return layout.Button{NodeBase: base, Label: label, Style: style, Plain: true}
+}
+
+// shorter is a control labelled long where that fits, else short.
+func shorter(plain bool, long, short string, control func(label string) layout.Node) layout.Node {
+	return layout.Fit{Preferred: control(long), Measure: layout.Button{Label: long, Plain: plain}, Fallback: control(short)}
 }
 
 // linkRow is an accent text action on a line of its own.

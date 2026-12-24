@@ -118,7 +118,7 @@ func (s *State) currentWorkspaceInfo() restore.Info {
 	return info
 }
 
-func (s *State) switcherVisibleRows() int { return max(1, min(spaceRows, s.frameH-8)) }
+func (s *State) switcherVisibleRows() int { return s.popoverRows(spaceRows, 4) }
 
 func (s *State) switcherClamp() {
 	n := len(s.switcherChoices())

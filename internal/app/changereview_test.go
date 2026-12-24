@@ -219,6 +219,29 @@ func TestReviewSelectionFollowsTheFile(t *testing.T) {
 	}
 }
 
+// What is written for people comes after the code and before the tests, and
+// the page starts at the code.
+func TestReviewListsProseAfterTheCode(t *testing.T) {
+	t.Parallel()
+	files, edits := map[string]string{}, map[string]string{}
+	for _, name := range []string{"CHANGELOG.md", "README", "a_test.go", "requirements.txt", "z.go"} {
+		files[name], edits[name] = "package a\n", "package b\n"
+	}
+	d, _ := reviewPage(t, files, edits)
+	cl := d.State().shownChanges()
+	if got := strings.Join(pageItems(cl), " "); got != "requirements.txt z.go Docs:CHANGELOG.md README Tests:a_test.go" {
+		t.Fatalf("page %q", got)
+	}
+	if it, _ := cl.selected(); it.path != "requirements.txt" {
+		t.Fatalf("it starts at %+v", it)
+	}
+	for name, want := range map[string]bool{"docs/x.md": true, "readme.go": false, "README.rst": true, "CMakeLists.txt": false, "a.go": false, "LICENSE": false} {
+		if isProse(name) != want {
+			t.Errorf("%s: prose %v", name, !want)
+		}
+	}
+}
+
 // A file listed otherwise than when it was read proves nothing: it is not
 // folded away until it is read again.
 func TestReviewProofIsOfTheFileRead(t *testing.T) {

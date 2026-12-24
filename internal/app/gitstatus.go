@@ -244,6 +244,25 @@ func gitColor(st vcs.FileState) (layout.TextColor, bool) {
 	return layout.ColorDefault, false
 }
 
+// gitWord is how a file changed, or what a folder holds, in words.
+func gitWord(st vcs.FileState, folder bool) string {
+	switch {
+	case st == vcs.FileClean:
+		return ""
+	case folder && st == vcs.FileConflicted:
+		return "has conflicts"
+	case folder:
+		return "has changes"
+	case st == vcs.FileConflicted:
+		return "in conflict"
+	case st == vcs.FileModified:
+		return "modified"
+	case st == vcs.FileDeleted:
+		return "deleted"
+	}
+	return "new"
+}
+
 // gitLetter is a changed file's letter after its name, as other editors
 // show it.
 func gitLetter(st vcs.FileState) string {
