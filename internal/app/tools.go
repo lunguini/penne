@@ -69,7 +69,7 @@ func (t tool) isOpen(s *State) bool {
 
 var tools = []tool{
 	{id: toolFiles, label: "Files", cmd: mToggleFiles, icon: layout.IconFolder, home: groupLeftTop, toggle: byMenu(mToggleFiles)},
-	{id: toolAgents, label: "Agents", cmd: mToggleAgents, icon: layout.IconSparkle, home: groupRightTop, toggle: byMenu(mToggleAgents)},
+	{id: toolAgents, label: "Agents", cmd: mToggleAgents, icon: layout.IconSparkle, home: groupRightTop, toggle: byMenu(mToggleAgents), badge: (*State).waitingBadge},
 	{id: toolSearch, label: "Find in Files", cmd: mSearchPane, icon: layout.IconSearch, home: groupLeftTop, toggle: toggleSearch},
 	{id: toolProblems, label: "Problems", cmd: mToggleProblems, icon: layout.IconWarning, home: groupLeftTop, toggle: byMenu(mToggleProblems), badge: (*State).problemsBadge},
 	{id: toolCommit, label: "Commit", cmd: mCommit, icon: layout.IconGit, home: groupLeftTop, toggle: toggleCommit},

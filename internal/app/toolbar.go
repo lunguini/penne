@@ -68,7 +68,11 @@ func (s *State) toolbar(g bool) layout.Node {
 		toolButton(idToggleTerm, layout.IconPanelBottom, "Terminal", s.terms.open, g),
 	}
 	if s.wide {
-		kids = append(kids, toolButton(idToggleAgents, s.sideIcon("agents"), "Agents", s.toolOn(toolAgents), g))
+		word := "Agents"
+		if n, _ := s.waitingBadge(); n != "" {
+			word += " (" + n + ")"
+		}
+		kids = append(kids, toolButton(idToggleAgents, s.sideIcon("agents"), word, s.toolOn(toolAgents), g))
 	}
 	return layout.Row{NodeBase: layout.NodeBase{Gap: 1}, Align: layout.AlignCenter, Children: kids}
 }

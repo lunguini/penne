@@ -69,6 +69,10 @@ func (s *State) agentClick(m flatte.MouseEvent, fx flatte.Effects[State]) bool {
 		s.inputEvent(m, fx)
 		return true
 	}
+	if id, ok := strings.CutPrefix(m.Target, agentAskPrefix); ok {
+		s.askOf(id, fx)
+		return true
+	}
 	if id, ok := strings.CutPrefix(m.Target, agentResumePrefix); ok {
 		s.resumeSession(a.sessions[id], fx)
 		return true
@@ -339,7 +343,7 @@ func (s *State) agentsBody(g bool) layout.Node {
 	case !a.installed:
 		advise("Connect Claude Code to also see prompts, tools, subagents and changed files.", idAgentConnect, "Connect Claude Code…", "Add Penne's hook to Claude Code's settings")
 	case a.outdated:
-		advise("This Penne can also show subagents.", idAgentConnect, "Update connection…", "Add Penne's hook for the events it now listens to")
+		advise("This Penne can also answer permissions.", idAgentConnect, "Update connection…", "Add Penne's hook for the events it now listens to")
 	case silent:
 		advise("Claude Code is not running Penne's hook. Your organization may allow only managed hooks, so prompts, tools, subagents and changed files are not shown.", idAgentCopyHook, "Copy hook for your administrator", "Managed settings that run Penne's hook")
 	}
@@ -505,7 +509,8 @@ func nowLine(sess *agent.Session, title string) layout.Node {
 		return nil
 	}
 	if sess.State == agent.NeedsPermission && sess.Tool != "" && sess.Error == "" {
-		text, style = "Asks: "+text, layout.TextStyle{Color: layout.ColorWarning}
+		return layout.Label{NodeBase: layout.NodeBase{ID: agentAskPrefix + sess.ID, W: layout.Grow(1), Tooltip: "See what it asks", Box: layout.Box{Interactive: true, Round: true}},
+			Text: "Asks: " + text, Style: layout.TextStyle{Color: layout.ColorWarning}, Truncate: true}
 	}
 	return layout.Label{NodeBase: layout.NodeBase{W: layout.Grow(1), Tooltip: text}, Text: text, Style: style, Truncate: true}
 }

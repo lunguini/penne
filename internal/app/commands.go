@@ -129,6 +129,7 @@ const (
 	mSettings             = "file.settings"
 	mKeyboardShortcuts    = "file.keyboardShortcuts"
 	mNewAgent             = "agents.new"
+	mNextWaiting          = "agents.nextWaiting"
 	mSendToAgent          = "agents.send"
 	mDisconnect           = "agents.disconnect"
 	mConnectCodex         = "agents.connect.codex"
@@ -347,6 +348,7 @@ var commands = []command{
 	{id: mStash, label: "Stash Changes"},
 
 	{id: mNewAgent, label: "New Agent Session", keys: []string{"cmd+alt+n", "ctrl+alt+n"}},
+	{id: mNextWaiting, label: "Next Waiting Agent", keys: []string{"cmd+alt+p", "ctrl+alt+p"}},
 	{id: mSendToAgent, label: "Send to Agent", keys: []string{"cmd+alt+j", "ctrl+alt+j"}},
 	{id: mRenameAgent, label: "Rename Session…"},
 	{id: mConnectClaude, label: "Connect Claude Code…"},

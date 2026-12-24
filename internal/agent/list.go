@@ -215,8 +215,10 @@ func (s *Session) overrule(st State, at time.Time) {
 	switch {
 	case (s.State == Working || s.State == NeedsPermission) && (st == Idle || st == Open):
 		s.Tool, s.State, s.turnOver = "", Idle, true
+		s.settleRequests(nil)
 	case s.State == NeedsPermission && st == Working:
-		s.Tool, s.State = "", Working
+		s.Tool, s.State = "", Working // answered in the terminal
+		s.settleRequests(nil)
 	}
 }
 
@@ -225,12 +227,8 @@ func (s *Session) overrule(st State, at time.Time) {
 func ManagedHooks() string {
 	hooks := map[string]any{}
 	for _, ev := range HookEvents {
-		hooks[ev] = []any{hookGroup()}
+		hooks[ev] = []any{AdapterOf(Claude).group(ev)}
 	}
 	b, _ := json.MarshalIndent(map[string]any{"hooks": hooks}, "", "  ")
 	return string(b) + "\n"
-}
-
-func hookGroup() map[string]any {
-	return map[string]any{"hooks": []any{map[string]any{"type": "command", "command": HookCommand, "timeout": 5}}}
 }
