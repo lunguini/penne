@@ -19,6 +19,7 @@ import (
 
 	"github.com/lunguini/penne/internal/buffer"
 	"github.com/lunguini/penne/internal/merge"
+	"github.com/lunguini/penne/internal/syntax"
 	"github.com/lunguini/penne/internal/vcs"
 	"github.com/lunguini/penne/internal/workspace"
 )
@@ -76,6 +77,9 @@ type mergeView struct {
 	editing  bool
 	edit     flatui.Textarea
 	resolved bool
+
+	colors   *syntax.Colors // the file's highlighting, as read (colorizeMerge)
+	coloring bool           // a highlighting pass is running
 }
 
 func (s *State) shownMerge() *mergeView {
@@ -203,6 +207,8 @@ func (s *State) loadMerge(path string, fx flatte.Effects[State]) {
 	land := func(mv *mergeView, lines []string) {
 		mv.loading = false
 		mv.segs, mv.whole = merge.Parse(lines)
+		lang, _ := s.languageFor(path)
+		mv.colors = colorsFor(path, buffer.New(lines), lang)
 		if c := mv.conflicts(); len(c) > 0 {
 			mv.sel = c[0]
 		}
@@ -212,6 +218,7 @@ func (s *State) loadMerge(path string, fx flatte.Effects[State]) {
 	}
 	if f := s.files[path]; f.ready() && f.doc.Dirty() {
 		land(mv, f.doc.Text().LinesRange(nil, 0, f.doc.Lines()))
+		s.colorizeMerge(fx)
 		return
 	}
 	root := s.root
@@ -227,6 +234,124 @@ func (s *State) loadMerge(path string, fx flatte.Effects[State]) {
 			}
 			mv.ver, mv.target = f.Version, f.Target
 			land(mv, f.Lines)
+			s.colorizeMerge(fx)
+		})
+}
+
+// rowLine is the line of the file as read that merge row r shows first
+// (its common line, else one of its sides'): where its highlighting is
+// wanted. -1 for none.
+func (mv *mergeView) rowLine(r mergeRow) int {
+	sg := mv.segs[r.seg]
+	if !sg.Conflict {
+		if r.k < len(sg.Common) {
+			return sg.CommonLine(r.k)
+		}
+		return -1
+	}
+	if r.k < len(sg.Ours) {
+		return sg.OursLine(r.k)
+	}
+	if r.k < len(sg.Theirs) {
+		return sg.TheirsLine(r.k)
+	}
+	return mv.resultLine(r.seg, r.k)
+}
+
+// resultLine is the file's line the result column's k-th line of conflict
+// seg is, by what it shows (-1: a marker or a line typed by hand).
+func (mv *mergeView) resultLine(seg, k int) int {
+	sg := mv.segs[seg]
+	switch mv.choices[seg] {
+	case choiceOurs:
+		return sg.OursLine(k)
+	case choiceTheirs:
+		return sg.TheirsLine(k)
+	case choiceBoth:
+		if k < len(sg.Ours) {
+			return sg.OursLine(k)
+		}
+		return sg.TheirsLine(k - len(sg.Ours))
+	case choiceIgnore:
+		if !sg.HasBase || k >= len(sg.Base) {
+			return -1
+		}
+		return sg.BaseLine(k)
+	case choiceEdited:
+		return -1
+	}
+	// Open: the markers and both sides, as git wrote them.
+	n := k - 1
+	if n < 0 || k >= len(sg.Markers()) {
+		return -1
+	}
+	if n < len(sg.Ours) {
+		return sg.OursLine(n)
+	}
+	n -= len(sg.Ours)
+	if sg.HasBase {
+		if n == 0 {
+			return -1
+		}
+		n--
+		if n < len(sg.Base) {
+			return sg.BaseLine(n)
+		}
+		n -= len(sg.Base)
+	}
+	if n == 0 {
+		return -1
+	}
+	n--
+	if n < len(sg.Theirs) {
+		return sg.TheirsLine(n)
+	}
+	return -1
+}
+
+// spans is the highlighting of the file's line n (none for -1).
+func (mv *mergeView) spans(n int) []syntax.Span {
+	if mv.colors == nil || n < 0 {
+		return nil
+	}
+	return mv.colors.Line(n)
+}
+
+// colorizeMerge highlights the shown merge view's file chunk by chunk, as
+// colorizeDiff does a diff's sides: near the rows in view first.
+func (s *State) colorizeMerge(fx flatte.Effects[State]) {
+	mv := s.shownMerge()
+	if mv == nil || mv.loading || mv.err != nil || mv.coloring || mv.colors == nil {
+		return
+	}
+	rows := mv.mergeRows()
+	near := -1
+	for _, r := range rows[min(max(int(mv.pos), 0), len(rows)):] {
+		if near = mv.rowLine(r); near >= 0 {
+			break
+		}
+	}
+	if near < 0 {
+		return
+	}
+	mv.colors.Forget(near)
+	jobs := mv.colors.Want(near, passLines)
+	if len(jobs) == 0 {
+		return
+	}
+	mv.coloring = true
+	c, path, lang := mv.colors, mv.path, mv.colors.Language()
+	flatte.Go(fx, "merge.highlight",
+		func(context.Context) (map[uint64][][]syntax.Span, error) {
+			return syntax.RunJobsForLanguage(path, lang, jobs, nil), nil
+		},
+		func(s *State, res map[uint64][][]syntax.Span, _ error) {
+			if mv.colors != c {
+				return // loaded again meanwhile
+			}
+			mv.coloring = false
+			c.Apply(jobs, res)
+			s.colorizeMerge(fx)
 		})
 }
 
@@ -623,12 +748,12 @@ func (s *State) mergeBodyAt(v paneView, mv *mergeView, p *theme.Palette) layout.
 	muted := lipgloss.NewStyle().Foreground(p.TextMuted)
 	// code is a line as the editor draws it (tabs to the editor's stops) on
 	// bg; a side not taken muted.
-	code := func(line string, bg color.Color, quiet bool) string {
+	code := func(line string, at int, bg color.Color, quiet bool) string {
 		st := codeStyle{line: bg, tabs: s.tabStops()}
 		if quiet {
 			st.base = &muted
 		}
-		return renderLine(line, nil, lineSel{}, st)
+		return renderLine(line, mv.spans(at), lineSel{}, st)
 	}
 	head := lipgloss.NewStyle().Foreground(p.TextSecondary).Bold(true)
 	first := mv.segs[mv.conflicts()[0]]
@@ -649,12 +774,12 @@ func (s *State) mergeBodyAt(v paneView, mv *mergeView, p *theme.Palette) layout.
 		sg := mv.segs[r.seg]
 		if !sg.Conflict {
 			line := sg.Common[r.k]
-			cell := func(cw int) string { return fitCells(" "+code(line, nil, false), nil, cw) }
+			cell := func(cw int) string { return fitCells(" "+code(line, sg.CommonLine(r.k), nil, false), nil, cw) }
 			out = append(out, cell(col)+" "+cell(col)+" "+cell(w-2*col-2))
 			continue
 		}
 		choice := mv.choices[r.seg]
-		side := func(lines []string, taken bool, cw int) string {
+		side := func(lines []string, at func(int) int, taken bool, cw int) string {
 			bg := open
 			switch {
 			case choice == choiceOpen:
@@ -663,14 +788,14 @@ func (s *State) mergeBodyAt(v paneView, mv *mergeView, p *theme.Palette) layout.
 			default:
 				bg = nil
 			}
-			text := ""
+			text, line := "", -1
 			if r.k < len(lines) {
-				text = lines[r.k]
+				text, line = lines[r.k], at(r.k)
 			}
 			if bg != nil && r.k >= len(lines) {
 				bg = dc.empty
 			}
-			return fitCells(s.mergeMark(mv, r, bg, p)+code(text, bg, bg == nil), bg, cw)
+			return fitCells(s.mergeMark(mv, r, bg, p)+code(text, line, bg, bg == nil), bg, cw)
 		}
 		resultBG := open
 		if choice != choiceOpen {
@@ -681,14 +806,14 @@ func (s *State) mergeBodyAt(v paneView, mv *mergeView, p *theme.Palette) layout.
 		if r.k < len(result) {
 			mid = result[r.k]
 		}
-		center := fitCells(s.mergeMark(mv, r, resultBG, p)+code(mid, resultBG, false), resultBG, col)
+		center := fitCells(s.mergeMark(mv, r, resultBG, p)+code(mid, mv.resultLine(r.seg, r.k), resultBG, false), resultBG, col)
 		if r.k >= len(result) {
 			center = fitCells(s.mergeMark(mv, r, dc.empty, p), dc.empty, col)
 		}
 		out = append(out,
-			side(sg.Ours, choice == choiceOurs || choice == choiceBoth, col)+" "+
+			side(sg.Ours, sg.OursLine, choice == choiceOurs || choice == choiceBoth, col)+" "+
 				center+" "+
-				side(sg.Theirs, choice == choiceTheirs || choice == choiceBoth, w-2*col-2))
+				side(sg.Theirs, sg.TheirsLine, choice == choiceTheirs || choice == choiceBoth, w-2*col-2))
 	}
 	return layout.Text{String: strings.Join(out, "\n"), OffsetY: frac}
 }

@@ -46,26 +46,29 @@ func (s State) NeedsUser() bool { return s == NeedsPermission || s == NeedsInput
 
 // Session is one agent session as its reports describe it.
 type Session struct {
-	ID       string    `json:"id"`
-	Agent    Kind      `json:"agent,omitempty"` // which agent it is
-	Cwd      string    `json:"cwd,omitempty"`
-	Root     string    `json:"-"`                  // the workspace it was first seen in, which keeps it
-	Terminal string    `json:"-"`                  // the Penne terminal it runs in ("" unknown)
-	Zmx      string    `json:"-"`                  // a zmx session it runs in that no Penne terminal shows ("": none)
-	State    State     `json:"-"`                  // a kept session comes back ended
-	Name     string    `json:"name,omitempty"`     // the user's name for it
-	Goal     string    `json:"goal,omitempty"`     // the prompt that says what it is for, first line
-	Prompt   string    `json:"prompt,omitempty"`   // the last prompt, first line
-	Tool     string    `json:"-"`                  // the tool in use or asked about
-	Doing    string    `json:"doing,omitempty"`    // its to-do list's item in progress
-	Activity string    `json:"activity,omitempty"` // what its last tool call did
-	Files    []string  `json:"files,omitempty"`    // files its tools changed, in order first touched
-	Places   []Place   `json:"places,omitempty"`   // the working trees it works in (its folder's first)
-	Resumed  bool      `json:"resumed,omitempty"`
-	Error    string    `json:"error,omitempty"`
-	Started  time.Time `json:"started"`
-	Changed  time.Time `json:"-"` // when State last changed
-	Last     time.Time `json:"last"`
+	ID       string `json:"id"`
+	Agent    Kind   `json:"agent,omitempty"` // which agent it is
+	Cwd      string `json:"cwd,omitempty"`
+	Root     string `json:"-"`                  // the workspace it was first seen in, which keeps it
+	Terminal string `json:"-"`                  // the Penne terminal it runs in ("" unknown)
+	Zmx      string `json:"-"`                  // a zmx session it runs in that no Penne terminal shows ("": none)
+	State    State  `json:"-"`                  // a kept session comes back ended
+	Name     string `json:"name,omitempty"`     // the user's name for it
+	Goal     string `json:"goal,omitempty"`     // the prompt that says what it is for, first line
+	Prompt   string `json:"prompt,omitempty"`   // the last prompt, first line
+	Tool     string `json:"-"`                  // the tool in use or asked about
+	Doing    string `json:"doing,omitempty"`    // its to-do list's item in progress
+	Activity string `json:"activity,omitempty"` // what its last tool call did, as it ran
+	// ActivityPast is the same once the call is over ("Ran go test" for
+	// "Running go test").
+	ActivityPast string    `json:"activityPast,omitempty"`
+	Files        []string  `json:"files,omitempty"`  // files its tools changed, in order first touched
+	Places       []Place   `json:"places,omitempty"` // the working trees it works in (its folder's first)
+	Resumed      bool      `json:"resumed,omitempty"`
+	Error        string    `json:"error,omitempty"`
+	Started      time.Time `json:"started"`
+	Changed      time.Time `json:"-"` // when State last changed
+	Last         time.Time `json:"last"`
 
 	// FirstTool is when it first used a tool: until then it changed nothing.
 	FirstTool time.Time `json:"firstTool,omitzero"`
@@ -512,7 +515,7 @@ func (ss Sessions) Apply(e Event) bool {
 		for i := range s.Subagents { // nothing is asked while the user types
 			s.Subagents[i].Asking = false
 		}
-		s.Tool, s.Error, s.Doing, s.Activity = "", "", "", ""
+		s.Tool, s.Error, s.Doing, s.Activity, s.ActivityPast = "", "", "", "", ""
 		set(Working)
 	case "PreToolUse":
 		s.Tool, s.turnOver = e.str("tool_name"), false

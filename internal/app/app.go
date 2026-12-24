@@ -538,6 +538,7 @@ func Handle(s *State, ev flatte.Event, fx flatte.Effects[State]) {
 	defer s.requestFind(false, fx)                              // edits and file switches keep the matches current
 	defer func() { s.colorize(s.currentFile().openFile, fx) }() // scrolling colors what comes into view (the file as of the end)
 	defer s.colorizeDiff(fx)                                    // and so does the shown diff (after the refresh below)
+	defer s.colorizeMerge(fx)                                   // and the shown merge view
 	defer s.refreshDiffs(fx)                                    // diffs follow edits to their files
 	defer s.followProject(fx)                                   // the window turns to the project chosen
 	defer s.revealTabs()                                        // the shown tabs stay in view

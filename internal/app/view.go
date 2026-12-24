@@ -797,8 +797,8 @@ func (s *State) welcome(g bool) layout.Node {
 }
 
 func (s *State) welcomeAt(g bool, width int) layout.Node {
-	type way struct{ id, what, term string } // term: the chord as a terminal's button writes it
-	ways := []way{{mGoToFile, "Go to file", "^P"}, {mOpen, "Open a file", "^O"}, {mOpenFolder, "Open a folder", ""}, {mToggleTerm, "Terminal", ""}}
+	type way struct{ id, what string }
+	ways := []way{{mGoToFile, "Go to file"}, {mOpen, "Open a file"}, {mOpenFolder, "Open a folder"}, {mToggleTerm, "Terminal"}}
 	hint := "Open a file to start, or pick one in the sidebar."
 	if !g {
 		ways = ways[:2]
@@ -806,9 +806,9 @@ func (s *State) welcomeAt(g bool, width int) layout.Node {
 	}
 	var buttons []layout.Node
 	for i, w := range ways {
-		keys := s.chord(w.id) // a window writes the menu's chord; a terminal, where ⌘ cannot be sent, its Ctrl chord
+		keys := s.chord(w.id) // a window writes the menu's chord; a terminal, where ⌘ cannot be sent, the keymap's sendable one
 		if !g {
-			keys = w.term
+			keys = s.termChord(w.id)
 		}
 		buttons = append(buttons, layout.Button{NodeBase: layout.NodeBase{ID: welcomePrefix + w.id}, Label: w.what + "  " + keys, Default: i == 0})
 	}

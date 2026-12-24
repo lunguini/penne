@@ -204,10 +204,20 @@ func (d diffRows) line(right bool, i int) (string, []syntax.Span) {
 }
 
 // marks are side right's line i's changed words, against the line it
-// pairs with.
+// pairs with. A line with no counterpart is wholly new or gone: its own
+// band says so, and marking its every word would say nothing.
 func (d diffRows) marks(right bool, i int) [][2]int {
 	dv := d.dv
 	if i < 0 {
+		return nil
+	}
+	var paired bool
+	if right {
+		_, paired = dv.rpairs[i]
+	} else {
+		_, paired = dv.pairs[i]
+	}
+	if !paired {
 		return nil
 	}
 	if d.s.semanticActive(dv) {
