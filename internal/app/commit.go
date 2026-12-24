@@ -68,6 +68,14 @@ type commitState struct {
 	// toConflict opens the first conflict's merge view once the work tree
 	// is read (a merge, rebase or stash that stopped for conflicts).
 	toConflict bool
+	saving     *commitSaves // "Save and Commit": the commit that waits for its saves
+}
+
+// commitSaves is a commit in the repository at top that waits for files.
+type commitSaves struct {
+	top   string
+	files []*openFile
+	run   func(*State)
 }
 
 // commitRow is a group's header or a file in it.
@@ -412,7 +420,8 @@ func (c *commitState) commitMessage() string {
 }
 
 // commitNow commits what is staged (amends the last commit with Amend),
-// then pushes when push.
+// then pushes when push. The commit has what is on disk or staged, so files
+// it takes that have unsaved edits are named first.
 func (s *State) commitNow(push bool, fx flatte.Effects[State]) {
 	c := &s.commit
 	msg := c.commitMessage()
@@ -429,25 +438,132 @@ func (s *State) commitNow(push bool, fx flatte.Effects[State]) {
 		return
 	case !c.staged() && !c.amend.Checked && s.branches.info.Operation != "merging":
 		paths, untracked := commitAllPaths(c.work.Entries)
-		if len(paths) == 0 {
+		unsaved, rels := s.unsavedInCommit(false)
+		all := slices.Compact(slices.Sorted(slices.Values(slices.Concat(paths, rels)))) // saved, those are changes too
+		if len(all) == 0 {
 			c.err = "No tracked changes to commit."
 			return
 		}
 		message := ""
-		if untracked > 0 {
-			message = strconv.Itoa(untracked) + " untracked " + pluralWord(untracked, "file stays out.", "files stay out.")
+		if len(unsaved) > 0 {
+			message = sentenceList(fileNames(unsaved), 3) + pluralWord(len(unsaved), " has", " have") + " unsaved changes. "
 		}
-		flatte.Alert(fx, "commit.allTracked", flatte.AlertDialog{
-			Title:   "Nothing is staged. Commit all " + strconv.Itoa(len(paths)) + " changed " + pluralWord(len(paths), "file?", "files?"),
-			Message: message, Buttons: []string{"Commit All", "Cancel"},
-		}, func(s *State, button int, err error) {
-			if err == nil && button == 0 {
-				s.commitTracked(paths, msg, push, fx)
+		if untracked > 0 {
+			message += strconv.Itoa(untracked) + " untracked " + pluralWord(untracked, "file stays out.", "files stay out.")
+		}
+		alert := flatte.AlertDialog{
+			Title:   "Nothing is staged. Commit all " + strconv.Itoa(len(all)) + " changed " + pluralWord(len(all), "file?", "files?"),
+			Message: strings.TrimSpace(message), Buttons: []string{"Commit All", "Cancel"},
+		}
+		if len(unsaved) > 0 {
+			alert.Buttons = []string{saveAndCommit, commitUnsaved, "Cancel"}
+			if len(paths) == 0 { // the edits are all there is
+				alert.Buttons = []string{saveAndCommit, "Cancel"}
 			}
-		})
+		}
+		s.askCommit("commit.allTracked", alert, unsaved, func(s *State, saved bool) {
+			if saved {
+				s.commitTracked(all, true, msg, push, fx)
+				return
+			}
+			s.commitTracked(paths, false, msg, push, fx)
+		}, fx)
 		return
 	}
-	s.commitTracked(nil, msg, push, fx)
+	if unsaved, _ := s.unsavedInCommit(true); len(unsaved) > 0 {
+		s.askCommit("commit.unsaved", flatte.AlertDialog{
+			Title:   unsavedTitle(unsaved, "committing"),
+			Message: "The commit has what is staged, without these changes.",
+			Buttons: []string{saveAndCommit, commitUnsaved, "Cancel"},
+		}, unsaved, func(s *State, _ bool) { s.commitTracked(nil, false, msg, push, fx) }, fx)
+		return
+	}
+	s.commitTracked(nil, false, msg, push, fx)
+}
+
+// The buttons of a commit's question about files with unsaved edits.
+const (
+	saveAndCommit = "Save and Commit"
+	commitUnsaved = "Commit Without Saving"
+)
+
+// askCommit asks before a commit; commit hears whether the files were saved
+// for it.
+func (s *State) askCommit(name string, alert flatte.AlertDialog, unsaved []*openFile, commit func(s *State, saved bool), fx flatte.Effects[State]) {
+	top := s.commit.work.Top
+	flatte.Alert(fx, name, alert, func(s *State, button int, err error) {
+		if err != nil || button < 0 || s.commit.work.Top != top || s.commit.busy != "" {
+			return
+		}
+		switch alert.Buttons[button] {
+		case "Cancel":
+		case saveAndCommit:
+			s.commit.busy = "Saving…"
+			s.commit.saving = &commitSaves{top: top, files: unsaved, run: func(s *State) { commit(s, true) }}
+			for _, f := range unsaved {
+				s.saveFile(f, fx)
+			}
+			s.continueCommit()
+		default:
+			commit(s, false)
+		}
+	})
+}
+
+// continueCommit goes on with the commit that waits for saves, once they
+// landed; one that failed gives it up.
+func (s *State) continueCommit() {
+	c := &s.commit
+	w := c.saving
+	if w == nil || slices.ContainsFunc(w.files, func(f *openFile) bool { return f.saveOut() }) {
+		return
+	}
+	c.saving, c.busy = nil, ""
+	if c.work.Top != w.top {
+		return
+	}
+	for _, f := range w.files {
+		if f.saveErr != nil && f.doc.Dirty() {
+			c.err = "Not committed. Could not save " + baseName(f.path) + ": " + f.saveErr.Error()
+			return
+		}
+	}
+	w.run(s)
+}
+
+// unsavedInCommit is the open files with unsaved edits that a commit takes,
+// with their paths in the repository: those staged, or else every tracked
+// one, as saving makes it a change.
+func (s *State) unsavedInCommit(staged bool) (files []*openFile, rels []string) {
+	w := s.commit.work
+	areas := map[string][]vcs.Area{}
+	for _, e := range w.Entries {
+		areas[e.Path] = append(areas[e.Path], e.Area)
+	}
+	for _, f := range s.dirtyFiles() {
+		rel, ok := within(realPath(w.Top), realPath(onDisk(s.rootAbs(), f.path)))
+		if !ok {
+			continue
+		}
+		in := areas[rel]
+		if staged && !slices.Contains(in, vcs.Staged) {
+			continue
+		}
+		if slices.Contains(in, vcs.Untracked) || slices.Contains(in, vcs.Conflicted) || s.ignored[f.path] || !f.ver.Known() || f.ver.Gone {
+			continue
+		}
+		files, rels = append(files, f), append(rels, rel)
+	}
+	return files, rels
+}
+
+// fileNames are the names of files, without their folders.
+func fileNames(files []*openFile) []string {
+	names := make([]string, len(files))
+	for i, f := range files {
+		names[i] = baseName(f.path)
+	}
+	return names
 }
 
 // commitAllPaths returns each changed tracked path once and the number of
@@ -471,8 +587,9 @@ func commitAllPaths(entries []vcs.Entry) ([]string, int) {
 }
 
 // commitTracked stages the requested tracked paths (when present) and
-// commits the resulting index with the message the user confirmed.
-func (s *State) commitTracked(paths []string, msg string, push bool, fx flatte.Effects[State]) {
+// commits the resulting index with the message the user confirmed. saved:
+// some were saved just now, so which of them are changes is read again.
+func (s *State) commitTracked(paths []string, saved bool, msg string, push bool, fx flatte.Effects[State]) {
 	c := &s.commit
 	amend := c.amend.Checked
 	label := "Committing…"
@@ -481,6 +598,14 @@ func (s *State) commitTracked(paths []string, msg string, push bool, fx flatte.E
 	}
 	subject, _, _ := strings.Cut(msg, "\n")
 	s.commitRun(label, func(ctx context.Context, top string) error {
+		if saved {
+			work, err := vcs.Work(ctx, top)
+			if err != nil {
+				return err
+			}
+			changed, _ := commitAllPaths(work.Entries)
+			paths = slices.DeleteFunc(changed, func(p string) bool { return !slices.Contains(paths, p) })
+		}
 		if len(paths) > 0 {
 			if err := vcs.Stage(ctx, top, paths...); err != nil {
 				return err

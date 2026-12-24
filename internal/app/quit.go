@@ -182,10 +182,7 @@ func unsavedTitle(dirty []*openFile, before string) string {
 	if len(dirty) == 1 {
 		return fmt.Sprintf("Save changes to %s before %s?", baseName(dirty[0].path), before)
 	}
-	names := make([]string, 0, len(dirty))
-	for _, f := range dirty {
-		names = append(names, baseName(f.path))
-	}
+	names := fileNames(dirty)
 	if len(names) > 4 {
 		names = append(names[:3], fmt.Sprintf("and %d more", len(names)-3))
 	}

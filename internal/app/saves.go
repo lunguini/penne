@@ -199,6 +199,7 @@ func (s *State) continueSaves(fx flatte.Effects[State]) {
 		}
 	}
 	s.closeSavedTabs(fx)
+	s.continueCommit()
 	s.continueAfterSave(fx)
 	s.continueBranchAfterSave(fx)
 }
