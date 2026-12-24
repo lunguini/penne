@@ -895,18 +895,14 @@ func (s *State) rememberPlace(p place) {
 	s.navigationForward = nil
 }
 
-// shiftNavigation keeps the history's places in f on their lines as e
-// changes it (a place on a replaced line goes to the edit's start), and
-// those in diffs whose working side it is.
-func (s *State) shiftNavigation(path string, e editor.Edit) {
+// shiftNavigation keeps the history's places in f on their lines as its
+// text changes, and those in diffs whose working side it is.
+func (s *State) shiftNavigation(f *openFile, c editor.TextChange) {
 	for _, places := range [][]place{s.navigationBack, s.navigationForward} {
 		for i := range places {
-			if p := &places[i]; p.line > 0 && (p.path == path || diffFollows(p.path, path)) {
-				line, ok := e.Moved(p.line - 1)
-				if !ok {
-					line = e.From
-				}
-				p.line = line + 1
+			if p := &places[i]; p.line > 0 && (p.path == f.path || diffFollows(p.path, f.path)) {
+				at, _ := c.Hunks.At(p.line - 1)
+				p.line = min(at, f.doc.Lines()-1) + 1
 			}
 		}
 	}

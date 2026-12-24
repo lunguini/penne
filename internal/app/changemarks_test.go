@@ -129,9 +129,7 @@ func TestChangesFollowRandomEdits(t *testing.T) {
 				continue
 			}
 			next := text.WithLines(now)
-			if e, ok := editor.EditBetween(text, next); ok {
-				m.edit(e, next)
-			}
+			m.edit(editor.HunksBetween(text, next), next)
 			text = next
 			// Applied to HEAD's lines, the changes give the text.
 			var got []string

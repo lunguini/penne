@@ -490,6 +490,7 @@ func (s *State) applyKept(f *openFile) {
 }
 
 func (s *State) appliedKept(f *openFile, kept keptText) {
+	f.doc.TakeChange() // what was kept with it has these lines
 	delete(s.restore.unsaved, f.path)
 	// Edited over another version than is there now: the check of the disk
 	// finds the two differ, and asks.

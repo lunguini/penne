@@ -46,12 +46,12 @@ func TestDiagnosticsSetUsesByteColumnsAndMovesWithEdits(t *testing.T) {
 	}
 
 	// Line 1 became three lines: what follows moves down two.
-	d.edit(editor.Edit{From: 1, To: 1, Lines: 3})
+	d.edit(editor.Hunks{{A0: 1, A1: 2, B0: 1, B1: 4}})
 	if d.items[1].line != 4 || d.items[2].line != 5 {
 		t.Fatalf("after inserting lines: %+v", d.items)
 	}
 	// Lines 0..4 joined into one: the problem on line 4 goes, line 0's stays.
-	d.edit(editor.Edit{From: 0, To: 4, Lines: 1})
+	d.edit(editor.Hunks{{A0: 0, A1: 5, B0: 0, B1: 1}})
 	if len(d.items) != 2 || d.items[0].line != 0 || d.items[1].line != 1 {
 		t.Fatalf("after joining lines: %+v", d.items)
 	}
@@ -74,7 +74,7 @@ func TestSemanticTokensCoverageFollowsEdits(t *testing.T) {
 		t.Fatal("all of it is answered")
 	}
 	// Line 2 became two lines: it is wanted again, line 3's token moves.
-	tok.edit(editor.Edit{From: 2, To: 2, Lines: 2})
+	tok.edit(editor.Hunks{{A0: 2, A1: 3, B0: 2, B1: 4}})
 	if r, ok := tok.uncovered(0, 6); !ok || r != [2]int{2, 4} {
 		t.Fatalf("after the edit uncovered = %v, %v", r, ok)
 	}

@@ -134,7 +134,7 @@ func (s *State) prepareRenamePreview(edit lsp.WorkspaceEdit, origin *openFile, v
 				if err != nil {
 					return nil, err
 				}
-				reads[i].text = buffer.NewFile(file.Lines, file.CRLF, file.FinalNewline, file.AlternateEndings)
+				reads[i].text = textOf(file)
 				reads[i].file.disk, reads[i].diskVersion, reads[i].diskTarget = true, file.Version, file.Target
 			}
 			reads[i].file.occurrences = renameOccurrences(reads[i].text, input.edit.Edits)

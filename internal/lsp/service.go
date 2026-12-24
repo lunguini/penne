@@ -129,8 +129,10 @@ type Service struct {
 	reopenSeq uint64
 	synced    map[string]int32 // the version the server has, by URI
 	client    *client
-	changed   chan struct{} // closed and replaced whenever synced or client changes
-	wake      chan struct{} // a snapshot changed: the loop looks again
+	watches   *Watches       // the files the running server wants to hear of (watch.go)
+	changes   [][]FileChange // those that changed, not sent yet
+	changed   chan struct{}  // closed and replaced whenever synced or client changes
+	wake      chan struct{}  // a snapshot changed: the loop looks again
 	done      chan struct{}
 	stopped   bool // Run returned
 }
@@ -249,6 +251,7 @@ func (s *Service) session(ctx context.Context, proc Process, emit func(Event)) (
 	c := newClient(jsonrpc2.NewStream(proc), s.root, s.settings, func(d Diagnostics) { emit(Event{Kind: EventDiagnostics, Diagnostics: d}) })
 	c.onApplyEdit = applyEditHandler(emit)
 	c.onInlayRefresh = func() { emit(Event{Kind: EventInlayHintsRefresh}) }
+	s.startWatches(c)
 	// stop ends the session's connection and process, however it ended.
 	stop := func() {
 		c.close()
@@ -357,6 +360,15 @@ func (s *Service) flush(ctx context.Context, proc Process, c *client, opened map
 		close(killed)
 	})
 	asks, err := s.flushDocuments(flushCtx, c, opened)
+	if err == nil {
+		var told bool
+		if told, err = s.flushFiles(flushCtx, c); told { // what it says of the open ones may differ now
+			asks = asks[:0]
+			for uri, d := range opened {
+				asks = append(asks, pullAsk{uri: uri, version: d.version})
+			}
+		}
+	}
 	if !stopKill() {
 		<-killed // don't return while the deadline kill can still race with teardown
 	}
@@ -508,7 +520,7 @@ func (s *Service) markSynced(uri string, version int32) {
 func (s *Service) clearClient(c *client) {
 	s.mu.Lock()
 	if s.client == c {
-		s.client = nil
+		s.client, s.watches, s.changes = nil, nil, nil
 		clear(s.synced)
 		s.signalLocked()
 	}

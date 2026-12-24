@@ -94,16 +94,11 @@ func Menus(s *State) []flatte.Menu {
 	edit := func(id string) flatte.MenuItem {
 		it := item(id)
 		it.Disabled = !s.canEditMenu(id)
-		if s.leavesKey(id, flatte.KeyEvent{}) || s.whyNot(id) != "" {
-			it.Keys = nil // a menu bar takes an item's chord even when it is off: here it is another's, or says why
-		}
 		return it
 	}
 	result := func(id string) flatte.MenuItem {
 		it := item(id)
-		if it.Disabled = !s.canStepResults(); it.Disabled {
-			it.Keys = nil
-		}
+		it.Disabled = !s.canStepResults()
 		return it
 	}
 	files := item(mToggleFiles)
@@ -141,11 +136,6 @@ func Menus(s *State) []flatte.Menu {
 	prevChange := item(mPrevChange)
 	noChanges := s.shownDiff() == nil && !f.ready()
 	nextChange.Disabled, prevChange.Disabled = noChanges, noChanges
-	for _, it := range []*flatte.MenuItem{&nextChange, &prevChange} {
-		if s.whyNot(it.ID) != "" {
-			it.Keys = nil
-		}
-	}
 	peekChange, revertChange := item(mPeekChange), item(mRevertChange)
 	peekChange.Disabled, revertChange.Disabled = !f.ready(), !f.ready()
 	nextUnreviewed, acceptNext := item(mNextUnreviewed), item(mAcceptNext)
@@ -267,8 +257,9 @@ func Menus(s *State) []flatte.Menu {
 		menus = append(menus, flatte.Menu{Title: menu.title, Items: items[menu.prefix]})
 	}
 	menus = s.menusHere(menus)
-	if s.activeOverlay() != overlayNone { // what it keeps back shows so
-		for i := range menus {
+	for i := range menus {
+		s.freeChords(menus[i].Items)
+		if s.activeOverlay() != overlayNone { // what it keeps back shows so
 			for j := range menus[i].Items {
 				s.dimBehindOverlay(&menus[i].Items[j])
 			}
@@ -276,6 +267,25 @@ func Menus(s *State) []flatte.Menu {
 	}
 	return menus
 }
+
+// freeChords takes the chords off the items that are off, and those under
+// them, when the chord means something else here (leavesKey) or the command
+// says why it can do nothing: a menu bar swallows an item's chord even then.
+// An item that is off and has nothing to say keeps showing its chord.
+func (s *State) freeChords(items []flatte.MenuItem) {
+	for i := range items {
+		it := &items[i]
+		s.freeChords(it.Items)
+		leaves := func(k flatte.KeyEvent) bool { return s.leavesKey(it.ID, k) }
+		if it.Disabled && (slices.ContainsFunc(it.Keys, leaves) || s.whyNot(it.ID) != "" || slices.Contains(saysWhenOff, it.ID)) {
+			it.Keys = nil
+		}
+	}
+}
+
+// saysWhenOff are the commands that say, wherever the keyboard is, that they
+// have nothing to go to. Those whyNot speaks for are not here.
+var saysWhenOff = []string{mNextWaiting, mNextComment, mPrevComment, mShowBookmarks, mFileSymbols}
 
 // dimBehindOverlay disables it, or the items under it, while the open
 // overlay keeps its command back; Close Tab closes the overlay.
