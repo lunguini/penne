@@ -141,7 +141,7 @@ func TestRecentLocationsStepThroughTheHistory(t *testing.T) {
 		t.Fatalf("the third location went to %q %+v", s.currentFile().path, s.currentFile().doc.Cursor())
 	}
 	declPlace.view, otherPlace.view = s.activePane().viewID, s.activePane().viewID
-	if len(s.navigationBack) != 0 || !slices.Equal(s.navigationForward, []place{otherPlace, declPlace}) {
+	if len(s.navigationBack) != 0 || !slices.EqualFunc(s.navigationForward, []place{otherPlace, declPlace}, place.same) {
 		t.Fatalf("history after two steps back: back %v forward %v", s.navigationBack, s.navigationForward)
 	}
 	d.Send(flatte.MenuEvent{ID: mGoForward})
@@ -265,7 +265,7 @@ func TestFindInFilesJumpGoesBackAndForward(t *testing.T) {
 	if s.focused() != PaneEditor || s.currentFile().path != "b.go" || s.currentFile().doc.Cursor().Line != hit.Line {
 		t.Fatalf("the hit: focus %v, %q at %+v", s.focused(), s.currentFile().path, s.currentFile().doc.Cursor())
 	}
-	if want := []place{{path: "a.go", line: 12, col: 3, view: s.panes[0].viewID}}; !slices.Equal(s.navigationBack, want) {
+	if want := []place{{path: "a.go", line: 12, col: 3, view: s.panes[0].viewID}}; !slices.EqualFunc(s.navigationBack, want, place.same) {
 		t.Fatalf("history after the jump: %v, want %v", s.navigationBack, want)
 	}
 	d.Send(altCmdLeft)
@@ -300,7 +300,7 @@ func TestNavigationsAreRecordedAndTypingIsNot(t *testing.T) {
 	s.keepTab("a.go")
 	openAll(t, d, "b.go")
 	s.keepTab("b.go")
-	if want := []place{{path: "a.go", line: 1, col: 1, view: s.panes[0].viewID}}; !slices.Equal(s.navigationBack, want) {
+	if want := []place{{path: "a.go", line: 1, col: 1, view: s.panes[0].viewID}}; !slices.EqualFunc(s.navigationBack, want, place.same) {
 		t.Fatalf("after opening b.go from the tree: %v, want %v", s.navigationBack, want)
 	}
 	d.Send(flatte.MenuEvent{ID: mPrevTab})
@@ -404,11 +404,11 @@ func TestHistoryPlacesMoveWithEdits(t *testing.T) {
 		d.Send(key(flatte.KeyEnter))
 		d.Settle()
 	}
-	if want := []place{{path: "a.go", line: 1, col: 1, view: in}, {path: "a.go", line: 35, col: 1, view: in}}; !slices.Equal(s.navigationBack, want) {
+	if want := []place{{path: "a.go", line: 1, col: 1, view: in}, {path: "a.go", line: 35, col: 1, view: in}}; !slices.EqualFunc(s.navigationBack, want, place.same) {
 		t.Fatalf("history %v, want %v", s.navigationBack, want)
 	}
 	typeText(d, "\n\n\n")
-	if want := []place{{path: "a.go", line: 4, col: 1, view: in}, {path: "a.go", line: 38, col: 1, view: in}}; !slices.Equal(s.navigationBack, want) {
+	if want := []place{{path: "a.go", line: 4, col: 1, view: in}, {path: "a.go", line: 38, col: 1, view: in}}; !slices.EqualFunc(s.navigationBack, want, place.same) {
 		t.Fatalf("after three lines above: history %v, want %v", s.navigationBack, want)
 	}
 	d.Send(cmdKey('['))

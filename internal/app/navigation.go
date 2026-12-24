@@ -29,12 +29,15 @@ import (
 
 const (
 	idNavigationAnchor = "navigation.anchor"
+	idGoBack           = "navigation.back"
+	idGoForward        = "navigation.forward"
 	idNavigationPanel  = "navigation.panel"
 	idNavigationList   = "navigation.list"
 	idNavigationRow    = "navigation.row:"
 	navigationRows     = 9
 	navigationLimit    = 2000
 	navigationHistory  = 100 // the places Go Back keeps
+	maxLastEdits       = 30  // the edits Last Edit Location steps back through
 	navigationFar      = 10  // lines a caret moves within a file for a navigation
 	navigationNear     = 3   // lines within which two places in a row are one
 )
@@ -768,7 +771,11 @@ func (s *State) shownPlace() place {
 		return place{}
 	}
 	cur := s.currentFile().doc.Cursor()
-	return place{path: f.path, line: cur.Line + 1, col: cur.Col + 1}
+	p := place{path: f.path, line: cur.Line + 1, col: cur.Col + 1}
+	if pane := s.activePane(); pane.posOf == f.path {
+		p.scroll = scrolledAt(pane.viewPos, p.line)
+	}
+	return p
 }
 
 // loadingPlace is where what is shown will be once it has loaded (no path:
@@ -855,11 +862,12 @@ func (s *State) settlePlace() {
 	}
 	next := navigationWatch{at: p, seen: p, version: s.placeVersion(p.path)}
 	switch inDiff := isPage(p.path); {
-	case w.at.path == "" || w.at == p && w.seen == p:
+	case w.at.path == "" || w.at.same(p) && w.seen.same(p):
 	case w.at.path != p.path:
 		s.rememberPlace(w.seen)
 	case w.version != next.version:
-	case w.asked && w.seen != p, (w.jump || w.away && !inDiff) && w.seen.far(p):
+		s.noteEdit(p)
+	case w.asked && !w.seen.same(p), (w.jump || w.away && !inDiff) && w.seen.far(p):
 		s.rememberPlace(w.seen)
 	case inDiff && w.pressed && w.at.far(p):
 		s.rememberPlace(w.at)
@@ -917,6 +925,83 @@ func (s *State) rememberPlace(p place) {
 	s.navigationForward = nil
 }
 
+// keptPlaces are the lists of places Penne can go to again.
+func (s *State) keptPlaces() [][]place {
+	return [][]place{s.navigationBack, s.navigationForward, s.lastEdits}
+}
+
+// noteEdit remembers p as where text was last changed by hand: a file read
+// again from the disk is not dirty after it.
+func (s *State) noteEdit(p place) {
+	if f := s.files[p.path]; !f.ready() || !f.doc.Dirty() {
+		return
+	}
+	if n := len(s.lastEdits); n > 0 && s.lastEdits[n-1].path == p.path && !s.lastEdits[n-1].far(p) {
+		s.lastEdits = s.lastEdits[:n-1] // still at it
+	}
+	s.lastEdits = append(s.lastEdits, p)
+	if len(s.lastEdits) > maxLastEdits {
+		s.lastEdits = slices.Delete(s.lastEdits, 0, len(s.lastEdits)-maxLastEdits)
+	}
+	s.lastEditAt = len(s.lastEdits) - 1
+}
+
+// goToLastEdit goes to where text was last changed or, from there, to the
+// edit before it.
+func (s *State) goToLastEdit(fx flatte.Effects[State]) {
+	s.settlePlace() // what was just typed counts
+	here := s.caretPlace()
+	at := len(s.lastEdits) - 1
+	if i := s.lastEditAt; i >= 0 && i <= at && s.lastEdits[i].path == here.path && s.lastEdits[i].lines(here) <= navigationNear {
+		at = i - 1
+	}
+	for ; at >= 0; at-- {
+		if s.placeGone(s.lastEdits[at]) == "" {
+			break
+		}
+	}
+	if at < 0 {
+		s.notice = "No earlier edit"
+		return
+	}
+	s.lastEditAt = at
+	p := s.lastEdits[at]
+	s.goToPlacesPane(p)
+	s.openAt(p, fx)
+}
+
+// historyButtons are Go Back and Go Forward at the tab strip's end, off when
+// there is nowhere to go; each says where it leads.
+func (s *State) historyButtons() []layout.Node {
+	button := func(id, cmd string, icon layout.IconName, label string, to *place) layout.Node {
+		if to != nil {
+			label += " to " + s.placeTitle(*to)
+		}
+		return kit.Action{ID: id, Icon: icon, Tooltip: s.tip(label, cmd), Disabled: !s.canEditMenu(cmd)}.Layout()
+	}
+	var back, forward *place
+	if n := len(s.navigationBack); s.onNoPlace() {
+		back = &s.navigationWatch.seen
+	} else if n > 0 {
+		back = &s.navigationBack[n-1]
+	}
+	if len(s.navigationForward) > 0 {
+		forward = &s.navigationForward[0]
+	}
+	return []layout.Node{
+		button(idGoBack, mGoBack, layout.IconArrowLeft, "Back", back),
+		button(idGoForward, mGoForward, layout.IconArrowRight, "Forward", forward),
+	}
+}
+
+// placeTitle is p in a tooltip: a file and its line, or a page's tab.
+func (s *State) placeTitle(p place) string {
+	if isPage(p.path) {
+		return s.tabNameAt(p.path, nil)
+	}
+	return baseName(p.path) + ":" + strconv.Itoa(p.line)
+}
+
 // shiftNavigation keeps the history's places in f on their lines as its
 // text changes, and those in diffs whose working side it is.
 func (s *State) shiftNavigation(f *openFile, c editor.TextChange) {
@@ -926,7 +1011,7 @@ func (s *State) shiftNavigation(f *openFile, c editor.TextChange) {
 // tellPlaces tells of the files Go Back and Go Forward return to, a diff's
 // by its working side.
 func (s *State) tellPlaces(tell func(path string)) {
-	for _, places := range [][]place{s.navigationBack, s.navigationForward} {
+	for _, places := range s.keptPlaces() {
 		for _, p := range places {
 			path := p.path
 			if key, ok := diffOf(path); ok {
@@ -942,7 +1027,7 @@ func (s *State) tellPlaces(tell func(path string)) {
 // movePlaces is shiftNavigation for the file at path, of so many lines now,
 // open or not.
 func (s *State) movePlaces(path string, hs editor.Hunks, lines int) {
-	for _, places := range [][]place{s.navigationBack, s.navigationForward} {
+	for _, places := range s.keptPlaces() {
 		for i := range places {
 			if p := &places[i]; p.line > 0 && (p.path == path || diffFollows(p.path, path)) {
 				at, _ := hs.At(p.line - 1)
@@ -977,8 +1062,14 @@ func (s *State) navigateBack(fx flatte.Effects[State]) {
 // canGoBack reports whether Go Back has a place to go to: one in the
 // history, or the one left for a page that is no place.
 func (s *State) canGoBack() bool {
+	return len(s.navigationBack) > 0 || s.onNoPlace()
+}
+
+// onNoPlace reports a page shown that is no place: the last place, not yet
+// in the history, is a step back.
+func (s *State) onNoPlace() bool {
 	at := s.navigationWatch.at.path
-	return len(s.navigationBack) > 0 || at != "" && at != s.currentFile().path
+	return at != "" && at != s.currentFile().path
 }
 
 func (s *State) navigateForward(fx flatte.Effects[State]) {
@@ -1046,7 +1137,7 @@ func (s *State) goToPlacesPane(p place) {
 // forgetPane drops a closed pane from the history: its ID may be another's
 // next.
 func (s *State) forgetPane(view int) {
-	for _, places := range [][]place{s.navigationBack, s.navigationForward} {
+	for _, places := range s.keptPlaces() {
 		for i := range places {
 			if places[i].view == view {
 				places[i].view = 0

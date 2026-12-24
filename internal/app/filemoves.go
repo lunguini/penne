@@ -112,7 +112,7 @@ func pathFollowers() []pathFollower {
 			}
 		}},
 		{name: "Go Back", window: func(s *State, m *windowMove) {
-			for _, places := range [][]place{s.navigationBack, s.navigationForward} {
+			for _, places := range s.keptPlaces() {
 				for i := range places {
 					places[i].path = m.tab(places[i].path)
 				}

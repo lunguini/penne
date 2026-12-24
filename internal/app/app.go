@@ -189,6 +189,8 @@ type State struct {
 	navigationBack    []place
 	navigationForward []place
 	navigationWatch   navigationWatch // where the caret last settled, for the history
+	lastEdits         []place         // where text was last changed, the latest last (Last Edit Location)
+	lastEditAt        int             // which of lastEdits was last gone to
 	prompt            prompt
 	renamePreview     *renamePreviewState
 	docInfo           docInfo
@@ -621,6 +623,10 @@ func Handle(s *State, ev flatte.Event, fx flatte.Effects[State]) {
 		s.taps = modifierTaps{}
 		s.hideDiagnosticOnKey()
 		s.releaseTabs("")
+		if vertical := e.Key == flatte.KeyUp || e.Key == flatte.KeyDown; vertical && e.Mod == flatte.ModSuper ||
+			(e.Key == flatte.KeyHome || e.Key == flatte.KeyEnd) && e.Mod == flatte.ModCtrl {
+			s.navigationWatch.jump = true // the text's start or end: Go Back returns, when far
+		}
 		s.key(e, fx)
 	case flatte.QuitRequest:
 		s.requestQuit(fx)

@@ -343,6 +343,7 @@ func (s *State) switchTo(t switchTarget, fx flatte.Effects[State]) {
 	s.folders = nil
 	s.recent, s.jumps = nil, nil
 	s.navigationBack, s.navigationForward, s.navigationWatch = nil, nil, navigationWatch{}
+	s.lastEdits, s.lastEditAt = nil, 0
 	s.bookmarks = nil
 	s.projectSymbols = projectSymbolIndex{generation: s.projectSymbols.generation + 1}
 	quickGeneration := s.quick.generation + 1

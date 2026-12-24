@@ -85,6 +85,7 @@ const (
 	mOptimizeImports      = "edit.optimizeImports"
 	mFindUsages           = "edit.findUsages"
 	mGoBack               = "edit.goBack"
+	mLastEdit             = "edit.lastEdit"
 	mGoForward            = "edit.goForward"
 	mNextMatch            = "edit.addNext"
 	mSuggest              = "edit.suggest"
@@ -323,6 +324,7 @@ var commands = []command{
 	// Back and Forward as in Xcode, Safari and IntelliJ on the Mac.
 	{id: mGoBack, label: "Go Back", keys: []string{"cmd+[", "cmd+alt+left", "ctrl+-"}},
 	{id: mGoForward, label: "Go Forward", keys: []string{"cmd+]", "cmd+alt+right", "alt+]"}},
+	{id: mLastEdit, label: "Last Edit Location", keys: []string{"cmd+shift+backspace", "ctrl+alt+backspace"}},
 	{id: mNextMatch, label: "Add Next Occurrence", keys: []string{"alt+j"}},
 	{id: mSuggest, label: "Trigger Suggestion", keys: []string{"ctrl+space"}, scope: inEditor},
 	{id: mQuickFix, label: "Show Quick Fixes", keys: []string{"alt+enter"}, scope: inEditor},
