@@ -213,10 +213,7 @@ func (s *State) runStepsOf(name string, steps []changeStep, large bool, fx flatt
 		done(s, nil)
 		return
 	}
-	write := changeWrite{name: name, root: s.root, save: s.deps.savePath, place: s.deps.placePrepared, store: s.localStore(), limit: s.deps.undoLimit}
-	if large {
-		write.limit = 0
-	}
+	write := changeWrite{name: name, root: s.root, save: s.deps.savePath, place: s.deps.placePrepared, store: s.localStore(), limit: s.deps.undoLimit, large: large}
 	for _, st := range steps {
 		if st.disk == nil {
 			write.unsaved = append(write.unsaved, st.name)
@@ -461,7 +458,8 @@ type changeWrite struct {
 	save       savePathFunc
 	place      func(*workspace.Pending) (workspace.Saved, error)
 	store      *localhist.Store // nil: no state is kept
-	limit      int              // the most text of it the journal and Undo keep; 0: the user agreed to do without
+	limit      int              // the most text the journal and Undo keep (0: any)
+	large      bool             // the user agreed to more than that, which they do without
 	unsaved    []string         // the files that change in their editors alone
 	back       bool             // the change is being taken out again: no version of the files
 }
@@ -484,7 +482,7 @@ func (w changeWrite) together(edits []diskEdit) (changeWritten, error) {
 		for _, st := range staged {
 			size += st.before.Len()
 		}
-		if w.limit > 0 && size > w.limit && !w.back {
+		if w.limit > 0 && size > w.limit && !w.large && !w.back {
 			return errTooLarge{size: size, limit: w.limit}
 		}
 		if w.store == nil {
@@ -497,14 +495,14 @@ func (w changeWrite) together(edits []diskEdit) (changeWritten, error) {
 			}
 			_ = w.store.KeepAll(before, "Before "+w.name, true) // best effort, as for a save
 		}
-		if len(staged) < 2 {
+		if len(staged)+len(w.unsaved) < 2 {
 			return nil
 		}
 		j := changeJournal{Name: w.name, Unsaved: w.unsaved}
 		for _, st := range staged {
 			sum := workspace.VersionOf(st.text.FileString()).Sum
 			f := journalFile{Disk: st.disk, Was: hex.EncodeToString(st.file.Version.Sum[:]), Made: hex.EncodeToString(sum[:]), Prepared: st.tmp, InPlace: st.inPlace}
-			if w.limit > 0 {
+			if !w.large {
 				f.Before = st.before.FileString()
 			} else {
 				j.Large = true

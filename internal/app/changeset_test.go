@@ -362,7 +362,7 @@ func TestARefactoringCutShortIsTold(t *testing.T) {
 	after := func(name string) string { return strings.ReplaceAll(shopFiles[name], "Total", "Sum") }
 	j := changeJournal{Name: "Rename Total → Sum"}
 	for _, name := range shopUsing {
-		j.Files = append(j.Files, journalFile{Disk: filepath.Join(root, name), Before: shopFiles[name], Made: hexSum(after(name))})
+		j.Files = append(j.Files, journalFile{Disk: filepath.Join(root, name), Before: shopFiles[name], Was: hexSum(shopFiles[name]), Made: hexSum(after(name))})
 	}
 	dir := localhist.Dir(state, root)
 	if _, err := j.write(dir); err != nil {
@@ -669,7 +669,7 @@ func cutShortShop(t *testing.T, state string, unsaved ...string) (root, dir stri
 	j := changeJournal{Name: "Rename Total → Sum", Unsaved: unsaved}
 	for i, name := range shopUsing {
 		after := strings.ReplaceAll(shopFiles[name], "Total", "Sum")
-		j.Files = append(j.Files, journalFile{Disk: filepath.Join(root, name), Before: shopFiles[name], Made: hexSum(after)})
+		j.Files = append(j.Files, journalFile{Disk: filepath.Join(root, name), Before: shopFiles[name], Was: hexSum(shopFiles[name]), Made: hexSum(after)})
 		if i < 2 || len(unsaved) > 0 {
 			putFile(t, filepath.Join(root, name), after)
 		}
@@ -904,5 +904,74 @@ func TestRenamingAFileDuringAChange(t *testing.T) {
 	d.Settle()
 	if text := readFile(t, root, "c.txt"); !strings.Contains(text, "x") || f.doc.Dirty() || f.saveErr != nil {
 		t.Fatalf("c.txt %q, dirty %v, %v", text, f.doc.Dirty(), f.saveErr)
+	}
+}
+
+// A change too large to take back that is cut short is told, and offers
+// only what can be done.
+func TestALargeChangeCutShortIsTold(t *testing.T) {
+	t.Parallel()
+	state := withState(t)
+	root := restoreRoot(t, shopFiles)
+	j := changeJournal{Name: "Rename Total → Sum", Large: true}
+	for i, name := range shopUsing {
+		after := strings.ReplaceAll(shopFiles[name], "Total", "Sum")
+		j.Files = append(j.Files, journalFile{Disk: filepath.Join(root, name), Was: hexSum(shopFiles[name]), Made: hexSum(after)})
+		if i < 2 {
+			putFile(t, filepath.Join(root, name), after)
+		}
+	}
+	dir := localhist.Dir(state, root)
+	if _, err := j.write(dir); err != nil {
+		t.Fatal(err)
+	}
+	d := launch(t, root, stateAt(state))
+	q := answerUndo(t, d, 0)
+	if !strings.Contains(q.Message, "main.go and twice.go do not. It was too large to take back.") || len(q.Buttons) != 1 {
+		t.Fatalf("told %+v", q)
+	}
+	shopHas(t, root, "Sum", "Total", shopUsing[2], shopUsing[3])
+	if left, _ := filepath.Glob(filepath.Join(dir, journalPattern)); len(left) != 0 {
+		t.Fatalf("the journal stayed: %v", left)
+	}
+}
+
+// The journal of a change being written, by this Penne or another, is not
+// one cut short.
+func TestAJournalBeingWrittenIsNotCutShort(t *testing.T) {
+	t.Parallel()
+	state := withState(t)
+	_, dir := cutShortShop(t, state)
+	journals, _ := filepath.Glob(filepath.Join(dir, journalPattern))
+	locked, end := make(chan struct{}), make(chan struct{})
+	go func() {
+		_ = lockChanges(dir, func() error {
+			close(locked)
+			<-end
+			return os.Remove(journals[0]) // it landed
+		})
+	}()
+	<-locked
+	found := make(chan int, 1)
+	go func() { found <- len(readCutShort(dir)) }()
+	close(end)
+	if n := <-found; n != 0 {
+		t.Fatalf("%d told", n)
+	}
+}
+
+// One file on disk and one with unsaved edits are two: cut short between
+// them is noted too.
+func TestAChangeInOneSavedAndOneUnsavedFileIsNoted(t *testing.T) {
+	t.Parallel()
+	state := withState(t)
+	root := restoreRoot(t, map[string]string{"a.txt": "old\n"})
+	store := localhist.Open(localhist.Dir(state, root), localhist.DefaultLimits, nil)
+	w := changeWrite{name: "Rename", root: root, save: workspace.SavePath, place: (*workspace.Pending).Place, store: store, unsaved: []string{"b.txt"}}
+	if _, err := w.together([]diskEdit{{disk: filepath.Join(root, "a.txt"), change: func(text buffer.Text) (buffer.Text, error) { return text.WithLines([]string{"new"}), nil }}}); err != nil {
+		t.Fatal(err)
+	}
+	if cut := readCutShort(store.Folder()); len(cut) != 1 || cut[0].message() != "Penne stopped while making it: a.txt has it. b.txt had unsaved edits and may not have it." {
+		t.Fatalf("told %+v", cut)
 	}
 }
