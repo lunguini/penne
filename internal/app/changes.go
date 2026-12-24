@@ -91,7 +91,8 @@ type changeList struct {
 	// page is narrowed to.
 	items, all []changeItem
 	mechanical []changeItem // the files the fold stands for
-	noted      []string     // the comments on the review, in its order (comments.go)
+	noted      []string     // the comments on the review, in its order (comments.go),
+	sent       int          // the first of them the ones its session has
 	list       flatui.List
 	touched    bool
 	scroll     glide
@@ -419,6 +420,14 @@ func (s *State) changesClick(target string, fx flatte.Effects[State]) bool {
 		}
 		return true
 	}
+	if row, done := strings.CutSuffix(target, commentDone); done {
+		if i, ok := rowOf(row, changeCommentPrefix); ok {
+			if s.focus.Select(int(PaneEditor)); i < cl.sent {
+				s.removeComment(cl.noted[i])
+			}
+			return true
+		}
+	}
 	if i, ok := listRowOf(target, changeCommentPrefix); ok {
 		if s.focus.Select(int(PaneEditor)); i >= 0 && i < len(cl.noted) {
 			cl.brief.at = ""
@@ -507,6 +516,9 @@ func (s *State) changesKey(k flatte.KeyEvent, fx flatte.Effects[State]) bool {
 		return true
 	case ok && it.fold && !it.more && (k.Key == flatte.KeyEnter || k.Mod == 0 && (k.Key == flatte.KeyRight && !cl.open || k.Key == flatte.KeyLeft && cl.open)):
 		cl.toggleMechanical()
+		return true
+	case ok && slices.Contains(cl.noted[:cl.sent], it.comment) && k.Mod == 0 && (k.Key == flatte.KeyDelete || k.Key == flatte.KeyBackspace):
+		s.removeComment(it.comment)
 		return true
 	case ok && it.comment != "" && k.Key == flatte.KeyEnter:
 		s.showComment(it.comment, true, fx)

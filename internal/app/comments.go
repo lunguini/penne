@@ -31,6 +31,8 @@ import (
 
 const (
 	changeCommentPrefix = "changes.comment:" // a comment's row on the page
+	commentDone         = ".done"            // and the button of one that was sent
+	idRemarkDone        = "diff.done:"       // the same in the diff, by its place among diffView.remarks
 	idChangesSend       = "changes.send"
 
 	maxCode     = 40  // how many commented lines are kept as text
@@ -48,6 +50,7 @@ type remark struct {
 	at    anchor.Span
 	state string // commentState
 	text  string
+	open  bool // sent to a session, and the user has not said it is done
 }
 
 // chosenLines are lines of one side of a review diff picked by their
@@ -171,6 +174,8 @@ func commentState(c *restore.Comment) string {
 		return "draft"
 	case c.Draft != "":
 		return "edit not saved"
+	case c.Sent && c.Fate != anchor.Untold:
+		return [...]string{anchor.Same: "sent", anchor.Beside: "changed beside it since sent", anchor.Altered: "changed since sent", anchor.Removed: "text gone since sent"}[c.Fate]
 	case c.Path == "" || c.Now.State == anchor.Here:
 		if c.Sent {
 			return "sent"
@@ -186,6 +191,25 @@ func commentState(c *restore.Comment) string {
 		return "sent, text gone"
 	}
 	return "text gone"
+}
+
+// answered reports a comment that is with the session it is about, to be seen
+// what became of it and then done with.
+func answered(c *restore.Comment) bool { return c.Sent && !restore.IsBranchReview(c.Session) }
+
+// commentAnswer is what became of the place of a sent comment, for its row on
+// the page: of the place only, as whether that answers it is the user's to
+// say. busy: the session works still.
+func commentAnswer(c *restore.Comment, busy bool) string {
+	switch {
+	case c.Draft != "" || c.Path != "" && c.Fate == anchor.Untold:
+		return commentState(c)
+	case c.Path == "":
+		return ""
+	case c.Fate == anchor.Same && busy:
+		return "nothing changed yet"
+	}
+	return [...]string{anchor.Same: "nothing changed here", anchor.Beside: "changed beside it", anchor.Altered: "changed", anchor.Removed: "gone"}[c.Fate]
 }
 
 // commentPlace names where a comment is, its file called name.
@@ -223,20 +247,63 @@ func (dv *diffView) side(old bool) *anchor.Text {
 	return dv.texts[i]
 }
 
+// trace is n lines at line of a side of dv, to tell later what became of
+// them: of old lines, what stands in their stead.
+func (dv *diffView) trace(old bool, line, n int) anchor.Trace {
+	if !old {
+		return dv.side(false).Trace(line, n)
+	}
+	for _, h := range dv.hunks() {
+		if from, to := dv.ops[h.from], dv.ops[h.to-1]; from.A0 < line+n && line < to.A1 {
+			return dv.side(false).Trace(from.B0, to.B1-from.B0)
+		}
+	}
+	return anchor.Trace{}
+}
+
+// placeComment finds c in side, the text its lines are of, and tells from
+// work, the file as it is now, what became of its place since it was sent.
+func placeComment(c *restore.Comment, side, work *anchor.Text) {
+	c.Now, c.At = side.Find(c.At)
+	c.Fate = anchor.Untold
+	if !answered(c) || c.SentGone {
+		return
+	}
+	fate, at := work.Fate(c.Then)
+	switch {
+	case c.Old:
+	case fate == anchor.Removed && c.Now.State == anchor.Here: // it moved
+		fate = anchor.Altered
+	case fate == anchor.Altered && c.Now.State == anchor.Gone:
+		c.Now = at
+	case fate == anchor.Untold && c.Now.State == anchor.Here:
+		fate = anchor.Same
+	case fate == anchor.Untold && c.Now.State == anchor.Changed:
+		fate = anchor.Altered
+	}
+	c.Fate = fate
+}
+
 // placeComments finds the comments on dv's file in it.
 func (s *State) placeComments(dv *diffView) {
 	if !dv.reviewing() || !dv.computed {
 		return
 	}
-	had := len(dv.remarks) > 0
+	had, shown := len(dv.remarks) > 0, s.onShow(dv)
 	dv.remarks = nil
 	for i := range s.agents.comments {
 		c := &s.agents.comments[i]
 		if c.Session != dv.review || c.Path != dv.path {
 			continue
 		}
-		c.Now, c.At = dv.side(c.Old).Find(c.At)
-		dv.remarks = append(dv.remarks, remark{id: c.ID, old: c.Old, at: c.Now, state: commentState(c), text: commentText(c)})
+		if !shown { // it does not follow the file: what the page read of it stands
+			c = new(*c)
+		}
+		placeComment(c, dv.side(c.Old), dv.side(false))
+		if !c.Sent && c.Now.State != anchor.Gone {
+			c.Then = dv.trace(c.Old, c.Now.Line, c.Now.N)
+		}
+		dv.remarks = append(dv.remarks, remark{id: c.ID, old: c.Old, at: c.Now, state: commentState(c), text: commentText(c), open: answered(c)})
 	}
 	if had || len(dv.remarks) > 0 {
 		slices.SortStableFunc(dv.remarks, func(a, b remark) int { return cmp.Compare(a.at.Line, b.at.Line) })
@@ -286,19 +353,27 @@ func (s *State) commentsChanged(session string) {
 	s.listComments(session)
 }
 
+// onShow reports a pane showing dv, which then follows the file, and what is
+// typed.
+func (s *State) onShow(dv *diffView) bool {
+	return slices.ContainsFunc(s.visibleDiffSpecs(), func(view diffViewSpec) bool {
+		key, ok := diffOf(view.tab)
+		return ok && s.diffs[key] == dv
+	})
+}
+
 // placeListed finds session's comments on the file at path in its sides as
-// a list read them. A diff that shows the file knows better: it may have
-// unsaved edits.
+// a list read them. A diff on show knows better.
 func (s *State) placeListed(session, path string, texts [2]*anchor.Text) {
 	for _, dv := range s.diffs {
-		if dv.review == session && dv.path == path && dv.computed {
+		if dv.review == session && dv.path == path && dv.computed && s.onShow(dv) {
 			return
 		}
 	}
 	for i := range s.agents.comments {
 		c := &s.agents.comments[i]
-		if t := texts[sideIndex(c.Old)]; c.Session == session && c.Path == path && t != nil {
-			c.Now, c.At = t.Find(c.At)
+		if t := texts[sideIndex(c.Old)]; c.Session == session && c.Path == path && t != nil && texts[1] != nil {
+			placeComment(c, t, texts[1])
 		}
 	}
 }
@@ -382,9 +457,16 @@ func (s *State) listComments(session string) {
 		if len(comments) == 0 && len(cl.noted) == 0 {
 			continue
 		}
-		cl.noted = nil
-		for _, c := range comments {
-			cl.noted = append(cl.noted, c.ID)
+		cl.noted, cl.sent = nil, 0
+		for _, sent := range []bool{true, false} { // those the agent has go above the files
+			for i := range comments {
+				if answered(&comments[i]) == sent {
+					cl.noted = append(cl.noted, comments[i].ID)
+				}
+			}
+			if sent {
+				cl.sent = len(cl.noted)
+			}
 		}
 		s.arrange(cl)
 	}
@@ -413,11 +495,31 @@ func (s *State) commentRow(id string, cl *changeList, c *restore.Comment, select
 		name = rel
 	}
 	first, _, _ := strings.Cut(commentText(c), "\n")
+	if answered(c) {
+		return s.answerRow(id, c, commentPlace(c, name), first, selected, focused)
+	}
 	row := kit.ListRow{ID: id, Title: commentPlace(c, name), Detail: first, Selected: selected, Active: focused, Tooltip: commentText(c)}
 	if state := commentState(c); state != "" {
 		row.Trailing = []layout.Node{layout.Label{Text: state, Style: subtle}}
 	}
 	return row.Layout()
+}
+
+// answerRow is the row of a comment the agent has: what became of its place,
+// and the way to be done with it.
+func (s *State) answerRow(id string, c *restore.Comment, place, first string, selected, focused bool) layout.Node {
+	says := layout.Label{Text: commentAnswer(c, s.atWork(c.Session)), Style: subtle}
+	if c.Fate >= anchor.Beside {
+		says.Style = layout.TextStyle{Color: layout.ColorInfo}
+	}
+	row := kit.ListRow{ID: id, Title: place, Detail: first, Selected: selected, Active: focused, Tooltip: commentText(c),
+		Trailing: []layout.Node{says, kit.Action{ID: id + commentDone, Icon: layout.IconCheck, Glyph: "✓", Tooltip: "Done"}.Layout()}}
+	if says.Text == "" {
+		row.Trailing = row.Trailing[1:]
+	}
+	short := row
+	short.Title = place[strings.LastIndexAny(place, `/\`)+1:]
+	return layout.Fit{Preferred: row.Layout(), Measure: row.Natural(), Fallback: short.Layout()}
 }
 
 // sendButton is the page heading's way to the comments: to send those not
@@ -608,6 +710,12 @@ func (s *State) chosenKey(dv *diffView, k flatte.KeyEvent) bool {
 	case k.Key == flatte.KeyEscape && k.Mod == 0 && (dv.chosen != nil || dv.remark != ""):
 		dv.chosen, dv.remark = nil, ""
 		return true
+	case (k.Key == flatte.KeyDelete || k.Key == flatte.KeyBackspace) && k.Mod == 0 && dv.remark != "":
+		if c := s.comment(dv.remark); c != nil && answered(c) {
+			s.removeComment(c.ID)
+			return true
+		}
+		return false
 	case k.Key != flatte.KeyUp && k.Key != flatte.KeyDown, k.Mod&^flatte.ModShift != 0, k.Mod == 0 && dv.chosen == nil:
 		return false
 	}
@@ -674,7 +782,7 @@ func (dv *diffView) aboutLines() (c chosenLines, ok bool) {
 
 // anchorComment puts c on n lines at line of t.
 func anchorComment(c *restore.Comment, t *anchor.Text, line, n int) {
-	c.At, c.Now = t.At(line, n), anchor.Span{Line: line, N: n}
+	c.At, c.Now, c.Fate = t.At(line, n), anchor.Span{Line: line, N: n}, anchor.Untold
 	c.Code = nil
 	for _, l := range t.Lines(line, line+min(n, maxCode)) {
 		if len(l) > maxCodeLine {
@@ -684,7 +792,8 @@ func anchorComment(c *restore.Comment, t *anchor.Text, line, n int) {
 	}
 }
 
-// removeComment deletes a comment, or resolves one that was sent.
+// removeComment deletes a comment, or is done with one that was sent, which
+// Undo brings back.
 func (s *State) removeComment(id string) {
 	c := s.comment(id)
 	if c == nil {
@@ -695,7 +804,8 @@ func (s *State) removeComment(id string) {
 	case c.Body == "":
 		s.notice = "Draft deleted"
 	case c.Sent:
-		s.notice = "Comment resolved"
+		s.canUndo(reviewMark{key: acceptedKey(c.Session, c.Path), comment: new(*c)})
+		s.notice = "Comment done" + s.undoHint()
 	}
 	s.dropComments(func(c restore.Comment) bool { return c.ID == id })
 }
@@ -904,4 +1014,45 @@ func (s *State) landComment(dv *diffView) {
 		first, _, _ := strings.Cut(m.text, "\n")
 		s.notice = "“" + ansi.Truncate(first, 40, "…") + "” is about text that is gone; " + s.chord(mComment) + " opens it"
 	}
+}
+
+// remarkNodes are the ticks of the comments in view that the agent has.
+func (v paneView) remarkNodes(dv *diffView, g bool) []layout.Node {
+	if !slices.ContainsFunc(dv.remarks, func(m remark) bool { return m.open }) || dv.loading || dv.err != nil || !dv.computed {
+		return nil
+	}
+	var out []layout.Node
+	width := max(v.body.W, 20)
+	rows, top := v.state.viewDiffRows(dv), int(dv.pos)
+	for k := top; k < min(top+max(v.rows, 1)+1, len(rows)); k++ {
+		r := rows[k]
+		if r.Kind != diff.Remark || r.N != 0 || !dv.remarks[r.Mark].open {
+			continue
+		}
+		x := 0
+		if r.JumpB && v.state.sideBySideAt(v.body.W) {
+			x = (width-1)/2 + 1
+		}
+		y := float64(k) - dv.pos
+		if n := v.markNode(idRemarkDone+strconv.Itoa(r.Mark), x, y, y+1, "Done", layout.AccessButton, g); n != nil {
+			out = append(out, n)
+		}
+	}
+	return out
+}
+
+// remarkMouse is a press on such a tick; the wheel over one is the diff's.
+func (s *State) remarkMouse(m *flatte.MouseEvent) bool {
+	i, ok := rowOf(m.Target, idRemarkDone)
+	if !ok {
+		return false
+	}
+	dv := s.shownDiff()
+	if m.Button == flatte.MouseLeft && m.Action == flatte.MousePress && dv != nil && i < len(dv.remarks) {
+		s.focus.Select(int(PaneEditor))
+		s.removeComment(dv.remarks[i].id)
+		return true
+	}
+	m.Target, m.TargetRect = idEditorBody, s.editorBody
+	return false
 }

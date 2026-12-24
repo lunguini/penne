@@ -386,6 +386,12 @@ func (s *State) sendComments(fx flatte.Effects[State]) {
 		if it.c.Now.State == anchor.Changed && it.file != nil { // from now on it is about the lines there are
 			anchorComment(c, it.file, it.c.Now.Line, it.c.Now.N)
 		}
+		if !c.Old && it.file != nil && it.c.Now.State != anchor.Gone { // as the message says it
+			c.Then = it.file.Trace(it.c.Now.Line, it.c.Now.N)
+		}
+		if answered(c) && !c.SentGone && len(c.Then.Lines) > 0 {
+			c.Fate = anchor.Same
+		}
 	}
 	id := s.send.id
 	s.agents.messages = slices.DeleteFunc(s.agents.messages, func(m restore.Message) bool { return m.ID == id })

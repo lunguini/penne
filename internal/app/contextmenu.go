@@ -81,7 +81,8 @@ func ContextMenuAt(s *State, target string, press flatte.MouseEvent) []flatte.Me
 	if _, mark := rowOf(base, idMarkPrefix); mark { // a change marker is over the code
 		base, press = idEditorBody, flatte.MouseEvent{}
 	}
-	if _, mark := rowOf(base, idNeedleMark); mark {
+	_, find := rowOf(base, idNeedleMark)
+	if _, done := rowOf(base, idRemarkDone); find || done {
 		base, press.TargetRect = idEditorBody, s.editorBody
 		if other {
 			press.TargetRect = v.body

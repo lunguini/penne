@@ -48,6 +48,7 @@ func TestFate(t *testing.T) {
 		{"taken out", save, edit("\tsave()\n", ""), Removed, Span{Gone, 6, 0}},
 		{"taken out with its function", save, edit("func one() {\n\tfmt.Println(\"one\")\n\tsave()\n\tfmt.Println(\"done\")\n}\n\n", ""), Removed, Span{Gone, 4, 0}},
 		{"the file is gone", save, nil, Removed, Span{Gone, 0, 0}},
+		{"a file is gone past its top", Read(make([]string, 100)).Trace(60, 1), nil, Removed, Span{Gone, 0, 0}},
 		{"another text", Read(lines("a\nb\nc")).Trace(1, 1), lines("x\nx\nx"), Altered, Span{Changed, 0, 3}},
 		{"half of them", was.Trace(5, 3), edit("\tsave()\n", ""), Altered, Span{Changed, 5, 2}},
 		{"a place between", was.Trace(6, 0), lines(traced), Same, Span{Here, 6, 0}},

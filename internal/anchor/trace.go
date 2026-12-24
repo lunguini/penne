@@ -52,6 +52,12 @@ func (t *Text) Fate(tr Trace) (Fate, Span) {
 	if len(tr.Lines) == 0 || tr.N < 0 || tr.At < 0 || tr.At+tr.N > len(tr.Lines) {
 		return Untold, Span{State: Gone}
 	}
+	if len(t.hashes) == 0 {
+		if tr.N == 0 {
+			return Altered, Span{State: Changed}
+		}
+		return Removed, Span{State: Gone}
+	}
 	// Lines there are once in both, the nearest around them in one order,
 	// bound where to look.
 	count, at := map[uint64]int{}, map[uint64]int{}

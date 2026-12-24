@@ -18,6 +18,7 @@ import (
 	"github.com/lunguini/penne/internal/anchor"
 	"github.com/lunguini/penne/internal/diff"
 	"github.com/lunguini/penne/internal/needles"
+	"github.com/lunguini/penne/internal/restore"
 )
 
 // What a review's text itself shows to look at (internal/needles): a test
@@ -736,8 +737,9 @@ func (s *State) dismissHere() {
 // reviewMark is what Undo takes back in a review: marks set at once, under
 // an acceptedKey.
 type reviewMark struct {
-	key   string
-	marks []string
+	key     string
+	marks   []string
+	comment *restore.Comment // or a comment the user was done with (nil: not one)
 }
 
 // markReviewed sets marks under key (acceptedKey), for Undo to take back.
@@ -753,14 +755,19 @@ func (s *State) markReviewed(key string, marks []string) {
 	if len(set) == 0 {
 		return
 	}
-	s.agents.marked = append(s.agents.marked, reviewMark{key, set})
+	s.canUndo(reviewMark{key: key, marks: set})
+}
+
+// canUndo has Undo take m back.
+func (s *State) canUndo(m reviewMark) {
+	s.agents.marked = append(s.agents.marked, m)
 	s.agents.marked = s.agents.marked[max(len(s.agents.marked)-maxUndone, 0):]
 }
 
 // lastMarked is the last thing Undo can take back in review (-1: nothing).
 func (s *State) lastMarked(review string) int {
 	for i, m := range slices.Backward(s.agents.marked) {
-		if of, _, _ := strings.Cut(m.key, "\x00"); review != "" && of == review && slices.ContainsFunc(m.marks, func(mark string) bool { return s.agents.accepted[m.key][mark] }) {
+		if of, _, _ := strings.Cut(m.key, "\x00"); review != "" && of == review && (m.comment != nil || slices.ContainsFunc(m.marks, func(mark string) bool { return s.agents.accepted[m.key][mark] })) {
 			return i
 		}
 	}
@@ -777,6 +784,13 @@ func (s *State) undoReviewed(fx flatte.Effects[State]) {
 	}
 	m := s.agents.marked[i]
 	s.agents.marked = slices.Delete(s.agents.marked, i, i+1)
+	if m.comment != nil {
+		_, m.comment.Path, _ = strings.Cut(m.key, "\x00") // as it is called now
+		s.agents.comments = append(s.agents.comments, *m.comment)
+		s.commentsChanged(review)
+		s.notice = "The comment is back"
+		return
+	}
 	for _, mark := range m.marks {
 		delete(s.agents.accepted[m.key], mark)
 	}

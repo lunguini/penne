@@ -5,6 +5,8 @@ import (
 	"testing"
 
 	"github.com/lunguini/flatte"
+
+	"github.com/lunguini/penne/internal/restore"
 )
 
 // The round fixture: the session has changed four files; none was opened.
@@ -199,4 +201,168 @@ func TestALookInARoundCounts(t *testing.T) {
 	a.wantLeft("1 new since your last request, 5 left from before")
 	s.endLook(dv)
 	a.wantLeft("6 changes left")
+}
+
+// sendAll types the comments not sent into the prompt of the session, which
+// reports them when the user presses Enter there.
+func (a *liveAgent) sendAll() {
+	a.t.Helper()
+	s := a.d.State()
+	backToPage(a.t, a.d)
+	a.d.Send(flatte.MenuEvent{ID: mSendComments})
+	waitFor(a.t, a.d, "the message", func(s *State) bool { return s.send.open })
+	a.d.Send(flatte.KeyEvent{Key: flatte.KeyEnter, Mod: flatte.ModSuper})
+	if s.send.open {
+		a.t.Fatalf("not sent:\n%s", frameText(a.d.Frame()))
+	}
+	a.report("UserPromptSubmit", "prompt", "Review comments: …")
+}
+
+// commentAt comments on the change of path that shows line.
+func (a *liveAgent) commentAt(path, line, text string) {
+	a.t.Helper()
+	s := a.d.State()
+	cl := backToPage(a.t, a.d)
+	s.openChange(cl, cl.rowOf(path), a.fx)
+	waitReview(a.t, a.d, path)
+	a.d.Frame()
+	noteOn(a.t, a.d, line, text)
+}
+
+// answers are the rows of Your comments: place, what became of it.
+func (a *liveAgent) answers() string {
+	a.t.Helper()
+	cl, s := a.read(), a.d.State()
+	var out []string
+	for _, id := range cl.noted[:cl.sent] {
+		c := s.comment(id)
+		out = append(out, commentPlace(c, c.Path)+" "+commentAnswer(c, s.atWork("a")))
+	}
+	return strings.Join(out, "\n")
+}
+
+// wantAnswers waits for them, open diffs looking at the disk now and then.
+func (a *liveAgent) wantAnswers(want string) {
+	a.t.Helper()
+	got := ""
+	for range 40 {
+		if got = a.answers(); got == want {
+			return
+		}
+		tick(a.d)
+	}
+	a.t.Fatalf("the answers:\n%s\nwant:\n%s", got, want)
+}
+
+// commented is a session given five comments: one on lines each will keep,
+// change, take out, or leave, and one on removed lines.
+func commented(t *testing.T, options ...testOption) *liveAgent {
+	t.Helper()
+	a := inFirstRound(t, options...)
+	tm, _ := reviewTerminal(t, a.d)
+	tm.feed([]byte("\x1b[?2004h"))
+	a.write("d.txt", strings.Replace(numbered(60, map[int]string{5: "FIVE"}), "line 50\n", "", 1))
+	a.edit("d.txt", strings.Replace(numbered(60, map[int]string{5: "FIVE"}), "line 50\n", "", 1))
+	a.report("Stop")
+	a.read()
+	a.commentAt("a.txt", "FIVE", "why five?")
+	a.commentAt("a.txt", "THIRTY", "why thirty?")
+	a.commentAt("c.txt", "THIRTY", "not this one")
+	a.commentAt("d.txt", "line 50", "who needs it gone?")
+	a.sendAll()
+	return a
+}
+
+func TestCommentsAreAnswered(t *testing.T) {
+	t.Parallel()
+	state := t.TempDir()
+	a := commented(t, stateAt(state))
+	s := a.d.State()
+	if r := s.agents.rounds["a"]; !r.Sent || r.Typed {
+		t.Fatalf("the round is %+v", r)
+	}
+	want := "a.txt:5 nothing changed yet\na.txt:30 nothing changed yet\nc.txt:30 nothing changed yet\nd.txt, old line 50 nothing changed yet"
+	a.wantAnswers(want)
+	a.edit("a.txt", "zero\n"+numbered(60, map[int]string{5: "5", 30: "THIRTY"}))
+	a.edit("c.txt", strings.Replace(numbered(60, map[int]string{5: "FIVE"}), "line 30\n", "", 1))
+	a.edit("d.txt", numbered(60, map[int]string{5: "FIVE"}))
+	a.report("Stop")
+	want = "a.txt:6 changed\na.txt:31 nothing changed here\nc.txt gone\nd.txt, old line 50 changed"
+	a.wantAnswers(want)
+	cl := s.reviewPageOf("a")
+	backToPage(t, a.d)
+	if frame := frameText(a.d.Frame()); strings.Index(frame, "YOUR COMMENTS") < 0 || strings.Index(frame, "YOUR COMMENTS") > strings.Index(frame, "NEW ──") || !strings.Contains(frame, "new since your comments, ") {
+		t.Fatalf("the page:\n%s", frame)
+	}
+
+	// A press shows the change at its place.
+	clickTarget(t, a.d, changeCommentPrefix+"0")
+	dv := waitReview(t, a.d, "a.txt")
+	if s.commentBox.open || dv.remark != cl.noted[0] {
+		t.Fatalf("not at the comment: %+v", dv.remark)
+	}
+	wantIn(t, a.d, "Changed since sent · why five?")
+
+	// Done: in the diff by its tick, on the page by its own or the keyboard.
+	clickTarget(t, a.d, idRemarkDone+"0")
+	if s.notice != "Comment done"+s.undoHint() || cl.sent != 3 {
+		t.Fatalf("%d left, says %q", cl.sent, s.notice)
+	}
+	a.d.Send(flatte.MenuEvent{ID: mUndo})
+	if cl.sent != 4 {
+		t.Fatalf("Undo left %d: %q", cl.sent, s.notice)
+	}
+	backToPage(t, a.d)
+	clickTarget(t, a.d, changeCommentPrefix+"0"+commentDone)
+	cl.selectComment(cl.noted[0])
+	a.d.Send(key(flatte.KeyDelete))
+	want = "c.txt gone\nd.txt, old line 50 changed"
+	a.wantAnswers(want)
+
+	// Those left open go along into the next round, and over a restart.
+	a.commentAt("a.txt", "zero", "why this?")
+	a.sendAll()
+	want = "a.txt:1 nothing changed yet\n" + want
+	a.wantAnswers(want)
+	if left, _ := s.roundLeft(cl); left != "" {
+		t.Fatalf("new already: %q", left)
+	}
+	a.report("Stop")
+	a.read()
+	s.writeState(a.fx)
+	a.d.Settle()
+	a.d.Close()
+	b := follow(t, a.root, stateAt(state))
+	waitFor(t, b.d, "the state", func(s *State) bool { return s.restore.loaded })
+	b.page()
+	b.wantAnswers(strings.Replace(want, "changed yet", "changed here", 1))
+}
+
+// The comment follows a renamed file, stays with one put back or deleted, and
+// a commit changes nothing at its place.
+func TestAnswersWhateverBecomesOfTheFile(t *testing.T) {
+	t.Parallel()
+	a := commented(t)
+	a.git("commit", "-qam", "Shout")
+	a.ran("mv", "c.txt", "z.txt")
+	a.edit("a.txt", roundFiles["a.txt"])
+	a.ran("rm", "d.txt")
+	a.report("Stop")
+	cl := a.read()
+	waitFor(t, a.d, "the new name", func(*State) bool { return cl.rowOf("z.txt") >= 0 })
+	a.wantAnswers("d.txt, old line 50 changed\nz.txt:30 nothing changed here\na.txt:5 changed\na.txt:30 changed")
+}
+
+// Comments of a branch's review stay where they are listed.
+func TestABranchReviewHasNoRounds(t *testing.T) {
+	t.Parallel()
+	c := restore.Comment{Session: restore.BranchReviewID("refs/heads/topic"), Path: "a.txt", Sent: true}
+	if answered(&c) {
+		t.Fatal("a branch answers")
+	}
+	s := State{}
+	s.startRound(c.Session, restore.Round{Sent: true}, flatte.Effects[State]{})
+	if s.inRound(c.Session) {
+		t.Fatal("a branch's review is in a round")
+	}
 }

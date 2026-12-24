@@ -260,7 +260,14 @@ func (cl *changeList) arrange() {
 	hidden := func(it changeItem) bool { return !cl.shows(it.row) }
 	judge, prose = slices.DeleteFunc(judge, hidden), slices.DeleteFunc(prose, hidden)
 	tests, mechanical = slices.DeleteFunc(tests, hidden), slices.DeleteFunc(mechanical, hidden)
-	finds := cl.needleItems()
+	var yours []changeItem // the comments the session has: what it answers to
+	for _, id := range cl.noted[:cl.sent] {
+		yours = append(yours, changeItem{row: -1, comment: id})
+	}
+	if len(yours) > 0 {
+		yours[0].group, yours[0].head = true, "Your comments"
+	}
+	finds := slices.Concat(yours, cl.needleItems())
 	if len(lead) > 0 {
 		lead[0].group, lead[0].head = true, "New"
 	}
@@ -290,7 +297,7 @@ func (cl *changeList) arrange() {
 			cl.items = append(cl.items, more...)
 		}
 	}
-	for i, id := range cl.noted {
+	for i, id := range cl.noted[cl.sent:] {
 		it := changeItem{row: -1, comment: id, group: i == 0}
 		if i == 0 {
 			it.head = "Comments"
