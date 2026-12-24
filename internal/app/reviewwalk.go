@@ -58,8 +58,8 @@ func (cl *changeList) reviewStops(dv *diffView) []reviewStop {
 		}
 	}
 	for _, it := range cl.items {
-		if it.fold {
-			break // its files follow it when it is open
+		if it.fold || it.comment != "" {
+			break // its files follow it when it is open; comments are last
 		}
 		add(it.row)
 	}
@@ -221,6 +221,7 @@ func (s *State) goToStop(cl *changeList, stops []reviewStop, start int, whole bo
 func (s *State) showReviewHunk(dv *diffView, i int) {
 	h := dv.hunks()[i]
 	dv.clearPicks()
+	dv.chosen, dv.remark = nil, ""
 	dv.pickA, dv.pickB = map[int]bool{}, map[int]bool{}
 	as, bs := opLines(dv.ops[h.from:h.to])
 	for _, a := range as {

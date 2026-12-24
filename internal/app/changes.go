@@ -83,6 +83,7 @@ type changeList struct {
 	// chose it.
 	items      []changeItem
 	mechanical []changeItem // the files the fold stands for
+	noted      []string     // the comments on the review, in its order (comments.go)
 	list       flatui.List
 	touched    bool
 	scroll     glide
@@ -230,6 +231,7 @@ func (s *State) loadChanges(cl *changeList, fx flatte.Effects[State]) {
 			if err == nil {
 				cl.set, cl.rows, cl.work, cl.moreTotal, cl.loaded = l.set, l.rows, l.work, l.more, true
 				cl.arrange()
+				s.listComments(cl.agent)
 				if sess := s.briefSession(cl); sess != nil {
 					sess.FilesChanged(l.newest)
 				}
@@ -322,6 +324,25 @@ func (s *State) changesClick(target string, fx flatte.Effects[State]) bool {
 		}
 		return true
 	}
+	if target == idChangesSend {
+		s.focus.Select(int(PaneEditor))
+		if _, unsent := s.commentCount(cl.agent); unsent > 0 {
+			s.openSend(fx)
+		} else if len(cl.noted) > 0 {
+			cl.brief.at = ""
+			cl.selectComment(cl.noted[0])
+			s.revealChange(cl)
+		}
+		return true
+	}
+	if i, ok := listRowOf(target, changeCommentPrefix); ok {
+		if s.focus.Select(int(PaneEditor)); i >= 0 && i < len(cl.noted) {
+			cl.brief.at = ""
+			cl.selectComment(cl.noted[i])
+			s.showComment(cl.noted[i], true, fx)
+		}
+		return true
+	}
 	if s.briefClick(cl, target) {
 		return true
 	}
@@ -389,6 +410,9 @@ func (s *State) changesKey(k flatte.KeyEvent, fx flatte.Effects[State]) bool {
 	case ok && it.fold && !it.more && (k.Key == flatte.KeyEnter || k.Mod == 0 && (k.Key == flatte.KeyRight && !cl.open || k.Key == flatte.KeyLeft && cl.open)):
 		cl.toggleMechanical()
 		return true
+	case ok && it.comment != "" && k.Key == flatte.KeyEnter:
+		s.showComment(it.comment, true, fx)
+		return true
 	case k.Key == flatte.KeyEnter:
 		if ok {
 			s.openChange(cl, it.row, fx)
@@ -396,7 +420,12 @@ func (s *State) changesKey(k flatte.KeyEvent, fx flatte.Effects[State]) bool {
 		return true
 	}
 	cl.list.SetHeight(max(s.rects[idChangesView].H-1, 1))
-	cl.list.Label = func(i int) string { return cl.itemName(cl.items[i]) }
+	cl.list.Label = func(i int) string {
+		if c := s.comment(cl.items[i].comment); c != nil {
+			return baseName(c.Path)
+		}
+		return cl.itemName(cl.items[i])
+	}
 	if !cl.list.Handle(idChangesView, k) {
 		return false
 	}
@@ -434,7 +463,7 @@ func revealSpan(scroll, top, bottom, viewH float64, whole bool) float64 {
 
 // overChanges reports a target on the list, for the wheel.
 func overChanges(target string) bool {
-	return target == idChangesView || target == idChangesContent || target == idChangesMechanical || target == idChangesMore || strings.HasPrefix(target, changeRowPrefix) || strings.HasPrefix(target, changeSymbolPrefix) || strings.HasPrefix(target, idBrief)
+	return target == idChangesView || target == idChangesContent || target == idChangesMechanical || target == idChangesMore || strings.HasPrefix(target, changeRowPrefix) || strings.HasPrefix(target, changeSymbolPrefix) || strings.HasPrefix(target, changeCommentPrefix) || strings.HasPrefix(target, idBrief)
 }
 
 func (s *State) scrollChanges(cl *changeList, m flatte.MouseEvent) {
@@ -522,6 +551,9 @@ func (s *State) changesPageAt(v paneView, cl *changeList, g bool, p *theme.Palet
 	if left := s.reviewLeft(cl); left != "" {
 		headKids = append(headKids, layout.Label{Text: left})
 	}
+	if send := s.sendButton(v, cl, refresh); send != nil {
+		headKids = append(headKids, send)
+	}
 	if s.cleanupOffer(cl) {
 		cleanup := refresh
 		cleanup.ID, cleanup.Label, cleanup.Tooltip = v.id(idChangesCleanup), "Clean Up Worktree…", "The session has finished: remove its worktree (its branch stays)"
@@ -531,9 +563,17 @@ func (s *State) changesPageAt(v paneView, cl *changeList, g bool, p *theme.Palet
 	dc := diffColorsOf(p)
 	focused := v.focused()
 	var rows []layout.Node
+	comments := 0
 	for k, it := range cl.items {
 		if it.group {
 			rows = append(rows, kit.Divider{Title: it.head, First: k == 0}.Layout())
+		}
+		if it.comment != "" {
+			if c := s.comment(it.comment); c != nil {
+				rows = append(rows, s.commentRow(v.id(changeCommentPrefix)+strconv.Itoa(comments), cl, c, k == cl.list.Cursor() && cl.brief.at == "", focused))
+			}
+			comments++
+			continue
 		}
 		if it.fold && it.more {
 			rows = append(rows, s.moreRow(v.id(idChangesMore), cl, k == cl.list.Cursor() && cl.brief.at == "", focused))

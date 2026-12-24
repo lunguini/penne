@@ -64,7 +64,7 @@ func (s *State) snapshotDrafts() (restore.Workspace, drafts) {
 		Languages: cloneStringMap(s.restore.languages), Accepted: cloneHistory(s.accepted),
 		Name: s.space.name, File: s.space.file, Settings: s.space.settings,
 	}
-	w.Reviewed = s.keptReviews(w.Sessions)
+	w.Reviewed, w.Comments = s.keptReviews(w.Sessions), s.keptComments(w.Sessions)
 	s.snapshotProjects(&w)
 	w.Rails, w.Log = s.railsOut(), s.logOut()
 	if s.currentFile().path != "" && !isPage(s.currentFile().path) {

@@ -11,6 +11,7 @@ const (
 	Fold                          // N unchanged lines from A and B, folded away
 	Note                          // a quiet note about the change below it
 	FormattingFold                // a formatting-only change folded away
+	Remark                        // a line of a comment on the lines above it (A and B are -1)
 )
 
 // Tone colors a semantic row while keeping the removed/added sign.
@@ -35,6 +36,9 @@ type Row struct {
 	HasJump bool
 	JumpTo  int
 	JumpB   bool
+	// Mark is which comment a Remark is of (the caller's index), N which of
+	// its lines, and JumpB the side it is on.
+	Mark int
 }
 
 // Rows lays a script out for display. Side by side (paired), a change's
@@ -152,7 +156,7 @@ func Changes(rows []Row) []int {
 	var out []int
 	inChange := false
 	for i, r := range rows {
-		if r.Kind == Note {
+		if r.Kind == Note || r.Kind == Remark {
 			continue
 		}
 		if r.Kind == Same || r.Kind == Fold {

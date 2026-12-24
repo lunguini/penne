@@ -130,6 +130,9 @@ func Menus(s *State) []flatte.Menu {
 	nextChange.Disabled, prevChange.Disabled = s.shownDiff() == nil, s.shownDiff() == nil
 	nextUnreviewed, acceptNext := item(mNextUnreviewed), item(mAcceptNext)
 	nextUnreviewed.Disabled, acceptNext.Disabled = !s.canWalkReview(), !s.canWalkReview()
+	comment, nextComment, prevComment, sendComments := item(mComment), item(mNextComment), item(mPrevComment), item(mSendComments)
+	all, unsent := s.commentCount(s.reviewSession())
+	comment.Disabled, nextComment.Disabled, prevComment.Disabled, sendComments.Disabled = !s.canWalkReview(), all == 0, all == 0, unsent == 0
 	semanticDiff := item(mSemanticDiff)
 	semanticDiff.Label = "Text Diff"
 	if s.diffText {
@@ -227,7 +230,7 @@ func Menus(s *State) []flatte.Menu {
 		},
 		menuRefactorPrefix: s.refactorItems(),
 		menuViewPrefix:     append([]flatte.MenuItem{files, agents, outline, problems, item(mRunLinters), termItem, item(mResetToolLayout), sep, item(mZoomIn), item(mZoomOut), item(mZoomReset), sep, language, softWrap, mdPreview, annotate, branches, sep, nextTab, prevTab, sep}, append(splits, sep, item(mShowWelcome))...),
-		menuReviewPrefix:   {item(mChangedFiles), changes, sep, semanticDiff, sep, nextChange, prevChange, sep, nextUnreviewed, acceptNext},
+		menuReviewPrefix:   {item(mChangedFiles), changes, sep, semanticDiff, sep, nextChange, prevChange, sep, nextUnreviewed, acceptNext, sep, comment, nextComment, prevComment, sendComments},
 		menuGitPrefix:      s.gitItems(),
 		menuAgentsPrefix:   append([]flatte.MenuItem{item(mNewAgent), waiting, rename, item(mSendToAgent), sep}, agentItems...),
 		menuTermPrefix: append([]flatte.MenuItem{
@@ -646,6 +649,14 @@ func (s *State) menu(id string, fx flatte.Effects[State]) {
 		s.nextUnreviewed(fx)
 	case mAcceptNext:
 		s.acceptNext(fx)
+	case mComment:
+		s.commentHere()
+	case mNextComment:
+		s.stepComment(1, fx)
+	case mPrevComment:
+		s.stepComment(-1, fx)
+	case mSendComments:
+		s.openSend(fx)
 	case mSemanticDiff:
 		s.toggleDiffText()
 	case mNextTab:

@@ -1,0 +1,415 @@
+package app
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io/fs"
+	"slices"
+	"strconv"
+	"strings"
+
+	"github.com/lunguini/flatte"
+	"github.com/lunguini/flatte/flatui"
+	"github.com/lunguini/flatte/flatui/kit"
+	"github.com/lunguini/flatte/flatui/layout"
+
+	"github.com/lunguini/penne/internal/agent"
+	"github.com/lunguini/penne/internal/anchor"
+	"github.com/lunguini/penne/internal/restore"
+	"github.com/lunguini/penne/internal/syntax"
+)
+
+// Sending a review's comments: the ones not sent yet go as one message into
+// an agent's prompt, as Send to Agent types a reference, with Enter left to
+// the user. The sheet shows the message itself, to change or copy; what it
+// says of the session follows it while the sheet is open.
+
+const (
+	idSend       = "send"
+	idSendAnchor = "send.anchor"
+	idSendText   = "send.text"
+	idSendGo     = "send.go"
+	idSendCopy   = "send.copy"
+	idSendResume = "send.resume"
+	idSendAnswer = "send.answer"
+	idSendPrev   = "send.prev"
+	idSendNext   = "send.next"
+
+	sendColumns = 92
+	sendPoints  = 780
+	sendLines   = 16
+)
+
+// sendSheet is the sheet's state. It outlives its closing, so that a
+// message the user changed is there again for the same comments.
+type sendSheet struct {
+	open   bool
+	review string // the session the comments are on
+	to     string // the one they go to
+	items  []messageItem
+	text   flatui.Textarea
+	made   string // text as Penne wrote it,
+	madeTo string // for this session
+	focus  string
+}
+
+// messageItem is a comment as the message says it: where it is in the file on
+// disk, which is what an agent reads.
+type messageItem struct {
+	c       restore.Comment
+	file    *anchor.Text // the file (nil: not read)
+	missing bool         // there is no file
+}
+
+// same reports it and o as the same words on the same place.
+func (it messageItem) same(o messageItem) bool {
+	return it.c.ID == o.c.ID && it.c.Body == o.c.Body && it.c.Now == o.c.Now
+}
+
+// openSend shows the message of the comments not sent on the review shown.
+func (s *State) openSend(fx flatte.Effects[State]) {
+	session := s.reviewSession()
+	if session == "" {
+		return
+	}
+	var items []messageItem
+	for _, c := range s.commentsOf(session, s.reviewPageOf(session)) {
+		if !c.Sent {
+			items = append(items, messageItem{c: c})
+		}
+	}
+	if len(items) == 0 {
+		s.notice = "No comments to send"
+		return
+	}
+	root := s.root
+	flatte.Latest(fx, "review.send",
+		func(context.Context) ([]messageItem, error) {
+			read := map[string]messageItem{}
+			for i := range items {
+				it := &items[i]
+				if it.c.Path == "" {
+					continue
+				}
+				got, ok := read[it.c.Path]
+				if !ok {
+					f, err := readIn(root, it.c.Path)
+					if got.missing = errors.Is(err, fs.ErrNotExist); err == nil || got.missing {
+						got.file = anchor.Read(f.Lines)
+					}
+					read[it.c.Path] = got
+				}
+				if it.file, it.missing = got.file, got.missing; it.file != nil && !it.c.Old {
+					it.c.Now, it.c.At = it.file.Find(it.c.At)
+				}
+			}
+			return items, nil
+		},
+		func(s *State, items []messageItem, _ error) {
+			if s.root != root || s.reviewSession() != session {
+				return
+			}
+			s.closeOverlay()
+			was := s.send
+			s.send = sendSheet{open: true, review: session, to: session, items: items, focus: idSendText}
+			s.send.text.SetSoftWrap(true)
+			s.composeSend()
+			if was.review == session && was.text.Value() != was.made && slices.EqualFunc(was.items, items, messageItem.same) {
+				s.send.text, s.send.made, s.send.madeTo = was.text, was.made, was.madeTo // as the user left it
+			}
+		})
+}
+
+func (s *State) closeSend() {
+	s.cancelAreaPaste(&s.send.text)
+	s.send.open = false
+}
+
+// composeSend writes the message for the session it goes to.
+func (s *State) composeSend() {
+	b := &s.send
+	kind, cwd := agent.Claude, ""
+	if sess := s.agents.sessions[b.to]; sess != nil {
+		kind, cwd = sess.Agent, sess.Cwd
+	}
+	b.made, b.madeTo = s.commentsMessage(b.items, kind, cwd), b.to
+	b.text.SetValue(b.made)
+}
+
+// commentsMessage is items as one message for an agent of kind in cwd.
+func (s *State) commentsMessage(items []messageItem, kind agent.Kind, cwd string) string {
+	var out strings.Builder
+	out.WriteString(pluralWord(len(items), "Review comment:", "Review comments:"))
+	for i, it := range items {
+		out.WriteString("\n\n")
+		if len(items) > 1 {
+			out.WriteString(strconv.Itoa(i+1) + ". ")
+		}
+		if it.c.Path != "" {
+			out.WriteString(s.commentedAt(it, kind, cwd) + "\n")
+		}
+		out.WriteString(it.c.Body)
+	}
+	return agent.PlainCode(out.String())
+}
+
+// commentedAt is the place it is about: a reference as Send to Agent types
+// it, with the code where the file does not have it at that place, or may
+// not by the time the agent reads it.
+func (s *State) commentedAt(it messageItem, kind agent.Kind, cwd string) string {
+	c := &it.c
+	ref := agentRef{path: onDisk(s.rootAbs(), c.Path), missing: it.missing}
+	busy := false
+	if sess := s.agents.sessions[c.Session]; sess != nil {
+		busy = sess.State == agent.Working
+	}
+	why := ""
+	switch {
+	case c.Old:
+		why = ", as it was before the change:"
+	case c.Now.State == anchor.Gone:
+		why = ", about text that is not there now:"
+	default:
+		ref.from, ref.to = c.Now.Line+1, c.Now.Line+c.Now.N
+		switch {
+		case c.Now.State == anchor.Changed:
+			why = ", which said:"
+		case busy || it.file == nil:
+			why = ":"
+		}
+	}
+	place := ref.place(kind, cwd)
+	if why == "" {
+		return place
+	}
+	lang, _ := s.languageFor(c.Path)
+	if lang == syntax.PlainText {
+		lang = ""
+	}
+	fence := "```"
+	for strings.Contains(strings.Join(c.Code, "\n"), fence) {
+		fence += "`"
+	}
+	place += why + "\n" + fence + lang + "\n" + strings.Join(c.Code, "\n") + "\n" + fence
+	if more := c.At.N - len(c.Code); more > 0 {
+		place += "\n(and " + strconv.Itoa(more) + " more " + pluralWord(more, "line", "lines") + ")"
+	}
+	return place
+}
+
+// sendTo are the sessions the message can go to: the one reviewed first,
+// whatever became of it.
+func (s *State) sendTo() []string {
+	out := []string{s.send.review}
+	for _, sess := range s.sendTargets() {
+		if sess.ID != s.send.review {
+			out = append(out, sess.ID)
+		}
+	}
+	return out
+}
+
+func (s *State) stepSendTo(d int) {
+	b := &s.send
+	all := s.sendTo()
+	b.to = all[(max(slices.Index(all, b.to), 0)+d+len(all))%len(all)]
+	if b.text.Value() == b.made {
+		s.composeSend()
+	}
+}
+
+// sendStatus is what to know before sending now, and whether it can be.
+func (s *State) sendStatus() (status string, can bool) {
+	b := &s.send
+	sess := s.agents.sessions[b.to]
+	if sess == nil {
+		return "The session is not known any more.", false
+	}
+	tm := s.terminalOf(sess)
+	attach := tm == nil && sess.Zmx != "" && s.zmxProgram() != ""
+	switch {
+	case sess.State == agent.Done:
+		return "The session has ended.", false
+	case tm == nil && !attach:
+		return "It runs in a terminal outside Penne: copy the text into it.", false
+	case tm != nil && tm.exited:
+		return "Its terminal has ended.", false
+	case sess.State == agent.NeedsPermission:
+		return "It asks for a permission, and typing now would answer that.", false
+	case tm != nil && !tm.screen.BracketedPaste() && strings.Contains(b.text.Value(), "\n"):
+		// A line break typed there would be Enter.
+		return "Its terminal does not take several lines at once now.", false
+	case sess.State == agent.NeedsInput:
+		status = "It asks you something: the text goes into that."
+	case sess.State == agent.Working:
+		status = "It is working: the text waits in its prompt."
+	}
+	if b.madeTo != b.to {
+		status = strings.TrimSpace(status + " The paths are as another session sees them.")
+	}
+	return status, true
+}
+
+// sendComments types the message into the session's prompt.
+func (s *State) sendComments(fx flatte.Effects[State]) {
+	b := &s.send
+	text := strings.TrimSpace(agent.PlainCode(b.text.Value()))
+	if _, can := s.sendStatus(); !can || text == "" {
+		return
+	}
+	sess := s.agents.sessions[b.to]
+	if s.terminalOf(sess) == nil {
+		s.showSession(sess, fx) // attached now: what it takes is known in a moment
+		return
+	}
+	review := b.review
+	s.closeSend()
+	if !s.typeToAgent(sess, func(string, bool) string { return text }, fx) {
+		return
+	}
+	n := 0
+	for _, it := range b.items {
+		c := s.comment(it.c.ID)
+		if c == nil || c.Body != it.c.Body || !it.said(text, b.made) {
+			continue
+		}
+		n++
+		c.Sent, c.SentGone = true, it.c.Now.State == anchor.Gone
+		if it.c.Now.State == anchor.Changed && it.file != nil { // from now on it is about the lines there are
+			anchorComment(c, it.file, it.c.Now.Line, it.c.Now.N)
+		}
+	}
+	s.send = sendSheet{}
+	s.commentsChanged(review)
+	s.notice = strconv.Itoa(n) + " " + pluralWord(n, "comment", "comments") + " in the prompt of “" + sessionTitle(sess) + "”: press Enter there"
+}
+
+// said reports it in text, the message as the user left it (made: as it was
+// written): one whose words were all taken out was not sent.
+func (it messageItem) said(text, made string) bool {
+	if text == strings.TrimSpace(made) {
+		return true
+	}
+	first, _, _ := strings.Cut(it.c.Body, "\n")
+	name := baseName(it.c.Path)
+	return strings.Contains(text, first) || it.c.Path != "" && strings.Contains(text, name)
+}
+
+func (s *State) sendStops() []string {
+	stops := []string{idSendText, idSendCopy}
+	if sess := s.agents.sessions[s.send.to]; sess != nil {
+		switch {
+		case sess.State == agent.Done && resumable(sess.ID):
+			stops = append(stops, idSendResume)
+		case sess.State == agent.NeedsPermission:
+			stops = append(stops, idSendAnswer)
+		}
+	}
+	if len(s.sendTo()) > 1 {
+		stops = append(stops, idSendPrev, idSendNext)
+	}
+	return append(stops, idSendGo)
+}
+
+func (s *State) sendPress(id string, fx flatte.Effects[State]) {
+	switch id {
+	case idSendGo:
+		s.sendComments(fx)
+	case idSendCopy:
+		fx.SetClipboard(agent.PlainCode(s.send.text.Value()))
+		s.notice = "Copied; the comments stay marked as not sent"
+	case idSendResume:
+		s.resumeSession(s.agents.sessions[s.send.to], fx)
+	case idSendAnswer:
+		s.askOf(s.send.to, fx)
+	case idSendPrev:
+		s.stepSendTo(-1)
+	case idSendNext:
+		s.stepSendTo(1)
+	}
+}
+
+func (s *State) sendKey(k flatte.KeyEvent, fx flatte.Effects[State]) {
+	b := &s.send
+	if !slices.Contains(s.sendStops(), b.focus) {
+		b.focus = idSendText // its control is gone
+	}
+	switch {
+	case k.Key == flatte.KeyEnter && (k.Mod.Contains(flatte.ModSuper) || k.Mod.Contains(flatte.ModCtrl)):
+		s.sendComments(fx)
+	case k.Key == flatte.KeyEscape && k.Mod == 0:
+		s.closeSend()
+	case k.Key == flatte.KeyTab && (k.Mod == 0 || k.Mod == flatte.ModShift):
+		b.focus = nextStop(s.sendStops(), b.focus, k.Mod == flatte.ModShift)
+	case b.focus == idSendText:
+		s.areaEvent(idSendText, &b.text, k, fx)
+	case k.Mod == 0 && (k.Key == flatte.KeyEnter || k.Key == flatte.KeyCharacter && k.Rune == ' '):
+		s.sendPress(b.focus, fx)
+	}
+}
+
+func (s *State) sendMouse(m flatte.MouseEvent, fx flatte.Effects[State]) {
+	b := &s.send
+	switch {
+	case m.Target == idSendText:
+		if m.Action == flatte.MousePress && !isWheel(m.Button) {
+			b.focus = idSendText
+		}
+		s.areaEvent(idSendText, &b.text, m, fx)
+	case m.Button != flatte.MouseLeft || m.Action != flatte.MousePress:
+	case m.Target == idSend || strings.HasPrefix(m.Target, idSend+"."):
+		s.sendPress(m.Target, fx)
+	default:
+		s.closeSend()
+	}
+}
+
+func sendWidth(frameW int, g bool) layout.Size {
+	return panelWidth(frameW, g, sendColumns, sendPoints)
+}
+
+func (s *State) sendView(frameW int, g bool) layout.Node {
+	b := &s.send
+	sess := s.agents.sessions[b.to]
+	var header []layout.Node
+	title := "Unknown session"
+	if sess != nil {
+		title = sessionTitle(sess)
+		header = append(header, agentIcon(sess.Agent))
+	}
+	header = append(header, layout.Label{NodeBase: layout.NodeBase{W: layout.Grow(1)}, Text: title, Style: strong, Truncate: true})
+	if all := s.sendTo(); len(all) > 1 {
+		header = append(header,
+			layout.Label{Text: fmt.Sprintf("%d of %d", max(slices.Index(all, b.to), 0)+1, len(all)), Style: subtle},
+			kit.Action{ID: idSendPrev, Icon: layout.IconChevronLeft, Glyph: "‹", Tooltip: "Previous session", Focused: b.focus == idSendPrev}.Layout(),
+			kit.Action{ID: idSendNext, Icon: layout.IconChevronRight, Glyph: "›", Tooltip: "Next session", Focused: b.focus == idSendNext}.Layout())
+	}
+	var body []layout.Node
+	status, can := s.sendStatus()
+	if status != "" {
+		body = append(body, layout.Label{NodeBase: layout.NodeBase{W: layout.Grow(1)}, Text: status, Style: layout.TextStyle{Color: layout.ColorWarning}, Wrap: true})
+	}
+	in := b.text.Layout(idSendText, b.focus == idSendText)
+	in.W, in.H = layout.Grow(1), layout.Fixed(min(max(strings.Count(b.text.Value(), "\n")+3, 6), sendLines, max(s.frameH-14, 5)))
+	in.Access.Label = "The message"
+	body = append(body, in)
+	button := func(id, label, tip string, plain bool) layout.Button {
+		return layout.Button{NodeBase: layout.NodeBase{ID: id, Tooltip: tip}, Label: label, Plain: plain, Focused: b.focus == id}
+	}
+	buttons := []layout.Node{button(idSendCopy, "Copy", "", true)}
+	for _, stop := range s.sendStops() {
+		switch stop {
+		case idSendResume:
+			buttons = append(buttons, button(stop, "Resume Session", "Continue it in a new terminal, then send", true))
+		case idSendAnswer:
+			buttons = append(buttons, button(stop, "Show Request", "", true))
+		}
+	}
+	send := button(idSendGo, "Type into Prompt", "You press Enter there  "+commentKeys(g), false)
+	send.Disabled = !can
+	buttons = append(buttons, layout.NewSpacer(), send)
+	body = append(body, layout.Row{NodeBase: layout.NodeBase{W: layout.Grow(1), Gap: 1}, Align: layout.AlignCenter, Children: buttons})
+	return kit.Popover{ID: idSend, Anchor: idSendAnchor, Width: sendWidth(frameW, g), Header: header, Inset: true,
+		Children: []layout.Node{layout.Col{NodeBase: layout.NodeBase{W: layout.Grow(1), Gap: 1, PadBottom: 1}, Children: body}}}.Layout()
+}

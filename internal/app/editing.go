@@ -820,8 +820,11 @@ func (s *State) mouseEditorArea(m flatte.MouseEvent, fx flatte.Effects[State]) b
 			px, py := m.Point()
 			s.mergeBodyClick(mv, px-float64(m.TargetRect.X), py-float64(m.TargetRect.Y), m.TargetRect.W, m.Clicks)
 		} else if dv := s.shownDiff(); dv != nil && m.Target == idEditorBody {
-			_, py := m.Point()
-			if y := py - float64(m.TargetRect.Y); !s.stageClick(dv, y, m.Clicks) {
+			px, py := m.Point()
+			y := py - float64(m.TargetRect.Y)
+			if s.chooseAt(dv, px-float64(m.TargetRect.X), y, m.Mod.Contains(flatte.ModShift), false) {
+				s.lineDrag = true
+			} else if !s.stageClick(dv, y, m.Clicks) {
 				s.diffBodyClick(dv, y)
 			}
 		} else if m.Target == idEditorBody {

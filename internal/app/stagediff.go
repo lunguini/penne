@@ -178,6 +178,7 @@ func (s *State) stageClick(dv *diffView, y float64, clicks int) bool {
 	}
 	switch rows[i].Kind {
 	case diff.Removed, diff.Added, diff.Changed:
+		dv.chosen, dv.remark = nil, ""
 		dv.pickRow(rows[i], clicks == 2 || dv.reviewing()) // a review picks whole changes
 		return true
 	}

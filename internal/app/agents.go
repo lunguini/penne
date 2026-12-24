@@ -12,6 +12,7 @@ import (
 	"github.com/lunguini/flatte/flatui"
 
 	"github.com/lunguini/penne/internal/agent"
+	"github.com/lunguini/penne/internal/restore"
 )
 
 // Layout IDs of the Agents pane.
@@ -36,8 +37,9 @@ type agentState struct {
 	// accepted is the changes marked reviewed in each session's review of
 	// a file (session, NUL, diff path), by hunkKey (agentreview.go).
 	accepted map[string]map[string]bool
-	narrow   bool    // Files and Changed Files show only its files
-	touched  touches // what its files are to the tree (refreshTouches)
+	comments []restore.Comment // the user's on sessions' changes, in the order written (comments.go)
+	narrow   bool              // Files and Changed Files show only its files
+	touched  touches           // what its files are to the tree (refreshTouches)
 
 	clock    time.Time // now, for how long sessions have waited (a tick old)
 	listing  bool      // a listing of sessions is being made
@@ -173,7 +175,7 @@ func (s *State) listSessions(fx flatte.Effects[State]) {
 				s.locate(sess, fx)
 			}
 			s.waitingChanged()
-			s.forgetAcceptedOf("") // sessions the listing found gone
+			s.forgetReviewOf("") // sessions the listing found gone
 			s.returnEnded(live)
 		})
 }
@@ -189,7 +191,7 @@ func (s *State) agentReport(e agent.Event, fx flatte.Effects[State]) {
 	live := s.liveTerminals()
 	s.agents.sessions.Apply(e)
 	if s.agents.sessions[id] == nil {
-		s.forgetAcceptedOf(id) // ended with nothing to show
+		s.forgetReviewOf(id) // ended with nothing to show
 	}
 	defer s.followTouches()
 	defer s.readBriefs()

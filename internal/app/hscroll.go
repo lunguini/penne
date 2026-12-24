@@ -98,7 +98,7 @@ func (s *State) diffExtent(dv *diffView, w, h int) (cols, widest int) {
 	rows := s.diffRowsAt(dv, side)
 	top := min(max(int(dv.pos), 0), len(rows))
 	for _, r := range rows[top:min(top+max(h, 1)+1, len(rows))] {
-		if r.Kind == diff.Note || r.Kind == diff.Fold || r.Kind == diff.FormattingFold {
+		if r.Kind == diff.Note || r.Kind == diff.Remark || r.Kind == diff.Fold || r.Kind == diff.FormattingFold {
 			continue
 		}
 		if side || r.Kind != diff.Added {

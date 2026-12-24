@@ -134,7 +134,7 @@ func TestReviewAcceptedMarksGoWithTheSession(t *testing.T) {
 	s.agents.accepted["gone\x00b.txt"] = map[string]bool{"x": true}
 	s.agents.accepted["b\x00c.txt"] = map[string]bool{"x": true}
 	s.agents.sessions["b"] = &agent.Session{ID: "b", State: agent.Working, Reported: true}
-	s.forgetAcceptedOf("") // sessions that are gone
+	s.forgetReviewOf("") // sessions that are gone
 	if _, ok := s.agents.accepted["gone\x00b.txt"]; ok || len(s.agents.accepted) != 2 {
 		t.Fatalf("after pruning: %v", s.agents.accepted)
 	}
@@ -142,7 +142,7 @@ func TestReviewAcceptedMarksGoWithTheSession(t *testing.T) {
 	if _, ok := s.agents.accepted["b\x00c.txt"]; ok {
 		t.Fatalf("a forgotten session's marks stay: %v", s.agents.accepted)
 	}
-	s.forgetAcceptedOf("a") // its review is over
+	s.forgetReviewOf("a") // its review is over
 	if len(s.agents.accepted) != 0 {
 		t.Fatalf("left %v", s.agents.accepted)
 	}
@@ -177,26 +177,15 @@ func TestReviewRejectAll(t *testing.T) {
 	waitFor(t, d, "the file put back", func(*State) bool { b, _ := os.ReadFile(filepath.Join(root, "a.txt")); return string(b) == reviewBefore })
 }
 
-// Comment types the picked change's place and the comment into the
-// session's terminal, without Enter.
-func TestReviewComment(t *testing.T) {
+// Send to Agent types the picked change's place into the prompt of the
+// session reviewed, without Enter.
+func TestReviewSendToAgent(t *testing.T) {
 	t.Parallel()
 	d, _, _ := reviewing(t)
-	s := d.State()
-	tm, q := withTerminal(t, d)
-	tm.id = 7
-	s.agents.sessions["a"].Terminal = "7"
-	s.activatePane(0)
-	s.focus.Select(int(PaneEditor))
-	d.Frame()
+	_, q := reviewTerminal(t, d)
 	clickText(t, d, "EIGHT", 0, 0, flatte.MouseLeft, 1)
-	clickText(t, d, "Comment…", 0, 0, flatte.MouseLeft, 1)
-	if !s.prompt.open || s.prompt.comment == nil {
-		t.Fatal("no comment prompt")
-	}
-	typeText(d, "use a constant")
-	d.Send(key(flatte.KeyEnter))
-	if got := readQueue(q, "constant "); got != "@a.txt#L8 — use a constant " {
+	d.Send(flatte.MenuEvent{ID: mSendToAgent})
+	if got := readQueue(q, "L8 "); got != "@a.txt#L8 " {
 		t.Fatalf("typed %q", got)
 	}
 }

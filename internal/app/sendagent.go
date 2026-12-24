@@ -10,8 +10,8 @@ import (
 	"github.com/lunguini/penne/internal/term"
 )
 
-// Send to Agent types a place — a file or folder, lines of code, a
-// problem, a comment on a change — into an agent session's terminal as a
+// Send to Agent types a place — a file or folder, lines of code or of a
+// review, a problem — into an agent session's terminal as a
 // reference the agent reads, and never presses Enter: the user finishes
 // the prompt. Claude Code gets a file mention (@path#L12-30), other agents
 // path:12-30 and, for a selection, the lines in a fence.
@@ -36,17 +36,17 @@ type agentRef struct {
 	path     string   // absolute
 	from, to int      // its lines, from 1 (0: the whole file or folder)
 	dir      bool     // a folder
+	missing  bool     // a file that is not there: named, as there is nothing to mention
 	snippet  []string // the selected lines, for agents with no file mentions
 	lang     string   // the snippet's fence language
-	note     string   // said after the place: a problem's message, a comment
+	quote    bool     // the file no longer has the snippet: every agent needs it
+	note     string   // said after the place: a problem's message
 	sep      string   // between the place and the note
 }
 
-// text is r as typed for an agent of kind working in cwd: paths relative
-// to cwd when inside it. A fenced snippet needs a bracketed paste, where a
-// line break is text rather than Enter. It ends where the user goes on
-// typing.
-func (r agentRef) text(kind agent.Kind, cwd string, bracketed bool) string {
+// place is where r is, as an agent of kind working in cwd reads it: paths
+// relative to cwd when inside it.
+func (r agentRef) place(kind agent.Kind, cwd string) string {
 	p := r.path
 	if rel, ok := within(cwd, r.path); ok && cwd != "" {
 		p = rel
@@ -54,21 +54,29 @@ func (r agentRef) text(kind agent.Kind, cwd string, bracketed bool) string {
 	if r.dir {
 		p += "/"
 	}
-	lines, mark, dash := "", ":", "-"
-	if kind == agent.Claude {
-		p, mark, dash = "@"+p, "#L", "-"
+	mark := ":"
+	if kind == agent.Claude && !r.missing {
+		p, mark = "@"+p, "#L"
 	}
+	p = noBreaks.Replace(p)
 	if r.from > 0 {
-		lines = mark + strconv.Itoa(r.from)
+		p += mark + strconv.Itoa(r.from)
 		if r.to > r.from {
-			lines += dash + strconv.Itoa(r.to)
+			p += "-" + strconv.Itoa(r.to)
 		}
 	}
-	out := noBreaks.Replace(p) + lines
+	return p
+}
+
+// text is r as typed for an agent of kind working in cwd. A fenced snippet needs a bracketed paste, where a
+// line break is text rather than Enter. It ends where the user goes on
+// typing.
+func (r agentRef) text(kind agent.Kind, cwd string, bracketed bool) string {
+	out := r.place(kind, cwd)
 	if note := strings.Join(strings.Fields(r.note), " "); note != "" {
 		out += r.sep + note
 	}
-	if kind != agent.Claude && r.note == "" && len(r.snippet) > 0 && bracketed {
+	if (kind != agent.Claude || r.quote) && r.note == "" && len(r.snippet) > 0 && bracketed {
 		return out + "\n```" + r.lang + "\n" + strings.Join(r.snippet, "\n") + "\n```\n"
 	}
 	return out + " "
@@ -95,7 +103,8 @@ func (s *State) sendTargets() []*agent.Session {
 	return out
 }
 
-// sendTarget is the session the shortcut sends to: the one last sent to,
+// sendTarget is the session the shortcut sends to: the one reviewed, else
+// the one last sent to,
 // else the one selected in Agents, else the shown terminal's, else the
 // only one (nil: none, or a choice to make).
 func (s *State) sendTarget() *agent.Session {
@@ -107,6 +116,9 @@ func (s *State) sendTarget() *agent.Session {
 			}
 		}
 		return nil
+	}
+	if t := find(s.reviewSession()); t != nil {
+		return t // the one whose work is on show
 	}
 	if t := find(s.agents.sentTo); t != nil {
 		return t
@@ -213,6 +225,9 @@ func (s *State) refFrom(source string) (agentRef, bool) {
 // codeRef is the editor's selection (its lines, the text for a fence) or
 // the caret's line.
 func (s *State) codeRef() (agentRef, bool) {
+	if dv := s.shownDiff(); dv != nil && dv.reviewing() {
+		return s.diffRef(dv)
+	}
 	f := s.currentFile()
 	if !f.ready() || isPage(f.path) {
 		s.notice = "Nothing to send: open a file, or select one in Files"
@@ -242,16 +257,23 @@ func (s *State) sendToAgent(sess *agent.Session, ref agentRef, fx flatte.Effects
 		s.notice = "“" + sessionTitle(sess) + "” is asking for permission: answer it first (a key there answers it)"
 		return
 	}
+	s.typeToAgent(sess, func(cwd string, bracketed bool) string { return ref.text(sess.Agent, cwd, bracketed) }, fx)
+}
+
+// typeToAgent types text, made for its folder and terminal, into sess's
+// terminal, showing that. False, with a notice, when it cannot.
+func (s *State) typeToAgent(sess *agent.Session, text func(cwd string, bracketed bool) string, fx flatte.Effects[State]) bool {
 	s.showSession(sess, fx)
 	tm := s.terminalOf(sess)
 	if tm == nil || tm.exited || s.terminalHidden(tm) {
-		return // showSession said why
+		return false // showSession said why
 	}
 	cwd := sess.Cwd
 	if cwd == "" {
 		cwd = tm.restoreDir()
 	}
 	tm.back, tm.sel = 0, term.Span{}
-	tm.screen.Paste(ref.text(sess.Agent, cwd, tm.screen.BracketedPaste()))
+	tm.screen.Paste(text(cwd, tm.screen.BracketedPaste()))
 	s.agents.sentTo = sess.ID
+	return true
 }

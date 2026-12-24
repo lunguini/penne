@@ -89,7 +89,7 @@ func (d diffRows) cell(right bool, i, cw int, bg color.Color) string {
 	if i < 0 {
 		return lipgloss.NewStyle().Background(d.dc.empty).Render(strings.Repeat(" ", cw))
 	}
-	num := d.pickMark(right, i, bg) + d.gutter(bg).Render(fmt.Sprintf("%*d  ", d.gw, i+1))
+	num := d.pickMark(right, i, bg) + d.gutter(bg).Render(fmt.Sprintf("%*d", d.gw, i+1)) + d.remarkMark(d.dv.remarked(right, i), bg) + d.gutter(bg).Render(" ")
 	return fitCells(num+d.text(right, i, bg), bg, cw)
 }
 
@@ -104,10 +104,13 @@ func (d diffRows) unified(r diff.Row) string {
 		return fmt.Sprintf("%*d", d.gw, k+1)
 	}
 	mark := gst.Render(" ")
-	if r.Kind == diff.Removed || r.Kind == diff.Added {
+	switch {
+	case r.Kind == diff.Removed || r.Kind == diff.Added:
 		mark = d.pickMark(right, i, bg)
+	case d.dv.chose(true, r.B):
+		mark = d.pickMark(true, r.B, bg)
 	}
-	lead := mark + gst.Render(num(r.A)+" "+num(r.B)+" ") + sign + gst.Render(" ")
+	lead := mark + gst.Render(num(r.A)+" "+num(r.B)) + d.remarkMark(d.dv.remarked(false, r.A) || d.dv.remarked(true, r.B), bg) + sign + gst.Render(" ")
 	return fitCells(lead+d.text(right, i, bg), bg, d.w)
 }
 
@@ -146,10 +149,11 @@ func (d diffRows) pickMark(right bool, i int, bg color.Color) string {
 	if right {
 		side = 1
 	}
-	if !d.dv.picked(right, i) && d.accepted[side][i] {
+	picked := d.dv.picked(right, i) || d.dv.chose(right, i)
+	if !picked && d.accepted[side][i] {
 		return d.gutter(bg).Foreground(d.p.Success).Render("✓")
 	}
-	if !d.dv.picked(right, i) {
+	if !picked {
 		return d.gutter(bg).Render(" ")
 	}
 	st := lipgloss.NewStyle().Foreground(d.p.Info).Bold(true)
@@ -157,6 +161,37 @@ func (d diffRows) pickMark(right bool, i int, bg color.Color) string {
 		st = st.Background(bg)
 	}
 	return st.Render("▌")
+}
+
+// remarkMark is the cell after a line's number: a dot on a commented one.
+func (d diffRows) remarkMark(on bool, bg color.Color) string {
+	if !on {
+		return d.gutter(bg).Render(" ")
+	}
+	return d.gutter(bg).Foreground(d.p.Info).Render("•")
+}
+
+// remark is a line of a comment, on its lines' side.
+func (d diffRows) remark(r diff.Row, side bool) string {
+	m := d.dv.remarks[r.Mark]
+	bg, bar := theme.Mix(d.p.Content, d.p.Info, 0.10), "▎"
+	if d.dv.remark == m.id {
+		bg = theme.Mix(d.p.Content, d.p.Info, 0.22)
+	}
+	st := lipgloss.NewStyle().Background(bg)
+	text, state := r.Text, ""
+	if label := m.label(); r.N == 0 && strings.HasPrefix(text, label) {
+		state, text = label, text[len(label):]
+	}
+	line := st.Foreground(d.p.Info).Render("  "+bar+" ") + st.Foreground(d.p.TextSecondary).Render(state) + st.Foreground(d.p.Text).Render(text)
+	half := (d.w - 1) / 2
+	switch {
+	case !side:
+		return fitCells(line, bg, d.w)
+	case r.JumpB:
+		return strings.Repeat(" ", half+1) + fitCells(line, bg, d.w-half-1)
+	}
+	return fitCells(line, bg, half) + strings.Repeat(" ", d.w-half)
 }
 
 // gutter is the line numbers' style on bg.

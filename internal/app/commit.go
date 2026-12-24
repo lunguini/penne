@@ -539,8 +539,15 @@ func (s *State) commitMessageKey(k flatte.KeyEvent, fx flatte.Effects[State]) bo
 }
 
 // typingArea is the text area that has the keyboard, by its node's ID: the
-// commit message or a merge's hand-written result; nil when none has.
+// open overlay's, the commit message or a merge's hand-written result; nil
+// when none has.
 func (s *State) typingArea() (string, *flatui.Textarea) {
+	if o := s.shownOverlay(); o != nil {
+		if o.area != nil {
+			return o.area(s)
+		}
+		return "", nil
+	}
 	if s.commitTyping() {
 		return idCommitMessage, &s.commit.msg
 	}

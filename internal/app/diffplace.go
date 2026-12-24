@@ -73,7 +73,7 @@ func (s *State) diffRowsVersion(dv *diffView) uint64 {
 	if dv == nil {
 		return 0
 	}
-	v := 2 * (dv.opsVersion + dv.resultVersion + dv.foldVersion)
+	v := 2 * (dv.opsVersion + dv.resultVersion + dv.foldVersion + dv.noted)
 	if s.sideBySide() {
 		v++
 	}

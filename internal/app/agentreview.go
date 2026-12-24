@@ -18,6 +18,7 @@ import (
 	"github.com/lunguini/penne/internal/agent"
 	"github.com/lunguini/penne/internal/buffer"
 	"github.com/lunguini/penne/internal/diff"
+	"github.com/lunguini/penne/internal/restore"
 	"github.com/lunguini/penne/internal/vcs"
 	"github.com/lunguini/penne/internal/workspace"
 )
@@ -27,8 +28,8 @@ import (
 // picks). The strip under the diff's bar accepts the picked changes
 // (marked reviewed for the session, a ✓ in the gutter), rejects them (the
 // working copy takes them back: an open buffer as one undo step, saved
-// when it was clean; else the file on disk), or comments on them (typed
-// into the session's terminal, as Send to Agent does). Accept All and
+// when it was clean; else the file on disk), or comments on them
+// (commentbox.go), as on lines picked by their numbers. Accept All and
 // Reject All act on the file. A finished session's worktree can be
 // removed from its list (cleanupWorktree).
 
@@ -184,13 +185,24 @@ func (s *State) reviewBarAt(v paneView, dv *diffView, g bool) layout.Node {
 	switch {
 	case len(hs) == 0:
 		text = "No changes left to review"
+	case dv.chosen != nil:
+		what := linesName(dv.chosen.span())
+		if dv.chosen.old {
+			what = "Old " + what
+		} else {
+			what = strings.ToUpper(what[:1]) + what[1:]
+		}
+		return pickBar(v, idReviewBar, what+" picked", "", []pickButton{
+			{id: idReviewClear, label: "Clear", tip: "Unpick the lines"},
+			{id: idReviewComment, label: "Comment…", tip: s.tip("Comment on these lines", mComment)},
+		}, g)
 	case picked > 0:
 		text = strconv.Itoa(picked) + " " + pluralWord(picked, "change", "changes") + " picked"
 		buttons = append(buttons,
 			pickButton{id: idReviewClear, label: "Clear", tip: "Unpick every change"},
 			pickButton{id: idReviewAccept, label: "Accept", tip: "Mark the picked changes reviewed"},
 			pickButton{id: idReviewReject, label: "Reject", tip: rejectTip, disabled: dv.unsure != ""},
-			pickButton{id: idReviewComment, label: "Comment…", tip: "Type a comment on the picked changes into the session's terminal"},
+			pickButton{id: idReviewComment, label: "Comment…", tip: s.tip("Comment on the picked changes", mComment)},
 		)
 		return pickBar(v, idReviewBar, text, tip, buttons, g) // the file's buttons come back with Clear
 	}
@@ -221,6 +233,7 @@ func (s *State) reviewBarClick(target string, fx flatte.Effects[State]) bool {
 	switch target {
 	case idReviewClear:
 		dv.clearPicks()
+		dv.chosen = nil
 	case idReviewAccept, idReviewAcceptAll:
 		s.acceptChanges(dv, target == idReviewAcceptAll)
 	case idReviewReject:
@@ -228,7 +241,7 @@ func (s *State) reviewBarClick(target string, fx flatte.Effects[State]) bool {
 	case idReviewRejectAll:
 		s.confirmRejectAll(dv, fx)
 	case idReviewComment:
-		s.openComment(dv)
+		s.commentHere()
 	}
 	return true
 }
@@ -285,15 +298,18 @@ func (s *State) acceptedOf(key string) map[string]bool {
 	return acc
 }
 
-// forgetAcceptedOf drops the accepted marks of sessions no longer known,
+// forgetReviewOf drops the accepted marks and comments of sessions no longer known,
 // and of session (its review is over; "": none).
-func (s *State) forgetAcceptedOf(session string) {
+func (s *State) forgetReviewOf(session string) {
 	for key := range s.agents.accepted {
 		id, _, _ := strings.Cut(key, "\x00")
 		if id == session || s.agents.sessions[id] == nil {
 			delete(s.agents.accepted, key)
 		}
 	}
+	s.agents.comments = slices.DeleteFunc(s.agents.comments, func(c restore.Comment) bool {
+		return c.Session == session || s.agents.sessions[c.Session] == nil
+	})
 }
 
 // changedOutside reports a review whose text is not the session's edits
@@ -505,57 +521,23 @@ func (s *State) keepRejected(dv *diffView, was, left string, fx flatte.Effects[S
 		func(*State, struct{}, error) {})
 }
 
-// pickedRef is the picked changes' place in the working copy: their lines
-// there (a change that only removes is the line where it was).
-func (s *State) pickedRef(dv *diffView) (agentRef, bool) {
-	lo, hi := -1, -1
-	for _, h := range dv.hunks() {
-		if !dv.hunkPicked(h) {
-			continue
-		}
-		_, bs := opLines(dv.ops[h.from:h.to])
-		first, last := dv.ops[h.from].B0, dv.ops[h.from].B0
-		if len(bs) > 0 {
-			first, last = bs[0], bs[len(bs)-1]
-		}
-		first, last = min(first, max(len(dv.work)-1, 0)), min(last, max(len(dv.work)-1, 0))
-		if lo < 0 || first < lo {
-			lo = first
-		}
-		hi = max(hi, last)
-	}
-	if lo < 0 {
+// diffRef is what is picked in a review, for Send to Agent: its lines as
+// the file has them, or the old ones with the line they were at.
+func (s *State) diffRef(dv *diffView) (agentRef, bool) {
+	about, ok := dv.aboutLines()
+	if !ok || !dv.computed {
+		s.notice = "Nothing to send: pick a change or lines first"
 		return agentRef{}, false
 	}
-	return agentRef{path: onDisk(s.rootAbs(), dv.path), from: lo + 1, to: hi + 1, sep: " — "}, true
-}
-
-// openComment asks for a comment on the picked changes, to type into the
-// session's terminal.
-func (s *State) openComment(dv *diffView) {
-	sess := s.agents.sessions[dv.review]
-	if sess == nil || sess.State == agent.Done {
-		s.notice = "The session has ended: resume it to comment"
-		return
+	line, n := about.span()
+	lang, _ := s.languageFor(dv.path)
+	ref := agentRef{path: onDisk(s.rootAbs(), dv.path), from: line + 1, to: line + n, lang: lang,
+		snippet: slices.Clone(dv.side(about.old).Lines(line, line+n))}
+	if about.old {
+		at := min(opHolding(dv.ops, line, false).B0, max(len(dv.work)-1, 0)) + 1
+		ref.from, ref.to, ref.quote = at, at, true
 	}
-	ref, ok := s.pickedRef(dv)
-	if !ok {
-		return
-	}
-	s.closeOverlay()
-	s.prompt = prompt{open: true, session: sess.ID, comment: &ref}
-}
-
-// sendComment types the prompt's comment into its session's terminal.
-func (s *State) sendComment(p prompt, fx flatte.Effects[State]) {
-	text := strings.TrimSpace(p.query.Value)
-	sess := s.agents.sessions[p.session]
-	if text == "" || sess == nil {
-		return
-	}
-	ref := *p.comment
-	ref.note = text
-	s.sendToAgent(sess, ref, fx)
+	return ref, true
 }
 
 // cleanupOffer reports a list whose session ran in a worktree of its own
@@ -647,7 +629,7 @@ func (s *State) cleanupWorktree(cl *changeList, known vcs.Losses, fx flatte.Effe
 				return
 			}
 			s.notice = "Removed the worktree " + s.tildePath(top)
-			s.forgetAcceptedOf(cl.agent)
+			s.forgetReviewOf(cl.agent)
 			if branch != "" {
 				s.notice += "; branch " + branch + " kept"
 			}

@@ -25,11 +25,11 @@ func (s *State) pasteTarget() pasteTarget {
 	if id, field := s.textInput(); field != nil {
 		return pasteTarget{id: id, field: field}
 	}
-	if s.activeOverlay() != overlayNone {
-		return pasteTarget{}
-	}
 	if id, a := s.typingArea(); a != nil {
 		return pasteTarget{id: id, area: a}
+	}
+	if s.activeOverlay() != overlayNone {
+		return pasteTarget{}
 	}
 	switch s.focused() {
 	case PaneTerminal:
@@ -61,6 +61,13 @@ func (s *State) requestPaste(fx flatte.Effects[State]) {
 
 func (s *State) cancelFieldPaste(fields ...*flatui.TextField) {
 	if p := s.clipboardPaste; p != nil && p.field != nil && slices.Contains(fields, p.field) {
+		*p = pasteTarget{}
+	}
+}
+
+// cancelAreaPaste is cancelFieldPaste for a text area.
+func (s *State) cancelAreaPaste(a *flatui.Textarea) {
+	if p := s.clipboardPaste; p != nil && p.area == a {
 		*p = pasteTarget{}
 	}
 }
