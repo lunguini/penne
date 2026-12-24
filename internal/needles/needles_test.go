@@ -1,0 +1,195 @@
+package needles
+
+import (
+	"context"
+	"fmt"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/lunguini/penne/internal/diff"
+)
+
+func TestAnalyzeOrdersByKindAndCapsFindings(t *testing.T) {
+	files := []InputFile{
+		{Path: "p/b.go", Language: "go", OldLines: splitLines("package p\n\nfunc f() {\n\twork()\n}"), NewLines: splitLines("package p\n\nfunc f() {\n\tfmt.Println(\"x\")\n\twork()\n}")},
+		{Path: "p/a.go", Language: "go", OldLines: splitLines("package p\n\nfunc f() error {\n\treturn nil\n}"), NewLines: splitLines("package p\n\nfunc f() error {\n\treturn nil //nolint:nilnil\n}")},
+		{Path: "p/a_test.go", Language: "go", OldLines: splitLines("package p\n\nfunc TestA(t *testing.T) {\n\twork()\n}"), NewLines: splitLines("package p\n\nfunc TestA(t *testing.T) {\n\tt.Skip(\"x\")\n\twork()\n}")},
+	}
+	got := Analyze(context.Background(), files, Budget{})
+	want := []Kind{TestsWeakened, CheckerSilenced, Leftover}
+	if len(got.Findings) != len(want) || got.Omitted != 0 || got.Truncated {
+		t.Fatalf("Analyze() = %#v", got)
+	}
+	for i, kind := range want {
+		if got.Findings[i].Kind != kind {
+			t.Fatalf("finding %d is %s, want %s: %#v", i, got.Findings[i].Kind, kind, got.Findings)
+		}
+	}
+	got = Analyze(context.Background(), files, Budget{MaxFindings: 2})
+	if len(got.Findings) != 2 || got.Omitted != 1 {
+		t.Fatalf("cap of two = %d findings, %d omitted: %#v", len(got.Findings), got.Omitted, got)
+	}
+	if got = Analyze(context.Background(), files, Budget{MaxFindings: 99}); got.Omitted != 0 || len(got.Findings) != 3 {
+		t.Fatalf("MaxFindings above the default is clamped: %#v", got)
+	}
+}
+
+func TestAnalyzeStopsAtItsBudget(t *testing.T) {
+	nolint := InputFile{Path: "p/a.go", Language: "go", OldLines: splitLines("package p\n\nfunc f() error {\n\treturn nil\n}"), NewLines: splitLines("package p\n\nfunc f() error {\n\treturn nil //nolint:nilnil\n}")}
+	prints := InputFile{Path: "p/b.go", Language: "go", OldLines: splitLines("package p\n\nfunc g() {}"), NewLines: splitLines("package p\n\nfunc g() {\n\tfmt.Println(\"x\")\n}")}
+
+	got := Analyze(context.Background(), []InputFile{nolint, prints}, Budget{MaxFiles: 1})
+	if !got.Truncated || len(got.Findings) != 1 || got.Findings[0].Kind != CheckerSilenced {
+		t.Fatalf("one file read: %#v", got)
+	}
+	got = Analyze(context.Background(), []InputFile{prints, nolint}, Budget{MaxLines: 10})
+	if !got.Truncated || len(got.Findings) != 1 || got.Findings[0].Kind != Leftover {
+		t.Fatalf("lines spent on the first file: %#v", got)
+	}
+	enough := sideBytes(prints.OldLines) + sideBytes(prints.NewLines)
+	got = Analyze(context.Background(), []InputFile{prints, nolint}, Budget{MaxBytes: enough})
+	if !got.Truncated || len(got.Findings) != 1 || got.Findings[0].Kind != Leftover {
+		t.Fatalf("bytes spent on the first file: %#v", got)
+	}
+	got = Analyze(context.Background(), []InputFile{nolint}, Budget{MaxFileBytes: 20})
+	if !got.Truncated || len(got.Findings) != 0 {
+		t.Fatalf("a side over MaxFileBytes is skipped: %#v", got)
+	}
+}
+
+func TestAnalyzeStopsAtOnceWhenCancelled(t *testing.T) {
+	file := InputFile{Path: "p/a.go", Language: "go", OldLines: splitLines("package p\n\nfunc f() error {\n\treturn nil\n}"), NewLines: splitLines("package p\n\nfunc f() error {\n\treturn nil //nolint:nilnil\n}")}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	started := time.Now()
+	got := Analyze(ctx, []InputFile{file}, Budget{})
+	if len(got.Findings) != 0 || time.Since(started) > 50*time.Millisecond {
+		t.Fatalf("a cancelled Analyze() = %#v after %v", got, time.Since(started))
+	}
+	// Done while a file is being read: nothing of it is reported.
+	slow := []InputFile{file, file, file, file, file}
+	got = Analyze(context.Background(), slow, Budget{MaxDuration: time.Microsecond})
+	if time.Since(started) > time.Second {
+		t.Fatalf("a budget of a microsecond took %v", time.Since(started))
+	}
+	_ = got
+}
+
+func TestAnalyzeUsesAGivenDiffOrChecksIt(t *testing.T) {
+	old := splitLines("package p\n\nfunc f() error {\n\treturn nil\n}")
+	new := splitLines("package p\n\nfunc f() error {\n\treturn nil //nolint:nilnil\n}")
+	ops := diff.Lines(old, new)
+	one := Analyze(context.Background(), []InputFile{{Path: "p/a.go", Language: "go", OldLines: old, NewLines: new, Diff: ops}}, Budget{})
+	none := Analyze(context.Background(), []InputFile{{Path: "p/a.go", Language: "go", OldLines: old, NewLines: new}}, Budget{})
+	if len(one.Findings) != 1 || len(none.Findings) != 1 || one.Findings[0].Message != none.Findings[0].Message {
+		t.Fatalf("with a diff %#v, without %#v", one, none)
+	}
+	// A diff that does not describe the lines is recomputed, not trusted.
+	stale := []diff.Op{{Kind: diff.Equal, A0: 0, A1: len(old), B0: 0, B1: len(new)}}
+	got := Analyze(context.Background(), []InputFile{{Path: "p/a.go", Language: "go", OldLines: old, NewLines: new, Diff: stale}}, Budget{})
+	if len(got.Findings) != 1 {
+		t.Fatalf("a stale diff hid the finding: %#v", got)
+	}
+}
+
+func TestAnalyzeSkipsWhatItCannotRead(t *testing.T) {
+	files := []InputFile{
+		{Path: "p/a.go", Language: "go", OldLines: nil, NewLines: splitLines("not go at all {{{")},
+		{Path: "p/b.txt", Language: "", OldLines: splitLines("nothing"), NewLines: splitLines("nolint: everything")},
+		{Path: "p/c.go", Language: "go", OldLines: splitLines("package p"), NewLines: splitLines("package p")},
+	}
+	got := Analyze(context.Background(), files, Budget{})
+	if len(got.Findings) != 0 || got.Truncated {
+		t.Fatalf("unreadable or unchanged files give nothing: %#v", got)
+	}
+	// A conflict marker is read even where nothing parses.
+	files[0].NewLines = splitLines("package p\n<<<<<<< HEAD\nfunc ours() {}\n=======\nfunc theirs() {}\n>>>>>>> other")
+	got = Analyze(context.Background(), files[:1], Budget{})
+	if len(got.Findings) != 1 || got.Findings[0].Kind != Leftover || got.Findings[0].StartLine != 2 || got.Findings[0].EndLine != 6 {
+		t.Fatalf("conflict block: %#v", got)
+	}
+}
+
+// benchFile is a hundred lines of ordinary Go on each side, a ninth of the
+// lines changed: a hundred of them make the review budget's 20k changed lines.
+func benchFile(i int) InputFile {
+	old, new := make([]string, 0, 110), make([]string, 0, 110)
+	head := []string{"package bench", "", "import (", "\t\"context\"", "\t\"io\"", "\t\"sync\"", ")", ""}
+	old, new = append(old, head...), append(new, head...)
+	for f := 0; f < 9; f++ {
+		body := []string{
+			fmt.Sprintf("func step%d%d(c io.Closer, ctx context.Context, n int) error {", i, f),
+			fmt.Sprintf("\tmu := &sync.Mutex{} // step %d%d", i, f),
+			"\tmu.Lock()",
+			"\tdefer mu.Unlock()",
+			"\tctx, cancel := context.WithTimeout(ctx, 5*time.Second)",
+			fmt.Sprintf("\tdefer cancel() // v%d", f),
+			fmt.Sprintf("\tif err := read(n); err != nil { // step %d%d", i, f),
+			"\t\treturn err",
+			"\t}",
+			"\t_ = c",
+			"\treturn nil",
+			"}",
+			"",
+		}
+		changed := append([]string(nil), body...)
+		changed[4] = "\tctx, cancel := context.WithTimeout(ctx, 10*time.Second)"
+		changed[6] = fmt.Sprintf("\tif err := read(n); err == nil { // step %d%d", i, f)
+		changed[9] = "\t_, _ = c, err"
+		old = append(old, body...)
+		new = append(new, changed...)
+	}
+	return InputFile{Path: fmt.Sprintf("p/file%d.go", i), Language: "go", OldLines: old, NewLines: new}
+}
+
+func BenchmarkAnalyze100Files20KChangedLines(b *testing.B) {
+	files := make([]InputFile, 100)
+	changed := 0
+	for i := range files {
+		files[i] = benchFile(i)
+		changed += len(files[i].OldLines) + len(files[i].NewLines)
+	}
+	if changed < 20_000 {
+		b.Fatalf("the fixture has %d changed lines, want 20k", changed)
+	}
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		got := Analyze(context.Background(), files, Budget{})
+		b.StopTimer()
+		if got.Truncated {
+			b.Fatalf("the default budget did not finish: %#v", got)
+		}
+		if len(got.Findings) == 0 {
+			b.Fatalf("the fixture found nothing")
+		}
+		b.StartTimer()
+	}
+}
+
+func FuzzAnalyze(f *testing.F) {
+	f.Add("go", "p/value.go", "package p\nfunc f() { err := read() }", "package p\nfunc f() { _ = read() }")
+	f.Add("go", "p/value_test.go", "package p\nfunc TestValue(t *testing.T) { t.Fatal() }", "package p\nfunc TestValue(t *testing.T) { t.Skip() }")
+	f.Add("go", "p/value.go", "package p", "package p\n<<<<<<< HEAD\n=======\n>>>>>>> x")
+	f.Add("go", "p/value.go", "package p\nfunc f() {\n\tdefer c.Close()\n}", "")
+	f.Add("javascript", "p/value.test.js", "it(\"works\", () => {})", "it.only(\"works\", () => {})")
+	f.Add("typescript", "p/value.ts", "const x = 1", "// @ts-ignore\nconst x = await read()")
+	f.Add("python", "p/test_value.py", "def test_value():\n    assert 1", "@pytest.mark.skip\ndef test_value():\n    assert 1")
+	f.Add("rust", "p/value.rs", "fn f() {}", "#[allow(dead_code)]\nfn f() { todo!() }")
+	f.Add("java", "p/Value.java", "class V { void f() {} }", "class V { @SuppressWarnings(\"x\") void f() {} }")
+	f.Add("json", "tsconfig.json", "{\"strict\": true}", "{\"strict\": false}")
+	f.Add("markdown", "README.md", "Title\n=====", "<<<<<<< HEAD\nTitle\n=======\n>>>>>>> x")
+	f.Add("", "p/none", "\x00\xff\xfe", "<<<<<<<")
+	f.Add("go", "p/value.go", strings.Repeat("func f() { err := read() }\n", 300), strings.Repeat("func f() { _ = read() }\n", 300))
+	f.Add("go", "p/value.go", "package p\nfunc f() { s := \"\\\"\" }", "package p\nfunc f() { s := ` raw \n string ` }")
+	f.Fuzz(func(t *testing.T, language, path, old, new string) {
+		if len(language)+len(path)+len(old)+len(new) > 16<<10 {
+			t.Skip()
+		}
+		Analyze(context.Background(), []InputFile{
+			{Path: path, Language: language, OldLines: splitLines(old), NewLines: splitLines(new)},
+			{Path: path + "x", Language: language, OldLines: splitLines(new), NewLines: splitLines(old)},
+		}, Budget{MaxDuration: 20 * time.Millisecond, MaxBytes: 32 << 10, MaxLines: 2048})
+	})
+}
