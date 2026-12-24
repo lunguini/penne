@@ -42,7 +42,7 @@ func (s *State) formatThenSave(f *openFile, fx flatte.Effects[State]) {
 		if notice != "" {
 			w.s.notice = notice
 		}
-		w.s.writeFile(g, false, w.fx)
+		w.s.writeFile(g, saveAsked, w.fx)
 	}
 	format := func(s *State, notice string) {
 		s.formatForSave(f, deadline, fx, func(s *State, more string) { finish(s, firstNotice(notice, more)) })

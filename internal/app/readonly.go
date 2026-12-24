@@ -29,11 +29,11 @@ func (f *openFile) modeLabel() string {
 // checkout, a closing tab) stops on f.saveErr. An auto-save of a file
 // whose question was cancelled stays quiet until it is saved by hand. It
 // reports whether the save waits for the answer.
-func (s *State) askReadOnly(f *openFile, typing bool, fx flatte.Effects[State]) bool {
+func (s *State) askReadOnly(f *openFile, kind saveKind, fx flatte.Effects[State]) bool {
 	if !f.readOnly() || f.roSaved || s.shared().mayWriteReadOnly(s.diskPath(f.path)) {
 		return false
 	}
-	if typing && f.roRefused {
+	if kind != saveAsked && f.roRefused {
 		return true
 	}
 	f.roAsking = true
@@ -49,7 +49,7 @@ func (s *State) askReadOnly(f *openFile, typing bool, fx flatte.Effects[State]) 
 			}
 			f.roSaved = true
 			s.shared().allowReadOnly(w.s.diskPath(g.path))
-			w.s.saveFileAs(g, typing, w.fx)
+			w.s.saveFileAs(g, kind, w.fx)
 		})
 	return true
 }

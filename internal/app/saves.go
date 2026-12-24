@@ -54,6 +54,16 @@ func (s *State) runsSave(f *openFile) {
 	s.savesRun[f.fileDoc] = baseName(f.path)
 }
 
+// saveKind is who asks for a save.
+type saveKind int
+
+// The lower kind wins when a save already waits.
+const (
+	saveAsked  saveKind = iota // the user, or what they agreed to
+	saveLeft                   // auto-save as the file or Penne is left: quiet about a refused read-only file
+	saveTyping                 // auto-save after a delay: quiet too, and the text stays untidied
+)
+
 // keeperOf is a window that still has d open, this one first, and its file
 // for it (nil: every tab of it is gone).
 func (s *State) keeperOf(d *fileDoc, fx flatte.Effects[State]) (hubWindow, *openFile) {
@@ -71,30 +81,32 @@ func (s *State) save(fx flatte.Effects[State]) { s.saveFile(s.currentFile().open
 
 // saveFile writes f off the loop. The saved version is the one at the time
 // of the save, so edits made meanwhile stay unsaved.
-func (s *State) saveFile(f *openFile, fx flatte.Effects[State]) { s.saveFileAs(f, false, fx) }
+func (s *State) saveFile(f *openFile, fx flatte.Effects[State]) { s.saveFileAs(f, saveAsked, fx) }
 
-// saveFileAs is saveFile; typing is an auto-save while typing, which
-// leaves the text untidied.
-func (s *State) saveFileAs(f *openFile, typing bool, fx flatte.Effects[State]) {
+// saveFileAs is saveFile for kind.
+func (s *State) saveFileAs(f *openFile, kind saveKind, fx flatte.Effects[State]) {
 	if f.ready() && f.saving { // after the write under way (continueSaves)
-		f.saveNext = saveNext{again: true, typing: typing && (f.saveNext.typing || !f.saveNext.again)}
+		if f.saveNext.again {
+			kind = min(kind, f.saveNext.kind)
+		}
+		f.saveNext = saveNext{again: true, kind: kind}
 		return
 	}
 	if !f.ready() || f.formatting || f.roAsking { // that save takes the text as it is by then
 		return
 	}
-	if s.askReadOnly(f, typing, fx) { // the save waits for the answer
+	if s.askReadOnly(f, kind, fx) { // the save waits for the answer
 		return
 	}
-	if !typing && s.formatsOnSave(f) {
+	if kind != saveTyping && s.formatsOnSave(f) {
 		s.formatThenSave(f, fx) // writeFile follows
 		return
 	}
-	s.writeFile(f, typing, fx)
+	s.writeFile(f, kind, fx)
 }
 
 // writeFile is the save itself, after any formatting.
-func (s *State) writeFile(f *openFile, typing bool, fx flatte.Effects[State]) {
+func (s *State) writeFile(f *openFile, kind saveKind, fx flatte.Effects[State]) {
 	if !f.ready() || f.saving {
 		return
 	}
@@ -106,7 +118,7 @@ func (s *State) writeFile(f *openFile, typing bool, fx flatte.Effects[State]) {
 		return
 	}
 	generation := pathOp.generation.Load()
-	s.tidyForSave(f, typing, fx)
+	s.tidyForSave(f, kind, fx)
 	f.saving, f.saveErr = true, nil
 	s.runsSave(f)
 	f.doc.Checkpoint()
@@ -174,7 +186,10 @@ func (s *State) fileSaved(f *openFile, path string, version uint64, saved worksp
 
 // saveNext is a save asked for while the file was written, by a save or a
 // change across files: it follows, unless that failed.
-type saveNext struct{ again, typing bool }
+type saveNext struct {
+	again bool
+	kind  saveKind
+}
 
 // savesEnded goes on, in every window, with what waited for a save that
 // ended, well or not: another save of the file, a closing tab, a quit or
@@ -194,7 +209,7 @@ func (s *State) continueSaves(fx flatte.Effects[State]) {
 		if next := f.saveNext; next.again && !f.saving {
 			f.saveNext = saveNext{}
 			if f.saveErr == nil && f.disk == nil && f.doc.Dirty() {
-				s.saveFileAs(f, next.typing, fx)
+				s.saveFileAs(f, next.kind, fx)
 			}
 		}
 	}
