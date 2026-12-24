@@ -126,7 +126,8 @@ func (s *State) logAction(act, arg string, fx flatte.Effects[State]) {
 	}
 }
 
-// askName asks for a branch's or tag's name at commit hash.
+// askName asks for a branch's or tag's name at hash, a commit or a full
+// ref (askBranchRename: the branch to rename).
 func (s *State) askName(ask promptAsk, hash string) {
 	if !s.branchAvailable() {
 		return
@@ -140,6 +141,9 @@ func (s *State) commitPromptHint() string {
 	what := "Creates and checks out a branch at "
 	if s.prompt.ask == askTag {
 		what = "Tags "
+	}
+	if name := shortRef(s.prompt.commit); name != s.prompt.commit {
+		return what + name
 	}
 	c, ok := s.logCommit(s.prompt.commit)
 	if !ok {

@@ -140,8 +140,8 @@ func TestLogFilters(t *testing.T) {
 		f    LogFilter
 		want string
 	}{
-		{"current branch", LogFilter{Branch: "HEAD"}, "feature work,base"},
-		{"a branch", LogFilter{Branch: "main"}, "merge feature,main work,feature work,base"},
+		{"current branch", LogFilter{Refs: []string{"HEAD"}}, "feature work,base"},
+		{"a branch", LogFilter{Refs: []string{"main"}}, "merge feature,main work,feature work,base"},
 		{"text, any case", LogFilter{Text: "WORK"}, "main work,feature work"},
 		{"text is fixed", LogFilter{Text: "m.in"}, ""},
 		{"hash prefix", LogFilter{Text: hash("main work")[:8]}, "main work"},
@@ -150,7 +150,7 @@ func TestLogFilters(t *testing.T) {
 		{"path", LogFilter{Path: "docs"}, "feature work"},
 		{"since", LogFilter{Since: start.Add(90 * time.Minute)}, "merge feature,main work"},
 		{"until", LogFilter{Since: start.Add(time.Minute), Until: start.Add(90 * time.Minute)}, "feature work"},
-		{"the newest", LogFilter{Branch: "main", Max: 2}, "merge feature,main work"},
+		{"the newest", LogFilter{Refs: []string{"main"}, Max: 2}, "merge feature,main work"},
 	} {
 		got, _ := readLog(t, dir, c.f, 100)
 		if s := subjects(got); s != c.want {
@@ -173,7 +173,7 @@ func TestLogFilters(t *testing.T) {
 			}
 		}
 	}
-	if !(LogFilter{Branch: "x", Path: "p"}).Lines() || (LogFilter{Author: "a"}).Lines() {
+	if !(LogFilter{Refs: []string{"x"}, Path: "p"}).Lines() || (LogFilter{Author: "a"}).Lines() {
 		t.Error("Lines")
 	}
 }
@@ -337,7 +337,7 @@ func TestResetModes(t *testing.T) {
 		{ResetKeep, "", "", "base\n"},
 	} {
 		dir, _ := logRepo(t)
-		all, _ := readLog(t, dir, LogFilter{Branch: "HEAD"}, 100)
+		all, _ := readLog(t, dir, LogFilter{Refs: []string{"HEAD"}}, 100)
 		base := all[len(all)-1]
 		if err := Reset(ctx, dir, base.Hash, c.mode); err != nil {
 			t.Fatalf("%s: %v", c.mode, err)
@@ -353,7 +353,7 @@ func TestResetModes(t *testing.T) {
 	}
 	// Keep refuses to lose a local change where the commits changed the file.
 	dir, _ := logRepo(t)
-	all, _ := readLog(t, dir, LogFilter{Branch: "HEAD"}, 100)
+	all, _ := readLog(t, dir, LogFilter{Refs: []string{"HEAD"}}, 100)
 	branchWrite(t, dir, "a.txt", "local\n")
 	if err := Reset(ctx, dir, all[len(all)-1].Hash, ResetKeep); err == nil {
 		t.Error("keep over a local change")

@@ -6,7 +6,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"slices"
 	"strings"
 	"testing"
 )
@@ -365,9 +364,11 @@ func TestPullFastForwardAndPushTarget(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	main := slices.IndexFunc(state.Local, func(b Branch) bool { return b.Name == "main" })
-	if main < 0 || state.Local[main].Ahead != 1 || state.Local[main].Behind != 1 {
-		t.Fatalf("diverged main counts = %+v", state.Local)
+	if main := branchNamed(t, state.Local, "main"); main.Counted {
+		t.Fatalf("diverged main read as counted: %+v", main)
+	}
+	if counted, err := TrackBranches(context.Background(), dir, []string{"main"}); err != nil || len(counted) != 1 || counted[0].Ahead != 1 || counted[0].Behind != 1 {
+		t.Fatalf("diverged main counts = %+v, %v", counted, err)
 	}
 	branchRun(t, dir, "switch", "-q", "-c", "untracked")
 	branchWrite(t, dir, "new.txt", "local\n")

@@ -36,7 +36,12 @@ func (s *State) logDropdowns() []settingDropdown {
 		return false
 	}
 	return []settingDropdown{
-		{idLogBranch, &l.branch, read, PaneGitLog},
+		{idLogBranch, &l.branch, func(i int, fx flatte.Effects[State]) bool {
+			if i >= 0 && i < len(l.branchRefs) && l.branchRefs[i] != keySep {
+				s.showRefs([]string{l.branchRefs[i]}, false, fx)
+			}
+			return false
+		}, PaneGitLog},
 		{idLogAuthor, &l.author, read, PaneGitLog},
 		{idLogDate, &l.date, read, PaneGitLog},
 	}
@@ -46,55 +51,18 @@ func (s *State) logDropdowns() []settingDropdown {
 func (s *State) measureGitLog() {
 	if s.gitLog.open {
 		s.gitLog.lines = s.measureList(len(s.gitLog.commits), idLogView, idLogContent)
+		t := &s.gitLog.tree
+		if _, t.shown = s.rects[idLogTree]; t.shown {
+			t.lines = s.measureList(len(s.logTreeRows().rows), idLogTreeView, idLogTreeContent)
+		} else if t.keys = false; s.gitLog.field == idLogFind {
+			s.gitLog.field = ""
+		}
 	}
 }
 
-// gitLogPane is the log tool window: its header, the filters, then the
-// list beside the selected commit's details at the bottom, over them on
-// a side.
-func (s *State) gitLogPane(frameW int, g bool, pal *theme.Palette) layout.Node {
-	l := &s.gitLog
-	focused := s.focused() == PaneGitLog
-	meta := ""
-	switch {
-	case l.loading && len(l.commits) > 0:
-		meta = strconv.Itoa(len(l.commits)) + "…"
-	case l.more:
-		meta = strconv.Itoa(len(l.commits)) + "+"
-	case len(l.commits) > 0:
-		meta = strconv.Itoa(len(l.commits))
-	}
-	header := kit.PaneHeader{Title: "Git Log", Meta: meta, Active: focused, Bare: true, Actions: []layout.Node{
-		kit.Action{ID: idLogRefresh, Icon: layout.IconRepeat, Glyph: "⟳", Tooltip: "Refresh"}.Layout(),
-	}}.Layout()
-	query := l.query.Layout(idLogQuery, focused && l.field == idLogQuery)
-	query.Placeholder, query.W = "Text or hash", layout.Grow(2)
-	path := l.path.Layout(idLogPath, focused && l.field == idLogPath)
-	path.Placeholder, path.W = "Paths", layout.Grow(1)
-	filters := layout.Row{NodeBase: layout.NodeBase{W: layout.Grow(1), PanePadding: true, PadBottom: 1, Gap: 1}, Align: layout.AlignCenter, Children: []layout.Node{
-		query,
-		l.branch.Layout(idLogBranch, false),
-		l.author.Layout(idLogAuthor, false),
-		l.date.Layout(idLogDate, false),
-		path,
-	}}
-	list := s.logList(focused, g, pal)
-	details := s.logDetails(focused, pal)
-	var body layout.Node
-	if s.groupOf("log").bottom() {
-		details.W = layout.Fixed(min(logDetailsColumns, frameW/3))
-		body = layout.Row{NodeBase: layout.NodeBase{W: layout.Grow(1), H: layout.Grow(1)}, Children: []layout.Node{list, vrule(g), details}}
-	} else {
-		details.H = layout.Fixed(logDetailsRows)
-		body = layout.Col{NodeBase: layout.NodeBase{W: layout.Grow(1), H: layout.Grow(1)}, Children: []layout.Node{list, hrule(g), details}}
-	}
-	return layout.Col{NodeBase: layout.NodeBase{ID: idLogPane, W: layout.Grow(1), H: layout.Grow(1), Box: s.paneBox()}, Children: []layout.Node{
-		header, filters, hrule(g), body,
-	}}
-}
-
-// logList is the commits, only those in view drawn.
-func (s *State) logList(focused, g bool, pal *theme.Palette) layout.Node {
+// logList is the commits, only those in view drawn, their
+// authors in a column when asked.
+func (s *State) logList(withAuthors, focused, g bool, pal *theme.Palette) layout.Node {
 	l := &s.gitLog
 	var kids []layout.Node
 	switch {
@@ -104,7 +72,7 @@ func (s *State) logList(focused, g bool, pal *theme.Palette) layout.Node {
 		kids = []layout.Node{inset(emptyState("Could not read the log", l.err.Error(), true))}
 	case len(l.commits) == 0 && l.loading:
 		kids = []layout.Node{inset(note("Reading the log…"))}
-	case len(l.commits) == 0 && l.asked != (vcs.LogFilter{}):
+	case len(l.commits) == 0 && !l.asked.All():
 		kids = []layout.Node{inset(note("No commits match the filters."))}
 	case len(l.commits) == 0:
 		kids = []layout.Node{inset(emptyState("No commits", "Commits show here once the repository has some.", true))}
@@ -114,7 +82,9 @@ func (s *State) logList(focused, g bool, pal *theme.Palette) layout.Node {
 		lanes, authors, dates := 1, []layout.Run(nil), []layout.Run(nil)
 		for i := first; i < end; i++ {
 			lanes = max(lanes, len(l.rows[i].Cells))
-			authors = append(authors, layout.Run{Text: l.commits[i].Author})
+			if withAuthors {
+				authors = append(authors, layout.Run{Text: l.commits[i].Author})
+			}
 			dates = append(dates, layout.Run{Text: s.logDate(l.commits[i].When)})
 		}
 		kids = append(kids, s.listSpacer(first, per))
@@ -145,24 +115,32 @@ func (s *State) logDate(when time.Time) string {
 }
 
 // logRow is commit i's row: its graph (lanes wide), its refs as badges
-// and subject, then its author and date in columns as wide as the rows'
-// in view.
+// and subject, then its author (with authors) and date in columns as wide
+// as the rows' in view.
 func (s *State) logRow(i, lanes int, authors, dates []layout.Run, focused, g bool, pal *theme.Palette) layout.Node {
 	l := &s.gitLog
 	c := l.commits[i]
 	var leading []layout.Node
-	for _, ref := range c.Refs {
+	refs, tip := c.Refs, ""
+	for _, ref := range refs {
+		tip += "\n" + ref.Name
+	}
+	const most = 1 // several agents start from one commit: the subject keeps its room
+	for _, ref := range refs[:min(len(refs), most)] {
 		leading = append(leading, kit.Badge{Text: ref.Name, Tone: refTone(ref)}.Layout())
 	}
-	row := kit.ListRow{
-		ID: logRowPrefix + strconv.Itoa(i), Title: c.Summary, Selected: i == l.list.Cursor(), Active: focused, Plain: true,
-		Leading: append([]layout.Node{s.graphCell(l.rows[i], lanes, g, pal)}, leading...),
-		Tooltip: c.Hash + "\n" + c.Author + " <" + c.Email + ">\n" + c.When.Format(dayTimeLayout),
-		Trailing: []layout.Node{
-			layout.Label{NodeBase: layout.NodeBase{W: layout.Auto().AtMost(logAuthorPoints)}, Text: c.Author, Style: subtle, Reserve: authors, Truncate: true},
-			layout.Label{Text: s.logDate(c.When), Style: subtle, Reserve: dates},
-		},
+	if more := len(refs) - most; more > 0 {
+		leading = append(leading, kit.Badge{Text: "+" + strconv.Itoa(more)}.Layout())
 	}
+	row := kit.ListRow{
+		ID: logRowPrefix + strconv.Itoa(i), Title: c.Summary, Selected: i == l.list.Cursor(), Active: focused && !l.tree.keys, Plain: true,
+		Leading: append([]layout.Node{s.graphCell(l.rows[i], lanes, g, pal)}, leading...),
+		Tooltip: c.Hash + "\n" + c.Author + " <" + c.Email + ">\n" + c.When.Format(dayTimeLayout) + tip,
+	}
+	if len(authors) > 0 {
+		row.Trailing = append(row.Trailing, layout.Label{NodeBase: layout.NodeBase{W: layout.Auto().AtMost(logAuthorPoints)}, Text: c.Author, Style: subtle, Reserve: authors, Truncate: true})
+	}
+	row.Trailing = append(row.Trailing, layout.Label{Text: s.logDate(c.When), Style: subtle, Reserve: dates})
 	return row.Layout()
 }
 

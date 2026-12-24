@@ -101,7 +101,7 @@ func TestGitLogShowsGraphRefsAndDetails(t *testing.T) {
 		t.Fatalf("commits %s", got)
 	}
 	frame := frameText(d.Frame())
-	for _, want := range [][]string{{"GIT LOG", "4"}, {"●─╮", "main", "v1", "merge feature", "Penne Test"}, {"● │", "main work"}, {"│ ●", "feature", "feature work"}, {"●─╯", "init", "t "}, {"All branches", "Any author", "Any time"}} {
+	for _, want := range [][]string{{"GIT LOG", "4"}, {"●─╮", "main", "+1", "merge feature", "Penne Test"}, {"● │", "main work"}, {"│ ●", "feature", "feature work"}, {"●─╯", "init", "t "}, {"Find a branch", "Any author", "Any time"}, {"All Branches"}} {
 		if !lineWith(frame, want...) {
 			t.Errorf("no line with %q:\n%s", want, frame)
 		}
@@ -269,7 +269,8 @@ func TestGitLogFilters(t *testing.T) {
 	for range 7 {
 		s.gitLog.query.Backspace()
 	}
-	// The branch dropdown: the current branch's history.
+	// In a narrow frame the branches are a dropdown.
+	d.Resize(120, 40)
 	clickTarget(t, d, idLogBranch)
 	if !s.gitLog.branch.IsOpen() {
 		t.Fatal("the branch dropdown opens")
@@ -280,7 +281,8 @@ func TestGitLogFilters(t *testing.T) {
 		t.Fatalf("branch: %s", got)
 	}
 	// Show History on a folder sets the path.
-	s.gitLog.branch.Select(0)
+	clickTarget(t, d, idLogScope)
+	d.Resize(220, 40)
 	pick(t, d, treeRowPrefix+"docs", "Show History")
 	waitLog(t, d)
 	if got := logSubjects(s); got != "feature work" || s.gitLog.path.Value != "docs" {
@@ -531,19 +533,14 @@ func TestGitLogRespectsGitBusy(t *testing.T) {
 	}
 }
 
-// gitLogSnapshot is the log at the bottom, a branch merged in its graph,
-// the merge selected with its files.
+// gitLogSnapshot is the log at the bottom, its branches beside the graph
+// with the sessions on them, a merge selected with its files.
 func gitLogSnapshot(t *testing.T) *State {
 	t.Helper()
-	root := logWorkspace(t)
-	appBranchGit(t, root, "switch", "-q", "-c", "fix", "main~1")
-	writeTestFile(t, root, "b.txt", "fix\n")
-	appBranchGit(t, root, "add", "-A")
-	appBranchGit(t, root, "commit", "-q", "-m", "Fix the parser's empty input")
-	appBranchGit(t, root, "switch", "-q", "main")
-	d := openLog(t, root, 160, 40)
+	d := openRefs(t, 160)
 	s := d.State()
 	s.setTool(toolAgents, false)
+	d.Resize(160, 40)
 	clickTarget(t, d, logRowOf(t, s, "merge feature"))
 	waitLog(t, d)
 	return s

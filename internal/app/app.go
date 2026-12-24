@@ -545,6 +545,7 @@ func Handle(s *State, ev flatte.Event, fx flatte.Effects[State]) {
 	defer s.syncLanguage(fx)                                    // the language servers' documents follow the tabs and their text
 	defer s.syncBlame(fx)                                       // blame is asked for the files that show it
 	defer s.loadPanes(fx)                                       // every pane's file loads, however it came to show
+	defer s.syncLogTree()                                       // the Git Log's branches, and the sessions on them
 	defer s.syncOutline(fx)                                     // the outline uses the file's symbols
 	defer s.followCompletion(fx)                                // the suggestions follow the word typed, or close
 	defer s.followSnippet()                                     // a snippet's stops end when the caret leaves them

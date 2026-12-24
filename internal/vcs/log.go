@@ -38,20 +38,30 @@ type LogCommit struct {
 	Refs    []Ref
 }
 
-// LogFilter is what a log lists. Branch "" is every branch, remote and
-// tag (and HEAD); "HEAD" the current branch's history; otherwise a ref.
+// LogFilter is what a log lists. Refs are where its commits are reached
+// from, together: none is every branch, remote and tag (and HEAD); "HEAD"
+// the current branch; a ref ending in "/" every ref under it
+// ("refs/heads/agents/"); otherwise a ref or a commit. Without leaves out
+// what those refs reach (a feature branch without the main one: its own
+// commits). One that no longer exists counts for nothing.
 // Author and Text match without case, as fixed strings: Text a message,
 // or a commit whose hash starts with it. Path limits it to the commits
 // that changed a file or folder (slash-separated, from the repository's
 // top). A zero Since or Until is no bound. Max, when above zero, lists
 // only that many commits, the first in git's order.
 type LogFilter struct {
-	Branch       string
+	Refs         []string
+	Without      []string
 	Author       string
 	Text         string
 	Path         string
 	Since, Until time.Time
 	Max          int
+}
+
+// All reports a filter that lists every commit.
+func (f LogFilter) All() bool {
+	return len(f.Refs) == 0 && len(f.Without) == 0 && f.Author == "" && f.Text == "" && f.Path == "" && f.Since.IsZero() && f.Until.IsZero()
 }
 
 // Lines reports a filter whose commits keep their lines to their
@@ -89,10 +99,8 @@ func streamLog(ctx context.Context, dir string, f LogFilter, batch int, emit fun
 	if err != nil {
 		return err
 	}
-	if _, err := branchGit(ctx, top, "rev-parse", "--verify", "--quiet", "HEAD"); err != nil {
-		return nil //nolint:nilerr // no commits yet: an empty log
-	}
-	args, err := logArgs(ctx, top, f)
+	_, err = branchGit(ctx, top, "rev-parse", "--verify", "--quiet", "HEAD")
+	args, err := logArgs(ctx, top, f, err == nil)
 	if err != nil || args == nil {
 		return err
 	}
@@ -141,9 +149,9 @@ type discard struct{}
 func (discard) Write(p []byte) (int, error) { return len(p), nil }
 
 // logArgs is the git log command f asks for; nil with no error when it
-// can list nothing (a hash that names no commit).
-func logArgs(ctx context.Context, top string, f LogFilter) ([]string, error) {
-	args := []string{"log", "-z", "--parents", "--decorate=full", "--format=" + logFormat}
+// can list nothing. A HEAD with no commit yet (head false) is left out.
+func logArgs(ctx context.Context, top string, f LogFilter, head bool) ([]string, error) {
+	args := []string{"log", "-z", "--ignore-missing", "--parents", "--decorate=full", "--format=" + logFormat}
 	if f.Author != "" {
 		args = append(args, "--author="+f.Author)
 	}
@@ -159,16 +167,9 @@ func logArgs(ctx context.Context, top string, f LogFilter) ([]string, error) {
 	if f.Max > 0 {
 		args = append(args, "--max-count="+strconv.Itoa(f.Max))
 	}
-	revs := []string{"--branches", "--remotes", "--tags", "HEAD"}
-	switch f.Branch {
-	case "":
-	case "HEAD":
-		revs = []string{"HEAD"}
-	default:
-		if strings.HasPrefix(f.Branch, "-") || strings.ContainsAny(f.Branch, "\x00\n\r") {
-			return nil, errors.New("invalid branch")
-		}
-		revs = []string{f.Branch}
+	revs, err := logRevs(f, head)
+	if err != nil || len(revs) == 0 {
+		return nil, err
 	}
 	if f.Text != "" {
 		if hash, ok := commitNamed(ctx, top, f.Text); ok {
@@ -183,6 +184,39 @@ func logArgs(ctx context.Context, top string, f LogFilter) ([]string, error) {
 		args = append(args, f.Path)
 	}
 	return args, nil
+}
+
+// logRevs is where f's log starts and stops, as git log's arguments; none
+// when it starts nowhere.
+func logRevs(f LogFilter, head bool) ([]string, error) {
+	var revs []string
+	if len(f.Refs) == 0 {
+		revs = []string{"--branches", "--remotes", "--tags"}
+		if head {
+			revs = append(revs, "HEAD")
+		}
+	}
+	for _, ref := range slices.Concat(f.Refs, f.Without) {
+		if ref == "" || strings.HasPrefix(ref, "-") || strings.HasPrefix(ref, "^") || strings.ContainsAny(ref, "\x00\n\r*?[") {
+			return nil, errors.New("invalid branch")
+		}
+	}
+	for _, ref := range f.Refs {
+		switch {
+		case ref == "HEAD" && !head:
+		case strings.HasSuffix(ref, "/"):
+			revs = append(revs, "--glob="+ref+"*")
+		default:
+			revs = append(revs, ref)
+		}
+	}
+	if len(revs) == 0 {
+		return nil, nil
+	}
+	for _, ref := range f.Without {
+		revs = append(revs, "^"+ref)
+	}
+	return revs, nil
 }
 
 // commitNamed is the commit whose hash starts with text (at least four
@@ -246,7 +280,7 @@ func parseRefs(d string) []Ref {
 			refs = append(refs, Ref{Name: strings.TrimPrefix(item, "refs/heads/"), Kind: RefBranch})
 		case strings.HasPrefix(item, "refs/remotes/"):
 			name := strings.TrimPrefix(item, "refs/remotes/")
-			if !strings.HasSuffix(name, "/HEAD") {
+			if remote, branch, _ := strings.Cut(name, "/"); remote == "" || branch != "HEAD" { // the remote's own HEAD
 				refs = append(refs, Ref{Name: name, Kind: RefRemote})
 			}
 		}

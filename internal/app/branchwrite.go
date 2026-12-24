@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -68,6 +69,9 @@ func (s *State) requestBranchCheckout(a branchAction, fx flatte.Effects[State]) 
 	if a.kind == actBranchCheckout && !a.remote && a.name == s.branches.info.Branch {
 		return
 	}
+	if a.kind == actBranchCheckout && !a.remote && s.elsewhere(a.name, fx) {
+		return
+	}
 	if len(s.branchDirtyBuffers()) > 0 {
 		s.branchConfirm(fx, "branches.save", flatte.AlertDialog{Title: "Save changes before switching?", Message: "Save All and Switch saves open files in this repository before changing branches.", Buttons: []string{"Save All and Switch", "Cancel"}}, func(s *State) {
 			a.top = s.branches.info.Top
@@ -80,6 +84,27 @@ func (s *State) requestBranchCheckout(a branchAction, fx flatte.Effects[State]) 
 		return
 	}
 	s.checkBranchDisk(a, fx)
+}
+
+// elsewhere reports a branch another working tree has checked out, which
+// git refuses to check out here too: it offers to open that one instead.
+func (s *State) elsewhere(name string, fx flatte.Effects[State]) bool {
+	i := slices.IndexFunc(s.branches.info.Worktrees, func(w vcs.Worktree) bool { return w.Branch == name })
+	if i < 0 {
+		return false
+	}
+	w := s.branches.info.Worktrees[i]
+	if w.Gone {
+		s.branches.err = name + " is still checked out in " + s.tildePath(w.Top) + ", which no longer exists: run git worktree prune, then check it out"
+		return true
+	}
+	s.branchConfirm(fx, "branches.worktree", flatte.AlertDialog{
+		Title: name + " is checked out in another worktree", Message: s.tildePath(w.Top), Buttons: []string{"Open Worktree", "Cancel"},
+	}, func(s *State) {
+		s.closeBranches()
+		s.requestSwitch(w.Top, nil, fx)
+	})
+	return true
 }
 
 func (s *State) branchDirtyBuffers() []*openFile {
@@ -174,6 +199,7 @@ func (s *State) branchWriteAction(a branchAction, fx flatte.Effects[State]) {
 }
 
 func (s *State) branchRename(old, name string, fx flatte.Effects[State]) {
+	s.gitLog.renamed = [2]string{old, name} // the log goes on showing it
 	s.branchWrite("Renaming…", func(ctx context.Context, dir string) error { return vcs.RenameBranch(ctx, dir, old, name) }, nil, false, fx)
 }
 
@@ -188,13 +214,22 @@ func (s *State) branchDelete(name string, force bool, fx flatte.Effects[State]) 
 	}, false, fx)
 }
 
+// branchPush pushes the current branch.
 func (s *State) branchPush(fx flatte.Effects[State]) {
 	if !s.branchAvailable() {
 		return
 	}
-	branch := s.branches.info.Branch
-	if branch == "" || strings.HasPrefix(branch, "detached ") {
-		s.branches.err = "Check out a local branch before pushing"
+	if branch := s.branches.info.Branch; branch != "" && !s.branches.info.Detached {
+		s.pushBranch(branch, fx)
+		return
+	}
+	s.branches.err = "Check out a local branch before pushing"
+}
+
+// pushBranch pushes a local branch to its upstream, asking first when it
+// has none yet.
+func (s *State) pushBranch(branch string, fx flatte.Effects[State]) {
+	if !s.branchAvailable() {
 		return
 	}
 	dir := s.branches.info.Top
@@ -214,7 +249,7 @@ func (s *State) branchPush(fx flatte.Effects[State]) {
 			remote, branch string
 			setUpstream    bool
 		}, err error) {
-			if !s.finishBranchBusy(busy, dir) || s.branches.info.Branch != branch {
+			if !s.finishBranchBusy(busy, dir) {
 				return
 			}
 			if err != nil {
@@ -222,9 +257,6 @@ func (s *State) branchPush(fx flatte.Effects[State]) {
 				return
 			}
 			push := func(s *State) {
-				if s.branches.info.Branch != branch {
-					return
-				}
 				s.branchWrite("Pushing…", func(ctx context.Context, dir string) error {
 					return vcs.Push(ctx, dir, target.remote, branch, target.branch, target.setUpstream)
 				}, nil, false, fx)

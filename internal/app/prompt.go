@@ -32,7 +32,7 @@ type prompt struct {
 	// ask is what the prompt names for a commit (the log's New Branch and
 	// New Tag) or a workspace: askRename otherwise.
 	ask    promptAsk
-	commit string // the commit it names a branch or tag at
+	commit string // the commit or branch it names a branch or tag at
 	// workspace is the workspace renamed ("" the one open), folders a new
 	// one's.
 	workspace string
@@ -106,6 +106,7 @@ const (
 	askRename        promptAsk = iota
 	askBranch                  // a branch's name, at prompt.commit
 	askTag                     // a tag's
+	askBranchRename            // the branch prompt.commit's new name
 	askNewWorkspace            // a new workspace's name (its folders chosen)
 	askWorkspaceName           // a workspace's new name
 )
@@ -120,6 +121,10 @@ func (s *State) promptAccept(fx flatte.Effects[State]) {
 		s.sendComment(p, fx)
 	case p.ask == askBranch || p.ask == askTag:
 		s.nameAtCommit(p.ask, p.commit, strings.TrimSpace(p.query.Value), fx)
+	case p.ask == askBranchRename:
+		if name := strings.TrimSpace(p.query.Value); name != "" && name != p.commit {
+			s.branchRename(p.commit, name, fx)
+		}
 	case p.ask == askNewWorkspace || p.ask == askWorkspaceName:
 		s.nameWorkspace(p, fx)
 	default:
@@ -205,6 +210,8 @@ func (s *State) promptHint() string {
 		return ""
 	}
 	switch s.prompt.ask {
+	case askBranchRename:
+		return "Renames " + s.prompt.commit
 	case askBranch, askTag:
 		return s.commitPromptHint()
 	case askNewWorkspace:
@@ -223,7 +230,7 @@ func (s *State) promptHint() string {
 // promptPanel is the prompt: its field, and the hint under it.
 func (s *State) promptPanel(frameW int, g bool) layout.Node {
 	in := s.prompt.query.Layout(idPromptField, true)
-	in.Placeholder = map[promptAsk]string{askRename: "New name", askBranch: "Branch name", askTag: "Tag name",
+	in.Placeholder = map[promptAsk]string{askRename: "New name", askBranch: "Branch name", askTag: "Tag name", askBranchRename: "Branch name",
 		askNewWorkspace: "Workspace name", askWorkspaceName: "Workspace name"}[s.prompt.ask]
 	if s.prompt.comment != nil {
 		in.Placeholder = "Comment on the picked changes"

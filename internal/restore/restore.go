@@ -89,6 +89,16 @@ type Workspace struct {
 	// Reviewed is the changes accepted in each session's review of a file
 	// (the session's ID, NUL, the file's path), by key, sorted.
 	Reviewed map[string][]string `json:"reviewed,omitempty"`
+	Log      *Log                `json:"log,omitempty"` // the Git Log's branches (nil: as they start)
+}
+
+// Log is the Git Log's branches as the user left them.
+type Log struct {
+	Tree  *bool    `json:"tree,omitempty"`  // shown or hidden (nil: by the room there is)
+	Folds []string `json:"folds,omitempty"` // sections and folders not as they start, sorted
+	Find  string   `json:"find,omitempty"`
+	Shown []string `json:"shown,omitempty"` // the refs the log is of
+	Own   bool     `json:"own,omitempty"`   // without the main branch's commits
 }
 
 // Bookmark is a workspace line and its optional mnemonic. Paths are
@@ -137,6 +147,7 @@ type Sizes struct {
 	// StackL and StackR are a side's lower pane's rows when two stack.
 	StackL, StackR Cells `json:",omitempty"`
 	SettingsW      Cells `json:",omitempty"` // the settings page's group list
+	LogTreeW       Cells `json:",omitempty"` // the Git Log's branches
 }
 
 // Cells is a pane size in cells. A value that is not a whole number from 0
