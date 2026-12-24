@@ -12,13 +12,12 @@ import (
 	"go.lsp.dev/protocol"
 	"go.lsp.dev/uri"
 
+	"github.com/lunguini/flatte"
 	"github.com/lunguini/flatte/flatest"
 
 	"github.com/lunguini/penne/internal/buffer"
 	"github.com/lunguini/penne/internal/config"
 	"github.com/lunguini/penne/internal/lsp/lsptest"
-
-	"github.com/lunguini/flatte"
 )
 
 // formatFixture opens main.go under a server that formats (its answer
