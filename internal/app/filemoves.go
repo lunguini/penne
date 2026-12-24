@@ -191,6 +191,14 @@ func pathFollowers() []pathFollower {
 			}
 		}},
 		{name: "comments", window: (*State).moveComments},
+		{name: "second opinions", window: func(s *State, m *windowMove) {
+			s.moveOpinions(func(review, path string) string {
+				if restore.IsBranchReview(review) {
+					return path
+				}
+				return m.names(path)
+			})
+		}},
 		{name: "Files", window: (*State).moveTree},
 	}
 }

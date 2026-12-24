@@ -240,6 +240,7 @@ func (s *State) leave(before string, fx flatte.Effects[State]) {
 		s.shell.left(s)
 		return
 	}
+	s.endOpinions()
 	fx.Quit()
 }
 

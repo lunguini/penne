@@ -24,7 +24,7 @@ type diffRows struct {
 	w, gw    int
 	accepted [2]map[int]bool // an agent review's accepted lines, left and right (agentreview.go)
 	fresh    [2]map[int]bool // where each change new since the last look begins (reviewnew.go)
-	needles  map[int]bool    // the right side's lines with something to look at (reviewneedles.go)
+	needles  map[int]string  // the right side's lines with something to look at (reviewneedles.go)
 	current  [2]lineRun      // the current change's lines (diffstep.go)
 }
 
@@ -92,7 +92,7 @@ func (d diffRows) cell(right bool, i, cw int, bg color.Color) string {
 	if i < 0 {
 		return lipgloss.NewStyle().Background(d.dc.empty).Render(strings.Repeat(" ", cw))
 	}
-	num := d.pickMark(right, i, bg) + d.gutter(bg).Render(fmt.Sprintf("%*d", d.gw, i+1)) + d.remarkMark(d.dv.remarked(right, i), right && d.needles[i], bg) + d.gutter(bg).Render(" ")
+	num := d.pickMark(right, i, bg) + d.gutter(bg).Render(fmt.Sprintf("%*d", d.gw, i+1)) + d.remarkMark(d.dv.remarked(right, i), d.needleAt(right, i), bg) + d.gutter(bg).Render(" ")
 	return fitCells(num+d.text(right, i, bg), bg, cw)
 }
 
@@ -113,7 +113,7 @@ func (d diffRows) unified(r diff.Row) string {
 	case d.dv.chose(true, r.B):
 		mark = d.pickMark(true, r.B, bg)
 	}
-	lead := mark + gst.Render(num(r.A)+" "+num(r.B)) + d.remarkMark(d.dv.remarked(false, r.A) || d.dv.remarked(true, r.B), d.needles[r.B], bg) + sign + gst.Render(" ")
+	lead := mark + gst.Render(num(r.A)+" "+num(r.B)) + d.remarkMark(d.dv.remarked(false, r.A) || d.dv.remarked(true, r.B), d.needleAt(true, r.B), bg) + sign + gst.Render(" ")
 	return fitCells(lead+d.text(right, i, bg), bg, d.w)
 }
 
@@ -175,14 +175,26 @@ func (d diffRows) pickMark(right bool, i int, bg color.Color) string {
 
 // remarkMark is the cell after a line's number: a mark on one with something
 // to look at, else a dot on a commented one, whose comment is under it.
-func (d diffRows) remarkMark(on, find bool, bg color.Color) string {
-	if find {
-		return d.gutter(bg).Foreground(d.p.Warning).Bold(true).Render(needleGlyph)
+func (d diffRows) remarkMark(on bool, find string, bg color.Color) string {
+	switch find {
+	case "":
+	case needleGlyph:
+		return d.gutter(bg).Foreground(d.p.Warning).Bold(true).Render(find)
+	default:
+		return d.gutter(bg).Foreground(d.p.TextSecondary).Bold(true).Render(find)
 	}
 	if !on {
 		return d.gutter(bg).Render(" ")
 	}
 	return d.gutter(bg).Foreground(d.p.Info).Render("•")
+}
+
+// needleAt is the mark of what there is to look at on a side's line i.
+func (d diffRows) needleAt(right bool, i int) string {
+	if !right {
+		return ""
+	}
+	return d.needles[i]
 }
 
 // remark is a line of a comment, on its lines' side.

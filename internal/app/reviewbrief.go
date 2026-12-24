@@ -172,7 +172,7 @@ func (s *State) briefControls(cl *changeList) (ids []string, labels map[string]s
 	}
 	sess := s.briefSession(cl)
 	if sess == nil {
-		return nil, nil
+		return s.opinionControls(cl), nil
 	}
 	labels = map[string]string{}
 	add := func(id, label string) {
@@ -198,12 +198,16 @@ func (s *State) briefControls(cl *changeList) (ids []string, labels map[string]s
 		n := len(checks) - always
 		add(idBriefChecks, "Show "+strconv.Itoa(n)+" more "+pluralWord(n, "check", "checks"))
 	}
-	return ids, labels
+	return append(ids, s.opinionControls(cl)...), labels
 }
 
 // briefToggle shows the rest of a part, or less of it. In a branch's brief a
 // control may do something else.
 func (s *State) briefToggle(cl *changeList, id string, fx flatte.Effects[State]) {
+	if id == idBriefOpinion {
+		s.opinionPress(cl, fx)
+		return
+	}
 	if cl.branch != nil && s.branchPress(cl, id, fx) {
 		return
 	}
@@ -307,12 +311,12 @@ func (s *State) briefNode(v paneView, cl *changeList, g bool) layout.Node {
 		return s.branchBrief(v, cl, g)
 	}
 	sess := s.briefSession(cl)
+	var parts []layout.Node
 	if sess == nil {
-		return nil
+		return briefOf(v, append(parts, s.opinionNodes(v, cl)...))
 	}
 	b := &cl.brief
 	_, labels := s.briefControls(cl)
-	var parts []layout.Node
 	part := func(id string, kids ...layout.Node) {
 		if label := labels[id]; label != "" {
 			more := textAction(v.id(id)+briefMore, label, "", layout.TextStyle{Color: layout.ColorAccent}, false)
@@ -366,6 +370,11 @@ func (s *State) briefNode(v paneView, cl *changeList, g bool) layout.Node {
 	if cl.unseen() {
 		parts = append(parts, inset(briefSpeaker(unsureWhy(unsureStart))))
 	}
+	return briefOf(v, append(parts, s.opinionNodes(v, cl)...))
+}
+
+// briefOf is a brief of parts (nil: there are none).
+func briefOf(v paneView, parts []layout.Node) layout.Node {
 	if len(parts) == 0 {
 		return nil
 	}

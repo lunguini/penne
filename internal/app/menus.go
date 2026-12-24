@@ -143,6 +143,8 @@ func Menus(s *State) []flatte.Menu {
 	notProblem := item(mNotProblem)
 	_, _, about := s.needleHere()
 	notProblem.Disabled = !about
+	askOpinion := item(mAskOpinion)
+	askOpinion.Disabled = s.reviewSession() == ""
 	comment, nextComment, prevComment, sendComments := item(mComment), item(mNextComment), item(mPrevComment), item(mSendComments)
 	all, _ := s.commentCount(s.reviewSession())
 	comment.Disabled, nextComment.Disabled, prevComment.Disabled, sendComments.Disabled = !s.canWalkReview(), all == 0, all == 0, !s.hasToSend(s.reviewSession())
@@ -244,7 +246,7 @@ func Menus(s *State) []flatte.Menu {
 		},
 		menuRefactorPrefix: s.refactorItems(),
 		menuViewPrefix:     append([]flatte.MenuItem{files, agents, outline, problems, item(mRunLinters), termItem, item(mResetToolLayout), sep, item(mZoomIn), item(mZoomOut), item(mZoomReset), sep, language, softWrap, mdPreview, annotate, branches, sep, nextTab, prevTab, sep}, append(splits, sep, item(mShowWelcome))...),
-		menuReviewPrefix:   {item(mChangedFiles), reviewBranch, reviewPull, changes, sep, semanticDiff, sep, nextChange, prevChange, peekChange, revertChange, s.stageLinesItem(), sep, nextUnreviewed, acceptNext, notProblem, sep, comment, nextComment, prevComment, sendComments},
+		menuReviewPrefix:   {item(mChangedFiles), reviewBranch, reviewPull, changes, sep, semanticDiff, sep, nextChange, prevChange, peekChange, revertChange, s.stageLinesItem(), sep, nextUnreviewed, acceptNext, notProblem, askOpinion, sep, comment, nextComment, prevComment, sendComments},
 		menuGitPrefix:      s.gitItems(),
 		menuAgentsPrefix:   append([]flatte.MenuItem{item(mNewAgent), item(mNewAgentWith), waiting, rename, item(mSendToAgent), sep}, agentItems...),
 		menuTermPrefix: append([]flatte.MenuItem{
@@ -744,6 +746,8 @@ func (s *State) menu(id string, fx flatte.Effects[State]) {
 		s.commentHere(fx)
 	case mNotProblem:
 		s.dismissHere()
+	case mAskOpinion:
+		s.askOpinionHere(fx)
 	case mNextComment:
 		s.stepComment(1, fx)
 	case mPrevComment:

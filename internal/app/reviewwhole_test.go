@@ -38,9 +38,11 @@ func TestWholeReviewPage(t *testing.T) {
 	// down to the files, and the fold takes it by mouse.
 	d.Send(key(flatte.KeyHome))
 	d.Send(key(flatte.KeyUp))
+	d.Send(key(flatte.KeyUp))
 	if cl.brief.at != idBriefAnswer {
 		t.Fatalf("the brief's selection is at %q", cl.brief.at)
 	}
+	d.Send(key(flatte.KeyDown))
 	d.Send(key(flatte.KeyDown))
 	if it, ok := cl.selected(); cl.brief.at != "" || !ok || it.path != "b.go" {
 		t.Fatalf("back at %q, %+v", cl.brief.at, it)

@@ -9,6 +9,7 @@ import (
 	"github.com/lunguini/flatte"
 	"github.com/lunguini/flatte/flatest"
 
+	"github.com/lunguini/penne/internal/agent"
 	"github.com/lunguini/penne/internal/term"
 )
 
@@ -190,8 +191,11 @@ func TestEscapeInATerminalVersionStillGoesToFiles(t *testing.T) {
 
 // overlayOpeners shows each overlay's state, without what fills it.
 var overlayOpeners = map[overlay]func(*State){
-	overlayComment:  func(s *State) { s.commentBox = commentBox{open: true, focus: idCommentText} },
-	overlaySend:     func(s *State) { s.send = sendSheet{open: true, focus: idSendText} },
+	overlayComment: func(s *State) { s.commentBox = commentBox{open: true, focus: idCommentText} },
+	overlaySend:    func(s *State) { s.send = sendSheet{open: true, focus: idSendText} },
+	overlayOpinion: func(s *State) {
+		s.opinion = opinionSheet{open: true, kinds: make([]agent.Kind, 1), at: idOpinionFocus}
+	},
 	overlayWaiting:  func(s *State) { s.waiting.open = true },
 	overlayBranches: func(s *State) { s.branches.open = true },
 	overlaySwitcher: func(s *State) { s.switcher.open = true },

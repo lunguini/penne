@@ -126,6 +126,12 @@ func (s *State) carryName(id, from, to string) {
 			m.key = acceptedKey(id, to)
 		}
 	}
+	s.moveOpinions(func(review, path string) string {
+		if review == id && path == from {
+			return to
+		}
+		return path
+	})
 	for i := range s.agents.comments {
 		if c := &s.agents.comments[i]; c.Session == id && c.Path == from {
 			c.Path = to

@@ -244,6 +244,11 @@ var movedCases = map[string]struct {
 			s.agents.comments = []restore.Comment{{ID: "1", Session: "a", Path: path, Body: "look"}}
 		},
 		func(s *State) string { return s.agents.comments[0].Path }},
+	"second opinions": {
+		func(s *State, path string) {
+			s.agents.opinions = []restore.Opinion{{Review: "a", Found: []restore.Mistake{{Path: path, Says: "x"}}}}
+		},
+		func(s *State) string { return s.agents.opinions[0].Found[0].Path }},
 	"Files": {
 		func(s *State, path string) { s.emptyDirs = map[string]bool{path: true} },
 		func(s *State) string { return anyKey(s.emptyDirs) }},
@@ -364,6 +369,8 @@ var pathsHeld = map[string]string{
 	"app.agentState.shownNew":        "a hint: at worst the walk shows a new change once more",
 	"app.State.renames":              "diffs",
 	"restore.Comment.Path":           "comments",
+	"restore.Mistake.Path":           "second opinions",
+	"app.agentState.asking":          "by a review's ID, no path",
 	"app.languageState.docs":         "language servers' documents",
 	"app.State.emptyDirs":            "Files",
 	"app.folder.path":                "Files",

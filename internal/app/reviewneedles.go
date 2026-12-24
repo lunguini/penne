@@ -37,6 +37,7 @@ const (
 	needlesShown  = needles.DefaultFindings
 	needlesListed = 200 // the most the page lists when all of them show
 	needleGlyph   = "!"
+	needleMoved   = "The text it is about has changed"
 	maxUndone     = 50
 )
 
@@ -73,6 +74,12 @@ type finding struct {
 	path string // of its first place, as the review's diff has it
 	mark string // names it among its file's accepted marks once dismissed
 	at   []findingAt
+
+	// An agent's (opinion.go): not proved.
+	by   string // the agent ("": Penne proved it)
+	low  bool   // it is not sure
+	gone bool   // its line is not there now
+	code string // and what that said
 }
 
 // findingAt is a place of a finding: its lines, and the changes they are in.
@@ -84,8 +91,27 @@ type findingAt struct {
 
 func (f *finding) id() string { return f.path + "\x00" + f.mark }
 
-// says is a finding in a row, which ends without a full stop.
-func (f *finding) says() string { return strings.TrimSuffix(f.Message, ".") }
+// words are what a finding says, without a full stop, and says is that in a
+// row: with whose words they are, when they are not Penne's.
+func (f *finding) words() string { return strings.TrimSuffix(f.Message, ".") }
+
+func (f *finding) says() string {
+	switch {
+	case f.by == "":
+		return f.words()
+	case f.low:
+		return f.by + ", not sure: " + f.words()
+	}
+	return f.by + ": " + f.words()
+}
+
+// glyph marks a finding: one that is not proved asks.
+func (f *finding) glyph() string {
+	if f.by != "" {
+		return opinionGlyph
+	}
+	return needleGlyph
+}
 
 // reviewNeedles is what a review's page knows of them.
 type reviewNeedles struct {
@@ -100,14 +126,23 @@ type reviewNeedles struct {
 	open     []finding // of all, what is still to look at, but
 	reasoned []finding // the silenced checkers that give their reason
 
+	opinions []finding // what agents said, wherever it is now (opinion.go),
+	ver      uint64    // of agentState.opinionsVer
+	asked    []finding // and what of it is still to look at
+
 	more, reasons bool // the two folds are open
 }
 
 // diffNeedle is a finding where a diff shows it.
 type diffNeedle struct {
 	id, says string
+	words    string // to begin a comment with
+	glyph    string
 	at       anchor.Span
 }
+
+// listed is all there is to look at, in the page's order.
+func (f *reviewNeedles) listed() []finding { return slices.Concat(f.open, f.reasoned, f.asked) }
 
 // needleLanding is a finding a diff was opened for (comment: to write on it).
 type needleLanding struct {
@@ -157,7 +192,7 @@ func (s *State) lookForNeedles(cl *changeList, fx flatte.Effects[State]) {
 	case f.out:
 		f.again = true
 		return
-	case maps.Equal(of, f.of):
+	case maps.Equal(of, f.of) && f.ver == s.agents.opinionsVer:
 		return
 	}
 	if f.memory == nil {
@@ -165,8 +200,10 @@ func (s *State) lookForNeedles(cl *changeList, fx flatte.Effects[State]) {
 	}
 	f.out, f.again = true, false
 	root, key, memory, find := s.root, cl.key(), f.memory, s.deps.findNeedles
+	opinions, ver := s.opinionsOf(cl.reviewID()), s.agents.opinionsVer
 	type result struct {
 		found   []finding
+		said    []finding
 		omitted int
 		unread  int
 	}
@@ -177,7 +214,7 @@ func (s *State) lookForNeedles(cl *changeList, fx flatte.Effects[State]) {
 				files[i] = t.in
 			}
 			report := find(ctx, memory, files, needles.Budget{MaxFindings: needlesListed})
-			return result{findingsIn(texts, report.Findings), report.Omitted, report.Unread}, ctx.Err()
+			return result{findingsIn(texts, report.Findings), placeOpinions(texts, opinions), report.Omitted, report.Unread}, ctx.Err()
 		},
 		func(s *State, r result, err error) {
 			if s.root != root || s.changes[key] != cl {
@@ -186,6 +223,7 @@ func (s *State) lookForNeedles(cl *changeList, fx flatte.Effects[State]) {
 			f.out = false
 			if err == nil {
 				f.of, f.all, f.omitted = of, r.found, r.omitted
+				f.opinions, f.ver = r.said, ver
 				f.unread = unreadFiles(large, left+r.unread)
 				if r.unread > 0 {
 					f.of = nil // it goes on, from what memory has, when the files are next read
@@ -323,10 +361,10 @@ func (s *State) needlesChanged(review string) {
 			continue
 		}
 		f := &cl.needles
-		if len(f.all) == 0 && len(f.open)+len(f.reasoned) == 0 {
+		if len(f.all)+len(f.opinions) == 0 && len(f.listed()) == 0 {
 			continue
 		}
-		f.open, f.reasoned = nil, nil
+		f.open, f.reasoned, f.asked = nil, nil, nil
 		for i := range f.all {
 			switch at := &f.all[i]; {
 			case !s.toLookAt(review, at):
@@ -334,6 +372,11 @@ func (s *State) needlesChanged(review string) {
 				f.reasoned = append(f.reasoned, *at)
 			default:
 				f.open = append(f.open, *at)
+			}
+		}
+		for i := range f.opinions {
+			if at := &f.opinions[i]; s.toLookAt(review, at) {
+				f.asked = append(f.asked, *at)
 			}
 		}
 		cl.arrange()
@@ -352,13 +395,16 @@ func (s *State) placeNeedles(dv *diffView) {
 	if !dv.reviewing() || !dv.computed || cl == nil {
 		return
 	}
-	for _, f := range slices.Concat(cl.needles.open, cl.needles.reasoned) {
+	for _, f := range cl.needles.listed() {
+		if f.gone {
+			continue
+		}
 		for _, at := range f.at {
 			if at.path != dv.path {
 				continue
 			}
 			if span, _ := dv.side(false).Find(at.lines); span.State == anchor.Here && span.N > 0 {
-				dv.needles = append(dv.needles, diffNeedle{f.id(), f.says(), span})
+				dv.needles = append(dv.needles, diffNeedle{f.id(), f.says(), f.words(), f.glyph(), span})
 			}
 		}
 	}
@@ -366,7 +412,7 @@ func (s *State) placeNeedles(dv *diffView) {
 
 // needleOf is what there is to look at called id (nil: nothing any more).
 func (cl *changeList) needleOf(id string) *finding {
-	for _, fs := range [][]finding{cl.needles.open, cl.needles.reasoned} {
+	for _, fs := range [][]finding{cl.needles.open, cl.needles.reasoned, cl.needles.asked} {
 		if i := slices.IndexFunc(fs, func(f finding) bool { return f.id() == id }); i >= 0 {
 			return &fs[i]
 		}
@@ -377,7 +423,7 @@ func (cl *changeList) needleOf(id string) *finding {
 // needleItems are the page's rows of what to look at in the files it lists.
 func (cl *changeList) needleItems() []changeItem {
 	f := &cl.needles
-	if len(f.open)+len(f.reasoned) == 0 {
+	if len(f.open)+len(f.reasoned)+len(f.asked) == 0 {
 		return nil
 	}
 	listed := map[string]bool{}
@@ -386,7 +432,7 @@ func (cl *changeList) needleItems() []changeItem {
 	}
 	items := func(fs []finding) (out []changeItem, places int) {
 		for i := range fs {
-			if slices.ContainsFunc(fs[i].at, func(at findingAt) bool { return listed[at.path] }) {
+			if slices.ContainsFunc(fs[i].at, func(at findingAt) bool { return listed[at.path] || fs[i].gone && cl.rowOf(at.path) < 0 }) {
 				out = append(out, changeItem{row: -1, needle: fs[i].id()})
 				places += len(fs[i].at)
 			}
@@ -412,8 +458,11 @@ func (cl *changeList) needleItems() []changeItem {
 		}
 	}
 	if len(out) > 0 {
-		out[0].group, out[0].head = true, "Look at"
 		out[len(out)-1].note = f.unread
+	}
+	asked, _ := items(f.asked) // after what is proved, and never folded away
+	if out = append(out, asked...); len(out) > 0 {
+		out[0].group, out[0].head = true, "Look at"
 	}
 	return out
 }
@@ -504,7 +553,14 @@ func (s *State) openNeedle(cl *changeList, id string, comment bool, fx flatte.Ef
 	}
 	at := f.at[0].path
 	i := cl.rowOf(at)
+	if f.gone && comment {
+		s.commentOnGone(cl, f)
+		return
+	}
 	if i < 0 {
+		if f.gone {
+			s.notice = needleMoved
+		}
 		return
 	}
 	s.openChange(cl, i, fx)
@@ -524,7 +580,7 @@ func (s *State) landNeedle(dv *diffView) {
 	dv.needle = nil
 	i := slices.IndexFunc(dv.needles, func(f diffNeedle) bool { return f.id == to.id })
 	if i < 0 {
-		s.notice = "The text it is about has changed"
+		s.notice = needleMoved
 		return
 	}
 	f := dv.needles[i]
@@ -554,8 +610,13 @@ func (dv *diffView) changeWith(at anchor.Span) int {
 func (s *State) commentOnNeedle(dv *diffView, f diffNeedle) {
 	c := newCommentOn(dv, chosenLines{from: f.at.Line, to: f.at.Line + f.at.N - 1})
 	s.commentOn(c, chosenLines{from: f.at.Line, to: f.at.Line + f.at.N - 1})
+	s.beginComment(f.words)
+}
+
+// beginComment has the comment just opened, if it is new, start with words.
+func (s *State) beginComment(words string) {
 	if b := &s.commentBox; s.comment(b.c.ID) == nil { // not a draft there already
-		b.start = f.says + ". "
+		b.start = words + ". "
 		b.text.SetValue(b.start)
 		b.text.MoveTo(len(b.start))
 	}
@@ -769,9 +830,16 @@ func (s *State) needleRow(v paneView, cl *changeList, k int, selected, focused b
 		name = cl.rows[i].Path // as the files below it are named
 	}
 	line := ":" + strconv.Itoa(f.StartLine)
+	if f.gone {
+		line = ", about an earlier version"
+	}
+	mark := needleStyle
+	if f.by != "" {
+		mark.Color = layout.ColorSecondary
+	}
 	row := kit.ListRow{
 		ID: id, Title: f.says(), Detail: name + line, Selected: selected, Active: focused, Tooltip: f.Evidence,
-		Leading:  []layout.Node{layout.Label{NodeBase: layout.NodeBase{W: layout.Fixed(1), Access: layout.Access{Role: layout.AccessHidden}}, Text: needleGlyph, Style: needleStyle}},
+		Leading:  []layout.Node{layout.Label{NodeBase: layout.NodeBase{W: layout.Fixed(1), Access: layout.Access{Role: layout.AccessHidden}}, Text: f.glyph(), Style: mark}},
 		Trailing: []layout.Node{kit.Action{ID: id + needleDismiss, Icon: layout.IconClose, Tooltip: "Not a Problem"}.Layout()},
 	}
 	short := row
@@ -825,14 +893,14 @@ func (s *State) needleMouse(m *flatte.MouseEvent) bool {
 	return false
 }
 
-// needleLines are the lines of dv marked for something to look at.
-func (dv *diffView) needleLines() map[int]bool {
+// needleLines are the lines of dv with something to look at, and their marks.
+func (dv *diffView) needleLines() map[int]string {
 	if len(dv.needles) == 0 {
 		return nil
 	}
-	out := make(map[int]bool, len(dv.needles))
-	for _, f := range dv.needles {
-		out[f.at.Line] = true
+	out := make(map[int]string, len(dv.needles))
+	for _, f := range slices.Backward(dv.needles) { // the first there is
+		out[f.at.Line] = f.glyph
 	}
 	return out
 }
@@ -841,7 +909,7 @@ func (dv *diffView) needleLines() map[int]bool {
 // path and their mark.
 func (cl *changeList) needleStops() map[string]bool {
 	out := map[string]bool{}
-	for _, f := range cl.needles.open {
+	for _, f := range slices.Concat(cl.needles.open, cl.needles.asked) {
 		for _, at := range f.at {
 			for _, key := range at.keys {
 				out[at.path+"\x00"+key] = true
