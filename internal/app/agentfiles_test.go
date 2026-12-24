@@ -72,12 +72,15 @@ func rowNode(t *testing.T, s *State, id string) layout.Row {
 	return layout.Row{}
 }
 
-// icons is the icons a row draws after its title.
+// icons is the icons a row draws, its chevron's too.
 func icons(r layout.Row) []layout.IconName {
 	var out []layout.IconName
-	for _, c := range r.Children[1:] {
+	for _, c := range r.Children {
 		if i, ok := c.(layout.Icon); ok && i.Name != layout.IconBlank {
 			out = append(out, i.Name)
+		}
+		if lead, ok := c.(layout.Row); ok {
+			out = append(out, icons(lead)...)
 		}
 	}
 	return out

@@ -5,6 +5,7 @@ package app
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -124,13 +125,7 @@ func TestRepositoriesAreMarkedInTheTree(t *testing.T) {
 	}
 	for _, row := range s.tree.VisibleRows() {
 		n := s.treeRowNode(row, treeRowPrefix, "", true, true).(layout.Row)
-		branch := false
-		for _, k := range n.Children {
-			if i, ok := k.(layout.Icon); ok && i.Name == layout.IconBranch {
-				branch = true
-			}
-		}
-		if branch != s.repos[row.ID] {
+		if branch := slices.Contains(icons(n), layout.IconBranch); branch != s.repos[row.ID] {
 			t.Errorf("%s: branch icon %v", row.ID, branch)
 		}
 	}

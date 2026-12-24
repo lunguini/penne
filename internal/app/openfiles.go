@@ -151,7 +151,7 @@ func (s *State) openWhenScanned(name string, fx flatte.Effects[State]) {
 		return
 	}
 	if !isPage(name) {
-		s.reveal(name)
+		s.follow(name)
 	}
 	s.openTab(name, true, fx)
 }

@@ -112,7 +112,7 @@ func (s *State) openScanned(fx flatte.Effects[State]) {
 	s.openOnScan = nil
 	for _, p := range paths {
 		if !isPage(p) {
-			s.reveal(p)
+			s.follow(p)
 		}
 		s.openTab(p, true, fx)
 	}
@@ -343,7 +343,7 @@ func (s *State) switchTo(t switchTarget, fx flatte.Effects[State]) {
 	s.folders = nil
 	s.recent, s.jumps = nil, nil
 	s.navigationBack, s.navigationForward, s.navigationWatch = nil, nil, navigationWatch{}
-	s.lastEdits, s.lastEditAt = nil, 0
+	s.lastEdits, s.lastEditAt, s.treeShown = nil, 0, ""
 	s.bookmarks = nil
 	s.projectSymbols = projectSymbolIndex{generation: s.projectSymbols.generation + 1}
 	quickGeneration := s.quick.generation + 1
@@ -358,7 +358,7 @@ func (s *State) switchTo(t switchTarget, fx flatte.Effects[State]) {
 	s.quitAfterSave, s.leaveAfterChange, s.leaveNow, s.switchAfterSave, s.lossTold = false, "", false, nil, false
 	s.restore.last, s.restore.views, s.restore.unsaved = nil, nil, nil
 	s.restore.languages, s.restore.loaded = nil, false
-	s.restore.hidden, s.restore.rootCollapsed = nil, false
+	s.restore.hidden, s.restore.rootCollapsed, s.restore.tree = nil, false, nil
 	s.clipboardPaste = nil
 	if s.restore.dir != "" {
 		s.loadState(terms, fx)

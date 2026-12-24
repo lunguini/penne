@@ -1,7 +1,7 @@
  project                                           Search anything…⌃P                        Files   Terminal   Agents
   FILES              +  │                                                                  │  AGENTS
   ▸ build               │                                                                  │  No agent sessions
-  ▸ cmd                 │                                                                  │
+  ▸ cmd/demo            │                                                                  │
   ▸ docs                │                                                                  │  Connect an agent to see
     .gitignore          │                                                                  │  each of its sessions in
     logo.bin            │                                                                  │  Penne's terminals here,

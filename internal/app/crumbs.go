@@ -366,7 +366,7 @@ func (s *State) crumbsView(frameW int) layout.Node {
 		case row.dir:
 			r.Icon = layout.IconFolder
 		default:
-			r.Icon, r.KeepEnd = fileIcon(row.path), kit.NameEnd(row.label)
+			r.Icon, r.IconColor, r.KeepEnd = fileIcon(row.path), s.fileIconColor(row.path), kit.NameEnd(row.label)
 		}
 		rows = append(rows, r)
 	}

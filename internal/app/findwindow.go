@@ -587,7 +587,7 @@ func (s *State) findNameRow(i int, g bool) kit.ListRow {
 	}
 	r := kit.ListRow{ID: idFindWinNames + strconv.Itoa(i), Runs: runs, Selected: i == fw.cursor, Active: true, Plain: true, KeepEnd: kit.NameEnd(name)}
 	if g {
-		r.Icon = fileIcon(f.Rel)
+		r.Icon, r.IconColor = fileIcon(f.Rel), s.fileIconColor(f.Rel)
 	}
 	return r
 }

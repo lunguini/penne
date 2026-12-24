@@ -582,6 +582,9 @@ func selectPath(t *testing.T, d *flatest.Driver[State], path string) {
 	parts := strings.Split(path, "/")
 	for i := range parts {
 		want := strings.Join(parts[:i+1], "/")
+		if d.State().treeRowOf(want) != want {
+			continue // joined to the folder in it
+		}
 		found := false
 		for range 200 {
 			if d.State().tree.CursorID() == want {

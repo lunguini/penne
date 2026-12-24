@@ -56,8 +56,11 @@ func TestTheTreeShowsGitStatus(t *testing.T) {
 			}
 		}
 		c, changed := gitColor(s.gitStates[row.ID])
-		if changed && title.Style.Color != c {
+		if changed && !row.Expandable && title.Style.Color != c {
 			t.Errorf("%s colored %v, want %v", row.ID, title.Style.Color, c)
+		}
+		if row.Expandable && title.Style.Color == c && changed {
+			t.Errorf("folder %s shouts its files' change", row.ID)
 		}
 	}
 }

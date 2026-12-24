@@ -322,7 +322,7 @@ func (s *State) tabClick(m flatte.MouseEvent, fx flatte.Effects[State]) bool {
 	}
 	s.showPaneTab(s.pane, i, fx)
 	if tab.terminal == nil {
-		s.reveal(tab.path)
+		s.follow(tab.path)
 	}
 	x, y := m.Point()
 	s.tabDrag = tabDrag{at: i, rect: m.TargetRect, x: x, y: y}
@@ -481,6 +481,9 @@ func (v paneView) tabStripLayout(g bool, hold *tabHold) layout.Node {
 		}
 		if g && !crowded { // crowded tabs keep the room for their names
 			tab.Icon = s.tabIcon(t)
+			if t.terminal == nil && !isPage(t.path) {
+				tab.IconColor = s.fileIconColor(t.path)
+			}
 		}
 	}
 	if hold == nil && len(strip.Tabs) > 0 {

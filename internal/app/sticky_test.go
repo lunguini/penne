@@ -23,6 +23,9 @@ func TestTreeKeepsScrolledFoldersPinned(t *testing.T) {
 	for i := range 60 {
 		os.WriteFile(filepath.Join(root, "pkg", "inner", fmt.Sprintf("f%02d.go", i)), nil, 0o644)
 	}
+	if err := os.WriteFile(filepath.Join(root, "pkg", "z.go"), nil, 0o644); err != nil { // pkg keeps a row of its own
+		t.Fatal(err)
+	}
 	d := openWorkspace(t, root, 120)
 	selectPath(t, d, "pkg/inner")
 	d.Send(key(flatte.KeyEnter)) // open inner; pkg opened on the way

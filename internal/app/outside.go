@@ -186,7 +186,7 @@ func (s *State) openPlace(p place, fx flatte.Effects[State]) {
 		return
 	}
 	if !filepath.IsAbs(p.path) {
-		s.reveal(p.path)
+		s.follow(p.path)
 	}
 	if s.jumps == nil {
 		s.jumps = map[string]place{}

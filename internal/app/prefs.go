@@ -270,5 +270,6 @@ func (s *State) ring(tm *terminal, fx flatte.Effects[State]) {
 
 // sameFiles reports equal Files settings.
 func sameFiles(a, b config.Files) bool {
-	return slices.Equal(a.Hide, b.Hide) && a.HideIgnored == b.HideIgnored && a.NoGitColors == b.NoGitColors
+	return slices.Equal(a.Hide, b.Hide) && a.HideIgnored == b.HideIgnored && a.NoGitColors == b.NoGitColors &&
+		a.Icons == b.Icons && a.NoFollow == b.NoFollow && a.NoJoinFolders == b.NoJoinFolders
 }

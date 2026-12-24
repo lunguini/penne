@@ -86,6 +86,9 @@ const (
 	mFindUsages           = "edit.findUsages"
 	mGoBack               = "edit.goBack"
 	mLastEdit             = "edit.lastEdit"
+	mCollapseAll          = "files.collapseAll"
+	mExpandFolder         = "files.expandFolder"
+	mSelectOpened         = "files.selectOpened"
 	mGoForward            = "edit.goForward"
 	mNextMatch            = "edit.addNext"
 	mSuggest              = "edit.suggest"
@@ -251,6 +254,11 @@ var commands = []command{
 	{id: mNewFile, label: "New File…", keys: []string{"cmd+n", "ctrl+n"}, scope: inFiles},
 	{id: mRenameFile, label: "Rename…", keys: []string{"f2"}, scope: inFiles},
 	{id: mTrashFile, label: treeTrashLabel(), keys: []string{"cmd+backspace", "ctrl+backspace"}, scope: inFiles},
+	// As Fold All and Unfold All in the editor: the pane with the keyboard
+	// folds. (⌘- and ⌘= zoom the text in every keymap.)
+	{id: mCollapseAll, label: "Collapse All Folders", keys: []string{"cmd+alt+shift+[", "alt+shift+-"}, scope: inFiles, also: "files tree fold"},
+	{id: mExpandFolder, label: "Expand Selected Folder", keys: []string{"cmd+alt+shift+]", "alt+shift+="}, scope: inFiles, also: "files tree unfold all"},
+	{id: mSelectOpened, label: "Select Opened File", also: "reveal locate file tree"},
 	{id: mOpen, label: "Open…", keys: []string{"cmd+o", "ctrl+o"}},
 	{id: mOpenFolder, label: "Open Folder…", keys: []string{"cmd+shift+o", "alt+shift+o", "ctrl+shift+o"}},
 	{id: mAddFolder, label: "Add Folder to Workspace…"},
@@ -569,6 +577,7 @@ var presets = []preset{
 		mOptimizeImports:      {"ctrl+alt+o"},
 		mSwitchWorkspace:      {"ctrl+alt+shift+o", "ctrl+alt+w"}, // ⌃⌥O optimizes imports
 		mParameterInfo:        {"cmd+p", "alt+p"},
+		mSelectOpened:         {"alt+f1"},   // Select In…
 		mRenameFile:           {"shift+f6"}, // F2 is Next Problem there
 		mSurround:             {"alt+cmd+t"},
 		mInline:               {"alt+cmd+n", "ctrl+alt+n"},

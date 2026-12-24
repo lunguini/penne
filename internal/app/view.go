@@ -39,6 +39,7 @@ const (
 // window).
 const (
 	treeMinW, treeMaxW         = 24, 36
+	windowTreeW                = 30 // where a fifth of the window is less
 	sessionsMinW, sessionsMaxW = 28, 40
 	sessionsHideBelow          = 100 // narrower frames hide the sessions pane
 )
@@ -566,6 +567,9 @@ func (s *State) treePane(frameW int, g bool) layout.Node {
 	}
 	var actions []layout.Node
 	if !s.noFolder {
+		if g { // a terminal has their keys, and few columns
+			actions = s.treeActions()
+		}
 		actions = append(actions, kit.Action{ID: idAddFolder, Icon: layout.IconPlus, Glyph: "+", Tooltip: "Add a folder of another project"}.Layout())
 	}
 	if narrow := s.narrowAction(); narrow != nil {
@@ -645,13 +649,14 @@ func (s *State) treeAtEnd() bool {
 // overTreeBody reports a target in the tree's body off its rows.
 func overTreeBody(target string) bool { return target == idTreeBody || target == idTreeRows }
 
-// treeRowFit is treeRowNode; a folder of the workspace whose name and branch
-// do not both fit keeps its name.
+// treeRowFit is treeRowNode; where the whole name does not fit, a folder of
+// the workspace gives up its branch and an agent's mark takes the place of
+// the file's icon.
 func (s *State) treeRowFit(row flatui.TreeRow, prefix, cursor string, g, focused bool) layout.Node {
 	n := s.treeRowNode(row, prefix, cursor, g, focused)
 	l, ok := n.(layout.Row)
-	branch := len(s.sectionTrailing(row.ID))
-	if !g || !ok || branch == 0 {
+	branch, mark := len(s.sectionTrailing(row.ID)), s.touchMark(row, s.touchMarks())
+	if !g || !ok || branch == 0 && len(mark) == 0 {
 		return n
 	}
 	whole, short := l, l
@@ -664,17 +669,27 @@ func (s *State) treeRowFit(row flatui.TreeRow, prefix, cursor string, g, focused
 	}
 	whole.W = layout.Auto()
 	short.Children = l.Children[:len(l.Children)-branch]
+	if len(mark) > 0 {
+		r := s.treeRow(row, prefix, cursor, g, focused)
+		r.Mark, r.Trailing = mark[0], r.Trailing[:len(r.Trailing)-branch-len(mark)]
+		short, _ = s.treeRowLaid(r, row, g).(layout.Row)
+	}
 	return layout.Fit{Preferred: l, Measure: whole, Fallback: short}
 }
 
 // treeRowNode is one row of the file tree, ID'd prefix + its path.
 func (s *State) treeRowNode(row flatui.TreeRow, prefix, cursor string, g, focused bool) layout.Node {
+	return s.treeRowLaid(s.treeRow(row, prefix, cursor, g, focused), row, g)
+}
+
+// treeRow is treeRowNode before it is laid out.
+func (s *State) treeRow(row flatui.TreeRow, prefix, cursor string, g, focused bool) kit.ListRow {
 	placeholder := strings.HasSuffix(row.ID, placeholderSuffix)
 	// kit.ListRow: the chevron and icon inside the row's padding, the
 	// selection strong while the pane has focus and quiet otherwise;
 	// files in secondary text, ignored entries and placeholders dimmed.
 	r := kit.ListRow{
-		ID: prefix + row.ID, Title: row.Label, Indent: 2 * row.Depth,
+		ID: prefix + row.ID, Title: row.Label, Level: row.Depth + 1,
 		Selected: row.ID == cursor || row.ID == s.pair.first && cursor == s.pair.second, Active: focused,
 		Disclosure: kit.DisclosureLeaf, Italic: placeholder,
 		Plain: true, // the selection is its fill, not bold text
@@ -684,7 +699,13 @@ func (s *State) treeRowNode(row flatui.TreeRow, prefix, cursor string, g, focuse
 			r.Runs = treeFindRuns(row.Label, from, to)
 		}
 	}
+	if g {
+		r.LitLevel = s.litLevel(row)
+	}
 	folder := row.Expandable || s.dirs[row.ID] // an empty one has no chevron
+	if i := strings.LastIndexByte(row.Label, '/'); folder && i >= 0 {
+		r.KeepEnd = len(row.Label) - i // joined folders: the last is the one that has something
+	}
 	if !folder {
 		r.TitleColor = layout.ColorSecondary
 		r.KeepEnd = kit.NameEnd(row.Label) // a cut-off name still says what it is
@@ -692,21 +713,24 @@ func (s *State) treeRowNode(row flatui.TreeRow, prefix, cursor string, g, focuse
 	if s.ignored[row.ID] || placeholder {
 		r.TitleColor = ignoredStyle().Color
 	}
-	// Changed in git: the name in the change's color, a file's letter after it.
+	// Changed in git: a file's name in the change's color and its letter
+	// after it. A folder with changes in it has only a dot after its name in
+	// a window, so that the changed files are what stands out.
 	if c, ok := gitColor(s.gitStates[row.ID]); ok && !placeholder {
 		if s.settings.cfg.Files.NoGitColors {
 			c = layout.ColorSecondary // the letter alone says it
-		} else {
+		} else if !folder || !g {
 			r.TitleColor = c
+		}
+		if folder && g && !row.Expanded { // an open one's rows show them
+			r.Trailing = append(r.Trailing, layout.Icon{NodeBase: layout.NodeBase{W: layout.Points(8)}, Name: layout.IconDot, Text: "●", Style: layout.TextStyle{Color: c}})
 		}
 		if letter := gitLetter(s.gitStates[row.ID]); !folder && letter != "" {
 			r.Trailing = append(r.Trailing, layout.Label{Text: letter, Style: layout.TextStyle{Color: c}})
 		}
 	}
 	if !placeholder {
-		if !g { // a terminal row has no icon to stand in for: the mark follows
-			r.Trailing = append(r.Trailing, s.touchMark(row, s.touchMarks())...)
-		}
+		r.Trailing = append(r.Trailing, s.touchMark(row, s.touchMarks())...)
 		r.Trailing = append(r.Trailing, s.sectionTrailing(row.ID)...)
 	}
 	if row.Expandable {
@@ -726,50 +750,32 @@ func (s *State) treeRowNode(row flatui.TreeRow, prefix, cursor string, g, focuse
 		case placeholder:
 			r.Icon = layout.IconBlank
 		case folder:
-			r.Icon = layout.IconFolder
-		default:
-			r.Icon = fileIcon(row.Label)
-		}
-	}
-	n := r.Layout()
-	if mark := s.touchMark(row, s.touchMarks()); g && len(mark) > 0 && r.Icon != layout.IconNone {
-		// In a window the agent's mark takes the place of the row's icon,
-		// so it costs the name no width.
-		if l, ok := n.(layout.Row); ok {
-			at := 0
-			if r.Disclosure != kit.DisclosureNone {
-				at++
+			r.Icon, r.IconColor = layout.IconFolderClosed, s.folderIconColor()
+			if row.Expanded {
+				r.Icon = layout.IconFolderOpen
 			}
-			l.Children[at] = mark[0]
-			n = l
+		default:
+			r.Icon, r.IconColor = fileIcon(row.Label), s.fileIconColor(row.Label)
 		}
 	}
 	if s.treeEdit != nil && s.treeEdit.kind == treeRename && s.treeEdit.target == row.ID {
-		if l, ok := n.(layout.Row); ok {
-			at := 0
-			if r.Disclosure != kit.DisclosureNone {
-				at++
-			}
-			if r.Icon != layout.IconNone {
-				at++
-			}
-			l.Children[at] = s.treeEdit.name.Layout(idTreeEditName, focused && !s.treeEdit.committing)
-			n = l
-		}
+		r.Field = s.treeEdit.name.Layout(idTreeEditName, focused && !s.treeEdit.committing)
 	}
+	if row.Expandable && s.isProject(row.ID) {
+		r.DisclosureID = treeChevronPrefix + row.ID
+	}
+	return r
+}
+
+// treeRowLaid lays out row's r, with what is shown and said of it.
+func (s *State) treeRowLaid(r kit.ListRow, row flatui.TreeRow, g bool) layout.Node {
+	n := r.Layout()
 	if l, ok := n.(layout.Row); ok && s.isSection(row.ID) {
 		l.Tooltip = s.tildePath(s.copyPath(row.ID))
 		n = l
 	}
-	if l, ok := n.(layout.Row); ok && row.Expandable && s.isProject(row.ID) {
-		if c, ok := l.Children[0].(layout.Icon); ok {
-			c.ID = treeChevronPrefix + row.ID
-			l.Children[0] = c
-			n = l
-		}
-	}
-	if l, ok := n.(layout.Row); ok && g && !placeholder {
-		n = s.treeRowSays(l, row, folder)
+	if l, ok := n.(layout.Row); ok && g && !strings.HasSuffix(row.ID, placeholderSuffix) {
+		n = s.treeRowSays(l, row, row.Expandable || s.dirs[row.ID])
 	}
 	return n
 }
@@ -798,17 +804,25 @@ func (s *State) treeRowSays(l layout.Row, row flatui.TreeRow, folder bool) layou
 		says = append(says, n.(layout.Icon).Tooltip)
 	}
 	l.Access.Label, l.Access.Value = row.Label, strings.Join(says, ", ")
-	for i, n := range l.Children {
+	hideParts(l.Children)
+	return l
+}
+
+// hideParts keeps a row's labels and icons from a screen reader, which has
+// been told what they say.
+func hideParts(nodes []layout.Node) {
+	for i, n := range nodes {
 		switch c := n.(type) {
 		case layout.Label:
 			c.Access.Role = layout.AccessHidden
-			l.Children[i] = c
+			nodes[i] = c
 		case layout.Icon:
 			c.Access.Role = layout.AccessHidden
-			l.Children[i] = c
+			nodes[i] = c
+		case layout.Row: // its lines, chevron and icon
+			hideParts(c.Children)
 		}
 	}
-	return l
 }
 
 // isProject reports a tree row that is a project: a repository or a

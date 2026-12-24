@@ -25,6 +25,14 @@ import (
 // written before the session file); another version is not restored.
 const version = 1
 
+// Tree is how a workspace's file tree was left: the folders open in it, the
+// row at the top of the view and the selected one, by their paths.
+type Tree struct {
+	Open     []string `json:"open,omitempty"`
+	First    string   `json:"first,omitempty"`
+	Selected string   `json:"selected,omitempty"`
+}
+
 // Workspace is one workspace's state as the app sees it: the shared
 // session joined with the workspace's own. Paths inside the workspace are
 // relative, with slash separators; others are absolute.
@@ -54,6 +62,7 @@ type Workspace struct {
 
 	Folders           []string `json:"folders,omitempty"`           // other folders in the file tree
 	CollapsedProjects []string `json:"collapsedProjects,omitempty"` // section IDs, including "." for the workspace
+	Tree              *Tree    `json:"fileTree,omitempty"`          // how the file tree was left
 
 	// Sizes are the panes' sizes in a terminal, Window theirs in a window
 	// (none: the terminal's serve both).

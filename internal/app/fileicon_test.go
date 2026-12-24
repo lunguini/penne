@@ -36,12 +36,12 @@ func TestFileIconByNameAndExtension(t *testing.T) {
 		"cmd/main.go":              layout.IconGo,
 		"go.mod":                   layout.IconGo,
 		"go.work":                  layout.IconGo,
-		"go.sum":                   layout.IconCertificate,
+		"go.sum":                   layout.IconLock,
 		"web/app.js":               layout.IconJavaScript,
-		"web/App.jsx":              layout.IconJavaScript,
+		"web/App.jsx":              layout.IconReact,
 		"package.json":             layout.IconJavaScript,
 		"web/index.ts":             layout.IconTypeScript,
-		"web/View.tsx":             layout.IconTypeScript,
+		"web/View.tsx":             layout.IconReact,
 		"tsconfig.json":            layout.IconTypeScript,
 		"tool.py":                  layout.IconPython,
 		"pyproject.toml":           layout.IconPython,
@@ -55,8 +55,8 @@ func TestFileIconByNameAndExtension(t *testing.T) {
 		"settings.toml":            layout.IconSliders,
 		"setup.ini":                layout.IconSliders,
 		".editorconfig":            layout.IconSliders,
-		".env":                     layout.IconSliders,
-		".env.production":          layout.IconSliders,
+		".env":                     layout.IconKey,
+		".env.production":          layout.IconKey,
 		".npmrc":                   layout.IconSliders,
 		".eslintrc":                layout.IconSliders,
 		".prettierrc":              layout.IconSliders,
@@ -84,14 +84,38 @@ func TestFileIconByNameAndExtension(t *testing.T) {
 		"LICENSE":                  layout.IconCertificate,
 		"LICENSE.md":               layout.IconCertificate,
 		"COPYING":                  layout.IconCertificate,
-		"package-lock.json":        layout.IconCertificate,
-		"yarn.lock":                layout.IconCertificate,
-		"Cargo.lock":               layout.IconCertificate,
+		"package-lock.json":        layout.IconLock,
+		"yarn.lock":                layout.IconLock,
+		"Cargo.lock":               layout.IconLock,
 		".gitignore":               layout.IconGit,
 		"sub/.gitattributes":       layout.IconGit,
 		".gitmodules":              layout.IconGit,
 		"notes.txt":                layout.IconText,
 		"server.log":               layout.IconText,
+		"src/App.vue":              layout.IconVue,
+		"Card.svelte":              layout.IconSvelte,
+		"index.astro":              layout.IconAstro,
+		"index.html":               layout.IconCode,
+		"base.css":                 layout.IconHash,
+		"main.scss":                layout.IconHash,
+		"001_init.sql":             layout.IconDatabase,
+		"Main.java":                layout.IconCup,
+		"Main.kt":                  layout.IconKotlin,
+		"build.gradle.kts":         layout.IconHammer,
+		"main.c":                   layout.IconC,
+		"main.cpp":                 layout.IconCPP,
+		"Program.cs":               layout.IconCSharp,
+		"app.rb":                   layout.IconGem,
+		"index.php":                layout.IconPHP,
+		"App.swift":                layout.IconSwift,
+		"Inter.woff2":              layout.IconFont,
+		"init.lua":                 layout.IconCode,
+		"vite.config.ts":           layout.IconSliders,
+		".eslintrc.cjs":            layout.IconSliders,
+		"invoice_test.go":          layout.IconFlask,
+		"Table.spec.ts":            layout.IconFlask,
+		"test_api.py":              layout.IconFlask,
+		"test_data.json":           layout.IconBraces,
 		"archive.xyz":              layout.IconFile,
 		"Procfile":                 layout.IconFile,
 		"":                         layout.IconFile,
@@ -152,12 +176,7 @@ func TestNewFileRowIconFollowsTheTypedName(t *testing.T) {
 	if !ok {
 		t.Fatalf("edit row = %T", s.treeEditNode(0, true, true))
 	}
-	var names []layout.IconName
-	for _, c := range row.Children {
-		if ic, ok := c.(layout.Icon); ok {
-			names = append(names, ic.Name)
-		}
-	}
+	names := icons(row)
 	if !slices.Contains(names, layout.IconGo) || slices.Contains(names, layout.IconFile) {
 		t.Fatalf("new file row icons = %v, want IconGo", names)
 	}

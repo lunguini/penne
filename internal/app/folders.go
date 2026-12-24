@@ -77,9 +77,11 @@ func (s *State) mouseTreeArea(m flatte.MouseEvent, fx flatte.Effects[State]) boo
 			s.pickPair(id)
 		} else if ok {
 			// A project click selects it; a double-click opens or closes it.
-			project := s.isProject(id)
+			// Another folder folds at the first click, and a second one so soon
+			// after does not undo it.
+			project, again := s.isProject(id), m.Clicks >= 2 && s.dirs[id]
 			s.selectTreeID(id)
-			if !project || m.Clicks >= 2 {
+			if project && m.Clicks >= 2 || !project && !again {
 				s.activate(id, m.Clicks >= 2, fx)
 				if s.treeFind.active {
 					s.focus.Select(int(PaneTree))

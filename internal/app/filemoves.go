@@ -99,6 +99,7 @@ func pathFollowers() []pathFollower {
 				}
 			}
 			s.lastEditorPath, s.seenFile = m.tab(s.lastEditorPath), m.tab(s.seenFile)
+			s.treeShown = m.names(s.treeShown) // the same file: Files stays on the row renamed
 		}},
 		{name: "recent files", window: func(s *State, m *windowMove) {
 			for i := range s.recent {

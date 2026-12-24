@@ -276,6 +276,7 @@ func designSurfaces() []designSurface {
 		return s
 	}
 	return []designSurface{
+		{"files-tree", func(t *testing.T) *State { return explorerState(t) }},
 		{"main", func(t *testing.T) *State { return testScannedState(t, copyFixture(t), "cmd/demo/main.go") }},
 		{"markdown-live", func(t *testing.T) *State {
 			s := testScannedState(t, copyFixture(t), "README.md")

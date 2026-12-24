@@ -358,6 +358,7 @@ var pathsHeld = map[string]string{
 	"app.hub.wroteAt":                "told by hub.wrote, under both names",
 	"app.State.dirs":                 "made anew from the tree, which is read again",
 	"app.State.expandable":           "made anew from the tree, which is read again",
+	"app.State.joined":               "made anew from the tree, which is read again",
 	"app.State.ignored":              "made anew from the tree, which is read again",
 	"app.State.repos":                "made anew from the tree, which is read again",
 	"app.State.pending":              "made anew from the tree, which is read again",

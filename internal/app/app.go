@@ -8,8 +8,10 @@ import (
 	"maps"
 	"math"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/lunguini/flatte"
 	"github.com/lunguini/flatte/flatui"
@@ -102,6 +104,9 @@ type State struct {
 	tabPoints  bool
 	treeWheel  float64                         // trackpad scrolling over the tree not yet a whole row
 	treeFrac   float64                         // and how far past its top row the tree is, 0 ≤ treeFrac < 1 (a window)
+	joined     map[string]string               // folders without a row of their own, by the row that has them (joinFolders)
+	treeShown  string                          // the open file the tree last followed (followOpened)
+	treeTyping nameTyping                      // a name typed in the tree: Space is part of it
 	treeRowPts float64                         // a tree row's height in points (a window)
 	line       float64                         // a window's line height in points; 0 in a terminal
 	mdImages   map[string]*mdImage             // pictures live Markdown tabs show, by path or address (syncMarkdown)
@@ -368,14 +373,12 @@ func (s *State) reveal(path string) {
 }
 
 func (s *State) expand(id string) {
-	expandTreePath(s.filesTree(), id)
+	expandTreePath(s.filesTree(), s.treeRowOf(id))
 }
 
 func expandTreePath(tree *flatui.Tree, id string) {
-	for _, r := range tree.VisibleRows() {
-		if r.ID == id && r.Expandable && !r.Expanded {
-			tree.Toggle(id)
-		}
+	if i, ok := tree.IndexOf(id); ok && !tree.VisibleRows()[i].Expanded {
+		tree.Toggle(id)
 	}
 }
 
@@ -476,20 +479,25 @@ func (s *State) rebuildTree() {
 		ignored: maps.Clone(s.ignored),
 		allowed: allowed,
 	}
-	s.tree.SetNodes(s.narrowNodes(s.treeSource))
-	if cursor != "" {
-		for i, row := range s.tree.VisibleRows() {
-			if row.ID == cursor {
-				s.tree.SelectVisible(i)
-				break
+	nodes := s.narrowNodes(s.treeSource)
+	s.joined = nil
+	if !s.settings.cfg.Files.NoJoinFolders {
+		s.joined = map[string]string{}
+		nodes = s.joinFolders(nodes, s.joined)
+		// A folder with a row is in open ones: those joined to it stay open
+		// when they get rows of their own.
+		for _, id := range slices.Collect(maps.Keys(expanded)) {
+			for up := parentID(id); up != "" && s.dirs[up] && !s.isSection(up); up = parentID(up) {
+				expanded[up] = true
 			}
 		}
 	}
-	pending := map[string]bool{}
-	currentExpanded := map[string]bool{}
-	for _, row := range s.tree.VisibleRows() {
-		currentExpanded[row.ID] = row.Expanded
+	s.tree.SetNodes(nodes)
+	if i, ok := s.tree.IndexOf(s.treeRowOf(cursor)); ok && cursor != "" {
+		s.tree.SelectVisible(i)
 	}
+	pending := map[string]bool{}
+	var open []string
 	for id := range expanded {
 		if !s.dirs[id] {
 			continue
@@ -498,20 +506,15 @@ func (s *State) rebuildTree() {
 			pending[id] = true
 			continue
 		}
-		if !currentExpanded[id] {
-			s.tree.Toggle(id)
-		}
+		open = append(open, s.treeRowOf(id))
 	}
-	if anchor != "" {
-		for i, row := range s.tree.VisibleRows() {
-			if row.ID == anchor {
-				desired := max(i-len(s.tree.Pinned()), 0)
-				s.tree.Scroll(desired - s.tree.Offset())
-				break
-			}
-		}
+	s.tree.Expand(open...)
+	if i, ok := s.tree.IndexOf(s.treeRowOf(anchor)); ok && anchor != "" {
+		desired := max(i-len(s.tree.Pinned()), 0)
+		s.tree.Scroll(desired - s.tree.Offset())
 	}
 	s.treeWatch.pendingExpanded = pending
+	s.fitTree()
 	if s.treeFind.active {
 		s.treeFind.dirty = true
 		s.treeFind.generation++
@@ -577,6 +580,7 @@ func Handle(s *State, ev flatte.Event, fx flatte.Effects[State]) {
 	defer s.colorizeMerge(fx)                                   // and the shown merge view
 	defer s.refreshDiffs(fx)                                    // diffs follow edits to their files
 	defer s.followProject(fx)                                   // the window turns to the project chosen
+	defer s.followOpened()                                      // Files goes to the file shown, however it came to show
 	defer s.revealTabs()                                        // the shown tabs stay in view
 	defer s.syncMarkdown(fx, false)                             // rendered Markdown follows its text after pane loads
 	defer s.followTouches()                                     // Files marks the selected agent's files as they change
@@ -755,6 +759,7 @@ func (s *State) adoptLayout(rects map[string]layout.Rect, points map[string]layo
 		}
 		s.filesTree().SetHeight(n)
 		s.treeRows = n
+		s.fitTree()
 	}
 	clear(s.paneBodies)
 	for i := range s.panes {
@@ -952,9 +957,15 @@ func (s *State) key(k flatte.KeyEvent, fx flatte.Effects[State]) {
 		return
 	}
 	if s.focused() == PaneTree && !s.treeFind.active && printableTreeQuery(k) && !s.noFolder && !s.scanning && s.scanErr == nil {
-		if k.Rune == '/' {
+		switch named := s.treeTyping.takes(k, ' ', time.Now()); {
+		case k.Rune == '/':
 			s.beginTreeFind()
-		} else {
+		case !named: // Space shows the file, the keyboard staying in the tree
+			if id := s.tree.CursorID(); !s.dirs[id] {
+				s.activate(id, false, fx)
+				s.focus.Select(int(PaneTree))
+			}
+		default:
 			s.tree.Handle(idTreeRows, k)
 		}
 		return
@@ -1054,11 +1065,7 @@ func (s *State) treeKey(k flatte.KeyEvent, fx flatte.Effects[State]) {
 	case isRune(k, 'j'):
 		tree.MoveDown()
 	case k.Key == flatte.KeyLeft || isRune(k, 'h'):
-		if row, ok := s.cursorRow(); ok && row.Expanded {
-			tree.Toggle(id)
-		} else if parent := parentPath(id); parent != "" {
-			s.selectTreeID(parent)
-		}
+		tree.Handle(idTreeRows, flatte.KeyEvent{Key: flatte.KeyLeft}) // folds, else the folder it is in
 	case k.Key == flatte.KeyRight || isRune(k, 'l'):
 		if row, ok := s.cursorRow(); ok && row.Expandable && !row.Expanded {
 			s.toggle(id, fx) // a folder not yet read is read as it opens
@@ -1074,13 +1081,11 @@ func (s *State) treeKey(k flatte.KeyEvent, fx flatte.Effects[State]) {
 
 func (s *State) cursorRow() (flatui.TreeRow, bool) {
 	tree := s.filesTree()
-	id := tree.CursorID()
-	for _, r := range tree.VisibleRows() {
-		if r.ID == id {
-			return r, true
-		}
+	i, ok := tree.IndexOf(tree.CursorID())
+	if !ok {
+		return flatui.TreeRow{}, false
 	}
-	return flatui.TreeRow{}, false
+	return tree.VisibleRows()[i], true
 }
 
 func (s *State) selectTreeID(id string) {
@@ -1095,11 +1100,8 @@ func (s *State) selectTreeID(id string) {
 		}
 	}
 	tree := s.filesTree()
-	for i, r := range tree.VisibleRows() {
-		if r.ID == id {
-			tree.SelectVisible(i)
-			return
-		}
+	if i, ok := tree.IndexOf(s.treeRowOf(id)); ok {
+		tree.SelectVisible(i)
 	}
 }
 
@@ -1198,16 +1200,12 @@ func (s *State) reloadPendingDirs(fx flatte.Effects[State]) {
 }
 
 func (s *State) expanded(id string) bool {
-	return treeExpanded(&s.tree, id)
+	return treeExpanded(&s.tree, s.treeRowOf(id))
 }
 
 func treeExpanded(tree *flatui.Tree, id string) bool {
-	for _, r := range tree.VisibleRows() {
-		if r.ID == id {
-			return r.Expanded
-		}
-	}
-	return false
+	i, ok := tree.IndexOf(id)
+	return ok && tree.VisibleRows()[i].Expanded
 }
 
 // graft puts a loaded folder's children into s.entries. An unreadable
@@ -1247,7 +1245,7 @@ func (s *State) graft(id string, listing directoryListing, err error) {
 		case want != "" && strings.HasPrefix(want, id+"/"):
 			s.reveal(want)
 		case err == nil && (shown == id || strings.HasPrefix(shown, id+"/")):
-			s.reveal(shown)
+			s.follow(shown)
 		}
 	}
 }
