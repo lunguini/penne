@@ -51,13 +51,16 @@ func (s *State) literalAt(f *openFile, text buffer.Text, pos buffer.Pos) string 
 	if size > literalBytes {
 		return ""
 	}
-	at := pos.Line - first
+	at, lang := pos.Line-first, f.lang
+	if n, ok := f.nestedAt(pos); ok {
+		lines, lang = nestedLines(lines, first, n), f.langAt(pos)
+	}
 	if at < len(lines) {
-		if kind, ok := syntax.LiteralOnLine(f.lang, lines[:at], lines[at], pos.Col); ok {
+		if kind, ok := syntax.LiteralOnLine(lang, lines[:at], lines[at], pos.Col); ok {
 			return kind
 		}
 	}
-	return symbols.LiteralAt(f.lang, strings.Join(lines, "\n"), buffer.Pos{Line: at, Col: pos.Col})
+	return symbols.LiteralAt(lang, strings.Join(lines, "\n"), buffer.Pos{Line: at, Col: pos.Col})
 }
 
 // typed is what typing a character does at a caret.
@@ -110,7 +113,7 @@ func typingAt(pairs syntax.Pairs, r rune, before, after string, in func() string
 // of its own back to its opener's indentation.
 func (s *State) typeRune(f *openFile, d *editor.View, r rune) editor.Edit {
 	text := string(r)
-	pairs, doc := s.pairsFor(f.lang), d.Text()
+	doc := d.Text()
 	sels, _ := d.Sels()
 	reps := make([]editor.Replacement, len(sels))
 	special, over := false, len(sels) > 0
@@ -124,7 +127,7 @@ func (s *State) typeRune(f *openFile, d *editor.View, r rune) editor.Edit {
 		line := doc.Line(from.Line)
 		before, after := line[:from.Col], line[from.Col:]
 		if s.autoClose() {
-			kind, p := typingAt(pairs, r, before, after, func() string { return s.literalAt(f, doc, from) })
+			kind, p := typingAt(s.pairsFor(f.langAt(from)), r, before, after, func() string { return s.literalAt(f, doc, from) })
 			switch kind {
 			case typedOver:
 				continue
@@ -153,19 +156,31 @@ func (s *State) typeRune(f *openFile, d *editor.View, r rune) editor.Edit {
 // first thing on its line: the line's indentation becomes that of the line
 // its opener is on.
 func (s *State) dedentedCloser(f *openFile, doc buffer.Text, from buffer.Pos, r rune) (editor.Replacement, bool) {
-	if !s.smartIndent() || !syntax.IndentFor(f.lang).Dedent(r) || doc.Len() > literalBytes {
+	lang := f.langAt(from)
+	if !s.smartIndent() || !syntax.IndentFor(lang).Dedent(r) || doc.Len() > literalBytes {
 		return editor.Replacement{}, false
 	}
 	line := doc.Line(from.Line)
 	if from.Col == 0 || strings.TrimLeft(line[:from.Col], " \t") != "" {
 		return editor.Replacement{}, false
 	}
+	if n, ok := f.nestedAt(from); ok { // its own language's text around the closer
+		lines := nestedLines(doc.LinesRange(nil, 0, doc.Lines()), 0, n)
+		lines[from.Line] = lines[from.Line][:from.Col] + string(r) + lines[from.Line][from.Col:]
+		return s.closerBack(doc, lang, strings.Join(lines, "\n"), from, r)
+	}
 	source := doc.Slice(buffer.Pos{}, from) + string(r) + doc.Slice(from, buffer.Pos{Line: doc.Lines() - 1, Col: len(doc.Line(doc.Lines() - 1))})
-	opener, ok := symbols.OpenerOf(f.lang, source, from)
+	return s.closerBack(doc, lang, source, from, r)
+}
+
+// closerBack is dedentedCloser's edit: source is doc with r typed at from,
+// as lang reads it.
+func (s *State) closerBack(doc buffer.Text, lang, source string, from buffer.Pos, r rune) (editor.Replacement, bool) {
+	opener, ok := symbols.OpenerOf(lang, source, from)
 	if !ok || opener.Line >= from.Line {
 		return editor.Replacement{}, false
 	}
-	at := doc.Line(opener.Line)
+	line, at := doc.Line(from.Line), doc.Line(opener.Line)
 	indent := editor.Indent(at, len(at))
 	if line[:from.Col] == indent {
 		return editor.Replacement{}, false
@@ -179,10 +194,10 @@ func (s *State) backspace(f *openFile, d *editor.View) (editor.Edit, bool) {
 	if !s.autoClose() {
 		return d.Backspace()
 	}
-	pairs, doc := s.pairsFor(f.lang), d.Text()
+	doc := d.Text()
 	return d.BackspaceSpans(func(p buffer.Pos) (from, to buffer.Pos, ok bool) {
 		line := doc.Line(p.Line)
-		for _, pair := range pairs.Auto {
+		for _, pair := range s.pairsFor(f.langAt(p)).Auto {
 			if strings.HasSuffix(line[:p.Col], pair.Open) && strings.HasPrefix(line[p.Col:], pair.Close) {
 				return buffer.Pos{Line: p.Line, Col: p.Col - len(pair.Open)}, buffer.Pos{Line: p.Line, Col: p.Col + len(pair.Close)}, true
 			}
@@ -195,8 +210,8 @@ func (s *State) backspace(f *openFile, d *editor.View) (editor.Edit, bool) {
 // something that opens a block (a trailing comment does not count), and
 // that last character.
 func (s *State) opensBlock(f *openFile, doc buffer.Text, from buffer.Pos, rules syntax.Indent) (bool, rune) {
-	before := doc.Line(from.Line)[:from.Col]
-	if c, ok := syntax.LineComment(f.lang); ok {
+	before, lang := doc.Line(from.Line)[:from.Col], f.langAt(from)
+	if c, ok := syntax.LineComment(lang); ok {
 		for i := 0; ; {
 			j := strings.Index(before[i:], c)
 			if j < 0 {
@@ -212,7 +227,7 @@ func (s *State) opensBlock(f *openFile, doc buffer.Text, from buffer.Pos, rules 
 	}
 	code := strings.TrimRight(before, " \t")
 	last, _ := utf8.DecodeLastRuneInString(code)
-	if opens, ok := s.packOpens(f.lang, code); ok && s.smartIndent() { // the pack's own rule
+	if opens, ok := s.packOpens(lang, code); ok && s.smartIndent() { // the pack's own rule
 		return opens, last
 	}
 	opens := rules.Opening(last)
@@ -341,7 +356,7 @@ func (s *State) pasteInto(f *openFile, d *editor.View, text string) editor.Edit 
 }
 
 func (s *State) pasteIndented(f *openFile, d *editor.View, text string) (string, bool) {
-	rules := syntax.IndentFor(f.lang)
+	rules := syntax.IndentFor(f.langAt(d.Cursor()))
 	text = strings.ReplaceAll(strings.ReplaceAll(text, "\r\n", "\n"), "\r", "\n")
 	sels, _ := d.Sels()
 	if !s.smartIndent() || rules.Opens == "" || len(sels) != 1 || !strings.Contains(strings.TrimSuffix(text, "\n"), "\n") {

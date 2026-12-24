@@ -201,6 +201,11 @@ func TestNestedColorsFollowEdits(t *testing.T) {
 	check("an open quote")
 }
 
+// languageAt is the language at pos in lines, a file in lang.
+func languageAt(lang string, lines []string, pos buffer.Pos) string {
+	return NewColorsForLanguage("x", sliceLines(lines), lang).LanguageAt(pos)
+}
+
 func TestNestedLanguageNames(t *testing.T) {
 	t.Parallel()
 	for _, tt := range []struct{ lang, tag, want string }{
@@ -216,21 +221,21 @@ func TestNestedLanguageNames(t *testing.T) {
 		{"vue", `<script src="./a.js" />`, "vue"}, {"html", `<html lang="en">`, "html"}, {"vue", "<script\n  setup\n  lang=\"ts\"\n>", "typescript"},
 	} {
 		lines := append(strings.Split(tt.tag, "\n"), "x", "")
-		if got := LanguageAt(tt.lang, lines, buffer.Pos{Line: len(lines) - 2, Col: 1}); got != tt.want {
+		if got := languageAt(tt.lang, lines, buffer.Pos{Line: len(lines) - 2, Col: 1}); got != tt.want {
 			t.Errorf("%s after %s: %q, want %q", tt.lang, tt.tag, got, tt.want)
 		}
 	}
 	line := `<p :a="b + 1" c="d">{{ e }} f</p>`
 	for col, want := range map[int]string{1: "vue", 8: "typescript", 18: "vue", 24: "typescript", 28: "vue"} {
-		if got := LanguageAt("vue", []string{line}, buffer.Pos{Col: col}); got != want {
+		if got := languageAt("vue", []string{line}, buffer.Pos{Col: col}); got != want {
 			t.Errorf("column %d of %s: %q, want %q", col, line, got, want)
 		}
 	}
 	lines := vueLines(4000)
 	c := NewColors("Big.vue", sliceLines(lines))
-	for _, i := range []int{1, 900, 2500, 3990} {
-		if got, want := c.LanguageAt(buffer.Pos{Line: i}), LanguageAt("vue", lines, buffer.Pos{Line: i}); got != want {
-			t.Errorf("line %d: the colors say %q, a scan %q", i+1, got, want)
+	for _, i := range []int{1, 300, 2500, 3990} {
+		if got, want := c.LanguageAt(buffer.Pos{Line: i}), map[int]string{1: "vue", 300: "vue", 2500: "typescript", 3990: "scss"}[i]; got != want {
+			t.Errorf("line %d: %q, want %q", i+1, got, want)
 		}
 	}
 }

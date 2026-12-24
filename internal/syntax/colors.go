@@ -376,11 +376,29 @@ func RunJobsForLanguage(path, lang string, jobs []Job, stop func() bool) map[uin
 // holds others (PlainText when it has no grammar), else the file's. It
 // reads no more than pos's chunk.
 func (c *Colors) LanguageAt(pos buffer.Pos) string {
+	n, ok := c.NestedAt(pos)
+	switch {
+	case !ok:
+		return c.language
+	case n.Lang == "":
+		return PlainText
+	}
+	return n.Lang
+}
+
+// NestedAt is the range in another language around pos, a caret, in a file
+// that holds others, as far as it goes in pos's chunk.
+func (c *Colors) NestedAt(pos buffer.Pos) (Nested, bool) {
 	k := c.find(pos.Line)
 	if c.host == nil || k < 0 {
-		return c.language
+		return Nested{}, false
 	}
-	return c.host.languageAt(c.ents[k].state, c.text, c.ents[k].Start, pos)
+	e, f := &c.ents[k], &findings{}
+	c.host.scan(e.state, c.text, e.Start, e.End, f)
+	n, ok := nestedAt(f.nested, buffer.Pos{Line: pos.Line - e.Start, Col: pos.Col})
+	n.Start.Line += e.Start
+	n.End.Line += e.Start
+	return n, ok
 }
 
 // linesOf copies a chunk's lines out of the text as of the last edit.

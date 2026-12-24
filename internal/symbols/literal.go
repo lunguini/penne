@@ -17,7 +17,7 @@ const (
 // LiteralAt is what pos (a caret) is in by lang's syntax tree: a comment,
 // a string, or "" for code (also where the language does not parse here).
 func LiteralAt(lang, source string, pos buffer.Pos) string {
-	s := newSteps(lang, source)
+	s := newStepsAt(lang, source, pos)
 	defer s.release()
 	if s.root == nil || pos.Line >= len(s.lines) {
 		return ""
@@ -48,7 +48,7 @@ func (s *steps) literalKind(n *gotreesitter.Node) string {
 // where the tree has no pair (a language without a grammar here, a parse
 // error). ok is false when nothing opens it.
 func OpenerOf(lang, source string, pos buffer.Pos) (buffer.Pos, bool) {
-	s := newSteps(lang, source)
+	s := newStepsAt(lang, source, pos)
 	defer s.release()
 	if pos.Line >= len(s.lines) || pos.Col >= len(s.lines[pos.Line]) {
 		return buffer.Pos{}, false

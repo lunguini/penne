@@ -31,11 +31,12 @@ func (s *State) deleteLine(fx flatte.Effects[State]) {
 func (s *State) joinLines(fx flatte.Effects[State]) {
 	f := s.currentFile()
 	rules := editor.JoinRules{BlockStar: true}
-	if c, ok := syntax.LineComment(f.lang); ok {
+	lang := f.langAt(f.doc.Cursor())
+	if c, ok := syntax.LineComment(lang); ok {
 		rules.LineComment = c
 	}
 	rules.Quotes = "\"`"
-	if joinsSingleQuotes[f.lang] {
+	if joinsSingleQuotes[lang] {
 		rules.Quotes += "'"
 	}
 	s.afterEdit(f.doc.JoinLines(rules), fx)

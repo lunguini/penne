@@ -859,7 +859,7 @@ func designSurfaces() []designSurface {
 			f.doc.SetCursor(buffer.Pos{Line: 5, Col: len(f.doc.Line(5))}, false)
 			cur := f.doc.Cursor()
 			s.completion = completion{open: true, path: f.path, pane: s.pane, seq: 1, start: buffer.Pos{Line: cur.Line, Col: cur.Col - 1}, asked: cur, prefix: "e"}
-			l, err := askSources(t.Context(), []completionSource{s.postfixSource(f.openFile)}, completionRequest{text: f.doc.Text(), pos: cur})
+			l, err := askSources(t.Context(), []completionSource{s.postfixSource(f.openFile, cur)}, completionRequest{text: f.doc.Text(), pos: cur})
 			if err != nil || len(l.items) == 0 {
 				t.Fatalf("no postfix items: %v", err)
 			}

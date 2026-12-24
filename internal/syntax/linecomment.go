@@ -19,12 +19,14 @@ var lineCommentPrefixes = map[string]string{
 	"javascript":    "//",
 	"json5":         "//",
 	"kotlin":        "//",
+	"less":          "//",
 	"make":          "#",
 	"nginx":         "#",
 	"properties":    "#",
 	"python":        "#",
 	"ruby":          "#",
 	"rust":          "//",
+	"scss":          "//",
 	"sql":           "--",
 	"swift":         "//",
 	"toml":          "#",
@@ -47,6 +49,7 @@ var blockComments = map[string][2]string{
 	"html": {"<!--", "-->"}, "java": {"/*", "*/"}, "javascript": {"/*", "*/"}, "json5": {"/*", "*/"},
 	"kotlin": {"/*", "*/"}, "rust": {"/*", "*/"}, "sql": {"/*", "*/"}, "swift": {"/*", "*/"},
 	"tsx": {"/*", "*/"}, "typescript": {"/*", "*/"}, "xml": {"<!--", "-->"},
+	"scss": {"/*", "*/"}, "less": {"/*", "*/"}, "vue": {"<!--", "-->"}, "svelte": {"<!--", "-->"}, "astro": {"<!--", "-->"},
 }
 
 // BlockComment returns the language's block-comment delimiters, when it

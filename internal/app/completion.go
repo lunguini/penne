@@ -78,10 +78,10 @@ func (s *State) completionSources(f *openFile, pos buffer.Pos) []completionSourc
 	case !ok && isMarkdown(f.path):
 		return []completionSource{s.markdownSource(f, pos)}
 	case !ok:
-		main = s.wordsSource(f)
+		main = s.wordsSource(f, pos)
 	}
 	out := []completionSource{main}
-	for _, src := range []completionSource{s.templateSource(f), s.postfixSource(f)} {
+	for _, src := range []completionSource{s.templateSource(f, pos), s.postfixSource(f, pos)} {
 		if src != nil {
 			out = append(out, src)
 		}
@@ -148,7 +148,7 @@ func (s *State) askCompletion(manual bool, trigger rune, fx flatte.Effects[State
 	seq := c.seq
 	sources := s.completionSources(f.openFile, cur) // first: a server's source hands it the latest text and version
 	req := completionRequest{text: f.doc.Text(), version: f.lspVersion, pos: cur, manual: manual, trigger: trigger}
-	prefix, accepted := c.prefix, slices.Clone(s.accepted[f.lang])
+	prefix, accepted := c.prefix, slices.Clone(s.accepted[f.langAt(cur)])
 	flatte.Latest(fx, "completion", func(ctx context.Context) (completionAnswer, error) {
 		ctx, cancel := context.WithTimeout(ctx, completionTimeout)
 		defer cancel()
@@ -317,10 +317,10 @@ func (s *State) rankCompletionNow(fx flatte.Effects[State]) {
 	}
 }
 
-// completionLang is the language of the file the popup is for.
+// completionLang is the language at the caret of the file the popup is for.
 func (s *State) completionLang() string {
 	if f := s.files[s.completion.path]; f != nil {
-		return f.lang
+		return f.langAt(s.completion.start)
 	}
 	return ""
 }
@@ -455,7 +455,7 @@ func (s *State) acceptCompletion(i int, fx flatte.Effects[State]) {
 	single := e.from.Line == cur.Line && e.to.Line == cur.Line && e.from.Col <= cur.Col && cur.Col <= e.to.Col && e.to.Col <= len(line)
 	sels, primaryIdx := d.Sels()
 	before, after := d.Line(e.from.Line), d.Line(e.to.Line)
-	text, stops, inside := completedCall(it, f.lang, before[:min(e.from.Col, len(before))], after[min(e.to.Col, len(after)):], c.completionSignature(c.hits[i].Index))
+	text, stops, inside := completedCall(it, f.langAt(cur), before[:min(e.from.Col, len(before))], after[min(e.to.Col, len(after)):], c.completionSignature(c.hits[i].Index))
 	e.text = text
 	own := make([]editor.Replacement, len(sels))
 	for j, sel := range sels {
@@ -474,7 +474,7 @@ func (s *State) acceptCompletion(i int, fx flatte.Effects[State]) {
 	for _, x := range it.extra {
 		extra = append(extra, editor.Replacement{From: x.from, To: x.to, Text: x.text})
 	}
-	s.rememberAccepted(f.lang, it.label)
+	s.rememberAccepted(f.langAt(cur), it.label)
 	s.closeCompletion()
 	s.afterEdit(d.ReplaceEach(own, extra), fx)
 	if len(sels) == 1 { // a snippet's stops: at the one cursor
@@ -540,7 +540,7 @@ func (s *State) completionMouse(m flatte.MouseEvent, fx flatte.Effects[State]) b
 // of f's is local to it, more so inside the definition the caret is in
 // (by f's outline, when it is read). It reads snapshots taken here, on
 // the loop.
-func (s *State) wordsSource(f *openFile) completionSource {
+func (s *State) wordsSource(f *openFile, pos buffer.Pos) completionSource {
 	others := make([]buffer.Text, 0, len(s.files))
 	seen := map[string]bool{f.path: true}
 	add := func(p string) {
@@ -569,6 +569,9 @@ func (s *State) wordsSource(f *openFile) completionSource {
 	var outline []symbols.Symbol
 	if f.structure.loaded {
 		outline = f.structure.symbols
+	}
+	if n, ok := f.nestedAt(pos); ok && !n.Expr { // a style's words are nearer in a style
+		outline = append(slices.Clip(outline), symbols.Symbol{Line: n.Start.Line, EndLine: n.End.Line})
 	}
 	return func(ctx context.Context, req completionRequest) (completionList, error) {
 		return completeWords(ctx, req, others, defs, outline)

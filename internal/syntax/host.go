@@ -742,33 +742,6 @@ func (h *host) expression(st hostState, line string, n, i int, f *findings) (hos
 	return st, i
 }
 
-// LanguageAt is the language at pos in lines, a file in lang: the nested
-// one there, else lang. PlainText is a nested language without a grammar.
-func LanguageAt(lang string, lines []string, pos buffer.Pos) string {
-	h := hosts[lang]
-	if h == nil {
-		return lang
-	}
-	return h.languageAt(h.start(), lineSlice(lines), 0, pos)
-}
-
-// languageAt scans t from line from, which starts in st, to pos.
-func (h *host) languageAt(st hostState, t Lines, from int, pos buffer.Pos) string {
-	if pos.Line >= t.Lines() {
-		return h.name
-	}
-	f := &findings{}
-	h.scan(st, t, from, pos.Line+1, f)
-	at := buffer.Pos{Line: pos.Line - from, Col: pos.Col}
-	if n, ok := nestedAt(f.nested, at); ok {
-		if n.Lang == "" {
-			return PlainText
-		}
-		return n.Lang
-	}
-	return h.name
-}
-
 // nestedAt is the range around at, a caret: its ends count.
 func nestedAt(ns []Nested, at buffer.Pos) (Nested, bool) {
 	for i := len(ns) - 1; i >= 0; i-- {

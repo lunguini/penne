@@ -106,7 +106,7 @@ func (s *State) openSurroundWith(fx flatte.Effects[State]) {
 	capturedFile, capturedPane, capturedVersion := f.openFile, s.pane, f.doc.Version()
 	capturedSels := slices.Clone(sels)
 	var actions []fixAction
-	for _, template := range s.surroundTemplates(f.lang) {
+	for _, template := range s.surroundTemplates(f.langAt(sels[0].Cursor)) {
 		actions = append(actions, fixAction{title: template.label, icon: layout.IconBraces, run: func(s *State, fx flatte.Effects[State]) {
 			current := s.currentFile()
 			if !current.ready() {

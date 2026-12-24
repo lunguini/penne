@@ -10,6 +10,7 @@ import (
 	"github.com/odvcencio/gotreesitter"
 	"github.com/odvcencio/gotreesitter/grammars"
 
+	"github.com/lunguini/penne/internal/syntax"
 	"github.com/lunguini/penne/internal/treeparse"
 )
 
@@ -100,6 +101,11 @@ func inspect(lang, source string, folds bool) Structure {
 	if len(source) > MaxBytes {
 		return Structure{}
 	}
+	if syntax.Holds(lang) {
+		var st Structure
+		inspectNested(&st, lang, source, folds)
+		return st
+	}
 	entry := grammars.DetectLanguageByName(lang)
 	if entry == nil {
 		return Structure{}
@@ -176,6 +182,9 @@ func flatten(dst *[]Symbol, nodes []gotreesitter.OutlineSymbol, parent, parentKi
 // project index. A language whose query failed to compile, once tried, has
 // none.
 func HasTags(lang string) bool {
+	if syntax.Holds(lang) {
+		return true // its scripts have
+	}
 	entry := grammars.DetectLanguageByName(lang)
 	if entry == nil || !taggedLanguages[entry.Name] {
 		return false
