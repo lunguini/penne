@@ -1,0 +1,19 @@
+id: one-penne-write
+language: go
+severity: error
+message: Save a file for the user through s.penneWrites(s.deps.savePath) (internal/app/baseline.go), so a review of an agent session knows the text as the user's.
+note: a save while an agent's call waited to be allowed was reviewed as the agent's, and Reject took it out unasked (2026-12-24).
+rule:
+  pattern: $S.deps.savePath
+  not:
+    inside:
+      stopBy: end
+      kind: call_expression
+      has:
+        field: function
+        regex: \.penneWrites$
+files:
+  - internal/app/*.go
+ignores:
+  - internal/app/agentreview.go
+  - internal/app/*_test.go

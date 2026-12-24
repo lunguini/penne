@@ -343,7 +343,7 @@ func (s *State) revertLocal(dv *diffView, all bool, fx flatte.Effects[State]) {
 		s.notice = baseName(dv.path) + " is deleted: restore it from its folder's Local History"
 		return
 	}
-	disk, work, keep, savePath, root := onDisk(s.root, dv.path), dv.work, s.keepBefore(keptRevert), s.deps.savePath, s.root
+	disk, work, keep, savePath, root := onDisk(s.root, dv.path), dv.work, s.keepBefore(keptRevert), s.penneWrites(s.deps.savePath), s.root
 	flatte.Go(fx, "localhist.revert",
 		func(context.Context) ([]diskWritten, error) {
 			return editOnDisk([]diskEdit{setWorkDisk(disk, work, lines)}, savePath, keep)

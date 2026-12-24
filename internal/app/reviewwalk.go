@@ -5,6 +5,7 @@ import (
 	"slices"
 	"sort"
 	"strconv"
+	"strings"
 
 	"github.com/lunguini/flatte"
 
@@ -186,27 +187,48 @@ func (s *State) goToStop(cl *changeList, stops []reviewStop, start int, whole bo
 			return
 		}
 	}
-	switch {
-	case len(cl.rows) == 0:
-		s.notice = "No changes to review"
-		return
-	case !whole:
-		s.notice = "Every change to " + baseName(cl.rows[0].path) + " is reviewed"
-		return
-	}
-	s.notice = "Every change is reviewed"
-	uncompared := 0
-	for i, r := range cl.rows {
-		if review := cl.reviewOf(i); r.Added < 0 || review != nil && review.uncompared() {
-			uncompared++
+	s.notice = s.walkedAll(cl, whole)
+}
+
+// walkedAll says that no change of cl (whole: of a session's list, else of
+// one file) is left to walk to, and what it does not speak for.
+func (s *State) walkedAll(cl *changeList, whole bool) string {
+	if len(cl.rows) == 0 {
+		if cl.unlisted > 0 {
+			return cl.nothing()
 		}
+		return "No changes to review"
 	}
-	if n := cl.moreTotal - (len(cl.rows) - cl.own()); n > 0 {
-		s.notice = "Every listed change is reviewed; " + strconv.Itoa(n) + " more " + pluralWord(n, "file is", "files are") + " not listed"
+	files := func(n int) string { return strconv.Itoa(n) + " " + pluralWord(n, "file", "files") }
+	if !whole {
+		says := "Every change to " + baseName(cl.rows[0].path) + " is reviewed"
+		if dv := s.shownDiff(); dv != nil && dv.path == cl.rows[0].path && s.unseenUnder(cl.agent, dv.path, dv.under) {
+			says += ", except those only on disk"
+		}
+		return says
 	}
-	if uncompared > 0 {
-		s.notice += ", except " + strconv.Itoa(uncompared) + " " + pluralWord(uncompared, "file", "files") + " Penne cannot compare"
+	if cl.err != nil {
+		return "Every change listed is reviewed, but the list could not be refreshed: " + cl.err.Error()
 	}
+	not := s.notReviewed(cl, true)
+	if not.unread > 0 {
+		return files(not.unread) + " changed just now: go on in a moment"
+	}
+	says := "Every change is reviewed"
+	if n := cl.moreTotal - (len(cl.rows) - cl.own()) + cl.unlisted; n > 0 {
+		says = "Every listed change is reviewed; " + strconv.Itoa(n) + " more " + pluralWord(n, "file is", "files are") + " not listed"
+	}
+	var except []string
+	if not.under > 0 {
+		except = append(except, files(not.under)+" that "+pluralWord(not.under, "differs", "differ")+" on disk")
+	}
+	if not.uncompared > 0 {
+		except = append(except, files(not.uncompared)+" Penne cannot compare")
+	}
+	if len(except) > 0 {
+		says += ", except " + strings.Join(except, " and ")
+	}
+	return says
 }
 
 // showReviewHunk picks dv's change i, and only that, and shows it.

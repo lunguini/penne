@@ -452,7 +452,7 @@ func (s *State) useDisk(f *openFile, followed *diskChange, fx flatte.Effects[Sta
 				s.notice = baseName(path) + " was edited meanwhile: choose again"
 				return
 			}
-			s.keepText(path, l.text, false, s.outsideLabel(path), fx)
+			s.keepTextFor(path, l.text, false, s.outsideLabel(path), fx)
 			view := s.viewForFile(f)
 			back := f.asked.line > 0 && view.Cursor().Line == min(f.asked.line, f.doc.Lines())-1 // still where it was opened
 			keepPlaces := s.placesIn(f)

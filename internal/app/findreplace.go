@@ -213,7 +213,7 @@ func (s *State) replacePicked(sr *searchState, picks []replacePick, fx flatte.Ef
 		}
 		targets[k] = t
 	}
-	searcher, repl, savePath, root := sr.searcher, sr.repl.Value, s.deps.savePath, s.root
+	searcher, repl, savePath, root := sr.searcher, sr.repl.Value, s.penneWrites(s.deps.savePath), s.root
 	keep := s.keepBefore(keptReplace)
 	for _, t := range targets {
 		if f, ok := s.files[t.path]; ok { // open: its editor changes, one undo step
