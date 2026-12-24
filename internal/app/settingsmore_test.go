@@ -460,7 +460,7 @@ func TestLineNumbersAndCurrentLineCanBeOff(t *testing.T) {
 	x, _, _ := s.caretCell()
 	s.settings.cfg.Editor.HideLineNumbers = true
 	d.Settle()
-	if strings.Contains(first(), "  1   line") || !strings.Contains(first(), "│  line 1") {
+	if strings.Contains(first(), "  1   line") || !strings.Contains(first(), "│   line 1") {
 		t.Fatalf("unnumbered: %q", first())
 	}
 	if x2, _, _ := s.caretCell(); x2 != x-gutterWidth(s.currentFile().doc.Lines())+lineNumbersGutter {

@@ -1,6 +1,7 @@
 package app
 
 import (
+	"regexp"
 	"strings"
 	"testing"
 
@@ -8,6 +9,9 @@ import (
 	"github.com/lunguini/flatte/flatui/layout"
 	"github.com/lunguini/penne/internal/term"
 )
+
+// underlines is a style with an underline, not a background color (48).
+var underlines = regexp.MustCompile("\x1b\\[4[m;:]")
 
 // Kept serial: it checks modifier-release routing between hover frames.
 func TestCommandHoverUnderlinesAndClearsTerminalLink(t *testing.T) {
@@ -28,7 +32,7 @@ func TestCommandHoverUnderlinesAndClearsTerminalLink(t *testing.T) {
 	if got := d.Frame().Pointer; got != flatte.PointerShapeHand {
 		t.Fatalf("link pointer = %v, want hand", got)
 	}
-	if !strings.Contains(d.Frame().Content, "\x1b[4") {
+	if !underlines.MatchString(d.Frame().Content) {
 		t.Fatal("hovered link is not underlined")
 	}
 
@@ -36,7 +40,7 @@ func TestCommandHoverUnderlinesAndClearsTerminalLink(t *testing.T) {
 	if got := d.Frame().Pointer; got != flatte.PointerShapeDefault {
 		t.Fatalf("pointer after Command release = %v", got)
 	}
-	if strings.Contains(d.Frame().Content, "\x1b[4") {
+	if underlines.MatchString(d.Frame().Content) {
 		t.Fatal("underline remained after Command release")
 	}
 
