@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -181,6 +182,76 @@ func TestDesignReviewSnapshots(t *testing.T) {
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		t.Fatal(err)
 	}
+	surfaces := designSurfaces()
+	surfaceThemes := map[string][]string{"review-finds": {"light"}, "review-find-diff": {"dark"}, "pull-review": {"light"}, "pull-diff": {"dark"}, "surround-popover": {"dark"}, "rename-preview": {"light"}, "settings-extensions": {"dark"}, "main-imported-theme": {"light"}, "crumbs-sticky": {"dark"}, "crumbs-menu": {"light"}, "settings-theme-cyberpunk": {"dark"}}
+	if selected := os.Getenv("PENNE_DESIGN_SURFACES"); selected != "" {
+		names := strings.Split(selected, ",")
+		surfaces = slices.DeleteFunc(surfaces, func(surface designSurface) bool {
+			return !slices.Contains(names, surface.name)
+		})
+	}
+	for _, surface := range surfaces {
+		for theme, th := range map[string]window.Theme{"dark": window.Dark(), "light": window.Light()} {
+			if themes := surfaceThemes[surface.name]; len(themes) > 0 && !slices.Contains(themes, theme) {
+				continue
+			}
+			t.Run(surface.name+"-"+theme, func(t *testing.T) {
+				s := surface.show(t)
+				if d := os.Getenv("PENNE_DESIGN_DENSITY"); d != "" { // compact or comfortable: every surface at that density
+					s.settings.cfg.Appearance.Density = d
+				}
+				if pt, err := strconv.ParseFloat(os.Getenv("PENNE_DESIGN_TEXT"), 64); err == nil { // every surface at that interface text size
+					s.settings.cfg.Appearance.FontSize = pt
+				}
+				a := App(s)
+				a.Init = func(*State, flatte.Effects[State]) {}
+				width := 120
+				switch surface.name {
+				case "markdown-rendered-narrow":
+					width = 80
+				case "git-log": // a log beside its details wants a wide window
+					width = 160
+				}
+				opts := WindowOptions()
+				opts.Width, opts.Theme = width, &th
+				if os.Getenv("PENNE_DESIGN_SMALLEST") != "" {
+					opts.Width, opts.Height = opts.MinWidth, opts.MinHeight
+				}
+				if s.settings.cfg.Appearance.Theme != "" || s.settings.cfg.Appearance.Density != "" || s.settings.cfg.Appearance.FontSize > 0 { // the frame's theme, as the app runs: no window theme over it
+					opts.Theme, opts.Appearance = nil, flatte.AppearanceLight
+					if theme == "dark" {
+						opts.Appearance = flatte.AppearanceDark
+					}
+				}
+				img, err := window.Snapshot(a, opts, 2)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if strings.HasSuffix(surface.name, "-glass") {
+					img = glassDesktop(img)
+				}
+				f, err := os.Create(filepath.Join(dir, surface.name+"-"+theme+".png"))
+				if err != nil {
+					t.Fatal(err)
+				}
+				defer f.Close()
+				if err := png.Encode(f, img); err != nil {
+					t.Fatal(err)
+				}
+			})
+		}
+	}
+}
+
+// designSurface is one thing Penne shows: a pane, a page or an overlay, with
+// something in it.
+type designSurface struct {
+	name string
+	show func(t *testing.T) *State
+}
+
+// designSurfaces are all of them (TestEverySurfaceIsInTheTable).
+func designSurfaces() []designSurface {
 	languageServers := func(t *testing.T, query string) *State {
 		s := testScannedState(t, copyFixture(t), "README.md")
 		s.deps.lspInstalls = lspinstall.NewManager(t.TempDir(), func(string) (string, bool) { return "", false })
@@ -204,10 +275,7 @@ func TestDesignReviewSnapshots(t *testing.T) {
 		s.focus.Select(int(PaneEditor))
 		return s
 	}
-	surfaces := []struct {
-		name string
-		show func(t *testing.T) *State
-	}{
+	return []designSurface{
 		{"main", func(t *testing.T) *State { return testScannedState(t, copyFixture(t), "cmd/demo/main.go") }},
 		{"markdown-live", func(t *testing.T) *State {
 			s := testScannedState(t, copyFixture(t), "README.md")
@@ -986,61 +1054,69 @@ func TestDesignReviewSnapshots(t *testing.T) {
 		}},
 		{"crumbs-sticky", crumbsSnapshot(false)}, // breadcrumbs, and the headers pinned over code scrolled into a method
 		{"crumbs-menu", crumbsSnapshot(true)},    // a breadcrumb's sibling list
-	}
-	surfaceThemes := map[string][]string{"review-finds": {"light"}, "review-find-diff": {"dark"}, "pull-review": {"light"}, "pull-diff": {"dark"}, "surround-popover": {"dark"}, "rename-preview": {"light"}, "settings-extensions": {"dark"}, "main-imported-theme": {"light"}, "crumbs-sticky": {"dark"}, "crumbs-menu": {"light"}, "settings-theme-cyberpunk": {"dark"}}
-	if selected := os.Getenv("PENNE_DESIGN_SURFACES"); selected != "" {
-		names := strings.Split(selected, ",")
-		surfaces = slices.DeleteFunc(surfaces, func(surface struct {
-			name string
-			show func(t *testing.T) *State
-		}) bool {
-			return !slices.Contains(names, surface.name)
-		})
-	}
-	for _, surface := range surfaces {
-		for theme, th := range map[string]window.Theme{"dark": window.Dark(), "light": window.Light()} {
-			if themes := surfaceThemes[surface.name]; len(themes) > 0 && !slices.Contains(themes, theme) {
-				continue
+		{"outline", func(t *testing.T) *State {
+			s := testScannedState(t, copyFixture(t), "cmd/demo/main.go")
+			s.setTool(toolOutline, true)
+			return s
+		}},
+		{"language-picker", func(t *testing.T) *State {
+			s := testScannedState(t, copyFixture(t), "cmd/demo/main.go")
+			s.openLanguage()
+			return s
+		}},
+		{"branch-picker", func(t *testing.T) *State { // the branch to review
+			s := testScannedState(t, copyFixture(t), "README.md")
+			s.branches.info = vcs.BranchState{Top: s.root, Branch: "main", Commit: "abc1234"}
+			for i := range 14 {
+				s.branches.info.Local = append(s.branches.info.Local, vcs.Branch{Name: "feature/a-longer-branch-name-" + strconv.Itoa(i)})
 			}
-			t.Run(surface.name+"-"+theme, func(t *testing.T) {
-				s := surface.show(t)
-				if d := os.Getenv("PENNE_DESIGN_DENSITY"); d != "" { // compact or comfortable: every surface at that density
-					s.settings.cfg.Appearance.Density = d
-				}
-				a := App(s)
-				a.Init = func(*State, flatte.Effects[State]) {}
-				width := 120
-				switch surface.name {
-				case "markdown-rendered-narrow":
-					width = 80
-				case "git-log": // a log beside its details wants a wide window
-					width = 160
-				}
-				opts := WindowOptions()
-				opts.Width, opts.Theme = width, &th
-				if s.settings.cfg.Appearance.Theme != "" || s.settings.cfg.Appearance.Density != "" { // the frame's theme, as the app runs: no window theme over it
-					opts.Theme, opts.Appearance = nil, flatte.AppearanceLight
-					if theme == "dark" {
-						opts.Appearance = flatte.AppearanceDark
-					}
-				}
-				img, err := window.Snapshot(a, opts, 2)
-				if err != nil {
-					t.Fatal(err)
-				}
-				if strings.HasSuffix(surface.name, "-glass") {
-					img = glassDesktop(img)
-				}
-				f, err := os.Create(filepath.Join(dir, surface.name+"-"+theme+".png"))
-				if err != nil {
-					t.Fatal(err)
-				}
-				defer f.Close()
-				if err := png.Encode(f, img); err != nil {
-					t.Fatal(err)
-				}
-			})
-		}
+			s.openRefPick("")
+			return s
+		}},
+		{"font-picker", func(t *testing.T) *State {
+			s := testScannedState(t, copyFixture(t), "README.md")
+			s.openTab(settingsTab, true, flatte.Effects[State]{})
+			s.showGroup("appearance", flatte.Effects[State]{})
+			s.focus.Select(int(PaneEditor))
+			for i := range 14 {
+				s.settings.fonts.families = append(s.settings.fonts.families, window.FontFamily{Name: "Family " + strconv.Itoa(i), Monospace: i%2 == 0})
+			}
+			s.openFontPicker(keyFont, flatte.Effects[State]{})
+			return s
+		}},
+		{"locations", func(t *testing.T) *State { // the places a name goes to
+			s := testScannedState(t, copyFixture(t), "cmd/demo/main.go")
+			var targets []navigationTarget
+			for i := range 14 {
+				targets = append(targets, navigationTarget{path: "cmd/demo/file" + strconv.Itoa(i) + ".go"})
+			}
+			s.openNavigationPopup(navigationLocations, s.navigationAnchor(), targets, len(targets), false)
+			return s
+		}},
+		{"diff-options", func(t *testing.T) *State {
+			s := commitSnapshot(t)
+			s.shownDiff().diffOverflow = true
+			return s
+		}},
+		{"diff-symbols", func(t *testing.T) *State {
+			s := commitSnapshot(t)
+			s.openDiffSymbols(s.shownDiff())
+			return s
+		}},
+		{"commit-messages", func(t *testing.T) *State { // the recent ones
+			s := commitSnapshot(t)
+			for i := range 14 {
+				s.commit.history = append(s.commit.history, "Say what the parser could not read, part "+strconv.Itoa(i))
+			}
+			s.commit.histOpen = true
+			return s
+		}},
+		{"log-branch-menu", func(t *testing.T) *State {
+			s := gitLogSnapshot(t)
+			key := "refs/heads/feature"
+			s.gitLog.tree.menu.show(logRefPrefix+key, s.logRefItems(key))
+			return s
+		}},
 	}
 }
 

@@ -143,7 +143,7 @@ func (s *State) toolBar(left bool) layout.Node {
 			if text, color := t.badge(s); text != "" {
 				b.Children = []layout.Node{
 					layout.Icon{NodeBase: layout.NodeBase{W: layout.Grow(1)}, Name: t.icon, Style: layout.TextStyle{Color: color}},
-					layout.Label{NodeBase: layout.NodeBase{NoPadding: true}, Text: text, Style: layout.TextStyle{Role: layout.TextMeta, Color: color}},
+					layout.Label{NodeBase: layout.NodeBase{NoPadding: true}, Text: badgeText(text), Style: layout.TextStyle{Role: layout.TextMeta, Color: color, Size: badgeSize(text)}},
 				}
 				b.Tooltip += " (" + text + ")"
 			}
@@ -183,6 +183,23 @@ func (s *State) toolBar(left bool) layout.Node {
 		Align:    layout.AlignCenter,
 		Children: kids,
 	}
+}
+
+// badgeText is a count as its button shows it; the tooltip has it whole.
+func badgeText(count string) string {
+	if len(count) > 2 {
+		return "99+"
+	}
+	return count
+}
+
+// badgeSize is a badge's type size in points, the same at every text size:
+// the bar and its buttons do not grow with the text.
+func badgeSize(count string) float64 {
+	if len(count) > 2 {
+		return 9
+	}
+	return 11
 }
 
 // railButton is a side bar's button: a bare icon, on the panes' own

@@ -129,10 +129,10 @@ func (s *State) operationBanner(g, compact bool) layout.Node {
 		if g {
 			h = layout.ControlSize()
 		}
-		return layout.Row{NodeBase: layout.NodeBase{W: layout.Grow(1), H: h, Gap: 1, Box: layout.Box{Fill: layout.FillChrome, Round: true}}, Children: []layout.Node{
-			layout.Label{NodeBase: layout.NodeBase{W: layout.Grow(1)}, Text: text, Style: layout.TextStyle{Role: layout.TextMeta, Color: layout.ColorWarning}, Truncate: true},
-			layout.Button{NodeBase: layout.NodeBase{ID: idCommitAbort, PadLeft: 1, PadRight: 1, Tooltip: abortWarning}, Label: abort},
-		}}
+		style := layout.TextStyle{Role: layout.TextMeta, Color: layout.ColorWarning}
+		return barLines(g, layout.NodeBase{W: layout.Grow(1), H: h, Gap: 1, NoPadding: true, Box: layout.Box{Fill: layout.FillChrome, Round: true}},
+			layout.Label{NodeBase: layout.NodeBase{W: layout.Grow(1)}, Text: text, Style: style, Truncate: true}, leastText(text, style),
+			layout.Button{NodeBase: layout.NodeBase{ID: idCommitAbort, PadLeft: 1, PadRight: 1, Tooltip: abortWarning}, Label: abort})
 	}
 	if compact {
 		switch {

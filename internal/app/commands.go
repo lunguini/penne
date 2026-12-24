@@ -149,6 +149,8 @@ const (
 	mPrevTab              = "view.prevTab"
 	mShowChanges          = "review.changes"
 	mChangedFiles         = "review.files"
+	mCompareWith          = "review.compareWith"
+	mCompareClipboard     = "review.compareClipboard"
 	mSemanticDiff         = "review.semantic"
 	mNextChange           = "review.next"
 	mPrevChange           = "review.prev"
@@ -224,6 +226,7 @@ type command struct {
 	id, label string
 	keys      []string
 	scope     scope
+	also      string // more words the launcher finds it by, not shown
 }
 
 // commands is every command, in the menu bar's order: a chord of two runs
@@ -373,6 +376,8 @@ var commands = []command{
 	{id: mReviewBranch, label: "Review Branch…"},
 	{id: mReviewPull, label: "Review Pull Request…"},
 	{id: mShowChanges, label: "Show Changes", keys: []string{"cmd+d", "alt+d", "ctrl+d"}},
+	{id: mCompareWith, label: "Compare With…", scope: inFiles, also: "diff files"},
+	{id: mCompareClipboard, label: "Compare with Clipboard", also: "diff"},
 	{id: mSemanticDiff, label: "Semantic Diff"},
 	{id: mNextChange, label: "Next Change", keys: []string{"cmd+alt+shift+]", "f7"}, scope: inEditor},
 	{id: mPrevChange, label: "Previous Change", keys: []string{"cmd+alt+shift+[", "shift+f7"}, scope: inEditor},
@@ -537,6 +542,7 @@ var presets = []preset{
 		mGoToBookmark8:        {"ctrl+8"},
 		mGoToBookmark9:        {"ctrl+9"},
 		mDuplicate:            {"cmd+d", "ctrl+d"},
+		mCompareWith:          {"cmd+d", "ctrl+d"}, // in Files
 		mDeleteLine:           {"cmd+backspace", "alt+shift+k"},
 		mNextResult:           {"alt+cmd+down", "ctrl+alt+down"}, // its next occurrence; with no results shown, a cursor below
 		mPrevResult:           {"alt+cmd+up", "ctrl+alt+up"},

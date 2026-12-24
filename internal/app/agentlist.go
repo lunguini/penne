@@ -328,8 +328,12 @@ func (s *State) agentsBody(g bool) layout.Node {
 	case len(shown) == 0 && a.checked && !a.anyConnected():
 		return note(emptyState("No agent sessions", "Connect an agent to see each of its sessions in Penne's terminals here, with its exact state.", true,
 			layout.Col{NodeBase: layout.NodeBase{Gap: 1}, Children: []layout.Node{
-				layout.Button{NodeBase: layout.NodeBase{ID: idAgentConnect}, Label: "Connect Claude Code…"},
-				linkRow(idAgentPick, "Connect Another Agent…", "Connect Codex or Gemini CLI"),
+				shorter(false, "Connect Claude Code…", "Connect Claude…", func(label string) layout.Node {
+					return layout.Button{NodeBase: layout.NodeBase{ID: idAgentConnect}, Label: label}
+				}),
+				shorter(true, "Connect Another Agent…", "Another Agent…", func(label string) layout.Node {
+					return linkRow(idAgentPick, label, "Connect Codex or Gemini CLI")
+				}),
 			}}))
 	case len(shown) == 0:
 		return note(emptyState("No agent sessions", "Run "+s.connectedPrograms()+" in a terminal ("+s.chord(mToggleTerm)+"); its sessions show here with their state.", true))
@@ -337,7 +341,7 @@ func (s *State) agentsBody(g bool) layout.Node {
 	var rows, elsewhere []layout.Node
 	advise := func(text, id, label, tip string) {
 		rows = append(rows, layout.Col{NodeBase: layout.NodeBase{PadLeft: 1, PadRight: 1, PadBottom: 1}, Children: []layout.Node{
-			layout.Label{Text: text, Style: subtle, Wrap: true}, linkRow(id, label, tip),
+			layout.Label{Text: text, Style: subtle, Wrap: true}, shorter(true, label, strings.Replace(label, " Code", "", 1), func(label string) layout.Node { return linkRow(id, label, tip) }),
 		}})
 	}
 	silent, claude := false, false
@@ -644,21 +648,23 @@ func agentKey(shown []*agent.Session) layout.Node {
 	if len(seen) == 0 || len(seen) == 1 && seen[agent.Claude] {
 		return nil
 	}
-	var items []layout.Node
+	var items, stacked []layout.Node
 	for _, ad := range agent.Adapters { // by program, which is short and what is typed to start it
 		if seen[ad.Kind] {
 			if len(items) > 0 { // a step between agents in a window, two cells in a terminal
 				items = append(items, &layout.Spacer{NodeBase: layout.NodeBase{W: layout.Steps(1).Cells(2)}})
 			}
-			items = append(items, layout.Row{NodeBase: layout.NodeBase{Tooltip: ad.Name}, Align: layout.AlignCenter, Children: []layout.Node{
+			item := layout.Row{NodeBase: layout.NodeBase{Tooltip: ad.Name}, Align: layout.AlignCenter, Children: []layout.Node{
 				// The state legend's gap between a mark and its name, in a
 				// window (a terminal's mark is two cells, its glyph and a space).
 				agentIcon(ad.Kind), &layout.Spacer{NodeBase: layout.NodeBase{W: layout.Points(4).Cells(0)}},
 				layout.Label{Text: ad.Program, Style: layout.TextStyle{Role: layout.TextMeta, Color: layout.ColorSecondary}},
-			}})
+			}}
+			items, stacked = append(items, item), append(stacked, item)
 		}
 	}
-	return layout.Row{NodeBase: layout.NodeBase{ID: idAgentsKey, PadLeft: 1, PadRight: 1, PadTop: 1}, Align: layout.AlignCenter, Children: items}
+	base := layout.NodeBase{ID: idAgentsKey, PadLeft: 1, PadRight: 1, PadTop: 1}
+	return layout.Fit{Preferred: layout.Row{NodeBase: base, Align: layout.AlignCenter, Children: items}, Fallback: layout.Col{NodeBase: base, Children: stacked}}
 }
 
 // connectedPrograms names the programs of the connected agents ("claude,
@@ -756,6 +762,11 @@ func textAction(id, label, tip string, style layout.TextStyle, inline bool) layo
 		base.Box = layout.Box{Round: true, Interactive: true}
 	}
 	return layout.Button{NodeBase: base, Label: label, Style: style, Plain: true}
+}
+
+// shorter is a control labelled long where that fits, else short.
+func shorter(plain bool, long, short string, control func(label string) layout.Node) layout.Node {
+	return layout.Fit{Preferred: control(long), Measure: layout.Button{Label: long, Plain: plain}, Fallback: control(short)}
 }
 
 // linkRow is an accent text action on a line of its own.

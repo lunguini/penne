@@ -2,6 +2,7 @@ package app
 
 import (
 	"fmt"
+	"os"
 	"slices"
 	"unicode/utf8"
 
@@ -120,7 +121,12 @@ func (s *State) diffBarLabel(dv *diffView, p *theme.Palette) layout.Node {
 	case branch:
 		what = shortRev(gitRev(dv.rev)) + " ↔ Working copy"
 	case twoFiles:
-		what = filesLabel(left, onDisk(s.rootAbs(), dv.path), dv.base.New, dv.gone)
+		what = filesLabel(left, onDisk(s.rootAbs(), dv.path), leftNote(dv), dv.base.New && left == os.DevNull, dv.gone)
+	case dv.clip():
+		what = "Clipboard ↔ " + baseName(dv.path)
+		if c, _ := s.clipOf(dv.rev); c.part {
+			what = "Clipboard ↔ Selection in " + baseName(dv.path)
+		}
 	case dv.rev == indexRev && dv.base.New:
 		what = "New file (not staged)"
 	case dv.rev == indexRev && dv.gone:

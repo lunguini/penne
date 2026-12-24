@@ -158,6 +158,11 @@ func (s *State) diffPlaceGone(key string, p place) string {
 	if p.review != "" && !restore.IsBranchReview(p.review) && s.agents.sessions[p.review] == nil {
 		return "The session that changed " + baseName(path)
 	}
+	if left, gone, two := filesOf(rev); two && !gone && left != os.DevNull {
+		if _, err := os.Stat(left); err != nil {
+			return baseName(left)
+		}
+	}
 	if _, _, pair := revPair(rev); pair || p.line == 0 {
 		return "" // two revisions, or a deletion: neither needs the file
 	}

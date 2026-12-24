@@ -284,33 +284,46 @@ type pickButton struct {
 // an agent's review): what is picked or what a click does (tip says more),
 // then buttons.
 func pickBar(v paneView, id, text, tip string, buttons []pickButton, g bool) layout.Node {
+	label := layout.Label{NodeBase: layout.NodeBase{W: layout.Grow(1), Tooltip: tip}, Text: text, Style: subtle, Truncate: true}
+	return barLines(g, pickBase(v.id(id), g), label, leastText(text, subtle), pickButtons(v, buttons, g)...)
+}
+
+func pickBase(id string, g bool) layout.NodeBase {
 	h := layout.Fixed(1)
 	if g {
 		h = layout.BarSize()
 	}
-	kids := []layout.Node{
-		layout.Label{NodeBase: layout.NodeBase{W: layout.Grow(1), Tooltip: tip}, Text: text, Style: subtle, Truncate: true},
-	}
-	for _, b := range buttons {
+	return layout.NodeBase{ID: id, H: h, PadLeft: 1, PadRight: 1, Gap: 1}
+}
+
+func pickButtons(v paneView, buttons []pickButton, g bool) []layout.Node {
+	kids := make([]layout.Node, len(buttons))
+	for i, b := range buttons {
 		bt := diffBarTextButton(v.id(b.id), diffBarAction{id: b.id, label: b.label, tip: b.tip}, g).(layout.Button)
 		bt.Disabled = b.disabled
-		kids = append(kids, bt)
+		kids[i] = bt
 	}
-	return layout.Row{NodeBase: layout.NodeBase{ID: v.id(id), H: h, PadLeft: 1, PadRight: 1, Gap: 1}, Align: layout.AlignCenter, Children: kids}
+	return kids
 }
 
 // wordsBar is pickBar for a text that is to be read whole: where it has no room
 // beside the buttons, it has lines of its own above them.
 func wordsBar(v paneView, id, text string, buttons []pickButton, g bool) layout.Node {
-	beside := pickBar(v, id, text, "", buttons, g).(layout.Row)
-	measure, below := beside, beside
-	measure.Children = append([]layout.Node{layout.Label{Text: text}}, beside.Children[1:]...)
-	below.ID, below.Children = "", append([]layout.Node{layout.NewSpacer()}, beside.Children[1:]...)
+	kids := pickButtons(v, buttons, g)
+	beside := func(label layout.Label) layout.Node {
+		return layout.Row{NodeBase: pickBase(v.id(id), g), Align: layout.AlignCenter, Children: append([]layout.Node{label}, kids...)}
+	}
 	words := layout.Label{NodeBase: layout.NodeBase{W: layout.Grow(1), PadLeft: 1, PadRight: 1}, Text: text, Style: subtle, Wrap: true}
 	if g {
 		words.PadTop = 1
 	}
-	return layout.Fit{Preferred: beside, Measure: measure, Fallback: layout.Col{NodeBase: layout.NodeBase{ID: v.id(id), W: layout.Grow(1)}, Children: []layout.Node{words, below}}}
+	return layout.Fit{
+		Preferred: beside(layout.Label{NodeBase: layout.NodeBase{W: layout.Grow(1)}, Text: text, Style: subtle, Truncate: true}),
+		Measure:   beside(layout.Label{Text: text, Style: subtle}),
+		Fallback: layout.Col{NodeBase: layout.NodeBase{ID: v.id(id), W: layout.Grow(1)}, Children: []layout.Node{
+			words, barLines(g, pickBase("", g), layout.NewSpacer(), layout.NewSpacer(), kids...),
+		}},
+	}
 }
 
 // stageBarClick runs a staging bar button.

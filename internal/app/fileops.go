@@ -715,10 +715,10 @@ func (s *State) remapDiffs(remap func(string) string, fx flatte.Effects[State]) 
 	var reload []*diffView
 	for key, dv := range s.diffs {
 		path, rev := splitDiffKey(key)
-		newPath := remap(path)
-		if newPath != path {
+		newPath, newRev := remap(path), moveRev(rev, remap)
+		if newPath != path || newRev != rev {
 			s.cancelDiffWork(key, fx)
-			dv.path = newPath
+			dv.path, dv.rev = newPath, newRev
 			dv.origin.Top = remap(dv.origin.Top)
 			dv.loading, dv.err, dv.computed = false, nil, false
 			dv.base, dv.disk, dv.work, dv.ops, dv.endings = vcs.Base{}, nil, nil, nil, ""
@@ -731,7 +731,7 @@ func (s *State) remapDiffs(remap func(string) string, fx flatte.Effects[State]) 
 			dv.opsVersion++
 			dv.resultVersion++
 			dv.semanticOpen, dv.symbols = nil, symbolPicker{}
-			newKey := diffKey(newPath, rev)
+			newKey := diffKey(newPath, newRev)
 			next[newKey] = dv
 			if s.tabbed(diffTab(newKey)) {
 				reload = append(reload, dv)

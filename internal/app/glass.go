@@ -56,7 +56,7 @@ func (s *State) glassSlider() layout.Node {
 			// No focus ring: only a press gives it the keyboard, and a
 			// native control rings for keyboard focus alone.
 			Value: glassAmount(st.cfg.Appearance), Steps: len(glassOptions)},
-		layout.Label{NodeBase: layout.NodeBase{W: layout.Fixed(6)}, Text: glassOptions[i].label},
+		layout.Label{Text: glassOptions[i].label, Reserve: []layout.Run{{Text: "Medium"}}},
 	}}
 }
 

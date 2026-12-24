@@ -208,7 +208,7 @@ func (v paneView) crumbBar(g bool) layout.Node {
 				kids = append(kids, sep(i))
 			}
 		}
-		return layout.Row{NodeBase: layout.NodeBase{H: layout.Fixed(1)}, Align: layout.AlignCenter, Children: kids}
+		return layout.Row{Align: layout.AlignCenter, Children: kids}
 	}
 	node := row(len(cs) - 1)
 	for from := len(cs) - 2; from >= 0; from-- {
@@ -227,7 +227,7 @@ func (v paneView) crumbNode(c crumb, i int, last, open bool) layout.Node {
 	if last {
 		style = layout.TextStyle{}
 	}
-	nb := layout.NodeBase{H: layout.Fixed(1), PadLeft: 1, PadRight: 1, NoPadding: true}
+	nb := layout.NodeBase{PadLeft: 1, PadRight: 1, NoPadding: true}
 	if c.listed {
 		nb.ID, nb.Box = v.id(crumbPrefix+strconv.Itoa(i)), layout.Box{Round: true, Interactive: true, Selected: open}
 	}

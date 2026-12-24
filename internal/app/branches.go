@@ -354,7 +354,7 @@ func (s *State) branchClamp() {
 }
 
 func (s *State) branchVisibleRows() int {
-	return max(1, min(branchRows, s.frameH-9))
+	return s.popoverRows(branchRows, 5) // the field, the actions, two captions and the footer
 }
 
 func (s *State) branchMove(n int) {
@@ -476,7 +476,7 @@ func (s *State) branchMouse(m flatte.MouseEvent, fx flatte.Effects[State]) {
 // remote branches as rows — the current one checked, ahead and behind at
 // their end, Merge and Rebase on the selected one — and what Enter does
 // in its footer. Its other actions are the rows' context menu.
-func (s *State) branchPanel(frameW, frameH int) layout.Node {
+func (s *State) branchPanel(frameW int) layout.Node {
 	b := &s.branches
 	field := b.query.Layout(idBranchQuery, b.mode == "")
 	field.Placeholder = "Filter branches"
@@ -518,7 +518,7 @@ func (s *State) branchPanel(frameW, frameH int) layout.Node {
 		}})
 	}
 	choices := s.branchChoices()
-	visible := max(1, min(branchRows, frameH-9))
+	visible := s.branchVisibleRows()
 	start, end := b.top, min(b.top+visible, len(choices))
 	rows := make([]kit.ListRow, 0, max(end-start, 0))
 	for i := start; i < end; i++ {

@@ -72,7 +72,7 @@ func TestTreeWatchKeepsTreeAndQuickOpenPosition(t *testing.T) {
 	if i < 0 {
 		t.Fatal("quick open did not list selected file")
 	}
-	s.quick.cursor, s.quick.top = i, max(i-5, 0)
+	s.quick.cursor, s.quick.top = i, max(i-2, 0)
 	quickKey, quickTop, query := s.quick.entries[s.quick.cursor].key, s.quick.top, s.quick.query.Value
 	if err := os.WriteFile(filepath.Join(root, "pkg", "aaa.txt"), nil, 0o644); err != nil {
 		t.Fatal(err)
