@@ -129,6 +129,7 @@ type diffView struct {
 	from     *openFile // the buffer work came from; nil: disk
 	ver      uint64    // and its version then
 	keys     []string  // its changes' keys (hunkKey), in order
+	under    []string  // a review's: those of the text on disk under the buffer's unsaved text (underKeys)
 	computed bool
 	pending  *diffRequest
 	pairs    map[int]int // removed line → the added line in its place (word marks)
@@ -388,7 +389,7 @@ func (s *State) reloadDiffDisk(key string, dv *diffView, lang string, fx flatte.
 				dv.unsure, dv.later = side.unsure, side.later
 			}
 			dv.colors[1], dv.coloring[1] = disk.colors, false
-			if dv.from == nil {
+			if dv.from == nil || dv.reviewing() && (dv.under != nil || dv.from.doc.Dirty()) {
 				dv.computed = false
 			}
 			dv.diskEndings, dv.diskVer, dv.diskSeen = disk.endings, disk.ver, seen
@@ -401,6 +402,7 @@ func (s *State) reloadDiffDisk(key string, dv *diffView, lang string, fx flatte.
 // again when it changed: an agent may still be writing it, whether or not
 // a buffer has the file too.
 func (s *State) checkDiffDisks(fx flatte.Effects[State]) {
+	s.lookAtReviews(fx)
 	root := s.root
 	for key, dv := range s.diffs {
 		if _, _, pair := revPair(dv.rev); pair || dv.loading || dv.diskLook || !dv.diskVer.Known() {
@@ -495,6 +497,7 @@ type lineComparison struct {
 	configChanges  []configChange
 	configOK       bool
 	texts          [2]*anchor.Text
+	under          []string
 }
 
 // textEndings is how text's lines end, as a file read's Endings.
@@ -632,6 +635,7 @@ func (s *State) compareLines(dv *diffView, from *openFile, ver uint64, lang stri
 		workEndings = dv.diskEndings
 	}
 	detached := from == nil && closed != nil
+	unsaved, gone, diskEnds := review && from != nil && from.doc.Dirty(), dv.gone, dv.diskEndings
 	var ending string
 	if !dv.base.New && (from != nil || !dv.gone) {
 		ending = endingChange(dv.base.Endings, workEndings)
@@ -660,6 +664,9 @@ func (s *State) compareLines(dv *diffView, from *openFile, ver uint64, lang stri
 		if review {
 			result.texts = [2]*anchor.Text{anchor.Read(base), anchor.Read(work)}
 		}
+		if unsaved {
+			result.under = underKeys(ctx, base, work, disk, workEndings, diskEnds, gone)
+		}
 		result.removed, result.added = diffStats(result.ops)
 		result.pairs, result.rpairs = diff.Pairs(result.ops), map[int]int{}
 		if isConfigPath(path) {
@@ -685,7 +692,7 @@ func (s *State) compareLines(dv *diffView, from *openFile, ver uint64, lang stri
 		}
 		first := !dv.computed
 		dv.pending, dv.from, dv.ver, dv.computed = nil, from, ver, true
-		dv.work, dv.ops, dv.keys = result.work, result.ops, result.keys
+		dv.work, dv.ops, dv.keys, dv.under = result.work, result.ops, result.keys, result.under
 		dv.keepCurrent()
 		dv.texts, dv.chosen = result.texts, nil
 		dv.endings = result.endings

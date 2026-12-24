@@ -18,6 +18,7 @@ import (
 
 	"github.com/lunguini/penne/internal/semdiff"
 	"github.com/lunguini/penne/internal/vcs"
+	"github.com/lunguini/penne/internal/workspace"
 )
 
 // A changes tab lists the files changed in a working tree — the
@@ -95,10 +96,13 @@ type changeList struct {
 	symbolsReading bool // their read is out (a listing meanwhile lets it land)
 
 	// An agent session's review (changereview.go).
-	reviews    map[string]*fileReview // its files' changes, by row path, as last read
-	reviewsRev string                 // the revision they were read against (reviewRev)
-	readAgain  bool                   // a listing landed while symbolsReading: what was read may be old
-	open       bool                   // the files with nothing to judge are listed, not folded into one row
+	reviews    map[string]*fileReview         // its files' changes, by row path, as last read
+	reviewsRev string                         // the revision they were read against (reviewRev)
+	stamps     map[string]workspace.FileStamp // the listed files on disk, by row path, when last looked at
+	listing    bool                           // a listing is out
+	looking    bool                           // a look at the disk is out (lookAtReviews)
+	readAgain  bool                           // a listing landed while symbolsReading: what was read may be old
+	open       bool                           // the files with nothing to judge are listed, not folded into one row
 	brief      reviewBrief
 }
 
@@ -182,12 +186,14 @@ func (s *State) openCompare(ref string, fx flatte.Effects[State]) {
 func (s *State) loadChanges(cl *changeList, fx flatte.Effects[State]) {
 	root, dir, key, against := s.root, cl.dir, cl.key(), cl.against
 	mine := s.sessionList(cl)
+	cl.listing = true
 	type listing struct {
 		set    vcs.ChangeSet
 		rows   []changeRow
 		work   workState
 		more   int
 		newest time.Time // when a changed file was last written
+		stamps map[string]workspace.FileStamp
 	}
 	flatte.Latest(fx, "changes.load:"+key,
 		func(ctx context.Context) (listing, error) {
@@ -222,15 +228,17 @@ func (s *State) loadChanges(cl *changeList, fx flatte.Effects[State]) {
 				r.more = true
 				rows = append(rows, r)
 			}
-			return listing{set, rows, its.work, its.moreTotal, newest}, nil
+			l := listing{set: set, rows: rows, work: its.work, more: its.moreTotal, newest: newest, stamps: stampRows(root, rows)}
+			return l, ctx.Err()
 		},
 		func(s *State, l listing, err error) {
 			if s.root != root || s.changes[key] != cl {
 				return // the workspace changed, or the tab closed
 			}
-			cl.err = err
+			cl.err, cl.listing = err, false
 			if err == nil {
 				cl.set, cl.rows, cl.work, cl.moreTotal, cl.loaded = l.set, l.rows, l.work, l.more, true
+				cl.stamps = l.stamps
 				cl.arrange()
 				s.listComments(cl.agent)
 				if sess := s.briefSession(cl); sess != nil {
@@ -240,6 +248,16 @@ func (s *State) loadChanges(cl *changeList, fx flatte.Effects[State]) {
 			}
 			s.readBriefs()
 		})
+}
+
+// stampRows are the files of rows as they are on disk now. It runs off the
+// loop.
+func stampRows(root string, rows []changeRow) map[string]workspace.FileStamp {
+	out := make(map[string]workspace.FileStamp, len(rows))
+	for _, r := range rows {
+		out[r.path] = workspace.StatFile(onDisk(root, r.path))
+	}
+	return out
 }
 
 // realPath resolves p's symlinks, as far as it exists.
@@ -263,6 +281,16 @@ func (s *State) refreshChanges(dir string, fx flatte.Effects[State]) {
 			top = cl.dir
 		}
 		if inTree(dir, top) || inTree(dir, cl.dir) {
+			s.loadChanges(cl, fx)
+		}
+	}
+}
+
+// relistReviews lists afresh the open reviews, when git's word on some file
+// is another now: one may have changed that they do not list.
+func (s *State) relistReviews(fx flatte.Effects[State]) {
+	for _, cl := range s.changes {
+		if cl.agent != "" && cl.loaded && !cl.listing {
 			s.loadChanges(cl, fx)
 		}
 	}
@@ -556,7 +584,7 @@ func (s *State) changesPageAt(v paneView, cl *changeList, g bool, p *theme.Palet
 		headKids[0] = layout.Fit{Preferred: summary, Measure: layout.Label{Text: summary.Text}, Fallback: short}
 	}
 	if left := s.reviewLeft(cl); left != "" {
-		headKids = append(headKids, layout.Label{Text: left})
+		headKids = append(headKids, layout.Label{NodeBase: layout.NodeBase{Tooltip: cl.leftTip(left)}, Text: left})
 	}
 	if send := s.sendButton(v, cl, refresh); send != nil {
 		headKids = append(headKids, send)

@@ -1,6 +1,7 @@
 package app
 
 import (
+	"context"
 	"crypto/sha256"
 	"slices"
 	"strconv"
@@ -11,6 +12,7 @@ import (
 	"github.com/lunguini/flatte/flatui/layout"
 
 	"github.com/lunguini/penne/internal/semdiff"
+	"github.com/lunguini/penne/internal/workspace"
 )
 
 // An agent session's list of changes is a review: what needs judgement
@@ -34,6 +36,79 @@ type fileReview struct {
 	failed bool            // it cannot be read: there is nothing to accept
 	unsure string          // why its changes may not all be the session's (diffView.unsure)
 	sum    [32]byte        // both sides' text and language (zero: do not reuse)
+
+	// What was compared: the file on disk as it was at stamp, or the open
+	// buffer from's unsaved text at ver, over a text on disk whose changes
+	// are under (underKeys).
+	stamp workspace.FileStamp
+	from  *openFile
+	ver   uint64
+	under []string
+}
+
+// behind reports a review that is not of what row i's file has now, on
+// disk (as last looked at) or in its open buffer: it is being read again.
+func (s *State) behind(cl *changeList, i int, r *fileReview) bool {
+	path := cl.rows[i].path
+	if now, ok := cl.stamps[path]; ok && now != r.stamp {
+		return true
+	}
+	f := s.files[path]
+	unsaved := f != nil && f.ready() && f.doc.Dirty()
+	return (unsaved || r.from != nil) && (f == nil || f != r.from || f.doc.Version() != r.ver)
+}
+
+// unseenUnder reports a file with unsaved text whose text on disk has a
+// change (of under) that session's review has not accepted, and does not
+// show either.
+func (s *State) unseenUnder(session, path string, under []string) bool {
+	f := s.files[path]
+	if f == nil || !f.ready() || !f.doc.Dirty() {
+		return false
+	}
+	acc := s.agents.accepted[acceptedKey(session, path)]
+	return slices.ContainsFunc(under, func(key string) bool { return !acc[key] })
+}
+
+// lookAtReviews looks again, off the loop, at what the open reviews were
+// read from: whoever wrote a listed file, the review does not go on saying
+// of the old text that it is reviewed.
+func (s *State) lookAtReviews(fx flatte.Effects[State]) {
+	root := s.root
+	for key, cl := range s.changes {
+		if cl.agent == "" || !cl.loaded || cl.listing || cl.looking {
+			continue
+		}
+		cl.looking = true
+		rows := slices.DeleteFunc(slices.Clone(cl.rows), func(r changeRow) bool { return r.more && !cl.moreOpen })
+		flatte.Go(fx, "changes.look:"+key,
+			func(context.Context) (map[string]workspace.FileStamp, error) { return stampRows(root, rows), nil },
+			func(s *State, now map[string]workspace.FileStamp, _ error) {
+				cl.looking = false
+				if s.root != root || s.changes[key] != cl || cl.listing {
+					return
+				}
+				moved := false
+				for path, stamp := range now {
+					if was, ok := cl.stamps[path]; ok && was != stamp {
+						cl.stamps[path], moved = stamp, true
+					}
+				}
+				if moved || cl.err != nil {
+					s.loadChanges(cl, fx)
+					return
+				}
+				only := map[string]bool{}
+				for i, r := range cl.rows {
+					if review := cl.reviewOf(i); review != nil && s.behind(cl, i, review) {
+						only[r.path] = true
+					}
+				}
+				if len(only) > 0 {
+					s.loadChangeSymbolsOf(cl, only, fx)
+				}
+			})
+	}
 }
 
 func textSum(lang string, sides ...[]string) (sum [32]byte) {
@@ -68,7 +143,7 @@ func (r *fileReview) proven(i int) bool {
 
 // mechanical reports a file with nothing to judge.
 func (r *fileReview) mechanical() bool {
-	if r.failed || r.other || len(r.keys) == 0 {
+	if r.failed || r.other || len(r.keys) == 0 || slices.ContainsFunc(r.under, func(key string) bool { return !slices.Contains(r.keys, key) }) {
 		return false
 	}
 	for i := range r.keys {
@@ -327,30 +402,63 @@ func (s *State) leftIn(cl *changeList, i int) (t tally, ok bool) {
 	return t, true
 }
 
+// notReviewed is what of a review no accepted change speaks for, by files:
+// not read yet or changed since, not comparable, or with a change on disk
+// under unsaved text.
+type notReviewed struct{ unread, uncompared, under int }
+
+// notReviewed counts them among cl's files (moreToo: those not its tools'
+// as well).
+func (s *State) notReviewed(cl *changeList, moreToo bool) (n notReviewed) {
+	for i, row := range cl.rows {
+		if row.more && !moreToo {
+			continue
+		}
+		r := cl.reviewOf(i)
+		switch {
+		case row.Added < 0:
+			n.uncompared++
+		case r == nil || s.behind(cl, i, r):
+			n.unread++
+		case r.uncompared():
+			n.uncompared++
+		case s.unseenUnder(cl.agent, row.path, r.under):
+			n.under++
+		}
+	}
+	return n
+}
+
+// leftTip explains what reviewLeft says, where it needs it.
+func (cl *changeList) leftTip(left string) string {
+	if left == notRefreshed {
+		return cl.err.Error()
+	}
+	return ""
+}
+
+// notRefreshed is a list whose last listing failed: it shows an old one.
+const notRefreshed = "Could not refresh"
+
 // reviewLeft is how much of a session's changes is left to review ("" while
 // that is not known, and on other lists).
 func (s *State) reviewLeft(cl *changeList) string {
 	var sum tally
-	uncompared, unread := 0, 0
 	for i := range cl.rows {
 		if cl.rows[i].more && !cl.moreOpen {
 			continue
 		}
-		t, ok := s.leftIn(cl, i)
+		t, _ := s.leftIn(cl, i)
 		sum.judge, sum.mechanical = sum.judge+t.judge, sum.mechanical+t.mechanical
-		if r := cl.reviewOf(i); r == nil {
-			if cl.rows[i].Added >= 0 {
-				unread++
-			} else {
-				uncompared++
-			}
-		} else if !ok {
-			uncompared++
-		}
 	}
+	not := s.notReviewed(cl, cl.moreOpen)
 	changes := func(n int) string { return pluralWord(n, " change", " changes") }
 	switch {
-	case cl.agent == "" || cl.own() == 0 && !cl.moreOpen || cl.reviews == nil || unread > 0 && sum.left() == 0:
+	case cl.agent == "":
+		return ""
+	case cl.loaded && cl.err != nil:
+		return notRefreshed
+	case cl.own() == 0 && !cl.moreOpen || cl.reviews == nil || not.unread > 0 && sum.left() == 0:
 		return ""
 	case sum.judge > 0 && sum.mechanical > 0:
 		return strconv.Itoa(sum.judge) + changes(sum.judge) + " left + " + strconv.Itoa(sum.mechanical) + " mechanical"
@@ -358,8 +466,10 @@ func (s *State) reviewLeft(cl *changeList) string {
 		return strconv.Itoa(sum.judge) + changes(sum.judge) + " left"
 	case sum.mechanical > 0:
 		return strconv.Itoa(sum.mechanical) + " mechanical" + changes(sum.mechanical) + " left"
-	case uncompared > 0:
-		return strconv.Itoa(uncompared) + " " + pluralWord(uncompared, "file", "files") + " not compared"
+	case not.under > 0:
+		return strconv.Itoa(not.under) + " " + pluralWord(not.under, "file differs", "files differ") + " on disk"
+	case not.uncompared > 0:
+		return strconv.Itoa(not.uncompared) + " " + pluralWord(not.uncompared, "file", "files") + " not compared"
 	}
 	switch listed := len(cl.rows) - cl.own(); {
 	case cl.moreTotal > 0 && !cl.moreOpen:
@@ -406,24 +516,38 @@ func (s *State) reviewState(cl *changeList, i int) []layout.Node {
 	if r := cl.reviewOf(i); r != nil && r.unsure != "" && r.unsure != unsureStart && !cl.rows[i].more { // that is every file's: unseen says it once
 		state = append(state, layout.Label{NodeBase: layout.NodeBase{Tooltip: unsureWhy(r.unsure), Access: layout.Access{Label: "Some changes may not be the session's"}}, Text: "unsure whose", Style: subtle})
 	}
-	if t, ok := s.leftIn(cl, i); ok {
-		state = append(state, leftLabel(t, !cl.reviewOf(i).mechanical()))
+	t, ok := s.leftIn(cl, i)
+	if !ok {
+		return state
 	}
-	return state
+	switch r := cl.reviewOf(i); {
+	case t.left() > 0:
+	case s.behind(cl, i, r):
+		return state // read again in a moment
+	case s.unseenUnder(cl.agent, cl.rows[i].path, r.under):
+		return append(state, layout.Label{NodeBase: layout.NodeBase{Tooltip: "The diff shows your unsaved text. The file on disk has changes that are not in it."}, Text: "differs on disk", Style: subtle})
+	}
+	return append(state, leftLabel(t, !cl.reviewOf(i).mechanical()))
 }
 
 // mechanicalRow stands for the files with nothing to judge.
 func (s *State) mechanicalRow(id string, cl *changeList, selected, focused bool) layout.Node {
 	var sum tally
+	behind := false
 	for _, it := range cl.mechanical {
 		t, _ := s.leftIn(cl, it.row)
 		sum.mechanical += t.left()
+		behind = behind || s.behind(cl, it.row, cl.reviewOf(it.row))
+	}
+	var state []layout.Node
+	if sum.left() > 0 || !behind { // else read again in a moment
+		state = append(state, leftLabel(sum, false))
 	}
 	disclosure := kit.DisclosureClosed
 	if cl.open {
 		disclosure = kit.DisclosureOpen
 	}
-	return kit.ListRow{ID: id, Title: cl.mechanicalTitle(), Disclosure: disclosure, Selected: selected, Active: focused, Trailing: []layout.Node{leftLabel(sum, false)}}.Layout()
+	return kit.ListRow{ID: id, Title: cl.mechanicalTitle(), Disclosure: disclosure, Selected: selected, Active: focused, Trailing: state}.Layout()
 }
 
 // noteReview brings what the lists know of dv's file up to what dv just
@@ -446,6 +570,10 @@ func (s *State) noteReview(dv *diffView) {
 		}
 		now := *was
 		now.failed, now.unsure, now.keys, now.proofs = false, dv.unsure, dv.hunkKeys(), slices.Clone(was.proofs)
+		now.from, now.ver, now.under = nil, 0, dv.under
+		if dv.from != nil && dv.from.doc.Dirty() {
+			now.from, now.ver = dv.from, dv.ver
+		}
 		if !slices.Equal(was.keys, now.keys) {
 			known := map[string]semdiff.Proof{}
 			for i, key := range was.keys {
