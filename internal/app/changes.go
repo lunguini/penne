@@ -21,8 +21,8 @@ import (
 )
 
 // A changes tab lists the files changed in a working tree — the
-// workspace's since HEAD, or an agent session's worktree since its branch
-// began — each opening its diff.
+// workspace's since HEAD, an agent session's worktree since its branch
+// began, or a session's files since it began (sessionlist.go) — each opening its diff.
 const changesPrefix = "\x00changes:"
 
 // Layout IDs of the changes page.
@@ -72,6 +72,12 @@ type changeList struct {
 	err    error
 	set    vcs.ChangeSet
 	rows   []changeRow
+	// moreTotal is how many other files changed since the session began
+	// (sessionChanges.more; rows has the first of them), and moreOpen that
+	// they are listed: until then they are not part of the review.
+	moreTotal int
+	moreOpen  bool
+	work      workState // where a session's changes are (workUnknown: rows are not told apart by session)
 	// items are the page's rows a selection moves through, in its order
 	// (arrange), and list the selection among them; touched: the user
 	// chose it.
@@ -99,6 +105,7 @@ type changeList struct {
 type changeRow struct {
 	vcs.Change
 	path string
+	more bool // not the session's: sessionChanges.more
 }
 
 // changeRows pairs each change with its diff's path, given the workspace
@@ -172,9 +179,12 @@ func (s *State) openCompare(ref string, fx flatte.Effects[State]) {
 // screen until the new one arrives.
 func (s *State) loadChanges(cl *changeList, fx flatte.Effects[State]) {
 	root, dir, key, against := s.root, cl.dir, cl.key(), cl.against
+	mine := s.sessionList(cl)
 	type listing struct {
 		set    vcs.ChangeSet
 		rows   []changeRow
+		work   workState
+		more   int
 		newest time.Time // when a changed file was last written
 	}
 	flatte.Latest(fx, "changes.load:"+key,
@@ -189,11 +199,28 @@ func (s *State) loadChanges(cl *changeList, fx flatte.Effects[State]) {
 			if err != nil {
 				return listing{}, err
 			}
+			newest, its := newestChange(set), sessionChanges{set: set}
+			if mine != nil && !set.Linked {
+				if its, err = mine.changes(ctx, set); err != nil {
+					return listing{}, err
+				}
+				set = its.set
+				for _, files := range [][]vcs.Change{set.Files, its.more} { // committed since
+					if t := newestChange(vcs.ChangeSet{Top: set.Top, Files: files}); t.After(newest) {
+						newest = t
+					}
+				}
+			}
 			top, _ := filepath.Abs(root)
 			if real, err := filepath.EvalSymlinks(top); err == nil {
 				top = real
 			}
-			return listing{set, changeRows(set, top), newestChange(set)}, nil
+			rows := changeRows(set, top)
+			for _, r := range changeRows(vcs.ChangeSet{Top: set.Top, Files: its.more}, top) {
+				r.more = true
+				rows = append(rows, r)
+			}
+			return listing{set, rows, its.work, its.moreTotal, newest}, nil
 		},
 		func(s *State, l listing, err error) {
 			if s.root != root || s.changes[key] != cl {
@@ -201,7 +228,7 @@ func (s *State) loadChanges(cl *changeList, fx flatte.Effects[State]) {
 			}
 			cl.err = err
 			if err == nil {
-				cl.set, cl.rows, cl.loaded = l.set, s.sessionRows(cl, l.set, l.rows), true
+				cl.set, cl.rows, cl.work, cl.moreTotal, cl.loaded = l.set, l.rows, l.work, l.more, true
 				cl.arrange()
 				if sess := s.briefSession(cl); sess != nil {
 					sess.FilesChanged(l.newest)
@@ -210,26 +237,6 @@ func (s *State) loadChanges(cl *changeList, fx flatte.Effects[State]) {
 			}
 			s.readBriefs()
 		})
-}
-
-// sessionRows keeps, in a session's list of a shared working tree, the
-// files its tools changed: the rest are someone else's.
-func (s *State) sessionRows(cl *changeList, set vcs.ChangeSet, rows []changeRow) []changeRow {
-	sess := s.agents.sessions[cl.session]
-	if cl.session == "" || set.Linked || sess == nil || !sess.Detailed() {
-		return rows
-	}
-	mine := map[string]bool{}
-	for _, f := range sess.Files {
-		mine[realPath(f)] = true
-	}
-	var kept []changeRow
-	for _, r := range rows {
-		if mine[realPath(filepath.Join(set.Top, filepath.FromSlash(r.Path)))] {
-			kept = append(kept, r)
-		}
-	}
-	return kept
 }
 
 // realPath resolves p's symlinks, as far as it exists.
@@ -324,6 +331,12 @@ func (s *State) changesClick(target string, fx flatte.Effects[State]) bool {
 		s.focus.Select(int(PaneEditor))
 		return true
 	}
+	if target == idChangesMore {
+		cl.brief.at = ""
+		s.toggleMore(cl, fx)
+		s.focus.Select(int(PaneEditor))
+		return true
+	}
 	if s.changeSymbolMoreClick(cl, target, fx) {
 		s.focus.Select(int(PaneEditor))
 		return true
@@ -370,7 +383,10 @@ func (s *State) changesKey(k flatte.KeyEvent, fx flatte.Effects[State]) bool {
 	}
 	it, ok := cl.selected()
 	switch {
-	case ok && it.fold && (k.Key == flatte.KeyEnter || k.Mod == 0 && (k.Key == flatte.KeyRight && !cl.open || k.Key == flatte.KeyLeft && cl.open)):
+	case ok && it.fold && it.more && (k.Key == flatte.KeyEnter || k.Mod == 0 && (k.Key == flatte.KeyRight && !cl.moreOpen || k.Key == flatte.KeyLeft && cl.moreOpen)):
+		s.toggleMore(cl, fx)
+		return true
+	case ok && it.fold && !it.more && (k.Key == flatte.KeyEnter || k.Mod == 0 && (k.Key == flatte.KeyRight && !cl.open || k.Key == flatte.KeyLeft && cl.open)):
 		cl.toggleMechanical()
 		return true
 	case k.Key == flatte.KeyEnter:
@@ -418,7 +434,7 @@ func revealSpan(scroll, top, bottom, viewH float64, whole bool) float64 {
 
 // overChanges reports a target on the list, for the wheel.
 func overChanges(target string) bool {
-	return target == idChangesView || target == idChangesContent || target == idChangesMechanical || strings.HasPrefix(target, changeRowPrefix) || strings.HasPrefix(target, changeSymbolPrefix) || strings.HasPrefix(target, idBrief)
+	return target == idChangesView || target == idChangesContent || target == idChangesMechanical || target == idChangesMore || strings.HasPrefix(target, changeRowPrefix) || strings.HasPrefix(target, changeSymbolPrefix) || strings.HasPrefix(target, idBrief)
 }
 
 func (s *State) scrollChanges(cl *changeList, m flatte.MouseEvent) {
@@ -445,15 +461,23 @@ func shortRev(rev string) string {
 	return rev
 }
 
+const bySession = " by this session"
+
 // changesSummary is the page's heading: how many files, where, since when.
 func changesSummary(cl *changeList) string {
-	n := len(cl.rows)
+	n := cl.own()
 	what := strconv.Itoa(n) + " " + pluralWord(n, "file changed", "files changed")
 	if n == 0 {
 		what = "No changes"
+		switch {
+		case cl.moreTotal > 0:
+			return "No changes by this session's edits"
+		case cl.work == workLost:
+			what = "No uncommitted changes"
+		}
 	}
-	if cl.session != "" && !cl.set.Linked {
-		return what + " by this session (uncommitted)"
+	if cl.work != workUnknown {
+		return what + bySession + cl.work.suffix()
 	}
 	if cl.against != "" {
 		return what + " against " + cl.against
@@ -488,7 +512,13 @@ func (s *State) changesPageAt(v paneView, cl *changeList, g bool, p *theme.Palet
 	if g {
 		refresh.H = layout.ControlSize()
 	}
-	headKids := []layout.Node{layout.Label{NodeBase: layout.NodeBase{W: layout.Grow(1)}, Text: changesSummary(cl), Style: subtle, Truncate: true}}
+	summary := layout.Label{NodeBase: layout.NodeBase{W: layout.Grow(1)}, Text: changesSummary(cl), Style: subtle, Truncate: true}
+	headKids := []layout.Node{summary}
+	if cl.work != workUnknown { // whether it is committed stays, whose it is goes first
+		short := summary
+		short.Text = strings.Replace(summary.Text, bySession, "", 1)
+		headKids[0] = layout.Fit{Preferred: summary, Measure: layout.Label{Text: summary.Text}, Fallback: short}
+	}
 	if left := s.reviewLeft(cl); left != "" {
 		headKids = append(headKids, layout.Label{Text: left})
 	}
@@ -505,6 +535,10 @@ func (s *State) changesPageAt(v paneView, cl *changeList, g bool, p *theme.Palet
 		if it.group {
 			rows = append(rows, kit.Divider{Title: it.head, First: k == 0}.Layout())
 		}
+		if it.fold && it.more {
+			rows = append(rows, s.moreRow(v.id(idChangesMore), cl, k == cl.list.Cursor() && cl.brief.at == "", focused))
+			continue
+		}
 		if it.fold {
 			rows = append(rows, s.mechanicalRow(v.id(idChangesMechanical), cl, k == cl.list.Cursor() && cl.brief.at == "", focused))
 			continue
@@ -513,7 +547,7 @@ func (s *State) changesPageAt(v paneView, cl *changeList, g bool, p *theme.Palet
 		rows = append(rows, s.changeSymbolRowsAt(v, cl, it.row, dc)...)
 	}
 	if len(rows) == 0 {
-		rows = append(rows, layout.Label{NodeBase: layout.NodeBase{PadLeft: 1}, Text: "Nothing to review.", Style: subtle})
+		rows = append(rows, layout.Label{NodeBase: layout.NodeBase{PadLeft: 1}, Text: cl.nothing(), Style: subtle, Wrap: true})
 	}
 	if brief := s.briefNode(v, cl, g); brief != nil {
 		rows = append([]layout.Node{brief}, rows...)

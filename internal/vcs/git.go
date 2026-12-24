@@ -34,24 +34,39 @@ type Base struct {
 // with no commits yet — is New with no lines. The file and its folder
 // may be gone from the working tree (a deletion is a change to review).
 func Show(ctx context.Context, file, rev string) (Base, error) {
-	dir, name := filepath.Split(file)
-	dir, prefix, err := showPrefix(ctx, dir)
-	if err != nil {
-		return Base{}, ErrNoRepo
-	}
-	spec := rev + ":" + path.Join(prefix, name)
-	if _, err := git(ctx, dir, "rev-parse", "--verify", "--quiet", spec); err != nil {
-		return Base{New: true, Rev: rev}, nil //nolint:nilerr // not at rev: the file is new there
-	}
-	out, err := gitRaw(ctx, dir, "cat-file", "blob", spec)
+	out, ok, err := Blob(ctx, file, rev)
 	if err != nil {
 		return Base{}, err
 	}
-	f, err := workspace.Parse(name, out)
+	if !ok {
+		return Base{New: true, Rev: rev}, nil
+	}
+	f, err := workspace.Parse(filepath.Base(file), out)
 	if err != nil {
 		return Base{}, err
 	}
 	return Base{Lines: f.Lines, Rev: rev, Endings: f.Endings}, nil
+}
+
+// Blob is file's (an absolute path's) content at rev as git keeps it; ok
+// is false when rev has no such file.
+func Blob(ctx context.Context, file, rev string) (data []byte, ok bool, err error) {
+	dir, name := filepath.Split(file)
+	dir, prefix, err := showPrefix(ctx, dir)
+	if err != nil {
+		return nil, false, ErrNoRepo
+	}
+	spec := rev + ":" + path.Join(prefix, name)
+	if _, err := git(ctx, dir, "rev-parse", "--verify", "--quiet", spec); err != nil {
+		return nil, false, ctx.Err() // not at rev
+	}
+	data, err = gitRaw(ctx, dir, "cat-file", "blob", spec)
+	if err != nil {
+		if _, notFile := ModeAt(ctx, file, rev); notFile != nil {
+			err = notFile // a submodule
+		}
+	}
+	return data, err == nil, err
 }
 
 // HasRevision reports whether the repository that holds file (an absolute

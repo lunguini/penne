@@ -169,8 +169,15 @@ func (s *State) reviewBarAt(v paneView, dv *diffView, g bool) layout.Node {
 	accepts := strconv.Itoa(accepted) + " of " + strconv.Itoa(len(hs)) + " accepted"
 	text, tip := "Click a change to pick it · "+accepts, ""
 	rejectTip, rejectAllTip := "Take the picked changes back out of the file", "Put the file back as it was before the session"
+	if dv.committed {
+		rejectTip += "; what is committed stays committed"
+		rejectAllTip += "; what is committed stays committed"
+	}
+	if s.changedOutside(dv) {
+		text, tip = accepts+" · Also changed outside the session's edits", "A formatter, a command or you changed the file too: Reject asks first"
+	}
 	if dv.unsure != "" {
-		text, tip = accepts+" · Some changes may be yours", dv.unsureWhy()
+		text, tip = accepts+" · Some changes may not be the session's", dv.unsureWhy()
 		rejectTip, rejectAllTip = tip, tip
 	}
 	var buttons []pickButton
@@ -195,8 +202,10 @@ func (s *State) reviewBarAt(v paneView, dv *diffView, g bool) layout.Node {
 }
 
 // unsureWhy says why an unsure review rejects nothing.
-func (dv *diffView) unsureWhy() string {
-	return dv.unsure + ": some changes may be yours, so Reject is off"
+func (dv *diffView) unsureWhy() string { return unsureWhy(dv.unsure) }
+
+func unsureWhy(unsure string) string {
+	return unsure + ": some changes may not be the session's, so Reject is off"
 }
 
 // reviewBarClick runs a review strip button.
@@ -215,7 +224,7 @@ func (s *State) reviewBarClick(target string, fx flatte.Effects[State]) bool {
 	case idReviewAccept, idReviewAcceptAll:
 		s.acceptChanges(dv, target == idReviewAcceptAll)
 	case idReviewReject:
-		s.rejectChanges(dv, false, fx)
+		s.confirmReject(dv, fx)
 	case idReviewRejectAll:
 		s.confirmRejectAll(dv, fx)
 	case idReviewComment:
@@ -287,6 +296,49 @@ func (s *State) forgetAcceptedOf(session string) {
 	}
 }
 
+// changedOutside reports a review whose text is not the session's edits
+// alone, as far as Penne knows: others changed the file on disk, or the
+// open buffer has edits it has not looked at on disk yet.
+func (s *State) changedOutside(dv *diffView) bool {
+	f := dv.from
+	return dv.later || f != nil && f.doc.Version() != dv.kept && (f.doc.Dirty() || !f.ver.Same(dv.diskVer))
+}
+
+// confirmReject takes the picked changes out, asking first when they may
+// not be the session's.
+func (s *State) confirmReject(dv *diffView, fx flatte.Effects[State]) {
+	n, shown := 0, dv.opsVersion
+	for _, h := range dv.hunks() {
+		if dv.hunkPicked(h) {
+			n++
+		}
+	}
+	if n == 0 || dv.unsure != "" || !s.changedOutside(dv) {
+		s.rejectChanges(dv, false, fx)
+		return
+	}
+	msg := "The file also changed outside the session's edits, so this may take out someone else's. Local History keeps the text it has now."
+	if dv.committed {
+		msg += rejectedCommitted
+	}
+	flatte.Alert(fx, "review.reject", flatte.AlertDialog{
+		Title:   "Reject " + strconv.Itoa(n) + " " + pluralWord(n, "change", "changes") + " to " + baseName(dv.path) + "?",
+		Message: msg,
+		Buttons: []string{"Reject", "Cancel"},
+	}, func(s *State, button int, err error) {
+		switch {
+		case err != nil || button != 0:
+		case s.diffs[diffKey(dv.path, dv.rev)] != dv || !dv.computed || dv.opsVersion != shown:
+			s.notice = baseName(dv.path) + " changed meanwhile: choose again"
+		default:
+			s.rejectChanges(dv, false, fx)
+		}
+	})
+}
+
+// rejectedCommitted ends a question about rejecting committed work.
+const rejectedCommitted = " What is committed stays: commit the file again to undo it there too."
+
 // confirmRejectAll asks before putting the whole file back.
 func (s *State) confirmRejectAll(dv *diffView, fx flatte.Effects[State]) {
 	if dv.unsure != "" {
@@ -296,6 +348,12 @@ func (s *State) confirmRejectAll(dv *diffView, fx flatte.Effects[State]) {
 	msg := "It goes back to how it was before the session changed it; edits you made to it since go too. Local History keeps the text it has now."
 	if dv.base.New {
 		msg = "The session made it: the file is deleted. Local History keeps its text."
+	}
+	if dv.base.New && s.changedOutside(dv) {
+		msg = "The session made it, and it also changed outside the session's edits: the file is deleted. Local History keeps its text."
+	}
+	if dv.committed {
+		msg += rejectedCommitted
 	}
 	flatte.Alert(fx, "review.rejectAll", flatte.AlertDialog{
 		Title:   "Reject every change to " + baseName(dv.path) + "?",
@@ -323,6 +381,9 @@ func (s *State) rejectChanges(dv *diffView, all bool, fx flatte.Effects[State]) 
 		lines = dv.unpicked()
 	}
 	dv.clearPicks()
+	if dv.committed && !all { // Reject All said so when it asked
+		s.notice = "Rejected in " + baseName(dv.path) + "; what is committed stays committed"
+	}
 	s.writeReviewed(dv, lines, all && dv.base.New, fx)
 }
 
@@ -333,14 +394,23 @@ var errChangedSinceDiff = errors.New("it changed on disk since the diff was read
 // undo step (saved when it had no unsaved edits), else the file on disk
 // (remove: moved to the Trash; gone: written anew, as git has its
 // permissions). What it replaces is kept in the local history, and a file
-// that changed since the diff was read stays. The diff follows by itself.
+// that changed since the diff was read stays. What is left is still the
+// session's work alone, and kept as that (keepEdit). The diff follows by
+// itself.
 func (s *State) writeReviewed(dv *diffView, lines []string, remove bool, fx flatte.Effects[State]) {
-	if f := dv.from; !remove {
-		clean, changed := f != nil && !f.doc.Dirty(), false
+	if f, outside := dv.from, s.changedOutside(dv); !remove {
+		clean, changed, before := f != nil && !f.doc.Dirty(), false, ""
 		if s.setWorkBuffer(dv, lines, func(f *openFile, was buffer.Text) {
 			changed = true
 			s.keepText(f.path, was, f.newFinal, keptReject, fx)
+			before = fileContent(was, f.newFinal)
 		}, fx) {
+			if changed && !outside {
+				dv.kept = f.doc.Version() // what is left is the session's alone too
+			}
+			if changed {
+				s.keepRejected(dv, before, fileContent(f.doc.Text(), f.newFinal), fx)
+			}
 			if changed && clean {
 				s.saveFile(f, fx)
 			}
@@ -350,39 +420,57 @@ func (s *State) writeReviewed(dv *diffView, lines []string, remove bool, fx flat
 	disk, work, gone, endings := onDisk(s.root, dv.path), dv.work, dv.gone, dv.base.Endings
 	savePath, key, keep := s.deps.savePath, diffKey(dv.path, dv.rev), s.keepBefore(keptReject)
 	store, root, moveToTrash, rev := s.localStore(), s.root, s.deps.moveToTrash, gitRev(dv.rev)
-	flatte.Go(fx, "review.write:"+key,
-		func(ctx context.Context) (struct{}, error) {
-			switch {
-			case remove:
-				return withFileSystemLock(func() (struct{}, error) {
-					f, err := workspace.ReadPath(disk)
-					if err == nil && !slices.Equal(f.Lines, work) {
-						err = errChangedSinceDiff
-					}
-					if err != nil {
-						return struct{}{}, err
-					}
-					return struct{}{}, trashKept(store, root, disk, moveToTrash)
-				})
-			case gone:
-				mode, err := vcs.ModeAt(ctx, disk, rev)
+	now, id := s.deps.now, dv.review
+	write := func(ctx context.Context) (struct{}, error) {
+		switch {
+		case remove:
+			return withFileSystemLock(func() (struct{}, error) {
+				f, err := workspace.ReadPath(disk)
+				if err == nil && !slices.Equal(f.Lines, work) {
+					err = errChangedSinceDiff
+				}
 				if err != nil {
 					return struct{}{}, err
 				}
-				text := buffer.NewFile(lines, endings.CRLF, endings.FinalNewline, nil)
-				if slices.Equal(lines, dv.base.Lines) {
-					text = buffer.NewFile(lines, endings.CRLF, endings.FinalNewline, endings.AlternateEndings)
-				}
-				return withFileSystemLock(func() (struct{}, error) {
-					err := workspace.WriteNew(disk, []byte(text.FileString()), mode, 0o755)
-					if errors.Is(err, fs.ErrExist) {
-						err = errors.New("a file is there again: look again")
-					}
-					return struct{}{}, err
-				})
+				return struct{}{}, trashKept(store, root, disk, moveToTrash)
+			})
+		case gone:
+			mode, err := vcs.ModeAt(ctx, disk, rev)
+			if err != nil {
+				return struct{}{}, err
 			}
-			_, err := editOnDisk([]diskEdit{setWorkDisk(disk, work, lines)}, savePath, keep)
-			return struct{}{}, err
+			text := buffer.NewFile(lines, endings.CRLF, endings.FinalNewline, nil)
+			if slices.Equal(lines, dv.base.Lines) {
+				text = buffer.NewFile(lines, endings.CRLF, endings.FinalNewline, endings.AlternateEndings)
+			}
+			return withFileSystemLock(func() (struct{}, error) {
+				err := workspace.WriteNew(disk, []byte(text.FileString()), mode, 0o755)
+				if errors.Is(err, fs.ErrExist) {
+					err = errors.New("a file is there again: look again")
+				}
+				return struct{}{}, err
+			})
+		}
+		_, err := editOnDisk([]diskEdit{setWorkDisk(disk, work, lines)}, savePath, keep)
+		return struct{}{}, err
+	}
+	flatte.Go(fx, "review.write:"+key,
+		func(ctx context.Context) (struct{}, error) {
+			was, wasErr := readKept(disk)
+			_, err := write(ctx)
+			if err != nil || store == nil || id == "" {
+				return struct{}{}, err
+			}
+			left, leftErr := readKept(disk)
+			for i, side := range []struct {
+				data []byte
+				err  error
+			}{{was, wasErr}, {left, leftErr}} {
+				if gone := errors.Is(side.err, fs.ErrNotExist); side.err == nil || gone {
+					keepEdit(store, now(), id, nameIn(root, disk), i == 1, side.data, gone)
+				}
+			}
+			return struct{}{}, nil
 		},
 		func(s *State, _ struct{}, err error) {
 			if err != nil {
@@ -400,6 +488,21 @@ func (s *State) writeReviewed(dv *diffView, lines []string, remove bool, fx flat
 				}
 			}
 		})
+}
+
+// keepRejected keeps dv's file around a rejection in its open buffer.
+func (s *State) keepRejected(dv *diffView, was, left string, fx flatte.Effects[State]) {
+	store, id, name, now := s.localStore(), dv.review, nameIn(s.root, onDisk(s.root, dv.path)), s.deps.now
+	if store == nil || id == "" {
+		return
+	}
+	flatte.Go(fx, "review.keep",
+		func(context.Context) (struct{}, error) {
+			keepEdit(store, now(), id, name, false, []byte(was), false)
+			keepEdit(store, now(), id, name, true, []byte(left), false)
+			return struct{}{}, nil
+		},
+		func(*State, struct{}, error) {})
 }
 
 // pickedRef is the picked changes' place in the working copy: their lines

@@ -71,29 +71,70 @@ func Changes(ctx context.Context, dir string) (ChangeSet, error) {
 
 // ChangesAgainst lists the files of the working tree that holds dir that
 // differ from base (a branch to compare with): committed or not,
-// untracked included, as Changes lists them against HEAD.
-func ChangesAgainst(ctx context.Context, dir, base string) (ChangeSet, error) {
+// untracked included, as Changes lists them against HEAD. With paths (from
+// the top) it looks at those files alone.
+func ChangesAgainst(ctx context.Context, dir, base string, paths ...string) (ChangeSet, error) {
 	top, err := git(ctx, dir, "rev-parse", "--show-toplevel")
 	if err != nil {
 		return ChangeSet{}, ErrNoRepo
 	}
-	if _, err := git(ctx, top, "rev-parse", "--verify", "--quiet", "--end-of-options", base+"^{commit}"); err != nil {
+	if _, err := git(ctx, top, "rev-parse", "--verify", "--quiet", "--end-of-options", base+"^{tree}"); err != nil {
 		return ChangeSet{}, fmt.Errorf("vcs: no revision %q", base)
 	}
 	cs := ChangeSet{Top: top, Base: base}
 	cs.Branch, _ = currentBranch(ctx, top)
-	return listChanges(ctx, top, cs)
+	return listChanges(ctx, top, cs, paths...)
+}
+
+// DifferBetween are the files, of paths (from the top; none: any), that
+// differ between two revisions.
+func DifferBetween(ctx context.Context, dir, from, to string, paths ...string) (map[string]bool, error) {
+	top, err := git(ctx, dir, "rev-parse", "--show-toplevel")
+	if err != nil {
+		return nil, ErrNoRepo
+	}
+	out, err := gitRaw(ctx, top, slices.Concat([]string{"--literal-pathspecs", "diff", "--no-ext-diff", "--name-only", "-z", "--no-renames", from, to, "--"}, paths)...)
+	if err != nil {
+		return nil, err
+	}
+	files := map[string]bool{}
+	for _, p := range fields(out) {
+		files[p] = true
+	}
+	return files, nil
+}
+
+// FilesFrom names, in order, the files of the working tree that holds dir
+// that differ from base, untracked ones too, for much less than their
+// counts cost (ChangesAgainst). A repository nested in it, not a submodule,
+// is not the tree's, and a submodule counts by the commit it is on.
+func FilesFrom(ctx context.Context, dir, base string) ([]string, error) {
+	top, err := git(ctx, dir, "rev-parse", "--show-toplevel")
+	if err != nil {
+		return nil, ErrNoRepo
+	}
+	tracked, err := gitRaw(ctx, top, "diff", "--no-ext-diff", "--ignore-submodules=dirty", "--name-only", "-z", "--no-renames", base, "--")
+	if err != nil {
+		return nil, err
+	}
+	others, err := gitRaw(ctx, top, "ls-files", "--others", "--exclude-standard", "-z")
+	if err != nil {
+		return nil, err
+	}
+	files := slices.DeleteFunc(append(fields(tracked), fields(others)...), func(p string) bool { return strings.HasSuffix(p, "/") })
+	slices.Sort(files)
+	return slices.Compact(files), nil
 }
 
 // listChanges fills cs.Files: the working tree's files that differ from
-// cs.Base, and the untracked ones.
-func listChanges(ctx context.Context, top string, cs ChangeSet) (ChangeSet, error) {
-	files, err := diffFiles(ctx, top, cs.Base)
+// cs.Base, and the untracked ones; of paths alone, when given.
+func listChanges(ctx context.Context, top string, cs ChangeSet, paths ...string) (ChangeSet, error) {
+	files, err := diffPaths(ctx, top, paths, cs.Base)
 	if err != nil {
 		return ChangeSet{}, err
 	}
 	cs.Files = files
-	others, err := gitRaw(ctx, top, "ls-files", "--others", "--exclude-standard", "-z")
+	others, err := gitRaw(ctx, top, slices.Concat([]string{"--literal-pathspecs", "ls-files", "--others", "--exclude-standard", "-z", "--"}, paths)...)
 	if err != nil {
 		return ChangeSet{}, err
 	}
@@ -111,8 +152,13 @@ func listChanges(ctx context.Context, top string, cs ChangeSet) (ChangeSet, erro
 // diffFiles are the files that differ between revs (one: it and the
 // working tree; two: the first and the second), with their line counts.
 func diffFiles(ctx context.Context, top string, revs ...string) ([]Change, error) {
+	return diffPaths(ctx, top, nil, revs...)
+}
+
+// diffPaths is diffFiles of paths alone (none: every file).
+func diffPaths(ctx context.Context, top string, paths []string, revs ...string) ([]Change, error) {
 	diff := func(what string) ([]byte, error) {
-		return gitRaw(ctx, top, slices.Concat([]string{"diff", "--no-ext-diff", "--no-textconv", what, "-z", "--no-renames"}, revs, []string{"--"})...)
+		return gitRaw(ctx, top, slices.Concat([]string{"--literal-pathspecs", "diff", "--no-ext-diff", "--no-textconv", what, "-z", "--no-renames"}, revs, []string{"--"}, paths)...)
 	}
 	nums, err := diff("--numstat")
 	if err != nil {

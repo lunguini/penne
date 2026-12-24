@@ -176,6 +176,23 @@ func (s *Store) Baseline(session, name string) (e Entry, ok bool, err error) {
 	return s.entries[i], true, nil
 }
 
+// Baselines are the contents kept under name for every session, oldest
+// first.
+func (s *Store) Baselines(name string) ([]Entry, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if err := s.load(); err != nil {
+		return nil, err
+	}
+	var out []Entry
+	for _, e := range s.entries {
+		if e.Baseline != "" && e.Path == name {
+			out = append(out, e)
+		}
+	}
+	return out, nil
+}
+
 func (s *Store) record(at time.Time, path string, content []byte, label string, mark bool) (bool, error) {
 	return s.add(Entry{Time: at, Path: path, Label: label}, content, mark)
 }

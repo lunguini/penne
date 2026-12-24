@@ -2,6 +2,7 @@ package app
 
 import (
 	"fmt"
+	"slices"
 	"unicode/utf8"
 
 	"github.com/lunguini/flatte"
@@ -97,8 +98,10 @@ func (s *State) diffBarLabel(dv *diffView, p *theme.Palette) layout.Node {
 	base := "HEAD"
 	_, _, session := sessionOf(dv.rev)
 	switch rev := gitRev(dv.rev); {
-	case session && dv.unsure == "":
+	case session && baseKnown(dv.unsure):
 		base = "Before the session"
+	case session && rev != "HEAD":
+		base = "Commit " + shortRev(rev)
 	case rev != "HEAD":
 		base = "Branch start " + shortRev(rev)
 	}
@@ -130,16 +133,44 @@ func (s *State) diffBarLabel(dv *diffView, p *theme.Palette) layout.Node {
 		if dv.gone {
 			what = "Local " + keptWhen(t) + " ↔ Deleted"
 		}
-	case dv.base.New && session && dv.unsure == "":
+	case dv.base.New && session && baseKnown(dv.unsure):
 		what = "New file (made by the session)"
 	case dv.base.New && gitRev(dv.rev) == "HEAD":
 		what = "New file (not in HEAD)"
+	case dv.base.New && session:
+		what = "New file (not in " + shortRev(gitRev(dv.rev)) + ")"
 	case dv.base.New:
 		what = "New file (not at the branch start)"
 	case dv.gone:
 		what = base + " ↔ Deleted"
 	}
-	runs := []layout.Run{{Text: what, Style: subtle}}
+	// The counts matter most, then what is compared, then the summary: when
+	// not all fits, the summary goes, then the end of what is compared.
+	runs, counts := []layout.Run{{Text: what, Style: subtle}}, s.diffCounts(dv, p)
+	least := append(slices.Clone(runs), counts...)
+	runs = append(runs, counts...)
+	if !dv.loading && dv.err == nil && s.semanticActive(dv) && dv.semanticSummary != "" {
+		runs = append(runs, layout.Run{Text: "  ·  " + dv.semanticSummary, Style: subtle})
+	}
+	label := func(w layout.Size, runs []layout.Run) layout.Label {
+		return layout.Label{NodeBase: layout.NodeBase{W: w}, Runs: runs, Style: subtle, Truncate: true}
+	}
+	full := label(layout.Grow(1), runs)
+	if len(counts) == 0 {
+		return full
+	}
+	return layout.Fit{
+		Preferred: full, Measure: layout.Label{Runs: least},
+		Fallback: layout.Row{NodeBase: layout.NodeBase{W: layout.Grow(1)}, Children: []layout.Node{
+			layout.Label{NodeBase: layout.NodeBase{W: layout.Grow(1)}, Text: what, Style: subtle, Truncate: true}, layout.Label{Runs: counts},
+		}},
+	}
+}
+
+// diffCounts are the runs after what dv compares: unsaved edits, how much
+// changed.
+func (s *State) diffCounts(dv *diffView, p *theme.Palette) []layout.Run {
+	var runs []layout.Run
 	if f := dv.from; f != nil && dv.rev != diskRev && f.doc.Dirty() {
 		runs = append(runs, layout.Run{Text: " (unsaved)", Style: layout.TextStyle{Color: layout.ColorWarning}})
 	}
@@ -163,11 +194,8 @@ func (s *State) diffBarLabel(dv *diffView, p *theme.Palette) layout.Node {
 				runs = append(runs, layout.Run{Text: "  ·  " + dv.endings, Style: subtle})
 			}
 		}
-		if s.semanticActive(dv) && dv.semanticSummary != "" {
-			runs = append(runs, layout.Run{Text: "  ·  " + dv.semanticSummary, Style: subtle})
-		}
 	}
-	return layout.Label{NodeBase: layout.NodeBase{W: layout.Grow(1)}, Runs: runs, Style: subtle, Truncate: true}
+	return runs
 }
 
 // diffBarButtonWidth is a text button's width: its label's in a window

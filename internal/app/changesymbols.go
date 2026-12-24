@@ -14,7 +14,6 @@ import (
 	"github.com/lunguini/penne/internal/buffer"
 	"github.com/lunguini/penne/internal/diff"
 	"github.com/lunguini/penne/internal/semdiff"
-	"github.com/lunguini/penne/internal/vcs"
 	"github.com/lunguini/penne/internal/workspace"
 )
 
@@ -31,11 +30,11 @@ const (
 type changeJob struct {
 	row    changeRow
 	lang   string
-	base   func(context.Context) (vcs.Base, string, error) // the diff's left side (baseReader)
-	edited *buffer.Text                                    // the open buffer's unsaved text, which the diff has on its right
-	review bool                                            // read each change's mark and proof too
-	parse  bool                                            // compare what the two sides mean
-	was    *changeRead                                     // what the last read knew, kept while the file is the same
+	base   func(context.Context) (diffSide, error) // the diff's left side (baseReader)
+	edited *buffer.Text                            // the open buffer's unsaved text, which the diff has on its right
+	review bool                                    // read each change's mark and proof too
+	parse  bool                                    // compare what the two sides mean
+	was    *changeRead                             // what the last read knew, kept while the file is the same
 }
 
 // changeRead is what is known of a file's change.
@@ -52,11 +51,11 @@ func (s *State) changeJobs(cl *changeList) []changeJob {
 	var jobs []changeJob
 	parsed, review, rev := 0, cl.agent != "", cl.reviewRev()
 	for _, r := range cl.rows {
-		if r.Added < 0 {
+		if r.Added < 0 || r.more && !cl.moreOpen {
 			continue
 		}
 		lang, _ := s.languageFor(r.path)
-		job := changeJob{row: r, lang: lang, review: review, parse: lang != "" && r.Added+r.Deleted <= changeSymbolLines && parsed < changeSymbolFiles}
+		job := changeJob{row: r, lang: lang, review: review, parse: lang != "" && !r.more && r.Added+r.Deleted <= changeSymbolLines && parsed < changeSymbolFiles}
 		if job.parse {
 			parsed++
 		} else if !review {
@@ -80,7 +79,8 @@ func (s *State) changeJobs(cl *changeList) []changeJob {
 // readChange reads a file's change; ok is false when ctx ended first.
 func readChange(ctx context.Context, root string, job changeJob, compare func(context.Context, string, []string, []string, []diff.Op) semdiff.Result) (read changeRead, ok bool) {
 	failed := changeRead{review: &fileReview{row: job.row, failed: true}}
-	base, _, err := job.base(ctx)
+	side, err := job.base(ctx)
+	base := side.base
 	if ctx.Err() != nil {
 		return read, false
 	}
@@ -104,7 +104,7 @@ func readChange(ctx context.Context, root string, job changeJob, compare func(co
 		return read, false
 	}
 	if job.review {
-		read.review = &fileReview{row: job.row, keys: hunkKeys(base.Lines, work, ops), parsed: job.parse, sum: textSum(job.lang, base.Lines, work)}
+		read.review = &fileReview{row: job.row, unsure: side.unsure, keys: hunkKeys(base.Lines, work, ops), parsed: job.parse, sum: textSum(job.lang, base.Lines, work)}
 		read.review.other = job.row.Mode || !base.New && !gone && endingChange(base.Endings, endings) != ""
 		if was := job.was; was != nil && was.review.sum == read.review.sum && was.review.parsed == job.parse {
 			read.symbols, read.config, read.review.proofs = was.symbols, was.config, was.review.proofs
