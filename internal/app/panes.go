@@ -507,6 +507,7 @@ func (s *State) removePane(i int) {
 		for _, f := range s.files {
 			f.doc.DropView(viewID)
 		}
+		s.forgetPane(viewID)
 	}
 	if p := s.clipboardPaste; p != nil && p.file != nil {
 		switch {

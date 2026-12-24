@@ -748,6 +748,15 @@ func (s *State) goToLocation(i int, fx flatte.Effects[State]) {
 // caretPlace is where the caret is, or a shown diff's view, as a place to
 // return to (no path: nothing is shown that can hold one, or not yet).
 func (s *State) caretPlace() place {
+	p := s.shownPlace()
+	if p.path != "" {
+		p.view = s.activePane().viewID
+	}
+	return p
+}
+
+// shownPlace is caretPlace without its pane.
+func (s *State) shownPlace() place {
 	if dv := s.shownDiff(); dv != nil {
 		return s.diffPlace(dv)
 	}
@@ -1020,8 +1029,35 @@ func (s *State) navigateSteps(n int, fx flatte.Effects[State]) bool {
 	s.navigationBack, s.navigationForward = back, forward
 	// The caret settles at the target: going there is no new navigation.
 	s.navigationWatch = navigationWatch{at: target, seen: target, version: s.placeVersion(target.path), step: step}
+	s.goToPlacesPane(target)
 	s.openPlace(target, fx)
 	return true
+}
+
+// goToPlacesPane makes the pane p was in the active one, while there is one
+// and it shows no terminal; else p opens where the focus is.
+func (s *State) goToPlacesPane(p place) {
+	i := slices.IndexFunc(s.panes, func(pane paneState) bool { return pane.viewID == p.view })
+	if p.view != 0 && i >= 0 && s.panes[i].terminal() == nil {
+		s.activatePane(i)
+	}
+}
+
+// forgetPane drops a closed pane from the history: its ID may be another's
+// next.
+func (s *State) forgetPane(view int) {
+	for _, places := range [][]place{s.navigationBack, s.navigationForward} {
+		for i := range places {
+			if places[i].view == view {
+				places[i].view = 0
+			}
+		}
+	}
+	for _, p := range []*place{&s.navigationWatch.at, &s.navigationWatch.seen} {
+		if p.view == view {
+			p.view = 0
+		}
+	}
 }
 
 // goneAt drops the place n steps back (n negative) or forward when what it

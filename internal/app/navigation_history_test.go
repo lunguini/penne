@@ -264,7 +264,7 @@ func TestFindInFilesJumpGoesBackAndForward(t *testing.T) {
 	if s.focused() != PaneEditor || s.currentFile().path != "b.go" || s.currentFile().doc.Cursor().Line != hit.Line {
 		t.Fatalf("the hit: focus %v, %q at %+v", s.focused(), s.currentFile().path, s.currentFile().doc.Cursor())
 	}
-	if want := []place{{path: "a.go", line: 12, col: 3}}; !slices.Equal(s.navigationBack, want) {
+	if want := []place{{path: "a.go", line: 12, col: 3, view: s.panes[0].viewID}}; !slices.Equal(s.navigationBack, want) {
 		t.Fatalf("history after the jump: %v, want %v", s.navigationBack, want)
 	}
 	d.Send(altCmdLeft)
@@ -299,7 +299,7 @@ func TestNavigationsAreRecordedAndTypingIsNot(t *testing.T) {
 	s.keepTab("a.go")
 	openAll(t, d, "b.go")
 	s.keepTab("b.go")
-	if want := []place{{path: "a.go", line: 1, col: 1}}; !slices.Equal(s.navigationBack, want) {
+	if want := []place{{path: "a.go", line: 1, col: 1, view: s.panes[0].viewID}}; !slices.Equal(s.navigationBack, want) {
 		t.Fatalf("after opening b.go from the tree: %v, want %v", s.navigationBack, want)
 	}
 	d.Send(flatte.MenuEvent{ID: mPrevTab})
@@ -412,4 +412,46 @@ func TestHistoryPlacesMoveWithEdits(t *testing.T) {
 	d.Send(cmdKey('['))
 	d.Settle()
 	caretAt(t, s, "a.go", buffer.Pos{Line: 37})
+}
+
+// In a split, Go Back returns to the pane a place was in, and leaves the
+// other as it is; once that pane is closed, it goes where the focus is.
+func TestGoBackReturnsToThePlacesPane(t *testing.T) {
+	t.Parallel()
+	d := launch(t, restoreRoot(t, map[string]string{"a.txt": strings.Repeat("a\n", 80), "b.txt": strings.Repeat("b\n", 80)}))
+	s := d.State()
+	openAll(t, d, "a.txt")
+	d.Send(flatte.MenuEvent{ID: mSplit})
+	d.Settle()
+	if len(s.panes) != 2 || s.pane != 1 {
+		t.Fatalf("%d panes, pane %d", len(s.panes), s.pane)
+	}
+	fx := s.shared().each()[0].fx
+	s.openAt(place{path: "b.txt", line: 60, col: 1}, fx)
+	d.Settle()
+	d.Send(flatte.KeyEvent{Key: flatte.KeyCharacter, Rune: '1', Mod: flatte.ModSuper}) // Pane 1
+	d.Settle()
+	if s.pane != 0 || s.currentFile().path != "a.txt" {
+		t.Fatalf("pane %d shows %s", s.pane, s.currentFile().path)
+	}
+	d.Send(cmdKey('['))
+	d.Settle()
+	if s.pane != 1 || s.currentFile().path != "b.txt" || s.currentFile().doc.Cursor().Line != 59 || s.paneTabIndex(0, "b.txt") >= 0 {
+		t.Fatalf("Back: pane %d shows %s, the left pane %+v", s.pane, s.currentFile().path, s.panes[0].tabs)
+	}
+	d.Send(cmdKey(']'))
+	d.Settle()
+	if s.pane != 0 || s.currentFile().path != "a.txt" {
+		t.Fatalf("Forward: pane %d shows %s", s.pane, s.currentFile().path)
+	}
+	for len(s.panes) > 1 {
+		s.activatePane(1)
+		s.closeTab(s.panes[1].shownPath(), fx)
+		d.Settle()
+	}
+	s.navigateSteps(-1, fx)
+	d.Settle()
+	if s.pane != 0 || len(s.panes) != 1 || s.currentFile().path == "" {
+		t.Fatalf("with the pane closed: pane %d of %d", s.pane, len(s.panes))
+	}
 }
