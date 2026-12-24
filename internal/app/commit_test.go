@@ -70,12 +70,14 @@ func TestCommitPaneStagesAndCommits(t *testing.T) {
 		t.Fatalf("focus %v typing %v: the message should have the keyboard", s.focused(), s.commit.typing)
 	}
 
-	// Nothing staged yet: Commit says so and commits nothing.
+	// Nothing staged yet: Commit asks before staging the tracked file.
 	typeText(d, "Add two")
 	clickTarget(t, d, idCommitButton)
-	if !strings.Contains(s.commit.err, "Nothing is staged") {
-		t.Fatalf("err = %q", s.commit.err)
+	if dlg, ok := d.Dialog(); !ok || dlg.Alert == nil || dlg.Alert.Buttons[0] != "Commit All" {
+		t.Fatalf("no Commit All confirmation: %+v (open %v)", dlg, ok)
 	}
+	d.Answer(flatte.DialogResult{Button: 1})
+	d.Settle()
 
 	// a.txt's + stages it.
 	clickTarget(t, d, commitRowPrefix+strconv.Itoa(commitRowIndex(s, vcs.Unstaged, "a.txt"))+commitActSuffix)
@@ -94,6 +96,61 @@ func TestCommitPaneStagesAndCommits(t *testing.T) {
 	}
 	if !inArea(vcs.Untracked, "new.txt")(s) {
 		t.Fatal("the untracked file was committed")
+	}
+}
+
+func TestCommitAllTrackedWithNothingStaged(t *testing.T) {
+	t.Parallel()
+	root := commitRepo(t,
+		map[string]string{"a.txt": "a\n", "b.txt": "b\n"},
+		map[string]string{"a.txt": "a changed\n", "b.txt": "b changed\n", "new.txt": "new\n"},
+	)
+	d := launch(t, root)
+	d.Resize(160, 60)
+	openCommitPane(t, d)
+	typeText(d, "Commit tracked")
+	clickTarget(t, d, idCommitButton)
+	dlg, ok := d.Dialog()
+	if !ok || dlg.Alert == nil || dlg.Alert.Title != "Nothing is staged. Commit all 2 changed files?" || dlg.Alert.Buttons[0] != "Commit All" || !strings.Contains(dlg.Alert.Message, "1 untracked file stays out") {
+		t.Fatalf("commit-all confirmation = %+v (open %v)", dlg.Alert, ok)
+	}
+	d.Answer(flatte.DialogResult{Button: 1})
+	d.Settle()
+	if got := gitOut(t, root, "log", "-1", "--format=%s"); got != "init" {
+		t.Fatalf("Cancel committed %q", got)
+	}
+	clickTarget(t, d, idCommitButton)
+	dlg, ok = d.Dialog()
+	if !ok || dlg.Alert == nil {
+		t.Fatal("Commit did not ask again after Cancel")
+	}
+	d.Answer(flatte.DialogResult{Button: 0})
+	waitFor(t, d, "tracked commit", func(s *State) bool { return s.commit.busy == "" && len(s.commit.work.Entries) == 1 })
+	if got := gitOut(t, root, "log", "-1", "--format=%s"); got != "Commit tracked" {
+		t.Fatalf("last commit %q", got)
+	}
+	if got := gitOut(t, root, "show", "--format=", "--name-only", "HEAD"); got != "a.txt\nb.txt" {
+		t.Fatalf("committed paths:\n%s", got)
+	}
+	if !inArea(vcs.Untracked, "new.txt")(d.State()) {
+		t.Fatal("untracked file did not stay out")
+	}
+}
+
+func TestCommitListKeepsThreeRowsDuringMerge(t *testing.T) {
+	t.Parallel()
+	root := commitRepo(t, map[string]string{"a.txt": "a\n", "b.txt": "b\n", "c.txt": "c\n"}, map[string]string{"a.txt": "aa\n", "b.txt": "bb\n", "c.txt": "cc\n"})
+	d := launch(t, root)
+	d.Resize(120, 20)
+	openCommitPane(t, d)
+	s := d.State()
+	s.branches.info.Operation = "merging"
+	d.Send(key(flatte.KeyEscape))
+	for _, height := range []int{20, 24, 28, 29, 32, 36, 40} {
+		d.Resize(120, height)
+		if got := frameLayout(d).Rects[idCommitView].H; got < 3 {
+			t.Fatalf("at height %d, merge leaves %d rows for changes:\n%s", height, got, frameText(d.Frame()))
+		}
 	}
 }
 
