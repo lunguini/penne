@@ -245,7 +245,7 @@ func (s *State) loadChanges(cl *changeList, fx flatte.Effects[State]) {
 				cl.set, cl.rows, cl.work, cl.moreTotal, cl.loaded = l.set, l.rows, l.work, l.more, true
 				cl.stamps, cl.unlisted = l.stamps, l.unlisted
 				cl.arrange()
-				s.listComments(cl.agent)
+				s.listComments(cl.reviewID())
 				if sess := s.briefSession(cl); sess != nil {
 					sess.FilesChanged(l.newest)
 				}
@@ -295,7 +295,7 @@ func (s *State) refreshChanges(dir string, fx flatte.Effects[State]) {
 // is another now: one may have changed that they do not list.
 func (s *State) relistReviews(fx flatte.Effects[State]) {
 	for _, cl := range s.changes {
-		if cl.agent != "" && cl.loaded && !cl.listing {
+		if cl.isReview() && cl.loaded && !cl.listing {
 			s.loadChanges(cl, fx)
 		}
 	}
@@ -336,8 +336,8 @@ func (s *State) openChangeTab(cl *changeList, i int, keep bool, fx flatte.Effect
 	cl.brief.at = ""
 	rev := cl.reviewRev()
 	s.openDiffTab(cl.rows[i].path, rev, true, keep, fx)
-	if dv := s.diffs[diffKey(cl.rows[i].path, rev)]; dv != nil && cl.agent != "" {
-		dv.review = cl.agent
+	if dv := s.diffs[diffKey(cl.rows[i].path, rev)]; dv != nil && cl.isReview() {
+		dv.review = cl.reviewID()
 	}
 }
 
@@ -360,7 +360,7 @@ func (s *State) changesClick(target string, fx flatte.Effects[State]) bool {
 	}
 	if target == idChangesSend {
 		s.focus.Select(int(PaneEditor))
-		if s.hasToSend(cl.agent) {
+		if s.hasToSend(cl.reviewID()) {
 			s.openSend(fx)
 		} else if len(cl.noted) > 0 {
 			cl.brief.at = ""

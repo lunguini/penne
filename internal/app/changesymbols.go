@@ -55,8 +55,8 @@ type changeRead struct {
 // parses those.
 func (s *State) changeJobs(cl *changeList) []changeJob {
 	var jobs []changeJob
-	parsed, review, rev := 0, cl.agent != "", cl.reviewRev()
-	noted := s.commentPaths(cl.agent)
+	parsed, review, rev := 0, cl.isReview(), cl.reviewRev()
+	noted := s.commentPaths(cl.reviewID())
 	for _, r := range cl.rows {
 		if r.Added < 0 || r.more && !cl.moreOpen {
 			continue
@@ -189,7 +189,7 @@ func (s *State) loadChangeSymbols(cl *changeList, fx flatte.Effects[State]) {
 // all).
 func (s *State) loadChangeSymbolsOf(cl *changeList, only map[string]bool, fx flatte.Effects[State]) {
 	if cl.symbolsReading {
-		cl.readAgain = cl.agent != ""
+		cl.readAgain = cl.isReview()
 		return
 	}
 	jobs := s.changeJobs(cl)
@@ -222,10 +222,10 @@ func (s *State) loadChangeSymbolsOf(cl *changeList, only map[string]bool, fx fla
 			stale := !sameRows(cl.rows, rows) || cl.reviewRev() != rev
 			if cl.reviewRev() == rev {
 				for path, r := range read {
-					s.placeListed(cl.agent, path, r.texts)
+					s.placeListed(cl.reviewID(), path, r.texts)
 				}
 				s.keepChangeReads(cl, read, rows, rev, only)
-				s.listComments(cl.agent)
+				s.listComments(cl.reviewID())
 			}
 			if stale || cl.readAgain {
 				s.loadChangeSymbols(cl, fx) // the list changed while its files were read
@@ -255,7 +255,7 @@ func (s *State) keepChangeReads(cl *changeList, read map[string]changeRead, rows
 		if len(got.config) > 0 {
 			config[r.path] = got.config
 		}
-		if got.review != nil && cl.agent != "" {
+		if got.review != nil && cl.isReview() {
 			reviews[r.path] = got.review
 		}
 	}

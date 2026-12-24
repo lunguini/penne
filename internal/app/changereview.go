@@ -76,7 +76,7 @@ func (s *State) unseenUnder(session, path string, under []string) bool {
 func (s *State) lookAtReviews(fx flatte.Effects[State]) {
 	root := s.root
 	for key, cl := range s.changes {
-		if cl.agent == "" || !cl.loaded || cl.listing || cl.looking {
+		if !cl.isReview() || !cl.loaded || cl.listing || cl.looking {
 			continue
 		}
 		cl.looking = true
@@ -164,7 +164,7 @@ func (r *fileReview) uncompared() bool {
 // review). A file listed otherwise since proves nothing until it is read
 // again.
 func (cl *changeList) reviewOf(i int) *fileReview {
-	if cl.agent == "" || cl.reviewsRev != cl.reviewRev() {
+	if !cl.isReview() || cl.reviewsRev != cl.reviewRev() {
 		return nil
 	}
 	r := cl.reviews[cl.rows[i].path]
@@ -198,7 +198,7 @@ func (cl *changeList) arrange() {
 		path = at.path
 	}
 	var judge, tests, mechanical, more []changeItem
-	grouped := cl.agent != "" && cl.reviews != nil && cl.reviewsRev == cl.reviewRev()
+	grouped := cl.isReview() && cl.reviews != nil && cl.reviewsRev == cl.reviewRev()
 	for i, r := range cl.rows {
 		it := changeItem{row: i, path: r.path}
 		switch review := cl.reviewOf(i); {
@@ -389,7 +389,7 @@ func (s *State) leftIn(cl *changeList, i int) (t tally, ok bool) {
 	if r == nil || r.uncompared() {
 		return t, false
 	}
-	acc := s.agents.accepted[acceptedKey(cl.agent, cl.rows[i].path)]
+	acc := s.agents.accepted[acceptedKey(cl.reviewID(), cl.rows[i].path)]
 	for k, key := range r.keys {
 		switch {
 		case acc[key]:
@@ -422,7 +422,7 @@ func (s *State) notReviewed(cl *changeList, moreToo bool) (n notReviewed) {
 			n.unread++
 		case r.uncompared() || row.Mode: // no diff shows its permissions
 			n.uncompared++
-		case s.unseenUnder(cl.agent, row.path, r.under):
+		case s.unseenUnder(cl.reviewID(), row.path, r.under):
 			n.under++
 		}
 	}
@@ -457,7 +457,7 @@ func (s *State) reviewLeft(cl *changeList) string {
 	not := s.notReviewed(cl, cl.moreOpen)
 	changes := func(n int) string { return pluralWord(n, " change", " changes") }
 	switch {
-	case cl.agent == "":
+	case !cl.isReview():
 		return ""
 	case cl.loaded && cl.err != nil:
 		return notRefreshed
@@ -530,7 +530,7 @@ func (s *State) reviewState(cl *changeList, i int) []layout.Node {
 	case t.left() > 0:
 	case s.behind(cl, i, r):
 		return state // read again in a moment
-	case s.unseenUnder(cl.agent, cl.rows[i].path, r.under):
+	case s.unseenUnder(cl.reviewID(), cl.rows[i].path, r.under):
 		return append(state, layout.Label{NodeBase: layout.NodeBase{Tooltip: "The diff shows your unsaved text. The file on disk has changes that are not in it."}, Text: "differs on disk", Style: subtle})
 	}
 	return append(state, leftLabel(t, !cl.reviewOf(i).mechanical()))
@@ -564,7 +564,7 @@ func (s *State) noteReview(dv *diffView) {
 		return
 	}
 	for _, cl := range s.changes {
-		if cl.agent != dv.review || cl.reviewsRev != dv.rev || cl.reviewRev() != dv.rev {
+		if cl.reviewID() != dv.review || cl.reviewsRev != dv.rev || cl.reviewRev() != dv.rev {
 			continue
 		}
 		was := cl.reviews[dv.path]

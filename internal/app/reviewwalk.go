@@ -35,7 +35,7 @@ func (s *State) canWalkReview() bool {
 		return dv.reviewing()
 	}
 	cl := s.shownChanges()
-	return cl != nil && cl.agent != ""
+	return cl != nil && cl.isReview()
 }
 
 // reviewStops are cl's changes, accepted or not, in the page's order, the
@@ -79,7 +79,7 @@ func (cl *changeList) reviewStops(dv *diffView) []reviewStop {
 // alone when it is closed.
 func (s *State) reviewList(dv *diffView) (cl *changeList, whole bool) {
 	for _, cl := range s.changes {
-		if cl.agent == dv.review && cl.loaded && cl.reviewRev() == dv.rev &&
+		if cl.reviewID() == dv.review && cl.loaded && cl.reviewRev() == dv.rev &&
 			slices.ContainsFunc(cl.rows, func(r changeRow) bool { return r.path == dv.path }) {
 			return cl, true
 		}
@@ -99,7 +99,7 @@ func (s *State) nextUnreviewed(fx flatte.Effects[State]) {
 		return
 	}
 	cl := s.shownChanges()
-	if cl == nil || cl.agent == "" || !cl.loaded {
+	if cl == nil || !cl.isReview() || !cl.loaded {
 		return
 	}
 	from := -1
@@ -168,7 +168,7 @@ func (s *State) goToStop(cl *changeList, stops []reviewStop, start int, whole bo
 		for i := range stops {
 			st := stops[(start+i)%len(stops)]
 			path := cl.rows[st.row].path
-			if st.proven != pass.proven || st.more != pass.more || st.key != "" && s.agents.accepted[acceptedKey(cl.agent, path)][st.key] {
+			if st.proven != pass.proven || st.more != pass.more || st.key != "" && s.agents.accepted[acceptedKey(cl.reviewID(), path)][st.key] {
 				continue
 			}
 			if dv := s.shownDiff(); dv != nil && dv.path == path && dv.computed && st.key != "" {
@@ -202,7 +202,7 @@ func (s *State) walkedAll(cl *changeList, whole bool) string {
 	files := func(n int) string { return strconv.Itoa(n) + " " + pluralWord(n, "file", "files") }
 	if !whole {
 		says := "Every change to " + baseName(cl.rows[0].path) + " is reviewed"
-		if dv := s.shownDiff(); dv != nil && dv.path == cl.rows[0].path && s.unseenUnder(cl.agent, dv.path, dv.under) {
+		if dv := s.shownDiff(); dv != nil && dv.path == cl.rows[0].path && s.unseenUnder(cl.reviewID(), dv.path, dv.under) {
 			says += ", except those only on disk"
 		}
 		return says

@@ -315,7 +315,7 @@ func (s *State) commentPaths(session string) map[string]bool {
 // reviewPageOf is an open list of session's changes, or nil.
 func (s *State) reviewPageOf(session string) *changeList {
 	for _, cl := range s.changes {
-		if cl.agent == session && cl.loaded {
+		if cl.reviewID() == session && cl.loaded {
 			return cl
 		}
 	}
@@ -366,7 +366,7 @@ func (s *State) commentsOf(session string, cl *changeList) []restore.Comment {
 // listComments puts session's comments on its open pages, in their order.
 func (s *State) listComments(session string) {
 	for _, cl := range s.changes {
-		if cl.agent != session {
+		if cl.reviewID() != session {
 			continue
 		}
 		comments := s.commentsOf(session, cl)
@@ -414,12 +414,12 @@ func (s *State) commentRow(id string, cl *changeList, c *restore.Comment, select
 // sendButton is the page heading's way to the comments: to send those not
 // sent yet, else to where they are listed. nil: there are none.
 func (s *State) sendButton(v paneView, cl *changeList, like layout.Button) layout.Node {
-	all, unsent := s.commentCount(cl.agent)
-	if all == 0 && s.messageOf(cl.agent) == nil {
+	all, unsent := s.commentCount(cl.reviewID())
+	if all == 0 && s.messageOf(cl.reviewID()) == nil {
 		return nil
 	}
 	like.ID, like.Label = v.id(idChangesSend), strconv.Itoa(all)+pluralWord(all, " comment", " comments")
-	if unsent == 0 && s.messageOf(cl.agent) != nil {
+	if unsent == 0 && s.messageOf(cl.reviewID()) != nil {
 		like.Label = "Send Message…"
 		return like
 	}
@@ -779,7 +779,7 @@ func (s *State) reviewSession() string {
 		return ""
 	}
 	if cl := s.shownChanges(); cl != nil {
-		return cl.agent
+		return cl.reviewID()
 	}
 	return ""
 }

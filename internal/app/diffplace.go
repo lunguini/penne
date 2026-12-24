@@ -226,7 +226,7 @@ func (s *State) skipGoneDiff(dv *diffView, fx flatte.Effects[State]) bool {
 func (s *State) listPlace() (place, bool) {
 	p := place{path: s.currentFile().path}
 	if cl := s.shownChanges(); cl != nil {
-		p.review = cl.agent
+		p.review = cl.reviewID()
 		return p, true
 	}
 	return p, s.shownHistory() != nil
