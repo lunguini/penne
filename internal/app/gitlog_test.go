@@ -418,7 +418,7 @@ func TestGitLogCherryPickConflictOffersAbortAndResolve(t *testing.T) {
 	pick(t, d, logRowOf(t, s, "main work"), "Cherry-Pick")
 	waitFor(t, d, "the cherry-pick", func(s *State) bool { _, ok := d.Dialog(); return ok })
 	dialog, _ := d.Dialog()
-	if dialog.Alert == nil || !strings.Contains(dialog.Alert.Title, "Cherry-pick stopped: 1 conflicts") || dialog.Alert.Buttons[0] != "Abort Cherry-pick" || dialog.Alert.Buttons[1] != "Resolve Conflicts" {
+	if dialog.Alert == nil || !strings.Contains(dialog.Alert.Title, "Cherry-pick stopped: 1 conflict") || dialog.Alert.Buttons[0] != "Abort Cherry-pick" || dialog.Alert.Buttons[1] != "Resolve Conflicts" {
 		t.Fatalf("conflict dialog %+v", dialog.Alert)
 	}
 	waitFor(t, d, "the operation", func(s *State) bool { return s.branches.info.Operation == "cherry-picking" })

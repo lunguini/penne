@@ -14,6 +14,7 @@ import (
 
 	"github.com/lunguini/penne/internal/agent"
 	"github.com/lunguini/penne/internal/restore"
+	"github.com/lunguini/penne/internal/vcs"
 )
 
 // Layout IDs of the Agents pane.
@@ -242,10 +243,10 @@ const agentClockEvery = 30 * time.Second
 // in. A newer look supersedes an older one.
 func (s *State) locate(sess *agent.Session, fx flatte.Effects[State]) {
 	id, root, dirs, files := sess.ID, s.rootAbs(), sess.Dirs(), append([]string(nil), sess.Files...)
-	placeOf := s.deps.placeOf
+	placeOf, prior := s.deps.placeOf, slices.Clone(sess.Places)
 	flatte.Latest(fx, "agents.places:"+id,
 		func(ctx context.Context) ([]agent.Place, error) {
-			return findPlaces(ctx, root, dirs, files, placeOf), ctx.Err()
+			return findPlaces(ctx, root, dirs, files, prior, placeOf), ctx.Err()
 		},
 		func(s *State, places []agent.Place, err error) {
 			if sess := s.agents.sessions[id]; sess != nil && err == nil {
@@ -255,13 +256,26 @@ func (s *State) locate(sess *agent.Session, fx flatte.Effects[State]) {
 }
 
 // findPlaces is the working trees holding dirs, each with how many of
-// files it holds (a nested tree counts its own).
-func findPlaces(ctx context.Context, root string, dirs, files []string, placeOf func(context.Context, string) (string, string, error)) []agent.Place {
+// files it holds (a nested tree counts its own). A worktree of prior whose
+// folder is gone stays as it was: what was in it is not looked for above it.
+func findPlaces(ctx context.Context, root string, dirs, files []string, prior []agent.Place, placeOf func(context.Context, string) (string, string, error)) []agent.Place {
+	var gone []string
+	for _, p := range prior {
+		if p.Repo != "" && missingDir(p.Top) {
+			gone = append(gone, p.Top)
+		}
+	}
+	inGone := func(path string) bool {
+		return slices.ContainsFunc(gone, func(top string) bool { return path == top || pathWithin(top, path) })
+	}
 	var out []agent.Place
 	index := map[string]int{}
 	for _, d := range dirs {
 		if ctx.Err() != nil {
 			return nil
+		}
+		if inGone(d) {
+			continue
 		}
 		top, branch, err := placeOf(ctx, d)
 		if err != nil {
@@ -269,10 +283,13 @@ func findPlaces(ctx context.Context, root string, dirs, files []string, placeOf 
 		}
 		if _, ok := index[top]; !ok {
 			index[top] = len(out)
-			out = append(out, agent.Place{Top: top, Branch: branch, Outside: !inTree(top, root) && !inTree(root, top)})
+			out = append(out, agent.Place{Top: top, Branch: branch, Outside: !inTree(top, root) && !inTree(root, top), Repo: vcs.LinkedRepo(top)})
 		}
 	}
 	for _, f := range files {
+		if inGone(f) {
+			continue
+		}
 		for d := filepath.Dir(realPath(f)); ; d = filepath.Dir(d) {
 			if i, ok := index[d]; ok {
 				out[i].Files++
@@ -281,6 +298,11 @@ func findPlaces(ctx context.Context, root string, dirs, files []string, placeOf 
 			if d == filepath.Dir(d) {
 				break
 			}
+		}
+	}
+	for i, p := range prior { // where they were in the list
+		if p.Repo != "" && slices.Contains(gone, p.Top) {
+			out = slices.Insert(out, min(i, len(out)), p)
 		}
 	}
 	return out

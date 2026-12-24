@@ -153,7 +153,7 @@ func TestPullFollowsConfig(t *testing.T) {
 			branchWrite(t, clone, "a.txt", "remote\n")
 			branchRun(t, clone, "commit", "-qam", "remote")
 			branchRun(t, clone, "push", "-q", "origin", "main")
-			err := Pull(context.Background(), dir)
+			_, err := Pull(context.Background(), dir)
 			var conflict *ConflictError
 			if !errors.As(err, &conflict) || conflict.Operation != tc.op || conflict.Count != 1 {
 				t.Fatalf("Pull = %v, want a %s conflict", err, tc.op)
@@ -170,7 +170,7 @@ func TestPullFollowsConfig(t *testing.T) {
 		branchRun(t, clone, "add", "r.txt")
 		branchRun(t, clone, "commit", "-qm", "remote")
 		branchRun(t, clone, "push", "-q", "origin", "main")
-		if err := Pull(context.Background(), dir); err != nil {
+		if _, err := Pull(context.Background(), dir); err != nil {
 			t.Fatal(err)
 		}
 		if _, err := os.Stat(filepath.Join(dir, "r.txt")); err != nil {

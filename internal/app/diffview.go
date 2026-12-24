@@ -100,6 +100,7 @@ func (s *State) closedPage(prefix, tab string) (string, bool) {
 
 // diffView is one file's diff tab.
 type diffView struct {
+	treeGone    bool   // the worktree it is in was removed (trees.go): nothing to judge
 	left        int    // first visible column of its lines
 	path        string // the file, relative to the root (absolute outside it)
 	rev         string // the revision compared against
@@ -326,7 +327,7 @@ func (s *State) baseReader(path, rev string) func(context.Context) (diffSide, er
 func (s *State) loadDiff(path, rev string, fx flatte.Effects[State]) {
 	key := diffKey(path, rev)
 	s.cancelDiffWork(key, fx)
-	dv := &diffView{path: path, rev: rev, loading: true}
+	dv := &diffView{path: path, rev: rev, loading: true, treeGone: s.removedUnder(path) != ""}
 	if old := s.diffs[key]; old != nil {
 		dv.review = old.review // read again, still the session's review
 	}
@@ -370,6 +371,9 @@ func (s *State) loadDiff(path, rev string, fx flatte.Effects[State]) {
 				l.disk.colors = colorsFor(path, buffer.New(l.disk.lines), current)
 			}
 			dv.loading, dv.err = false, err
+			if err != nil || l.disk.gone {
+				s.lookAtTrees(fx) // the worktree it is in may be gone
+			}
 			dv.base, dv.unsure, dv.later, dv.committed = l.base, l.unsure, l.later, l.committed
 			dv.disk, dv.gone, dv.origin, dv.leftDisk = l.disk.lines, l.disk.gone, l.origin, l.ver
 			dv.diskEndings, dv.diskVer = l.disk.endings, l.disk.ver
@@ -406,6 +410,9 @@ func (s *State) reloadDiffDisk(key string, dv *diffView, lang string, fx flatte.
 				disk.colors = colorsFor(path, buffer.New(disk.lines), current)
 			}
 			dv.disk, dv.gone, dv.err = disk.lines, disk.gone, err
+			if disk.gone {
+				s.lookAtTrees(fx)
+			}
 			if asked && baseKnown(side.unsure) == baseKnown(dv.unsure) {
 				dv.unsure, dv.later = side.unsure, side.later
 			}
@@ -423,6 +430,7 @@ func (s *State) reloadDiffDisk(key string, dv *diffView, lang string, fx flatte.
 // again when it changed: an agent may still be writing it, whether or not
 // a buffer has the file too.
 func (s *State) checkDiffDisks(fx flatte.Effects[State]) {
+	s.lookAtTrees(fx)
 	s.lookAtReviews(fx)
 	s.lookAtLefts(fx)
 	root := s.root
@@ -890,10 +898,13 @@ func (s *State) scrollDiffAt(dv *diffView, rows float64, sideBySide bool, visibl
 
 // diffKey handles keys over a diff: arrows and pages scroll; F7 / ⇧F7
 // and ⌥⌘] / ⌥⌘[ step between changes.
-func (s *State) diffKey(k flatte.KeyEvent) bool {
+func (s *State) diffKey(k flatte.KeyEvent, fx flatte.Effects[State]) bool {
 	dv := s.shownDiff()
 	if dv == nil {
 		return false
+	}
+	if dv.treeGone {
+		return s.removedKey(s.removedUnder(dv.path), k, fx)
 	}
 	if s.chosenKey(dv, k) {
 		return true

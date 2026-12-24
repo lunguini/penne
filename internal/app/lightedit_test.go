@@ -330,3 +330,9 @@ func TestItemsHereInTheLightEditor(t *testing.T) {
 		t.Fatal("a workspace's commands are not its own")
 	}
 }
+
+// firstLine is text up to its first line break.
+func firstLine(text string) string {
+	line, _, _ := strings.Cut(strings.TrimSpace(text), "\n")
+	return line
+}
