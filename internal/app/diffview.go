@@ -19,6 +19,7 @@ import (
 	"github.com/lunguini/flatte/flatui/layout"
 	"github.com/lunguini/flatte/theme"
 
+	"github.com/lunguini/penne/internal/anchor"
 	"github.com/lunguini/penne/internal/buffer"
 	"github.com/lunguini/penne/internal/diff"
 	"github.com/lunguini/penne/internal/semdiff"
@@ -173,6 +174,14 @@ type diffView struct {
 	jump *diffJump // a line to show once compared
 
 	next *string // the key of a change to review once compared (reviewwalk.go)
+
+	// A review's comments (comments.go).
+	texts   [2]*anchor.Text // its sides, read to find the comments in
+	remarks []remark        // the comments on it, where they are in it
+	chosen  *chosenLines    // the lines picked to comment on or send
+	remark  string          // the comment stepped to ("": none)
+	landing *commentLanding // a comment to show once compared
+	noted   uint64          // changes with remarks and what they say
 }
 
 // shownDiff is the diff the editor shows, or nil.
@@ -471,6 +480,7 @@ type lineComparison struct {
 	removed, added int
 	configChanges  []configChange
 	configOK       bool
+	texts          [2]*anchor.Text
 }
 
 // textEndings is how text's lines end, as a file read's Endings.
@@ -597,7 +607,7 @@ func (s *State) compareLines(dv *diffView, from *openFile, ver uint64, lang stri
 	dv.resetDiffSemantic(lang)
 	dv.configChanges, dv.configOK = nil, false
 
-	path, base, disk := dv.path, dv.base.Lines, dv.disk
+	path, base, disk, review := dv.path, dv.base.Lines, dv.disk, dv.review != ""
 	var text buffer.Text
 	var workEndings workspace.Endings
 	if from != nil {
@@ -632,6 +642,9 @@ func (s *State) compareLines(dv *diffView, from *openFile, ver uint64, lang stri
 		result.work, result.ops = work, diff.Tidy(base, ops)
 		result.keys = hunkKeys(base, work, result.ops)
 		result.endings = ending
+		if review {
+			result.texts = [2]*anchor.Text{anchor.Read(base), anchor.Read(work)}
+		}
 		result.removed, result.added = diffStats(result.ops)
 		result.pairs, result.rpairs = diff.Pairs(result.ops), map[int]int{}
 		if isConfigPath(path) {
@@ -659,11 +672,13 @@ func (s *State) compareLines(dv *diffView, from *openFile, ver uint64, lang stri
 		dv.pending, dv.from, dv.ver, dv.computed = nil, from, ver, true
 		dv.work, dv.ops, dv.keys = result.work, result.ops, result.keys
 		dv.clearPicks()
+		dv.texts, dv.chosen = result.texts, nil
 		dv.endings = result.endings
 		dv.removed, dv.added = result.removed, result.added
 		dv.pairs, dv.rpairs = result.pairs, result.rpairs
 		dv.configChanges, dv.configOK = result.configChanges, result.configOK
 		dv.opsVersion++
+		s.placeComments(dv)
 		if detached { // the disk may have what was saved, or not what was discarded
 			s.reloadDiffDisk(key, dv, lang, fx)
 		}
@@ -671,7 +686,7 @@ func (s *State) compareLines(dv *diffView, from *openFile, ver uint64, lang stri
 			rows := s.diffRowsAt(dv, view.sideBySide)
 			if first && i == 0 {
 				for row, r := range rows {
-					if r.Kind != diff.Same && r.Kind != diff.Fold {
+					if r.Kind != diff.Same && r.Kind != diff.Fold && r.Kind != diff.Remark {
 						dv.pos = float64(max(row-diffContext, 0))
 						break
 					}
@@ -686,6 +701,7 @@ func (s *State) compareLines(dv *diffView, from *openFile, ver uint64, lang stri
 		s.landDiff(dv)
 		s.noteReview(dv)
 		s.landReview(dv, fx)
+		s.landComment(dv)
 		s.compareDiff(dv, lang, fx)
 		s.colorizeDiff(fx)
 	})
@@ -862,6 +878,9 @@ func (s *State) diffKey(k flatte.KeyEvent) bool {
 	dv := s.shownDiff()
 	if dv == nil {
 		return false
+	}
+	if s.chosenKey(dv, k) {
+		return true
 	}
 	page := float64(max(s.editorRows-1, 1))
 	switch k.Key {
@@ -1047,6 +1066,8 @@ func (s *State) diffBodyAt(v paneView, dv *diffView, p *theme.Palette) layout.No
 		switch {
 		case r.Kind == diff.Note:
 			out = append(out, d.note(r, top+i))
+		case r.Kind == diff.Remark:
+			out = append(out, d.remark(r, side))
 		case r.Kind == diff.Fold || r.Kind == diff.FormattingFold:
 			out = append(out, d.fold(r))
 		case side:
@@ -1082,6 +1103,8 @@ func (s *State) diffBodyClick(dv *diffView, y float64) {
 	}
 	row := rows[i]
 	switch row.Kind {
+	case diff.Remark:
+		s.editComment(dv.remarks[row.Mark].id)
 	case diff.Note:
 		if row.HasJump {
 			s.jumpToDiffLine(dv, row.JumpTo, row.JumpB)

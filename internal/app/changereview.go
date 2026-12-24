@@ -105,19 +105,20 @@ func (cl *changeList) reviewOf(i int) *fileReview {
 // the files with nothing to judge, or (more too) those the session's tools
 // did not change.
 type changeItem struct {
-	row   int    // into changeList.rows
-	path  string // that row's path, which it keeps when the list is another
-	fold  bool
-	more  bool
-	group bool   // it begins a group, after a divider
-	head  string // the group's title
+	row     int    // into changeList.rows
+	path    string // that row's path, which it keeps when the list is another
+	fold    bool
+	more    bool
+	group   bool   // it begins a group, after a divider
+	comment string // it is this comment, not a file
+	head    string // the group's title
 }
 
 // arrange puts cl's rows in the page's order. A selection the user made
 // stays on its file, or on the fold that took it in.
 func (cl *changeList) arrange() {
 	at, had := cl.selected()
-	path := "" // stays "" on a fold
+	path := "" // stays "" on a fold and a comment
 	if had && !at.fold {
 		path = at.path
 	}
@@ -154,12 +155,21 @@ func (cl *changeList) arrange() {
 			cl.items = append(cl.items, more...)
 		}
 	}
+	for i, id := range cl.noted {
+		it := changeItem{row: -1, comment: id, group: i == 0}
+		if i == 0 {
+			it.head = "Comments"
+		}
+		cl.items = append(cl.items, it)
+	}
 	cl.list.SetCount(len(cl.items))
 	switch {
 	case !cl.touched:
 		cl.list.Select(0) // nobody chose yet: what to judge first
 	case path != "":
 		cl.selectPath(path)
+	case had && at.comment != "":
+		cl.selectComment(at.comment)
 	case had:
 		cl.selectFold(at.more)
 	}
@@ -176,12 +186,21 @@ func (cl *changeList) selected() (changeItem, bool) {
 // selectPath selects path's file, or the fold it is in; a file no longer
 // listed leaves the selection where it was.
 func (cl *changeList) selectPath(path string) {
-	if i := slices.IndexFunc(cl.items, func(it changeItem) bool { return !it.fold && it.path == path }); i >= 0 {
+	if i := slices.IndexFunc(cl.items, func(it changeItem) bool { return !it.fold && it.comment == "" && it.path == path }); i >= 0 {
 		cl.list.Select(i)
 	} else if slices.ContainsFunc(cl.mechanical, func(it changeItem) bool { return it.path == path }) {
 		cl.selectFold(false)
 	} else if slices.ContainsFunc(cl.rows, func(r changeRow) bool { return r.more && r.path == path }) {
 		cl.selectFold(true)
+	}
+}
+
+// selectComment selects a comment's row; one that is gone leaves the
+// selection where it was, if that is a row still.
+func (cl *changeList) selectComment(id string) {
+	if i := slices.IndexFunc(cl.items, func(it changeItem) bool { return it.comment == id }); i >= 0 {
+		cl.list.Select(i)
+		cl.touched = true
 	}
 }
 

@@ -5,11 +5,15 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"reflect"
 	"slices"
 	"testing"
+
+	"github.com/lunguini/penne/internal/agent"
+	"github.com/lunguini/penne/internal/anchor"
 )
 
 // realDir is a new temporary folder, its symlinks resolved (on macOS the
@@ -339,6 +343,52 @@ func TestConcurrentBookmarkChangesMergeWithWorkspaceState(t *testing.T) {
 	}
 	if got.Bookmarks[0].Key != "A" || got.Bookmarks[1].Key != "B" {
 		t.Fatalf("merged bookmarks = %+v", got.Bookmarks)
+	}
+}
+
+// Two windows on one workspace each keep their comments: added, reworded or
+// deleted in one, only looked at (which moves a place) in the other.
+func TestConcurrentCommentsMerge(t *testing.T) {
+	t.Parallel()
+	dir, root := t.TempDir(), realDir(t)
+	id := FolderID(root)
+	on := func(id, session, body string, line int) Comment {
+		return Comment{ID: id, Session: session, Path: "a.go", Body: body, Now: anchor.Span{Line: line, N: 1}}
+	}
+	sessions := []agent.Session{{ID: "s"}}
+	if err := new(Checkpoint).Save(dir, id, root, Workspace{Sessions: sessions, Comments: []Comment{on("1", "s", "one", 1), on("2", "s", "two", 2), on("3", "s", "three", 3)}}); err != nil {
+		t.Fatal(err)
+	}
+	var first, second Checkpoint
+	a, _, _ := first.Load(dir, id, root)
+	b, _, _ := second.Load(dir, id, root)
+	a.Comments = []Comment{on("1", "s", "ONE", 1), on("3", "s", "three", 3), on("4", "s", "four", 4)} // 2 deleted
+	if err := first.Save(dir, id, root, a); err != nil {
+		t.Fatal(err)
+	}
+	b.Sessions = append(b.Sessions, agent.Session{ID: "t"})
+	b.Comments = []Comment{on("1", "s", "one", 11), on("2", "s", "two", 12), on("3", "s", "three", 13), on("5", "t", "five", 5), on("6", "gone", "six", 6)}
+	if err := second.Save(dir, id, root, b); err != nil {
+		t.Fatal(err)
+	}
+	// The first window saves again, not knowing session t.
+	a.HideTree = true
+	if err := first.Save(dir, id, root, a); err != nil {
+		t.Fatal(err)
+	}
+	got, _, err := Load(dir, root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	words := map[string]string{}
+	for _, c := range got.Comments {
+		words[c.ID] = c.Body
+	}
+	if want := map[string]string{"1": "ONE", "3": "three", "4": "four", "5": "five"}; !maps.Equal(words, want) {
+		t.Fatalf("merged %v, want %v", words, want)
+	}
+	if !slices.ContainsFunc(got.Sessions, func(s agent.Session) bool { return s.ID == "t" }) {
+		t.Fatal("a comment's session was lost")
 	}
 }
 

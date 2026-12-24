@@ -30,6 +30,8 @@ const (
 	overlaySwitcher      // the workspace switcher (workspaceswitch.go)
 	overlayLogBranch     // the actions of a branch in the Git Log's tree (logbranches.go)
 	overlayCrumbs        // a breadcrumb's sibling list (crumbs.go)
+	overlayComment       // a comment being written (commentbox.go)
+	overlaySend          // a review's comments as one message (commentsend.go)
 	overlayWaiting       // who waits for the user, and what they ask (waiting.go)
 )
 
@@ -42,6 +44,8 @@ type overlayDef struct {
 	// field is the text field that has the keyboard while it is open (nil:
 	// none; an empty ID: none just now).
 	field func(s *State) (string, *flatui.TextField)
+	// area is the same for a text area.
+	area func(s *State) (string, *flatui.Textarea)
 	// key handles k and reports whether it used it (most use every key).
 	key   func(s *State, k flatte.KeyEvent, fx flatte.Effects[State]) bool
 	mouse func(s *State, m flatte.MouseEvent, fx flatte.Effects[State])
@@ -78,6 +82,36 @@ func anchored(id string, width func(w int, g bool) layout.Size, f func(s *State,
 
 func init() {
 	overlayTable = []overlayDef{
+		{
+			kind:  overlayComment,
+			open:  func(s *State) bool { return s.commentBox.open },
+			close: (*State).closeCommentBox,
+			area: func(s *State) (string, *flatui.Textarea) {
+				if s.commentBox.focus != idCommentText {
+					return "", nil
+				}
+				return idCommentText, &s.commentBox.text
+			},
+			key:   every((*State).commentKey),
+			mouse: (*State).commentMouse,
+			view: func(s *State, kids []layout.Node, ctx flatte.RenderContext, g bool, _ *theme.Palette) []layout.Node {
+				return s.commentView(kids, ctx.Width, g)
+			},
+		},
+		{
+			kind:  overlaySend,
+			open:  func(s *State) bool { return s.send.open },
+			close: (*State).closeSend,
+			area: func(s *State) (string, *flatui.Textarea) {
+				if s.send.focus != idSendText {
+					return "", nil
+				}
+				return idSendText, &s.send.text
+			},
+			key:   every((*State).sendKey),
+			mouse: (*State).sendMouse,
+			view:  anchored(idSendAnchor, sendWidth, func(s *State, w int, g bool, _ *theme.Palette) layout.Node { return s.sendView(w, g) }),
+		},
 		{
 			kind:  overlayWaiting,
 			open:  func(s *State) bool { return s.waiting.open },

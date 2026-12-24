@@ -11,6 +11,7 @@ import (
 	"github.com/lunguini/flatte"
 	"github.com/lunguini/flatte/flatui/layout"
 
+	"github.com/lunguini/penne/internal/anchor"
 	"github.com/lunguini/penne/internal/buffer"
 	"github.com/lunguini/penne/internal/diff"
 	"github.com/lunguini/penne/internal/semdiff"
@@ -34,6 +35,7 @@ type changeJob struct {
 	edited *buffer.Text                            // the open buffer's unsaved text, which the diff has on its right
 	review bool                                    // read each change's mark and proof too
 	parse  bool                                    // compare what the two sides mean
+	noted  bool                                    // read its sides for the comments on it
 	was    *changeRead                             // what the last read knew, kept while the file is the same
 }
 
@@ -42,6 +44,7 @@ type changeRead struct {
 	symbols []semdiff.Symbol
 	config  []configChange
 	review  *fileReview
+	texts   [2]*anchor.Text // its sides, of a changeJob.noted
 }
 
 // changeJobs are the rows to read: text files in a language, not too
@@ -50,17 +53,19 @@ type changeRead struct {
 func (s *State) changeJobs(cl *changeList) []changeJob {
 	var jobs []changeJob
 	parsed, review, rev := 0, cl.agent != "", cl.reviewRev()
+	noted := s.commentPaths(cl.agent)
 	for _, r := range cl.rows {
 		if r.Added < 0 || r.more && !cl.moreOpen {
 			continue
 		}
 		lang, _ := s.languageFor(r.path)
-		job := changeJob{row: r, lang: lang, review: review, parse: lang != "" && !r.more && r.Added+r.Deleted <= changeSymbolLines && parsed < changeSymbolFiles}
+		job := changeJob{row: r, lang: lang, review: review, noted: noted[r.path], parse: lang != "" && !r.more && r.Added+r.Deleted <= changeSymbolLines && parsed < changeSymbolFiles}
 		if job.parse {
 			parsed++
 		} else if !review {
 			continue
 		}
+		delete(noted, r.path)
 		job.base = s.baseReader(r.path, rev)
 		if review {
 			if f := s.files[r.path]; f != nil && f.ready() && f.doc.Dirty() {
@@ -72,6 +77,9 @@ func (s *State) changeJobs(cl *changeList) []changeJob {
 			}
 		}
 		jobs = append(jobs, job)
+	}
+	for path := range noted { // no longer changed, or not listed now
+		jobs = append(jobs, changeJob{row: changeRow{path: path}, noted: true, base: s.baseReader(path, rev)})
 	}
 	return jobs
 }
@@ -98,6 +106,12 @@ func readChange(ctx context.Context, root string, job changeJob, compare func(co
 			return failed, true
 		}
 		work, endings = f.Lines, f.Endings
+	}
+	if job.noted {
+		read.texts = [2]*anchor.Text{anchor.Read(base.Lines), anchor.Read(work)}
+		if !job.review {
+			return read, true
+		}
 	}
 	ops := diff.Tidy(base.Lines, diff.LinesContext(ctx, base.Lines, work))
 	if ctx.Err() != nil {
@@ -176,7 +190,11 @@ func (s *State) loadChangeSymbols(cl *changeList, fx flatte.Effects[State]) {
 			}
 			stale := !sameRows(cl.rows, rows) || cl.reviewRev() != rev
 			if cl.reviewRev() == rev {
+				for path, r := range read {
+					s.placeListed(cl.agent, path, r.texts)
+				}
 				s.keepChangeReads(cl, read, rows, rev)
+				s.listComments(cl.agent)
 			}
 			if stale || cl.readAgain {
 				s.loadChangeSymbols(cl, fx) // the list changed while its files were read
@@ -247,7 +265,7 @@ func (cl *changeList) lineOf(i int) int {
 		if k >= i {
 			break
 		}
-		if it.fold {
+		if it.fold || it.comment != "" {
 			n++
 			continue
 		}

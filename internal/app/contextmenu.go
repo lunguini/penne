@@ -185,7 +185,7 @@ func (s *State) codeMenuAt(v paneView, press flatte.MouseEvent) []flatte.MenuIte
 		changes.Label = "Show File"
 		items := []flatte.MenuItem{item(mNextChange), item(mPrevChange), sep}
 		if dv := s.diffs[key]; dv != nil && dv.reviewing() {
-			items = append(items, item(mNextUnreviewed), item(mAcceptNext), sep)
+			items = append(items, item(mNextUnreviewed), item(mAcceptNext), sep, item(mComment), s.sendMenu(sendFromCode), sep)
 		}
 		return append(append(items, changes, copyPath, sep), s.splitItemsAt(v.file.path, false)...)
 	}
@@ -675,7 +675,7 @@ func (s *State) act(id string, fx flatte.Effects[State]) bool {
 			s.resumeSession(sess, fx)
 		case actForget:
 			delete(s.agents.sessions, arg)
-			s.forgetAcceptedOf(arg)
+			s.forgetReviewOf(arg)
 		default:
 			s.renameSession(sess)
 		}

@@ -144,6 +144,10 @@ const (
 	mPrevChange           = "review.prev"
 	mNextUnreviewed       = "review.nextUnreviewed"
 	mAcceptNext           = "review.acceptNext"
+	mComment              = "review.comment"
+	mNextComment          = "review.nextComment"
+	mPrevComment          = "review.prevComment"
+	mSendComments         = "review.sendComments"
 	mBranches             = "view.branches"
 	mCommit               = "git.commit"
 	mPush                 = "git.push"
@@ -333,6 +337,10 @@ var commands = []command{
 	{id: mPrevChange, label: "Previous Change", keys: []string{"cmd+alt+shift+[", "shift+f7"}, scope: inEditor},
 	{id: mNextUnreviewed, label: "Next Unreviewed Change", keys: []string{"cmd+alt+u", "ctrl+alt+u"}, scope: inEditor},
 	{id: mAcceptNext, label: "Accept Change and Go to Next", keys: []string{"cmd+alt+y", "ctrl+alt+y"}, scope: inEditor},
+	{id: mComment, label: "Comment on Change…", keys: []string{"cmd+alt+m", "alt+m"}, scope: inEditor},
+	{id: mNextComment, label: "Next Comment", keys: []string{"cmd+alt+i", "alt+i"}, scope: inEditor},
+	{id: mPrevComment, label: "Previous Comment", keys: []string{"cmd+alt+shift+i", "alt+shift+i"}, scope: inEditor},
+	{id: mSendComments, label: "Send Comments…", keys: []string{"cmd+alt+shift+m", "alt+s"}, scope: inEditor},
 
 	{id: mCommit, label: "Commit…", keys: []string{"cmd+alt+k", "ctrl+alt+k"}},
 	{id: mPush, label: "Push…", keys: []string{"cmd+alt+shift+k", "alt+shift+u"}},

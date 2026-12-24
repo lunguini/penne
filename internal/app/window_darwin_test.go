@@ -268,6 +268,8 @@ func TestDesignReviewSnapshots(t *testing.T) {
 			s.settings.recordWait = recordWait{chordWait: chordWait{on: true, first: cmdKey('e')}, key: keyShortcutPrefix + mSaveAll}
 			return s
 		}},
+		{"review-comments", commentedReview},
+		{"review-send", commentedPage},
 		{"local-history", localHistorySnapshot},
 		{"main-chord-wait", func(t *testing.T) *State {
 			s := testScannedState(t, copyFixture(t), "cmd/demo/main.go")

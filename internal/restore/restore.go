@@ -16,6 +16,7 @@ import (
 	"path/filepath"
 
 	"github.com/lunguini/penne/internal/agent"
+	"github.com/lunguini/penne/internal/anchor"
 )
 
 // version is the format of a workspace's state (and of the per-root files
@@ -89,7 +90,25 @@ type Workspace struct {
 	// Reviewed is the changes accepted in each session's review of a file
 	// (the session's ID, NUL, the file's path), by key, sorted.
 	Reviewed map[string][]string `json:"reviewed,omitempty"`
-	Log      *Log                `json:"log,omitempty"` // the Git Log's branches (nil: as they start)
+	Comments []Comment           `json:"comments,omitempty"` // on sessions' changes, as written
+	Log      *Log                `json:"log,omitempty"`      // the Git Log's branches (nil: as they start)
+}
+
+// Comment is the user's comment on an agent session's changes: on lines of
+// a file's review, or (no Path) on all of it.
+type Comment struct {
+	ID      string `json:"id"`
+	Session string `json:"session"`
+	Path    string `json:"path,omitempty"` // as the review's diff has it (Reviewed)
+	Body    string `json:"body"`
+	// Old: the lines are the file's before the session, else as it is now.
+	Old  bool         `json:"old,omitempty"`
+	Code []string     `json:"code,omitempty"` // the lines, the first of many
+	At   anchor.Place `json:"at,omitzero"`    // what finds them again
+	Now  anchor.Span  `json:"now,omitzero"`   // where they were last seen
+	Sent bool         `json:"sent,omitempty"` // it was given to an agent
+	// SentGone: the lines were gone already when it was.
+	SentGone bool `json:"sentGone,omitempty"`
 }
 
 // Log is the Git Log's branches as the user left them.

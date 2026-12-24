@@ -93,6 +93,7 @@ type State struct {
 	paneBodies            map[int]layout.Rect // the other panes' bodies, by pane, from the last LayoutEvent
 	codeDrag              pointerHold         // a selection drag in the code view
 	barDrag               bool                // the editor's scroll bar is held
+	lineDrag              bool                // lines of a review are being picked by their numbers
 	barXDrag              bool                // its sideways one is
 	tabDrag               tabDrag             // a tab held to reorder the strip
 	// stripTabs is each tab strip's tabs' widths in the last layout, by the
@@ -236,6 +237,9 @@ type State struct {
 	toolRails      railLayout              // the tool buttons the user moved (zero: their home groups)
 	railDrag       railDrag                // a side bar button held
 	wide           bool                    // the frame is wide enough for the sessions pane
+	commentBox     commentBox              // the comment being written (commentbox.go)
+	commentDraft   restore.Comment         // one closed without keeping it
+	send           sendSheet               // a review's comments on their way to an agent (commentsend.go)
 	waiting        waitingPanel            // who waits for the user (waiting.go)
 	frameW, frameH int                     // the frame, in cells (columns and lines)
 	sizes          sizes
@@ -651,6 +655,12 @@ func (s *State) adoptLayout(rects map[string]layout.Rect, points map[string]layo
 			}
 			s.pointRects[id] = r
 		}
+	}
+	if r, ok := rects[idCommentText]; ok {
+		s.commentBox.text.SetSize(r.W, r.H)
+	}
+	if r, ok := rects[idSendText]; ok {
+		s.send.text.SetSize(r.W, r.H)
 	}
 	if r, ok := rects[idCommitMessage]; ok {
 		s.commit.msg.SetSize(r.W, r.H)

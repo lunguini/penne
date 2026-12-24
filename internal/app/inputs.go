@@ -329,6 +329,9 @@ func (s *State) textDrag(m flatte.MouseEvent, fx flatte.Effects[State]) bool {
 // areaAt is the text area id is, while it is shown and nothing is over it.
 func (s *State) areaAt(id string) *flatui.Textarea {
 	if s.activeOverlay() != overlayNone {
+		if at, a := s.typingArea(); at == id {
+			return a
+		}
 		return nil
 	}
 	switch id {

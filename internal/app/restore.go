@@ -197,6 +197,7 @@ func (s *State) applyState(w restore.Workspace, terms bool, fx flatte.Effects[St
 	s.restore.languages = cloneStringMap(w.Languages)
 	s.agents.sessions.Restore(s.rootAbs(), w.Sessions)
 	s.restoreReviews(w.Reviewed)
+	s.restoreComments(w.Comments)
 	s.restore.views = map[string]restore.View{}
 	for p, v := range w.Views {
 		s.restore.views[p] = v
