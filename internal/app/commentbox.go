@@ -1,6 +1,7 @@
 package app
 
 import (
+	"cmp"
 	"math"
 	"slices"
 	"strconv"
@@ -19,8 +20,8 @@ import (
 
 // Writing a comment on a review: a small editor under the lines it is on
 // (under the title bar for one on the whole review). ⌘↩ keeps it, as it
-// commits in the Commit pane; Esc closes, and what was typed is there again
-// when the same place is commented on next.
+// commits in the Commit pane; closing it any other way keeps what was typed
+// as a draft, shown with the comments but not sent.
 
 const (
 	idComment       = "comment"
@@ -38,7 +39,7 @@ const (
 
 type commentBox struct {
 	open  bool
-	c     restore.Comment // the comment, as it was when opened (no ID: new)
+	c     restore.Comment // the comment, as it was when opened
 	text  flatui.Textarea
 	focus string // the control with the keyboard
 }
@@ -55,7 +56,7 @@ func (s *State) commentHere() {
 			s.editComment(it.comment)
 			return
 		}
-		s.openCommentBox(restore.Comment{Session: cl.agent})
+		s.commentOn(restore.Comment{Session: cl.agent}, chosenLines{})
 		return
 	}
 	dv := s.shownDiff()
@@ -79,29 +80,43 @@ func (s *State) commentHere() {
 	c := restore.Comment{Session: dv.review, Path: dv.path, Old: about.old}
 	line, n := about.span()
 	anchorComment(&c, dv.side(about.old), line, n)
+	s.commentOn(c, about)
+}
+
+// commentOn begins the comment c on the lines about, or goes on with the
+// draft there.
+func (s *State) commentOn(c restore.Comment, about chosenLines) {
+	if id := s.draftOn(c.Session, c.Path, about); id != "" {
+		s.editComment(id)
+		return
+	}
+	c.ID = newCommentID()
 	s.openCommentBox(c)
 }
 
 // editComment opens a comment to read, change, delete or resolve it.
 func (s *State) editComment(id string) {
 	if c := s.comment(id); c != nil {
-		if dv := s.shownDiff(); dv != nil && dv.review == c.Session && dv.path == c.Path {
-			dv.clearPicks()
-			dv.chosen, dv.remark = nil, id
-		}
+		s.pickComment(c)
 		s.openCommentBox(*c)
+	}
+}
+
+// pickComment makes c the one the diff that shows it is at.
+func (s *State) pickComment(c *restore.Comment) {
+	if dv := s.shownDiff(); dv != nil && dv.review == c.Session && dv.path == c.Path {
+		dv.clearPicks()
+		dv.chosen, dv.remark = nil, c.ID
 	}
 }
 
 func (s *State) openCommentBox(c restore.Comment) {
 	s.closeOverlay()
 	s.commentBox = commentBox{open: true, c: c, focus: idCommentText}
+	s.holdNoted(c.Session)
 	b := &s.commentBox
 	b.text.SetSoftWrap(true)
-	text := c.Body
-	if d := s.commentDraft; d.Body != "" && d.ID == c.ID && d.Session == c.Session && d.Path == c.Path && d.Old == c.Old && (c.ID != "" || d.At == c.At) {
-		text = d.Body
-	}
+	text := cmp.Or(c.Draft, c.Body)
 	b.text.SetValue(text)
 	b.text.MoveTo(len(text))
 	if dv := s.shownDiff(); dv != nil && c.Path != "" { // room for it under the lines
@@ -114,15 +129,17 @@ func (s *State) openCommentBox(c restore.Comment) {
 	}
 }
 
-// closeCommentBox closes it; what was typed and not kept is remembered.
+// closeCommentBox closes it, what was typed and not kept becoming a draft.
 func (s *State) closeCommentBox() {
 	b := &s.commentBox
-	if text := b.text.Value(); strings.TrimSpace(text) != "" && text != b.c.Body {
-		s.commentDraft = b.c
-		s.commentDraft.Body = text
-		s.notice = "Comment not kept: " + s.chord(mComment) + " there brings it back"
-	}
+	c, text := b.c, b.text.Value()
 	s.dropCommentBox()
+	s.agents.comments = draftIn(s.agents.comments, c, text)
+	s.commentsChanged(c.Session)
+	if now := s.comment(c.ID); now != nil && now.Draft != "" {
+		s.pickComment(now)
+		s.notice = "Draft kept, not sent"
+	}
 }
 
 func (s *State) dropCommentBox() {
@@ -135,39 +152,35 @@ func (s *State) dropCommentBox() {
 func (s *State) keepComment() {
 	b := &s.commentBox
 	text := strings.TrimSpace(agent.PlainCode(b.text.Value()))
+	now := s.comment(b.c.ID)
 	if text == "" {
-		if b.c.ID == "" {
-			s.dropCommentBox()
+		if now == nil || now.Body == "" {
+			s.closeCommentBox()
 		}
 		return
 	}
 	c := b.c
 	s.dropCommentBox()
-	s.commentDraft = restore.Comment{}
-	if c.ID == "" {
-		c.ID, c.Body = newCommentID(), text
+	if now == nil { // new, or deleted in the meantime
+		c.Body, c.Draft, c.Sent, c.SentGone = text, "", false, false
 		s.agents.comments = append(s.agents.comments, c)
-		if dv := s.shownDiff(); dv != nil {
-			dv.clearPicks()
-			dv.chosen, dv.remark = nil, c.ID
-		}
 	} else {
-		now := s.comment(c.ID)
-		if now == nil || now.Body == text {
-			return
+		if now.Body != text {
+			now.Body, now.Sent, now.SentGone = text, false, false
+			if dv := s.shownDiff(); dv != nil && dv.reviewing() && dv.computed && dv.path == c.Path && now.Now.State == anchor.Changed {
+				anchorComment(now, dv.side(now.Old), now.Now.Line, now.Now.N)
+			}
 		}
-		now.Body, now.Sent, now.SentGone = text, false, false
-		if dv := s.shownDiff(); dv != nil && dv.reviewing() && dv.computed && dv.path == c.Path && now.Now.State == anchor.Changed {
-			anchorComment(now, dv.side(now.Old), now.Now.Line, now.Now.N)
-		}
+		now.Draft = ""
 	}
+	s.pickComment(&c)
 	s.commentsChanged(c.Session)
 }
 
 // commentStops are the controls Tab goes through.
 func (s *State) commentStops() []string {
 	stops := []string{idCommentText}
-	if s.commentBox.c.ID != "" {
+	if s.comment(s.commentBox.c.ID) != nil {
 		stops = append(stops, idCommentRemove)
 	}
 	return append(stops, idCommentKeep)
@@ -180,7 +193,6 @@ func (s *State) commentPress(id string) {
 	case idCommentRemove:
 		id := s.commentBox.c.ID
 		s.dropCommentBox()
-		s.commentDraft = restore.Comment{}
 		s.removeComment(id)
 	}
 }
@@ -274,7 +286,7 @@ func (s *State) commentView(kids []layout.Node, frameW int, g bool) []layout.Nod
 	}
 
 	header := []layout.Node{layout.Label{NodeBase: layout.NodeBase{W: layout.Grow(1)}, Text: commentPlace(c, baseName(c.Path)), Style: subtle, Truncate: true}}
-	if state := commentState(c); state != "" {
+	if state := commentState(c); state != "" && c.Draft == "" && c.Body != "" { // of a draft it has the words
 		header = append(header, layout.Label{Text: state, Style: subtle})
 	}
 	var body []layout.Node
@@ -296,8 +308,10 @@ func (s *State) commentView(kids []layout.Node, frameW int, g bool) []layout.Nod
 	}
 	buttons := []layout.Node{}
 	keep := "Add Comment"
-	if c.ID != "" {
-		keep = "Save"
+	if s.comment(c.ID) != nil {
+		if c.Body != "" {
+			keep = "Save"
+		}
 		label := "Delete"
 		if c.Sent {
 			label = "Resolve"

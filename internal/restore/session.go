@@ -14,24 +14,24 @@ import (
 	"strings"
 	"sync"
 	"time"
-
-	"github.com/lunguini/penne/internal/agent"
-	"github.com/lunguini/penne/internal/anchor"
 )
 
 // Checkpoint tracks what this running instance last saw or saved. An idle
 // instance can quit without restoring its older copy over a newer session.
 type Checkpoint struct {
-	mu   sync.Mutex
-	base snapshot
+	mu      sync.Mutex
+	base    snapshot
+	written written // what the user wrote in reviews (written.go)
 }
 
 // Saw records w, root's state as the app holds it once it applied what
 // Load read, as what this instance last saw: what the app cannot hold
 // as saved (a pane it has no room for, say) is not this instance's change.
+// What the user wrote it holds as it is: what is not in the file yet is new.
 func (c *Checkpoint) Saw(root string, w Workspace) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	takeWritten(&w)
 	c.base = snapshotOf(root, w)
 }
 
@@ -63,15 +63,12 @@ func mergeValue[T any](base, stored, next T) T {
 func mergeSnapshot(base, stored, next snapshot) (snapshot, error) {
 	baseWorkspace, storedWorkspace, nextWorkspace := base.workspace, stored.workspace, next.workspace
 	baseWorkspace.Bookmarks, storedWorkspace.Bookmarks, nextWorkspace.Bookmarks = nil, nil, nil
-	baseWorkspace.Comments, storedWorkspace.Comments, nextWorkspace.Comments = nil, nil, nil
 	merged := snapshot{
 		editor:    mergeValue(base.editor, stored.editor, next.editor),
 		projects:  mergeValue(base.projects, stored.projects, next.projects),
 		workspace: mergeValue(baseWorkspace, storedWorkspace, nextWorkspace),
 	}
 	merged.workspace.Bookmarks = mergeBookmarks(base.workspace.Bookmarks, stored.workspace.Bookmarks, next.workspace.Bookmarks)
-	merged.workspace.Comments = mergeComments(base.workspace.Comments, stored.workspace.Comments, next.workspace.Comments)
-	keepCommented(&merged.workspace, stored.workspace.Sessions, next.workspace.Sessions)
 	merged.drafts = maps.Clone(stored.drafts)
 	paths := maps.Clone(base.drafts)
 	if paths == nil {
@@ -98,63 +95,6 @@ func mergeSnapshot(base, stored, next snapshot) (snapshot, error) {
 		}
 	}
 	return merged, nil
-}
-
-// mergeComments merges comments one by one: one window's changes to a
-// comment leave another window's to the rest. What the user wrote and where
-// it is found are apart, as a window that only looked at the file moves the
-// place: neither that nor a deletion undoes what the other window wrote.
-func mergeComments(base, stored, next []Comment) []Comment {
-	find := func(in []Comment, id string) *Comment {
-		if i := slices.IndexFunc(in, func(c Comment) bool { return c.ID == id }); i >= 0 {
-			return &in[i]
-		}
-		return nil
-	}
-	words := func(c *Comment) Comment {
-		out := *c
-		out.At, out.Now = anchor.Place{}, anchor.Span{}
-		return out
-	}
-	rewritten := func(c, was *Comment) bool { return was == nil || !sameState(words(c), words(was)) }
-	var out []Comment
-	for _, c := range next {
-		was, disk := find(base, c.ID), find(stored, c.ID)
-		switch {
-		case rewritten(&c, was):
-			out = append(out, c)
-		case disk == nil: // deleted by another window
-		case rewritten(disk, was):
-			out = append(out, *disk)
-		default:
-			out = append(out, c)
-		}
-	}
-	for _, c := range stored {
-		if find(next, c.ID) == nil && rewritten(&c, find(base, c.ID)) {
-			out = append(out, c)
-		}
-	}
-	return out
-}
-
-// keepCommented puts back into w the sessions its comments are on, which
-// another window may know and this one not (from: their lists), and drops
-// the comments on a session nobody has any more.
-func keepCommented(w *Workspace, from ...[]agent.Session) {
-	w.Comments = slices.DeleteFunc(w.Comments, func(c Comment) bool {
-		is := func(s agent.Session) bool { return s.ID == c.Session }
-		if slices.ContainsFunc(w.Sessions, is) {
-			return false
-		}
-		for _, sessions := range from {
-			if i := slices.IndexFunc(sessions, is); i >= 0 {
-				w.Sessions = append(slices.Clone(w.Sessions), sessions[i])
-				return false
-			}
-		}
-		return true
-	})
 }
 
 func mergeBookmarks(base, stored, next []Bookmark) []Bookmark {
@@ -388,29 +328,35 @@ func hasEditor(e editorState) bool {
 	return false
 }
 
-// SetAside quarantines the damaged file (the workspaces file, or the
-// session file it migrates) only if it is still damaged.
+// SetAside quarantines the damaged files (the workspaces file, or the
+// session file it migrates; the comments file), only those still damaged.
 func SetAside(dir string) (string, error) {
-	var aside string
+	var aside []string
 	err := withLock(dir, func() error {
 		_, err := readStore(dir)
-		var damaged *damagedFile
-		if !errors.As(err, &damaged) {
-			return err
+		_, werr := readWritten(dir)
+		for _, err := range []error{err, werr} {
+			var damaged *damagedFile
+			if !errors.As(err, &damaged) {
+				if err != nil {
+					return err
+				}
+				continue
+			}
+			f, err := os.CreateTemp(dir, filepath.Base(damaged.path)+".damaged-*")
+			if err != nil {
+				return err
+			}
+			if err = f.Close(); err == nil {
+				err = os.Rename(damaged.path, f.Name())
+			}
+			if err != nil {
+				_ = os.Remove(f.Name())
+				return err
+			}
+			aside = append(aside, f.Name())
 		}
-		f, err := os.CreateTemp(dir, filepath.Base(damaged.path)+".damaged-*")
-		if err != nil {
-			return err
-		}
-		if err = f.Close(); err == nil {
-			err = os.Rename(damaged.path, f.Name())
-		}
-		if err != nil {
-			_ = os.Remove(f.Name())
-			return err
-		}
-		aside = f.Name()
 		return nil
 	})
-	return aside, err
+	return strings.Join(aside, " and "), err
 }

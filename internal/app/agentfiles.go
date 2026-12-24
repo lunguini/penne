@@ -237,12 +237,13 @@ func (s *State) narrowNote() layout.Node {
 	}}
 }
 
-// quoteTitle is how a session is named in a sentence.
+// quoteTitle is how a session is named in a sentence: as its row names it,
+// on one line and not too long for one, else by its agent.
 func quoteTitle(sess *agent.Session) string {
-	if t := sess.Title(); t != "" {
-		return "“" + t + "”"
+	if sess.Title() == "" && sess.Cwd == "" {
+		return agent.AdapterOf(sess.Agent).Name
 	}
-	return agent.AdapterOf(sess.Agent).Name
+	return "“" + noBreaks.Replace(agent.PlainText(sessionTitle(sess), 60)) + "”"
 }
 
 // placeName names a working tree an agent works in as Files does: its

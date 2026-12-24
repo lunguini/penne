@@ -176,8 +176,8 @@ func TestReviewCommentOnLines(t *testing.T) {
 	d.Send(flatte.MenuEvent{ID: mComment})
 	typeText(d, "it was fine")
 	d.Send(key(flatte.KeyEscape))
-	if len(s.agents.comments) != 1 {
-		t.Fatal("Esc kept a comment")
+	if got := s.agents.comments; len(got) != 2 || got[1].Body != "" || got[1].Draft != "it was fine" {
+		t.Fatalf("Esc left %+v", got)
 	}
 	d.Send(click(x-4, y))
 	d.Send(flatte.MenuEvent{ID: mComment})
@@ -480,7 +480,7 @@ func TestSaidTellsCommentsApart(t *testing.T) {
 	}
 }
 
-// Comments come back after a restart, and go with their session.
+// Comments come back after a restart, and outlive their review.
 func TestReviewCommentsSurviveARestart(t *testing.T) {
 	t.Parallel()
 	dir := withState(t)
@@ -500,9 +500,9 @@ func TestReviewCommentsSurviveARestart(t *testing.T) {
 	if len(want) != 1 || len(s.agents.comments) != 1 || s.agents.comments[0].Body != "keep me" || s.agents.comments[0].At != want[0].At {
 		t.Fatalf("came back as %+v, was %+v", s.agents.comments, want)
 	}
-	s.forgetReviewOf("a")
-	if len(s.agents.comments) != 0 {
-		t.Fatal("comments outlive their session")
+	s.forgetReviewOf("a") // its marks go, not what the user wrote
+	if len(s.agents.comments) != 1 {
+		t.Fatal("the comment went with the review")
 	}
 }
 
@@ -559,6 +559,10 @@ func commentedReview(t *testing.T) *State {
 	s.agents.comments[0].Sent = true
 	s.commentsChanged("a")
 	d.Frame()
+	s.editComment(s.agents.comments[0].ID)
+	typeText(d, " Or say why.")
+	d.Send(key(flatte.KeyEscape))
+	d.Frame()
 	clickText(t, d, "g(1, 2)", 0, 0, flatte.MouseLeft, 1)
 	d.Send(flatte.MenuEvent{ID: mComment})
 	typeText(d, "Name these two")
@@ -582,6 +586,16 @@ func commentedPage(t *testing.T) *State {
 	d.Send(flatte.MenuEvent{ID: mComment})
 	typeText(d, "Good direction, smaller steps please")
 	d.Send(flatte.MenuEvent{ID: mComment})
+	d.Send(flatte.MenuEvent{ID: mSendComments})
+	waitFor(t, d, "the message", func(s *State) bool { return s.send.open })
+	typeText(d, "Thanks! ")
+	d.Send(key(flatte.KeyEscape))
+	d.Send(flatte.MenuEvent{ID: mComment})
+	typeText(d, "Add a test")
+	d.Send(flatte.MenuEvent{ID: mComment})
+	s.commentOn(restore.Comment{Session: "a"}, chosenLines{})
+	typeText(d, "Is the name right?")
+	d.Send(key(flatte.KeyEscape))
 	d.Send(flatte.MenuEvent{ID: mSendComments})
 	waitFor(t, d, "the message", func(s *State) bool { return s.send.open })
 	return s

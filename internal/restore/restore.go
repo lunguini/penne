@@ -2,7 +2,8 @@
 // Each workspace — a folder's own, a named set of folders, or one saved
 // as a .penne-workspace file — keeps its own tabs, unsaved edits, added
 // folders, terminals and where they sit, sizes, history and languages, by
-// its ID in one workspaces file (store.go). Two running Penne share it
+// its ID in one workspaces file (store.go), and what the user wrote in
+// reviews in another (written.go). Two running Penne share it
 // through a lock and a merge (Checkpoint). The session file and per-root
 // files of older versions are read once to migrate.
 package restore
@@ -90,8 +91,10 @@ type Workspace struct {
 	// Reviewed is the changes accepted in each session's review of a file
 	// (the session's ID, NUL, the file's path), by key, sorted.
 	Reviewed map[string][]string `json:"reviewed,omitempty"`
-	Comments []Comment           `json:"comments,omitempty"` // on sessions' changes, as written
-	Log      *Log                `json:"log,omitempty"`      // the Git Log's branches (nil: as they start)
+	// Comments are the user's on sessions' changes, kept apart (written.go).
+	Comments []Comment `json:"comments,omitempty"`
+	Messages []Message `json:"messages,omitempty"` // and the messages of them the user reworded and did not send
+	Log      *Log      `json:"log,omitempty"`      // the Git Log's branches (nil: as they start)
 }
 
 // Comment is the user's comment on an agent session's changes: on lines of
@@ -99,8 +102,9 @@ type Workspace struct {
 type Comment struct {
 	ID      string `json:"id"`
 	Session string `json:"session"`
-	Path    string `json:"path,omitempty"` // as the review's diff has it (Reviewed)
-	Body    string `json:"body"`
+	Path    string `json:"path,omitempty"`  // as the review's diff has it (Reviewed)
+	Body    string `json:"body"`            // "": it was only begun (Draft)
+	Draft   string `json:"draft,omitempty"` // what was typed and not kept, in place of Body
 	// Old: the lines are the file's before the session, else as it is now.
 	Old  bool         `json:"old,omitempty"`
 	Code []string     `json:"code,omitempty"` // the lines, the first of many
@@ -109,6 +113,15 @@ type Comment struct {
 	Sent bool         `json:"sent,omitempty"` // it was given to an agent
 	// SentGone: the lines were gone already when it was.
 	SentGone bool `json:"sentGone,omitempty"`
+}
+
+// Message is a message of a session's comments that the user changed and has
+// not sent.
+type Message struct {
+	ID      string `json:"id"`
+	Session string `json:"session"`      // the comments' session
+	To      string `json:"to,omitempty"` // the one it was written for
+	Text    string `json:"text"`
 }
 
 // Log is the Git Log's branches as the user left them.

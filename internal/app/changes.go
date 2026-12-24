@@ -360,7 +360,7 @@ func (s *State) changesClick(target string, fx flatte.Effects[State]) bool {
 	}
 	if target == idChangesSend {
 		s.focus.Select(int(PaneEditor))
-		if _, unsent := s.commentCount(cl.agent); unsent > 0 {
+		if s.hasToSend(cl.agent) {
 			s.openSend(fx)
 		} else if len(cl.noted) > 0 {
 			cl.brief.at = ""

@@ -151,8 +151,8 @@ func Menus(s *State) []flatte.Menu {
 	nextUnreviewed, acceptNext := item(mNextUnreviewed), item(mAcceptNext)
 	nextUnreviewed.Disabled, acceptNext.Disabled = !s.canWalkReview(), !s.canWalkReview()
 	comment, nextComment, prevComment, sendComments := item(mComment), item(mNextComment), item(mPrevComment), item(mSendComments)
-	all, unsent := s.commentCount(s.reviewSession())
-	comment.Disabled, nextComment.Disabled, prevComment.Disabled, sendComments.Disabled = !s.canWalkReview(), all == 0, all == 0, unsent == 0
+	all, _ := s.commentCount(s.reviewSession())
+	comment.Disabled, nextComment.Disabled, prevComment.Disabled, sendComments.Disabled = !s.canWalkReview(), all == 0, all == 0, !s.hasToSend(s.reviewSession())
 	semanticDiff := item(mSemanticDiff)
 	semanticDiff.Label = "Text Diff"
 	if s.diffText {

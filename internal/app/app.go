@@ -245,7 +245,6 @@ type State struct {
 	railDrag       railDrag                // a side bar button held
 	wide           bool                    // the frame is wide enough for the sessions pane
 	commentBox     commentBox              // the comment being written (commentbox.go)
-	commentDraft   restore.Comment         // one closed without keeping it
 	send           sendSheet               // a review's comments on their way to an agent (commentsend.go)
 	waiting        waitingPanel            // who waits for the user (waiting.go)
 	frameW, frameH int                     // the frame, in cells (columns and lines)

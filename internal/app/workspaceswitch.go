@@ -300,15 +300,17 @@ func (s *State) switcherAction(act, id string, fx flatte.Effects[State]) {
 		if id == s.workspaceID() || s.restore.dir == "" {
 			return
 		}
-		if err := restore.Remove(s.restore.dir, id); err != nil {
-			s.notice = "Could not remove the workspace: " + err.Error()
-			return
-		}
-		s.notice = "Removed " + info.Title() + " from the list"
-		if info.File != "" {
-			s.notice += " (" + filepath.Base(info.File) + " stays)"
-		}
-		s.refreshSwitcher(fx)
+		s.confirmUnsent("Remove "+info.Title()+" from the list?", "Remove", restore.Unsent(s.restore.dir, id), func(s *State) {
+			if err := restore.Remove(s.restore.dir, id); err != nil {
+				s.notice = "Could not remove the workspace: " + err.Error()
+				return
+			}
+			s.notice = "Removed " + info.Title() + " from the list"
+			if info.File != "" {
+				s.notice += " (" + filepath.Base(info.File) + " stays)"
+			}
+			s.refreshSwitcher(fx)
+		}, fx)
 	}
 }
 

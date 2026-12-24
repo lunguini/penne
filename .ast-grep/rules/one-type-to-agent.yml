@@ -1,0 +1,13 @@
+id: one-type-to-agent
+language: go
+severity: error
+message: What Penne types into a terminal for the user goes through typeToAgent (internal/app/sendagent.go), which refuses while it would answer or run something.
+note: The user's own pastes are paste.go's.
+rule:
+  pattern: $T.screen.Paste($$$)
+files:
+  - internal/app/*.go
+ignores:
+  - internal/app/sendagent.go
+  - internal/app/paste.go
+  - internal/app/*_test.go

@@ -84,6 +84,7 @@ type Session struct {
 	Reported bool   `json:"-"`                // its hooks report, this run
 	Listed   bool   `json:"-"`                // Claude Code lists it as live
 	Silent   bool   `json:"-"`                // it works, yet its hooks do not report
+	Noted    bool   `json:"-"`                // the user's comments are on it, which keeps it on the list
 
 	worked bool      // since it was first listed
 	busy   time.Time // when it was first seen working
@@ -189,7 +190,7 @@ func (s *Session) End(t time.Time) {
 const maxKept = 20
 
 // Keep is the sessions to remember for the workspace root, newest first:
-// live ones, and the latest ended ones.
+// live ones, the latest ended ones, and all with comments.
 func (ss Sessions) Keep(root string) []Session {
 	var out []Session
 	ended := 0
@@ -200,7 +201,7 @@ func (ss Sessions) Keep(root string) []Session {
 			continue
 		}
 		if s.State == Done {
-			if ended++; ended > maxKept {
+			if ended++; ended > maxKept && !s.Noted {
 				continue
 			}
 		}
@@ -567,9 +568,10 @@ func (ss Sessions) Apply(e Event) bool {
 }
 
 // Empty reports a session with nothing to show yet: no prompt, no changed
-// file, no permission asked, and no earlier conversation it resumed.
+// file, no permission asked, no comment on it, and no earlier conversation
+// it resumed.
 func (s *Session) Empty() bool {
-	if s.Listed && !s.Reported || s.Worked && s.Label != "" || len(s.Requests) > 0 {
+	if s.Noted || s.Listed && !s.Reported || s.Worked && s.Label != "" || len(s.Requests) > 0 {
 		return false
 	}
 	return s.Goal == "" && s.Name == "" && s.Error == "" && len(s.Files) == 0 && !s.Resumed
