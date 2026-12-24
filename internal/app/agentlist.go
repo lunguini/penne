@@ -618,6 +618,10 @@ func (s *State) agentPlaces(sess *agent.Session) []layout.Node {
 		case p.Files > 1:
 			label = strconv.Itoa(p.Files) + " files"
 		}
+		if _, gone := s.removed[p.Top]; gone {
+			out = append(out, s.removedLines(p.Top)...)
+			continue
+		}
 		var right []layout.Node
 		if tip := s.reviewTip(sess, i, p); tip != "" {
 			right = append(right, changesLink(agentChangesPrefix+sess.ID+"\x00"+p.Top, label, tip))

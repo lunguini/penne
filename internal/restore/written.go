@@ -152,7 +152,7 @@ func (o Opinion) besides(Opinion) (Opinion, bool) { return o, false }
 
 // words is c without where it is found.
 func (c Comment) words() Comment {
-	c.At, c.Now = anchor.Place{}, anchor.Span{}
+	c.At, c.Now, c.Fate = anchor.Place{}, anchor.Span{}, 0
 	return c
 }
 

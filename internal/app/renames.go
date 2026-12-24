@@ -105,12 +105,24 @@ func (s *State) carryNames(cl *changeList, was []changeRow) {
 	for _, r := range cl.rows {
 		if r.old != "" {
 			s.carryName(id, r.old, r.path)
+			cl.carryRow(r.old, r.path)
 		}
 	}
 	for _, r := range was {
 		if r.old != "" && slices.ContainsFunc(cl.rows, func(now changeRow) bool { return now.path == r.old && now.old == "" }) {
 			s.carryName(id, r.path, r.old)
+			cl.carryRow(r.path, r.old)
 		}
+	}
+}
+
+// carryRow keeps a renamed file's place in the page's order.
+func (cl *changeList) carryRow(from, to string) {
+	if at, ok := cl.rank[from]; ok {
+		cl.rank[to] = at
+	}
+	if cl.lead[from] {
+		cl.lead[to] = true
 	}
 }
 

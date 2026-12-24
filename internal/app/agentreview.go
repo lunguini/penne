@@ -50,6 +50,9 @@ const (
 // reviewing reports a diff reviewing an agent session's changes, the
 // working copy against where its work began, or a branch's.
 func (dv *diffView) reviewing() bool {
+	if dv.treeGone {
+		return false
+	}
 	if dv.ofBranch() {
 		_, _, ok := branchRevOf(dv.rev)
 		return ok
@@ -177,7 +180,7 @@ func (s *State) reviewBarAt(v paneView, dv *diffView, g bool) layout.Node {
 	accepts := strconv.Itoa(accepted) + " of " + strconv.Itoa(len(hs)) + " accepted"
 	text, tip := "Click a change to pick it · "+accepts, ""
 	if n := len(s.newChanges(dv)); n > 0 {
-		accepts = newMark + " " + strconv.Itoa(n) + " new since you last looked · " + accepts
+		accepts = newMark + " " + strconv.Itoa(n) + " new " + s.roundSince(dv.review) + " · " + accepts
 		text = accepts
 	}
 	rejectTip, rejectAllTip := "Take the picked changes back out of the file", "Put the file back as it was before the session"
@@ -359,6 +362,11 @@ func (s *State) forgetReviewOf(session string) {
 	for key := range s.agents.looks {
 		if id, _, _ := strings.Cut(key, "\x00"); id == session || s.agents.sessions[id] == nil {
 			delete(s.agents.looks, key)
+		}
+	}
+	for id := range s.agents.rounds {
+		if id == session || s.agents.sessions[id] == nil {
+			delete(s.agents.rounds, id)
 		}
 	}
 }

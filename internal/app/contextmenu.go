@@ -81,7 +81,8 @@ func ContextMenuAt(s *State, target string, press flatte.MouseEvent) []flatte.Me
 	if _, mark := rowOf(base, idMarkPrefix); mark { // a change marker is over the code
 		base, press = idEditorBody, flatte.MouseEvent{}
 	}
-	if _, mark := rowOf(base, idNeedleMark); mark {
+	_, find := rowOf(base, idNeedleMark)
+	if _, done := rowOf(base, idRemarkDone); find || done {
 		base, press.TargetRect = idEditorBody, s.editorBody
 		if other {
 			press.TargetRect = v.body
@@ -545,6 +546,9 @@ func (s *State) agentMenu(id string) []flatte.MenuItem {
 		items = append(items, s.placeMenu("", sess.Cwd)...)
 	}
 	for _, p := range sess.Places {
+		if _, gone := s.removed[p.Top]; gone {
+			continue
+		}
 		if _, in := within(s.root, p.Top); p.Outside && !in && s.folderOf(p.Top) == nil {
 			items = append(items, action(actAddFolder, p.Top, "Add "+filepath.Base(p.Top)+" to Workspace"))
 		}
@@ -561,6 +565,12 @@ func (s *State) reviewItems(sess *agent.Session) []flatte.MenuItem {
 	for _, p := range sess.Places {
 		if sess.Detailed() && p.Files == 0 && !p.Outside {
 			continue // nothing of its own there
+		}
+		if _, gone := s.removed[p.Top]; gone {
+			if branch, ok := s.removedBranch(p.Top); ok {
+				items = append(items, action(actBranchReview, refsLocal+branch, "Review Branch "+branch))
+			}
+			continue
 		}
 		label := "Review Changes"
 		if !sess.Detailed() {
@@ -584,7 +594,7 @@ func (s *State) act(id string, fx flatte.Effects[State]) bool {
 	s.notice = ""
 	switch act {
 	case actBranchCheckout, actBranchNew, actBranchMerge, actBranchRebase, actBranchCompare, actBranchReview, actBranchRename, actBranchDelete,
-		actBranchPull, actBranchPush, actBranchOwn, actWorktreeOpen:
+		actBranchPull, actBranchPush, actBranchUpdate, actBranchOwn, actWorktreeOpen:
 		s.branchContextAction(act, arg, fx)
 	case actLogCopy, actLogCheckout, actLogBranch, actLogTag, actLogCherryPick, actLogRevert, actLogReset, actLogCompare, actLogFileDiff, actLogFileLocal, actLogHistory:
 		s.logAction(act, arg, fx)

@@ -183,7 +183,7 @@ func TestDesignReviewSnapshots(t *testing.T) {
 		t.Fatal(err)
 	}
 	surfaces := designSurfaces()
-	surfaceThemes := map[string][]string{"review-finds": {"light"}, "review-find-diff": {"dark"}, "pull-review": {"light"}, "pull-diff": {"dark"}, "surround-popover": {"dark"}, "rename-preview": {"light"}, "settings-extensions": {"dark"}, "main-imported-theme": {"light"}, "crumbs-sticky": {"dark"}, "crumbs-menu": {"light"}, "settings-theme-cyberpunk": {"dark"}}
+	surfaceThemes := map[string][]string{"review-round": {"light"}, "review-round-diff": {"dark"}, "review-finds": {"light"}, "review-find-diff": {"dark"}, "pull-review": {"light"}, "pull-diff": {"dark"}, "surround-popover": {"dark"}, "rename-preview": {"light"}, "settings-extensions": {"dark"}, "main-imported-theme": {"light"}, "crumbs-sticky": {"dark"}, "crumbs-menu": {"light"}, "commit-failed": {"dark"}, "worktree-removed": {"light"}, "settings-theme-cyberpunk": {"dark"}}
 	if selected := os.Getenv("PENNE_DESIGN_SURFACES"); selected != "" {
 		names := strings.Split(selected, ",")
 		surfaces = slices.DeleteFunc(surfaces, func(surface designSurface) bool {
@@ -343,6 +343,8 @@ func designSurfaces() []designSurface {
 			return s
 		}},
 		{"review-comments", commentedReview},
+		{"review-round", secondRoundPage},
+		{"review-round-diff", secondRoundDiff},
 		{"review-send", commentedPage},
 		{"local-history", localHistorySnapshot},
 		{"main-chord-wait", func(t *testing.T) *State {
@@ -990,6 +992,8 @@ func designSurfaces() []designSurface {
 			return d.State()
 		}},
 		{"commit", commitSnapshot},
+		{"commit-failed", commitFailedSnapshot},
+		{"worktree-removed", removedWorktreeSnapshot},
 		{"agent-review", agentReviewSnapshot},
 		{"review-page", reviewPageSnapshot},
 		{"review-finds", reviewNeedlesSnapshot},

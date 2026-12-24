@@ -370,7 +370,7 @@ func (s *State) sendComments(fx flatte.Effects[State]) {
 		s.showSession(sess, fx) // attached now: what it takes is known in a moment
 		return
 	}
-	review, items := b.review, b.items
+	review, to, items := b.review, b.to, b.items
 	s.closeSend()
 	if !s.typeToAgent(sess, func(string, bool) string { return text }, fx) {
 		return
@@ -386,10 +386,17 @@ func (s *State) sendComments(fx flatte.Effects[State]) {
 		if it.c.Now.State == anchor.Changed && it.file != nil { // from now on it is about the lines there are
 			anchorComment(c, it.file, it.c.Now.Line, it.c.Now.N)
 		}
+		if !c.Old && it.file != nil && it.c.Now.State != anchor.Gone { // as the message says it
+			c.Then = it.file.Trace(it.c.Now.Line, it.c.Now.N)
+		}
+		if answered(c) && !c.SentGone && len(c.Then.Lines) > 0 {
+			c.Fate = anchor.Same
+		}
 	}
 	id := s.send.id
 	s.agents.messages = slices.DeleteFunc(s.agents.messages, func(m restore.Message) bool { return m.ID == id })
 	s.send = sendSheet{}
+	s.startRound(review, restore.Round{At: s.deps.now(), Sent: n > 0, Typed: to == review}, fx)
 	s.commentsChanged(review)
 	s.notice = strconv.Itoa(n) + " " + pluralWord(n, "comment", "comments") + " in the prompt of " + quoteTitle(sess) + ": press Enter there"
 	if left := len(items) - n; left > 0 {

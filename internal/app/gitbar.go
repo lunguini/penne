@@ -24,7 +24,9 @@ func (s *State) gitItems() []flatte.MenuItem {
 	branches := item(mBranches)
 	resolve := item(mResolve)
 	resolve.Disabled = none || s.branches.info.Operation == "" && !slices.ContainsFunc(s.commit.work.Entries, func(e vcs.Entry) bool { return e.Area == vcs.Conflicted })
-	items := []flatte.MenuItem{commit, item(mStash), resolve, {Separator: true}, item(mPush), item(mPull), item(mFetch), {Separator: true}}
+	output := item(mCommitOutput)
+	output.Disabled = s.commit.failed == nil
+	items := []flatte.MenuItem{commit, item(mStash), resolve, output, {Separator: true}, item(mPush), item(mPull), item(mFetch), {Separator: true}}
 	items = append(items, s.gitFileItems()...)
 	log := item(mGitLog)
 	log.Checked = s.gitLog.open
@@ -39,15 +41,13 @@ func (s *State) gitNews() [][]layout.Run {
 	case b.busy != nil:
 		return [][]layout.Run{{{Text: *b.busy, Style: subtle}}}
 	case b.err != "" && !b.open:
-		return [][]layout.Run{{{Text: "Git: " + firstLine(b.err), Style: layout.TextStyle{Color: layout.ColorDanger}}}}
+		said := vcs.Why(b.err)
+		if !strings.HasPrefix(said, vcs.RejectedPrefix) {
+			said = "Git: " + said
+		}
+		return [][]layout.Run{{{Text: said, Style: layout.TextStyle{Color: layout.ColorDanger}}}}
 	}
 	return nil
-}
-
-// firstLine is text up to its first line break.
-func firstLine(text string) string {
-	line, _, _ := strings.Cut(strings.TrimSpace(text), "\n")
-	return line
 }
 
 // statusBranch is the status bar's branch, with how far it is ahead of
@@ -58,10 +58,11 @@ func (s *State) statusBranch() layout.Node {
 	if info.Top == "" {
 		return nil
 	}
-	label := info.Branch + aheadBehind(info)
+	counts := aheadBehind(info)
+	label := info.Branch + counts
 	kids := []layout.Node{
 		layout.Icon{NodeBase: layout.NodeBase{W: layout.Points(14)}, Name: layout.IconBranch, Text: "⎇", Style: subtle},
-		layout.Label{Text: label, Style: subtle, Truncate: true},
+		layout.Label{Text: label, Style: subtle, Truncate: true, KeepEnd: len(counts)},
 	}
 	if s.branches.err != "" && !s.branches.open && s.branches.busy == nil {
 		kids = append(kids, kit.Action{ID: idStatusGitClose, Icon: layout.IconClose, Glyph: "×", Tooltip: "Dismiss: " + s.branches.err}.Layout())

@@ -38,6 +38,10 @@ type Branch struct {
 	// upstream it is set to no longer exists.
 	Tracked       string
 	Counted, Gone bool
+	// Unpushed is a local branch no remote has had: it has no upstream and
+	// no remote a branch of its name. Counted, Ahead is how many of its
+	// commits are on no remote at all.
+	Unpushed bool
 	// Worktree is the other working tree that has it checked out ("" none).
 	Worktree string
 }
@@ -78,11 +82,10 @@ type ConflictError struct {
 
 func (e *ConflictError) Error() string {
 	name := strings.ToUpper(e.Operation[:1]) + e.Operation[1:]
-	message := fmt.Sprintf("%s stopped: %d conflicts", name, e.Count)
-	if e.Err != nil && strings.TrimSpace(e.Err.Error()) != "" {
-		message += ": " + strings.TrimSpace(e.Err.Error())
+	if e.Count == 1 {
+		return name + " stopped: 1 conflict"
 	}
-	return message
+	return fmt.Sprintf("%s stopped: %d conflicts", name, e.Count)
 }
 
 func (e *ConflictError) Unwrap() error { return e.Err }
@@ -347,7 +350,12 @@ func Merge(ctx context.Context, dir, name string) error {
 	if err != nil {
 		return err
 	}
-	_, err = branchGitWrite(ctx, top, "merge", "--no-edit", "--", ref)
+	args := []string{"merge", "--no-edit"}
+	given := plainName(ctx, top, ref)
+	if branch, ok := strings.CutPrefix(ref, "refs/heads/"); ok && given == ref {
+		args = append(args, "-m", "Merge branch '"+branch+"'")
+	}
+	_, err = branchGitWrite(ctx, top, append(args, "--", given)...)
 	return operationError(ctx, top, "merge", err)
 }
 
@@ -361,8 +369,26 @@ func Rebase(ctx context.Context, dir, name string) error {
 	if err != nil {
 		return err
 	}
-	_, err = branchGitWrite(ctx, top, "rebase", "--", ref)
+	_, err = branchGitWrite(ctx, top, "rebase", "--", plainName(ctx, top, ref))
 	return operationError(ctx, top, "rebase", err)
+}
+
+// plainName is what to call ref when git is given it: its branch's name,
+// which git then writes in messages and conflict markers, unless that name
+// means something else here (a tag of it), when it is ref.
+func plainName(ctx context.Context, top, ref string) string {
+	name, ok := strings.CutPrefix(ref, "refs/heads/")
+	if !ok {
+		name, ok = strings.CutPrefix(ref, "refs/remotes/")
+	}
+	if !ok || strings.HasPrefix(name, "-") {
+		return ref
+	}
+	full, err := branchGit(ctx, top, "rev-parse", "--symbolic-full-name", name)
+	if err != nil || strings.TrimSpace(string(full)) != ref {
+		return ref
+	}
+	return name
 }
 
 // Abort stops an operation under way: a merge, rebase, cherry-pick or
@@ -383,39 +409,129 @@ func Abort(ctx context.Context, dir, operation string) error {
 	return err
 }
 
+// Fetched is what a fetch brought to the remotes' branches here.
+type Fetched struct {
+	// Branch is the one to speak of: the current branch's upstream when it
+	// moved, else the only one that did ("": neither).
+	Branch  string
+	New     bool // it was not here before
+	Commits int  // the commits it has that it had not
+	Others  int  // the further ones that moved or are new
+}
+
 // Fetch fetches all configured remotes without pruning their refs.
-func Fetch(ctx context.Context, dir string) error {
+func Fetch(ctx context.Context, dir string) (Fetched, error) {
+	var got Fetched
 	top, err := branchTop(ctx, dir)
 	if err != nil {
-		return err
+		return got, err
 	}
-	_, err = branchGitNetwork(ctx, top, "fetch", "--all")
-	return err
+	before, err := remoteTips(ctx, top)
+	if err != nil {
+		return got, err
+	}
+	if _, err = branchGitNetwork(ctx, top, "fetch", "--all"); err != nil {
+		return got, err
+	}
+	after, err := remoteTips(ctx, top)
+	if err != nil {
+		return got, err
+	}
+	var moved []string
+	for name, tip := range after {
+		if before[name] != tip {
+			moved = append(moved, name)
+		}
+	}
+	upstream, _ := branchGit(ctx, top, "rev-parse", "--symbolic-full-name", "@{upstream}") // none: no upstream
+	name := strings.TrimPrefix(strings.TrimSpace(string(upstream)), "refs/remotes/")
+	switch {
+	case slices.Contains(moved, name):
+		got.Branch = name
+	case len(moved) == 1:
+		got.Branch = moved[0]
+	default:
+		got.Others = len(moved)
+		return got, nil
+	}
+	got.Others = len(moved) - 1
+	if old := before[got.Branch]; old != "" {
+		got.Commits = countCommits(ctx, top, old+".."+after[got.Branch])
+	} else {
+		got.New = true
+	}
+	return got, nil
+}
+
+// remoteTips are the commits of the remotes' branches here, by short name.
+func remoteTips(ctx context.Context, top string) (map[string]string, error) {
+	out, err := branchGit(ctx, top, "for-each-ref", "--format=%(refname)%00%(objectname)%00%(symref)", "refs/remotes")
+	if err != nil {
+		return nil, err
+	}
+	tips := map[string]string{}
+	for line := range strings.Lines(string(out)) {
+		parts := strings.Split(strings.TrimSuffix(line, "\n"), "\x00")
+		if len(parts) == 3 && parts[2] == "" {
+			tips[strings.TrimPrefix(parts[0], "refs/remotes/")] = parts[1]
+		}
+	}
+	return tips, nil
+}
+
+// countCommits is how many commits rev-list names with args (0 also when it
+// cannot tell: the count only words what was done).
+func countCommits(ctx context.Context, top string, args ...string) int {
+	out, err := branchGit(ctx, top, append([]string{"rev-list", "--count"}, args...)...)
+	if err != nil {
+		return 0
+	}
+	n, _ := strconv.Atoi(strings.TrimSpace(string(out)))
+	return n
+}
+
+// Pulled is what a pull brought to the current branch.
+type Pulled struct {
+	From    string // its upstream, by short name
+	Commits int    // the upstream's commits the branch did not have (0: up to date)
 }
 
 // Pull brings the current branch up to its upstream as the repository's
-// git config says (pull.rebase, pull.ff); with neither set it merges, as
-// git did before it asked. Conflicts stop it as a ConflictError.
-func Pull(ctx context.Context, dir string) error {
+// git config says (pull.rebase, pull.ff, the branch's own rebase); with none
+// set it merges, as git did before it asked. Conflicts stop it as a
+// ConflictError.
+func Pull(ctx context.Context, dir string) (Pulled, error) {
+	var got Pulled
 	top, err := branchTop(ctx, dir)
 	if err != nil {
-		return err
+		return got, err
 	}
 	args := []string{"pull", "--no-edit"}
-	rebase, _ := branchGit(ctx, top, "config", "--get", "pull.rebase")
-	ff, _ := branchGit(ctx, top, "config", "--get", "pull.ff")
-	if len(bytes.TrimSpace(rebase)) == 0 && len(bytes.TrimSpace(ff)) == 0 {
+	config := func(key string) bool {
+		out, _ := branchGit(ctx, top, "config", "--get", key) // unset: it fails
+		return len(bytes.TrimSpace(out)) > 0
+	}
+	branch, _ := currentBranch(ctx, top) // detached: no branch's setting
+	if !config("pull.rebase") && !config("pull.ff") && !config("branch."+branch+".rebase") {
 		args = append(args, "--no-rebase")
 	}
+	before, _ := branchGit(ctx, top, "rev-parse", "--verify", "--quiet", "HEAD") // none: no commit yet
 	_, err = branchGitNetwork(ctx, top, args...)
 	if err == nil {
-		return nil
+		from, _ := branchGit(ctx, top, "rev-parse", "--abbrev-ref", "@{upstream}")
+		got.From = strings.TrimSpace(string(from))
+		if old := strings.TrimSpace(string(before)); old != "" {
+			got.Commits = countCommits(ctx, top, old+"..@{upstream}")
+		} else {
+			got.Commits = countCommits(ctx, top, "HEAD")
+		}
+		return got, nil
 	}
 	gitDir, _ := branchGit(ctx, top, "rev-parse", "--absolute-git-dir")
 	if branchOperationAt(strings.TrimSpace(string(gitDir))) == "rebasing" {
-		return operationError(ctx, top, "rebase", err)
+		return got, operationError(ctx, top, "rebase", err)
 	}
-	return operationError(ctx, top, "merge", err)
+	return got, operationError(ctx, top, "merge", err)
 }
 
 // ErrNoRemote is a repository with no remote to push to.
@@ -459,28 +575,149 @@ func PushTarget(ctx context.Context, dir, branch string) (remote, target string,
 	return remote, branch, true, nil
 }
 
-// Push pushes branch to remote, optionally setting its upstream.
-func Push(ctx context.Context, dir, remote, branch, target string, setUpstream bool) error {
+// RejectedError is a push refused because the remote's branch has commits
+// the one pushed does not.
+type RejectedError struct{ Upstream string } // the remote's branch: "origin/main"
+
+// RejectedPrefix starts what a RejectedError says.
+const RejectedPrefix = "Push rejected"
+
+func (e *RejectedError) Error() string {
+	return RejectedPrefix + ": " + e.Upstream + " has commits you do not have"
+}
+
+// Pushed is what a push sent.
+type Pushed struct {
+	New     bool // the remote had no such branch
+	Commits int  // the commits it did not have (0 and not New: up to date)
+}
+
+// Outgoing is what pushing branch to remote's target would send.
+type Outgoing struct {
+	New      bool     // the remote has no such branch
+	Total    int      // the commits it does not have
+	Subjects []string // the newest of them
+}
+
+// outgoingShown is how many commits Outgoing names.
+const outgoingShown = 8
+
+// ToPush is what a push of branch to remote's target would send, going by
+// what was last fetched.
+func ToPush(ctx context.Context, dir, branch, remote, target string) (Outgoing, error) {
+	var out Outgoing
+	top, err := branchTop(ctx, dir)
+	if err != nil {
+		return out, err
+	}
+	ref, there := "refs/heads/"+branch, "refs/remotes/"+remote+"/"+target
+	span := []string{there + ".." + ref}
+	if _, err := branchGit(ctx, top, "rev-parse", "--verify", "--quiet", there); err != nil {
+		out.New, span = true, []string{ref, "--not", "--remotes=" + remote}
+	}
+	out.Total = countCommits(ctx, top, span...)
+	log, err := branchGit(ctx, top, append([]string{"log", "--format=%s", "-n", strconv.Itoa(outgoingShown)}, span...)...)
+	if err != nil {
+		return out, err
+	}
+	for line := range strings.Lines(string(log)) {
+		out.Subjects = append(out.Subjects, strings.TrimSuffix(line, "\n"))
+	}
+	return out, nil
+}
+
+// Push pushes branch to remote, optionally setting its upstream. It never
+// forces one.
+func Push(ctx context.Context, dir, remote, branch, target string, setUpstream bool) (Pushed, error) {
+	var got Pushed
 	if err := validateBranch(ctx, dir, branch); err != nil {
-		return err
+		return got, err
 	}
 	if err := validateBranch(ctx, dir, target); err != nil {
-		return err
+		return got, err
 	}
 	if remote == "" || strings.ContainsAny(remote, "\x00\n\r") {
-		return errors.New("invalid remote")
+		return got, errors.New("invalid remote")
 	}
 	top, err := branchTop(ctx, dir)
 	if err != nil {
-		return err
+		return got, err
 	}
-	args := []string{"push"}
+	args := []string{"push", "--porcelain"}
 	if setUpstream {
 		args = append(args, "--set-upstream")
 	}
-	args = append(args, "--", remote, "refs/heads/"+branch+":refs/heads/"+target)
-	_, err = branchGitNetwork(ctx, top, args...)
-	return err
+	ref, to := "refs/heads/"+branch, "refs/heads/"+target
+	args = append(args, "--", remote, ref+":"+to)
+	// What a new branch brings is what the remote has on none of its own:
+	// asked before the push gives it this one.
+	unsent := countCommits(ctx, top, ref, "--not", "--remotes="+remote)
+	out, err := branchGitNetwork(ctx, top, args...)
+	// --porcelain's line for the ref: flag, from:to, summary.
+	for line := range strings.Lines(string(out)) {
+		parts := strings.Split(strings.TrimSuffix(line, "\n"), "\t")
+		if len(parts) != 3 || parts[1] != ref+":"+to {
+			continue
+		}
+		switch flag, summary := parts[0], parts[2]; {
+		case flag == "!" && (strings.HasPrefix(summary, "[rejected] (fetch first)") || strings.HasPrefix(summary, "[rejected] (non-fast-forward)")):
+			return got, &RejectedError{Upstream: remote + "/" + target}
+		case flag == "!":
+			return got, errors.New(HideSecrets(strings.TrimSpace(summary)))
+		case flag == "*":
+			got.New, got.Commits = true, unsent
+		case flag == " ":
+			span, _, _ := strings.Cut(summary, " ")
+			got.Commits = countCommits(ctx, top, span)
+		}
+	}
+	return got, err
+}
+
+// DivergedError is a branch that cannot be moved forward to its upstream:
+// each has commits the other does not.
+type DivergedError struct{ Branch, Upstream string }
+
+func (e *DivergedError) Error() string { return e.Branch + " and " + e.Upstream + " have diverged" }
+
+// Update moves the local branch name, which no working tree has checked
+// out, forward to what its upstream is on the remote now, and counts the
+// commits that brought. It never moves one back: git fetch refuses that.
+func Update(ctx context.Context, dir, name string) (int, error) {
+	if err := validateBranch(ctx, dir, name); err != nil {
+		return 0, err
+	}
+	top, err := branchTop(ctx, dir)
+	if err != nil {
+		return 0, err
+	}
+	config := func(key string) string {
+		out, _ := branchGit(ctx, top, "config", "--get", "branch."+name+"."+key) // unset: it fails
+		return strings.TrimSpace(string(out))
+	}
+	remote, theirs := config("remote"), config("merge")
+	if remote == "" || remote == "." || theirs == "" {
+		return 0, errors.New(name + " has no upstream on a remote")
+	}
+	ref := "refs/heads/" + name
+	was, err := branchGit(ctx, top, "rev-parse", "--verify", ref)
+	if err != nil {
+		return 0, err
+	}
+	old := strings.TrimSpace(string(was))
+	if _, err := branchGitNetwork(ctx, top, "fetch", "--", remote, theirs+":"+ref); err != nil {
+		if !strings.Contains(err.Error(), "(non-fast-forward)") {
+			return 0, err
+		}
+		// Refused: the branch has what the remote's lacks. With nothing of
+		// the remote's to bring, that is no more than not being pushed.
+		if _, behind := branchGit(ctx, top, "merge-base", "--is-ancestor", "FETCH_HEAD", ref); behind == nil {
+			return 0, nil
+		}
+		upstream := remote + "/" + strings.TrimPrefix(theirs, "refs/heads/")
+		return 0, &DivergedError{Branch: name, Upstream: upstream}
+	}
+	return countCommits(ctx, top, old+".."+ref), nil
 }
 
 // WorkingTreeDirty reports staged, unstaged, and untracked changes.
@@ -714,10 +951,11 @@ func runBranchGitIn(ctx context.Context, limit time.Duration, dir string, in []b
 	if errors.Is(ctx.Err(), context.DeadlineExceeded) {
 		return nil, fmt.Errorf("git %s took too long and was stopped", args[0])
 	}
+	// What it printed before it failed comes along (push --porcelain's lines).
 	if msg := strings.TrimSpace(stderr.String()); msg != "" {
-		return nil, errors.New(msg)
+		return out, errors.New(HideSecrets(msg))
 	}
-	return nil, fmt.Errorf("git %s: %w", args[0], err)
+	return out, fmt.Errorf("git %s: %w", args[0], err)
 }
 
 func branchEnv() []string {

@@ -59,13 +59,13 @@ func (s *State) mouse(m flatte.MouseEvent, fx flatte.Effects[State]) {
 	if s.mouseSplitter(m, fx) {
 		return
 	}
-	if s.mouseChrome(m, fx) || s.paneMouse(&m) || s.needleMouse(&m) || s.stickyMouse(&m, fx) || s.markMouse(&m) {
+	if s.mouseChrome(m, fx) || s.paneMouse(&m) || s.needleMouse(&m) || s.remarkMouse(&m) || s.stickyMouse(&m, fx) || s.markMouse(&m) {
 		return
 	}
 	if s.onboardClick(m, fx) || s.mouseActions(m, fx) || s.mouseTab(m, fx) || s.mouseSettings(m, fx) || s.mousePanelClick(m, fx) {
 		return
 	}
-	if s.mouseChangesScroll(m) || s.mouseHistoryScroll(m) || s.mouseAgentsScroll(m) || s.mouseOutlineScroll(m) || s.mouseProblemsScroll(m) || s.mouseSearchScroll(m) || s.logWheel(m) {
+	if s.mouseChangesScroll(m) || s.mouseHistoryScroll(m) || s.mouseOutputScroll(m) || s.mouseAgentsScroll(m) || s.mouseOutlineScroll(m) || s.mouseProblemsScroll(m) || s.mouseSearchScroll(m) || s.logWheel(m) {
 		return
 	}
 	if m.Action == flatte.MousePress && s.termFindMouse(m, fx) {
@@ -215,9 +215,9 @@ func (s *State) mouseChrome(m flatte.MouseEvent, fx flatte.Effects[State]) bool 
 }
 
 func (s *State) mouseActions(m flatte.MouseEvent, fx flatte.Effects[State]) bool {
-	return m.Button == flatte.MouseLeft && (s.liveToggle(m) || s.crumbClick(m) || s.problemsWidgetClick(m) || s.toolClick(m) || s.agentChangesClick(m.Target, fx) || s.agentClick(m, fx) || s.welcomeClick(m.Target, fx))
+	return m.Button == flatte.MouseLeft && (s.liveToggle(m) || s.crumbClick(m) || s.problemsWidgetClick(m) || s.toolClick(m) || s.removedClick(m.Target, fx) || s.agentChangesClick(m.Target, fx) || s.agentClick(m, fx) || s.welcomeClick(m.Target, fx))
 }
 
 func (s *State) mousePanelClick(m flatte.MouseEvent, fx flatte.Effects[State]) bool {
-	return m.Button == flatte.MouseLeft && (s.waitClick(m.Target, fx) || s.diskClick(m.Target, fx) || s.largeClick(m.Target, fx) || s.stageBarClick(m.Target, fx) || s.reviewBarClick(m.Target, fx) || s.historyClick(m.Target, fx) || s.diffClick(m.Target) || s.changesClick(m.Target, fx))
+	return m.Button == flatte.MouseLeft && (s.waitClick(m.Target, fx) || s.diskClick(m.Target, fx) || s.largeClick(m.Target, fx) || s.removedClick(m.Target, fx) || s.stageBarClick(m.Target, fx) || s.reviewBarClick(m.Target, fx) || s.historyClick(m.Target, fx) || s.outputClick(m.Target, fx) || s.diffClick(m.Target) || s.changesClick(m.Target, fx))
 }

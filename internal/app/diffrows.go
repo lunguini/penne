@@ -209,7 +209,11 @@ func (d diffRows) remark(r diff.Row, side bool) string {
 	if label := m.label(); r.N == 0 && strings.HasPrefix(text, label) {
 		state, text = label, text[len(label):]
 	}
-	line := st.Foreground(d.p.Info).Render("  "+bar+" ") + st.Foreground(d.p.TextSecondary).Render(state) + st.Foreground(d.p.Text).Render(text)
+	lead := st.Render("  ")
+	if m.open && r.N == 0 {
+		lead = st.Foreground(d.p.TextSecondary).Render("✓ ")
+	}
+	line := lead + st.Foreground(d.p.Info).Render(bar+" ") + st.Foreground(d.p.TextSecondary).Render(state) + st.Foreground(d.p.Text).Render(text)
 	half := (d.w - 1) / 2
 	switch {
 	case !side:

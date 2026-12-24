@@ -412,7 +412,7 @@ func TestWorkTabsFitTheWindow(t *testing.T) {
 				}
 			}
 			for id, r := range sc.Rects {
-				if strings.HasPrefix(id, workTabPrefix) && r.W < 60 {
+				if strings.HasPrefix(id, workTabPrefix) && r.W < 2*workTabPad+20 { // its ends and "vue"
 					t.Errorf("%d tabs in %d: %s is %v wide", c.tabs, c.cols, id, r.W)
 				}
 			}

@@ -62,6 +62,9 @@ func (s *State) commitPane(frameW int, g bool) layout.Node {
 			if banner != nil {
 				all = append(all, banner)
 			}
+			if failed := s.commitFailedNode(g); failed != nil {
+				all = append(all, failed)
+			}
 			all = append(all, s.commitMessage(focused, g, true)...)
 		}
 		content := layout.Col{NodeBase: layout.NodeBase{ID: idCommitContent, W: layout.Grow(1)}, Children: all}
@@ -74,6 +77,9 @@ func (s *State) commitPane(frameW int, g bool) layout.Node {
 			text, style = c.err, layout.TextStyle{Role: layout.TextMeta, Color: layout.ColorDanger}
 		}
 		kids = append(kids, inset(layout.Label{NodeBase: layout.NodeBase{PadTop: 1, PadBottom: 1}, Text: text, Style: style, Wrap: true}))
+	}
+	if failed := s.commitFailedNode(g); failed != nil && !low {
+		kids = append(kids, failed)
 	}
 	var above []layout.Node // the buttons
 	if !low {
@@ -93,22 +99,24 @@ func (s *State) commitBranchMeta() string {
 	return info.Branch + aheadBehind(info)
 }
 
-// aheadBehind is " ↑a ↓b" for the current branch against its upstream
-// ("" when even or untracked).
+// aheadBehind is " ↑a ↓b" for the current branch against its upstream, or
+// that it was not pushed ("" when even, or there is nothing to push to).
 func aheadBehind(info vcs.BranchState) string {
-	for _, b := range info.Local {
-		if b.Current {
-			out := ""
-			if b.Ahead > 0 {
-				out += " ↑" + strconv.Itoa(b.Ahead)
-			}
-			if b.Behind > 0 {
-				out += " ↓" + strconv.Itoa(b.Behind)
-			}
-			return out
-		}
+	b, ok := currentBranchOf(info)
+	switch {
+	case !ok:
+		return ""
+	case b.Unpushed:
+		return " · " + notPushed(b)
 	}
-	return ""
+	out := ""
+	if b.Ahead > 0 {
+		out += " ↑" + strconv.Itoa(b.Ahead)
+	}
+	if b.Behind > 0 {
+		out += " ↓" + strconv.Itoa(b.Behind)
+	}
+	return out
 }
 
 // commitRowNode is a group's header (with its count and Stage All or
@@ -199,7 +207,7 @@ func statusLetter(letter string, style layout.TextStyle) layout.Node {
 // beside three rows of the list, and even for the compact one.
 func (s *State) commitRoom() (short, low bool) {
 	const listRows = 3
-	room := s.paneRoom(toolCommit)
+	room := s.paneRoom(toolCommit) - s.commitFailedRoom()
 	if s.line <= 0 { // the header, the message, the options and the buttons, a line each
 		return room < 4+commitMessageLines-2+listRows, room < 4+listRows
 	}

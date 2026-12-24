@@ -294,10 +294,10 @@ func TestPullFastForwardAndPushTarget(t *testing.T) {
 	branchWrite(t, clone, "a.txt", "remote\n")
 	runExternal("commit", "-qam", "remote change")
 	runExternal("push", "origin", "main")
-	if err := Fetch(context.Background(), dir); err != nil {
+	if _, err := Fetch(context.Background(), dir); err != nil {
 		t.Fatalf("Fetch: %v", err)
 	}
-	if err := Pull(context.Background(), dir); err != nil {
+	if _, err := Pull(context.Background(), dir); err != nil {
 		t.Fatalf("Pull: %v", err)
 	}
 	if got := strings.TrimSpace(readBranchFile(t, filepath.Join(dir, "a.txt"))); got != "remote" {
@@ -313,7 +313,7 @@ func TestPullFastForwardAndPushTarget(t *testing.T) {
 	runExternal("commit", "-qam", "remote change again")
 	runExternal("push", "origin", "main")
 	run("config", "pull.ff", "only") // the repository's own rule is followed
-	if err := Pull(context.Background(), dir); err == nil || !strings.Contains(strings.ToLower(err.Error()), "fast-forward") {
+	if _, err := Pull(context.Background(), dir); err == nil || !strings.Contains(strings.ToLower(err.Error()), "fast-forward") {
 		t.Fatalf("divergent Pull error = %v, want fast-forward refusal", err)
 	}
 	state, err := ListBranches(context.Background(), dir)
@@ -334,7 +334,7 @@ func TestPullFastForwardAndPushTarget(t *testing.T) {
 	if err != nil || r != "origin" || b != "untracked" || !set {
 		t.Fatalf("untracked PushTarget = %q %q %v, %v", r, b, set, err)
 	}
-	if err := Push(context.Background(), dir, r, "untracked", b, set); err != nil {
+	if _, err := Push(context.Background(), dir, r, "untracked", b, set); err != nil {
 		t.Fatalf("Push: %v", err)
 	}
 	if got := branchRun(t, remote, "rev-parse", "refs/heads/untracked"); got != branchRun(t, dir, "rev-parse", "HEAD") {
@@ -361,7 +361,7 @@ func TestPushUsesTheConfiguredUpstreamBranch(t *testing.T) {
 	if err != nil || r != "origin" || target != "main" || set {
 		t.Fatalf("PushTarget = %q %q %v, %v", r, target, set, err)
 	}
-	if err := Push(context.Background(), dir, r, "feature", target, set); err != nil {
+	if _, err := Push(context.Background(), dir, r, "feature", target, set); err != nil {
 		t.Fatal(err)
 	}
 	if got := branchRun(t, remote, "rev-parse", "refs/heads/main"); got != branchRun(t, dir, "rev-parse", "HEAD") {
@@ -384,7 +384,7 @@ func TestPushTargetChoosesOriginWhenThereAreMultipleRemotes(t *testing.T) {
 
 func TestPullWithoutUpstreamReturnsTrimmedGitError(t *testing.T) {
 	dir, _ := branchRepo(t)
-	err := Pull(context.Background(), dir)
+	_, err := Pull(context.Background(), dir)
 	if err == nil || err.Error() != strings.TrimSpace(err.Error()) || !strings.Contains(strings.ToLower(err.Error()), "tracking information") {
 		t.Fatalf("Pull without upstream error = %v", err)
 	}

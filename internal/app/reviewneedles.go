@@ -7,6 +7,7 @@ import (
 	"maps"
 	"path"
 	"slices"
+	"sort"
 	"strconv"
 	"strings"
 
@@ -17,6 +18,7 @@ import (
 	"github.com/lunguini/penne/internal/anchor"
 	"github.com/lunguini/penne/internal/diff"
 	"github.com/lunguini/penne/internal/needles"
+	"github.com/lunguini/penne/internal/restore"
 )
 
 // What a review's text itself shows to look at (internal/needles): a test
@@ -379,7 +381,7 @@ func (s *State) needlesChanged(review string) {
 				f.asked = append(f.asked, *at)
 			}
 		}
-		cl.arrange()
+		s.arrange(cl)
 	}
 	for _, dv := range s.diffs {
 		if dv.review == review {
@@ -735,8 +737,9 @@ func (s *State) dismissHere() {
 // reviewMark is what Undo takes back in a review: marks set at once, under
 // an acceptedKey.
 type reviewMark struct {
-	key   string
-	marks []string
+	key     string
+	marks   []string
+	comment *restore.Comment // or a comment the user was done with (nil: not one)
 }
 
 // markReviewed sets marks under key (acceptedKey), for Undo to take back.
@@ -752,14 +755,19 @@ func (s *State) markReviewed(key string, marks []string) {
 	if len(set) == 0 {
 		return
 	}
-	s.agents.marked = append(s.agents.marked, reviewMark{key, set})
+	s.canUndo(reviewMark{key: key, marks: set})
+}
+
+// canUndo has Undo take m back.
+func (s *State) canUndo(m reviewMark) {
+	s.agents.marked = append(s.agents.marked, m)
 	s.agents.marked = s.agents.marked[max(len(s.agents.marked)-maxUndone, 0):]
 }
 
 // lastMarked is the last thing Undo can take back in review (-1: nothing).
 func (s *State) lastMarked(review string) int {
 	for i, m := range slices.Backward(s.agents.marked) {
-		if of, _, _ := strings.Cut(m.key, "\x00"); review != "" && of == review && slices.ContainsFunc(m.marks, func(mark string) bool { return s.agents.accepted[m.key][mark] }) {
+		if of, _, _ := strings.Cut(m.key, "\x00"); review != "" && of == review && (m.comment != nil || slices.ContainsFunc(m.marks, func(mark string) bool { return s.agents.accepted[m.key][mark] })) {
 			return i
 		}
 	}
@@ -776,6 +784,13 @@ func (s *State) undoReviewed(fx flatte.Effects[State]) {
 	}
 	m := s.agents.marked[i]
 	s.agents.marked = slices.Delete(s.agents.marked, i, i+1)
+	if m.comment != nil {
+		_, m.comment.Path, _ = strings.Cut(m.key, "\x00") // as it is called now
+		s.agents.comments = append(s.agents.comments, *m.comment)
+		s.commentsChanged(review)
+		s.notice = "The comment is back"
+		return
+	}
 	for _, mark := range m.marks {
 		delete(s.agents.accepted[m.key], mark)
 	}
@@ -794,20 +809,32 @@ func (s *State) undoReviewed(fx flatte.Effects[State]) {
 	}
 }
 
-// keepPagePlace runs fn, which changes the rows above cl's files, and
-// scrolls so that files the user has scrolled to stay where they are.
+// keepPagePlace runs fn, which changes the rows of cl's page, and scrolls so
+// that the file at the top of the view, when the user has scrolled to the
+// files, stays where it is.
 func (s *State) keepPagePlace(cl *changeList, fn func()) {
-	first := func() int { return cl.lineOf(slices.IndexFunc(cl.items, changeItem.isFile)) }
+	first := slices.IndexFunc(cl.items, changeItem.isFile)
 	_, above, _ := s.briefSpan(idBrief)
-	if s.shownChanges() != cl || !slices.ContainsFunc(cl.items, changeItem.isFile) || cl.scroll.at <= above+float64(first()) {
+	if s.shownChanges() != cl || first < 0 || cl.scroll.at <= above+float64(cl.lineOf(first)) {
 		fn()
 		return
 	}
 	_, content := s.glideLines(idChangesView, idChangesContent)
-	per, was := max((content-above)/float64(max(cl.lineOf(len(cl.items)), 1)), 1), first()
+	per := max((content-above)/float64(max(cl.lineOf(len(cl.items)), 1)), 1)
+	if s.line <= 0 {
+		per = 1 // a terminal's rows are its lines
+	}
+	at := first + sort.Search(len(cl.items)-first, func(i int) bool { return above+float64(cl.lineOf(first+i))*per >= cl.scroll.at })
+	for at = min(at, len(cl.items)-1); !cl.items[at].isFile(); at-- { // the first file is one
+	}
+	path, was, wasFirst := cl.items[at].path, cl.lineOf(at), cl.lineOf(first)
 	fn()
-	if slices.ContainsFunc(cl.items, changeItem.isFile) {
-		cl.scroll.at = max(cl.scroll.at+float64(first()-was)*per, 0)
+	now := slices.IndexFunc(cl.items, func(it changeItem) bool { return it.isFile() && it.path == path })
+	if now < 0 { // it went: the files as a whole stay
+		was, now = wasFirst, slices.IndexFunc(cl.items, changeItem.isFile)
+	}
+	if now >= 0 {
+		cl.scroll.at = max(cl.scroll.at+float64(cl.lineOf(now)-was)*per, 0)
 	}
 }
 

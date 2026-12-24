@@ -243,16 +243,21 @@ func (s *State) header(g bool) layout.Node {
 			}},
 		)
 	}
-	if !g {
-		if s.shell != nil { // a host of cells with windows
-			left = append(left, s.newWorkTabButton(g))
-		}
-		return whole(left)
-	}
 	// The search field is in the middle, so the names have half of what it
 	// leaves; where that is too little for them it is a button at the end.
 	shown := func(kids []layout.Node) layout.Node {
 		return layout.Row{NodeBase: layout.NodeBase{Gap: 1}, Children: kids}
+	}
+	if !g {
+		if s.shell != nil { // a host of cells with windows
+			left = append(left, s.newWorkTabButton(g))
+		}
+		// A terminal's search field has a key instead: it gives its room to
+		// a branch that says it was not pushed.
+		if b, ok := currentBranchOf(s.branches.info); ok && b.Unpushed {
+			return layout.Fit{Preferred: whole(left), Measure: row(shown(left), shown(left), s.goToFileButton(g)), Fallback: row(names(left), s.toolbar(g))}
+		}
+		return whole(left)
 	}
 	icon := titleButton(idGoToFile, layout.IconSearch, "", s.tip("Search anything", mGoToFile), false)
 	fit := func(kids []layout.Node, or layout.Node) layout.Node {
