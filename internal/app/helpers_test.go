@@ -182,6 +182,7 @@ func testAgentSettings(t testing.TB) (string, testOption) {
 type fakeReceiver struct{ ch chan agent.Event }
 
 func (f fakeReceiver) URL() string                { return "http://127.0.0.1:9/hook/test" }
+func (f fakeReceiver) Key() string                { return "test-key" }
 func (f fakeReceiver) Events() <-chan agent.Event { return f.ch }
 func (f fakeReceiver) Close() error               { return nil }
 

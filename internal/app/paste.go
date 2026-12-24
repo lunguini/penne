@@ -83,6 +83,7 @@ func (s *State) pasteClipboard(text string, fx flatte.Effects[State]) {
 	case p.file != nil:
 		s.pasteInTab(*p, text, fx)
 	case p.term != nil && !p.term.exited && slices.Contains(s.terms.list, p.term):
+		s.answeredInTerminal(p.term)
 		p.term.screen.Paste(text)
 	}
 }
@@ -110,6 +111,7 @@ func (s *State) pasteText(text string, fx flatte.Effects[State]) {
 	case p.file != nil:
 		s.pasteFile(p.file, text, fx)
 	case p.term != nil:
+		s.answeredInTerminal(p.term)
 		p.term.screen.Paste(text)
 	}
 }

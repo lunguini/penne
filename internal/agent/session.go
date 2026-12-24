@@ -40,6 +40,10 @@ func (s State) Attention() bool {
 	return s == NeedsPermission || s == NeedsInput || s == Idle || s == Errored
 }
 
+// NeedsUser reports states in which the agent can do nothing until the user
+// does: the ones to go through one by one.
+func (s State) NeedsUser() bool { return s == NeedsPermission || s == NeedsInput }
+
 // Session is one agent session as its reports describe it.
 type Session struct {
 	ID       string    `json:"id"`
@@ -80,6 +84,9 @@ type Session struct {
 
 	worked bool      // since it was first listed
 	busy   time.Time // when it was first seen working
+
+	Requests []*Request `json:"-"` // the permissions it waits for, oldest first
+	calls    []toolCall // the latest tool calls seen starting
 
 	Subagents []Subagent `json:"-"` // running ones, in the order they started
 	launches  []launch   // subagents being started
@@ -167,6 +174,7 @@ func (s *Session) Dirs() []string {
 func (s *Session) End(t time.Time) {
 	s.Tool = ""
 	s.Listed, s.Reported, s.Silent, s.worked = false, false, false, false
+	s.settleRequests(nil)
 	s.noSubagents()
 	if s.State != Done {
 		s.State, s.Changed = Done, t
@@ -258,6 +266,11 @@ type Event struct {
 	// Lost: reports before this one did not get through (the queue was
 	// full, or one was too large), of any session.
 	Lost bool
+	// Ask is what a PermissionRequest asks, read by the receiver (nil:
+	// Apply reads it).
+	Ask *Request
+
+	over *Hold // not a report: the hook of a request ended unanswered
 }
 
 // MaxPrior is the largest file kept in Event.Prior.
@@ -444,6 +457,12 @@ func (ss Sessions) Apply(e Event) bool {
 		return false
 	}
 	s, ok := ss[id]
+	if e.over != nil {
+		if ok {
+			s.gone(e.over, e.At)
+		}
+		return ok
+	}
 	if !ok {
 		s = &Session{ID: id, Agent: e.Agent, State: Starting, Started: e.At, Changed: e.At}
 		ss[id] = s
@@ -464,13 +483,14 @@ func (ss Sessions) Apply(e Event) bool {
 		s.FirstTool = e.At
 	}
 	set := func(st State) {
-		if st == Working && s.subAsks && s.asking() {
-			st = NeedsPermission // the rest goes on, but a subagent waits for the user
+		if st == Working && (s.subAsks && s.asking() || s.waitsHere()) {
+			st = NeedsPermission // the rest goes on, but a call waits for the user
 		}
 		if s.State != st {
 			s.State, s.Changed = st, e.At
 		}
 	}
+	s.asked(e)
 	s.check(e) // a subagent's checks and edits are the session's
 	if sub != "" {
 		s.applySubagent(e, sub, set)
@@ -542,9 +562,9 @@ func (ss Sessions) Apply(e Event) bool {
 }
 
 // Empty reports a session with nothing to show yet: no prompt, no changed
-// file, and no earlier conversation it resumed.
+// file, no permission asked, and no earlier conversation it resumed.
 func (s *Session) Empty() bool {
-	if s.Listed && !s.Reported || s.Worked && s.Label != "" {
+	if s.Listed && !s.Reported || s.Worked && s.Label != "" || len(s.Requests) > 0 {
 		return false
 	}
 	return s.Goal == "" && s.Name == "" && s.Error == "" && len(s.Files) == 0 && !s.Resumed

@@ -25,6 +25,7 @@ const (
 type agentState struct {
 	sessions  agent.Sessions
 	url       string                    // the receiver's URL ("" when it could not start)
+	key       string                    // what a waiting hook knows its answers by
 	err       error                     // why it could not
 	installed bool                      // Penne's hook is in Claude Code's settings
 	outdated  bool                      // but not for every event Penne now listens to
@@ -50,6 +51,7 @@ type agentState struct {
 // receiver is where agent reports arrive (an *agent.Receiver).
 type receiver interface {
 	URL() string
+	Key() string
 	Events() <-chan agent.Event
 	Close() error
 }
@@ -64,7 +66,7 @@ func (s *State) startAgents(fx flatte.Effects[State]) {
 		a.err = err
 		return
 	}
-	a.url = r.URL()
+	a.url, a.key = r.URL(), r.Key()
 	flatte.Stream(fx, "agents.events",
 		func(ctx context.Context, emit func(agent.Event)) {
 			defer r.Close()
@@ -170,6 +172,7 @@ func (s *State) listSessions(fx flatte.Effects[State]) {
 			for _, sess := range a.sessions.Observe(ls, root, at) {
 				s.locate(sess, fx)
 			}
+			s.waitingChanged()
 			s.forgetAcceptedOf("") // sessions the listing found gone
 			s.returnEnded(live)
 		})
@@ -190,6 +193,7 @@ func (s *State) agentReport(e agent.Event, fx flatte.Effects[State]) {
 	}
 	defer s.followTouches()
 	defer s.readBriefs()
+	defer s.waitingChanged()
 	defer s.returnEnded(live)
 	if e.At.After(s.agents.clock) {
 		s.agents.clock = e.At
@@ -274,7 +278,7 @@ func (s *State) termEnv(id int) []string {
 	if s.agents.url == "" {
 		return env
 	}
-	return append(env, agent.EnvHookURL+"="+s.agents.url, agent.EnvTerminal+"="+strconv.Itoa(id))
+	return append(env, agent.EnvHookURL+"="+s.agents.url, agent.EnvTerminal+"="+strconv.Itoa(id), agent.EnvHookKey+"="+s.agents.key)
 }
 
 // hookFile is where zmx session's hooks find the Penne showing it, which
@@ -295,7 +299,7 @@ func (s *State) zmxHookEnv(tm *terminal, env []string) []string {
 	if file == "" || s.agents.url == "" {
 		return env
 	}
-	if err := agent.WriteHookFile(file, s.agents.url, tm.id); err != nil {
+	if err := agent.WriteHookFile(file, s.agents.url, tm.id, s.agents.key); err != nil {
 		s.notice = "Agents in this terminal may not report after a relaunch: " + err.Error()
 		return env
 	}

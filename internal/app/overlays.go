@@ -29,6 +29,7 @@ const (
 	overlayCommitHistory // the Commit pane's recent messages (commit.go)
 	overlaySwitcher      // the workspace switcher (workspaceswitch.go)
 	overlayCrumbs        // a breadcrumb's sibling list (crumbs.go)
+	overlayWaiting       // who waits for the user, and what they ask (waiting.go)
 )
 
 // overlayDef is everything the app asks of an overlay: adding one is an
@@ -76,6 +77,22 @@ func anchored(id string, width func(w int, g bool) layout.Size, f func(s *State,
 
 func init() {
 	overlayTable = []overlayDef{
+		{
+			kind:  overlayWaiting,
+			open:  func(s *State) bool { return s.waiting.open },
+			close: (*State).closeWaiting,
+			field: func(s *State) (string, *flatui.TextField) {
+				if s.waiting.focus != idWaitingReason {
+					return "", nil
+				}
+				return idWaitingReason, &s.waiting.reason
+			},
+			key:   every((*State).waitingKey),
+			mouse: (*State).waitingMouse,
+			view: anchored(idWaitingAnchor, waitingWidth, func(s *State, w int, g bool, _ *theme.Palette) layout.Node {
+				return s.waitingView(w, g)
+			}),
+		},
 		{
 			kind:  overlayDiffOverflow,
 			open:  func(s *State) bool { dv := s.shownDiff(); return dv != nil && dv.diffOverflow },

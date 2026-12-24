@@ -603,6 +603,7 @@ func (s *State) terminalKey(k flatte.KeyEvent, fx flatte.Effects[State]) {
 	case k.Mod.Contains(flatte.ModSuper) && s.terminalShortcut(k, fx):
 	case k.Mod.Contains(flatte.ModSuper) && tm != nil && !tm.exited && isEditKey(k):
 		tm.back, tm.sel = 0, term.Span{}
+		s.answeredInTerminal(tm)
 		tm.screen.Key(k) // ⌘+Delete and ⌘-arrows edit the program's line
 	case k.Mod.Contains(flatte.ModSuper):
 		s.shortcut(k, fx) // ⌘P and friends work from the terminal too
@@ -619,6 +620,7 @@ func (s *State) terminalKey(k flatte.KeyEvent, fx flatte.Effects[State]) {
 		}
 	default:
 		tm.back, tm.sel, tm.picked = 0, term.Span{}, false // typing returns to the output
+		s.answeredInTerminal(tm)
 		tm.screen.Key(k)
 	}
 }
@@ -779,6 +781,9 @@ func (s *State) terminalMouse(m flatte.MouseEvent, button flatte.MouseButton) {
 			tm.screen.Mouse(x, y, b, flatte.MousePress, m.Mod)
 		}
 		return
+	}
+	if m.Action == flatte.MousePress {
+		s.answeredInTerminal(tm)
 	}
 	tm.screen.Mouse(x, y, button, m.Action, m.Mod)
 }

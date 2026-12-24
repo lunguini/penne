@@ -205,7 +205,7 @@ func TestAdapterHookCommandNamesItsAgent(t *testing.T) {
 		t.Skip("no loopback here:", err)
 	}
 	defer r.Close()
-	cmd := exec.Command("sh", "-c", AdapterOf(Gemini).Command())
+	cmd := exec.Command("sh", "-c", AdapterOf(Gemini).Command("BeforeAgent"))
 	cmd.Env = append(os.Environ(), EnvHookURL+"="+r.URL(), EnvTerminal+"=3")
 	cmd.Stdin = strings.NewReader(`{"hook_event_name":"BeforeAgent","session_id":"g","prompt":"hi"}`)
 	if err := cmd.Run(); err != nil {
@@ -214,7 +214,7 @@ func TestAdapterHookCommandNamesItsAgent(t *testing.T) {
 	if e := testwait.Recv(t, r.Events(), "the hook command's event"); e.Agent != Gemini || e.Name != "UserPromptSubmit" || e.Terminal != "3" {
 		t.Fatalf("event %+v", e)
 	}
-	if AdapterOf(Claude).Command() != HookCommand {
+	if AdapterOf(Claude).Command("Stop") != HookCommand {
 		t.Fatal("Claude Code's hook changed")
 	}
 	// A report naming no agent is Claude Code's.

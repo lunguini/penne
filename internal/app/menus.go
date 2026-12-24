@@ -150,6 +150,8 @@ func Menus(s *State) []flatte.Menu {
 		agentItems = append(agentItems, s.agentMenuItem(k, item(agentMenuIDs[k])))
 	}
 	rename := item(mRenameAgent)
+	waiting := item(mNextWaiting)
+	waiting.Disabled = len(s.waitingOnUser()) == 0
 	rename.Disabled = s.currentSession() == nil
 	noTerm := len(s.terms.list) == 0
 	closeTerm := item(mCloseTerminal)
@@ -227,7 +229,7 @@ func Menus(s *State) []flatte.Menu {
 		menuViewPrefix:     append([]flatte.MenuItem{files, agents, outline, problems, item(mRunLinters), termItem, item(mResetToolLayout), sep, item(mZoomIn), item(mZoomOut), item(mZoomReset), sep, language, softWrap, mdPreview, annotate, branches, sep, nextTab, prevTab, sep}, append(splits, sep, item(mShowWelcome))...),
 		menuReviewPrefix:   {item(mChangedFiles), changes, sep, semanticDiff, sep, nextChange, prevChange, sep, nextUnreviewed, acceptNext},
 		menuGitPrefix:      s.gitItems(),
-		menuAgentsPrefix:   append([]flatte.MenuItem{item(mNewAgent), rename, item(mSendToAgent), sep}, agentItems...),
+		menuAgentsPrefix:   append([]flatte.MenuItem{item(mNewAgent), waiting, rename, item(mSendToAgent), sep}, agentItems...),
 		menuTermPrefix: append([]flatte.MenuItem{
 			item(mNewTerm),
 			closeTerm, sep, hideTerm, showHidden, sep, clear, sep, next, prev, sep,
@@ -581,6 +583,8 @@ func (s *State) menu(id string, fx flatte.Effects[State]) {
 		s.showGroup("keyboard", fx)
 	case mNewAgent:
 		s.newAgentSession(fx)
+	case mNextWaiting:
+		s.nextWaiting(1, fx)
 	case mSendToAgent:
 		s.sendShortcut(fx)
 	case mRenameAgent:

@@ -105,10 +105,15 @@ func (a Adapter) SettingsPath() (string, error) {
 	return a.Path(home, os.Getenv), nil
 }
 
-// Command is the hook command: Claude Code's HookCommand, which names no
-// agent, or that command with the agent's name in a header.
-func (a Adapter) Command() string {
+// Command is the hook command for event: Claude Code's HookCommand, which
+// names no agent, or that command with the agent's name in a header. Claude
+// Code's permission hook may wait for the user (WaitingHookCommand); Codex
+// shows its prompt only after its hooks, so there it may not.
+func (a Adapter) Command(event string) string {
 	if a.Kind == Claude {
+		if event == "PermissionRequest" {
+			return WaitingHookCommand
+		}
 		return HookCommand
 	}
 	return strings.Replace(HookCommand, "curl -s", "curl -s -H '"+HeaderAgent+": "+string(a.Kind)+"'", 1)
@@ -117,26 +122,29 @@ func (a Adapter) Command() string {
 // Installed reports whether the settings at path have Penne's hook, and
 // whether for every event the adapter listens to.
 func (a Adapter) Installed(path string) (some, all bool, err error) {
-	return installed(path, a.Events, a.Command())
+	return installed(path, a.Events, a.Command)
 }
 
 // Install adds Penne's hook to the settings at path for every event that
 // lacks it, keeping everything else (see Install).
 func (a Adapter) Install(path string) error {
-	return install(path, a.Events, a.group(), a.Command())
+	return install(path, a.Events, a.group, a.Command)
 }
 
 // Uninstall removes Penne's hook from the settings at path.
 func (a Adapter) Uninstall(path string) error { return Uninstall(path) }
 
-// group is one hook entry running the command. Claude Code's carries a
+// group is the hook entry for event, running the command. Claude Code's carries a
 // timeout in seconds; the others' units differ, and the command bounds
 // itself (curl -m 2), so theirs carry none.
-func (a Adapter) group() map[string]any {
+func (a Adapter) group(event string) map[string]any {
+	h := map[string]any{"type": "command", "command": a.Command(event)}
 	if a.Kind == Claude {
-		return hookGroup()
+		h["timeout"] = 5
+		if event == "PermissionRequest" {
+			h["timeout"] = waitingHookSeconds
+		}
 	}
-	h := map[string]any{"type": "command", "command": a.Command()}
 	if a.Kind == Gemini {
 		h["name"] = "penne" // how Gemini CLI lists it
 	}

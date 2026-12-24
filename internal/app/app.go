@@ -236,6 +236,7 @@ type State struct {
 	toolRails      railLayout              // the tool buttons the user moved (zero: their home groups)
 	railDrag       railDrag                // a side bar button held
 	wide           bool                    // the frame is wide enough for the sessions pane
+	waiting        waitingPanel            // who waits for the user (waiting.go)
 	frameW, frameH int                     // the frame, in cells (columns and lines)
 	sizes          sizes
 	sizeDrag       sizeDrag
@@ -591,6 +592,7 @@ func Handle(s *State, ev flatte.Event, fx flatte.Effects[State]) {
 		s.releaseTabs("")
 		s.settings.choice.Close() // its side-by-side or pop-up form may change
 		s.frameW, s.frameH = e.Width, e.Height
+		s.wrapWaiting()
 		s.wide = e.Width >= sessionsHideBelow
 		s.leaveHidden()
 	case flatte.MenuEvent:
@@ -868,6 +870,10 @@ func (s *State) key(k flatte.KeyEvent, fx flatte.Effects[State]) {
 		return
 	}
 	if s.onboardKey(k, fx) || s.newTabKey(k, fx) {
+		return
+	}
+	if s.is(k, mNextWaiting) { // who waits for the user, from any pane: a terminal has the keys while an agent works
+		s.nextWaiting(1, fx)
 		return
 	}
 	if s.is(k, mTerminalFocus) { // ⌃`: the terminal's own toggle, from any pane

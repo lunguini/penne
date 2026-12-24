@@ -139,7 +139,7 @@ func TestZmxTerminalsReportThroughTheHookFile(t *testing.T) {
 		env = e
 		return nil, errors.New("no process in tests")
 	}
-	s.agents.url = "http://127.0.0.1:9/hook/first"
+	s.agents.url, s.agents.key = "http://127.0.0.1:9/hook/first", "k1"
 	fx := flatte.Effects[State]{}
 	s.newTerminal(fx)
 	tm := s.terms.list[0]
@@ -156,7 +156,7 @@ func TestZmxTerminalsReportThroughTheHookFile(t *testing.T) {
 		}
 		return string(b)
 	}
-	if got := read(); got != "http://127.0.0.1:9/hook/first\n0\n" {
+	if got := read(); got != "http://127.0.0.1:9/hook/first\n0\nk1\n" {
 		t.Fatalf("hook file %q", got)
 	}
 
@@ -165,10 +165,10 @@ func TestZmxTerminalsReportThroughTheHookFile(t *testing.T) {
 	r := testState(t, s.root)
 	withFakeZmx(r)
 	r.deps.stateDir = s.deps.stateDir
-	r.agents.url = "http://127.0.0.1:9/hook/second"
+	r.agents.url, r.agents.key = "http://127.0.0.1:9/hook/second", "k2"
 	r.terms.nextID = 5
 	r.applyState(restore.Workspace{Terms: s.snapshot().Terms, TermOpen: true}, true, fx)
-	if got := read(); got != "http://127.0.0.1:9/hook/second\n5\n" {
+	if got := read(); got != "http://127.0.0.1:9/hook/second\n5\nk2\n" {
 		t.Fatalf("hook file after relaunch %q", got)
 	}
 

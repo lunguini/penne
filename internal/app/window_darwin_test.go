@@ -663,6 +663,7 @@ func TestDesignReviewSnapshots(t *testing.T) {
 			s.agents.sessions["e"] = &agent.Session{ID: "e", Agent: agent.Codex, Root: root, Cwd: root, Goal: "fix the split bug", State: agent.Done, Reported: true, Places: place("fix/split", 1)}
 			return s
 		}},
+		{"waiting", waitingSnapshot},
 		{"agents-connect", func(t *testing.T) *State {
 			s := testScannedState(t, copyFixture(t), "cmd/demo/main.go")
 			s.agents.checked, s.agents.sessions = true, agent.Sessions{}
