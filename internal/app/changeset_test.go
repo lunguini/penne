@@ -11,6 +11,7 @@ import (
 	"runtime"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 
 	"go.lsp.dev/protocol"
@@ -596,13 +597,13 @@ func TestAChangeAndLinks(t *testing.T) {
 	}
 	w.place = (*workspace.Pending).Place
 	written, err := w.together([]diskEdit{edit("b.txt", "new"), edit("far.txt", "new"), edit("a.txt", "new")})
-	if err != nil || len(written) != 3 || readFile(t, root, "far.txt") != "new\n" {
-		t.Fatalf("%d written, %v", len(written), err)
+	if err != nil || len(written.files) != 3 || readFile(t, root, "far.txt") != "new\n" {
+		t.Fatalf("%d written, %v", len(written.files), err)
 	}
 	if fi, err := os.Lstat(at("b.txt")); err != nil || fi.Mode()&fs.ModeSymlink == 0 {
 		t.Fatalf("the link was replaced: %v %v", fi, err)
 	}
-	if _, err := w.together(putBack(written)); err != nil || readFile(t, root, "far.txt") != "old\n" || readFile(t, root, "a.txt") != "old\n" {
+	if _, err := w.together(putBack(written.files)); err != nil || readFile(t, root, "far.txt") != "old\n" || readFile(t, root, "a.txt") != "old\n" {
 		t.Fatalf("not put back: %v", err)
 	}
 	if _, err := w.together([]diskEdit{edit("b.txt", "one"), edit("far.txt", "two")}); err == nil || readFile(t, root, "far.txt") != "old\n" {
@@ -658,4 +659,153 @@ func TestARefactoringKilledHalfWay(t *testing.T) {
 	if left := preparedLeft(t, root); len(left) > 0 {
 		t.Errorf("left %v", left)
 	}
+}
+
+// cutShortShop is a shop Penne stopped renaming Total in, after two files:
+// the journal is in state.
+func cutShortShop(t *testing.T, state string, unsaved ...string) (root, dir string) {
+	t.Helper()
+	root = restoreRoot(t, shopFiles)
+	j := changeJournal{Name: "Rename Total → Sum", Unsaved: unsaved}
+	for i, name := range shopUsing {
+		after := strings.ReplaceAll(shopFiles[name], "Total", "Sum")
+		j.Files = append(j.Files, journalFile{Disk: filepath.Join(root, name), Before: shopFiles[name], Made: hexSum(after)})
+		if i < 2 || len(unsaved) > 0 {
+			putFile(t, filepath.Join(root, name), after)
+		}
+	}
+	dir = localhist.Dir(state, root)
+	if _, err := j.write(dir); err != nil {
+		t.Fatal(err)
+	}
+	return root, dir
+}
+
+// Take It Back works in the files opened before the journal was read, and
+// in one with steps of its own since; the journal goes only once the files
+// are back.
+func TestTakeItBackInOpenFiles(t *testing.T) {
+	t.Parallel()
+	for _, own := range []bool{false, true} {
+		t.Run(fmt.Sprint("own steps ", own), func(t *testing.T) {
+			t.Parallel()
+			state := withState(t)
+			root, dir := cutShortShop(t, state)
+			var fail atomic.Bool
+			journals, _ := filepath.Glob(filepath.Join(dir, journalPattern))
+			kept, err := os.ReadFile(journals[0])
+			if err != nil {
+				t.Fatal(err)
+			}
+			_ = os.Remove(journals[0])
+			d := launch(t, root, stateAt(state), func(d *deps) {
+				d.placePrepared = func(p *workspace.Pending) (workspace.Saved, error) {
+					if fail.Load() {
+						return workspace.Saved{}, errors.New("disk full")
+					}
+					return p.Place()
+				}
+			})
+			openAll(t, d, "cart/cart.go")
+			s := d.State()
+			if own {
+				typeText(d, "x")
+				d.Send(key(flatte.KeyBackspace))
+				d.Send(cmdKey('s'))
+				d.Settle()
+			}
+			putFile(t, journals[0], string(kept))
+			fail.Store(true)
+			s.recoverChanges(s.shared().each()[0].fx)
+			answerUndo(t, d, 0)
+			if _, err := os.Stat(journals[0]); err != nil || !strings.Contains(s.notice, "disk full") {
+				t.Fatalf("the change is still half made and the journal went (%v); notice %q", err, s.notice)
+			}
+			fail.Store(false)
+			s.recoverChanges(s.shared().each()[0].fx)
+			answerUndo(t, d, 0)
+			shopHas(t, root, "Total", "Sum")
+			if f := s.currentFile(); f.doc.Dirty() || !strings.Contains(f.doc.Text().String(), "Total") {
+				t.Errorf("cart.go: dirty %v\n%s", f.doc.Dirty(), f.doc.Text().String())
+			}
+			if s.notice != "Undo Rename Total → Sum: 2 files" {
+				t.Errorf("notice %q", s.notice)
+			}
+			if left, _ := filepath.Glob(filepath.Join(dir, journalPattern)); len(left) != 0 {
+				t.Errorf("the journal stayed: %v", left)
+			}
+			d.Send(flatte.MenuEvent{ID: mRedo}) // whichever way it went back
+			answerUndo(t, d, 0)
+			if got := readFile(t, root, "cart/cart.go"); !strings.Contains(got, "Sum") || s.currentFile().doc.Dirty() {
+				t.Errorf("after Redo: %s", got)
+			}
+		})
+	}
+}
+
+// A change in every file on disk whose unsaved file Penne had not kept yet
+// is told too.
+func TestACutShortChangeNamesUnsavedFiles(t *testing.T) {
+	t.Parallel()
+	state := withState(t)
+	root, _ := cutShortShop(t, state, "draft.go")
+	d := launch(t, root, stateAt(state))
+	if q := answerUndo(t, d, 1); !strings.Contains(q.Message, "draft.go had unsaved edits and may not have it.") {
+		t.Fatalf("told %+v", q)
+	}
+	shopHas(t, root, "Sum", "Total")
+}
+
+// A change that leaves a file unsaved is forgotten by the journal only once
+// the kept state has that file with it.
+func TestAChangeIsForgottenOnceTheDraftsAreKept(t *testing.T) {
+	t.Parallel()
+	state := withState(t)
+	d, root := openShop(t, false, stateAt(state))
+	openAll(t, d, "api/handler.go")
+	d.Send(key(flatte.KeyEnd))
+	typeText(d, " // mine")
+	openAll(t, d, "cart/cart.go")
+	renameTotal(t, d)
+	d.Settle()
+	if left, _ := filepath.Glob(filepath.Join(localhist.Dir(state, root), journalPattern)); len(left) != 0 || d.State().shared().changing() != "" {
+		t.Fatalf("not settled: %v, %q", left, d.State().shared().changing())
+	}
+	d.Close() // as if killed: no quit
+	s := launch(t, root, stateAt(state)).State()
+	if f := s.files["api/handler.go"]; f == nil || !strings.Contains(f.doc.Text().String(), "Sum") || !f.doc.Dirty() {
+		t.Fatal("the unsaved file came back without the change")
+	}
+}
+
+// A file closed while a change is written into it takes it back with the
+// others.
+func TestAFileClosedDuringAChange(t *testing.T) {
+	t.Parallel()
+	d, root := openShop(t, false)
+	s := d.State()
+	openAll(t, d, "cart/twice.go", "cart/cart.go")
+	var edit lsp.WorkspaceEdit
+	for _, name := range shopUsing {
+		for i, line := range strings.Split(shopFiles[name], "\n") {
+			if at := strings.Index(line, "Total"); at >= 0 {
+				from, to := lsp.Position{Line: uint32(i), Character: uint32(at)}, lsp.Position{Line: uint32(i), Character: uint32(at + len("Total"))}
+				edit.Files = append(edit.Files, lsp.FileEdit{URI: string(uri.File(filepath.Join(root, name))), Edits: []lsp.TextEdit{{Range: lsp.Range{Start: from, End: to}, NewText: "Sum"}}})
+			}
+		}
+	}
+	fx := s.shared().each()[0].fx
+	s.applyWorkspaceEdit(edit, editBase{label: "Rename Total → Sum"}, fx, func(_ *State, ok bool, reason string) {
+		if !ok {
+			t.Error(reason)
+		}
+	})
+	s.closeTab("cart/twice.go", fx)
+	waitFor(t, d, "the rename", func(s *State) bool { return strings.Contains(s.notice, "Rename") })
+	shopHas(t, root, "Sum", "Total")
+	d.Send(cmdKey('z'))
+	if q := answerUndo(t, d, 0); q.Title != "Undo Rename Total → Sum in 4 files?" {
+		t.Errorf("asked %+v", q)
+	}
+	shopHas(t, root, "Total", "Sum")
 }

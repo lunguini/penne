@@ -1403,6 +1403,13 @@ func EditBetween(a, b buffer.Text) (e Edit, ok bool) {
 	return Edit{From: from, To: aEnd - 1, Lines: bEnd - from}, true
 }
 
+// ForgetHistory leaves nothing to undo or redo; the text stays.
+func (d *Doc) ForgetHistory() {
+	if d.docCore != nil {
+		d.undo, d.redo, d.group = nil, nil, groupNone
+	}
+}
+
 // SeedHistory gives a document with nothing to undo (redo: to redo) the
 // step it would have, had a change made to its file while it was not open
 // been made in it: other is the text on the step's other side. The text,

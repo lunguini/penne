@@ -538,9 +538,7 @@ func (s *State) applyWorkspaceEdit(e lsp.WorkspaceEdit, base editBase, fx flatte
 			return
 		}
 		for i, c := range set.files {
-			if f := steps[i].file; f != nil {
-				c.doc, c.after, c.afterVer = f.fileDoc, f.doc.Text(), f.doc.Version()
-			}
+			c.landed(steps[i])
 		}
 		s.shared().keepChange(set)
 		s.notice = changeNotice(set.name, steps, nil)
@@ -574,12 +572,6 @@ func (s *State) planFileEdit(fe lsp.FileEdit, base editBase, fx flatte.Effects[S
 		edit := lspDiskEdit(file.disk, fe.Edits)
 		if hasExpected {
 			edit.expected, edit.expectedVersion, edit.expectedTarget = true, expected.diskVersion, expected.diskTarget
-		}
-		change := edit.change
-		edit.change = func(text buffer.Text) (buffer.Text, error) {
-			after, err := change(text)
-			file.before, file.after = text, after // read once the write has landed
-			return after, err
 		}
 		st.disk = &edit
 		return st, file, ""

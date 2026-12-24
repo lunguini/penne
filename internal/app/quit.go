@@ -32,7 +32,7 @@ func (s *State) requestQuit(fx flatte.Effects[State]) {
 // would stop, then about unsaved changes (leaveUnsaved). A change across
 // files being written, any window's, lands first (continueAfterSave).
 func (s *State) requestLeave(before string, fx flatte.Effects[State]) {
-	if name := s.shared().writing; name != "" {
+	if name := s.shared().changing(); name != "" {
 		s.leaveAfterChange = before
 		s.notice = "Writing " + name + " before " + before
 		return
@@ -134,7 +134,7 @@ func (s *State) dirtyFiles() []*openFile {
 // savingFiles reports whether a save, or a change across files in any
 // window, is underway.
 func (s *State) savingFiles() bool {
-	if s.shared().writing != "" {
+	if s.shared().changing() != "" {
 		return true
 	}
 	for _, f := range s.files {
@@ -150,7 +150,7 @@ func (s *State) savingFiles() bool {
 // error. A quit or close that waited for a change across files is asked
 // again.
 func (s *State) continueAfterSave(fx flatte.Effects[State]) {
-	if before := s.leaveAfterChange; before != "" && s.shared().writing == "" {
+	if before := s.leaveAfterChange; before != "" && s.shared().changing() == "" {
 		s.leaveAfterChange, s.switchAfterSave = "", nil
 		s.requestLeave(before, fx)
 		return
