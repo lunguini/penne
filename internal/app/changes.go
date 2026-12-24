@@ -65,6 +65,7 @@ type changeList struct {
 	// against is the revision listed against instead of HEAD ("": the
 	// workspace's own changes): a branch compared with the current one.
 	against string
+	name    string // what against is called ("": as it is written)
 	// agent is the session an Agents row opened the list for ("": none),
 	// whatever session filters: its diffs review its changes.
 	agent  string
@@ -362,6 +363,13 @@ func (s *State) agentChangesClick(target string, fx flatte.Effects[State]) bool 
 		return false
 	}
 	id, top, _ := strings.Cut(id, "\x00")
+	s.openSessionChanges(id, top, fx)
+	return true
+}
+
+// openSessionChanges opens the review of session id's changes in the
+// working tree at top.
+func (s *State) openSessionChanges(id, top string, fx flatte.Effects[State]) {
 	if sess, ok := s.agents.sessions[id]; ok && top != "" {
 		filter := id
 		if !sess.Detailed() {
@@ -369,7 +377,6 @@ func (s *State) agentChangesClick(target string, fx flatte.Effects[State]) bool 
 		}
 		s.openChanges(top, filter, fx).agent = id
 	}
-	return true
 }
 
 // changesKey moves through the list and opens a file (Enter).

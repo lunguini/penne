@@ -36,7 +36,8 @@ type Shell struct {
 	openAtQuit []string
 	// appearance is the host's light or dark, for windows that open later.
 	appearance flatte.Appearance
-	hub        *hub   // what the windows share (shared.go)
+	hub        *hub // what the windows share (shared.go)
+	command    shellCommands
 	deps       deps   // a new window's (the first window's, so tests stay off real files)
 	version    string // for issue reports
 }
@@ -125,6 +126,7 @@ func shellInit(sh *Shell, fx flatte.Effects[Shell]) {
 		sh.start(sh.windows[id])
 	}
 	sh.key = sh.order[0]
+	sh.startCommands()
 }
 
 // open adds and starts a window for s, as a tab of from's window when
@@ -211,6 +213,7 @@ func shellMenus(sh *Shell) []flatte.Menu {
 // what names its window goes there, the rest (keys, menus, pastes) to the
 // key window.
 func shellHandle(sh *Shell, ev flatte.Event, fx flatte.Effects[Shell]) {
+	sh.noteUse(ev)
 	defer sh.hub.followShared() // windows showing a document edited in another follow it
 	switch e := ev.(type) {
 	case flatte.WindowEvent:
@@ -378,6 +381,7 @@ func (sh *Shell) stayed() {
 // them for when the workspace opens again), its servers stop and its work
 // is dropped.
 func (sh *Shell) close(w *shellWindow) {
+	w.s.endWaits(w.fx)
 	w.s.leaveShared()
 	w.s.closeAllTerminals()
 	w.s.leaveLanguageServers()

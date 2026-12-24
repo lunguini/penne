@@ -97,6 +97,7 @@ func (s *State) dropFile(path string, fx flatte.Effects[State]) {
 	if p := s.clipboardPaste; p != nil && p.file != nil && p.pane == s.pane && p.file.path == path {
 		*p = pasteTarget{}
 	}
+	s.settleWaits(fx) // while what the tab showed is still known
 	if isPage(path) {
 		s.dropDiff(path, fx)
 		s.dropChanges(path)
@@ -531,6 +532,9 @@ func (s *State) tabNameAt(path string, tabs []paneTab) string {
 	}
 	if key, ok := diffOf(path); ok {
 		p, rev := splitDiffKey(key)
+		if _, _, ok := filesOf(rev); ok {
+			return baseName(p) + " (diff)"
+		}
 		switch rev {
 		case indexRev:
 			return baseName(p) + " (unstaged)"
@@ -560,6 +564,9 @@ func (s *State) tabNameAt(path string, tabs []paneTab) string {
 	}
 	if key, ok := changesOf(path); ok {
 		if _, ref, ok := strings.Cut(key, againstSep); ok {
+			if cl := s.changes[key]; cl != nil && cl.name != "" {
+				ref = cl.name
+			}
 			return "Compare · " + ref
 		}
 		dir, session, _ := strings.Cut(key, "\x00")

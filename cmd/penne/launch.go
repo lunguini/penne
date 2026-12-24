@@ -99,9 +99,13 @@ func prepareAppLaunch() (root string, last restore.Info, noFolder bool) {
 	if root, ok := appRoot(last.Root); ok {
 		return root, last, false
 	}
+	return homeOrTemp(), restore.Info{}, true
+}
+
+func homeOrTemp() string {
 	home, err := os.UserHomeDir()
 	if err != nil || home == "" {
-		home = os.TempDir()
+		return os.TempDir()
 	}
-	return home, restore.Info{}, true
+	return home
 }

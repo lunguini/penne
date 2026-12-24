@@ -76,6 +76,8 @@ type mergeView struct {
 	editing  bool
 	edit     flatui.Textarea
 	resolved bool
+	staged   bool // and the file staged
+	writing  bool // the result is being written, with no staging after
 }
 
 func (s *State) shownMerge() *mergeView {
@@ -331,10 +333,14 @@ func (s *State) markResolved(mv *mergeView, fx flatte.Effects[State]) {
 		return
 	}
 	if n := mv.open(); n > 0 {
+		open, button := "Their conflict markers stay in the file. Mark it resolved anyway?", "Mark Resolved"
+		if s.waitedFor(mergePrefix + mv.path) {
+			open, button = "Their conflict markers stay in the file, and the command waiting is told it is not resolved. Write it anyway?", "Write"
+		}
 		flatte.Alert(fx, "merge.resolve-open", flatte.AlertDialog{
 			Title:   strconv.Itoa(n) + " " + pluralWord(n, "conflict is", "conflicts are") + " not resolved",
-			Message: "Their conflict markers stay in the file. Mark it resolved anyway?",
-			Buttons: []string{"Mark Resolved", "Cancel"},
+			Message: open,
+			Buttons: []string{button, "Cancel"},
 		}, func(s *State, button int, err error) {
 			if err == nil && button == 0 && s.merges[mv.path] == mv {
 				s.writeResolved(mv, fx)
@@ -345,6 +351,13 @@ func (s *State) markResolved(mv *mergeView, fx flatte.Effects[State]) {
 	s.writeResolved(mv, fx)
 }
 
+// stagesMerge reports whether resolving mv stages the file: not for a
+// command that waits for it (git mergetool stages it itself), nor with no
+// repository open.
+func (s *State) stagesMerge(mv *mergeView) bool {
+	return s.commitTop() != "" && !s.waitedFor(mergePrefix+mv.path)
+}
+
 // writeResolved writes the result to the file (a clean tab takes it from
 // the disk) and stages it. A file changed since its conflicts were read
 // keeps its newer text: it asks to read them again.
@@ -353,7 +366,7 @@ func (s *State) writeResolved(mv *mergeView, fx flatte.Effects[State]) {
 	disk := onDisk(s.root, mv.path)
 	savePath, keep := s.deps.savePath, s.keepBefore("Before Resolve Conflicts")
 	stale := false
-	s.commitRunAt(s.commitTop(), "Resolving "+baseName(mv.path)+"…", func(ctx context.Context, top string) error {
+	write := func() error {
 		_, err := editOnDisk([]diskEdit{{
 			disk: disk, expected: true, expectedVersion: mv.ver, expectedTarget: mv.target,
 			change: func(was buffer.Text) (buffer.Text, error) {
@@ -364,15 +377,9 @@ func (s *State) writeResolved(mv *mergeView, fx flatte.Effects[State]) {
 			stale = true
 			return nil
 		}
-		if err != nil {
-			return err
-		}
-		rel, ok := within(realPath(top), realPath(disk))
-		if !ok {
-			return errors.New("the file is not in the repository")
-		}
-		return vcs.Stage(ctx, top, rel)
-	}, func(s *State, fx flatte.Effects[State]) {
+		return err
+	}
+	done := func(s *State, fx flatte.Effects[State]) {
 		if stale {
 			s.confirmReadMerge(mv, fx)
 			return
@@ -382,6 +389,41 @@ func (s *State) writeResolved(mv *mergeView, fx flatte.Effects[State]) {
 			s.checkDisk([]*openFile{f}, fx)
 		}
 		s.notice = "Resolved " + baseName(mv.path)
+		if tab := mergePrefix + mv.path; s.waitedFor(tab) {
+			s.closeTab(tab, fx) // which tells the command
+		}
+	}
+	if !s.stagesMerge(mv) {
+		if mv.writing {
+			return
+		}
+		mv.writing = true
+		flatte.Go(fx, "merge.write", func(context.Context) (struct{}, error) { return struct{}{}, write() },
+			func(s *State, _ struct{}, err error) {
+				mv.writing = false
+				if s.merges[mv.path] != mv {
+					return
+				}
+				if err != nil {
+					s.notice = "Not resolved: " + err.Error()
+					return
+				}
+				done(s, fx)
+			})
+		return
+	}
+	s.commitRunAt(s.commitTop(), "Resolving "+baseName(mv.path)+"…", func(ctx context.Context, top string) error {
+		if err := write(); err != nil || stale {
+			return err
+		}
+		rel, ok := within(realPath(top), realPath(disk))
+		if !ok {
+			return errors.New("the file is not in the repository")
+		}
+		return vcs.Stage(ctx, top, rel)
+	}, func(s *State, fx flatte.Effects[State]) {
+		mv.staged = !stale
+		done(s, fx)
 	}, fx)
 }
 
@@ -568,7 +610,10 @@ func (s *State) mergeBarAt(v paneView, mv *mergeView, g bool) layout.Node {
 	what := strconv.Itoa(open) + " " + pluralWord(open, "conflict", "conflicts") + " left"
 	switch {
 	case mv.resolved:
-		what = "Resolved and staged"
+		what = "Resolved"
+		if mv.staged {
+			what = "Resolved and staged"
+		}
 	case open == 0:
 		what = "All resolved: mark the file resolved"
 	}
@@ -583,7 +628,11 @@ func (s *State) mergeBarAt(v paneView, mv *mergeView, g bool) layout.Node {
 		)
 	}
 	if !mv.resolved {
-		resolved := layout.Button{NodeBase: layout.NodeBase{ID: v.id(idMergeResolved), PadLeft: 1, PadRight: 1, H: layout.Fixed(1), Tooltip: "Write the result and stage the file"}, Label: "Mark Resolved", Default: open == 0, Disabled: s.commit.busy != ""}
+		writes := "Write the result and stage the file"
+		if !s.stagesMerge(mv) {
+			writes = "Write the result"
+		}
+		resolved := layout.Button{NodeBase: layout.NodeBase{ID: v.id(idMergeResolved), PadLeft: 1, PadRight: 1, H: layout.Fixed(1), Tooltip: writes}, Label: "Mark Resolved", Default: open == 0, Disabled: s.commit.busy != ""}
 		if g {
 			resolved.H = layout.ControlSize()
 		}

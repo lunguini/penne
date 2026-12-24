@@ -200,8 +200,9 @@ type State struct {
 	// switchAfterSave: "Save All" chosen before opening another folder,
 	// opened once every save lands.
 	switchAfterSave *switchTarget
-	openOnScan      []string // files to open once the workspace scan lands
-	notice          string   // a one-line message for the status bar; cleared by the next key
+	openOnScan      []string     // files to open once the workspace scan lands
+	command         commandState // what the penne command asked of this window (command.go)
+	notice          string       // a one-line message for the status bar; cleared by the next key
 	// chordWait is a sequence's first stroke waiting for its second (⌘K M).
 	chordWait      chordWait
 	taps           modifierTaps   // a modifier tapped alone, toward a double tap (⇧⇧)
@@ -367,6 +368,9 @@ func App(s *State) flatte.App[State] {
 // the light editor starts only what editing its files needs.
 func Init(s *State, fx flatte.Effects[State]) {
 	s.hostAlone(fx)
+	if s.shell == nil {
+		s.startCommands(fx)
+	}
 	s.offerPreviousCrash(fx)
 	if s.light {
 		s.initLight(fx)
@@ -529,8 +533,9 @@ func Handle(s *State, ev flatte.Event, fx flatte.Effects[State]) {
 	left, wasEditor := s.currentFile().openFile, s.focused() == PaneEditor
 	s.followNavigation() // where the caret is before the event: work that landed since may have moved it
 	_, s.keyed = ev.(flatte.KeyEvent)
-	defer s.noteDocs()     // the very last: the documents as this window followed them (shareddocs.go)
-	defer s.memoProblems() // last: after every change the event and the follow-ups made
+	defer s.noteDocs()      // the very last: the documents as this window followed them (shareddocs.go)
+	defer s.settleWaits(fx) // the commands whose tab went
+	defer s.memoProblems()  // last: after every change the event and the follow-ups made
 	defer s.refreshTreeFindIfDue(fx)
 	defer s.loadWanted(fx)                                 // the folders a reveal or the shown file waits on
 	defer func() { s.autoSaveLeft(left, wasEditor, fx) }() // auto-save on focus change, once the event is done

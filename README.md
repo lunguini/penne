@@ -71,7 +71,7 @@ or file from the terminal:
 
 ```bash
 penne ~/Projects/my-project   # or just penne, in the project
-penne README.md               # a file opens in its repository
+penne README.md:12            # a file, at a line
 penne -tui                    # in the terminal instead of a window
 ```
 
@@ -134,6 +134,53 @@ brew install neurosnap/tap/zmx
 ```
 
 Builds from `main` aren't tested as a release is, so expect rough edges.
+
+## From the terminal
+
+`penne` opens in the Penne that is running, or starts it. A file goes to the
+window whose workspace holds it; from one of Penne's own terminals, to that
+window. `penne --new` starts another Penne.
+
+```bash
+penne main.go:42 notes.md     # several files, at a line; a new one is made when saved
+git show HEAD | penne -       # what is piped in
+penne --wait notes.md         # returns once the tab is closed
+penne --diff old.go new.go    # compare two files
+penne review                  # what the agent did here, else this branch's changes
+```
+
+While a command waits, a bar over the tab says so; **Save and Finish** (`⌘↩`,
+`⌥W` in a terminal) saves, closes it and lets the command go on. If Penne
+quits first, or the file is left with unsaved edits, the command fails.
+
+To use Penne as your editor (git commits, `git rebase -i`, `crontab -e`,
+`kubectl edit`, the external editor key of Claude Code and Codex), add to your
+shell's settings:
+
+```bash
+export EDITOR="penne --wait"  # fish: set -gx EDITOR "penne --wait"
+export VISUAL="$EDITOR"
+```
+
+For `git difftool` and `git mergetool`, add to `~/.gitconfig`:
+
+```ini
+[diff]
+	tool = penne
+[difftool]
+	prompt = false
+[difftool "penne"]
+	cmd = penne --wait --diff \"$LOCAL\" \"$REMOTE\"
+[merge]
+	tool = penne
+[mergetool "penne"]
+	cmd = penne --merge \"$LOCAL\" \"$REMOTE\" \"$BASE\" \"$MERGED\"
+	trustExitCode = true
+```
+
+Penne never changes these files itself. It compares files, not folders
+(`git difftool --dir-diff`). On Windows a running Penne cannot be reached:
+each command opens its own, in the terminal.
 
 ## Release
 
