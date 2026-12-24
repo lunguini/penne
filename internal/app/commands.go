@@ -888,7 +888,18 @@ func (s *State) is(k flatte.KeyEvent, id string) bool {
 // its scope allows; the chords a menu bar takes never reach it (a host
 // makes them the item's MenuEvent). It reports whether k was one.
 func (s *State) shortcut(k flatte.KeyEvent, fx flatte.Effects[State]) bool {
-	return s.shortcutIn(k, fx, anywhere)
+	if s.shortcutIn(k, fx, anywhere) {
+		return true
+	}
+	// A window's menu bar takes the editor's ⌘ chords from any pane, but for
+	// an item that is off (freeChords): it answers from any pane too.
+	if s.inWindow() && k.Mod.Contains(flatte.ModSuper) {
+		if id := s.lookup(k, inEditor); slices.Contains(saysWhenOff, id) {
+			s.menu(id, fx)
+			return true
+		}
+	}
+	return false
 }
 
 // terminalShortcut is shortcut for the chords that need a terminal
