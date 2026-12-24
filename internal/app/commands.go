@@ -153,6 +153,7 @@ const (
 	mNextChange           = "review.next"
 	mPrevChange           = "review.prev"
 	mReviewBranch         = "review.branch"
+	mReviewPull           = "review.pull"
 	mNextUnreviewed       = "review.nextUnreviewed"
 	mAcceptNext           = "review.acceptNext"
 	mComment              = "review.comment"
@@ -369,6 +370,7 @@ var commands = []command{
 
 	{id: mChangedFiles, label: "Changed Files", keys: []string{"cmd+alt+shift+d", "alt+c", "ctrl+alt+shift+d"}},
 	{id: mReviewBranch, label: "Review Branch…"},
+	{id: mReviewPull, label: "Review Pull Request…"},
 	{id: mShowChanges, label: "Show Changes", keys: []string{"cmd+d", "alt+d", "ctrl+d"}},
 	{id: mSemanticDiff, label: "Semantic Diff"},
 	{id: mNextChange, label: "Next Change", keys: []string{"cmd+alt+shift+]", "f7"}, scope: inEditor},

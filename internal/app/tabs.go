@@ -97,7 +97,7 @@ func (s *State) dropFile(path string, fx flatte.Effects[State]) {
 	s.settleWaits(fx) // while what the tab showed is still known
 	if isPage(path) {
 		s.dropDiff(path, fx)
-		s.dropChanges(path)
+		s.dropChanges(path, fx)
 		s.dropHistory(path)
 		s.dropMerge(path)
 		return

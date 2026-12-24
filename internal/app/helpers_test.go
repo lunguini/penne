@@ -74,6 +74,7 @@ func applyTestDeps(t testing.TB, s *State, options ...testOption) {
 		}
 		return vcs.ListBranches(ctx, path)
 	}
+	s.deps.openPulls = func(context.Context, string) ([]vcs.PullInfo, error) { return nil, errors.New("no network in tests") }
 	s.deps.pullRequest = func(context.Context, string, string) (vcs.PullInfo, error) {
 		return vcs.PullInfo{}, errors.New("no network in tests")
 	}

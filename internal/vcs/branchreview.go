@@ -110,6 +110,9 @@ func commitAt(ctx context.Context, top, ref string) (string, error) {
 		if ctx.Err() != nil {
 			return "", ctx.Err()
 		}
+		if IsPullRef(ref) {
+			return "", errors.New("the pull request is not fetched any more")
+		}
 		return "", fmt.Errorf("there is no branch %s", strings.TrimPrefix(strings.TrimPrefix(ref, "refs/heads/"), "refs/remotes/"))
 	}
 	return hash, nil

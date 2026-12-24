@@ -1,6 +1,7 @@
 package app
 
 import (
+	"cmp"
 	"slices"
 	"strconv"
 	"strings"
@@ -11,11 +12,14 @@ import (
 	"github.com/lunguini/flatte/flatui/layout"
 	"github.com/lunguini/flatte/theme"
 
+	"github.com/lunguini/penne/internal/agent"
 	"github.com/lunguini/penne/internal/fuzzy"
+	"github.com/lunguini/penne/internal/vcs"
 )
 
 // Choosing a branch by name: the one to review (Review Branch…), or the one
-// a review compares with.
+// a review compares with; or a pull request (Review Pull Request…,
+// pullreview.go).
 
 const (
 	idRefPick       = "refpick.panel"
@@ -32,6 +36,12 @@ type refPicker struct {
 	refs  []string // full refs
 	names []string // and as they are shown
 	hits  []fuzzy.Hit
+
+	pulls   bool // it is a pull request that is chosen
+	loading bool
+	err     error
+	found   []vcs.PullInfo // the open ones, as names
+	typed   vcs.PullRef    // the one whose number or URL is the query (a hit's Index is -1)
 	listScroll
 }
 
@@ -54,6 +64,9 @@ func (s *State) openRefPick(of string) {
 	reviewed := ""
 	if cl := s.changes[of]; cl != nil {
 		reviewed = cl.branch.ref
+		if a := cl.branch.asked; a != nil && a.base != "" {
+			p.refs, p.names = append(p.refs, a.base), append(p.names, a.into)
+		}
 		for _, ref := range info.Trunk {
 			add(ref)
 		}
@@ -89,7 +102,9 @@ func (s *State) closeRefPick() {
 
 func (p *refPicker) rank() {
 	p.hits = fuzzy.Rank(p.query.Value, p.names, 0)
-	p.cursor, p.top = 0, 0
+	if p.cursor, p.top = 0, 0; p.pulls {
+		p.rankPulls()
+	}
 }
 
 func (s *State) refPickKey(k flatte.KeyEvent, fx flatte.Effects[State]) {
@@ -114,8 +129,17 @@ func (s *State) chooseRef(fx flatte.Effects[State]) {
 	if p.cursor < 0 || p.cursor >= len(p.hits) {
 		return
 	}
-	ref := p.refs[p.hits[p.cursor].Index]
+	at := p.hits[p.cursor].Index
 	s.closeRefPick()
+	if p.pulls {
+		pull := p.typed
+		if at >= 0 && (pull.Number != p.found[at].Number || pull.URL == "") {
+			pull, _ = vcs.ParsePull(cmp.Or(p.found[at].URL, strconv.Itoa(p.found[at].Number)))
+		}
+		s.openPullTab(pull, fx)
+		return
+	}
+	ref := p.refs[at]
 	if p.of == "" {
 		s.reviewRef(ref, fx)
 	} else if cl := s.changes[p.of]; cl != nil {
@@ -149,6 +173,9 @@ func (s *State) refPickPanel(frameW int, g bool, _ *theme.Palette) layout.Node {
 	if cl := s.changes[p.of]; cl != nil {
 		in.Placeholder, now = "Compare "+branchReviewName(cl.branch.id)+" with", cl.branch.got.Base
 	}
+	if p.pulls {
+		return s.pullPickPanel(frameW, g, in)
+	}
 	var rows []kit.ListRow
 	for i := p.top; i < min(p.top+refPickRows, len(p.hits)); i++ {
 		at := p.hits[i].Index
@@ -163,4 +190,26 @@ func (s *State) refPickPanel(frameW int, g bool, _ *theme.Palette) layout.Node {
 	}
 	return kit.Popover{ID: idRefPick, Anchor: idRefPickAnchor, Width: pickerWidth(frameW, g), Field: in, FieldIcon: layout.IconSearch,
 		Rows: rows, Empty: "No matching branches"}.Layout()
+}
+
+// pullPickPanel is the picker over the open pull requests.
+func (s *State) pullPickPanel(frameW int, g bool, in layout.Input) layout.Node {
+	p := &s.refPick
+	in.Placeholder = "Pull request number, URL or title"
+	var rows []kit.ListRow
+	for i := p.top; i < min(p.top+refPickRows, len(p.hits)); i++ {
+		row := kit.ListRow{ID: refPickPrefix + strconv.Itoa(i), Icon: layout.IconBranch, Selected: i == p.cursor, Active: true}
+		if at := p.hits[i].Index; at < 0 {
+			row.Title = "Review " + pullName(p.typed.Number)
+		} else {
+			by := agent.PlainText(p.found[at].Author, 24)
+			if p.found[at].Draft {
+				by += " · draft"
+			}
+			row.Title, row.Trailing = p.names[at], []layout.Node{layout.Label{Text: by, Style: subtle}}
+		}
+		rows = append(rows, row)
+	}
+	return kit.Popover{ID: idRefPick, Anchor: idRefPickAnchor, Width: pickerWidth(frameW, g), Field: in, FieldIcon: layout.IconSearch,
+		Rows: rows, Empty: p.noPulls()}.Layout()
 }

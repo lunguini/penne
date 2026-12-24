@@ -15,7 +15,9 @@
 //     only show something: open files, a diff, a merge, a review. There is
 //     no request to run, type, save, resolve, accept or answer anything, and
 //     no text of the caller's is shown but the paths. What a wait ends with
-//     is the user's doing in Penne. Opening a folder does what opening it
+//     is the user's doing in Penne. A pull request's review fetches it, from
+//     a remote the repository has already, into refs of Penne's own; nothing
+//     is sent. Opening a folder does what opening it
 //     from Finder does (its language servers start), no more.
 //   - What comes in is a stranger's: a request has a size, a deadline and a
 //     number of files; a path is absolute, valid text of a bounded length,
@@ -80,7 +82,7 @@ type Request struct {
 	Files   []File `json:"files,omitempty"`
 	Wait    bool   `json:"wait,omitempty"`    // answer again once what was opened is closed
 	Window  string `json:"window,omitempty"`  // the Penne window whose terminal asks (agent.WindowID)
-	Session string `json:"session,omitempty"` // Review: a branch by its name, or a session by the start of its ID
+	Session string `json:"session,omitempty"` // Review: a branch by its name, a pull request by its number or URL, or a session by the start of its ID
 }
 
 // Reply is one line from Penne.

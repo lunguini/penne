@@ -339,8 +339,9 @@ func inTree(path, dir string) bool {
 }
 
 // dropChanges forgets a list once no pane has its tab.
-func (s *State) dropChanges(tab string) {
+func (s *State) dropChanges(tab string, fx flatte.Effects[State]) {
 	if dir, ok := s.closedPage(changesPrefix, tab); ok {
+		s.closePull(s.changes[dir], fx)
 		delete(s.changes, dir)
 	}
 }
@@ -372,7 +373,11 @@ func (s *State) changesClick(target string, fx flatte.Effects[State]) bool {
 		return false
 	}
 	if target == idChangesRefresh {
-		s.loadChanges(cl, fx)
+		if cl.branch != nil && cl.branch.asked != nil {
+			s.fetchPull(cl, fx)
+		} else {
+			s.loadChanges(cl, fx)
+		}
 		s.focus.Select(int(PaneEditor))
 		return true
 	}
@@ -599,6 +604,8 @@ func listSummary(cl *changeList) string {
 // changesPage is the list: a heading with Refresh, then a row per file.
 func (s *State) changesPageAt(v paneView, cl *changeList, g bool, p *theme.Palette) layout.Node {
 	switch {
+	case !cl.loaded && cl.err == nil && cl.branch != nil && cl.branch.asked != nil:
+		return note("Fetching " + branchReviewName(cl.branch.id) + "…")
 	case !cl.loaded && cl.err == nil:
 		return note("Listing changes…")
 	case errors.Is(cl.err, vcs.ErrNoRepo):

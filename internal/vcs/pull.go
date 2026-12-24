@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"os/exec"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -32,6 +33,7 @@ type PullInfo struct {
 	State    string // "OPEN", "CLOSED" or "MERGED"
 	Draft    bool
 	Base     string // the branch it is to be merged into
+	BaseTip  string // and the commit that was at, when last pushed or merged
 	Head     string // the commit it is at
 	Comments int    // in its conversation
 	Reviews  int    // submitted
@@ -54,30 +56,69 @@ const (
 	CheckSkipped
 )
 
-// PullRequest asks GitHub, through the gh the user has, about branch's pull
-// request (its name there) in dir's repository. It is the only thing here
-// that reaches the network without git: call it when the user asks.
-func PullRequest(ctx context.Context, dir, branch string) (PullInfo, error) {
+// PullRequest asks GitHub, through the gh the user has, about a pull request
+// of dir's repository: a branch's (its name there), or by its number or URL.
+// It and OpenPulls are the only things here that reach the network without
+// git: call them when the user asks.
+func PullRequest(ctx context.Context, dir, which string) (PullInfo, error) {
+	if which == "" || strings.HasPrefix(which, "-") {
+		return PullInfo{}, fmt.Errorf("invalid branch %q", which)
+	}
+	out, err := gh(ctx, dir, "pr", "view", which, "--json",
+		"number,title,body,url,author,state,isDraft,baseRefName,baseRefOid,headRefOid,comments,reviews,statusCheckRollup")
+	if err != nil {
+		return PullInfo{}, err
+	}
+	return parsePull(out)
+}
+
+// maxOpenPulls is how many open pull requests are listed.
+const maxOpenPulls = 100
+
+// OpenPulls asks GitHub, as PullRequest does, for the open pull requests of
+// dir's repository, the newest first: their numbers, titles, authors and
+// whether they are drafts.
+func OpenPulls(ctx context.Context, dir string) ([]PullInfo, error) {
+	out, err := gh(ctx, dir, "pr", "list", "--limit", strconv.Itoa(maxOpenPulls), "--json", "number,title,author,isDraft,url,state")
+	if err != nil {
+		return nil, err
+	}
+	return parsePulls(out)
+}
+
+func parsePulls(out []byte) ([]PullInfo, error) {
+	var each []json.RawMessage
+	if err := json.Unmarshal(out, &each); err != nil {
+		return nil, fmt.Errorf("gh: %w", err)
+	}
+	pulls := make([]PullInfo, len(each))
+	for i, one := range each {
+		var err error
+		if pulls[i], err = parsePull(one); err != nil {
+			return nil, err
+		}
+	}
+	return pulls, nil
+}
+
+// gh runs the GitHub CLI in dir, for a question.
+func gh(ctx context.Context, dir string, args ...string) ([]byte, error) {
 	gh, err := exec.LookPath("gh")
 	if err != nil {
-		return PullInfo{}, ErrNoGH
-	}
-	if branch == "" || strings.HasPrefix(branch, "-") {
-		return PullInfo{}, fmt.Errorf("invalid branch %q", branch)
+		return nil, ErrNoGH
 	}
 	ctx, cancel := context.WithTimeout(ctx, pullTimeout)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, gh, "pr", "view", branch, "--json",
-		"number,title,body,url,author,state,isDraft,baseRefName,headRefOid,comments,reviews,statusCheckRollup")
+	cmd := exec.CommandContext(ctx, gh, args...)
 	cmd.Dir = dir
 	cmd.Env = append(branchEnv(), "GH_PROMPT_DISABLED=1", "GH_NO_UPDATE_NOTIFIER=1", "NO_COLOR=1")
 	var stderr strings.Builder
 	cmd.Stderr = &stderr
 	out, err := cmd.Output()
 	if err != nil {
-		return PullInfo{}, pullError(ctx, err, stderr.String())
+		return nil, pullError(ctx, err, stderr.String())
 	}
-	return parsePull(out)
+	return out, nil
 }
 
 func pullError(ctx context.Context, err error, said string) error {
@@ -108,6 +149,7 @@ func parsePull(out []byte) (PullInfo, error) {
 		State             string
 		IsDraft           bool
 		BaseRefName       string
+		BaseRefOid        string
 		HeadRefOid        string
 		Author            struct{ Login string }
 		Comments          []json.RawMessage
@@ -124,7 +166,7 @@ func parsePull(out []byte) (PullInfo, error) {
 		return PullInfo{}, fmt.Errorf("gh: %w", err)
 	}
 	p := PullInfo{Number: got.Number, Title: got.Title, Body: got.Body, URL: got.URL, Author: got.Author.Login, State: got.State,
-		Draft: got.IsDraft, Base: got.BaseRefName, Head: got.HeadRefOid, Comments: len(got.Comments), Reviews: len(got.Reviews)}
+		Draft: got.IsDraft, Base: got.BaseRefName, BaseTip: got.BaseRefOid, Head: got.HeadRefOid, Comments: len(got.Comments), Reviews: len(got.Reviews)}
 	for _, c := range got.StatusCheckRollup {
 		check := PullCheck{Name: c.Name}
 		if c.Name == "" {

@@ -19,6 +19,7 @@ func IsBranchReview(id string) bool { return strings.HasPrefix(id, branchReviewP
 type BranchReview struct {
 	ID   string    `json:"id"`
 	Ref  string    `json:"ref"`            // the full ref last reviewed: a local one, or its remote's
+	Pull string    `json:"pull,omitempty"` // the pull request it is of, its number or URL ("": it is a branch)
 	Base string    `json:"base,omitempty"` // the ref the user compared it with ("": the main branch)
 	Tip  string    `json:"tip,omitempty"`  // the commit it was at when last looked at
 	Last time.Time `json:"last,omitzero"`  // and when that was
