@@ -124,7 +124,7 @@ func loadFile(ctx context.Context, root, path, lang string) (loaded, error) {
 	if err != nil {
 		return loaded{}, err
 	}
-	l := loaded{file: f, text: buffer.NewFile(f.Lines, f.CRLF, f.FinalNewline, f.AlternateEndings), lang: lang, origin: originIn(ctx, root, path)}
+	l := loaded{file: f, text: textOf(f), lang: lang, origin: originIn(ctx, root, path)}
 	if l.large = largeText(l.text); !l.large {
 		l.colors = colorsFor(path, l.text, lang)
 	}
