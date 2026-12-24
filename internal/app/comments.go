@@ -94,12 +94,15 @@ func (s *State) keptComments(sessions []agent.Session) []restore.Comment {
 	return out
 }
 
-// restoreComments adds the comments kept with the workspace.
+// restoreComments adds the comments kept with the workspace. One this
+// window had from an earlier visit may have been changed in another since.
 func (s *State) restoreComments(kept []restore.Comment) {
 	for _, c := range kept {
-		if s.comment(c.ID) == nil {
-			s.agents.comments = append(s.agents.comments, c)
+		if had := s.comment(c.ID); had != nil {
+			*had = c
+			continue
 		}
+		s.agents.comments = append(s.agents.comments, c)
 	}
 }
 
@@ -595,6 +598,31 @@ func (s *State) removeComment(id string) {
 	}
 	s.agents.comments = slices.DeleteFunc(s.agents.comments, func(c restore.Comment) bool { return c.ID == id })
 	s.commentsChanged(session)
+}
+
+// confirmUnsent does what takes n comments not sent with it, asking first
+// (title) when there are any.
+func (s *State) confirmUnsent(title, button string, n int, do func(*State), fx flatte.Effects[State]) {
+	if n == 0 {
+		do(s)
+		return
+	}
+	flatte.Alert(fx, "comments.unsent", flatte.AlertDialog{
+		Title:   title,
+		Message: unsentGo(n),
+		Buttons: []string{button, "Cancel"},
+	}, func(s *State, choice int, err error) {
+		switch {
+		case err != nil: // no dialogs on this host: never drop them silently
+			s.notice = strings.TrimSuffix(unsentGo(n), ".") + ": send or delete " + pluralWord(n, "it", "them") + " first"
+		case choice == 0:
+			do(s)
+		}
+	})
+}
+
+func unsentGo(n int) string {
+	return strconv.Itoa(n) + pluralWord(n, " comment not sent goes with it.", " comments not sent go with it.")
 }
 
 // reviewSession is the session whose review is shown ("": none).

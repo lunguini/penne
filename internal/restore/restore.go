@@ -90,8 +90,9 @@ type Workspace struct {
 	// Reviewed is the changes accepted in each session's review of a file
 	// (the session's ID, NUL, the file's path), by key, sorted.
 	Reviewed map[string][]string `json:"reviewed,omitempty"`
-	Comments []Comment           `json:"comments,omitempty"` // on sessions' changes, as written
-	Log      *Log                `json:"log,omitempty"`      // the Git Log's branches (nil: as they start)
+	// Comments are the user's on sessions' changes, kept apart (written.go).
+	Comments []Comment `json:"comments,omitempty"`
+	Log      *Log      `json:"log,omitempty"` // the Git Log's branches (nil: as they start)
 }
 
 // Comment is the user's comment on an agent session's changes: on lines of

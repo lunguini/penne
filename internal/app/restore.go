@@ -137,6 +137,9 @@ func (s *State) loadState(terms bool, fx flatte.Effects[State]) {
 			s.space.shared, s.switcher.list = r.shared, r.kept
 			if r.found || file != "" {
 				s.applyState(r.workspace, terms, fx)
+			} else { // forgotten, but for what the user wrote in its reviews
+				s.agents.sessions.Restore(root, r.workspace.Sessions)
+				s.restoreComments(r.workspace.Comments)
 			}
 			s.adoptLayers(r.project, r.workspace.Settings, fx)
 			checkpoint.Saw(root, s.snapshot()) // as this window holds it

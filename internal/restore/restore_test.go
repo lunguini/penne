@@ -384,7 +384,7 @@ func TestConcurrentCommentsMerge(t *testing.T) {
 	for _, c := range got.Comments {
 		words[c.ID] = c.Body
 	}
-	if want := map[string]string{"1": "ONE", "3": "three", "4": "four", "5": "five"}; !maps.Equal(words, want) {
+	if want := map[string]string{"1": "ONE", "3": "three", "4": "four", "5": "five", "6": "six"}; !maps.Equal(words, want) {
 		t.Fatalf("merged %v, want %v", words, want)
 	}
 	if !slices.ContainsFunc(got.Sessions, func(s agent.Session) bool { return s.ID == "t" }) {
