@@ -3,6 +3,8 @@ package syntax
 import (
 	"slices"
 	"sort"
+
+	"github.com/lunguini/penne/internal/buffer"
 )
 
 // Lines is read access to a text by line (buffer.Text has it).
@@ -33,8 +35,10 @@ type Colors struct {
 	total    int
 	cache    map[uint64][][]Span // highlighted chunks by hash: current, and recently replaced (undo)
 	inflight map[uint64]bool
-	lastMade int // chunks the last Edit rebuilt (tests)
-	snaps    int // edits that ended a chunk at an old boundary (tests)
+	host     *host // set for a language that holds others: each chunk then starts in a state of it
+	lastMade int   // chunks the last Edit rebuilt (tests)
+	restated int   // chunks an edit elsewhere made start in another state (tests)
+	snaps    int   // edits that ended a chunk at an old boundary (tests)
 }
 
 // resyncChunks bounds how far past an edit re-chunking runs before it
@@ -47,8 +51,9 @@ const resyncChunks = 8
 type entry struct {
 	Chunk  // Hash is computed when first needed (hashed)
 	hashed bool
-	spans  [][]Span // the chunk's colors, or until fresh, those carried over from before an edit
-	fresh  bool     // spans are this chunk's own highlight
+	state  hostState // what of a host file the chunk starts in
+	spans  [][]Span  // the chunk's colors, or until fresh, those carried over from before an edit
+	fresh  bool      // spans are this chunk's own highlight
 }
 
 // hash is entry k's hash, computed on first use: most chunks of a huge
@@ -56,7 +61,7 @@ type entry struct {
 func (c *Colors) hash(k int) uint64 {
 	e := &c.ents[k]
 	if !e.hashed {
-		e.Hash, e.hashed = chunkOf(c.text, e.Start, e.End).Hash, true
+		e.Hash, e.hashed = chunkOf(c.text, e.Start, e.End).Hash^e.state.hash(), true
 	}
 	return e.Hash
 }
@@ -65,6 +70,7 @@ func (c *Colors) hash(k int) uint64 {
 type Job struct {
 	Hash  uint64
 	Lines []string
+	state hostState
 }
 
 // NewColors chunks t for path, with nothing highlighted yet.
@@ -92,6 +98,14 @@ func NewColorsForLanguage(path string, t Lines, lang string) *Colors {
 	}
 	for _, ch := range boundsOf(scan, 0) {
 		c.ents = append(c.ents, entry{Chunk: ch})
+	}
+	if c.host = hosts[canonical]; c.host != nil {
+		st := c.host.start()
+		for k := range c.ents {
+			e := &c.ents[k]
+			e.state = st
+			st = c.host.scan(st, scan, e.Start, e.End, nil)
+		}
 	}
 	return c
 }
@@ -188,9 +202,17 @@ func (c *Colors) Edit(t Lines, from, oldEnd, newEnd int) {
 func (c *Colors) replace(t Lines, a, j int, made []Chunk, carry func(int) []Span) {
 	delta := t.Lines() - c.total
 	news := make([]entry, len(made))
+	st := c.host.start()
+	if a > 0 {
+		st = c.ents[a].state // the text before it is as it was
+	}
 	for i, ch := range made {
-		e := entry{Chunk: ch, hashed: true}
-		if spans, ok := c.cache[ch.Hash]; ok {
+		e := entry{Chunk: ch, hashed: true, state: st}
+		if c.host != nil {
+			e.Hash ^= st.hash()
+			st = c.host.scan(st, t, ch.Start, ch.End, nil)
+		}
+		if spans, ok := c.cache[e.Hash]; ok {
 			e.spans, e.fresh = spans, true
 		} else {
 			e.spans = make([][]Span, ch.End-ch.Start)
@@ -212,6 +234,17 @@ func (c *Colors) replace(t Lines, a, j int, made []Chunk, carry func(int) []Span
 	}
 	c.ents = slices.Concat(c.ents[:a], news, tail)
 	c.total, c.text = t.Lines(), t
+	if c.host != nil {
+		// An edit that opens or closes a script or a comment changes what
+		// the chunks after it start in; the first that starts as before ends
+		// that. They keep their old colors until highlighted again.
+		for k := a + len(news); k < len(c.ents) && c.ents[k].state != st; k++ {
+			e := &c.ents[k]
+			e.state, e.hashed, e.fresh = st, false, false
+			st = c.host.scan(st, t, e.Start, e.End, nil)
+			c.restated++
+		}
+	}
 	if len(c.cache) > len(c.ents)+256 { // keep current chunks only
 		keep := make(map[uint64][][]Span, len(c.ents))
 		for _, e := range c.ents {
@@ -270,7 +303,7 @@ func (c *Colors) Want(near, budget int) []Job {
 			continue
 		}
 		c.inflight[e.Hash] = true
-		jobs = append(jobs, Job{Hash: e.Hash, Lines: linesOf(c, e.Chunk)})
+		jobs = append(jobs, Job{Hash: e.Hash, Lines: linesOf(c, e.Chunk), state: e.state})
 		lines += e.End - e.Start
 	}
 	return jobs
@@ -330,13 +363,24 @@ func RunJobsForLanguage(path, lang string, jobs []Job, stop func() bool) map[uin
 		if i > 0 && stop != nil && stop() {
 			break
 		}
-		r, ok := HighlightLanguage(path, lang, j.Lines)
+		r, ok := highlightFrom(lang, j.Lines, j.state)
 		if !ok { // too large to parse: plain, not retried
 			r.Lines = make([][]Span, len(j.Lines))
 		}
 		out[j.Hash] = r.Lines
 	}
 	return out
+}
+
+// LanguageAt is the language at pos: the nested one there in a file that
+// holds others (PlainText when it has no grammar), else the file's. It
+// reads no more than pos's chunk.
+func (c *Colors) LanguageAt(pos buffer.Pos) string {
+	k := c.find(pos.Line)
+	if c.host == nil || k < 0 {
+		return c.language
+	}
+	return c.host.languageAt(c.ents[k].state, c.text, c.ents[k].Start, pos)
 }
 
 // linesOf copies a chunk's lines out of the text as of the last edit.

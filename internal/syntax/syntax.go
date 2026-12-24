@@ -95,17 +95,35 @@ func Highlight(path string, lines []string) (r Result, ok bool) {
 
 // HighlightLanguage highlights lines as lang, regardless of path's suffix.
 func HighlightLanguage(path, lang string, lines []string) (r Result, ok bool) {
+	return highlightFrom(lang, lines, hosts[lang].start())
+}
+
+// highlightFrom is HighlightLanguage for lines that start in state st of a
+// file holding other languages (see host).
+func highlightFrom(lang string, lines []string, st hostState) (r Result, ok bool) {
 	src := strings.Join(lines, "\n")
 	if len(src) > MaxBytes {
+		return Result{}, false
+	}
+	hl, name, ok := highlighterForName(lang)
+	if !ok {
 		return Result{}, false
 	}
 	// A file ends with a line break, and a grammar that ends a node at the
 	// break (INI's setting, nginx's block) reads the last line only with it.
 	b := append([]byte(src), '\n')
-	hl, name, ok := highlighterForName(lang)
-	if !ok {
-		return Result{}, false
+	var ranges []gotreesitter.HighlightRange
+	if h := hosts[name]; h != nil {
+		ranges = h.highlight(hl, b, lines, st)
+	} else {
+		ranges = hl.ranges(name, b)
 	}
+	return Result{Lang: name, Lines: split(ranges, lines)}, true
+}
+
+// ranges is b's captures in the highlighter's language, name, with that
+// language's own passes over them.
+func (hl *highlighter) ranges(name string, b []byte) []gotreesitter.HighlightRange {
 	var tree *gotreesitter.Tree
 	var ranges []gotreesitter.HighlightRange
 	hl.mu.Lock()
@@ -133,8 +151,7 @@ func HighlightLanguage(path, lang string, lines []string) (r Result, ok bool) {
 	if tree != nil {
 		tree.Release()
 	}
-	ranges = todoPass(ranges, b)
-	return Result{Lang: name, Lines: split(ranges, lines)}, true
+	return todoPass(ranges, b)
 }
 
 // stringEscapePass separates escapes from string captures for grammars that

@@ -265,15 +265,17 @@ func collectInline(n *gotreesitter.Node, sym gotreesitter.Symbol, out *[][2]uint
 }
 
 // overlay cuts the ranges in over out of base and appends them, so each byte
-// keeps at most one capture and the inline one wins where they meet.
+// keeps at most one capture and the inline one wins where they meet. The
+// ranges of over do not overlap each other.
 func overlay(base, over []gotreesitter.HighlightRange) []gotreesitter.HighlightRange {
 	sort.SliceStable(over, func(i, j int) bool { return over[i].StartByte < over[j].StartByte })
 	out := make([]gotreesitter.HighlightRange, 0, len(base)+len(over))
 	for _, b := range base {
 		pos := b.StartByte
-		for _, o := range over {
-			if o.EndByte <= pos || o.StartByte >= b.EndByte {
-				continue
+		first := sort.Search(len(over), func(i int) bool { return over[i].EndByte > pos })
+		for _, o := range over[first:] {
+			if o.StartByte >= b.EndByte {
+				break
 			}
 			if o.StartByte > pos {
 				out = append(out, gotreesitter.HighlightRange{StartByte: pos, EndByte: o.StartByte, Capture: b.Capture, PatternIndex: b.PatternIndex})
