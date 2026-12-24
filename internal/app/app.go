@@ -249,6 +249,8 @@ type State struct {
 	blameHover     blameHover              // the commit under the pointer in an annotate gutter
 	commitMessages map[string]string       // whole commit messages read for blame's hover, by hash
 	histories      map[string]*historyList // history tabs, by key
+	output         *outputPage             // the failed commit's output, in its tab
+	removed        map[string]removedTree  // worktrees of sessions and lists whose folders are gone (trees.go)
 	lochist        localHistory            // the workspace's kept versions (localhistory.go)
 	merges         map[string]*mergeView   // merge views, by file
 	search         searchState             // the Find in Files pane
@@ -986,7 +988,7 @@ func (s *State) key(k flatte.KeyEvent, fx flatte.Effects[State]) {
 	// extra cursors, then the selection, then, in a terminal, focus to the
 	// files. In a window it stays: Escape there makes sure nothing is open.
 	if s.focused() == PaneEditor {
-		if s.settingsKey(k, fx) || s.editorShortcut(k, fx) || s.diffKey(k) || s.changesKey(k, fx) || s.historyKeyEvent(k, fx) || s.mergeKey(k, fx) {
+		if s.settingsKey(k, fx) || s.editorShortcut(k, fx) || s.diffKey(k, fx) || s.changesKey(k, fx) || s.historyKeyEvent(k, fx) || s.outputKey(k, fx) || s.mergeKey(k, fx) {
 			return
 		}
 		if s.findShown() && s.find.focused && s.findKeyEvent(k, fx) {

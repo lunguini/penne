@@ -50,6 +50,9 @@ const (
 // reviewing reports a diff reviewing an agent session's changes, the
 // working copy against where its work began, or a branch's.
 func (dv *diffView) reviewing() bool {
+	if dv.treeGone {
+		return false
+	}
 	if dv.ofBranch() {
 		_, _, ok := branchRevOf(dv.rev)
 		return ok

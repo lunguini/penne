@@ -71,6 +71,7 @@ type changeList struct {
 	// agent is the session an Agents row opened the list for ("": none),
 	// whatever session filters: its diffs review its changes.
 	agent string
+	repo  string // of set.Top, a linked worktree (vcs.LinkedRepo)
 	// branch is the branch it reviews (branchreview.go; nil: none).
 	branch *branchReview
 	loaded bool // set holds a listing (kept while a refresh runs)
@@ -215,6 +216,7 @@ func (s *State) loadChanges(cl *changeList, fx flatte.Effects[State]) {
 		newest   time.Time // when a changed file was last written
 		stamps   map[string]workspace.FileStamp
 		unlisted int
+		repo     string
 	}
 	flatte.Latest(fx, "changes.load:"+key,
 		func(ctx context.Context) (listing, error) {
@@ -249,7 +251,7 @@ func (s *State) loadChanges(cl *changeList, fx flatte.Effects[State]) {
 				r.more = true
 				rows = append(rows, r)
 			}
-			l := listing{set: set, rows: rows, work: its.work, more: its.moreTotal, newest: newest, stamps: stampRows(root, rows)}
+			l := listing{set: set, rows: rows, work: its.work, more: its.moreTotal, newest: newest, stamps: stampRows(root, rows), repo: vcs.LinkedRepo(set.Top)}
 			if mine != nil {
 				l.unlisted = mine.unlisted(set)
 			}
@@ -260,7 +262,11 @@ func (s *State) loadChanges(cl *changeList, fx flatte.Effects[State]) {
 				return // the workspace changed, or the tab closed
 			}
 			cl.err, cl.listing = err, false
+			if err != nil {
+				s.lookAtTrees(fx) // its folder may be gone
+			}
 			if err == nil {
+				cl.repo = l.repo
 				was := cl.rows
 				cl.set, cl.rows, cl.work, cl.moreTotal, cl.loaded = l.set, l.rows, l.work, l.more, true
 				cl.stamps, cl.unlisted = l.stamps, l.unlisted
@@ -470,6 +476,9 @@ func (s *State) changesKey(k flatte.KeyEvent, fx flatte.Effects[State]) bool {
 	if cl == nil {
 		return false
 	}
+	if top := s.removedTop(cl); top != "" {
+		return s.removedKey(top, k, fx)
+	}
 	if s.briefKey(cl, k, fx) {
 		return true
 	}
@@ -607,6 +616,9 @@ func listSummary(cl *changeList) string {
 
 // changesPage is the list: a heading with Refresh, then a row per file.
 func (s *State) changesPageAt(v paneView, cl *changeList, g bool, p *theme.Palette) layout.Node {
+	if top := s.removedTop(cl); top != "" {
+		return s.removedPage(v, top, g)
+	}
 	switch {
 	case !cl.loaded && cl.err == nil && cl.branch != nil && cl.branch.asked != nil:
 		return note("Fetching " + branchReviewName(cl.branch.id) + "…")

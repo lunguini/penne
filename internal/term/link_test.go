@@ -1,6 +1,7 @@
 package term
 
 import (
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
@@ -126,5 +127,27 @@ func TestLinkSpanAtFindsOSC8AndFileLinks(t *testing.T) {
 	span, ok = s.LinkSpanAt(Pos{Line: 2, Col: 3})
 	if !ok || span.Empty() {
 		t.Fatalf("file hyperlink span = %+v, %v", span, ok)
+	}
+}
+
+func TestPlacesInALine(t *testing.T) {
+	for _, c := range []struct {
+		line, spans string
+	}{
+		{"ip.go:3:14: undefined: b", "ip.go:3:14 ip.go@3"},
+		{"at run (x.go:3) by main(y.go:4)", "x.go:3 x.go@3; y.go:4 y.go@4"},
+		{`  File "app/x.py", line 4, in <module>`, "app/x.py app/x.py@4"},
+		{"src/a.ts(12,3): error TS1005", "src/a.ts(12,3) src/a.ts@12"},
+		{"panic at 10:32:01 in thread 2", ""},
+		{"see ip.go and ./run.sh", ""},
+		{"a.go:1 b/c.go:2", "a.go:1 a.go@1; b/c.go:2 b/c.go@2"},
+	} {
+		var got []string
+		for _, p := range PlacesIn(c.line) {
+			got = append(got, fmt.Sprintf("%s %s@%d", string([]rune(c.line)[p.From:p.To]), p.Links[0].Path, p.Links[0].Line))
+		}
+		if strings.Join(got, "; ") != c.spans {
+			t.Errorf("PlacesIn(%q) = %q, want %q", c.line, strings.Join(got, "; "), c.spans)
+		}
 	}
 }

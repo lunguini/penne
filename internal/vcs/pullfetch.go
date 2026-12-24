@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"net/url"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -193,9 +192,6 @@ func FetchPull(ctx context.Context, dir string, p PullRef, info PullInfo) (Fetch
 
 func noSuchRef(err error) bool { return strings.Contains(err.Error(), "couldn't find remote ref") }
 
-// secret is a name and password in an address.
-var secret = regexp.MustCompile(`://[^/@\s]*@`)
-
 func (p PullRef) fetchError(remote string, err error) error {
 	switch {
 	case err == nil, errors.Is(err, context.Canceled):
@@ -203,8 +199,7 @@ func (p PullRef) fetchError(remote string, err error) error {
 	case noSuchRef(err):
 		return fmt.Errorf("%s has no pull request %d", remote, p.Number)
 	}
-	said, _, _ := strings.Cut(strings.TrimSpace(err.Error()), "\n")
-	return fmt.Errorf("could not fetch from %s: %s", remote, secret.ReplaceAllString(strings.TrimPrefix(said, "fatal: "), "://"))
+	return fmt.Errorf("could not fetch from %s: %s", remote, strings.TrimPrefix(Why(err.Error()), "fatal: "))
 }
 
 // DropPull forgets the refs FetchPull made for pull request number.

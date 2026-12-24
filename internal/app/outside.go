@@ -261,6 +261,12 @@ func (s *State) openLink(tm *terminal, m flatte.MouseEvent, fx flatte.Effects[St
 		look.bases, look.repos = append(look.bases, f.path), append(look.repos, f.path)
 	}
 	look.bases, look.repos = append(look.bases, look.root), append(look.repos, look.root)
+	s.openFound(look, links, fx)
+}
+
+// openFound opens the file a text's links name: the one match, or the one
+// chosen of several.
+func (s *State) openFound(look linkSearch, links []term.Link, fx flatte.Effects[State]) {
 	root := s.root
 	flatte.Latest(fx, "terminal.link",
 		func(ctx context.Context) ([]place, error) { return look.find(ctx, links), ctx.Err() },

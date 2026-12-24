@@ -228,6 +228,9 @@ var movedCases = map[string]struct {
 			s.agents.opinions = []restore.Opinion{{Review: "a", Found: []restore.Mistake{{Path: path, Says: "x"}}}}
 		},
 		func(s *State) string { return s.agents.opinions[0].Found[0].Path }},
+	"a failed commit's output": {
+		func(s *State, path string) { s.commit.failedTop = onDisk(s.rootAbs(), path) },
+		func(s *State) string { return namedIn(s, s.commit.failedTop) }},
 	"Files": {
 		func(s *State, path string) { s.emptyDirs = map[string]bool{path: true} },
 		func(s *State) string { return anyKey(s.emptyDirs) }},
@@ -409,6 +412,9 @@ var pathsHeld = map[string]string{
 	"app.settingsState.path":         "the workspace's own folder or file, or Penne's",
 	"app.space.file":                 "the workspace's own folder or file, or Penne's",
 	"app.switchTarget.root":          "the workspace's own folder or file, or Penne's",
+	"app.commitState.failedTop":      "a failed commit's output",
+	"app.outputPage.top":             "a failed commit's output",
+	"app.State.removed":              "folders that are gone, looked for again",
 	"app.branchAction.top":           "a repository's top, asked of git again",
 	"app.gitLog.top":                 "a repository's top, asked of git again",
 	"app.State.branchesSeen":         "a repository's top, asked of git again",

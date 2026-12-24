@@ -48,6 +48,45 @@ func (s *Screen) LinksAt(p Pos) []Link {
 	return links
 }
 
+// Placed is a place a line of text names with its line number, between
+// runes From and To.
+type Placed struct {
+	From, To int
+	Links    []Link // what it may name, the likeliest first
+}
+
+// PlacesIn are the places line names, as a compiler or a test prints them
+// (a.go:12:3, "a.py", line 4), for text that is on no screen.
+func PlacesIn(line string) []Placed {
+	text := []rune(line)
+	var out []Placed
+	for i := 0; i < len(text); i++ {
+		if unicode.IsSpace(text[i]) || strings.ContainsRune(pathSplits, text[i]) {
+			continue
+		}
+		from, to := pathRangeAt(text, i)
+		if to <= i {
+			continue
+		}
+		links := linksIn(text, i)
+		// a.ts(12,3): the position in brackets is part of the place.
+		if to < len(text) && text[to] == '(' {
+			if end := slices.Index(text[to:], ')'); end > 0 && parse(string(text[from:to+end+1])).Line > 0 {
+				to += end + 1
+			}
+		}
+		token := string(text[from:to])
+		links = slices.DeleteFunc(links, func(l Link) bool {
+			return l.Line == 0 || !strings.ContainsAny(l.Path, "./\\") || !strings.Contains(token, l.Path)
+		})
+		if len(links) > 0 {
+			out = append(out, Placed{From: from, To: to, Links: links})
+		}
+		i = to - 1
+	}
+	return out
+}
+
 // wrapped is the rows the line at p runs over: a row whose last cell is
 // taken runs on into one whose first is.
 func (s *Screen) wrapped(p Pos) (first, last int) {
@@ -247,6 +286,9 @@ func urlRangeAt(text []rune, i int) (string, int, int) {
 	return "", 0, 0
 }
 
+// pathSplits end a path written in text, as spaces do.
+const pathSplits = "()[]{}<>\"'`,;=|*"
+
 func pathRangeAt(text []rune, i int) (int, int) {
 	if i < 0 || i >= len(text) || unicode.IsSpace(text[i]) {
 		return 0, 0
@@ -266,12 +308,11 @@ func pathRangeAt(text []rune, i int) (int, int) {
 			return from, to
 		}
 	}
-	const splits = "()[]{}<>\"'``,;=|*"
 	from, to := i, i+1
-	for from > 0 && !unicode.IsSpace(text[from-1]) && !strings.ContainsRune(splits, text[from-1]) {
+	for from > 0 && !unicode.IsSpace(text[from-1]) && !strings.ContainsRune(pathSplits, text[from-1]) {
 		from--
 	}
-	for to < len(text) && !unicode.IsSpace(text[to]) && !strings.ContainsRune(splits, text[to]) {
+	for to < len(text) && !unicode.IsSpace(text[to]) && !strings.ContainsRune(pathSplits, text[to]) {
 		to++
 	}
 	for to > from && strings.ContainsRune(".,;:!?", text[to-1]) {
