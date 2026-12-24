@@ -86,6 +86,12 @@ func ChangesAgainst(ctx context.Context, dir, base string, paths ...string) (Cha
 	return listChanges(ctx, top, cs, paths...)
 }
 
+// MergeBase is the commit rev and the others (of the repository holding
+// dir) come from: with several others, the latest rev shares with any.
+func MergeBase(ctx context.Context, dir, rev string, others ...string) (string, error) {
+	return git(ctx, dir, append([]string{"merge-base", rev}, others...)...)
+}
+
 // DifferBetween are the files, of paths (from the top; none: any), that
 // differ between two revisions.
 func DifferBetween(ctx context.Context, dir, from, to string, paths ...string) (map[string]bool, error) {

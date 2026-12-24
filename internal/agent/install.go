@@ -2,6 +2,8 @@ package agent
 
 import (
 	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -26,6 +28,29 @@ const (
 	// compares it and never sends it (see hold.go).
 	EnvHookKey = "PENNE_HOOK_KEY"
 )
+
+// WindowID names the Penne window whose hooks report to url, for a command
+// run in one of its terminals to say where it is from: a hash, so the URL
+// (whoever has it can report) is not handed around. "" for no URL.
+func WindowID(url string) string {
+	if url == "" {
+		return ""
+	}
+	sum := sha256.Sum256([]byte("penne window\n" + url))
+	return hex.EncodeToString(sum[:16])
+}
+
+// WindowOf is the WindowID of the terminal a process with this environment
+// runs in: the hook file's Penne when there is one, as the hooks read it.
+func WindowOf(getenv func(string) string) string {
+	url := getenv(EnvHookURL)
+	if file := getenv(EnvHookFile); file != "" {
+		if b, err := os.ReadFile(file); err == nil {
+			url, _, _ = strings.Cut(string(b), "\n")
+		}
+	}
+	return WindowID(url)
+}
 
 // HookCommand is the hook Penne adds to Claude Code: it posts the event to
 // Penne's receiver when run inside a Penne terminal, and does nothing
