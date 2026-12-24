@@ -317,6 +317,10 @@ func copyIndex(from, to string) error {
 // RenamedSince are the files of the working tree that holds dir that were
 // renamed since base, among all its files.
 func RenamedSince(ctx context.Context, dir, base string) ([]Change, error) {
+	gone, err := gitRaw(ctx, dir, "diff", "--no-ext-diff", "--no-renames", "--diff-filter=D", "--name-only", "-z", base, "--")
+	if err != nil || len(gone) == 0 { // most often: the rest reads every changed file
+		return nil, err
+	}
 	cs, err := ChangesAgainst(ctx, dir, base)
 	return slices.DeleteFunc(cs.Files, func(c Change) bool { return c.From == "" }), err
 }

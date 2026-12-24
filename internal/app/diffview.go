@@ -708,6 +708,7 @@ func (s *State) compareLines(dv *diffView, from *openFile, ver uint64, lang stri
 		dv.pairs, dv.rpairs = result.pairs, result.rpairs
 		dv.configChanges, dv.configOK = result.configChanges, result.configOK
 		dv.opsVersion++
+		s.followLook(dv)
 		s.placeComments(dv)
 		if detached { // the disk may have what was saved, or not what was discarded
 			s.reloadDiffDisk(key, dv, lang, fx)
@@ -761,6 +762,9 @@ func (s *State) cancelDiffWork(key string, fx flatte.Effects[State]) {
 func (s *State) dropDiff(tab string, fx flatte.Effects[State]) {
 	if key, ok := s.closedPage(diffPrefix, tab); ok {
 		s.cancelDiffWork(key, fx)
+		if dv := s.diffs[key]; dv != nil {
+			s.endLook(dv)
+		}
 		delete(s.diffs, key)
 		delete(s.jumps, tab)
 	}
@@ -1056,7 +1060,7 @@ func (s *State) diffBodyAt(v paneView, dv *diffView, p *theme.Palette) layout.No
 	}
 	end := min(top+n, len(rows))
 	gw := max(len(strconv.Itoa(max(len(dv.base.Lines), len(dv.work)))), 3)
-	d := diffRows{s: s, dv: dv, p: p, pal: codePaletteOf(p), dc: diffColorsOf(p), w: max(v.body.W, 20), gw: gw, accepted: s.acceptedLines(dv, rows[top:end]), current: dv.currentLines()}
+	d := diffRows{s: s, dv: dv, p: p, pal: codePaletteOf(p), dc: diffColorsOf(p), w: max(v.body.W, 20), gw: gw, accepted: dv.changeLines(rows[top:end], s.reviewAccepted(dv), false), fresh: dv.changeLines(rows[top:end], s.newChanges(dv), true), current: dv.currentLines()}
 	side := s.sideBySideAt(v.body.W)
 	out := make([]string, 0, end-top)
 	for i, r := range rows[top:end] {

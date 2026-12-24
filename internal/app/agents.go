@@ -41,10 +41,12 @@ type agentState struct {
 	// accepted is the changes marked reviewed in each session's review of
 	// a file (session, NUL, diff path), by hunkKey (agentreview.go).
 	accepted map[string]map[string]bool
-	comments []restore.Comment // the user's on sessions' changes, in the order written (comments.go)
-	messages []restore.Message // of comments, reworded and not sent (commentsend.go)
-	narrow   bool              // Files and Changed Files show only its files
-	touched  touches           // what its files are to the tree (refreshTouches)
+	looks    map[string]*fileLook // what was seen of each file, by the same keys (reviewnew.go)
+	shownNew map[string]bool      // the new changes the walk went to, by those keys and theirs
+	comments []restore.Comment    // the user's on sessions' changes, in the order written (comments.go)
+	messages []restore.Message    // of comments, reworded and not sent (commentsend.go)
+	narrow   bool                 // Files and Changed Files show only its files
+	touched  touches              // what its files are to the tree (refreshTouches)
 
 	clock    time.Time // now, for how long sessions have waited (a tick old)
 	listing  bool      // a listing of sessions is being made

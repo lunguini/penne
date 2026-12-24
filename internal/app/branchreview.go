@@ -58,10 +58,10 @@ type branchReview struct {
 	files map[string]bool
 
 	// before is what the branch had when the user last looked, before the
-	// commits listed came (nil: never), fresh how many changes each file has
-	// that it had not, and looked that the user was here since they did.
+	// commits listed came (nil: never), fresh the changes of each file
+	// (by its path from the top, the beginnings of their marks) that it had not, and looked that the user was here since they did.
 	before *restore.BranchReview
-	fresh  map[string]int
+	fresh  map[string]map[string]bool
 	looked bool
 
 	pull pullState
@@ -77,7 +77,7 @@ func (cl *changeList) fixed() bool { return cl.branch != nil && !cl.branch.inWor
 func (br *branchReview) news() int {
 	n := 0
 	for _, k := range br.fresh {
-		n += k
+		n += len(k)
 	}
 	return n
 }
@@ -89,7 +89,7 @@ func (cl *changeList) shows(i int) bool {
 	case br == nil || br.only == "":
 		return true
 	case br.only == onlyNew:
-		return br.fresh[cl.rows[i].Path] > 0
+		return len(br.fresh[cl.rows[i].Path]) > 0
 	}
 	return br.changed(cl.rows[i].Change)
 }
@@ -330,7 +330,7 @@ func (s *State) branchRead(cl *changeList) {
 	if br.before == nil {
 		return
 	}
-	br.fresh = map[string]int{}
+	br.fresh = map[string]map[string]bool{}
 	for _, r := range cl.rows {
 		review := cl.reviews[r.path]
 		if review == nil {
@@ -344,14 +344,10 @@ func (s *State) branchRead(cl *changeList) {
 		for k := range slices.Chunk([]byte(was), seenKey) {
 			seen[string(k)] = true
 		}
-		n := 0
-		for _, key := range seenKeys(r, review) {
-			if !seen[key[:seenKey]] {
-				n++
-			}
-		}
-		if n > 0 {
-			br.fresh[r.Path] = n
+		fresh := seenSet(seenKeys(r, review))
+		maps.DeleteFunc(fresh, func(key string, _ bool) bool { return seen[key] })
+		if len(fresh) > 0 {
+			br.fresh[r.Path] = fresh
 		}
 	}
 	if br.only == onlyNew && len(br.fresh) == 0 {
@@ -359,9 +355,12 @@ func (s *State) branchRead(cl *changeList) {
 	}
 }
 
-// noteLook keeps what the branch review on show has as looked at: the user
-// did something there, with all of it read.
+// noteLook keeps what the review on show has as looked at: the user did
+// something there, with all of a branch read, or a file of a session's.
 func (s *State) noteLook() {
+	if dv := s.shownDiff(); dv != nil {
+		s.lookAt(dv)
+	}
 	id := s.reviewSession()
 	if !restore.IsBranchReview(id) {
 		return

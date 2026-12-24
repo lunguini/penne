@@ -118,6 +118,9 @@ func (s *State) carryName(id, from, to string) {
 	if marks := s.agents.accepted[acceptedKey(id, from)]; len(marks) > 0 {
 		maps.Copy(s.acceptedOf(acceptedKey(id, to)), marks)
 	}
+	if l := s.agents.looks[acceptedKey(id, from)]; l != nil && s.agents.looks[acceptedKey(id, to)] == nil {
+		s.agents.looks[acceptedKey(id, to)] = &fileLook{had: maps.Clone(l.had), now: maps.Clone(l.now)}
+	}
 	for i := range s.agents.comments {
 		if c := &s.agents.comments[i]; c.Session == id && c.Path == from {
 			c.Path = to
