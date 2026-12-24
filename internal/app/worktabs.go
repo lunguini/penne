@@ -137,8 +137,8 @@ func (sh *Shell) addNative(w, h int) *nativeWindow {
 	return n
 }
 
-// show makes w the workspace its window shows; the keyboard stays with that
-// window.
+// show makes w the workspace its window shows; the keyboard stays with the
+// window that has it.
 func (sh *Shell) show(w *shellWindow) {
 	n := sh.nativeOf(w)
 	if n == nil || n.shown == w.id {
@@ -150,16 +150,23 @@ func (sh *Shell) show(w *shellWindow) {
 	n.shown = w.id
 }
 
-// front shows w and gives it the keyboard.
+// front shows w and brings its window to the front with the keyboard.
 func (sh *Shell) front(w *shellWindow) {
 	sh.show(w)
 	sh.key = w.id
+	if n := sh.nativeOf(w); n != nil {
+		sh.fx.FocusWindow(n.id)
+	}
 }
 
-// comeForward shows the workspace in its window, before it asks something.
+// comeForward brings the workspace to the front: it asks something, or was
+// gone to from another.
 func (s *State) comeForward() {
-	if s.shell != nil {
-		s.shell.show(s.shell.windowOf(s))
+	if s.shell == nil {
+		return
+	}
+	if w := s.shell.windowOf(s); w != nil {
+		s.shell.front(w)
 	}
 }
 
@@ -197,7 +204,7 @@ func (sh *Shell) moveOut(w *shellWindow) {
 	own := sh.addNative(w.s.frameW, w.s.frameH)
 	own.spaces, own.shown = []string{w.id}, w.id
 	if key {
-		sh.key = w.id
+		sh.front(w)
 	}
 }
 
@@ -271,14 +278,25 @@ func (sh *Shell) closeOthers(w *shellWindow) {
 	}
 }
 
+// closeWindow closes window n: its tabs one after another, and with the last
+// of them the window. Cancel at one keeps it and the rest.
+func (sh *Shell) closeWindow(n *nativeWindow) {
+	sh.closing = slices.Clone(n.spaces)
+	sh.closeNext()
+}
+
 func (sh *Shell) closeNext() {
 	for len(sh.closing) > 0 {
 		w := sh.windows[sh.closing[0]]
 		sh.closing = sh.closing[1:]
-		if w != nil {
-			sh.requestClose(w)
-			return // left goes on with the rest
+		if w == nil {
+			continue
 		}
+		sh.requestClose(w) // left goes on with the rest
+		if sh.windows[w.id] == w {
+			sh.show(w) // it asks, or waits for a save and says so
+		}
+		return
 	}
 }
 

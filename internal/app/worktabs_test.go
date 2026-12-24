@@ -314,8 +314,8 @@ func TestAHiddenWorkspaceTakesTheWindowsSizeAsItShows(t *testing.T) {
 	}
 }
 
-// A dialog of a hidden workspace shows that workspace; the keyboard follows
-// in the window in front only.
+// A dialog of a hidden workspace shows that workspace, and brings its window
+// to the front.
 func TestAHiddenWorkspaceShowsBeforeItAsks(t *testing.T) {
 	t.Parallel()
 	d, sh, ws := openTabs(t, "penne", "vue", "flatte")
@@ -328,8 +328,98 @@ func TestAHiddenWorkspaceShowsBeforeItAsks(t *testing.T) {
 	d.Send(flatte.MenuEvent{ID: mMoveWorkTabOut})
 	ws[1].s.chooseOpen(ws[1].fx, "test", flatte.OpenDialog{}, func(*State, []string, error) {})
 	wantTabs(t, sh, "penne [vue]", "[flatte]")
-	if sh.key != ws[2].id {
+	d.Settle() // the host answers with its focus
+	if sh.key != ws[1].id {
 		t.Fatalf("key %q", sh.key)
+	}
+}
+
+// The window's close button closes its tabs, asking for each; Cancel keeps
+// that one and the rest. Another window stays.
+func TestClosingAWindowAsksTabByTab(t *testing.T) {
+	t.Parallel()
+	d, sh, ws := openTabs(t, "penne", "vue", "flatte", "notes")
+	d.Send(flatte.MenuEvent{ID: mMoveWorkTabOut})
+	openIn(t, d, ws[1], "README.md")
+	focusWindow(d, ws[0])
+	ws[1].s.currentFile().doc.Insert("x")
+	closeButton := flatte.WindowEvent{Window: "", Kind: flatte.WindowCloseRequest}
+	d.Send(closeButton)
+	wantTabs(t, sh, "[vue] flatte", "[notes]")
+	if dlg, ok := d.Dialog(); !ok || dlg.Alert == nil || !strings.Contains(dlg.Alert.Title, "README.md") {
+		t.Fatalf("it did not ask: %+v", dlg)
+	}
+	d.Answer(flatte.DialogResult{Button: quitCancel})
+	wantTabs(t, sh, "[vue] flatte", "[notes]")
+	d.Send(closeButton)
+	d.Answer(flatte.DialogResult{Button: quitDiscard})
+	wantTabs(t, sh, "[notes]")
+	if sh.key != ws[3].id || d.Quit() {
+		t.Fatalf("key %q, quit %v", sh.key, d.Quit())
+	}
+}
+
+// Going to what is in another window brings that window to the front: a
+// workspace open there, a file of it, an agent that waits there.
+func TestGoingToAnotherWindowRaisesIt(t *testing.T) {
+	t.Parallel()
+	d, sh, ws := openTabs(t, "penne", "vue")
+	d.Send(flatte.MenuEvent{ID: mMoveWorkTabOut})
+	d.Settle()
+	away := func() {
+		t.Helper()
+		d.Send(flatte.WindowEvent{Window: sh.nativeOf(ws[1]).id, Kind: flatte.WindowFocused})
+		if sh.key != ws[1].id {
+			t.Fatalf("key %q", sh.key)
+		}
+	}
+	came := func(what string) {
+		t.Helper()
+		d.Settle()
+		if sh.key != ws[0].id {
+			t.Fatalf("%s: key %q", what, sh.key)
+		}
+	}
+	away()
+	openFolderIn(t, d, ws[0].s.rootAbs())
+	came("its folder opened again")
+	away()
+	d.Send(flatte.OpenFilesEvent{Paths: []string{filepath.Join(ws[0].s.rootAbs(), "README.md")}})
+	came("a file of it")
+	away()
+	waits(ws[0].s)
+	s := ws[1].s
+	s.nextWaiting(1, ws[1].fx)
+	if !slices.Contains(s.waitingStops(), idWaitingTerminal) {
+		t.Fatal("no way to the agent's terminal")
+	}
+	s.waitingTerminal(ws[1].fx)
+	came("its agent")
+	if s.waiting.open {
+		t.Fatal("the panel stays open")
+	}
+}
+
+// A full screen shows no window buttons: every header starts at the edge.
+func TestFullScreenHeaderStartsAtTheEdge(t *testing.T) {
+	t.Parallel()
+	m := windowMetrics
+	left := func(s *State, id string, full bool) float64 {
+		t.Helper()
+		sc := layout.LayoutScene(View(s, flatte.RenderContext{Width: 140, Height: 40, Graphical: true, FullScreen: full}).Root, 140*m.Column, 40*m.Line, m)
+		r, ok := sc.Rects[id]
+		if !ok {
+			t.Fatalf("no %s", id)
+		}
+		return r.X
+	}
+	sh := threeWorkspaces(t)
+	s := sh.keyWindow().s
+	one := shellOf(t, "penne").keyWindow().s
+	for id, s := range map[string]*State{workTabPrefix + sh.key: s, idSpaceButton: one} {
+		if a, b := left(s, id, false), left(s, id, true); a < trafficLightsW || b > paneGapPoints+1 {
+			t.Errorf("%s at %v, in a full screen %v", id, a, b)
+		}
 	}
 }
 

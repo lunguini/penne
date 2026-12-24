@@ -338,7 +338,7 @@ func (sh *Shell) window(e flatte.WindowEvent) {
 	case flatte.WindowCloseRequest:
 		if w := sh.shownIn(e.Window); w != nil {
 			sh.key = w.id
-			sh.requestClose(w)
+			sh.closeWindow(sh.nativeOf(w))
 		}
 	case flatte.WindowReopen:
 		sh.reopen()
@@ -387,7 +387,6 @@ func (sh *Shell) quitNext() {
 	for _, id := range sh.order() {
 		w := sh.windows[id]
 		if !sh.done[id] || w.s.leaveWait() != "" { // an auto-save since it was asked lands first
-			sh.key = sh.nativeOf(w).shown // w shows itself if it has to ask
 			w.s.requestLeave("quitting", w.fx)
 			if sh.quitting && !sh.done[id] { // or if it is waited for
 				sh.front(w)

@@ -24,6 +24,7 @@ const (
 	menuGitPrefix      = "git"
 	menuAgentsPrefix   = "agents"
 	menuTermPrefix     = "term"
+	menuWindowPrefix   = "window"
 	menuHelpPrefix     = "help"
 )
 
@@ -46,6 +47,7 @@ var menuCatalog = [...]commandMenu{
 	{menuGitPrefix, "Git", layout.IconBranch},
 	{menuAgentsPrefix, "Agents", layout.IconSparkle},
 	{menuTermPrefix, "Terminal", layout.IconTerminal},
+	{menuWindowPrefix, "Window", layout.IconSidebarRight}, // joins the system's own
 	{menuHelpPrefix, "Help", layout.IconInfo},
 }
 
@@ -259,9 +261,7 @@ func Menus(s *State) []flatte.Menu {
 	}
 	if s.shell != nil { // a window tab needs windows
 		items[menuFilePrefix] = slices.Insert(items[menuFilePrefix], 0, item(mNewTab), sep)
-		view := items[menuViewPrefix] // Flatte has the Window menu to itself
-		after := slices.IndexFunc(view, func(it flatte.MenuItem) bool { return it.ID == mPrevTab }) + 1
-		items[menuViewPrefix] = slices.Insert(view, after, append([]flatte.MenuItem{sep}, s.workTabItems()...)...)
+		items[menuWindowPrefix] = s.workTabItems()
 	}
 	menus := make([]flatte.Menu, 0, len(menuCatalog))
 	for _, menu := range menuCatalog {

@@ -113,7 +113,7 @@ func (s *State) ideView(ctx flatte.RenderContext, g bool, pal *theme.Palette) []
 		}
 	}
 	return []layout.Node{
-		s.header(g),
+		s.header(g, ctx.FullScreen),
 		layout.Row{NodeBase: layout.NodeBase{H: layout.Grow(1)}, Children: cols},
 		s.status(g, ctx.Width),
 	}
@@ -194,9 +194,20 @@ func (s *State) title() string {
 	return name + " — Penne"
 }
 
+// headerLead is the room before a window's header: clear of the window
+// buttons, or in a full screen, which shows none, in line with the panes.
+func headerLead(full bool) layout.Node {
+	sp := layout.NewSpacer()
+	sp.W = layout.Points(trafficLightsW)
+	if full {
+		sp.W = layout.Points(paneGapPoints)
+	}
+	return sp
+}
+
 // header is the title bar in a window (taller, clear of the window
-// buttons) and a one-line bar in a terminal.
-func (s *State) header(g bool) layout.Node {
+// buttons, which a full screen has none of) and a one-line bar in a terminal.
+func (s *State) header(g, full bool) layout.Node {
 	var info string
 	switch {
 	case s.noFolder: // nothing to report
@@ -211,9 +222,7 @@ func (s *State) header(g bool) layout.Node {
 	var lead []layout.Node
 	if g {
 		base = layout.NodeBase{H: layout.Points(TitleBarPoints), PadRight: 1} // the strip the window reserved
-		sp := layout.NewSpacer()
-		sp.W = layout.Points(trafficLightsW)
-		lead = append(lead, sp)
+		lead = append(lead, headerLead(full))
 	}
 	// The branch is beside the project it is of.
 	var left []layout.Node

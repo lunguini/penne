@@ -146,7 +146,7 @@ func (s *State) promoteLight(root string, fx flatte.Effects[State]) {
 // the shown file and Open Folder as Project, the editor panes and the
 // status bar.
 func (s *State) lightView(ctx flatte.RenderContext, g bool, pal *theme.Palette) []layout.Node {
-	return s.panesOnlyView(s.lightHeader(g, ctx.Width), ctx, g, pal)
+	return s.panesOnlyView(s.lightHeader(g, ctx.FullScreen, ctx.Width), ctx, g, pal)
 }
 
 // panesOnlyView is a frame of header, the editor panes and the status bar:
@@ -162,14 +162,12 @@ func (s *State) panesOnlyView(header layout.Node, ctx flatte.RenderContext, g bo
 
 // lightHeader is the light editor's title bar: the shown file's place and
 // the action that opens a project.
-func (s *State) lightHeader(g bool, frameW int) layout.Node {
+func (s *State) lightHeader(g, full bool, frameW int) layout.Node {
 	base := layout.NodeBase{H: layout.Fixed(1), PadLeft: 1, PadRight: 1}
 	var kids []layout.Node
 	if g {
 		base = layout.NodeBase{H: layout.Points(TitleBarPoints), PadRight: 1}
-		sp := layout.NewSpacer()
-		sp.W = layout.Points(trafficLightsW)
-		kids = append(kids, sp)
+		kids = append(kids, headerLead(full))
 	}
 	// As a document's title: the shown file's name, then its folder dimmed
 	// (~ for home), at most a third of the bar, cut in the middle keeping

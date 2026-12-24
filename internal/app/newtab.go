@@ -69,5 +69,5 @@ func (s *State) newTabKey(k flatte.KeyEvent, fx flatte.Effects[State]) bool {
 // picker in the editor area and the status bar; no side bars or tools, as
 // there is no workspace for them.
 func (s *State) newTabView(ctx flatte.RenderContext, g bool, pal *theme.Palette) []layout.Node {
-	return s.panesOnlyView(s.header(g), ctx, g, pal)
+	return s.panesOnlyView(s.header(g, ctx.FullScreen), ctx, g, pal)
 }
