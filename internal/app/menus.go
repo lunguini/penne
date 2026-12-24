@@ -285,7 +285,8 @@ func (s *State) freeChords(items []flatte.MenuItem) {
 
 // saysWhenOff are the commands that say, wherever the keyboard is, that they
 // have nothing to go to. Those whyNot speaks for are not here.
-var saysWhenOff = []string{mNextWaiting, mNextComment, mPrevComment, mShowBookmarks, mFileSymbols}
+var saysWhenOff = []string{mNextWaiting, mNextComment, mPrevComment, mShowBookmarks, mFileSymbols,
+	mNextChange, mPrevChange, mRevertChange}
 
 // dimBehindOverlay disables it, or the items under it, while the open
 // overlay keeps its command back; Close Tab closes the overlay.
