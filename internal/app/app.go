@@ -559,6 +559,7 @@ func Handle(s *State, ev flatte.Event, fx flatte.Effects[State]) {
 	defer s.requestFind(false, fx)                              // edits and file switches keep the matches current
 	defer func() { s.colorize(s.currentFile().openFile, fx) }() // scrolling colors what comes into view (the file as of the end)
 	defer s.colorizeDiff(fx)                                    // and so does the shown diff (after the refresh below)
+	defer s.colorizeMerge(fx)                                   // and the shown merge view
 	defer s.refreshDiffs(fx)                                    // diffs follow edits to their files
 	defer s.followProject(fx)                                   // the window turns to the project chosen
 	defer s.revealTabs()                                        // the shown tabs stay in view
@@ -1011,13 +1012,10 @@ func (s *State) key(k flatte.KeyEvent, fx flatte.Effects[State]) {
 func (s *State) treeKey(k flatte.KeyEvent, fx flatte.Effects[State]) {
 	tree := s.filesTree()
 	id := tree.CursorID()
+	if s.treeShortcut(k, fx) { // New File, Rename and Move to Trash by the keymap
+		return
+	}
 	switch {
-	case k.Key == flatte.KeyF2:
-		s.beginTreeRename(id)
-	case k.Key == flatte.KeyBackspace && primary(k):
-		if id != "" {
-			s.confirmTreeTrash(id, fx)
-		}
 	case isRune(k, 'k'):
 		tree.MoveUp()
 	case isRune(k, 'j'):

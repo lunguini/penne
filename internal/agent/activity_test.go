@@ -16,26 +16,34 @@ func TestSessionNow(t *testing.T) {
 	}
 	ev("UserPromptSubmit", map[string]any{"prompt": "fix it"})
 	for _, c := range []struct {
-		tool string
-		in   map[string]any
-		want string
+		tool, want, past string
+		in               map[string]any
 	}{
-		{"Bash", map[string]any{"command": "go test ./...", "description": "Run the tests"}, "Run the tests"},
-		{"Bash", map[string]any{"command": "ls -la"}, "Running ls -la"},
-		{"Bash", map[string]any{"command": "cd x && go test ./... 2>&1 | tail"}, "Running cd x && go test ./... 2>&1 | tail"},
-		{"Bash", map[string]any{"command": "cd x && TOKEN=s3cret npm test; curl https://me:s3cret@host/x"}, "Running cd x && TOKEN=… npm test; curl https://…@host/x"},
-		{"Bash", map[string]any{"command": "deploy --token s3cret 'unclosed"}, "Running a command"},
-		{"run_shell_command", map[string]any{"command": "curl -H 'Authorization: Bearer s3cret' host"}, "Running curl -H Authorization: … host"},
-		{"Edit", map[string]any{"file_path": "/a/b/main.go"}, "Editing main.go"},
-		{"Grep", map[string]any{"pattern": "TODO"}, "Searching for TODO"},
-		{"WebFetch", map[string]any{"url": "https://go.dev/doc"}, "Reading go.dev"},
-		{"Task", map[string]any{"description": "Review the diff"}, "Delegating: Review the diff"},
-		{"mcp__gh__list_issues", map[string]any{}, "list issues"},
+		{"Bash", "Run the tests", "Run the tests", map[string]any{"command": "go test ./...", "description": "Run the tests"}},
+		{"Bash", "Running ls -la", "Ran ls -la", map[string]any{"command": "ls -la"}},
+		{"Bash", "Running cd x && go test ./... 2>&1 | tail", "Ran cd x && go test ./... 2>&1 | tail", map[string]any{"command": "cd x && go test ./... 2>&1 | tail"}},
+		{"Bash", "Running cd x && TOKEN=… npm test; curl https://…@host/x", "Ran cd x && TOKEN=… npm test; curl https://…@host/x", map[string]any{"command": "cd x && TOKEN=s3cret npm test; curl https://me:s3cret@host/x"}},
+		{"Bash", "Running a command", "Ran a command", map[string]any{"command": "deploy --token s3cret 'unclosed"}},
+		{"run_shell_command", "Running curl -H Authorization: … host", "Ran curl -H Authorization: … host", map[string]any{"command": "curl -H 'Authorization: Bearer s3cret' host"}},
+		{"Edit", "Editing main.go", "Edited main.go", map[string]any{"file_path": "/a/b/main.go"}},
+		{"Write", "Writing out.txt", "Wrote out.txt", map[string]any{"file_path": "/a/out.txt"}},
+		{"Read", "Reading in.txt", "Read in.txt", map[string]any{"file_path": "/a/in.txt"}},
+		{"Grep", "Searching for TODO", "Searched for TODO", map[string]any{"pattern": "TODO"}},
+		{"Glob", "Finding *.go", "Found *.go", map[string]any{"pattern": "*.go"}},
+		{"WebFetch", "Reading go.dev", "Read go.dev", map[string]any{"url": "https://go.dev/doc"}},
+		{"WebSearch", "Searching the web for a thing", "Searched the web for a thing", map[string]any{"query": "a thing"}},
+		{"Task", "Delegating: Review the diff", "Delegated: Review the diff", map[string]any{"description": "Review the diff"}},
+		{"mcp__gh__list_issues", "list issues", "list issues", map[string]any{}},
 	} {
 		tool(c.tool, c.in)
 		if got := ss["s"].Now(); got != c.want {
 			t.Errorf("%s: %q, want %q", c.tool, got, c.want)
 		}
+		ss["s"].State = Idle // the turn over: the same call in the past
+		if got := ss["s"].Now(); got != c.past {
+			t.Errorf("%s, over: %q, want %q", c.tool, got, c.past)
+		}
+		ss["s"].State = Working
 	}
 	tool("TodoWrite", map[string]any{"todos": []any{
 		map[string]any{"content": "Add tests", "activeForm": "Adding tests", "status": "completed"},

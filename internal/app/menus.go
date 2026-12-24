@@ -214,7 +214,7 @@ func Menus(s *State) []flatte.Menu {
 	}
 	items := map[string][]flatte.MenuItem{
 		menuFilePrefix: {
-			item(mOpen), item(mOpenFolder), item(mOpenAsProject),
+			item(mNewFile), sep, item(mOpen), item(mOpenFolder), item(mOpenAsProject),
 			sep, item(mNewWorkspace), item(mOpenWorkspace), item(mSwitchWorkspace), saveWorkspaceAs, renameWorkspace,
 			item(mAddFolder), removeFolder,
 			sep, item(mRecentFiles), item(mRecentLocations),
@@ -252,7 +252,7 @@ func Menus(s *State) []flatte.Menu {
 		menuViewPrefix:     append([]flatte.MenuItem{files, agents, outline, problems, item(mRunLinters), termItem, item(mResetToolLayout), sep, item(mZoomIn), item(mZoomOut), item(mZoomReset), sep, language, softWrap, mdPreview, annotate, branches, sep, nextTab, prevTab, sep}, append(splits, sep, item(mShowWelcome))...),
 		menuReviewPrefix:   {item(mChangedFiles), changes, sep, semanticDiff, sep, nextChange, prevChange, peekChange, revertChange, s.stageLinesItem(), sep, nextUnreviewed, acceptNext, sep, comment, nextComment, prevComment, sendComments},
 		menuGitPrefix:      s.gitItems(),
-		menuAgentsPrefix:   append([]flatte.MenuItem{item(mNewAgent), waiting, rename, item(mSendToAgent), sep}, agentItems...),
+		menuAgentsPrefix:   append([]flatte.MenuItem{item(mNewAgent), item(mNewAgentWith), waiting, rename, item(mSendToAgent), sep}, agentItems...),
 		menuTermPrefix: append([]flatte.MenuItem{
 			item(mNewTerm),
 			closeTerm, sep, hideTerm, showHidden, sep, clear, sep, next, prev, sep,
@@ -645,8 +645,8 @@ func (s *State) menu(id string, fx flatte.Effects[State]) {
 	case mKeyboardShortcuts:
 		s.openSettings(fx)
 		s.showGroup("keyboard", fx)
-	case mNewAgent:
-		s.newAgentSession(fx)
+	case mNewAgent, mNewAgentWith:
+		s.newAgentSession(id == mNewAgentWith, fx)
 	case mNextWaiting:
 		s.nextWaiting(1, fx)
 	case mSendToAgent:
@@ -732,6 +732,15 @@ func (s *State) menu(id string, fx flatte.Effects[State]) {
 		for _, f := range s.dirtyFiles() {
 			s.saveFile(f, fx)
 		}
+	case mNewFile:
+		if t, ok := s.toolFor(toolFiles); ok && !t.isOpen(s) { // its name is typed there
+			t.toggle(s, fx)
+		}
+		s.beginTreeEdit(treeCreateFile, s.filesTree().CursorID())
+	case mRenameFile:
+		s.beginTreeRename(s.filesTree().CursorID())
+	case mTrashFile:
+		s.confirmTreeTrash(s.filesTree().CursorID(), fx)
 	case mToggleFiles, mToggleAgents, mSearchPane, mToggleProblems, mCommit, mToggleOutline, mToggleTerm, mGitLog:
 		all := toolTable()
 		s.summonTool(all[slices.IndexFunc(all, func(t tool) bool { return t.cmd == id })].id, fx)

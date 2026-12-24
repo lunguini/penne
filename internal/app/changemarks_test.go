@@ -533,3 +533,24 @@ func TestPeekPassesCommandsOn(t *testing.T) {
 		})
 	}
 }
+
+// Over a terminal the change commands have no file of the pane's: they say
+// so and touch nothing, whichever file was used last.
+func TestChangeCommandsOverATerminal(t *testing.T) {
+	t.Parallel()
+	d := launch(t, marksRoot(t))
+	f := openMarked(t, d, "a.txt")
+	s := d.State()
+	withTerminal(t, d)
+	if s.activePane().terminal() == nil {
+		t.Fatal("no terminal shows")
+	}
+	before := f.doc.Version()
+	for _, id := range []string{mNextChange, mPrevChange, mPeekChange, mRevertChange} {
+		s.notice = ""
+		s.menu(id, flatte.Effects[State]{})
+		if s.notice == "" || s.activeOverlay() != overlayNone || f.doc.Version() != before {
+			t.Errorf("%s: notice %q, overlay %d", id, s.notice, s.activeOverlay())
+		}
+	}
+}

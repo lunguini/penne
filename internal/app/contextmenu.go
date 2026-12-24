@@ -125,7 +125,7 @@ func ContextMenuAt(s *State, target string, press flatte.MouseEvent) []flatte.Me
 	case strings.HasPrefix(target, agentPrefix):
 		return s.agentMenu(strings.TrimPrefix(target, agentPrefix))
 	case target == idAgentsView || target == idAgentsContent || target == idSessionsPane:
-		return []flatte.MenuItem{s.commandItem(mNewAgent), menuSep, s.moveSideItem("agents")}
+		return []flatte.MenuItem{s.commandItem(mNewAgent), s.commandItem(mNewAgentWith), menuSep, s.moveSideItem("agents")}
 	case target == idProblemsPane || target == idProblemsView || target == idProblemsContent || strings.HasPrefix(target, problemsRowPrefix):
 		return s.problemsMenu(target)
 	case strings.HasPrefix(target, logRefPrefix):

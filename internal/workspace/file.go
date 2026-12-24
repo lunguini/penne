@@ -87,6 +87,10 @@ func VersionOf(content string) Version {
 	return Version{Size: int64(len(content)), Sum: sha256.Sum256([]byte(content))}
 }
 
+// ReadOnly reports a file on disk without a write bit for its owner, as
+// vendored and generated files are. A save keeps the mode, so it stays so.
+func (v Version) ReadOnly() bool { return v.info != nil && !v.Gone && v.info.Mode().Perm()&0o200 == 0 }
+
 // Same reports the same content.
 func (v Version) Same(w Version) bool { return v.Gone == w.Gone && v.Sum == w.Sum }
 

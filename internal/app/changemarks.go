@@ -373,11 +373,22 @@ func (s *State) markMouse(m *flatte.MouseEvent) bool {
 	return true
 }
 
+// changesFile is the file whose changes the commands are about: the active
+// pane's own. Nil, with a notice, over a terminal, whose pane has none
+// though currentFile names the file last used.
+func (s *State) changesFile() *openFile {
+	if f := s.paneView(s.pane).file; f != nil && f.ready() {
+		return f.openFile
+	}
+	s.notice = "Changes are in a file or a diff"
+	return nil
+}
+
 // stepLineChange moves the caret to the next (d 1) or previous (-1) change
 // of the file shown.
 func (s *State) stepLineChange(d int) {
-	f := s.currentFile().openFile
-	if !f.ready() {
+	f := s.changesFile()
+	if f == nil {
 		return
 	}
 	i, why := s.changeFrom(f, d)
@@ -468,8 +479,8 @@ func (s *State) revertChange(f *openFile, c lineChange, fx flatte.Effects[State]
 
 // revertChangeAtCaret is Revert Change: the change the caret is on.
 func (s *State) revertChangeAtCaret(fx flatte.Effects[State]) {
-	f := s.currentFile().openFile
 	if i := s.changeAtCaret(); i >= 0 {
+		f := s.currentFile().openFile
 		s.revertChange(f, f.marks.changes[i], fx)
 	}
 }
@@ -477,8 +488,8 @@ func (s *State) revertChangeAtCaret(fx flatte.Effects[State]) {
 // changeAtCaret is the change the caret is on, -1 with a notice when it is
 // on none.
 func (s *State) changeAtCaret() int {
-	f := s.currentFile().openFile
-	if !f.ready() {
+	f := s.changesFile()
+	if f == nil {
 		return -1
 	}
 	if i := s.paneView(s.pane).shownChange(s.currentFile().doc.Cursor().Line); i >= 0 {
