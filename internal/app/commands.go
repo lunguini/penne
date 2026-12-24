@@ -157,6 +157,7 @@ const (
 	mReviewSession        = "review.session"
 	mReviewBranch         = "review.branch"
 	mReviewPull           = "review.pull"
+	mAskOpinion           = "review.opinion"
 	mNextUnreviewed       = "review.nextUnreviewed"
 	mAcceptNext           = "review.acceptNext"
 	mComment              = "review.comment"
@@ -390,6 +391,7 @@ var commands = []command{
 	{id: mAcceptNext, label: "Accept Change and Go to Next", keys: []string{"cmd+alt+y", "ctrl+alt+y"}, scope: inEditor},
 	{id: mComment, label: "Comment on Change…", keys: []string{"cmd+alt+'", "alt+m"}, scope: inEditor},
 	{id: mNotProblem, label: "Not a Problem", scope: inEditor},
+	{id: mAskOpinion, label: "Ask Another Agent to Check…"},
 	{id: mNextComment, label: "Next Comment", keys: []string{"cmd+alt+i", "alt+i"}, scope: inEditor},
 	{id: mPrevComment, label: "Previous Comment", keys: []string{"cmd+alt+shift+i", "alt+shift+i"}, scope: inEditor},
 	{id: mSendComments, label: "Send Comments…", keys: []string{"cmd+alt+shift+'", "alt+s"}, scope: inEditor},

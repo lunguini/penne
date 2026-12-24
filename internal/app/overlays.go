@@ -33,6 +33,7 @@ const (
 	overlayCrumbs        // a breadcrumb's sibling list (crumbs.go)
 	overlayComment       // a comment being written (commentbox.go)
 	overlaySend          // a review's comments as one message (commentsend.go)
+	overlayOpinion       // asking another agent to check a review (opinion.go)
 	overlayPeek          // a change marker's popover (changepeek.go)
 	overlayWaiting       // who waits for the user, and what they ask (waiting.go)
 )
@@ -120,6 +121,21 @@ func init() {
 			key:   every((*State).sendKey),
 			mouse: (*State).sendMouse,
 			view:  anchored(idSendAnchor, sendWidth, func(s *State, w int, g bool, _ *theme.Palette) layout.Node { return s.sendView(w, g) }),
+		},
+		{
+			kind:  overlayOpinion,
+			own:   []string{mAskOpinion},
+			open:  func(s *State) bool { return s.opinion.open },
+			close: (*State).closeOpinion,
+			field: func(s *State) (string, *flatui.TextField) {
+				if s.opinion.at != idOpinionFocus {
+					return "", nil
+				}
+				return idOpinionFocus, &s.opinion.focus
+			},
+			key:   every((*State).opinionKey),
+			mouse: (*State).opinionMouse,
+			view:  anchored(idOpinionAnchor, opinionWidth, func(s *State, w int, g bool, _ *theme.Palette) layout.Node { return s.opinionView(w, g) }),
 		},
 		{
 			kind:  overlayWaiting,

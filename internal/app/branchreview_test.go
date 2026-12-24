@@ -286,6 +286,7 @@ func TestReviewNarrowsToACommit(t *testing.T) {
 	// By keyboard: up from the first file to the commits, and off again.
 	d.Send(key(flatte.KeyHome))
 	d.Send(key(flatte.KeyUp))
+	d.Send(key(flatte.KeyUp))
 	if !strings.HasPrefix(cl.brief.at, idBriefCommit) {
 		t.Fatalf("the keyboard is at %q", cl.brief.at)
 	}

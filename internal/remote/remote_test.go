@@ -288,6 +288,7 @@ func TestStrangersRequests(t *testing.T) {
 	for name, line := range map[string]string{
 		"nonsense":        "GET / HTTP/1.1",
 		"a verb unknown":  req(func(r *Request) { r.Op = "run" }),
+		"a check":         req(func(r *Request) { r.Op = "opinion" }), // it would spend the user's quota
 		"no file":         req(func(r *Request) { r.Files = nil }),
 		"too many":        req(func(r *Request) { r.Files = make([]File, MaxFiles+1) }),
 		"half a merge":    req(func(r *Request) { r.Op = Merge }),

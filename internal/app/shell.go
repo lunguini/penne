@@ -372,6 +372,9 @@ func (sh *Shell) quitNext() {
 		}
 	}
 	sh.keepOpen(sh.openAtQuit)
+	for _, w := range sh.windows {
+		w.s.endOpinions()
+	}
 	sh.fx.Quit()
 }
 
@@ -401,6 +404,7 @@ func (sh *Shell) close(w *shellWindow) {
 	w.s.endWaits(w.fx)
 	w.s.leaveShared()
 	w.s.closeAllTerminals()
+	w.s.endOpinions()
 	w.s.leaveLanguageServers()
 	w.fx.Stop()
 	delete(sh.windows, w.id)

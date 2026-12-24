@@ -78,7 +78,7 @@ func (s *State) branchControls(cl *changeList) []string {
 	if br.pull.loaded && br.pull.cut {
 		ids = append(ids, idBriefPullAll)
 	}
-	return ids
+	return append(ids, s.opinionControls(cl)...)
 }
 
 // briefCommits are the commits shown: the first few, the chosen one too, or
@@ -297,7 +297,7 @@ func (s *State) branchBrief(v paneView, cl *changeList, g bool) layout.Node {
 	if pull := s.briefPull(v, cl, g, link); len(pull) > 0 {
 		parts = append(parts, part(pull...))
 	}
-	return layout.Col{NodeBase: layout.NodeBase{ID: v.id(idBrief), W: layout.Grow(1), Gap: 1}, Children: append(parts, layout.Rule{})}
+	return briefOf(v, append(parts, s.opinionNodes(v, cl)...))
 }
 
 // whoAndWhen says how many commits the branch has, whose, and of when.

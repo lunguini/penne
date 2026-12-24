@@ -1,0 +1,16 @@
+id: one-opinion-start
+language: go
+severity: error
+message: Only a press in the dialog asks an agent for a second opinion (startOpinion, internal/app/opinion.go); it costs the user's quota.
+note: The penne command, a restart and a setting must never start one (package remote's threat notes, 2026-12-24).
+rule:
+  any:
+    - pattern: $S.startOpinion($$$A)
+    - pattern: $S.deps.askOpinion
+    - pattern: agent.AskOpinion($$$A)
+files:
+  - internal/app/*.go
+  - cmd/**/*.go
+ignores:
+  - internal/app/opinion.go
+  - internal/app/*_test.go

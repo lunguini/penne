@@ -179,3 +179,22 @@ func maskLine(line string) string {
 	}
 	return out.String()
 }
+
+var (
+	// tokenShape is a value that looks like a token, wherever it stands.
+	tokenShape = regexp.MustCompile(`\b(?:(?:sk|pk|glpat|xox[a-z])-|(?:gh[pousr]|github_pat|npm|hf|sk|pk)_|AKIA|AIza|eyJ)[-_.A-Za-z0-9]{8,}`)
+	bearer     = regexp.MustCompile(`(?i)\b(bearer|basic)\s+[-_.~+/=A-Za-z0-9]{8,}`)
+	named      = regexp.MustCompile(`([\w-]+)("?\s*[=:]\s*"?)([^\s"',;]+)`)
+)
+
+// maskSaid masks what may be a secret in a tool's message: maskText's, a value
+// given under a name that says so, and what looks like a token.
+func maskSaid(s string) string {
+	s = bearer.ReplaceAllString(tokenShape.ReplaceAllString(maskText(s), masked), "$1 "+masked)
+	return named.ReplaceAllStringFunc(s, func(m string) string {
+		if p := named.FindStringSubmatch(m); secretName(p[1]) && !strings.EqualFold(p[3], "bearer") {
+			return p[1] + p[2] + masked
+		}
+		return m
+	})
+}
