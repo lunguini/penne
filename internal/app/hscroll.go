@@ -11,6 +11,7 @@ import (
 	"github.com/lunguini/flatte/flatui/layout"
 
 	"github.com/lunguini/penne/internal/diff"
+	"github.com/lunguini/penne/internal/editor"
 )
 
 // The editor and the diff scroll sideways by whole columns, the line
@@ -101,13 +102,14 @@ func (s *State) diffExtent(dv *diffView, w, h int) (cols, widest int) {
 	side := s.sideBySideAt(w)
 	gw := max(len(strconv.Itoa(max(len(dv.base.Lines), len(dv.work)))), 3)
 	w = max(w, 20)
-	cols = w - (2*gw + 5)
+	cols = unifiedTextCols(w, gw)
 	if side {
-		cols = (w-1)/2 - (gw + 3)
+		cols = sideTextCols((w-1)/2, gw)
 	}
-	measure := func(lines []string, i int) {
+	tabs := s.tabStops()
+	measure := func(c *editor.Columns, lines []string, i int) {
 		if i >= 0 && i < len(lines) {
-			widest = max(widest, s.tabStops().DisplayCol(lines[i], len(lines[i])))
+			widest = max(widest, c.Width(tabs, i, lines[i]))
 		}
 	}
 	rows := s.diffRowsAt(dv, side)
@@ -117,10 +119,10 @@ func (s *State) diffExtent(dv *diffView, w, h int) (cols, widest int) {
 			continue
 		}
 		if side || r.Kind != diff.Added {
-			measure(dv.base.Lines, r.A)
+			measure(&dv.cols[0], dv.base.Lines, r.A)
 		}
 		if side || r.Kind == diff.Added {
-			measure(dv.work, r.B)
+			measure(&dv.cols[1], dv.work, r.B)
 		}
 	}
 	return max(cols, 1), widest

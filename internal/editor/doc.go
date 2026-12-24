@@ -58,8 +58,7 @@ type docCore struct {
 	saved      uint64
 	pending    *TextChange // since TakeChange
 
-	columns  map[int]*lineColumns // long lines' display columns (columns.go)
-	measured int
+	columns Columns // long lines' display columns (columns.go)
 }
 
 // Doc is an open document. The zero Doc is not ready; use New. View 0 is the
