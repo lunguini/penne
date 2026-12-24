@@ -266,6 +266,11 @@ func runRandomApp(tb testing.TB, seed int64, actions []appRandomAction, steps in
 		}
 	}
 	step := func(a appRandomAction, label string) error {
+		// One that something off the loop asked for is before all else, as in
+		// a window.
+		if err := answerDialogs("before " + label); err != nil {
+			return err
+		}
 		switch a.kind {
 		case appRandomEvents:
 			for i, ev := range a.events {
@@ -328,7 +333,7 @@ func runRandomApp(tb testing.TB, seed int64, actions []appRandomAction, steps in
 			}
 			dialog, ok := d.Dialog()
 			if !ok || dialog.Open == nil {
-				return errors.New("Open did not request the isolated file dialog")
+				return fmt.Errorf("Open did not request the isolated file dialog (another is up: %v %+v; overlay %d, notice %q)", ok, dialog.Alert, d.State().activeOverlay(), d.State().notice)
 			}
 			var p string
 			lastFrame, p = appRandomFrameCall(func() flatte.Frame { return d.Answer(flatte.DialogResult{Paths: []string{path}}) })
