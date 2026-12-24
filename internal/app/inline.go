@@ -60,10 +60,10 @@ func inlineRemoves(ctx context.Context, svc *languageService, q lsp.PositionQuer
 	return inlineTidy{}
 }
 
-// applyInline applies a, an inlining at the caret of origin at version,
+// applyInline applies a, an inlining at the caret of base's file,
 // with what inlineRemoves adds to it; then done hears.
-func (s *State) applyInline(svc *languageService, a lsp.CodeAction, origin *openFile, version uint64, fx flatte.Effects[State], done func(*State, bool, string)) {
-	base := editBase{file: origin, version: version, label: a.Title}
+func (s *State) applyInline(svc *languageService, a lsp.CodeAction, base editBase, fx flatte.Effects[State], done func(*State, bool, string)) {
+	origin, version := base.file, base.version
 	caret := s.viewForFile(origin).Cursor()
 	if len(a.Edit.Files) != 1 || s.uriPath(a.Edit.Files[0].URI) != origin.path || origin.doc.Version() != version {
 		s.applyWorkspaceEdit(*a.Edit, base, fx, done)

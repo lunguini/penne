@@ -721,6 +721,7 @@ func (s *State) estimateProblemRow(row problemRow, cols int) float64 {
 type problemFixes struct {
 	key     string // the problem's
 	version uint64 // its file's text when asked
+	writes  uint64 // hub.writes then
 	actions []lsp.CodeAction
 	svc     *languageService
 }
@@ -738,10 +739,10 @@ func (s *State) askProblemFixes(row problemRow, fx flatte.Effects[State]) {
 		return
 	}
 	version := f.doc.Version()
-	if s.problems.fixes.key == row.key && s.problems.fixes.version == version {
+	if s.problems.fixes.key == row.key && s.problems.fixes.version == version && s.problems.fixes.writes == s.shared().writes {
 		return // asked already
 	}
-	s.problems.fixes = problemFixes{key: row.key, version: version}
+	s.problems.fixes = problemFixes{key: row.key, version: version, writes: s.shared().writes}
 	s.syncLanguageText(svc, f)
 	d, text := row.problem.diagnostic, f.doc.Text()
 	item := d.src
@@ -821,7 +822,7 @@ func (s *State) problemAction(act, arg string, fx flatte.Effects[State]) {
 			s.notice = "The file changed: ask for its fixes again"
 			return
 		}
-		s.resolveAndApply(fixes.svc, fixes.actions[j], f, fixes.version, fx)
+		s.resolveAndApply(fixes.svc, fixes.actions[j], editBase{file: f, version: fixes.version, writes: fixes.writes}, fx)
 	}
 }
 

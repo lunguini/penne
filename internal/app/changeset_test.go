@@ -1219,3 +1219,72 @@ func TestAChangeMovesMarksInClosedFiles(t *testing.T) {
 		t.Fatalf("after Undo %q, want %q", got, was)
 	}
 }
+
+// An edit computed for a closed file's text is refused once a change has
+// written the file, even when the file it was asked in stayed the same; the
+// one asked after is made.
+func TestAnEditComputedBeforeAChangeIsRefused(t *testing.T) {
+	t.Parallel()
+	root := restoreRoot(t, map[string]string{"a.txt": "a\n", "b.txt": "one\ntwo\n"})
+	d := launch(t, root)
+	openAll(t, d, "a.txt")
+	s := d.State()
+	fx := s.shared().each()[0].fx
+	insert := func(line uint32, text string) lsp.WorkspaceEdit {
+		at := lsp.Position{Line: line}
+		return lsp.WorkspaceEdit{Files: []lsp.FileEdit{{URI: string(uri.File(s.diskPath("b.txt"))), Edits: []lsp.TextEdit{{Range: lsp.Range{Start: at, End: at}, NewText: text}}}}}
+	}
+	apply := func(edit lsp.WorkspaceEdit, base editBase) (refused string) {
+		s.applyWorkspaceEdit(edit, base, fx, func(_ *State, ok bool, reason string) {
+			if !ok {
+				refused = reason
+			}
+		})
+		d.Settle()
+		return refused
+	}
+	asked := s.askedOf(s.currentFile().openFile, "Fix")
+	if reason := apply(insert(0, "zero\n"), s.askedOf(s.currentFile().openFile, "Move")); reason != "" {
+		t.Fatal(reason)
+	}
+	if reason := apply(insert(1, "// about two\n"), asked); reason != "b.txt changed since the edit was computed" {
+		t.Fatalf("refused with %q", reason)
+	}
+	if got := readFile(t, root, "b.txt"); got != "zero\none\ntwo\n" {
+		t.Fatalf("b.txt %q", got)
+	}
+	if reason := apply(insert(2, "// about two\n"), s.askedOf(s.currentFile().openFile, "Fix")); reason != "" || readFile(t, root, "b.txt") != "zero\none\n// about two\ntwo\n" {
+		t.Fatalf("%q; b.txt %q", reason, readFile(t, root, "b.txt"))
+	}
+}
+
+// Save pressed while the file is written, by a change across files or an
+// earlier save, follows it.
+func TestASaveDuringAWriteFollowsIt(t *testing.T) {
+	t.Parallel()
+	for _, by := range []string{"a change", "a save"} {
+		t.Run(by, func(t *testing.T) {
+			t.Parallel()
+			root := restoreRoot(t, map[string]string{"a.txt": "old\n"})
+			d := launch(t, root)
+			openAll(t, d, "a.txt")
+			s := d.State()
+			w, f := s.shared().each()[0], s.files["a.txt"]
+			if by == "a change" {
+				s.runSteps("Rename", []changeStep{rewriteStep(w, f, "new")}, w.fx, func(*State, error) {})
+			} else {
+				s.replaceInFile(f, []editor.Replacement{{Text: "1"}}, w.fx)
+				s.saveFile(f, w.fx)
+			}
+			if !f.saving {
+				t.Fatal("not being written")
+			}
+			s.replaceInFile(f, []editor.Replacement{{Text: "typed "}}, w.fx)
+			s.saveFile(f, w.fx)
+			d.Settle()
+			if got := readFile(t, root, "a.txt"); !strings.HasPrefix(got, "typed ") || f.doc.Dirty() || f.disk != nil || got != f.doc.Text().String()+"\n" {
+				t.Fatalf("a.txt %q, dirty %v", got, f.doc.Dirty())
+			}
+		})
+	}
+}

@@ -142,7 +142,8 @@ func (s *State) renameTo(p prompt, fx flatte.Effects[State]) {
 		return
 	}
 	s.syncLanguageText(svc, f)
-	version := f.doc.Version()
+	base := s.askedOf(f, "")
+	version := base.version
 	root, pane := s.root, s.pane
 	query := lsp.RenameQuery{PositionQuery: lsp.PositionQuery{URI: s.fileURI(f.path), Version: f.lspVersion, At: lsp.TextPosition(f.doc.Text(), p.name)}, NewName: name}
 	service := svc.service
@@ -169,10 +170,11 @@ func (s *State) renameTo(p prompt, fx flatte.Effects[State]) {
 			old = line[start:end]
 		}
 		if s.previewRename(edit, p.path) {
-			s.prepareRenamePreview(edit, f, version, old, name, fx)
+			s.prepareRenamePreview(edit, base, old, name, fx)
 			return
 		}
-		s.applyWorkspaceEdit(edit, editBase{file: f, version: version, label: "Rename " + old + " → " + name}, fx, func(s *State, applied bool, reason string) {
+		base.label = "Rename " + old + " → " + name
+		s.applyWorkspaceEdit(edit, base, fx, func(s *State, applied bool, reason string) {
 			if !applied {
 				s.notice = "Rename was not applied: " + reason
 			}

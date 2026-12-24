@@ -78,7 +78,8 @@ func (s *State) optimizeImports(fx flatte.Effects[State]) {
 		return
 	}
 	s.syncLanguageText(svc, f)
-	version, pane := f.doc.Version(), s.pane
+	base, pane := s.askedOf(f, ""), s.pane
+	version := base.version
 	text := f.doc.Text()
 	query := s.codeActionQuery(f, s.currentFile().doc)
 	query.Range = lsp.Range{Start: lsp.TextPosition(text, buffer.Pos{}), End: lsp.TextPosition(text, buffer.Pos{Line: f.doc.Lines() - 1, Col: len(f.doc.Line(f.doc.Lines() - 1))})}
@@ -97,7 +98,7 @@ func (s *State) optimizeImports(fx flatte.Effects[State]) {
 		}
 		for _, a := range actions {
 			if a.Disabled == "" && (a.Kind == organizeImports || a.Kind == string(protocol.CodeActionKindSource)) {
-				s.resolveAndApply(svc, a, f, version, fx)
+				s.resolveAndApply(svc, a, base, fx)
 				return
 			}
 		}

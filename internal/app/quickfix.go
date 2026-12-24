@@ -51,6 +51,7 @@ type quickFix struct {
 	path       string
 	pane       int
 	version    uint64 // the document's version when asked: an edit closes the list
+	writes     uint64 // hub.writes then
 	caret      buffer.Pos
 	sels       []editor.Sel // a selection's anchor matters as well as the caret
 	actions    []fixAction
@@ -123,7 +124,7 @@ func (s *State) askActions(ask actionAsk, fx flatte.Effects[State]) {
 func (s *State) openQuickFix(f *paneFileView, ask actionAsk) (uint64, []fixAction) {
 	q := &s.quickFix
 	sels, _ := f.doc.Sels()
-	*q = quickFix{seq: q.seq + 1, open: true, pending: true, path: f.path, pane: s.pane, version: f.doc.Version(), caret: f.doc.Cursor(), sels: sels, ask: ask, forSnapshot: q.forSnapshot}
+	*q = quickFix{seq: q.seq + 1, open: true, pending: true, path: f.path, pane: s.pane, version: f.doc.Version(), writes: s.shared().writes, caret: f.doc.Cursor(), sels: sels, ask: ask, forSnapshot: q.forSnapshot}
 	var own []fixAction
 	if ask.penne {
 		for _, source := range penneFixes() {
@@ -374,8 +375,8 @@ func (s *State) chooseQuickFix(i int, fx flatte.Effects[State]) {
 	if i < 0 || i >= len(q.actions) {
 		return
 	}
-	a, version := q.actions[i], q.version
-	f := s.files[q.path]
+	a, f := q.actions[i], s.files[q.path]
+	base := editBase{file: f, version: q.version, writes: q.writes}
 	if a.disabled != "" {
 		s.notice = a.title + ": " + a.disabled
 		s.closeQuickFix()
@@ -391,15 +392,15 @@ func (s *State) chooseQuickFix(i int, fx flatte.Effects[State]) {
 		s.notice = "The language server stopped: " + a.title + " was not applied"
 		return
 	}
-	s.resolveAndApply(svc, *a.server, f, version, fx)
+	s.resolveAndApply(svc, *a.server, base, fx)
 }
 
 // resolveAndApply applies a server's action to the text it was asked
-// about (f at version): its edit, then its command; one without either
+// about (base): its edit, then its command; one without either
 // is resolved first.
-func (s *State) resolveAndApply(svc *languageService, a lsp.CodeAction, f *openFile, version uint64, fx flatte.Effects[State]) {
+func (s *State) resolveAndApply(svc *languageService, a lsp.CodeAction, base editBase, fx flatte.Effects[State]) {
 	if a.Edit != nil || a.Command != nil {
-		s.applyCodeAction(svc, a, f, version, fx)
+		s.applyCodeAction(svc, a, base, fx)
 		return
 	}
 	service := svc.service
@@ -413,13 +414,14 @@ func (s *State) resolveAndApply(svc *languageService, a lsp.CodeAction, f *openF
 			return
 		}
 		resolved.Kind = cmp.Or(resolved.Kind, a.Kind)
-		s.applyCodeAction(svc, resolved, f, version, fx)
+		s.applyCodeAction(svc, resolved, base, fx)
 	})
 }
 
 // applyCodeAction applies a server's action to the text it was asked
-// about (origin at version): its edit, then its command.
-func (s *State) applyCodeAction(svc *languageService, a lsp.CodeAction, origin *openFile, version uint64, fx flatte.Effects[State]) {
+// about (base): its edit, then its command.
+func (s *State) applyCodeAction(svc *languageService, a lsp.CodeAction, base editBase, fx flatte.Effects[State]) {
+	base.label = a.Title
 	if a.Edit == nil && a.Command == nil {
 		s.notice = a.Title + ": the server gave nothing to do"
 		return
@@ -436,7 +438,8 @@ func (s *State) applyCodeAction(svc *languageService, a lsp.CodeAction, origin *
 		// while the command runs, and that request needs the loop (a test
 		// driver's Settle would wait on Go work first).
 		cmd, service, ctx := *a.Command, svc.service, fx.Ctx()
-		run := &commandRun{action: a, origin: origin, version: version}
+		base.writes = s.shared().writes // the edit before the command is the action's own
+		run := &commandRun{action: a, base: base}
 		s.running = run
 		go func() {
 			err := service.ExecuteCommand(ctx, cmd)
@@ -455,18 +458,17 @@ func (s *State) applyCodeAction(svc *languageService, a lsp.CodeAction, origin *
 		return
 	}
 	if isInlining(a.Kind) {
-		s.applyInline(svc, a, origin, version, fx, command)
+		s.applyInline(svc, a, base, fx, command)
 		return
 	}
-	s.applyActionEdit(a, *a.Edit, editBase{file: origin, version: version, label: a.Title}, fx, command)
+	s.applyActionEdit(a, *a.Edit, base, fx, command)
 }
 
 // commandRun is an action's command while the server runs it: the edits it
 // asks for meanwhile are the action's.
 type commandRun struct {
-	action  lsp.CodeAction
-	origin  *openFile
-	version uint64
+	action lsp.CodeAction
+	base   editBase
 }
 
 // applyActionEdit applies the edit of action a, made for origin. An
@@ -492,8 +494,14 @@ func (s *State) applyActionEdit(a lsp.CodeAction, edit lsp.WorkspaceEdit, base e
 type editBase struct {
 	file    *openFile
 	version uint64
+	writes  uint64 // hub.writes when it was asked for: a file Penne wrote since has another text
 	targets map[string]editExpectation
 	label   string // what the edit is, for Undo and the versions the local history keeps ("": a quick fix)
+}
+
+// askedOf is the base of an edit asked for now, for f as it is.
+func (s *State) askedOf(f *openFile, label string) editBase {
+	return editBase{file: f, version: f.doc.Version(), writes: s.shared().writes, label: label}
 }
 
 type editExpectation struct {
@@ -568,6 +576,9 @@ func (s *State) planFileEdit(fe lsp.FileEdit, base editBase, fx flatte.Effects[S
 	if own == nil {
 		w, f = s.windowFile(file.disk, fx)
 	}
+	if s.shared().wroteAt[file.disk] > base.writes && (f == nil || f.lspVersion == 0) { // an open one's version says it
+		return st, file, name + " changed since the edit was computed"
+	}
 	if f == nil {
 		edit := lspDiskEdit(file.disk, fe.Edits)
 		if hasExpected {
@@ -641,15 +652,19 @@ func (s *State) uriPath(u string) string {
 // applyEditRequest answers a server asking for an edit (as a command
 // runs): applied against the text it last had.
 func (s *State) applyEditRequest(e lsp.Event, fx flatte.Effects[State]) {
-	base := editBase{label: "Language Server Edit"}
+	base := editBase{label: "Language Server Edit", writes: s.shared().writes}
 	var action lsp.CodeAction
 	if run := s.running; run != nil {
-		action, base.label = run.action, run.action.Title
-		if run.origin.doc.Version() == run.version {
-			base.file, base.version = run.origin, run.version
+		action, base.label, base.writes = run.action, run.action.Title, run.base.writes
+		if run.base.file.doc.Version() == run.base.version {
+			base.file, base.version = run.base.file, run.base.version
 		}
 	}
+	run := s.running
 	s.applyActionEdit(action, e.Edit, base, fx, func(s *State, applied bool, reason string) {
+		if applied && run != nil {
+			run.base.writes = s.shared().writes // the command's next edit is made on this one
+		}
 		if !applied {
 			s.notice = "The language server's edit was not applied: " + reason
 		}

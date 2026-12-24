@@ -152,7 +152,7 @@ func TestQuickFixesFollowTheText(t *testing.T) {
 
 	// The fix's text is older than the file's now: refused.
 	action := lsp.CodeAction{Title: "Fix", Edit: &lsp.WorkspaceEdit{Files: []lsp.FileEdit{{URI: s.fileURI(f.path), Edits: []lsp.TextEdit{{NewText: "// x\n"}}}}}}
-	s.applyCodeAction(s.servingService(f), action, f, f.doc.Version()-1, flatte.Effects[State]{})
+	s.applyCodeAction(s.servingService(f), action, editBase{file: f, version: f.doc.Version() - 1}, flatte.Effects[State]{})
 	if !strings.Contains(s.notice, "changed since") || strings.HasPrefix(f.doc.Line(0), "// x") {
 		t.Fatalf("a stale fix: notice %q, line 0 %q", s.notice, f.doc.Line(0))
 	}

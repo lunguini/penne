@@ -452,6 +452,7 @@ func (s *State) landSteps(name string, steps []changeStep, written []diskWritten
 		if st.disk != nil {
 			if j, ok := at[st.disk.disk]; ok {
 				st.written = &written[j]
+				s.shared().wrote(st.written.disk)
 				if d := st.written; len(d.hunks) > 0 {
 					s.followClosed(d.disk, d.hunks, d.text.Lines())
 				}

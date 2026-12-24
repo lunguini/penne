@@ -35,6 +35,7 @@ type renamePreviewState struct {
 	pane          int
 	origin        *openFile
 	originVersion uint64
+	writes        uint64 // editBase's
 	oldName       string
 	newName       string
 	files         []renamePreviewFile
@@ -100,7 +101,8 @@ func (s *State) previewRename(edit lsp.WorkspaceEdit, current string) bool {
 	return false
 }
 
-func (s *State) prepareRenamePreview(edit lsp.WorkspaceEdit, origin *openFile, version uint64, oldName, newName string, fx flatte.Effects[State]) {
+func (s *State) prepareRenamePreview(edit lsp.WorkspaceEdit, asked editBase, oldName, newName string, fx flatte.Effects[State]) {
+	origin, version := asked.file, asked.version
 	s.closeRenamePreview()
 	s.closeQuickFix()
 	s.closeCompletion()
@@ -169,7 +171,7 @@ func (s *State) prepareRenamePreview(edit lsp.WorkspaceEdit, origin *openFile, v
 			}
 		}
 		s.renamePreview = &renamePreviewState{
-			open: true, root: root, pane: pane, origin: origin, originVersion: version,
+			open: true, root: root, pane: pane, origin: origin, originVersion: version, writes: asked.writes,
 			oldName: oldName, newName: newName, files: files, rows: rows,
 		}
 	})
@@ -394,7 +396,7 @@ func (s *State) applyRenamePreview(fx flatte.Effects[State]) {
 		return
 	}
 	edit := lsp.WorkspaceEdit{}
-	base := editBase{file: p.origin, version: p.originVersion, targets: make(map[string]editExpectation, len(p.files)), label: "Rename " + p.oldName + " → " + p.newName}
+	base := editBase{file: p.origin, version: p.originVersion, writes: p.writes, targets: make(map[string]editExpectation, len(p.files)), label: "Rename " + p.oldName + " → " + p.newName}
 	for _, file := range p.files {
 		if file.open != nil {
 			if s.files[file.path] != file.open || file.open.doc.Version() != file.version {

@@ -118,7 +118,8 @@ func (s *State) organizeForSave(f *openFile, deadline time.Time, fx flatte.Effec
 		return
 	}
 	s.syncLanguageText(svc, f)
-	version := f.doc.Version()
+	base := s.askedOf(f, "")
+	version := base.version
 	text := f.doc.Text()
 	query := s.codeActionQuery(f, s.viewForFile(f))
 	query.Range = lsp.Range{Start: lsp.TextPosition(text, buffer.Pos{}), End: lsp.TextPosition(text, buffer.Pos{Line: f.doc.Lines() - 1, Col: len(f.doc.Line(f.doc.Lines() - 1))})}
@@ -149,7 +150,7 @@ func (s *State) organizeForSave(f *openFile, deadline time.Time, fx flatte.Effec
 		case a.Edit == nil || f.doc.Version() != version:
 			done(s, "")
 		default:
-			s.applyWorkspaceEdit(*a.Edit, editBase{file: f, version: version}, fx, func(s *State, applied bool, reason string) {
+			s.applyWorkspaceEdit(*a.Edit, base, fx, func(s *State, applied bool, reason string) {
 				if !applied {
 					done(s, "Imports not organized: "+reason)
 					return
