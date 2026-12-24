@@ -4,9 +4,10 @@ import (
 	"context"
 	"errors"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"testing"
+
+	"github.com/lunguini/penne/internal/testgit"
 )
 
 func TestStatusesReadEachChangedFile(t *testing.T) {
@@ -88,10 +89,7 @@ func TestStatusesFollowTheWorkingTreeOfAFolder(t *testing.T) {
 	look("first", real, 2)
 	look("again", real, 1)
 
-	inner := exec.Command("git", "init", "-q", dir)
-	if out, err := inner.CombinedOutput(); err != nil {
-		t.Fatalf("%v %s", err, out)
-	}
+	testgit.Run(t, dir, "init", "-q")
 	look("a repository made in it", filepath.Join(real, "dir"), 2)
 	if err := os.Rename(filepath.Join(dir, ".git"), filepath.Join(t.TempDir(), "was")); err != nil {
 		t.Fatal(err)

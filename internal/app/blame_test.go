@@ -44,7 +44,7 @@ func TestAnnotateGutter(t *testing.T) {
 	d.Resize(160, 40)
 	f := openBlamed(t, d)
 	text := frameText(d.Frame())
-	if !strings.Contains(text, "-09 Ada ") && !strings.Contains(text, " Ada ") || !strings.Contains(text, " t ") {
+	if !strings.Contains(text, "-09 Ada ") && !strings.Contains(text, " Ada ") || !strings.Contains(text, " Penne ") {
 		t.Fatalf("gutter:\n%s", text)
 	}
 	if c, ok := f.blame.commitAt(1); !ok || c.Summary != "Shout the second line" {
