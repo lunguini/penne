@@ -118,7 +118,10 @@ func TestOpinionsOnlyRead(t *testing.T) {
 	}
 	for _, a := range Adapters {
 		line := strings.Join(opinionArgs(a.Kind, "/f"), " ")
-		if a.GivesOpinions() != (must[a.Kind] != nil) {
+		if known := opinionArgs(a.Kind, "") != nil; known != (must[a.Kind] != nil) {
+			t.Errorf("%s: known %v", a.Name, known)
+		}
+		if a.GivesOpinions() != (a.Kind == Claude) { // Codex waits for the user
 			t.Errorf("%s: offered %v", a.Name, a.GivesOpinions())
 		}
 		for _, m := range must[a.Kind] {

@@ -37,6 +37,7 @@ func agentsAsked(programs ...string) (*askedAgent, testOption) {
 	a := &askedAgent{make(chan agent.OpinionAsk, 10), make(chan opinionAnswer, 10)}
 	return a, func(d *deps) {
 		d.findProgram = func(name string) bool { return slices.Contains(programs, name) }
+		d.givesOpinions = func(k agent.Kind) bool { return k != agent.Gemini } // two to choose from
 		d.askOpinion = func(ctx context.Context, ask agent.OpinionAsk) (agent.Opinion, error) {
 			if ctx.Err() != nil {
 				return agent.Opinion{}, ctx.Err()
@@ -204,6 +205,37 @@ func TestOpinionDialog(t *testing.T) {
 	if b.open || len(a.asks) != 0 {
 		t.Fatal("a press beside it did not close it, or asked")
 	}
+}
+
+// As it is offered now: Claude Code alone, with no choice to make, even with
+// Codex installed.
+func TestOnlyClaudeIsOffered(t *testing.T) {
+	t.Parallel()
+	a, _ := agentsAsked()
+	installed := []string{"claude", "codex", "gemini"}
+	d, _, _ := findsPage(t, func(d *deps) {
+		_, option := agentsAsked(installed...)
+		gives := d.givesOpinions
+		option(d)
+		d.givesOpinions = gives
+		d.askOpinion = func(_ context.Context, ask agent.OpinionAsk) (agent.Opinion, error) {
+			a.asks <- ask
+			return agent.Opinion{}, nil
+		}
+	})
+	b := openAsk(t, d)
+	wantIn(t, d, "Ask Claude Code")
+	wantNotIn(t, d, "Codex", "Gemini")
+	if len(b.kinds) != 1 || slices.Contains(b.stops(), idOpinionAgent) || len(a.asks) != 0 {
+		t.Fatalf("offered %q", b.kinds)
+	}
+	clickTarget(t, d, idOpinionGo)
+	if ask := testwait.Recv(t, a.asks, "the asking"); ask.Kind != agent.Claude {
+		t.Fatalf("asked %q", ask.Kind)
+	}
+	d.State().deps.findProgram = func(name string) bool { return name == "codex" }
+	d.Send(flatte.MenuEvent{ID: mAskOpinion})
+	waitFor(t, d, "why", func(s *State) bool { return s.notice == "Install Claude Code to have it check" })
 }
 
 func TestNoAgentToAsk(t *testing.T) {
@@ -408,6 +440,7 @@ func TestOpinionOfAHostileProgram(t *testing.T) {
 	}
 	d, _, cl := findsPage(t, func(d *deps) {
 		d.findProgram = func(name string) bool { return name == "codex" }
+		d.givesOpinions = func(k agent.Kind) bool { return k == agent.Codex }
 		d.askOpinion = func(ctx context.Context, ask agent.OpinionAsk) (agent.Opinion, error) {
 			ask.Program = program
 			return agent.AskOpinion(ctx, ask)

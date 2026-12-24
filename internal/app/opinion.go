@@ -249,11 +249,11 @@ func (s *State) openOpinion(cl *changeList, fx flatte.Effects[State]) {
 		s.notice = why
 		return
 	}
-	root, review, find := s.root, cl.reviewID(), s.deps.findProgram
+	root, review, find, gives := s.root, cl.reviewID(), s.deps.findProgram, s.deps.givesOpinions
 	flatte.Latest(fx, "opinion.programs", func(context.Context) ([]agent.Kind, error) {
 		var found []agent.Kind
 		for _, ad := range agent.Adapters {
-			if ad.GivesOpinions() && find(ad.Program) {
+			if gives(ad.Kind) && find(ad.Program) {
 				found = append(found, ad.Kind)
 			}
 		}
@@ -263,7 +263,13 @@ func (s *State) openOpinion(cl *changeList, fx flatte.Effects[State]) {
 		case s.root != root || s.reviewSession() != review:
 			return
 		case len(found) == 0:
-			s.notice = "Install Claude Code or Codex to have it check"
+			var names []string
+			for _, ad := range agent.Adapters {
+				if gives(ad.Kind) {
+					names = append(names, ad.Name)
+				}
+			}
+			s.notice = "Install " + strings.Join(names, " or ") + " to have it check"
 			return
 		}
 		s.closeOverlay()

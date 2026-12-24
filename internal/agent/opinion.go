@@ -120,8 +120,12 @@ func opinionArgs(kind Kind, folder string) []string {
 	return nil
 }
 
-// GivesOpinions reports an agent Penne knows how to have only read.
-func (a Adapter) GivesOpinions() bool { return opinionArgs(a.Kind, "") != nil }
+// GivesOpinions reports an agent the user is offered: one Penne knows how to
+// have only read, but for Codex. To hold Codex to reading, its config.toml has
+// to be left out, and with it goes the file protection the user may have set up
+// there: it could then read files anywhere, credentials too. It waits for the
+// user to agree to that; taking its kind out here is all that offers it.
+func (a Adapter) GivesOpinions() bool { return a.Kind != Codex && opinionArgs(a.Kind, "") != nil }
 
 // opinionEnv is env without what tells an agent's hooks where Penne is.
 func opinionEnv(env []string) []string {
@@ -135,7 +139,7 @@ func opinionEnv(env []string) []string {
 // tool's own words where it has some, fit to show.
 func AskOpinion(ctx context.Context, ask OpinionAsk) (Opinion, error) {
 	ad := AdapterOf(ask.Kind)
-	if ad.Kind != ask.Kind || !ad.GivesOpinions() {
+	if ad.Kind != ask.Kind || opinionArgs(ad.Kind, "") == nil {
 		return Opinion{}, errors.New("Penne does not know how to have it only read")
 	}
 	program := ask.Program
