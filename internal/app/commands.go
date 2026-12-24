@@ -73,6 +73,8 @@ const (
 	mFindInFiles          = "edit.findInFiles"
 	mReplaceInFiles       = "edit.replaceInFiles"
 	mFindFiles            = "edit.findFiles"
+	mNextResult           = "edit.nextResult"
+	mPrevResult           = "edit.prevResult"
 	mSearchPane           = "view.searchPane"
 	mReplace              = "edit.replace"
 	mFindNext             = "edit.findNext"
@@ -275,6 +277,8 @@ var commands = []command{
 	{id: mReplaceInFiles, label: "Replace in Files…", keys: []string{"cmd+shift+h", "alt+shift+h", "ctrl+shift+h"}},
 	{id: mFindFiles, label: "Find Files…", keys: []string{"cmd+alt+shift+f", "alt+shift+n", "ctrl+alt+shift+f"}},
 	{id: mSearchPane, label: "Find in Files Pane"},
+	{id: mNextResult, label: "Next Result", keys: []string{"f8"}},
+	{id: mPrevResult, label: "Previous Result", keys: []string{"shift+f8"}},
 	{id: mFindNext, label: "Find Next", keys: []string{"cmd+g", "ctrl+g"}},
 	{id: mFindPrev, label: "Find Previous", keys: []string{"cmd+shift+g", "ctrl+shift+g", "shift+f3"}},
 	{id: mGoToDefinition, label: "Go to Definition", keys: []string{"cmd+b", "ctrl+alt+b"}, scope: inEditor},
@@ -491,6 +495,8 @@ var presets = []preset{
 		mGoToBookmark9:        {"ctrl+9"},
 		mDuplicate:            {"cmd+d", "ctrl+d"},
 		mDeleteLine:           {"cmd+backspace", "alt+shift+k"},
+		mNextResult:           {"alt+cmd+down", "ctrl+alt+down"}, // its next occurrence; with no results shown, a cursor below
+		mPrevResult:           {"alt+cmd+up", "ctrl+alt+up"},
 		mStartLine:            {"shift+enter", "cmd+shift+enter"}, // ⇧⌘↩ completes the statement there, then starts the line
 		mStartLineBefore:      {"alt+cmd+enter", "ctrl+alt+enter"},
 		mMoveLineUp:           {"alt+shift+up"},
@@ -577,10 +583,15 @@ var presets = []preset{
 		mQuickFix:          {"cmd+.", "alt+enter"},
 		mNextProblem:       {"f8"},
 		mPrevProblem:       {"shift+f8"},
+		mNextResult:        {"f4"},
+		mPrevResult:        {"shift+f4"},
+		mTerminalFocus:     {"ctrl+`"},
 		mStartLine:         {"cmd+enter", "ctrl+enter"},
 		mStartLineBefore:   {"cmd+shift+enter", "ctrl+shift+enter"},
 		mFoldAll:           {"cmd+k cmd+0", "ctrl+k ctrl+0"},
 		mUnfoldAll:         {"cmd+k cmd+j", "ctrl+k ctrl+j"},
+	}, terminal: map[string][]string{
+		mTerminalFocus: {"ctrl+alt+x"}, // F4 is the next result, and a terminal has no ⌃`
 	}},
 	{id: "winlinux", label: "Windows / Linux", swap: true, chords: map[string][]string{
 		mZoomOut:        {"alt+-", "ctrl+shift+-"},
@@ -876,7 +887,7 @@ func (s *State) shortcutIn(k flatte.KeyEvent, fx flatte.Effects[State], where sc
 		return true
 	}
 	id := s.lookup(k, where)
-	if id == "" || s.leavesKey(id) {
+	if id == "" || s.leavesKey(id, k) {
 		return false
 	}
 	s.menu(id, fx)
@@ -894,9 +905,16 @@ func (s *State) lookup(k flatte.KeyEvent, where scope) string {
 }
 
 // leavesKey reports a command whose chords mean something else where it
-// cannot run: ⇧↩ and ⌘↩ belong to a field or a page there.
-func (s *State) leavesKey(id string) bool {
-	return (id == mStartLine || id == mStartLineBefore) && !s.canEditMenu(id)
+// cannot run: ⇧↩ and ⌘↩ belong to a field or a page there, and IntelliJ's
+// ⌥⌘↓ adds a cursor while no results show.
+func (s *State) leavesKey(id string, k flatte.KeyEvent) bool {
+	switch id {
+	case mStartLine, mStartLineBefore:
+		return !s.canEditMenu(id)
+	case mNextResult, mPrevResult:
+		return !s.canStepResults() && (k.Key == flatte.KeyUp || k.Key == flatte.KeyDown)
+	}
+	return false
 }
 
 // chordEq is whether a and b are the same chord: the key, the letter in

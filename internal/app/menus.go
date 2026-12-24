@@ -94,8 +94,15 @@ func Menus(s *State) []flatte.Menu {
 	edit := func(id string) flatte.MenuItem {
 		it := item(id)
 		it.Disabled = !s.canEditMenu(id)
-		if s.leavesKey(id) {
+		if s.leavesKey(id, flatte.KeyEvent{}) {
 			it.Keys = nil // a menu bar takes an item's chord even when it is off
+		}
+		return it
+	}
+	result := func(id string) flatte.MenuItem {
+		it := item(id)
+		if it.Disabled = !s.canStepResults(); it.Disabled {
+			it.Keys = nil
 		}
 		return it
 	}
@@ -215,7 +222,7 @@ func Menus(s *State) []flatte.Menu {
 			edit(mMoveStatementUp), edit(mMoveStatementDown),
 			sep,
 			edit(mFind), edit(mReplace), edit(mFindNext), edit(mFindPrev),
-			item(mFindInFiles), item(mReplaceInFiles), item(mFindFiles),
+			item(mFindInFiles), item(mReplaceInFiles), item(mFindFiles), result(mNextResult), result(mPrevResult),
 			sep,
 			edit(mGoToDefinition), edit(mGoToImplementation), edit(mFindUsages), edit(mGoBack), edit(mGoForward),
 			sep,
@@ -489,6 +496,10 @@ func (s *State) menu(id string, fx flatte.Effects[State]) {
 		s.openFindWindow(false, fx)
 	case mFindFiles:
 		s.openFindWindow(true, fx)
+	case mNextResult:
+		s.stepResult(1, fx)
+	case mPrevResult:
+		s.stepResult(-1, fx)
 	case mSearchPane:
 		toggleSearch(s, fx)
 	case mReplaceInFiles:

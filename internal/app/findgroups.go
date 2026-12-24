@@ -13,7 +13,7 @@ func groupKey(row searchRow) string {
 	case searchSection:
 		return "\x00" + row.section // no path begins with NUL
 	case searchFile:
-		return row.path
+		return row.section + "\x00" + row.path
 	}
 	return ""
 }
@@ -47,7 +47,7 @@ func (sr *searchState) hidden(i int) bool {
 	case searchFile:
 		return sr.collapsed["\x00"+row.section]
 	case searchHit:
-		return sr.collapsed["\x00"+row.section] || sr.collapsed[row.path]
+		return sr.collapsed["\x00"+row.section] || sr.collapsed[row.section+"\x00"+row.path]
 	}
 	return false
 }

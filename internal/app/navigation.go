@@ -75,12 +75,15 @@ type navigationPopup struct {
 	listScroll // cursor: a target; top: a row
 	total      int
 	clipped    bool
+	name       string // usages: whose
+	declared   int    // usages: how many targets, the first, declare it
 }
 
 type navigationResult struct {
-	targets []navigationTarget
-	total   int
-	clipped bool
+	targets  []navigationTarget
+	total    int
+	clipped  bool
+	declared []navigationTarget // where the name is declared, when asked for
 }
 
 type rawNavigationTarget struct {
@@ -99,6 +102,8 @@ type placeRequest struct {
 	unsupported  error  // what a server that offers none answers
 	fallback     bool   // the project's symbols answer when no server can
 	ask          func(ctx context.Context, svc *languageService, q lsp.PositionQuery) ([]lsp.Location, error)
+	// declares asks where the name is declared as well (nil: not asked).
+	declares func(ctx context.Context, svc *languageService, q lsp.PositionQuery) ([]lsp.Location, error)
 	// show shows the places found (nil: showPlaceTargets).
 	show func(s *State, at buffer.Pos, r navigationResult, fx flatte.Effects[State])
 }
@@ -157,7 +162,13 @@ func (s *State) goToPlaces(r placeRequest, fx flatte.Effects[State]) {
 			return navigationResult{}, err
 		}
 		targets, total, clipped := navigationTargets(ctx, rootAbs, locations, sources)
-		return navigationResult{targets: targets, total: total, clipped: clipped}, nil
+		result := navigationResult{targets: targets, total: total, clipped: clipped}
+		if r.declares != nil {
+			if at, err := r.declares(ctx, svc, lsp.PositionQuery{URI: uri, Version: version, At: position}); err == nil { // else it is listed with the usages
+				result.declared, _, _ = navigationTargets(ctx, rootAbs, at, sources)
+			}
+		}
+		return result, nil
 	}, func(s *State, result navigationResult, err error) {
 		if s.navigationSeq != seq || s.root != root || s.pane != pane || s.currentFile().openFile != f || s.files[path] != f || f.doc.Version() != docVersion {
 			return
@@ -210,19 +221,19 @@ func (s *State) projectFallbackDefinition(at buffer.Pos, word string, fx flatte.
 	}
 }
 
-// Find Usages lists the server's references, with a declaration included,
-// grouped by file and previewing the line text.
+// Find Usages lists the server's references grouped by file, previewing
+// the line's text, with the declaration apart (usages.go).
 func (s *State) findUsages(fx flatte.Effects[State]) {
+	word, _, _ := wordUnderCaret(s.currentFile().doc)
 	s.goToPlaces(placeRequest{name: "usage", action: "Find Usages",
+		declares: func(ctx context.Context, svc *languageService, q lsp.PositionQuery) ([]lsp.Location, error) {
+			return svc.service.Definition(ctx, q)
+		},
 		ask: func(ctx context.Context, svc *languageService, q lsp.PositionQuery) ([]lsp.Location, error) {
 			return svc.service.References(ctx, lsp.ReferenceQuery{PositionQuery: q, IncludeDeclaration: true})
 		},
 		show: func(s *State, at buffer.Pos, r navigationResult, _ flatte.Effects[State]) {
-			if len(r.targets) == 0 {
-				s.notice = "No usages found"
-				return
-			}
-			s.openNavigationPopup(navigationReferences, at, r.targets, r.total, r.clipped)
+			s.showUsages(word, at, r)
 		}}, fx)
 }
 
@@ -432,19 +443,8 @@ func (s *State) openNavigationPopup(kind navigationKind, anchor buffer.Pos, targ
 		return
 	}
 	n := &navigationPopup{kind: kind, pane: s.pane, anchor: anchor, targets: targets, total: total, clipped: clipped}
-	if kind == navigationReferences {
-		last := ""
-		for i, target := range targets {
-			if target.path != last {
-				n.rows = append(n.rows, navigationRow{group: s.navigationLabel(target.path), target: -1})
-				last = target.path
-			}
-			n.rows = append(n.rows, navigationRow{target: i})
-		}
-	} else {
-		for i := range targets {
-			n.rows = append(n.rows, navigationRow{target: i})
-		}
+	for i := range targets {
+		n.rows = append(n.rows, navigationRow{target: i})
 	}
 	s.navigation = n
 }
@@ -490,8 +490,6 @@ func (s *State) navigationView(frameW int, g bool) []layout.Node {
 	visible := min(navigationRows, len(n.rows))
 	name, total := "Definitions", len(n.targets)
 	switch n.kind {
-	case navigationReferences:
-		name = "References"
 	case navigationImplementations:
 		name = "Implementations"
 	case navigationLocations:
@@ -508,11 +506,15 @@ func (s *State) navigationView(frameW int, g bool) []layout.Node {
 	if n.clipped {
 		count = fmt.Sprintf("%s · first %d of %d", name, len(n.targets), n.total)
 	}
-	children := []layout.Node{
-		layout.Label{NodeBase: layout.NodeBase{H: layout.RowSize(), PadLeft: 1, PadRight: 1}, Text: count, Style: layout.TextStyle{Role: layout.TextCaption}, Truncate: true},
-		layout.Scroll{NodeBase: layout.NodeBase{ID: idNavigationList, W: layout.Grow(1), H: layout.Fixed(visible)}, OffsetY: n.top, Child: layout.Col{Children: rows}},
+	var header, children []layout.Node
+	if n.kind == navigationReferences {
+		header = s.usagesHeader(n)
+	} else {
+		children = append(children, layout.Label{NodeBase: layout.NodeBase{H: layout.RowSize(), PadLeft: 1, PadRight: 1}, Text: count, Style: layout.TextStyle{Role: layout.TextCaption}, Truncate: true})
 	}
-	return append(nodes, kit.Popover{ID: idNavigationPanel, Anchor: anchor, Width: pickerWidth(frameW, g), Children: children}.Layout())
+	children = append(children,
+		layout.Scroll{NodeBase: layout.NodeBase{ID: idNavigationList, W: layout.Grow(1), H: layout.Fixed(visible)}, OffsetY: n.top, Child: layout.Col{Children: rows}})
+	return append(nodes, kit.Popover{ID: idNavigationPanel, Anchor: anchor, Header: header, Width: pickerWidth(frameW, g), Children: children}.Layout())
 }
 
 // navigationRow is a target's row, as the list's kind shows it: a
@@ -547,6 +549,10 @@ func (s *State) navigationKey(k flatte.KeyEvent, fx flatte.Effects[State]) bool 
 	n := s.navigation
 	if n == nil {
 		return false
+	}
+	if usageKey(n, k) {
+		s.keepUsages()
+		return true
 	}
 	if k.Mod != 0 {
 		s.closeNavigation()
@@ -615,6 +621,10 @@ func (s *State) navigationMouse(m flatte.MouseEvent, fx flatte.Effects[State]) {
 		if i, err := strconv.Atoi(strings.TrimPrefix(m.Target, idNavigationRow)); err == nil {
 			s.openNavigationIndex(i, fx)
 		}
+		return
+	}
+	if m.Target == idUsagesKeep {
+		s.keepUsages()
 		return
 	}
 	if m.Target == idNavigationPanel || m.Target == idNavigationList {

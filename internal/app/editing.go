@@ -397,6 +397,7 @@ func (s *State) afterFileEdit(f *openFile, e editor.Edit, fx flatte.Effects[Stat
 	f.blame.edit(e, f.doc.Text())
 	s.shiftNavigation(f.path, e)
 	s.shiftBookmarks(f.path, e)
+	s.shiftUsages(f.path, e)
 	f.editedStructure(e)
 	spliceLive(f, e)
 	f.saveErr = nil
