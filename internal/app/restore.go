@@ -139,7 +139,7 @@ func (s *State) loadState(terms bool, fx flatte.Effects[State]) {
 				s.applyState(r.workspace, terms, fx)
 			} else { // forgotten, but for what the user wrote in its reviews
 				s.agents.sessions.Restore(root, r.workspace.Sessions)
-				s.restoreComments(r.workspace.Comments)
+				s.restoreComments(r.workspace)
 			}
 			s.adoptLayers(r.project, r.workspace.Settings, fx)
 			checkpoint.Saw(root, s.snapshot()) // as this window holds it
@@ -200,7 +200,7 @@ func (s *State) applyState(w restore.Workspace, terms bool, fx flatte.Effects[St
 	s.restore.languages = cloneStringMap(w.Languages)
 	s.agents.sessions.Restore(s.rootAbs(), w.Sessions)
 	s.restoreReviews(w.Reviewed)
-	s.restoreComments(w.Comments)
+	s.restoreComments(w)
 	s.restore.views = map[string]restore.View{}
 	for p, v := range w.Views {
 		s.restore.views[p] = v

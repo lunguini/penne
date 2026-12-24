@@ -31,6 +31,7 @@ const (
 	idSendText     = "send.text"
 	idSendGo       = "send.go"
 	idSendCopy     = "send.copy"
+	idSendAnew     = "send.anew"
 	idSendResume   = "send.resume"
 	idSendAnswer   = "send.answer"
 	idSendTerminal = "send.terminal"
@@ -42,16 +43,18 @@ const (
 	sendLines   = 16
 )
 
-// sendSheet is the sheet's state. It outlives its closing, so that a
-// message the user changed is there again for the same comments.
+// sendSheet is the sheet's state. A message the user changed is there again
+// until it is sent (agentState.messages).
 type sendSheet struct {
 	open   bool
+	id     string // the message
 	review string // the session the comments are on
 	to     string // the one they go to
 	items  []messageItem
 	text   flatui.Textarea
 	made   string // text as Penne wrote it,
 	madeTo string // for this session
+	left   int    // how many comments the message begun earlier does not have
 	focus  string
 }
 
@@ -64,9 +67,54 @@ type messageItem struct {
 	place   string       // how the message says where it is ("": the whole review)
 }
 
-// same reports it and o as the same words on the same place.
-func (it messageItem) same(o messageItem) bool {
-	return it.c.ID == o.c.ID && it.c.Body == o.c.Body && it.c.Now == o.c.Now
+// messageOf is the message of session's comments the user began, or nil.
+func (s *State) messageOf(session string) *restore.Message {
+	if i := slices.IndexFunc(s.agents.messages, func(m restore.Message) bool { return m.Session == session }); i >= 0 {
+		return &s.agents.messages[i]
+	}
+	return nil
+}
+
+// hasToSend reports comments of session to send, or a message begun.
+func (s *State) hasToSend(session string) bool {
+	_, unsent := s.commentCount(session)
+	return unsent > 0 || s.messageOf(session) != nil
+}
+
+// messagesNow is the messages with the open sheet's, as far as it is the
+// user's own.
+func (s *State) messagesNow() []restore.Message {
+	b := &s.send
+	if !b.open {
+		return s.agents.messages
+	}
+	var out []restore.Message
+	if b.edited() {
+		out = append(out, restore.Message{ID: b.id, Session: b.review, To: b.madeTo, Text: b.text.Value()})
+	}
+	for _, m := range s.agents.messages {
+		if m.ID != b.id {
+			out = append(out, m)
+		}
+	}
+	return out
+}
+
+// edited reports a message the user changed, and did not empty.
+func (b *sendSheet) edited() bool {
+	text := b.text.Value()
+	return text != b.made && strings.TrimSpace(text) != ""
+}
+
+// keptMessages are the messages on sessions, to keep with the workspace.
+func (s *State) keptMessages(sessions []agent.Session) []restore.Message {
+	var out []restore.Message
+	for _, m := range s.messagesNow() {
+		if slices.ContainsFunc(sessions, func(k agent.Session) bool { return k.ID == m.Session }) {
+			out = append(out, m)
+		}
+	}
+	return out
 }
 
 // openSend shows the message of the comments not sent on the review shown.
@@ -81,7 +129,7 @@ func (s *State) openSend(fx flatte.Effects[State]) {
 			items = append(items, messageItem{c: c})
 		}
 	}
-	if len(items) == 0 {
+	if len(items) == 0 && s.messageOf(session) == nil {
 		s.notice = "No comments to send"
 		return
 	}
@@ -113,19 +161,30 @@ func (s *State) openSend(fx flatte.Effects[State]) {
 				return
 			}
 			s.closeOverlay()
-			was := s.send
-			s.send = sendSheet{open: true, review: session, to: session, items: items, focus: idSendText}
-			s.send.text.SetSoftWrap(true)
+			s.send = sendSheet{open: true, id: newCommentID(), review: session, to: session, items: items, focus: idSendText}
+			b, m := &s.send, s.messageOf(session)
+			b.text.SetSoftWrap(true)
+			if m != nil && slices.Contains(s.sendTo(), m.To) {
+				b.to = m.To
+			}
 			s.composeSend()
-			if was.review == session && was.text.Value() != was.made && slices.EqualFunc(was.items, items, messageItem.same) {
-				s.send.text, s.send.made, s.send.madeTo = was.text, was.made, was.madeTo // as the user left it
+			if m != nil { // as the user left it
+				b.id, b.madeTo = m.ID, m.To
+				b.text.SetValue(m.Text)
+				for _, it := range b.items {
+					if !it.said(m.Text, b.made) {
+						b.left++
+					}
+				}
 			}
 		})
 }
 
 func (s *State) closeSend() {
 	s.cancelAreaPaste(&s.send.text)
+	s.agents.messages = s.messagesNow()
 	s.send.open = false
+	s.holdNoted(s.send.review)
 }
 
 // composeSend writes the message for the session it goes to.
@@ -135,7 +194,7 @@ func (s *State) composeSend() {
 	if sess := s.agents.sessions[b.to]; sess != nil {
 		kind, cwd = sess.Agent, sess.Cwd
 	}
-	b.made, b.madeTo = s.commentsMessage(b.items, kind, cwd), b.to
+	b.made, b.madeTo, b.left = s.commentsMessage(b.items, kind, cwd), b.to, 0
 	b.text.SetValue(b.made)
 }
 
@@ -248,6 +307,9 @@ func (s *State) sendStatus() (status string, can bool) {
 	case sess.State == agent.Working:
 		status = "It is working: the text waits in its prompt."
 	}
+	if b.left > 0 {
+		status = strings.TrimSpace(status + " " + strconv.Itoa(b.left) + pluralWord(b.left, " comment is", " comments are") + " not in the message you began.")
+	}
 	if b.madeTo != b.to {
 		status = strings.TrimSpace(status + " The paths are as another session sees them.")
 	}
@@ -283,6 +345,8 @@ func (s *State) sendComments(fx flatte.Effects[State]) {
 			anchorComment(c, it.file, it.c.Now.Line, it.c.Now.N)
 		}
 	}
+	id := s.send.id
+	s.agents.messages = slices.DeleteFunc(s.agents.messages, func(m restore.Message) bool { return m.ID == id })
 	s.send = sendSheet{}
 	s.commentsChanged(review)
 	s.notice = strconv.Itoa(n) + " " + pluralWord(n, "comment", "comments") + " in the prompt of “" + sessionTitle(sess) + "”: press Enter there"
@@ -340,6 +404,9 @@ func countLines(lines, block []string) int {
 
 func (s *State) sendStops() []string {
 	stops := []string{idSendText, idSendCopy}
+	if s.send.edited() && len(s.send.items) > 0 {
+		stops = append(stops, idSendAnew)
+	}
 	if sess := s.agents.sessions[s.send.to]; sess != nil {
 		switch {
 		case sess.State == agent.Done && resumable(sess.ID):
@@ -363,6 +430,9 @@ func (s *State) sendPress(id string, fx flatte.Effects[State]) {
 	case idSendCopy:
 		fx.SetClipboard(agent.PlainCode(s.send.text.Value()))
 		s.notice = "Copied; the comments stay marked as not sent"
+	case idSendAnew:
+		s.composeSend()
+		s.send.focus = idSendText
 	case idSendResume:
 		s.resumeSession(s.agents.sessions[s.send.to], fx)
 	case idSendAnswer:
@@ -447,6 +517,8 @@ func (s *State) sendView(frameW int, g bool) layout.Node {
 	buttons := []layout.Node{button(idSendCopy, "Copy", "", true)}
 	for _, stop := range s.sendStops() {
 		switch stop {
+		case idSendAnew:
+			buttons = append(buttons, button(stop, "Start Over", "Drop your changes and write it from the comments", true))
 		case idSendResume:
 			buttons = append(buttons, button(stop, "Resume Session", "Continue it in a new terminal, then send", true))
 		case idSendTerminal:

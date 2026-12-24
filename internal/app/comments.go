@@ -146,18 +146,21 @@ func (s *State) keptComments(sessions []agent.Session) []restore.Comment {
 	return out
 }
 
-// restoreComments adds the comments kept with the workspace. One this
-// window had from an earlier visit may have been changed in another since.
-func (s *State) restoreComments(kept []restore.Comment) {
-	for _, c := range kept {
+// restoreComments adds the comments kept with the workspace, and the
+// messages. One this window had from an earlier visit may have been changed
+// in another since.
+func (s *State) restoreComments(w restore.Workspace) {
+	for _, c := range w.Comments {
 		if had := s.comment(c.ID); had != nil {
 			*had = c
 		} else {
 			s.agents.comments = append(s.agents.comments, c)
 		}
-		if sess := s.agents.sessions[c.Session]; sess != nil {
-			sess.Noted = true
-		}
+		s.holdNoted(c.Session)
+	}
+	for _, m := range w.Messages {
+		s.agents.messages = append(slices.DeleteFunc(s.agents.messages, func(k restore.Message) bool { return k.ID == m.ID }), m)
+		s.holdNoted(m.Session)
 	}
 }
 
@@ -248,7 +251,7 @@ func (s *State) placeComments(dv *diffView) {
 func (s *State) holdNoted(session string) {
 	if sess := s.agents.sessions[session]; sess != nil {
 		all, _ := s.commentCount(session)
-		if sess.Noted = all > 0 || s.commentBox.open && s.commentBox.c.Session == session; sess.Noted {
+		if sess.Noted = all > 0 || s.messageOf(session) != nil || s.commentBox.open && s.commentBox.c.Session == session; sess.Noted {
 			sess.Root = s.rootAbs()
 		}
 	}
@@ -404,10 +407,14 @@ func (s *State) commentRow(id string, cl *changeList, c *restore.Comment, select
 // sent yet, else to where they are listed. nil: there are none.
 func (s *State) sendButton(v paneView, cl *changeList, like layout.Button) layout.Node {
 	all, unsent := s.commentCount(cl.agent)
-	if all == 0 {
+	if all == 0 && s.messageOf(cl.agent) == nil {
 		return nil
 	}
 	like.ID, like.Label = v.id(idChangesSend), strconv.Itoa(all)+pluralWord(all, " comment", " comments")
+	if unsent == 0 && s.messageOf(cl.agent) != nil {
+		like.Label = "Send Message…"
+		return like
+	}
 	if unsent == 0 {
 		like.Tooltip = "Show the comments"
 		return like

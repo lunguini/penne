@@ -92,7 +92,8 @@ type Workspace struct {
 	Reviewed map[string][]string `json:"reviewed,omitempty"`
 	// Comments are the user's on sessions' changes, kept apart (written.go).
 	Comments []Comment `json:"comments,omitempty"`
-	Log      *Log      `json:"log,omitempty"` // the Git Log's branches (nil: as they start)
+	Messages []Message `json:"messages,omitempty"` // and the messages of them the user reworded and did not send
+	Log      *Log      `json:"log,omitempty"`      // the Git Log's branches (nil: as they start)
 }
 
 // Comment is the user's comment on an agent session's changes: on lines of
@@ -111,6 +112,15 @@ type Comment struct {
 	Sent bool         `json:"sent,omitempty"` // it was given to an agent
 	// SentGone: the lines were gone already when it was.
 	SentGone bool `json:"sentGone,omitempty"`
+}
+
+// Message is a message of a session's comments that the user changed and has
+// not sent.
+type Message struct {
+	ID      string `json:"id"`
+	Session string `json:"session"`      // the comments' session
+	To      string `json:"to,omitempty"` // the one it was written for
+	Text    string `json:"text"`
 }
 
 // Log is the Git Log's branches as the user left them.

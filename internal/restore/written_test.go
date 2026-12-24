@@ -217,3 +217,28 @@ func TestDraftsInTwoWindows(t *testing.T) {
 		}
 	}
 }
+
+// Messages are kept as comments are, their session too.
+func TestMessagesAreKept(t *testing.T) {
+	t.Parallel()
+	dir, root := t.TempDir(), realDir(t)
+	id := FolderID(root)
+	on := func(text string) Workspace {
+		return Workspace{Sessions: []agent.Session{{ID: "s"}}, Messages: []Message{{ID: "1", Session: "s", Text: text}}}
+	}
+	if err := Save(dir, root, on("begun")); err != nil {
+		t.Fatal(err)
+	}
+	var first, second Checkpoint
+	_, _, _ = first.Load(dir, id, root)
+	_, _, _ = second.Load(dir, id, root)
+	for c, text := range map[*Checkpoint]string{&first: "begun here", &second: "begun there"} {
+		if err := c.Save(dir, id, root, on(text)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got, _, _ := Load(dir, root)
+	if len(got.Messages) != 2 || len(got.Sessions) != 1 || CountUnsent(nil, got.Messages) != 1 {
+		t.Fatalf("%+v", got)
+	}
+}

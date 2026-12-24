@@ -202,3 +202,66 @@ func TestCommentTypedAtQuit(t *testing.T) {
 		t.Fatalf("after quitting %+v", got)
 	}
 }
+
+// A message the user changed is kept as they left it: past other comments, a
+// restart, or its comments' deletion, until it is sent or begun anew.
+func TestAChangedMessageIsKept(t *testing.T) {
+	t.Parallel()
+	dir := withState(t)
+	d, root := reviewPage(t, reviewFiles, reviewEdits, stateAt(dir))
+	s := d.State()
+	open := func() string {
+		d.Send(flatte.MenuEvent{ID: mSendComments})
+		waitFor(t, d, "the message", func(s *State) bool { return s.send.open })
+		return s.send.text.Value()
+	}
+	note := func(text string) {
+		d.Send(flatte.MenuEvent{ID: mComment})
+		typeText(d, text)
+		d.Send(flatte.MenuEvent{ID: mComment})
+	}
+	note("first")
+	open()
+	d.Send(key(flatte.KeyEscape))
+	if len(s.agents.messages) != 0 {
+		t.Fatalf("one nobody changed is kept: %+v", s.agents.messages)
+	}
+	open()
+	typeText(d, "Hello. ")
+	want := "Hello. Review comment:\n\nfirst"
+	if !s.keepState() { // while it is typed
+		t.Fatal(s.notice)
+	}
+	if got := launch(t, root, stateAt(dir)).State().messageOf("a"); got == nil || got.Text != want {
+		t.Fatalf("after a restart %+v", got)
+	}
+	d.Send(key(flatte.KeyEscape))
+	note("second")
+	if got := open(); got != want {
+		t.Fatalf("the message is %q", got)
+	}
+	if frame := frameText(d.Frame()); s.send.left != 1 || !strings.Contains(frame, "Start Over") {
+		t.Fatalf("%d not in it:\n%s", s.send.left, frame)
+	}
+	d.Send(key(flatte.KeyEscape))
+
+	for len(s.agents.comments) > 0 {
+		s.removeComment(s.agents.comments[0].ID)
+	}
+	clickText(t, d, "Send Message…", 0, 0, flatte.MouseLeft, 1)
+	waitFor(t, d, "the message", func(s *State) bool { return s.send.open })
+	if got := s.send.text.Value(); got != want {
+		t.Fatalf("with its comments deleted %q", got)
+	}
+	d.Send(key(flatte.KeyEscape))
+	note("third")
+	open()
+	clickText(t, d, "Start Over", 0, 0, flatte.MouseLeft, 1)
+	if got := s.send.text.Value(); got != "Review comment:\n\nthird" {
+		t.Fatalf("begun anew %q", got)
+	}
+	d.Send(key(flatte.KeyEscape))
+	if len(s.agents.messages) != 0 {
+		t.Fatalf("left %+v", s.agents.messages)
+	}
+}

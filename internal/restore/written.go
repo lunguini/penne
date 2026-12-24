@@ -33,27 +33,29 @@ type writtenStore struct {
 // sessions it is on: an older Penne may forget those.
 type written struct {
 	Comments []Comment       `json:"comments,omitempty"`
+	Messages []Message       `json:"messages,omitempty"`
 	Sessions []agent.Session `json:"sessions,omitempty"`
 }
 
-func (w written) empty() bool { return len(w.Comments) == 0 }
+func (w written) empty() bool { return len(w.Comments)+len(w.Messages) == 0 }
 
 // on reports something written on session.
 func (w written) on(session string) bool {
-	return slices.ContainsFunc(w.Comments, func(c Comment) bool { return c.Session == session })
+	return slices.ContainsFunc(w.Comments, func(c Comment) bool { return c.Session == session }) ||
+		slices.ContainsFunc(w.Messages, func(m Message) bool { return m.Session == session })
 }
 
 // takeWritten takes what the user wrote out of w.
 func takeWritten(w *Workspace) written {
-	out := written{Comments: w.Comments}
-	w.Comments = nil
+	out := written{Comments: w.Comments, Messages: w.Messages}
+	w.Comments, w.Messages = nil, nil
 	out.keepSessions(w.Sessions)
 	return out
 }
 
 // putWritten puts it back, with the sessions w does not know.
 func putWritten(w *Workspace, mine written) {
-	w.Comments = mine.Comments
+	w.Comments, w.Messages = mine.Comments, mine.Messages
 	for _, s := range mine.Sessions {
 		if !slices.ContainsFunc(w.Sessions, func(k agent.Session) bool { return k.ID == s.ID }) {
 			w.Sessions = append(slices.Clip(w.Sessions), s)
@@ -78,57 +80,79 @@ func (w *written) keepSessions(from ...[]agent.Session) {
 	for _, c := range w.Comments {
 		add(agent.Session{ID: c.Session})
 	}
+	for _, m := range w.Messages {
+		add(agent.Session{ID: m.Session})
+	}
 }
 
 // merge merges one window's writing (next) into the stored one.
 func (base written) merge(stored, next written) written {
-	out := written{Comments: mergeComments(base.Comments, stored.Comments, next.Comments)}
+	out := written{
+		Comments: mergeByID(base.Comments, stored.Comments, next.Comments, Comment.key, Comment.words, Comment.besides),
+		Messages: mergeByID(base.Messages, stored.Messages, next.Messages, Message.key, Message.words, Message.besides),
+	}
 	out.keepSessions(next.Sessions, stored.Sessions)
 	return out
 }
 
-// mergeComments merges comments one by one: one window's changes to a
-// comment leave another window's to the rest. What the user wrote and where
-// it is found are apart, as a window that only looked at the file moves the
-// place: neither that nor a deletion undoes what the other window wrote. Of
-// one written differently in both, both are kept.
-func mergeComments(base, stored, next []Comment) []Comment {
-	find := func(in []Comment, id string) *Comment {
-		if i := slices.IndexFunc(in, func(c Comment) bool { return c.ID == id }); i >= 0 {
-			return &in[i]
+// mergeByID merges what the user wrote one by one: one window's changes to
+// a comment leave another window's to the rest. What the user wrote (words)
+// and where it is found are apart, as a window that only looked at the file
+// moves the place: neither that nor a deletion undoes what the other window
+// wrote. Of one written differently in both, both are kept (besides).
+func mergeByID[T any](base, stored, next []T, key func(T) string, words func(T) T, besides func(theirs, ours T) (T, bool)) []T {
+	find := func(in []T, id string) (T, bool) {
+		if i := slices.IndexFunc(in, func(c T) bool { return key(c) == id }); i >= 0 {
+			return in[i], true
 		}
-		return nil
+		var none T
+		return none, false
 	}
-	words := func(c *Comment) Comment {
-		out := *c
-		out.At, out.Now = anchor.Place{}, anchor.Span{}
-		return out
-	}
-	rewritten := func(c, was *Comment) bool { return was == nil || !sameState(words(c), words(was)) }
-	var out []Comment
+	rewritten := func(c, was T, had bool) bool { return !had || !sameState(words(c), words(was)) }
+	var out []T
 	for _, c := range next {
-		was, disk := find(base, c.ID), find(stored, c.ID)
+		was, had := find(base, key(c))
+		disk, there := find(stored, key(c))
 		switch {
-		case rewritten(&c, was):
+		case rewritten(c, was, had):
 			out = append(out, c)
-			if disk != nil && rewritten(disk, was) {
-				if other, ok := disk.besides(c); ok {
+			if there && rewritten(disk, was, had) {
+				if other, ok := besides(disk, c); ok {
 					out = append(out, other)
 				}
 			}
-		case disk == nil: // deleted by another window
-		case rewritten(disk, was):
-			out = append(out, *disk)
+		case !there: // deleted by another window
+		case rewritten(disk, was, had):
+			out = append(out, disk)
 		default:
 			out = append(out, c)
 		}
 	}
 	for _, c := range stored {
-		if find(next, c.ID) == nil && rewritten(&c, find(base, c.ID)) {
-			out = append(out, c)
+		if _, here := find(next, key(c)); !here {
+			if was, had := find(base, key(c)); rewritten(c, was, had) {
+				out = append(out, c)
+			}
 		}
 	}
 	return out
+}
+
+func (c Comment) key() string { return c.ID }
+func (m Message) key() string { return m.ID }
+
+// words is c without where it is found.
+func (c Comment) words() Comment {
+	c.At, c.Now = anchor.Place{}, anchor.Span{}
+	return c
+}
+
+func (m Message) words() Message { return m }
+
+// besides is m, as another window left it, as a message of its own.
+func (m Message) besides(ours Message) (Message, bool) {
+	m.ID = NewID()
+	return m, !strings.Contains(ours.Text, m.Text)
 }
 
 // besides is c, as another window left it, without what ours says too, as a
@@ -245,13 +269,19 @@ func Unsent(dir, id string) int {
 	if err != nil || reopens(id) {
 		return 0
 	}
+	return CountUnsent(ws.Workspaces[id].Comments, ws.Workspaces[id].Messages)
+}
+
+// CountUnsent is how many of comments have words no agent was given. A
+// message is of comments; alone it counts as one.
+func CountUnsent(comments []Comment, messages []Message) int {
 	n := 0
-	for _, c := range ws.Workspaces[id].Comments {
-		if !c.Sent {
+	for _, c := range comments {
+		if !c.Sent || c.Draft != "" {
 			n++
 		}
 	}
-	return n
+	return max(n, min(len(messages), 1))
 }
 
 // changeWritten rewrites the comments file with edit, under the lock the

@@ -38,6 +38,7 @@ type agentState struct {
 	// a file (session, NUL, diff path), by hunkKey (agentreview.go).
 	accepted map[string]map[string]bool
 	comments []restore.Comment // the user's on sessions' changes, in the order written (comments.go)
+	messages []restore.Message // of comments, reworded and not sent (commentsend.go)
 	narrow   bool              // Files and Changed Files show only its files
 	touched  touches           // what its files are to the tree (refreshTouches)
 
