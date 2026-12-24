@@ -9,6 +9,9 @@ import (
 
 // dropped finds an error the change stopped receiving, returning or raising.
 func (a *analysis) dropped() []Finding {
+	if a.isTest || a.isExample {
+		return nil // the handling is the test's or the demo's
+	}
 	var found []Finding
 	if a.lang == "go" && a.old.goast != nil && a.new.goast != nil {
 		found = append(found, a.goDropped()...)
@@ -114,143 +117,94 @@ func (a *analysis) goDropped() []Finding {
 	return append(found, a.goSwallowedReturn(oldG, newG)...)
 }
 
-// errCheck is an if statement that checks an error variable, and whether
-// the function still hands that error on from there.
+// errCheck is an if statement that checks an error a call gave.
 type errCheck struct {
-	name     string
-	key      string
-	line     int
-	returned bool   // from there, the error is handed on
-	body     string // its first statement, for the evidence
-	node     ast.Node
+	name, call string // the variable, and the call it came from
+	stmt       *ast.IfStmt
 }
 
-func errChecks(g *goAST, changed []bool) (out []errCheck) {
-	for _, fn := range g.funcs {
-		if fn.Body == nil {
-			continue
-		}
-		var walk func(block *ast.BlockStmt)
-		walk = func(block *ast.BlockStmt) {
-			for i, stmt := range block.List {
-				switch s := stmt.(type) {
-				case *ast.IfStmt:
-					if check, ok := errorCheck(s, fn, g, changed); ok {
-						var next ast.Stmt
-						if i+1 < len(block.List) {
-							next = block.List[i+1]
-						}
-						check.returned = returnsError(s.Body, check.name) || returnsErrorStmt(next, check.name)
-						out = append(out, check)
-					}
-					walk(s.Body)
-					if s.Else != nil {
-						if elseBlock, ok := s.Else.(*ast.BlockStmt); ok {
-							walk(elseBlock)
-						}
-					}
-				case *ast.ForStmt:
-					if s.Body != nil {
-						walk(s.Body)
-					}
-				case *ast.RangeStmt:
-					if s.Body != nil {
-						walk(s.Body)
-					}
-				case *ast.SwitchStmt:
-					if s.Body != nil {
-						walk(s.Body)
-					}
-				case *ast.SelectStmt:
-					if s.Body != nil {
-						walk(s.Body)
-					}
+// errChecks lists the `if err != nil` of a function, those in closures left
+// out: a return there is the closure's.
+func errChecks(g *goAST, fn *ast.FuncDecl) (out []errCheck) {
+	calls := map[string]string{} // the call that last set a name, in source order
+	ast.Inspect(fn.Body, func(n ast.Node) bool {
+		switch s := n.(type) {
+		case *ast.FuncLit:
+			return false
+		case *ast.AssignStmt:
+			noteCall(g, calls, s)
+		case *ast.IfStmt:
+			if init, ok := s.Init.(*ast.AssignStmt); ok {
+				noteCall(g, calls, init)
+			}
+			if bin, ok := s.Cond.(*ast.BinaryExpr); ok && bin.Op == token.NEQ {
+				if x, ok := bin.X.(*ast.Ident); ok && isErrorName(x.Name) && calls[x.Name] != "" {
+					out = append(out, errCheck{name: x.Name, call: calls[x.Name], stmt: s})
 				}
 			}
 		}
-		walk(fn.Body)
-	}
+		return true
+	})
 	return out
 }
 
-// errorCheck recognizes `if err != nil {` on a changed line.
-func errorCheck(ifStmt *ast.IfStmt, fn *ast.FuncDecl, g *goAST, changed []bool) (errCheck, bool) {
-	if !g.changed(changed, ifStmt) {
-		return errCheck{}, false
+func noteCall(g *goAST, calls map[string]string, s *ast.AssignStmt) {
+	for _, lhs := range s.Lhs {
+		if id, ok := lhs.(*ast.Ident); ok {
+			calls[id.Name] = ""
+			if call, ok := s.Rhs[0].(*ast.CallExpr); ok && len(s.Rhs) == 1 {
+				calls[id.Name] = g.norm(call)
+			}
+		}
 	}
-	bin, ok := ifStmt.Cond.(*ast.BinaryExpr)
-	if !ok || bin.Op != token.NEQ {
-		return errCheck{}, false
-	}
-	name := ""
-	if x, ok := bin.X.(*ast.Ident); ok && isErrorName(x.Name) {
-		name = x.Name
-	} else if y, ok := bin.Y.(*ast.Ident); ok && isErrorName(y.Name) {
-		name = y.Name
-	}
-	if name == "" {
-		return errCheck{}, false
-	}
-	check := errCheck{name: name, key: funcKey(fn), line: g.line(ifStmt), node: ifStmt}
-	if len(ifStmt.Body.List) > 0 {
-		check.body = g.text(ifStmt.Body.List[0])
-		check.line = g.line(ifStmt.Body.List[0])
-	}
-	return check, true
 }
 
-// returnsError says whether a block hands the error on: returns it or
-// something, wraps it, or assigns it to go on with. Only a body that returns
-// nil or nothing of it says no.
-func returnsError(body *ast.BlockStmt, name string) bool {
-	if body == nil {
-		return false
-	}
-	for _, stmt := range body.List {
-		switch s := stmt.(type) {
+// handsOn says whether the check may hand the error on: any return of more
+// than nil or a literal anywhere in its body, a return of the error after it,
+// the error set again to go on with, or an end to the program.
+func (c errCheck) handsOn(fn *ast.FuncDecl) bool {
+	found := false
+	ast.Inspect(fn.Body, func(n ast.Node) bool {
+		if n == nil || found || n.End() <= c.stmt.Body.Pos() {
+			return false
+		}
+		inBody := n.Pos() >= c.stmt.Body.Pos() && n.End() <= c.stmt.Body.End()
+		switch s := n.(type) {
+		case *ast.FuncLit:
+			return false
 		case *ast.ReturnStmt:
 			for _, r := range s.Results {
-				if handsOn(r) {
-					return true
-				}
+				found = found || mentions(r, c.name) || inBody && !plainValue(r)
 			}
+			// A bare return gives the named results, the error among them.
+			found = found || len(s.Results) == 0 && namedResults(fn)
 		case *ast.AssignStmt:
 			for _, lhs := range s.Lhs {
-				if id, ok := lhs.(*ast.Ident); ok && id.Name == name {
-					return true
-				}
+				found = found || inBody && exprString(lhs) == c.name
 			}
+		case *ast.CallExpr:
+			name := exprString(s.Fun)
+			name = name[strings.LastIndex(name, ".")+1:]
+			found = found || inBody && (name == "panic" || name == "Exit" || strings.HasPrefix(name, "Fatal"))
 		}
-	}
-	return false
+		return !found
+	})
+	return found
 }
 
-// returnsErrorStmt says whether a statement that follows the check returns
-// the error, as `return err` does after a cleanup.
-func returnsErrorStmt(stmt ast.Stmt, name string) bool {
-	ret, ok := stmt.(*ast.ReturnStmt)
-	if !ok {
-		return false
-	}
-	for _, r := range ret.Results {
-		if mentions(r, name) {
-			return true
-		}
-	}
-	return false
+func namedResults(fn *ast.FuncDecl) bool {
+	return fn.Type.Results != nil && len(fn.Type.Results.List) > 0 && len(fn.Type.Results.List[0].Names) > 0
 }
 
-// handsOn: anything but nil, a literal or a bare name of something else.
-func handsOn(expr ast.Expr) bool {
+// plainValue: nil, true, false or a literal.
+func plainValue(expr ast.Expr) bool {
 	switch e := expr.(type) {
 	case *ast.Ident:
-		return e.Name != "nil"
+		return e.Name == "nil" || e.Name == "true" || e.Name == "false"
 	case *ast.BasicLit:
-		return false
-	case nil:
-		return false
+		return true
 	}
-	return true
+	return false
 }
 
 func mentions(n ast.Node, name string) bool {
@@ -264,23 +218,46 @@ func mentions(n ast.Node, name string) bool {
 	return found
 }
 
-// goSwallowedReturn flags an error check whose body returned the error before
-// and now returns nil or nothing.
+// goSwallowedReturn flags the check of a call's error whose body returned it
+// before, where the same function, returning the same, no longer does.
 func (a *analysis) goSwallowedReturn(oldG, newG *goAST) []Finding {
 	var found []Finding
-	for _, old := range errChecks(oldG, a.d.old) {
-		if !old.returned {
+	for _, fn := range newG.funcs {
+		oldFn := oldG.funcByKey(funcKey(fn))
+		if fn.Body == nil || oldFn == nil || oldFn.Body == nil || !newG.changed(a.d.new, fn) && !oldG.changed(a.d.old, oldFn) || oldG.results(oldFn) != newG.results(fn) {
 			continue
 		}
-		for _, cur := range errChecks(newG, a.d.new) {
-			if cur.key != old.key || cur.name != old.name || cur.returned {
+		before := map[string]string{} // a check of the old side that returns its error: that return
+		for _, c := range errChecks(oldG, oldFn) {
+			for _, stmt := range c.stmt.Body.List {
+				if ret, ok := stmt.(*ast.ReturnStmt); ok && mentions(ret, c.name) {
+					before[c.name+"|"+c.call] = oldG.norm(ret)
+				}
+			}
+		}
+		for _, c := range errChecks(newG, fn) {
+			ret := before[c.name+"|"+c.call]
+			if ret == "" || c.handsOn(fn) {
 				continue
 			}
-			found = append(found, a.finding(ErrorsDropped, NewSide, cur.line, cur.line, "The error is checked but no longer returned.", "Before: if "+old.name+" != nil { return "+old.name+" }; now the body does "+truncate(cur.body, 60)+" instead."))
-			break
+			line, now := newG.line(c.stmt), "is empty"
+			if len(c.stmt.Body.List) > 0 {
+				line, now = newG.line(c.stmt.Body.List[0]), "begins with "+truncate(newG.norm(c.stmt.Body.List[0]), 60)
+			}
+			if a.new.explained(0, 0, line) {
+				continue
+			}
+			found = append(found, a.finding(ErrorsDropped, NewSide, line, line, "The error is checked but no longer returned.", "Before, the check of "+truncate(c.call, 60)+" did "+truncate(ret, 60)+"; now its body "+now+"."))
 		}
 	}
 	return found
+}
+
+func (g *goAST) results(fn *ast.FuncDecl) string {
+	if fn.Type.Results == nil {
+		return ""
+	}
+	return g.norm(fn.Type.Results)
 }
 
 // ---------- Other languages: handlers that only pass or log ----------
@@ -292,17 +269,15 @@ var (
 	emptyCatchRE   = regexp.MustCompile(`\bcatch\s*(?:\(\s*[^()]*\s*\))?\s*\{\s*\}`)
 	scriptLogCatch = regexp.MustCompile(`\bcatch\s*(?:\(\s*\w*\s*\))?\s*\{\s*console\.\w+\s*\([^;]*\)\s*;?\s*\}`)
 	promiseCatchRE = regexp.MustCompile(`\.\s*catch\s*\(\s*(?:\(\s*\w*\s*\)|\w+)?\s*=>\s*\{\s*(?:console\.\w+\s*\([^;]*\)\s*;?\s*)?\}\s*\)`)
-	javaLogCatch   = regexp.MustCompile(`\bcatch\s*\([^)]*\)\s*\{\s*\w+\.printStackTrace\s*\(\s*\)\s*;?\s*\}`)
+	// catch (IOException ignored), catch (_), .catch(_ => {}), except E as ignored:
+	ignoredNameRE = regexp.MustCompile(`(?i)\b(?:ignored?|expected|_)\s*(?:\)|:|=>)`)
+	javaLogCatch  = regexp.MustCompile(`\bcatch\s*\([^)]*\)\s*\{\s*\w+\.printStackTrace\s*\(\s*\)\s*;?\s*\}`)
 )
 
 // newHandlers flags a catch or except the change added whose body only
 // passes or logs, and a contextlib.suppress it added. A handler that says
-// why in a comment is explained, and in a test, example or playground the
-// handling is the test's or the demo's: neither is reported.
+// why in a comment, or by calling the error ignored, is explained.
 func (a *analysis) newHandlers() []Finding {
-	if a.isTest || a.isExample {
-		return nil
-	}
 	var res []*regexp.Regexp
 	switch a.lang {
 	case "python":
@@ -341,6 +316,9 @@ func (a *analysis) newMatches(re *regexp.Regexp, message, evidence string) []Fin
 		}
 		if a.new.explained(m[0], m[1], line) || a.rethrowsAfter(m[1]) {
 			continue // the handler says why, or the error is raised after a cleanup
+		}
+		if ignoredNameRE.MatchString(text) {
+			continue // its name says it is meant
 		}
 		found = append(found, a.finding(ErrorsDropped, NewSide, line, line, message, evidence))
 	}
@@ -406,7 +384,7 @@ func (a *analysis) pythonHandlers() []Finding {
 	for _, i := range changedIndexes(a.d.new) {
 		line := i + 1
 		header := a.new.codeLine(line)
-		if !pythonExceptRE.MatchString(strings.TrimSpace(header)) {
+		if !pythonExceptRE.MatchString(strings.TrimSpace(header)) || ignoredNameRE.MatchString(header) {
 			continue
 		}
 		if before[strings.TrimSpace(header)] > 0 {

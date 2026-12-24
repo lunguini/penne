@@ -2,9 +2,11 @@
 //
 // It is given the changed files, both sides, and returns findings a reviewer
 // would otherwise miss: a test that stopped running, a checker silenced, an
-// error dropped, a leftover, a check or cleanup removed. A name removed from
-// one file and used in another is not among them: an unchanged file the set
-// does not hold may still declare it, so the fact is not provable here. A wrong or trivial
+// error dropped, a leftover. Three things are not among them because real
+// history showed them wrong or trivial nearly every time: a name removed from
+// one file and used in another (an unchanged file may declare it), a cleanup,
+// lock, await, check or timeout edited (the function was rewritten, and the
+// diff shows it), and a print added (the program's own message). A wrong or trivial
 // finding costs more than a missed one, so every detector must prove its case
 // from both sides: what was there before the change is never a finding, and
 // what does not parse is skipped without a word. No model is involved.
@@ -12,7 +14,6 @@ package needles
 
 import (
 	"context"
-	"regexp"
 	"sort"
 	"strconv"
 	"strings"
@@ -25,12 +26,13 @@ import (
 )
 
 // Kind is a type of fact the engine can prove, in the order it matters:
-// a weakened test first, hidden behaviour last.
+// a weakened test first, a leftover last.
 type Kind string
 
 const (
-	// TestsWeakened: a test that ran before now skips or is focused, or (Go)
-	// lost or weakened an assertion. A deleted test is no finding: on real
+	// TestsWeakened: a test that ran before now skips, is focused, commented
+	// out or behind a condition that is never true, or (Go) lost or weakened an
+	// assertion. A deleted test is no finding: on real
 	// history nearly every one went with the feature it tested.
 	TestsWeakened Kind = "tests-weakened"
 	// CheckerSilenced: a lint or type checker was turned off for a line, or
@@ -39,16 +41,12 @@ const (
 	// ErrorsDropped: an error a call returns is no longer received, raised
 	// or returned, or a new handler only passes or logs.
 	ErrorsDropped Kind = "errors-dropped"
-	// Leftover: a conflict marker, debug output, a stub, a home path, a
+	// Leftover: a conflict marker, a debugging stop, a stub, a home path, a
 	// credential, or code commented out.
 	Leftover Kind = "leftover"
-	// BehaviorHidden: a small edit that changes behaviour a reader would
-	// not expect from its size: a removed cleanup, lock or check, a changed
-	// timeout, an inverted condition.
-	BehaviorHidden Kind = "behavior-hidden"
 )
 
-var kindRank = map[Kind]int{TestsWeakened: 0, CheckerSilenced: 1, ErrorsDropped: 2, Leftover: 3, BehaviorHidden: 4}
+var kindRank = map[Kind]int{TestsWeakened: 0, CheckerSilenced: 1, ErrorsDropped: 2, Leftover: 3}
 
 // Side says which version a finding's lines are in.
 type Side uint8
@@ -251,7 +249,6 @@ func newAnalysis(ctx context.Context, file InputFile, limits Budget) *analysis {
 		a.lang = a.entry.Name
 	}
 	a.isTest = testfile.IsTestFile(file.Path)
-	a.isCLI = cliPath(file.Path)
 	a.isExample = examplePath(file.Path)
 	a.skipped = skipFile(file.Path, file.NewLines)
 	a.d = changedLines(ctx, file)
@@ -283,12 +280,12 @@ func (a *analysis) run() {
 	if docLangs[a.lang] {
 		return // prose: nothing in it runs
 	}
-	a.isCLI = a.isCLI || cliSource(a.lang, string(a.new.code))
+	a.commented = a.commentedLines()
 	a.findings = append(a.findings, a.tests()...)
 	a.findings = append(a.findings, a.silenced()...)
 	a.findings = append(a.findings, a.dropped()...)
 	a.findings = append(a.findings, a.leftovers()...)
-	a.findings = append(a.findings, a.hidden()...)
+	a.findings = append(a.findings, a.commentedOut()...)
 }
 
 type analysis struct {
@@ -297,12 +294,12 @@ type analysis struct {
 	file      InputFile
 	lang      string // the grammar's name; "" when unknown
 	isTest    bool
-	isCLI     bool
-	isExample bool // a build script, example or playground: printing is its job
+	isExample bool // an example or playground
 	skipped   bool // generated, vendored, fixture or snapshot data: nothing to report
 	d         delta
 	old, new  side
 	entry     *grammars.LangEntry
+	commented map[int]int // comment lines that are code of the old side: its line there
 	findings  []Finding
 }
 
@@ -359,8 +356,9 @@ func (a *analysis) prepare() bool {
 // delta marks the lines a change removed and added, with lines that only
 // moved between two places unmarked.
 type delta struct {
-	old []bool
-	new []bool
+	old  []bool
+	new  []bool
+	same []int // for each new line, the old line the diff pairs it with, or 0
 }
 
 func changedLines(ctx context.Context, file InputFile) delta {
@@ -368,9 +366,13 @@ func changedLines(ctx context.Context, file InputFile) delta {
 	if !validDiff(file.OldLines, file.NewLines, ops) {
 		ops = diff.LinesContext(ctx, file.OldLines, file.NewLines)
 	}
-	d := delta{old: make([]bool, len(file.OldLines)), new: make([]bool, len(file.NewLines))}
+	d := delta{old: make([]bool, len(file.OldLines)), new: make([]bool, len(file.NewLines)), same: make([]int, len(file.NewLines))}
 	for _, op := range ops {
 		switch op.Kind {
+		case diff.Equal:
+			for i := range op.B1 - op.B0 {
+				d.same[op.B0+i] = op.A0 + i + 1
+			}
 		case diff.Delete:
 			for i := op.A0; i < op.A1; i++ {
 				d.old[i] = true
@@ -486,7 +488,6 @@ func changedIndexes(lines []bool) []int {
 	return out
 }
 
-// linesIntersectChanged reports whether any line of [start,end] is a changed one.
 // linesChanged reports whether any line of [start,end] is a changed one
 // that says something: a brace or a bare return the diff moved around is not
 // a change of the node.
@@ -502,51 +503,9 @@ func linesChanged(changed []bool, lines []string, start, end int) bool {
 	return false
 }
 
-func cliPath(p string) bool {
-	p = strings.ReplaceAll(p, "\\", "/")
-	base := p[strings.LastIndex(p, "/")+1:]
-	if base == "main.go" || base == "main.py" || base == "__main__.py" || base == "main.rs" || base == "cli.rs" {
-		return true
-	}
-	for _, dir := range []string{"cmd/", "bin/", "scripts/", "tools/", "internal/cmd/"} {
-		if strings.HasPrefix(p, dir) || strings.Contains(p, "/"+dir) {
-			return true
-		}
-	}
-	return false
-}
-
-// cliSource says whether the code is a command line tool's, by what it reads
-// or imports: a tool whose job is printing is no place to flag a print.
-func cliSource(lang, code string) bool {
-	switch lang {
-	case "javascript", "typescript", "tsx":
-		return cliScriptRE.MatchString(code)
-	case "python":
-		return cliPythonRE.MatchString(code)
-	case "rust":
-		return cliRustRE.MatchString(code)
-	case "go":
-		return cliGoRE.MatchString(code)
-	}
-	return false
-}
-
-var (
-	cliScriptRE = regexp.MustCompile(`\bprocess\.argv\b|["'](?:commander|yargs|cac|prompts|inquirer|minimist|meow|ora)["']`)
-	cliPythonRE = regexp.MustCompile(`\b(?:import argparse|from argparse|import click|from click|sys\.argv|import typer)`)
-	cliRustRE   = regexp.MustCompile(`std::env::args|\bclap::`)
-	cliGoRE     = regexp.MustCompile(`\bos\.Args\b`)
-)
-
-// examplePath says whether the file is a build script, an example or a
-// playground: there printing is what the program is for.
+// examplePath says whether the file is an example, a demo or a playground.
 func examplePath(p string) bool {
 	p = strings.ReplaceAll(p, "\\", "/")
-	base := p[strings.LastIndex(p, "/")+1:]
-	if base == "build.rs" {
-		return true
-	}
 	for _, dir := range []string{"examples/", "example/", "playground/", "playground-", "demos/", "demo/", "samples/", "sample-", "docs/", "doc/", "snippets/"} {
 		if strings.HasPrefix(p, dir) || strings.Contains(p, "/"+dir) {
 			return true

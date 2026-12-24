@@ -2,8 +2,10 @@ package needles
 
 import (
 	"go/ast"
+	"go/build/constraint"
 	"go/token"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 )
@@ -20,7 +22,64 @@ func (a *analysis) tests() []Finding {
 	if a.lang == "go" {
 		found = append(found, a.goTests()...)
 	}
+	found = append(found, a.neverRuns()...)
 	return append(found, a.skipMarkers()...)
+}
+
+// neverRE is a condition that is never true, by its own text.
+var neverRE = regexp.MustCompile(`^if\s*\(?\s*(?:false|False|0)\s*\)?\s*[:{]`)
+
+// deadTags are build tags named to be set by nobody.
+var deadTags = []string{"ignore", "never", "disabled", "disable", "skip", "broken", "exclude", "none"}
+
+// neverRuns flags code of a test put behind a condition that is never true,
+// and a Go test file behind a build tag nobody sets.
+func (a *analysis) neverRuns() []Finding {
+	var found []Finding
+	before := map[string]bool{}
+	for i := range a.old.lines {
+		if !a.old.blank(i + 1) {
+			before[strings.TrimSpace(a.old.lines[i])] = true
+		}
+	}
+	for _, i := range changedIndexes(a.d.new) {
+		line, text := i+1, strings.TrimSpace(a.new.lines[i])
+		if neverRE.MatchString(strings.TrimSpace(a.new.codeLine(line))) && !before[text] {
+			next := line + 1
+			for next <= len(a.new.lines) && a.new.blank(next) {
+				next++
+			}
+			if next <= len(a.new.lines) && lineKind(a.new.lines[next-1]) != "" && before[strings.TrimSpace(a.new.lines[next-1])] {
+				found = append(found, a.finding(TestsWeakened, NewSide, line, line, "Test code was put behind a condition that is never true.", "It ran before; now it is under "+truncate(text, 60)+"."))
+			}
+		}
+		if a.lang == "go" && a.new.commentLine(line) && deadTag(text) && a.old.goast != nil && !slices.ContainsFunc(a.old.lines, deadTag) && slices.ContainsFunc(a.old.goast.funcs, func(fn *ast.FuncDecl) bool { return isTestName(fn.Name.Name) }) {
+			found = append(found, a.finding(TestsWeakened, NewSide, line, line, "The tests of this file no longer run: a build tag leaves it out.", "New: "+truncate(text, 80)))
+		}
+	}
+	return found
+}
+
+// deadTag says whether the line is a build constraint that needs a dead tag.
+func deadTag(line string) bool {
+	if !constraint.IsGoBuild(line) {
+		return false
+	}
+	expr, err := constraint.Parse(line)
+	if err != nil {
+		return false
+	}
+	var needs func(constraint.Expr) bool
+	needs = func(e constraint.Expr) bool {
+		switch e := e.(type) {
+		case *constraint.TagExpr:
+			return slices.Contains(deadTags, e.Tag)
+		case *constraint.AndExpr:
+			return needs(e.X) || needs(e.Y)
+		}
+		return false
+	}
+	return needs(expr)
 }
 
 // ---------- Go ----------
@@ -244,6 +303,9 @@ func (a *analysis) assertionCount(g *goAST) int {
 
 func (a *analysis) assertions(fn *ast.FuncDecl) []assertion {
 	var out []assertion
+	if fn.Body == nil {
+		return nil
+	}
 	ast.Inspect(fn.Body, func(n ast.Node) bool {
 		call, ok := n.(*ast.CallExpr)
 		if !ok {
@@ -284,6 +346,10 @@ func (a *analysis) goTests() []Finding {
 	// Assertions moved into a helper, or between tests, are not lost: only a
 	// file with fewer assertions than before has any to miss.
 	fewer := a.assertionCount(newG) < a.assertionCount(oldG)
+	commented := map[int]bool{}
+	for _, line := range a.commented {
+		commented[line] = true
+	}
 	for _, fn := range oldG.funcs {
 		if fn.Body == nil || !isTestName(fn.Name.Name) || !oldG.changed(a.d.old, fn) {
 			continue
@@ -292,7 +358,7 @@ func (a *analysis) goTests() []Finding {
 		if newFn == nil {
 			continue
 		}
-		found = append(found, a.removedAssertions(oldG, newG, fn, newFn, fewer)...)
+		found = append(found, a.removedAssertions(oldG, newG, fn, newFn, fewer, commented)...)
 	}
 	return found
 }
@@ -328,7 +394,7 @@ func (a *analysis) removedSubtests(oldG *goAST, fn, newFn *ast.FuncDecl) [][2]in
 	return gone
 }
 
-func (a *analysis) removedAssertions(oldG, newG *goAST, fn, newFn *ast.FuncDecl, fileHasFewer bool) []Finding {
+func (a *analysis) removedAssertions(oldG, newG *goAST, fn, newFn *ast.FuncDecl, fileHasFewer bool, commented map[int]bool) []Finding {
 	oldAs, newAs := a.assertions(fn), a.assertions(newFn)
 	if len(oldAs) == 0 {
 		return nil
@@ -350,6 +416,8 @@ func (a *analysis) removedAssertions(oldG, newG *goAST, fn, newFn *ast.FuncDecl,
 		}
 		oldAs = kept
 	}
+	// One commented out is told by the comment.
+	oldAs = slices.DeleteFunc(slices.Clone(oldAs), func(as assertion) bool { return commented[oldG.line(as.call)] })
 	have := map[string]int{}
 	for _, as := range newAs {
 		have[as.method+"|"+as.receiver+"|"+as.args]++
@@ -557,7 +625,11 @@ func (a *analysis) nextDefinitionExists(s *side, line int, re *regexp.Regexp) bo
 	return false
 }
 
+// truncate shortens a quote for the evidence, which never shows a credential.
 func truncate(s string, n int) string {
+	if credentialIn(s) != "" {
+		return "(a line with a credential, not shown)"
+	}
 	if len(s) <= n {
 		return s
 	}

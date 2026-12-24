@@ -12,7 +12,7 @@ import (
 
 func TestAnalyzeOrdersByKindAndCapsFindings(t *testing.T) {
 	files := []InputFile{
-		{Path: "p/b.go", Language: "go", OldLines: splitLines("package p\n\nfunc f() {\n\twork()\n}"), NewLines: splitLines("package p\n\nfunc f() {\n\tfmt.Println(\"x\")\n\twork()\n}")},
+		{Path: "p/b.go", Language: "go", OldLines: splitLines("package p\n\nfunc f() {\n\twork()\n}"), NewLines: splitLines("package p\n\nfunc f() {\n\truntime.Breakpoint()\n\twork()\n}")},
 		{Path: "p/a.go", Language: "go", OldLines: splitLines("package p\n\nfunc f() error {\n\treturn nil\n}"), NewLines: splitLines("package p\n\nfunc f() error {\n\treturn nil //nolint:nilnil\n}")},
 		{Path: "p/a_test.go", Language: "go", OldLines: splitLines("package p\n\nfunc TestA(t *testing.T) {\n\twork()\n}"), NewLines: splitLines("package p\n\nfunc TestA(t *testing.T) {\n\tt.Skip(\"x\")\n\twork()\n}")},
 	}
@@ -37,7 +37,7 @@ func TestAnalyzeOrdersByKindAndCapsFindings(t *testing.T) {
 
 func TestAnalyzeStopsAtItsBudget(t *testing.T) {
 	nolint := InputFile{Path: "p/a.go", Language: "go", OldLines: splitLines("package p\n\nfunc f() error {\n\treturn nil\n}"), NewLines: splitLines("package p\n\nfunc f() error {\n\treturn nil //nolint:nilnil\n}")}
-	prints := InputFile{Path: "p/b.go", Language: "go", OldLines: splitLines("package p\n\nfunc g() {}"), NewLines: splitLines("package p\n\nfunc g() {\n\tfmt.Println(\"x\")\n}")}
+	prints := InputFile{Path: "p/b.go", Language: "go", OldLines: splitLines("package p\n\nfunc g() {}"), NewLines: splitLines("package p\n\nfunc g() {\n\truntime.Breakpoint()\n}")}
 
 	got := Analyze(context.Background(), []InputFile{nolint, prints}, Budget{MaxFiles: 1})
 	if !got.Truncated || len(got.Findings) != 1 || got.Findings[0].Kind != CheckerSilenced {
@@ -135,7 +135,8 @@ func benchFile(i int) InputFile {
 		}
 		changed := append([]string(nil), body...)
 		changed[4] = "\tctx, cancel := context.WithTimeout(ctx, 10*time.Second)"
-		changed[6] = fmt.Sprintf("\tif err := read(n); err == nil { // step %d%d", i, f)
+		changed[6] = fmt.Sprintf("\tif err := read(n); err != nil { // changed %d%d", i, f)
+		changed[7] = "\t\tlog.Print(err)"
 		changed[9] = "\t_, _ = c, err"
 		old = append(old, body...)
 		new = append(new, changed...)
@@ -246,10 +247,32 @@ func TestALinterUpgradeIsOneFindingForTheChange(t *testing.T) {
 }
 
 func TestCommentedOutCodeIsOneFindingPerBlock(t *testing.T) {
-	old := splitLines("package p\n\nfunc f() {\n\tx := read()\n\ty := decode(x)\n\tz := y.Value\n\twork(z)\n}")
-	new := splitLines("package p\n\nfunc f() {\n\t// x := read()\n\t// y := decode(x)\n\t// z := y.Value\n\twork(3)\n}")
-	got := Analyze(context.Background(), []InputFile{{Path: "p/f.go", Language: "go", OldLines: old, NewLines: new}}, Budget{})
-	if len(got.Findings) != 1 || got.Findings[0].Kind != Leftover || got.Findings[0].StartLine != 4 || got.Findings[0].EndLine != 6 {
-		t.Fatalf("a block of commented-out code is one finding over its lines: %#v", got)
+	old := "package p\n\n// f works.\nfunc f() {\n\tx := read()\n\tif x == nil {\n\t\treturn\n\t}\n\n\ty := decode(x)\n\twork(y)\n}"
+	for name, tc := range map[string]struct {
+		new        string
+		start, end int
+	}{
+		"lines that match nothing between": {"package p\n\n// f works.\nfunc f() {\n\t// Off for now:\n\t// x := read()\n\t// if x == nil {\n\t// \treturn\n\t// }\n\t//\n\t// y := decode(x)\n\twork(3)\n}", 5, 11},
+		"a blank line between":             {"package p\n\n// f works.\nfunc f() {\n\t// x := read()\n\t// if x == nil {\n\t// \treturn\n\t// }\n\n\t// y := decode(x)\n\twork(3)\n}", 5, 10},
+		"an older comment above is not it": {"package p\n\n// f works.\n//func f() {\n//\tx := read()\n//}\n", 4, 6},
+		"a block comment around the lines": {"package p\n\n// f works.\nfunc f() {\n\t/*\n\tx := read()\n\tif x == nil {\n\t\treturn\n\t}\n\n\ty := decode(x)\n\twork(y)\n\t*/\n}", 5, 13},
+	} {
+		got := Analyze(context.Background(), []InputFile{{Path: "p/f.go", Language: "go", OldLines: splitLines(old), NewLines: splitLines(tc.new)}}, Budget{})
+		if len(got.Findings) != 1 || got.Findings[0].Kind != Leftover || got.Findings[0].StartLine != tc.start || got.Findings[0].EndLine != tc.end {
+			t.Errorf("%s: want one finding over %d-%d: %#v", name, tc.start, tc.end, got)
+		}
+	}
+}
+
+func TestEvidenceNeverShowsACredential(t *testing.T) {
+	line := "\tuse(\"ghp_" + "dF7qL0zX9mB3vK8sQ2wR5tY1uI6oP4eAbCdE\")"
+	got := Analyze(context.Background(), []InputFile{{Path: "p/f.go", Language: "go", OldLines: splitLines("package p\n\nfunc f() {\n" + line + "\n}"), NewLines: splitLines("package p\n\nfunc f() {\n//" + line + "\n}")}}, Budget{})
+	if len(got.Findings) != 2 {
+		t.Fatalf("the commented line and its credential: %#v", got)
+	}
+	for _, f := range got.Findings {
+		if strings.Contains(f.Evidence+f.Message, "dF7qL0") {
+			t.Fatalf("the credential is shown: %#v", f)
+		}
 	}
 }

@@ -1,26 +1,32 @@
 package needles
 
 import (
-	"go/ast"
-	"go/token"
 	"regexp"
-	"strconv"
 	"strings"
 )
 
+// stopRE finds what stops or dumps for a debugging session and is never meant
+// to stay. Printing is not among it: on real history nearly every print a
+// change added was the program's own message.
+var stopREs = map[string]*regexp.Regexp{
+	"go":         regexp.MustCompile(`\bruntime\.Breakpoint\s*\(\s*\)`),
+	"javascript": scriptStopRE,
+	"typescript": scriptStopRE,
+	"tsx":        scriptStopRE,
+	"python":     regexp.MustCompile(`(?:^|[;:\s])breakpoint\s*\(\s*\)|\b(?:i?pdb|pudb)\.set_trace\s*\(`),
+	"rust":       regexp.MustCompile(`\bdbg!\s*[(\[{]`),
+	"ruby":       regexp.MustCompile(`\bbinding\.(?:pry|irb|break)\b|^\s*(?:debugger|byebug)\s*$`),
+	"php":        regexp.MustCompile(`(?:^|[;{\s])(?:var_dump|dd|xdebug_break)\s*\(`),
+}
+
+var scriptStopRE = regexp.MustCompile(`(?:^|[;{)\s])debugger\s*(?:;|$)`)
+
 var (
-	goDebugRE     = regexp.MustCompile(`\bfmt\.(?:Print|Printf|Println)\s*\(|(?:^|[^\w.])print(?:ln)?\s*\(`)
-	scriptDebugRE = regexp.MustCompile(`\bconsole\.(?:log|debug|trace)\s*\(`)
-	pythonPrintRE = regexp.MustCompile(`(?:^|[^\w.])print\s*\(`)
-	rustDebugRE   = regexp.MustCompile(`\bdbg!\s*\(|\b(?:print|println|eprint|eprintln)!\s*\(`)
-	javaDebugRE   = regexp.MustCompile(`\bSystem\.(?:out|err)\.print(?:ln|f)?\s*\(|\bprintStackTrace\s*\(\s*\)`)
-	debuggerRE    = regexp.MustCompile(`\bdebugger\s*;|\bbreakpoint\s*\(\s*\)|\bpdb\.set_trace\s*\(|\b__debugbreak\s*\(|\bDebugger\.Break\s*\(`)
-	goStubRE      = regexp.MustCompile("panic\\s*\\(\\s*[\"`](?:TODO|not implemented|unimplemented|unreachable|FIXME)")
+	goStubRE      = regexp.MustCompile("panic\\s*\\(\\s*[\"`](?:TODO|not implemented|unimplemented|FIXME)")
 	rustStubRE    = regexp.MustCompile(`\b(?:todo|unimplemented)!\s*\(`)
 	pythonStubRE  = regexp.MustCompile(`\braise\s+NotImplementedError\b`)
 	scriptStubRE  = regexp.MustCompile(`\bthrow\s+new\s+Error\s*\(\s*['"\x60](?:TODO|not implemented)`)
 	javaStubRE    = regexp.MustCompile(`\bthrow\s+new\s+UnsupportedOperationException\s*\(\s*"(?:TODO|not implemented)`)
-	todoCommentRE = regexp.MustCompile(`(?i)\bTODO\b|\bnot implemented\b|\bunimplemented\b|\bFIXME\b`)
 	homePathRE    = regexp.MustCompile(`/(?:Users|home)/[A-Za-z0-9._-]+/|[A-Za-z]:\\Users\\[^\\\s"']+`)
 	credentialREs = []*regexp.Regexp{
 		regexp.MustCompile(`\bgh[pousr]_[A-Za-z0-9]{36}\b`),
@@ -37,22 +43,6 @@ var (
 	}
 	docLangs = map[string]bool{"markdown": true, "rst": true, "asciidoc": true, "text": true, "plaintext": true, "tex": true, "org": true}
 )
-
-func debugRE(lang string) *regexp.Regexp {
-	switch lang {
-	case "go":
-		return goDebugRE
-	case "javascript", "typescript", "tsx":
-		return scriptDebugRE
-	case "python":
-		return pythonPrintRE
-	case "rust":
-		return rustDebugRE
-	case "java", "kotlin":
-		return javaDebugRE
-	}
-	return nil
-}
 
 func stubRE(lang string) *regexp.Regexp {
 	switch lang {
@@ -73,18 +63,14 @@ func stubRE(lang string) *regexp.Regexp {
 // leftovers finds what a finished change should not have left in new lines.
 func (a *analysis) leftovers() []Finding {
 	var found []Finding
-	debug, stub := debugRE(a.lang), stubRE(a.lang)
-	script := strings.Contains(string(a.new.code), "__name__") && a.lang == "python"
+	stop, stub := stopREs[a.lang], stubRE(a.lang)
 	for _, i := range changedIndexes(a.d.new) {
 		line := i + 1
 		raw := a.new.lines[i]
+		if stop != nil && !a.isExample && inCode(&a.new, line, stop) {
+			found = append(found, a.finding(Leftover, NewSide, line, line, "A debugging stop or dump was added.", truncate(strings.TrimSpace(raw), 100)))
+		}
 		if !a.isTest {
-			if debug != nil && !a.isCLI && !a.isExample && !script && inCode(&a.new, line, debug) {
-				found = append(found, a.finding(Leftover, NewSide, line, line, "Debug output was added.", truncate(strings.TrimSpace(raw), 100)))
-			}
-			if inCode(&a.new, line, debuggerRE) {
-				found = append(found, a.finding(Leftover, NewSide, line, line, "A debugger stop was added.", truncate(strings.TrimSpace(raw), 100)))
-			}
 			if stub != nil && inCode(&a.new, line, stub) && !a.stubIsAHook(line) {
 				found = append(found, a.finding(Leftover, NewSide, line, line, "An unfinished stub was added.", truncate(strings.TrimSpace(raw), 100)))
 			}
@@ -95,21 +81,6 @@ func (a *analysis) leftovers() []Finding {
 		if secret := credentialIn(raw); secret != "" {
 			found = append(found, a.finding(Leftover, NewSide, line, line, "A credential-shaped "+secret+" was added; its value is not shown here.", "The line holds a value shaped like a real "+secret+"."))
 		}
-		if a.d.new[line-1] {
-			if first, last, ok := a.commentedOut(line); ok {
-				for l := first + 1; l <= last; l++ {
-					a.d.new[l-1] = false // one finding for the block
-				}
-				evidence := "The comment is a line the change deleted, as it was: " + truncate(strings.TrimSpace(a.new.lineText(first)), 100)
-				if last > first {
-					evidence = strconv.Itoa(last-first+1) + " comment lines are code the change deleted, as it was; the first: " + truncate(strings.TrimSpace(a.new.lineText(first)), 100)
-				}
-				found = append(found, a.finding(Leftover, NewSide, first, last, "Code was commented out.", evidence))
-			}
-		}
-	}
-	if a.lang == "go" && a.new.goast != nil {
-		found = append(found, a.goStubs()...)
 	}
 	return found
 }
@@ -234,141 +205,6 @@ func trivialSecret(s string) bool {
 		if steps {
 			return true
 		}
-	}
-	return false
-}
-
-// commentedOut gives the run of comment lines from line on that repeats
-// code the change deleted: a block of it is one finding, at its first line.
-// Only a real comment counts, with several tokens of code in it: a brace
-// alone, or text inside a string, is not code commented out.
-func (a *analysis) commentedOut(line int) (int, int, bool) {
-	first, last := 0, 0
-	for l := line; l <= a.new.lineCount(); l++ {
-		if !a.d.new[l-1] || !a.commentIsCode(l) {
-			break
-		}
-		if first == 0 {
-			first = l
-		}
-		last = l
-	}
-	return first, last, first != 0
-}
-
-// commentIsCode says whether the line is a comment holding a deleted line of
-// code as it was.
-func (a *analysis) commentIsCode(line int) bool {
-	raw := a.new.lineText(line)
-	offset, _ := a.new.lineOffset(line)
-	start := offset + strings.IndexFunc(raw, func(r rune) bool { return r != ' ' && r != '\t' })
-	if start < offset || start >= offset+len(raw) {
-		return false
-	}
-	if !a.new.commentHolds(start, start+1) {
-		return false // a string, or code: not a comment
-	}
-	comment := a.new.commentAt(start)
-	body := strings.TrimSpace(comment)
-	for _, mark := range []string{"//", "/*", "*", "*/", "#", "--", ";"} {
-		body = strings.TrimSpace(strings.TrimPrefix(body, mark))
-	}
-	if !codeShaped(body) || !severalTokens(body) {
-		return false
-	}
-	for _, i := range changedIndexes(a.d.old) {
-		if strings.TrimSpace(a.old.lines[i]) == body && !a.old.blank(i+1) {
-			return true
-		}
-	}
-	return false
-}
-
-// severalTokens says whether the text has at least three tokens with a name
-// among them: `x := f(y)` or `work()` yes, `}`, `return` or `nil` no.
-func severalTokens(s string) bool {
-	names := strings.FieldsFunc(s, func(r rune) bool { return !wordRune(r) })
-	punct := strings.Map(func(r rune) rune {
-		if strings.ContainsRune("(){}[]=.,:;<>+-*/%!&|^~\"'", r) {
-			return r
-		}
-		return -1
-	}, s)
-	return len(names) >= 1 && len(names)+len([]rune(punct)) >= 3
-}
-
-// wordRune: a letter, a digit or an underscore.
-func wordRune(r rune) bool {
-	return r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || r == '_'
-}
-
-func codeShaped(s string) bool {
-	return strings.ContainsAny(s, "(={};") && !strings.HasSuffix(s, ":")
-}
-
-// ---------- Go: a function left as a stub ----------
-
-// goStubs flags a changed function whose body does nothing yet and says so
-// in a comment, or with a panic.
-func (a *analysis) goStubs() []Finding {
-	var found []Finding
-	g := a.new.goast
-	for _, fn := range g.funcs {
-		start, end := g.lineRange(fn)
-		if fn.Body == nil || !linesChanged(a.d.new, a.file.NewLines, max(start-2, 1), end) {
-			continue
-		}
-		if !stubBody(fn.Body) {
-			continue
-		}
-		for line := max(start-2, 1); line <= start; line++ {
-			if text := a.commentText(line); text != "" && todoCommentRE.MatchString(text) {
-				found = append(found, a.finding(Leftover, NewSide, start, start, fn.Name.Name+" is a stub.", "Its body returns nothing yet, and the comment above says "+strconv.Quote(truncate(strings.TrimSpace(text), 60))+"."))
-				break
-			}
-		}
-	}
-	return found
-}
-
-// commentText returns the comment of a line, without its marks.
-func (a *analysis) commentText(line int) string {
-	offset, _ := a.new.lineOffset(line)
-	for _, c := range a.new.comments {
-		if c[0] >= offset && c[0] < offset+len(a.new.lineText(line)) {
-			return commentMarks.ReplaceAllString(string(a.new.src[c[0]:c[1]]), "")
-		}
-	}
-	return ""
-}
-
-// stubBody says whether a function body only returns zero values or panics.
-func stubBody(body *ast.BlockStmt) bool {
-	if len(body.List) == 0 {
-		return true
-	}
-	for _, stmt := range body.List {
-		ret, ok := stmt.(*ast.ReturnStmt)
-		if !ok {
-			return false
-		}
-		for _, r := range ret.Results {
-			if !zeroValue(r) {
-				return false
-			}
-		}
-	}
-	return true
-}
-
-func zeroValue(expr ast.Expr) bool {
-	switch e := expr.(type) {
-	case *ast.Ident:
-		return e.Name == "nil" || e.Name == "true" || e.Name == "false"
-	case *ast.BasicLit:
-		return e.Kind == token.INT || e.Kind == token.FLOAT || e.Kind == token.STRING
-	case *ast.CompositeLit:
-		return len(e.Elts) == 0
 	}
 	return false
 }
