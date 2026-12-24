@@ -26,6 +26,11 @@ type corpusCase struct {
 	noOther bool
 }
 
+// HalfFinished is the kind that was dropped: a name removed from one changed
+// file and used in another is no proof while an unchanged file may declare it.
+// The cases below hold that nothing of it comes back.
+const HalfFinished Kind = "half-finished"
+
 func runCorpus(t *testing.T, tc corpusCase) Report {
 	t.Helper()
 	files := []InputFile{{Path: tc.path, OldPath: tc.oldPath, Language: tc.lang, OldLines: splitLines(tc.old), NewLines: splitLines(tc.new)}}
@@ -114,11 +119,6 @@ func TestTrueCases(t *testing.T) {
 			old: goTestHead + "func TestValue(t *testing.T) {\n\twork()\n}", new: goTestHead + "func TestValue(t *testing.T) {\n\tt.SkipNow()\n\twork()\n}"},
 		{name: "go skip in a subtest added", path: "p/value_test.go", lang: "go", want: TestsWeakened, side: NewSide, at: "t.Skip(",
 			old: goTestHead + "func TestValue(t *testing.T) {\n\tt.Run(\"a\", func(t *testing.T) { work() })\n}", new: goTestHead + "func TestValue(t *testing.T) {\n\tt.Run(\"a\", func(t *testing.T) { t.Skip(\"x\") })\n}"},
-		{name: "go test deleted", path: "p/value_test.go", lang: "go", want: TestsWeakened, side: OldSide, at: "func TestOld",
-			old: goTestHead + "func TestOld(t *testing.T) {\n\tt.Fatal()\n}\n\nfunc TestKept(t *testing.T) {}", new: goTestHead + "func TestKept(t *testing.T) {}"},
-		{name: "go subtest deleted", path: "p/value_test.go", lang: "go", want: TestsWeakened, side: OldSide, at: "\"b\"",
-			old: goTestHead + "func TestValue(t *testing.T) {\n\tt.Run(\"a\", func(t *testing.T) { t.Fatal() })\n\tt.Run(\"b\", func(t *testing.T) { t.Fatal() })\n}",
-			new: goTestHead + "func TestValue(t *testing.T) {\n\tt.Run(\"a\", func(t *testing.T) { t.Fatal() })\n}"},
 		{name: "go assertion removed", path: "p/value_test.go", lang: "go", want: TestsWeakened, side: OldSide, at: "Equal(t, want, got)",
 			old: goTestHead + "func TestValue(t *testing.T) {\n\trequire.Equal(t, want, got)\n\trequire.NoError(t, err)\n}",
 			new: goTestHead + "func TestValue(t *testing.T) {\n\trequire.NoError(t, err)\n}"},
@@ -126,22 +126,14 @@ func TestTrueCases(t *testing.T) {
 			old: goTestHead + "func TestValue(t *testing.T) {\n\trequire.Equal(t, want, got)\n}", new: goTestHead + "func TestValue(t *testing.T) {\n\trequire.NotNil(t, got)\n}"},
 		{name: "go require became assert", path: "p/value_test.go", lang: "go", want: TestsWeakened, side: NewSide, at: "assert.Equal",
 			old: goTestHead + "func TestValue(t *testing.T) {\n\trequire.Equal(t, want, got)\n}", new: goTestHead + "func TestValue(t *testing.T) {\n\tassert.Equal(t, want, got)\n}"},
-		{name: "go test file deleted", path: "p/value_test.go", lang: "go", want: TestsWeakened, side: OldSide, at: "package p",
-			old: goTestHead + "func TestA(t *testing.T) {}\n\nfunc TestB(t *testing.T) {}", new: ""},
 		{name: "javascript focus added", path: "p/value.test.js", lang: "javascript", want: TestsWeakened, side: NewSide, at: "it.only(",
 			old: "it(\"works\", () => {\n  expect(1).toBe(1)\n})", new: "it.only(\"works\", () => {\n  expect(1).toBe(1)\n})"},
 		{name: "javascript disabled", path: "p/value.test.js", lang: "javascript", want: TestsWeakened, side: NewSide, at: "xit(",
 			old: "it(\"works\", () => {\n  expect(1).toBe(1)\n})", new: "xit(\"works\", () => {\n  expect(1).toBe(1)\n})"},
-		{name: "javascript case deleted", path: "p/value.test.js", lang: "javascript", want: TestsWeakened, side: OldSide, at: "\"more\"",
-			old: "it(\"works\", () => {\n  expect(1).toBe(1)\n})\nit(\"more\", () => {\n  expect(2).toBe(2)\n})", new: "it(\"works\", () => {\n  expect(1).toBe(1)\n})"},
 		{name: "typescript skip by name", path: "p/value.test.ts", lang: "typescript", want: TestsWeakened, side: NewSide, at: "test.skip(",
 			old: "test(\"works\", () => {\n  expect(1).toBe(1)\n})\n\ntest(\"other\", () => {})", new: "test(\"works\", () => {\n  expect(1).toBe(1)\n})\n\ntest.skip(\"other\", () => {})"},
 		{name: "pytest skip added", path: "p/test_value.py", lang: "python", want: TestsWeakened, side: NewSide, at: "@pytest.mark.skip",
 			old: "def test_value():\n    assert value() == 1", new: "@pytest.mark.skip\ndef test_value():\n    assert value() == 1"},
-		{name: "pytest test deleted", path: "p/test_value.py", lang: "python", want: TestsWeakened, side: OldSide, at: "def test_gone",
-			old: "def test_kept():\n    assert 1\n\ndef test_gone():\n    assert 2", new: "def test_kept():\n    assert 1"},
-		{name: "pytest fewer assertions", path: "p/test_value.py", lang: "python", want: TestsWeakened, side: OldSide, at: "assert b",
-			old: "def test_value():\n    a = 1\n    b = 2\n    assert a == 1\n    assert b == 2", new: "def test_value():\n    a = 1\n    b = 2\n    assert a == 1"},
 		{name: "rust ignore added", path: "p/value_test.rs", lang: "rust", want: TestsWeakened, side: NewSide, at: "#[ignore]",
 			old: "#[test]\nfn value() {\n    assert_eq!(1, 1);\n}", new: "#[test]\n#[ignore]\nfn value() {\n    assert_eq!(1, 1);\n}"},
 		{name: "java disabled added", path: "p/ValueTest.java", lang: "java", want: TestsWeakened, side: NewSide, at: "@Disabled",
@@ -224,8 +216,8 @@ func TestTrueCases(t *testing.T) {
 			old: "package p\n\nfunc f() error {\n\treturn nil\n}", new: "package p\n\nfunc f() error {\n\tpanic(\"TODO: not yet\")\n}"},
 		{name: "rust todo macro", path: "p/value.rs", lang: "rust", want: Leftover, side: NewSide, at: "todo!",
 			old: "fn f() -> i32 { 1 }", new: "fn f() -> i32 { todo!() }"},
-		{name: "python not implemented", path: "p/value.py", lang: "python", want: Leftover, side: NewSide, at: "NotImplementedError",
-			old: "def f():\n    return 1", new: "def f():\n    raise NotImplementedError"},
+		{name: "python branch not implemented", path: "p/value.py", lang: "python", want: Leftover, side: NewSide, at: "NotImplementedError",
+			old: "def f(kind):\n    if kind == \"a\":\n        return 1\n    return 2", new: "def f(kind):\n    if kind == \"a\":\n        return 1\n    raise NotImplementedError(\"TODO: kind b\")"},
 		{name: "go stub with a todo comment", path: "p/value.go", lang: "go", want: Leftover, side: NewSide, at: "func save",
 			old: "package p\n\nfunc save() error { return nil }", new: "package p\n\n// TODO: implement\nfunc save() error { return nil }"},
 		{name: "home path", path: "p/value.go", lang: "go", want: Leftover, side: NewSide, at: "/Users/",
@@ -240,30 +232,6 @@ func TestTrueCases(t *testing.T) {
 			old: "package p\n\nfunc f() {\n\twork()\n}", new: "package p\n\nfunc f() {\n\t// work()\n}"},
 		{name: "commented out python", path: "p/value.py", lang: "python", want: Leftover, side: NewSide, at: "# work()",
 			old: "def f():\n    work()", new: "def f():\n    # work()"},
-		// Half finished.
-		{name: "function removed, used elsewhere", path: "p/a.go", atPath: "p/b.go", atLine: 4, lang: "go", want: HalfFinished, side: NewSide, at: "helper()",
-			old: "package p\n\nfunc helper() int { return 1 }", new: "package p",
-			extra: []InputFile{{Path: "p/b.go", Language: "go", OldLines: splitLines("package p\n\nfunc f() int { return helper() }"), NewLines: splitLines("package p\n\nfunc f() int {\n\treturn helper() + 1\n}")}}},
-		{name: "type removed, used elsewhere", path: "p/a.go", atPath: "p/b.go", atLine: 3, lang: "go", want: HalfFinished, side: NewSide, at: "Options",
-			old: "package p\n\ntype Options struct{ N int }", new: "package p",
-			extra: []InputFile{{Path: "p/b.go", Language: "go", OldLines: splitLines("package p\n\nfunc f(o Options) { work() }"), NewLines: splitLines("package p\n\nfunc f(o Options) {\n\twork(o.N)\n}")}}},
-		{name: "const removed, used elsewhere", path: "p/a.go", atPath: "p/b.go", atLine: 4, lang: "go", want: HalfFinished, side: NewSide, at: "maxRows",
-			old: "package p\n\nconst maxRows = 10", new: "package p",
-			extra: []InputFile{{Path: "p/b.go", Language: "go", OldLines: splitLines("package p\n\nfunc f() int { return maxRows }"), NewLines: splitLines("package p\n\nfunc f() int {\n\treturn maxRows * 2\n}")}}},
-		{name: "var removed, used in the same file", path: "p/a.go", lang: "go", want: HalfFinished, side: NewSide, at: "version",
-			old: "package p\n\nvar version = \"1\"\n\nfunc f() string { return version }", new: "package p\n\nfunc f() string {\n\treturn version + \"!\"\n}"},
-		{name: "removed, used in a test", path: "p/a_test.go", atPath: "p/b_test.go", atLine: 4, lang: "go", want: HalfFinished, side: NewSide, at: "fixture(",
-			old: "package p\n\nfunc fixture() string { return \"x\" }", new: "package p",
-			extra: []InputFile{{Path: "p/b_test.go", Language: "go", OldLines: splitLines("package p\n\nfunc TestB(t *testing.T) { _ = fixture() }"), NewLines: splitLines("package p\n\nfunc TestB(t *testing.T) {\n\t_ = fixture() + \"y\"\n}")}}},
-		{name: "removed, used as a value", path: "p/a.go", atPath: "p/b.go", atLine: 4, lang: "go", want: HalfFinished, side: NewSide, at: "handle",
-			old: "package p\n\nvar handle = open()", new: "package p",
-			extra: []InputFile{{Path: "p/b.go", Language: "go", OldLines: splitLines("package p\n\nfunc f() { use(handle) }"), NewLines: splitLines("package p\n\nfunc f() {\n\tuse(handle)\n}")}}},
-		{name: "removed method-free function, used in a closure", path: "p/a.go", atPath: "p/b.go", atLine: 4, lang: "go", want: HalfFinished, side: NewSide, at: "parse",
-			old: "package p\n\nfunc parse(s string) int { return 1 }", new: "package p",
-			extra: []InputFile{{Path: "p/b.go", Language: "go", OldLines: splitLines("package p\n\nvar f = func(s string) int { return parse(s) }"), NewLines: splitLines("package p\n\nvar f = func(s string) int {\n\treturn parse(s) * 2\n}")}}},
-		{name: "removed, used in another function of two", path: "p/a.go", lang: "go", want: HalfFinished, side: NewSide, at: "width",
-			old: "package p\n\nconst width = 3\n\nfunc g() int { return width }", new: "package p\n\nfunc g() int {\n\treturn width\n}",
-			extra: []InputFile{{Path: "p/b.go", Language: "go", OldLines: splitLines("package p\n\nfunc h() int { return width }"), NewLines: splitLines("package p\n\nfunc h() int {\n\treturn width + 1\n}")}}},
 		// Behaviour hidden in a small diff.
 		{name: "defer close removed", path: "p/value.go", lang: "go", want: BehaviorHidden, side: OldSide, at: "defer c.Close()",
 			old: "package p\n\nfunc f(c io.Closer) {\n\tdefer c.Close()\n\twork(c)\n}", new: "package p\n\nfunc f(c io.Closer) {\n\twork(c)\n}"},
@@ -299,7 +267,7 @@ func TestTrueCases(t *testing.T) {
 			old: "function f(handle: Handle) {\n  handle.close()\n  return work()\n}", new: "function f(handle: Handle) {\n  return work()\n}"},
 	}
 	counts := checkCorpus(t, cases, true)
-	for _, kind := range []Kind{TestsWeakened, CheckerSilenced, ErrorsDropped, Leftover, HalfFinished, BehaviorHidden} {
+	for _, kind := range []Kind{TestsWeakened, CheckerSilenced, ErrorsDropped, Leftover, BehaviorHidden} {
 		if counts[kind] < 8 {
 			t.Errorf("%s has %d true cases, want at least 8", kind, counts[kind])
 		}
@@ -308,6 +276,20 @@ func TestTrueCases(t *testing.T) {
 
 func TestTemptingFalseCases(t *testing.T) {
 	cases := []corpusCase{
+		// A deleted test is no finding: on real history nearly every one went with the feature it tested.
+		{name: "go test deleted", path: "p/value_test.go", lang: "go", want: TestsWeakened, noOther: true,
+			old: goTestHead + "func TestOld(t *testing.T) {\n\tt.Fatal()\n}\n\nfunc TestKept(t *testing.T) {}", new: goTestHead + "func TestKept(t *testing.T) {}"},
+		{name: "go subtest deleted", path: "p/value_test.go", lang: "go", want: TestsWeakened, noOther: true,
+			old: goTestHead + "func TestValue(t *testing.T) {\n\tt.Run(\"a\", func(t *testing.T) { t.Fatal() })\n\tt.Run(\"b\", func(t *testing.T) { t.Fatal() })\n}",
+			new: goTestHead + "func TestValue(t *testing.T) {\n\tt.Run(\"a\", func(t *testing.T) { t.Fatal() })\n}"},
+		{name: "go test file deleted", path: "p/value_test.go", lang: "go", want: TestsWeakened, noOther: true,
+			old: goTestHead + "func TestA(t *testing.T) {}\n\nfunc TestB(t *testing.T) {}", new: ""},
+		{name: "javascript case deleted", path: "p/value.test.js", lang: "javascript", want: TestsWeakened, noOther: true,
+			old: "it(\"works\", () => {\n  expect(1).toBe(1)\n})\nit(\"more\", () => {\n  expect(2).toBe(2)\n})", new: "it(\"works\", () => {\n  expect(1).toBe(1)\n})"},
+		{name: "pytest test deleted", path: "p/test_value.py", lang: "python", want: TestsWeakened, noOther: true,
+			old: "def test_kept():\n    assert 1\n\ndef test_gone():\n    assert 2", new: "def test_kept():\n    assert 1"},
+		{name: "pytest fewer assertions", path: "p/test_value.py", lang: "python", want: TestsWeakened, noOther: true,
+			old: "def test_value():\n    a = 1\n    b = 2\n    assert a == 1\n    assert b == 2", new: "def test_value():\n    a = 1\n    b = 2\n    assert a == 1"},
 		// Tests weakened: not weakened.
 		{name: "skip under an environment check", path: "p/value_test.go", lang: "go", want: TestsWeakened, noOther: true,
 			old: goTestHead + "func TestValue(t *testing.T) {\n\twork()\n}", new: goTestHead + "func TestValue(t *testing.T) {\n\tif runtime.GOOS == \"windows\" {\n\t\tt.Skip(\"windows\")\n\t}\n\twork()\n}"},
@@ -497,6 +479,8 @@ func TestTemptingFalseCases(t *testing.T) {
 			old: "fn strip(p: &str) -> &str {\n    p\n}", new: "/// Strips the root, as \"/home/me/foo\" to \"foo\".\nfn strip(p: &str) -> &str {\n    p\n}"},
 		{name: "home path in a docstring", path: "p/value.py", lang: "python", want: Leftover, noOther: true,
 			old: "def home():\n    return \"/tmp\"", new: "def home():\n    \"\"\"The home folder, as /home/me under Linux.\"\"\"\n    return \"/tmp\""},
+		{name: "a base class hook raises not implemented", path: "p/sansio/app.py", lang: "python", want: Leftover, noOther: true,
+			old: "class App:\n    def create_jinja_environment(self):\n        return Environment()", new: "class App:\n    def create_jinja_environment(self) -> Environment:\n        raise NotImplementedError()\n\n    def select_jinja_autoescape(self, name):\n        return name.endswith(\".html\")"},
 		{name: "print moved to another given file", path: "p/a.go", lang: "go", want: Leftover, noOther: true,
 			old: "package p\n\nfunc f() {\n\tfmt.Println(\"ready\")\n}", new: "package p\n\nfunc f() {\n\twork()\n}",
 			extra: []InputFile{{Path: "p/b.go", Language: "go", OldLines: splitLines("package p\n\nfunc g() {}"), NewLines: splitLines("package p\n\nfunc g() {\n\tfmt.Println(\"ready\")\n}")}}},
@@ -514,6 +498,31 @@ func TestTemptingFalseCases(t *testing.T) {
 			old: "Title\n-----", new: "Title\n====="},
 		{name: "home path in a comment of prose", path: "p/notes.txt", lang: "text", want: Leftover, noOther: true,
 			old: "see /tmp/x", new: "see /Users/alice/x"},
+		// Half finished is gone: a name removed from a changed file may be declared in an unchanged one the set does not hold.
+		{name: "function removed, used elsewhere", path: "p/a.go", atPath: "p/b.go", atLine: 4, lang: "go", want: HalfFinished, noOther: true,
+			old: "package p\n\nfunc helper() int { return 1 }", new: "package p",
+			extra: []InputFile{{Path: "p/b.go", Language: "go", OldLines: splitLines("package p\n\nfunc f() int { return helper() }"), NewLines: splitLines("package p\n\nfunc f() int {\n\treturn helper() + 1\n}")}}},
+		{name: "type removed, used elsewhere", path: "p/a.go", atPath: "p/b.go", atLine: 3, lang: "go", want: HalfFinished, noOther: true,
+			old: "package p\n\ntype Options struct{ N int }", new: "package p",
+			extra: []InputFile{{Path: "p/b.go", Language: "go", OldLines: splitLines("package p\n\nfunc f(o Options) { work() }"), NewLines: splitLines("package p\n\nfunc f(o Options) {\n\twork(o.N)\n}")}}},
+		{name: "const removed, used elsewhere", path: "p/a.go", atPath: "p/b.go", atLine: 4, lang: "go", want: HalfFinished, noOther: true,
+			old: "package p\n\nconst maxRows = 10", new: "package p",
+			extra: []InputFile{{Path: "p/b.go", Language: "go", OldLines: splitLines("package p\n\nfunc f() int { return maxRows }"), NewLines: splitLines("package p\n\nfunc f() int {\n\treturn maxRows * 2\n}")}}},
+		{name: "var removed, used in the same file", path: "p/a.go", lang: "go", want: HalfFinished, noOther: true,
+			old: "package p\n\nvar version = \"1\"\n\nfunc f() string { return version }", new: "package p\n\nfunc f() string {\n\treturn version + \"!\"\n}"},
+		{name: "removed, used in a test", path: "p/a_test.go", atPath: "p/b_test.go", atLine: 4, lang: "go", want: HalfFinished, noOther: true,
+			old: "package p\n\nfunc fixture() string { return \"x\" }", new: "package p",
+			extra: []InputFile{{Path: "p/b_test.go", Language: "go", OldLines: splitLines("package p\n\nfunc TestB(t *testing.T) { _ = fixture() }"), NewLines: splitLines("package p\n\nfunc TestB(t *testing.T) {\n\t_ = fixture() + \"y\"\n}")}}},
+		{name: "removed, used as a value", path: "p/a.go", atPath: "p/b.go", atLine: 4, lang: "go", want: HalfFinished, noOther: true,
+			old: "package p\n\nvar handle = open()", new: "package p",
+			extra: []InputFile{{Path: "p/b.go", Language: "go", OldLines: splitLines("package p\n\nfunc f() { use(handle) }"), NewLines: splitLines("package p\n\nfunc f() {\n\tuse(handle)\n}")}}},
+		{name: "removed method-free function, used in a closure", path: "p/a.go", atPath: "p/b.go", atLine: 4, lang: "go", want: HalfFinished, noOther: true,
+			old: "package p\n\nfunc parse(s string) int { return 1 }", new: "package p",
+			extra: []InputFile{{Path: "p/b.go", Language: "go", OldLines: splitLines("package p\n\nvar f = func(s string) int { return parse(s) }"), NewLines: splitLines("package p\n\nvar f = func(s string) int {\n\treturn parse(s) * 2\n}")}}},
+		{name: "removed, used in another function of two", path: "p/a.go", lang: "go", want: HalfFinished, noOther: true,
+			old: "package p\n\nconst width = 3\n\nfunc g() int { return width }", new: "package p\n\nfunc g() int {\n\treturn width\n}",
+			extra: []InputFile{{Path: "p/b.go", Language: "go", OldLines: splitLines("package p\n\nfunc h() int { return width }"), NewLines: splitLines("package p\n\nfunc h() int {\n\treturn width + 1\n}")}}},
+		// Behaviour hidden in a small diff.
 		// Half finished: the change holds together.
 		{name: "a predeclared name", path: "p/a.go", lang: "go", want: HalfFinished, noOther: true,
 			old: "package p\n\nfunc min(a, b int) int {\n\tif a < b {\n\t\treturn a\n\t}\n\treturn b\n}", new: "package p",
@@ -609,9 +618,51 @@ func TestTemptingFalseCases(t *testing.T) {
 			old: "function f(other: Handle) {\n  other.close()\n  return work()\n}", new: "function f(handle: Handle) {\n  handle.close()\n  return work()\n}"},
 	}
 	counts := checkCorpus(t, cases, false)
-	for _, kind := range []Kind{TestsWeakened, CheckerSilenced, ErrorsDropped, Leftover, HalfFinished, BehaviorHidden} {
+	for _, kind := range []Kind{TestsWeakened, CheckerSilenced, ErrorsDropped, Leftover, BehaviorHidden} {
 		if counts[kind] < 12 {
 			t.Errorf("%s has %d false cases, want at least 12", kind, counts[kind])
 		}
 	}
+}
+
+func TestDeletedTestCasesOfThisRound(t *testing.T) {
+	cases := []corpusCase{
+		// A test deleted while its file gained as many: rewritten, not lost.
+		{name: "go test replaced by another", path: "p/value_test.go", lang: "go", want: TestsWeakened, noOther: true,
+			old: goTestHead + "func TestOld(t *testing.T) {\n\tif value() != 1 {\n\t\tt.Fatal()\n\t}\n}",
+			new: goTestHead + "func TestNew(t *testing.T) {\n\tif other() != 2 {\n\t\tt.Fatal()\n\t}\n}"},
+		// A test gone with the function it tested.
+		{name: "go test of a removed function", path: "p/value_test.go", lang: "go", want: TestsWeakened, noOther: true,
+			old: goTestHead + "func TestOld(t *testing.T) {\n\tif source(nil, 0) != nil {\n\t\tt.Fatal()\n\t}\n}", new: goTestHead,
+			extra: []InputFile{{Path: "p/value.go", Language: "go", OldLines: splitLines("package p\n\nfunc source(lines [][]byte, n int) []byte { return nil }\n\nfunc kept() int { return 1 }"), NewLines: splitLines("package p\n\nfunc kept() int { return 1 }")}}},
+		// A skip that only gained its reason.
+		{name: "java ignore gains a reason", path: "p/ValueTest.java", lang: "java", want: TestsWeakened, noOther: true,
+			old: "class ValueTest {\n    @Test\n    @Ignore\n    public void testOld() {\n        assertEquals(1, 1);\n    }\n}",
+			new: "class ValueTest {\n    @Test\n    @Ignore(\"hash keys are gone\")\n    public void testOld() {\n        assertEquals(1, 1);\n    }\n}"},
+		// A python assertion in other words is no removal.
+		{name: "python assertion strengthened", path: "p/test_value.py", lang: "python", want: TestsWeakened, noOther: true,
+			old: "def test_value():\n    output = run(\"routes\")\n    assert \"OPTIONS\" not in output\n    assert \"GET\" in output", new: "def test_value():\n    output = run(\"routes\")\n    assert \"GET, HEAD, OPTIONS, POST\" not in output\n    assert \"GET\" in output"},
+		{name: "python exception narrowed", path: "p/test_value.py", lang: "python", want: TestsWeakened, noOther: true,
+			old: "def test_value():\n    with pytest.raises(KeyError) as exc_info:\n        client.get(\"/key\")\n    assert \"missing\" in str(exc_info.value)", new: "def test_value():\n    with pytest.raises(BadRequestKeyError) as exc_info:\n        client.get(\"/key\")\n    assert \"missing\" in str(exc_info.value)"},
+		// Prose is not code.
+		{name: "cleanup in prose", path: "docs/context.rst", lang: "rst", want: BehaviorHidden, noOther: true,
+			old: "Close the app::\n\n    app.close()\n", new: "The app closes itself.\n"},
+		// A comment above a handler explains it too.
+		{name: "typescript catch explained above", path: "p/value.ts", lang: "typescript", want: ErrorsDropped, noOther: true,
+			old: "function f(engine: Engine) {\n  return engine.ensureLatestBuildOutput()\n}", new: "function f(engine: Engine) {\n  // A failed rebuild keeps the stored output; the page then sees the build error.\n  await engine.ensureLatestBuildOutput().catch(() => {})\n}"},
+		{name: "typescript close then rethrow explained above", path: "p/value.ts", lang: "typescript", want: ErrorsDropped, noOther: true,
+			old: "function f(server: Server) {\n  return server\n}", new: "function f(server: Server) {\n  try {\n    return start(server)\n  } catch (e) {\n    // close everything we started, because the caller never gets a server.\n    try {\n      await server.close()\n    } catch {}\n    throw e\n  }\n}"},
+		// A command line tool prints.
+		{name: "a cli package prints", path: "packages/make/src/index.ts", lang: "typescript", want: Leftover, noOther: true,
+			old: "const argv = parse(process.argv)\n\nexport function run() {\n  scaffold(argv)\n}", new: "const argv = parse(process.argv)\n\nexport function run() {\n  console.log(`make v${version}`)\n  scaffold(argv)\n}"},
+		// A linter turned off in a test.
+		{name: "suppress warnings in an example", path: "examples/raw/Main.java", lang: "java", want: CheckerSilenced, noOther: true,
+			old: "class Main {\n    Object cast(Object o) {\n        return o;\n    }\n}", new: "class Main {\n    @SuppressWarnings(\"unchecked\")\n    Object cast(Object o) {\n        return (String) o;\n    }\n}"},
+		{name: "nolint in a test", path: "p/value_test.go", lang: "go", want: CheckerSilenced, noOther: true,
+			old: goTestHead + "func TestValue(t *testing.T) {\n\\twork()\n}", new: goTestHead + "func TestValue(t *testing.T) {\n\\twork() //nolint:staticcheck\n}"},
+		// A test setup file is test code.
+		{name: "vitest setup is a test", path: "p/vitestSetup.ts", lang: "typescript", want: BehaviorHidden, noOther: true,
+			old: "export function setup() {\n  await page.close()\n}", new: "export function setup() {\n  await reuse(page)\n}"},
+	}
+	checkCorpus(t, cases, false)
 }

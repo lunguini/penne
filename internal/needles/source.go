@@ -93,13 +93,13 @@ func (s *side) lineOf(offset int) int {
 	return sort.Search(len(s.starts), func(i int) bool { return s.starts[i] > offset })
 }
 
-func (s *side) funcNamed(name string) (funcSpan, bool) {
+func (s *side) hasFuncNamed(name string) bool {
 	for _, f := range s.funcs {
 		if f.name == name {
-			return f, true
+			return true
 		}
 	}
-	return funcSpan{}, false
+	return false
 }
 
 func joinLines(lines []string) []byte {
@@ -173,7 +173,7 @@ func parseGo(path string, src []byte) *goAST {
 	if err != nil {
 		return nil
 	}
-	g := &goAST{fset: fset, file: file, src: src}
+	g := &goAST{fset: fset, file: file, src: src, lines: strings.Split(strings.TrimSuffix(string(src), "\n"), "\n")}
 	for _, decl := range file.Decls {
 		if fn, ok := decl.(*ast.FuncDecl); ok {
 			g.funcs = append(g.funcs, fn)
@@ -187,6 +187,7 @@ type goAST struct {
 	fset  *token.FileSet
 	file  *ast.File
 	src   []byte
+	lines []string
 	funcs []*ast.FuncDecl
 }
 
@@ -263,7 +264,7 @@ func (g *goAST) funcByKey(key string) *ast.FuncDecl {
 
 func (g *goAST) changed(changed []bool, n ast.Node) bool {
 	start, end := g.lineRange(n)
-	return linesChanged(changed, start, end)
+	return linesChanged(changed, g.lines, start, end)
 }
 
 // treeSide masks a side with its grammar's tree and lists its functions.
@@ -428,6 +429,9 @@ func (s *side) collect(lang *gotreesitter.Language, grammar, typ string, n *gotr
 func (s *side) bodyOf(n *gotreesitter.Node, lang *gotreesitter.Language, types ...string) (int, int) {
 	bs, be := s.childLines(n, lang, types...)
 	if bs > 0 && bs == s.lineOf(int(n.StartByte())) {
+		bs++
+	}
+	if name := n.ChildByFieldName("name", lang); name != nil && bs > 0 && bs == s.lineOf(int(name.StartByte())) {
 		bs++
 	}
 	if be < bs {

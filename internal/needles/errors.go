@@ -339,12 +339,25 @@ func (a *analysis) newMatches(re *regexp.Regexp, message, evidence string) []Fin
 		if line < 1 || line > len(a.d.new) || !a.d.new[line-1] {
 			continue
 		}
-		if a.new.explained(m[0], m[1], line) {
-			continue // the handler says why
+		if a.new.explained(m[0], m[1], line) || a.rethrowsAfter(m[1]) {
+			continue // the handler says why, or the error is raised after a cleanup
 		}
 		found = append(found, a.finding(ErrorsDropped, NewSide, line, line, message, evidence))
 	}
 	return found
+}
+
+// rethrowsAfter says whether a throw or raise follows the handler at once: the
+// catch only clears the way for the error to go on.
+func (a *analysis) rethrowsAfter(offset int) bool {
+	line := a.new.lineOf(offset)
+	for l := line; l <= min(line+2, a.new.lineCount()); l++ {
+		text := strings.TrimSpace(a.new.codeLine(l))
+		if strings.HasPrefix(text, "throw ") || strings.HasPrefix(text, "raise ") {
+			return true
+		}
+	}
+	return false
 }
 
 // explained says whether a comment with a sentence in it lies in [from,to]
@@ -352,13 +365,34 @@ func (a *analysis) newMatches(re *regexp.Regexp, message, evidence string) []Fin
 func (s *side) explained(from, to, line int) bool {
 	for _, c := range s.comments {
 		if (c[0] >= from && c[1] <= to) || (c[0] >= from && s.lineOf(c[0]) == line) {
-			text := strings.TrimSpace(commentMarks.ReplaceAllString(string(s.src[c[0]:c[1]]), ""))
-			if text != "" && text != "*/" && len(strings.Fields(text)) >= 3 {
+			if sentence(string(s.src[c[0]:c[1]])) {
 				return true
 			}
 		}
+		// Or on the lines right above it, with no code between: a reason
+		// given before the statement whose catch it explains.
+		if endLine := s.lineOf(c[1]); endLine < line && line-endLine <= 3 && s.linesBlank(endLine+1, line-1) && sentence(string(s.src[c[0]:c[1]])) {
+			return true
+		}
 	}
 	return false
+}
+
+// linesBlank says whether the code of lines [from,to] is all blank.
+func (s *side) linesBlank(from, to int) bool {
+	for line := from; line <= to; line++ {
+		if strings.TrimSpace(s.codeLine(line)) != "" {
+			return false
+		}
+	}
+	return true
+}
+
+// sentence says whether the comment holds a sentence: three words or more.
+func sentence(comment string) bool {
+	text := strings.TrimSpace(commentMarks.ReplaceAllString(comment, ""))
+	text = strings.TrimSuffix(strings.TrimSpace(text), "*/")
+	return len(strings.Fields(text)) >= 3
 }
 
 func (a *analysis) pythonHandlers() []Finding {

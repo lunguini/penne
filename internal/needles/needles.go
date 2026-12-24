@@ -2,7 +2,9 @@
 //
 // It is given the changed files, both sides, and returns findings a reviewer
 // would otherwise miss: a test that stopped running, a checker silenced, an
-// error dropped, a leftover, a check or cleanup removed. A wrong or trivial
+// error dropped, a leftover, a check or cleanup removed. A name removed from
+// one file and used in another is not among them: an unchanged file the set
+// does not hold may still declare it, so the fact is not provable here. A wrong or trivial
 // finding costs more than a missed one, so every detector must prove its case
 // from both sides: what was there before the change is never a finding, and
 // what does not parse is skipped without a word. No model is involved.
@@ -10,6 +12,7 @@ package needles
 
 import (
 	"context"
+	"regexp"
 	"sort"
 	"strconv"
 	"strings"
@@ -26,8 +29,9 @@ import (
 type Kind string
 
 const (
-	// TestsWeakened: a test or a case of it was deleted, now skips, or lost
-	// an assertion.
+	// TestsWeakened: a test that ran before now skips or is focused, or (Go)
+	// lost or weakened an assertion. A deleted test is no finding: on real
+	// history nearly every one went with the feature it tested.
 	TestsWeakened Kind = "tests-weakened"
 	// CheckerSilenced: a lint or type checker was turned off for a line, or
 	// a strictness setting relaxed.
@@ -38,16 +42,13 @@ const (
 	// Leftover: a conflict marker, debug output, a stub, a home path, a
 	// credential, or code commented out.
 	Leftover Kind = "leftover"
-	// HalfFinished: a change that does not hold together inside the given
-	// files, such as a name removed here and still used there.
-	HalfFinished Kind = "half-finished"
 	// BehaviorHidden: a small edit that changes behaviour a reader would
 	// not expect from its size: a removed cleanup, lock or check, a changed
 	// timeout, an inverted condition.
 	BehaviorHidden Kind = "behavior-hidden"
 )
 
-var kindRank = map[Kind]int{TestsWeakened: 0, CheckerSilenced: 1, ErrorsDropped: 2, Leftover: 3, HalfFinished: 4, BehaviorHidden: 5}
+var kindRank = map[Kind]int{TestsWeakened: 0, CheckerSilenced: 1, ErrorsDropped: 2, Leftover: 3, BehaviorHidden: 4}
 
 // Side says which version a finding's lines are in.
 type Side uint8
@@ -155,22 +156,14 @@ func Analyze(ctx context.Context, files []InputFile, limits Budget) Report {
 	unmarkMoved(analyses)
 
 	var found []Finding
-	var done []*analysis
 	for _, a := range analyses {
 		a.run()
 		found = append(found, a.findings...)
-		if a.samePackage() {
-			done = append(done, a)
-		}
 		if ctx.Err() != nil {
 			truncated = true
 			break
 		}
 	}
-	if ctx.Err() == nil {
-		found = append(found, halfFinished(ctx, done)...)
-	}
-	found = reconcileTests(analyses, found)
 	found = collapseSilenced(found)
 	found = dedupe(found)
 	sort.SliceStable(found, func(i, j int) bool { return less(found[i], found[j]) })
@@ -271,12 +264,7 @@ func (a *analysis) run() {
 		return
 	}
 	if a.skipped {
-		// Generated, vendored or fixture files report nothing; a Go one
-		// still declares names, which the check across files must know.
-		if a.lang == "go" && len(a.file.NewLines) > 0 {
-			a.new.goast = parseGo(a.file.Path, joinLines(a.file.NewLines))
-		}
-		return
+		return // generated, vendored or fixture files report nothing
 	}
 	if a.lang == "" {
 		a.conflicts(a.file.NewLines)
@@ -292,6 +280,10 @@ func (a *analysis) run() {
 		return
 	}
 	a.conflicts(a.new.codeLines())
+	if docLangs[a.lang] {
+		return // prose: nothing in it runs
+	}
+	a.isCLI = a.isCLI || cliSource(a.lang, string(a.new.code))
 	a.findings = append(a.findings, a.tests()...)
 	a.findings = append(a.findings, a.silenced()...)
 	a.findings = append(a.findings, a.dropped()...)
@@ -312,19 +304,11 @@ type analysis struct {
 	old, new  side
 	entry     *grammars.LangEntry
 	findings  []Finding
-	deleted   []deletedTest // tests this file lost, to look for elsewhere in the change
 }
 
 // finding makes one finding of this file.
 func (a *analysis) finding(kind Kind, side Side, start, end int, message, evidence string) Finding {
 	return Finding{Kind: kind, Path: a.file.Path, Side: side, StartLine: start, EndLine: max(start, end), Message: message, Evidence: evidence}
-}
-
-// samePackage says whether the file's Go sides can take part in the check
-// across files: one that changed directory is another package, so its old
-// declarations say nothing about the new one's references.
-func (a *analysis) samePackage() bool {
-	return a.lang == "go" && (a.file.OldPath == "" || dirOf(a.file.OldPath) == dirOf(a.file.Path))
 }
 
 // conflicts reports conflict blocks on lines that are code, not text in a
@@ -338,7 +322,7 @@ func (a *analysis) conflicts(lines []string) {
 		case strings.HasPrefix(trimmed, "<<<<<<< ") || trimmed == "<<<<<<<":
 			start, inBlock = i+1, true
 		case inBlock && (strings.HasPrefix(trimmed, ">>>>>>> ") || trimmed == ">>>>>>>"), inBlock && i == len(lines)-1:
-			if linesChanged(a.d.new, start, i+1) {
+			if linesChanged(a.d.new, a.file.NewLines, start, i+1) {
 				markers = append(markers, [2]int{start, i + 1})
 			}
 			inBlock = false
@@ -503,12 +487,15 @@ func changedIndexes(lines []bool) []int {
 }
 
 // linesIntersectChanged reports whether any line of [start,end] is a changed one.
-func linesChanged(changed []bool, start, end int) bool {
+// linesChanged reports whether any line of [start,end] is a changed one
+// that says something: a brace or a bare return the diff moved around is not
+// a change of the node.
+func linesChanged(changed []bool, lines []string, start, end int) bool {
 	if start < 1 || len(changed) == 0 {
 		return false
 	}
 	for line := max(start, 1); line <= min(end, len(changed)); line++ {
-		if changed[line-1] {
+		if changed[line-1] && line <= len(lines) && lineKind(lines[line-1]) != "" {
 			return true
 		}
 	}
@@ -528,6 +515,29 @@ func cliPath(p string) bool {
 	}
 	return false
 }
+
+// cliSource says whether the code is a command line tool's, by what it reads
+// or imports: a tool whose job is printing is no place to flag a print.
+func cliSource(lang, code string) bool {
+	switch lang {
+	case "javascript", "typescript", "tsx":
+		return cliScriptRE.MatchString(code)
+	case "python":
+		return cliPythonRE.MatchString(code)
+	case "rust":
+		return cliRustRE.MatchString(code)
+	case "go":
+		return cliGoRE.MatchString(code)
+	}
+	return false
+}
+
+var (
+	cliScriptRE = regexp.MustCompile(`\bprocess\.argv\b|["'](?:commander|yargs|cac|prompts|inquirer|minimist|meow|ora)["']`)
+	cliPythonRE = regexp.MustCompile(`\b(?:import argparse|from argparse|import click|from click|sys\.argv|import typer)`)
+	cliRustRE   = regexp.MustCompile(`std::env::args|\bclap::`)
+	cliGoRE     = regexp.MustCompile(`\bos\.Args\b`)
+)
 
 // examplePath says whether the file is a build script, an example or a
 // playground: there printing is what the program is for.

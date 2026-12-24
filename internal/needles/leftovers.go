@@ -85,7 +85,7 @@ func (a *analysis) leftovers() []Finding {
 			if inCode(&a.new, line, debuggerRE) {
 				found = append(found, a.finding(Leftover, NewSide, line, line, "A debugger stop was added.", truncate(strings.TrimSpace(raw), 100)))
 			}
-			if stub != nil && inCode(&a.new, line, stub) {
+			if stub != nil && inCode(&a.new, line, stub) && !a.stubIsAHook(line) {
 				found = append(found, a.finding(Leftover, NewSide, line, line, "An unfinished stub was added.", truncate(strings.TrimSpace(raw), 100)))
 			}
 			if !docLangs[a.lang] && !a.isExample && homePathRE.MatchString(raw) && a.homePathInCode(line) {
@@ -112,6 +112,27 @@ func (a *analysis) leftovers() []Finding {
 		found = append(found, a.goStubs()...)
 	}
 	return found
+}
+
+// stubIsAHook says whether a Python raise NotImplementedError is a base
+// class's hook: the one statement of its method, for subclasses to override.
+func (a *analysis) stubIsAHook(line int) bool {
+	if a.lang != "python" {
+		return false
+	}
+	for _, f := range a.new.funcs {
+		if line < f.start || line > f.end {
+			continue
+		}
+		statements := 0
+		for l := f.start + 1; l <= f.end && l <= a.new.lineCount(); l++ {
+			if strings.TrimSpace(a.new.codeLine(l)) != "" {
+				statements++
+			}
+		}
+		return statements <= 1
+	}
+	return false
 }
 
 // homePathInCode says whether a home path on the line is the program's: not
@@ -294,7 +315,7 @@ func (a *analysis) goStubs() []Finding {
 	g := a.new.goast
 	for _, fn := range g.funcs {
 		start, end := g.lineRange(fn)
-		if fn.Body == nil || !linesChanged(a.d.new, max(start-2, 1), end) {
+		if fn.Body == nil || !linesChanged(a.d.new, a.file.NewLines, max(start-2, 1), end) {
 			continue
 		}
 		if !stubBody(fn.Body) {

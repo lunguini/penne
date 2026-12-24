@@ -91,6 +91,9 @@ type suppression struct {
 // silenced flags a suppression directive the change added, with one finding
 // for a file however many it gained, and a strictness setting it relaxed.
 func (a *analysis) silenced() []Finding {
+	if a.isTest || a.isExample {
+		return nil // a linter turned off in a test or an example is theirs
+	}
 	var found []Finding
 	var added []suppression
 	for _, d := range directivesFor(a.lang) {

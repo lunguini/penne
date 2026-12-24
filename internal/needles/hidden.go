@@ -464,7 +464,7 @@ func (a *analysis) goRemovedGuard() []Finding {
 		}
 		ast.Inspect(fn.Body, func(n ast.Node) bool {
 			ifStmt, ok := n.(*ast.IfStmt)
-			if !ok || !oldG.changed(a.d.old, ifStmt) {
+			if !ok || !oldG.changed(a.d.old, ifStmt.Cond) {
 				return true
 			}
 			if !guardCallIn(ifStmt.Cond) {
@@ -507,7 +507,7 @@ func (a *analysis) goInvertedCondition() []Finding {
 			}
 			ast.Inspect(fn.Body, func(n ast.Node) bool {
 				ifStmt, ok := n.(*ast.IfStmt)
-				if !ok || !g.changed(changed, ifStmt) {
+				if !ok || !g.changed(changed, ifStmt.Cond) {
 					return true
 				}
 				body := ""
