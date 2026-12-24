@@ -70,9 +70,9 @@ const (
 	budgetTypingP99        = 14 * time.Millisecond
 	budgetTypingEnter      = gateBudget
 	budgetFindFirst        = 150 * time.Millisecond
-	budgetReviewFrame  = 16 * time.Millisecond
-	budgetReviewScroll = 20 * time.Millisecond // the slowest of ten
-	budgetIdleHeap     = 32 << 20
+	budgetReviewFrame      = 16 * time.Millisecond
+	budgetReviewScroll     = 20 * time.Millisecond // the slowest of ten
+	budgetIdleHeap         = 32 << 20
 )
 
 // perfDriver starts the app on a path (as Penne's launch does: a folder is
