@@ -187,6 +187,9 @@ func (s *State) codeMenuAt(v paneView, press flatte.MouseEvent) []flatte.MenuIte
 		if dv := s.diffs[key]; dv != nil && dv.reviewing() {
 			items = append(items, item(mNextUnreviewed), item(mAcceptNext), sep, item(mComment), s.sendMenu(sendFromCode), sep)
 		}
+		if dv := s.diffs[key]; dv != nil && dv.picking() {
+			items = append(items, s.stageLinesItemOf(dv), sep)
+		}
 		return append(append(items, changes, copyPath, sep), s.splitItemsAt(v.file.path, false)...)
 	}
 	if !v.file.ready() || isPage(v.file.path) {

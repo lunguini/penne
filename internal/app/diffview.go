@@ -863,6 +863,11 @@ func (s *State) diffKey(k flatte.KeyEvent) bool {
 		default:
 			s.scrollDiff(dv, 1)
 		}
+	case flatte.KeyCharacter:
+		if k.Rune != ' ' || k.Mod != 0 || !dv.computed || !dv.picking() && !dv.reviewing() {
+			return false
+		}
+		s.togglePick(dv)
 	// Next and Previous Change are the keymap's (editorShortcut), not keys
 	// of the diff's own.
 	case flatte.KeyPageUp:
