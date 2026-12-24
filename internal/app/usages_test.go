@@ -72,7 +72,7 @@ func TestUsagesKeptInThePane(t *testing.T) {
 	clickText(t, d, "Open in Pane", 0, 1000, flatte.MouseLeft, 1)
 	d.Settle()
 	frame := frameText(d.Frame())
-	for _, want := range []string{"Usages of Total", "3 usages in 3 files", "Declaration", "handler.go", "twice.go"} {
+	for _, want := range []string{"3 usages of Total", "Declaration", "handler.go", "twice.go"} {
 		if !strings.Contains(frame, want) {
 			t.Fatalf("the pane omits %q:\n%s", want, frame)
 		}

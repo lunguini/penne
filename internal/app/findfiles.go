@@ -359,8 +359,7 @@ func (s *State) searchPane(frameW int, g bool) layout.Node {
 	// it is its index times a row's height (window, revealRow).
 	var status layout.Node = layout.Col{}
 	if sr.usages != nil {
-		controls = layout.Col{NodeBase: layout.NodeBase{W: layout.Grow(1)}, Children: []layout.Node{usagesControls(sr.usages)}}
-		status = inset(layout.Label{NodeBase: layout.NodeBase{PadBottom: 1}, Text: sr.usagesStatus(), Style: subtle, Wrap: true})
+		controls = layout.Col{NodeBase: layout.NodeBase{W: layout.Grow(1)}, Children: []layout.Node{sr.usagesControls()}}
 	} else if sr.query.Value == "" { // what the pane is for, until asked
 		status = inset(emptyState("Search every file", "Matches in every folder of Files show here, by file. Files git ignores or Files hides are left out.", true))
 	}

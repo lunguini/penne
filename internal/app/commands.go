@@ -598,8 +598,8 @@ var presets = []preset{
 	{id: "winlinux", label: "Windows / Linux", swap: true, chords: map[string][]string{
 		mZoomOut:        {"alt+-", "ctrl+shift+-"},
 		mZoomReset:      {"alt+0"},
-		mGoToDefinition: {"f12"},         // ⌃⌥B is Agents once ⌘ becomes ⌃
-		mRefactorThis:   {"alt+shift+t"}, // ⌃T is New Tab once ⌘ becomes ⌃
+		mGoToDefinition: {"f12"},           // ⌃⌥B is Agents once ⌘ becomes ⌃
+		mRefactorThis:   {"alt+shift+t"},   // ⌃T is New Tab once ⌘ becomes ⌃
 		mNextResult:     {"ctrl+alt+down"}, // ⌃⌥, is the previous terminal
 		mPrevResult:     {"ctrl+alt+up"},
 		mGoToBookmark0:  {"alt+shift+0"},

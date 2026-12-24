@@ -152,22 +152,17 @@ func (s *State) leaveUsages(fx flatte.Effects[State]) {
 }
 
 // usagesControls is the pane's head while it shows usages, in place of the
-// search's fields.
-func usagesControls(u *usageList) layout.Node {
-	return layout.Row{NodeBase: layout.NodeBase{W: layout.Grow(1), PanePadding: true, Gap: 1}, Align: layout.AlignCenter, Children: []layout.Node{
-		layout.Label{NodeBase: layout.NodeBase{W: layout.Grow(1)}, Text: "Usages of " + u.name, Truncate: true},
+// search's fields: whose they are, how many, and the way back.
+func (sr *searchState) usagesControls() layout.Node {
+	u, files := sr.usages, sr.done.files
+	what := fmt.Sprintf("%d usage%s of %s in %d file%s", u.total, plural(u.total), u.name, files, plural(files))
+	if u.clipped {
+		what = fmt.Sprintf("The first %d of %d usages of %s", navigationLimit, u.total, u.name)
+	}
+	return layout.Row{NodeBase: layout.NodeBase{W: layout.Grow(1), PanePadding: true, Gap: 1, PadLeft: 1, PadRight: 1}, Align: layout.AlignCenter, Children: []layout.Node{
+		layout.Label{NodeBase: layout.NodeBase{W: layout.Grow(1), Tooltip: what}, Text: what, Truncate: true},
 		kit.Action{ID: idUsagesClose, Icon: layout.IconClose, Tooltip: "Back to searching"}.Layout(),
 	}}
-}
-
-// usagesStatus counts the usages, the declaration apart.
-func (sr *searchState) usagesStatus() string {
-	u, d := sr.usages, sr.done
-	what := fmt.Sprintf("%d usage%s in %d file%s", u.total, plural(u.total), d.files, plural(d.files))
-	if u.clipped {
-		what = fmt.Sprintf("Showing the first %d usages of %d", navigationLimit, u.total)
-	}
-	return what
 }
 
 // shiftUsages keeps the usages at their lines as the files they are in are
