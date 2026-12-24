@@ -356,7 +356,7 @@ func (s *State) editorKey(k flatte.KeyEvent, fx flatte.Effects[State]) bool {
 			s.afterEdit(e, fx)
 		}
 	case k.Key == flatte.KeyCharacter && !primary(k):
-		if s.snippet == nil {
+		if s.snippet == nil || !hasSelection(d) { // a closer after a stop is typed over, as anywhere
 			if edit, wrapped := wrapSelectedPair(d, k.Rune, s.pairsFor(f.lang)); wrapped {
 				s.afterEdit(edit, fx)
 			} else {

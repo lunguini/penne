@@ -32,7 +32,7 @@ func TestCompletionRequestAndCapabilities(t *testing.T) {
 	var init protocol.InitializeParams
 	decode(t, fake.WaitFor(t, "initialize", 1), &init)
 	item := init.Capabilities.TextDocument.Completion.CompletionItem
-	if item == nil || item.SnippetSupport == nil || *item.SnippetSupport || !reflect.DeepEqual(item.DocumentationFormat, []protocol.MarkupKind{protocol.MarkupKindPlainText, protocol.MarkupKindMarkdown}) {
+	if item == nil || item.SnippetSupport == nil || !*item.SnippetSupport || !reflect.DeepEqual(item.DocumentationFormat, []protocol.MarkupKind{protocol.MarkupKindPlainText, protocol.MarkupKindMarkdown}) {
 		t.Fatalf("completion item capabilities = %+v", item)
 	}
 	if triggers, ok := service.CompletionTriggers(); !ok || !reflect.DeepEqual(triggers, []string{".", ":"}) {

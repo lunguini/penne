@@ -28,7 +28,9 @@ func goplsMain(t *testing.T, text string) (*flatest.Driver[State], *paneFileView
 	d.State().settings.cfg.Keymap.Preset = "intellij"
 	d.State().resolveKeys()
 	openAll(t, d, "main.go")
-	waitFor(t, d, "gopls", func(s *State) bool { return s.currentFile().lspVersion > 0 })
+	waitFor(t, d, "gopls", func(s *State) bool {
+		return s.currentFile().ready() && s.completingService(s.currentFile().openFile) != nil
+	})
 	f := d.State().currentFile()
 	f.doc.SetCursor(at(parts[0]), false)
 	if len(parts) > 2 {

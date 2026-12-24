@@ -454,6 +454,9 @@ func (s *State) acceptCompletion(i int, fx flatte.Effects[State]) {
 	line := d.Line(cur.Line)
 	single := e.from.Line == cur.Line && e.to.Line == cur.Line && e.from.Col <= cur.Col && cur.Col <= e.to.Col && e.to.Col <= len(line)
 	sels, primaryIdx := d.Sels()
+	before, after := d.Line(e.from.Line), d.Line(e.to.Line)
+	text, stops, inside := completedCall(it, f.lang, before[:min(e.from.Col, len(before))], after[min(e.to.Col, len(after)):], c.completionSignature(c.hits[i].Index))
+	e.text = text
 	own := make([]editor.Replacement, len(sels))
 	for j, sel := range sels {
 		own[j] = editor.Replacement{From: sel.Cursor, To: sel.Cursor}
@@ -462,6 +465,9 @@ func (s *State) acceptCompletion(i int, fx flatte.Effects[State]) {
 			own[j] = editor.Replacement{From: e.from, To: e.to, Text: e.text}
 		case single && sel.Empty():
 			own[j] = sameWordEdit(d.Text(), sel.Cursor, line, cur, e)
+		}
+		if len(sels) > 1 && own[j].Text != "" {
+			own[j] = atEachCaret(own[j], text, stops, inside)
 		}
 	}
 	var extra []editor.Replacement
@@ -477,9 +483,12 @@ func (s *State) acceptCompletion(i int, fx flatte.Effects[State]) {
 		if !strings.Contains(e.text, "\n") {
 			start.Col = end.Col - len(e.text)
 		}
-		s.startSnippet(f, start, e.text, it.stops)
+		s.startSnippet(f, start, e.text, stops)
 	}
 	s.ensureVisible()
+	if inside {
+		s.showParameters(fx)
+	}
 }
 
 // sameWordEdit is edit e (made at cur of line) at another cursor p: the
