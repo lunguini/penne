@@ -27,6 +27,7 @@ type treeWatchState struct {
 	base            treeWatchBase
 	folders         map[*folder]treeWatchBase
 	pendingExpanded map[string]bool
+	servers         map[*languageService]watchedFiles // what their servers hear of (serverfiles.go)
 	wait            time.Duration
 }
 
@@ -48,6 +49,7 @@ type treeWatchTarget struct {
 	dirs       []string
 	loaded     map[string]bool // folders read (relative to root): read again
 	budget     int
+	entries    workspace.Entry // what the tree lists now
 	base       treeWatchBase
 	ready      bool
 }
@@ -70,6 +72,7 @@ type treeWatchBatch struct {
 	scanTime      time.Duration
 	symbolChanges []string
 	symbolStamps  map[string]workspace.FileStamp
+	servers       []serverLook
 }
 
 func (s *State) watchTree(fx flatte.Effects[State]) {
@@ -89,6 +92,7 @@ func (s *State) resetTreeWatch() {
 	s.treeWatch.base = treeWatchBase{}
 	s.treeWatch.folders = map[*folder]treeWatchBase{}
 	s.treeWatch.pendingExpanded = nil
+	s.treeWatch.servers = nil
 	s.treeWatch.wait = 0
 }
 
@@ -146,7 +150,7 @@ func (s *State) treeWatchTick(fx flatte.Effects[State], _ time.Time) {
 		workspaceDirs = []string{root}
 	}
 	targets := []treeWatchTarget{{
-		workspace: true, root: root, appRoot: s.root, generation: generation, revision: revision, loaded: loadedDirs(s.entries, ""), budget: s.deps.scanBudget,
+		workspace: true, root: root, appRoot: s.root, generation: generation, revision: revision, loaded: loadedDirs(s.entries, ""), budget: s.deps.scanBudget, entries: s.entries,
 		dirs: slices.Clone(workspaceDirs), base: s.treeWatch.base, ready: s.treeWatch.base.ready,
 	}}
 	var symbolFiles map[string]string
@@ -169,19 +173,27 @@ func (s *State) treeWatchTick(fx flatte.Effects[State], _ time.Time) {
 			dirs = []string{f.path}
 		}
 		targets = append(targets, treeWatchTarget{
-			root: f.path, appRoot: s.root, folder: f, generation: generation, revision: revision, loaded: loadedDirs(f.entries, f.path), budget: s.deps.scanBudget,
+			root: f.path, appRoot: s.root, folder: f, generation: generation, revision: revision, loaded: loadedDirs(f.entries, f.path), budget: s.deps.scanBudget, entries: f.entries,
 			dirs: dirs, base: base, ready: base.ready,
 		})
 	}
+	servers := s.serverLooks()
 	s.treeWatch.running = true
 	flatte.Go(fx, "tree.watch.check",
 		func(context.Context) (treeWatchBatch, error) {
 			defer cancel()
 			batch, err := checkTreeWatch(checkCtx, generation, revision, targets)
-			if err != nil || len(symbolFiles) == 0 {
+			if err != nil {
 				return batch, err
 			}
-			batch.symbolChanges, batch.symbolStamps, err = workspace.WatchFiles(checkCtx, symbolFiles, symbolStamps)
+			stat := statOnce()
+			if len(symbolFiles) > 0 {
+				if batch.symbolChanges, batch.symbolStamps, err = workspace.WatchFilesBy(checkCtx, stat, symbolFiles, symbolStamps); err != nil {
+					return batch, err
+				}
+			}
+			batch.servers = servers
+			err = lookForServers(checkCtx, stat, batch.trees(), servers)
 			return batch, err
 		},
 		func(s *State, batch treeWatchBatch, err error) {
@@ -327,6 +339,7 @@ func (s *State) applyTreeWatch(batch treeWatchBatch, err error, fx flatte.Effect
 	if s.projectSymbols.ready && s.projectSymbols.root == s.root && batch.symbolStamps != nil {
 		s.projectSymbols.stamps = batch.symbolStamps
 	}
+	s.tellServers(batch.servers)
 	changed := false
 	for _, result := range batch.results {
 		target := result.target

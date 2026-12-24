@@ -4,8 +4,10 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"go.lsp.dev/protocol"
 
@@ -320,4 +322,58 @@ func TestSearchResultsOfAStaleTab(t *testing.T) {
 			t.Fatalf("%s: the result is on line %d, not %d", answer, hit(), want)
 		}
 	}
+}
+
+// With the real gopls: what an agent does to files that are not open, a
+// changed one, a new one, a deleted one and go.mod, makes no false error in
+// the one that is.
+func TestNoFalseErrorsAfterClosedFilesChange(t *testing.T) {
+	t.Parallel()
+	if _, err := exec.LookPath("gopls"); err != nil {
+		t.Skip("gopls is not installed")
+	}
+	root := restoreRoot(t, map[string]string{
+		"go.mod":       "module shop\n\ngo 1.20\n",
+		"cart.go":      "package shop\n\nfunc Total(a int) int { return a }\n",
+		"old.go":       "package shop\n\nfunc Moved() int { return 1 }\n",
+		"handler.go":   "package shop\n\nvar sum = Total(1)\n",
+		"notes/a.text": "not the server's\n",
+	})
+	d := launch(t, root, followDisk(t), func(dd *deps) {
+		dd.lspServer = builtinLanguageServer
+		dd.lspFind = lsp.FindExecutable
+	})
+	d.Resize(160, 40)
+	openAll(t, d, "handler.go")
+	s := d.State()
+	waitFor(t, d, "gopls", func(s *State) bool { return s.files["handler.go"].diagnostics.answered })
+	for range 3 {
+		tick(d)
+	}
+	for name, text := range map[string]string{
+		"go.mod":     "module shop\n\ngo 1.24\n",
+		"cart.go":    "package shop\n\nfunc Total(a, b int) int { return a + b }\n",
+		"new.go":     "package shop\n\nfunc Moved() int { return 2 }\n",
+		"handler.go": "package shop\n\nvar sum = Total(1, 2) + Moved()\n\nfunc each() {\n\tfor range 3 {\n\t}\n}\n\nvar broken int = \"\"\n",
+	} {
+		if err := os.WriteFile(filepath.Join(root, name), []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.Remove(filepath.Join(root, "old.go")); err != nil {
+		t.Fatal(err)
+	}
+	var said []string
+	for range 60 {
+		tick(d)
+		time.Sleep(50 * time.Millisecond) // gopls works in a process of its own
+		said = nil
+		for _, item := range s.files["handler.go"].diagnostics.items {
+			said = append(said, strconv.Itoa(item.line+1)+" "+item.message)
+		}
+		if len(said) == 1 && strings.HasPrefix(said[0], "10 ") {
+			return
+		}
+	}
+	t.Fatalf("handler.go is said to have %q", said)
 }

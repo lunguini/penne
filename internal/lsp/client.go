@@ -56,6 +56,7 @@ type client struct {
 	pulls                                 // diagnostics given when asked (pull.go)
 
 	onDiagnostics func(Diagnostics)
+	onWatch       func(edit func([]watch) []watch) // the files to tell of changed (watch.go)
 	onApplyEdit   func(context.Context, WorkspaceEdit) (applied bool, reason string)
 }
 
@@ -161,6 +162,7 @@ func capabilities() protocol.ClientCapabilities {
 	workspaceEditCapabilities(cs.Workspace)
 	featureCapabilities(&cs)
 	pullCapabilities(&cs)
+	watchCapabilities(&cs)
 	return cs
 }
 
