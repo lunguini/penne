@@ -174,6 +174,13 @@ func (s *State) shiftBookmarks(f *openFile, c editor.TextChange) {
 	s.moveBookmarks(f.path, c.Hunks, f.doc.Lines())
 }
 
+// tellBookmarks tells of the files with a bookmark.
+func (s *State) tellBookmarks(tell func(path string)) {
+	for _, b := range s.bookmarks {
+		tell(b.Path)
+	}
+}
+
 // moveBookmarks is shiftBookmarks for the file at path, of so many lines
 // now, open or not.
 func (s *State) moveBookmarks(path string, hs editor.Hunks, lines int) {
