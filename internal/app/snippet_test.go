@@ -49,7 +49,7 @@ func snippetServer(t *testing.T, snippet string) (*flatest.Driver[State], *edito
 	fake.Completion = func(_ context.Context, params *protocol.CompletionParams) (protocol.CompletionResult, error) {
 		at := params.Position
 		return &protocol.CompletionList{Items: []protocol.CompletionItem{{
-			Label: "Printf", Kind: protocol.CompletionItemKindFunction, InsertTextFormat: protocol.InsertTextFormatSnippet,
+			Label: "Printf", Kind: protocol.CompletionItemKindSnippet, InsertTextFormat: protocol.InsertTextFormatSnippet,
 			TextEdit: &protocol.TextEdit{Range: protocol.Range{Start: protocol.Position{Line: at.Line, Character: at.Character - 2}, End: at}, NewText: snippet},
 		}}}, nil
 	}

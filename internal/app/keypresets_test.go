@@ -104,6 +104,11 @@ func TestPresetsMatchTheirEditors(t *testing.T) {
 		{"vscode", mUnfoldAll, []string{"⌘K, ⌘J", "⌃K, ⌃J"}},
 		{"vscode", mCommandPalette, []string{"⇧⌘P", "F1", "⌥⇧P", "⌃⇧P"}},
 		{"vscode", mLanguage, []string{"⌘K, M", "F6"}},
+		{"vscode", mRename, []string{"F2"}},
+		{"vscode", mRefactorThis, []string{"⌃⇧R", "⌃T"}},
+		{"vscode", mFileSymbols, []string{"⇧⌘O", "⌃⇧O", "⌃F12"}},
+		{"vscode", mOpenFolder, []string{"⌘K, ⌘O", "⌃K, ⌃O", "⌥⇧O"}},
+		{"intellij", mLanguage, []string{"⇧⌘L"}},
 		{"vscode", mKeyboardShortcuts, []string{"⌘K, ⌘S", "⌃K, ⌃S"}},
 		{"vscode", mSplitDown, []string{"⌘K, ⌘\\", "⌥\\", "⌃⇧\\"}},
 		{"vscode", mNewTerm, []string{"⌃⇧`", "⌥T"}},
@@ -440,6 +445,14 @@ func TestIntelliJChordsRunTheirTools(t *testing.T) {
 		{"Show Context Actions", "alt+enter", mQuickFix},
 		{"Parameter Info", "cmd+p", mParameterInfo},
 		{"Quick Documentation", "f1", mQuickDoc},
+		{"Refactor This", "ctrl+t", mRefactorThis},
+		{"Extract Variable", "alt+cmd+v", mExtractVariable},
+		{"Extract Method", "alt+cmd+m", mExtractFunction},
+		{"Inline", "alt+cmd+n", mInline},
+		{"Move", "f6", mMoveRefactor},
+		{"File Structure", "cmd+f12", mFileSymbols},
+		{"Start New Line", "shift+enter", mStartLine},
+		{"Start New Line Before", "alt+cmd+enter", mStartLineBefore},
 	} {
 		k, err := parseChord(tc.chord)
 		if err != nil {

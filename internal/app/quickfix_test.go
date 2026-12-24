@@ -436,7 +436,10 @@ func TestQuickFixDiskEditsCommitBeforeOpenFiles(t *testing.T) {
 			t.Fatalf("%s: notes.txt was written: %q", want, b)
 		}
 	}
-	if n := saves.Load(); n != 1 { // the missing file stopped it before any save
-		t.Fatalf("%d saves, want the one refused", n)
+	if n := saves.Load(); n != 3 { // the missing file stopped it before any save; main.go was saved and put back
+		t.Fatalf("%d saves, want main.go's, the one refused and main.go's back", n)
+	}
+	if got := readFile(t, s.rootAbs(), "main.go"); !strings.HasPrefix(got, "package main") || f.doc.Dirty() {
+		t.Fatalf("main.go did not go back: dirty %v\n%s", f.doc.Dirty(), got)
 	}
 }

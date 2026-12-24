@@ -195,6 +195,7 @@ type snippetSession struct {
 	version uint64  // the document's version right after the insertion
 	stops   [][]int // each stop's marks in the view, in Tab order (1, 2, … then 0)
 	at      int     // the stop selected
+	naming  bool    // it names what was extracted (extract.go): one stop, which Enter keeps
 }
 
 // startSnippet makes the stops of text, just inserted at start in v, the
@@ -262,6 +263,10 @@ func (s *State) snippetKey(k flatte.KeyEvent) bool {
 		return false
 	}
 	switch {
+	case sn.naming && k.Mod == 0 && (k.Key == flatte.KeyEnter || k.Key == flatte.KeyTab || k.Key == flatte.KeyEscape):
+		s.endSnippet()
+		sn.view.Collapse()
+		sn.view.SetCursor(sn.view.Cursor(), false) // after the name
 	case k.Key == flatte.KeyTab && k.Mod == 0:
 		s.moveSnippet(1)
 	case k.Key == flatte.KeyTab && k.Mod == flatte.ModShift:

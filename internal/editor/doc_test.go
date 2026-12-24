@@ -503,3 +503,27 @@ func TestDisplayColOfASCII(t *testing.T) {
 		}
 	}
 }
+
+// A document opened after its file was changed takes the change back as if
+// it had been made in it, and makes it again.
+func TestSeedHistory(t *testing.T) {
+	d := New(buffer.FromString("one\nSum"))
+	d.MarkSaved(d.Version())
+	v := d.View(UnshownView)
+	v.SetCursor(buffer.Pos{Line: 1, Col: 3}, false)
+	if !d.SeedHistory(buffer.FromString("one\nTotal"), false) || d.Dirty() || !d.CanUndo() {
+		t.Fatalf("seeding: dirty %v, undo %v", d.Dirty(), d.CanUndo())
+	}
+	if !v.Undo() || d.Text().String() != "one\nTotal" || !d.Dirty() {
+		t.Fatalf("undo: %q", d.Text().String())
+	}
+	if !v.Redo() || d.Text().String() != "one\nSum" || d.Dirty() {
+		t.Fatalf("redo: %q", d.Text().String())
+	}
+	if d.SeedHistory(buffer.FromString("x"), false) {
+		t.Fatal("seeded under a step of its own")
+	}
+	if !d.SeedHistory(buffer.FromString("next"), true) || !v.Redo() || d.Text().String() != "next" {
+		t.Fatalf("redo seeded: %q", d.Text().String())
+	}
+}

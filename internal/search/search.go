@@ -69,6 +69,12 @@ type Hit struct {
 	Before, After []string // up to Query.Context lines around Text
 }
 
+// HitIn is the hit m, on one line, whose text is line.
+func HitIn(line string, m editor.Match) Hit {
+	p, a, z := preview(line, m.From.Col, m.To.Col)
+	return Hit{Match: m, Text: line, Preview: p, PFrom: a, PTo: z}
+}
+
 // Result is a file's hits, in order, and, for a file read from disk, its
 // stamp as it was read (a replacement checks it has not changed since).
 type Result struct {
@@ -119,8 +125,7 @@ func Run(ctx context.Context, files []File, q Query, limit int, emit func(Batch)
 			r := Result{File: f, Hits: make([]Hit, len(ms)), Stamp: stamp}
 			for i, m := range ms {
 				line := text.Line(m.From.Line)
-				p, a, z := preview(line, m.From.Col, m.To.Col)
-				r.Hits[i] = Hit{Match: m, Text: line, Preview: p, PFrom: a, PTo: z}
+				r.Hits[i] = HitIn(line, m)
 				if q.Context > 0 {
 					l := m.From.Line
 					r.Hits[i].Before = text.LinesRange(nil, l-q.Context, l)

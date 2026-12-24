@@ -92,7 +92,7 @@ func serverCompletionList(service *lsp.Service, list lsp.CompletionList, text bu
 		edit := serverTextEdit(item.Edit, text)
 		var stops []tabStop
 		if item.Snippet {
-			edit.text, stops = parseSnippet(edit.text)
+			edit.text, stops = parseSnippet(indentSnippet(edit.text, text, edit.from))
 		}
 		var extra []textEdit
 		for _, e := range item.Extra {
@@ -110,6 +110,7 @@ func serverCompletionList(service *lsp.Service, list lsp.CompletionList, text bu
 			extra:     extra,
 			stops:     stops,
 			preselect: item.Preselect,
+			server:    true,
 			resolve: func(ctx context.Context) (completionInfo, error) {
 				r, err := service.ResolveCompletion(ctx, item)
 				return completionInfo{detail: r.Detail, doc: r.Documentation, md: r.DocMarkdown}, err

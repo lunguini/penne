@@ -20,6 +20,9 @@ import (
 // settles once every stream has.
 type commandsFake chan remote.Event
 
+// finishChord is Save and Finish's.
+var finishChord = flatte.KeyEvent{Key: flatte.KeyCharacter, Rune: 's', Mod: flatte.ModSuper | flatte.ModShift}
+
 func (c commandsFake) Events() <-chan remote.Event { return c }
 func (c commandsFake) Close() error                { return nil }
 
@@ -125,7 +128,7 @@ func TestCommandWaitsForAFile(t *testing.T) {
 		d.Send(char(r))
 	}
 	waiting(t, d, call)
-	d.Send(flatte.KeyEvent{Key: flatte.KeyEnter, Mod: flatte.ModSuper}) // saves and closes
+	d.Send(finishChord) // saves and closes
 	if r := answer(t, d, call); !r.Done || r.Error != "" {
 		t.Fatalf("ended with %+v", r)
 	}
@@ -145,7 +148,7 @@ func TestFinishKeyIsEntersOtherwise(t *testing.T) {
 	t.Parallel()
 	d, _ := editing(t, "README.md")
 	lines := d.State().currentFile().doc.Lines()
-	d.Send(flatte.KeyEvent{Key: flatte.KeyEnter, Mod: flatte.ModSuper})
+	d.Send(finishChord)
 	if got := d.State().currentFile().doc.Lines(); got != lines+1 || len(d.State().activeTabs()) != 1 {
 		t.Fatalf("%d lines of %d, tabs %q", got, lines, tabPaths(d.State()))
 	}
@@ -369,7 +372,7 @@ func TestCommandDiff(t *testing.T) {
 	if len(sh.order) != 1 {
 		t.Fatal("not in the workspace that holds the right side")
 	}
-	d.Send(flatte.KeyEvent{Key: flatte.KeyEnter, Mod: flatte.ModSuper})
+	d.Send(finishChord)
 	if r := answer(t, d, call); !r.Done || r.Error != "" {
 		t.Fatalf("%+v", r)
 	}
@@ -417,7 +420,7 @@ func TestCommandMerge(t *testing.T) {
 			}
 
 			call = begin()
-			d.Send(flatte.KeyEvent{Key: flatte.KeyEnter, Mod: flatte.ModSuper}) // with a conflict open
+			d.Send(finishChord) // with a conflict open
 			if dlg, ok := d.Dialog(); !ok || !strings.Contains(dlg.Alert.Message, "command waiting") {
 				t.Fatalf("not asked: %+v", dlg)
 			}
@@ -428,7 +431,7 @@ func TestCommandMerge(t *testing.T) {
 
 			call = begin()
 			d.Send(key(flatte.KeyRight))
-			d.Send(flatte.KeyEvent{Key: flatte.KeyEnter, Mod: flatte.ModSuper})
+			d.Send(finishChord)
 			if r := answer(t, d, call); !r.Done || r.Error != "" {
 				t.Fatalf("resolved: %+v", r)
 			}

@@ -2,7 +2,6 @@ package app
 
 import (
 	"slices"
-	"strings"
 
 	"go.lsp.dev/protocol"
 
@@ -40,7 +39,7 @@ func (a actionAsk) kinds(actions []lsp.CodeAction) []lsp.CodeAction {
 		return actions
 	}
 	return slices.DeleteFunc(actions, func(c lsp.CodeAction) bool {
-		return !slices.ContainsFunc(a.only, func(kind string) bool { return c.Kind == kind || strings.HasPrefix(c.Kind, kind+".") })
+		return !slices.ContainsFunc(a.only, func(kind string) bool { return kindUnder(c.Kind, protocol.CodeActionKind(kind)) })
 	})
 }
 
@@ -50,6 +49,7 @@ const (
 	mExtractVariable = "refactor.extractVariable"
 	mInline          = "refactor.inline"
 	mMoveRefactor    = "refactor.move"
+	mChangeSignature = "refactor.changeSignature"
 )
 
 // refactorAsks are the refactor commands' requests.
@@ -60,17 +60,29 @@ var refactorAsks = map[string]actionAsk{
 		caption: "Extract Function", apply: true, none: "Nothing to extract as a function here: select statements",
 	},
 	mExtractVariable: {
-		only:    []string{string(protocol.CodeActionKindRefactorExtract) + ".variable", string(protocol.CodeActionKindRefactorExtract) + ".constant"},
+		// "-all" is gopls's, offered beside the plain one when the expression is there more than once.
+		only: []string{string(protocol.CodeActionKindRefactorExtract) + ".variable", string(protocol.CodeActionKindRefactorExtract) + ".variable-all",
+			string(protocol.CodeActionKindRefactorExtract) + ".constant", string(protocol.CodeActionKindRefactorExtract) + ".constant-all"},
 		caption: "Extract Variable", apply: true, none: "Nothing to extract as a variable here: select an expression",
 	},
 	mInline:       {only: []string{string(protocol.CodeActionKindRefactorInline)}, caption: "Inline", apply: true, none: "Nothing to inline here"},
 	mMoveRefactor: {only: []string{string(protocol.CodeActionKindRefactorMove)}, caption: "Move", apply: true, none: "Nothing to move here"},
+	// No server changes a signature whole; gopls does these parts of it.
+	mChangeSignature: {
+		only: []string{string(protocol.CodeActionKindRefactorRewrite) + ".moveParamLeft", string(protocol.CodeActionKindRefactorRewrite) + ".moveParamRight",
+			string(protocol.CodeActionKindRefactorRewrite) + ".removeUnusedParam"},
+		caption: "Change Signature", apply: true, none: "The language server cannot change this signature. In Go, with the caret on a parameter, it moves or removes that one",
+	},
 }
 
 // refactor runs a refactor command: the server's actions of its kind.
 func (s *State) refactor(id string, fx flatte.Effects[State]) {
 	if !s.hasServer() {
-		s.notice = commandOf(id).label + " needs an active language server"
+		s.notice = s.needsServer(commandName(id))
+		return
+	}
+	if id == mExtractVariable || id == mExtractFunction {
+		s.extract(id, fx)
 		return
 	}
 	s.askActions(refactorAsks[id], fx)
@@ -82,11 +94,14 @@ func (s *State) refactorItems() []flatte.MenuItem {
 	item := func(id string) flatte.MenuItem {
 		it := s.commandItem(id)
 		it.Disabled = !s.canEditMenu(id)
+		if s.whyNot(id) != "" {
+			it.Keys = nil // the chord says it
+		}
 		return it
 	}
 	sep := flatte.MenuItem{Separator: true}
 	return []flatte.MenuItem{
 		item(mRefactorThis), sep, item(mRename), item(mSurround), sep,
-		item(mExtractFunction), item(mExtractVariable), item(mInline), item(mMoveRefactor),
+		item(mExtractFunction), item(mExtractVariable), item(mInline), item(mMoveRefactor), item(mChangeSignature),
 	}
 }

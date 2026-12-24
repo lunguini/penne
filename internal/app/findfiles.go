@@ -47,6 +47,7 @@ type searchState struct {
 	field                         string // the field with the keyboard ("": the results)
 	replacing                     bool   // the replace field was used: rows preview replacements and offer replacing (findreplace.go)
 	job                           *replaceJob
+	usages                        *usageList // the rows are a name's usages, no search's (usages.go); nil otherwise
 
 	scope     *flatte.Scope    // the running search's: cancelled when another starts
 	asked     searchAsk        // what the results are for
@@ -102,6 +103,11 @@ const (
 // one-line selection in the editor), all of it selected.
 func (s *State) openSearch(fx flatte.Effects[State]) {
 	sr := &s.search
+	if sr.usages != nil { // kept until left
+		s.setTool(toolSearch, true)
+		s.focus.Select(int(PaneSearch))
+		return
+	}
 	if f := s.currentFile(); f.ready() {
 		if q := f.doc.SeedQuery(); q != "" {
 			s.cancelFieldPaste(&sr.query)
@@ -167,6 +173,9 @@ func (s *State) askNow(sr *searchState) searchAsk {
 // searchNow starts a search for what sr (the pane's or the window's) asks,
 // unless the results are for it already; the one running is cancelled.
 func (s *State) searchNow(sr *searchState, fx flatte.Effects[State]) {
+	if sr.usages != nil {
+		return
+	}
 	ask := s.askNow(sr)
 	if ask == sr.asked && (sr.running || sr.done.ended) {
 		return
@@ -349,10 +358,12 @@ func (s *State) searchPane(frameW int, g bool) layout.Node {
 	// scroll: the scrolled content is the rows alone, so a row's place in
 	// it is its index times a row's height (window, revealRow).
 	var status layout.Node = layout.Col{}
-	if sr.query.Value == "" { // what the pane is for, until asked
+	if sr.usages != nil {
+		controls = layout.Col{NodeBase: layout.NodeBase{W: layout.Grow(1)}, Children: []layout.Node{sr.usagesControls()}}
+	} else if sr.query.Value == "" { // what the pane is for, until asked
 		status = inset(emptyState("Search every file", "Matches in every folder of Files show here, by file. Files git ignores or Files hides are left out.", true))
 	}
-	if text := sr.status(); text != "" {
+	if text := sr.status(); text != "" && sr.usages == nil {
 		style := subtle
 		if sr.done.err != nil {
 			style = layout.TextStyle{Color: layout.ColorDanger}
@@ -391,7 +402,7 @@ func (s *State) searchRow(sr *searchState, i int, focused, g bool) kit.ListRow {
 	switch row.kind {
 	case searchSection:
 		r.Title, r.Strong, r.Disclosure = row.label, true, kit.DisclosureNone
-		if g {
+		if g && !usageSection(row.section) {
 			r.Icon = layout.IconFolder
 		}
 	case searchFile:
@@ -560,6 +571,8 @@ func (s *State) openHit(row searchRow, fx flatte.Effects[State]) {
 func (s *State) searchKey(k flatte.KeyEvent, fx flatte.Effects[State]) bool {
 	sr := &s.search
 	switch {
+	case sr.usages != nil && k.Key != flatte.KeyEscape: // no fields
+		return s.searchResultKey(k, fx)
 	case optionToggle(k, 'c'):
 		sr.opts.Case = !sr.opts.Case
 	case optionToggle(k, 'r'):
@@ -649,7 +662,7 @@ func (s *State) searchResultKey(k flatte.KeyEvent, fx flatte.Effects[State]) boo
 	var at int
 	switch {
 	case k.Key == flatte.KeyUp || isRune(k, 'k'):
-		if at = sr.nextStop(shown, p, -1); at == p {
+		if at = sr.nextStop(shown, p, -1); at == p && sr.usages == nil {
 			sr.field = idSearchQuery // above the first: back to the query
 			return true
 		}
@@ -690,9 +703,16 @@ func (s *State) searchResultKey(k flatte.KeyEvent, fx flatte.Effects[State]) boo
 	if sr.rows[sr.sel].kind == searchHit {
 		s.openSearchRow(sr.sel, false, fx) // each hit shows as it is reached
 	}
+	s.revealSearchRow()
+	return true
+}
+
+// revealSearchRow scrolls the pane to its picked row.
+func (s *State) revealSearchRow() {
+	sr := &s.search
+	shown := sr.shown()
 	view, content := s.glideLines(idSearchView, idSearchContent)
 	sr.scroll.at = revealRow(sr.scroll.at, slices.Index(shown, sr.sel), len(shown), view, content, s.line <= 0)
-	return true
 }
 
 // searchLeft is ← at place p of shown: an open group folds; a hit, or a
@@ -736,6 +756,10 @@ func (s *State) searchClick(m flatte.MouseEvent, fx flatte.Effects[State]) bool 
 		sr.field = m.Target
 		sr.replacing = sr.replacing || m.Target == idSearchReplace
 		s.inputEvent(m, fx)
+		return true
+	case idUsagesClose:
+		s.focus.Select(int(PaneSearch))
+		s.leaveUsages(fx)
 		return true
 	case idSearchReplaceAll:
 		s.focus.Select(int(PaneSearch))

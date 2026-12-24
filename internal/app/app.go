@@ -219,6 +219,7 @@ type State struct {
 	completion     completion      // the suggestions popup (completion.go)
 	snippet        *snippetSession // the stops of a snippet being filled in (snippet.go)
 	quickFix       quickFix        // the quick fixes list (quickfix.go)
+	running        *commandRun     // the action whose command the server runs (quickfix.go)
 	projectSymbols projectSymbolIndex
 	outline        outlineState
 	language       languagePicker
@@ -396,6 +397,7 @@ func Init(s *State, fx flatte.Effects[State]) {
 	s.watchDisk(fx)
 	s.pruneLocalStores(fx)
 	if !s.noFolder { // else once one opens (switchTo)
+		s.recoverChanges(fx)
 		s.startWorkspaceServices(fx)
 	}
 }

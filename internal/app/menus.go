@@ -94,6 +94,16 @@ func Menus(s *State) []flatte.Menu {
 	edit := func(id string) flatte.MenuItem {
 		it := item(id)
 		it.Disabled = !s.canEditMenu(id)
+		if s.leavesKey(id, flatte.KeyEvent{}) || s.whyNot(id) != "" {
+			it.Keys = nil // a menu bar takes an item's chord even when it is off: here it is another's, or says why
+		}
+		return it
+	}
+	result := func(id string) flatte.MenuItem {
+		it := item(id)
+		if it.Disabled = !s.canStepResults(); it.Disabled {
+			it.Keys = nil
+		}
 		return it
 	}
 	files := item(mToggleFiles)
@@ -109,6 +119,8 @@ func Menus(s *State) []flatte.Menu {
 	termItem.Checked = s.terms.open
 	language := item(mLanguage)
 	language.Disabled = !f.ready()
+	fileSymbols := item(mFileSymbols)
+	fileSymbols.Disabled = !f.ready()
 	softWrap := s.softWrapItem()
 	mdPreview := s.markdownItem()
 	closeTab := item(mCloseTab)
@@ -128,6 +140,11 @@ func Menus(s *State) []flatte.Menu {
 	nextChange := item(mNextChange)
 	prevChange := item(mPrevChange)
 	nextChange.Disabled, prevChange.Disabled = s.shownDiff() == nil, s.shownDiff() == nil
+	for _, it := range []*flatte.MenuItem{&nextChange, &prevChange} {
+		if s.whyNot(it.ID) != "" {
+			it.Keys = nil
+		}
+	}
 	nextUnreviewed, acceptNext := item(mNextUnreviewed), item(mAcceptNext)
 	nextUnreviewed.Disabled, acceptNext.Disabled = !s.canWalkReview(), !s.canWalkReview()
 	comment, nextComment, prevComment, sendComments := item(mComment), item(mNextComment), item(mPrevComment), item(mSendComments)
@@ -199,7 +216,7 @@ func Menus(s *State) []flatte.Menu {
 			item(mAddFolder), removeFolder,
 			sep, item(mRecentFiles), item(mRecentLocations),
 			sep,
-			item(mGoToFile), item(mGoToSymbol), item(mGoToLine),
+			item(mGoToFile), item(mGoToSymbol), fileSymbols, item(mGoToLine),
 			sep, save, saveAll,
 			sep, settings, item(mKeyboardShortcuts), item(mInstallExtension),
 			sep, closeTab,
@@ -209,11 +226,11 @@ func Menus(s *State) []flatte.Menu {
 			edit(mCut), edit(mCopy), edit(mPaste), edit(mSelectAll),
 			sep, bookmarkToggle,
 			sep, edit(mLineComment), edit(mBlockComment), edit(mReformat), edit(mOptimizeImports), sep,
-			edit(mDuplicate), edit(mDeleteLine), edit(mJoinLines), edit(mMoveLineUp), edit(mMoveLineDown),
+			edit(mDuplicate), edit(mDeleteLine), edit(mJoinLines), edit(mStartLine), edit(mStartLineBefore), edit(mMoveLineUp), edit(mMoveLineDown),
 			edit(mMoveStatementUp), edit(mMoveStatementDown),
 			sep,
 			edit(mFind), edit(mReplace), edit(mFindNext), edit(mFindPrev),
-			item(mFindInFiles), item(mReplaceInFiles), item(mFindFiles),
+			item(mFindInFiles), item(mReplaceInFiles), item(mFindFiles), result(mNextResult), result(mPrevResult),
 			sep,
 			edit(mGoToDefinition), edit(mGoToImplementation), edit(mFindUsages), edit(mGoBack), edit(mGoForward),
 			sep,
@@ -353,17 +370,18 @@ func (s *State) canEditMenu(id string) bool {
 		return ok
 	case mBookmarkToggle, mBookmarkMnemonic, mSurround:
 		return true
+	case mStartLine, mStartLineBefore:
+		_, field := s.textInput()
+		return field == nil
 	case mGoToDefinition, mFindUsages:
 		return true
-	case mGoToImplementation, mReformat, mOptimizeImports, mParameterInfo, mQuickDoc, mRename,
-		mRefactorThis, mExtractFunction, mExtractVariable, mInline, mMoveRefactor, mCallHierarchy, mTypeHierarchy:
-		return s.hasServer()
 	}
-	return true
+	return !slices.Contains(serverCommands, id) || s.hasServer()
 }
 
 func (s *State) editMenu(id string, fx flatte.Effects[State]) {
 	if !s.canEditMenu(id) {
+		s.notice = s.whyNot(id)
 		return
 	}
 	if target, a := s.typingArea(); a != nil {
@@ -407,6 +425,8 @@ func (s *State) editMenu(id string, fx flatte.Effects[State]) {
 		s.deleteLine(fx)
 	case mJoinLines:
 		s.joinLines(fx)
+	case mStartLine, mStartLineBefore:
+		s.startLine(id == mStartLineBefore, fx)
 	case mMoveLineUp:
 		s.moveLine(true, fx)
 	case mMoveLineDown:
@@ -454,7 +474,7 @@ func (s *State) editMenu(id string, fx flatte.Effects[State]) {
 		s.stepProblem(1)
 	case mPrevProblem:
 		s.stepProblem(-1)
-	case mRefactorThis, mExtractFunction, mExtractVariable, mInline, mMoveRefactor:
+	case mRefactorThis, mExtractFunction, mExtractVariable, mInline, mMoveRefactor, mChangeSignature:
 		s.refactor(id, fx)
 	case mCallHierarchy:
 		s.showHierarchy(hierarchyCalls, fx)
@@ -508,6 +528,10 @@ func (s *State) menu(id string, fx flatte.Effects[State]) {
 		s.openFindWindow(false, fx)
 	case mFindFiles:
 		s.openFindWindow(true, fx)
+	case mNextResult:
+		s.stepResult(1, fx)
+	case mPrevResult:
+		s.stepResult(-1, fx)
 	case mReplaceInFiles:
 		s.openReplaceInFiles(fx)
 	case mGoToDefinition:
@@ -547,13 +571,15 @@ func (s *State) menu(id string, fx flatte.Effects[State]) {
 		}
 		s.editMenu(id, fx)
 	case mUndo, mRedo, mCut, mCopy, mPaste, mSelectAll, mLineComment, mBlockComment, mReplace, mFindNext, mFindPrev, mNextMatch, mSuggest, mQuickFix, mNextProblem, mPrevProblem, mFold, mUnfold, mFoldAll, mUnfoldAll,
-		mDuplicate, mDeleteLine, mJoinLines, mMoveLineUp, mMoveLineDown, mSelectAllOccurrences, mExtendSelection, mShrinkSelection, mMoveStatementUp, mMoveStatementDown,
+		mDuplicate, mDeleteLine, mJoinLines, mStartLine, mStartLineBefore, mMoveLineUp, mMoveLineDown, mSelectAllOccurrences, mExtendSelection, mShrinkSelection, mMoveStatementUp, mMoveStatementDown,
 		mGoToImplementation, mReformat, mOptimizeImports, mParameterInfo, mQuickDoc, mRename,
 		mBookmarkToggle, mBookmarkMnemonic, mSurround,
-		mRefactorThis, mExtractFunction, mExtractVariable, mInline, mMoveRefactor, mCallHierarchy, mTypeHierarchy:
+		mRefactorThis, mExtractFunction, mExtractVariable, mInline, mMoveRefactor, mChangeSignature, mCallHierarchy, mTypeHierarchy:
 		s.editMenu(id, fx)
 	case mGoToSymbol:
 		s.openGoToSymbol(fx)
+	case mFileSymbols:
+		s.openFileSymbols(fx)
 	case mGoToLine:
 		s.openQuickMode(quickLine)
 	case mRecentFiles:
@@ -665,10 +691,10 @@ func (s *State) menu(id string, fx flatte.Effects[State]) {
 			session = sel.ID // only the agent's, as Files shows
 		}
 		s.openChanges(s.project(), session, fx).agent = session
-	case mNextChange:
-		s.stepChange(1)
-	case mPrevChange:
-		s.stepChange(-1)
+	case mNextChange, mPrevChange:
+		if s.notice = s.whyNot(id); s.notice == "" {
+			s.stepChange(map[string]int{mNextChange: 1, mPrevChange: -1}[id])
+		}
 	case mNextUnreviewed:
 		s.nextUnreviewed(fx)
 	case mAcceptNext:

@@ -205,14 +205,13 @@ func textEdits(edits []protocol.TextEdit) []TextEdit {
 }
 
 // completionCapabilities is what Penne tells a server about completion:
-// plain-text insertion only (snippets are reduced to their text when a
-// server sends them anyway), documentation as plain text or Markdown, and
+// snippets (a function's call with its stops), documentation as plain text or Markdown, and
 // the list defaults it reads.
 func completionCapabilities() *protocol.CompletionClientCapabilities {
 	return &protocol.CompletionClientCapabilities{
 		DynamicRegistration: boolPointer(false),
 		CompletionItem: &protocol.ClientCompletionItemOptions{
-			SnippetSupport:       boolPointer(false),
+			SnippetSupport:       boolPointer(true),
 			DocumentationFormat:  []protocol.MarkupKind{protocol.MarkupKindPlainText, protocol.MarkupKindMarkdown},
 			InsertReplaceSupport: boolPointer(false),
 		},

@@ -149,7 +149,7 @@ penne --diff old.go new.go    # compare two files
 penne review                  # what the agent did here, else this branch's changes
 ```
 
-While a command waits, a bar over the tab says so; **Save and Finish** (`⌘↩`,
+While a command waits, a bar over the tab says so; **Save and Finish** (`⇧⌘S`,
 `⌥W` in a terminal) saves, closes it and lets the command go on. If Penne
 quits first, or the file is left with unsaved edits, the command fails.
 

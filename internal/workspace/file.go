@@ -81,6 +81,11 @@ type Version struct {
 // Known reports a version that was read (or found gone), not the zero one.
 func (v Version) Known() bool { return v.Gone || v.Sum != [sha256.Size]byte{} }
 
+// VersionOf is the version of a file with content, wherever it is.
+func VersionOf(content string) Version {
+	return Version{Size: int64(len(content)), Sum: sha256.Sum256([]byte(content))}
+}
+
 // Same reports the same content.
 func (v Version) Same(w Version) bool { return v.Gone == w.Gone && v.Sum == w.Sum }
 
