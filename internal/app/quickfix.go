@@ -453,6 +453,10 @@ func (s *State) applyCodeAction(svc *languageService, a lsp.CodeAction, origin *
 		command(s, true, "")
 		return
 	}
+	if isInlining(a.Kind) {
+		s.applyInline(svc, a, origin, version, fx, command)
+		return
+	}
 	s.applyActionEdit(a, *a.Edit, editBase{file: origin, version: version, label: a.Title}, fx, command)
 }
 
