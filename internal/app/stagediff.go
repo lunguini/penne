@@ -299,6 +299,20 @@ func pickBar(v paneView, id, text, tip string, buttons []pickButton, g bool) lay
 	return layout.Row{NodeBase: layout.NodeBase{ID: v.id(id), H: h, PadLeft: 1, PadRight: 1, Gap: 1}, Align: layout.AlignCenter, Children: kids}
 }
 
+// wordsBar is pickBar for a text that is to be read whole: where it has no room
+// beside the buttons, it has lines of its own above them.
+func wordsBar(v paneView, id, text string, buttons []pickButton, g bool) layout.Node {
+	beside := pickBar(v, id, text, "", buttons, g).(layout.Row)
+	measure, below := beside, beside
+	measure.Children = append([]layout.Node{layout.Label{Text: text}}, beside.Children[1:]...)
+	below.ID, below.Children = "", append([]layout.Node{layout.NewSpacer()}, beside.Children[1:]...)
+	words := layout.Label{NodeBase: layout.NodeBase{W: layout.Grow(1), PadLeft: 1, PadRight: 1}, Text: text, Style: subtle, Wrap: true}
+	if g {
+		words.PadTop = 1
+	}
+	return layout.Fit{Preferred: beside, Measure: measure, Fallback: layout.Col{NodeBase: layout.NodeBase{ID: v.id(id), W: layout.Grow(1)}, Children: []layout.Node{words, below}}}
+}
+
 // stageBarClick runs a staging bar button.
 func (s *State) stageBarClick(target string, fx flatte.Effects[State]) bool {
 	dv := s.shownDiff()

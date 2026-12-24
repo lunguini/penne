@@ -140,6 +140,9 @@ func Menus(s *State) []flatte.Menu {
 	peekChange.Disabled, revertChange.Disabled = !f.ready(), !f.ready()
 	nextUnreviewed, acceptNext := item(mNextUnreviewed), item(mAcceptNext)
 	nextUnreviewed.Disabled, acceptNext.Disabled = !s.canWalkReview(), !s.canWalkReview()
+	notProblem := item(mNotProblem)
+	_, _, about := s.needleHere()
+	notProblem.Disabled = !about
 	comment, nextComment, prevComment, sendComments := item(mComment), item(mNextComment), item(mPrevComment), item(mSendComments)
 	all, _ := s.commentCount(s.reviewSession())
 	comment.Disabled, nextComment.Disabled, prevComment.Disabled, sendComments.Disabled = !s.canWalkReview(), all == 0, all == 0, !s.hasToSend(s.reviewSession())
@@ -241,7 +244,7 @@ func Menus(s *State) []flatte.Menu {
 		},
 		menuRefactorPrefix: s.refactorItems(),
 		menuViewPrefix:     append([]flatte.MenuItem{files, agents, outline, problems, item(mRunLinters), termItem, item(mResetToolLayout), sep, item(mZoomIn), item(mZoomOut), item(mZoomReset), sep, language, softWrap, mdPreview, annotate, branches, sep, nextTab, prevTab, sep}, append(splits, sep, item(mShowWelcome))...),
-		menuReviewPrefix:   {item(mChangedFiles), reviewBranch, reviewPull, changes, sep, semanticDiff, sep, nextChange, prevChange, peekChange, revertChange, s.stageLinesItem(), sep, nextUnreviewed, acceptNext, sep, comment, nextComment, prevComment, sendComments},
+		menuReviewPrefix:   {item(mChangedFiles), reviewBranch, reviewPull, changes, sep, semanticDiff, sep, nextChange, prevChange, peekChange, revertChange, s.stageLinesItem(), sep, nextUnreviewed, acceptNext, notProblem, sep, comment, nextComment, prevComment, sendComments},
 		menuGitPrefix:      s.gitItems(),
 		menuAgentsPrefix:   append([]flatte.MenuItem{item(mNewAgent), item(mNewAgentWith), waiting, rename, item(mSendToAgent), sep}, agentItems...),
 		menuTermPrefix: append([]flatte.MenuItem{
@@ -369,6 +372,9 @@ func (s *State) canEditMenu(id string) bool {
 		tm := s.terms.current()
 		return tm != nil && (id == mCopy && !tm.sel.Empty() || id == mPaste && !tm.exited || id == mFind || id == mFindNext || id == mFindPrev)
 	}
+	if id == mUndo && s.focused() == PaneEditor && s.reviewSession() != "" {
+		return s.lastMarked(s.reviewSession()) >= 0
+	}
 	if s.focused() != PaneEditor || !s.currentFile().ready() {
 		return false
 	}
@@ -410,6 +416,10 @@ func (s *State) editMenu(id string, fx flatte.Effects[State]) {
 	if id == mCopy && s.focused() == PaneTerminal {
 		tm := s.terms.current()
 		fx.SetClipboard(tm.screen.SpanText(tm.sel))
+		return
+	}
+	if id == mUndo && s.reviewSession() != "" {
+		s.undoReviewed(fx)
 		return
 	}
 	switch id {
@@ -731,7 +741,9 @@ func (s *State) menu(id string, fx flatte.Effects[State]) {
 	case mAcceptNext:
 		s.acceptNext(fx)
 	case mComment:
-		s.commentHere()
+		s.commentHere(fx)
+	case mNotProblem:
+		s.dismissHere()
 	case mNextComment:
 		s.stepComment(1, fx)
 	case mPrevComment:

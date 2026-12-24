@@ -19,6 +19,7 @@ import (
 	"github.com/lunguini/penne/internal/lint"
 	"github.com/lunguini/penne/internal/lsp"
 	"github.com/lunguini/penne/internal/lspinstall"
+	"github.com/lunguini/penne/internal/needles"
 	"github.com/lunguini/penne/internal/semdiff"
 	"github.com/lunguini/penne/internal/term"
 	"github.com/lunguini/penne/internal/vcs"
@@ -58,6 +59,7 @@ type deps struct {
 	revealPath         func(context.Context, string) error
 	reportOSInfo       func() string
 	semCompare         func(context.Context, string, []string, []string, []diff.Op) semdiff.Result
+	findNeedles        func(context.Context, *needles.Memory, []needles.InputFile, needles.Budget) needles.Report // what a review has to look at
 	readStatuses       func(context.Context, string) (string, map[string]vcs.FileState, error)
 	statFile           func(string) workspace.FileStamp                       // the tree watch's look at a file
 	readHead           func(context.Context, string) (vcs.BranchState, error) // a folder's repository's checked-out branch
@@ -129,6 +131,7 @@ func defaultDeps() deps {
 		revealPath:         defaultRevealer(),
 		reportOSInfo:       operatingSystemInfo,
 		semCompare:         semdiff.Compare,
+		findNeedles:        analyzeNeedles,
 		readStatuses:       vcs.Statuses,
 		statFile:           workspace.StatFile,
 		readHead:           vcs.Head,

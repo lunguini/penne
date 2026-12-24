@@ -89,7 +89,7 @@ func (s *State) renamedFrom(path, rev string) string { return s.renames[rev][pat
 func (s *State) rereadDiff(dv *diffView, fx flatte.Effects[State]) {
 	s.loadDiff(dv.path, dv.rev, fx)
 	if fresh := s.diffs[diffKey(dv.path, dv.rev)]; fresh != nil {
-		fresh.pos, fresh.at, fresh.atKey, fresh.stepped, fresh.next = dv.pos, dv.at, dv.atKey, dv.stepped, dv.next
+		fresh.pos, fresh.at, fresh.atKey, fresh.stepped, fresh.next, fresh.needle = dv.pos, dv.at, dv.atKey, dv.stepped, dv.next, dv.needle
 	}
 }
 
@@ -120,6 +120,11 @@ func (s *State) carryName(id, from, to string) {
 	}
 	if l := s.agents.looks[acceptedKey(id, from)]; l != nil && s.agents.looks[acceptedKey(id, to)] == nil {
 		s.agents.looks[acceptedKey(id, to)] = &fileLook{had: maps.Clone(l.had), now: maps.Clone(l.now)}
+	}
+	for i := range s.agents.marked {
+		if m := &s.agents.marked[i]; m.key == acceptedKey(id, from) {
+			m.key = acceptedKey(id, to)
+		}
 	}
 	for i := range s.agents.comments {
 		if c := &s.agents.comments[i]; c.Session == id && c.Path == from {

@@ -553,7 +553,7 @@ func (s *State) measureBranchReview(points map[string]layout.PointRect) {
 	}
 	for _, it := range cl.items {
 		id := changeRowPrefix + strconv.Itoa(it.row)
-		if r, ok := points[id]; ok && it.row >= 0 && !it.fold {
+		if r, ok := points[id]; ok && it.isFile() {
 			br.row = r.H / s.line
 			break
 		}
@@ -619,7 +619,10 @@ func (w *pageWindow) skips(cl *changeList, k int) bool {
 	} else if it.group {
 		h += w.br.row
 	}
-	if !it.fold && it.comment == "" {
+	if it.note != "" {
+		h += w.br.row
+	}
+	if it.isFile() {
 		h += w.br.row * float64(min(len(cl.symbols[it.path]), overviewMax))
 	}
 	return w.passes(h)

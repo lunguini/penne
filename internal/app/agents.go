@@ -43,6 +43,7 @@ type agentState struct {
 	accepted map[string]map[string]bool
 	looks    map[string]*fileLook // what was seen of each file, by the same keys (reviewnew.go)
 	shownNew map[string]bool      // the new changes the walk went to, by those keys and theirs
+	marked   []reviewMark         // what Undo takes back in a review, the last at the end (reviewneedles.go)
 	comments []restore.Comment    // the user's on sessions' changes, in the order written (comments.go)
 	messages []restore.Message    // of comments, reworded and not sent (commentsend.go)
 	narrow   bool                 // Files and Changed Files show only its files
