@@ -309,12 +309,12 @@ func TestCommentsOnOddFiles(t *testing.T) {
 	d.Send(flatte.MenuEvent{ID: mComment})
 	typeText(d, "keep it")
 	d.Send(flatte.MenuEvent{ID: mComment})
-	show("old.txt")
+	show("new.txt")
 	states := map[string]string{}
 	for _, c := range s.agents.comments {
 		states[c.Body] = commentState(&c) + "/" + commentPlace(&c, c.Path)
 	}
-	want := map[string]string{"long": "/long.txt:5000", "renamed": "text gone/old.txt", "keep it": "/gone.txt, old lines 1–2"}
+	want := map[string]string{"long": "/long.txt:5000", "renamed": "/new.txt:3", "keep it": "/gone.txt, old lines 1–2"}
 	for body, w := range want {
 		if states[body] != w {
 			t.Errorf("%s: %q, want %q", body, states[body], w)
@@ -324,7 +324,7 @@ func TestCommentsOnOddFiles(t *testing.T) {
 	d.Send(flatte.MenuEvent{ID: mSendComments})
 	waitFor(t, d, "the message", func(s *State) bool { return s.send.open })
 	msg := s.send.text.Value()
-	for _, part := range []string{"@long.txt#L5000", "gone.txt, as it was before the change:\n```\na\nb\n```\nkeep it", "old.txt, about text that is not there now:\n```\nTHREE\n```\nrenamed"} {
+	for _, part := range []string{"@long.txt#L5000", "gone.txt, as it was before the change:\n```\na\nb\n```\nkeep it", "@new.txt#L3"} {
 		if !strings.Contains(msg, part) {
 			t.Errorf("no %q in %q", part, msg)
 		}

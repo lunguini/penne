@@ -229,6 +229,8 @@ func (s *State) loadWork(fx flatte.Effects[State]) {
 			}
 			c.work, c.stashes, c.loaded = r.work, r.stashes, true
 			c.buildRows()
+			s.setRenames(stagedRev, s.entryRenames(vcs.Staged), fx)
+			s.setRenames(indexRev, s.entryRenames(vcs.Unstaged), fx)
 			if r.merging != "" && strings.TrimSpace(c.msg.Value()) == "" {
 				c.msg.SetValue(r.merging) // a merge commits with the message git prepared
 			}
@@ -342,7 +344,7 @@ func (s *State) toggleStage(i int, fx flatte.Effects[State]) {
 	var paths []string
 	for _, e := range c.work.Entries {
 		if e.Area == r.area && (r.header || e.Path == r.entry.Path) {
-			paths = append(paths, e.Path)
+			paths = append(paths, e.Paths()...)
 		}
 	}
 	if len(paths) == 0 {
@@ -465,7 +467,7 @@ func commitAllPaths(entries []vcs.Entry) ([]string, int) {
 			continue
 		}
 		seen[entry.Path] = true
-		paths = append(paths, entry.Path)
+		paths = append(paths, entry.Paths()...)
 	}
 	return paths, untracked
 }

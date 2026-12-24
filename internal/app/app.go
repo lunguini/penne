@@ -155,6 +155,7 @@ type State struct {
 	changes           map[string]*changeList // open changes tabs by the folder they list
 	branches          branchesState
 	refPick           refPicker
+	renames           map[string]map[string]string     // by revision, what each renamed file was called (renames.go)
 	reviewed          map[string]*restore.BranchReview // the branches reviewed, by their reviews' ID
 	branchesSeen      map[string]vcs.BranchState       // by project, as last listed
 	branchWriteActive bool

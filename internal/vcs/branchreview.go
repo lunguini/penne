@@ -20,6 +20,8 @@ const maxRangeCommits = 500
 var (
 	// ErrNoTrunk: there is no main branch to compare a branch with.
 	ErrNoTrunk = errors.New("no main branch to compare with")
+	// ErrShallow: the clone's history ends before two branches meet.
+	ErrShallow = errors.New("this clone is shallow: its history ends before the two meet")
 	// ErrUnrelated: two branches have no commit in common.
 	ErrUnrelated = errors.New("no commit in common")
 )
@@ -35,9 +37,10 @@ type BranchRange struct {
 	Current bool   // it is checked out at Top
 	Dirty   int    // Current: how many files have uncommitted changes, untracked ones too
 	// Files differ between Fork and Tip, or (work) the working tree.
-	Files   []Change
-	Commits []RangeCommit // newest first, the first maxRangeCommits
-	Total   int           // how many there are
+	Files    []Change
+	Unpaired bool          // ChangeSet.Unpaired
+	Commits  []RangeCommit // newest first, the first maxRangeCommits
+	Total    int           // how many there are
 }
 
 // RangeCommit is a commit of a branch: its whole message, and the files it
@@ -74,6 +77,9 @@ func CompareBranch(ctx context.Context, dir, ref, base string, work bool) (Branc
 		if ctx.Err() != nil {
 			return r, ctx.Err()
 		}
+		if shallow, _ := git(ctx, top, "rev-parse", "--is-shallow-repository"); shallow == "true" {
+			return r, ErrShallow
+		}
 		return r, ErrUnrelated
 	}
 	head, _ := git(ctx, top, "symbolic-ref", "--quiet", "HEAD")
@@ -89,8 +95,8 @@ func CompareBranch(ctx context.Context, dir, ref, base string, work bool) (Branc
 		if err != nil {
 			return r, err
 		}
-		r.Files = cs.Files
-	} else if r.Files, err = diffFiles(ctx, top, r.Fork, r.Tip); err != nil {
+		r.Files, r.Unpaired = cs.Files, cs.Unpaired
+	} else if r.Files, r.Unpaired, err = diffPaths(ctx, top, nil, nil, r.Fork, r.Tip); err != nil {
 		return r, err
 	}
 	r.Commits, r.Total, err = rangeCommits(ctx, top, r.Tip, r.BaseTip)

@@ -167,16 +167,27 @@ var Quiet = []string{"-c", "core.fsmonitor=false", "-c", "safe.bareRepository=ex
 
 // gitRaw runs git in dir; a failure carries git's own message.
 func gitRaw(ctx context.Context, dir string, args ...string) ([]byte, error) {
+	out, _, err := gitSaid(ctx, dir, nil, "", args...)
+	return out, err
+}
+
+// gitSaid is gitRaw in an environment (nil: this process's), with in on its
+// standard input, and what it said besides (its warnings).
+func gitSaid(ctx context.Context, dir string, env []string, in string, args ...string) (out []byte, said string, err error) {
 	cmd := exec.CommandContext(ctx, "git", slices.Concat(Quiet, args)...)
-	cmd.Dir = dir
+	cmd.Dir, cmd.Env = dir, env
+	if in != "" {
+		cmd.Stdin = strings.NewReader(in)
+	}
 	var stderr strings.Builder
 	cmd.Stderr = &stderr
-	out, err := cmd.Output()
-	if err != nil {
-		if msg := strings.TrimSpace(stderr.String()); msg != "" {
-			return nil, fmt.Errorf("git %s: %s", args[0], msg)
-		}
-		return nil, fmt.Errorf("git %s: %w", args[0], err)
+	out, err = cmd.Output()
+	said = strings.TrimSpace(stderr.String())
+	switch {
+	case err == nil:
+		return out, said, nil
+	case said != "":
+		return nil, said, fmt.Errorf("git %s: %s", args[0], said)
 	}
-	return out, nil
+	return nil, "", fmt.Errorf("git %s: %w", args[0], err)
 }

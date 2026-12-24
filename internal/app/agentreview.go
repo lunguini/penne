@@ -182,10 +182,13 @@ func (s *State) reviewBarAt(v paneView, dv *diffView, g bool) layout.Node {
 	if !dv.ofBranch() && s.changedOutside(dv) {
 		text, tip = accepts+" · Also changed outside the session's edits", "A formatter, a command or you changed the file too: Reject asks first"
 	}
-	if cl := s.reviewPageOf(dv.review); dv.ofBranch() && cl != nil && cl.reviewRev() != dv.rev && slices.ContainsFunc(cl.rows, func(r changeRow) bool { return r.path == dv.path }) {
+	if cl := s.reviewPageOf(dv.review); dv.ofBranch() && cl != nil && cl.reviewRev() != dv.rev && cl.rowOf(dv.path) >= 0 {
 		return pickBar(v, idReviewBar, "The branch has moved on: this is "+branchReviewName(dv.review)+" as it was", "", []pickButton{
 			{id: idReviewLatest, label: "Show Latest", tip: "This file in the branch as it is now"},
 		}, g)
+	}
+	if now := s.movedTo(dv); now != "" {
+		return pickBar(v, idReviewBar, "Now "+now, "", []pickButton{{id: idReviewLatest, label: "Show It", tip: "The review of the file under the name it has now"}}, g)
 	}
 	if dv.unsure != "" {
 		text, tip = accepts+" · Some changes may not be the session's", dv.unsureWhy()
@@ -220,6 +223,9 @@ func (s *State) reviewBarAt(v paneView, dv *diffView, g bool) layout.Node {
 		pickButton{id: idReviewAcceptAll, label: "Accept All", tip: "Mark every change to this file reviewed", disabled: len(hs) == 0 || accepted == len(hs)},
 		pickButton{id: idReviewRejectAll, label: "Reject All…", tip: rejectAllTip, disabled: len(hs) == 0 || dv.unsure != ""},
 	)
+	if s.renamedFrom(dv.path, dv.rev) != "" { // its text goes back by picking; its name by hand
+		buttons = slices.DeleteFunc(buttons, func(b pickButton) bool { return b.id == idReviewRejectAll })
+	}
 	return pickBar(v, idReviewBar, text, tip, dv.withoutReject(buttons), g)
 }
 
@@ -263,7 +269,7 @@ func (s *State) reviewBarClick(target string, fx flatte.Effects[State]) bool {
 		s.commentHere()
 	case idReviewLatest:
 		if cl := s.reviewPageOf(dv.review); cl != nil {
-			s.openChange(cl, slices.IndexFunc(cl.rows, func(r changeRow) bool { return r.path == dv.path }), fx)
+			s.openChange(cl, cl.rowOf(dv.path), fx)
 		}
 	}
 	return true
@@ -408,7 +414,7 @@ func (s *State) rejectChanges(dv *diffView, all bool, fx flatte.Effects[State]) 
 	if !all && dv.pickCount() == 0 {
 		return
 	}
-	if dv.ofBranch() {
+	if dv.ofBranch() || all && s.renamedFrom(dv.path, dv.rev) != "" {
 		return
 	}
 	if dv.unsure != "" { // never take out what may be the user's

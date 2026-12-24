@@ -313,7 +313,7 @@ func CommitChanges(ctx context.Context, dir, hash, parent string) (ChangeSet, er
 		base = emptyTree
 	}
 	cs := ChangeSet{Top: top, Base: base}
-	cs.Files, err = diffFiles(ctx, top, base, hash)
+	cs.Files, cs.Unpaired, err = diffPaths(ctx, top, nil, nil, base, hash)
 	return cs, err
 }
 

@@ -3,6 +3,8 @@ package app
 import (
 	"cmp"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"maps"
 	"path/filepath"
@@ -89,25 +91,30 @@ func (cl *changeList) shows(i int) bool {
 	case br.only == onlyNew:
 		return br.fresh[cl.rows[i].Path] > 0
 	}
-	return br.files[cl.rows[i].Path]
+	return br.changed(cl.rows[i].Change)
+}
+
+// changed reports c as one of the files of the commit chosen, by either name.
+func (br *branchReview) changed(c vcs.Change) bool {
+	return br.files[c.Path] || c.From != "" && br.files[c.From]
 }
 
 // sides read file c as it is in the two commits. What is not there though
 // git lists it (a submodule) is an error: it was not compared.
 func (br *branchReview) sides(c vcs.Change) (base func(context.Context) (diffSide, error), right func(context.Context) (vcs.Base, error)) {
 	top, fork, tip := br.got.Top, br.got.Fork, br.got.Tip
-	show := func(ctx context.Context, rev string, gone vcs.Status) (vcs.Base, error) {
-		at, err := vcs.ShowAt(ctx, top, c.Path, rev)
+	show := func(ctx context.Context, name, rev string, gone vcs.Status) (vcs.Base, error) {
+		at, err := vcs.ShowAt(ctx, top, name, rev)
 		if err == nil && at.New != (c.Status == gone) {
 			err = errors.New(c.Path + " is not as git lists it")
 		}
 		return at, err
 	}
 	return func(ctx context.Context) (diffSide, error) {
-			at, err := show(ctx, fork, vcs.Added)
+			at, err := show(ctx, cmp.Or(c.From, c.Path), fork, vcs.Added)
 			return diffSide{base: at}, err
 		}, func(ctx context.Context) (vcs.Base, error) {
-			return show(ctx, tip, vcs.Deleted)
+			return show(ctx, c.Path, tip, vcs.Deleted)
 		}
 }
 
@@ -228,8 +235,11 @@ func (s *State) loadBranchReview(cl *changeList, fx flatte.Effects[State]) {
 				br.standing = nil
 			}
 			br.got, br.inWork = l.got, work && l.got.Current
-			cl.set = vcs.ChangeSet{Top: l.got.Top, Base: l.got.Fork, Branch: shortRef(ref), Files: l.got.Files}
+			cl.set = vcs.ChangeSet{Top: l.got.Top, Base: l.got.Fork, Branch: shortRef(ref), Files: l.got.Files, Unpaired: l.got.Unpaired}
+			was := cl.rows
 			cl.rows, cl.stamps, cl.loaded = l.rows, l.stamps, true
+			s.setRenames(cl.reviewRev(), s.rowRenames(cl.reviewRev(), cl.rows), fx)
+			s.carryNames(cl, was)
 			if br.only != "" && br.only != onlyNew && br.commit(br.only) == nil {
 				br.only, br.files = "", nil // rebased away
 			}
@@ -299,6 +309,16 @@ func (s *State) followBranchReviews(fx flatte.Effects[State]) {
 // seenKey is how much of a change's mark BranchReview.Seen keeps.
 const seenKey = 8
 
+// seenKeys are the marks of row r's changes as Seen has them: a new name is
+// one too.
+func seenKeys(r changeRow, review *fileReview) []string {
+	if r.From == "" {
+		return review.keys
+	}
+	sum := sha256.Sum256([]byte("renamed " + r.From))
+	return append(slices.Clip(review.keys), hex.EncodeToString(sum[:seenKey]))
+}
+
 // branchRead counts what is new in a branch review whose files were just
 // read.
 func (s *State) branchRead(cl *changeList) {
@@ -317,11 +337,15 @@ func (s *State) branchRead(cl *changeList) {
 			continue
 		}
 		seen := map[string]bool{}
-		for k := range slices.Chunk([]byte(br.before.Seen[r.Path]), seenKey) {
+		was := br.before.Seen[r.Path]
+		if was == "" { // what was looked at under its old name was looked at
+			was = br.before.Seen[r.From]
+		}
+		for k := range slices.Chunk([]byte(was), seenKey) {
 			seen[string(k)] = true
 		}
 		n := 0
-		for _, key := range review.keys {
+		for _, key := range seenKeys(r, review) {
 			if !seen[key[:seenKey]] {
 				n++
 			}
@@ -355,7 +379,7 @@ func (s *State) noteLook() {
 	for _, r := range cl.rows {
 		var keys strings.Builder
 		if review := cl.reviews[r.path]; review != nil {
-			for _, key := range review.keys {
+			for _, key := range seenKeys(r, review) {
 				keys.WriteString(key[:seenKey])
 			}
 		}

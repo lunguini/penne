@@ -45,7 +45,7 @@ func (cl *changeList) reviewStops(dv *diffView) []reviewStop {
 	var out []reviewStop
 	add := func(row int) {
 		r := cl.reviewOf(row)
-		if r == nil && dv != nil && dv.computed && dv.path == cl.rows[row].path && (cl.branch == nil || !cl.loaded || dv.rev == cl.reviewRev()) {
+		if r == nil && dv != nil && dv.computed && cl.rows[row].path == dv.path && (cl.branch == nil || !cl.loaded || dv.rev == cl.reviewRev()) {
 			r = &fileReview{keys: dv.hunkKeys()}
 		}
 		if r == nil {
@@ -78,7 +78,7 @@ func (cl *changeList) reviewStops(dv *diffView) []reviewStop {
 func (s *State) reviewList(dv *diffView) (cl *changeList, whole bool) {
 	for _, cl := range s.changes {
 		if cl.reviewID() == dv.review && cl.loaded && (cl.branch != nil || cl.reviewRev() == dv.rev &&
-			slices.ContainsFunc(cl.rows, func(r changeRow) bool { return r.path == dv.path })) { // a branch may have moved on: the walk goes on in what it is now
+			slices.ContainsFunc(cl.rows, func(r changeRow) bool { return r.has(dv.path) })) { // a branch may have moved on: the walk goes on in what it is now
 			return cl, true
 		}
 	}
@@ -149,7 +149,7 @@ func (s *State) nextFrom(dv *diffView, index int, on bool, fx flatte.Effects[Sta
 	stops := cl.reviewStops(dv)
 	start := -1
 	for i, st := range stops {
-		if cl.rows[st.row].path == dv.path && (start < 0 || st.index <= index) {
+		if cl.rows[st.row].has(dv.path) && (start < 0 || st.index <= index) {
 			start = i
 		}
 	}

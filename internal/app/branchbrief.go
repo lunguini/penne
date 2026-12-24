@@ -377,8 +377,10 @@ func (s *State) briefCommit(v paneView, cl *changeList, c *vcs.RangeCommit) []la
 func (br *branchReview) undone(cl *changeList, c *vcs.RangeCommit) int {
 	n := len(c.Files)
 	for _, r := range cl.rows {
-		if br.files[r.Path] {
-			n--
+		for _, name := range []string{r.Path, r.From} {
+			if name != "" && br.files[name] {
+				n--
+			}
 		}
 	}
 	return n

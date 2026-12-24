@@ -475,6 +475,7 @@ func (s *State) readLogDetail(fx flatte.Effects[State]) {
 				return
 			}
 			s.gitLog.detail = logDetail{hash: c.Hash, err: err, message: d.message, files: d.files}
+			s.setRenames(commitRev(c.Hash), s.rowRenames(commitRev(c.Hash), d.files), fx)
 		})
 }
 

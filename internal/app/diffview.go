@@ -1,6 +1,7 @@
 package app
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"image/color"
@@ -270,6 +271,7 @@ func readDiffDisk(root, path, lang string) (diffDisk, error) {
 // side.
 func (s *State) baseReader(path, rev string) func(context.Context) (diffSide, error) {
 	root, store := s.root, s.localStore()
+	old := s.renamedFrom(path, rev)
 	_, rev, _ = branchRevOf(rev)
 	id, fallback, session := sessionOf(rev)
 	var firstTool time.Time
@@ -283,7 +285,10 @@ func (s *State) baseReader(path, rev string) func(context.Context) (diffSide, er
 		var err error
 		from, _, pair := revPair(rev)
 		left, _, twoFiles := filesOf(rev)
+		file := onDisk(root, cmp.Or(old, path)) // as rev calls it
 		switch {
+		case session && old != "":
+			return renamedBase(ctx, store, root, path, old, id, fallback, firstTool, toolChanged(root, path, files) || toolChanged(root, old, files))
 		case session && sess != nil && !toolChanged(root, path, files):
 			return moreBase(ctx, store, root, path, id, fallback, firstTool)
 		case session:
@@ -297,9 +302,9 @@ func (s *State) baseReader(path, rev string) func(context.Context) (diffSide, er
 		case strings.HasPrefix(rev, localRevPrefix):
 			base, err = localBase(store, path, rev)
 		case pair:
-			base, err = vcs.Show(ctx, onDisk(root, path), from)
+			base, err = vcs.Show(ctx, file, from)
 		default:
-			base, err = vcs.Show(ctx, onDisk(root, path), rev)
+			base, err = vcs.Show(ctx, file, rev)
 		}
 		return diffSide{base: base, later: penneWrote(store, nameIn(root, onDisk(root, path)))}, err
 	}

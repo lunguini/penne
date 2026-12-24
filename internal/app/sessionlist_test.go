@@ -445,7 +445,7 @@ func morePaths(cl *changeList) []string {
 func TestSessionListOfOtherFiles(t *testing.T) {
 	t.Parallel()
 	root := gitWorkspace(t, map[string]string{
-		"a.txt": listBase, "b.txt": listBase, "c.txt": listBase, "d.txt": listBase, "gone.txt": "x\n", "back.txt": "x\n", ".gitignore": "out/\n",
+		"a.txt": listBase, "b.txt": listBase, "c.txt": listBase, "d.txt": listBase, "gone.txt": "gone\n", "back.txt": "x\n", ".gitignore": "out/\n",
 	}, map[string]string{"c.txt": listEdit, "d.txt": listEdit, "back.txt": "mine\n", "notes.txt": "my note\n"})
 	a := follow(t, root)
 	b := &liveAgent{t: t, d: a.d, fx: a.fx, root: a.root, id: "b"}
