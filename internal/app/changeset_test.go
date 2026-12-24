@@ -809,3 +809,100 @@ func TestAFileClosedDuringAChange(t *testing.T) {
 	}
 	shopHas(t, root, "Total", "Sum")
 }
+
+// Undo of a refactoring while a file of it is being saved: the others go
+// back on disk, that one in its editor, and it can be saved.
+func TestUndoARefactoringDuringASave(t *testing.T) {
+	t.Parallel()
+	d, root := openShop(t, false)
+	s := d.State()
+	openAll(t, d, "api/handler.go")
+	d.Send(key(flatte.KeyEnd))
+	typeText(d, " // mine")
+	openAll(t, d, "cart/cart.go")
+	renameTotal(t, d)
+	fx := s.shared().each()[0].fx
+	d.Send(cmdKey('z'))
+	waitFor(t, d, "the question", func(*State) bool { _, ok := d.Dialog(); return ok })
+	f := s.files["api/handler.go"]
+	s.saveFile(f, fx)
+	if !f.saving {
+		t.Fatal("not saving")
+	}
+	answerUndo(t, d, 0)
+	text := f.doc.Text().String()
+	if !strings.Contains(text, "Total") || f.saving || !f.doc.Dirty() {
+		t.Fatalf("handler.go: saving %v, dirty %v\n%s", f.saving, f.doc.Dirty(), text)
+	}
+	if !strings.Contains(s.notice, "handler.go") {
+		t.Errorf("notice %q does not say it is unsaved", s.notice)
+	}
+	shopHas(t, root, "Total", "Sum", "api/handler.go")
+	s.saveFile(f, fx)
+	d.Settle()
+	shopHas(t, root, "Total", "Sum")
+	if f.doc.Dirty() || f.disk != nil {
+		t.Fatalf("dirty %v, disk %v", f.doc.Dirty(), f.disk)
+	}
+}
+
+// An edit typed while the change is written takes it out of every file
+// again, and the edited file can be saved.
+func TestTypingDuringAChangeTakesItBack(t *testing.T) {
+	t.Parallel()
+	state := withState(t)
+	root := restoreRoot(t, map[string]string{"a.txt": "old\n", "b.txt": "old\n"})
+	d := launch(t, root, stateAt(state))
+	openAll(t, d, "a.txt", "b.txt")
+	s := d.State()
+	w := s.shared().each()[0]
+	a, b := s.files["a.txt"], s.files["b.txt"]
+	var failed error
+	s.runSteps("Rename", []changeStep{rewriteStep(w, a, "new"), rewriteStep(w, b, "new")}, w.fx, func(_ *State, err error) { failed = err })
+	s.replaceInFile(b, []editor.Replacement{{Text: "typed "}}, w.fx)
+	d.Settle()
+	if failed == nil || !strings.Contains(failed.Error(), "b.txt was edited meanwhile") {
+		t.Fatalf("told %v", failed)
+	}
+	if x, y := readFile(t, root, "a.txt"), readFile(t, root, "b.txt"); x != "old\n" || y != "old\n" || a.doc.Line(0) != "old" {
+		t.Fatalf("on disk %q, %q; a.txt shows %q", x, y, a.doc.Line(0))
+	}
+	s.saveFile(b, w.fx)
+	d.Settle()
+	if got := readFile(t, root, "b.txt"); got != "typed old\n" || b.doc.Dirty() || b.disk != nil {
+		t.Fatalf("b.txt %q, dirty %v", got, b.doc.Dirty())
+	}
+	if left, _ := filepath.Glob(filepath.Join(localhist.Dir(state, root), journalPattern)); len(left) != 0 {
+		t.Fatalf("the journal stayed: %v", left)
+	}
+}
+
+// A file renamed in Files as the change lands keeps its new place: it can
+// be saved there.
+func TestRenamingAFileDuringAChange(t *testing.T) {
+	t.Parallel()
+	root := restoreRoot(t, map[string]string{"a.txt": "old\n", "b.txt": "old\n"})
+	d := launch(t, root)
+	openAll(t, d, "a.txt")
+	s := d.State()
+	w, f := s.shared().each()[0], s.files["a.txt"]
+	other := s.diskPath("b.txt")
+	var failed error
+	s.runSteps("Rename", []changeStep{rewriteStep(w, f, "new"), {name: "b.txt", path: other, disk: &diskEdit{disk: other,
+		change: func(text buffer.Text) (buffer.Text, error) { return text.WithLines([]string{"new"}), nil }}}}, w.fx, func(_ *State, err error) { failed = err })
+	selectPath(t, d, "a.txt")
+	s.beginTreeRename("a.txt")
+	typeText(d, "c")
+	d.Send(key(flatte.KeyEnter))
+	d.Settle()
+	got, other2 := readFile(t, root, "c.txt"), readFile(t, root, "b.txt")
+	if got != other2 {
+		t.Fatalf("c.txt %q, b.txt %q (%v)", got, other2, failed)
+	}
+	s.replaceInFile(f, []editor.Replacement{{Text: "x"}}, w.fx)
+	s.saveFile(f, w.fx)
+	d.Settle()
+	if text := readFile(t, root, "c.txt"); !strings.Contains(text, "x") || f.doc.Dirty() || f.saveErr != nil {
+		t.Fatalf("c.txt %q, dirty %v, %v", text, f.doc.Dirty(), f.saveErr)
+	}
+}

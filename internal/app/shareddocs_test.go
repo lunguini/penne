@@ -255,3 +255,33 @@ func TestSharedSettingsReachEveryWindowAtOnce(t *testing.T) {
 		t.Fatalf("the first window has %+v", first.s.settings.cfg.Appearance)
 	}
 }
+
+// Replace in Files in one window changes a file another has unsaved edits
+// in through that window's document, and says it is not saved.
+func TestReplaceInFilesReachesAnotherWindowsEdits(t *testing.T) {
+	t.Parallel()
+	d, _, first, second, disk := sharedWindows(t)
+	focusWindow(d, first)
+	first.s.closeTab("sub/x.txt", first.fx)
+	focusWindow(d, second)
+	typeIn(d, "Z")
+	focusWindow(d, first)
+	sr := &first.s.search
+	sr.query.InsertText("two")
+	sr.repl.InsertText("three")
+	sr.replacing = true
+	first.s.searchNow(sr, first.fx)
+	d.Settle()
+	picks, n := sr.replacePicks(0, len(sr.rows))
+	if n != 1 {
+		t.Fatalf("%d hits", n)
+	}
+	first.s.replacePicked(sr, picks, first.fx)
+	d.Settle()
+	if got := second.s.currentFile().doc.Text().String(); got != "Zone\nthree" || readFile(t, "", disk) != "one\ntwo\n" {
+		t.Fatalf("the other window has %q, the disk %q", got, readFile(t, "", disk))
+	}
+	if !strings.HasSuffix(first.s.notice, "x.txt has unsaved edits and was not saved") {
+		t.Fatalf("notice %q", first.s.notice)
+	}
+}
