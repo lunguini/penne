@@ -368,7 +368,20 @@ func runRandomApp(tb testing.TB, seed int64, actions []appRandomAction, steps in
 				return fmt.Errorf("overlay %v remained open after Escape from %s", before, label)
 			}
 		}
-		return answerDialogs(label)
+		if err := answerDialogs(label); err != nil {
+			return err
+		}
+		if len(s.terms.list) <= maxAppRandomTerminals {
+			return nil
+		}
+		for len(s.terms.list) > maxAppRandomTerminals { // each holds a screen's memory
+			s.closeTerminal(0, true)
+		}
+		var p string
+		if lastFrame, p = appRandomFrameCall(d.Settle); p != "" {
+			return fmt.Errorf("panic closing a terminal after %s: %s", label, p)
+		}
+		return check(label + " terminal closed")
 	}
 
 	lastFrame, result.failure = appRandomFrameCall(d.Settle)
@@ -705,9 +718,6 @@ func nextAppRandomAction(r *rand.Rand, d *flatest.Driver[State], root string, se
 		bindings := make([]keyBinding, 0)
 		for _, c := range commands {
 			if c.id != mQuit {
-				if len(s.terms.list) >= maxAppRandomTerminals && (c.id == mNewTab || c.id == mTerminalFocus) {
-					continue
-				}
 				bindings = append(bindings, s.bindings(c.id)...)
 			}
 		}
@@ -730,7 +740,7 @@ func nextAppRandomAction(r *rand.Rand, d *flatest.Driver[State], root string, se
 	case n < 72:
 		choices := make([]string, 0, len(commands)-1)
 		for _, c := range commands {
-			if c.id != mQuit && !(len(s.terms.list) >= maxAppRandomTerminals && (c.id == mNewTab || c.id == mTerminalFocus)) {
+			if c.id != mQuit {
 				choices = append(choices, c.id)
 			}
 		}
@@ -867,9 +877,6 @@ func appRandomInvariants(s *State, frame flatte.Frame, width, height int, where 
 	}
 	if len(s.panes) == 0 || s.pane < 0 || s.pane >= len(s.panes) {
 		return fmt.Errorf("active pane %d of %d after %s", s.pane, len(s.panes), where)
-	}
-	if len(s.terms.list) > maxAppRandomTerminals {
-		return fmt.Errorf("test opened %d terminal emulators; limit is %d after %s", len(s.terms.list), maxAppRandomTerminals, where)
 	}
 	for paneIndex := range s.panes {
 		p := &s.panes[paneIndex]
