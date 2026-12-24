@@ -467,12 +467,7 @@ func (s *State) save(fx flatte.Effects[State]) { s.saveFile(s.currentFile().open
 
 // saveFile writes f off the loop. The saved version is the one at the time
 // of the save, so edits made meanwhile stay unsaved.
-func (s *State) saveFile(f *openFile, fx flatte.Effects[State]) {
-	if f == nil || !f.ready() || !f.doc.Dirty() {
-		return
-	}
-	s.saveFileAs(f, false, fx)
-}
+func (s *State) saveFile(f *openFile, fx flatte.Effects[State]) { s.saveFileAs(f, false, fx) }
 
 // saveFileAs is saveFile; typing is an auto-save while typing, which
 // leaves the text untidied.

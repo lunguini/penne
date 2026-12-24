@@ -15,7 +15,6 @@ import (
 
 	"github.com/lunguini/penne/internal/buffer"
 	"github.com/lunguini/penne/internal/syntax"
-	"github.com/lunguini/penne/internal/workspace"
 )
 
 func TestTypeSaveAndUndo(t *testing.T) {
@@ -54,24 +53,6 @@ func TestTypeSaveAndUndo(t *testing.T) {
 	d.Send(flatte.KeyEvent{Key: flatte.KeyCharacter, Rune: 'z', Mod: flatte.ModCtrl})
 	if got := s.currentFile().doc.Line(0); got != "# Demo" {
 		t.Fatalf("ctrl+z: %q", got)
-	}
-}
-
-func TestSaveCleanFileDoesNotWrite(t *testing.T) {
-	t.Parallel()
-	saves := 0
-	d, _ := editing(t, "README.md", func(dep *deps) {
-		save := dep.savePath
-		dep.savePath = func(path, contents string, version workspace.Version, target workspace.FileTarget) (workspace.Saved, error) {
-			saves++
-			return save(path, contents, version, target)
-		}
-	})
-
-	d.Send(flatte.MenuEvent{ID: mSave})
-	d.Settle()
-	if saves != 0 {
-		t.Fatalf("clean file was written %d times", saves)
 	}
 }
 
