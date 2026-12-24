@@ -6,7 +6,8 @@
 // or trivial, or never once of use: a print added (the program's own message),
 // a test or assertion gone, a name removed from one file and used in another
 // (an unchanged file may declare it), and an edited cleanup, lock, await,
-// guard, timeout or condition (the diff shows it).
+// guard, timeout or condition (the diff shows it), and a new handler that only
+// passes or logs (written on purpose, around a parse or a stat).
 //
 // A wrong or trivial finding costs more than a missed one, so every detector
 // must prove its case from both sides: what was there before the change is
@@ -39,8 +40,8 @@ const (
 	// out or behind a condition that is never true. A deleted test is no finding: on real
 	// history nearly every one went with the feature it tested.
 	TestsWeakened Kind = "tests-weakened"
-	// ErrorsDropped: an error a call returns is no longer received, raised
-	// or returned, or a new handler only passes or logs.
+	// ErrorsDropped: an error of a call that is still there was received or
+	// returned before, and is not any more.
 	ErrorsDropped Kind = "errors-dropped"
 	// CheckerSilenced: a lint or type checker was turned off for a line, or
 	// a strictness setting relaxed.
