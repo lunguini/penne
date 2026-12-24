@@ -662,7 +662,7 @@ func (s *State) showRecentLocations() {
 	s.closeOverlay()
 	targets := make([]navigationTarget, len(places))
 	for i, p := range places {
-		targets[i] = navigationTarget{path: p.path, line: max(p.line, 1) - 1, col: max(p.col, 1) - 1, text: s.placeLine(p), label: s.diffPlaceLabel(p)}
+		targets[i] = navigationTarget{path: p.path, line: max(p.line, 1) - 1, col: max(p.col, 1) - 1, text: s.placeLine(p), label: s.pagePlaceLabel(p)}
 	}
 	s.openNavigationPopup(navigationLocations, s.navigationAnchor(), targets, len(places), false)
 }
@@ -707,6 +707,9 @@ func (s *State) goToLocation(i int, fx flatte.Effects[State]) {
 func (s *State) caretPlace() place {
 	if dv := s.shownDiff(); dv != nil {
 		return s.diffPlace(dv)
+	}
+	if p, ok := s.listPlace(); ok {
+		return p
 	}
 	f := s.currentFile().openFile
 	if f == nil || !f.ready() {
@@ -984,6 +987,9 @@ func (s *State) goneAt(n int) bool {
 func (s *State) placeGone(p place) string {
 	if key, ok := diffOf(p.path); ok {
 		return s.diffPlaceGone(key, p)
+	}
+	if isPage(p.path) {
+		return "" // a list is read again
 	}
 	if _, open := s.files[p.path]; open {
 		return ""

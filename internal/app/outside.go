@@ -159,6 +159,10 @@ func (s *State) openPlace(p place, fx flatte.Effects[State]) {
 		s.openDiffPlace(p, fx)
 		return
 	}
+	if isPage(p.path) {
+		s.openListPlace(p, fx)
+		return
+	}
 	if !filepath.IsAbs(p.path) {
 		s.reveal(p.path)
 	}
