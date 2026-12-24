@@ -280,7 +280,7 @@ func TestBranchPushConfirmsRemoteAndSetsUpstream(t *testing.T) {
 	clickTarget(t, d, "branch.push") // the popover's push icon
 	d.Settle()
 	dialog, ok := d.Dialog()
-	if !ok || dialog.Alert == nil || !strings.Contains(dialog.Alert.Message, "origin/main") {
+	if !ok || dialog.Alert == nil || !strings.Contains(dialog.Alert.Title, "to origin/main?") {
 		t.Fatalf("upstream confirmation = %+v, %v", dialog, ok)
 	}
 	d.Answer(flatte.DialogResult{Button: 0})

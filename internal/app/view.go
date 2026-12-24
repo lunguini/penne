@@ -234,12 +234,17 @@ func (s *State) header(g bool) layout.Node {
 			layout.NewSpacer(), s.titleToolbar(g),
 		}},
 	)
-	if !g {
-		return whole
-	}
 	// The search field is in the middle, so the names have half of what it
 	// leaves; where that is too little for them it is a button at the end.
 	shown := layout.Row{NodeBase: layout.NodeBase{Gap: 1}, Children: left[:len(left)-1]}
+	if !g {
+		// A terminal's search field has a key instead: it gives its room to
+		// a branch that says it was not pushed.
+		if b, ok := currentBranchOf(s.branches.info); ok && b.Unpushed {
+			return layout.Fit{Preferred: whole, Measure: row(shown, shown, s.goToFileButton(g)), Fallback: row(names, s.toolbar(g))}
+		}
+		return whole
+	}
 	return layout.Fit{Preferred: whole, Measure: row(shown, shown, s.goToFileButton(g)),
 		Fallback: row(names, titleButton(idGoToFile, layout.IconSearch, "", s.tip("Search anything", mGoToFile), false))}
 }

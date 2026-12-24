@@ -54,6 +54,22 @@ func titleButton(id string, icon layout.IconName, label, tip string, pressed boo
 	}
 }
 
+// keepEnd has button's label keep its last n bytes when it is cut.
+func keepEnd(button layout.Node, label string, n int) layout.Node {
+	row, ok := button.(layout.Row)
+	if !ok {
+		return button
+	}
+	row.Children = slices.Clone(row.Children)
+	for i, child := range row.Children {
+		if l, ok := child.(layout.Label); ok && l.Text == label {
+			l.KeepEnd = n
+			row.Children[i] = l
+		}
+	}
+	return row
+}
+
 // titleLabel is a title button's label, if it has one.
 func titleLabel(label string) []layout.Node {
 	if label == "" {

@@ -128,3 +128,40 @@ func TestMergeNamesTheBranch(t *testing.T) {
 		}
 	}
 }
+
+// A branch no remote has had says so, with its commits that are on none.
+func TestBranchNeverPushed(t *testing.T) {
+	ctx := context.Background()
+	dir, run := branchRepo(t)
+	find := func(name string) Branch {
+		t.Helper()
+		state, err := ListBranches(ctx, dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return branchNamed(t, state.Local, name)
+	}
+	if find("main").Unpushed {
+		t.Fatal("with no remote there is nowhere to push")
+	}
+	remote := filepath.Join(t.TempDir(), "origin.git")
+	testgit.Run(t, "", "init", "--bare", "-q", remote)
+	run("remote", "add", "origin", remote)
+	run("push", "-q", "origin", "main") // pushed, with no upstream set
+	run("switch", "-q", "-c", "topic")
+	run("commit", "-q", "--allow-empty", "-m", "one")
+	run("commit", "-q", "--allow-empty", "-m", "two")
+	if find("main").Unpushed || !find("topic").Unpushed {
+		t.Fatalf("main %v topic %v", find("main").Unpushed, find("topic").Unpushed)
+	}
+	if counted := CountUnpushed(ctx, dir, []Branch{find("topic")}); len(counted) != 1 || counted[0].Ahead != 2 {
+		t.Fatalf("counted %+v", counted)
+	}
+	out, err := ToPush(ctx, dir, "topic", "origin", "topic")
+	if err != nil || !out.New || out.Total != 2 || strings.Join(out.Subjects, ",") != "two,one" {
+		t.Fatalf("ToPush = %+v, %v", out, err)
+	}
+	if out, err = ToPush(ctx, dir, "main", "origin", "main"); err != nil || out.New || out.Total != 0 {
+		t.Fatalf("ToPush of a pushed main = %+v, %v", out, err)
+	}
+}

@@ -38,6 +38,10 @@ type Branch struct {
 	// upstream it is set to no longer exists.
 	Tracked       string
 	Counted, Gone bool
+	// Unpushed is a local branch no remote has had: it has no upstream and
+	// no remote a branch of its name. Counted, Ahead is how many of its
+	// commits are on no remote at all.
+	Unpushed bool
 	// Worktree is the other working tree that has it checked out ("" none).
 	Worktree string
 }
@@ -586,6 +590,40 @@ func (e *RejectedError) Error() string {
 type Pushed struct {
 	New     bool // the remote had no such branch
 	Commits int  // the commits it did not have (0 and not New: up to date)
+}
+
+// Outgoing is what pushing branch to remote's target would send.
+type Outgoing struct {
+	New      bool     // the remote has no such branch
+	Total    int      // the commits it does not have
+	Subjects []string // the newest of them
+}
+
+// outgoingShown is how many commits Outgoing names.
+const outgoingShown = 8
+
+// ToPush is what a push of branch to remote's target would send, going by
+// what was last fetched.
+func ToPush(ctx context.Context, dir, branch, remote, target string) (Outgoing, error) {
+	var out Outgoing
+	top, err := branchTop(ctx, dir)
+	if err != nil {
+		return out, err
+	}
+	ref, there := "refs/heads/"+branch, "refs/remotes/"+remote+"/"+target
+	span := []string{there + ".." + ref}
+	if _, err := branchGit(ctx, top, "rev-parse", "--verify", "--quiet", there); err != nil {
+		out.New, span = true, []string{ref, "--not", "--remotes=" + remote}
+	}
+	out.Total = countCommits(ctx, top, span...)
+	log, err := branchGit(ctx, top, append([]string{"log", "--format=%s", "-n", strconv.Itoa(outgoingShown)}, span...)...)
+	if err != nil {
+		return out, err
+	}
+	for line := range strings.Lines(string(log)) {
+		out.Subjects = append(out.Subjects, strings.TrimSuffix(line, "\n"))
+	}
+	return out, nil
 }
 
 // Push pushes branch to remote, optionally setting its upstream. It never

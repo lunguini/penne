@@ -102,7 +102,7 @@ func (s *State) loadBranches(fx flatte.Effects[State]) {
 		s.branches = branchesState{workspace: root, info: s.branchesSeen[root]}
 	}
 	s.branches.loading = true
-	listBranches, prior := s.deps.listBranches, s.branches.info.Local
+	listBranches, prior := s.deps.listBranches, s.branches.info
 	flatte.Latest(fx, "branches.list",
 		func(ctx context.Context) (branchListing, error) {
 			state, err := listBranches(ctx, root)
@@ -147,53 +147,76 @@ func (s *State) loadBranches(fx flatte.Effects[State]) {
 
 // branchListing is a listing of the branches, and what else is worked out
 // from it off the loop: the Git Log's tree, and the branches whose place
-// against their upstream is still to be counted.
+// against their upstream, or the remotes, is still to be counted.
 type branchListing struct {
 	info      vcs.BranchState
 	tree      *refTree
-	uncounted []string
+	uncounted []vcs.Branch
 }
 
 // newBranchListing completes state. A branch that is where it was in prior,
-// as is its upstream, keeps the counts it had; the current one, which the
-// window names, is counted now, and the rest after the listing shows.
-func newBranchListing(ctx context.Context, state vcs.BranchState, prior []vcs.Branch) branchListing {
-	known := make(map[string]vcs.Branch, len(prior))
-	for _, b := range prior {
+// as is its upstream (for one never pushed, every remote's branch), keeps
+// the counts it had; the current one, which the window names, is counted
+// now, and the rest after the listing shows.
+func newBranchListing(ctx context.Context, state, prior vcs.BranchState) branchListing {
+	known := make(map[string]vcs.Branch, len(prior.Local))
+	for _, b := range prior.Local {
 		known[b.Name] = b
 	}
+	tip := func(a, b vcs.Branch) bool { return a.Name == b.Name && a.Commit == b.Commit }
+	sameRemotes := slices.EqualFunc(state.Remote, prior.Remote, tip) && slices.EqualFunc(state.Followed, prior.Followed, tip)
 	l := branchListing{info: state}
 	for i := range l.info.Local {
 		b := &l.info.Local[i]
-		if b.Counted || b.Tracked == "" {
+		if b.Counted || b.Tracked == "" && !b.Unpushed {
 			continue
 		}
-		if was := known[b.Name]; was.Counted && was.Commit == b.Commit && was.Tracked == b.Tracked {
+		was := known[b.Name]
+		if was.Counted && was.Commit == b.Commit && was.Tracked == b.Tracked && was.Unpushed == b.Unpushed && (!b.Unpushed || sameRemotes) {
 			b.Counted, b.Ahead, b.Behind = true, was.Ahead, was.Behind
 			continue
 		}
 		if b.Current {
-			if got, err := vcs.TrackBranches(ctx, state.Top, []string{b.Name}); err == nil && len(got) == 1 {
+			if got, err := countAgainst(ctx, state.Top, []vcs.Branch{*b}); err == nil && len(got) == 1 {
 				b.Counted, b.Ahead, b.Behind = true, got[0].Ahead, got[0].Behind
 				continue
 			}
 		}
-		l.uncounted = append(l.uncounted, b.Name)
+		if b.Unpushed && was.Unpushed && was.Counted && was.Commit == b.Commit { // what it showed, until counted again
+			b.Counted, b.Ahead = true, was.Ahead
+		}
+		l.uncounted = append(l.uncounted, *b)
 	}
 	l.tree = buildRefTree(l.info)
 	return l
 }
 
-// countBranches counts how far the branches names are ahead and behind,
-// after the listing that found them shows: thousands take a while.
-func (s *State) countBranches(names []string, fx flatte.Effects[State]) {
-	if len(names) == 0 {
+// countAgainst counts how far branches are ahead of and behind their
+// upstreams, or how many commits of one never pushed are on no remote.
+func countAgainst(ctx context.Context, top string, branches []vcs.Branch) ([]vcs.Branch, error) {
+	var names []string
+	var unpushed []vcs.Branch
+	for _, b := range branches {
+		if b.Unpushed {
+			unpushed = append(unpushed, b)
+		} else {
+			names = append(names, b.Name)
+		}
+	}
+	counted, err := vcs.TrackBranches(ctx, top, names)
+	return append(counted, vcs.CountUnpushed(ctx, top, unpushed)...), err
+}
+
+// countBranches counts branches after the listing that found them shows:
+// thousands take a while.
+func (s *State) countBranches(branches []vcs.Branch, fx flatte.Effects[State]) {
+	if len(branches) == 0 {
 		return
 	}
 	top := s.branches.info.Top
 	flatte.Latest(fx, "branches.count",
 		func(ctx context.Context) (map[string]vcs.Branch, error) {
-			counted, err := vcs.TrackBranches(ctx, top, names)
+			counted, err := countAgainst(ctx, top, branches)
 			by := make(map[string]vcs.Branch, len(counted))
 			for _, b := range counted {
 				by[b.Name] = b
@@ -300,10 +323,21 @@ func (s *State) branchButton(g bool) layout.Node {
 	if r := []rune(name); len(r) > branchLabel {
 		label = string(r[:branchLabel-1]) + "…"
 	}
+	keep := "" // what stays when the name is cut
+	if b, ok := currentBranchOf(s.branches.info); ok && b.Unpushed {
+		keep = " · " + notPushed(b)
+		label += keep
+	}
 	if s.branches.info.Operation != "" {
 		label += " · " + s.branches.info.Operation
 	}
 	tip := s.tip("Branch "+name+": switch, create, merge, pull, push", mBranches)
+	if !g && keep != "" {
+		return layout.Row{
+			NodeBase: layout.NodeBase{ID: idBranchButton, H: layout.Fixed(1), PadLeft: 1, PadRight: 1, Tooltip: tip, Box: layout.Box{Round: true, Interactive: true}},
+			Children: []layout.Node{layout.Label{Text: label + " ▾", Style: subtle, Truncate: true, KeepEnd: len(keep + " ▾")}},
+		}
+	}
 	if !g {
 		return layout.Button{
 			NodeBase: layout.NodeBase{ID: idBranchButton, H: layout.Fixed(1), PadLeft: 1, PadRight: 1, Tooltip: tip, Box: layout.Box{Round: true, Interactive: true}},
@@ -315,8 +349,9 @@ func (s *State) branchButton(g bool) layout.Node {
 	// the hover wash (or its open popover's selection) shows it is one.
 	// The search field next to it is the filled one: fields fill, buttons
 	// stay quiet.
-	return titleButton(idBranchButton, layout.IconBranch, label, tip, s.branches.open,
+	button := titleButton(idBranchButton, layout.IconBranch, label, tip, s.branches.open,
 		kit.MenuChevron(s.branches.open, layout.ColorSecondary))
+	return keepEnd(button, label, len(keep))
 }
 
 func (s *State) branchChoices() []branchChoice {
@@ -575,6 +610,11 @@ func (s *State) branchRow(i int, choice branchChoice, selected bool) kit.ListRow
 func branchCounts(b vcs.Branch) layout.Node {
 	var text, tip string
 	switch {
+	case b.Unpushed:
+		text, tip = notPushed(b), "No remote has this branch"
+		if b.Counted && b.Ahead > 0 {
+			tip += ": " + commitCount(b.Ahead) + " to push"
+		}
 	case b.Gone:
 		text, tip = "gone", "Its upstream "+b.Upstream+" no longer exists"
 	case b.Tracked != "" && !b.Counted:
@@ -593,6 +633,24 @@ func branchCounts(b vcs.Branch) layout.Node {
 		return nil
 	}
 	return layout.Label{NodeBase: layout.NodeBase{Tooltip: tip}, Text: text, Style: layout.TextStyle{Role: layout.TextMeta}}
+}
+
+// notPushed is what stands for the counts of a branch no remote has had.
+func notPushed(b vcs.Branch) string {
+	if b.Counted && b.Ahead > 0 {
+		return strconv.Itoa(b.Ahead) + " not pushed"
+	}
+	return "not pushed"
+}
+
+// currentBranchOf is the checked-out branch of a listing (none when HEAD is
+// detached or the branch has no commit yet).
+func currentBranchOf(info vcs.BranchState) (vcs.Branch, bool) {
+	i := slices.IndexFunc(info.Local, func(b vcs.Branch) bool { return b.Current })
+	if i < 0 {
+		return vcs.Branch{}, false
+	}
+	return info.Local[i], true
 }
 
 // branchMenuItem is one action a branch offers, in its submenu and its

@@ -93,22 +93,24 @@ func (s *State) commitBranchMeta() string {
 	return info.Branch + aheadBehind(info)
 }
 
-// aheadBehind is " ↑a ↓b" for the current branch against its upstream
-// ("" when even or untracked).
+// aheadBehind is " ↑a ↓b" for the current branch against its upstream, or
+// that it was not pushed ("" when even, or there is nothing to push to).
 func aheadBehind(info vcs.BranchState) string {
-	for _, b := range info.Local {
-		if b.Current {
-			out := ""
-			if b.Ahead > 0 {
-				out += " ↑" + strconv.Itoa(b.Ahead)
-			}
-			if b.Behind > 0 {
-				out += " ↓" + strconv.Itoa(b.Behind)
-			}
-			return out
-		}
+	b, ok := currentBranchOf(info)
+	switch {
+	case !ok:
+		return ""
+	case b.Unpushed:
+		return " · " + notPushed(b)
 	}
-	return ""
+	out := ""
+	if b.Ahead > 0 {
+		out += " ↑" + strconv.Itoa(b.Ahead)
+	}
+	if b.Behind > 0 {
+		out += " ↓" + strconv.Itoa(b.Behind)
+	}
+	return out
 }
 
 // commitRowNode is a group's header (with its count and Stage All or

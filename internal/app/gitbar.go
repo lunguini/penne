@@ -56,10 +56,11 @@ func (s *State) statusBranch() layout.Node {
 	if info.Top == "" {
 		return nil
 	}
-	label := info.Branch + aheadBehind(info)
+	counts := aheadBehind(info)
+	label := info.Branch + counts
 	kids := []layout.Node{
 		layout.Icon{NodeBase: layout.NodeBase{W: layout.Points(14)}, Name: layout.IconBranch, Text: "⎇", Style: subtle},
-		layout.Label{Text: label, Style: subtle, Truncate: true},
+		layout.Label{Text: label, Style: subtle, Truncate: true, KeepEnd: len(counts)},
 	}
 	if s.branches.err != "" && !s.branches.open && s.branches.busy == nil {
 		kids = append(kids, kit.Action{ID: idStatusGitClose, Icon: layout.IconClose, Glyph: "×", Tooltip: "Dismiss: " + s.branches.err}.Layout())

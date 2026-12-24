@@ -239,20 +239,15 @@ func (s *State) pushBranch(branch string, fx flatte.Effects[State]) {
 	dir := s.branches.info.Top
 	busy := s.startBranchBusy("Preparing push…")
 	flatte.Go(fx, "branches.push-target",
-		func(ctx context.Context) (struct {
-			remote, branch string
-			setUpstream    bool
-		}, error) {
-			remote, target, set, err := vcs.PushTarget(ctx, dir, branch)
-			return struct {
-				remote, branch string
-				setUpstream    bool
-			}{remote, target, set}, err
+		func(ctx context.Context) (t pushTarget, err error) {
+			t.remote, t.branch, t.setUpstream, err = vcs.PushTarget(ctx, dir, branch)
+			if err != nil || !t.setUpstream {
+				return t, err
+			}
+			t.out, err = vcs.ToPush(ctx, dir, branch, t.remote, t.branch)
+			return t, err
 		},
-		func(s *State, target struct {
-			remote, branch string
-			setUpstream    bool
-		}, err error) {
+		func(s *State, t pushTarget, err error) {
 			if !s.finishBranchBusy(busy, dir) {
 				return
 			}
@@ -261,14 +256,38 @@ func (s *State) pushBranch(branch string, fx flatte.Effects[State]) {
 				return
 			}
 			push := func(s *State) {
-				s.gitPush(branch, target.remote, target.branch, target.setUpstream, fx)
+				s.gitPush(branch, t.remote, t.branch, t.setUpstream, fx)
 			}
-			if !target.setUpstream {
+			if !t.setUpstream {
 				push(s)
 				return
 			}
-			s.branchConfirm(fx, "branches.push-confirm", flatte.AlertDialog{Title: "Set branch upstream", Message: "Push " + branch + " to " + target.remote + "/" + target.branch + " and set its upstream?", Buttons: []string{"Push", "Cancel"}}, push)
+			s.branchConfirm(fx, "branches.push-confirm", firstPush(branch, t), push)
 		})
+}
+
+// pushTarget is where a push goes and, for a branch's first, what goes.
+type pushTarget struct {
+	remote, branch string
+	setUpstream    bool
+	out            vcs.Outgoing
+}
+
+// firstPush asks before a branch with no upstream is pushed, naming what
+// goes out.
+func firstPush(branch string, t pushTarget) flatte.AlertDialog {
+	what, to := branch, t.remote+"/"+t.branch
+	if t.out.Total > 0 {
+		what = commitCount(t.out.Total)
+	}
+	if t.out.New {
+		to += " (new)"
+	}
+	list := strings.Join(t.out.Subjects, "\n")
+	if more := t.out.Total - len(t.out.Subjects); more > 0 {
+		list += "\n… and " + strconv.Itoa(more) + " more"
+	}
+	return flatte.AlertDialog{Title: "Push " + what + " to " + to + "?", Message: list, Buttons: []string{"Push", "Cancel"}}
 }
 
 // gitPush pushes branch and says what went; one refused for what the remote

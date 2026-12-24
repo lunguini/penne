@@ -88,6 +88,10 @@ func readRefs(state *BranchState, out string, recent map[string]int) {
 				b.Gone = b.Tracked == ""
 				b.Counted = b.Tracked == b.Commit // nothing to walk
 			}
+			b.Unpushed = r.upstream == "" && len(state.Remotes) > 0 && !slices.ContainsFunc(state.Remotes, func(remote string) bool {
+				_, has := at["refs/remotes/"+remote+"/"+name]
+				return has
+			})
 			state.Local = append(state.Local, b)
 		} else if name, ok := strings.CutPrefix(r.name, "refs/remotes/"); ok && r.symref == "" {
 			remotes = append(remotes, Branch{Name: name, Commit: r.commit, When: r.when})
@@ -132,6 +136,21 @@ func TrackBranches(ctx context.Context, dir string, names []string) ([]Branch, e
 		counted = append(counted, b)
 	}
 	return counted, nil
+}
+
+// CountUnpushed counts, for each of branches never pushed, its commits that
+// are on no remote, as Ahead: a command each.
+func CountUnpushed(ctx context.Context, dir string, branches []Branch) []Branch {
+	counted := make([]Branch, 0, len(branches))
+	for _, b := range branches {
+		out, err := branchGit(ctx, dir, "rev-list", "--count", b.Commit, "--not", "--remotes")
+		if err != nil {
+			continue // not known
+		}
+		n, _ := strconv.Atoi(strings.TrimSpace(string(out)))
+		counted = append(counted, Branch{Name: b.Name, Commit: b.Commit, Ahead: n, Counted: true})
+	}
+	return counted
 }
 
 // trunkRefs is the repository's main branch, from the refs listed: the

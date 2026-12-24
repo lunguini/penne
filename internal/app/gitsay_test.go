@@ -169,3 +169,51 @@ func TestMergeConflictSaysSoAndClosesTheBranches(t *testing.T) {
 		t.Fatalf("a ref on screen:\n%s", text)
 	}
 }
+
+// A branch never pushed says so in the title, the status bar and the branch
+// list, at a narrow width too, and its first push names what goes out.
+func TestBranchNeverPushedSaysSo(t *testing.T) {
+	t.Parallel()
+	root, _ := remoteWorkspace(t)
+	gitIn(t, root, "switch", "-q", "-c", "feat/real-ip")
+	commitEmpty(t, root, "Name the header")
+	commitEmpty(t, root, "Name the forwarded header")
+	for _, width := range []int{140, 70} {
+		d := openWorkspace(t, root, width)
+		s := d.State()
+		waitFor(t, d, "the count", func(s *State) bool { return aheadBehind(s.branches.info) == " · 2 not pushed" })
+		lines := strings.Split(strings.TrimRight(frameText(d.Frame()), "\n"), "\n")
+		if !strings.Contains(lines[0], "2 not pushed") {
+			t.Fatalf("title at %d: %q", width, lines[0])
+		}
+		if last := lines[len(lines)-1]; width > 100 && !strings.Contains(frameText(d.Frame()), "feat/real-ip · 2 not pushed") {
+			t.Fatalf("status at %d: %q", width, last)
+		}
+		d.Send(flatte.MenuEvent{ID: mBranches})
+		d.Settle()
+		row := ""
+		for _, line := range strings.Split(frameText(d.Frame()), "\n")[2:] {
+			if strings.Contains(line, "feat/real-ip") && strings.Contains(line, "›") {
+				row = line
+			}
+		}
+		if !strings.Contains(row, "2 not pushed") || !s.branches.open {
+			t.Fatalf("row at %d: %q\n%s", width, row, frameText(d.Frame()))
+		}
+	}
+
+	d := openWorkspace(t, root, 140)
+	s := d.State()
+	gitDoes(t, d, mPush)
+	dialog, ok := d.Dialog()
+	if !ok || dialog.Alert == nil || dialog.Alert.Title != "Push 2 commits to origin/feat/real-ip (new)?" || dialog.Alert.Message != "Name the forwarded header\nName the header" {
+		t.Fatalf("dialog = %+v, %v (err %q)", dialog.Alert, ok, s.branches.err)
+	}
+	d.Answer(flatte.DialogResult{Button: 0})
+	d.Settle()
+	waitFor(t, d, "the push", func(s *State) bool { return s.notice == "Pushed 2 commits to origin/feat/real-ip" })
+	waitFor(t, d, "the branches", func(s *State) bool { return aheadBehind(s.branches.info) == "" })
+	if text := frameText(d.Frame()); strings.Contains(text, "not pushed") {
+		t.Fatalf("still said:\n%s", text)
+	}
+}
