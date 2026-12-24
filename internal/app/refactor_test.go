@@ -104,7 +104,7 @@ func TestRefactorMenuItemsApplyOrSayWhy(t *testing.T) {
 	if s.quickFix.open {
 		t.Fatal("a lone action left its list open")
 	}
-	if got := asked(); len(got) != 1 || !slices.Equal(got[0], []protocol.CodeActionKind{"refactor.extract.variable", "refactor.extract.constant"}) {
+	if got := asked(); len(got) != 1 || !slices.Equal(got[0], []protocol.CodeActionKind{"refactor.extract.variable", "refactor.extract.variable-all", "refactor.extract.constant", "refactor.extract.constant-all"}) {
 		t.Fatalf("Extract Variable asked for %v", got)
 	}
 	d.Send(cmdKey('z'))

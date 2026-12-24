@@ -66,6 +66,7 @@ type fixAction struct {
 	title    string
 	icon     layout.IconName
 	disabled string // why it cannot be applied now ("": it can)
+	code     bool   // the title is code
 	more     bool   // a source action, listed under moreActions after the fixes
 	server   *lsp.CodeAction
 	run      func(*State, flatte.Effects[State])
@@ -265,7 +266,7 @@ func fixTier(a lsp.CodeAction, problem bool) actionTier {
 		return tierFix
 	case problem && (a.Kind == string(protocol.CodeActionKindSourceOrganizeImports) || a.Kind == string(protocol.CodeActionKindSourceFixAll)):
 		return tierFix
-	case a.Kind == string(protocol.CodeActionKindRefactor) || strings.HasPrefix(a.Kind, string(protocol.CodeActionKindRefactor)+"."):
+	case kindUnder(a.Kind, protocol.CodeActionKindRefactor):
 		return tierRefactor
 	}
 	return tierMore
@@ -410,6 +411,7 @@ func (s *State) resolveAndApply(svc *languageService, a lsp.CodeAction, f *openF
 			s.notice = a.Title + ": " + err.Error()
 			return
 		}
+		resolved.Kind = cmp.Or(resolved.Kind, a.Kind)
 		s.applyCodeAction(svc, resolved, f, version, fx)
 	})
 }
@@ -433,17 +435,51 @@ func (s *State) applyCodeAction(svc *languageService, a lsp.CodeAction, origin *
 		// while the command runs, and that request needs the loop (a test
 		// driver's Settle would wait on Go work first).
 		cmd, service, ctx := *a.Command, svc.service, fx.Ctx()
+		run := &commandRun{action: a, origin: origin, version: version}
+		s.command = run
 		go func() {
-			if err := service.ExecuteCommand(ctx, cmd); err != nil {
-				fx.Send(flatte.Named("quickfix.command", func(s *State) { s.notice = a.Title + ": " + err.Error() }))
-			}
+			err := service.ExecuteCommand(ctx, cmd)
+			fx.Send(flatte.Named("quickfix.command", func(s *State) {
+				if s.command == run {
+					s.command = nil
+				}
+				if err != nil {
+					s.notice = a.Title + ": " + err.Error()
+				}
+			}))
 		}()
 	}
 	if a.Edit == nil {
 		command(s, true, "")
 		return
 	}
-	s.applyWorkspaceEdit(*a.Edit, editBase{file: origin, version: version, label: a.Title}, fx, command)
+	s.applyActionEdit(a, *a.Edit, editBase{file: origin, version: version, label: a.Title}, fx, command)
+}
+
+// commandRun is an action's command while the server runs it: the edits it
+// asks for meanwhile are the action's.
+type commandRun struct {
+	action  lsp.CodeAction
+	origin  *openFile
+	version uint64
+}
+
+// applyActionEdit applies the edit of action a, made for origin. An
+// extraction's new name is then the user's to type (extract.go).
+func (s *State) applyActionEdit(a lsp.CodeAction, edit lsp.WorkspaceEdit, base editBase, fx flatte.Effects[State], done func(*State, bool, string)) {
+	origin := base.file
+	if !isExtraction(a.Kind) || origin == nil || origin.doc.Version() != base.version {
+		s.applyWorkspaceEdit(edit, base, fx, done)
+		return
+	}
+	before := origin.doc.Text()
+	edit, x, ok := s.planExtraction(a, edit, origin)
+	s.applyWorkspaceEdit(edit, base, fx, func(s *State, applied bool, reason string) {
+		if applied && ok {
+			s.startNaming(x, before)
+		}
+		done(s, applied, reason)
+	})
 }
 
 // editBase is the text an edit was computed for: a file's document at a
@@ -606,7 +642,15 @@ func (s *State) uriPath(u string) string {
 // applyEditRequest answers a server asking for an edit (as a command
 // runs): applied against the text it last had.
 func (s *State) applyEditRequest(e lsp.Event, fx flatte.Effects[State]) {
-	s.applyWorkspaceEdit(e.Edit, editBase{label: "Language Server Edit"}, fx, func(s *State, applied bool, reason string) {
+	base := editBase{label: "Language Server Edit"}
+	var action lsp.CodeAction
+	if run := s.command; run != nil {
+		action, base.label = run.action, run.action.Title
+		if run.origin.doc.Version() == run.version {
+			base.file, base.version = run.origin, run.version
+		}
+	}
+	s.applyActionEdit(action, e.Edit, base, fx, func(s *State, applied bool, reason string) {
 		if !applied {
 			s.notice = "The language server's edit was not applied: " + reason
 		}
@@ -673,7 +717,7 @@ func (s *State) quickFixView(g bool) []layout.Node {
 	for i := q.top; i < end; i++ {
 		a := q.actions[i]
 		row := kit.ListRow{
-			ID: quickFixRowPrefix + strconv.Itoa(i), Icon: a.icon, Title: a.title, Meta: a.disabled,
+			ID: quickFixRowPrefix + strconv.Itoa(i), Icon: a.icon, Title: a.title, Code: a.code, Meta: a.disabled,
 			Selected: i == q.cursor, Active: true, Disabled: a.disabled != "",
 		}
 		if a.more {

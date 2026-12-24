@@ -398,6 +398,9 @@ func (s *State) typedForCompletion(k flatte.KeyEvent, fx flatte.Effects[State]) 
 	if k.Key != flatte.KeyCharacter || primary(k) || s.settings.cfg.Editor.Suggest == config.SuggestAsked {
 		return
 	}
+	if s.snippet != nil && s.snippet.naming {
+		return // a new name: Enter keeps it, and takes no suggestion
+	}
 	f := s.currentFile()
 	if !f.ready() {
 		return

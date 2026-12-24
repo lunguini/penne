@@ -213,6 +213,7 @@ type State struct {
 	completion     completion      // the suggestions popup (completion.go)
 	snippet        *snippetSession // the stops of a snippet being filled in (snippet.go)
 	quickFix       quickFix        // the quick fixes list (quickfix.go)
+	command        *commandRun     // the action whose command the server runs (quickfix.go)
 	projectSymbols projectSymbolIndex
 	outline        outlineState
 	language       languagePicker

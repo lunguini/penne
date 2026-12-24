@@ -2,7 +2,6 @@ package app
 
 import (
 	"slices"
-	"strings"
 
 	"go.lsp.dev/protocol"
 
@@ -40,7 +39,7 @@ func (a actionAsk) kinds(actions []lsp.CodeAction) []lsp.CodeAction {
 		return actions
 	}
 	return slices.DeleteFunc(actions, func(c lsp.CodeAction) bool {
-		return !slices.ContainsFunc(a.only, func(kind string) bool { return c.Kind == kind || strings.HasPrefix(c.Kind, kind+".") })
+		return !slices.ContainsFunc(a.only, func(kind string) bool { return kindUnder(c.Kind, protocol.CodeActionKind(kind)) })
 	})
 }
 
@@ -60,7 +59,9 @@ var refactorAsks = map[string]actionAsk{
 		caption: "Extract Function", apply: true, none: "Nothing to extract as a function here: select statements",
 	},
 	mExtractVariable: {
-		only:    []string{string(protocol.CodeActionKindRefactorExtract) + ".variable", string(protocol.CodeActionKindRefactorExtract) + ".constant"},
+		// "-all" is gopls's, offered beside the plain one when the expression is there more than once.
+		only: []string{string(protocol.CodeActionKindRefactorExtract) + ".variable", string(protocol.CodeActionKindRefactorExtract) + ".variable-all",
+			string(protocol.CodeActionKindRefactorExtract) + ".constant", string(protocol.CodeActionKindRefactorExtract) + ".constant-all"},
 		caption: "Extract Variable", apply: true, none: "Nothing to extract as a variable here: select an expression",
 	},
 	mInline:       {only: []string{string(protocol.CodeActionKindRefactorInline)}, caption: "Inline", apply: true, none: "Nothing to inline here"},
@@ -71,6 +72,10 @@ var refactorAsks = map[string]actionAsk{
 func (s *State) refactor(id string, fx flatte.Effects[State]) {
 	if !s.hasServer() {
 		s.notice = commandOf(id).label + " needs an active language server"
+		return
+	}
+	if id == mExtractVariable || id == mExtractFunction {
+		s.extract(id, fx)
 		return
 	}
 	s.askActions(refactorAsks[id], fx)
