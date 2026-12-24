@@ -120,6 +120,24 @@ func TestLinesAnchorsOnRareLines(t *testing.T) {
 
 // Lines that occur only as noise (blank lines, braces) everywhere still
 // diff: the fallback finds what they share.
+// A long run the sides share anchors by the rarest line in it, though it
+// begins with a blank line: rated by that, it lost to a stray line met once,
+// and all of it showed as removed and added.
+func TestLinesAnchorsOnARunThatBeginsWithACommonLine(t *testing.T) {
+	run := []string{"", "func one() {", "	return 1", "}", "", "func two() {", "	return 2", "}", ""}
+	a := slices.Concat([]string{"head", "x := 1", "stray", "y := 2"}, run, []string{"tail a"})
+	b := slices.Concat([]string{"other"}, run, []string{"more", "stray", "tail b"})
+	kept := 0
+	for _, op := range Lines(a, b) {
+		if op.Kind == Equal && op.A1-op.A0 > kept {
+			kept = op.A1 - op.A0
+		}
+	}
+	if kept < len(run) {
+		t.Errorf("the longest unchanged run is %d lines, want at least the %d shared: %v", kept, len(run), Lines(a, b))
+	}
+}
+
 func TestLinesOnlyCommonLines(t *testing.T) {
 	var a, b []string
 	for i := range 200 {

@@ -156,8 +156,10 @@ func (d *differ) diff(aLo, aHi, bLo, bHi, depth int) {
 	d.match(aHi, bHi, s)
 }
 
-// anchor finds the matching region through the line that is rarest in a's
-// region, longest on a tie. For large ties, prefer a balanced split.
+// anchor finds the matching region with the line that is rarest in a's
+// region, wherever in it that is, longest on a tie: rated by its first line, a
+// long one that begins with a blank line would lose to a stray match. For large
+// ties, prefer a balanced split.
 func (d *differ) anchor(aLo, aHi, bLo, bHi int) (ra, rb, rn int, ok bool) {
 	if d.positions == nil {
 		d.positions = make(map[int32][]int, aHi-aLo)
@@ -168,6 +170,11 @@ func (d *differ) anchor(aLo, aHi, bLo, bHi int) (ra, rb, rn int, ok bool) {
 			d.positions[d.a[i]] = append(d.positions[d.a[i]], i)
 		}
 	}
+	within := func(line int32) []int { // where a's region has it
+		occ := d.positions[line]
+		occ = occ[sort.SearchInts(occ, aLo):]
+		return occ[:sort.SearchInts(occ, aHi)]
+	}
 	best, balance := maxChain, 0
 	large := aHi-aLo+bHi-bLo >= 256
 	for bi := bLo; bi < bHi; {
@@ -175,11 +182,9 @@ func (d *differ) anchor(aLo, aHi, bLo, bHi int) (ra, rb, rn int, ok bool) {
 			return 0, 0, 0, false
 		}
 		next := bi + 1
-		occ := d.positions[d.b[bi]]
-		occ = occ[sort.SearchInts(occ, aLo):]
-		occ = occ[:sort.SearchInts(occ, aHi)]
-		if c := len(occ); c > 0 && c <= best {
+		if occ := within(d.b[bi]); len(occ) > 0 && len(occ) <= best {
 			for _, ai := range occ {
+				c := len(occ)
 				if !d.spend(&d.anchorWork) {
 					return 0, 0, 0, false
 				}
@@ -189,11 +194,17 @@ func (d *differ) anchor(aLo, aHi, bLo, bHi int) (ra, rb, rn int, ok bool) {
 						return 0, 0, 0, false
 					}
 					as, bs = as-1, bs-1
+					if c > 1 {
+						c = min(c, len(within(d.a[as])))
+					}
 				}
 				ae, be := ai+1, bi+1
 				for ae < aHi && be < bHi && d.a[ae] == d.b[be] {
 					if !d.spend(&d.anchorWork) {
 						return 0, 0, 0, false
+					}
+					if c > 1 {
+						c = min(c, len(within(d.a[ae])))
 					}
 					ae, be = ae+1, be+1
 				}
