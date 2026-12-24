@@ -203,7 +203,7 @@ func genericFold(kind string) bool {
 		"if_statement", "for_statement", "while_statement", "switch_statement", "try_statement",
 		"import_declaration", "import_from_statement", "const_declaration", "var_declaration",
 		"interface_body", "enum_body", "object_type", "switch_body",
-		"object", "array", "dictionary", "list",
+		"object", "array", "dictionary", "list", "arguments",
 		"element", "jsx_element", "jsx_self_closing_element", "jsx_fragment":
 		return true
 	}

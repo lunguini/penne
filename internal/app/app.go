@@ -253,6 +253,7 @@ type State struct {
 	merges         map[string]*mergeView   // merge views, by file
 	search         searchState             // the Find in Files pane
 	findWin        findWindow              // the Find window (findwindow.go)
+	foldMarkHover  foldMarkAt              // the "⋯" the pointer is on
 	foldHover      int                     // 1 + the pane whose gutter the pointer is over; 0: none
 	toolRails      railLayout              // the tool buttons the user moved (zero: their home groups)
 	railDrag       railDrag                // a side bar button held

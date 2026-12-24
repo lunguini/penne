@@ -501,6 +501,13 @@ func (s *State) appliedKept(f *openFile, kept keptText) {
 	}
 }
 
+// restoreInView puts v's selection and folds in view id of f. A fold that
+// reaches past the file's end is of another version of it.
+func restoreInView(f *openFile, id int, v restore.View) {
+	f.doc.SetSelsForView(id, selsOf(v), 0)
+	f.doc.SetFoldsForView(id, slices.DeleteFunc(foldsOf(v), func(r editor.Fold) bool { return r.End >= f.doc.Lines() }))
+}
+
 // restoreView puts a restored file's cursor and scroll back, once.
 func (s *State) restoreView(f *openFile) bool {
 	if !f.ready() {
@@ -509,14 +516,14 @@ func (s *State) restoreView(f *openFile) bool {
 	var restored bool
 	if v, ok := s.restore.views[f.path]; ok {
 		restored = true
-		f.doc.SetSelsForView(editor.UnshownView, selsOf(v), 0)
+		restoreInView(f, editor.UnshownView, v)
 		for i := range s.panes {
 			p := &s.panes[i]
 			if p.terminal() != nil || !slices.ContainsFunc(p.tabs, func(tab paneTab) bool { return tab.terminal == nil && tab.path == f.path }) || p.restored != nil {
 				continue
 			}
 			s.ensurePaneView(p, f)
-			f.doc.SetSelsForView(p.viewID, selsOf(v), 0)
+			restoreInView(f, p.viewID, v)
 			if p.shownPath() == f.path {
 				if tab := p.shownTabRef(); tab == nil || !tab.restoredPos || tab.pos == nil {
 					p.scroll = min(max(v.Scroll, 0), max(f.doc.Lines()-1, 0))
@@ -542,7 +549,7 @@ func (s *State) restoreView(f *openFile) bool {
 			continue
 		}
 		s.ensurePaneView(p, f)
-		f.doc.SetSelsForView(p.viewID, selsOf(*p.restored), 0)
+		restoreInView(f, p.viewID, *p.restored)
 		p.scroll = min(max(p.restored.Scroll, 0), max(f.doc.Lines()-1, 0))
 		p.restored = nil
 		restored = true

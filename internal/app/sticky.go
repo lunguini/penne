@@ -122,7 +122,7 @@ func (v paneView) stickyNode(p *theme.Palette, g bool) layout.Node {
 		}
 		spans = f.tokens.over(spans, line)
 		text := shiftCells(v.content(line, livemd.Display{}, 0, -1, 0, spans, lineSel{}, st, &lp), f.left)
-		row := s.gutterText(pal.gutter, cols, line, "", pal.gutter, 0, "", pal.gutter, "") + text
+		row := s.gutterText(pal.gutter, cols, line, "", pal.gutter, "", "", pal.gutter, "") + text
 		kids = append(kids, layout.Col{
 			NodeBase: layout.NodeBase{ID: v.id(stickyPrefix + strconv.Itoa(line)), W: layout.Grow(1), H: layout.Fixed(1), Box: layout.Box{Interactive: g}},
 			Children: []layout.Node{layout.Text{String: row}},

@@ -26,6 +26,7 @@ const (
 	keyShellMarks    = "terminal.shellIntegration"
 	keyTabWidth      = "editor.tabWidth"
 	keyLineNumbers   = "editor.lineNumbers"
+	keyFoldArrows    = "editor.foldArrows"
 	keyLineHighlight = "editor.lineHighlight"
 	keyCursor        = "editor.cursor"
 	keyCursorBlink   = "editor.cursorBlink"
@@ -70,6 +71,7 @@ var (
 	acceptOptions        = []appearanceOption{{"Tab or Enter", ""}, {"Tab", config.SuggestAcceptTab}}
 	inlayOptions         = []appearanceOption{{"All", ""}, {"Types", config.InlayTypes}, {"Parameter Names", config.InlayParameters}, {"Off", config.InlayOff}}
 	breadcrumbOptions    = []appearanceOption{{"Top", ""}, {"Bottom", config.BreadcrumbsBottom}, {"Off", config.BreadcrumbsOff}}
+	foldArrowOptions     = []appearanceOption{{"Always", ""}, {"On Hover", config.FoldArrowsHover}}
 	stickyOptions        = []appearanceOption{{"Up to 5 lines", ""}, {"Up to 3 lines", config.StickyThree}, {"Off", config.StickyOff}}
 	mdFontOptions        = []appearanceOption{{"UI Font", ""}, {"Code Font", config.MarkdownFontCode}}
 	renamePreviewOptions = []appearanceOption{{"Auto (multi-file)", ""}, {"Always", config.RenamePreviewAlways}, {"Never", config.RenamePreviewNever}}
@@ -176,6 +178,8 @@ func (s *State) optionChoice(key string) (*string, []appearanceOption) {
 		return &c.Editor.InlayHints, inlayOptions
 	case keyBreadcrumbs:
 		return &c.Editor.Breadcrumbs, breadcrumbOptions
+	case keyFoldArrows:
+		return &c.Editor.FoldArrows, foldArrowOptions
 	case keyStickyScroll:
 		return &c.Editor.StickyScroll, stickyOptions
 	case keyTermCursor:
@@ -226,6 +230,8 @@ func (s *State) moreSettings() (lead, rest []settingDef) {
 			control: func() layout.Node { return s.choiceOf(keyMarkdownFont) }, changed: e.MarkdownFont != "", reset: func() { e.MarkdownFont = ""; s.wrapChanged() }},
 		{key: keyLineNumbers, group: "editor", section: "Display", name: "Line numbers", about: "Each line's number in the gutter beside the code.",
 			control: func() layout.Node { return switchOf(keyLineNumbers, !e.HideLineNumbers) }, changed: e.HideLineNumbers, reset: func() { e.HideLineNumbers = false }},
+		{key: keyFoldArrows, group: "editor", section: "Display", name: "Fold arrows", also: "collapse expand code folding chevron", about: "The gutter's arrows beside code that folds. A folded part always shows its own.",
+			control: func() layout.Node { return s.choiceOf(keyFoldArrows) }, changed: e.FoldArrows != "", reset: func() { e.FoldArrows = "" }},
 		{key: keyLineHighlight, group: "editor", section: "Display", name: "Highlight current line", about: "Shade the line the cursor is on.",
 			control: func() layout.Node { return switchOf(keyLineHighlight, !e.NoLineHighlight) }, changed: e.NoLineHighlight, reset: func() { e.NoLineHighlight = false }},
 		{key: keyCursor, group: "editor", section: "Display", name: "Cursor style", about: "The text cursor's shape.",

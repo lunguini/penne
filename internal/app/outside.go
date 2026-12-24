@@ -212,13 +212,14 @@ func (s *State) jump(f *openFile) {
 		}
 	}
 	if view := s.viewForFile(f); view != nil {
+		view.Reveal(at.Line)
 		view.SetCursor(at, false)
 		if text := f.doc.Line(at.Line); p.end > p.col {
 			view.SetCursor(buffer.Pos{Line: at.Line, Col: min(p.end-1, len(text))}, true) // a found match, selected
 		}
 	}
 	if s.showsFile(f) {
-		s.activePane().scroll, s.activePane().frac, s.activePane().col = max(at.Line-max(s.editorRows, 1)/2, 0), 0, 0
+		s.activePane().scroll, s.activePane().frac, s.activePane().col = s.paneView(s.pane).advance(at.Line, -(max(s.editorRows, 1)/2)), 0, 0
 	}
 	if v := s.paneView(s.pane); s.showsFile(f) && v.tall() { // centred by real heights
 		v.centreTall(v.rowOf(at), max(s.editorRows, 1)/2)

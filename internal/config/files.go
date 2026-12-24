@@ -39,6 +39,7 @@ const (
 	BreadcrumbsOff    = "off"
 	StickyThree       = "3"
 	StickyOff         = "off"
+	FoldArrowsHover   = "hover"
 )
 
 // Tab widths.

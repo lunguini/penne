@@ -93,6 +93,7 @@ func TestFoldsOfElementsImportsAndRegions(t *testing.T) {
 		want         [][2]int
 	}{
 		{"tsx", "import a from 'a'\nimport b from 'b'\n\nconst A = () => (\n  <div\n    id=\"x\">\n    <Own\n      a={1} />\n  </div>\n)\n", [][2]int{{0, 1}, {4, 8}, {6, 7}}},
+		{"typescript", "const a = b(() =>\n  c,\n)\n", [][2]int{{0, 2}}},
 		{"javascript", "const a = <b>\n  x\n</b>\n", [][2]int{{0, 2}}},
 		{"xml", "<a>\n  <b>\n    x\n  </b>\n</a>\n", [][2]int{{0, 4}, {1, 3}}},
 		{"html", "<ul>\n  <li>\n    x\n  </li>\n</ul>\n", [][2]int{{0, 4}, {1, 3}}},

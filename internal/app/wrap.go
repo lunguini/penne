@@ -590,7 +590,7 @@ func (v paneView) wrappedLines(p *theme.Palette, withCarets bool) (string, []flo
 		}
 		text := v.content(r.line, dl, rows[r.sub].Start, end, rows[r.sub].Col, spans, sels[r.line], lst, &lp)
 		if _, folded := f.doc.FoldAt(r.line); folded && r.sub == len(rows)-1 {
-			text += lipgloss.NewStyle().Foreground(p.TextMuted).Render(" ⋯") // the fold's hidden lines
+			text += lipgloss.NewStyle().Foreground(p.TextMuted).Render(v.foldMark(r.line))
 		}
 		if r.sub == len(rows)-1 {
 			text += v.lineBlameHint(r.line, p)

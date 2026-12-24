@@ -38,7 +38,7 @@ func onSettings(t *testing.T, group string, options ...testOption) (*flatest.Dri
 
 // settingsW and settingsH are the driver's size on the page (onSettings):
 // read from the frame's text, a wide glyph would miscount it.
-const settingsW, settingsH = 140, 190
+const settingsW, settingsH = 140, 200
 
 // onScreen is where the frame's ID'd nodes are, at the driver's size.
 func onScreen(d *flatest.Driver[State]) map[string]layout.Rect {
@@ -102,6 +102,7 @@ func TestMoreSettingsChangeSaveAndReset(t *testing.T) {
 		{"editor", keyCursorBlink, setPrefix + keyCursorBlink, func(c config.Settings) bool { return c.Editor.SteadyCursor }},
 		{"editor", keyTrimSpace, setPrefix + keyTrimSpace, func(c config.Settings) bool { return c.Editor.TrimTrailingWhitespace }},
 		{"editor", keyFinalNewline, setPrefix + keyFinalNewline, func(c config.Settings) bool { return c.Editor.FinalNewline }},
+		{"editor", keyFoldArrows, kit.OptionID(setPrefix+keyFoldArrows, 1), func(c config.Settings) bool { return c.Editor.FoldArrows == config.FoldArrowsHover }},
 		{"editor", keyAutoClose, setPrefix + keyAutoClose, func(c config.Settings) bool { return c.Editor.NoAutoClose }},
 		{"editor", keySmartIndent, setPrefix + keySmartIndent, func(c config.Settings) bool { return c.Editor.NoSmartIndent }},
 		{"editor", keyIndentGuides, setPrefix + keyIndentGuides, func(c config.Settings) bool { return c.Editor.NoIndentGuides }},

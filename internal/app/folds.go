@@ -1,11 +1,16 @@
 package app
 
 import (
+	"fmt"
 	"slices"
 
+	"charm.land/lipgloss/v2"
+
 	"github.com/lunguini/flatte"
+	"github.com/lunguini/flatte/theme"
 
 	"github.com/lunguini/penne/internal/buffer"
+	"github.com/lunguini/penne/internal/config"
 	"github.com/lunguini/penne/internal/editor"
 )
 
@@ -140,10 +145,10 @@ func (v paneView) lineAtVisible(index int) int {
 	return f.doc.VisibleLineAt(index)
 }
 
-// chevron is the gutter's fold mark at line: a folded range's ▸, a
-// foldable range's ▾ while the pointer is over this pane's gutter, else
-// none.
-func (v paneView) chevron(line int) rune {
+// foldArrow is the arrow in the gutter for a line that folds, 0 for none:
+// a folded range's ▸, else ▾, always or while the pointer is over this
+// pane's gutter, as set.
+func (v paneView) foldArrow(line int) rune {
 	f := v.file
 	if f == nil || !f.ready() {
 		return 0
@@ -151,13 +156,47 @@ func (v paneView) chevron(line int) rune {
 	if _, folded := f.doc.FoldAt(line); folded {
 		return '▸'
 	}
-	if v.state.foldHover == v.index+1 {
-		if _, ok := v.regionAt(line); ok {
-			return '▾'
-		}
+	if v.state.settings.cfg.Editor.FoldArrows == config.FoldArrowsHover && v.state.foldHover != v.index+1 {
+		return 0
+	}
+	if _, ok := v.regionAt(line); ok {
+		return '▾'
 	}
 	return 0
 }
+
+// chevronText is line's fold arrow as the gutter draws it, "" for none. It
+// is as quiet as the line's number, st, and stands out while the pointer
+// is over the gutter and where something is folded.
+func (v paneView) chevronText(line int, st lipgloss.Style, p *theme.Palette) string {
+	arrow := v.foldArrow(line)
+	if arrow == 0 {
+		return ""
+	}
+	if arrow == '▸' || v.state.foldHover == v.index+1 {
+		st = codePaletteOf(p).gutterCur
+	}
+	return st.Render(string(arrow))
+}
+
+// foldMark is what follows a folded line: "⋯", and how many lines it hides
+// while the pointer is on it.
+func (v paneView) foldMark(line int) string {
+	const mark = " ⋯"
+	if v.state.foldMarkHover != (foldMarkAt{pane: v.index + 1, line: line}) {
+		return mark
+	}
+	fold, ok := v.file.doc.FoldAt(line)
+	if !ok {
+		return mark
+	}
+	n := fold.End - fold.Start
+	return fmt.Sprintf("%s %d %s", mark, n, pluralWord(n, "line", "lines"))
+}
+
+// foldMarkAt is the folded line whose "⋯" the pointer is on: 1 + its pane
+// (0: none) and the line.
+type foldMarkAt struct{ pane, line int }
 
 // toggleAt folds or unfolds the range at line, and reports whether there
 // was one.
@@ -232,7 +271,74 @@ func (s *State) foldAll() {
 	if !f.ready() {
 		return
 	}
-	f.doc.FoldAll(f.structure.folds)
+	s.setFolds(f.structure.folds)
+}
+
+// foldTree folds the range around the caret and every range in it.
+func (s *State) foldTree() {
+	f := s.currentFile()
+	if !f.ready() {
+		return
+	}
+	v, line := s.paneView(s.pane), f.doc.Cursor().Line
+	r, ok := f.doc.FoldAt(line)
+	if !ok {
+		if r, ok = v.innerRegion(line); !ok {
+			return
+		}
+	}
+	s.setFolds(append(f.doc.Folds(), rangesIn(f.structure.folds, r)...))
+}
+
+// unfoldTree unfolds the fold on the caret's line and every one in it.
+func (s *State) unfoldTree() {
+	f := s.currentFile()
+	if !f.ready() {
+		return
+	}
+	r, ok := f.doc.FoldAt(f.doc.Cursor().Line)
+	if !ok {
+		if r, ok = s.paneView(s.pane).regionAt(f.doc.Cursor().Line); !ok {
+			return
+		}
+	}
+	s.setFolds(slices.DeleteFunc(f.doc.Folds(), func(o editor.Fold) bool { return r.Start <= o.Start && o.End <= r.End }))
+}
+
+// foldToLevel leaves n levels of the file's ranges open and folds the
+// rest: at 1 its outermost ones are folded.
+func (s *State) foldToLevel(n int) {
+	f := s.currentFile()
+	if !f.ready() {
+		return
+	}
+	var folds, around []editor.Fold
+	for _, r := range f.structure.folds {
+		for len(around) > 0 && around[len(around)-1].End < r.End {
+			around = around[:len(around)-1]
+		}
+		around = append(around, r)
+		if len(around) >= n {
+			folds = append(folds, r)
+		}
+	}
+	s.setFolds(folds)
+}
+
+// rangesIn is the ranges of folds within r, itself included.
+func rangesIn(folds []editor.Fold, r editor.Fold) []editor.Fold {
+	var out []editor.Fold
+	for _, o := range folds {
+		if r.Start <= o.Start && o.End <= r.End {
+			out = append(out, o)
+		}
+	}
+	return out
+}
+
+// setFolds makes folds the current view's, the caret kept in sight.
+func (s *State) setFolds(folds []editor.Fold) {
+	s.currentFile().doc.SetFolds(folds)
 	s.paneView(s.pane).caretOutOfFolds()
 	s.clampScroll()
 }
@@ -271,13 +377,17 @@ func (s *State) clickFold(x, y, clicks int) bool {
 		}
 		return false
 	}
-	if _, folded := f.doc.FoldAt(line); folded {
-		ex, ey, ok := v.cellOf(buffer.Pos{Line: line, Col: len(f.doc.Line(line))})
-		if ok && ey == y && x >= ex && x <= ex+2 { // " ⋯"
-			return v.toggleAt(line)
-		}
+	return v.onFoldMark(line, x, y) && v.toggleAt(line)
+}
+
+// onFoldMark reports whether cell (x, y) of the code view is on what
+// follows line when it is folded.
+func (v paneView) onFoldMark(line, x, y int) bool {
+	if _, folded := v.file.doc.FoldAt(line); !folded {
+		return false
 	}
-	return false
+	ex, ey, ok := v.cellOf(buffer.Pos{Line: line, Col: len(v.file.doc.Line(line))})
+	return ok && ey == y && x >= ex && x < ex+lipgloss.Width(v.foldMark(line))
 }
 
 // lineRow is the code view's row that shows line's start, and whether it
@@ -292,9 +402,20 @@ func (v paneView) lineRow(line int) (int, bool) {
 }
 
 // hoverFoldGutter notes which pane's gutter the pointer is over, so that
-// pane shows its foldable ranges' chevrons.
+// pane's fold arrows stand out, and the "⋯" it is on in the current pane.
 func (s *State) hoverFoldGutter(m flatte.MouseEvent) {
 	s.foldHover = 0
+	was := s.foldMarkHover
+	s.foldMarkHover = foldMarkAt{}
+	if f := s.currentFile(); m.Target == idEditorBody && f.ready() && f.doc.HasFolds() {
+		x, y := s.codeCell(m, s.editorBody)
+		s.foldMarkHover = was // as drawn: the pointer may be on its count
+		at := foldMarkAt{pane: s.pane + 1, line: s.posAt(x, y).Line}
+		if v := s.paneView(s.pane); y < 0 || !v.onFoldMark(at.line, x, y) {
+			at = foldMarkAt{}
+		}
+		s.foldMarkHover = at
+	}
 	for i := range s.panes {
 		v := s.paneView(i)
 		if v.pane.terminal() != nil || !v.file.ready() || v.body.W <= 0 {
