@@ -1,6 +1,7 @@
 package app
 
 import (
+	"cmp"
 	"slices"
 	"strconv"
 	"strings"
@@ -147,9 +148,16 @@ func (s *State) commitRowNode(i int, r commitRow, active, g bool) layout.Node {
 	case r.entry.Status == vcs.Deleted:
 		color = layout.ColorDanger
 	}
+	title := name
+	if from := r.entry.From; from != "" { // moved, its name kept: the tooltip has the folders
+		if title = baseName(from) + " → " + name; baseName(from) == name {
+			title = name
+			dir = cmp.Or(parentPath(from), ".") + " → " + cmp.Or(dir, ".")
+		}
+	}
 	row := kit.ListRow{
-		ID: id, Title: name, Meta: dir, KeepEnd: kit.NameEnd(name), Selected: i == s.commit.list.Cursor(), Active: active,
-		Disclosure: kit.DisclosureLeaf, Tooltip: r.entry.Path, TitleColor: color,
+		ID: id, Title: title, Meta: dir, KeepEnd: kit.NameEnd(name), Selected: i == s.commit.list.Cursor(), Active: active,
+		Disclosure: kit.DisclosureLeaf, Tooltip: renamedPath(r.entry.From, r.entry.Path), TitleColor: color,
 		Trailing: []layout.Node{layout.Label{NodeBase: layout.NodeBase{W: layout.Fixed(2)}, Text: letter, Style: layout.TextStyle{Role: layout.TextMeta, Color: color}}, stage(name)},
 	}
 	if g {

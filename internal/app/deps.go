@@ -43,6 +43,7 @@ type deps struct {
 	listSessions       func(context.Context, string) (map[string]zmx.Session, error)
 	killSession        func(zmxPath, name string) (bool, error) // ends a session nobody else is attached to
 	listBranches       func(context.Context, string) (vcs.BranchState, error)
+	openPulls          func(ctx context.Context, dir string) ([]vcs.PullInfo, error)       // the same: when the user opens the list
 	pullRequest        func(ctx context.Context, dir, branch string) (vcs.PullInfo, error) // asks GitHub: only when the user presses for it
 	listenAgents       func() (receiver, error)
 	listenCommands     func() (commandServer, error) // where the penne command reaches this Penne (nil: nowhere, as in tests)
@@ -112,6 +113,7 @@ func defaultDeps() deps {
 		listSessions:       zmx.List,
 		killSession:        zmx.KillUnshared,
 		listBranches:       vcs.ListBranches,
+		openPulls:          vcs.OpenPulls,
 		pullRequest:        vcs.PullRequest,
 		listenAgents:       func() (receiver, error) { return agent.Listen() },
 		listenCommands:     listenCommands,

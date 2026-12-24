@@ -321,8 +321,8 @@ func (s *State) switchTo(t switchTarget, fx flatte.Effects[State]) {
 	s.revealWant = ""
 	s.files, s.loadFailed = map[string]*openFile{}, nil
 	s.diffs = map[string]*diffView{}
-	s.changes = map[string]*changeList{}
 	s.dropBranchReviews()
+	s.changes = map[string]*changeList{}
 	s.treeEdit, s.fileOp, s.emptyDirs = nil, nil, nil
 	s.panes, s.pane, s.lastEditorView, s.lastEditorPath = []paneState{{viewID: s.viewBase + 1, shown: -1}}, 0, s.viewBase+1, ""
 	s.splits = leafBox(0)

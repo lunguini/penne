@@ -341,11 +341,17 @@ func (s *State) stageWholeFile(dv *diffView, fx flatte.Effects[State]) {
 		s.commit.err = "The file is not in the workspace's repository."
 		return
 	}
+	paths := []string{rel}
+	if old := s.renamedFrom(dv.path, dv.rev); old != "" { // both of its names, or half of it stays behind
+		if was, ok := within(realPath(s.commit.work.Top), realPath(onDisk(s.root, old))); ok {
+			paths = append(paths, was)
+		}
+	}
 	if dv.rev == stagedRev {
-		s.commitRun("Unstaging…", func(ctx context.Context, top string) error { return vcs.Unstage(ctx, top, rel) }, nil, fx)
+		s.commitRun("Unstaging…", func(ctx context.Context, top string) error { return vcs.Unstage(ctx, top, paths...) }, nil, fx)
 		return
 	}
-	s.commitRun("Staging…", func(ctx context.Context, top string) error { return vcs.Stage(ctx, top, rel) }, nil, fx)
+	s.commitRun("Staging…", func(ctx context.Context, top string) error { return vcs.Stage(ctx, top, paths...) }, nil, fx)
 }
 
 // stagePicked makes the index hold the picked lines' changes: staged

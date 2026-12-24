@@ -159,7 +159,12 @@ func pathFollowers() []pathFollower {
 			p.elsewhere, p.folded = moveKeys(p.elsewhere, m.names), moveKeys(p.folded, m.names)
 			p.gen++
 		}},
-		{name: "diffs", window: func(s *State, m *windowMove) { s.remapDiffs(m.names, m.fx) }},
+		{name: "diffs", window: func(s *State, m *windowMove) {
+			for rev, now := range s.renames { // before the diffs are read again by them
+				s.renames[rev] = moveKeys(now, m.names)
+			}
+			s.remapDiffs(m.names, m.fx)
+		}},
 		{name: "histories", window: func(s *State, m *windowMove) {
 			s.histories = moveKeys(s.histories, func(key string) string { return movePageKey(key, m.names) })
 			for _, hl := range s.histories {
@@ -173,13 +178,14 @@ func pathFollowers() []pathFollower {
 			}
 		}},
 		{name: "accepted changes", window: func(s *State, m *windowMove) {
-			s.agents.accepted = moveKeys(s.agents.accepted, func(key string) string {
+			name := func(key string) string {
 				session, path, _ := strings.Cut(key, "\x00")
 				if restore.IsBranchReview(session) { // its files have the names its commits give them
 					return key
 				}
 				return acceptedKey(session, m.names(path))
-			})
+			}
+			s.agents.accepted, s.agents.looks = moveKeys(s.agents.accepted, name), moveKeys(s.agents.looks, name)
 		}},
 		{name: "comments", window: (*State).moveComments},
 		{name: "Files", window: (*State).moveTree},

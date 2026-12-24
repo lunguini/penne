@@ -1,6 +1,7 @@
 package app
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"image/color"
@@ -270,6 +271,7 @@ func readDiffDisk(root, path, lang string) (diffDisk, error) {
 // side.
 func (s *State) baseReader(path, rev string) func(context.Context) (diffSide, error) {
 	root, store := s.root, s.localStore()
+	old := s.renamedFrom(path, rev)
 	_, rev, _ = branchRevOf(rev)
 	id, fallback, session := sessionOf(rev)
 	var firstTool time.Time
@@ -283,7 +285,10 @@ func (s *State) baseReader(path, rev string) func(context.Context) (diffSide, er
 		var err error
 		from, _, pair := revPair(rev)
 		left, _, twoFiles := filesOf(rev)
+		file := onDisk(root, cmp.Or(old, path)) // as rev calls it
 		switch {
+		case session && old != "":
+			return renamedBase(ctx, store, root, path, old, id, fallback, firstTool, toolChanged(root, path, files) || toolChanged(root, old, files))
 		case session && sess != nil && !toolChanged(root, path, files):
 			return moreBase(ctx, store, root, path, id, fallback, firstTool)
 		case session:
@@ -297,9 +302,9 @@ func (s *State) baseReader(path, rev string) func(context.Context) (diffSide, er
 		case strings.HasPrefix(rev, localRevPrefix):
 			base, err = localBase(store, path, rev)
 		case pair:
-			base, err = vcs.Show(ctx, onDisk(root, path), from)
+			base, err = vcs.Show(ctx, file, from)
 		default:
-			base, err = vcs.Show(ctx, onDisk(root, path), rev)
+			base, err = vcs.Show(ctx, file, rev)
 		}
 		return diffSide{base: base, later: penneWrote(store, nameIn(root, onDisk(root, path)))}, err
 	}
@@ -703,6 +708,7 @@ func (s *State) compareLines(dv *diffView, from *openFile, ver uint64, lang stri
 		dv.pairs, dv.rpairs = result.pairs, result.rpairs
 		dv.configChanges, dv.configOK = result.configChanges, result.configOK
 		dv.opsVersion++
+		s.followLook(dv)
 		s.placeComments(dv)
 		if detached { // the disk may have what was saved, or not what was discarded
 			s.reloadDiffDisk(key, dv, lang, fx)
@@ -756,6 +762,9 @@ func (s *State) cancelDiffWork(key string, fx flatte.Effects[State]) {
 func (s *State) dropDiff(tab string, fx flatte.Effects[State]) {
 	if key, ok := s.closedPage(diffPrefix, tab); ok {
 		s.cancelDiffWork(key, fx)
+		if dv := s.diffs[key]; dv != nil {
+			s.endLook(dv)
+		}
 		delete(s.diffs, key)
 		delete(s.jumps, tab)
 	}
@@ -1051,7 +1060,7 @@ func (s *State) diffBodyAt(v paneView, dv *diffView, p *theme.Palette) layout.No
 	}
 	end := min(top+n, len(rows))
 	gw := max(len(strconv.Itoa(max(len(dv.base.Lines), len(dv.work)))), 3)
-	d := diffRows{s: s, dv: dv, p: p, pal: codePaletteOf(p), dc: diffColorsOf(p), w: max(v.body.W, 20), gw: gw, accepted: s.acceptedLines(dv, rows[top:end]), current: dv.currentLines()}
+	d := diffRows{s: s, dv: dv, p: p, pal: codePaletteOf(p), dc: diffColorsOf(p), w: max(v.body.W, 20), gw: gw, accepted: dv.changeLines(rows[top:end], s.reviewAccepted(dv), false), fresh: dv.changeLines(rows[top:end], s.newChanges(dv), true), current: dv.currentLines()}
 	side := s.sideBySideAt(v.body.W)
 	out := make([]string, 0, end-top)
 	for i, r := range rows[top:end] {

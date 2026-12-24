@@ -200,6 +200,7 @@ func (s *State) applyState(w restore.Workspace, terms bool, fx flatte.Effects[St
 	s.agents.sessions.Restore(s.rootAbs(), w.Sessions)
 	s.restoreBranches(w.Branches, fx)
 	s.restoreReviews(w.Reviewed)
+	s.restoreLooks(w.Looked)
 	s.restoreComments(w)
 	s.restore.views = map[string]restore.View{}
 	for p, v := range w.Views {

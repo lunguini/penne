@@ -133,18 +133,19 @@ func (s *State) reviewAccepted(dv *diffView) map[string]bool {
 	return s.agents.accepted[acceptedKey(dv.review, dv.path)]
 }
 
-// acceptedLines are the lines of dv's accepted changes among rows (those on
-// screen), left and right side, for the gutter.
-func (s *State) acceptedLines(dv *diffView, rows []diff.Row) [2]map[int]bool {
+// changeLines are the lines, left and right side, of dv's changes with one of
+// marks among rows (those on screen), for the gutter: all of them, or (first)
+// each change's first.
+func (dv *diffView) changeLines(rows []diff.Row, marks map[string]bool, first bool) [2]map[int]bool {
 	var out [2]map[int]bool
-	acc := s.reviewAccepted(dv)
-	if len(acc) == 0 || !dv.computed || !dv.reviewing() {
+	if len(marks) == 0 || !dv.computed || !dv.reviewing() {
 		return out
 	}
 	out[0], out[1] = map[int]bool{}, map[int]bool{}
-	hs, keys := dv.hunks(), dv.hunkKeys()
+	hs, keys, last := dv.hunks(), dv.hunkKeys(), -1
 	for _, r := range rows {
-		if i := dv.hunkAt(hs, r); i >= 0 && r.Kind != diff.FormattingFold && acc[keys[i]] {
+		if i := dv.hunkAt(hs, r); i >= 0 && r.Kind != diff.FormattingFold && marks[keys[i]] && (!first || i != last) {
+			last = i
 			if r.Kind != diff.Added {
 				out[0][r.A] = true
 			}
@@ -175,6 +176,10 @@ func (s *State) reviewBarAt(v paneView, dv *diffView, g bool) layout.Node {
 	}
 	accepts := strconv.Itoa(accepted) + " of " + strconv.Itoa(len(hs)) + " accepted"
 	text, tip := "Click a change to pick it · "+accepts, ""
+	if n := len(s.newChanges(dv)); n > 0 {
+		accepts = newMark + " " + strconv.Itoa(n) + " new since you last looked · " + accepts
+		text = accepts
+	}
 	rejectTip, rejectAllTip := "Take the picked changes back out of the file", "Put the file back as it was before the session"
 	if dv.committed {
 		rejectTip += "; what is committed stays committed"
@@ -183,10 +188,13 @@ func (s *State) reviewBarAt(v paneView, dv *diffView, g bool) layout.Node {
 	if !dv.ofBranch() && s.changedOutside(dv) {
 		text, tip = accepts+" · Also changed outside the session's edits", "A formatter, a command or you changed the file too: Reject asks first"
 	}
-	if cl := s.reviewPageOf(dv.review); dv.ofBranch() && cl != nil && cl.reviewRev() != dv.rev && slices.ContainsFunc(cl.rows, func(r changeRow) bool { return r.path == dv.path }) {
+	if cl := s.reviewPageOf(dv.review); dv.ofBranch() && cl != nil && cl.reviewRev() != dv.rev && cl.rowOf(dv.path) >= 0 {
 		return pickBar(v, idReviewBar, "The branch has moved on: this is "+branchReviewName(dv.review)+" as it was", "", []pickButton{
 			{id: idReviewLatest, label: "Show Latest", tip: "This file in the branch as it is now"},
 		}, g)
+	}
+	if now := s.movedTo(dv); now != "" {
+		return pickBar(v, idReviewBar, "Now "+now, "", []pickButton{{id: idReviewLatest, label: "Show It", tip: "The review of the file under the name it has now"}}, g)
 	}
 	if dv.unsure != "" {
 		text, tip = accepts+" · Some changes may not be the session's", dv.unsureWhy()
@@ -221,6 +229,9 @@ func (s *State) reviewBarAt(v paneView, dv *diffView, g bool) layout.Node {
 		pickButton{id: idReviewAcceptAll, label: "Accept All", tip: "Mark every change to this file reviewed", disabled: len(hs) == 0 || accepted == len(hs)},
 		pickButton{id: idReviewRejectAll, label: "Reject All…", tip: rejectAllTip, disabled: len(hs) == 0 || dv.unsure != ""},
 	)
+	if s.renamedFrom(dv.path, dv.rev) != "" { // its text goes back by picking; its name by hand
+		buttons = slices.DeleteFunc(buttons, func(b pickButton) bool { return b.id == idReviewRejectAll })
+	}
 	return pickBar(v, idReviewBar, text, tip, dv.withoutReject(buttons), g)
 }
 
@@ -264,7 +275,7 @@ func (s *State) reviewBarClick(target string, fx flatte.Effects[State]) bool {
 		s.commentHere()
 	case idReviewLatest:
 		if cl := s.reviewPageOf(dv.review); cl != nil {
-			s.openChange(cl, slices.IndexFunc(cl.rows, func(r changeRow) bool { return r.path == dv.path }), fx)
+			s.openChange(cl, cl.rowOf(dv.path), fx)
 		}
 	}
 	return true
@@ -329,6 +340,11 @@ func (s *State) forgetReviewOf(session string) {
 		id, _, _ := strings.Cut(key, "\x00")
 		if id == session || s.agents.sessions[id] == nil && !restore.IsBranchReview(id) {
 			delete(s.agents.accepted, key)
+		}
+	}
+	for key := range s.agents.looks {
+		if id, _, _ := strings.Cut(key, "\x00"); id == session || s.agents.sessions[id] == nil {
+			delete(s.agents.looks, key)
 		}
 	}
 }
@@ -409,7 +425,7 @@ func (s *State) rejectChanges(dv *diffView, all bool, fx flatte.Effects[State]) 
 	if !all && dv.pickCount() == 0 {
 		return
 	}
-	if dv.ofBranch() {
+	if dv.ofBranch() || all && s.renamedFrom(dv.path, dv.rev) != "" {
 		return
 	}
 	if dv.unsure != "" { // never take out what may be the user's

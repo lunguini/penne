@@ -919,6 +919,8 @@ func TestDesignReviewSnapshots(t *testing.T) {
 		{"agent-review", agentReviewSnapshot},
 		{"review-page", reviewPageSnapshot},
 		{"branch-review", branchReviewSnapshot},
+		{"pull-review", pullReviewSnapshot},
+		{"pull-diff", pullDiffSnapshot},
 		{"review-whole", wholeReviewSnapshot},
 		{"review-committed", reviewCommittedSnapshot},
 		{"review-brief", reviewBriefSnapshot},
@@ -983,7 +985,7 @@ func TestDesignReviewSnapshots(t *testing.T) {
 		{"crumbs-sticky", crumbsSnapshot(false)}, // breadcrumbs, and the headers pinned over code scrolled into a method
 		{"crumbs-menu", crumbsSnapshot(true)},    // a breadcrumb's sibling list
 	}
-	surfaceThemes := map[string][]string{"surround-popover": {"dark"}, "rename-preview": {"light"}, "settings-extensions": {"dark"}, "main-imported-theme": {"light"}, "crumbs-sticky": {"dark"}, "crumbs-menu": {"light"}, "settings-theme-cyberpunk": {"dark"}}
+	surfaceThemes := map[string][]string{"pull-review": {"light"}, "pull-diff": {"dark"}, "surround-popover": {"dark"}, "rename-preview": {"light"}, "settings-extensions": {"dark"}, "main-imported-theme": {"light"}, "crumbs-sticky": {"dark"}, "crumbs-menu": {"light"}, "settings-theme-cyberpunk": {"dark"}}
 	if selected := os.Getenv("PENNE_DESIGN_SURFACES"); selected != "" {
 		names := strings.Split(selected, ",")
 		surfaces = slices.DeleteFunc(surfaces, func(surface struct {

@@ -3,6 +3,8 @@ package app
 import (
 	"cmp"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"maps"
 	"path/filepath"
@@ -56,15 +58,16 @@ type branchReview struct {
 	files map[string]bool
 
 	// before is what the branch had when the user last looked, before the
-	// commits listed came (nil: never), fresh how many changes each file has
-	// that it had not, and looked that the user was here since they did.
+	// commits listed came (nil: never), fresh the changes of each file
+	// (by its path from the top, the beginnings of their marks) that it had not, and looked that the user was here since they did.
 	before *restore.BranchReview
-	fresh  map[string]int
+	fresh  map[string]map[string]bool
 	looked bool
 
-	pull pullState
-	row  float64 // a row of the page and
-	head float64 // a group's divider, in lines (0: not laid out yet)
+	pull  pullState
+	asked *askedPull // the pull request it is a review of (pullreview.go; nil: a branch)
+	row   float64    // a row of the page and
+	head  float64    // a group's divider, in lines (0: not laid out yet)
 }
 
 // fixed reports a list of two commits: no file on disk or open buffer has
@@ -75,7 +78,7 @@ func (cl *changeList) fixed() bool { return cl.branch != nil && !cl.branch.inWor
 func (br *branchReview) news() int {
 	n := 0
 	for _, k := range br.fresh {
-		n += k
+		n += len(k)
 	}
 	return n
 }
@@ -87,27 +90,32 @@ func (cl *changeList) shows(i int) bool {
 	case br == nil || br.only == "":
 		return true
 	case br.only == onlyNew:
-		return br.fresh[cl.rows[i].Path] > 0
+		return len(br.fresh[cl.rows[i].Path]) > 0
 	}
-	return br.files[cl.rows[i].Path]
+	return br.changed(cl.rows[i].Change)
+}
+
+// changed reports c as one of the files of the commit chosen, by either name.
+func (br *branchReview) changed(c vcs.Change) bool {
+	return br.files[c.Path] || c.From != "" && br.files[c.From]
 }
 
 // sides read file c as it is in the two commits. What is not there though
 // git lists it (a submodule) is an error: it was not compared.
 func (br *branchReview) sides(c vcs.Change) (base func(context.Context) (diffSide, error), right func(context.Context) (vcs.Base, error)) {
 	top, fork, tip := br.got.Top, br.got.Fork, br.got.Tip
-	show := func(ctx context.Context, rev string, gone vcs.Status) (vcs.Base, error) {
-		at, err := vcs.ShowAt(ctx, top, c.Path, rev)
+	show := func(ctx context.Context, name, rev string, gone vcs.Status) (vcs.Base, error) {
+		at, err := vcs.ShowAt(ctx, top, name, rev)
 		if err == nil && at.New != (c.Status == gone) {
 			err = errors.New(c.Path + " is not as git lists it")
 		}
 		return at, err
 	}
 	return func(ctx context.Context) (diffSide, error) {
-			at, err := show(ctx, fork, vcs.Added)
+			at, err := show(ctx, cmp.Or(c.From, c.Path), fork, vcs.Added)
 			return diffSide{base: at}, err
 		}, func(ctx context.Context) (vcs.Base, error) {
-			return show(ctx, tip, vcs.Deleted)
+			return show(ctx, c.Path, tip, vcs.Deleted)
 		}
 }
 
@@ -121,6 +129,12 @@ func (s *State) branchReviewID(dir, ref string, remotes []string) string {
 			name = rest
 		}
 	}
+	return s.namedReviewID(dir, name)
+}
+
+// namedReviewID is the ID of the review of what is called name in the
+// repository at dir.
+func (s *State) namedReviewID(dir, name string) string {
 	if rel, ok := within(s.rootAbs(), dir); ok && rel != "" && rel != "." {
 		name = rel + ":" + name
 	}
@@ -129,6 +143,13 @@ func (s *State) branchReviewID(dir, ref string, remotes []string) string {
 
 // branchReviewName is the branch a review's ID is of.
 func branchReviewName(id string) string { return id[strings.LastIndexByte(id, ':')+1:] }
+
+// branchReviewDir is where the repository of a review's ID is, from the
+// project's folder ("": there).
+func branchReviewDir(id string) string {
+	dir, _ := strings.CutSuffix(strings.TrimPrefix(id, restore.BranchReviewID("")), branchReviewName(id))
+	return strings.TrimSuffix(dir, ":")
+}
 
 // reviewRef opens the review of the branch at ref, of the project's
 // repository.
@@ -144,15 +165,29 @@ func (s *State) reviewRef(ref string, fx flatte.Effects[State]) {
 	s.openTab(changesTab(s.startBranchReview(s.project(), ref, info.Remotes, fx).key()), true, fx)
 }
 
-// startBranchReview is the review of the branch at ref, being read.
-func (s *State) startBranchReview(dir, ref string, remotes []string, fx flatte.Effects[State]) *changeList {
+// reviewDir is the repository's folder dir as reviews are kept by it.
+func (s *State) reviewDir(dir string) string {
 	if abs, err := filepath.Abs(dir); err == nil {
 		dir = abs
 	}
 	if realPath(dir) == realPath(s.rootAbs()) {
-		dir = s.rootAbs()
+		return s.rootAbs()
 	}
-	id := s.branchReviewID(dir, ref, remotes)
+	return dir
+}
+
+// startBranchReview is the review of the branch at ref, being read.
+func (s *State) startBranchReview(dir, ref string, remotes []string, fx flatte.Effects[State]) *changeList {
+	dir = s.reviewDir(dir)
+	cl, _ := s.branchPage(dir, s.branchReviewID(dir, ref, remotes), ref)
+	s.loadChanges(cl, fx)
+	return cl
+}
+
+// branchPage is the page of review id, of ref in the repository at dir: the
+// one there is, or (opened) a new one that knows what was seen before. It is
+// the caller's to read.
+func (s *State) branchPage(dir, id, ref string) (cl *changeList, opened bool) {
 	rec := s.reviewed[id]
 	if rec == nil {
 		rec = &restore.BranchReview{ID: id, Last: s.deps.now()}
@@ -163,18 +198,16 @@ func (s *State) startBranchReview(dir, ref string, remotes []string, fx flatte.E
 		s.pruneBranchReviews()
 	}
 	rec.Ref = ref
-	cl := &changeList{dir: dir, branch: &branchReview{id: id, ref: ref, base: rec.Base, work: true}}
+	cl = &changeList{dir: dir, branch: &branchReview{id: id, ref: ref, base: rec.Base, work: true}}
 	if had := s.changes[cl.key()]; had != nil {
-		cl = had
-		cl.branch.ref = ref
-	} else {
-		if rec.Seen != nil {
-			cl.branch.before = new(*rec)
-		}
-		s.changes[cl.key()] = cl
+		had.branch.ref = ref
+		return had, false
 	}
-	s.loadChanges(cl, fx)
-	return cl
+	if rec.Seen != nil {
+		cl.branch.before = new(*rec)
+	}
+	s.changes[cl.key()] = cl
+	return cl, true
 }
 
 // reopenBranchReview is startBranchReview of one reviewed before.
@@ -182,6 +215,10 @@ func (s *State) reopenBranchReview(dir, id string, fx flatte.Effects[State]) {
 	rec := s.reviewed[id]
 	if rec == nil {
 		s.notice = "The review of " + branchReviewName(id) + " is not kept any more"
+		return
+	}
+	if p, ok := vcs.ParsePull(rec.Pull); ok {
+		s.openTab(changesTab(s.reviewPull(dir, p, fx).key()), true, fx)
 		return
 	}
 	s.openTab(changesTab(s.startBranchReview(dir, rec.Ref, s.branches.info.Remotes, fx).key()), true, fx)
@@ -192,6 +229,9 @@ func (s *State) reopenBranchReview(dir, id string, fx flatte.Effects[State]) {
 func (s *State) loadBranchReview(cl *changeList, fx flatte.Effects[State]) {
 	br := cl.branch
 	root, key, dir, ref, base, work := s.root, cl.key(), cl.dir, br.ref, br.base, br.work
+	if base == "" && br.asked != nil {
+		base = br.asked.base
+	}
 	cl.listing = true
 	type listing struct {
 		got    vcs.BranchRange
@@ -228,8 +268,11 @@ func (s *State) loadBranchReview(cl *changeList, fx flatte.Effects[State]) {
 				br.standing = nil
 			}
 			br.got, br.inWork = l.got, work && l.got.Current
-			cl.set = vcs.ChangeSet{Top: l.got.Top, Base: l.got.Fork, Branch: shortRef(ref), Files: l.got.Files}
+			cl.set = vcs.ChangeSet{Top: l.got.Top, Base: l.got.Fork, Branch: br.refName(ref), Files: l.got.Files, Unpaired: l.got.Unpaired}
+			was := cl.rows
 			cl.rows, cl.stamps, cl.loaded = l.rows, l.stamps, true
+			s.setRenames(cl.reviewRev(), s.rowRenames(cl.reviewRev(), cl.rows), fx)
+			s.carryNames(cl, was)
 			if br.only != "" && br.only != onlyNew && br.commit(br.only) == nil {
 				br.only, br.files = "", nil // rebased away
 			}
@@ -289,6 +332,9 @@ func (s *State) followBranchReviews(fx flatte.Effects[State]) {
 				at[refsRemote+b.Name] = b.Commit
 			}
 		}
+		if br.asked != nil { // it moves when it is fetched; what the user compares it with may too
+			at[br.ref], at[br.got.Base] = br.got.Tip, cmp.Or(at[br.got.Base], br.got.BaseTip)
+		}
 		head := !info.Detached && br.ref == refsLocal+info.Branch
 		if at[br.ref] != br.got.Tip || at[br.got.Base] != br.got.BaseTip || head != br.got.Current {
 			s.loadChanges(cl, fx)
@@ -298,6 +344,16 @@ func (s *State) followBranchReviews(fx flatte.Effects[State]) {
 
 // seenKey is how much of a change's mark BranchReview.Seen keeps.
 const seenKey = 8
+
+// seenKeys are the marks of row r's changes as Seen has them: a new name is
+// one too.
+func seenKeys(r changeRow, review *fileReview) []string {
+	if r.From == "" {
+		return review.keys
+	}
+	sum := sha256.Sum256([]byte("renamed " + r.From))
+	return append(slices.Clip(review.keys), hex.EncodeToString(sum[:seenKey]))
+}
 
 // branchRead counts what is new in a branch review whose files were just
 // read.
@@ -310,24 +366,24 @@ func (s *State) branchRead(cl *changeList) {
 	if br.before == nil {
 		return
 	}
-	br.fresh = map[string]int{}
+	br.fresh = map[string]map[string]bool{}
 	for _, r := range cl.rows {
 		review := cl.reviews[r.path]
 		if review == nil {
 			continue
 		}
 		seen := map[string]bool{}
-		for k := range slices.Chunk([]byte(br.before.Seen[r.Path]), seenKey) {
+		was := br.before.Seen[r.Path]
+		if was == "" { // what was looked at under its old name was looked at
+			was = br.before.Seen[r.From]
+		}
+		for k := range slices.Chunk([]byte(was), seenKey) {
 			seen[string(k)] = true
 		}
-		n := 0
-		for _, key := range review.keys {
-			if !seen[key[:seenKey]] {
-				n++
-			}
-		}
-		if n > 0 {
-			br.fresh[r.Path] = n
+		fresh := seenSet(seenKeys(r, review))
+		maps.DeleteFunc(fresh, func(key string, _ bool) bool { return seen[key] })
+		if len(fresh) > 0 {
+			br.fresh[r.Path] = fresh
 		}
 	}
 	if br.only == onlyNew && len(br.fresh) == 0 {
@@ -335,9 +391,12 @@ func (s *State) branchRead(cl *changeList) {
 	}
 }
 
-// noteLook keeps what the branch review on show has as looked at: the user
-// did something there, with all of it read.
+// noteLook keeps what the review on show has as looked at: the user did
+// something there, with all of a branch read, or a file of a session's.
 func (s *State) noteLook() {
+	if dv := s.shownDiff(); dv != nil {
+		s.lookAt(dv)
+	}
 	id := s.reviewSession()
 	if !restore.IsBranchReview(id) {
 		return
@@ -355,7 +414,7 @@ func (s *State) noteLook() {
 	for _, r := range cl.rows {
 		var keys strings.Builder
 		if review := cl.reviews[r.path]; review != nil {
-			for _, key := range review.keys {
+			for _, key := range seenKeys(r, review) {
 				keys.WriteString(key[:seenKey])
 			}
 		}
@@ -385,6 +444,9 @@ func (s *State) narrowReview(cl *changeList, what string) {
 // setReviewBase compares cl's branch with another ("": the main branch).
 func (s *State) setReviewBase(cl *changeList, base string, fx flatte.Effects[State]) {
 	br := cl.branch
+	if br.asked != nil && base == br.asked.base {
+		base = "" // its own
+	}
 	br.base = base
 	if rec := s.reviewed[br.id]; rec != nil {
 		rec.Base = base
@@ -421,10 +483,13 @@ func (s *State) restoreBranches(kept []restore.BranchReview, fx flatte.Effects[S
 				if cl.branch.base = rec.Base; rec.Seen != nil {
 					cl.branch.before = new(rec)
 				}
-				s.loadChanges(cl, fx)
+				if cl.branch.asked == nil || !cl.branch.asked.fetching { // else it is, once it is here
+					s.loadChanges(cl, fx)
+				}
 			}
 		}
 	}
+	s.dropOldPulls(fx)
 }
 
 // pruneBranchReviews forgets the marks of the branches not looked at for
@@ -455,6 +520,11 @@ func (s *State) dropBranchReviews() {
 		s.dropMarks(id)
 	}
 	s.reviewed = nil
+	for _, cl := range s.changes {
+		if cl.branch != nil && cl.branch.asked != nil { // its refs go when this workspace is opened again
+			s.shared().pulls.hold(pullHeldKey(cl.dir, cl.branch.asked.Number), -1)
+		}
+	}
 	s.agents.comments = slices.DeleteFunc(s.agents.comments, func(c restore.Comment) bool { return restore.IsBranchReview(c.Session) })
 	s.agents.messages = slices.DeleteFunc(s.agents.messages, func(m restore.Message) bool { return restore.IsBranchReview(m.Session) })
 }

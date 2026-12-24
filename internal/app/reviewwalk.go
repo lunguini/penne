@@ -13,10 +13,10 @@ import (
 )
 
 // Walking a review: Next Unreviewed Change goes through the changes not
-// accepted in the page's order, across files, those that need judgement
-// before the mechanical ones, those of files the session's tools did not
-// change last, and round once. The change it lands on is
-// picked, as a click picks it, so what Accept Change and Go to Next is about
+// accepted in the page's order, across files: first, once, those new since
+// the user last looked (reviewnew.go); then those that need judgement before
+// the mechanical ones, those of files the session's tools did not change
+// last, and round once. The change it lands on is picked, as a click picks it, so what Accept Change and Go to Next is about
 // is what the diff marks, never a guess.
 
 // reviewStop is a change of a review: a key "" is a file not read yet.
@@ -45,7 +45,7 @@ func (cl *changeList) reviewStops(dv *diffView) []reviewStop {
 	var out []reviewStop
 	add := func(row int) {
 		r := cl.reviewOf(row)
-		if r == nil && dv != nil && dv.computed && dv.path == cl.rows[row].path && (cl.branch == nil || !cl.loaded || dv.rev == cl.reviewRev()) {
+		if r == nil && dv != nil && dv.computed && cl.rows[row].path == dv.path && (cl.branch == nil || !cl.loaded || dv.rev == cl.reviewRev()) {
 			r = &fileReview{keys: dv.hunkKeys()}
 		}
 		if r == nil {
@@ -78,7 +78,7 @@ func (cl *changeList) reviewStops(dv *diffView) []reviewStop {
 func (s *State) reviewList(dv *diffView) (cl *changeList, whole bool) {
 	for _, cl := range s.changes {
 		if cl.reviewID() == dv.review && cl.loaded && (cl.branch != nil || cl.reviewRev() == dv.rev &&
-			slices.ContainsFunc(cl.rows, func(r changeRow) bool { return r.path == dv.path })) { // a branch may have moved on: the walk goes on in what it is now
+			slices.ContainsFunc(cl.rows, func(r changeRow) bool { return r.has(dv.path) })) { // a branch may have moved on: the walk goes on in what it is now
 			return cl, true
 		}
 	}
@@ -149,7 +149,7 @@ func (s *State) nextFrom(dv *diffView, index int, on bool, fx flatte.Effects[Sta
 	stops := cl.reviewStops(dv)
 	start := -1
 	for i, st := range stops {
-		if cl.rows[st.row].path == dv.path && (start < 0 || st.index <= index) {
+		if cl.rows[st.row].has(dv.path) && (start < 0 || st.index <= index) {
 			start = i
 		}
 	}
@@ -159,10 +159,14 @@ func (s *State) nextFrom(dv *diffView, index int, on bool, fx flatte.Effects[Sta
 	s.goToStop(cl, stops, max(start, 0), whole, fx)
 }
 
-// goToStop shows the first change not accepted from start on, round once:
-// one to judge, else a mechanical one, else one of a file the session's
-// tools did not change, which lists those files.
+// goToStop shows the first change not accepted from start on, round once: a
+// new one (nextNew), else one to judge, else a mechanical one, else one of a
+// file the session's tools did not change, which lists those files.
 func (s *State) goToStop(cl *changeList, stops []reviewStop, start int, whole bool, fx flatte.Effects[State]) {
+	if i := s.nextNew(cl, stops, start); i >= 0 {
+		s.showStop(cl, stops[i], whole, fx)
+		return
+	}
 	for _, pass := range []reviewStop{{}, {proven: true}, {more: true}} {
 		for i := range stops {
 			st := stops[(start+i)%len(stops)]
@@ -170,23 +174,53 @@ func (s *State) goToStop(cl *changeList, stops []reviewStop, start int, whole bo
 			if st.proven != pass.proven || st.more != pass.more || st.key != "" && s.agents.accepted[acceptedKey(cl.reviewID(), path)][st.key] {
 				continue
 			}
-			if dv := s.shownDiff(); dv != nil && dv.path == path && dv.computed && st.key != "" && (cl.branch == nil || !whole || dv.rev == cl.reviewRev()) {
-				s.showReviewHunk(dv, st.index)
-				return
-			}
-			if st.more && !cl.moreOpen {
-				s.toggleMore(cl, fx)
-				s.notice = "Next: files that changed since the session began, but not by its file tools"
-			}
-			s.openChangeTab(cl, st.row, false, fx) // a preview: a walk leaves no tab behind for every file
-			if dv := s.diffs[diffKey(path, cl.reviewRev())]; dv != nil {
-				dv.next = &st.key
-				s.landReview(dv, fx)
-			}
+			s.showStop(cl, st, whole, fx)
 			return
 		}
 	}
 	s.notice = s.walkedAll(cl, whole)
+}
+
+// nextNew is the first of stops from start on, round once, that is new since
+// the last look, to judge and not accepted (-1: none). It gives each once: a
+// new change passed over does not hold the walk from the others.
+func (s *State) nextNew(cl *changeList, stops []reviewStop, start int) int {
+	row, isNew := -1, (func(string) bool)(nil)
+	for i := range stops {
+		at := (start + i) % len(stops)
+		st := stops[at]
+		key := acceptedKey(cl.reviewID(), cl.rows[st.row].path)
+		if st.row != row {
+			row, isNew = st.row, s.newIn(cl, cl.reviewID(), cl.rows[st.row].path)
+		}
+		if isNew == nil || st.key == "" || st.proven || st.more || !isNew(st.key) || s.agents.accepted[key][st.key] || s.agents.shownNew[key+"\x00"+st.key] {
+			continue
+		}
+		if s.agents.shownNew == nil {
+			s.agents.shownNew = map[string]bool{}
+		}
+		s.agents.shownNew[key+"\x00"+st.key] = true
+		return at
+	}
+	return -1
+}
+
+// showStop goes to st, a change of cl (whole: a page's, not of one file).
+func (s *State) showStop(cl *changeList, st reviewStop, whole bool, fx flatte.Effects[State]) {
+	path := cl.rows[st.row].path
+	if dv := s.shownDiff(); dv != nil && dv.path == path && dv.computed && st.key != "" && (cl.branch == nil || !whole || dv.rev == cl.reviewRev()) {
+		s.showReviewHunk(dv, st.index)
+		return
+	}
+	if st.more && !cl.moreOpen {
+		s.toggleMore(cl, fx)
+		s.notice = "Next: files that changed since the session began, but not by its file tools"
+	}
+	s.openChangeTab(cl, st.row, false, fx) // a preview: a walk leaves no tab behind for every file
+	if dv := s.diffs[diffKey(path, cl.reviewRev())]; dv != nil {
+		dv.next = &st.key
+		s.landReview(dv, fx)
+	}
 }
 
 // walkedAll says that no change of cl (whole: of a session's list, else of

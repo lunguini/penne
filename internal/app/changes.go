@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"math"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -115,18 +116,25 @@ type changeList struct {
 type changeRow struct {
 	vcs.Change
 	path string
-	more bool // not the session's: sessionChanges.more
+	old  string // the path before it was renamed (Change.From; "": it was not)
+	more bool   // not the session's: sessionChanges.more
 }
 
 // changeRows pairs each change with its diff's path, given the workspace
 // root (absolute, symlinks resolved, as git reports the top).
 func changeRows(set vcs.ChangeSet, root string) []changeRow {
 	rows := make([]changeRow, len(set.Files))
-	for i, c := range set.Files {
-		abs := filepath.Join(set.Top, filepath.FromSlash(c.Path))
-		rows[i] = changeRow{Change: c, path: abs}
+	name := func(p string) string {
+		abs := filepath.Join(set.Top, filepath.FromSlash(p))
 		if rel, ok := within(root, abs); ok {
-			rows[i].path = rel
+			return rel
+		}
+		return abs
+	}
+	for i, c := range set.Files {
+		rows[i] = changeRow{Change: c, path: name(c.Path)}
+		if c.From != "" {
+			rows[i].old = name(c.From)
 		}
 	}
 	return rows
@@ -252,8 +260,11 @@ func (s *State) loadChanges(cl *changeList, fx flatte.Effects[State]) {
 			}
 			cl.err, cl.listing = err, false
 			if err == nil {
+				was := cl.rows
 				cl.set, cl.rows, cl.work, cl.moreTotal, cl.loaded = l.set, l.rows, l.work, l.more, true
 				cl.stamps, cl.unlisted = l.stamps, l.unlisted
+				s.setRenames(cl.reviewRev(), s.rowRenames(cl.reviewRev(), cl.rows), fx)
+				s.carryNames(cl, was)
 				cl.arrange()
 				s.listComments(cl.reviewID())
 				if sess := s.briefSession(cl); sess != nil {
@@ -328,8 +339,9 @@ func inTree(path, dir string) bool {
 }
 
 // dropChanges forgets a list once no pane has its tab.
-func (s *State) dropChanges(tab string) {
+func (s *State) dropChanges(tab string, fx flatte.Effects[State]) {
 	if dir, ok := s.closedPage(changesPrefix, tab); ok {
+		s.closePull(s.changes[dir], fx)
 		delete(s.changes, dir)
 	}
 }
@@ -361,7 +373,11 @@ func (s *State) changesClick(target string, fx flatte.Effects[State]) bool {
 		return false
 	}
 	if target == idChangesRefresh {
-		s.loadChanges(cl, fx)
+		if cl.branch != nil && cl.branch.asked != nil {
+			s.fetchPull(cl, fx)
+		} else {
+			s.loadChanges(cl, fx)
+		}
 		s.focus.Select(int(PaneEditor))
 		return true
 	}
@@ -547,6 +563,13 @@ const bySession = " by this session"
 
 // changesSummary is the page's heading: how many files, where, since when.
 func changesSummary(cl *changeList) string {
+	if cl.set.Unpaired {
+		return listSummary(cl) + ", too many to find every rename"
+	}
+	return listSummary(cl)
+}
+
+func listSummary(cl *changeList) string {
 	if cl.branch != nil {
 		return cl.branchSummary()
 	}
@@ -581,6 +604,8 @@ func changesSummary(cl *changeList) string {
 // changesPage is the list: a heading with Refresh, then a row per file.
 func (s *State) changesPageAt(v paneView, cl *changeList, g bool, p *theme.Palette) layout.Node {
 	switch {
+	case !cl.loaded && cl.err == nil && cl.branch != nil && cl.branch.asked != nil:
+		return note("Fetching " + branchReviewName(cl.branch.id) + "…")
 	case !cl.loaded && cl.err == nil:
 		return note("Listing changes…")
 	case errors.Is(cl.err, vcs.ErrNoRepo):
@@ -704,10 +729,20 @@ func changeFileRow(id string, r vcs.Change, selected, focused bool, dc diffColor
 			counts = append(counts, layout.Run{Text: fmt.Sprintf("−%d", r.Deleted), Style: layout.TextStyle{Fg: dc.delSign.GetForeground()}})
 		}
 	}
-	row := kit.ListRow{
-		ID: id, Title: r.Path, KeepEnd: kit.NameEnd(r.Path), Selected: selected, Active: focused,
-		Trailing: append(state, layout.Label{Runs: counts}),
-	}.Layout().(layout.Row)
-	row.Children = append([]layout.Node{layout.Label{NodeBase: layout.NodeBase{W: layout.Fixed(2)}, Text: string(rune(r.Status)), Style: mark}}, row.Children...)
-	return row
+	row := func(title, tip string) layout.Row {
+		row := kit.ListRow{
+			ID: id, Title: title, KeepEnd: kit.NameEnd(r.Path), Selected: selected, Active: focused, Tooltip: tip,
+			Trailing: append(slices.Clone(state), layout.Label{Runs: counts}),
+		}.Layout().(layout.Row)
+		row.Children = append([]layout.Node{layout.Label{NodeBase: layout.NodeBase{W: layout.Fixed(2)}, Text: string(rune(r.Status)), Style: mark}}, row.Children...)
+		return row
+	}
+	if r.From == "" {
+		return row(r.Path, "")
+	}
+	// Both names where they fit, else the one it has now: its letter says
+	// that it had another.
+	both := renamedPath(r.From, r.Path)
+	natural := []layout.Node{&layout.Spacer{NodeBase: layout.NodeBase{W: layout.Fixed(4)}}, layout.Label{Text: both}, layout.Label{Runs: counts}}
+	return layout.Fit{Preferred: row(both, ""), Measure: layout.Row{NodeBase: layout.NodeBase{Gap: 1}, Children: append(natural, state...)}, Fallback: row(r.Path, both)}
 }

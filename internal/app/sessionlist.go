@@ -127,6 +127,11 @@ func (l *sessionList) changes(ctx context.Context, now vcs.ChangeSet) (out sessi
 	}
 	start, seen, ok := sessionStart(l.store, l.id)
 	ok = ok && realPath(start.Top) == top && vcs.HasRevision(ctx, filepath.Join(top, "x"), start.Head)
+	if ok {
+		if mine, err = withPartners(ctx, top, start.Head, mine, start.Dirty); err != nil {
+			return out, err
+		}
+	}
 	if out.set, out.work, err = l.own(ctx, now, top, mine, start, ok); err != nil {
 		return out, err
 	}
@@ -144,6 +149,7 @@ func (l *sessionList) unlisted(set vcs.ChangeSet) int {
 	listed, seen, n := map[string]bool{}, map[string]bool{}, 0
 	for _, c := range set.Files {
 		listed[filepath.Join(realPath(set.Top), filepath.FromSlash(c.Path))] = true
+		listed[filepath.Join(realPath(set.Top), filepath.FromSlash(c.From))] = true
 	}
 	for _, f := range l.files {
 		file := realPath(f)
@@ -196,16 +202,21 @@ func (l *sessionList) moreFiles(ctx context.Context, top string, mine map[string
 	if err != nil {
 		return nil, 0, err
 	}
-	known := map[string]vcs.Change{}
+	set.Unpair(ctx, func(c vcs.Change) bool { return start.Dirty(c.Path) || start.Dirty(c.From) })
+	known, moved := map[string]vcs.Change{}, map[string]bool{}
 	for _, c := range set.Files {
 		known[c.Path] = c
+		moved[c.From] = true
 	}
-	out := make([]vcs.Change, len(names))
-	for i, p := range names {
-		if c, ok := known[p]; ok {
-			out[i] = c
-		} else {
-			out[i] = vcs.Change{Path: p, Status: vcs.Modified} // what it was is not in the commit
+	out := make([]vcs.Change, 0, len(names))
+	for _, p := range names {
+		switch c, ok := known[p]; {
+		case ok:
+			out = append(out, c)
+		case moved[p]:
+			total-- // it is in the row of what it is called now
+		default:
+			out = append(out, vcs.Change{Path: p, Status: vcs.Modified}) // what it was is not in the commit
 		}
 	}
 	return out, total, nil
@@ -248,8 +259,8 @@ func (l *sessionList) own(ctx context.Context, now vcs.ChangeSet, top string, mi
 		return set, workNone, nil
 	}
 	for _, c := range now.Files {
-		if mine[c.Path] {
-			loose[c.Path] = true
+		if mine[c.Path] || mine[c.From] {
+			loose[c.Path], loose[c.From] = true, true
 			set.Files = append(set.Files, c)
 		}
 	}
@@ -268,6 +279,7 @@ func (l *sessionList) own(ctx context.Context, now vcs.ChangeSet, top string, mi
 		return set, workUnknown, err
 	}
 	set.Top = now.Top
+	set.Unpair(ctx, func(c vcs.Change) bool { return start.Dirty(c.Path) || start.Dirty(c.From) })
 	set.Files = slices.DeleteFunc(set.Files, func(c vcs.Change) bool { return !mine[c.Path] })
 	committed := map[string]bool{}
 	if now.Base == "HEAD" { // else there is no commit yet

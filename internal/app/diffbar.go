@@ -106,6 +106,7 @@ func (s *State) diffBarLabel(dv *diffView, p *theme.Palette) layout.Node {
 		base = "Branch start " + shortRev(rev)
 	}
 	id, _, branch := branchRevOf(dv.rev)
+	old := s.renamedFrom(dv.path, dv.rev)
 	from, to, pair := revPair(dv.rev)
 	what := base + " ↔ Working copy"
 	left, _, twoFiles := filesOf(dv.rev)
@@ -157,6 +158,12 @@ func (s *State) diffBarLabel(dv *diffView, p *theme.Palette) layout.Node {
 	case dv.gone:
 		what = base + " ↔ Deleted"
 	}
+	tip := ""
+	if old != "" { // the names say more than what is compared
+		if what, tip = old+" → "+dv.path, what; parentPath(old) == parentPath(dv.path) {
+			what = baseName(old) + " → " + baseName(dv.path)
+		}
+	}
 	// The counts matter most, then what is compared, then the summary: when
 	// not all fits, the summary goes, then the end of what is compared.
 	runs, counts := []layout.Run{{Text: what, Style: subtle}}, s.diffCounts(dv, p)
@@ -166,7 +173,7 @@ func (s *State) diffBarLabel(dv *diffView, p *theme.Palette) layout.Node {
 		runs = append(runs, layout.Run{Text: "  ·  " + dv.semanticSummary, Style: subtle})
 	}
 	label := func(w layout.Size, runs []layout.Run) layout.Label {
-		return layout.Label{NodeBase: layout.NodeBase{W: w}, Runs: runs, Style: subtle, Truncate: true}
+		return layout.Label{NodeBase: layout.NodeBase{W: w, Tooltip: tip}, Runs: runs, Style: subtle, Truncate: true}
 	}
 	full := label(layout.Grow(1), runs)
 	if len(counts) == 0 {
@@ -175,7 +182,7 @@ func (s *State) diffBarLabel(dv *diffView, p *theme.Palette) layout.Node {
 	return layout.Fit{
 		Preferred: full, Measure: layout.Label{Runs: least},
 		Fallback: layout.Row{NodeBase: layout.NodeBase{W: layout.Grow(1)}, Children: []layout.Node{
-			layout.Label{NodeBase: layout.NodeBase{W: layout.Grow(1)}, Text: what, Style: subtle, Truncate: true}, layout.Label{Runs: counts},
+			layout.Label{NodeBase: layout.NodeBase{W: layout.Grow(1), Tooltip: tip}, Text: what, Style: subtle, Truncate: true}, layout.Label{Runs: counts},
 		}},
 	}
 }
@@ -192,6 +199,8 @@ func (s *State) diffCounts(dv *diffView, p *theme.Palette) []layout.Run {
 		switch {
 		case dv.pending != nil:
 			runs = append(runs, layout.Run{Text: "  ·  Comparing…", Style: subtle})
+		case del+ins == 0 && dv.endings == "" && s.renamedFrom(dv.path, dv.rev) != "":
+			runs = append(runs, layout.Run{Text: "  ·  Only its name changed", Style: subtle})
 		case del+ins == 0 && dv.endings == "":
 			runs = append(runs, layout.Run{Text: "  ·  No changes", Style: subtle})
 		case del+ins == 0:

@@ -313,7 +313,7 @@ func CommitChanges(ctx context.Context, dir, hash, parent string) (ChangeSet, er
 		base = emptyTree
 	}
 	cs := ChangeSet{Top: top, Base: base}
-	cs.Files, err = diffFiles(ctx, top, base, hash)
+	cs.Files, cs.Unpaired, err = diffPaths(ctx, top, nil, nil, base, hash)
 	return cs, err
 }
 
@@ -327,7 +327,7 @@ func Authors(ctx context.Context, dir string) ([]string, error) {
 	if _, err := branchGit(ctx, top, "rev-parse", "--verify", "--quiet", "HEAD"); err != nil {
 		return nil, nil //nolint:nilerr // no commits yet
 	}
-	out, err := branchGit(ctx, top, "shortlog", "-sn", "--all", "HEAD")
+	out, err := branchGit(ctx, top, "shortlog", "-sn", "--branches", "--remotes", "--tags", "HEAD")
 	if err != nil {
 		return nil, err
 	}

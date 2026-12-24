@@ -33,6 +33,7 @@ const usage = `usage: penne [flags] [folder | file[:line[:col]] ...]
                                      resolve a merge; fails unless it was resolved
   penne review                       the agent session's changes here, else the branch's
   penne review topic                 a branch's, checked out or not: origin/topic
+  penne review 123                   a pull request's, by its number or URL
   penne review 1a2b3c                a session's, by the start of its ID
 
   --tui       in this terminal instead of a window
@@ -214,7 +215,7 @@ func (a asked) request(dir string, stdin func() (string, error)) (remote.Request
 		return req, nil
 	case len(a.args) > 0 && a.args[0] == "review":
 		if a.wait || len(a.args) > 2 {
-			return req, errors.New("penne review takes a branch, a session's ID, or nothing (a file named review: ./review)")
+			return req, errors.New("penne review takes a branch, a pull request, a session's ID, or nothing (a file named review: ./review)")
 		}
 		if len(a.args) == 2 {
 			req.Session = a.args[1]

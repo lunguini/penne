@@ -23,6 +23,7 @@ type diffRows struct {
 	dc       diffColors
 	w, gw    int
 	accepted [2]map[int]bool // an agent review's accepted lines, left and right (agentreview.go)
+	fresh    [2]map[int]bool // where each change new since the last look begins (reviewnew.go)
 	current  [2]lineRun      // the current change's lines (diffstep.go)
 }
 
@@ -143,8 +144,9 @@ func (dc diffColors) unified(r diff.Row) (bg color.Color, sign string, i int, ri
 }
 
 // pickMark is the cell before a line's number: a bar on a changed line
-// picked to stage, unstage or review (stagediff.go), a check on one an
-// agent review accepted, else a space.
+// picked to stage, unstage or review (stagediff.go), a check on one a
+// review accepted, a diamond where a new change begins,
+// else a space.
 func (d diffRows) pickMark(right bool, i int, bg color.Color) string {
 	side := 0
 	if right {
@@ -156,6 +158,9 @@ func (d diffRows) pickMark(right bool, i int, bg color.Color) string {
 	}
 	if !picked && d.current[side].has(i) { // stepped to, with other lines picked by hand
 		return d.gutter(bg).Foreground(d.p.Info).Render("▏")
+	}
+	if !picked && d.fresh[side][i] {
+		return d.gutter(bg).Foreground(d.p.Info).Render(newMark)
 	}
 	if !picked {
 		return d.gutter(bg).Render(" ")

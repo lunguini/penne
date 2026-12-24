@@ -55,6 +55,9 @@ func (s *State) branchControls(cl *changeList) []string {
 	br := cl.branch
 	ids := []string{idBriefBase}
 	if !cl.loaded {
+		if br.asked != nil && br.asked.failed {
+			ids[0] = idBriefPull
+		}
 		return ids
 	}
 	if br.got.Current && br.got.Dirty > 0 {
@@ -69,7 +72,7 @@ func (s *State) branchControls(cl *changeList) []string {
 	if len(br.got.Commits) > briefCommitsMax {
 		ids = append(ids, idBriefCommits)
 	}
-	if s.canAskPull() && !br.pull.loading {
+	if (br.asked != nil && !br.pull.loaded || br.asked == nil && s.canAskPull()) && !br.pull.loading {
 		ids = append(ids, idBriefPull)
 	}
 	if br.pull.loaded && br.pull.cut {
@@ -122,6 +125,10 @@ func (s *State) branchPress(cl *changeList, id string, fx flatte.Effects[State])
 // askPull asks GitHub about the branch's pull request.
 func (s *State) askPull(cl *changeList, fx flatte.Effects[State]) {
 	br := cl.branch
+	if br.asked != nil {
+		s.fetchPull(cl, fx)
+		return
+	}
 	br.pull = pullState{loading: true}
 	ask, top, name, ref := s.deps.pullRequest, br.got.Top, s.pushedName(br.ref), br.ref
 	flatte.Latest(fx, "review.pull:"+cl.key(),
@@ -131,9 +138,7 @@ func (s *State) askPull(cl *changeList, fx flatte.Effects[State]) {
 				br.pull = pullState{}
 				return
 			}
-			br.pull = pullState{err: err, got: got, loaded: err == nil}
-			short, cut := clipMarkdown(got.Body)
-			br.pull.whole, br.pull.short, br.pull.cut = docTextOf(got.Body, true), docTextOf(short, true), cut
+			br.setPull(got, err)
 		})
 }
 
@@ -184,7 +189,7 @@ func (cl *changeList) branchNothing() string {
 		}
 		return "The branch no longer changes any file this commit did."
 	case br.got.Total == 0:
-		return "It has nothing that " + shortRef(br.got.Base) + " does not."
+		return "It has nothing that " + br.refName(br.got.Base) + " does not."
 	}
 	return "Its commits leave every file as it was."
 }
@@ -193,6 +198,11 @@ func (cl *changeList) branchNothing() string {
 func (s *State) branchFailed(v paneView, cl *changeList) layout.Node {
 	title, hint := "Could not read "+branchReviewName(cl.branch.id), cl.err.Error()
 	switch {
+	case cl.branch.asked != nil && cl.branch.asked.failed:
+		return emptyState("Could not open "+branchReviewName(cl.branch.id), sentence(cl.err.Error())+".", false,
+			layout.Button{NodeBase: layout.NodeBase{ID: v.id(idBriefPull) + briefMore}, Label: "Try Again", Focused: cl.brief.at == idBriefPull && v.focused()})
+	case errors.Is(cl.err, vcs.ErrShallow):
+		title, hint = "Nothing to compare", sentence(cl.err.Error())+". git fetch --unshallow brings the rest."
 	case errors.Is(cl.err, vcs.ErrNoTrunk):
 		title, hint = "No main branch to compare with", "Choose the branch "+branchReviewName(cl.branch.id)+" is meant for."
 	case errors.Is(cl.err, vcs.ErrUnrelated):
@@ -218,9 +228,12 @@ func (s *State) branchBrief(v paneView, cl *changeList, g bool) layout.Node {
 		}
 		return layout.Row{NodeBase: base, Align: layout.AlignCenter, Children: append([]layout.Node{layout.Label{Text: text, Truncate: true}}, append(controls, layout.NewSpacer())...)}
 	}
-	base := shortRef(br.got.Base)
-	about := []layout.Node{line(shortRef(br.ref)+" compared with", link(idBriefBase, base, "Compare with another branch"))}
+	base := br.refName(br.got.Base)
+	about := []layout.Node{line(br.refName(br.ref)+" compared with", link(idBriefBase, base, "Compare with another branch"))}
 	about = append(about, briefSpeaker(s.whoAndWhen(cl)), briefSpeaker(br.stands(base)))
+	if br.asked != nil && br.asked.gone && br.got.Base == br.asked.base {
+		about = append(about, briefSpeaker(base+" is gone from the remote: compared with where it was"))
+	}
 	if br.got.Current && br.got.Dirty > 0 {
 		text, label := "What is not committed in ", "Leave Out"
 		text += strconv.Itoa(br.got.Dirty) + " " + pluralWord(br.got.Dirty, "file", "files")
@@ -317,6 +330,9 @@ func nameSome(names []string) string {
 // stands says how the branch stands against base, by its commits alone.
 func (br *branchReview) stands(base string) string {
 	st := br.standing
+	if br.merged() && br.got.Base == br.asked.base {
+		return "Merged already: compared with " + base + " as it was before"
+	}
 	if st == nil {
 		return "Checking whether it merges…"
 	}
@@ -377,8 +393,10 @@ func (s *State) briefCommit(v paneView, cl *changeList, c *vcs.RangeCommit) []la
 func (br *branchReview) undone(cl *changeList, c *vcs.RangeCommit) int {
 	n := len(c.Files)
 	for _, r := range cl.rows {
-		if br.files[r.Path] {
-			n--
+		for _, name := range []string{r.Path, r.From} {
+			if name != "" && br.files[name] {
+				n--
+			}
 		}
 	}
 	return n
@@ -392,16 +410,19 @@ func (s *State) briefPull(v paneView, cl *changeList, g bool, link func(id, labe
 	}
 	const tip = "Ask GitHub, through the gh command line tool"
 	switch {
-	case !s.canAskPull():
+	case cl.branch.asked == nil && !s.canAskPull():
 		return nil
 	case p.loading:
 		return []layout.Node{briefSpeaker("Asking GitHub…")}
 	case p.err != nil:
-		said := agent.PlainText(p.err.Error(), 200)
-		if errors.Is(p.err, vcs.ErrNoGH) || errors.Is(p.err, vcs.ErrSignedOut) {
+		said := sentence(p.err.Error())
+		switch missing := errors.Is(p.err, vcs.ErrNoGH) || errors.Is(p.err, vcs.ErrSignedOut); {
+		case missing && cl.branch.asked != nil:
+			said += " (only its title, checks and base need it)"
+		case missing:
 			said += " (only the pull request needs it)"
 		}
-		return []layout.Node{briefSpeaker(strings.ToUpper(said[:1]) + said[1:]), row(link(idBriefPull, "Try Again", tip))}
+		return []layout.Node{briefSpeaker(said), row(link(idBriefPull, "Try Again", tip))}
 	case !p.loaded:
 		return []layout.Node{row(link(idBriefPull, "Show Pull Request", tip))}
 	}
@@ -410,8 +431,12 @@ func (s *State) briefPull(v paneView, cl *changeList, g bool, link func(id, labe
 		layout.Label{NodeBase: layout.NodeBase{W: layout.Grow(1)}, Text: "#" + strconv.Itoa(got.Number) + " " + agent.PlainText(got.Title, 0), Style: strong, Wrap: true, Selectable: true},
 		briefSpeaker(cl.branch.pullState()),
 	}
-	if got.Head != "" && got.Head != cl.branch.got.Tip {
-		kids = append(kids, layout.Label{NodeBase: layout.NodeBase{W: layout.Grow(1)}, Text: "GitHub has it at " + shortRev(got.Head) + ", shown here is " + shortRev(cl.branch.got.Tip) + ": fetch, pull or push to compare the same", Style: layout.TextStyle{Role: layout.TextMeta, Color: layout.ColorWarning}, Wrap: true})
+	if got.Head != "" && got.Head != cl.branch.got.Tip && !cl.listing {
+		how := "fetch, pull or push to compare the same"
+		if cl.branch.asked != nil {
+			how = "refresh to compare the same"
+		}
+		kids = append(kids, layout.Label{NodeBase: layout.NodeBase{W: layout.Grow(1)}, Text: "GitHub has it at " + shortRev(got.Head) + ", shown here is " + shortRev(cl.branch.got.Tip) + ": " + how, Style: layout.TextStyle{Role: layout.TextMeta, Color: layout.ColorWarning}, Wrap: true})
 	}
 	doc := p.short
 	if cl.brief.open[idBriefPullAll] {
@@ -421,13 +446,19 @@ func (s *State) briefPull(v paneView, cl *changeList, g bool, link func(id, labe
 		kids = append(kids, briefSpeaker("No description"))
 	}
 	kids = append(kids, s.docNodes(doc.doc, g, v.id(idBriefPull)+".doc:")...)
-	controls := []layout.Node{link(idBriefPull, "Refresh Pull Request", tip)}
+	var controls []layout.Node
+	if cl.branch.asked == nil { // else the page's own Refresh asks
+		controls = append(controls, link(idBriefPull, "Refresh Pull Request", tip))
+	}
 	if p.cut {
 		label := "Show all"
 		if cl.brief.open[idBriefPullAll] {
 			label = "Show less"
 		}
 		controls = append(controls, link(idBriefPullAll, label, ""))
+	}
+	if len(controls) == 0 {
+		return kids
 	}
 	return append(kids, layout.Row{NodeBase: layout.NodeBase{Gap: 2}, Children: append(controls, layout.NewSpacer())})
 }
@@ -442,8 +473,11 @@ func (br *branchReview) pullState() string {
 	if got.Draft && got.State == "OPEN" {
 		state = "Draft"
 	}
+	if state == "Merged" || state == "Closed" {
+		state += ", opened"
+	}
 	parts := []string{state + " by " + agent.PlainText(got.Author, 60)}
-	if got.Base != "" && got.Base != strings.TrimPrefix(shortRef(br.got.Base), "origin/") {
+	if got.Base != "" && got.Base != strings.TrimPrefix(br.refName(br.got.Base), "origin/") {
 		parts = append(parts, "for "+agent.PlainText(got.Base, 60))
 	}
 	var failed []string

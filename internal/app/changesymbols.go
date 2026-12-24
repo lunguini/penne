@@ -101,7 +101,13 @@ func (s *State) changeJobs(cl *changeList) []changeJob {
 
 // readChange reads a file's change; ok is false when ctx ended first.
 func readChange(ctx context.Context, root string, job changeJob, compare func(context.Context, string, []string, []string, []diff.Op) semdiff.Result) (read changeRead, ok bool) {
-	stamp := workspace.StatFile(onDisk(root, job.row.path)) // before it is read: a write meanwhile shows
+	stamp := workspace.StatFile(onDisk(root, job.row.path))               // before it is read: a write meanwhile shows
+	if job.review && job.row.Same && !job.row.Mode && job.edited == nil { // git compared it, a binary file too
+		read.review = &fileReview{row: job.row, stamp: stamp}
+		if !job.noted {
+			return read, ctx.Err() == nil
+		}
+	}
 	failed := changeRead{review: &fileReview{row: job.row, failed: true, stamp: stamp, from: job.from, ver: job.ver}}
 	side, err := job.base(ctx)
 	base := side.base

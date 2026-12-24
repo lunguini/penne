@@ -144,8 +144,16 @@ func (r *fileReview) proven(i int) bool {
 	return i < len(r.proofs) && r.proofs[i] != semdiff.Unproven
 }
 
+// renamed reports a file whose name is all that changed.
+func (r *fileReview) renamed() bool {
+	return r.row.Same && !r.row.Mode && len(r.keys) == 0 && !r.failed
+}
+
 // mechanical reports a file with nothing to judge.
 func (r *fileReview) mechanical() bool {
+	if r.renamed() {
+		return true
+	}
 	if r.failed || r.other || len(r.keys) == 0 || slices.ContainsFunc(r.under, func(key string) bool { return !slices.Contains(r.keys, key) }) {
 		return false
 	}
@@ -160,7 +168,7 @@ func (r *fileReview) mechanical() bool {
 // uncompared reports a file whose difference no diff of lines shows, so
 // that accepting its changes is not all there is to review.
 func (r *fileReview) uncompared() bool {
-	return r.failed || len(r.keys) == 0 && (r.other || r.row.Added+r.row.Deleted == 0)
+	return r.failed || !r.renamed() && len(r.keys) == 0 && (r.other || r.row.Added+r.row.Deleted == 0)
 }
 
 // reviewOf is what is known of row i's changes (nil: not read yet, or not a
@@ -360,8 +368,9 @@ func (cl *changeList) itemName(it changeItem) string {
 
 // mechanicalTitle says how many files need no judgement, and why.
 func (cl *changeList) mechanicalTitle() string {
-	seen := map[semdiff.Proof]bool{}
+	seen, renamed := map[semdiff.Proof]bool{}, false
 	for _, it := range cl.mechanical {
+		renamed = renamed || cl.rows[it.row].From != ""
 		for _, p := range cl.reviews[it.path].proofs {
 			seen[p] = true
 		}
@@ -374,6 +383,9 @@ func (cl *changeList) mechanicalTitle() string {
 		if seen[k.proof] {
 			kinds = append(kinds, k.name)
 		}
+	}
+	if renamed {
+		kinds = append(kinds, "new file names")
 	}
 	what := strings.Join(kinds, ", ")
 	if n := len(kinds); n > 1 {
@@ -529,8 +541,8 @@ func (s *State) reviewState(cl *changeList, i int) []layout.Node {
 	if cl.rows[i].Mode && t.left() == 0 {
 		return append(state, layout.Label{NodeBase: layout.NodeBase{Tooltip: "Its permissions, or what it is, changed: the diff does not show that"}, Text: "mode changed", Style: subtle})
 	}
-	if !ok {
-		return state
+	if !ok || cl.reviewOf(i).renamed() {
+		return state // or there is nothing in it to review
 	}
 	switch r := cl.reviewOf(i); {
 	case t.left() > 0:
@@ -545,7 +557,7 @@ func (s *State) reviewState(cl *changeList, i int) []layout.Node {
 // mechanicalRow stands for the files with nothing to judge.
 func (s *State) mechanicalRow(id string, cl *changeList, selected, focused bool) layout.Node {
 	var sum tally
-	behind := false
+	behind := !slices.ContainsFunc(cl.mechanical, func(it changeItem) bool { return !cl.reviewOf(it.row).renamed() }) // then there is nothing to accept
 	for _, it := range cl.mechanical {
 		t, _ := s.leftIn(cl, it.row)
 		sum.mechanical += t.left()

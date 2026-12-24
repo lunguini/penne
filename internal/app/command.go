@@ -716,7 +716,11 @@ func (w hubWindow) takeReview(c *remote.Call, place func(string) hubWindow) {
 					sessions, reply.Sessions = nil, nil
 				}
 			}
-			if c.Session != "" && ref == "" {
+			pull, asked := vcs.ParsePull(c.Session)
+			if asked = asked && ref == "" && !(len(c.Session) >= shownSessionID && slices.ContainsFunc(sessions, func(at workedIn) bool { return strings.HasPrefix(at.sess.ID, c.Session) })); asked {
+				sessions, reply.Sessions = nil, nil
+			}
+			if c.Session != "" && ref == "" && !asked {
 				sessions = slices.DeleteFunc(sessions, func(at workedIn) bool { return !strings.HasPrefix(at.sess.ID, c.Session) })
 				if len(sessions) == 0 {
 					s.refuse(c, errors.New("No session "+c.Session+" works in "+filepath.Base(l.top)+", and it has no such branch"), w.fx)
@@ -746,9 +750,28 @@ func (w hubWindow) takeReview(c *remote.Call, place func(string) hubWindow) {
 			} else if s.noFolder {
 				s.requestSwitch(l.top, nil, w.fx)
 			}
-			reply.What = at.s.reviewBranch(l, ref, at.fx)
+			if asked {
+				at.s.openReviewTab(at.s.reviewPull(l.top, pull, at.fx), at.fx)
+				reply.What = "Reviewing " + pullName(pull.Number)
+			} else {
+				reply.What = at.s.reviewBranch(l, ref, at.fx)
+			}
 			c.Reply(reply)
 		})
+}
+
+// shownSessionID is how much of a session's ID the penne command shows: that
+// much of one that is all digits is not a pull request's number.
+const shownSessionID = 8
+
+// openReviewTab shows cl, after the tabs that come back when the workspace is
+// being opened.
+func (s *State) openReviewTab(cl *changeList, fx flatte.Effects[State]) {
+	if tab := changesTab(cl.key()); s.scanned() {
+		s.openTab(tab, true, fx)
+	} else {
+		s.openWhenScanned(tab, fx)
+	}
 }
 
 // reviewBranch opens the review of the branch at ref ("": the one checked
@@ -759,12 +782,7 @@ func (s *State) reviewBranch(l reviewLook, ref string, fx flatte.Effects[State])
 		ref = refsLocal + l.branch
 	}
 	if ref != "" {
-		tab := changesTab(s.startBranchReview(l.top, ref, l.info.Remotes, fx).key())
-		if s.scanned() {
-			s.openTab(tab, true, fx)
-		} else { // after the ones that come back
-			s.openWhenScanned(tab, fx)
-		}
+		s.openReviewTab(s.startBranchReview(l.top, ref, l.info.Remotes, fx), fx)
 		return "Reviewing " + shortRef(ref)
 	}
 	cl := changeList{dir: l.top, against: l.base, name: l.trunk}

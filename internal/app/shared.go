@@ -28,6 +28,7 @@ type hub struct {
 	langs  *sharedLanguages            // the language services (sharedlsp.go)
 
 	changes     []*changeSet              // the last changes across files, oldest first (changeset.go)
+	pulls       heldPulls                 // the pull requests under review (pullreview.go)
 	readOnlyOK  map[string]bool           // the read-only files the user said to write anyway, by absolute path
 	writes      uint64                    // how many times Penne wrote a file of the user's
 	wroteAt     map[string]uint64         // which of them was a file's last, by absolute path (wrote)

@@ -218,7 +218,7 @@ func init() {
 		},
 		{
 			kind:  overlayRefPick,
-			own:   []string{mReviewBranch},
+			own:   []string{mReviewBranch, mReviewPull},
 			open:  func(s *State) bool { return s.refPick.open },
 			close: (*State).closeRefPick,
 			field: func(s *State) (string, *flatui.TextField) { return idRefPickQuery, &s.refPick.query },
