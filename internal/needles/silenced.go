@@ -190,7 +190,7 @@ func (a *analysis) directiveReason(s *side, line int, d directive) string {
 		}
 	}
 	if cut < 0 {
-		return ""
+		return a.reasonAbove(s, line, raw)
 	}
 	reason := strings.TrimSpace(strings.TrimLeft(after[cut:], "-–—#/* \t"))
 	reason = strings.TrimSuffix(strings.TrimSpace(reason), "*/")
@@ -198,6 +198,28 @@ func (a *analysis) directiveReason(s *side, line int, d directive) string {
 		return ""
 	}
 	return reason
+}
+
+// reasonAbove gives the comment on the lines over an annotation that stands
+// alone on its line: where a Java or Rust suppression explains itself.
+func (a *analysis) reasonAbove(s *side, line int, raw string) string {
+	trimmed := strings.TrimSpace(raw)
+	if !strings.HasPrefix(trimmed, "@SuppressWarnings") && !strings.HasPrefix(trimmed, "#[allow") && !strings.HasPrefix(trimmed, "#![allow") {
+		return ""
+	}
+	var words []string
+	for l := line - 1; l >= max(line-2, 1); l-- {
+		text := s.lineText(l)
+		start := strings.IndexFunc(text, func(r rune) bool { return r != ' ' && r != '\t' })
+		if start < 0 || !s.commentHolds(s.starts[l-1]+start, s.starts[l-1]+start+1) {
+			break // a blank line, or code: the comment ended
+		}
+		words = append(strings.Fields(commentMarks.ReplaceAllString(strings.TrimSpace(text), "")), words...)
+	}
+	if len(words) < 3 {
+		return ""
+	}
+	return strings.Join(words, " ")
 }
 
 func (a *analysis) countDirective(s *side, d directive) int {

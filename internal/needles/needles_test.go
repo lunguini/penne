@@ -200,19 +200,27 @@ func TestASilencerWithItsReasonIsExplainedAndComesLast(t *testing.T) {
 		{Path: "p/b.go", Language: "go", OldLines: splitLines("package p\n\nfunc b() {}"), NewLines: splitLines("package p\n\nfunc b() {} //nolint:revive")},
 		{Path: "p/c.go", Language: "go", OldLines: splitLines("package p\n\nfunc c() {}"), NewLines: splitLines("package p\n\nfunc c() {}\n\n//nolint:staticcheck // kept for the old clients until they move\nfunc d() {}")},
 	}
+	files = append(files, InputFile{Path: "p/D.java", Language: "java", OldLines: splitLines("class D {\n    public static D INSTANCE;\n}"), NewLines: splitLines("class D {\n    // Set while the class loads, so thread-safe; read after that only.\n    @SuppressWarnings(\"ConstantField\")\n    public static volatile D INSTANCE;\n}")})
 	got := Analyze(context.Background(), files, Budget{})
-	if len(got.Findings) != 3 {
-		t.Fatalf("three silencings: %#v", got)
+	if len(got.Findings) != 4 {
+		t.Fatalf("four silencings: %#v", got)
 	}
-	b, a, c := got.Findings[0], got.Findings[1], got.Findings[2]
-	if b.Path != "p/b.go" || b.Explained || !strings.Contains(b.Message, "nolint") {
+	byPath := map[string]Finding{}
+	for _, f := range got.Findings {
+		byPath[f.Path] = f
+	}
+	if got.Findings[0].Path != "p/b.go" || got.Findings[0].Explained || !strings.Contains(got.Findings[0].Message, "nolint") {
 		t.Fatalf("the one without a reason comes first: %#v", got.Findings)
 	}
-	if a.Path != "p/a.go" || !a.Explained || !strings.Contains(a.Evidence, "public API: renaming would break users") {
+	a, c, d := byPath["p/a.go"], byPath["p/c.go"], byPath["p/D.java"]
+	if !a.Explained || !strings.Contains(a.Evidence, "public API: renaming would break users") {
 		t.Fatalf("a reason on the line makes it explained, with the reason kept: %#v", a)
 	}
-	if c.Path != "p/c.go" || !c.Explained || !strings.Contains(c.Evidence, "kept for the old clients") {
+	if !c.Explained || !strings.Contains(c.Evidence, "kept for the old clients") {
 		t.Fatalf("a reason after a directive on its own line: %#v", c)
+	}
+	if !d.Explained || !strings.Contains(d.Evidence, "Set while the class loads") {
+		t.Fatalf("an annotation with its reason above it is explained: %#v", d)
 	}
 }
 
