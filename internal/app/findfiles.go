@@ -550,7 +550,7 @@ func (sr *searchState) hitAt(i int) int {
 // openHit shows a hit row's file at its match, selected, in a preview tab.
 func (s *State) openHit(row searchRow, fx flatte.Effects[State]) {
 	m := row.hit.Match
-	s.openAt(place{path: row.path, line: m.From.Line + 1, col: m.From.Col + 1, end: m.To.Col + 1}, fx)
+	s.openAt(place{path: row.path, line: m.From.Line + 1, col: m.From.Col + 1, end: m.To.Col + 1, onDisk: true}, fx)
 }
 
 // searchKey handles a key while the pane has focus: in a field it types
@@ -567,7 +567,7 @@ func (s *State) searchKey(k flatte.KeyEvent, fx flatte.Effects[State]) bool {
 	case optionToggle(k, 'w'):
 		sr.opts.Word = !sr.opts.Word
 	case k.Key == flatte.KeyEscape:
-		s.focus.Select(int(PaneEditor))
+		s.focusEditor()
 		return true
 	case k.Key == flatte.KeyTab:
 		return sr.stepField(searchFields, k.Mod.Contains(flatte.ModShift))

@@ -38,18 +38,15 @@ type paneTab struct {
 
 // tabIndex is path's tab, or -1.
 func (s *State) tabIndex(path string) int {
-	for i, t := range s.activeTabs() {
-		if t.terminal == nil && t.path == path {
-			return i
-		}
-	}
-	return -1
+	return s.paneTabIndex(s.pane, path)
 }
 
 // openTab shows path in a tab: its own when it has one (kept, when keep),
 // else a new one after the current tab — taking the preview's place when
-// this is a preview too.
+// this is a preview too. A terminal the active pane shows stays in view:
+// the file goes to another pane (leaveTerminalPane).
 func (s *State) openTab(path string, keep bool, fx flatte.Effects[State]) {
+	s.leaveTerminalPane(path)
 	if i := s.tabIndex(path); i >= 0 {
 		if keep {
 			s.activeTabs()[i].preview = false

@@ -130,6 +130,10 @@ func TestMenuChoicesActLikeTheirKeys(t *testing.T) {
 	}
 	// A shortcut on a menu item arrives as the menu choice.
 	d.Send(cmdKey('e', flatte.ModShift))
+	if s.focused() != PaneTree {
+		t.Fatal("⇧⌘E did not go to the files")
+	}
+	d.Send(cmdKey('e', flatte.ModShift))
 	if s.toolOn(toolFiles) || strings.Contains(frameText(d.Frame()), "FILES") {
 		t.Fatal("⇧⌘E did not hide the files pane")
 	}

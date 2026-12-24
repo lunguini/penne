@@ -264,10 +264,9 @@ func TestTerminalFallbackRunsTheCommand(t *testing.T) {
 	if s.toolOn(toolFiles) {
 		t.Fatal("⌃⌥E did not hide the files")
 	}
-	before := s.toolOn(toolAgents)
 	d.Send(flatte.KeyEvent{Key: flatte.KeyCharacter, Rune: 'a', Mod: flatte.ModCtrl | flatte.ModAlt})
-	if s.toolOn(toolAgents) == before {
-		t.Fatal("⌃⌥A did not toggle the agents")
+	if s.focused() != PaneSessions && s.notice == "" { // too narrow for them says so
+		t.Fatal("⌃⌥A did not go to the agents")
 	}
 }
 

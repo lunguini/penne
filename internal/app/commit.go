@@ -502,6 +502,10 @@ func (s *State) commitKey(k flatte.KeyEvent, fx flatte.Effects[State]) bool {
 	case flatte.KeyEnter:
 		s.openCommitRow(c.list.Cursor(), fx)
 	case flatte.KeyEscape:
+		if s.inWindow() { // as from every other tool
+			s.focusEditor()
+			return true
+		}
 		c.typing = true // back to the message
 	default:
 		if isRune(k, ' ') && !naming {

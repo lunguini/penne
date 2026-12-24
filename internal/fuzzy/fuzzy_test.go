@@ -140,3 +140,30 @@ func BenchmarkRank50k(b *testing.B) {
 		Rank("modhandl", paths, 200)
 	}
 }
+
+func TestWords(t *testing.T) {
+	for _, c := range []struct {
+		query, target string
+		want          bool
+	}{
+		{"gtf", "Go to File", true},
+		{"gotofile", "Go to File", true},
+		{"GO FI", "Go to File", true},
+		{"erminal", "New Terminal", true}, // one run, within a word
+		{"newterm", "New Terminal", true},
+		{"sofwr", "Soft Wrap", true},
+		{"sowa", "Soft Wrap", false},
+		{"sowr", "so sofa so wrap", true}, // the first "so" is no way on; the last is
+		{"handler", "Preview rename changes", false},
+		{"hand", "Hide files and folders", false},
+		{"hand", "Shell server", false},
+		{"dead", "Density Appearance", false},
+		{"codex", "Code text size", false},
+		{"", "anything", true},
+		{"tabw", "tabWidth", true},
+	} {
+		if got := Words(c.query, c.target); got != c.want {
+			t.Errorf("Words(%q, %q) = %v", c.query, c.target, got)
+		}
+	}
+}

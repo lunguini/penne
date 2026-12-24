@@ -168,7 +168,7 @@ func (s *State) lintFound(l lint.Linter, root string, found map[string][]lsp.Dia
 		}
 	}
 	for path, f := range s.files {
-		if !f.ready() || !l.Checks(f.lang) && byPath[path] == nil {
+		if !f.ready() || f.stale() || !l.Checks(f.lang) && byPath[path] == nil {
 			continue
 		}
 		if s.diagnosticHover.file == f {

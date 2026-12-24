@@ -154,9 +154,10 @@ func (s *State) quickFixesNow(ctx context.Context) {
 	s.quickFixesAnswered(seq, actions, own, err, flatte.Effects[State]{})
 }
 
-// servingService is f's language service when it has f open.
+// servingService is f's language service when it has f open, with the text
+// shown (a stale tab's service has the disk's).
 func (s *State) servingService(f *openFile) *languageService {
-	if f == nil || f.lang == "" {
+	if f == nil || f.lang == "" || f.stale() {
 		return nil
 	}
 	if doc, open := s.servers.docs[f.path]; open && doc.file == f {
@@ -591,6 +592,8 @@ func (s *State) replaceInFile(f *openFile, reps []editor.Replacement, fx flatte.
 // been told of, or the origin's edits since it asked.
 func editStale(f *openFile, version *int32, base editBase) string {
 	switch {
+	case f.stale():
+		return "changed on disk: choose its version first"
 	case version != nil && *version != f.lspVersion:
 		return "changed since the server looked"
 	case f.lspVersion != 0 && f.lspDocVersion != f.doc.Version():

@@ -600,6 +600,8 @@ func (s *State) terminalKey(k flatte.KeyEvent, fx flatte.Effects[State]) {
 	switch {
 	case s.is(k, mTerminalFocus):
 		s.toggleTerminalFocus(fx)
+	case s.is(k, mToggleTerm): // the chord that called it sends it away
+		s.menu(mToggleTerm, fx)
 	case k.Mod.Contains(flatte.ModSuper) && s.terminalShortcut(k, fx):
 	case k.Mod.Contains(flatte.ModSuper) && tm != nil && !tm.exited && isEditKey(k):
 		tm.back, tm.sel = 0, term.Span{}

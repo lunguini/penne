@@ -62,6 +62,8 @@ type fileDoc struct {
 	// tokens, which move with edits.
 	lspVersion    int32          // 0: the server does not have it open
 	lspDocVersion uint64         // the doc version that was
+	lspDisk       *buffer.Text   // or the disk's text it was given in the doc's place (serverText)
+	outdated      bool           // stale, as holdStale last saw it
 	diagnostics   diagnostics    // for lspVersion's text
 	tokens        semanticTokens // as the server answered for the visible lines
 	inlays        inlayHints     // the server's inlay hints for the lines it was asked about (inlay.go)

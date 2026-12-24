@@ -253,8 +253,9 @@ func TestTabPressesSkipHiddenTerminalIndices(t *testing.T) {
 		t.Fatal("terminal tab missing")
 	}
 	clickXY(d, r.X+1, r.Y)
-	openAll(t, d, "long.txt") // opens after the terminal, at index 2
-	d.Send(flatte.MenuEvent{ID: mToggleTerm})
+	s.activePane().tabs = append(s.activePane().tabs, paneTab{path: "long.txt"}) // after the terminal, at index 2
+	s.showPaneTab(0, 2, flatte.Effects[State]{})
+	s.hideTerminal()
 	d.Settle()
 	d.Frame()
 	if tabs := s.activeTabs(); len(tabs) != 3 || tabs[1].terminal != tm || tabs[2].path != "long.txt" || !s.tabHidden(tabs[1]) {
@@ -346,7 +347,7 @@ func TestClosingTheLastFileBesideHiddenTerminalsShowsNoTerminal(t *testing.T) {
 	t.Parallel()
 	d, tm := mixedPane(t) // README.md and a terminal in one pane
 	s := d.State()
-	d.Send(flatte.MenuEvent{ID: mToggleTerm}) // ⌘J: hide the terminals
+	s.hideTerminal()
 	d.Settle()
 	if s.terms.open || s.activePane().shownPath() != "README.md" {
 		t.Fatalf("hiding: open %v, shows %+v", s.terms.open, s.activePane().shownTab())

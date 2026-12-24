@@ -246,7 +246,29 @@ func Menus(s *State) []flatte.Menu {
 	for _, menu := range menuCatalog {
 		menus = append(menus, flatte.Menu{Title: menu.title, Items: items[menu.prefix]})
 	}
-	return s.menusHere(menus)
+	menus = s.menusHere(menus)
+	if s.activeOverlay() != overlayNone { // what it keeps back shows so
+		for i := range menus {
+			for j := range menus[i].Items {
+				s.dimBehindOverlay(&menus[i].Items[j])
+			}
+		}
+	}
+	return menus
+}
+
+// dimBehindOverlay disables it, or the items under it, while the open
+// overlay keeps its command back; Close Tab closes the overlay.
+func (s *State) dimBehindOverlay(it *flatte.MenuItem) {
+	for i := range it.Items {
+		s.dimBehindOverlay(&it.Items[i])
+	}
+	switch {
+	case it.ID == mCloseTab:
+		it.Disabled = false
+	case it.ID != "" && !s.commandNow(it.ID):
+		it.Disabled = true
+	}
 }
 
 // splitItems are the ways to split the terminal or the editor.
@@ -449,12 +471,16 @@ func (s *State) editMenu(id string, fx flatte.Effects[State]) {
 	}
 }
 
-// menu runs a menu choice (from the bar, a toolbar button, or a shortcut).
+// menu runs a menu choice (from the bar, a toolbar button, or a shortcut),
+// unless an overlay is open that keeps it back (commandNow).
 func (s *State) menu(id string, fx flatte.Effects[State]) {
-	if s.navigation != nil {
-		s.closeNavigation()
-	}
 	if !s.commandHere(id) {
+		return
+	}
+	if !s.commandNow(id) {
+		if id == mCloseTab { // what Close Tab closes is on top
+			s.closeOverlay()
+		}
 		return
 	}
 	s.notice = ""
@@ -482,8 +508,6 @@ func (s *State) menu(id string, fx flatte.Effects[State]) {
 		s.openFindWindow(false, fx)
 	case mFindFiles:
 		s.openFindWindow(true, fx)
-	case mSearchPane:
-		toggleSearch(s, fx)
 	case mReplaceInFiles:
 		s.openReplaceInFiles(fx)
 	case mGoToDefinition:
@@ -619,8 +643,6 @@ func (s *State) menu(id string, fx flatte.Effects[State]) {
 		s.showChanges(fx)
 	case mBranches:
 		s.openBranches(fx)
-	case mCommit:
-		toggleCommit(s, fx)
 	case mAnnotate:
 		s.toggleAnnotate()
 	case mFileHistory, mSelectionHistory:
@@ -669,25 +691,13 @@ func (s *State) menu(id string, fx flatte.Effects[State]) {
 		for _, f := range s.dirtyFiles() {
 			s.saveFile(f, fx)
 		}
-	case mToggleFiles:
-		s.flipTool(toolFiles)
-		s.leaveHidden()
-	case mToggleAgents:
-		s.flipTool(toolAgents)
-		s.leaveHidden()
-	case mToggleOutline:
-		s.flipTool(toolOutline)
-		s.leaveHidden()
-	case mToggleProblems:
-		s.toggleProblems(fx)
-	case mGitLog:
-		toggleGitLog(s, fx)
+	case mToggleFiles, mToggleAgents, mSearchPane, mToggleProblems, mCommit, mToggleOutline, mToggleTerm, mGitLog:
+		all := toolTable()
+		s.summonTool(all[slices.IndexFunc(all, func(t tool) bool { return t.cmd == id })].id, fx)
 	case mGitOwnCommits:
 		s.showOwnCommits(refHead, fx)
 	case mRunLinters:
 		s.runLinters(fx)
-	case mToggleTerm:
-		s.toggleTerminal(fx)
 	case mShowWelcome:
 		s.readWelcome(true, false, fx)
 	case mResetToolLayout:

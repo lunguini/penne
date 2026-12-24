@@ -7,6 +7,7 @@ import (
 	"io/fs"
 	"os"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/lunguini/flatte"
@@ -17,7 +18,8 @@ import (
 
 // A diff's view is a place of Go Back's history (navigation.go), as a
 // file's caret is: the line at its top, on both sides, so it is found
-// again however the diff is laid out or folded by then.
+// again however the diff is laid out or folded by then. So is a list a
+// diff opens from: a history or a list of changes.
 
 // diffPlace is where dv's view is (no path: it has nothing to show yet).
 func (s *State) diffPlace(dv *diffView) place {
@@ -219,10 +221,64 @@ func (s *State) skipGoneDiff(dv *diffView, fx flatte.Effects[State]) bool {
 	return true
 }
 
-// diffPlaceLabel is what a list calls p, a place in a diff: its file, its
-// line and what is compared ("" for a place in a file).
-func (s *State) diffPlaceLabel(p place) string {
+// listPlace is the list the editor shows as a place: a file's history or a
+// list of changes, whole (its rows are chosen, not gone to).
+func (s *State) listPlace() (place, bool) {
+	p := place{path: s.currentFile().path}
+	if cl := s.shownChanges(); cl != nil {
+		p.review = cl.agent
+		return p, true
+	}
+	return p, s.shownHistory() != nil
+}
+
+// openListPlace shows the list p is: its tab, or listed again when that
+// was closed.
+func (s *State) openListPlace(p place, fx flatte.Effects[State]) {
+	if s.pageOpen(p.path) {
+		s.openTab(p.path, true, fx)
+		return
+	}
+	if key, ok := changesOf(p.path); ok {
+		if dir, ref, ok := strings.Cut(key, againstSep); ok {
+			s.showChangeList(changeList{dir: dir, against: ref}, fx)
+			return
+		}
+		dir, session, _ := strings.Cut(key, "\x00")
+		s.openChanges(dir, session, fx).agent = p.review
+		return
+	}
+	key, ok := historyOf(p.path)
+	if !ok {
+		return
+	}
+	key, local := strings.CutPrefix(key, "\x01")
+	path, lines, _ := strings.Cut(key, "\x00")
+	from, to := 0, 0
+	if a, b, ok := strings.Cut(lines, "-"); ok {
+		from, _ = strconv.Atoi(a)
+		to, _ = strconv.Atoi(b)
+	}
+	if local {
+		s.openLocalHistory(path, from, to, lines == "/", fx)
+		return
+	}
+	s.openHistory(path, from, to, fx)
+}
+
+// pageOpen reports whether the list of tab is read, for a tab somewhere.
+func (s *State) pageOpen(tab string) bool {
+	return pageOf(s.changes, changesPrefix, tab) != nil || pageOf(s.histories, historyPrefix, tab) != nil
+}
+
+// pagePlaceLabel is what a list of places calls p when that is in a page:
+// a list by its tab's name, a diff by its file, its line and what is
+// compared ("" for a place in a file).
+func (s *State) pagePlaceLabel(p place) string {
 	key, ok := diffOf(p.path)
+	if !ok && isPage(p.path) {
+		return s.tabName(p.path)
+	}
 	if !ok {
 		return ""
 	}
