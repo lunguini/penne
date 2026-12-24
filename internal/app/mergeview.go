@@ -492,12 +492,12 @@ func (s *State) writeResolved(mv *mergeView, fx flatte.Effects[State]) {
 	savePath, keep := s.penneWrites(s.deps.savePath), s.keepBefore("Before Resolve Conflicts")
 	stale := false
 	write := func() error {
-		_, err := editOnDisk([]diskEdit{{
+		_, err := editOnDisk(diskEdit{
 			disk: disk, expected: true, expectedVersion: mv.ver, expectedTarget: mv.target,
 			change: func(was buffer.Text) (buffer.Text, error) {
 				return buffer.NewFile(lines, was.CRLF(), was.Final(), mv.endings(was.AlternateEndings())), nil
 			},
-		}}, savePath, keep)
+		}, savePath, keep)
 		if errors.Is(err, workspace.ErrChangedOnDisk) || errors.Is(err, workspace.ErrMoved) {
 			stale = true
 			return nil

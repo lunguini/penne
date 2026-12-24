@@ -18,9 +18,9 @@ func TestEditOnDiskKeepsLineEndings(t *testing.T) {
 		t.Fatal(err)
 	}
 	edit := lsp.TextEdit{Range: lsp.Range{Start: lsp.Position{Line: 1}, End: lsp.Position{Line: 1, Character: 3}}, NewText: "2"}
-	written, err := editOnDisk([]diskEdit{lspDiskEdit(path, []lsp.TextEdit{edit})}, workspace.SavePath, nil)
-	if err != nil || len(written) != 1 {
-		t.Fatalf("editOnDisk: %v, %d written", err, len(written))
+	_, err := editOnDisk(lspDiskEdit(path, []lsp.TextEdit{edit}), workspace.SavePath, nil)
+	if err != nil {
+		t.Fatalf("editOnDisk: %v", err)
 	}
 	if b, _ := os.ReadFile(path); string(b) != "one\r\n2\nthree\r\n" {
 		t.Fatalf("on disk: %q", b)

@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/lunguini/penne/internal/buffer"
 	"github.com/lunguini/penne/internal/lsp"
@@ -41,6 +42,7 @@ type diskWritten struct {
 	stamp        workspace.FileStamp
 	saved        workspace.Saved
 	inPlace      bool
+	at           time.Time
 }
 
 // stagedEdit is a diskEdit read and made, not yet saved.
@@ -55,28 +57,32 @@ type stagedEdit struct {
 
 // diskWriter is how edits on disk are saved.
 type diskWriter struct {
-	save  savePathFunc                                      // a file by itself
-	place func(*workspace.Pending) (workspace.Saved, error) // one of several, prepared
+	inPlace savePathFunc // workspace.SaveInPlace, for the files a command waits for
+	now     func() time.Time
+	save    savePathFunc                                      // a file by itself
+	place   func(*workspace.Pending) (workspace.Saved, error) // one of several, prepared
 	// ready (when set) hears what is about to be saved, all of it read and
 	// changed and none written, and stops it with an error.
 	ready func([]stagedEdit) error
 }
 
-// editOnDisk makes edits under the file system lock: each file is read
-// and changed first, so one that cannot be leaves every file as it was;
-// then they are saved (diskWriter.write). keep (when set) hears each file's
-// text before any is saved, for the local history (s.keepBefore).
-func editOnDisk(edits []diskEdit, savePath savePathFunc, keep func(string, buffer.Text)) ([]diskWritten, error) {
-	w := diskWriter{save: savePath, place: (*workspace.Pending).Place}
+// editOnDisk makes edit under the file system lock: the file is read and
+// changed, then saved with savePath. keep (when set) hears its text before
+// that, for the local history (s.keepBefore). Several files are a change
+// across files (runSteps).
+func editOnDisk(edit diskEdit, savePath savePathFunc, keep func(string, buffer.Text)) (diskWritten, error) {
+	w := diskWriter{save: savePath, now: time.Now}
 	if keep != nil {
 		w.ready = func(staged []stagedEdit) error {
-			for _, st := range staged {
-				keep(st.disk, st.before)
-			}
+			keep(staged[0].disk, staged[0].before)
 			return nil
 		}
 	}
-	return w.edit(edits)
+	written, err := w.edit([]diskEdit{edit})
+	if err != nil {
+		return diskWritten{}, err
+	}
+	return written[0], nil
 }
 
 // edit makes edits. When one cannot be saved, those saved before it are put
@@ -98,7 +104,7 @@ func (w diskWriter) edit(edits []diskEdit) ([]diskWritten, error) {
 			if err != nil {
 				return nil, saveReason(err)
 			}
-			return staged[0].written(saved), nil
+			return staged[0].written(saved, w.now()), nil
 		}
 		return w.together(staged)
 	})
@@ -107,7 +113,7 @@ func (w diskWriter) edit(edits []diskEdit) ([]diskWritten, error) {
 // saveStaged saves text as st's file by itself.
 func (w diskWriter) saveStaged(st stagedEdit, text buffer.Text, was workspace.Version, target workspace.FileTarget) (workspace.Saved, error) {
 	if st.inPlace {
-		return workspace.SaveInPlace(st.disk, text.FileString(), was, target)
+		return w.inPlace(st.disk, text.FileString(), was, target)
 	}
 	return w.save(st.disk, text.FileString(), was, target)
 }
@@ -164,13 +170,13 @@ func (w diskWriter) together(staged []stagedEdit) ([]diskWritten, error) {
 			var stuck []diskWritten
 			for j, saved := range placed {
 				if _, err := w.saveStaged(staged[j], staged[j].before, saved.Version, saved.Target); err != nil {
-					stuck = append(stuck, staged[j].written(saved)...)
+					stuck = append(stuck, staged[j].written(saved, w.now())...)
 				}
 			}
 			return stuck, namedError(st.disk, err)
 		}
 		placed = append(placed, saved)
-		written = append(written, st.written(saved)...)
+		written = append(written, st.written(saved, w.now())...)
 	}
 	return written, nil
 }
@@ -241,8 +247,8 @@ func staleEdit(err error) bool {
 const preparedPrefix = ".penne-change-"
 
 // written is st saved, by each path that leads to it.
-func (st stagedEdit) written(saved workspace.Saved) []diskWritten {
-	d := diskWritten{disk: st.disk, before: st.before, text: st.text, stamp: workspace.StatFile(st.disk), saved: saved, inPlace: st.inPlace}
+func (st stagedEdit) written(saved workspace.Saved, at time.Time) []diskWritten {
+	d := diskWritten{disk: st.disk, before: st.before, text: st.text, stamp: workspace.StatFile(st.disk), saved: saved, inPlace: st.inPlace, at: at}
 	out := []diskWritten{d}
 	for _, disk := range st.also {
 		d.disk = disk

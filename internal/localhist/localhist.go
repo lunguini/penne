@@ -234,6 +234,7 @@ func (s *Store) add(e Entry, content []byte, mark bool) (bool, error) {
 type Text struct {
 	Path    string
 	Content []byte
+	At      time.Time // zero: now
 }
 
 // KeepAll keeps texts, the files of one change, as the versions label
@@ -242,6 +243,17 @@ type Text struct {
 // power cut can lose them until the drive is next written through
 // (workspace.WriteAtomicSoon).
 func (s *Store) KeepAll(texts []Text, label string, mark bool) error {
+	return s.keepAll(texts, Entry{Label: label}, mark)
+}
+
+// KeepBaselines is KeepBaseline for the files of one change, at the cost
+// of KeepAll.
+func (s *Store) KeepBaselines(texts []Text, session string) error {
+	return s.keepAll(texts, Entry{Label: "Baseline", Baseline: session}, true)
+}
+
+// keepAll keeps texts, each as e with its path.
+func (s *Store) keepAll(texts []Text, e Entry, mark bool) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if err := s.load(); err != nil {
@@ -249,13 +261,20 @@ func (s *Store) KeepAll(texts []Text, label string, mark bool) error {
 	}
 	newest := map[string]string{} // by path: its newest version's hash
 	if !mark {
-		for _, e := range s.entries {
-			if e.Baseline == "" {
-				newest[e.Path] = e.Hash
+		for _, had := range s.entries {
+			if had.Baseline == "" {
+				newest[had.Path] = had.Hash
 			}
 		}
 	}
 	now := s.now()
+	texts = slices.Clone(texts)
+	for i := range texts {
+		if texts[i].At.IsZero() {
+			texts[i].At = now
+		}
+	}
+	slices.SortStableFunc(texts, func(a, b Text) int { return a.At.Compare(b.At) })
 	var entries []Entry
 	var contents [][]byte
 	for _, t := range texts {
@@ -267,16 +286,20 @@ func (s *Store) KeepAll(texts []Text, label string, mark bool) error {
 			continue
 		}
 		newest[t.Path] = hash
-		entries, contents = append(entries, Entry{Time: now, Path: t.Path, Label: label, Hash: hash}), append(contents, t.Content)
+		e.Time, e.Path, e.Hash = t.At, t.Path, hash
+		entries, contents = append(entries, e), append(contents, t.Content)
 	}
 	if len(entries) == 0 {
 		return nil
 	}
-	at := len(s.entries)
-	for at > 0 && s.entries[at-1].Time.After(now) {
-		at--
+	byTime := func(a, b Entry) int { return a.Time.Compare(b.Time) }
+	if err := s.keep(len(s.entries), entries, contents, workspace.WriteAtomicSoon); err != nil {
+		return err
 	}
-	return s.keep(at, entries, contents, workspace.WriteAtomicSoon)
+	if !slices.IsSortedFunc(s.entries, byTime) { // others were kept since the first of them
+		slices.SortStableFunc(s.entries, byTime)
+	}
+	return nil
 }
 
 // keeps reports whether the store keeps content.

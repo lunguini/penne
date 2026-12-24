@@ -213,7 +213,8 @@ func (s *State) runStepsOf(name string, steps []changeStep, large bool, fx flatt
 		done(s, nil)
 		return
 	}
-	write := changeWrite{name: name, root: s.root, save: s.penneWrites(s.deps.savePath), place: s.deps.placePrepared, store: s.localStore(), limit: s.deps.undoLimit, large: large, allowed: s.readOnlyAllowed(steps)}
+	writer, keep := s.penneChange()
+	write := changeWrite{name: name, root: s.root, disk: writer, keep: keep, store: s.localStore(), limit: s.deps.undoLimit, large: large, allowed: s.readOnlyAllowed(steps)}
 	for _, st := range steps {
 		if st.disk == nil {
 			write.unsaved = append(write.unsaved, st.name)
@@ -489,14 +490,14 @@ func (s *State) landSteps(name string, steps []changeStep, written []diskWritten
 // changeWrite is how a change across files is written on disk.
 type changeWrite struct {
 	name, root string
-	save       savePathFunc
-	place      func(*workspace.Pending) (workspace.Saved, error)
-	store      *localhist.Store // nil: no state is kept
-	limit      int              // the most text the journal and Undo keep (0: any)
-	large      bool             // the user agreed to more than that, which they do without
-	allowed    map[string]bool  // the read-only files the user let Penne write, by absolute path
-	unsaved    []string         // the files that change in their editors alone
-	back       bool             // the change is being taken out again: no version of the files
+	disk       diskWriter
+	keep       func([]localhist.Text) // hears each file as it ends up (nil: nobody)
+	store      *localhist.Store       // nil: no state is kept
+	limit      int                    // the most text the journal and Undo keep (0: any)
+	large      bool                   // the user agreed to more than that, which they do without
+	allowed    map[string]bool        // the read-only files the user let Penne write, by absolute path
+	unsaved    []string               // the files that change in their editors alone
+	back       bool                   // the change is being taken out again: no version of the files
 }
 
 // changesLock is the file in the project's history folder that who writes
@@ -510,7 +511,7 @@ const changesLock = "change.lock"
 // before and after are kept too, so the history names the change they came
 // with. The journal stays until the caller forgets it.
 func (w changeWrite) together(edits []diskEdit) (changeWritten, error) {
-	disk := diskWriter{save: w.save, place: w.place}
+	disk := w.disk
 	journal := ""
 	disk.ready = func(staged []stagedEdit) error {
 		if ask := w.askFirst(staged); !w.back && (ask.size > 0 || len(ask.readOnly) > 0) {
@@ -548,12 +549,14 @@ func (w changeWrite) together(edits []diskEdit) (changeWritten, error) {
 	}
 	if w.store == nil {
 		written, err := disk.edit(edits)
+		w.told(written)
 		return changeWritten{files: written}, err
 	}
 	var written []diskWritten
 	err := lockChanges(w.store.Folder(), func() error {
 		var err error
 		written, err = disk.edit(edits)
+		w.told(written)
 		if err != nil && len(written) == 0 { // else some could not be put back: the next start tells
 			changeWritten{journal: journal}.forget()
 		}
@@ -567,6 +570,18 @@ func (w changeWrite) together(edits []diskEdit) (changeWritten, error) {
 		_ = w.store.KeepAll(after, w.name, false)
 	}
 	return changeWritten{files: written, journal: journal}, err
+}
+
+// told passes on what the files written, or not put back, hold now.
+func (w changeWrite) told(written []diskWritten) {
+	if w.keep == nil || len(written) == 0 {
+		return
+	}
+	texts := make([]localhist.Text, len(written))
+	for i, d := range written {
+		texts[i] = localhist.Text{Path: d.disk, Content: []byte(d.text.FileString()), At: d.at}
+	}
+	w.keep(texts)
 }
 
 // askFirst is what of staged the user has not agreed to.

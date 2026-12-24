@@ -176,9 +176,29 @@ func keepEdit(store *localhist.Store, at time.Time, id, name string, after bool,
 
 // penneWrites is save (deps.savePath, say), which also keeps what it wrote as
 // the user's, in the history of each window that follows sessions. Every
-// write Penne makes for the user goes through it; Reject's own does not
-// (writeReviewed keeps it as the session's). It runs off the loop.
+// write Penne makes for the user goes through it, or through penneChange;
+// Reject's own does not (writeReviewed keeps it as the session's). It runs
+// off the loop.
 func (s *State) penneWrites(save savePathFunc) savePathFunc {
+	keep, now := s.keepPennes(), s.deps.now
+	return func(disk, content string, was workspace.Version, target workspace.FileTarget) (workspace.Saved, error) {
+		saved, err := save(disk, content, was, target)
+		if err == nil {
+			keep([]localhist.Text{{Path: disk, Content: []byte(content), At: now()}})
+		}
+		return saved, err
+	}
+}
+
+// penneChange is how a change across files is written: its writer hears of
+// each file as it ends up, once, with keep, whatever was put back between.
+func (s *State) penneChange() (w diskWriter, keep func([]localhist.Text)) {
+	return diskWriter{save: s.deps.savePath, inPlace: workspace.SaveInPlace, place: s.deps.placePrepared, now: s.deps.now}, s.keepPennes()
+}
+
+// keepPennes keeps texts, by the files' absolute paths, as Penne wrote them
+// for the user. It is made on the loop and runs off it.
+func (s *State) keepPennes() func(texts []localhist.Text) {
 	type kept struct {
 		store *localhist.Store
 		root  string
@@ -190,15 +210,14 @@ func (s *State) penneWrites(save savePathFunc) savePathFunc {
 			in = append(in, kept{store, w.s.root})
 		}
 	}
-	now := s.deps.now
-	return func(disk, content string, was workspace.Version, target workspace.FileTarget) (workspace.Saved, error) {
-		saved, err := save(disk, content, was, target)
-		if err == nil {
-			for _, k := range in {
-				keepEdit(k.store, now(), penneName, nameIn(k.root, disk), true, []byte(content), false)
+	return func(texts []localhist.Text) {
+		for _, k := range in {
+			named := slices.Clone(texts)
+			for i := range named {
+				named[i].Path = afterName(nameIn(k.root, named[i].Path))
 			}
+			_ = k.store.KeepBaselines(named, penneName) // not kept: a review may take the text for the session's
 		}
-		return saved, err
 	}
 }
 
@@ -345,6 +364,7 @@ func sessionTexts(store *localhist.Store, name, id string, first localhist.Entry
 		return own, false, false
 	}
 	known := false // the edit under way began on a text of own
+	begun := false // there is one under way
 	for len(before)+len(after) > 0 {
 		var e localhist.Entry
 		left := len(before) == 0 || len(after) > 0 && after[0].Time.Before(before[0].Time)
@@ -356,18 +376,18 @@ func sessionTexts(store *localhist.Store, name, id string, first localhist.Entry
 		switch {
 		case e.Time.Before(first.Time):
 		case e.Baseline == penneName: // the user's, unless it is a text known already
-			known = known && own[entryKey(e)]
+			known = begun && own[entryKey(e)]
 		case e.Baseline != id:
 			others = others || left
 			known = false
 		case !left:
-			known = own[entryKey(e)]
+			begun, known = true, own[entryKey(e)]
 		default:
 			edits = true
 			if known {
 				own[entryKey(e)] = true
 			}
-			known = false
+			begun, known = false, false
 		}
 	}
 	return own, edits, others

@@ -345,10 +345,10 @@ func (s *State) revertLocal(dv *diffView, all bool, fx flatte.Effects[State]) {
 	}
 	disk, work, keep, savePath, root := onDisk(s.root, dv.path), dv.work, s.keepBefore(keptRevert), s.penneWrites(s.deps.savePath), s.root
 	flatte.Go(fx, "localhist.revert",
-		func(context.Context) ([]diskWritten, error) {
-			return editOnDisk([]diskEdit{setWorkDisk(disk, work, lines)}, savePath, keep)
+		func(context.Context) (diskWritten, error) {
+			return editOnDisk(setWorkDisk(disk, work, lines), savePath, keep)
 		},
-		func(s *State, _ []diskWritten, err error) {
+		func(s *State, _ diskWritten, err error) {
 			if s.root != root {
 				return
 			}

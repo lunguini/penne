@@ -13,6 +13,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"go.lsp.dev/protocol"
 	"go.lsp.dev/uri"
@@ -579,14 +580,14 @@ func TestAChangeAndLinks(t *testing.T) {
 	edit := func(name, to string) diskEdit {
 		return diskEdit{disk: at(name), change: func(text buffer.Text) (buffer.Text, error) { return text.WithLines([]string{to}), nil }}
 	}
-	w := changeWrite{name: "Rename", root: root, save: workspace.SavePath, place: func(p *workspace.Pending) (workspace.Saved, error) {
+	w := changeWrite{name: "Rename", root: root, disk: diskWriter{save: workspace.SavePath, now: time.Now, place: func(p *workspace.Pending) (workspace.Saved, error) {
 		if err := os.Remove(at("b.txt")); err == nil { // before the first is placed
 			if err := os.Symlink("far.txt", at("b.txt")); err != nil {
 				t.Fatal(err)
 			}
 		}
 		return p.Place()
-	}}
+	}}}
 	if _, err := w.together([]diskEdit{edit("a.txt", "new"), edit("b.txt", "new")}); err == nil {
 		t.Fatal("written through a link made meanwhile")
 	}
@@ -595,7 +596,7 @@ func TestAChangeAndLinks(t *testing.T) {
 			t.Errorf("%s %q", name, got)
 		}
 	}
-	w.place = (*workspace.Pending).Place
+	w.disk.place = (*workspace.Pending).Place
 	written, err := w.together([]diskEdit{edit("b.txt", "new"), edit("far.txt", "new"), edit("a.txt", "new")})
 	if err != nil || len(written.files) != 3 || readFile(t, root, "far.txt") != "new\n" {
 		t.Fatalf("%d written, %v", len(written.files), err)
@@ -627,15 +628,15 @@ func TestChangeKilled(t *testing.T) {
 		}})
 	}
 	n := 0
-	w := changeWrite{name: "Rename Total → Sum", root: root, save: workspace.SavePath, store: localhist.Open(localhist.Dir(state, root), localhist.DefaultLimits, nil),
-		place: func(p *workspace.Pending) (workspace.Saved, error) {
+	w := changeWrite{name: "Rename Total → Sum", root: root, store: localhist.Open(localhist.Dir(state, root), localhist.DefaultLimits, nil),
+		disk: diskWriter{save: workspace.SavePath, now: time.Now, place: func(p *workspace.Pending) (workspace.Saved, error) {
 			if n++; n == 3 {
 				self, _ := os.FindProcess(os.Getpid())
 				_ = self.Kill()
 				select {}
 			}
 			return p.Place()
-		}}
+		}}}
 	_, _ = w.together(edits)
 }
 
@@ -967,7 +968,7 @@ func TestAChangeInOneSavedAndOneUnsavedFileIsNoted(t *testing.T) {
 	state := withState(t)
 	root := restoreRoot(t, map[string]string{"a.txt": "old\n"})
 	store := localhist.Open(localhist.Dir(state, root), localhist.DefaultLimits, nil)
-	w := changeWrite{name: "Rename", root: root, save: workspace.SavePath, place: (*workspace.Pending).Place, store: store, unsaved: []string{"b.txt"}}
+	w := changeWrite{name: "Rename", root: root, disk: diskWriter{save: workspace.SavePath, now: time.Now, place: (*workspace.Pending).Place}, store: store, unsaved: []string{"b.txt"}}
 	if _, err := w.together([]diskEdit{{disk: filepath.Join(root, "a.txt"), change: func(text buffer.Text) (buffer.Text, error) { return text.WithLines([]string{"new"}), nil }}}); err != nil {
 		t.Fatal(err)
 	}
@@ -1088,4 +1089,87 @@ func TestOneQuestionForAChange(t *testing.T) {
 		t.Fatalf("asked again: %+v", dlg.Alert)
 	}
 	shopHas(t, root, "Sum", "Total")
+}
+
+// Penne's changes across files while an agent's call waits to be allowed
+// are the user's, however they are written: a review of the session does
+// not take them for its own, and Reject asks. One put back leaves the
+// session's edit its own.
+func TestAChangeDuringAnAgentsCallIsTheUsers(t *testing.T) {
+	t.Parallel()
+	change := func(a *liveAgent) {
+		s := a.d.State()
+		var steps []changeStep
+		for _, name := range []string{"a.txt", "b.txt"} {
+			if f := s.files[name]; f != nil {
+				lines := strings.Split(strings.TrimSuffix(strings.Replace(listBase, "nine", "MINE", 1), "\n"), "\n")
+				steps = append(steps, rewriteStep(s.shared().each()[0], f, lines...))
+				continue
+			}
+			steps = append(steps, changeStep{name: name, path: s.diskPath(name), disk: &diskEdit{disk: s.diskPath(name), change: func(text buffer.Text) (buffer.Text, error) {
+				return text.WithLines(strings.Split(strings.Replace(text.String(), "nine", "MINE", 1), "\n")), nil
+			}}})
+		}
+		set := &changeSet{name: "Rename"}
+		for _, st := range steps {
+			set.files = append(set.files, &changedFile{disk: st.path})
+		}
+		s.runSteps("Rename", steps, a.fx, func(s *State, err error) {
+			if err != nil {
+				a.t.Error(err)
+			}
+			for i, c := range set.files {
+				c.landed(steps[i])
+			}
+			s.shared().keepChange(set, undoLimit)
+		})
+		a.d.Settle()
+	}
+	for name, c := range map[string]struct {
+		run  func(a *liveAgent)
+		back bool
+	}{
+		"closed files": {run: change},
+		"an open file": {run: func(a *liveAgent) { openAll(a.t, a.d, "a.txt"); change(a) }},
+		"a file a command waits for": {run: func(a *liveAgent) {
+			openAll(a.t, a.d, "a.txt")
+			a.d.State().command.waits = map[string][]*commandWait{"a.txt": {{}}}
+			change(a)
+			delete(a.d.State().command.waits, "a.txt")
+		}},
+		"Replace in Files": {run: func(a *liveAgent) { replaceAll(a.t, a.d, "nine", "MINE"); a.d.Send(key(flatte.KeyEscape)) }},
+		"undone": {back: true, run: func(a *liveAgent) {
+			openAll(a.t, a.d, "a.txt")
+			change(a)
+			a.d.Send(flatte.MenuEvent{ID: mUndo})
+			answerUndo(a.t, a.d, 0)
+		}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			a := follow(t, listRepo(t, nil), stateAt(withState(t)))
+			a.start()
+			in := map[string]any{"file_path": filepath.Join(a.root, "a.txt")}
+			a.report("PreToolUse", "tool_name", "Edit", "tool_input", in)
+			c.run(a)
+			now := readFile(t, a.root, "a.txt")
+			if strings.Contains(now, "MINE") == c.back {
+				t.Fatalf("a.txt has %q", now)
+			}
+			a.write("a.txt", strings.Replace(now, "two", "TWO", 1)) // allowed: the call's own edit
+			a.report("PostToolUse", "tool_name", "Edit", "tool_input", in)
+			tick(a.d)
+			s := a.d.State()
+			dv := diffView{path: "a.txt", review: "a"}
+			store := s.localStore()
+			first, ok, err := store.Baseline("a", "a.txt")
+			if err != nil || !ok {
+				t.Fatal("no baseline", err)
+			}
+			unsure, later := othersText(t.Context(), store, dv.path, filepath.Join(a.root, "a.txt"), "a", "HEAD", first)
+			if mine := unsure != "" || later; mine == c.back {
+				t.Fatalf("unsure %q, later %v", unsure, later)
+			}
+		})
+	}
 }

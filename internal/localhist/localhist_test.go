@@ -267,7 +267,7 @@ func TestPruneStoresDropsStoresUnusedForMaxAge(t *testing.T) {
 func TestKeepAllKeepsAChangesFiles(t *testing.T) {
 	t.Parallel()
 	s, c, dir := newStore(t, DefaultLimits)
-	texts := []Text{{"a", []byte("a\n")}, {"b", []byte("b\n")}, {"bin", []byte("\x00")}}
+	texts := []Text{{Path: "a", Content: []byte("a\n")}, {Path: "b", Content: []byte("b\n")}, {Path: "bin", Content: []byte("\x00")}}
 	for _, step := range []struct {
 		label string
 		mark  bool
@@ -289,5 +289,34 @@ func TestKeepAllKeepsAChangesFiles(t *testing.T) {
 	}
 	if n := objects(t, dir); n != 2 {
 		t.Fatalf("%d objects", n)
+	}
+}
+
+// The texts of one change kept for a session go in their places in time,
+// among others kept since.
+func TestKeepBaselinesInTheirPlaces(t *testing.T) {
+	t.Parallel()
+	s, c, dir := newStore(t, DefaultLimits)
+	first := c.t
+	if err := s.KeepBaseline(first.Add(2*time.Minute), "a", "x", []byte("second\n"), false); err != nil {
+		t.Fatal(err)
+	}
+	c.t = first.Add(time.Hour)
+	if err := s.KeepBaselines([]Text{{Path: "x", Content: []byte("third\n"), At: first.Add(3 * time.Minute)}, {Path: "x", Content: []byte("first\n"), At: first.Add(time.Minute)}}, "me"); err != nil {
+		t.Fatal(err)
+	}
+	for _, s := range []*Store{s, Open(dir, DefaultLimits, c.now)} {
+		var got string
+		all, err := s.Baselines("x")
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, e := range all {
+			text, _ := s.Content(e)
+			got += e.Baseline + " " + string(text)
+		}
+		if got != "me first\na second\nme third\n" {
+			t.Fatalf("kept %q", got)
+		}
 	}
 }

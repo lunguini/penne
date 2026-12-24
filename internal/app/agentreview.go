@@ -463,7 +463,7 @@ func (s *State) writeReviewed(dv *diffView, lines []string, remove bool, fx flat
 				return struct{}{}, err
 			})
 		}
-		_, err := editOnDisk([]diskEdit{setWorkDisk(disk, work, lines)}, savePath, keep)
+		_, err := editOnDisk(setWorkDisk(disk, work, lines), savePath, keep)
 		return struct{}{}, err
 	}
 	flatte.Go(fx, "review.write:"+key,
