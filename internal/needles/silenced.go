@@ -151,6 +151,11 @@ func (a *analysis) silencedFinding(added []suppression) Finding {
 	first := added[0].line
 	evidence := "New on line " + strconv.Itoa(first) + ": " + truncate(strings.TrimSpace(a.new.lineText(first)), 100) + "."
 	f := a.finding(CheckerSilenced, first, first, "", evidence)
+	if len(added) > 1 {
+		for _, s := range added {
+			f.Places = append(f.Places, Place{f.Path, s.line})
+		}
+	}
 	if len(added) == 1 {
 		f.Message = "The checker was silenced: " + joined + "."
 	} else {
@@ -247,6 +252,7 @@ func collapseSilenced(found []Finding) []Finding {
 		return found
 	}
 	var first Finding
+	var places []Place
 	directives, explained := 0, true
 	for _, f := range found {
 		if f.Kind != CheckerSilenced {
@@ -257,6 +263,9 @@ func collapseSilenced(found []Finding) []Finding {
 			n = 1
 		}
 		directives += n
+		if places = append(places, f.Places...); len(f.Places) == 0 {
+			places = append(places, Place{f.Path, f.StartLine})
+		}
 		if !f.Explained {
 			explained = false
 		}
@@ -264,7 +273,7 @@ func collapseSilenced(found []Finding) []Finding {
 			first = f
 		}
 	}
-	one := Finding{Kind: CheckerSilenced, Path: first.Path, StartLine: first.StartLine, EndLine: first.EndLine, Explained: explained}
+	one := Finding{Kind: CheckerSilenced, Path: first.Path, StartLine: first.StartLine, EndLine: first.EndLine, Explained: explained, Places: places}
 	one.Message = strconv.Itoa(len(files)) + " files silence the checker: " + strconv.Itoa(directives) + " directives."
 	one.Evidence = "For example " + first.Path + ":" + strconv.Itoa(first.StartLine) + ": " + truncate(strings.TrimSpace(first.Evidence), 100)
 	if explained {

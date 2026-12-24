@@ -16,6 +16,9 @@ package needles
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/binary"
+	"maps"
 	"sort"
 	"strconv"
 	"strings"
@@ -36,18 +39,18 @@ const (
 	// out or behind a condition that is never true. A deleted test is no finding: on real
 	// history nearly every one went with the feature it tested.
 	TestsWeakened Kind = "tests-weakened"
-	// CheckerSilenced: a lint or type checker was turned off for a line, or
-	// a strictness setting relaxed.
-	CheckerSilenced Kind = "checker-silenced"
 	// ErrorsDropped: an error a call returns is no longer received, raised
 	// or returned, or a new handler only passes or logs.
 	ErrorsDropped Kind = "errors-dropped"
+	// CheckerSilenced: a lint or type checker was turned off for a line, or
+	// a strictness setting relaxed.
+	CheckerSilenced Kind = "checker-silenced"
 	// Leftover: a conflict marker, a debugging stop, a stub, a home path, a
 	// credential, or code commented out.
 	Leftover Kind = "leftover"
 )
 
-var kindRank = map[Kind]int{TestsWeakened: 0, CheckerSilenced: 1, ErrorsDropped: 2, Leftover: 3}
+var kindRank = map[Kind]int{TestsWeakened: 0, ErrorsDropped: 1, CheckerSilenced: 2, Leftover: 3}
 
 // InputFile is one changed file, both sides split into lines without their
 // endings. A deleted file has no NewLines, an added one no OldLines. Diff may
@@ -64,7 +67,8 @@ type InputFile struct {
 // Finding is one fact. Lines are one-based on the new side and EndLine is inclusive;
 // Evidence quotes what proves it, never a credential's value. Explained says
 // the change itself gives its reason, as a nolint with one on its line: a
-// fact still, but one to show after those that give none.
+// fact still, but one to show after those that give none. A finding that tells
+// several places at once has them all in Places, in order, else none.
 type Finding struct {
 	Kind      Kind
 	Path      string
@@ -73,10 +77,16 @@ type Finding struct {
 	Message   string
 	Evidence  string
 	Explained bool
+	Places    []Place
 }
 
-// Budget bounds the work and the answer. A zero field takes its default;
-// MaxFindings cannot exceed DefaultFindings.
+// Place is a line, one-based on the new side, of a file.
+type Place struct {
+	Path string
+	Line int
+}
+
+// Budget bounds the work and the answer. A zero field takes its default.
 type Budget struct {
 	MaxFiles     int
 	MaxBytes     int // both sides of every file together
@@ -87,13 +97,17 @@ type Budget struct {
 	ParseTimeout time.Duration // one tree-sitter parse
 }
 
-// DefaultFindings is the most a Report lists; the rest are counted.
-const DefaultFindings = 12
+// The default Budget where a caller plans with it: how many findings a Report
+// lists, the rest being counted, and how much text is read, in all and of one
+// side of a file.
+const (
+	DefaultFindings  = 12
+	DefaultBytes     = 16 << 20
+	DefaultFileBytes = 2 << 20
+)
 
 const (
 	defaultFiles        = 500
-	defaultBytes        = 16 << 20
-	defaultFileBytes    = 2 << 20
 	defaultLines        = 100_000
 	defaultDuration     = 1500 * time.Millisecond
 	defaultParseTimeout = 150 * time.Millisecond
@@ -103,13 +117,23 @@ const (
 type Report struct {
 	Findings  []Finding
 	Omitted   int  // findings beyond the cap
-	Truncated bool // a budget stopped the analysis; later files were not read
+	Truncated bool // a budget left files out: they were not read, not found clean
 }
 
 // Analyze proves what it can about files and returns the findings, ordered by
 // kind, path and line. It stops at once when ctx is done or the budget is
 // spent; what it found by then is returned with Truncated set.
 func Analyze(ctx context.Context, files []InputFile, limits Budget) Report {
+	return new(Memory).Analyze(ctx, files, limits)
+}
+
+// Memory keeps what Analyze found in each file, so that analyzing a change
+// again reads only the files that are not as they were. It is for one
+// analysis at a time.
+type Memory struct{ found map[[32]byte][]Finding }
+
+// Analyze is the package's Analyze, reading only what m does not know.
+func (m *Memory) Analyze(ctx context.Context, files []InputFile, limits Budget) Report {
 	if ctx == nil {
 		ctx = context.Background()
 	}
@@ -126,9 +150,14 @@ func Analyze(ctx context.Context, files []InputFile, limits Budget) Report {
 			truncated = true
 			break
 		}
-		size := sideBytes(files[i].OldLines) + sideBytes(files[i].NewLines)
+		oldBytes, newBytes := sideBytes(files[i].OldLines), sideBytes(files[i].NewLines)
+		if max(oldBytes, newBytes) > limits.MaxFileBytes {
+			truncated = true
+			continue
+		}
+		size := oldBytes + newBytes
 		lines := len(files[i].OldLines) + len(files[i].NewLines)
-		if size > limits.MaxBytes-usedBytes || lines > limits.MaxLines-usedLines || sideBytes(files[i].OldLines) > limits.MaxFileBytes || sideBytes(files[i].NewLines) > limits.MaxFileBytes {
+		if size > limits.MaxBytes-usedBytes || lines > limits.MaxLines-usedLines {
 			truncated = true
 			break
 		}
@@ -146,14 +175,25 @@ func Analyze(ctx context.Context, files []InputFile, limits Budget) Report {
 	unmarkMoved(analyses)
 
 	var found []Finding
+	known := make(map[[32]byte][]Finding, len(analyses))
 	for _, a := range analyses {
-		a.run()
-		found = append(found, a.findings...)
-		if ctx.Err() != nil {
+		key := a.sum()
+		had, ok := m.found[key]
+		if !ok {
+			a.run()
+			had = a.findings
+		}
+		found = append(found, had...)
+		if ctx.Err() != nil { // it may not have been read to its end
 			truncated = true
 			break
 		}
+		known[key] = had
 	}
+	if truncated {
+		maps.Copy(known, m.found)
+	}
+	m.found = known
 	found = collapseSilenced(found)
 	found = dedupe(found)
 	sort.SliceStable(found, func(i, j int) bool { return less(found[i], found[j]) })
@@ -168,15 +208,15 @@ func normalizeBudget(b Budget) Budget {
 		b.MaxFiles = defaultFiles
 	}
 	if b.MaxBytes <= 0 {
-		b.MaxBytes = defaultBytes
+		b.MaxBytes = DefaultBytes
 	}
 	if b.MaxFileBytes <= 0 {
-		b.MaxFileBytes = defaultFileBytes
+		b.MaxFileBytes = DefaultFileBytes
 	}
 	if b.MaxLines <= 0 {
 		b.MaxLines = defaultLines
 	}
-	if b.MaxFindings <= 0 || b.MaxFindings > DefaultFindings {
+	if b.MaxFindings <= 0 {
 		b.MaxFindings = DefaultFindings
 	}
 	if b.MaxDuration <= 0 {
@@ -242,6 +282,38 @@ func newAnalysis(ctx context.Context, file InputFile, limits Budget) *analysis {
 	a.skipped = skipFile(file.Path, file.NewLines)
 	a.d = changedLines(ctx, file)
 	return a
+}
+
+// sum names all that run reads: the file's text, its language, and which of
+// its lines count as changed, which the other files have a say in.
+func (a *analysis) sum() (sum [32]byte) {
+	h := sha256.New()
+	var buf []byte
+	text := func(s string) {
+		buf = append(binary.AppendUvarint(buf[:0], uint64(len(s))), s...)
+		h.Write(buf)
+	}
+	text(a.file.Path)
+	text(a.lang)
+	for _, side := range []struct {
+		lines   []string
+		changed []bool
+	}{{a.file.OldLines, a.d.old}, {a.file.NewLines, a.d.new}} {
+		h.Write(binary.AppendUvarint(buf[:0], uint64(len(side.lines))))
+		for i, line := range side.lines {
+			text(line)
+			if side.changed[i] {
+				h.Write([]byte{1})
+			} else {
+				h.Write([]byte{0})
+			}
+		}
+	}
+	for _, i := range a.d.same {
+		h.Write(binary.AppendUvarint(buf[:0], uint64(i)))
+	}
+	h.Sum(sum[:0])
+	return sum
 }
 
 // run reads one file with every detector that fits its language.

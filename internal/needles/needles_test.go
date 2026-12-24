@@ -30,8 +30,59 @@ func TestAnalyzeOrdersByKindAndCapsFindings(t *testing.T) {
 	if len(got.Findings) != 2 || got.Omitted != 1 {
 		t.Fatalf("cap of two = %d findings, %d omitted: %#v", len(got.Findings), got.Omitted, got)
 	}
-	if got = Analyze(context.Background(), files, Budget{MaxFindings: 99}); got.Omitted != 0 || len(got.Findings) != 3 {
-		t.Fatalf("MaxFindings above the default is clamped: %#v", got)
+	var many []InputFile
+	for i := range DefaultFindings + 3 {
+		f := files[0]
+		f.Path = fmt.Sprintf("p/%02d.go", i)
+		many = append(many, f)
+	}
+	if got = Analyze(context.Background(), many, Budget{}); got.Omitted != 3 || len(got.Findings) != DefaultFindings {
+		t.Fatalf("the default cap: %d findings, %d omitted", len(got.Findings), got.Omitted)
+	}
+	if got = Analyze(context.Background(), many, Budget{MaxFindings: 99}); got.Omitted != 0 || len(got.Findings) != len(many) {
+		t.Fatalf("a caller may ask for more: %d findings, %d omitted", len(got.Findings), got.Omitted)
+	}
+}
+
+func TestErrorsComeBeforeSilencedCheckers(t *testing.T) {
+	if !less(Finding{Kind: ErrorsDropped, Path: "z"}, Finding{Kind: CheckerSilenced, Path: "a"}) {
+		t.Fatal("a silenced checker comes before a dropped error")
+	}
+}
+
+// Analyzing again reads only what is not as it was, and that by the whole
+// change: a line another file lost makes this one's a move.
+func TestMemoryReadsOnlyWhatChanged(t *testing.T) {
+	stop := InputFile{Path: "p/a.go", Language: "go", OldLines: splitLines("package p\n\nfunc f() {\n\twork()\n}"), NewLines: splitLines("package p\n\nfunc f() {\n\truntime.Breakpoint()\n\twork()\n}")}
+	other := InputFile{Path: "p/b.go", Language: "go", OldLines: splitLines("package p\n\nfunc g() {}"), NewLines: splitLines("package p\n\nfunc g() { work() }")}
+	var m Memory
+	if got := m.Analyze(context.Background(), []InputFile{stop, other}, Budget{}); len(got.Findings) != 1 {
+		t.Fatalf("first: %#v", got)
+	}
+	for key, found := range m.found { // what is known is told, not read again
+		for i := range found {
+			m.found[key][i].Message = "known"
+		}
+	}
+	got := m.Analyze(context.Background(), []InputFile{other, stop}, Budget{})
+	if len(got.Findings) != 1 || got.Findings[0].Message != "known" {
+		t.Fatalf("again: %#v", got)
+	}
+	other.OldLines = splitLines("package p\n\nfunc g() {\n\truntime.Breakpoint()\n}")
+	if got = m.Analyze(context.Background(), []InputFile{stop, other}, Budget{}); len(got.Findings) != 0 {
+		t.Fatalf("the stop moved here from the other file: %#v", got)
+	}
+	if len(m.found) != 2 {
+		t.Fatalf("%d files kept", len(m.found))
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	stop.NewLines = append(stop.NewLines, "// end")
+	if got = m.Analyze(ctx, []InputFile{stop}, Budget{}); !got.Truncated {
+		t.Fatal("a cancelled analysis says it is whole")
+	}
+	if got = m.Analyze(context.Background(), []InputFile{stop}, Budget{}); len(got.Findings) != 1 {
+		t.Fatalf("a file given up half way is taken for clean: %#v", got)
 	}
 }
 
@@ -55,6 +106,11 @@ func TestAnalyzeStopsAtItsBudget(t *testing.T) {
 	got = Analyze(context.Background(), []InputFile{nolint}, Budget{MaxFileBytes: 20})
 	if !got.Truncated || len(got.Findings) != 0 {
 		t.Fatalf("a side over MaxFileBytes is skipped: %#v", got)
+	}
+	nolint.NewLines = append(nolint.NewLines, "// "+strings.Repeat("x", 400))
+	got = Analyze(context.Background(), []InputFile{nolint, prints}, Budget{MaxFileBytes: 200})
+	if !got.Truncated || len(got.Findings) != 1 || got.Findings[0].Path != "p/b.go" {
+		t.Fatalf("one large file keeps the next from being read: %#v", got)
 	}
 }
 
@@ -238,6 +294,9 @@ func TestALinterUpgradeIsOneFindingForTheChange(t *testing.T) {
 	f := got.Findings[0]
 	if !strings.HasPrefix(f.Message, "6 files silence the checker: 6 directives.") || !f.Explained {
 		t.Fatalf("one finding for the change, explained: %#v", f)
+	}
+	if len(f.Places) != 6 || f.Places[0] != (Place{"p/file0.go", 4}) || f.Places[5] != (Place{"p/file5.go", 4}) {
+		t.Fatalf("it tells every place: %#v", f.Places)
 	}
 	// Up to five files, each file keeps its own.
 	got = Analyze(context.Background(), files[:5], Budget{})
