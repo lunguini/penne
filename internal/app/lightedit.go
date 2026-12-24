@@ -200,6 +200,7 @@ var lightDenied = map[string]bool{
 	mSearchPane: true, mToggleFiles: true, mToggleAgents: true, mToggleOutline: true, mToggleProblems: true,
 	mRunLinters: true, mToggleTerm: true, mResetToolLayout: true, mShowWelcome: true, mTerminalFocus: true,
 	mBranches: true, mAnnotate: true, mPane1: true, mPane2: true, mPane3: true, mPane4: true,
+	mNewFile: true, mRenameFile: true, mTrashFile: true,
 }
 
 // lightDeniedMenus are the menus (command ID prefixes) the light editor

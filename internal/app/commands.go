@@ -121,6 +121,9 @@ const (
 	mSelectOutput         = "term.selectOutput"
 	mCopyOutput           = "term.copyOutput"
 	mCloseTab             = "file.closeTab"
+	mNewFile              = "file.newFile"
+	mRenameFile           = "file.rename"
+	mTrashFile            = "file.trash"
 	mSplit                = "view.split"
 	mSplitDown            = "view.splitDown"
 	mSplitLeft            = "view.splitLeft"
@@ -172,6 +175,7 @@ const (
 	anywhere   scope = iota // in the panes Penne owns, whatever has focus
 	inEditor                // only with the editor focused
 	inTerminal              // only with a terminal focused
+	inFiles                 // only with the Files tree focused
 )
 
 // allows reports whether a command of scope sc can run with pane focused.
@@ -181,8 +185,17 @@ func (sc scope) allows(pane Pane) bool {
 		return pane == PaneEditor
 	case inTerminal:
 		return pane == PaneTerminal
+	case inFiles:
+		return pane == PaneTree
 	}
 	return true
+}
+
+// sharesScope reports whether a and b can both act with one pane focused:
+// commands of two panes (the editor's and the Files tree's) may share a
+// chord, each taken only with its pane focused.
+func (a command) sharesScope(b command) bool {
+	return a.scope == b.scope || a.scope == anywhere || b.scope == anywhere
 }
 
 // command is one thing Penne can do. keys are its chords as the settings
@@ -209,6 +222,11 @@ var commands = []command{
 	// focused, anywhere else a new window tab. The TUI has no window tabs,
 	// so it has no chord to send: its New Terminal is ⌥T.
 	{id: mNewTab, label: "New Tab", keys: []string{"cmd+t"}},
+	// The Files commands act on the tree's row, only with the tree
+	// focused: their chords may be the editor's (⇧F6, ⌘⌫).
+	{id: mNewFile, label: "New File…", keys: []string{"cmd+n", "ctrl+n"}, scope: inFiles},
+	{id: mRenameFile, label: "Rename…", keys: []string{"f2"}, scope: inFiles},
+	{id: mTrashFile, label: treeTrashLabel(), keys: []string{"cmd+backspace", "ctrl+backspace"}, scope: inFiles},
 	{id: mOpen, label: "Open…", keys: []string{"cmd+o", "ctrl+o"}},
 	{id: mOpenFolder, label: "Open Folder…", keys: []string{"cmd+shift+o", "alt+shift+o", "ctrl+shift+o"}},
 	{id: mAddFolder, label: "Add Folder to Workspace…"},
@@ -500,6 +518,7 @@ var presets = []preset{
 		mSwitchWorkspace:      {"ctrl+alt+shift+o", "ctrl+alt+w"}, // ⌃⌥O optimizes imports
 		mParameterInfo:        {"cmd+p", "alt+p"},
 		mRename:               {"shift+f6"},
+		mRenameFile:           {"shift+f6"}, // F2 is Next Problem there
 		mSurround:             {"alt+cmd+t"},
 		mRefactorThis:         {"ctrl+t"},
 		mToggleAgents:         {"cmd+alt+shift+b", "ctrl+alt+a"}, // ⌥⌘B goes to the implementation
@@ -847,6 +866,11 @@ func (s *State) terminalShortcut(k flatte.KeyEvent, fx flatte.Effects[State]) bo
 // editorShortcut is shortcut for the chords that need the editor focused.
 func (s *State) editorShortcut(k flatte.KeyEvent, fx flatte.Effects[State]) bool {
 	return s.shortcutIn(k, fx, inEditor)
+}
+
+// treeShortcut is shortcut for the chords that need the Files tree focused.
+func (s *State) treeShortcut(k flatte.KeyEvent, fx flatte.Effects[State]) bool {
+	return s.shortcutIn(k, fx, inFiles)
 }
 
 func (s *State) shortcutIn(k flatte.KeyEvent, fx flatte.Effects[State], where scope) bool {

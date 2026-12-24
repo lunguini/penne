@@ -976,13 +976,10 @@ func (s *State) key(k flatte.KeyEvent, fx flatte.Effects[State]) {
 func (s *State) treeKey(k flatte.KeyEvent, fx flatte.Effects[State]) {
 	tree := s.filesTree()
 	id := tree.CursorID()
+	if s.treeShortcut(k, fx) { // New File, Rename and Move to Trash by the keymap
+		return
+	}
 	switch {
-	case k.Key == flatte.KeyF2:
-		s.beginTreeRename(id)
-	case k.Key == flatte.KeyBackspace && primary(k):
-		if id != "" {
-			s.confirmTreeTrash(id, fx)
-		}
 	case isRune(k, 'k'):
 		tree.MoveUp()
 	case isRune(k, 'j'):

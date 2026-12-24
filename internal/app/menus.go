@@ -191,7 +191,7 @@ func Menus(s *State) []flatte.Menu {
 	}
 	items := map[string][]flatte.MenuItem{
 		menuFilePrefix: {
-			item(mOpen), item(mOpenFolder), item(mOpenAsProject),
+			item(mNewFile), sep, item(mOpen), item(mOpenFolder), item(mOpenAsProject),
 			sep, item(mNewWorkspace), item(mOpenWorkspace), item(mSwitchWorkspace), saveWorkspaceAs, renameWorkspace,
 			item(mAddFolder), removeFolder,
 			sep, item(mRecentFiles), item(mRecentLocations),
@@ -656,6 +656,12 @@ func (s *State) menu(id string, fx flatte.Effects[State]) {
 		for _, f := range s.dirtyFiles() {
 			s.saveFile(f, fx)
 		}
+	case mNewFile:
+		s.beginTreeEdit(treeCreateFile, s.filesTree().CursorID())
+	case mRenameFile:
+		s.beginTreeRename(s.filesTree().CursorID())
+	case mTrashFile:
+		s.confirmTreeTrash(s.filesTree().CursorID(), fx)
 	case mToggleFiles:
 		s.flipTool(toolFiles)
 		s.leaveHidden()

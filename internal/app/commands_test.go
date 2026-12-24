@@ -14,6 +14,7 @@ import (
 func TestCommandsAreDistinct(t *testing.T) {
 	t.Parallel()
 	ids := map[string]bool{}
+	var bound []command // those with chords so far: a chord is theirs only within their scope
 	var all []keyBinding
 	for _, c := range commands {
 		if ids[c.id] {
@@ -29,12 +30,12 @@ func TestCommandsAreDistinct(t *testing.T) {
 				t.Errorf("%s: %s: %v", c.id, chord, err)
 				continue
 			}
-			for _, other := range all {
-				if k.overlaps(other) {
-					t.Errorf("%s: chord %s is another command's", c.id, chord)
+			for i, other := range all {
+				if k.overlaps(other) && c.sharesScope(bound[i]) {
+					t.Errorf("%s: chord %s is %s's", c.id, chord, bound[i].id)
 				}
 			}
-			all = append(all, k)
+			bound, all = append(bound, c), append(all, k)
 		}
 	}
 	withChords := 0
