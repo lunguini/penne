@@ -238,7 +238,12 @@ func (s *State) findUsages(fx flatte.Effects[State]) {
 		}}, fx)
 }
 
+// wordUnderCaret is the word at doc's caret; none without a doc, as where a
+// page or a file still loading shows.
 func wordUnderCaret(doc *editor.View) (string, buffer.Pos, bool) {
+	if doc == nil {
+		return "", buffer.Pos{}, false
+	}
 	cur := doc.Cursor()
 	line := doc.Line(cur.Line)
 	start, end, ok := wordRange(line, cur.Col)

@@ -152,12 +152,8 @@ func (s *State) whyNot(id string) string {
 	}
 	f := s.currentFile()
 	switch {
-	case (id == mNextChange || id == mPrevChange) && s.shownDiff() == nil:
-		why := commandName(id) + " steps through a diff"
-		if c := s.chord(mShowChanges); c != "" && f.ready() {
-			why += ": " + c + " shows this file's"
-		}
-		return why
+	case (id == mNextChange || id == mPrevChange) && s.shownDiff() == nil && !f.ready():
+		return commandName(id) + " works in a file or a diff"
 	case slices.Contains(serverCommands, id) || id == mGoToDefinition || id == mFindUsages:
 		if !f.ready() {
 			return commandName(id) + " works in a file's code"

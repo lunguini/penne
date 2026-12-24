@@ -223,6 +223,9 @@ func TestCommandsStayBehindOverlays(t *testing.T) {
 			s.settings.cfg.Editor, s.settings.cfg.Appearance, s.docStamp(), s.currentFile().doc.Cursor(), len(s.navigationBack), s.branches.busy != nil, s.diffText)
 	}
 	for _, o := range overlayTable {
+		if o.pass != nil { // TestPeekPassesCommandsOn
+			continue
+		}
 		open := overlayOpeners[o.kind]
 		if open == nil {
 			if o.kind != overlayDiffOverflow && o.kind != overlaySymbols && o.kind != overlayFont { // of a diff, or the settings page

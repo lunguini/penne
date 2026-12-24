@@ -67,7 +67,7 @@ func TestChordsThatCannotRunSayWhy(t *testing.T) {
 		}
 	}
 	pressChord(t, d, "f7")
-	if s.notice != "Next Change steps through a diff: ⌥D shows this file's" {
+	if s.notice != "Not in a git repository" {
 		t.Errorf("F7 in a file: %q", s.notice)
 	}
 	s.navigationForward = nil

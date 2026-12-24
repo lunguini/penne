@@ -116,22 +116,14 @@ func (s *State) nextUnreviewed(fx flatte.Effects[State]) {
 	s.goToStop(cl, stops, start, true, fx)
 }
 
-// reviewAt is where the walk is in dv: at the last picked change, else (on)
-// before the first one that is not above the view.
+// reviewAt is where the walk is in dv (currentChange), the last change when
+// all are above the view.
 func (dv *diffView) reviewAt(s *State) (index int, on bool) {
-	hs := dv.hunks()
-	for i := len(hs) - 1; i >= 0; i-- {
-		if dv.hunkPicked(hs[i]) {
-			return i, false
-		}
+	index, on = s.currentChange(dv)
+	if n := len(dv.hunks()); index == n {
+		return n - 1, false
 	}
-	rows := s.diffRows(dv)
-	for i := max(int(math.Ceil(dv.pos)), 0); i < len(rows); i++ {
-		if at := dv.hunkAt(hs, rows[i]); at >= 0 {
-			return at, true
-		}
-	}
-	return len(hs) - 1, false
+	return index, on
 }
 
 // hunkAt is which of hs, dv's changes, the changed row r is in (-1: an
@@ -217,31 +209,10 @@ func (s *State) goToStop(cl *changeList, stops []reviewStop, start int, whole bo
 	}
 }
 
-// showReviewHunk picks dv's change i and scrolls to it.
+// showReviewHunk picks dv's change i, and only that, and shows it.
 func (s *State) showReviewHunk(dv *diffView, i int) {
-	h := dv.hunks()[i]
-	dv.clearPicks()
-	dv.chosen, dv.remark = nil, ""
-	dv.pickA, dv.pickB = map[int]bool{}, map[int]bool{}
-	as, bs := opLines(dv.ops[h.from:h.to])
-	for _, a := range as {
-		dv.pickA[a] = true
-	}
-	for _, b := range bs {
-		dv.pickB[b] = true
-	}
-	if dv.semantic != nil && dv.hideFormatting {
-		if dv.semanticOpen == nil {
-			dv.semanticOpen = map[int]bool{}
-		}
-		dv.semanticOpen[i] = true
-		dv.foldVersion++
-	}
-	if len(as) > 0 {
-		s.jumpToDiffLine(dv, as[0], false)
-	} else {
-		s.jumpToDiffLine(dv, bs[0], true)
-	}
+	dv.pickChange(i)
+	s.showCurrent(dv)
 }
 
 // landReview shows the change dv was opened for, once it is compared. When

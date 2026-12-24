@@ -154,6 +154,9 @@ const (
 	mNextComment          = "review.nextComment"
 	mPrevComment          = "review.prevComment"
 	mSendComments         = "review.sendComments"
+	mPeekChange           = "review.peekChange"
+	mRevertChange         = "review.revertChange"
+	mStageLines           = "review.stageLines"
 	mBranches             = "view.branches"
 	mCommit               = "git.commit"
 	mPush                 = "git.push"
@@ -349,6 +352,9 @@ var commands = []command{
 	{id: mSemanticDiff, label: "Semantic Diff"},
 	{id: mNextChange, label: "Next Change", keys: []string{"cmd+alt+shift+]", "f7"}, scope: inEditor},
 	{id: mPrevChange, label: "Previous Change", keys: []string{"cmd+alt+shift+[", "shift+f7"}, scope: inEditor},
+	{id: mPeekChange, label: "Peek Change", keys: []string{"alt+shift+f7"}, scope: inEditor},
+	{id: mRevertChange, label: "Revert Change", keys: []string{"cmd+alt+z", "ctrl+alt+z"}, scope: inEditor},
+	{id: mStageLines, label: "Stage Lines", keys: []string{"cmd+alt+shift+s", "alt+a"}, scope: inEditor},
 	{id: mNextUnreviewed, label: "Next Unreviewed Change", keys: []string{"cmd+alt+u", "ctrl+alt+u"}, scope: inEditor},
 	{id: mAcceptNext, label: "Accept Change and Go to Next", keys: []string{"cmd+alt+y", "ctrl+alt+y"}, scope: inEditor},
 	{id: mComment, label: "Comment on Change…", keys: []string{"cmd+alt+'", "alt+m"}, scope: inEditor},

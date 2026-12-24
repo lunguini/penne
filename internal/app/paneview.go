@@ -264,7 +264,7 @@ func (v paneView) editorPane(g bool, p *theme.Palette) layout.Node {
 			}
 		}
 	}
-	bodyKids := []layout.Node{content}
+	bodyKids := append([]layout.Node{content}, v.changeNodes(g)...)
 	if sticky != nil {
 		bodyKids = append(bodyKids, sticky) // an overlay: it sizes nothing
 	}

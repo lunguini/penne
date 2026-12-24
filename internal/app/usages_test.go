@@ -137,3 +137,16 @@ func TestUsagesPaneKeys(t *testing.T) {
 		t.Fatalf("field %q, row %+v", s.search.field, s.search.rows[s.search.sel])
 	}
 }
+
+// Find Usages where no file's text shows: a page alone, in an app that has
+// opened no file.
+func TestFindUsagesWithoutAFile(t *testing.T) {
+	t.Parallel()
+	d := launch(t, restoreRoot(t, map[string]string{"a.txt": "a\n"}))
+	d.Send(flatte.MenuEvent{ID: mSettings})
+	d.Send(flatte.MenuEvent{ID: mFindUsages})
+	d.Settle()
+	if d.State().navigation != nil {
+		t.Fatal("usages of nothing")
+	}
+}

@@ -923,6 +923,7 @@ func TestDesignReviewSnapshots(t *testing.T) {
 		{"review-brief", reviewBriefSnapshot},
 		{"git-log", gitLogSnapshot},
 		{"blame", blameSnapshot},
+		{"change-marks", changeMarksSnapshot},
 		{"merge", mergeSnapshot},
 		{"welcome", func(t *testing.T) *State {
 			s := testScannedState(t, copyFixture(t), "README.md")

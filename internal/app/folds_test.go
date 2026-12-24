@@ -334,7 +334,7 @@ func TestFoldWithoutLineNumbersAndSoftWrap(t *testing.T) {
 		t.Fatalf("fold: %+v", f.doc.Folds())
 	}
 	frame := frameText(d.Frame())
-	if !strings.Contains(frame, "▸ func f() { ⋯") || strings.Contains(frame, "return") || !strings.Contains(frame, "func g()") {
+	if !strings.Contains(frame, "▸  func f() { ⋯") || strings.Contains(frame, "return") || !strings.Contains(frame, "func g()") {
 		t.Fatalf("the folded function without line numbers:\n%s", frame)
 	}
 	// The chevron is the margin's first cell; a click there unfolds, and

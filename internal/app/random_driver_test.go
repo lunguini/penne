@@ -364,11 +364,16 @@ func runRandomApp(tb testing.TB, seed int64, actions []appRandomAction, steps in
 		}
 		if s.activeOverlay() != overlayNone {
 			before := s.activeOverlay()
-			if err := send(key(flatte.KeyEscape), label+" Escape active overlay"); err != nil {
-				return err
+			for range 2 { // a context menu open over it, from a click before, takes the first
+				if s.activeOverlay() == overlayNone {
+					break
+				}
+				if err := send(key(flatte.KeyEscape), label+" Escape active overlay"); err != nil {
+					return err
+				}
 			}
 			if s.activeOverlay() != overlayNone {
-				return fmt.Errorf("overlay %v remained open after Escape from %s", before, label)
+				return fmt.Errorf("overlay %v: %v open after Escape from %s", before, s.activeOverlay(), label)
 			}
 		}
 		if err := answerDialogs(label); err != nil {

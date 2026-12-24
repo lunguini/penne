@@ -32,6 +32,7 @@ const (
 	overlayCrumbs        // a breadcrumb's sibling list (crumbs.go)
 	overlayComment       // a comment being written (commentbox.go)
 	overlaySend          // a review's comments as one message (commentsend.go)
+	overlayPeek          // a change marker's popover (changepeek.go)
 	overlayWaiting       // who waits for the user, and what they ask (waiting.go)
 )
 
@@ -54,6 +55,9 @@ type overlayDef struct {
 	// own are the commands that act while it is open, besides those of
 	// every overlay (commandNow): the ones that open or steer it.
 	own []string
+	// pass marks one that keeps no command back, a small popover: it takes
+	// those it means itself (true), and any other closes it and runs.
+	pass func(s *State, id string, fx flatte.Effects[State]) bool
 }
 
 // overlayTable is the overlays, the first open one in this order being the
@@ -132,6 +136,17 @@ func init() {
 			view: anchored(idWaitingAnchor, waitingWidth, func(s *State, w int, g bool, _ *theme.Palette) layout.Node {
 				return s.waitingView(w, g)
 			}),
+		},
+		{
+			kind:  overlayPeek,
+			open:  func(s *State) bool { return s.peek.valid(s) },
+			close: func(s *State) { s.peek = changePeek{} },
+			key:   (*State).peekKey,
+			pass:  (*State).peekCommand,
+			mouse: (*State).peekMouse,
+			view: func(s *State, kids []layout.Node, ctx flatte.RenderContext, g bool, pal *theme.Palette) []layout.Node {
+				return s.peekView(kids, ctx.Width, g, pal)
+			},
 		},
 		{
 			kind:  overlayDiffOverflow,
@@ -332,10 +347,10 @@ func (s *State) closeOverlay() {
 // commandNow reports whether command id acts now. Behind an open overlay
 // none does, however it is asked for (its chord, the menu bar), but the
 // overlay's own, its text field's editing commands and Quit; Close Tab
-// closes the overlay (menu).
+// closes the overlay (menu). One that passes commands on (pass) keeps none.
 func (s *State) commandNow(id string) bool {
 	o := s.shownOverlay()
-	return o == nil || id == mQuit || fieldMenuCommands[id] != "" || slices.Contains(o.own, id)
+	return o == nil || id == mQuit || fieldMenuCommands[id] != "" || slices.Contains(o.own, id) || o.pass != nil && id != mCloseTab
 }
 
 // overlayKey gives k to the overlay that shows; it reports whether it used

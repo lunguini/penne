@@ -163,6 +163,12 @@ type diffView struct {
 	// on each side.
 	pickA, pickB map[int]bool
 
+	// The current change (diffstep.go).
+	at      int    // which of its changes, counted from 1 (0: none yet)
+	atKey   string // that change's key
+	ahead   bool   // it stands where that one was: a step on lands on it
+	stepped bool   // what is picked is what a step picked, not the user
+
 	// review is the agent session whose changes the diff reviews ("":
 	// none), opened from its changes list (agentreview.go).
 	review string
@@ -680,7 +686,7 @@ func (s *State) compareLines(dv *diffView, from *openFile, ver uint64, lang stri
 		first := !dv.computed
 		dv.pending, dv.from, dv.ver, dv.computed = nil, from, ver, true
 		dv.work, dv.ops, dv.keys = result.work, result.ops, result.keys
-		dv.clearPicks()
+		dv.keepCurrent()
 		dv.texts, dv.chosen = result.texts, nil
 		dv.endings = result.endings
 		dv.removed, dv.added = result.removed, result.added
@@ -693,7 +699,7 @@ func (s *State) compareLines(dv *diffView, from *openFile, ver uint64, lang stri
 		}
 		for i, view := range s.diffViewSpecs(dv) {
 			rows := s.diffRowsAt(dv, view.sideBySide)
-			if first && i == 0 {
+			if first && i == 0 && dv.pos == 0 { // one read again keeps its place
 				for row, r := range rows {
 					if r.Kind != diff.Same && r.Kind != diff.Fold && r.Kind != diff.Remark {
 						dv.pos = float64(max(row-diffContext, 0))
@@ -843,44 +849,6 @@ func (s *State) scrollDiffAt(dv *diffView, rows float64, sideBySide bool, visibl
 	s.clampDiffAt(dv, sideBySide, visibleRows)
 }
 
-// stepChange scrolls to the next (d 1) or previous (-1) change, with its
-// context above it.
-func (s *State) stepChange(d int) {
-	dv := s.shownDiff()
-	if dv == nil || dv.loading {
-		return
-	}
-	stops := diff.Changes(s.diffRows(dv))
-	cur := math.Round(dv.pos)
-	target := -1.0
-	for i := range stops {
-		k := i
-		if d < 0 {
-			k = len(stops) - 1 - i
-		}
-		at := float64(max(stops[k]-diffContext, 0))
-		if d > 0 && at > cur || d < 0 && at < cur {
-			target = at
-			break
-		}
-	}
-	if target < 0 {
-		if d > 0 {
-			s.notice = "No more changes below"
-		} else {
-			s.notice = "No more changes above"
-		}
-		return
-	}
-	limit := float64(max(len(s.diffRows(dv))-max(s.editorRows, 1), 0))
-	if target > limit && cur >= limit {
-		s.notice = "No more changes below"
-		return
-	}
-	dv.pos = target
-	s.clampDiff(dv)
-}
-
 // diffKey handles keys over a diff: arrows and pages scroll; F7 / ⇧F7
 // and ⌥⌘] / ⌥⌘[ step between changes.
 func (s *State) diffKey(k flatte.KeyEvent) bool {
@@ -904,6 +872,11 @@ func (s *State) diffKey(k flatte.KeyEvent) bool {
 		default:
 			s.scrollDiff(dv, 1)
 		}
+	case flatte.KeyCharacter:
+		if k.Rune != ' ' || k.Mod != 0 || !dv.computed || !dv.picking() && !dv.reviewing() {
+			return false
+		}
+		s.togglePick(dv)
 	// Next and Previous Change are the keymap's (editorShortcut), not keys
 	// of the diff's own.
 	case flatte.KeyPageUp:
@@ -1068,7 +1041,7 @@ func (s *State) diffBodyAt(v paneView, dv *diffView, p *theme.Palette) layout.No
 	}
 	end := min(top+n, len(rows))
 	gw := max(len(strconv.Itoa(max(len(dv.base.Lines), len(dv.work)))), 3)
-	d := diffRows{s: s, dv: dv, p: p, pal: codePaletteOf(p), dc: diffColorsOf(p), w: max(v.body.W, 20), gw: gw, accepted: s.acceptedLines(dv, rows[top:end])}
+	d := diffRows{s: s, dv: dv, p: p, pal: codePaletteOf(p), dc: diffColorsOf(p), w: max(v.body.W, 20), gw: gw, accepted: s.acceptedLines(dv, rows[top:end]), current: dv.currentLines()}
 	side := s.sideBySideAt(v.body.W)
 	out := make([]string, 0, end-top)
 	for i, r := range rows[top:end] {

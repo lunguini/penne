@@ -78,6 +78,9 @@ func ContextMenuAt(s *State, target string, press flatte.MouseEvent) []flatte.Me
 		}
 		v = s.paneView(i)
 	}
+	if _, mark := rowOf(base, idMarkPrefix); mark { // a change marker is over the code
+		base, press = idEditorBody, flatte.MouseEvent{}
+	}
 	if base == idEditorBody {
 		newTerm := s.newTerminalHereItem(i)
 		if other {
@@ -186,6 +189,9 @@ func (s *State) codeMenuAt(v paneView, press flatte.MouseEvent) []flatte.MenuIte
 		items := []flatte.MenuItem{item(mNextChange), item(mPrevChange), sep}
 		if dv := s.diffs[key]; dv != nil && dv.reviewing() {
 			items = append(items, item(mNextUnreviewed), item(mAcceptNext), sep, item(mComment), s.sendMenu(sendFromCode), sep)
+		}
+		if dv := s.diffs[key]; dv != nil && dv.picking() {
+			items = append(items, s.stageLinesItemOf(dv), sep)
 		}
 		return append(append(items, changes, copyPath, sep), s.splitItemsAt(v.file.path, false)...)
 	}

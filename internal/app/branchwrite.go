@@ -418,6 +418,7 @@ func (s *State) refreshAfterBranchChange(fx flatte.Effects[State]) {
 		files = append(files, f)
 	}
 	s.checkDiskAfterBranch(files, fx)
+	s.reblame(s.branches.info.Top, fx)
 	for _, dv := range s.diffs {
 		if !dv.loading {
 			s.loadDiff(dv.path, dv.rev, fx)

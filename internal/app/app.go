@@ -232,6 +232,7 @@ type State struct {
 	problems       problemsState // the Problems window (problemsview.go)
 	commit         commitState
 	gitLog         gitLog                  // the Git Log tool window (gitlog.go)
+	peek           changePeek              // the open popover of a change marker (changepeek.go)
 	blameHover     blameHover              // the commit under the pointer in an annotate gutter
 	commitMessages map[string]string       // whole commit messages read for blame's hover, by hash
 	histories      map[string]*historyList // history tabs, by key
@@ -561,6 +562,7 @@ func Handle(s *State, ev flatte.Event, fx flatte.Effects[State]) {
 	defer s.followTouches()                                     // Files marks the selected agent's files as they change
 	defer s.syncLanguage(fx)                                    // the language servers' documents follow the tabs and their text
 	defer s.holdStale()                                         // but first, what was said of a text the disk has replaced
+	defer s.syncChanges(fx)                                     // the gutter marks what changed since HEAD
 	defer s.syncBlame(fx)                                       // blame is asked for the files that show it
 	defer s.loadPanes(fx)                                       // every pane's file loads, however it came to show
 	defer s.syncLogTree()                                       // the Git Log's branches, and the sessions on them

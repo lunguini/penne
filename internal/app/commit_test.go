@@ -185,7 +185,7 @@ func TestStagePickedLines(t *testing.T) {
 	s := d.State()
 	clickTarget(t, d, commitRowPrefix+strconv.Itoa(commitRowIndex(s, vcs.Unstaged, "a.txt")))
 	waitFor(t, d, "the staging diff", func(s *State) bool { dv := s.shownDiff(); return dv != nil && dv.rev == indexRev && dv.computed })
-	if !strings.Contains(frameText(d.Frame()), "Click changed lines") {
+	if !strings.Contains(frameText(d.Frame()), "Click lines to pick them") {
 		t.Fatalf("no staging bar:\n%s", frameText(d.Frame()))
 	}
 	x, y := textPos(t, d, "two", 0, 0, 160)
@@ -225,6 +225,86 @@ func TestStagePickedLines(t *testing.T) {
 	if got := gitOut(t, root, "show", ":a.txt"); got+"\n" != base {
 		t.Fatalf("index after unstaging:\n%s", got)
 	}
+}
+
+// The staging diff by keyboard: Next Change picks a change, Space unpicks
+// and picks it, Stage Lines stages it, and the next step goes on from there.
+func TestStageLinesByKeyboard(t *testing.T) {
+	t.Parallel()
+	base, edited := numbered(200, nil), numbered(200, map[int]string{20: "one", 90: "two", 160: "three"})
+	root := commitRepo(t, map[string]string{"a.txt": base}, map[string]string{"a.txt": edited})
+	d := launch(t, root)
+	d.Resize(160, 40)
+	openCommitPane(t, d)
+	s := d.State()
+	clickTarget(t, d, commitRowPrefix+strconv.Itoa(commitRowIndex(s, vcs.Unstaged, "a.txt")))
+	waitFor(t, d, "the staging diff", func(s *State) bool { dv := s.shownDiff(); return dv != nil && dv.rev == indexRev && dv.computed })
+	s.setTool(toolCommit, false)
+	s.focus.Select(int(PaneEditor))
+	d.Resize(88, 24)
+	d.Settle()
+	if !strings.Contains(frameText(d.Frame()), "Click lines to pick them ") {
+		t.Fatalf("the hint is cut:\n%s", frameText(d.Frame()))
+	}
+	stage := flatte.KeyEvent{Key: flatte.KeyCharacter, Rune: 's', Mod: flatte.ModSuper | flatte.ModAlt | flatte.ModShift}
+	d.Send(stage)
+	if !strings.Contains(s.notice, "No lines picked") {
+		t.Fatalf("nothing picked: notice %q", s.notice)
+	}
+	dv := s.shownDiff()
+	picked := func(want ...int) {
+		t.Helper()
+		var got []int
+		for i, h := range dv.hunks() {
+			if dv.hunkPicked(h) {
+				got = append(got, i)
+			}
+		}
+		if !slices.Equal(got, want) {
+			t.Fatalf("picked changes %v, want %v", got, want)
+		}
+	}
+	d.Send(nextChange)
+	picked(0)
+	d.Send(nextChange)
+	picked(1) // a step's own pick moves with it
+	d.Send(char(' '))
+	picked()
+	d.Send(char(' '))
+	picked(1)
+	d.Send(nextChange)
+	picked(1) // the user's stays
+	if dv.at != 3 || !strings.Contains(frameText(d.Frame()), "▏") {
+		t.Fatalf("at change %d:\n%s", dv.at, frameText(d.Frame()))
+	}
+	d.Send(char(' '))
+	picked(1, 2)
+	d.Send(char(' '))
+	picked(1)
+	if it := s.stageLinesItem(); it.Label != "Stage Lines" || it.Disabled {
+		t.Fatalf("menu item %+v", it)
+	}
+	d.Send(stage)
+	waitFor(t, d, "the second change staged", func(s *State) bool {
+		dv = s.shownDiff()
+		return inArea(vcs.Staged, "a.txt")(s) && dv.computed && len(dv.hunks()) == 2
+	})
+	if got := gitOut(t, root, "show", ":a.txt"); got != strings.TrimSpace(numbered(200, map[int]string{90: "two"})) {
+		t.Fatalf("index:\n%s", got)
+	}
+	picked()
+	d.Send(nextChange) // the third was the current one: it is again
+	if picked(1); dv.at != 2 {
+		t.Fatalf("after staging: at change %d", dv.at)
+	}
+	d.Send(stage)
+	waitFor(t, d, "the third change staged", func(s *State) bool { dv = s.shownDiff(); return dv.computed && len(dv.hunks()) == 1 })
+	d.Send(nextChange)
+	if !strings.Contains(s.notice, "No more changes below") {
+		t.Fatalf("past the last one: notice %q", s.notice)
+	}
+	d.Send(flatte.KeyEvent{Key: flatte.KeyF7, Mod: flatte.ModShift})
+	picked(0)
 }
 
 func TestStageWholeFileFromDiff(t *testing.T) {
