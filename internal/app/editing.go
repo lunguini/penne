@@ -57,6 +57,8 @@ type fileDoc struct {
 	saving     bool
 	formatting bool // being formatted for a save (formatsave.go)
 	saveErr    error
+	roSaved    bool // "Save" answered for this read-only file: its saves go ahead (readonly.go)
+	roRefused  bool // its question was cancelled: an auto-save of it does not ask again
 
 	// The language server's view of the file (lsp.go): the version it was
 	// last told and what it said about the text: diagnostics and semantic
@@ -479,6 +481,9 @@ func (s *State) saveFile(f *openFile, fx flatte.Effects[State]) { s.saveFileAs(f
 // leaves the text untidied.
 func (s *State) saveFileAs(f *openFile, typing bool, fx flatte.Effects[State]) {
 	if !f.ready() || f.saving || f.formatting {
+		return
+	}
+	if s.askReadOnly(f, typing, fx) { // the save waits for the answer
 		return
 	}
 	if !typing && s.formatsOnSave(f) {

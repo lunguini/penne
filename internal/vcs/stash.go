@@ -17,12 +17,15 @@ type Stash struct {
 }
 
 // StashSave stashes the working tree's changes, staged and not, and
-// untracked files with untracked; message names it ("" git's own).
-func StashSave(ctx context.Context, dir, message string, untracked bool) error {
+// untracked files with untracked; message names it ("" git's own). It
+// reports false when there was nothing to stash: git makes no stash on a
+// clean tree, and says so only without -q.
+func StashSave(ctx context.Context, dir, message string, untracked bool) (bool, error) {
 	top, err := branchTop(ctx, dir)
 	if err != nil {
-		return err
+		return false, err
 	}
+	before, _ := stashRef(ctx, top)
 	args := []string{"stash", "push", "-q"}
 	if untracked {
 		args = append(args, "--include-untracked")
@@ -30,8 +33,17 @@ func StashSave(ctx context.Context, dir, message string, untracked bool) error {
 	if message = strings.TrimSpace(strings.ReplaceAll(message, "\n", " ")); message != "" {
 		args = append(args, "-m", message)
 	}
-	_, err = branchGitWrite(ctx, top, args...)
-	return err
+	if _, err = branchGitWrite(ctx, top, args...); err != nil {
+		return false, err
+	}
+	after, _ := stashRef(ctx, top)
+	return after != "" && after != before, nil
+}
+
+// stashRef is the stash's latest commit ("" none).
+func stashRef(ctx context.Context, top string) (string, error) {
+	out, err := branchGit(ctx, top, "rev-parse", "-q", "--verify", "refs/stash")
+	return strings.TrimSpace(string(out)), err
 }
 
 // Stashes lists the stashes, newest first.

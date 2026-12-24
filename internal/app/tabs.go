@@ -475,6 +475,9 @@ func (v paneView) tabStripLayout(g bool, hold *tabHold) layout.Node {
 		if f, ok := s.files[t.path]; t.terminal == nil && ok && f.ready() && f.doc.Dirty() {
 			tab.Modified = true
 		}
+		if f, ok := s.files[t.path]; t.terminal == nil && ok && f.readOnly() {
+			tab.Leading = append(tab.Leading, lockMark())
+		}
 		if g && !crowded { // crowded tabs keep the room for their names
 			tab.Icon = s.tabIcon(t)
 		}

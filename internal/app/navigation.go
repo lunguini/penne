@@ -124,9 +124,17 @@ func (s *State) goToDefinition(fx flatte.Effects[State]) {
 func (s *State) goToImplementation(fx flatte.Effects[State]) {
 	s.goToPlaces(placeRequest{name: "implementation", action: "Go to Implementation", unsupported: lsp.ErrImplementationUnsupported,
 		ask: func(ctx context.Context, svc *languageService, q lsp.PositionQuery) ([]lsp.Location, error) {
-			return svc.service.Implementation(ctx, q)
+			locs, err := svc.service.Implementation(ctx, q)
+			if err != nil && strings.Contains(err.Error(), "no identifier") { // gopls, off a name
+				err = errNoName
+			}
+			return locs, err
 		}}, fx)
 }
+
+// errNoName is a server asked for the places of what is no name: said as
+// the caret's, as the other place requests do.
+var errNoName = errors.New("no name at the caret")
 
 func (s *State) goToPlaces(r placeRequest, fx flatte.Effects[State]) {
 	f := s.currentFile().openFile
@@ -176,6 +184,10 @@ func (s *State) goToPlaces(r placeRequest, fx flatte.Effects[State]) {
 		}
 		if err != nil && (errors.Is(err, r.unsupported) || errors.Is(err, lsp.ErrStopped)) {
 			s.noServerFor(r, at, word, fx)
+			return
+		}
+		if errors.Is(err, errNoName) {
+			s.notice = "Place the caret on a name"
 			return
 		}
 		if err != nil {

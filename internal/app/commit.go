@@ -428,16 +428,66 @@ func (s *State) commitNow(push bool, fx flatte.Effects[State]) {
 		s.continueRebase(fx)
 		return
 	case !c.staged() && !c.amend.Checked && s.branches.info.Operation != "merging":
-		c.err = "Nothing is staged: stage files with their + button or Space, or lines from their diff."
+		paths, untracked := commitAllPaths(c.work.Entries)
+		if len(paths) == 0 {
+			c.err = "No tracked changes to commit."
+			return
+		}
+		message := ""
+		if untracked > 0 {
+			message = strconv.Itoa(untracked) + " untracked " + pluralWord(untracked, "file stays out.", "files stay out.")
+		}
+		flatte.Alert(fx, "commit.allTracked", flatte.AlertDialog{
+			Title:   "Nothing is staged. Commit all " + strconv.Itoa(len(paths)) + " changed " + pluralWord(len(paths), "file?", "files?"),
+			Message: message, Buttons: []string{"Commit All", "Cancel"},
+		}, func(s *State, button int, err error) {
+			if err == nil && button == 0 {
+				s.commitTracked(paths, msg, push, fx)
+			}
+		})
 		return
 	}
+	s.commitTracked(nil, msg, push, fx)
+}
+
+// commitAllPaths returns each changed tracked path once and the number of
+// untracked files that a Commit All confirmation will leave out.
+func commitAllPaths(entries []vcs.Entry) ([]string, int) {
+	seen := make(map[string]bool)
+	var paths []string
+	untracked := 0
+	for _, entry := range entries {
+		if entry.Area == vcs.Untracked {
+			untracked++
+			continue
+		}
+		if entry.Area == vcs.Conflicted || seen[entry.Path] {
+			continue
+		}
+		seen[entry.Path] = true
+		paths = append(paths, entry.Path)
+	}
+	return paths, untracked
+}
+
+// commitTracked stages the requested tracked paths (when present) and
+// commits the resulting index with the message the user confirmed.
+func (s *State) commitTracked(paths []string, msg string, push bool, fx flatte.Effects[State]) {
+	c := &s.commit
 	amend := c.amend.Checked
 	label := "Committing…"
 	if amend {
 		label = "Amending…"
 	}
 	subject, _, _ := strings.Cut(msg, "\n")
-	s.commitRun(label, func(ctx context.Context, top string) error { return vcs.Commit(ctx, top, msg, amend) },
+	s.commitRun(label, func(ctx context.Context, top string) error {
+		if len(paths) > 0 {
+			if err := vcs.Stage(ctx, top, paths...); err != nil {
+				return err
+			}
+		}
+		return vcs.Commit(ctx, top, msg, amend)
+	},
 		func(s *State, fx flatte.Effects[State]) {
 			c := &s.commit
 			c.msg.SetValue("")

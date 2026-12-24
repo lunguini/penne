@@ -35,11 +35,20 @@ func (s *State) commitTop() string {
 }
 
 // stashChanges stashes every change, untracked files too, named by the
-// message when one is typed.
+// message when one is typed. A clean tree has nothing to stash, and says
+// so.
 func (s *State) stashChanges(fx flatte.Effects[State]) {
-	msg := s.commit.commitMessage()
-	s.commitRunAt(s.commitTop(), "Stashing…", func(ctx context.Context, top string) error { return vcs.StashSave(ctx, top, msg, true) },
+	msg, stashed := s.commit.commitMessage(), false
+	s.commitRunAt(s.commitTop(), "Stashing…", func(ctx context.Context, top string) error {
+		var err error
+		stashed, err = vcs.StashSave(ctx, top, msg, true)
+		return err
+	},
 		func(s *State, fx flatte.Effects[State]) {
+			if !stashed {
+				s.notice = "Nothing to stash"
+				return
+			}
 			s.commit.msg.SetValue("")
 			s.notice = "Stashed the changes"
 			s.refreshAfterStash(fx)
@@ -92,7 +101,7 @@ func (s *State) continueRebase(fx flatte.Effects[State]) {
 
 // operationBanner says a merge or rebase is under way and what is left
 // to do, with Continue (a rebase) and Abort; nil when none is.
-func (s *State) operationBanner(g bool) layout.Node {
+func (s *State) operationBanner(g, compact bool) layout.Node {
 	op := s.branches.info.Operation
 	if op == "" {
 		return nil
@@ -110,6 +119,29 @@ func (s *State) operationBanner(g bool) layout.Node {
 	case !conflicts:
 		text = doing + ": every conflict is resolved; commit to finish."
 	}
+	if compact && op == "merging" {
+		if conflicts {
+			text = "Resolve conflicts."
+		} else {
+			text = "Merge ready."
+		}
+		h := layout.Fixed(1)
+		if g {
+			h = layout.ControlSize()
+		}
+		return layout.Row{NodeBase: layout.NodeBase{W: layout.Grow(1), H: h, Gap: 1, Box: layout.Box{Fill: layout.FillChrome, Round: true}}, Children: []layout.Node{
+			layout.Label{NodeBase: layout.NodeBase{W: layout.Grow(1)}, Text: text, Style: layout.TextStyle{Role: layout.TextMeta, Color: layout.ColorWarning}, Truncate: true},
+			layout.Button{NodeBase: layout.NodeBase{ID: idCommitAbort, PadLeft: 1, PadRight: 1, Tooltip: abortWarning}, Label: abort},
+		}}
+	}
+	if compact {
+		switch {
+		case op == "rebasing" && conflicts:
+			text = "Resolve to continue."
+		case op == "rebasing":
+			text = "Rebase ready."
+		}
+	}
 	h := layout.Fixed(1)
 	if g {
 		h = layout.ControlSize()
@@ -119,8 +151,14 @@ func (s *State) operationBanner(g bool) layout.Node {
 		buttons = append(buttons, layout.Button{NodeBase: layout.NodeBase{ID: idCommitContinue, PadLeft: 1, PadRight: 1}, Label: "Continue", Default: !conflicts, Disabled: conflicts || s.commit.busy != ""})
 	}
 	buttons = append(buttons, layout.Button{NodeBase: layout.NodeBase{ID: idCommitAbort, PadLeft: 1, PadRight: 1, Tooltip: abortWarning}, Label: abort})
-	return layout.Col{NodeBase: layout.NodeBase{W: layout.Grow(1), PanePadding: true, Gap: 1, PadBottom: 1, Box: layout.Box{Fill: layout.FillChrome, Round: true}}, Children: []layout.Node{
-		layout.Label{NodeBase: layout.NodeBase{PadTop: 1}, Text: text, Style: layout.TextStyle{Role: layout.TextMeta, Color: layout.ColorWarning}, Wrap: true},
+	base := layout.NodeBase{W: layout.Grow(1), PanePadding: true, Gap: 1, PadBottom: 1, Box: layout.Box{Fill: layout.FillChrome, Round: true}}
+	labelBase := layout.NodeBase{PadTop: 1}
+	if compact {
+		base.PanePadding, base.Gap, base.PadBottom = false, 0, 0
+		labelBase.PadTop = 0
+	}
+	return layout.Col{NodeBase: base, Children: []layout.Node{
+		layout.Label{NodeBase: labelBase, Text: text, Style: layout.TextStyle{Role: layout.TextMeta, Color: layout.ColorWarning}, Wrap: true},
 		layout.Row{NodeBase: layout.NodeBase{H: h, Gap: 1}, Align: layout.AlignCenter, Children: buttons},
 	}}
 }

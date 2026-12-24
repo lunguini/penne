@@ -526,15 +526,15 @@ func TestProblemRowsWrapTheMessage(t *testing.T) {
 		d.Send(cmdKey('m', flatte.ModShift))
 		frame := frameText(d.Frame())
 		lines := strings.Split(frame, "\n")
-		at := slices.IndexFunc(lines, func(l string) bool { return strings.Contains(l, "exported") })
+		at := slices.IndexFunc(lines, func(l string) bool { return strings.Contains(l, "3:7") }) // the row's first line, with its position
 		if at < 0 {
 			t.Fatalf("width %d: no row:\n%s", width, frame)
 		}
-		if !strings.Contains(lines[at], "3:7") || strings.Contains(lines[at], "…") {
+		if strings.Contains(lines[at], "…") {
 			t.Errorf("width %d: first line %q", width, lines[at])
 		}
 		rest := strings.Join(lines[at:at+4], " ")
-		for _, w := range []string{"const", "should", "lint"} {
+		for _, w := range []string{"const", "should", "lint"} { // a long message shows its end, never a cut start
 			if !strings.Contains(rest, w) {
 				t.Errorf("width %d: the row lacks %q: %q", width, w, rest)
 			}

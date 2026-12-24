@@ -148,6 +148,9 @@ func TestPresetsHaveNoClashes(t *testing.T) {
 		s.resolveKeys()
 		for i, a := range commands {
 			for _, b := range commands[i+1:] {
+				if !a.sharesScope(b) {
+					continue // each acts only with its own pane focused, as the tree's and the editor's ⇧F6
+				}
 				for _, x := range s.bindings(a.id) {
 					for _, y := range s.bindings(b.id) {
 						if !x.overlaps(y) {

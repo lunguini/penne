@@ -9,6 +9,10 @@ import "strings"
 // or a conflict: what ours, the base (with diff3 markers) and theirs have
 // there.
 type Segment struct {
+	// Start is the line of the segment's first line in the lines read: its
+	// first common line, or a conflict's "<<<<<<<" (what the Line methods
+	// count from, for the file's highlighting).
+	Start    int
 	Conflict bool
 	Common   []string
 
@@ -48,30 +52,53 @@ func marker(line, mark string) (string, bool) {
 // segments then hold what was read up to there, the rest as common.
 func Parse(lines []string) (segs []Segment, ok bool) {
 	var common []string
+	start := 0 // the common run's first line
 	flush := func() {
 		if len(common) > 0 {
-			segs = append(segs, Segment{Common: common})
+			segs = append(segs, Segment{Start: start, Common: common})
 			common = nil
 		}
 	}
 	for i := 0; i < len(lines); i++ {
 		label, open := marker(lines[i], markOurs)
 		if !open {
+			if len(common) == 0 {
+				start = i
+			}
 			common = append(common, lines[i])
 			continue
 		}
 		c, end, closed := conflictAt(lines, i, label)
 		if !closed {
+			if len(common) == 0 {
+				start = i
+			}
 			common = append(common, lines[i:]...)
 			flush()
 			return segs, false
 		}
 		flush()
+		c.Start = i
 		segs = append(segs, c)
 		i = end
 	}
 	flush()
 	return segs, true
+}
+
+// CommonLine, OursLine, BaseLine and TheirsLine are the lines of the lines
+// read that a segment's k-th of each is.
+func (s Segment) CommonLine(k int) int { return s.Start + k }
+func (s Segment) OursLine(k int) int   { return s.Start + 1 + k }
+
+func (s Segment) BaseLine(k int) int { return s.Start + 1 + len(s.Ours) + 1 + k }
+
+func (s Segment) TheirsLine(k int) int {
+	n := s.Start + 1 + len(s.Ours) + 1 + k
+	if s.HasBase {
+		n += 1 + len(s.Base)
+	}
+	return n
 }
 
 // conflictAt reads the conflict whose "<<<<<<<" is line at, to the line

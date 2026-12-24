@@ -375,8 +375,13 @@ func (s *State) problemRowNode(row problemRow, index int, focused, g bool) layou
 }
 
 // problemMessageLines is how many lines a problem's message wraps to at
-// most in the list; the tooltip has the rest.
-const problemMessageLines = 3
+// most in the list; the tooltip has the rest. problemMessageEnd is the
+// offset that shows a longer message's last lines, where a compiler says
+// what is wrong (clamped, so a short one shows whole).
+const (
+	problemMessageLines = 3
+	problemMessageEnd   = 1 << 20
+)
 
 // problemLine is a problem's row: its severity's mark, the message wrapped
 // to problemMessageLines with its line:column at the first line's end, and
@@ -396,7 +401,7 @@ func (s *State) problemLine(row problemRow, r kit.ListRow) layout.Node {
 	// centring gives it; none in a terminal, where a line is a row.
 	half := func() layout.Node { return layout.Col{NodeBase: layout.NodeBase{H: layout.Points(4).Cells(0)}} }
 	first := layout.Row{NodeBase: layout.NodeBase{W: layout.Grow(1), Gap: 1}, Children: []layout.Node{
-		layout.Scroll{NodeBase: layout.NodeBase{W: layout.Grow(1)}, MaxH: layout.Fixed(problemMessageLines),
+		layout.Scroll{NodeBase: layout.NodeBase{W: layout.Grow(1)}, OffsetY: problemMessageEnd, MaxH: layout.Fixed(problemMessageLines),
 			Child: layout.Label{NodeBase: layout.NodeBase{W: layout.Grow(1)}, Text: message, Wrap: true}},
 		layout.Label{Text: s.problemPlace(p), Style: layout.TextStyle{Role: layout.TextMeta}},
 	}}

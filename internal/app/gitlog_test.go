@@ -423,7 +423,7 @@ func TestGitLogCherryPickConflictOffersAbortAndResolve(t *testing.T) {
 		t.Fatalf("conflict dialog %+v", dialog.Alert)
 	}
 	waitFor(t, d, "the operation", func(s *State) bool { return s.branches.info.Operation == "cherry-picking" })
-	if !strings.Contains(frameText(d.Frame()), "cherry-picking") || s.operationBanner(false) == nil {
+	if !strings.Contains(frameText(d.Frame()), "cherry-picking") || s.operationBanner(false, false) == nil {
 		t.Errorf("not shown:\n%s", frameText(d.Frame()))
 	}
 	d.Answer(flatte.DialogResult{Button: 0})
