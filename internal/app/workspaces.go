@@ -221,7 +221,7 @@ func (s *State) openSharedWorkspace(path string, sh restore.Shared, fx flatte.Ef
 // openWorkspaceDialog is File ▸ Open Workspace…: a workspace file.
 func (s *State) openWorkspaceDialog(fx flatte.Effects[State]) {
 	dir, _ := filepath.Abs(s.root)
-	flatte.OpenFile(fx, "open.workspace", flatte.OpenDialog{Title: "Open Workspace", Directory: dir, Types: []string{strings.TrimPrefix(restore.FileExt, ".")}},
+	s.chooseOpen(fx, "open.workspace", flatte.OpenDialog{Title: "Open Workspace", Directory: dir, Types: []string{strings.TrimPrefix(restore.FileExt, ".")}},
 		func(s *State, paths []string, err error) {
 			switch {
 			case err != nil:
@@ -234,7 +234,7 @@ func (s *State) openWorkspaceDialog(fx flatte.Effects[State]) {
 
 // newWorkspaceDialog is File ▸ New Workspace…: its folders, then its name.
 func (s *State) newWorkspaceDialog(fx flatte.Effects[State]) {
-	flatte.OpenFile(fx, "open.newWorkspace", flatte.OpenDialog{Title: "New Workspace: Choose Its Folders", Directory: besideProject(s.project()), Folders: true, Multiple: true},
+	s.chooseOpen(fx, "open.newWorkspace", flatte.OpenDialog{Title: "New Workspace: Choose Its Folders", Directory: besideProject(s.project()), Folders: true, Multiple: true},
 		func(s *State, paths []string, err error) {
 			switch {
 			case err != nil:
@@ -318,7 +318,7 @@ func (s *State) saveWorkspaceAsDialog(fx flatte.Effects[State]) {
 	if s.space.file != "" {
 		dir = filepath.Dir(s.space.file)
 	}
-	flatte.SaveFile(fx, "save.workspace", flatte.SaveDialog{Title: "Save Workspace As", Directory: dir, Name: name + restore.FileExt, Types: []string{strings.TrimPrefix(restore.FileExt, ".")}},
+	s.chooseSave(fx, "save.workspace", flatte.SaveDialog{Title: "Save Workspace As", Directory: dir, Name: name + restore.FileExt, Types: []string{strings.TrimPrefix(restore.FileExt, ".")}},
 		func(s *State, path string, err error) {
 			switch {
 			case err != nil:
@@ -419,7 +419,7 @@ func (s *State) confirmStopBusy(n int, what, button string, leave, stay func(*St
 	if n > 1 {
 		title = strconv.Itoa(n) + " terminals are running commands that will stop"
 	}
-	flatte.Alert(fx, "switch.busy", flatte.AlertDialog{
+	s.alert(fx, "switch.busy", flatte.AlertDialog{
 		Title:   title,
 		Message: "Their shells are not kept in zmx, so " + what + " ends them.",
 		Buttons: []string{button, "Cancel"},

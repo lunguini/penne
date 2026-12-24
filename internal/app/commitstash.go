@@ -67,7 +67,7 @@ func (s *State) unstash(ref string, pop bool, fx flatte.Effects[State]) {
 
 // confirmDropStash asks before deleting a stash.
 func (s *State) confirmDropStash(st vcs.Stash, fx flatte.Effects[State]) {
-	flatte.Alert(fx, "commit.dropStash", flatte.AlertDialog{
+	s.alert(fx, "commit.dropStash", flatte.AlertDialog{
 		Title: "Drop " + st.Ref + "?", Message: stashTitle(st) + "\n\nIts changes are lost.", Buttons: []string{"Drop", "Cancel"},
 	}, func(s *State, button int, err error) {
 		if err == nil && button == 0 {

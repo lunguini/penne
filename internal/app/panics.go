@@ -76,7 +76,7 @@ func (s *State) onPanic(p flatte.Panic, fx flatte.Effects[State]) {
 		return
 	}
 	s.panics.showing, s.panics.more = true, 0
-	flatte.Alert(fx, "panic.alert", flatte.AlertDialog{
+	s.alert(fx, "panic.alert", flatte.AlertDialog{
 		Title:   "Something went wrong",
 		Message: s.panicMessage(p, logged),
 		Buttons: []string{"OK", "Copy Details", "Report on GitHub"},
@@ -107,7 +107,7 @@ func (s *State) offerQuit(p flatte.Panic, count int, details string, fx flatte.E
 	if w := p.Where(); w != "" {
 		msg += "\n(" + w + ")"
 	}
-	flatte.Alert(fx, "panic.repeat", flatte.AlertDialog{
+	s.alert(fx, "panic.repeat", flatte.AlertDialog{
 		Title:   "This error keeps happening",
 		Message: msg,
 		Buttons: []string{"Quit Penne", "Keep Running", "Copy Details"},

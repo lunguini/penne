@@ -151,7 +151,7 @@ func (s *State) requestCloseTab(i int, fx flatte.Effects[State]) {
 	}
 	s.confirmingQuit = true
 	view := s.activePane().viewID
-	flatte.Alert(fx, "tab.close", flatte.AlertDialog{
+	s.alert(fx, "tab.close", flatte.AlertDialog{
 		Title:   "Save changes to " + baseName(path) + " before closing?",
 		Message: "Your changes will be lost if you don't save them.",
 		Buttons: []string{"Save", "Don't Save", "Cancel"},
@@ -180,7 +180,7 @@ func (s *State) requestDropKept(path string, fx flatte.Effects[State]) {
 		return
 	}
 	s.confirmingQuit = true
-	flatte.Alert(fx, "tab.dropKept", flatte.AlertDialog{
+	s.alert(fx, "tab.dropKept", flatte.AlertDialog{
 		Title:   "Discard the unsaved changes to " + baseName(path) + "?",
 		Message: "They were kept from the last session but could not be restored. Closing the tab discards them.",
 		Buttons: []string{"Discard", "Cancel"},

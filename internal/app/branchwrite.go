@@ -46,7 +46,7 @@ func (s *State) branchConfirm(fx flatte.Effects[State], name string, dialog flat
 func (s *State) branchChoose(fx flatte.Effects[State], name string, dialog flatte.AlertDialog, actions ...func(*State)) {
 	dir := s.branches.info.Top
 	s.branches.confirming = &dialog
-	flatte.Alert(fx, name, dialog, func(s *State, button int, err error) {
+	s.alert(fx, name, dialog, func(s *State, button int, err error) {
 		if s.branches.confirming != &dialog {
 			return
 		}

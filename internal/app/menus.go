@@ -260,6 +260,9 @@ func Menus(s *State) []flatte.Menu {
 	}
 	if s.shell != nil { // a window tab needs windows
 		items[menuFilePrefix] = slices.Insert(items[menuFilePrefix], 0, item(mNewTab), sep)
+		view := items[menuViewPrefix] // Flatte has the Window menu to itself
+		after := slices.IndexFunc(view, func(it flatte.MenuItem) bool { return it.ID == mPrevTab }) + 1
+		items[menuViewPrefix] = slices.Insert(view, after, append([]flatte.MenuItem{sep}, s.workTabItems()...)...)
 	}
 	menus := make([]flatte.Menu, 0, len(menuCatalog))
 	for _, menu := range menuCatalog {
@@ -814,6 +817,8 @@ func (s *State) menu(id string, fx flatte.Effects[State]) {
 		} else {
 			s.openTerminal(fx)
 		}
+	case mNextWorkTab, mPrevWorkTab, mCloseWorkTab, mMoveWorkTabOut, mMergeWindows:
+		s.shell.workTabCommand(s, id)
 	case mNewTerm:
 		s.openTerminal(fx)
 	case mCloseTerminal:

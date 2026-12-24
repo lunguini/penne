@@ -172,7 +172,7 @@ func (s *State) confirmReplaceAll(sr *searchState, fx flatte.Effects[State]) {
 		msg += " Only the listed results are replaced."
 	}
 	ask, which := sr.asked, s.searchIs(sr)
-	flatte.Alert(fx, "search.replaceAll", flatte.AlertDialog{
+	s.alert(fx, "search.replaceAll", flatte.AlertDialog{
 		Title:   fmt.Sprintf("Replace %d %s in %d file%s?", n, pluralWord(n, "match", "matches"), len(picks), plural(len(picks))),
 		Message: msg, Buttons: []string{"Replace All", "Cancel"},
 	}, func(s *State, button int, err error) {

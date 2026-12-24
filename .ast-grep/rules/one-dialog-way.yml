@@ -1,0 +1,15 @@
+id: one-dialog-way
+language: go
+severity: error
+message: Ask through s.alert, s.chooseOpen or s.chooseSave (internal/app/dialogs.go), which show the workspace that asks before its dialog.
+note: A workspace behind another tab of its window asked over the wrong one (2026-12-25).
+rule:
+  any:
+    - pattern: flatte.Alert($$$)
+    - pattern: flatte.OpenFile($$$)
+    - pattern: flatte.SaveFile($$$)
+files:
+  - internal/app/*.go
+ignores:
+  - internal/app/dialogs.go
+  - internal/app/*_test.go

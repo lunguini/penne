@@ -75,7 +75,7 @@ type State struct {
 	// views on a document open in other windows too are its own.
 	viewBase int
 	docsSeen uint64 // docStamp as the last Handle left it
-	// newTab: a window tab opened empty (⌘T, the tab bar's "+"): it shows
+	// newTab: a window tab opened empty (⌘T, the header's "+"): it shows
 	// the picker (newtab.go) rather than asking for a folder.
 	newTab                bool
 	deps                  deps

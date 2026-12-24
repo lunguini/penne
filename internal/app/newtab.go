@@ -6,8 +6,8 @@ import (
 	"github.com/lunguini/flatte/theme"
 )
 
-// The new window tab: ⌘T outside a terminal, File ▸ New Tab and the tab
-// bar's "+" open a tab with no workspace (State.newTab), whose editor area
+// The new window tab: ⌘T outside a terminal, File ▸ New Tab and the
+// header's "+" open a tab with no workspace (State.newTab), whose editor area
 // is a picker: Open Folder…, Open Workspace…, and the recent workspaces
 // (the welcome's rows). Picking a workspace turns the tab into it, or goes
 // to the tab it is open in and closes this one (Shell.openWorkspace); a

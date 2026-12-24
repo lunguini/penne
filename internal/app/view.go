@@ -137,6 +137,9 @@ func (s *State) frameWith(kids []layout.Node, ctx flatte.RenderContext, g bool, 
 	if ghost := s.dragGhost(g, pal); ghost != nil {
 		kids = append(kids, ghost)
 	}
+	if ghost := s.workTabGhost(g, pal); ghost != nil {
+		kids = append(kids, ghost)
+	}
 	if ghost := s.railGhost(g, pal); ghost != nil {
 		kids = append(kids, ghost)
 	}
@@ -150,7 +153,7 @@ func (s *State) frameWith(kids []layout.Node, ctx flatte.RenderContext, g bool, 
 		pointer = flatte.PointerShapeGrabbing
 	case s.tabDrag.hold.held:
 		pointer = flatte.PointerShapeHand
-	case s.railDrag.hold.moved:
+	case s.railDrag.hold.moved, s.draggedTab() != nil:
 		pointer = flatte.PointerShapeGrabbing
 	}
 	return flatte.Frame{Root: root, Title: s.title(), Translucency: glassAmount(s.settings.cfg.Appearance), Theme: s.settings.frameTheme(g),
@@ -223,24 +226,44 @@ func (s *State) header(g bool) layout.Node {
 	if s.branches.info.Top != "" {
 		left = append(left, s.branchButton(g))
 	}
-	left = append(left, layout.Label{NodeBase: layout.NodeBase{W: layout.Grow(1), PadLeft: 1}, Text: info, Style: subtle, Truncate: true})
+	news := layout.Label{NodeBase: layout.NodeBase{W: layout.Grow(1), PadLeft: 1}, Text: info, Style: subtle, Truncate: true}
 	row := func(kids ...layout.Node) layout.Node {
 		return layout.Row{NodeBase: base, Align: layout.AlignCenter, Children: append(slices.Clip(lead), kids...)}
 	}
-	names := layout.Row{NodeBase: layout.NodeBase{W: layout.Grow(1), Gap: 1}, Align: layout.AlignCenter, Children: left}
-	whole := row(names, s.goToFileButton(g),
-		layout.Row{NodeBase: layout.NodeBase{W: layout.Grow(1)}, Align: layout.AlignCenter, Children: []layout.Node{
-			layout.NewSpacer(), s.titleToolbar(g),
-		}},
-	)
+	if len(s.workTabs()) > 1 {
+		return s.tabbedHeader(s.shell.nativeOf(s.shell.windowOf(s)), g, left, news, row)
+	}
+	names := func(kids []layout.Node) layout.Node {
+		return layout.Row{NodeBase: layout.NodeBase{W: layout.Grow(1), Gap: 1}, Align: layout.AlignCenter, Children: append(slices.Clip(kids), news)}
+	}
+	whole := func(kids []layout.Node) layout.Node {
+		return row(names(kids), s.goToFileButton(g),
+			layout.Row{NodeBase: layout.NodeBase{W: layout.Grow(1)}, Align: layout.AlignCenter, Children: []layout.Node{
+				layout.NewSpacer(), s.titleToolbar(g),
+			}},
+		)
+	}
 	if !g {
-		return whole
+		if s.shell != nil { // a host of cells with windows
+			left = append(left, s.newWorkTabButton(g))
+		}
+		return whole(left)
 	}
 	// The search field is in the middle, so the names have half of what it
 	// leaves; where that is too little for them it is a button at the end.
-	shown := layout.Row{NodeBase: layout.NodeBase{Gap: 1}, Children: left[:len(left)-1]}
-	return layout.Fit{Preferred: whole, Measure: row(shown, shown, s.goToFileButton(g)),
-		Fallback: row(names, titleButton(idGoToFile, layout.IconSearch, "", s.tip("Search anything", mGoToFile), false))}
+	shown := func(kids []layout.Node) layout.Node {
+		return layout.Row{NodeBase: layout.NodeBase{Gap: 1}, Children: kids}
+	}
+	icon := titleButton(idGoToFile, layout.IconSearch, "", s.tip("Search anything", mGoToFile), false)
+	fit := func(kids []layout.Node, or layout.Node) layout.Node {
+		return layout.Fit{Preferred: whole(kids), Measure: row(shown(kids), shown(kids), s.goToFileButton(g)), Fallback: or}
+	}
+	if s.shell == nil {
+		return fit(left, row(names(left), icon))
+	}
+	// New Tab shows where it moves nothing.
+	plus := append(slices.Clip(left), s.newWorkTabButton(g))
+	return fit(plus, fit(left, layout.Fit{Preferred: row(names(plus), icon), Measure: row(shown(plus), icon), Fallback: row(names(left), icon)}))
 }
 
 // status is the bottom bar. In a window the caret's place sits under the

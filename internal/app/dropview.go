@@ -74,13 +74,19 @@ func (s *State) dragGhost(g bool, pal *theme.Palette) layout.Node {
 	if !g || !d.hold.moved || d.at < 0 || d.at >= len(s.activeTabs()) {
 		return nil
 	}
-	w, h := d.rect.W, d.rect.H // the tab as pressed (the press event's TargetRect)
+	return ghostBox(d.x, d.y, d.rect, pal, s.dragGhostFace()) // the tab as pressed (the press event's TargetRect)
+}
+
+// ghostBox is a tab dragged with the pointer at x, y, the size r it was
+// pressed at, showing face.
+func ghostBox(x, y float64, r layout.Rect, pal *theme.Palette, face layout.Node) layout.Node {
+	w, h := r.W, r.H
 	if w <= 0 || h <= 0 {
 		return nil
 	}
 	return layout.Col{
 		NodeBase: layout.NodeBase{
-			Overlay: true, At: &layout.Point{X: d.x + 1, Y: d.y + 1},
+			Overlay: true, At: &layout.Point{X: x + 1, Y: y + 1},
 			W: layout.Fixed(w), H: layout.Fixed(h),
 			PadLeft: 1, PadRight: 1, NoPadding: true,
 			Box: layout.Box{
@@ -90,7 +96,7 @@ func (s *State) dragGhost(g bool, pal *theme.Palette) layout.Node {
 			},
 		},
 		Align:    layout.AlignCenter,
-		Children: []layout.Node{s.dragGhostFace()},
+		Children: []layout.Node{face},
 	}
 }
 

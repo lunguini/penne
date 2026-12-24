@@ -37,7 +37,7 @@ func (s *State) askReadOnly(f *openFile, kind saveKind, fx flatte.Effects[State]
 		return true
 	}
 	f.roAsking = true
-	flatte.Alert(fx, "file.readOnly", flatte.AlertDialog{Title: baseName(f.path) + " is read-only. Save anyway?", Buttons: []string{"Save", "Cancel"}},
+	s.alert(fx, "file.readOnly", flatte.AlertDialog{Title: baseName(f.path) + " is read-only. Save anyway?", Buttons: []string{"Save", "Cancel"}},
 		func(s *State, button int, err error) {
 			f.roAsking = false
 			w, g := s.keeperOf(f.fileDoc, fx) // its tab here may be closed since

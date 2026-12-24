@@ -261,7 +261,7 @@ func TestEverythingGoesWithARenamedFile(t *testing.T) {
 	d, sh := launchShell(t, restoreRoot(t, map[string]string{"dir/sub/x.go": "package x\n"}), stateOff(), withLanguageServer(fake))
 	root := sh.windows[""].s.rootAbs()
 	openFolderIn(t, d, filepath.Join(root, "dir", "sub"))
-	first, second := sh.windows[""], sh.windows[sh.order[1]]
+	first, second := sh.windows[""], sh.windows[sh.order()[1]]
 	openIn(t, d, first, "dir/sub/x.go")
 	openIn(t, d, second, "x.go")
 	d.Settle()

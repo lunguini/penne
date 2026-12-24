@@ -145,7 +145,7 @@ func TestOnlyTheKeyWindowLooksOften(t *testing.T) {
 	t.Parallel()
 	d, sh := launchShell(t, copyFixture(t), stateOff())
 	openFolderIn(t, d, copyFixture(t))
-	first, second := sh.windows[""], sh.windows[sh.order[1]]
+	first, second := sh.windows[""], sh.windows[sh.order()[1]]
 	want := func(when string, a, b bool) {
 		t.Helper()
 		if first.s.looks.behind != a || second.s.looks.behind != b {
@@ -159,7 +159,7 @@ func TestOnlyTheKeyWindowLooksOften(t *testing.T) {
 	want("another app", true, true)
 	d.Send(flatte.FocusEvent{Focused: true})
 	want("back", false, true)
-	d.Send(flatte.WindowEvent{Window: first.id, Kind: flatte.WindowCloseRequest})
+	closeWindow(d, first)
 	d.Settle()
 	if second.s.looks.behind {
 		t.Fatal("the window left is behind")

@@ -77,6 +77,7 @@ func (s *State) openLight(abs string, fx flatte.Effects[State]) {
 	if !s.light {
 		s.light, s.newTab, s.root = true, false, filepath.Dir(abs)
 		s.onboard.shown = false
+		s.ownWindow()
 	}
 	s.openTab(nameIn(s.root, abs), true, fx)
 }
@@ -105,7 +106,7 @@ func (s *State) openAsProject(fx flatte.Effects[State]) {
 		home, _ := s.deps.homeDir()
 		dir = projectOf(onDisk(s.root, f.path), home)
 	}
-	flatte.OpenFile(fx, "light.promote", flatte.OpenDialog{Title: "Open Folder as Project", Directory: dir, Folders: true},
+	s.chooseOpen(fx, "light.promote", flatte.OpenDialog{Title: "Open Folder as Project", Directory: dir, Folders: true},
 		func(s *State, paths []string, err error) {
 			switch {
 			case err != nil:
@@ -217,8 +218,11 @@ var lightActions = map[string]bool{
 // commandHere reports whether command or context action id has a place in
 // this window: everything in a workspace but Open Folder as Project, in
 // the light editor what lightDenied, lightDeniedMenus and lightActions
-// leave.
+// leave. The workspace tabs' commands need windows.
 func (s *State) commandHere(id string) bool {
+	if slices.Contains(workTabCommands, id) && (s.shell == nil || s.light && id != mCloseWorkTab) {
+		return false
+	}
 	if !s.light {
 		return id != mOpenAsProject
 	}

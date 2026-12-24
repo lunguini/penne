@@ -431,7 +431,7 @@ func (s *State) confirmTreeTrash(id string, fx flatte.Effects[State]) {
 	if dirty {
 		message = "This item contains unsaved edits. They will be lost."
 	}
-	flatte.Alert(fx, "tree.trash.confirm", flatte.AlertDialog{
+	s.alert(fx, "tree.trash.confirm", flatte.AlertDialog{
 		Title: title, Message: message, Buttons: []string{label, "Cancel"},
 	}, func(s *State, button int, err error) {
 		if s.fileOp != op {

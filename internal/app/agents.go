@@ -436,7 +436,7 @@ func (s *State) pickNewAgent(order []agent.Kind, root, dir string, fx flatte.Eff
 	for _, kind := range order {
 		buttons = append(buttons, agent.AdapterOf(kind).Name)
 	}
-	flatte.Alert(fx, "agents.new", flatte.AlertDialog{Title: "Start which agent?", Buttons: append(buttons, "Cancel")},
+	s.alert(fx, "agents.new", flatte.AlertDialog{Title: "Start which agent?", Buttons: append(buttons, "Cancel")},
 		func(s *State, button int, err error) {
 			if err != nil || button < 0 || button >= len(order) || s.project() != root {
 				return

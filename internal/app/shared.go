@@ -68,8 +68,8 @@ func (sh *Shell) hostShell(h *hub, fx flatte.Effects[Shell]) {
 	h.ctx = fx.Ctx()
 	h.post = func(name string, f func()) { fx.Send(flatte.Named(name, func(*Shell) { f() })) }
 	h.windows = func() []hubWindow {
-		out := make([]hubWindow, 0, len(sh.order))
-		for _, id := range sh.order {
+		out := make([]hubWindow, 0, len(sh.windows))
+		for _, id := range sh.order() {
 			if w := sh.windows[id]; w != nil && w.started {
 				out = append(out, hubWindow{s: w.s, fx: w.fx})
 			}

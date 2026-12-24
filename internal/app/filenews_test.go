@@ -160,7 +160,7 @@ func TestQuitStaysWhenTheChangeIsNotMade(t *testing.T) {
 		}
 		d, sh := launchShell(t, root, stateOff())
 		openFolderIn(t, d, filepath.Join(root, "sub"))
-		first, second := sh.windows[""], sh.windows[sh.order[1]]
+		first, second := sh.windows[""], sh.windows[sh.order()[1]]
 		focusWindow(d, first)
 		s, told := first.s, error(nil)
 		disk := s.diskPath("b.txt")
@@ -177,8 +177,8 @@ func TestQuitStaysWhenTheChangeIsNotMade(t *testing.T) {
 		}
 		waitForShell(t, d, "the change to end", func(*Shell) bool { return s.shared().writing == "" })
 		d.Settle()
-		if d.Quit() || sh.quitting || len(sh.order) != 2 || s.leaveAfterChange != "" {
-			t.Fatalf("asks %v: quit %v, quitting %v, %d windows", asks, d.Quit(), sh.quitting, len(sh.order))
+		if d.Quit() || sh.quitting || len(sh.order()) != 2 || s.leaveAfterChange != "" {
+			t.Fatalf("asks %v: quit %v, quitting %v, %d windows", asks, d.Quit(), sh.quitting, len(sh.order()))
 		}
 		if !strings.Contains(second.s.notice, "Rename was not made") {
 			t.Errorf("asks %v: the other window says %q", asks, second.s.notice)

@@ -355,7 +355,7 @@ func (s *State) packOpens(lang, code string) (opens, ok bool) {
 // installExtensionDialog is File ▸ Install Extension from File…: a VS
 // Code extension, or a Zed, IntelliJ or TextMate theme.
 func (s *State) installExtensionDialog(fx flatte.Effects[State]) {
-	flatte.OpenFile(fx, "extensions.file", flatte.OpenDialog{Title: "Install Extension from File",
+	s.chooseOpen(fx, "extensions.file", flatte.OpenDialog{Title: "Install Extension from File",
 		Types: []string{"vsix", "tmTheme", "json", "icls", "xml", "jar", "zip"}},
 		func(s *State, paths []string, err error) {
 			switch {

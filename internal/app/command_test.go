@@ -97,7 +97,7 @@ func putFile(t *testing.T, path, text string) {
 
 // keyText is what the key window shows.
 func keyText(d *flatest.Driver[Shell]) string {
-	if f, ok := d.WindowFrame(d.State().key); ok {
+	if f, ok := shownFrame(d, d.State().keyWindow()); ok {
 		return frameText(f)
 	}
 	return frameText(d.Frame()) // the main window
@@ -121,8 +121,8 @@ func TestCommandWaitsForAFile(t *testing.T) {
 		t.Fatalf("answered %+v", r)
 	}
 	s := sh.keyWindow().s
-	if !s.light || len(sh.order) != 2 || s.currentFile().path != "COMMIT_EDITMSG" {
-		t.Fatalf("light %v, %d windows, shows %q", s.light, len(sh.order), s.currentFile().path)
+	if !s.light || len(sh.order()) != 2 || s.currentFile().path != "COMMIT_EDITMSG" {
+		t.Fatalf("light %v, %d windows, shows %q", s.light, len(sh.order()), s.currentFile().path)
 	}
 	if text := keyText(d); !strings.Contains(text, waitText+" file") {
 		t.Fatalf("no sign of the wait:\n%s", text)
@@ -185,11 +185,11 @@ func TestCommandWaitEndings(t *testing.T) {
 			button(d, closeCancel)
 		}, text: "a\n", waits: true},
 		"the window closed": {do: func(d *flatest.Driver[Shell], sh *Shell) {
-			d.Send(flatte.WindowEvent{Kind: flatte.WindowCloseRequest, Window: sh.key})
+			closeWindow(d, sh.keyWindow())
 		}, text: "a\n"},
 		"the window closed, its edits kept or lost": {do: func(d *flatest.Driver[Shell], sh *Shell) {
 			edit(d)
-			d.Send(flatte.WindowEvent{Kind: flatte.WindowCloseRequest, Window: sh.key})
+			closeWindow(d, sh.keyWindow())
 			if _, ok := d.Dialog(); ok {
 				button(d, quitDiscard)
 			}
@@ -278,8 +278,8 @@ func TestCommandOpens(t *testing.T) {
 	}
 	// A folder and a file in it: its own window, the file a tab there.
 	ask(t, d, asking(remote.Open, false, askedFile(other), askedFile(filepath.Join(other, "c.txt"), 1)))
-	if s := sh.keyWindow().s; len(sh.order) != 2 || s.root != other || tabPaths(s) != "c.txt" {
-		t.Fatalf("%d windows, root %q tabs %q", len(sh.order), s.root, tabPaths(s))
+	if s := sh.keyWindow().s; len(sh.order()) != 2 || s.root != other || tabPaths(s) != "c.txt" {
+		t.Fatalf("%d windows, root %q tabs %q", len(sh.order()), s.root, tabPaths(s))
 	}
 }
 
@@ -304,7 +304,7 @@ func TestCommandRefuses(t *testing.T) {
 			t.Errorf("%s: %+v", name, r)
 		}
 	}
-	if s := sh.keyWindow().s; len(sh.order) != 1 || tabPaths(s) != "" {
+	if s := sh.keyWindow().s; len(sh.order()) != 1 || tabPaths(s) != "" {
 		t.Fatalf("it opened something: %q", tabPaths(s))
 	}
 	// One that turns out not to be text ends the wait at once.
@@ -333,8 +333,8 @@ func TestCommandFindRanks(t *testing.T) {
 	r := asking(remote.Open, false, askedFile(filepath.Join(other, "c.txt")))
 	r.Window = own
 	ask(t, d, r)
-	if s := sh.keyWindow().s; len(sh.order) != 1 || s.currentFile().path != filepath.Join(other, "c.txt") {
-		t.Fatalf("%d windows, shows %q", len(sh.order), s.currentFile().path)
+	if s := sh.keyWindow().s; len(sh.order()) != 1 || s.currentFile().path != filepath.Join(other, "c.txt") {
+		t.Fatalf("%d windows, shows %q", len(sh.order()), s.currentFile().path)
 	}
 
 	// In a terminal, only its own terminals reach Penne.
@@ -372,7 +372,7 @@ func TestCommandDiff(t *testing.T) {
 			t.Fatalf("no %q in\n%s", want, text)
 		}
 	}
-	if len(sh.order) != 1 {
+	if len(sh.order()) != 1 {
 		t.Fatal("not in the workspace that holds the right side")
 	}
 	d.Send(finishChord)
