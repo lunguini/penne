@@ -151,8 +151,7 @@ func (s *State) whyNot(id string) string {
 		return ""
 	}
 	f := s.currentFile()
-	switch {
-	case slices.Contains(serverCommands, id) || id == mGoToDefinition || id == mFindUsages:
+	if slices.Contains(serverCommands, id) || id == mGoToDefinition || id == mFindUsages {
 		if !f.ready() {
 			return commandName(id) + " works in a file's code"
 		}
