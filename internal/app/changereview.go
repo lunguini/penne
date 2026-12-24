@@ -202,6 +202,7 @@ type changeItem struct {
 	head    string // the group's title
 	needle  string // it is this finding, or a fold among them (reviewneedles.go)
 	title   string // that fold's
+	note    string // a line under it that is no item (needleNote)
 }
 
 // arrange puts cl's rows in the page's order. A selection the user made

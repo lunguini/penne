@@ -341,7 +341,9 @@ func (cl *changeList) lineOf(i int) int {
 			break
 		}
 		if !it.isFile() {
-			n++
+			if n++; it.note != "" {
+				n++
+			}
 			continue
 		}
 		syms := cl.symbols[cl.rows[it.row].path]

@@ -119,6 +119,7 @@ type Report struct {
 	Findings  []Finding
 	Omitted   int  // findings beyond the cap
 	Truncated bool // a budget left files out: they were not read, not found clean
+	Unread    int  // how many
 }
 
 // Analyze proves what it can about files and returns the findings, ordered by
@@ -145,7 +146,7 @@ func (m *Memory) Analyze(ctx context.Context, files []InputFile, limits Budget) 
 	// Every file's changed lines first: a line one file lost and another
 	// gained moved, and is new in neither.
 	var analyses []*analysis
-	usedBytes, usedLines, truncated := 0, 0, false
+	usedBytes, usedLines, read, truncated := 0, 0, 0, false
 	for i := range files {
 		if i >= limits.MaxFiles {
 			truncated = true
@@ -163,6 +164,7 @@ func (m *Memory) Analyze(ctx context.Context, files []InputFile, limits Budget) 
 			break
 		}
 		if lines == 0 {
+			read++
 			continue
 		}
 		usedBytes += size
@@ -190,6 +192,7 @@ func (m *Memory) Analyze(ctx context.Context, files []InputFile, limits Budget) 
 			break
 		}
 		known[key] = had
+		read++
 	}
 	if truncated {
 		maps.Copy(known, m.found)
@@ -198,10 +201,8 @@ func (m *Memory) Analyze(ctx context.Context, files []InputFile, limits Budget) 
 	found = collapseSilenced(found)
 	found = dedupe(found)
 	sort.SliceStable(found, func(i, j int) bool { return less(found[i], found[j]) })
-	if len(found) <= limits.MaxFindings {
-		return Report{Findings: found, Truncated: truncated}
-	}
-	return Report{Findings: found[:limits.MaxFindings], Omitted: len(found) - limits.MaxFindings, Truncated: truncated}
+	listed := min(len(found), limits.MaxFindings)
+	return Report{Findings: found[:listed], Omitted: len(found) - listed, Truncated: truncated, Unread: len(files) - read}
 }
 
 func normalizeBudget(b Budget) Budget {

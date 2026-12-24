@@ -91,7 +91,7 @@ func TestAnalyzeStopsAtItsBudget(t *testing.T) {
 	prints := InputFile{Path: "p/b.go", Language: "go", OldLines: splitLines("package p\n\nfunc g() {}"), NewLines: splitLines("package p\n\nfunc g() {\n\truntime.Breakpoint()\n}")}
 
 	got := Analyze(context.Background(), []InputFile{nolint, prints}, Budget{MaxFiles: 1})
-	if !got.Truncated || len(got.Findings) != 1 || got.Findings[0].Kind != CheckerSilenced {
+	if !got.Truncated || got.Unread != 1 || len(got.Findings) != 1 || got.Findings[0].Kind != CheckerSilenced {
 		t.Fatalf("one file read: %#v", got)
 	}
 	got = Analyze(context.Background(), []InputFile{prints, nolint}, Budget{MaxLines: 10})
@@ -109,7 +109,7 @@ func TestAnalyzeStopsAtItsBudget(t *testing.T) {
 	}
 	nolint.NewLines = append(nolint.NewLines, "// "+strings.Repeat("x", 400))
 	got = Analyze(context.Background(), []InputFile{nolint, prints}, Budget{MaxFileBytes: 200})
-	if !got.Truncated || len(got.Findings) != 1 || got.Findings[0].Path != "p/b.go" {
+	if !got.Truncated || got.Unread != 1 || len(got.Findings) != 1 || got.Findings[0].Path != "p/b.go" {
 		t.Fatalf("one large file keeps the next from being read: %#v", got)
 	}
 }

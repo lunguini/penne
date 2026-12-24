@@ -416,6 +416,15 @@ func TestAFileTooLargeIsNotLookedAt(t *testing.T) {
 	d, _ := reviewPage(t, files, edits)
 	cl := findsRead(t, d)
 	wantFinds(t, cl, "e.go:4")
+	wantIn(t, d, "1 large file not looked at")
+	if n, m := cl.lineOf(0), cl.lineOf(1); n != 1 || m != 4 { // the group's divider, its row, the note, the files' divider
+		t.Fatalf("the rows are at lines %d and %d", n, m)
+	}
+	s := d.State()
+	s.dismissNeedle("a", cl.items[0].needle)
+	if text := frameText(d.Frame()); strings.Contains(text, "not looked at") || strings.Contains(text, "LOOK AT") {
+		t.Fatalf("with nothing to look at:\n%s", text)
+	}
 	if text := frameText(d.Frame()); strings.Contains(strings.ToLower(text), "no problem") {
 		t.Fatalf("it claims something:\n%s", text)
 	}

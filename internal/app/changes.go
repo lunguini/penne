@@ -673,6 +673,9 @@ func (s *State) changesPageAt(v paneView, cl *changeList, g bool, p *theme.Palet
 			if row := s.needleRow(v, cl, k, k == cl.list.Cursor() && cl.brief.at == "", focused); row != nil {
 				rows = append(rows, row)
 			}
+			if it.note != "" {
+				rows = append(rows, needleNote(it.note))
+			}
 			continue
 		}
 		if it.comment != "" {

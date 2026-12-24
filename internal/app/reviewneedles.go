@@ -47,6 +47,9 @@ type needleText struct {
 	in   needles.InputFile // by its path from the repository's top
 	keys []string
 	size int // in bytes, both sides
+
+	large bool // its text is not here: a side is too large to look at,
+	left  bool // or it was past what is looked at in all
 }
 
 func newNeedleText(row changeRow, lang string, base, work []string, ops []diff.Op, keys []string) *needleText {
@@ -57,7 +60,7 @@ func newNeedleText(row changeRow, lang string, base, work []string, ops []diff.O
 			n += len(l)
 		}
 		if n > needles.DefaultFileBytes {
-			return nil // the analysis would not read it
+			return &needleText{path: row.path, large: true}
 		}
 		t.size += n
 	}
@@ -93,6 +96,7 @@ type reviewNeedles struct {
 
 	all      []finding
 	omitted  int
+	unread   string    // says which files were not looked at ("": all were)
 	open     []finding // of all, what is still to look at, but
 	reasoned []finding // the silenced checkers that give their reason
 
@@ -118,20 +122,28 @@ func (s *State) lookForNeedles(cl *changeList, fx flatte.Effects[State]) {
 	}
 	f := &cl.needles
 	var texts []*needleText
-	of, size := map[*needleText]bool{}, 0
+	of, size, large, left := map[*needleText]bool{}, 0, 0, 0
 	add := func(i int) {
 		r := cl.reviewOf(i)
 		if r == nil || r.text == nil {
 			return
 		}
-		if size += r.text.size; size > needles.DefaultBytes { // past what is looked at: not held either
+		text := r.text
+		if size += text.size; size > needles.DefaultBytes && !text.large && !text.left { // not looked at, so not held either
 			held := *cl.reviews[cl.rows[i].path]
-			held.text = nil
+			text = &needleText{path: text.path, left: true}
+			held.text = text
 			cl.reviews[cl.rows[i].path] = &held
-			return
 		}
-		texts = append(texts, r.text)
-		of[r.text] = true
+		of[text] = true
+		switch {
+		case text.large:
+			large++
+		case text.left:
+			left++
+		default:
+			texts = append(texts, text)
+		}
 	}
 	for _, it := range cl.all {
 		add(it.row)
@@ -156,7 +168,7 @@ func (s *State) lookForNeedles(cl *changeList, fx flatte.Effects[State]) {
 	type result struct {
 		found   []finding
 		omitted int
-		part    bool // not every text was looked at
+		unread  int
 	}
 	flatte.Latest(fx, needleJob(key),
 		func(ctx context.Context) (result, error) {
@@ -165,7 +177,7 @@ func (s *State) lookForNeedles(cl *changeList, fx flatte.Effects[State]) {
 				files[i] = t.in
 			}
 			report := find(ctx, memory, files, needles.Budget{MaxFindings: needlesListed})
-			return result{findingsIn(texts, report.Findings), report.Omitted, report.Truncated}, ctx.Err()
+			return result{findingsIn(texts, report.Findings), report.Omitted, report.Unread}, ctx.Err()
 		},
 		func(s *State, r result, err error) {
 			if s.root != root || s.changes[key] != cl {
@@ -174,7 +186,8 @@ func (s *State) lookForNeedles(cl *changeList, fx flatte.Effects[State]) {
 			f.out = false
 			if err == nil {
 				f.of, f.all, f.omitted = of, r.found, r.omitted
-				if r.part {
+				f.unread = unreadFiles(large, left+r.unread)
+				if r.unread > 0 {
 					f.of = nil // it goes on, from what memory has, when the files are next read
 				}
 				s.keepPagePlace(cl, func() { s.needlesChanged(cl.reviewID()) })
@@ -183,6 +196,18 @@ func (s *State) lookForNeedles(cl *changeList, fx flatte.Effects[State]) {
 				s.lookForNeedles(cl, fx)
 			}
 		})
+}
+
+// unreadFiles says that files were not looked at: large ones, and others.
+func unreadFiles(large, others int) string {
+	n, what := large+others, " large "
+	switch {
+	case n == 0:
+		return ""
+	case others > 0:
+		what = " "
+	}
+	return strconv.Itoa(n) + what + pluralWord(n, "file", "files") + " not looked at"
 }
 
 // analyzeNeedles is deps.findNeedles.
@@ -388,6 +413,7 @@ func (cl *changeList) needleItems() []changeItem {
 	}
 	if len(out) > 0 {
 		out[0].group, out[0].head = true, "Look at"
+		out[len(out)-1].note = f.unread
 	}
 	return out
 }
@@ -751,6 +777,13 @@ func (s *State) needleRow(v paneView, cl *changeList, k int, selected, focused b
 	short := row
 	short.Detail = path.Base(name) + line
 	return layout.Fit{Preferred: row.Layout(), Measure: row.Natural(), Fallback: short.Layout()}
+}
+
+// needleNote is the quiet line that ends the group.
+func needleNote(text string) layout.Node {
+	return layout.Row{NodeBase: layout.NodeBase{H: layout.RowSize(), PadLeft: 1, PadRight: 1}, Align: layout.AlignCenter, Children: []layout.Node{
+		layout.Label{NodeBase: layout.NodeBase{W: layout.Grow(1)}, Text: text, Style: layout.TextStyle{Role: layout.TextMeta}, Truncate: true},
+	}}
 }
 
 var needleStyle = layout.TextStyle{Bold: true, Color: layout.ColorWarning}

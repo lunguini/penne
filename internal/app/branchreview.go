@@ -619,6 +619,9 @@ func (w *pageWindow) skips(cl *changeList, k int) bool {
 	} else if it.group {
 		h += w.br.row
 	}
+	if it.note != "" {
+		h += w.br.row
+	}
 	if it.isFile() {
 		h += w.br.row * float64(min(len(cl.symbols[it.path]), overviewMax))
 	}
