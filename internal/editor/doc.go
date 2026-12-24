@@ -1402,3 +1402,24 @@ func EditBetween(a, b buffer.Text) (e Edit, ok bool) {
 	}
 	return Edit{From: from, To: aEnd - 1, Lines: bEnd - from}, true
 }
+
+// SeedHistory gives a document with nothing to undo (redo: to redo) the
+// step it would have, had a change made to its file while it was not open
+// been made in it: other is the text on the step's other side. The text,
+// its version and whether it is saved stay as they are; ok is false when
+// the document has steps of its own that way.
+func (d *Doc) SeedHistory(other buffer.Text, redo bool) bool {
+	if d.docCore == nil || !redo && len(d.undo) > 0 || redo && len(d.redo) > 0 {
+		return false
+	}
+	now := d.snapshot(UnshownView)
+	then := state{text: other, version: d.nextID, viewID: UnshownView}
+	d.nextID++
+	d.group = groupNone
+	if redo {
+		d.redo = append(d.redo, history{before: now, after: then})
+	} else {
+		d.undo = append(d.undo, history{before: then, after: now})
+	}
+	return true
+}

@@ -226,6 +226,7 @@ func (s *State) fileLoaded(f *openFile, fx flatte.Effects[State]) bool {
 	}
 	s.seedProblems(f)
 	s.ensureViewsForFile(f)
+	s.joinChanges(f)
 	s.keepText(f.path, f.doc.Text(), f.newFinal, keptOpened, fx) // as read: the version an outside change is compared with
 	s.applyKept(f)
 	restored := s.restoreView(f)
@@ -399,20 +400,15 @@ func (s *State) afterFileEdit(f *openFile, e editor.Edit, fx flatte.Effects[Stat
 	s.noteEditForAutoSave(fx)
 }
 
-// editHistory finds the edit made by undo or redo by comparing the two versions.
+// editHistory is Undo and Redo in the current file. A step that is one of
+// a change across files is taken in all of them, after asking.
 func (s *State) editHistory(redo bool, fx flatte.Effects[State]) {
-	d := s.currentFile().doc
-	before := d.Text()
-	step := d.Undo
-	if redo {
-		step = d.Redo
-	}
-	if !step() {
+	if s.stepWholeChange(redo, fx) {
 		return
 	}
-	if e, ok := editor.EditBetween(before, d.Text()); ok {
-		s.afterEdit(e, fx)
-	}
+	f := s.currentFile().openFile
+	s.stepHistory(f, redo, fx)
+	s.joinChanges(f)
 	s.ensureVisible()
 }
 
@@ -520,16 +516,8 @@ func (s *State) writeFile(f *openFile, typing bool, fx flatte.Effects[State]) {
 			f.saving, f.saveErr = false, err
 			switch {
 			case err == nil:
-				f.doc.MarkSaved(version)
-				f.ver, f.disk = saved.Version, nil
-				s.languageSaved(f)
-				s.problemsSaved(f, fx)
-				s.reblameFile(f, fx)                        // its blame is asked again, now that git can name its lines
-				s.loadGitStatus(fx)                         // its color in the tree, now rather than at the next look
-				s.settingsFileSaved(onDisk(root, path), fx) // the settings file applies at once
-				if f.path == path {                         // else renamed since, its target too
-					f.target = saved.Target
-				}
+				s.fileSaved(f, path, version, saved, fx)
+				s.loadGitStatus(fx) // its color in the tree, now rather than at the next look
 			case errors.Is(err, workspace.ErrChangedOnDisk), errors.Is(err, workspace.ErrMoved):
 				f.disk = &diskChange{ver: saved.Version, blocked: true, moved: errors.Is(err, workspace.ErrMoved)}
 				if f.closeAfterSave != 0 && s.tabIndex(f.path) >= 0 {
@@ -538,6 +526,19 @@ func (s *State) writeFile(f *openFile, typing bool, fx flatte.Effects[State]) {
 			}
 			s.continueSaves(fx)
 		})
+}
+
+// fileSaved is what follows f's text at version landing on disk at path.
+func (s *State) fileSaved(f *openFile, path string, version uint64, saved workspace.Saved, fx flatte.Effects[State]) {
+	f.doc.MarkSaved(version)
+	f.ver, f.disk = saved.Version, nil
+	s.languageSaved(f)
+	s.problemsSaved(f, fx)
+	s.reblameFile(f, fx)                          // its blame is asked again, now that git can name its lines
+	s.settingsFileSaved(onDisk(s.root, path), fx) // the settings file applies at once
+	if f.path == path {                           // else renamed since, its target too
+		f.target = saved.Target
+	}
 }
 
 func (s *State) continueSaves(fx flatte.Effects[State]) {

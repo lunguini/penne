@@ -83,6 +83,9 @@ func Dir(stateDir, root string) string {
 	return filepath.Join(stateDir, "history", hex.EncodeToString(sum[:8]))
 }
 
+// Folder is where the store keeps the project's history.
+func (s *Store) Folder() string { return s.dir }
+
 // PruneStores removes the stores under stateDir (Dir's) whose index was
 // last written more than MaxAge before now: every version in them is past
 // its age, and a store is pruned only when opened, so a deleted or

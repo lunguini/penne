@@ -350,6 +350,7 @@ func (s *State) switchTo(t switchTarget, fx flatte.Effects[State]) {
 		s.focus.Select(int(PaneEditor))
 	}
 	s.scan(fx)
+	s.recoverChanges(fx)
 	if services {
 		s.startWorkspaceServices(fx)
 	}

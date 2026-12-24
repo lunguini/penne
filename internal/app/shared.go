@@ -25,6 +25,8 @@ type hub struct {
 
 	stores map[string]*localhist.Store // local history, by its folder
 	langs  *sharedLanguages            // the language services (sharedlsp.go)
+
+	changes []*changeSet // the last changes across files, oldest first (changeset.go)
 }
 
 // hubWindow is one open window and its Effects.

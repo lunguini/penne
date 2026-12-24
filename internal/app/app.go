@@ -384,6 +384,7 @@ func Init(s *State, fx flatte.Effects[State]) {
 	s.watchDisk(fx)
 	s.pruneLocalStores(fx)
 	if !s.noFolder { // else once one opens (switchTo)
+		s.recoverChanges(fx)
 		s.startWorkspaceServices(fx)
 	}
 }

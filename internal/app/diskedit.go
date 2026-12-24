@@ -2,6 +2,7 @@ package app
 
 import (
 	"fmt"
+	"path/filepath"
 	"slices"
 
 	"github.com/lunguini/penne/internal/buffer"
@@ -25,11 +26,13 @@ type diskEdit struct {
 	expectedTarget  workspace.FileTarget
 }
 
-// diskWritten is a file editOnDisk saved: its new text and stamp.
+// diskWritten is a file editOnDisk saved: its text before and now, and
+// what it was saved as.
 type diskWritten struct {
-	disk  string
-	text  buffer.Text
-	stamp workspace.FileStamp
+	disk         string
+	before, text buffer.Text
+	stamp        workspace.FileStamp
+	saved        workspace.Saved
 }
 
 // stagedEdit is a diskEdit read and made, not yet saved.
@@ -41,12 +44,25 @@ type stagedEdit struct {
 
 // editOnDisk makes edits under the file system lock: each file is read
 // and changed first, so one that cannot be leaves every file as it was;
-// then they are saved in order. A save that fails stops there; written
-// says which were saved before it (all of them without an error). keep
-// (when set) hears each file's text before it is saved, for the local
-// history (s.keepBefore).
+// then they are saved in order. When a save fails those saved before it
+// are put back, and written is the ones that could not be (all of the
+// files without an error). keep (when set) hears each file's text before
+// it is saved, for the local history (s.keepBefore).
 func editOnDisk(edits []diskEdit, savePath func(string, string, workspace.Version, workspace.FileTarget) (workspace.Saved, error), keep func(string, buffer.Text)) ([]diskWritten, error) {
+	return editOnDiskAfter(edits, savePath, keep, nil)
+}
+
+// editOnDiskAfter is editOnDisk; ready (when set) hears what is about to
+// be saved, and stops it with an error.
+func editOnDiskAfter(edits []diskEdit, savePath func(string, string, workspace.Version, workspace.FileTarget) (workspace.Saved, error),
+	keep func(string, buffer.Text), ready func([]stagedEdit) error) ([]diskWritten, error) {
 	return withFileSystemLock(func() ([]diskWritten, error) {
+		named := func(disk string, err error) error { // which of several files it was
+			if len(edits) < 2 {
+				return err
+			}
+			return fmt.Errorf("%s: %w", filepath.Base(disk), err)
+		}
 		staged := make([]stagedEdit, 0, len(edits))
 		for _, c := range edits {
 			if c.check != nil {
@@ -60,30 +76,44 @@ func editOnDisk(edits []diskEdit, savePath func(string, string, workspace.Versio
 			}
 			if c.expected {
 				if file.Target != c.expectedTarget {
-					return nil, fmt.Errorf("%s: %w", c.disk, workspace.ErrMoved)
+					return nil, fmt.Errorf("%s: %w", filepath.Base(c.disk), workspace.ErrMoved)
 				}
 				if !file.Version.Same(c.expectedVersion) {
-					return nil, fmt.Errorf("%s: %w", c.disk, workspace.ErrChangedOnDisk)
+					return nil, fmt.Errorf("%s: %w", filepath.Base(c.disk), workspace.ErrChangedOnDisk)
 				}
 			}
-			text, err := c.change(buffer.NewFile(file.Lines, file.CRLF, file.FinalNewline, file.AlternateEndings))
+			text, err := c.change(textOf(file))
 			if err != nil {
 				return nil, err
 			}
 			staged = append(staged, stagedEdit{disk: c.disk, text: text, file: file})
 		}
+		if ready != nil {
+			if err := ready(staged); err != nil {
+				return nil, err
+			}
+		}
 		written := make([]diskWritten, 0, len(staged))
 		for _, st := range staged {
 			if keep != nil {
-				keep(st.disk, buffer.NewFile(st.file.Lines, st.file.CRLF, st.file.FinalNewline, st.file.AlternateEndings))
+				keep(st.disk, textOf(st.file))
 			}
-			if _, err := savePath(st.disk, st.text.FileString(), st.file.Version, st.file.Target); err != nil {
-				return written, err
+			saved, err := savePath(st.disk, st.text.FileString(), st.file.Version, st.file.Target)
+			if err != nil {
+				return slices.DeleteFunc(written, func(w diskWritten) bool {
+					_, err := savePath(w.disk, w.before.FileString(), w.saved.Version, w.saved.Target)
+					return err == nil
+				}), named(st.disk, err)
 			}
-			written = append(written, diskWritten{disk: st.disk, text: st.text, stamp: workspace.StatFile(st.disk)})
+			written = append(written, diskWritten{disk: st.disk, before: textOf(st.file), text: st.text, stamp: workspace.StatFile(st.disk), saved: saved})
 		}
 		return written, nil
 	})
+}
+
+// textOf is a file read as the editor holds its text.
+func textOf(f workspace.File) buffer.Text {
+	return buffer.NewFile(f.Lines, f.CRLF, f.FinalNewline, f.AlternateEndings)
 }
 
 // lspDiskEdit is a language server's edits to the file at disk.
