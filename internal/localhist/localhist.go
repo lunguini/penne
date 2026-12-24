@@ -203,7 +203,7 @@ func (s *Store) record(at time.Time, path string, content []byte, label string, 
 // add keeps content as e, at e's time (zero: now); without mark, not when
 // the file's version before it has the same.
 func (s *Store) add(e Entry, content []byte, mark bool) (bool, error) {
-	if int64(len(content)) > s.limits.MaxFile || !workspace.Text(content) {
+	if !s.keeps(content) {
 		return false, ErrSkipped
 	}
 	s.mu.Lock()
@@ -220,24 +220,93 @@ func (s *Store) add(e Entry, content []byte, mark bool) (bool, error) {
 	for at0 > 0 && s.entries[at0-1].Time.After(e.Time) {
 		at0--
 	}
-	sum := sha256.Sum256(content)
-	hash := hex.EncodeToString(sum[:])
-	if i := s.latestBefore(e.Path, at0); !mark && i >= 0 && s.entries[i].Hash == hash {
+	e.Hash = hashOf(content)
+	if i := s.latestBefore(e.Path, at0); !mark && i >= 0 && s.entries[i].Hash == e.Hash {
 		return false, nil
 	}
-	stored, err := s.writeObject(hash, content)
-	if err != nil {
+	if err := s.keep(at0, []Entry{e}, [][]byte{content}, workspace.WriteAtomic); err != nil {
 		return false, err
-	}
-	e.Hash, e.Size, e.Stored = hash, int64(len(content)), stored
-	if err := s.append(e); err != nil {
-		return false, err
-	}
-	s.entries = slices.Insert(s.entries, at0, e)
-	if s.recorded++; s.recorded >= pruneEvery {
-		return true, s.prune()
 	}
 	return true, nil
+}
+
+// Text is a file's content to keep with others (KeepAll).
+type Text struct {
+	Path    string
+	Content []byte
+}
+
+// KeepAll keeps texts, the files of one change, as the versions label
+// names: as Mark does when mark is set, else as Record. Those the store
+// does not keep are left out. It costs far less than one at a time: a
+// power cut can lose them until the drive is next written through
+// (workspace.WriteAtomicSoon).
+func (s *Store) KeepAll(texts []Text, label string, mark bool) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if err := s.load(); err != nil {
+		return err
+	}
+	newest := map[string]string{} // by path: its newest version's hash
+	if !mark {
+		for _, e := range s.entries {
+			if e.Baseline == "" {
+				newest[e.Path] = e.Hash
+			}
+		}
+	}
+	now := s.now()
+	var entries []Entry
+	var contents [][]byte
+	for _, t := range texts {
+		if !s.keeps(t.Content) {
+			continue
+		}
+		hash := hashOf(t.Content)
+		if !mark && newest[t.Path] == hash {
+			continue
+		}
+		newest[t.Path] = hash
+		entries, contents = append(entries, Entry{Time: now, Path: t.Path, Label: label, Hash: hash}), append(contents, t.Content)
+	}
+	if len(entries) == 0 {
+		return nil
+	}
+	at := len(s.entries)
+	for at > 0 && s.entries[at-1].Time.After(now) {
+		at--
+	}
+	return s.keep(at, entries, contents, workspace.WriteAtomicSoon)
+}
+
+// keeps reports whether the store keeps content.
+func (s *Store) keeps(content []byte) bool {
+	return int64(len(content)) <= s.limits.MaxFile && workspace.Text(content)
+}
+
+func hashOf(content []byte) string {
+	sum := sha256.Sum256(content)
+	return hex.EncodeToString(sum[:])
+}
+
+// keep writes contents, the objects of entries, with write, and puts the
+// entries in the index at at.
+func (s *Store) keep(at int, entries []Entry, contents [][]byte, write objectWriter) error {
+	for i, content := range contents {
+		stored, err := s.writeObject(entries[i].Hash, content, write)
+		if err != nil {
+			return err
+		}
+		entries[i].Size, entries[i].Stored = int64(len(content)), stored
+	}
+	if err := s.append(entries); err != nil {
+		return err
+	}
+	s.entries = slices.Insert(s.entries, at, entries...)
+	if s.recorded += len(entries); s.recorded >= pruneEvery {
+		return s.prune()
+	}
+	return nil
 }
 
 // History is path's versions, newest first.
@@ -357,9 +426,12 @@ func (s *Store) load() error {
 	return nil
 }
 
+// objectWriter is workspace.WriteAtomic, or WriteAtomicSoon.
+type objectWriter func(path string, data []byte, perm, dirPerm fs.FileMode) error
+
 // writeObject stores content under its hash, unless it is there; it
 // returns the object's size.
-func (s *Store) writeObject(hash string, content []byte) (int64, error) {
+func (s *Store) writeObject(hash string, content []byte, write objectWriter) (int64, error) {
 	path := s.objectPath(hash)
 	if fi, err := os.Stat(path); err == nil {
 		return fi.Size(), nil
@@ -372,19 +444,18 @@ func (s *Store) writeObject(hash string, content []byte) (int64, error) {
 	if err := z.Close(); err != nil {
 		return 0, err
 	}
-	if err := workspace.WriteAtomic(path, buf.Bytes(), 0o600, 0o700); err != nil {
+	if err := write(path, buf.Bytes(), 0o600, 0o700); err != nil {
 		return 0, err
 	}
 	return int64(buf.Len()), nil
 }
 
-// append adds e to the index file.
-func (s *Store) append(e Entry) error {
-	line, err := json.Marshal(e)
+// append adds entries to the index file.
+func (s *Store) append(entries []Entry) error {
+	lines, err := indexLines(entries)
 	if err != nil {
 		return err
 	}
-	line = append(line, '\n')
 	if err := os.MkdirAll(s.dir, 0o700); err != nil {
 		return err
 	}
@@ -392,14 +463,14 @@ func (s *Store) append(e Entry) error {
 	if err != nil {
 		return err
 	}
-	if _, err := f.Write(line); err != nil {
+	if _, err := f.Write(lines); err != nil {
 		f.Close()
 		return err
 	}
 	if err := f.Close(); err != nil {
 		return err
 	}
-	s.indexSize += int64(len(line))
+	s.indexSize += int64(len(lines))
 	return nil
 }
 
@@ -435,20 +506,29 @@ func (s *Store) prune() error {
 
 // rewrite replaces the index with entries.
 func (s *Store) rewrite(entries []Entry) error {
+	lines, err := indexLines(entries)
+	if err != nil {
+		return err
+	}
+	if err := workspace.WriteAtomic(s.indexPath(), lines, 0o600, 0o700); err != nil {
+		return err
+	}
+	s.indexSize = int64(len(lines))
+	return nil
+}
+
+// indexLines is entries as the index has them.
+func indexLines(entries []Entry) ([]byte, error) {
 	var buf bytes.Buffer
 	for _, e := range entries {
 		line, err := json.Marshal(e)
 		if err != nil {
-			return err
+			return nil, err
 		}
 		buf.Write(line)
 		buf.WriteByte('\n')
 	}
-	if err := workspace.WriteAtomic(s.indexPath(), buf.Bytes(), 0o600, 0o700); err != nil {
-		return err
-	}
-	s.indexSize = int64(buf.Len())
-	return nil
+	return buf.Bytes(), nil
 }
 
 // removeUnnamed deletes the objects no entry names: pruned versions, and

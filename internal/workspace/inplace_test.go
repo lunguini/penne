@@ -1,6 +1,7 @@
 package workspace
 
 import (
+	"bytes"
 	"errors"
 	"os"
 	"path/filepath"
@@ -42,5 +43,40 @@ func TestSaveInPlaceKeepsTheFile(t *testing.T) {
 	}
 	if b, _ := os.ReadFile(made); string(b) != "n\n" {
 		t.Fatalf("made %q", b)
+	}
+}
+
+// fullDisk is a file on a disk with room for as many bytes as it has.
+type fullDisk struct {
+	data []byte
+	room int
+}
+
+func (f *fullDisk) ReadAt(p []byte, at int64) (int, error) {
+	return bytes.NewReader(f.data).ReadAt(p, at)
+}
+func (f *fullDisk) Sync() error            { return nil }
+func (f *fullDisk) Truncate(n int64) error { f.data = f.data[:n]; return nil }
+func (f *fullDisk) WriteAt(p []byte, at int64) (int, error) {
+	n := min(len(p), f.room-int(at))
+	if end := int(at) + n; end > len(f.data) {
+		f.data = append(f.data, make([]byte, end-len(f.data))...)
+	}
+	copy(f.data[at:], p[:n])
+	if n < len(p) {
+		return n, errors.New("no space left on device")
+	}
+	return n, nil
+}
+
+// A file written over in place keeps its text when the disk is full.
+func TestOverwriteOnAFullDiskKeepsTheText(t *testing.T) {
+	t.Parallel()
+	f := &fullDisk{data: []byte("the text before\n"), room: 20}
+	if err := overwrite(f, "a text that is longer than the room\n"); err == nil || string(f.data) != "the text before\n" {
+		t.Fatalf("%v, %q", err, f.data)
+	}
+	if err := overwrite(f, "short\n"); err != nil || string(f.data) != "short\n" {
+		t.Fatalf("%v, %q", err, f.data)
 	}
 }

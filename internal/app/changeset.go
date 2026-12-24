@@ -3,6 +3,7 @@ package app
 import (
 	"cmp"
 	"context"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -16,6 +17,7 @@ import (
 	"github.com/lunguini/penne/internal/buffer"
 	"github.com/lunguini/penne/internal/editor"
 	"github.com/lunguini/penne/internal/localhist"
+	"github.com/lunguini/penne/internal/restore"
 	"github.com/lunguini/penne/internal/workspace"
 )
 
@@ -132,7 +134,7 @@ func (s *State) saveEdit(f *openFile, text buffer.Text) *diskEdit {
 }
 
 // runSteps makes the steps of the change name: the disk edits together
-// first (writeTogether), then the open files' text. Either all is made, or
+// first (changeWrite.together), then the open files' text. Either all is made, or
 // nothing and done hears why. One change is written at a time, in all the
 // windows: another planned meanwhile was planned on texts that are going,
 // so it is refused. Quitting, closing a window and leaving a workspace wait
@@ -157,8 +159,7 @@ func (s *State) runSteps(name string, steps []changeStep, fx flatte.Effects[Stat
 		done(s, nil)
 		return
 	}
-	savePath, store, root := s.deps.savePath, s.localStore(), s.root
-	keep := s.keepBefore("Before " + name)
+	write := changeWrite{name: name, root: s.root, save: s.deps.savePath, place: s.deps.placePrepared, store: s.localStore()}
 	h.writing = name
 	// landed lets go of the files; the end of it is told once done has.
 	landed := func() {
@@ -170,7 +171,7 @@ func (s *State) runSteps(name string, steps []changeStep, fx flatte.Effects[Stat
 		}
 	}
 	flatte.Go(fx, "change.write", func(context.Context) ([]diskWritten, error) {
-		return writeTogether(name, root, disk, savePath, keep, store)
+		return write.together(disk)
 	}, func(s *State, written []diskWritten, err error) {
 		if err != nil {
 			if len(written) > 0 {
@@ -187,7 +188,8 @@ func (s *State) runSteps(name string, steps []changeStep, fx flatte.Effects[Stat
 		}
 		if edited := editedSince(steps); edited != "" { // typed in while the files were written: they go back
 			flatte.Go(fx, "change.write", func(context.Context) ([]diskWritten, error) {
-				return writeTogether(name, root, putBack(written), savePath, nil, nil)
+				write.back = true
+				return write.together(putBack(written))
 			}, func(s *State, _ []diskWritten, err error) {
 				reason := edited + " was edited meanwhile"
 				if err != nil {
@@ -269,35 +271,78 @@ func (s *State) landSteps(name string, steps []changeStep, written []diskWritten
 	}
 }
 
-// writeTogether is editOnDisk for a change across files: while it runs, a
+// changeWrite is how a change across files is written on disk.
+type changeWrite struct {
+	name, root string
+	save       savePathFunc
+	place      func(*workspace.Pending) (workspace.Saved, error)
+	store      *localhist.Store // nil: no state is kept
+	back       bool             // the change is being taken out again: no version of the files
+}
+
+// changesLock is the file in the project's history folder that who writes
+// a change across files holds, so a Penne that starts meanwhile does not
+// take its journal for one cut short.
+const changesLock = "change.lock"
+
+// together is editOnDisk for a change across files: while it runs, a
 // journal in the project's history folder says what is being written, so
-// the next start can tell of a change cut short (recoverChanges). The new
-// texts are kept too, so the history names the change they came with.
-func writeTogether(name, root string, edits []diskEdit, savePath func(string, string, workspace.Version, workspace.FileTarget) (workspace.Saved, error),
-	keep func(string, buffer.Text), store *localhist.Store) ([]diskWritten, error) {
+// the next start can tell of a change cut short (recoverChanges). The texts
+// before and after are kept too, so the history names the change they came
+// with.
+func (w changeWrite) together(edits []diskEdit) ([]diskWritten, error) {
+	disk := diskWriter{save: w.save, place: w.place}
+	if w.store == nil {
+		return disk.edit(edits)
+	}
 	journal := ""
-	before := func([]stagedEdit) error { return nil }
-	if store != nil && len(edits) > 1 {
-		before = func(staged []stagedEdit) error {
-			j := changeJournal{Name: name}
-			for _, st := range staged {
-				j.Files = append(j.Files, journalFile{Disk: st.disk, Before: textOf(st.file).FileString(), After: st.text.FileString()})
+	disk.ready = func(staged []stagedEdit) error {
+		if !w.back {
+			before := make([]localhist.Text, len(staged))
+			for i, st := range staged {
+				before[i] = localhist.Text{Path: nameIn(w.root, st.disk), Content: []byte(textOf(st.file).FileString())}
 			}
-			var err error
-			journal, err = j.write(store.Folder())
-			return err
+			_ = w.store.KeepAll(before, "Before "+w.name, true) // best effort, as for a save
 		}
-	}
-	written, err := editOnDiskAfter(edits, savePath, keep, before)
-	if journal != "" && (err == nil || len(written) == 0) { // else some could not be put back: the next start tells
-		_ = os.Remove(journal)
-	}
-	if err == nil && store != nil {
-		for _, w := range written {
-			_, _ = store.Record(nameIn(root, w.disk), []byte(w.text.FileString()), name)
+		if len(staged) < 2 {
+			return nil
 		}
+		j := changeJournal{Name: w.name}
+		for _, st := range staged {
+			sum := workspace.VersionOf(st.text.FileString()).Sum
+			j.Files = append(j.Files, journalFile{Disk: st.disk, Before: textOf(st.file).FileString(), Made: hex.EncodeToString(sum[:]), Prepared: st.tmp})
+		}
+		var err error
+		if journal, err = j.write(w.store.Folder()); err != nil {
+			err = fmt.Errorf("Penne could not note what it was about to write: %w", err)
+		}
+		return err
+	}
+	var written []diskWritten
+	err := lockChanges(w.store.Folder(), func() error {
+		var err error
+		written, err = disk.edit(edits)
+		if journal != "" && (err == nil || len(written) == 0) { // else some could not be put back: the next start tells
+			_ = os.Remove(journal)
+		}
+		return err
+	})
+	if err == nil && !w.back {
+		after := make([]localhist.Text, len(written))
+		for i, d := range written {
+			after[i] = localhist.Text{Path: nameIn(w.root, d.disk), Content: []byte(d.text.FileString())}
+		}
+		_ = w.store.KeepAll(after, w.name, false)
 	}
 	return written, err
+}
+
+// lockChanges runs work holding changesLock in dir.
+func lockChanges(dir string, work func() error) error {
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return err
+	}
+	return restore.WithLock(filepath.Join(dir, changesLock), work)
 }
 
 // putBack is the edits that undo written, refused for a file changed since.
@@ -562,10 +607,13 @@ type changeJournal struct {
 	Files []journalFile `json:"files"`
 }
 
+// journalFile is one file of it: its text before, and what the change makes
+// of it by its SHA-256, as the file itself has the text then.
 type journalFile struct {
-	Disk   string `json:"disk"`
-	Before string `json:"before"`
-	After  string `json:"after"`
+	Disk     string `json:"disk"`
+	Before   string `json:"before"`
+	Made     string `json:"made"`
+	Prepared string `json:"prepared"` // where its new text waits for its place
 }
 
 const journalPattern = "change-*.json"
@@ -590,8 +638,20 @@ type cutShort struct {
 }
 
 // readCutShort reads the journals in dir. One whose change is in every
-// file, or in none, only needs to go. It runs off the loop.
-func readCutShort(dir string) []cutShort {
+// file, or in none, only needs to go, with the texts prepared for it. It
+// runs off the loop.
+func readCutShort(dir string) (out []cutShort) {
+	if paths, _ := filepath.Glob(filepath.Join(dir, journalPattern)); len(paths) == 0 {
+		return nil
+	}
+	_ = lockChanges(dir, func() error { // one being written, here or in another Penne, is not cut short
+		out = readJournals(dir)
+		return nil
+	})
+	return out
+}
+
+func readJournals(dir string) []cutShort {
 	paths, _ := filepath.Glob(filepath.Join(dir, journalPattern))
 	var out []cutShort
 	for _, path := range paths {
@@ -604,14 +664,17 @@ func readCutShort(dir string) []cutShort {
 		if json.Unmarshal(data, &j) == nil {
 			cut.set = &changeSet{name: cmp.Or(j.Name, "A change across files")}
 			for _, f := range j.Files {
+				if strings.HasPrefix(filepath.Base(f.Prepared), preparedPrefix) {
+					_ = os.Remove(f.Prepared)
+				}
 				name := filepath.Base(f.Disk)
 				now, err := workspace.ReadPath(f.Disk)
-				if err != nil || !now.Version.Same(workspace.VersionOf(f.After)) {
+				if err != nil || hex.EncodeToString(now.Version.Sum[:]) != f.Made {
 					cut.not = append(cut.not, name)
 					continue
 				}
 				cut.have = append(cut.have, name)
-				cut.set.files = append(cut.set.files, &changedFile{disk: f.Disk, before: journalText(f.Before), after: journalText(f.After)})
+				cut.set.files = append(cut.set.files, &changedFile{disk: f.Disk, before: journalText(f.Before), after: textOf(now)})
 			}
 		}
 		if len(cut.have) == 0 || len(cut.not) == 0 {

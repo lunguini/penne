@@ -1,9 +1,14 @@
 package app
 
 import (
+	"crypto/rand"
+	"errors"
 	"fmt"
+	"io/fs"
+	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 
 	"github.com/lunguini/penne/internal/buffer"
 	"github.com/lunguini/penne/internal/lsp"
@@ -37,78 +42,182 @@ type diskWritten struct {
 
 // stagedEdit is a diskEdit read and made, not yet saved.
 type stagedEdit struct {
-	disk string
+	diskEdit
 	text buffer.Text
 	file workspace.File
+	tmp  string   // where its new text is prepared, beside it
+	also []string // other paths to the same file (links), with the same edit
+}
+
+// savePathFunc is workspace.SavePath, or what a test puts in its place.
+type savePathFunc = func(path, content string, was workspace.Version, target workspace.FileTarget) (workspace.Saved, error)
+
+// diskWriter is how edits on disk are saved.
+type diskWriter struct {
+	save  savePathFunc                                      // a file by itself
+	place func(*workspace.Pending) (workspace.Saved, error) // one of several, prepared
+	// ready (when set) hears what is about to be saved, all of it read and
+	// changed and none written, and stops it with an error.
+	ready func([]stagedEdit) error
 }
 
 // editOnDisk makes edits under the file system lock: each file is read
 // and changed first, so one that cannot be leaves every file as it was;
-// then they are saved in order. When a save fails those saved before it
-// are put back, and written is the ones that could not be (all of the
-// files without an error). keep (when set) hears each file's text before
-// it is saved, for the local history (s.keepBefore).
-func editOnDisk(edits []diskEdit, savePath func(string, string, workspace.Version, workspace.FileTarget) (workspace.Saved, error), keep func(string, buffer.Text)) ([]diskWritten, error) {
-	return editOnDiskAfter(edits, savePath, keep, nil)
-}
-
-// editOnDiskAfter is editOnDisk; ready (when set) hears what is about to
-// be saved, and stops it with an error.
-func editOnDiskAfter(edits []diskEdit, savePath func(string, string, workspace.Version, workspace.FileTarget) (workspace.Saved, error),
-	keep func(string, buffer.Text), ready func([]stagedEdit) error) ([]diskWritten, error) {
-	return withFileSystemLock(func() ([]diskWritten, error) {
-		named := func(disk string, err error) error { // which of several files it was
-			if len(edits) < 2 {
-				return err
-			}
-			return fmt.Errorf("%s: %w", filepath.Base(disk), err)
-		}
-		staged := make([]stagedEdit, 0, len(edits))
-		for _, c := range edits {
-			if c.check != nil {
-				if err := c.check(); err != nil {
-					return nil, err
-				}
-			}
-			file, err := workspace.ReadPath(c.disk)
-			if err != nil {
-				return nil, err
-			}
-			if c.expected {
-				if file.Target != c.expectedTarget {
-					return nil, fmt.Errorf("%s: %w", filepath.Base(c.disk), workspace.ErrMoved)
-				}
-				if !file.Version.Same(c.expectedVersion) {
-					return nil, fmt.Errorf("%s: %w", filepath.Base(c.disk), workspace.ErrChangedOnDisk)
-				}
-			}
-			text, err := c.change(textOf(file))
-			if err != nil {
-				return nil, err
-			}
-			staged = append(staged, stagedEdit{disk: c.disk, text: text, file: file})
-		}
-		if ready != nil {
-			if err := ready(staged); err != nil {
-				return nil, err
-			}
-		}
-		written := make([]diskWritten, 0, len(staged))
-		for _, st := range staged {
-			if keep != nil {
+// then they are saved (diskWriter.write). keep (when set) hears each file's
+// text before any is saved, for the local history (s.keepBefore).
+func editOnDisk(edits []diskEdit, savePath savePathFunc, keep func(string, buffer.Text)) ([]diskWritten, error) {
+	w := diskWriter{save: savePath, place: (*workspace.Pending).Place}
+	if keep != nil {
+		w.ready = func(staged []stagedEdit) error {
+			for _, st := range staged {
 				keep(st.disk, textOf(st.file))
 			}
-			saved, err := savePath(st.disk, st.text.FileString(), st.file.Version, st.file.Target)
-			if err != nil {
-				return slices.DeleteFunc(written, func(w diskWritten) bool {
-					_, err := savePath(w.disk, w.before.FileString(), w.saved.Version, w.saved.Target)
-					return err == nil
-				}), named(st.disk, err)
-			}
-			written = append(written, diskWritten{disk: st.disk, before: textOf(st.file), text: st.text, stamp: workspace.StatFile(st.disk), saved: saved})
+			return nil
 		}
-		return written, nil
+	}
+	return w.edit(edits)
+}
+
+// edit makes edits. When one cannot be saved, those saved before it are put
+// back, and written is the ones that could not be (all of the files without
+// an error).
+func (w diskWriter) edit(edits []diskEdit) ([]diskWritten, error) {
+	return withFileSystemLock(func() ([]diskWritten, error) {
+		staged, err := stageEdits(edits)
+		if err != nil || len(staged) == 0 {
+			return nil, err
+		}
+		if w.ready != nil {
+			if err := w.ready(staged); err != nil {
+				return nil, err
+			}
+		}
+		if len(staged) == 1 {
+			saved, err := w.save(staged[0].disk, staged[0].text.FileString(), staged[0].file.Version, staged[0].file.Target)
+			if err != nil {
+				return nil, saveReason(err)
+			}
+			return staged[0].written(saved), nil
+		}
+		return w.together(staged)
 	})
+}
+
+// together saves several files: the new text of every one is written beside
+// it first, so a full disk or a folder that cannot be written stops it with
+// no file changed; then each is renamed into its place.
+func (w diskWriter) together(staged []stagedEdit) ([]diskWritten, error) {
+	prepared := make([]*workspace.Pending, 0, len(staged))
+	discard := func() {
+		for _, p := range prepared {
+			p.Discard()
+		}
+	}
+	for _, st := range staged {
+		p, err := workspace.Prepare(st.disk, st.text.FileString(), st.file.Version, st.file.Target, st.tmp)
+		if err != nil {
+			discard()
+			return nil, namedError(st.disk, err)
+		}
+		prepared = append(prepared, p)
+	}
+	if err := workspace.Settle(prepared); err != nil {
+		discard()
+		return nil, saveReason(err)
+	}
+	written, placed := make([]diskWritten, 0, len(staged)), make([]workspace.Saved, 0, len(staged))
+	for i, st := range staged {
+		saved, err := w.place(prepared[i])
+		if err != nil {
+			discard() // the placed ones have nothing left there; the rest give their room back
+			var stuck []diskWritten
+			for j, saved := range placed {
+				if _, err := w.save(staged[j].disk, textOf(staged[j].file).FileString(), saved.Version, saved.Target); err != nil {
+					stuck = append(stuck, staged[j].written(saved)...)
+				}
+			}
+			return stuck, namedError(st.disk, err)
+		}
+		placed = append(placed, saved)
+		written = append(written, st.written(saved)...)
+	}
+	return written, nil
+}
+
+// stageEdits reads and changes the files of edits. Two paths that lead to
+// one file (a link) are one edit when they make the same text of it.
+func stageEdits(edits []diskEdit) ([]stagedEdit, error) {
+	staged := make([]stagedEdit, 0, len(edits))
+	at := map[workspace.FileTarget]int{}
+	tag := make([]byte, 4)
+	_, _ = rand.Read(tag)
+	for i, c := range edits {
+		if c.check != nil {
+			if err := c.check(); err != nil {
+				return nil, err
+			}
+		}
+		file, err := workspace.ReadPath(c.disk)
+		if err != nil {
+			return nil, saveReason(err)
+		}
+		if c.expected {
+			if file.Target != c.expectedTarget {
+				return nil, namedError(c.disk, workspace.ErrMoved)
+			}
+			if !file.Version.Same(c.expectedVersion) {
+				return nil, namedError(c.disk, workspace.ErrChangedOnDisk)
+			}
+		}
+		text, err := c.change(textOf(file))
+		if err != nil {
+			return nil, err
+		}
+		if j, ok := at[file.Target]; ok {
+			if _, _, _, same := buffer.Diff(staged[j].text, text); !same {
+				return nil, fmt.Errorf("%s and %s are the same file", filepath.Base(staged[j].disk), filepath.Base(c.disk))
+			}
+			staged[j].also = append(staged[j].also, c.disk)
+			continue
+		}
+		at[file.Target] = len(staged)
+		staged = append(staged, stagedEdit{diskEdit: c, text: text, file: file, tmp: file.Target.Beside(fmt.Sprintf("%s%x-%d", preparedPrefix, tag, i))})
+	}
+	return staged, nil
+}
+
+// preparedPrefix starts the name of a file's new text until it is in its
+// place.
+const preparedPrefix = ".penne-change-"
+
+// written is st saved, by each path that leads to it.
+func (st stagedEdit) written(saved workspace.Saved) []diskWritten {
+	d := diskWritten{disk: st.disk, before: textOf(st.file), text: st.text, stamp: workspace.StatFile(st.disk), saved: saved}
+	out := []diskWritten{d}
+	for _, disk := range st.also {
+		d.disk = disk
+		out = append(out, d)
+	}
+	return out
+}
+
+// namedError is err with which of several files it was.
+func namedError(disk string, err error) error {
+	return fmt.Errorf("%s: %w", filepath.Base(disk), saveReason(err))
+}
+
+// saveReason is what went wrong with a file without the call and the
+// temporary name it was found with: "permission denied".
+func saveReason(err error) error {
+	var p *fs.PathError
+	if errors.As(err, &p) && strings.Contains(filepath.Base(p.Path), ".penne-") {
+		return p.Err
+	}
+	var l *os.LinkError
+	if errors.As(err, &l) && strings.Contains(filepath.Base(l.Old), ".penne-") {
+		return l.Err
+	}
+	return err
 }
 
 // textOf is a file read as the editor holds its text.

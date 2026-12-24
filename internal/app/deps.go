@@ -55,6 +55,7 @@ type deps struct {
 	readStatuses       func(context.Context, string) (string, map[string]vcs.FileState, error)
 	readHead           func(context.Context, string) (vcs.BranchState, error) // a folder's repository's checked-out branch
 	savePath           func(string, string, workspace.Version, workspace.FileTarget) (workspace.Saved, error)
+	placePrepared      func(*workspace.Pending) (workspace.Saved, error) // savePath for each file of a change across files
 	moveToTrash        func(string, string) error
 	hasTrash           bool                                     // moveToTrash can be undone (elsewhere it deletes)
 	searchLimit        int                                      // the most hits Find in Files lists
@@ -121,6 +122,7 @@ func defaultDeps() deps {
 		readStatuses:       vcs.Statuses,
 		readHead:           vcs.Head,
 		savePath:           workspace.SavePath,
+		placePrepared:      (*workspace.Pending).Place,
 		moveToTrash:        workspace.MoveToTrash,
 		hasTrash:           runtime.GOOS == "darwin",
 		searchLimit:        searchLimit,

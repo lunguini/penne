@@ -3,9 +3,12 @@ package app
 import (
 	"context"
 	"errors"
+	"fmt"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -286,12 +289,12 @@ func TestUndoARefactoringSkipsChangedFiles(t *testing.T) {
 func TestRenameThatCannotLandLeavesNothing(t *testing.T) {
 	t.Parallel()
 	d, root := openShop(t, false, func(d *deps) {
-		save := d.savePath
-		d.savePath = func(path, content string, was workspace.Version, target workspace.FileTarget) (workspace.Saved, error) {
-			if strings.HasSuffix(path, "main.go") {
+		place, n := d.placePrepared, 0
+		d.placePrepared = func(p *workspace.Pending) (workspace.Saved, error) {
+			if n++; n == 3 {
 				return workspace.Saved{}, errors.New("disk full")
 			}
-			return save(path, content, was, target)
+			return place(p)
 		}
 	})
 	s := d.State()
@@ -358,7 +361,7 @@ func TestARefactoringCutShortIsTold(t *testing.T) {
 	after := func(name string) string { return strings.ReplaceAll(shopFiles[name], "Total", "Sum") }
 	j := changeJournal{Name: "Rename Total → Sum"}
 	for _, name := range shopUsing {
-		j.Files = append(j.Files, journalFile{Disk: filepath.Join(root, name), Before: shopFiles[name], After: after(name)})
+		j.Files = append(j.Files, journalFile{Disk: filepath.Join(root, name), Before: shopFiles[name], Made: hexSum(after(name))})
 	}
 	dir := localhist.Dir(state, root)
 	if _, err := j.write(dir); err != nil {
@@ -510,5 +513,149 @@ func TestASecondChangeWaitsForTheFirst(t *testing.T) {
 	}
 	if got := readFile(t, root, "a.txt"); got != "first\n" || f.doc.Dirty() {
 		t.Fatalf("a.txt %q, dirty %v", got, f.doc.Dirty())
+	}
+}
+
+func hexSum(text string) string { return fmt.Sprintf("%x", workspace.VersionOf(text).Sum) }
+
+// preparedLeft is the files a change left beside those it was for.
+func preparedLeft(t *testing.T, root string) (out []string) {
+	t.Helper()
+	err := filepath.WalkDir(root, func(path string, _ fs.DirEntry, err error) error {
+		if strings.Contains(filepath.Base(path), ".penne-") {
+			out = append(out, path)
+		}
+		return err
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return out
+}
+
+// A folder that cannot be written stops the change before any file has it,
+// and nothing is left beside the others.
+func TestAChangeIntoAReadOnlyFolderChangesNothing(t *testing.T) {
+	t.Parallel()
+	if runtime.GOOS == "windows" {
+		t.Skip("a folder's mode does not stop writes there")
+	}
+	saves := 0
+	d, root := openShop(t, false, func(d *deps) {
+		save := d.savePath
+		d.savePath = func(path, content string, was workspace.Version, target workspace.FileTarget) (workspace.Saved, error) {
+			saves++
+			return save(path, content, was, target)
+		}
+	})
+	locked := filepath.Join(root, "cmd/shop")
+	if err := os.Chmod(locked, 0o500); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(locked, 0o700) })
+	renameTotal(t, d)
+	shopHas(t, root, "Total", "Sum")
+	if s := d.State(); !strings.Contains(s.notice, "main.go: permission denied") {
+		t.Errorf("notice %q", s.notice)
+	}
+	if left := preparedLeft(t, root); len(left) > 0 || saves != 0 {
+		t.Errorf("left %v, %d files written and put back", left, saves)
+	}
+	if err := os.Chmod(locked, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	d.State().currentFile().doc.SetCursor(buffer.Pos{Line: 4, Col: 16}, false)
+	renameTotal(t, d)
+	shopHas(t, root, "Sum", "Total")
+}
+
+// A file that becomes a link while the change is planned refuses it whole;
+// two paths to one file are one edit.
+func TestAChangeAndLinks(t *testing.T) {
+	t.Parallel()
+	root := realPath(restoreRoot(t, map[string]string{"a.txt": "old\n", "b.txt": "old\n", "far.txt": "old\n"}))
+	at := func(name string) string { return filepath.Join(root, name) }
+	edit := func(name, to string) diskEdit {
+		return diskEdit{disk: at(name), change: func(text buffer.Text) (buffer.Text, error) { return text.WithLines([]string{to}), nil }}
+	}
+	w := changeWrite{name: "Rename", root: root, save: workspace.SavePath, place: func(p *workspace.Pending) (workspace.Saved, error) {
+		if err := os.Remove(at("b.txt")); err == nil { // before the first is placed
+			if err := os.Symlink("far.txt", at("b.txt")); err != nil {
+				t.Fatal(err)
+			}
+		}
+		return p.Place()
+	}}
+	if _, err := w.together([]diskEdit{edit("a.txt", "new"), edit("b.txt", "new")}); err == nil {
+		t.Fatal("written through a link made meanwhile")
+	}
+	for _, name := range []string{"a.txt", "far.txt"} {
+		if got := readFile(t, root, name); got != "old\n" {
+			t.Errorf("%s %q", name, got)
+		}
+	}
+	w.place = (*workspace.Pending).Place
+	written, err := w.together([]diskEdit{edit("b.txt", "new"), edit("far.txt", "new"), edit("a.txt", "new")})
+	if err != nil || len(written) != 3 || readFile(t, root, "far.txt") != "new\n" {
+		t.Fatalf("%d written, %v", len(written), err)
+	}
+	if fi, err := os.Lstat(at("b.txt")); err != nil || fi.Mode()&fs.ModeSymlink == 0 {
+		t.Fatalf("the link was replaced: %v %v", fi, err)
+	}
+	if _, err := w.together(putBack(written)); err != nil || readFile(t, root, "far.txt") != "old\n" || readFile(t, root, "a.txt") != "old\n" {
+		t.Fatalf("not put back: %v", err)
+	}
+	if _, err := w.together([]diskEdit{edit("b.txt", "one"), edit("far.txt", "two")}); err == nil || readFile(t, root, "far.txt") != "old\n" {
+		t.Fatalf("two texts for one file: %v", err)
+	}
+	if left := preparedLeft(t, root); len(left) > 0 {
+		t.Errorf("left %v", left)
+	}
+}
+
+// TestChangeKilled is the process TestARefactoringKilledHalfWay kills.
+func TestChangeKilled(t *testing.T) {
+	root, state := os.Getenv("PENNE_TEST_KILL_ROOT"), os.Getenv("PENNE_TEST_KILL_STATE")
+	if root == "" {
+		t.Skip("run by TestARefactoringKilledHalfWay")
+	}
+	var edits []diskEdit
+	for _, name := range shopUsing {
+		edits = append(edits, diskEdit{disk: filepath.Join(root, name), change: func(text buffer.Text) (buffer.Text, error) {
+			return buffer.FromString(strings.ReplaceAll(text.String(), "Total", "Sum")), nil
+		}})
+	}
+	n := 0
+	w := changeWrite{name: "Rename Total → Sum", root: root, save: workspace.SavePath, store: localhist.Open(localhist.Dir(state, root), localhist.DefaultLimits, nil),
+		place: func(p *workspace.Pending) (workspace.Saved, error) {
+			if n++; n == 3 {
+				self, _ := os.FindProcess(os.Getpid())
+				_ = self.Kill()
+				select {}
+			}
+			return p.Place()
+		}}
+	_, _ = w.together(edits)
+}
+
+// Penne killed between two writes: the next start tells it, takes it back,
+// and leaves nothing it had prepared.
+func TestARefactoringKilledHalfWay(t *testing.T) {
+	t.Parallel()
+	root, state := restoreRoot(t, shopFiles), withState(t)
+	cmd := exec.CommandContext(t.Context(), os.Args[0], "-test.run=^TestChangeKilled$")
+	cmd.Env = append(os.Environ(), "PENNE_TEST_KILL_ROOT="+root, "PENNE_TEST_KILL_STATE="+state)
+	if out, err := cmd.CombinedOutput(); err == nil {
+		t.Fatalf("it was not killed: %s", out)
+	}
+	shopHas(t, root, "Sum", "Total", shopUsing[2], shopUsing[3])
+	if left := preparedLeft(t, root); len(left) != 2 {
+		t.Fatalf("prepared %v", left)
+	}
+	d := launch(t, root, stateAt(state))
+	answerUndo(t, d, 0)
+	shopHas(t, root, "Total", "Sum")
+	if left := preparedLeft(t, root); len(left) > 0 {
+		t.Errorf("left %v", left)
 	}
 }

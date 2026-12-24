@@ -261,3 +261,33 @@ func TestPruneStoresDropsStoresUnusedForMaxAge(t *testing.T) {
 		}
 	}
 }
+
+// The files of one change, kept together: marks stay, a version already
+// newest does not repeat, and what the store does not keep is left out.
+func TestKeepAllKeepsAChangesFiles(t *testing.T) {
+	t.Parallel()
+	s, c, dir := newStore(t, DefaultLimits)
+	texts := []Text{{"a", []byte("a\n")}, {"b", []byte("b\n")}, {"bin", []byte("\x00")}}
+	for _, step := range []struct {
+		label string
+		mark  bool
+	}{{"Saved", false}, {"Before Rename", true}, {"Rename", false}} {
+		c.t = c.t.Add(time.Minute)
+		if err := s.KeepAll(texts, step.label, step.mark); err != nil {
+			t.Fatal(err)
+		}
+	}
+	s = Open(dir, DefaultLimits, c.now) // as the next start reads it
+	for _, name := range []string{"a", "b"} {
+		h, err := s.History(name)
+		if err != nil || len(h) != 2 || h[0].Label != "Before Rename" || h[1].Label != "Saved" {
+			t.Fatalf("%s: %+v, %v", name, h, err)
+		}
+		if text, err := s.Content(h[0]); err != nil || string(text) != name+"\n" {
+			t.Fatalf("%s: %q, %v", name, text, err)
+		}
+	}
+	if n := objects(t, dir); n != 2 {
+		t.Fatalf("%d objects", n)
+	}
+}

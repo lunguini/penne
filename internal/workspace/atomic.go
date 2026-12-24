@@ -10,17 +10,24 @@ import (
 // temporary file beside it that is synced and renamed over it, so a crash
 // leaves the old file or the new one. Missing folders are made with dirPerm.
 func WriteAtomic(path string, data []byte, perm, dirPerm fs.FileMode) error {
-	return ReplaceAtomic(path, perm, dirPerm, filling(data, perm))
+	return ReplaceAtomic(path, perm, dirPerm, filling(data, perm, (*os.File).Sync))
+}
+
+// WriteAtomicSoon is WriteAtomic for one of many files: a crash of Penne
+// loses nothing, but a power cut can until the next WriteAtomic on the same
+// drive.
+func WriteAtomicSoon(path string, data []byte, perm, dirPerm fs.FileMode) error {
+	return ReplaceAtomic(path, perm, dirPerm, filling(data, perm, handOver))
 }
 
 // WriteNew is WriteAtomic for a file that is not there: one made meanwhile
 // is left alone (fs.ErrExist).
 func WriteNew(path string, data []byte, perm, dirPerm fs.FileMode) error {
-	return placeAtomic(path, perm, dirPerm, filling(data, perm), renameNoReplace)
+	return placeAtomic(path, perm, dirPerm, filling(data, perm, (*os.File).Sync), renameNoReplace)
 }
 
-// filling writes data to the name it is given, synced.
-func filling(data []byte, perm fs.FileMode) func(tmp string) error {
+// filling writes data to the name it is given, as durable as sync makes it.
+func filling(data []byte, perm fs.FileMode, sync func(*os.File) error) func(tmp string) error {
 	return func(tmp string) error {
 		f, err := os.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_EXCL, perm)
 		if err != nil {
@@ -28,7 +35,7 @@ func filling(data []byte, perm fs.FileMode) func(tmp string) error {
 		}
 		_, err = f.Write(data)
 		if err == nil {
-			err = f.Sync()
+			err = sync(f)
 		}
 		if cerr := f.Close(); err == nil {
 			err = cerr
