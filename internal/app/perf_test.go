@@ -70,10 +70,8 @@ const (
 	budgetTypingP99        = 14 * time.Millisecond
 	budgetTypingEnter      = gateBudget
 	budgetFindFirst        = 150 * time.Millisecond
-	// The changes page is over the 16 ms a frame should take: the layout
-	// measures and draws every row of the list, shown or not.
-	budgetReviewFrame  = 50 * time.Millisecond
-	budgetReviewScroll = 55 * time.Millisecond
+	budgetReviewFrame  = 16 * time.Millisecond
+	budgetReviewScroll = 20 * time.Millisecond // the slowest of ten
 	budgetIdleHeap     = 32 << 20
 )
 

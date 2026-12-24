@@ -93,7 +93,7 @@ Mac (an Apple-silicon laptop, other work running):
 | 200k-line file (large-file mode): open / first frame / slowest scroll | 8 ms / 9 ms / 6 ms | 40 ms / 30 ms / 20 ms |
 | 99,999-line file (every feature): open / first frame / slowest scroll | 27 ms / 18 ms / 7 ms | 80 ms / 50 ms / 20 ms |
 | Typing, 20k-line Go file, language server and a printing terminal: p99 (not Enter) / slowest Enter | 6-8 ms / 26-36 ms | 14 ms / 60 ms |
-| Review of 100 files, 20k changed lines: a frame of its page / slowest scroll step | 24 ms / 27-32 ms | 50 ms / 55 ms |
+| Review of 100 files, 20k changed lines: a frame of its page / slowest scroll step | 7 ms / 8-15 ms | 16 ms / 20 ms |
 | Same review: next change in the file / in another file, slowest turn | 4-6 ms / 9-10 ms | 16 ms / 16 ms |
 | Find in Files, 100k-file repo: first results | 63 ms | 150 ms |
 
