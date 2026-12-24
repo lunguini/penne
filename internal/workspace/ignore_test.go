@@ -9,6 +9,8 @@ import (
 	"sort"
 	"strings"
 	"testing"
+
+	"github.com/lunguini/penne/internal/testgit"
 )
 
 // ignoreFixture is a tree whose ignore rules exercise anchoring, dir-only
@@ -102,23 +104,19 @@ func TestScanHonorsIgnoreRules(t *testing.T) {
 // tree, so the semantics are pinned to git rather than to our reading of
 // the docs.
 func TestScanMatchesGit(t *testing.T) {
-	gitBin, err := exec.LookPath("git")
-	if err != nil {
+	if _, err := exec.LookPath("git"); err != nil {
 		t.Skip("git not installed")
 	}
 	root := writeTree(t, ignoreFixture)
 	// git init must not clobber the fixture's .git/info/exclude.
 	exclude, _ := os.ReadFile(filepath.Join(root, ".git", "info", "exclude"))
-	cmd := exec.Command(gitBin, "init", "-q", root)
-	if out, err := cmd.CombinedOutput(); err != nil {
-		t.Skipf("git init: %v %s", err, out)
-	}
+	testgit.Run(t, root, "init", "-q")
 	if err := os.WriteFile(filepath.Join(root, ".git", "info", "exclude"), exclude, 0o644); err != nil {
 		t.Fatal(err)
 	}
 	gitList := func(args ...string) []string {
-		base := []string{"-C", root, "-c", "core.excludesFile=/dev/null", "ls-files", "--others", "--exclude-standard"}
-		out, err := exec.Command(gitBin, append(base, args...)...).Output()
+		base := []string{"-c", "core.excludesFile=/dev/null", "ls-files", "--others", "--exclude-standard"}
+		out, err := testgit.Cmd(root, append(base, args...)...).Output()
 		if err != nil {
 			t.Fatalf("git ls-files %v: %v", args, err)
 		}

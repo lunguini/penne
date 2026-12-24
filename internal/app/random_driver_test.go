@@ -8,7 +8,6 @@ import (
 	"math"
 	"math/rand"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"runtime/debug"
 	"slices"
@@ -27,6 +26,7 @@ import (
 	"github.com/lunguini/penne/internal/editor"
 	"github.com/lunguini/penne/internal/lsp"
 	"github.com/lunguini/penne/internal/term"
+	"github.com/lunguini/penne/internal/testgit"
 	"github.com/lunguini/penne/internal/workspace"
 	"github.com/lunguini/penne/internal/zmx"
 )
@@ -647,9 +647,7 @@ func appRandomGit(root string, args ...string) error {
 }
 
 func appRandomGitOutput(root string, args ...string) (string, error) {
-	cmd := exec.Command("git", args...)
-	cmd.Dir = root
-	output, err := cmd.CombinedOutput()
+	output, err := testgit.Cmd(root, args...).CombinedOutput()
 	if err != nil {
 		return string(output), fmt.Errorf("git %v: %w: %s", args, err, strings.TrimSpace(string(output)))
 	}

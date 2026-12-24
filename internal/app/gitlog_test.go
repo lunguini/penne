@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -14,6 +13,7 @@ import (
 	"github.com/lunguini/flatte"
 	"github.com/lunguini/flatte/flatest"
 
+	"github.com/lunguini/penne/internal/testgit"
 	"github.com/lunguini/penne/internal/vcs"
 )
 
@@ -41,9 +41,8 @@ func logWorkspace(t *testing.T) string {
 func datedGit(t *testing.T, root string, minute int, args ...string) {
 	t.Helper()
 	date := time.Now().Add(time.Duration(minute) * time.Minute).Format(time.RFC3339)
-	cmd := exec.Command("git", append([]string{"-C", root}, args...)...)
-	cmd.Env = append(os.Environ(), "GIT_CONFIG_GLOBAL=/dev/null", "GIT_AUTHOR_NAME=Penne Test", "GIT_AUTHOR_EMAIL=penne@example.test",
-		"GIT_COMMITTER_NAME=Penne Test", "GIT_COMMITTER_EMAIL=penne@example.test", "GIT_AUTHOR_DATE="+date, "GIT_COMMITTER_DATE="+date)
+	cmd := testgit.Cmd(root, args...)
+	cmd.Env = append(cmd.Env, "GIT_AUTHOR_DATE="+date, "GIT_COMMITTER_DATE="+date)
 	if out, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("git %v: %v %s", args, err, out)
 	}
@@ -177,7 +176,7 @@ func fastHistory(t *testing.T, root string, n int) {
 			main = mark
 		}
 	}
-	cmd := exec.Command("git", "-C", root, "fast-import", "--quiet", "--force")
+	cmd := testgit.Cmd(root, "fast-import", "--quiet", "--force")
 	cmd.Stdin = strings.NewReader(b.String())
 	if out, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("fast-import: %v %s", err, out)
@@ -554,9 +553,8 @@ func TestGitLogPutsASkewedHistoryInOrder(t *testing.T) {
 	t.Parallel()
 	root := gitWorkspace(t, map[string]string{"a.txt": "base\n"}, nil)
 	commit := func(msg, date string) {
-		cmd := exec.Command("git", "-C", root, "commit", "-q", "--allow-empty", "-m", msg)
-		cmd.Env = append(os.Environ(), "GIT_AUTHOR_NAME=t", "GIT_AUTHOR_EMAIL=t@t", "GIT_COMMITTER_NAME=t", "GIT_COMMITTER_EMAIL=t@t",
-			"GIT_AUTHOR_DATE="+date, "GIT_COMMITTER_DATE="+date)
+		cmd := testgit.Cmd(root, "commit", "-q", "--allow-empty", "-m", msg)
+		cmd.Env = append(cmd.Env, "GIT_AUTHOR_DATE="+date, "GIT_COMMITTER_DATE="+date)
 		if out, err := cmd.CombinedOutput(); err != nil {
 			t.Fatalf("%v %s", err, out)
 		}

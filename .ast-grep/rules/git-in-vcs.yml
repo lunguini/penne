@@ -12,5 +12,6 @@ files:
   - cmd/**/*.go
 ignores:
   - internal/vcs/**
+  - internal/testgit/**
   - internal/**/*_test.go
   - cmd/**/*_test.go

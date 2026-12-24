@@ -24,6 +24,7 @@ import (
 	"github.com/lunguini/penne/internal/lsp/lsptest"
 	"github.com/lunguini/penne/internal/semdiff"
 	"github.com/lunguini/penne/internal/term"
+	"github.com/lunguini/penne/internal/testgit"
 	"github.com/lunguini/penne/internal/testwait"
 	"github.com/lunguini/penne/internal/vcs"
 	"github.com/lunguini/penne/internal/zmx"
@@ -254,12 +255,7 @@ func gitWorkspace(t *testing.T, committed, changed map[string]string) string {
 	root := t.TempDir()
 	run := func(args ...string) {
 		t.Helper()
-		cmd := exec.Command("git", args...)
-		cmd.Dir = root
-		cmd.Env = append(os.Environ(), "GIT_AUTHOR_NAME=t", "GIT_AUTHOR_EMAIL=t@t", "GIT_COMMITTER_NAME=t", "GIT_COMMITTER_EMAIL=t@t")
-		if out, err := cmd.CombinedOutput(); err != nil {
-			t.Fatalf("git %v: %v %s", args, err, out)
-		}
+		testgit.Run(t, root, args...)
 	}
 	write := func(files map[string]string) {
 		for name, text := range files {
@@ -400,12 +396,7 @@ func openVia(t *testing.T, d *flatest.Driver[State], folders bool, path string) 
 // realBranches lets the test see its repository's branches.
 func gitIn(t *testing.T, dir string, args ...string) {
 	t.Helper()
-	cmd := exec.Command("git", args...)
-	cmd.Dir = dir
-	cmd.Env = append(os.Environ(), "GIT_AUTHOR_NAME=t", "GIT_AUTHOR_EMAIL=t@t", "GIT_COMMITTER_NAME=t", "GIT_COMMITTER_EMAIL=t@t")
-	if out, err := cmd.CombinedOutput(); err != nil {
-		t.Fatalf("git %v: %v %s", args, err, out)
-	}
+	testgit.Run(t, dir, args...)
 }
 
 // withLanguageServer runs fake as the server of every language named

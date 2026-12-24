@@ -19,6 +19,7 @@ import (
 	"github.com/lunguini/penne/internal/editor"
 	"github.com/lunguini/penne/internal/lsp"
 	"github.com/lunguini/penne/internal/restore"
+	"github.com/lunguini/penne/internal/testgit"
 )
 
 // marksRoot is a repository whose a.txt has line 5 changed, two lines
@@ -325,9 +326,10 @@ func TestNothingToMark(t *testing.T) {
 	t.Run("no commit", func(t *testing.T) {
 		t.Parallel()
 		root := restoreRoot(t, map[string]string{"a.txt": "a\n"})
-		if err := exec.Command("git", "init", "-q", root).Run(); err != nil {
+		if _, err := exec.LookPath("git"); err != nil {
 			t.Skip("no git")
 		}
+		testgit.Run(t, root, "init", "-q")
 		look(t, root, "a.txt", absent)
 	})
 	t.Run("no repository", func(t *testing.T) {
@@ -364,9 +366,7 @@ func TestChangesFollowGitAndTheDisk(t *testing.T) {
 	do(func(s *State, fx flatte.Effects[State]) { s.useDisk(f, nil, fx) })
 	waitFor(t, d, "the disk's text", func(*State) bool { return f.doc.Line(2) == "three" && f.marks.asked })
 	waitFor(t, d, "its marks", func(*State) bool { return markedLines(d) == "╹3" })
-	if out, err := exec.Command("git", "-C", root, "commit", "-qam", "three").CombinedOutput(); err != nil {
-		t.Fatalf("commit: %v %s", err, out)
-	}
+	testgit.Run(t, root, "commit", "-qam", "three")
 	do(func(s *State, fx flatte.Effects[State]) { s.reblame(s.root, fx) }) // HEAD moved
 	waitFor(t, d, "the marks gone", func(*State) bool { return markedLines(d) == "" })
 	typeText(d, "x")

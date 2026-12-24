@@ -10,6 +10,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/lunguini/penne/internal/testgit"
 	"github.com/lunguini/penne/internal/workspace"
 )
 
@@ -21,12 +22,7 @@ func gitRepo(t *testing.T) (string, func(args ...string)) {
 	repo := t.TempDir()
 	run := func(args ...string) {
 		t.Helper()
-		cmd := exec.Command("git", args...)
-		cmd.Dir = repo
-		cmd.Env = append(os.Environ(), "GIT_AUTHOR_NAME=t", "GIT_AUTHOR_EMAIL=t@t", "GIT_COMMITTER_NAME=t", "GIT_COMMITTER_EMAIL=t@t")
-		if out, err := cmd.CombinedOutput(); err != nil {
-			t.Fatalf("git %v: %v %s", args, err, out)
-		}
+		testgit.Run(t, repo, args...)
 	}
 	run("init", "-q", "-b", "main")
 	return repo, run
@@ -160,7 +156,7 @@ func TestChangesWithoutCommitsOrRepo(t *testing.T) {
 
 func gitOut(t *testing.T, dir string, args ...string) string {
 	t.Helper()
-	out, err := exec.Command("git", append([]string{"-C", dir}, args...)...).Output()
+	out, err := testgit.Cmd(dir, args...).Output()
 	if err != nil {
 		t.Fatal(err)
 	}

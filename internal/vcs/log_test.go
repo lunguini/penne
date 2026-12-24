@@ -4,11 +4,12 @@ import (
 	"context"
 	"errors"
 	"os"
-	"os/exec"
 	"slices"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/lunguini/penne/internal/testgit"
 )
 
 // readLog lists the whole log in batches of n, checking that only the
@@ -50,9 +51,8 @@ func datedCommit(t *testing.T, dir, msg string, at time.Time) {
 	t.Helper()
 	stamp := at.Format(time.RFC3339)
 	for _, args := range [][]string{{"add", "-A"}, {"commit", "-q", "--allow-empty", "-m", msg}} {
-		cmd := exec.Command("git", args...)
-		cmd.Dir = dir
-		cmd.Env = append(testGitEnv(), "GIT_AUTHOR_DATE="+stamp, "GIT_COMMITTER_DATE="+stamp)
+		cmd := testgit.Cmd(dir, args...)
+		cmd.Env = append(cmd.Env, "GIT_AUTHOR_DATE="+stamp, "GIT_COMMITTER_DATE="+stamp)
 		if out, err := cmd.CombinedOutput(); err != nil {
 			t.Fatalf("git %v: %v %s", args, err, out)
 		}
@@ -66,8 +66,8 @@ func logRepo(t *testing.T) (string, func(...string)) {
 	t.Helper()
 	dir, run := branchRepo(t)
 	start := time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC)
-	amend := exec.Command("git", "commit", "-q", "--amend", "--no-edit")
-	amend.Dir, amend.Env = dir, append(testGitEnv(), "GIT_AUTHOR_DATE="+start.Format(time.RFC3339), "GIT_COMMITTER_DATE="+start.Format(time.RFC3339))
+	amend := testgit.Cmd(dir, "commit", "-q", "--amend", "--no-edit")
+	amend.Env = append(amend.Env, "GIT_AUTHOR_DATE="+start.Format(time.RFC3339), "GIT_COMMITTER_DATE="+start.Format(time.RFC3339))
 	if out, err := amend.CombinedOutput(); err != nil { // base first in time, as git's own order wants
 		t.Fatalf("amend: %v %s", err, out)
 	}
@@ -77,8 +77,8 @@ func logRepo(t *testing.T) (string, func(...string)) {
 	run("switch", "-q", "main")
 	branchWrite(t, dir, "a.txt", "main\n")
 	datedCommit(t, dir, "main work", start.Add(2*time.Hour))
-	cmd := exec.Command("git", "merge", "-q", "--no-ff", "-m", "merge feature", "feature")
-	cmd.Dir, cmd.Env = dir, append(testGitEnv(), "GIT_AUTHOR_DATE="+start.Add(3*time.Hour).Format(time.RFC3339), "GIT_COMMITTER_DATE="+start.Add(3*time.Hour).Format(time.RFC3339))
+	cmd := testgit.Cmd(dir, "merge", "-q", "--no-ff", "-m", "merge feature", "feature")
+	cmd.Env = append(cmd.Env, "GIT_AUTHOR_DATE="+start.Add(3*time.Hour).Format(time.RFC3339), "GIT_COMMITTER_DATE="+start.Add(3*time.Hour).Format(time.RFC3339))
 	if out, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("merge: %v %s", err, out)
 	}
@@ -186,9 +186,7 @@ func TestLogWithoutCommitsOrRepo(t *testing.T) {
 	if !last.Done || !errors.Is(last.Err, ErrNoRepo) {
 		t.Errorf("outside a repository: %+v", last)
 	}
-	if out, err := exec.Command("git", "init", "-q", dir).CombinedOutput(); err != nil {
-		t.Fatal(err, string(out))
-	}
+	testgit.Run(t, dir, "init", "-q")
 	got, _ := readLog(t, dir, LogFilter{}, 10)
 	if len(got) != 0 {
 		t.Error("an empty repository has no log")
