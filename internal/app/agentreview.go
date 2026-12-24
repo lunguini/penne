@@ -18,6 +18,7 @@ import (
 	"github.com/lunguini/penne/internal/agent"
 	"github.com/lunguini/penne/internal/buffer"
 	"github.com/lunguini/penne/internal/diff"
+	"github.com/lunguini/penne/internal/restore"
 	"github.com/lunguini/penne/internal/vcs"
 	"github.com/lunguini/penne/internal/workspace"
 )
@@ -41,12 +42,17 @@ const (
 	idReviewComment   = "review.comment"
 	idReviewAcceptAll = "review.acceptAll"
 	idReviewRejectAll = "review.rejectAll"
+	idReviewLatest    = "review.latest" // a branch's: the file as the branch is now
 	idChangesCleanup  = "changes.cleanup"
 )
 
-// reviewing reports a diff reviewing an agent session's changes: the
-// working copy against where its work began.
+// reviewing reports a diff reviewing an agent session's changes, the
+// working copy against where its work began, or a branch's.
 func (dv *diffView) reviewing() bool {
+	if dv.ofBranch() {
+		_, _, ok := branchRevOf(dv.rev)
+		return ok
+	}
 	_, _, pair := revPair(dv.rev)
 	return dv.review != "" && !dv.staging() && !pair && dv.rev != diskRev
 }
@@ -104,7 +110,7 @@ func hunkKeys(base, work []string, ops []diff.Op) []string {
 // loop.
 func (dv *diffView) hunkKeys() []string {
 	if dv.keys == nil {
-		return hunkKeys(dv.base.Lines, dv.work, dv.ops)
+		return markKeys(dv.rev)(dv.base.Lines, dv.work, dv.ops)
 	}
 	return dv.keys
 }
@@ -173,8 +179,13 @@ func (s *State) reviewBarAt(v paneView, dv *diffView, g bool) layout.Node {
 		rejectTip += "; what is committed stays committed"
 		rejectAllTip += "; what is committed stays committed"
 	}
-	if s.changedOutside(dv) {
+	if !dv.ofBranch() && s.changedOutside(dv) {
 		text, tip = accepts+" · Also changed outside the session's edits", "A formatter, a command or you changed the file too: Reject asks first"
+	}
+	if cl := s.reviewPageOf(dv.review); dv.ofBranch() && cl != nil && cl.reviewRev() != dv.rev && slices.ContainsFunc(cl.rows, func(r changeRow) bool { return r.path == dv.path }) {
+		return pickBar(v, idReviewBar, "The branch has moved on: this is "+branchReviewName(dv.review)+" as it was", "", []pickButton{
+			{id: idReviewLatest, label: "Show Latest", tip: "This file in the branch as it is now"},
+		}, g)
 	}
 	if dv.unsure != "" {
 		text, tip = accepts+" · Some changes may not be the session's", dv.unsureWhy()
@@ -203,13 +214,22 @@ func (s *State) reviewBarAt(v paneView, dv *diffView, g bool) layout.Node {
 			pickButton{id: idReviewReject, label: "Reject", tip: rejectTip, disabled: dv.unsure != ""},
 			pickButton{id: idReviewComment, label: "Comment…", tip: s.tip("Comment on the picked changes", mComment)},
 		)
-		return pickBar(v, idReviewBar, text, tip, buttons, g) // the file's buttons come back with Clear
+		return pickBar(v, idReviewBar, text, tip, dv.withoutReject(buttons), g) // the file's buttons come back with Clear
 	}
 	buttons = append(buttons,
 		pickButton{id: idReviewAcceptAll, label: "Accept All", tip: "Mark every change to this file reviewed", disabled: len(hs) == 0 || accepted == len(hs)},
 		pickButton{id: idReviewRejectAll, label: "Reject All…", tip: rejectAllTip, disabled: len(hs) == 0 || dv.unsure != ""},
 	)
-	return pickBar(v, idReviewBar, text, tip, buttons, g)
+	return pickBar(v, idReviewBar, text, tip, dv.withoutReject(buttons), g)
+}
+
+// withoutReject is a review strip's buttons, but in a branch's review, whose
+// changes are not the working tree's to take out of.
+func (dv *diffView) withoutReject(buttons []pickButton) []pickButton {
+	if !dv.ofBranch() {
+		return buttons
+	}
+	return slices.DeleteFunc(buttons, func(b pickButton) bool { return b.id == idReviewReject || b.id == idReviewRejectAll })
 }
 
 // unsureWhy says why an unsure review rejects nothing.
@@ -241,6 +261,10 @@ func (s *State) reviewBarClick(target string, fx flatte.Effects[State]) bool {
 		s.confirmRejectAll(dv, fx)
 	case idReviewComment:
 		s.commentHere()
+	case idReviewLatest:
+		if cl := s.reviewPageOf(dv.review); cl != nil {
+			s.openChange(cl, slices.IndexFunc(cl.rows, func(r changeRow) bool { return r.path == dv.path }), fx)
+		}
 	}
 	return true
 }
@@ -256,13 +280,13 @@ func (s *State) acceptChanges(dv *diffView, all bool) {
 	dv.clearPicks()
 }
 
-// keptReviews are the accepted marks of sessions, to keep with the
-// workspace.
+// keptReviews are the accepted marks of sessions and of branches, to keep
+// with the workspace.
 func (s *State) keptReviews(sessions []agent.Session) map[string][]string {
 	var out map[string][]string
 	for key, marks := range s.agents.accepted {
 		id, _, _ := strings.Cut(key, "\x00")
-		if len(marks) == 0 || !slices.ContainsFunc(sessions, func(k agent.Session) bool { return k.ID == id }) {
+		if len(marks) == 0 || !s.keepsReview(id, sessions) {
 			continue
 		}
 		if out == nil {
@@ -302,7 +326,7 @@ func (s *State) acceptedOf(key string) map[string]bool {
 func (s *State) forgetReviewOf(session string) {
 	for key := range s.agents.accepted {
 		id, _, _ := strings.Cut(key, "\x00")
-		if id == session || s.agents.sessions[id] == nil {
+		if id == session || s.agents.sessions[id] == nil && !restore.IsBranchReview(id) {
 			delete(s.agents.accepted, key)
 		}
 	}
@@ -382,6 +406,9 @@ func (s *State) confirmRejectAll(dv *diffView, fx flatte.Effects[State]) {
 // the working copy.
 func (s *State) rejectChanges(dv *diffView, all bool, fx flatte.Effects[State]) {
 	if !all && dv.pickCount() == 0 {
+		return
+	}
+	if dv.ofBranch() {
 		return
 	}
 	if dv.unsure != "" { // never take out what may be the user's

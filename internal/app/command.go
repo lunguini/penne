@@ -590,6 +590,7 @@ func filesLabel(left, right string, noLeft, noRight bool) string {
 // reviewLook is what a review of a folder needs to know of its repository.
 type reviewLook struct {
 	top, branch string
+	info        vcs.BranchState
 	base, trunk string // where the branch left the main one, and its name ("": it did not)
 }
 
@@ -602,7 +603,7 @@ func lookReview(ctx context.Context, dir string, list func(context.Context, stri
 	if err != nil {
 		return reviewLook{}, err
 	}
-	l := reviewLook{top: info.Top, branch: info.Branch}
+	l := reviewLook{top: info.Top, branch: info.Branch, info: info}
 	if l.branch == "" {
 		l.branch = info.Head
 	}
@@ -615,6 +616,31 @@ func lookReview(ctx context.Context, dir string, list func(context.Context, stri
 		l.trunk = strings.TrimPrefix(strings.TrimPrefix(info.Trunk[0], "refs/heads/"), "refs/remotes/")
 	}
 	return l, nil
+}
+
+// branchNamed is the full ref of the branch the user calls name: a local
+// one, a remote's (origin/x), or the only remote one of that name ("": none).
+func branchNamed(info vcs.BranchState, name string) string {
+	for _, b := range info.Local {
+		if name == b.Name || name == refsLocal+b.Name {
+			return refsLocal + b.Name
+		}
+	}
+	found := ""
+	for _, b := range slices.Concat(info.Remote, info.Followed) {
+		if name == b.Name || name == refsRemote+b.Name {
+			return refsRemote + b.Name
+		}
+		for _, r := range info.Remotes {
+			if b.Name == r+"/"+name {
+				if found != "" {
+					return "" // which one is not said
+				}
+				found = refsRemote + b.Name
+			}
+		}
+	}
+	return found
 }
 
 // workedIn is a session that works in the tree at top, and its window.
@@ -653,9 +679,9 @@ func (w hubWindow) sessionsIn(top string) []workedIn {
 	return out
 }
 
-// takeReview opens the review c asks for: the session's that works in the
-// folder's tree (the latest, or the one named), else the branch's changes
-// since it left the main one, else what is not committed.
+// takeReview opens the review c asks for: the branch's named, or the
+// session's that works in the folder's tree (the latest, or the one named),
+// else the checked-out branch's, else what is not committed.
 func (w hubWindow) takeReview(c *remote.Call, place func(string) hubWindow) {
 	dir, list := c.Files[0].Path, w.s.deps.listBranches
 	flatte.Go(w.fx, "command.review",
@@ -670,10 +696,16 @@ func (w hubWindow) takeReview(c *remote.Call, place func(string) hubWindow) {
 			for _, at := range sessions {
 				reply.Sessions = append(reply.Sessions, remote.Session{ID: at.sess.ID, Title: agent.PlainText(at.sess.Title(), 60), Agent: agent.AdapterOf(at.sess.Agent).Name, Last: at.sess.Last})
 			}
+			ref := ""
 			if c.Session != "" {
+				if ref = branchNamed(l.info, c.Session); ref != "" {
+					sessions, reply.Sessions = nil, nil
+				}
+			}
+			if c.Session != "" && ref == "" {
 				sessions = slices.DeleteFunc(sessions, func(at workedIn) bool { return !strings.HasPrefix(at.sess.ID, c.Session) })
 				if len(sessions) == 0 {
-					s.refuse(c, errors.New("No session "+c.Session+" works in "+filepath.Base(l.top)), w.fx)
+					s.refuse(c, errors.New("No session "+c.Session+" works in "+filepath.Base(l.top)+", and it has no such branch"), w.fx)
 					return
 				}
 			}
@@ -700,13 +732,27 @@ func (w hubWindow) takeReview(c *remote.Call, place func(string) hubWindow) {
 			} else if s.noFolder {
 				s.requestSwitch(l.top, nil, w.fx)
 			}
-			reply.What = at.s.reviewBranch(l, at.fx)
+			reply.What = at.s.reviewBranch(l, ref, at.fx)
 			c.Reply(reply)
 		})
 }
 
-// reviewBranch opens the changes of the tree l is of, and says which.
-func (s *State) reviewBranch(l reviewLook, fx flatte.Effects[State]) string {
+// reviewBranch opens the review of the branch at ref ("": the one checked
+// out in the tree l is of, or with no commits of its own what is not
+// committed there), and says which.
+func (s *State) reviewBranch(l reviewLook, ref string, fx flatte.Effects[State]) string {
+	if ref == "" && l.base != "" && !l.info.Detached {
+		ref = refsLocal + l.branch
+	}
+	if ref != "" {
+		tab := changesTab(s.startBranchReview(l.top, ref, l.info.Remotes, fx).key())
+		if s.scanned() {
+			s.openTab(tab, true, fx)
+		} else { // after the ones that come back
+			s.openWhenScanned(tab, fx)
+		}
+		return "Reviewing " + shortRef(ref)
+	}
 	cl := changeList{dir: l.top, against: l.base, name: l.trunk}
 	if realPath(l.top) == realPath(s.rootAbs()) {
 		cl.dir = s.rootAbs()

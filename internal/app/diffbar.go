@@ -105,9 +105,19 @@ func (s *State) diffBarLabel(dv *diffView, p *theme.Palette) layout.Node {
 	case rev != "HEAD":
 		base = "Branch start " + shortRev(rev)
 	}
+	id, _, branch := branchRevOf(dv.rev)
+	from, to, pair := revPair(dv.rev)
 	what := base + " ↔ Working copy"
 	left, _, twoFiles := filesOf(dv.rev)
 	switch {
+	case branch && dv.base.New:
+		what = "New file"
+	case branch && dv.gone:
+		what = "Deleted file"
+	case branch && pair:
+		what = shortRev(from) + " ↔ " + branchReviewName(id) + " " + shortRev(to)
+	case branch:
+		what = shortRev(gitRev(dv.rev)) + " ↔ Working copy"
 	case twoFiles:
 		what = filesLabel(left, onDisk(s.rootAbs(), dv.path), dv.base.New, dv.gone)
 	case dv.rev == indexRev && dv.base.New:

@@ -529,10 +529,11 @@ func TestBranchSubmenu(t *testing.T) {
 	if s.branches.subCursor != 0 {
 		t.Fatalf("first action %d, want Checkout", s.branches.subCursor)
 	}
-	d.Send(key(flatte.KeyDown))
-	d.Send(key(flatte.KeyDown)) // main is current: Merge, Rebase, Compare are skipped
+	for range 3 { // New Branch, Review Branch; main is current: Merge, Rebase, Compare are skipped
+		d.Send(key(flatte.KeyDown))
+	}
 	if items := s.branchActions(s.branchChoices()[s.branches.sub]); items[s.branches.subCursor].kind != actBranchRename {
-		t.Fatalf("↓↓ landed on %q, want Rename… past the disabled ones", items[s.branches.subCursor].label)
+		t.Fatalf("↓↓↓ landed on %q, want Rename… past the disabled ones", items[s.branches.subCursor].label)
 	}
 	d.Send(key(flatte.KeyLeft))
 	if s.branches.sub != -1 || !s.branches.open {
@@ -545,7 +546,7 @@ func TestBranchSubmenu(t *testing.T) {
 	if s.branches.sub < 0 {
 		t.Fatal("a click on › did not open the submenu")
 	}
-	clickTarget(t, d, branchSubActPrefix+"4") // Compare with Current
+	clickTarget(t, d, branchSubActPrefix+"5") // Compare with Current
 	d.Settle()
 	if s.branches.open || !strings.HasPrefix(s.currentFile().path, changesPrefix) || !strings.Contains(s.currentFile().path, againstSep+"feature") {
 		t.Fatalf("compare opened %q (open %v)", s.currentFile().path, s.branches.open)

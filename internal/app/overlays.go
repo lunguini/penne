@@ -19,6 +19,7 @@ const (
 	overlayLanguage
 	overlayBranches
 	overlaySymbols
+	overlayRefPick // a branch to review, or to compare one with (branchpick.go)
 	overlayFont
 	overlayDiffOverflow
 	overlayFindWin
@@ -214,6 +215,16 @@ func init() {
 			key:   every((*State).languageKey),
 			mouse: (*State).languageMouse,
 			view:  anchored(idLanguageAnchor, pickerWidth, (*State).languagePanel),
+		},
+		{
+			kind:  overlayRefPick,
+			own:   []string{mReviewBranch},
+			open:  func(s *State) bool { return s.refPick.open },
+			close: (*State).closeRefPick,
+			field: func(s *State) (string, *flatui.TextField) { return idRefPickQuery, &s.refPick.query },
+			key:   every((*State).refPickKey),
+			mouse: (*State).refPickMouse,
+			view:  anchored(idRefPickAnchor, pickerWidth, (*State).refPickPanel),
 		},
 		{
 			kind:  overlayFont,

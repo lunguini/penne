@@ -54,6 +54,7 @@ const (
 // revPair is a diff's two revisions when its right side is one too
 // ("a..b"), not the working copy.
 func revPair(rev string) (base, right string, ok bool) {
+	_, rev, _ = branchRevOf(rev)
 	if _, _, files := filesOf(rev); files || strings.HasPrefix(rev, sessionRevPrefix) {
 		return rev, "", false // whatever the session's ID, or the file's path, has
 	}

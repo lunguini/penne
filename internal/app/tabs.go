@@ -545,7 +545,8 @@ func (s *State) tabNameAt(path string, tabs []paneTab) string {
 			return baseName(p) + " · Local " + t.Local().Format("15:04")
 		}
 		what := " (changes)"
-		if _, _, ok := sessionOf(rev); ok {
+		_, _, session := sessionOf(rev)
+		if _, _, branch := branchRevOf(rev); session || branch {
 			what = " (review)"
 		}
 		if from := s.originName(p); from != "" {
@@ -560,6 +561,9 @@ func (s *State) tabNameAt(path string, tabs []paneTab) string {
 		return "Merge · " + baseName(p)
 	}
 	if key, ok := changesOf(path); ok {
+		if _, id, ok := strings.Cut(key, reviewSep); ok {
+			return "Review · " + branchReviewName(id)
+		}
 		if _, ref, ok := strings.Cut(key, againstSep); ok {
 			if cl := s.changes[key]; cl != nil && cl.name != "" {
 				ref = cl.name

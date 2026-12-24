@@ -45,7 +45,7 @@ func (cl *changeList) reviewStops(dv *diffView) []reviewStop {
 	var out []reviewStop
 	add := func(row int) {
 		r := cl.reviewOf(row)
-		if r == nil && dv != nil && dv.computed && dv.path == cl.rows[row].path {
+		if r == nil && dv != nil && dv.computed && dv.path == cl.rows[row].path && (cl.branch == nil || !cl.loaded || dv.rev == cl.reviewRev()) {
 			r = &fileReview{keys: dv.hunkKeys()}
 		}
 		if r == nil {
@@ -58,14 +58,12 @@ func (cl *changeList) reviewStops(dv *diffView) []reviewStop {
 			out = append(out, reviewStop{row: row, index: i, key: key, proven: r.proven(i), more: cl.rows[row].more})
 		}
 	}
-	for _, it := range cl.items {
-		if it.fold || it.comment != "" {
-			break // its files follow it when it is open; comments are last
+	for _, narrowed := range []bool{true, false} { // what the page is narrowed to first, and then the rest
+		for _, it := range cl.all {
+			if cl.shows(it.row) == narrowed {
+				add(it.row)
+			}
 		}
-		add(it.row)
-	}
-	for _, it := range cl.mechanical {
-		add(it.row)
 	}
 	for i, r := range cl.rows {
 		if r.more {
@@ -79,14 +77,12 @@ func (cl *changeList) reviewStops(dv *diffView) []reviewStop {
 // alone when it is closed.
 func (s *State) reviewList(dv *diffView) (cl *changeList, whole bool) {
 	for _, cl := range s.changes {
-		if cl.reviewID() == dv.review && cl.loaded && cl.reviewRev() == dv.rev &&
-			slices.ContainsFunc(cl.rows, func(r changeRow) bool { return r.path == dv.path }) {
+		if cl.reviewID() == dv.review && cl.loaded && (cl.branch != nil || cl.reviewRev() == dv.rev &&
+			slices.ContainsFunc(cl.rows, func(r changeRow) bool { return r.path == dv.path })) { // a branch may have moved on: the walk goes on in what it is now
 			return cl, true
 		}
 	}
-	cl = &changeList{agent: dv.review, rows: []changeRow{{path: dv.path}}}
-	cl.arrange()
-	return cl, false
+	return onlyReview(dv.review, dv.path), false
 }
 
 // nextUnreviewed goes to the next change that is not accepted.
@@ -147,6 +143,9 @@ func (dv *diffView) hunkAt(hs []reviewHunk, r diff.Row) int {
 // nextFrom goes on from dv's change index (on: that one counts too).
 func (s *State) nextFrom(dv *diffView, index int, on bool, fx flatte.Effects[State]) {
 	cl, whole := s.reviewList(dv)
+	if whole && cl.branch != nil && dv.rev != cl.reviewRev() { // the branch moved on: from this file's first change there
+		index, on = 0, true
+	}
 	stops := cl.reviewStops(dv)
 	start := -1
 	for i, st := range stops {
@@ -171,7 +170,7 @@ func (s *State) goToStop(cl *changeList, stops []reviewStop, start int, whole bo
 			if st.proven != pass.proven || st.more != pass.more || st.key != "" && s.agents.accepted[acceptedKey(cl.reviewID(), path)][st.key] {
 				continue
 			}
-			if dv := s.shownDiff(); dv != nil && dv.path == path && dv.computed && st.key != "" {
+			if dv := s.shownDiff(); dv != nil && dv.path == path && dv.computed && st.key != "" && (cl.branch == nil || !whole || dv.rev == cl.reviewRev()) {
 				s.showReviewHunk(dv, st.index)
 				return
 			}

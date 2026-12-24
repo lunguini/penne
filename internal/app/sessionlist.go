@@ -50,6 +50,9 @@ func (w workState) suffix() string {
 
 // nothing says why cl lists no file.
 func (cl *changeList) nothing() string {
+	if cl.branch != nil {
+		return cl.branchNothing()
+	}
 	if cl.work == workLost {
 		return "Whether it committed any is not known."
 	}

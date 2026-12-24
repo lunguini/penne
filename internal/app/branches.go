@@ -38,6 +38,7 @@ const (
 	actBranchMerge    = "branch.merge"
 	actBranchRebase   = "branch.rebase"
 	actBranchCompare  = "branch.compare"
+	actBranchReview   = "branch.review"
 	actBranchRename   = "branch.rename"
 	actBranchDelete   = "branch.delete"
 	actBranchPull     = "branch.pullCurrent"
@@ -134,6 +135,7 @@ func (s *State) loadBranches(fx flatte.Effects[State]) {
 			s.branches.info, s.branches.tree = state, l.tree
 			s.countBranches(l.uncounted, fx)
 			s.followRefs(moved, fx)
+			s.followBranchReviews(fx)
 			if s.branchesSeen == nil {
 				s.branchesSeen = map[string]vcs.BranchState{}
 			}
@@ -601,7 +603,7 @@ type branchMenuItem struct {
 }
 
 // branchActions is what choice offers: check it out, branch from it,
-// merge it in, rebase onto it, compare with it, list its own commits; a
+// review what it changes, merge it in, rebase onto it, compare with it, list its own commits; a
 // local one is renamed, deleted and pushed too, the current one pulled. The
 // current branch cannot be merged, rebased onto, compared with or deleted.
 func (s *State) branchActions(choice branchChoice) []branchMenuItem {
@@ -609,6 +611,7 @@ func (s *State) branchActions(choice branchChoice) []branchMenuItem {
 	items := []branchMenuItem{
 		{kind: actBranchCheckout, arg: ref, label: "Checkout"},
 		{kind: actBranchNew, arg: ref, label: "New Branch from Here…"},
+		{kind: actBranchReview, arg: ref, label: "Review Branch", sepBefore: true},
 		{kind: actBranchMerge, arg: ref, label: "Merge into Current", disabled: cur, sepBefore: true},
 		{kind: actBranchRebase, arg: ref, label: "Rebase Current onto This", disabled: cur},
 		{kind: actBranchCompare, arg: choice.branch.Name, label: "Compare with Current", disabled: cur},
@@ -753,6 +756,8 @@ func branchActionIcon(kind string) layout.IconName {
 		return layout.IconArrowDown
 	case actBranchRebase:
 		return layout.IconRepeat
+	case actBranchReview:
+		return layout.IconFile
 	case actBranchCompare, actLogCompare:
 		return layout.IconEqualizer
 	case actBranchRename:
@@ -862,6 +867,9 @@ func (s *State) branchContextAction(kind, arg string, fx flatte.Effects[State]) 
 		s.branches.mode, s.branches.target, s.branches.input = "rename", arg, flatui.TextField{}
 	case actBranchDelete:
 		s.branchDelete(arg, false, fx)
+	case actBranchReview:
+		s.closeBranches()
+		s.reviewRef(arg, fx)
 	case actBranchCompare:
 		s.closeBranches()
 		s.openCompare(arg, fx)

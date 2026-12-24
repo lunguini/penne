@@ -199,6 +199,7 @@ func (s *State) applyState(w restore.Workspace, terms bool, fx flatte.Effects[St
 	s.bookmarks = slices.Clone(w.Bookmarks)
 	s.restore.languages = cloneStringMap(w.Languages)
 	s.agents.sessions.Restore(s.rootAbs(), w.Sessions)
+	s.restoreBranches(w.Branches, fx)
 	s.restoreReviews(w.Reviewed)
 	s.restoreComments(w)
 	s.restore.views = map[string]restore.View{}

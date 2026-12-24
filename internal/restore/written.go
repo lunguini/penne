@@ -68,7 +68,7 @@ func putWritten(w *Workspace, mine written) {
 func (w *written) keepSessions(from ...[]agent.Session) {
 	w.Sessions = nil
 	add := func(s agent.Session) {
-		if w.on(s.ID) && !slices.ContainsFunc(w.Sessions, func(k agent.Session) bool { return k.ID == s.ID }) {
+		if !IsBranchReview(s.ID) && w.on(s.ID) && !slices.ContainsFunc(w.Sessions, func(k agent.Session) bool { return k.ID == s.ID }) {
 			w.Sessions = append(w.Sessions, s)
 		}
 	}

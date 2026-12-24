@@ -196,6 +196,7 @@ var overlayOpeners = map[overlay]func(*State){
 	overlayBranches: func(s *State) { s.branches.open = true },
 	overlaySwitcher: func(s *State) { s.switcher.open = true },
 	overlayLanguage: func(s *State) { s.language.open = true },
+	overlayRefPick:  func(s *State) { s.refPick.open = true },
 	overlayQuick:    func(s *State) { s.openQuick() },
 	overlayFindWin:  func(s *State) { s.findWin.open = true },
 	overlayNavigation: func(s *State) {

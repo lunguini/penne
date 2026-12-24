@@ -49,6 +49,9 @@ type fileReview struct {
 // behind reports a review that is not of what row i's file has now, on
 // disk (as last looked at) or in its open buffer: it is being read again.
 func (s *State) behind(cl *changeList, i int, r *fileReview) bool {
+	if cl.fixed() {
+		return false // commits do not change
+	}
 	path := cl.rows[i].path
 	if now, ok := cl.stamps[path]; ok && now != r.stamp {
 		return true
@@ -76,7 +79,7 @@ func (s *State) unseenUnder(session, path string, under []string) bool {
 func (s *State) lookAtReviews(fx flatte.Effects[State]) {
 	root := s.root
 	for key, cl := range s.changes {
-		if !cl.isReview() || !cl.loaded || cl.listing || cl.looking {
+		if !cl.isReview() || cl.fixed() || !cl.loaded || cl.listing || cl.looking {
 			continue
 		}
 		cl.looking = true
@@ -213,6 +216,9 @@ func (cl *changeList) arrange() {
 			judge = append(judge, it)
 		}
 	}
+	cl.all = slices.Concat(judge, tests, mechanical)
+	hidden := func(it changeItem) bool { return !cl.shows(it.row) }
+	judge, tests, mechanical = slices.DeleteFunc(judge, hidden), slices.DeleteFunc(tests, hidden), slices.DeleteFunc(mechanical, hidden)
 	if len(tests) > 0 {
 		tests[0].group, tests[0].head = true, "Tests"
 	}

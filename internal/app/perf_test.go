@@ -444,6 +444,43 @@ func TestPerfReview(t *testing.T) {
 	perf.Within(t, "review: next change in another file, slowest turn", perf.Median(hops), gateBudget, hops)
 }
 
+// Reviewing a branch of 500 files and 200 commits: a frame of its page with
+// every commit listed, a scroll step, and choosing a commit.
+func TestPerfBranchReview(t *testing.T) {
+	perf.Require(t)
+	root := bigBranch(t)
+	l := &reviewLoop{t: t, s: testState(t, root)}
+	s := l.s
+	l.session = flatte.NewSession(t.Context(), App(s))
+	l.session.UseHostServices(flatte.HostServices{CellSurface: true})
+	start := flatte.ResizeEvent{Width: 160, Height: 50}
+	l.session.Step(flatte.StepInput{Start: &start, UpdatesPending: true})
+	l.until("the branches", func(s *State) bool { return s.scanned() && s.branches.tree != nil })
+	l.turn(false, flatte.MenuEvent{ID: actBranchReview + actSep + "refs/heads/topic"})
+	l.until("the branch", func(s *State) bool {
+		cl := s.shownChanges()
+		return cl != nil && len(cl.reviews) == 500 && !cl.symbolsReading && cl.branch.standing != nil
+	})
+	cl := s.shownChanges()
+	cl.brief.open = map[string]bool{idBriefCommits: true}
+	l.turn(false)
+	var frames, scrolls, picks []time.Duration
+	r := s.rects[idChangesView]
+	for i := range perf.Rounds() {
+		frames = append(frames, l.turn(false))
+		var worst time.Duration
+		for range 10 {
+			worst = max(worst, l.turn(false, flatte.MouseEvent{X: r.X + 5, Y: r.Y + 5, Button: flatte.MouseWheelDown, Action: flatte.MousePress}))
+		}
+		scrolls = append(scrolls, worst)
+		s.narrowReview(cl, cl.branch.got.Commits[i].Hash)
+		picks = append(picks, l.turn(false))
+	}
+	perf.Within(t, "branch review, 500 files and 200 commits: a frame of the page", perf.Median(frames), budgetReviewFrame, frames)
+	perf.Within(t, "branch review: slowest of 10 scroll steps", perf.Median(scrolls), budgetReviewScroll, scrolls)
+	perf.Within(t, "branch review: a commit chosen", perf.Median(picks), budgetReviewFrame, picks)
+}
+
 // TestPerfTypingWithChangeMarks is a keystroke's Handle and View in a
 // 20k-line file with 500 changes since HEAD marked in the gutter: the marks
 // move with every key, and the comparison after each pause runs off the

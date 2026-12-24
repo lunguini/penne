@@ -13,6 +13,7 @@ import (
 	"github.com/lunguini/flatte"
 
 	"github.com/lunguini/penne/internal/diff"
+	"github.com/lunguini/penne/internal/restore"
 	"github.com/lunguini/penne/internal/vcs"
 )
 
@@ -154,7 +155,7 @@ func (s *State) diffPlaceGone(key string, p place) string {
 		return ""
 	}
 	path, rev := splitDiffKey(key)
-	if p.review != "" && s.agents.sessions[p.review] == nil {
+	if p.review != "" && !restore.IsBranchReview(p.review) && s.agents.sessions[p.review] == nil {
 		return "The session that changed " + baseName(path)
 	}
 	if _, _, pair := revPair(rev); pair || p.line == 0 {
@@ -240,6 +241,10 @@ func (s *State) openListPlace(p place, fx flatte.Effects[State]) {
 		return
 	}
 	if key, ok := changesOf(p.path); ok {
+		if dir, id, ok := strings.Cut(key, reviewSep); ok {
+			s.reopenBranchReview(dir, id, fx)
+			return
+		}
 		if dir, ref, ok := strings.Cut(key, againstSep); ok {
 			s.showChangeList(changeList{dir: dir, against: ref}, fx)
 			return
