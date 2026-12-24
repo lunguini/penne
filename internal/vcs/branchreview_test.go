@@ -118,11 +118,15 @@ func TestCompareBranchChoosesTheMainBranch(t *testing.T) {
 	}
 }
 
-// looseObjects are the files of the repository's object store.
+// looseObjects are the files of the repository's object store, but for the
+// lock of git's own maintenance, which a commit starts in the background.
 func looseObjects(t *testing.T, dir string) (out []string) {
 	t.Helper()
 	err := filepath.WalkDir(filepath.Join(dir, ".git", "objects"), func(p string, d os.DirEntry, err error) error {
-		if err == nil && !d.IsDir() {
+		if os.IsNotExist(err) { // tidied away meanwhile
+			return nil
+		}
+		if err == nil && !d.IsDir() && filepath.Ext(p) != ".lock" {
 			out = append(out, p)
 		}
 		return err
@@ -155,7 +159,6 @@ func TestStandingSaysWhetherItMerges(t *testing.T) {
 	branchWrite(t, dir, "b.txt", "main\n")
 	run("add", ".")
 	run("commit", "-q", "-m", "b")
-	before := looseObjects(t, dir)
 	st := stands()
 	if st.Merge == MergeUnknown {
 		t.Skip("this git has no merge-tree --write-tree")
@@ -165,12 +168,17 @@ func TestStandingSaysWhetherItMerges(t *testing.T) {
 	}
 	branchWrite(t, dir, "a.txt", "main\n")
 	run("commit", "-qam", "a too")
-	written := len(looseObjects(t, dir))
+	before := looseObjects(t, dir)
 	if st := stands(); st.Behind != 2 || st.Merge != MergeConflicts || !slices.Equal(st.Conflicts, []string{"a.txt"}) {
 		t.Fatalf("the same line: %+v", st)
 	}
-	if n := len(looseObjects(t, dir)); n != written || len(before) == 0 {
-		t.Fatalf("the repository was written to: %d objects, were %d", n, written)
+	for _, p := range looseObjects(t, dir) { // maintenance may take some away
+		if !slices.Contains(before, p) {
+			t.Fatalf("the repository was written to: %s", p)
+		}
+	}
+	if len(before) == 0 {
+		t.Fatal("no objects to compare with")
 	}
 }
 
