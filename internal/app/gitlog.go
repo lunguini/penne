@@ -539,8 +539,7 @@ func (s *State) logKey(k flatte.KeyEvent, fx flatte.Effects[State]) bool {
 	case k.Key == flatte.KeyLeft && k.Mod == 0 && l.tree.shown:
 		s.focusLogTree()
 	case k.Key == flatte.KeyEscape:
-		s.focus.Select(int(PaneEditor))
-		s.leaveHidden()
+		s.focusEditor()
 	case isRune(k, '/') && !naming || primary(k) && k.Rune == 'f' && !k.Mod.Contains(flatte.ModShift):
 		l.field = idLogQuery
 	case primary(k) && k.Mod.Contains(flatte.ModAlt) && k.Mod.Contains(flatte.ModShift) && (k.Rune == 'c' || k.Rune == 'C'):

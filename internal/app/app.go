@@ -169,6 +169,8 @@ type State struct {
 	pane           int
 	lastEditorView int
 	lastEditorPath string
+	focusAt        focusSpot          // where the keyboard was after the last event
+	cameFrom       map[Pane]focusSpot // where it came to each area from (noteFocus)
 	splits         splitBox
 	// navigation is the definition/reference picker, with a small history
 	// of source positions for Go to Definition's Go Back and Go Forward.
@@ -530,6 +532,7 @@ func Handle(s *State, ev flatte.Event, fx flatte.Effects[State]) {
 	s.followNavigation() // where the caret is before the event: work that landed since may have moved it
 	_, s.keyed = ev.(flatte.KeyEvent)
 	defer s.noteDocs()     // the very last: the documents as this window followed them (shareddocs.go)
+	defer s.noteFocus()    // where the keyboard ended up, and came from (toolfocus.go)
 	defer s.memoProblems() // last: after every change the event and the follow-ups made
 	defer s.refreshTreeFindIfDue(fx)
 	defer s.loadWanted(fx)                                 // the folders a reveal or the shown file waits on
@@ -921,8 +924,13 @@ func (s *State) key(k flatte.KeyEvent, fx flatte.Effects[State]) {
 		s.selectAgent("") // Files stops following it
 		return
 	}
+	if (s.focused() == PaneTree || s.focused() == PaneSessions) && s.inWindow() && k.Key == flatte.KeyEscape && k.Mod == 0 {
+		s.focusEditor() // as from every other tool
+		return
+	}
 	// The editor takes keys first: Tab types a tab there. Escape steps back:
-	// extra cursors, then the selection, then focus to the files.
+	// extra cursors, then the selection, then, in a terminal, focus to the
+	// files. In a window it stays: Escape there makes sure nothing is open.
 	if s.focused() == PaneEditor {
 		if s.settingsKey(k, fx) || s.editorShortcut(k, fx) || s.diffKey(k) || s.changesKey(k, fx) || s.historyKeyEvent(k, fx) || s.mergeKey(k, fx) {
 			return
@@ -935,13 +943,14 @@ func (s *State) key(k flatte.KeyEvent, fx flatte.Effects[State]) {
 			// buffer to ask about selections: focus goes back to the files.
 			d := s.currentFile().doc
 			switch {
-			case !s.currentFile().ready():
+			case !s.currentFile().ready() && !s.inWindow():
 				s.focus.Select(int(PaneTree))
+			case !s.currentFile().ready():
 			case d.Multi():
 				d.Collapse()
 			case hasSelection(d):
 				d.SetCursor(d.Cursor(), false)
-			default:
+			case !s.inWindow():
 				s.focus.Select(int(PaneTree))
 			}
 			if s.focused() == PaneTree {

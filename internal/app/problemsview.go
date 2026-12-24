@@ -494,8 +494,7 @@ func (s *State) openProblem(row problemRow, focus bool, fx flatte.Effects[State]
 // problem, Escape returns to the editor.
 func (s *State) problemsKey(k flatte.KeyEvent, fx flatte.Effects[State]) bool {
 	if k.Key == flatte.KeyEscape {
-		s.focus.Select(int(PaneEditor))
-		s.leaveHidden()
+		s.focusEditor()
 		return true
 	}
 	rows := s.problemRows()

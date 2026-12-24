@@ -145,7 +145,8 @@ func TestGitLogShowsGraphRefsAndDetails(t *testing.T) {
 	if !strings.HasPrefix(s.currentFile().path, diffTab(diffKey("a.txt", ""))[:len(diffTab(""))]) || !strings.Contains(s.currentFile().path, "a.txt") {
 		t.Fatalf("Enter opens the root commit's file: %q", s.currentFile().path)
 	}
-	// Toggling hides it.
+	// Its command takes the keyboard back to it, then hides it.
+	d.Send(flatte.MenuEvent{ID: mGitLog})
 	d.Send(flatte.MenuEvent{ID: mGitLog})
 	if s.gitLog.open || strings.Contains(frameText(d.Frame()), "Git Log") {
 		t.Fatal("the log stays open")

@@ -218,6 +218,7 @@ func TestEscapeFromEditorWhenFilesAreHidden(t *testing.T) {
 	t.Parallel()
 	d, _ := editing(t, "README.md")
 	s := d.State()
+	d.Send(cmdKey('e', flatte.ModShift)) // to Files, then away with them
 	d.Send(cmdKey('e', flatte.ModShift))
 	if s.toolOn(toolFiles) {
 		t.Fatal("⌘⇧E did not hide Files")
@@ -236,6 +237,7 @@ func TestEscapeFromPageWhenFilesAreHidden(t *testing.T) {
 	t.Parallel()
 	d, _ := editing(t, "README.md")
 	s := d.State()
+	d.Send(cmdKey('e', flatte.ModShift))
 	d.Send(cmdKey('e', flatte.ModShift))
 	d.Send(cmdKey(','))
 	if s.toolOn(toolFiles) || s.currentFile().ready() {

@@ -204,6 +204,10 @@ func TestBranchesReplaceDiffSymbolPicker(t *testing.T) {
 	s.openDiffSymbols(dv)
 	s.branches.info = vcs.BranchState{Top: s.root}
 	d.Send(flatte.MenuEvent{ID: mBranches})
+	if !dv.symbols.open || s.branches.open {
+		t.Fatal("a command ran behind the symbol picker")
+	}
+	s.openBranches(flatte.Effects[State]{})
 	if dv.symbols.open || !s.branches.open {
 		t.Fatal("Branches did not replace the symbol picker")
 	}

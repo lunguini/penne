@@ -93,7 +93,7 @@ func TestBranchPickerFiltersAndChecksOut(t *testing.T) {
 		t.Fatal("file tree did not rescan after checkout")
 	}
 	if s.branches.open {
-		d.Send(key(flatte.KeyEscape))
+		t.Fatal("the popover stayed open after the checkout")
 	}
 }
 
@@ -175,7 +175,12 @@ func TestBranchContextActionsCreateRenameAndDelete(t *testing.T) {
 	if s.branches.info.Branch != "copy" {
 		t.Fatalf("new branch current = %q", s.branches.info.Branch)
 	}
+	if s.branches.open {
+		t.Fatal("the popover stayed open after the checkout")
+	}
 
+	d.Send(flatte.MenuEvent{ID: mBranches})
+	d.Settle()
 	copyRow := branchRowID(t, s, "copy")
 	pick(t, d, copyRow, "Rename…")
 	typeText(d, "renamed")

@@ -113,11 +113,11 @@ func (s *State) chromeClick(target string, fx flatte.Effects[State]) bool {
 	case idSpaceButton:
 		s.openSwitcher(fx)
 	case idToggleFiles:
-		s.menu(mToggleFiles, fx)
+		s.toggleTool(toolFiles, fx)
 	case idToggleTerm:
-		s.menu(mToggleTerm, fx)
+		s.toggleTool("terminal", fx)
 	case idToggleAgents:
-		s.menu(mToggleAgents, fx)
+		s.toggleTool(toolAgents, fx)
 	case idAddFolder:
 		s.menu(mAddFolder, fx)
 	case idTreeNarrow:

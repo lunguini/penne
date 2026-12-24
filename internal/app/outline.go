@@ -351,7 +351,7 @@ func (s *State) outlineKey(k flatte.KeyEvent, fx flatte.Effects[State]) bool {
 		return true
 	}
 	if k.Key == flatte.KeyEscape {
-		s.focus.Select(int(PaneEditor))
+		s.focusEditor()
 		return true
 	}
 	rows := s.outlineRows()

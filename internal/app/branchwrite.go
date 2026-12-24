@@ -195,7 +195,11 @@ func (s *State) branchWriteAction(a branchAction, fx flatte.Effects[State]) {
 			return vcs.CheckoutRemote(ctx, dir, a.name)
 		}
 		return vcs.Checkout(ctx, dir, a.name)
-	}, nil, true, fx)
+	}, func(err error, _ flatte.Effects[State]) {
+		if err == nil { // the branch is chosen: the popover has done its work
+			s.closeBranches()
+		}
+	}, true, fx)
 }
 
 func (s *State) branchRename(old, name string, fx flatte.Effects[State]) {
@@ -269,7 +273,9 @@ func (s *State) pushBranch(branch string, fx flatte.Effects[State]) {
 		})
 }
 
-func (s *State) branchWrite(label string, work func(context.Context, string) error, onError func(error, flatte.Effects[State]), refresh bool, fx flatte.Effects[State]) {
+// branchWrite runs a git write off the loop, one at a time; done hears how
+// it ended (not of a conflict, which is asked about here).
+func (s *State) branchWrite(label string, work func(context.Context, string) error, done func(error, flatte.Effects[State]), refresh bool, fx flatte.Effects[State]) {
 	if !s.branchAvailable() {
 		return
 	}
@@ -292,10 +298,13 @@ func (s *State) branchWrite(label string, work func(context.Context, string) err
 					s.refreshAfterBranchChange(fx)
 					s.refreshBranchPlaces(fx)
 					s.branchConflict(conflict, fx)
-				} else if onError != nil {
-					onError(err, fx)
+				} else if done != nil {
+					done(err, fx)
 				}
 				return
+			}
+			if done != nil {
+				done(nil, fx)
 			}
 			if refresh {
 				s.refreshAfterBranchChange(fx)

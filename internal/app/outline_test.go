@@ -38,6 +38,7 @@ func outlineApp(t *testing.T, path, source string) *flatest.Driver[State] {
 	t.Cleanup(d.Close)
 	d.Settle()
 	d.Send(flatte.MenuEvent{ID: mToggleOutline})
+	d.Send(key(flatte.KeyEscape)) // the keyboard back to the editor
 	d.Settle()
 	if !s.toolOn(toolOutline) || !s.currentFile().structure.loaded {
 		t.Fatalf("the Outline did not open with symbols: hidden=%v structure=%+v", !s.toolOn(toolOutline), s.currentFile().structure)
@@ -227,6 +228,7 @@ func TestOutlineTerminalGolden(t *testing.T) {
 	d.Send(key(flatte.KeyEnter))
 	d.Settle()
 	d.Send(flatte.MenuEvent{ID: mToggleOutline})
+	d.Send(key(flatte.KeyEscape))                                             // the keyboard back to the editor
 	d.State().currentFile().doc.SetCursor(buffer.Pos{Line: 5, Col: 1}, false) // in main
 	d.Send(key(flatte.KeyEnd))
 	d.Settle()

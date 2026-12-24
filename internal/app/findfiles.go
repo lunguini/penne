@@ -567,7 +567,7 @@ func (s *State) searchKey(k flatte.KeyEvent, fx flatte.Effects[State]) bool {
 	case optionToggle(k, 'w'):
 		sr.opts.Word = !sr.opts.Word
 	case k.Key == flatte.KeyEscape:
-		s.focus.Select(int(PaneEditor))
+		s.focusEditor()
 		return true
 	case k.Key == flatte.KeyTab:
 		return sr.stepField(searchFields, k.Mod.Contains(flatte.ModShift))
