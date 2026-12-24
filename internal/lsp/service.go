@@ -131,6 +131,8 @@ type Service struct {
 	client    *client
 	watches   *Watches       // the files the running server wants to hear of (watch.go)
 	changes   [][]FileChange // those that changed, not sent yet
+	toldOf    uint64         // how many times FilesChanged was told of some
+	told      uint64         // and how many of those the server has heard, or is past hearing
 	changed   chan struct{}  // closed and replaced whenever synced or client changes
 	wake      chan struct{}  // a snapshot changed: the loop looks again
 	done      chan struct{}
@@ -487,17 +489,22 @@ func (s *Service) SemanticTokens(ctx context.Context, uri string, r Range, versi
 }
 
 // whenSynced is the running server's client once it has synced version of
-// the document, so a request is about that text; it waits for the sync,
+// the document and has heard of the files changed before the request
+// (FilesChanged), so its answer is about those texts; it waits for that,
 // and for a server that is starting, until ctx is done.
 func (s *Service) whenSynced(ctx context.Context, uri string, version int32) (*client, error) {
+	s.mu.Lock()
+	files := s.toldOf
+	s.mu.Unlock()
 	for {
 		s.mu.Lock()
 		c, synced, stopped, changed := s.client, s.synced[uri], s.stopped, s.changed
+		heard := s.told >= files
 		s.mu.Unlock()
 		if stopped {
 			return nil, ErrStopped
 		}
-		if c != nil && synced >= version {
+		if c != nil && synced >= version && heard {
 			return c, nil
 		}
 		select {
@@ -520,7 +527,7 @@ func (s *Service) markSynced(uri string, version int32) {
 func (s *Service) clearClient(c *client) {
 	s.mu.Lock()
 	if s.client == c {
-		s.client, s.watches, s.changes = nil, nil, nil
+		s.client, s.watches, s.changes, s.told = nil, nil, nil, s.toldOf
 		clear(s.synced)
 		s.signalLocked()
 	}

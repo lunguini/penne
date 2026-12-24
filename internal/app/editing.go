@@ -13,6 +13,7 @@ import (
 
 	"github.com/lunguini/penne/internal/buffer"
 	"github.com/lunguini/penne/internal/editor"
+	"github.com/lunguini/penne/internal/lsp"
 	"github.com/lunguini/penne/internal/syntax"
 	"github.com/lunguini/penne/internal/vcs"
 	"github.com/lunguini/penne/internal/workspace"
@@ -529,7 +530,7 @@ func (s *State) writeFile(f *openFile, typing bool, fx flatte.Effects[State]) {
 func (s *State) fileSaved(f *openFile, path string, version uint64, saved workspace.Saved, fx flatte.Effects[State]) {
 	f.doc.MarkSaved(version)
 	f.ver, f.disk = saved.Version, nil
-	s.shared().wrote(s.diskPath(f.path))
+	s.shared().wrote(s.diskPath(f.path), lsp.FileChanged)
 	s.languageSaved(f)
 	s.problemsSaved(f, fx)
 	s.reblameFile(f, fx)                          // its blame is asked again, now that git can name its lines

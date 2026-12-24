@@ -29,7 +29,7 @@ type hub struct {
 	changes    []*changeSet      // the last changes across files, oldest first (changeset.go)
 	readOnlyOK map[string]bool   // the read-only files the user said to write anyway, by absolute path
 	writes     uint64            // how many times Penne wrote a file of the user's
-	wroteAt    map[string]uint64 // which of them was a file's last, by absolute path (wrote, writtenSince)
+	wroteAt    map[string]uint64 // which of them was a file's last, by absolute path (wrote)
 	settling   int               // those that landed and whose unsaved files the kept state does not have yet (settleChange)
 	writing    string            // the change across files being written now ("": none), whichever window's: one at a time, and none is left behind
 }
@@ -73,16 +73,6 @@ func (sh *Shell) hostShell(h *hub, fx flatte.Effects[Shell]) {
 		}
 		return out
 	}
-}
-
-// wrote notes that Penne wrote the file at disk: an edit computed for a text
-// it had before is not made in it (editBase.writes).
-func (h *hub) wrote(disk string) {
-	if h.wroteAt == nil {
-		h.wroteAt = map[string]uint64{}
-	}
-	h.writes++
-	h.wroteAt[disk] = h.writes
 }
 
 // each is the hub's open windows (none before it runs).
