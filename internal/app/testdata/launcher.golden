@@ -1,7 +1,7 @@
  project                                           Search anything…⌃P                        Files   Terminal   Agents
   FILES           ╭──────────────────────────────────────────────────────────────────────────────────╮
   ▸ build         │ #main                                                                            │ sessions
-  ▸ cmd           │                                                                                  │
+  ▸ cmd/demo      │                                                                                  │
   ▸ docs          │ SYMBOLS                                                                          │an agent to see
     .gitignore    │ ƒ main  func · cmd/demo/main.go:5                                                │its sessions in
     logo.bin      │──────────────────────────────────────────────────────────────────────────────────│terminals here,

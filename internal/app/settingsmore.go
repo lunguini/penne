@@ -45,6 +45,9 @@ const (
 	keyFormatOnSave  = "editor.formatOnSave" // and + ":" + a language: its own choice
 	keyShowIgnored   = "files.showIgnored"
 	keyGitColors     = "files.gitColors"
+	keyFileIcons     = "files.icons"
+	keyFollowOpened  = "files.followOpened"
+	keyJoinFolders   = "files.joinFolders"
 	keyLineBlame     = "files.lineBlame"
 	keyHidePattern   = "files.hide"    // a pattern's Remove: key:index
 	keyHideAdd       = "files.hideAdd" // the pattern to add
@@ -66,6 +69,7 @@ var (
 	diskChangeOptions    = []appearanceOption{{"Ask", ""}, {"Follow the Disk", config.DiskChangesFollow}}
 	autoSaveOptions      = []appearanceOption{{"Off", ""}, {"After a Delay", config.AutoSaveDelay}, {"On Focus Change", config.AutoSaveFocus}}
 	bellOptions          = []appearanceOption{{"None", ""}, {"Flash", config.BellVisual}, {"Sound", config.BellSound}}
+	fileIconOptions      = []appearanceOption{{"Color", ""}, {"Plain", config.IconsPlain}}
 	startInOptions       = []appearanceOption{{"Project", ""}, {"File's Folder", config.StartFileFolder}, {"Home", config.StartHome}}
 	suggestOptions       = []appearanceOption{{"As You Type", ""}, {"When Asked", config.SuggestAsked}}
 	acceptOptions        = []appearanceOption{{"Tab or Enter", ""}, {"Tab", config.SuggestAcceptTab}}
@@ -186,6 +190,8 @@ func (s *State) optionChoice(key string) (*string, []appearanceOption) {
 		return &c.Terminal.Cursor, cursorOptions
 	case keyBell:
 		return &c.Terminal.Bell, bellOptions
+	case keyFileIcons:
+		return &c.Files.Icons, fileIconOptions
 	case keyStartIn:
 		return &c.Terminal.StartIn, startInOptions
 	case keyMarkdownFont:
@@ -266,6 +272,12 @@ func (s *State) moreSettings() (lead, rest []settingDef) {
 			control: func() layout.Node { return s.choiceOf(keySuggest) }, changed: e.Suggest != "", reset: func() { e.Suggest = "" }},
 		{key: keySuggestAccept, group: "editor", section: "Suggestions", name: "Accept a suggestion with", about: "Tab or Enter, or Tab alone (Enter then starts a new line).",
 			control: func() layout.Node { return s.choiceOf(keySuggestAccept) }, changed: e.SuggestAccept != "", reset: func() { e.SuggestAccept = "" }},
+		{key: keyFileIcons, group: "files", section: "Shown", name: "File icons", also: "colour color kind tree tabs", about: "A color for each kind of file, or one for all.",
+			control: func() layout.Node { return s.choiceOf(keyFileIcons) }, changed: fc.Icons != "", reset: func() { fc.Icons = "" }},
+		{key: keyFollowOpened, group: "files", section: "Shown", name: "Follow the open file", also: "autoscroll reveal select opened tree", about: "Files goes to the file shown in the editor.",
+			control: func() layout.Node { return switchOf(keyFollowOpened, !fc.NoFollow) }, changed: fc.NoFollow, reset: func() { fc.NoFollow = false }},
+		{key: keyJoinFolders, group: "files", section: "Shown", name: "Join single folders", also: "compact middle packages tree", about: "Folders that hold only one folder share a row: api/v1/handlers.",
+			control: func() layout.Node { return switchOf(keyJoinFolders, !fc.NoJoinFolders) }, changed: fc.NoJoinFolders, reset: func() { fc.NoJoinFolders = false; s.rebuildTree() }},
 		{key: keyShowIgnored, group: "files", section: "Shown", name: "Show gitignored files", about: "Files and folders gitignore rules exclude, dimmed.",
 			control: func() layout.Node { return switchOf(keyShowIgnored, !fc.HideIgnored) }, changed: fc.HideIgnored, reset: func() { fc.HideIgnored = false; s.rebuildTree() }},
 	}

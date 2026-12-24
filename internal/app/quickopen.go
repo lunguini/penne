@@ -794,7 +794,7 @@ func (s *State) openQuickFile(path string, alternate bool, fx flatte.Effects[Sta
 		}
 	}
 	s.openTab(path, true, fx)
-	s.reveal(path)
+	s.follow(path)
 }
 
 func (s *State) openSetting(def settingDef, fx flatte.Effects[State]) {
@@ -1036,7 +1036,7 @@ func (s *State) quickRow(i int, h quickHit, selected, g bool) kit.ListRow {
 		r.TitleColor = layout.ColorDisabled
 	}
 	if g { // the file's icon in a window, as the tree's rows
-		r.Icon = fileIcon(h.label)
+		r.Icon, r.IconColor = fileIcon(h.label), s.fileIconColor(h.label)
 	}
 	return r
 }

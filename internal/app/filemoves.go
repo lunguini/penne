@@ -99,6 +99,7 @@ func pathFollowers() []pathFollower {
 				}
 			}
 			s.lastEditorPath, s.seenFile = m.tab(s.lastEditorPath), m.tab(s.seenFile)
+			s.treeShown = m.names(s.treeShown) // the same file: Files stays on the row renamed
 		}},
 		{name: "recent files", window: func(s *State, m *windowMove) {
 			for i := range s.recent {
@@ -112,7 +113,7 @@ func pathFollowers() []pathFollower {
 			}
 		}},
 		{name: "Go Back", window: func(s *State, m *windowMove) {
-			for _, places := range [][]place{s.navigationBack, s.navigationForward} {
+			for _, places := range s.keptPlaces() {
 				for i := range places {
 					places[i].path = m.tab(places[i].path)
 				}

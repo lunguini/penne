@@ -457,8 +457,10 @@ func (s *State) flipSetting(key string) bool {
 		s.wrapChanged()
 	case keyMarkdownSource:
 		s.markdownDefaultChanged()
-	case keyShowIgnored:
+	case keyShowIgnored, keyJoinFolders:
 		s.rebuildTree()
+	case keyFollowOpened:
+		s.treeShown = "" // at once, when turned on
 	}
 	return true
 }
@@ -511,6 +513,10 @@ func switchField(c *config.Settings, key string) *bool {
 		return &c.Files.HideIgnored
 	case keyGitColors:
 		return &c.Files.NoGitColors
+	case keyFollowOpened:
+		return &c.Files.NoFollow
+	case keyJoinFolders:
+		return &c.Files.NoJoinFolders
 	case keyLineBlame:
 		return &c.Files.LineBlame
 	case keyTermBlink:

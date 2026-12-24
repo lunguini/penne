@@ -10,6 +10,14 @@ type Files struct {
 	HideIgnored bool `json:"hideIgnored,omitempty"`
 	// NoGitColors keeps changed files' names in their usual color.
 	NoGitColors bool `json:"noGitColors,omitempty"`
+	// Icons is IconsPlain for file icons in one neutral color ("": a color
+	// for each kind).
+	Icons string `json:"icons,omitempty"`
+	// NoFollow leaves the file tree where it is as files are opened.
+	NoFollow bool `json:"noFollow,omitempty"`
+	// NoJoinFolders gives every folder a row, one that holds only another
+	// folder too.
+	NoJoinFolders bool `json:"noJoinFolders,omitempty"`
 	// LineBlame ends the caret's line with who last changed it, when and
 	// why (git blame).
 	LineBlame bool `json:"lineBlame,omitempty"`
@@ -33,6 +41,7 @@ const (
 	InlayParameters  = "parameters"
 	InlayOff         = "off"
 	MarkdownFontCode = "code"
+	IconsPlain       = "plain"
 
 	DiskChangesFollow = "follow"
 	BreadcrumbsBottom = "bottom"

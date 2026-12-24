@@ -819,7 +819,7 @@ func (s *State) findNameRow(i int, g bool) layout.Node {
 	}
 	r := kit.ListRow{ID: idFindWinNames + strconv.Itoa(i), Selected: i == fw.cursor, Active: true, Menu: true, Plain: true, KeepEnd: kit.NameEnd(name), Tooltip: full}
 	if g {
-		r.Icon = fileIcon(f.Rel)
+		r.Icon, r.IconColor = fileIcon(f.Rel), s.fileIconColor(f.Rel)
 	}
 	return fileRowFit(r, full, func(dir string) []layout.Run {
 		if dir == "" {

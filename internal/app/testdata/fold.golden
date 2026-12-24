@@ -1,14 +1,14 @@
  project                                           Search anything…⌃P                        Files   Terminal   Agents
   FILES              +  │ main.go ✕                                             cmd › demo │  AGENTS
   ▸ build               │  cmd › demo › main.go › ƒ main                                   │  No agent sessions
-  ▾ cmd                 │   1   package main                                               │
-    ▾ demo              │   2                                                              │  Connect an agent to see
-        main.go         │   3   import "fmt"                                               │  each of its sessions in
-  ▸ docs                │   4                                                              │  Penne's terminals here,
-    .gitignore          │   5 ▸ func main() { ⋯                                            │  with its exact state.
-    logo.bin            │                                                                  │
-    long.txt            │                                                                  │  [ Connect Claude Code… ]
-    README.md           │                                                                  │
+  ▾ cmd/demo            │   1   package main                                               │
+      main.go           │   2                                                              │  Connect an agent to see
+  ▸ docs                │   3   import "fmt"                                               │  each of its sessions in
+    .gitignore          │   4                                                              │  Penne's terminals here,
+    logo.bin            │   5 ▸ func main() { ⋯                                            │  with its exact state.
+    long.txt            │                                                                  │
+    README.md           │                                                                  │  [ Connect Claude Code… ]
+                        │                                                                  │
                         │                                                                  │   Connect Another Agent… 
                         │                                                                  │
                         │                                                                  │

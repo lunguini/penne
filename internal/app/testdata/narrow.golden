@@ -1,7 +1,7 @@
  project                       Search anything…⌃P             Files   Terminal
   FILES              +  │
   ▸ build               │
-  ▸ cmd                 │
+  ▸ cmd/demo            │
   ▸ docs                │
     .gitignore          │
     logo.bin            │

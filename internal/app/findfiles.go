@@ -424,7 +424,7 @@ func (s *State) searchRow(sr *searchState, i int, focused, g bool) kit.ListRow {
 		r.Trailing = append(s.searchRowActions(sr, i, sr.replacing && sr.fileExcluded(i)), kit.Badge{Text: strconv.Itoa(row.count)}.Layout())
 		r.KeepEnd, r.Tooltip, r.Indent = kit.NameEnd(name), row.label, inFolder
 		if g {
-			r.Icon = fileIcon(row.label)
+			r.Icon, r.IconColor = fileIcon(row.label), s.fileIconColor(row.label)
 		}
 	case searchHit:
 		// The line's number in a gutter as wide as its file's widest,

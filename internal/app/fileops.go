@@ -845,19 +845,13 @@ func (s *State) closeTrashed(op *treeOperation, fx flatte.Effects[State]) {
 
 // treeEditNode is the row a new file's or folder's name is typed in.
 func (s *State) treeEditNode(depth int, g, focused bool) layout.Node {
-	row := kit.ListRow{ID: idTreeEditName + ".row", Indent: 2 * depth, Disclosure: kit.DisclosureLeaf}
-	at := 1 // after the chevron's room
+	row := kit.ListRow{ID: idTreeEditName + ".row", Level: depth + 1, Disclosure: kit.DisclosureLeaf,
+		Field: s.treeEdit.name.Layout(idTreeEditName, focused && !s.treeEdit.committing)}
 	if g {
-		row.Icon = fileIcon(s.treeEdit.name.Value) // follows the name as it is typed
+		row.Icon, row.IconColor = fileIcon(s.treeEdit.name.Value), s.fileIconColor(s.treeEdit.name.Value) // follow the name as it is typed
 		if s.treeEdit.kind == treeCreateDir {
-			row.Icon = layout.IconFolder
+			row.Icon, row.IconColor = layout.IconFolderClosed, s.folderIconColor()
 		}
-		at++
 	}
-	n := row.Layout()
-	if l, ok := n.(layout.Row); ok && at < len(l.Children) {
-		l.Children[at] = s.treeEdit.name.Layout(idTreeEditName, focused && !s.treeEdit.committing)
-		return l
-	}
-	return n
+	return row.Layout()
 }

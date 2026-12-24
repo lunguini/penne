@@ -70,7 +70,7 @@ func TestEditorFilesAndTerminalRoundTrip(t *testing.T) {
 		Editor: Editor{TabWidth: 8, HideLineNumbers: true, NoLineHighlight: true, Cursor: CursorBlock, SteadyCursor: true,
 			TrimTrailingWhitespace: true, FinalNewline: true, AutoSave: AutoSaveFocus},
 		Terminal: Terminal{Cursor: CursorUnderline, SteadyCursor: true, Bell: BellVisual, StartIn: StartHome},
-		Files:    Files{Hide: []string{"*.log", "build/out"}, HideIgnored: true, NoGitColors: true},
+		Files:    Files{Hide: []string{"*.log", "build/out"}, HideIgnored: true, NoGitColors: true, Icons: "plain", NoFollow: true, NoJoinFolders: true},
 	}
 	b, err := json.Marshal(s)
 	if err != nil {

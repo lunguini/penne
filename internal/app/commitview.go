@@ -183,7 +183,7 @@ func (s *State) commitRowNode(i int, r commitRow, active, g bool) layout.Node {
 		Trailing: []layout.Node{statusLetter(letter, layout.TextStyle{Role: layout.TextMeta, Color: color}), stage(name)},
 	}
 	if g {
-		row.Icon = fileIcon(r.entry.Path)
+		row.Icon, row.IconColor = fileIcon(r.entry.Path), s.fileIconColor(r.entry.Path)
 	}
 	// The name keeps its room: the folder shows only where all fits, the
 	// status letter (its colour says it too) only where the name does.

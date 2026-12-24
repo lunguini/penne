@@ -37,9 +37,8 @@ func TestFilesRowsSayWhatTheyAre(t *testing.T) {
 	s.gitStates = map[string]vcs.FileState{"cmd": vcs.FileModified, "cmd/demo": vcs.FileModified, "cmd/demo/main.go": vcs.FileModified, "README.md": vcs.FileUntracked}
 	nodes := accessTreeOf(t, s)
 	for id, want := range map[string]string{
-		"cmd":              "cmd: folder, has changes 1 open",
-		"cmd/demo":         "demo: folder, has changes 2 open",
-		"cmd/demo/main.go": "main.go: file, modified 3 leaf",
+		"cmd/demo":         "cmd/demo: folder, has changes 1 open",
+		"cmd/demo/main.go": "main.go: file, modified 2 leaf",
 		"docs":             "docs: folder 1 closed",
 		"README.md":        "README.md: file, new 1 leaf",
 	} {

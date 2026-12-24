@@ -40,6 +40,8 @@ type restoring struct {
 	hidden        []hiddenProject
 	rootCollapsed bool    // the workspace folder's section collapsed, while it has none
 	fit           fitting // restored split shares still to fit to the frame
+	// tree is how the file tree was left, until its rows are there (fitTree).
+	tree *restore.Tree
 }
 
 // hiddenProject is an added project left out of the tree while the
@@ -403,6 +405,7 @@ func (s *State) applyProjects(w restore.Workspace, fx flatte.Effects[State]) {
 			}
 		}
 	}
+	s.treeIn(w.Tree)
 }
 
 // loadRestored loads path off the loop as a restored buffer: its kept text,

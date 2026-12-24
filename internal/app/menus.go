@@ -235,7 +235,7 @@ func Menus(s *State) []flatte.Menu {
 			edit(mFind), edit(mReplace), edit(mFindNext), edit(mFindPrev),
 			item(mFindInFiles), item(mReplaceInFiles), item(mFindFiles), result(mNextResult), result(mPrevResult),
 			sep,
-			edit(mGoToDefinition), edit(mGoToImplementation), edit(mFindUsages), edit(mGoBack), edit(mGoForward),
+			edit(mGoToDefinition), edit(mGoToImplementation), edit(mFindUsages), edit(mGoBack), edit(mGoForward), item(mLastEdit),
 			sep,
 			edit(mNextMatch), edit(mSelectAllOccurrences), edit(mExtendSelection), edit(mShrinkSelection),
 			sep,
@@ -247,7 +247,7 @@ func Menus(s *State) []flatte.Menu {
 			{Label: "Bookmarks", Items: s.bookmarkMenuItems()},
 		},
 		menuRefactorPrefix: s.refactorItems(),
-		menuViewPrefix:     append([]flatte.MenuItem{files, agents, outline, problems, item(mRunLinters), termItem, item(mResetToolLayout), sep, item(mZoomIn), item(mZoomOut), item(mZoomReset), sep, edit(mFold), edit(mUnfold), edit(mFoldAll), edit(mUnfoldAll), sep, language, softWrap, mdPreview, annotate, branches, sep, nextTab, prevTab, sep}, append(splits, sep, item(mShowWelcome))...),
+		menuViewPrefix:     append([]flatte.MenuItem{files, agents, outline, problems, item(mRunLinters), termItem, item(mResetToolLayout), sep, item(mSelectOpened), item(mExpandFolder), item(mCollapseAll), sep, item(mZoomIn), item(mZoomOut), item(mZoomReset), sep, edit(mFold), edit(mUnfold), edit(mFoldAll), edit(mUnfoldAll), sep, language, softWrap, mdPreview, annotate, branches, sep, nextTab, prevTab, sep}, append(splits, sep, item(mShowWelcome))...),
 		menuReviewPrefix:   {item(mChangedFiles), reviewBranch, reviewPull, changes, item(mCompareWith), item(mCompareClipboard), sep, semanticDiff, sep, nextChange, prevChange, peekChange, revertChange, s.stageLinesItem(), sep, nextUnreviewed, acceptNext, notProblem, askOpinion, sep, comment, nextComment, prevComment, sendComments},
 		menuGitPrefix:      s.gitItems(),
 		menuAgentsPrefix:   append([]flatte.MenuItem{item(mNewAgent), item(mNewAgentWith), waiting, review, rename, item(mSendToAgent), sep}, agentItems...),
@@ -608,6 +608,8 @@ func (s *State) menu(id string, fx flatte.Effects[State]) {
 		s.navigateBack(fx)
 	case mGoForward:
 		s.navigateForward(fx)
+	case mLastEdit:
+		s.goToLastEdit(fx)
 	case mShowBookmarks:
 		s.showBookmarks(fx)
 	case mGoToBookmark0:
@@ -815,6 +817,12 @@ func (s *State) menu(id string, fx flatte.Effects[State]) {
 		s.beginTreeEdit(treeCreateFile, s.filesTree().CursorID())
 	case mRenameFile:
 		s.beginTreeRename(s.filesTree().CursorID())
+	case mCollapseAll:
+		s.collapseTree()
+	case mExpandFolder:
+		s.expandTree(fx)
+	case mSelectOpened:
+		s.selectOpened(fx)
 	case mTrashFile:
 		s.confirmTreeTrash(s.filesTree().CursorID(), fx)
 	case mToggleFiles, mToggleAgents, mSearchPane, mToggleProblems, mCommit, mToggleOutline, mToggleTerm, mGitLog:

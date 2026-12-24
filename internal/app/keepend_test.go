@@ -21,7 +21,7 @@ func TestTreeKeepsTheExtensionOfACutOffName(t *testing.T) {
 	d := launch(t, root)
 	d.State().sizes.treeW = 24
 	out := frameText(d.Frame())
-	if !strings.Contains(out, "….go") {
+	if !strings.Contains(out, "…_test.go") {
 		t.Errorf("no extension kept:\n%s", out)
 	}
 	if strings.Contains(out, "….domain") {

@@ -128,11 +128,12 @@ func (s *State) trail(path string) string {
 type place struct {
 	path      string
 	line, col int
-	end       int    // the column a selection from col runs to, on line (0: none)
-	anchor    string // a Markdown heading to go to instead, as a "#anchor" link names it
-	utf16     bool   // col counts UTF-16 units, as a server does, not bytes
-	onDisk    bool   // line is one of the file on disk, where a stale tab may have another (docLine)
-	view      int    // the pane it was in (paneState.viewID), in the history (0: none)
+	end       int          // the column a selection from col runs to, on line (0: none)
+	anchor    string       // a Markdown heading to go to instead, as a "#anchor" link names it
+	utf16     bool         // col counts UTF-16 units, as a server does, not bytes
+	onDisk    bool         // line is one of the file on disk, where a stale tab may have another (docLine)
+	view      int          // the pane it was in (paneState.viewID), in the history (0: none)
+	scroll    *placeScroll // how the view stood around it, in the history (nil: centred on it)
 
 	// In a diff (diffplace.go): the other side's line there, whether that is
 	// the one the place is on (a removed line), and the agent session the
@@ -140,6 +141,25 @@ type place struct {
 	old    int
 	left   bool
 	review string
+}
+
+// placeScroll is how the view stood around a place of the history: above is
+// how many lines its top was over the place's (negative: under it), and the
+// rest is viewPos's. It goes with the place as lines come and go above it.
+type placeScroll struct {
+	above int
+	viewPos
+}
+
+// scrolledAt is pos as the scroll around line (from 1).
+func scrolledAt(pos viewPos, line int) *placeScroll {
+	return &placeScroll{above: line - 1 - pos.scroll, viewPos: pos}
+}
+
+// same reports p and q the same place, however far either is scrolled.
+func (p place) same(q place) bool {
+	p.scroll, q.scroll = nil, nil
+	return p == q
 }
 
 // openAt shows p in a preview tab, at its position, as a jump: Go Back
@@ -166,7 +186,7 @@ func (s *State) openPlace(p place, fx flatte.Effects[State]) {
 		return
 	}
 	if !filepath.IsAbs(p.path) {
-		s.reveal(p.path)
+		s.follow(p.path)
 	}
 	if s.jumps == nil {
 		s.jumps = map[string]place{}
@@ -217,6 +237,14 @@ func (s *State) jump(f *openFile) {
 		if text := f.doc.Line(at.Line); p.end > p.col {
 			view.SetCursor(buffer.Pos{Line: at.Line, Col: min(p.end-1, len(text))}, true) // a found match, selected
 		}
+	}
+	if p.scroll != nil && s.showsFile(f) { // Go Back: as it was
+		pos := p.scroll.viewPos
+		pos.scroll = min(max(at.Line-p.scroll.above, 0), f.doc.Lines()-1)
+		s.activePane().viewPos = pos
+		s.clampScroll()
+		s.followNavigation()
+		return
 	}
 	if s.showsFile(f) {
 		s.activePane().scroll, s.activePane().frac, s.activePane().col = s.paneView(s.pane).advance(at.Line, -(max(s.editorRows, 1)/2)), 0, 0

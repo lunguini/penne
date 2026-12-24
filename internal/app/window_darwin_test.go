@@ -331,6 +331,7 @@ func designSurfaces() []designSurface {
 		return s
 	}
 	return []designSurface{
+		{"files-tree", func(t *testing.T) *State { return explorerState(t) }},
 		{"main", func(t *testing.T) *State { return testScannedState(t, copyFixture(t), "cmd/demo/main.go") }},
 		{"workspace-tabs", func(t *testing.T) *State { // one waits for the user, one has unsaved files
 			return threeWorkspaces(t).keyWindow().s

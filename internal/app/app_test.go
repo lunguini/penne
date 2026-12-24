@@ -153,8 +153,8 @@ func TestTreeLeftCollapsesThenSelectsParent(t *testing.T) {
 		t.Fatal("left on expanded dir did not collapse it")
 	}
 	d.Send(key(flatte.KeyLeft))
-	if id := d.State().tree.CursorID(); id != "cmd" {
-		t.Fatalf("left from collapsed dir -> %q, want cmd", id)
+	if id := d.State().tree.CursorID(); id != "cmd/demo" { // it has the row of cmd too, at the top
+		t.Fatalf("left from a collapsed top folder -> %q, want cmd/demo", id)
 	}
 }
 
@@ -261,7 +261,7 @@ func TestClickTreeRowOpensFileAndTogglesFolder(t *testing.T) {
 	t.Parallel()
 	d := start(t, 120)
 	// Rows start below the header (0) and the section title (1): build 2,
-	// cmd 3, docs 4, .gitignore 5, logo.bin 6, long.txt 7, README.md 8.
+	// cmd/demo 3, docs 4, .gitignore 5, logo.bin 6, long.txt 7, README.md 8.
 	d.Send(click(8, 7))
 	d.Settle()
 	s := d.State()
@@ -272,8 +272,8 @@ func TestClickTreeRowOpensFileAndTogglesFolder(t *testing.T) {
 		t.Fatalf("focus after open = %v, want editor", s.focused())
 	}
 	d.Send(click(8, 3))
-	if row, ok := s.cursorRow(); !ok || row.ID != "cmd" || !row.Expanded {
-		t.Fatalf("click on folder: row = %+v, want cmd expanded", row)
+	if row, ok := s.cursorRow(); !ok || row.ID != "cmd/demo" || !row.Expanded {
+		t.Fatalf("click on folder: row = %+v, want cmd/demo expanded", row)
 	}
 	if s.focused() != PaneTree {
 		t.Fatalf("focus after folder click = %v, want files", s.focused())

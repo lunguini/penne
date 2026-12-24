@@ -222,6 +222,9 @@ func (s *State) treeWidth(frameW int) int {
 		}
 		return clamp(s.sizes.treeW, minTreeW, max(room, minTreeW))
 	}
+	if s.line > 0 { // a window's rows have icons, and names are what the pane is read for
+		return min(max(frameW/5, min(frameW/4, windowTreeW), treeMinW), treeMaxW)
+	}
 	return min(max(frameW/5, treeMinW), treeMaxW)
 }
 

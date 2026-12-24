@@ -361,7 +361,7 @@ func (s *State) problemRowNode(row problemRow, index int, focused, g bool) layou
 		r.KeepEnd, r.Tooltip = kit.NameEnd(name), row.path+": "+countsText(row.counts)
 		r.Trailing = []layout.Node{kit.Badge{Text: strconv.Itoa(n), Tone: severityTone(row.counts)}.Layout()}
 		if g {
-			r.Icon = fileIcon(row.path)
+			r.Icon, r.IconColor = fileIcon(row.path), s.fileIconColor(row.path)
 		}
 		return fileRowFit(r, row.path, func(dir string) []layout.Run {
 			runs := []layout.Run{{Text: name, Style: body}}
