@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"fmt"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -122,6 +123,16 @@ func (s *State) prepareRenamePreview(edit lsp.WorkspaceEdit, asked editBase, old
 		}
 		inputs = append(inputs, renamePreviewInput{edit: file, path: path, disk: onDisk(s.root, path)})
 	}
+	// The file in front first, then by path: a server names them in any order.
+	slices.SortStableFunc(inputs, func(a, b renamePreviewInput) int {
+		if mine, other := a.path == origin.path, b.path == origin.path; mine != other {
+			if mine {
+				return -1
+			}
+			return 1
+		}
+		return strings.Compare(a.path, b.path)
+	})
 	flatte.Latest(fx, "edit.rename.preview", func(ctx context.Context) ([]renamePreviewRead, error) {
 		reads := make([]renamePreviewRead, len(inputs))
 		for i, input := range inputs {
@@ -221,6 +232,10 @@ func (s *State) renamePreviewView(frameW int) []layout.Node {
 	for i := p.top; i < end; i++ {
 		rows = append(rows, s.renamePreviewRow(i, p.rows[i]))
 	}
+	// The total on a line of its own: beside the names it would not fit.
+	n := len(p.rows) - len(p.files)
+	total := layout.Label{NodeBase: layout.NodeBase{PadLeft: 1, PadRight: 1}, Style: layout.TextStyle{Role: layout.TextMeta, Color: layout.ColorSecondary},
+		Text: fmt.Sprintf("%d change%s in %d file%s", n, plural(n), len(p.files), plural(len(p.files)))}
 	header := []layout.Node{
 		layout.Label{Runs: []layout.Run{
 			{Text: "Rename", Style: layout.TextStyle{Role: layout.TextStrong}},
@@ -235,7 +250,7 @@ func (s *State) renamePreviewView(frameW int) []layout.Node {
 	}
 	footer := "↵ Apply · Esc Cancel · Space Toggle"
 	width := panelWidth(frameW, true, 48, 360) // a bound in points, which a terminal does not have
-	panel := kit.Popover{ID: idRenamePreview, Anchor: anchor, Over: over, Width: width, Header: header,
+	panel := kit.Popover{ID: idRenamePreview, Anchor: anchor, Over: over, Width: width, Header: header, Children: []layout.Node{total},
 		Rows: rows, ListRows: min(renamePreviewRows, len(p.rows)), Footer: footer}.Layout()
 	return []layout.Node{panel}
 }

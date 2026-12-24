@@ -228,3 +228,48 @@ func TestRenamePreviewRejectsChangedClosedFile(t *testing.T) {
 		t.Fatalf("closed file changed after the disk conflict: %q, %v", disk, err)
 	}
 }
+
+// The preview lists the file in front first, then the others by path,
+// however the server orders them, and says how many changes there are.
+func TestRenamePreviewOrderAndTotal(t *testing.T) {
+	t.Parallel()
+	root := restoreRoot(t, shopFiles)
+	fake := shopServer(&root)
+	inMap := fake.Rename
+	fake.Rename = func(ctx context.Context, params *protocol.RenameParams) (*protocol.WorkspaceEdit, error) {
+		edit, err := inMap(ctx, params)
+		if err != nil {
+			return nil, err
+		}
+		var out protocol.WorkspaceEdit
+		for _, name := range []string{"cmd/shop/main.go", "cart/twice.go", "api/handler.go", "cart/cart.go"} {
+			u := uri.File(filepath.Join(root, name))
+			change := &protocol.TextDocumentEdit{TextDocument: protocol.OptionalVersionedTextDocumentIdentifier{TextDocumentIdentifier: protocol.TextDocumentIdentifier{URI: u}}}
+			for _, e := range edit.Changes[u] {
+				change.Edits = append(change.Edits, &e)
+			}
+			out.DocumentChanges = append(out.DocumentChanges, change)
+		}
+		return &out, nil
+	}
+	d := launch(t, root, withLanguageServer(fake))
+	s := d.State()
+	openAll(t, d, "cart/cart.go")
+	waitFor(t, d, "the language server", func(s *State) bool { return s.currentFile().lspVersion > 0 })
+	s.currentFile().doc.SetCursor(buffer.Pos{Line: 4, Col: 16}, false)
+	d.Send(shift(flatte.KeyF6))
+	d.Settle()
+	typeText(d, "Sum")
+	d.Send(key(flatte.KeyEnter))
+	waitFor(t, d, "the rename preview", func(s *State) bool { return s.renamePreview != nil && s.renamePreview.open })
+	var paths []string
+	for _, f := range s.renamePreview.files {
+		paths = append(paths, f.path)
+	}
+	if got := strings.Join(paths, " "); got != "cart/cart.go api/handler.go cart/twice.go cmd/shop/main.go" {
+		t.Fatalf("the files are in the order %s", got)
+	}
+	if frame := frameText(d.Frame()); !strings.Contains(frame, "4 changes in 4 files") {
+		t.Fatalf("no total:\n%s", frame)
+	}
+}
