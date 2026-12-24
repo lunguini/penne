@@ -2,13 +2,13 @@ package app
 
 import (
 	"context"
-	"errors"
 	"fmt"
+	"path/filepath"
 	"slices"
-	"strings"
 
 	"github.com/lunguini/flatte"
 
+	"github.com/lunguini/penne/internal/agent"
 	"github.com/lunguini/penne/internal/buffer"
 	"github.com/lunguini/penne/internal/editor"
 	"github.com/lunguini/penne/internal/search"
@@ -17,11 +17,11 @@ import (
 
 // Replace in Find in Files: the pane's replace field previews each hit's
 // replacement in the results; a hit, a file or every listed hit is
-// replaced, less the hits excluded. An open file changes in its editor
-// (one undo step a file; saving stays the user's, or auto save's); any
-// other file is written at once, atomically, and only when it has not
-// changed since the search read it. The status line then says what
-// changed.
+// replaced, less the hits excluded. It is a change across files
+// (changeset.go): every file has it or none, and one Undo takes it back. In
+// the open file alone it is as if typed: one undo step, saved when the user
+// saves. A file changed since the search read it is left alone, and the
+// status line says so.
 
 // Layout IDs of the replace controls; a row's actions are its ID with
 // these suffixes.
@@ -32,15 +32,8 @@ const (
 	rowExcludeSuffix   = "/exclude"
 )
 
-// replaceJob is a replacement under way: the files still being written
-// and what changed so far.
-type replaceJob struct {
-	pending      int
-	hits, files  int      // replaced
-	stale        int      // files left alone: changed since the search
-	failed       []string // files not replaced for another reason: "name: why"
-	searchedWith searchAsk
-}
+// replaceJob is a replacement under way, until its files are listed anew.
+type replaceJob struct{ searchedWith searchAsk }
 
 // replacementOf is the replacement hit row i previews; false when it
 // previews none (not replacing, excluded, or no valid pattern).
@@ -162,9 +155,18 @@ func (s *State) confirmReplaceAll(sr *searchState, fx flatte.Effects[State]) {
 		s.notice = "Nothing to replace"
 		return
 	}
-	msg := "with “" + sr.repl.Value + "”. Open files change in their editors, where Undo takes it back; the others are saved now."
+	msg := "with “" + sr.repl.Value + "”."
 	if sr.repl.Value == "" {
-		msg = "with nothing, deleting them. Open files change in their editors, where Undo takes it back; the others are saved now."
+		msg = "with nothing, deleting them."
+	}
+	open, unsaved := s.openByDisk(fx), []string(nil)
+	for _, p := range picks {
+		if f := open[filepath.Clean(sr.rows[p.file].disk)].file; f.ready() && f.doc.Dirty() {
+			unsaved = append(unsaved, baseName(f.path))
+		}
+	}
+	if n := len(unsaved); n > 0 {
+		msg += " " + sentenceList(unsaved, 3) + pluralWord(n, " has", " have") + " unsaved edits and will not be saved."
 	}
 	if sr.done.truncated {
 		msg += " Only the listed results are replaced."
@@ -184,9 +186,39 @@ func (s *State) confirmReplaceAll(sr *searchState, fx flatte.Effects[State]) {
 	})
 }
 
-// replacePicked replaces picks: open files in their docs at once, the
-// others written off the loop; the status line says what changed when the
-// last is done.
+// replaceTarget is a file with hits to replace: what the search listed of
+// it, and what its step makes of it (off the loop, for one no window has).
+type replaceTarget struct {
+	path, disk string
+	stamp      workspace.FileStamp
+	hits       []search.Hit
+	excluded   []buffer.Pos
+
+	ms   []editor.Match
+	reps []string
+	text buffer.Text // with them replaced
+}
+
+// replaceIn is text with t's hits still there replaced.
+func (t *replaceTarget) replaceIn(text buffer.Text, searcher *editor.Searcher, repl string) (buffer.Text, error) {
+	if t.ms, t.reps = search.Locate(searcher, text, t.hits, repl); len(t.ms) == 0 {
+		return text, errChangedSince
+	}
+	t.text = search.Replace(text, t.ms, t.reps)
+	return t.text, nil
+}
+
+// replaceName is what a replacement is called.
+func replaceName(query, repl string) string {
+	const most = 30
+	if repl == "" {
+		return "Delete “" + agent.PlainText(query, most) + "”"
+	}
+	return "Replace “" + agent.PlainText(query, most) + "” with “" + agent.PlainText(repl, most) + "”"
+}
+
+// replacePicked replaces picks as one change across files; the status line
+// says what changed, and the results list the files anew.
 func (s *State) replacePicked(sr *searchState, picks []replacePick, fx flatte.Effects[State]) {
 	if sr.job != nil {
 		s.notice = "Still replacing"
@@ -195,125 +227,146 @@ func (s *State) replacePicked(sr *searchState, picks []replacePick, fx flatte.Ef
 	if sr.searcher == nil {
 		return
 	}
-	job := &replaceJob{searchedWith: sr.asked}
-	sr.job = job
-	// What to replace, read before any of it changes the rows.
-	type target struct {
-		path, disk string
-		stamp      workspace.FileStamp
-		hits       []search.Hit
-		excluded   []buffer.Pos
-	}
-	targets := make([]target, len(picks))
-	for k, p := range picks {
+	searcher, repl := sr.searcher, sr.repl.Value
+	set := &changeSet{name: replaceName(sr.asked.text, repl)}
+	open := s.openByDisk(fx)
+	var targets []*replaceTarget
+	var steps []changeStep
+	stale := 0
+	for _, p := range picks {
 		file := sr.rows[p.file]
-		t := target{path: file.path, disk: file.disk, stamp: file.stamp, excluded: sr.excludedIn(p.file)}
+		t := &replaceTarget{path: file.path, disk: filepath.Clean(file.disk), stamp: file.stamp, excluded: sr.excludedIn(p.file)}
 		for _, i := range p.hits {
 			t.hits = append(t.hits, sr.rows[i].hit)
 		}
-		targets[k] = t
-	}
-	searcher, repl, savePath, root := sr.searcher, sr.repl.Value, s.penneWrites(s.deps.savePath), s.root
-	keep := s.keepBefore(keptReplace)
-	for _, t := range targets {
-		if f, ok := s.files[t.path]; ok { // open: its editor changes, one undo step
-			if !f.ready() {
-				job.failed = append(job.failed, baseName(t.path)+": still opening")
-				continue
-			}
-			ms, reps := search.Locate(searcher, f.doc.Text(), t.hits, repl)
-			if len(ms) == 0 {
-				job.stale++
-				continue
-			}
-			s.keepText(f.path, f.doc.Text(), f.newFinal, keptReplace, fx)
-			s.afterFileEdit(f, s.viewForFile(f).ReplaceRanges(ms, reps, false), fx)
-			job.hits, job.files = job.hits+len(ms), job.files+1
-			s.researchFile(sr, t.path, f.doc.Text(), t.stamp, shiftPast(t.excluded, ms, reps))
+		st := changeStep{name: baseName(t.path), path: t.disk}
+		at, ok := open[t.disk]
+		switch f := at.file; {
+		case !ok:
+			st.disk = t.diskEdit(searcher, repl)
+		case !f.ready():
+			s.notice = "Nothing was replaced: " + st.name + " is still opening"
+			return
+		case f.stale():
+			stale++
 			continue
+		default:
+			before := f.doc.Text()
+			after, err := t.replaceIn(before, searcher, repl)
+			if err != nil {
+				stale++
+				continue
+			}
+			st.win, st.file, st.version = at.hubWindow, f, f.doc.Version()
+			st.edit = func(w hubWindow, f *openFile) {
+				w.s.afterFileEdit(f, w.s.viewForFile(f).ReplaceRanges(t.ms, t.reps, false), w.fx)
+			}
+			if f.savedWith() {
+				st.disk = at.s.saveEdit(f, after)
+				st.disk.optional = true
+			}
+			set.files = append(set.files, &changedFile{disk: t.disk, before: before, beforeVer: st.version, newFinal: f.newFinal})
 		}
-		job.pending++
-		flatte.Go(fx, "search.replace",
-			func(context.Context) (replaceWritten, error) {
-				return writeReplaced(t.disk, t.stamp, t.hits, searcher, repl, savePath, keep)
-			},
-			func(s *State, done replaceWritten, err error) {
-				job.pending--
-				switch {
-				case s.root != root: // another workspace: only the job ends
-				case errors.Is(err, errReplaceStale), errors.Is(err, workspace.ErrChangedOnDisk), errors.Is(err, workspace.ErrMoved):
-					job.stale++
-				case err != nil:
-					job.failed = append(job.failed, baseName(t.path)+": "+err.Error())
-				default:
-					job.hits, job.files = job.hits+done.n, job.files+1
-					if sr := s.searchOf(withJob(job)); sr != nil && sr.asked == job.searchedWith {
-						s.researchFile(sr, t.path, done.text, done.stamp, shiftPast(t.excluded, done.ms, done.reps))
-					}
-				}
-				s.endReplace(job)
-			})
+		if len(set.files) == len(steps) { // no window has it
+			set.files = append(set.files, &changedFile{disk: t.disk})
+		}
+		targets, steps = append(targets, t), append(steps, st)
 	}
-	s.endReplace(job)
+	job := &replaceJob{searchedWith: sr.asked}
+	sr.job = job
+	if len(steps) == 1 && steps[0].file != nil && steps[0].win.s == s { // as if it were typed
+		steps[0].disk = nil
+		s.landSteps(set.name, steps, nil, fx)
+		s.replaced(job, nil, targets, steps, stale, fx)
+		return
+	}
+	s.runSteps(set.name, steps, fx, func(s *State, err error) {
+		if err != nil {
+			s.notice = "Nothing was replaced: " + err.Error()
+			if sr := s.searchOf(withJob(job)); sr != nil {
+				sr.job = nil
+			}
+			return
+		}
+		s.replaced(job, set, targets, steps, stale, fx)
+	})
 }
 
-// errReplaceStale is a file changed since the search read it.
-var errReplaceStale = errors.New("changed since the search")
-
-// replaceWritten is a file written with its replacements: how many, the
-// new text and its stamp, and where they went.
-type replaceWritten struct {
-	n     int
-	text  buffer.Text
-	stamp workspace.FileStamp
-	ms    []editor.Match
-	reps  []string
-}
-
-// writeReplaced replaces hits in the file at disk through editOnDisk,
-// unless it changed since the search stamped it, and saves it atomically
-// (refused if it changes while being written).
-func writeReplaced(disk string, stamp workspace.FileStamp, hits []search.Hit, searcher *editor.Searcher, repl string,
-	savePath func(string, string, workspace.Version, workspace.FileTarget) (workspace.Saved, error), keep func(string, buffer.Text)) (replaceWritten, error) {
-	var done replaceWritten
-	written, err := editOnDisk([]diskEdit{{
-		disk: disk,
+// diskEdit is t's replacements in its file on disk, left out when that
+// changed since the search read it.
+func (t *replaceTarget) diskEdit(searcher *editor.Searcher, repl string) *diskEdit {
+	return &diskEdit{
+		disk: t.disk, optional: true,
 		check: func() error {
-			if !stamp.File() || workspace.StatFile(disk) != stamp {
-				return errReplaceStale
+			if !t.stamp.File() || workspace.StatFile(t.disk) != t.stamp {
+				return errChangedSince
 			}
 			return nil
 		},
-		change: func(text buffer.Text) (buffer.Text, error) {
-			done.ms, done.reps = search.Locate(searcher, text, hits, repl)
-			if len(done.ms) == 0 {
-				return text, errReplaceStale
-			}
-			return search.Replace(text, done.ms, done.reps), nil
-		},
-	}}, savePath, keep)
-	if err != nil {
-		return replaceWritten{}, err
+		change: func(text buffer.Text) (buffer.Text, error) { return t.replaceIn(text, searcher, repl) },
 	}
-	done.n, done.text, done.stamp = len(done.ms), written[0].text, written[0].stamp
-	return done, nil
 }
 
-// endReplace says what the job changed once its last file is done.
-func (s *State) endReplace(job *replaceJob) {
-	sr := s.searchOf(withJob(job))
-	if job.pending > 0 || sr == nil {
-		return
+// replaced ends job, whose steps, one for each of targets, were made: set
+// (nil: one step in one editor) is kept for Undo, less the files left alone
+// (stale more were not even tried), the status line says what changed, and
+// the files are listed anew off the loop.
+func (s *State) replaced(job *replaceJob, set *changeSet, targets []*replaceTarget, steps []changeStep, stale int, fx flatte.Effects[State]) {
+	var files []*changedFile
+	var made []*replaceTarget
+	var unsaved []string
+	hits := 0
+	for i, st := range steps {
+		if st.left() {
+			stale++
+			continue
+		}
+		t := targets[i]
+		if hits += len(t.ms); st.written != nil {
+			t.stamp = st.written.stamp
+		}
+		made = append(made, t)
+		if set != nil {
+			set.files[i].landed(st)
+			files = append(files, set.files[i])
+			if st.disk == nil {
+				unsaved = append(unsaved, st.name)
+			}
+		}
 	}
-	sr.job = nil
-	msg := fmt.Sprintf("Replaced %d %s in %d file%s", job.hits, pluralWord(job.hits, "match", "matches"), job.files, plural(job.files))
-	if job.stale > 0 {
-		msg += fmt.Sprintf("; %d file%s changed since the search, left alone", job.stale, plural(job.stale))
+	if set != nil && len(files) > 0 {
+		set.files = files
+		s.shared().keepChange(set, s.deps.undoLimit)
 	}
-	if len(job.failed) > 0 {
-		msg += "; not replaced: " + strings.Join(job.failed, ", ")
+	s.notice = fmt.Sprintf("Replaced %d %s in %d file%s", hits, pluralWord(hits, "match", "matches"), len(made), plural(len(made)))
+	if stale > 0 {
+		s.notice += fmt.Sprintf("; %d file%s changed since the search, left alone", stale, plural(stale))
 	}
-	s.notice = msg
+	s.notice += unsavedWords(unsaved)
+
+	q, limit := search.Query{Text: job.searchedWith.text, Options: job.searchedWith.opts}, s.deps.searchLimit
+	if s.findWin.search.job == job {
+		q.Context = previewContext
+	}
+	flatte.Go(fx, "search.again", func(ctx context.Context) (map[string]relisted, error) {
+		out := make(map[string]relisted, len(made))
+		for _, t := range made {
+			r := relisted{stamp: t.stamp, excluded: shiftPast(t.excluded, t.ms, t.reps)}
+			search.Run(ctx, []search.File{{Path: t.disk, Text: &t.text}}, q, limit, func(b search.Batch) {
+				if len(b.Results) > 0 {
+					r.hits = b.Results[0].Hits
+				}
+			})
+			out[t.path] = r
+		}
+		return out, nil
+	}, func(s *State, files map[string]relisted, _ error) {
+		if sr := s.searchOf(withJob(job)); sr != nil {
+			if sr.job = nil; sr.asked == job.searchedWith {
+				sr.relist(files)
+			}
+		}
+	})
 }
 
 // excludedIn is where file row f's excluded hits are.
@@ -343,45 +396,61 @@ func shiftPast(places []buffer.Pos, ms []editor.Match, reps []string) []buffer.P
 	return out
 }
 
-// researchFile lists path's hits anew from its text after a replacement,
-// those at excluded places still excluded; a file with none left goes
-// from the list, its folder too when it was the last there.
-func (s *State) researchFile(sr *searchState, path string, text buffer.Text, stamp workspace.FileStamp, excluded []buffer.Pos) {
-	f := slices.IndexFunc(sr.rows, func(r searchRow) bool { return r.kind == searchFile && r.path == path })
-	if f < 0 {
-		return
-	}
-	end := sr.fileHitRows(f)
-	file := sr.rows[f]
-	file.stamp = stamp
-	var res search.Result
-	q := search.Query{Text: sr.asked.text, Options: sr.asked.opts}
-	search.Run(context.Background(), []search.File{{Root: file.section, Rel: file.label, Path: file.disk, Text: &text}}, q, s.deps.searchLimit,
-		func(b search.Batch) {
-			if len(b.Results) > 0 {
-				res = b.Results[0]
-			}
-		})
-	var rows []searchRow
-	if len(res.Hits) > 0 {
-		file.count = len(res.Hits)
-		rows = append(rows, file)
-		for _, h := range res.Hits {
-			rows = append(rows, searchRow{kind: searchHit, section: file.section, path: path, hit: h, excluded: slices.Contains(excluded, h.Match.From)})
+// relisted is a file's hits after a replacement, those at excluded still
+// excluded.
+type relisted struct {
+	hits     []search.Hit
+	stamp    workspace.FileStamp
+	excluded []buffer.Pos
+}
+
+// relist puts files' hits, by the path of the file's row, in the place of
+// those listed; a file with none left goes from the list, its folder too
+// when it was the last there. The pick stays on its row, or goes to the
+// next.
+func (sr *searchState) relist(files map[string]relisted) {
+	rows, sel := make([]searchRow, 0, len(sr.rows)), sr.sel
+	for i := 0; i < len(sr.rows); {
+		row, end := sr.rows[i], i+1
+		if row.kind == searchFile {
+			end = sr.fileHitRows(i)
 		}
-	} else {
-		sr.done.files--
+		at := len(rows)
+		if r, ok := files[row.path]; ok && row.kind == searchFile {
+			sr.done.hits += len(r.hits) - (end - i - 1)
+			if len(r.hits) == 0 {
+				sr.done.files--
+			} else {
+				row.count, row.stamp = len(r.hits), r.stamp
+				rows = append(rows, row)
+				for _, h := range r.hits {
+					rows = append(rows, searchRow{kind: searchHit, section: row.section, path: row.path, hit: h, excluded: slices.Contains(r.excluded, h.Match.From)})
+				}
+			}
+		} else {
+			rows = append(rows, sr.rows[i:end]...)
+		}
+		if i <= sr.sel && sr.sel < end {
+			sel = at + min(sr.sel-i, len(rows)-at)
+		}
+		i = end
 	}
-	sr.done.hits += len(res.Hits) - (end - f - 1)
-	sr.rows = slices.Replace(sr.rows, f, end, rows...)
-	if f > 0 && sr.rows[f-1].kind == searchSection && (f == len(sr.rows) || sr.rows[f].kind == searchSection) {
-		sr.rows = slices.Delete(sr.rows, f-1, f) // its folder has no file left
+	kept := rows[:0]
+	picked := sel
+	for i, row := range rows {
+		if row.kind == searchSection && (i+1 == len(rows) || rows[i+1].kind == searchSection) { // its folder has no file left
+			if i < sel {
+				picked--
+			}
+			continue
+		}
+		kept = append(kept, row)
 	}
-	sr.sel = min(sr.sel, len(sr.rows)-1)
+	sr.rows, sr.sel = kept, min(picked, len(kept)-1)
 	if sr.sel >= 0 && sr.rows[sr.sel].kind == searchSection {
 		sr.sel = sr.nextHit(sr.sel, 1)
 	}
-	if sr.sel >= 0 && sr.sel < len(sr.rows) && sr.rows[sr.sel].kind == searchSection {
+	if sr.sel >= 0 && sr.rows[sr.sel].kind == searchSection {
 		sr.sel = -1
 	}
 }

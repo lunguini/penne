@@ -154,3 +154,103 @@ func TestAutoSaveOfReadOnlyFileAsksOnce(t *testing.T) {
 		t.Fatalf("disk %q", got)
 	}
 }
+
+// Reject, Local History's Revert and the merge view's Resolve ask before
+// they write a read-only file no tab has, once: Cancel leaves it, going on
+// writes it and keeps its mode.
+func TestEditsOfAReadOnlyFileAsk(t *testing.T) {
+	t.Parallel()
+	for name, c := range map[string]struct {
+		start func(t *testing.T) (d *flatest.Driver[State], root string, press func())
+		want  string // in the file, once done
+	}{
+		"Reject": {func(t *testing.T) (*flatest.Driver[State], string, func()) {
+			d, root, _ := reviewing(t)
+			return d, root, func() {
+				clickText(t, d, "TWO", 0, 0, flatte.MouseLeft, 1)
+				clickText(t, d, "Reject", 0, 0, flatte.MouseLeft, 1)
+			}
+		}, strings.Replace(reviewBefore, "eight", "EIGHT", 1)},
+		"Revert": {func(t *testing.T) (*flatest.Driver[State], string, func()) {
+			d, s, write, _ := onDiskTest(t)
+			write("one\nTWO\n")
+			tick(d)
+			press(t, d, idDiskUse)
+			d.Send(cmdKey('w'))
+			d.Settle()
+			return d, s.rootAbs(), func() {
+				pickSub(t, d, treeRowPrefix+"a.txt", "Local History", "Show History")
+				waitFor(t, d, "the local history", func(s *State) bool { hl := s.shownHistory(); return hl != nil && !hl.loading })
+				clickText(t, d, keptOpened, 0, 160, flatte.MouseLeft, 1)
+				waitFor(t, d, "the version's diff", func(s *State) bool { dv := s.shownDiff(); return dv != nil && dv.local() && dv.computed })
+				clickTarget(t, d, idStageFile)
+			}
+		}, "one\ntwo\n"},
+		"Resolve": {func(t *testing.T) (*flatest.Driver[State], string, func()) {
+			root := conflictRepo(t, "merge")
+			d := launch(t, root)
+			d.Resize(170, 50)
+			mv := openConflict(t, d)
+			for _, i := range mv.conflicts() {
+				mv.choices[i] = choiceOurs
+			}
+			return d, root, func() { d.State().markResolved(mv, d.State().shared().each()[0].fx); d.Settle() }
+		}, "head\none ours\nm1\nm2\nm3\nm4\ntwo ours\ntail\n"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			d, root, press := c.start(t)
+			path := filepath.Join(root, "a.txt")
+			before := diskText(t, path)
+			readOnlyShop(t, root, "a.txt")
+			for _, button := range []int{1, 0} {
+				press()
+				q := answerUndo(t, d, button)
+				if q.Title != "a.txt is read-only. Change it anyway?" || q.Message != "" || strings.Join(q.Buttons, "|") != "Go On|Cancel" {
+					t.Fatalf("asked %+v", q)
+				}
+				if button == 1 && (diskText(t, path) != before || d.State().notice != name+" was not done: cancelled") {
+					t.Fatalf("Cancel: %q, notice %q", diskText(t, path), d.State().notice)
+				}
+			}
+			waitFor(t, d, "the file written", func(*State) bool { return diskText(t, path) == c.want })
+			d.Settle()
+			if mode := diskMode(t, path); mode != 0o444 {
+				t.Errorf("mode %v", mode)
+			}
+			if dlg, ok := d.Dialog(); ok {
+				t.Errorf("asked again: %+v", dlg.Alert)
+			}
+		})
+	}
+}
+
+// A read-only file a command waits for is written, in place, once the user
+// goes on, by a change and by a save.
+func TestAWaitedReadOnlyFileIsWritten(t *testing.T) {
+	t.Parallel()
+	d, s, path := readOnlyFiles(t, "one\n")
+	was, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.command.waits = map[string][]*commandWait{"a.txt": {{}}}
+	w, f := s.shared().each()[0], s.files["a.txt"]
+	var failed error
+	s.runSteps("Rename", []changeStep{rewriteStep(w, f, "two")}, w.fx, func(_ *State, err error) { failed = err })
+	d.Settle()
+	answerUndo(t, d, 0)
+	if got := diskText(t, path); failed != nil || got != "two\n" || f.doc.Dirty() {
+		t.Fatalf("%v; %q, dirty %v", failed, got, f.doc.Dirty())
+	}
+	typeText(d, "x")
+	d.Send(cmdKey('s'))
+	d.Settle()
+	now, err := os.Stat(path)
+	if err != nil || diskText(t, path) != "xtwo\n" || f.saveErr != nil {
+		t.Fatalf("%q, %v, %v", diskText(t, path), err, f.saveErr)
+	}
+	if !os.SameFile(was, now) || now.Mode().Perm() != 0o444 {
+		t.Fatalf("another file, or mode %v", now.Mode())
+	}
+}

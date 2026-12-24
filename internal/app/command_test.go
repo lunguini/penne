@@ -1,6 +1,7 @@
 package app
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"slices"
@@ -12,8 +13,10 @@ import (
 	"github.com/lunguini/flatte/flatest"
 
 	"github.com/lunguini/penne/internal/agent"
+	"github.com/lunguini/penne/internal/buffer"
 	"github.com/lunguini/penne/internal/remote"
 	"github.com/lunguini/penne/internal/vcs"
+	"github.com/lunguini/penne/internal/workspace"
 )
 
 // commandsFake delivers requests as over a socket, then ends: the driver
@@ -582,5 +585,78 @@ func TestCommandWaitsAcrossScanAndSwitch(t *testing.T) {
 	d.Send(openFilesEvent(other))
 	if r := answer(t, d, call); !r.Done || r.Error != "" {
 		t.Fatalf("%+v", r)
+	}
+}
+
+// A file a command waits for keeps being that file when a refactoring
+// writes it, with others or alone, and when the refactoring is put back.
+func TestARefactoringWritesAWaitedFileInPlace(t *testing.T) {
+	t.Parallel()
+	root := realPath(restoreRoot(t, map[string]string{"a.txt": "old\n", "b.txt": "old\n"}))
+	refuse := false
+	d := launch(t, root, func(d *deps) {
+		d.placePrepared = func(p *workspace.Pending) (workspace.Saved, error) {
+			if refuse {
+				return workspace.Saved{}, errors.New("disk full")
+			}
+			return p.Place()
+		}
+	})
+	s, path, other := d.State(), filepath.Join(root, "a.txt"), filepath.Join(root, "b.txt")
+	was, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	call, _ := ask(t, d, asking(remote.Open, true, askedFile(path)))
+	w := s.shared().each()[0]
+	for _, c := range []struct {
+		to     string
+		alone  bool
+		refuse bool
+	}{{to: "one", alone: true}, {to: "two", refuse: true}, {to: "three"}} {
+		before := readFile(t, root, "a.txt")
+		refuse = c.refuse
+		steps := []changeStep{rewriteStep(w, s.files["a.txt"], c.to)}
+		if !c.alone {
+			steps = append(steps, changeStep{name: "b.txt", path: other, disk: &diskEdit{disk: other, change: func(text buffer.Text) (buffer.Text, error) { return text.WithLines([]string{c.to}), nil }}})
+		}
+		var failed error
+		s.runSteps("Rename", steps, w.fx, func(_ *State, err error) { failed = err })
+		d.Settle()
+		want := c.to + "\n"
+		if c.refuse {
+			want = before
+		}
+		if got := readFile(t, root, "a.txt"); (failed != nil) != c.refuse || got != want {
+			t.Fatalf("%s: %q, %v", c.to, got, failed)
+		}
+		if now, err := os.Stat(path); err != nil || !os.SameFile(was, now) {
+			t.Fatalf("%s: another file is in a.txt's place (%v)", c.to, err)
+		}
+	}
+	waiting(t, d, call)
+}
+
+// Renaming a file a command waits for in Files moves the wait with its tab.
+func TestAWaitFollowsARename(t *testing.T) {
+	t.Parallel()
+	root := realPath(restoreRoot(t, map[string]string{"a.txt": "one\n"}))
+	d := launch(t, root)
+	s := d.State()
+	call, _ := ask(t, d, asking(remote.Open, true, askedFile(filepath.Join(root, "a.txt"))))
+	selectPath(t, d, "a.txt")
+	s.beginTreeRename("a.txt")
+	typeText(d, "new")
+	d.Send(key(flatte.KeyEnter))
+	d.Settle()
+	waiting(t, d, call)
+	if !s.waitedFor("new.txt") || !strings.Contains(frameText(d.Frame()), waitText) {
+		t.Fatalf("no wait at new.txt; tabs %s", tabPaths(s))
+	}
+	s.focus.Select(int(PaneEditor))
+	s.finishWaiting(s.shared().each()[0].fx)
+	d.Settle()
+	if r := answer(t, d, call); !r.Done || r.Error != "" {
+		t.Fatalf("answered %+v", r)
 	}
 }

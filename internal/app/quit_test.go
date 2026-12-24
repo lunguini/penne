@@ -1,13 +1,17 @@
 package app
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/lunguini/flatte"
 	"github.com/lunguini/flatte/flatest"
+	"github.com/lunguini/penne/internal/agent"
+	"github.com/lunguini/penne/internal/restore"
 )
 
 func quitAlert(t *testing.T, d *flatest.Driver[State]) *flatte.AlertDialog {
@@ -206,5 +210,63 @@ func TestQuitAsksBeforeStoppingBusyShells(t *testing.T) {
 	d.Send(flatte.QuitRequest{})
 	if a := quitAlert(t, d); a == nil || !strings.Contains(a.Title, "README.md") {
 		t.Fatalf("a kept shell was asked about: %+v", a)
+	}
+}
+
+// Comments no agent was given are asked about when the state they are kept
+// in cannot be written: with no file unsaved, and beside one that is.
+func TestQuitAsksAboutCommentsItCannotKeep(t *testing.T) {
+	t.Parallel()
+	for _, unsaved := range []bool{false, true} {
+		t.Run(fmt.Sprint("unsaved file ", unsaved), func(t *testing.T) {
+			t.Parallel()
+			root, dir := restoreRoot(t, map[string]string{"a.txt": "a\n"}), withState(t)
+			d := launch(t, root, stateAt(dir))
+			s := d.State()
+			s.agents.sessions["a"] = &agent.Session{ID: "a", State: agent.Done, Goal: "g", Root: s.rootAbs(), Last: time.Now(), Files: []string{"x"}}
+			s.agents.comments = []restore.Comment{{ID: "c", Session: "a", Body: "not sent"}, {ID: "d", Session: "a", Draft: "half a"}, {ID: "e", Session: "a", Body: "sent", Sent: true}}
+			if unsaved {
+				openAll(t, d, "a.txt")
+				typeText(d, "x")
+			}
+			d.Settle()
+			store := restore.StoreFile(dir)
+			was, _ := os.ReadFile(store)
+			_ = os.Remove(store)
+			if err := os.Mkdir(store, 0o700); err != nil { // nothing can be written there
+				t.Fatal(err)
+			}
+			d.Send(flatte.QuitRequest{})
+			a := quitAlert(t, d)
+			if a == nil || d.Quit() {
+				t.Fatalf("not asked (quit %v)", d.Quit())
+			}
+			if unsaved {
+				if !strings.Contains(a.Title, "a.txt") || !strings.Contains(a.Message, "2 comments cannot be kept either way") {
+					t.Fatalf("asked %+v", a)
+				}
+				return
+			}
+			if a.Title != "Lose 2 comments by quitting?" || strings.Join(a.Buttons, "|") != "Try Again|Quit Anyway|Cancel" {
+				t.Fatalf("asked %+v", a)
+			}
+			d.Answer(flatte.DialogResult{Button: 2})
+			if d.Quit() {
+				t.Fatal("Cancel quit")
+			}
+			d.Send(flatte.QuitRequest{})
+			_ = os.Remove(store)
+			if len(was) > 0 {
+				putFile(t, store, string(was))
+			}
+			d.Answer(flatte.DialogResult{Button: 0}) // it can be written again
+			if !d.Quit() {
+				t.Fatalf("Try Again: %+v, notice %q", quitAlert(t, d), s.notice)
+			}
+			d.Close()
+			if n := len(launch(t, root, stateAt(dir)).State().agents.comments); n != 3 {
+				t.Fatalf("%d comments came back", n)
+			}
+		})
 	}
 }

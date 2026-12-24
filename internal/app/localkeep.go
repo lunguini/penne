@@ -25,7 +25,6 @@ const (
 	keptRevert  = "Before Revert"
 	keptDelete  = "Before Delete"
 	keptRestore = "Restored"
-	keptReplace = "Before Replace in Files"
 	keptDiscard = "Before Discard"
 	keptReject  = "Before Reject"
 )

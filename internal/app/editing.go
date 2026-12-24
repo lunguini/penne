@@ -58,6 +58,7 @@ type fileDoc struct {
 	saving     bool
 	formatting bool // being formatted for a save (formatsave.go)
 	saveErr    error
+	saveNext   saveNext
 	roSaved    bool // "Save" answered for this read-only file: its saves go ahead (readonly.go)
 	roRefused  bool // its question was cancelled: an auto-save of it does not ask again
 
@@ -448,7 +449,11 @@ func (s *State) saveFile(f *openFile, fx flatte.Effects[State]) { s.saveFileAs(f
 // saveFileAs is saveFile; typing is an auto-save while typing, which
 // leaves the text untidied.
 func (s *State) saveFileAs(f *openFile, typing bool, fx flatte.Effects[State]) {
-	if !f.ready() || f.saving || f.formatting {
+	if f.ready() && f.saving { // after the write under way (continueSaves)
+		f.saveNext = saveNext{again: true, typing: typing && (f.saveNext.typing || !f.saveNext.again)}
+		return
+	}
+	if !f.ready() || f.formatting {
 		return
 	}
 	if s.askReadOnly(f, typing, fx) { // the save waits for the answer
@@ -524,6 +529,7 @@ func (s *State) writeFile(f *openFile, typing bool, fx flatte.Effects[State]) {
 func (s *State) fileSaved(f *openFile, path string, version uint64, saved workspace.Saved, fx flatte.Effects[State]) {
 	f.doc.MarkSaved(version)
 	f.ver, f.disk = saved.Version, nil
+	s.shared().wrote(s.diskPath(f.path))
 	s.languageSaved(f)
 	s.problemsSaved(f, fx)
 	s.reblameFile(f, fx)                          // its blame is asked again, now that git can name its lines
@@ -533,7 +539,19 @@ func (s *State) fileSaved(f *openFile, path string, version uint64, saved worksp
 	}
 }
 
+// saveNext is a save asked for while the file was written, by a save or a
+// change across files: it follows, unless that failed.
+type saveNext struct{ again, typing bool }
+
 func (s *State) continueSaves(fx flatte.Effects[State]) {
+	for _, f := range s.files {
+		if next := f.saveNext; next.again && !f.saving {
+			f.saveNext = saveNext{}
+			if f.saveErr == nil && f.disk == nil && f.doc.Dirty() {
+				s.saveFileAs(f, next.typing, fx)
+			}
+		}
+	}
 	s.closeSavedTabs(fx)
 	s.continueAfterSave(fx)
 	s.continueBranchAfterSave(fx)

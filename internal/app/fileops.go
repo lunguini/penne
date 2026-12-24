@@ -757,6 +757,7 @@ func (s *State) renameTreePaths(from, to, root, movedFrom, movedTo string, fx fl
 		}
 		s.loadFailed = failed
 	}
+	s.moveWaits(remap)
 	if len(s.restore.views) > 0 {
 		views := map[string]restore.View{}
 		for path, value := range s.restore.views {

@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"maps"
 	"slices"
 	"strings"
@@ -261,18 +262,27 @@ func (s *State) writeState(fx flatte.Effects[State]) {
 // workspace): it reports whether the state, unsaved edits included, is
 // safe.
 func (s *State) keepState() bool {
+	err := s.tryKeepState()
+	if err != nil && !errors.Is(err, errNoState) {
+		s.notice = "Could not keep the workspace state: " + err.Error()
+	}
+	return err == nil
+}
+
+// errNoState is a window whose state is not kept at all: Penne has no
+// folder for it, or could not read what is there.
+var errNoState = errors.New("Penne's state folder cannot be used")
+
+// tryKeepState is keepState with why it failed.
+func (s *State) tryKeepState() error {
 	if s.restore.dir == "" || !s.restore.loaded {
-		return false
+		return errNoState
 	}
 	shared, err := s.keeping(s.snapshot()).write(s.restore.checkpoint, writes.ticket())
 	if shared != nil {
 		s.space.shared = shared
 	}
-	if err != nil {
-		s.notice = "Could not keep the workspace state: " + err.Error()
-		return false
-	}
-	return true
+	return err
 }
 
 // stateWrite is a workspace's state to write: into the state folder and, for

@@ -171,10 +171,16 @@ func (s *State) goToBookmark(key rune, fx flatte.Effects[State]) {
 }
 
 func (s *State) shiftBookmarks(f *openFile, c editor.TextChange) {
+	s.moveBookmarks(f.path, c.Hunks, f.doc.Lines())
+}
+
+// moveBookmarks is shiftBookmarks for the file at path, of so many lines
+// now, open or not.
+func (s *State) moveBookmarks(path string, hs editor.Hunks, lines int) {
 	for i := range s.bookmarks {
-		if b := &s.bookmarks[i]; b.Path == f.path {
-			at, _ := c.Hunks.At(b.Line)
-			b.Line = min(at, f.doc.Lines()-1)
+		if b := &s.bookmarks[i]; b.Path == path {
+			at, _ := hs.At(b.Line)
+			b.Line = min(at, lines-1)
 		}
 	}
 }

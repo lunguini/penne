@@ -59,9 +59,11 @@ type deps struct {
 	readStatuses       func(context.Context, string) (string, map[string]vcs.FileState, error)
 	readHead           func(context.Context, string) (vcs.BranchState, error) // a folder's repository's checked-out branch
 	savePath           savePathFunc
+	placePrepared      func(*workspace.Pending) (workspace.Saved, error) // savePath for each file of a change across files
 	moveToTrash        func(string, string) error
 	hasTrash           bool                                     // moveToTrash can be undone (elsewhere it deletes)
 	searchLimit        int                                      // the most hits Find in Files lists
+	undoLimit          int                                      // the most bytes of text the changes across files kept for Undo hold
 	scanBudget         int                                      // the entries a scan lists before it leaves folders unread (0: workspace.DefaultBudget)
 	indexLimit         int                                      // the most files the file index lists
 	asyncFindLines     int                                      // the largest file searched synchronously
@@ -125,9 +127,11 @@ func defaultDeps() deps {
 		readStatuses:       vcs.Statuses,
 		readHead:           vcs.Head,
 		savePath:           workspace.SavePath,
+		placePrepared:      (*workspace.Pending).Place,
 		moveToTrash:        workspace.MoveToTrash,
 		hasTrash:           runtime.GOOS == "darwin",
 		searchLimit:        searchLimit,
+		undoLimit:          undoLimit,
 		indexLimit:         maxIndexedFiles,
 		asyncFindLines:     20_000,
 		lspServer:          builtinLanguageServer,

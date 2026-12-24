@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"math"
 	"os"
 	"path/filepath"
 	"strings"
@@ -275,37 +276,22 @@ func SavePath(path, content string, was Version, target FileTarget) (Saved, erro
 // SaveInPlace is SavePath into the very file that is there, not a new one
 // renamed over it: for a program that keeps the file open, or looks for
 // the same one, while an editor it started saves it (crontab). A file that
-// is not there yet is made as SavePath makes it.
+// is not there yet is made as SavePath makes it, and a read-only one is
+// written as SavePath writes it: its mode stays, so ask before.
 func SaveInPlace(path, content string, was Version, target FileTarget) (Saved, error) {
-	abs, err := filepath.Abs(path)
+	_, resolved, now, err := checkSave(path, was, target)
 	if err != nil {
-		return Saved{}, err
+		return Saved{Version: now}, err
 	}
-	resolved, err := resolvePath(abs)
-	if err != nil {
-		return Saved{}, err
-	}
-	fi, statErr := os.Lstat(resolved)
-	now, err := current(resolved, was, fi, statErr)
-	switch {
-	case err != nil:
-		return Saved{}, err
-	case now.Gone:
+	if now.Gone {
 		return SavePath(path, content, was, target)
-	case target.path != "" && target.path != resolved:
-		return Saved{Version: now}, ErrMoved
-	case was.Known() && !now.Same(was):
-		return Saved{Version: now}, ErrChangedOnDisk
 	}
-	f, err := os.OpenFile(resolved, os.O_WRONLY|os.O_TRUNC, 0)
+	f, err := openToWrite(resolved, now)
 	if err != nil {
 		return Saved{}, err
 	}
-	_, err = f.WriteString(content)
-	if err == nil {
-		err = f.Sync()
-	}
-	if err == nil {
+	var fi os.FileInfo
+	if err = overwrite(f, content); err == nil {
 		fi, err = f.Stat()
 	}
 	if cerr := f.Close(); err == nil {
@@ -317,45 +303,72 @@ func SaveInPlace(path, content string, was Version, target FileTarget) (Saved, e
 	return Saved{Version: Version{Mod: fi.ModTime(), Size: fi.Size(), Sum: sha256.Sum256([]byte(content)), info: fi}, Target: FileTarget{path: resolved}}, nil
 }
 
+// openToWrite opens the file at path, at version now, to be written over. A
+// read-only one is made writable only while it is opened.
+func openToWrite(path string, now Version) (*os.File, error) {
+	f, err := os.OpenFile(path, os.O_RDWR, 0)
+	if !errors.Is(err, fs.ErrPermission) || !now.ReadOnly() {
+		return f, err
+	}
+	mode := now.info.Mode().Perm()
+	if err := os.Chmod(path, mode|0o200); err != nil {
+		return nil, fmt.Errorf("it is read-only, and Penne may not change that: %w", err)
+	}
+	f, err = os.OpenFile(path, os.O_RDWR, 0)
+	if back := os.Chmod(path, mode); err == nil && back != nil {
+		f.Close()
+		return nil, back
+	}
+	return f, err
+}
+
+// overwrite makes content all of f, which has another. When it cannot (the
+// disk is full) f has its old content again: that is in the room it had.
+func overwrite(f interface {
+	io.ReaderAt
+	io.WriterAt
+	Truncate(int64) error
+	Sync() error
+}, content string) error {
+	old, err := io.ReadAll(io.NewSectionReader(f, 0, math.MaxInt64))
+	if err != nil {
+		return err
+	}
+	fill := func(data []byte) error {
+		_, err := f.WriteAt(data, 0)
+		if err == nil {
+			err = f.Truncate(int64(len(data)))
+		}
+		if err == nil {
+			err = f.Sync()
+		}
+		return err
+	}
+	if err := fill([]byte(content)); err != nil {
+		if back := fill(old); back != nil {
+			return fmt.Errorf("%w, and its text before could not be put back: %w", err, back)
+		}
+		return err
+	}
+	return nil
+}
+
 // savePath is SavePath; written (nil: nothing) runs once the content is
 // written beside the file, before the last look at it (tests write the
 // file then).
 func savePath(path, content string, was Version, target FileTarget, written func()) (Saved, error) {
-	abs, err := filepath.Abs(path)
+	abs, resolved, now, err := checkSave(path, was, target)
 	if err != nil {
-		return Saved{}, err
-	}
-	resolved, err := resolvePath(abs)
-	if err != nil {
-		return Saved{}, err
-	}
-	fi, statErr := os.Lstat(resolved)
-	now, err := current(resolved, was, fi, statErr)
-	if err != nil {
-		return Saved{}, err
-	}
-	if target.path != "" && target.path != resolved {
-		return Saved{Version: now}, ErrMoved
-	}
-	if was.Known() && !now.Same(was) {
-		return Saved{Version: now}, ErrChangedOnDisk
+		return Saved{Version: now}, err
 	}
 	newer := now
 	v, err := writeResolved(resolved, path, content, func() error {
 		if written != nil {
 			written()
 		}
-		if again, err := resolvePath(abs); err != nil || again != resolved {
-			return errors.New("the path led elsewhere while it was saved")
-		}
-		fi, err := os.Lstat(resolved)
-		if newer, err = current(resolved, now, fi, err); err != nil {
-			return err
-		}
-		if !newer.Same(now) {
-			return ErrChangedOnDisk
-		}
-		return nil
+		var err error
+		newer, err = stillThere(abs, resolved, now)
+		return err
 	})
 	if errors.Is(err, ErrChangedOnDisk) {
 		return Saved{Version: newer}, err
@@ -364,13 +377,8 @@ func savePath(path, content string, was Version, target FileTarget, written func
 }
 
 func writeResolved(path, name, content string, verify func() error) (Version, error) {
-	mode := os.FileMode(0o644)
-	if info, err := os.Lstat(path); err == nil {
-		if !info.Mode().IsRegular() {
-			return Version{}, fmt.Errorf("write %q: not a regular file", name)
-		}
-		mode = info.Mode().Perm()
-	} else if !errors.Is(err, fs.ErrNotExist) {
+	mode, err := saveMode(path, name)
+	if err != nil {
 		return Version{}, err
 	}
 	tmp, err := os.CreateTemp(filepath.Dir(path), "."+filepath.Base(path)+".penne-*")
@@ -378,24 +386,8 @@ func writeResolved(path, name, content string, verify func() error) (Version, er
 		return Version{}, err
 	}
 	defer os.Remove(tmp.Name()) // no-op after a successful rename
-	if _, err := tmp.WriteString(content); err != nil {
-		tmp.Close()
-		return Version{}, err
-	}
-	if err := tmp.Chmod(mode); err != nil {
-		tmp.Close()
-		return Version{}, err
-	}
-	if err := tmp.Sync(); err != nil {
-		tmp.Close()
-		return Version{}, err
-	}
-	fi, err := tmp.Stat() // the rename keeps its identity and time
+	v, err := fillTemp(tmp, content, mode, (*os.File).Sync)
 	if err != nil {
-		tmp.Close()
-		return Version{}, err
-	}
-	if err := tmp.Close(); err != nil {
 		return Version{}, err
 	}
 	if verify != nil {
@@ -406,7 +398,7 @@ func writeResolved(path, name, content string, verify func() error) (Version, er
 	if err := os.Rename(tmp.Name(), path); err != nil {
 		return Version{}, err
 	}
-	return Version{Mod: fi.ModTime(), Size: fi.Size(), Sum: sha256.Sum256([]byte(content)), info: fi}, nil
+	return v, nil
 }
 
 // resolvePath follows each symlink in path, including a dangling final link.

@@ -1,19 +1,34 @@
 id: one-penne-write
 language: go
 severity: error
-message: Save a file for the user through s.penneWrites(s.deps.savePath) (internal/app/baseline.go), so a review of an agent session knows the text as the user's.
-note: a save while an agent's call waited to be allowed was reviewed as the agent's, and Reject took it out unasked (2026-12-24).
+message: Save a file for the user through s.penneWrites(s.deps.savePath), and several through runSteps, whose writer is s.penneChange (internal/app/baseline.go), so a review of an agent session knows the text as the user's.
+note: a save while an agent's call waited to be allowed was reviewed as the agent's, and Reject took it out unasked (2026-12-24); a change across files writes in three ways of its own (deps.placePrepared, SaveInPlace, putting back).
 rule:
-  pattern: $S.deps.savePath
+  any:
+    - pattern: $S.deps.savePath
+    - pattern: $S.deps.placePrepared
+    - kind: selector_expression
+      regex: ^workspace\.(SavePath|SaveInPlace|Pending|Prepare)$
+    - kind: qualified_type
+      regex: ^workspace\.Pending$
   not:
-    inside:
-      stopBy: end
-      kind: call_expression
-      has:
-        field: function
-        regex: \.penneWrites$
+    any:
+      - inside:
+          stopBy: end
+          kind: call_expression
+          has:
+            field: function
+            regex: \.penneWrites$
+      - inside:
+          stopBy: end
+          kind: method_declaration
+          has:
+            field: name
+            regex: ^penneChange$
 files:
   - internal/app/*.go
 ignores:
   - internal/app/agentreview.go
+  - internal/app/deps.go
+  - internal/app/diskedit.go
   - internal/app/*_test.go

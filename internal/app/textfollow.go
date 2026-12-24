@@ -66,6 +66,46 @@ func (s *State) followText(f *openFile, c editor.TextChange) {
 	}
 }
 
+// closedMarks are the files, by absolute path, that some window has a
+// bookmark or a place Go Back returns to in, but not open: nothing follows
+// their text, so what Penne writes there says what became of the lines
+// (followClosed).
+func (s *State) closedMarks() map[string]bool {
+	out := map[string]bool{}
+	for _, w := range s.windowsNow() {
+		note := func(path string) {
+			if key, ok := diffOf(path); ok {
+				if of, _ := splitDiffKey(key); diffFollows(path, of) {
+					path = of
+				}
+			}
+			if disk := w.s.diskPath(path); disk != "" && w.s.files[path] == nil {
+				out[disk] = true
+			}
+		}
+		for _, b := range w.s.bookmarks {
+			note(b.Path)
+		}
+		for _, places := range [][]place{w.s.navigationBack, w.s.navigationForward} {
+			for _, p := range places {
+				note(p.path)
+			}
+		}
+	}
+	return out
+}
+
+// followClosed is followText for the file at disk, of so many lines now, in
+// the windows that do not have it open.
+func (s *State) followClosed(disk string, hs editor.Hunks, lines int) {
+	for _, w := range s.windowsNow() {
+		if path := nameIn(w.s.rootAbs(), disk); w.s.files[path] == nil {
+			w.s.moveBookmarks(path, hs, lines)
+			w.s.movePlaces(path, hs, lines)
+		}
+	}
+}
+
 // followFind searches the changed lines again and moves the matches below.
 func (s *State) followFind(f *openFile, c editor.TextChange) {
 	if !s.showsFile(f) {
