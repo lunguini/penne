@@ -175,15 +175,16 @@ func TestNewTabMenuItemAndKeymaps(t *testing.T) {
 	}
 }
 
-// The tab bar's "+" is the same as ⌘T outside a terminal, whatever has
+// The header's "+" is the same as ⌘T outside a terminal, whatever has
 // focus in the window.
-func TestTabBarPlusOpensTheSamePicker(t *testing.T) {
+func TestHeaderPlusOpensTheSamePicker(t *testing.T) {
 	t.Parallel()
 	dir := withState(t)
 	a, b := realPath(copyFixture(t)), realPath(copyFixture(t))
 	keepWorkspace(t, dir, b)
 	d, sh := launchShell(t, a, stateAt(dir))
-	d.Send(flatte.WindowEvent{Window: "", Kind: flatte.WindowNewTab})
+	r := sh.windows[""].s.rects[idWorkTabNew]
+	d.Send(flatte.MouseEvent{X: r.X, Y: r.Y, Button: flatte.MouseLeft, Action: flatte.MousePress})
 	d.Settle()
 	w := newTabWindow(t, sh)
 	if text := windowText(t, d, w.id); !strings.Contains(text, "Open Workspace") || !strings.Contains(text, filepath.Base(b)) {

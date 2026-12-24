@@ -105,7 +105,7 @@ func TestShellOpenFolderOpensANewTab(t *testing.T) {
 	d, sh := launchShell(t, a)
 	openFolderIn(t, d, b)
 
-	if ws := shellWindows(sh); len(ws) != 1 || ws[0].TabGroup != "" || ws[0].TabWith != "" {
+	if ws := shellWindows(sh); len(ws) != 1 || ws[0].TabGroup != "" {
 		t.Fatalf("windows %+v, want the first alone, with no tabs of the system's", ws)
 	}
 	if ids := sh.order(); len(ids) != 2 || !slices.Equal(sh.natives[0].spaces, ids) {
@@ -276,7 +276,7 @@ func TestShellLoneFilesOpenInTheLightEditorsWindow(t *testing.T) {
 func TestShellNewTabShowsThePicker(t *testing.T) {
 	t.Parallel()
 	d, sh := launchShell(t, copyFixture(t))
-	d.Send(flatte.WindowEvent{Window: "", Kind: flatte.WindowNewTab})
+	d.Send(cmdKey('t'))
 	d.Settle()
 	if ws := shellWindows(sh); len(ws) != 1 || len(sh.natives[0].spaces) != 2 {
 		t.Fatalf("windows %+v", ws)
@@ -362,7 +362,7 @@ func TestShellWindowsOpenedLaterTakeTheAppearance(t *testing.T) {
 	t.Parallel()
 	d, sh := launchShell(t, copyFixture(t))
 	d.Send(flatte.AppearanceEvent{Appearance: flatte.AppearanceLight})
-	d.Send(flatte.WindowEvent{Window: "", Kind: flatte.WindowNewTab})
+	d.Send(cmdKey('t'))
 	d.Settle()
 	if s := sh.windows[sh.order()[1]].s; s.appearance != flatte.AppearanceLight {
 		t.Fatalf("a new tab is %v, the host light", s.appearance)
@@ -390,5 +390,28 @@ func TestTitleStripHasBareSpotsForDraggingTheWindow(t *testing.T) {
 	}
 	if bare == 0 {
 		t.Fatal("no bare spot along the top of the title strip")
+	}
+}
+
+// Every window has Penne's header for its title bar, not the system's, and is
+// no tab of the system's: one moved out and the light editor's too.
+func TestShellWindowsHaveTheHeaderForATitleBar(t *testing.T) {
+	t.Parallel()
+	d, sh, _ := openTabs(t, "penne", "vue")
+	d.Send(flatte.MenuEvent{ID: mMoveWorkTabOut})
+	lone := filepath.Join(t.TempDir(), "notes.txt")
+	if err := os.WriteFile(lone, []byte("hi\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	d.Send(flatte.OpenFilesEvent{Paths: []string{lone}})
+	d.Settle()
+	ws := shellWindows(sh)
+	if len(ws) != 3 {
+		t.Fatalf("%d windows", len(ws))
+	}
+	for _, w := range ws {
+		if !w.HideTitleBar || w.TabGroup != "" || w.TabWith != "" {
+			t.Errorf("window %q: %+v", w.ID, w)
+		}
 	}
 }

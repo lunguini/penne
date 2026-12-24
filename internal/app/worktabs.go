@@ -42,7 +42,9 @@ const (
 	workTabCols      = 13
 	shownWorkTabCols = 32
 	workTabNameCols  = 28
-	workTabGap       = 2 // points
+	workTabGap       = 5  // points between two tabs
+	workTabPad       = 18 // points at either end of a quiet tab: the close action's place
+	workTabRule      = 14 // points tall, the hairline between two quiet tabs
 	workTabRoom      = 24
 )
 
@@ -615,7 +617,7 @@ func (sh *Shell) workTabStrip(n *nativeWindow, g, fill bool, place []layout.Node
 		if i == slot {
 			tabs = append(tabs, line())
 		} else if i > 0 {
-			tabs = append(tabs, layout.Col{NodeBase: layout.NodeBase{W: layout.Points(workTabGap)}})
+			tabs = append(tabs, n.tabGap(i))
 		}
 		tabs = append(tabs, sh.workTab(n, sh.windows[id], g, fill, place))
 	}
@@ -634,6 +636,20 @@ func (sh *Shell) workTabStrip(n *nativeWindow, g, fill bool, place []layout.Node
 	}}}
 }
 
+// tabGap is the room before tab i, with a hairline when the tabs at both its
+// sides are quiet: neither shown nor under the pointer.
+func (n *nativeWindow) tabGap(i int) layout.Node {
+	gap := layout.Row{NodeBase: layout.NodeBase{W: layout.Points(workTabGap).Cells(1), H: layout.Points(workTabRule).Cells(1), NoPadding: true}}
+	for _, id := range n.spaces[i-1 : i+1] {
+		if id == n.shown || n.over && id == n.hover {
+			return gap
+		}
+	}
+	gap.Children = []layout.Node{layout.NewSpacer(),
+		layout.Col{NodeBase: layout.NodeBase{W: layout.Points(separatorPoints).Cells(0), H: layout.Grow(1), Box: layout.Box{Fill: layout.FillSeparator}}}, layout.NewSpacer()}
+	return gap
+}
+
 // titleRow is a title bar control's height; a line in a terminal.
 func titleRow(g bool) layout.Size {
 	if g {
@@ -642,8 +658,9 @@ func titleRow(g bool) layout.Size {
 	return layout.Fixed(1)
 }
 
-// workTab is w's tab in n. Its end is the close action's, kept free while it
-// is not shown (the pointer is elsewhere), or the unsaved dot's.
+// workTab is w's tab in n. A quiet one is its name with the same room at
+// either end; the close action under the pointer and the unsaved dot take the
+// room after it, so that no tab is ever another width.
 func (sh *Shell) workTab(n *nativeWindow, w *shellWindow, g, fill bool, place []layout.Node) layout.Node {
 	name, shown := sh.workTabName(n, w), w.id == n.shown
 	said, waits, unsaved := name, !shown && w.s.waitsForUser(), len(w.s.dirtyFiles()) > 0
@@ -656,7 +673,10 @@ func (sh *Shell) workTab(n *nativeWindow, w *shellWindow, g, fill bool, place []
 	base := layout.NodeBase{ID: workTabPrefix + w.id, H: titleRow(g), Box: layout.Box{Round: true, Tight: true, Interactive: !shown},
 		Access: layout.Access{Role: layout.AccessTab, Label: said, Selected: shown}}
 	hidden := layout.Access{Role: layout.AccessHidden} // said is the tab's name
-	end := layout.Node(layout.Col{NodeBase: layout.NodeBase{W: layout.Points(16).Cells(2)}})
+	pad := func(points, cells int) layout.Node {
+		return layout.Col{NodeBase: layout.NodeBase{W: layout.Points(points).Cells(cells), NoPadding: true}}
+	}
+	end := pad(16, 2)
 	switch over := n.over && n.hover == w.id; {
 	case unsaved && !over:
 		end = kit.Action{ID: workTabClose + w.id, Icon: layout.IconDot, Glyph: "●", Tooltip: "Unsaved — close", Label: "Close " + name, Color: layout.ColorWarning}.Layout()
@@ -676,7 +696,7 @@ func (sh *Shell) workTab(n *nativeWindow, w *shellWindow, g, fill bool, place []
 		}
 		return layout.Row{NodeBase: base, Align: layout.AlignCenter, Children: append(kids, end)}
 	}
-	base.PadLeft, base.PadRight, base.Gap = 1, 1, 1
+	base.NoPadding = true
 	base.Tooltip = name
 	if !w.s.noFolder {
 		base.Tooltip = w.s.tildePath(w.s.rootAbs())
@@ -689,11 +709,12 @@ func (sh *Shell) workTab(n *nativeWindow, w *shellWindow, g, fill bool, place []
 	if fill {
 		base.W, text.W, label.W = layout.Grow(workTabCols), layout.Grow(1), layout.Grow(1)
 	}
-	if waits {
-		text.Children = append(text.Children, stateDot(agent.NeedsInput))
+	if waits { // the Agents button's own mark: the unsaved dot is a dot
+		text.Children = append(text.Children, kit.Icon(layout.IconSparkle, layout.ColorWarning))
+		base.Tooltip += "\nAn agent waits for you"
 	}
 	text.Children = append(text.Children, label)
-	return layout.Row{NodeBase: base, Align: layout.AlignCenter, Children: []layout.Node{text, end}}
+	return layout.Row{NodeBase: base, Align: layout.AlignCenter, Children: []layout.Node{pad(workTabPad, 2), text, end, pad(workTabPad-16, 0)}}
 }
 
 // cutName is name, at most n characters.

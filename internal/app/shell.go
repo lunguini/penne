@@ -172,13 +172,14 @@ func (sh *Shell) keyWindow() *shellWindow {
 	return sh.windows[sh.natives[len(sh.natives)-1].shown]
 }
 
-// declare is every native window as the host is to show it. None has a tab
-// group: the tabs are the header's (worktabs.go), not the system's.
+// declare is every native window as the host is to show it: with Penne's
+// header for a title bar, and no tab group, as the tabs are the header's
+// (worktabs.go), not the system's.
 func (sh *Shell) declare() []flatte.Window {
 	out := make([]flatte.Window, 0, len(sh.natives))
 	for _, n := range sh.natives {
 		w := sh.windows[n.shown]
-		decl := flatte.Window{ID: n.id, Width: n.openW, Height: n.openH, MinWidth: 80, MinHeight: 20,
+		decl := flatte.Window{ID: n.id, Width: n.openW, Height: n.openH, MinWidth: 80, MinHeight: 20, HideTitleBar: true,
 			Edited: slices.ContainsFunc(n.spaces, func(id string) bool { return len(sh.windows[id].s.dirtyFiles()) > 0 })}
 		if f := w.s.currentFile(); f.path != "" && !isPage(f.path) {
 			if _, diff := diffOf(f.path); !diff {
@@ -327,8 +328,7 @@ func (sh *Shell) blank() *State {
 	return NewWithoutFolder(dir)
 }
 
-// window answers a native window's focus and close button, a new tab asked
-// for in it, and the Dock.
+// window answers a native window's focus and close button, and the Dock.
 func (sh *Shell) window(e flatte.WindowEvent) {
 	switch e.Kind {
 	case flatte.WindowFocused:
@@ -340,12 +340,6 @@ func (sh *Shell) window(e flatte.WindowEvent) {
 			sh.key = w.id
 			sh.requestClose(w)
 		}
-	case flatte.WindowNewTab:
-		var from *State
-		if w := sh.shownIn(e.Window); w != nil {
-			from = w.s
-		}
-		sh.newTab(from)
 	case flatte.WindowReopen:
 		sh.reopen()
 	}
