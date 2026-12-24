@@ -77,7 +77,7 @@ func (s *State) openSend(fx flatte.Effects[State]) {
 	}
 	var items []messageItem
 	for _, c := range s.commentsOf(session, s.reviewPageOf(session)) {
-		if !c.Sent {
+		if !c.Sent && c.Body != "" {
 			items = append(items, messageItem{c: c})
 		}
 	}

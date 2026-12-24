@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/lunguini/flatte"
+	"github.com/lunguini/flatte/flatest"
 
 	"github.com/lunguini/penne/internal/agent"
 	"github.com/lunguini/penne/internal/restore"
@@ -83,9 +84,10 @@ func TestCommentsKeepTheirSession(t *testing.T) {
 		id := fmt.Sprintf("s%02d", i)
 		s.agents.sessions[id] = &agent.Session{ID: id, State: agent.Done, Goal: "g", Root: s.rootAbs(), Last: now.Add(time.Duration(i) * time.Minute), Files: []string{"x"}}
 	}
-	s.addComment(restore.Comment{ID: "1", Session: "s00", Body: "not sent yet"})
 	s.agents.sessions["empty"] = &agent.Session{ID: "empty", State: agent.Open, Listed: true}
-	s.addComment(restore.Comment{ID: "2", Session: "empty", Body: "nor this"})
+	s.agents.comments = []restore.Comment{{ID: "1", Session: "s00", Body: "not sent yet"}, {ID: "2", Session: "empty", Body: "nor this"}}
+	s.commentsChanged("s00")
+	s.commentsChanged("empty")
 	s.agents.sessions.Observe(nil, s.rootAbs(), now)
 	if sess := s.agents.sessions["empty"]; sess == nil || sess.State != agent.Done {
 		t.Fatalf("the session went with its end: %+v", sess)
@@ -96,5 +98,107 @@ func TestCommentsKeepTheirSession(t *testing.T) {
 	s = launch(t, root, stateAt(dir)).State()
 	if len(s.agents.comments) != 2 || s.agents.sessions["s00"] == nil || s.agents.sessions["empty"] == nil || len(s.agents.sessions) != 22 {
 		t.Fatalf("%d sessions, comments %+v", len(s.agents.sessions), s.agents.comments)
+	}
+}
+
+// draftAt types text on the change that shows line, and closes the box with
+// end.
+func draftAt(t *testing.T, d *flatest.Driver[State], line, text string, end flatte.KeyEvent) {
+	t.Helper()
+	clickText(t, d, line, 0, 0, flatte.MouseLeft, 1)
+	d.Send(flatte.MenuEvent{ID: mComment})
+	if !d.State().commentBox.open {
+		t.Fatalf("no box on %s", line)
+	}
+	typeText(d, text)
+	d.Send(end)
+	d.Settle()
+}
+
+// boxOn is what the comment box opens with on the change that shows line.
+func boxOn(t *testing.T, d *flatest.Driver[State], line string) string {
+	t.Helper()
+	clickText(t, d, line, 0, 0, flatte.MouseLeft, 1)
+	d.Send(flatte.MenuEvent{ID: mComment})
+	return d.State().commentBox.text.Value()
+}
+
+// What was typed and not kept is a draft where it was typed, however many
+// there are and wherever its lines go, until it is kept, emptied or deleted.
+func TestCommentDrafts(t *testing.T) {
+	t.Parallel()
+	d, root, dv := reviewing(t)
+	s := d.State()
+	escape := key(flatte.KeyEscape)
+	draftAt(t, d, "EIGHT", "a long thought", escape)
+	draftAt(t, d, "TWO", "another", escape)
+	if frame := frameText(d.Frame()); !strings.Contains(frame, "Draft · a long thought") || !strings.Contains(frame, "Draft · another") {
+		t.Fatalf("not shown:\n%s", frame)
+	}
+	if all, unsent := s.commentCount("a"); all != 2 || unsent != 0 {
+		t.Fatalf("%d, %d to send", all, unsent)
+	}
+	text := readFile(t, root, "a.txt")
+	rewrite(t, d, root, "a.txt", strings.Replace(text, "seven\n", "seven\nmore\n", 1))
+	if got := boxOn(t, d, "EIGHT"); got != "a long thought" {
+		t.Fatalf("the box has %q", got)
+	}
+	d.Send(flatte.MenuEvent{ID: mComment}) // kept: it is the comment now
+	if got := s.agents.comments; len(got) != 2 || got[0].Body != "a long thought" || got[0].Draft != "" {
+		t.Fatalf("kept %+v", got)
+	}
+
+	// An edit not saved leaves the comment as it was, for sending too.
+	s.editComment(s.agents.comments[0].ID)
+	typeText(d, " more")
+	d.Send(escape)
+	if c := s.agents.comments[0]; c.Body != "a long thought" || c.Draft != "a long thought more" || commentState(&c) != "edit not saved" {
+		t.Fatalf("edited %+v", c)
+	}
+	s.editComment(s.agents.comments[0].ID)
+	if got := s.commentBox.text.Value(); got != "a long thought more" {
+		t.Fatalf("the edit is lost: %q", got)
+	}
+	s.commentBox.text.SetValue("a long thought")
+	d.Send(escape)
+	if c := s.agents.comments[0]; c.Draft != "" {
+		t.Fatalf("no edit, yet %+v", c)
+	}
+
+	// Emptied, a draft is gone.
+	if got := boxOn(t, d, "TWO"); got != "another" {
+		t.Fatalf("the box has %q", got)
+	}
+	s.commentBox.text.SetValue(" ")
+	d.Send(escape)
+	if len(s.agents.comments) != 1 || len(dv.remarks) != 1 {
+		t.Fatalf("left %+v", s.agents.comments)
+	}
+}
+
+// Penne quits, or dies after its last save, while a comment is typed.
+func TestCommentTypedAtQuit(t *testing.T) {
+	t.Parallel()
+	dir := withState(t)
+	d, root := reviewPage(t, reviewFiles, reviewEdits, stateAt(dir))
+	d.Send(flatte.MenuEvent{ID: mComment})
+	typeText(d, "a long thought")
+	d.Advance(autosaveEvery)
+	d.Settle()
+	kept := func() []restore.Comment { return launch(t, root, stateAt(dir)).State().agents.comments }
+	if got := kept(); len(got) != 1 || got[0].Draft != "a long thought" {
+		t.Fatalf("after a crash %+v", got)
+	}
+	if s := d.State(); !s.commentBox.open || len(s.agents.comments) != 0 {
+		t.Fatal("saving changed what is shown")
+	}
+	typeText(d, "!")
+	d.Send(flatte.QuitRequest{})
+	d.Settle()
+	if !d.Quit() {
+		t.Fatal("did not quit")
+	}
+	if got := kept(); len(got) != 1 || got[0].Draft != "a long thought!" {
+		t.Fatalf("after quitting %+v", got)
 	}
 }

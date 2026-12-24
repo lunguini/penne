@@ -199,3 +199,21 @@ func TestCommentsOfRemovedAndMovedWorkspaces(t *testing.T) {
 		t.Fatalf("%v, %q", ok, bodies(got))
 	}
 }
+
+// A draft written in one window and an edit of it in another are both kept,
+// what they share once.
+func TestDraftsInTwoWindows(t *testing.T) {
+	t.Parallel()
+	ours := Comment{ID: "1", Body: "why ten", Draft: "why ten here"}
+	for _, c := range []struct{ theirs, want Comment }{
+		{Comment{Body: "why ten", Sent: true}, Comment{}},
+		{Comment{Draft: "why"}, Comment{}},
+		{Comment{Body: "why ten", Sent: true, Draft: "or two"}, Comment{Draft: "or two"}},
+		{Comment{Body: "or two", Draft: "why"}, Comment{Body: "or two"}},
+	} {
+		got, ok := c.theirs.besides(ours)
+		if got.ID = ""; ok != (c.want.Body+c.want.Draft != "") || ok && !sameState(got, c.want) {
+			t.Errorf("%+v: %+v, %v", c.theirs, got, ok)
+		}
+	}
+}

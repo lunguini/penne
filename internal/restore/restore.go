@@ -100,8 +100,9 @@ type Workspace struct {
 type Comment struct {
 	ID      string `json:"id"`
 	Session string `json:"session"`
-	Path    string `json:"path,omitempty"` // as the review's diff has it (Reviewed)
-	Body    string `json:"body"`
+	Path    string `json:"path,omitempty"`  // as the review's diff has it (Reviewed)
+	Body    string `json:"body"`            // "": it was only begun (Draft)
+	Draft   string `json:"draft,omitempty"` // what was typed and not kept, in place of Body
 	// Old: the lines are the file's before the session, else as it is now.
 	Old  bool         `json:"old,omitempty"`
 	Code []string     `json:"code,omitempty"` // the lines, the first of many

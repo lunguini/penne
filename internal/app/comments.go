@@ -83,20 +83,62 @@ func newCommentID() string {
 	return hex.EncodeToString(b[:])
 }
 
-// addComment adds c. A session seen elsewhere first is this workspace's from
-// then on, which keeps it with the comment.
-func (s *State) addComment(c restore.Comment) {
-	s.agents.comments = append(s.agents.comments, c)
-	if sess := s.agents.sessions[c.Session]; sess != nil {
-		sess.Root = s.rootAbs()
+// draftIn is comments with text typed for c, one of them or (Draft alone,
+// until it is kept) a new one: typing nothing, or what it says already, is no
+// draft. It leaves comments as they are.
+func draftIn(comments []restore.Comment, c restore.Comment, text string) []restore.Comment {
+	if strings.TrimSpace(text) == "" {
+		text = ""
 	}
-	s.commentsChanged(c.Session)
+	i := slices.IndexFunc(comments, func(k restore.Comment) bool { return k.ID == c.ID })
+	switch {
+	case i < 0 && text == "":
+		return comments
+	case i < 0: // new, or deleted in the meantime
+		c.Body, c.Draft, c.Sent, c.SentGone = "", text, false, false
+		return append(slices.Clip(comments), c)
+	case text == "" && comments[i].Body == "":
+		return slices.Delete(slices.Clone(comments), i, i+1)
+	case text == comments[i].Body:
+		text = ""
+	}
+	out := slices.Clone(comments)
+	out[i].Draft = text
+	return out
 }
 
-// keptComments are the comments on sessions, to keep with the workspace.
+// commentText is what there is of a comment to show.
+func commentText(c *restore.Comment) string { return cmp.Or(c.Body, c.Draft) }
+
+// draftOn is the draft for lines about of a file ("": the whole review) in
+// session's review, where the text has them now ("": none).
+func (s *State) draftOn(session, path string, about chosenLines) string {
+	line, n := about.span()
+	found := ""
+	for i := range s.agents.comments {
+		c := &s.agents.comments[i]
+		if c.Body != "" || c.Session != session || c.Path != path || c.Old != about.old || c.Now.State == anchor.Gone {
+			continue
+		}
+		if path == "" || c.Now.Line == line && c.Now.N == n {
+			return c.ID
+		}
+		if c.Now.Line >= line && c.Now.Line+c.Now.N <= line+n { // the change around them grew
+			found = c.ID
+		}
+	}
+	return found
+}
+
+// keptComments are the comments on sessions, to keep with the workspace,
+// the one being written among them as far as it is typed.
 func (s *State) keptComments(sessions []agent.Session) []restore.Comment {
 	var out []restore.Comment
-	for _, c := range s.agents.comments {
+	comments := s.agents.comments
+	if b := &s.commentBox; b.open {
+		comments = draftIn(comments, b.c, b.text.Value())
+	}
+	for _, c := range comments {
 		if slices.ContainsFunc(sessions, func(k agent.Session) bool { return k.ID == c.Session }) {
 			out = append(out, c)
 		}
@@ -122,6 +164,10 @@ func (s *State) restoreComments(kept []restore.Comment) {
 // commentState says what there is to know of a comment besides its words.
 func commentState(c *restore.Comment) string {
 	switch {
+	case c.Body == "":
+		return "draft"
+	case c.Draft != "":
+		return "edit not saved"
 	case c.Path == "" || c.Now.State == anchor.Here:
 		if c.Sent {
 			return "sent"
@@ -187,7 +233,7 @@ func (s *State) placeComments(dv *diffView) {
 			continue
 		}
 		c.Now, c.At = dv.side(c.Old).Find(c.At)
-		dv.remarks = append(dv.remarks, remark{id: c.ID, old: c.Old, at: c.Now, state: commentState(c), text: c.Body})
+		dv.remarks = append(dv.remarks, remark{id: c.ID, old: c.Old, at: c.Now, state: commentState(c), text: commentText(c)})
 	}
 	if had || len(dv.remarks) > 0 {
 		slices.SortStableFunc(dv.remarks, func(a, b remark) int { return cmp.Compare(a.at.Line, b.at.Line) })
@@ -196,12 +242,21 @@ func (s *State) placeComments(dv *diffView) {
 	}
 }
 
-// commentsChanged has everything that shows session's comments follow them.
-func (s *State) commentsChanged(session string) {
+// holdNoted keeps session on the list while there are comments on it, or one
+// is being written: one seen elsewhere first is this workspace's from then
+// on, which keeps it.
+func (s *State) holdNoted(session string) {
 	if sess := s.agents.sessions[session]; sess != nil {
 		all, _ := s.commentCount(session)
-		sess.Noted = all > 0
+		if sess.Noted = all > 0 || s.commentBox.open && s.commentBox.c.Session == session; sess.Noted {
+			sess.Root = s.rootAbs()
+		}
 	}
+}
+
+// commentsChanged has everything that shows session's comments follow them.
+func (s *State) commentsChanged(session string) {
+	s.holdNoted(session)
 	for _, dv := range s.diffs {
 		if dv.review == session && dv.computed {
 			s.keepDiffPlace(dv, s.diffViewSpecs(dv)[0].sideBySide, func() { s.placeComments(dv) })
@@ -316,12 +371,12 @@ func (s *State) listComments(session string) {
 }
 
 // commentCount is how many comments session has, and how many of them are
-// not sent.
+// to send: neither sent nor a draft.
 func (s *State) commentCount(session string) (all, unsent int) {
 	for _, c := range s.agents.comments {
 		if session != "" && c.Session == session {
 			all++
-			if !c.Sent {
+			if !c.Sent && c.Body != "" {
 				unsent++
 			}
 		}
@@ -337,8 +392,8 @@ func (s *State) commentRow(id string, cl *changeList, c *restore.Comment, select
 	} else if rel, ok := within(cl.set.Top, c.Path); ok && filepath.IsAbs(c.Path) {
 		name = rel
 	}
-	first, _, _ := strings.Cut(c.Body, "\n")
-	row := kit.ListRow{ID: id, Title: commentPlace(c, name), Detail: first, Selected: selected, Active: focused, Tooltip: c.Body}
+	first, _, _ := strings.Cut(commentText(c), "\n")
+	row := kit.ListRow{ID: id, Title: commentPlace(c, name), Detail: first, Selected: selected, Active: focused, Tooltip: commentText(c)}
 	if state := commentState(c); state != "" {
 		row.Trailing = []layout.Node{layout.Label{Text: state, Style: subtle}}
 	}
@@ -610,7 +665,10 @@ func (s *State) removeComment(id string) {
 	}
 	session := c.Session
 	s.notice = "Comment deleted"
-	if c.Sent {
+	switch {
+	case c.Body == "":
+		s.notice = "Draft deleted"
+	case c.Sent:
 		s.notice = "Comment resolved"
 	}
 	s.agents.comments = slices.DeleteFunc(s.agents.comments, func(c restore.Comment) bool { return c.ID == id })

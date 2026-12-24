@@ -111,10 +111,10 @@ func mergeComments(base, stored, next []Comment) []Comment {
 		switch {
 		case rewritten(&c, was):
 			out = append(out, c)
-			if disk != nil && rewritten(disk, was) && !strings.Contains(c.Body, disk.Body) {
-				other := *disk
-				other.ID = NewID()
-				out = append(out, other)
+			if disk != nil && rewritten(disk, was) {
+				if other, ok := disk.besides(c); ok {
+					out = append(out, other)
+				}
 			}
 		case disk == nil: // deleted by another window
 		case rewritten(disk, was):
@@ -129,6 +129,22 @@ func mergeComments(base, stored, next []Comment) []Comment {
 		}
 	}
 	return out
+}
+
+// besides is c, as another window left it, without what ours says too, as a
+// comment of its own. False: that is all of it.
+func (c Comment) besides(ours Comment) (Comment, bool) {
+	said := func(text string) bool {
+		return strings.Contains(ours.Body, text) || strings.Contains(ours.Draft, text)
+	}
+	if said(c.Body) {
+		c.Body, c.Sent, c.SentGone = "", false, false
+	}
+	if said(c.Draft) {
+		c.Draft = ""
+	}
+	c.ID = NewID()
+	return c, c.Body+c.Draft != ""
 }
 
 func readWritten(dir string) (writtenStore, error) {

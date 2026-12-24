@@ -176,8 +176,8 @@ func TestReviewCommentOnLines(t *testing.T) {
 	d.Send(flatte.MenuEvent{ID: mComment})
 	typeText(d, "it was fine")
 	d.Send(key(flatte.KeyEscape))
-	if len(s.agents.comments) != 1 {
-		t.Fatal("Esc kept a comment")
+	if got := s.agents.comments; len(got) != 2 || got[1].Body != "" || got[1].Draft != "it was fine" {
+		t.Fatalf("Esc left %+v", got)
 	}
 	d.Send(click(x-4, y))
 	d.Send(flatte.MenuEvent{ID: mComment})
