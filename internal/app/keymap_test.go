@@ -104,8 +104,10 @@ func TestShortcutTreeIsInitializedOutsideView(t *testing.T) {
 
 func TestMenuCatalogDrivesTheMenuBarAndShortcutTree(t *testing.T) {
 	t.Parallel()
-	s := testState(t, t.TempDir())
-	menus := Menus(s)
+	if n := len(Menus(testState(t, t.TempDir()))); n != len(menuCatalog)-1 { // no Window without windows
+		t.Fatalf("a terminal's menu bar has %d menus", n)
+	}
+	menus := Menus(NewShell(testState(t, t.TempDir())).keyWindow().s)
 	if len(menus) != len(menuCatalog) {
 		t.Fatalf("menu bar has %d menus, catalog has %d", len(menus), len(menuCatalog))
 	}

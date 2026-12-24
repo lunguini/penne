@@ -6,8 +6,8 @@ import (
 	"github.com/lunguini/flatte/theme"
 )
 
-// The new window tab: ⌘T outside a terminal, File ▸ New Tab and the tab
-// bar's "+" open a tab with no workspace (State.newTab), whose editor area
+// The new window tab: ⌘T outside a terminal, File ▸ New Tab and the
+// header's "+" open a tab with no workspace (State.newTab), whose editor area
 // is a picker: Open Folder…, Open Workspace…, and the recent workspaces
 // (the welcome's rows). Picking a workspace turns the tab into it, or goes
 // to the tab it is open in and closes this one (Shell.openWorkspace); a
@@ -69,5 +69,5 @@ func (s *State) newTabKey(k flatte.KeyEvent, fx flatte.Effects[State]) bool {
 // picker in the editor area and the status bar; no side bars or tools, as
 // there is no workspace for them.
 func (s *State) newTabView(ctx flatte.RenderContext, g bool, pal *theme.Palette) []layout.Node {
-	return s.panesOnlyView(s.header(g), ctx, g, pal)
+	return s.panesOnlyView(s.header(g, ctx.FullScreen), ctx, g, pal)
 }

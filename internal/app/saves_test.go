@@ -60,7 +60,7 @@ func TestAWindowClosesOnceTheSaveItRunsHasLanded(t *testing.T) {
 	held.hold()
 	d.Send(cmdKey('s'))
 	d.Send(cmdKey('w'))
-	d.Send(flatte.WindowEvent{Window: second.id, Kind: flatte.WindowCloseRequest})
+	closeWindow(d, second)
 	if sh.windows[second.id] == nil {
 		t.Fatal("closed with its save out")
 	}

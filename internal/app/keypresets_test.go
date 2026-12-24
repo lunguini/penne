@@ -206,7 +206,7 @@ func TestKeyboardShortcutsOpensTheKeymap(t *testing.T) {
 func TestEveryBindingHasATerminalFallback(t *testing.T) {
 	t.Parallel()
 	s := testState(t, t.TempDir())
-	exempt := map[string]bool{mPaste: true, mClearTerm: true, mNewTab: true} // a new window tab is a window host's: the TUI has no windows, ⌥T is its new terminal
+	exempt := map[string]bool{mPaste: true, mClearTerm: true, mNewTab: true, mNextWorkTab: true, mPrevWorkTab: true, mCloseWorkTab: true} // a new window tab is a window host's: the TUI has no windows, ⌥T is its new terminal
 	for _, p := range presets {
 		s.settings.cfg.Keymap.Preset = p.id
 		s.resolveKeys()

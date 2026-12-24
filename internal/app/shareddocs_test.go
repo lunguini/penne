@@ -21,7 +21,7 @@ func sharedWindows(t *testing.T, options ...testOption) (d *flatest.Driver[Shell
 	root := restoreRoot(t, map[string]string{"sub/x.txt": "one\ntwo\n", "y.txt": "y\n"})
 	d, sh = launchShell(t, root, append([]testOption{stateOff()}, options...)...)
 	openFolderIn(t, d, filepath.Join(root, "sub"))
-	first, second = sh.windows[""], sh.windows[sh.order[1]]
+	first, second = sh.windows[""], sh.windows[sh.order()[1]]
 	openIn(t, d, first, "sub/x.txt")
 	openIn(t, d, second, "x.txt")
 	return d, sh, first, second, filepath.Join(root, "sub", "x.txt")
@@ -29,7 +29,11 @@ func sharedWindows(t *testing.T, options ...testOption) (d *flatest.Driver[Shell
 
 // focusWindow makes w the key window.
 func focusWindow(d *flatest.Driver[Shell], w *shellWindow) {
-	d.Send(flatte.WindowEvent{Window: w.id, Kind: flatte.WindowFocused})
+	n := d.State().nativeOf(w)
+	d.Send(flatte.WindowEvent{Window: n.id, Kind: flatte.WindowFocused})
+	if n.shown != w.id {
+		pressTab(d, w, workTabPrefix, flatte.MouseLeft)
+	}
 	d.Settle()
 }
 
@@ -56,10 +60,10 @@ func TestSharedDocIsOneDocumentInTwoWindows(t *testing.T) {
 	if got := b.doc.Line(0); got != "ABone" {
 		t.Fatalf("the second window has %q", got)
 	}
-	if frame, ok := d.WindowFrame(second.id); !ok || !strings.Contains(frameText(frame), "ABone") {
+	if frame, ok := shownFrame(d, second); !ok || !strings.Contains(frameText(frame), "ABone") {
 		t.Fatalf("the second window does not draw the edit:\n%s", frameText(frame))
 	}
-	if ws := shellWindows(sh); !ws[0].Edited || !ws[1].Edited {
+	if ws := shellWindows(sh); len(ws) != 1 || !ws[0].Edited {
 		t.Fatalf("edited dots %v %v: both windows have the unsaved file", ws[0].Edited, ws[1].Edited)
 	}
 	// Each window keeps its own caret.
@@ -140,7 +144,7 @@ func TestSharedDocClosingAWindowKeepsItInTheOther(t *testing.T) {
 	d, sh, first, second, _ := sharedWindows(t)
 	focusWindow(d, second)
 	typeIn(d, "A")
-	d.Send(flatte.WindowEvent{Window: second.id, Kind: flatte.WindowCloseRequest})
+	closeWindow(d, second)
 	d.Settle()
 	if dlg, ok := d.Dialog(); ok {
 		t.Fatalf("closing a window asked about a file another window has open: %+v", dlg)
@@ -184,10 +188,10 @@ func TestSharedDocHasOneLanguageServer(t *testing.T) {
 	})
 	d, sh := launchShell(t, root, stateOff(), withLanguageServer(fake))
 	openFolderIn(t, d, filepath.Join(root, "sub"))
-	first, second := sh.windows[""], sh.windows[sh.order[1]]
+	first, second := sh.windows[""], sh.windows[sh.order()[1]]
 	openIn(t, d, first, "sub/main.go")
 	openIn(t, d, second, "main.go")
-	d.Send(flatte.ModifiersEvent{Window: second.id}) // an event there: its tabs' documents go to the server
+	d.Send(flatte.ModifiersEvent{}) // an event there: its tabs' documents go to the server
 	a, b := first.s.currentFile(), second.s.currentFile()
 	waitForShell(t, d, "diagnostics in both windows", func(*Shell) bool {
 		return len(a.diagnostics.items) == 1 && len(b.diagnostics.items) == 1
@@ -204,7 +208,7 @@ func TestSharedDocHasOneLanguageServer(t *testing.T) {
 
 	// The window that opened it closes: the server stays for the other,
 	// which edits on.
-	d.Send(flatte.WindowEvent{Window: first.id, Kind: flatte.WindowCloseRequest})
+	closeWindow(d, first)
 	d.Settle()
 	if sh.windows[first.id] != nil {
 		t.Fatal("the first window did not close")
@@ -230,7 +234,7 @@ func TestSharedSettingsReachEveryWindowAtOnce(t *testing.T) {
 	writeSettings(t, path, `{"editor": {"tabWidth": 8}}`)
 	d, sh := launchShell(t, copyFixture(t), stateOff(), settingsAt(path))
 	openFolderIn(t, d, copyFixture(t))
-	first, second := sh.windows[""], sh.windows[sh.order[1]]
+	first, second := sh.windows[""], sh.windows[sh.order()[1]]
 	if first.s.settings.cfg.Editor.TabWidth != 8 || second.s.settings.cfg.Editor.TabWidth != 8 || !second.s.settings.exts.loaded {
 		t.Fatalf("tab width %d and %d", first.s.settings.cfg.Editor.TabWidth, second.s.settings.cfg.Editor.TabWidth)
 	}

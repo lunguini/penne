@@ -396,7 +396,7 @@ func (s *State) confirmReject(dv *diffView, fx flatte.Effects[State]) {
 	if dv.committed {
 		msg += rejectedCommitted
 	}
-	flatte.Alert(fx, "review.reject", flatte.AlertDialog{
+	s.alert(fx, "review.reject", flatte.AlertDialog{
 		Title:   "Reject " + strconv.Itoa(n) + " " + pluralWord(n, "change", "changes") + " to " + baseName(dv.path) + "?",
 		Message: msg,
 		Buttons: []string{"Reject", "Cancel"},
@@ -430,7 +430,7 @@ func (s *State) confirmRejectAll(dv *diffView, fx flatte.Effects[State]) {
 	if dv.committed {
 		msg += rejectedCommitted
 	}
-	flatte.Alert(fx, "review.rejectAll", flatte.AlertDialog{
+	s.alert(fx, "review.rejectAll", flatte.AlertDialog{
 		Title:   "Reject every change to " + baseName(dv.path) + "?",
 		Message: msg,
 		Buttons: []string{"Reject All", "Cancel"},
@@ -651,7 +651,7 @@ func (s *State) confirmCleanup(cl *changeList, fx flatte.Effects[State]) {
 			if unsent > 0 {
 				message += "\n\n" + unsentGo(unsent)
 			}
-			flatte.Alert(fx, "changes.cleanup", flatte.AlertDialog{
+			s.alert(fx, "changes.cleanup", flatte.AlertDialog{
 				Title:   "Remove the worktree " + s.tildePath(top) + "?",
 				Message: message,
 				Buttons: []string{"Remove Worktree", "Cancel"},

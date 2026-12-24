@@ -113,7 +113,7 @@ func (s *State) ideView(ctx flatte.RenderContext, g bool, pal *theme.Palette) []
 		}
 	}
 	return []layout.Node{
-		s.header(g),
+		s.header(g, ctx.FullScreen),
 		layout.Row{NodeBase: layout.NodeBase{H: layout.Grow(1)}, Children: cols},
 		s.status(g, ctx.Width),
 	}
@@ -137,6 +137,9 @@ func (s *State) frameWith(kids []layout.Node, ctx flatte.RenderContext, g bool, 
 	if ghost := s.dragGhost(g, pal); ghost != nil {
 		kids = append(kids, ghost)
 	}
+	if ghost := s.workTabGhost(g, pal); ghost != nil {
+		kids = append(kids, ghost)
+	}
 	if ghost := s.railGhost(g, pal); ghost != nil {
 		kids = append(kids, ghost)
 	}
@@ -150,7 +153,7 @@ func (s *State) frameWith(kids []layout.Node, ctx flatte.RenderContext, g bool, 
 		pointer = flatte.PointerShapeGrabbing
 	case s.tabDrag.hold.held:
 		pointer = flatte.PointerShapeHand
-	case s.railDrag.hold.moved:
+	case s.railDrag.hold.moved, s.draggedTab() != nil:
 		pointer = flatte.PointerShapeGrabbing
 	}
 	return flatte.Frame{Root: root, Title: s.title(), Translucency: glassAmount(s.settings.cfg.Appearance), Theme: s.settings.frameTheme(g),
@@ -191,9 +194,20 @@ func (s *State) title() string {
 	return name + " — Penne"
 }
 
+// headerLead is the room before a window's header: clear of the window
+// buttons, or in a full screen, which shows none, in line with the panes.
+func headerLead(full bool) layout.Node {
+	sp := layout.NewSpacer()
+	sp.W = layout.Points(trafficLightsW)
+	if full {
+		sp.W = layout.Points(paneGapPoints)
+	}
+	return sp
+}
+
 // header is the title bar in a window (taller, clear of the window
-// buttons) and a one-line bar in a terminal.
-func (s *State) header(g bool) layout.Node {
+// buttons, which a full screen has none of) and a one-line bar in a terminal.
+func (s *State) header(g, full bool) layout.Node {
 	var info string
 	switch {
 	case s.noFolder: // nothing to report
@@ -208,9 +222,7 @@ func (s *State) header(g bool) layout.Node {
 	var lead []layout.Node
 	if g {
 		base = layout.NodeBase{H: layout.Points(TitleBarPoints), PadRight: 1} // the strip the window reserved
-		sp := layout.NewSpacer()
-		sp.W = layout.Points(trafficLightsW)
-		lead = append(lead, sp)
+		lead = append(lead, headerLead(full))
 	}
 	// The branch is beside the project it is of.
 	var left []layout.Node
@@ -223,29 +235,49 @@ func (s *State) header(g bool) layout.Node {
 	if s.branches.info.Top != "" {
 		left = append(left, s.branchButton(g))
 	}
-	left = append(left, layout.Label{NodeBase: layout.NodeBase{W: layout.Grow(1), PadLeft: 1}, Text: info, Style: subtle, Truncate: true})
+	news := layout.Label{NodeBase: layout.NodeBase{W: layout.Grow(1), PadLeft: 1}, Text: info, Style: subtle, Truncate: true}
 	row := func(kids ...layout.Node) layout.Node {
 		return layout.Row{NodeBase: base, Align: layout.AlignCenter, Children: append(slices.Clip(lead), kids...)}
 	}
-	names := layout.Row{NodeBase: layout.NodeBase{W: layout.Grow(1), Gap: 1}, Align: layout.AlignCenter, Children: left}
-	whole := row(names, s.goToFileButton(g),
-		layout.Row{NodeBase: layout.NodeBase{W: layout.Grow(1)}, Align: layout.AlignCenter, Children: []layout.Node{
-			layout.NewSpacer(), s.titleToolbar(g),
-		}},
-	)
+	if len(s.workTabs()) > 1 {
+		return s.tabbedHeader(s.shell.nativeOf(s.shell.windowOf(s)), g, left, news, row)
+	}
+	names := func(kids []layout.Node) layout.Node {
+		return layout.Row{NodeBase: layout.NodeBase{W: layout.Grow(1), Gap: 1}, Align: layout.AlignCenter, Children: append(slices.Clip(kids), news)}
+	}
+	whole := func(kids []layout.Node) layout.Node {
+		return row(names(kids), s.goToFileButton(g),
+			layout.Row{NodeBase: layout.NodeBase{W: layout.Grow(1)}, Align: layout.AlignCenter, Children: []layout.Node{
+				layout.NewSpacer(), s.titleToolbar(g),
+			}},
+		)
+	}
 	// The search field is in the middle, so the names have half of what it
 	// leaves; where that is too little for them it is a button at the end.
-	shown := layout.Row{NodeBase: layout.NodeBase{Gap: 1}, Children: left[:len(left)-1]}
+	shown := func(kids []layout.Node) layout.Node {
+		return layout.Row{NodeBase: layout.NodeBase{Gap: 1}, Children: kids}
+	}
 	if !g {
+		if s.shell != nil { // a host of cells with windows
+			left = append(left, s.newWorkTabButton(g))
+		}
 		// A terminal's search field has a key instead: it gives its room to
 		// a branch that says it was not pushed.
 		if b, ok := currentBranchOf(s.branches.info); ok && b.Unpushed {
-			return layout.Fit{Preferred: whole, Measure: row(shown, shown, s.goToFileButton(g)), Fallback: row(names, s.toolbar(g))}
+			return layout.Fit{Preferred: whole(left), Measure: row(shown(left), shown(left), s.goToFileButton(g)), Fallback: row(names(left), s.toolbar(g))}
 		}
-		return whole
+		return whole(left)
 	}
-	return layout.Fit{Preferred: whole, Measure: row(shown, shown, s.goToFileButton(g)),
-		Fallback: row(names, titleButton(idGoToFile, layout.IconSearch, "", s.tip("Search anything", mGoToFile), false))}
+	icon := titleButton(idGoToFile, layout.IconSearch, "", s.tip("Search anything", mGoToFile), false)
+	fit := func(kids []layout.Node, or layout.Node) layout.Node {
+		return layout.Fit{Preferred: whole(kids), Measure: row(shown(kids), shown(kids), s.goToFileButton(g)), Fallback: or}
+	}
+	if s.shell == nil {
+		return fit(left, row(names(left), icon))
+	}
+	// New Tab shows where it moves nothing.
+	plus := append(slices.Clip(left), s.newWorkTabButton(g))
+	return fit(plus, fit(left, layout.Fit{Preferred: row(names(plus), icon), Measure: row(shown(plus), icon), Fallback: row(names(left), icon)}))
 }
 
 // status is the bottom bar. In a window the caret's place sits under the

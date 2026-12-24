@@ -34,6 +34,16 @@ type store struct {
 	// Open are the workspaces open in windows when Penne last quit, in
 	// window order: a launch from the app reopens them all.
 	Open []string `json:"open,omitempty"`
+	// Windows is how those shared windows. When each was a tab of the
+	// system's Penne wrote Open alone: OpenWindows then has them in one.
+	Windows []Window `json:"windows,omitempty"`
+}
+
+// Window is one window's workspaces, by ID, in the order of its tabs, and
+// the one it showed.
+type Window struct {
+	Open  []string `json:"open"`
+	Shown string   `json:"shown,omitempty"`
 }
 
 // stored is one workspace in the file: its editor (absolute paths),
@@ -324,15 +334,36 @@ func List(dir string) []Info {
 	return append(out, rest...)
 }
 
-// SetOpen records ids as the workspaces open in windows as Penne quits.
-func SetOpen(dir string, ids []string) error {
+// SetOpen records the workspaces open, window by window, as Penne quits.
+func SetOpen(dir string, windows []Window) error {
 	return change(dir, func(st *store) (bool, error) {
-		if slices.Equal(st.Open, ids) {
+		if sameState(st.Windows, windows) && slices.Equal(st.Open, idsOf(windows)) {
 			return false, nil
 		}
-		st.Open = slices.Clone(ids)
+		st.Open, st.Windows = idsOf(windows), slices.Clone(windows)
 		return true, nil
 	})
+}
+
+func idsOf(windows []Window) []string {
+	var ids []string
+	for _, w := range windows {
+		ids = append(ids, w.Open...)
+	}
+	return ids
+}
+
+// OpenWindows is how the workspaces Opened lists shared windows: all in one
+// when the state does not say, or says it of other workspaces.
+func OpenWindows(dir string) []Window {
+	st, err := readStore(dir)
+	if err != nil || len(st.Open) == 0 {
+		return nil
+	}
+	if !slices.Equal(st.Open, idsOf(st.Windows)) {
+		return []Window{{Open: st.Open, Shown: st.Last}}
+	}
+	return st.Windows
 }
 
 // Opened are the workspaces SetOpen recorded, kept or not yet kept (a

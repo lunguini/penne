@@ -297,11 +297,22 @@ func (s *State) waitingAnswer(allow bool, fx flatte.Effects[State]) {
 // waitingTerminal goes to the terminal of the session on show.
 func (s *State) waitingTerminal(fx flatte.Effects[State]) {
 	p := s.waiting
-	if p.win != s {
+	if !s.canGoTo(p.win) {
 		return
 	}
 	s.closeWaiting()
+	if p.win != s { // in its own workspace, which comes forward
+		w := s.shell.windowOf(p.win)
+		s, fx = w.s, w.fx
+		s.comeForward()
+	}
 	s.showSession(p.sess, fx)
+}
+
+// canGoTo reports whether the workspace win can be shown from here: it is
+// this one, or a tab or window of the same Penne.
+func (s *State) canGoTo(win *State) bool {
+	return win == s || s.shell != nil && s.shell.windowOf(win) != nil
 }
 
 // waitingStops are the controls Tab goes through.
@@ -310,7 +321,7 @@ func (s *State) waitingStops() []string {
 	if s.waiting.req.Answerable() {
 		out = append(out, idWaitingAllow, idWaitingDeny, idWaitingReason)
 	}
-	if s.waiting.win == s {
+	if s.canGoTo(s.waiting.win) {
 		out = append(out, idWaitingTerminal)
 	}
 	return out
@@ -476,7 +487,7 @@ func (s *State) waitingView(frameW int, g bool) layout.Node {
 	if status != "" {
 		kids = append(kids, wrapped(status, layout.TextStyle{Color: layout.ColorWarning}))
 	}
-	if p.win == s {
+	if s.canGoTo(p.win) {
 		button(idWaitingTerminal, "Open Terminal", true)
 	}
 	buttons = append(buttons, layout.NewSpacer())

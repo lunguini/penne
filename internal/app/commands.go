@@ -153,6 +153,11 @@ const (
 	mRenameAgent          = "agents.rename"
 	mNextTab              = "view.nextTab"
 	mPrevTab              = "view.prevTab"
+	mNextWorkTab          = "window.nextWorkspaceTab"
+	mPrevWorkTab          = "window.prevWorkspaceTab"
+	mCloseWorkTab         = "window.closeWorkspaceTab"
+	mMoveWorkTabOut       = "window.moveWorkspaceTab"
+	mMergeWindows         = "window.mergeWindows"
 	mShowChanges          = "review.changes"
 	mChangedFiles         = "review.files"
 	mCompareWith          = "review.compareWith"
@@ -381,6 +386,13 @@ var commands = []command{
 	{id: mAnnotate, label: "Annotate with Git Blame", scope: inEditor},
 	{id: mNextTab, label: "Next Tab", keys: []string{"cmd+shift+]", "ctrl+pagedown", "ctrl+tab"}},
 	{id: mPrevTab, label: "Previous Tab", keys: []string{"cmd+shift+[", "ctrl+pageup", "ctrl+shift+tab"}},
+	// The editor's tabs have ⌃⇥ and ⇧⌘], so the workspaces' have IntelliJ's
+	// next project window.
+	{id: mNextWorkTab, label: "Next Workspace Tab", keys: []string{"cmd+alt+`"}, also: "window project"},
+	{id: mPrevWorkTab, label: "Previous Workspace Tab", keys: []string{"cmd+alt+shift+`"}, also: "window project"},
+	{id: mCloseWorkTab, label: "Close Workspace Tab", keys: []string{"cmd+shift+w"}, also: "window project"},
+	{id: mMoveWorkTabOut, label: "Move Tab to New Window", also: "workspace project"},
+	{id: mMergeWindows, label: "Merge All Windows", also: "workspace tabs"},
 	{id: mSplit, label: "Split Right", keys: []string{`cmd+\`, `ctrl+\`}},
 	{id: mSplitDown, label: "Split Down", keys: []string{`cmd+shift+\`, `alt+\`, `ctrl+shift+\`}},
 	{id: mSplitLeft, label: "Split Left"},

@@ -636,3 +636,28 @@ func TestCreateThenTouch(t *testing.T) {
 		t.Fatalf("List %+v", got)
 	}
 }
+
+func TestOpenWindows(t *testing.T) {
+	dir := t.TempDir()
+	want := []Window{{Open: []string{"/a", "/b"}, Shown: "/b"}, {Open: []string{"/c"}, Shown: "/c"}}
+	if err := SetOpen(dir, want); err != nil {
+		t.Fatal(err)
+	}
+	if got := OpenWindows(dir); !reflect.DeepEqual(got, want) {
+		t.Fatalf("windows %+v", got)
+	}
+	if got := Opened(dir); len(got) != 3 || got[2].Root != "/c" { // what an older Penne reads
+		t.Fatalf("opened %+v", got)
+	}
+	// Open written without Windows, or since: all in one, the last opened
+	// showing.
+	if err := change(dir, func(st *store) (bool, error) {
+		st.Open, st.Last = []string{"/a", "/c"}, "/c"
+		return true, nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if got := OpenWindows(dir); !reflect.DeepEqual(got, []Window{{Open: []string{"/a", "/c"}, Shown: "/c"}}) {
+		t.Fatalf("windows %+v", got)
+	}
+}

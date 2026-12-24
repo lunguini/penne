@@ -196,7 +196,7 @@ func (sh *Shell) commandEvent(e remote.Event) {
 
 // asking is the window whose terminal c comes from (nil: none here).
 func (sh *Shell) asking(c *remote.Call) *shellWindow {
-	for _, id := range sh.order {
+	for _, id := range sh.order() {
 		if w := sh.windows[id]; w.s.asksFrom(c.Window) {
 			return w
 		}
@@ -205,7 +205,7 @@ func (sh *Shell) asking(c *remote.Call) *shellWindow {
 }
 
 func (sh *Shell) holdingPath(abs string) *shellWindow {
-	for _, id := range sh.order {
+	for _, id := range sh.order() {
 		if w := sh.windows[id]; w.s.holdsPath(abs) {
 			return w
 		}
@@ -233,7 +233,7 @@ func (sh *Shell) takeCommand(c *remote.Call) {
 		if w == nil {
 			w = sh.lightWindow(abs)
 		}
-		sh.key = w.id
+		sh.front(w)
 		return hubWindow{w.s, w.fx}
 	})
 }
@@ -241,7 +241,7 @@ func (sh *Shell) takeCommand(c *remote.Call) {
 // lightWindow is the light editor's window, or one that becomes it once
 // abs opens there.
 func (sh *Shell) lightWindow(abs string) *shellWindow {
-	for _, id := range sh.order {
+	for _, id := range sh.order() {
 		if w := sh.windows[id]; w.s.light {
 			return w
 		}
@@ -376,6 +376,7 @@ func (s *State) toLight(abs string) {
 	if s.noFolder && !s.light {
 		s.light, s.newTab, s.root = true, false, filepath.Dir(abs)
 		s.onboard.shown = false
+		s.ownWindow()
 	}
 }
 
@@ -742,7 +743,7 @@ func (w hubWindow) takeReview(c *remote.Call, place func(string) hubWindow) {
 				at := sessions[0]
 				at.s.openSessionChanges(at.sess.ID, at.top, at.fx)
 				if sh := at.s.shell; sh != nil {
-					sh.key = sh.windowOf(at.s).id
+					sh.front(sh.windowOf(at.s))
 				}
 				reply.What = "Reviewing " + quoteTitle(at.sess)
 				c.Reply(reply)

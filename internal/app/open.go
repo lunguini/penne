@@ -131,7 +131,7 @@ func (s *State) openDialog(folders bool, fx flatte.Effects[State]) {
 		title = "Open Folder"
 	}
 	dir, _ := filepath.Abs(s.root)
-	flatte.OpenFile(fx, "open.dialog", flatte.OpenDialog{Title: title, Directory: dir, Folders: folders},
+	s.chooseOpen(fx, "open.dialog", flatte.OpenDialog{Title: title, Directory: dir, Folders: folders},
 		func(s *State, paths []string, err error) {
 			switch {
 			case err != nil:
@@ -264,7 +264,7 @@ func (s *State) requestSwitchTo(t switchTarget, fx flatte.Effects[State]) {
 		return
 	}
 	s.confirmingQuit = true
-	flatte.Alert(fx, "switch.confirm", flatte.AlertDialog{
+	s.alert(fx, "switch.confirm", flatte.AlertDialog{
 		Title:   unsavedTitle(dirty, "opening "+name),
 		Message: unsavedMessage(comments, why),
 		Buttons: []string{"Save All", "Don't Save", "Cancel"},

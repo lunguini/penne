@@ -228,7 +228,7 @@ func TestEverythingFollowsItsLine(t *testing.T) {
 			writeSettings(t, settings, `{"editor":{"diskChanges":"`+strings.TrimSuffix(mode, "ask")+`"}}`)
 			d, sh := launchShell(t, root, stateOff(), settingsAt(settings))
 			openFolderIn(t, d, filepath.Join(root, "sub"))
-			first, second := sh.windows[""], sh.windows[sh.order[1]]
+			first, second := sh.windows[""], sh.windows[sh.order()[1]]
 			openIn(t, d, first, name)
 			openIn(t, d, second, file.name)
 			focusWindow(d, first)

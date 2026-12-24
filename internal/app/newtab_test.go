@@ -22,12 +22,12 @@ func keepWorkspace(t *testing.T, dir, root string) {
 	}
 }
 
-// newTabWindow is the window a new tab opened last, after d.Settle.
+// newTabWindow is the new tab in front, after d.Settle.
 func newTabWindow(t *testing.T, sh *Shell) *shellWindow {
 	t.Helper()
-	w := sh.windows[sh.order[len(sh.order)-1]]
+	w := sh.keyWindow()
 	if !w.s.onNewTab() {
-		t.Fatalf("the last window is no new tab: noFolder %v light %v newTab %v", w.s.noFolder, w.s.light, w.s.newTab)
+		t.Fatalf("the workspace in front is no new tab: noFolder %v light %v newTab %v", w.s.noFolder, w.s.light, w.s.newTab)
 	}
 	return w
 }
@@ -35,7 +35,7 @@ func newTabWindow(t *testing.T, sh *Shell) *shellWindow {
 // windowText is window id's frame as text.
 func windowText(t *testing.T, d *flatest.Driver[Shell], id string) string {
 	t.Helper()
-	frame, ok := d.WindowFrame(id)
+	frame, ok := shownFrame(d, d.State().windows[id])
 	if !ok {
 		t.Fatalf("window %q has no frame", id)
 	}
@@ -73,8 +73,7 @@ func TestCmdTOutsideATerminalOpensAWindowTab(t *testing.T) {
 
 	d.Send(cmdKey('t'))
 	d.Settle()
-	ws := shellWindows(sh)
-	if len(ws) != 2 || ws[1].TabGroup != tabsWorkspaces || ws[1].TabWith != "" {
+	if ws := shellWindows(sh); len(ws) != 1 || len(sh.natives[0].spaces) != 2 {
 		t.Fatalf("windows %+v, want a new tab of the first", ws)
 	}
 	w := newTabWindow(t, sh)
@@ -115,8 +114,8 @@ func TestCmdTInATerminalOpensATerminal(t *testing.T) {
 	}
 	d.Send(cmdKey('t'))
 	d.Settle()
-	if len(*runs) != 2 || len(first.s.terms.list) != 2 || len(sh.order) != 1 {
-		t.Fatalf("⌘T in a terminal: shells %d, terminals %d, windows %v", len(*runs), len(first.s.terms.list), sh.order)
+	if len(*runs) != 2 || len(first.s.terms.list) != 2 || len(sh.order()) != 1 {
+		t.Fatalf("⌘T in a terminal: shells %d, terminals %d, windows %v", len(*runs), len(first.s.terms.list), sh.order())
 	}
 
 	// With the editor focused again it is a window tab.
@@ -125,8 +124,8 @@ func TestCmdTInATerminalOpensATerminal(t *testing.T) {
 	first.s.focus.Select(int(PaneEditor))
 	d.Send(cmdKey('t'))
 	d.Settle()
-	if len(sh.order) != 2 || len(*runs) != 2 {
-		t.Fatalf("⌘T in the editor: windows %v, shells %d", sh.order, len(*runs))
+	if len(sh.order()) != 2 || len(*runs) != 2 {
+		t.Fatalf("⌘T in the editor: windows %v, shells %d", sh.order(), len(*runs))
 	}
 }
 
@@ -176,15 +175,16 @@ func TestNewTabMenuItemAndKeymaps(t *testing.T) {
 	}
 }
 
-// The tab bar's "+" is the same as ⌘T outside a terminal, whatever has
+// The header's "+" is the same as ⌘T outside a terminal, whatever has
 // focus in the window.
-func TestTabBarPlusOpensTheSamePicker(t *testing.T) {
+func TestHeaderPlusOpensTheSamePicker(t *testing.T) {
 	t.Parallel()
 	dir := withState(t)
 	a, b := realPath(copyFixture(t)), realPath(copyFixture(t))
 	keepWorkspace(t, dir, b)
 	d, sh := launchShell(t, a, stateAt(dir))
-	d.Send(flatte.WindowEvent{Window: "", Kind: flatte.WindowNewTab})
+	r := sh.windows[""].s.rects[idWorkTabNew]
+	d.Send(flatte.MouseEvent{X: r.X, Y: r.Y, Button: flatte.MouseLeft, Action: flatte.MousePress})
 	d.Settle()
 	w := newTabWindow(t, sh)
 	if text := windowText(t, d, w.id); !strings.Contains(text, "Open Workspace") || !strings.Contains(text, filepath.Base(b)) {
@@ -205,8 +205,8 @@ func TestNewTabBecomesThePickedWorkspace(t *testing.T) {
 	waitForShell(t, d, "the recent list", func(*Shell) bool { return len(w.s.onboard.recent) > 0 })
 
 	clickShell(t, d, filepath.Base(b)+" /")
-	if len(sh.order) != 2 || sh.windows[w.id] != w || w.s.noFolder || w.s.rootAbs() != b || w.s.newTab {
-		t.Fatalf("windows %v, root %q noFolder %v newTab %v", sh.order, w.s.rootAbs(), w.s.noFolder, w.s.newTab)
+	if len(sh.order()) != 2 || sh.windows[w.id] != w || w.s.noFolder || w.s.rootAbs() != b || w.s.newTab {
+		t.Fatalf("windows %v, root %q noFolder %v newTab %v", sh.order(), w.s.rootAbs(), w.s.noFolder, w.s.newTab)
 	}
 	waitForShell(t, d, "its files", func(*Shell) bool { return !w.s.scanning && len(w.s.entries.Children) > 0 })
 	text := windowText(t, d, w.id)
@@ -263,25 +263,25 @@ func TestNewTabKeysPickAWorkspace(t *testing.T) {
 func TestNewTabPickingAnOpenWorkspaceGoesThereAndCloses(t *testing.T) {
 	t.Parallel()
 	dir := withState(t)
-	a, b := realPath(copyFixture(t)), realPath(copyFixture(t))
+	a, b := realPath(copyFixture(t)), namedFixture(t, "other")
 	keepWorkspace(t, dir, b)
 	d, sh := launchShell(t, a, stateAt(dir))
 	openFolderIn(t, d, b)
-	bWindow := sh.order[1]
-	d.Send(flatte.WindowEvent{Window: "", Kind: flatte.WindowFocused})
+	bWindow := sh.order()[1]
+	focusWindow(d, sh.windows[""])
 	d.Send(cmdKey('t'))
 	d.Settle()
 	w := newTabWindow(t, sh)
-	if len(sh.order) != 3 {
-		t.Fatalf("windows %v", sh.order)
+	if len(sh.order()) != 3 {
+		t.Fatalf("windows %v", sh.order())
 	}
 	waitForShell(t, d, "the recent list", func(*Shell) bool { return len(w.s.onboard.recent) > 0 })
 
-	clickShell(t, d, filepath.Base(b)+" /")
-	if len(sh.order) != 2 || sh.windows[w.id] != nil || sh.key != bWindow {
-		t.Fatalf("windows %v key %q: want the empty tab closed and %q in front", sh.order, sh.key, bWindow)
+	clickShell(t, d, "other /")
+	if len(sh.order()) != 2 || sh.windows[w.id] != nil || sh.key != bWindow {
+		t.Fatalf("windows %v key %q: want the empty tab closed and %q in front", sh.order(), sh.key, bWindow)
 	}
-	if ws := shellWindows(sh); len(ws) != 2 {
+	if ws := shellWindows(sh); len(ws) != 1 {
 		t.Fatalf("declared %+v", ws)
 	}
 }
@@ -294,7 +294,7 @@ func TestEmptyNewTabCloses(t *testing.T) {
 		"Esc": func(d *flatest.Driver[Shell], _ *shellWindow) { d.Send(key(flatte.KeyEscape)) },
 		"⌘W":  func(d *flatest.Driver[Shell], _ *shellWindow) { d.Send(cmdKey('w')) },
 		"close": func(d *flatest.Driver[Shell], w *shellWindow) {
-			d.Send(flatte.WindowEvent{Window: w.id, Kind: flatte.WindowCloseRequest})
+			closeWindow(d, w)
 		},
 	}
 	for name, closeIt := range closers {
@@ -306,8 +306,8 @@ func TestEmptyNewTabCloses(t *testing.T) {
 			w := newTabWindow(t, sh)
 			closeIt(d, w)
 			d.Settle()
-			if len(sh.order) != 1 || sh.windows[w.id] != nil || sh.key != "" {
-				t.Fatalf("windows %v key %q", sh.order, sh.key)
+			if len(sh.order()) != 1 || sh.windows[w.id] != nil || sh.key != "" {
+				t.Fatalf("windows %v key %q", sh.order(), sh.key)
 			}
 			if d.Quit() {
 				t.Fatal("closing the tab quit Penne")
@@ -348,8 +348,8 @@ func TestNewTabOpenButtons(t *testing.T) {
 	clickShell(t, d, "Open Folder…")
 	d.Answer(flatte.DialogResult{Paths: []string{b}})
 	d.Settle()
-	if len(sh.order) != 2 || w.s.rootAbs() != b || w.s.noFolder {
-		t.Fatalf("windows %v root %q", sh.order, w.s.rootAbs())
+	if len(sh.order()) != 2 || w.s.rootAbs() != b || w.s.noFolder {
+		t.Fatalf("windows %v root %q", sh.order(), w.s.rootAbs())
 	}
 }
 
@@ -360,15 +360,15 @@ func TestNewTabOpenFolderAlreadyOpenGoesThere(t *testing.T) {
 	a, b := realPath(copyFixture(t)), realPath(copyFixture(t))
 	d, sh := launchShell(t, a, stateOff())
 	openFolderIn(t, d, b)
-	d.Send(flatte.WindowEvent{Window: "", Kind: flatte.WindowFocused})
+	focusWindow(d, sh.windows[""])
 	d.Send(cmdKey('t'))
 	d.Settle()
 	w := newTabWindow(t, sh)
 	clickShell(t, d, "Open Folder…")
 	d.Answer(flatte.DialogResult{Paths: []string{b}})
 	d.Settle()
-	if len(sh.order) != 2 || sh.windows[w.id] != nil {
-		t.Fatalf("windows %v", sh.order)
+	if len(sh.order()) != 2 || sh.windows[w.id] != nil {
+		t.Fatalf("windows %v", sh.order())
 	}
 }
 
@@ -387,10 +387,10 @@ func TestNewTabOpeningAFileBecomesTheLightEditor(t *testing.T) {
 	d.Send(flatte.OpenFilesEvent{Paths: []string{lone}})
 	d.Settle()
 	waitForShell(t, d, "the file", func(*Shell) bool { return w.s.currentFile().ready() })
-	if len(sh.order) != 2 || !w.s.light || w.s.newTab || w.s.onNewTab() {
-		t.Fatalf("windows %v light %v newTab %v", sh.order, w.s.light, w.s.newTab)
+	if len(sh.order()) != 2 || !w.s.light || w.s.newTab || w.s.onNewTab() {
+		t.Fatalf("windows %v light %v newTab %v", sh.order(), w.s.light, w.s.newTab)
 	}
-	if ws := shellWindows(sh); ws[1].TabGroup != tabsLight {
+	if ws := shellWindows(sh); len(ws) != 2 || !slices.Equal(sh.natives[1].spaces, []string{w.id}) { // the light editor has its own
 		t.Fatalf("windows %+v", ws)
 	}
 	if text := windowText(t, d, w.id); strings.Contains(text, "RECENT WORKSPACES") {

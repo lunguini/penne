@@ -482,7 +482,7 @@ func TestWindowCloseWaitsForAChangeBeingWritten(t *testing.T) {
 	held.hold()
 	made := false
 	first.s.runSteps("Rename", []changeStep{rewriteStep(w, f, "ONE", "two")}, first.fx, func(_ *State, err error) { made = err == nil })
-	d.Send(flatte.WindowEvent{Window: first.id, Kind: flatte.WindowCloseRequest})
+	closeWindow(d, first)
 	if sh.windows[first.id] == nil {
 		t.Fatal("closed with the change still being written")
 	}

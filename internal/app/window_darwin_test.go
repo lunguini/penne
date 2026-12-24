@@ -230,7 +230,7 @@ func TestDesignReviewSnapshots(t *testing.T) {
 					width = 80
 				case "find-window": // the preview beside the results
 					width = 180
-				case "git-log": // a log beside its details wants a wide window
+				case "git-log", "workspace-tabs": // a log beside its details wants a wide window; the search field in the middle of the header too
 					width = 160
 				}
 				opts := WindowOptions()
@@ -332,6 +332,12 @@ func designSurfaces() []designSurface {
 	}
 	return []designSurface{
 		{"main", func(t *testing.T) *State { return testScannedState(t, copyFixture(t), "cmd/demo/main.go") }},
+		{"workspace-tabs", func(t *testing.T) *State { // one waits for the user, one has unsaved files
+			return threeWorkspaces(t).keyWindow().s
+		}},
+		{"workspace-one", func(t *testing.T) *State { // with the + for another
+			return shellOf(t, "penne").keyWindow().s
+		}},
 		{"markdown-live", func(t *testing.T) *State {
 			s := testScannedState(t, copyFixture(t), "README.md")
 			s.ShowLive(true)

@@ -368,7 +368,7 @@ func TestOpinionInTwoWindows(t *testing.T) {
 	one, two := findsRepo(t), findsRepo(t)
 	d, sh := launchShell(t, one, option)
 	openFolderIn(t, d, two)
-	for _, id := range sh.order {
+	for _, id := range sh.order() {
 		w := sh.windows[id]
 		waitForShell(t, d, "the branches", func(*Shell) bool { return w.s.branches.info.Top != "" })
 		w.s.reviewRef("refs/heads/topic", w.fx)
@@ -377,7 +377,7 @@ func TestOpinionInTwoWindows(t *testing.T) {
 			return cl != nil && cl.reviews != nil && !cl.symbolsReading && !cl.needles.out
 		})
 	}
-	first, second := sh.windows[sh.order[0]], sh.windows[sh.order[1]]
+	first, second := sh.windows[sh.order()[0]], sh.windows[sh.order()[1]]
 	second.s.openOpinion(second.s.shownChanges(), second.fx)
 	waitForShell(t, d, "the dialog", func(*Shell) bool { return second.s.opinion.open })
 	a.says(0)

@@ -148,7 +148,7 @@ func (s *State) offerPreviousCrash(fx flatte.Effects[State]) {
 	}
 	home, _ := s.deps.homeDir()
 	info := crashReportInfo(contents, home)
-	flatte.Alert(fx, "crash.previous", flatte.AlertDialog{
+	s.alert(fx, "crash.previous", flatte.AlertDialog{
 		Title:   "Penne quit unexpectedly last time",
 		Message: "Penne saved a crash log. You can review it and choose whether to share a report; nothing is sent until you submit it on GitHub.",
 		Buttons: []string{"Report on GitHub", "Show Log", "Dismiss"},

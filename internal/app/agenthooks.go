@@ -124,7 +124,7 @@ func (s *State) connectAgent(k agent.Kind, fx flatte.Effects[State]) {
 	if ad.Review != "" {
 		msg += "\n\n" + ad.Review
 	}
-	flatte.Alert(fx, "agents.connect", flatte.AlertDialog{Title: title, Message: msg, Buttons: []string{ok, "Cancel"}},
+	s.alert(fx, "agents.connect", flatte.AlertDialog{Title: title, Message: msg, Buttons: []string{ok, "Cancel"}},
 		func(s *State, button int, err error) {
 			if err != nil || button != 0 {
 				return
@@ -147,7 +147,7 @@ func (s *State) pickAgent(fx flatte.Effects[State]) {
 		s.notice = "Every agent Penne knows is connected"
 		return
 	}
-	flatte.Alert(fx, "agents.pick", flatte.AlertDialog{
+	s.alert(fx, "agents.pick", flatte.AlertDialog{
 		Title:   "Connect which agent?",
 		Message: "Penne shows the sessions of each agent it is connected to, with their exact state, when the agent runs in a Penne terminal.",
 		Buttons: append(names, "Cancel"),

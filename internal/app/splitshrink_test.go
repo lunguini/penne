@@ -123,7 +123,7 @@ func TestOtherWindowFollowsAShorterFile(t *testing.T) {
 	v.SetSels([]editor.Sel{{Cursor: buffer.Pos{Line: 199}}}, 0)
 	d.Send(key(flatte.KeyDelete))
 	d.Settle()
-	if frame, ok := d.WindowFrame(second.id); !ok || !strings.Contains(frameText(frame), "line 199") {
+	if frame, ok := shownFrame(d, second); !ok || !strings.Contains(frameText(frame), "line 199") {
 		t.Fatalf("the other window (%s) is blank, at %d:\n%s", disk, second.s.activePane().scroll, frameText(frame))
 	}
 }

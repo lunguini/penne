@@ -507,7 +507,7 @@ const (
 // for it.
 func (s *State) askCommit(name string, alert flatte.AlertDialog, unsaved []*openFile, commit func(s *State, saved bool), fx flatte.Effects[State]) {
 	top := s.commit.work.Top
-	flatte.Alert(fx, name, alert, func(s *State, button int, err error) {
+	s.alert(fx, name, alert, func(s *State, button int, err error) {
 		if err != nil || button < 0 || s.commit.work.Top != top || s.commit.busy != "" {
 			return
 		}

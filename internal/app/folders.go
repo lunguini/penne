@@ -134,7 +134,7 @@ func prefixPaths(es []workspace.Entry, top string) {
 // addFolderDialog is File ▸ Add Folder to Workspace…: one or more folders,
 // chosen from beside the selected project.
 func (s *State) addFolderDialog(fx flatte.Effects[State]) {
-	flatte.OpenFile(fx, "open.addFolder", flatte.OpenDialog{Title: "Add Folder to Workspace", Directory: besideProject(s.project()), Folders: true, Multiple: true},
+	s.chooseOpen(fx, "open.addFolder", flatte.OpenDialog{Title: "Add Folder to Workspace", Directory: besideProject(s.project()), Folders: true, Multiple: true},
 		func(s *State, paths []string, err error) {
 			switch {
 			case err != nil:

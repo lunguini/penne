@@ -877,7 +877,7 @@ func (s *State) confirmUnsent(title, button string, n int, do func(*State), fx f
 		do(s)
 		return
 	}
-	flatte.Alert(fx, "comments.unsent", flatte.AlertDialog{
+	s.alert(fx, "comments.unsent", flatte.AlertDialog{
 		Title:   title,
 		Message: unsentGo(n),
 		Buttons: []string{button, "Cancel"},

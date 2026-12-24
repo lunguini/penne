@@ -74,7 +74,7 @@ func (s *State) askLeaveNow(what, before string, fx flatte.Effects[State]) {
 	if before == "closing" {
 		button = "Close Anyway"
 	}
-	flatte.Alert(fx, "quit.now", flatte.AlertDialog{
+	s.alert(fx, "quit.now", flatte.AlertDialog{
 		Title:   "Still " + strings.ToLower(what[:1]) + what[1:] + ". " + strings.TrimSuffix(button, " Anyway") + " without waiting?",
 		Message: "It may be cut short.",
 		Buttons: []string{"Wait", button},
@@ -144,7 +144,7 @@ func (s *State) leaveUnsaved(before string, fx flatte.Effects[State]) {
 		return
 	}
 	s.confirmingQuit = true
-	flatte.Alert(fx, "quit.confirm", flatte.AlertDialog{
+	s.alert(fx, "quit.confirm", flatte.AlertDialog{
 		Title:   unsavedTitle(dirty, before),
 		Message: unsavedMessage(comments, why),
 		Buttons: []string{"Save All", "Don't Save", "Cancel"},
@@ -199,7 +199,7 @@ func (s *State) confirmLosing(n int, why error, before, button string, retry, le
 		return
 	}
 	s.confirmingQuit = true
-	flatte.Alert(fx, "quit.comments", flatte.AlertDialog{
+	s.alert(fx, "quit.comments", flatte.AlertDialog{
 		Title:   "Lose " + lost + " by " + before + "?",
 		Message: "Penne could not keep what you wrote and have not sent: " + why.Error() + ".",
 		Buttons: []string{"Try Again", button, "Cancel"},

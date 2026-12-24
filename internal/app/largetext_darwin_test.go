@@ -271,6 +271,7 @@ func TestEverySurfaceIsInTheTable(t *testing.T) {
 		"a branch review":  func(v paneView) bool { cl := v.shownChanges(); return cl != nil && cl.branch != nil },
 		"history":          func(v paneView) bool { return v.shownHistory() != nil },
 		"a merge":          func(v paneView) bool { return v.shownMerge() != nil },
+		"workspace tabs":   func(v paneView) bool { return len(v.state.workTabs()) > 2 },
 	}
 	tools, overlays, shown := map[string]bool{}, map[overlay]bool{}, map[string]bool{}
 	for _, surface := range designSurfaces() {

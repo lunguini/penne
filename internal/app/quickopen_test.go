@@ -526,7 +526,7 @@ func TestQuickLauncherCatalogCoversRegistryAndSettings(t *testing.T) {
 	s.resolveKeys()
 	catalog := s.quickCatalog()
 	here := slices.DeleteFunc(slices.Clone(commands), func(c command) bool { return !s.commandHere(c.id) })
-	if len(catalog.commands) != len(here) || len(here) != len(commands)-1 { // Open Folder as Project is the light editor's
+	if len(catalog.commands) != len(here) || len(here) != len(commands)-1-len(workTabCommands) { // Open Folder as Project is the light editor's, the workspace tabs' need windows
 		t.Fatalf("catalog has %d commands, registry %d, %d here", len(catalog.commands), len(commands), len(here))
 	}
 	for _, command := range here {

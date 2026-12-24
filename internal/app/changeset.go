@@ -306,7 +306,7 @@ func (s *State) changeFile(name string, edit diskEdit, fx flatte.Effects[State],
 // without another question, by this change, its Undo or a save.
 func (s *State) askChange(ask errAskFirst, name string, steps []changeStep, fx flatte.Effects[State], done func(*State, error)) {
 	ask.here = len(steps) == 1 && steps[0].here
-	flatte.Alert(fx, "change.askFirst", ask.dialog(name), func(s *State, button int, err error) {
+	s.alert(fx, "change.askFirst", ask.dialog(name), func(s *State, button int, err error) {
 		switch {
 		case err != nil: // no dialogs on this host
 			done(s, ask)
@@ -883,7 +883,7 @@ func (s *State) stepWholeChange(redo bool, fx flatte.Effects[State]) bool {
 				message += " " + staleWords(p.stale) + "."
 			}
 			n := len(p.steps)
-			flatte.Alert(fx, "change.ask", flatte.AlertDialog{
+			s.alert(fx, "change.ask", flatte.AlertDialog{
 				Title:   fmt.Sprintf("%s %s in %d file%s?", verb, set.name, n, plural(n)),
 				Message: message, Buttons: []string{verb, "Cancel"},
 			}, func(s *State, button int, err error) {
@@ -1140,7 +1140,7 @@ func (s *State) recoverChanges(fx flatte.Effects[State]) {
 			}
 			cut := found[0] // another waits for the next start
 			if cut.large {
-				flatte.Alert(fx, "change.recover.ask", flatte.AlertDialog{Title: cut.set.name + " was cut short",
+				s.alert(fx, "change.recover.ask", flatte.AlertDialog{Title: cut.set.name + " was cut short",
 					Message: cut.message() + " It was too large to take back.", Buttons: []string{"OK"}},
 					func(_ *State, _ int, err error) {
 						if err == nil {
@@ -1155,7 +1155,7 @@ func (s *State) recoverChanges(fx flatte.Effects[State]) {
 				cut.set.journal = cut.path
 				s.shared().keepChange(cut.set, s.deps.undoLimit)
 			}
-			flatte.Alert(fx, "change.recover.ask", flatte.AlertDialog{
+			s.alert(fx, "change.recover.ask", flatte.AlertDialog{
 				Title:   cut.set.name + " was cut short",
 				Message: cut.message(),
 				Buttons: []string{"Take It Back", "Leave as It Is"},

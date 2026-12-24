@@ -449,7 +449,7 @@ func (s *State) markResolved(mv *mergeView, fx flatte.Effects[State]) {
 		if s.waitedFor(mergePrefix + mv.path) {
 			open, button = "Their conflict markers stay in the file, and the command waiting is told it is not resolved. Write it anyway?", "Write"
 		}
-		flatte.Alert(fx, "merge.resolve-open", flatte.AlertDialog{
+		s.alert(fx, "merge.resolve-open", flatte.AlertDialog{
 			Title:   strconv.Itoa(n) + " " + pluralWord(n, "conflict is", "conflicts are") + " not resolved",
 			Message: open,
 			Buttons: []string{button, "Cancel"},
@@ -538,7 +538,7 @@ func (s *State) stageResolved(mv *mergeView, fx flatte.Effects[State]) {
 // since, so nothing was written over it.
 func (s *State) confirmReadMerge(mv *mergeView, fx flatte.Effects[State]) {
 	s.notice = baseName(mv.path) + " changed since its conflicts were read: nothing was written"
-	flatte.Alert(fx, "merge.stale", flatte.AlertDialog{
+	s.alert(fx, "merge.stale", flatte.AlertDialog{
 		Title:   baseName(mv.path) + " changed since its conflicts were read",
 		Message: "Nothing was written. Read it again: conflicts that are still the same keep their resolution.",
 		Buttons: []string{"Read Again", "Cancel"},

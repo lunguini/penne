@@ -111,7 +111,7 @@ func (s *State) confirmDiscard(area vcs.Area, path string, fx flatte.Effects[Sta
 	if untracked {
 		dialog.Title, dialog.Message, dialog.Buttons = "Delete "+baseName(path)+"?", "Git does not track it. "+where, []string{"Delete", "Cancel"}
 	}
-	flatte.Alert(fx, "commit.discard", dialog, func(s *State, button int, err error) {
+	s.alert(fx, "commit.discard", dialog, func(s *State, button int, err error) {
 		if err != nil || button != 0 {
 			return
 		}
