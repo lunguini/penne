@@ -333,3 +333,43 @@ func TestCommentsOfARemovedWorktree(t *testing.T) {
 		t.Fatalf("left %+v", s.agents.comments)
 	}
 }
+
+// What Penne types never answers or runs anything: not while the agent is
+// starting, nor several lines, or a tab, where they are keys.
+func TestTypingForTheUserIsRefused(t *testing.T) {
+	t.Parallel()
+	d, _, _ := reviewing(t)
+	s := d.State()
+	noteOn(t, d, "EIGHT", "use a constant")
+	tm, q := reviewTerminal(t, d)
+	tm.feed([]byte("\x1b[?2004h")) // the shell's prompt takes pastes too
+	sess := s.agents.sessions["a"]
+	s.agents.installed = true
+	sess.State = agent.Starting // as resumeSession leaves it
+	d.Send(flatte.MenuEvent{ID: mSendComments})
+	waitFor(t, d, "the message", func(s *State) bool { return s.send.open })
+	d.Send(flatte.KeyEvent{Key: flatte.KeyEnter, Mod: flatte.ModSuper})
+	if status, _ := s.sendStatus(); s.agents.comments[0].Sent || status != "It is starting: wait for its prompt." {
+		t.Fatalf("sent %v, %q", s.agents.comments[0].Sent, status)
+	}
+	d.Send(key(flatte.KeyEscape))
+	typed := func(text string) bool {
+		return s.typeToAgent(sess, func(string, bool) string { return text }, flatte.Effects[State]{})
+	}
+	if typed("x") || !strings.HasSuffix(s.notice, "is starting: wait for its prompt") {
+		t.Fatalf("notice %q", s.notice)
+	}
+	sess.State = agent.Idle
+	tm.feed([]byte("\x1b[?2004l"))
+	for _, text := range []string{"a\nb", "a\r"} {
+		if typed(text) {
+			t.Fatalf("typed %q as keys", text)
+		}
+	}
+	if !typed("a\tb.") {
+		t.Fatal(s.notice)
+	}
+	if got := readQueue(q, "."); got != "a b." {
+		t.Fatalf("typed %q", got)
+	}
+}

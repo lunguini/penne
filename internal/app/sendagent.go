@@ -87,6 +87,10 @@ func (r agentRef) text(kind agent.Kind, cwd string, bracketed bool) string {
 // whitespace runs fold to one space too.
 var noBreaks = strings.NewReplacer("\r\n", " ", "\r", " ", "\n", " ")
 
+// noTabs turns tabs into spaces: outside a bracketed paste one completes
+// what stands before it.
+var noTabs = strings.NewReplacer("\t", " ")
+
 // sendTargets are the live sessions Send to Agent can type into: their
 // terminal is here (shown or hidden), or Penne can attach their zmx
 // session.
@@ -264,12 +268,38 @@ var dialogAsks = map[agent.Dialog]string{
 	agent.InputDialog:      "asks you to fill in a form",
 }
 
+// cannotType is why text must not be typed for the user into sess's
+// terminal now, as what follows its name ("": it may be). A key would answer
+// a dialog, a line break would be Enter where pastes are not told from
+// typing, and before the agent has its prompt the shell reads it, or a
+// question the agent starts with.
+func (s *State) cannotType(sess *agent.Session, text string) string {
+	tm := s.terminalOf(sess)
+	switch {
+	case sess.State == agent.Starting && s.agents.hookStatusOf(sess.Agent).installed: // else nothing tells when it has
+		return "is starting: wait for its prompt"
+	case sess.Dialog() != agent.NoDialog:
+		return dialogAsks[sess.Dialog()] + ", and typing now would answer that"
+	case tm != nil && tm.exited:
+		return "has no running terminal"
+	case tm != nil && !tm.screen.BracketedPaste() && strings.ContainsAny(text, "\r\n"):
+		return "does not take several lines at once now"
+	}
+	return ""
+}
+
 // typeToAgent types text, made for its folder and terminal, into sess's
 // terminal, showing that. False, with a notice, when it cannot. All that
 // Penne types for the user goes through here.
 func (s *State) typeToAgent(sess *agent.Session, text func(cwd string, bracketed bool) string, fx flatte.Effects[State]) bool {
-	if asks := dialogAsks[sess.Dialog()]; asks != "" {
-		s.notice = "“" + sessionTitle(sess) + "” " + asks + ": answer that first, as typing there would"
+	may := func(text string) bool {
+		why := s.cannotType(sess, text)
+		if why != "" {
+			s.notice = quoteTitle(sess) + " " + why
+		}
+		return why == ""
+	}
+	if !may("") {
 		return false
 	}
 	s.showSession(sess, fx)
@@ -281,8 +311,16 @@ func (s *State) typeToAgent(sess *agent.Session, text func(cwd string, bracketed
 	if cwd == "" {
 		cwd = tm.restoreDir()
 	}
+	bracketed := tm.screen.BracketedPaste()
+	out := text(cwd, bracketed)
+	if !bracketed {
+		out = noTabs.Replace(out)
+	}
+	if !may(out) {
+		return false
+	}
 	tm.back, tm.sel = 0, term.Span{}
-	tm.screen.Paste(text(cwd, tm.screen.BracketedPaste()))
+	tm.screen.Paste(out)
 	s.agents.sentTo = sess.ID
 	return true
 }

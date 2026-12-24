@@ -297,14 +297,11 @@ func (s *State) sendStatus() (status string, can bool) {
 		return "The session has ended.", false
 	case tm == nil && !attach:
 		return "It runs in a terminal outside Penne: copy the text into it.", false
-	case tm != nil && tm.exited:
-		return "Its terminal has ended.", false
-	case sess.Dialog() != agent.NoDialog:
-		return "It " + dialogAsks[sess.Dialog()] + ", and typing now would answer that.", false
-	case tm != nil && !tm.screen.BracketedPaste() && strings.Contains(b.text.Value(), "\n"):
-		// A line break typed there would be Enter.
-		return "Its terminal does not take several lines at once now.", false
-	case sess.State == agent.Working:
+	}
+	if why := s.cannotType(sess, strings.TrimSpace(agent.PlainCode(b.text.Value()))); why != "" {
+		return "It " + why + ".", false
+	}
+	if sess.State == agent.Working {
 		status = "It is working: the text waits in its prompt."
 	}
 	if b.left > 0 {
