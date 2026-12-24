@@ -91,6 +91,7 @@ type Workspace struct {
 	// Reviewed is the changes accepted in each session's review of a file
 	// (the session's ID, NUL, the file's path), by key, sorted.
 	Reviewed map[string][]string `json:"reviewed,omitempty"`
+	Branches []BranchReview      `json:"branches,omitempty"` // the branches reviewed, by ID
 	// Comments are the user's on sessions' changes, kept apart (written.go).
 	Comments []Comment `json:"comments,omitempty"`
 	Messages []Message `json:"messages,omitempty"` // and the messages of them the user reworded and did not send

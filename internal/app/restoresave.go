@@ -65,6 +65,7 @@ func (s *State) snapshotDrafts() (restore.Workspace, drafts) {
 		Languages: cloneStringMap(s.restore.languages), Accepted: cloneHistory(s.accepted),
 		Name: s.space.name, File: s.space.file, Settings: s.space.settings,
 	}
+	w.Branches = s.keptBranches()
 	w.Reviewed, w.Comments = s.keptReviews(w.Sessions), s.keptComments(w.Sessions)
 	w.Messages = s.keptMessages(w.Sessions)
 	s.snapshotProjects(&w)

@@ -51,12 +51,12 @@ func (s *State) commentHere() {
 		s.keepComment()
 		return
 	}
-	if cl := s.shownChanges(); cl != nil && cl.agent != "" {
+	if cl := s.shownChanges(); cl != nil && cl.isReview() {
 		if it, ok := cl.selected(); ok && it.comment != "" && cl.brief.at == "" {
 			s.editComment(it.comment)
 			return
 		}
-		s.commentOn(restore.Comment{Session: cl.agent}, chosenLines{})
+		s.commentOn(restore.Comment{Session: cl.reviewID()}, chosenLines{})
 		return
 	}
 	dv := s.shownDiff()

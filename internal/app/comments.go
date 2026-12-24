@@ -139,7 +139,7 @@ func (s *State) keptComments(sessions []agent.Session) []restore.Comment {
 		comments = draftIn(comments, b.c, b.text.Value())
 	}
 	for _, c := range comments {
-		if slices.ContainsFunc(sessions, func(k agent.Session) bool { return k.ID == c.Session }) {
+		if s.keepsReview(c.Session, sessions) {
 			out = append(out, c)
 		}
 	}
@@ -245,11 +245,20 @@ func (s *State) placeComments(dv *diffView) {
 	}
 }
 
+// keepsReview reports a review whose marks and comments are kept with the
+// workspace: of a branch, or of one of sessions.
+func (s *State) keepsReview(id string, sessions []agent.Session) bool {
+	return restore.IsBranchReview(id) || slices.ContainsFunc(sessions, func(k agent.Session) bool { return k.ID == id })
+}
+
 // holdNoted keeps session on the list while there are comments on it, or one
 // is being written: one seen elsewhere first is this workspace's from then
 // on, which keeps it, and one taken off the list whose review is still open
 // is there again.
 func (s *State) holdNoted(session string) {
+	if restore.IsBranchReview(session) {
+		return // no session: keepsReview keeps what is written on it
+	}
 	all, _ := s.commentCount(session)
 	noted := all > 0 || s.messageOf(session) != nil || s.commentBox.open && s.commentBox.c.Session == session
 	sess := s.agents.sessions[session]
@@ -315,7 +324,7 @@ func (s *State) commentPaths(session string) map[string]bool {
 // reviewPageOf is an open list of session's changes, or nil.
 func (s *State) reviewPageOf(session string) *changeList {
 	for _, cl := range s.changes {
-		if cl.agent == session && cl.loaded {
+		if cl.reviewID() == session && cl.loaded {
 			return cl
 		}
 	}
@@ -366,7 +375,7 @@ func (s *State) commentsOf(session string, cl *changeList) []restore.Comment {
 // listComments puts session's comments on its open pages, in their order.
 func (s *State) listComments(session string) {
 	for _, cl := range s.changes {
-		if cl.agent != session {
+		if cl.reviewID() != session {
 			continue
 		}
 		comments := s.commentsOf(session, cl)
@@ -414,12 +423,12 @@ func (s *State) commentRow(id string, cl *changeList, c *restore.Comment, select
 // sendButton is the page heading's way to the comments: to send those not
 // sent yet, else to where they are listed. nil: there are none.
 func (s *State) sendButton(v paneView, cl *changeList, like layout.Button) layout.Node {
-	all, unsent := s.commentCount(cl.agent)
-	if all == 0 && s.messageOf(cl.agent) == nil {
+	all, unsent := s.commentCount(cl.reviewID())
+	if all == 0 && s.messageOf(cl.reviewID()) == nil {
 		return nil
 	}
 	like.ID, like.Label = v.id(idChangesSend), strconv.Itoa(all)+pluralWord(all, " comment", " comments")
-	if unsent == 0 && s.messageOf(cl.agent) != nil {
+	if unsent == 0 && s.messageOf(cl.reviewID()) != nil {
 		like.Label = "Send Message…"
 		return like
 	}
@@ -430,6 +439,9 @@ func (s *State) sendButton(v paneView, cl *changeList, like layout.Button) layou
 	short := like
 	like.Label = "Send " + strconv.Itoa(unsent) + pluralWord(unsent, " Comment…", " Comments…")
 	like.Tooltip = s.tip("Look at them together, then type them into the agent's prompt", mSendComments)
+	if cl.branch != nil {
+		like.Tooltip = s.tip("Look at them together, then copy them or give them to an agent", mSendComments)
+	}
 	short.Label, short.Tooltip = "Send "+strconv.Itoa(unsent)+"…", like.Label
 	short.Access.Label = like.Label
 	return layout.Fit{Preferred: like, Fallback: short}
@@ -779,7 +791,7 @@ func (s *State) reviewSession() string {
 		return ""
 	}
 	if cl := s.shownChanges(); cl != nil {
-		return cl.agent
+		return cl.reviewID()
 	}
 	return ""
 }

@@ -270,6 +270,7 @@ func readDiffDisk(root, path, lang string) (diffDisk, error) {
 // side.
 func (s *State) baseReader(path, rev string) func(context.Context) (diffSide, error) {
 	root, store := s.root, s.localStore()
+	_, rev, _ = branchRevOf(rev)
 	id, fallback, session := sessionOf(rev)
 	var firstTool time.Time
 	var files []string
@@ -627,6 +628,7 @@ func (s *State) compareLines(dv *diffView, from *openFile, ver uint64, lang stri
 	dv.configChanges, dv.configOK = nil, false
 
 	path, base, disk, review := dv.path, dv.base.Lines, dv.disk, dv.review != ""
+	keysOf := markKeys(dv.rev)
 	var text buffer.Text
 	var workEndings workspace.Endings
 	if from != nil {
@@ -660,13 +662,13 @@ func (s *State) compareLines(dv *diffView, from *openFile, ver uint64, lang stri
 			return result, err
 		}
 		result.work, result.ops = work, diff.Tidy(base, ops)
-		result.keys = hunkKeys(base, work, result.ops)
+		result.keys = keysOf(base, work, result.ops)
 		result.endings = ending
 		if review {
 			result.texts = [2]*anchor.Text{anchor.Read(base), anchor.Read(work)}
 		}
 		if unsaved {
-			result.under = underKeys(ctx, base, work, disk, workEndings, diskEnds, gone)
+			result.under = underKeys(ctx, keysOf, base, work, disk, workEndings, diskEnds, gone)
 		}
 		result.removed, result.added = diffStats(result.ops)
 		result.pairs, result.rpairs = diff.Pairs(result.ops), map[int]int{}

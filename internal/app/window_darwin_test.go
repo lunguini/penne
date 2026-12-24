@@ -918,6 +918,7 @@ func TestDesignReviewSnapshots(t *testing.T) {
 		{"commit", commitSnapshot},
 		{"agent-review", agentReviewSnapshot},
 		{"review-page", reviewPageSnapshot},
+		{"branch-review", branchReviewSnapshot},
 		{"review-whole", wholeReviewSnapshot},
 		{"review-committed", reviewCommittedSnapshot},
 		{"review-brief", reviewBriefSnapshot},

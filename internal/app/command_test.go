@@ -465,7 +465,7 @@ func TestCommandReview(t *testing.T) {
 
 	d, sh := launchShell(t, elsewhere)
 	_, r := ask(t, d, asking(remote.Review, false, askedFile(root)))
-	if r.Error != "" || r.What != "Comparing topic with main" {
+	if r.Error != "" || r.What != "Reviewing topic" {
 		t.Fatalf("%+v", r)
 	}
 	listed := func() []string {
@@ -477,10 +477,10 @@ func TestCommandReview(t *testing.T) {
 		}
 		return out
 	}
-	if got := listed(); sh.keyWindow().s.root != root || !slices.Equal(got, []string{"a.txt"}) { // not what main did since
+	if got := listed(); sh.keyWindow().s.root != root || sh.keyWindow().s.shownChanges().branch == nil || !slices.Equal(got, []string{"a.txt"}) { // not what main did since
 		t.Fatalf("root %q lists %q", sh.keyWindow().s.root, got)
 	}
-	if name := sh.keyWindow().s.tabName(sh.keyWindow().s.currentFile().path); name != "Compare · main" {
+	if name := sh.keyWindow().s.tabName(sh.keyWindow().s.currentFile().path); name != "Review · topic" {
 		t.Fatalf("tab %q", name)
 	}
 

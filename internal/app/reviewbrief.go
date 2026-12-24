@@ -167,6 +167,9 @@ func briefChecks(sess *agent.Session) (checks []agent.Check, always int) {
 // briefControls are the parts of cl's brief that have more to show, by ID,
 // top to bottom, each with its control's label.
 func (s *State) briefControls(cl *changeList) (ids []string, labels map[string]string) {
+	if cl.branch != nil {
+		return s.branchControls(cl), nil
+	}
 	sess := s.briefSession(cl)
 	if sess == nil {
 		return nil, nil
@@ -198,8 +201,12 @@ func (s *State) briefControls(cl *changeList) (ids []string, labels map[string]s
 	return ids, labels
 }
 
-// briefToggle shows the rest of a part, or less of it.
-func (s *State) briefToggle(cl *changeList, id string) {
+// briefToggle shows the rest of a part, or less of it. In a branch's brief a
+// control may do something else.
+func (s *State) briefToggle(cl *changeList, id string, fx flatte.Effects[State]) {
+	if cl.branch != nil && s.branchPress(cl, id, fx) {
+		return
+	}
 	b := &cl.brief
 	if b.open == nil {
 		b.open = map[string]bool{}
@@ -211,12 +218,12 @@ func (s *State) briefToggle(cl *changeList, id string) {
 }
 
 // briefClick handles a press on a control.
-func (s *State) briefClick(cl *changeList, target string) bool {
+func (s *State) briefClick(cl *changeList, target string, fx flatte.Effects[State]) bool {
 	id, ok := strings.CutSuffix(target, briefMore)
 	if ids, _ := s.briefControls(cl); !ok || !slices.Contains(ids, id) {
 		return false
 	}
-	s.briefToggle(cl, id)
+	s.briefToggle(cl, id, fx)
 	s.focus.Select(int(PaneEditor))
 	return true
 }
@@ -224,7 +231,7 @@ func (s *State) briefClick(cl *changeList, target string) bool {
 // briefKey moves the keyboard between the first file and the controls
 // above it, and shows more or less with Enter or Space. Past the first
 // control, Up shows the top of the page.
-func (s *State) briefKey(cl *changeList, k flatte.KeyEvent) bool {
+func (s *State) briefKey(cl *changeList, k flatte.KeyEvent, fx flatte.Effects[State]) bool {
 	ids, _ := s.briefControls(cl)
 	i := slices.Index(ids, cl.brief.at)
 	if i < 0 {
@@ -249,7 +256,7 @@ func (s *State) briefKey(cl *changeList, k flatte.KeyEvent) bool {
 	case i < 0:
 		return false
 	case k.Key == flatte.KeyEnter || k.Key == flatte.KeyCharacter && k.Rune == ' ':
-		s.briefToggle(cl, ids[i])
+		s.briefToggle(cl, ids[i], fx)
 		return true
 	case k.Key == flatte.KeyDown && i+1 < len(ids):
 		cl.brief.at = ids[i+1]
@@ -296,6 +303,9 @@ func (s *State) revealChange(cl *changeList) {
 
 // briefNode is the brief, or nil when there is nothing to say.
 func (s *State) briefNode(v paneView, cl *changeList, g bool) layout.Node {
+	if cl.branch != nil {
+		return s.branchBrief(v, cl, g)
+	}
 	sess := s.briefSession(cl)
 	if sess == nil {
 		return nil

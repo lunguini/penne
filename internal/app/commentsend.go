@@ -43,6 +43,27 @@ const (
 	sendLines   = 16
 )
 
+// sendCopied is the message of a branch's review that goes to no session: it
+// is Markdown, to paste wherever the branch is discussed.
+const sendCopied = "\x00copied"
+
+// reviewOfCommits reports a review of a branch as it is in a commit: what the
+// disk has is something else.
+func (s *State) reviewOfCommits(id string) bool {
+	if !restore.IsBranchReview(id) {
+		return false
+	}
+	if cl := s.reviewPageOf(id); cl != nil {
+		return cl.fixed()
+	}
+	dv := s.shownDiff()
+	if dv == nil || dv.review != id {
+		return true
+	}
+	_, _, pair := revPair(dv.rev)
+	return pair
+}
+
 // sendSheet is the sheet's state. A message the user changed is there again
 // until it is sent (agentState.messages).
 type sendSheet struct {
@@ -110,7 +131,7 @@ func (b *sendSheet) edited() bool {
 func (s *State) keptMessages(sessions []agent.Session) []restore.Message {
 	var out []restore.Message
 	for _, m := range s.messagesNow() {
-		if slices.ContainsFunc(sessions, func(k agent.Session) bool { return k.ID == m.Session }) {
+		if s.keepsReview(m.Session, sessions) {
 			out = append(out, m)
 		}
 	}
@@ -133,13 +154,13 @@ func (s *State) openSend(fx flatte.Effects[State]) {
 		s.notice = "No comments to send"
 		return
 	}
-	root := s.root
+	root, onDisk := s.root, !s.reviewOfCommits(session)
 	flatte.Latest(fx, "review.send",
 		func(context.Context) ([]messageItem, error) {
 			read := map[string]messageItem{}
 			for i := range items {
 				it := &items[i]
-				if it.c.Path == "" {
+				if it.c.Path == "" || !onDisk { // the disk has another version of a branch not checked out
 					continue
 				}
 				got, ok := read[it.c.Path]
@@ -162,6 +183,9 @@ func (s *State) openSend(fx flatte.Effects[State]) {
 			}
 			s.closeOverlay()
 			s.send = sendSheet{open: true, id: newCommentID(), review: session, to: session, items: items, focus: idSendText}
+			if restore.IsBranchReview(session) {
+				s.send.to = sendCopied
+			}
 			b, m := &s.send, s.messageOf(session)
 			b.text.SetSoftWrap(true)
 			if m != nil && slices.Contains(s.sendTo(), m.To) {
@@ -191,6 +215,9 @@ func (s *State) closeSend() {
 func (s *State) composeSend() {
 	b := &s.send
 	kind, cwd := agent.Claude, ""
+	if b.to == sendCopied {
+		kind, cwd = "", s.rootAbs()
+	}
 	if sess := s.agents.sessions[b.to]; sess != nil {
 		kind, cwd = sess.Agent, sess.Cwd
 	}
@@ -202,7 +229,11 @@ func (s *State) composeSend() {
 // keeps the place it is given there.
 func (s *State) commentsMessage(items []messageItem, kind agent.Kind, cwd string) string {
 	var out strings.Builder
-	out.WriteString(pluralWord(len(items), "Review comment:", "Review comments:"))
+	if review := s.send.review; restore.IsBranchReview(review) {
+		out.WriteString(pluralWord(len(items), "Review comment on ", "Review comments on ") + "`" + branchReviewName(review) + "`:")
+	} else {
+		out.WriteString(pluralWord(len(items), "Review comment:", "Review comments:"))
+	}
 	for i := range items {
 		it := &items[i]
 		out.WriteString("\n\n")
@@ -223,7 +254,7 @@ func (s *State) commentsMessage(items []messageItem, kind agent.Kind, cwd string
 // not by the time the agent reads it.
 func (s *State) commentedAt(it messageItem, kind agent.Kind, cwd string) string {
 	c := &it.c
-	ref := agentRef{path: onDisk(s.rootAbs(), c.Path), missing: it.missing}
+	ref := agentRef{path: onDisk(s.rootAbs(), c.Path), missing: it.missing || s.reviewOfCommits(c.Session)}
 	busy := false
 	if sess := s.agents.sessions[c.Session]; sess != nil {
 		busy = sess.State == agent.Working
@@ -244,6 +275,12 @@ func (s *State) commentedAt(it messageItem, kind agent.Kind, cwd string) string 
 		}
 	}
 	place := ref.place(kind, cwd)
+	if s.send.to == sendCopied {
+		place = "`" + place + "`"
+		if why == "" { // whoever reads it has no file at hand
+			why = ":"
+		}
+	}
 	if why == "" {
 		return place
 	}
@@ -266,6 +303,9 @@ func (s *State) commentedAt(it messageItem, kind agent.Kind, cwd string) string 
 // whatever became of it.
 func (s *State) sendTo() []string {
 	out := []string{s.send.review}
+	if restore.IsBranchReview(s.send.review) {
+		out[0] = sendCopied
+	}
 	for _, sess := range s.sendTargets() {
 		if sess.ID != s.send.review {
 			out = append(out, sess.ID)
@@ -286,6 +326,12 @@ func (s *State) stepSendTo(d int) {
 // sendStatus is what to know before sending now, and whether it can be.
 func (s *State) sendStatus() (status string, can bool) {
 	b := &s.send
+	if b.to == sendCopied {
+		if b.left > 0 {
+			status = strconv.Itoa(b.left) + pluralWord(b.left, " comment is", " comments are") + " not in the message you began."
+		}
+		return status, false
+	}
 	sess := s.agents.sessions[b.to]
 	if sess == nil {
 		return "The session is not known any more.", false
@@ -416,6 +462,9 @@ func (s *State) sendStops() []string {
 	if len(s.sendTo()) > 1 {
 		stops = append(stops, idSendPrev, idSendNext)
 	}
+	if s.send.to == sendCopied {
+		return stops
+	}
 	return append(stops, idSendGo)
 }
 
@@ -450,6 +499,10 @@ func (s *State) sendKey(k flatte.KeyEvent, fx flatte.Effects[State]) {
 	}
 	switch {
 	case k.Key == flatte.KeyEnter && (k.Mod.Contains(flatte.ModSuper) || k.Mod.Contains(flatte.ModCtrl)):
+		if b.to == sendCopied {
+			s.sendPress(idSendCopy, fx)
+			return
+		}
 		s.sendComments(fx)
 	case k.Key == flatte.KeyEscape && k.Mod == 0:
 		s.closeSend()
@@ -487,6 +540,9 @@ func (s *State) sendView(frameW int, g bool) layout.Node {
 	sess := s.agents.sessions[b.to]
 	var header []layout.Node
 	title := "Unknown session"
+	if b.to == sendCopied {
+		title = "As Markdown"
+	}
 	if sess != nil {
 		title = sessionTitle(sess)
 		header = append(header, agentIcon(sess.Agent))
@@ -511,6 +567,9 @@ func (s *State) sendView(frameW int, g bool) layout.Node {
 		return layout.Button{NodeBase: layout.NodeBase{ID: id, Tooltip: tip}, Label: label, Plain: plain, Focused: b.focus == id}
 	}
 	buttons := []layout.Node{button(idSendCopy, "Copy", "", true)}
+	if b.to == sendCopied { // the one thing to do with it
+		buttons = nil
+	}
 	for _, stop := range s.sendStops() {
 		switch stop {
 		case idSendAnew:
@@ -525,6 +584,9 @@ func (s *State) sendView(frameW int, g bool) layout.Node {
 	}
 	send := button(idSendGo, "Type into Prompt", "You press Enter there  "+commentKeys(g), false)
 	send.Disabled = !can
+	if b.to == sendCopied {
+		send = button(idSendCopy, "Copy", "Copy  "+commentKeys(g), false)
+	}
 	buttons = append(buttons, layout.NewSpacer(), send)
 	body = append(body, layout.Row{NodeBase: layout.NodeBase{W: layout.Grow(1), Gap: 1}, Align: layout.AlignCenter, Children: buttons})
 	return kit.Popover{ID: idSend, Anchor: idSendAnchor, Width: sendWidth(frameW, g), Header: header, Inset: true,

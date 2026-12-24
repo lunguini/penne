@@ -69,7 +69,9 @@ type changeList struct {
 	name    string // what against is called ("": as it is written)
 	// agent is the session an Agents row opened the list for ("": none),
 	// whatever session filters: its diffs review its changes.
-	agent  string
+	agent string
+	// branch is the branch it reviews (branchreview.go; nil: none).
+	branch *branchReview
 	loaded bool // set holds a listing (kept while a refresh runs)
 	err    error
 	set    vcs.ChangeSet
@@ -82,8 +84,9 @@ type changeList struct {
 	work      workState // where a session's changes are (workUnknown: rows are not told apart by session)
 	// items are the page's rows a selection moves through, in its order
 	// (arrange), and list the selection among them; touched: the user
-	// chose it.
-	items      []changeItem
+	// chose it. all is every file but those of the more row, whatever the
+	// page is narrowed to.
+	items, all []changeItem
 	mechanical []changeItem // the files the fold stands for
 	noted      []string     // the comments on the review, in its order (comments.go)
 	list       flatui.List
@@ -170,6 +173,9 @@ func (s *State) showChangeList(want changeList, fx flatte.Effects[State]) *chang
 
 // key is cl's key in State.changes (and its tab's).
 func (cl *changeList) key() string {
+	if cl.branch != nil {
+		return cl.dir + reviewSep + cl.branch.id
+	}
 	if cl.against != "" {
 		return compareKey(cl.dir, cl.against)
 	}
@@ -185,6 +191,10 @@ func (s *State) openCompare(ref string, fx flatte.Effects[State]) {
 // loadChanges lists cl's files off the loop, keeping the old listing on
 // screen until the new one arrives.
 func (s *State) loadChanges(cl *changeList, fx flatte.Effects[State]) {
+	if cl.branch != nil {
+		s.loadBranchReview(cl, fx)
+		return
+	}
 	root, dir, key, against := s.root, cl.dir, cl.key(), cl.against
 	mine := s.sessionList(cl)
 	cl.listing = true
@@ -245,7 +255,7 @@ func (s *State) loadChanges(cl *changeList, fx flatte.Effects[State]) {
 				cl.set, cl.rows, cl.work, cl.moreTotal, cl.loaded = l.set, l.rows, l.work, l.more, true
 				cl.stamps, cl.unlisted = l.stamps, l.unlisted
 				cl.arrange()
-				s.listComments(cl.agent)
+				s.listComments(cl.reviewID())
 				if sess := s.briefSession(cl); sess != nil {
 					sess.FilesChanged(l.newest)
 				}
@@ -281,6 +291,9 @@ func realPath(p string) string {
 func (s *State) refreshChanges(dir string, fx flatte.Effects[State]) {
 	s.loadGitStatus(fx)
 	for _, cl := range s.changes {
+		if cl.fixed() { // what its branch does is followBranchReviews' to see
+			continue
+		}
 		top := cl.set.Top
 		if top == "" {
 			top = cl.dir
@@ -295,7 +308,7 @@ func (s *State) refreshChanges(dir string, fx flatte.Effects[State]) {
 // is another now: one may have changed that they do not list.
 func (s *State) relistReviews(fx flatte.Effects[State]) {
 	for _, cl := range s.changes {
-		if cl.agent != "" && cl.loaded && !cl.listing {
+		if cl.isReview() && !cl.fixed() && cl.loaded && !cl.listing {
 			s.loadChanges(cl, fx)
 		}
 	}
@@ -336,8 +349,8 @@ func (s *State) openChangeTab(cl *changeList, i int, keep bool, fx flatte.Effect
 	cl.brief.at = ""
 	rev := cl.reviewRev()
 	s.openDiffTab(cl.rows[i].path, rev, true, keep, fx)
-	if dv := s.diffs[diffKey(cl.rows[i].path, rev)]; dv != nil && cl.agent != "" {
-		dv.review = cl.agent
+	if dv := s.diffs[diffKey(cl.rows[i].path, rev)]; dv != nil && cl.isReview() {
+		dv.review = cl.reviewID()
 	}
 }
 
@@ -360,7 +373,7 @@ func (s *State) changesClick(target string, fx flatte.Effects[State]) bool {
 	}
 	if target == idChangesSend {
 		s.focus.Select(int(PaneEditor))
-		if s.hasToSend(cl.agent) {
+		if s.hasToSend(cl.reviewID()) {
 			s.openSend(fx)
 		} else if len(cl.noted) > 0 {
 			cl.brief.at = ""
@@ -377,7 +390,7 @@ func (s *State) changesClick(target string, fx flatte.Effects[State]) bool {
 		}
 		return true
 	}
-	if s.briefClick(cl, target) {
+	if s.briefClick(cl, target, fx) {
 		return true
 	}
 	if target == idChangesMechanical {
@@ -439,7 +452,7 @@ func (s *State) changesKey(k flatte.KeyEvent, fx flatte.Effects[State]) bool {
 	if cl == nil {
 		return false
 	}
-	if s.briefKey(cl, k) {
+	if s.briefKey(cl, k, fx) {
 		return true
 	}
 	it, ok := cl.selected()
@@ -534,6 +547,9 @@ const bySession = " by this session"
 
 // changesSummary is the page's heading: how many files, where, since when.
 func changesSummary(cl *changeList) string {
+	if cl.branch != nil {
+		return cl.branchSummary()
+	}
 	n := cl.own()
 	what := strconv.Itoa(n) + " " + pluralWord(n, "file changed", "files changed")
 	if n == 0 {
@@ -569,6 +585,8 @@ func (s *State) changesPageAt(v paneView, cl *changeList, g bool, p *theme.Palet
 		return note("Listing changes…")
 	case errors.Is(cl.err, vcs.ErrNoRepo):
 		return emptyState("Not in a git repository", s.tildePath(cl.dir)+" is not in a git repository, so there is nothing to compare.", false)
+	case cl.err != nil && !cl.loaded && cl.branch != nil:
+		return s.branchFailed(v, cl)
 	case cl.err != nil && !cl.loaded:
 		return emptyState("Could not list changes", cl.err.Error(), false)
 	}
@@ -606,9 +624,21 @@ func (s *State) changesPageAt(v paneView, cl *changeList, g bool, p *theme.Palet
 	focused := v.focused()
 	var rows []layout.Node
 	comments := 0
+	win := s.reviewWindow(cl)
 	for k, it := range cl.items {
+		if win.skips(cl, k) {
+			if it.comment != "" {
+				comments++
+			}
+			continue
+		}
+		rows = append(rows, win.gap()...)
 		if it.group {
-			rows = append(rows, kit.Divider{Title: it.head, First: k == 0}.Layout())
+			div := kit.Divider{Title: it.head, First: k == 0}
+			if k > 0 && cl.branch != nil {
+				div.ID = v.id(idReviewGroup)
+			}
+			rows = append(rows, div.Layout())
 		}
 		if it.comment != "" {
 			if c := s.comment(it.comment); c != nil {
@@ -628,6 +658,7 @@ func (s *State) changesPageAt(v paneView, cl *changeList, g bool, p *theme.Palet
 		rows = append(rows, changeFileRow(v.id(changeRowPrefix)+strconv.Itoa(it.row), cl.rows[it.row].Change, k == cl.list.Cursor() && cl.brief.at == "", focused, dc, s.reviewState(cl, it.row)...))
 		rows = append(rows, s.changeSymbolRowsAt(v, cl, it.row, dc)...)
 	}
+	rows = append(rows, win.gap()...)
 	if len(rows) == 0 {
 		rows = append(rows, layout.Label{NodeBase: layout.NodeBase{PadLeft: 1}, Text: cl.nothing(), Style: subtle, Wrap: true})
 	}

@@ -187,8 +187,8 @@ func Menus(s *State) []flatte.Menu {
 	// application menu (with About), a terminal in File.
 	settings := item(mSettings)
 	settings.Role = flatte.MenuRoleSettings
-	branches := item(mBranches)
-	branches.Disabled = s.branches.info.Top == ""
+	branches, reviewBranch := item(mBranches), item(mReviewBranch)
+	branches.Disabled, reviewBranch.Disabled = s.branches.info.Top == "", s.branches.info.Top == ""
 	saveWorkspaceAs, renameWorkspace := item(mSaveWorkspaceAs), item(mRenameWorkspace)
 	saveWorkspaceAs.Disabled, renameWorkspace.Disabled = s.noFolder, s.noFolder
 	removeFolder := item(mRemoveFolder)
@@ -240,7 +240,7 @@ func Menus(s *State) []flatte.Menu {
 		},
 		menuRefactorPrefix: s.refactorItems(),
 		menuViewPrefix:     append([]flatte.MenuItem{files, agents, outline, problems, item(mRunLinters), termItem, item(mResetToolLayout), sep, item(mZoomIn), item(mZoomOut), item(mZoomReset), sep, language, softWrap, mdPreview, annotate, branches, sep, nextTab, prevTab, sep}, append(splits, sep, item(mShowWelcome))...),
-		menuReviewPrefix:   {item(mChangedFiles), changes, sep, semanticDiff, sep, nextChange, prevChange, peekChange, revertChange, s.stageLinesItem(), sep, nextUnreviewed, acceptNext, sep, comment, nextComment, prevComment, sendComments},
+		menuReviewPrefix:   {item(mChangedFiles), reviewBranch, changes, sep, semanticDiff, sep, nextChange, prevChange, peekChange, revertChange, s.stageLinesItem(), sep, nextUnreviewed, acceptNext, sep, comment, nextComment, prevComment, sendComments},
 		menuGitPrefix:      s.gitItems(),
 		menuAgentsPrefix:   append([]flatte.MenuItem{item(mNewAgent), item(mNewAgentWith), waiting, rename, item(mSendToAgent), sep}, agentItems...),
 		menuTermPrefix: append([]flatte.MenuItem{
@@ -705,6 +705,8 @@ func (s *State) menu(id string, fx flatte.Effects[State]) {
 		s.branchWrite("Pulling…", vcs.Pull, nil, true, fx)
 	case mFetch:
 		s.branchWrite("Fetching…", vcs.Fetch, nil, false, fx)
+	case mReviewBranch:
+		s.openRefPick("")
 	case mChangedFiles:
 		session := ""
 		if sel := s.selectedSession(); s.narrowed() && sel.Detailed() {

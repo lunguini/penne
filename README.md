@@ -147,6 +147,7 @@ git show HEAD | penne -       # what is piped in
 penne --wait notes.md         # returns once the tab is closed
 penne --diff old.go new.go    # compare two files
 penne review                  # what the agent did here, else this branch's changes
+penne review origin/topic     # a branch's changes, checked out or not
 ```
 
 While a command waits, a bar over the tab says so; **Save and Finish** (`⇧⌘S`,

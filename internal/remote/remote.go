@@ -80,7 +80,7 @@ type Request struct {
 	Files   []File `json:"files,omitempty"`
 	Wait    bool   `json:"wait,omitempty"`    // answer again once what was opened is closed
 	Window  string `json:"window,omitempty"`  // the Penne window whose terminal asks (agent.WindowID)
-	Session string `json:"session,omitempty"` // Review: the session, by the start of its ID
+	Session string `json:"session,omitempty"` // Review: a branch by its name, or a session by the start of its ID
 }
 
 // Reply is one line from Penne.
@@ -169,7 +169,7 @@ func (r *Request) check() error {
 	if len(r.Files) < least {
 		return errors.New("a file is missing")
 	}
-	if len(r.Window) > 128 || len(r.Session) > 128 {
+	if len(r.Window) > 128 || len(r.Session) > 256 {
 		return errors.New("Penne does not know this request")
 	}
 	for _, f := range r.Files {

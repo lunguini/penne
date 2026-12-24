@@ -399,6 +399,8 @@ func (s *State) inputChanged(id string, fx flatte.Effects[State]) {
 	switch id {
 	case idLanguageQuery:
 		s.language.rank()
+	case idRefPickQuery:
+		s.refPick.rank()
 	case idFontQuery:
 		s.settings.fontPick.rank(s.settings.fonts.families)
 	case idQuickOpenQuery:

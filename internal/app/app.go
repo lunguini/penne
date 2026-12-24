@@ -153,7 +153,9 @@ type State struct {
 	diffs             map[string]*diffView   // open diff tabs by the file they show
 	changes           map[string]*changeList // open changes tabs by the folder they list
 	branches          branchesState
-	branchesSeen      map[string]vcs.BranchState // by project, as last listed
+	refPick           refPicker
+	reviewed          map[string]*restore.BranchReview // the branches reviewed, by their reviews' ID
+	branchesSeen      map[string]vcs.BranchState       // by project, as last listed
 	branchWriteActive bool
 	// active is the project the window is about ("": the workspace); seen
 	// are the tree row and file it last followed.
@@ -549,6 +551,9 @@ func Handle(s *State, ev flatte.Event, fx flatte.Effects[State]) {
 	s.followNavigation() // where the caret is before the event: work that landed since may have moved it
 	s.syncHits()         // and the search results where a file changed on disk has them
 	_, s.keyed = ev.(flatte.KeyEvent)
+	if m, press := ev.(flatte.MouseEvent); s.keyed || press && m.Action == flatte.MousePress {
+		s.noteLook()
+	}
 	defer s.noteDocs()      // the very last: the documents as this window followed them (shareddocs.go)
 	defer s.noteFocus()     // where the keyboard ended up, and came from (toolfocus.go)
 	defer s.settleWaits(fx) // the commands whose tab went
@@ -677,6 +682,7 @@ func (s *State) adoptLayout(rects map[string]layout.Rect, points map[string]layo
 			s.pointRects[id] = r
 		}
 	}
+	s.measureBranchReview(points)
 	if r, ok := rects[idCommentText]; ok {
 		s.commentBox.text.SetSize(r.W, r.H)
 	}

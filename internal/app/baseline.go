@@ -83,8 +83,12 @@ func sessionOf(rev string) (id, fallback string, ok bool) {
 	return id, fallback, ok
 }
 
-// gitRev is the git revision rev stands on: itself, unless a sessionRev.
+// gitRev is the git revision rev stands on: itself, unless a sessionRev or
+// a branchRev.
 func gitRev(rev string) string {
+	if _, revs, ok := branchRevOf(rev); ok {
+		return revs
+	}
 	if _, fallback, ok := sessionOf(rev); ok {
 		return fallback
 	}
@@ -447,11 +451,17 @@ func sessionCommitted(ctx context.Context, root, path, rev string, base vcs.Base
 
 func sameText(a, b vcs.Base) bool { return a.New == b.New && slices.Equal(a.Lines, b.Lines) }
 
-// reviewRev is the revision a review of cl's files compares with: in a
+// reviewRev is the revision a review of cl's files compares with: a branch's
+// where it left its base, with the commit it is at or the working copy; in a
 // worktree Penne made for a session, where its branch began; anywhere
 // else, the file before the session, or as the commit cl lists against has
 // it (sessionList).
 func (cl *changeList) reviewRev() string {
+	if br := cl.branch; br != nil && br.inWork {
+		return branchRev(br.id, br.got.Fork, "")
+	} else if br != nil {
+		return branchRev(br.id, br.got.Fork, br.got.Tip)
+	}
 	if cl.agent == "" || cl.set.Linked && vcs.SessionBranch(cl.set.Branch) {
 		return cl.set.Base
 	}
