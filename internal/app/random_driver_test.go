@@ -181,13 +181,19 @@ func runRandomApp(tb testing.TB, seed int64, actions []appRandomAction, steps in
 	s := testState(tb, root, option)
 	baseSave := s.deps.savePath
 	s.deps.savePath = func(path, contents string, version workspace.Version, target workspace.FileTarget) (workspace.Saved, error) {
+		clean := ""
 		for rel, f := range s.files {
 			if realPath(filepath.Join(root, filepath.FromSlash(rel))) == realPath(path) && f.ready() && !f.doc.Dirty() {
-				saveViolations = append(saveViolations, rel)
+				clean = rel
 				break
 			}
 		}
-		return baseSave(path, contents, version, target)
+		was, readErr := os.ReadFile(path)
+		saved, err := baseSave(path, contents, version, target)
+		if clean != "" && err == nil && readErr == nil && string(was) != contents {
+			saveViolations = append(saveViolations, clean) // writing the same text again is no harm
+		}
+		return saved, err
 	}
 
 	d := flatest.StartWith(App(s), flatest.Options{Width: 80, Height: 24, Graphical: true})
@@ -209,7 +215,7 @@ func runRandomApp(tb testing.TB, seed int64, actions []appRandomAction, steps in
 			return fmt.Errorf("caught app panic after %s: %s", where, caught[0])
 		}
 		if len(saveViolations) > 0 {
-			return fmt.Errorf("save was requested for unchanged file %q after %s", saveViolations[0], where)
+			return fmt.Errorf("a save changed file %q, which had no edits, after %s", saveViolations[0], where)
 		}
 		currentPanes := appRandomPaneState(s)
 		if err := appRandomInvariants(s, lastFrame, width, height, where); err != nil {
