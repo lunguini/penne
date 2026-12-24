@@ -181,6 +181,36 @@ func (s *State) joinFolders(nodes []flatui.TreeNode, joined map[string]string) [
 	return out
 }
 
+// findTwins notes the files of one folder that only their endings tell apart:
+// Table.vue and Table.spec.ts.
+func (s *State) findTwins(es []workspace.Entry) {
+	first := make(map[string]string, len(es)) // by stem, the first file with it
+	for _, e := range es {
+		end := kit.NameEnd(e.Name)
+		if e.Dir || end == 0 {
+			continue
+		}
+		stem := e.Name[:len(e.Name)-end]
+		if other, ok := first[stem]; ok {
+			s.twins[other], s.twins[e.Path] = true, true
+		} else {
+			first[stem] = e.Path
+		}
+	}
+}
+
+// nameEnd is how much of a file's name stays at its end when it is cut off:
+// nothing where its icon says as much, so that the room goes to the name; its
+// ending where that is what sets it apart (a twin beside it, .d.ts, a test) or
+// no icon of its own tells the kind, as in a terminal.
+func (s *State) nameEnd(row flatui.TreeRow, icons bool) int {
+	end := kit.NameEnd(row.Label)
+	if ext := len(path.Ext(row.Label)); !icons || end > ext || s.twins[row.ID] || fileIcon(row.Label) == layout.IconFile {
+		return end
+	}
+	return 0
+}
+
 // treeRowOf is the ID of the row that stands for id in the tree: its own, or the
 // joined folders' it is in the middle of.
 func (s *State) treeRowOf(id string) string {

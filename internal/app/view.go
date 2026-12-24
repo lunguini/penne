@@ -39,7 +39,8 @@ const (
 // window).
 const (
 	treeMinW, treeMaxW         = 24, 36
-	windowTreeW                = 30 // where a fifth of the window is less
+	windowTreeW, wideTreeW     = 30, 40 // a window's, by its width (treeWidth)
+	wideWindowW                = 140    // where it grows from one to the other
 	sessionsMinW, sessionsMaxW = 28, 40
 	sessionsHideBelow          = 100 // narrower frames hide the sessions pane
 )
@@ -699,6 +700,7 @@ func (s *State) treeRow(row flatui.TreeRow, prefix, cursor string, g, focused bo
 			r.Runs = treeFindRuns(row.Label, from, to)
 		}
 	}
+	r.ShowWhole = true
 	if g {
 		r.LitLevel = s.litLevel(row)
 	}
@@ -708,7 +710,7 @@ func (s *State) treeRow(row flatui.TreeRow, prefix, cursor string, g, focused bo
 	}
 	if !folder {
 		r.TitleColor = layout.ColorSecondary
-		r.KeepEnd = kit.NameEnd(row.Label) // a cut-off name still says what it is
+		r.KeepEnd = s.nameEnd(row, g)
 	}
 	if s.ignored[row.ID] || placeholder {
 		r.TitleColor = ignoredStyle().Color

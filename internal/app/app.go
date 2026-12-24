@@ -104,6 +104,7 @@ type State struct {
 	tabPoints  bool
 	treeWheel  float64                         // trackpad scrolling over the tree not yet a whole row
 	treeFrac   float64                         // and how far past its top row the tree is, 0 ≤ treeFrac < 1 (a window)
+	twins      map[string]bool                 // files another in their folder differs from by its ending alone (nameEnd)
 	joined     map[string]string               // folders without a row of their own, by the row that has them (joinFolders)
 	treeShown  string                          // the open file the tree last followed (followOpened)
 	treeTyping nameTyping                      // a name typed in the tree: Space is part of it
@@ -463,7 +464,7 @@ func (s *State) rebuildTree() {
 		anchor = rows[min(s.tree.Offset()+len(s.tree.Pinned()), len(rows)-1)].ID
 	}
 	s.dirs, s.expandable, s.ignored, s.pending = map[string]bool{}, map[string]bool{}, map[string]bool{}, map[string]bool{}
-	s.repos = map[string]bool{}
+	s.repos, s.twins = map[string]bool{}, map[string]bool{}
 	s.tree.SetSticky(true) // a scrolled file's folders stay at the top
 	s.treeSource = s.rootNodes()
 	var allowed map[string]bool
@@ -523,6 +524,7 @@ func (s *State) rebuildTree() {
 
 func (s *State) treeNodes(es []workspace.Entry) []flatui.TreeNode {
 	nodes := make([]flatui.TreeNode, 0, len(es))
+	s.findTwins(es)
 	for _, e := range es {
 		if e.Ignored {
 			s.ignored[e.Path] = true // Go to File's recent files dim it, or leave it out

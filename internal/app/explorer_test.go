@@ -10,6 +10,7 @@ import (
 
 	"github.com/lunguini/flatte"
 	"github.com/lunguini/flatte/flatest"
+	"github.com/lunguini/flatte/flatui"
 	"github.com/lunguini/flatte/flatui/layout"
 
 	"github.com/lunguini/penne/internal/buffer"
@@ -573,5 +574,43 @@ func TestBackFollowsARenamedFile(t *testing.T) {
 	d.Settle()
 	if got := viewOf(s); got.path != "z.go" || got.at != here.at || got.pos != here.pos {
 		t.Fatalf("Back to %+v, want z.go at %+v", got, here)
+	}
+}
+
+// A cut-off name spends its room on the name, unless its ending is what tells
+// it from another or no icon does.
+func TestACutOffNameKeepsOnlyAnEndingThatSaysSomething(t *testing.T) {
+	t.Parallel()
+	s := explorerState(t)
+	for id, want := range map[string]int{
+		"web/src/components/AppHeader.vue":         0,
+		"web/src/components/InvoiceTable.vue":      len(".vue"),
+		"web/src/components/InvoiceTable.spec.ts":  len(".spec.ts"),
+		"web/src/env.d.ts":                         len(".d.ts"),
+		"service/internal/billing/tax.go":          0,
+		"service/internal/billing/invoice_test.go": len("_test.go"),
+	} {
+		if got := s.nameEnd(flatui.TreeRow{ID: id, Label: baseName(id)}, true); got != want {
+			t.Errorf("%s keeps %d bytes, want %d", id, got, want)
+		}
+	}
+	if got := s.nameEnd(flatui.TreeRow{ID: "notes.xyz", Label: "notes.xyz"}, true); got != 4 {
+		t.Errorf("a kind without an icon keeps %d", got)
+	}
+	if got := s.nameEnd(flatui.TreeRow{ID: "a.vue", Label: "a.vue"}, false); got != 4 {
+		t.Errorf("a terminal, without icons, keeps %d", got)
+	}
+}
+
+// Files opens a quarter of a 1280 point window wide, as IntelliJ's does, and
+// leaves a small one's editor its room.
+func TestTheWindowsFilesPaneGrowsWithIt(t *testing.T) {
+	t.Parallel()
+	s := explorerState(t)
+	s.line = 19
+	for frame, want := range map[int]int{80: 24, 120: 30, 140: 30, 163: 40, 240: 40} {
+		if got := s.treeWidth(frame); got != want {
+			t.Errorf("in %d columns %d, want %d", frame, got, want)
+		}
 	}
 }

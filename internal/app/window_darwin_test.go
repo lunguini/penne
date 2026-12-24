@@ -209,6 +209,8 @@ func TestDesignReviewSnapshots(t *testing.T) {
 				switch surface.name {
 				case "markdown-rendered-narrow":
 					width = 80
+				case "files-tree": // 1280 points
+					width = 163
 				case "git-log": // a log beside its details wants a wide window
 					width = 160
 				}
