@@ -14,7 +14,7 @@ func TestStashes(t *testing.T) {
 	ctx := context.Background()
 	branchWrite(t, dir, "a.txt", "changed\n")
 	branchWrite(t, dir, "n.txt", "new\n")
-	if err := StashSave(ctx, dir, "Half done\nmore", true); err != nil {
+	if stashed, err := StashSave(ctx, dir, "Half done\nmore", true); err != nil || !stashed {
 		t.Fatal(err)
 	}
 	if got := areas(t, dir); got != "" {
@@ -49,7 +49,7 @@ func TestStashPopConflict(t *testing.T) {
 	dir, run := branchRepo(t)
 	ctx := context.Background()
 	branchWrite(t, dir, "a.txt", "stashed\n")
-	if err := StashSave(ctx, dir, "", false); err != nil {
+	if stashed, err := StashSave(ctx, dir, "", false); err != nil || !stashed {
 		t.Fatal(err)
 	}
 	branchWrite(t, dir, "a.txt", "committed\n")

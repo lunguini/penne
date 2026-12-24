@@ -418,6 +418,9 @@ func Pull(ctx context.Context, dir string) error {
 	return operationError(ctx, top, "merge", err)
 }
 
+// ErrNoRemote is a repository with no remote to push to.
+var ErrNoRemote = errors.New("This repository has no remote")
+
 // PushTarget returns the remote and branch for a push. setUpstream is true
 // when the current local branch has no upstream.
 func PushTarget(ctx context.Context, dir, branch string) (remote, target string, setUpstream bool, err error) {
@@ -445,6 +448,9 @@ func PushTarget(ctx context.Context, dir, branch string) (remote, target string,
 			return "", "", false, errors.New("invalid branch upstream")
 		}
 		return remote, target, false, nil
+	}
+	if len(state.Remotes) == 0 {
+		return "", "", false, ErrNoRemote
 	}
 	remote = "origin"
 	if len(state.Remotes) == 1 {

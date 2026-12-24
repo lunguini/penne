@@ -35,11 +35,20 @@ func (s *State) commitTop() string {
 }
 
 // stashChanges stashes every change, untracked files too, named by the
-// message when one is typed.
+// message when one is typed. A clean tree has nothing to stash, and says
+// so.
 func (s *State) stashChanges(fx flatte.Effects[State]) {
-	msg := s.commit.commitMessage()
-	s.commitRunAt(s.commitTop(), "Stashing…", func(ctx context.Context, top string) error { return vcs.StashSave(ctx, top, msg, true) },
+	msg, stashed := s.commit.commitMessage(), false
+	s.commitRunAt(s.commitTop(), "Stashing…", func(ctx context.Context, top string) error {
+		var err error
+		stashed, err = vcs.StashSave(ctx, top, msg, true)
+		return err
+	},
 		func(s *State, fx flatte.Effects[State]) {
+			if !stashed {
+				s.notice = "Nothing to stash"
+				return
+			}
 			s.commit.msg.SetValue("")
 			s.notice = "Stashed the changes"
 			s.refreshAfterStash(fx)
