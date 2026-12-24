@@ -299,6 +299,10 @@ func runRandomApp(tb testing.TB, seed int64, actions []appRandomAction, steps in
 			if err != nil {
 				return err
 			}
+			// The app may have renamed or trashed its folder meanwhile.
+			if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+				return fmt.Errorf("change fixture file %q: %w", a.path, err)
+			}
 			if err := os.WriteFile(path, []byte(a.text), 0o644); err != nil {
 				return fmt.Errorf("change fixture file %q: %w", a.path, err)
 			}
