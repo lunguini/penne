@@ -401,10 +401,8 @@ func (s *State) languageDiagnostics(svc *languageService, d lsp.Diagnostics) {
 	if d.Version != nil && *d.Version != f.lspVersion || f.stale() {
 		return // of another text than the one shown
 	}
-	if s.diagnosticHover.file == f {
-		s.stopDiagnosticHover()
-	}
 	f.diagnostics.setFrom(origin, d.Items, f.doc.Text(), f.lspVersion)
+	s.recheckDiagnosticHover(f)
 }
 
 // languageTokensLater (re)starts the wait for the visible ranges' semantic

@@ -31,6 +31,12 @@ type diagnostic struct {
 	origin   string // who found it: "" a server's publish, else pulls or a linter (setFrom)
 }
 
+// sameAs reports e as the same problem in the same place.
+func (d diagnostic) sameAs(e diagnostic) bool {
+	return d.line == e.line && d.from == e.from && d.to == e.to && d.severity == e.severity &&
+		d.message == e.message && d.source == e.source && d.code == e.code && d.origin == e.origin
+}
+
 // diagnostics is a file's problems for one version of its text, in line
 // order. They move with edits to the lines after them and stay on the lines
 // edited until the server publishes again, so typing does not blink them.

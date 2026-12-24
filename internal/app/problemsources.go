@@ -171,10 +171,8 @@ func (s *State) lintFound(l lint.Linter, root string, found map[string][]lsp.Dia
 		if !f.ready() || f.stale() || !l.Checks(f.lang) && byPath[path] == nil {
 			continue
 		}
-		if s.diagnosticHover.file == f {
-			s.stopDiagnosticHover()
-		}
 		f.diagnostics.replace(origin, byPath[path], f.doc.Text())
+		s.recheckDiagnosticHover(f)
 	}
 }
 
