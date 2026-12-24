@@ -674,6 +674,52 @@ func Push(ctx context.Context, dir, remote, branch, target string, setUpstream b
 	return got, err
 }
 
+// DivergedError is a branch that cannot be moved forward to its upstream:
+// each has commits the other does not.
+type DivergedError struct{ Branch, Upstream string }
+
+func (e *DivergedError) Error() string { return e.Branch + " and " + e.Upstream + " have diverged" }
+
+// Update moves the local branch name, which no working tree has checked
+// out, forward to what its upstream is on the remote now, and counts the
+// commits that brought. It never moves one back: git fetch refuses that.
+func Update(ctx context.Context, dir, name string) (int, error) {
+	if err := validateBranch(ctx, dir, name); err != nil {
+		return 0, err
+	}
+	top, err := branchTop(ctx, dir)
+	if err != nil {
+		return 0, err
+	}
+	config := func(key string) string {
+		out, _ := branchGit(ctx, top, "config", "--get", "branch."+name+"."+key) // unset: it fails
+		return strings.TrimSpace(string(out))
+	}
+	remote, theirs := config("remote"), config("merge")
+	if remote == "" || remote == "." || theirs == "" {
+		return 0, errors.New(name + " has no upstream on a remote")
+	}
+	ref := "refs/heads/" + name
+	was, err := branchGit(ctx, top, "rev-parse", "--verify", ref)
+	if err != nil {
+		return 0, err
+	}
+	old := strings.TrimSpace(string(was))
+	if _, err := branchGitNetwork(ctx, top, "fetch", "--", remote, theirs+":"+ref); err != nil {
+		if !strings.Contains(err.Error(), "(non-fast-forward)") {
+			return 0, err
+		}
+		// Refused: the branch has what the remote's lacks. With nothing of
+		// the remote's to bring, that is no more than not being pushed.
+		if _, behind := branchGit(ctx, top, "merge-base", "--is-ancestor", "FETCH_HEAD", ref); behind == nil {
+			return 0, nil
+		}
+		upstream := remote + "/" + strings.TrimPrefix(theirs, "refs/heads/")
+		return 0, &DivergedError{Branch: name, Upstream: upstream}
+	}
+	return countCommits(ctx, top, old+".."+ref), nil
+}
+
 // WorkingTreeDirty reports staged, unstaged, and untracked changes.
 func WorkingTreeDirty(ctx context.Context, dir string) (bool, error) {
 	top, err := branchTop(ctx, dir)

@@ -165,3 +165,40 @@ func TestBranchNeverPushed(t *testing.T) {
 		t.Fatalf("ToPush of a pushed main = %+v, %v", out, err)
 	}
 }
+
+// Update moves a branch nothing has checked out forward, and only that.
+func TestUpdateMovesABranchOnlyForward(t *testing.T) {
+	ctx := context.Background()
+	dir, clone := pullRepos(t)
+	branchRun(t, dir, "switch", "-q", "-c", "work")
+	push := func(subject string) {
+		t.Helper()
+		branchRun(t, clone, "commit", "-q", "--allow-empty", "-m", subject)
+		branchRun(t, clone, "push", "-q", "origin", "main")
+	}
+	push("one")
+	push("two")
+	if n, err := Update(ctx, dir, "main"); err != nil || n != 2 {
+		t.Fatalf("Update = %d, %v", n, err)
+	}
+	if got, want := branchRun(t, dir, "rev-parse", "main"), branchRun(t, clone, "rev-parse", "main"); got != want {
+		t.Fatalf("main %s, theirs %s", got, want)
+	}
+	if n, err := Update(ctx, dir, "main"); err != nil || n != 0 {
+		t.Fatalf("Update again = %d, %v", n, err)
+	}
+	// Commits of its own, none of the remote's: nothing to bring.
+	mine := branchRun(t, dir, "commit-tree", "-p", "main", "-m", "mine", "main^{tree}")
+	branchRun(t, dir, "update-ref", "refs/heads/main", mine)
+	if n, err := Update(ctx, dir, "main"); err != nil || n != 0 {
+		t.Fatalf("Update when ahead = %d, %v", n, err)
+	}
+	push("three")
+	var diverged *DivergedError
+	if _, err := Update(ctx, dir, "main"); !errors.As(err, &diverged) || err.Error() != "main and origin/main have diverged" {
+		t.Fatalf("Update when diverged = %v", err)
+	}
+	if got := branchRun(t, dir, "rev-parse", "main"); got != mine {
+		t.Fatalf("main moved to %s", got)
+	}
+}

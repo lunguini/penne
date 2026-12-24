@@ -348,6 +348,23 @@ func (s *State) gitPull(fx flatte.Effects[State]) {
 	}, true, fx)
 }
 
+// gitUpdate moves a branch that is not checked out forward to its upstream.
+func (s *State) gitUpdate(branch string, fx flatte.Effects[State]) {
+	var brought int
+	s.branchWrite("Updating…", func(ctx context.Context, dir string) (err error) {
+		brought, err = vcs.Update(ctx, dir, branch)
+		return err
+	}, func(err error, _ flatte.Effects[State]) {
+		switch {
+		case err != nil:
+		case brought == 0:
+			s.notice = branch + " is already up to date"
+		default:
+			s.notice = "Updated " + branch + ": " + strconv.Itoa(brought) + " new " + pluralWord(brought, "commit", "commits")
+		}
+	}, false, fx)
+}
+
 // gitFetch fetches from the remotes and says what is new.
 func (s *State) gitFetch(fx flatte.Effects[State]) {
 	var got vcs.Fetched

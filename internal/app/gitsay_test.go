@@ -2,6 +2,7 @@ package app
 
 import (
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -9,6 +10,7 @@ import (
 	"github.com/lunguini/flatte/flatest"
 
 	"github.com/lunguini/penne/internal/testgit"
+	"github.com/lunguini/penne/internal/vcs"
 )
 
 // remoteWorkspace is a repository whose main tracks a bare origin, and
@@ -215,5 +217,68 @@ func TestBranchNeverPushedSaysSo(t *testing.T) {
 	waitFor(t, d, "the branches", func(s *State) bool { return aheadBehind(s.branches.info) == "" })
 	if text := frameText(d.Frame()); strings.Contains(text, "not pushed") {
 		t.Fatalf("still said:\n%s", text)
+	}
+}
+
+// Update brings a branch up to date without checking it out, the changes in
+// the tree where they are; it is off, saying why, where it cannot.
+func TestUpdateABranchThatIsNotCheckedOut(t *testing.T) {
+	t.Parallel()
+	root, theirs := remoteWorkspace(t)
+	gitIn(t, root, "switch", "-q", "-c", "work")
+	writeTestFile(t, root, "a.txt", "half done\n")
+	commitEmpty(t, theirs, "one")
+	gitIn(t, theirs, "push", "-q", "origin", "main")
+	d := openWorkspace(t, root, 140)
+	s := d.State()
+	d.Send(flatte.MenuEvent{ID: mBranches})
+	d.Settle()
+	d.Send(key(flatte.KeyDown)) // main, under the checked-out branch
+	d.Send(key(flatte.KeyRight))
+	items := s.branchActions(s.branchChoices()[s.branches.sub])
+	if items[1].label != "Update" || items[1].disabled {
+		t.Fatalf("actions = %+v", items)
+	}
+	d.Send(key(flatte.KeyDown))
+	d.Send(key(flatte.KeyEnter))
+	d.Settle()
+	waitFor(t, d, "the update", func(s *State) bool { return s.notice == "Updated main: 1 new commit" })
+	if gitOut(t, root, "rev-parse", "main") != gitOut(t, theirs, "rev-parse", "main") || gitOut(t, root, "branch", "--show-current") != "work" || gitOut(t, root, "status", "--porcelain") != "M a.txt" {
+		t.Fatalf("after update: branch %s status %q", gitOut(t, root, "branch", "--show-current"), gitOut(t, root, "status", "--porcelain"))
+	}
+}
+
+func TestUpdateIsOffWithItsReason(t *testing.T) {
+	t.Parallel()
+	root, theirs := remoteWorkspace(t)
+	gitIn(t, root, "switch", "-q", "-c", "apart")
+	gitIn(t, root, "push", "-q", "-u", "origin", "apart")
+	gitIn(t, theirs, "fetch", "-q")
+	gitIn(t, theirs, "switch", "-q", "apart")
+	commitEmpty(t, theirs, "theirs")
+	gitIn(t, theirs, "push", "-q", "origin", "apart")
+	commitEmpty(t, root, "mine")
+	gitIn(t, root, "fetch", "-q")
+	gitIn(t, root, "switch", "-q", "-c", "work")
+	gitIn(t, root, "worktree", "add", "-q", filepath.Join(filepath.Dir(root), "shop-main"), "main")
+	d := openWorkspace(t, root, 140)
+	s := d.State()
+	d.Send(flatte.MenuEvent{ID: mBranches})
+	d.Settle()
+	waitFor(t, d, "the counts", func(s *State) bool {
+		return slices.ContainsFunc(s.branches.info.Local, func(b vcs.Branch) bool { return b.Name == "apart" && b.Counted })
+	})
+	for branch, why := range map[string]string{"apart": "diverged", "main": "checked out in shop-main"} {
+		menu := ContextMenu(s, branchRowID(t, s, branch))
+		if !slices.ContainsFunc(menu, func(it flatte.MenuItem) bool { return it.Label == "Update ("+why+")" && it.Disabled }) {
+			t.Errorf("%s: menu %+v", branch, menu)
+		}
+		i := slices.IndexFunc(s.branchChoices(), func(c branchChoice) bool { return c.branch.Name == branch })
+		s.openBranchSub(i)
+		d.Send(flatte.ResizeEvent{Width: 140, Height: 40})
+		if text := frameText(d.Frame()); !strings.Contains(text, why) {
+			t.Errorf("%s: the reason is not on screen:\n%s", branch, text)
+		}
+		d.Send(key(flatte.KeyEscape))
 	}
 }

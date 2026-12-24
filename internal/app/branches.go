@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"errors"
+	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -43,6 +44,7 @@ const (
 	actBranchDelete   = "branch.delete"
 	actBranchPull     = "branch.pullCurrent"
 	actBranchPush     = "branch.pushNamed"
+	actBranchUpdate   = "branch.update"
 	actBranchOwn      = "branch.own"      // the log of what it has that the main branch does not
 	actWorktreeOpen   = "branch.worktree" // arg: the working tree's top
 )
@@ -657,6 +659,7 @@ func currentBranchOf(info vcs.BranchState) (vcs.Branch, bool) {
 // context menu alike.
 type branchMenuItem struct {
 	kind, arg, label string
+	why              string // why it is off, where that is not plain
 	disabled         bool
 	sepBefore        bool // a context menu's separator before it
 }
@@ -669,12 +672,17 @@ func (s *State) branchActions(choice branchChoice) []branchMenuItem {
 	ref, cur := branchRef(choice), !choice.remote && choice.branch.Current
 	items := []branchMenuItem{
 		{kind: actBranchCheckout, arg: ref, label: "Checkout"},
+	}
+	if update, ok := s.updateItem(choice); ok {
+		items = append(items, update)
+	}
+	items = append(items, []branchMenuItem{
 		{kind: actBranchNew, arg: ref, label: "New Branch from Here…"},
 		{kind: actBranchReview, arg: ref, label: "Review Branch", sepBefore: true},
 		{kind: actBranchMerge, arg: ref, label: "Merge into Current", disabled: cur, sepBefore: true},
 		{kind: actBranchRebase, arg: ref, label: "Rebase Current onto This", disabled: cur},
 		{kind: actBranchCompare, arg: choice.branch.Name, label: "Compare with Current", disabled: cur},
-	}
+	}...)
 	if !choice.remote {
 		items = append(items,
 			branchMenuItem{kind: actBranchRename, arg: choice.branch.Name, label: "Rename…", sepBefore: true},
@@ -688,6 +696,26 @@ func (s *State) branchActions(choice branchChoice) []branchMenuItem {
 		items = append(items, branchMenuItem{kind: actBranchOwn, arg: ref, label: "Show Commits Not in " + shortRef(own[0]), sepBefore: true})
 	}
 	return items
+}
+
+// updateItem is Update, for a local branch that is not checked out here and
+// has an upstream on a remote: it moves it forward to that without a
+// checkout. It is off where git would not.
+func (s *State) updateItem(choice branchChoice) (branchMenuItem, bool) {
+	b := choice.branch
+	onRemote := slices.ContainsFunc(s.branches.info.Remotes, func(r string) bool { return strings.HasPrefix(b.Upstream, r+"/") })
+	if choice.remote || b.Current || b.Gone || !onRemote {
+		return branchMenuItem{}, false
+	}
+	it := branchMenuItem{kind: actBranchUpdate, arg: b.Name, label: "Update"}
+	switch {
+	case b.Worktree != "":
+		it.why = "checked out in " + filepath.Base(b.Worktree)
+	case b.Counted && b.Ahead > 0 && b.Behind > 0:
+		it.why = "diverged"
+	}
+	it.disabled = it.why != ""
+	return it, true
 }
 
 // openBranchSub opens row i's actions, its first enabled one highlighted.
@@ -790,7 +818,7 @@ func (s *State) branchSubmenu() layout.Node {
 func branchActionsPopover(id, anchor, prefix string, items []branchMenuItem, cursor int) layout.Node {
 	rows := make([]kit.ListRow, len(items))
 	for n, it := range items {
-		rows[n] = kit.ListRow{ID: prefix + strconv.Itoa(n), Icon: branchActionIcon(it.kind), Title: it.label,
+		rows[n] = kit.ListRow{ID: prefix + strconv.Itoa(n), Icon: branchActionIcon(it.kind), Title: it.label, Meta: it.why,
 			Disabled: it.disabled, Selected: n == cursor && !it.disabled, Active: true}
 	}
 	return kit.Popover{ID: id, Anchor: anchor, Beside: true, Rows: rows}.Layout()
@@ -803,7 +831,7 @@ func branchActionIcon(kind string) layout.IconName {
 		return layout.IconBranch
 	case actBranchPush:
 		return layout.IconArrowUp
-	case actBranchPull:
+	case actBranchPull, actBranchUpdate:
 		return layout.IconArrowDown
 	case actBranchOwn:
 		return layout.IconOutline
@@ -880,7 +908,11 @@ func contextItems(items []branchMenuItem) []flatte.MenuItem {
 		if it.sepBefore {
 			out = append(out, menuSep)
 		}
-		item := action(it.kind, it.arg, it.label)
+		label := it.label
+		if it.why != "" {
+			label += " (" + it.why + ")"
+		}
+		item := action(it.kind, it.arg, label)
 		item.Disabled = it.disabled
 		out = append(out, item)
 	}
@@ -905,6 +937,8 @@ func (s *State) branchContextAction(kind, arg string, fx flatte.Effects[State]) 
 		s.pushBranch(arg, fx)
 	case actBranchPull:
 		s.gitPull(fx)
+	case actBranchUpdate:
+		s.gitUpdate(arg, fx)
 	case actBranchOwn:
 		s.closeBranches()
 		s.showOwnCommits(arg, fx)
