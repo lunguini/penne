@@ -833,13 +833,13 @@ func (s *State) needleRow(v paneView, cl *changeList, k int, selected, focused b
 	if f.gone {
 		line = ", about an earlier version"
 	}
-	mark := needleStyle
-	if f.by != "" {
-		mark.Color = layout.ColorSecondary
+	mark := layout.Label{NodeBase: layout.NodeBase{W: layout.Fixed(1), Access: layout.Access{Role: layout.AccessHidden}}, Text: f.glyph(), Style: needleStyle}
+	if f.by != "" { // it is wider than a cell where the text is large
+		mark.W, mark.Style.Color = layout.Size{}, layout.ColorSecondary
 	}
 	row := kit.ListRow{
 		ID: id, Title: f.says(), Detail: name + line, Selected: selected, Active: focused, Tooltip: f.Evidence,
-		Leading:  []layout.Node{layout.Label{NodeBase: layout.NodeBase{W: layout.Fixed(1), Access: layout.Access{Role: layout.AccessHidden}}, Text: f.glyph(), Style: mark}},
+		Leading:  []layout.Node{mark},
 		Trailing: []layout.Node{kit.Action{ID: id + needleDismiss, Icon: layout.IconClose, Tooltip: "Not a Problem"}.Layout()},
 	}
 	short := row
