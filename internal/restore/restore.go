@@ -2,7 +2,8 @@
 // Each workspace — a folder's own, a named set of folders, or one saved
 // as a .penne-workspace file — keeps its own tabs, unsaved edits, added
 // folders, terminals and where they sit, sizes, history and languages, by
-// its ID in one workspaces file (store.go). Two running Penne share it
+// its ID in one workspaces file (store.go), and what the user wrote in
+// reviews in another (written.go). Two running Penne share it
 // through a lock and a merge (Checkpoint). The session file and per-root
 // files of older versions are read once to migrate.
 package restore
