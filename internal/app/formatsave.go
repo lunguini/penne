@@ -29,16 +29,20 @@ func (s *State) formatsOnSave(f *openFile) bool {
 // formatThenSave formats f, then writes it (writeFile).
 func (s *State) formatThenSave(f *openFile, fx flatte.Effects[State]) {
 	f.formatting = true
+	s.runsSave(f)
 	deadline := time.Now().Add(s.deps.formatBudget)
 	finish := func(s *State, notice string) {
 		f.formatting = false
-		if s.files[f.path] != f || !f.ready() {
+		delete(s.savesRun, f.fileDoc)
+		w, g := s.keeperOf(f.fileDoc, fx) // its tab here may be closed since
+		if !g.ready() {
+			s.savesEnded(fx)
 			return
 		}
 		if notice != "" {
-			s.notice = notice
+			w.s.notice = notice
 		}
-		s.writeFile(f, false, fx)
+		w.s.writeFile(g, false, w.fx)
 	}
 	format := func(s *State, notice string) {
 		s.formatForSave(f, deadline, fx, func(s *State, more string) { finish(s, firstNotice(notice, more)) })

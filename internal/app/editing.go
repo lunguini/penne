@@ -57,6 +57,7 @@ type fileDoc struct {
 
 	saving     bool
 	formatting bool // being formatted for a save (formatsave.go)
+	roAsking   bool // the question of a save of a read-only file is up (readonly.go)
 	saveErr    error
 	saveNext   saveNext
 	roSaved    bool // "Save" answered for this read-only file: its saves go ahead (readonly.go)
@@ -437,124 +438,6 @@ func (s *State) colorizeAt(f *openFile, near int, fx flatte.Effects[State]) {
 			colors.Apply(jobs, res)
 			s.colorize(f, fx)
 		})
-}
-
-// save writes the current file.
-func (s *State) save(fx flatte.Effects[State]) { s.saveFile(s.currentFile().openFile, fx) }
-
-// saveFile writes f off the loop. The saved version is the one at the time
-// of the save, so edits made meanwhile stay unsaved.
-func (s *State) saveFile(f *openFile, fx flatte.Effects[State]) { s.saveFileAs(f, false, fx) }
-
-// saveFileAs is saveFile; typing is an auto-save while typing, which
-// leaves the text untidied.
-func (s *State) saveFileAs(f *openFile, typing bool, fx flatte.Effects[State]) {
-	if f.ready() && f.saving { // after the write under way (continueSaves)
-		f.saveNext = saveNext{again: true, typing: typing && (f.saveNext.typing || !f.saveNext.again)}
-		return
-	}
-	if !f.ready() || f.formatting {
-		return
-	}
-	if s.askReadOnly(f, typing, fx) { // the save waits for the answer
-		return
-	}
-	if !typing && s.formatsOnSave(f) {
-		s.formatThenSave(f, fx) // writeFile follows
-		return
-	}
-	s.writeFile(f, typing, fx)
-}
-
-// writeFile is the save itself, after any formatting.
-func (s *State) writeFile(f *openFile, typing bool, fx flatte.Effects[State]) {
-	if !f.ready() || f.saving {
-		return
-	}
-	pathOp := s.pathOpFor(f)
-	if pathOp.moving.Load() {
-		s.notice = "File operation in progress"
-		f.saveErr = errPathMoved
-		s.continueSaves(fx)
-		return
-	}
-	generation := pathOp.generation.Load()
-	s.tidyForSave(f, typing, fx)
-	f.saving, f.saveErr = true, nil
-	f.doc.Checkpoint()
-	path, version, root := f.path, f.doc.Version(), s.root
-	text, newFinal, was, target := f.doc.Text(), f.newFinal, f.ver, f.target
-	savePath, store := s.penneWrites(s.deps.savePath), s.localStore()
-	if s.waitedFor(path) {
-		savePath = s.penneWrites(workspace.SaveInPlace) // its caller may look for the same file
-	}
-	flatte.Go(fx, "file.save",
-		func(context.Context) (workspace.Saved, error) {
-			content := fileContent(text, newFinal)
-			saved, err := withFileSystemLock(func() (workspace.Saved, error) {
-				if pathOp.moving.Load() || pathOp.generation.Load() != generation {
-					return workspace.Saved{}, errPathMoved
-				}
-				return savePath(onDisk(root, path), content, was, target)
-			})
-			if err == nil && store != nil {
-				_, _ = store.Record(path, []byte(content), keptSaved)
-			}
-			return saved, err
-		},
-		func(s *State, saved workspace.Saved, err error) {
-			if s.root != root {
-				return
-			}
-			if s.files[f.path] != f { // closed since
-				s.continueSaves(fx)
-				return
-			}
-			f.saving, f.saveErr = false, err
-			switch {
-			case err == nil:
-				s.fileSaved(f, path, version, saved, fx)
-				s.loadGitStatus(fx) // its color in the tree, now rather than at the next look
-			case errors.Is(err, workspace.ErrChangedOnDisk), errors.Is(err, workspace.ErrMoved):
-				f.disk = &diskChange{ver: saved.Version, blocked: true, moved: errors.Is(err, workspace.ErrMoved)}
-				if f.closeAfterSave != 0 && s.tabIndex(f.path) >= 0 {
-					s.open(f.path, fx) // where it is asked
-				}
-			}
-			s.continueSaves(fx)
-		})
-}
-
-// fileSaved is what follows f's text at version landing on disk at path.
-func (s *State) fileSaved(f *openFile, path string, version uint64, saved workspace.Saved, fx flatte.Effects[State]) {
-	f.doc.MarkSaved(version)
-	f.ver, f.disk = saved.Version, nil
-	s.shared().wrote(s.diskPath(f.path))
-	s.languageSaved(f)
-	s.problemsSaved(f, fx)
-	s.reblameFile(f, fx)                          // its blame is asked again, now that git can name its lines
-	s.settingsFileSaved(onDisk(s.root, path), fx) // the settings file applies at once
-	if f.path == path {                           // else renamed since, its target too
-		f.target = saved.Target
-	}
-}
-
-// saveNext is a save asked for while the file was written, by a save or a
-// change across files: it follows, unless that failed.
-type saveNext struct{ again, typing bool }
-
-func (s *State) continueSaves(fx flatte.Effects[State]) {
-	for _, f := range s.files {
-		if next := f.saveNext; next.again && !f.saving {
-			f.saveNext = saveNext{}
-			if f.saveErr == nil && f.disk == nil && f.doc.Dirty() {
-				s.saveFileAs(f, next.typing, fx)
-			}
-		}
-	}
-	s.closeSavedTabs(fx)
-	s.continueAfterSave(fx)
-	s.continueBranchAfterSave(fx)
 }
 
 // ensureVisible scrolls so the cursor's line is on screen, unfolding the

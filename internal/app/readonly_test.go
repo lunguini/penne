@@ -122,7 +122,7 @@ func TestSaveAllAsksForEachReadOnlyFile(t *testing.T) {
 	if strings.Join(titles, "|") != "a.txt is read-only. Save anyway?|b.txt is read-only. Save anyway?" {
 		t.Fatalf("asked %q", titles)
 	}
-	waitFor(t, d, "the saves", func(s *State) bool { return !s.savingFiles() && s.files["b.txt"].saveErr == nil })
+	waitFor(t, d, "the saves", func(s *State) bool { return s.saveWait() == "" && s.files["b.txt"].saveErr == nil })
 	if got := diskText(t, filepath.Join(root, "a.txt")); got != "one\n" || !s.files["a.txt"].doc.Dirty() || s.files["a.txt"].saveErr == nil {
 		t.Fatalf("a.txt: disk %q", got)
 	}

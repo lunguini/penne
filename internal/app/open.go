@@ -227,7 +227,7 @@ func (s *State) requestSwitchTo(t switchTarget, fx flatte.Effects[State]) {
 		s.notice = "A file operation is in progress"
 		return
 	}
-	if s.savingFiles() {
+	if s.saveWait() != "" {
 		t.awaiting = true
 		s.switchAfterSave = &t
 		return
@@ -267,6 +267,8 @@ func (s *State) requestSwitchTo(t switchTarget, fx flatte.Effects[State]) {
 				s.saveFile(f, fx)
 			}
 			s.continueAfterSave(fx)
+		case button == quitDiscard && s.saveWait() != "": // an auto-save begun meanwhile
+			s.requestSwitchTo(t, fx)
 		case button == quitDiscard:
 			s.switchTo(t, fx)
 		}
@@ -340,7 +342,7 @@ func (s *State) switchTo(t switchTarget, fx flatte.Effects[State]) {
 	s.reloadCleanAfterCheck = false
 	s.openOnScan = slices.Clone(open)
 	s.notice = ""
-	s.quitAfterSave, s.switchAfterSave = false, nil
+	s.quitAfterSave, s.leaveAfterChange, s.switchAfterSave = false, "", nil
 	s.restore.last, s.restore.views, s.restore.unsaved = nil, nil, nil
 	s.restore.languages, s.restore.loaded = nil, false
 	s.restore.hidden, s.restore.rootCollapsed = nil, false

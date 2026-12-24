@@ -160,7 +160,7 @@ func (s *State) openWhenScanned(name string, fx flatte.Effects[State]) {
 // unsaved edits: there are none, or they are kept to come back (as
 // requestSwitch decides, without asking).
 func (s *State) canLeave() bool {
-	if s.fileOp != nil || s.savingFiles() {
+	if s.fileOp != nil || s.saveWait() != "" {
 		return false
 	}
 	return len(s.unsavedHere()) == 0 || s.keepState()

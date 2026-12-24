@@ -260,7 +260,7 @@ func (s *State) status(g bool, frameW int) layout.Node {
 		c := f.doc.Cursor()
 		caret = []layout.Run{{Text: fmt.Sprintf("Ln %d, Col %d", c.Line+1, f.doc.Tabs().DisplayCol(f.doc.Line(c.Line), c.Col)+1), Style: subtle}}
 		switch {
-		case f.saving:
+		case f.saving || f.formatting:
 			news = append(news, []layout.Run{{Text: "Saving…", Style: subtle}})
 		case f.saveErr != nil:
 			news = append(news, []layout.Run{{Text: "Save failed: " + f.saveErr.Error(), Style: strong}})

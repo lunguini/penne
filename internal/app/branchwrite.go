@@ -139,7 +139,7 @@ func (s *State) continueBranchAfterSave(fx flatte.Effects[State]) {
 		}
 	}
 	for _, f := range dirty {
-		if f.saving {
+		if f.saveOut() {
 			return
 		}
 		if f.doc.Dirty() {

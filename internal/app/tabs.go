@@ -138,6 +138,10 @@ func (s *State) requestCloseTab(i int, fx flatte.Effects[State]) {
 		s.requestDropKept(path, fx)
 		return
 	}
+	if ok && f.ready() && f.saveOut() && !s.openElsewhere(f) { // it goes once the save lands
+		f.closeAfterSave = s.activePane().viewID
+		return
+	}
 	if !ok || !f.ready() || !f.doc.Dirty() || s.openElsewhere(f) {
 		s.closeTab(path, fx)
 		return
@@ -225,18 +229,18 @@ func (s *State) closeTab(path string, fx flatte.Effects[State]) {
 	s.showPaneTab(s.pane, i, fx)
 }
 
-// closeSavedTabs closes the tabs whose "Save" before closing has landed,
-// in the active pane; one asked in a pane the user has left since stays
-// open.
+// closeSavedTabs closes the tabs whose save before closing has landed, in
+// the active pane, asking about what was typed since; one asked in a pane
+// the user has left since stays open.
 func (s *State) closeSavedTabs(fx flatte.Effects[State]) {
 	for _, f := range s.files {
-		if f.closeAfterSave == 0 || f.saving {
+		if f.closeAfterSave == 0 || f.saveOut() {
 			continue
 		}
 		view := f.closeAfterSave
 		f.closeAfterSave = 0
-		if f.saveErr == nil && f.ready() && !f.doc.Dirty() && view == s.activePane().viewID {
-			s.closeTab(f.path, fx)
+		if f.saveErr == nil && f.ready() && view == s.activePane().viewID {
+			s.requestCloseTab(s.tabIndex(f.path), fx)
 		}
 	}
 }

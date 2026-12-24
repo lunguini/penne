@@ -202,11 +202,11 @@ type State struct {
 	confirmingQuit bool // the unsaved-changes alert is up
 	lossTold       bool // leaving was told to lose comments that cannot be kept, with no dialog to ask in
 	quitAfterSave  bool // "Save All" chosen: quit once every save lands
-	// leaveAfterChange: quitting or closing the window was asked while a
-	// change across files was written, and goes on after it
-	// (requestLeave's before).
+	// leaveAfterChange: quitting or closing the window waits for saves or a
+	// change across files, and goes on after them (requestLeave's before).
 	leaveAfterChange string
-	opening          []string // paths handed over from outside, looked at one at a time (openSystem)
+	savesRun         map[*fileDoc]string // the saves this window prepares or writes, with their files' names (saves.go)
+	opening          []string            // paths handed over from outside, looked at one at a time (openSystem)
 	// switchAfterSave: "Save All" chosen before opening another folder,
 	// opened once every save lands.
 	switchAfterSave *switchTarget

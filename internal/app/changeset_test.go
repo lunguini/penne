@@ -309,7 +309,7 @@ func TestRenameThatCannotLandLeavesNothing(t *testing.T) {
 	if !strings.Contains(s.notice, "disk full") {
 		t.Fatalf("notice %q", s.notice)
 	}
-	if s.savingFiles() {
+	if s.saveWait() != "" {
 		t.Fatal("cart.go is still held as being saved")
 	}
 }
@@ -1024,8 +1024,8 @@ func TestARefactoringAsksAboutReadOnlyFiles(t *testing.T) {
 			}
 			if button == 1 {
 				shopHas(t, root, "Total", "Sum")
-				if s.savingFiles() || s.currentFile().doc.Dirty() || !strings.Contains(s.notice, "cancelled") {
-					t.Errorf("saving %v, notice %q", s.savingFiles(), s.notice)
+				if s.saveWait() != "" || s.currentFile().doc.Dirty() || !strings.Contains(s.notice, "cancelled") {
+					t.Errorf("saving %q, notice %q", s.saveWait(), s.notice)
 				}
 				return
 			}

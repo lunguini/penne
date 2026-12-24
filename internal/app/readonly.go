@@ -36,20 +36,20 @@ func (s *State) askReadOnly(f *openFile, typing bool, fx flatte.Effects[State]) 
 	if typing && f.roRefused {
 		return true
 	}
+	f.roAsking = true
 	flatte.Alert(fx, "file.readOnly", flatte.AlertDialog{Title: baseName(f.path) + " is read-only. Save anyway?", Buttons: []string{"Save", "Cancel"}},
 		func(s *State, button int, err error) {
-			if s.files[f.path] != f || !f.ready() {
-				return
-			}
-			if err != nil || button != 0 {
+			f.roAsking = false
+			w, g := s.keeperOf(f.fileDoc, fx) // its tab here may be closed since
+			if err != nil || button != 0 || !g.ready() {
 				f.roRefused = true
 				f.saveErr = errReadOnly
-				s.continueSaves(fx)
+				s.savesEnded(fx)
 				return
 			}
 			f.roSaved = true
-			s.shared().allowReadOnly(s.diskPath(f.path))
-			s.saveFileAs(f, typing, fx)
+			s.shared().allowReadOnly(w.s.diskPath(g.path))
+			w.s.saveFileAs(g, typing, w.fx)
 		})
 	return true
 }

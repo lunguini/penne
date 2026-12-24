@@ -431,12 +431,7 @@ func (h *hub) changing() string {
 // changeWritten goes on, in every window, with what waited for the change
 // across files just written: a quit, a close, a switch, a tab's save.
 func (s *State) changeWritten(fx flatte.Effects[State]) {
-	s.continueSaves(fx)
-	for _, w := range s.shared().each() {
-		if w.s != s {
-			w.s.continueSaves(w.fx)
-		}
-	}
+	s.savesEnded(fx)
 }
 
 // editedSince says which open file was edited since the steps were planned
