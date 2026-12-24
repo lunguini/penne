@@ -179,9 +179,9 @@ func (s *State) listSessions(fx flatte.Effects[State]) {
 // that may have changed files lists its working tree's changes afresh.
 func (s *State) agentReport(e agent.Event, fx flatte.Effects[State]) {
 	id, _ := e.Payload["session_id"].(string)
-	was, files := "", 0
+	was, files, first := "", 0, true
 	if sess := s.agents.sessions[id]; sess != nil {
-		was, files = sess.Cwd, len(sess.Files)
+		was, files, first = sess.Cwd, len(sess.Files), !sess.Reported
 	}
 	live := s.liveTerminals()
 	s.agents.sessions.Apply(e)
@@ -198,7 +198,7 @@ func (s *State) agentReport(e agent.Event, fx flatte.Effects[State]) {
 	if sess == nil {
 		return
 	}
-	s.keepSessionStart(e, sess, fx)
+	s.keepSessionStart(e, sess, first, fx)
 	s.keepAgentFiles(e, sess, fx)
 	if sess.Root == "" {
 		sess.Root = s.rootAbs()

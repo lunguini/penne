@@ -21,6 +21,7 @@ type liveAgent struct {
 	d    *flatest.Driver[State]
 	fx   flatte.Effects[State]
 	root string
+	id   string // "": a
 }
 
 // follow launches Penne on root with session a able to report.
@@ -40,9 +41,16 @@ func follow(t *testing.T, root string, options ...testOption) *liveAgent {
 	return a
 }
 
+func (a *liveAgent) session() string {
+	if a.id == "" {
+		return "a"
+	}
+	return a.id
+}
+
 func (a *liveAgent) report(name string, kv ...any) {
 	a.t.Helper()
-	p := map[string]any{"hook_event_name": name, "session_id": "a", "cwd": a.root, "prompt": "Shout about it all"}
+	p := map[string]any{"hook_event_name": name, "session_id": a.session(), "cwd": a.root, "prompt": "Shout about it all"}
 	e := agent.Event{Name: name, At: time.Now(), Payload: p}
 	for i := 0; i+1 < len(kv); i += 2 {
 		p[kv[i].(string)] = kv[i+1]
@@ -63,7 +71,10 @@ func (a *liveAgent) report(name string, kv ...any) {
 func (a *liveAgent) start() {
 	a.t.Helper()
 	a.report("SessionStart", "source", "startup")
-	waitFor(a.t, a.d, "the snapshot", func(s *State) bool { _, ok, err := s.localStore().Baseline("a", startName); return ok && err == nil })
+	waitFor(a.t, a.d, "the snapshot", func(s *State) bool {
+		_, ok, err := s.localStore().Baseline(a.session(), startName)
+		return ok && err == nil
+	})
 }
 
 // edit has the session's Edit tool write path.
@@ -182,7 +193,7 @@ func TestReviewUnsureRejectsNothing(t *testing.T) {
 			dv := openReview(t, a.d, a.root)
 			was := readFile(t, a.root, "a.txt")
 			text := frameText(a.d.Frame())
-			if dv.unsure != c.why || !strings.Contains(text, "Some changes may be yours") || !strings.Contains(text, "MINE") || !strings.Contains(text, "agent") {
+			if dv.unsure != c.why || !strings.Contains(text, "Some changes may not be the session's") || !strings.Contains(text, "MINE") || !strings.Contains(text, "agent") {
 				t.Fatalf("unsure %q:\n%s", dv.unsure, text)
 			}
 			if a.rejectAll() {

@@ -353,6 +353,9 @@ func (s *State) briefNode(v paneView, cl *changeList, g bool) layout.Node {
 	if len(rows) > 0 {
 		part(idBriefChecks, rows...)
 	}
+	if cl.unseen() {
+		parts = append(parts, inset(briefSpeaker(unsureWhy(unsureStart))))
+	}
 	if len(parts) == 0 {
 		return nil
 	}

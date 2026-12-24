@@ -80,7 +80,7 @@ func (s *State) changeJobs(cl *changeList) []changeJob {
 // readChange reads a file's change; ok is false when ctx ended first.
 func readChange(ctx context.Context, root string, job changeJob, compare func(context.Context, string, []string, []string, []diff.Op) semdiff.Result) (read changeRead, ok bool) {
 	failed := changeRead{review: &fileReview{row: job.row, failed: true}}
-	base, _, err := job.base(ctx)
+	base, unsure, err := job.base(ctx)
 	if ctx.Err() != nil {
 		return read, false
 	}
@@ -104,7 +104,7 @@ func readChange(ctx context.Context, root string, job changeJob, compare func(co
 		return read, false
 	}
 	if job.review {
-		read.review = &fileReview{row: job.row, keys: hunkKeys(base.Lines, work, ops), parsed: job.parse, sum: textSum(job.lang, base.Lines, work)}
+		read.review = &fileReview{row: job.row, unsure: unsure, keys: hunkKeys(base.Lines, work, ops), parsed: job.parse, sum: textSum(job.lang, base.Lines, work)}
 		read.review.other = job.row.Mode || !base.New && !gone && endingChange(base.Endings, endings) != ""
 		if was := job.was; was != nil && was.review.sum == read.review.sum && was.review.parsed == job.parse {
 			read.symbols, read.config, read.review.proofs = was.symbols, was.config, was.review.proofs

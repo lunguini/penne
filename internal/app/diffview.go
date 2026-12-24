@@ -104,7 +104,8 @@ type diffView struct {
 	loading     bool
 	err         error
 	base        vcs.Base
-	unsure      string            // why the base may hold the user's changes too ("": it does not; baseline.go)
+	unsure      string            // why its changes may not all be the session's ("": they are; baseline.go)
+	committed   bool              // HEAD has some of a session's changes (sessionCommitted)
 	disk        []string          // the last read of the file on disk (nil: deleted)
 	diskEndings workspace.Endings // and how its lines end
 	diskVer     workspace.Version // and its version, for the disk watch
@@ -221,6 +222,7 @@ func (s *State) openDiffTab(path, rev string, fresh, keep bool, fx flatte.Effect
 type diffLoad struct {
 	base      vcs.Base
 	unsure    string
+	committed bool
 	baseColor *syntax.Colors
 	disk      diffDisk
 	origin    vcs.Origin
@@ -296,7 +298,7 @@ func (s *State) loadDiff(path, rev string, fx flatte.Effects[State]) {
 			if err != nil {
 				return l, err
 			}
-			l.base, l.unsure, l.origin = base, unsure, originIn(ctx, root, path)
+			l.base, l.unsure, l.committed, l.origin = base, unsure, sessionCommitted(ctx, root, path, rev, base), originIn(ctx, root, path)
 			if _, to, pair := revPair(rev); pair { // the right side is a revision too: what is staged, a commit
 				l.disk, err = revSide(ctx, file, path, lang, to)
 			} else {
@@ -317,7 +319,8 @@ func (s *State) loadDiff(path, rev string, fx flatte.Effects[State]) {
 				l.disk.colors = colorsFor(path, buffer.New(l.disk.lines), current)
 			}
 			dv.loading, dv.err = false, err
-			dv.base, dv.unsure, dv.disk, dv.gone, dv.origin = l.base, l.unsure, l.disk.lines, l.disk.gone, l.origin
+			dv.base, dv.unsure, dv.committed = l.base, l.unsure, l.committed
+			dv.disk, dv.gone, dv.origin = l.disk.lines, l.disk.gone, l.origin
 			dv.diskEndings, dv.diskVer = l.disk.endings, l.disk.ver
 			dv.colors = [2]*syntax.Colors{l.baseColor, l.disk.colors}
 			if s.skipGoneDiff(dv, fx) {
@@ -330,8 +333,17 @@ func (s *State) loadDiff(path, rev string, fx flatte.Effects[State]) {
 
 func (s *State) reloadDiffDisk(key string, dv *diffView, lang string, fx flatte.Effects[State]) {
 	root, path, version, seen := s.root, dv.path, dv.opsVersion, s.bufferVersion(dv.path)
+	readBase := s.baseReader(path, dv.rev)
+	_, _, session := sessionOf(dv.rev)
+	unsure, asked := "", false
 	flatte.Go(fx, "diff.disk",
-		func(context.Context) (diffDisk, error) { return readDiffDisk(root, path, lang) },
+		func(ctx context.Context) (diffDisk, error) {
+			if session { // what is there now may be someone else's
+				_, why, err := readBase(ctx)
+				unsure, asked = why, err == nil
+			}
+			return readDiffDisk(root, path, lang)
+		},
 		func(s *State, disk diffDisk, err error) {
 			if s.root != root || s.diffs[key] != dv || dv.opsVersion != version {
 				return
@@ -340,6 +352,9 @@ func (s *State) reloadDiffDisk(key string, dv *diffView, lang string, fx flatte.
 				disk.colors = colorsFor(path, buffer.New(disk.lines), current)
 			}
 			dv.disk, dv.gone, dv.err = disk.lines, disk.gone, err
+			if asked && baseKnown(unsure) == baseKnown(dv.unsure) {
+				dv.unsure = unsure
+			}
 			dv.colors[1], dv.coloring[1] = disk.colors, false
 			if dv.from == nil {
 				dv.computed = false
@@ -374,21 +389,22 @@ func (s *State) checkDiffDisks(fx flatte.Effects[State]) {
 	}
 }
 
-// reloadDiffBases reads afresh the base of the diffs against HEAD in the
-// repository at top, which moved (a commit, a checkout made outside
+// reloadDiffBases reads afresh the base of the diffs against HEAD, and what
+// is known of those reviewing a session, in the repository at top, which moved (a commit, a checkout made outside
 // Penne). A diff keeps its place.
 func (s *State) reloadDiffBases(top string, fx flatte.Effects[State]) {
 	root := s.root
 	for key, dv := range s.diffs {
-		if gitRev(dv.rev) != "HEAD" || dv.loading || !inTree(onDisk(root, dv.path), top) {
+		if _, _, session := sessionOf(dv.rev); !session && dv.rev != "HEAD" || dv.loading || !inTree(onDisk(root, dv.path), top) {
 			continue
 		}
-		path := dv.path
+		path, rev := dv.path, dv.rev
 		lang, _ := s.languageFor(path)
 		type read struct {
-			base   vcs.Base
-			unsure string
-			colors *syntax.Colors
+			base      vcs.Base
+			unsure    string
+			committed bool
+			colors    *syntax.Colors
 		}
 		readBase := s.baseReader(path, dv.rev)
 		flatte.Latest(fx, "diff.base:"+key,
@@ -397,13 +413,14 @@ func (s *State) reloadDiffBases(top string, fx flatte.Effects[State]) {
 				if err != nil {
 					return read{}, err
 				}
-				return read{base, unsure, firstColors(path, base.Lines, lang)}, nil
+				return read{base, unsure, sessionCommitted(ctx, root, path, rev, base), firstColors(path, base.Lines, lang)}, nil
 			},
 			func(s *State, r read, err error) {
 				if err != nil || s.root != root || s.diffs[key] != dv || dv.loading {
 					return
 				}
-				dv.unsure = r.unsure
+				dv.unsure, dv.committed = r.unsure, r.committed
+				s.noteReview(dv)
 				if r.base.New == dv.base.New && slices.Equal(r.base.Lines, dv.base.Lines) && sameEndings(r.base.Endings, dv.base.Endings) {
 					return
 				}
@@ -930,7 +947,11 @@ func (s *State) diffBarAt(v paneView, dv *diffView, g bool, p *theme.Palette) la
 		h = layout.BarSize()
 	}
 	actions := s.diffBarActions(dv)
-	fit := diffBarFitFor(v.diffBarWidth(), g, actions)
+	counts := 0 // they stay, whatever else has no room
+	for _, r := range s.diffCounts(dv, p) {
+		counts += ansi.StringWidth(r.Text)
+	}
+	fit := diffBarFitFor(v.diffBarWidth()-counts, g, actions)
 	kids := []layout.Node{s.diffBarLabel(dv, p)}
 	prev := diffBarAction{idDiffPrev, "Previous change", s.tip("Previous change", mPrevChange), "↑"}
 	next := diffBarAction{idDiffNext, "Next change", s.tip("Next change", mNextChange), "↓"}

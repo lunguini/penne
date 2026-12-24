@@ -244,6 +244,12 @@ func TestChangesAgainstABranch(t *testing.T) {
 	if !slices.Equal(cs.Files, want) {
 		t.Fatalf("files = %+v, want %+v", cs.Files, want)
 	}
+	if cs, err = ChangesAgainst(ctx, repo, "other", "b.txt", "*.txt"); err != nil || !slices.Equal(cs.Files, want[1:]) {
+		t.Fatalf("of b.txt alone (paths are no patterns): %+v %v", cs.Files, err)
+	}
+	if got, err := DifferBetween(ctx, repo, "other", "HEAD"); err != nil || len(got) != 1 || !got["b.txt"] {
+		t.Fatalf("between the two: %v %v", got, err)
+	}
 	if _, err := ChangesAgainst(ctx, repo, "no-such-branch"); err == nil {
 		t.Fatal("a missing revision listed changes")
 	}

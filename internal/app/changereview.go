@@ -28,6 +28,7 @@ type fileReview struct {
 	parsed bool            // proofs were looked for
 	other  bool            // more than lines differ: line endings, permissions
 	failed bool            // it cannot be read: there is nothing to accept
+	unsure string          // why its changes may not all be the session's (diffView.unsure)
 	sum    [32]byte        // both sides' text and language (zero: do not reuse)
 }
 
@@ -293,14 +294,27 @@ func leftLabel(t tally, mixed bool) layout.Node {
 	return l
 }
 
+// unseen reports a review of a session Penne did not see begin.
+func (cl *changeList) unseen() bool {
+	for i := range cl.rows {
+		if r := cl.reviewOf(i); r != nil && r.unsure == unsureStart {
+			return true
+		}
+	}
+	return false
+}
+
 // reviewState is how row i's review stands, for its row (none when that is
 // not known).
 func (s *State) reviewState(cl *changeList, i int) []layout.Node {
-	t, ok := s.leftIn(cl, i)
-	if !ok {
-		return nil
+	var state []layout.Node
+	if r := cl.reviewOf(i); r != nil && r.unsure != "" && r.unsure != unsureStart { // that is every file's: unseen says it once
+		state = append(state, layout.Label{NodeBase: layout.NodeBase{Tooltip: unsureWhy(r.unsure), Access: layout.Access{Label: "Some changes may not be the session's"}}, Text: "unsure whose", Style: subtle})
 	}
-	return []layout.Node{leftLabel(t, !cl.reviewOf(i).mechanical())}
+	if t, ok := s.leftIn(cl, i); ok {
+		state = append(state, leftLabel(t, !cl.reviewOf(i).mechanical()))
+	}
+	return state
 }
 
 // mechanicalRow stands for the files with nothing to judge.
@@ -336,7 +350,7 @@ func (s *State) noteReview(dv *diffView) {
 			continue // not listed, or not read yet
 		}
 		now := *was
-		now.failed, now.keys, now.proofs = false, dv.hunkKeys(), slices.Clone(was.proofs)
+		now.failed, now.unsure, now.keys, now.proofs = false, dv.unsure, dv.hunkKeys(), slices.Clone(was.proofs)
 		if !slices.Equal(was.keys, now.keys) {
 			known := map[string]semdiff.Proof{}
 			for i, key := range was.keys {

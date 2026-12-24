@@ -18,6 +18,9 @@
    ✓  go build ./...                                                    passed 8m ago
    ✓  go vet ./...                                 passed 9m ago, files changed since
 
+  Penne did not see this session begin: some changes may not be the session's, so
+  Reject is off
+
  ──────────────────────────────────────────────────────────────────────────────────────
   M  client.go                                                               1 left +2
      + var a                                                                     added
