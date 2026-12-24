@@ -713,9 +713,10 @@ func (c *changedFile) landed(st changeStep) {
 }
 
 // changeAt is the change across files that Undo (redo: Redo) in f would
-// take back (make again) now: f's text is as the change left it.
+// take back (make again) now: f's text is as the change left it, also when
+// the disk has another version since (planChange leaves f out then).
 func (s *State) changeAt(f *openFile, redo bool) *changeSet {
-	if !f.ready() || f.disk != nil && !f.doc.Dirty() { // the disk has another version: only the editor's step is left
+	if !f.ready() {
 		return nil
 	}
 	for _, set := range slices.Backward(s.shared().changes) {
@@ -793,7 +794,7 @@ func (s *State) planChange(set *changeSet, redo bool, stale []string, fx flatte.
 				}
 				return to, nil
 			}}
-		case !f.ready() || f.disk != nil && !f.doc.Dirty() || c.in(f.fileDoc) && c.at() != f.doc.Version() || !equalText(f.doc.Text(), from):
+		case !f.ready() || f.stale() || c.in(f.fileDoc) && c.at() != f.doc.Version() || !equalText(f.doc.Text(), from):
 			skip = true
 		default:
 			st.version = f.doc.Version()
@@ -846,10 +847,9 @@ func staleOnDisk(steps []changeStep) []string {
 }
 
 // stepWholeChange is Undo (redo: Redo) in the current file when its step is
-// a change across files: it asks, naming the change and how many files it
-// takes back, then does it. When this file's part cannot be taken back with
-// the others', as the disk has something else, its editor alone steps. It
-// reports whether there is one.
+// a change across files: it asks, naming the change, how many files it takes
+// back and those changed since, this one too, which stay as they are; then
+// it does it. It never steps one file alone. It reports whether there is one.
 func (s *State) stepWholeChange(redo bool, fx flatte.Effects[State]) bool {
 	f := s.currentFile().openFile
 	set := s.changeAt(f, redo)
@@ -867,17 +867,11 @@ func (s *State) stepWholeChange(redo bool, fx flatte.Effects[State]) bool {
 				return
 			}
 			p := s.planChange(set, redo, stale, fx)
-			if s.files[f.path] == f && s.changeAt(f, redo) == set && !slices.ContainsFunc(p.files, func(c *changedFile) bool { return c.in(f.fileDoc) }) {
-				s.stepHistory(f, redo, fx)
-				s.joinChanges(f)
-				s.notice = fmt.Sprintf("%s %s: only %s, which has changed on disk since", verb, set.name, baseName(f.path))
-				if f == s.currentFile().openFile {
-					s.ensureVisible()
-				}
-				return
-			}
 			if len(p.steps) == 0 {
 				s.notice = "Nothing to " + strings.ToLower(verb) + ": " + staleWords(p.stale)
+				if f.stale() && !f.disk.ver.Gone {
+					s.notice = baseName(f.path) + " changed on disk: choose a version first"
+				}
 				return
 			}
 			names := make([]string, len(p.steps))

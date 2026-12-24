@@ -289,6 +289,49 @@ func TestUndoARefactoringSkipsChangedFiles(t *testing.T) {
 	}
 }
 
+// Undo in the very file that changed on disk since asks as from any other:
+// that file is among those that stay, never the only one taken back.
+func TestUndoARefactoringFromTheChangedFile(t *testing.T) {
+	t.Parallel()
+	for _, seen := range []bool{true, false} { // Penne has noticed the disk's version, or not yet
+		t.Run(fmt.Sprint(seen), func(t *testing.T) {
+			t.Parallel()
+			d, root := openShop(t, false)
+			s := d.State()
+			renameTotal(t, d)
+			agents := readFile(t, root, "cart/cart.go") + "\n// an agent was here\n"
+			if err := os.WriteFile(filepath.Join(root, "cart/cart.go"), []byte(agents), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			f := s.currentFile()
+			look := func() {
+				s.checkDisk([]*openFile{f.openFile}, s.shared().each()[0].fx)
+				waitFor(t, d, "the disk's version", func(*State) bool { return f.stale() })
+			}
+			if seen {
+				look()
+			}
+			d.Send(cmdKey('z'))
+			q := answerUndo(t, d, 0)
+			if q.Title != "Undo Rename Total → Sum in 3 files?" || !strings.Contains(q.Message, "cart.go has changed since and stays as it is") {
+				t.Fatalf("asked %+v", q)
+			}
+			shopHas(t, root, "Total", "Sum", "cart/cart.go")
+			if got := readFile(t, root, "cart/cart.go"); got != agents || f.doc.Dirty() || !strings.Contains(f.doc.Line(4), "Sum") {
+				t.Fatalf("cart.go: dirty %v, %q, on disk\n%s", f.doc.Dirty(), f.doc.Line(4), got)
+			}
+			if !seen {
+				look()
+			}
+			d.Send(cmdKey('z')) // nothing is left but this file
+			waitFor(t, d, "the reason", func(s *State) bool { return s.notice == "cart.go changed on disk: choose a version first" })
+			if f.doc.Dirty() || !strings.Contains(f.doc.Line(4), "Sum") {
+				t.Fatalf("cart.go stepped alone: %q", f.doc.Line(4))
+			}
+		})
+	}
+}
+
 // A write that fails half way puts back what was written before it: no
 // file changes, on disk or in an editor, and the status says why.
 func TestRenameThatCannotLandLeavesNothing(t *testing.T) {
