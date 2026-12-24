@@ -150,7 +150,7 @@ func (a *analysis) silencedFinding(added []suppression) Finding {
 	joined := strings.Join(parts, ", ")
 	first := added[0].line
 	evidence := "New on line " + strconv.Itoa(first) + ": " + truncate(strings.TrimSpace(a.new.lineText(first)), 100) + "."
-	f := a.finding(CheckerSilenced, NewSide, first, first, "", evidence)
+	f := a.finding(CheckerSilenced, first, first, "", evidence)
 	if len(added) == 1 {
 		f.Message = "The checker was silenced: " + joined + "."
 	} else {
@@ -264,7 +264,7 @@ func collapseSilenced(found []Finding) []Finding {
 			first = f
 		}
 	}
-	one := Finding{Kind: CheckerSilenced, Path: first.Path, Side: NewSide, StartLine: first.StartLine, EndLine: first.EndLine, Explained: explained}
+	one := Finding{Kind: CheckerSilenced, Path: first.Path, StartLine: first.StartLine, EndLine: first.EndLine, Explained: explained}
 	one.Message = strconv.Itoa(len(files)) + " files silence the checker: " + strconv.Itoa(directives) + " directives."
 	one.Evidence = "For example " + first.Path + ":" + strconv.Itoa(first.StartLine) + ": " + truncate(strings.TrimSpace(first.Evidence), 100)
 	if explained {
@@ -324,7 +324,7 @@ func (a *analysis) relaxedConfig() []Finding {
 		key, value := strings.ToLower(m[1]), strings.ToLower(m[2])
 		for _, s := range strictSettings {
 			if strings.EqualFold(key, s.name) && value == s.relaxed && before[key] != "" && before[key] != s.relaxed {
-				found = append(found, a.finding(CheckerSilenced, NewSide, i+1, i+1, "A strictness setting was relaxed: "+s.name+" "+before[key]+" → "+value+".", "Before: "+s.name+" was "+before[key]+"; now it is "+value+"."))
+				found = append(found, a.finding(CheckerSilenced, i+1, i+1, "A strictness setting was relaxed: "+s.name+" "+before[key]+" → "+value+".", "Before: "+s.name+" was "+before[key]+"; now it is "+value+"."))
 			}
 		}
 	}
@@ -353,7 +353,7 @@ func (a *analysis) relaxedConfig() []Finding {
 		}
 		key := strings.ToLower(m[1])
 		if before := rules[key]; before == 2 && level(m[2]) < before {
-			found = append(found, a.finding(CheckerSilenced, NewSide, i+1, i+1, "A lint rule was relaxed: "+m[1]+" "+m[2]+".", "Before: "+m[1]+" was error; now it is "+m[2]+"."))
+			found = append(found, a.finding(CheckerSilenced, i+1, i+1, "A lint rule was relaxed: "+m[1]+" "+m[2]+".", "Before: "+m[1]+" was error; now it is "+m[2]+"."))
 		}
 	}
 	return found

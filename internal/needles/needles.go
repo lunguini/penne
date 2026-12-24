@@ -2,14 +2,16 @@
 //
 // It is given the changed files, both sides, and returns findings a reviewer
 // would otherwise miss: a test that stopped running, a checker silenced, an
-// error dropped, a leftover. Three things are not among them because real
-// history showed them wrong or trivial nearly every time: a name removed from
-// one file and used in another (an unchanged file may declare it), a cleanup,
-// lock, await, check or timeout edited (the function was rewritten, and the
-// diff shows it), and a print added (the program's own message). A wrong or trivial
-// finding costs more than a missed one, so every detector must prove its case
-// from both sides: what was there before the change is never a finding, and
-// what does not parse is skipped without a word. No model is involved.
+// error dropped, a leftover. Left out, because real history showed them wrong
+// or trivial, or never once of use: a print added (the program's own message),
+// a test or assertion gone, a name removed from one file and used in another
+// (an unchanged file may declare it), and an edited cleanup, lock, await,
+// guard, timeout or condition (the diff shows it).
+//
+// A wrong or trivial finding costs more than a missed one, so every detector
+// must prove its case from both sides: what was there before the change is
+// never a finding, and what does not parse is skipped without a word. No model
+// is involved.
 package needles
 
 import (
@@ -31,8 +33,7 @@ type Kind string
 
 const (
 	// TestsWeakened: a test that ran before now skips, is focused, commented
-	// out or behind a condition that is never true, or (Go) lost or weakened an
-	// assertion. A deleted test is no finding: on real
+	// out or behind a condition that is never true. A deleted test is no finding: on real
 	// history nearly every one went with the feature it tested.
 	TestsWeakened Kind = "tests-weakened"
 	// CheckerSilenced: a lint or type checker was turned off for a line, or
@@ -48,14 +49,6 @@ const (
 
 var kindRank = map[Kind]int{TestsWeakened: 0, CheckerSilenced: 1, ErrorsDropped: 2, Leftover: 3}
 
-// Side says which version a finding's lines are in.
-type Side uint8
-
-const (
-	NewSide Side = iota
-	OldSide
-)
-
 // InputFile is one changed file, both sides split into lines without their
 // endings. A deleted file has no NewLines, an added one no OldLines. Diff may
 // be nil: the line diff is computed then.
@@ -68,14 +61,13 @@ type InputFile struct {
 	Diff     []diff.Op
 }
 
-// Finding is one fact. Lines are one-based on Side and EndLine is inclusive;
+// Finding is one fact. Lines are one-based on the new side and EndLine is inclusive;
 // Evidence quotes what proves it, never a credential's value. Explained says
 // the change itself gives its reason, as a nolint with one on its line: a
 // fact still, but one to show after those that give none.
 type Finding struct {
 	Kind      Kind
 	Path      string
-	Side      Side
 	StartLine int
 	EndLine   int
 	Message   string
@@ -217,9 +209,6 @@ func less(a, b Finding) bool {
 	if a.StartLine != b.StartLine {
 		return a.StartLine < b.StartLine
 	}
-	if a.Side != b.Side {
-		return a.Side < b.Side
-	}
 	return a.Message < b.Message
 }
 
@@ -237,7 +226,7 @@ func dedupe(found []Finding) []Finding {
 }
 
 func (f Finding) key() string {
-	return string(f.Kind) + "\x00" + f.Path + "\x00" + strconv.Itoa(int(f.Side)) + "\x00" + strconv.Itoa(f.StartLine) + "\x00" + f.Message
+	return string(f.Kind) + "\x00" + f.Path + "\x00" + strconv.Itoa(f.StartLine) + "\x00" + f.Message
 }
 
 // newAnalysis reads a file's change: its language, and the lines it removed
@@ -304,8 +293,8 @@ type analysis struct {
 }
 
 // finding makes one finding of this file.
-func (a *analysis) finding(kind Kind, side Side, start, end int, message, evidence string) Finding {
-	return Finding{Kind: kind, Path: a.file.Path, Side: side, StartLine: start, EndLine: max(start, end), Message: message, Evidence: evidence}
+func (a *analysis) finding(kind Kind, start, end int, message, evidence string) Finding {
+	return Finding{Kind: kind, Path: a.file.Path, StartLine: start, EndLine: max(start, end), Message: message, Evidence: evidence}
 }
 
 // conflicts reports conflict blocks on lines that are code, not text in a
@@ -326,7 +315,7 @@ func (a *analysis) conflicts(lines []string) {
 		}
 	}
 	for _, m := range markers {
-		a.findings = append(a.findings, a.finding(Leftover, NewSide, m[0], m[1], "Conflict markers remain.", "The new side has merge conflict markers; nothing else in the file can be trusted."))
+		a.findings = append(a.findings, a.finding(Leftover, m[0], m[1], "Conflict markers remain.", "The new side has merge conflict markers; nothing else in the file can be trusted."))
 	}
 }
 
@@ -514,7 +503,7 @@ func examplePath(p string) bool {
 	return false
 }
 
-var skipDirs = []string{"testdata", "test-data", "test_data", "fixtures", "fixture", "__fixtures__", "__snapshots__", "snapshots", "__mocks__", "vendor", "node_modules", "third_party", "third-party", "generated"}
+var skipDirs = []string{"testdata", "_fixture", "_fixtures", "test-data", "test_data", "fixtures", "fixture", "__fixtures__", "__snapshots__", "snapshots", "__mocks__", "vendor", "node_modules", "third_party", "third-party", "generated"}
 
 var skipNames = []string{".pb.go", "_pb.go", "_generated.go", ".generated.", "_gen.go", ".golden", ".snap"}
 

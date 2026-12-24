@@ -39,7 +39,6 @@ var (
 		regexp.MustCompile(`\bglpat-[A-Za-z0-9_-]{20,}\b`),
 		regexp.MustCompile(`\bhf_[A-Za-z0-9]{30,}\b`),
 		regexp.MustCompile(`-{5}BEGIN [A-Z ]*PRIVATE KEY-{5}`),
-		regexp.MustCompile(`\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\b`),
 	}
 	docLangs = map[string]bool{"markdown": true, "rst": true, "asciidoc": true, "text": true, "plaintext": true, "tex": true, "org": true}
 )
@@ -64,22 +63,26 @@ func stubRE(lang string) *regexp.Regexp {
 func (a *analysis) leftovers() []Finding {
 	var found []Finding
 	stop, stub := stopREs[a.lang], stubRE(a.lang)
+	stubs := 0 // more than before: a stub reformatted is not new
+	if stub != nil {
+		stubs = len(stub.FindAll(a.new.src, -1)) - len(stub.FindAll(a.old.src, -1))
+	}
 	for _, i := range changedIndexes(a.d.new) {
 		line := i + 1
 		raw := a.new.lines[i]
 		if stop != nil && !a.isExample && inCode(&a.new, line, stop) {
-			found = append(found, a.finding(Leftover, NewSide, line, line, "A debugging stop or dump was added.", truncate(strings.TrimSpace(raw), 100)))
+			found = append(found, a.finding(Leftover, line, line, "A debugging stop or dump was added.", truncate(strings.TrimSpace(raw), 100)))
 		}
 		if !a.isTest {
-			if stub != nil && inCode(&a.new, line, stub) && !a.stubIsAHook(line) {
-				found = append(found, a.finding(Leftover, NewSide, line, line, "An unfinished stub was added.", truncate(strings.TrimSpace(raw), 100)))
+			if stubs > 0 && inCode(&a.new, line, stub) && !a.stubIsAHook(line) {
+				found = append(found, a.finding(Leftover, line, line, "An unfinished stub was added.", truncate(strings.TrimSpace(raw), 100)))
 			}
 			if !docLangs[a.lang] && !a.isExample && homePathRE.MatchString(raw) && a.homePathInCode(line) {
-				found = append(found, a.finding(Leftover, NewSide, line, line, "A home path is hard-coded.", truncate(strings.TrimSpace(raw), 100)))
+				found = append(found, a.finding(Leftover, line, line, "A home path is hard-coded.", truncate(strings.TrimSpace(raw), 100)))
 			}
 		}
 		if secret := credentialIn(raw); secret != "" {
-			found = append(found, a.finding(Leftover, NewSide, line, line, "A credential-shaped "+secret+" was added; its value is not shown here.", "The line holds a value shaped like a real "+secret+"."))
+			found = append(found, a.finding(Leftover, line, line, "A credential-shaped "+secret+" was added; its value is not shown here.", "The line holds a value shaped like a real "+secret+"."))
 		}
 	}
 	return found
@@ -163,7 +166,7 @@ func credentialIn(line string) string {
 }
 
 var credentialNames = []string{
-	"GitHub token", "GitHub token", "API key", "AWS access key", "Slack token", "Google API key", "npm token", "GitLab token", "Hugging Face token", "private key", "JSON web token",
+	"GitHub token", "GitHub token", "API key", "AWS access key", "Slack token", "Google API key", "npm token", "GitLab token", "Hugging Face token", "private key",
 }
 
 // trivialSecret says whether a shaped value is plainly a placeholder: one

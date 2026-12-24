@@ -144,7 +144,7 @@ func (a *analysis) commentedOut() []Finding {
 		if what := a.testsLost(gone, old); what != "" {
 			kind, message = TestsWeakened, what+" commented out."
 		}
-		found = append(found, a.finding(kind, NewSide, b.first, b.last, message, evidence))
+		found = append(found, a.finding(kind, b.first, b.last, message, evidence))
 	}
 	return found
 }
@@ -185,10 +185,14 @@ func (a *analysis) testsLost(gone []testSpan, old map[int]bool) string {
 	}
 	if a.isTest && a.old.goast != nil {
 		for _, fn := range a.old.goast.funcs {
-			for _, as := range a.assertions(fn) {
-				if isTestName(fn.Name.Name) && old[a.old.goast.line(as.call)] {
-					return "An assertion in " + fn.Name.Name + " was"
-				}
+			lost := false
+			ast.Inspect(fn, func(n ast.Node) bool {
+				call, ok := n.(*ast.CallExpr)
+				lost = lost || ok && old[a.old.goast.line(call)] && assertion(call)
+				return !lost
+			})
+			if lost && isTestName(fn.Name.Name) {
+				return "An assertion in " + fn.Name.Name + " was"
 			}
 		}
 	}
@@ -256,10 +260,11 @@ func (g *goAST) testParts(fn *ast.FuncDecl) []testSpan {
 			return
 		}
 		for _, elt := range lit.Elts {
-			if kv, ok := elt.(*ast.KeyValueExpr); ok {
-				add(kv, "A case", exprString(kv.Key))
-			} else if c, ok := elt.(*ast.CompositeLit); ok {
-				add(c, "A case", caseName(c))
+			switch e := elt.(type) {
+			case *ast.KeyValueExpr:
+				add(e, "A case", exprString(e.Key))
+			case *ast.CompositeLit:
+				add(e, "A case", caseName(e))
 			}
 		}
 	}

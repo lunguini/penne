@@ -10,10 +10,10 @@ import (
 	"strings"
 )
 
-// tests compares the two sides of a test file: a test that now skips, and
-// (Go) an assertion lost or weakened. A test deleted is the reviewer's to
-// judge from the diff: on real history nearly every one went with the
-// feature it tested, so it is no finding.
+// tests compares the two sides of a test file: a test that now skips or can
+// never run. A test deleted, or an assertion gone from one, is the reviewer's
+// to judge from the diff: on real history nearly every one went with the
+// feature it tested or was rewritten, so neither is a finding.
 func (a *analysis) tests() []Finding {
 	if !a.isTest {
 		return nil
@@ -50,11 +50,11 @@ func (a *analysis) neverRuns() []Finding {
 				next++
 			}
 			if next <= len(a.new.lines) && lineKind(a.new.lines[next-1]) != "" && before[strings.TrimSpace(a.new.lines[next-1])] {
-				found = append(found, a.finding(TestsWeakened, NewSide, line, line, "Test code was put behind a condition that is never true.", "It ran before; now it is under "+truncate(text, 60)+"."))
+				found = append(found, a.finding(TestsWeakened, line, line, "Test code was put behind a condition that is never true.", "It ran before; now it is under "+truncate(text, 60)+"."))
 			}
 		}
 		if a.lang == "go" && a.new.commentLine(line) && deadTag(text) && a.old.goast != nil && !slices.ContainsFunc(a.old.lines, deadTag) && slices.ContainsFunc(a.old.goast.funcs, func(fn *ast.FuncDecl) bool { return isTestName(fn.Name.Name) }) {
-			found = append(found, a.finding(TestsWeakened, NewSide, line, line, "The tests of this file no longer run: a build tag leaves it out.", "New: "+truncate(text, 80)))
+			found = append(found, a.finding(TestsWeakened, line, line, "The tests of this file no longer run: a build tag leaves it out.", "New: "+truncate(text, 80)))
 		}
 	}
 	return found
@@ -154,20 +154,6 @@ func directSkips(fn *ast.FuncDecl) (direct []*ast.CallExpr, anywhere bool) {
 	return direct, anywhere
 }
 
-// assertions lists the assertion calls of a test, in order.
-type assertion struct {
-	call   *ast.CallExpr
-	text   string
-	method string
-	assertionCall
-}
-
-type assertionCall struct {
-	receiver string
-	args     string
-	last     string
-}
-
 var assertionMethods = map[string]bool{
 	"Error": true, "Errorf": true, "Fatal": true, "Fatalf": true, "Fail": true, "FailNow": true,
 	"Equal": true, "Equals": true, "EqualError": true, "EqualValues": true, "NotEqual": true, "NotEqualValues": true,
@@ -180,29 +166,14 @@ var assertionMethods = map[string]bool{
 
 var assertPackages = map[string]bool{"require": true, "assert": true, "suite": true, "testify": true, "is": true, "ok": true, "check": true}
 
-// weaker marks an assertion method that accepts everything an Equal of the
-// same arguments would have rejected.
-var weaker = map[string]bool{"NotNil": true, "NotEmpty": true, "Contains": true, "Len": true, "EqualValues": true, "NotZero": true, "Regexp": true, "Greater": true, "Less": true}
-
-func assertionOf(call *ast.CallExpr) (assertion, bool) {
+// assertion says whether the call checks something: an assert package's, or
+// one by the name of a check.
+func assertion(call *ast.CallExpr) bool {
 	sel, ok := call.Fun.(*ast.SelectorExpr)
-	if !ok || sel.Sel == nil {
-		return assertion{}, false
+	if !ok || sel.Sel.Name == "New" {
+		return false
 	}
-	if x, ok := sel.X.(*ast.Ident); ok && assertPackages[x.Name] {
-		// testify: every method of these asserts, Equal included.
-	} else if !assertionMethods[sel.Sel.Name] {
-		return assertion{}, false
-	}
-	args := make([]string, len(call.Args))
-	for i, arg := range call.Args {
-		args[i] = exprString(arg)
-	}
-	last := ""
-	if len(args) > 0 {
-		last = args[len(args)-1]
-	}
-	return assertion{call: call, method: sel.Sel.Name, text: sel.Sel.Name + "(" + strings.Join(args, ", ") + ")", assertionCall: assertionCall{receiver: exprString(sel.X), args: strings.Join(args, ", "), last: last}}, true
+	return assertPackages[exprString(sel.X)] || assertionMethods[sel.Sel.Name]
 }
 
 func exprString(expr ast.Expr) string {
@@ -237,88 +208,6 @@ func exprString(expr ast.Expr) string {
 	return "…"
 }
 
-// bodySameWithoutAssertions says whether the test kept every other line
-// and gained none: an assertion removed from a test that otherwise stands
-// is the quiet case; a test rewritten says so in the diff.
-func (a *analysis) bodySameWithoutAssertions(oldG, newG *goAST, fn, newFn *ast.FuncDecl, oldAs, newAs []assertion) bool {
-	assertionLines := map[string]bool{}
-	for _, as := range oldAs {
-		assertionLines[normSpace(a.old.codeLine(oldG.line(as.call)))] = true
-	}
-	for _, as := range newAs {
-		assertionLines[normSpace(a.new.codeLine(newG.line(as.call)))] = true
-	}
-	rest := a.declLines(&a.old, fn)
-	for line := range rest {
-		if assertionLines[line] {
-			delete(rest, line)
-		}
-	}
-	if len(rest) == 0 {
-		return false
-	}
-	newLines := a.declLines(&a.new, newFn)
-	for line := range newLines {
-		if assertionLines[line] {
-			delete(newLines, line)
-		}
-	}
-	return sameSet(rest, newLines)
-}
-
-// declLines is the whole declaration's lines, its signature included: the
-// shape of a test as the diff shows it.
-func (a *analysis) declLines(s *side, fn *ast.FuncDecl) map[string]bool {
-	start, end := s.goast.lineRange(fn)
-	lines := map[string]bool{}
-	for line := start; line <= end && line <= s.lineCount(); line++ {
-		if text := normSpace(s.lineText(line)); len(text) > 3 {
-			lines[text] = true
-		}
-	}
-	return lines
-}
-
-func sameSet(a, b map[string]bool) bool {
-	if len(a) != len(b) {
-		return false
-	}
-	for k := range a {
-		if !b[k] {
-			return false
-		}
-	}
-	return true
-}
-
-func (a *analysis) assertionCount(g *goAST) int {
-	n := 0
-	for _, fn := range g.funcs {
-		if fn.Body != nil {
-			n += len(a.assertions(fn))
-		}
-	}
-	return n
-}
-
-func (a *analysis) assertions(fn *ast.FuncDecl) []assertion {
-	var out []assertion
-	if fn.Body == nil {
-		return nil
-	}
-	ast.Inspect(fn.Body, func(n ast.Node) bool {
-		call, ok := n.(*ast.CallExpr)
-		if !ok {
-			return true
-		}
-		if as, ok := assertionOf(call); ok {
-			out = append(out, as)
-		}
-		return true
-	})
-	return out
-}
-
 func (a *analysis) goTests() []Finding {
 	oldG, newG := a.old.goast, a.new.goast
 	if oldG == nil || newG == nil || len(a.new.lines) == 0 {
@@ -338,126 +227,12 @@ func (a *analysis) goTests() []Finding {
 			}
 			if oldFn := oldG.funcByKey(funcKey(fn)); oldFn != nil {
 				if _, anywhere := directSkips(oldFn); !anywhere {
-					found = append(found, a.finding(TestsWeakened, NewSide, line, line, fn.Name.Name+" now skips unconditionally.", "The test had no skip before; now a statement of its body is "+newG.text(call)+"."))
+					found = append(found, a.finding(TestsWeakened, line, line, fn.Name.Name+" now skips unconditionally.", "The test had no skip before; now a statement of its body is "+newG.text(call)+"."))
 				}
 			}
 		}
-	}
-	// Assertions moved into a helper, or between tests, are not lost: only a
-	// file with fewer assertions than before has any to miss.
-	fewer := a.assertionCount(newG) < a.assertionCount(oldG)
-	commented := map[int]bool{}
-	for _, line := range a.commented {
-		commented[line] = true
-	}
-	for _, fn := range oldG.funcs {
-		if fn.Body == nil || !isTestName(fn.Name.Name) || !oldG.changed(a.d.old, fn) {
-			continue
-		}
-		newFn := newG.funcByKey(funcKey(fn))
-		if newFn == nil {
-			continue
-		}
-		found = append(found, a.removedAssertions(oldG, newG, fn, newFn, fewer, commented)...)
 	}
 	return found
-}
-
-// removedSubtests lists the line ranges of the subtests a test lost.
-func (a *analysis) removedSubtests(oldG *goAST, fn, newFn *ast.FuncDecl) [][2]int {
-	var gone [][2]int
-	kept := map[string]bool{}
-	ast.Inspect(newFn.Body, func(n ast.Node) bool {
-		if call, ok := n.(*ast.CallExpr); ok {
-			if name, _, ok := runCall(call); ok {
-				kept[name] = true
-			}
-		}
-		return true
-	})
-	ast.Inspect(fn.Body, func(n ast.Node) bool {
-		call, ok := n.(*ast.CallExpr)
-		if !ok {
-			return true
-		}
-		name, _, ok := runCall(call)
-		if !ok || kept[name] {
-			return true
-		}
-		line := oldG.line(call)
-		if a.d.old[line-1] {
-			end, _ := oldG.lineRange(call)
-			gone = append(gone, [2]int{line, end})
-		}
-		return true
-	})
-	return gone
-}
-
-func (a *analysis) removedAssertions(oldG, newG *goAST, fn, newFn *ast.FuncDecl, fileHasFewer bool, commented map[int]bool) []Finding {
-	oldAs, newAs := a.assertions(fn), a.assertions(newFn)
-	if len(oldAs) == 0 {
-		return nil
-	}
-	if gone := a.removedSubtests(oldG, fn, newFn); len(gone) > 0 {
-		// An assertion inside a subtest the test lost went with it.
-		kept := oldAs[:0:0]
-		for _, as := range oldAs {
-			line := oldG.line(as.call)
-			lost := false
-			for _, g := range gone {
-				if g[0] <= line && line <= g[1] {
-					lost = true
-				}
-			}
-			if !lost {
-				kept = append(kept, as)
-			}
-		}
-		oldAs = kept
-	}
-	// One commented out is told by the comment.
-	oldAs = slices.DeleteFunc(slices.Clone(oldAs), func(as assertion) bool { return commented[oldG.line(as.call)] })
-	have := map[string]int{}
-	for _, as := range newAs {
-		have[as.method+"|"+as.receiver+"|"+as.args]++
-	}
-	var removed []assertion
-	for _, as := range oldAs {
-		key := as.method + "|" + as.receiver + "|" + as.args
-		if have[key] > 0 {
-			have[key]--
-			continue
-		}
-		removed = append(removed, as)
-	}
-	if len(removed) == 0 {
-		return nil
-	}
-	// A weakening: the same receiver and the value under test now go to a
-	// lesser method, or require became assert and the test goes on after a failure.
-	for _, as := range removed {
-		for _, n := range newAs {
-			if n.last != as.last {
-				continue
-			}
-			sameReceiver := n.receiver == as.receiver
-			if sameReceiver && (as.method == "Equal" || as.method == "Equals") && weaker[n.method] || sameReceiver && as.method == "Equal" && n.method == "EqualValues" || as.receiver == "require" && n.receiver == "assert" && n.method == as.method {
-				line := newG.line(n.call)
-				return []Finding{a.finding(TestsWeakened, NewSide, line, line, "An assertion in "+fn.Name.Name+" got weaker: "+as.method+" became "+n.method+".", "Before: "+as.text+"; now: "+n.text)}
-			}
-		}
-	}
-	if !fileHasFewer || len(newAs) >= len(oldAs) || !a.bodySameWithoutAssertions(oldG, newG, fn, newFn, oldAs, newAs) {
-		return nil // the file asserts as much as before, or the test was rewritten
-	}
-	first := removed[0]
-	line := oldG.line(first.call)
-	noun, count := "An assertion", ""
-	if len(removed) > 1 {
-		noun, count = strconv.Itoa(len(removed))+" assertions", " (the first: "+truncate(first.text, 80)+")"
-	}
-	return []Finding{a.finding(TestsWeakened, OldSide, line, line, noun+" removed from "+fn.Name.Name+".", "The test still runs with fewer assertions than before: "+truncate(first.text, 80)+" is gone."+count)}
 }
 
 // ---------- Every language: skip and focus markers ----------
@@ -506,7 +281,7 @@ func (a *analysis) skipMarkers() []Finding {
 		if !a.markerExisted(line+1, loc) || a.markerHad(line+1) {
 			continue
 		}
-		found = append(found, a.finding(TestsWeakened, NewSide, line+1, line+1, "A skip or focus marker was added to a test that ran before.", "It was not there before: "+truncate(strings.TrimSpace(a.new.lineText(line+1)), 100)))
+		found = append(found, a.finding(TestsWeakened, line+1, line+1, "A skip or focus marker was added to a test that ran before.", "It was not there before: "+truncate(strings.TrimSpace(a.new.lineText(line+1)), 100)))
 	}
 	return found
 }

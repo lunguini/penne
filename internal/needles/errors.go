@@ -96,7 +96,7 @@ func (a *analysis) goDropped() []Finding {
 				if !same {
 					continue
 				}
-				found = append(found, a.finding(ErrorsDropped, NewSide, cur.line, cur.line, "An error is now ignored.", "Before: "+truncate(oldG.text(old.node), 90)+"; now the result "+old.names[i]+" is discarded: "+truncate(newG.text(cur.node), 90)+"."))
+				found = append(found, a.finding(ErrorsDropped, cur.line, cur.line, "An error is now ignored.", "Before: "+truncate(oldG.text(old.node), 90)+"; now the result "+old.names[i]+" is discarded: "+truncate(newG.text(cur.node), 90)+"."))
 				break
 			}
 		}
@@ -108,7 +108,7 @@ func (a *analysis) goDropped() []Finding {
 			}
 			for _, cur := range newBare {
 				if cur.call == old.call && cur.key == old.key {
-					found = append(found, a.finding(ErrorsDropped, NewSide, cur.line, cur.line, "An error is no longer received.", "Before: "+truncate(oldG.text(old.node), 90)+"; now the call stands alone: "+truncate(newG.text(cur.node), 90)+"."))
+					found = append(found, a.finding(ErrorsDropped, cur.line, cur.line, "An error is no longer received.", "Before: "+truncate(oldG.text(old.node), 90)+"; now the call stands alone: "+truncate(newG.text(cur.node), 90)+"."))
 					break
 				}
 			}
@@ -247,7 +247,7 @@ func (a *analysis) goSwallowedReturn(oldG, newG *goAST) []Finding {
 			if a.new.explained(0, 0, line) {
 				continue
 			}
-			found = append(found, a.finding(ErrorsDropped, NewSide, line, line, "The error is checked but no longer returned.", "Before, the check of "+truncate(c.call, 60)+" did "+truncate(ret, 60)+"; now its body "+now+"."))
+			found = append(found, a.finding(ErrorsDropped, line, line, "The error is checked but no longer returned.", "Before, the check of "+truncate(c.call, 60)+" did "+truncate(ret, 60)+"; now its body "+now+"."))
 		}
 	}
 	return found
@@ -320,7 +320,7 @@ func (a *analysis) newMatches(re *regexp.Regexp, message, evidence string) []Fin
 		if ignoredNameRE.MatchString(text) {
 			continue // its name says it is meant
 		}
-		found = append(found, a.finding(ErrorsDropped, NewSide, line, line, message, evidence))
+		found = append(found, a.finding(ErrorsDropped, line, line, message, evidence))
 	}
 	return found
 }
@@ -398,7 +398,7 @@ func (a *analysis) pythonHandlers() []Finding {
 		if a.pythonExplained(line, body) {
 			continue
 		}
-		found = append(found, a.finding(ErrorsDropped, NewSide, line, line, "An exception is caught and discarded.", "The new handler's body only passes or logs; nothing re-raises or returns the error."))
+		found = append(found, a.finding(ErrorsDropped, line, line, "An exception is caught and discarded.", "The new handler's body only passes or logs; nothing re-raises or returns the error."))
 	}
 	return found
 }
