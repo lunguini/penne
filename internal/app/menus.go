@@ -166,6 +166,9 @@ func Menus(s *State) []flatte.Menu {
 		agentItems = append(agentItems, s.agentMenuItem(k, item(agentMenuIDs[k])))
 	}
 	rename := item(mRenameAgent)
+	review := item(mReviewSession)
+	reviewed, _, _ := s.sessionToReview()
+	review.Disabled = reviewed == nil
 	waiting := item(mNextWaiting)
 	waiting.Disabled = len(s.waitingOnUser()) == 0
 	rename.Disabled = s.currentSession() == nil
@@ -246,7 +249,7 @@ func Menus(s *State) []flatte.Menu {
 		menuViewPrefix:     append([]flatte.MenuItem{files, agents, outline, problems, item(mRunLinters), termItem, item(mResetToolLayout), sep, item(mZoomIn), item(mZoomOut), item(mZoomReset), sep, language, softWrap, mdPreview, annotate, branches, sep, nextTab, prevTab, sep}, append(splits, sep, item(mShowWelcome))...),
 		menuReviewPrefix:   {item(mChangedFiles), reviewBranch, reviewPull, changes, item(mCompareWith), item(mCompareClipboard), sep, semanticDiff, sep, nextChange, prevChange, peekChange, revertChange, s.stageLinesItem(), sep, nextUnreviewed, acceptNext, notProblem, sep, comment, nextComment, prevComment, sendComments},
 		menuGitPrefix:      s.gitItems(),
-		menuAgentsPrefix:   append([]flatte.MenuItem{item(mNewAgent), item(mNewAgentWith), waiting, rename, item(mSendToAgent), sep}, agentItems...),
+		menuAgentsPrefix:   append([]flatte.MenuItem{item(mNewAgent), item(mNewAgentWith), waiting, review, rename, item(mSendToAgent), sep}, agentItems...),
 		menuTermPrefix: append([]flatte.MenuItem{
 			item(mNewTerm),
 			closeTerm, sep, hideTerm, showHidden, sep, clear, sep, next, prev, sep,
@@ -304,7 +307,7 @@ func (s *State) otherPanes(id string, k flatte.KeyEvent) bool {
 
 // saysWhenOff are the commands that say, wherever the keyboard is, that they
 // have nothing to go to. Those whyNot speaks for are not here.
-var saysWhenOff = []string{mNextWaiting, mNextComment, mPrevComment, mShowBookmarks, mFileSymbols,
+var saysWhenOff = []string{mNextWaiting, mReviewSession, mNextComment, mPrevComment, mShowBookmarks, mFileSymbols,
 	mNextChange, mPrevChange, mRevertChange}
 
 // dimBehindOverlay disables it, or the items under it, while the open
@@ -751,6 +754,8 @@ func (s *State) menu(id string, fx flatte.Effects[State]) {
 		s.revertChangeAtCaret(fx)
 	case mStageLines:
 		s.stageShown(fx)
+	case mReviewSession:
+		s.reviewPicked(fx)
 	case mNextUnreviewed:
 		s.nextUnreviewed(fx)
 	case mAcceptNext:

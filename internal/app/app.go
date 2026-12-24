@@ -692,6 +692,11 @@ func (s *State) adoptLayout(rects map[string]layout.Rect, points map[string]layo
 			s.pointRects[id] = r
 		}
 	}
+	for id := range s.agents.sessions {
+		if r, ok := points[agentPrefix+id]; ok && s.pointRects != nil {
+			s.pointRects[agentPrefix+id] = r
+		}
+	}
 	s.measureBranchReview(points)
 	if r, ok := rects[idCommentText]; ok {
 		s.commentBox.text.SetSize(r.W, r.H)
@@ -963,6 +968,9 @@ func (s *State) key(k flatte.KeyEvent, fx flatte.Effects[State]) {
 		return
 	}
 	if s.renameKey(k, fx) || s.shortcut(k, fx) {
+		return
+	}
+	if s.agentsKey(k, fx) {
 		return
 	}
 	if s.focused() == PaneSessions && k.Key == flatte.KeyEscape && s.agents.selected != "" {

@@ -275,15 +275,20 @@ func (s *State) briefKey(cl *changeList, k flatte.KeyEvent, fx flatte.Effects[St
 
 // briefSpan is where the node id is in the list, in lines from its top.
 func (s *State) briefSpan(id string) (top, bottom float64, ok bool) {
+	return s.spanIn(idChangesContent, id)
+}
+
+// spanIn is where the node id is in a scroll's content, in lines from its top.
+func (s *State) spanIn(content, id string) (top, bottom float64, ok bool) {
 	r, ok := s.rects[id]
 	if !ok {
 		return 0, 0, false
 	}
 	if p, ok := s.pointRects[id]; ok && s.line > 0 {
-		c := s.pointRects[idChangesContent]
+		c := s.pointRects[content]
 		return (p.Y - c.Y) / s.line, (p.Y + p.H - c.Y) / s.line, true
 	}
-	c := s.rects[idChangesContent]
+	c := s.rects[content]
 	return float64(r.Y - c.Y), float64(r.Y + r.H - c.Y), true
 }
 

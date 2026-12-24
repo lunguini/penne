@@ -154,6 +154,7 @@ const (
 	mSemanticDiff         = "review.semantic"
 	mNextChange           = "review.next"
 	mPrevChange           = "review.prev"
+	mReviewSession        = "review.session"
 	mReviewBranch         = "review.branch"
 	mReviewPull           = "review.pull"
 	mNextUnreviewed       = "review.nextUnreviewed"
@@ -373,6 +374,7 @@ var commands = []command{
 	{id: mShowWelcome, label: "Show Welcome"},
 
 	{id: mChangedFiles, label: "Changed Files", keys: []string{"cmd+alt+shift+d", "alt+c", "ctrl+alt+shift+d"}},
+	{id: mReviewSession, label: "Review Session", keys: []string{"cmd+alt+shift+r", "alt+r"}, also: "agent changes"},
 	{id: mReviewBranch, label: "Review Branch…"},
 	{id: mReviewPull, label: "Review Pull Request…"},
 	{id: mShowChanges, label: "Show Changes", keys: []string{"cmd+d", "alt+d", "ctrl+d"}},
